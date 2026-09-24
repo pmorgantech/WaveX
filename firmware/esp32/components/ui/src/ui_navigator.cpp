@@ -3,6 +3,7 @@
 
 #include <esp_log.h>
 
+#include "../styles/ui_styles.h"
 #include "../styles/ui_theme.h"
 #include "esp_lvgl_port.h"
 #include "inter_mcu.h"
@@ -56,18 +57,19 @@ void UINavigator::push(std::shared_ptr<UIPage> page) {
         lv_obj_set_style_border_width(screen_, 0, LV_PART_MAIN);
 
         header_ = lv_obj_create(screen_);
+        lv_obj_remove_style_all(header_);
+        lv_obj_add_style(header_, &uiStyles().chrome, 0);
         lv_obj_set_size(header_, lv_pct(100), UI_HEADER_HEIGHT);
-        lv_obj_set_style_bg_color(header_, UI_COLOR_HEADER, LV_PART_MAIN);
-        lv_obj_set_style_border_width(header_, 0, LV_PART_MAIN);
         lv_obj_align(header_, LV_ALIGN_TOP_MID, 0, 0);
 
         // Title reads left, with the page's context line beside it. Centring
         // the title wasted the whole right half of a 64px strip on nothing,
         // and left no room to say which Track or Instrument you are editing.
+        // Child order matters to the host tests: title first, context second.
         title_label_ = lv_label_create(header_);
         lv_obj_set_style_text_color(title_label_, UI_COLOR_FG, LV_PART_MAIN);
         lv_obj_set_style_text_font(title_label_, UI_FONT_HEADING, LV_PART_MAIN);
-        lv_obj_align(title_label_, LV_ALIGN_LEFT_MID, UI_MARGIN_X, 0);
+        lv_obj_align(title_label_, LV_ALIGN_LEFT_MID, UI_HEADER_TITLE_X, 0);
 
         context_label_ = lv_label_create(header_);
         lv_obj_set_style_text_color(context_label_, UI_COLOR_DIM, LV_PART_MAIN);
@@ -76,6 +78,29 @@ void UINavigator::push(std::shared_ptr<UIPage> page) {
         lv_label_set_long_mode(context_label_, LV_LABEL_LONG_DOT);
         lv_obj_set_height(context_label_, lv_font_get_line_height(UI_FONT_BODY));
         lv_label_set_text(context_label_, "");
+
+        // The accent rail: the one accent mark every page shares, so the
+        // title reads as the page's name rather than as more chrome text.
+        rail_ = lv_obj_create(header_);
+        lv_obj_remove_style_all(rail_);
+        lv_obj_set_size(rail_, UI_HEADER_RAIL_W, UI_HEADER_RAIL_H);
+        lv_obj_set_pos(rail_, UI_PAGE_PAD, (UI_HEADER_HEIGHT - UI_HEADER_RAIL_H) / 2);
+        lv_obj_set_style_bg_color(rail_, UI_COLOR_ACCENT, 0);
+        lv_obj_set_style_bg_opa(rail_, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(rail_, UI_HEADER_RAIL_W / 2, 0);
+
+        // Status pill (PLAYING, LINK OK, APPLIED): built once, hidden until a
+        // page supplies one. Placed by layoutHeader().
+        pill_ = lv_label_create(header_);
+        lv_obj_remove_style_all(pill_);
+        lv_obj_add_style(pill_, &uiStyles().pill, 0);
+        lv_label_set_text(pill_, "");
+        lv_obj_add_flag(pill_, LV_OBJ_FLAG_HIDDEN);
+        pill_text_[0] = '\0';
+        pill_tone_ = 0xff;
+        pill_shown_ = false;
+
+        header_tabs_.create(header_, headerLayoutCb, this);
 
         // Output meters and engine CPU live in the header so they are visible
         // from every page, not just diagnostics.
@@ -128,6 +153,9 @@ void UINavigator::enter(std::shared_ptr<UIPage> page, bool exit_current) {
 
     LV_LOCK();
     lv_obj_clean(content_);
+    // The strip belongs to the page on top; the new one repopulates it in
+    // onEnter if it has tabs.
+    header_tabs_.clear();
     setHeaderFor(page.get());
     LV_UNLOCK();
 
@@ -146,8 +174,9 @@ void UINavigator::enter(std::shared_ptr<UIPage> page, bool exit_current) {
     ESP_LOGI(TAG, "Navigation stack depth: %zu", stack_.size());
 }
 
-// Title and context are one unit: the context is aligned to the title's right
-// edge, so it has to be repositioned every time the title's width changes.
+// Title, context and pill are one unit: the context is aligned to the title's
+// right edge and yields to the pill and tab strip, so any of them changing
+// re-places the others. Nothing is written when nothing changed.
 void UINavigator::setHeaderFor(UIPage* page) {
     if (!title_label_ || !page) {
         return;
@@ -170,12 +199,84 @@ void UINavigator::setHeaderFor(UIPage* page) {
         header_context_[sizeof(header_context_) - 1] = '\0';
         lv_label_set_text(context_label_, header_context_);
     }
-    if (title_changed || context_changed) {
-        lv_obj_update_layout(title_label_);
+
+    bool pill_changed = false;
+    if (pill_) {
+        const HeaderStatus status = page->headerStatus();
+        const char* text = status.text ? status.text : "";
+        const auto tone = static_cast<uint8_t>(status.tone);
+        pill_changed = std::strncmp(pill_text_, text, sizeof(pill_text_) - 1) != 0 ||
+                       (text[0] && tone != pill_tone_);
+        if (pill_changed) {
+            std::strncpy(pill_text_, text, sizeof(pill_text_) - 1);
+            pill_text_[sizeof(pill_text_) - 1] = '\0';
+            pill_tone_ = tone;
+            pill_shown_ = pill_text_[0] != '\0';
+            if (pill_shown_) {
+                lv_label_set_text(pill_, pill_text_);
+                lv_color_t fill = UI_COLOR_OK;
+                switch (status.tone) {
+                    case HeaderTone::Warn:
+                        fill = UI_COLOR_WARN;
+                        break;
+                    case HeaderTone::Err:
+                        fill = UI_COLOR_ERR;
+                        break;
+                    case HeaderTone::Accent:
+                        fill = UI_COLOR_ACCENT;
+                        break;
+                    case HeaderTone::Ok:
+                    default:
+                        break;
+                }
+                if (!lv_color_eq(lv_obj_get_style_bg_color(pill_, LV_PART_MAIN), fill))
+                    lv_obj_set_style_bg_color(pill_, fill, 0);
+                lv_obj_remove_flag(pill_, LV_OBJ_FLAG_HIDDEN);
+            } else {
+                lv_obj_add_flag(pill_, LV_OBJ_FLAG_HIDDEN);
+            }
+        }
+    }
+    if (title_changed || context_changed || pill_changed) {
+        layoutHeader();
+    }
+}
+
+void UINavigator::headerLayoutCb(void* self) {
+    static_cast<UINavigator*>(self)->layoutHeader();
+}
+
+void UINavigator::layoutHeader() {
+    if (!title_label_ || !context_label_) {
+        return;
+    }
+    // Right to left: the meters are fixed, then the pill, then the tab strip.
+    // Whatever is left between the title and the first of those is the
+    // context line's; below a readable width it hides rather than showing
+    // three dots and nothing else.
+    int32_t right = UI_HEADER_STATUS_X - UI_HEADER_GAP;
+    if (pill_shown_ && pill_) {
+        lv_obj_update_layout(pill_);
+        const int32_t w = lv_obj_get_width(pill_);
+        lv_obj_set_pos(pill_, right - w, (UI_HEADER_HEIGHT - lv_obj_get_height(pill_)) / 2);
+        right -= w + UI_HEADER_GAP;
+    }
+    if (!header_tabs_.empty()) {
+        header_tabs_.place(right);
+        right = header_tabs_.left() - UI_HEADER_GAP;
+    }
+    lv_obj_update_layout(title_label_);
+    const int32_t x = lv_obj_get_x(title_label_) + lv_obj_get_width(title_label_) + UI_HEADER_GAP;
+    const int32_t width = right - x;
+    const bool show = header_context_[0] != '\0' && width >= UI_HEADER_CRUMB_MIN_W;
+    const bool hidden = lv_obj_has_flag(context_label_, LV_OBJ_FLAG_HIDDEN);
+    if (show) {
+        if (hidden)
+            lv_obj_remove_flag(context_label_, LV_OBJ_FLAG_HIDDEN);
         lv_obj_align_to(context_label_, title_label_, LV_ALIGN_OUT_RIGHT_MID, UI_HEADER_GAP, 0);
-        lv_obj_update_layout(context_label_);
-        const int width = UI_HEADER_STATUS_X - UI_HEADER_GAP - lv_obj_get_x(context_label_);
-        lv_obj_set_width(context_label_, width > 0 ? width : 0);
+        lv_obj_set_width(context_label_, width);
+    } else if (!hidden) {
+        lv_obj_add_flag(context_label_, LV_OBJ_FLAG_HIDDEN);
     }
 }
 
@@ -240,6 +341,7 @@ void UINavigator::pop() {
 
         LV_LOCK();
         lv_obj_clean(content_);
+        header_tabs_.clear();  // see enter()
         setHeaderFor(prev.get());
         LV_UNLOCK();
 

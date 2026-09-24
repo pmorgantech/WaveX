@@ -30,7 +30,8 @@ void UITabHostPage::onEnter(lv_obj_t* parent) {
     lv_obj_clean(parent);
     active_ = -1;
 
-    root_ = tabGroupCreate(parent);
+    // Tabs in the header: the hosted pages get the whole content area.
+    root_ = tabGroupCreate(parent, TabBar::Header);
     tabview_ = root_;
 
     for (auto& t: tabs_) {
@@ -124,25 +125,15 @@ size_t UITabHostPage::consoleState(char* out, size_t cap, size_t len) {
     UIPage* p = activePage();
     len = AppendKvText(
         out, cap, len, "tab", p ? tabs_[static_cast<size_t>(active_)].title.c_str() : "-");
-    lv_obj_t* bar = tabview_ ? lv_tabview_get_tab_bar(tabview_) : nullptr;
     for (size_t i = 0; i < tabs_.size(); ++i) {
         char key[16];
         snprintf(key, sizeof(key), "tab%u", static_cast<unsigned>(i & 0xFF));
         len = AppendKvText(out, cap, len, key, tabs_[i].title.c_str());
-        lv_obj_t* btn = bar && i < lv_obj_get_child_count(bar)
-                            ? lv_obj_get_child(bar, static_cast<int32_t>(i))
-                            : nullptr;
-        if (btn) {
-            lv_obj_update_layout(btn);
-            lv_area_t a;
-            lv_obj_get_coords(btn, &a);
+        int32_t x = 0, y = 0;
+        if (tabGroupTabCenter(tabview_, static_cast<uint32_t>(i), &x, &y)) {
             char xy[16], v[24];
             snprintf(xy, sizeof(xy), "tab%uxy", static_cast<unsigned>(i & 0xFF));
-            snprintf(v,
-                     sizeof(v),
-                     "%ld,%ld",
-                     static_cast<long>((a.x1 + a.x2) / 2),
-                     static_cast<long>((a.y1 + a.y2) / 2));
+            snprintf(v, sizeof(v), "%ld,%ld", static_cast<long>(x), static_cast<long>(y));
             len = AppendKv(out, cap, len, xy, v);
         }
     }
@@ -158,13 +149,10 @@ bool UITabHostPage::consoleCommand(const char* args, char* reply, size_t cap) {
         p = detail::SkipSpaces(p);
         for (size_t i = 0; i < tabs_.size(); ++i) {
             if (strcasecmp(tabs_[i].title.c_str(), p) == 0) {
-                // lv_tabview_set_active() moves the view but only a tab-bar
-                // click raises VALUE_CHANGED, so activate the child here the
-                // way tabChangedCb would. (A host wanting the full touch path
-                // taps tab<i>xy instead.)
-                if (tabview_) {
-                    lv_tabview_set_active(tabview_, static_cast<uint32_t>(i), LV_ANIM_OFF);
-                }
+                // Move the view and header chips without raising the event,
+                // then activate the child here the way tabChangedCb would. (A
+                // host wanting the full touch path taps tab<i>xy instead.)
+                tabGroupSetActive(tabview_, static_cast<uint32_t>(i), false);
                 activate(static_cast<int>(i));
                 reply[0] = '\0';
                 return true;

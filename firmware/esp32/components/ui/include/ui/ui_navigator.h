@@ -2,6 +2,7 @@
 #pragma once
 
 #include "root_group.h"
+#include "ui_header_tabs.h"
 #include "ui_page.h"
 #include "ui_softkey_bar.h"
 
@@ -62,9 +63,14 @@ class UINavigator {
     bool canPop() const { return stack_.size() > 1; }
     void refreshSoftkeys();
 
-    /// Re-read the active page's contextLine() into the header. Call from a
-    /// page whose context changed without a push or pop (a Track switch, say).
+    /// Re-read the active page's contextLine() and headerStatus() into the
+    /// header. Call from a page whose context or status changed without a
+    /// push or pop (a Track switch, transport starting, say).
     void refreshContext();
+
+    /// The header's tab strip. Populated by tabGroupCreate(..., TabBar::Header)
+    /// or directly by a page; cleared on every page change.
+    HeaderTabs& headerTabs() { return header_tabs_; }
     void serviceNotices();
     uint32_t lockEvictions() const { return lock_evictions_; }
     size_t depth() const { return stack_.size(); }
@@ -111,6 +117,13 @@ class UINavigator {
     // so identical backend refreshes cannot invalidate the header repeatedly.
     char header_context_[256]{};
     lv_obj_t* shift_rule_ = nullptr;
+    lv_obj_t* rail_ = nullptr;  // accent rail left of the title
+    // Status pill: text and tone cached so an identical refresh writes nothing.
+    lv_obj_t* pill_ = nullptr;
+    char pill_text_[32]{};
+    uint8_t pill_tone_ = 0xff;
+    bool pill_shown_ = false;
+    HeaderTabs header_tabs_;
     lv_obj_t* content_ = nullptr;
     lv_obj_t* shift_chip_ = nullptr;
     lv_obj_t* shift_label_ = nullptr;
@@ -121,6 +134,10 @@ class UINavigator {
     void buildShiftChip();
     void refreshShiftChip();
     void setHeaderFor(UIPage* page);
+    // Places the pill, the tab strip and the context line against each
+    // other. Runs only when one of them changed.
+    void layoutHeader();
+    static void headerLayoutCb(void* self);
     static void shiftChipEventCb(lv_event_t* e);
     std::stack<std::shared_ptr<UIPage>> stack_;
     std::shared_ptr<UIPage> active_;

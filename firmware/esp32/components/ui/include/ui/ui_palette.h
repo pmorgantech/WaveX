@@ -18,6 +18,7 @@ namespace wavex_ui {
 namespace palette {
 
 constexpr uint32_t kColBg = WX_RGB_BG;          // page background
+constexpr uint32_t kColChrome = WX_RGB_CHROME;  // header / softkey bar fill
 constexpr uint32_t kColCard = WX_RGB_CARD;      // card fill
 constexpr uint32_t kColBorder = WX_RGB_LINE;    // card / row border
 constexpr uint32_t kColDim = WX_RGB_DIM;        // secondary text

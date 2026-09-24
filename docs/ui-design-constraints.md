@@ -17,15 +17,22 @@ structured, and how to build a page.
 > landscape touchscreen** (800×1280 panel, PPA-rotated 90°), rendered
 > with **LVGL 9.5** at **RGB565** (16-bit color, no alpha-heavy effects).
 >
-> **Fixed chrome, not negotiable:** a 64 px header (page title left, then the
-> page's context line; output meters, engine-CPU readout and the SHIFT chip
-> anchored right), a 3 px rule beneath it that turns shift-coloured while
-> Shift is latched, and a 96 px softkey bar at the bottom holding **exactly 6
-> equal-width cards**. Softkey labels are the page's primary actions and can
-> change with state (e.g. "Audition" ↔ "Stop"). An action that is unavailable
-> leaves its cell empty; one that exists but is disabled stays visible and
-> dimmed. Either way the row never reflows. The usable content area is
-> therefore **1280×637 px**.
+> **Fixed chrome, not negotiable:** a 64 px header (an accent rail and the
+> page title left, then the page's context line; output meters, engine-CPU
+> readout and the SHIFT chip anchored right), a 3 px rule beneath it that
+> turns shift-coloured while Shift is latched, and a 96 px softkey bar at the
+> bottom holding **exactly 6 equal-width cards**. A tabbed page draws its tabs
+> as chips in the header between the context line and the meters (a 56 px
+> in-content bar is the legacy form), and a page may add one status pill
+> there (PLAYING, LINK OK, APPLIED) filled in the ok/warn/error/accent tone.
+> The context line yields to both and hides below a readable width.
+> Softkey labels are the page's primary actions and can change with state
+> (e.g. "Audition" ↔ "Stop"). At most one key per row is **primary** (filled
+> in the accent); a **destructive** key keeps the neutral card and reads in
+> the error colour; an action that is unavailable leaves its cell as a ghost
+> outline; one that exists but is disabled stays a dimmed card. Either way
+> the row never reflows. The usable content area is therefore
+> **1280×637 px**.
 >
 > **Input model:** capacitive touch, plus a **rotary encoder** that moves
 > page-defined selection/values and clicks to activate, plus a hardware
@@ -36,20 +43,24 @@ structured, and how to build a page.
 >
 > **Typography:** two faces, eleven sizes, and nothing else exists on the
 > device — naming another size is a link error. Montserrat for prose at 14
-> (micro), 18 (small), 22 (body), 26 (title), 30 (heading: page title, row
-> titles, softkey labels) and 36. JetBrains Mono for anything read as a number at 14,
+> (micro), 18 (small: hints, caps field names), 22 (body, tab chips), 26
+> (title: card titles, softkey labels), 30 (heading: page title, row titles)
+> and 36. JetBrains Mono for anything read as a number at 14,
 > 18, 26, 38 and 48 (hero values). Use the mono face for
 > values that update live: it is tabular, so a changing digit does not shift
 > the widgets beside it. Roles are named `UI_FONT_*` in `ui_theme.h`; snap a
 > design to the nearest existing step rather than adding a font table.
 >
-> **Color:** a dark theme built from named roles, not literals — background,
-> card, card-alt, line, foreground, dim, dimmer, accent, accent-foreground,
-> ok, warn, shift, error. Four palettes (`neutral`, `amber`, `teal`,
-> `contrast`) are selected at compile time with
+> **Color:** a theme built from named roles, not literals — background,
+> chrome (header and softkey bar), card, card-alt, line, foreground, dim,
+> dimmer, accent, accent-foreground, ok, warn, shift, error. One accent per
+> theme marks focus, selection and the primary key; green, amber and red are
+> reserved for status, and red also means record or destructive. Six
+> palettes (`neutral` — the design's Graphite — `midnight`, `stagelight`,
+> `amber`, `teal`, `contrast`) are selected at compile time with
 > `-DWAVEX_UI_THEME=<name>`; they re-map colours only, so a design that fits
-> one fits all four. Design against the roles, never a hex value. Gradients
-> and large blended areas still consume rendering bandwidth.
+> one fits all of them. Design against the roles, never a hex value.
+> Gradients and large blended areas still consume rendering bandwidth.
 >
 > **Rendering budget:** the display uses partial buffers of 800×20 pixels
 > in PSRAM, with PPA rotation through the LVGL port. Tear-free scanout is
@@ -87,9 +98,11 @@ structured, and how to build a page.
 | LVGL 9.5.0, RGB565 | `main/idf_component.yml` pins `lvgl/lvgl: >=9.4,<10`; `firmware/esp32/dependencies.lock` resolves **9.5.0**. `CONFIG_LV_COLOR_DEPTH=16` |
 | Partial draw buffers and PPA scratch in PSRAM | `.buffer_size = BSP_LCD_H_RES * 20, .double_buffer = true, .buff_dma = false, .buff_spiram = true`, `display_manager.cpp` |
 | Header 64 px / rule 3 px / softkeys 96 px / 6 cards / content 1280×637 | `UI_HEADER_HEIGHT`, `UI_SHIFT_RULE_HEIGHT`, `UI_HOTKEY_HEIGHT`, `UI_CONTENT_HEIGHT` in `components/ui/styles/ui_theme.h`; `NUM_SOFTKEYS = 6` in `ui_softkey.h` |
-| Empty vs disabled softkey | `SoftkeyBar::setSoftkeys()` in `ui_softkey_bar.cpp` |
+| Header tab chips, status pill, context yielding | `HeaderTabs` (`ui_header_tabs.h`), `UIPage::headerStatus()`, `UINavigator::layoutHeader()`; `tabGroupCreate(parent, TabBar::Header)` |
+| Softkey roles; empty vs disabled | `SoftkeyRole` in `ui_softkey.h`; `SoftkeyBar::applyLook()` in `ui_softkey_bar.cpp` |
+| Shared static styles | `uiStyles()` in `components/ui/styles/ui_styles.h` |
 | Fonts | `CONFIG_LV_FONT_MONTSERRAT_*` in `sdkconfig.defaults`; mono tables in `components/ui/fonts/` (regenerate with `scripts/gen_ui_fonts.sh`); role mapping in `ui_theme.h` |
-| Palette, four compile-time themes | `WX_RGB_*` in `components/ui/styles/themes/`, roles in `ui_theme.h`, selection in `components/ui/CMakeLists.txt` |
+| Palette, six compile-time themes | `WX_RGB_*` in `components/ui/styles/themes/`, roles in `ui_theme.h`, selection in `components/ui/CMakeLists.txt` |
 | Widget set | `CONFIG_LV_USE_*` in `firmware/esp32/sdkconfig` |
 | 30 FPS cap | `vTaskDelay(pdMS_TO_TICKS(32))` in `main/ui_task.cpp` |
 | Encoder + touch + keypad | `InputDispatcher`, GT9271 touch via the GT911 driver, TCA8418 keypad component. Note the encoder moves focus *within a page* (`UIPage::onInput`); there is no focus concept on the softkey bar, so a softkey is reached by touch or by a panel SOFT key, never by scrolling to it |

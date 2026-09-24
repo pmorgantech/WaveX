@@ -84,6 +84,17 @@ state across tab changes, such as Instrument and Diagnostics. Reuse the
 shared chrome rather than duplicating styles. Diagnostics builds tab bodies
 lazily to bound entry work.
 
+`tabGroupCreate(parent, TabBar::Header)` draws the tabs as chips in the
+navigation header (`HeaderTabs`, owned by `UINavigator`) and hides the
+tabview's own bar, so the page keeps the whole content area. Sample,
+Settings and Diagnostics use it; Instrument and Play keep the in-content
+bar until the header can carry eight stage chips beside their context line.
+Change tabs from code with `tabGroupSetActive()`, which syncs the chips and
+raises `LV_EVENT_VALUE_CHANGED` only when the tab actually changes;
+`lv_tabview_set_active()` raises nothing in LVGL 9.5. The navigator clears
+the strip on every page change, and a page without a tab group may populate
+it directly (`headerTabs().set()`) when its "tabs" are views of one thing.
+
 Instrument Browser loads WXI/SFZ sounds. Project → Shift → Banks opens Bank
 Manager with stable slot navigation, named file operations and confirmed recall
 into the selected Track. Its current file-copy workflow is described in
@@ -112,6 +123,9 @@ Bank, Scene and Song work is tracked in the
   callback cannot outlive the page.
 - `contextLine()` identifies the Track, Instrument or sample being edited.
   The navigator copies its text; call `refreshContext()` when it changes.
+- `headerStatus()` supplies the header's one status pill (text and tone).
+  Read with the context line; the navigator caches text and tone and
+  re-places the context, pill and tab strip only when one of them changed.
 
 Sample Edit creates its four visible parameter cards on entry and creates later
 cards when their parameter window first appears. Play creates the piano keys on
@@ -189,7 +203,11 @@ future LED/pot work live in [panel-controls.md](features/panel-controls.md).
 `SoftkeyBar` always has six positions. Touch and mapped panel SOFT keys
 invoke the displayed action. Encoder events are handled by the active page;
 there is no implemented encoder-focus traversal of the softkey bar.
-Use theme roles for text/colour and preserve empty versus disabled actions.
+A key's `SoftkeyRole` picks its card: neutral, primary (the accent fill, at
+most one per row) or destructive (error-coloured text). Empty slots are
+ghost outlines and disabled keys dimmed cards. Each look is a shared style
+pair from `ui_styles.h`; the bar caches the look drawn per slot and swaps
+styles only when it changes.
 
 Shift toggles on touch-down so a second finger can press a shifted action
 while the first remains on Shift. A tap still latches it: the header chip and rule indicate it, a shifted action

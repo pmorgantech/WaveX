@@ -3,6 +3,7 @@
 #define WAVEX_UI_THEME_TEAL_H
 #define WX_THEME_NAME "teal"
 #define WX_RGB_BG 0x070D0F
+#define WX_RGB_CHROME 0x0B1417
 #define WX_RGB_CARD 0x0F1B1F
 #define WX_RGB_CARD2 0x15252A
 #define WX_RGB_LINE 0x22393F

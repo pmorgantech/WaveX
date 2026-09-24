@@ -3,6 +3,7 @@
 #define WAVEX_UI_THEME_CONTRAST_H
 #define WX_THEME_NAME "contrast"
 #define WX_RGB_BG 0x000000
+#define WX_RGB_CHROME 0x080808
 #define WX_RGB_CARD 0x101010
 #define WX_RGB_CARD2 0x1C1C1C
 #define WX_RGB_LINE 0x6A6A6A

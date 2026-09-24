@@ -11,6 +11,15 @@ versioning and release process.
 
 ## [Unreleased]
 
+### Changed
+
+- Restyled the ESP32 UI chrome to the WaveX UI v2 design: the Graphite palette
+  (with new Midnight and Stage Light themes), an accent rail beside the page
+  title, tab chips and an optional status pill in the header (Sample, Settings
+  and Diagnostics tabs now live there, returning the 56 px bar to content),
+  softkey roles (primary accent fill, destructive text, ghosted empty slots)
+  and a shared static style set. Panel checks remain open.
+
 ### Added
 
 - Added USB MIDI 1.0 host support for a directly connected adapter on the first

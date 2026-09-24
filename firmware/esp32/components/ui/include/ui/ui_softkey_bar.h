@@ -37,17 +37,22 @@ class SoftkeyBar {
     bool buttonCenter(int index, int32_t* x, int32_t* y) const;
 
    private:
+    /// How a slot is drawn. Derived from the key and the row; the bar caches
+    /// what each slot last drew so an identical refresh writes nothing.
+    enum class Look : uint8_t { None = 0, Empty, Disabled, Normal, Primary, Destructive, Shifted };
+    static Look lookFor(const Softkey& key, bool shifted);
+    void applyLook(int index, Look look);
+
     static void event_cb(lv_event_t* e);
     static void runPending(void* data);
     PendingActions pending_;
     bool pending_scheduled_ = false;
-    bool visuals_initialized_ = false;
-    bool drawn_shifted_ = false;
 
     lv_obj_t* container_ = nullptr;
     std::array<lv_obj_t*, NUM_SOFTKEYS> btns_{};
     std::array<lv_obj_t*, NUM_SOFTKEYS> labels_{};
     std::array<Softkey, NUM_SOFTKEYS> keys_{};
+    std::array<Look, NUM_SOFTKEYS> drawn_{};
 };
 
 }  // namespace wavex_ui

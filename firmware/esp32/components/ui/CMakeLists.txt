@@ -60,6 +60,8 @@ set(COMPONENT_SRCS
     "pages/ui_sample_edit_page.cpp"
     "pages/ui_sample_file_page.cpp"
     "styles/ui_theme.cpp"
+    "styles/ui_styles.cpp"
+    "src/ui_header_tabs.cpp"
     "fonts/wavex_mono_14.c"
     "fonts/wavex_mono_18.c"
     "fonts/wavex_mono_26.c"
@@ -102,14 +104,14 @@ idf_component_register(
 
 # Compile-time theme selection. The palette lives in styles/themes/; this
 # picks which one styles/ui_theme.h includes. Themes only re-map colours -
-# layout, type and geometry are identical across all four - so switching one
-# cannot change whether a page fits.
+# layout, type and geometry are identical across all of them - so switching
+# one cannot change whether a page fits.
 set(WAVEX_UI_THEME "neutral" CACHE STRING "WaveX UI palette")
-set_property(CACHE WAVEX_UI_THEME PROPERTY STRINGS neutral amber teal contrast)
+set_property(CACHE WAVEX_UI_THEME PROPERTY STRINGS neutral midnight stagelight amber teal contrast)
 string(TOUPPER "${WAVEX_UI_THEME}" WAVEX_UI_THEME_UPPER)
-if(NOT WAVEX_UI_THEME MATCHES "^(neutral|amber|teal|contrast)$")
+if(NOT WAVEX_UI_THEME MATCHES "^(neutral|midnight|stagelight|amber|teal|contrast)$")
     message(FATAL_ERROR
-            "WAVEX_UI_THEME must be neutral, amber, teal or contrast "
+            "WAVEX_UI_THEME must be neutral, midnight, stagelight, amber, teal or contrast "
             "(got '${WAVEX_UI_THEME}')")
 endif()
 # Public, not private: ui_theme.h is included by main/ and by other components,

@@ -89,7 +89,9 @@ TEST_F(SoftkeyBarRenderTest, EmptyDisabledAndRecreatedSlotsKeepCorrectInteractio
     bar_.setSoftkeys(keys);
     EXPECT_FALSE(bar_.press(0));
     EXPECT_FALSE(lv_obj_has_flag(Button(0), LV_OBJ_FLAG_CLICKABLE));
-    EXPECT_EQ(lv_obj_get_style_border_width(Button(0), LV_PART_MAIN), 0);
+    // Empty: a ghost outline, no fill.
+    EXPECT_EQ(lv_obj_get_style_bg_opa(Button(0), LV_PART_MAIN), LV_OPA_TRANSP);
+    EXPECT_EQ(lv_obj_get_style_border_width(Button(0), LV_PART_MAIN), UI_BORDER_WIDTH);
     keys[0] = {"Run", [] {}, false, "Unavailable"};
     bar_.setSoftkeys(keys);
     EXPECT_FALSE(bar_.press(0));
@@ -99,7 +101,55 @@ TEST_F(SoftkeyBarRenderTest, EmptyDisabledAndRecreatedSlotsKeepCorrectInteractio
     keys[0].enabled = true;
     bar_.setSoftkeys(keys);
     EXPECT_TRUE(lv_obj_has_flag(Button(0), LV_OBJ_FLAG_CLICKABLE));
-    EXPECT_GT(lv_obj_get_style_border_width(Button(0), LV_PART_MAIN), 0);
+    EXPECT_EQ(lv_obj_get_style_bg_opa(Button(0), LV_PART_MAIN), LV_OPA_COVER);
+    EXPECT_TRUE(lv_color_eq(lv_obj_get_style_bg_color(Button(0), LV_PART_MAIN), UI_COLOR_CARD_ALT));
     EXPECT_TRUE(bar_.press(0));
     Draw();
+}
+
+TEST_F(SoftkeyBarRenderTest, RolesDrawDistinctCardsAndEmptySlotsGhost) {
+    std::array<wavex_ui::Softkey, wavex_ui::NUM_SOFTKEYS> keys{};
+    keys[0] = {"Back", [] {}};
+    keys[1] = {"Load", [] {}};
+    keys[1].role = wavex_ui::SoftkeyRole::Primary;
+    keys[2] = {"Delete", [] {}};
+    keys[2].role = wavex_ui::SoftkeyRole::Destructive;
+    keys[3] = {"Apply", [] {}, false, "No edits"};
+    bar_.setSoftkeys(keys);
+    Settle();
+    EXPECT_TRUE(lv_color_eq(lv_obj_get_style_bg_color(Button(0), LV_PART_MAIN), UI_COLOR_CARD_ALT));
+    EXPECT_TRUE(lv_color_eq(lv_obj_get_style_text_color(Button(0), LV_PART_MAIN), UI_COLOR_FG));
+    EXPECT_TRUE(lv_color_eq(lv_obj_get_style_bg_color(Button(1), LV_PART_MAIN), UI_COLOR_ACCENT));
+    EXPECT_TRUE(
+        lv_color_eq(lv_obj_get_style_text_color(Button(1), LV_PART_MAIN), UI_COLOR_ACCENT_FG));
+    EXPECT_TRUE(lv_color_eq(lv_obj_get_style_text_color(Button(2), LV_PART_MAIN), UI_COLOR_ERR));
+    EXPECT_TRUE(lv_color_eq(lv_obj_get_style_text_color(Button(3), LV_PART_MAIN), UI_COLOR_DIMMER));
+    EXPECT_FALSE(lv_obj_has_flag(Button(3), LV_OBJ_FLAG_CLICKABLE));
+    // Empty: an outline on the bar, not a card.
+    EXPECT_EQ(lv_obj_get_style_bg_opa(Button(4), LV_PART_MAIN), LV_OPA_TRANSP);
+    EXPECT_EQ(lv_obj_get_style_border_width(Button(4), LV_PART_MAIN), UI_BORDER_WIDTH);
+    EXPECT_FALSE(lv_obj_has_flag(Button(4), LV_OBJ_FLAG_CLICKABLE));
+    // The label inherits its face from the card: one style swap relooks a slot.
+    EXPECT_EQ(lv_obj_get_style_text_font(lv_obj_get_child(Button(1), 0), LV_PART_MAIN),
+              UI_FONT_SOFTKEY);
+    // Every card keeps its slot and width whatever its role.
+    lv_obj_update_layout(bar_.container());
+    const int32_t w = lv_obj_get_width(Button(0));
+    for (int i = 1; i < wavex_ui::NUM_SOFTKEYS; ++i)
+        EXPECT_EQ(lv_obj_get_width(Button(i)), w);
+    // Changing only a role redraws; repeating it does not.
+    flushes = 0;
+    keys[0].role = wavex_ui::SoftkeyRole::Primary;
+    bar_.setSoftkeys(keys);
+    Draw();
+    EXPECT_GT(flushes, 0u);
+    EXPECT_TRUE(lv_color_eq(lv_obj_get_style_bg_color(Button(0), LV_PART_MAIN), UI_COLOR_ACCENT));
+    flushes = 0;
+    bar_.setSoftkeys(keys);
+    Draw();
+    EXPECT_EQ(flushes, 0u);
+    // The shifted row tints every live key regardless of role.
+    bar_.setSoftkeys(keys, true);
+    EXPECT_TRUE(lv_color_eq(lv_obj_get_style_bg_color(Button(1), LV_PART_MAIN), UI_COLOR_SHIFT));
+    EXPECT_TRUE(lv_color_eq(lv_obj_get_style_text_color(Button(3), LV_PART_MAIN), UI_COLOR_DIMMER));
 }

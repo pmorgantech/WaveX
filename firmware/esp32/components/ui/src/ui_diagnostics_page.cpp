@@ -209,7 +209,8 @@ void UIDiagnosticsPage::buildTabs(lv_obj_t* parent) {
     // Chrome comes from ui_tab_group so every tabbed page in the UI matches by
     // construction. This page was where the styling was written; it now
     // consumes the shared helper rather than owning a private copy of it.
-    tabview = tabGroupCreate(parent);
+    // Tabs in the header: the card grid gets the whole content area.
+    tabview = tabGroupCreate(parent, TabBar::Header);
 
     // Order is the one docs/ui-information-architecture.md §1 pins: the two
     // machines first, then the four subsystem views.
@@ -243,7 +244,7 @@ void UIDiagnosticsPage::buildTabs(lv_obj_t* parent) {
     // blank - which is exactly how Audio, Link and Storage read as broken.
     lv_obj_add_event_cb(tabview, &UIDiagnosticsPage::onTabChanged, LV_EVENT_VALUE_CHANGED, this);
     ensureTabBuilt(active_tab);
-    lv_tabview_set_active(tabview, active_tab, LV_ANIM_OFF);
+    tabGroupSetActive(tabview, active_tab, false);
 }
 
 void UIDiagnosticsPage::ensureTabBuilt(uint8_t tab) {
@@ -298,9 +299,9 @@ void UIDiagnosticsPage::setActiveTab(uint8_t tab) {
     // First visit to this tab pays for its content here rather than at page
     // entry. This runs on the UI task, from a touch event or a softkey.
     ensureTabBuilt(tab);
-    if (tabview && lv_tabview_get_tab_active(tabview) != tab) {
-        lv_tabview_set_active(tabview, tab, LV_ANIM_OFF);
-    }
+    // Already reacting to the change here, so no event; the header chips
+    // still follow.
+    tabGroupSetActive(tabview, tab, false);
     // Refresh now rather than waiting for the next timer tick: otherwise a
     // freshly-opened tab shows whatever it was built with for up to a second,
     // which reads as "this tab has no data".

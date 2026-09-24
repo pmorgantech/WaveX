@@ -369,6 +369,12 @@ read failures at HV-023 before claiming recovery acceptance.
 - [ ] Investigate font sizes and vertical layout on the 1280×800 panel.
   The display adds 80 pixels of height. Evaluate content space below the
   title/status bar, page tabs and soft-buttons on the real panel.
+- [ ] Check the UI v2 chrome on the panel: seven header tab chips beside the
+  Settings/Diagnostics titles, the context line yielding to a status pill,
+  softkey role colours under RGB565, and the Graphite palette's contrast.
+- Move the Instrument and Play tab bars into the header
+  (`tabGroupCreate(parent, TabBar::Header)`) once eight stage chips fit beside
+  their context line; compare page-entry RENDER cost before and after.
 - Resolve tear-free landscape scanout and verify backlight registers on hardware
   (HV-018).
 - If ten-contact support is adopted, add a GT9271-capable read path; the current

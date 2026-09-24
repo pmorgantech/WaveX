@@ -10,17 +10,29 @@
 
 namespace wavex_ui {
 
+/**
+ * @brief How a softkey is drawn, beyond enabled/empty.
+ *
+ * Normal is a neutral card. Primary is the one filled card in the row - the
+ * action the page is for (Load, Open, Confirm), at most one per row.
+ * Destructive keeps the neutral card but reads in the error colour (Delete,
+ * Clear lock, Discard), so a key that cannot be undone is never mistaken for
+ * one that can.
+ */
+enum class SoftkeyRole : uint8_t { Normal = 0, Primary, Destructive };
+
 struct Softkey {
-    std::string label;              ///< Display text; empty renders an inert slot
-    std::function<void()> onPress;  ///< Callback when button is pressed
-    bool enabled = true;            ///< False renders it dimmed, not hidden - the
-                                    ///< row is a fixed six positions and a key
-                                    ///< that vanishes moves every other one
-    std::string why{};              ///< Shown when disabled: why it does nothing.
-                                    ///< The {} is load-bearing: an NSDMI keeps
-                                    ///< -Wmissing-field-initializers quiet at the
-                                    ///< dozens of {label, cb} aggregate inits.
-    bool active = false;            ///< Explicit LED state, independent of the label text.
+    std::string label;                       ///< Display text; empty renders an inert slot
+    std::function<void()> onPress;           ///< Callback when button is pressed
+    bool enabled = true;                     ///< False renders it dimmed, not hidden - the
+                                             ///< row is a fixed six positions and a key
+                                             ///< that vanishes moves every other one
+    std::string why{};                       ///< Shown when disabled: why it does nothing.
+                                             ///< The {} is load-bearing: an NSDMI keeps
+                                             ///< -Wmissing-field-initializers quiet at the
+                                             ///< dozens of {label, cb} aggregate inits.
+    bool active = false;                     ///< Explicit LED state, independent of the label text.
+    SoftkeyRole role = SoftkeyRole::Normal;  ///< Fill and text colour; see SoftkeyRole.
 };
 
 constexpr int NUM_SOFTKEYS = 6;

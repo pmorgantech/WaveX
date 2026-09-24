@@ -55,6 +55,15 @@ target_compile_definitions(lvgl_host PUBLIC LV_CONF_PATH="${LVGL_HOST_CONF}")
 # renderer makes these tests take seconds rather than milliseconds.
 target_compile_options(lvgl_host PRIVATE -w -O1)
 
+# The navigation chrome as one unit: navigator, header tab strip, softkey bar
+# and the shared styles they draw with. Anything that links one of them needs
+# all four.
+set(WAVEX_CHROME_SOURCES
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/ui_navigator.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/ui_header_tabs.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/ui_softkey_bar.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/styles/ui_styles.cpp)
+
 foreach(test_source IN LISTS widget_tests)
     cmake_path(GET test_source STEM test_name)
 
@@ -92,8 +101,25 @@ foreach(test_source IN LISTS widget_tests)
     endif()
 
     if(test_name STREQUAL "softkey_bar_test")
+        file(GLOB SOFTKEY_FONTS ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/fonts/wavex_mono_*.c)
         target_sources(${test_name} PRIVATE
-            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/ui_softkey_bar.cpp)
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/ui_softkey_bar.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/styles/ui_styles.cpp
+            ${SOFTKEY_FONTS})
+        target_include_directories(${test_name} PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/stubs
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/include)
+    endif()
+
+    if(test_name STREQUAL "header_tabs_test")
+        file(GLOB HEADER_TABS_FONTS
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/fonts/wavex_mono_*.c)
+        target_sources(${test_name} PRIVATE
+            ${WAVEX_CHROME_SOURCES}
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/ui_tab_group.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/ui_tab_host_page.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/multi_touch_input.cpp
+            ${HEADER_TABS_FONTS})
         target_include_directories(${test_name} PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/stubs
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/include)
@@ -103,8 +129,7 @@ foreach(test_source IN LISTS widget_tests)
         file(GLOB SHIFT_TOUCH_FONTS
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/fonts/wavex_mono_*.c)
         target_sources(${test_name} PRIVATE
-            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/ui_navigator.cpp
-            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/ui_softkey_bar.cpp
+            ${WAVEX_CHROME_SOURCES}
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/multi_touch_input.cpp
             ${SHIFT_TOUCH_FONTS})
         target_include_directories(${test_name} PRIVATE
@@ -177,8 +202,7 @@ foreach(test_source IN LISTS widget_tests)
         endif()
         target_sources(${test_name} PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/pages/${WAVEX_PAGE_SOURCE}
-            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/ui_navigator.cpp
-            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/ui_softkey_bar.cpp
+            ${WAVEX_CHROME_SOURCES}
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/current_track.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/styles/ui_theme.cpp
             ${MIXER_FONTS})

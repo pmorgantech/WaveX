@@ -10,11 +10,13 @@
  * ## Themes
  *
  * The palette is chosen at compile time from `themes/ui_theme_<name>.h`. Set
- * it with `-DWAVEX_UI_THEME=<neutral|amber|teal|contrast>` at configure time;
- * `components/ui/CMakeLists.txt` validates the name and turns it into the
- * `WAVEX_UI_THEME_*` define read below. Themes only re-map the raw
- * `WX_RGB_*` values; no layout, font or geometry differs between them, so a
- * page that draws correctly in one draws correctly in all four.
+ * it with `-DWAVEX_UI_THEME=<neutral|midnight|stagelight|amber|teal|contrast>`
+ * at configure time; `components/ui/CMakeLists.txt` validates the name and
+ * turns it into the `WAVEX_UI_THEME_*` define read below. Themes only re-map
+ * the raw `WX_RGB_*` values; no layout, font or geometry differs between them,
+ * so a page that draws correctly in one draws correctly in all of them.
+ * `neutral` is the design's Graphite palette; `midnight` and `stagelight` are
+ * its two alternates.
  *
  * ## Two spellings of the same palette
  *
@@ -42,6 +44,10 @@
 #include "themes/ui_theme_teal.h"
 #elif defined(WAVEX_UI_THEME_CONTRAST)
 #include "themes/ui_theme_contrast.h"
+#elif defined(WAVEX_UI_THEME_MIDNIGHT)
+#include "themes/ui_theme_midnight.h"
+#elif defined(WAVEX_UI_THEME_STAGELIGHT)
+#include "themes/ui_theme_stagelight.h"
 #else
 #include "themes/ui_theme_neutral.h"
 #endif
@@ -53,7 +59,8 @@
 // and is what stays correct when a theme redefines the underlying colour.
 // ---------------------------------------------------------------------------
 #define UI_COLOR_BG lv_color_hex(WX_RGB_BG)             // page background
-#define UI_COLOR_CARD lv_color_hex(WX_RGB_CARD)         // card / header fill
+#define UI_COLOR_CHROME lv_color_hex(WX_RGB_CHROME)     // header and softkey bar fill
+#define UI_COLOR_CARD lv_color_hex(WX_RGB_CARD)         // card fill
 #define UI_COLOR_CARD_ALT lv_color_hex(WX_RGB_CARD2)    // inset well, gauge track
 #define UI_COLOR_LINE lv_color_hex(WX_RGB_LINE)         // 1px card border, rules
 #define UI_COLOR_FG lv_color_hex(WX_RGB_FG)             // primary text
@@ -81,9 +88,9 @@
 // aliases, not a second palette - do not add to this list, and prefer the role
 // names above in new code.
 #define UI_COLOR_BACKGROUND UI_COLOR_BG
-#define UI_COLOR_HEADER UI_COLOR_CARD
+#define UI_COLOR_HEADER UI_COLOR_CHROME
 #define UI_COLOR_CONTENT UI_COLOR_BG
-#define UI_COLOR_HOTKEY UI_COLOR_BG
+#define UI_COLOR_HOTKEY UI_COLOR_CHROME
 #define UI_COLOR_BORDER UI_COLOR_LINE
 #define UI_COLOR_TEXT UI_COLOR_FG
 #define UI_COLOR_BUTTON UI_COLOR_ACCENT
@@ -124,7 +131,7 @@
 #define UI_FONT_SMALL &lv_font_montserrat_18    // hints, secondary lines
 #define UI_FONT_BODY &lv_font_montserrat_22     // body text, tab labels
 #define UI_FONT_TITLE &lv_font_montserrat_26    // section and card titles
-#define UI_FONT_HEADING &lv_font_montserrat_30  // page title, row titles, softkeys
+#define UI_FONT_HEADING &lv_font_montserrat_30  // page title, row titles, card titles
 #define UI_FONT_DISPLAY &lv_font_montserrat_36  // a label on a large touch target
 
 #define UI_FONT_MONO_MICRO &wavex_mono_14  // CPU %, tiny counters
@@ -132,6 +139,13 @@
 #define UI_FONT_MONO_VALUE &wavex_mono_26  // tile values
 #define UI_FONT_MONO_LARGE &wavex_mono_38  // large readouts in a dense layout
 #define UI_FONT_MONO_HERO &wavex_mono_48   // the one value a card is about
+
+// Roles that name a place rather than a size, so the design's "25px softkey
+// labels" or "16px caps field names" snap to one ladder step in one line.
+#define UI_FONT_SOFTKEY UI_FONT_TITLE    // softkey card labels
+#define UI_FONT_LABEL UI_FONT_SMALL      // letter-spaced caps field names on cards
+#define UI_FONT_TAB UI_FONT_BODY         // header tab chips, up to five tabs
+#define UI_FONT_TAB_DENSE UI_FONT_SMALL  // header tab chips, six or more tabs
 
 // ---------------------------------------------------------------------------
 // Chrome geometry
@@ -155,18 +169,24 @@
 // leaves its cell empty so the row cannot reflow and a key never moves under
 // the user's finger.
 #define UI_SOFTKEY_COUNT 6
-#define UI_SOFTKEY_GAP 8
-#define UI_SOFTKEY_PAD_X 20
+#define UI_SOFTKEY_GAP 10
+#define UI_SOFTKEY_PAD_X UI_PAGE_PAD
 #define UI_SOFTKEY_PAD_TOP 8
 #define UI_SOFTKEY_PAD_BOTTOM 12
 #define UI_SOFTKEY_CARD_HEIGHT \
     (UI_HOTKEY_HEIGHT - UI_SOFTKEY_PAD_TOP - UI_SOFTKEY_PAD_BOTTOM)  // 76
 
 // Shared spacing and shape.
-#define UI_MARGIN_X 20  // content inset from the screen edge
+#define UI_MARGIN_X 20  // legacy content inset; redesigned pages use UI_PAGE_PAD
+#define UI_PAGE_PAD 12  // content inset and chrome padding (design frame)
 #define UI_GUTTER 8     // between sibling cards
-#define UI_RADIUS_CARD 10
+#define UI_GUTTER_WIDE 12
+#define UI_RADIUS_PANEL 16  // large content cards
+#define UI_RADIUS_CARD 12   // tiles, rows, softkey cards
 #define UI_RADIUS_BUTTON 12
+#define UI_RADIUS_CONTROL 12  // segmented well, stepper, toggle track
+#define UI_RADIUS_SEGMENT 9   // a segment inside its well
+#define UI_RADIUS_PILL LV_RADIUS_CIRCLE
 #define UI_RADIUS_CHIP 8
 #define UI_RADIUS_BADGE 5
 #define UI_BORDER_WIDTH 1  // cards carry a hairline, not a 2px slab
@@ -175,6 +195,18 @@
 #define UI_PADDING_SMALL 5
 #define UI_PADDING_MEDIUM 10
 #define UI_PADDING_LARGE 15
+
+// Controls. Pick the control by how many values it has: two is a toggle,
+// three to five a segmented control, six to sixteen a cycle, a number a
+// stepper, continuous a value card. All share one height so a row of mixed
+// controls lines up, and every touch target clears UI_TOUCH_TARGET_MIN with
+// its card padding.
+#define UI_CONTROL_HEIGHT 56
+#define UI_TOGGLE_WIDTH 96
+#define UI_TOGGLE_HEIGHT UI_CONTROL_HEIGHT
+#define UI_TOUCH_TARGET_MIN 64
+#define UI_BADGE_HEIGHT 22  // E1-E4 encoder badge on a card corner
+#define UI_HINT_HEIGHT 28   // one-line hint above the softkeys
 
 // Tab bar, for the pages that group stages behind one (ui_tab_group.h).
 #define UI_TAB_BAR_HEIGHT 56
@@ -185,6 +217,17 @@
 // strip and the navigator lay out against these, so the two cannot disagree
 // about where the chip starts.
 #define UI_HEADER_GAP 18
+#define UI_HEADER_RAIL_W 6  // accent rail left of the title
+#define UI_HEADER_RAIL_H 28
+#define UI_HEADER_TITLE_X (UI_PAGE_PAD + UI_HEADER_RAIL_W + 16)
+#define UI_HEADER_TAB_H 44            // header tab chip
+#define UI_HEADER_TAB_PAD_X 16        // chip side padding, up to five tabs
+#define UI_HEADER_TAB_PAD_X_DENSE 10  // six or more tabs
+#define UI_HEADER_TAB_DENSE_COUNT 6
+#define UI_HEADER_TAB_MAX 8
+#define UI_HEADER_PILL_H 40  // status pill (PLAYING, LINK OK, APPLIED)
+#define UI_HEADER_PILL_PAD_X 14
+#define UI_HEADER_CRUMB_MIN_W 80  // below this the context line hides rather than ellipsises
 #define UI_SHIFT_CHIP_W 100
 #define UI_SHIFT_CHIP_H 40
 #define UI_SHIFT_CHIP_Y ((UI_HEADER_HEIGHT - UI_SHIFT_CHIP_H) / 2)

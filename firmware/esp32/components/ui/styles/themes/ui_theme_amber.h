@@ -3,6 +3,7 @@
 #define WAVEX_UI_THEME_AMBER_H
 #define WX_THEME_NAME "amber"
 #define WX_RGB_BG 0x0E0B08
+#define WX_RGB_CHROME 0x140F0B
 #define WX_RGB_CARD 0x1B1610
 #define WX_RGB_CARD2 0x251E15
 #define WX_RGB_LINE 0x3A3022

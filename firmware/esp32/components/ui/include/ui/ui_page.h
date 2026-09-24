@@ -13,6 +13,21 @@
 
 namespace wavex_ui {
 
+/// Fill colour of the header status pill, by what the status means.
+enum class HeaderTone : uint8_t { Ok = 0, Warn, Err, Accent };
+
+/**
+ * @brief An optional status pill at the right of the header.
+ *
+ * A short caps word about the page's live state - PLAYING, LINK OK, APPLIED,
+ * RECORDING - filled in the tone's colour. `text` null hides the pill. The
+ * navigator copies the text, so it may point at a member buffer.
+ */
+struct HeaderStatus {
+    const char* text = nullptr;
+    HeaderTone tone = HeaderTone::Ok;
+};
+
 /// Base class for all UI pages/screens. Each page manages its own LVGL
 /// objects, state, and input handling, and can be pushed/popped from a
 /// navigation stack (see UINavigator).
@@ -54,6 +69,14 @@ class UIPage {
      * immediately, so it may point at a member buffer the page rewrites.
      */
     virtual const char* contextLine() const { return nullptr; }
+
+    /**
+     * @brief Optional status pill in the header; see HeaderStatus.
+     *
+     * Read with contextLine(): on entry and on every
+     * UINavigator::refreshContext(). Default is no pill.
+     */
+    virtual HeaderStatus headerStatus() const { return {}; }
 
     virtual std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() {
         return {};  // Default: no softkeys
