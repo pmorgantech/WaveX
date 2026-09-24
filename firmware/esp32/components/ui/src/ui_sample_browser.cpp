@@ -72,6 +72,11 @@ constexpr uint8_t kWaveMaxRetries = 2;
 constexpr int kGridY = kWaveY + kWaveH + 18;
 constexpr int kGridLabelW = 84;
 constexpr int kGridRowH = 28;
+// metadata_label_ shares the grid's area but can run longer (instrument
+// probe text adds a warning paragraph per issue) - bound it to what is
+// actually left inside the card so LV_LABEL_LONG_DOT truncates a whole
+// line rather than the card border cutting the last one in half.
+constexpr int kMetadataH = kDetailH - kGridY - 16;
 
 // LOAD TO card interior: caps label + stepper share one row, the warning
 // line sits below it.
@@ -229,8 +234,12 @@ void UISampleBrowser::onEnter(lv_obj_t* parent) {
     lv_obj_set_style_text_font(metadata_label_, UI_FONT_SMALL, LV_PART_MAIN);
     lv_obj_set_style_text_color(metadata_label_, UI_COLOR_DIM, LV_PART_MAIN);
     lv_obj_set_pos(metadata_label_, 16, kGridY);
-    lv_obj_set_width(metadata_label_, kDetailW - 32);
-    lv_label_set_long_mode(metadata_label_, LV_LABEL_LONG_WRAP);
+    // Bounded height (not just width): unbounded WRAP let long instrument
+    // probe text (warnings appended) run past the card's bottom edge, and
+    // the card clipped it mid-line rather than at a line boundary.
+    // LONG_DOT truncates whole lines instead.
+    lv_obj_set_size(metadata_label_, kDetailW - 32, kMetadataH);
+    lv_label_set_long_mode(metadata_label_, LV_LABEL_LONG_DOT);
     lv_label_set_text(metadata_label_, "");
     lv_obj_add_flag(metadata_label_, LV_OBJ_FLAG_HIDDEN);
 
@@ -1056,7 +1065,6 @@ void UISampleBrowser::processDeferredUpdates_() {
                 snprintf(info_text,
                          sizeof(info_text),
                          "Directory Information:\n"
-                         "---------------------\n"
                          "Name: %.47s\n"
                          "Type: Directory\n"
                          "Path: %.95s\n\n"

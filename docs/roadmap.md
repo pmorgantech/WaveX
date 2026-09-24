@@ -375,12 +375,17 @@ read failures at HV-023 before claiming recovery acceptance.
 - Move the Instrument and Play tab bars into the header
   (`tabGroupCreate(parent, TabBar::Header)`) once eight stage chips fit beside
   their context line; compare page-entry RENDER cost before and after.
-- [ ] Visual pass over every UI v2 page on the panel or through
-  `scripts/esp32_screenshot.py` (Main Menu, Project, Mixer, Sequencer, Pad/Key
-  Map, Browse, Edit, Record, Polyphony, Global LFO, Settings, Diagnostics, the
-  name sheet): the relayouts were verified structurally by host LVGL tests, not
-  by eye, and the Diagnostics sample table's mono FORMAT column and the small
-  Sample Edit marker tags are the likeliest overflow/touch problems.
+- [ ] Visual pass over the UI v2 pages not yet captured on the panel: Pad Map,
+  Key Map, the name sheet, Record while armed/capturing, Diagnostics' Daisy
+  and Link tables (the mono FORMAT column is the likeliest overflow), the
+  Sample Edit marker tags with a sample loaded, and every Settings tab other
+  than MIDI. Main Menu, Project, Polyphony, Mixer, Sequencer, Diagnostics
+  (ESP32 tab), Browse, Edit (empty), Record (idle), Settings/MIDI and Global
+  LFO were captured through `scripts/esp32_screenshot.py` on 2026-09-23; the
+  defects that showed (short value tiles, Sequencer row labels, Record source
+  labels and meter zone, Settings title wrapping and hint overlap, Global LFO
+  segment and text overlap, Browse detail overflow) were fixed and need a
+  re-capture. Touch feel and RGB565 contrast still need eyes on the panel.
 - Project shows level and mute for the selected Track only; the other fifteen
   cards need a bulk mute/level readback (no such message exists) before their
   chips can be honest. The Mixer's Master strip has no meter for the same

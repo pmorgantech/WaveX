@@ -24,24 +24,55 @@ void Flush(lv_display_t* display, const lv_area_t*, uint8_t*) {
 }
 
 lv_obj_t* LastChild(lv_obj_t* obj) {
+    if (!obj) {
+        return nullptr;
+    }
     uint32_t n = lv_obj_get_child_count(obj);
     return n ? lv_obj_get_child(obj, n - 1) : nullptr;
 }
 
-// Row-cards are the only children of the grid with a title label as their
-// first child; a Section header (capsLabelCreate) is a bare label with no
-// children of its own, so it can never be mistaken for one.
+// Finds a direct child label by its exact text. Used for the Info/chip/
+// "COMING SOON" control column, which - unlike Toggle/Segmented/Stepper - is
+// not reliably the card's last child: it is built and measured before the
+// title (so the title's width can subtract the control's real size), and
+// gains a subtitle after itself when the row has one, so its position in the
+// child list varies with what else the row draws.
+lv_obj_t* FindChildByText(lv_obj_t* obj, const char* text) {
+    if (!obj) {
+        return nullptr;
+    }
+    uint32_t n = lv_obj_get_child_count(obj);
+    for (uint32_t i = 0; i < n; ++i) {
+        lv_obj_t* child = lv_obj_get_child(obj, i);
+        if (lv_obj_check_type(child, &lv_label_class) &&
+            std::strcmp(lv_label_get_text(child), text) == 0) {
+            return child;
+        }
+    }
+    return nullptr;
+}
+
+// Row-cards are the only children of the grid with a title label somewhere
+// among their children; a Section header (capsLabelCreate) is a bare label
+// with no children of its own, so it can never be mistaken for one. The
+// title is not always child(0): an Info/chip/"COMING SOON" control is built
+// and measured before the title so the title's width can subtract the
+// control's real size, so every child is searched rather than assuming a
+// fixed position.
 lv_obj_t* FindCard(lv_obj_t* list, const char* title) {
     uint32_t n = lv_obj_get_child_count(list);
     for (uint32_t i = 0; i < n; ++i) {
         lv_obj_t* child = lv_obj_get_child(list, i);
-        if (lv_obj_get_child_count(child) == 0) {
+        uint32_t childCount = lv_obj_get_child_count(child);
+        if (childCount == 0) {
             continue;
         }
-        lv_obj_t* first = lv_obj_get_child(child, 0);
-        if (lv_obj_check_type(first, &lv_label_class) &&
-            std::strcmp(lv_label_get_text(first), title) == 0) {
-            return child;
+        for (uint32_t j = 0; j < childCount; ++j) {
+            lv_obj_t* candidate = lv_obj_get_child(child, j);
+            if (lv_obj_check_type(candidate, &lv_label_class) &&
+                std::strcmp(lv_label_get_text(candidate), title) == 0) {
+                return child;
+            }
         }
     }
     return nullptr;
@@ -189,21 +220,19 @@ TEST_F(SettingsPageTest, BuildsTheTwoColumnGridAndPicksControlsByKindAndRange) {
 
     // --- Info: a short, all-caps word draws as a chip (filled pill, micro
     // mono); a longer/mixed-case fact draws as plain right-aligned mono text.
-    lv_obj_t* linkValue = LastChild(FindCard(list, "Link"));
+    lv_obj_t* linkValue = FindChildByText(FindCard(list, "Link"), "UNAVAILABLE");
     ASSERT_NE(linkValue, nullptr);
-    EXPECT_STREQ(lv_label_get_text(linkValue), "UNAVAILABLE");
     EXPECT_EQ(lv_obj_get_style_bg_opa(linkValue, LV_PART_MAIN), LV_OPA_COVER);
     EXPECT_TRUE(lv_color_eq(lv_obj_get_style_bg_color(linkValue, LV_PART_MAIN), UI_COLOR_LINE));
     EXPECT_EQ(lv_obj_get_style_text_font(linkValue, LV_PART_MAIN), UI_FONT_MONO_MICRO);
 
-    lv_obj_t* statusValue = LastChild(FindCard(list, "Status"));
+    lv_obj_t* statusValue = FindChildByText(FindCard(list, "Status"), "Ready");
     ASSERT_NE(statusValue, nullptr);
-    EXPECT_STREQ(lv_label_get_text(statusValue), "Ready");
     EXPECT_EQ(lv_obj_get_style_text_font(statusValue, LV_PART_MAIN), UI_FONT_MONO_SMALL);
 
     // --- Info + action: an actionable Info row reads as a small accent
     // button and fires on tap.
-    lv_obj_t* jumpValue = LastChild(FindCard(list, "Jump"));
+    lv_obj_t* jumpValue = FindChildByText(FindCard(list, "Jump"), "Go");
     ASSERT_NE(jumpValue, nullptr);
     EXPECT_TRUE(lv_obj_has_flag(jumpValue, LV_OBJ_FLAG_CLICKABLE));
     EXPECT_TRUE(lv_color_eq(lv_obj_get_style_text_color(jumpValue, LV_PART_MAIN), UI_COLOR_ACCENT));
@@ -215,10 +244,10 @@ TEST_F(SettingsPageTest, BuildsTheTwoColumnGridAndPicksControlsByKindAndRange) {
     lv_obj_t* extraCard = FindCard(list, "Extra");
     ASSERT_NE(extraCard, nullptr);
     EXPECT_EQ(lv_obj_get_style_opa(extraCard, LV_PART_MAIN), LV_OPA_50);
-    lv_obj_t* extraChip = LastChild(extraCard);
-    EXPECT_STREQ(lv_label_get_text(extraChip), "COMING SOON");
-    lv_obj_t* extraSubtitle = lv_obj_get_child(extraCard, 1);
-    EXPECT_STREQ(lv_label_get_text(extraSubtitle), "Not wired yet");
+    lv_obj_t* extraChip = FindChildByText(extraCard, "COMING SOON");
+    EXPECT_NE(extraChip, nullptr);
+    lv_obj_t* extraSubtitle = FindChildByText(extraCard, "Not wired yet");
+    EXPECT_NE(extraSubtitle, nullptr);
 
     // --- Touch drives the same updateSetting()/onChange path as the
     // encoder, and the setter draws the confirmed value.

@@ -25,6 +25,29 @@ constexpr int kValueY = kPadY + 34;
 // bar - the widget knows its own height, so it is the widget's job to pick.
 constexpr int kHeroMinHeight = 150;
 constexpr int kLargeMinHeight = 120;
+constexpr int kKnobW = 12;
+constexpr int kKnobH = 32;
+
+// Below kLargeMinHeight the standard anatomy no longer fits: a 104 px card
+// (the Sequencer's seven-card row) put the 26 px value over its own 24 px
+// bar on the panel. Compact tiles pull the value up and thin the bar and
+// knob, which is what the 2026-09-23 hardware capture needed.
+constexpr int kCompactValueY = kPadY + 26;
+constexpr int kCompactBarH = 12;
+constexpr int kCompactKnobH = 20;
+
+bool compactHeight(int h) {
+    return h < kLargeMinHeight;
+}
+int barHeightFor(int h) {
+    return compactHeight(h) ? kCompactBarH : kBarH;
+}
+int knobHeightFor(int h) {
+    return compactHeight(h) ? kCompactKnobH : kKnobH;
+}
+int valueYFor(int h) {
+    return compactHeight(h) ? kCompactValueY : kValueY;
+}
 
 const lv_font_t* valueFontFor(int h) {
     if (h >= kHeroMinHeight) {
@@ -35,9 +58,6 @@ const lv_font_t* valueFontFor(int h) {
     }
     return UI_FONT_MONO_VALUE;
 }
-
-constexpr int kKnobW = 12;
-constexpr int kKnobH = 32;
 
 // Pixels of vertical travel per detent. Matched to the encoder's feel: a full
 // sweep of a tile is roughly a full turn, and a fingertip's worth of movement
@@ -161,7 +181,7 @@ ValueTile valueTileCreate(
     lv_label_set_text(t.value, "-");
     lv_obj_set_style_text_font(t.value, t.value_font, 0);
     lv_obj_set_style_text_color(t.value, UI_COLOR_FG, 0);
-    lv_obj_align(t.value, LV_ALIGN_TOP_MID, 0, kValueY);
+    lv_obj_align(t.value, LV_ALIGN_TOP_MID, 0, valueYFor(h));
 
     if (unit && unit[0]) {
         t.unit = lv_label_create(t.card);
@@ -173,30 +193,32 @@ ValueTile valueTileCreate(
         lv_obj_align_to(t.unit, t.value, LV_ALIGN_OUT_RIGHT_BOTTOM, UI_PADDING_SMALL, -4);
     }
 
+    const int bar_h = barHeightFor(h);
+    const int knob_h = knobHeightFor(h);
     t.bar_width = w - 2 * kPadX;
     t.bar_track = lv_obj_create(t.card);
     lv_obj_remove_style_all(t.bar_track);
-    lv_obj_set_size(t.bar_track, t.bar_width, kBarH);
-    lv_obj_set_pos(t.bar_track, kPadX, h - kPadY - kBarH);
+    lv_obj_set_size(t.bar_track, t.bar_width, bar_h);
+    lv_obj_set_pos(t.bar_track, kPadX, h - kPadY - bar_h);
     lv_obj_set_style_bg_color(t.bar_track, UI_COLOR_LINE, 0);
     lv_obj_set_style_bg_opa(t.bar_track, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(t.bar_track, kBarH / 2, 0);
+    lv_obj_set_style_radius(t.bar_track, bar_h / 2, 0);
 
     t.bar_fill = lv_obj_create(t.bar_track);
     lv_obj_remove_style_all(t.bar_fill);
-    lv_obj_set_size(t.bar_fill, 0, kBarH);
+    lv_obj_set_size(t.bar_fill, 0, bar_h);
     lv_obj_set_pos(t.bar_fill, 0, 0);
     lv_obj_set_style_bg_color(t.bar_fill, UI_COLOR_ACCENT, 0);
     lv_obj_set_style_bg_opa(t.bar_fill, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(t.bar_fill, kBarH / 2, 0);
+    lv_obj_set_style_radius(t.bar_fill, bar_h / 2, 0);
 
     // The handle rides the fill's end, so the value is readable as a position
     // and not only as a number. Parented to the card rather than the track so
     // it can overhang the ends without being clipped.
     t.knob = lv_obj_create(t.card);
     lv_obj_remove_style_all(t.knob);
-    lv_obj_set_size(t.knob, kKnobW, kKnobH);
-    lv_obj_set_pos(t.knob, kPadX - kKnobW / 2, h - kPadY - kBarH - (kKnobH - kBarH) / 2);
+    lv_obj_set_size(t.knob, kKnobW, knob_h);
+    lv_obj_set_pos(t.knob, kPadX - kKnobW / 2, h - kPadY - bar_h - (knob_h - bar_h) / 2);
     lv_obj_set_style_bg_color(t.knob, UI_COLOR_FG, 0);
     lv_obj_set_style_bg_opa(t.knob, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(t.knob, kKnobW / 2, 0);
@@ -226,7 +248,10 @@ void valueTileSetUnit(ValueTile& tile, const char* text) {
     if (tile.value) {
         lv_obj_update_layout(tile.unit);
         const int32_t shift = (lv_obj_get_width(tile.unit) + UI_PADDING_SMALL) / 2;
-        lv_obj_align(tile.value, LV_ALIGN_TOP_MID, -shift, kValueY);
+        lv_obj_align(tile.value,
+                     LV_ALIGN_TOP_MID,
+                     -shift,
+                     valueYFor(lv_obj_get_style_height(tile.card, LV_PART_MAIN)));
         lv_obj_update_layout(tile.value);
         lv_obj_align_to(tile.unit, tile.value, LV_ALIGN_OUT_RIGHT_BOTTOM, UI_PADDING_SMALL, -6);
     }
@@ -319,9 +344,10 @@ void valueTileSetValue(ValueTile& tile, const char* text, bool compact) {
     if (text_changed)
         lv_label_set_text(tile.value, text);
 
+    const int value_y = valueYFor(lv_obj_get_style_height(tile.card, LV_PART_MAIN));
     if (compact) {
         // A wrapped sentence is read left to right, not centred on itself.
-        lv_obj_align(tile.value, LV_ALIGN_TOP_LEFT, kPadX, kValueY);
+        lv_obj_align(tile.value, LV_ALIGN_TOP_LEFT, kPadX, value_y);
         return;
     }
 
@@ -330,7 +356,7 @@ void valueTileSetValue(ValueTile& tile, const char* text, bool compact) {
         lv_obj_update_layout(tile.unit);
         shift = (lv_obj_get_width(tile.unit) + UI_PADDING_SMALL) / 2;
     }
-    lv_obj_align(tile.value, LV_ALIGN_TOP_MID, -shift, kValueY);
+    lv_obj_align(tile.value, LV_ALIGN_TOP_MID, -shift, value_y);
     if (tile.unit) {
         lv_obj_update_layout(tile.value);
         lv_obj_align_to(tile.unit, tile.value, LV_ALIGN_OUT_RIGHT_BOTTOM, UI_PADDING_SMALL, -6);

@@ -193,6 +193,14 @@ lv_obj_t* FindButtonLabelled(lv_obj_t* obj, const char* text) {
             return found;
     return nullptr;
 }
+lv_obj_t* FindLabelContaining(lv_obj_t* obj, const char* substr) {
+    if (lv_obj_check_type(obj, &lv_label_class) && std::strstr(lv_label_get_text(obj), substr))
+        return obj;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(obj); ++i)
+        if (auto* found = FindLabelContaining(lv_obj_get_child(obj, i), substr))
+            return found;
+    return nullptr;
+}
 }  // namespace
 TEST_F(SampleRecordPageTest, RenameOpensTheSharedNameSheetAndConfirmStoresTheTakeName) {
     EXPECT_EQ(FindType(lv_screen_active(), &lv_keyboard_class), nullptr);
@@ -247,15 +255,27 @@ TEST_F(SampleRecordPageTest, CancelSoftkeyLeavesTheStoredNameAloneWhileTheSheetI
     EXPECT_STREQ(mutations.back().name, "Night");  // Cancel left the console-set name in place.
 }
 
-TEST_F(SampleRecordPageTest, RightColumnUsesTheProtocolSourceNamesAsASegmentedControl) {
-    // Layout pin: SOURCE is the mock's E1 segmented control over the
-    // protocol's own RecordSource labels, not the old bare value tile.
+TEST_F(SampleRecordPageTest,
+       RightColumnUsesShortSourceLabelsAtTheProtocolIndicesAndFullNameInTheHero) {
+    // Layout pin: SOURCE is the mock's E1 segmented control, using short
+    // labels that fit a ~100 px segment (the literal protocol names
+    // overflowed and overlapped on hardware) but keeping RecordSource's
+    // order/indices; the full protocol name still appears in the hero card's
+    // source line.
     auto* matrix = FindType(lv_screen_active(), &lv_buttonmatrix_class);
     ASSERT_NE(matrix, nullptr);
-    EXPECT_STREQ(lv_buttonmatrix_get_button_text(matrix, 0), "Codec stereo");
-    EXPECT_STREQ(lv_buttonmatrix_get_button_text(matrix, 3), "Internal mix");
+    EXPECT_STREQ(lv_buttonmatrix_get_button_text(matrix, 0), "Stereo");
+    EXPECT_STREQ(lv_buttonmatrix_get_button_text(matrix, 1), "Left");
+    EXPECT_STREQ(lv_buttonmatrix_get_button_text(matrix, 2), "Right");
+    EXPECT_STREQ(lv_buttonmatrix_get_button_text(matrix, 3), "Mix");
     char reply[32];
     ASSERT_TRUE(page->consoleCommand("SOURCE 3", reply, sizeof(reply)));
     Advance(1);
     EXPECT_TRUE(lv_buttonmatrix_has_button_ctrl(matrix, 3, LV_BUTTONMATRIX_CTRL_CHECKED));
+
+    char state[256] = {0};
+    page->consoleState(state, sizeof(state), 0);
+    EXPECT_NE(std::strstr(state, "recsource=3"), nullptr);  // Same index the short label maps to.
+    EXPECT_NE(FindLabelContaining(lv_screen_active(), "Internal mix"),
+              nullptr);  // Full name, hero.
 }

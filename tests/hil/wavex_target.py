@@ -287,13 +287,15 @@ class Esp32(Target):
         """From the main menu, selects `item` by name via the encoder."""
         self.home()
         st = self.wait_state(page="Main_Menu")
+        # Mirrors kItems in ui_main_menu.cpp: the v2 grid's reading order
+        # (numbered 01..08), not the RootGroup enum order.
         items = [
-            "Sample",
             "Project",
             "Mixer",
             "Instrument",
             "Play",
             "Sequencer",
+            "Sample",
             "Settings",
             "Diagnostics",
         ]

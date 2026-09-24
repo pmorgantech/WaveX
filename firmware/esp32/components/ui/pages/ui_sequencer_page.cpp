@@ -175,12 +175,25 @@ void UISequencerPage::onEnter(lv_obj_t* parent) {
         lv_obj_set_pos(label_card, kPad, y);
         lv_obj_set_size(label_card, kRowLabelW, kGridRowH);
 
+        // Two labels, not one two-line label: the name and the instrument
+        // line read at different weights (UI_COLOR_FG vs UI_COLOR_DIM), and a
+        // single lv_label can only carry one text colour.
+        const int label_w = kRowLabelW - UI_PADDING_MEDIUM - 6 - UI_PADDING_SMALL;
         row_labels_[row] = lv_label_create(label_card);
-        lv_obj_set_width(row_labels_[row], kRowLabelW - UI_PADDING_MEDIUM - 6 - UI_PADDING_SMALL);
+        lv_obj_set_width(row_labels_[row], label_w);
         lv_obj_set_style_text_font(row_labels_[row], UI_FONT_SMALL, 0);
+        lv_obj_set_style_text_color(row_labels_[row], UI_COLOR_FG, 0);
         lv_obj_set_style_text_align(row_labels_[row], LV_TEXT_ALIGN_LEFT, 0);
         lv_label_set_long_mode(row_labels_[row], LV_LABEL_LONG_DOT);
-        lv_obj_align(row_labels_[row], LV_ALIGN_LEFT_MID, UI_PADDING_MEDIUM + 6, 0);
+        lv_obj_align(row_labels_[row], LV_ALIGN_LEFT_MID, UI_PADDING_MEDIUM + 6, -12);
+
+        row_details_[row] = lv_label_create(label_card);
+        lv_obj_set_width(row_details_[row], label_w);
+        lv_obj_set_style_text_font(row_details_[row], UI_FONT_SMALL, 0);
+        lv_obj_set_style_text_color(row_details_[row], UI_COLOR_DIM, 0);
+        lv_obj_set_style_text_align(row_details_[row], LV_TEXT_ALIGN_LEFT, 0);
+        lv_label_set_long_mode(row_details_[row], LV_LABEL_LONG_DOT);
+        lv_obj_align(row_details_[row], LV_ALIGN_LEFT_MID, UI_PADDING_MEDIUM + 6, 12);
         row_context_[row].owner = this;
         row_context_[row].row = row;
         lv_obj_add_event_cb(label_card, rowEvent, LV_EVENT_CLICKED, &row_context_[row]);
@@ -260,6 +273,8 @@ void UISequencerPage::onExit() {
     for (auto& tile: tiles_)
         tile = ValueTile{};
     for (auto& label: row_labels_)
+        label = nullptr;
+    for (auto& label: row_details_)
         label = nullptr;
     for (auto& button: row_buttons_)
         button = nullptr;
@@ -434,16 +449,19 @@ void UISequencerPage::render() {
         const bool bound = inter_mcu_get_track_binding(track, &binding);
         std::snprintf(value,
                       sizeof(value),
-                      "Track %u%s\n%s",
+                      "Track %u%s",
                       trackDisplayNumber(track),
                       soloed(track)                                         ? " / SOLO"
                       : model_.HasSnapshot(row) && !model_.Row(row).enabled ? " / MUTE"
-                                                                            : "",
-                      bound && binding.name[0] ? binding.name : "Empty");
+                                                                            : "");
         text(row_labels_[row], value);
+        text(row_details_[row], bound && binding.name[0] ? binding.name : "Empty");
         // Row state: the label rail lights accent when this row is selected;
-        // the row (label + its sixteen cells) dims to half when muted, either
-        // by its own row mute or because another Track is soloed. Solo/mute
+        // the name is UI_COLOR_FG and the instrument line UI_COLOR_DIM on the
+        // shared card fill, always fully opaque, so both stay legible on the
+        // panel. A muted row (its own mute, or another Track soloed) dims
+        // only the two labels to LV_OPA_50 rather than the whole card, so the
+        // card fill and rail keep reading at full strength. Solo/mute
         // themselves stay legible via the " / SOLO"/" / MUTE" text above, not
         // a second accent colour, per the restrained-colour rule.
         const bool selected_row = getCurrentTrack() == track;
@@ -454,7 +472,9 @@ void UISequencerPage::render() {
         if (drawn_rows_[row] != row_flags) {
             lv_obj_set_style_border_color(
                 row_buttons_[row], selected_row ? UI_COLOR_ACCENT : UI_COLOR_DIMMER, 0);
-            lv_obj_set_style_opa(row_buttons_[row], dim ? LV_OPA_50 : LV_OPA_COVER, 0);
+            const auto label_opa = dim ? LV_OPA_50 : LV_OPA_COVER;
+            lv_obj_set_style_opa(row_labels_[row], label_opa, 0);
+            lv_obj_set_style_opa(row_details_[row], label_opa, 0);
             drawn_rows_[row] = row_flags;
         }
         for (uint8_t col = 0; col < 16; ++col) {
@@ -570,12 +590,14 @@ void UISequencerPage::render() {
     }
     syncStepChips();
     char context[sizeof(context_)];
+    // The step window used to be spelled out here ("Steps 1-16"), but the
+    // header tab strip now shows it as a chip beside this line, and the two
+    // together overflowed the header width. Pattern/tempo/clock/status still
+    // fit comfortably without it.
     std::snprintf(context,
                   sizeof(context),
-                  "Pattern %u / Steps %u-%u / %u.%02u BPM %s / %s",
+                  "Pattern %u / %u.%02u BPM %s / %s",
                   model_.PatternSlot() + 1,
-                  model_.FirstStep() + 1,
-                  model_.FirstStep() + 16,
                   bpm / 100,
                   bpm % 100,
                   midi ? "MIDI" : "INT",

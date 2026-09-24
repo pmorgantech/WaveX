@@ -35,7 +35,6 @@ class UISampleRecordPage : public UIPage {
     lv_obj_t *progressTrack_ = nullptr, *progressFill_ = nullptr;
     lv_obj_t* meterLabel_[2]{};
     lv_obj_t* meterTrack_[2]{};
-    lv_obj_t* meterWarn_[2]{};
     lv_obj_t* meterFill_[2]{};
     lv_obj_t* peakLine_ = nullptr;
     lv_obj_t *takeNameCard_ = nullptr, *takeNameLabel_ = nullptr, *renameBtn_ = nullptr;

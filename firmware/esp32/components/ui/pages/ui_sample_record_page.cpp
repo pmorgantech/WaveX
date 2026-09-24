@@ -65,6 +65,15 @@ constexpr int kMetersY = kHeroH - kHeroPad - kMetersBlockH;
 constexpr int kMeterLabelW = 20;
 constexpr int kMeterTrackX = kHeroPad + kMeterLabelW + 12;
 constexpr int kMeterTrackW = kHeroContentW - kMeterLabelW - 12;
+// The top 15% of the meter's range reads as hot: fill colour switches to
+// warn at or above this linear level, rather than a static zone painted on
+// the track (which reads as a stuck peak at silence).
+constexpr uint32_t kMeterWarnLevel = 32768u * 85u / 100u;
+
+// SOURCE segment labels: short enough to fit four to a ~100 px segment.
+// Order and indices match WaveX::Protocol::RecordSource exactly; the hero
+// card's source line carries the full protocol name instead.
+const char* const kSourceSegmentLabels[] = {"Stereo", "Left", "Right", "Mix"};
 
 constexpr int kSourceH = 108;
 constexpr int kMonitorH = 108;
@@ -199,21 +208,6 @@ void UISampleRecordPage::onEnter(lv_obj_t* parent) {
         lv_obj_set_style_radius(meterTrack_[i], kMeterH / 2, 0);
         lv_obj_remove_flag(meterTrack_[i], LV_OBJ_FLAG_SCROLLABLE);
 
-        // Static warn zone: the top 15% of the range, drawn once and never
-        // moved. The green fill (added after, so it draws on top) covers it
-        // as the level rises past that point - a classic peak-zone meter,
-        // with zero per-tick cost for the zone itself.
-        const int warnX = kMeterTrackW * 85 / 100;
-        meterWarn_[i] = lv_obj_create(meterTrack_[i]);
-        lv_obj_remove_style_all(meterWarn_[i]);
-        lv_obj_set_pos(meterWarn_[i], warnX, 0);
-        lv_obj_set_size(meterWarn_[i], kMeterTrackW - warnX, kMeterH);
-        lv_obj_set_style_bg_color(meterWarn_[i], UI_COLOR_WARN, 0);
-        lv_obj_set_style_bg_opa(meterWarn_[i], LV_OPA_COVER, 0);
-        lv_obj_set_style_radius(meterWarn_[i], kMeterH / 2, 0);
-        lv_obj_remove_flag(meterWarn_[i], LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_remove_flag(meterWarn_[i], LV_OBJ_FLAG_SCROLLABLE);
-
         meterFill_[i] = lv_obj_create(meterTrack_[i]);
         lv_obj_remove_style_all(meterFill_[i]);
         lv_obj_set_pos(meterFill_[i], 0, 0);
@@ -265,7 +259,8 @@ void UISampleRecordPage::onEnter(lv_obj_t* parent) {
     sourceCard_ = cardCreate(root_, kRightX, kSourceY, kRightW, kSourceH);
     sourceBadge_ = badgeCreate(sourceCard_, "E1", 14, 10);
     capsLabelCreate(sourceCard_, "SOURCE", 14, 12);
-    sourceSeg_ = segmentedCreate(sourceCard_, 10, 42, kRightW - 20, UI_CONTROL_HEIGHT, sources, 4);
+    sourceSeg_ = segmentedCreate(
+        sourceCard_, 10, 42, kRightW - 20, UI_CONTROL_HEIGHT, kSourceSegmentLabels, 4);
     segmentedSetOnSelect(sourceSeg_, [this](int idx) {
         focus_ = 0;
         adjust(0, idx - int(config_.source));
@@ -356,7 +351,7 @@ void UISampleRecordPage::onExit() {
     sourceLabel_ = maxLenLabel_ = heroValue_ = heroUnit_ = nullptr;
     progressTrack_ = progressFill_ = peakLine_ = nullptr;
     meterLabel_[0] = meterLabel_[1] = meterTrack_[0] = meterTrack_[1] = nullptr;
-    meterWarn_[0] = meterWarn_[1] = meterFill_[0] = meterFill_[1] = nullptr;
+    meterFill_[0] = meterFill_[1] = nullptr;
     takeNameCard_ = takeNameLabel_ = renameBtn_ = hint_ = nullptr;
     sourceCard_ = sourceBadge_ = monitorCard_ = monitorBadge_ = maxLenCard_ = nullptr;
     sourceSeg_ = Segmented{};
@@ -540,6 +535,9 @@ void UISampleRecordPage::render() {
                                                static_cast<uint32_t>(kMeterTrackW) / 32768u);
         if (lv_obj_get_width(meterFill_[i]) != w)
             lv_obj_set_width(meterFill_[i], w);
+        const lv_color_t meter_color = rms[i] >= kMeterWarnLevel ? UI_COLOR_WARN : UI_COLOR_OK;
+        if (!lv_color_eq(lv_obj_get_style_bg_color(meterFill_[i], LV_PART_MAIN), meter_color))
+            lv_obj_set_style_bg_color(meterFill_[i], meter_color, 0);
     }
     const uint16_t peak = std::max(status_.peak_l, status_.peak_r);
     if (peak)

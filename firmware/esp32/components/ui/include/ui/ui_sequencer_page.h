@@ -93,6 +93,7 @@ class UISequencerPage : public UIPage {
     Cell row_context_[4]{};
     lv_obj_t* row_buttons_[4]{};
     lv_obj_t* row_labels_[4]{};
+    lv_obj_t* row_details_[4]{};
     uint8_t drawn_rows_[4]{};
     lv_obj_t* hint_ = nullptr;
     lv_timer_t* timer_ = nullptr;

@@ -17,6 +17,31 @@ const char* modeName(UsbMode mode) {
 const char* modeHint(UsbMode mode) {
     return mode == UsbMode::Host ? "MIDI 1.0 adapter / first cable" : "Connect to computer / DAW";
 }
+const char* connectionText(wavex_midi::UsbConnection connection) {
+    using Connection = wavex_midi::UsbConnection;
+    switch (connection) {
+        case Connection::Starting:
+            return "Starting";
+        case Connection::Waiting:
+            return "Waiting for connection";
+        case Connection::Connected:
+            return "Connected";
+        case Connection::Unsupported:
+            return "Unsupported adapter";
+        case Connection::Error:
+            return "Error - reconnect / restart";
+        case Connection::Disabled:
+            return "Disabled";
+    }
+    return "Disabled";
+}
+const char* modeChangeText(const wavex_midi::UsbPortStatus& state, UsbMode draft) {
+    return state.saving                  ? "Saving..."
+           : state.save_result != ESP_OK ? "Save failed - retry"
+           : draft != state.saved        ? "Select, then Save mode"
+           : state.saved != state.active ? "Saved - restart to apply"
+                                         : "Save + restart to change";
+}
 class MidiSettingsPage : public UISettingsPage {
    public:
     MidiSettingsPage() : UISettingsPage("MIDI") {}
@@ -51,14 +76,19 @@ class MidiSettingsPage : public UISettingsPage {
         portModeIndex_ = -1;
 #endif
         // A fake "USB MIDI in" toggle would claim a setting that does not
-        // exist; these four honest, already-real rows replace it.
-        addInfo("USB active mode", "");
+        // exist; these four honest, already-real rows replace it. Seeded
+        // with the real current text rather than "" - the control column is
+        // now sized to fit its own content once, at rebuild, and a row that
+        // starts empty and is immediately overwritten by the refresh() call
+        // below would leave the title sized for zero width, not for
+        // "Connected" or "Unsupported adapter".
+        addInfo("USB active mode", modeName(state.active));
         setDesc("USB active mode", "What the port is running now");
-        addInfo("USB connection", "");
+        addInfo("USB connection", connectionText(state.connection));
         setDesc("USB connection", "Cable / adapter state");
-        addInfo("USB saved mode", "");
+        addInfo("USB saved mode", modeName(state.saved));
         setDesc("USB saved mode", "Used after restart");
-        addInfo("USB mode change", "");
+        addInfo("USB mode change", modeChangeText(state, draft_));
         setDesc("USB mode change", "Status of Save mode, below");
         addInfo("DIN MIDI in", WAVEX_ESP_DIN_MIDI_ENABLED ? "Enabled" : "UNAVAILABLE");
         setDesc("DIN MIDI in",
@@ -151,38 +181,13 @@ class MidiSettingsPage : public UISettingsPage {
         setDesc("USB port mode", modeHint(draft_));
 #endif
         info("USB active mode", modeName(state.active));
-        using Connection = wavex_midi::UsbConnection;
-        const char* connection = "Disabled";
-        switch (state.connection) {
-            case Connection::Starting:
-                connection = "Starting";
-                break;
-            case Connection::Waiting:
-                connection = "Waiting for connection";
-                break;
-            case Connection::Connected:
-                connection = "Connected";
-                break;
-            case Connection::Unsupported:
-                connection = "Unsupported adapter";
-                break;
-            case Connection::Error:
-                connection = "Error - reconnect / restart";
-                break;
-            case Connection::Disabled:
-                break;
-        }
-        info("USB connection", connection);
+        info("USB connection", connectionText(state.connection));
         info("USB saved mode", modeName(state.saved));
-        info("USB mode change",
-             state.saving                  ? "Saving..."
-             : state.save_result != ESP_OK ? "Save failed - retry"
-             : draft_ != state.saved       ? "Select, then Save mode"
-             : state.saved != state.active ? "Saved - restart to apply"
-                                           : "Save + restart to change");
-        const unsigned flags = unsigned(state.saving) | (unsigned(draft_ != state.saved) << 1) |
-                               (unsigned(state.save_result != ESP_OK) << 2) |
-                               (unsigned(state.connection == Connection::Disabled) << 3);
+        info("USB mode change", modeChangeText(state, draft_));
+        const unsigned flags =
+            unsigned(state.saving) | (unsigned(draft_ != state.saved) << 1) |
+            (unsigned(state.save_result != ESP_OK) << 2) |
+            (unsigned(state.connection == wavex_midi::UsbConnection::Disabled) << 3);
         if (flags != soft_state_) {
             soft_state_ = flags;
             UINavigator::instance().refreshSoftkeys();

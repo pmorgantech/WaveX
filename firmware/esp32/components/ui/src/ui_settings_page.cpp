@@ -37,13 +37,21 @@ constexpr int kTitleGap = 16;         // gap between the text block and the cont
 constexpr int kSectionAdvance = 34;   // a Section header's own row height
 constexpr int kMinTitleW = 140;       // floor so a control never crowds the title to nothing
 
-// Per-kind control widths. Segmented is adaptive (segCount * segW, clamped so
-// the title keeps kMinTitleW) because it is the only control whose size
-// depends on the setting; the rest are fixed.
+// Toggle/Segmented/Stepper are real touch controls, so their width is fixed
+// up front like the rest of this codebase's controls. Segmented is adaptive
+// (segCount * segW, clamped so the title keeps kMinTitleW) because it is the
+// only one of the three whose size depends on the setting.
 constexpr int kStepperW = 220;
-constexpr int kInfoTextW = 340;  // read-only sentences (USB connection, ...)
-constexpr int kChipW = 170;      // short uppercase chip (UNAVAILABLE, COMING SOON)
 constexpr int kSegW = 110;
+
+// Info/chip/"COMING SOON" controls are not touch targets with a fixed
+// footprint - they are read-only text, so they get exactly the width their
+// own content needs (LV_SIZE_CONTENT, measured once after creation) rather
+// than a guess, so a short value like "Host" leaves the title the rest of
+// the card. kInfoTextMaxW is only a backstop against a pathologically long
+// sentence crowding the title past kMinTitleW; every string this page
+// actually shows is well under it.
+constexpr int kInfoTextMaxW = 340;
 
 // What a row's control column actually is, decided once at rebuild from the
 // setting's kind/range/format. Exactly one of {toggles_, segControls_,
@@ -101,23 +109,25 @@ RowControlKind controlKindFor(const Setting& s) {
     return RowControlKind::Stepper;
 }
 
+// Toggle/Segmented/Stepper only: their width has to be known before they are
+// built (the *Create() calls take w explicitly), unlike Info/chip controls,
+// which are built first and measured - see the RowControlKind::InfoText/
+// InfoChip/ComingSoon cases in rebuildList().
 int controlWidthFor(RowControlKind kind, const Setting& s, int colW) {
     switch (kind) {
         case RowControlKind::Toggle:
             return UI_TOGGLE_WIDTH;
         case RowControlKind::Stepper:
             return kStepperW;
-        case RowControlKind::InfoChip:
-        case RowControlKind::ComingSoon:
-            return kChipW;
-        case RowControlKind::InfoText:
-            return kInfoTextW;
         case RowControlKind::Segmented: {
             const int count = std::max(1, s.maxValue - s.minValue + 1);
             const int maxTotal = colW - 2 * kControlPad - kTitleGap - kMinTitleW;
             const int perSeg = std::clamp(maxTotal / count, 60, kSegW);
             return perSeg * count + 2 * 4 + (count - 1) * 4;  // well pad_all=4, pad_gap=4
         }
+        case RowControlKind::InfoText:
+        case RowControlKind::InfoChip:
+        case RowControlKind::ComingSoon:
         case RowControlKind::None:
             return 0;
     }
@@ -215,16 +225,16 @@ void UISettingsPage::onEnter(lv_obj_t* parent) {
     lv_obj_set_scrollbar_mode(list_, LV_SCROLLBAR_MODE_AUTO);
 
     // Reserve the bottom UI_HINT_HEIGHT strip for the hint line rather than
-    // letting the grid scroll under it. Measured (with a fallback) rather
-    // than assumed, the way the old tile layout measured itself, in case a
-    // future host gives this page a shorter parent than the full content
-    // area.
-    lv_obj_update_layout(root_);
-    int32_t h = lv_obj_get_height(root_);
-    if (h <= 0) {
-        h = UI_CONTENT_HEIGHT;
-    }
-    lv_obj_set_size(list_, lv_pct(100), h - UI_HINT_HEIGHT);
+    // letting the grid scroll under it. Every Settings tab is hosted through
+    // UITabHostPage/TabBar::Header now, which gives the page the full fixed
+    // 1280x637 content area (the tab bar itself lives in the header), so this
+    // is a known constant rather than something to measure - reading
+    // root_'s own height back here used to return the pre-tabview-layout
+    // size on real hardware (root_'s lv_pct(100) had not yet resolved
+    // against its real hosted parent), which sized list_ too tall and let a
+    // CLOCK row lay out past the true bottom of the content area, invisible
+    // behind the hint line instead of being scrolled to.
+    lv_obj_set_size(list_, lv_pct(100), UI_CONTENT_HEIGHT - UI_HINT_HEIGHT);
 
     hint_ = hintCreate(root_);
     lv_label_set_text(hint_, "Tap a control, or focus a row with the encoder and click.");
@@ -354,14 +364,83 @@ void UISettingsPage::rebuildList() {
         }
 
         const RowControlKind ck = controlKindFor(s);
-        const int controlW = controlWidthFor(ck, s, colW);
-        const int textW = std::max(kMinTitleW, colW - 2 * kControlPad - controlW - kTitleGap);
         const std::string& desc = effectiveDesc(s);
+
+        // Info/chip/"COMING SOON" controls are built and measured before the
+        // title: their width is whatever their own text needs, not a fixed
+        // guess, so a short value ("Host", "Connected") leaves the title
+        // most of the card instead of always yielding a quarter of it to a
+        // control that used the width of the widest thing that could ever
+        // be there. Toggle/Segmented/Stepper stay fixed-width real touch
+        // controls, built after the title like before.
+        int controlW = 0;
+        lv_obj_t* infoLabel = nullptr;
+        if (ck == RowControlKind::InfoChip || ck == RowControlKind::ComingSoon) {
+            infoLabel = lv_label_create(card);
+            lv_obj_remove_style_all(infoLabel);
+            lv_obj_add_style(infoLabel, &uiStyles().chip, LV_PART_MAIN);
+            lv_label_set_text(infoLabel,
+                              ck == RowControlKind::ComingSoon ? "COMING SOON" : s.text.c_str());
+            lv_obj_set_width(infoLabel, LV_SIZE_CONTENT);
+            lv_obj_align(infoLabel, LV_ALIGN_RIGHT_MID, -kControlPad, 0);
+            lv_obj_update_layout(card);
+            controlW = lv_obj_get_width(infoLabel);
+            valueLabels_[i] = infoLabel;
+        } else if (ck == RowControlKind::InfoText) {
+            infoLabel = lv_label_create(card);
+            lv_obj_remove_style_all(infoLabel);
+            lv_obj_add_style(infoLabel, &st.info_text, LV_PART_MAIN);
+            lv_label_set_text(infoLabel, s.text.c_str());
+            lv_obj_set_width(infoLabel, LV_SIZE_CONTENT);
+            lv_obj_align(infoLabel, LV_ALIGN_RIGHT_MID, -kControlPad, 0);
+            lv_obj_update_layout(card);
+            // static_cast: lv_obj_get_width() returns lv_coord_t (int32_t),
+            // which is not `int` on every target (RISC-V's int32_t is
+            // `long`) - std::min needs both arguments the same type.
+            controlW = std::min(static_cast<int>(lv_obj_get_width(infoLabel)), kInfoTextMaxW);
+            if (s.onActivate) {
+                // A small accent "button": the plain-text style already set
+                // stays, but the row now answers a tap.
+                lv_obj_set_style_text_color(infoLabel, UI_COLOR_ACCENT, LV_PART_MAIN);
+                lv_obj_add_flag(infoLabel, LV_OBJ_FLAG_CLICKABLE);
+                auto* action = new std::function<void()>(s.onActivate);
+                lv_obj_add_event_cb(
+                    infoLabel,
+                    [](lv_event_t* e) {
+                        auto* fn = static_cast<std::function<void()>*>(lv_event_get_user_data(e));
+                        if (fn && *fn) {
+                            (*fn)();
+                        }
+                    },
+                    LV_EVENT_CLICKED,
+                    action);
+                lv_obj_add_event_cb(
+                    infoLabel,
+                    [](lv_event_t* e) {
+                        delete static_cast<std::function<void()>*>(lv_event_get_user_data(e));
+                    },
+                    LV_EVENT_DELETE,
+                    action);
+            }
+            valueLabels_[i] = infoLabel;
+        } else {
+            controlW = controlWidthFor(ck, s, colW);
+        }
+
+        const int textW = std::max(kMinTitleW, colW - 2 * kControlPad - controlW - kTitleGap);
+        const int titleH = lv_font_get_line_height(UI_FONT_TITLE);
+        const int subH = lv_font_get_line_height(UI_FONT_SMALL);
 
         lv_obj_t* title = lv_label_create(card);
         lv_obj_remove_style_all(title);
         lv_obj_add_style(title, &st.title, LV_PART_MAIN);
         lv_obj_set_width(title, textW);
+        // A fixed single-line height, not just LV_LABEL_LONG_DOT on its own:
+        // DOT truncates against the object's actual size, and a label left
+        // to auto-size its height (the LVGL default) simply grows to fit
+        // both wrapped lines instead of truncating - which is what let
+        // "USB active mode" overprint its own subtitle.
+        lv_obj_set_height(title, titleH);
         lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
         lv_label_set_text(title, s.label.c_str());
         lv_obj_align(title, LV_ALIGN_LEFT_MID, kControlPad, desc.empty() ? 0 : -15);
@@ -371,6 +450,7 @@ void UISettingsPage::rebuildList() {
             lv_obj_remove_style_all(sub);
             lv_obj_add_style(sub, &st.subtitle, LV_PART_MAIN);
             lv_obj_set_width(sub, textW);
+            lv_obj_set_height(sub, subH);
             lv_label_set_long_mode(sub, LV_LABEL_LONG_DOT);
             lv_label_set_text(sub, desc.c_str());
             lv_obj_align(sub, LV_ALIGN_LEFT_MID, kControlPad, 16);
@@ -432,54 +512,10 @@ void UISettingsPage::rebuildList() {
                 break;
             }
             case RowControlKind::InfoChip:
-            case RowControlKind::ComingSoon: {
-                lv_obj_t* chip = lv_label_create(card);
-                lv_obj_remove_style_all(chip);
-                lv_obj_add_style(chip, &uiStyles().chip, LV_PART_MAIN);
-                lv_label_set_text(
-                    chip, ck == RowControlKind::ComingSoon ? "COMING SOON" : s.text.c_str());
-                lv_obj_align(chip, LV_ALIGN_RIGHT_MID, -kControlPad, 0);
-                valueLabels_[i] = chip;
-                break;
-            }
-            case RowControlKind::InfoText: {
-                lv_obj_t* value = lv_label_create(card);
-                lv_obj_remove_style_all(value);
-                lv_obj_add_style(value, &st.info_text, LV_PART_MAIN);
-                lv_obj_set_width(value, controlW);
-                lv_label_set_long_mode(value, LV_LABEL_LONG_DOT);
-                lv_label_set_text(value, s.text.c_str());
-                lv_obj_align(value, LV_ALIGN_RIGHT_MID, -kControlPad, 0);
-                if (s.onActivate) {
-                    // A small accent "button": the plain-text style already
-                    // set stays, but the row now answers a tap.
-                    lv_obj_set_style_text_color(value, UI_COLOR_ACCENT, LV_PART_MAIN);
-                    lv_obj_add_flag(value, LV_OBJ_FLAG_CLICKABLE);
-                    auto* action = new std::function<void()>(s.onActivate);
-                    lv_obj_add_event_cb(
-                        value,
-                        [](lv_event_t* e) {
-                            auto* fn =
-                                static_cast<std::function<void()>*>(lv_event_get_user_data(e));
-                            if (fn && *fn) {
-                                (*fn)();
-                            }
-                        },
-                        LV_EVENT_CLICKED,
-                        action);
-                    lv_obj_add_event_cb(
-                        value,
-                        [](lv_event_t* e) {
-                            delete static_cast<std::function<void()>*>(lv_event_get_user_data(e));
-                        },
-                        LV_EVENT_DELETE,
-                        action);
-                }
-                valueLabels_[i] = value;
-                break;
-            }
+            case RowControlKind::ComingSoon:
+            case RowControlKind::InfoText:
             case RowControlKind::None:
-                break;
+                break;  // already built and measured above
         }
 
         col = (col + 1) % 2;

@@ -95,8 +95,14 @@ void UIGlobalLfoPage::onEnter(lv_obj_t* parent) {
                          [this](int idx) { adjust(0, idx - static_cast<int>(desired_.wave)); });
     y += waveH + UI_GUTTER_WIDE;
 
-    const int halfW = (leftW - UI_GUTTER_WIDE) / 2;
-    card_sync_ = cardCreate(root_, UI_PAGE_PAD, y, halfW, syncRestartH);
+    // 40/60 split, not even halves: RESTART's three labels ("Free",
+    // "Transport", "Any note") need more room than SYNC TO TEMPO's toggle -
+    // an even split let "Transport" and "Any note" collide (HV panel
+    // capture).
+    const int rowW = leftW - UI_GUTTER_WIDE;
+    const int syncW = rowW * 2 / 5;
+    const int restartW = rowW - syncW;
+    card_sync_ = cardCreate(root_, UI_PAGE_PAD, y, syncW, syncRestartH);
     capsLabelCreate(card_sync_, "SYNC TO TEMPO", UI_PADDING_LARGE, UI_PADDING_LARGE);
     badge_sync_ = badgeCreate(card_sync_, "E3", UI_PADDING_LARGE, UI_PADDING_LARGE);
     toggle_sync_ =
@@ -114,14 +120,15 @@ void UIGlobalLfoPage::onEnter(lv_obj_t* parent) {
         adjust(2, on ? 1 : -static_cast<int>(desired_.sync_div));
     });
 
-    card_restart_ = cardCreate(root_, UI_PAGE_PAD + halfW + UI_GUTTER_WIDE, y, halfW, syncRestartH);
+    card_restart_ =
+        cardCreate(root_, UI_PAGE_PAD + syncW + UI_GUTTER_WIDE, y, restartW, syncRestartH);
     capsLabelCreate(card_restart_, "RESTART", UI_PADDING_LARGE, UI_PADDING_LARGE);
     badge_restart_ = badgeCreate(card_restart_, "E4", UI_PADDING_LARGE, UI_PADDING_LARGE);
     seg_restart_ =
         segmentedCreate(card_restart_,
                         UI_PADDING_LARGE,
                         UI_PADDING_LARGE + kLabelToControl,
-                        halfW - 2 * UI_PADDING_LARGE,
+                        restartW - 2 * UI_PADDING_LARGE,
                         syncRestartH - UI_PADDING_LARGE - (UI_PADDING_LARGE + kLabelToControl),
                         restarts,
                         3);
@@ -156,24 +163,21 @@ void UIGlobalLfoPage::onEnter(lv_obj_t* parent) {
     lv_obj_remove_flag(chart_, LV_OBJ_FLAG_SCROLLABLE);
     shape_series_ = lv_chart_add_series(chart_, UI_COLOR_ACCENT, LV_CHART_AXIS_PRIMARY_Y);
 
+    // One label, not two fixed-y ones: the first sentence can wrap to two
+    // lines at this card width, and a second label positioned under it at a
+    // fixed y then overprints it (HV panel capture). A blank line between
+    // the two sentences keeps them visually separate however either wraps.
     const int lineY = UI_PADDING_LARGE + kLabelToControl + 220 + UI_GUTTER;
-    lv_obj_t* line1 = lv_label_create(shapeCard);
-    lv_obj_set_style_text_font(line1, UI_FONT_SMALL, 0);
-    lv_obj_set_style_text_color(line1, UI_COLOR_DIM, 0);
-    lv_obj_set_pos(line1, UI_PADDING_LARGE, lineY);
-    lv_obj_set_width(line1, rightW - 2 * UI_PADDING_LARGE);
-    lv_label_set_long_mode(line1, LV_LABEL_LONG_WRAP);
-    lv_label_set_text(
-        line1, "One global LFO shared by all Tracks. Route Global LFO in the modulation matrix.");
-    lv_obj_t* line2 = lv_label_create(shapeCard);
-    lv_obj_set_style_text_font(line2, UI_FONT_SMALL, 0);
-    lv_obj_set_style_text_color(line2, UI_COLOR_DIM, 0);
-    lv_obj_set_pos(line2, UI_PADDING_LARGE, lineY + 26);
-    lv_obj_set_width(line2, rightW - 2 * UI_PADDING_LARGE);
-    lv_label_set_long_mode(line2, LV_LABEL_LONG_WRAP);
-    lv_label_set_text(
-        line2,
-        "Settings belong to this session. Instrument Apply/Revert and Save do not change them.");
+    lv_obj_t* lines = lv_label_create(shapeCard);
+    lv_obj_set_style_text_font(lines, UI_FONT_SMALL, 0);
+    lv_obj_set_style_text_color(lines, UI_COLOR_DIM, 0);
+    lv_obj_set_pos(lines, UI_PADDING_LARGE, lineY);
+    lv_obj_set_width(lines, rightW - 2 * UI_PADDING_LARGE);
+    lv_label_set_long_mode(lines, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(lines,
+                      "One global LFO shared by all Tracks. Route Global LFO in the modulation "
+                      "matrix.\n\nSettings belong to this session. Instrument Apply/Revert and "
+                      "Save do not change them.");
 
     hint_ = hintCreate(root_);
 
