@@ -13,6 +13,18 @@
 
 namespace wavex_ui {
 
+// Serialized by the LVGL port lock. Nested tab entry belongs to its outer
+// navigation; multiple switches before a refresh are measured together.
+#if WAVEX_UI_LATENCY_PROFILE_ENABLED
+inline int64_t page_transition_started_us = 0;
+#endif
+inline void beginPageTransitionProfile() {
+#if WAVEX_UI_LATENCY_PROFILE_ENABLED
+    if (!page_transition_started_us)
+        page_transition_started_us = esp_timer_get_time();
+#endif
+}
+
 // Called under the LVGL port lock, exactly where the owner entered its page.
 // Measures construction only, not later layout/render/scanout. A tab host's
 // navigation record includes its child record; those times must not be summed.

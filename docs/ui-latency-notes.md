@@ -788,3 +788,100 @@ The two Display unavailable-card rectangles differ from the previous snapshot
 by at most 8/255 per colour channel, consistent with the changed RGB565
 rounding path; this is visual equivalence, not pixel-identical rendering.
 Snapshots do not validate physical scanout or tearing.
+
+## Full page transitions and native scanout — 2026-09-24
+
+The default path now draws a complete landscape image, rotates completed
+regions into an inactive native framebuffer and waits for safe front-buffer
+retirement. It does not modify the buffer being scanned. Ownership, the
+previous-damage repair and the two-callback rule are documented in
+[architecture §7](architecture.md#7-dma-cache-and-timing-rules-normative).
+The legacy active-buffer partial-copy path remains a compile-time comparison
+control. Neither framebuffer verification nor an LVGL screenshot closes
+physical tear-free acceptance (HV-018g).
+
+`RENDER transition_peak_us` measures from navigation/tab activation before
+teardown through the first completed pixel refresh. This includes construction,
+layout/scheduling, drawing, PPA work and safe retirement in the new path.
+It excludes physical input acquisition and queueing before navigation starts.
+Nested Settings/Display construction is counted once. The legacy endpoint
+completes partial copies; it does not establish presentation of a coherent frame.
+
+Ten idle cycles per image, median milliseconds:
+
+| Transition | Legacy refresh | Handoff refresh | Legacy full transition | Handoff full transition |
+|---|---:|---:|---:|---:|
+| Return to root | 145.75 | 130.65 | 185.59 | 170.26 |
+| Enter Settings | 135.05 | 127.29 | 189.07 | 181.06 |
+| Display tab | 105.10 | 110.48 | 128.29 | 141.55 |
+| MIDI tab | 123.84 | 122.97 | 158.66 | 157.63 |
+| System tab | 134.62 | 127.14 | 150.58 | 148.72 |
+
+Handoff full-transition ranges were root 168.66–173.24 ms, Settings
+179.97–181.57 ms, Display 125.78–143.63 ms, MIDI 154.63–163.86 ms and System
+140.26–172.15 ms. These ranges include refresh scheduling/frame-boundary phase;
+small differences within that spread are not demonstrated wins. Full pages
+remain well above 33 ms. Rotation alone takes about 53.5 ms; median retirement
+waits in these windows are 17.7–27.6 ms. This is a correctness improvement with
+measured tradeoffs, not a claim that every operation becomes faster.
+
+Choices measured before adoption:
+
+- In one image, 1/4/16/32/1 LVGL drawing tiles gave root drawing-only medians
+  of 113.8/82.7/72.1/81.2/113.8 ms (three cycles each, excluding measured DMA
+  and retirement time). Adopt 16 tiles. Small damage still uses one tile.
+- Rotating the combined current/previous damage, when it moves no more pixels
+  than separate repair plus rotation, avoids an extra approximately 53 ms
+  full-image repair on the first tab change after page entry. Distant small
+  damage retains separate DMA repair. Pixel-model tests cover both cases.
+- PPA transfer tiling was rejected: full-image rotation median 53.05 ms,
+  1280×100 strips 59.92 ms, 128×128 tiles 55.99 ms and 32×32 tiles 119.09 ms
+  (five repeats each in one image).
+- Enabling the LVGL PPA draw unit with 128-byte draw-buffer alignment did not
+  improve the overall page result: root/System full-transition medians were
+  184.9/186.7 ms in that candidate. Software drawing remains the default.
+  Different binaries also shift rendering costs; the tile decision above
+  rests on a same-image comparison, not attribution of every inter-image delta.
+
+Ten loaded handoff cycles ran four looped resident notes plus looping SD
+browser audition. Fifty phase-end comparisons of every native front-buffer
+pixel against the rotated landscape image returned zero mismatches. The local
+focus/Edit/Done tour added 12 passing comparisons and three synthetic-touch
+cycles added 15 (77 total). These comparisons run after timing capture and add
+CPU work/cadence outside the measurement window. Sampled audio underrun/drop
+counters stayed zero; temporary notes, bindings and samples were cleaned up.
+This is a short playback screen, not concurrent sample loading or a soak.
+Daisy was not flashed and its running image identity remains unestablished.
+The existing 85.3713%/86.5040% callback-capacity findings remain open.
+
+Small-update cost is explicit: ten root selection moves averaged 60.03 ms per
+refresh; ten Display Edit/Done actions averaged 27.41 ms with 39,560 LVGL pixels
+submitted. Display/MIDI idle windows submitted no pixels; System retained its
+live status updates. Safe retirement adds latency even to tiny changes.
+During the loaded verification run, minimum sampled internal free heap was
+89,379 bytes, free PSRAM 25,858,004 bytes, largest free PSRAM block 25,690,112
+bytes and UI-task stack margin 13,396 bytes. Synthetic-touch page construction
+reported at least 8,776 bytes remaining on the separate LVGL task. The new
+complete image costs approximately 1.66 MB more PSRAM than the legacy draw
+buffers/scratch; largest-block measurements do not establish long-soak safety.
+
+Image identities (app SHA-256):
+
+- Handoff profiling: `f61e6feeae73a6e9e86103c3812ed14bdcf0cb52f37a4ba9655337ebf72b9ef5`.
+- Legacy control: `9470d54f63f5e983d4a4250ee1eeb9736450217d36477055818e806c3c405069`.
+- Same-image drawing tile comparison: `05450fb50bfe0c532b879d297e68d3ae2d341defb9f260449c18bbb9ca9fa7b5`.
+- PPA transfer-size probe: `c02af82efc3027b087d53675ce43d4ff9a5b778e1c57820d189fc4abe51e31fb`.
+- PPA draw-unit candidate: `2b3d957fd8f81000716385313dc65fe9be208b6aa5b02367d63a8bcdc5c032f2`.
+- Normal profiling-off image: `cc887fe353a42c5ba4b02ccc8aab81ed77f4725952b09f1c3d21c7528f4c40b1`.
+
+Local evidence (gitignored): `logs/scanout-final-{idle,loaded,local,touch}.json`,
+`logs/scanout-legacy-{idle,loaded}.json`, matching phase/serial logs and loaded
+`.audio.json` samples; `logs/scanout-tiles-*.json`, `scanout-probes.json`,
+`scanout-ppa.json`, build/flash logs and saved binaries. All 484 ESP32 host tests
+passed; both firmware builds and the shared/Daisy host suites also passed.
+The normal image was flashed, `RENDER`/`SCANOUT` were confirmed unavailable,
+and root/Display/MIDI/System 1280×800 snapshots were inspected
+(`logs/scanout-normal-*.png`). Direct MIDI capture dropped serial data twice;
+the continuous logger capture passed length/CRC verification. The board was
+left at Main Menu. Physical scanout/latency, concurrent loading, broader-page coverage,
+reboot/blank-wake and sustained memory/audio checks remain open in HV-018.

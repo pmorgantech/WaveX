@@ -495,7 +495,24 @@ These rules are mandatory for all new code. Most past instability (SPI corruptio
 ### 7.2 ESP32-P4
 
 1. **SPI slave DMA buffers** must be in internal, DMA-capable memory (`MALLOC_CAP_DMA`), aligned to complete cache lines using the configured P4 cache-line size. The dormant adapter uses the fixed physical frame in `spi_transport.hpp` with ESP-IDF performing cache maintenance.
-2. **LVGL framebuffers**: the 8-inch bring-up configuration allocates two RGB565 DPI framebuffers in PSRAM (4,096,000 bytes), plus two partial draw buffers and PPA rotation scratch in PSRAM. The BSP/port own allocation, DMA and cache synchronization. The current partial-flush path updates the active scanout buffer through the driver and does not guarantee tear-free output; explicit front/back handoff with rotation is outstanding. New buffer paths must avoid writing the active scanout buffer. Log capability-specific free/minimum heap before and after display creation. See [UI constraints](ui-design-constraints.md#display-bring-up-and-remaining-limits) for the ownership contract and upstream limitations.
+2. **LVGL framebuffers**: the BSP owns two native RGB565 DPI buffers in PSRAM
+   (4,096,000 bytes). WaveX's `rotated_scanout.cpp` owns one cache-aligned
+   1280×800 landscape image (2,048,000 bytes), drawn by LVGL in direct mode.
+   PPA rotates completed damage into the inactive native buffer; it never writes
+   the active scanout buffer. The buffers can differ only within the previous
+   frame's damage. That region is repaired by DMA, or regenerated together with
+   current damage from the complete landscape image when that moves fewer pixels.
+   Only the final LVGL flush submits the native buffer to the DPI driver.
+   IDF 5.5.4 samples the requested buffer before its frame-complete callback:
+   two callbacks after submission are required before the old front can be
+   reused, covering the sampling/submission race. A timeout fails closed.
+   The ISR only increments an internal atomic counter and signals a semaphore;
+   all rendering state belongs to the LVGL lock. IDF PPA/DPI APIs provide cache
+   synchronization; native buffers are DMA-written, never CPU-dirtied.
+   This replaces active-buffer partial copies; physical tear-free acceptance
+   remains open in HV-018g. Log capability-specific heap around display creation.
+   See [UI constraints](ui-design-constraints.md#display-bring-up-and-remaining-limits)
+   for the legacy comparison switch and BSP limitations.
 3. **PSRAM (hex-mode @200 MHz)** is fast but shared with display refresh — bulk copies during UI animation cause bandwidth contention; schedule waveform-preview decode between frames.
 4. **Never call LVGL from a non-UI task** (deadlocks under lock contention); use the deferred-update pattern (`ui-architecture.md`).
 

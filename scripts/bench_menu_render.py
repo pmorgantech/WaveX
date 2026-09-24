@@ -41,6 +41,11 @@ def main():
         action="store_true",
         help="Switch header tabs through synthetic touch",
     )
+    parser.add_argument(
+        "--verify-scanout",
+        action="store_true",
+        help="Compare native scanout with the UI after each measurement",
+    )
     args = parser.parse_args()
     valid_count = args.count >= 2 and args.count % 2 == 0
     valid_run = args.seconds >= 1 and valid_count and args.cycles >= 0
@@ -54,6 +59,7 @@ def main():
         "cycles": args.cycles,
         "workload": args.workload,
         "touch_tabs": args.touch_tabs,
+        "verify_scanout": args.verify_scanout,
         "phases": [],
     }
     args.out.parent.mkdir(parents=True, exist_ok=True)
@@ -67,6 +73,10 @@ def main():
         time.sleep(0.4)  # include the final submitted refresh
         stats = {k: int(v) for k, v in esp.cmd("RENDER").items()}
         stats["mean_refresh_us"] = stats["time"] / max(1, stats["frames"])
+        if args.verify_scanout:
+            stats["scanout_mismatches"] = int(
+                esp.cmd("SCANOUT", "VERIFY", timeout=30)["mismatches"]
+            )
         with log.open("rb") as source:
             source.seek(start)
             phase_log = args.out.with_name(args.out.stem + "-" + name + ".log")
@@ -93,6 +103,8 @@ def main():
         record["phases"].append({"name": name, **stats, "entries": entries})
         args.out.write_text(json.dumps(record, indent=2) + "\n")
         print(json.dumps(record["phases"][-1]), flush=True)
+        if args.verify_scanout and stats["scanout_mismatches"]:
+            raise RuntimeError("native scanout differs from rotated UI")
 
     def repeated(action):
         for _ in range(args.count):

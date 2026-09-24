@@ -1635,8 +1635,8 @@ console connections; paired Daisy for playback/load checks.
 - [ ] **018d — Rendering under load:** Navigate and scroll during sample
   loading/playback, inspect for corruption/tearing, and record render timing,
   heap/stack headroom and audio underruns. **Pass:** No corruption, crash or
-  audio underruns; record any tearing separately. Partial flushes do not
-  establish tear-free scanout or close the full phase gate.
+  audio underruns; record any tearing separately. Native-buffer verification
+  does not establish physical tear-free output or close the full phase gate.
 
 - [ ] **018e — Menu first use and Locks redraw:** On matched images, measure
   Sample Edit entry and the first visit to every parameter window, Play entry
@@ -1692,6 +1692,28 @@ These checks do not close physical layout, touch latency or tear-free scanout.
   controls, monotonic heap loss or additional audio underruns; unchanged
   settings do not repaint their cards. Record transition overruns and tearing
   separately; neither is closed by a clean LVGL snapshot.
+
+- [ ] **018g — Rotated framebuffer handoff:** Use the default handoff path
+  with the 8-inch panel and a profiling image. Run the menu benchmark with
+  `--verify-scanout`, both idle and during playback/streaming/loading; include
+  focus movement, Edit/Done, scrolling, dialogs and rapid page changes. Inspect
+  or film the physical panel during high-contrast transitions and moving meters.
+  **Pass:** zero native-pixel mismatches, no presentation timeout, stale regions,
+  corruption or visible split frames; no additional audio underruns, sustained
+  heap loss or lost controls. Record transition timing separately from optical
+  touch latency. Repeat on the normal image and record both MCU identities.
+  **Blocker:** console-driven buffer checks cannot establish physical tearing;
+  concurrent loading, broader-page coverage and sustained/optical checks remain.
+
+**Frame-handoff follow-up, 2026-09-24 (partial):** Ten idle and ten loaded
+transition cycles passed, plus local focus/Edit/Done and three synthetic-touch
+tab cycles. Seventy-seven phase-end native-buffer comparisons returned zero
+mismatches. Four resident looped notes plus SD audition retained zero sampled
+underrun/drop counters; temporary voices, bindings and samples were removed.
+All 484 ESP32 host tests passed, including rotation, damage preservation and
+retirement ordering. See [full transition measurements and image identities](ui-latency-notes.md#full-page-transitions-and-native-scanout--2026-09-24).
+The new path preserves front/back ownership but does not close 018g: physical
+tearing, concurrent loading, long soak and Daisy image identity remain open.
 
 **Initial run:** 2026-09-18, ESP32 debug build from `f63e590` (display code
 unchanged by the subsequent documentation reconciliation in `1d5834b`),

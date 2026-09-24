@@ -20,6 +20,7 @@ palette and rendering limits live in
 | Owner | Responsibility |
 |---|---|
 | `DisplayManager` | Starts the BSP display, configures PPA rotation, exposes panel/display handles and services brightness/blanking |
+| `rotated_scanout.cpp` | Owns the complete landscape draw image, PPA rotation and frame-complete handoff of the BSP's native buffers; see [DMA ownership](architecture.md#7-dma-cache-and-timing-rules-normative) and [display constraints](ui-design-constraints.md#display-bring-up-and-remaining-limits) |
 | BSP + `esp_lvgl_port` | Own the GT9271 controller through the GT911 driver, LVGL tick and rendering task; do not initialize a second touch driver or tick |
 | `MultiTouchInput` + `multi_touch_port.cpp` | Adapt the BSP touch registration to five independent pointers, sampled together under the LVGL port lock |
 | `UINavigator` | Owns the page stack and shared header/content/softkey chrome |

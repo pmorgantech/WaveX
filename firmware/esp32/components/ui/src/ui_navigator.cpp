@@ -137,6 +137,9 @@ void UINavigator::push(std::shared_ptr<UIPage> page) {
 }
 
 void UINavigator::enter(std::shared_ptr<UIPage> page, bool exit_current) {
+    LV_LOCK();
+    beginPageTransitionProfile();
+    LV_UNLOCK();
     if (exit_current && !stack_.empty()) {
         auto current = stack_.top();
         ESP_LOGI(TAG, "Exiting page: %s", current->name());
@@ -327,6 +330,7 @@ void UINavigator::pop() {
         auto current = stack_.top();
         ESP_LOGI(TAG, "Exiting page: %s", current->name());
         LV_LOCK();
+        beginPageTransitionProfile();
         softkeyBar_.cancelPending();
         current->onExit();
         LV_UNLOCK();
@@ -370,6 +374,7 @@ void UINavigator::unwindToRoot() {
     auto current = stack_.top();
     ESP_LOGI(TAG, "Exiting page: %s", current->name());
     LV_LOCK();
+    beginPageTransitionProfile();
     softkeyBar_.cancelPending();
     current->onExit();
     LV_UNLOCK();

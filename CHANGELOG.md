@@ -804,6 +804,12 @@ versioning and release process.
 
 ### Changed
 
+- Rotate completed UI damage into an inactive native framebuffer and switch
+  at frame completion, replacing writes to active scanout. Use measured LVGL
+  drawing tiles and combine overlapping repair/rotation work. Add full page
+  transition and scanout-stage profiling, plus native framebuffer verification
+  in the menu benchmark. Physical tear-free acceptance remains open in HV-018g.
+
 - Render unavailable Settings cards with theme-derived opaque colours instead
   of temporary transparency layers, reducing their transition rendering cost.
   Retain 80-row display buffers after comparing larger buffers on hardware.

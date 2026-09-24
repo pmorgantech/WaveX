@@ -12,6 +12,7 @@
 #include "esp_lcd_touch_gt911.h"
 #include "esp_log.h"
 #include "esp_lvgl_port.h"
+#include "ui/rotated_scanout.h"
 #if CONFIG_LV_USE_PPA
 #include "esp_cache.h"
 // lv_draw_buf_handlers_t is opaque in the public header; the struct we
@@ -234,17 +235,15 @@ esp_err_t DisplayManager::panelHandle(esp_lcd_panel_handle_t* out) {
         return ESP_ERR_INVALID_ARG;
     }
 
+    if (!panel_handle_)
+        panel_handle_ = scanoutPanel();
     if (panel_handle_) {
         *out = panel_handle_;
         return ESP_OK;
     }
 
-    ESP_LOGI(TAG, "Fetching panel handle from BSP");
-    bsp_display_config_t config = {};
-    ESP_RETURN_ON_ERROR(
-        bsp_display_new(&config, &panel_handle_, nullptr), TAG, "Failed to get panel handle");
-    *out = panel_handle_;
-    return ESP_OK;
+    *out = nullptr;
+    return ESP_ERR_INVALID_STATE;  // initialization owns the sole panel instance
 }
 
 esp_err_t DisplayManager::initLvglDisplay() {
@@ -266,14 +265,10 @@ esp_err_t DisplayManager::initLvglDisplay() {
              esp_get_minimum_free_heap_size());
     log_dma_heap("before display init");
 
-    // Keep RGB565 draw buffers in PSRAM; buff_dma selects LVGL allocation
-    // capabilities, not whether DPI/DMA2D uses DMA. Keep the
-    // two partial draw buffers and aligned PPA scratch in PSRAM. The BSP owns
-    // the separate DPI framebuffers; these partial flushes do not page-flip.
-    ESP_LOGI(TAG,
-             "Starting BSP display: %dx%d native, PPA rotation, partial refresh",
-             BSP_LCD_H_RES,
-             BSP_LCD_V_RES);
+    // BSP owns panel initialization and the two native DPI buffers. Our DSI
+    // adapter supplies a complete landscape image and frame-boundary handoff.
+    // These partial-buffer arguments remain for the legacy comparison path.
+    ESP_LOGI(TAG, "Starting BSP display: %dx%d native, PPA rotation", BSP_LCD_H_RES, BSP_LCD_V_RES);
     bsp_display_cfg_t cfg = {.lvgl_port_cfg = ESP_LVGL_PORT_INIT_CONFIG(),
                              .buffer_size = BSP_LCD_H_RES * 80,
                              .double_buffer = true,

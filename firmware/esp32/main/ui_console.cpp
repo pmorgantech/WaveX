@@ -29,6 +29,8 @@
 #include "ui/current_track.h"
 #include "ui/input_dispatcher.h"
 #include "ui/panel_key.h"
+#include "ui/rotated_scanout.h"
+#include "ui/ui_entry_profile.h"
 #include "ui/ui_navigator.h"
 #include "ui/ui_screenshot.h"
 #include "ui/ui_softkey.h"
@@ -135,6 +137,8 @@ struct RenderStats {
     uint64_t pixels = 0, time_us = 0;
     uint32_t runs = 0, frames = 0, full = 0, flushes = 0;
     uint32_t frame_pixels = 0, peak_pixels = 0, peak_us = 0;
+    uint64_t transition_us = 0;
+    uint32_t transitions = 0, transition_peak_us = 0;
 } s_render;
 
 void render_event(lv_event_t* event) {
@@ -167,6 +171,14 @@ void render_event(lv_event_t* event) {
                 s_render.peak_pixels = s_render.frame_pixels;
             if (elapsed > s_render.peak_us)
                 s_render.peak_us = elapsed;
+            if (wavex_ui::page_transition_started_us) {
+                const uint32_t transition =
+                    esp_timer_get_time() - wavex_ui::page_transition_started_us;
+                wavex_ui::page_transition_started_us = 0;
+                ++s_render.transitions;
+                s_render.transition_us += transition;
+                s_render.transition_peak_us = std::max(s_render.transition_peak_us, transition);
+            }
             break;
         }
         default:
@@ -512,7 +524,7 @@ void dispatch(const Command& c) {
     } else if (!strcmp(c.verb, "STATE") || !strcmp(c.verb, "PAGE") || !strcmp(c.verb, "TRACK") ||
                !strcmp(c.verb, "HOME") || !strcmp(c.verb, "LEDS") || !strcmp(c.verb, "PANEL")
 #if WAVEX_UI_LATENCY_PROFILE_ENABLED
-               || !strcmp(c.verb, "RENDER")
+               || !strcmp(c.verb, "RENDER") || !strcmp(c.verb, "SCANOUT")
 #endif
     ) {
         run_on_ui_task(c);
@@ -647,9 +659,24 @@ void serve_request() {
     if (!strcmp(s_req.verb, "STATE")) {
         serve_state(seq);
 #if WAVEX_UI_LATENCY_PROFILE_ENABLED
+    } else if (!strcmp(s_req.verb, "SCANOUT")) {
+        unsigned w = 0;
+        const size_t len = FormatOk(seq, s_reply, sizeof(s_reply));
+        if (sscanf(s_req.args, "TILES %u", &w) == 1 && w >= 1 && w <= 64) {
+            lv_display_set_tile_cnt(lv_display_get_default(), w);
+        } else if (!strcmp(s_req.args, "VERIFY")) {
+            snprintf(s_reply + len,
+                     sizeof(s_reply) - len,
+                     " mismatches=%lu",
+                     static_cast<unsigned long>(wavex_ui::scanoutMismatchCount()));
+        } else {
+            FormatErr(seq, "badarg", s_reply, sizeof(s_reply));
+        }
     } else if (!strcmp(s_req.verb, "RENDER")) {
         if (!strcmp(s_req.args, "RESET")) {
             s_render = RenderStats{};
+            wavex_ui::resetScanoutMetrics();
+            wavex_ui::page_transition_started_us = 0;
             s_render.started_us = esp_timer_get_time();
         } else if (s_req.args[0]) {
             FormatErr(seq, "badarg", s_reply, sizeof(s_reply));
@@ -674,6 +701,22 @@ void serve_request() {
                  heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
                  heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM),
                  static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
+        const auto scan = wavex_ui::scanoutMetrics();
+        const size_t used = strlen(s_reply);
+        snprintf(s_reply + used,
+                 sizeof(s_reply) - used,
+                 " scan_frames=%lu rotate_us=%llu repair_us=%llu present_us=%llu"
+                 " rotated_pixels=%llu repaired_pixels=%llu"
+                 " transitions=%lu transition_us=%llu transition_peak_us=%lu",
+                 static_cast<unsigned long>(scan.frames),
+                 static_cast<unsigned long long>(scan.rotate_us),
+                 static_cast<unsigned long long>(scan.repair_us),
+                 static_cast<unsigned long long>(scan.present_us),
+                 static_cast<unsigned long long>(scan.rotated_pixels),
+                 static_cast<unsigned long long>(scan.repaired_pixels),
+                 static_cast<unsigned long>(s_render.transitions),
+                 static_cast<unsigned long long>(s_render.transition_us),
+                 static_cast<unsigned long>(s_render.transition_peak_us));
 #endif
     } else if (!strcmp(s_req.verb, "PANEL")) {
         if (s_req.args[0]) {

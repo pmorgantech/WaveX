@@ -305,9 +305,9 @@ host tests or a short callback screen as the full Phase 2.5 gate.
 - **UI responsiveness:** profile Settings, Project/Track, Pad Map, Pad Sound and
   Sample Edit when changing them, including encoder/touch bursts and loading.
   Existing measurements are in [UI latency notes](ui-latency-notes.md).
-  Attribute remaining draw/rotation/copy costs and reduce menu transition
-  overruns; complete concurrent sample-loading,
-  long-run memory and physical scanout checks in HV-018f.
+  Reduce the remaining full-page drawing/rotation and frame-retirement costs;
+  complete concurrent sample-loading, long-run memory and physical scanout
+  checks in HV-018f/g.
   Measure entry, first use and re-entry of deferred controls in Sample Edit,
   Record and Play on device (HV-018e). Remeasure Locks mode against the historical
   243.52 ms baseline; the host invalidation regression does not establish device
@@ -416,8 +416,8 @@ read failures at HV-023 before claiming recovery acceptance.
 - Sequencer: `transport()` gates Stop on `model_.AllReady()` while the old
   force-stop only needed `settings_.valid`; with force-stop folded into the
   transport key, a row invalidated mid-playback can refuse Stop for a tick.
-- Resolve tear-free landscape scanout and verify backlight registers on hardware
-  (HV-018).
+- Complete physical tear-free landscape scanout acceptance (HV-018g) and
+  verify backlight registers on hardware (HV-018c).
 - If ten-contact support is adopted, add a GT9271-capable read path; the current
   GT911 driver rejects reports above five.
 

@@ -294,13 +294,13 @@ covering three screens averages away the thing you wanted to see.
 
 ### A/B procedure: is `CONFIG_LV_USE_PPA` actually faster?
 
-The roadmap's outstanding item. The PPA draw unit accelerates unrounded,
+Repeat this comparison when the drawing model changes. The PPA draw unit accelerates unrounded,
 fully-opaque rectangle fills, but it also replaces LVGL's global
 cache-invalidation callback (previously a free no-op) with a whole-buffer
 `esp_cache_msync` called twice per draw task - so it can plausibly lose. The
 only way to know is to measure both ways.
 
-1. Build and flash with `CONFIG_LV_USE_PPA=y` (current state).
+1. Build and flash with `CONFIG_LV_USE_PPA=y` (candidate; the normal image uses software drawing).
 2. Open a page and let the FPS reading settle. Use the same page, the same
    content and the same interaction each time - FPS is meaningless across
    different pages. Good choices: the diagnostics tab (many cards, live
@@ -365,6 +365,12 @@ and PSRAM bytes, largest free PSRAM block and UI-task stack high-water bytes.
 `UI_ENTRY` times `onEnter` construction before logging and records the executing
 task and its stack margin; a tab host includes its child's duration, so do not
 sum nested entries. These measurements exclude subsequent layout/render/scanout.
+`RENDER` also reports `transitions`, `transition_us` and `transition_peak_us`: navigation/tab activation before teardown through the first pixel-submitting refresh completion. Nested tab entry stays in the outer navigation sample. This includes page construction, layout, scheduling, drawing and (with frame handoff enabled) conservative native-buffer retirement. It excludes physical input acquisition and queueing before navigation begins.
+
+`scan_frames`, `rotate_us`, `repair_us`, `present_us`, `rotated_pixels` and `repaired_pixels` separate the scanout work; these are cumulative across the measurement window, including small live-meter frames. `present_us` is the two-callback safe-reuse wait, not an optical latency measurement.
+
+Use `--verify-scanout` to compare every pixel of the actual native front buffer against the rotated landscape image after each phase (outside its timing window). It requires the new handoff path. Profiling-only `SCANOUT VERIFY` returns `mismatches=0` on agreement (`UINT32_MAX` means unavailable); `SCANOUT TILES 1..64` permits same-image drawing-tile comparisons, with 16 the boot default. This is buffer-content evidence, not proof that the physical panel never tears.
+
 Use per-transition peak refresh time when live meters add small frames to the
 same window; report sample counts and spread. Neither metric is end-to-end
 physical latency. Profiling is compiled out of the normal firmware.

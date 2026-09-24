@@ -39,7 +39,13 @@
 #define WAVEX_LINK_LATENCY_PROFILE_ENABLED 0
 #endif
 
-// Bench-only sequencer touch/readback/refresh timestamps, UI context only.
+// Rotated native front/back scanout. Set to 0 only for the measured legacy
+// partial-flush comparison; that path writes active scanout and may tear.
+#ifndef WAVEX_DISPLAY_FRAME_HANDOFF_ENABLED
+#define WAVEX_DISPLAY_FRAME_HANDOFF_ENABLED 1
+#endif
+
+// Bench-only touch/readback, page transition and scanout metrics, UI context only.
 #ifndef WAVEX_UI_LATENCY_PROFILE_ENABLED
 #define WAVEX_UI_LATENCY_PROFILE_ENABLED 0
 #endif

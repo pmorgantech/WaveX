@@ -62,9 +62,10 @@ structured, and how to build a page.
 > one fits all of them. Design against the roles, never a hex value.
 > Gradients and large blended areas still consume rendering bandwidth.
 >
-> **Rendering budget:** the display uses partial buffers of 800×80 pixels
-> in PSRAM, with PPA rotation through the LVGL port. Tear-free scanout is
-> not yet implemented; **large animated regions remain expensive**. UI runs
+> **Rendering budget:** LVGL draws a complete landscape image in PSRAM;
+> PPA rotates damage into an inactive native buffer and the driver switches
+> buffers at frame completion. Physical tear-free acceptance remains open;
+> **large animated regions remain expensive**. UI runs
 > at 30 FPS max. Fine for: audio meters (already
 > update at 30 FPS), progress bars, list scrolling, small spinners. Avoid:
 > full-screen animations, parallax, large moving images, video-like effects,
@@ -104,9 +105,9 @@ structured, and how to build a page.
 | Claim | Source |
 |---|---|
 | 800×1280 panel, 8-inch, MIPI DSI | `CONFIG_BSP_LCD_TYPE_800_1280_8_INCH_A` in `firmware/esp32/sdkconfig`; Waveshare ESP32-P4 Nano BSP |
-| PPA rotation to landscape | `lv_display_set_rotation(display_, LV_DISPLAY_ROTATION_90)` + `.sw_rotate = true`, `CONFIG_LVGL_PORT_ENABLE_PPA=y`, `display_manager.cpp` |
+| PPA rotation to landscape | `rotated_scanout.cpp`, RGB565 direct image with `LV_DISPLAY_ROTATION_90`; `DisplayManager` starts the BSP |
 | LVGL 9.5.0, RGB565 | `main/idf_component.yml` pins `lvgl/lvgl: >=9.4,<10`; `firmware/esp32/dependencies.lock` resolves **9.5.0**. `CONFIG_LV_COLOR_DEPTH=16` |
-| Partial draw buffers and PPA scratch in PSRAM | `.buffer_size = BSP_LCD_H_RES * 80, .double_buffer = true, .buff_dma = false, .buff_spiram = true`, `display_manager.cpp` |
+| Complete draw image and native front/back buffers in PSRAM | `rotated_scanout.cpp`; ownership in [architecture §7](architecture.md#7-dma-cache-and-timing-rules-normative) |
 | Header 64 px / rule 3 px / softkeys 96 px / 6 cards / content 1280×637 | `UI_HEADER_HEIGHT`, `UI_SHIFT_RULE_HEIGHT`, `UI_HOTKEY_HEIGHT`, `UI_CONTENT_HEIGHT` in `components/ui/styles/ui_theme.h`; `NUM_SOFTKEYS = 6` in `ui_softkey.h` |
 | Header tab chips, status pill, context yielding | `HeaderTabs` (`ui_header_tabs.h`), `UIPage::headerStatus()`, `UINavigator::layoutHeader()`; `tabGroupCreate(parent, TabBar::Header)` |
 | Softkey roles; empty vs disabled | `SoftkeyRole` in `ui_softkey.h`; `SoftkeyBar::applyLook()` in `ui_softkey_bar.cpp` |
@@ -143,18 +144,24 @@ snapshot. The 2026-09-18 RGB565 comparison restored a readable display with
 the same geometry, PPA rotation and timing, so RGB565 is the default. The
 specific RGB888 failure remains undiagnosed; see [HV-018](hardware-validation.md#hv-018--8-inch-display-bring-up).
 
-Two RGB565 DPI framebuffers reserve 4,096,000 bytes in PSRAM. The LVGL port
-owns two 32,000-byte partial draw buffers and one cache-aligned PPA rotation
-buffer, also in PSRAM. `buff_dma` remains false to retain PSRAM draw-buffer
-allocation; the panel still uses DPI/DMA2D transfers. `sw_rotate` names the port
-path, but rotation executes on PPA in the pinned `esp_lvgl_port` 2.8.0~1.
+The BSP owns two native RGB565 DPI buffers (4,096,000 bytes). WaveX's
+first-party DSI adapter owns a cache-aligned complete landscape image
+(2,048,000 bytes), renders in direct mode with 16 LVGL tiles, and rotates
+completed damage into the inactive buffer. It repairs prior damage before
+switching buffers and waits for safe retirement of the old front. See the
+[architecture's DMA rules](architecture.md#7-dma-cache-and-timing-rules-normative)
+for ownership, cache and callback ordering. Board pixel comparisons verify
+rotation and preservation of unchanged regions; physical tearing, orientation,
+colours and sustained load still require HV-018b/d/f/g.
 
-**These are not tear-free front/back buffers.** The port copies rotated
-partial regions into the active DPI framebuffer. The BSP disables rotation
-when tear avoidance is enabled; the port's direct/full modes cannot provide
-this rotated pipeline. `DisplayManager` rejects that incompatible build
-configuration. A rotation-aware buffer handoff remains follow-up work in
-[roadmap.md](roadmap.md#8-inch-display-bring-up).
+`WAVEX_DISPLAY_FRAME_HANDOFF_ENABLED` in `hardware_config.h` selects this path.
+Setting it to zero is a legacy measurement control: the port uses two
+800×80-pixel partial buffers and PPA scratch, then copies into active scanout,
+which can tear. The BSP's own tear-avoidance option still disables rotation;
+do not enable it for this landscape panel. The first-party adapter wraps the
+public DSI add/remove entry points without modifying managed components or
+using private port data. The LVGL task, tick and touch handling remain in the
+port/BSP. Display restart/complete BSP teardown remains E-STOP1.
 See the [pinned port documentation](https://components.espressif.com/components/espressif/esp_lvgl_port/versions/2.8.0~1/readme).
 
 The controller supplies native 800×1280 coordinates; LVGL rotates pointers

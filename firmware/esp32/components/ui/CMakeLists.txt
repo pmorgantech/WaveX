@@ -28,6 +28,7 @@ set(COMPONENT_SRCS
     "src/ui_navigation_integration.cpp"
     "src/ui_navigator.cpp"
     "src/display_manager.cpp"
+    "src/rotated_scanout.cpp"
     "src/multi_touch_input.cpp"
     "src/multi_touch_port.cpp"
     "src/ui_settings_page.cpp"
@@ -101,6 +102,9 @@ idf_component_register(
         esp_common
         esp_app_format
         esp_timer
+        esp_driver_ppa
+        esp_lcd
+        esp_mm
         shared
         frontend_contracts
 )
@@ -171,8 +175,11 @@ foreach(dep lvgl__lvgl lvgl)
     endif()
 endforeach()
 
-# The BSP creates the controller once; WaveX adapts its public registration
-# entry points to independent LVGL pointers. Never patch managed components.
+# The BSP creates the panel/touch controllers once; WaveX adapts their public
+# registration entry points for rotated scanout and independent touch pointers.
+# Never patch managed components.
 target_link_options(${COMPONENT_LIB} INTERFACE
+    "LINKER:--wrap=lvgl_port_add_disp_dsi"
+    "LINKER:--wrap=lvgl_port_remove_disp"
     "LINKER:--wrap=lvgl_port_add_touch"
     "LINKER:--wrap=lvgl_port_remove_touch")

@@ -23,12 +23,15 @@ override them.
 - **LVGL 9.5.0**, ESP-IDF 5.5, RGB565 (`CONFIG_LV_COLOR_DEPTH=16`), pinned via
   `main/idf_component.yml` (`>=9.4,<10`) and resolved in
   `firmware/esp32/dependencies.lock`.
-- 8-DSI-TOUCH-A, JD9365 800×1280 MIPI-DSI panel, PPA-rotated 90° to 1280×800 landscape
-  (`lv_display_set_rotation(display_, LV_DISPLAY_ROTATION_90)` +
-  `.flags.sw_rotate = true`, `display_manager.cpp`). The port uses two partial PSRAM draw buffers (`buffer_size = BSP_LCD_H_RES * 80`)
-  and PPA scratch. Two RGB565 DPI buffers are allocated, but the current partial
-  flush path does not page-flip or guarantee tear-free output. The BSP disables
-  rotation when tear avoidance is enabled; do not combine those modes.
+- 8-DSI-TOUCH-A, JD9365 800×1280 MIPI-DSI panel, PPA-rotated 90° to
+  1280×800 landscape. `rotated_scanout.cpp` draws a complete RGB565 landscape
+  image in PSRAM and rotates damage into an inactive BSP-owned native buffer.
+  Two frame-complete callbacks after submission retire the old front safely;
+  native buffers are DMA-written only. See architecture §7 and the display
+  constraints for repair/cache ownership. Physical tear-free acceptance is
+  still open (HV-018g). The hardware-config handoff flag can select the legacy
+  active-buffer partial-copy path for comparisons. The BSP tear-avoidance
+  option still disables rotation; do not enable it for this panel.
 - Fixed chrome: 64 px header + 3 px rule + 96 px, 6-button softkey bar → **1280×637 px**
   usable content area. UI task targets 30 FPS (`vTaskDelay(32ms)` in
   `main/ui_task.cpp`).
