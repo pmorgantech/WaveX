@@ -433,6 +433,14 @@ read failures at HV-023 before claiming recovery acceptance.
   Bank selection: boundary navigation, filtering, cancellation and media loss
   under load (HV-034). Both MCUs require the protocol 10 image pair.
 - Define reference-aware rename/delete/reorder behavior and protocol.
+- **Instrument "save with samples" progress:** the copy reports only its final
+  outcome through `MSG_INST_ZONE_SYNC`, so a multi-megabyte save looks busy
+  with no progress until it finishes. Save duration has not been measured: the
+  whole four-test HIL file, including a 2.7 MB copy, ran in 5.85 s (HV-036).
+  Not urgent while the frontend has no control for the flag. Revisit when that
+  control is built, or if 036c measures saves long enough to need a progress
+  bar. Options: reuse `MSG_INST_STATUS` progress fields, or add bytes copied
+  to the zone-sync reply.
 - **Wavetable source, after 2.5:** follow [oscillator-sources.md](features/oscillator-sources.md).
   Resolve import metadata, cycle/frame limits, interpolation/anti-aliasing,
   modulation, saved chunks, RAM admission and DWT budget before scheduling.
