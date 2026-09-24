@@ -398,6 +398,11 @@ void UISettingsPage::rebuildList() {
             // which is not `int` on every target (RISC-V's int32_t is
             // `long`) - std::min needs both arguments the same type.
             controlW = std::min(static_cast<int>(lv_obj_get_width(infoLabel)), kInfoTextMaxW);
+            // The title reserves controlW, so the actual value must obey the
+            // same bound. Otherwise a long status grows left over the title.
+            lv_obj_set_style_max_width(infoLabel, kInfoTextMaxW, LV_PART_MAIN);
+            lv_obj_set_height(infoLabel, lv_font_get_line_height(UI_FONT_MONO_SMALL));
+            lv_label_set_long_mode(infoLabel, LV_LABEL_LONG_DOT);
             if (s.onActivate) {
                 // A small accent "button": the plain-text style already set
                 // stays, but the row now answers a tap.
@@ -529,7 +534,10 @@ void UISettingsPage::rebuildList() {
 }
 
 void UISettingsPage::refreshSelection() {
-    if (rows_.empty()) {
+    // Edit/Done and touches on the selected control do not change focus.
+    // Preserve both its checked state and any user-driven scroll position.
+    // onExit/rebuildList reset styledRow_, so re-entry still applies focus.
+    if (rows_.empty() || styledRow_ == selectedSetting_) {
         return;
     }
     LV_LOCK();

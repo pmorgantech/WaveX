@@ -1,14 +1,19 @@
 # WaveX Implementation Roadmap
 
 **Status:** Canonical implementation order. **Current phase:** Phase 2.
-**Last updated:** 2026-09-22.
+**Last updated:** 2026-09-24.
 
 This document tracks remaining implementation, open decisions and phase gates.
 Completed work belongs in [CHANGELOG.md](../CHANGELOG.md) and git history;
 bench procedures and results belong in [hardware-validation.md](hardware-validation.md).
 Code-complete features stay open there until their physical checks pass.
 
-**Next work:** close recording/arpeggiator and global-LFO/held-lock physical
+**Current focus (user-directed, 2026-09-24):** measure and optimize the refactored
+menu, 8-inch layout and display pipeline, followed by the selected Phase 5
+browser, Bank Select and settings-persistence work. Keep loaded UI timing,
+physical layout and tear-free scanout acceptance open in HV-018.
+
+**Remaining phase gates:** close recording/arpeggiator and global-LFO/held-lock physical
 acceptance (HV-030–HV-032), resolve callback capacity and SD recovery, and finish
 panel/MIDI integration. The user authorized the implemented continuation ahead
 of capacity remediation; the above-threshold callback findings and all release gates remain open.

@@ -1095,6 +1095,13 @@ versioning and release process.
 
 ### Fixed
 
+- Settings Edit/Done and touches on the selected control preserve focus and
+  scroll position instead of repainting the selected card. Added a repeatable
+  menu/Settings RENDER benchmark and real-LVGL regression coverage; measured
+  ten on-device Edit/Done refreshes at 39,560 pixels versus 636,680 before.
+  Long read-only Settings values now obey their column width rather than
+  overlapping the title on the 8-inch layout.
+
 - Reduced Daisy inter-MCU UART TX GPIO slew at up to 2 Mbaud after matched
   bench tests linked very-high TX edge rate to SD write CRC failures. UART
   baud, DMA and audio processing are unchanged; faster presets retain their

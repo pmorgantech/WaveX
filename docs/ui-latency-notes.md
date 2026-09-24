@@ -533,3 +533,92 @@ entry can add first-use latency. No page-entry speedup is claimed from widget
 counts alone. Automatic approval review blocked the proposed firmware flash;
 no new image was flashed for this follow-up. HV-018e retains the matched-image
 RENDER/sysmon, loaded rendering and physical interaction checks.
+
+## Refactored menu and Settings — 2026-09-24
+
+Measured the refactored 4x2 root cards, header tabs and two-column Settings on
+ESP32-P4 / 1280×800 RGB565, against source `bc0689b` plus this follow-up.
+The data owner remains `UISettingsPage`: `selectedSetting_` is the selected
+row, while `styledRow_` records which live card has focus. Edit mode does not
+change that identity. Clearing and reapplying the same focus caused a card
+redraw and scrolled back to that card after a touch scroll. Returning early
+for unchanged selection removes both effects. Rebuild/exit reset the cache;
+moving to a different row still focuses and scrolls it into view.
+
+Real-LVGL host evidence (`logs/menu-host-{baseline,candidate}.{log,xml}`):
+Edit mode alone falls from 59,712 submitted pixels to zero. After a 120 px
+scroll, the baseline jumps to 12 px and submits 779,520 pixels; the candidate
+retains 120 px and submits zero. The Settings and root-menu suites pass.
+
+Device captures use `scripts/bench_menu_render.py`, five-second idle windows
+and ten console-driven selection/Edit actions, with RENDER and log-only sysmon.
+The baseline and focus candidate have identical display configuration.
+
+| Interaction | Baseline pixels / mean refresh | Focus candidate pixels / mean refresh |
+|---|---:|---:|
+| Ten Display Edit/Done actions | 636,680 / 13.06 ms | 39,560 / 1.12 ms |
+| Ten root selections | 1,830,000 / 27.78 ms | 1,830,000 / 24.34 ms |
+| Root, Display and MIDI idle (each) | 0 / — | 0 / — |
+| System idle (five live updates) | 44,415 / 5.19 ms | 44,415 / 4.07 ms |
+| MIDI tab entry (one refresh) | 851,650 / 162.65 ms | 851,650 / 139.32 ms |
+| Display tab re-entry (one refresh) | 837,248 / 148.70 ms | 837,248 / 134.62 ms |
+| Return to root (one refresh) | 1,024,000 / 191.77 ms | 1,024,000 / 167.21 ms |
+
+The Edit/Done pixel reduction is 93.8%; the remaining pixels are the softkey
+label change. Its baseline sysmon medians are render 5 ms / flush 5 ms; the
+candidate rounds both below 1 ms. These are short diagnostic runs, not a
+stable timing distribution: unchanged workloads also varied, so do not
+attribute the other timing differences to the focus fix. Transition refreshes
+still exceed the frame target. Entry measurements are refresh wall time, not
+isolated widget construction or physical touch-to-visible latency.
+
+An additional 80-row partial-buffer experiment, versus the normal 20 rows,
+measured MIDI entry 125.26 ms, Display re-entry 112.05 ms and root return
+145.14 ms. Root selection remained 24.77 ms. It was **not adopted**: repeated
+matched transition distributions, PSRAM/stack evidence, loaded rendering and
+visual checks are needed before accepting the extra buffer memory. The first
+attempt ran before the console was ready and produced no navigation data;
+the benchmark now probes readiness first.
+
+| Image | ESP32 app SHA-256 |
+|---|---|
+| Baseline profiling | `20090b8bcb0b0a41dbb6334d47a89779c4b44024964682989e4b40da91230ecd` |
+| Focus candidate profiling | `b0f66bdad759ae45a8a809fa5211d638d555211d55b2f4918bdc24f71e9c2362` |
+| 80-row experiment | `b4949784758f342976bd00fc887e70909f1202f84c2a8937872a39d56042736a` |
+| Normal candidate, profiling off | `bd7b000bc76c899ba5b73040768c9f42f99d89c65be9679e18d43ae16e7c4405` |
+| Final normal image, including label bounds | `4059b051a03a98a01d07400380645374cce1a4d21f7cba65481c39390eb3b310` |
+
+Normal-image screenshot inspection found the long Screen blanking Info value
+overlapping its title: construction capped the width reserved for it but left
+the actual label unconstrained. The value now has the same maximum width and
+a single-line ellipsis. A fourth Settings host regression checks non-overlap.
+`logs/menu-normal-root.png` and `logs/menu-normal-midi.png` show the root and
+MIDI layout; `logs/menu-normal-display.png` reproduces the overlap and
+`logs/menu-final-display.png` verifies the correction at 1280×800. The final
+normal image was flashed, `RENDER` correctly rejected as unavailable, and the
+board returned to Main Menu. Snapshot inspection does not validate physical
+scanout or tearing. Container pre-commit, ESP32 build and ESP32 tests pass.
+
+Raw local evidence is `logs/menu-baseline.json`, `logs/menu-candidate.json`,
+`logs/menu-buffer80-repeat.json` and their per-phase `.log` files. Reproduce
+with the matching image already flashed and the serial logger running:
+
+```sh
+python3 scripts/bench_menu_render.py --out logs/menu-new.json --image <flashed-bin>
+python3 scripts/sysmon_stats.py --no-pages --warmup 0 \
+  logs/menu-baseline-display-edit-mode.log logs/menu-candidate-display-edit-mode.log
+```
+
+Tear-free scanout is still open. The pinned JD9365 driver returns
+`ESP_ERR_NOT_SUPPORTED` for axis swapping. The pinned port rotates partial
+regions through blocking PPA, then copies them through `draw_bitmap`; it does
+not hand a complete rotated back buffer to scanout. Its documented
+[rotation restriction](https://components.espressif.com/components/espressif/esp_lvgl_port/versions/2.8.0~1/readme)
+excludes direct/full-refresh mode. A follow-up needs explicit ownership of a
+native-orientation back buffer, completion of all rotated writes, a confirmed
+frame-boundary handoff, and preservation of unchanged pixels before buffer
+reuse. Do not enable the BSP tear-avoidance flag alone or infer scanout quality
+from screenshots. Procedures and remaining acceptance are HV-018d/f.
+
+Daisy was not flashed or identified for these unloaded UI checks. No audio,
+loaded timing, physical touch/encoder latency or phase-gate result is claimed.

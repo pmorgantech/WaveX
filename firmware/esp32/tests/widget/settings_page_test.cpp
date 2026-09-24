@@ -15,11 +15,13 @@ using wavex_ui::InputType;
 
 uint16_t pixels[UI_SCREEN_WIDTH * UI_SCREEN_HEIGHT];
 uint32_t tick = 0, flushes = 0;
+uint64_t submittedPixels = 0;
 uint32_t Tick() {
     return tick;
 }
-void Flush(lv_display_t* display, const lv_area_t*, uint8_t*) {
+void Flush(lv_display_t* display, const lv_area_t* area, uint8_t*) {
     ++flushes;
+    submittedPixels += static_cast<uint64_t>(lv_area_get_width(area)) * lv_area_get_height(area);
     lv_display_flush_ready(display);
 }
 
@@ -125,6 +127,56 @@ class SettingsPageTest : public ::testing::Test {
 };
 
 }  // namespace
+
+TEST_F(SettingsPageTest, SameSelectionDoesNotRepaintOrResetTouchScroll) {
+    wavex_ui::UISettingsPage page("Test");
+    page.addSetting("Value", 50, 0, 100, [](int) {});
+    for (int i = 0; i < 14; ++i)
+        page.addInfo("Status " + std::to_string(i), "Ready");
+    page.onEnter(screen_);
+    Settle();
+    submittedPixels = 0;
+    page.onInput(InputEvent{InputType::EncoderClick});
+    Draw();
+    RecordProperty("same_selection_pixels", std::to_string(submittedPixels));
+    EXPECT_EQ(submittedPixels, 0u);
+
+    auto* list = lv_obj_get_child(page.root(), 0);
+    lv_obj_scroll_to_y(list, 120, LV_ANIM_OFF);
+    Settle();
+    const auto scroll = lv_obj_get_scroll_y(list);
+    ASSERT_GT(scroll, 0);
+    submittedPixels = 0;
+    page.onInput(InputEvent{InputType::EncoderClick});
+    Draw();
+    EXPECT_EQ(lv_obj_get_scroll_y(list), scroll);
+    EXPECT_EQ(submittedPixels, 0u);
+    page.onExit();
+}
+
+TEST_F(SettingsPageTest, LongInfoValueStaysInsideItsColumn) {
+    wavex_ui::UISettingsPage page("Test");
+    const char* text = "Fixed 5 min; touch/button/encoder wakes";
+    page.addInfo("Screen blanking", text);
+    page.onEnter(screen_);
+    Settle();
+    auto* list = lv_obj_get_child(page.root(), 0);
+    auto* card = FindCard(list, "Screen blanking");
+    ASSERT_NE(card, nullptr);
+    // The value is created before the title so its measured width can be
+    // reserved. DOT may modify label text, so locate it by child position.
+    auto* value = lv_obj_get_child(card, 0);
+    auto* title = FindChildByText(card, "Screen blanking");
+    ASSERT_NE(title, nullptr);
+    lv_area_t valueArea, titleArea, cardArea;
+    lv_obj_get_coords(value, &valueArea);
+    lv_obj_get_coords(title, &titleArea);
+    lv_obj_get_coords(card, &cardArea);
+    EXPECT_GT(valueArea.x1, titleArea.x2);
+    EXPECT_LT(valueArea.x2, cardArea.x2);
+    EXPECT_EQ(lv_obj_get_height(value), lv_font_get_line_height(UI_FONT_MONO_SMALL));
+    page.onExit();
+}
 
 // One page carrying every row shape the relayout added: a Section header,
 // a Segmented override on a 0..1 row, a plain Toggle, a wide-range Stepper,

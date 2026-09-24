@@ -1648,6 +1648,33 @@ console connections; paired Daisy for playback/load checks.
   remaining frame-budget overruns. Host-only invalidation and lifecycle tests
   pass; device measurements are **unrun** (flash approval outstanding).
 
+**Menu profiling, 2026-09-24 (partial):** The refactored root menu and Settings
+were exercised on the ESP32 with RENDER and log-only sysmon. See
+[measurements and image identities](ui-latency-notes.md#refactored-menu-and-settings--2026-09-24).
+Ten Edit/Done actions submitted 636,680 pixels before and 39,560 after preserving
+unchanged focus (mean refresh 13.06 vs 1.12 ms). Host regressions additionally
+verify that Edit/Done no longer resets touch scrolling. Root/Display/MIDI idle
+windows submit no pixels; System retains its live status updates.
+Normal-firmware snapshots of root/Display/MIDI were inspected at 1280×800.
+The Display capture exposed an overlapping long Info label; the corrected
+final image and screenshot are recorded with the measurements. Profiling-off
+firmware was restored and the console returned to Main Menu.
+These were console-driven, unloaded UI checks; Daisy was not flashed and its
+running image identity was not established. No audio, physical touch latency,
+tear-free scanout or loaded-rendering acceptance is claimed.
+
+- [ ] **018f — Refactored menu under load:** Run
+  `scripts/bench_menu_render.py --out logs/menu-loaded.json --image <flashed-bin>`
+  with the serial logger and an ESP32 profiling image, first idle and then
+  during playback/streaming and sample loading. Record both board image
+  identities, RENDER/sysmon and heap/stack margins. Inspect root cards and all
+  Settings tabs at 1280×800, including long values, header chips and the bottom
+  scrolling rows. Check repeated same-control touches and Edit/Done after
+  scrolling. **Pass:** no unsolicited scroll jump, clipping, corruption, lost
+  controls, monotonic heap loss or additional audio underruns; unchanged
+  settings do not repaint their cards. Record transition overruns and tearing
+  separately; neither is closed by a clean LVGL snapshot.
+
 **Initial run:** 2026-09-18, ESP32 debug build from `f63e590` (display code
 unchanged by the subsequent documentation reconciliation in `1d5834b`),
 firmware version 0.5.0. App SHA-256:
