@@ -15,6 +15,18 @@ port implementation and purchase remain separate decisions.
 **Software stack decision (recorded)**: **Bare-metal, no RTOS**, built directly against NXP's MCUXpresso SDK drivers (not PHYTEC's Zephyr BSP). This preserves `architecture.md` §4.2's documented rationale — the audio timebase is the DMA clock, not a scheduler — which an RTOS would reintroduce jitter risk against.
 **Research basis**: hardware/ecosystem findings below come from a web-research pass (2026-08-30) against NXP and PHYTEC primary docs plus community sources; items marked *(unconfirmed)* should be re-checked against the RT1170 reference manual and PHYTEC schematics before implementation, not treated as settled.
 
+**Peripheral clarification (2026-09-24):** the updated backend target is eight
+mono audio outputs and two mono inputs (one stereo pair), with **AD1938 as the
+codec candidate**, plus at least four volatile-only **MCP48CVB28** SPI CV DACs.
+AD1938 uses SPI control and I2S/TDM audio; neither device requires I2C. See the
+[canonical peripheral target](features/analog-voice-board.md) for confirmation
+and implementation gates. A read-only cross-check of `feat/rt1176-backend`
+found a newer SoMLabs carrier plan with a NAU88C22YG codec, but its analog
+voice-board documentation still retained PCM1690/MCP48CMB28. That carrier
+codec is a separate bring-up option, not confirmation of the multi-output
+codec choice. Older PHYTEC/PCM1690 assumptions below need reconciliation before
+porting; no branch implementation or acceptance is imported by this note.
+
 ---
 
 ## 1. Why this is a bigger change than a part swap

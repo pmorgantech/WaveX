@@ -51,7 +51,7 @@ implementation.
 | [output-routing-and-mixer.md](features/output-routing-and-mixer.md) | Target design | Mixer v1: 16-track gain/pan/mute/solo, per-track meters (Phase 2.5) |
 | [arpeggiator.md](features/arpeggiator.md) | Target design | Per-slot, clock-synced arpeggiator with latch (Phase 2.5) |
 | [midi-sync-tempo-follower.md](features/midi-sync-tempo-follower.md) | Target design | MIDI clock in/out and tempo follower; required for the Phase 2 gate |
-| [analog-voice-board.md](features/analog-voice-board.md) | Target design, Stage A buildable | PCM1690 TDM-8, per-voice VCF/VCA, CV calibration (Phase 3) |
+| [analog-voice-board.md](features/analog-voice-board.md) | Target design, Stage A buildable | AD1938 codec candidate, SPI CV DACs, per-voice VCF/VCA (Phase 3) |
 | [offline-sample-editing.md](features/offline-sample-editing.md) | Target design | Offline render-job model for destructive editing and mangling DSP (Phase 4) |
 | [vintage-sampler-math.md](features/vintage-sampler-math.md) | Research proposal | Fixed-48 kHz engine with virtual sample clocks, companding and reconstruction; numerical reference only |
 | [virtual-analog-filters.md](features/virtual-analog-filters.md) | Research; comparisons unscheduled | TPT/ZDF behavior, self-oscillation/nonlinear models, antialiasing and measured filter-cost polyphony proposal |

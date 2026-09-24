@@ -1,12 +1,38 @@
-# Analog Voice Board — PCM1690 TDM, VCF/VCA, CV Calibration
+# Analog Voice Board — Audio I/O, VCF/VCA, CV Calibration
 
-**Status**: Target design with prototype fragments in code (`cv_bus.hpp`, `AudioOutputMode::VoiceSAI2`, PCM1690 config in `hardware_config.h`). Phase 3 in `roadmap.md`.
-**Consolidates**: the Phase-II material from the former `daisy_devel.md` (deleted; see git history), minus its contradictions.
-**Staging**: the analog section ships in two stages selected by build flags (`architecture.md` §5.2/§5.4). This doc's Stage A is buildable today; Stage B is the voice board proper.
+**Status:** Deferred Phase 3 target design. Existing Daisy output/CV stubs and
+both build configurations remain; no analog hardware acceptance is claimed.
+
+**Target update (2026-09-24):** replace the earlier PCM1690-only output plan
+with an audio codec for **eight outputs and two requested inputs**. **AD1938
+is the identified candidate**, pending final part confirmation. It contains
+**eight DAC channels and four ADC channels (two stereo pairs)**. The user
+confirmed **two mono input channels (one stereo pair)**; use one ADC pair and
+leave the other unused. AD1915 was also recalled by the user but has not been
+established as the intended device.
+
+AD1938 uses **SPI for configuration** and **I2S/TDM for audio**. It does not
+require I2C. [PCA9956B](https://www.nxp.com/docs/en/data-sheet/PCA9956B.pdf) is
+the frontend's 24-channel I2C LED driver, not the audio codec.
+See [AD1938 product information](https://www.analog.com/en/products/ad1938.html)
+and [its datasheet](https://www.analog.com/media/en/technical-documentation/data-sheets/ad1938.pdf).
+
+CV control targets **at least four MCP48CVB28** eight-channel, 12-bit SPI DACs
+without nonvolatile memory: four devices provide 32 outputs. MCP48CMB28 includes
+nonvolatile MTP memory. See the manufacturer pages for
+[CVB28](https://www.microchip.com/en-us/product/mcp48cvb28) and
+[CMB28](https://www.microchip.com/en-us/product/mcp48cmb28).
+**These CV DACs and AD1938 do not require backend I2C.** Retaining the older
+MCP4728 prototype would require I2C.
+
+**Branch cross-check:** `feat/rt1176-backend`, inspected 2026-09-24, still names
+PCM1690 and MCP48CMB28 in its analog design. Its migration plan identifies a
+NAU88C22YG carrier codec, not AD1938. That carrier bring-up option is distinct
+from this multi-output target; the branch does not settle the replacement codec.
 
 ## 0. Stage A — Paraphonic Prototype (stereo codec + MCP4728)
 
-Limited-scope analog testing before the voice board exists: all voices sum digitally to the **SAI1 stereo codec output**, which feeds **one shared analog VCF/VCA pair**; a single **MCP4728** provides the CVs.
+Retained, disabled prototype design; no board is fitted: all voices sum digitally to the **SAI1 stereo codec output**, which feeds **one shared analog VCF/VCA pair**; a single **MCP4728** provides the CVs.
 
 ```
 Daisy SAI1 stereo out → shared VCF (SSI2144) → shared VCA (SSI2164) → out
@@ -22,36 +48,56 @@ MCP4728 (I2C, 400 kHz):  CH A = cutoff · CH B = resonance · CH C = VCA · CH D
 ### Stage A → Stage B transition checklist
 
 1. Flip flags: `VOICE_OUTPUT_BACKEND = TDM8`, `CV_BACKEND = MCP48`, `ANALOG_CV_GROUPS = 8` — nothing above the CV group router changes (`architecture.md` §5.4).
-2. PCM1690 bring-up (§2) and slot-order verification.
+2. Selected codec bring-up (§2) and bidirectional channel/slot verification.
 3. Re-run the §3 calibration per voice; the Stage-A calibration procedure and UI page are reused, table already sized for 8 groups.
 4. Keep the Stage A configuration buildable in CI (a cheap compile matrix over both flag sets) — it remains the fallback/bring-up config for new boards.
 
 ## 1. Signal chain (Stage B target)
 
-```
-Daisy SAI2 (TDM-8 master TX, 48 kHz, 8×32-bit slots, 24-bit data)
-   → PCM1690 8-ch DAC (I2C-configured, differential outs)
-   → per-channel 2nd-order LPF + diff→SE stage
+```text
+Backend SAI TX → codec DAC (AD1938 candidate, eight channels)
+   → output reconstruction/conditioning
    → per-voice VCF (SSI2144) → VCA (SSI2164)
    → analog summing bus → main outs
-CV control: Daisy → CV DACs → V/oct-ish cutoff CV, resonance CV, VCA CV per voice
+Audio inputs → input conditioning → codec ADC → backend SAI RX
+Backend SPI → MCP48CVB28 CV DACs → cutoff, resonance and VCA control
+Backend SPI → codec configuration
 ```
 
-The Daisy's on-board codec (SAI1) remains: stereo **input** (sampling/recording) and the stereo **digital master mix** output (headphones/monitor path, also the Phase-1 fallback).
+AD1938 has single-ended DAC outputs and differential ADC inputs. Design the
+analog conditioning from its datasheet; the earlier PCM1690 differential-output
+stage cannot be copied unchanged. The Daisy's onboard SAI1 codec remains the
+current stereo path. The RT1176 SAI instance, clock/data routing and ownership
+must be resolved for the selected board, not inherited from Daisy SAI2 names.
 
-## 2. PCM1690 bring-up checklist (as designed)
+## 2. Codec bring-up checklist (pending selection)
 
-1. Clocks: MCLK 12.288 MHz (256×Fs) out of SAI2; BCLK 12.288 MHz (48 k × 8 slots × 32 bits); LRCK/FS 48 kHz. Frame = 256 bits. Pins per `pin_config.h` (`WAVEX_DAISY_PCM_*`, D21–D24).
-2. Reset sequencing: hold RST low through power-up → release → I2C init (MODE pin low = software control). TDM data on DIN1 only.
-3. Register init: 24-bit TDM format, de-emphasis off, per-channel attenuation 0 dB, unmute last. Config constants already exist in `hardware_config.h` (`WAVEX_PCM1690_*`) — drive the driver from those, don't hardcode.
-4. Verification: send 8 distinct test tones, confirm slot→jack order with a scope before wiring the analog board. Series 22–33 Ω on clock lines if ringing.
-5. DMA: SAI2 circular DMA with ping-pong buffers of interleaved `int32` frames; `float/q15 → 24-bit-left-justified-in-32` pack (`float_to_int24` design exists). Buffers obey `architecture.md` §7.1 (alignment + placement).
+1. Confirm AD1938 versus the recalled alternative; map eight mono outputs
+   and two mono inputs (one stereo pair), leaving the second ADC pair unused.
+2. Validate supplies, reset, clock source, SAI TX/RX format and channel/slot
+   mapping against the selected codec and backend board. Do not reuse PCM1690
+   register definitions or its I2C initialization for AD1938.
+3. Implement SPI register configuration/readback, then prove clocks and digital
+   audio transport with the analog outputs muted before enabling output.
+4. Verify eight distinct output test tones and every intended input channel;
+   measure levels, noise and loopback before connecting the analog voice paths.
+5. Use DMA buffers with the target's alignment/cache/ownership discipline and
+   measure callback headroom under simultaneous input/output and CV traffic.
+
+Existing `WAVEX_PCM1690_*` configuration and `TdmVoiceSink` are retained
+scaffolding, not an AD1938 driver. Hardware pins and flags remain owned by
+`pin_config.h` and `hardware_config.h`; implementation must reconcile them.
 
 ## 3. CV subsystem
 
-### Hardware (Stage B part selection open — roadmap Phase 3.1)
+### Hardware (Stage B target — implementation deferred)
 
-Stage A uses the **MCP4728** (I2C, 4×12-bit, addr 0x60, 400 kHz) already in `cv_bus.hpp`. Stage B pin plan: **4× MCP48CMB28** (SPI, dual 12-bit) on shared SPI with per-chip CS (D25–D30).
+Stage A retains the disabled **MCP4728** I2C prototype backend. Stage B targets
+**at least 4× MCP48CVB28** (SPI, eight channels, 12-bit, volatile-only), with
+shared SPI and per-device chip select. Four devices provide 32 CV outputs,
+enough for eight groups of four; final allocation and connectivity remain open.
+Authoritative pin assignments remain in `pin_config.h`; existing MCP48CMB28
+reservations require reconciliation during hardware implementation.
 
 Budget check at the 1 kHz control tick, 8 voices × 3 CVs = 24 channels/tick:
 - I2C @400 kHz: ~25 µs/byte → a 4-ch fast write ≈ 225 µs; 6 devices ≈ 1.35 ms → **does not fit the tick**. Multiple I2C buses or 1 MHz FM+ would still be marginal.

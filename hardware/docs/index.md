@@ -45,11 +45,13 @@ package. Revision B updates the TSSOP package drawing; this copy was obtained
 from DigiKey because Microchip's reachable PDF was revision A and the attempted
 revision-B links returned HTTP 403.
 
-**Existing documentation discrepancy:** MCP48CMB28 is an **eight-channel,
-12-bit DAC**, as shown in the datasheet's device comparison table. The
-[architecture document's Stage-B discussion](../../docs/architecture.md)
-describes it as dual-channel. Resolve that discrepancy before using the prose
-to determine DAC quantities or connectivity.
+**Target correction (2026-09-24):** MCP48CMB28 is an **eight-channel,
+12-bit DAC with nonvolatile MTP memory**. The requested volatile-only variant is
+**MCP48CVB28**, with at least four devices (32 CV outputs with four devices).
+The retained family datasheet covers both variants; its original requested-part
+row above records the downloaded reference, not the updated component choice.
+See the [updated analog target](../../docs/features/analog-voice-board.md) and
+[Microchip's CVB28 page](https://www.microchip.com/en-us/product/mcp48cvb28).
 
 ## Verification and updates
 

@@ -42,7 +42,7 @@ Dual-MCU split, each processor doing what it is best at:
 │  • Encoders (PCNT), TCA8418  │  UART4   │    (SDMMC + FatFs)               │
 │    button matrix, TLC5947 LEDs│         │  • 64 MB SDRAM sample RAM        │
 │  • MIDI (UART DIN + USB)     │ (SPI link│  • CV outputs (VCF/VCA/CV-Gate)  │
-│  • Sample browser / metadata │ wired but│  • PCM1690 8-ch TDM DAC (planned)│
+│  • Sample browser / metadata │ wired but│  • 8-ch audio codec (planned)    │
 │  • Presets & settings        │ disabled)│  • Metrics, heartbeat, profiling │
 └──────────────────────────────┘          └──────────────────────────────────┘
 ```
@@ -78,9 +78,9 @@ The **file browsing model** follows from the storage split: the SD card is on th
 | MIDI | DIN via UART2 @31250 (compiled out until the receiver is rewired to the new pins, 2.P.5); USB MIDI device or host (saved Settings → MIDI choice, applied after restart) on the USB 2.0 **HS** OTG controller — the board's 4-pin USB connector, independent of the USB-Serial/JTAG flash port | UART / USB HS | USB note input implemented; clock/transport output ports and route implemented (2.P.5), HV-014 open; Daisy clock generation, external-clock ingest and SPP implemented; physical sync unverified |
 | Backend MCU | Daisy Seed rev (STM32H750, 480 MHz, 64 MB SDRAM, 8 MB QSPI) | — | working |
 | Audio codec | Built-in (stereo in/out, 24-bit) | SAI1 | working |
-| Multi-out DAC | PCM1690 8-ch | SAI2 TDM-8 + I2C control | planned (Phase: analog voice board) |
+| Multi-channel audio codec | AD1938 candidate: 8 DAC / 4 ADC channels | I2S/TDM audio + SPI control | target update; final part/input usage and bring-up open (§3.3) |
 | SD card | microSD, SDMMC via libDaisy `SdmmcHandler` + FatFs | SDMMC | working (SPI-SD legacy code still in tree) |
-| CV DACs | **open decision — see §3.3** | I2C or SPI | prototype (MCP4728 I2C in code) |
+| CV DACs | At least 4× MCP48CVB28, 8-channel 12-bit each | SPI | target; disabled MCP4728 I2C prototype remains in code (§3.3) |
 | Inter-MCU link (live) | UART @ 2 Mbaud, framing in `firmware/shared/uart_protocol/` | UART1 (ESP) ↔ UART4 (Daisy) | working — carries **all** inter-MCU traffic |
 | Inter-MCU link (SPI) | SPI: **Daisy master / ESP32 slave**, mode 0, software CS, ATTN line ESP → Daisy (`WAVEX_ESP_ATTN_OUT` / `WAVEX_DAISY_ATTN_IN`) | SPI1 (Daisy) / SPI3_HOST slave (ESP) | wired but **compiled out** (`WAVEX_SPI_LINK_ENABLED=0` in `link_config.h`); revival requires bench re-validation |
 
@@ -94,7 +94,25 @@ Older documents (README pin tables, `system-architecture.md`, `daisy_devel.md`) 
 
 ### 3.3 Open hardware decisions (must be resolved — tracked in roadmap)
 
-1. **CV DAC part for Stage B**: the two-stage plan (§5.2) is now settled — Stage A uses the **MCP4728 (I2C, 4-ch, 12-bit)** already implemented in `cv_bus.hpp` for the paraphonic prototype. What remains open is the Stage-B part: `pin_config.h` reserves pins for **4× MCP48CMB28 (SPI, dual 12-bit)**. At the 1 kHz control tick, one MCP4728 fast-write (~9 bytes @400 kHz ≈ 225 µs) is fine for one shared CV group but cannot scale to 3–4 CVs × 8 voices; SPI DACs at 20+ MHz do it in <100 µs. **Recommendation**: SPI MCP48CMB28 chain for the production voice board. Decide before the analog voice board PCB is finalized.
+1. **Backend peripheral target (2026-09-24)**: replace the earlier PCM1690
+   plan with an audio codec providing eight outputs and the requested two
+   inputs. **AD1938 is the identified candidate**, pending final confirmation:
+   it provides eight DAC channels and four ADC channels (two stereo pairs),
+   with SPI configuration and I2S/TDM audio. The user confirmed **two mono
+   input channels (one stereo pair)**; the other ADC pair is unused. AD1915 was
+   also recalled by the user but has not been established as the intended part.
+   See [Analog Devices AD1938](https://www.analog.com/en/products/ad1938.html).
+   **PCA9956B is the frontend I2C LED driver**, not an audio codec.
+   CV control targets **at least four MCP48CVB28** devices: eight channels and
+   12-bit resolution per device, SPI, **without nonvolatile memory** (32 CV
+   channels with four devices). MCP48CMB28 is the corresponding **MTP-memory**
+   version; earlier dual-channel wording was incorrect. See
+   [Microchip CVB28](https://www.microchip.com/en-us/product/mcp48cvb28) and
+   [CMB28](https://www.microchip.com/en-us/product/mcp48cmb28).
+   **AD1938 plus MCP48CVB28 requires no backend I2C for these devices.** The
+   disabled Stage A MCP4728 option would still require I2C if revived.
+   Final CV allocation, codec selection, clocking and board connectivity remain
+   open; this target update does not enable analog firmware or close Phase 3.
 2. **Radio**: ESP32-P4 has **no built-in WiFi/Bluetooth** (the WIFI6 board pairs an ESP32-C6 over SDIO). Older docs saying "WiFi/Bluetooth (disabled)" on the P4 were wrong. Decide whether the C6 is ever used (e.g. Ableton Link, sample transfer) or explicitly out of scope.
 3. ~~**ESP32 flash partition table** rework~~ **Done** (roadmap 0.2.2): full 16 MB mapped, factory + two 4 MB OTA slots, vestigial "samples" partition dropped. Flash+boot verification on hardware still pending.
 4. **Analog voice count and CV-per-voice** (affects DAC count, TDM slot mapping, panel space): current plan is 8 voices × (cutoff, resonance, VCA, +1 spare). Confirm before PCB.
@@ -371,8 +389,8 @@ Measured callback limits and remaining hardware checks are recorded in
 
 The analog output section is deliberately **two-stage**, selected by build flags (see §5.4):
 
-- **Stage A — paraphonic prototype (now)**: all voices render digitally and sum to the **stereo codec on SAI1** (`AudioOutputMode::StereoSAI1`). The stereo mix passes through **one shared analog VCF/VCA pair**, driven by a single **MCP4728** (I2C, 4 ch: cutoff, resonance, VCA, +1 spare). Paraphonic semantics: the shared filter/amp envelope retriggers on each note-on and releases when the last voice releases (classic paraphonic behavior).
-- **Stage B — 8 discrete analog voices (later)**: each voice routes to a dedicated PCM1690 TDM slot on SAI2 (`AudioOutputMode::VoiceSAI2`, 8×32-bit slots, 24-bit data, 12.288 MHz BCLK) → per-voice **analog VCF/VCA** → analog summing, with per-voice CV from SPI DACs. See `features/analog-voice-board.md`.
+- **Stage A — retained paraphonic prototype (disabled; no board fitted)**: all voices render digitally and sum to the **stereo codec on SAI1** (`AudioOutputMode::StereoSAI1`). The stereo mix passes through **one shared analog VCF/VCA pair**, driven by a single **MCP4728** (I2C, 4 ch: cutoff, resonance, VCA, +1 spare). Paraphonic semantics: the shared filter/amp envelope retriggers on each note-on and releases when the last voice releases (classic paraphonic behavior).
+- **Stage B — 8 discrete analog voices (later)**: each voice routes to a dedicated codec TDM slot (AD1938 candidate, §3.3; existing `AudioOutputMode::VoiceSAI2` and PCM1690 configuration are retained implementation scaffolding) → per-voice **analog VCF/VCA** → analog summing, with per-voice CV from SPI DACs. See `features/analog-voice-board.md`.
 
 Digital send effects (delay/reverb) return into the stereo mix; per-voice character DSP (bit-crush, drive) runs digitally pre-DAC in both stages.
 
@@ -564,8 +582,8 @@ These rules are mandatory for all new code. Most past instability (SPI corruptio
    bounded render-job scheduler and destructive editing/mangling pipeline are
    unimplemented.
 5. **Analog Stage B**: no analog hardware is currently planned. The TDM/CV
-   backend stubs remain buildable, but part choice and bench verification are
-   deferred unless the voice board is revived.
+   backend stubs remain buildable, but final codec confirmation and bench verification remain open; the
+   updated peripheral target is recorded in §3.3.
 6. **ESP32 event ownership**: `PacketRouter` owns routing, but listener
    registration still overlaps `StatisticsManager` and `inter_mcu`.
 7. **SPI link**: macro-controlled startup and source-level ownership/recovery

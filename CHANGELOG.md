@@ -804,6 +804,13 @@ versioning and release process.
 
 ### Changed
 
+- Clarified the backend hardware target: eight audio outputs/two inputs and at
+  least four eight-channel MCP48CVB28 SPI CV DACs without nonvolatile memory.
+  Corrected the earlier dual-channel/MCP48CMB28 description and identified
+  AD1938 as the SPI-controlled codec candidate, using one stereo ADC pair
+  for the two mono inputs; final part confirmation remains open. PCA9956B remains the frontend I2C LED driver.
+  Analog implementation and physical acceptance remain deferred.
+
 - Bank creation yields between space admission, directory creation and destination
   lookup. Debug `BANKSTATS` identifies the step behind the maximum foreground
   delay; individual FatFs calls still require hardware latency validation.

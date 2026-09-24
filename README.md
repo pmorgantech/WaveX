@@ -152,10 +152,10 @@ Full component table and open hardware decisions: [`docs/architecture.md`](docs/
 |---|---|---|
 | MCU | ESP32-P4 (Waveshare P4-WIFI6 board, 16 MB flash, PSRAM) | Daisy Seed (STM32H750, 64 MB SDRAM, 8 MB QSPI) |
 | Display/UI | 8" 1280×800 MIPI-DSI (JD9365) + GT9271 touch (bring-up; panel verification pending), PCNT encoder, TCA8418 button matrix, TLC5947 LEDs | — |
-| Audio | — | built-in stereo codec (SAI1); PCM1690 8-ch TDM DAC planned (SAI2) |
+| Audio | — | built-in stereo codec (SAI1); 8-out/2-in codec target (AD1938 candidate, SPI control) |
 | Storage | 16 MB flash | microSD via SDMMC + FatFs |
 | MIDI | DIN (UART2) + USB | — |
-| CV/Gate | — | CV DAC bus (part selection in progress — see architecture §3.3) |
+| CV/Gate | — | ≥4× MCP48CVB28 SPI DACs targeted; analog hardware deferred |
 | Link | UART1 (2 Mbaud, DMA) | UART4 (2 Mbaud, DMA) — SPI + ATTN wired but compiled out |
 
 Note: the ESP32-P4 itself has **no radio**; the board's WiFi 6 comes from an onboard ESP32-C6 (currently unused).

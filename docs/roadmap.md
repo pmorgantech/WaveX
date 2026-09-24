@@ -465,10 +465,15 @@ read failures at HV-023 before claiming recovery acceptance.
 
 ## Phase 3 — Analog voice board (deferred)
 
-Deferred until after the other phases; no analog hardware is currently planned.
-Keep the Stage B design and both build configurations viable. If revived, choose
-the CV DAC/voice count, prove PCM1690 TDM slot order, wire `TdmVoiceSink` and
-`Mcp48Backend`, calibrate every voice and scope CV timing.
+Implementation remains deferred until after the other phases. The 2026-09-24
+hardware target is eight audio outputs/two inputs and at least four volatile-only
+MCP48CVB28 SPI CV DACs (32 CV channels with four devices); see
+[the target clarification](features/analog-voice-board.md). Confirm the AD1938 codec candidate; the user specified two mono input channels
+(one stereo pair), leaving the second ADC pair unused. AD1938
+and MCP48CVB28 use SPI control; PCA9956B is the frontend I2C LED driver. Resolve
+clocking, final CV allocation and connectivity before implementation.
+Keep both build configurations viable; then prove audio channel/slot order,
+wire `TdmVoiceSink` and `Mcp48Backend`, calibrate every voice and scope CV timing.
 
 **Gate:** eight analog voices under sequencer control; calibration survives a
 power cycle; CV updates arrive within one control tick.

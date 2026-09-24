@@ -675,7 +675,8 @@ build:
   `SpiHandle` or the shared DMA2 streams.
 
 There is, however, an important **planned** non-link SPI user. Phase 3's Stage B
-CV backend reserves a write-only SPI bus for the MCP48CMB28 DAC chain. The
+CV backend reserves a write-only SPI bus for the DACs. The updated target is
+at least four MCP48CVB28 devices; see [the analog target](features/analog-voice-board.md). The
 backend is currently only a compiling stub in
 [`mcp48_backend.hpp`](../firmware/daisy/src/cv/mcp48_backend.hpp).
 
