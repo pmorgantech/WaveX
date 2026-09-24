@@ -118,6 +118,7 @@ Use Passed or Failed after recording the corresponding evidence.
 | HV-032 | Global LFO, held locks and diagnostic counts | Partial | Four console-driven board tests pass; physical controls, listening and extended checks remain open |
 | HV-033 | Instrument tags and filtering | Pending | Matched protocol-9 images; reliable card required for save/reboot |
 | HV-035 | USB MIDI host and port mode | Partial | Startup/readback verified; user reports adapter working; recovery, persistence and timing acceptance remain open |
+| HV-036 | Instrument save with samples | Partial | Console-driven save/copy/reload HIL passes; card-move, failure recovery and loaded timing remain open |
 
 ## HV-001 — SD card formatting
 
@@ -3194,3 +3195,37 @@ console drops, stream underruns and foreground service timing.
 Pass: correct identity throughout navigation, no inaccessible final entries,
 no stale mutation, readable controls and recovery without restarting either MCU.
 Host boundary and request-correlation checks do not close panel/audio acceptance.
+
+## HV-036 — Instrument save with samples
+
+**Status:** Partial. **Design:** [Instrument file](features/track-and-patch-model.md#33-persistence-wxi-over-wxcf),
+[wire flag](features/inter-mcu-protocol.md#instrument-editor-introduced-in-protocol-5-extended-in-protocol-9).
+**Setup:** Record the Daisy image identity and card. Use an Instrument whose
+samples span two source folders, two sources sharing a file name and one
+sample on several zones, plus the `--hil-sfz` set. The backend op has no
+frontend control yet; drive it from `tests/hil/test_instrument_file.py` or
+the console `MSG 60` verb.
+
+- [ ] **036a — Portable folder:** Save with samples, then copy the `.wxi` and
+  its folder to another directory and to another card on a computer. Compare
+  every copied WAV byte-for-byte with its source and confirm the suffixed name
+  for the clash. Remove the originals; the moved Instrument must load and play.
+- [ ] **036b — Refusal and recovery:** On a near-full card the save must return
+  NO_SPACE before creating the folder. Pull the card during a copy: the save
+  fails, no `.wxi` appears and the partial WAV is gone. Reinsert and retry
+  under the same name. Record what the earlier attempt left in the folder.
+- [ ] **036c — Loaded save:** Save a multi-megabyte Instrument while another
+  Track plays and the sequencer runs. Record elapsed time, `SDIO` counters,
+  console drops, stream underruns and foreground service timing.
+
+**Pass:** 036a–036c pass with image identities and evidence. Host tests and
+the console HIL below do not close these physical checks.
+
+**2026-09-24 — Console HIL:** Daisy QSPI binary SHA-256
+`438c0891d3c7f5d696d4b5b999af55cc1464ac67f1d5c224c2393a1616ba5c85`, built
+from the change that introduced this entry. ESP32 was not reflashed; the
+check is backend-only. `tests/hil/test_instrument_file.py` passed (4 tests,
+5.85 s): the Saw_Synth_Bass import saved with samples copied 7 WAVs, and
+the reload read all 2708454 B from the new folder; a plain save reloaded
+as Pool hits (0 B read); a zone-less kit saved and reloaded by name; saving
+an existing name returned EXISTS and an empty Track returned BAD_FILE.

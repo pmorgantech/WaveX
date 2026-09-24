@@ -2577,6 +2577,14 @@ enum InstOpCode : uint8_t {
 
 };
 
+// InstOpMessage::flags. Only INST_OP_SAVE takes a flag; any other bit, or a
+// flag on another op, is refused as a bad request.
+enum InstOpFlags : uint8_t {
+    // Copy every referenced WAV into instruments/<name>/ and write the zones'
+    // paths relative to the .wxi, so the file and its folder move as a unit.
+    INST_OP_FLAG_WITH_SAMPLES = 1u << 0,
+};
+
 enum InstStatusState : uint8_t {
     INST_STATUS_PROBING = 1,
     INST_STATUS_PROBE_COMPLETE = 2,
@@ -2620,8 +2628,9 @@ enum InstError : uint8_t {
 struct InstOpMessage {
     uint32_t request_id;
     uint8_t slot;
-    uint8_t op;  // InstOpCode
-    uint16_t reserved;
+    uint8_t op;     // InstOpCode
+    uint8_t flags;  // InstOpFlags; zero from every frontend that predates them
+    uint8_t reserved;
     char path[BROWSE_PATH_MAX] = {};
     uint8_t mod_slot_index;  // 0..kMaxModSlots-1 (mod_matrix.hpp)
     uint8_t mod_source;      // ModSource
@@ -2639,6 +2648,7 @@ struct InstOpMessage {
         : request_id(0),
           slot(0),
           op(0),
+          flags(0),
           reserved(0),
           mod_slot_index(0),
           mod_source(0),
@@ -2652,6 +2662,7 @@ struct InstOpMessage {
         : request_id(request_id_),
           slot(slot_),
           op(op_),
+          flags(0),
           reserved(0),
           mod_slot_index(0),
           mod_source(0),
@@ -2673,6 +2684,7 @@ struct InstOpMessage {
         : request_id(request_id_),
           slot(slot_),
           op(INST_OP_SET_MOD_SLOT),
+          flags(0),
           reserved(0),
           mod_slot_index(mod_slot_index_),
           mod_source(mod_source_),
@@ -3211,6 +3223,8 @@ struct InstStatusMessage {
 // paging already drives far larger frames over this link. The bound is the
 // 512-byte class's payload (512 - 4 header - 2 CRC).
 static_assert(sizeof(InstOpMessage) <= 506, "instrument request must fit a 512-byte packet");
+static_assert(offsetof(InstOpMessage, flags) == 6 && offsetof(InstOpMessage, path) == 8,
+              "flags took half of the old reserved word; the layout must not move");
 static_assert(sizeof(SampleLoadMessage) <= 506, "sample load must fit a 512-byte packet");
 static_assert(sizeof(InstStatusMessage) <= 122, "instrument status must fit a 128-byte packet");
 

@@ -67,6 +67,12 @@ enum class Phase : uint8_t {
     Commit,
     PrepareSave,
     ProbeSaveSample,
+    // INST_OP_FLAG_WITH_SAMPLES: rewrite the zones' paths relative to the
+    // .wxi and pick which files to copy (one pass), then copy each in
+    // io-buffer chunks, one file at a time, like ReadSample the other way.
+    PlanSampleCopy,
+    CopyOpen,
+    CopyChunk,
     SaveCopy,
 };
 
@@ -148,6 +154,15 @@ static Sfz::SampleProbe s_probes[kMaxInstrumentZones];
 static char s_line[Sfz::kMaxLine];
 static FIL s_file;
 static bool s_file_open = false;
+// The write end of a "Save with samples" copy, open beside s_file (the read
+// end). Pinned beside s_file in wavex_sram_debug.lds: SDMMC DMA reaches it.
+static FIL s_out_file;
+static bool s_out_file_open = false;
+static char s_out_path[Protocol::BROWSE_PATH_MAX]{};
+// Per flat document zone (oscillator * kMaxZones + zone): the zone whose
+// sample this save copies. Zones sharing a sample share the first one's copy.
+static bool s_copy_owner[kMaxInstrumentZones]{};
+static uint8_t s_copied = 0;
 static bool s_project_snapshot = false;
 static bool s_bank_snapshot = false;
 static uint8_t s_snapshot_error = INST_ERROR_NONE;
@@ -760,6 +775,7 @@ uint8_t PrepareSave(SamplePool& pool) {
         return INST_ERROR_BAD_FILE;
     WaveX::ReconstructInPlace(*s_doc);
     auto& doc = *s_doc;
+    s_copied = 0;
     if (!InstrumentMap::ToFile(ins, {&pool, SaveSamplePath}, doc))
         return INST_ERROR_MISSING_SAMPLES;
     if (!s_project_snapshot)
@@ -809,8 +825,204 @@ void ProbeSaveSample(SamplePool& pool) {
     }
     if (s_bank_snapshot)
         FinishEdit();
+    else if (s_request.flags & INST_OP_FLAG_WITH_SAMPLES)
+        s_phase = Phase::PlanSampleCopy;
     else
         s_phase = Phase::SaveCopy;
+}
+
+// --- Save with samples (track-and-patch-model.md §3.3) ----------------------
+//
+// The document already names every zone's sample by its card path (ToFile).
+// Planning rewrites each path to `<name>/<file>`, relative to the .wxi, and
+// marks which zones own a copy; copying then reads each owner's source from
+// the Pool, so no second path table is kept. The folder is flat: a file name
+// two different sources share gets the later one's Pool id as a suffix.
+
+void CloseOutFile(bool discard) {
+    if (!s_out_file_open)
+        return;
+    f_close(&s_out_file);
+    s_out_file_open = false;
+    if (discard)
+        f_unlink(s_out_path);
+}
+
+uint8_t FailCopy(uint8_t error) {
+    CloseFile();
+    CloseOutFile(true);
+    return error;
+}
+
+uint8_t MakeInstrumentsDirectory() {
+    const FRESULT root = f_mkdir("0:/wavex");
+    if (root != FR_OK && root != FR_EXIST)
+        return INST_ERROR_IO;
+    const FRESULT dir = f_mkdir("0:/wavex/instruments");
+    return dir == FR_OK || dir == FR_EXIST ? INST_ERROR_NONE : INST_ERROR_IO;
+}
+
+// The engine zone a flat document zone came from, and so its Pool sample.
+uint16_t DocZoneSample(const Instrument& ins, uint8_t flat) {
+    const auto& zone = s_doc->osc[flat / kMaxZones].zones[flat % kMaxZones];
+    return ins.osc[flat / kMaxZones].zones[zone.index].sample_id;
+}
+
+bool DocZoneLive(uint8_t flat) {
+    return flat % kMaxZones < s_doc->osc[flat / kMaxZones].zone_count;
+}
+
+char* DocZonePath(uint8_t flat) {
+    return s_doc->osc[flat / kMaxZones].zones[flat % kMaxZones].path;
+}
+
+// Whether a zone planned before `flat` already copies to `relative`.
+bool RelativeTaken(uint8_t flat, const char* relative) {
+    for (uint8_t other = 0; other < flat; ++other) {
+        if (DocZoneLive(other) && strcasecmp(DocZonePath(other), relative) == 0)
+            return true;
+    }
+    return false;
+}
+
+// FAT names are case-insensitive, and the Pool's paths may or may not carry
+// the drive prefix the loader's own paths do.
+bool SameCardPath(const char* a, const char* b) {
+    if (a[0] == '0' && a[1] == ':')
+        a += 2;
+    if (b[0] == '0' && b[1] == ':')
+        b += 2;
+    return strcasecmp(a, b) == 0;
+}
+
+uint8_t PlanSampleCopy(const SamplePool& pool) {
+    const auto& ins = s_bank->At(s_request.slot).instrument;
+    const char* name = s_doc->name;
+    // Refuse before copying megabytes into a folder a refused save would orphan.
+    if (const uint8_t made = MakeInstrumentsDirectory(); made != INST_ERROR_NONE)
+        return made;
+    char path[Protocol::BROWSE_PATH_MAX];
+    std::snprintf(path, sizeof(path), "0:/wavex/instruments/%s.wxi", name);
+    FILINFO info{};
+    const FRESULT found = f_stat(path, &info);
+    if (found == FR_OK)
+        return INST_ERROR_EXISTS;
+    if (found != FR_NO_FILE)
+        return INST_ERROR_IO;
+
+    s_total_bytes = s_loaded_bytes = 0;
+    s_copied = 0;
+    uint32_t files = 0;
+    for (uint8_t flat = 0; flat < kMaxInstrumentZones; ++flat) {
+        s_copy_owner[flat] = false;
+        if (!DocZoneLive(flat))
+            continue;
+        const uint16_t sample = DocZoneSample(ins, flat);
+        char* zone_path = DocZonePath(flat);
+        uint8_t earlier = 0;
+        while (earlier < flat && !(DocZoneLive(earlier) && DocZoneSample(ins, earlier) == sample))
+            ++earlier;
+        if (earlier < flat) {  // already planned: share that copy's path
+            Protocol::detail::CopyWireString(zone_path, Wxi::kPathBytes, DocZonePath(earlier));
+            continue;
+        }
+        const char* base = Basename(zone_path);
+        char relative[Protocol::BROWSE_PATH_MAX];
+        int length = std::snprintf(relative, sizeof(relative), "%s/%s", name, base);
+        if (length > 0 && RelativeTaken(flat, relative)) {
+            const char* dot = std::strrchr(base, '.');
+            const int stem =
+                dot ? static_cast<int>(dot - base) : static_cast<int>(std::strlen(base));
+            length = std::snprintf(relative,
+                                   sizeof(relative),
+                                   "%s/%.*s-%u%s",
+                                   name,
+                                   stem,
+                                   base,
+                                   static_cast<unsigned>(sample),
+                                   dot ? dot : "");
+            // Two sources must never be copied to one file.
+            if (length > 0 && RelativeTaken(flat, relative))
+                return INST_ERROR_BAD_FILE;
+        }
+        if (length <= 0 || static_cast<size_t>(length) >= sizeof(relative) ||
+            std::snprintf(path, sizeof(path), "0:/wavex/instruments/%s", relative) >=
+                static_cast<int>(sizeof(path)))
+            return INST_ERROR_BAD_FILE;
+        const auto* record = pool.Find(sample);
+        if (!record || !record->payload.path[0] || f_stat(record->payload.path, &info) != FR_OK)
+            return INST_ERROR_MISSING_SAMPLES;
+        // A re-save of an Instrument whose samples already sit in this folder
+        // must not open its own source for writing.
+        if (!SameCardPath(record->payload.path, path)) {
+            s_copy_owner[flat] = true;
+            s_total_bytes += static_cast<uint32_t>(info.fsize);
+            ++files;
+        }
+        Protocol::detail::CopyWireString(zone_path, Wxi::kPathBytes, relative);
+    }
+    const auto space =
+        Storage::CheckSaveSpace(s_total_bytes + Wxi::detail::TotalFileSize(*s_doc), files);
+    if (space != Storage::SaveSpace::Ready)
+        return space == Storage::SaveSpace::Full ? INST_ERROR_NO_SPACE : INST_ERROR_IO;
+    std::snprintf(path, sizeof(path), "0:/wavex/instruments/%s", name);
+    const FRESULT folder = f_mkdir(path);
+    if (folder != FR_OK && folder != FR_EXIST)
+        return INST_ERROR_IO;
+    s_index = 0;
+    s_phase = Phase::CopyOpen;
+    return INST_ERROR_NONE;
+}
+
+uint8_t CopyOpen(const SamplePool& pool) {
+    while (s_index < kMaxInstrumentZones && !s_copy_owner[s_index])
+        ++s_index;
+    if (s_index >= kMaxInstrumentZones) {
+        s_phase = Phase::SaveCopy;
+        return INST_ERROR_NONE;
+    }
+    const auto& ins = s_bank->At(s_request.slot).instrument;
+    const auto* record = pool.Find(DocZoneSample(ins, s_index));
+    if (!record)
+        return INST_ERROR_MISSING_SAMPLES;
+    const FRESULT opened = f_open(&s_file, record->payload.path, FA_READ);
+    if (opened != FR_OK)
+        return opened == FR_NO_FILE || opened == FR_NO_PATH ? INST_ERROR_MISSING_SAMPLES
+                                                            : INST_ERROR_IO;
+    s_file_open = true;
+    // A leftover from an earlier failed save is overwritten, never appended to.
+    std::snprintf(s_out_path, sizeof(s_out_path), "0:/wavex/instruments/%s", DocZonePath(s_index));
+    if (f_open(&s_out_file, s_out_path, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK)
+        return FailCopy(INST_ERROR_IO);
+    s_out_file_open = true;
+    s_phase = Phase::CopyChunk;
+    return INST_ERROR_NONE;
+}
+
+// One chunk per main-loop pass: the Track keeps playing through a save.
+uint8_t CopyChunk(uint8_t* io_buffer, uint32_t io_buffer_bytes) {
+    UINT read = 0, written = 0;
+    if (f_read(&s_file, io_buffer, PickReadChunk(s_file, io_buffer_bytes), &read) != FR_OK)
+        return FailCopy(INST_ERROR_IO);
+    if (read != 0) {
+        if (f_write(&s_out_file, io_buffer, read, &written) != FR_OK)
+            return FailCopy(INST_ERROR_IO);
+        if (written != read)  // FatFs reports a full volume as a short write
+            return FailCopy(INST_ERROR_NO_SPACE);
+        s_loaded_bytes += written;
+        return INST_ERROR_NONE;
+    }
+    CloseFile();
+    const FRESULT closed = f_close(&s_out_file);
+    s_out_file_open = false;
+    if (closed != FR_OK) {
+        f_unlink(s_out_path);
+        return INST_ERROR_IO;
+    }
+    ++s_copied;
+    ++s_index;
+    s_phase = Phase::CopyOpen;
+    return INST_ERROR_NONE;
 }
 
 uint8_t SaveCopy() {
@@ -824,12 +1036,8 @@ uint8_t SaveCopy() {
         Protocol::detail::CopyWireString(destination, sizeof(destination), s_snapshot_path);
         std::snprintf(temporary, sizeof(temporary), "%s.tmp", destination);
     } else {
-        const FRESULT root = f_mkdir("0:/wavex");
-        if (root != FR_OK && root != FR_EXIST)
-            return INST_ERROR_IO;
-        const FRESULT dir = f_mkdir("0:/wavex/instruments");
-        if (dir != FR_OK && dir != FR_EXIST)
-            return INST_ERROR_IO;
+        if (const uint8_t made = MakeInstrumentsDirectory(); made != INST_ERROR_NONE)
+            return made;
         std::snprintf(destination, sizeof(destination), "0:/wavex/instruments/%s.wxi", doc.name);
         // A per-request temp avoids truncating an earlier incomplete save.
         std::snprintf(temporary,
@@ -865,6 +1073,10 @@ uint8_t SaveCopy() {
         Protocol::detail::CopyWireString(ins.name, sizeof(ins.name), doc.name);
         s_sound_undo[s_request.slot].Apply();
         BumpKeyRevision(s_request.slot);
+        WaveX::Log::PrintLine("WXI_SAVE: wrote '%s' from Track %u (%u samples copied)",
+                              destination,
+                              static_cast<unsigned>(s_request.slot),
+                              static_cast<unsigned>(s_copied));
     }
     return INST_ERROR_NONE;
 }
@@ -890,6 +1102,7 @@ void Reset(bool document_available) {
     s_bank_snapshot = false;
     s_snapshot_error = INST_ERROR_NONE;
     CloseFile();
+    CloseOutFile(true);
     s_zone_pending = false;
     s_sound_pending = false;
     s_track_pending = false;
@@ -988,7 +1201,8 @@ bool Begin(const InstOpMessage& request) {
         // Never silently truncate an unterminated wire name.
         const bool named = request.op == INST_OP_NEW_KEYBOARD || request.op == INST_OP_NEW ||
                            request.op == INST_OP_SAVE || request.op == INST_OP_SET_NAME;
-        if ((named && !IsValidInstrumentName(request.path)) ||
+        const uint8_t flags = request.op == INST_OP_SAVE ? INST_OP_FLAG_WITH_SAMPLES : 0;
+        if ((named && !IsValidInstrumentName(request.path)) || (request.flags & ~flags) ||
             (request.op == INST_OP_SET_PAD_SAMPLE &&
              (request.pad_index >= INST_PAD_COUNT || request.pad_choke > 15 ||
               !KitEdit::Editable(s_bank->At(request.slot).instrument)))) {
@@ -1691,7 +1905,7 @@ void Pump(SamplePool& pool, SampleMemMgr& memory, uint8_t* io_buffer, uint32_t i
                                                          : INST_ERROR_BAD_FILE);
                 return;
             }
-            InstrumentMap::FromFile(doc, s_mapped);
+            InstrumentMap::FromFile(doc, s_mapped, s_request.path);
             Sfz::Status status;
             if (!Sfz::BuildSamplePlan(s_mapped, s_plan, status)) {
                 Fail(&pool, &memory, INST_ERROR_BAD_FILE);
@@ -1985,6 +2199,16 @@ void Pump(SamplePool& pool, SampleMemMgr& memory, uint8_t* io_buffer, uint32_t i
         case Phase::ProbeSaveSample:
             ProbeSaveSample(pool);
             break;
+        case Phase::PlanSampleCopy:
+        case Phase::CopyOpen:
+        case Phase::CopyChunk: {
+            const uint8_t error = s_phase == Phase::PlanSampleCopy ? PlanSampleCopy(pool)
+                                  : s_phase == Phase::CopyOpen
+                                      ? CopyOpen(pool)
+                                      : CopyChunk(io_buffer, io_buffer_bytes);
+            if (error != INST_ERROR_NONE)
+                FinishEdit(FailCopy(error));
+        } break;
         case Phase::SaveCopy:
             FinishEdit(SaveCopy());
             break;

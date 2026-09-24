@@ -401,3 +401,23 @@ TEST(InstrumentMapTest, SamplePlanDeduplicatesPathsAcrossSparseOscillatorMaps) {
     EXPECT_EQ(mapped.instrument.osc[0].zones[31].sample_id, 1);
     EXPECT_EQ(mapped.instrument.osc[1].zones[31].sample_id, 1);
 }
+
+// "Save with samples" writes zone paths relative to the .wxi; a library
+// sample referenced in place stays absolute. A document with no location
+// (nested in a Bank) keeps its paths as written.
+TEST(InstrumentMapTest, RelativeZonePathsResolveAgainstTheDocument) {
+    Instrument ins;
+    ins.osc[0].zones[0] = MakeZone(1, 36, 36);
+    ins.osc[0].zones[1] = MakeZone(2, 37, 37);
+    Wxi::InstrumentFile doc;
+    ASSERT_TRUE(IM::ToFile(ins, Resolver(), doc));
+    std::strcpy(doc.osc[0].zones[0].path, "Kit/kick.wav");
+
+    Sfz::MappedInstrument back;
+    IM::FromFile(doc, back, "0:/wavex/instruments/Kit.wxi");
+    EXPECT_STREQ(back.sample_paths[0], "0:/wavex/instruments/Kit/kick.wav");
+    EXPECT_STREQ(back.sample_paths[1], "/samples/2.wav");
+
+    IM::FromFile(doc, back);
+    EXPECT_STREQ(back.sample_paths[0], "Kit/kick.wav");
+}

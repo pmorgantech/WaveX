@@ -13,6 +13,20 @@ versioning and release process.
 
 ### Added
 
+- **Save with samples** for Instruments: `INST_OP_SAVE` with the new
+  `INST_OP_FLAG_WITH_SAMPLES` copies every referenced WAV into
+  `/wavex/instruments/<name>/` and writes the zones' paths relative to the
+  `.wxi`, so the file and its folder move between cards together. Zones that
+  share a sample share one copy, and two different files with the same name
+  are told apart by a Pool-id suffix. The name, card space and source files are
+  checked before copying starts. A failed copy removes its partial file, and
+  the Track keeps playing throughout. Loading a `.wxi` now resolves relative
+  zone paths against the file's own folder. The flag uses half of a reserved
+  byte pair in `InstOpMessage`, so the wire layout and `PROTOCOL_VERSION` are
+  unchanged; the frontend does not offer it yet.
+  `tests/hil/test_instrument_file.py` checks save, save with samples, reload,
+  a zone-less kit and the refusals on hardware.
+
 - Expanded correlated directory browsing to 500 entries using protocol 10 and
   16-bit cursors, with a fixed 20-entry frontend cache. Sample and Instrument
   browsers gain page navigation; Bank Manager Open lists saved Banks while

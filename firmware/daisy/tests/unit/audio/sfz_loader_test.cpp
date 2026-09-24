@@ -13,6 +13,7 @@
 #include "wxi/wxi.hpp"
 #include <array>
 #include <cstring>
+#include <string>
 #include <vector>
 
 namespace WaveX::Comm {
@@ -129,6 +130,18 @@ class SfzLoaderTest : public ::testing::Test {
         }
         SfzLoader::PumpEditorReply();
         return WaveX::Comm::last_pad_map;
+    }
+    InstZoneSyncMessage Run(const InstOpMessage& request) {
+        SfzLoader::Begin(request);
+        for (int i = 0; i < 1000 && SfzLoader::Busy(); ++i)
+            SfzLoader::Pump(pool_, memory_, io_.data(), io_.size());
+        SfzLoader::PumpEditorReply();
+        return WaveX::Comm::last_pad_map;
+    }
+    uint8_t SaveWithSamples(uint8_t track, const char* name) {
+        InstOpMessage request(++next_request_, track, INST_OP_SAVE, name);
+        request.flags = INST_OP_FLAG_WITH_SAMPLES;
+        return Run(request).error;
     }
     SamplePool pool_;
     SampleMemMgr memory_;
@@ -365,6 +378,84 @@ TEST_F(SfzLoaderTest, FailedSaveNeverReplacesAnExistingCopy) {
     EXPECT_EQ(Edit(INST_OP_SAVE, 0, "Rename").error, INST_ERROR_IO);
     EXPECT_EQ(fs.GetFile("0:/wavex/instruments/Rename.wxi"), nullptr);
     EXPECT_EQ(*fs.GetFile("0:/wavex/instruments/Saved.wxi"), original);
+}
+
+TEST_F(SfzLoaderTest, SaveWithSamplesCopiesIntoAFolderThatLoadsOnItsOwn) {
+    ASSERT_TRUE(Load(0));
+    auto& fs = MockFatFS::Instance();
+    const auto a = *fs.GetFile("/kits/a.wav");
+    ASSERT_EQ(SaveWithSamples(0, "Copy"), INST_ERROR_NONE);
+    ASSERT_NE(fs.GetFile("0:/wavex/instruments/Copy.wxi"), nullptr);
+    ASSERT_NE(fs.GetFile("0:/wavex/instruments/Copy/a.wav"), nullptr);
+    EXPECT_EQ(*fs.GetFile("0:/wavex/instruments/Copy/a.wav"), a);
+    ASSERT_NE(fs.GetFile("0:/wavex/instruments/Copy/b.wav"), nullptr);
+    // The zones name the copies relative to the .wxi, so the folder is all
+    // a load needs: take the originals away and it still loads.
+    ASSERT_TRUE(SfzLoader::BindSample(pool_, memory_, 0, 0));
+    ASSERT_EQ(pool_.Count(), 0u);
+    fs.RemoveFile("/kits/a.wav");
+    fs.RemoveFile("/kits/b.wav");
+    ASSERT_TRUE(SfzLoader::Load(
+        "0:/wavex/instruments/Copy.wxi", 2, pool_, memory_, io_.data(), io_.size()));
+    EXPECT_NE(SampleId("0:/wavex/instruments/Copy/a.wav"), 0);
+    EXPECT_NE(SampleId("0:/wavex/instruments/Copy/b.wav"), 0);
+}
+TEST_F(SfzLoaderTest, SaveWithSamplesCopiesASharedSampleOnceAndSuffixesANameClash) {
+    ASSERT_TRUE(Load(1));
+    AddResidentWave("/other/a.wav", 2000);  // several io-buffer chunks
+    const auto kits = SampleId("/kits/a.wav"), other = SampleId("/other/a.wav");
+    Edit(INST_OP_NEW, 0, "Clash");
+    Edit(INST_OP_SET_PAD_SAMPLE, 0, "", 0, kits);
+    Edit(INST_OP_SET_PAD_SAMPLE, 0, "", 1, other);
+    Edit(INST_OP_SET_PAD_SAMPLE, 0, "", 2, kits);
+    ASSERT_EQ(SaveWithSamples(0, "Clash"), INST_ERROR_NONE);
+    auto& fs = MockFatFS::Instance();
+    const std::string suffixed = "0:/wavex/instruments/Clash/a-" + std::to_string(other) + ".wav";
+    ASSERT_NE(fs.GetFile(suffixed.c_str()), nullptr);
+    EXPECT_EQ(*fs.GetFile(suffixed.c_str()), *fs.GetFile("/other/a.wav"));
+    EXPECT_EQ(*fs.GetFile("0:/wavex/instruments/Clash/a.wav"), *fs.GetFile("/kits/a.wav"));
+    ASSERT_TRUE(SfzLoader::Load(
+        "0:/wavex/instruments/Clash.wxi", 3, pool_, memory_, io_.data(), io_.size()));
+    const auto pads = Edit(INST_OP_GET_PAD_MAP, 3).pads;
+    EXPECT_NE(pads[0].sample_id, 0);
+    EXPECT_EQ(pads[2].sample_id, pads[0].sample_id);
+    EXPECT_NE(pads[1].sample_id, pads[0].sample_id);
+}
+TEST_F(SfzLoaderTest, SaveWithSamplesRefusesBeforeCopyingAndCleansUpAFailedCopy) {
+    ASSERT_TRUE(Load(0));
+    auto& fs = MockFatFS::Instance();
+    ASSERT_EQ(Edit(INST_OP_SAVE, 0, "Taken").error, INST_ERROR_NONE);
+    EXPECT_EQ(SaveWithSamples(0, "Taken"), INST_ERROR_EXISTS);
+    EXPECT_EQ(fs.GetDirectory("0:/wavex/instruments/Taken"), nullptr);
+    fs.free_clusters = 4;
+    EXPECT_EQ(SaveWithSamples(0, "Full"), INST_ERROR_NO_SPACE);
+    EXPECT_EQ(fs.GetDirectory("0:/wavex/instruments/Full"), nullptr);
+    fs.free_clusters = 1024 * 1024;
+    fs.write_limit = 60;  // a.wav fits, b.wav is cut short
+    EXPECT_EQ(SaveWithSamples(0, "Short"), INST_ERROR_NO_SPACE);
+    fs.write_limit = -1;
+    EXPECT_EQ(fs.GetFile("0:/wavex/instruments/Short/b.wav"), nullptr);
+    EXPECT_EQ(fs.GetFile("0:/wavex/instruments/Short.wxi"), nullptr);
+    InstOpMessage flagged(++next_request_, 0, INST_OP_SET_NAME, "Renamed");
+    flagged.flags = INST_OP_FLAG_WITH_SAMPLES;
+    EXPECT_EQ(Run(flagged).error, INST_ERROR_BAD_FILE);
+    InstOpMessage unknown(++next_request_, 0, INST_OP_SAVE, "Unknown");
+    unknown.flags = 0x80;
+    EXPECT_EQ(Run(unknown).error, INST_ERROR_BAD_FILE);
+}
+TEST_F(SfzLoaderTest, SaveWithSamplesNeverCopiesAFileOverItself) {
+    ASSERT_TRUE(Load(0));
+    ASSERT_EQ(SaveWithSamples(0, "Home"), INST_ERROR_NONE);
+    auto& fs = MockFatFS::Instance();
+    ASSERT_TRUE(SfzLoader::Load(
+        "0:/wavex/instruments/Home.wxi", 1, pool_, memory_, io_.data(), io_.size()));
+    const auto copy = *fs.GetFile("0:/wavex/instruments/Home/a.wav");
+    // The document is gone but its folder is not: saving under that name
+    // again finds every sample already where it would copy it to.
+    fs.RemoveFile("0:/wavex/instruments/Home.wxi");
+    ASSERT_EQ(SaveWithSamples(1, "Home"), INST_ERROR_NONE);
+    EXPECT_EQ(*fs.GetFile("0:/wavex/instruments/Home/a.wav"), copy);
+    EXPECT_NE(fs.GetFile("0:/wavex/instruments/Home.wxi"), nullptr);
 }
 
 TEST_F(SfzLoaderTest, ProjectSnapshotPreservesLiveNameUndoAndEditorRevision) {

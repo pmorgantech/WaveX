@@ -185,7 +185,8 @@ playback remains uninterrupted.
   optional Song references. Resolve automation, stop/seek, deletion and Pattern
   authority before versioned storage and atomic recall.
 - Send effects and their macro controls; tuning/scales.
-- Instrument/Bank browser quality, Bank Select and “save with samples”.
+- Instrument/Bank browser quality, Bank Select, Bank “save with samples” and
+  a frontend control for the Instrument one (the backend op is built).
 - Device/Project settings ownership and persistence; USB sample import.
 - Measured CPU/memory headroom pass. Consider polyphase sample-rate conversion
   only when profiling identifies a meaningful linear-interpolation cost or

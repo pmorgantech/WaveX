@@ -116,6 +116,7 @@ SECTIONS
         *(.bss._ZN5WaveX11AudioEngineL14s_prebuffer_sdE)
         *(.bss._ZN5WaveX11AudioEngineL11s_sample_ioE)
         *(.bss._ZN5WaveX11AudioEngine9SfzLoader12_GLOBAL__N_1L6s_fileE)
+        *(.bss._ZN5WaveX11AudioEngine9SfzLoader12_GLOBAL__N_1L10s_out_fileE)
         . = ALIGN(32);
         PROVIDE(__wavex_sram_debug_sd_axi_bss_end__ = .);
     } > SRAM

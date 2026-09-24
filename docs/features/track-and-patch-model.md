@@ -314,14 +314,14 @@ Floats are validated on read (`instrument-model.md` §5's "no floats-with-NaN
 risk"): a non-finite or out-of-range value falls back to that field's default,
 because one bad gain should not cost the user the Instrument.
 
-Load: parse, dedupe paths, load Samples through the Pool (§4), bind. Exactly the SFZ loader's pipeline with a different front half — `SfzLoader`'s phases (`Probe → AwaitVoiceStop → Allocate → Read → Commit`) become a generic **InstrumentLoader** with two parsers feeding the same `MappedInstrument`. **An `.sfz` is an import format for an Instrument, not a different kind of thing**; "Save" always writes `.wxi`. The Instrument Browser lists both.
+Load: parse, dedupe paths, load Samples through the Pool (§4), bind. Exactly the SFZ loader's pipeline with a different front half — `SfzLoader`'s phases (`Probe → AwaitVoiceStop → Allocate → Read → Commit`) become a generic **InstrumentLoader** with two parsers feeding the same `MappedInstrument`. **An `.sfz` is an import format for an Instrument, not a different kind of thing**; "Save" always writes `.wxi`. The Instrument Browser lists both. A zone path is either absolute or relative to the `.wxi` it is read from (the rule the SFZ importer applies to `sample=`); a document nested in a Bank has no location, so its paths are taken as written.
 
-Location: `0:/wavex/instruments/<name>.wxi`, Samples referenced by absolute card path. A "Save with samples" (copy referenced WAVs into `instruments/<name>/`) is a later convenience, not v1. Card layout, so user data stays apart from everything else:
+Location: `0:/wavex/instruments/<name>.wxi`, Samples referenced by absolute card path. **Save with samples** (`INST_OP_FLAG_WITH_SAMPLES`) instead copies every referenced WAV into `instruments/<name>/` and writes the zones' paths relative to the `.wxi` (`<name>/<file>`), so the file and its folder move between cards as a unit. Zones sharing a sample share one copy; the folder is flat, so a second source with the same file name gets its Pool id as a suffix (`kick-12.wav`). A sample that already sits where its copy would go is not copied over itself. The name, card space for every copy plus the document, and the source files are all checked before the first byte is copied; a failed copy removes its partial file, but files already copied stay in the folder. Card layout, so user data stays apart from everything else:
 
 ```text
 0:/wavex/samples/      user WAVs, any subfolders (Browse root)
 0:/wavex/sfz/          imported multisample sets (as today)
-0:/wavex/instruments/  *.wxi
+0:/wavex/instruments/  *.wxi  (+ <name>/ for "save with samples")
 0:/wavex/banks/        *.wxb  (+ optional <name>/samples/ for "save with samples")
 0:/wavex/projects/     *.wxp
 0:/wavex/recordings/   Record page output

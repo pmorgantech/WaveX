@@ -80,8 +80,18 @@ struct SamplePathResolver {
  * `sample_id` is left 0: the loader sets it when the path is admitted to the
  * Pool, and inventing one here would be a number that resolves to whatever
  * happens to occupy that slot.
+ *
+ * `document_path` is where the document was read from. A zone path is either
+ * absolute (a library sample referenced in place) or, after "Save with
+ * samples", relative to the document (`<name>/<file>`); relative paths
+ * resolve against it by the rule the SFZ importer applies to `sample=`. A
+ * document with no location (one nested in a Bank) passes null and its paths
+ * are taken as written. A path that does not fit resolves to empty, which the
+ * loader reports as a missing sample.
  */
-inline void FromFile(const Wxi::InstrumentFile& doc, Sfz::MappedInstrument& out) {
+inline void FromFile(const Wxi::InstrumentFile& doc,
+                     Sfz::MappedInstrument& out,
+                     const char* document_path = nullptr) {
     WaveX::ReconstructInPlace(out);  // both maps/paths: never a stack temporary
     out.instrument.origin = InstrumentOrigin::Built;
     out.instrument.mode =
@@ -179,8 +189,16 @@ inline void FromFile(const Wxi::InstrumentFile& doc, Sfz::MappedInstrument& out)
             dst.release_s = src.release_s;
             dst.in_use = true;
 
-            std::strncpy(out.sample_paths[flat], src.path, Sfz::kMaxPath - 1);
-            out.sample_paths[flat][Sfz::kMaxPath - 1] = '\0';
+            if (!document_path) {
+                std::strncpy(out.sample_paths[flat], src.path, Sfz::kMaxPath - 1);
+                out.sample_paths[flat][Sfz::kMaxPath - 1] = '\0';
+            } else if (!Sfz::detail::ResolvePath(document_path,
+                                                 nullptr,
+                                                 src.path,
+                                                 out.sample_paths[flat],
+                                                 Sfz::kMaxPath)) {
+                out.sample_paths[flat][0] = '\0';
+            }
             if (flat >= highest)
                 highest = static_cast<uint8_t>(flat + 1);
         }

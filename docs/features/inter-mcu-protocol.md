@@ -255,6 +255,14 @@ SET_NAME changes the in-memory name. SAVE writes a new WXI copy using path as
 the filename stem. NEW, SET_NAME and SAVE accept 1-23 ASCII letters, digits,
 spaces, hyphens and underscores, without leading/trailing spaces.
 
+`flags` (`InstOpFlags`) occupies the low byte of what was a zero `reserved`
+word, so the layout and `PROTOCOL_VERSION` are unchanged and an older frontend
+still asks for a plain save. SAVE alone accepts `INST_OP_FLAG_WITH_SAMPLES`
+("Save with samples", `track-and-patch-model.md` §3.3); any other flag, or a
+flag on another op, returns BAD_FILE. A copy runs one io-buffer chunk per main
+loop pass and reports only its completed id/error, like a plain save; the
+Track keeps playing.
+
 GET_PAD_MAP returns MSG_INST_ZONE_SYNC. Each response echoes the read id and
 retains the Track's completed mutation id/error, so retrying a read cannot
 mistake a lost or failed mutation for success. Repeated completed mutation

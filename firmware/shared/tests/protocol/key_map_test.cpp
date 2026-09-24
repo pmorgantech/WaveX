@@ -51,6 +51,16 @@ TEST(KeyMapProtocol, OperationsAndSparseSnapshotRoundTrip) {
     ASSERT_TRUE(
         ProtocolHandler::ParseMessage(wire.data(), MSG_INST_OP, &restored, sizeof(restored)));
     EXPECT_EQ(restored.op, INST_OP_NEW_KEYBOARD);
+    EXPECT_EQ(restored.flags, 0);
+    InstOpMessage save(18, 3, INST_OP_SAVE, "Kit");
+    save.flags = INST_OP_FLAG_WITH_SAMPLES;
+    ASSERT_GT(
+        ProtocolHandler::CreatePacket(wire.data(), wire.size(), MSG_INST_OP, &save, sizeof(save)),
+        0);
+    ASSERT_TRUE(
+        ProtocolHandler::ParseMessage(wire.data(), MSG_INST_OP, &restored, sizeof(restored)));
+    EXPECT_EQ(restored.flags, INST_OP_FLAG_WITH_SAMPLES);
+    EXPECT_STREQ(restored.path, "Kit");
 }
 TEST(KeyMapProtocol, RejectsInvalidRangesAndIdentity) {
     InstKeyMapOpMessage m;
