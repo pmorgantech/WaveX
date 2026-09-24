@@ -212,6 +212,26 @@ ValueTile valueTileCreate(
     return t;
 }
 
+void valueTileSetLabel(ValueTile& tile, const char* text) {
+    if (tile.label && text && std::strcmp(lv_label_get_text(tile.label), text))
+        lv_label_set_text(tile.label, text);
+}
+
+void valueTileSetUnit(ValueTile& tile, const char* text) {
+    if (!tile.unit || !text || !std::strcmp(lv_label_get_text(tile.unit), text))
+        return;
+    lv_label_set_text(tile.unit, text);
+    // The unit hangs off the value's right edge, so a wider unit re-centres
+    // the pair exactly as valueTileSetValue() does.
+    if (tile.value) {
+        lv_obj_update_layout(tile.unit);
+        const int32_t shift = (lv_obj_get_width(tile.unit) + UI_PADDING_SMALL) / 2;
+        lv_obj_align(tile.value, LV_ALIGN_TOP_MID, -shift, kValueY);
+        lv_obj_update_layout(tile.value);
+        lv_obj_align_to(tile.unit, tile.value, LV_ALIGN_OUT_RIGHT_BOTTOM, UI_PADDING_SMALL, -6);
+    }
+}
+
 void valueTileSetDesc(ValueTile& tile, const char* text) {
     if (!tile.card) {
         return;

@@ -4,6 +4,7 @@
 #include <esp_lvgl_port.h>
 #include <string.h>
 
+#include "components/ui_controls.h"
 #include "config/hardware_config.h"
 #include "config/link_config.h"
 #include "esp_heap_caps.h"
@@ -22,6 +23,7 @@
 #include "ui/ui_navigator.h"
 #include "ui/ui_palette.h"
 #include "ui/ui_tab_group.h"
+#include "ui_styles.h"
 #include "ui_theme.h"
 
 #include <memory>
@@ -44,6 +46,7 @@ UIDiagnosticsPage::UIDiagnosticsPage()
       tabview(nullptr),
       active_tab(TAB_ESP32),
       frozen(false),
+      link_alive_(false),
       midi_note(nullptr),
       msg_table(nullptr),
       sample_table(nullptr),
@@ -89,12 +92,49 @@ namespace {
 // groups and cards on other pages match by construction rather than by copy.
 using namespace wavex_ui::palette;
 
-// Card grid, from the design: 4 across, 305x226, gutters 12.
-constexpr int kCardW = 305;
-constexpr int kCardH = 226;
-constexpr int kGaugeW = 273;
-constexpr int kColX[4] = {12, 329, 646, 963};
-constexpr int kRowY[2] = {0, 238};  // relative to the tab body
+// 4 x 2 metric grid, computed to fill the whole 1280x637 content area - the
+// tab bar lives in the header (buildTabs() below), so there is no in-content
+// bar to leave room for. UI_PAGE_PAD (12) insets every edge; kGridGap (10) is
+// the brief's explicit grid gap, distinct from UI_GUTTER (8), which other
+// pages' grids use. The /4 and /2 divisions do not land on a whole pixel, so
+// a couple of pixels go unused at the grid's right/bottom edge rather than
+// growing one column or row unevenly - the same tradeoff ui_notes_page.cpp
+// and ui_allocation_page.cpp make with UI_MARGIN_X/UI_GUTTER. This replaces
+// the legacy fixed 305x226 card / 273x14 gauge constants.
+constexpr int kGridGap = 10;
+constexpr int kCardW = (UI_CONTENT_WIDTH - 2 * UI_PAGE_PAD - 3 * kGridGap) / 4;  // 306
+constexpr int kCardH = (UI_CONTENT_HEIGHT - 2 * UI_PAGE_PAD - kGridGap) / 2;     // 301
+constexpr int kColX[4] = {
+    UI_PAGE_PAD,
+    UI_PAGE_PAD + (kCardW + kGridGap),
+    UI_PAGE_PAD + 2 * (kCardW + kGridGap),
+    UI_PAGE_PAD + 3 * (kCardW + kGridGap),
+};
+constexpr int kRowY[2] = {UI_PAGE_PAD, UI_PAGE_PAD + (kCardH + kGridGap)};
+
+// A table panel spanning two grid columns (Daisy's resident-sample list,
+// Link's per-message counts) - the same 622 px the fixed grid used to give
+// it, but derived from the computed card width so it keeps lining up with
+// the grid beside it.
+constexpr int kTableW = 2 * kCardW + kGridGap;
+constexpr int kTableFullH = 2 * kCardH + kGridGap;  // spans both grid rows
+
+// Card interior. kCardPad matches the mock's card padding. The value sits in
+// UI_FONT_MONO_HERO, taller than the legacy card's mono-large value, so the
+// sub line moves down to clear it; the gauge bar is pinned to the bottom and
+// the sparkline fills the band above it.
+constexpr int kCardPad = 16;
+constexpr int kTitleY = 14;
+constexpr int kValueY = 64;
+constexpr int kSubY = 140;
+constexpr int kBarH = 10;  // brief: 10 px gauge, radius 5
+constexpr int kBarRadius = 5;
+constexpr int kBarBottomMargin = 16;
+constexpr int kBarY = kCardH - kBarBottomMargin - kBarH;  // 275
+constexpr int kSparkY = 174;
+constexpr int kSparkGap = 10;                         // above the gauge bar
+constexpr int kSparkH = kBarY - kSparkGap - kSparkY;  // 91
+constexpr int kGaugeW = kCardW - 2 * kCardPad;        // replaces the old fixed 273
 
 lv_obj_t* mkLabel(
     lv_obj_t* parent, int x, int y, const char* txt, const lv_font_t* font, uint32_t colour) {
@@ -106,81 +146,72 @@ lv_obj_t* mkLabel(
     return l;
 }
 
-// Shared card styles.
-//
-// Every lv_obj_set_style_*() call stores a property in the object's OWN style
-// list, which allocates. A card is a container, four labels and often a bar,
-// and a tab builds up to eight of them - so the invariant properties were
-// ~18 property stores per card, paid again for every card on every tab. They
-// are identical across every card on the page, so they belong in one style
-// each card references. Same reasoning, and the same lv_obj_remove_style_all()
-// step to drop the theme defaults first, as ui_play_page.cpp makeKey().
+// Page-local extensions to the shared uiStyles() set: this file draws the
+// card itself from uiStyles().card (radius UI_RADIUS_PANEL) and the value
+// from uiStyles().value_mono via wavex_ui::cardCreate()/direct
+// lv_obj_add_style(), but still owns a few roles no other page needs - the
+// source tag, the dim unit/context-line pair, the warning-state deltas and
+// the gauge/sparkline geometry. One lv_style_t per role, added by reference,
+// so a tab building up to eight cards (~56 across all seven tabs) costs
+// lv_obj_add_style() calls rather than property stores. Same reasoning, and
+// the same lv_obj_remove_style_all() step to drop the theme defaults first,
+// as ui_play_page.cpp makeKey().
 //
 // Statics: initialised once, never reset, which is what an lv_style_t
 // referenced by live objects requires. Built and read only on the UI task, so
 // the one-time init needs no locking.
-lv_style_t s_card;
-lv_style_t s_bar_main;
+lv_style_t s_tag;         // source tag, top-right: mono micro, dimmer
+lv_style_t s_dim_small;   // unit and context line: UI_FONT_SMALL, dim
+lv_style_t s_card_warn;   // delta at LV_STATE_USER_1: border turns UI_COLOR_WARN
+lv_style_t s_value_warn;  // delta at LV_STATE_USER_1: text turns UI_COLOR_WARN
+lv_style_t s_bar_track;
 lv_style_t s_bar_ind;
-lv_style_t s_title;
-lv_style_t s_value;
-lv_style_t s_unit;
-lv_style_t s_sub;
+lv_style_t s_bar_ind_warn;  // delta at LV_STATE_USER_1: fill turns UI_COLOR_WARN
+lv_style_t s_spark;         // transparent background, no border/padding
 bool s_styles_ready = false;
 
 void initCardStyles() {
     if (s_styles_ready) {
         return;
     }
-    lv_style_init(&s_card);
-    // remove_style_all() takes the theme's opaque background with it, so the
-    // shared style has to restore the parts a card actually needs.
-    lv_style_set_bg_opa(&s_card, LV_OPA_COVER);
-    lv_style_set_bg_color(&s_card, lv_color_hex(kColCard));
-    lv_style_set_border_width(&s_card, 1);
-    lv_style_set_border_color(&s_card, lv_color_hex(kColBorder));
-    lv_style_set_border_opa(&s_card, LV_OPA_COVER);
-    lv_style_set_radius(&s_card, 4);
-    lv_style_set_pad_all(&s_card, 0);
+    lv_style_init(&s_tag);
+    lv_style_set_text_font(&s_tag, UI_FONT_MONO_MICRO);
+    lv_style_set_text_color(&s_tag, UI_COLOR_DIMMER);
 
-    lv_style_init(&s_bar_main);
-    lv_style_set_bg_opa(&s_bar_main, LV_OPA_COVER);
-    lv_style_set_bg_color(&s_bar_main, lv_color_hex(kColTrack));
-    lv_style_set_radius(&s_bar_main, 2);
+    lv_style_init(&s_dim_small);
+    lv_style_set_text_font(&s_dim_small, UI_FONT_SMALL);
+    lv_style_set_text_color(&s_dim_small, UI_COLOR_DIM);
+
+    // Delta styles: only the property that changes on warning, layered over
+    // the base card/value styles - the same pattern as uiStyles().card_focus
+    // over uiStyles().card. A single LV_STATE_USER_1 flip (setCardWarn())
+    // applies all three at once.
+    lv_style_init(&s_card_warn);
+    lv_style_set_border_color(&s_card_warn, UI_COLOR_WARN);
+
+    lv_style_init(&s_value_warn);
+    lv_style_set_text_color(&s_value_warn, UI_COLOR_WARN);
+
+    lv_style_init(&s_bar_track);
+    lv_style_set_bg_opa(&s_bar_track, LV_OPA_COVER);
+    lv_style_set_bg_color(&s_bar_track, UI_COLOR_LINE);
+    lv_style_set_radius(&s_bar_track, kBarRadius);
 
     lv_style_init(&s_bar_ind);
     lv_style_set_bg_opa(&s_bar_ind, LV_OPA_COVER);
-    lv_style_set_bg_color(&s_bar_ind, lv_color_hex(kColGreen));
-    lv_style_set_radius(&s_bar_ind, 2);
+    lv_style_set_bg_color(&s_bar_ind, UI_COLOR_OK);
+    lv_style_set_radius(&s_bar_ind, kBarRadius);
 
-    lv_style_init(&s_title);
-    lv_style_set_text_font(&s_title, UI_FONT_SMALL);
-    lv_style_set_text_color(&s_title, lv_color_hex(kColDim));
+    lv_style_init(&s_bar_ind_warn);
+    lv_style_set_bg_color(&s_bar_ind_warn, UI_COLOR_WARN);
 
-    lv_style_init(&s_value);
-    lv_style_set_text_font(&s_value, UI_FONT_MONO_LARGE);
-    lv_style_set_text_color(&s_value, lv_color_white());
-
-    lv_style_init(&s_unit);
-    lv_style_set_text_font(&s_unit, UI_FONT_BODY);
-    lv_style_set_text_color(&s_unit, lv_color_hex(kColDim));
-
-    lv_style_init(&s_sub);
-    lv_style_set_text_font(&s_sub, UI_FONT_SMALL);
-    lv_style_set_text_color(&s_sub, lv_color_hex(kColDim));
+    lv_style_init(&s_spark);
+    lv_style_set_bg_opa(&s_spark, LV_OPA_TRANSP);
+    lv_style_set_border_width(&s_spark, 0);
+    lv_style_set_pad_all(&s_spark, 0);
+    lv_style_set_radius(&s_spark, 0);
 
     s_styles_ready = true;
-}
-
-// A label carrying one of the shared styles rather than its own copy of a font
-// and a colour.
-lv_obj_t* mkStyledLabel(lv_obj_t* parent, int x, int y, const char* txt, lv_style_t* style) {
-    lv_obj_t* l = lv_label_create(parent);
-    lv_obj_remove_style_all(l);
-    lv_obj_add_style(l, style, LV_PART_MAIN);
-    lv_label_set_text(l, txt);
-    lv_obj_set_pos(l, x, y);
-    return l;
 }
 
 }  // namespace
@@ -197,6 +228,11 @@ void UIDiagnosticsPage::onEnter(lv_obj_t* parent) {
     frames_ref_ms = 0;
     frames_ref_pkts = 0;
     frames_per_s = 0;
+    // The navigator reads headerStatus() itself on entry, so the header pill
+    // starts correct; this only seeds the change-detector applyUiUpdates()
+    // uses so a link that has not moved since entry does not immediately
+    // trigger a spurious refreshContext().
+    link_alive_ = inter_mcu_backend_link_alive();
 
     buildTabs(parent);
     startDiagnosticsMonitoring();
@@ -320,46 +356,60 @@ UIDiagnosticsPage::Card UIDiagnosticsPage::makeCard(lv_obj_t* parent,
                                                     int warn_pct) {
     Card c = {};
     c.warn_pct = warn_pct;
+    c.warn_drawn = false;
 
     initCardStyles();
 
-    lv_obj_t* card = lv_obj_create(parent);
-    // Drop the theme's default container styling before adding ours. None of it
-    // survives visually, so applying it to every card and then overriding it is
-    // pure page-entry cost.
-    lv_obj_remove_style_all(card);
-    lv_obj_add_style(card, &s_card, LV_PART_MAIN);
-    lv_obj_set_size(card, w, kCardH);
-    lv_obj_set_pos(card, x, y);
-    lv_obj_remove_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+    // uiStyles().card already carries UI_RADIUS_PANEL, UI_COLOR_CARD and the
+    // UI_COLOR_LINE hairline border; card_focus (LV_STATE_CHECKED) rides
+    // along unused, same as any other cardCreate() caller that has no focus
+    // concept. The warning-state border is a second delta, at LV_STATE_USER_1.
+    lv_obj_t* card = cardCreate(parent, x, y, w, kCardH);
+    lv_obj_add_style(card, &s_card_warn, LV_STATE_USER_1);
 
-    mkStyledLabel(card, 16, 14, title, &s_title);
+    capsLabelCreate(card, title, kCardPad, kTitleY);
     if (tag) {
-        // Source tag ("esp32" / "wire" / "new") - which side owns the number.
-        uint32_t tc = kColDimmer;
-        if (strcmp(tag, "wire") == 0)
-            tc = kColBlue;
-        else if (strcmp(tag, "new") == 0)
-            tc = kColOrange;
-        lv_obj_t* l = mkLabel(card, 0, 0, tag, UI_FONT_MICRO, tc);
-        lv_obj_align(l, LV_ALIGN_TOP_RIGHT, -16, 14);
+        // Which tab's telemetry this card belongs to ("esp32", "daisy",
+        // "audio", ...) - always the same dim mono tag, per the mock; the
+        // source-owner colour coding (wire/new) the legacy card used is gone.
+        lv_obj_t* l = lv_label_create(card);
+        lv_obj_remove_style_all(l);
+        lv_obj_add_style(l, &s_tag, LV_PART_MAIN);
+        lv_label_set_text(l, tag);
+        lv_obj_align(l, LV_ALIGN_TOP_RIGHT, -kCardPad, kTitleY);
     }
 
-    c.value = mkStyledLabel(card, 16, 64, "-", &s_value);
-    c.unit = mkStyledLabel(card, 0, 0, "", &s_unit);
+    c.value = lv_label_create(card);
+    lv_obj_remove_style_all(c.value);
+    lv_obj_add_style(c.value, &uiStyles().value_mono, LV_PART_MAIN);
+    lv_obj_add_style(c.value, &s_value_warn, LV_STATE_USER_1);
+    lv_label_set_text(c.value, "-");
+    lv_obj_set_pos(c.value, kCardPad, kValueY);
+
+    c.unit = lv_label_create(card);
+    lv_obj_remove_style_all(c.unit);
+    lv_obj_add_style(c.unit, &s_dim_small, LV_PART_MAIN);
+    lv_label_set_text(c.unit, "");
     lv_obj_align_to(c.unit, c.value, LV_ALIGN_OUT_RIGHT_BOTTOM, 10, -6);
 
-    c.sub = mkStyledLabel(card, 16, 112, "", &s_sub);
-    lv_obj_set_width(c.sub, w - 32);
+    c.sub = lv_label_create(card);
+    lv_obj_remove_style_all(c.sub);
+    lv_obj_add_style(c.sub, &s_dim_small, LV_PART_MAIN);
+    lv_label_set_text(c.sub, "");
+    lv_obj_set_pos(c.sub, kCardPad, kSubY);
+    lv_obj_set_width(c.sub, w - 2 * kCardPad);
     lv_label_set_long_mode(c.sub, LV_LABEL_LONG_WRAP);
 
     if (gauge) {
         c.bar = lv_bar_create(card);
         lv_obj_remove_style_all(c.bar);
-        lv_obj_add_style(c.bar, &s_bar_main, LV_PART_MAIN);
+        lv_obj_add_style(c.bar, &s_bar_track, LV_PART_MAIN);
         lv_obj_add_style(c.bar, &s_bar_ind, LV_PART_INDICATOR);
-        lv_obj_set_size(c.bar, kGaugeW, 14);
-        lv_obj_set_pos(c.bar, 16, 196);
+        lv_obj_add_style(c.bar,
+                         &s_bar_ind_warn,
+                         LV_PART_INDICATOR | static_cast<lv_style_selector_t>(LV_STATE_USER_1));
+        lv_obj_set_size(c.bar, kGaugeW, kBarH);
+        lv_obj_set_pos(c.bar, kCardPad, kBarY);
         lv_bar_set_range(c.bar, 0, 100);
         lv_bar_set_value(c.bar, 0, LV_ANIM_OFF);
     }
@@ -368,30 +418,27 @@ UIDiagnosticsPage::Card UIDiagnosticsPage::makeCard(lv_obj_t* parent,
 
 // Sparkline: an lv_chart line series across the card's mid band. Cheap, and
 // per docs/ui-diagnostics-spec.md a trend beats a number - it turns "CPU is
-// 40%" into "CPU has been climbing for half a minute".
-void UIDiagnosticsPage::addSpark(Card& c, uint32_t colour) {
+// 40%" into "CPU has been climbing for half a minute". Restyled transparent
+// (it sits directly on the card, not its own dark panel) with the line in
+// the one accent colour rather than a colour borrowed from the old per-tag
+// scheme.
+void UIDiagnosticsPage::addSpark(Card& c, lv_color_t colour) {
     if (!c.value) {
         return;
     }
     lv_obj_t* card = lv_obj_get_parent(c.value);
     c.spark = lv_chart_create(card);
-    // Below the sub line (y 112, ~22 px tall) and above the gauge (y 196).
-    // It used to start at 118, drawing straight over the sub text, so the
-    // context line on every sparkline card was invisible.
-    lv_obj_set_size(c.spark, kGaugeW, 48);
-    lv_obj_set_pos(c.spark, 16, 140);
+    lv_obj_add_style(c.spark, &s_spark, LV_PART_MAIN);
+    lv_obj_set_size(c.spark, kGaugeW, kSparkH);
+    lv_obj_set_pos(c.spark, kCardPad, kSparkY);
     lv_chart_set_type(c.spark, LV_CHART_TYPE_LINE);
     lv_chart_set_point_count(c.spark, kSparkPoints);
     lv_chart_set_range(c.spark, LV_CHART_AXIS_PRIMARY_Y, 0, 100);
     lv_chart_set_div_line_count(c.spark, 0, 0);
     lv_chart_set_update_mode(c.spark, LV_CHART_UPDATE_MODE_SHIFT);
-    lv_obj_set_style_bg_color(c.spark, lv_color_hex(0x0C0C0C), LV_PART_MAIN);
-    lv_obj_set_style_border_width(c.spark, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(c.spark, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(c.spark, 2, LV_PART_MAIN);
     lv_obj_set_style_size(c.spark, 0, 0, LV_PART_INDICATOR);  // line only, no dots
     lv_obj_set_style_line_width(c.spark, 2, LV_PART_ITEMS);
-    c.series = lv_chart_add_series(c.spark, lv_color_hex(colour), LV_CHART_AXIS_PRIMARY_Y);
+    c.series = lv_chart_add_series(c.spark, colour, LV_CHART_AXIS_PRIMARY_Y);
     // Start flat at zero rather than at LV_CHART_POINT_NONE, so the trace
     // reads as "no load yet" instead of leaving a blank panel that looks
     // like the tile is broken.
@@ -428,6 +475,17 @@ void setTableCell(lv_obj_t* table, uint32_t row, uint32_t col, const char* text)
         lv_table_set_cell_value(table, row, col, text);
     }
 }
+
+void setObjState(lv_obj_t* obj, lv_state_t state, bool on) {
+    if (!obj || lv_obj_has_state(obj, state) == on) {
+        return;
+    }
+    if (on) {
+        lv_obj_add_state(obj, state);
+    } else {
+        lv_obj_remove_state(obj, state);
+    }
+}
 }  // namespace
 
 void UIDiagnosticsPage::setCard(
@@ -446,13 +504,27 @@ void UIDiagnosticsPage::setCard(
         if (pct > 100)
             pct = 100;
         lv_bar_set_value(c.bar, pct, LV_ANIM_OFF);
-        // Orange is a real warning, not decoration: only where high is bad.
-        const bool warn = (c.warn_pct > 0 && pct >= c.warn_pct);
-        const lv_color_t colour = lv_color_hex(warn ? kColOrange : kColGreen);
-        if (!lv_color_eq(lv_obj_get_style_bg_color(c.bar, LV_PART_INDICATOR), colour)) {
-            lv_obj_set_style_bg_color(c.bar, colour, LV_PART_INDICATOR);
-        }
+        // A card whose warning condition is not "pct >= warn_pct" (Audio's
+        // inverted RING LOW WATER gauge) overrides this with its own
+        // setCardWarn() call right after; here it always evaluates false
+        // because that card's warn_pct is 0.
+        setCardWarn(c, c.warn_pct > 0 && pct >= c.warn_pct);
     }
+}
+
+// Card border, value colour and gauge fill together mark a value that has
+// crossed its threshold - UI_COLOR_WARN on all three, UI_COLOR_LINE/
+// UI_COLOR_FG/UI_COLOR_OK otherwise - written only on the state actually
+// changing, via one LV_STATE_USER_1 flip per object rather than per-property
+// colour compares.
+void UIDiagnosticsPage::setCardWarn(Card& c, bool warn) {
+    if (!c.value || c.warn_drawn == warn) {
+        return;
+    }
+    c.warn_drawn = warn;
+    setObjState(lv_obj_get_parent(c.value), LV_STATE_USER_1, warn);
+    setObjState(c.value, LV_STATE_USER_1, warn);
+    setObjState(c.bar, LV_STATE_USER_1, warn);
 }
 
 void UIDiagnosticsPage::buildEsp32Tab(lv_obj_t* tab) {
@@ -487,14 +559,13 @@ void UIDiagnosticsPage::buildEsp32Tab(lv_obj_t* tab) {
                                   defs[i].gauge,
                                   defs[i].warn);
     }
-    addSpark(esp32_cards[0], kColBlue);
-    addSpark(esp32_cards[1], kColBlue);
+    addSpark(esp32_cards[0], UI_COLOR_ACCENT);
+    addSpark(esp32_cards[1], UI_COLOR_ACCENT);
 }
 
 void UIDiagnosticsPage::buildDaisyTab(lv_obj_t* tab) {
     struct Def {
         const char* title;
-        const char* tag;
         bool gauge;
         int warn;
     };
@@ -506,12 +577,12 @@ void UIDiagnosticsPage::buildDaisyTab(lv_obj_t* tab) {
     // from the SDRAM sample pools next to it and fails in a different way -
     // that is why it gets a card rather than being folded into them.
     static const Def defs[6] = {
-        {"DAISY CPU", "wire", true, 85},
-        {"SMALL POOL", "wire", true, 85},
-        {"LARGE POOL", "wire", true, 85},
-        {"LARGEST BLOCK", "wire", false, 0},
-        {"DAISY HEAP", "wire", true, 85},
-        {"DAISY UPTIME", "wire", false, 0},
+        {"DAISY CPU", true, 85},
+        {"SMALL POOL", true, 85},
+        {"LARGE POOL", true, 85},
+        {"LARGEST BLOCK", false, 0},
+        {"DAISY HEAP", true, 85},
+        {"DAISY UPTIME", false, 0},
     };
     for (int i = 0; i < 6; i++) {
         daisy_cards[i] = makeCard(tab,
@@ -519,28 +590,22 @@ void UIDiagnosticsPage::buildDaisyTab(lv_obj_t* tab) {
                                   kRowY[i / 4],
                                   kCardW,
                                   defs[i].title,
-                                  defs[i].tag,
+                                  "daisy",
                                   defs[i].gauge,
                                   defs[i].warn);
     }
     // Daisy CPU is the figure that predicts an underrun, so it earns a trend
     // of its own. It comes free from HeartbeatMessage - no protocol change.
-    addSpark(daisy_cards[0], kColGreen);
+    addSpark(daisy_cards[0], UI_COLOR_ACCENT);
 
     // Resident samples, from SampleMemStatusMessage. This is the substance of
     // the former Sample Memory page: a table rather than the block of
     // snprintf'd text it used, because eight rows of six fields is a table.
-    lv_obj_t* panel = lv_obj_create(tab);
-    lv_obj_remove_style_all(panel);
-    lv_obj_add_style(panel, &s_card, LV_PART_MAIN);
-    lv_obj_set_size(panel, 622, kCardH);
-    lv_obj_set_pos(panel, kColX[2], kRowY[1]);
-    lv_obj_remove_flag(panel, LV_OBJ_FLAG_SCROLLABLE);
-
-    mkStyledLabel(panel, 16, 10, "RESIDENT SAMPLES", &s_title);
+    lv_obj_t* panel = cardCreate(tab, kColX[2], kRowY[1], kTableW, kCardH);
+    capsLabelCreate(panel, "RESIDENT SAMPLES", kCardPad, 10);
 
     sample_table = lv_table_create(panel);
-    lv_obj_set_size(sample_table, 620, kCardH - 42);
+    lv_obj_set_size(sample_table, kTableW - 2, kCardH - 42);
     lv_obj_set_pos(sample_table, 0, 40);
     lv_table_set_column_count(sample_table, 5);
     lv_table_set_column_width(sample_table, 0, 60);   // ID
@@ -548,12 +613,12 @@ void UIDiagnosticsPage::buildDaisyTab(lv_obj_t* tab) {
     lv_table_set_column_width(sample_table, 2, 110);  // allocated
     lv_table_set_column_width(sample_table, 3, 110);  // loaded
     lv_table_set_column_width(sample_table, 4, 240);  // format / placement
-    lv_obj_set_style_bg_color(sample_table, lv_color_hex(kColCard), LV_PART_ITEMS);
-    lv_obj_set_style_text_color(sample_table, lv_color_white(), LV_PART_ITEMS);
-    lv_obj_set_style_text_font(sample_table, UI_FONT_MICRO, LV_PART_ITEMS);
-    lv_obj_set_style_border_color(sample_table, lv_color_hex(0x222222), LV_PART_ITEMS);
+    lv_obj_set_style_bg_color(sample_table, UI_COLOR_CARD, LV_PART_ITEMS);
+    lv_obj_set_style_text_color(sample_table, UI_COLOR_FG, LV_PART_ITEMS);
+    lv_obj_set_style_text_font(sample_table, UI_FONT_MONO_SMALL, LV_PART_ITEMS);
+    lv_obj_set_style_border_color(sample_table, UI_COLOR_LINE, LV_PART_ITEMS);
     lv_obj_set_style_border_width(sample_table, 1, LV_PART_ITEMS);
-    lv_obj_set_style_bg_color(sample_table, lv_color_hex(kColCard), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(sample_table, UI_COLOR_CARD, LV_PART_MAIN);
     lv_obj_set_style_border_width(sample_table, 0, LV_PART_MAIN);
 }
 
@@ -572,30 +637,25 @@ void UIDiagnosticsPage::buildLinkTab(lv_obj_t* tab) {
     static const bool gauge[4] = {false, false, false, false};
     for (int i = 0; i < 4; i++) {
         link_cards[i] =
-            makeCard(tab, kColX[i % 2], kRowY[i / 2], kCardW, titles[i], "esp32", gauge[i], 0);
+            makeCard(tab, kColX[i % 2], kRowY[i / 2], kCardW, titles[i], "link", gauge[i], 0);
     }
 
     // Per-message-type counts. wavex_packet_stats_t already tracks these, so
     // the table needs no new plumbing at all.
-    lv_obj_t* panel = lv_obj_create(tab);
-    lv_obj_remove_style_all(panel);
-    lv_obj_add_style(panel, &s_card, LV_PART_MAIN);
-    lv_obj_set_size(panel, 622, 464);
-    lv_obj_set_pos(panel, kColX[2], 0);
-    lv_obj_remove_flag(panel, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t* panel = cardCreate(tab, kColX[2], kRowY[0], kTableW, kTableFullH);
 
     msg_table = lv_table_create(panel);
-    lv_obj_set_size(msg_table, 620, 462);
+    lv_obj_set_size(msg_table, kTableW - 2, kTableFullH - 2);
     lv_obj_set_pos(msg_table, 0, 0);
     lv_table_set_column_count(msg_table, 2);
     lv_table_set_column_width(msg_table, 0, 430);
     lv_table_set_column_width(msg_table, 1, 180);
-    lv_obj_set_style_bg_color(msg_table, lv_color_hex(kColCard), LV_PART_ITEMS);
-    lv_obj_set_style_text_color(msg_table, lv_color_white(), LV_PART_ITEMS);
-    lv_obj_set_style_text_font(msg_table, UI_FONT_SMALL, LV_PART_ITEMS);
-    lv_obj_set_style_border_color(msg_table, lv_color_hex(0x222222), LV_PART_ITEMS);
+    lv_obj_set_style_bg_color(msg_table, UI_COLOR_CARD, LV_PART_ITEMS);
+    lv_obj_set_style_text_color(msg_table, UI_COLOR_FG, LV_PART_ITEMS);
+    lv_obj_set_style_text_font(msg_table, UI_FONT_MONO_SMALL, LV_PART_ITEMS);
+    lv_obj_set_style_border_color(msg_table, UI_COLOR_LINE, LV_PART_ITEMS);
     lv_obj_set_style_border_width(msg_table, 1, LV_PART_ITEMS);
-    lv_obj_set_style_bg_color(msg_table, lv_color_hex(kColCard), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(msg_table, UI_COLOR_CARD, LV_PART_MAIN);
     lv_obj_set_style_border_width(msg_table, 0, LV_PART_MAIN);
 }
 
@@ -626,7 +686,7 @@ void UIDiagnosticsPage::buildAudioTab(lv_obj_t* tab) {
                                   kRowY[i / 4],
                                   kCardW,
                                   defs[i].title,
-                                  "wire",
+                                  "audio",
                                   defs[i].gauge,
                                   defs[i].warn);
     }
@@ -654,7 +714,7 @@ void UIDiagnosticsPage::buildStorageTab(lv_obj_t* tab) {
                                     kRowY[i / 4],
                                     kCardW,
                                     defs[i].title,
-                                    "wire",
+                                    "storage",
                                     defs[i].gauge,
                                     defs[i].warn);
     }
@@ -663,7 +723,7 @@ void UIDiagnosticsPage::buildStorageTab(lv_obj_t* tab) {
 void UIDiagnosticsPage::buildMidiTab(lv_obj_t* tab) {
     static const char* titles[4] = {"SYNC STATE", "TEMPO", "NOTES", "CONTROL CHANGE"};
     for (int i = 0; i < 4; i++) {
-        midi_cards[i] = makeCard(tab, kColX[i], kRowY[0], kCardW, titles[i], "wire", false, 0);
+        midi_cards[i] = makeCard(tab, kColX[i], kRowY[0], kCardW, titles[i], "midi", false, 0);
     }
     // The backend reports received channel-addressed events and its sequencer clock.
     midi_note =
@@ -693,7 +753,7 @@ void UIDiagnosticsPage::buildPanelTab(lv_obj_t* tab) {
                                     "PANEL LEDS"};
     for (int i = 0; i < 8; i++) {
         panel_cards[i] =
-            makeCard(tab, kColX[i % 4], kRowY[i / 4], kCardW, titles[i], "esp32", false, 0);
+            makeCard(tab, kColX[i % 4], kRowY[i / 4], kCardW, titles[i], "panel", false, 0);
     }
 }
 
@@ -743,6 +803,11 @@ std::array<Softkey, NUM_SOFTKEYS> UIDiagnosticsPage::getSoftkeys() {
         keys[3].label = "Live";
     }
     return keys;
+}
+
+HeaderStatus UIDiagnosticsPage::headerStatus() const {
+    return inter_mcu_backend_link_alive() ? HeaderStatus{"LINK OK", HeaderTone::Ok}
+                                          : HeaderStatus{"LINK DOWN", HeaderTone::Err};
 }
 
 void UIDiagnosticsPage::startDiagnosticsMonitoring() {
@@ -906,6 +971,16 @@ void UIDiagnosticsPage::applyUiUpdates() {
         return;
     }
     ui_update_pending = false;
+
+    // Kept outside the Freeze gate below: LINK DOWN is safety-relevant and
+    // cheap to check, and Freeze exists to hold the per-tab card values still,
+    // not to let the header pill go on claiming a link that just dropped.
+    const bool alive = inter_mcu_backend_link_alive();
+    if (alive != link_alive_) {
+        link_alive_ = alive;
+        UINavigator::instance().refreshContext();
+    }
+
     if (frozen) {
         return;  // hold the last values so a transient can be read
     }
@@ -1015,11 +1090,10 @@ void UIDiagnosticsPage::refreshAudioTab() {
     // threshold is expressed against the empty end.
     snprintf(sub, sizeof(sub), "%s", ring_pct < 20 ? "STARVING" : "lowest this interval");
     setCard(audio_cards[1], v, u, sub, ring_pct);
-    if (audio_cards[1].bar) {
-        lv_obj_set_style_bg_color(audio_cards[1].bar,
-                                  lv_color_hex(ring_pct < 20 ? kColOrange : kColGreen),
-                                  LV_PART_INDICATOR);
-    }
+    // setCard()'s own pct>=warn_pct decision does not apply here (warn_pct is
+    // 0, since 0 is a healthy reading on this inverted gauge), so the border/
+    // value/fill warning state is set explicitly against the real threshold.
+    setCardWarn(audio_cards[1], ring_pct < 20);
 
     snprintf(v, sizeof(v), "%u", d.underruns);
     snprintf(sub, sizeof(sub), "episodes in %lu ms", (unsigned long)d.interval_ms);

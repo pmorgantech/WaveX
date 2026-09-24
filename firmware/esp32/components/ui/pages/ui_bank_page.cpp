@@ -79,46 +79,29 @@ void UIBankPage::onEnter(lv_obj_t* parent) {
     ui_theme_apply_label_style(last_, false);
     lv_obj_set_pos(last_, UI_MARGIN_X, UI_PADDING_SMALL);
     lv_obj_set_width(last_, UI_CONTENT_WIDTH - 2 * UI_MARGIN_X);
-    input_ = lv_textarea_create(root_);
-    // A steady cursor keeps idle status polling free of redraws.
-    lv_obj_set_style_anim_duration(input_, 0, LV_PART_CURSOR);
-    lv_obj_set_style_anim_duration(input_, 0, LV_PART_CURSOR | LV_STATE_FOCUSED);
-    lv_textarea_set_one_line(input_, true);
-    lv_textarea_set_max_length(input_, 24 - 1);
-    lv_textarea_set_accepted_chars(
-        input_, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 -_");
-    lv_obj_set_pos(input_, UI_MARGIN_X, UI_PROJECT_FILE_INPUT_Y);
-    lv_obj_set_size(input_, UI_CONTENT_WIDTH - 2 * UI_MARGIN_X, UI_PROJECT_FILE_INPUT_H);
-    lv_textarea_set_placeholder_text(input_,
-                                     "Bank name: open existing, or use a new name for copies");
-    lv_obj_set_style_bg_color(input_, UI_COLOR_CARD, 0);
-    lv_obj_set_style_text_color(input_, UI_COLOR_FG, 0);
-    lv_obj_set_style_text_font(input_, UI_FONT_BODY, 0);
-    lv_obj_set_style_border_color(input_, UI_COLOR_LINE, 0);
+    field_ = lv_label_create(root_);
+    ui_theme_apply_label_style(field_, false);
+    lv_obj_set_pos(field_, UI_MARGIN_X, UI_PROJECT_FILE_INPUT_Y);
+    lv_obj_set_size(field_, UI_CONTENT_WIDTH - 2 * UI_MARGIN_X, UI_PROJECT_FILE_INPUT_H);
+    lv_label_set_text(field_, "Bank name: open existing, or use a new name for copies");
+    lv_label_set_long_mode(field_, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_bg_color(field_, UI_COLOR_CARD, 0);
+    lv_obj_set_style_bg_opa(field_, LV_OPA_COVER, 0);
+    lv_obj_set_style_text_color(field_, UI_COLOR_FG, 0);
+    lv_obj_set_style_text_font(field_, UI_FONT_BODY, 0);
+    lv_obj_set_style_border_color(field_, UI_COLOR_LINE, 0);
+    lv_obj_set_style_border_width(field_, 1, 0);
+    lv_obj_set_style_pad_hor(field_, 12, 0);
+    lv_obj_set_style_pad_ver(
+        field_, (UI_PROJECT_FILE_INPUT_H - lv_font_get_line_height(UI_FONT_BODY)) / 2, 0);
+    lv_obj_add_flag(field_, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(field_, fieldEvent, LV_EVENT_CLICKED, this);
     hint_ = lv_label_create(root_);
     ui_theme_apply_label_style(hint_, false);
     lv_obj_set_style_text_font(hint_, UI_FONT_SMALL, 0);
     lv_obj_set_pos(hint_, UI_MARGIN_X, UI_PROJECT_FILE_HINT_Y);
     lv_obj_set_width(hint_, UI_CONTENT_WIDTH - 2 * UI_MARGIN_X);
     lv_label_set_long_mode(hint_, LV_LABEL_LONG_WRAP);
-    keyboard_ = lv_keyboard_create(root_);
-    lv_obj_set_size(keyboard_, UI_CONTENT_WIDTH - 2 * UI_PADDING_SMALL, UI_PROJECT_FILE_KEYBOARD_H);
-    lv_obj_set_style_bg_color(keyboard_, UI_COLOR_BG, 0);
-    lv_obj_set_style_bg_color(keyboard_, UI_COLOR_CARD, LV_PART_ITEMS);
-    lv_obj_set_style_text_color(keyboard_, UI_COLOR_FG, LV_PART_ITEMS);
-    lv_obj_set_style_text_font(keyboard_, UI_FONT_BODY, LV_PART_ITEMS);
-    lv_obj_set_style_border_color(keyboard_, UI_COLOR_LINE, LV_PART_ITEMS);
-    lv_obj_set_style_border_width(keyboard_, 1, LV_PART_ITEMS);
-    lv_obj_set_style_bg_color(keyboard_, UI_COLOR_CARD_ALT, LV_PART_ITEMS | LV_STATE_CHECKED);
-    lv_obj_set_style_text_color(keyboard_, UI_COLOR_FG, LV_PART_ITEMS | LV_STATE_CHECKED);
-    lv_obj_set_style_bg_color(keyboard_, UI_COLOR_ACCENT, LV_PART_ITEMS | LV_STATE_PRESSED);
-    lv_obj_set_style_text_color(keyboard_, UI_COLOR_ACCENT_FG, LV_PART_ITEMS | LV_STATE_PRESSED);
-    lv_obj_align(keyboard_, LV_ALIGN_BOTTOM_MID, 0, 0);
-    lv_keyboard_set_textarea(keyboard_, input_);
-    lv_obj_add_event_cb(keyboard_, keyboardEvent, LV_EVENT_READY, this);
-    lv_obj_add_event_cb(keyboard_, keyboardEvent, LV_EVENT_CANCEL, this);
-    lv_obj_add_event_cb(input_, inputEvent, LV_EVENT_CLICKED, this);
-    lv_obj_add_flag(keyboard_, LV_OBJ_FLAG_HIDDEN);
     std::snprintf(
         message_,
         sizeof(message_),
@@ -133,9 +116,10 @@ void UIBankPage::onExit() {
     if (timer_)
         lv_timer_delete(timer_);
     timer_ = nullptr;
+    nameSheetClose(sheet_);
     if (root_)
         lv_obj_delete(root_);
-    root_ = input_ = keyboard_ = hint_ = last_ = nullptr;
+    root_ = field_ = hint_ = last_ = nullptr;
     pending_id_ = 0;
     slot_tools_ = false;
     source_slot_ = -1;
@@ -255,12 +239,12 @@ void UIBankPage::render() {
           : valid_ && status_.busy    ? "Bank operation in progress..."
           : valid_ && status_.blocked ? "Another storage operation is busy."
                                       : message_);
+    label(field_,
+          field_text_[0] ? field_text_ : "Bank name: open existing, or use a new name for copies");
     if (confirm_ || pending_id_ || (valid_ && status_.busy)) {
-        lv_obj_add_state(input_, LV_STATE_DISABLED);
-        lv_obj_add_state(keyboard_, LV_STATE_DISABLED);
+        lv_obj_add_state(field_, LV_STATE_DISABLED);
     } else {
-        lv_obj_remove_state(input_, LV_STATE_DISABLED);
-        lv_obj_remove_state(keyboard_, LV_STATE_DISABLED);
+        lv_obj_remove_state(field_, LV_STATE_DISABLED);
     }
 }
 void UIBankPage::choose(uint8_t op) {
@@ -279,10 +263,9 @@ void UIBankPage::choose(uint8_t op) {
     draft_.slot = slot_;
     draft_.track = getCurrentTrack();
     if (op != BANK_RECALL && op != BANK_PRELOAD) {
-        const auto* name = lv_textarea_get_text(input_);
+        const auto* name = field_text_;
         if (!WaveX::BankFile::ValidName(name)) {
             std::snprintf(message_, sizeof(message_), "%s", errorText(BANK_BAD_NAME));
-            lv_obj_remove_flag(keyboard_, LV_OBJ_FLAG_HIDDEN);
             render();
             return;
         }
@@ -324,7 +307,6 @@ void UIBankPage::choose(uint8_t op) {
                           op == BANK_STORE_COPY ? "Store Track into" : "Clear",
                           slot_ + 1,
                           draft_.name);
-        lv_obj_add_flag(keyboard_, LV_OBJ_FLAG_HIDDEN);
         render();
         UINavigator::instance().refreshSoftkeys();
     } else
@@ -345,7 +327,6 @@ void UIBankPage::send(uint8_t op) {
         pending_id_ = read_id_ = draft_.request_id;
         pending_at_ = requested_at_ = lv_tick_get();
         std::snprintf(message_, sizeof(message_), "Bank operation requested...");
-        lv_obj_add_flag(keyboard_, LV_OBJ_FLAG_HIDDEN);
     }
     render();
     UINavigator::instance().refreshSoftkeys();
@@ -359,14 +340,34 @@ void UIBankPage::cancel() {
 void UIBankPage::tick(lv_timer_t* timer) {
     static_cast<UIBankPage*>(lv_timer_get_user_data(timer))->service();
 }
-void UIBankPage::keyboardEvent(lv_event_t* event) {
-    auto* self = static_cast<UIBankPage*>(lv_event_get_user_data(event));
-    lv_obj_add_flag(self->keyboard_, LV_OBJ_FLAG_HIDDEN);
-}
-void UIBankPage::inputEvent(lv_event_t* event) {
+void UIBankPage::fieldEvent(lv_event_t* event) {
     auto* self = static_cast<UIBankPage*>(lv_event_get_user_data(event));
     if (self->ready() && !self->confirm_)
-        lv_obj_remove_flag(self->keyboard_, LV_OBJ_FLAG_HIDDEN);
+        self->openNameSheet();
+}
+void UIBankPage::openNameSheet() {
+    if (sheet_.open())
+        return;
+    NameSheetConfig cfg;
+    cfg.initial = field_text_;
+    cfg.placeholder = "Bank name: open existing, or use a new name for copies";
+    cfg.accepted = kNameSheetFileChars;
+    cfg.max_len = sizeof(field_text_) - 1;
+    sheet_ = nameSheetOpen(
+        root_,
+        cfg,
+        [this](const char* text) {
+            std::snprintf(field_text_, sizeof(field_text_), "%s", text);
+            nameSheetClose(sheet_);
+            render();
+            UINavigator::instance().refreshSoftkeys();
+        },
+        [this] {
+            nameSheetClose(sheet_);
+            UINavigator::instance().refreshSoftkeys();
+        });
+    render();
+    UINavigator::instance().refreshSoftkeys();
 }
 void UIBankPage::move(int delta) {
     if (!ready() || confirm_)
@@ -417,6 +418,8 @@ void UIBankPage::onTrackChanged() {
     UINavigator::instance().refreshSoftkeys();
 }
 void UIBankPage::onInput(const InputEvent& event) {
+    if (sheet_.open())
+        return;
     if (event.steps())
         move(event.steps() > 0 ? 1 : -1);
     else if (event.type == InputType::EncoderClick)
@@ -424,6 +427,12 @@ void UIBankPage::onInput(const InputEvent& event) {
 }
 std::array<Softkey, NUM_SOFTKEYS> UIBankPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
+    if (sheet_.open()) {
+        keys[0] = {"Cancel", [this] { nameSheetCancel(sheet_); }};
+        keys[5] = {
+            "Confirm", [this] { nameSheetConfirm(sheet_); }, true, "", false, SoftkeyRole::Primary};
+        return keys;
+    }
     if (confirm_) {
         keys[0] = {"Cancel", [this] { cancel(); }};
         keys[1] = {"Confirm", [this] { send(confirm_); }, ready(), "Waiting for the audio engine"};
@@ -465,7 +474,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIBankPage::getSoftkeys() {
     return keys;
 }
 std::array<Softkey, NUM_SOFTKEYS> UIBankPage::getShiftedSoftkeys() {
-    if (confirm_ || slot_tools_)
+    if (sheet_.open() || confirm_ || slot_tools_)
         return getSoftkeys();
     std::array<Softkey, NUM_SOFTKEYS> keys{};
     keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
@@ -497,9 +506,14 @@ size_t UIBankPage::consoleState(char* out, size_t cap, size_t len) {
     return AppendKvText(out, cap, len, "bankname", valid_ ? status_.name : "");
 }
 bool UIBankPage::consoleCommand(const char* args, char* reply, size_t cap) {
-    if (!args || std::strncmp(args, "NAME ", 5) || !input_ || !ready() || confirm_)
+    if (!args || std::strncmp(args, "NAME ", 5) || !root_ || !ready() || confirm_)
         return false;
-    lv_textarea_set_text(input_, args + 5);
+    if (sheet_.open())
+        lv_textarea_set_text(sheet_.input, args + 5);
+    else {
+        std::snprintf(field_text_, sizeof(field_text_), "%s", args + 5);
+        render();
+    }
     std::snprintf(reply, cap, "ok");
     return true;
 }

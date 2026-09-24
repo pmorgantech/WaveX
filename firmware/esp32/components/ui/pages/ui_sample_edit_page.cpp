@@ -9,7 +9,6 @@
 #include "inter_mcu.h"
 #include "ui/current_sample.h"
 #include "ui/ui_navigator.h"
-#include "ui/ui_palette.h"
 #include "ui/ui_sample_file_page.h"
 #include "ui/ui_sample_manager_page.h"
 #include "ui_theme.h"
@@ -63,23 +62,24 @@ constexpr uint32_t kRequestTimeoutMs = 3000;
 // status line that says so is more use than silent traffic.
 constexpr uint8_t kMaxRequestRetries = 3;
 
-// Layout, page-relative. This page is a tab body inside the Sample group, so
-// what it actually gets is the content area MINUS the tab bar - 501px, not
-// 557. The previous constants were budgeted against 545 with no allowance for
-// the bar at all, which put the info strip's second line under the softkey
-// cards; it was cut off before this change and is sized to fit here.
+// Layout, page-relative. This page is a tab body hosted by UITabHostPage's
+// header-tab form (TabBar::Header, set in ui_main_menu.cpp's createSampleGroup()),
+// so unlike the pre-v2 layout it gets the FULL content area - no in-content
+// tab bar to deduct.
 //
-// Design turn 3c: waveform across the top, four parameter cards on a fixed
-// pitch under it, the info strip last.
-constexpr int kPageH = UI_CONTENT_HEIGHT - UI_TAB_BAR_HEIGHT;  // 501
-constexpr int kMargin = UI_MARGIN_X;
-constexpr int kWaveW = UI_SCREEN_WIDTH - 2 * kMargin;  // 1240
-constexpr int kWaveY = 12;
-constexpr int kWaveH = 220;
-constexpr int kStripY = kWaveY + kWaveH + 16;  // 290
-constexpr int kCardH = 132;
-constexpr int kCardGap = 10;
-constexpr int kCardW = (kWaveW - 3 * kCardGap) / 4;  // 302
+// Design turn 2e: a taller waveform across the top, four parameter cards on a
+// fixed pitch under it, a bottom row of LOOP / CHANNEL / info, then the
+// hint line (hintCreate) above the softkeys.
+constexpr int kMargin = UI_PAGE_PAD;
+constexpr int kGutter = UI_GUTTER_WIDE;
+constexpr int kGridGap = 10;                            // inside the card grids, per the mock
+constexpr int kWaveW = UI_CONTENT_WIDTH - 2 * kMargin;  // 1256
+constexpr int kWaveY = kMargin;
+constexpr int kWaveH = 290;
+constexpr int kStripY = kWaveY + kWaveH + kGutter;  // 314
+constexpr int kCardH = 150;
+constexpr int kCardGap = kGridGap;
+constexpr int kCardW = (kWaveW - 3 * kCardGap) / 4;  // 306
 constexpr int kCardPitch = kCardW + kCardGap;
 // The waveform panel's content area: inside its 1 px border and 4 px
 // padding, which LVGL takes off both sides. The views are built at exactly
@@ -87,48 +87,55 @@ constexpr int kCardPitch = kCardW + kCardGap;
 // pixel of its width and a percentage width could not tell it how many.
 constexpr int kWavePad = 4;
 constexpr int kWaveBorder = 1;
-constexpr int kWaveInnerW = kWaveW - 2 * (kWavePad + kWaveBorder);  // 1230
-constexpr int kWaveInnerH = kWaveH - 2 * (kWavePad + kWaveBorder);  // 210
+constexpr int kWaveInnerW = kWaveW - 2 * (kWavePad + kWaveBorder);  // 1246
+constexpr int kWaveInnerH = kWaveH - 2 * (kWavePad + kWaveBorder);  // 280
 constexpr int kSeamW = 2;
-constexpr int kSpliceHalfW = (kWaveInnerW - kSeamW) / 2;  // 614
+constexpr int kSpliceHalfW = (kWaveInnerW - kSeamW) / 2;  // 622
 
 // The panel's views, in the order the sinks are attached.
 constexpr uint8_t kViewContinuous = 0;
 constexpr uint8_t kViewSpliceLeft = 1;
 constexpr uint8_t kViewSpliceRight = 2;
 
-constexpr int kInfoY = kStripY + kCardH + 16;  // 438
-constexpr int kInfoH = kPageH - kInfoY - 12;   // 93
+// Region/loop marker tags: a small filled chip carrying the S/E/LS/LE label,
+// riding a 2px line the width of the panel. UI_BADGE_HEIGHT is the design's
+// existing "small mono chip" height (E1-E4 badges), reused here rather than
+// inventing a second small-chip size.
+constexpr int kMarkerLineW = 2;
+constexpr int kTagH = UI_BADGE_HEIGHT;
+constexpr int kTagWSingle = 22;  // S / E
+constexpr int kTagWDouble = 32;  // LS / LE
+constexpr int kMarkerExtClick = 18;
 
-// Local names for the shared palette (ui/ui_palette.h). These were
-// hand-copied literals that had already drifted from it and from each
-// other - three different "border" greys existed across five files - so a
-// theme switch reached only the surfaces that happened to be in sync.
-constexpr uint32_t kColCard = palette::kColCard;
-constexpr uint32_t kColBorder = palette::kColBorder;
-constexpr uint32_t kColDim = palette::kColDim;
-constexpr uint32_t kColBlue = palette::kColBlue;
-constexpr uint32_t kColGreen = palette::kColGreen;
-constexpr uint32_t kColOrange = palette::kColOrange;
+// Bottom row: LOOP toggle, CHANNEL segmented, and the info card, matching the
+// mock's 260 / 420 / remainder split. Sized to leave room above the hint line
+// (UI_HINT_HEIGHT) hintCreate() reserves at the very bottom of root_.
+constexpr int kBottomY = kStripY + kCardH + kGutter;                               // 476
+constexpr int kBottomH = UI_CONTENT_HEIGHT - kBottomY - kGutter - UI_HINT_HEIGHT;  // 121
+constexpr int kLoopW = 260;
+constexpr int kChannelW = 420;
+constexpr int kChannelX = kMargin + kLoopW + kGridGap;
+constexpr int kInfoX = kChannelX + kChannelW + kGridGap;
+constexpr int kInfoW = kMargin + kWaveW - kInfoX;  // 556
 
 const char* TAG = "UI_SAMPLE_EDIT";
 
-lv_obj_t* box(lv_obj_t* parent, int x, int y, int w, int h, uint32_t colour) {
+lv_obj_t* box(lv_obj_t* parent, int x, int y, int w, int h, lv_color_t colour) {
     lv_obj_t* o = lv_obj_create(parent);
     lv_obj_remove_style_all(o);
     lv_obj_set_size(o, w, h);
     lv_obj_set_pos(o, x, y);
-    lv_obj_set_style_bg_color(o, lv_color_hex(colour), 0);
+    lv_obj_set_style_bg_color(o, colour, 0);
     lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
     return o;
 }
 
 lv_obj_t* label(
-    lv_obj_t* parent, int x, int y, const char* text, const lv_font_t* font, uint32_t colour) {
+    lv_obj_t* parent, int x, int y, const char* text, const lv_font_t* font, lv_color_t colour) {
     lv_obj_t* l = lv_label_create(parent);
     lv_label_set_text(l, text);
     lv_obj_set_style_text_font(l, font, 0);
-    lv_obj_set_style_text_color(l, lv_color_hex(colour), 0);
+    lv_obj_set_style_text_color(l, colour, 0);
     lv_obj_set_pos(l, x, y);
     return l;
 }
@@ -166,7 +173,8 @@ void UISampleEditPage::onEnter(lv_obj_t* parent) {
 
     buildWaveformPanel(root_);
     buildParamStrip(root_);
-    buildInfoStrip(root_);
+    buildBottomRow(root_);
+    status_label_ = hintCreate(root_);
 
     ui_timer_ = lv_timer_create(&UISampleEditPage::uiTimerCb, 50, this);
 
@@ -211,9 +219,10 @@ void UISampleEditPage::onEnter(lv_obj_t* parent) {
 }
 
 void UISampleEditPage::buildWaveformPanel(lv_obj_t* parent) {
-    lv_obj_t* panel = box(parent, kMargin, kWaveY, kWaveW, kWaveH, palette::kColCard);
+    lv_obj_t* panel = box(parent, kMargin, kWaveY, kWaveW, kWaveH, UI_COLOR_CARD);
     lv_obj_set_style_border_width(panel, kWaveBorder, 0);
-    lv_obj_set_style_border_color(panel, lv_color_hex(kColBorder), 0);
+    lv_obj_set_style_border_color(panel, UI_COLOR_LINE, 0);
+    lv_obj_set_style_radius(panel, UI_RADIUS_PANEL, 0);
     lv_obj_set_style_pad_all(panel, kWavePad, 0);
 
     wave_panel_ = panel;
@@ -228,50 +237,79 @@ void UISampleEditPage::buildWaveformPanel(lv_obj_t* parent) {
     splice_right_ = std::make_unique<WaveformView>(panel, kSpliceHalfW, kWaveInnerH);
     lv_obj_set_pos(splice_right_->root(), kSpliceHalfW + kSeamW, 0);
 
-    // The seam itself, in the region-end colour: what is to its left is the
-    // audio that plays last before the loop wraps.
-    splice_seam_ = box(panel, kSpliceHalfW, 0, kSeamW, kWaveInnerH, kColOrange);
+    // The seam itself, in the loop colour: what is to its left is the audio
+    // that plays last before the loop wraps.
+    splice_seam_ = box(panel, kSpliceHalfW, 0, kSeamW, kWaveInnerH, UI_COLOR_ACCENT);
 
     // Name the view. A splice looks like an ordinary waveform with an
     // unexplained line down it unless it says otherwise, and the whole point
     // of this page's channel labelling was not to leave that ambiguous.
-    splice_label_ = label(panel, 8, 4, "RAW LOOP SEAM   end | start", UI_FONT_MICRO, kColDim);
+    splice_label_ = label(panel, 8, 4, "RAW LOOP SEAM   end | start", UI_FONT_MICRO, UI_COLOR_DIM);
 
     for (lv_obj_t* o: {splice_left_->root(), splice_right_->root(), splice_seam_, splice_label_}) {
         lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
     }
 
-    // Region handles: 30x26 tabs on the top edge, S green / E orange, matching
-    // the marker colours the browser's preview already uses.
-    marker_s_ = box(parent, kMargin, kWaveY, 30, 26, kColGreen);
-    lv_obj_t* ls = label(marker_s_, 0, 0, "S", UI_FONT_SMALL, palette::kColAccentFg);
+    // Loop region tint: accent fill at low opa between LS and LE, shown only
+    // while the loop is on (refreshParams()). Sized/positioned every refresh;
+    // 1px placeholder width here, never drawn before the first layout.
+    loop_tint_ = box(parent, kMargin, kWaveY, 1, kWaveH, UI_COLOR_ACCENT);
+    lv_obj_set_style_bg_opa(loop_tint_, LV_OPA_10, 0);
+    lv_obj_add_flag(loop_tint_, LV_OBJ_FLAG_HIDDEN);
+
+    // Region markers (design turn 2e): a 2px FG line the height of the panel,
+    // with a small FG-filled mono-micro tag at the TOP edge - S left-aligned
+    // to its line, E right-aligned to its line.
+    marker_s_line_ = box(parent, kMargin, kWaveY, kMarkerLineW, kWaveH, UI_COLOR_FG);
+    marker_e_line_ =
+        box(parent, kMargin + kWaveW - kMarkerLineW, kWaveY, kMarkerLineW, kWaveH, UI_COLOR_FG);
+    marker_s_ = box(parent, kMargin, kWaveY, kTagWSingle, kTagH, UI_COLOR_FG);
+    lv_obj_t* ls = label(marker_s_, 0, 0, "S", UI_FONT_MONO_MICRO, UI_COLOR_BG);
     lv_obj_center(ls);
-    marker_e_ = box(parent, kMargin + kWaveW - 30, kWaveY, 30, 26, kColOrange);
-    lv_obj_t* le = label(marker_e_, 0, 0, "E", UI_FONT_SMALL, palette::kColAccentFg);
+    marker_e_ =
+        box(parent, kMargin + kWaveW - kTagWSingle, kWaveY, kTagWSingle, kTagH, UI_COLOR_FG);
+    lv_obj_t* le = label(marker_e_, 0, 0, "E", UI_FONT_MONO_MICRO, UI_COLOR_BG);
     lv_obj_center(le);
 
-    // Loop handles on the bottom edge, so they never overlap S/E even when a
-    // loop sits exactly on the region bounds - which is the default.
-    marker_ls_ = box(parent, kMargin, kWaveY + kWaveH - 26, 34, 26, kColBlue);
-    lv_obj_t* lls = label(marker_ls_, 0, 0, "LS", UI_FONT_MICRO, palette::kColAccentFg);
+    // Loop markers: an accent line at the BOTTOM edge, so they never overlap
+    // S/E even when a loop sits exactly on the region bounds - which is the
+    // default - with an accent-filled tag matching S/E's alignment scheme.
+    marker_ls_line_ = box(parent, kMargin, kWaveY, kMarkerLineW, kWaveH, UI_COLOR_ACCENT);
+    marker_le_line_ =
+        box(parent, kMargin + kWaveW - kMarkerLineW, kWaveY, kMarkerLineW, kWaveH, UI_COLOR_ACCENT);
+    marker_ls_ = box(parent, kMargin, kWaveY + kWaveH - kTagH, kTagWDouble, kTagH, UI_COLOR_ACCENT);
+    lv_obj_t* lls = label(marker_ls_, 0, 0, "LS", UI_FONT_MONO_MICRO, UI_COLOR_ACCENT_FG);
     lv_obj_center(lls);
-    marker_le_ = box(parent, kMargin + kWaveW - 34, kWaveY + kWaveH - 26, 34, 26, kColBlue);
-    lv_obj_t* lle = label(marker_le_, 0, 0, "LE", UI_FONT_MICRO, palette::kColAccentFg);
+    marker_le_ = box(parent,
+                     kMargin + kWaveW - kTagWDouble,
+                     kWaveY + kWaveH - kTagH,
+                     kTagWDouble,
+                     kTagH,
+                     UI_COLOR_ACCENT);
+    lv_obj_t* lle = label(marker_le_, 0, 0, "LE", UI_FONT_MONO_MICRO, UI_COLOR_ACCENT_FG);
     lv_obj_center(lle);
 
-    // Touch-draggable (roadmap 1.5.2 item 2). The handles are 30-34 px wide,
-    // which is below a comfortable touch target, so the hit area is extended
-    // rather than the drawn tab made bigger - the design's geometry stays put
-    // and the thing you can hit is larger than the thing you can see.
+    // Touch-draggable (roadmap 1.5.2 item 2). The tags are smaller than a
+    // comfortable touch target, so the hit area is extended rather than the
+    // drawn tag made bigger - the design's geometry stays put and the thing
+    // you can hit is larger than the thing you can see. The tag itself (not
+    // the decorative line) stays the event target, unchanged from before.
     for (lv_obj_t* handle: {marker_s_, marker_e_, marker_ls_, marker_le_}) {
         lv_obj_add_flag(handle, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_remove_flag(handle, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_remove_flag(handle, LV_OBJ_FLAG_SCROLL_CHAIN);
-        lv_obj_set_ext_click_area(handle, 12);
+        lv_obj_set_ext_click_area(handle, kMarkerExtClick);
         lv_obj_add_event_cb(handle, &UISampleEditPage::handleEventCb, LV_EVENT_PRESSED, this);
         lv_obj_add_event_cb(handle, &UISampleEditPage::handleEventCb, LV_EVENT_PRESSING, this);
         lv_obj_add_event_cb(handle, &UISampleEditPage::handleEventCb, LV_EVENT_RELEASED, this);
         lv_obj_add_event_cb(handle, &UISampleEditPage::handleEventCb, LV_EVENT_PRESS_LOST, this);
+    }
+    // Decoration, not separate controls (matches ValueTile's bar/knob): must
+    // not steal a touch meant for the tag it rides under.
+    for (lv_obj_t* deco:
+         {marker_s_line_, marker_e_line_, marker_ls_line_, marker_le_line_, loop_tint_}) {
+        lv_obj_remove_flag(deco, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_remove_flag(deco, LV_OBJ_FLAG_SCROLLABLE);
     }
 }
 
@@ -323,6 +361,7 @@ bool UISampleEditPage::layoutParamStrip() {
     else if (focus_ >= first_card_ + kVisibleCards)
         first_card_ = focus_ - (kVisibleCards - 1);
     bool created = false;
+    static const char* const kBadges[kVisibleCards] = {"E1", "E2", "E3", "E4"};
     for (uint8_t i = 0; i < PARAM_COUNT; ++i) {
         const int slot = i - first_card_;
         if (slot < 0 || slot >= kVisibleCards) {
@@ -335,21 +374,65 @@ bool UISampleEditPage::layoutParamStrip() {
             }
             lv_obj_remove_flag(cards_[i].card, LV_OBJ_FLAG_HIDDEN);
             lv_obj_set_x(cards_[i].card, kMargin + slot * kCardPitch);
+            // The badge names the encoder SLOT, not the parameter - it has to
+            // follow paging so E1-E4 always match the four cards on screen.
+            valueTileSetBadge(cards_[i], kBadges[slot]);
         }
     }
     return created;
 }
 
-void UISampleEditPage::buildInfoStrip(lv_obj_t* parent) {
-    lv_obj_t* info = box(parent, kMargin, kInfoY, kWaveW, kInfoH, kColCard);
-    lv_obj_set_style_border_width(info, 1, 0);
-    lv_obj_set_style_border_color(info, lv_color_hex(kColBorder), 0);
-    lv_obj_set_style_radius(info, UI_RADIUS_CARD, 0);
+// LOOP and CHANNEL: a second, touch-first way to reach loop_enabled_ and
+// channel_mode_ through the same sendEdit() path the paged CHANNEL card, the
+// encoder and the Shift > Loop On/Off softkey already use. CHANNEL stays in
+// the paged PARAM strip too (PARAM_CHANNEL, PARAM_COUNT unchanged) - dropping
+// it there would renumber every FOCUS index the HIL suite and the widget
+// tests already rely on, which the relayout does not need to risk. LOOP was
+// never a paged parameter (Shift-only before this), so its toggle here adds
+// a path rather than duplicating one.
+void UISampleEditPage::buildBottomRow(lv_obj_t* parent) {
+    lv_obj_t* loop_card = cardCreate(parent, kMargin, kBottomY, kLoopW, kBottomH);
+    capsLabelCreate(loop_card, "LOOP", 16, 16);
+    loop_toggle_ = toggleCreate(loop_card,
+                                kLoopW - UI_PAGE_PAD - UI_TOGGLE_WIDTH,
+                                kBottomH - UI_PAGE_PAD - UI_TOGGLE_HEIGHT);
+    toggleSetOnChange(loop_toggle_, [this](bool on) {
+        if (!has_sample_ || seam_pending_)
+            return;
+        loop_enabled_ = on;
+        params_dirty_ = true;
+        sendEdit();
+        UINavigator::instance().refreshSoftkeys();
+    });
 
-    info_label_ = label(info, 16, 14, "", UI_FONT_SMALL, kColDim);
-    status_label_ = label(info, 16, 48, "", UI_FONT_SMALL, kColGreen);
-    lv_obj_set_width(status_label_, kWaveW - 32);
-    lv_label_set_long_mode(status_label_, LV_LABEL_LONG_DOT);
+    lv_obj_t* channel_card = cardCreate(parent, kChannelX, kBottomY, kChannelW, kBottomH);
+    capsLabelCreate(channel_card, "CHANNEL", 16, 16);
+    static const char* const kChannelLabels[4] = {"Stereo", "L", "R", "Sum"};
+    channel_seg_ = segmentedCreate(channel_card,
+                                   16,
+                                   kBottomH - UI_PAGE_PAD - UI_CONTROL_HEIGHT,
+                                   kChannelW - 32,
+                                   UI_CONTROL_HEIGHT,
+                                   kChannelLabels,
+                                   4);
+    segmentedSetOnSelect(channel_seg_, [this](int index) {
+        if (!has_sample_ || seam_pending_ || index < 0)
+            return;
+        channel_mode_ = static_cast<uint8_t>(std::clamp(index, 0, 3));
+        // Picking a channel is also a statement about which parameter is
+        // being worked on, same as dragging a waveform handle - see
+        // onHandleDrag()'s comment on the same point.
+        focus_ = PARAM_CHANNEL;
+        params_dirty_ = true;
+        sendEdit();
+        refreshFocusRing();
+    });
+
+    lv_obj_t* info = cardCreate(parent, kInfoX, kBottomY, kInfoW, kBottomH);
+    info_label_ = label(info, 16, 38, "", UI_FONT_MONO_SMALL, UI_COLOR_FG);
+    path_label_ = label(info, 16, 65, "", UI_FONT_MONO_MICRO, UI_COLOR_DIM);
+    lv_obj_set_width(path_label_, kInfoW - 32);
+    lv_label_set_long_mode(path_label_, LV_LABEL_LONG_DOT);
 }
 
 void UISampleEditPage::onExit() {
@@ -385,8 +468,19 @@ void UISampleEditPage::onExit() {
     }
     status_label_ = nullptr;
     info_label_ = nullptr;
+    path_label_ = nullptr;
     marker_s_ = nullptr;
     marker_e_ = nullptr;
+    marker_s_line_ = nullptr;
+    marker_e_line_ = nullptr;
+    marker_ls_ = nullptr;
+    marker_le_ = nullptr;
+    marker_ls_line_ = nullptr;
+    marker_le_line_ = nullptr;
+    loop_tint_ = nullptr;
+    loop_toggle_ = Toggle{};
+    channel_seg_ = Segmented{};
+    channel_seg_mono_ = false;
     for (auto& c: cards_) {
         c = ValueTile{};
     }
@@ -469,12 +563,16 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleEditPage::getShiftedSoftkeys() {
         "Save",
         [this] { UINavigator::instance().push(createSampleFilePage(currentSampleId(), false)); },
         has_sample_,
-        "Select a sample"};
+        "Select a sample",
+        false,
+        SoftkeyRole::Primary};
     keys[4] = {
         "Save As",
         [this] { UINavigator::instance().push(createSampleFilePage(currentSampleId(), true)); },
         has_sample_,
-        "Select a sample"};
+        "Select a sample",
+        false,
+        SoftkeyRole::Primary};
     keys[5] = {"Reset", [this]() {
                    if (!has_sample_ || seam_pending_)
                        return;
@@ -717,6 +815,10 @@ void UISampleEditPage::applyMeta(const WaveX::Protocol::SampleMetadata& m) {
     crossfade_ms_ = m.loop_crossfade_ms;
     channel_mode_ = m.channel_mode;
     source_channels_ = m.channels;
+    // The card path for the info card's dim path line - m.name carries the
+    // whole path, not a basename (see ui_sample_manager_page.cpp).
+    std::strncpy(sample_name_, m.name, sizeof(sample_name_) - 1);
+    sample_name_[sizeof(sample_name_) - 1] = 0;
     const uint8_t label_mode = source_channels_ == 1 ? 0 : channel_mode_;
     waveform_->setMonoLabel(label_mode);
     splice_left_->setMonoLabel(label_mode);
@@ -834,6 +936,33 @@ void UISampleEditPage::refreshParams() {
         valueTileSetFill(cards_[PARAM_CHANNEL], channel_mode_ / 3.f);
     layoutParamStrip();
 
+    // The bottom-row CHANNEL segmented control mirrors the same channel_mode_
+    // the paged card above shows - two ways to reach one value, per design
+    // turn 2e. L/R (indices 1, 2) are disabled for a mono source: there is no
+    // second channel for them to mean anything about.
+    if (channel_seg_.matrix) {
+        segmentedSetChecked(channel_seg_, channel_mode_ <= 3 ? channel_mode_ : 0);
+        segmentedSetEnabled(channel_seg_, has_sample_ && !seam_pending_);
+        const bool mono = source_channels_ == 1;
+        if (mono != channel_seg_mono_) {
+            channel_seg_mono_ = mono;
+            for (uint32_t idx: {1u, 2u}) {
+                if (mono)
+                    lv_buttonmatrix_set_button_ctrl(
+                        channel_seg_.matrix, idx, LV_BUTTONMATRIX_CTRL_DISABLED);
+                else
+                    lv_buttonmatrix_clear_button_ctrl(
+                        channel_seg_.matrix, idx, LV_BUTTONMATRIX_CTRL_DISABLED);
+            }
+        }
+    }
+    // LOOP toggle: same optimistic-then-reconciled loop_enabled_ every other
+    // control on this page already reads.
+    if (loop_toggle_.sw) {
+        toggleSet(loop_toggle_, loop_enabled_);
+        toggleSetEnabled(loop_toggle_, has_sample_ && !seam_pending_);
+    }
+
     // Turning Loop off while a loop marker is focused has to drop the seam
     // view, and that path sets params_dirty_ rather than touching focus - so
     // the mode is re-evaluated here as well as on focus changes.
@@ -841,25 +970,60 @@ void UISampleEditPage::refreshParams() {
 
     // Handles are placed against the ZOOM window, which is what the waveform
     // beneath them shows. A marker outside the window parks at the edge rather
-    // than disappearing, so it stays reachable.
-    auto place = [&](lv_obj_t* handle, uint32_t frame, int width) {
-        if (!handle) {
-            return;
-        }
+    // than disappearing, so it stays reachable. Each marker is a small
+    // draggable tag riding a full-height 2px line; the tag stays the event
+    // target (unchanged touch/drag behaviour), the line is decoration.
+    auto frameX = [&](uint32_t frame) -> int {
         int64_t rel = static_cast<int64_t>(frame) - static_cast<int64_t>(view_start_);
         int64_t x = (rel * kWaveW) / static_cast<int64_t>(span);
         if (x < 0) {
             x = 0;
         }
-        if (x > kWaveW - width) {
-            x = kWaveW - width;
+        if (x > kWaveW) {
+            x = kWaveW;
         }
-        lv_obj_set_x(handle, kMargin + static_cast<int>(x));
+        return static_cast<int>(x);
     };
-    place(marker_s_, start_frame_, 30);
-    place(marker_e_, end_frame_, 30);
-    place(marker_ls_, loop_start_, 34);
-    place(marker_le_, loop_end_, 34);
+    auto placeMarker = [&](lv_obj_t* tag, lv_obj_t* line, int x, int tag_w, bool right_aligned) {
+        if (!tag || !line) {
+            return;
+        }
+        int line_x = x;
+        if (line_x > kWaveW - kMarkerLineW) {
+            line_x = kWaveW - kMarkerLineW;
+        }
+        lv_obj_set_x(line, kMargin + line_x);
+        int tag_x = right_aligned ? line_x - tag_w : line_x;
+        if (tag_x < 0) {
+            tag_x = 0;
+        }
+        if (tag_x > kWaveW - tag_w) {
+            tag_x = kWaveW - tag_w;
+        }
+        lv_obj_set_x(tag, kMargin + tag_x);
+    };
+    const int start_x = frameX(start_frame_);
+    const int end_x = frameX(end_frame_);
+    const int ls_x = frameX(loop_start_);
+    const int le_x = frameX(loop_end_);
+    placeMarker(marker_s_, marker_s_line_, start_x, kTagWSingle, false);
+    placeMarker(marker_e_, marker_e_line_, end_x, kTagWSingle, true);
+    placeMarker(marker_ls_, marker_ls_line_, ls_x, kTagWDouble, false);
+    placeMarker(marker_le_, marker_le_line_, le_x, kTagWDouble, true);
+
+    if (loop_tint_) {
+        const int lo = std::min(ls_x, le_x);
+        const int hi = std::max(ls_x, le_x);
+        lv_obj_set_x(loop_tint_, kMargin + lo);
+        lv_obj_set_width(loop_tint_, std::max(0, hi - lo));
+        // splice_shown_ (just settled by updateWaveformMode() above) also
+        // hides the tint - it describes a position in the continuous view,
+        // same as the line/tag markers it sits between.
+        if (loop_enabled_ && !splice_shown_)
+            lv_obj_remove_flag(loop_tint_, LV_OBJ_FLAG_HIDDEN);
+        else
+            lv_obj_add_flag(loop_tint_, LV_OBJ_FLAG_HIDDEN);
+    }
 
     // Loop handles dim when looping is off: they still show where the loop
     // would be, without implying it is running.
@@ -867,29 +1031,31 @@ void UISampleEditPage::refreshParams() {
         const lv_opa_t opa = loop_enabled_ ? LV_OPA_COVER : LV_OPA_40;
         lv_obj_set_style_bg_opa(marker_ls_, opa, 0);
         lv_obj_set_style_bg_opa(marker_le_, opa, 0);
+        lv_obj_set_style_bg_opa(marker_ls_line_, opa, 0);
+        lv_obj_set_style_bg_opa(marker_le_line_, opa, 0);
     }
 
+    // Info card: "sel <duration> / <rate>k / zoom 1:<ratio>" in mono small,
+    // and the sample's card path in mono micro dim underneath - the same
+    // selection/rate/zoom facts the info strip always showed, compacted per
+    // design turn 2e. Loop state and crossfade overlap are visible elsewhere
+    // now (the LOOP card, the tint, the CROSSFADE param card), so they are
+    // not repeated here.
     if (info_label_) {
-        char sel[32], win[32], tot[32];
+        char sel[32];
         formatFrames(sel, sizeof(sel), end_frame_ - start_frame_, sample_rate_);
-        formatFrames(win, sizeof(win), view_frames_, sample_rate_);
-        formatFrames(tot, sizeof(tot), total_frames_, sample_rate_);
-        char line[220];
-        snprintf(
-            line,
-            sizeof(line),
-            "selection %s of %s  -  %lu Hz  -  window %s (1:%lu)  -  loop %s  -  overlap %lu fr",
-            sel,
-            tot,
-            (unsigned long)sample_rate_,
-            win,
-            (unsigned long)(view_frames_ ? total_frames_ / view_frames_ : 1),
-            loop_enabled_ ? "ON" : "off",
-            (unsigned long)(loop_enabled_
-                                ? WaveX::SampleLoop::CrossfadeFrames(
-                                      crossfade_ms_, sample_rate_, loop_end_ - loop_start_)
-                                : 0));
-        lv_label_set_text(info_label_, line);
+        char line[96];
+        snprintf(line,
+                 sizeof(line),
+                 "sel %s / %lu.%luk / zoom 1:%lu",
+                 sel,
+                 (unsigned long)(sample_rate_ / 1000),
+                 (unsigned long)((sample_rate_ % 1000) / 100),
+                 (unsigned long)(view_frames_ ? total_frames_ / view_frames_ : 1));
+        labelSet(info_label_, line);
+    }
+    if (path_label_) {
+        labelSet(path_label_, sample_name_[0] ? sample_name_ : "No sample");
     }
 }
 
@@ -1268,10 +1434,19 @@ void UISampleEditPage::updateWaveformMode() {
     set_hidden(splice_seam_, !splice);
     set_hidden(splice_label_, !splice);
 
-    // The region handles describe positions in the continuous view and mean
-    // nothing against a seam, so they go with it rather than sitting over a
-    // view whose x axis they do not share.
-    for (lv_obj_t* handle: {marker_s_, marker_e_, marker_ls_, marker_le_}) {
+    // The region handles (and their decorative lines, and the loop tint)
+    // describe positions in the continuous view and mean nothing against a
+    // seam, so they go with it rather than sitting over a view whose x axis
+    // they do not share.
+    for (lv_obj_t* handle: {marker_s_,
+                            marker_e_,
+                            marker_ls_,
+                            marker_le_,
+                            marker_s_line_,
+                            marker_e_line_,
+                            marker_ls_line_,
+                            marker_le_line_,
+                            loop_tint_}) {
         set_hidden(handle, splice);
     }
     // What the views show follows on the next tick: syncWindows() enables
@@ -1353,9 +1528,7 @@ bool UISampleEditPage::consoleCommand(const char* args, char*, size_t) {
 }
 
 void UISampleEditPage::refreshStatus(const char* text) {
-    if (status_label_) {
-        lv_label_set_text(status_label_, text);
-    }
+    labelSet(status_label_, text);
 }
 
 std::shared_ptr<UIPage> createSampleEditPage() {

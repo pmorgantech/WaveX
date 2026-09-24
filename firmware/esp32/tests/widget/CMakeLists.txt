@@ -168,19 +168,31 @@ foreach(test_source IN LISTS widget_tests)
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/fonts/wavex_mono_*.c)
         if(test_name STREQUAL "mixer_page_test")
             set(WAVEX_PAGE_SOURCE ui_mixer_page.cpp)
+            # cardCreate/cardSetFocus/hintCreate: the shared v2 controls the
+            # strip cards and hint line are built from.
+            target_sources(${test_name} PRIVATE
+                ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/ui_controls.cpp)
         elseif(test_name STREQUAL "sample_edit_page_test")
             set(WAVEX_PAGE_SOURCE ui_sample_edit_page.cpp)
             target_include_directories(${test_name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui)
+            # cardCreate/capsLabelCreate/toggleCreate/segmentedCreate/hintCreate:
+            # the shared v2 controls the LOOP/CHANNEL/info row and hint line
+            # are built from.
             target_sources(${test_name} PRIVATE
                 ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/envelope_cache.cpp
                 ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/envelope_fetcher.cpp
                 ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/envelope_panel.cpp
                 ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/ui_value_tile.cpp
+                ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/ui_controls.cpp
                 ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/multi_touch_input.cpp
                 ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/current_sample.cpp)
         elseif(test_name STREQUAL "sequencer_page_test" OR test_name STREQUAL "play_page_test")
             if(test_name STREQUAL "sequencer_page_test")
                 set(WAVEX_PAGE_SOURCE ui_sequencer_page.cpp)
+                # hintCreate: the shared v2 hint line the sequencer page's
+                # status line is built from.
+                target_sources(${test_name} PRIVATE
+                    ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/ui_controls.cpp)
             else()
                 set(WAVEX_PAGE_SOURCE ui_play_page.cpp)
                 target_sources(${test_name} PRIVATE
@@ -219,8 +231,140 @@ foreach(test_source IN LISTS widget_tests)
             ${WAVEX_CHROME_SOURCES}
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/current_track.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/styles/ui_theme.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/ui_name_sheet.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/ui_controls.cpp
             ${MIXER_FONTS})
         target_include_directories(${test_name} PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/stubs
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/include)
+    endif()
+
+    if(test_name STREQUAL "main_menu_test")
+        file(GLOB MAIN_MENU_FONTS
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/fonts/wavex_mono_*.c)
+        target_sources(${test_name} PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/ui_menu_page.cpp
+            ${WAVEX_CHROME_SOURCES}
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/ui_controls.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/current_track.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/styles/ui_theme.cpp
+            ${MAIN_MENU_FONTS})
+        target_include_directories(${test_name} PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/stubs
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/include)
+    endif()
+
+    if(test_name STREQUAL "track_page_test")
+        file(GLOB TRACK_PAGE_FONTS
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/fonts/wavex_mono_*.c)
+        # cardCreate/cardSetFocus/capsLabelCreate/badgeCreate/stepperCreate/
+        # toggleCreate/hintCreate (ui_controls.cpp) and valueTileCreate
+        # (ui_value_tile.cpp): the shared v2 controls the 16-card grid and the
+        # MIDI/LEVEL/PAN/MUTE detail row are built from. multi_touch_input.cpp
+        # provides the host indev the value-tile drag handlers read via
+        # lv_indev_active().
+        target_sources(${test_name} PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/pages/ui_track_page.cpp
+            ${WAVEX_CHROME_SOURCES}
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/current_track.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/styles/ui_theme.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/ui_controls.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/ui_value_tile.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/multi_touch_input.cpp
+            ${TRACK_PAGE_FONTS})
+        target_include_directories(${test_name} PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui
+            ${CMAKE_CURRENT_SOURCE_DIR}/stubs
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/include)
+    endif()
+
+    if(test_name STREQUAL "allocation_page_test")
+        file(GLOB ALLOCATION_PAGE_FONTS
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/fonts/wavex_mono_*.c)
+        # cardCreate/cardSetFocus/capsLabelCreate/badgeCreate/segmentedCreate/
+        # cycleCreate/hintCreate (ui_controls.cpp): the shared v2 controls the
+        # four polyphony cards and the hint line are built from.
+        target_sources(${test_name} PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/pages/ui_allocation_page.cpp
+            ${WAVEX_CHROME_SOURCES}
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/current_track.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/styles/ui_theme.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/ui_controls.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/multi_touch_input.cpp
+            ${ALLOCATION_PAGE_FONTS})
+        target_include_directories(${test_name} PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui
+            ${CMAKE_CURRENT_SOURCE_DIR}/stubs
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/include)
+    endif()
+
+    if(test_name STREQUAL "global_lfo_page_test")
+        file(GLOB GLOBAL_LFO_PAGE_FONTS
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/fonts/wavex_mono_*.c)
+        # cardCreate/badgeCreate/segmentedCreate/toggleCreate/hintCreate
+        # (ui_controls.cpp) and valueTileCreate (ui_value_tile.cpp): the WAVE/
+        # SYNC/RESTART cards, the RATE tile and the hint line are built from.
+        # multi_touch_input.cpp provides the host indev the RATE tile's drag
+        # handler reads via lv_indev_active().
+        target_sources(${test_name} PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/pages/ui_global_lfo_page.cpp
+            ${WAVEX_CHROME_SOURCES}
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/styles/ui_theme.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/ui_controls.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/ui_value_tile.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/multi_touch_input.cpp
+            ${GLOBAL_LFO_PAGE_FONTS})
+        target_include_directories(${test_name} PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui
+            ${CMAKE_CURRENT_SOURCE_DIR}/stubs
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/include)
+    endif()
+
+    if(test_name STREQUAL "settings_page_test")
+        file(GLOB SETTINGS_PAGE_FONTS
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/fonts/wavex_mono_*.c)
+        # cardCreate/cardSetFocus/capsLabelCreate/toggleCreate/segmentedCreate/
+        # stepperCreate/hintCreate (ui_controls.cpp): the two-column row-card
+        # grid, its section headers and its hint line are built from these.
+        # WAVEX_CHROME_SOURCES (ui_navigator.cpp) for UINavigator::instance()
+        # (Back / refreshSoftkeys()), which the base engine's softkeys and
+        # Edit/Done toggle call directly.
+        target_sources(${test_name} PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/ui_settings_page.cpp
+            ${WAVEX_CHROME_SOURCES}
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/current_track.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/ui_status_strip.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/styles/ui_theme.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/ui_controls.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/multi_touch_input.cpp
+            ${SETTINGS_PAGE_FONTS})
+        target_include_directories(${test_name} PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui
+            ${CMAKE_CURRENT_SOURCE_DIR}/stubs
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/include)
+    endif()
+
+    if(test_name STREQUAL "pad_map_page_test")
+        file(GLOB PAD_MAP_PAGE_FONTS
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/fonts/wavex_mono_*.c)
+        # cardCreate/capsLabelCreate/stepperCreate/hintCreate (ui_controls.cpp),
+        # valueTileCreate (ui_value_tile.cpp) for the Key Map zoneVals row, and
+        # nameSheetOpen (ui_name_sheet.cpp) for the shared naming sheet the
+        # Rename/Save-copy/New-kit/New-keys flows open. multi_touch_input.cpp
+        # provides the host indev the value tiles' drag handlers read via
+        # lv_indev_active().
+        target_sources(${test_name} PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/pages/ui_pad_map_page.cpp
+            ${WAVEX_CHROME_SOURCES}
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/current_track.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/styles/ui_theme.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/ui_controls.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/ui_value_tile.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/ui_name_sheet.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/multi_touch_input.cpp
+            ${PAD_MAP_PAGE_FONTS})
+        target_include_directories(${test_name} PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui
             ${CMAKE_CURRENT_SOURCE_DIR}/stubs
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/include)
     endif()

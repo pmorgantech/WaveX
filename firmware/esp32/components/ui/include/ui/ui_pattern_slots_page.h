@@ -1,5 +1,6 @@
 #pragma once
 #include "spi_protocol/protocol.h"
+#include "ui_name_sheet.h"
 #include "ui_page.h"
 namespace wavex_ui {
 class UIPatternSlotsPage : public UIPage {
@@ -16,16 +17,18 @@ class UIPatternSlotsPage : public UIPage {
 
    private:
     static void tick(lv_timer_t*);
-    static void keyboardEvent(lv_event_t*);
-    static void inputEvent(lv_event_t*);
+    static void fieldEvent(lv_event_t*);
     void service();
     void read();
     void render();
     void move(int);
     void send(uint8_t);
     bool ready() const;
-    lv_obj_t *input_ = nullptr, *keyboard_ = nullptr, *hint_ = nullptr, *last_ = nullptr;
+    void openNameSheet();
+    lv_obj_t *field_ = nullptr, *hint_ = nullptr, *last_ = nullptr;
     lv_timer_t* timer_ = nullptr;
+    NameSheet sheet_;
+    char field_text_[24]{};
     WaveX::Protocol::SeqSlotStatusMessage status_;
     uint32_t read_id_ = 0, seen_id_ = 0, pending_id_ = 0, requested_at_ = 0, received_at_ = 0,
              pending_at_ = 0;

@@ -56,12 +56,24 @@ typedef struct {
     BrowserInbox* inbox;  // RX writes only this queue; remaining fields are UI-owned.
     lv_obj_t* container;
     lv_obj_t* list;
-    lv_obj_t* path_label;
+    // Breadcrumb row (44 px, above the list): path segment chips + separators
+    // in `breadcrumb_chips` (rebuilt only when the directory changes) and a
+    // persistent "n / total" / "No SD card" counter in `breadcrumb_counter`
+    // (compare-before-set on every full rebuild AND every selection-only move,
+    // since the position within the listing changes without the path doing so).
+    lv_obj_t* breadcrumb;
+    lv_obj_t* breadcrumb_chips;
+    lv_obj_t* breadcrumb_counter;
     wavex_file_entry_t* entries;
     uint32_t entry_count;
     bool storage_mounted;   // last state reported by MSG_STORAGE_STATUS
     lv_obj_t* loading_row;  // pagination spinner row, or NULL
     uint32_t selected_index;
+    // The entry index whose row is currently drawn as selected (UINT32_MAX
+    // before the first draw). A selection-only move restyles just this row
+    // and the new one - see update_visual_selection() - rather than every
+    // visible row, so a partial move stays a bounded two-object repaint.
+    uint32_t styled_selected_index;
     char current_path[96];
     wavex_file_browser_config_t config;
     wavex_file_selected_cb_t file_selected_cb;

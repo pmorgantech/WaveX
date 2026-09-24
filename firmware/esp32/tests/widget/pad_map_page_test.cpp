@@ -1,0 +1,315 @@
+#include <gtest/gtest.h>
+
+#include "inter_mcu.h"
+#include "ui/current_track.h"
+#include "ui/ui_navigator.h"
+#include "ui/ui_pad_map_page.h"
+#include "ui_theme.h"
+
+#include <array>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+// File scope, not just the anonymous namespace below: the inter_mcu_* stub
+// definitions after it closes need these names unqualified too.
+using namespace WaveX::Protocol;
+
+namespace wavex_ui {
+void statusStripCreate(lv_obj_t*) {}
+}  // namespace wavex_ui
+
+namespace {
+
+uint16_t pixels[1280 * 720];
+uint32_t g_tick = 0, g_flushes = 0;
+bool g_alive = true;
+
+InstZoneSyncMessage g_pad_map;
+InstKeyMapSyncMessage g_key_map;
+std::vector<SampleMetadata> g_samples;
+uint16_t g_sample_first = 0;
+
+uint32_t Tick() {
+    return g_tick;
+}
+void Flush(lv_display_t* d, const lv_area_t*, uint8_t*) {
+    ++g_flushes;
+    lv_display_flush_ready(d);
+}
+class EmptyPage : public wavex_ui::UIPage {
+   public:
+    const char* name() const override { return "Test root"; }
+    void onEnter(lv_obj_t* parent) override { root_ = lv_obj_create(parent); }
+    void onExit() override {
+        lv_obj_delete(root_);
+        root_ = nullptr;
+    }
+};
+
+class PadMapPageTest : public ::testing::Test {
+   protected:
+    void SetUp() override {
+        static bool initialized = false;
+        if (!initialized) {
+            lv_init();
+            lv_tick_set_cb(Tick);
+            auto* display = lv_display_create(1280, 720);
+            lv_display_set_buffers(
+                display, pixels, nullptr, sizeof(pixels), LV_DISPLAY_RENDER_MODE_DIRECT);
+            lv_display_set_flush_cb(display, Flush);
+            wavex_ui::UINavigator::instance().push(std::make_shared<EmptyPage>());
+            initialized = true;
+        }
+        g_alive = true;
+        g_pad_map = {};
+        g_pad_map.loaded = 1;
+        g_pad_map.editable = 1;
+        g_key_map = {};
+        g_key_map.loaded = 1;
+        g_key_map.revision = 1;
+        g_samples = {{}};
+        g_samples[0].sample_id = 1;
+        std::snprintf(g_samples[0].name, sizeof(g_samples[0].name), "kick.wav");
+        g_sample_first = 0;
+        wavex_ui::setCurrentTrack(0);
+    }
+    void TearDown() override {
+        if (pushed_)
+            Pop();
+        page_.reset();
+    }
+    void Push(bool keyboard) {
+        page_ = keyboard ? wavex_ui::createKeyMapPage() : wavex_ui::createPadMapPage();
+        wavex_ui::UINavigator::instance().push(page_);
+        pushed_ = true;
+    }
+    void Pop() {
+        wavex_ui::UINavigator::instance().pop();
+        pushed_ = false;
+    }
+    void Advance(int count = 20) {
+        for (int i = 0; i < count; ++i) {
+            g_tick += 50;
+            lv_timer_handler();
+            lv_refr_now(nullptr);
+        }
+    }
+    bool Command(const char* command) {
+        char out[256];
+        return page_->consoleCommand(command, out, sizeof(out));
+    }
+    std::string State() {
+        char out[1024] = {};
+        page_->consoleState(out, sizeof(out), 0);
+        return out;
+    }
+    int FieldInt(const std::string& state, const char* key) {
+        const auto pos = state.find(std::string(" ") + key + "=");
+        if (pos == std::string::npos)
+            return -1;
+        return std::atoi(state.c_str() + pos + std::strlen(key) + 2);
+    }
+    std::shared_ptr<wavex_ui::UIPage> page_;
+    bool pushed_ = false;
+};
+
+}  // namespace
+
+bool inter_mcu_backend_link_alive() {
+    return g_alive;
+}
+esp_err_t inter_mcu_send_instrument_edit(const InstOpMessage& r) {
+    switch (r.op) {
+        case INST_OP_GET_PAD_MAP:
+            g_pad_map.request_id = r.request_id;
+            g_pad_map.track = r.slot;
+            break;
+        case INST_OP_SET_PAD_SAMPLE:
+            g_pad_map.pads[r.pad_index].sample_id = r.pad_sample_id;
+            g_pad_map.pads[r.pad_index].choke_group = r.pad_choke;
+            g_pad_map.completed_request_id = r.request_id;
+            g_pad_map.request_id = r.request_id;
+            g_pad_map.error = INST_ERROR_NONE;
+            break;
+        case INST_OP_NEW:
+        case INST_OP_NEW_KEYBOARD:
+        case INST_OP_SAVE:
+        case INST_OP_SET_NAME:
+            g_pad_map.loaded = 1;
+            g_pad_map.editable = 1;
+            std::snprintf(g_pad_map.name, sizeof(g_pad_map.name), "%.23s", r.path);
+            g_pad_map.completed_request_id = r.request_id;
+            g_pad_map.request_id = r.request_id;
+            g_pad_map.error = INST_ERROR_NONE;
+            break;
+        default:
+            break;
+    }
+    return ESP_OK;
+}
+bool inter_mcu_get_instrument_map(InstZoneSyncMessage* out) {
+    if (!g_pad_map.request_id)
+        return false;
+    *out = g_pad_map;
+    return true;
+}
+esp_err_t inter_mcu_send_key_map(const InstKeyMapOpMessage& r) {
+    if (r.op == KEY_MAP_GET) {
+        g_key_map.request_id = r.request_id;
+        g_key_map.track = r.track;
+    } else {
+        g_key_map.zones[r.zone] = r.value;
+        g_key_map.completed_request_id = r.request_id;
+        g_key_map.request_id = r.request_id;
+        g_key_map.error = INST_ERROR_NONE;
+    }
+    return ESP_OK;
+}
+bool inter_mcu_get_key_map(InstKeyMapSyncMessage* out) {
+    if (!g_key_map.request_id)
+        return false;
+    *out = g_key_map;
+    return true;
+}
+bool inter_mcu_get_sample_meta(uint16_t id, SampleMetadata* out) {
+    for (const auto& s: g_samples)
+        if (s.sample_id == id) {
+            *out = s;
+            return true;
+        }
+    return false;
+}
+size_t inter_mcu_get_sample_meta_page(SampleMetadata* out,
+                                      size_t max,
+                                      uint16_t* total,
+                                      uint16_t* first) {
+    *total = static_cast<uint16_t>(g_samples.size());
+    *first = g_sample_first;
+    size_t n = 0;
+    for (size_t i = g_sample_first; i < g_samples.size() && n < max; ++i, ++n)
+        out[n] = g_samples[i];
+    return n;
+}
+esp_err_t inter_mcu_request_sample_meta_page(uint16_t first, uint8_t) {
+    g_sample_first = first;
+    return ESP_OK;
+}
+esp_err_t inter_mcu_request_sample_meta(uint16_t) {
+    return ESP_OK;
+}
+esp_err_t inter_mcu_send_note_on_track(uint8_t, uint8_t, uint8_t) {
+    return ESP_OK;
+}
+esp_err_t inter_mcu_send_note_off_track(uint8_t, uint8_t) {
+    return ESP_OK;
+}
+namespace wavex_ui {
+std::shared_ptr<UIPage> createPadSoundPage(uint8_t) {
+    return nullptr;  // never pressed in this test; only the symbol must link
+}
+}  // namespace wavex_ui
+
+namespace {
+
+// New layout: 16 pad cards + the 420 px inspector + the hint line, direct
+// children of root() in that order (cardCreate-based cards are plain
+// lv_obj_t so a class-based Collect() cannot tell them apart from the
+// inspector panel itself).
+TEST_F(PadMapPageTest, LayoutHasSixteenPadCardsInspectorAndSelectionFillsTheCard) {
+    Push(false);
+    Advance();
+    ASSERT_EQ(lv_obj_get_child_count(page_->root()), 18u);
+    lv_obj_t* pad0 = lv_obj_get_child(page_->root(), 0);
+    lv_obj_t* pad2 = lv_obj_get_child(page_->root(), 2);
+    lv_obj_t* inspector = lv_obj_get_child(page_->root(), 16);
+    lv_area_t box;
+    lv_obj_get_coords(inspector, &box);
+    EXPECT_EQ(lv_area_get_width(&box), 420);
+
+    EXPECT_TRUE(lv_color_eq(lv_obj_get_style_bg_color(pad0, LV_PART_MAIN), UI_COLOR_ACCENT));
+    EXPECT_FALSE(lv_color_eq(lv_obj_get_style_bg_color(pad2, LV_PART_MAIN), UI_COLOR_ACCENT));
+    EXPECT_EQ(FieldInt(State(), "kitpad"), 1);
+
+    ASSERT_TRUE(Command("PAD 3"));
+    Advance();
+    EXPECT_EQ(FieldInt(State(), "kitpad"), 3);
+    EXPECT_FALSE(lv_color_eq(lv_obj_get_style_bg_color(pad0, LV_PART_MAIN), UI_COLOR_ACCENT));
+    EXPECT_TRUE(lv_color_eq(lv_obj_get_style_bg_color(pad2, LV_PART_MAIN), UI_COLOR_ACCENT));
+}
+
+TEST_F(PadMapPageTest, AssignAndChokeStepperUpdateTheSelectedPad) {
+    Push(false);
+    Advance();
+    ASSERT_TRUE(Command("PAD 1"));
+    Advance();
+    EXPECT_TRUE(page_->getSoftkeys()[1].enabled);
+    page_->getSoftkeys()[1].onPress();  // Assign -> opens the sample picker
+    Advance();
+    ASSERT_TRUE(Command("CHOOSE 1"));
+    Advance();
+    EXPECT_EQ(FieldInt(State(), "kitsample"), 1);
+    EXPECT_EQ(FieldInt(State(), "kitchoke"), 0);
+
+    page_->getSoftkeys()[3].onPress();  // Choke +
+    Advance();
+    EXPECT_EQ(FieldInt(State(), "kitchoke"), 1);
+}
+
+TEST_F(PadMapPageTest, UnchangedSnapshotsDoNotRedrawAndExitDeletesTimer) {
+    Push(false);
+    Advance(40);
+    g_flushes = 0;
+    Advance(20);
+    EXPECT_EQ(g_flushes, 0u);
+    Pop();
+    g_pad_map.request_id = 0;
+    Advance(20);
+    EXPECT_EQ(g_pad_map.request_id, 0u);
+}
+
+// Key Map: 8 zone-row cards + the ZONE MAP panel + the two ZONES header
+// labels + the 5 value tiles + the hint line = 17 direct children.
+TEST_F(PadMapPageTest, KeyMapLayoutHasEightZoneRowsAndPages) {
+    Push(true);
+    Advance();
+    ASSERT_EQ(lv_obj_get_child_count(page_->root()), 17u);
+    EXPECT_EQ(FieldInt(State(), "keyzone"), 1);
+    EXPECT_EQ(FieldInt(State(), "keyfirst"), 1);
+
+    ASSERT_TRUE(Command("ZONE 9"));
+    Advance();
+    EXPECT_EQ(FieldInt(State(), "keyzone"), 9);
+    EXPECT_EQ(FieldInt(State(), "keyfirst"), 9);
+}
+
+// Field edits (KEYLO/Apply) move the zone-map rectangle and the value tiles
+// in place - the child count must not change, proving no clean+rebuild.
+TEST_F(PadMapPageTest, KeyMapFieldEditsStayDirtyUntilAppliedWithoutRebuilding) {
+    Push(true);
+    Advance();
+    const auto before = lv_obj_get_child_count(page_->root());
+
+    page_->getSoftkeys()[1].onPress();  // Assign -> opens the sample picker
+    Advance();
+    ASSERT_TRUE(Command("CHOOSE 1"));
+    Advance();
+    EXPECT_EQ(FieldInt(State(), "keysample"), 1);
+    EXPECT_EQ(FieldInt(State(), "keydirty"), 0);
+
+    ASSERT_TRUE(Command("KEYLO 20"));
+    Advance();
+    EXPECT_EQ(FieldInt(State(), "keydirty"), 1);
+    EXPECT_EQ(FieldInt(State(), "keylo"), 20);
+    EXPECT_EQ(lv_obj_get_child_count(page_->root()), before);
+
+    page_->getSoftkeys()[2].onPress();  // Apply
+    Advance();
+    EXPECT_EQ(FieldInt(State(), "keydirty"), 0);
+    EXPECT_EQ(FieldInt(State(), "keylo"), 20);
+    EXPECT_EQ(lv_obj_get_child_count(page_->root()), before);
+}
+
+}  // namespace

@@ -5,6 +5,7 @@
 
 #include "../components/envelope_panel.h"
 #include "../components/file_browser.h"
+#include "../components/ui_controls.h"
 #include "comm/i_comm_interface.h"
 #include "comm/value_queue.h"
 #include "freertos/FreeRTOS.h"
@@ -154,6 +155,7 @@ class UISampleBrowser : public UIPage {
     bool consoleCommand(const char* args, char* reply, size_t cap) override;
     void onExit() override;
     void onInput(const InputEvent& evt) override;
+    void onTrackChanged() override;
     std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override;
     std::array<Softkey, NUM_SOFTKEYS> getShiftedSoftkeys() override;
 
@@ -164,10 +166,13 @@ class UISampleBrowser : public UIPage {
     void changeTagFilter(uint8_t tag);
     bool tag_loading_ = false;
     lv_obj_t* tag_filter_label_ = nullptr;
-    lv_obj_t* browser_container_ = nullptr;
-    lv_obj_t* info_panel_ = nullptr;
-    lv_obj_t* status_label_ = nullptr;
-    lv_obj_t* metadata_label_ = nullptr;
+    lv_obj_t* browser_container_ =
+        nullptr;  // left card (radius UI_RADIUS_PANEL): file_browser_'s breadcrumb + list
+    lv_obj_t* info_panel_ = nullptr;  // right column, top card: name/waveform/Format-Length-Size
+    lv_obj_t* hint_ =
+        nullptr;  // one hint line above the softkeys (ui_controls.h); the former status_label_
+    lv_obj_t* metadata_label_ =
+        nullptr;  // directory info / instrument probe text (grid hidden while shown)
 
     // File browser component (C-style, but we wrap it)
     wavex_file_browser_t* file_browser_ = nullptr;
@@ -178,11 +183,36 @@ class UISampleBrowser : public UIPage {
     SampleBrowserState& persistent_state_;
     const bool instruments_;
 
-    // Detail panel (design 1b).
-    lv_obj_t* listing_label_ = nullptr;  // "1-20 of 63 - name ^"
-    lv_obj_t* card_label_ = nullptr;     // "SD 12.4 GB free" / card state
+    // Detail panel (design 2d).
     lv_obj_t* detail_name_ = nullptr;
+    // Format/Length/Size grid (UI_FONT_SMALL labels dim, mono values) - shown
+    // for a plain file; hidden as one unit (in favour of metadata_label_) for
+    // a directory or an instrument, whose fields don't fit three fixed rows.
+    lv_obj_t* grid_container_ = nullptr;
+    lv_obj_t* format_value_ = nullptr;
+    lv_obj_t* length_value_ = nullptr;
+    lv_obj_t* size_value_ = nullptr;
+    /// Shows the grid and hides metadata_label_, or the reverse. Compares
+    /// against the current LV_OBJ_FLAG_HIDDEN state first, so a selection
+    /// that stays in the same mode (file -> file, directory -> directory)
+    /// touches neither widget.
+    void showDetailGrid(bool show);
+    // Retired in v2: the mock's right column has no progress bar, and the
+    // hint line already shows elapsed/total while auditioning. Left
+    // declared-but-never-created (nullptr) rather than deleted outright, so
+    // the existing null-guarded consumer in applySampleStatus() needs no
+    // change; the position/percentage tracking behind it is unaffected.
     lv_obj_t* play_bar_ = nullptr;
+
+    // LOAD TO card: caps label + stepper ("Track N") + warning line. Accent
+    // border (cardSetFocus) while awaiting_track_ is set.
+    lv_obj_t* load_card_ = nullptr;
+    wavex_ui::Stepper load_stepper_;
+    lv_obj_t* load_warning_ = nullptr;
+    /// Redraws the LOAD TO card's stepper value and warning line from
+    /// awaiting_track_/target_track_ (or the current Track when not
+    /// awaiting) and the Track binding the page already inspects.
+    void refreshLoadCard();
 
     // Waveform preview of the LOADED sample (roadmap 1.5.3).
     //
@@ -216,7 +246,9 @@ class UISampleBrowser : public UIPage {
     uint16_t resolved_sample_id_ = 0;
     uint32_t resolve_retry_at_ms_ = 0;
 
-    void refreshStatusStrip();
+    // v2: the breadcrumb's "n / total" / "No SD card" counter (file_browser.h)
+    // now owns what refreshStatusStrip() used to draw as a separate strip
+    // above the list; there is nothing left for this page to poll here.
 
     bool is_playing_ = false;
     bool is_initialized_ = false;    // true once the file browser is fully set up

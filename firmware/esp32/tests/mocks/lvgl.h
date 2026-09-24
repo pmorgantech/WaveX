@@ -39,11 +39,30 @@ extern const lv_font_t lv_font_montserrat_36;
 #define LV_ALIGN_TOP_RIGHT 2
 #define LV_ALIGN_RIGHT_MID 3
 #define LV_ALIGN_LEFT_MID 4
+#define LV_ALIGN_CENTER 9
 #define LV_OBJ_FLAG_SCROLLABLE 1
 #define LV_PART_INDICATOR 1
 #define LV_PART_MAIN 0
 #define LV_EVENT_CLICKED 0
 #define LV_EVENT_SHORT_CLICKED 1
+
+// Added for the WaveX UI v2 Browse relayout: the left-edge accent bar
+// (border_side), the mono format/duration columns (text_align, fixed
+// width) and the breadcrumb row (flex). Real signatures/values, no-op
+// bodies - this stub has no draw pipeline, so there is nothing for them to
+// do; they only need to exist so file_browser.cpp links against the mock.
+typedef int lv_border_side_t;
+#define LV_BORDER_SIDE_NONE 0x00
+#define LV_BORDER_SIDE_LEFT 0x04
+typedef int lv_text_align_t;
+#define LV_TEXT_ALIGN_RIGHT 3
+typedef int lv_flex_flow_t;
+#define LV_FLEX_FLOW_ROW 0x00
+#define LV_FLEX_FLOW_COLUMN 0x01
+typedef int lv_flex_align_t;
+#define LV_FLEX_ALIGN_START 0
+#define LV_FLEX_ALIGN_CENTER 2
+#define LV_SIZE_CONTENT 0x7FFFFFFF
 
 // LVGL functions (implemented in test file)
 lv_obj_t* lv_obj_create(lv_obj_t* parent);
@@ -88,6 +107,73 @@ void lv_obj_set_user_data(lv_obj_t* obj, void* user_data);
 void* lv_obj_get_user_data(lv_obj_t* obj);
 bool lv_obj_is_valid(lv_obj_t* obj);
 void lv_async_call(void (*cb)(void*), void* user_data);
+
+// Added for the WaveX UI v2 Browse relayout (see constants block above).
+// `inline` (not a plain declaration): this stub has no .c/.cpp body for
+// these, unlike the functions above (defined once in ui_mocks.cpp) - an
+// inline empty body here is both the declaration and the definition, so
+// nothing else needs to change to link file_browser.cpp against it.
+inline char* lv_label_get_text(const lv_obj_t* obj) {
+    (void)obj;
+    return const_cast<char*>("");
+}
+inline void lv_obj_set_style_border_side(lv_obj_t* obj,
+                                         lv_border_side_t side,
+                                         lv_style_selector_t selector) {
+    (void)obj;
+    (void)side;
+    (void)selector;
+}
+inline void lv_obj_set_style_text_align(lv_obj_t* obj,
+                                        lv_text_align_t align,
+                                        lv_style_selector_t selector) {
+    (void)obj;
+    (void)align;
+    (void)selector;
+}
+inline void lv_obj_set_width(lv_obj_t* obj, int32_t w) {
+    (void)obj;
+    (void)w;
+}
+inline void lv_obj_set_flex_flow(lv_obj_t* obj, lv_flex_flow_t flow) {
+    (void)obj;
+    (void)flow;
+}
+inline void lv_obj_set_flex_grow(lv_obj_t* obj, uint8_t grow) {
+    (void)obj;
+    (void)grow;
+}
+inline void lv_obj_set_flex_align(lv_obj_t* obj,
+                                  lv_flex_align_t main_place,
+                                  lv_flex_align_t cross_place,
+                                  lv_flex_align_t track_cross_place) {
+    (void)obj;
+    (void)main_place;
+    (void)cross_place;
+    (void)track_cross_place;
+}
+inline void lv_obj_set_style_pad_row(lv_obj_t* obj, int32_t value, lv_style_selector_t selector) {
+    (void)obj;
+    (void)value;
+    (void)selector;
+}
+inline void lv_obj_set_style_pad_column(lv_obj_t* obj,
+                                        int32_t value,
+                                        lv_style_selector_t selector) {
+    (void)obj;
+    (void)value;
+    (void)selector;
+}
+
+// The mono role fonts used by the row's format/duration columns. Declared
+// (not just extern-referenced) here because this stub build never links the
+// real generated wavex_mono_*.c tables - only the widget-test suite (real
+// vendored LVGL) does. A plain global would violate ODR across every TU that
+// includes this header; `inline` (C++17) makes the linker fold the
+// duplicates, same as lv_font_montserrat_18/22/26/36 do via a single
+// ui_mocks.cpp definition, but self-contained here since these two are new.
+inline const lv_font_t wavex_mono_14 = {};
+inline const lv_font_t wavex_mono_18 = {};
 
 #ifdef __cplusplus
 }

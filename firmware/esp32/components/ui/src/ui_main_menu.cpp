@@ -9,17 +9,21 @@
 #include "ui/current_track.h"
 #include "ui/display_manager.h"
 #include "ui/ui_api.h"
+#include "ui/ui_bank_page.h"
 #include "ui/ui_cv_cal_page.h"
 #include "ui/ui_diagnostics_page.h"
 #include "ui/ui_global_lfo_page.h"
 #include "ui/ui_instrument_page.h"
+#include "ui/ui_pattern_slots_page.h"
 #include "ui/ui_play_page.h"
 #include "ui/ui_pot_cal_page.h"
+#include "ui/ui_project_files_page.h"
 #include "ui/ui_sample_browser.h"
 #include "ui/ui_sample_edit_page.h"
 #include "ui/ui_sample_manager_page.h"
 #include "ui/ui_sample_record_page.h"
 #include "ui/ui_settings_page.h"
+#include "ui/ui_song_page.h"
 #include "ui/ui_system_info_page.h"
 #include "ui/ui_tab_host_page.h"
 
@@ -46,10 +50,54 @@ std::string formatPercent(int v) {
     return std::string(buf);
 }
 
+// The root menu gets four fast-path softkeys (Project files / Patterns /
+// Songs / Bank) beside Open, so a common destination is one press instead of
+// two through its group. These belong to the root page only - a page pushed
+// from a card keeps UIMenuPage's own Back/Select row, not this one.
+class RootMenuPage : public UIMenuPage {
+   public:
+    using UIMenuPage::UIMenuPage;
+
+    std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override {
+        std::array<Softkey, NUM_SOFTKEYS> keys{};
+        // Slot 0 stays empty: the root has nothing to pop to.
+        keys[1] = {"Open", [this]() { activateSelection(); }};
+        keys[1].role = SoftkeyRole::Primary;
+        keys[2] = {"Project files",
+                   []() { UINavigator::instance().push(createProjectFilesPage()); }};
+        keys[3] = {"Patterns", []() { UINavigator::instance().push(createPatternSlotsPage()); }};
+        keys[4] = {"Songs", []() { UINavigator::instance().push(createSongPage()); }};
+        keys[5] = {"Bank", []() { UINavigator::instance().push(createBankPage()); }};
+        return keys;
+    }
+};
+
+// The corner hint is only honest for a group that really has a panel jump
+// key (root_group.h documents which do); Sequencer and Diagnostics are menu-
+// and-softkey-only, so they get an empty corner rather than an invented key.
+const char* jumpKeyHint(RootGroup group) {
+    switch (group) {
+        case RootGroup::Sample:
+            return panelKeyName(PanelKey::JumpSample);
+        case RootGroup::Play:
+            return panelKeyName(PanelKey::JumpPlay);
+        case RootGroup::Instrument:
+            return panelKeyName(PanelKey::JumpInstrument);
+        case RootGroup::Track:
+            return panelKeyName(PanelKey::JumpTrack);
+        case RootGroup::Mixer:
+            return panelKeyName(PanelKey::JumpMixer);
+        case RootGroup::Settings:
+            return panelKeyName(PanelKey::JumpSettings);
+        default:
+            return "";
+    }
+}
+
 }  // namespace
 
 std::shared_ptr<UIPage> createMainMenu() {
-    auto menu = std::make_shared<UIMenuPage>("Main Menu");
+    auto menu = std::make_shared<RootMenuPage>("Main Menu");
 
     // Each item is a jump to its root group - the same call the panel's jump
     // keys make (panel-controls.md §4.3), so a menu selection and a key press
@@ -64,17 +112,19 @@ std::shared_ptr<UIPage> createMainMenu() {
     // Context reads the shared backend snapshots; no page-local mirror.
     // Separator is ASCII "/" and not a middle dot: LVGL's built-in Montserrat
     // tables cover printable ASCII, so U+00B7 renders as a box on the panel.
+    // Order matches the v2 design's 4x2 grid (numbered 01..08, reading
+    // order), not the RootGroup enum.
     static const struct {
         const char* label;
         const char* purpose;
         RootGroup group;
     } kItems[] = {
-        {"Sample", "Manage / Browse / Edit / Record", RootGroup::Sample},
         {"Project", "Tracks / Instruments / MIDI", RootGroup::Track},
         {"Mixer", "Level / Pan / Mute / Solo / Master", RootGroup::Mixer},
         {"Instrument", "Sample / Env / Amp / Filter / Mod", RootGroup::Instrument},
         {"Play", "Pads / Keys", RootGroup::Play},
         {"Sequencer", "Steps / Tempo / Swing", RootGroup::Sequencer},
+        {"Sample", "Manage / Browse / Edit / Record", RootGroup::Sample},
         {"Settings", "Display / Storage / MIDI / System / Calibrate", RootGroup::Settings},
         {"Diagnostics",
          "ESP32 / Daisy / Audio / Link / Storage / MIDI / Panel",
@@ -138,7 +188,8 @@ std::shared_ptr<UIPage> createMainMenu() {
             ok = []() { return inter_mcu_backend_link_alive(); };
         }
 
-        menu->addItem(item.label, item.purpose, std::move(context), std::move(ok), open);
+        menu->addItem(
+            item.label, item.purpose, std::move(context), std::move(ok), open, jumpKeyHint(group));
     }
 
     return menu;

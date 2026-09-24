@@ -7,6 +7,7 @@
 
 #include "../components/envelope_cache.h"
 #include "../components/envelope_panel.h"
+#include "../components/ui_controls.h"
 #include "../components/waveform_view.h"
 #include "../styles/ui_theme.h"
 #include "comm/i_comm_interface.h"
@@ -18,7 +19,6 @@
 #include "ui/sample_load_failure.h"
 #include "ui/ui_api.h"
 #include "ui/ui_busy_overlay.h"
-#include "ui/ui_palette.h"
 
 #include "wav/resident_sample_policy.hpp"
 #include <algorithm>
@@ -28,40 +28,35 @@ static const char* TAG = "UI_SAMPLE_BROWSER";
 namespace wavex_ui {
 
 namespace {
-// Design 1b, page-relative (the content area already starts below the header).
-constexpr int kMargin = 12;
-constexpr int kStatusY = 12;
-constexpr int kListY = 46;
-constexpr int kListW = 770;
-constexpr int kListH = 487;
-constexpr int kDetailX = 794;
-constexpr int kDetailY = 12;
-constexpr int kDetailW = 474;
-constexpr int kDetailH = 521;
-
-// Local names for the shared palette (ui/ui_palette.h). These were
-// hand-copied literals that had already drifted from it and from each
-// other - three different "border" greys existed across five files - so a
-// theme switch reached only the surfaces that happened to be in sync.
-constexpr uint32_t kColBg = palette::kColBg;
-constexpr uint32_t kColPanel = palette::kColCard;
-constexpr uint32_t kColBorder = palette::kColBorder;
-constexpr uint32_t kColDim = palette::kColDim;
-constexpr uint32_t kColGreen = palette::kColGreen;
+// WaveX UI v2, design 2d - page-relative (the content area already starts
+// below the header). Content is UI_CONTENT_WIDTH x UI_CONTENT_HEIGHT
+// (1280x637); left is the file list card, right is a fixed 440px column
+// (detail card over the LOAD TO card).
+constexpr int kListX = UI_PAGE_PAD;
+constexpr int kListY = UI_PAGE_PAD;
+constexpr int kRightW = 440;
+constexpr int kListW = UI_CONTENT_WIDTH - 2 * UI_PAGE_PAD - UI_GUTTER_WIDE - kRightW;
+constexpr int kListH = UI_CONTENT_HEIGHT - 2 * UI_PAGE_PAD;
+constexpr int kDetailX = kListX + kListW + UI_GUTTER_WIDE;
+constexpr int kDetailY = UI_PAGE_PAD;
+constexpr int kDetailW = kRightW;
+constexpr int kLoadH = 170;  // LOAD TO card: caps label + stepper row + warning line
+constexpr int kDetailH = kListH - kLoadH - UI_GUTTER_WIDE;
+constexpr int kLoadY = kDetailY + kDetailH + UI_GUTTER_WIDE;
 
 // One line of UI_FONT_TITLE. The headline is clipped to this so it cannot
 // wrap into the waveform panel.
 constexpr int kHeadlineH = 32;
-// Status line above the play bar: two lines of UI_FONT_SMALL.
-constexpr int kDetailStatusY = 444;
-constexpr int kDetailStatusH = 44;
 
-// Waveform preview, in the gap the design leaves between the filename headline
-// and the metadata rows.
+// Instrument Browser's tag-filter caption, in the gap between the headline
+// and the waveform (blank for the plain Sample Browser).
+constexpr int kFilterY = kHeadlineH + 16;
+
+// Waveform preview, below the tag-filter gap.
 constexpr int kWaveX = 16;
-constexpr int kWaveY = 58;
+constexpr int kWaveY = kFilterY + 30;
 constexpr int kWaveW = kDetailW - 32;
-constexpr int kWaveH = 150;
+constexpr int kWaveH = 190;
 // Inside the panel's 1 px border. The view is built at this size in pixels
 // so it knows its column count - one per pixel - and asks for exactly that.
 constexpr int kWaveInnerW = kWaveW - 2;
@@ -69,6 +64,20 @@ constexpr int kWaveInnerH = kWaveH - 2;
 
 constexpr uint32_t kWaveTimeoutMs = 3000;
 constexpr uint8_t kWaveMaxRetries = 2;
+
+// Format/Length/Size grid: dim UI_FONT_SMALL labels, mono UI_FONT_SMALL
+// values, one row each. metadata_label_ (directory info, instrument probe
+// results) occupies the same area and is shown instead when the grid does
+// not apply - see updateMetadata()/processDeferredUpdates_().
+constexpr int kGridY = kWaveY + kWaveH + 18;
+constexpr int kGridLabelW = 84;
+constexpr int kGridRowH = 28;
+
+// LOAD TO card interior: caps label + stepper share one row, the warning
+// line sits below it.
+constexpr int kLoadRowY = 20;
+constexpr int kLoadStepperW = 220;
+constexpr int kLoadWarnY = kLoadRowY + UI_CONTROL_HEIGHT + 12;
 
 bool isInstrumentFile(const char* name) {
     return WaveX::Protocol::IsInstrumentFileName(name);
@@ -118,42 +127,19 @@ void UISampleBrowser::onEnter(lv_obj_t* parent) {
     lv_obj_set_style_pad_all(root_, 0, LV_PART_MAIN);
     lv_obj_remove_flag(root_, LV_OBJ_FLAG_SCROLLABLE);
 
-    // Status strip above the list: position in the listing on the left, card
-    // state on the right. Both were previously buried in the info panel.
-    listing_label_ = lv_label_create(root_);
-    lv_obj_set_style_text_font(listing_label_, UI_FONT_SMALL, LV_PART_MAIN);
-    lv_obj_set_style_text_color(listing_label_, lv_color_hex(kColDim), LV_PART_MAIN);
-    lv_label_set_text(listing_label_, "");
-    lv_obj_set_pos(listing_label_, kMargin, kStatusY);
+    // Left card (radius UI_RADIUS_PANEL): file_browser_ draws its own
+    // breadcrumb (path chips + "n / total" counter) and list inside it - see
+    // file_browser.cpp. This page only sizes and places the card.
+    browser_container_ = cardCreate(root_, kListX, kListY, kListW, kListH);
 
-    card_label_ = lv_label_create(root_);
-    lv_obj_set_style_text_font(card_label_, UI_FONT_SMALL, LV_PART_MAIN);
-    lv_obj_set_style_text_color(card_label_, lv_color_hex(kColDim), LV_PART_MAIN);
-    lv_label_set_text(card_label_, "");
-    lv_obj_set_pos(card_label_, 600, kStatusY);
-
-    // File list, 770x487 (design 1b).
-    browser_container_ = lv_obj_create(root_);
-    lv_obj_set_size(browser_container_, kListW, kListH);
-    lv_obj_set_pos(browser_container_, kMargin, kListY);
-    lv_obj_set_style_bg_color(browser_container_, lv_color_hex(kColPanel), LV_PART_MAIN);
-    lv_obj_set_style_border_width(browser_container_, 1, LV_PART_MAIN);
-    lv_obj_set_style_border_color(browser_container_, lv_color_hex(kColBorder), LV_PART_MAIN);
-    lv_obj_set_style_pad_all(browser_container_, 0, LV_PART_MAIN);
-
-    // Detail panel, 474x521.
-    info_panel_ = lv_obj_create(root_);
-    lv_obj_set_size(info_panel_, kDetailW, kDetailH);
-    lv_obj_set_pos(info_panel_, kDetailX, kDetailY);
-    lv_obj_set_style_bg_color(info_panel_, lv_color_hex(kColPanel), LV_PART_MAIN);
-    lv_obj_set_style_border_width(info_panel_, 1, LV_PART_MAIN);
-    lv_obj_set_style_border_color(info_panel_, lv_color_hex(kColBorder), LV_PART_MAIN);
+    // Right column, top card: name / waveform / Format-Length-Size.
+    info_panel_ = cardCreate(root_, kDetailX, kDetailY, kDetailW, kDetailH);
     lv_obj_set_style_pad_all(info_panel_, 0, LV_PART_MAIN);
     lv_obj_remove_flag(info_panel_, LV_OBJ_FLAG_SCROLLABLE);
 
     detail_name_ = lv_label_create(info_panel_);
     lv_obj_set_style_text_font(detail_name_, UI_FONT_TITLE, LV_PART_MAIN);
-    lv_obj_set_style_text_color(detail_name_, UI_COLOR_TEXT, LV_PART_MAIN);
+    lv_obj_set_style_text_color(detail_name_, UI_COLOR_FG, LV_PART_MAIN);
     lv_obj_set_pos(detail_name_, 16, 14);
     // Fixed height as well as width: LV_LABEL_LONG_DOT only truncates when
     // the label cannot grow, and with the height left to content a long name
@@ -171,12 +157,11 @@ void UISampleBrowser::onEnter(lv_obj_t* parent) {
     lv_obj_remove_style_all(wave_panel);
     lv_obj_set_size(wave_panel, kWaveW, kWaveH);
     lv_obj_set_pos(wave_panel, kWaveX, kWaveY);
-    // An inset well: one step darker than the card it sits in, from the theme
-    // like everything else here (this was a fixed near-black).
-    lv_obj_set_style_bg_color(wave_panel, lv_color_hex(kColBg), LV_PART_MAIN);
+    // An inset well: one step darker than the card it sits in.
+    lv_obj_set_style_bg_color(wave_panel, UI_COLOR_BG, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(wave_panel, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_border_width(wave_panel, 1, LV_PART_MAIN);
-    lv_obj_set_style_border_color(wave_panel, lv_color_hex(kColBorder), LV_PART_MAIN);
+    lv_obj_set_style_border_width(wave_panel, UI_BORDER_WIDTH, LV_PART_MAIN);
+    lv_obj_set_style_border_color(wave_panel, UI_COLOR_LINE, LV_PART_MAIN);
     lv_obj_remove_flag(wave_panel, LV_OBJ_FLAG_SCROLLABLE);
     waveform_ = std::make_unique<WaveformView>(wave_panel, kWaveInnerW, kWaveInnerH);
 
@@ -185,10 +170,10 @@ void UISampleBrowser::onEnter(lv_obj_t* parent) {
     // overlay was criticised for elsewhere.
     waveform_hint_ = lv_label_create(info_panel_);
     lv_obj_set_style_text_font(waveform_hint_, UI_FONT_SMALL, LV_PART_MAIN);
-    lv_obj_set_style_text_color(waveform_hint_, lv_color_hex(kColDim), LV_PART_MAIN);
+    lv_obj_set_style_text_color(waveform_hint_, UI_COLOR_DIM, LV_PART_MAIN);
     // On the well's own colour, so the zero line does not run through the
     // words.
-    lv_obj_set_style_bg_color(waveform_hint_, lv_color_hex(kColBg), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(waveform_hint_, UI_COLOR_BG, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(waveform_hint_, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_pad_hor(waveform_hint_, 6, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(waveform_hint_, 2, LV_PART_MAIN);
@@ -208,40 +193,52 @@ void UISampleBrowser::onEnter(lv_obj_t* parent) {
     shown_sample_id_ = 0;
     shown_generation_ = 0;
 
-    // Metadata rows. Kept as one wrapped label rather than a table: the
-    // fields are fixed and a table's chrome costs more than it adds here.
+    // Format / Length / Size grid: dim label + mono value per row, wrapped in
+    // one container so showing/hiding the grid as a unit (see below) is a
+    // single flag flip rather than one per label.
+    grid_container_ = lv_obj_create(info_panel_);
+    lv_obj_remove_style_all(grid_container_);
+    lv_obj_set_pos(grid_container_, 0, kGridY);
+    lv_obj_set_size(grid_container_, kDetailW, 3 * kGridRowH);
+    lv_obj_remove_flag(grid_container_, LV_OBJ_FLAG_SCROLLABLE);
+    auto gridRow = [&](int row, const char* caption, lv_obj_t** value_out) {
+        const int y = row * kGridRowH;
+        lv_obj_t* label = lv_label_create(grid_container_);
+        lv_obj_set_style_text_font(label, UI_FONT_SMALL, LV_PART_MAIN);
+        lv_obj_set_style_text_color(label, UI_COLOR_DIM, LV_PART_MAIN);
+        lv_obj_set_pos(label, 16, y);
+        lv_label_set_text(label, caption);
+
+        lv_obj_t* value = lv_label_create(grid_container_);
+        lv_obj_set_style_text_font(value, UI_FONT_MONO_SMALL, LV_PART_MAIN);
+        lv_obj_set_style_text_color(value, UI_COLOR_FG, LV_PART_MAIN);
+        lv_obj_set_pos(value, 16 + kGridLabelW, y);
+        lv_obj_set_width(value, kDetailW - 32 - kGridLabelW);
+        lv_label_set_long_mode(value, LV_LABEL_LONG_DOT);
+        lv_label_set_text(value, "");
+        *value_out = value;
+    };
+    gridRow(0, "Format", &format_value_);
+    gridRow(1, "Length", &length_value_);
+    gridRow(2, "Size", &size_value_);
+
+    // Directory info / instrument probe text shares the grid's area and
+    // replaces it (hidden/shown together) for a selection the grid's three
+    // fixed rows don't fit - see updateMetadata()/processDeferredUpdates_().
     metadata_label_ = lv_label_create(info_panel_);
     lv_obj_set_style_text_font(metadata_label_, UI_FONT_SMALL, LV_PART_MAIN);
-    lv_obj_set_style_text_color(metadata_label_, lv_color_hex(kColDim), LV_PART_MAIN);
-    lv_obj_set_pos(metadata_label_, 16, 222);
+    lv_obj_set_style_text_color(metadata_label_, UI_COLOR_DIM, LV_PART_MAIN);
+    lv_obj_set_pos(metadata_label_, 16, kGridY);
     lv_obj_set_width(metadata_label_, kDetailW - 32);
     lv_label_set_long_mode(metadata_label_, LV_LABEL_LONG_WRAP);
     lv_label_set_text(metadata_label_, "");
-
-    status_label_ = lv_label_create(info_panel_);
-    lv_obj_set_style_text_font(status_label_, UI_FONT_SMALL, LV_PART_MAIN);
-    lv_obj_set_style_text_color(status_label_, lv_color_hex(kColGreen), LV_PART_MAIN);
-    lv_obj_set_pos(status_label_, 16, kDetailStatusY);
-    // Two lines, then dots. The Track-replace prompt names the resident file
-    // and does not fit on one; unbounded, its second line ran under the play
-    // bar and off the bottom of the panel.
-    lv_obj_set_size(status_label_, kDetailW - 32, kDetailStatusH);
-    lv_label_set_long_mode(status_label_, LV_LABEL_LONG_DOT);
-    lv_label_set_text(status_label_, "Ready");
-
-    play_bar_ = lv_bar_create(info_panel_);
-    lv_obj_set_size(play_bar_, kDetailW - 32, 10);
-    lv_obj_set_pos(play_bar_, 16, kDetailStatusY + kDetailStatusH + 4);
-    lv_bar_set_range(play_bar_, 0, 100);
-    lv_bar_set_value(play_bar_, 0, LV_ANIM_OFF);
-    lv_obj_set_style_bg_color(play_bar_, lv_color_hex(0x1F1F1F), LV_PART_MAIN);
-    lv_obj_set_style_bg_color(play_bar_, lv_color_hex(kColGreen), LV_PART_INDICATOR);
+    lv_obj_add_flag(metadata_label_, LV_OBJ_FLAG_HIDDEN);
 
     if (instruments_) {
         tag_filter_label_ = lv_label_create(info_panel_);
         ui_theme_apply_label_style(tag_filter_label_, false);
         lv_obj_set_style_text_font(tag_filter_label_, UI_FONT_SMALL, 0);
-        lv_obj_set_pos(tag_filter_label_, 16, kDetailStatusY - 30);
+        lv_obj_set_pos(tag_filter_label_, 16, kFilterY);
         lv_obj_set_width(tag_filter_label_, kDetailW - 32);
         lv_label_set_text_fmt(tag_filter_label_,
                               "Filter: %s / Shift to change",
@@ -249,6 +246,44 @@ void UISampleBrowser::onEnter(lv_obj_t* parent) {
                                   ? WaveX::InstrumentTags::kNames[persistent_state_.tag_filter - 1]
                                   : "All");
     }
+
+    // Hint: one line above the softkeys - the former dedicated status label
+    // in the detail card, now where AUDITIONING/Track-prompt/load-status
+    // text shows (updateStatus() is unchanged; only the target widget moved).
+    hint_ = hintCreate(root_);
+    lv_label_set_text(hint_, "Ready");
+
+    // LOAD TO card: caps label + stepper share one row; the warning line
+    // (UI_COLOR_WARN, hidden when the target Track is empty) sits below it.
+    // Accent border (cardSetFocus) while awaiting_track_ is set - see
+    // refreshLoadCard().
+    load_card_ = cardCreate(root_, kDetailX, kLoadY, kDetailW, kLoadH);
+    capsLabelCreate(load_card_, "LOAD TO", 16, kLoadRowY + (UI_CONTROL_HEIGHT - 20) / 2);
+    load_stepper_ = stepperCreate(
+        load_card_, kDetailW - 16 - kLoadStepperW, kLoadRowY, kLoadStepperW, UI_CONTROL_HEIGHT);
+    stepperSetOnStep(load_stepper_, [this](int dir) {
+        if (awaiting_track_) {
+            target_track_ =
+                static_cast<uint8_t>((target_track_ + WAVEX_MIX_TRACKS + dir) % WAVEX_MIX_TRACKS);
+            refreshTrackPrompt();
+        } else {
+            // Same effect as the panel's Track -/+ keys: setCurrentTrack()
+            // notifies every page through onTrackChanged().
+            setCurrentTrack(static_cast<uint8_t>((getCurrentTrack() + WAVEX_MIX_TRACKS + dir) %
+                                                 WAVEX_MIX_TRACKS));
+        }
+        refreshLoadCard();
+    });
+    load_warning_ = lv_label_create(load_card_);
+    lv_obj_set_style_text_font(load_warning_, UI_FONT_SMALL, LV_PART_MAIN);
+    lv_obj_set_style_text_color(load_warning_, UI_COLOR_WARN, LV_PART_MAIN);
+    lv_obj_set_pos(load_warning_, 16, kLoadWarnY);
+    lv_obj_set_width(load_warning_, kDetailW - 32);
+    lv_label_set_long_mode(load_warning_, LV_LABEL_LONG_DOT);
+    lv_label_set_text(load_warning_, "");
+    lv_obj_add_flag(load_warning_, LV_OBJ_FLAG_HIDDEN);
+    refreshLoadCard();
+
     wavex_file_browser_config_t browser_config = {.root_path = persistent_state_.current_directory_path.c_str(), .filter = instruments_ ? static_cast<WaveX::Protocol::BrowseFilter>(2 + persistent_state_.tag_filter) : WaveX::Protocol::BrowseFilter::Samples, .max_entries = WaveX::Protocol::BROWSE_DIRECTORY_ENTRY_LIMIT, .show_hidden = false, .comm_interface = comm_interface_};
 
     ESP_LOGI(TAG, "Creating file browser with root_path: %s", browser_config.root_path);
@@ -390,8 +425,16 @@ void UISampleBrowser::onExit() {
         root_ = nullptr;
         browser_container_ = nullptr;
         info_panel_ = nullptr;
-        status_label_ = nullptr;
+        hint_ = nullptr;
         metadata_label_ = nullptr;
+        grid_container_ = nullptr;
+        format_value_ = nullptr;
+        length_value_ = nullptr;
+        size_value_ = nullptr;
+        play_bar_ = nullptr;
+        load_card_ = nullptr;
+        load_warning_ = nullptr;
+        load_stepper_ = Stepper{};
     }
 
     ESP_LOGI(TAG, "Sample Browser page destroyed");
@@ -457,6 +500,14 @@ void UISampleBrowser::onInput(const InputEvent& evt) {
     }
 }
 
+// The panel's Track -/+ keys are global (InputDispatcher); this only
+// redraws the LOAD TO stepper when not awaiting a picker answer - the
+// picker's own Track -/+ softkeys already call refreshLoadCard() directly.
+void UISampleBrowser::onTrackChanged() {
+    if (!awaiting_track_)
+        refreshLoadCard();
+}
+
 void UISampleBrowser::changeTagFilter(uint8_t tag) {
     if (!instruments_ || !file_browser_ || tag > 8 || awaiting_track_)
         return;
@@ -500,17 +551,20 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleBrowser::getSoftkeys() {
                        awaiting_track_ = false;
                        pending_load_ = PendingLoad::None;
                        updateStatus("Load cancelled");
+                       refreshLoadCard();
                        refreshSoftkeys();
                    }};
         keys[1] = {"Track -", [this]() {
                        target_track_ = static_cast<uint8_t>((target_track_ + WAVEX_MIX_TRACKS - 1) %
                                                             WAVEX_MIX_TRACKS);
                        refreshTrackPrompt();
+                       refreshLoadCard();
                        refreshSoftkeys();
                    }};
         keys[2] = {"Track +", [this]() {
                        target_track_ = static_cast<uint8_t>((target_track_ + 1) % WAVEX_MIX_TRACKS);
                        refreshTrackPrompt();
+                       refreshLoadCard();
                        refreshSoftkeys();
                    }};
         keys[3] = {"Load", [this]() {
@@ -528,8 +582,10 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleBrowser::getSoftkeys() {
                        if (!ok) {
                            ESP_LOGE(TAG, "Failed to request load");
                        }
+                       refreshLoadCard();
                        refreshSoftkeys();
                    }};
+        keys[3].role = SoftkeyRole::Primary;  // the picker's confirm key
         // A Track that is still loading an import is not a target until it
         // has finished: the load owns the Track's refs until Commit. (A Track
         // that HOLDS an import is fine - with the Sample Pool, replacing it
@@ -633,6 +689,7 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleBrowser::getSoftkeys() {
                 beginSampleLoad(selected);
             }
         } } };
+    keys[2].role = SoftkeyRole::Primary;
 
     if (selected_sfz && (!sfz_probe_ready_ || !sfz_probe_loadable_)) {
         keys[2].enabled = false;
@@ -744,45 +801,11 @@ void UISampleBrowser::directory_changed_callback(const char* path, void* user_da
     browser->updateStatus(status_text);
 }
 
-// Left: where we are in the listing. Right: card state. Both were drawn by
-// onEnter and never populated.
-void UISampleBrowser::refreshStatusStrip() {
-    if (!is_initialized_ || !listing_label_ || !lv_obj_is_valid(listing_label_)) {
-        return;
-    }
-    const uint32_t total = file_browser_ ? wavex_file_browser_get_entry_count(file_browser_) : 0;
-    const uint32_t sel = file_browser_ ? wavex_file_browser_get_selected_index(file_browser_) : 0;
-    char line[96];
-    if (total == 0) {
-        snprintf(
-            line, sizeof(line), "%s  -  empty", persistent_state_.current_directory_path.c_str());
-    } else {
-        snprintf(line,
-                 sizeof(line),
-                 "%s  -  %lu of %lu",
-                 persistent_state_.current_directory_path.c_str(),
-                 (unsigned long)(sel + 1),
-                 (unsigned long)total);
-    }
-    lv_label_set_text(listing_label_, line);
-
-    if (card_label_ && lv_obj_is_valid(card_label_)) {
-        // Mount state only. Free space is not on the wire - neither
-        // FileEntryWire nor StorageStatusMessage carries it - and the design's
-        // "SD 12.4 GB free" would have to be invented.
-        const bool mounted =
-            file_browser_ ? wavex_file_browser_is_storage_mounted(file_browser_) : false;
-        lv_label_set_text(card_label_, mounted ? "SD card mounted" : "No SD card");
-        lv_obj_set_style_text_color(
-            card_label_, lv_color_hex(mounted ? kColDim : 0xFF9800), LV_PART_MAIN);
-    }
-}
-
 void UISampleBrowser::updateStatus(const char* status) {
     if (!status)
         return;
 
-    if (!is_initialized_ || !status_label_ || !root_) {
+    if (!is_initialized_ || !hint_ || !root_) {
         ESP_LOGW(TAG, "updateStatus called but UI not ready - status: %s", status);
         return;
     }
@@ -827,6 +850,20 @@ void UISampleBrowser::updateMetadata(const wavex_file_entry_t* entry) {
     metadata_update_pending_.store(true, std::memory_order_release);
     wavex_ui_mark_content_changed();
     ESP_LOGD(TAG, "Metadata update queued for: %s", entry->name);
+}
+
+void UISampleBrowser::showDetailGrid(bool show) {
+    if (!grid_container_ || !metadata_label_)
+        return;
+    if (lv_obj_has_flag(grid_container_, LV_OBJ_FLAG_HIDDEN) != show)
+        return;  // already in the requested state
+    if (show) {
+        lv_obj_remove_flag(grid_container_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(metadata_label_, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(grid_container_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_remove_flag(metadata_label_, LV_OBJ_FLAG_HIDDEN);
+    }
 }
 
 // UI task. Only a resident sample has an envelope to fetch - MSG_ENVELOPE_REQ
@@ -959,8 +996,8 @@ void UISampleBrowser::processDeferredUpdates_() {
         refreshSoftkeys();
     }
 
-    if (status_update_pending_.load(std::memory_order_acquire) && status_label_) {
-        lv_label_set_text(status_label_, pending_status_text_);
+    if (status_update_pending_.load(std::memory_order_acquire) && hint_) {
+        labelSet(hint_, pending_status_text_);
         status_update_pending_.store(false, std::memory_order_relaxed);
         ESP_LOGD(TAG, "Status label updated: %s", pending_status_text_);
     }
@@ -997,7 +1034,9 @@ void UISampleBrowser::processDeferredUpdates_() {
         }
     }
 
-    refreshStatusStrip();
+    // The breadcrumb's "n / total" counter and mount state now live in
+    // file_browser_ itself (fb_update_counter(), called from its own
+    // selection/rebuild paths) - nothing left to poll here.
     if (file_browser_) {
         wavex_file_browser_update_loading_row(file_browser_);
     }
@@ -1013,6 +1052,7 @@ void UISampleBrowser::processDeferredUpdates_() {
                          "=== METADATA: Directory - name='%s', path='%s'",
                          entry->name,
                          entry->path);
+                showDetailGrid(false);
                 snprintf(info_text,
                          sizeof(info_text),
                          "Directory Information:\n"
@@ -1031,6 +1071,7 @@ void UISampleBrowser::processDeferredUpdates_() {
                          entry->path);
 
                 if (isInstrumentFile(entry->name)) {
+                    showDetailGrid(false);
                     snprintf(info_text,
                              sizeof(info_text),
                              "Instrument\nInspecting referenced WAV files...\n\n"
@@ -1117,35 +1158,37 @@ void UISampleBrowser::processDeferredUpdates_() {
                     ESP_LOGD(TAG, "No WAV metadata available for: %s", entry->name);
                 }
 
-                // Two labelled rows, per design 1b. The old block repeated the
-                // filename (now the headline above) and listed which softkeys
-                // exist, which the softkey bar already shows.
-                //
-                // The design's third row - "Data offset 44 (aligned)" - is NOT
-                // here: data_start is not carried by FileEntryWire or
-                // SampleMetadata, and inventing a number for the one field
-                // that correlated with the stutter would be worse than
-                // omitting it. Plumbing it is a roadmap item.
-                snprintf(info_text,
-                         sizeof(info_text),
-                         "Format    %s - %s - %s\n"
-                         "Length    %s - %s",
+                // Format / Length / Size grid (design 2d). The design's third
+                // row - "Data offset 44 (aligned)" - is NOT here: data_start
+                // is not carried by FileEntryWire or SampleMetadata, and
+                // inventing a number for the one field that correlated with
+                // the stutter would be worse than omitting it. Plumbing it is
+                // a roadmap item.
+                showDetailGrid(true);
+                char format_text[64];
+                snprintf(format_text,
+                         sizeof(format_text),
+                         "%s / %s / %s",
                          sample_rate_str,
                          bit_depth_str,
-                         channels_str,
-                         duration_str,
-                         size_str);
+                         channels_str);
+                labelSet(format_value_, format_text);
+                labelSet(length_value_, duration_str);
+                labelSet(size_value_, size_str);
             }
 
             if (detail_name_ && lv_obj_is_valid(detail_name_)) {
                 lv_label_set_text(detail_name_, entry->name);
             }
-            lv_label_set_text(metadata_label_, info_text);
+            if (entry->is_directory) {
+                lv_label_set_text(metadata_label_, info_text);
+            }
 
             metadata_update_pending_.store(false, std::memory_order_relaxed);
             pending_metadata_entry_valid_ = false;
             ESP_LOGD(TAG, "Metadata label updated for: %s", entry->name);
         } else if (strlen(pending_metadata_text_) > 0) {
+            showDetailGrid(false);
             lv_label_set_text(metadata_label_, pending_metadata_text_);
             metadata_update_pending_.store(false, std::memory_order_relaxed);
             pending_metadata_text_[0] = '\0';
@@ -1203,6 +1246,7 @@ void UISampleBrowser::processDeferredUpdates_() {
                 snprintf(
                     text, sizeof(text), "Instrument inspection failed (error %u).", status.error);
             }
+            showDetailGrid(false);
             if (metadata_label_ && lv_obj_is_valid(metadata_label_)) {
                 lv_label_set_text(metadata_label_, text);
             }
@@ -1411,8 +1455,8 @@ void UISampleBrowser::applySampleStatus(const WaveX::Protocol::SampleLoadReply& 
         return;
     }
 
-    if (!browser->status_label_) {
-        ESP_LOGE(TAG, "=== CALLBACK ERROR: status_label_ is NULL!");
+    if (!browser->hint_) {
+        ESP_LOGE(TAG, "=== CALLBACK ERROR: hint_ is NULL!");
         return;
     }
 
@@ -1429,7 +1473,7 @@ void UISampleBrowser::applySampleStatus(const WaveX::Protocol::SampleLoadReply& 
         browser->is_playing_ = false;
         browser->persistent_state_.stopPlayback();
 
-        if (browser->is_initialized_ && browser->status_label_ && browser->root_) {
+        if (browser->is_initialized_ && browser->hint_ && browser->root_) {
             ESP_LOGD(TAG, "=== SAMPLE STOP RESPONSE: Updating UI ===");
             browser->pending_play_bar_pct_.store(0, std::memory_order_relaxed);
             browser->play_bar_update_pending_.store(true, std::memory_order_release);
@@ -1452,7 +1496,7 @@ void UISampleBrowser::applySampleStatus(const WaveX::Protocol::SampleLoadReply& 
                 browser->pending_play_bar_pct_.store(pct, std::memory_order_relaxed);
                 browser->play_bar_update_pending_.store(true, std::memory_order_release);
             }
-            if (browser->status_label_) {
+            if (browser->hint_) {
                 // Elapsed of total, at the sample's own rate where known.
                 const uint32_t rate = browser->persistent_state_.last_load_sample_rate
                                           ? browser->persistent_state_.last_load_sample_rate
@@ -1494,7 +1538,7 @@ void UISampleBrowser::applySampleStatus(const WaveX::Protocol::SampleLoadReply& 
                 sample_id, static_cast<uint8_t>(bind_track), lv_tick_get());
             BusyOverlay::show("Assigning sample", "Waiting for Track confirmation", 5000);
         }
-        if (browser->is_initialized_ && browser->status_label_ && browser->root_) {
+        if (browser->is_initialized_ && browser->hint_ && browser->root_) {
             char status_text[256];
             const char* path = browser->persistent_state_.last_load_sample_path.c_str();
             const char* name = path ? strrchr(path, '/') : nullptr;
@@ -1665,7 +1709,46 @@ void UISampleBrowser::askForTrack(PendingLoad kind) {
     awaiting_track_ = true;
     target_track_ = getCurrentTrack();
     refreshTrackPrompt();
+    refreshLoadCard();
     refreshSoftkeys();
+}
+
+// Draws the LOAD TO card from awaiting_track_/target_track_ (or the current
+// Track when not awaiting) and the Track binding refreshTrackPrompt() already
+// inspects: the stepper's "Track N", the card's accent border while the
+// picker is active, and the "Replaces X on Track N" warning - hidden outside
+// the picker and whenever the target Track is empty.
+void UISampleBrowser::refreshLoadCard() {
+    if (!load_card_)
+        return;
+    cardSetFocus(load_card_, awaiting_track_);
+
+    const uint8_t track = awaiting_track_ ? target_track_ : getCurrentTrack();
+    char value[16];
+    snprintf(value, sizeof(value), "Track %u", trackDisplayNumber(track));
+    stepperSetValue(load_stepper_, value);
+
+    if (!load_warning_)
+        return;
+    WaveX::Protocol::TrackBindingMessage binding;
+    const bool occupied = awaiting_track_ && inter_mcu_get_track_binding(track, &binding) &&
+                          binding.state != WaveX::Protocol::TRACK_BINDING_EMPTY;
+    if (!occupied) {
+        lv_obj_add_flag(load_warning_, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    char name[48] = "(unnamed)";
+    if (binding.state == WaveX::Protocol::TRACK_BINDING_SAMPLE) {
+        WaveX::Protocol::SampleMetadata m;
+        if (inter_mcu_get_sample_meta(binding.sample_id, &m) && m.name[0])
+            snprintf(name, sizeof(name), "%s", m.name);
+    } else if (binding.name[0]) {
+        snprintf(name, sizeof(name), "%s", binding.name);
+    }
+    char text[96];
+    snprintf(text, sizeof(text), "Replaces %.48s on Track %u", name, trackDisplayNumber(track));
+    labelSet(load_warning_, text);
+    lv_obj_remove_flag(load_warning_, LV_OBJ_FLAG_HIDDEN);
 }
 
 // Workflow A (model doc §6.1): Load with a Track selected binds the sample to
@@ -1827,8 +1910,7 @@ bool UISampleBrowser::loadSample(const wavex_file_entry_t* entry) {
 size_t UISampleBrowser::consoleState(char* out, size_t cap, size_t len) {
     using namespace WaveX::Debug;
     len = AppendKvInt(out, cap, len, "tagfilter", persistent_state_.tag_filter);
-    len = AppendKvText(
-        out, cap, len, "status", status_label_ ? lv_label_get_text(status_label_) : "");
+    len = AppendKvText(out, cap, len, "status", hint_ ? lv_label_get_text(hint_) : "");
     const wavex_file_entry_t* sel =
         file_browser_ ? wavex_file_browser_get_selected(file_browser_) : nullptr;
     len = AppendKvText(out, cap, len, "sel", sel ? sel->name : "-");

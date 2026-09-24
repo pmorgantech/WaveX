@@ -8,6 +8,7 @@
 #include "ui/current_track.h"
 #include "ui/mixer_solo.h"
 #include "ui/ui_navigator.h"
+#include "ui_controls.h"
 
 #include "audio/track_mix.hpp"
 #include <algorithm>
@@ -36,6 +37,63 @@ void state(lv_obj_t* obj, lv_state_t flag, bool on) {
     else
         lv_obj_remove_state(obj, flag);
 }
+void color(lv_obj_t* obj, lv_color_t value) {
+    if (!lv_color_eq(lv_obj_get_style_bg_color(obj, LV_PART_MAIN), value))
+        lv_obj_set_style_bg_color(obj, value, LV_PART_MAIN);
+}
+void posX(lv_obj_t* obj, int32_t x) {
+    if (lv_obj_get_x(obj) != x)
+        lv_obj_set_x(obj, x);
+}
+
+// ---------------------------------------------------------------------------
+// Layout: eight Track strips plus a narrower Master strip across the full
+// content width, UI_PAGE_PAD insets and UI_GUTTER gaps between cards. Every
+// strip shares one vertical rhythm (rail, name, [Instrument], [pan], fader +
+// meter, level, [Mute/Solo]) so the level readout and the row's bottom edge
+// line up across the whole strip whether or not a card uses every row.
+// ---------------------------------------------------------------------------
+constexpr int kInset = 6;        // card interior padding, all sides
+constexpr int kRailH = 6;        // colour rail height
+constexpr int kNameGap = 6;      // rail -> name
+constexpr int kInstGap = 20;     // name -> Instrument line / fader (Master)
+constexpr int kPanGap = 18;      // Instrument -> pan row
+constexpr int kPanH = 32;        // pan row (tap target) height
+constexpr int kPanTrackY = 18;   // pan track's y within the pan row
+constexpr int kPanTrackH = 6;    // pan track thickness
+constexpr int kPanMarkerW = 4;   // pan marker width; also its side margin
+constexpr int kPanMarkerH = 12;  // pan marker height
+constexpr int kPanMarkerY = kPanTrackY - (kPanMarkerH - kPanTrackH) / 2;
+constexpr int kRowGap = 6;         // generic row gap
+constexpr int kFaderGap = 8;       // fader -> meter
+constexpr int kFaderW = 48;        // Track fader width; >= the 44 px touch minimum
+constexpr int kMasterFaderW = 72;  // Master's wider fader
+constexpr int kLevelH = 26;        // level readout row
+constexpr int kMsH = 52;           // Mute/Solo button height
+constexpr int kMsGap = 6;          // gap between Mute and Solo, and above them
+constexpr int kMasterW = 180;      // Master strip width
+
+constexpr int kYName = kInset + kRailH + kNameGap;  // 18
+constexpr int kYInst = kYName + kInstGap;           // 38
+constexpr int kYPan = kYInst + kPanGap;             // 56
+constexpr int kYFader = kYPan + kPanH + kRowGap;    // 94
+constexpr int kYFaderMaster = kYName + kInstGap;    // 38: Master skips Instrument/pan
+
+constexpr int kCardH = UI_CONTENT_HEIGHT - UI_PAGE_PAD - UI_HINT_HEIGHT - UI_PADDING_MEDIUM;
+constexpr int kYMs = kCardH - kInset - kMsH;                 // 529
+constexpr int kYLevel = kYMs - kMsGap - kLevelH;             // 497
+constexpr int kFaderBottom = kYLevel - kRowGap;              // 491
+constexpr int kHFader = kFaderBottom - kYFader;              // 397
+constexpr int kHFaderMaster = kFaderBottom - kYFaderMaster;  // 453
+
+const char* const kHalves[2] = {"Tracks 1-8", "Tracks 9-16"};
+
+void styleFader(lv_obj_t* slider) {
+    lv_obj_set_style_bg_color(slider, UI_COLOR_CARD_ALT, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(slider, UI_COLOR_ACCENT, LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(slider, UI_COLOR_FG, LV_PART_KNOB);
+    lv_obj_set_style_pad_all(slider, 0, LV_PART_KNOB);
+}
 }  // namespace
 uint8_t UIMixerPage::track(uint8_t index) const {
     return index == 8 ? MIX_MASTER_TRACK : static_cast<uint8_t>(first_ + index);
@@ -46,71 +104,170 @@ void UIMixerPage::onEnter(lv_obj_t* parent) {
     lv_obj_set_size(root_, UI_CONTENT_WIDTH, UI_CONTENT_HEIGHT);
     lv_obj_set_style_pad_all(root_, 0, 0);
     lv_obj_remove_flag(root_, LV_OBJ_FLAG_SCROLLABLE);
-    status_ = lv_label_create(root_);
-    ui_theme_apply_label_style(status_, false);
-    lv_obj_set_style_text_font(status_, UI_FONT_SMALL, 0);
-    lv_obj_set_pos(status_, UI_MARGIN_X, UI_PADDING_MEDIUM);
-    lv_obj_set_width(status_, UI_CONTENT_WIDTH - 2 * UI_MARGIN_X);
-    constexpr int width = (UI_CONTENT_WIDTH - 2 * UI_MARGIN_X - 8 * UI_GUTTER) / 9;
+    hint_ = hintCreate(root_);
+
+    const int total_w = UI_CONTENT_WIDTH - 2 * UI_PAGE_PAD;
+    const int gaps = UI_GUTTER * (static_cast<int>(strips_.size()) - 1);
+    track_w_ = static_cast<uint16_t>((total_w - gaps - kMasterW) / 8);
+    constexpr int card_y = UI_PAGE_PAD;
+
     for (uint8_t i = 0; i < strips_.size(); ++i) {
         auto& strip = strips_[i];
         strip.owner = this;
         strip.index = i;
-        strip.card = lv_obj_create(root_);
-        ui_theme_apply_container_style(strip.card, true);
-        lv_obj_set_style_pad_all(strip.card, 0, 0);
-        lv_obj_remove_flag(strip.card, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_set_pos(strip.card, UI_MARGIN_X + i * (width + UI_GUTTER), UI_MIX_BUTTON_HEIGHT);
-        lv_obj_set_size(
-            strip.card, width, UI_CONTENT_HEIGHT - UI_MIX_BUTTON_HEIGHT - UI_PADDING_MEDIUM);
-        auto button = [&](int y, const char* value, lv_obj_t** label) {
-            auto* obj = lv_button_create(strip.card);
-            ui_theme_apply_button_style(obj, false);
-            lv_obj_set_style_bg_color(obj, UI_COLOR_CARD_ALT, 0);
-            lv_obj_set_style_bg_color(obj, UI_COLOR_ACCENT, LV_STATE_CHECKED);
-            lv_obj_set_pos(obj, UI_PADDING_SMALL, y - UI_MIX_BUTTON_HEIGHT);
-            lv_obj_set_size(obj, width - 2 * UI_PADDING_SMALL, UI_MIX_BUTTON_HEIGHT);
-            auto* title = lv_label_create(obj);
-            ui_theme_apply_label_style(title, false);
-            lv_obj_set_style_text_font(title, UI_FONT_SMALL, 0);
-            lv_label_set_text(title, value);
-            lv_obj_center(title);
-            if (label)
-                *label = title;
-            lv_obj_add_event_cb(obj, event, LV_EVENT_CLICKED, &strip);
-            return obj;
-        };
-        button(UI_MIX_BUTTON_HEIGHT, "", &strip.title);
+        const bool master = (i == 8);
+        const int card_w = master ? kMasterW : track_w_;
+        const int card_x = UI_PAGE_PAD + i * (track_w_ + UI_GUTTER);
+        const int inner_w = card_w - 2 * kInset;
+
+        strip.card = cardCreate(root_, card_x, card_y, card_w, kCardH);
+        lv_obj_add_flag(strip.card, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(strip.card, event, LV_EVENT_CLICKED, &strip);
+
+        // The colour rail: accent on the selected strip, dimmer otherwise -
+        // Master's is fixed to UI_COLOR_FG and never changes in render().
+        strip.rail = lv_obj_create(strip.card);
+        lv_obj_remove_style_all(strip.rail);
+        lv_obj_set_pos(strip.rail, kInset, kInset);
+        lv_obj_set_size(strip.rail, inner_w, kRailH);
+        lv_obj_set_style_bg_opa(strip.rail, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(strip.rail, kRailH / 2, 0);
+        lv_obj_set_style_bg_color(strip.rail, master ? UI_COLOR_FG : UI_COLOR_DIMMER, 0);
+
+        strip.title = lv_label_create(strip.card);
+        lv_obj_set_style_text_font(strip.title, UI_FONT_SMALL, 0);
+        lv_obj_set_style_text_color(strip.title, UI_COLOR_FG, 0);
+        lv_obj_set_pos(strip.title, kInset, kYName);
+        lv_obj_set_width(strip.title, inner_w);
+        lv_label_set_long_mode(strip.title, LV_LABEL_LONG_DOT);
+
+        int fader_x, fader_y, fader_w, fader_h;
+        if (master) {
+            fader_w = kMasterFaderW;
+            fader_x = kInset + (inner_w - fader_w) / 2;
+            fader_y = kYFaderMaster;
+            fader_h = kHFaderMaster;
+        } else {
+            strip.inst = lv_label_create(strip.card);
+            lv_obj_set_style_text_font(strip.inst, UI_FONT_MICRO, 0);
+            lv_obj_set_style_text_color(strip.inst, UI_COLOR_DIM, 0);
+            lv_obj_set_pos(strip.inst, kInset, kYInst);
+            lv_obj_set_width(strip.inst, inner_w);
+            lv_label_set_long_mode(strip.inst, LV_LABEL_LONG_DOT);
+
+            // Pan row: L / value / R over a thin track with a marker that
+            // follows the value. The row itself stays the tap target for
+            // pan focus, exactly as the old pan button was.
+            strip.pan = lv_button_create(strip.card);
+            lv_obj_remove_style_all(strip.pan);
+            lv_obj_set_pos(strip.pan, kInset, kYPan);
+            lv_obj_set_size(strip.pan, inner_w, kPanH);
+            lv_obj_remove_flag(strip.pan, LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_set_style_bg_opa(strip.pan, LV_OPA_TRANSP, 0);
+            lv_obj_set_style_bg_opa(strip.pan, LV_OPA_COVER, LV_STATE_CHECKED);
+            lv_obj_set_style_bg_color(strip.pan, UI_COLOR_CARD_ALT, LV_STATE_CHECKED);
+            lv_obj_set_style_radius(strip.pan, UI_RADIUS_CARD, 0);
+
+            auto* pan_l = lv_label_create(strip.pan);
+            lv_obj_set_style_text_font(pan_l, UI_FONT_MONO_MICRO, 0);
+            lv_obj_set_style_text_color(pan_l, UI_COLOR_DIM, 0);
+            lv_label_set_text(pan_l, "L");
+            lv_obj_align(pan_l, LV_ALIGN_TOP_LEFT, 0, 0);
+
+            auto* pan_r = lv_label_create(strip.pan);
+            lv_obj_set_style_text_font(pan_r, UI_FONT_MONO_MICRO, 0);
+            lv_obj_set_style_text_color(pan_r, UI_COLOR_DIM, 0);
+            lv_label_set_text(pan_r, "R");
+            lv_obj_align(pan_r, LV_ALIGN_TOP_RIGHT, 0, 0);
+
+            strip.pan_label = lv_label_create(strip.pan);
+            lv_obj_set_style_text_font(strip.pan_label, UI_FONT_MONO_MICRO, 0);
+            lv_obj_set_style_text_color(strip.pan_label, UI_COLOR_FG, 0);
+            lv_label_set_text(strip.pan_label, "Center");
+            lv_obj_align(strip.pan_label, LV_ALIGN_TOP_MID, 0, 0);
+
+            strip.pan_track = lv_obj_create(strip.pan);
+            lv_obj_remove_style_all(strip.pan_track);
+            lv_obj_set_pos(strip.pan_track, kPanMarkerW, kPanTrackY);
+            lv_obj_set_size(strip.pan_track, inner_w - 2 * kPanMarkerW, kPanTrackH);
+            lv_obj_set_style_bg_opa(strip.pan_track, LV_OPA_COVER, 0);
+            lv_obj_set_style_bg_color(strip.pan_track, UI_COLOR_LINE, 0);
+            lv_obj_set_style_radius(strip.pan_track, kPanTrackH / 2, 0);
+
+            strip.pan_marker = lv_obj_create(strip.pan);
+            lv_obj_remove_style_all(strip.pan_marker);
+            lv_obj_set_pos(strip.pan_marker, kPanMarkerW, kPanMarkerY);
+            lv_obj_set_size(strip.pan_marker, kPanMarkerW, kPanMarkerH);
+            lv_obj_set_style_bg_opa(strip.pan_marker, LV_OPA_COVER, 0);
+            lv_obj_set_style_bg_color(strip.pan_marker, UI_COLOR_DIMMER, 0);
+            lv_obj_set_style_radius(strip.pan_marker, 1, 0);
+
+            lv_obj_add_event_cb(strip.pan, event, LV_EVENT_CLICKED, &strip);
+
+            const int pair_w = kFaderW + kFaderGap + UI_GUTTER;
+            fader_w = kFaderW;
+            fader_x = kInset + (inner_w - pair_w) / 2;
+            fader_y = kYFader;
+            fader_h = kHFader;
+        }
+
         strip.slider = lv_slider_create(strip.card);
         lv_slider_set_range(strip.slider, 0, 6600);
-        lv_obj_set_pos(strip.slider,
-                       (width - UI_MIX_FADER_WIDTH) / 2,
-                       UI_MIX_FADER_TOP - UI_MIX_BUTTON_HEIGHT);
-        lv_obj_set_size(strip.slider, UI_MIX_FADER_WIDTH, UI_MIX_FADER_HEIGHT);
-        lv_obj_set_style_bg_color(strip.slider, UI_COLOR_CARD_ALT, LV_PART_MAIN);
-        lv_obj_set_style_bg_color(strip.slider, UI_COLOR_ACCENT, LV_PART_INDICATOR);
-        lv_obj_set_style_bg_color(strip.slider, UI_COLOR_FG, LV_PART_KNOB);
-        lv_obj_set_style_pad_all(strip.slider, 0, LV_PART_KNOB);
+        lv_obj_set_pos(strip.slider, fader_x, fader_y);
+        lv_obj_set_size(strip.slider, fader_w, fader_h);
+        styleFader(strip.slider);
         lv_obj_add_event_cb(strip.slider, event, LV_EVENT_PRESSED, &strip);
         lv_obj_add_event_cb(strip.slider, event, LV_EVENT_RELEASED, &strip);
-        strip.level = lv_label_create(strip.card);
-        ui_theme_apply_label_style(strip.level, false);
-        lv_obj_set_style_text_font(strip.level, UI_FONT_SMALL, 0);
-        lv_obj_set_size(strip.level, width, LV_SIZE_CONTENT);
-        lv_obj_set_style_text_align(strip.level, LV_TEXT_ALIGN_CENTER, 0);
-        lv_obj_set_pos(strip.level, 0, UI_MIX_LEVEL_TOP - UI_MIX_BUTTON_HEIGHT);
-        if (i != 8) {
+
+        if (!master) {
+            // Master has no per-strip meter: MixMetersMessage carries peaks
+            // for the sixteen Tracks only (WAVEX_MIX_TRACKS), nothing for
+            // MIX_MASTER_TRACK, and the header's output meters read a
+            // separate wavex_meter_data_t this page does not subscribe to.
             strip.meter = lv_bar_create(strip.card);
-            lv_obj_set_pos(strip.meter,
-                           width - UI_PADDING_LARGE - UI_GUTTER,
-                           UI_MIX_FADER_TOP - UI_MIX_BUTTON_HEIGHT);
-            lv_obj_set_size(strip.meter, UI_GUTTER, UI_MIX_FADER_HEIGHT);
+            lv_obj_set_pos(strip.meter, fader_x + fader_w + kFaderGap, fader_y);
+            lv_obj_set_size(strip.meter, UI_GUTTER, fader_h);
             lv_bar_set_range(strip.meter, 0, 255);
             lv_obj_set_style_bg_color(strip.meter, UI_COLOR_CARD_ALT, LV_PART_MAIN);
             lv_obj_set_style_bg_color(strip.meter, UI_COLOR_OK, LV_PART_INDICATOR);
-            strip.pan = button(UI_MIX_PAN_TOP, "Center", &strip.pan_label);
-            strip.mute = button(UI_MIX_MUTE_TOP, "Mute", nullptr);
-            strip.solo = button(UI_MIX_SOLO_TOP, "Solo", nullptr);
+        }
+
+        strip.level = lv_label_create(strip.card);
+        lv_obj_set_style_text_font(strip.level, UI_FONT_MONO_VALUE, 0);
+        lv_obj_set_style_text_color(strip.level, UI_COLOR_FG, 0);
+        lv_obj_set_size(strip.level, card_w, LV_SIZE_CONTENT);
+        lv_obj_set_style_text_align(strip.level, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_pos(strip.level, 0, kYLevel);
+
+        if (!master) {
+            const int col_w = (inner_w - kMsGap) / 2;
+            auto makeMs = [&](int col_x, lv_color_t lit_bg) {
+                auto* btn = lv_button_create(strip.card);
+                lv_obj_remove_style_all(btn);
+                lv_obj_set_pos(btn, col_x, kYMs);
+                lv_obj_set_size(btn, col_w, kMsH);
+                lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
+                lv_obj_set_style_bg_color(btn, UI_COLOR_CARD_ALT, LV_PART_MAIN);
+                lv_obj_set_style_bg_color(btn, lit_bg, LV_STATE_CHECKED);
+                lv_obj_set_style_radius(btn, UI_RADIUS_CARD, 0);
+                // Text colour lives on the button so its label inherits it -
+                // the same pattern uiStyles() uses for softkey cards.
+                lv_obj_set_style_text_color(btn, UI_COLOR_FG, LV_PART_MAIN);
+                lv_obj_set_style_text_color(btn, UI_COLOR_ACCENT_FG, LV_STATE_CHECKED);
+                lv_obj_set_style_text_font(btn, UI_FONT_TITLE, 0);
+                return btn;
+            };
+            strip.mute = makeMs(kInset, UI_COLOR_ERR);
+            auto* mute_label = lv_label_create(strip.mute);
+            lv_label_set_text(mute_label, "M");
+            lv_obj_center(mute_label);
+            lv_obj_add_event_cb(strip.mute, event, LV_EVENT_CLICKED, &strip);
+
+            strip.solo = makeMs(kInset + col_w + kMsGap, UI_COLOR_WARN);
+            auto* solo_label = lv_label_create(strip.solo);
+            lv_label_set_text(solo_label, "S");
+            lv_obj_center(solo_label);
+            lv_obj_add_event_cb(strip.solo, event, LV_EVENT_CLICKED, &strip);
         }
     }
     first_ = getCurrentTrack() < 8 ? 0 : 8;
@@ -120,6 +277,12 @@ void UIMixerPage::onEnter(lv_obj_t* parent) {
     solo_sync_ = true;
     meter_sub_at_ = lv_tick_get() - 1000;
     reset();
+    // One 0xFF request covers all sixteen Tracks; the backend pushes every
+    // binding change from then on (docs/features noted in inter_mcu.h), so a
+    // single call here is enough to keep the cheap local reads in render()
+    // current - no per-tick binding traffic.
+    inter_mcu_request_track_binding(0xFF);
+    UINavigator::instance().headerTabs().set(kHalves, 2, first_ ? 1u : 0u, headerTab, this);
     timer_ = lv_timer_create(tick, 50, this);
     service();
 }
@@ -130,7 +293,7 @@ void UIMixerPage::onExit() {
     timer_ = nullptr;
     if (root_)
         lv_obj_delete(root_);
-    root_ = status_ = nullptr;
+    root_ = hint_ = nullptr;
     strips_ = {};
     pending_ = false;
 }
@@ -211,6 +374,7 @@ void UIMixerPage::onTrackChanged() {
     if (first != first_) {
         first_ = first;
         reset();
+        UINavigator::instance().headerTabs().setActive(first_ ? 1u : 0u);
     }
     select(getCurrentTrack() - first_);
 }
@@ -237,6 +401,14 @@ bool UIMixerPage::solo(uint8_t index) {
     render();
     return true;
 }
+void UIMixerPage::clearSolos() {
+    if (!alive_ || !mixerSolo.Active())
+        return;
+    if (inter_mcu_send_mix_op(MIX_OP_SET_SOLO_MASK, 0, MixerSolo::Mask(0xff)) != ESP_OK)
+        return;
+    mixerSolo.Select(0xff);
+    render();
+}
 void UIMixerPage::adjust(int delta) {
     const auto& model = strips_[selected_].model;
     if (!model.Ready())
@@ -259,6 +431,13 @@ void UIMixerPage::page() {
     reset();
     select(selected_);
     service();
+}
+void UIMixerPage::headerTab(void* user, uint32_t index) {
+    auto& page = *static_cast<UIMixerPage*>(user);
+    const uint8_t want = index ? 8 : 0;
+    if (want != page.first_)
+        page.page();
+    UINavigator::instance().headerTabs().setActive(index);
 }
 void UIMixerPage::event(lv_event_t* e) {
     auto& strip = *static_cast<Strip*>(lv_event_get_user_data(e));
@@ -293,11 +472,23 @@ void UIMixerPage::render() {
         auto& strip = strips_[i];
         const auto& model = strip.model;
         const auto& mix = model.State();
-        if (i == 8)
+        const bool master = (i == 8);
+        const bool selected = (i == selected_);
+
+        if (master)
             std::snprintf(value, sizeof(value), "Master");
         else
             std::snprintf(value, sizeof(value), "Track %u", track(i) + 1);
         text(strip.title, value);
+
+        if (!master) {
+            TrackBindingMessage binding;
+            const bool known = inter_mcu_get_track_binding(track(i), &binding);
+            text(strip.inst, (known && binding.name[0]) ? binding.name : "Empty");
+            color(strip.rail, selected ? UI_COLOR_ACCENT : UI_COLOR_DIMMER);
+        }
+        cardSetFocus(strip.card, selected);
+
         const bool valid = alive_ && model.Valid(), ready = alive_ && model.Ready();
         if (!valid)
             std::snprintf(value, sizeof(value), "--");
@@ -312,38 +503,47 @@ void UIMixerPage::render() {
         if (!lv_slider_is_dragged(strip.slider) && lv_slider_get_value(strip.slider) != mix.gain)
             lv_slider_set_value(strip.slider, mix.gain, LV_ANIM_OFF);
         state(strip.slider, LV_STATE_DISABLED, !ready);
-        const auto border = i == selected_ ? UI_COLOR_ACCENT : UI_COLOR_LINE;
-        if (!lv_color_eq(lv_obj_get_style_border_color(strip.card, LV_PART_MAIN), border))
-            lv_obj_set_style_border_color(strip.card, border, 0);
-        if (i == 8)
+
+        if (master)
             continue;
+
         const int peak = have_meters ? meters.peak[track(i)] : 0;
         if (lv_bar_get_value(strip.meter) != peak)
             lv_bar_set_value(strip.meter, peak, LV_ANIM_OFF);
+
+        int pan = 0;
         if (!valid)
             std::snprintf(value, sizeof(value), "--");
         else {
-            const int pan = static_cast<int>(std::lround(WaveX::Mix::WireToPan(mix.pan) * 100));
+            pan = std::clamp(
+                static_cast<int>(std::lround(WaveX::Mix::WireToPan(mix.pan) * 100)), -100, 100);
             if (!pan)
                 std::snprintf(value, sizeof(value), "Center");
             else
                 std::snprintf(value, sizeof(value), "%s %d", pan < 0 ? "L" : "R", std::abs(pan));
         }
         text(strip.pan_label, value);
-        state(strip.pan, LV_STATE_CHECKED, i == selected_ && pan_focus_);
+        const int inner_w = track_w_ - 2 * kInset;
+        const int span = inner_w - 3 * kPanMarkerW;
+        const float frac = static_cast<float>(pan + 100) / 200.0f;
+        posX(strip.pan_marker,
+             kPanMarkerW + static_cast<int32_t>(std::lround(frac * static_cast<float>(span))));
+        color(strip.pan_marker, selected ? UI_COLOR_ACCENT : UI_COLOR_DIMMER);
+        state(strip.pan, LV_STATE_CHECKED, selected && pan_focus_);
         state(strip.pan, LV_STATE_DISABLED, !ready);
         state(strip.mute, LV_STATE_CHECKED, valid && mix.mute);
         state(strip.mute, LV_STATE_DISABLED, !ready);
         state(strip.solo, LV_STATE_CHECKED, mixerSolo.Contains(track(i)));
         state(strip.solo, LV_STATE_DISABLED, !alive_);
     }
-    text(status_,
+    text(hint_,
          !alive_
              ? "Audio engine disconnected"
              : (pan_focus_ ? "Pan / balance: turn encoder or use - / +"
                            : "Level: drag and release fader, or turn encoder for 0.5 dB steps"));
     uint32_t soft = selected_ | (static_cast<uint32_t>(first_) << 4) | (pan_focus_ ? 256u : 0u) |
-                    (alive_ ? 512u : 0u) | (strips_[selected_].model.Ready() ? 1024u : 0u);
+                    (alive_ ? 512u : 0u) | (strips_[selected_].model.Ready() ? 1024u : 0u) |
+                    (mixerSolo.Active() ? 2048u : 0u);
     if (soft_state_ != soft) {
         soft_state_ = soft;
         UINavigator::instance().refreshSoftkeys();
@@ -353,11 +553,12 @@ std::array<Softkey, NUM_SOFTKEYS> UIMixerPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
     const bool ready = alive_ && strips_[selected_].model.Ready();
     keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
-    keys[1] = {first_ ? "Tracks 1-8" : "Tracks 9-16", [this] { page(); }};
-    keys[2] = {"Project", [] { UINavigator::instance().jumpToRoot(RootGroup::Track); }};
+    keys[1] = {"Project", [] { UINavigator::instance().jumpToRoot(RootGroup::Track); }};
+    keys[2] = {
+        "Clear solos", [this] { clearSolos(); }, alive_ && mixerSolo.Active(), "No solo active"};
     keys[3] = {pan_focus_ ? "Pan -" : "Level -", [this] { adjust(-1); }, ready, "Reading settings"};
     keys[4] = {pan_focus_ ? "Pan +" : "Level +", [this] { adjust(1); }, ready, "Reading settings"};
-    keys[5] = {"Master", [this] { select(8); }};
+    keys[5] = {"Master", [this] { select(8); }, true, "", false, SoftkeyRole::Primary};
     return keys;
 }
 void UIMixerPage::onInput(const InputEvent& event) {

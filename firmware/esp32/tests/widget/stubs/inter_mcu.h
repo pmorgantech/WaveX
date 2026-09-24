@@ -23,6 +23,10 @@ size_t inter_mcu_get_sample_meta_page(WaveX::Protocol::SampleMetadata*,
                                       uint16_t*);
 bool inter_mcu_get_track_binding(uint8_t, WaveX::Protocol::TrackBindingMessage*);
 esp_err_t inter_mcu_request_track_binding(uint8_t);
+esp_err_t inter_mcu_request_track_state(const WaveX::Protocol::TrackStateRequest&);
+bool inter_mcu_get_track_state(WaveX::Protocol::TrackStateMessage*);
+esp_err_t inter_mcu_send_track_op(uint8_t, uint8_t, uint16_t);
+esp_err_t inter_mcu_set_track_mix(const WaveX::Protocol::MixOpMessage&);
 esp_err_t inter_mcu_request_sample_meta_page(uint16_t, uint8_t);
 esp_err_t inter_mcu_request_sample_mem_status();
 uint32_t inter_mcu_sample_pool_revision();
@@ -66,6 +70,11 @@ inline bool inter_mcu_take_lock_notice(WaveX::Protocol::SeqLockNoticeMessage*) {
 esp_err_t inter_mcu_send_instrument_edit(const WaveX::Protocol::InstOpMessage&);
 bool inter_mcu_get_instrument_map(WaveX::Protocol::InstZoneSyncMessage*);
 
+// Key Map (pad_map_page_test.cpp's keyboard_ == true case). Not needed by
+// any other widget test yet, so it was not part of this stub until now.
+esp_err_t inter_mcu_send_key_map(const WaveX::Protocol::InstKeyMapOpMessage&);
+bool inter_mcu_get_key_map(WaveX::Protocol::InstKeyMapSyncMessage*);
+
 esp_err_t inter_mcu_send_seq_transport(const WaveX::Protocol::SeqTransportMessage&);
 esp_err_t inter_mcu_send_seq_slot_edit(const WaveX::Protocol::SeqSlotEditMessage&);
 esp_err_t inter_mcu_request_seq_slot_page(const WaveX::Protocol::SeqPatternRequestMessage&);
@@ -79,3 +88,9 @@ esp_err_t inter_mcu_send_instrument_edit(const WaveX::Protocol::InstEditOpMessag
 esp_err_t inter_mcu_send_modulator(const WaveX::Protocol::InstModOpMessage&);
 bool inter_mcu_get_instrument_edit(WaveX::Protocol::InstEditSyncMessage*);
 bool inter_mcu_get_modulator(WaveX::Protocol::InstModSyncMessage*);
+
+esp_err_t inter_mcu_send_allocation(const WaveX::Protocol::AllocationOpMessage& request);
+bool inter_mcu_get_allocation(WaveX::Protocol::AllocationSyncMessage* out);
+
+esp_err_t inter_mcu_send_global_lfo(const WaveX::Protocol::GlobalLfoOpMessage&);
+bool inter_mcu_get_global_lfo(WaveX::Protocol::GlobalLfoSyncMessage*);

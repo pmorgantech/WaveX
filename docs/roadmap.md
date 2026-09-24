@@ -375,6 +375,24 @@ read failures at HV-023 before claiming recovery acceptance.
 - Move the Instrument and Play tab bars into the header
   (`tabGroupCreate(parent, TabBar::Header)`) once eight stage chips fit beside
   their context line; compare page-entry RENDER cost before and after.
+- [ ] Visual pass over every UI v2 page on the panel or through
+  `scripts/esp32_screenshot.py` (Main Menu, Project, Mixer, Sequencer, Pad/Key
+  Map, Browse, Edit, Record, Polyphony, Global LFO, Settings, Diagnostics, the
+  name sheet): the relayouts were verified structurally by host LVGL tests, not
+  by eye, and the Diagnostics sample table's mono FORMAT column and the small
+  Sample Edit marker tags are the likeliest overflow/touch problems.
+- Project shows level and mute for the selected Track only; the other fifteen
+  cards need a bulk mute/level readback (no such message exists) before their
+  chips can be honest. The Mixer's Master strip has no meter for the same
+  reason (`MixMetersMessage` carries no master slot).
+- Pad Map has no TRIGGER (one-shot/gate) control because `InstPadState`
+  carries no trigger mode; add the field before drawing the mock's control.
+- `ui_theme.h` still carries the pre-v2 page geometry macros
+  (`UI_SEQ_*`, `UI_MIX_*`, `UI_RECORD_*`, `UI_PROJECT_FILE_*`, `UI_SLOT_*`,
+  `UI_SONG_*`, `UI_GLOBAL_LFO_STATUS_Y`); remove them once no page reads them.
+- Sequencer: `transport()` gates Stop on `model_.AllReady()` while the old
+  force-stop only needed `settings_.valid`; with force-stop folded into the
+  transport key, a row invalidated mid-playback can refuse Stop for a tick.
 - Resolve tear-free landscape scanout and verify backlight registers on hardware
   (HV-018).
 - If ten-contact support is adopted, add a GT9271-capable read path; the current

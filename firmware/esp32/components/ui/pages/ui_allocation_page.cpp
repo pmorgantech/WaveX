@@ -21,11 +21,20 @@ uint32_t nextId() {
         ++id;
     return id;
 }
-constexpr const char* names[] = {"SETTINGS", "PLAY MODE", "GROUP LIMIT", "STEAL FROM"};
-void text(lv_obj_t* object, const char* value) {
-    if (object && std::strcmp(lv_label_get_text(object), value))
-        lv_label_set_text(object, value);
-}
+// Card order/field numbering (0..3) matches the mock's 2x2 reading order and
+// the pre-existing adjust()/onInput()/consoleCommand() field indices.
+constexpr const char* kCardNames[] = {"SETTINGS FROM", "PLAY MODE", "VOICE LIMIT", "STEAL FROM"};
+constexpr const char* kBadgeNames[] = {"E1", "E2", "E3", "E4"};
+constexpr const char* kSettingsLabels[] = {"Instrument", "Track override"};
+constexpr const char* kModeLabels[] = {"Poly", "Mono"};
+constexpr const char* kStealLabels[] = {"Own only", "Own first", "Any"};
+// Layout: kLabelToControl mirrors ValueTile's own label->value offset (34px)
+// so the well starts at the same visual rhythm as the rest of the v2 chrome.
+constexpr int kLabelToControl = 34;
+// The mock's option buttons are 76px tall; UI_CONTROL_HEIGHT (56) undershoots
+// the ">= 64px where the mock has them" touch-target rule, so this page uses
+// a taller local control height instead (see report: shared-file follow-up).
+constexpr int kControlHeight = UI_CONTROL_HEIGHT_LARGE;
 }  // namespace
 void UIAllocationPage::onEnter(lv_obj_t* parent) {
     root_ = lv_obj_create(parent);
@@ -33,27 +42,75 @@ void UIAllocationPage::onEnter(lv_obj_t* parent) {
     lv_obj_set_size(root_, UI_CONTENT_WIDTH, UI_CONTENT_HEIGHT);
     lv_obj_set_style_pad_all(root_, 0, 0);
     lv_obj_remove_flag(root_, LV_OBJ_FLAG_SCROLLABLE);
-    const int width = (UI_CONTENT_WIDTH - 2 * UI_MARGIN_X - 3 * UI_GUTTER) / 4;
-    const int height = UI_CONTENT_HEIGHT / 2;
+
+    // Four cards filling the content area in a 2x2 grid, with UI_HINT_HEIGHT
+    // reserved at the bottom for the connection/reading/error hint line.
+    const int gridH = UI_CONTENT_HEIGHT - UI_HINT_HEIGHT;
+    const int cardW = (UI_CONTENT_WIDTH - 2 * UI_PAGE_PAD - UI_GUTTER_WIDE) / 2;
+    const int cardH = (gridH - 2 * UI_PAGE_PAD - UI_GUTTER_WIDE) / 2;
+    const int controlW = cardW - 2 * UI_PADDING_LARGE;
+    const int descY = UI_PADDING_LARGE + kLabelToControl + kControlHeight + UI_GUTTER;
+
     for (uint8_t i = 0; i < 4; ++i) {
-        tiles_[i] = valueTileCreate(root_,
-                                    UI_MARGIN_X + i * (width + UI_GUTTER),
-                                    UI_PADDING_LARGE,
-                                    width,
-                                    height,
-                                    names[i],
-                                    "");
-        valueTileSetOnAdjust(tiles_[i], [this, i](int d) {
-            focus_ = i;
-            adjust(i, d);
-        });
+        const int col = i % 2, row = i / 2;
+        const int x = UI_PAGE_PAD + col * (cardW + UI_GUTTER_WIDE);
+        const int y = UI_PAGE_PAD + row * (cardH + UI_GUTTER_WIDE);
+        card_[i] = cardCreate(root_, x, y, cardW, cardH);
+        capsLabelCreate(card_[i], kCardNames[i], UI_PADDING_LARGE, UI_PADDING_LARGE);
+        badge_[i] = badgeCreate(card_[i], kBadgeNames[i], UI_PADDING_LARGE, UI_PADDING_LARGE);
+        desc_[i] = lv_label_create(card_[i]);
+        lv_obj_set_style_text_font(desc_[i], UI_FONT_SMALL, 0);
+        lv_obj_set_style_text_color(desc_[i], UI_COLOR_DIM, 0);
+        lv_obj_set_pos(desc_[i], UI_PADDING_LARGE, descY);
+        lv_obj_set_width(desc_[i], cardW - 2 * UI_PADDING_LARGE);
+        lv_label_set_long_mode(desc_[i], LV_LABEL_LONG_WRAP);
+        lv_label_set_text(desc_[i], "");
     }
-    status_ = lv_label_create(root_);
-    ui_theme_apply_label_style(status_, false);
-    lv_obj_set_style_text_font(status_, UI_FONT_SMALL, 0);
-    lv_obj_set_pos(status_, UI_MARGIN_X, height + 2 * UI_PADDING_LARGE);
-    lv_obj_set_width(status_, UI_CONTENT_WIDTH - 2 * UI_MARGIN_X);
-    lv_label_set_long_mode(status_, LV_LABEL_LONG_WRAP);
+
+    seg_settings_ = segmentedCreate(card_[0],
+                                    UI_PADDING_LARGE,
+                                    UI_PADDING_LARGE + kLabelToControl,
+                                    controlW,
+                                    kControlHeight,
+                                    kSettingsLabels,
+                                    2);
+    seg_mode_ = segmentedCreate(card_[1],
+                                UI_PADDING_LARGE,
+                                UI_PADDING_LARGE + kLabelToControl,
+                                controlW,
+                                kControlHeight,
+                                kModeLabels,
+                                2);
+    // Voice limit is 0..8 (Auto, 1..8 - nine values), too many for a
+    // segmented well (kSegmentMax = 6), so it uses the Cycle control instead,
+    // per ui_controls.h's own "six to sixteen values" guidance.
+    cycle_limit_ = cycleCreate(card_[2],
+                               UI_PADDING_LARGE,
+                               UI_PADDING_LARGE + kLabelToControl,
+                               controlW,
+                               kControlHeight,
+                               9);
+    seg_steal_ = segmentedCreate(card_[3],
+                                 UI_PADDING_LARGE,
+                                 UI_PADDING_LARGE + kLabelToControl,
+                                 controlW,
+                                 kControlHeight,
+                                 kStealLabels,
+                                 3);
+
+    // A press reuses the existing adjust()/send(ALLOC_SET) path: compute the
+    // delta from the pressed option to the current confirmed value. adjust()
+    // itself guards on readiness/scope, so these lambdas stay thin.
+    segmentedSetOnSelect(seg_settings_, [this](int idx) { adjust(0, idx == 0 ? -1 : 1); });
+    segmentedSetOnSelect(
+        seg_mode_, [this](int idx) { adjust(1, idx - static_cast<int>(model_.Effective().mode)); });
+    cycleSetOnAdvance(cycle_limit_, [this] { adjust(2, 1); });
+    segmentedSetOnSelect(seg_steal_, [this](int idx) {
+        adjust(3, idx - static_cast<int>(model_.Effective().steal));
+    });
+
+    hint_ = hintCreate(root_);
+
     timer_ = lv_timer_create(tick, 100, this);
     onTrackChanged();
 }
@@ -63,9 +120,17 @@ void UIAllocationPage::onExit() {
     timer_ = nullptr;
     if (root_)
         lv_obj_delete(root_);
-    root_ = status_ = nullptr;
-    for (auto& t: tiles_)
-        t = {};
+    root_ = hint_ = nullptr;
+    for (auto& c: card_)
+        c = nullptr;
+    for (auto& b: badge_)
+        b = nullptr;
+    for (auto& d: desc_)
+        d = nullptr;
+    seg_settings_ = Segmented{};
+    seg_mode_ = Segmented{};
+    seg_steal_ = Segmented{};
+    cycle_limit_ = Cycle{};
     model_.Reset(getCurrentTrack(), scope_);
 }
 void UIAllocationPage::onTrackChanged() {
@@ -73,6 +138,7 @@ void UIAllocationPage::onTrackChanged() {
     pending_at_ = 0;
     timed_out_ = false;
     keys_ = UINT32_MAX;
+    header_state_ = 0xFF;
     alive_ = inter_mcu_backend_link_alive();
     read();
     render();
@@ -155,45 +221,76 @@ void UIAllocationPage::adjust(uint8_t field, int delta) {
     }
     send(ALLOC_SET, policy, inherit);
 }
+namespace {
+// Shared by headerStatus() (const) and render(): 0 nothing (disconnected or
+// still reading), 1 APPLYING, 2 EDITED, 3 APPLIED.
+uint8_t headerCode(bool alive, bool haveData, bool pending, bool dirty) {
+    if (!alive || !haveData)
+        return 0;
+    if (pending)
+        return 1;
+    if (dirty)
+        return 2;
+    return 3;
+}
+}  // namespace
+HeaderStatus UIAllocationPage::headerStatus() const {
+    const auto& s = model_.State();
+    const bool haveData = model_.Valid() && s.valid;
+    switch (headerCode(alive_, haveData, model_.Pending(), s.dirty)) {
+        case 1:
+            return {"APPLYING", HeaderTone::Accent};
+        case 2:
+            return {"EDITED", HeaderTone::Warn};
+        case 3:
+            return {"APPLIED", HeaderTone::Ok};
+        default:
+            return {};
+    }
+}
 void UIAllocationPage::render() {
     if (!root_)
         return;
     const auto& s = model_.State();
     const auto p = model_.Effective();
-    const char* steal[] = {"Own only", "Own first", "Any"};
-    char limit[16];
-    std::snprintf(limit, sizeof(limit), "%u", p.limit);
-    const char* values[] = {
-        scope_ == ALLOC_SOUND ? "Instrument" : (s.inherited ? "Instrument" : "Track"),
-        p.mode == A::PlayMode::Mono ? "Mono" : "Poly",
-        p.limit ? limit : "Auto",
-        steal[static_cast<uint8_t>(p.steal)]};
+    const bool ready = alive_ && model_.Ready();
+    const bool haveData = model_.Valid() && s.valid;
+    const bool trackScope = scope_ == ALLOC_TRACK;
+
     for (uint8_t i = 0; i < 4; ++i) {
-        valueTileSetFocus(tiles_[i], i == focus_ && alive_ && model_.Ready());
-        const char* value = model_.Valid() && s.valid ? values[i] : "--";
-        if (std::strcmp(lv_label_get_text(tiles_[i].value), value))
-            valueTileSetValue(tiles_[i], value);
+        const bool focused = i == focus_ && ready;
+        cardSetFocus(card_[i], focused);
+        badgeSetActive(badge_[i], focused);
     }
-    const char* message = !alive_            ? "Audio engine disconnected"
-                          : !model_.Valid()  ? "Reading polyphony..."
-                          : !s.valid         ? "Load an Instrument first."
-                          : s.busy           ? "Instrument loader busy."
-                          : model_.Pending() ? "Applying polyphony..."
-                          : timed_out_       ? "Edit not confirmed. Showing audio engine settings."
-                          : s.error          ? "Edit rejected. Try again."
-                          : s.dirty ? "Edited. Apply keeps changes; Revert restores the edit point."
-                                    : "Settings applied.";
-    char status[440];
-    std::snprintf(
-        status,
-        sizeof(status),
-        "%s\n\nMono: one group; releasing its key retriggers the previous held key.\n"
-        "Group limit includes release tails. Changes affect new notes.\n%s",
-        message,
-        scope_ == ALLOC_SOUND
-            ? "Save the Instrument or kit to keep these settings on the card."
-            : "Track overrides are saved with the Project. Instrument uses the sound's settings.");
-    text(status_, status);
+    segmentedSetEnabled(seg_settings_, ready && trackScope);
+    segmentedSetEnabled(seg_mode_, ready);
+    cycleSetEnabled(cycle_limit_, ready);
+    segmentedSetEnabled(seg_steal_, ready);
+
+    char limitText[16];
+    std::snprintf(limitText, sizeof(limitText), "%u", p.limit);
+    if (haveData) {
+        const int settingsIdx = (!trackScope || s.inherited) ? 0 : 1;
+        segmentedSetChecked(seg_settings_, settingsIdx);
+        segmentedSetChecked(seg_mode_, p.mode == A::PlayMode::Mono ? 1 : 0);
+        cycleSet(cycle_limit_, p.limit, p.limit ? limitText : "Auto");
+        segmentedSetChecked(seg_steal_, static_cast<int>(p.steal));
+    } else {
+        segmentedSetChecked(seg_settings_, -1);
+        segmentedSetChecked(seg_mode_, -1);
+        cycleSet(cycle_limit_, 0, "--");
+        segmentedSetChecked(seg_steal_, -1);
+    }
+
+    labelSet(
+        desc_[0],
+        trackScope
+            ? "Track override is saved with the Project. Instrument uses the sound's own settings."
+            : "Only Track Polyphony has a Settings From override.");
+    labelSet(desc_[1], "Mono: releasing a key retriggers the previous held key.");
+    labelSet(desc_[2], "Includes release tails. Changes affect new notes.");
+    labelSet(desc_[3], "Which voice is replaced when the limit is reached.");
+
     const uint32_t state =
         static_cast<uint32_t>(alive_) | (static_cast<uint32_t>(model_.Ready()) << 1) |
         (static_cast<uint32_t>(model_.Pending()) << 2) | (static_cast<uint32_t>(s.dirty) << 3) |
@@ -202,29 +299,42 @@ void UIAllocationPage::render() {
         keys_ = state;
         UINavigator::instance().refreshSoftkeys();
     }
+
+    const char* message = !alive_            ? ""
+                          : !model_.Valid()  ? "Reading polyphony..."
+                          : !s.valid         ? "Load an Instrument first."
+                          : s.busy           ? "Instrument loader busy."
+                          : model_.Pending() ? "Applying..."
+                          : timed_out_       ? "Edit not confirmed. Showing audio engine settings."
+                          : s.error          ? "Edit rejected. Try again."
+                                             : "";
+    labelSet(hint_, message);
+
+    const uint8_t hc = headerCode(alive_, haveData, model_.Pending(), s.dirty);
+    if (hc != header_state_) {
+        header_state_ = hc;
+        UINavigator::instance().refreshContext();
+    }
 }
 std::array<Softkey, NUM_SOFTKEYS> UIAllocationPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
     const bool ready = alive_ && model_.Ready();
+    const bool dirty = model_.State().dirty;
     keys[0] = {"Back", [] { UINavigator::instance().pop(); }, !model_.Pending(), "Applying edit"};
     keys[1] = {
         "Apply",
         [this] { send(ALLOC_APPLY, model_.Effective(), scope_ && model_.State().inherited); },
-        ready && model_.State().dirty,
-        "No edits"};
+        ready && dirty,
+        "No edits",
+        false,
+        dirty ? SoftkeyRole::Primary : SoftkeyRole::Normal};
     keys[2] = {
         "Revert",
         [this] { send(ALLOC_REVERT, model_.Effective(), scope_ && model_.State().inherited); },
-        ready && model_.State().dirty,
-        "No edits"};
-    keys[3] = {"Field >", [this] {
-                   focus_ = static_cast<uint8_t>((focus_ + 1) % 4);
-                   if (!scope_ && !focus_)
-                       focus_ = 1;
-                   render();
-               }};
-    keys[4] = {"Value -", [this] { adjust(focus_, -1); }, ready, "Reading settings"};
-    keys[5] = {"Value +", [this] { adjust(focus_, 1); }, ready, "Reading settings"};
+        ready && dirty,
+        "No edits",
+        false,
+        SoftkeyRole::Destructive};
     return keys;
 }
 void UIAllocationPage::onInput(const InputEvent& e) {

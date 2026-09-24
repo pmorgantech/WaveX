@@ -1,6 +1,6 @@
 #pragma once
 #include "allocation_model.h"
-#include "components/ui_value_tile.h"
+#include "components/ui_controls.h"
 #include "ui_page.h"
 namespace wavex_ui {
 class UIAllocationPage : public UIPage {
@@ -13,17 +13,27 @@ class UIAllocationPage : public UIPage {
     void onExit() override;
     void onTrackChanged() override;
     void onInput(const InputEvent&) override;
+    HeaderStatus headerStatus() const override;
     std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override;
     size_t consoleState(char*, size_t, size_t) override;
     bool consoleCommand(const char*, char*, size_t) override;
 
    private:
     AllocationModel model_;
-    ValueTile tiles_[4]{};
-    lv_obj_t* status_ = nullptr;
+    // Four cards, in the mock's 2x2 reading order: SETTINGS FROM, PLAY MODE,
+    // VOICE LIMIT, STEAL FROM - matching the existing field numbering (0..3)
+    // that adjust()/onInput()/consoleCommand() already use.
+    lv_obj_t* card_[4]{};
+    lv_obj_t* badge_[4]{};
+    lv_obj_t* desc_[4]{};
+    Segmented seg_settings_{};  // field 0: Instrument / Track override
+    Segmented seg_mode_{};      // field 1: Poly / Mono
+    Cycle cycle_limit_{};       // field 2: Auto, 1..8
+    Segmented seg_steal_{};     // field 3: Own only / Own first / Any
+    lv_obj_t* hint_ = nullptr;
     lv_timer_t* timer_ = nullptr;
     uint32_t read_at_ = 0, pending_at_ = 0, keys_ = UINT32_MAX;
-    uint8_t scope_ = 0, focus_ = 1;
+    uint8_t scope_ = 0, focus_ = 1, header_state_ = 0xFF;
     bool alive_ = false, timed_out_ = false;
     void read();
     void service();

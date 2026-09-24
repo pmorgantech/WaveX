@@ -1,5 +1,6 @@
 #pragma once
 
+#include "components/ui_controls.h"
 #include "components/ui_value_tile.h"
 #include "envelope_panel.h"
 #include "input_event.h"
@@ -57,13 +58,39 @@ class UISampleEditPage : public UIPage {
     static constexpr int kVisibleCards = 4;
 
     lv_obj_t* root_ = nullptr;
+    // Status/hint line, drawn through hintCreate() (design turn 2e): audition
+    // state, seam results and "no sample" all read through refreshStatus().
     lv_obj_t* status_label_ = nullptr;
+    // Info card: the compact "sel .../.../zoom ..." line (mono small) and the
+    // sample's card path underneath (mono micro, dim).
     lv_obj_t* info_label_ = nullptr;
+    lv_obj_t* path_label_ = nullptr;
+    char sample_name_[WaveX::Protocol::FILE_NAME_MAX]{};
+
+    // Region/loop markers, restyled as tags on a thin line (design turn 2e):
+    // marker_*_ is the small draggable tag carrying the S/E/LS/LE label -
+    // same object the touch handlers and the widget test's FindLabel() walk
+    // up from - and marker_*_line_ is the purely decorative 2px line that
+    // tracks it. Loop tint fills between LS and LE while the loop is on.
     lv_obj_t* marker_s_ = nullptr;
     lv_obj_t* marker_e_ = nullptr;
+    lv_obj_t* marker_s_line_ = nullptr;
+    lv_obj_t* marker_e_line_ = nullptr;
     ValueTile cards_[PARAM_COUNT] = {};
     lv_obj_t* marker_ls_ = nullptr;
     lv_obj_t* marker_le_ = nullptr;
+    lv_obj_t* marker_ls_line_ = nullptr;
+    lv_obj_t* marker_le_line_ = nullptr;
+    lv_obj_t* loop_tint_ = nullptr;
+
+    // Bottom-row LOOP/CHANNEL controls: a second, touch-first way to reach
+    // loop_enabled_ and channel_mode_ through the same sendEdit() path the
+    // paged cards and the Shift softkeys already use. See buildBottomRow().
+    Toggle loop_toggle_{};
+    Segmented channel_seg_{};
+    /// Cached so the L/R segment disable (mono source) only writes the
+    /// button-matrix control bits when source_channels_ actually changes.
+    bool channel_seg_mono_ = false;
 
     lv_obj_t* wave_panel_ = nullptr;
     std::unique_ptr<class WaveformView> waveform_;
@@ -145,7 +172,7 @@ class UISampleEditPage : public UIPage {
     bool layoutParamStrip();
     void buildParamCard(uint8_t parameter);
     int first_card_ = 0;
-    void buildInfoStrip(lv_obj_t* parent);
+    void buildBottomRow(lv_obj_t* parent);
 
     static void uiTimerCb(lv_timer_t* t);
     void serviceUi();

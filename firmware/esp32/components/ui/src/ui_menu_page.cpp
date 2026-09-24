@@ -3,9 +3,13 @@
 
 #include <esp_log.h>
 
+#include "../components/ui_controls.h"
 #include "../styles/ui_theme.h"
 #include "debug/console_command.h"
 #include "esp_lvgl_port.h"
+#include "ui/current_track.h"
+
+#include <cstdio>
 
 // LVGL locking macros
 #define LV_LOCK() lvgl_port_lock(portMAX_DELAY)
@@ -16,14 +20,27 @@ static const char* TAG = "UI_MENU_PAGE";
 namespace wavex_ui {
 namespace {
 
-// Row geometry. Five rows at this pitch occupy 472 of the 557px content area,
-// which leaves the list top-aligned with room to grow rather than centred and
-// reflowing every time an entry is added.
-constexpr int kListTopPad = 17;
-constexpr int kRowH = 88;
-constexpr int kRowPadX = 24;
-constexpr int kRailW = 6;
-constexpr int kRailH = 44;
+// 4x2 grid filling the 1280x637 content area: UI_PAGE_PAD insets,
+// UI_GUTTER_WIDE gaps between cards. Columns divide evenly (305 px each);
+// rows leave a few px of unused slack at the very bottom rather than an
+// asymmetric off-by-one row height.
+constexpr int kCols = 4;
+constexpr int kRows = 2;
+constexpr int kCardW = (UI_CONTENT_WIDTH - 2 * UI_PAGE_PAD - (kCols - 1) * UI_GUTTER_WIDE) / kCols;
+constexpr int kCardH = (UI_CONTENT_HEIGHT - 2 * UI_PAGE_PAD - (kRows - 1) * UI_GUTTER_WIDE) / kRows;
+
+int colX(int col) {
+    return UI_PAGE_PAD + col * (kCardW + UI_GUTTER_WIDE);
+}
+int rowY(int row) {
+    return UI_PAGE_PAD + row * (kCardH + UI_GUTTER_WIDE);
+}
+
+// Card internals, matching the padding ui_value_tile.cpp established for the
+// v2 cards ("design turn 2d") rather than inventing a second inset.
+constexpr int kCardPadX = 20;
+constexpr int kCardPadY = 16;
+constexpr int kChipSize = 48;
 constexpr int kDotSize = 10;
 
 }  // namespace
@@ -37,28 +54,17 @@ void UIMenuPage::onEnter(lv_obj_t* parent) {
     lv_obj_align(root_, LV_ALIGN_TOP_LEFT, 0, 0);
     lv_obj_remove_flag(root_, LV_OBJ_FLAG_SCROLLABLE);
 
-    // Title is rendered by navigator header; omit internal title
+    // Title is rendered by navigator header; omit internal title. The grid
+    // always fits the content area (<= 8 items), so cards are absolutely
+    // positioned children of root_ rather than a scrolling container.
+    rebuildGrid();
 
-    // Not lv_list: the design's row is a card with a focus rail, a title, a
-    // purpose line and a live context readout, which is more structure than a
-    // list button holds. A plain flex column of cards also lets a selection
-    // change restyle two rows instead of rebuilding all of them.
-    list_ = lv_obj_create(root_);
-    lv_obj_remove_style_all(list_);
-    lv_obj_set_size(list_, UI_CONTENT_WIDTH - 2 * UI_MARGIN_X, UI_CONTENT_HEIGHT - kListTopPad);
-    lv_obj_set_pos(list_, UI_MARGIN_X, kListTopPad);
-    lv_obj_set_style_bg_opa(list_, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_flex_flow(list_, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(list_, UI_GUTTER, 0);
-    lv_obj_set_scroll_dir(list_, LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(list_, LV_SCROLLBAR_MODE_AUTO);
-
-    rebuildList();
+    updateContextLine();
 
     // One second is fast enough for "is the link up" and slow enough that the
     // menu costs nothing to leave sitting on screen. Each tick writes a label
     // only when its text actually changed, so a steady state does not
-    // invalidate the row at all.
+    // invalidate a card at all.
     context_timer_ = lv_timer_create(
         [](lv_timer_t* t) {
             static_cast<UIMenuPage*>(lv_timer_get_user_data(t))->refreshContext();
@@ -75,7 +81,6 @@ void UIMenuPage::onExit() {
     if (root_) {
         lv_obj_del(root_);
         root_ = nullptr;
-        list_ = nullptr;
     }
     // The Row pointers belong to the tree just deleted; keeping them would
     // leave applyRowState() writing styles into freed objects on re-entry.
@@ -99,6 +104,16 @@ void UIMenuPage::onInput(const InputEvent& evt) {
     }
 }
 
+void UIMenuPage::onTrackChanged() {
+    updateContextLine();
+    UINavigator::instance().refreshContext();
+}
+
+void UIMenuPage::updateContextLine() {
+    snprintf(
+        context_line_, sizeof(context_line_), "Track %u", trackDisplayNumber(getCurrentTrack()));
+}
+
 std::array<Softkey, NUM_SOFTKEYS> UIMenuPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
 
@@ -111,72 +126,70 @@ std::array<Softkey, NUM_SOFTKEYS> UIMenuPage::getSoftkeys() {
     return keys;
 }
 
-void UIMenuPage::rebuildList() {
-    if (!list_)
+void UIMenuPage::rebuildGrid() {
+    if (!root_)
         return;
-    lv_obj_clean(list_);
+    lv_obj_clean(root_);
     rows_.clear();
     rows_.resize(items_.size());
 
-    for (size_t i = 0; i < items_.size(); ++i) {
+    for (size_t i = 0; i < items_.size() && i < static_cast<size_t>(kCols * kRows); ++i) {
         const MenuItem& item = items_[i];
         Row& row = rows_[i];
+        const int col = static_cast<int>(i) % kCols;
+        const int line = static_cast<int>(i) / kCols;
 
-        row.card = lv_obj_create(list_);
-        lv_obj_remove_style_all(row.card);
-        lv_obj_set_size(row.card, lv_pct(100), kRowH);
-        // A menu row is a button, so it is drawn as one: a lifted fill and an
-        // edge you can see against the page rather than the hairline a
-        // read-only card gets. On this panel the card/line pair is only a few
-        // RGB565 steps off the background, which reads as a list, not as five
-        // things you can press.
-        lv_obj_set_style_bg_color(row.card, UI_COLOR_CARD_ALT, 0);
-        lv_obj_set_style_bg_opa(row.card, LV_OPA_COVER, 0);
-        lv_obj_set_style_bg_color(
-            row.card, UI_COLOR_CARD, static_cast<lv_style_selector_t>(LV_STATE_PRESSED));
-        lv_obj_set_style_radius(row.card, UI_RADIUS_BUTTON, 0);
-        lv_obj_set_style_pad_hor(row.card, kRowPadX, 0);
-        lv_obj_remove_flag(row.card, LV_OBJ_FLAG_SCROLLABLE);
+        row.card = cardCreate(root_, colX(col), rowY(line), kCardW, kCardH);
         lv_obj_add_flag(row.card, LV_OBJ_FLAG_CLICKABLE);
 
-        // A rail rather than a fill change for focus: the row keeps its own
-        // colour, so a focused row and a row you are simply reading do not
-        // swap which one looks "on".
-        row.rail = lv_obj_create(row.card);
-        lv_obj_remove_style_all(row.rail);
-        lv_obj_set_size(row.rail, kRailW, kRailH);
-        lv_obj_align(row.rail, LV_ALIGN_LEFT_MID, 0, 0);
-        lv_obj_set_style_bg_opa(row.rail, LV_OPA_COVER, 0);
-        lv_obj_set_style_radius(row.rail, kRailW / 2, 0);
+        // Number chip: accent-filled when this card is the selection,
+        // line-filled otherwise. applyRowState() below sets its colours.
+        row.chip = lv_obj_create(row.card);
+        lv_obj_remove_style_all(row.chip);
+        lv_obj_set_size(row.chip, kChipSize, kChipSize);
+        lv_obj_set_pos(row.chip, kCardPadX, kCardPadY);
+        lv_obj_set_style_bg_opa(row.chip, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(row.chip, UI_RADIUS_CHIP, 0);
+        lv_obj_remove_flag(row.chip, LV_OBJ_FLAG_SCROLLABLE);
+
+        row.chip_label = lv_label_create(row.chip);
+        char number[4];
+        snprintf(number, sizeof(number), "%02u", static_cast<unsigned>(i + 1));
+        lv_label_set_text(row.chip_label, number);
+        lv_obj_set_style_text_font(row.chip_label, UI_FONT_MONO_SMALL, 0);
+        lv_obj_center(row.chip_label);
+
+        // The panel jump-key name, when this group really has one
+        // (createMainMenu() passes it through addItem()'s hint); left blank
+        // rather than showing a key that does not exist.
+        if (!item.hint.empty()) {
+            lv_obj_t* hint = lv_label_create(row.card);
+            lv_label_set_text(hint, item.hint.c_str());
+            lv_obj_set_style_text_font(hint, UI_FONT_MONO_MICRO, 0);
+            lv_obj_set_style_text_color(hint, UI_COLOR_DIMMER, 0);
+            lv_obj_align(hint, LV_ALIGN_TOP_RIGHT, -kCardPadX, kCardPadY);
+        }
 
         lv_obj_t* title = lv_label_create(row.card);
         lv_label_set_text(title, item.label.c_str());
         lv_obj_set_style_text_font(title, UI_FONT_HEADING, 0);
         lv_obj_set_style_text_color(title, UI_COLOR_FG, 0);
-        lv_obj_align(title, LV_ALIGN_LEFT_MID, kRailW + 20, item.purpose.empty() ? 0 : -15);
+        lv_obj_set_pos(title, kCardPadX, kCardPadY + kChipSize + UI_PADDING_MEDIUM);
 
         if (!item.purpose.empty()) {
             lv_obj_t* purpose = lv_label_create(row.card);
             lv_label_set_text(purpose, item.purpose.c_str());
             lv_obj_set_style_text_font(purpose, UI_FONT_SMALL, 0);
             lv_obj_set_style_text_color(purpose, UI_COLOR_DIM, 0);
-            lv_obj_align(purpose, LV_ALIGN_LEFT_MID, kRailW + 20, 16);
+            lv_obj_set_width(purpose, kCardW - 2 * kCardPadX);
+            lv_label_set_long_mode(purpose, LV_LABEL_LONG_WRAP);
+            lv_obj_align_to(purpose, title, LV_ALIGN_OUT_BOTTOM_LEFT, 0, UI_PADDING_SMALL);
         }
 
-        lv_obj_t* chevron = lv_label_create(row.card);
-        // LV_SYMBOL_RIGHT, not a typographic chevron: the Montserrat tables
-        // are built over printable ASCII, so U+203A would render as a box.
-        lv_label_set_text(chevron, LV_SYMBOL_RIGHT);
-        lv_obj_set_style_text_color(chevron, UI_COLOR_DIMMER, 0);
-        lv_obj_align(chevron, LV_ALIGN_RIGHT_MID, 0, 0);
-
-        if (item.context) {
-            row.context = lv_label_create(row.card);
-            lv_label_set_text(row.context, "");
-            lv_obj_set_style_text_font(row.context, UI_FONT_MONO_SMALL, 0);
-            lv_obj_set_style_text_color(row.context, UI_COLOR_DIM, 0);
-            lv_obj_align(row.context, LV_ALIGN_RIGHT_MID, -28, 0);
-        }
+        // Health dot, then the live context line - bottom-left, in that
+        // reading order. Both are static once placed: the dot's presence
+        // (not its text) decides the context label's x, so neither needs
+        // repositioning as the context text changes on refresh.
         if (item.ok) {
             row.dot = lv_obj_create(row.card);
             lv_obj_remove_style_all(row.dot);
@@ -184,6 +197,17 @@ void UIMenuPage::rebuildList() {
             lv_obj_set_style_radius(row.dot, kDotSize / 2, 0);
             lv_obj_set_style_bg_opa(row.dot, LV_OPA_COVER, 0);
             lv_obj_set_style_bg_color(row.dot, UI_COLOR_DIMMER, 0);
+        }
+        if (item.context) {
+            row.context = lv_label_create(row.card);
+            lv_obj_set_style_text_font(row.context, UI_FONT_MONO_SMALL, 0);
+            lv_obj_set_style_text_color(row.context, UI_COLOR_DIM, 0);
+            lv_label_set_text(row.context, "");
+            const int text_x = kCardPadX + (row.dot ? kDotSize + UI_PADDING_SMALL : 0);
+            lv_obj_align(row.context, LV_ALIGN_BOTTOM_LEFT, text_x, -kCardPadY);
+            if (row.dot) {
+                lv_obj_align_to(row.dot, row.context, LV_ALIGN_OUT_LEFT_MID, -UI_PADDING_SMALL, 0);
+            }
         }
 
         lv_obj_add_event_cb(
@@ -197,7 +221,7 @@ void UIMenuPage::rebuildList() {
                     }
                     self->selected_ = static_cast<int>(j);
                     // Deferred: activating pushes a page, which deletes this
-                    // row while its own event is still being dispatched.
+                    // card while its own event is still being dispatched.
                     lv_async_call(
                         [](void* ud) { static_cast<UIMenuPage*>(ud)->activateSelection(); }, self);
                     break;
@@ -209,41 +233,35 @@ void UIMenuPage::rebuildList() {
         applyRowState(i);
     }
     refreshContext();
-    if (selected_ >= 0 && static_cast<size_t>(selected_) < rows_.size())
-        lv_obj_scroll_to_view(rows_[selected_].card, LV_ANIM_OFF);
 }
 
-// Focus styling for one row. Split out so moving the selection touches only
-// the row losing focus and the row gaining it.
+// Focus styling for one card. Split out so moving the selection touches only
+// the card losing focus and the card gaining it.
 void UIMenuPage::applyRowState(size_t index) {
     if (index >= rows_.size() || !rows_[index].card) {
         return;
     }
     const bool on = static_cast<int>(index) == selected_;
     Row& row = rows_[index];
-    lv_obj_set_style_border_width(
-        row.card, on ? UI_BORDER_WIDTH_FOCUS : UI_BORDER_WIDTH, LV_PART_MAIN);
-    lv_obj_set_style_border_color(row.card, on ? UI_COLOR_ACCENT : UI_COLOR_EDGE, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(row.rail, on ? UI_COLOR_ACCENT : UI_COLOR_LINE, 0);
+    // cardSetFocus flips one state (LV_STATE_CHECKED); the card's own
+    // card_focus style supplies the 2 px accent border.
+    cardSetFocus(row.card, on);
+    if (row.chip) {
+        lv_obj_set_style_bg_color(row.chip, on ? UI_COLOR_ACCENT : UI_COLOR_LINE, 0);
+    }
+    if (row.chip_label) {
+        lv_obj_set_style_text_color(row.chip_label, on ? UI_COLOR_ACCENT_FG : UI_COLOR_FG, 0);
+    }
 }
 
 // Polled once a second while the menu is on screen. Writes only on change, so
-// a menu nobody is touching costs one comparison per row per second and no
+// a menu nobody is touching costs one comparison per card per second and no
 // invalidation at all.
 void UIMenuPage::refreshContext() {
     for (size_t i = 0; i < rows_.size() && i < items_.size(); ++i) {
         Row& row = rows_[i];
         if (row.context && items_[i].context) {
-            std::string text = items_[i].context();
-            if (text != row.last_context) {
-                row.last_context = text;
-                lv_label_set_text(row.context, text.c_str());
-                if (row.dot) {
-                    lv_obj_update_layout(row.context);
-                    lv_obj_align_to(
-                        row.dot, row.context, LV_ALIGN_OUT_LEFT_MID, -UI_PADDING_MEDIUM, 0);
-                }
-            }
+            labelSet(row.context, items_[i].context().c_str());
         }
         if (row.dot && items_[i].ok) {
             const int ok = items_[i].ok() ? 1 : 0;
@@ -272,12 +290,11 @@ void UIMenuPage::moveSelection(int delta) {
 
     const size_t previous = static_cast<size_t>(selected_);
     selected_ = static_cast<int>((selected_ + delta + items_.size()) % items_.size());
-    // Two rows restyled, not the whole list rebuilt. The old rebuild ran
+    // Two cards restyled, not the whole grid rebuilt. The old rebuild ran
     // lv_obj_clean() plus a full reconstruction on every encoder detent, which
     // invalidated the entire content area to move one highlight.
     applyRowState(previous);
     applyRowState(static_cast<size_t>(selected_));
-    lv_obj_scroll_to_view(rows_[selected_].card, LV_ANIM_OFF);
 
     ESP_LOGD(TAG, "Selection moved to %d: %s", selected_, items_[selected_].label.c_str());
 }
@@ -288,22 +305,6 @@ void UIMenuPage::activateSelection() {
         if (items_[selected_].onSelect) {
             items_[selected_].onSelect();
         }
-    }
-}
-
-// Retained for the case where a click lands on the list container rather than
-// on a row - the per-row handler above is what normally fires.
-void UIMenuPage::list_event_cb(lv_event_t* e) {
-    auto* self = static_cast<UIMenuPage*>(lv_event_get_user_data(e));
-    lv_obj_t* target = static_cast<lv_obj_t*>(lv_event_get_target(e));
-
-    for (size_t i = 0; i < self->rows_.size(); ++i) {
-        if (self->rows_[i].card != target) {
-            continue;
-        }
-        self->selected_ = static_cast<int>(i);
-        lv_async_call([](void* ud) { static_cast<UIMenuPage*>(ud)->activateSelection(); }, self);
-        break;
     }
 }
 

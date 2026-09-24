@@ -205,6 +205,38 @@ TEST_F(SongPageTest, Preview) {
     }
 }
 
+namespace {
+lv_obj_t* FindType(lv_obj_t* obj, const lv_obj_class_t* type) {
+    if (lv_obj_check_type(obj, type))
+        return obj;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(obj); ++i)
+        if (auto* found = FindType(lv_obj_get_child(obj, i), type))
+            return found;
+    return nullptr;
+}
+lv_obj_t* FindNameField(lv_obj_t* root) {
+    for (uint32_t i = 0; i < lv_obj_get_child_count(root); ++i) {
+        auto* child = lv_obj_get_child(root, i);
+        if (lv_obj_check_type(child, &lv_label_class) &&
+            lv_obj_has_flag(child, LV_OBJ_FLAG_CLICKABLE))
+            return child;
+    }
+    return nullptr;
+}
+}  // namespace
+TEST_F(SongPageTest, NameSheetOpensOnFieldTapAndClosesOnCancel) {
+    auto* field = FindNameField(page->root());
+    ASSERT_NE(field, nullptr);
+    EXPECT_EQ(FindType(page->root(), &lv_keyboard_class), nullptr);
+    lv_obj_send_event(field, LV_EVENT_CLICKED, nullptr);
+    auto* keyboard = FindType(page->root(), &lv_keyboard_class);
+    ASSERT_NE(keyboard, nullptr);
+    EXPECT_EQ(page->getSoftkeys()[0].label, "Cancel");
+    EXPECT_EQ(page->getSoftkeys()[5].label, "Confirm");
+    lv_obj_send_event(keyboard, LV_EVENT_CANCEL, nullptr);
+    Advance(1);  // the sheet's cancel is deferred through lv_async_call
+    EXPECT_EQ(FindType(page->root(), &lv_keyboard_class), nullptr);
+}
 TEST_F(SongPageTest, IdenticalStatusPollingDoesNotRepaint) {
     status.used = 1;
     status.length = 1;

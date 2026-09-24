@@ -1,5 +1,6 @@
 #include "ui/ui_sequencer_page.h"
 
+#include "../components/ui_controls.h"
 #include "../styles/ui_theme.h"
 #include "debug/console_command.h"
 #include "inter_mcu.h"
@@ -21,12 +22,107 @@
 namespace wavex_ui {
 using namespace WaveX::Protocol;
 namespace {
-constexpr int kGridX = UI_MARGIN_X + UI_SEQ_TRACK_WIDTH + UI_GUTTER;
-constexpr int kGridW = UI_CONTENT_WIDTH - UI_MARGIN_X - kGridX;
-constexpr int kCellW = (kGridW - 15 * UI_GUTTER) / 16;
 constexpr const char* kScales[] = {"1/32", "1/16", "1/8", "1/4", "1/16T", "1/8T"};
+constexpr const char* kBadges[4] = {"E1", "E2", "E3", "E4"};
+constexpr const char* kStepChips[4] = {"1-16", "17-32", "33-48", "49-64"};
 // Owned by the serialized UI domain; survives page recreation.
 uint32_t s_read_id = 0;
+
+// Layout: a 100-110 px row of seven parameter cards, a 4x16 step grid filling
+// the rest of the content area, and a one-line hint - see docs/roadmap.md's
+// UI v2 pass for the mock this mirrors. Step-window paging (previously the
+// Steps -/Steps + softkeys) now lives in the header tab strip instead, which
+// frees two softkey slots for Notes and the clock-source toggle.
+constexpr int kPad = UI_PAGE_PAD;
+constexpr int kGutterWide = UI_GUTTER_WIDE;
+constexpr int kCardGap = UI_GUTTER;
+constexpr int kTileRowH = 104;
+constexpr int kDetailW = (UI_CONTENT_WIDTH - 2 * kPad - 6 * kCardGap) / 7;
+constexpr int kRowLabelW = 170;
+constexpr int kGridY = kPad + kTileRowH + kGutterWide;
+constexpr int kGridX = kPad + kRowLabelW + kGutterWide;
+constexpr int kGridRowH = 111;
+constexpr int kGridRowGap = 8;
+constexpr int kStepGap = 6;
+constexpr int kGridAreaW = UI_CONTENT_WIDTH - 2 * kPad - kRowLabelW - kGutterWide;
+constexpr int kCellW = (kGridAreaW - (15 * kStepGap + 3 * kStepGap)) / 16;
+
+int stepX(uint8_t col) {
+    int x = kGridX;
+    for (uint8_t c = 1; c <= col; ++c) {
+        x += kCellW + kStepGap;
+        if (c % 4 == 0)
+            x += kStepGap;  // extra gap after every fourth step
+    }
+    return x;
+}
+int rowY(uint8_t row) {
+    return kGridY + row * (kGridRowH + kGridRowGap);
+}
+// 1 chip when the pattern is 16 steps or fewer, up to 4 for the full 64;
+// never zero, so the active step always has a chip to sit in.
+uint32_t stepChipCount(uint16_t length) {
+    if (length <= 16)
+        return 1;
+    if (length <= 32)
+        return 2;
+    if (length <= 48)
+        return 3;
+    return 4;
+}
+
+// Shared static styles for the step grid, defined once. `base` is the
+// permanent foundation added at cell creation and never removed; the fill
+// styles are mutually-exclusive overlays switched with add/remove_style so a
+// state change costs one style swap rather than several property writes.
+// `border_focus`/`border_selected` are a second, independent overlay slot
+// (playhead-or-held vs. the plain cursor) that never shares a property with
+// the fill styles, so add-order between fill and border never matters.
+struct CellStyles {
+    lv_style_t base;
+    lv_style_t fill_alt;         // inactive, odd 4-group
+    lv_style_t fill_active;      // on, selected row
+    lv_style_t fill_active_dim;  // on, other row
+    lv_style_t border_focus;     // playhead or held: 2px UI_COLOR_FG
+    lv_style_t border_selected;  // the cursor step, when not playhead/held: 2px UI_COLOR_DIM
+};
+const CellStyles& cellStyles() {
+    static CellStyles s;
+    static bool ready = false;
+    if (ready)
+        return s;
+    lv_style_init(&s.base);
+    lv_style_set_radius(&s.base, 10);
+    lv_style_set_border_width(&s.base, 0);
+    lv_style_set_outline_width(&s.base, 0);
+    lv_style_set_shadow_width(&s.base, 0);
+    lv_style_set_pad_all(&s.base, 0);
+    lv_style_set_bg_opa(&s.base, LV_OPA_COVER);
+    lv_style_set_bg_color(&s.base, UI_COLOR_CARD);
+    lv_style_set_text_color(&s.base, UI_COLOR_DIM);
+
+    lv_style_init(&s.fill_alt);
+    lv_style_set_bg_color(&s.fill_alt, UI_COLOR_CARD_ALT);
+
+    lv_style_init(&s.fill_active);
+    lv_style_set_bg_color(&s.fill_active, UI_COLOR_ACCENT);
+    lv_style_set_text_color(&s.fill_active, UI_COLOR_ACCENT_FG);
+
+    lv_style_init(&s.fill_active_dim);
+    lv_style_set_bg_color(&s.fill_active_dim, UI_COLOR_DIM);
+    lv_style_set_text_color(&s.fill_active_dim, UI_COLOR_ACCENT_FG);
+
+    lv_style_init(&s.border_focus);
+    lv_style_set_border_width(&s.border_focus, UI_BORDER_WIDTH_FOCUS);
+    lv_style_set_border_color(&s.border_focus, UI_COLOR_FG);
+
+    lv_style_init(&s.border_selected);
+    lv_style_set_border_width(&s.border_selected, UI_BORDER_WIDTH_FOCUS);
+    lv_style_set_border_color(&s.border_selected, UI_COLOR_DIM);
+
+    ready = true;
+    return s;
+}
 
 void text(lv_obj_t* label, const char* value) {
     if (label && std::strcmp(lv_label_get_text(label), value) != 0)
@@ -44,121 +140,93 @@ void UISequencerPage::onEnter(lv_obj_t* parent) {
     lv_obj_set_size(root_, UI_CONTENT_WIDTH, UI_CONTENT_HEIGHT);
     lv_obj_set_style_pad_all(root_, 0, 0);
     lv_obj_remove_flag(root_, LV_OBJ_FLAG_SCROLLABLE);
-    const int width = (UI_CONTENT_WIDTH - 2 * UI_MARGIN_X - 3 * UI_GUTTER) / 4;
+
+    // (1) Row of seven parameter cards: TEMPO/SWING/LENGTH/SCALE/VELOCITY/
+    // PROBABILITY/NOTE in normal mode, or the four lock slots plus LOCK SLOT/
+    // PARAMETER/VALUE while locks_mode_ is active - same seven tiles, just
+    // relabeled (see render()/renderLocks()). Only the first four are bound
+    // to a physical encoder (E1-E4), so only they carry a badge; all seven
+    // stay touch-adjustable via valueTileSetOnAdjust.
     const char* names[] = {"TEMPO", "SWING", "LENGTH", "SCALE", "VELOCITY", "PROBABILITY", "NOTE"};
     const char* units[] = {"BPM", "%", "steps", " ", " ", "%", "MIDI"};
     for (uint8_t i = 0; i < 7; ++i) {
-        const int x = UI_MARGIN_X + (i < 4 ? i : i - 4) * (width + UI_GUTTER);
-        const int y = i < 4 ? UI_PADDING_SMALL : UI_SEQ_DETAIL_TOP;
-        tiles_[i] = valueTileCreate(root_,
-                                    x,
-                                    y,
-                                    width,
-                                    i < 4 ? UI_SEQ_TOOLBAR_HEIGHT : UI_SEQ_DETAIL_HEIGHT,
-                                    names[i],
-                                    units[i]);
+        const int x = kPad + i * (kDetailW + kCardGap);
+        tiles_[i] = valueTileCreate(root_, x, kPad, kDetailW, kTileRowH, names[i], units[i]);
+        if (i < 4)
+            valueTileSetBadge(tiles_[i], kBadges[i]);
         valueTileSetOnAdjust(tiles_[i], [this, i](int delta) { adjust(i, delta); });
-        lv_obj_add_flag(tiles_[i].bar_track, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(tiles_[i].knob, LV_OBJ_FLAG_HIDDEN);
     }
-    const int controls_x = UI_MARGIN_X + 3 * (width + UI_GUTTER);
-    const int button_width = (width - UI_GUTTER) / 2;
-    clock_button_ = lv_button_create(root_);
-    stop_button_ = lv_button_create(root_);
-    for (auto* button: {clock_button_, stop_button_}) {
-        ui_theme_apply_button_style(button, false);
-        lv_obj_set_style_shadow_width(button, 0, 0);
-        lv_obj_set_size(button, button_width, UI_SEQ_DETAIL_HEIGHT / 2);
-    }
-    lv_obj_set_pos(clock_button_, controls_x, UI_SEQ_DETAIL_TOP);
-    lv_obj_set_pos(stop_button_, controls_x + button_width + UI_GUTTER, UI_SEQ_DETAIL_TOP);
-    clock_label_ = lv_label_create(clock_button_);
-    lv_obj_set_style_text_font(clock_label_, UI_FONT_SMALL, 0);
-    lv_obj_center(clock_label_);
-    auto* stop_label = lv_label_create(stop_button_);
-    lv_label_set_text(stop_label, "Stop");
-    lv_obj_set_style_text_font(stop_label, UI_FONT_SMALL, 0);
-    lv_obj_center(stop_label);
-    lv_obj_add_event_cb(
-        clock_button_,
-        [](lv_event_t* event) {
-            auto* page = static_cast<UISequencerPage*>(lv_event_get_user_data(event));
-            page->clockSource(page->settings_.clock_source == SEQ_CLOCK_MIDI ? SEQ_CLOCK_INTERNAL
-                                                                             : SEQ_CLOCK_MIDI);
-        },
-        LV_EVENT_CLICKED,
-        this);
-    lv_obj_add_event_cb(
-        stop_button_,
-        [](lv_event_t* event) {
-            static_cast<UISequencerPage*>(lv_event_get_user_data(event))->stop();
-        },
-        LV_EVENT_CLICKED,
-        this);
-    status_ = lv_label_create(root_);
-    ui_theme_apply_label_style(status_, false);
-    lv_obj_set_pos(
-        status_, controls_x, UI_SEQ_DETAIL_TOP + UI_SEQ_DETAIL_HEIGHT / 2 + UI_PADDING_SMALL);
-    lv_obj_set_width(status_, button_width);
-    auto* notes_button = lv_button_create(root_);
-    ui_theme_apply_button_style(notes_button, false);
-    lv_obj_set_size(notes_button, button_width, UI_SEQ_DETAIL_HEIGHT / 2);
-    lv_obj_set_pos(notes_button,
-                   controls_x + button_width + UI_GUTTER,
-                   UI_SEQ_DETAIL_TOP + UI_SEQ_DETAIL_HEIGHT / 2 + UI_PADDING_SMALL);
-    auto* notes_label = lv_label_create(notes_button);
-    lv_label_set_text(notes_label, "Notes");
-    lv_obj_set_style_text_font(notes_label, UI_FONT_SMALL, 0);
-    lv_obj_center(notes_label);
-    lv_obj_add_event_cb(
-        notes_button,
-        [](lv_event_t* event) {
-            auto* page = static_cast<UISequencerPage*>(lv_event_get_user_data(event));
-            UINavigator::instance().push(createNotesPage(page->selected_step_));
-        },
-        LV_EVENT_CLICKED,
-        this);
-    lv_obj_set_style_text_font(status_, UI_FONT_SMALL, 0);
-    lv_label_set_long_mode(status_, LV_LABEL_LONG_WRAP);
+
+    // (2) 4x16 step grid: a 170 px label card per row, plus sixteen step
+    // cells with a 6 px gap (12 px after every fourth step).
     for (uint8_t row = 0; row < 4; ++row) {
-        const int y = UI_SEQ_GRID_TOP + row * UI_SEQ_ROW_HEIGHT;
-        auto* button = lv_button_create(root_);
-        row_buttons_[row] = button;
+        const int y = rowY(row);
+        auto* label_card = lv_button_create(root_);
+        row_buttons_[row] = label_card;
         drawn_rows_[row] = 0xff;
-        ui_theme_apply_button_style(button, false);
-        lv_obj_set_style_shadow_width(button, 0, 0);
-        lv_obj_set_pos(button, UI_MARGIN_X, y);
-        lv_obj_set_size(button, UI_SEQ_TRACK_WIDTH, UI_SEQ_ROW_HEIGHT - UI_GUTTER);
-        row_labels_[row] = lv_label_create(button);
-        lv_obj_set_width(row_labels_[row], UI_SEQ_TRACK_WIDTH - 2 * UI_PADDING_MEDIUM);
+        lv_obj_remove_style_all(label_card);
+        lv_obj_remove_flag(label_card, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_style_bg_opa(label_card, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_color(label_card, UI_COLOR_CARD, 0);
+        lv_obj_set_style_radius(label_card, UI_RADIUS_CARD, 0);
+        lv_obj_set_style_border_side(label_card, LV_BORDER_SIDE_LEFT, 0);
+        lv_obj_set_style_border_width(label_card, 6, 0);
+        lv_obj_set_style_border_color(label_card, UI_COLOR_DIMMER, 0);
+        lv_obj_set_pos(label_card, kPad, y);
+        lv_obj_set_size(label_card, kRowLabelW, kGridRowH);
+
+        row_labels_[row] = lv_label_create(label_card);
+        lv_obj_set_width(row_labels_[row], kRowLabelW - UI_PADDING_MEDIUM - 6 - UI_PADDING_SMALL);
         lv_obj_set_style_text_font(row_labels_[row], UI_FONT_SMALL, 0);
+        lv_obj_set_style_text_align(row_labels_[row], LV_TEXT_ALIGN_LEFT, 0);
         lv_label_set_long_mode(row_labels_[row], LV_LABEL_LONG_DOT);
-        lv_obj_center(row_labels_[row]);
+        lv_obj_align(row_labels_[row], LV_ALIGN_LEFT_MID, UI_PADDING_MEDIUM + 6, 0);
         row_context_[row].owner = this;
         row_context_[row].row = row;
-        lv_obj_add_event_cb(button, rowEvent, LV_EVENT_CLICKED, &row_context_[row]);
+        lv_obj_add_event_cb(label_card, rowEvent, LV_EVENT_CLICKED, &row_context_[row]);
+
         for (uint8_t col = 0; col < 16; ++col) {
             auto& cell = cells_[row][col];
             cell.owner = this;
             cell.row = row;
             cell.column = col;
             cell.drawn = UINT32_MAX;
+            cell.fill_kind = 0xff;
+            cell.border_kind = 0xff;
             cell.button = lv_button_create(root_);
-            // Build a flat grid style before setting geometry: the default
-            // button theme carries blurred shadows and animated transitions.
+            // Flat grid cell: shared static base style only, no per-object
+            // shadow/transition baggage.
             lv_obj_remove_style_all(cell.button);
-            ui_theme_apply_button_style(cell.button, false);
-            lv_obj_set_style_bg_opa(cell.button, LV_OPA_COVER, LV_PART_MAIN);
-            lv_obj_set_style_opa(cell.button, LV_OPA_60, LV_PART_MAIN | LV_STATE_DISABLED);
-            lv_obj_set_pos(cell.button, kGridX + col * (kCellW + UI_GUTTER), y);
-            lv_obj_set_size(cell.button, kCellW, UI_SEQ_ROW_HEIGHT - UI_GUTTER);
-            lv_obj_set_style_pad_all(cell.button, 0, 0);
+            lv_obj_remove_flag(cell.button, LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_add_style(cell.button, &cellStyles().base, 0);
+            lv_obj_set_style_opa(
+                cell.button,
+                LV_OPA_60,
+                LV_PART_MAIN | static_cast<lv_style_selector_t>(LV_STATE_DISABLED));
+            lv_obj_set_pos(cell.button, stepX(col), y);
+            lv_obj_set_size(cell.button, kCellW, kGridRowH);
+
             cell.label = lv_label_create(cell.button);
-            lv_obj_set_style_text_font(cell.label, UI_FONT_MONO_SMALL, 0);
-            lv_obj_center(cell.label);
+            lv_obj_set_style_text_font(cell.label, UI_FONT_MONO_MICRO, 0);
+            lv_obj_align(cell.label, LV_ALIGN_BOTTOM_LEFT, 6, -4);
+
+            cell.dot = lv_obj_create(cell.button);
+            lv_obj_remove_style_all(cell.dot);
+            lv_obj_remove_flag(cell.dot, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_remove_flag(cell.dot, LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_set_size(cell.dot, 8, 8);
+            lv_obj_set_style_radius(cell.dot, 4, 0);
+            lv_obj_set_style_bg_opa(cell.dot, LV_OPA_COVER, 0);
+            lv_obj_add_flag(cell.dot, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_align(cell.dot, LV_ALIGN_TOP_RIGHT, -4, 4);
+
             lv_obj_add_event_cb(cell.button, cellEvent, LV_EVENT_ALL, &cell);
         }
     }
+
+    // (3) Hint line.
+    hint_ = hintCreate(root_);
+
     drawn_lock_slot_ = 0xff;
     settings_.valid = 0;
     link_alive_ = inter_mcu_backend_link_alive();
@@ -195,7 +263,8 @@ void UISequencerPage::onExit() {
         label = nullptr;
     for (auto& button: row_buttons_)
         button = nullptr;
-    status_ = nullptr;
+    hint_ = nullptr;
+    drawn_step_chip_count_ = drawn_step_chip_active_ = 0xff;
     model_.Invalidate();
     clear_armed_ = false;
     // Navigation does not stop an ongoing pattern.
@@ -299,8 +368,10 @@ void UISequencerPage::service() {
         if (inter_mcu_get_seq_playhead(&head) && head.step < SEQ_MAX_STEPS && head.playing <= 1) {
             const bool changed = head.playing != playhead_.playing;
             playhead_ = head;
-            if (changed)
+            if (changed) {
                 UINavigator::instance().refreshSoftkeys();
+                UINavigator::instance().refreshContext();
+            }
         }
         const auto elapsed = static_cast<uint32_t>(lv_tick_get() - requested_at_);
         if ((!model_.Waiting() && elapsed >= 80) || elapsed >= 600)
@@ -309,22 +380,41 @@ void UISequencerPage::service() {
     render();
 }
 
+// kind: 0 = base only (inactive, even group), 1 = fill_alt (inactive, odd
+// group), 2 = fill_active (on, selected row), 3 = fill_active_dim (on, other
+// row). Only ever touches the object when the resolved kind actually changes.
+void UISequencerPage::setCellKind(Cell& cell, uint8_t kind) {
+    if (cell.fill_kind == kind)
+        return;
+    const CellStyles& cs = cellStyles();
+    const lv_style_t* const overlays[4] = {
+        nullptr, &cs.fill_alt, &cs.fill_active, &cs.fill_active_dim};
+    if (cell.fill_kind != 0xff && overlays[cell.fill_kind])
+        lv_obj_remove_style(cell.button, overlays[cell.fill_kind], 0);
+    if (overlays[kind])
+        lv_obj_add_style(cell.button, overlays[kind], 0);
+    cell.fill_kind = kind;
+}
+
+// kind: 0 none, 1 playhead/held (FG), 2 selected cursor (DIM). Mutually
+// exclusive with each other, independent of setCellKind()'s fill overlay.
+void UISequencerPage::setCellBorderKind(Cell& cell, uint8_t kind) {
+    if (cell.border_kind == kind)
+        return;
+    const CellStyles& cs = cellStyles();
+    const lv_style_t* const overlays[3] = {nullptr, &cs.border_focus, &cs.border_selected};
+    if (cell.border_kind != 0xff && cell.border_kind < 3 && overlays[cell.border_kind])
+        lv_obj_remove_style(cell.button, overlays[cell.border_kind], 0);
+    if (kind < 3 && overlays[kind])
+        lv_obj_add_style(cell.button, overlays[kind], 0);
+    cell.border_kind = kind;
+}
+
 void UISequencerPage::render() {
     if (!root_)
         return;
     char value[192];
     const bool midi = settings_.clock_source == SEQ_CLOCK_MIDI;
-    text(clock_label_, midi ? "MIDI" : "Internal");
-    const bool can_change_clock =
-        link_alive_ && settings_.valid && !playhead_.playing && !model_.ReadOnly();
-    if (can_change_clock)
-        lv_obj_remove_state(clock_button_, LV_STATE_DISABLED);
-    else
-        lv_obj_add_state(clock_button_, LV_STATE_DISABLED);
-    if (link_alive_ && settings_.valid)
-        lv_obj_remove_state(stop_button_, LV_STATE_DISABLED);
-    else
-        lv_obj_add_state(stop_button_, LV_STATE_DISABLED);
     const auto bpm = midi ? playhead_.measured_bpm_x100 : settings_.tempo_bpm_x100;
     if (!locks_mode_) {
         std::snprintf(value, sizeof(value), "%u.%02u", bpm / 100, bpm % 100);
@@ -351,26 +441,19 @@ void UISequencerPage::render() {
                                                                             : "",
                       bound && binding.name[0] ? binding.name : "Empty");
         text(row_labels_[row], value);
-        // Row state: solo paints the Track button green and outlines its
-        // steps; a row that is muted - by its own row mute, or because
-        // another Track is soloed - dims to half, steps included.
+        // Row state: the label rail lights accent when this row is selected;
+        // the row (label + its sixteen cells) dims to half when muted, either
+        // by its own row mute or because another Track is soloed. Solo/mute
+        // themselves stay legible via the " / SOLO"/" / MUTE" text above, not
+        // a second accent colour, per the restrained-colour rule.
         const bool selected_row = getCurrentTrack() == track;
         const bool solo_here = soloed(track);
         const bool row_muted = model_.HasSnapshot(row) && !model_.Row(row).enabled;
         const bool dim = row_muted || (soloActive() && !solo_here);
-        const uint8_t row_flags =
-            (selected_row ? 1u : 0u) | (solo_here ? 2u : 0u) | (dim ? 4u : 0u);
+        const uint8_t row_flags = (selected_row ? 1u : 0u) | (dim ? 2u : 0u);
         if (drawn_rows_[row] != row_flags) {
-            lv_obj_set_style_bg_color(row_buttons_[row],
-                                      solo_here      ? UI_COLOR_OK
-                                      : selected_row ? UI_COLOR_ACCENT
-                                                     : UI_COLOR_CARD_ALT,
-                                      0);
-            lv_obj_set_style_border_color(row_buttons_[row],
-                                          solo_here      ? UI_COLOR_OK
-                                          : selected_row ? UI_COLOR_ACCENT
-                                                         : UI_COLOR_LINE,
-                                          0);
+            lv_obj_set_style_border_color(
+                row_buttons_[row], selected_row ? UI_COLOR_ACCENT : UI_COLOR_DIMMER, 0);
             lv_obj_set_style_opa(row_buttons_[row], dim ? LV_OPA_50 : LV_OPA_COVER, 0);
             drawn_rows_[row] = row_flags;
         }
@@ -381,40 +464,61 @@ void UISequencerPage::render() {
             const bool enabled = ready && step < model_.Row(row).length;
             const bool on = ready && model_.Row(row).steps[col].on;
             const bool head = link_alive_ && playhead_.playing && playhead_.step == step;
-            const bool selected = getCurrentTrack() == track && selected_step_ == step;
-            const uint32_t flags = (enabled ? 1u : 0u) | (on ? 2u : 0u) | (head ? 4u : 0u) |
-                                   (selected ? 8u : 0u) | (solo_here ? 16u : 0u) | (dim ? 32u : 0u);
+            const bool held = held_cell_ == &cell;
+            // The cursor: the step velocity/probability/note edits apply to
+            // when nothing is held. Distinct from selected_row (every step in
+            // the current Track) and drawn with UI_COLOR_DIM rather than the
+            // FG playhead/held border, so the two never look the same.
+            const bool selected = selected_row && step == selected_step_;
+            bool locked = false;
+            if (ready)
+                for (const auto& lock: model_.Row(row).steps[col].locks)
+                    locked |= lock.parameter != 0;
+            const uint32_t flags = (enabled ? 1u : 0u) | (on ? 2u : 0u) | (selected_row ? 4u : 0u) |
+                                   (head ? 8u : 0u) | (held ? 16u : 0u) | (locked ? 32u : 0u) |
+                                   (dim ? 64u : 0u) | (selected ? 128u : 0u);
             if (flags != cell.drawn) {
                 if (enabled)
                     lv_obj_remove_state(cell.button, LV_STATE_DISABLED);
                 else
                     lv_obj_add_state(cell.button, LV_STATE_DISABLED);
-                lv_obj_set_style_bg_color(cell.button, on ? UI_COLOR_ACCENT : UI_COLOR_CARD_ALT, 0);
-                lv_obj_set_style_text_color(cell.button, on ? UI_COLOR_ACCENT_FG : UI_COLOR_DIM, 0);
-                // The playhead column's orange outline wins over the solo
-                // row's green where they cross; selection sits between.
-                lv_obj_set_style_border_width(
-                    cell.button,
-                    head || selected || solo_here ? UI_BORDER_WIDTH_FOCUS : UI_BORDER_WIDTH,
-                    0);
-                lv_obj_set_style_border_color(cell.button,
-                                              head        ? UI_COLOR_WARN
-                                              : selected  ? UI_COLOR_ACCENT
-                                              : solo_here ? UI_COLOR_OK
-                                                          : UI_COLOR_LINE,
-                                              0);
+                const uint8_t group_alt = (col / 4) % 2;
+                setCellKind(cell, !on ? group_alt : (selected_row ? 2 : 3));
+                setCellBorderKind(cell, (head || held) ? 1 : (selected ? 2 : 0));
+                if (locked) {
+                    lv_obj_set_style_bg_color(cell.dot, on ? UI_COLOR_ACCENT_FG : UI_COLOR_FG, 0);
+                    lv_obj_remove_flag(cell.dot, LV_OBJ_FLAG_HIDDEN);
+                } else {
+                    lv_obj_add_flag(cell.dot, LV_OBJ_FLAG_HIDDEN);
+                }
                 lv_obj_set_style_opa(cell.button, dim ? LV_OPA_50 : LV_OPA_COVER, 0);
                 cell.drawn = flags;
             }
-            bool locked = false;
-            if (ready)
-                for (const auto& lock: model_.Row(row).steps[col].locks)
-                    locked |= lock.parameter != 0;
-            std::snprintf(value, sizeof(value), "%02u%s", step + 1, locked ? "*" : "");
+            std::snprintf(value, sizeof(value), "%02u", step + 1);
             text(cell.label, value);
         }
     }
-    if (!locks_mode_) {
+    char hint[128];
+    if (locks_mode_)
+        renderLocks();
+    else {
+        const char* labels[] = {
+            "TEMPO", "SWING", "LENGTH", "SCALE", "VELOCITY", "PROBABILITY", "NOTE"};
+        const char* units[] = {"BPM", "%", "steps", "", "", "%"};
+        for (uint8_t i = 0; i < 7; ++i) {
+            text(tiles_[i].label, labels[i]);
+            if (i < 6)
+                text(tiles_[i].unit, i == 0 && midi ? "BPM MIDI" : units[i]);
+        }
+        valueTileSetFill(tiles_[0],
+                         settings_.valid ? static_cast<float>(bpm - 2000) / (30000 - 2000) : 0.0f);
+        valueTileSetFill(tiles_[1],
+                         settings_.valid ? static_cast<float>(settings_.swing - 50) / 25.0f : 0.0f);
+        valueTileSetFill(tiles_[2],
+                         settings_.valid ? static_cast<float>(settings_.length - 1) / 63.0f : 0.0f);
+        valueTileSetFill(tiles_[3],
+                         settings_.valid ? static_cast<float>(settings_.scale) / 5.0f : 0.0f);
+
         SequencerGridModel::Step step;
         bool have_step = valueStep(step);
         if (!have_step && link_alive_ && model_.HasSnapshot(selectedRow()) &&
@@ -434,47 +538,47 @@ void UISequencerPage::render() {
             else
                 std::snprintf(value, sizeof(value), "MIDI");
             text(tiles_[6].unit, value);
+            valueTileSetFill(tiles_[4], static_cast<float>(step.velocity - 1) / 126.0f);
+            valueTileSetFill(tiles_[5], static_cast<float>(step.probability) / 100.0f);
+            valueTileSetFill(tiles_[6], static_cast<float>(step.note) / 127.0f);
         } else {
             tileText(tiles_[4], "--");
             tileText(tiles_[5], "--");
             tileText(tiles_[6], "--");
             text(tiles_[6].unit, "MIDI");
+            valueTileSetFill(tiles_[4], 0.0f);
+            valueTileSetFill(tiles_[5], 0.0f);
+            valueTileSetFill(tiles_[6], 0.0f);
         }
-        std::snprintf(value,
-                      sizeof(value),
-                      "Track %u / Step %02u\n%s",
+
+        const char* detail = !link_alive_         ? "Audio engine disconnected"
+                             : clear_armed_       ? "Confirm clear?"
+                             : model_.ReadOnly()  ? "Stop Song to edit"
+                             : !model_.AllReady() ? "Reading pattern..."
+                             : midi               ? (playhead_.sync_state == 2   ? "Clock locked"
+                                                     : playhead_.sync_state == 3 ? "Freewheel"
+                                                     : playhead_.sync_state == 1 ? "Acquiring clock"
+                                                                                 : "Waiting for clock")
+                                                  : "Internal clock";
+        std::snprintf(hint,
+                      sizeof(hint),
+                      "Track %u / Step %02u - %s",
                       trackDisplayNumber(getCurrentTrack()),
                       selected_step_ + 1,
-                      !link_alive_         ? "Audio engine disconnected"
-                      : clear_armed_       ? "Confirm clear?"
-                      : model_.ReadOnly()  ? "Stop Song to edit"
-                      : !model_.AllReady() ? "Reading pattern..."
-                      : midi               ? (playhead_.sync_state == 2   ? "Clock locked"
-                                              : playhead_.sync_state == 3 ? "Freewheel"
-                                              : playhead_.sync_state == 1 ? "Acquiring clock"
-                                                                          : "Waiting for clock")
-                                           : "Internal clock");
-        text(status_, value);
+                      detail);
+        text(hint_, hint);
     }
-    if (locks_mode_)
-        renderLocks();
-    else {
-        const char* labels[] = {
-            "TEMPO", "SWING", "LENGTH", "SCALE", "VELOCITY", "PROBABILITY", "NOTE"};
-        const char* units[] = {"BPM", "%", "steps", "", "", "%"};
-        for (uint8_t i = 0; i < 7; ++i) {
-            text(tiles_[i].label, labels[i]);
-            if (i < 6)
-                text(tiles_[i].unit, i == 0 && midi ? "BPM MIDI" : units[i]);
-        }
-    }
+    syncStepChips();
     char context[sizeof(context_)];
     std::snprintf(context,
                   sizeof(context),
-                  "Pattern %u / Steps %u-%u / %s",
+                  "Pattern %u / Steps %u-%u / %u.%02u BPM %s / %s",
                   model_.PatternSlot() + 1,
                   model_.FirstStep() + 1,
                   model_.FirstStep() + 16,
+                  bpm / 100,
+                  bpm % 100,
+                  midi ? "MIDI" : "INT",
                   !link_alive_        ? "Disconnected"
                   : playhead_.playing ? "Playing"
                                       : "Stopped");
@@ -482,6 +586,31 @@ void UISequencerPage::render() {
         std::snprintf(context_, sizeof(context_), "%s", context);
         UINavigator::instance().refreshContext();
     }
+}
+
+// Keeps the header's step-window chips in sync with model_.FirstStep()/the
+// pattern length, however the change happened - a chip press, Steps
+// paging via FOCUS/onInput crossing a window boundary, or a fresh length
+// reading back from the backend. set() and setActive() both already
+// compare-before-write, but the extra drawn_* gate avoids calling into the
+// navigator at all on an unchanged tick, matching every other render() cache.
+void UISequencerPage::syncStepChips() {
+    const uint32_t count = stepChipCount(settings_.valid ? settings_.length : 64);
+    const uint32_t active = model_.FirstStep() / 16;
+    if (count != drawn_step_chip_count_) {
+        UINavigator::instance().headerTabs().set(kStepChips, count, active, onStepChip, this);
+        drawn_step_chip_count_ = static_cast<uint8_t>(count);
+        drawn_step_chip_active_ = static_cast<uint8_t>(active);
+    } else if (active != drawn_step_chip_active_) {
+        UINavigator::instance().headerTabs().setActive(active);
+        drawn_step_chip_active_ = static_cast<uint8_t>(active);
+    }
+}
+void UISequencerPage::onStepChip(void* user, uint32_t index) {
+    auto& page = *static_cast<UISequencerPage*>(user);
+    // Preserve the within-window offset, exactly like the old Steps -/Steps +
+    // softkeys (focus(selected_step_ +/- 16)) did.
+    page.focus(getCurrentTrack(), static_cast<uint8_t>(index * 16 + (page.selected_step_ % 16)));
 }
 
 bool UISequencerPage::edit(const SeqPatternOpMessage& message) {
@@ -675,6 +804,8 @@ void UISequencerPage::renderLocks() {
         ParameterLocks::Format(lock, value, sizeof(value), unit);
         text(tiles_[i].unit, unit);
         tileText(tiles_[i], value);
+        valueTileSetFill(tiles_[i],
+                         lock.parameter ? static_cast<float>(lock.value) / 65535.0f : 0.0f);
         if (drawn_lock_slot_ != lock_slot_)
             valueTileSetFocus(tiles_[i], lock_slot_ == i);
     }
@@ -683,31 +814,33 @@ void UISequencerPage::renderLocks() {
     text(tiles_[4].unit, "of 4");
     std::snprintf(value, sizeof(value), "%u", lock_slot_ + 1);
     tileText(tiles_[4], value);
+    valueTileSetFill(tiles_[4], static_cast<float>(lock_slot_) / 3.0f);
     text(tiles_[5].label, "PARAMETER");
     text(tiles_[5].unit, "");
-    const auto lock = ready ? step.locks[lock_slot_] : SeqLockState{};
-    const char* parameter_name = ParameterLocks::Name(lock.parameter);
+    const auto current = ready ? step.locks[lock_slot_] : SeqLockState{};
+    const char* parameter_name = ParameterLocks::Name(current.parameter);
     if (std::strcmp(lv_label_get_text(tiles_[5].value), parameter_name) != 0)
         valueTileSetValue(tiles_[5], parameter_name, true);
+    valueTileSetFill(tiles_[5], 0.0f);
     text(tiles_[6].label, "VALUE");
-    ParameterLocks::Format(lock, value, sizeof(value), unit);
+    ParameterLocks::Format(current, value, sizeof(value), unit);
     text(tiles_[6].unit, unit);
     tileText(tiles_[6], value);
-    std::snprintf(value,
-                  sizeof(value),
-                  "Track %u / Step %02u",
+    valueTileSetFill(tiles_[6],
+                     current.parameter ? static_cast<float>(current.value) / 65535.0f : 0.0f);
+
+    const char* detail = !link_alive_ ? "Audio engine disconnected"
+                         : !ready     ? "Reading step..."
+                         : held_cell_ ? "held - turn E1-E4 to write a lock"
+                                      : "dot marks a locked step, hold to write a lock";
+    char hint[128];
+    std::snprintf(hint,
+                  sizeof(hint),
+                  "Track %u / Step %02u %s",
                   trackDisplayNumber(getCurrentTrack()),
-                  selected_step_ + 1);
-    char status[192];
-    std::snprintf(status,
-                  sizeof(status),
-                  "%s\n%s",
-                  value,
-                  !link_alive_ ? "Audio engine disconnected"
-                  : !ready     ? "Reading step..."
-                  : held_cell_ ? "Holding step: turn an encoder to write a lock"
-                               : "* marks a locked step. Hold a step for encoder locks.");
-    text(status_, status);
+                  selected_step_ + 1,
+                  detail);
+    text(hint_, hint);
 }
 bool UISequencerPage::clockSource(uint8_t source) {
     if (!link_alive_ || !settings_.valid || playhead_.playing || model_.ReadOnly() ||
@@ -878,6 +1011,11 @@ PanelPageLeds UISequencerPage::panelLeds() const {
         page.input_mode == SEQ_INPUT_STEP_RECORD || page.input_mode == SEQ_INPUT_LIVE_RECORD;
     return result;
 }
+HeaderStatus UISequencerPage::headerStatus() const {
+    if (link_alive_ && playhead_.playing)
+        return {"PLAYING", HeaderTone::Ok};
+    return {};
+}
 
 std::array<Softkey, NUM_SOFTKEYS> UISequencerPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
@@ -888,6 +1026,7 @@ std::array<Softkey, NUM_SOFTKEYS> UISequencerPage::getSoftkeys() {
         keys[2] = {"Lock -", [this] { adjustLock(4, -1); }, lock_slot_ > 0, "First lock"};
         keys[3] = {"Lock +", [this] { adjustLock(4, 1); }, lock_slot_ < 3, "Last lock"};
         keys[4] = {"Clear lock", [this] { setLock(0, 0); }, editable(), "Reading step"};
+        keys[4].role = SoftkeyRole::Destructive;
         keys[5] = {playhead_.playing                          ? "Stop"
                    : settings_.clock_source == SEQ_CLOCK_MIDI ? "Arm"
                                                               : "Play",
@@ -895,6 +1034,7 @@ std::array<Softkey, NUM_SOFTKEYS> UISequencerPage::getSoftkeys() {
                    ready,
                    "Waiting for the audio engine"};
         keys[5].active = link_alive_ && playhead_.playing;
+        keys[5].role = SoftkeyRole::Primary;
         return keys;
     }
     if (clear_armed_) {
@@ -904,6 +1044,7 @@ std::array<Softkey, NUM_SOFTKEYS> UISequencerPage::getSoftkeys() {
                        UINavigator::instance().refreshSoftkeys();
                    }};
         keys[2] = {"Confirm", [this] { clearRow(); }, ready, "Waiting for the audio engine"};
+        keys[2].role = SoftkeyRole::Destructive;
         return keys;
     }
     keys[1] = {playhead_.playing                          ? "Stop"
@@ -913,6 +1054,7 @@ std::array<Softkey, NUM_SOFTKEYS> UISequencerPage::getSoftkeys() {
                ready,
                "Waiting for the audio engine"};
     keys[1].active = link_alive_ && playhead_.playing;
+    keys[1].role = SoftkeyRole::Primary;
     keys[2] = {"Tracks -",
                [this] { focus(getCurrentTrack() - 4, selected_step_); },
                model_.FirstTrack() > 0,
@@ -921,14 +1063,19 @@ std::array<Softkey, NUM_SOFTKEYS> UISequencerPage::getSoftkeys() {
                [this] { focus(getCurrentTrack() + 4, selected_step_); },
                model_.FirstTrack() < 12,
                "Last four Tracks"};
-    keys[4] = {"Steps -",
-               [this] { focus(getCurrentTrack(), selected_step_ - 16); },
-               model_.FirstStep() > 0,
-               "First sixteen steps"};
-    keys[5] = {"Steps +",
-               [this] { focus(getCurrentTrack(), selected_step_ + 16); },
-               model_.FirstStep() < 48,
-               "Last sixteen steps"};
+    // Steps -/Steps + moved to the header's step-window chips (syncStepChips()),
+    // which freed these two slots for the controls that used to live as
+    // content-area buttons: Notes and the clock-source toggle.
+    keys[4] = {"Notes", [this] { UINavigator::instance().push(createNotesPage(selected_step_)); }};
+    const bool can_change_clock =
+        link_alive_ && settings_.valid && !playhead_.playing && !model_.ReadOnly();
+    keys[5] = {settings_.clock_source == SEQ_CLOCK_MIDI ? "Clock MIDI" : "Clock INT",
+               [this] {
+                   clockSource(settings_.clock_source == SEQ_CLOCK_MIDI ? SEQ_CLOCK_INTERNAL
+                                                                        : SEQ_CLOCK_MIDI);
+               },
+               can_change_clock,
+               !link_alive_ ? "Audio engine disconnected" : "Stop the transport to change clock"};
     return keys;
 }
 std::array<Softkey, NUM_SOFTKEYS> UISequencerPage::getShiftedSoftkeys() {
@@ -957,6 +1104,7 @@ std::array<Softkey, NUM_SOFTKEYS> UISequencerPage::getShiftedSoftkeys() {
                },
                ready,
                "Waiting for the Track"};
+    keys[2].role = SoftkeyRole::Destructive;
     // Solo replaced "Step off" here (2026-09-14): a step is turned off by
     // tapping it or clicking the encoder on it, so that key only duplicated
     // toggle(); solo had no home at all.

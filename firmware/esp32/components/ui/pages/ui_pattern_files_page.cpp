@@ -59,41 +59,28 @@ void UIPatternFilesPage::onEnter(lv_obj_t* parent) {
     ui_theme_apply_label_style(last_, false);
     lv_obj_set_pos(last_, 20, 10);
     lv_obj_set_width(last_, 1220);
-    input_ = lv_textarea_create(root_);
-    lv_textarea_set_one_line(input_, true);
-    lv_textarea_set_max_length(input_, SEQ_FILE_NAME_BYTES - 1);
-    lv_textarea_set_accepted_chars(
-        input_, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 -_");
-    lv_obj_set_pos(input_, 20, 55);
-    lv_obj_set_size(input_, 1220, 65);
-    lv_textarea_set_placeholder_text(input_, "Pattern name");
-    lv_obj_set_style_bg_color(input_, UI_COLOR_CARD, 0);
-    lv_obj_set_style_text_color(input_, UI_COLOR_FG, 0);
-    lv_obj_set_style_text_font(input_, UI_FONT_BODY, 0);
-    lv_obj_set_style_border_color(input_, UI_COLOR_LINE, 0);
+    field_ = lv_label_create(root_);
+    ui_theme_apply_label_style(field_, false);
+    lv_obj_set_pos(field_, 20, 55);
+    lv_obj_set_size(field_, 1220, 65);
+    lv_label_set_text(field_, "Pattern name");
+    lv_label_set_long_mode(field_, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_bg_color(field_, UI_COLOR_CARD, 0);
+    lv_obj_set_style_bg_opa(field_, LV_OPA_COVER, 0);
+    lv_obj_set_style_text_color(field_, UI_COLOR_FG, 0);
+    lv_obj_set_style_text_font(field_, UI_FONT_BODY, 0);
+    lv_obj_set_style_border_color(field_, UI_COLOR_LINE, 0);
+    lv_obj_set_style_border_width(field_, 1, 0);
+    lv_obj_set_style_pad_hor(field_, 12, 0);
+    lv_obj_set_style_pad_ver(field_, (65 - lv_font_get_line_height(UI_FONT_BODY)) / 2, 0);
+    lv_obj_add_flag(field_, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(field_, fieldEvent, LV_EVENT_CLICKED, this);
     hint_ = lv_label_create(root_);
     ui_theme_apply_label_style(hint_, false);
     lv_obj_set_style_text_font(hint_, UI_FONT_SMALL, 0);
     lv_obj_set_pos(hint_, 20, 132);
     lv_obj_set_width(hint_, 1220);
     lv_label_set_long_mode(hint_, LV_LABEL_LONG_WRAP);
-    keyboard_ = lv_keyboard_create(root_);
-    lv_obj_set_size(keyboard_, 1240, 340);
-    lv_obj_set_style_bg_color(keyboard_, UI_COLOR_BG, 0);
-    lv_obj_set_style_bg_color(keyboard_, UI_COLOR_CARD, LV_PART_ITEMS);
-    lv_obj_set_style_text_color(keyboard_, UI_COLOR_FG, LV_PART_ITEMS);
-    lv_obj_set_style_text_font(keyboard_, UI_FONT_BODY, LV_PART_ITEMS);
-    lv_obj_set_style_border_color(keyboard_, UI_COLOR_LINE, LV_PART_ITEMS);
-    lv_obj_set_style_border_width(keyboard_, 1, LV_PART_ITEMS);
-    lv_obj_set_style_bg_color(keyboard_, UI_COLOR_CARD_ALT, LV_PART_ITEMS | LV_STATE_CHECKED);
-    lv_obj_set_style_text_color(keyboard_, UI_COLOR_FG, LV_PART_ITEMS | LV_STATE_CHECKED);
-    lv_obj_set_style_bg_color(keyboard_, UI_COLOR_ACCENT, LV_PART_ITEMS | LV_STATE_PRESSED);
-    lv_obj_set_style_text_color(keyboard_, UI_COLOR_ACCENT_FG, LV_PART_ITEMS | LV_STATE_PRESSED);
-    lv_obj_align(keyboard_, LV_ALIGN_BOTTOM_MID, 0, 0);
-    lv_keyboard_set_textarea(keyboard_, input_);
-    lv_obj_add_event_cb(keyboard_, keyboardEvent, LV_EVENT_READY, this);
-    lv_obj_add_event_cb(keyboard_, keyboardEvent, LV_EVENT_CANCEL, this);
-    lv_obj_add_event_cb(input_, inputEvent, LV_EVENT_CLICKED, this);
     std::snprintf(message_,
                   sizeof(message_),
                   "Save/load in wavex/patterns. File operations stop the streaming preview; Track "
@@ -107,9 +94,10 @@ void UIPatternFilesPage::onExit() {
     if (timer_)
         lv_timer_delete(timer_);
     timer_ = nullptr;
+    nameSheetClose(sheet_);
     if (root_)
         lv_obj_delete(root_);
-    root_ = input_ = keyboard_ = hint_ = last_ = nullptr;
+    root_ = field_ = hint_ = last_ = nullptr;
     pending_id_ = 0;
     valid_ = false;
     confirm_ = 0;
@@ -176,20 +164,19 @@ void UIPatternFilesPage::render() {
                   "Last saved/loaded: %s",
                   valid_ && status_.name[0] ? status_.name : "none");
     label(last_, last);
+    label(field_, field_text_[0] ? field_text_ : "Pattern name");
     label(hint_, !alive_ ? "Audio engine disconnected" : message_);
     if (confirm_ || pending_id_ || (valid_ && status_.busy)) {
-        lv_obj_add_state(input_, LV_STATE_DISABLED);
-        lv_obj_add_state(keyboard_, LV_STATE_DISABLED);
+        lv_obj_add_state(field_, LV_STATE_DISABLED);
     } else {
-        lv_obj_remove_state(input_, LV_STATE_DISABLED);
-        lv_obj_remove_state(keyboard_, LV_STATE_DISABLED);
+        lv_obj_remove_state(field_, LV_STATE_DISABLED);
     }
 }
 void UIPatternFilesPage::choose(uint8_t op) {
     if (!ready())
         return;
     if (op != SEQ_FILE_NEW) {
-        const auto* name = lv_textarea_get_text(input_);
+        const auto* name = field_text_;
         if (!WaveX::PatternFile::ValidName(name)) {
             std::snprintf(message_, sizeof(message_), "%s", errorText(SEQ_FILE_BAD_NAME));
             render();
@@ -243,20 +230,46 @@ void UIPatternFilesPage::cancel() {
 void UIPatternFilesPage::tick(lv_timer_t* timer) {
     static_cast<UIPatternFilesPage*>(lv_timer_get_user_data(timer))->service();
 }
-void UIPatternFilesPage::keyboardEvent(lv_event_t* event) {
-    auto* self = static_cast<UIPatternFilesPage*>(lv_event_get_user_data(event));
-    lv_obj_add_flag(self->keyboard_, LV_OBJ_FLAG_HIDDEN);
-}
-void UIPatternFilesPage::inputEvent(lv_event_t* event) {
+void UIPatternFilesPage::fieldEvent(lv_event_t* event) {
     auto* self = static_cast<UIPatternFilesPage*>(lv_event_get_user_data(event));
     if (self->ready() && !self->confirm_)
-        lv_obj_remove_flag(self->keyboard_, LV_OBJ_FLAG_HIDDEN);
+        self->openNameSheet();
+}
+void UIPatternFilesPage::openNameSheet() {
+    if (sheet_.open())
+        return;
+    NameSheetConfig cfg;
+    cfg.initial = field_text_;
+    cfg.placeholder = "Pattern name";
+    cfg.accepted = kNameSheetFileChars;
+    cfg.max_len = sizeof(field_text_) - 1;
+    sheet_ = nameSheetOpen(
+        root_,
+        cfg,
+        [this](const char* text) {
+            std::snprintf(field_text_, sizeof(field_text_), "%s", text);
+            nameSheetClose(sheet_);
+            render();
+            UINavigator::instance().refreshSoftkeys();
+        },
+        [this] {
+            nameSheetClose(sheet_);
+            UINavigator::instance().refreshSoftkeys();
+        });
+    render();
+    UINavigator::instance().refreshSoftkeys();
 }
 void UIPatternFilesPage::onInput(const InputEvent& event) {
     UIPage::onInput(event);
 }
 std::array<Softkey, NUM_SOFTKEYS> UIPatternFilesPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
+    if (sheet_.open()) {
+        keys[0] = {"Cancel", [this] { nameSheetCancel(sheet_); }};
+        keys[5] = {
+            "Confirm", [this] { nameSheetConfirm(sheet_); }, true, "", false, SoftkeyRole::Primary};
+        return keys;
+    }
     if (confirm_) {
         keys[0] = {"Cancel", [this] { cancel(); }};
         keys[1] = {"Confirm", [this] { send(confirm_); }, ready(), "Waiting for the audio engine"};
@@ -283,9 +296,14 @@ size_t UIPatternFilesPage::consoleState(char* out, size_t cap, size_t len) {
     return AppendKvText(out, cap, len, "filename", valid_ ? status_.name : "");
 }
 bool UIPatternFilesPage::consoleCommand(const char* args, char* reply, size_t cap) {
-    if (!args || std::strncmp(args, "NAME ", 5) || !input_ || !ready() || confirm_)
+    if (!args || std::strncmp(args, "NAME ", 5) || !root_ || !ready() || confirm_)
         return false;
-    lv_textarea_set_text(input_, args + 5);
+    if (sheet_.open())
+        lv_textarea_set_text(sheet_.input, args + 5);
+    else {
+        std::snprintf(field_text_, sizeof(field_text_), "%s", args + 5);
+        render();
+    }
     std::snprintf(reply, cap, "ok");
     return true;
 }

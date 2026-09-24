@@ -4,6 +4,7 @@
 
 #include "inter_mcu.h"
 #include "ui/ui_navigator.h"
+#include "ui_name_sheet.h"
 #include "ui_theme.h"
 
 #include <cstdio>
@@ -55,32 +56,28 @@ class SampleFilePage : public UIPage {
         lv_obj_set_height(hint_, UI_PROJECT_FILE_INPUT_Y - UI_PADDING_SMALL);
         lv_label_set_long_mode(hint_, LV_LABEL_LONG_DOT);
         if (copy_) {
-            input_ = lv_textarea_create(root_);
-            lv_textarea_set_one_line(input_, true);
-            lv_textarea_set_max_length(input_, FILE_NAME_MAX - 1);
-            lv_textarea_set_accepted_chars(
-                input_, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 -_");
-            lv_textarea_set_placeholder_text(input_, "New sample name (without .wav)");
-            lv_obj_set_pos(input_, UI_MARGIN_X, UI_PROJECT_FILE_INPUT_Y);
-            lv_obj_set_size(input_, UI_CONTENT_WIDTH - 2 * UI_MARGIN_X, UI_PROJECT_FILE_INPUT_H);
-            lv_obj_set_style_bg_color(input_, UI_COLOR_CARD, 0);
-            lv_obj_set_style_text_color(input_, UI_COLOR_FG, 0);
-            lv_obj_set_style_text_font(input_, UI_FONT_BODY, 0);
-            auto* keyboard = lv_keyboard_create(root_);
-            lv_obj_set_size(
-                keyboard, UI_CONTENT_WIDTH - 2 * UI_PADDING_SMALL, UI_PROJECT_FILE_KEYBOARD_H);
-            lv_obj_align(keyboard, LV_ALIGN_BOTTOM_MID, 0, 0);
-            lv_obj_set_style_bg_color(keyboard, UI_COLOR_BG, 0);
-            lv_obj_set_style_bg_color(keyboard, UI_COLOR_CARD, LV_PART_ITEMS);
-            lv_obj_set_style_text_color(keyboard, UI_COLOR_FG, LV_PART_ITEMS);
-            lv_obj_set_style_text_font(keyboard, UI_FONT_BODY, LV_PART_ITEMS);
-            lv_keyboard_set_textarea(keyboard, input_);
+            field_ = lv_label_create(root_);
+            ui_theme_apply_label_style(field_, false);
+            lv_obj_set_pos(field_, UI_MARGIN_X, UI_PROJECT_FILE_INPUT_Y);
+            lv_obj_set_size(field_, UI_CONTENT_WIDTH - 2 * UI_MARGIN_X, UI_PROJECT_FILE_INPUT_H);
+            lv_label_set_text(field_, "New sample name (without .wav)");
+            lv_label_set_long_mode(field_, LV_LABEL_LONG_DOT);
+            lv_obj_set_style_bg_color(field_, UI_COLOR_CARD, 0);
+            lv_obj_set_style_bg_opa(field_, LV_OPA_COVER, 0);
+            lv_obj_set_style_text_color(field_, UI_COLOR_FG, 0);
+            lv_obj_set_style_text_font(field_, UI_FONT_BODY, 0);
+            lv_obj_set_style_pad_hor(field_, 12, 0);
+            lv_obj_set_style_pad_ver(
+                field_, (UI_PROJECT_FILE_INPUT_H - lv_font_get_line_height(UI_FONT_BODY)) / 2, 0);
+            lv_obj_add_flag(field_, LV_OBJ_FLAG_CLICKABLE);
             lv_obj_add_event_cb(
-                keyboard,
+                field_,
                 [](lv_event_t* e) {
-                    static_cast<SampleFilePage*>(lv_event_get_user_data(e))->save();
+                    auto* self = static_cast<SampleFilePage*>(lv_event_get_user_data(e));
+                    if (self->ready())
+                        self->openNameSheet();
                 },
-                LV_EVENT_READY,
+                LV_EVENT_CLICKED,
                 this);
         }
         std::snprintf(message_,
@@ -104,14 +101,25 @@ class SampleFilePage : public UIPage {
         if (timer_)
             lv_timer_delete(timer_);
         timer_ = nullptr;
+        nameSheetClose(sheet_);
         if (root_)
             lv_obj_delete(root_);
-        root_ = input_ = hint_ = nullptr;
+        root_ = field_ = hint_ = nullptr;
         valid_ = false;
         pending_ = 0;
     }
     std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override {
         std::array<Softkey, NUM_SOFTKEYS> keys{};
+        if (sheet_.open()) {
+            keys[0] = {"Cancel", [this] { nameSheetCancel(sheet_); }};
+            keys[5] = {"Confirm",
+                       [this] { nameSheetConfirm(sheet_); },
+                       true,
+                       "",
+                       false,
+                       SoftkeyRole::Primary};
+            return keys;
+        }
         keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
         keys[1] = {copy_ ? "Save copy" : "Save edits",
                    [this] { save(); },
@@ -138,8 +146,13 @@ class SampleFilePage : public UIPage {
         return n > 0 ? len + static_cast<size_t>(n) : len;
     }
     bool consoleCommand(const char* args, char* reply, size_t cap) override {
-        if (copy_ && input_ && !std::strncmp(args, "NAME ", 5)) {
-            lv_textarea_set_text(input_, args + 5);
+        if (copy_ && field_ && !std::strncmp(args, "NAME ", 5)) {
+            if (sheet_.open())
+                lv_textarea_set_text(sheet_.input, args + 5);
+            else {
+                std::snprintf(field_text_, sizeof(field_text_), "%s", args + 5);
+                render();
+            }
         } else if (!std::strcmp(args, "SAVE")) {
             save();
         } else
@@ -161,6 +174,30 @@ class SampleFilePage : public UIPage {
         requested_ = lv_tick_get();
         inter_mcu_send_sample_file_op(request);
     }
+    void openNameSheet() {
+        if (sheet_.open())
+            return;
+        NameSheetConfig cfg;
+        cfg.initial = field_text_;
+        cfg.placeholder = "New sample name (without .wav)";
+        cfg.accepted = kNameSheetFileChars;
+        cfg.max_len = sizeof(field_text_) - 1;
+        sheet_ = nameSheetOpen(
+            root_,
+            cfg,
+            [this](const char* confirmed_text) {
+                std::snprintf(field_text_, sizeof(field_text_), "%s", confirmed_text);
+                nameSheetClose(sheet_);
+                render();
+                UINavigator::instance().refreshSoftkeys();
+            },
+            [this] {
+                nameSheetClose(sheet_);
+                UINavigator::instance().refreshSoftkeys();
+            });
+        render();
+        UINavigator::instance().refreshSoftkeys();
+    }
     void save() {
         if (!ready())
             return;
@@ -169,7 +206,7 @@ class SampleFilePage : public UIPage {
         request.sample_id = sample_id_;
         request.op = copy_ ? SAMPLE_FILE_COPY : SAMPLE_FILE_SAVE;
         if (copy_)
-            std::snprintf(request.name, sizeof(request.name), "%s", lv_textarea_get_text(input_));
+            std::snprintf(request.name, sizeof(request.name), "%s", field_text_);
         if (inter_mcu_send_sample_file_op(request) != ESP_OK) {
             std::snprintf(message_, sizeof(message_), "Could not send save request.");
         } else {
@@ -224,12 +261,19 @@ class SampleFilePage : public UIPage {
     void render() {
         if (hint_ && std::strcmp(lv_label_get_text(hint_), message_))
             lv_label_set_text(hint_, message_);
+        if (field_) {
+            const char* shown = field_text_[0] ? field_text_ : "New sample name (without .wav)";
+            if (std::strcmp(lv_label_get_text(field_), shown))
+                lv_label_set_text(field_, shown);
+        }
     }
     uint16_t sample_id_;
     bool copy_, alive_ = false, valid_ = false, keys_ready_ = false;
     lv_obj_t* hint_ = nullptr;
-    lv_obj_t* input_ = nullptr;
+    lv_obj_t* field_ = nullptr;
     lv_timer_t* timer_ = nullptr;
+    NameSheet sheet_;
+    char field_text_[FILE_NAME_MAX]{};
     uint32_t pending_ = 0, read_id_ = 0, requested_ = 0, received_ = 0, seen_ = 0;
     SampleFileStatusMessage status_;
     char message_[BROWSE_PATH_MAX + 80]{};

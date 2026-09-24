@@ -58,8 +58,12 @@ offline backend. Context refresh requests run only while the menu is visible.
 - **Sample:** Browse, Edit, Manage, Record.
 - **Play:** Pads and Keys, sharing note lifecycle and live parameters.
 - **Instrument:** Sample, Env, Amp, Filter, Mod, LFO, Arp, Tags.
-- **Project:** eight Tracks per view, Instrument assignment, MIDI input, Track level, pan/balance and mute.
+- **Project:** all sixteen Tracks as a 4x4 card grid, Instrument assignment, MIDI input, Track level, pan/balance and mute for the selected Track.
 - **Settings:** Display, Storage, MIDI, System, Calibrate, Pots, Global LFO.
+  Settings rows are two-column row cards whose control follows the row's kind
+  and range (toggle, segmented, stepper, text or chip; unimplemented rows are
+  dimmed with a COMING SOON chip), with optional section headers and a hint
+  line.
 
   MIDI offers a saved USB Device/Host choice, applied after restart. The
   page keeps its draft separate from saved/active values and polls connection
@@ -72,8 +76,13 @@ offline backend. Context refresh requests run only while the menu is visible.
   replies without replaying erasure. See [card maintenance](features/inter-mcu-protocol.md#card-maintenance).
 - **Diagnostics:** ESP32, Daisy, Audio, Link, Storage, MIDI, Panel.
 
-`ui_main_menu.cpp` registers root groups and their factories.
-`ui_navigation_integration.cpp` bootstraps the root and active input context.
+`ui_main_menu.cpp` registers root groups and their factories, and draws the
+root menu as a 4x2 grid of cards (number chip, title, purpose, live context
+line with a health dot; the selected card carries the accent border). The
+root row's softkeys are Open (primary) plus Project files, Patterns, Songs and
+Bank shortcuts; a menu pushed below the root keeps the generic Back/Select
+row. `ui_navigation_integration.cpp` bootstraps the root and active input
+context.
 
 Use `UITabHostPage` for independent existing pages, such as Sample and
 Settings. It lazily enters the selected child and exits it when switching
@@ -129,10 +138,15 @@ Bank, Scene and Song work is tracked in the
 
 Sample Edit creates its four visible parameter cards on entry and creates later
 cards when their parameter window first appears. Play creates the piano keys on
-first Keys entry; Record creates the typing keyboard on the first name-field
-click. Each page initializes these controls from current state, reuses them until
-exit, and clears their pointers on exit. Tab changes still release Play notes.
-First-use timing remains a hardware check alongside page-entry timing.
+first Keys entry. Naming (Record's take name, Pattern slots, Project files,
+Banks, sample copies, kit names) opens the shared name sheet
+(`ui_name_sheet.h`) on a field tap or Rename key: a modal bottom sheet over
+dimmed content whose softkey row is Cancel / Confirm while it is open; Confirm
+stores the text and the page's own action key (Save copy, Create, Rename) still
+commits it. Each page initializes these controls from current state, reuses
+them until exit, and clears their pointers on exit. Tab changes still release
+Play notes. First-use timing remains a hardware check alongside page-entry
+timing.
 
 Sequencer Locks mode reuses its grid and cards. It invalidates the seven card
 bounds before relabeling, keeping LVGL's dirty-area list bounded without forcing
@@ -357,7 +371,9 @@ Transfer scheduling is documented in
 
 Diagnostics keeps its existing live sample and sparkline cadence, while card
 text, warning colours and table cells update only when their displayed values
-change. The shared header similarly avoids resetting identical title/context
+change. Its cards are a 4x2 grid per tab (caps label, tab tag, hero mono value,
+context line, sparkline, gauge); a threshold crossing flips one warning state on
+the card and the header carries a LINK OK / LINK DOWN pill. The shared header similarly avoids resetting identical title/context
 text; geometry is recomputed when either string changes. Context stays on one
 line and ends with an ellipsis before the meters and CPU readout. Its bounded
 source-text cache is separate from the LVGL label because ellipsis rendering
@@ -386,16 +402,27 @@ Do not copy those task lists into this reference.
 
 ## Touch sequencing and kits
 
-Sequencer is a main-menu root page with a paged four-Track/sixteen-step grid.
-Instrument > Sample > Pad Map opens the selected Track's kit editor, with
-resident-sample assignment, audition, choke, a name keyboard and new-copy
-saves. Both pages consume synchronized backend snapshots on UI timers.
-Their touch workflows do not require physical panel wiring.
+Sequencer is a main-menu root page with a paged four-Track/sixteen-step grid:
+a row of seven parameter cards (the four encoder-bound ones badged E1-E4)
+above row-label cards and flat step cells whose fill, lock dot and
+playhead/held/cursor borders each repaint only the cells that change. The
+step window (1-16, 17-32, ...) is a set of header tab chips; Notes and the
+clock-source toggle are softkeys; the PLAYING pill is the header status.
+Instrument > Sample > Pad Map opens the selected Track's kit editor as a 4x4
+pad grid beside an inspector card (sample, choke stepper) with the shared name
+sheet for naming and new-copy saves; Key Map shows eight zone rows beside a
+zone map drawn from the draft key and velocity ranges. Both pages consume
+synchronized backend snapshots on UI timers. Their touch workflows do not
+require physical panel wiring.
 
 ## Mixer page
 
 Mixer is available from the main menu and the logical Mixer jump key. It shows
-eight Track strips plus master, with a page switch for the other eight Tracks.
+eight Track strips plus master; the two halves (Tracks 1-8 / 9-16) are header
+tab chips. Each strip is a card with a colour rail (accent on the selected
+Track), the bound Instrument name, a pan marker, the fader beside its peak
+meter, the level readout and lit Mute / Solo buttons; "Clear solos" is a
+softkey while a solo is active and Master is the primary key.
 Track selection shares Project/Instrument/Sequencer's current Track; selecting
 master leaves that Track intact. Faders commit on release, encoder rotation
 and +/- softkeys adjust level by 0.5 dB or pan by 1%, and encoder click switches
@@ -417,8 +444,13 @@ data clears, and unchanged levels do not redraw. Rendering/touch and callback ti
 
 ## Project page
 
-Project (formerly Performance/Track) selects eight Tracks per view and reads the current binding and MIDI
-input from the Daisy. A selection change invalidates old readback; request
+Project (formerly Performance/Track) shows all sixteen Tracks as cards (number,
+bound Instrument, channel, mute chip and a peak meter from the same meter lease
+the Mixer renews) and reads the selected Track's binding and MIDI input from the
+Daisy; bindings for the other cards refresh round-robin, one request per tick.
+Level and mute are read for the selected Track only. The selected Track's row of
+cards is a MIDI stepper, level and pan tiles and a mute toggle, each with its
+encoder badge. A selection change invalidates old readback; request
 ids reject late replies, and controls remain unavailable until current data
 arrives. Omni and Off are explicit choices alongside MIDI channels 1-16.
 Internal pads and sequencer steps continue to address their Track directly.
@@ -592,7 +624,9 @@ See [Song sequencing](features/song-sequencing.md) for operation and timing rule
 
 ### Recording and performance controls (as built, 2026-09-21)
 
-Sample → Record owns only the visible configuration/readback and keyboard.
+Sample → Record owns only the visible configuration/readback; its take name is
+entered through the shared name sheet from the Rename key, and the record state
+is the hero card's pill and border.
 Capture continues on Daisy across navigation. Source meters, pending actions and
 take identity come from typed status; Save/Done selects the resulting Pool sample
 for existing editing and assignment. See [recording](features/sampling-and-recording.md).

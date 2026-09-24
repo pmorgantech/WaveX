@@ -302,7 +302,12 @@ TEST_F(SampleEditPageTest, ChannelControlPublishesCompleteEditAndSeamUsesConfirm
 
 TEST_F(SampleEditPageTest, DeferredParameterCardsInitializeFromLiveStateAndSurvivePaging) {
     EXPECT_EQ(FindLabel(lv_screen_active(), "GAIN"), nullptr);
-    EXPECT_EQ(FindLabel(lv_screen_active(), "CHANNEL"), nullptr);
+    // The bottom-row CHANNEL card (design turn 2e) exists from entry, so its
+    // caption is no longer evidence the PAGED card is deferred - the paged
+    // card's own value text ("Recorded" et al) is what still only appears
+    // once paging reaches it.
+    EXPECT_NE(FindLabel(lv_screen_active(), "CHANNEL"), nullptr);
+    EXPECT_EQ(FindLabel(lv_screen_active(), "Recorded"), nullptr);
     meta.gain_db_x10 = -120;
     ++meta.generation;
     Advance(5);
@@ -314,8 +319,25 @@ TEST_F(SampleEditPageTest, DeferredParameterCardsInitializeFromLiveStateAndSurvi
     Focus(8);
     Adjust(2);
     EXPECT_EQ(meta.channel_mode, SAMPLE_CH_RIGHT);
+    // The paged CHANNEL card is now built, and shows the confirmed value.
+    EXPECT_NE(FindLabel(lv_screen_active(), "Right"), nullptr);
     Focus(0);
     Focus(4);
     EXPECT_EQ(FindLabel(lv_screen_active(), "GAIN"), gain);
     EXPECT_FALSE(lv_obj_has_flag(lv_obj_get_parent(gain), LV_OBJ_FLAG_HIDDEN));
+}
+
+TEST_F(SampleEditPageTest, BottomRowControlsAndEncoderBadgeMatchTheV2Layout) {
+    // LOOP and CHANNEL bottom-row cards (design turn 2e): a second,
+    // touch-first way to reach loop_enabled_/channel_mode_ through the same
+    // sendEdit() path, present from page entry.
+    EXPECT_NE(FindLabel(lv_screen_active(), "LOOP"), nullptr);
+    EXPECT_NE(FindLabel(lv_screen_active(), "CHANNEL"), nullptr);
+    // E1-E4 badges follow the encoder SLOT, not the parameter - START is
+    // focused by default and sits in slot 0, so it carries E1.
+    EXPECT_NE(FindLabel(lv_screen_active(), "E1"), nullptr);
+    // Region markers are restyled as tags: the S tag is a small mono-micro
+    // label, still present and still the drag target (other tests already
+    // cover the drag itself via the LS tag).
+    EXPECT_NE(FindLabel(lv_screen_active(), "S"), nullptr);
 }

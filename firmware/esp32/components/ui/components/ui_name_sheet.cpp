@@ -27,7 +27,7 @@ constexpr int kMaxText = 64;
 
 // Dark keys: mode switches, backspace, cursor and OK. The CHECKED bit is
 // what lv_keyboard's own default maps use for the same purpose, and it is
-// what static_cast<lv_style_selector_t>(LV_PART_ITEMS | LV_STATE_CHECKED) styles.
+// what LV_PART_ITEMS | static_cast<lv_style_selector_t>(LV_STATE_CHECKED) styles.
 // lv_buttonmatrix_ctrl_t is an enum in LVGL 9.5, so the width-or-flags values are built through
 // casts.
 constexpr lv_buttonmatrix_ctrl_t W(unsigned width) {
@@ -325,7 +325,7 @@ NameSheet nameSheetOpen(lv_obj_t* page_root,
     lv_obj_set_style_text_color(s.input, UI_COLOR_DIMMER, LV_PART_TEXTAREA_PLACEHOLDER);
     lv_obj_set_style_bg_color(s.input, UI_COLOR_ACCENT, LV_PART_CURSOR);
     lv_obj_set_style_bg_opa(
-        s.input, LV_OPA_COVER, static_cast<lv_style_selector_t>(LV_PART_CURSOR | LV_STATE_FOCUSED));
+        s.input, LV_OPA_COVER, LV_PART_CURSOR | static_cast<lv_style_selector_t>(LV_STATE_FOCUSED));
     lv_obj_set_style_anim_duration(s.input, 0, LV_PART_CURSOR);
     lv_obj_add_state(s.input, LV_STATE_FOCUSED);
     if (config.initial && config.initial[0])
@@ -359,10 +359,10 @@ NameSheet nameSheetOpen(lv_obj_t* page_root,
     lv_obj_set_style_text_font(s.keyboard, UI_FONT_TITLE, LV_PART_ITEMS);
     lv_obj_set_style_bg_color(s.keyboard,
                               UI_COLOR_LINE,
-                              static_cast<lv_style_selector_t>(LV_PART_ITEMS | LV_STATE_CHECKED));
+                              LV_PART_ITEMS | static_cast<lv_style_selector_t>(LV_STATE_CHECKED));
     lv_obj_set_style_bg_color(s.keyboard,
                               UI_COLOR_DIMMER,
-                              static_cast<lv_style_selector_t>(LV_PART_ITEMS | LV_STATE_PRESSED));
+                              LV_PART_ITEMS | static_cast<lv_style_selector_t>(LV_STATE_PRESSED));
     lv_obj_set_size(s.keyboard, lv_pct(100), kSheetH - 2 * kSheetPad - kFieldRowH - kKeyGap);
     lv_obj_set_pos(s.keyboard, 0, kFieldRowH + kKeyGap);
     lv_keyboard_set_map(s.keyboard, LV_KEYBOARD_MODE_TEXT_LOWER, kLower, kLetterCtrl);

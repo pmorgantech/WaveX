@@ -79,6 +79,8 @@ int segmentedChecked(const Segmented& seg);
 /// the press; call segmentedSetChecked() with the confirmed value.
 void segmentedSetOnSelect(Segmented& seg, std::function<void(int)> on_select);
 void segmentedSetEnabled(Segmented& seg, bool enabled);
+/// Enable or disable one segment (a mono source has no L / R). No-op when unchanged.
+void segmentedSetItemEnabled(Segmented& seg, int index, bool enabled);
 
 // ---------------------------------------------------------------------------
 // Toggle: two values
@@ -111,6 +113,9 @@ struct Stepper {
 /// `h` is normally UI_CONTROL_HEIGHT; the buttons are h wide.
 Stepper stepperCreate(lv_obj_t* parent, int x, int y, int w, int h);
 void stepperSetValue(Stepper& stepper, const char* text);
+/// Value face; UI_FONT_MONO_VALUE by default, UI_FONT_MONO_LARGE for a hero
+/// value like a MIDI channel. Set once at creation.
+void stepperSetValueFont(Stepper& stepper, const lv_font_t* font);
 /// Called with -1 or +1 per press; holding a button repeats.
 void stepperSetOnStep(Stepper& stepper, std::function<void(int)> on_step);
 void stepperSetEnabled(Stepper& stepper, bool enabled);

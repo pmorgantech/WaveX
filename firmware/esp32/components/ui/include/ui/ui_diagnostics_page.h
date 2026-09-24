@@ -42,6 +42,12 @@ class UIDiagnosticsPage : public UIPage {
     void onExit() override;
     void onInput(const InputEvent& evt) override;
     std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override;
+    // LINK OK / LINK DOWN, from the same link check the Daisy tab's heartbeat
+    // and the Link tab's state card already read. Computed live rather than
+    // from a cached member, so it is never one tick stale when the navigator
+    // asks; applyUiUpdates() tracks link_alive_ separately, only to notice a
+    // change and ask for a header repaint.
+    HeaderStatus headerStatus() const override;
 
    private:
     // Tabs, in the order the tab bar shows them.
@@ -56,16 +62,21 @@ class UIDiagnosticsPage : public UIPage {
         TAB_COUNT
     };
 
-    // A metric card: title / value / optional gauge, per docs/ui-design-constraints.md
-    // and the WaveX Wireframes v2 card anatomy (305x226, gauge 273x14).
+    // A metric card: caps title / tag / value+unit / context line / optional
+    // sparkline / optional gauge, per docs/ui-design-constraints.md and the
+    // WaveX UI v2 card anatomy - a computed 4x2 grid filling the 1280x637
+    // content area (see kCardW/kCardH in ui_diagnostics_page.cpp), not the
+    // legacy fixed 305x226 card.
     struct Card {
-        lv_obj_t* value;  // the number, font 36
-        lv_obj_t* unit;   // suffix, font 22
-        lv_obj_t* sub;    // context line, font 18
+        lv_obj_t* value;  // the number, UI_FONT_MONO_HERO
+        lv_obj_t* unit;   // suffix, UI_FONT_SMALL dim
+        lv_obj_t* sub;    // context line, UI_FONT_SMALL dim
         lv_obj_t* bar;    // gauge, or nullptr when the metric has no budget
         lv_obj_t* spark;  // lv_chart sparkline, or nullptr
         lv_chart_series_t* series;
-        int warn_pct;  // fill turns orange at/above this; 0 = never
+        int warn_pct;     // fill turns UI_COLOR_WARN at/above this; 0 = never
+        bool warn_drawn;  // last-applied warning state, so setCardWarn() only
+                          // flips the shared LV_STATE_USER_1 style on change
     };
 
     // Sparkline width. The sampling timer runs at 500 ms, so 60 points is
@@ -100,7 +111,12 @@ class UIDiagnosticsPage : public UIPage {
                   bool gauge,
                   int warn_pct);
     void setCard(Card& c, const char* value, const char* unit, const char* sub, int pct);
-    void addSpark(Card& c, uint32_t colour);
+    // Border/value/gauge-fill warning colour, only written on change (extends
+    // setCard()'s own pct>=warn_pct decision; also called directly for a card
+    // whose warning condition setCard()'s pct/warn_pct pair can't express,
+    // e.g. Audio's inverted RING LOW WATER gauge).
+    void setCardWarn(Card& c, bool warn);
+    void addSpark(Card& c, lv_color_t colour);
     void pushSpark(Card& c, int value);
 
     // Per-tab refresh
@@ -160,6 +176,10 @@ class UIDiagnosticsPage : public UIPage {
     bool tab_built[TAB_COUNT];
     uint8_t active_tab;
     bool frozen;  // Freeze softkey: stop refreshing so a transient can be read
+    // Last value inter_mcu_backend_link_alive() reported, so applyUiUpdates()
+    // can tell a real change from the same state re-observed and only ask the
+    // navigator to repaint the header pill when it actually flips.
+    bool link_alive_;
 
     Card esp32_cards[8];
     Card daisy_cards[6];

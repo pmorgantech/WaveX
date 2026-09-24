@@ -150,3 +150,47 @@ TEST_F(SequencerPageTest, LocksModeChangesStayPartialAndKeepTheGridAlive) {
     Advance(10);
     EXPECT_EQ(submitted, 0u);
 }
+// Pins the v2 layout: all seven parameter cards (TEMPO/SWING/LENGTH/SCALE/
+// VELOCITY/PROBABILITY/NOTE) in one row, badges only on the four
+// encoder-bound ones (E1-E4, lighting on focus, same as every other
+// badge-carrying tile), a grid that still spans a full 16-step window, and
+// the step-window paging moved into the header tab strip (two chips for the
+// fixture's 32-step pattern, "1-16" active since FirstStep starts at 0).
+TEST_F(SequencerPageTest, SevenCardsAndHeaderChipsCarryTheV2Layout) {
+    EXPECT_NE(FindLabel(lv_screen_active(), "TEMPO"), nullptr);
+    EXPECT_NE(FindLabel(lv_screen_active(), "SWING"), nullptr);
+    EXPECT_NE(FindLabel(lv_screen_active(), "LENGTH"), nullptr);
+    EXPECT_NE(FindLabel(lv_screen_active(), "SCALE"), nullptr);
+    EXPECT_NE(FindLabel(lv_screen_active(), "VELOCITY"), nullptr);
+    EXPECT_NE(FindLabel(lv_screen_active(), "PROBABILITY"), nullptr);
+    EXPECT_NE(FindLabel(lv_screen_active(), "NOTE"), nullptr);
+    EXPECT_NE(FindLabel(lv_screen_active(), "E1"), nullptr);
+    EXPECT_NE(FindLabel(lv_screen_active(), "E2"), nullptr);
+    EXPECT_NE(FindLabel(lv_screen_active(), "E3"), nullptr);
+    EXPECT_NE(FindLabel(lv_screen_active(), "E4"), nullptr);
+    EXPECT_NE(FindLabel(lv_screen_active(), "01"), nullptr);
+    EXPECT_NE(FindLabel(lv_screen_active(), "16"), nullptr);
+
+    // Fixture pattern length is 32: two chips, "1-16" active.
+    auto& chips = wavex_ui::UINavigator::instance().headerTabs();
+    EXPECT_EQ(chips.count(), 2u);
+    EXPECT_EQ(chips.active(), 0u);
+
+    Command("HOLD 1");
+    Advance(1);
+    auto* badge = FindLabel(lv_screen_active(), "E1");
+    ASSERT_NE(badge, nullptr);
+    EXPECT_TRUE(lv_obj_has_state(badge, LV_STATE_CHECKED));
+    Command("HOLD 0");
+}
+// Pins that Notes and the clock-source toggle - previously content-area
+// buttons, now freed onto softkeys 4/5 by moving step paging to the header -
+// are reachable, and that the transport key already performs the same STOP
+// the old force-stop button did while playing (see UISequencerPage::stop()).
+TEST_F(SequencerPageTest, NotesAndClockToggleFillTheFreedSoftkeySlots) {
+    auto keys = page->getSoftkeys();
+    EXPECT_STREQ(keys[4].label.c_str(), "Notes");
+    ASSERT_TRUE(keys[4].onPress);
+    EXPECT_STREQ(keys[5].label.c_str(), "Clock INT");
+    ASSERT_TRUE(keys[5].onPress);
+}

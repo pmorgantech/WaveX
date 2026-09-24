@@ -1,4 +1,6 @@
 #pragma once
+#include "components/ui_controls.h"
+#include "components/ui_name_sheet.h"
 #include "components/ui_value_tile.h"
 #include "key_map_model.h"
 #include "spi_protocol/protocol.h"
@@ -24,6 +26,7 @@ class UIPadMapPage : public UIPage {
 
    private:
     void renderKeys();
+    void renderZoneMap();
     void adjustKey(uint8_t field, int delta);
     void applyKeys();
     bool sendKey(WaveX::Protocol::InstKeyMapOpMessage request);
@@ -42,17 +45,23 @@ class UIPadMapPage : public UIPage {
     uint8_t audition_note_ = 0, audition_track_ = 0;
     uint32_t audition_at_ = 0;
     enum class View { Pads, Names, Samples, ConfirmNew };
-    struct Button {
+
+    /// One grid cell: a pad card (Pad Map) or a zone row (Key Map). `label`
+    /// is the pad number / zone chip, `label2` the note name / sample name,
+    /// `label3` the sample name / key-velocity range - reused per mode so
+    /// the two 4x4/8-row grids share one construction and selection path.
+    struct Cell {
         UIPadMapPage* owner = nullptr;
         uint8_t index = 0;
         lv_obj_t* object = nullptr;
         lv_obj_t* label = nullptr;
+        lv_obj_t* label2 = nullptr;
+        lv_obj_t* label3 = nullptr;
         uint16_t sample = 0;
     };
     static void padEvent(lv_event_t*);
     static void sampleEvent(lv_event_t*);
     static void tick(lv_timer_t*);
-    static void keyboardEvent(lv_event_t*);
     void service();
     void render();
     void read();
@@ -63,13 +72,30 @@ class UIPadMapPage : public UIPage {
     void acceptName();
     void showSamples(uint16_t first = 0);
     void closeOverlay();
+    void changeSample();
     bool editable() const;
-    Button pads_[16]{}, choices_[8]{};
-    lv_obj_t* status_ = nullptr;
-    lv_obj_t* title_ = nullptr;
-    lv_obj_t* overlay_ = nullptr;
-    lv_obj_t* input_ = nullptr;
-    lv_obj_t* name_hint_ = nullptr;
+    Cell pads_[16]{}, choices_[8]{};
+
+    // Pad Map inspector (right, 420 px).
+    lv_obj_t* inspector_ = nullptr;
+    lv_obj_t* pad_heading_ = nullptr;  ///< "Pad NN"
+    lv_obj_t* pad_note_ = nullptr;     ///< "C4 / note 60"
+    lv_obj_t* sample_name_ = nullptr;  ///< SAMPLE row value
+    lv_obj_t* sample_change_ = nullptr;
+    Stepper choke_stepper_{};
+
+    // Key Map zone list (left, 360 px) and zone map (right).
+    lv_obj_t* zones_range_ = nullptr;     ///< "1-8 of 32"
+    lv_obj_t* zone_map_panel_ = nullptr;  ///< ZONE MAP card
+    lv_obj_t* zone_map_label_ = nullptr;  ///< "zone N"
+    lv_obj_t* zone_map_area_ = nullptr;   ///< the plotted rectangle's parent
+    lv_obj_t* zone_rect_ = nullptr;       ///< key range x velocity range
+    lv_obj_t* zone_root_line_ = nullptr;
+    lv_obj_t* zone_root_label_ = nullptr;  ///< "root C4"
+
+    lv_obj_t* overlay_ = nullptr;  ///< Samples picker only; Names uses name_sheet_
+    NameSheet name_sheet_{};
+    lv_obj_t* hint_ = nullptr;  ///< the one status/hint line above the softkeys
     lv_timer_t* timer_ = nullptr;
     WaveX::Protocol::InstZoneSyncMessage map_{};
     View view_ = View::Pads;

@@ -1,5 +1,6 @@
 #pragma once
 #include "spi_protocol/protocol.h"
+#include "ui_name_sheet.h"
 #include "ui_page.h"
 namespace wavex_ui {
 class UISongPage : public UIPage {
@@ -24,6 +25,7 @@ class UISongPage : public UIPage {
         uint8_t index = 0;
     };
     static void click(lv_event_t*);
+    static void fieldEvent(lv_event_t*);
     void service();
     void read();
     void render();
@@ -34,9 +36,12 @@ class UISongPage : public UIPage {
     void send(uint8_t, int destination = -1);
     bool confirmed() const;
     bool ready() const;
-    lv_obj_t *heading_ = nullptr, *input_ = nullptr, *keyboard_ = nullptr, *hint_ = nullptr;
+    void openNameSheet();
+    lv_obj_t *heading_ = nullptr, *field_ = nullptr, *hint_ = nullptr;
     Control rows_[6]{}, fields_[4]{}, arrows_[2]{};
     lv_timer_t* timer_ = nullptr;
+    NameSheet sheet_;
+    char field_text_[24]{};
     WaveX::Protocol::SeqSongStatusMessage status_;
     uint32_t read_id_ = 0, seen_ = 0, pending_ = 0, sent_at_ = 0, received_at_ = 0, pending_at_ = 0;
     uint32_t soft_state_ = UINT32_MAX;

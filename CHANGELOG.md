@@ -18,6 +18,22 @@ versioning and release process.
   keyboard maps, deferred confirm/cancel and FAT-safe filtering; value tiles
   gained an encoder badge, caps captions and the accent fill.
 
+- Relaid every mock page of the UI v2 design out of the shared controls: Main
+  Menu as a 4x2 card grid with Open/Project files/Patterns/Songs/Bank keys;
+  Project with all sixteen Track cards, a MIDI stepper, level/pan tiles and a
+  mute toggle; Mixer strips with rails, instrument names, pan markers, lit
+  Mute/Solo and header tabs for the two halves; Sequencer with seven badged
+  cards, flat step cells, header step-window chips and Notes/clock softkeys;
+  Pad Map and Key Map with an inspector, a zone map and a choke stepper;
+  Sample Browse with breadcrumbs, taller rows and a Load-to stepper; Sample
+  Edit with a taller tagged waveform, LOOP toggle and CHANNEL segmented
+  control; Record with a state hero card, meters and Rename through the name
+  sheet; Polyphony and Global LFO as segmented/toggle/cycle cards with a shape
+  preview; Settings as two-column row cards (MIDI grouped into INPUTS/CLOCK);
+  Diagnostics as a 4x2 card grid with a LINK pill; and one name sheet on every
+  naming screen. Every page keeps its console verbs, readback rules and
+  idle-no-redraw tests; visual and touch checks on the panel remain open.
+
 - Added USB MIDI 1.0 host support for a directly connected adapter on the
   first cable, plus a saved Settings → MIDI Device/Host port-mode choice
   applied after restart, connection and save feedback, and MIDI clock output.

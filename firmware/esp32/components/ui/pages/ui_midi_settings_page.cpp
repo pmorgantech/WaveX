@@ -10,6 +10,13 @@ using wavex_midi::UsbMode;
 const char* modeName(UsbMode mode) {
     return mode == UsbMode::Host ? "Host" : "Device";
 }
+// The mode row's hint depends on which draft is picked, the same fact the
+// row used to state as two separate static "USB Device"/"USB Host" rows -
+// folded into one live subtitle now that the row itself is a Segmented
+// control rather than a plain value.
+const char* modeHint(UsbMode mode) {
+    return mode == UsbMode::Host ? "MIDI 1.0 adapter / first cable" : "Connect to computer / DAW";
+}
 class MidiSettingsPage : public UISettingsPage {
    public:
     MidiSettingsPage() : UISettingsPage("MIDI") {}
@@ -17,6 +24,13 @@ class MidiSettingsPage : public UISettingsPage {
         settings_.clear();
         const auto state = wavex_midi::ReadUsbPort();
         draft_ = state.saved;
+
+        addSection("INPUTS");
+
+        // Index captured rather than assumed: a Section entry ahead of this
+        // row means it is no longer settings_[0], and the softkey below has
+        // to reach the same row the encoder and the segmented control do.
+        portModeIndex_ = static_cast<int>(settings_.size());
 #if WAVEX_ESP_USB_MIDI_ENABLED && (WAVEX_USB_MIDI_INPUT_ENABLED || WAVEX_USB_MIDI_OUTPUT_ENABLED)
         addSetting(
             "USB port mode",
@@ -28,23 +42,47 @@ class MidiSettingsPage : public UISettingsPage {
                 refresh();
             },
             [](int value) { return std::string(modeName(static_cast<UsbMode>(value))); });
+        // Device/Host are named modes, not an on/off flag: a Segmented
+        // control reads better than a toggle for a two-value row here.
+        setSegmented("USB port mode");
+        setDesc("USB port mode", modeHint(draft_));
 #else
         addInfo("USB port mode", "disabled in build");
+        portModeIndex_ = -1;
 #endif
+        // A fake "USB MIDI in" toggle would claim a setting that does not
+        // exist; these four honest, already-real rows replace it.
         addInfo("USB active mode", "");
+        setDesc("USB active mode", "What the port is running now");
         addInfo("USB connection", "");
+        setDesc("USB connection", "Cable / adapter state");
         addInfo("USB saved mode", "");
+        setDesc("USB saved mode", "Used after restart");
         addInfo("USB mode change", "");
-        addInfo("USB Device", "Connect to computer / DAW");
-        addInfo("USB Host", "MIDI 1.0 adapter / first cable");
-        addInfo("Receive channel", "per Track - see Project");
-        addInfo("DIN MIDI in", WAVEX_ESP_DIN_MIDI_ENABLED ? "enabled" : "disabled in build");
-        addUnimplemented("Velocity curve", "unchanged / not implemented");
-        addInfo("Clock source", "Internal or MIDI - Sequencer");
-        addInfo("MIDI clock out", "DIN / USB - Sequencer");
-        addInfo("Expression", "CC1 / Pressure - Instrument Mod");
-        addInfo("Controller reset", "CC121 clears expression");
-        addUnimplemented("Track routing save", "routing resets at boot");
+        setDesc("USB mode change", "Status of Save mode, below");
+        addInfo("DIN MIDI in", WAVEX_ESP_DIN_MIDI_ENABLED ? "Enabled" : "UNAVAILABLE");
+        setDesc("DIN MIDI in",
+                WAVEX_ESP_DIN_MIDI_ENABLED ? "5-pin DIN input" : "Not included in this build");
+        addInfo("Receive channel", "Open Project");
+        setDesc("Receive channel", "Set per Track");
+        setAction("Receive channel", [] { UINavigator::instance().jumpToRoot(RootGroup::Track); });
+        // Two chips in the mock (CC1 / Ch. Pressure); the engine's Info
+        // control column draws one chip or one text run, not both, so this
+        // stays plain text rather than inventing a two-chip row shape for a
+        // single occurrence.
+        addInfo("Expression", "CC1 / Ch. Pressure");
+        setDesc("Expression", "Routed to Instrument Mod");
+        addUnimplemented("Velocity curve", "Velocity passes through unchanged");
+
+        addSection("CLOCK");
+        // The mock draws these as live segmented controls, but MIDI does not
+        // own clock source/output - the Sequencer does - so a control here
+        // would silently do nothing on press. Honest Info rows instead.
+        addInfo("Clock source", "Internal or MIDI");
+        setDesc("Clock source", "Set in Sequencer");
+        addInfo("MIDI clock out", "DIN / USB");
+        setDesc("MIDI clock out", "Set in Sequencer");
+
         UISettingsPage::onEnter(parent);
         refresh();
         timer_ = lv_timer_create(
@@ -64,7 +102,7 @@ class MidiSettingsPage : public UISettingsPage {
         auto keys = UISettingsPage::getSoftkeys();
         const auto state = wavex_midi::ReadUsbPort();
         keys[2] = {"Device / Host",
-                   [this] { updateSetting(0, draft_ == UsbMode::Device ? 1 : 0); },
+                   [this] { updateSetting(portModeIndex_, draft_ == UsbMode::Device ? 1 : 0); },
                    state.connection != wavex_midi::UsbConnection::Disabled && !state.saving,
                    "USB disabled or saving"};
         keys[4] = {"Save mode",
@@ -88,16 +126,31 @@ class MidiSettingsPage : public UISettingsPage {
     }
 
    private:
-    void info(size_t row, const char* value) {
-        if (settings_[row].text == value)
+    // Looked up by label, not a fixed row index: Section headers and the
+    // build-time #if above both shift where a given row lands in settings_,
+    // and other agents' pages already showed the index approach breaks the
+    // moment a row is inserted ahead of one.
+    void info(const char* label, const char* value) {
+        for (size_t i = 0; i < settings_.size(); ++i) {
+            if (settings_[i].label != label) {
+                continue;
+            }
+            if (settings_[i].text == value) {
+                return;
+            }
+            settings_[i].text = value;
+            if (i < valueLabels_.size() && valueLabels_[i]) {
+                lv_label_set_text(valueLabels_[i], value);
+            }
             return;
-        settings_[row].text = value;
-        if (row < valueLabels_.size())
-            lv_label_set_text(valueLabels_[row], value);
+        }
     }
     void refresh() {
         const auto state = wavex_midi::ReadUsbPort();
-        info(1, modeName(state.active));
+#if WAVEX_ESP_USB_MIDI_ENABLED && (WAVEX_USB_MIDI_INPUT_ENABLED || WAVEX_USB_MIDI_OUTPUT_ENABLED)
+        setDesc("USB port mode", modeHint(draft_));
+#endif
+        info("USB active mode", modeName(state.active));
         using Connection = wavex_midi::UsbConnection;
         const char* connection = "Disabled";
         switch (state.connection) {
@@ -119,9 +172,9 @@ class MidiSettingsPage : public UISettingsPage {
             case Connection::Disabled:
                 break;
         }
-        info(2, connection);
-        info(3, modeName(state.saved));
-        info(4,
+        info("USB connection", connection);
+        info("USB saved mode", modeName(state.saved));
+        info("USB mode change",
              state.saving                  ? "Saving..."
              : state.save_result != ESP_OK ? "Save failed - retry"
              : draft_ != state.saved       ? "Select, then Save mode"
@@ -138,6 +191,7 @@ class MidiSettingsPage : public UISettingsPage {
     UsbMode draft_ = UsbMode::Device;
     lv_timer_t* timer_ = nullptr;
     unsigned soft_state_ = ~0u;
+    int portModeIndex_ = -1;
 };
 }  // namespace
 std::shared_ptr<UIPage> createMidiSettingsPage() {

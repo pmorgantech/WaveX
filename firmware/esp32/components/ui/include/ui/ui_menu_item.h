@@ -24,6 +24,11 @@ struct MenuItem {
     std::function<std::string()> context;
     std::function<bool()> ok;  // set to draw a health dot beside the context
     std::function<void()> onSelect;
+    // A panel jump-key name ("SAMPLE", "MIXER", ...) shown small and dim in
+    // the card's corner - set only when the group really has a jump key
+    // (root_group.h / panel_key.h); empty leaves the corner blank rather
+    // than inventing one.
+    std::string hint;
 };
 
 }  // namespace wavex_ui

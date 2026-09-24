@@ -1,5 +1,6 @@
 #pragma once
 #include "spi_protocol/protocol.h"
+#include "ui_name_sheet.h"
 #include "ui_page.h"
 namespace wavex_ui {
 class UIPatternFilesPage : public UIPage {
@@ -16,8 +17,7 @@ class UIPatternFilesPage : public UIPage {
 
    private:
     static void tick(lv_timer_t*);
-    static void keyboardEvent(lv_event_t*);
-    static void inputEvent(lv_event_t*);
+    static void fieldEvent(lv_event_t*);
     void service();
     void read();
     void render();
@@ -25,16 +25,17 @@ class UIPatternFilesPage : public UIPage {
     void choose(uint8_t op);
     void send(uint8_t op);
     void cancel();
-    lv_obj_t* input_ = nullptr;
-    lv_obj_t* keyboard_ = nullptr;
+    void openNameSheet();
+    lv_obj_t* field_ = nullptr;
     lv_obj_t* hint_ = nullptr;
     lv_obj_t* last_ = nullptr;
     lv_timer_t* timer_ = nullptr;
+    NameSheet sheet_;
     WaveX::Protocol::SeqFileStatusMessage status_{};
     uint32_t read_id_ = 0, pending_id_ = 0, requested_at_ = 0, pending_at_ = 0;
     bool alive_ = false, valid_ = false;
     uint8_t confirm_ = 0;
-    char name_[24]{}, message_[192]{};
+    char name_[24]{}, field_text_[24]{}, message_[192]{};
 };
 std::shared_ptr<UIPage> createPatternFilesPage();
 }  // namespace wavex_ui

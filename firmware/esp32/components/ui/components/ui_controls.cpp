@@ -164,13 +164,13 @@ Segmented segmentedCreate(
     lv_obj_add_style(seg.matrix, &s.seg, LV_PART_ITEMS);
     lv_obj_add_style(seg.matrix,
                      &s.seg_checked,
-                     static_cast<lv_style_selector_t>(LV_PART_ITEMS | LV_STATE_CHECKED));
+                     LV_PART_ITEMS | static_cast<lv_style_selector_t>(LV_STATE_CHECKED));
     lv_obj_add_style(seg.matrix,
                      &s.seg_pressed,
-                     static_cast<lv_style_selector_t>(LV_PART_ITEMS | LV_STATE_PRESSED));
+                     LV_PART_ITEMS | static_cast<lv_style_selector_t>(LV_STATE_PRESSED));
     lv_obj_add_style(seg.matrix,
                      &s.seg_disabled,
-                     static_cast<lv_style_selector_t>(LV_PART_ITEMS | LV_STATE_DISABLED));
+                     LV_PART_ITEMS | static_cast<lv_style_selector_t>(LV_STATE_DISABLED));
     lv_obj_set_size(seg.matrix, lv_pct(100), lv_pct(100));
     lv_buttonmatrix_set_map(seg.matrix, d->map);
     // Momentary, not checkable: the page checks the confirmed segment.
@@ -209,6 +209,21 @@ void segmentedSetEnabled(Segmented& seg, bool enabled) {
         setState(seg.matrix, LV_STATE_DISABLED, !enabled);
 }
 
+void segmentedSetItemEnabled(Segmented& seg, int index, bool enabled) {
+    SegmentData* d = segmentData(seg);
+    if (!d || index < 0 || index >= d->count)
+        return;
+    const auto id = static_cast<uint32_t>(index);
+    const bool disabled =
+        lv_buttonmatrix_has_button_ctrl(seg.matrix, id, LV_BUTTONMATRIX_CTRL_DISABLED);
+    if (disabled == !enabled)
+        return;
+    if (enabled)
+        lv_buttonmatrix_clear_button_ctrl(seg.matrix, id, LV_BUTTONMATRIX_CTRL_DISABLED);
+    else
+        lv_buttonmatrix_set_button_ctrl(seg.matrix, id, LV_BUTTONMATRIX_CTRL_DISABLED);
+}
+
 // ---------------------------------------------------------------------------
 // Toggle
 
@@ -238,19 +253,19 @@ Toggle toggleCreate(lv_obj_t* parent, int x, int y) {
     lv_obj_set_style_bg_color(
         t.sw,
         UI_COLOR_ACCENT,
-        static_cast<lv_style_selector_t>(LV_PART_INDICATOR | LV_STATE_CHECKED));
+        LV_PART_INDICATOR | static_cast<lv_style_selector_t>(LV_STATE_CHECKED));
     lv_obj_set_style_bg_opa(
-        t.sw, LV_OPA_COVER, static_cast<lv_style_selector_t>(LV_PART_INDICATOR | LV_STATE_CHECKED));
+        t.sw, LV_OPA_COVER, LV_PART_INDICATOR | static_cast<lv_style_selector_t>(LV_STATE_CHECKED));
     lv_obj_set_style_radius(t.sw, LV_RADIUS_CIRCLE, LV_PART_INDICATOR);
     lv_obj_set_style_bg_color(t.sw, UI_COLOR_DIM, LV_PART_KNOB);
     lv_obj_set_style_bg_color(t.sw,
                               UI_COLOR_ACCENT_FG,
-                              static_cast<lv_style_selector_t>(LV_PART_KNOB | LV_STATE_CHECKED));
+                              LV_PART_KNOB | static_cast<lv_style_selector_t>(LV_STATE_CHECKED));
     lv_obj_set_style_bg_opa(t.sw, LV_OPA_COVER, LV_PART_KNOB);
     lv_obj_set_style_radius(t.sw, LV_RADIUS_CIRCLE, LV_PART_KNOB);
     lv_obj_set_style_pad_all(t.sw, -6, LV_PART_KNOB);
     lv_obj_set_style_bg_color(
-        t.sw, UI_COLOR_DIMMER, static_cast<lv_style_selector_t>(LV_PART_KNOB | LV_STATE_DISABLED));
+        t.sw, UI_COLOR_DIMMER, LV_PART_KNOB | static_cast<lv_style_selector_t>(LV_STATE_DISABLED));
     // No animation: the knob jumps, like every other value on this panel,
     // and a service tick that reverts a refused edit cannot leave it mid-way.
     lv_obj_set_style_anim_duration(t.sw, 0, 0);
@@ -366,6 +381,11 @@ Stepper stepperCreate(lv_obj_t* parent, int x, int y, int w, int h) {
 
 void stepperSetValue(Stepper& stepper, const char* text) {
     labelSet(stepper.value, text);
+}
+
+void stepperSetValueFont(Stepper& stepper, const lv_font_t* font) {
+    if (stepper.value && font && lv_obj_get_style_text_font(stepper.value, LV_PART_MAIN) != font)
+        lv_obj_set_style_text_font(stepper.value, font, 0);
 }
 
 void stepperSetOnStep(Stepper& stepper, std::function<void(int)> on_step) {

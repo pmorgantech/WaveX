@@ -1,0 +1,288 @@
+#include <gtest/gtest.h>
+
+#include "inter_mcu.h"
+#include "ui/current_track.h"
+#include "ui/ui_navigator.h"
+#include "ui/ui_track_page.h"
+#include "ui_theme.h"
+
+#include <array>
+#include <cstdio>
+#include <cstring>
+#include <vector>
+
+using namespace WaveX::Protocol;
+namespace wavex_ui {
+void statusStripCreate(lv_obj_t*) {}
+// The page pushes these through factory functions on softkey press; none of
+// the tests below actually press Assign/Polyphony/Files, so a stub that
+// links is enough (brief: stub inter_mcu_*/factory functions in the test TU,
+// as mixer_page_test.cpp does for inter_mcu_*).
+std::shared_ptr<UIPage> createInstrumentBrowserPage() {
+    return {};
+}
+std::shared_ptr<UIPage> createAllocationPage(uint8_t) {
+    return {};
+}
+std::shared_ptr<UIPage> createBankPage() {
+    return {};
+}
+std::shared_ptr<UIPage> createProjectFilesPage() {
+    return {};
+}
+}  // namespace wavex_ui
+namespace {
+uint16_t pixels[1280 * 720];
+uint32_t ticks = 0, flushes = 0;
+bool alive = true, respond = true;
+TrackStateRequest track_request;
+std::array<TrackStateMessage, 16> track_states;
+MixStateRequest mix_request;
+std::array<MixStateMessage, 16> mix_states;
+std::array<TrackBindingMessage, 16> bindings;
+std::array<bool, 16> bindings_known{};
+std::array<uint32_t, 16> binding_request_count{};
+unsigned subscriptions = 0, unsubscriptions = 0;
+bool meters_fresh = false;
+MixMetersMessage meters;
+uint32_t Tick() {
+    return ticks;
+}
+void Flush(lv_display_t* d, const lv_area_t*, uint8_t*) {
+    ++flushes;
+    lv_display_flush_ready(d);
+}
+void Collect(lv_obj_t* root, const lv_obj_class_t* type, std::vector<lv_obj_t*>& out) {
+    if (lv_obj_check_type(root, type))
+        out.push_back(root);
+    for (uint32_t i = 0; i < lv_obj_get_child_count(root); ++i)
+        Collect(lv_obj_get_child(root, static_cast<int32_t>(i)), type, out);
+}
+class EmptyPage : public wavex_ui::UIPage {
+   public:
+    const char* name() const override { return "Test root"; }
+    void onEnter(lv_obj_t* parent) override { root_ = lv_obj_create(parent); }
+    void onExit() override {
+        lv_obj_delete(root_);
+        root_ = nullptr;
+    }
+};
+class TrackPageTest : public ::testing::Test {
+   protected:
+    void SetUp() override {
+        static bool initialized = false;
+        if (!initialized) {
+            lv_init();
+            lv_tick_set_cb(Tick);
+            auto* display = lv_display_create(1280, 720);
+            lv_display_set_buffers(
+                display, pixels, nullptr, sizeof(pixels), LV_DISPLAY_RENDER_MODE_DIRECT);
+            lv_display_set_flush_cb(display, Flush);
+            wavex_ui::UINavigator::instance().push(std::make_shared<EmptyPage>());
+            initialized = true;
+        }
+        alive = respond = true;
+        meters_fresh = false;
+        subscriptions = unsubscriptions = 0;
+        track_states = {};
+        mix_states = {};
+        bindings = {};
+        bindings_known = {};
+        binding_request_count = {};
+        track_request = {};
+        mix_request = {};
+        meters = {};
+        wavex_ui::setCurrentTrack(0);
+        page_ = std::make_shared<wavex_ui::UITrackPage>();
+        wavex_ui::UINavigator::instance().push(page_);
+    }
+    void TearDown() override { wavex_ui::UINavigator::instance().pop(); }
+    void Advance(int count = 20) {
+        for (int i = 0; i < count; ++i) {
+            ticks += 50;
+            lv_timer_handler();
+            lv_refr_now(nullptr);
+        }
+    }
+    bool Command(const char* command) {
+        char out[256];
+        return page_->consoleCommand(command, out, sizeof(out));
+    }
+    std::shared_ptr<wavex_ui::UITrackPage> page_;
+};
+}  // namespace
+bool inter_mcu_backend_link_alive() {
+    return alive;
+}
+esp_err_t inter_mcu_request_track_state(const TrackStateRequest& r) {
+    track_request = r;
+    return ESP_OK;
+}
+bool inter_mcu_get_track_state(TrackStateMessage* out) {
+    if (!respond || !track_request.request_id)
+        return false;
+    *out = track_states[track_request.track];
+    out->request_id = track_request.request_id;
+    out->track = track_request.track;
+    out->valid = 1;
+    return true;
+}
+esp_err_t inter_mcu_send_track_op(uint8_t op, uint8_t track, uint16_t value) {
+    if (op == TRACK_OP_SET_MIDI_IN)
+        track_states[track].midi_in = static_cast<uint8_t>(value);
+    else if (op == TRACK_OP_SET_PROGRAM_CHANGE)
+        track_states[track].program_change = static_cast<uint8_t>(value);
+    return ESP_OK;
+}
+esp_err_t inter_mcu_request_mix_state(const MixStateRequest& r) {
+    mix_request = r;
+    return ESP_OK;
+}
+bool inter_mcu_get_mix_state(MixStateMessage* out) {
+    if (!respond || !mix_request.request_id)
+        return false;
+    *out = mix_states[mix_request.track];
+    out->request_id = mix_request.request_id;
+    out->track = mix_request.track;
+    out->valid = 1;
+    return true;
+}
+esp_err_t inter_mcu_set_track_mix(const MixOpMessage& m) {
+    if (m.op == MIX_OP_SET_GAIN)
+        mix_states[m.track].gain = m.value;
+    else if (m.op == MIX_OP_SET_PAN)
+        mix_states[m.track].pan = m.value;
+    else if (m.op == MIX_OP_SET_MUTE)
+        mix_states[m.track].mute = static_cast<uint8_t>(m.value);
+    return ESP_OK;
+}
+esp_err_t inter_mcu_send_mix_op(uint8_t op, uint8_t, uint16_t) {
+    if (op == MIX_OP_SUB_METERS)
+        ++subscriptions;
+    else if (op == MIX_OP_UNSUB_METERS)
+        ++unsubscriptions;
+    return ESP_OK;
+}
+bool inter_mcu_get_mix_meters(MixMetersMessage* out) {
+    *out = meters;
+    return meters_fresh;
+}
+esp_err_t inter_mcu_request_track_binding(uint8_t track) {
+    if (track == 0xff) {
+        for (auto& known: bindings_known)
+            known = true;
+        return ESP_OK;
+    }
+    if (track >= 16)
+        return ESP_OK;
+    ++binding_request_count[track];
+    bindings_known[track] = true;  // simulates the backend's reply landing
+    return ESP_OK;
+}
+bool inter_mcu_get_track_binding(uint8_t track, TrackBindingMessage* out) {
+    if (track >= 16 || !bindings_known[track])
+        return false;
+    *out = bindings[track];
+    return true;
+}
+TEST_F(TrackPageTest, LayoutHasSixteenTrackCardsAndSelectingMovesFocus) {
+    ASSERT_GE(lv_obj_get_child_count(page_->root()), 16u);
+    std::array<lv_obj_t*, 16> cards{};
+    for (uint8_t i = 0; i < 16; ++i)
+        cards[i] = lv_obj_get_child(page_->root(), i);
+    lv_obj_update_layout(page_->root());
+    lv_area_t bounds;
+    lv_obj_get_coords(page_->root(), &bounds);
+    for (auto* card: cards) {
+        lv_area_t box;
+        lv_obj_get_coords(card, &box);
+        EXPECT_GE(lv_area_get_height(&box), 64);
+        EXPECT_GE(box.x1, bounds.x1);
+        EXPECT_LE(box.x2, bounds.x2);
+        EXPECT_GE(box.y1, bounds.y1);
+    }
+    Advance();
+    EXPECT_TRUE(lv_obj_has_state(cards[0], LV_STATE_CHECKED));
+    for (uint8_t i = 1; i < 16; ++i)
+        EXPECT_FALSE(lv_obj_has_state(cards[i], LV_STATE_CHECKED));
+    ASSERT_TRUE(Command("SELECT 3"));
+    Advance();
+    EXPECT_FALSE(lv_obj_has_state(cards[0], LV_STATE_CHECKED));
+    EXPECT_TRUE(lv_obj_has_state(cards[2], LV_STATE_CHECKED));
+    EXPECT_EQ(wavex_ui::getCurrentTrack(), 2);
+}
+TEST_F(TrackPageTest, BindingRoundRobinCoversEveryCardWithinTwoSeconds) {
+    std::strncpy(bindings[5].name, "Sub bass", sizeof(bindings[5].name) - 1);
+    bindings[5].state = TRACK_BINDING_SAMPLE;
+    // Round robin is one request per 100ms tick over 16 tracks; give it two
+    // full sweeps (40 ticks * 50ms Advance() step = 2000ms) so every card,
+    // including track 5, gets requested at least once.
+    Advance(40);
+    for (uint8_t i = 0; i < 16; ++i)
+        EXPECT_GE(binding_request_count[i], 1u) << "track " << static_cast<int>(i);
+    // The 6th card's instrument label should now read the bound name.
+    // Cell child order (onEnter): number(0), meter(1), mute_chip(2), inst(3), info(4).
+    lv_obj_t* inst = lv_obj_get_child(lv_obj_get_child(page_->root(), 5), 3);
+    ASSERT_NE(inst, nullptr);
+    EXPECT_STREQ(lv_label_get_text(inst), "Sub bass");
+}
+TEST_F(TrackPageTest, MeterLeaseSubscribesDrawsPeaksAndUnsubscribesOnExit) {
+    meters_fresh = true;
+    meters.peak[0] = 120;
+    Advance(30);
+    EXPECT_GE(subscriptions, 1u);
+    std::vector<lv_obj_t*> bars;
+    Collect(page_->root(), &lv_bar_class, bars);
+    ASSERT_EQ(bars.size(), 16u);
+    EXPECT_EQ(lv_bar_get_value(bars[0]), 120);
+    EXPECT_EQ(lv_bar_get_value(bars[1]), 0);
+    wavex_ui::UINavigator::instance().pop();
+    EXPECT_EQ(unsubscriptions, 1u);
+}
+TEST_F(TrackPageTest, UnchangedReadbackDoesNotRedrawAndAdjustPathsWork) {
+    Advance(40);
+    flushes = 0;
+    Advance(20);
+    EXPECT_EQ(flushes, 0u);
+
+    ASSERT_TRUE(Command("MIDI 3"));
+    Advance();
+    EXPECT_EQ(track_states[0].midi_in, 3);
+    ASSERT_TRUE(Command("LEVEL 5000"));
+    Advance();
+    EXPECT_EQ(mix_states[0].gain, 5000);
+    ASSERT_TRUE(Command("PAN 40000"));
+    Advance();
+    EXPECT_EQ(mix_states[0].pan, 40000);
+    ASSERT_TRUE(Command("MUTE 1"));
+    Advance();
+    EXPECT_EQ(mix_states[0].mute, 1);
+}
+TEST_F(TrackPageTest, SoftkeysMatchTheV2MockAndConsoleStateKeysArePreserved) {
+    Advance();
+    auto keys = page_->getSoftkeys();
+    ASSERT_EQ(keys.size(), 6u);
+    EXPECT_EQ(keys[0].label, "Back");
+    EXPECT_EQ(keys[1].label, "Assign");
+    EXPECT_EQ(keys[1].role, wavex_ui::SoftkeyRole::Primary);
+    EXPECT_EQ(keys[2].label, "Edit sound");
+    EXPECT_EQ(keys[3].label, "Polyphony");
+    EXPECT_EQ(keys[4].label, "Mixer");
+    EXPECT_EQ(keys[5].label, "Files");
+    for (const auto& k: keys)
+        EXPECT_NE(k.role, wavex_ui::SoftkeyRole::Destructive);
+
+    char out[512];
+    size_t len = page_->consoleState(out, sizeof(out), 0);
+    out[len] = '\0';
+    for (const char* key: {"trackready=",
+                           "trackfirst=",
+                           "trackloaded=",
+                           "mixready=",
+                           "mixgain=",
+                           "mixpan=",
+                           "mixmute=",
+                           "program=",
+                           "midiin="})
+        EXPECT_NE(std::strstr(out, key), nullptr) << key;
+}

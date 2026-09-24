@@ -1,4 +1,6 @@
 #pragma once
+#include "components/ui_controls.h"
+#include "components/ui_name_sheet.h"
 #include "components/ui_value_tile.h"
 #include "record_assignment.h"
 #include "spi_protocol/protocol.h"
@@ -18,23 +20,45 @@ class UISampleRecordPage : public UIPage {
    private:
     RecordAssignment assignment_;
     void assign(bool keyboard);
-    void showKeyboard();
+    void openNameSheet();
     void adjust(uint8_t, int);
     void send(uint8_t);
     void read();
     void service();
     void render();
     bool ready() const;
-    lv_obj_t *root_ = nullptr, *status_label_ = nullptr, *input_ = nullptr, *keyboard_ = nullptr;
-    lv_obj_t* meters_[2]{};
+
+    lv_obj_t *root_ = nullptr, *heroCard_ = nullptr;
+    lv_obj_t *pillBox_ = nullptr, *pillDot_ = nullptr, *pillLabel_ = nullptr;
+    lv_obj_t *sourceLabel_ = nullptr, *maxLenLabel_ = nullptr;
+    lv_obj_t *heroValue_ = nullptr, *heroUnit_ = nullptr;
+    lv_obj_t *progressTrack_ = nullptr, *progressFill_ = nullptr;
+    lv_obj_t* meterLabel_[2]{};
+    lv_obj_t* meterTrack_[2]{};
+    lv_obj_t* meterWarn_[2]{};
+    lv_obj_t* meterFill_[2]{};
+    lv_obj_t* peakLine_ = nullptr;
+    lv_obj_t *takeNameCard_ = nullptr, *takeNameLabel_ = nullptr, *renameBtn_ = nullptr;
+    lv_obj_t* hint_ = nullptr;
+    lv_obj_t *sourceCard_ = nullptr, *sourceBadge_ = nullptr;
+    lv_obj_t *monitorCard_ = nullptr, *monitorBadge_ = nullptr;
+    lv_obj_t* maxLenCard_ = nullptr;
+
+    Segmented sourceSeg_;
+    Segmented monitorSeg_;
+    ValueTile thresholdTile_;
+    ValueTile prerollTile_;
+    Stepper maxLenStepper_;
+    NameSheet nameSheet_;
+
     lv_timer_t* timer_ = nullptr;
-    ValueTile tiles_[5];
     WaveX::Protocol::RecordOpMessage config_;
     WaveX::Protocol::RecordStatusMessage status_;
     uint32_t read_id_ = 0, pending_ = 0, requested_ = 0, received_ = 0, keys_ = UINT32_MAX;
     uint8_t focus_ = 0;
     bool valid_ = false, alive_ = false;
     char message_[384]{};
+    char name_[WaveX::Protocol::FILE_NAME_MAX]{};
 };
 std::shared_ptr<UIPage> createSampleRecordPage();
 }  // namespace wavex_ui

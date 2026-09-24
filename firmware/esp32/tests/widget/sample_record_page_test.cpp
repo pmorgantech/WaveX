@@ -183,24 +183,79 @@ lv_obj_t* FindType(lv_obj_t* obj, const lv_obj_class_t* type) {
             return found;
     return nullptr;
 }
+lv_obj_t* FindButtonLabelled(lv_obj_t* obj, const char* text) {
+    if (lv_obj_check_type(obj, &lv_button_class) && lv_obj_get_child_count(obj) &&
+        lv_obj_check_type(lv_obj_get_child(obj, 0), &lv_label_class) &&
+        !std::strcmp(lv_label_get_text(lv_obj_get_child(obj, 0)), text))
+        return obj;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(obj); ++i)
+        if (auto* found = FindButtonLabelled(lv_obj_get_child(obj, i), text))
+            return found;
+    return nullptr;
+}
 }  // namespace
-TEST_F(SampleRecordPageTest, DeferredKeyboardReopensAndRetainsTheTakeName) {
+TEST_F(SampleRecordPageTest, RenameOpensTheSharedNameSheetAndConfirmStoresTheTakeName) {
     EXPECT_EQ(FindType(lv_screen_active(), &lv_keyboard_class), nullptr);
-    auto* input = FindType(lv_screen_active(), &lv_textarea_class);
-    ASSERT_NE(input, nullptr);
-    lv_obj_send_event(input, LV_EVENT_CLICKED, nullptr);
+    auto* rename = FindButtonLabelled(lv_screen_active(), "Rename");
+    ASSERT_NE(rename, nullptr);
+    lv_obj_send_event(rename, LV_EVENT_CLICKED, nullptr);
     Advance(1);
     auto* keyboard = FindType(lv_screen_active(), &lv_keyboard_class);
     ASSERT_NE(keyboard, nullptr);
-    EXPECT_FALSE(lv_obj_has_flag(keyboard, LV_OBJ_FLAG_HIDDEN));
-    lv_textarea_set_text(input, "Retained take");
+    auto* input = FindType(lv_screen_active(), &lv_textarea_class);
+    ASSERT_NE(input, nullptr);
+    lv_textarea_set_text(input, "Night");
     lv_obj_send_event(keyboard, LV_EVENT_READY, nullptr);
-    EXPECT_TRUE(lv_obj_has_flag(keyboard, LV_OBJ_FLAG_HIDDEN));
-    lv_obj_send_event(input, LV_EVENT_CLICKED, nullptr);
-    EXPECT_EQ(FindType(lv_screen_active(), &lv_keyboard_class), keyboard);
-    EXPECT_FALSE(lv_obj_has_flag(keyboard, LV_OBJ_FLAG_HIDDEN));
-    EXPECT_STREQ(lv_textarea_get_text(input), "Retained take");
-    lv_obj_send_event(keyboard, LV_EVENT_CANCEL, nullptr);
-    EXPECT_TRUE(lv_obj_has_flag(keyboard, LV_OBJ_FLAG_HIDDEN));
-    EXPECT_TRUE(mutations.empty());
+    Advance(1);
+    EXPECT_EQ(FindType(lv_screen_active(), &lv_keyboard_class),
+              nullptr);  // Confirm closes the sheet.
+
+    status.state = REC_READY;
+    status.take_id = 42;
+    status.sample_id = 1234;
+    status.frames = status.max_frames = 48000;
+    Advance(5);
+    Press(4);  // Save
+    ASSERT_EQ(mutations.size(), 1u);
+    EXPECT_STREQ(mutations.back().name, "Night");
+    EXPECT_EQ(mutations.back().op, REC_SAVE);
+}
+TEST_F(SampleRecordPageTest, CancelSoftkeyLeavesTheStoredNameAloneWhileTheSheetIsOpen) {
+    Name();  // consoleCommand NAME sets the stored take name directly, no sheet.
+    auto* rename = FindButtonLabelled(lv_screen_active(), "Rename");
+    ASSERT_NE(rename, nullptr);
+    lv_obj_send_event(rename, LV_EVENT_CLICKED, nullptr);
+    Advance(1);
+    ASSERT_NE(FindType(lv_screen_active(), &lv_keyboard_class), nullptr);
+    auto* input = FindType(lv_screen_active(), &lv_textarea_class);
+    ASSERT_NE(input, nullptr);
+    lv_textarea_set_text(input, "Discarded edit");
+    auto cancel = page->getSoftkeys()[0];
+    EXPECT_EQ(cancel.label, "Cancel");
+    ASSERT_TRUE(cancel.enabled);
+    cancel.onPress();
+    Advance(1);
+    EXPECT_EQ(FindType(lv_screen_active(), &lv_keyboard_class), nullptr);
+
+    status.state = REC_READY;
+    status.take_id = 42;
+    status.sample_id = 1234;
+    status.frames = status.max_frames = 48000;
+    Advance(5);
+    Press(4);  // Save
+    ASSERT_EQ(mutations.size(), 1u);
+    EXPECT_STREQ(mutations.back().name, "Night");  // Cancel left the console-set name in place.
+}
+
+TEST_F(SampleRecordPageTest, RightColumnUsesTheProtocolSourceNamesAsASegmentedControl) {
+    // Layout pin: SOURCE is the mock's E1 segmented control over the
+    // protocol's own RecordSource labels, not the old bare value tile.
+    auto* matrix = FindType(lv_screen_active(), &lv_buttonmatrix_class);
+    ASSERT_NE(matrix, nullptr);
+    EXPECT_STREQ(lv_buttonmatrix_get_button_text(matrix, 0), "Codec stereo");
+    EXPECT_STREQ(lv_buttonmatrix_get_button_text(matrix, 3), "Internal mix");
+    char reply[32];
+    ASSERT_TRUE(page->consoleCommand("SOURCE 3", reply, sizeof(reply)));
+    Advance(1);
+    EXPECT_TRUE(lv_buttonmatrix_has_button_ctrl(matrix, 3, LV_BUTTONMATRIX_CTRL_CHECKED));
 }

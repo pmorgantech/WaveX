@@ -39,19 +39,17 @@ using namespace WaveX::Protocol;
 static const char* TAG = "FILE_BROWSER";
 
 // ---------------------------------------------------------------------------
-// Row rendering (design 1b)
+// Row rendering (WaveX UI v2, design 2d)
 // ---------------------------------------------------------------------------
-// One place, called from all three row-building sites. They had drifted:
-// different fonts, different selection colours, and the duration was not shown
-// at all. A row is 54px, directories read dim, and the duration sits right.
+// One place, called from all three row-building sites. A row is 56px with a
+// 10px radius; selection is a left accent bar plus a lifted fill, not a full
+// ring, so restyling a row never has to touch its neighbours.
 
-#define FB_ROW_H 54
-#define FB_COL_LIST_BG lv_color_hex(0x0E0E0E)
-#define FB_COL_SEL_BG lv_color_hex(0x14261A)
-#define FB_COL_SEL_RING lv_color_hex(0x4CAF50)
-#define FB_COL_BORDER lv_color_hex(0x222222)
-#define FB_COL_DIM lv_color_hex(0x8FA0AA)
-#define FB_COL_META lv_color_hex(0x7F8A90)
+#define FB_ROW_H 56
+#define FB_ROW_RADIUS 10
+#define FB_ACCENT_BAR_W 4
+#define FB_BREADCRUMB_H 44
+#define FB_DURATION_COL_W 64
 
 // Rows that are not file entries (the spinner, "No files found") carry this in
 // their user_data so a tap on one is ignored rather than resolving to entry 0,
@@ -79,14 +77,14 @@ static void fb_show_loading_row(wavex_file_browser_t* browser, bool show) {
     lv_obj_t* row = lv_obj_create(browser->list);
     lv_obj_set_user_data(row, (void*)(uintptr_t)FB_ROW_NOT_AN_ENTRY);
     lv_obj_set_size(row, lv_pct(100), FB_ROW_H);
-    lv_obj_set_style_bg_color(row, FB_COL_LIST_BG, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(row, UI_COLOR_CARD, LV_PART_MAIN);
     lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
     lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t* sp = lv_spinner_create(row);
     lv_obj_set_size(sp, 24, 24);
     lv_obj_align(sp, LV_ALIGN_LEFT_MID, 0, 0);
-    lv_obj_set_style_arc_color(sp, FB_COL_SEL_RING, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_color(sp, UI_COLOR_ACCENT, LV_PART_INDICATOR);
     lv_obj_set_style_arc_width(sp, 3, LV_PART_MAIN);
     lv_obj_set_style_arc_width(sp, 3, LV_PART_INDICATOR);
 
@@ -95,7 +93,7 @@ static void fb_show_loading_row(wavex_file_browser_t* browser, bool show) {
     // gap before the FIRST page of a fresh navigation arrives.
     lv_label_set_text(txt, "Loading...");
     lv_obj_set_style_text_font(txt, UI_FONT_SMALL, LV_PART_MAIN);
-    lv_obj_set_style_text_color(txt, FB_COL_DIM, LV_PART_MAIN);
+    lv_obj_set_style_text_color(txt, UI_COLOR_DIM, LV_PART_MAIN);
     lv_obj_align(txt, LV_ALIGN_LEFT_MID, 36, 0);
 
     browser->loading_row = row;
@@ -110,46 +108,191 @@ static void fb_format_duration(char* out, size_t n, uint32_t ms) {
     snprintf(out, n, "%lu:%02lu", (unsigned long)(total_s / 60), (unsigned long)(total_s % 60));
 }
 
-// Applies the row chrome and adds the right-aligned duration. `entry` may be
-// null for placeholder rows ("No files found...").
+// "16b MO 44k": bits/channels/rate, the only fields FileEntryWire actually
+// carries. Blank - never a guess - when the backend hasn't reported them
+// (directories, and any file WAV metadata parsing left at zero).
+static void fb_format_summary(char* out, size_t n, const wavex_file_entry_t* entry) {
+    out[0] = '\0';
+    if (!entry || entry->is_directory)
+        return;
+    if (!entry->bits_per_sample || !entry->channels || !entry->sample_rate)
+        return;
+    const char* ch = entry->channels == 1 ? "MO" : (entry->channels == 2 ? "ST" : "MC");
+    snprintf(out,
+             n,
+             "%ub %s %luk",
+             (unsigned)entry->bits_per_sample,
+             ch,
+             (unsigned long)(entry->sample_rate / 1000));
+}
+
+// Compare-before-set for a label's text. file_browser.cpp cannot call
+// ui_controls.h's labelSet() (it is not part of this stub build - see
+// firmware/esp32/tests/unit/ui/file_browser_test.cpp); this is the same
+// dedupe, kept local.
+static void fb_label_set(lv_obj_t* label, const char* text) {
+    if (!label || !text)
+        return;
+    if (strcmp(lv_label_get_text(label), text) != 0)
+        lv_label_set_text(label, text);
+}
+
+// Applies the row chrome: fill, the selected row's left accent bar, the name
+// (FG, dim only for the ".." parent row), and the mono format/duration
+// columns. `entry` may be null for placeholder rows ("No files found...").
 static void fb_style_row(lv_obj_t* btn, const wavex_file_entry_t* entry, bool selected) {
     if (!btn) {
         return;
     }
+    const bool is_parent = entry && strcmp(entry->name, "..") == 0;
+
     lv_obj_set_height(btn, FB_ROW_H);
-    lv_obj_set_style_radius(btn, 4, LV_PART_MAIN);
+    lv_obj_set_style_radius(btn, FB_ROW_RADIUS, LV_PART_MAIN);
     lv_obj_set_style_pad_left(btn, 14, LV_PART_MAIN);
     lv_obj_set_style_pad_right(btn, 16, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(btn, selected ? FB_COL_SEL_BG : FB_COL_LIST_BG, LV_PART_MAIN);
-    lv_obj_set_style_border_color(btn, selected ? FB_COL_SEL_RING : FB_COL_BORDER, LV_PART_MAIN);
-    lv_obj_set_style_border_width(btn, selected ? 2 : 1, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(btn, 12, LV_PART_MAIN);
+    lv_obj_set_flex_align(btn, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    // A lifted fill plus a left accent bar reads as "selected" without a
+    // ring around every edge, so restyling a row never touches its
+    // neighbours' shared border pixels.
+    lv_obj_set_style_bg_color(btn, selected ? UI_COLOR_CARD_ALT : UI_COLOR_CARD, LV_PART_MAIN);
+    lv_obj_set_style_border_side(
+        btn, selected ? LV_BORDER_SIDE_LEFT : LV_BORDER_SIDE_NONE, LV_PART_MAIN);
+    lv_obj_set_style_border_width(btn, selected ? FB_ACCENT_BAR_W : 0, LV_PART_MAIN);
+    lv_obj_set_style_border_color(btn, UI_COLOR_ACCENT, LV_PART_MAIN);
 
     lv_obj_t* name_label = lv_obj_get_child(btn, 0);
     if (name_label) {
         lv_obj_set_style_text_font(name_label, UI_FONT_BODY, LV_PART_MAIN);
-        // Directories read dim: they are navigation, not material.
-        const bool dir = entry && entry->is_directory;
-        lv_obj_set_style_text_color(name_label, dir ? FB_COL_DIM : UI_COLOR_TEXT, LV_PART_MAIN);
+        lv_obj_set_style_text_color(
+            name_label, is_parent ? UI_COLOR_DIM : UI_COLOR_FG, LV_PART_MAIN);
+        if (entry) {
+            if (is_parent) {
+                fb_label_set(name_label, ".. Parent folder");
+            } else if (entry->is_directory) {
+                char dir_text[52];
+                snprintf(dir_text, sizeof(dir_text), "%s/", entry->name);
+                fb_label_set(name_label, dir_text);
+            } else {
+                fb_label_set(name_label, entry->name);
+            }
+        }
     }
 
-    if (!entry || entry->is_directory || entry->duration_ms == 0) {
+    // Format and duration are always present (two more flex children after
+    // the name), just blank for a directory/parent row or unknown metadata -
+    // a stable child count keeps the index lookups below correct across
+    // every restyle, not only the row's first build.
+    char fmt[24];
+    fb_format_summary(fmt, sizeof(fmt), entry);
+    lv_obj_t* fmt_label = (lv_obj_get_child_cnt(btn) > 1) ? lv_obj_get_child(btn, 1) : nullptr;
+    if (!fmt_label) {
+        fmt_label = lv_label_create(btn);
+        lv_obj_set_style_text_font(fmt_label, UI_FONT_MONO_MICRO, LV_PART_MAIN);
+        lv_obj_set_style_text_color(fmt_label, UI_COLOR_DIMMER, LV_PART_MAIN);
+    }
+    fb_label_set(fmt_label, fmt);
+
+    char dur[16] = "";
+    if (entry && !entry->is_directory)
+        fb_format_duration(dur, sizeof(dur), entry->duration_ms);
+    lv_obj_t* dur_label = (lv_obj_get_child_cnt(btn) > 2) ? lv_obj_get_child(btn, 2) : nullptr;
+    if (!dur_label) {
+        dur_label = lv_label_create(btn);
+        lv_obj_set_style_text_font(dur_label, UI_FONT_MONO_SMALL, LV_PART_MAIN);
+        lv_obj_set_style_text_color(dur_label, UI_COLOR_DIM, LV_PART_MAIN);
+        lv_obj_set_style_text_align(dur_label, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
+        lv_obj_set_width(dur_label, FB_DURATION_COL_W);
+    }
+    fb_label_set(dur_label, dur);
+}
+
+// ---------------------------------------------------------------------------
+// Breadcrumb row (44px, above the list): "SD > Drums > Kicks" chips, plus a
+// persistent "n / total" counter at the right.
+// ---------------------------------------------------------------------------
+
+// Chips are rebuilt only when the directory changes (i.e. only from a full
+// listing rebuild - see update_file_browser_ui()), so this is not a per-tick
+// cost. The root is always shown, labelled "SD" for the card it represents.
+static void fb_rebuild_breadcrumb(wavex_file_browser_t* browser) {
+    if (!browser || !browser->breadcrumb_chips)
         return;
+    lv_obj_clean(browser->breadcrumb_chips);
+
+    constexpr int kMaxSegments = 8;
+    char segments[kMaxSegments][48];
+    int segment_count = 0;
+    // Manual split rather than strtok(_r): current_path is read-only here,
+    // and this avoids relying on a POSIX reentrant-string extension in a
+    // component that otherwise stays to the C/C++ standard library.
+    const char* p = browser->current_path;
+    if (*p == '/')
+        ++p;
+    while (*p && segment_count < kMaxSegments) {
+        const char* start = p;
+        while (*p && *p != '/')
+            ++p;
+        size_t len = static_cast<size_t>(p - start);
+        if (len > 0) {
+            if (len >= sizeof(segments[0]))
+                len = sizeof(segments[0]) - 1;
+            memcpy(segments[segment_count], start, len);
+            segments[segment_count][len] = '\0';
+            ++segment_count;
+        }
+        if (*p == '/')
+            ++p;
     }
-    char dur[16];
-    fb_format_duration(dur, sizeof(dur), entry->duration_ms);
-    if (dur[0] == '\0') {
+
+    const int total_chips = segment_count + 1;  // +1 for the "SD" root chip
+    for (int i = 0; i < total_chips; ++i) {
+        if (i > 0) {
+            lv_obj_t* sep = lv_label_create(browser->breadcrumb_chips);
+            lv_obj_set_style_text_font(sep, UI_FONT_SMALL, LV_PART_MAIN);
+            lv_obj_set_style_text_color(sep, UI_COLOR_DIMMER, LV_PART_MAIN);
+            lv_label_set_text(sep, ">");
+        }
+        const bool last = (i == total_chips - 1);
+        lv_obj_t* chip = lv_obj_create(browser->breadcrumb_chips);
+        lv_obj_remove_flag(chip, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_style_radius(chip, UI_RADIUS_CHIP, LV_PART_MAIN);
+        lv_obj_set_style_border_width(chip, 0, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(chip, last ? UI_COLOR_LINE : UI_COLOR_CARD_ALT, LV_PART_MAIN);
+        lv_obj_set_style_pad_left(chip, 12, LV_PART_MAIN);
+        lv_obj_set_style_pad_right(chip, 12, LV_PART_MAIN);
+        lv_obj_set_width(chip, LV_SIZE_CONTENT);
+        lv_obj_set_height(chip, FB_BREADCRUMB_H - 8);
+
+        lv_obj_t* label = lv_label_create(chip);
+        lv_obj_set_style_text_font(label, UI_FONT_SMALL, LV_PART_MAIN);
+        lv_obj_set_style_text_color(label, last ? UI_COLOR_FG : UI_COLOR_DIM, LV_PART_MAIN);
+        lv_label_set_text(label, i == 0 ? "SD" : segments[i - 1]);
+        lv_obj_align(label, LV_ALIGN_CENTER, 0, 0);
+    }
+}
+
+// "n / total" in mono small, or "No SD card" when the card is absent - the
+// existing listing counters (entry_count/selected_index), just drawn in the
+// breadcrumb now instead of a separate status strip. Called after both a
+// full rebuild and a selection-only move, since the position changes on
+// every encoder step without the path doing so.
+static void fb_update_counter(wavex_file_browser_t* browser) {
+    if (!browser || !browser->breadcrumb_counter)
         return;
+    char text[24];
+    if (!browser->storage_mounted) {
+        snprintf(text, sizeof(text), "No SD card");
+    } else if (browser->entry_count == 0) {
+        snprintf(text, sizeof(text), "0 / 0");
+    } else {
+        snprintf(text,
+                 sizeof(text),
+                 "%lu / %lu",
+                 (unsigned long)(browser->selected_index + 1),
+                 (unsigned long)browser->entry_count);
     }
-    // One duration label per row, reused rather than appended - this styler
-    // runs again on every selection change.
-    lv_obj_t* meta = (lv_obj_get_child_cnt(btn) > 1) ? lv_obj_get_child(btn, 1) : nullptr;
-    if (!meta) {
-        meta = lv_label_create(btn);
-        lv_obj_set_style_text_font(meta, UI_FONT_SMALL, LV_PART_MAIN);
-        lv_obj_set_style_text_color(meta, FB_COL_META, LV_PART_MAIN);
-    }
-    lv_label_set_text(meta, dur);
-    lv_obj_align(meta, LV_ALIGN_RIGHT_MID, 0, 0);
+    fb_label_set(browser->breadcrumb_counter, text);
 }
 
 struct BrowserInbox {
@@ -239,6 +382,7 @@ wavex_file_browser_t* wavex_file_browser_create(lv_obj_t* parent,
     }
     browser->config = *config;
     browser->selected_index = 0;
+    browser->styled_selected_index = FB_ROW_NOT_AN_ENTRY;  // nothing drawn as selected yet
     browser->storage_mounted = true;
     browser->first_visible_index = 0;
     browser->visible_count =
@@ -268,27 +412,62 @@ wavex_file_browser_t* wavex_file_browser_create(lv_obj_t* parent,
         return NULL;
     }
 
-    // Create main container (page creation callbacks already have LVGL context)
+    // Create main container: a flex column so the 44px breadcrumb row and
+    // the list divide the card's height exactly, with the list taking
+    // whatever is left (flex_grow) instead of a hand-computed offset.
+    // (page creation callbacks already have LVGL context)
     browser->container = lv_obj_create(parent);
     lv_obj_set_size(browser->container, lv_pct(100), lv_pct(100));
-    lv_obj_set_style_bg_color(browser->container, UI_COLOR_CONTENT, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(browser->container, UI_COLOR_CARD, LV_PART_MAIN);
     lv_obj_set_style_border_width(browser->container, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(browser->container, 0, LV_PART_MAIN);
-    lv_obj_align(browser->container, LV_ALIGN_TOP_LEFT, 0, 0);
+    lv_obj_set_style_pad_row(browser->container, 5, LV_PART_MAIN);
+    lv_obj_set_flex_flow(browser->container, LV_FLEX_FLOW_COLUMN);
+    lv_obj_remove_flag(browser->container, LV_OBJ_FLAG_SCROLLABLE);
 
-    browser->path_label = lv_label_create(browser->container);
-    lv_label_set_text(browser->path_label, browser->current_path);
-    ui_theme_apply_label_style(browser->path_label, false);
-    lv_obj_align(browser->path_label, LV_ALIGN_TOP_LEFT, UI_PADDING_MEDIUM, UI_PADDING_MEDIUM);
+    // Breadcrumb: chips (left, flex_grow so they get whatever room the
+    // counter doesn't need) then the "n / total" counter (right, fixed).
+    browser->breadcrumb = lv_obj_create(browser->container);
+    // An invisible wrapper: fill matches the card it sits in (no
+    // lv_obj_remove_style_all() - this stub build has no draw pipeline to
+    // strip, and staying on the functions it already mocks is simpler).
+    lv_obj_set_style_bg_color(browser->breadcrumb, UI_COLOR_CARD, LV_PART_MAIN);
+    lv_obj_set_style_border_width(browser->breadcrumb, 0, LV_PART_MAIN);
+    lv_obj_set_size(browser->breadcrumb, lv_pct(100), FB_BREADCRUMB_H);
+    lv_obj_set_flex_flow(browser->breadcrumb, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(
+        browser->breadcrumb, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_left(browser->breadcrumb, 6, LV_PART_MAIN);
+    lv_obj_set_style_pad_right(browser->breadcrumb, 6, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(browser->breadcrumb, 8, LV_PART_MAIN);
+    lv_obj_remove_flag(browser->breadcrumb, LV_OBJ_FLAG_SCROLLABLE);
+
+    browser->breadcrumb_chips = lv_obj_create(browser->breadcrumb);
+    lv_obj_set_style_bg_color(browser->breadcrumb_chips, UI_COLOR_CARD, LV_PART_MAIN);
+    lv_obj_set_style_border_width(browser->breadcrumb_chips, 0, LV_PART_MAIN);
+    lv_obj_set_height(browser->breadcrumb_chips, FB_BREADCRUMB_H);
+    lv_obj_set_flex_grow(browser->breadcrumb_chips, 1);
+    lv_obj_set_flex_flow(browser->breadcrumb_chips, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(
+        browser->breadcrumb_chips, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(browser->breadcrumb_chips, 8, LV_PART_MAIN);
+    lv_obj_remove_flag(browser->breadcrumb_chips, LV_OBJ_FLAG_SCROLLABLE);
+
+    browser->breadcrumb_counter = lv_label_create(browser->breadcrumb);
+    lv_obj_set_style_text_font(browser->breadcrumb_counter, UI_FONT_MONO_SMALL, LV_PART_MAIN);
+    lv_obj_set_style_text_color(browser->breadcrumb_counter, UI_COLOR_DIM, LV_PART_MAIN);
+    lv_label_set_text(browser->breadcrumb_counter, "");
 
     browser->list = lv_list_create(browser->container);
-    // Note: Do not perform arithmetic with lv_pct(); set full height and offset below path label
-    lv_obj_set_size(browser->list, lv_pct(100), lv_pct(100));
-    lv_obj_align(
-        browser->list, LV_ALIGN_TOP_LEFT, 0, 40);  // visually below the 40px-tall path label
-    lv_obj_set_style_bg_color(browser->list, UI_COLOR_CONTENT, LV_PART_MAIN);
+    lv_obj_set_width(browser->list, lv_pct(100));
+    lv_obj_set_flex_grow(browser->list, 1);  // remaining height below the breadcrumb
+    lv_obj_set_style_bg_color(browser->list, UI_COLOR_CARD, LV_PART_MAIN);
     lv_obj_set_style_border_width(browser->list, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(browser->list, UI_PADDING_SMALL, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(browser->list, UI_PADDING_SMALL, LV_PART_MAIN);
+
+    fb_rebuild_breadcrumb(browser);
+    fb_update_counter(browser);
 
     // The row handler is attached per row in update_file_browser_ui(), on
     // LV_EVENT_SHORT_CLICKED - see the note there. Nothing is attached to the
@@ -1181,9 +1360,12 @@ static void update_file_browser_ui(wavex_file_browser_t* browser) {
     if (!browser || !browser->list)
         return;
 
-    if (browser->path_label) {
-        lv_label_set_text(browser->path_label, browser->current_path);
-    }
+    // The breadcrumb (path chips + "n / total"/"No SD card" counter) reflects
+    // whatever brought this rebuild about - a directory change, a storage
+    // transition or pagination completing - so it is rebuilt unconditionally
+    // here rather than duplicated in each branch below.
+    fb_rebuild_breadcrumb(browser);
+    fb_update_counter(browser);
 
     // Clearing the list destroys the spinner row along with everything else,
     // so drop our handle to it. Leaving it dangling made fb_show_loading_row()
@@ -1216,16 +1398,10 @@ static void update_file_browser_ui(wavex_file_browser_t* browser) {
             }
 
             ui_theme_apply_button_style(btn, true);
+            // fb_style_row() sets the row's full presentation, including the
+            // displayed name (".. Parent folder", "name/" for a directory,
+            // or the bare file name) - no separate text rewrite needed here.
             fb_style_row(btn, &browser->entries[i], i == browser->selected_index);
-
-            if (browser->entries[i].is_directory) {
-                lv_obj_t* label = lv_obj_get_child(btn, 0);
-                if (label) {
-                    char dir_text[64];
-                    snprintf(dir_text, sizeof(dir_text), "[DIR] %s", browser->entries[i].name);
-                    lv_label_set_text(label, dir_text);
-                }
-            }
 
             // Entry index stored on the button; update_visual_selection() and
             // file_list_event_cb() read it back to map a row to its data.
@@ -1242,10 +1418,19 @@ static void update_file_browser_ui(wavex_file_browser_t* browser) {
             lv_obj_add_event_cb(btn, file_list_event_cb, LV_EVENT_SHORT_CLICKED, browser);
         }
 
-        update_visual_selection(browser);
+        // Every visible row was just built by fb_style_row() above with the
+        // correct selected/unselected look already applied - a further pass
+        // over every row here would repaint the whole viewport a second time
+        // for nothing. Only remember what is now drawn as selected, so the
+        // next selection-only move (update_visual_selection()) knows which
+        // row to undo.
+        browser->styled_selected_index = browser->selected_index;
 
         ESP_LOGD(TAG, "Updated file browser UI with %d entries", browser->entry_count);
     } else if (browser->entry_count == 0 && !browser_pagination_in_progress(browser)) {
+        // No row is drawn as selected while the listing is empty/failed;
+        // forget the old one so a later listing does not skip restyling it.
+        browser->styled_selected_index = FB_ROW_NOT_AN_ENTRY;
         // Pagination finished and the directory is genuinely empty.
         lv_obj_t* btn = lv_list_add_btn(
             browser->list,
@@ -1280,28 +1465,44 @@ static void update_file_browser_ui(wavex_file_browser_t* browser) {
     wavex_ui_mark_content_changed();
 }
 
-// NOTE: Must be called with LVGL lock already held. child_count only covers
-// the currently-visible rows, since off-screen entries have no LVGL object.
+// NOTE: Must be called with LVGL lock already held. Only called while the
+// viewport is unchanged (browser_set_selection_update(), never
+// browser_set_ui_update()), so the row for every in-range entry index is
+// already a live child of the list - restyling touches exactly the
+// previously-selected row (now unselected) and the newly-selected row, per
+// the layout brief's "two rows per move, never a rebuild". child_count only
+// covers the currently-visible rows, since off-screen entries have no LVGL
+// object.
 static void update_visual_selection(wavex_file_browser_t* browser) {
     if (!browser || !browser->list)
         return;
-
-    uint32_t child_count = lv_obj_get_child_cnt(browser->list);
 
     if (browser->selected_index >= browser->entry_count) {
         browser->selected_index = 0;
     }
 
-    for (uint32_t i = 0; i < child_count; i++) {
-        lv_obj_t* btn = lv_obj_get_child(browser->list, i);
-        if (btn) {
-            uint32_t entry_index = (uint32_t)(uintptr_t)lv_obj_get_user_data(btn);
-
-            const wavex_file_entry_t* entry =
-                (entry_index < browser->entry_count) ? &browser->entries[entry_index] : nullptr;
-            fb_style_row(btn, entry, entry_index == browser->selected_index);
+    const uint32_t old_index = browser->styled_selected_index;
+    const uint32_t new_index = browser->selected_index;
+    if (old_index != new_index) {
+        const uint32_t child_count = lv_obj_get_child_cnt(browser->list);
+        for (uint32_t i = 0; i < child_count; i++) {
+            lv_obj_t* btn = lv_obj_get_child(browser->list, i);
+            if (!btn)
+                continue;
+            const uint32_t entry_index = (uint32_t)(uintptr_t)lv_obj_get_user_data(btn);
+            if (entry_index == old_index) {
+                const wavex_file_entry_t* entry =
+                    (entry_index < browser->entry_count) ? &browser->entries[entry_index] : nullptr;
+                fb_style_row(btn, entry, false);
+            } else if (entry_index == new_index) {
+                const wavex_file_entry_t* entry =
+                    (entry_index < browser->entry_count) ? &browser->entries[entry_index] : nullptr;
+                fb_style_row(btn, entry, true);
+            }
         }
+        browser->styled_selected_index = new_index;
     }
+    fb_update_counter(browser);
     wavex_ui_mark_content_changed();
 }
 

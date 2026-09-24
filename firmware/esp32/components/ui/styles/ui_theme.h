@@ -202,6 +202,7 @@
 // controls lines up, and every touch target clears UI_TOUCH_TARGET_MIN with
 // its card padding.
 #define UI_CONTROL_HEIGHT 56
+#define UI_CONTROL_HEIGHT_LARGE 72  // a control that is the whole card (Polyphony's picks)
 #define UI_TOGGLE_WIDTH 96
 #define UI_TOGGLE_HEIGHT UI_CONTROL_HEIGHT
 #define UI_TOUCH_TARGET_MIN 64

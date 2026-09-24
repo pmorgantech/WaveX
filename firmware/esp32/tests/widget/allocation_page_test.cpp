@@ -1,0 +1,205 @@
+#include <gtest/gtest.h>
+
+#include "inter_mcu.h"
+#include "ui/current_track.h"
+#include "ui/multi_touch_input.h"
+#include "ui/ui_allocation_page.h"
+#include "ui/ui_navigator.h"
+#include "ui_theme.h"
+
+#include <cstring>
+#include <vector>
+
+using namespace WaveX::Protocol;
+namespace A = WaveX::Allocation;
+namespace wavex_ui {
+void statusStripCreate(lv_obj_t*) {}
+}  // namespace wavex_ui
+namespace {
+uint16_t pixels[UI_SCREEN_WIDTH * UI_SCREEN_HEIGHT];
+uint32_t tick = 0, flushes = 0;
+bool alive = true;
+AllocationOpMessage last_request{};
+A::Policy backend_policy{};
+bool backend_inherited = true;
+bool backend_dirty = false;
+uint32_t backend_revision = 1;
+
+uint32_t Tick() {
+    return tick;
+}
+void Flush(lv_display_t* d, const lv_area_t*, uint8_t*) {
+    ++flushes;
+    lv_display_flush_ready(d);
+}
+void Collect(lv_obj_t* root, const lv_obj_class_t* type, std::vector<lv_obj_t*>& out) {
+    if (lv_obj_check_type(root, type))
+        out.push_back(root);
+    for (uint32_t i = 0; i < lv_obj_get_child_count(root); ++i)
+        Collect(lv_obj_get_child(root, static_cast<int32_t>(i)), type, out);
+}
+lv_obj_t* FindLabel(lv_obj_t* root, const char* text) {
+    std::vector<lv_obj_t*> labels;
+    Collect(root, &lv_label_class, labels);
+    for (auto* label: labels)
+        if (!std::strcmp(lv_label_get_text(label), text))
+            return label;
+    return nullptr;
+}
+class EmptyPage : public wavex_ui::UIPage {
+   public:
+    const char* name() const override { return "Test root"; }
+    void onEnter(lv_obj_t* parent) override { root_ = lv_obj_create(parent); }
+    void onExit() override {
+        lv_obj_delete(root_);
+        root_ = nullptr;
+    }
+};
+class AllocationPageTest : public ::testing::Test {
+   protected:
+    void SetUp() override {
+        static bool initialized = false;
+        if (!initialized) {
+            lv_init();
+            lv_tick_set_cb(Tick);
+            auto* display = lv_display_create(UI_SCREEN_WIDTH, UI_SCREEN_HEIGHT);
+            lv_display_set_buffers(
+                display, pixels, nullptr, sizeof(pixels), LV_DISPLAY_RENDER_MODE_DIRECT);
+            lv_display_set_flush_cb(display, Flush);
+            wavex_ui::UINavigator::instance().push(std::make_shared<EmptyPage>());
+            initialized = true;
+        }
+        // touch_ is a fresh member every test, so it must be (re)initialised
+        // every SetUp() - not just once - or later tests' Tap() calls read a
+        // never-created indev and silently do nothing.
+        ASSERT_TRUE(touch_.init(lv_display_get_default()));
+        alive = true;
+        last_request = {};
+        backend_policy = {};
+        backend_inherited = true;
+        backend_dirty = false;
+        backend_revision = 1;
+        wavex_ui::setCurrentTrack(0);
+        page_ = std::make_shared<wavex_ui::UIAllocationPage>(ALLOC_TRACK);
+        wavex_ui::UINavigator::instance().push(page_);
+    }
+    void TearDown() override {
+        touch_.update(nullptr, 0);
+        touch_.deinit();
+        wavex_ui::UINavigator::instance().pop();
+    }
+    void Advance(int count = 1) {
+        for (int i = 0; i < count; ++i) {
+            tick += 50;
+            lv_timer_handler();
+            lv_refr_now(nullptr);
+        }
+    }
+    void Tap(lv_obj_t* obj, int32_t dx = 0, int32_t dy = 0) {
+        lv_obj_update_layout(obj);
+        lv_area_t a;
+        lv_obj_get_coords(obj, &a);
+        wavex_ui::TouchContact c{3, {(a.x1 + a.x2) / 2 + dx, (a.y1 + a.y2) / 2 + dy}};
+        touch_.update(&c, 1);
+        touch_.update(nullptr, 0);
+    }
+    wavex_ui::MultiTouchInput touch_;
+    std::shared_ptr<wavex_ui::UIAllocationPage> page_;
+};
+}  // namespace
+
+bool inter_mcu_backend_link_alive() {
+    return alive;
+}
+esp_err_t inter_mcu_send_allocation(const AllocationOpMessage& request) {
+    last_request = request;
+    if (request.op == ALLOC_SET) {
+        backend_policy = request.policy;
+        backend_inherited = request.inherit;
+        backend_dirty = true;
+        ++backend_revision;
+    } else if (request.op == ALLOC_APPLY || request.op == ALLOC_REVERT) {
+        backend_dirty = false;
+        ++backend_revision;
+    }
+    return ESP_OK;
+}
+bool inter_mcu_get_allocation(AllocationSyncMessage* out) {
+    if (!last_request.request_id)
+        return false;
+    *out = AllocationSyncMessage{};
+    out->request_id = last_request.request_id;
+    out->completed_request_id = last_request.request_id;
+    out->revision = backend_revision;
+    out->track = last_request.track;
+    out->valid = 1;
+    out->scope = last_request.scope;
+    out->dirty = backend_dirty ? 1 : 0;
+    out->inherited = backend_inherited ? 1 : 0;
+    out->loaded = 1;
+    out->sound = backend_policy;
+    out->track_policy = backend_policy;
+    return true;
+}
+
+// Pins the new layout: three segmented fields (SETTINGS FROM, PLAY MODE,
+// STEAL FROM) plus one Cycle (VOICE LIMIT: Auto, 1..8 is nine values, too
+// many for a segmented well), each meeting the >=64px touch target rule, and
+// the badge on the focused field (PLAY MODE, focus_ defaults to 1) lit.
+TEST_F(AllocationPageTest, FourCardsUseSegmentedOrCycleControlsWithFullTouchTargets) {
+    Advance(6);
+    std::vector<lv_obj_t*> matrices, buttons;
+    Collect(page_->root(), &lv_buttonmatrix_class, matrices);
+    Collect(page_->root(), &lv_button_class, buttons);
+    EXPECT_EQ(matrices.size(), 3u);
+    EXPECT_EQ(buttons.size(), 1u);
+    for (auto* matrix: matrices) {
+        lv_obj_update_layout(matrix);
+        EXPECT_GE(lv_obj_get_height(matrix), UI_TOUCH_TARGET_MIN);
+    }
+    lv_obj_update_layout(buttons[0]);
+    EXPECT_GE(lv_obj_get_height(buttons[0]), UI_TOUCH_TARGET_MIN);
+
+    lv_obj_t* badge2 = FindLabel(page_->root(), "E2");
+    ASSERT_NE(badge2, nullptr);
+    EXPECT_TRUE(lv_obj_has_state(badge2, LV_STATE_CHECKED));
+    lv_obj_t* badge1 = FindLabel(page_->root(), "E1");
+    ASSERT_NE(badge1, nullptr);
+    EXPECT_FALSE(lv_obj_has_state(badge1, LV_STATE_CHECKED));
+}
+
+TEST_F(AllocationPageTest, UnchangedReadbackProducesZeroFlushesAfterSettling) {
+    Advance(6);
+    flushes = 0;
+    Advance(20);
+    EXPECT_EQ(flushes, 0u);
+}
+
+TEST_F(AllocationPageTest, PlayModeSegmentPressSendsAllocSetWithRequestedMode) {
+    Advance(6);
+    ASSERT_EQ(backend_policy.mode, A::PlayMode::Poly);
+    std::vector<lv_obj_t*> matrices;
+    Collect(page_->root(), &lv_buttonmatrix_class, matrices);
+    ASSERT_EQ(matrices.size(), 3u);
+    // Card order is SETTINGS FROM, PLAY MODE, VOICE LIMIT (Cycle), STEAL
+    // FROM, so the second matrix belongs to PLAY MODE.
+    lv_obj_t* mode_matrix = matrices[1];
+    lv_obj_update_layout(mode_matrix);
+    lv_area_t box;
+    lv_obj_get_coords(mode_matrix, &box);
+    const int32_t quarter = (box.x2 - box.x1) / 4;
+    Tap(mode_matrix, quarter);  // right half: "Mono"
+    EXPECT_EQ(last_request.op, ALLOC_SET);
+    EXPECT_EQ(backend_policy.mode, A::PlayMode::Mono);
+}
+
+TEST_F(AllocationPageTest, VoiceLimitCyclePressSendsAllocSet) {
+    Advance(6);
+    ASSERT_EQ(backend_policy.limit, 0);
+    std::vector<lv_obj_t*> buttons;
+    Collect(page_->root(), &lv_button_class, buttons);
+    ASSERT_EQ(buttons.size(), 1u);
+    Tap(buttons[0]);
+    EXPECT_EQ(last_request.op, ALLOC_SET);
+    EXPECT_EQ(backend_policy.limit, 1);
+}

@@ -91,6 +91,12 @@ void valueTileSetFocus(ValueTile& tile, bool focused);
 /// It lights with focus, so the panel says which encoder owns the card.
 void valueTileSetBadge(ValueTile& tile, const char* text);
 
+/// Retitle the tile or change its unit after construction (a RATE card that
+/// becomes "RATE - SYNCED DIVISION" in note units). Compare-before-write; a
+/// null or unchanged string writes nothing.
+void valueTileSetLabel(ValueTile& tile, const char* text);
+void valueTileSetUnit(ValueTile& tile, const char* text);
+
 /// Set the displayed value text (already formatted, including any sign).
 /// `compact` drops to the smaller mono step, for tiles whose value is a name
 /// or a word rather than a number - "kick_01" at hero size does not fit a tile

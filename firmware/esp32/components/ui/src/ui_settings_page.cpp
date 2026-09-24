@@ -3,10 +3,13 @@
 
 #include <esp_log.h>
 
+#include "../styles/ui_styles.h"
 #include "../styles/ui_theme.h"
 #include "esp_lvgl_port.h"
 #include "ui/ui_palette.h"
 
+#include <algorithm>
+#include <cctype>
 #include <cstdio>
 
 // LVGL locking macros. The port mutex is recursive (esp_lvgl_port uses
@@ -23,43 +26,125 @@ using namespace wavex_ui::palette;
 
 namespace {
 
-// Geometry. The navigator's content area is the panel (1280x720 rotated) less
-// the 75 px header and the 100 px softkey row; a tab group takes 56 more off
-// the top of that. Rows are sized so a full page of them scrolls rather than
-// clipping, which the old fixed 460x250 list did on anything past six rows.
-// Design turn 3d: 72px rows on the card pitch, the value right-aligned in the
-// mono face so a column of them lines up on the decimal point.
-constexpr int kRowH = 72;
-constexpr int kRowGap = UI_GUTTER;
-constexpr int kListPad = UI_MARGIN_X;
-constexpr int kValueLabelW = 420;
+// Geometry: a two-column grid of 96 px row-cards (design turn 4b), replacing
+// both the old 72 px single-column rows and the 2x2 tile mode - one shape
+// scrolls when it has to, so there is no longer a settings tab whose row
+// count decides which layout it gets.
+constexpr int kRowH = 96;
+constexpr int kGap = UI_GUTTER_WIDE;  // between cards, matching the mock's grid gap
+constexpr int kControlPad = 20;       // inside a card: left/right inset
+constexpr int kTitleGap = 16;         // gap between the text block and the control
+constexpr int kSectionAdvance = 34;   // a Section header's own row height
+constexpr int kMinTitleW = 140;       // floor so a control never crowds the title to nothing
 
-// Turn 4a: a tab whose settings are controls rather than information reads as
-// a 2x2 tile grid, the same shape the Instrument's Filter stage uses. Applied
-// only to small, editable tabs - Storage, MIDI and System are long lists of
-// read-only facts, which a grid of four big tiles cannot carry.
-constexpr size_t kTileLayoutMaxSettings = 4;
-constexpr int kTileGap = 10;
+// Per-kind control widths. Segmented is adaptive (segCount * segW, clamped so
+// the title keeps kMinTitleW) because it is the only control whose size
+// depends on the setting; the rest are fixed.
+constexpr int kStepperW = 220;
+constexpr int kInfoTextW = 340;  // read-only sentences (USB connection, ...)
+constexpr int kChipW = 170;      // short uppercase chip (UNAVAILABLE, COMING SOON)
+constexpr int kSegW = 110;
+
+// What a row's control column actually is, decided once at rebuild from the
+// setting's kind/range/format. Exactly one of {toggles_, segControls_,
+// steppers_} is populated per Value row; Info/Unimplemented get a label.
+enum class RowControlKind { None, Toggle, Segmented, Stepper, InfoText, InfoChip, ComingSoon };
+
+// A chip reads as a status word, not a sentence: short, and every cased
+// character upper-case. "UNAVAILABLE" and "COMING SOON" qualify; "Device",
+// "Waiting for connection" and "-" (no letters) fall through to plain mono
+// text. Evaluated once at rebuild from the row's current text - safe because
+// every Info row that ever becomes an upper-case word on this page fixes
+// that word at construction (DIN MIDI in's UNAVAILABLE, disabled-in-build
+// notices); the rows whose text changes live (USB active mode, USB
+// connection, ...) never become one.
+bool looksLikeChip(const std::string& text) {
+    if (text.empty() || text.size() > 14) {
+        return false;
+    }
+    bool hasLetter = false;
+    for (unsigned char c: text) {
+        if (std::isalpha(c)) {
+            hasLetter = true;
+            if (!std::isupper(c)) {
+                return false;
+            }
+        } else if (c != ' ') {
+            return false;
+        }
+    }
+    return hasLetter;
+}
+
+RowControlKind controlKindFor(const Setting& s) {
+    switch (s.kind) {
+        case SettingKind::Section:
+            return RowControlKind::None;
+        case SettingKind::Unimplemented:
+            return RowControlKind::ComingSoon;
+        case SettingKind::Info:
+            return looksLikeChip(s.text) ? RowControlKind::InfoChip : RowControlKind::InfoText;
+        case SettingKind::Value:
+            break;
+    }
+    // Priority order matters: an explicit 0..1 boolean is a Toggle unless the
+    // row asked to be a Segmented pair of named modes (setSegmented()); a
+    // wider 2..5-value row with a format() is a Segmented control; anything
+    // else steps through a Stepper.
+    if (!s.preferSegmented && s.minValue == 0 && s.maxValue == 1) {
+        return RowControlKind::Toggle;
+    }
+    const int count = s.maxValue - s.minValue + 1;
+    if (s.format && count >= 2 && count <= static_cast<int>(kSegmentMax)) {
+        return RowControlKind::Segmented;
+    }
+    return RowControlKind::Stepper;
+}
+
+int controlWidthFor(RowControlKind kind, const Setting& s, int colW) {
+    switch (kind) {
+        case RowControlKind::Toggle:
+            return UI_TOGGLE_WIDTH;
+        case RowControlKind::Stepper:
+            return kStepperW;
+        case RowControlKind::InfoChip:
+        case RowControlKind::ComingSoon:
+            return kChipW;
+        case RowControlKind::InfoText:
+            return kInfoTextW;
+        case RowControlKind::Segmented: {
+            const int count = std::max(1, s.maxValue - s.minValue + 1);
+            const int maxTotal = colW - 2 * kControlPad - kTitleGap - kMinTitleW;
+            const int perSeg = std::clamp(maxTotal / count, 60, kSegW);
+            return perSeg * count + 2 * 4 + (count - 1) * 4;  // well pad_all=4, pad_gap=4
+        }
+        case RowControlKind::None:
+            return 0;
+    }
+    return 0;
+}
+
+// The subtitle a row draws: an explicit setDesc() always wins; an
+// Unimplemented row with none falls back to its reason, since the control
+// column now always reads "COMING SOON" rather than the reason itself.
+const std::string& effectiveDesc(const Setting& s) {
+    return (s.desc.empty() && s.kind == SettingKind::Unimplemented) ? s.text : s.desc;
+}
 
 // Shared styles: one set for the whole component, referenced by every row.
 //
 // Every lv_obj_set_style_*() call stores a property in the object's own style
-// list, which allocates. A settings page builds up to a dozen rows of three
-// objects each, and page entry is what this UI pays for (docs/roadmap.md), so
-// the properties that are identical across rows live in one style each and the
-// rows only add/remove them.
+// list, which allocates. A settings page builds a dozen-plus cards of two or
+// three objects each, and page entry is what this UI pays for
+// (docs/roadmap.md), so the properties identical across rows live in one
+// style each and the rows only add them.
 //
 // Function-local statics: initialised once, never destroyed, which is what an
 // lv_style_t referenced by live objects requires. UI task only.
 struct RowStyles {
-    lv_style_t list;
-    lv_style_t row;
-    lv_style_t row_selected;
-    lv_style_t row_editing;
-    lv_style_t name;
-    lv_style_t name_dim;
-    lv_style_t value;
-    lv_style_t value_dim;
+    lv_style_t title;
+    lv_style_t subtitle;
+    lv_style_t info_text;
 };
 
 const RowStyles& rowStyles() {
@@ -69,56 +154,18 @@ const RowStyles& rowStyles() {
         return s;
     }
 
-    lv_style_init(&s.list);
-    lv_style_set_bg_opa(&s.list, LV_OPA_COVER);
-    lv_style_set_bg_color(&s.list, UI_COLOR_BG);
-    lv_style_set_border_width(&s.list, 0);
-    lv_style_set_radius(&s.list, 0);
-    lv_style_set_pad_all(&s.list, kListPad);
-    lv_style_set_pad_row(&s.list, kRowGap);
-    lv_style_set_layout(&s.list, LV_LAYOUT_FLEX);
-    lv_style_set_flex_flow(&s.list, LV_FLEX_FLOW_COLUMN);
+    lv_style_init(&s.title);
+    lv_style_set_text_font(&s.title, UI_FONT_TITLE);
+    lv_style_set_text_color(&s.title, UI_COLOR_FG);
 
-    lv_style_init(&s.row);
-    lv_style_set_bg_opa(&s.row, LV_OPA_COVER);
-    lv_style_set_bg_color(&s.row, UI_COLOR_CARD);
-    lv_style_set_border_width(&s.row, 1);
-    lv_style_set_border_color(&s.row, UI_COLOR_LINE);
-    lv_style_set_radius(&s.row, UI_RADIUS_CARD);
-    lv_style_set_pad_left(&s.row, 24);
-    lv_style_set_pad_right(&s.row, 24);
+    lv_style_init(&s.subtitle);
+    lv_style_set_text_font(&s.subtitle, UI_FONT_SMALL);
+    lv_style_set_text_color(&s.subtitle, UI_COLOR_DIM);
 
-    // Selected / editing are additive overlays on top of `row`, so a selection
-    // change is two add_style/remove_style calls rather than a rebuild.
-    lv_style_init(&s.row_selected);
-    lv_style_set_bg_color(&s.row_selected, UI_COLOR_CARD_ALT);
-    lv_style_set_border_color(&s.row_selected, UI_COLOR_ACCENT);
-    lv_style_set_border_width(&s.row_selected, UI_BORDER_WIDTH_FOCUS);
-
-    lv_style_init(&s.row_editing);
-    lv_style_set_bg_color(&s.row_editing, UI_COLOR_CARD_ALT);
-    lv_style_set_border_color(&s.row_editing, UI_COLOR_WARN);
-    lv_style_set_border_width(&s.row_editing, UI_BORDER_WIDTH_FOCUS);
-
-    lv_style_init(&s.name);
-    lv_style_set_text_font(&s.name, UI_FONT_BODY);
-    lv_style_set_text_color(&s.name, UI_COLOR_FG);
-
-    lv_style_init(&s.name_dim);
-    lv_style_set_text_font(&s.name_dim, UI_FONT_BODY);
-    lv_style_set_text_color(&s.name_dim, UI_COLOR_DIM);
-
-    lv_style_init(&s.value);
-    lv_style_set_text_font(&s.value, UI_FONT_MONO_SMALL);
-    lv_style_set_text_color(&s.value, UI_COLOR_FG);
-    lv_style_set_text_align(&s.value, LV_TEXT_ALIGN_RIGHT);
-    lv_style_set_width(&s.value, kValueLabelW);
-
-    lv_style_init(&s.value_dim);
-    lv_style_set_text_font(&s.value_dim, UI_FONT_MONO_SMALL);
-    lv_style_set_text_color(&s.value_dim, UI_COLOR_DIMMER);
-    lv_style_set_text_align(&s.value_dim, LV_TEXT_ALIGN_RIGHT);
-    lv_style_set_width(&s.value_dim, kValueLabelW);
+    lv_style_init(&s.info_text);
+    lv_style_set_text_font(&s.info_text, UI_FONT_MONO_SMALL);
+    lv_style_set_text_color(&s.info_text, UI_COLOR_DIM);
+    lv_style_set_text_align(&s.info_text, LV_TEXT_ALIGN_RIGHT);
 
     ready = true;
     return s;
@@ -162,10 +209,25 @@ void UISettingsPage::onEnter(lv_obj_t* parent) {
     // group, the tab bar names it again. A third copy only costs rows.
     list_ = lv_obj_create(root_);
     lv_obj_remove_style_all(list_);
-    lv_obj_add_style(list_, &rowStyles().list, LV_PART_MAIN);
-    lv_obj_set_size(list_, lv_pct(100), lv_pct(100));
+    lv_obj_set_style_bg_opa(list_, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_pos(list_, 0, 0);
     lv_obj_set_scroll_dir(list_, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(list_, LV_SCROLLBAR_MODE_AUTO);
+
+    // Reserve the bottom UI_HINT_HEIGHT strip for the hint line rather than
+    // letting the grid scroll under it. Measured (with a fallback) rather
+    // than assumed, the way the old tile layout measured itself, in case a
+    // future host gives this page a shorter parent than the full content
+    // area.
+    lv_obj_update_layout(root_);
+    int32_t h = lv_obj_get_height(root_);
+    if (h <= 0) {
+        h = UI_CONTENT_HEIGHT;
+    }
+    lv_obj_set_size(list_, lv_pct(100), h - UI_HINT_HEIGHT);
+
+    hint_ = hintCreate(root_);
+    lv_label_set_text(hint_, "Tap a control, or focus a row with the encoder and click.");
 
     // Land the selection on the first row that can actually be edited.
     if (selectedSetting_ < 0 || selectedSetting_ >= static_cast<int>(settings_.size()) ||
@@ -189,9 +251,13 @@ void UISettingsPage::onExit() {
         lv_obj_del(root_);
         root_ = nullptr;
         list_ = nullptr;
+        hint_ = nullptr;
         rows_.clear();
-        tiles_.clear();
         valueLabels_.clear();
+        subtitles_.clear();
+        toggles_.clear();
+        segControls_.clear();
+        steppers_.clear();
         styledRow_ = -1;
     }
     editingValue_ = false;
@@ -238,125 +304,188 @@ std::array<Softkey, NUM_SOFTKEYS> UISettingsPage::getSoftkeys() {
     return keys;
 }
 
-// Four or fewer settings read as a 2x2 tile grid; more than that has to be a
-// list. This is a capacity rule, not a taste one - four is what the content
-// area holds at a size worth reading from a metre away, and System's eleven
-// rows would lose most of themselves in it.
-bool UISettingsPage::useTiles() const {
-    return !settings_.empty() && settings_.size() <= kTileLayoutMaxSettings;
-}
-
 void UISettingsPage::rebuildList() {
-    if (!list_)
+    if (!list_) {
         return;
+    }
     LV_LOCK();
 
     lv_obj_clean(list_);
-    rows_.clear();
-    valueLabels_.clear();
-    tiles_.clear();
+    const size_t n = settings_.size();
+    rows_.assign(n, nullptr);
+    valueLabels_.assign(n, nullptr);
+    subtitles_.assign(n, nullptr);
+    toggles_.assign(n, Toggle{});
+    segControls_.assign(n, Segmented{});
+    steppers_.assign(n, Stepper{});
     styledRow_ = -1;
 
-    if (useTiles()) {
-        // Absolute placement inside the list, so the flex column the row
-        // layout relies on has to come off first.
-        lv_obj_set_style_layout(list_, LV_LAYOUT_NONE, LV_PART_MAIN);
-        lv_obj_set_style_pad_all(list_, 0, LV_PART_MAIN);
-        lv_obj_remove_flag(list_, LV_OBJ_FLAG_SCROLLABLE);
-
-        // Force layout before measuring: the list was sized moments ago and
-        // its coordinates are not computed until LVGL next lays out, so
-        // reading them here returns 0 and every tile comes out zero-sized -
-        // which is a blank tab, not a visibly broken one.
-        lv_obj_update_layout(list_);
-        int32_t w = lv_obj_get_width(list_);
-        int32_t h = lv_obj_get_height(list_);
-        if (w <= 0 || h <= 0) {
-            w = UI_CONTENT_WIDTH;
-            h = UI_CONTENT_HEIGHT - UI_TAB_BAR_HEIGHT;
-        }
-        const int tw = (w - 2 * UI_MARGIN_X - kTileGap) / 2;
-        const int th = (h - 2 * kTileGap - kTileGap) / 2;
-        tiles_.resize(settings_.size());
-        for (size_t i = 0; i < settings_.size(); ++i) {
-            const Setting& st = settings_[i];
-            const int col = static_cast<int>(i) % 2;
-            const int row = static_cast<int>(i) / 2;
-            tiles_[i] = valueTileCreate(list_,
-                                        UI_MARGIN_X + col * (tw + kTileGap),
-                                        kTileGap + row * (th + kTileGap),
-                                        tw,
-                                        th,
-                                        st.label.c_str(),
-                                        nullptr);
-            char valueText[64];
-            formatValue(st, valueText, sizeof(valueText));
-            if (st.kind == SettingKind::Unimplemented) {
-                // "NOT IMPLEMENTED" here, not the Instrument's "NOT WIRED":
-                // these settings have no code behind them at all, where the
-                // Instrument's inert controls are waiting on a protocol
-                // message. The distinction is worth one word.
-                valueTileSetUnwired(tiles_[i], st.text.c_str(), "NOT IMPLEMENTED");
-            } else {
-                if (st.editable()) {
-                    const int idx = static_cast<int>(i);
-                    valueTileSetOnAdjust(tiles_[i], [this, idx](int steps) {
-                        selectedSetting_ = idx;
-                        adjustValue(steps);
-                        refreshSelection();
-                    });
-                }
-                valueTileSetValue(tiles_[i], valueText, !st.editable());
-                if (!st.desc.empty()) {
-                    valueTileSetDesc(tiles_[i], st.desc.c_str());
-                }
-                const int span = st.maxValue - st.minValue;
-                if (st.editable() && span > 0) {
-                    valueTileSetFill(
-                        tiles_[i],
-                        static_cast<float>(st.value - st.minValue) / static_cast<float>(span));
-                } else {
-                    valueTileHideFill(tiles_[i]);
-                }
-            }
-        }
-        refreshSelection();
-        LV_UNLOCK();
-        return;
-    }
-
-    rows_.reserve(settings_.size());
-    valueLabels_.reserve(settings_.size());
-
     const RowStyles& st = rowStyles();
+    const int colW = (UI_CONTENT_WIDTH - 2 * UI_PAGE_PAD - kGap) / 2;
+    const int cy = (kRowH - UI_CONTROL_HEIGHT) / 2;
+    int col = 0;
+    int y = UI_PAGE_PAD;
 
-    for (size_t i = 0; i < settings_.size(); ++i) {
+    for (size_t i = 0; i < n; ++i) {
         const Setting& s = settings_[i];
 
-        lv_obj_t* row = lv_obj_create(list_);
-        lv_obj_remove_style_all(row);
-        lv_obj_add_style(row, &st.row, LV_PART_MAIN);
-        lv_obj_set_size(row, lv_pct(100), kRowH);
-        lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+        if (s.kind == SettingKind::Section) {
+            // Always starts a fresh row, even mid-grid, so it truly spans
+            // both columns rather than overlapping whichever card is beside
+            // it.
+            if (col != 0) {
+                y += kRowH + kGap;
+                col = 0;
+            }
+            capsLabelCreate(list_, s.label.c_str(), UI_PAGE_PAD + 4, y + 6);
+            y += kSectionAdvance;
+            continue;
+        }
 
-        lv_obj_t* nameLabel = lv_label_create(row);
-        lv_obj_remove_style_all(nameLabel);
-        lv_obj_add_style(nameLabel,
-                         s.kind == SettingKind::Unimplemented ? &st.name_dim : &st.name,
-                         LV_PART_MAIN);
-        lv_label_set_text(nameLabel, s.label.c_str());
-        lv_obj_align(nameLabel, LV_ALIGN_LEFT_MID, 0, 0);
+        const int x = UI_PAGE_PAD + col * (colW + kGap);
+        lv_obj_t* card = cardCreate(list_, x, y, colW, kRowH);
+        rows_[i] = card;
 
-        lv_obj_t* valueLabel = lv_label_create(row);
-        lv_obj_remove_style_all(valueLabel);
-        lv_obj_add_style(valueLabel, s.editable() ? &st.value : &st.value_dim, LV_PART_MAIN);
-        char valueText[64];
-        formatValue(s, valueText, sizeof(valueText));
-        lv_label_set_text(valueLabel, valueText);
-        lv_obj_align(valueLabel, LV_ALIGN_RIGHT_MID, 0, 0);
+        if (s.kind == SettingKind::Unimplemented) {
+            // A one-time layer render at page-entry cost, not a per-frame
+            // one: the card is static from here on, so this does not fight
+            // the bounded-repainting rule against animated/idle-tick opa.
+            lv_obj_set_style_opa(card, LV_OPA_50, LV_PART_MAIN);
+        }
 
-        rows_.push_back(row);
-        valueLabels_.push_back(valueLabel);
+        const RowControlKind ck = controlKindFor(s);
+        const int controlW = controlWidthFor(ck, s, colW);
+        const int textW = std::max(kMinTitleW, colW - 2 * kControlPad - controlW - kTitleGap);
+        const std::string& desc = effectiveDesc(s);
+
+        lv_obj_t* title = lv_label_create(card);
+        lv_obj_remove_style_all(title);
+        lv_obj_add_style(title, &st.title, LV_PART_MAIN);
+        lv_obj_set_width(title, textW);
+        lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
+        lv_label_set_text(title, s.label.c_str());
+        lv_obj_align(title, LV_ALIGN_LEFT_MID, kControlPad, desc.empty() ? 0 : -15);
+
+        if (!desc.empty()) {
+            lv_obj_t* sub = lv_label_create(card);
+            lv_obj_remove_style_all(sub);
+            lv_obj_add_style(sub, &st.subtitle, LV_PART_MAIN);
+            lv_obj_set_width(sub, textW);
+            lv_label_set_long_mode(sub, LV_LABEL_LONG_DOT);
+            lv_label_set_text(sub, desc.c_str());
+            lv_obj_align(sub, LV_ALIGN_LEFT_MID, kControlPad, 16);
+            subtitles_[i] = sub;
+        }
+
+        const int cx = colW - kControlPad - controlW;
+        switch (ck) {
+            case RowControlKind::Toggle: {
+                toggles_[i] = toggleCreate(card, cx, (kRowH - UI_TOGGLE_HEIGHT) / 2);
+                const int idx = static_cast<int>(i);
+                toggleSetOnChange(toggles_[i], [this, idx](bool on) {
+                    selectedSetting_ = idx;
+                    updateSetting(idx, on ? 1 : 0);
+                    refreshSelection();
+                });
+                toggleSet(toggles_[i], s.value != 0);
+                break;
+            }
+            case RowControlKind::Segmented: {
+                const int count = s.maxValue - s.minValue + 1;
+                std::vector<std::string> labelStrs;
+                std::vector<const char*> labelPtrs;
+                labelStrs.reserve(static_cast<size_t>(count));
+                for (int v = 0; v < count; ++v) {
+                    labelStrs.push_back(s.format(s.minValue + v));
+                }
+                for (auto& ls: labelStrs) {
+                    labelPtrs.push_back(ls.c_str());
+                }
+                segControls_[i] = segmentedCreate(card,
+                                                  cx,
+                                                  cy,
+                                                  controlW,
+                                                  UI_CONTROL_HEIGHT,
+                                                  labelPtrs.data(),
+                                                  static_cast<uint8_t>(count));
+                const int idx = static_cast<int>(i);
+                const int minV = s.minValue;
+                segmentedSetOnSelect(segControls_[i], [this, idx, minV](int seg) {
+                    selectedSetting_ = idx;
+                    updateSetting(idx, minV + seg);
+                    refreshSelection();
+                });
+                segmentedSetChecked(segControls_[i], s.value - s.minValue);
+                break;
+            }
+            case RowControlKind::Stepper: {
+                steppers_[i] = stepperCreate(card, cx, cy, controlW, UI_CONTROL_HEIGHT);
+                const int idx = static_cast<int>(i);
+                stepperSetOnStep(steppers_[i], [this, idx](int dir) {
+                    selectedSetting_ = idx;
+                    adjustValue(dir);
+                    refreshSelection();
+                });
+                char valueText[64];
+                formatValue(s, valueText, sizeof(valueText));
+                stepperSetValue(steppers_[i], valueText);
+                break;
+            }
+            case RowControlKind::InfoChip:
+            case RowControlKind::ComingSoon: {
+                lv_obj_t* chip = lv_label_create(card);
+                lv_obj_remove_style_all(chip);
+                lv_obj_add_style(chip, &uiStyles().chip, LV_PART_MAIN);
+                lv_label_set_text(
+                    chip, ck == RowControlKind::ComingSoon ? "COMING SOON" : s.text.c_str());
+                lv_obj_align(chip, LV_ALIGN_RIGHT_MID, -kControlPad, 0);
+                valueLabels_[i] = chip;
+                break;
+            }
+            case RowControlKind::InfoText: {
+                lv_obj_t* value = lv_label_create(card);
+                lv_obj_remove_style_all(value);
+                lv_obj_add_style(value, &st.info_text, LV_PART_MAIN);
+                lv_obj_set_width(value, controlW);
+                lv_label_set_long_mode(value, LV_LABEL_LONG_DOT);
+                lv_label_set_text(value, s.text.c_str());
+                lv_obj_align(value, LV_ALIGN_RIGHT_MID, -kControlPad, 0);
+                if (s.onActivate) {
+                    // A small accent "button": the plain-text style already
+                    // set stays, but the row now answers a tap.
+                    lv_obj_set_style_text_color(value, UI_COLOR_ACCENT, LV_PART_MAIN);
+                    lv_obj_add_flag(value, LV_OBJ_FLAG_CLICKABLE);
+                    auto* action = new std::function<void()>(s.onActivate);
+                    lv_obj_add_event_cb(
+                        value,
+                        [](lv_event_t* e) {
+                            auto* fn =
+                                static_cast<std::function<void()>*>(lv_event_get_user_data(e));
+                            if (fn && *fn) {
+                                (*fn)();
+                            }
+                        },
+                        LV_EVENT_CLICKED,
+                        action);
+                    lv_obj_add_event_cb(
+                        value,
+                        [](lv_event_t* e) {
+                            delete static_cast<std::function<void()>*>(lv_event_get_user_data(e));
+                        },
+                        LV_EVENT_DELETE,
+                        action);
+                }
+                valueLabels_[i] = value;
+                break;
+            }
+            case RowControlKind::None:
+                break;
+        }
+
+        col = (col + 1) % 2;
+        if (col == 0) {
+            y += kRowH + kGap;
+        }
     }
 
     refreshSelection();
@@ -364,37 +493,28 @@ void UISettingsPage::rebuildList() {
 }
 
 void UISettingsPage::refreshSelection() {
-    if (!tiles_.empty()) {
-        LV_LOCK();
-        for (size_t i = 0; i < tiles_.size(); ++i) {
-            valueTileSetFocus(tiles_[i], static_cast<int>(i) == selectedSetting_);
-        }
-        LV_UNLOCK();
+    if (rows_.empty()) {
         return;
     }
-    if (rows_.empty())
-        return;
     LV_LOCK();
-    const RowStyles& st = rowStyles();
-
-    // Only the outgoing and incoming rows are touched. Restyling every row on
-    // every encoder detent would invalidate the whole list for a two-row
-    // change, and this runs once per detent.
+    // Only the outgoing and incoming cards are touched: cardSetFocus() is a
+    // single state flip that no-ops when already correct, so restyling every
+    // card on every encoder detent would invalidate the whole grid for a
+    // two-card change.
     if (styledRow_ >= 0 && styledRow_ < static_cast<int>(rows_.size()) && rows_[styledRow_]) {
-        lv_obj_remove_style(rows_[styledRow_], &st.row_selected, LV_PART_MAIN);
-        lv_obj_remove_style(rows_[styledRow_], &st.row_editing, LV_PART_MAIN);
+        cardSetFocus(rows_[styledRow_], false);
     }
     styledRow_ = -1;
 
     if (selectedSetting_ >= 0 && selectedSetting_ < static_cast<int>(rows_.size()) &&
         rows_[selectedSetting_]) {
-        lv_obj_t* row = rows_[selectedSetting_];
-        lv_obj_add_style(row, editingValue_ ? &st.row_editing : &st.row_selected, LV_PART_MAIN);
+        lv_obj_t* card = rows_[selectedSetting_];
+        cardSetFocus(card, true);
         styledRow_ = selectedSetting_;
-        // Keep the selection on screen: these lists scroll now, and an encoder
-        // that walks off the bottom into nothing is the bug the old
+        // Keep the selection on screen: these grids scroll now, and an
+        // encoder that walks off the bottom into nothing is the bug the old
         // fixed-height list had.
-        lv_obj_scroll_to_view(row, LV_ANIM_OFF);
+        lv_obj_scroll_to_view(card, LV_ANIM_OFF);
     }
     LV_UNLOCK();
 }
@@ -405,8 +525,9 @@ void UISettingsPage::moveSelection(int delta) {
 
     const int n = static_cast<int>(settings_.size());
     int idx = selectedSetting_ < 0 ? (delta > 0 ? -1 : 0) : selectedSetting_;
-    // Skip Info/Unimplemented rows: the encoder should never come to rest on
-    // something it cannot change. hasEditableRow() guarantees termination.
+    // Skip Info/Unimplemented/Section rows: the encoder should never come to
+    // rest on something it cannot change. hasEditableRow() guarantees
+    // termination.
     for (int step = 0; step < n; ++step) {
         idx = (idx + delta + n) % n;
         if (settings_[static_cast<size_t>(idx)].editable()) {
@@ -462,33 +583,44 @@ void UISettingsPage::updateSetting(int settingIndex, int newValue) {
     if (settingIndex < 0 || settingIndex >= (int)settings_.size())
         return;
 
-    auto& setting = settings_[settingIndex];
+    auto& setting = settings_[static_cast<size_t>(settingIndex)];
     setting.value = newValue;
 
-    if (settingIndex < (int)tiles_.size() && tiles_[settingIndex].card) {
-        LV_LOCK();
-        char valueText[64];
-        formatValue(setting, valueText, sizeof(valueText));
-        valueTileSetValue(tiles_[settingIndex], valueText, !setting.editable());
-        const int span = setting.maxValue - setting.minValue;
-        valueTileSetFill(tiles_[settingIndex],
-                         span > 0 ? static_cast<float>(setting.value - setting.minValue) /
-                                        static_cast<float>(span)
-                                  : 0.0f);
-        LV_UNLOCK();
-    } else if (settingIndex < (int)valueLabels_.size() && valueLabels_[settingIndex]) {
-        LV_LOCK();
-        char valueText[64];
-        formatValue(setting, valueText, sizeof(valueText));
-        lv_label_set_text(valueLabels_[settingIndex], valueText);
-        LV_UNLOCK();
+    const size_t idx = static_cast<size_t>(settingIndex);
+    LV_LOCK();
+    char valueText[64];
+    formatValue(setting, valueText, sizeof(valueText));
+    // The setter draws the confirmed value - exactly what the encoder path
+    // already did, so a control press and an encoder edit cannot draw
+    // differently for the same commit.
+    if (idx < toggles_.size() && toggles_[idx].sw) {
+        toggleSet(toggles_[idx], newValue != 0);
+    } else if (idx < segControls_.size() && segControls_[idx].matrix) {
+        segmentedSetChecked(segControls_[idx], newValue - setting.minValue);
+    } else if (idx < steppers_.size() && steppers_[idx].box) {
+        stepperSetValue(steppers_[idx], valueText);
+    } else if (idx < valueLabels_.size() && valueLabels_[idx]) {
+        labelSet(valueLabels_[idx], valueText);
     }
+    LV_UNLOCK();
 
     if (setting.onChange) {
         setting.onChange(newValue);
     }
 
     ESP_LOGI(TAG, "Setting '%s' changed to %d", setting.label.c_str(), newValue);
+}
+
+void UISettingsPage::updateSubtitle(const std::string& label) {
+    for (size_t i = 0; i < settings_.size(); ++i) {
+        if (settings_[i].label != label) {
+            continue;
+        }
+        if (i < subtitles_.size() && subtitles_[i]) {
+            labelSet(subtitles_[i], effectiveDesc(settings_[i]).c_str());
+        }
+        return;
+    }
 }
 
 }  // namespace wavex_ui

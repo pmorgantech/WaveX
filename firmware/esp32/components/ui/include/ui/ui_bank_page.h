@@ -1,5 +1,6 @@
 #pragma once
 #include "spi_protocol/protocol.h"
+#include "ui_name_sheet.h"
 #include "ui_page.h"
 namespace wavex_ui {
 class UIBankPage : public UIPage {
@@ -19,8 +20,7 @@ class UIBankPage : public UIPage {
 
    private:
     static void tick(lv_timer_t*);
-    static void keyboardEvent(lv_event_t*);
-    static void inputEvent(lv_event_t*);
+    static void fieldEvent(lv_event_t*);
     void service();
     void read();
     void render();
@@ -32,11 +32,13 @@ class UIBankPage : public UIPage {
     void markSource();
     void slotTools(bool enabled);
     bool canTransfer() const;
-    lv_obj_t* input_ = nullptr;
-    lv_obj_t* keyboard_ = nullptr;
+    void openNameSheet();
+    lv_obj_t* field_ = nullptr;
     lv_obj_t* hint_ = nullptr;
     lv_obj_t* last_ = nullptr;
     lv_timer_t* timer_ = nullptr;
+    NameSheet sheet_;
+    char field_text_[24]{};
     WaveX::Protocol::BankStatusMessage status_{};
     uint32_t read_id_ = 0, pending_id_ = 0, requested_at_ = 0, pending_at_ = 0, received_at_ = 0,
              seen_read_id_ = 0;

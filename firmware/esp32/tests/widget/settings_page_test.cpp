@@ -1,0 +1,309 @@
+#include <gtest/gtest.h>
+
+#include "ui/input_event.h"
+#include "ui/multi_touch_input.h"
+#include "ui/ui_settings_page.h"
+#include "ui_styles.h"
+#include "ui_theme.h"
+
+#include <cstdint>
+#include <cstring>
+
+namespace {
+using wavex_ui::InputEvent;
+using wavex_ui::InputType;
+
+uint16_t pixels[UI_SCREEN_WIDTH * UI_SCREEN_HEIGHT];
+uint32_t tick = 0, flushes = 0;
+uint32_t Tick() {
+    return tick;
+}
+void Flush(lv_display_t* display, const lv_area_t*, uint8_t*) {
+    ++flushes;
+    lv_display_flush_ready(display);
+}
+
+lv_obj_t* LastChild(lv_obj_t* obj) {
+    uint32_t n = lv_obj_get_child_count(obj);
+    return n ? lv_obj_get_child(obj, n - 1) : nullptr;
+}
+
+// Row-cards are the only children of the grid with a title label as their
+// first child; a Section header (capsLabelCreate) is a bare label with no
+// children of its own, so it can never be mistaken for one.
+lv_obj_t* FindCard(lv_obj_t* list, const char* title) {
+    uint32_t n = lv_obj_get_child_count(list);
+    for (uint32_t i = 0; i < n; ++i) {
+        lv_obj_t* child = lv_obj_get_child(list, i);
+        if (lv_obj_get_child_count(child) == 0) {
+            continue;
+        }
+        lv_obj_t* first = lv_obj_get_child(child, 0);
+        if (lv_obj_check_type(first, &lv_label_class) &&
+            std::strcmp(lv_label_get_text(first), title) == 0) {
+            return child;
+        }
+    }
+    return nullptr;
+}
+
+class SettingsPageTest : public ::testing::Test {
+   protected:
+    void SetUp() override {
+        static bool initialized = false;
+        if (!initialized) {
+            lv_init();
+            lv_tick_set_cb(Tick);
+            display_ = lv_display_create(UI_SCREEN_WIDTH, UI_SCREEN_HEIGHT);
+            lv_display_set_buffers(
+                display_, pixels, nullptr, sizeof(pixels), LV_DISPLAY_RENDER_MODE_DIRECT);
+            lv_display_set_flush_cb(display_, Flush);
+            initialized = true;
+        }
+        display_ = lv_display_get_default();
+        screen_ = lv_obj_create(nullptr);
+        lv_screen_load(screen_);
+        ASSERT_TRUE(touch_.init(display_));
+    }
+    void TearDown() override {
+        touch_.update(nullptr, 0);
+        touch_.deinit();
+        lv_obj_delete(screen_);
+    }
+    void Draw() {
+        tick += 50;
+        lv_timer_handler();
+        lv_refr_now(display_);
+    }
+    void Settle() {
+        for (int i = 0; i < 4; ++i)
+            Draw();
+        flushes = 0;
+    }
+    void Tap(lv_obj_t* obj, int32_t dx = 0, int32_t dy = 0) {
+        lv_obj_update_layout(obj);
+        lv_area_t a;
+        lv_obj_get_coords(obj, &a);
+        wavex_ui::TouchContact c{5, {(a.x1 + a.x2) / 2 + dx, (a.y1 + a.y2) / 2 + dy}};
+        touch_.update(&c, 1);
+        touch_.update(nullptr, 0);
+    }
+    lv_display_t* display_ = nullptr;
+    lv_obj_t* screen_ = nullptr;
+    wavex_ui::MultiTouchInput touch_;
+};
+
+}  // namespace
+
+// One page carrying every row shape the relayout added: a Section header,
+// a Segmented override on a 0..1 row, a plain Toggle, a wide-range Stepper,
+// a plain-text Info row, a short-uppercase Info row (chip), an actionable
+// Info row (button), and an Unimplemented row - built the same way a real
+// settings page builds one, straight off addSetting()/addInfo()/
+// addUnimplemented().
+TEST_F(SettingsPageTest, BuildsTheTwoColumnGridAndPicksControlsByKindAndRange) {
+    wavex_ui::UISettingsPage page("Test");
+
+    int modeChanges = 0, lastMode = -1;
+    int powerChanges = 0, lastPower = -1;
+    int volumeChanges = 0, lastVolume = -1;
+    bool jumped = false;
+
+    page.addSection("INPUTS");
+    page.addSetting(
+        "Mode",
+        0,
+        0,
+        1,
+        [&](int v) {
+            ++modeChanges;
+            lastMode = v;
+        },
+        [](int v) { return std::string(v ? "Host" : "Device"); });
+    page.setSegmented("Mode");
+    page.addSetting("Power", 0, 0, 1, [&](int v) {
+        ++powerChanges;
+        lastPower = v;
+    });
+    page.addSetting("Volume", 50, 0, 100, [&](int v) {
+        ++volumeChanges;
+        lastVolume = v;
+    });
+    page.addInfo("Status", "Ready");
+    page.addInfo("Link", "UNAVAILABLE");
+    page.addInfo("Jump", "Go");
+    page.setAction("Jump", [&] { jumped = true; });
+    page.addUnimplemented("Extra", "Not wired yet");
+    page.addSection("CLOCK");
+    page.addInfo("Note", "fyi text here");
+
+    page.onEnter(screen_);
+    Settle();
+
+    // --- Bounded repainting: idle ticks with nothing changed flush nothing.
+    for (int i = 0; i < 10; ++i)
+        Draw();
+    EXPECT_EQ(flushes, 0u);
+
+    lv_obj_t* list = lv_obj_get_child(page.root(), 0);
+    ASSERT_NE(list, nullptr);
+
+    // --- Layout: Mode and Power land in the same row's two columns; Volume
+    // (the row after them) starts the next row.
+    lv_obj_t* modeCard = FindCard(list, "Mode");
+    lv_obj_t* powerCard = FindCard(list, "Power");
+    lv_obj_t* volumeCard = FindCard(list, "Volume");
+    ASSERT_NE(modeCard, nullptr);
+    ASSERT_NE(powerCard, nullptr);
+    ASSERT_NE(volumeCard, nullptr);
+    lv_obj_update_layout(list);
+    lv_area_t modeArea, powerArea, volumeArea;
+    lv_obj_get_coords(modeCard, &modeArea);
+    lv_obj_get_coords(powerCard, &powerArea);
+    lv_obj_get_coords(volumeCard, &volumeArea);
+    EXPECT_EQ(modeArea.y1, powerArea.y1);
+    EXPECT_NE(modeArea.x1, powerArea.x1);
+    EXPECT_GT(volumeArea.y1, modeArea.y1);
+    EXPECT_EQ(lv_obj_get_height(modeCard), 96);
+
+    // --- Control kind: Mode is a Segmented pair (override on a 0..1 row).
+    lv_obj_t* seg = LastChild(modeCard);
+    ASSERT_NE(seg, nullptr);
+    lv_obj_t* matrix = lv_obj_get_child(seg, 0);
+    ASSERT_NE(matrix, nullptr);
+    EXPECT_TRUE(lv_obj_check_type(matrix, &lv_buttonmatrix_class));
+    EXPECT_TRUE(lv_buttonmatrix_has_button_ctrl(matrix, 0, LV_BUTTONMATRIX_CTRL_CHECKED));
+
+    // --- Control kind: Power is a plain Toggle (0..1, no override).
+    lv_obj_t* sw = LastChild(powerCard);
+    ASSERT_NE(sw, nullptr);
+    EXPECT_TRUE(lv_obj_check_type(sw, &lv_switch_class));
+    EXPECT_FALSE(lv_obj_has_state(sw, LV_STATE_CHECKED));
+
+    // --- Control kind: Volume (0..100) is a Stepper showing "%d".
+    lv_obj_t* stepperBox = LastChild(volumeCard);
+    ASSERT_NE(stepperBox, nullptr);
+    EXPECT_EQ(lv_obj_get_child_count(stepperBox), 3u);
+    lv_obj_t* stepperValue = lv_obj_get_child(stepperBox, 2);
+    EXPECT_STREQ(lv_label_get_text(stepperValue), "50");
+
+    // --- Info: a short, all-caps word draws as a chip (filled pill, micro
+    // mono); a longer/mixed-case fact draws as plain right-aligned mono text.
+    lv_obj_t* linkValue = LastChild(FindCard(list, "Link"));
+    ASSERT_NE(linkValue, nullptr);
+    EXPECT_STREQ(lv_label_get_text(linkValue), "UNAVAILABLE");
+    EXPECT_EQ(lv_obj_get_style_bg_opa(linkValue, LV_PART_MAIN), LV_OPA_COVER);
+    EXPECT_TRUE(lv_color_eq(lv_obj_get_style_bg_color(linkValue, LV_PART_MAIN), UI_COLOR_LINE));
+    EXPECT_EQ(lv_obj_get_style_text_font(linkValue, LV_PART_MAIN), UI_FONT_MONO_MICRO);
+
+    lv_obj_t* statusValue = LastChild(FindCard(list, "Status"));
+    ASSERT_NE(statusValue, nullptr);
+    EXPECT_STREQ(lv_label_get_text(statusValue), "Ready");
+    EXPECT_EQ(lv_obj_get_style_text_font(statusValue, LV_PART_MAIN), UI_FONT_MONO_SMALL);
+
+    // --- Info + action: an actionable Info row reads as a small accent
+    // button and fires on tap.
+    lv_obj_t* jumpValue = LastChild(FindCard(list, "Jump"));
+    ASSERT_NE(jumpValue, nullptr);
+    EXPECT_TRUE(lv_obj_has_flag(jumpValue, LV_OBJ_FLAG_CLICKABLE));
+    EXPECT_TRUE(lv_color_eq(lv_obj_get_style_text_color(jumpValue, LV_PART_MAIN), UI_COLOR_ACCENT));
+    Tap(jumpValue);
+    EXPECT_TRUE(jumped);
+
+    // --- Unimplemented: the whole card is dimmed and always reads "COMING
+    // SOON" in the control column; the reason moves to the subtitle.
+    lv_obj_t* extraCard = FindCard(list, "Extra");
+    ASSERT_NE(extraCard, nullptr);
+    EXPECT_EQ(lv_obj_get_style_opa(extraCard, LV_PART_MAIN), LV_OPA_50);
+    lv_obj_t* extraChip = LastChild(extraCard);
+    EXPECT_STREQ(lv_label_get_text(extraChip), "COMING SOON");
+    lv_obj_t* extraSubtitle = lv_obj_get_child(extraCard, 1);
+    EXPECT_STREQ(lv_label_get_text(extraSubtitle), "Not wired yet");
+
+    // --- Touch drives the same updateSetting()/onChange path as the
+    // encoder, and the setter draws the confirmed value.
+    Tap(matrix, 90);  // right half of the 2-segment well: picks "Host" (index 1)
+    EXPECT_EQ(modeChanges, 1);
+    EXPECT_EQ(lastMode, 1);
+    EXPECT_TRUE(lv_buttonmatrix_has_button_ctrl(matrix, 1, LV_BUTTONMATRIX_CTRL_CHECKED));
+
+    Tap(sw);
+    EXPECT_EQ(powerChanges, 1);
+    EXPECT_EQ(lastPower, 1);
+    EXPECT_TRUE(lv_obj_has_state(sw, LV_STATE_CHECKED));
+
+    lv_obj_t* plus = lv_obj_get_child(stepperBox, 1);
+    Tap(plus);
+    EXPECT_EQ(volumeChanges, 1);
+    EXPECT_EQ(lastVolume, 51);
+    EXPECT_STREQ(lv_label_get_text(stepperValue), "51");
+
+    // --- Repeating the same confirmed state after a real change draws
+    // nothing further: only the touched objects invalidated, not the grid.
+    Draw();
+    flushes = 0;
+    for (int i = 0; i < 5; ++i)
+        Draw();
+    EXPECT_EQ(flushes, 0u);
+}
+
+// Encoder selection must skip every non-editable row - two Section headers,
+// three Info rows (one a chip, one actionable) and an Unimplemented row -
+// landing only on Mode, Power and Volume, in that order, wrapping around.
+TEST_F(SettingsPageTest, EncoderSelectionSkipsNonEditableRowsAndWraps) {
+    wavex_ui::UISettingsPage page("Test");
+    int modeChanges = 0, lastMode = -1;
+    int powerChanges = 0;
+    int volumeChanges = 0;
+
+    page.addSection("INPUTS");
+    page.addSetting("Mode", 0, 0, 1, [&](int v) {
+        ++modeChanges;
+        lastMode = v;
+    });
+    page.addSetting("Power", 0, 0, 1, [&](int) { ++powerChanges; });
+    page.addSetting("Volume", 50, 0, 100, [&](int) { ++volumeChanges; });
+    page.addInfo("Status", "Ready");
+    page.addInfo("Link", "UNAVAILABLE");
+    page.addInfo("Jump", "Go");
+    page.addUnimplemented("Extra", "Not wired yet");
+    page.addSection("CLOCK");
+    page.addInfo("Note", "fyi text here");
+
+    page.onEnter(screen_);
+    Settle();
+
+    // onEnter lands on the first editable row (Mode), skipping the Section.
+    page.onInput(InputEvent{InputType::EncoderClick});
+    EXPECT_STREQ(page.getSoftkeys()[1].label.c_str(), "Done");
+    page.onInput(InputEvent{InputType::EncoderRight});
+    EXPECT_EQ(modeChanges, 1);
+    EXPECT_EQ(lastMode, 1);
+    EXPECT_EQ(powerChanges, 0);
+    EXPECT_EQ(volumeChanges, 0);
+    page.onInput(InputEvent{InputType::EncoderClick});
+    EXPECT_STREQ(page.getSoftkeys()[1].label.c_str(), "Edit");
+
+    // Mode -> Power (adjacent, no skip needed) -> Volume.
+    page.onInput(InputEvent{InputType::EncoderRight});
+    page.onInput(InputEvent{InputType::EncoderClick});
+    page.onInput(InputEvent{InputType::EncoderRight});
+    EXPECT_EQ(powerChanges, 1);
+    page.onInput(InputEvent{InputType::EncoderClick});
+
+    page.onInput(InputEvent{InputType::EncoderRight});
+    page.onInput(InputEvent{InputType::EncoderClick});
+    page.onInput(InputEvent{InputType::EncoderRight});
+    EXPECT_EQ(volumeChanges, 1);
+    page.onInput(InputEvent{InputType::EncoderClick});
+
+    // From Volume, the next EncoderRight has to cross Status/Link/Jump/
+    // Extra/the CLOCK section/Note/the INPUTS section to land back on Mode.
+    page.onInput(InputEvent{InputType::EncoderRight});
+    page.onInput(InputEvent{InputType::EncoderClick});
+    page.onInput(InputEvent{InputType::EncoderLeft});  // 1 -> 0: a real change
+    EXPECT_EQ(modeChanges, 2);
+    EXPECT_EQ(lastMode, 0);
+    EXPECT_EQ(powerChanges, 1);
+    EXPECT_EQ(volumeChanges, 1);
+}

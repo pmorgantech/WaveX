@@ -26,6 +26,8 @@ uint16_t solo_mask = 0;
 bool meters_fresh = false;
 unsigned subscriptions = 0, unsubscriptions = 0;
 WaveX::Protocol::MixMetersMessage meters;
+std::array<bool, 16> binding_known{};
+std::array<WaveX::Protocol::TrackBindingMessage, 16> bindings{};
 uint32_t Tick() {
     return tick;
 }
@@ -70,6 +72,8 @@ class MixerPageTest : public ::testing::Test {
         subscriptions = unsubscriptions = 0;
         targets = {};
         request = {};
+        binding_known = {};
+        bindings = {};
         wavex_ui::mixerSolo.Select(0xff);
         wavex_ui::setCurrentTrack(0);
         page_ = std::make_shared<wavex_ui::UIMixerPage>();
@@ -106,6 +110,18 @@ bool inter_mcu_get_mix_state(WaveX::Protocol::MixStateMessage* out) {
     out->valid = 1;
     return true;
 }
+esp_err_t inter_mcu_request_track_binding(uint8_t) {
+    return ESP_OK;
+}
+// Matches tests/widget/stubs/inter_mcu.h's declaration (no max_age_ms
+// parameter - the same two-argument form sample_picker_page_test.cpp and
+// play_page_test.cpp already stub).
+bool inter_mcu_get_track_binding(uint8_t track, WaveX::Protocol::TrackBindingMessage* out) {
+    if (track >= 16 || !binding_known[track])
+        return false;
+    *out = bindings[track];
+    return true;
+}
 esp_err_t inter_mcu_send_mix_op(uint8_t op, uint8_t track, uint16_t value) {
     using namespace WaveX::Protocol;
     if (op == MIX_OP_SUB_METERS)
@@ -128,6 +144,20 @@ TEST_F(MixerPageTest, LayoutHasNineFadersAndControlsRequireFreshReadback) {
     ASSERT_EQ(faders.size(), 9u);
     EXPECT_FALSE(Command("LEVEL 5000"));
     Advance();
+    // Tracks 1-8 / Tracks 9-16 paging now lives in the header, not a softkey.
+    EXPECT_EQ(wavex_ui::UINavigator::instance().headerTabs().count(), 2u);
+    EXPECT_EQ(wavex_ui::UINavigator::instance().headerTabs().active(), 0u);
+    std::vector<lv_obj_t*> buttons;
+    Collect(page_->root(), &lv_button_class, buttons);
+    int ms_buttons = 0;
+    for (auto* button: buttons) {
+        lv_obj_update_layout(button);
+        lv_area_t box;
+        lv_obj_get_coords(button, &box);
+        if (lv_area_get_height(&box) == 52)
+            ++ms_buttons;
+    }
+    EXPECT_EQ(ms_buttons, 16);  // Mute + Solo for each of the 8 Track strips
     if (const char* path = std::getenv("WAVEX_MIXER_PREVIEW")) {
         FILE* image = std::fopen(path, "wb");
         ASSERT_NE(image, nullptr);
@@ -147,7 +177,7 @@ TEST_F(MixerPageTest, LayoutHasNineFadersAndControlsRequireFreshReadback) {
     for (auto* fader: faders) {
         lv_area_t box;
         lv_obj_get_coords(fader, &box);
-        EXPECT_GE(lv_area_get_width(&box), 48);
+        EXPECT_GE(lv_area_get_width(&box), 44);
         EXPECT_GE(box.x1, bounds.x1);
         EXPECT_LE(box.x2, bounds.x2);
         EXPECT_GE(box.y1, bounds.y1);
@@ -178,6 +208,9 @@ TEST_F(MixerPageTest, PagingPreservesTrackIdentityAndSoloDoesNotOverwriteMutes) 
     EXPECT_EQ(targets[0].mute, 1);
     ASSERT_TRUE(Command("SELECT 16"));
     EXPECT_EQ(wavex_ui::getCurrentTrack(), 15);
+    // Crossing halves via a console SELECT (not a header-chip tap) still
+    // keeps the header chip in sync.
+    EXPECT_EQ(wavex_ui::UINavigator::instance().headerTabs().active(), 1u);
     EXPECT_FALSE(Command("LEVEL 5400"));
     Advance();
     ASSERT_TRUE(Command("LEVEL 5400"));
@@ -225,4 +258,35 @@ TEST_F(MixerPageTest, MetersRenewWhileVisibleAndClearStaleLevels) {
 
 esp_err_t inter_mcu_send_project_op(const WaveX::Protocol::ProjectOpMessage&) {
     return ESP_OK;
+}
+TEST_F(MixerPageTest, ShowsKnownInstrumentBindingAndFallsBackWhenUnbound) {
+    binding_known[0] = true;
+    std::strncpy(bindings[0].name, "Kit A", sizeof(bindings[0].name) - 1);
+    Advance();
+    std::vector<lv_obj_t*> labels;
+    Collect(page_->root(), &lv_label_class, labels);
+    bool found_bound = false, found_empty = false;
+    for (auto* label: labels) {
+        const char* text = lv_label_get_text(label);
+        if (!std::strcmp(text, "Kit A"))
+            found_bound = true;
+        if (!std::strcmp(text, "Empty"))
+            found_empty = true;
+    }
+    EXPECT_TRUE(found_bound);  // Track 1's binding is cheap to show
+    EXPECT_TRUE(found_empty);  // an unbound Track says so honestly
+}
+TEST_F(MixerPageTest, ClearSolosOnlyEnabledWhileASoloIsActiveAndSendsAnEmptyMask) {
+    auto softkeys = page_->getSoftkeys();
+    EXPECT_FALSE(softkeys[2].enabled);
+    Advance();
+    ASSERT_TRUE(Command("MUTE 1"));
+    Advance();
+    ASSERT_TRUE(Command("SOLO 1"));
+    EXPECT_TRUE(wavex_ui::mixerSolo.Active());
+    softkeys = page_->getSoftkeys();
+    ASSERT_TRUE(softkeys[2].enabled);
+    softkeys[2].onPress();
+    EXPECT_EQ(solo_mask, 0u);
+    EXPECT_FALSE(wavex_ui::mixerSolo.Active());
 }

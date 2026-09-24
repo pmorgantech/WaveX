@@ -21,18 +21,23 @@ class UIMixerPage : public UIPage {
         TrackMixModel model;
         uint32_t accepted_at = 0;
         lv_obj_t* card = nullptr;
+        lv_obj_t* rail = nullptr;
         lv_obj_t* title = nullptr;
+        lv_obj_t* inst = nullptr;  // bound Instrument name, nullptr for Master
         lv_obj_t* slider = nullptr;
         lv_obj_t* level = nullptr;
         lv_obj_t* meter = nullptr;
         lv_obj_t* pan = nullptr;
         lv_obj_t* pan_label = nullptr;
+        lv_obj_t* pan_track = nullptr;
+        lv_obj_t* pan_marker = nullptr;
         lv_obj_t* mute = nullptr;
         lv_obj_t* solo = nullptr;
     };
     std::array<Strip, 9> strips_{};
-    lv_obj_t* status_ = nullptr;
+    lv_obj_t* hint_ = nullptr;
     lv_timer_t* timer_ = nullptr;
+    uint16_t track_w_ = 0;  // Track strip card width, cached for pan-marker math in render()
     uint8_t first_ = 0, selected_ = 0, poll_ = 0;
     bool pan_focus_ = false, alive_ = false, pending_ = false, solo_sync_ = false;
     uint32_t sent_at_ = 0, meter_sub_at_ = 0, soft_state_ = UINT32_MAX;
@@ -44,10 +49,12 @@ class UIMixerPage : public UIPage {
     void select(uint8_t);
     bool set(uint8_t, uint8_t, uint16_t);
     bool solo(uint8_t);
+    void clearSolos();
     void adjust(int);
     void page();
     static void event(lv_event_t*);
     static void tick(lv_timer_t*);
+    static void headerTab(void* user, uint32_t index);
 };
 std::shared_ptr<UIPage> createMixerPage();
 }  // namespace wavex_ui

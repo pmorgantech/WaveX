@@ -9,6 +9,7 @@ class UISequencerPage : public UIPage {
    public:
     const char* name() const override { return "Sequencer"; }
     const char* contextLine() const override { return context_; }
+    HeaderStatus headerStatus() const override;
     void onEnter(lv_obj_t* parent) override;
     void onExit() override;
     void onTrackChanged() override;
@@ -25,12 +26,23 @@ class UISequencerPage : public UIPage {
         UISequencerPage* owner = nullptr;
         lv_obj_t* button = nullptr;
         lv_obj_t* label = nullptr;
+        lv_obj_t* dot = nullptr;  ///< 8 px parameter-lock indicator, top-right
         uint8_t row = 0, column = 0;
         uint32_t drawn = UINT32_MAX;
+        uint8_t fill_kind = 0xff;    ///< which shared fill style is currently applied
+        uint8_t border_kind = 0xff;  ///< 0 none, 1 playhead/held (FG), 2 selected cursor (DIM)
     };
     static void cellEvent(lv_event_t* event);
     static void rowEvent(lv_event_t* event);
     static void timerEvent(lv_timer_t* timer);
+    static void onStepChip(void* user, uint32_t index);
+    // kind: 0 = base only, 1 = alt fill, 2 = active (selected row), 3 =
+    // active (other row). Private because Cell is private; defined next to
+    // render() in the .cpp, not in the anonymous namespace.
+    static void setCellKind(Cell& cell, uint8_t kind);
+    // kind: 0 none, 1 playhead/held border, 2 selected-cursor border.
+    static void setCellBorderKind(Cell& cell, uint8_t kind);
+    void syncStepChips();
     void service();
     void render();
     void requestRow(uint8_t row);
@@ -82,11 +94,10 @@ class UISequencerPage : public UIPage {
     lv_obj_t* row_buttons_[4]{};
     lv_obj_t* row_labels_[4]{};
     uint8_t drawn_rows_[4]{};
-    lv_obj_t* status_ = nullptr;
-    lv_obj_t* clock_button_ = nullptr;
-    lv_obj_t* clock_label_ = nullptr;
-    lv_obj_t* stop_button_ = nullptr;
+    lv_obj_t* hint_ = nullptr;
     lv_timer_t* timer_ = nullptr;
+    uint8_t drawn_step_chip_count_ = 0xff;
+    uint8_t drawn_step_chip_active_ = 0xff;
     ValueTile tiles_[7]{};
     WaveX::Protocol::SeqPatternSyncMessage settings_{};
     WaveX::Protocol::SeqPlayheadMessage playhead_{};
