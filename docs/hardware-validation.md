@@ -1285,6 +1285,24 @@ mode behavior and wire/WXI retention; they do not close these physical gates.
 
 ## HV-016 — Bank SD transactions
 
+**HV-016k — foreground WXI SDRAM reservation (open):** After the loader document
+placement change, cold-boot the QSPI and SRAM-debug images and record their
+identities and map-file headroom. Load/save a two-oscillator Instrument, store
+and recall it through a Bank, then save/reboot/load a Project while retaining
+an unrelated playing Track. Verify zone paths, sound settings and sample data
+survive, with no corruption, fault, new underruns or callback-headroom regression.
+The document must stay in its owned `sdram_layout.h` partition; exercise failed
+SDRAM initialization and confirm storage refusal without touching external RAM.
+Design: [memory ownership](architecture.md#8-memory-architecture-as-built).
+Host lifecycle and compile checks do not close this physical gate.
+2026-09-24 software checks: all 76 loader tests and the QSPI build pass.
+QSPI map usage is 488072 B AXI SRAM and 62208 B DTCM; the document occupies
+20224 B inside its 32 KiB external reservation. The default `-O0` SRAM-debug
+build does not link: the unchanged `297e0b2` baseline also overflows SRAM,
+D2 and DTCM. This change reduces its reported DTCM use from 187924 B to
+167684 B but does not resolve that profile's existing capacity limits.
+No image was flashed and no DWT/listening result is claimed.
+
 **2026-09-23 — HIL timeout attribution:** The retained transcript
 `logs/hil-20260923-222537.log` shows Bank New request `3775710901`
 reporting `max_us=5107388`: a **5.107388 s foreground step**. The harness's

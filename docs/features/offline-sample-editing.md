@@ -198,7 +198,7 @@ while (job.active) {                       // one call per main-loop iteration
 
 **Priority rule**: if streaming playback is active, `PumpWavIO` runs first each loop; render steps are skipped whenever any stream's prebuffer is below its high-water mark. Renders are throughput-elastic; playback is not.
 
-**Memory**: render scratch is the dedicated final 4 MB SDRAM partition reserved in `firmware/daisy/src/sdram_layout.h`, never from the 60 MB sample-RAM arena in use by playback. No heap allocation mid-job.
+**Memory**: render scratch is the dedicated partition defined by `kRenderScratchBase` / `kRenderScratchBytes` in `firmware/daisy/src/sdram_layout.h`. The final 4 MiB also contains the Sample Registry and foreground WXI document; those reservations are never render scratch. The 60 MiB sample arena remains available to playback. No heap allocation mid-job.
 
 ## 4. Operation catalog (implementation order)
 

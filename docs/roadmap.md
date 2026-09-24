@@ -360,13 +360,13 @@ read failures at HV-023 before claiming recovery acceptance.
 
 ### Memory and image size
 
-- Move the loader's large `s_doc_storage` WXI working buffer into an explicitly
-  owned SDRAM partition before adding another large resident buffer. Do not use
-  `.sdram_bss` without reserving it in `sdram_layout.h`; it overlaps the sample
-  arena under the current layout. Use current map files for headroom, not old
-  SRAM percentages.
-- Monitor the SRAM debug profile separately. If it overflows again, evaluate
-  `-Og` or explicit D3 placement before assuming debugger-loaded ITCM/DTCM works.
+- Validate the foreground WXI SDRAM reservation through cold boot, Instrument
+  save/load, Bank and Project workflows (HV-016k). Use current map files for
+  headroom, not old SRAM percentages.
+- Restore the default `-O0` SRAM-debug profile's build: baseline `297e0b2`
+  overflows SRAM, D2 and DTCM; moving the WXI document reduces DTCM use but
+  does not close this limit (HV-016k). Evaluate `-Og` or explicit placement
+  before assuming debugger-loaded ITCM/DTCM works.
 - Consider gating USB CDC logging only after field logging through the UART
   bridge is confirmed. Removing unused USB host IRQ linkage requires a justified
   libDaisy submodule change.

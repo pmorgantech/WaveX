@@ -2040,7 +2040,7 @@ void Init(DaisySeed& hw, float sample_rate, bool sdram_available) {
     s_seq_voice_storage = {};
     s_rb_low_water = 0xFFFFFFFFu;
 
-    SfzLoader::Reset();
+    SfzLoader::Reset(sdram_available);
     SfzLoader::SetLoadedSampleResolver(SampleResolver{nullptr, &ResolveLoadedSample});
 
     WaveX::Profiling::InitHardware();
@@ -2063,8 +2063,8 @@ void Init(DaisySeed& hw, float sample_rate, bool sdram_available) {
 #endif
 
     // Initialize only when hardware SDRAM bring-up succeeded. The centralized
-    // layout gives samples 60 MiB and reserves the final 4 MiB for the offline
-    // render scratch described in docs/features/offline-sample-editing.md.
+    // layout gives samples 60 MiB and reserves the final 4 MiB for the registry,
+    // loader document and offline render scratch.
     s_sample_memory_available =
         sdram_available && s_sample_mem_mgr.init(reinterpret_cast<void*>(WaveX::SdramLayout::kBase),
                                                  WaveX::SdramLayout::kSampleArenaBytes,

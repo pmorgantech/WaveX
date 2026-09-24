@@ -28,7 +28,9 @@ namespace SfzLoader {
 // The engine owns the Pool and the allocator and hands both in; this file
 // owns the Tracks and the load state machine. Main-loop only.
 
-void Reset();
+// Construct foreground scratch after SDRAM bring-up; false leaves storage
+// operations unavailable without touching external memory.
+void Reset(bool document_available = true);
 bool Begin(const WaveX::Protocol::InstOpMessage& request);
 void Pump(SamplePool& pool, SampleMemMgr& memory, uint8_t* io_buffer, uint32_t io_buffer_bytes);
 bool Busy();

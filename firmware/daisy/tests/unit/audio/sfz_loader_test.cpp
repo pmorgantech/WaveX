@@ -135,6 +135,18 @@ class SfzLoaderTest : public ::testing::Test {
     std::array<uint8_t, 512> io_{};
 };
 
+TEST_F(SfzLoaderTest, FailedSdramBringupRefusesDocumentJobsAndResetRecovers) {
+    SfzLoader::Reset(false);
+    EXPECT_FALSE(Load(0));
+    EXPECT_FALSE(SfzLoader::Busy());
+    EXPECT_FALSE(SfzLoader::BeginBankSnapshot(0));
+    EXPECT_FALSE(SfzLoader::BeginProjectSnapshot(0, "0:/wavex/projects/test/track.wxi"));
+    Tracks candidate;
+    EXPECT_FALSE(SfzLoader::BeginProjectLoad(candidate));
+    SfzLoader::Reset(true);
+    EXPECT_TRUE(Load(0));
+}
+
 TEST_F(SfzLoaderTest, AssigningOwnImportedSampleTransfersItsReference) {
     ASSERT_TRUE(Load(0));
     const uint16_t selected = SampleId("/kits/a.wav");

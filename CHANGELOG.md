@@ -785,6 +785,10 @@ versioning and release process.
 
 ### Changed
 
+- Reserve 32 KiB of SDRAM for the foreground WXI loader document, preserving
+  the 60 MiB sample arena and reducing internal SRAM use. Construct it only
+  after successful SDRAM bring-up; failed bring-up refuses document jobs.
+
 - Restyled the ESP32 UI chrome to the WaveX UI v2 design: the Graphite palette
   (with new Midnight and Stage Light themes), an accent rail beside the page
   title, tab chips and an optional status pill in the header (Sample, Settings

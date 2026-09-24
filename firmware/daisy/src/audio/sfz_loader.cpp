@@ -8,6 +8,7 @@
 #include "ff.h"
 #include "memory.h"
 #include "memory_sections.h"
+#include "sdram_layout.h"
 
 #include "bss_static.hpp"
 #include "instrument_map.hpp"
@@ -110,10 +111,17 @@ static void PublishModSlots(uint8_t track) {
 static SampleResolver s_loaded_resolver;
 static LoadedSample s_loaded_samples[kMaxInstrumentZones];
 
-// Two oscillators of zone paths, so this is resident like
-// the bank and the mapped instrument rather than a stack local (wxi.hpp says
-// as much where the struct is declared).
-static WaveX::BssStatic<Wxi::InstrumentFile> s_doc_storage;
+// One foreground writer; BankSnapshot borrows until its serialized job ends.
+// No constructor may touch SDRAM before hardware initialization. Host tests
+// substitute backing memory but use the same explicit construction lifecycle.
+#ifdef UNIT_TEST
+alignas(32) static uint8_t s_doc_bytes[SdramLayout::kInstrumentDocumentBytes];
+#endif
+static Wxi::InstrumentFile* s_doc = nullptr;
+static_assert(sizeof(Wxi::InstrumentFile) <= SdramLayout::kInstrumentDocumentBytes,
+              "WXI document exceeds its owned SDRAM reservation");
+static_assert(SdramLayout::kInstrumentDocumentBase % alignof(Wxi::InstrumentFile) == 0,
+              "WXI document reservation must satisfy object alignment");
 
 // FatFs behind the WXCF container's read callback. Write is null: the loader
 // only reads, and a null write is a clearer failure than a stub that lies.
@@ -750,8 +758,8 @@ uint8_t PrepareSave(SamplePool& pool) {
     if (ins.origin == InstrumentOrigin::None ||
         (!s_project_snapshot && !IsValidInstrumentName(s_request.path)))
         return INST_ERROR_BAD_FILE;
-    s_doc_storage.Reconstruct();
-    auto& doc = s_doc_storage.Get();
+    WaveX::ReconstructInPlace(*s_doc);
+    auto& doc = *s_doc;
     if (!InstrumentMap::ToFile(ins, {&pool, SaveSamplePath}, doc))
         return INST_ERROR_MISSING_SAMPLES;
     if (!s_project_snapshot)
@@ -764,7 +772,7 @@ uint8_t PrepareSave(SamplePool& pool) {
 }
 
 void ProbeSaveSample(SamplePool& pool) {
-    const auto& doc = s_doc_storage.Get();
+    const auto& doc = *s_doc;
     while (s_index < kMaxInstrumentZones) {
         const auto& osc = doc.osc[s_index / kMaxZones];
         const uint8_t zone = s_index++ % kMaxZones;
@@ -807,7 +815,7 @@ void ProbeSaveSample(SamplePool& pool) {
 
 uint8_t SaveCopy() {
     auto& ins = s_bank->At(s_request.slot).instrument;
-    const auto& doc = s_doc_storage.Get();
+    const auto& doc = *s_doc;
     const auto space = Storage::CheckSaveSpace(Wxi::detail::TotalFileSize(doc));
     if (space != Storage::SaveSpace::Ready)
         return space == Storage::SaveSpace::Full ? INST_ERROR_NO_SPACE : INST_ERROR_IO;
@@ -863,7 +871,17 @@ uint8_t SaveCopy() {
 
 }  // namespace
 
-void Reset() {
+void Reset(bool document_available) {
+    // Reset runs with no outstanding storage borrower or audio publication.
+    s_doc = nullptr;
+    if (document_available) {
+#ifdef UNIT_TEST
+        s_doc = new (s_doc_bytes) Wxi::InstrumentFile();
+#else
+        s_doc = new (reinterpret_cast<void*>(SdramLayout::kInstrumentDocumentBase))
+            Wxi::InstrumentFile();
+#endif
+    }
     s_project_bank = nullptr;
     s_in_project_step = false;
     s_project_samples_only = false;
@@ -909,7 +927,7 @@ void Reset() {
 }
 
 bool BeginProjectSnapshot(uint8_t track, const char* destination) {
-    if (Busy() || track >= kNumTracks || !destination || !TrackLoaded(track))
+    if (!s_doc || Busy() || track >= kNumTracks || !destination || !TrackLoaded(track))
         return false;
     constexpr char prefix[] = "0:/wavex/projects/";
     const size_t length = strnlen(destination, sizeof(s_snapshot_path));
@@ -926,7 +944,7 @@ bool BeginProjectSnapshot(uint8_t track, const char* destination) {
     return true;
 }
 bool BeginBankSnapshot(uint8_t track) {
-    if (Busy() || track >= kNumTracks || !TrackLoaded(track))
+    if (!s_doc || Busy() || track >= kNumTracks || !TrackLoaded(track))
         return false;
     s_request = InstOpMessage(0, track, INST_OP_SAVE, "");
     s_snapshot_error = INST_ERROR_NONE;
@@ -935,7 +953,7 @@ bool BeginBankSnapshot(uint8_t track) {
     return true;
 }
 const Wxi::InstrumentFile& BankSnapshot() {
-    return s_doc_storage.Get();
+    return *s_doc;
 }
 
 uint8_t ProjectSnapshotError() {
@@ -943,6 +961,8 @@ uint8_t ProjectSnapshotError() {
 }
 
 bool Begin(const InstOpMessage& request) {
+    if (!s_doc)
+        return false;
     if (!Busy())
         s_bank_snapshot = false;
     if (s_project_bank && !s_in_project_step)
@@ -1040,7 +1060,7 @@ bool Begin(const InstOpMessage& request) {
     s_status.op = request.op;
     s_parser.Reset();
     s_mapped_storage.Reconstruct();
-    s_doc_storage.Reconstruct();
+    WaveX::ReconstructInPlace(*s_doc);
     WaveX::ReconstructInPlace(s_plan);
     for (auto& probe: s_probes) {
         probe = Sfz::SampleProbe{};
@@ -1657,7 +1677,7 @@ void Pump(SamplePool& pool, SampleMemMgr& memory, uint8_t* io_buffer, uint32_t i
         } break;
 
         case Phase::ReadWxi: {
-            Wxi::InstrumentFile& doc = s_doc_storage.Get();
+            Wxi::InstrumentFile& doc = *s_doc;
             const WaveX::Wxcf::IoContext io{&s_file, &WxiReadCb, nullptr, &WxiEofCb};
             const Wxi::Result result = Wxi::Read(io, doc);
             CloseFile();
@@ -1995,7 +2015,7 @@ bool Load(const char* path,
 }
 
 bool BeginProjectLoad(Tracks& candidate) {
-    if (Busy())
+    if (!s_doc || Busy())
         return false;
     for (uint8_t track = 0; track < kNumTracks; ++track)
         if (candidate.At(track).instrument.origin != InstrumentOrigin::None)

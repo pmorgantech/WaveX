@@ -19,17 +19,29 @@ constexpr uint32_t kTotalBytes = 64u * 1024u * 1024u;
 // The space comes out of the render scratch, which shares a fixed 4 MB with
 // this partition, so the sample ARENA is unchanged - the one number that
 // would have cost user-visible sample memory. Nothing consumes the render
-// scratch yet; when an offline render job does, size it against 3.5 MB.
+// scratch yet; future jobs must use kRenderScratchBytes.
 constexpr uint32_t kSampleRegistryBytes = 512u * 1024u;
-constexpr uint32_t kRenderScratchBytes = 4u * 1024u * 1024u - kSampleRegistryBytes;
-constexpr uint32_t kSampleArenaBytes = kTotalBytes - kSampleRegistryBytes - kRenderScratchBytes;
+// Foreground loader's WXI document, constructed only after SDRAM bring-up.
+// This CPU-only reservation must never be borrowed by render jobs or samples.
+constexpr uint32_t kInstrumentDocumentBytes = 32u * 1024u;
+constexpr uint32_t kRenderScratchBytes =
+    4u * 1024u * 1024u - kSampleRegistryBytes - kInstrumentDocumentBytes;
+constexpr uint32_t kSampleArenaBytes =
+    kTotalBytes - kSampleRegistryBytes - kInstrumentDocumentBytes - kRenderScratchBytes;
 constexpr uint32_t kSmallSamplePoolBytes = 256u * 1024u;
 constexpr uint32_t kLargeSamplePoolBytes = kSampleArenaBytes - kSmallSamplePoolBytes;
 constexpr uintptr_t kSampleRegistryBase = kBase + kSampleArenaBytes;
-constexpr uintptr_t kRenderScratchBase = kSampleRegistryBase + kSampleRegistryBytes;
+constexpr uintptr_t kInstrumentDocumentBase = kSampleRegistryBase + kSampleRegistryBytes;
+constexpr uintptr_t kRenderScratchBase = kInstrumentDocumentBase + kInstrumentDocumentBytes;
 
-static_assert(kSampleArenaBytes + kSampleRegistryBytes + kRenderScratchBytes == kTotalBytes,
+static_assert(kSampleArenaBytes + kSampleRegistryBytes + kInstrumentDocumentBytes +
+                      kRenderScratchBytes ==
+                  kTotalBytes,
               "SDRAM partitions must cover the complete device");
+static_assert(kRenderScratchBase + kRenderScratchBytes == kBase + kTotalBytes,
+              "SDRAM partitions must remain contiguous");
+static_assert(kInstrumentDocumentBase % 32 == 0 && kInstrumentDocumentBytes % 32 == 0,
+              "document reservation must own whole cache lines");
 static_assert((kSampleArenaBytes % (64u * 1024u)) == 0,
               "sample arena must align to the extent allocator page size");
 static_assert((kSmallSamplePoolBytes % 4096u) == 0,
