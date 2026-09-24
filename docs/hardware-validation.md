@@ -1285,6 +1285,18 @@ mode behavior and wire/WXI retention; they do not close these physical gates.
 
 ## HV-016 — Bank SD transactions
 
+**HV-016l — Bank creation latency attribution (open):** On an identified QSPI
+image, repeat new-name Bank creation immediately after reboot/card mount and
+again with the same mounted card. Preserve `BANKSTATS max_us/max_step/work_us`,
+UI elapsed time, `SDIO` read/write counters and console drops for each run.
+Compare idle and loaded resident playback without changing the card/write shape.
+Free-space admission, root/banks directory creation, destination lookup and
+file creation now yield separately. A `free_space` maximum would support the
+full-FAT-scan hypothesis; it does not establish write-driver or electrical health.
+Pass requires isolated cause, measured remediation and acceptable foreground
+control service with no new console drops or stream underruns. Keep this open
+until loaded measurements pass; longer HIL deadlines are not remediation.
+
 **HV-016k — foreground WXI SDRAM reservation (open):** After the loader document
 placement change, cold-boot the QSPI and SRAM-debug images and record their
 identities and map-file headroom. Load/save a two-oscillator Instrument, store

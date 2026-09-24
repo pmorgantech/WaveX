@@ -51,12 +51,27 @@ class BankFileJob {
     // authorizes publication; the session owner keeps its old index separately.
     const BankFile::Index& Index() const { return index_; }
     uint32_t FileBytes() const { return bytes_; }
+    // Foreground diagnostic label for the next Pump; not a wire enum.
+    const char* StepName() const;
     BankFileJob() = default;
     BankFileJob(const BankFileJob&) = delete;
     BankFileJob& operator=(const BankFileJob&) = delete;
 
    private:
-    enum class Phase { OpenSource, Scan, Prepare, OpenSave, Write, Copy, Publish, ReadSlot };
+    enum class Phase {
+        OpenSource,
+        Scan,
+        Prepare,
+        CheckSpace,
+        MakeRoot,
+        MakeBanks,
+        CheckDestination,
+        OpenSave,
+        Write,
+        Copy,
+        Publish,
+        ReadSlot
+    };
     bool Begin(const char* name);
     int SourceSlot(uint8_t output_slot) const;
     void Finish(Result result);

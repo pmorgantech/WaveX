@@ -86,6 +86,19 @@ TEST_F(BankFileJobTest, SpaceAndSpaceQueryFailureCreateNothing) {
     EXPECT_EQ(Complete(), R::IoError);
     EXPECT_EQ(fs.GetDirectory("0:/wavex"), nullptr);
 }
+TEST_F(BankFileJobTest, CreateYieldsAfterSpaceAdmissionBeforeFilesystemMutation) {
+    auto& fs = MockFatFS::Instance();
+    ASSERT_TRUE(job.SaveCopy("Yield", 1));
+    while (job.Busy() && std::strcmp(job.StepName(), "free_space"))
+        job.Pump();
+    ASSERT_TRUE(job.Busy());
+    job.Pump();
+    EXPECT_EQ(fs.GetDirectory("0:/wavex"), nullptr);
+    EXPECT_EQ(fs.GetFile("0:/wavex/banks/.Yield-00000001.tmp"), nullptr);
+    job.Cancel();
+    EXPECT_EQ(job.Status(), R::Cancelled);
+    EXPECT_EQ(fs.GetDirectory("0:/wavex"), nullptr);
+}
 TEST_F(BankFileJobTest, ExistingBankAndUnownedTemporaryArePreserved) {
     Save();
     auto& fs = MockFatFS::Instance();

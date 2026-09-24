@@ -231,6 +231,7 @@ bool BankBusy();
 // Foreground-only diagnostic snapshot for the most recently accepted Bank job.
 // Timings include interrupt preemption; they are not callback CPU measurements.
 struct BankJobMetrics {
+    const char* max_step = "none";
     uint32_t request_id = 0, pumps = 0, max_pump_us = 0, work_us = 0;
     uint8_t op = 0, error = 0;
     bool busy = false;

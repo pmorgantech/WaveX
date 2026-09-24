@@ -165,6 +165,37 @@ void BankFileJob::Cancel() {
     if (Busy())
         Finish(Result::Cancelled);
 }
+const char* BankFileJob::StepName() const {
+    if (!Busy())
+        return "idle";
+    switch (phase_) {
+        case Phase::OpenSource:
+            return "open_source";
+        case Phase::Scan:
+            return "scan";
+        case Phase::Prepare:
+            return "prepare";
+        case Phase::CheckSpace:
+            return "free_space";
+        case Phase::MakeRoot:
+            return "mkdir_root";
+        case Phase::MakeBanks:
+            return "mkdir_banks";
+        case Phase::CheckDestination:
+            return "stat_destination";
+        case Phase::OpenSave:
+            return "open_save";
+        case Phase::Write:
+            return "write_close";
+        case Phase::Copy:
+            return "copy";
+        case Phase::Publish:
+            return "publish";
+        case Phase::ReadSlot:
+            return "read_slot";
+    }
+    return "unknown";
+}
 void BankFileJob::Pump() {
     if (!Busy())
         return;
@@ -220,25 +251,39 @@ void BankFileJob::Pump() {
                 }
                 bytes_ += 8 + BankFile::kSlotPrefixBytes + size;
             }
-            phase_ = Phase::OpenSave;
+            phase_ = Phase::CheckSpace;
             break;
         }
-        case Phase::OpenSave: {
+        case Phase::CheckSpace: {
             const auto space = CheckSaveSpace(bytes_);
             if (space != SaveSpace::Ready) {
                 Finish(space == SaveSpace::Full ? Result::NoSpace : Result::IoError);
                 return;
             }
-            if (!Directory("0:/wavex") || !Directory("0:/wavex/banks")) {
+            phase_ = Phase::MakeRoot;
+            break;
+        }
+        case Phase::MakeRoot:
+        case Phase::MakeBanks: {
+            const bool root = phase_ == Phase::MakeRoot;
+            if (!Directory(root ? "0:/wavex" : "0:/wavex/banks")) {
                 Finish(Result::IoError);
                 return;
             }
+            phase_ = root ? Phase::MakeBanks : Phase::CheckDestination;
+            break;
+        }
+        case Phase::CheckDestination: {
             FILINFO info{};
             const auto found = f_stat(destination_, &info);
             if (found != FR_NO_FILE) {
                 Finish(found == FR_OK ? Result::Exists : Result::IoError);
                 return;
             }
+            phase_ = Phase::OpenSave;
+            break;
+        }
+        case Phase::OpenSave: {
             const auto opened = f_open(&output_, temporary_, FA_WRITE | FA_CREATE_NEW);
             if (opened != FR_OK) {
                 Finish(opened == FR_EXIST ? Result::Exists : Result::IoError);

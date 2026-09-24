@@ -785,6 +785,10 @@ versioning and release process.
 
 ### Changed
 
+- Bank creation yields between space admission, directory creation and destination
+  lookup. Debug `BANKSTATS` identifies the step behind the maximum foreground
+  delay; individual FatFs calls still require hardware latency validation.
+
 - Reserve 32 KiB of SDRAM for the foreground WXI loader document, preserving
   the 60 MiB sample arena and reducing internal SRAM use. Construct it only
   after successful SDRAM bring-up; failed bring-up refuses document jobs.

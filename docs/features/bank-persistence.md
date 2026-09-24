@@ -285,7 +285,11 @@ See [the bench command](../testing_guide.md#bank-files-and-track-recall).
 
 `BANKSTATS` is debug-only foreground telemetry. Each accepted job resets its
 request/op, pump count, maximum pump wall time and summed pump wall time in
-microseconds. It reads the raw TIM2 counter with wrap-safe subtraction around
+microseconds. It retains `max_step`, the step responsible for `max_us`. Free-space
+admission, each directory creation and destination lookup yield separately,
+so the first-save FAT scan can be distinguished from file creation and writes.
+An individual FatFs call can still block; this is attribution, not a latency bound.
+It reads the raw TIM2 counter with wrap-safe subtraction around
 each pump; interrupt preemption and blocking SD time are included. Summed work
 saturates at UINT32_MAX. UI/poll/confirmation time is separate. These are not
 callback DWT, CPU utilization, analog continuity or MIDI wire-jitter results.

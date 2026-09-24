@@ -332,6 +332,7 @@ static void DispatchConsoleCommand(const WaveX::Debug::Command& c) {
         len = AppendKvInt(reply, sizeof(reply), len, "error", stats.error);
         len = AppendKvInt(reply, sizeof(reply), len, "pumps", stats.pumps);
         len = AppendKvInt(reply, sizeof(reply), len, "max_us", stats.max_pump_us);
+        len = AppendKv(reply, sizeof(reply), len, "max_step", stats.max_step);
         std::snprintf(number, sizeof(number), "%lu", static_cast<unsigned long>(stats.work_us));
         AppendKv(reply, sizeof(reply), len, "work_us", number);
     } else if (std::strcmp(c.verb, "METERS") == 0) {

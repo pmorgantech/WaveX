@@ -26,6 +26,7 @@ class BankSession {
     bool ReplyPending() const { return reply_; }
     void ReplySent() { reply_ = false; }
     const Protocol::BankStatusMessage& Status() const { return status_; }
+    const char* StepName() const;
 
    private:
     friend class ProjectSession;

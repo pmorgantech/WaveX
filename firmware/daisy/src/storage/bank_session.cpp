@@ -200,6 +200,28 @@ void BankSession::Finish(uint8_t error) {
     phase_ = Phase::Idle;
     reply_ = true;
 }
+const char* BankSession::StepName() const {
+    switch (phase_) {
+        case Phase::File:
+        case Phase::Index:
+            return file_.StepName();
+        case Phase::Idle:
+            return "idle";
+        case Phase::Begin:
+            return "begin";
+        case Phase::Snapshot:
+            return "snapshot";
+        case Phase::Stage:
+            return "stage";
+        case Phase::Load:
+            return "load";
+        case Phase::Commit:
+            return "commit";
+        case Phase::PreloadNext:
+            return "preload_next";
+    }
+    return "unknown";
+}
 void BankSession::Pump() {
     if (!Busy())
         return;

@@ -2897,11 +2897,15 @@ void PumpProjectSession() {
             // TIM2 raw ticks wrap as uint32_t; GetUs() does not. Each bounded
             // pump is far shorter than one timer wrap. No callback instrumentation.
             static const uint32_t ticks_per_us = daisy::System::GetTickFreq() / 1000000u;
+            const char* step = bank->StepName();
             const uint32_t started = daisy::System::GetTick();
             bank->Pump();
             const uint32_t us = (daisy::System::GetTick() - started) / ticks_per_us;
             ++s_bank_job_metrics.pumps;
-            s_bank_job_metrics.max_pump_us = std::max(s_bank_job_metrics.max_pump_us, us);
+            if (us > s_bank_job_metrics.max_pump_us) {
+                s_bank_job_metrics.max_pump_us = us;
+                s_bank_job_metrics.max_step = step;
+            }
             s_bank_job_metrics.work_us += std::min(us, UINT32_MAX - s_bank_job_metrics.work_us);
             s_bank_job_metrics.busy = bank->Busy();
             s_bank_job_metrics.error = bank->Status().error;
