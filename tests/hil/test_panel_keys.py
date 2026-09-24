@@ -42,6 +42,10 @@ def test_jump_from_a_deep_page_unwinds_to_the_new_root(at_home):
 
 
 @pytest.mark.esp32
+@pytest.mark.skip(
+    reason="every root group has had a page since the Mixer landed "
+    "(2026-09-17); there is no jump left for the navigator to refuse"
+)
 def test_jump_to_a_group_without_a_page_is_refused(at_home):
     esp = at_home
     esp.jump("Sample")

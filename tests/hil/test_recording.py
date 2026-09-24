@@ -52,6 +52,9 @@ def test_capture_audition_save_and_assign(at_home, daisy, source):
     prefix = "key" if source == 3 else "kit"
     esp.wait_state(**{prefix + "ready": "1", "assigntake": sample})
     esp.softkey("New keys" if source == 3 else "New kit")
+    # The tap lands asynchronously; wait for the confirm view (3) the way
+    # test_key_map / test_kit_sequence do before pressing its Confirm.
+    esp.wait_state(**{prefix + "view": "3"})
     esp.softkey("Confirm")
     esp.wait_state(**{prefix + "view": "1"})
     esp.page("NAME", "HIL recorded assignment")

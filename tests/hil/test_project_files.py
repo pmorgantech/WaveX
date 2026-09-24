@@ -15,8 +15,9 @@ from test_sequencer_tracks import _loop
 def _files(esp):
     esp.open_menu("Project")
     esp.wait_state(trackready=1)
-    # Center of the Project files button; ui_theme.h owns its geometry.
-    esp.tap(1132, 323)
+    # The v2 Project page has no in-content button; its "Files" softkey
+    # opens Project Files.
+    esp.softkey("Files")
     esp.wait_state(page="Project_Files", projectready=1)
 
 

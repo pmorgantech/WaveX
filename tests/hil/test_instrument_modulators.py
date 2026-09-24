@@ -195,7 +195,8 @@ def test_touch_sound_previews_apply_revert_and_recall(  # noqa: E501
     esp.wait_state(attack=123, decay=456, sustain=650, release=789)
     assert daisy.cmd("EDIT", 0)["gain"] == "650"
     esp.softkey("Mod")
-    esp.wait_state(modready=1)
+    # modready is already 1 on the Env stage; wait for the stage itself.
+    esp.wait_state(tab="Mod", modready=1)
     esp.page("SLOT", 8)
     esp.wait_state(source=16, dest=3, moddepth=-16384, curve=1, polarity=1)
     esp.home()
