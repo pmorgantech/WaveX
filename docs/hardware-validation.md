@@ -437,6 +437,74 @@ Next compare those variables individually, starting with the production storage
 path without audio; a minimal pass alone does not identify the callback as the
 cause. Electrical checks, recorder Save/recovery and loaded soaks remain open.
 
+### Production-path isolation, 2026-09-24
+
+The SRAM diagnostic now selectively links the unchanged production disk/IRQ
+wrappers, mount/card-detect code and `SdWriteProbe`, then optionally initializes
+Seed peripherals or starts a silent callback. Commands and mode boundaries are
+in [the diagnostic guide](../firmware/daisy/diagnostics/sd_standalone/README.md#production-storage-comparisons).
+The same card CID `03534453 4b363447 8061e321 c2016908` and added capacitor were
+used; every completed comparison below reported four-bit/25 MHz (`CLKCR=0x4004`),
+480 MHz CPU and enabled caches. QSPI storage was not reprogrammed.
+
+| SRAM comparison | Result | Evidence under `logs/` |
+|---|---|---|
+| Production disk/IRQ wrappers; vendor mount; root directory; no audio | 50/50 passed, 120 MiB + 880 B verified | `sd-wrappers-root.txt` |
+| Add production mount/card detect; root; no audio | 50/50 passed, 120 MiB + 880 B verified | `sd-production-root.txt` |
+| Same production storage; recordings directory; no audio | 50/50 passed, 120 MiB + 880 B verified | `sd-production-recordings.txt` |
+| Exact production `SdWriteProbe`; recordings; no audio | 50/50 passed, 120 MiB verified | `sd-production-probe.txt` |
+| Same probe plus normal Seed peripheral initialization, audio stopped | 50/50 passed, 120 MiB verified | `sd-production-peripherals.txt` |
+| Same initialization/probe plus silent 48 kHz/48-frame callback | 50/50 passed, 120 MiB verified | `sd-production-silence.txt` |
+
+The wrapper-only image retained SD priority 0; production mount set it to 8.
+The first wrapper-only comparison predates the final retained-fault rejection
+check; its passes establish successful file API calls and exact readback. All
+subsequent wrapper builds additionally reject a retained IRQ-time SD fault.
+Symbol inspection of the production-storage-only image found no AudioHandle,
+SaiHandle or WaveX engine. The exact production probe uses its existing pattern,
+chunking and close/reopen sequence, including the prefix in the requested byte
+count; it is pumped continuously without the other WaveX main-loop jobs.
+These comparisons do not yet identify a cause or close HV-001j.
+
+Tested ELF SHA-256 values, in table order:
+
+- `292049b035d12056818db72aae283d4f220df0aaca0ff814716d77a30f8419e1`
+- `b12b463a1fa583af125a63ef5e04b38dc88a7ab3bab58abb8d7f78b2c5e0f7ec`
+- `9807bf46bad8274f77061e3072b48608760c51df57fe259755abe6be3785071c`
+- `1b0e771c2adff949fafa85deb0497818c2441fa46292ed9867537b26443624d0`
+- `cdf83048d1ba608eb2e5f0b2978eecbf3372fff413a8bbaa5e4c9e82d419e1ee`
+- `3e24f81c71ba1faf405bcd6f6dad157b61712aa893fd4d3e918af872c493422e`
+
+The silent run counted 174706 callbacks and checked callback advancement during
+every case. Its DWT maximum callback body was 243 cycles at 480 MHz (about
+0.51 us); that excludes the surrounding libDaisy ISR and is not a full WaveX
+callback/capacity measurement. Across these six comparisons, 300/300 cases
+passed, verifying 720 MiB plus 2640 prefix bytes. The production-storage and
+silent images contain no WaveX audio engine or UART transport.
+
+**Full-firmware control still fails.** After resetting back into the unchanged
+existing Daisy QSPI application, with UI v2 on the ESP32, preflight showed
+`dropped=0`, `underruns=0`, no voices/samples/streaming and `SDIO valid=0`.
+The first 1 MiB probe using the same production job, 512-byte chunks, shift 4,
+prefix 44, pattern 0, recordings directory and gap 0 failed after 364544 bytes
+in 909 ms. FatFS result 1; first fault was a single-sector write at LBA 2556359,
+buffer/IDMA `0x2400560c`, `STA=0x2` (data CRC), HAL `0x6`, `DCOUNT=0`,
+`CLKCR=0x4004`, experiment mode 0. The failed file
+`/wavex/recordings/wx0057e2.tmp` remains for inspection. Console drops and
+underruns stayed zero. The planned repetitions stopped at this first fault.
+Evidence: `logs/sd-full-after-isolation.jsonl` and
+`logs/sd-full-after-isolation-daisy.log`.
+
+This reproduces the full-application failure after the passing controls on the
+same card. Generic audio DMA/callback presence, production SD wrappers/mount,
+and directory choice are not sufficient to reproduce it in these runs. Full
+WaveX callback/control work, other foreground/peripheral activity, QSPI execution,
+absolute buffer placement and load-dependent electrical effects remain distinct
+variables. The SRAM controls do not establish that the card/socket/power path
+is healthy under the full application. Next compare full-runtime callback and
+foreground activity while preserving the failing write shape and image layout;
+retain electrical and loaded-recorder acceptance gates.
+
 **Remaining:** isolate card/socket/wiring integrity and the reproduced wider-bus
 write failure; successful reads alone do not prove write stability. Measure
 sustained WAV streaming and write soak with negotiated clocks. Cancellation,

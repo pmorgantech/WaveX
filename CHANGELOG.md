@@ -16,6 +16,8 @@ versioning and release process.
 - Added an SRAM-only Daisy SD diagnostic with no audio engine or inter-MCU
   link: repeated bulk and WAV-shaped writes, sync/remount, exact byte readback,
   and retained failure files. It preserves the persistent QSPI firmware.
+  Selectable comparisons reuse production disk/IRQ wrappers, mount code and
+  the SD probe, with separate peripheral-init and silent-callback modes.
 
 - Added the design's shared controls (segmented, toggle, stepper, cycle, hint,
   card and encoder badge helpers) and one name-entry sheet with the WaveX

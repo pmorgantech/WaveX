@@ -1,6 +1,6 @@
 # Isolated SD write/readback firmware
 
-This diagnostic runs on the Daisy from SRAM. It uses only libDaisy system,
+By default this diagnostic runs on the Daisy from SRAM using only libDaisy system,
 USB CDC, SDMMC and FatFS initialization. It does not initialize the codec,
 start audio, initialize SDRAM, or run the WaveX engine, recorder, UART link,
 storage wrapper or disk/IRQ diagnostic wrappers. System initialization still
@@ -58,3 +58,66 @@ before attributing a difference specifically to the audio callback.
 
 Bench results and remaining acceptance belong to
 [HV-001](../../../../docs/hardware-validation.md#hv-001--sd-card-formatting).
+
+## Production storage comparisons
+
+The same harness can compile the existing production sources, without copying
+or changing their implementation:
+
+```sh
+# Production disk_read/disk_write and SD IRQ wrappers, vendor mount:
+make -C firmware/daisy/diagnostics/sd_standalone load WRAPPERS=ON -j$(nproc)
+# Also use production card detection and mount negotiation:
+make -C firmware/daisy/diagnostics/sd_standalone load WRAPPERS=ON MOUNT=ON -j$(nproc)
+# Same configuration, scratch files in the existing recordings directory:
+make -C firmware/daisy/diagnostics/sd_standalone load WRAPPERS=ON MOUNT=ON RECORDINGS=ON -j$(nproc)
+```
+
+Run the console script after each load. Boolean options default to `OFF` and
+`HARDWARE` to `0` on each Make invocation, even if a previous CMake cache
+enabled them. `BUILD_DIR` can
+select a separate absolute build directory. The console prints the selected
+configuration, actual SD clock register and active SD interrupt priority.
+Production mount includes its priority assignment and speed negotiation;
+compare the reported clock before treating results as equivalent.
+
+`MOUNT=ON` constructs a DaisySeed only for pin lookup; it does not call its
+hardware/audio initialization. The production log ring stores startup messages
+but is not drained during the test. The test captures the mounted filesystem
+from its open file so remount uses the same filesystem object in either mode.
+`WRAPPERS=ON` uses the default production experiment mode (no bounce buffer,
+flow-control workaround or extra transfer delay), reports the retained IRQ-time
+first failure on error, and rejects a retained SD fault even if file readback
+succeeded. `RECORDINGS=ON` requires `/wavex/recordings` to exist and creates no
+directory. No option formats the card or overwrites an existing file.
+
+`PROBE=ON` (requires `MOUNT=ON`) replaces the standalone file loop with the
+unchanged production `SdWriteProbe` job, compiled with its production `-Os`
+setting. It runs the same five cases by repeatedly calling `Pump()` with no
+other WaveX jobs. This deliberately uses the production offset-hash pattern,
+512-byte read chunks where selected, and its close/reopen sequence without the
+extra standalone remount. Here the prefix is **included** in each case's byte
+count, matching the debug-console probe: a successful 50-case suite verifies
+exactly 120 MiB. The `PROBE` line retains the job's own status and failure phase.
+
+For controlled peripheral/audio comparisons, keep the storage options fixed:
+
+```sh
+make -C firmware/daisy/diagnostics/sd_standalone load WRAPPERS=ON MOUNT=ON RECORDINGS=ON PROBE=ON HARDWARE=0 -j$(nproc)
+make -C firmware/daisy/diagnostics/sd_standalone load WRAPPERS=ON MOUNT=ON RECORDINGS=ON PROBE=ON HARDWARE=1 -j$(nproc)
+make -C firmware/daisy/diagnostics/sd_standalone load WRAPPERS=ON MOUNT=ON RECORDINGS=ON PROBE=ON HARDWARE=2 -j$(nproc)
+```
+
+- `HARDWARE=0` (default): system/USB/SD only; no Seed peripheral initialization.
+- `HARDWARE=1`: normal `DaisySeed::Init(true)` also initializes codec/SAI, SDRAM,
+  QSPI mapping and board GPIO, but does not start audio. Direct-SWD startup clears
+  stale bootloader metadata so clock initialization is not skipped.
+- `HARDWARE=2`: same initialization plus a 48 kHz, 48-frame silent stereo
+  callback, with production SAI DMA priorities. No WaveX DSP, sequencer, CV or
+  UART services run. Audio stops at suite completion/failure. The final `AUDIO`
+  line reports callback count and DWT maximum for the callback body (not the
+  complete libDaisy audio ISR); a case with no advancing callbacks rejects the run.
+
+QSPI initialization in modes 1/2 maps the existing flash; it does not program it.
+All images still execute from SRAM. A silent-callback pass is not evidence that
+the full loaded WaveX callback meets capacity or SD-soak acceptance.

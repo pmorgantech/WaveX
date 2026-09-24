@@ -1,14 +1,22 @@
 # Run inside the WaveX devcontainer. This image is loaded to SRAM only.
 DAISY_DIR := $(abspath ../..)
-BUILD_DIR := $(DAISY_DIR)/build-sd-standalone
+BUILD_DIR ?= $(DAISY_DIR)/build-sd-standalone
 ELF := $(BUILD_DIR)/wavex-sd-standalone.elf
 JOBS ?= $(shell nproc)
 GDB_PORT ?= 3333
+WRAPPERS ?= OFF
+MOUNT ?= OFF
+RECORDINGS ?= OFF
+PROBE ?= OFF
+HARDWARE ?= 0
 
 .PHONY: build load help
 build: ## Build the isolated SD diagnostic
 	CMAKE_C_COMPILER=/usr/bin/arm-none-eabi-gcc CMAKE_CXX_COMPILER=/usr/bin/arm-none-eabi-g++ \
-		cmake -S . -B $(BUILD_DIR) -DCMAKE_BUILD_TYPE=Debug
+		cmake -S . -B $(BUILD_DIR) -DCMAKE_BUILD_TYPE=Debug \
+		-DSD_PRODUCTION_WRAPPERS=$(WRAPPERS) -DSD_PRODUCTION_MOUNT=$(MOUNT) \
+		-DSD_RECORDINGS_DIR=$(RECORDINGS) -DSD_PRODUCTION_PROBE=$(PROBE) \
+		-DSD_HARDWARE_MODE=$(HARDWARE)
 	cmake --build $(BUILD_DIR) -j$(JOBS)
 
 load: build ## Load/run in SRAM through ST-Link; leaves QSPI untouched

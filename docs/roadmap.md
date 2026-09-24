@@ -140,10 +140,11 @@ subject to the callback checkpoint:
    diagnostic counts (HV-032). Analog/group lock lifetimes need a separate ownership design.
 4. **Recording and arpeggiator acceptance.** Complete codec-input and internal
    master-mix signal/listening, save/reboot/recovery and full-load recording
-   checks (HV-030). Isolate the remaining SD write fault by comparing the minimal
-   SRAM SD diagnostic with the production storage wrappers, then controlled
-   peripheral/audio enablement (HV-001j); preserve clock, buffer and file-write
-   conditions before attributing it to callback interference.
+   checks (HV-030). Isolate the remaining full-application SD write fault
+   (HV-001j): separate full callback/control work and foreground/peripheral
+   activity from QSPI execution and absolute buffer placement. Preserve the
+   failing write shape and verify electrical behavior under the same load;
+   passing isolated/silent-callback probes do not close loaded SD acceptance.
    Complete arpeggiator physical MIDI-clock alignment, generated
    note recording, persistence and pressure checks (HV-031). Add admission-controlled concurrent
    streamed voices; the current SD/ring path is singleton-only.
