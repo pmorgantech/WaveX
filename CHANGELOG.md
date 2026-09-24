@@ -804,6 +804,10 @@ versioning and release process.
 
 ### Changed
 
+- Render unavailable Settings cards with theme-derived opaque colours instead
+  of temporary transparency layers, reducing their transition rendering cost.
+  Retain 80-row display buffers after comparing larger buffers on hardware.
+
 - Reduce menu transition rendering with measured 80-row partial draw buffers
   and avoid repeated whole-screen layout while sizing Settings labels. Add
   opt-in page construction, flush, heap and stack profiling and repeatable

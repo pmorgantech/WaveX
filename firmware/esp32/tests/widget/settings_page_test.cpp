@@ -295,7 +295,13 @@ TEST_F(SettingsPageTest, BuildsTheTwoColumnGridAndPicksControlsByKindAndRange) {
     // SOON" in the control column; the reason moves to the subtitle.
     lv_obj_t* extraCard = FindCard(list, "Extra");
     ASSERT_NE(extraCard, nullptr);
-    EXPECT_EQ(lv_obj_get_style_opa(extraCard, LV_PART_MAIN), LV_OPA_50);
+    // Dim colours keep the card opaque: no intermediate transparency layer.
+    EXPECT_EQ(lv_obj_get_style_opa(extraCard, LV_PART_MAIN), LV_OPA_COVER);
+    auto* extraTitle = FindChildByText(extraCard, "Extra");
+    ASSERT_NE(extraTitle, nullptr);
+    const auto dimTitle = lv_obj_get_style_text_color(extraTitle, LV_PART_MAIN);
+    EXPECT_LT(lv_color_luminance(dimTitle), lv_color_luminance(UI_COLOR_FG));
+    EXPECT_GT(lv_color_luminance(dimTitle), lv_color_luminance(UI_COLOR_CARD));
     lv_obj_t* extraChip = FindChildByText(extraCard, "COMING SOON");
     EXPECT_NE(extraChip, nullptr);
     lv_obj_t* extraSubtitle = FindChildByText(extraCard, "Not wired yet");

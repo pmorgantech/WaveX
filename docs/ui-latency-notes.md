@@ -694,3 +694,97 @@ Framebuffer captures `logs/menu-optimized-{root,display,midi,system}.png` were
 inspected at 1280×800 with no new overlap or corruption in the visible cards.
 The board was returned to Main Menu. Full transitions remain well over 33 ms and
 HV-018d/f remain open.
+
+
+## Settings dim-card rendering — 2026-09-24
+
+Follow-up to `ea11ece`. Unimplemented Settings rows have a fixed shape: an
+opaque card, title, optional reason and COMING SOON chip over the page's solid
+background. They cannot be selected or edited. Their theme colours now mix
+with that background once at shared-style initialization, instead of applying
+50% opacity to the whole card on every repaint. This removes the intermediate
+layer required by [LVGL's group opacity](https://raw.githubusercontent.com/lvgl/lvgl/v9.5.0/src/core/lv_obj_style.c)
+while retaining dimmed presentation and normal input behaviour. This technique
+requires that known solid background; it is not a general opacity replacement.
+
+### Isolated comparison
+
+Separate firmware images showed an unrelated root-menu timing shift, so those
+broad improvements were not attributed to dim-card rendering. A temporary
+profiling-only `PAGE LAYERS 0/1` switch then selected the old/new presentation
+on next entry **within one image**, with identical allocated shared styles.
+That switch is absent from the committed source and normal firmware. Four
+five-cycle blocks ran layered/opaque/opaque/layered, giving ten transitions per
+mode. The unchanged root is the control. Peak refresh medians and IQRs:
+
+| Transition | Layered median (IQR), ms | Opaque median (IQR), ms |
+|---|---:|---:|
+| MIDI | 112.70 (112.59–112.80) | 110.31 (110.13–110.52) |
+| System | 122.17 (121.93–122.51) | 118.18 (117.79–118.40) |
+| Display | 103.30 (103.21–103.49) | 98.25 (98.06–98.32) |
+| Settings entry | 129.83 (129.67–130.18) | 124.79 (124.73–124.88) |
+| Root control | 131.23 (131.04–131.50) | 131.20 (130.90–131.43) |
+
+The isolated saving is about **2.4–5.1 ms**, not the larger cross-image shift.
+These transitions remain well above 33 ms. The ordinary ten-action tour still
+submits 39,560 pixels for Edit/Done and 1,830,000 for root selection; root,
+Display and MIDI idle windows submit zero. The candidate also passed three
+synthetic-touch cycles and the Settings host regressions, including noneditable
+row skipping, control behaviour, scrolling and long-value bounds.
+
+Ten additional cycles per mode in that same image ran with four resident
+notes plus SD audition. Layered → opaque median peak refreshes were MIDI
+113.75 → 110.60 ms, System 123.20 → 119.57 ms, Display 103.55 → 98.79 ms,
+Settings 130.47 → 125.24 ms and root control 131.58 → 131.85 ms. Both runs
+sampled zero underruns and zero dropped events. Each mode retained at least
+89,511 free internal bytes, 27,517,772 free PSRAM bytes and 13,420 UI-task
+stack bytes. These short runs do not establish worst-case margins or a soak.
+The audio state records are `logs/menu-dim-ab-load{1,0}.audio.json`; matching
+transition results are `logs/menu-dim-ab-load{1,0}.json`.
+
+### Larger buffers rejected
+
+Ten idle and ten playback cycles per size compared the accepted 80-row buffers
+against 160 and 320. These were separate images with unchanged Settings code;
+the result is useful for rejecting the larger configurations, not claiming a
+precise isolated buffer benefit. A subsequent 80-row repeat reproduced its
+root median at 145.23 ms. Representative idle peak-refresh medians:
+
+| Capacity, native-width rows | MIDI, ms | System, ms | Display, ms | Root, ms | Settings, ms |
+|---|---:|---:|---:|---:|---:|
+| 80 | 126.66 | 138.86 | 111.12 | 145.25 | 141.34 |
+| 160 | 125.93 | 138.17 | 104.99 | 146.05 | 134.90 |
+| 320 | 123.77 | 137.95 | 102.75 | 151.18 | 138.68 |
+
+Loaded root medians were 146.26, 146.67 and 151.82 ms respectively. Although
+root flush count falls from 17 to 9 to 5, fewer transfers alone do not make
+this workload faster. The larger sizes consume approximately 377 KiB and
+1.10 MiB more PSRAM than 80 rows. Keep 80 rows and investigate the remaining
+draw/rotation/copy costs rather than spending that memory on marginal gains.
+
+| Profiling image | ESP32 app SHA-256 |
+|---|---|
+| 80-row reference | `6978f4702af19d57581f5f85ae63b866aef74ede11e53d045748ced5c76b47d1` |
+| 160-row experiment | `bbb35d54e64d3a985ad73b04555d2086128f67ed57438913b112782304f05796` |
+| 320-row experiment | `41ed0936b7cd16f927258a7fa104661611919ff53b5332512b296bce0d99835f` |
+| Opaque-card candidate | `aa08f3a3d0caa2bb74af906465922058046269f100a4711665d1bb793f4c9fd8` |
+| Same-image A/B switch | `2e6bee752e0231b9e4db314f1d7792b148035a1e52bf8255c8dbf4a83c325b09` |
+
+Raw local evidence: `logs/menu-sweep{80,160,320}-{idle,load}.json`,
+`logs/menu-sweep80-return.json`, `logs/menu-dim-{idle,load,tour,touch}.json`,
+`logs/menu-dim-ab-{0,1,2,3}.json` and per-phase serial logs. Loaded runs use the
+same four resident notes plus SD audition workload described above; Daisy was
+not changed or independently identified. No physical latency, listening,
+concurrent loading, tearing, callback-capacity or phase-gate result is claimed.
+
+
+Final normal ESP32 app SHA-256:
+`7b2e6c7be7618d4ba79a880254e5038de5b57340d4f67fab076a9930207df78f`.
+It was flashed after the experiment; `RENDER` returns unavailable and the
+board was left at Main Menu with the temporary audio workload removed.
+`logs/menu-dim-final-{root,display,midi,system}.png` were inspected at 1280×800:
+visible labels/cards remain correctly placed and unavailable rows remain dim.
+The two Display unavailable-card rectangles differ from the previous snapshot
+by at most 8/255 per colour channel, consistent with the changed RGB565
+rounding path; this is visual equivalence, not pixel-identical rendering.
+Snapshots do not validate physical scanout or tearing.

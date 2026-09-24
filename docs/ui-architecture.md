@@ -63,7 +63,9 @@ offline backend. Context refresh requests run only while the menu is visible.
   Settings rows are two-column row cards whose control follows the row's kind
   and range (toggle, segmented, stepper, text or chip; unimplemented rows are
   dimmed with a COMING SOON chip), with optional section headers and a hint
-  line.
+  line. Unimplemented rows use theme colours preblended against the page's
+  opaque background, so their static dimming needs no intermediate opacity
+  layer. They remain non-editable; this does not change input handling.
 
   MIDI offers a saved USB Device/Host choice, applied after restart. The
   page keeps its draft separate from saved/active values and polls connection

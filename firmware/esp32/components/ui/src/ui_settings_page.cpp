@@ -164,6 +164,7 @@ struct RowStyles {
     lv_style_t title;
     lv_style_t subtitle;
     lv_style_t info_text;
+    lv_style_t dim_card, dim_title, dim_text, dim_chip;
 };
 
 const RowStyles& rowStyles() {
@@ -185,6 +186,21 @@ const RowStyles& rowStyles() {
     lv_style_set_text_font(&s.info_text, UI_FONT_MONO_SMALL);
     lv_style_set_text_color(&s.info_text, UI_COLOR_DIM);
     lv_style_set_text_align(&s.info_text, LV_TEXT_ALIGN_RIGHT);
+
+    // Unimplemented rows contain only a card, title, subtitle and chip,
+    // always over this page's opaque background. Preblend their theme colours
+    // once instead of allocating/compositing a 50%-opacity layer per card.
+    const auto dim = [](lv_color_t color) { return lv_color_mix(color, UI_COLOR_BG, LV_OPA_50); };
+    lv_style_init(&s.dim_card);
+    lv_style_set_bg_color(&s.dim_card, dim(UI_COLOR_CARD));
+    lv_style_set_border_color(&s.dim_card, dim(UI_COLOR_LINE));
+    lv_style_init(&s.dim_title);
+    lv_style_set_text_color(&s.dim_title, dim(UI_COLOR_FG));
+    lv_style_init(&s.dim_text);
+    lv_style_set_text_color(&s.dim_text, dim(UI_COLOR_DIM));
+    lv_style_init(&s.dim_chip);
+    lv_style_set_bg_color(&s.dim_chip, dim(UI_COLOR_LINE));
+    lv_style_set_text_color(&s.dim_chip, dim(UI_COLOR_DIM));
 
     ready = true;
     return s;
@@ -366,10 +382,7 @@ void UISettingsPage::rebuildList() {
         rows_[i] = card;
 
         if (s.kind == SettingKind::Unimplemented) {
-            // A one-time layer render at page-entry cost, not a per-frame
-            // one: the card is static from here on, so this does not fight
-            // the bounded-repainting rule against animated/idle-tick opa.
-            lv_obj_set_style_opa(card, LV_OPA_50, LV_PART_MAIN);
+            lv_obj_add_style(card, &st.dim_card, LV_PART_MAIN);
         }
 
         const RowControlKind ck = controlKindFor(s);
@@ -388,6 +401,8 @@ void UISettingsPage::rebuildList() {
             infoLabel = lv_label_create(card);
             lv_obj_remove_style_all(infoLabel);
             lv_obj_add_style(infoLabel, &uiStyles().chip, LV_PART_MAIN);
+            if (ck == RowControlKind::ComingSoon)
+                lv_obj_add_style(infoLabel, &st.dim_chip, LV_PART_MAIN);
             lv_label_set_text(infoLabel,
                               ck == RowControlKind::ComingSoon ? "COMING SOON" : s.text.c_str());
             lv_obj_set_width(infoLabel, LV_SIZE_CONTENT);
@@ -443,6 +458,8 @@ void UISettingsPage::rebuildList() {
         lv_obj_t* title = lv_label_create(card);
         lv_obj_remove_style_all(title);
         lv_obj_add_style(title, &st.title, LV_PART_MAIN);
+        if (s.kind == SettingKind::Unimplemented)
+            lv_obj_add_style(title, &st.dim_title, LV_PART_MAIN);
         lv_obj_set_width(title, textW);
         // A fixed single-line height, not just LV_LABEL_LONG_DOT on its own:
         // DOT truncates against the object's actual size, and a label left
@@ -458,6 +475,8 @@ void UISettingsPage::rebuildList() {
             lv_obj_t* sub = lv_label_create(card);
             lv_obj_remove_style_all(sub);
             lv_obj_add_style(sub, &st.subtitle, LV_PART_MAIN);
+            if (s.kind == SettingKind::Unimplemented)
+                lv_obj_add_style(sub, &st.dim_text, LV_PART_MAIN);
             lv_obj_set_width(sub, textW);
             lv_obj_set_height(sub, subH);
             lv_label_set_long_mode(sub, LV_LABEL_LONG_DOT);

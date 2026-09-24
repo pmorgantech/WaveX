@@ -1674,6 +1674,13 @@ in [the repeated comparison](ui-latency-notes.md#repeated-menu-comparison--2026-
 Daisy image identity remains unestablished. Concurrent loading, long soak,
 physical touch/scanout and complete acceptance below remain open.
 
+**Dim-card follow-up, 2026-09-24 (partial):** A same-image layered/opaque A/B
+comparison measures 2.4–5.1 ms less refresh work for Settings transitions, with
+an unchanged root-menu control. Larger 160/320-row buffers were rejected after
+idle and playback comparisons; the normal configuration retains 80 rows.
+See [images, distributions and limitations](ui-latency-notes.md#settings-dim-card-rendering--2026-09-24).
+These checks do not close physical layout, touch latency or tear-free scanout.
+
 - [ ] **018f — Refactored menu under load:** Run
   `scripts/bench_menu_render.py --out logs/menu-loaded.json --image <flashed-bin>`
   with the serial logger and an ESP32 profiling image, first idle and then
