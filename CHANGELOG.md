@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Added an SRAM-only Daisy SD diagnostic with no audio engine or inter-MCU
+  link: repeated bulk and WAV-shaped writes, sync/remount, exact byte readback,
+  and retained failure files. It preserves the persistent QSPI firmware.
+
 - Added the design's shared controls (segmented, toggle, stepper, cycle, hint,
   card and encoder badge helpers) and one name-entry sheet with the WaveX
   keyboard maps, deferred confirm/cancel and FAT-safe filtering; value tiles

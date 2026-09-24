@@ -368,6 +368,75 @@ Evidence: `logs/sd-card-swap-20260923-write.jsonl` and corresponding
 HV-001g remains partial: repeat with verified image identities/fresh mount and
 alternate cards before attributing the difference to card identity alone.
 
+### Added SD supply capacitor, 2026-09-23
+
+The user reported adding 22 uF across the SD card's 3.3 V supply and ground
+during the UI v2 full HIL run. That run is not a controlled before/after power
+comparison. After it finished, Daisy was rebooted into its existing QSPI image;
+STATE showed zero voices/samples/streaming/underruns/dropped bytes and SDIO was
+clear. ESP32 remained on `621e3af`. No firmware, clock or experiment-mode change
+was made. The current card reported CID `03534453 4b363447 8061e321 c2016908`,
+`CLKCR=0x4004` (25 MHz/four-bit), mode 0 and silicon ID `0x20036450`.
+
+The default scratch probe passed exact write/readback of 512 B, 4 KiB, 1 MiB
+and 48 MiB using aligned 4 KiB chunks; the 48 MiB case took 36.368 s.
+A subsequent recorder-shaped probe in `/wavex/recordings` used 512-byte chunks,
+buffer shift 4, a 44-byte prefix and no inserted gap. Its 512 B and 4 KiB cases
+passed, but the 1 MiB case failed writing at offset 392192 after 901 ms:
+FatFs result 1, single-sector LBA 583165, caller/IDMA buffer `0x2400560c`,
+`STA=0x2`, HAL error `0x6`, `DCOUNT=0`. The failed file
+`/wavex/recordings/wx00ed40.tmp` was retained. Sampled underruns and console
+drops remained zero. The capacitor does not eliminate the fault; these cases
+do not isolate power, alignment, sector cadence or driver timing from one another.
+
+Evidence: `logs/sd-capacitor-22uf-20260923.jsonl`,
+`logs/sd-capacitor-22uf-wav-20260923.jsonl` and
+`logs/sd-capacitor-22uf-daisy.log`. HV-001g and recorder recovery remain open.
+
+A second fresh reboot followed by the codec-source recording HIL also failed
+Save (`REC_SAVE error=6 phase=2 fatfs=1 bytes=0`, one-sector write LBA 472896,
+buffer `0x240761b8`). The retained take was immediately discarded. Evidence:
+`logs/record-capacitor-22uf.xml` and `logs/record-capacitor-22uf-daisy.log`.
+
+### Isolated SRAM SD firmware, 2026-09-23
+
+At the user's request, [the standalone SD diagnostic](../firmware/daisy/diagnostics/sd_standalone/README.md)
+removes the WaveX audio engine, codec initialization, SDRAM, UART link, recorder,
+storage wrapper and disk/IRQ wrappers. Only libDaisy system/USB/SDMMC/FatFS
+initialization runs; SysTick, TIM2, RNG and USB/SD interrupts remain. Linked-symbol
+inspection found no WaveX engine, AudioHandle or SaiHandle. Filesystem objects
+and buffers were confirmed in AXI SRAM. CPU remains 480 MHz, caches enabled,
+card CID `03534453 4b363447 8061e321 c2016908`, SD four-bit/25 MHz,
+`CLKCR=0x4004`, with the added 22 uF capacitor still present. The test does not
+alter QSPI; the ESP32 was on the temporary develop comparison image and its
+link was not serviced by this diagnostic.
+
+The first fresh SRAM load passed all 50 cases: ten rounds of 8 MiB/aligned
+4 KiB writes and four 1 MiB/512-byte cases separating buffer shifts 0/4 and
+prefix lengths 0/44. Total per run is 120 MiB plus 880 prefix bytes written,
+synced, closed, unmounted/remounted and read back with exact length and byte
+verification. All successful scratch files were removed. No existing file
+was overwritten. ELF SHA-256:
+`7413c02d6fca7c6031e418fc7ff7e6d2136daa4ee396bb2f69cd5106651eb689`.
+Evidence: `logs/sd-standalone-22uf-run1.txt`,
+`logs/sd-standalone-load.log`, `logs/sd-standalone-symbols.txt`.
+
+A second fresh SRAM load also passed all 50 cases through the reusable console
+runner: **100/100 cases overall, 240 MiB plus 1760 prefix bytes written and
+verified**. The second ELF includes formatting-only source changes; SHA-256
+`94171c055eaada6f631210418d40b1468db5c78a6975f1295994bfd1b10f9d27`.
+Evidence: `logs/sd-standalone-22uf-run2.txt`,
+`logs/sd-standalone-load2.log`, `logs/sd-standalone-symbols-final.txt`.
+The diagnostic build, normal Daisy build, Daisy host tests and applicable
+format/lint checks passed. No loaded-audio behavior was tested by this image.
+
+This is partial HV-001j evidence, not a card-health or loaded-firmware pass.
+The failing production probe above used a different directory/allocation,
+QSPI execution and WaveX driver wrappers, as well as other active peripherals.
+Next compare those variables individually, starting with the production storage
+path without audio; a minimal pass alone does not identify the callback as the
+cause. Electrical checks, recorder Save/recovery and loaded soaks remain open.
+
 **Remaining:** isolate card/socket/wiring integrity and the reproduced wider-bus
 write failure; successful reads alone do not prove write stability. Measure
 sustained WAV streaming and write soak with negotiated clocks. Cancellation,
