@@ -1664,6 +1664,16 @@ These were console-driven, unloaded UI checks; Daisy was not flashed and its
 running image identity was not established. No audio, physical touch latency,
 tear-free scanout or loaded-rendering acceptance is claimed.
 
+**Repeated menu follow-up, 2026-09-24 (partial):** Ten transition cycles per
+image at idle and with four resident notes plus SD audition support adopting
+80-row partial buffers. Isolated buffer changes reduce median refresh time
+about 21–24%; intrinsic label sizing further reduces Settings construction.
+Three synthetic-touch tab cycles also pass. Sampled audio underruns/dropped
+counts remain zero; memory margins, ESP32 image hashes and workload limits are
+in [the repeated comparison](ui-latency-notes.md#repeated-menu-comparison--2026-09-24).
+Daisy image identity remains unestablished. Concurrent loading, long soak,
+physical touch/scanout and complete acceptance below remain open.
+
 - [ ] **018f — Refactored menu under load:** Run
   `scripts/bench_menu_render.py --out logs/menu-loaded.json --image <flashed-bin>`
   with the serial logger and an ESP32 profiling image, first idle and then

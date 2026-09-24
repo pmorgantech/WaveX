@@ -25,7 +25,7 @@ override them.
   `firmware/esp32/dependencies.lock`.
 - 8-DSI-TOUCH-A, JD9365 800×1280 MIPI-DSI panel, PPA-rotated 90° to 1280×800 landscape
   (`lv_display_set_rotation(display_, LV_DISPLAY_ROTATION_90)` +
-  `.flags.sw_rotate = true`, `display_manager.cpp`). The port uses two partial PSRAM draw buffers (`buffer_size = BSP_LCD_H_RES * 20`)
+  `.flags.sw_rotate = true`, `display_manager.cpp`). The port uses two partial PSRAM draw buffers (`buffer_size = BSP_LCD_H_RES * 80`)
   and PPA scratch. Two RGB565 DPI buffers are allocated, but the current partial
   flush path does not page-flip or guarantee tear-free output. The BSP disables
   rotation when tear avoidance is enabled; do not combine those modes.

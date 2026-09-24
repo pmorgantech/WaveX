@@ -346,3 +346,28 @@ These nested zone maxima need not occur in the same callback. The complete
 placement and the inlined source reader are measured in
 [callback-performance-log.md](callback-performance-log.md); profiling-off
 builds retain the placement without the extra zone counters.
+
+### Repeated menu transition measurements
+
+With a `WAVEX_UI_LATENCY_PROFILE_ENABLED=1` image and the serial logger running:
+
+```bash
+python3 scripts/bench_menu_render.py --image <flashed-bin> \
+  --out logs/menu-repeat.json --cycles 10 --workload idle
+```
+
+Use `--touch-tabs` to dispatch tab changes through synthetic touch. This tests
+LVGL input dispatch, not physical touch latency. Prepare audio workloads
+separately and describe them with `--workload`; that flag does not start audio.
+The benchmark does not change setting values. Each phase records `RENDER`,
+its serial log and `UI_ENTRY` records. `RENDER` adds flush count, free internal
+and PSRAM bytes, largest free PSRAM block and UI-task stack high-water bytes.
+`UI_ENTRY` times `onEnter` construction before logging and records the executing
+task and its stack margin; a tab host includes its child's duration, so do not
+sum nested entries. These measurements exclude subsequent layout/render/scanout.
+Use per-transition peak refresh time when live meters add small frames to the
+same window; report sample counts and spread. Neither metric is end-to-end
+physical latency. Profiling is compiled out of the normal firmware.
+
+See [menu measurements](ui-latency-notes.md#repeated-menu-comparison--2026-09-24)
+for the buffer-size comparison, memory cost and remaining hardware gates.

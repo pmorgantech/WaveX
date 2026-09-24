@@ -574,7 +574,7 @@ isolated widget construction or physical touch-to-visible latency.
 
 An additional 80-row partial-buffer experiment, versus the normal 20 rows,
 measured MIDI entry 125.26 ms, Display re-entry 112.05 ms and root return
-145.14 ms. Root selection remained 24.77 ms. It was **not adopted**: repeated
+145.14 ms. Root selection remained 24.77 ms. It was **not adopted in that first pass**: repeated
 matched transition distributions, PSRAM/stack evidence, loaded rendering and
 visual checks are needed before accepting the extra buffer memory. The first
 attempt ran before the console was ready and produced no navigation data;
@@ -622,3 +622,75 @@ from screenshots. Procedures and remaining acceptance are HV-018d/f.
 
 Daisy was not flashed or identified for these unloaded UI checks. No audio,
 loaded timing, physical touch/encoder latency or phase-gate result is claimed.
+
+
+## Repeated menu comparison — 2026-09-24
+
+Follow-up to `19a3c2c`, with ten cycles per image/workload through MIDI,
+System, Display, root and Settings. Each table cell is the median peak refresh
+in milliseconds; live audio meters can add smaller frames to a phase, so the
+mean across those frames would understate transition cost.
+
+| Transition | 20 rows idle | 80 rows idle | 20 rows playback | 80 rows playback | 80 rows + label sizing, playback |
+|---|---:|---:|---:|---:|---:|
+| MIDI | 160.68 | 126.41 | 160.69 | 127.83 | 113.62 |
+| System | 160.27 | 127.28 | 161.67 | 128.57 | 123.05 |
+| Display | 147.09 | 111.75 | 146.89 | 111.83 | 103.65 |
+| Root | 190.37 | 145.53 | 191.55 | 146.87 | 132.03 |
+| Settings | 182.79 | 141.43 | 184.85 | 140.62 | 130.82 |
+
+For the isolated buffer comparison, idle IQRs are MIDI 159.15–161.43 vs
+125.94–127.11 ms, System 159.74–161.66 vs 126.81–127.76, Display
+146.56–148.07 vs 111.24–111.89, root 189.61–190.93 vs 145.15–145.83,
+and Settings 182.47–183.10 vs 137.52–141.80. The corresponding loaded
+IQRs also do not overlap. This supports adopting 80-row partial buffers:
+roughly 21–24% less refresh time, with root flushes reduced from 67 to 17.
+It does not establish that 80 is the optimal size for every page.
+
+The two RGB565 draw buffers grow from 32,000 to 128,000 bytes each; including
+rotation scratch/allocation overhead, observed PSRAM use increases by 288,512
+bytes. The final candidate retains at least 27,518,924 free PSRAM bytes and a
+27,262,976-byte largest block. Sampled free internal memory stays above 89,000
+bytes. No monotonic PSRAM loss appeared across the repeated cycles. Minimum
+sampled UI-task stack margin is 13,460 bytes. Three additional synthetic-touch
+cycles exercise header entry on `taskLVGL`, with 8,724 bytes of stack margin.
+These are observed workload margins, not worst-case guarantees.
+
+Settings now queries intrinsic label width plus padding/border instead of
+forcing layout of the partially built screen for each read-only row. The
+source of truth remains LVGL's text/style sizing; the existing 340 px bound
+and ellipsis are retained. Median isolated `onEnter` times (80-row images,
+idle) fall from 45.61 to 33.95 ms for MIDI, 34.42 to 12.81 ms for System and
+18.38 to 14.35 ms for Display re-entry. Root construction stays about 32.1 ms.
+The final candidate also has faster root refresh despite unchanged root
+construction; do not attribute that additional run-to-run difference to the
+label optimization. Nested Settings/Display timings must not be added.
+
+Playback used four looped resident notes plus looping SD audition from
+`/Drums/Kicks/bassdr01.wav`, with RAM-only trim/loop/gain changes and no saved
+file changes. Each loaded run sampled Daisy state about once a second for
+roughly 30 seconds: four active voices and streaming remained present, and
+reported underruns/dropped counts stayed zero. Notes were released, temporary
+track bindings removed and the sample unloaded afterward. Daisy was unchanged
+throughout, but its running image identity was not established. This is a
+short UI comparison, not callback capacity, listening or soak acceptance.
+Concurrent sample loading, physical touches and tear-free scanout are unrun.
+
+| Image | ESP32 app SHA-256 |
+|---|---|
+| 20 rows, profiling | `e3eab90234f18a83306946c2c04bc4a32a0cc7a8f2978c22fe1a94d58c6382bf` |
+| 80 rows only, profiling | `9ef63634b2c9570092b3d1f8723aa611f71e19f3dac8d935a9a28da8a6e73071` |
+| 80 rows + intrinsic sizing, profiling | `6978f4702af19d57581f5f85ae63b866aef74ede11e53d045748ced5c76b47d1` |
+| Final normal firmware | `b9927ba73fe749f18f01c734ae1c968665b8d1d784ab7f6efb62d1c0251a5871` |
+
+Local evidence: `logs/menu-repeat{20,80}-{idle,load}.json`,
+`logs/menu-entry-{idle,load,touch}.json`, their per-phase serial logs and loaded
+`.audio.json` state samples. The reproducible driver is
+`scripts/bench_menu_render.py --cycles 10`; profiling fields and caveats are in
+[the monitoring guide](performance_monitoring.md#repeated-menu-transition-measurements).
+Settings, Main Menu and Header Tabs host suites pass (13 tests). Normal firmware
+was restored after measurement; `RENDER` rejects requests as unavailable.
+Framebuffer captures `logs/menu-optimized-{root,display,midi,system}.png` were
+inspected at 1280×800 with no new overlap or corruption in the visible cards.
+The board was returned to Main Menu. Full transitions remain well over 33 ms and
+HV-018d/f remain open.

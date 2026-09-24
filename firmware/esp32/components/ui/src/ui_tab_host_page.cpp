@@ -5,6 +5,7 @@
 #include <strings.h>
 
 #include "debug/console_command.h"
+#include "ui/ui_entry_profile.h"
 #include "ui/ui_navigator.h"
 #include "ui/ui_tab_group.h"
 
@@ -88,7 +89,7 @@ void UITabHostPage::activate(int index) {
     active_ = index;
     Tab& t = tabs_[index];
     if (t.page && t.body) {
-        t.page->onEnter(t.body);
+        enterPageProfiled(*t.page, t.body, "tab");
     }
 
     // The child owns the softkey row while it is visible, so the bar has to be

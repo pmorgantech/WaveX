@@ -275,7 +275,7 @@ esp_err_t DisplayManager::initLvglDisplay() {
              BSP_LCD_H_RES,
              BSP_LCD_V_RES);
     bsp_display_cfg_t cfg = {.lvgl_port_cfg = ESP_LVGL_PORT_INIT_CONFIG(),
-                             .buffer_size = BSP_LCD_H_RES * 20,
+                             .buffer_size = BSP_LCD_H_RES * 80,
                              .double_buffer = true,
                              .flags = {
                                  .buff_dma = false,

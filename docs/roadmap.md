@@ -305,6 +305,8 @@ host tests or a short callback screen as the full Phase 2.5 gate.
 - **UI responsiveness:** profile Settings, Project/Track, Pad Map, Pad Sound and
   Sample Edit when changing them, including encoder/touch bursts and loading.
   Existing measurements are in [UI latency notes](ui-latency-notes.md).
+  Reduce remaining menu transition overruns; complete concurrent sample-loading,
+  long-run memory and physical scanout checks in HV-018f.
   Measure entry, first use and re-entry of deferred controls in Sample Edit,
   Record and Play on device (HV-018e). Remeasure Locks mode against the historical
   243.52 ms baseline; the host invalidation regression does not establish device

@@ -62,7 +62,7 @@ structured, and how to build a page.
 > one fits all of them. Design against the roles, never a hex value.
 > Gradients and large blended areas still consume rendering bandwidth.
 >
-> **Rendering budget:** the display uses partial buffers of 800×20 pixels
+> **Rendering budget:** the display uses partial buffers of 800×80 pixels
 > in PSRAM, with PPA rotation through the LVGL port. Tear-free scanout is
 > not yet implemented; **large animated regions remain expensive**. UI runs
 > at 30 FPS max. Fine for: audio meters (already
@@ -106,7 +106,7 @@ structured, and how to build a page.
 | 800×1280 panel, 8-inch, MIPI DSI | `CONFIG_BSP_LCD_TYPE_800_1280_8_INCH_A` in `firmware/esp32/sdkconfig`; Waveshare ESP32-P4 Nano BSP |
 | PPA rotation to landscape | `lv_display_set_rotation(display_, LV_DISPLAY_ROTATION_90)` + `.sw_rotate = true`, `CONFIG_LVGL_PORT_ENABLE_PPA=y`, `display_manager.cpp` |
 | LVGL 9.5.0, RGB565 | `main/idf_component.yml` pins `lvgl/lvgl: >=9.4,<10`; `firmware/esp32/dependencies.lock` resolves **9.5.0**. `CONFIG_LV_COLOR_DEPTH=16` |
-| Partial draw buffers and PPA scratch in PSRAM | `.buffer_size = BSP_LCD_H_RES * 20, .double_buffer = true, .buff_dma = false, .buff_spiram = true`, `display_manager.cpp` |
+| Partial draw buffers and PPA scratch in PSRAM | `.buffer_size = BSP_LCD_H_RES * 80, .double_buffer = true, .buff_dma = false, .buff_spiram = true`, `display_manager.cpp` |
 | Header 64 px / rule 3 px / softkeys 96 px / 6 cards / content 1280×637 | `UI_HEADER_HEIGHT`, `UI_SHIFT_RULE_HEIGHT`, `UI_HOTKEY_HEIGHT`, `UI_CONTENT_HEIGHT` in `components/ui/styles/ui_theme.h`; `NUM_SOFTKEYS = 6` in `ui_softkey.h` |
 | Header tab chips, status pill, context yielding | `HeaderTabs` (`ui_header_tabs.h`), `UIPage::headerStatus()`, `UINavigator::layoutHeader()`; `tabGroupCreate(parent, TabBar::Header)` |
 | Softkey roles; empty vs disabled | `SoftkeyRole` in `ui_softkey.h`; `SoftkeyBar::applyLook()` in `ui_softkey_bar.cpp` |

@@ -15,6 +15,7 @@
 #else
 #include "driver/uart.h"
 #endif
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_lvgl_port.h"
 #include "esp_timer.h"
@@ -132,7 +133,7 @@ std::atomic<uint32_t> s_reply_dropped{0};
 struct RenderStats {
     int64_t started_us = 0, refresh_us = 0;
     uint64_t pixels = 0, time_us = 0;
-    uint32_t runs = 0, frames = 0, full = 0;
+    uint32_t runs = 0, frames = 0, full = 0, flushes = 0;
     uint32_t frame_pixels = 0, peak_pixels = 0, peak_us = 0;
 } s_render;
 
@@ -143,6 +144,7 @@ void render_event(lv_event_t* event) {
             s_render.refresh_us = esp_timer_get_time();
             break;
         case LV_EVENT_FLUSH_START: {
+            ++s_render.flushes;
             const auto* area = static_cast<const lv_area_t*>(lv_event_get_param(event));
             if (area)
                 s_render.frame_pixels += lv_area_get_size(area);
@@ -657,7 +659,8 @@ void serve_request() {
         snprintf(s_reply + len,
                  sizeof(s_reply) - len,
                  " elapsed=%lld runs=%lu frames=%lu full=%lu pixels=%llu time=%llu"
-                 " peak_pixels=%lu peak_us=%lu",
+                 " peak_pixels=%lu peak_us=%lu flushes=%lu internal=%zu psram=%zu"
+                 " psram_largest=%zu ui_stack=%u",
                  static_cast<long long>(esp_timer_get_time() - s_render.started_us),
                  static_cast<unsigned long>(s_render.runs),
                  static_cast<unsigned long>(s_render.frames),
@@ -665,7 +668,12 @@ void serve_request() {
                  static_cast<unsigned long long>(s_render.pixels),
                  static_cast<unsigned long long>(s_render.time_us),
                  static_cast<unsigned long>(s_render.peak_pixels),
-                 static_cast<unsigned long>(s_render.peak_us));
+                 static_cast<unsigned long>(s_render.peak_us),
+                 static_cast<unsigned long>(s_render.flushes),
+                 heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                 heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+                 heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM),
+                 static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
 #endif
     } else if (!strcmp(s_req.verb, "PANEL")) {
         if (s_req.args[0]) {

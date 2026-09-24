@@ -141,6 +141,15 @@ const std::string& effectiveDesc(const Setting& s) {
     return (s.desc.empty() && s.kind == SettingKind::Unimplemented) ? s.text : s.desc;
 }
 
+// These labels are LV_SIZE_CONTENT with no children. Ask LVGL for the
+// intrinsic text width plus its own padding/border, without laying out the
+// entire partially constructed screen once for every Info/chip row.
+int labelContentWidth(lv_obj_t* label) {
+    return static_cast<int>(lv_obj_get_self_width(label) +
+                            lv_obj_get_style_space_left(label, LV_PART_MAIN) +
+                            lv_obj_get_style_space_right(label, LV_PART_MAIN));
+}
+
 // Shared styles: one set for the whole component, referenced by every row.
 //
 // Every lv_obj_set_style_*() call stores a property in the object's own style
@@ -383,8 +392,7 @@ void UISettingsPage::rebuildList() {
                               ck == RowControlKind::ComingSoon ? "COMING SOON" : s.text.c_str());
             lv_obj_set_width(infoLabel, LV_SIZE_CONTENT);
             lv_obj_align(infoLabel, LV_ALIGN_RIGHT_MID, -kControlPad, 0);
-            lv_obj_update_layout(card);
-            controlW = lv_obj_get_width(infoLabel);
+            controlW = labelContentWidth(infoLabel);
             valueLabels_[i] = infoLabel;
         } else if (ck == RowControlKind::InfoText) {
             infoLabel = lv_label_create(card);
@@ -393,11 +401,7 @@ void UISettingsPage::rebuildList() {
             lv_label_set_text(infoLabel, s.text.c_str());
             lv_obj_set_width(infoLabel, LV_SIZE_CONTENT);
             lv_obj_align(infoLabel, LV_ALIGN_RIGHT_MID, -kControlPad, 0);
-            lv_obj_update_layout(card);
-            // static_cast: lv_obj_get_width() returns lv_coord_t (int32_t),
-            // which is not `int` on every target (RISC-V's int32_t is
-            // `long`) - std::min needs both arguments the same type.
-            controlW = std::min(static_cast<int>(lv_obj_get_width(infoLabel)), kInfoTextMaxW);
+            controlW = std::min(labelContentWidth(infoLabel), kInfoTextMaxW);
             // The title reserves controlW, so the actual value must obey the
             // same bound. Otherwise a long status grows left over the title.
             lv_obj_set_style_max_width(infoLabel, kInfoTextMaxW, LV_PART_MAIN);

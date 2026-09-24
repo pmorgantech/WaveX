@@ -804,6 +804,11 @@ versioning and release process.
 
 ### Changed
 
+- Reduce menu transition rendering with measured 80-row partial draw buffers
+  and avoid repeated whole-screen layout while sizing Settings labels. Add
+  opt-in page construction, flush, heap and stack profiling and repeatable
+  transition benchmarks; physical tear-free acceptance remains open.
+
 - Clarified the backend hardware target: eight audio outputs/two inputs and at
   least four eight-channel MCP48CVB28 SPI CV DACs without nonvolatile memory.
   Corrected the earlier dual-channel/MCP48CMB28 description and identified

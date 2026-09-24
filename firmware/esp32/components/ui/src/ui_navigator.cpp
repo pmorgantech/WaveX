@@ -8,6 +8,7 @@
 #include "esp_lvgl_port.h"
 #include "inter_mcu.h"
 #include "ui/parameter_lock_model.h"
+#include "ui/ui_entry_profile.h"
 #include "ui/ui_status_strip.h"
 
 #include <cstring>
@@ -161,7 +162,7 @@ void UINavigator::enter(std::shared_ptr<UIPage> page, bool exit_current) {
 
     ESP_LOGI(TAG, "Entering page: %s", page->name());
     LV_LOCK();
-    page->onEnter(content_);
+    enterPageProfiled(*page, content_, "navigation");
     LV_UNLOCK();
 
     LV_LOCK();
@@ -347,7 +348,7 @@ void UINavigator::pop() {
 
         ESP_LOGI(TAG, "Returning to page: %s", prev->name());
         LV_LOCK();
-        prev->onEnter(content_);
+        enterPageProfiled(*prev, content_, "navigation");
         LV_UNLOCK();
 
         LV_LOCK();
