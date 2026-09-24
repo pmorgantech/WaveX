@@ -584,7 +584,7 @@ manual mute has priority, and clearing Solo retains edits made while soloed.
 
 ### Project files
 
-The Project page's **Project files** button opens named Save copy/Load/New.
+The Project page's **Files** softkey opens named Save copy/Load/New.
 Load and New require explicit confirmation of unsaved-state replacement.
 The page polls correlated retained backend status, disables actions on stale
 readback and keeps long jobs pending without replaying mutations. Successful
