@@ -586,6 +586,67 @@ They do not exonerate full-runtime bus/cache interactions or electrical loading.
 The optional AXI-read and SRAM/cold-cache configurations were compile-verified
 only; no hardware result is claimed for them.
 
+### UART TX edge-rate isolation, 2026-09-24
+
+Continued on the same card, capacitor and byte-verified original QSPI image
+identified above. All probes use the recorder-shaped configuration and normal
+audio callback; each failing trial is followed by a reset before a fresh one.
+Temporary register controls were checked through SWD before resuming.
+
+| Control | Result | Evidence under `logs/` |
+|---|---|---|
+| Mask UART link IRQs, keep audio and SD IRQs | Five 1 MiB probes pass | `sd-full-uart-masked.jsonl` |
+| Restore UART IRQs in that same session | First probe passes; second fails at 469504 bytes | `sd-full-uart-restored.jsonl` |
+| Mask TX DMA completion only, keep RX/audio/SD active | Five 1 MiB probes pass | `sd-full-uart-tx-masked.jsonl` |
+| Mask RX DMA and UART IDLE notification only, retain TX | First probe fails at 913920 bytes | `sd-full-uart-rx-masked.jsonl` |
+| Same RX mask; hold TX pin idle-high while UART/DMA/IRQs continue | Five 1 MiB probes pass | `sd-full-tx-pin-idle.jsonl` |
+| Restore only TX alternate-function output, RX remains masked | First probe fails at 148480 bytes | `sd-full-tx-pin-restored.jsonl` |
+| Normal RX/TX/audio; change only TX GPIO slew from very high to low | Five 1 MiB plus one 8 MiB probe pass: 13 MiB verified | `sd-full-uart-low-slew.jsonl` |
+| Restore only very-high TX slew in the same session | First probe fails at 852480 bytes | `sd-full-uart-fast-restored.jsonl` |
+
+All failures retained the same single-sector data-CRC signature (`STA=2`,
+HAL `6`, `DCOUNT=0`, `CLKCR=0x4004`), without audio underruns or console drops.
+TX statistics advanced from 584 packets/12160 bytes to 2297/46948, with zero
+TX errors, while the pin was held idle. Thus stopping physical output did not
+stop the transmit software/DMA completion path. Receive masking was identical
+on both sides of that pin-output comparison, excluding changed frontend replies
+as its explanation. `sd-uart-tx-pin-{idle,restore}.log` records the controls.
+
+The low-slew trial kept the original 2 Mbaud divider, pin alternate function
+and every IRQ enabled. Both UART directions remained active: statistics moved
+from TX/RX 552/36 packets to 3043/216; CRC, framing, RX-overflow, TX-error and
+sequence-drop counters stayed zero (`sd-uart-{slow,fast}-edge.log`). This is
+strong evidence for TX-signal electrical coupling into SD writes, rather than
+XIP or UART DMA/code activity alone. It does not identify whether the mechanism
+is crosstalk, ground/supply disturbance or another board-level effect; scope
+and wiring inspection remain open. Pin assignments remain owned by
+[`pin_config.h`](../firmware/shared/config/pin_config.h).
+
+The candidate firmware uses low TX GPIO slew at baud rates up to the tested
+2 Mbaud operating point; higher baud presets retain their previous setting
+and need separate qualification. RX configuration is unchanged. This does not
+lower baud rate, serialize SD against UART, or suppress audio/transport work.
+Candidate binary SHA-256:
+`47683512cea39ff61e6cd685b75febbb1fc6339569576457caaeef801a5b591c`.
+The candidate was flashed, read back byte-for-byte through SWD, and checked
+with normal UART/audio/SD IRQs and alternate-function TX output enabled
+(`sd-low-slew-verify.log`). It passed two 1 MiB probes plus one 48 MiB probe:
+50 MiB written and exactly verified (`sd-low-slew-firmware-soak.jsonl`).
+Both codec-input and internal-mix recording HIL workflows passed twice:
+four capture/audition/save/assignment cases (`sd-low-slew-recording-{1,2}.log`).
+These short automated captures do not establish listening quality or full-load
+recording acceptance.
+
+An additional 8 MiB write/readback passed with one resident voice active at
+both ends, no underruns, no dropped console commands and no retained SD fault
+(`sd-low-slew-resident-verified.jsonl`). The initial playback setup queried
+the Pool before its asynchronous load completed and stopped before writing;
+the follow-up used the completed load and asserted an active voice. Final
+cleanup left zero voices/samples and `SDIO valid=0`. UART TX queue-full
+messages still occurred during the recording workflows; this change does not
+claim to resolve telemetry queue pressure. HV-001j and the wider electrical,
+recovery, listening and full-load gates remain open.
+
 **Remaining:** isolate card/socket/wiring integrity and the reproduced wider-bus
 write failure; successful reads alone do not prove write stability. Measure
 sustained WAV streaming and write soak with negotiated clocks. Cancellation,

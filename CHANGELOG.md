@@ -1082,6 +1082,11 @@ versioning and release process.
 
 ### Fixed
 
+- Reduced Daisy inter-MCU UART TX GPIO slew at up to 2 Mbaud after matched
+  bench tests linked very-high TX edge rate to SD write CRC failures. UART
+  baud, DMA and audio processing are unchanged; faster presets retain their
+  existing setting pending qualification.
+
 - Play octave and active Pads/Keys range labels now agree with MIDI note names
   without transposing performance notes.
 - Busy-overlay load failures and timeouts retain non-spinning error text until
