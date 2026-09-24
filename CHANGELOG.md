@@ -22,6 +22,11 @@ versioning and release process.
 
 ### Added
 
+- Added the design's shared controls (segmented, toggle, stepper, cycle, hint,
+  card and encoder badge helpers) and one name-entry sheet with the WaveX
+  keyboard maps, deferred confirm/cancel and FAT-safe filtering; value tiles
+  gained an encoder badge, caps captions and the accent fill.
+
 - Added USB MIDI 1.0 host support for a directly connected adapter on the first
   cable, plus a saved Settings → MIDI Device/Host port-mode choice applied after
   restart, connection and save feedback, and MIDI clock output. Hardware

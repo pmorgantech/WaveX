@@ -44,8 +44,9 @@ struct ValueTile {
     lv_obj_t* desc = nullptr;  // optional line under the value
     lv_obj_t* bar_track = nullptr;
     lv_obj_t* bar_fill = nullptr;
-    lv_obj_t* knob = nullptr;  ///< rides the fill, so the handle tracks the value
-    int bar_width = 0;         // cached so setFill does not have to measure
+    lv_obj_t* knob = nullptr;   ///< rides the fill, so the handle tracks the value
+    lv_obj_t* badge = nullptr;  ///< E1-E4 encoder chip, lit while the tile has focus
+    int bar_width = 0;          // cached so setFill does not have to measure
     /// Chosen at construction from the card's height: a short tile cannot
     /// carry the hero step without its value colliding with the fill bar.
     /// Remembered so setValue() can restore it after a compact string.
@@ -81,9 +82,14 @@ void valueTileSetTone(ValueTile& tile, TileTone tone);
  */
 void valueTileSetOnAdjust(ValueTile& tile, std::function<void(int)> on_adjust);
 
-/// Mark a tile as focused - accent label and a thicker accent border. Exactly
-/// one tile in a group should be focused at a time; the caller owns that.
+/// Mark a tile as focused - accent label, a thicker accent border and a lit
+/// badge. Exactly one tile in a group should be focused at a time; the
+/// caller owns that.
 void valueTileSetFocus(ValueTile& tile, bool focused);
+
+/// Put an encoder badge ("E1".."E4", or a Shift form) in the tile's corner.
+/// It lights with focus, so the panel says which encoder owns the card.
+void valueTileSetBadge(ValueTile& tile, const char* text);
 
 /// Set the displayed value text (already formatted, including any sign).
 /// `compact` drops to the smaller mono step, for tiles whose value is a name

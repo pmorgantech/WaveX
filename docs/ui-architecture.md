@@ -333,7 +333,12 @@ Never call LVGL from an ISR or hold a UI lock across long file/link waits.
    or tab child through the existing navigation model.
    The navigator owns the resulting page; do not add a global page pointer.
 4. Bind labels, dimensions and fonts through `styles/ui_theme.h`.
-   The constraints guide owns their concrete values.
+   The constraints guide owns their concrete values. Compose the shared
+   controls (`ui_controls.h`: card, caps label, badge, segmented, toggle,
+   stepper, cycle, hint), value tiles and the name sheet (`ui_name_sheet.h`)
+   before drawing anything page-specific; their setters compare before
+   writing, and a control reports a press rather than changing itself, so
+   the page draws the confirmed readback.
 5. Route remote data through a complete synchronized handoff and refresh
    softkeys/context from the same UI model used to render the page.
 

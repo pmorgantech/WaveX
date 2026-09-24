@@ -96,11 +96,17 @@ TEST_F(ParameterWidgetsTest, FocusToneAndCopiedHandlesPreserveCurrentAppearance)
     EXPECT_TRUE(
         lv_color_eq(lv_obj_get_style_bg_color(tile_.bar_fill, LV_PART_MAIN), UI_COLOR_POSITIVE));
     wavex_ui::valueTileSetTone(tile_, wavex_ui::TileTone::Neutral);
-    EXPECT_TRUE(lv_color_eq(lv_obj_get_style_bg_color(tile_.bar_fill, LV_PART_MAIN), UI_COLOR_FG));
+    EXPECT_TRUE(
+        lv_color_eq(lv_obj_get_style_bg_color(tile_.bar_fill, LV_PART_MAIN), UI_COLOR_ACCENT));
+    wavex_ui::valueTileSetBadge(tile_, "E1");
     wavex_ui::valueTileSetFocus(tile_, true);
     EXPECT_TRUE(
         lv_color_eq(lv_obj_get_style_bg_color(tile_.bar_fill, LV_PART_MAIN), UI_COLOR_ACCENT));
     EXPECT_EQ(lv_obj_get_style_border_width(tile_.card, LV_PART_MAIN), UI_BORDER_WIDTH_FOCUS);
+    EXPECT_TRUE(lv_obj_has_state(tile_.badge, LV_STATE_CHECKED));
+    wavex_ui::valueTileSetFocus(tile_, false);
+    EXPECT_FALSE(lv_obj_has_state(tile_.badge, LV_STATE_CHECKED));
+    EXPECT_STREQ(lv_label_get_text(tile_.badge), "E1");
     wavex_ui::dialSetFocus(dial_, false);
     EXPECT_TRUE(lv_color_eq(lv_obj_get_style_arc_color(dial_.arc, LV_PART_INDICATOR), UI_COLOR_FG));
 }

@@ -70,6 +70,16 @@ structured, and how to build a page.
 > full-screen animations, parallax, large moving images, video-like effects,
 > per-frame full redraws.
 >
+> **Pick the control by how many values it has:** two → a toggle (96×56),
+> three to five → a segmented control, six to sixteen → a cycle (tap to
+> advance, dots show the position), a channel or slot number → a stepper,
+> continuous → a value card with a fill bar. No two-position sliders. Help
+> text is one hint line above the softkeys. Naming uses one keyboard sheet
+> over dimmed content, on every naming screen. Touch targets are at least
+> 64 px. Encoder focus is a 2 px accent ring plus an E1–E4 badge on the
+> card. All of these exist as shared widgets (`ui_controls.h`,
+> `ui_name_sheet.h`, `ui_value_tile.h`); compose them before drawing.
+>
 > **Build from these LVGL widgets** (all enabled in this firmware): label,
 > button, button-matrix, bar, slider, arc, chart, table, list, roller,
 > dropdown, checkbox, switch, spinner, line, image, canvas (for custom drawing
@@ -101,6 +111,8 @@ structured, and how to build a page.
 | Header tab chips, status pill, context yielding | `HeaderTabs` (`ui_header_tabs.h`), `UIPage::headerStatus()`, `UINavigator::layoutHeader()`; `tabGroupCreate(parent, TabBar::Header)` |
 | Softkey roles; empty vs disabled | `SoftkeyRole` in `ui_softkey.h`; `SoftkeyBar::applyLook()` in `ui_softkey_bar.cpp` |
 | Shared static styles | `uiStyles()` in `components/ui/styles/ui_styles.h` |
+| Toggle / segmented / stepper / cycle / hint / card / badge | `components/ui/components/ui_controls.h` |
+| Name-entry sheet and keyboard maps | `components/ui/components/ui_name_sheet.h` |
 | Fonts | `CONFIG_LV_FONT_MONTSERRAT_*` in `sdkconfig.defaults`; mono tables in `components/ui/fonts/` (regenerate with `scripts/gen_ui_fonts.sh`); role mapping in `ui_theme.h` |
 | Palette, six compile-time themes | `WX_RGB_*` in `components/ui/styles/themes/`, roles in `ui_theme.h`, selection in `components/ui/CMakeLists.txt` |
 | Widget set | `CONFIG_LV_USE_*` in `firmware/esp32/sdkconfig` |

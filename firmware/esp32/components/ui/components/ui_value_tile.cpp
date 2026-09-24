@@ -1,6 +1,7 @@
 // WaveX value tile: the shared card for one editable parameter
 #include "ui_value_tile.h"
 
+#include "ui_styles.h"
 #include "ui_theme.h"
 
 #include <cstring>
@@ -99,8 +100,11 @@ void tileDragCb(lv_event_t* e) {
     }
 }
 
-// Fill colour: tone when the value has something to say, focus otherwise.
-lv_color_t fillColour(const ValueTile& tile, bool focused) {
+// Fill colour: tone when the value has something to say, the accent
+// otherwise. Focus is carried by the border, label and badge, not the fill,
+// so a row of cards reads as one instrument rather than one lit card and
+// three dark ones.
+lv_color_t fillColour(const ValueTile& tile, bool /*focused*/) {
     switch (tile.tone) {
         case TileTone::Positive:
             return UI_COLOR_POSITIVE;
@@ -110,8 +114,17 @@ lv_color_t fillColour(const ValueTile& tile, bool focused) {
             return UI_COLOR_WARN;
         case TileTone::Neutral:
         default:
-            return focused ? UI_COLOR_ACCENT : UI_COLOR_FG;
+            return UI_COLOR_ACCENT;
     }
+}
+
+void setChecked(lv_obj_t* obj, bool on) {
+    if (!obj || lv_obj_has_state(obj, LV_STATE_CHECKED) == on)
+        return;
+    if (on)
+        lv_obj_add_state(obj, LV_STATE_CHECKED);
+    else
+        lv_obj_remove_state(obj, LV_STATE_CHECKED);
 }
 
 bool tileFocused(const ValueTile& tile) {
@@ -138,11 +151,9 @@ ValueTile valueTileCreate(
 
     t.label = lv_label_create(t.card);
     lv_label_set_text(t.label, label);
-    lv_obj_set_style_text_font(t.label, UI_FONT_BODY, 0);
-    lv_obj_set_style_text_color(t.label, UI_COLOR_DIM, 0);
-    // Letter-spaced small caps is what makes an 18px label read as a field
-    // name rather than as more body text.
-    lv_obj_set_style_text_letter_space(t.label, 1, 0);
+    // Letter-spaced caps (the shared label_caps style) is what makes an
+    // 18px label read as a field name rather than as more body text.
+    lv_obj_add_style(t.label, &uiStyles().label_caps, 0);
     lv_obj_set_pos(t.label, kPadX, kLabelY);
 
     t.value_font = valueFontFor(h);
@@ -167,7 +178,7 @@ ValueTile valueTileCreate(
     lv_obj_remove_style_all(t.bar_track);
     lv_obj_set_size(t.bar_track, t.bar_width, kBarH);
     lv_obj_set_pos(t.bar_track, kPadX, h - kPadY - kBarH);
-    lv_obj_set_style_bg_color(t.bar_track, UI_COLOR_CARD_ALT, 0);
+    lv_obj_set_style_bg_color(t.bar_track, UI_COLOR_LINE, 0);
     lv_obj_set_style_bg_opa(t.bar_track, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(t.bar_track, kBarH / 2, 0);
 
@@ -175,7 +186,7 @@ ValueTile valueTileCreate(
     lv_obj_remove_style_all(t.bar_fill);
     lv_obj_set_size(t.bar_fill, 0, kBarH);
     lv_obj_set_pos(t.bar_fill, 0, 0);
-    lv_obj_set_style_bg_color(t.bar_fill, UI_COLOR_FG, 0);
+    lv_obj_set_style_bg_color(t.bar_fill, UI_COLOR_ACCENT, 0);
     lv_obj_set_style_bg_opa(t.bar_fill, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(t.bar_fill, kBarH / 2, 0);
 
@@ -238,6 +249,23 @@ void valueTileSetFocus(ValueTile& tile, bool focused) {
     if (tile.bar_fill && !lv_color_eq(lv_obj_get_style_bg_color(tile.bar_fill, LV_PART_MAIN),
                                       fillColour(tile, focused)))
         lv_obj_set_style_bg_color(tile.bar_fill, fillColour(tile, focused), 0);
+    setChecked(tile.badge, focused);
+}
+
+void valueTileSetBadge(ValueTile& tile, const char* text) {
+    if (!tile.card || !text)
+        return;
+    if (!tile.badge) {
+        const UIStyles& s = uiStyles();
+        tile.badge = lv_label_create(tile.card);
+        lv_obj_remove_style_all(tile.badge);
+        lv_obj_add_style(tile.badge, &s.chip, 0);
+        lv_obj_add_style(tile.badge, &s.chip_checked, LV_STATE_CHECKED);
+        lv_obj_align(tile.badge, LV_ALIGN_TOP_RIGHT, -kPadX, kPadY - 3);
+        setChecked(tile.badge, tileFocused(tile));
+    }
+    if (std::strcmp(lv_label_get_text(tile.badge), text))
+        lv_label_set_text(tile.badge, text);
 }
 
 // Centres the value, and the value+unit pair when there is a unit - offsetting

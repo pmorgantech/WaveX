@@ -145,8 +145,22 @@ foreach(test_source IN LISTS widget_tests)
         target_sources(${test_name} PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/ui_value_tile.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/ui_dial.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/styles/ui_styles.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/multi_touch_input.cpp
             ${PARAMETER_WIDGET_FONTS})
+    endif()
+
+    if(test_name STREQUAL "controls_test" OR test_name STREQUAL "name_sheet_test")
+        target_include_directories(${test_name} PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/include)
+        file(GLOB CONTROL_FONTS
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/fonts/wavex_mono_*.c)
+        target_sources(${test_name} PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/ui_controls.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/ui_name_sheet.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/styles/ui_styles.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/multi_touch_input.cpp
+            ${CONTROL_FONTS})
     endif()
 
     if(test_name STREQUAL "mixer_page_test" OR test_name STREQUAL "project_files_page_test" OR test_name STREQUAL "pattern_slots_page_test" OR test_name STREQUAL "song_page_test" OR test_name STREQUAL "sample_picker_page_test" OR test_name STREQUAL "bank_page_test" OR test_name STREQUAL "sample_file_page_test" OR test_name STREQUAL "sample_edit_page_test" OR test_name STREQUAL "sample_record_page_test" OR test_name STREQUAL "instrument_tags_page_test" OR test_name STREQUAL "sequencer_page_test" OR test_name STREQUAL "play_page_test")
