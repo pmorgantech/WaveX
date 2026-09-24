@@ -53,7 +53,8 @@ class FileBrowserTest : public ::testing::Test {
         strncpy(browser->current_path, path, sizeof(browser->current_path) - 1);
         browser->current_path[sizeof(browser->current_path) - 1] = '\0';
 
-        browser->entry_count = entry_count;
+        browser->entry_count = browser->loaded_entries = entry_count;
+        browser->entries_per_page = 20;
         browser->selected_index = 0;
         browser->first_visible_index = 0;
         browser->visible_count = 8;
@@ -485,7 +486,7 @@ TEST_F(FileBrowserResponseTest, RootPathsAreJoinedWithoutDoubleSlash) {
 
 // ".." must be hoisted to the top of the first page when not at root, so the
 // user can always leave a directory without scrolling.
-TEST_F(FileBrowserResponseTest, ParentDirEntryIsSortedFirstOutsideRoot) {
+TEST_F(FileBrowserResponseTest, DirectoryIndicesPreserveBackendIdentity) {
     wavex_file_browser_navigate_to(browser_, "/SOUNDS");
     Respond(3,
             {FileEntryWire(0, 100, "a.wav"),
@@ -493,54 +494,45 @@ TEST_F(FileBrowserResponseTest, ParentDirEntryIsSortedFirstOutsideRoot) {
              FileEntryWire(0, 200, "b.wav")});
 
     ASSERT_EQ(wavex_file_browser_get_entry_count(browser_), 3u);
-    EXPECT_STREQ(wavex_file_browser_get_entry(browser_, 0)->name, "..");
-    EXPECT_STREQ(wavex_file_browser_get_entry(browser_, 1)->name, "a.wav");
+    EXPECT_STREQ(wavex_file_browser_get_entry(browser_, 0)->name, "a.wav");
+    EXPECT_STREQ(wavex_file_browser_get_entry(browser_, 1)->name, "..");
     EXPECT_STREQ(wavex_file_browser_get_entry(browser_, 2)->name, "b.wav");
 }
 
-// More files than one page: the first page must display immediately AND
-// trigger a follow-up request at the right start index; the second response
-// must append, not replace.
-TEST_F(FileBrowserResponseTest, PaginationRequestsNextPageAndAccumulates) {
+TEST_F(FileBrowserResponseTest, FetchesOnlySelectedWindowAndPreservesDirectoryIdentity) {
     unsigned directory_notifications = 0;
     wavex_file_browser_set_directory_changed_callback(
         browser_,
         [](const char*, void* context) { ++*static_cast<unsigned*>(context); },
         &directory_notifications);
     const auto& cap = GetInterMcuCapture();
-    ASSERT_EQ(cap.browse_req_calls, 1);  // from create
-
-    std::vector<FileEntryWire> page0;
-    for (int i = 0; i < 20; ++i) {
-        char name[16];
-        snprintf(name, sizeof(name), "f%02d.wav", i);
-        page0.push_back(FileEntryWire(0, 100 + i, name));
-    }
-    Respond(25, page0);
-
-    // First page is visible immediately...
-    EXPECT_EQ(wavex_file_browser_get_entry_count(browser_), 20u);
-    // ...and the next page was requested where this one ended.
-    EXPECT_EQ(cap.browse_req_calls, 2);
+    auto page = [](unsigned first, unsigned last) {
+        std::vector<FileEntryWire> entries;
+        for (unsigned i = first; i < last; ++i) {
+            char name[20];
+            std::snprintf(name, sizeof(name), "f%02u.wav", i);
+            entries.emplace_back(0, 100, name);
+        }
+        return entries;
+    };
+    Respond(25, page(0, 20));
+    EXPECT_EQ(browser_->entry_count, 25u);
+    EXPECT_EQ(browser_->loaded_entries, 20u);
+    EXPECT_EQ(cap.browse_req_calls, 1);
+    wavex_file_browser_set_selection(browser_, 24);
     EXPECT_EQ(cap.browse_req_start_index, 20);
-    EXPECT_EQ(directory_notifications, 1u);
+    EXPECT_EQ(wavex_file_browser_get_selected(browser_), nullptr);
+    Respond(25, page(20, 25));
+    ASSERT_NE(wavex_file_browser_get_selected(browser_), nullptr);
+    EXPECT_STREQ(wavex_file_browser_get_selected(browser_)->name, "f24.wav");
+    EXPECT_EQ(wavex_file_browser_get_entry(browser_, 0), nullptr);
+    EXPECT_EQ(browser_->loaded_entries, 5u);
     wavex_file_browser_set_selection(browser_, 1);
-
-    std::vector<FileEntryWire> page1;
-    for (int i = 20; i < 25; ++i) {
-        char name[16];
-        snprintf(name, sizeof(name), "f%02d.wav", i);
-        page1.push_back(FileEntryWire(0, 100 + i, name));
-    }
-    Respond(25, page1);
-
-    ASSERT_EQ(wavex_file_browser_get_entry_count(browser_), 25u);
-    EXPECT_STREQ(wavex_file_browser_get_entry(browser_, 0)->name, "f00.wav");
-    EXPECT_STREQ(wavex_file_browser_get_entry(browser_, 24)->name, "f24.wav");
-    // Pagination is complete: no third request.
-    EXPECT_EQ(cap.browse_req_calls, 2);
+    EXPECT_EQ(cap.browse_req_start_index, 0);
+    Respond(25, page(0, 20));
     EXPECT_EQ(directory_notifications, 1u);
-    EXPECT_EQ(wavex_file_browser_get_selected_index(browser_), 1u);
+    EXPECT_EQ(browser_->selected_index, 1u);
+    EXPECT_STREQ(wavex_file_browser_get_selected(browser_)->name, "f01.wav");
 }
 
 // An empty listing is authoritative and can arrive UNSOLICITED (SD ejected):
@@ -696,27 +688,31 @@ TEST_F(FileBrowserResponseTest, UnterminatedWireNameIsBoundedEvenInDebugLogging)
 
 // Every supported directory index remains selectable, including the final
 // partial page. The next request must never wrap its one-byte wire index.
-TEST_F(FileBrowserResponseTest, CompleteDirectoryReachesFinalIndexWithoutWrapping) {
+TEST_F(FileBrowserResponseTest, DirectoryBoundariesUseWideIndicesAndOneWindow) {
     const auto& capture = GetInterMcuCapture();
-    constexpr unsigned count = WaveX::Protocol::BROWSE_DIRECTORY_ENTRY_LIMIT;
-    for (unsigned start = 0; start < count; start += 20) {
-        ASSERT_EQ(capture.browse_req_start_index, start);
-        std::vector<FileEntryWire> entries;
-        for (unsigned index = start; index < start + 20 && index < count; ++index) {
-            char name[20];
-            std::snprintf(name, sizeof(name), "kit%03u.wxi", index);
-            entries.emplace_back(0, 100, name);
+    for (unsigned count: {255u, 256u, 257u, 500u}) {
+        wavex_file_browser_refresh(browser_);
+        for (unsigned start = 0; start < count; start += 20) {
+            if (start)
+                wavex_file_browser_set_selection(browser_, start);
+            ASSERT_EQ(capture.browse_req_start_index, start);
+            std::vector<FileEntryWire> entries;
+            for (unsigned index = start; index < start + 20 && index < count; ++index) {
+                char name[20];
+                std::snprintf(name, sizeof(name), "kit%03u.wxi", index);
+                entries.emplace_back(0, 100, name);
+            }
+            Respond(count, entries);
+            EXPECT_LE(browser_->loaded_entries, 20u);
         }
-        Respond(count, entries);
+        wavex_file_browser_set_selection(browser_, count - 1);
+        const auto* selected = wavex_file_browser_get_selected(browser_);
+        ASSERT_NE(selected, nullptr);
+        char expected[20];
+        std::snprintf(expected, sizeof(expected), "kit%03u.wxi", count - 1);
+        EXPECT_STREQ(selected->name, expected);
+        EXPECT_EQ(browser_->entry_count, count);
     }
-    ASSERT_EQ(wavex_file_browser_get_entry_count(browser_), count);
-    EXPECT_EQ(capture.browse_req_calls, 13);
-    EXPECT_EQ(capture.browse_req_start_index, 240);
-    wavex_file_browser_set_selection(browser_, 255);
-    const auto* selected = wavex_file_browser_get_selected(browser_);
-    ASSERT_NE(selected, nullptr);
-    EXPECT_STREQ(selected->name, "kit255.wxi");
-    EXPECT_STREQ(selected->path, "/kit255.wxi");
 }
 
 TEST_F(FileBrowserResponseTest, ReceiveDoesNotMutateUiStateUntilService) {
@@ -789,6 +785,7 @@ TEST_F(FileBrowserResponseTest, LaterPageLossClearsPartialSelectionAndCardRemova
     for (unsigned i = 0; i < browser_->entries_per_page; ++i)
         page.push_back(FileEntryWire(0, 100, "a.wav"));
     Respond(40, page);
+    wavex_file_browser_set_selection(browser_, 20);
     ASSERT_GT(browser_->entry_count, 0u);
     for (unsigned i = 0; i < 3; ++i) {
         browser_->request_started_ms -= 1500;

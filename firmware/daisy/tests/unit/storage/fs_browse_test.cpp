@@ -329,9 +329,9 @@ TEST_F(FsBrowseTest, MidListingReaddirErrorFailsTheListing) {
 // in fs_browse.cpp; the roadmap's 500-entry browse target needs a redesign).
 // total_count must report the CAP, not the real directory size, and the call
 // still succeeds.
-TEST_F(FsBrowseTest, ListingIsCappedAt256Entries) {
+TEST_F(FsBrowseTest, ListingIsCappedAt500Entries) {
     std::vector<MockFileEntry> big;
-    for (int i = 0; i < 300; i++) {
+    for (int i = 0; i < 550; i++) {
         char name[32];
         snprintf(name, sizeof(name), "f%03d.wav", i);
         big.push_back(MockFileEntry(name, false, 100 + i));
@@ -341,15 +341,15 @@ TEST_F(FsBrowseTest, ListingIsCappedAt256Entries) {
     FileEntry entries[8];
     size_t total_count = 0;
     size_t entries_written = 0;
-    bool result = ListDir("/", entries, 8, total_count, 256 - 4, entries_written);
+    bool result = ListDir("/", entries, 8, total_count, 500 - 4, entries_written);
 
     EXPECT_TRUE(result);
-    EXPECT_EQ(256u, total_count) << "entries beyond the 256-entry scratch array are dropped";
-    // Only 4 entries remain past start_index 252, and they are the LAST ones
+    EXPECT_EQ(500u, total_count) << "entries beyond the 500-entry bound are dropped";
+    // Only 4 entries remain past start_index 496, and they are the LAST ones
     // the scan admitted (f252..f255).
     ASSERT_EQ(4u, entries_written);
-    EXPECT_STREQ("f252.wav", entries[0].name);
-    EXPECT_STREQ("f255.wav", entries[3].name);
+    EXPECT_STREQ("f496.wav", entries[0].name);
+    EXPECT_STREQ("f499.wav", entries[3].name);
 }
 
 // Test: a name longer than FileEntry::name (48 bytes) is truncated to 47

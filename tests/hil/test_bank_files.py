@@ -43,6 +43,9 @@ def _operation(esp, daisy, label, op, record_property, confirm=False):
     previous = daisy.cmd("BANKSTATS", timeout=60)["request"]
     start = time.monotonic()
     esp.softkey(label)
+    if label == "Open":
+        esp.wait_state(page="Bank_Files")
+        esp.softkey("Open name")
     if confirm:
         esp.wait_state(bankconfirm=op)
         esp.softkey("Confirm")

@@ -13,6 +13,11 @@ versioning and release process.
 
 ### Added
 
+- Expanded correlated directory browsing to 500 entries using protocol 10 and
+  16-bit cursors, with a fixed 20-entry frontend cache. Sample and Instrument
+  browsers gain page navigation; Bank Manager Open lists saved Banks while
+  retaining typed-name opening. Both MCU images must be updated together.
+
 - Added an SRAM-only Daisy SD diagnostic with no audio engine or inter-MCU
   link: repeated bulk and WAV-shaped writes, sync/remount, exact byte readback,
   and retained failure files. It preserves the persistent QSPI firmware.

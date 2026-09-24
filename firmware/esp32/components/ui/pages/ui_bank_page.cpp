@@ -6,6 +6,7 @@
 #include "debug/console_command.h"
 #include "inter_mcu.h"
 #include "ui/current_track.h"
+#include "ui/ui_bank_browser_page.h"
 #include "ui/ui_navigator.h"
 
 #include "wxcf/bank_file.hpp"
@@ -121,6 +122,7 @@ void UIBankPage::onExit() {
         lv_obj_delete(root_);
     root_ = field_ = hint_ = last_ = nullptr;
     pending_id_ = 0;
+    open_browsed_ = false;
     slot_tools_ = false;
     source_slot_ = -1;
     valid_ = false;
@@ -211,6 +213,15 @@ void UIBankPage::service() {
     }
     if (alive_ && static_cast<uint32_t>(lv_tick_get() - requested_at_) >= 300)
         read();
+    if (open_browsed_) {
+        if (!alive_ || static_cast<uint32_t>(lv_tick_get() - open_browsed_at_) >= 1500) {
+            open_browsed_ = false;
+        } else if (valid_) {
+            open_browsed_ = false;
+            if (ready())
+                choose(BANK_OPEN);
+        }
+    }
     render();
 }
 void UIBankPage::render() {
@@ -345,6 +356,17 @@ void UIBankPage::fieldEvent(lv_event_t* event) {
     if (self->ready() && !self->confirm_)
         self->openNameSheet();
 }
+void UIBankPage::browseFiles() {
+    if (!ready())
+        return;
+    UINavigator::instance().push(createBankBrowserPage(
+        [this](const char* name) {
+            std::snprintf(field_text_, sizeof(field_text_), "%s", name);
+            open_browsed_ = true;
+            open_browsed_at_ = lv_tick_get();
+        },
+        field_text_));
+}
 void UIBankPage::openNameSheet() {
     if (sheet_.open())
         return;
@@ -478,7 +500,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIBankPage::getShiftedSoftkeys() {
         return getSoftkeys();
     std::array<Softkey, NUM_SOFTKEYS> keys{};
     keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
-    keys[1] = {"Open", [this] { choose(BANK_OPEN); }, ready(), "Reading Bank"};
+    keys[1] = {"Open", [this] { browseFiles(); }, ready(), "Reading Bank"};
     keys[2] = {"New", [this] { choose(BANK_NEW); }, ready(), "Reading Bank"};
     keys[3] = {"Save copy",
                [this] { choose(BANK_SAVE_COPY); },

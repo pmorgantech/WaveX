@@ -1297,6 +1297,19 @@ Pass requires isolated cause, measured remediation and acceptable foreground
 control service with no new console drops or stream underruns. Keep this open
 until loaded measurements pass; longer HIL deadlines are not remediation.
 
+**2026-09-24 partial attribution bench:** Daisy QSPI binary SHA-256
+`d851032fc090cbe2f0a87c5da1ce7c01af054b5244bbd42e7d70883dcd607f2b`
+(commit `16cc739`); ESP32 was left unchanged and its identity was not read back.
+Three idle empty-Bank creations peaked at 12130, 13329 and 15515 microseconds,
+all attributed to `publish`; UI elapsed times were 349, 614 and 371 ms.
+The complete Bank-file HIL workflow passed (1 test, 36.13 s); its highest
+reported step was 24350 microseconds, also `publish`. The historical 5.107388 s
+stall was not reproduced. Idle counters retained zero underruns and console
+RX drops. Evidence: `logs/bank-attribution-results.log`,
+`logs/bank-attribution-hil.xml`, `logs/bank-attribution-measure.log`.
+Cold-mount versus warm-mount isolation, loaded playback and remediation remain
+open; these timings do not satisfy the foreground service target.
+
 **HV-016k — foreground WXI SDRAM reservation (open):** After the loader document
 placement change, cold-boot the QSPI and SRAM-debug images and record their
 identities and map-file headroom. Load/save a two-oscillator Instrument, store
@@ -1313,7 +1326,9 @@ QSPI map usage is 488072 B AXI SRAM and 62208 B DTCM; the document occupies
 build does not link: the unchanged `297e0b2` baseline also overflows SRAM,
 D2 and DTCM. This change reduces its reported DTCM use from 187924 B to
 167684 B but does not resolve that profile's existing capacity limits.
-No image was flashed and no DWT/listening result is claimed.
+Initial software checks did not flash an image. The later HV-016l QSPI bench
+includes this reservation and Bank store/recall coverage; full Project/reboot,
+SRAM-debug, DWT and listening acceptance remain open.
 
 **2026-09-23 — HIL timeout attribution:** The retained transcript
 `logs/hil-20260923-222537.log` shows Bank New request `3775710901`
@@ -3133,3 +3148,22 @@ user-reported basic functional check on that flashed ESP32 image, not a measured
 latency, clock, reconnect or soak result. Adapter model/VID/PID, exact actions
 and MIDI messages exercised were not supplied; the earlier ELF/BIN identities
 identify the installed frontend. Full 035a–035e acceptance remains open.
+
+### HV-034 follow-up — 500-entry browsing and Bank picker (open)
+
+Design: [correlated directory pages](features/inter-mcu-protocol.md#correlated-directory-pages).
+Use matching protocol 10 images, record both image identities, and prepare
+255-, 256-, 257- and 500-entry directories plus mixed sample/Instrument/Bank
+fixtures. Navigate every page and return to earlier pages using encoder, touch
+and page controls; verify selection, audition and load resolve the displayed
+file, including entries 255, 256, 257 and 499. Change Instrument tag filters;
+check empty lists and directory parents. Open a saved Bank from Bank Files,
+then exercise Open name and Back without selection. Delay/drop replies, change
+directory, disconnect the backend and remove/reinsert media while a page is
+pending. Confirm bounded Retry, rejection of stale replies and no delayed Bank
+open after a failed status read. Repeat during resident playback and record
+console drops, stream underruns and foreground service timing.
+
+Pass: correct identity throughout navigation, no inaccessible final entries,
+no stale mutation, readable controls and recovery without restarting either MCU.
+Host boundary and request-correlation checks do not close panel/audio acceptance.

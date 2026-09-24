@@ -532,9 +532,19 @@ void UISampleBrowser::changeTagFilter(uint8_t tag) {
 }
 std::array<Softkey, NUM_SOFTKEYS> UISampleBrowser::getShiftedSoftkeys() {
     auto keys = getSoftkeys();
-    if (!instruments_ || awaiting_track_)
+    if (awaiting_track_)
         return keys;
     const bool ready = file_browser_ && !wavex_file_browser_loading(file_browser_);
+    keys[1] = {"Previous 20",
+               [this] { wavex_file_browser_move_page(file_browser_, -1); },
+               ready && file_browser_->selected_index > 0,
+               "First page or reading directory"};
+    keys[2] = {"Next 20",
+               [this] { wavex_file_browser_move_page(file_browser_, 1); },
+               ready && file_browser_->selected_index + 1 < file_browser_->entry_count,
+               "Last page or reading directory"};
+    if (!instruments_)
+        return keys;
     keys[3] = {"All tags", [this] { changeTagFilter(0); }, ready, "Reading directory"};
     keys[4] = {"Tag <",
                [this] { changeTagFilter((persistent_state_.tag_filter + 8) % 9); },

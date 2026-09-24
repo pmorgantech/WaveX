@@ -27,7 +27,7 @@ namespace Protocol {
 // 7: sample reserved bytes now carry loop_crossfade_ms (0..20); stereo seam requests.
 // 8: sample edit/seam requests append the playback channel mode.
 // 9: Instrument tag edits/readback and tagged Instrument browse filters.
-static const uint32_t PROTOCOL_VERSION = 9;
+static const uint32_t PROTOCOL_VERSION = 10;
 
 // Wire layout (review M10: a packed `WaveXPacket` struct used to "document"
 // this but placed `crc` at offset 4 while the wire puts it at the packet
@@ -667,8 +667,8 @@ struct FileEntryWire {
 // filter byte is optional; legacy requests list all supported audio files.
 // This directory limit matches the device's browser path/cache storage.
 static constexpr size_t BROWSE_DIRECTORY_PATH_MAX = 96;
-// Current bounded listing, including the parent entry; every index fits on wire.
-static constexpr size_t BROWSE_DIRECTORY_ENTRY_LIMIT = 256;
+// Bounded listing including the parent entry; versioned pages use 16-bit cursors.
+static constexpr size_t BROWSE_DIRECTORY_ENTRY_LIMIT = 500;
 enum class BrowseFilter : uint8_t {
     All = 0,
     Samples = 1,
@@ -680,14 +680,15 @@ enum class BrowseFilter : uint8_t {
     Keys,
     Fx,
     Vocal,
-    Loop
+    Loop,
+    Banks
 };
 inline uint8_t BrowseTagMask(BrowseFilter filter) {
     const auto value = static_cast<uint8_t>(filter);
     return value >= 3 && value <= 10 ? InstrumentTags::Mask(value - 3) : 0;
 }
 inline bool BrowseFilterValid(BrowseFilter filter) {
-    return static_cast<uint8_t>(filter) <= static_cast<uint8_t>(BrowseFilter::Loop);
+    return static_cast<uint8_t>(filter) <= static_cast<uint8_t>(BrowseFilter::Banks);
 }
 inline bool BrowseExtensionEquals(const char* name, const char* suffix) {
     if (!name || !suffix)
@@ -713,6 +714,8 @@ inline bool IsInstrumentFileName(const char* name) {
 inline bool BrowseFileMatches(const char* name, BrowseFilter filter) {
     if (!BrowseFilterValid(filter))
         return false;
+    if (filter == BrowseFilter::Banks)
+        return BrowseExtensionEquals(name, ".wxb");
     return (static_cast<uint8_t>(filter) < 2 && BrowseExtensionEquals(name, ".wav")) ||
            (filter != BrowseFilter::Samples && IsInstrumentFileName(name));
 }
@@ -772,19 +775,22 @@ struct BrowseRespHeader {
 // clients; UI browsing uses only this pair and validates every page identity.
 struct BrowsePageRequest {
     uint32_t request_id = 0;
-    uint8_t version = 1, start_index = 0;
+    uint8_t version = 2;
+    uint16_t start_index = 0;
     BrowseFilter filter = BrowseFilter::All;
     char path[BROWSE_DIRECTORY_PATH_MAX] = {};
 } __attribute__((packed));
 struct BrowsePageHeader {
     uint32_t request_id = 0;
-    uint8_t version = 1, start_index = 0;
+    uint8_t version = 2;
+    uint16_t start_index = 0;
     BrowseFilter filter = BrowseFilter::All;
 } __attribute__((packed));
-static_assert(sizeof(BrowsePageRequest) == 7 + BROWSE_DIRECTORY_PATH_MAX, "browse request size");
-static_assert(sizeof(BrowsePageHeader) == 7, "browse correlation header size");
+static_assert(sizeof(BrowsePageRequest) == 8 + BROWSE_DIRECTORY_PATH_MAX, "browse request size");
+static_assert(sizeof(BrowsePageHeader) == 8, "browse correlation header size");
 inline bool IsValidBrowsePageRequest(const BrowsePageRequest& m) {
-    if (!m.request_id || m.version != 1 || !BrowseFilterValid(m.filter) || !m.path[0])
+    if (!m.request_id || m.version != 2 || m.start_index >= BROWSE_DIRECTORY_ENTRY_LIMIT ||
+        !BrowseFilterValid(m.filter) || !m.path[0])
         return false;
     for (size_t i = 0; i < sizeof(m.path); ++i)
         if (!m.path[i])
@@ -799,8 +805,9 @@ inline bool IsValidBrowsePageResponse(const uint8_t* payload, size_t size) {
     BrowseRespHeader listing;
     memcpy(&page, payload, sizeof(page));
     memcpy(&listing, payload + sizeof(page), sizeof(listing));
-    return page.request_id && page.version == 1 && BrowseFilterValid(page.filter) &&
-           listing.n <= 20 && listing.total_count <= BROWSE_DIRECTORY_ENTRY_LIMIT &&
+    return page.request_id && page.version == 2 && BrowseFilterValid(page.filter) &&
+           page.start_index < BROWSE_DIRECTORY_ENTRY_LIMIT && listing.n <= 20 &&
+           listing.total_count <= BROWSE_DIRECTORY_ENTRY_LIMIT &&
            size == sizeof(page) + sizeof(listing) + listing.n * sizeof(FileEntryWire);
 }
 

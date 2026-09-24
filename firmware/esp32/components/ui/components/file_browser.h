@@ -65,7 +65,7 @@ typedef struct {
     lv_obj_t* breadcrumb_chips;
     lv_obj_t* breadcrumb_counter;
     wavex_file_entry_t* entries;
-    uint32_t entry_count;
+    uint32_t entry_count;   // total navigable entries, not cache allocation size
     bool storage_mounted;   // last state reported by MSG_STORAGE_STATUS
     lv_obj_t* loading_row;  // pagination spinner row, or NULL
     uint32_t selected_index;
@@ -91,7 +91,8 @@ typedef struct {
     uint32_t entries_per_page;  // typically 4
     // UI-domain state; RX publishes whole responses into inbox.
     bool pagination_in_progress;
-    uint32_t loaded_entries;
+    uint32_t loaded_entries;  // entries in the current 20-entry window
+    bool directory_pending;
 
     // UI update flags (for thread-safe deferred updates)
     bool ui_update_pending;         // true if the list must be rebuilt
@@ -114,6 +115,7 @@ bool wavex_file_browser_set_filter(wavex_file_browser_t* browser,
 bool wavex_file_browser_loading(wavex_file_browser_t* browser);
 
 void wavex_file_browser_set_selection(wavex_file_browser_t* browser, uint32_t index);
+void wavex_file_browser_move_page(wavex_file_browser_t* browser, int delta);
 const wavex_file_entry_t* wavex_file_browser_get_selected(wavex_file_browser_t* browser);
 uint32_t wavex_file_browser_get_selected_index(wavex_file_browser_t* browser);
 

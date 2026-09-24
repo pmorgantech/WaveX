@@ -21,6 +21,7 @@
 #include "lvgl.h"
 #include "spi_protocol/protocol.h"
 
+#include <algorithm>
 #include <cstdio>
 // Mark UI content changes so the main UI task triggers a refresh
 #ifndef WAVEX_TEST_BUILD
@@ -316,7 +317,7 @@ static bool parse_browse_response_with_pagination(const uint8_t* data,
                                                   uint8_t* current_page_entries,
                                                   const char* current_path);
 static bool send_browse_request(wavex_file_browser_t* browser,
-                                uint8_t start_index,
+                                uint16_t start_index,
                                 bool retry = false);
 static void update_visual_selection(wavex_file_browser_t* browser);
 static void browse_resp_callback(const uint8_t* data, size_t length, void* user_data);
@@ -397,14 +398,14 @@ wavex_file_browser_t* wavex_file_browser_create(lv_obj_t* parent,
         20;  // Daisy now sends 20 entries per page with flexible packet system
     browser_clear_pagination_in_progress(browser);
     browser->loaded_entries = 0;
+    browser->directory_pending = true;
 
     strncpy(browser->current_path,
             config->root_path ? config->root_path : "/",
             sizeof(browser->current_path) - 1);
     browser->current_path[sizeof(browser->current_path) - 1] = '\0';
 
-    browser->entries =
-        (wavex_file_entry_t*)malloc(config->max_entries * sizeof(wavex_file_entry_t));
+    browser->entries = (wavex_file_entry_t*)calloc(20, sizeof(wavex_file_entry_t));
     if (!browser->entries) {
         ESP_LOGE(TAG, "Failed to allocate entries array");
         delete browser->inbox;
@@ -492,14 +493,6 @@ wavex_file_browser_t* wavex_file_browser_create(lv_obj_t* parent,
         ESP_LOGE(TAG, "Failed to refresh file list");
     }
 
-    for (uint32_t i = 0; i < browser->entry_count; i++) {
-        ESP_LOGI(TAG,
-                 "Entry %d: %s (%s) - %s",
-                 i,
-                 browser->entries[i].name,
-                 browser->entries[i].is_directory ? "DIR" : "FILE",
-                 browser->entries[i].path);
-    }
     return browser;
 }
 
@@ -592,42 +585,46 @@ bool wavex_file_browser_refresh(wavex_file_browser_t* browser) {
 }
 
 void wavex_file_browser_set_selection(wavex_file_browser_t* browser, uint32_t index) {
-    if (!browser || index >= browser->entry_count)
+    if (!browser || index >= browser->entry_count || browser->browse_failed)
         return;
-
     browser->selected_index = index;
-
-    // Update viewport to ensure selected entry is visible
-    uint32_t prev_first_visible = browser->first_visible_index;
-    if (browser->selected_index < browser->first_visible_index) {
-        browser->first_visible_index = browser->selected_index;
-    } else {
-        uint32_t last_visible_index = browser->first_visible_index + browser->visible_count - 1;
-        if (browser->selected_index > last_visible_index) {
-            browser->first_visible_index = browser->selected_index - (browser->visible_count - 1);
-            if (browser->first_visible_index > browser->selected_index) {
-                browser->first_visible_index = 0;
-            }
-        }
-    }
-
-    ESP_LOGD(TAG, "Selected entry %d: %s", index, browser->entries[index].name);
-
-    // Mark the update as pending (selection may be changed from non-LVGL
-    // context): full rebuild if the viewport scrolled, highlight-only if not.
-    if (browser->first_visible_index != prev_first_visible) {
+    const uint32_t page = index / browser->entries_per_page;
+    if (page != browser->current_page) {
+        browser->current_page = page;
+        browser->loaded_entries = 0;
+        browser->first_visible_index = page * browser->entries_per_page;
+        browser_set_pagination_in_progress(browser);
+        if (!send_browse_request(browser, static_cast<uint16_t>(browser->first_visible_index)))
+            browser_clear_pagination_in_progress(browser);
         browser_set_ui_update(browser);
     } else {
-        browser_set_selection_update(browser);
+        const uint32_t before = browser->first_visible_index;
+        if (index < before)
+            browser->first_visible_index = index;
+        else if (index >= before + browser->visible_count)
+            browser->first_visible_index = index + 1 - browser->visible_count;
+        if (before != browser->first_visible_index)
+            browser_set_ui_update(browser);
+        else
+            browser_set_selection_update(browser);
     }
     wavex_ui_mark_content_changed();
 }
 
-const wavex_file_entry_t* wavex_file_browser_get_selected(wavex_file_browser_t* browser) {
-    if (!browser || browser->selected_index >= browser->entry_count)
-        return NULL;
+void wavex_file_browser_move_page(wavex_file_browser_t* browser, int delta) {
+    if (!browser || !browser->entry_count)
+        return;
+    const int64_t index = static_cast<int64_t>(browser->selected_index) +
+                          static_cast<int64_t>(delta) * browser->entries_per_page;
+    wavex_file_browser_set_selection(
+        browser, static_cast<uint32_t>(std::clamp<int64_t>(index, 0, browser->entry_count - 1)));
+    const auto* entry = wavex_file_browser_get_selected(browser);
+    if (entry && browser->file_selected_index_cb)
+        browser->file_selected_index_cb(browser->selected_index, entry, browser->user_data);
+}
 
-    return &browser->entries[browser->selected_index];
+const wavex_file_entry_t* wavex_file_browser_get_selected(wavex_file_browser_t* browser) {
+    return browser ? wavex_file_browser_get_entry(browser, browser->selected_index) : nullptr;
 }
 
 // Called from the UI task only. pagination_in_progress is set from several
@@ -653,92 +650,22 @@ uint32_t wavex_file_browser_get_selected_index(wavex_file_browser_t* browser) {
 }
 
 bool wavex_file_browser_navigate_up_entry(wavex_file_browser_t* browser) {
-    if (!browser || browser->entry_count == 0) {
-        ESP_LOGD(TAG, "navigate_up: Invalid browser or no entries");
+    if (!browser || !browser->entry_count || !browser->selected_index)
         return false;
-    }
-
-    // No wrap-around at the first entry.
-    if (browser->selected_index == 0) {
-        ESP_LOGD(TAG, "navigate_up: Already at first entry (index 0)");
-        return false;
-    }
-
-    uint32_t new_index = browser->selected_index - 1;
-    browser->selected_index = new_index;
-    ESP_LOGD(TAG, "navigate_up: moved from %u to %u", browser->selected_index + 1, new_index);
-
-    bool viewport_moved = false;
-    if (browser->selected_index < browser->first_visible_index) {
-        browser->first_visible_index = browser->selected_index;
-        viewport_moved = true;
-        ESP_LOGD(TAG, "navigate_up: scrolled viewport to %u", browser->first_visible_index);
-    }
-
-    if (browser->file_selected_index_cb && browser->entries) {
-        browser->file_selected_index_cb(browser->selected_index,
-                                        &browser->entries[browser->selected_index],
-                                        browser->user_data);
-    }
-
-    // Full rebuild only when the viewport scrolled; otherwise just move the
-    // highlight.
-    if (viewport_moved) {
-        browser_set_ui_update(browser);
-    } else {
-        browser_set_selection_update(browser);
-    }
-    wavex_ui_mark_content_changed();
-
+    wavex_file_browser_set_selection(browser, browser->selected_index - 1);
+    const auto* entry = wavex_file_browser_get_selected(browser);
+    if (entry && browser->file_selected_index_cb)
+        browser->file_selected_index_cb(browser->selected_index, entry, browser->user_data);
     return true;
 }
 
 bool wavex_file_browser_navigate_down_entry(wavex_file_browser_t* browser) {
-    if (!browser || browser->entry_count == 0) {
-        ESP_LOGD(TAG, "navigate_down: Invalid browser or no entries");
+    if (!browser || !browser->entry_count || browser->selected_index + 1 >= browser->entry_count)
         return false;
-    }
-
-    uint32_t last_index = browser->entry_count - 1;
-
-    // No wrap-around at the last entry.
-    if (browser->selected_index >= last_index) {
-        ESP_LOGD(TAG, "navigate_down: Already at last entry (index %u)", browser->selected_index);
-        return false;
-    }
-
-    uint32_t new_index = browser->selected_index + 1;
-    browser->selected_index = new_index;
-    ESP_LOGD(TAG, "navigate_down: moved from %u to %u", browser->selected_index - 1, new_index);
-
-    bool viewport_moved = false;
-    uint32_t last_visible_index = browser->first_visible_index + browser->visible_count - 1;
-    if (browser->selected_index > last_visible_index) {
-        browser->first_visible_index = browser->selected_index - (browser->visible_count - 1);
-        // Unsigned subtraction above wraps instead of going negative; detect
-        // that by comparing back against selected_index and clamp to 0.
-        if (browser->first_visible_index > browser->selected_index) {
-            browser->first_visible_index = 0;
-        }
-        viewport_moved = true;
-        ESP_LOGD(TAG, "navigate_down: scrolled viewport to %u", browser->first_visible_index);
-    }
-
-    if (browser->file_selected_index_cb && browser->entries) {
-        browser->file_selected_index_cb(browser->selected_index,
-                                        &browser->entries[browser->selected_index],
-                                        browser->user_data);
-    }
-
-    // Full rebuild only when the viewport scrolled; otherwise just move the
-    // highlight.
-    if (viewport_moved) {
-        browser_set_ui_update(browser);
-    } else {
-        browser_set_selection_update(browser);
-    }
-    wavex_ui_mark_content_changed();
-
+    wavex_file_browser_set_selection(browser, browser->selected_index + 1);
+    const auto* entry = wavex_file_browser_get_selected(browser);
+    if (entry && browser->file_selected_index_cb)
+        browser->file_selected_index_cb(browser->selected_index, entry, browser->user_data);
     return true;
 }
 
@@ -788,10 +715,13 @@ uint32_t wavex_file_browser_get_entry_count(wavex_file_browser_t* browser) {
 
 const wavex_file_entry_t* wavex_file_browser_get_entry(wavex_file_browser_t* browser,
                                                        uint32_t index) {
-    if (!browser || index >= browser->entry_count)
-        return NULL;
-
-    return &browser->entries[index];
+    if (!browser || browser->browse_failed || browser_pagination_in_progress(browser) ||
+        index >= browser->entry_count)
+        return nullptr;
+    const uint32_t first = browser->current_page * browser->entries_per_page;
+    if (index < first || index - first >= browser->loaded_entries)
+        return nullptr;
+    return &browser->entries[index - first];
 }
 
 static void file_list_event_cb(lv_event_t* e) {
@@ -815,12 +745,12 @@ static void file_list_event_cb(lv_event_t* e) {
         // scrolled, a tap selected the wrong file (or entered the wrong
         // directory).
         const uint32_t entry_index = (uint32_t)(uintptr_t)lv_obj_get_user_data(btn);
-        if (entry_index == FB_ROW_NOT_AN_ENTRY) {
+        const auto* entry = wavex_file_browser_get_entry(browser, entry_index);
+        if (entry_index == FB_ROW_NOT_AN_ENTRY || !entry) {
             return;  // spinner or placeholder row
         }
 
         if (entry_index < browser->entry_count) {
-            const wavex_file_entry_t* entry = &browser->entries[entry_index];
             if (strcmp(entry->name, "..") == 0) {
                 ESP_LOGI(TAG, "Parent directory entry clicked");
                 wavex_file_browser_navigate_up(browser);
@@ -831,33 +761,29 @@ static void file_list_event_cb(lv_event_t* e) {
         if (entry_index < browser->entry_count) {
             wavex_file_browser_set_selection(browser, entry_index);
 
-            if (browser->entries[entry_index].is_directory) {
+            if (entry->is_directory) {
                 char new_path[256];
                 // Avoid double slashes when constructing directory path
                 if (strcmp(browser->current_path, "/") == 0) {
-                    snprintf(new_path, sizeof(new_path), "/%s", browser->entries[entry_index].name);
+                    snprintf(new_path, sizeof(new_path), "/%s", entry->name);
                 } else {
-                    snprintf(new_path,
-                             sizeof(new_path),
-                             "%s/%s",
-                             browser->current_path,
-                             browser->entries[entry_index].name);
+                    snprintf(
+                        new_path, sizeof(new_path), "%s/%s", browser->current_path, entry->name);
                 }
                 ESP_LOGD(TAG,
                          "Directory navigation: current='%s', name='%s' -> new_path='%s'",
                          browser->current_path,
-                         browser->entries[entry_index].name,
+                         entry->name,
                          new_path);
                 wavex_file_browser_navigate_to(browser, new_path);
             } else {
-                ESP_LOGI(TAG,
-                         "File selected: %s, index=%d",
-                         browser->entries[entry_index].name,
-                         entry_index);
+                ESP_LOGI(TAG, "File selected: %s, index=%d", entry->name, entry_index);
 
                 if (browser->file_selected_index_cb) {
                     browser->file_selected_index_cb(
-                        entry_index, &browser->entries[entry_index], browser->user_data);
+                        entry_index,
+                        wavex_file_browser_get_entry(browser, entry_index),
+                        browser->user_data);
                 } else {
                     ESP_LOGW(TAG, "No callback set for file selection");
                 }
@@ -881,6 +807,7 @@ static bool refresh_file_list(wavex_file_browser_t* browser) {
     browser->current_page = 0;
     browser_set_pagination_in_progress(browser);
     browser->loaded_entries = 0;
+    browser->directory_pending = true;
     browser->entry_count = 0;
 
     // Mark UI update as pending (will clear list when processed in UI task)
@@ -1051,7 +978,7 @@ static void fail_browse(wavex_file_browser_t* browser) {
     browser_set_ui_update(browser);
 }
 
-static bool send_browse_request(wavex_file_browser_t* browser, uint8_t start_index, bool retry) {
+static bool send_browse_request(wavex_file_browser_t* browser, uint16_t start_index, bool retry) {
     static uint32_t next_request_id = 0;  // UI-domain, survives browser recreation.
     if (!browser->config.comm_interface)
         return false;
@@ -1109,183 +1036,43 @@ static void apply_browse_response(const uint8_t* data, size_t length, void* user
 
     ESP_LOGD(TAG, "Received browse response: %d bytes", (int)length);
 
-    // Allocate on heap instead of stack to prevent stack overflow in uart_link task:
-    // each entry is ~152 bytes, so 20 entries = ~3040 bytes - too large for task stack.
-    wavex_file_entry_t* temp_entries = (wavex_file_entry_t*)malloc(20 * sizeof(wavex_file_entry_t));
-    if (!temp_entries) {
-        ESP_LOGE(TAG, "Failed to allocate memory for browse response parsing");
+    uint32_t count = 20, total = 0;
+    uint8_t returned = 0;
+    if (!parse_browse_response_with_pagination(
+            data, length, browser->entries, &count, &total, &returned, browser->current_path) ||
+        (total && page.start_index >= total) ||
+        returned != std::min<uint32_t>(20, total ? total - page.start_index : 0)) {
         fail_browse(browser);
         return;
     }
-
-    uint32_t temp_count = 20;
-    uint32_t total_files = 0;
-    uint8_t current_page_entries = 0;
-
-    bool parse_success = parse_browse_response_with_pagination(data,
-                                                               length,
-                                                               temp_entries,
-                                                               &temp_count,
-                                                               &total_files,
-                                                               &current_page_entries,
-                                                               browser->current_path);
-
-    if (!parse_success) {
-        free(temp_entries);
-        ESP_LOGE(TAG, "Failed to parse browse response");
+    browser->total_files = total;
+    browser->entry_count = std::min(total, browser->config.max_entries);
+    if (page.start_index > browser->entry_count) {
         fail_browse(browser);
-        wavex_ui_mark_content_changed();
         return;
     }
-
-    // An empty listing is authoritative, and it can arrive UNSOLICITED: the
-    // Daisy sends one when the card is ejected or becomes unreadable. The
-    // accumulate path below cannot express it - loaded_entries is only reset
-    // by refresh_file_list(), so an unsolicited response would re-adopt the
-    // stale count and leave the old files on screen, and if current_page were
-    // non-zero it would not even mark a UI update. Handle it directly.
-    if (total_files == 0 && current_page_entries == 0) {
-        free(temp_entries);
-        ESP_LOGD(TAG, "Empty browse response - clearing file list");
-        browser->request_id = 0;
-        browser->total_files = 0;
-        browser->loaded_entries = 0;
-        browser->entry_count = 0;
-        browser->current_page = 0;
-        browser->first_visible_index = 0;
-        browser->selected_index = 0;
-        browser_clear_pagination_in_progress(browser);
-        browser_set_ui_update(browser);
-        wavex_ui_mark_content_changed();
-        return;
-    }
-
-    if (browser->current_page == 0) {
-        browser->total_files = total_files;
-        ESP_LOGD(TAG, "Total files in directory: %d", total_files);
-    }
-
-    // Sort ".." to the top if present (only on first page, and only if not at root).
-    uint32_t start_index = browser->loaded_entries;
-    uint32_t parent_dir_index = 0xFFFFFFFF;
-
-    // First pass: find ".." entry position if on first page and not at root
-    if (browser->current_page == 0 && strcmp(browser->current_path, "/") != 0) {
-        for (uint32_t i = 0; i < current_page_entries; i++) {
-            if (strcmp(temp_entries[i].name, "..") == 0) {
-                parent_dir_index = i;
-                break;
-            }
-        }
-    }
-
-    // Second pass: add entries, putting ".." first if found on first page
-    uint32_t write_index = start_index;
-
-    if (parent_dir_index != 0xFFFFFFFF && browser->current_page == 0 &&
-        strcmp(browser->current_path, "/") != 0 && write_index < browser->config.max_entries) {
-        browser->entries[write_index] = temp_entries[parent_dir_index];
-        browser->loaded_entries++;
-        write_index++;
-    }
-
-    for (uint32_t i = 0; i < current_page_entries && write_index < browser->config.max_entries;
-         i++) {
-        if (parent_dir_index != 0xFFFFFFFF && i == parent_dir_index) {
-            continue;  // Skip ".." if already added at the top
-        }
-        browser->entries[write_index] = temp_entries[i];
-        browser->loaded_entries++;
-        write_index++;
-    }
-
-    ESP_LOGI(TAG,
-             "Loaded page %d: %d entries, total loaded: %d/%d",
-             browser->current_page,
-             current_page_entries,
-             browser->loaded_entries,
-             browser->total_files);
-
-    free(temp_entries);
-
-    bool has_more_pages = (browser->loaded_entries < browser->total_files) &&
-                          (browser->loaded_entries < browser->config.max_entries);
-
-    // Update UI immediately after the first page loads rather than waiting for
-    // pagination to finish, so the list is not blank while later pages stream in.
-    if (browser->current_page == 0) {
-        browser->entry_count = browser->loaded_entries;
-        browser->first_visible_index = 0;
-
-        // Default to first entry, or ".." if it was sorted there above.
-        if (browser->selected_index >= browser->entry_count) {
-            browser->selected_index = 0;
-        }
-
-        ESP_LOGI(TAG, "First page loaded: marking %d entries for UI update", browser->entry_count);
-
-        // Rebuild after applying this complete page in the UI domain.
-        browser_set_ui_update(browser);
-        wavex_ui_mark_content_changed();
-
-        if (browser->dir_changed_cb) {
-            browser->dir_changed_cb(browser->current_path, browser->user_data);
-        }
-    }
-
-    if (has_more_pages) {
-        browser->current_page++;
-        const uint32_t next_start =
-            static_cast<uint32_t>(browser->current_page) * browser->entries_per_page;
-
-        // The wire field is uint8_t, so pagination cannot address past entry
-        // 255. Stop rather than truncate: wrapping would silently re-request
-        // an earlier page and loop over it forever. Keep this guard even when
-        // a caller configures a larger capacity than the supported listing.
-        if (next_start > UINT8_MAX) {
-            ESP_LOGW(TAG,
-                     "Listing exceeds the %d entries the browse protocol can address; "
-                     "showing the first %lu",
-                     UINT8_MAX,
-                     (unsigned long)browser->loaded_entries);
-            browser_clear_pagination_in_progress(browser);
-            browser->entry_count = browser->loaded_entries;
-            browser_set_ui_update(browser);
-            wavex_ui_mark_content_changed();
-            return;
-        }
-        const uint8_t next_start_index = static_cast<uint8_t>(next_start);
-
-        ESP_LOGD(TAG,
-                 "Requesting next page: current_page=%d, entries_per_page=%d, start_index=%d",
-                 browser->current_page,
-                 browser->entries_per_page,
-                 next_start_index);
-        if (!send_browse_request(browser, next_start_index)) {
-            ESP_LOGE(TAG, "Failed to request next page");
-            browser_clear_pagination_in_progress(browser);
-        }
-        return;  // more pages requested; this function runs again when they arrive
+    browser->loaded_entries = std::min<uint32_t>(returned, browser->entry_count - page.start_index);
+    browser_clear_pagination_in_progress(browser);
+    if (!browser->entry_count) {
+        browser->selected_index = browser->first_visible_index = 0;
     } else {
-        browser_clear_pagination_in_progress(browser);
-        browser->entry_count = browser->loaded_entries;
-
-        if (browser->selected_index >= browser->entry_count) {
-            browser->selected_index = 0;
-        }
-
-        ESP_LOGI(TAG, "Pagination complete: loaded %d entries", browser->entry_count);
-
-        // The first-page branch above already applied these for page 0.
-        if (browser->current_page > 0) {
-            browser_set_ui_update(browser);
-            wavex_ui_mark_content_changed();
-        }
-
-        // Appending the final page is not directory navigation. Re-notifying
-        // UISampleBrowser here reset its selected file to ".." after a user
-        // had already selected a first-page sample. The UI rebuild above
-        // preserves selection and updates the listing without that reset.
+        browser->selected_index = std::clamp(
+            browser->selected_index, uint32_t(page.start_index), browser->entry_count - 1);
+        browser->first_visible_index =
+            std::max<uint32_t>(page.start_index,
+                               browser->selected_index >= browser->visible_count
+                                   ? browser->selected_index + 1 - browser->visible_count
+                                   : 0);
+    }
+    browser_set_ui_update(browser);
+    wavex_ui_mark_content_changed();
+    if (browser->directory_pending) {
+        browser->directory_pending = false;
+        if (browser->dir_changed_cb)
+            browser->dir_changed_cb(browser->current_path, browser->user_data);
+    } else if (const auto* entry = wavex_file_browser_get_selected(browser)) {
+        if (browser->file_selected_index_cb)
+            browser->file_selected_index_cb(browser->selected_index, entry, browser->user_data);
     }
 }
 
@@ -1322,7 +1109,7 @@ void wavex_file_browser_process_pending_updates(wavex_file_browser_t* browser) {
             fail_browse(browser);
         } else {
             const auto start =
-                static_cast<uint8_t>(browser->current_page * browser->entries_per_page);
+                static_cast<uint16_t>(browser->current_page * browser->entries_per_page);
             if (!send_browse_request(browser, start, true))
                 fail_browse(browser);
         }
@@ -1386,12 +1173,13 @@ static void update_file_browser_ui(wavex_file_browser_t* browser) {
         }
 
         for (uint32_t i = start_index; i < end_index; i++) {
-            if (!browser->entries[i].name[0]) {
+            const auto* entry = wavex_file_browser_get_entry(browser, i);
+            if (!entry || !entry->name[0]) {
                 ESP_LOGW(TAG, "Skipping empty entry at index %d", i);
                 continue;
             }
 
-            lv_obj_t* btn = lv_list_add_btn(browser->list, NULL, browser->entries[i].name);
+            lv_obj_t* btn = lv_list_add_btn(browser->list, NULL, entry->name);
             if (!btn) {
                 ESP_LOGE(TAG, "Failed to create button for entry %d", i);
                 continue;
@@ -1401,7 +1189,7 @@ static void update_file_browser_ui(wavex_file_browser_t* browser) {
             // fb_style_row() sets the row's full presentation, including the
             // displayed name (".. Parent folder", "name/" for a directory,
             // or the bare file name) - no separate text rewrite needed here.
-            fb_style_row(btn, &browser->entries[i], i == browser->selected_index);
+            fb_style_row(btn, entry, i == browser->selected_index);
 
             // Entry index stored on the button; update_visual_selection() and
             // file_list_event_cb() read it back to map a row to its data.
@@ -1492,11 +1280,15 @@ static void update_visual_selection(wavex_file_browser_t* browser) {
             const uint32_t entry_index = (uint32_t)(uintptr_t)lv_obj_get_user_data(btn);
             if (entry_index == old_index) {
                 const wavex_file_entry_t* entry =
-                    (entry_index < browser->entry_count) ? &browser->entries[entry_index] : nullptr;
+                    (entry_index < browser->entry_count)
+                        ? wavex_file_browser_get_entry(browser, entry_index)
+                        : nullptr;
                 fb_style_row(btn, entry, false);
             } else if (entry_index == new_index) {
                 const wavex_file_entry_t* entry =
-                    (entry_index < browser->entry_count) ? &browser->entries[entry_index] : nullptr;
+                    (entry_index < browser->entry_count)
+                        ? wavex_file_browser_get_entry(browser, entry_index)
+                        : nullptr;
                 fb_style_row(btn, entry, true);
             }
         }

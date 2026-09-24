@@ -421,12 +421,9 @@ read failures at HV-023 before claiming recovery acceptance.
 
 - Reproduce non-frame-aligned WAV data artifacts with a minimal fixture; identify
   the parser/stream fault before changing offsets.
-- Extend bounded directory paging beyond 256 entries for the 500-entry target:
-  widen the shared request/reply cursor and backend enumeration limit together,
-  version the wire contract, retain request correlation and bounded retries, and
-  test 255/256/257/500-entry directories, filtering, cancellation and media loss.
-  Keep frontend storage bounded (a page window rather than an unbounded mirror).
-  This protocol/storage extension is follow-up work; current firmware remains capped.
+- Complete physical validation of 500-entry Sample/Instrument paging and saved
+  Bank selection: boundary navigation, filtering, cancellation and media loss
+  under load (HV-034). Both MCUs require the protocol 10 image pair.
 - Define reference-aware rename/delete/reorder behavior and protocol.
 - **Wavetable source, after 2.5:** follow [oscillator-sources.md](features/oscillator-sources.md).
   Resolve import metadata, cycle/frame limits, interpolation/anti-aliasing,

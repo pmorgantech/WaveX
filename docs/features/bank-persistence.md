@@ -97,9 +97,12 @@ with Project, Instrument, Pattern and card operations.
 
 Project → Shift → Banks opens the Manager. Previous/Next or encoder rotation
 selects one of 128 stable slots. Recall targets the globally selected Track.
-Shift exposes Open, New, Save copy, Clear copy and Slot tools. Preload loads Bank samples. Enter a saved Bank's
-name to open it, or a new destination name to create/store/clear/save a copy.
-The initial UI opens files by name; it has no file-list or slot-grid browser.
+Shift exposes Open, New, Save copy, Clear copy and Slot tools. Preload loads Bank
+samples. Open presents saved `.wxb` files in `/wavex/banks`, with page controls
+and an Open name fallback using the Manager name field. Selection obtains fresh
+Bank status before opening; disconnect or expired readback cancels the choice.
+Enter a new destination name to create/store/clear/save a copy. A slot-grid
+browser remains outside this implementation.
 
 [`BankSession`](../../firmware/daisy/src/storage/bank_session.hpp) owns one active
 index and saved Bank name. This first version uses immutable named files:

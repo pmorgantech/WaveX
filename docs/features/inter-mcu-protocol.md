@@ -471,9 +471,12 @@ live in protocol.h. Directories remain visible, and the Daisy applies filtering
 before counting and pagination. Sample listings contain WAV; Instrument listings
 contain WXI and SFZ, case-insensitively. Empty, unterminated, overlong or malformed
 requests are rejected without accessing a silently shortened path.
-The current listing limit is 256 entries, including the parent entry. Frontend
-capacity and the Daisy index cache share `BROWSE_DIRECTORY_ENTRY_LIMIT`; late
-pages remain selectable and index-based audition resolves the same listing.
+Protocol 10 raises the listing limit to 500 entries, including the parent entry.
+The correlated payload version 2 uses 16-bit start cursors in both directions.
+The frontend retains one 20-entry page; the Daisy index cache retains the bounded
+listing so index-based audition resolves the same entries. The Banks filter
+selects `.wxb` files while retaining directories. Legacy requests retain their
+8-bit cursor and cannot address starts above 255. Both MCUs must be updated.
 Protocol 9 adds the eight Instrument category filters. Metadata scanning keeps
 folders and matching WXI entries from the bounded cache, then paginates the
 compacted snapshot. SFZ and unreadable/malformed WXI are excluded from tagged
@@ -484,7 +487,9 @@ at most three attempts, spaced by a 1.5-second deadline, including failed queue
 admissions. Retries use fresh IDs; late replies cannot satisfy them. Exhaustion
 invalidates the partial listing and offers explicit Retry. Navigation and storage
 loss cancel retry state. This read-only recovery does not replay mutations.
-The 500-entry target requires a wider paging contract and remains open.
+Shifted Previous 20 / Next 20 controls navigate Sample and Instrument listings.
+Bank Manager Open presents saved Banks, with an Open name fallback. A selected
+Bank waits for fresh Manager status; a failed or expired read does not replay it.
 
 ### Keyboard Key Map (as built, 2026-09-11)
 
@@ -779,7 +784,7 @@ fields come from the authoritative callback playhead snapshot.
 ## Correlated directory pages
 
 The frontend browser uses additive `MSG_BROWSE_PAGE_REQ` / `MSG_BROWSE_PAGE_RESP`
-(`BrowsePageRequest` / `BrowsePageHeader`, payload version 1 in `protocol.h`).
+(`BrowsePageRequest` / `BrowsePageHeader`, payload version 2 in `protocol.h`).
 The response prefix echoes a nonzero request ID, payload version, start offset
 and filter, followed by the existing listing header and entries. One page is
 outstanding; every navigation/page request gets a fresh UI-session ID. The UI

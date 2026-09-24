@@ -9,7 +9,7 @@ using namespace WaveX::Protocol;
 TEST(BrowsePageProtocol, RequestAndReplyRoundTripRetainCorrelation) {
     BrowsePageRequest request;
     request.request_id = 0x12345678;
-    request.start_index = 240;
+    request.start_index = 499;
     request.filter = BrowseFilter::Drum;
     std::strcpy(request.path, "/kits");
     std::array<uint8_t, 256> frame{};
@@ -25,7 +25,7 @@ TEST(BrowsePageProtocol, RequestAndReplyRoundTripRetainCorrelation) {
     page.request_id = request.request_id;
     page.start_index = request.start_index;
     page.filter = request.filter;
-    BrowseRespHeader listing(241, 1);
+    BrowseRespHeader listing(500, 1);
     FileEntryWire entry(0, 12345, "kick.wav");
     std::array<uint8_t, sizeof(page) + sizeof(listing) + sizeof(entry)> payload{}, result{};
     std::memcpy(payload.data(), &page, sizeof(page));
@@ -39,7 +39,7 @@ TEST(BrowsePageProtocol, RequestAndReplyRoundTripRetainCorrelation) {
     EXPECT_EQ(payload, result);
     EXPECT_TRUE(IsValidBrowsePageResponse(result.data(), result.size()));
     EXPECT_FALSE(IsValidBrowsePageResponse(result.data(), result.size() - 1));
-    result[4] = 2;
+    result[4] = 1;
     EXPECT_FALSE(IsValidBrowsePageResponse(result.data(), result.size()));
 }
 TEST(BrowsePageProtocol, RejectsInvalidIdentityVersionFilterAndPath) {
@@ -48,12 +48,27 @@ TEST(BrowsePageProtocol, RejectsInvalidIdentityVersionFilterAndPath) {
     EXPECT_FALSE(IsValidBrowsePageRequest(request));
     request.request_id = 1;
     EXPECT_TRUE(IsValidBrowsePageRequest(request));
-    request.version = 2;
-    EXPECT_FALSE(IsValidBrowsePageRequest(request));
     request.version = 1;
+    EXPECT_FALSE(IsValidBrowsePageRequest(request));
+    request.version = 2;
     request.filter = static_cast<BrowseFilter>(255);
     EXPECT_FALSE(IsValidBrowsePageRequest(request));
     request.filter = BrowseFilter::All;
     std::memset(request.path, 'x', sizeof(request.path));
     EXPECT_FALSE(IsValidBrowsePageRequest(request));
+}
+
+TEST(BrowsePageProtocol, AcceptsWideCursorsAndRejectsPastDirectoryBound) {
+    BrowsePageRequest request;
+    request.request_id = 1;
+    std::strcpy(request.path, "/");
+    for (uint16_t index: {255, 256, 257, 499}) {
+        request.start_index = index;
+        EXPECT_TRUE(IsValidBrowsePageRequest(request));
+    }
+    request.start_index = 500;
+    EXPECT_FALSE(IsValidBrowsePageRequest(request));
+    EXPECT_TRUE(BrowseFileMatches("Saved.WXB", BrowseFilter::Banks));
+    EXPECT_FALSE(BrowseFileMatches("Saved.WXI", BrowseFilter::Banks));
+    EXPECT_FALSE(BrowseFileMatches("Saved.WXB", BrowseFilter::Instruments));
 }

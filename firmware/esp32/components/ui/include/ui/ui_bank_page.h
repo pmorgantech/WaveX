@@ -33,6 +33,9 @@ class UIBankPage : public UIPage {
     void slotTools(bool enabled);
     bool canTransfer() const;
     void openNameSheet();
+    void browseFiles();
+    bool open_browsed_ = false;
+    uint32_t open_browsed_at_ = 0;
     lv_obj_t* field_ = nullptr;
     lv_obj_t* hint_ = nullptr;
     lv_obj_t* last_ = nullptr;

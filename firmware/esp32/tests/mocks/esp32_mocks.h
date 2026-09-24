@@ -197,7 +197,7 @@ struct InterMcuCapture {
     int browse_req_calls = 0;
     char browse_req_path[96] = {0};
     WaveX::Protocol::BrowseFilter browse_req_filter = WaveX::Protocol::BrowseFilter::All;
-    uint8_t browse_req_start_index = 0;
+    uint16_t browse_req_start_index = 0;
 
     int play_index_req_calls = 0;
     uint32_t play_index_file_index = 0;

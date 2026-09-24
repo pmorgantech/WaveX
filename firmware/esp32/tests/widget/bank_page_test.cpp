@@ -2,6 +2,7 @@
 
 #include "inter_mcu.h"
 #include "ui/current_track.h"
+#include "ui/ui_bank_browser_page.h"
 #include "ui/ui_bank_page.h"
 #include "ui/ui_navigator.h"
 
@@ -12,6 +13,7 @@
 using namespace WaveX::Protocol;
 namespace wavex_ui {
 void statusStripCreate(lv_obj_t*) {}
+std::function<void(const char*)> bank_browser_selection;
 }  // namespace wavex_ui
 namespace {
 uint16_t pixels[1280 * 720];
@@ -125,6 +127,39 @@ bool inter_mcu_get_bank_status(BankStatusMessage* out) {
     out->request_id = query.request_id;
     out->slot = query.slot;
     return true;
+}
+namespace wavex_ui {
+std::shared_ptr<UIPage> createBankBrowserPage(std::function<void(const char*)> selected,
+                                              const char*) {
+    bank_browser_selection = std::move(selected);
+    return std::make_shared<Root>();
+}
+}  // namespace wavex_ui
+TEST_F(BankPageTest, BrowsedBankWaitsForFreshStatusAndOpensOnce) {
+    Press(1, true);
+    EXPECT_TRUE(mutations.empty());
+    respond = false;
+    wavex_ui::bank_browser_selection("Saved kit");
+    wavex_ui::UINavigator::instance().pop();
+    Advance(3);
+    EXPECT_TRUE(mutations.empty());
+    respond = true;
+    Advance(5);
+    ASSERT_EQ(mutations.size(), 1u);
+    EXPECT_EQ(mutations[0].op, BANK_OPEN);
+    EXPECT_STREQ(mutations[0].name, "Saved kit");
+    Advance(20);
+    EXPECT_EQ(mutations.size(), 1u);
+}
+TEST_F(BankPageTest, BrowsedBankDoesNotReplayAfterReadbackTimeout) {
+    Press(1, true);
+    respond = false;
+    wavex_ui::bank_browser_selection("Saved kit");
+    wavex_ui::UINavigator::instance().pop();
+    Advance(20);
+    respond = true;
+    Advance(10);
+    EXPECT_TRUE(mutations.empty());
 }
 TEST_F(BankPageTest, RecallRequiresConfirmationAndCapturesSelectedTrack) {
     Press(3);

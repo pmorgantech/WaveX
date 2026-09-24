@@ -361,7 +361,7 @@ void ReplyBrowsePage(size_t start_index, uint8_t max_entries) {
     if (s_browse_request_id) {
         BrowsePageHeader page;
         page.request_id = s_browse_request_id;
-        page.start_index = static_cast<uint8_t>(start_index);
+        page.start_index = static_cast<uint16_t>(start_index);
         page.filter = s_directory_filter;
         memcpy(browse_payload, &page, sizeof(page));
         payload_size = sizeof(page);

@@ -46,23 +46,25 @@ bool ListDir(const char* path,
     bool is_root =
         (strcmp(path, "/") == 0 || strlen(path) == 0 || (path[0] == '/' && strlen(path) == 1));
 
-    // Single pass: collect all valid entries first, then paginate.
-    // Static, not stack (review H6): 256 x sizeof(FileEntry) is ~14 KB,
-    // previously carved out of the shared main-loop stack per call.
-    // ListDir is main-loop-only and non-reentrant. Directories with more
-    // than 256 qualifying entries are silently truncated (pre-existing
-    // limit; the roadmap's 500-entry browse target needs a redesign here).
-    static FileEntry all_entries[Protocol::BROWSE_DIRECTORY_ENTRY_LIMIT];
+    // Count up to the shared bound while retaining only the requested window.
+    // No second full-directory array: the caller owns any persistent index.
     size_t all_count = 0;
+    size_t written = 0;
+    auto append = [&](bool is_dir, uint32_t bytes, const char* name) {
+        const size_t index = all_count++;
+        if (index < start_index || written == max_entries)
+            return;
+        auto& entry = out[written++];
+        entry.is_dir = is_dir;
+        entry.size_bytes = bytes;
+        std::strncpy(entry.name, name, sizeof(entry.name) - 1);
+        entry.name[sizeof(entry.name) - 1] = '\0';
+    };
 
     // Manually insert ".." entry at the beginning if not at root
     // FatFS may not always return ".." entries reliably
     if (!is_root && all_count < Protocol::BROWSE_DIRECTORY_ENTRY_LIMIT) {
-        FileEntry& e = all_entries[all_count++];
-        e.is_dir = 1;
-        e.size_bytes = 0u;
-        std::strncpy(e.name, "..", sizeof(e.name) - 1);
-        e.name[sizeof(e.name) - 1] = '\0';
+        append(true, 0, "..");
     }
 
     bool read_error = false;
@@ -97,15 +99,11 @@ bool ListDir(const char* path,
         bool is_dir = (fno.fattrib & AM_DIR) ? true : false;
         if (is_dir || Protocol::BrowseFileMatches(name, filter)) {
             if (all_count < Protocol::BROWSE_DIRECTORY_ENTRY_LIMIT) {  // Prevent buffer overflow
-                FileEntry& e = all_entries[all_count++];
-                e.is_dir = is_dir ? 1 : 0;
-                e.size_bytes = e.is_dir ? 0u : (uint32_t)fno.fsize;
-                std::strncpy(e.name, name, sizeof(e.name) - 1);
-                e.name[sizeof(e.name) - 1] = '\0';
+                append(is_dir, is_dir ? 0u : static_cast<uint32_t>(fno.fsize), name);
             }
         }
 
-        // all_entries is full: further f_readdir() calls would only be
+        // The bounded listing is full: further f_readdir() calls would only be
         // discarded, but each one still does real SD I/O on the main loop
         // (shared with the WAV streaming ring buffer). Stop scanning here
         // instead of walking the rest of a large directory.
@@ -121,21 +119,6 @@ bool ListDir(const char* path,
     }
 
     total_count = all_count;
-
-    // Paginate. Special case: when start_index == 0 and a ".." entry exists,
-    // it must land first regardless of pagination math below.
-    size_t written = 0;
-    bool has_dotdot_at_start =
-        (!is_root && all_count > 0 && strcmp(all_entries[0].name, "..") == 0);
-
-    if (start_index == 0 && has_dotdot_at_start && written < max_entries) {
-        out[written++] = all_entries[0];
-        start_index = 1;  // skip the ".." entry in the loop below
-    }
-
-    for (size_t i = start_index; i < all_count && written < max_entries; i++) {
-        out[written++] = all_entries[i];
-    }
 
     entries_written = written;
     return true;

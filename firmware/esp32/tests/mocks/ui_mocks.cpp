@@ -242,5 +242,7 @@ esp_err_t inter_mcu_send_browse_req(const char* path,
 
 esp_err_t inter_mcu_send_browse_page_req(const WaveX::Protocol::BrowsePageRequest& request) {
     WaveX::Test::GetInterMcuCapture().browse_request_id = request.request_id;
-    return inter_mcu_send_browse_req(request.path, request.start_index, request.filter);
+    const auto result = inter_mcu_send_browse_req(request.path, 0, request.filter);
+    WaveX::Test::GetInterMcuCapture().browse_req_start_index = request.start_index;
+    return result;
 }
