@@ -505,6 +505,87 @@ is healthy under the full application. Next compare full-runtime callback and
 foreground activity while preserving the failing write shape and image layout;
 retain electrical and loaded-recorder acceptance gates.
 
+### Callback/XIP isolation, 2026-09-24
+
+Same card/CID, 22 uF capacitor, 25 MHz/four-bit SD and UI v2. The existing
+QSPI image was subsequently read back and matched the local binary exactly:
+SHA-256 `0a99f7effc49b33cbd3770f3a87c9c307788e51b855e64b58dd670eafe4df854`.
+All full-image probes below use 1 MiB, 512-byte chunks, shift 4, prefix 44,
+pattern 0, recordings directory, gap 0, with no voices or streaming.
+
+- Masking just DMA1 Stream 0/1 interrupts passed five consecutive probes.
+  Re-enabling them in the same session passed one probe, then failed at
+  664576 bytes with first `STA=2`, HAL `6`. Audio DMA hardware remained running.
+  Evidence: `logs/sd-full-audio-{masked,restored}.jsonl`.
+- A fresh trial with SDMMC priority 4 (above audio priority 5) failed the first
+  probe at 395264 bytes. Reset restored normal priorities; this diagnostic is
+  not a proposed production priority change. Evidence: `logs/sd-priority4.jsonl`.
+- SRAM diagnostic, production storage, silent audio plus **250 us synthetic
+  callback occupancy**: **50/50 passed, 120 MiB verified**, 183920 callbacks,
+  maximum body 120028 cycles. This bounded busy loop isolates ISR duration,
+  not engine memory traffic. ELF SHA-256
+  `e798dda753f909eece867025d15dc01ced90723f0f1609bf9847dcfe3dd0e59b`;
+  evidence: `logs/sd-occupancy-250.txt`.
+- In the full image, a byte-checked temporary ITCM patch replaced only the
+  WaveX callback with zero output and a callback counter increment. All DMA
+  interrupts and libDaisy input/output conversions remained active. The probe
+  failed at **143360 bytes**, `STA=2`, HAL `6`. The patch was verified intact,
+  its raw callback counter advanced, and CPU fault status was zero. The public
+  STATE block count stays stale because this patch omits telemetry publication.
+  Evidence: `logs/sd-full-silent-callback-retry.jsonl`,
+  `logs/sd-callback-patch.log`, `logs/sd-check-patch.log`. The initial console
+  attempt while the debugger left the CPU halted was not a storage result.
+- A second temporary patch set libDaisy's user callback pointer to null, on
+  the CPU, after producing silence. This skips its conversion/callback branch
+  but keeps DMA interrupts and the rest of the firmware. **Five probes passed**;
+  the null pointer was verified through SWD. Evidence:
+  `logs/sd-full-null-callback.jsonl`, `logs/sd-backup-qspi.log`.
+
+These controls narrow the reproducer to activity present in libDaisy's
+conversion/callback branch; WaveX DSP/sequencer work is not required. They do
+not prove QSPI XIP is the cause or exclude load-dependent electrical effects.
+Relinking only libDaisy `AudioHandle::Impl::InternalCallback` into ITCM
+preserved the data/BSS sizes and the SD probe/audio-state addresses. With the
+original WaveX callback it still failed at **501248 bytes** (`STA=2`, HAL `6`).
+With the same temporary silence callback, **five probes passed**. This makes
+execution placement a useful lead but does not distinguish bus/cache timing
+from electrical effects. An initial attempt to relocate the whole audio object
+could not boot: Seed initialization calls audio functions before WaveX copies
+ITCM. It produced no SD result and was recovered through the existing bootloader.
+The corrected runtime-only binary SHA-256 is
+`33e62a7388c5618b432cff698499d626a6af4feef729462ece44cd3734cd0833`.
+Evidence: `logs/sd-full-audio-itcm-runtime.jsonl`,
+`logs/sd-full-itcm-silence.jsonl`, `logs/sd-itcm-silent-patch.log`;
+the reproducible relink script and map are `logs/sd-link-audio-itcm.py` and
+`logs/sd-audio-itcm.map`. The original persistent image was restored afterward.
+All temporary callback patches are RAM-only and disappear on reset.
+HV-001j remains open.
+
+Further isolated controls all retained the production SD wrappers, mount and
+probe, silent 48-frame callback and priority 8 SD / priority 5 audio:
+
+| Execution / added activity | Result | Callback count / maximum body cycles | Evidence |
+|---|---|---|---|
+| SRAM, callback reads 256 QSPI words at 32-byte strides over 128 KiB | 50/50, 120 MiB verified | 178125 / 66131 | `logs/sd-isolated-qspi-read.txt` |
+| QSPI XIP, ordinary instruction cache | 50/50, 120 MiB verified | 175512 / 1444 | `logs/sd-isolated-xip.txt` |
+| QSPI XIP, CMSIS instruction-cache invalidation each callback | 50/50, 120 MiB verified | 183969 / 17706 | `logs/sd-isolated-xip-cold.txt` |
+
+ELF SHA-256 values, in table order:
+
+- `fd0adc420de0acebdd038b3549d68034d059ce2866f55b11b65e3735f2f96927`
+- `cc901362036d4f34063a7ed8bf7a2f572a9f5bcb24e6423842c1df0f33ef2f53`
+- `a71193491ef44f7231469b9ef27bcce55ded189734086b9030e5a53577f5b768`
+
+The QSPI read checksum was `4d0f9b97`; its source was the existing application
+region, read-only. The XIP diagnostics were explicitly flashed and reported
+`execution=qspi`; both accepted the software DFU token after completion.
+Instruction-cache stress leaves the data cache and SD cache maintenance
+unchanged. These passes show that XIP, QSPI read traffic and forced instruction
+refills are each insufficient to reproduce the fault in the isolated setup.
+They do not exonerate full-runtime bus/cache interactions or electrical loading.
+The optional AXI-read and SRAM/cold-cache configurations were compile-verified
+only; no hardware result is claimed for them.
+
 **Remaining:** isolate card/socket/wiring integrity and the reproduced wider-bus
 write failure; successful reads alone do not prove write stability. Measure
 sustained WAV streaming and write soak with negotiated clocks. Cancellation,

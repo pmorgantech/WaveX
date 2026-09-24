@@ -1,4 +1,4 @@
-# Run inside the WaveX devcontainer. This image is loaded to SRAM only.
+# Run inside the WaveX devcontainer. SRAM is the default execution location.
 DAISY_DIR := $(abspath ../..)
 BUILD_DIR ?= $(DAISY_DIR)/build-sd-standalone
 ELF := $(BUILD_DIR)/wavex-sd-standalone.elf
@@ -9,17 +9,24 @@ MOUNT ?= OFF
 RECORDINGS ?= OFF
 PROBE ?= OFF
 HARDWARE ?= 0
+CALLBACK_US ?= 0
+CALLBACK_READ ?= 0
+STORAGE ?= sram
+COLD_ICACHE ?= OFF
 
 .PHONY: build load help
 build: ## Build the isolated SD diagnostic
 	CMAKE_C_COMPILER=/usr/bin/arm-none-eabi-gcc CMAKE_CXX_COMPILER=/usr/bin/arm-none-eabi-g++ \
 		cmake -S . -B $(BUILD_DIR) -DCMAKE_BUILD_TYPE=Debug \
+		-DDAISY_STORAGE=$(STORAGE) \
 		-DSD_PRODUCTION_WRAPPERS=$(WRAPPERS) -DSD_PRODUCTION_MOUNT=$(MOUNT) \
 		-DSD_RECORDINGS_DIR=$(RECORDINGS) -DSD_PRODUCTION_PROBE=$(PROBE) \
-		-DSD_HARDWARE_MODE=$(HARDWARE)
+		-DSD_HARDWARE_MODE=$(HARDWARE) -DSD_CALLBACK_US=$(CALLBACK_US) \
+		-DSD_CALLBACK_READ=$(CALLBACK_READ) -DSD_COLD_ICACHE=$(COLD_ICACHE)
 	cmake --build $(BUILD_DIR) -j$(JOBS)
 
 load: build ## Load/run in SRAM through ST-Link; leaves QSPI untouched
+	@test "$(STORAGE)" = sram || { echo "load requires STORAGE=sram; QSPI images require explicit DFU flashing"; exit 1; }
 	@set -eu; \
 	openocd -f interface/stlink.cfg -f target/stm32h7x.cfg \
 		-c "gdb_port $(GDB_PORT)" > $(BUILD_DIR)/openocd.log 2>&1 & \

@@ -141,8 +141,8 @@ subject to the callback checkpoint:
 4. **Recording and arpeggiator acceptance.** Complete codec-input and internal
    master-mix signal/listening, save/reboot/recovery and full-load recording
    checks (HV-030). Isolate the remaining full-application SD write fault
-   (HV-001j): separate full callback/control work and foreground/peripheral
-   activity from QSPI execution and absolute buffer placement. Preserve the
+   (HV-001j): isolate the conversion/callback execution-placement dependency
+   from other runtime activity, bus/cache behavior and absolute buffer placement. Preserve the
    failing write shape and verify electrical behavior under the same load;
    passing isolated/silent-callback probes do not close loaded SD acceptance.
    Complete arpeggiator physical MIDI-clock alignment, generated

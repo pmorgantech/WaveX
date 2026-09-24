@@ -49,11 +49,14 @@ alignas(32) uint8_t buffer[4096 + 64];
 #endif
 char report[384];
 std::atomic<bool> requested{false};
+#if SD_EXECUTE_QSPI
+std::atomic<bool> boot_requested{false};
+#endif
 static_assert(std::atomic<bool>::is_always_lock_free);
 
 // USB/D2 state must be cleared after SystemInit enables D2, before constructors.
 void Prepare() {
-#if SD_HARDWARE_MODE > 0
+#if SD_HARDWARE_MODE > 0 && !SD_EXECUTE_QSPI
     // Direct SWD launch has not run the bootloader's peripheral setup.
     daisy::System::InitBackupSram();
     daisy::boot_info.status = daisy::System::BootInfo::Type::INVALID;
@@ -69,12 +72,41 @@ __attribute__((section(".preinit_array"), used)) void (*const prepare)() = Prepa
 #if SD_HARDWARE_MODE == 2
 std::atomic<uint32_t> audio_blocks{0}, callback_max_cycles{0};
 static_assert(std::atomic<uint32_t>::is_always_lock_free);
+#if SD_CALLBACK_READ > 0
+constexpr uint32_t kReadWords = 32768;  // 128 KiB, beyond the data-cache capacity.
+#if SD_CALLBACK_READ == 1
+alignas(32) volatile uint32_t read_storage[kReadWords];
+#endif
+const volatile uint32_t* read_source = nullptr;
+uint32_t read_offset = 0;  // ISR-owned, one cache line per read.
+std::atomic<uint32_t> read_checksum{0};
+#endif
 void Silence(daisy::AudioHandle::InputBuffer, daisy::AudioHandle::OutputBuffer out, size_t frames) {
     const uint32_t start = DWT->CYCCNT;
+#if SD_COLD_ICACHE
+    // Diagnostic stress only: force instruction refills around SD transfers.
+    // CMSIS supplies the required DSB/ISB sequence; data cache is unchanged.
+    SCB_InvalidateICache();
+#endif
     for (size_t i = 0; i < frames; ++i) {
         out[0][i] = 0.0f;
         out[1][i] = 0.0f;
     }
+#if SD_CALLBACK_READ > 0
+    uint32_t sum = read_checksum.load(std::memory_order_relaxed);
+    for (unsigned i = 0; i < 256; ++i) {
+        sum += read_source[read_offset];
+        read_offset = (read_offset + 8) % kReadWords;
+    }
+    read_checksum.store(sum, std::memory_order_relaxed);
+#endif
+#if SD_CALLBACK_US > 0
+    // Diagnostic-only synthetic ISR occupancy. No storage, heap or peripherals;
+    // capped at half the 1 ms block period. Never used by the production image.
+    while (static_cast<uint32_t>(DWT->CYCCNT - start) < SD_CALLBACK_US * 480u) {
+        __NOP();
+    }
+#endif
     audio_blocks.fetch_add(1, std::memory_order_relaxed);
     const uint32_t elapsed = DWT->CYCCNT - start;
     // Single ISR writer; foreground only reads the maximum.
@@ -85,7 +117,19 @@ void Silence(daisy::AudioHandle::InputBuffer, daisy::AudioHandle::OutputBuffer o
 #endif
 
 void Receive(uint8_t* data, uint32_t* size) {
+#if SD_EXECUTE_QSPI
+    // Same recovery token as the application; serviced between complete suites.
+    static constexpr char token[] = "WAVEX-ENTER-DFU";
+    static size_t matched = 0;  // USB callback owns the parser.
+#endif
     for (uint32_t i = 0; i < *size; ++i) {
+#if SD_EXECUTE_QSPI
+        matched = data[i] == token[matched] ? matched + 1 : (data[i] == token[0] ? 1 : 0);
+        if (matched == sizeof(token) - 1) {
+            matched = 0;
+            boot_requested.store(true, std::memory_order_relaxed);
+        }
+#endif
         if (data[i] == 'r') {
             requested.store(true, std::memory_order_relaxed);
         }
@@ -323,18 +367,27 @@ int main() {
 #endif
     bool finished = false;
     while (true) {
+#if SD_EXECUTE_QSPI
+        if (boot_requested.exchange(false, std::memory_order_relaxed)) {
+            daisy::System::ResetToBootloader(daisy::System::BootloaderMode::DAISY_INFINITE_TIMEOUT);
+        }
+#endif
         if (requested.exchange(false, std::memory_order_relaxed) && !finished) {
             finished = true;  // Fresh reset required after either success or failure.
             Print("SD-STANDALONE v1 cpu=480MHz sd=25MHz width=4 caches=on audio=%s link=off\r\n",
                   SD_HARDWARE_MODE == 2 ? "silence" : "off");
             Print(
                 "CONFIG wrappers=%u production_mount=%u recordings=%u production_probe=%u "
-                "hardware=%u\r\n",
+                "hardware=%u callback_us=%u callback_read=%u cold_icache=%u execution=%s\r\n",
                 unsigned(SD_PRODUCTION_WRAPPERS),
                 unsigned(SD_PRODUCTION_MOUNT),
                 unsigned(SD_RECORDINGS_DIR),
                 unsigned(SD_PRODUCTION_PROBE),
-                unsigned(SD_HARDWARE_MODE));
+                unsigned(SD_HARDWARE_MODE),
+                unsigned(SD_CALLBACK_US),
+                unsigned(SD_CALLBACK_READ),
+                unsigned(SD_COLD_ICACHE),
+                SD_EXECUTE_QSPI ? "qspi" : "sram");
 #if SD_PRODUCTION_MOUNT
             if (!WaveX::Storage::SdSdio::InitAndMount(seed)) {
                 Fail("mount", FR_NOT_READY, 0);
@@ -361,6 +414,18 @@ int main() {
                   static_cast<unsigned long>(hsd1.CID[3]),
                   static_cast<unsigned long>(SDMMC1->CLKCR));
 #if SD_HARDWARE_MODE == 2
+#if SD_CALLBACK_READ == 1
+            read_source = read_storage;
+#elif SD_CALLBACK_READ == 2
+            // Existing WaveX application area, read-only. QSPI is already
+            // memory-mapped by Seed::Init; no programming or erasing occurs.
+            read_source = reinterpret_cast<const volatile uint32_t*>(seed.qspi.GetData(0x40000));
+#endif
+#if SD_CALLBACK_READ > 0
+            Print("READ source=%08lx span=%lu words_per_block=256 stride_bytes=32\r\n",
+                  reinterpret_cast<unsigned long>(read_source),
+                  static_cast<unsigned long>(kReadWords * sizeof(uint32_t)));
+#endif
             seed.SetAudioBlockSize(48);
             seed.SetAudioSampleRate(daisy::SaiHandle::Config::SampleRate::SAI_48KHZ);
             HAL_NVIC_SetPriority(SAI1_IRQn, 5, 0);
@@ -395,6 +460,10 @@ int main() {
             Print("AUDIO blocks=%lu callback_body_max_cycles=%lu\r\n",
                   static_cast<unsigned long>(blocks),
                   static_cast<unsigned long>(callback_max_cycles.load(std::memory_order_relaxed)));
+#if SD_CALLBACK_READ > 0
+            Print("READ checksum=%08lx\r\n",
+                  static_cast<unsigned long>(read_checksum.load(std::memory_order_relaxed)));
+#endif
             if (blocks == 0) {
                 ok = Fail("audio-not-running", FR_INT_ERR, 0);
             }

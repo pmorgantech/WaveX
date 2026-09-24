@@ -8,8 +8,9 @@ starts SysTick, TIM2 and RNG; USB and SDMMC interrupts remain enabled.
 
 The CPU runs at 480 MHz with both caches enabled. SDMMC uses the vendored
 STANDARD speed, four-bit bus and no clock power saving. All filesystem objects
-and test buffers reside in AXI SRAM. The generated linker script rejects QSPI
-sections. Persistent firmware is untouched; reset returns to the QSPI image.
+and test buffers reside in AXI SRAM. The default SRAM linker script rejects QSPI
+sections. With the default `load` target persistent firmware is untouched;
+reset returns to the QSPI image.
 
 From the repository root, inside the devcontainer:
 
@@ -119,5 +120,50 @@ make -C firmware/daisy/diagnostics/sd_standalone load WRAPPERS=ON MOUNT=ON RECOR
   complete libDaisy audio ISR); a case with no advancing callbacks rejects the run.
 
 QSPI initialization in modes 1/2 maps the existing flash; it does not program it.
-All images still execute from SRAM. A silent-callback pass is not evidence that
+These comparisons use the default SRAM execution. A silent-callback pass is not evidence that
 the full loaded WaveX callback meets capacity or SD-soak acceptance.
+
+`HARDWARE=2 CALLBACK_US=250` adds synthetic callback occupancy until the DWT
+counter reaches 250 microseconds from callback entry. This diagnostic-only
+busy loop touches no WaveX engine state. `CALLBACK_US` defaults to zero on each
+Make invocation, accepts integers 0–500, and requires hardware mode 2 when
+nonzero. Compare the reported maximum cycles and completed readbacks with the
+zero-load control. This isolates interrupt duration, not realistic DSP memory
+traffic or electrical loading; it is never linked into production firmware.
+
+`HARDWARE=2 CALLBACK_READ=1` reads internal AXI SRAM; `CALLBACK_READ=2` reads
+the mapped QSPI application area. Each callback reads 256 volatile words at
+32-byte strides, wrapping over 128 KiB, and reports a checksum and maximum
+body cycles. Both modes keep silence output and use fixed, bounded work.
+These are read-traffic comparisons, not execution-placement comparisons.
+The default is zero (no extra reads). No QSPI writes occur in either callback.
+
+`HARDWARE=2 COLD_ICACHE=ON` invalidates the instruction cache through CMSIS
+at each callback entry, forcing instruction refills during storage work.
+The data cache stays enabled and its maintenance is unchanged. Compare SRAM
+and QSPI builds with the same option; this is a stress reproducer, not a
+production cache policy or an assertion that WaveX invalidates its cache.
+
+For an actual execution-placement comparison, `STORAGE=qspi` builds a binary
+for the normal Daisy bootloader. This **replaces the persistent application**
+when explicitly flashed; `load` rejects it. First preserve the normal binary
+and its identity. With the normal application running, inside the container:
+
+```sh
+make -C firmware/daisy/diagnostics/sd_standalone build \
+  BUILD_DIR=/workspaces/WaveX/firmware/daisy/build-sd-xip \
+  STORAGE=qspi HARDWARE=2 WRAPPERS=ON MOUNT=ON RECORDINGS=ON PROBE=ON -j$(nproc)
+make logs-stop
+python3 scripts/daisy_dfu_trigger.py
+dfu-util -d 0483:df11 -s 0x90040000:leave \
+  -D firmware/daisy/build-sd-xip/wavex-sd-standalone.bin
+/usr/bin/python3 scripts/bench_sd_standalone.py > logs/sd-xip.txt
+```
+
+QSPI mode requires `HARDWARE=1` or `2`, preserves bootloader metadata and
+reports `execution=qspi`. Code executes from QSPI, initialized data remains
+in DTCM, and filesystem buffers remain in AXI SRAM; absolute data addresses
+can differ from the SRAM build. After completion, the diagnostic accepts the
+same `scripts/daisy_dfu_trigger.py` token as WaveX. Restore the saved normal
+binary using the [DFU workflow](../../../../docs/flashing.md), then restart
+the loggers. A recovery request during a suite is deferred until it finishes.

@@ -18,6 +18,9 @@ versioning and release process.
   and retained failure files. It preserves the persistent QSPI firmware.
   Selectable comparisons reuse production disk/IRQ wrappers, mount code and
   the SD probe, with separate peripheral-init and silent-callback modes.
+  Synthetic callback occupancy and AXI/QSPI read traffic separate interrupt
+  duration and memory traffic from WaveX engine activity. An explicit QSPI
+  build supports XIP/cache-refill comparisons and software DFU restoration.
 
 - Added the design's shared controls (segmented, toggle, stepper, cycle, hint,
   card and encoder badge helpers) and one name-entry sheet with the WaveX
