@@ -11,15 +11,6 @@ versioning and release process.
 
 ## [Unreleased]
 
-### Changed
-
-- Restyled the ESP32 UI chrome to the WaveX UI v2 design: the Graphite palette
-  (with new Midnight and Stage Light themes), an accent rail beside the page
-  title, tab chips and an optional status pill in the header (Sample, Settings
-  and Diagnostics tabs now live there, returning the 56 px bar to content),
-  softkey roles (primary accent fill, destructive text, ghosted empty slots)
-  and a shared static style set. Panel checks remain open.
-
 ### Added
 
 - Added the design's shared controls (segmented, toggle, stepper, cycle, hint,
@@ -27,10 +18,10 @@ versioning and release process.
   keyboard maps, deferred confirm/cancel and FAT-safe filtering; value tiles
   gained an encoder badge, caps captions and the accent fill.
 
-- Added USB MIDI 1.0 host support for a directly connected adapter on the first
-  cable, plus a saved Settings → MIDI Device/Host port-mode choice applied after
-  restart, connection and save feedback, and MIDI clock output. Hardware
-  acceptance remains open.
+- Added USB MIDI 1.0 host support for a directly connected adapter on the
+  first cable, plus a saved Settings → MIDI Device/Host port-mode choice
+  applied after restart, connection and save feedback, and MIDI clock output.
+  Hardware acceptance remains open.
 
 - Extended filter research with self-oscillation and circuit-nonlinearity
   comparisons, primary ladder-paper findings and a proposed DSP-cost admission
@@ -38,26 +29,29 @@ versioning and release process.
 
 - Added virtual-analog filter design notes grounded in the existing TPT SVF,
   ZDF ladder and measured topology costs, with primary references and an
-  unscheduled, capacity-gated plan for modulation and antialiasing comparisons.
+  unscheduled, capacity-gated plan for modulation and antialiasing
+  comparisons.
 
 - Added revision-checked Instrument Tags editing with Apply/Revert and WXI
-  persistence. Instrument Browser can filter the eight categories using bounded,
-  cooperative metadata reads without loading sample audio; wire protocol and
-  bench/HIL request encoders now use version 9.
+  persistence. Instrument Browser can filter the eight categories using
+  bounded, cooperative metadata reads without loading sample audio; wire
+  protocol and bench/HIL request encoders now use version 9.
 
 - Added Record → Shift → To pad / To keys: wait for the saved take's Done
-  acknowledgment, then choose and explicitly assign a destination in the existing
-  map editor. Failed/stale replies, link loss and navigation cannot assign a take.
+  acknowledgment, then choose and explicitly assign a destination in the
+  existing map editor. Failed/stale replies, link loss and navigation cannot
+  assign a take.
 
-- Extended SD diagnostics with card/silicon identity, payload/directory/cadence
-  comparisons and guarded debug-only aligned-buffer, hardware-flow-control and
-  transfer-spacing experiments. Production defaults remain unchanged; repeated
-  recorder trials retain the unresolved CRC failure and physical isolation gate.
+- Extended SD diagnostics with card/silicon identity,
+  payload/directory/cadence comparisons and guarded debug-only aligned-buffer,
+  hardware-flow-control and transfer-spacing experiments. Production defaults
+  remain unchanged; repeated recorder trials retain the unresolved CRC failure
+  and physical isolation gate.
 
 - Added retained first-failure SD disk/IRQ diagnostics and a debug-only,
-  cooperative scratch-file write/sync/readback probe. The bench runner compares
-  size, transfer chunks, buffer alignment and WAV-like offsets without raw-sector
-  writes or changing production clock negotiation.
+  cooperative scratch-file write/sync/readback probe. The bench runner
+  compares size, transfer chunks, buffer alignment and WAV-like offsets
+  without raw-sector writes or changing production clock negotiation.
 
 - Added Instrument modulation destinations for oscillator mix and LFO 1/2
   rates, with runtime evaluation, touch selection and WXI/protocol round-trip
@@ -85,27 +79,33 @@ versioning and release process.
 
 - Added authoritative received MIDI note, CC and clock counts to diagnostics.
 
-- Instrument modulation now accepts MIDI CC1 (Mod Wheel) and channel pressure from DIN/USB, routed per Track with CC121 reset and coalesced callback snapshots. Both sources are selectable on the Mod tab.
+- Instrument modulation now accepts MIDI CC1 (Mod Wheel) and channel pressure
+  from DIN/USB, routed per Track with CC121 reset and coalesced callback
+  snapshots. Both sources are selectable on the Mod tab.
 
-- Sample-save failure logs now preserve the failing phase, copied bytes, FatFS file errors and original SD peripheral error before cleanup.
+- Sample-save failure logs now preserve the failing phase, copied bytes, FatFS
+  file errors and original SD peripheral error before cleanup.
 
-- Sample Edit CHANNEL selection now applies Recorded, Left, Right or Mono Sum consistently to audition, new resident notes and waveform views, with labelled mono traces and waveform cache invalidation.
+- Sample Edit CHANNEL selection now applies Recorded, Left, Right or Mono Sum
+  consistently to audition, new resident notes and waveform views, with
+  labelled mono traces and waveform cache invalidation.
 
 - Sample Edit stereo-linked zero-crossing Snap and correlated seam checks,
-  plus a 0–20 ms playback loop crossfade shared by resident voices and streamed
-  audition. The overlap shortens the loop period; raw waveforms stay unchanged.
-  Standalone sidecar 1.1 and Project 1.4 persist the setting and read older
-  crossfade-off files. Editing an audition clears old queued PCM before replay.
-  Protocol 7 requires matching firmware on both boards; physical listening
-  and full phase acceptance remain tracked in HV-026.
+  plus a 0–20 ms playback loop crossfade shared by resident voices and
+  streamed audition. The overlap shortens the loop period; raw waveforms stay
+  unchanged. Standalone sidecar 1.1 and Project 1.4 persist the setting and
+  read older crossfade-off files. Editing an audition clears old queued PCM
+  before replay. Protocol 7 requires matching firmware on both boards;
+  physical listening and full phase acceptance remain tracked in HV-026.
 
 - Sample Edit now offers standalone Save and Save As: validated WXCF sidecars
-  retain trim/loop/gain/fades and channel metadata; Save As cooperatively copies
-  the complete WAV to a new name without overwriting sources. Fresh standalone
-  loads, Instrument imports and stream opens restore saved defaults, while
-  Project snapshots retain their own edits. Backup recovery and correlated
-  save status are covered by host tests and short/multi-minute two-board
-  save/recall checks; physical recovery, listening and capacity remain open.
+  retain trim/loop/gain/fades and channel metadata; Save As cooperatively
+  copies the complete WAV to a new name without overwriting sources. Fresh
+  standalone loads, Instrument imports and stream opens restore saved
+  defaults, while Project snapshots retain their own edits. Backup recovery
+  and correlated save status are covered by host tests and short/multi-minute
+  two-board save/recall checks; physical recovery, listening and capacity
+  remain open.
 
 - Added melodic rows with four note lanes, musical tick gates including
   explicit holds, callback-clock step/live capture with Off, step and
@@ -113,9 +113,9 @@ versioning and release process.
   Step Notes UI edits lane note, velocity and gate values, cycles all capture
   modes and gives transient confirmed-step feedback for recording and erase;
   queued pre-rebind presses are excluded from recording, and manual lane
-  replacement invalidates held-capture gate ownership. Pattern 1.1 and
-  Project 1.3 files retain the data while remaining backward-compatible with
-  older files.
+  replacement invalidates held-capture gate ownership. Pattern 1.1 and Project
+  1.3 files retain the data while remaining backward-compatible with older
+  files.
 
 - Added chronological sequencer rendering so a later-frame steal cannot erase
   audio rendered earlier in the callback, plus `--melodic` bench coverage for
@@ -129,8 +129,8 @@ versioning and release process.
   ledger independent of stolen voices, while one-shots retain replacement
   behavior.
 
-- Added `ALLOC` policy readback and a `--mono-keys --midi-bursts` bench mode for
-  exercising held-key fallback and repeated-note identity.
+- Added `ALLOC` policy readback and a `--mono-keys --midi-bursts` bench mode
+  for exercising held-key fallback and repeated-note identity.
 
 - Repeatable isolated-peer restart checks and callback bench scenarios for
   cycling all stereo/Mono mixes, layered notes and foreground MIDI trigger
@@ -140,9 +140,10 @@ versioning and release process.
   counters and a byte-for-byte USB/RTT comparison script; normal builds keep
   USB CDC logging and require no RTT dependency.
 
-- Optional correlated callback-peak profiling reports note queue, live controls,
-  sequencer preparation, voice initialization, modulation and rendering from
-  the same callback. Detailed captures are excluded from the normal timing gate.
+- Optional correlated callback-peak profiling reports note queue, live
+  controls, sequencer preparation, voice initialization, modulation and
+  rendering from the same callback. Detailed captures are excluded from the
+  normal timing gate.
 
 - Sampler and sequencer whole-note admission: all resolved layers enter as one
   group, queue pressure refuses the whole note, and stealing retires all its
@@ -150,8 +151,9 @@ versioning and release process.
   choke groups cannot choke sibling layers, and matching chokes keep priority
   over unrelated held notes at capacity.
 
-- Full 16-pad kit and pad-pattern hardware regression: alternating sample/choke
-  assignments, WXI recall onto another Track, and all-pad Pattern save/load.
+- Full 16-pad kit and pad-pattern hardware regression: alternating
+  sample/choke assignments, WXI recall onto another Track, and all-pad Pattern
+  save/load.
 
 - Host-tested whole-note admission planner for the polyphony roadmap: bounded
   layered/stereo reservations, Track-instance ownership, local note caps and
@@ -159,10 +161,11 @@ versioning and release process.
   The live allocator now uses this planner with Poly / Auto / Any defaults;
   full audio/DWT acceptance remains open.
 
-- Project Save copy captures the selected Bank; Load restores its file identity
-  and slot index with the completed Project transaction. New and Projects with
-  no Bank reference clear the selection. Missing/invalid Banks or failed Track
-  dependencies retain the previous session. Bank sample preload remains explicit.
+- Project Save copy captures the selected Bank; Load restores its file
+  identity and slot index with the completed Project transaction. New and
+  Projects with no Bank reference clear the selection. Missing/invalid Banks
+  or failed Track dependencies retain the previous session. Bank sample
+  preload remains explicit.
 
 - SD-format serial diagnostics retain the formatting and remount FatFs/HAL
   results and identify failed WaveX directory creation.
@@ -174,25 +177,28 @@ versioning and release process.
   remain open in the roadmap.
 
 - Bank Manager → Shift → Slot tools copies or moves an occupied slot into a
-  new named Bank, with explicit source/destination and replacement confirmation.
-  Serialized Instrument extensions are preserved, every save checks free space,
-  and the original Bank, Tracks and Pool remain intact. Host checks cover slot
-  identity, cancellation and failure isolation. The two-board HIL extension is
-  ready but unrun with boards disconnected; physical validation remains HV-016.
+  new named Bank, with explicit source/destination and replacement
+  confirmation. Serialized Instrument extensions are preserved, every save
+  checks free space, and the original Bank, Tracks and Pool remain intact.
+  Host checks cover slot identity, cancellation and failure isolation. The
+  two-board HIL extension is ready but unrun with boards disconnected;
+  physical validation remains HV-016.
 
 - MIDI Program Change recalls active-Bank slots into every enabled matching or
   Omni Track using one staged transaction and target-mask audio fence. Track
-  mix/routing and non-target sounds remain unchanged; failed staging rolls back.
-  Project → Shift exposes Program On/Off. New Tracks enable it; saved Projects
-  retain their value. Busy events are ignored without deferred replay. Parser,
-  wire, routing/rollback and frontend-injected two-board HIL coverage are added;
-  physical DIN/USB and full-load timing remain open in HV-016.
+  mix/routing and non-target sounds remain unchanged; failed staging rolls
+  back. Project → Shift exposes Program On/Off. New Tracks enable it; saved
+  Projects retain their value. Busy events are ignored without deferred
+  replay. Parser, wire, routing/rollback and frontend-injected two-board HIL
+  coverage are added; physical DIN/USB and full-load timing remain open in
+  HV-016.
 
 - Bank Manager Preload loads and pins all active-Bank sample dependencies in
-  one private transaction, preserving Tracks and existing PCM. Failed admission
-  rolls back new samples and pin changes. Host tests cover full slot/zone
-  capacity and failure isolation; sparse two-board HIL confirms cold/shared
-  preload and repeated reuse with a held voice and zero reported underruns.
+  one private transaction, preserving Tracks and existing PCM. Failed
+  admission rolls back new samples and pin changes. Host tests cover full
+  slot/zone capacity and failure isolation; sparse two-board HIL confirms
+  cold/shared preload and repeated reuse with a held voice and zero reported
+  underruns.
 
 - Bank save/recall HIL coverage through the real UI/UART/SD path, including
   shared and newly admitted samples, cancellation and failure preservation.
@@ -203,17 +209,20 @@ versioning and release process.
   explicit Track Store/Clear copies and confirmed recall into the selected
   Track. Recall stages samples before replacement, preserves Track routing/mix
   and other Tracks' shared samples, and rolls back failed admission. New wire,
-  backend and real-LVGL tests cover the workflow; physical acceptance is HV-016.
+  backend and real-LVGL tests cover the workflow; physical acceptance is
+  HV-016.
 
 - Sample Edit → Shift → Select opens a paged resident-sample picker with touch
-  and encoder selection, cancellation and stale/offline selection guards. Track
-  assignment stays unchanged; pending marker edits finish before switching samples.
-  Real-LVGL host checks pass; physical validation is tracked in HV-017.
+  and encoder selection, cancellation and stale/offline selection guards.
+  Track assignment stays unchanged; pending marker edits finish before
+  switching samples. Real-LVGL host checks pass; physical validation is
+  tracked in HV-017.
 
 - Bank SD transaction adapter for empty creation, save copies with stable-slot
-  store/clear, bounded copying of unchanged Instruments, index scans and private
-  Instrument reads. Saves check free space and preserve earlier files on failure.
-  Host-tested and compile-verified; physical SD durability remains open.
+  store/clear, bounded copying of unchanged Instruments, index scans and
+  private Instrument reads. Saves check free space and preserve earlier files
+  on failure. Host-tested and compile-verified; physical SD durability remains
+  open.
 
 - Save/load HIL coverage for complete Projects, Pattern session ownership and
   Instrument LFO range endpoints, with current Mixer/Pattern Slots navigation
@@ -226,11 +235,12 @@ versioning and release process.
   physical quality, rendering and callback checks are tracked in HV-015.
 
 - End-to-end MIDI clock sync: Daisy 24-PPQN output, timestamped DIN/USB input,
-  single-source following, next-Clock Start/Continue and SPP Pattern/Song seek.
-  The sequencer has Internal/MIDI selection, measured tempo and an explicit Stop
-  control. USB batches preserve reception timestamps, and transport output
-  supersedes stale clock backlog. Host/build checks cover the implementation;
-  DAW drift, wire jitter and callback capacity remain open in HV-014.
+  single-source following, next-Clock Start/Continue and SPP Pattern/Song
+  seek. The sequencer has Internal/MIDI selection, measured tempo and an
+  explicit Stop control. USB batches preserve reception timestamps, and
+  transport output supersedes stale clock backlog. Host/build checks cover the
+  implementation; DAW drift, wire jitter and callback capacity remain open in
+  HV-014.
 
 - MIDI clock/transport output queues, DIN UART TX and USB-MIDI event-packet
   serialization, connected to the existing inter-MCU clock-out message.
@@ -248,11 +258,11 @@ versioning and release process.
   in HV-013; the RV112FF waveform and acquisition settling remain unverified.
 
 - Panel LED feedback through a temporary DMA-driven TLC5947 backend, with
-  chip-independent brightness frames and an explicit PCA9956B replacement stub.
-  Softkeys, Shift, root navigation, transport, held pads and sequencer steps
-  drive the LEDs; blanking covers sleep, stale UI state and output failures.
-  Diagnostics provides channel-walk/all-on tests and console LED status.
-  Physical acceptance remains open in HV-012.
+  chip-independent brightness frames and an explicit PCA9956B replacement
+  stub. Softkeys, Shift, root navigation, transport, held pads and sequencer
+  steps drive the LEDs; blanking covers sleep, stale UI state and output
+  failures. Diagnostics provides channel-walk/all-on tests and console LED
+  status. Physical acceptance remains open in HV-012.
 
 - Interrupt-driven TCA8418 keypad processing with polling fallback, bounded
   FIFO draining, retained events under queue pressure and held-key recovery
@@ -263,27 +273,28 @@ versioning and release process.
 - Waveform playback line in Browser, Sample Edit and Record: source positions
   follow the newest matching RAM voice or streamed audition, including rate
   conversion and loop wraps. Zoom clips the line, stale replies expire, and
-  loop-splice views omit it. Consumed audio positions replace read-ahead as the
-  cursor source; unchanged pixels do not redraw the waveform. Physical timing
-  and panel validation remain open in HV-010.
+  loop-splice views omit it. Consumed audio positions replace read-ahead as
+  the cursor source; unchanged pixels do not redraw the waveform. Physical
+  timing and panel validation remain open in HV-010.
 
-- Song arrangement and playback: 16 named Songs reference Project Patterns with
-  repeat counts, insert/remove/reorder controls, Song tempo, selected-section
-  starts and optional looping. Sections switch on the Daisy audio clock;
-  Pattern edits stay read-only until callback release. Project saves retain
-  arrangements. Physical acceptance is tracked in HV-009.
+- Song arrangement and playback: 16 named Songs reference Project Patterns
+  with repeat counts, insert/remove/reorder controls, Song tempo,
+  selected-section starts and optional looping. Sections switch on the Daisy
+  audio clock; Pattern edits stay read-only until callback release. Project
+  saves retain arrangements. Physical acceptance is tracked in HV-009.
 
 - Pattern Launch selects while stopped or queues a sample-offset switch at the
-  next full-loop boundary. Stop/restart cancels; outgoing edits and voice tails
-  survive. Scoped grid epochs reject delayed edits after switching, including
-  returning to the same slot. Callback/panel checks remain open in HV-008.
+  next full-loop boundary. Stop/restart cancels; outgoing edits and voice
+  tails survive. Scoped grid epochs reject delayed edits after switching,
+  including returning to the same slot. Callback/panel checks remain open in
+  HV-008.
 
-- Sequencer Project Patterns now creates, copies, renames and selects 128 stable
-  slots while stopped. Switching preserves outgoing hidden steps/locks and
-  session tempo, sounds and mixer; Project saves retain the collection.
-  Playing/MIDI-armed requests are rejected without stopping playback. Correlated
-  UI readback recovers lost replies without replaying mutations; HV-008 tracks
-  panel, reboot and callback checks.
+- Sequencer Project Patterns now creates, copies, renames and selects 128
+  stable slots while stopped. Switching preserves outgoing hidden steps/locks
+  and session tempo, sounds and mixer; Project saves retain the collection.
+  Playing/MIDI-armed requests are rejected without stopping playback.
+  Correlated UI readback recovers lost replies without replaying mutations;
+  HV-008 tracks panel, reboot and callback checks.
 
 - Project files now provides confirmed Load/New and new-copy Save, backed by
   one foreground session transaction. Saves include quiet Instrument copies,
@@ -302,9 +313,9 @@ versioning and release process.
   admission. Session orchestration and the Project file UI remain open.
 
 - Mixer Track peak bars now use 40 ms peak-hold snapshots with a renewable
-  subscription, three-second backend timeout and stale-display clearing.
-  Meter capture and UI lifecycle are host-tested; DWT/link/soak checks remain
-  open in HV-006.
+  subscription, three-second backend timeout and stale-display clearing. Meter
+  capture and UI lifecycle are host-tested; DWT/link/soak checks remain open
+  in HV-006.
 
 - Added a paged Mixer with eight Track strips plus master, touch faders,
   encoder level/pan adjustment, manual mute and shared Sequencer Solo.
@@ -321,41 +332,44 @@ versioning and release process.
   integration; it does not yet expose Project save/load on the device.
 
 - Added a hardware-validation checklist with stable case IDs, setup, pass
-  criteria and result records, seeded with storage and remaining stereo/Phase 2
-  checks. Project instructions now require an entry as each physical gate is
+  criteria and result records, seeded with storage and remaining stereo/Phase
+  2 checks. Project instructions now require an entry as each physical gate is
   reached; SD formatting remains deferred for a later user bench session.
 
 - Settings > Storage now offers a confirmed SD-card format flow that warns
-  **ALL CARD DATA WILL BE LOST**, stops playback, formats FAT/FAT32 and creates
-  the WaveX directory layout. Confirmation expires and is invalidated by card
-  changes; status polling never retries a format. Automatic formatting on mount
-  failure has been removed. Host/compile verified; destructive card tests remain
-  a separate bench step.
+  **ALL CARD DATA WILL BE LOST**, stops playback, formats FAT/FAT32 and
+  creates the WaveX directory layout. Confirmation expires and is invalidated
+  by card changes; status polling never retries a format. Automatic formatting
+  on mount failure has been removed. Host/compile verified; destructive card
+  tests remain a separate bench step.
 - Instrument, Pattern and CV calibration saves check available card space
-  before creating or truncating files, including cluster rounding and directory
-  headroom. Full-card and free-space-query failures preserve existing files;
-  Instrument and Pattern pages report insufficient space explicitly.
+  before creating or truncating files, including cluster rounding and
+  directory headroom. Full-card and free-space-query failures preserve
+  existing files; Instrument and Pattern pages report insufficient space
+  explicitly.
 
 - Added manufacturer datasheets and RT1170 module/processor references under
-  `hardware/datasheets/`, with source/revision indexing in `hardware/docs/index.md`
-  and SHA-256 checksums for the downloaded PDFs.
+  `hardware/datasheets/`, with source/revision indexing in
+  `hardware/docs/index.md` and SHA-256 checksums for the downloaded PDFs.
 
-- Added `hardware/Makefile` targets for ERC/DRC checks, Gerber and drill exports,
-  and schematic PDF documentation, with generated outputs under `hardware/build/`.
+- Added `hardware/Makefile` targets for ERC/DRC checks, Gerber and drill
+  exports, and schematic PDF documentation, with generated outputs under
+  `hardware/build/`.
 
 - Added hardware agent instructions and a project KiCad skill covering native
-  editing, CLI/IPC tooling, local Python automation, layout checks, and fabrication
-  handoff, with a separate electrical-review reference for circuit and component
-  decisions.
+  editing, CLI/IPC tooling, local Python automation, layout checks, and
+  fabrication handoff, with a separate electrical-review reference for circuit
+  and component decisions.
 
-- Added stereo/Mono hardware-verification harnesses: `tests/hil/test_stereo_channels.py`
-  covers mixed 0–4 stereo capacity, held Mono next-note/undo, Project mixing,
-  WXI Mono persistence, and Solo/manual mute. `scripts/bench_stereo_channels.py`
-  provides a reusable default-eight-channel profiler with two oscillators,
-  modulation, locks, streaming, and periodic pattern save/load. HIL menu labels
-  now use Project in place of Performance. All 10 stereo/Project cases plus the
-  existing Project MIDI-routing case passed together (11/11) on both boards in
-  75.17 seconds, including WXI Mono recall and incoming stereo stealing the two
+- Added stereo/Mono hardware-verification harnesses:
+  `tests/hil/test_stereo_channels.py` covers mixed 0–4 stereo capacity, held
+  Mono next-note/undo, Project mixing, WXI Mono persistence, and Solo/manual
+  mute. `scripts/bench_stereo_channels.py` provides a reusable
+  default-eight-channel profiler with two oscillators, modulation, locks,
+  streaming, and periodic pattern save/load. HIL menu labels now use Project
+  in place of Performance. All 10 stereo/Project cases plus the existing
+  Project MIDI-routing case passed together (11/11) on both boards in 75.17
+  seconds, including WXI Mono recall and incoming stereo stealing the two
   oldest Mono voices. Three 605-second DWT capacity captures each had zero
   underruns/drops and 10 pattern save/load cycles; details are in the
   [callback performance log](docs/callback-performance-log.md).
@@ -366,12 +380,13 @@ versioning and release process.
   files default to stereo preservation. `WAVEX_AUDIO_CHANNEL_BUDGET` sets the
   shared render-lane limit (default eight); stereo notes cost two channels and
   mono notes one, including release tails. Mixed-cost stealing stays bounded.
-- Project replaces the Performance main-menu label and exposes Track assignment,
-  MIDI input, level, pan/balance and mute with authoritative readback. Instrument
-  trim remains independent. Solo uses a separate mask so Unsolo preserves
-  manual mutes, including edits made while soloed. Scene, Project file integration, EQ/FX and drift
-  retain their roadmap stages. Stereo/UI changes are host/compile verified;
-  target timing, panel, listening and soak verification remain open.
+- Project replaces the Performance main-menu label and exposes Track
+  assignment, MIDI input, level, pan/balance and mute with authoritative
+  readback. Instrument trim remains independent. Solo uses a separate mask so
+  Unsolo preserves manual mutes, including edits made while soloed. Scene,
+  Project file integration, EQ/FX and drift retain their roadmap stages.
+  Stereo/UI changes are host/compile verified; target timing, panel, listening
+  and soak verification remain open.
 
 - Documented the Project/menu ownership model, proposed Scene workflow and
   Track/Instrument mixing rules; roadmapped configurable stereo/Mono channel
@@ -385,24 +400,23 @@ versioning and release process.
   sound opens its editor. Track selection and the logical panel jump remain
   shared with the other pages. Scene recall remains future work.
 
-- Sequencer page Solo: Shift ▸ Solo mutes every other Track through one
-  mixer mute-mask message (5 ms ramps, no intermediate states), Unsolo or
-  Solo on another row moves it. The soloed Track's button turns green with
-  a green outline around its steps, every other row dims to half (as
-  row-muted rows now do), and the label shows `/ SOLO`. The mask is re-sent
-  whenever the link comes up so a reboot cannot desynchronise it. It takes
-  the former Step off softkey slot, which only duplicated tapping a step.
-  Console `seqsolo` / `SOLO <n>`; a HIL case checks the mask through the
-  output meters.
-- `scripts/bench_filter_listen.py`: the ladder listening test - Tracks 1-3
-  on one looped Minimoog saw with identical filter settings except MODEL
-  (Ladder, Ladder 2x, ZDF), the same bass line with cutoff locks on
-  alternate steps and a short filter envelope, playback left running for
-  Solo-driven A/B. `--svf` adds the SVF on Track 4.
+- Sequencer page Solo: Shift ▸ Solo mutes every other Track through one mixer
+  mute-mask message (5 ms ramps, no intermediate states), Unsolo or Solo on
+  another row moves it. The soloed Track's button turns green with a green
+  outline around its steps, every other row dims to half (as row-muted rows
+  now do), and the label shows `/ SOLO`. The mask is re-sent whenever the link
+  comes up so a reboot cannot desynchronise it. It takes the former Step off
+  softkey slot, which only duplicated tapping a step. Console `seqsolo` /
+  `SOLO <n>`; a HIL case checks the mask through the output meters.
+- `scripts/bench_filter_listen.py`: the ladder listening test - Tracks 1-3 on
+  one looped Minimoog saw with identical filter settings except MODEL (Ladder,
+  Ladder 2x, ZDF), the same bass line with cutoff locks on alternate steps and
+  a short filter envelope, playback left running for Solo-driven A/B. `--svf`
+  adds the SVF on Track 4.
 
-- Historical same-day filter comparison: `Ladder 2x` and `ZDF` were added
-  for listening and measurement, then withdrawn after the A/B. Their wire
-  values are retired and are not reused; the supported ladder is now ZDF.
+- Historical same-day filter comparison: `Ladder 2x` and `ZDF` were added for
+  listening and measurement, then withdrawn after the A/B. Their wire values
+  are retired and are not reused; the supported ladder is now ZDF.
 
 - Independent GT911 touch pointers for up to five contacts, preserving finger
   identity when contacts reorder or lift. Separate parameters and pads can be
@@ -410,43 +424,42 @@ versioning and release process.
   while retaining tap-to-latch behavior. Physical panel verification remains
   open in the roadmap.
 
-- Two more filter topologies for the ladder A/B: `Ladder 2x` (the
-  Huovilainen port at 2x oversampling) and `ZDF` (the zero-delay-feedback
-  ladder), selectable per Instrument on the MODEL tile alongside SVF and
-  Ladder, carried as wire values 2 and 3 and in WXI. `bench_filter_topology.py`
-  takes `--topology ladder2x|zdf`. These two are a comparison set and may be
+- Two more filter topologies for the ladder A/B: `Ladder 2x` (the Huovilainen
+  port at 2x oversampling) and `ZDF` (the zero-delay-feedback ladder),
+  selectable per Instrument on the MODEL tile alongside SVF and Ladder,
+  carried as wire values 2 and 3 and in WXI. `bench_filter_topology.py` takes
+  `--topology ladder2x|zdf`. These two are a comparison set and may be
   withdrawn once heard and measured.
 
 - `ladder_zdf.hpp`: a first-party zero-delay-feedback Moog ladder
   (Zavalishin's TPT ladder with the Valimaki/Huovilainen response mixing),
-  exact tuning with no oversampling, one saturation per sample, resonance
-  to 1.25 for bounded self-oscillation; about the cost of the 24 dB SVF.
-  Its drive follows the Huovilainen port's law (gain into the clip, no
-  make-up) so the ladders sit at the same level for the same setting.
-  Host tests pin tuning, resonance peak, self-oscillation frequency, the six
-  responses, and agreement with the Huovilainen port's linear response.
-- `fast_tan.hpp`: tan(pi f) for filter retunes via the stmlib (MIT)
-  polynomial below 12 kHz, the real tan above, error-bound tested. The
-  WaveX SVF's retune uses it, so cutoff modulation no longer calls the
-  library tan per voice per block.
+  exact tuning with no oversampling, one saturation per sample, resonance to
+  1.25 for bounded self-oscillation; about the cost of the 24 dB SVF. Its
+  drive follows the Huovilainen port's law (gain into the clip, no make-up) so
+  the ladders sit at the same level for the same setting. Host tests pin
+  tuning, resonance peak, self-oscillation frequency, the six responses, and
+  agreement with the Huovilainen port's linear response.
+- `fast_tan.hpp`: tan(pi f) for filter retunes via the stmlib (MIT) polynomial
+  below 12 kHz, the real tan above, error-bound tested. The WaveX SVF's retune
+  uses it, so cutoff modulation no longer calls the library tan per voice per
+  block.
 
 - `ladder_huovilainen.hpp`: a first-party, MIT-attributed port of the
-  DaisySP/Teensy Huovilainen ladder templated on its oversampling factor,
-  with a real state `Reset()`. The 4x instantiation is pinned bit-for-bit
-  against the vendored `daisysp::LadderFilter` on the host and is what the
-  `Ladder` topology now runs; the 2x instantiation is the same model at
-  about half the cost, for the coming A/B. DaisySP is no longer linked into
-  the firmware.
+  DaisySP/Teensy Huovilainen ladder templated on its oversampling factor, with
+  a real state `Reset()`. The 4x instantiation is pinned bit-for-bit against
+  the vendored `daisysp::LadderFilter` on the host and is what the `Ladder`
+  topology now runs; the 2x instantiation is the same model at about half the
+  cost, for the coming A/B. DaisySP is no longer linked into the firmware.
 
-- The Instrument Filter tab gained SLOPE (12/24 dB) and DRIVE (0-100%)
-  tiles beside MODEL, completing the Instrument-owned filter; both preview
-  on held notes, follow Apply/Revert and save with the preset. Console:
-  `filterslope` / `filterdrive` in the page state, `SLOPE` / `DRIVE` on the
-  Filter tab. The topology HIL case now covers them through WXI reload.
+- The Instrument Filter tab gained SLOPE (12/24 dB) and DRIVE (0-100%) tiles
+  beside MODEL, completing the Instrument-owned filter; both preview on held
+  notes, follow Apply/Revert and save with the preset. Console: `filterslope`
+  / `filterdrive` in the page state, `SLOPE` / `DRIVE` on the Filter tab. The
+  topology HIL case now covers them through WXI reload.
 
-- The Daisy engine applies each Instrument's own filter slope and drive to
-  its voices, on held notes and the next note alike, restored by Revert and
-  loaded from WXI. The console `EDIT` readback adds `slope` and `drive`.
+- The Daisy engine applies each Instrument's own filter slope and drive to its
+  voices, on held notes and the next note alike, restored by Revert and loaded
+  from WXI. The console `EDIT` readback adds `slope` and `drive`.
 
 - The Instrument filter's slope (12/24 dB) and drive are Instrument
   parameters: carried by `INST_EDIT_FILTER_SETTINGS` and its sync (edit
@@ -456,24 +469,24 @@ versioning and release process.
 
 - Added `scripts/bench_filter_topology.py`, a repeatable eight-voice filter
   workload (looped kick per Track, chosen topology, slow triangle voice LFO
-  and long Env 2/3 into cutoff and resonance, cutoff updates) for A/B
-  captures on the profiling image. First result: SVF 30% versus ladder 70%
-  peak on the same workload; recorded in the callback performance log.
+  and long Env 2/3 into cutoff and resonance, cutoff updates) for A/B captures
+  on the profiling image. First result: SVF 30% versus ladder 70% peak on the
+  same workload; recorded in the callback performance log.
 
 - The Instrument Filter tab gained a fourth control, MODEL, selecting the
   filter that renders the mode: SVF or Ladder. It previews on held notes,
-  coalesces with cutoff/resonance/type into one edit, and follows
-  Apply/Revert and WXI save like the other sound controls. Debug console:
-  `filtertopology` in the page state and `MODEL <0|1>` on the Filter tab.
+  coalesces with cutoff/resonance/type into one edit, and follows Apply/Revert
+  and WXI save like the other sound controls. Debug console: `filtertopology`
+  in the page state and `MODEL <0|1>` on the Filter tab.
 
 - Instruments now select which filter renders their mode: the WaveX
   state-variable filter or the DaisySP four-pole Huovilainen ladder
   (`daisysp::LadderFilter`, MIT). The topology is Instrument-owned like the
-  mode, reaches held voices through the live handoff and the next note
-  through the trigger path, persists in WXI and is restored by Revert. The
-  ladder renders LP/HP/BP at the bench slope and Notch as input minus its
-  12 dB band-pass tap. Its eight-voice callback cost is unmeasured and is
-  recorded as an open hardware gate.
+  mode, reaches held voices through the live handoff and the next note through
+  the trigger path, persists in WXI and is restored by Revert. The ladder
+  renders LP/HP/BP at the bench slope and Notch as input minus its 12 dB
+  band-pass tap. Its eight-voice callback cost is unmeasured and is recorded
+  as an open hardware gate.
 
 - Added the Instrument filter topology to the wire contract and the `.wxi`
   file: `INST_EDIT_FILTER_SETTINGS` and its sync now carry which filter
@@ -488,43 +501,46 @@ versioning and release process.
 
 - Added a shared experimental UART baud preset with matched-board overrides,
   UART-local Daisy prescaler selection, startup baud readback validation and
-  profiling-only link-health counters.
-  The default remains the existing UART rate; limited 4 and 5 Mbaud control,
-  audio-load and two-board integration results are recorded in the UART notes.
+  profiling-only link-health counters. The default remains the existing UART
+  rate; limited 4 and 5 Mbaud control, audio-load and two-board integration
+  results are recorded in the UART notes.
 
-- Documented the proposed hybrid link: UART controls, confirmations and health;
-  SPI waveform/meters with bounded ownership, diagnostic interval handling and
-  session/recovery acceptance gates. Hybrid firmware is not yet implemented.
+- Documented the proposed hybrid link: UART controls, confirmations and
+  health; SPI waveform/meters with bounded ownership, diagnostic interval
+  handling and session/recovery acceptance gates. Hybrid firmware is not yet
+  implemented.
 
 - Added an opt-in, shared macro UART/SPI transport selector for matched MCU
   builds. SPI uses the existing exact-length codec and a bounded deferred RX
   queue so foreground TX pumping cannot recursively dispatch commands. UART
-  remains the default; experimental SPI requires the documented bench gates.
-  A separate hardware macro selects the SPI speed, verifies the resulting
-  clock at startup, and replaces unused misleading clock constants. Optional
-  ESP-clock Instrument control timestamps support acknowledged-latency comparisons.
-  Experimental fast scheduling removes the launch interval and dispatches a
-  received command before preparing its response frame; its macro restores
-  the original cadence for A/B tests. The clock presets also support PLL1Q/4
-  and an intermediate HSI64/2 rate without retuning shared PLLs.
+  remains the default; experimental SPI requires the documented bench gates. A
+  separate hardware macro selects the SPI speed, verifies the resulting clock
+  at startup, and replaces unused misleading clock constants. Optional
+  ESP-clock Instrument control timestamps support acknowledged-latency
+  comparisons. Experimental fast scheduling removes the launch interval and
+  dispatches a received command before preparing its response frame; its macro
+  restores the original cadence for A/B tests. The clock presets also support
+  PLL1Q/4 and an intermediate HSI64/2 rate without retuning shared PLLs.
   Electrical comparison macros select matched SPI clock modes and ESP MISO
   drive capability, with optional bounded TX/rejected-RX prefix diagnostics.
 
-- Added OSC1_PITCH and OSC2_PITCH as Instrument matrix destinations. Full-depth
-  source 1 spans ±2 semitones and composes with common pitch, tuning and pitch
-  locks through the existing preview, Apply/Revert and WXI path.
+- Added OSC1_PITCH and OSC2_PITCH as Instrument matrix destinations.
+  Full-depth source 1 spans ±2 semitones and composes with common pitch,
+  tuning and pitch locks through the existing preview, Apply/Revert and WXI
+  path.
 
 - Added the Instrument matrix's resonance destination (id 5), using the
   existing revisioned snapshot, automatic preview, Apply/Revert and WXI save
-  path. Signed normalized routes sum before clamping and compose with the
-  base resonance; oscillator mix/pitch and LFO-rate destinations remain open.
+  path. Signed normalized routes sum before clamping and compose with the base
+  resonance; oscillator mix/pitch and LFO-rate destinations remain open.
 
 - Added four Instrument-owned filter modes (low-pass, high-pass, band-pass and
   notch) to the Filter editor and typed filter-settings transport. Mode,
   cutoff and resonance share the existing preview, Apply/Revert and WXI save
   path; the existing global bench slope and drive controls remain intact. The
-  normal host suites and filter-mode preview/Apply/Revert/WXI HIL coverage pass;
-  a fresh callback capacity gate for the mode implementation remains pending.
+  normal host suites and filter-mode preview/Apply/Revert/WXI HIL coverage
+  pass; a fresh callback capacity gate for the mode implementation remains
+  pending.
 
 - Added held-note live updates for Instrument gain/pan, oscillator level/mix/
   tuning/key tracking, Env 2/3 and both LFO settings. The prepared handoff
@@ -552,8 +568,9 @@ versioning and release process.
   for filter cutoff/resonance and Instrument trim gain/pan. Successful WXI
   saves commit the audible working values while failed saves retain the undo
   point; replacing an Instrument clears it. Supported held-note controls are
-  covered by the later held-note milestone entry. The earlier LFO REVIEW was superseded by a
-  clean 68.0921% STAY repeat; the one-hour phase gate remains open.
+  covered by the later held-note milestone entry. The earlier LFO REVIEW was
+  superseded by a clean 68.0921% STAY repeat; the one-hour phase gate remains
+  open.
 
 - Added backend runtime support for two per-voice LFOs with revisioned typed
   GET/SET snapshots, Q32 frame/beat timing, Hz and tempo-division rates,
@@ -565,53 +582,55 @@ versioning and release process.
 
 - Added runtime Env 3, saved Env 2/Env 3 Instrument mapping, append-only Env 1
   and Env 3 modulation sources, and revisioned envelope/matrix edit and
-  readback messages with retained outcomes. Auxiliary envelope trigger offsets,
-  release and choke behavior are covered by host and HIL tests. Touch controls
-  now provide revisioned Env and matrix drafts with Apply/Revert and WXI
-  retention; additional LFOs/destinations and filter work remain open.
+  readback messages with retained outcomes. Auxiliary envelope trigger
+  offsets, release and choke behavior are covered by host and HIL tests. Touch
+  controls now provide revisioned Env and matrix drafts with Apply/Revert and
+  WXI retention; additional LFOs/destinations and filter work remain open.
 
 - Added selected-oscillator Key Map editing for 32 keyboard zones, including
-  source-aware readback, assignment into empty Sample maps, shared revision and
-  voice-stop checks, cross-map sample retention, and navigation from the Osc
-  editor. Pad Map remains on Oscillator 1.
+  source-aware readback, assignment into empty Sample maps, shared revision
+  and voice-stop checks, cross-map sample retention, and navigation from the
+  Osc editor. Pad Map remains on Oscillator 1.
 
-- Added an Instrument > Oscillator editor with authoritative backend snapshots,
-  draft/apply/revert controls, source selection, level/mix/tuning/key-tracking
-  edits, copy-into-empty-map, stale-revision handling, retained outcomes and
-  WXI save retention. Additional oscillator-map editing, touch modulators and
-  envelope/LFO controls remain open.
+- Added an Instrument > Oscillator editor with authoritative backend
+  snapshots, draft/apply/revert controls, source selection,
+  level/mix/tuning/key-tracking edits, copy-into-empty-map, stale-revision
+  handling, retained outcomes and WXI save retention. Additional
+  oscillator-map editing, touch modulators and envelope/LFO controls remain
+  open.
 
 - Added oscillator copy, stale-edit and WXI-recall HIL coverage for the paired
   source renderer and its shared filter/amp behavior.
 
 - Added dual-source voice rendering for independently resolved Sample
   oscillator maps paired within the existing four-layer cap and mixed through
-  the shared mono filter/amp path. Oscillator level, mix, tuning, key tracking,
-  pitch/start locks, transport readback, empty-map copy, and WXI retention are
-  covered; touch oscillator controls and additional modulators remain open.
+  the shared mono filter/amp path. Oscillator level, mix, tuning, key
+  tracking, pitch/start locks, transport readback, empty-map copy, and WXI
+  retention are covered; touch oscillator controls and additional modulators
+  remain open.
 
 - Added the Instrument storage and ownership foundation: WXI mapping now
   round-trips two oscillator maps, three envelopes, two LFO settings, filter
   tracking, tuning, mix, tags, output/poly settings, and modulation fields;
-  sample paths are deduplicated across maps and retained until both maps release
-  them. The active renderer and editor still use Oscillator 1.
+  sample paths are deduplicated across maps and retained until both maps
+  release them. The active renderer and editor still use Oscillator 1.
 
 - Added the host-tested WXCF Bank container and bounded resident index for 128
   stable WXI slots, including dual-oscillator Instrument documents, metadata,
   duplicate/truncation checks, and slot-bounded recall validation. SD working
-  copies, Bank UI, Track replacement, preload, and Program Change recall remain
-  to be connected.
+  copies, Bank UI, Track replacement, preload, and Program Change recall
+  remain to be connected.
 
 - Added the host-tested WXCF project data model and cooperative codec for
   sparse Patterns, Songs, Performance metadata, Instrument/Bank references,
   hidden steps, and parameter locks, with bounded foreground I/O and malformed
-  input validation. Device SD transactions, session restore, project selection,
-  and Song playback remain to be connected.
+  input validation. Device SD transactions, session restore, project
+  selection, and Song playback remain to be connected.
 
 - Added voice-scoped per-step parameter locks for cutoff, resonance, amp ADSR,
-  pitch, pan, gain, sample start, and loop start, with four-slot touch editing,
-  atomic replacement and clearing, pattern persistence, backend readback, and
-  two-board edit/save/recall coverage.
+  pitch, pan, gain, sample start, and loop start, with four-slot touch
+  editing, atomic replacement and clearing, pattern persistence, backend
+  readback, and two-board edit/save/recall coverage.
 
 - Added keyboard Key Map editing for 32 stable key/velocity zones with staged
   ranges and root notes, sample assignment and clearing, New keys, naming,
@@ -629,8 +648,8 @@ versioning and release process.
   sustain overrides, with Instrument inheritance reset, backend-authoritative
   readback, retained completions, coalesced UI edits, and WXI persistence.
 
-- Added a touchscreen step grid with backend-authoritative page readback,
-  live playhead feedback, and position-preserving tempo configuration; grid
+- Added a touchscreen step grid with backend-authoritative page readback, live
+  playhead feedback, and position-preserving tempo configuration; grid
   navigation remains usable during playback and row clears retain track mute.
 
 - Added a sixteen-pad drum Instrument editor with backend-authoritative pad
@@ -643,681 +662,11 @@ versioning and release process.
   bounded key/velocity layer matching without callback-time Pool lookups.
 
 - Added named pattern files in the touchscreen Shift → Files flow, including
-  new-copy WXCF save/load, complete hidden-step and groove-setting persistence,
-  tempo and Track preservation, foreground I/O validation, and confirmed
-  replacement. The additive file operations use protocol messages 0x5A/0x5B;
-  protocol version 6 remains unchanged.
+  new-copy WXCF save/load, complete hidden-step and groove-setting
+  persistence, tempo and Track preservation, foreground I/O validation, and
+  confirmed replacement. The additive file operations use protocol messages
+  0x5A/0x5B; protocol version 6 remains unchanged.
 
-### Fixed
-
-- Play octave and active Pads/Keys range labels now agree with MIDI note names
-  without transposing performance notes.
-- Busy-overlay load failures and timeouts retain non-spinning error text until
-  dismissal. Root-menu Sample/Instrument context reads shared backend snapshots.
-- Directory browsing retries missing/rejected pages up to three attempts with
-  fresh request IDs and a 1.5-second deadline; exhausted listings clear selection
-  and expose Retry. The 256-entry limit remains pending the larger paging contract.
-- UI/main component cycle removed through shared frontend contracts and injected
-  panel/browser context; debug console stays with application code. Content-change
-  notifications are atomic. Removed unused interface methods, task panel-handle
-  and navigation queries, and the bypassed host theme mock.
-
-- Encoder polling uses IDF limit-watch accumulation with an IRAM-safe ISR instead
-  of clearing a running counter; edges between reads and re-centres are retained.
-  Removed unused counter-reset/snapshot APIs that bypassed poller ownership.
-
-- Correlated frontend resident sample loads end-to-end with an additive versioned
-  request/reply pair. Delayed progress, failures and completions from a previous
-  browser visit cannot change a new load or bind the wrong sample. Legacy bench
-  loading remains supported; both updated images are required for UI loading.
-
-- UART initialization now rejects missing PacketRouter injection with an error
-  instead of routing to a silent dummy. The router is fixed after initialization;
-  an impossible missing-router dispatch fails explicitly.
-
-- Made ESP32 UART diagnostic counters atomic, preserving concurrent RX/TX
-  overflow increments and allowing race-free reads from diagnostic tasks.
-
-- Removed the uncalled UART stop API and its incomplete teardown/reinitialization
-  path. The frontend link retains application lifetime; UI suspension does not
-  destroy the driver or its synchronization objects.
-
-- Removed the unused ESP32 packet-router singleton and accessor; the injected
-  ApplicationContext router remains the sole frontend routing owner.
-
-- Fixed frontend review F8: load-to-Track retries rejected bind enqueues, then
-  confirms the resident ID through correlated Track readback before reporting
-  success. Timeout, navigation and disconnect stop UI retry; admitted binding
-  mutations are never resubmitted.
-
-- Fixed frontend review F7: sample-load RAM admission is backend-owned, allowing
-  resident reuse when the file exceeds the remaining free block. Added a loader
-  regression proving reuse preserves identity and performs no allocation/read.
-
-- Fixed frontend review F6: Play filter/envelope controls start from correlated
-  per-Track Instrument readback and wait for confirmation after edits. Stale,
-  disconnected and out-of-range values cannot cause default-based jumps.
-
-- Fixed frontend review F5 with additive versioned directory-page correlation
-  across both MCUs. Old directory/filter/page replies and duplicates cannot
-  populate the active browser. Legacy bench browsing remains supported.
-
-- Fixed frontend review F4: pending sample-load tags and geometry no longer
-  replace the confirmed resident editor selection. Failed sends/loads and page
-  exit preserve the previous sample; success adopts the backend-assigned ID.
-
-- Fixed frontend review F3: browser responses cross synchronized bounded value
-  queues; RX no longer writes directory entries, selection, persistent strings
-  or status buffers. Added concurrent handoff and deferred-application tests.
-
-- Fixed frontend review F2: the inter-MCU client retains releases for admitted
-  Play/DIN/USB presses through queue pressure and page exit, with bounded retry
-  and ordered retriggers. Play no longer marks rejected presses as held.
-
-- Fixed frontend review F1: held Play notes retain their originating Track across
-  selection changes. Added a real-LVGL regression; physical acceptance is HV-034.
-
-- Fix a use-after-free in the Sample Browser's deferred metadata update. The
-  queued update held a pointer into the file browser's entry array and survived
-  leaving the page, so re-entering the browser replayed it against the freed
-  array. The entry is now copied by value and every deferred flag is cleared on
-  page exit.
-
-- Make resident sample loading cooperative so UART notes, releases, controls
-  and MIDI clock are serviced between bounded payload reads. Keep incomplete
-  PCM private, reject conflicting storage work, release failed allocations,
-  and retain completion/error replies when the UART queue is full.
-
-- Match streamed audition to resident sample gain across -24 through +12 dB:
-  retain attenuation at the minimum, amplify positive settings with saturating
-  CMSIS q15 scaling, and preserve bit-exact unity playback.
-
-- Correct sequencer probability weighting: a 50% step now fires near 50%,
-  rather than 58.6%, with bounded deterministic random-number scaling.
-
-- Preserve already-scheduled drum retriggers across unrelated live Pattern
-  edits; mute/melodic changes cancel them and earlier boundaries clip them.
-
-- Retain session Track pan for future notes as well as held voices, combining
-  it with Instrument/zone pan while preserving step locks and preview isolation.
-
-- Keep melodic Song gates alive by deriving callback cleanup from the playing
-  Project pattern; pending editor changes no longer affect cleanup early.
-
-- Publish complete Instrument arpeggiator settings to the audio callback,
-  including updates and disable across reused snapshot slots.
-
-- Prevent sequencer Locks/Grid mode changes from overflowing LVGL's invalidation
-  list into a full-screen refresh. Real-LVGL host regression reduces submitted
-  pixels from 1,024,000 to about 270,000; device timing remains unverified.
-
-- Fixed Menu selection scrolling, Pad Map naming/sample overlays, Song
-  playback labeling and disabled Song buttons on the dark UI theme. Shared
-  header context now stays within the meter/CPU strip boundary and uses
-  ellipsis with bounded cached text to avoid repainting identical labels.
-  MIDI diagnostics now identifies unavailable legacy fields instead of
-  presenting zero as a measurement.
-
-- Removed leftover Global LFO unit placeholders and made recording help text
-  follow the confirmed take state.
-
-- Sample-save SD bus errors now attempt a lower clock after closing job files, retaining 4-bit mode and the failed result for explicit retry. Fixed-clock bench copies fail with a data-CRC error at 25 MHz and pass at 12.5 MHz; remount after the write fault still fails on the bench card (HV-025). No save is automatically replayed.
-
-- Mono sample audition now feeds both stereo outputs instead of only the left output.
-
-- Restore four-bit SD operation starting at 25 MHz, with the existing
-  automatic clock fallback to 12.5 MHz. Negotiation keeps the bus width fixed
-  instead of starting every card on the temporary slow one-bit configuration.
-
-- Sample Edit touch drags now reach the value tile through its fill and knob;
-  touching a tile selects it without moving the strip. Loop-marker drags keep
-  the continuous waveform until release instead of hiding the held handle.
-  Navigation encoder pushes now advance the focused parameter.
-
-- Queue live MIDI/Track presses once per input instead of once per resolved
-  layer, and batch routed admission through the prepared voice map. FIFO key
-  identities preserve repeated-key, stolen-note and routing-change releases;
-  live note-offs cannot release unrelated sources or sequencer notes. Overflow
-  releases remain effective for triggers waiting behind the callback work limit.
-
-- Simultaneous layered sequencer events now plan admission before materializing
-  surviving voices. The 16-Track/four-layer pressure workload fell from a
-  114.51% callback peak to 66.00% over ten minutes, preserving whole-note steals,
-  choke ordering, sample offsets and random seeds. Full mixed-channel soak and
-  physical acceptance remain open.
-- WAV read recovery retries the failed absolute read position, preserving trimmed
-  region and loop boundaries instead of calculating a position from the full file.
-  SD fault-injection validation remains pending.
-- Bound metadata-page wire lengths and remove undefined FatFs-option and
-  MIDI-routing enum conversion warnings without changing their behavior.
-
-- Browser replies survive Daisy transmit-queue backpressure; the latest pending
-  listing is retried from the main loop. UART health separates RX overruns
-  from rejected TX enqueue attempts. ESP32 UART service uses the IDF IRAM ISR
-  and an earlier FIFO threshold, and drains recoverable ring-full events.
-- Finishing directory pagination preserves an already selected sample instead
-  of resetting selection to the parent directory. Restart HIL follows logger
-  files truncated in place.
-
-- Native-USB debug replies use one bounded driver enqueue instead of the
-  best-effort character writer, with failed enqueues exposed as `reply_dropped`.
-  Sequencer/sampler hardware tests wait for confirmed mixer and Instrument
-  readiness before issuing the next edit.
-
-- Sample and Instrument browsers now expose all 256 entries supported by the
-  current listing protocol, instead of hiding saved kits after entry 50. Daisy
-  retains the matching complete index cache for late-page audition lookups.
-
-- Kit hardware tests wait for paginated entries, sample-reference inspection
-  and confirmed save completion; parameter-lock tests and the stereo capacity
-  benchmark use the current Pattern Manager navigation.
-
-- Use the conservative SD bus defaults in `hardware_config.h` after the
-  inserted card repeatedly failed format/folder writes with CRC errors in
-  the previous configuration. Physical formatting, repeated Pattern saves
-  and reboot/reload pass with the fallback. Faster/wider bus operation and
-  streaming throughput/soak remain open at HV-001.
-
-- Use RGB565 for the 8-inch display after RGB888 produced a stable scrambled
-  physical image despite a clean UI snapshot. The same panel geometry, PPA
-  rotation and timing rendered correctly in the RGB565 hardware comparison.
-
-- Opening the Instrument LFO tab no longer accesses a missing unit widget;
-  Rate updates the tile description used for its Hz/note label. Found by the
-  save/load hardware test.
-
-- Sequencer tempo changes retain musical phase, and Project Save permits MIDI
-  clock ticks/Stop through its dispatcher lease.
-
-- Instrument Save copy now checks both oscillator maps' on-card WAV dependencies
-  against the same format and per-sample size limits as recall before creating
-  a temporary WXI. Oversized, missing or invalid dependencies reject the save
-  without changing Track bindings, Sample Pool ownership or the sound undo
-  point. Host regressions cover oversized resident samples, the exact stereo
-  size boundary, missing/truncated files and sparse Oscillator 2 dependencies;
-  device save rejection still needs a bench check.
-
-- Fixed ESP32 debug `STATE` replies truncating full Instrument/filter values
-  before `oscmono`: the static reply buffer is now 1024 bytes and emits explicit
-  `ERR state_overflow` on exhaustion. Complete `oscmono` readback is covered by
-  the frontend build and flash; 293 ESP32 host tests passed via hooks, and the
-  final HIL run passed 11/11 cases in 75.17 seconds.
-
-- A single-source voice's region fade-out was applied after the filter and
-  envelope, so once a sample passed its end frame the whole voice was
-  multiplied by zero: no release tail, and no resonant ring through it. It
-  now shapes the source before the filter, as the dual-source path always did,
-  so a filter at high resonance rings through the amp release.
-
-- The SRAM debug image (`make daisy-debug-build`) links again. It had
-  overflowed the SRAM region by about 10 KB at `-O0`; the vendor archives
-  (libDaisy, HAL, FatFS, USB) are now built `-Os` in that profile only
-  (`WAVEX_SRAM_DEBUG_VENDOR_OPT`), leaving WaveX sources at `-O0` and about
-  60 KB of headroom. The QSPI and Stage B images are unchanged.
-
-- Shared headers skip unchanged title/context text. Diagnostics updates card text, warning colours and table cells only
-  when their displayed values change, preserving live sampling, sparklines
-  and Freeze while avoiding repeated full-screen Daisy-tab repaints.
-
-- Shared value tiles/dials skip unchanged appearance updates; Instrument
-  curves redraw only when their points change. Play latch updates restyle
-  affected keys and keep the latch/transpose tiles current. Compact tile
-  text restores its content width when returning to numeric display.
-  Broader hardware redraw comparisons are documented separately from the
-  completed sequencer measurements.
-
-- Reduced sequencer touch latency by caching unchanged softkey/header/row
-  styles, using flat grid cells, retaining confirmed rows during readback and
-  consuming replies more promptly. Step toggles act once on touch-down.
-  Matched two-board playback measurements fell from 561 ms to 44 ms mean
-  touch-event-to-confirmed-refresh time; see the UI latency notes for limits.
-  Added opt-in timestamp/pixel tracing and a repeatable UI latency benchmark.
-
-- Apply the bench-verified SPI output slew setting after initialization and
-  recovery. Previously failing 24 MHz receive checks passed with this setting;
-  the shared hardware macro retains an electrical A/B option.
-
-- Fixed an SPI cutover stall found on hardware: a late Daisy TX-DMA interrupt
-  could outlive libDaisy's transfer owner and starve foreground/USB service.
-  Successful completion now retires pending DMA interrupts only after both
-  streams stop; errors retain ownership for bounded recovery.
-
-- Fixed named, split, and multi-zone keyboard Instruments being reported as
-  bare first-sample bindings instead of their actual zone map.
-
-- Fixed WXI files being omitted from Instrument Browser listings and rejected
-  malformed or overlong browse requests before filesystem access.
-
-- Fixed Track MIDI input values being narrowed before validation, which could
-  wrap a wide value into another channel.
-
-- Fixed per-voice filter updates recalculating coefficients redundantly when
-  cutoff and resonance change together during triggers or inherited live edits.
-
-- Rapid velocity and probability drags now retain pending edits while waiting
-  for backend readback; stale replies cannot replace the latest local preview.
-
-- Fixed scheduled note playback to honor each step's note and velocity,
-  preserve note/step identity through retriggers, and select overlapping
-  velocity layers with the configured crossfade.
-
-- Fixed prepared sequencer voice-map publication to copy only live zone
-  capacity during Instrument and control updates, preserving mailbox ownership
-  for the borrowed consumer snapshot.
-
-- Fixed sequencer preparation and publication to refresh only changed Tracks,
-  preserving unaffected Track voice maps during control and pattern updates.
-
-- Fixed accepted pattern Save and Load operations stopping the streaming
-  preview before foreground file work while resident Track voices continue;
-  the original FatFs `FR_INVALID_OBJECT` cause remains unproven.
-
-- Set the default Daisy SD clock to the conservative 25 MHz setting after
-  sustained 50 MHz pattern writes produced controller CRC and timeout errors,
-  and added first-error FatFs/HAL diagnostics for foreground pattern I/O.
-  The original pattern directory was preserved as `wavex/patterns-failed-0908`
-  and replaced with a fresh `wavex/patterns` after explicit authorization.
-
-- Avoided full zone scans for unique single-note drum pads within the compact
-  indexed window while retaining the generic ordered layering fallback for
-  wider ranges, overlapping layers, and velocity splits.
-
-- Removed duplicate WaveX filter coefficient calculation during voice retuning
-  by applying cutoff and resonance together, preserving the existing filter
-  response and integrator state. A clean audio/grid-only follow-up measured
-  68.3521% peak utilization and 31.6479% headroom over 605.2 seconds (STAY),
-  with file operations excluded; the later persistence workload is recorded
-  below.
-
-### Changed
-
-- Defer hidden Sample Edit cards, Play piano keys and the Record typing keyboard
-  until first use, retaining them within the page. Host lifecycle tests cover
-  current values, reopening and note release; device first-use timing remains open.
-
-- Recording save transactions now use short temporary names after long names
-  failed on real SD media; the short-name path passed two-source HIL checks,
-  while the underlying FatFs cause remains undetermined. Later final-image
-  saves still fail with `FR_DISK_ERR`; RAM takes remain available and SD
-  save/recovery acceptance stays open in HV-030.
-
-- Require a commit for each completed, validated task, including its related
-  documentation and changelog, while preserving open hardware acceptance.
-
-- Keep the roadmap focused on open work and require closing updates to highlight remaining roadmap/backlog tasks; retain completed work in the changelog and validation evidence in the hardware checklist.
-
-- Removed file-backed editing from the roadmap: oversized samples remain available for streamed browser audition; editing requires the complete sample in RAM.
-
-- Place sequencer start/step preparation and transport hot paths in ITCM.
-  The eight-Mono profiling capture reduced average callback cost by about 4.3%
-  and observed peak from 71.15% to 64.76%; full capacity/soak acceptance remains
-  open, including a missing frontend console acknowledgement in the workload.
-
-- ESP32 logs, console commands, HIL replies and screenshots use native USB
-  Serial/JTAG instead of the 115,200-baud CH343 bridge. Flash/monitor targets
-  pause and resume the managed logger to avoid competing for USB replies.
-
-- Cache per-voice LFO configuration and precompute integer-note pitch ratios
-  before audio starts, avoiding repeated trigger-time math while preserving
-  the existing tuning, retrigger, free-run, delay and fade behavior. Keep bounded
-  group admission and filter tuning in ITCM; matched DWT results and remaining
-  capacity checks are recorded in the callback performance log.
-
-- Consolidate the roadmap around remaining work: retire the separate Phase 0/1
-  lists while retaining unfinished work and gates, remove completed/duplicate
-  entries, and move deferred analog-board Phase 3 to the end.
-
-- Mixer master now controls the final stereo output through a 5 ms ramp, with
-  correlated target readback. Legacy volume controls use the same master target.
-  Hardware click and callback-timing validation remains open (HV-006).
-
-- Hardware Make targets and KiCad/Python IPC tooling now run on the host with
-  KiCad 10. Firmware builds/tests, pre-commit, and commits remain in the
-  devcontainer; no container KiCad installation is required. Hardware targets
-  run serially to avoid contention over KiCad's shared CLI instance lock.
-
-- Resonance under the one RES control: the ladder's loop gain is now 5.4 ×
-  resonance (self-oscillation from about 74%, a clean saturation-bounded tone
-  at the top) and the SVF's cubic Q curve tops out at Q 16, so both sit near
-  +13 to +15 dB at 70%.
-
-- The SVF's drive law: drive now raises and soft-saturates the input with
-  the ladders' 1x..2.5x gain law, blended in continuously from zero, and no
-  longer touches the resonance loop. Before, the first non-zero step
-  switched a limiter on inside the loop (a level jump, since resonance 0.7
-  is Q 14 and any per-sample limit damps such a ring hard) and full drive
-  crushed the resonance term, so more drive sounded duller and quieter.
-
-- `WAVEX-FILTER` and `scripts/wavex_filter.py` now take only the bench slope
-  and drive (`WAVEX-FILTER <12|24> [drive 0-100]`); the topology word is
-  gone because the topology is an Instrument setting. The Daisy console
-  `EDIT` readback adds `topology`.
-
-- Extend the LVGL project skill with page-construction and verification rules
-  for local redraws, unchanged-value updates and safe visual-cache lifetimes.
-
-- Consolidate unscheduled work and open decisions into the roadmap, update
-  active references, and track Mixer, Bank Manager, Pattern/Song editors and
-  proposed Sequencer/Performance navigation together with their phase gates.
-
-- Kept the profiling implementation at `-O2` when profiling is enabled so
-  compiler-level comparisons measure DSP changes rather than changed timing
-  instrumentation. The control build reproduced the original image exactly;
-  an O3 runtime result remains unmeasured.
-
-- Placed the audio callback and modulation-matrix evaluation in named ITCM
-  sections for a controlled placement experiment. The O2 algorithms and fixed
-  profiling implementation are unchanged. The clean placement gate measured
-  63.8106% peak utilization with zero audio underruns and zero console RX
-  dropped bytes; the one-hour phase soak remains open.
-
-- Established a three-run unchanged-image ITCM baseline before candidate
-  retesting. Across all three captures, average cost ranged from 148,233 to
-  148,248 cycles (15 cycles, 0.0101%) and peak cost ranged from 306,291 to
-  312,790 cycles (6,499 cycles, 2.12%), with zero audio underruns and console
-  RX dropped bytes; the failed pre-timing setup attempt was excluded.
-
-- Retested the filter cutoff prewarp cache after ITCM placement. Two full runs
-  improved average callback cost by 1.46--1.48%, but both exceeded the
-  unchanged baseline’s worst peak. Both capacity results were STAY; the
-  candidate was rejected for adoption on headroom.
-
-- Retested envelope and voice-LFO setup caches after ITCM placement. The full
-  capacity result was STAY at 65.9806% peak, but average callback cost rose
-  1.93% and peak rose 1.25% over the unchanged baseline worst peak; the
-  candidate was rejected for adoption on headroom.
-
-- Adopted the voice-owned modulation exponent cache after ITCM placement.
-  Two clean full runs showed about a 0.2% average callback benefit, with peaks
-  within the unchanged baseline variation; no peak headroom gain is claimed.
-
-- Rejected the specialized single- and dual-source render-loop retest after
-  ITCM placement. The full capacity result was STAY at 66.1496% peak, but
-  average callback cost increased 2.18% and peak rose 1.70% against the
-  accepted modulation-cache reference; all four authorized retests are now
-  recorded, and the roadmap/backlog were refreshed with normal profiling-off
-  firmware restored and selected two-board HIL passing.
-
-- Reduced repeated filter work during live Instrument snapshot delivery by
-  skipping unchanged filter configuration and cutoff/resonance retuning. The
-  filter cache test repeats topology, drive, slope, clamp and reset cases
-  against the separate-setter waveform reference. The 125-second retry is
-  diagnostic evidence only; the accepted clean filter-cache gate is 69.0852%
-  peak. Each future callback milestone requires a fresh full measurement.
-
-- Reduced the short dirty dual-source renderer diagnostic peak from 97.1019%
-  to 63.3992% through source-reader inlining, profiling zones and named ITCM
-  placement; all four runs had zero underruns. The final 126.1-second run used
-  one file cycle and is diagnostic evidence only, not the ten-minute capacity
-  gate.
-
-- Recorded the accepted clean two-source callback gate at 65.6921% peak
-  utilization over 605.2 seconds and 121 windows, with zero underruns and six
-  file cycles. The result is a STAY decision for the measured workload; broader
-  future voice workloads and the full Phase 2 gate remain open.
-
-- Recorded the accepted clean Env3/matrix callback gate at 66.9571% peak
-  utilization over 605.2 seconds and 121 windows, with zero underruns and six
-  file cycles. The expanded-envelope workload remains a STAY result; the full
-  Phase 2 gate and future per-voice LFO capacity remain open.
-
-- Recorded the pad-sound callback checkpoint at 69.4104% peak utilization
-  (STAY) over 605.2 seconds with six save/load cycles, zero underruns, file
-  errors or queue drops; documented normal-firmware save/restart validation
-  and updated the kit guide. Arbitrary power-loss recovery remains unverified.
-
-- Recorded the completed persistence follow-up: six pattern save/load cycles
-  passed after the authorized directory preservation/recreation, with a
-  68.9444% peak callback utilization (STAY) over 605.2 seconds, zero
-  underruns, file errors or sequencer queue-drop messages, successful restart
-  loading, and nine focused HIL tests passing. Arbitrary power-loss recovery,
-  longer write soaks, physical panel/MIDI-clock checks and the full Phase 2
-  gate remain open.
-
-- Recorded the touch kit/grid capacity follow-up at 67.0844% worst-case
-  callback usage with 32.9156% headroom across 122 DWT windows (610.2 s),
-  zero underruns or dropped commands, and a STAY decision. Updated Phase 2
-  status to reflect the completed touchscreen kit/grid workflows while keeping
-  arbitrary pad lanes, parameter locks, pattern/song persistence, physical panel work and
-  the full phase gate open.
-
-- Sequencer rows now address their matching Tracks at MIDI note 60 across all
-  16 rows. Scoped voice-map revocation preserves unaffected Tracks during
-  rebinds and SFZ loads, and sample metadata edits refresh future hits without
-  altering active voice snapshots. Zone resolution remains fixed at velocity
-  127 until editable note and velocity lanes are implemented.
-
-- Recorded the recurring callback-headroom evidence: WaveX remains in the
-  60–<70% STAY band at 65.8029% with zero underruns, while the DaisySP
-  comparison reaches 89.6635% and correctly activates backend-upgrade
-  planning. The measured workload and unverified limits are documented in
-  docs/callback-performance-log.md; this does not approve a board port or
-  purchase.
-
-- The Track-addressed sequencer follow-up measured 66.3492% callback
-  utilization for 605.2 seconds with zero underruns and dropped commands;
-  this workload remains in STAY and does not close the Phase 2 gate.
-
-- Default Daisy builds now reject the experimental DaisySP filter selection
-  with an explicit FILTER error; comparison builds must opt in, while the
-  WaveX filter remains the production fallback.
-
-- Waveform previews use **8-bit min/max extrema on the wire**, halving amplitude
-  payloads (4,560 bytes for 1,140 stereo columns). Quantization rounds outward
-  to preserve peaks and represents silence and both full-scale endpoints
-  exactly. The frontend expands bounded chunks onto the existing display
-  scale; audio samples remain unchanged. **Protocol version 4 requires both
-  MCU images to be updated together.** Unknown/old encodings and malformed
-  chunks are rejected before delivery to the UI.
-- Waveform scans retain partial columns and unsent packets instead of
-  rescanning on TX backpressure. Work yields within 24,576 PCM reads, and
-  256-byte envelope data chunks enter UART only when its TX queue is idle.
-  An 8-million-frame, 1,280-column stereo scan uses 20 packets / 5,720
-  framed bytes (previous batching: 640 / 29,440); shorter scans trade some
-  framing overhead for a 1.43 ms maximum waveform-frame wire time at 2 Mbaud.
-  Cached waveforms redraw before the 150 ms request settle, and finer cached
-  runs satisfy coarser views without another transfer. EOF clipping preserves
-  the requested last-bin grid. Host-tested and firmware-built; panel latency,
-  control timing and zero-underrun playback still require bench verification.
-
-- Consolidated navigation, sequencer/audition and testing references; removed
-  their superseded documents, corrected runtime and memory descriptions, and
-  separated completed audit fixes from remaining coverage and hardware gates.
-
-- Started a first-party firmware audit and recorded its remediation task list in
-  `docs/backlog.md`.
-
-- **One waveform preview, shared by the Sample tabs.** Browse, Edit and
-  Record each ran their own request/receive/render cycle for the trace they
-  show; Browse's never fired for a selection made by scrolling, and Record
-  drove a separate decimated-preview protocol. All three now hand a sample and
-  a window to one `EnvelopePanel` component, which owns the chunk listener,
-  the cache and the retry policy. Traces are drawn at one column per pixel
-  from the envelope cache's exact min/max downsample, in theme colours.
-  The cache keeps several runs at a tier, so the Edit tab's loop-seam halves
-  no longer evict each other and re-request forever, and a view is shown from
-  a coarser run the moment one lands while its own is still on the way.
-- The waveform draw only issues LVGL tasks for the strip being rendered, and
-  merges columns on their clipped spans. A 44 s stereo trace cost the UI task
-  ~200 ms per frame (18 strips × ~12 ms, every one of them drawing all 2460
-  column fills); it is now ~37 ms, no strip over ~3.5 ms. A marker moving over
-  the trace costs the sliver it invalidates rather than a whole redraw.
-- Sample ▸ Browse previews **any resident sample** under the cursor, not only
-  the one this page loaded since boot: the highlighted path is resolved
-  against the backend's own records, so a sample loaded before the last
-  reboot, or from another page, shows its trace without being loaded again.
-  The preview well and its "Load to preview" hint take their colours from the
-  theme (the well was a fixed near-black).
-- Sample ▸ Record says what it is: recording is not implemented (the backend
-  ignores the command; roadmap Phase 1), so the Record key is dimmed with the
-  reason and the page shows the current sample's trace instead of reporting
-  "Recording..." for a command nothing acts on.
-- Sample ▸ Manage asks the backend only when something can have changed.
-  Its refresh tick sent twelve messages a second the whole time the page was
-  up - five Track-binding probes and a Pool page every 500 ms, each answered
-  - for a backend that already pushes every load, edit, unload and bind it
-  makes. The page now asks for all sixteen bindings once on entry (the
-  backend paces those replies itself), re-asks for its window of the Pool
-  when a push says the Pool changed, and only redraws when something has
-  arrived. Sitting on the page is now 0 messages a second in either
-  direction, from 600 per 50 s each way. A bind made from another tab shows
-  up on the card badge as well as the strip.
-- **One path bound across the system.** Three different limits coexisted — 96
-  on the wire, 200 in the SFZ importer, 255 for a FatFs long name — so the
-  importer could resolve a path the wire could not carry and the Pool could not
-  store. All three are now `BROWSE_PATH_MAX`, raised to 256 against FatFs's own
-  limit rather than any message's convenience; a request carrying a long path
-  simply lands in a larger packet class, which the size-driven selector already
-  handles and the Pool's metadata paging already exercises. A sample library
-  nested a few folders deep no longer silently fails to load or save.
-- The `.wxi` zone codec and its tests walk a running offset instead of
-  hard-coded byte indices (`b[97]`, `b[98]`, …), and the zone's wire size and
-  the codec's scratch buffer are derived from the fields rather than typed as
-  literals. The old literals were correct only at the old path width — the
-  192-byte scratch would have overflowed on the first save of a 312-byte zone.
-
-### Fixed
-
-- Callback-headroom reports retain the distinct STAY decision for 60–<70% utilization; duplicate Python enum values previously printed that band as COMFORTABLE. Boundary tests cover every gate decision.
-
-- Daisy stream startup now publishes the audio ring only after prebuffered frames arrive, preventing a false underrun and premature empty playback on each audition. Hardware regression coverage repeats start, loop, and stop five times.
-
-- Sample Edit audition now previews by Pool id through the Daisy stream
-  without changing Track bindings. Edits apply only to the matching open
-  sample, and opening a new sample resets unrelated stream metadata. HIL
-  coverage verifies track and loop preservation, stream ownership, loop
-  wrapping, and page teardown during waveform traffic.
-- Browser HIL tests now isolate each test's home page, wait for deferred UI
-  state, and use the full SampleLoad path payload. The complete 45-test suite
-  passes, including the Sample Edit, loop, and navigation cases.
-
-- Deferred softkey actions now use a bounded queue and are cancelled before
-  page or tab exit, so stale callbacks cannot reach destroyed UI owners.
-  Queue-full and LVGL scheduling failures reject the press without running it
-  inline; focused host tests cover cancellation, capture release, and ordering.
-
-- Listener registrations now fail closed when mutex allocation fails, serialize
-  registration and observation with recursive synchronization, and release
-  listener mutexes during teardown. Host coverage exercises allocation failure,
-  concurrent registration, and receiver-safe deregistration.
-
-- Harden the dormant inter-MCU SPI DMA paths: retain driver-owned descriptors
-  through timeouts, process both directions before releasing buffers, use
-  hardware READY signaling, recover Daisy DMA without blocking audio, and fix
-  parser capacity, actual-length checks, sequence wrap and duplicate delivery.
-  Regression tests cover shared state and both device adapters. Both SPI flags
-  remain disabled; live UART behavior is unchanged. Hardware DMA verification
-  remains a separate gate.
-
-- Sample load failures display the instrument-import busy reason consistently.
-
-- Calibration responses publish complete snapshots before the UI consumes them.
-
-- A timed-out UI task stop preserves the object still referenced by the running task.
-
-- UART teardown leaves the event queue to its owning driver and releases the driver when subsequent mutex allocation fails.
-
-- Browse responses reject entry counts beyond their copied buffer and bound logging of wire filenames.
-
-- Waveform reception synchronizes request identity and publication, accepts backend EOF clamping, and bounds retries when cache admission fails; late or aborted responses cannot overwrite a newer request.
-
-- Sample retirement waits for generation-specific callback acknowledgement; live parameters, mixer controls, modulation and telemetry cross complete snapshots. Per-track updates preserve other tracks, malformed note addresses are rejected, and imports exclude conflicting pool mutations. Sample identity compares full paths to avoid hash collisions.
-
-- SD reinitialization restores the SDMMC interrupt priority so recovery cannot leave it above the audio interrupt.
-
-- Sample memory validates allocation identity and bounds before mapping or freeing handles, and resets allocator state on initialization.
-
-- Hardened protocol message defaults and added an explicit busy reason for
-  sample loads while an instrument import owns the sample pool.
-- WXCF/WXI readers now distinguish clean EOF from I/O failure and reject
-  truncated, overlong, duplicate, or otherwise malformed records.
-
-- Daisy sample rebinding now retains a sample selected from the track's
-  previous instrument until the replacement binding owns it.
-
-- Shared WAV header parsing now rejects chunk extents that overflow the
-  representable reader offset instead of wrapping into a later header.
-
-- Sample ▸ Edit: the parameter strip follows `Param >` / `< Param` onto a
-  card past the visible four. It was laid out only with the values, so the
-  focus ring landed on a hidden card and the strip stayed put until a value
-  changed.
-- Sample ▸ Manage: a freshly built card list carried no focus ring or bound
-  fill; they were applied by the next tick's unchanged-rows pass, which no
-  longer runs unprompted.
-- Sample ▸ Edit edits landed on the wrong sample. `SampleEditMessage`
-  addressed the sample with a one-byte `slot`, but Sample Pool ids start at
-  1024, so every id was truncated — to 0 for the first Pool entry, which the
-  backend read as "the newest loaded sample". Loop On for one sample silently
-  set the loop on whichever sample had loaded last. The message now carries
-  the 16-bit Pool id (`PROTOCOL_VERSION` 3), and the backend drops an edit
-  for an id it does not hold instead of guessing. Both boards need
-  reflashing together.
-- Sample ▸ Edit: the waveform's "L" lane label was hidden under the S handle
-  whenever the start marker sat at the file's head. The L/R labels now sit
-  either side of the channel divider, the one band the S/E and LS/LE handles
-  never cover.
-- The Sample Pool now remembers each sample's **card path**, which saving an
-  Instrument depends on. A Pool id names a slot in this boot's registry and
-  means nothing in a file, and the only path the Pool kept was in the wire's
-  display field (`SampleMetadata::name`, `FILE_NAME_MAX`) — too short for a
-  real card path, so `/99 - Vintage Sound Library/Minimoog/Samples/…` arrived
-  truncated and unopenable. The path is now stored per record, deliberately
-  off the wire so the paged metadata frame does not grow. A path too long even
-  for that bound (an SFZ region can resolve one) stores nothing rather than a
-  truncation: a truncated path is not a shorter path, it is a wrong one, so a
-  save that needs it fails loudly instead of writing a zone that silently
-  never loads.
-- The Pool's SDRAM partition grows 192 KB → 256 KB to hold the paths, taken
-  from the render scratch, which shares a fixed budget with it and has no
-  consumer yet. The sample arena — the one number that would have cost
-  user-visible sample memory — is unchanged.
-- Sample ▸ Browse **"Load to preview" never showed a waveform.** The browser
-  compared the loaded sample's path against the selected entry's *name*, so
-  the "is the selection the loaded sample" test could not pass, and the
-  envelope request went out under the request tag rather than the Pool id the
-  Daisy had assigned, so the Daisy dropped it and the panel sat through a
-  full timeout. Both are fixed; the request now waits for the sample's
-  metadata to arrive (it lands with LOAD_COMPLETE) and uses its id.
-- **Waveform drawn into the left half of the panel**, zero line on the right,
-  for any file whose length is not a whole number of envelope tier columns —
-  which is nearly every file. The cache clamped a request's end frame to the
-  file and then derived the tier from that clamped span, filing the run one
-  tier finer than it was and so claiming half the frames it covered. The
-  request end is no longer clamped (the Daisy clamps at end-of-file itself);
-  a regression test uses the 4m39s file that exposed it.
-- "Sample will not fit" was raised through the busy spinner, so it spun over
-  a refusal and, six seconds later, rewrote itself as "No response from
-  backend". It is now a plain notice: no spinner, tap to dismiss.
-- The Browse detail panel's headline truncates with dots instead of wrapping
-  a long file name over the waveform, and its status line has room for two
-  lines, so the Track-replace prompt no longer runs under the play bar.
-- Per-load `LOAD_PROGRESS` callbacks (about a hundred per file) no longer log
-  at INFO; they flooded the log ring on every load.
-
-### Removed
-
-- The `WAVEX-FILTER` console command, `scripts/wavex_filter.py` and the
-  engine-wide slope/drive mailbox: slope and drive are Instrument
-  parameters now, so the bench switch had nothing left to switch.
-
-- The engine-wide DaisySP `Svf` bench topology and the
-  `WAVEX_DAISYSP_FILTER_ENABLED` build option. Its measured callback cost had
-  already blocked it, and the Instrument-owned topology replaces the A/B.
-
-- **The decimated waveform preview** (`MSG_PREVIEW_REQ` 0x0A /
-  `MSG_WAVE_CHUNK` 0x11, roadmap Phase 1.5 item 5). Every Sample tab now draws
-  from the envelope protocol, so the request, the chunk, the Daisy's
-  most-recently-loaded preview job and the ESP32's chunk listener are gone
-  rather than left as a second path nothing calls; the two type values are
-  not reused. A board still sending them is counted under the Diagnostics
-  link card's unknown-packet figure, which is the version-mismatch signal
-  that card already reports; for that figure to mean it, the Pool page and
-  stop-audition replies - routed, but never listed as known - no longer count
-  there either, so an ordinary session reads 0 unknown. The link cards read
-  `envelope` where they read `wave`.
-
-### Added
 
 - The Instrument loader accepts `.wxi` as well as `.sfz`. The parse is the
   only difference: both front halves produce the same `MappedInstrument` and
@@ -1339,31 +688,6 @@ versioning and release process.
   stored index this build cannot hold is dropped rather than wrapped onto a
   good zone.
 
-### Changed
-
-- An Instrument now owns its filter and amp envelope, and a parameter change
-  is addressed to a Track (Track/Instrument model stage 4, in progress). A
-  zone follows its Instrument's values unless it sets the new
-  `ZONE_FLAG_OWN_FILTER_ENV` — so a 16-pad kit can be given one envelope
-  instead of sixteen — and an SFZ import sets that override on every region,
-  leaving imported Instruments sounding exactly as before. `MSG_CONTROL_CHANGE`
-  carries the Track in its previously-unused `channel` field; the backend
-  writes the value into that Track's Instrument, which is what a later note
-  reads, and pushes the change only onto that Track's sounding voices, so a
-  knob on one Track no longer moves another's held notes.
-- The runtime filter A/B (`WAVEX-FILTER`) has its own mailbox rather than
-  riding on the voice-parameter snapshot: it is an engine-wide bench aid, and
-  sharing that path would have carried one Track's cutoff and envelope onto
-  every voice.
-
-### Removed
-
-- `ZONE_FLAG_LIVE_FILTER_ENV`, and the engine-global "what the knobs say"
-  parameter block behind it. It existed only because nothing could write a
-  zone or an Instrument default; both are now writable, so note resolution
-  takes no engine state at all.
-
-### Added
 
 - Sampler stage 4, first step: the `.wxi` Instrument file codec over WXCF
   (`firmware/shared/wxi/wxi.hpp`, `docs/features/track-and-patch-model.md`
@@ -1391,8 +715,8 @@ versioning and release process.
   whatever the on-screen row shows (the shifted row while Shift is latched),
   the six jump keys go straight to their root group from anywhere
   (`UINavigator::jumpToRoot`, which the main menu's items now share), and
-  Track −/+ step the shared current Track with every page redrawing through
-  a new `UIPage::onTrackChanged()` hook. Transport and pad keys are seen but
+  Track −/+ step the shared current Track with every page redrawing through a
+  new `UIPage::onTrackChanged()` hook. Transport and pad keys are seen but
   inert until Phase 2. Jumps to Track and Mixer are refused until those pages
   exist. The console's `KEY` verb takes any key by name, `STATE` reports
   `root=` and `lastkey=`, and a Diagnostics ▸ Panel tab shows the last raw
@@ -1431,43 +755,741 @@ versioning and release process.
   logical key/LED model, keypad interrupt, a single task owning SPI2 for the
   TLC5947 LED chain and the MCP3008 behind four endless pots, a per-page
   four-knob binding contract, and DIN + USB MIDI I/O — with its port budget,
-  parts reassessment and staged plan. Entered in the roadmap as Phase 2.P,
-  a prerequisite for the pad grid and MIDI clock out.
+  parts reassessment and staged plan. Entered in the roadmap as Phase 2.P, a
+  prerequisite for the pad grid and MIDI clock out.
 
 ### Changed
 
+- Restyled the ESP32 UI chrome to the WaveX UI v2 design: the Graphite palette
+  (with new Midnight and Stage Light themes), an accent rail beside the page
+  title, tab chips and an optional status pill in the header (Sample, Settings
+  and Diagnostics tabs now live there, returning the 56 px bar to content),
+  softkey roles (primary accent fill, destructive text, ghosted empty slots)
+  and a shared static style set. Panel checks remain open.
+
+
+- Defer hidden Sample Edit cards, Play piano keys and the Record typing
+  keyboard until first use, retaining them within the page. Host lifecycle
+  tests cover current values, reopening and note release; device first-use
+  timing remains open.
+
+- Recording save transactions now use short temporary names after long names
+  failed on real SD media; the short-name path passed two-source HIL checks,
+  while the underlying FatFs cause remains undetermined. Later final-image
+  saves still fail with `FR_DISK_ERR`; RAM takes remain available and SD
+  save/recovery acceptance stays open in HV-030.
+
+- Require a commit for each completed, validated task, including its related
+  documentation and changelog, while preserving open hardware acceptance.
+
+- Keep the roadmap focused on open work and require closing updates to
+  highlight remaining roadmap/backlog tasks; retain completed work in the
+  changelog and validation evidence in the hardware checklist.
+
+- Removed file-backed editing from the roadmap: oversized samples remain
+  available for streamed browser audition; editing requires the complete
+  sample in RAM.
+
+- Place sequencer start/step preparation and transport hot paths in ITCM. The
+  eight-Mono profiling capture reduced average callback cost by about 4.3% and
+  observed peak from 71.15% to 64.76%; full capacity/soak acceptance remains
+  open, including a missing frontend console acknowledgement in the workload.
+
+- ESP32 logs, console commands, HIL replies and screenshots use native USB
+  Serial/JTAG instead of the 115,200-baud CH343 bridge. Flash/monitor targets
+  pause and resume the managed logger to avoid competing for USB replies.
+
+- Cache per-voice LFO configuration and precompute integer-note pitch ratios
+  before audio starts, avoiding repeated trigger-time math while preserving
+  the existing tuning, retrigger, free-run, delay and fade behavior. Keep
+  bounded group admission and filter tuning in ITCM; matched DWT results and
+  remaining capacity checks are recorded in the callback performance log.
+
+- Consolidate the roadmap around remaining work: retire the separate Phase 0/1
+  lists while retaining unfinished work and gates, remove completed/duplicate
+  entries, and move deferred analog-board Phase 3 to the end.
+
+- Mixer master now controls the final stereo output through a 5 ms ramp, with
+  correlated target readback. Legacy volume controls use the same master
+  target. Hardware click and callback-timing validation remains open (HV-006).
+
+- Hardware Make targets and KiCad/Python IPC tooling now run on the host with
+  KiCad 10. Firmware builds/tests, pre-commit, and commits remain in the
+  devcontainer; no container KiCad installation is required. Hardware targets
+  run serially to avoid contention over KiCad's shared CLI instance lock.
+
+- Resonance under the one RES control: the ladder's loop gain is now 5.4 ×
+  resonance (self-oscillation from about 74%, a clean saturation-bounded tone
+  at the top) and the SVF's cubic Q curve tops out at Q 16, so both sit near
+  +13 to +15 dB at 70%.
+
+- The SVF's drive law: drive now raises and soft-saturates the input with the
+  ladders' 1x..2.5x gain law, blended in continuously from zero, and no longer
+  touches the resonance loop. Before, the first non-zero step switched a
+  limiter on inside the loop (a level jump, since resonance 0.7 is Q 14 and
+  any per-sample limit damps such a ring hard) and full drive crushed the
+  resonance term, so more drive sounded duller and quieter.
+
+- `WAVEX-FILTER` and `scripts/wavex_filter.py` now take only the bench slope
+  and drive (`WAVEX-FILTER <12|24> [drive 0-100]`); the topology word is gone
+  because the topology is an Instrument setting. The Daisy console `EDIT`
+  readback adds `topology`.
+
+- Extend the LVGL project skill with page-construction and verification rules
+  for local redraws, unchanged-value updates and safe visual-cache lifetimes.
+
+- Consolidate unscheduled work and open decisions into the roadmap, update
+  active references, and track Mixer, Bank Manager, Pattern/Song editors and
+  proposed Sequencer/Performance navigation together with their phase gates.
+
+- Kept the profiling implementation at `-O2` when profiling is enabled so
+  compiler-level comparisons measure DSP changes rather than changed timing
+  instrumentation. The control build reproduced the original image exactly; an
+  O3 runtime result remains unmeasured.
+
+- Placed the audio callback and modulation-matrix evaluation in named ITCM
+  sections for a controlled placement experiment. The O2 algorithms and fixed
+  profiling implementation are unchanged. The clean placement gate measured
+  63.8106% peak utilization with zero audio underruns and zero console RX
+  dropped bytes; the one-hour phase soak remains open.
+
+- Established a three-run unchanged-image ITCM baseline before candidate
+  retesting. Across all three captures, average cost ranged from 148,233 to
+  148,248 cycles (15 cycles, 0.0101%) and peak cost ranged from 306,291 to
+  312,790 cycles (6,499 cycles, 2.12%), with zero audio underruns and console
+  RX dropped bytes; the failed pre-timing setup attempt was excluded.
+
+- Retested the filter cutoff prewarp cache after ITCM placement. Two full runs
+  improved average callback cost by 1.46--1.48%, but both exceeded the
+  unchanged baseline’s worst peak. Both capacity results were STAY; the
+  candidate was rejected for adoption on headroom.
+
+- Retested envelope and voice-LFO setup caches after ITCM placement. The full
+  capacity result was STAY at 65.9806% peak, but average callback cost rose
+  1.93% and peak rose 1.25% over the unchanged baseline worst peak; the
+  candidate was rejected for adoption on headroom.
+
+- Adopted the voice-owned modulation exponent cache after ITCM placement. Two
+  clean full runs showed about a 0.2% average callback benefit, with peaks
+  within the unchanged baseline variation; no peak headroom gain is claimed.
+
+- Rejected the specialized single- and dual-source render-loop retest after
+  ITCM placement. The full capacity result was STAY at 66.1496% peak, but
+  average callback cost increased 2.18% and peak rose 1.70% against the
+  accepted modulation-cache reference; all four authorized retests are now
+  recorded, and the roadmap/backlog were refreshed with normal profiling-off
+  firmware restored and selected two-board HIL passing.
+
+- Reduced repeated filter work during live Instrument snapshot delivery by
+  skipping unchanged filter configuration and cutoff/resonance retuning. The
+  filter cache test repeats topology, drive, slope, clamp and reset cases
+  against the separate-setter waveform reference. The 125-second retry is
+  diagnostic evidence only; the accepted clean filter-cache gate is 69.0852%
+  peak. Each future callback milestone requires a fresh full measurement.
+
+- Reduced the short dirty dual-source renderer diagnostic peak from 97.1019%
+  to 63.3992% through source-reader inlining, profiling zones and named ITCM
+  placement; all four runs had zero underruns. The final 126.1-second run used
+  one file cycle and is diagnostic evidence only, not the ten-minute capacity
+  gate.
+
+- Recorded the accepted clean two-source callback gate at 65.6921% peak
+  utilization over 605.2 seconds and 121 windows, with zero underruns and six
+  file cycles. The result is a STAY decision for the measured workload;
+  broader future voice workloads and the full Phase 2 gate remain open.
+
+- Recorded the accepted clean Env3/matrix callback gate at 66.9571% peak
+  utilization over 605.2 seconds and 121 windows, with zero underruns and six
+  file cycles. The expanded-envelope workload remains a STAY result; the full
+  Phase 2 gate and future per-voice LFO capacity remain open.
+
+- Recorded the pad-sound callback checkpoint at 69.4104% peak utilization
+  (STAY) over 605.2 seconds with six save/load cycles, zero underruns, file
+  errors or queue drops; documented normal-firmware save/restart validation
+  and updated the kit guide. Arbitrary power-loss recovery remains unverified.
+
+- Recorded the completed persistence follow-up: six pattern save/load cycles
+  passed after the authorized directory preservation/recreation, with a
+  68.9444% peak callback utilization (STAY) over 605.2 seconds, zero
+  underruns, file errors or sequencer queue-drop messages, successful restart
+  loading, and nine focused HIL tests passing. Arbitrary power-loss recovery,
+  longer write soaks, physical panel/MIDI-clock checks and the full Phase 2
+  gate remain open.
+
+- Recorded the touch kit/grid capacity follow-up at 67.0844% worst-case
+  callback usage with 32.9156% headroom across 122 DWT windows (610.2 s), zero
+  underruns or dropped commands, and a STAY decision. Updated Phase 2 status
+  to reflect the completed touchscreen kit/grid workflows while keeping
+  arbitrary pad lanes, parameter locks, pattern/song persistence, physical
+  panel work and the full phase gate open.
+
+- Sequencer rows now address their matching Tracks at MIDI note 60 across all
+  16 rows. Scoped voice-map revocation preserves unaffected Tracks during
+  rebinds and SFZ loads, and sample metadata edits refresh future hits without
+  altering active voice snapshots. Zone resolution remains fixed at velocity
+  127 until editable note and velocity lanes are implemented.
+
+- Recorded the recurring callback-headroom evidence: WaveX remains in the
+  60–<70% STAY band at 65.8029% with zero underruns, while the DaisySP
+  comparison reaches 89.6635% and correctly activates backend-upgrade
+  planning. The measured workload and unverified limits are documented in
+  docs/callback-performance-log.md; this does not approve a board port or
+  purchase.
+
+- The Track-addressed sequencer follow-up measured 66.3492% callback
+  utilization for 605.2 seconds with zero underruns and dropped commands; this
+  workload remains in STAY and does not close the Phase 2 gate.
+
+- Default Daisy builds now reject the experimental DaisySP filter selection
+  with an explicit FILTER error; comparison builds must opt in, while the
+  WaveX filter remains the production fallback.
+
+- Waveform previews use **8-bit min/max extrema on the wire**, halving
+  amplitude payloads (4,560 bytes for 1,140 stereo columns). Quantization
+  rounds outward to preserve peaks and represents silence and both full-scale
+  endpoints exactly. The frontend expands bounded chunks onto the existing
+  display scale; audio samples remain unchanged. **Protocol version 4 requires
+  both MCU images to be updated together.** Unknown/old encodings and
+  malformed chunks are rejected before delivery to the UI.
+- Waveform scans retain partial columns and unsent packets instead of
+  rescanning on TX backpressure. Work yields within 24,576 PCM reads, and
+  256-byte envelope data chunks enter UART only when its TX queue is idle. An
+  8-million-frame, 1,280-column stereo scan uses 20 packets / 5,720 framed
+  bytes (previous batching: 640 / 29,440); shorter scans trade some framing
+  overhead for a 1.43 ms maximum waveform-frame wire time at 2 Mbaud. Cached
+  waveforms redraw before the 150 ms request settle, and finer cached runs
+  satisfy coarser views without another transfer. EOF clipping preserves the
+  requested last-bin grid. Host-tested and firmware-built; panel latency,
+  control timing and zero-underrun playback still require bench verification.
+
+- Consolidated navigation, sequencer/audition and testing references; removed
+  their superseded documents, corrected runtime and memory descriptions, and
+  separated completed audit fixes from remaining coverage and hardware gates.
+
+- Started a first-party firmware audit and recorded its remediation task list
+  in `docs/backlog.md`.
+
+- **One waveform preview, shared by the Sample tabs.** Browse, Edit and Record
+  each ran their own request/receive/render cycle for the trace they show;
+  Browse's never fired for a selection made by scrolling, and Record drove a
+  separate decimated-preview protocol. All three now hand a sample and a
+  window to one `EnvelopePanel` component, which owns the chunk listener, the
+  cache and the retry policy. Traces are drawn at one column per pixel from
+  the envelope cache's exact min/max downsample, in theme colours. The cache
+  keeps several runs at a tier, so the Edit tab's loop-seam halves no longer
+  evict each other and re-request forever, and a view is shown from a coarser
+  run the moment one lands while its own is still on the way.
+- The waveform draw only issues LVGL tasks for the strip being rendered, and
+  merges columns on their clipped spans. A 44 s stereo trace cost the UI task
+  ~200 ms per frame (18 strips × ~12 ms, every one of them drawing all 2460
+  column fills); it is now ~37 ms, no strip over ~3.5 ms. A marker moving over
+  the trace costs the sliver it invalidates rather than a whole redraw.
+- Sample ▸ Browse previews **any resident sample** under the cursor, not only
+  the one this page loaded since boot: the highlighted path is resolved
+  against the backend's own records, so a sample loaded before the last
+  reboot, or from another page, shows its trace without being loaded again.
+  The preview well and its "Load to preview" hint take their colours from the
+  theme (the well was a fixed near-black).
+- Sample ▸ Record says what it is: recording is not implemented (the backend
+  ignores the command; roadmap Phase 1), so the Record key is dimmed with the
+  reason and the page shows the current sample's trace instead of reporting
+  "Recording..." for a command nothing acts on.
+- Sample ▸ Manage asks the backend only when something can have changed. Its
+  refresh tick sent twelve messages a second the whole time the page was up -
+  five Track-binding probes and a Pool page every 500 ms, each answered - for
+  a backend that already pushes every load, edit, unload and bind it makes.
+  The page now asks for all sixteen bindings once on entry (the backend paces
+  those replies itself), re-asks for its window of the Pool when a push says
+  the Pool changed, and only redraws when something has arrived. Sitting on
+  the page is now 0 messages a second in either direction, from 600 per 50 s
+  each way. A bind made from another tab shows up on the card badge as well as
+  the strip.
+- **One path bound across the system.** Three different limits coexisted — 96
+  on the wire, 200 in the SFZ importer, 255 for a FatFs long name — so the
+  importer could resolve a path the wire could not carry and the Pool could
+  not store. All three are now `BROWSE_PATH_MAX`, raised to 256 against
+  FatFs's own limit rather than any message's convenience; a request carrying
+  a long path simply lands in a larger packet class, which the size-driven
+  selector already handles and the Pool's metadata paging already exercises. A
+  sample library nested a few folders deep no longer silently fails to load or
+  save.
+- The `.wxi` zone codec and its tests walk a running offset instead of
+  hard-coded byte indices (`b[97]`, `b[98]`, …), and the zone's wire size and
+  the codec's scratch buffer are derived from the fields rather than typed as
+  literals. The old literals were correct only at the old path width — the
+  192-byte scratch would have overflowed on the first save of a 312-byte zone.
+
+
+- An Instrument now owns its filter and amp envelope, and a parameter change
+  is addressed to a Track (Track/Instrument model stage 4, in progress). A
+  zone follows its Instrument's values unless it sets the new
+  `ZONE_FLAG_OWN_FILTER_ENV` — so a 16-pad kit can be given one envelope
+  instead of sixteen — and an SFZ import sets that override on every region,
+  leaving imported Instruments sounding exactly as before.
+  `MSG_CONTROL_CHANGE` carries the Track in its previously-unused `channel`
+  field; the backend writes the value into that Track's Instrument, which is
+  what a later note reads, and pushes the change only onto that Track's
+  sounding voices, so a knob on one Track no longer moves another's held
+  notes.
+- The runtime filter A/B (`WAVEX-FILTER`) has its own mailbox rather than
+  riding on the voice-parameter snapshot: it is an engine-wide bench aid, and
+  sharing that path would have carried one Track's cutoff and envelope onto
+  every voice.
+
+
 - `wxcf.hpp`'s `Writer` gained `BeginChunk()`/`WriteData()`, a streaming
-  variant of `WriteChunk()` for a payload too large to hold in one buffer —
-  an Instrument's oscillator chunk is 32 Zone records and must not land on
-  the Daisy's stack. `WriteChunk()` is now those two calls; the wire format
-  is unchanged.
+  variant of `WriteChunk()` for a payload too large to hold in one buffer — an
+  Instrument's oscillator chunk is 32 Zone records and must not land on the
+  Daisy's stack. `WriteChunk()` is now those two calls; the wire format is
+  unchanged.
 
 - **ESP32 pin allocation** (`pin_config.h`) reconciled against the Waveshare
-  ESP32-P4-WIFI6 header. Stale ESP32-S3-era entries that named pins the
-  board does not expose (MIPI lanes, touch reset/interrupt, a WaveX I2C bus
-  that never existed, the encoder push) are gone; the first encoder's
-  channel B moves off a non-existent pin; SPI2 no longer collides with the
-  second PCNT encoder; DIN MIDI RX/TX leave the USB-Serial/JTAG pin for an
-  adjacent free pair (DIN stays compiled out until the receiver is rewired);
-  the second full-speed USB pair is reserved for a future host port. The
-  CD74HC4067 mux plan and its flag are removed from `hardware_config.h`.
-  Nothing wired today moves except the first encoder's B channel, which
-  could not have been connected as defined.
-
-### Removed
-
-- `SoftkeyBar::focusNext()/pressFocused()` and the focus index behind them:
-  nothing called them, and `SoftkeyBar::press(n)` is what the panel needed.
-- The global MIDI receive-channel filter on the ESP32
-  (`midi_set_input_channel`, Settings › MIDI). It sat in front of sixteen
-  per-Track `midi_in` settings as a second, conflicting filter — a Track set
-  to listen on channel 5 could be silenced by it with nothing on screen to
-  explain why. Everything it could express is expressible per Track. The
-  settings row now points at the Track page; until that page lands (stage 4)
-  the defaults reproduce the old behaviour and the debug console sets routing
-  for bench work.
+  ESP32-P4-WIFI6 header. Stale ESP32-S3-era entries that named pins the board
+  does not expose (MIPI lanes, touch reset/interrupt, a WaveX I2C bus that
+  never existed, the encoder push) are gone; the first encoder's channel B
+  moves off a non-existent pin; SPI2 no longer collides with the second PCNT
+  encoder; DIN MIDI RX/TX leave the USB-Serial/JTAG pin for an adjacent free
+  pair (DIN stays compiled out until the receiver is rewired); the second
+  full-speed USB pair is reserved for a future host port. The CD74HC4067 mux
+  plan and its flag are removed from `hardware_config.h`. Nothing wired today
+  moves except the first encoder's B channel, which could not have been
+  connected as defined.
 
 ### Fixed
+
+- Play octave and active Pads/Keys range labels now agree with MIDI note names
+  without transposing performance notes.
+- Busy-overlay load failures and timeouts retain non-spinning error text until
+  dismissal. Root-menu Sample/Instrument context reads shared backend
+  snapshots.
+- Directory browsing retries missing/rejected pages up to three attempts with
+  fresh request IDs and a 1.5-second deadline; exhausted listings clear
+  selection and expose Retry. The 256-entry limit remains pending the larger
+  paging contract.
+- UI/main component cycle removed through shared frontend contracts and
+  injected panel/browser context; debug console stays with application code.
+  Content-change notifications are atomic. Removed unused interface methods,
+  task panel-handle and navigation queries, and the bypassed host theme mock.
+
+- Encoder polling uses IDF limit-watch accumulation with an IRAM-safe ISR
+  instead of clearing a running counter; edges between reads and re-centres
+  are retained. Removed unused counter-reset/snapshot APIs that bypassed
+  poller ownership.
+
+- Correlated frontend resident sample loads end-to-end with an additive
+  versioned request/reply pair. Delayed progress, failures and completions
+  from a previous browser visit cannot change a new load or bind the wrong
+  sample. Legacy bench loading remains supported; both updated images are
+  required for UI loading.
+
+- UART initialization now rejects missing PacketRouter injection with an error
+  instead of routing to a silent dummy. The router is fixed after
+  initialization; an impossible missing-router dispatch fails explicitly.
+
+- Made ESP32 UART diagnostic counters atomic, preserving concurrent RX/TX
+  overflow increments and allowing race-free reads from diagnostic tasks.
+
+- Removed the uncalled UART stop API and its incomplete
+  teardown/reinitialization path. The frontend link retains application
+  lifetime; UI suspension does not destroy the driver or its synchronization
+  objects.
+
+- Removed the unused ESP32 packet-router singleton and accessor; the injected
+  ApplicationContext router remains the sole frontend routing owner.
+
+- Fixed frontend review F8: load-to-Track retries rejected bind enqueues, then
+  confirms the resident ID through correlated Track readback before reporting
+  success. Timeout, navigation and disconnect stop UI retry; admitted binding
+  mutations are never resubmitted.
+
+- Fixed frontend review F7: sample-load RAM admission is backend-owned,
+  allowing resident reuse when the file exceeds the remaining free block.
+  Added a loader regression proving reuse preserves identity and performs no
+  allocation/read.
+
+- Fixed frontend review F6: Play filter/envelope controls start from
+  correlated per-Track Instrument readback and wait for confirmation after
+  edits. Stale, disconnected and out-of-range values cannot cause
+  default-based jumps.
+
+- Fixed frontend review F5 with additive versioned directory-page correlation
+  across both MCUs. Old directory/filter/page replies and duplicates cannot
+  populate the active browser. Legacy bench browsing remains supported.
+
+- Fixed frontend review F4: pending sample-load tags and geometry no longer
+  replace the confirmed resident editor selection. Failed sends/loads and page
+  exit preserve the previous sample; success adopts the backend-assigned ID.
+
+- Fixed frontend review F3: browser responses cross synchronized bounded value
+  queues; RX no longer writes directory entries, selection, persistent strings
+  or status buffers. Added concurrent handoff and deferred-application tests.
+
+- Fixed frontend review F2: the inter-MCU client retains releases for admitted
+  Play/DIN/USB presses through queue pressure and page exit, with bounded
+  retry and ordered retriggers. Play no longer marks rejected presses as held.
+
+- Fixed frontend review F1: held Play notes retain their originating Track
+  across selection changes. Added a real-LVGL regression; physical acceptance
+  is HV-034.
+
+- Fix a use-after-free in the Sample Browser's deferred metadata update. The
+  queued update held a pointer into the file browser's entry array and
+  survived leaving the page, so re-entering the browser replayed it against
+  the freed array. The entry is now copied by value and every deferred flag is
+  cleared on page exit.
+
+- Make resident sample loading cooperative so UART notes, releases, controls
+  and MIDI clock are serviced between bounded payload reads. Keep incomplete
+  PCM private, reject conflicting storage work, release failed allocations,
+  and retain completion/error replies when the UART queue is full.
+
+- Match streamed audition to resident sample gain across -24 through +12 dB:
+  retain attenuation at the minimum, amplify positive settings with saturating
+  CMSIS q15 scaling, and preserve bit-exact unity playback.
+
+- Correct sequencer probability weighting: a 50% step now fires near 50%,
+  rather than 58.6%, with bounded deterministic random-number scaling.
+
+- Preserve already-scheduled drum retriggers across unrelated live Pattern
+  edits; mute/melodic changes cancel them and earlier boundaries clip them.
+
+- Retain session Track pan for future notes as well as held voices, combining
+  it with Instrument/zone pan while preserving step locks and preview
+  isolation.
+
+- Keep melodic Song gates alive by deriving callback cleanup from the playing
+  Project pattern; pending editor changes no longer affect cleanup early.
+
+- Publish complete Instrument arpeggiator settings to the audio callback,
+  including updates and disable across reused snapshot slots.
+
+- Prevent sequencer Locks/Grid mode changes from overflowing LVGL's
+  invalidation list into a full-screen refresh. Real-LVGL host regression
+  reduces submitted pixels from 1,024,000 to about 270,000; device timing
+  remains unverified.
+
+- Fixed Menu selection scrolling, Pad Map naming/sample overlays, Song
+  playback labeling and disabled Song buttons on the dark UI theme. Shared
+  header context now stays within the meter/CPU strip boundary and uses
+  ellipsis with bounded cached text to avoid repainting identical labels. MIDI
+  diagnostics now identifies unavailable legacy fields instead of presenting
+  zero as a measurement.
+
+- Removed leftover Global LFO unit placeholders and made recording help text
+  follow the confirmed take state.
+
+- Sample-save SD bus errors now attempt a lower clock after closing job files,
+  retaining 4-bit mode and the failed result for explicit retry. Fixed-clock
+  bench copies fail with a data-CRC error at 25 MHz and pass at 12.5 MHz;
+  remount after the write fault still fails on the bench card (HV-025). No
+  save is automatically replayed.
+
+- Mono sample audition now feeds both stereo outputs instead of only the left
+  output.
+
+- Restore four-bit SD operation starting at 25 MHz, with the existing
+  automatic clock fallback to 12.5 MHz. Negotiation keeps the bus width fixed
+  instead of starting every card on the temporary slow one-bit configuration.
+
+- Sample Edit touch drags now reach the value tile through its fill and knob;
+  touching a tile selects it without moving the strip. Loop-marker drags keep
+  the continuous waveform until release instead of hiding the held handle.
+  Navigation encoder pushes now advance the focused parameter.
+
+- Queue live MIDI/Track presses once per input instead of once per resolved
+  layer, and batch routed admission through the prepared voice map. FIFO key
+  identities preserve repeated-key, stolen-note and routing-change releases;
+  live note-offs cannot release unrelated sources or sequencer notes. Overflow
+  releases remain effective for triggers waiting behind the callback work
+  limit.
+
+- Simultaneous layered sequencer events now plan admission before
+  materializing surviving voices. The 16-Track/four-layer pressure workload
+  fell from a 114.51% callback peak to 66.00% over ten minutes, preserving
+  whole-note steals, choke ordering, sample offsets and random seeds. Full
+  mixed-channel soak and physical acceptance remain open.
+- WAV read recovery retries the failed absolute read position, preserving
+  trimmed region and loop boundaries instead of calculating a position from
+  the full file. SD fault-injection validation remains pending.
+- Bound metadata-page wire lengths and remove undefined FatFs-option and
+  MIDI-routing enum conversion warnings without changing their behavior.
+
+- Browser replies survive Daisy transmit-queue backpressure; the latest
+  pending listing is retried from the main loop. UART health separates RX
+  overruns from rejected TX enqueue attempts. ESP32 UART service uses the IDF
+  IRAM ISR and an earlier FIFO threshold, and drains recoverable ring-full
+  events.
+- Finishing directory pagination preserves an already selected sample instead
+  of resetting selection to the parent directory. Restart HIL follows logger
+  files truncated in place.
+
+- Native-USB debug replies use one bounded driver enqueue instead of the
+  best-effort character writer, with failed enqueues exposed as
+  `reply_dropped`. Sequencer/sampler hardware tests wait for confirmed mixer
+  and Instrument readiness before issuing the next edit.
+
+- Sample and Instrument browsers now expose all 256 entries supported by the
+  current listing protocol, instead of hiding saved kits after entry 50. Daisy
+  retains the matching complete index cache for late-page audition lookups.
+
+- Kit hardware tests wait for paginated entries, sample-reference inspection
+  and confirmed save completion; parameter-lock tests and the stereo capacity
+  benchmark use the current Pattern Manager navigation.
+
+- Use the conservative SD bus defaults in `hardware_config.h` after the
+  inserted card repeatedly failed format/folder writes with CRC errors in the
+  previous configuration. Physical formatting, repeated Pattern saves and
+  reboot/reload pass with the fallback. Faster/wider bus operation and
+  streaming throughput/soak remain open at HV-001.
+
+- Use RGB565 for the 8-inch display after RGB888 produced a stable scrambled
+  physical image despite a clean UI snapshot. The same panel geometry, PPA
+  rotation and timing rendered correctly in the RGB565 hardware comparison.
+
+- Opening the Instrument LFO tab no longer accesses a missing unit widget;
+  Rate updates the tile description used for its Hz/note label. Found by the
+  save/load hardware test.
+
+- Sequencer tempo changes retain musical phase, and Project Save permits MIDI
+  clock ticks/Stop through its dispatcher lease.
+
+- Instrument Save copy now checks both oscillator maps' on-card WAV
+  dependencies against the same format and per-sample size limits as recall
+  before creating a temporary WXI. Oversized, missing or invalid dependencies
+  reject the save without changing Track bindings, Sample Pool ownership or
+  the sound undo point. Host regressions cover oversized resident samples, the
+  exact stereo size boundary, missing/truncated files and sparse Oscillator 2
+  dependencies; device save rejection still needs a bench check.
+
+- Fixed ESP32 debug `STATE` replies truncating full Instrument/filter values
+  before `oscmono`: the static reply buffer is now 1024 bytes and emits
+  explicit `ERR state_overflow` on exhaustion. Complete `oscmono` readback is
+  covered by the frontend build and flash; 293 ESP32 host tests passed via
+  hooks, and the final HIL run passed 11/11 cases in 75.17 seconds.
+
+- A single-source voice's region fade-out was applied after the filter and
+  envelope, so once a sample passed its end frame the whole voice was
+  multiplied by zero: no release tail, and no resonant ring through it. It now
+  shapes the source before the filter, as the dual-source path always did, so
+  a filter at high resonance rings through the amp release.
+
+- The SRAM debug image (`make daisy-debug-build`) links again. It had
+  overflowed the SRAM region by about 10 KB at `-O0`; the vendor archives
+  (libDaisy, HAL, FatFS, USB) are now built `-Os` in that profile only
+  (`WAVEX_SRAM_DEBUG_VENDOR_OPT`), leaving WaveX sources at `-O0` and about 60
+  KB of headroom. The QSPI and Stage B images are unchanged.
+
+- Shared headers skip unchanged title/context text. Diagnostics updates card
+  text, warning colours and table cells only when their displayed values
+  change, preserving live sampling, sparklines and Freeze while avoiding
+  repeated full-screen Daisy-tab repaints.
+
+- Shared value tiles/dials skip unchanged appearance updates; Instrument
+  curves redraw only when their points change. Play latch updates restyle
+  affected keys and keep the latch/transpose tiles current. Compact tile text
+  restores its content width when returning to numeric display. Broader
+  hardware redraw comparisons are documented separately from the completed
+  sequencer measurements.
+
+- Reduced sequencer touch latency by caching unchanged softkey/header/row
+  styles, using flat grid cells, retaining confirmed rows during readback and
+  consuming replies more promptly. Step toggles act once on touch-down.
+  Matched two-board playback measurements fell from 561 ms to 44 ms mean
+  touch-event-to-confirmed-refresh time; see the UI latency notes for limits.
+  Added opt-in timestamp/pixel tracing and a repeatable UI latency benchmark.
+
+- Apply the bench-verified SPI output slew setting after initialization and
+  recovery. Previously failing 24 MHz receive checks passed with this setting;
+  the shared hardware macro retains an electrical A/B option.
+
+- Fixed an SPI cutover stall found on hardware: a late Daisy TX-DMA interrupt
+  could outlive libDaisy's transfer owner and starve foreground/USB service.
+  Successful completion now retires pending DMA interrupts only after both
+  streams stop; errors retain ownership for bounded recovery.
+
+- Fixed named, split, and multi-zone keyboard Instruments being reported as
+  bare first-sample bindings instead of their actual zone map.
+
+- Fixed WXI files being omitted from Instrument Browser listings and rejected
+  malformed or overlong browse requests before filesystem access.
+
+- Fixed Track MIDI input values being narrowed before validation, which could
+  wrap a wide value into another channel.
+
+- Fixed per-voice filter updates recalculating coefficients redundantly when
+  cutoff and resonance change together during triggers or inherited live
+  edits.
+
+- Rapid velocity and probability drags now retain pending edits while waiting
+  for backend readback; stale replies cannot replace the latest local preview.
+
+- Fixed scheduled note playback to honor each step's note and velocity,
+  preserve note/step identity through retriggers, and select overlapping
+  velocity layers with the configured crossfade.
+
+- Fixed prepared sequencer voice-map publication to copy only live zone
+  capacity during Instrument and control updates, preserving mailbox ownership
+  for the borrowed consumer snapshot.
+
+- Fixed sequencer preparation and publication to refresh only changed Tracks,
+  preserving unaffected Track voice maps during control and pattern updates.
+
+- Fixed accepted pattern Save and Load operations stopping the streaming
+  preview before foreground file work while resident Track voices continue;
+  the original FatFs `FR_INVALID_OBJECT` cause remains unproven.
+
+- Set the default Daisy SD clock to the conservative 25 MHz setting after
+  sustained 50 MHz pattern writes produced controller CRC and timeout errors,
+  and added first-error FatFs/HAL diagnostics for foreground pattern I/O. The
+  original pattern directory was preserved as `wavex/patterns-failed-0908` and
+  replaced with a fresh `wavex/patterns` after explicit authorization.
+
+- Avoided full zone scans for unique single-note drum pads within the compact
+  indexed window while retaining the generic ordered layering fallback for
+  wider ranges, overlapping layers, and velocity splits.
+
+- Removed duplicate WaveX filter coefficient calculation during voice retuning
+  by applying cutoff and resonance together, preserving the existing filter
+  response and integrator state. A clean audio/grid-only follow-up measured
+  68.3521% peak utilization and 31.6479% headroom over 605.2 seconds (STAY),
+  with file operations excluded; the later persistence workload is recorded
+  below.
+
+
+- Callback-headroom reports retain the distinct STAY decision for 60–<70%
+  utilization; duplicate Python enum values previously printed that band as
+  COMFORTABLE. Boundary tests cover every gate decision.
+
+- Daisy stream startup now publishes the audio ring only after prebuffered
+  frames arrive, preventing a false underrun and premature empty playback on
+  each audition. Hardware regression coverage repeats start, loop, and stop
+  five times.
+
+- Sample Edit audition now previews by Pool id through the Daisy stream
+  without changing Track bindings. Edits apply only to the matching open
+  sample, and opening a new sample resets unrelated stream metadata. HIL
+  coverage verifies track and loop preservation, stream ownership, loop
+  wrapping, and page teardown during waveform traffic.
+- Browser HIL tests now isolate each test's home page, wait for deferred UI
+  state, and use the full SampleLoad path payload. The complete 45-test suite
+  passes, including the Sample Edit, loop, and navigation cases.
+
+- Deferred softkey actions now use a bounded queue and are cancelled before
+  page or tab exit, so stale callbacks cannot reach destroyed UI owners.
+  Queue-full and LVGL scheduling failures reject the press without running it
+  inline; focused host tests cover cancellation, capture release, and
+  ordering.
+
+- Listener registrations now fail closed when mutex allocation fails,
+  serialize registration and observation with recursive synchronization, and
+  release listener mutexes during teardown. Host coverage exercises allocation
+  failure, concurrent registration, and receiver-safe deregistration.
+
+- Harden the dormant inter-MCU SPI DMA paths: retain driver-owned descriptors
+  through timeouts, process both directions before releasing buffers, use
+  hardware READY signaling, recover Daisy DMA without blocking audio, and fix
+  parser capacity, actual-length checks, sequence wrap and duplicate delivery.
+  Regression tests cover shared state and both device adapters. Both SPI flags
+  remain disabled; live UART behavior is unchanged. Hardware DMA verification
+  remains a separate gate.
+
+- Sample load failures display the instrument-import busy reason consistently.
+
+- Calibration responses publish complete snapshots before the UI consumes
+  them.
+
+- A timed-out UI task stop preserves the object still referenced by the
+  running task.
+
+- UART teardown leaves the event queue to its owning driver and releases the
+  driver when subsequent mutex allocation fails.
+
+- Browse responses reject entry counts beyond their copied buffer and bound
+  logging of wire filenames.
+
+- Waveform reception synchronizes request identity and publication, accepts
+  backend EOF clamping, and bounds retries when cache admission fails; late or
+  aborted responses cannot overwrite a newer request.
+
+- Sample retirement waits for generation-specific callback acknowledgement;
+  live parameters, mixer controls, modulation and telemetry cross complete
+  snapshots. Per-track updates preserve other tracks, malformed note addresses
+  are rejected, and imports exclude conflicting pool mutations. Sample
+  identity compares full paths to avoid hash collisions.
+
+- SD reinitialization restores the SDMMC interrupt priority so recovery cannot
+  leave it above the audio interrupt.
+
+- Sample memory validates allocation identity and bounds before mapping or
+  freeing handles, and resets allocator state on initialization.
+
+- Hardened protocol message defaults and added an explicit busy reason for
+  sample loads while an instrument import owns the sample pool.
+- WXCF/WXI readers now distinguish clean EOF from I/O failure and reject
+  truncated, overlong, duplicate, or otherwise malformed records.
+
+- Daisy sample rebinding now retains a sample selected from the track's
+  previous instrument until the replacement binding owns it.
+
+- Shared WAV header parsing now rejects chunk extents that overflow the
+  representable reader offset instead of wrapping into a later header.
+
+- Sample ▸ Edit: the parameter strip follows `Param >` / `< Param` onto a card
+  past the visible four. It was laid out only with the values, so the focus
+  ring landed on a hidden card and the strip stayed put until a value changed.
+- Sample ▸ Manage: a freshly built card list carried no focus ring or bound
+  fill; they were applied by the next tick's unchanged-rows pass, which no
+  longer runs unprompted.
+- Sample ▸ Edit edits landed on the wrong sample. `SampleEditMessage`
+  addressed the sample with a one-byte `slot`, but Sample Pool ids start at
+  1024, so every id was truncated — to 0 for the first Pool entry, which the
+  backend read as "the newest loaded sample". Loop On for one sample silently
+  set the loop on whichever sample had loaded last. The message now carries
+  the 16-bit Pool id (`PROTOCOL_VERSION` 3), and the backend drops an edit for
+  an id it does not hold instead of guessing. Both boards need reflashing
+  together.
+- Sample ▸ Edit: the waveform's "L" lane label was hidden under the S handle
+  whenever the start marker sat at the file's head. The L/R labels now sit
+  either side of the channel divider, the one band the S/E and LS/LE handles
+  never cover.
+- The Sample Pool now remembers each sample's **card path**, which saving an
+  Instrument depends on. A Pool id names a slot in this boot's registry and
+  means nothing in a file, and the only path the Pool kept was in the wire's
+  display field (`SampleMetadata::name`, `FILE_NAME_MAX`) — too short for a
+  real card path, so `/99 - Vintage Sound Library/Minimoog/Samples/…` arrived
+  truncated and unopenable. The path is now stored per record, deliberately
+  off the wire so the paged metadata frame does not grow. A path too long even
+  for that bound (an SFZ region can resolve one) stores nothing rather than a
+  truncation: a truncated path is not a shorter path, it is a wrong one, so a
+  save that needs it fails loudly instead of writing a zone that silently
+  never loads.
+- The Pool's SDRAM partition grows 192 KB → 256 KB to hold the paths, taken
+  from the render scratch, which shares a fixed budget with it and has no
+  consumer yet. The sample arena — the one number that would have cost
+  user-visible sample memory — is unchanged.
+- Sample ▸ Browse **"Load to preview" never showed a waveform.** The browser
+  compared the loaded sample's path against the selected entry's *name*, so
+  the "is the selection the loaded sample" test could not pass, and the
+  envelope request went out under the request tag rather than the Pool id the
+  Daisy had assigned, so the Daisy dropped it and the panel sat through a full
+  timeout. Both are fixed; the request now waits for the sample's metadata to
+  arrive (it lands with LOAD_COMPLETE) and uses its id.
+- **Waveform drawn into the left half of the panel**, zero line on the right,
+  for any file whose length is not a whole number of envelope tier columns —
+  which is nearly every file. The cache clamped a request's end frame to the
+  file and then derived the tier from that clamped span, filing the run one
+  tier finer than it was and so claiming half the frames it covered. The
+  request end is no longer clamped (the Daisy clamps at end-of-file itself); a
+  regression test uses the 4m39s file that exposed it.
+- "Sample will not fit" was raised through the busy spinner, so it spun over a
+  refusal and, six seconds later, rewrote itself as "No response from
+  backend". It is now a plain notice: no spinner, tap to dismiss.
+- The Browse detail panel's headline truncates with dots instead of wrapping a
+  long file name over the waveform, and its status line has room for two
+  lines, so the Track-replace prompt no longer runs under the play bar.
+- Per-load `LOAD_PROGRESS` callbacks (about a hundred per file) no longer log
+  at INFO; they flooded the log ring on every load.
+
 
 - A shifted softkey fired the *unshifted* action in the same slot: Shift was
   unstuck (swapping the row back) before the callback was read, so "Track +"
@@ -1496,6 +1518,46 @@ versioning and release process.
   payload reaching a handler would not have failed the test its own comment
   says it should.
 
+### Removed
+
+- The `WAVEX-FILTER` console command, `scripts/wavex_filter.py` and the
+  engine-wide slope/drive mailbox: slope and drive are Instrument parameters
+  now, so the bench switch had nothing left to switch.
+
+- The engine-wide DaisySP `Svf` bench topology and the
+  `WAVEX_DAISYSP_FILTER_ENABLED` build option. Its measured callback cost had
+  already blocked it, and the Instrument-owned topology replaces the A/B.
+
+- **The decimated waveform preview** (`MSG_PREVIEW_REQ` 0x0A /
+  `MSG_WAVE_CHUNK` 0x11, roadmap Phase 1.5 item 5). Every Sample tab now draws
+  from the envelope protocol, so the request, the chunk, the Daisy's
+  most-recently-loaded preview job and the ESP32's chunk listener are gone
+  rather than left as a second path nothing calls; the two type values are not
+  reused. A board still sending them is counted under the Diagnostics link
+  card's unknown-packet figure, which is the version-mismatch signal that card
+  already reports; for that figure to mean it, the Pool page and stop-audition
+  replies - routed, but never listed as known - no longer count there either,
+  so an ordinary session reads 0 unknown. The link cards read `envelope` where
+  they read `wave`.
+
+
+- `ZONE_FLAG_LIVE_FILTER_ENV`, and the engine-global "what the knobs say"
+  parameter block behind it. It existed only because nothing could write a
+  zone or an Instrument default; both are now writable, so note resolution
+  takes no engine state at all.
+
+
+- `SoftkeyBar::focusNext()/pressFocused()` and the focus index behind them:
+  nothing called them, and `SoftkeyBar::press(n)` is what the panel needed.
+- The global MIDI receive-channel filter on the ESP32
+  (`midi_set_input_channel`, Settings › MIDI). It sat in front of sixteen
+  per-Track `midi_in` settings as a second, conflicting filter — a Track set
+  to listen on channel 5 could be silenced by it with nothing on screen to
+  explain why. Everything it could express is expressible per Track. The
+  settings row now points at the Track page; until that page lands (stage 4)
+  the defaults reproduce the old behaviour and the debug console sets routing
+  for bench work.
+
 ## [0.5.0] - 2026-09-05
 
 ### Added
@@ -1515,32 +1577,32 @@ versioning and release process.
   serial session (one capture per scenario).
 - A debug harness and a hardware-in-the-loop suite
   (`docs/features/debug-harness-and-hil.md`, now built). Both boards accept
-  `WAVEX-DBG <seq> <VERB> ...` on their consoles and answer
-  `WAVEX-DBG: <seq> OK|ERR ...`, so a script waits for its own ack instead of
-  sleeping. ESP32: key/encoder/pot injection into `InputDispatcher`, a
-  synthetic touch indev (`TAP`/`TOUCH`), `STATE` (navigator, selected Track
-  and its binding, softkey labels/enabled/centres, plus per-page state via
-  `UIPage::consoleState`), `TRACK`, `HOME` and `PAGE` (tab switch, browser
-  `DIR`/`SEL`). Daisy: `STATE`, `TRACKS`, `SAMPLES`, `MSG` (any message
-  straight into the dispatcher) and `NOTE`. One shared, host-tested line
-  reader and parser (`firmware/shared/debug/console_command.h`) replaces the
-  per-token matchers; the legacy `WAVEX-LOG`/`WAVEX-FILTER`/`WAVEX-SCREENSHOT`
-  lines still work. `make test-hil` runs `tests/hil/` (19 tests: the harness,
-  page routing, and the stage-2 Load-to-Track workflow end to end) from the
-  devcontainer with both boards attached; it skips with no board.
+  `WAVEX-DBG <seq> <VERB> ...` on their consoles and answer `WAVEX-DBG: <seq>
+  OK|ERR ...`, so a script waits for its own ack instead of sleeping. ESP32:
+  key/encoder/pot injection into `InputDispatcher`, a synthetic touch indev
+  (`TAP`/`TOUCH`), `STATE` (navigator, selected Track and its binding, softkey
+  labels/enabled/centres, plus per-page state via `UIPage::consoleState`),
+  `TRACK`, `HOME` and `PAGE` (tab switch, browser `DIR`/`SEL`). Daisy:
+  `STATE`, `TRACKS`, `SAMPLES`, `MSG` (any message straight into the
+  dispatcher) and `NOTE`. One shared, host-tested line reader and parser
+  (`firmware/shared/debug/console_command.h`) replaces the per-token matchers;
+  the legacy `WAVEX-LOG`/`WAVEX-FILTER`/`WAVEX-SCREENSHOT` lines still work.
+  `make test-hil` runs `tests/hil/` (19 tests: the harness, page routing, and
+  the stage-2 Load-to-Track workflow end to end) from the devcontainer with
+  both boards attached; it skips with no board.
 - `make flash-fast` updates both boards for an edit/test loop: ESP32
   persistently over the P4's USB-Serial/JTAG port and the Daisy volatilely
   into SRAM over SWD, concurrently, with the serial loggers left attached.
-  10.8 s wall for both from the devcontainer. ESP32 flashing prefers that
-  JTAG port (fallback: the CH343 bridge) and the Daisy SWD targets check for
-  the ST-Link and the GDB server first; a Daisy SRAM load that does not
-  complete now fails the target instead of printing success.
+  10.8 s wall for both from the devcontainer. ESP32 flashing prefers that JTAG
+  port (fallback: the CH343 bridge) and the Daisy SWD targets check for the
+  ST-Link and the GDB server first; a Daisy SRAM load that does not complete
+  now fails the target instead of printing success.
 - The Daisy's per-voice lowpass can be switched at runtime between the
   first-party TPT SVF and `daisysp::Svf` for A/B listening
-  (`audio/voice_filter.hpp`): `WAVEX-FILTER <wavex|daisysp> [12|24]
-  [drive 0-100]` on the debug console, or `scripts/wavex_filter.py`. Only
-  `svf.cpp` from DaisySP is compiled and linked (~1.8 KB); it is a listening
-  aid, not a parameter, and does not survive a reboot.
+  (`audio/voice_filter.hpp`): `WAVEX-FILTER <wavex|daisysp> [12|24] [drive
+  0-100]` on the debug console, or `scripts/wavex_filter.py`. Only `svf.cpp`
+  from DaisySP is compiled and linked (~1.8 KB); it is a listening aid, not a
+  parameter, and does not survive a reboot.
 - `docs/firmware-size-log.md` and `scripts/firmware_size.py` (`make size`,
   `make size-record NOTE="..."`): one row per measured build with text/data/
   bss, flashed image size and RAM, so growth is attributable per feature and a
@@ -1551,18 +1613,19 @@ versioning and release process.
   next interaction to reduce panel burn-in risk.
 - A fast Daisy SRAM iteration path (`make daisy-debug`) now builds in a
   dedicated cache and loads over ST-Link/GDB without touching the persistent
-  QSPI image. The existing DFU targets remain the guarded QSPI persistence path.
+  QSPI image. The existing DFU targets remain the guarded QSPI persistence
+  path.
 - Play now asks the Daisy for backend-authoritative state for its selected
   Track and reports whether a bare sample or imported Instrument is actually
-  bound and playable. Empty Tracks explicitly distinguish **Audition** (streaming
-  preview only) from **Load + Select** (creates a Play binding). The Sample
-  Manager now reads the same shared binding cache instead of highlighting the
-  last Select command it sent. Hardware verification of chromatic playback
-  remains outstanding.
+  bound and playable. Empty Tracks explicitly distinguish **Audition**
+  (streaming preview only) from **Load + Select** (creates a Play binding).
+  The Sample Manager now reads the same shared binding cache instead of
+  highlighting the last Select command it sent. Hardware verification of
+  chromatic playback remains outstanding.
 - `MSG_TRACK_BINDING` carries the bound instrument's name, so the UI can say
   *which* Instrument is on a Track. An import's samples are private to the
-  loader and never pushed as `MSG_SAMPLE_META`, so the frontend had no other way to
-  name one.
+  loader and never pushed as `MSG_SAMPLE_META`, so the frontend had no other
+  way to name one.
 
 ### Changed
 
@@ -1574,38 +1637,37 @@ versioning and release process.
   and one compare and a stale id fails rather than resolving to whatever
   recycled its slot; records live in a 192 KB SDRAM partition, the 2 KB id
   index in SRAM. Refcounted by path: loading a file that is already resident
-  is a hit that answers with the id it had and reads nothing from the card;
-  an import's WAVs are ordinary Pool entries - listable in the Sample
-  Manager, shared between imports and with user loads, released per Track
-  behind a per-track voice stop (the other fifteen Tracks keep sounding).
-  Consequences the user sees: any number of Tracks can hold imports at once;
-  a sample can replace an imported Instrument (behind the usual prompt) and
-  frees what only that Track held; loading a sample no longer cuts off
-  sounding notes (a load frees nothing); nothing is ever silently evicted -
-  a full Pool or arena fails with a reason. The Daisy assigns ids now:
-  `MSG_SAMPLE_LOAD`'s id is a request tag and the browser adopts the id
-  LOAD_COMPLETE reports. An unload pushes the record with its resident flag
-  clear, so the frontend's cache stops listing unloaded samples (it used
-  to).
+  is a hit that answers with the id it had and reads nothing from the card; an
+  import's WAVs are ordinary Pool entries - listable in the Sample Manager,
+  shared between imports and with user loads, released per Track behind a
+  per-track voice stop (the other fifteen Tracks keep sounding). Consequences
+  the user sees: any number of Tracks can hold imports at once; a sample can
+  replace an imported Instrument (behind the usual prompt) and frees what only
+  that Track held; loading a sample no longer cuts off sounding notes (a load
+  frees nothing); nothing is ever silently evicted - a full Pool or arena
+  fails with a reason. The Daisy assigns ids now: `MSG_SAMPLE_LOAD`'s id is a
+  request tag and the browser adopts the id LOAD_COMPLETE reports. An unload
+  pushes the record with its resident flag clear, so the frontend's cache
+  stops listing unloaded samples (it used to).
 - The Sample Pool is paged, not mirrored: `MSG_SAMPLE_META_PAGE_REQ` /
-  `MSG_SAMPLE_META_PAGE` (0x49/0x4A) return one window of resident records
-  in a single frame, retried when the Daisy's TX queue is full, and the
-  Sample Manager pages through the Pool (Down past the last row turns the
-  page, wrapping around) with a "used by: T1,T3" column and a `[loaded]`
-  mark for user-pinned samples. `SampleMetadata` gained `used_by` and a
-  pinned flag (88 -> 90 B); PROTOCOL_VERSION is 2.
+  `MSG_SAMPLE_META_PAGE` (0x49/0x4A) return one window of resident records in
+  a single frame, retried when the Daisy's TX queue is full, and the Sample
+  Manager pages through the Pool (Down past the last row turns the page,
+  wrapping around) with a "used by: T1,T3" column and a `[loaded]` mark for
+  user-pinned samples. `SampleMetadata` gained `used_by` and a pinned flag (88
+  -> 90 B); PROTOCOL_VERSION is 2.
 - `BenchmarkRegistryScan()` (profiling builds) is retired: it measured the
   linear scan the Pool replaces; its numbers stand in the model doc §4.
-- The Daisy's "TX queue full" log line is rate-limited to one per second
-  with the running overflow count: a directory listing produced hundreds
-  per second and overran the log ring badly enough to drop console replies.
+- The Daisy's "TX queue full" log line is rate-limited to one per second with
+  the running overflow count: a directory listing produced hundreds per second
+  and overran the log ring badly enough to drop console replies.
 - Browse **Load** now lands a sample on the selected Track: once the Daisy
-  reports it resident the browser binds it (`MSG_SAMPLE_SELECT`), so the
-  Keys play it with no further step (Track/Instrument model §6.1 A). An
-  empty Track needs no prompt; an occupied one opens the Track picker with
-  "Track *n* holds *X* - replace?", the same picker `.sfz` loads already
-  use. A Track holding an imported Instrument is not offered as a sample
-  target - the picker says why - until the Sample Pool lands.
+  reports it resident the browser binds it (`MSG_SAMPLE_SELECT`), so the Keys
+  play it with no further step (Track/Instrument model §6.1 A). An empty Track
+  needs no prompt; an occupied one opens the Track picker with "Track *n*
+  holds *X* - replace?", the same picker `.sfz` loads already use. A Track
+  holding an imported Instrument is not offered as a sample target - the
+  picker says why - until the Sample Pool lands.
 - Sample Manager **Select** is now **Assign**, and asks once ("press Assign
   again to replace") before rebinding a Track that holds a different sample.
 - A sample load that fails on the Daisy now says why on the browser's status
@@ -1613,11 +1675,10 @@ versioning and release process.
   `SAMPLE_STATUS_LOAD_FAILED` (0x12) carrying a `SampleLoadFailReason` (no
   SDRAM / open / format / RAM / read / registry full). Additive; the load
   states are now named (`SampleStatusState`) rather than bare numbers.
-- The "Voice" page is now the **Instrument** page (main menu, page title,
-  Init default name and status). It edits the selected Track's Instrument;
-  the Save/Load softkeys say they wait on the `.wxi` Instrument file rather
-  than "a preset format". Track/Instrument model stage 1, strings-and-docs
-  half.
+- The "Voice" page is now the **Instrument** page (main menu, page title, Init
+  default name and status). It edits the selected Track's Instrument; the
+  Save/Load softkeys say they wait on the `.wxi` Instrument file rather than
+  "a preset format". Track/Instrument model stage 1, strings-and-docs half.
 - Code identifiers follow the Track/Instrument vocabulary (stage 1, second
   half; no behaviour change): `Tracks::Track()` replaces
   `InstrumentBank::Slot()`, `kNumTracks` replaces `kNumInstrumentSlots`,
@@ -1625,12 +1686,12 @@ versioning and release process.
   `VoiceManager::StopTrack/ReleaseTrack`, `SfzLoader::TrackLoading/
   TrackLoaded/TrackName`, the pattern's per-track step row is `TrackSteps`,
   and the ESP32 page is `UIInstrumentPage` (`ui_instrument_page.*`) with
-  `Param::Track`/`currentTrack()` on Play, Instrument and Sample Manager.
-  The digital voice count is now `WAVEX_NUM_VOICES` in `hardware_config.h`
-  (was `kNumVoices` in `voice_manager.hpp`), `static_assert`ed by
-  `VoiceManager`. Daisy log lines say `track=` where they meant a Track.
-  Wire-struct field names in `protocol.h` still say `slot`; they change
-  with the protocol-doc rename.
+  `Param::Track`/`currentTrack()` on Play, Instrument and Sample Manager. The
+  digital voice count is now `WAVEX_NUM_VOICES` in `hardware_config.h` (was
+  `kNumVoices` in `voice_manager.hpp`), `static_assert`ed by `VoiceManager`.
+  Daisy log lines say `track=` where they meant a Track. Wire-struct field
+  names in `protocol.h` still say `slot`; they change with the protocol-doc
+  rename.
 - Daisy region fades no longer divide per sample. `RegionFade` is prepared
   once per voice per audio block and the per-sample gain is a multiply and a
   table lerp; the previous per-sample 64-bit integer divide was a 100+-cycle
@@ -1644,27 +1705,27 @@ versioning and release process.
   `inf`/`nan` - which no opcode carries - are now rejected as invalid values.
 - Daisy `UART_LOGx` output now reaches the log ring. On the Daisy the shared
   macros expanded to `printf`, whose stdout is libnosys's failing `_write`
-  stub - the text was discarded, yet the call kept newlib's buffered stdio
-  (~5 KB) linked. `WaveX::Debug::Printf` now formats into the non-blocking
-  log ring like every other line; a first-party `printf`/`putchar` sink
-  catches the four `USBD_ErrLog` calls libDaisy's USB stack still makes. The
+  stub - the text was discarded, yet the call kept newlib's buffered stdio (~5
+  KB) linked. `WaveX::Debug::Printf` now formats into the non-blocking log
+  ring like every other line; a first-party `printf`/`putchar` sink catches
+  the four `USBD_ErrLog` calls libDaisy's USB stack still makes. The
   never-called `wavex_sd_log` bridge is removed.
 - The Daisy build no longer compiles or links DaisySP or the CMSIS-DSP shim.
-  Neither contributed anything to the image: no DaisySP symbol was linked,
-  and CMSIS-DSP's only surviving routine was `arm_copy_q15`, a plain copy
-  loop now written as `memcpy`. Both remain available as submodules for the
-  roadmap items that would justify them (band-limited oscillators, send
-  effects, FFT/polyphase resampling); `docs/architecture.md` no longer
-  describes streaming resampling as CMSIS-based.
+  Neither contributed anything to the image: no DaisySP symbol was linked, and
+  CMSIS-DSP's only surviving routine was `arm_copy_q15`, a plain copy loop now
+  written as `memcpy`. Both remain available as submodules for the roadmap
+  items that would justify them (band-limited oscillators, send effects,
+  FFT/polyphase resampling); `docs/architecture.md` no longer describes
+  streaming resampling as CMSIS-based.
 - The Daisy SD mount links FatFs to libDaisy's SD driver directly instead of
   through `daisy::FatFSInterface`. That wrapper references the USB host disk
-  driver unconditionally, so it pulled the entire USB host MSC stack (~8 KB
-  of flash, 2 KB of RAM) into a firmware with no USB host in use. Mount
-  behaviour is unchanged; SD streaming on hardware has not been re-verified
-  since the change.
-- The ESP32 no longer prints LVGL's `sysmon: NN FPS ... CPU N%` line every
-  300 ms, and no longer draws the FPS/memory overlays: `CONFIG_LV_USE_SYSMON`
-  and its perf/memory monitors are off in the tracked `sdkconfig` and
+  driver unconditionally, so it pulled the entire USB host MSC stack (~8 KB of
+  flash, 2 KB of RAM) into a firmware with no USB host in use. Mount behaviour
+  is unchanged; SD streaming on hardware has not been re-verified since the
+  change.
+- The ESP32 no longer prints LVGL's `sysmon: NN FPS ... CPU N%` line every 300
+  ms, and no longer draws the FPS/memory overlays: `CONFIG_LV_USE_SYSMON` and
+  its perf/memory monitors are off in the tracked `sdkconfig` and
   `sdkconfig.defaults`. They are measurement instrumentation; the defaults
   file keeps the block commented with the re-enable recipe, and
   `docs/performance_monitoring.md` says when to use it.
@@ -1672,8 +1733,8 @@ versioning and release process.
   soft-clips the bandpass term inside the integrator loop, so a hot resonance
   folds into a level-limited tone instead of a clean sine that grows without
   bound. Both default off: an unconfigured filter is bit-identical to the
-  linear 12 dB filter it was. Neither is on the wire or in the UI yet; see
-  the `WAVEX-FILTER` console command (next entry) for A/B listening.
+  linear 12 dB filter it was. Neither is on the wire or in the UI yet; see the
+  `WAVEX-FILTER` console command (next entry) for A/B listening.
 - The Daisy image shrinks by ~117 KB (409 KB to 292 KB) because its large
   callback/loader state no longer ships as a flash image of its defaults.
   `SequencerTransport`, the sequencer voice map and its mailbox, the SFZ
@@ -1681,20 +1742,21 @@ versioning and release process.
   initialised - a few non-zero defaults (`key_hi = 127`, `velocity = 100`,
   `tempo = 120`) made the linker emit all 121 KB into `.data`, to be copied
   into SRAM at boot. They are now constructed into zero-cost `.bss` storage at
-  startup (`bss_static.hpp`), and `SfzLoader::Reset()` / `Sfz::Parser::Reset()`
-  rebuild in place instead of through 34 KB and 20 KB stack temporaries.
+  startup (`bss_static.hpp`), and `SfzLoader::Reset()` /
+  `Sfz::Parser::Reset()` rebuild in place instead of through 34 KB and 20 KB
+  stack temporaries.
 - **The Daisy real-time path is now built at `-O2`** (`WAVEX_DAISY_OPT`,
   previously `-O0`). Image 275 772 to 189 636 bytes; RAM unchanged. At `-O0`
-  the voice render loop made ~19 calls per sample per voice, all of which
-  now inline. `-O3` was measured at 218 816 bytes and not adopted. Existing
-  build directories keep their configured level: `make daisy-clean` first.
-  The DWT callback measurement and a zero-underrun soak on the `-O2` image
-  are still owed (roadmap "Callback budget").
+  the voice render loop made ~19 calls per sample per voice, all of which now
+  inline. `-O3` was measured at 218 816 bytes and not adopted. Existing build
+  directories keep their configured level: `make daisy-clean` first. The DWT
+  callback measurement and a zero-underrun soak on the `-O2` image are still
+  owed (roadmap "Callback budget").
 - Daisy main-loop-only sources (SFZ import, file browsing, inter-MCU message
   dispatch, SD bring-up, `main.cpp`) are now compiled `-Os` regardless of
-  `WAVEX_DAISY_OPT`, which still governs the real-time path and stays `-O0`
-  by default. Override with `-DWAVEX_DAISY_COLD_OPT=-O0` to step through
-  them. Image 292 KB to 273 KB.
+  `WAVEX_DAISY_OPT`, which still governs the real-time path and stays `-O0` by
+  default. Override with `-DWAVEX_DAISY_COLD_OPT=-O0` to step through them.
+  Image 292 KB to 273 KB.
 - `make daisy-debug` links again. The SRAM debug layout had been over its
   SRAM/DTCM budget since the sequencer transport grew; with the large state
   now constructed rather than shipped as `.data`, the transport and the SFZ
@@ -1705,15 +1767,16 @@ versioning and release process.
   the Sample Browser each kept a private "current slot", so "which Track?" had
   four different answers at once. They now read one shared value
   (`ui/current_track.h`).
-- **Loading an SFZ Instrument asks which Track to load into** instead of always
-  using slot 0. The browser's Load on a `.sfz` opens a Track picker that
-  reports when the chosen Track already holds an Instrument or a bound sample, so
-  nothing is overwritten unseen. Combined with the shared Track, this is what
-  makes an Instrument on Track 2 possible at all from the UI.
-- **`WAVEX_DAISY_SFZ_BOOT_ENABLED` now defaults to 0.** It loaded an Instrument into
-  slot 0 before audio started, so on any card holding the conventional file
-  Track 1 came up owned by an Instrument and refused `Select` for the whole session.
-  Set it to 1 to restore the old boot-time import.
+- **Loading an SFZ Instrument asks which Track to load into** instead of
+  always using slot 0. The browser's Load on a `.sfz` opens a Track picker
+  that reports when the chosen Track already holds an Instrument or a bound
+  sample, so nothing is overwritten unseen. Combined with the shared Track,
+  this is what makes an Instrument on Track 2 possible at all from the UI.
+- **`WAVEX_DAISY_SFZ_BOOT_ENABLED` now defaults to 0.** It loaded an
+  Instrument into slot 0 before audio started, so on any card holding the
+  conventional file Track 1 came up owned by an Instrument and refused
+  `Select` for the whole session. Set it to 1 to restore the old boot-time
+  import.
 - Every Track is displayed 1-based. Play's status strip, Play's `TRACK`
   parameter, the Voice header and the Sample Manager previously disagreed,
   showing a mix of 0- and 1-based numbering for the same Track.
@@ -1723,44 +1786,44 @@ versioning and release process.
 
 ### Fixed
 
-- SFZ import: a `sample=` path containing spaces and followed by more
-  opcodes on the same line (`sample=saw mini.wav oscillator=on`,
-  `sample=Ahh 2 - 006c.wav key=f4`) took the whole rest of the line as the
-  path and probed as "missing". The value now ends before the next
-  `<space>identifier=` token or a `<header>`. Every wavetable and vocal pack
-  on the bench card is this shape; `2saws.sfz` now imports (HIL test).
-- The physical Back key acted as Select: no page distinguishes button ids,
-  so its press was "activate" wherever presses are handled. `InputDispatcher`
-  now consumes Back globally and pops the page, as it already did for Shift.
-  Found by the HIL suite.
+- SFZ import: a `sample=` path containing spaces and followed by more opcodes
+  on the same line (`sample=saw mini.wav oscillator=on`, `sample=Ahh 2 -
+  006c.wav key=f4`) took the whole rest of the line as the path and probed as
+  "missing". The value now ends before the next `<space>identifier=` token or
+  a `<header>`. Every wavetable and vocal pack on the bench card is this
+  shape; `2saws.sfz` now imports (HIL test).
+- The physical Back key acted as Select: no page distinguishes button ids, so
+  its press was "activate" wherever presses are handled. `InputDispatcher` now
+  consumes Back globally and pops the page, as it already did for Shift. Found
+  by the HIL suite.
 - A peer that rebooted early in a session wedged the inter-MCU link:
   `SequenceTracker` only treated a fresh, out-of-tolerance sequence number as
   a reboot after 100 frames of progress, so an ESP32 reflashed after ~20
   frames had every request dropped until its counter climbed back. The links
   are CRC'd point-to-point serial; a fresh number below tolerance is now
   always a resync.
-- The frontend's Track-binding cache could go stale: the Daisy only reported
-  a binding when asked. It now pushes `MSG_TRACK_BINDING` whenever a binding
+- The frontend's Track-binding cache could go stale: the Daisy only reported a
+  binding when asked. It now pushes `MSG_TRACK_BINDING` whenever a binding
   changes (select, unload, eviction, an import finishing) and the Browse tab
   warms the whole cache on entry.
 - Evicting the oldest resident sample to make room for a load left any Track
   bound to it with a zone pointing at freed memory; eviction now drops those
   bindings the way `MSG_SAMPLE_UNLOAD` already did.
 
-- The Daisy no longer receives a flood of ~700 phantom note-on/off per
-  second when the ESP32-P4's USB cable is plugged in: DIN MIDI RX shares
-  GPIO24 with the chip's USB-Serial/JTAG D- line, so UART2 was parsing USB
-  traffic as MIDI. DIN MIDI input is disabled by default
-  (`WAVEX_ESP_DIN_MIDI_ENABLED`) until it is re-pinned; USB MIDI is
-  unaffected, and a storm detector logs a warning if it recurs.
+- The Daisy no longer receives a flood of ~700 phantom note-on/off per second
+  when the ESP32-P4's USB cable is plugged in: DIN MIDI RX shares GPIO24 with
+  the chip's USB-Serial/JTAG D- line, so UART2 was parsing USB traffic as
+  MIDI. DIN MIDI input is disabled by default (`WAVEX_ESP_DIN_MIDI_ENABLED`)
+  until it is re-pinned; USB MIDI is unaffected, and a storm detector logs a
+  warning if it recurs.
 - `scripts/serial_log.py` follows a board across a USB re-enumeration again
   (it sat on a dead descriptor after the Daisy moved from ACM1 to ACM2), and
   `make esp32-reset` recovers an ESP32 left in download mode by an aborted
   bridge session.
-- The last large `obj = T{}` resets on the Daisy (the sequencer voice map,
-  its publish scratch, and the SFZ mapper's output) rebuild in place; they
-  were 6-8 KB stack frames against the 64 KB DTCM stack. The console's
-  bad-command reply bounds the echoed text so it cannot truncate.
+- The last large `obj = T{}` resets on the Daisy (the sequencer voice map, its
+  publish scratch, and the SFZ mapper's output) rebuild in place; they were
+  6-8 KB stack frames against the 64 KB DTCM stack. The console's bad-command
+  reply bounds the echoed text so it cannot truncate.
 - The Daisy SWD targets (`make daisy-debug`, `daisy-debug-load`,
   `daisy-debug-server`) now check for an ST-Link on USB by VID:PID before
   doing anything, and `daisy-debug-load` refuses immediately when no GDB
@@ -1770,14 +1833,14 @@ versioning and release process.
   libDaisy's linker script names `libc.a`, `libm.a` and `libgcc.a` in an
   output section called `DISCARD` (not `/DISCARD/`), which makes ld open the
   full `libc.a` ahead of `-lc_nano`; full-newlib `malloc`, `findfp` and
-  `exit`/`atexit` won over their nano versions (~3 KB flash, 1.3 KB SRAM).
-  The build now links a generated copy of the vendor script without that
-  block; the WaveX SRAM debug script omits it directly.
-- **Select on a Track holding an Instrument now says so.** `SfzLoader::BindSample`
-  refuses a bare-sample bind on a Track owned by an SFZ import; that refusal
-  previously reached only the Daisy's log, so Select appeared to do nothing.
-  The Sample Manager now states it in the detail pane before the press and in
-  the status line on it.
+  `exit`/`atexit` won over their nano versions (~3 KB flash, 1.3 KB SRAM). The
+  build now links a generated copy of the vendor script without that block;
+  the WaveX SRAM debug script omits it directly.
+- **Select on a Track holding an Instrument now says so.**
+  `SfzLoader::BindSample` refuses a bare-sample bind on a Track owned by an
+  SFZ import; that refusal previously reached only the Daisy's log, so Select
+  appeared to do nothing. The Sample Manager now states it in the detail pane
+  before the press and in the status line on it.
 - A broadcast Track-binding request (`track == 0xFF`) enqueued 16 replies into
   a 4-deep UART TX queue, dropping most of them as overflow. Replies are now
   drained a bounded number per main-loop iteration.
@@ -1789,33 +1852,32 @@ versioning and release process.
 - `features/track-and-patch-model.md` (new, **proposed - decisions pending**):
   the end-state paradigm for the UI/voice effort, requested directly. Renames
   *slot* → Track and the *Voice* page/entity → Patch (Voice stays the engine
-  term for a polyphony channel); per-track MIDI receive (Omni / channel /
-  Off) routed on the Daisy with a `NOTE_ADDR_TRACK` addressing bit so
-  internal sources and MIDI input stay distinct; the Patch as `Instrument` +
+  term for a polyphony channel); per-track MIDI receive (Omni / channel / Off)
+  routed on the Daisy with a `NOTE_ADDR_TRACK` addressing bit so internal
+  sources and MIDI input stay distinct; the Patch as `Instrument` +
   name/tags/trim/transpose, saved as `.wxi` with `.sfz` as an import format;
   one refcounted sample registry replacing today's two (makes two soundfonts
   at once ordinary and dissolves the single-residency limit); a track-aware
-  voice-steal policy with a measure-first rule on the voice count; a page
-  map; ordered stages. Track, Patch, Pattern and Song definitions confirmed
-  the same day (§1/§3.5): tempo moves to the Song, swing stays per Pattern
-  with a Song default, default pattern length becomes 32, and `pattern.hpp`'s
-  inner `Track` struct is to become `TrackSteps` (`sequencer.md` §3 updated
-  to match). Three 2026-09-02 bench findings recorded in
-  `docs/backlog.md` as its stage 0: the Sample Manager cannot see an
-  import's samples (registry split; Audition-vs-Load to confirm), SFZ
-  import does not search subfolders, and Sample Edit can only edit the
-  Browser's last load.
+  voice-steal policy with a measure-first rule on the voice count; a page map;
+  ordered stages. Track, Patch, Pattern and Song definitions confirmed the
+  same day (§1/§3.5): tempo moves to the Song, swing stays per Pattern with a
+  Song default, default pattern length becomes 32, and `pattern.hpp`'s inner
+  `Track` struct is to become `TrackSteps` (`sequencer.md` §3 updated to
+  match). Three 2026-09-02 bench findings recorded in `docs/backlog.md` as its
+  stage 0: the Sample Manager cannot see an import's samples (registry split;
+  Audition-vs-Load to confirm), SFZ import does not search subfolders, and
+  Sample Edit can only edit the Browser's last load.
 
 - `features/instrument-model.md` §12: a quick design for Voice/Preset bank
   management and on-device pad→sample mapping, requested directly (a Voice/
   Preset is already `Instrument`, not a new entity; a pad/key sample map is
   already the `Zone` model - the gap is entirely the on-device workflow to
-  build one without hand-authoring an `.sfz` off-device). Corrected the
-  doc's Status line and §6 in the same pass: only `INST_OP_SFZ_PROBE`/
+  build one without hand-authoring an `.sfz` off-device). Corrected the doc's
+  Status line and §6 in the same pass: only `INST_OP_SFZ_PROBE`/
   `_SFZ_LOAD`/`_SET_MOD_SLOT` were ever actually built: `BIND`/`SAVE`/`NEW`/
   `SET_ZONE`/etc. were a target design that was never implemented, which the
-  doc previously did not distinguish from what shipped. Cross-referenced
-  from `docs/backlog.md`'s "Voice / Preset does not exist as an entity" and
+  doc previously did not distinguish from what shipped. Cross-referenced from
+  `docs/backlog.md`'s "Voice / Preset does not exist as an entity" and
   `docs/roadmap.md`'s Phase 2.5 item 1.
 
 ### Fixed
@@ -1824,78 +1886,77 @@ versioning and release process.
   discoverable way to reach it — the only path was the rotary encoder while
   not in "Edit" mode, with no touch or softkey equivalent, unlike the Play
   page's dedicated Param</Param> keys. Added `< Param`/`Param >` to the
-  primary softkey bank (swapped with `< Stage`/`Stage >`, moved to the
-  shifted bank alongside Save/Load/Init - stage navigation already has a
-  touch equivalent via the tab bar, param navigation had none at all).
-  Also fixed `sendParam()` forwarding the new SAMPLE/SLOT sentinel
-  `wire_param` values as bogus `PARAM_*` ids when the shifted "Init"
-  softkey resent every parameter - it now skips them the same way
-  `stepParam()` already did.
+  primary softkey bank (swapped with `< Stage`/`Stage >`, moved to the shifted
+  bank alongside Save/Load/Init - stage navigation already has a touch
+  equivalent via the tab bar, param navigation had none at all). Also fixed
+  `sendParam()` forwarding the new SAMPLE/SLOT sentinel `wire_param` values as
+  bogus `PARAM_*` ids when the shifted "Init" softkey resent every parameter -
+  it now skips them the same way `stepParam()` already did.
 
 - Sample Edit could only ever edit the Sample Browser's most recent Load
   (`track-and-patch-model.md` §8 stage 0, first of the 2026-09-02 bench
-  findings): a sample that arrived any other way - an import, a second
-  load, a reopened frontend - left the page with "no sample" and no way to
-  change that. Added a **current sample**, shared UI state
-  (`ui/current_sample.h`) set by the Browser's Load and by a new "Edit"
-  softkey on the Sample Manager (shifted bank); Sample Edit now reads it and
-  takes geometry from the backend's cached `SampleMetadata` rather than the
-  Browser's listing, so any resident sample is editable regardless of how
-  it got there. ESP32 build and full host suite (174 tests) verified green.
+  findings): a sample that arrived any other way - an import, a second load, a
+  reopened frontend - left the page with "no sample" and no way to change
+  that. Added a **current sample**, shared UI state (`ui/current_sample.h`)
+  set by the Browser's Load and by a new "Edit" softkey on the Sample Manager
+  (shifted bank); Sample Edit now reads it and takes geometry from the
+  backend's cached `SampleMetadata` rather than the Browser's listing, so any
+  resident sample is editable regardless of how it got there. ESP32 build and
+  full host suite (174 tests) verified green.
 
-- SFZ import did not search subfolders for a sample (second of the
-  2026-09-02 bench findings): `Sfz::detail::ResolvePath` is SFZ-spec-correct
-  (`sample=` relative to the `.sfz`, `default_path=` prepended), but
-  real-world packs are routinely rearranged - the `.sfz` moved next to, or
-  above, its own `Samples/` folder - and nothing looked further than the
-  one resolved path. `sfz_loader.cpp`'s `ProbeCurrent()` now falls back to a
-  depth-limited (2 levels), case-insensitive basename search of the `.sfz`'s
-  own directory when the resolved path does not open, main-loop FatFs only;
-  the hit directory is cached and tried first so a multi-sample instrument
-  does not walk the tree once per sample. Daisy device build verified green;
-  bench verification with a real rearranged sample pack still open.
+- SFZ import did not search subfolders for a sample (second of the 2026-09-02
+  bench findings): `Sfz::detail::ResolvePath` is SFZ-spec-correct (`sample=`
+  relative to the `.sfz`, `default_path=` prepended), but real-world packs are
+  routinely rearranged - the `.sfz` moved next to, or above, its own
+  `Samples/` folder - and nothing looked further than the one resolved path.
+  `sfz_loader.cpp`'s `ProbeCurrent()` now falls back to a depth-limited (2
+  levels), case-insensitive basename search of the `.sfz`'s own directory when
+  the resolved path does not open, main-loop FatFs only; the hit directory is
+  cached and tried first so a multi-sample instrument does not walk the tree
+  once per sample. Daisy device build verified green; bench verification with
+  a real rearranged sample pack still open.
 
-- Sample Manager showed an empty "No samples in RAM" list while an SFZ
-  import was actually resident (third of the 2026-09-02 bench findings):
-  an import's samples live in the Daisy's own private registry
-  (`sfz_loader.cpp`), never pushed as `MSG_SAMPLE_META`, so the page's row
-  count stayed at 0 with no indication anything was loaded. `rebuildList()`
-  now updates its status label on every call rather than only on a row-count
-  change (which a permanently-zero count would never trigger), and
-  distinguishes the two zero-row cases using `SampleMemStatusMessage::in_use_bytes`
-  - the allocator both registries share - so RAM in use with nothing listed
-  now says an import is resident instead of implying nothing is loaded.
-  ESP32 build and full host suite (174 tests) verified green. Not a fix for
-  the underlying split registry (`track-and-patch-model.md` §4, stage 3).
+- Sample Manager showed an empty "No samples in RAM" list while an SFZ import
+  was actually resident (third of the 2026-09-02 bench findings): an import's
+  samples live in the Daisy's own private registry (`sfz_loader.cpp`), never
+  pushed as `MSG_SAMPLE_META`, so the page's row count stayed at 0 with no
+  indication anything was loaded. `rebuildList()` now updates its status label
+  on every call rather than only on a row-count change (which a
+  permanently-zero count would never trigger), and distinguishes the two
+  zero-row cases using `SampleMemStatusMessage::in_use_bytes` - the allocator
+  both registries share - so RAM in use with nothing listed now says an import
+  is resident instead of implying nothing is loaded. ESP32 build and full host
+  suite (174 tests) verified green. Not a fix for the underlying split
+  registry (`track-and-patch-model.md` §4, stage 3).
 
 ### Added
 
-- Retired the bare-WAV note-on fallback's any-channel behaviour (roadmap
-  Phase 2.5 item 1): `MSG_SAMPLE_SELECT` now binds a sample to one of 16
-  instrument slots (`SampleSelectMessage{sample_id, slot}`, matching
-  `MSG_NOTE_ON`'s channel), replacing the single engine-global "notes on any
-  channel play whatever was most recently loaded" selection. A slot with
-  nothing bound now drops the note rather than guessing. `SelectSample`/
-  `SelectedSample` are per-slot; `find_playable_sample()` looks up exactly
-  what a slot is bound to, nothing else. Updated round-trip and dispatch
-  tests; full host suites and both the Daisy device build and ESP32 build
-  verified green. `OnNoteOn` still has two separate branches (SFZ-instrument
-  vs. bare-WAV) — unifying them via a synthesised one-zone instrument is
-  still open, along with the single-instrument-residency limit found while
-  scoping this (recorded in `docs/backlog.md`).
+- Retired the bare-WAV note-on fallback's any-channel behaviour (roadmap Phase
+  2.5 item 1): `MSG_SAMPLE_SELECT` now binds a sample to one of 16 instrument
+  slots (`SampleSelectMessage{sample_id, slot}`, matching `MSG_NOTE_ON`'s
+  channel), replacing the single engine-global "notes on any channel play
+  whatever was most recently loaded" selection. A slot with nothing bound now
+  drops the note rather than guessing. `SelectSample`/ `SelectedSample` are
+  per-slot; `find_playable_sample()` looks up exactly what a slot is bound to,
+  nothing else. Updated round-trip and dispatch tests; full host suites and
+  both the Daisy device build and ESP32 build verified green. `OnNoteOn` still
+  has two separate branches (SFZ-instrument vs. bare-WAV) — unifying them via
+  a synthesised one-zone instrument is still open, along with the
+  single-instrument-residency limit found while scoping this (recorded in
+  `docs/backlog.md`).
 
 ### Changed
 
 - Unified `OnNoteOn`'s two branches (roadmap Phase 2.5 item 1, the part left
   open by the fallback retirement below): a bare sample bound to a slot with
-  `MSG_SAMPLE_SELECT` is now a one-zone Keyboard `Instrument` in
-  `SfzLoader`'s bank (`SfzLoader::BindSample()`) and resolves through exactly
-  the `InstrumentBank::ResolveNote()` path an `.sfz` import uses, so the note
-  path has one branch and no hardcoded root note - it is the zone's
-  `root_note`. To carry the old branch's behaviour across as zone/resolver
-  state rather than special cases: `SampleRef` gained the sample record's
-  resolved region/loop/fades/gain, which a zone inherits wherever it leaves
-  its own field at 0 (`instrument-model.md` §2's rule, now implemented;
+  `MSG_SAMPLE_SELECT` is now a one-zone Keyboard `Instrument` in `SfzLoader`'s
+  bank (`SfzLoader::BindSample()`) and resolves through exactly the
+  `InstrumentBank::ResolveNote()` path an `.sfz` import uses, so the note path
+  has one branch and no hardcoded root note - it is the zone's `root_note`. To
+  carry the old branch's behaviour across as zone/resolver state rather than
+  special cases: `SampleRef` gained the sample record's resolved
+  region/loop/fades/gain, which a zone inherits wherever it leaves its own
+  field at 0 (`instrument-model.md` §2's rule, now implemented;
   `Zone::loop_mode` distinguishes an explicit `ZONE_LOOP_OFF` from
   `ZONE_LOOP_INHERIT`, and the SFZ mapper emits Off for `no_loop`);
   `ZONE_FLAG_LIVE_FILTER_ENV` makes a zone take filter/ADSR from
@@ -1908,29 +1969,28 @@ versioning and release process.
   `instrument-model.md` §12.1 had deferred. `audio_engine.cpp`'s parallel
   `s_slot_sample_id[]` registry is gone (`SelectSample`/`SelectedSample`
   delegate to `BindSample`/`BoundSample`; `UnloadSample` calls
-  `ForgetLoadedSample`). Two behaviour changes: note-offs on a bare-bound
-  slot are now slot-scoped like an import's, and the SFZ-replacement bank
-  reset is scoped to the slot being replaced, so bare bindings and mod slots
-  on other slots survive an import (previously wiped). One refusal: binding
-  a bare sample over a slot holding an SFZ import is rejected with a log line
-  rather than silently shadowed - see `docs/backlog.md`'s residency entry.
-  5 new `instrument_test` cases + 1 `sfz_import_test`; full Daisy host suite
-  (410) green; Daisy device build green. Bench 2026-09-02: notes play
-  through the unified path.
+  `ForgetLoadedSample`). Two behaviour changes: note-offs on a bare-bound slot
+  are now slot-scoped like an import's, and the SFZ-replacement bank reset is
+  scoped to the slot being replaced, so bare bindings and mod slots on other
+  slots survive an import (previously wiped). One refusal: binding a bare
+  sample over a slot holding an SFZ import is rejected with a log line rather
+  than silently shadowed - see `docs/backlog.md`'s residency entry. 5 new
+  `instrument_test` cases + 1 `sfz_import_test`; full Daisy host suite (410)
+  green; Daisy device build green. Bench 2026-09-02: notes play through the
+  unified path.
 
 - The Play page's parameter cycle gained a Slot control (0..15): notes now go
   out on the selected instrument slot instead of hardcoded channel 0. The
   Sample Manager page gained a Slot selector (Shift+Slot -/+) and its Select
   action now binds the focused sample to that slot rather than to "any
-  channel". The Voice page's Sample tab gained SAMPLE (cycle resident
-  samples) and SLOT controls, replacing the passive "mirror whatever the
-  Sample Browser last loaded" behaviour — it now genuinely lets a voice
-  choose which sample it plays and which slot that binding targets.
-  Compile-verified (both firmware images build); not yet verified on
-  hardware.
+  channel". The Voice page's Sample tab gained SAMPLE (cycle resident samples)
+  and SLOT controls, replacing the passive "mirror whatever the Sample Browser
+  last loaded" behaviour — it now genuinely lets a voice choose which sample
+  it plays and which slot that binding targets. Compile-verified (both
+  firmware images build); not yet verified on hardware.
 
-- Wired the modulation matrix's mod-slot protocol op end to end (roadmap
-  Phase 2.5 item 4, `param-locks-and-modulation.md` §9 stage 4):
+- Wired the modulation matrix's mod-slot protocol op end to end (roadmap Phase
+  2.5 item 4, `param-locks-and-modulation.md` §9 stage 4):
   `Instrument::mod_slots[8]` (`instrument.hpp`) replaces the previous
   temporary engine-global slot array, written by a new `INST_OP_SET_MOD_SLOT`
   op riding the existing `MSG_INST_OP` (extends `InstOpMessage` with
@@ -1938,40 +1998,41 @@ versioning and release process.
   `mod_flags`; `path` is unused for this op) via `SfzLoader::SetModSlot()`.
   `VoiceManager::TickModulation()` now takes a `ModSlotResolver` (function
   pointer + context, mirroring `instrument.hpp`'s `SampleResolver`) and looks
-  up each voice's OWN instrument's slots via `Voice::slot` instead of
-  applying one shared array to every voice — two voices from different
-  instruments can now be modulated completely independently in the same
-  tick. ESP32 send wrapper `inter_mcu_send_mod_slot()`; round-trip test
+  up each voice's OWN instrument's slots via `Voice::slot` instead of applying
+  one shared array to every voice — two voices from different instruments can
+  now be modulated completely independently in the same tick. ESP32 send
+  wrapper `inter_mcu_send_mod_slot()`; round-trip test
   (`message_types_test.cpp`) and dispatch test (`message_dispatch_test.cpp`);
   `inter-mcu-protocol.md` updated. `PARAM_MODULATION_MATRIX`'s (0x0A)
-  temporary `OnControlChange` case is deleted now that real matrix slots
-  exist (enum value stays reserved, per the design doc's own note). Read
-  directly from the audio callback with no mailbox — a `ModSlot` is smaller
-  than this architecture's atomic word, but every field a torn read could
-  produce is still bounds-checked downstream (`ModSources::Get()`/
+  temporary `OnControlChange` case is deleted now that real matrix slots exist
+  (enum value stays reserved, per the design doc's own note). Read directly
+  from the audio callback with no mailbox — a `ModSlot` is smaller than this
+  architecture's atomic word, but every field a torn read could produce is
+  still bounds-checked downstream (`ModSources::Get()`/
   `EvaluateModMatrix()`'s `default` cases), so the worst case is one
   self-correcting control tick, a different risk class from
-  `VoiceLiveParams`/`ParaphonicParams` where a torn read could reach
-  hardware CV or a sustained audible wrong state. 7 new tests (2 protocol,
-  2 `Instrument` storage, 3 `VoiceManagerModulationTest`, including one
-  proving two instrument slots are modulated independently — the actual
-  behavior this change exists for). No UI sends this op yet, so it remains a
-  no-op on hardware until something does; `SRC_MODWHEEL`/`SRC_AFTERTOUCH`
-  still read 0 (MIDI CC/aftertouch forwarding is a separate, still-open,
-  gap). Daisy device build and ESP32 build both verified green.
+  `VoiceLiveParams`/`ParaphonicParams` where a torn read could reach hardware
+  CV or a sustained audible wrong state. 7 new tests (2 protocol, 2
+  `Instrument` storage, 3 `VoiceManagerModulationTest`, including one proving
+  two instrument slots are modulated independently — the actual behavior this
+  change exists for). No UI sends this op yet, so it remains a no-op on
+  hardware until something does; `SRC_MODWHEEL`/`SRC_AFTERTOUCH` still read 0
+  (MIDI CC/aftertouch forwarding is a separate, still-open, gap). Daisy device
+  build and ESP32 build both verified green.
 
-- Added the second envelope, `Voice::env2` (roadmap Phase 2.5 item 4, `SRC_ENV_FILTER`):
-  the same `Envelope` class as the amp envelope, triggered and released
-  alongside it from `Trigger()`/`Release()`/`ReleaseSlot()`/`Choke()`. Unlike
-  the amp envelope, it's a modulation source rather than audio, so it
-  advances via the new `Envelope::AdvanceBlock(n)` once per control tick
-  instead of `Process()` once per sample — the same result (pinned by
-  matching `n` calls to `Process()` across every attack/decay/sustain/release
-  boundary a block can land on) without doubling the amp envelope's
-  per-sample cost for a value nothing reads between ticks. ADSR comes from
-  new `VoiceTriggerParams::filter_env_*` fields, defaulted the same as the
-  amp envelope rather than zone-derived — giving `Zone` its own filter-
-  envelope ADSR is a wire-format chunk bump, still open. 10 host tests (6 for
+- Added the second envelope, `Voice::env2` (roadmap Phase 2.5 item 4,
+  `SRC_ENV_FILTER`): the same `Envelope` class as the amp envelope, triggered
+  and released alongside it from
+  `Trigger()`/`Release()`/`ReleaseSlot()`/`Choke()`. Unlike the amp envelope,
+  it's a modulation source rather than audio, so it advances via the new
+  `Envelope::AdvanceBlock(n)` once per control tick instead of `Process()`
+  once per sample — the same result (pinned by matching `n` calls to
+  `Process()` across every attack/decay/sustain/release boundary a block can
+  land on) without doubling the amp envelope's per-sample cost for a value
+  nothing reads between ticks. ADSR comes from new
+  `VoiceTriggerParams::filter_env_*` fields, defaulted the same as the amp
+  envelope rather than zone-derived — giving `Zone` its own filter- envelope
+  ADSR is a wire-format chunk bump, still open. 10 host tests (6 for
   `AdvanceBlock` itself against a `Process()` reference, 4 extending
   `VoiceManagerTest`/`VoiceManagerModulationTest`, plus the choke/release
   pairing).
@@ -1985,20 +2046,20 @@ versioning and release process.
   cutoff are gated on the multiplier being away from identity, so an
   unmodulated voice pays neither the filter's `tan()` recompute nor an
   increment rewrite; gain and pan are unconditional (one multiply/add each,
-  already the mixer's application point). A stolen voice resets its
-  modulation to identity at `Trigger()` so it never renders a block with the
-  previous note's sweep still applied. The mod-slot array is engine-global
-  and currently empty — nothing writes it yet, so this is a no-op on hardware
+  already the mixer's application point). A stolen voice resets its modulation
+  to identity at `Trigger()` so it never renders a block with the previous
+  note's sweep still applied. The mod-slot array is engine-global and
+  currently empty — nothing writes it yet, so this is a no-op on hardware
   until the mod-slot protocol op (Phase 2.5 item 4, still open) lands. 9 host
   tests extending `VoiceManagerTest`.
 
-- Added the modulation matrix, `audio/mod_matrix.hpp` (roadmap Phase 2.5
-  item 4): eight instrument-scoped slots routing a source to cutoff, gain,
-  pitch or pan with a depth and a linear/exponential/S curve, evaluated at
-  control rate into block-rate multipliers. Slots on one destination sum. Gain
-  floors at silence rather than inverting, cutoff is exponential in octaves so
-  a depth means the same thing at 200 Hz and 2 kHz, and an empty matrix is an
-  exact identity so an unmodulated voice is unchanged. 19 host tests.
+- Added the modulation matrix, `audio/mod_matrix.hpp` (roadmap Phase 2.5 item
+  4): eight instrument-scoped slots routing a source to cutoff, gain, pitch or
+  pan with a depth and a linear/exponential/S curve, evaluated at control rate
+  into block-rate multipliers. Slots on one destination sum. Gain floors at
+  silence rather than inverting, cutoff is exponential in octaves so a depth
+  means the same thing at 200 Hz and 2 kHz, and an empty matrix is an exact
+  identity so an unmodulated voice is unchanged. 19 host tests.
 
 - Added the two modulation primitives (roadmap Phase 2.5 item 4):
   `audio/param_slew.hpp`, a 32-entry control-tick ramp table used anywhere a
@@ -2011,50 +2072,50 @@ versioning and release process.
 
 - The Daisy now applies the per-track mixer in the voice render sum (roadmap
   Phase 2.5 item 2, stage 2b) and drives it from `MSG_MIX_OP`. Track gain and
-  pan offset fold into each voice's existing gain/pan once per voice per block,
-  outside the sample loop, so the cost is two multiplies and an add per voice
-  per block and nothing per sample. A voice is scoped by its instrument slot,
-  and an unbound mixer reproduces the previous output exactly.
-  `MIX_OP_SET_MASTER` is accepted and stored but deliberately not applied yet —
-  `PARAM_VOLUME` still owns master gain, and two controls writing one value
+  pan offset fold into each voice's existing gain/pan once per voice per
+  block, outside the sample loop, so the cost is two multiplies and an add per
+  voice per block and nothing per sample. A voice is scoped by its instrument
+  slot, and an unbound mixer reproduces the previous output exactly.
+  `MIX_OP_SET_MASTER` is accepted and stored but deliberately not applied yet
+  — `PARAM_VOLUME` still owns master gain, and two controls writing one value
   with no defined winner is worse than waiting to reconcile them.
 
-- Added the mixer protocol (roadmap Phase 2.5 item 2, stage 2):
-  `MSG_MIX_OP` (0x78, E→D) carrying one idempotent control change, and
-  `MSG_MIX_METERS` (0x79, D→E) carrying per-track peak. Wire encodings are
-  documented per op and converted through `WaveX::Mix`, so the two ends cannot
-  disagree about what a fader position means; pan reuses `PARAM_PAN`'s existing
-  convention rather than inventing a second one. Adds `SET_MUTE_MASK` beyond
-  the original design list, because expanding a solo into up to 16 separate
-  mute messages walks the engine through intermediate states that are audible
-  through the 5 ms mute ramps. Round-trip tested; nothing drives it yet.
+- Added the mixer protocol (roadmap Phase 2.5 item 2, stage 2): `MSG_MIX_OP`
+  (0x78, E→D) carrying one idempotent control change, and `MSG_MIX_METERS`
+  (0x79, D→E) carrying per-track peak. Wire encodings are documented per op
+  and converted through `WaveX::Mix`, so the two ends cannot disagree about
+  what a fader position means; pan reuses `PARAM_PAN`'s existing convention
+  rather than inventing a second one. Adds `SET_MUTE_MASK` beyond the original
+  design list, because expanding a solo into up to 16 separate mute messages
+  walks the engine through intermediate states that are audible through the 5
+  ms mute ramps. Round-trip tested; nothing drives it yet.
 
 - Added the per-track mixer model, `firmware/shared/audio/track_mix.hpp`
   (roadmap Phase 2.5 item 2, stage 1): a 16-track gain/pan/mute table with
   click-free 5 ms soft-mute ramps, dB↔linear conversion, solo-set→mute-set
   expansion, and the peak↔meter-byte mapping. Shared by both MCUs so the fader
   the frontend draws and the gain the engine applies cannot disagree; solo is
-  expanded to mutes on the frontend by design, so a dropped link cannot leave a
-  hidden solo stranded on the backend. 22 host tests. Not yet wired into the
+  expanded to mutes on the frontend by design, so a dropped link cannot leave
+  a hidden solo stranded on the backend. 22 host tests. Not yet wired into the
   audio callback or the wire — that lands with the 0x78/0x79 protocol.
 
-- Added the **loop splice view** to the sample edit page (roadmap 1.5.6 item 1):
-  the audio before `loop_end` on the left and from `loop_start` on the right,
-  butted at a centre seam, so a loop can be aligned by eye — the only way to
-  see a discontinuity that exists between two distant points. It appears when a
-  loop marker is focused with Loop on, and both halves always span the same
-  number of frames, so they stay comparable even near the start or end of a
-  file. Built from two ordinary `WaveformView`s, so stacked L/R traces apply to
-  each half and a seam can be judged per channel.
+- Added the **loop splice view** to the sample edit page (roadmap 1.5.6 item
+  1): the audio before `loop_end` on the left and from `loop_start` on the
+  right, butted at a centre seam, so a loop can be aligned by eye — the only
+  way to see a discontinuity that exists between two distant points. It
+  appears when a loop marker is focused with Loop on, and both halves always
+  span the same number of frames, so they stay comparable even near the start
+  or end of a file. Built from two ordinary `WaveformView`s, so stacked L/R
+  traces apply to each half and a seam can be judged per channel.
 
 - The sample edit page's four marker handles (S, E, LS, LE) are now
-  **touch-draggable** (roadmap 1.5.2 item 2), not encoder-only. Each is bounded
-  by its neighbours so it stops against them instead of pushing them along, the
-  encoder focus follows the handle you drag, and edits are coalesced to ~12 Hz
-  during a drag rather than one per LVGL press event. The frontend now also
-  enforces the backend's 256-frame loop minimum: shorter loops were never
-  rejected, they silently cleared `loop_enabled`, so a tight loop could be
-  drawn as ON and then turn itself off a round trip later.
+  **touch-draggable** (roadmap 1.5.2 item 2), not encoder-only. Each is
+  bounded by its neighbours so it stops against them instead of pushing them
+  along, the encoder focus follows the handle you drag, and edits are
+  coalesced to ~12 Hz during a drag rather than one per LVGL press event. The
+  frontend now also enforces the backend's 256-frame loop minimum: shorter
+  loops were never rejected, they silently cleared `loop_enabled`, so a tight
+  loop could be drawn as ON and then turn itself off a round trip later.
 
 - Added [`docs/spi-notes.md`](docs/spi-notes.md): what libDaisy 8.1 actually
   supports for SPI slave/DMA, a minimal fixed-frame bring-up recipe, and a
@@ -2068,62 +2129,64 @@ versioning and release process.
 - The sample browser's detail panel now shows a **waveform preview** of the
   loaded sample (roadmap 1.5.3), with a "Load to preview" hint when the
   highlighted row is something else. `MSG_ENVELOPE_REQ` is served from sample
-  RAM on the Daisy, so only a loaded sample has an envelope to fetch — which is
-  also why this costs nothing while scrolling, the concern that had kept the
-  item open. It shares the envelope cache with the edit page, so revisiting a
-  sample redraws without a round trip.
-- Added `EnvelopeFetcher` (`components/envelope_fetcher.{h,cpp}`): the envelope
-  request/assemble/commit/timeout state machine, extracted from the sample edit
-  page so the browser could share it rather than repeat its cross-task
-  release/acquire handling. Host-tested with 13 tests — coverage that logic
-  never had — including the case it was shaped by, where a run abandoned
-  without releasing the cache's arming blocked every subsequent waveform in the
-  process until reboot.
+  RAM on the Daisy, so only a loaded sample has an envelope to fetch — which
+  is also why this costs nothing while scrolling, the concern that had kept
+  the item open. It shares the envelope cache with the edit page, so
+  revisiting a sample redraws without a round trip.
+- Added `EnvelopeFetcher` (`components/envelope_fetcher.{h,cpp}`): the
+  envelope request/assemble/commit/timeout state machine, extracted from the
+  sample edit page so the browser could share it rather than repeat its
+  cross-task release/acquire handling. Host-tested with 13 tests — coverage
+  that logic never had — including the case it was shaped by, where a run
+  abandoned without releasing the cache's arming blocked every subsequent
+  waveform in the process until reboot.
 
 - Added `firmware/esp32/tests/widget/`, a host test target that renders LVGL
   widgets with the **real vendored LVGL** and asserts on the resulting pixels.
   LVGL's software renderer draws into a plain memory buffer, so a widget's
-  actual output is checkable without a panel — correcting a previously recorded
-  belief that UI widgets could not be host-tested. `waveform_view_test.cpp`
-  covers the stacked L/R traces, including the channel-swap case that was the
-  only real correctness risk there; the suite was verified by mutation to fail
-  against a deliberately swapped de-interleave. Adds ~12 s to `make test-esp32`.
-  See `docs/testing_guide.md` § *Testing LVGL widgets by pixel*.
+  actual output is checkable without a panel — correcting a previously
+  recorded belief that UI widgets could not be host-tested.
+  `waveform_view_test.cpp` covers the stacked L/R traces, including the
+  channel-swap case that was the only real correctness risk there; the suite
+  was verified by mutation to fail against a deliberately swapped
+  de-interleave. Adds ~12 s to `make test-esp32`. See `docs/testing_guide.md`
+  § *Testing LVGL widgets by pixel*.
 
-- The sample edit page's waveform now draws **two stacked traces for stereo** —
-  L above R, each labelled on the panel, each with its own grid zero line and
-  separated by a divider — with mono files using the full height (roadmap 1.5.7
-  item 1). A loop seam can now be judged per channel, which a combined trace
-  could not show: a loop tuned to look clean on L can click audibly on R. This
-  needed no protocol change; the wire, the envelope cache and the Daisy's
-  channel resolution already carried both channels, and `WaveformView` was
-  collapsing them to the widest excursion of either on arrival.
+- The sample edit page's waveform now draws **two stacked traces for stereo**
+  — L above R, each labelled on the panel, each with its own grid zero line
+  and separated by a divider — with mono files using the full height (roadmap
+  1.5.7 item 1). A loop seam can now be judged per channel, which a combined
+  trace could not show: a loop tuned to look clean on L can click audibly on
+  R. This needed no protocol change; the wire, the envelope cache and the
+  Daisy's channel resolution already carried both channels, and `WaveformView`
+  was collapsing them to the widest excursion of either on arrival.
 
 ### Fixed
 
 - Fixed inverted encoder direction on the voice page: while editing a
   parameter, turning the encoder counter-clockwise *increased* the value. The
-  cause was a disagreement between the two input producers rather than the page
-  itself — `ui_task.cpp` posted the rotary encoder's raw **signed** count as
-  `InputEvent::delta` while posting the pot's as a **magnitude**, so the same
-  `-delta` negation was correct for one control and inverting for the other.
-  The sample edit page shipped with this and patched it locally; the voice page
-  never was.
+  cause was a disagreement between the two input producers rather than the
+  page itself — `ui_task.cpp` posted the rotary encoder's raw **signed** count
+  as `InputEvent::delta` while posting the pot's as a **magnitude**, so the
+  same `-delta` negation was correct for one control and inverting for the
+  other. The sample edit page shipped with this and patched it locally; the
+  voice page never was.
 
 ### Changed
 
 - **The analog CV path is deferred and now compiled out by default.** WaveX's
-  filter and VCA are digital — a per-voice state-variable filter and gain — but
-  the earlier paraphonic analog plan (one MCP4728 quad-DAC feeding an external
-  SSI2164 across the stereo mix) was still compiled in unconditionally, with no
-  enable flag at all. Every 1 kHz control tick was computing a paraphonic
-  envelope and two `expf()` calls inside the audio callback for hardware that
-  is not fitted, and the main loop was flushing I2C to a DAC that never
-  answers. `WAVEX_ANALOG_CV_ENABLED` now defaults to 0 and guards both. Nothing
-  is deleted: the CV router, both backends and the calibration page remain, and
-  `make daisy-stageb` sets the flag so the enabled path keeps building in CI.
-  The Phase 1 and 2.5 gates no longer require analog bench work that no build
-  could have passed, and Phase 3 is marked deferred.
+  filter and VCA are digital — a per-voice state-variable filter and gain —
+  but the earlier paraphonic analog plan (one MCP4728 quad-DAC feeding an
+  external SSI2164 across the stereo mix) was still compiled in
+  unconditionally, with no enable flag at all. Every 1 kHz control tick was
+  computing a paraphonic envelope and two `expf()` calls inside the audio
+  callback for hardware that is not fitted, and the main loop was flushing I2C
+  to a DAC that never answers. `WAVEX_ANALOG_CV_ENABLED` now defaults to 0 and
+  guards both. Nothing is deleted: the CV router, both backends and the
+  calibration page remain, and `make daisy-stageb` sets the flag so the
+  enabled path keeps building in CI. The Phase 1 and 2.5 gates no longer
+  require analog bench work that no build could have passed, and Phase 3 is
+  marked deferred.
 
 - The Daisy now runs at **480 MHz** instead of 400 MHz — `main()` calls
   `hw.Init(true)` to select `System::Config::Boost()`, the STM32H750's rated
@@ -2138,24 +2201,25 @@ versioning and release process.
 - `InputEvent::delta` is now a magnitude from both input producers, with
   direction carried solely by the event type, and `InputEvent::steps()` is the
   single supported way to read it — size from `delta`, sign from the type.
-  Clockwise increases, always, on every page (roadmap 1.5.2 item 5). The helper
-  takes the magnitude defensively, so a producer regression can no longer
-  reverse a page, and host tests pin the contract including the signed-delta
-  case that caused both defects.
+  Clockwise increases, always, on every page (roadmap 1.5.2 item 5). The
+  helper takes the magnitude defensively, so a producer regression can no
+  longer reverse a page, and host tests pin the contract including the
+  signed-delta case that caused both defects.
 
 ## [0.3.0] - 2026-09-01
 
 ### Added
 
 - Added debug and release build profiles on both MCUs, with
-  `WAVEX_BUILD_DEBUG` as the master switch ([Build profiles](README.md#build-profiles)).
-  `make daisy-release` / `make esp32-release` build with it off, dropping the
-  console command surface — runtime log-level control on both boards, plus
-  screenshots on the ESP32 — from the image. `make release` builds both and runs
-  `make check-release-clean`, which fails if any console token string survives
-  into a release image. The Daisy's `WAVEX-LOG` handling previously had no
-  compile guard at all and shipped in every build; `WAVEX-ENTER-DFU`
-  deliberately still does, being the only reflash path needing no BOOT+RESET.
+  `WAVEX_BUILD_DEBUG` as the master switch ([Build
+  profiles](README.md#build-profiles)). `make daisy-release` / `make
+  esp32-release` build with it off, dropping the console command surface —
+  runtime log-level control on both boards, plus screenshots on the ESP32 —
+  from the image. `make release` builds both and runs `make
+  check-release-clean`, which fails if any console token string survives into
+  a release image. The Daisy's `WAVEX-LOG` handling previously had no compile
+  guard at all and shipped in every build; `WAVEX-ENTER-DFU` deliberately
+  still does, being the only reflash path needing no BOOT+RESET.
 - Added `-Wundef` to the Daisy's first-party warning flags. A `#if` on an
   undefined macro evaluates to 0 silently, so a feature guard whose flag was
   renamed or never included compiles the feature out with no diagnostic and no
@@ -2169,9 +2233,10 @@ versioning and release process.
   groups, and one-shot note behavior. Imports are all-or-nothing with a 4 MiB
   per-sample cap and 8 MiB RAM reserve; unsupported SFZ opcodes are skipped.
 - Enabled `.sfz` files in the sample browser. SFZ selection disables Audition,
-  preflights referenced WAVs and resident-memory requirements in the info pane,
-  blocks invalid/oversized loads with explicit warnings, and shows separate
-  total-instrument and current-WAV progress bars during cooperative runtime load.
+  preflights referenced WAVs and resident-memory requirements in the info
+  pane, blocks invalid/oversized loads with explicit warnings, and shows
+  separate total-instrument and current-WAV progress bars during cooperative
+  runtime load.
 
 ## [0.2.1] - 2026-08-31
 
@@ -2189,8 +2254,8 @@ versioning and release process.
   payloads before sample eviction/allocation; resident metadata now comes from
   the Daisy-parsed WAV geometry rather than optional ESP32 hints, including
   sample rates above 65,535 Hz.
-- Prevented near-4 GiB allocation sizes from wrapping the SDRAM extent count to
-  zero and returning an unreserved pointer, and bounded unterminated
+- Prevented near-4 GiB allocation sizes from wrapping the SDRAM extent count
+  to zero and returning an unreserved pointer, and bounded unterminated
   `MSG_SAMPLE_LOAD` paths at the Daisy dispatch boundary.
 - Replaced RAM-voice float playback position with an exact frame plus fixed
   fractional phase so long mono samples continue beyond binary32's 2^24-frame
@@ -2214,60 +2279,57 @@ versioning and release process.
   trigger: the USB ISR only captures bytes; parsing and the reply happen on
   the main loop through the log ring.
 - **ESP32**: the same grammar on the console UART (same listener as the
-  screenshot token). Module names also mirror into their `WAVEX-<MODULE>`
-  IDF tag — on the ESP32 both the module byte and IDF's per-tag level gate
-  output — and unmatched names apply as verbatim IDF tags via
-  `esp_log_level_set`, which makes the 400+ plain `ESP_LOGx` call sites
-  (`UI_NAVIGATOR`, `packet_router`, ...) individually tunable too.
-- **sdkconfig**: `CONFIG_LOG_MAXIMUM_LEVEL` raised to VERBOSE with the
-  default level still INFO, so DEBUG/VERBOSE call sites exist in the binary
-  and can be enabled per tag at runtime. Previously
-  `MAXIMUM_EQUALS_DEFAULT=y` compiled them out — detail could never be
-  turned on without a rebuild.
+  screenshot token). Module names also mirror into their `WAVEX-<MODULE>` IDF
+  tag — on the ESP32 both the module byte and IDF's per-tag level gate output
+  — and unmatched names apply as verbatim IDF tags via `esp_log_level_set`,
+  which makes the 400+ plain `ESP_LOGx` call sites (`UI_NAVIGATOR`,
+  `packet_router`, ...) individually tunable too.
+- **sdkconfig**: `CONFIG_LOG_MAXIMUM_LEVEL` raised to VERBOSE with the default
+  level still INFO, so DEBUG/VERBOSE call sites exist in the binary and can be
+  enabled per tag at runtime. Previously `MAXIMUM_EQUALS_DEFAULT=y` compiled
+  them out — detail could never be turned on without a rebuild.
 - **`scripts/wavex_log.py`**: the configurator. `--list` prints the module
   table (parsed from `logging_config.h`, the single source of truth);
-  `wavex_log.py <board> <MODULE|tag|*|?> [LEVEL]` sends the command over
-  the right serial port (without claiming it, so it coexists with
-  `serial_log.py`) and tails `logs/<board>.log` for the confirmation.
+  `wavex_log.py <board> <MODULE|tag|*|?> [LEVEL]` sends the command over the
+  right serial port (without claiming it, so it coexists with `serial_log.py`)
+  and tails `logs/<board>.log` for the confirmation.
 - `docs/logging.md` documents the model, the commands, and level-choice
-  guidance; remaining migrations (UART_LOGx fold-in, leveling the legacy
-  Daisy call sites) are recorded in `docs/backlog.md`.
+  guidance; remaining migrations (UART_LOGx fold-in, leveling the legacy Daisy
+  call sites) are recorded in `docs/backlog.md`.
 
 ### Added — leveled, per-module debug logging core (`logging_config.h` rework)
 
 - `WAVEX_LOGE/W/I/D/T(MODULE, ...)` replace the flat per-component on/off
   booleans. Two gates per call: a compile-time ceiling
   (`WAVEX_LOG_CEILING_<MODULE>`, default TRACE — calls above it constant-fold
-  away for hot paths) and a runtime per-module level
-  (`WaveX::Log::SetLevel`), so one subsystem can be deep-dived without a
-  reflash and without dragging every other subsystem's chatter along. The
-  module list is a single X-macro table; levels are numerically
-  `esp_log_level_t`, and ESP32 emission routes through `ESP_LOG` (IDF per-tag
-  control stacks on top). Daisy emission still goes through the non-blocking
-  log ring with its main-loop-only contract.
-- `WaveX::Log::ApplyLevelCommand` parses the shared console grammar
-  `WAVEX-LOG <MODULE|*> <OFF|ERROR|WARN|INFO|DEBUG|TRACE|0-5>` used by both
-  boards' control channels (wired up in subsequent stages), host-tested in
+  away for hot paths) and a runtime per-module level (`WaveX::Log::SetLevel`),
+  so one subsystem can be deep-dived without a reflash and without dragging
+  every other subsystem's chatter along. The module list is a single X-macro
+  table; levels are numerically `esp_log_level_t`, and ESP32 emission routes
+  through `ESP_LOG` (IDF per-tag control stacks on top). Daisy emission still
+  goes through the non-blocking log ring with its main-loop-only contract.
+- `WaveX::Log::ApplyLevelCommand` parses the shared console grammar `WAVEX-LOG
+  <MODULE|*> <OFF|ERROR|WARN|INFO|DEBUG|TRACE|0-5>` used by both boards'
+  control channels (wired up in subsequent stages), host-tested in
   `firmware/shared/tests/config/`.
-- Legacy `WAVEX_LOG_DAISY(component, ...)` call sites keep working as INFO
-  via an alias until each site is given a real level. Removed the unused
-  macro families (`WAVEX_LOG_ESP_*`, `WAVEX_IF_LOGGING`, convenience
-  wrappers) and the dead per-component booleans.
+- Legacy `WAVEX_LOG_DAISY(component, ...)` call sites keep working as INFO via
+  an alias until each site is given a real level. Removed the unused macro
+  families (`WAVEX_LOG_ESP_*`, `WAVEX_IF_LOGGING`, convenience wrappers) and
+  the dead per-component booleans.
 
 ### Changed — per-request browse tracing on the Daisy is DEBUG level now
 
-- The `BROWSE_REQ`/"Directory listing" trace lines in
-  `daisy_filesystem.cpp` printed on every file-browser page fetch; they are
-  now `WAVEX_LOGD(STORAGE, ...)` — silent at the default INFO level, one
-  `WAVEX-LOG STORAGE DEBUG` away when needed. Listing failures remain
-  errors.
+- The `BROWSE_REQ`/"Directory listing" trace lines in `daisy_filesystem.cpp`
+  printed on every file-browser page fetch; they are now `WAVEX_LOGD(STORAGE,
+  ...)` — silent at the default INFO level, one `WAVEX-LOG STORAGE DEBUG` away
+  when needed. Listing failures remain errors.
 
 ### Fixed — file browser no longer flashes "Error loading files" on every navigation
 
 - `update_file_browser_ui()` labeled the gap before a fresh directory's first
-  browse page arrives as an error row. It now shows the pagination spinner
-  row for that state, and the row's label reads "Loading..." (it previously
-  said "Loading more...", which was wrong for a first page). Found by the
+  browse page arrives as an error row. It now shows the pagination spinner row
+  for that state, and the row's label reads "Loading..." (it previously said
+  "Loading more...", which was wrong for a first page). Found by the
   2026-08-30 comment audit: the branch's own comment admitted the mislabel.
 
 ### Fixed — SPI link config: Daisy `PIN_SPI_MOSI` aliased to the MISO pin
@@ -2284,12 +2346,12 @@ versioning and release process.
 - `make test-asan` builds and runs all three host test suites with
   `-fsanitize=address,undefined` into separate `build-asan/` directories, and
   CI runs it as its own step. Individual suites take
-  `-DWAVEX_TEST_SANITIZE=address` (or `=thread`).
-  `-fno-sanitize-recover=all` is set so a UBSan diagnostic fails the test
-  rather than printing and continuing. Rationale: an out-of-bounds read
-  returns a plausible value, so the existing suite executed two of the August
-  2026 audit defects on every run without observing them — the release-tail
-  overread in `VoiceManager::Render` is reported by ASan under the *existing*
+  `-DWAVEX_TEST_SANITIZE=address` (or `=thread`). `-fno-sanitize-recover=all`
+  is set so a UBSan diagnostic fails the test rather than printing and
+  continuing. Rationale: an out-of-bounds read returns a plausible value, so
+  the existing suite executed two of the August 2026 audit defects on every
+  run without observing them — the release-tail overread in
+  `VoiceManager::Render` is reported by ASan under the *existing*
   `voice_manager_test`, with no new test body. See
   `docs/testing-remediation.md`.
 
@@ -2300,36 +2362,35 @@ versioning and release process.
   `-Wunused-parameter`/`-Wsign-compare` warnings IDF suppresses globally.
   LVGL's interface headers are re-declared `SYSTEM` in the `ui` and `main`
   components (inline helpers in `lv_draw_buf.h` fired in every TU that sees
-  lvgl.h). `shared` was already clean; nearly all first-party warnings were
-  in `ui`, plus two in `main`'s `esp_uart_link.cpp`. The count is now zero.
+  lvgl.h). `shared` was already clean; nearly all first-party warnings were in
+  `ui`, plus two in `main`'s `esp_uart_link.cpp`. The count is now zero.
 - Two finds with substance: the sample-load request's `sample_rate` is a
-  `uint16_t` hint, so a >65535 Hz rate silently wrapped (96 kHz → 30464) —
-  it now degrades to 0 = unknown, which Daisy treats as "re-read from the
-  file"; and the UART TX wake marker was `0x7F` cast into
-  `uart_event_type_t`, a value outside the enum's range where the cast's
-  result is formally unspecified — it is now `UART_EVENT_MAX`, a real
-  enumerator the driver never posts. ~60 warnings were one root cause —
-  `Softkey::why` added without a default member initializer — fixed with
-  one `{}`.
+  `uint16_t` hint, so a >65535 Hz rate silently wrapped (96 kHz → 30464) — it
+  now degrades to 0 = unknown, which Daisy treats as "re-read from the file";
+  and the UART TX wake marker was `0x7F` cast into `uart_event_type_t`, a
+  value outside the enum's range where the cast's result is formally
+  unspecified — it is now `UART_EVENT_MAX`, a real enumerator the driver never
+  posts. ~60 warnings were one root cause — `Softkey::why` added without a
+  default member initializer — fixed with one `{}`.
 
 ### Added — the Daisy firmware image builds with `-Wall -Wextra -Wconversion`
 
 - The Daisy firmware target previously compiled with **no warning flags at
   all**. It now builds with the same set as the host tests, scoped to
-  first-party code: `daisy`, `DaisySP`, the STM32 HAL and the CMSIS-DSP
-  object library are marked `SYSTEM` so their headers are consumed via
-  `-isystem` (none of them build clean under `-Wconversion`). Warnings, not
-  `-Werror`, for the same reason as the host suites. First-party warning
-  count is zero in both the Stage A and Stage B flag-set builds.
+  first-party code: `daisy`, `DaisySP`, the STM32 HAL and the CMSIS-DSP object
+  library are marked `SYSTEM` so their headers are consumed via `-isystem`
+  (none of them build clean under `-Wconversion`). Warnings, not `-Werror`,
+  for the same reason as the host suites. First-party warning count is zero in
+  both the Stage A and Stage B flag-set builds.
 - The sweep's findings: `CvCalFile`'s `packed` attribute had **always been
   ignored** by GCC (non-POD field), so it was deleted and the actual on-disk
   layout — which never changed — is now pinned by `static_assert`s;
   `s_output_sink` is constructed but driven by nothing, meaning the
   `WAVEX_VOICE_OUTPUT_BACKEND` flag currently selects which sink *compiles*,
-  not which one runs (recorded in `docs/backlog.md`); two `size_t`
-  narrowings in the browse-response path were provably in range; dead
-  statics (`s_fs`, `s_sample_hdr`, `s_last_io_log`) and the unused
-  `LinearResampleFrames` wrapper are gone.
+  not which one runs (recorded in `docs/backlog.md`); two `size_t` narrowings
+  in the browse-response path were provably in range; dead statics (`s_fs`,
+  `s_sample_hdr`, `s_last_io_log`) and the unused `LinearResampleFrames`
+  wrapper are gone.
 
 ### Added — host tests build with `-Wall -Wextra -Wconversion`
 
@@ -2345,14 +2406,14 @@ versioning and release process.
 ### Removed — the dead `metrics` message counter
 
 - `firmware/daisy/src/metrics/` and its five host tests are gone. The module
-  held one `volatile uint32_t g_message_count` plus a getter and a
-  non-atomic incrementer, and **nothing called any of it**: `main.cpp`
-  included the header without referencing the namespace, and the only caller
-  was its own test file. Deleted rather than made atomic, since a counter
-  nothing increments cannot race — same treatment as the dead
-  `Utils::CircularBuffer` and `ui_sample_detail` page. If a real message
-  counter is wanted later it should be `std::atomic<uint32_t>` with
-  `fetch_add`, landed together with a caller.
+  held one `volatile uint32_t g_message_count` plus a getter and a non-atomic
+  incrementer, and **nothing called any of it**: `main.cpp` included the
+  header without referencing the namespace, and the only caller was its own
+  test file. Deleted rather than made atomic, since a counter nothing
+  increments cannot race — same treatment as the dead `Utils::CircularBuffer`
+  and `ui_sample_detail` page. If a real message counter is wanted later it
+  should be `std::atomic<uint32_t>` with `fetch_add`, landed together with a
+  caller.
 
 ### Fixed — protocol packet helpers mishandled undersized and empty inputs
 
@@ -2373,57 +2434,56 @@ versioning and release process.
   `.githooks/pre-commit` wrapper via `core.hooksPath` (set automatically by
   `./devcontainer.sh` and the VS Code `postCreateCommand`; `pre-commit
   install` must no longer be run). Commits from the host are blocked with
-  instructions to commit from a container shell —
-  `WAVEX_ALLOW_HOST_COMMIT=1` is the no-checks emergency escape hatch.
-  `./devcontainer.sh` also sources the ESP-IDF env, mounts `~/.gitconfig`
-  read-only for commit identity, and persists pre-commit's hook
-  environments in a named volume. Rationale: hook builds/tests assume the
-  container toolchain, and host-side hook runs left stale-pathed build
-  caches that then broke container builds.
+  instructions to commit from a container shell — `WAVEX_ALLOW_HOST_COMMIT=1`
+  is the no-checks emergency escape hatch. `./devcontainer.sh` also sources
+  the ESP-IDF env, mounts `~/.gitconfig` read-only for commit identity, and
+  persists pre-commit's hook environments in a named volume. Rationale: hook
+  builds/tests assume the container toolchain, and host-side hook runs left
+  stale-pathed build caches that then broke container builds.
 
 ### Fixed — file browser built `//name` paths at root
 
 - The browse-response parser stripped the leading slash from entry names,
-  which made its root special case dead code, so every root-level entry's
-  path was built as `//name`. Harmless in practice (playback is
-  index-based) but wrong; root entries now join as `/name`. The parser's
-  `static` path-trimming scratch buffer is also now a local — it runs on
-  the UART RX task and the static made it non-reentrant.
+  which made its root special case dead code, so every root-level entry's path
+  was built as `//name`. Harmless in practice (playback is index-based) but
+  wrong; root entries now join as `/name`. The parser's `static` path-trimming
+  scratch buffer is also now a local — it runs on the UART RX task and the
+  static made it non-reentrant.
 
 ### Fixed — `ListDir` swallowed mid-directory read errors
 
-- A mid-listing `f_readdir` error was indistinguishable from
-  end-of-directory: `ListDir` returned `true` with a silently truncated
-  listing presented as complete. It now fails the listing (`false`, zeroed
-  outputs). `entries_written` is also zeroed on every failure path (it was
-  previously left untouched), and a filesystem-returned `".."` is now
-  always dropped — non-root listings insert their own, and root has no
-  parent (unreachable on real FAT, but the contract no longer depends on
-  that). The 256-entry listing cap is unchanged: serving more requires the
-  paging redesign recorded in `docs/backlog.md`.
+- A mid-listing `f_readdir` error was indistinguishable from end-of-directory:
+  `ListDir` returned `true` with a silently truncated listing presented as
+  complete. It now fails the listing (`false`, zeroed outputs).
+  `entries_written` is also zeroed on every failure path (it was previously
+  left untouched), and a filesystem-returned `".."` is now always dropped —
+  non-root listings insert their own, and root has no parent (unreachable on
+  real FAT, but the contract no longer depends on that). The 256-entry listing
+  cap is unchanged: serving more requires the paging redesign recorded in
+  `docs/backlog.md`.
 
 ### Fixed — `SampleMemMgr::ptr()` "succeeded" on released handles
 
 - `ptr()` had no guard for the `len == 0` released-handle sentinel, so a
-  zeroed handle routed to small-pool class 0 / page 0 / slot 0 and returned
-  a live pointer instead of failing. It now rejects released handles, so
-  callers no longer have to remember to gate on `h.len` themselves.
+  zeroed handle routed to small-pool class 0 / page 0 / slot 0 and returned a
+  live pointer instead of failing. It now rejects released handles, so callers
+  no longer have to remember to gate on `h.len` themselves.
 
 ### Fixed — sample-play-request path could be read past the frame
 
 - `HandleSamplePlayRequestMessage` forwarded the payload as a `const char*`
   with no guarantee of a NUL within `payload_size`, so a malformed frame's
-  path was `strlen()`ed past the frame into adjacent memory. Now bounded
-  with `strnlen` and copied into a terminated 95-char buffer — the same
-  hardening the browse handler directly above it already had.
+  path was `strlen()`ed past the frame into adjacent memory. Now bounded with
+  `strnlen` and copied into a terminated 95-char buffer — the same hardening
+  the browse handler directly above it already had.
 
 ### Fixed — `ValidateWaveXPacket` size-underflow guard
 
-- A 0- or 1-byte buffer made `buffer_size - 2` underflow `size_t`, turning
-  the CRC pass into a ~`SIZE_MAX`-byte scan with out-of-bounds reads. Latent
-  (all callers passed ≥ 4 bytes), now rejected up front: anything smaller
-  than the 4-byte header + 2-byte CRC minimum frame, or a null buffer,
-  fails validation.
+- A 0- or 1-byte buffer made `buffer_size - 2` underflow `size_t`, turning the
+  CRC pass into a ~`SIZE_MAX`-byte scan with out-of-bounds reads. Latent (all
+  callers passed ≥ 4 bytes), now rejected up front: anything smaller than the
+  4-byte header + 2-byte CRC minimum frame, or a null buffer, fails
+  validation.
 
 ### Fixed — loop windows dropped their final frame
 
@@ -2431,12 +2491,11 @@ versioning and release process.
   current frame was read, so the last frame of every loop window was never
   rendered: a 6-frame loop played a 5-sample cycle, truncating loop content
   and sharpening loop pitch by one frame per pass. The wrap now happens at
-  `loop_end`, subtracts the loop length (preserving fractional phase, so
-  loop pitch is exact rather than re-quantized every pass, with a snap
-  fallback for phases far outside the window), and the window's final frame
-  interpolates circularly toward `loop_start` instead of reading the frame
-  after the window. `voice_manager_test.cpp` now asserts the exact
-  full-period cycle.
+  `loop_end`, subtracts the loop length (preserving fractional phase, so loop
+  pitch is exact rather than re-quantized every pass, with a snap fallback for
+  phases far outside the window), and the window's final frame interpolates
+  circularly toward `loop_start` instead of reading the frame after the
+  window. `voice_manager_test.cpp` now asserts the exact full-period cycle.
 
 ### Removed — dead `ui_sample_detail` page
 
@@ -2451,25 +2510,24 @@ versioning and release process.
 ### Fixed — debug screenshot capture handoff used `volatile` instead of `std::atomic`
 
 - `wavex_screenshot_poll()` (UI task) fills `s_pixels`/`s_w`/`s_h`/`s_stride`
-  and only then publishes `State::Captured`; the listener task reads the
-  state and consumes those buffer fields. This is exactly the
-  producer/consumer publication pattern `docs/esp32p4_coding_guide.md` §9
-  documents — fill the buffer, then a release-store a reader acquire-loads —
-  but the flag was `volatile`, which gives neither the ordering nor the
-  cross-core visibility that handoff needs. Debug-only feature
-  (`WAVEX_ESP_SCREENSHOT_DEBUG`), so no production impact.
+  and only then publishes `State::Captured`; the listener task reads the state
+  and consumes those buffer fields. This is exactly the producer/consumer
+  publication pattern `docs/esp32p4_coding_guide.md` §9 documents — fill the
+  buffer, then a release-store a reader acquire-loads — but the flag was
+  `volatile`, which gives neither the ordering nor the cross-core visibility
+  that handoff needs. Debug-only feature (`WAVEX_ESP_SCREENSHOT_DEBUG`), so no
+  production impact.
 
 ### Fixed — diagnostics page update flag used `volatile` instead of `std::atomic`
 
 - `UIDiagnosticsPage::ui_update_pending` is set by `collectDiagnosticsData()`
   (the `esp_timer` Timer Service task, not the UI task) and read/cleared by
   `applyUiUpdates()` (the UI task's `lv_timer`) — the same cross-task publish
-  pattern this codebase already handles correctly elsewhere with
-  `std::atomic` (`ui_sample_edit_page.h`, `file_browser.h`). This one was
-  still `volatile`. Worst case was a stale read delaying a diagnostics-tab
-  refresh by one 500 ms sampling cycle, self-correcting on the next tick —
-  low severity, but the same anti-pattern `docs/esp32p4_coding_guide.md` §9
-  calls out.
+  pattern this codebase already handles correctly elsewhere with `std::atomic`
+  (`ui_sample_edit_page.h`, `file_browser.h`). This one was still `volatile`.
+  Worst case was a stale read delaying a diagnostics-tab refresh by one 500 ms
+  sampling cycle, self-correcting on the next tick — low severity, but the
+  same anti-pattern `docs/esp32p4_coding_guide.md` §9 calls out.
 
 ### Fixed — file browser pagination flag raced across tasks
 
@@ -2478,9 +2536,9 @@ versioning and release process.
   (the loading-row spinner and the empty-directory check) as a plain `bool`,
   with no ordering guarantee between the two cores — unlike every other
   cross-task field on the same struct, which already goes through a
-  release/acquire pair (`ui_update_pending`, `selection_update_pending`).
-  This one was missed. Worst case: the spinner lingers after pagination
-  finished or never shows at all. Now goes through the same
+  release/acquire pair (`ui_update_pending`, `selection_update_pending`). This
+  one was missed. Worst case: the spinner lingers after pagination finished or
+  never shows at all. Now goes through the same
   `browser_{set,clear,}_pagination_in_progress()` helper pattern.
 
 ### Fixed — inter-MCU link layer used `volatile` for cross-task state
@@ -2496,16 +2554,16 @@ versioning and release process.
   `s_uart_mutex`/`s_spi_mutex` — the mutex is the real synchronization, and
   `volatile` on top of it was a second, misleading claim. Changed to plain
   `int`. `esp_spi_link.cpp`'s one read that skipped the mutex (the "did a
-  message arrive while we were waiting" check in the SPI slave task) now
-  takes it like every other access. `esp_spi_link.cpp` is compiled out today
+  message arrive while we were waiting" check in the SPI slave task) now takes
+  it like every other access. `esp_spi_link.cpp` is compiled out today
   (`WAVEX_SPI_LINK_ENABLED=0`); verified by temporarily building with it
   enabled in the devcontainer.
 
 ### Fixed — ESP32 task shutdown handshakes used `volatile` instead of `std::atomic`
 
-- `pcnt_task.cpp`, `ui_task.cpp`/`.h`, `midi_task.cpp`, `usb_midi_task.cpp` and
-  `tca8418_keypad.cpp` each stop their task by clearing a `running` flag and
-  polling the task handle to `NULL` from a different task (sometimes a
+- `pcnt_task.cpp`, `ui_task.cpp`/`.h`, `midi_task.cpp`, `usb_midi_task.cpp`
+  and `tca8418_keypad.cpp` each stop their task by clearing a `running` flag
+  and polling the task handle to `NULL` from a different task (sometimes a
   different core). All were `volatile bool`/plain `TaskHandle_t`, which
   `docs/esp32p4_coding_guide.md` §9 explicitly calls out: `volatile` gives no
   cross-core visibility or ordering guarantee, only that the compiler won't
@@ -2515,31 +2573,33 @@ versioning and release process.
 - `usb_midi_task.cpp` had a real race, not just a missing-guarantee risk:
   `tud_midi_rx_cb()` (running on the TinyUSB device task) checked
   `s_usb_midi_task_handle` and called `xTaskNotifyGive()` on it, while
-  `usb_midi_task()` clears that handle and self-deletes right beforehand.
-  The callback now takes a single atomic snapshot before the null check and
+  `usb_midi_task()` clears that handle and self-deletes right beforehand. The
+  callback now takes a single atomic snapshot before the null check and
   notify, closing the check-then-use window.
 
 ### Added — Daisy heap and uptime on the Diagnostics Daisy tab
 
 - `DiagPushMessage` (`MSG_DIAG_PUSH`) gains `heap_total` and `heap_free`, the
-  backend's **system** heap — a different allocator from the SDRAM sample pools
-  reported beside it, with a different failure mode. The Daisy fills them from
-  the main loop, never the audio callback.
-- Both fields are appended **after** `interval_ms`, so every pre-existing field
-  keeps its offset. A backend still running the old 94-byte layout parses
-  against the new 102-byte one with the two new fields reading zero — which is
-  also the "not reported" sentinel the UI renders as unknown. `PROTOCOL_VERSION`
-  is therefore unchanged, and the packet stays in the 128-byte size class.
+  backend's **system** heap — a different allocator from the SDRAM sample
+  pools reported beside it, with a different failure mode. The Daisy fills
+  them from the main loop, never the audio callback.
+- Both fields are appended **after** `interval_ms`, so every pre-existing
+  field keeps its offset. A backend still running the old 94-byte layout
+  parses against the new 102-byte one with the two new fields reading zero —
+  which is also the "not reported" sentinel the UI renders as unknown.
+  `PROTOCOL_VERSION` is therefore unchanged, and the packet stays in the
+  128-byte size class.
 - The two Diagnostics cards that read `-` / "not on the wire yet" are live.
-  Uptime turned out to need no protocol change at all: `HeartbeatMessage`
-  has always carried it and the frontend has always stored it, so the card
-  renders it from the heartbeat the same tab already reads for engine CPU —
-  one copy of the number, and it survives the diagnostics subscription closing.
+  Uptime turned out to need no protocol change at all: `HeartbeatMessage` has
+  always carried it and the frontend has always stored it, so the card renders
+  it from the heartbeat the same tab already reads for engine CPU — one copy
+  of the number, and it survives the diagnostics subscription closing.
 - Free heap is **headroom** (the gap between the allocator's break and the top
-  of the heap region), not the allocator's true free total: `--specs=nano.specs`
-  makes `mallinfo()` unlinkable, since referencing it pulls full newlib's
-  `mallocr.o` in beside `nano-mallocr.o` and the link fails on a duplicate
-  `_malloc_r`. This under-reports free rather than over-reporting it.
+  of the heap region), not the allocator's true free total:
+  `--specs=nano.specs` makes `mallinfo()` unlinkable, since referencing it
+  pulls full newlib's `mallocr.o` in beside `nano-mallocr.o` and the link
+  fails on a duplicate `_malloc_r`. This under-reports free rather than
+  over-reporting it.
 
 ### Fixed — two `ControlParameter` ids had duplicate values
 
@@ -2549,8 +2609,8 @@ versioning and release process.
   handles the LFO ids, but one wiring-up away from being one.
 - The LFO ids move to `0x16`/`0x17`, clear of the `0x0B`–`0x15` block reserved
   by `docs/features/param-locks-and-modulation.md` §1. `PARAM_PAN` and
-  `PARAM_PITCH` keep their values, so nothing on the wire changed. A round-trip
-  test now asserts the whole enum is collision-free.
+  `PARAM_PITCH` keep their values, so nothing on the wire changed. A
+  round-trip test now asserts the whole enum is collision-free.
 
 ### Added — Settings tab group (UI IA stage 6)
 
@@ -2561,16 +2621,16 @@ versioning and release process.
 - **Display ▸ Brightness** is real: it drives the panel's I2C backlight
   through `bsp_display_brightness_set()`. `display_manager` now sets 100% at
   start-up, because the BSP inits the brightness path but never sets a level
-  and offers no getter — without that the row would open showing a number
-  that was not the truth.
+  and offers no getter — without that the row would open showing a number that
+  was not the truth.
 - **MIDI ▸ Receive channel** is real: `Omni` or 1–16, applied in
   `midi_forward_event()` so it covers the DIN and USB readers alike. Note On
   only — a Note Off is always forwarded, or moving the filter between press
   and release would strand a sounding voice.
 - **System** replaces the `System Info` entry that logged and returned:
   firmware version, build stamp, ESP-IDF version, silicon revision and core
-  count, last reset reason, and live uptime / internal heap / heap low-water
-  / PSRAM on a 1 Hz timer.
+  count, last reset reason, and live uptime / internal heap / heap low-water /
+  PSRAM on a 1 Hz timer.
 
 ### Changed — settings entries either work or say they do not
 
@@ -2581,8 +2641,8 @@ versioning and release process.
   Sample folder), MIDI (Velocity curve, Clock source, MIDI out, CC mapping,
   Save on power-off), System (Save settings, Factory reset).
 - **No setting persists across a reboot**, and the pages say so. The frontend
-  has no NVS code at all today; adding a store is its own decision, not a
-  side effect of this page.
+  has no NVS code at all today; adding a store is its own decision, not a side
+  effect of this page.
 - `Setting` rows carry a kind (`Value`, `Info`, `Unimplemented`). The encoder
   skips anything it cannot change, and `Edit` is rendered disabled with a
   reason on read-only tabs.
@@ -2597,17 +2657,16 @@ versioning and release process.
 
 ### Removed — Display ▸ Contrast, and two unreachable menu builders
 
-- `Contrast` is deleted rather than marked: the panel is MIPI-DSI driven by
-  an HX8394 with no contrast control, so the row could never have done
-  anything.
+- `Contrast` is deleted rather than marked: the panel is MIPI-DSI driven by an
+  HX8394 with no contrast control, so the row could never have done anything.
 - `createSampleMenu()` and `createSystemMenu()` (`ui_navigation_integration`)
   were unreachable — nothing had called them since the tab groups landed.
 
 ### Changed — Diagnostics split into ESP32 and Daisy tabs
 
-- Diagnostics now has six tabs — **ESP32, Daisy, Audio, Link, Storage, MIDI** —
-  replacing the single `System` tab that mixed both machines across eight cards
-  (`docs/ui-information-architecture.md` §5).
+- Diagnostics now has six tabs — **ESP32, Daisy, Audio, Link, Storage, MIDI**
+  — replacing the single `System` tab that mixed both machines across eight
+  cards (`docs/ui-information-architecture.md` §5).
 - **ESP32 tab**: CPU0 and CPU1 are separate tiles, each with its own sparkline
   and gauge. They previously shared one tile whose single sparkline tracked
   whichever core was busier, which is exactly the presentation that hides an
@@ -2616,34 +2675,36 @@ versioning and release process.
 - **Daisy tab**: engine CPU with its trend, the small/large sample-RAM pools,
   largest contiguous free block with the failed-alloc count, and a table of
   resident samples.
-- **Sample Memory page removed.** `ui_sample_memory_page.{h,cpp}` is deleted and
-  the Diagnostics `Samples` softkey with it; that content is the Daisy tab now.
-  It was never reachable from the main menu, only from that softkey.
+- **Sample Memory page removed.** `ui_sample_memory_page.{h,cpp}` is deleted
+  and the Diagnostics `Samples` softkey with it; that content is the Daisy tab
+  now. It was never reachable from the main menu, only from that softkey.
 
 ### Fixed — Diagnostics Link tab showed a CPU percentage under a `FRAMES/s` heading
 
 - When Daisy CPU moved to the System tab, the Link tab's second card was
-  retitled `FRAMES/s` but its refresh kept writing `heartbeat.cpu_avg_percent`.
-  It now shows the packet rate over a 1 s window of the frontend's own counter.
+  retitled `FRAMES/s` but its refresh kept writing
+  `heartbeat.cpu_avg_percent`. It now shows the packet rate over a 1 s window
+  of the frontend's own counter.
 
 ### Fixed — Diagnostics sparklines were drawn over the card's context line
 
 - The sparkline sat at y=118 and the sub-text at y=112, so the context line
-  ("min/max", "core0/core1") was hidden behind the chart on every card that had
-  one. The chart now starts at y=140, below the text and above the gauge.
+  ("min/max", "core0/core1") was hidden behind the chart on every card that
+  had one. The chart now starts at y=140, below the text and above the gauge.
 
 ### Changed — Diagnostics builds tab content on first show
 
-- Only the visible tab's cards are built at page entry; the other five are built
-  the first time they are shown and then kept, so a sparkline's 30 s of history
-  survives tab switching. Six tabs built eagerly would have made the worst
-  page-entry cost in the UI (`docs/backlog.md`: 30–47 ms) worse; this makes the
-  common case — open Diagnostics, read one tab — roughly a sixth of the work.
-- Card chrome (container, gauge, and the title/value/unit/sub labels) now comes
-  from shared `lv_style_t` objects applied with `lv_obj_add_style` after
+- Only the visible tab's cards are built at page entry; the other five are
+  built the first time they are shown and then kept, so a sparkline's 30 s of
+  history survives tab switching. Six tabs built eagerly would have made the
+  worst page-entry cost in the UI (`docs/backlog.md`: 30–47 ms) worse; this
+  makes the common case — open Diagnostics, read one tab — roughly a sixth of
+  the work.
+- Card chrome (container, gauge, and the title/value/unit/sub labels) now
+  comes from shared `lv_style_t` objects applied with `lv_obj_add_style` after
   `lv_obj_remove_style_all`, rather than ~18 per-object style property stores
-  per card. Same pattern as `ui_play_page.cpp` `makeKey()`. ESP32 image is 1,504
-  bytes smaller.
+  per card. Same pattern as `ui_play_page.cpp` `makeKey()`. ESP32 image is
+  1,504 bytes smaller.
 - Not yet measured on the panel: the page-entry figures above are the expected
   shape of the change, not a measurement. `scripts/sysmon_stats.py` over a
   serial capture is the check.
@@ -2654,39 +2715,38 @@ versioning and release process.
   refuses to issue anything while it is set. Only a run that *completed* ever
   cleared it, so any run that was abandoned instead left the cache armed for a
   reply that was never coming. The guard is not per-sample, and the cache is a
-  process-wide singleton, so **one** lost run stopped every waveform request for
-  the rest of the boot: `requestWaveform()` fell into its "already cached"
-  branch, `render()` found nothing, and `WaveformView::setEnvelope()` was never
-  called — matching the observed `has_data=0` with correct draw geometry, and
-  zero envelope traffic in either direction.
+  process-wide singleton, so **one** lost run stopped every waveform request
+  for the rest of the boot: `requestWaveform()` fell into its "already cached"
+  branch, `render()` found nothing, and `WaveformView::setEnvelope()` was
+  never called — matching the observed `has_data=0` with correct draw
+  geometry, and zero envelope traffic in either direction.
 - Three routes reached that state, all now released via a new
-  `EnvelopeCache::abortPending()`:
-  - **Send failure.** `requestWaveform()` armed the cache *before* sending, and
-    the failure path returned without setting `request_in_flight_` — so the
-    timeout below could not fire either. The send now happens first and the
-    cache is armed only once the request is actually on the wire.
-  - **Timeout.** The 3 s timeout cleared only `request_in_flight_`, never the
-    cache. It now clears both, redraws whatever partial data arrived, and
-    retries up to 3 times before reporting that the waveform is unavailable.
-  - **Leaving the page mid-run.** `onExit()` unregisters the chunk listener, so
-    the remaining chunks are dropped and the run can never commit; it now
-    disarms the cache too. `onEnter()` also clears any stale arming, since
-    nothing can be in flight when a page is built.
-- Sample Record was unaffected because it draws through `setSamples()` and does
-  not use the envelope cache at all.
+  `EnvelopeCache::abortPending()`: - **Send failure.** `requestWaveform()`
+  armed the cache *before* sending, and the failure path returned without
+  setting `request_in_flight_` — so the timeout below could not fire either.
+  The send now happens first and the cache is armed only once the request is
+  actually on the wire. - **Timeout.** The 3 s timeout cleared only
+  `request_in_flight_`, never the cache. It now clears both, redraws whatever
+  partial data arrived, and retries up to 3 times before reporting that the
+  waveform is unavailable. - **Leaving the page mid-run.** `onExit()`
+  unregisters the chunk listener, so the remaining chunks are dropped and the
+  run can never commit; it now disarms the cache too. `onEnter()` also clears
+  any stale arming, since nothing can be in flight when a page is built.
+- Sample Record was unaffected because it draws through `setSamples()` and
+  does not use the envelope cache at all.
 - Regression tests in `firmware/esp32/tests/unit/ui/envelope_cache_test.cpp`
-  cover the abort path, discarding a partially received run, and `abortPending()`
-  being a no-op on an idle cache.
+  cover the abort path, discarding a partially received run, and
+  `abortPending()` being a no-op on an idle cache.
 
 ### Changed — Voice is a tab group
 
 - The Voice page's five stages are now tabs over the shared chrome
-  (`tabGroupCreate`/`tabGroupAddTab`), replacing the row of chain tiles it drew
-  itself. Tab set and order come from `docs/ui-information-architecture.md` §4:
-  **Sample, Env, Amp, Filter, Mod**. That is deliberately not the signal order
-  (Mod sits second in the chain) — Mod is the one stage the protocol cannot
-  carry, so the doc puts the unwired tab last, out of the way of the four that
-  work.
+  (`tabGroupCreate`/`tabGroupAddTab`), replacing the row of chain tiles it
+  drew itself. Tab set and order come from
+  `docs/ui-information-architecture.md` §4: **Sample, Env, Amp, Filter, Mod**.
+  That is deliberately not the signal order (Mod sits second in the chain) —
+  Mod is the one stage the protocol cannot carry, so the doc puts the unwired
+  tab last, out of the way of the four that work.
 - The voice name, the sample it is editing and the status line moved **above**
   the tabview into a page-scoped strip. Built into a tab body they would have
   vanished on every tab switch, taking the only readout of what the encoder is
@@ -2733,9 +2793,9 @@ versioning and release process.
   handed, twice per draw task. LVGL's own default for that callback is `NULL`
   and the caller early-returns on `NULL`, so before the PPA this cost nothing.
 - `display_manager.cpp` now installs `wavexInvalidateCacheArea()` after the
-  port's `lv_init()`, syncing only the rows the dirty area covers — rounded out
-  to cache-line boundaries, clamped to the buffer, cache-to-memory direction so
-  flushing extra already-clean lines is harmless.
+  port's `lv_init()`, syncing only the rows the dirty area covers — rounded
+  out to cache-line boundaries, clamped to the buffer, cache-to-memory
+  direction so flushing extra already-clean lines is harmless.
 - Measured on the Diagnostics page before this change (`docs/performance_
   monitoring.md` Part 2): the PPA cut render p95 from 37 ms to 21 ms, so the
   hardware genuinely accelerates what it claims to — but `refr` went 3→8 ms,
@@ -2752,15 +2812,15 @@ versioning and release process.
   top-right), aligned to stay clear of the softkey bar. Nothing measured LVGL
   rendering before this, which is why the roadmap's "LVGL 9.5 performance
   claim" could not be settled either way.
-- `docs/performance_monitoring.md` gained a Part 2 covering ESP32 UI rendering,
-  including the A/B procedure for deciding whether `CONFIG_LV_USE_PPA` actually
-  helps, and how to attribute a slow page with `LV_USE_REFR_DEBUG`. The roadmap
-  had been citing this document for ESP32 FPS work while it covered only the
-  Daisy audio callback.
+- `docs/performance_monitoring.md` gained a Part 2 covering ESP32 UI
+  rendering, including the A/B procedure for deciding whether
+  `CONFIG_LV_USE_PPA` actually helps, and how to attribute a slow page with
+  `LV_USE_REFR_DEBUG`. The roadmap had been citing this document for ESP32 FPS
+  work while it covered only the Daisy audio callback.
 - **Measurement instrumentation, not a shipping setting** — the overlays draw
   on top of the product UI and must be turned off for a release build.
-- LVGL's CPU figure comes from its own idle time, not the scheduler, so it is a
-  valid relative measure for A/B comparisons and a poor absolute one.
+- LVGL's CPU figure comes from its own idle time, not the scheduler, so it is
+  a valid relative measure for A/B comparisons and a poor absolute one.
 
 ### Removed — Card drop shadows (tried and reverted)
 
@@ -2774,29 +2834,30 @@ versioning and release process.
   allocation returns NULL, and `lv_draw_rect.c:79` follows it with
   `LV_ASSERT_NULL`, whose default handler is `while(1);` — so the UI task
   spins forever mid-frame, with no message because `CONFIG_LV_USE_LOG` is off.
-- Recorded in `docs/roadmap.md` § 0.3 item 2 with the layer-size arithmetic and
-  what would have to change to retry. The short version: the earlier claim that
-  these properties are "already compiled in, so the only cost is render time"
-  was true about flash and wrong about RAM.
+- Recorded in `docs/roadmap.md` § 0.3 item 2 with the layer-size arithmetic
+  and what would have to change to retry. The short version: the earlier claim
+  that these properties are "already compiled in, so the only cost is render
+  time" was true about flash and wrong about RAM.
 
 ### Changed — LVGL PPA draw unit enabled
 
 - Enabled `CONFIG_LV_USE_PPA` (plus `CONFIG_LV_PPA_BURST_LENGTH=128`) in both
-  `sdkconfig` and `sdkconfig.defaults`. This is LVGL's own PPA draw unit, which
-  accelerates unrounded fully-opaque rectangle fills inside LVGL's renderer. It
-  is a **different** PPA consumer from the already-enabled
+  `sdkconfig` and `sdkconfig.defaults`. This is LVGL's own PPA draw unit,
+  which accelerates unrounded fully-opaque rectangle fills inside LVGL's
+  renderer. It is a **different** PPA consumer from the already-enabled
   `CONFIG_LVGL_PORT_ENABLE_PPA`, which offloads display rotation inside
   `esp_lvgl_port` — enabling that one never accelerated any drawing, which is
   why the original "~30% faster" rationale for the 9.5 upgrade did not follow
   from the flag that was actually set.
-- `CONFIG_LV_DRAW_BUF_ALIGN` raised 4 → 128 as a hard requirement, not a tuning
-  choice: `lv_draw_ppa_private.h` `#error`s unless it equals
+- `CONFIG_LV_DRAW_BUF_ALIGN` raised 4 → 128 as a hard requirement, not a
+  tuning choice: `lv_draw_ppa_private.h` `#error`s unless it equals
   `CONFIG_CACHE_L2_CACHE_LINE_SIZE` (128 on the ESP32-P4). It raises alignment
   for every LVGL draw-buffer allocation, not just PPA ones.
-- `CONFIG_LV_USE_PPA_IMG` deliberately left off: it accelerates image blits and
-  this firmware draws no images — no `lv_image_*` or `lv_canvas_*` call exists
-  outside the host preview harness — so it would be pure code size.
-- Cost: +5,368 bytes, entirely External RAM `.text`/`.rodata`; DIRAM unchanged.
+- `CONFIG_LV_USE_PPA_IMG` deliberately left off: it accelerates image blits
+  and this firmware draws no images — no `lv_image_*` or `lv_canvas_*` call
+  exists outside the host preview harness — so it would be pure code size.
+- Cost: +5,368 bytes, entirely External RAM `.text`/`.rodata`; DIRAM
+  unchanged.
 - **Not verified on hardware.** Build- and link-verified only: the four
   `lv_draw_ppa*.c.obj` objects compile, the symbols are in the map, and
   `lv_init.c` calls `lv_draw_ppa_init()`, so the flag is genuinely active
@@ -2811,8 +2872,8 @@ versioning and release process.
 
 - `Sample Browser`, `Edit Sample` and `Sample Manager` were three top-level
   entries for three views of *the same sample*. They are now tabs under one
-  **Sample** entry (Manage / Browse / Edit / Record), joined by the record page,
-  which had no menu entry at all and was therefore unreachable.
+  **Sample** entry (Manage / Browse / Edit / Record), joined by the record
+  page, which had no menu entry at all and was therefore unreachable.
 - Grouping them is what gives the edit page a way to change *which* sample it
   edits — selecting in Browse or Manage is now that mechanism, closing roadmap
   1.5.1 item 7 without the Shift-row `Select` key it reserved.
@@ -2823,8 +2884,8 @@ versioning and release process.
   change. Children are entered lazily and exited when switched away from, so a
   page that polls the backend stops polling once its tab is hidden.
 - **`Modulation` is deleted from the main menu.** Its three entries (LFO 1,
-  LFO 2, Envelopes) were stubs that logged and returned; modulation belongs to a
-  voice, and lands under Voice when there is a mod matrix to edit.
+  LFO 2, Envelopes) were stubs that logged and returned; modulation belongs to
+  a voice, and lands under Voice when there is a mod matrix to edit.
 
 
 ### Changed — Play page: Pads and Keys, replacing the Keyboard page
@@ -2833,20 +2894,21 @@ versioning and release process.
   surfaces: **Pads** (the existing 4×4 chromatic grid) and **Keys** (a new
   two-octave piano — 15 white keys with 10 black keys overlaid at the correct
   seams). First step of `docs/ui-information-architecture.md`.
-- **One behaviour, two layouts.** Note handling, latch, panic, transpose and the
-  voice-parameter strip are shared; each surface supplies only its geometry and
-  the semitone each key carries. Keys store an *offset from the root* rather
-  than an absolute note, so a transpose is one root change instead of a rewrite.
-- White keys are created before black ones because LVGL hit-tests later siblings
-  on top — a black key drawn first would be unreachable wherever it overlaps a
-  white one, which is everywhere.
+- **One behaviour, two layouts.** Note handling, latch, panic, transpose and
+  the voice-parameter strip are shared; each surface supplies only its
+  geometry and the semitone each key carries. Keys store an *offset from the
+  root* rather than an absolute note, so a transpose is one root change
+  instead of a rewrite.
+- White keys are created before black ones because LVGL hit-tests later
+  siblings on top — a black key drawn first would be unreachable wherever it
+  overlaps a white one, which is everywhere.
 - The status/parameter strip sits **above** the tabview rather than inside a
-  tab, because parameters are page-scoped: a strip built into one tab body would
-  disappear when the other tab was selected, taking the only readout of what the
-  encoder is editing with it.
+  tab, because parameters are page-scoped: a strip built into one tab body
+  would disappear when the other tab was selected, taking the only readout of
+  what the encoder is editing with it.
 - Switching tabs releases all held notes, for the same reason latched keys are
-  drawn lit: a sustaining note whose key is on the tab you just left is one you
-  cannot see and will not think to stop.
+  drawn lit: a sustaining note whose key is on the tab you just left is one
+  you cannot see and will not think to stop.
 
 
 ### Changed — Sample load reads sized from the filesystem, not a guess
@@ -2858,20 +2920,21 @@ versioning and release process.
   transfer — that dominated load time.
 - The read size is now **derived from the mounted filesystem**: the largest
   whole multiple of the cluster size that fits a 64 KB buffer. Cluster size
-  comes free from the open file (`FIL::obj.fs->csize`), avoiding `f_getfree()`,
-  which scans the entire FAT and can take seconds on a large card. Reading whole
-  clusters matters because a read ending mid-cluster leaves the next one
-  straddling a boundary, costing an extra FAT walk every pass.
+  comes free from the open file (`FIL::obj.fs->csize`), avoiding
+  `f_getfree()`, which scans the entire FAT and can take seconds on a large
+  card. Reading whole clusters matters because a read ending mid-cluster
+  leaves the next one straddling a boundary, costing an extra FAT walk every
+  pass.
 - **64 KB and not more, for a specific reason.** The expected ceiling — a long
   blocking read starving the WAV ring's ~42 ms of headroom — does not apply:
   `OnSampleLoad` calls `StopAudition()` and `CloseWav()` first, so nothing is
   streaming during a load. The real limit is AXI SRAM (a permanent static
-  allocation for a transient job, now 55% → 64.5% of the region), and beyond one
-  cluster the transfer is already contiguous multi-block at the card's streaming
-  rate, so a larger buffer has no mechanism left to exploit.
-- Load completion logs elapsed time, throughput, read size **and cluster size**,
-  so the next bench session can confirm the read size tracked the card instead
-  of trusting the reasoning. **Not measured on hardware.**
+  allocation for a transient job, now 55% → 64.5% of the region), and beyond
+  one cluster the transfer is already contiguous multi-block at the card's
+  streaming rate, so a larger buffer has no mechanism left to exploit.
+- Load completion logs elapsed time, throughput, read size **and cluster
+  size**, so the next bench session can confirm the read size tracked the card
+  instead of trusting the reasoning. **Not measured on hardware.**
 - Not bundled: the loop still `memcpy`s each chunk into SDRAM, a second full
   pass. Reading straight into SDRAM would remove it but needs SDMMC IDMA
   reachability of the FMC region and cache discipline verified first.
@@ -2880,33 +2943,35 @@ versioning and release process.
 
 - Unload freed the sample on the Daisy but the row stayed on screen, so it
   looked like nothing happened. The backend was right; the frontend had no way
-  to find out. `MSG_SAMPLE_META` can only ever describe a sample that *exists*,
-  so pushing the remaining set is silent about what left — and unloading the
-  last sample pushes nothing at all. The frontend's metadata cache is
-  add/update-only with no invalidation path, so a freed sample stayed cached
-  forever and every consumer of that cache kept listing RAM that was gone.
+  to find out. `MSG_SAMPLE_META` can only ever describe a sample that
+  *exists*, so pushing the remaining set is silent about what left — and
+  unloading the last sample pushes nothing at all. The frontend's metadata
+  cache is add/update-only with no invalidation path, so a freed sample stayed
+  cached forever and every consumer of that cache kept listing RAM that was
+  gone.
 - `SampleMemStatus` is now used as the authority on what is resident, since it
-  is the only message carrying a count plus every id — so it can express both a
-  deletion and "nothing is loaded". The frontend prunes its cache against it,
-  which also fixes **eviction**, a path that notifies nobody at all.
-- The Daisy now sends that status unsolicited after a successful unload, so the
-  row disappears on the keypress rather than up to a second later at the next
-  poll.
+  is the only message carrying a count plus every id — so it can express both
+  a deletion and "nothing is loaded". The frontend prunes its cache against
+  it, which also fixes **eviction**, a path that notifies nobody at all.
+- The Daisy now sends that status unsolicited after a successful unload, so
+  the row disappears on the keypress rather than up to a second later at the
+  next poll.
 - Pruning is skipped when `sample_count` reaches
-  `WAVEX_SAMPLE_STATUS_MAX_ENTRIES`, because the list is then possibly truncated
-  and cannot prove absence — the Daisy holds up to 32 samples and this message
-  carries 8. See `docs/backlog.md` for the consequence and the proper fix.
+  `WAVEX_SAMPLE_STATUS_MAX_ENTRIES`, because the list is then possibly
+  truncated and cannot prove absence — the Daisy holds up to 32 samples and
+  this message carries 8. See `docs/backlog.md` for the consequence and the
+  proper fix.
 
 
 ### Removed — A diagnostics path that invented its CPU figure
 
 Found by the 2026-08-29 ESP32-P4 review (item E-MISC1). A second CPU-usage
 implementation, selectable by `WAVEX_CPU_USAGE_METHOD`, derived its percentage
-from the number of runnable tasks and how much heap was free — a plausible-looking
-number with no relationship to CPU time. It was unreachable at the configured
-value, but a diagnostics page that can be switched into reporting a fabricated
-metric is worse than one that reports nothing, because the entire purpose of the
-page is to be believed. Deleted along with the selector.
+from the number of runnable tasks and how much heap was free — a
+plausible-looking number with no relationship to CPU time. It was unreachable at
+the configured value, but a diagnostics page that can be switched into reporting
+a fabricated metric is worse than one that reports nothing, because the entire
+purpose of the page is to be believed. Deleted along with the selector.
 
 ### Changed — USB serial is per-unit; browse requests no longer allocate
 
@@ -2914,13 +2979,13 @@ Also from item E-MISC1.
 
 - The USB MIDI serial was the literal `"0001"`, so two WaveX units on one host
   present the same serial — and DAWs key saved port assignments on it, so the
-  second unit silently inherits the first's routing. Now derived from the eFuse
-  MAC.
+  second unit silently inherits the first's routing. Now derived from the
+  eFuse MAC.
 - `inter_mcu_send_browse_req()` built its payload in a `std::vector` on a send
-  path, and `<vector>` was included only under `ESP_PLATFORM` while the use was
-  unconditional — so the non-ESP branch of that file could not compile at all.
-  It went unnoticed because the host tests exclude the file. Now a fixed buffer
-  sized from the protocol.
+  path, and `<vector>` was included only under `ESP_PLATFORM` while the use
+  was unconditional — so the non-ESP branch of that file could not compile at
+  all. It went unnoticed because the host tests exclude the file. Now a fixed
+  buffer sized from the protocol.
 - Two comments that had drifted from the code: a main loop labelled "2 second"
   that delays 1 s, and a sample-edit page header still calling GAIN and LOOP
   "drawn but inert" after they were wired to `MSG_SAMPLE_EDIT`.
@@ -2929,15 +2994,15 @@ Also from item E-MISC1.
 
 Found by the 2026-08-29 ESP32-P4 review (items E-DEAD1, E-LOG1).
 
-- Deleted `common/window_manager.{cpp,h}` (no external callers, and it did pixel
-  arithmetic on `lv_pct`-encoded values — a bug waiting for whoever revived it),
-  `inter_mcu_toggle_debug`, `inter_mcu_send_test_messages`,
+- Deleted `common/window_manager.{cpp,h}` (no external callers, and it did
+  pixel arithmetic on `lv_pct`-encoded values — a bug waiting for whoever
+  revived it), `inter_mcu_toggle_debug`, `inter_mcu_send_test_messages`,
   `inter_mcu_process_packet_data`, and the `inter_mcu_toggle_inversion`
-  declaration that had no definition anywhere — an undefined-reference trap for
-  the first caller.
-- The browse-response path logged seven lines at INFO per response while holding
-  the listener mutex on the UART task. Dropped to DEBUG, along with the
-  `StatisticsManager` lock-init banners.
+  declaration that had no definition anywhere — an undefined-reference trap
+  for the first caller.
+- The browse-response path logged seven lines at INFO per response while
+  holding the listener mutex on the UART task. Dropped to DEBUG, along with
+  the `StatisticsManager` lock-init banners.
 
 ### Added — The ESP32 task architecture is written down
 
@@ -2959,21 +3024,21 @@ Found by the 2026-08-29 ESP32-P4 review (item E-CFG1). Everything decidable from
 source is fixed; the parts that need a schematic are recorded as open rather
 than guessed at.
 
-- `hardware_config.h`'s inter-MCU dependency guard tested five macro names that
-  do not exist. An undefined identifier in `#if` evaluates to 0, so a guard that
-  looked like it covered eight subsystems actually covered two. It now uses the
-  real `WAVEX_ESP_*` names.
-- `pin_config.h` announced the assignments as "VERIFIED for ESP32-S3-DevKitC-1"
-  and headed the block "ESP32-S3 Frontend" — on an ESP32-P4 target. It now names
-  the right chip and states plainly that the pins are unverified against this
-  board, which is the honest position.
+- `hardware_config.h`'s inter-MCU dependency guard tested five macro names
+  that do not exist. An undefined identifier in `#if` evaluates to 0, so a
+  guard that looked like it covered eight subsystems actually covered two. It
+  now uses the real `WAVEX_ESP_*` names.
+- `pin_config.h` announced the assignments as "VERIFIED for
+  ESP32-S3-DevKitC-1" and headed the block "ESP32-S3 Frontend" — on an
+  ESP32-P4 target. It now names the right chip and states plainly that the
+  pins are unverified against this board, which is the honest position.
 - The pin-range validator capped at 48, an S3 number, and would have rejected
   this same file's SPI pins 49-51. Raised to the P4's GPIO54.
-- The five `WAVEX_TCA8418_*` macros had no users while the keypad hardcoded its
-  own values. The macros were set to what the firmware actually runs and the
-  call sites now use them — **behaviour is unchanged**; adopting the macros'
-  previous numbers would have silently altered the matrix geometry, task
-  priority and stack size. The I2C address moved into a macro too.
+- The five `WAVEX_TCA8418_*` macros had no users while the keypad hardcoded
+  its own values. The macros were set to what the firmware actually runs and
+  the call sites now use them — **behaviour is unchanged**; adopting the
+  macros' previous numbers would have silently altered the matrix geometry,
+  task priority and stack size. The I2C address moved into a macro too.
 - Pin numbers written into comments (two of them wrong) are gone. AGENTS.md
   forbids this precisely because the copies drift.
 
@@ -3023,9 +3088,9 @@ Found by the same review (items E-UIM1, E-PROTO1 remainder).
   re-requested an earlier page and looped over it forever. It now stops
   paginating and says so. Unreachable at the current 50-entry cap, but the cap
   was the only thing preventing it.
-- Clearing the file list destroys the pagination spinner row, but the handle to
-  it was left dangling, so a later `lv_obj_del()` could delete whatever LVGL had
-  since allocated at the same address.
+- Clearing the file list destroys the pagination spinner row, but the handle
+  to it was left dangling, so a later `lv_obj_del()` could delete whatever
+  LVGL had since allocated at the same address.
 - Sixteen sites returned a bare `-1` under a comment claiming
   `ESP_ERR_INVALID_STATE` or `ESP_ERR_INVALID_ARG`. `-1` is `ESP_FAIL`, so
   callers could not tell "not initialised" from "send failed"; they now return
@@ -3062,53 +3127,54 @@ Found by the 2026-08-29 ESP32-P4 review (items E-ODR1, E-DEAD1 in part).
 
 - `ui_main.cpp` and `ui_api.cpp` both defined `ui_init_demo()` and
   `ui_set_active_context()`, and both were compiled. It linked only because
-  `ui_main.o` was never pulled from the static archive — the first reference to
-  anything unique in that file would have turned into a multiple-definition
+  `ui_main.o` was never pulled from the static archive — the first reference
+  to anything unique in that file would have turned into a multiple-definition
   error. `ui_api.cpp` is the live one; the duplicate is gone.
-- Both entry points had no callers, and `ui_init_demo()` was the last reference
-  to the demo pages, so `ui_patch_list.cpp`, `ui_param_edit.cpp` and `ui_demo.h`
-  went with it. Those handlers also made unlocked `lv_*` calls and reassigned
-  the active context from inside their own event dispatch — a use-after-free
-  waiting for anyone who wired them up.
+- Both entry points had no callers, and `ui_init_demo()` was the last
+  reference to the demo pages, so `ui_patch_list.cpp`, `ui_param_edit.cpp` and
+  `ui_demo.h` went with it. Those handlers also made unlocked `lv_*` calls and
+  reassigned the active context from inside their own event dispatch — a
+  use-after-free waiting for anyone who wired them up.
 - `include/ui/waveform_view.h` was a stale divergent copy of
   `components/waveform_view.h` (256 vs 512 points, different layout) with both
   directories on the include path — one wrong `#include` from an ODR violation
   against the compiled class.
 - `comm/shared_packet_handler.{h,cpp}` described a pre-unified wire format,
-  called `ProtocolHandler` functions that do not exist (so it could not compile
-  if built), was excluded from the test build for that reason, and was never in
-  the source list — while `inter_mcu.cpp` still included its header. AGENTS.md
-  rule 4 forbids a competing message format; this was one on paper.
+  called `ProtocolHandler` functions that do not exist (so it could not
+  compile if built), was excluded from the test build for that reason, and was
+  never in the source list — while `inter_mcu.cpp` still included its header.
+  AGENTS.md rule 4 forbids a competing message format; this was one on paper.
 
 ### Fixed — The last `volatile` cross-core handoff, and diagnostics that called known traffic "unknown"
 
 Found by the 2026-08-29 ESP32-P4 review (items E-SYNC1, E-STAT1).
 
-- **The sample edit page's envelope handoff uses release/acquire atomics.** Its
-  run state was `volatile`, which orders nothing between cores on the P4, so the
-  UI task could observe `run_ready_` before the column data that flag advertises
-  — a torn waveform rather than a crash, but the guide bans `volatile` here for
-  exactly this reason. With this and the earlier browser conversions, all three
-  comm-driven pages now use the same pattern and no `volatile` cross-task
-  handoff remains in the tree.
+- **The sample edit page's envelope handoff uses release/acquire atomics.**
+  Its run state was `volatile`, which orders nothing between cores on the P4,
+  so the UI task could observe `run_ready_` before the column data that flag
+  advertises — a torn waveform rather than a crash, but the guide bans
+  `volatile` here for exactly this reason. With this and the earlier browser
+  conversions, all three comm-driven pages now use the same pattern and no
+  `volatile` cross-task handoff remains in the tree.
 - **Recognised link messages no longer count as "unknown".** Every message in
-  the 0x30/0x40 response blocks — browse replies, sample status, storage status,
-  sample metadata, CV calibration — fell through to `unknown_packets`. Those are
-  the busiest messages on the live link, so the counter that should mean
-  "corruption or version mismatch" was dominated by normal traffic. They now
-  have their own bucket, shown separately on the diagnostics Link tab. Also
-  corrected a comment claiming `MSG_DATA_REQUEST` is 0x0C (it is 0x0B) and
-  deleted `get_packet_type_name()`, which was both unused and shifted one type
-  off across the board.
+  the 0x30/0x40 response blocks — browse replies, sample status, storage
+  status, sample metadata, CV calibration — fell through to `unknown_packets`.
+  Those are the busiest messages on the live link, so the counter that should
+  mean "corruption or version mismatch" was dominated by normal traffic. They
+  now have their own bucket, shown separately on the diagnostics Link tab.
+  Also corrected a comment claiming `MSG_DATA_REQUEST` is 0x0C (it is 0x0B)
+  and deleted `get_packet_type_name()`, which was both unused and shifted one
+  type off across the board.
 
 ### Fixed — MIDI: a truncated System Common message no longer swallows the next message
 
 Found by the 2026-08-29 ESP32-P4 review (item E-MIDI1). `StreamParser` tracked
 how many data bytes a System Common message still owed, but never cleared that
 count when a new status byte arrived. So a Song Position (`F2`) whose own data
-was lost — a glitched cable, a peer reset mid-message — left the parser expecting
-two more bytes, and it took them from whatever came next: `F2` followed by
-`90 3C 64` lost the note number and velocity, and the note never sounded.
+was lost — a glitched cable, a peer reset mid-message — left the parser
+expecting two more bytes, and it took them from whatever came next: `F2`
+followed by `90 3C 64` lost the note number and velocity, and the note never
+sounded.
 
 Any status byte now abandons an unfinished System Common, which is what the MIDI
 spec means by one. Three regression tests cover it, including that a *complete*
@@ -3119,8 +3185,8 @@ old parser.
 ### Fixed — Keyboard "All Off" no longer leaves pads lit
 
 Found by the same review (item E-KBD1). The softkey released every held note but
-did not repaint, so latched pads stayed green with nothing sounding — the display
-claiming notes were held that had just been released. `releaseAll()` now
+did not repaint, so latched pads stayed green with nothing sounding — the
+display claiming notes were held that had just been released. `releaseAll()` now
 repaints, so the invariant holds for every caller rather than each one having to
 remember (the two other call sites already did).
 
@@ -3128,14 +3194,15 @@ remember (the two other call sites already did).
 
 Found by the same review (item E-PROTO1, partial).
 
-- The packet router logged `ErrorMessage::msg` with `%s` directly off the wire,
-  with no guarantee of NUL termination — a full 48-byte field would read past the
-  struct into the caller's stack frame. Bounded explicitly.
+- The packet router logged `ErrorMessage::msg` with `%s` directly off the
+  wire, with no guarantee of NUL termination — a full 48-byte field would read
+  past the struct into the caller's stack frame. Bounded explicitly.
 - `inter_mcu_send_sample_data()` passed a `size_t` length into a `uint16_t`
   parameter, so a length of 65536+n truncated to n, passed the internal
-  payload-size check, sent the wrong bytes and returned `ESP_OK`. Range-checked.
-- One residual instance of the 2026-07-05 review's inverted error check
-  (`if (result)` treating `-1` as success) in a log line.
+  payload-size check, sent the wrong bytes and returned `ESP_OK`.
+  Range-checked.
+- One residual instance of the 2026-07-05 review's inverted error check (`if
+  (result)` treating `-1` as success) in a log line.
 
 ### Removed — The unreachable meter pipeline in `ui_task`, and the refresh storm it caused
 
@@ -3151,10 +3218,10 @@ cap continuously while the Daisy streamed meter packets, and once a second even
 with no data — full-display refreshes for a screen that had not changed.
 
 The live meters were never this code: they are in the header status strip, which
-drives itself from an `lv_timer` and reads `inter_mcu_get_meter_data()`. Deleting
-the dead path also removed the fake meter values injected at startup, a comm
-listener that was registered and never unregistered, and the `volatile` meter
-fields the review flagged separately under E-SYNC1.
+drives itself from an `lv_timer` and reads `inter_mcu_get_meter_data()`.
+Deleting the dead path also removed the fake meter values injected at startup, a
+comm listener that was registered and never unregistered, and the `volatile`
+meter fields the review flagged separately under E-SYNC1.
 
 ### Changed — Diagnostics CPU sampling no longer formats and reparses every task
 
@@ -3171,9 +3238,9 @@ the old text path needed is gone with it, since `pcTaskName` is the real name.
 
 Found by the 2026-08-29 ESP32-P4 review (item E-TX1). `uart_link_send()` only
 enqueued: nothing woke the UART task, which sat in a 10 ms event wait, and it
-serviced at most one frame per pass. A queued note-on could wait most of that
-10 ms, and a full 8-deep queue drained at roughly one frame per tick (~80 ms).
-On the sequencer/audition path that jitter is the product.
+serviced at most one frame per pass. A queued note-on could wait most of that 10
+ms, and a full 8-deep queue drained at roughly one frame per tick (~80 ms). On
+the sequencer/audition path that jitter is the product.
 
 Sending now posts a wake marker onto the driver's own event queue — the queue
 the task already blocks on, so no second primitive or queue set is needed — and
@@ -3189,30 +3256,32 @@ Found by the 2026-08-29 ESP32-P4 review (items E-TICK1, E-TOUCH1, E-BRWS1,
 E-MENU1). The first two are deletions of code that duplicated what the BSP and
 `esp_lvgl_port` already do.
 
-- **LVGL time no longer runs at double speed.** `DisplayManager` ran its own
-  5 ms `esp_timer` calling `lv_tick_inc(5)` while `lvgl_port_init()` was already
+- **LVGL time no longer runs at double speed.** `DisplayManager` ran its own 5
+  ms `esp_timer` calling `lv_tick_inc(5)` while `lvgl_port_init()` was already
   running one. Every animation, `lv_timer` period, long-press threshold and
   overlay timeout was firing twice as fast as written — the sample edit page's
-  50 ms service timer was effectively 25 ms. The redundant `lv_init()` went with
-  it; the LVGL log callback moved after the port's init, since `lv_init()` zeroes
-  the global that holds it.
+  50 ms service timer was effectively 25 ms. The redundant `lv_init()` went
+  with it; the LVGL log callback moved after the port's init, since
+  `lv_init()` zeroes the global that holds it.
 - **Removed the second GT911 touch driver.** The BSP already creates and
   registers the touch indev, so `initTouchController()` was hard-resetting the
-  controller over the RST line *while the live indev polled it*, then creating a
-  second driver on the same I2C address configured with the wrong panel geometry
-  (800×480 on a 720×1280 panel). The second handle was registered nowhere.
+  controller over the RST line *while the live indev polled it*, then creating
+  a second driver on the same I2C address configured with the wrong panel
+  geometry (800×480 on a 720×1280 panel). The second handle was registered
+  nowhere.
 - **A browser tap selects the row you touched.** The click handler derived the
   entry index by counting the list's children, but rows exist only for the
-  visible window, so once the list had scrolled a tap opened the wrong directory
-  or auditioned the wrong file. It now reads the index stored on the row when it
-  was built. Non-entry rows (the pagination spinner, "No files found") are
-  tagged so a tap on one is ignored rather than selecting entry 0.
-- **The menu list fallback no longer destroys the list mid-dispatch.** It called
-  `activateSelection()` synchronously, and activating pushes a page, which
-  `lv_obj_clean()`s the list while its own event is still being dispatched — the
-  hazard the per-item handler right above it defers around. Its match condition
-  was also wrong: it accepted any target with `LV_OBJ_FLAG_EVENT_BUBBLE`, true of
-  any bubbling child, so it selected item 0 regardless of what was pressed.
+  visible window, so once the list had scrolled a tap opened the wrong
+  directory or auditioned the wrong file. It now reads the index stored on the
+  row when it was built. Non-entry rows (the pagination spinner, "No files
+  found") are tagged so a tap on one is ignored rather than selecting entry 0.
+- **The menu list fallback no longer destroys the list mid-dispatch.** It
+  called `activateSelection()` synchronously, and activating pushes a page,
+  which `lv_obj_clean()`s the list while its own event is still being
+  dispatched — the hazard the per-item handler right above it defers around.
+  Its match condition was also wrong: it accepted any target with
+  `LV_OBJ_FLAG_EVENT_BUBBLE`, true of any bubbling child, so it selected item
+  0 regardless of what was pressed.
 
 Also deleted `parse_browse_response` (~85 lines), which the compiler confirmed
 unused once the surrounding changes landed; the build is warning-free again.
@@ -3228,18 +3297,18 @@ Found by the 2026-08-29 ESP32-P4 review (items E-INIT1, E-BLD1, E-BLD2).
   pointers. The next frame off the wire was a use-after-free. A reboot loop is
   a visible failure; a silently corrupted one is not.
 - **Removed the inert `-Os -flto …` compile/link options.** They were added
-  *after* `project()`, and ESP-IDF configures every component target inside it,
-  so they applied to nothing: the image builds `-O2` with no LTO. Anyone tuning
-  against those flags was reading fiction. Optimisation level belongs in
-  sdkconfig.
+  *after* `project()`, and ESP-IDF configures every component target inside
+  it, so they applied to nothing: the image builds `-O2` with no LTO. Anyone
+  tuning against those flags was reading fiction. Optimisation level belongs
+  in sdkconfig.
 - **Pruned `EXCLUDE_COMPONENTS` to the entries that take effect.** Twelve of
   the 32 were being built anyway (IDF pulls back anything still depended on),
   including two that contradicted the rest of the tree — `main/` `REQUIRES
   esp_mm`, and sdkconfig sets `CONFIG_ESP_GDBSTUB_ENABLED=y`.
 
 A clean rebuild after both build changes came out within 48 bytes of the
-previous image, which is the expected result if the options really were
-applying to nothing and the pruned exclusions really were being built anyway.
+previous image, which is the expected result if the options really were applying
+to nothing and the pruned exclusions really were being built anyway.
 
 ### Fixed — Keypad and encoder: the physical controls now decode correctly
 
@@ -3248,10 +3317,10 @@ diagnosed from source and the TI datasheet, so they want a bench pass.
 
 - **The TCA8418 keypad no longer gates reads on the INT line.** Nothing
   configures the controller to drive it — the vendored driver's `hw_init()`
-  never writes the CFG register — so gating on INT meant either no key was ever
-  read, or, if INT did assert, a 100% busy-spin at priority 5 pinned to core 1,
-  starving the UI task on that same core. It now polls the event count, which
-  works whatever CFG holds, and always yields.
+  never writes the CFG register — so gating on INT meant either no key was
+  ever read, or, if INT did assert, a 100% busy-spin at priority 5 pinned to
+  core 1, starving the UI task on that same core. It now polls the event
+  count, which works whatever CFG holds, and always yields.
 - **`KEY_EVENT_A` bit 7 is masked.** It carries the press/release flag, so
   reading the register raw made a press of key 1 arrive as `0x81` and get
   dropped by the keycode mapping, while its release arrived as `0x01` and was
@@ -3259,14 +3328,14 @@ diagnosed from source and the TI datasheet, so they want a bench pass.
   (the Shift modifier) were unrepresentable. The FIFO is now drained per pass
   and each event decoded on its own, replacing the single-`last_keycode`
   press/release synthesis.
-- **Encoder deltas are exchanged atomically.** `pcnt_consume_delta` bracketed a
-  plain read/write with `portSET_INTERRUPT_MASK_FROM_ISR()` against "an ISR
+- **Encoder deltas are exchanged atomically.** `pcnt_consume_delta` bracketed
+  a plain read/write with `portSET_INTERRUPT_MASK_FROM_ISR()` against "an ISR
   race" — but there is no ISR, and masking interrupts only affects the calling
   core, so it did nothing about the unpinned producer task on the other one.
   Detents were silently dropped under load.
 - **The PCNT counter is re-centred rather than cleared every poll.** Counts
-  landing between `get_count()` and `clear_count()` were destroyed; that window
-  is now hit about once per 8000 counts instead of on every poll during
+  landing between `get_count()` and `clear_count()` were destroyed; that
+  window is now hit about once per 8000 counts instead of on every poll during
   movement. Both driver return codes are checked, and a failed clear no longer
   zeroes the baseline — which had re-applied the whole count as fresh delta on
   every later poll.
@@ -3278,24 +3347,24 @@ Found by the 2026-08-29 ESP32-P4 review (items E-LIFE1/2/3). Listener
 invoked from the UART RX task, so both halves of this were live use-after-free
 windows on the normal path.
 
-- **One mechanism for all seven listener slots** (`main/comm/listener_slot.h`).
-  They were previously four different disciplines in `StatisticsManager` alone —
-  one mutex held across the call, one *deliberately released before* it
-  ("to avoid deadlocks", which threw away the only thing it was buying), one
-  spinlock covering just the write, and one with no locking at all — plus three
-  unguarded global pairs in `inter_mcu.cpp`. `ListenerSlot` holds its mutex
-  across the invocation, so a page's `set(nullptr, nullptr)` in `onExit` cannot
-  return while its handler is still running, and the pair can no longer tear.
-  The mutex is recursive so a callback that re-registers itself works rather
-  than hanging.
+- **One mechanism for all seven listener slots**
+  (`main/comm/listener_slot.h`). They were previously four different
+  disciplines in `StatisticsManager` alone — one mutex held across the call,
+  one *deliberately released before* it ("to avoid deadlocks", which threw
+  away the only thing it was buying), one spinlock covering just the write,
+  and one with no locking at all — plus three unguarded global pairs in
+  `inter_mcu.cpp`. `ListenerSlot` holds its mutex across the invocation, so a
+  page's `set(nullptr, nullptr)` in `onExit` cannot return while its handler
+  is still running, and the pair can no longer tear. The mutex is recursive so
+  a callback that re-registers itself works rather than hanging.
 - **The file browser now deregisters on destroy.** It registered two listeners
   with `browser` as user_data and cleared neither, so a browse response or an
   SD-eject notification arriving after the page was popped wrote through freed
   memory — reachable by pressing Back while a listing was still paginating.
-- **Per-entry browse logging dropped to `ESP_LOGD`.** At 115200 baud a 20-entry
-  page of INFO lines is a few hundred ms; once the listener mutex spans the
-  callback, that became a stall for any page deregistering in `onExit`. The
-  `StatisticsManager` mutex-trace INFO lines went with them.
+- **Per-entry browse logging dropped to `ESP_LOGD`.** At 115200 baud a
+  20-entry page of INFO lines is a few hundred ms; once the listener mutex
+  spans the callback, that became a stall for any page deregistering in
+  `onExit`. The `StatisticsManager` mutex-trace INFO lines went with them.
 - Also fixed while in the same function: the file browser leaked `browser` and
   its entry array when created without a comm interface.
 
@@ -3313,13 +3382,13 @@ of these was a live object-tree/heap corruption race — the "display freeze"
 class the code's own comments already described.
 
 - **Input dispatch now holds the port lock.** `InputDispatcher::processAll()`
-  ran unlocked while `onInput` handlers built and restyled widgets, contradicting
-  the contract written down in `ui_navigator.cpp`. Four pages were affected
-  (keyboard, sample edit, menu, and the global Shift softkey rebuild). The lock
-  is taken around **each event** rather than around the whole queue drain: a
-  backlog — a fast encoder spin queued while a page was still building — would
-  otherwise hold it across every queued event back to back, stalling the render
-  task for as many frames as there are events.
+  ran unlocked while `onInput` handlers built and restyled widgets,
+  contradicting the contract written down in `ui_navigator.cpp`. Four pages
+  were affected (keyboard, sample edit, menu, and the global Shift softkey
+  rebuild). The lock is taken around **each event** rather than around the
+  whole queue drain: a backlog — a fast encoder spin queued while a page was
+  still building — would otherwise hold it across every queued event back to
+  back, stalling the render task for as many frames as there are events.
 - **Lock order is now LVGL → UART**, recorded at the lock site. Handlers send
   over the link while holding the LVGL lock; `s_uart_mutex` is only ever held
   briefly and with a timeout, and never across `uart_write_bytes`. Nothing may
@@ -3327,21 +3396,21 @@ class the code's own comments already described.
   must stay flag-only.
 - **Sample browser status callbacks no longer draw.** Play-bar position,
   status text, softkey rebuilds and load progress arrived on the UART RX task
-  and wrote to LVGL directly; they are now staged behind release/acquire atomics
-  and applied by the UI task in `processDeferredUpdates_()`.
+  and wrote to LVGL directly; they are now staged behind release/acquire
+  atomics and applied by the UI task in `processDeferredUpdates_()`.
 - **Record page wave chunks no longer draw.** `handleWaveChunk` pushed 512
-  chart writes per packet from the UART task; it now stages the chunk and a
-  50 ms `lv_timer` renders it, matching the sample edit page.
-- **`lv_async_call` is no longer used as an escape hatch from the wrong task.**
-  It links an `lv_timer` itself, so calling it off the LVGL context races the
-  list it is deferring onto. Removed from the file browser (an ~90-line
-  `DEBUG: Direct refresh test` block that duplicated `update_file_browser_ui()`
-  and dereferenced a browser that page teardown can free) and from two sample
-  browser paths.
+  chart writes per packet from the UART task; it now stages the chunk and a 50
+  ms `lv_timer` renders it, matching the sample edit page.
+- **`lv_async_call` is no longer used as an escape hatch from the wrong
+  task.** It links an `lv_timer` itself, so calling it off the LVGL context
+  races the list it is deferring onto. Removed from the file browser (an
+  ~90-line `DEBUG: Direct refresh test` block that duplicated
+  `update_file_browser_ui()` and dereferenced a browser that page teardown can
+  free) and from two sample browser paths.
 - **Busy overlay progress/hide are now task-safe** (`requestProgress`/
   `requestHide`/`service`), and live on the overlay rather than the page that
-  started the load, so a completion still dismisses it after the user navigates
-  away.
+  started the load, so a completion still dismisses it after the user
+  navigates away.
 
 ### Added — Voice parameter editing on the keyboard page (digital voice audition, stage 4)
 
@@ -3360,37 +3429,38 @@ class the code's own comments already described.
   **Latch** (tap to sustain, both hands free). `Value -` / `Value +` softkeys
   duplicate the encoder because the encoder is exactly the part that cannot be
   verified from here. Latched pads stay lit so what is sounding is visible.
-- Values display in engine units (Hz, ms, percent) using the *same* mapping the
-  Daisy applies, so the number on screen is the number the engine used rather
-  than a second opinion about it. Initial values mirror `VoiceLiveParams`
-  defaults, so opening the page does not change the sound before anything is
-  touched.
+- Values display in engine units (Hz, ms, percent) using the *same* mapping
+  the Daisy applies, so the number on screen is the number the engine used
+  rather than a second opinion about it. Initial values mirror
+  `VoiceLiveParams` defaults, so opening the page does not change the sound
+  before anything is touched.
 - Root-note controls moved to the Shift row to make space; encoder direction
   takes the magnitude of `delta` and lets the event type supply the sign, per
   the global contract.
 
 ### Added — On-screen keyboard / pad grid (digital voice audition, stage 3)
 
-- A 4x4 grid of touch pads under **Main Menu → Keyboard**, where cell *n* sends
-  note `root + n` — which *is* a chromatic keyboard spanning 16 semitones, so
-  the "virtual piano" and "pad grid" surfaces are one widget differing only in
-  note map and labels. Softkeys shift the root by octave or semitone; pads are
-  labelled with note names in scientific pitch notation (MIDI 60 = C4).
+- A 4x4 grid of touch pads under **Main Menu → Keyboard**, where cell *n*
+  sends note `root + n` — which *is* a chromatic keyboard spanning 16
+  semitones, so the "virtual piano" and "pad grid" surfaces are one widget
+  differing only in note map and labels. Softkeys shift the root by octave or
+  semitone; pads are labelled with note names in scientific pitch notation
+  (MIDI 60 = C4).
 - **This is currently the only way to trigger a digital voice without external
   MIDI hardware**, and therefore the only way to hear the per-voice filter,
   envelope and live parameter edits at all. It needed no new protocol work:
   `inter_mcu_send_note_on/off()` already existed and were already in service
   from the MIDI task — nothing in the UI had ever called them.
 - Uses `LV_EVENT_PRESSED`/`RELEASED` rather than the `LV_EVENT_CLICKED` every
-  other button in this UI uses, because CLICKED fires on release only and would
-  make every note zero-length; gate length follows the finger instead.
+  other button in this UI uses, because CLICKED fires on release only and
+  would make every note zero-length; gate length follows the finger instead.
   `LV_EVENT_PRESS_LOST` is handled too — a finger that slides off a pad emits
   it *instead of* RELEASED, so without it that note would hang.
 - Held notes are released on page exit and on any root change, and the note
-  number sent at press is remembered per pad rather than recomputed at release,
-  so a root change mid-press cannot end a note that was never started. An
-  "All Off" panic softkey is there as cheap insurance while this page is the
-  only note source.
+  number sent at press is remembered per pad rather than recomputed at
+  release, so a root change mid-press cannot end a note that was never
+  started. An "All Off" panic softkey is there as cheap insurance while this
+  page is the only note source.
 
 ### Added — Live voice-parameter editing on the digital path (digital voice audition, stage 1)
 
@@ -3427,19 +3497,20 @@ class the code's own comments already described.
 
 - `OnePoleFilter` is replaced by `SvfFilter` (`src/audio/svf_filter.hpp`), a
   topology-preserving-transform state-variable lowpass with both cutoff and
-  **resonance**. `VoiceTriggerParams` gains `filter_resonance` (0–1, default 0).
-  The old header anticipated this swap; the reason to make it now is that
+  **resonance**. `VoiceTriggerParams` gains `filter_resonance` (0–1, default
+  0). The old header anticipated this swap; the reason to make it now is that
   `PARAM_FILTER_RESONANCE` had **no digital consumer at all** — a one-pole has
   no resonance state to give it, and a filter that cannot resonate barely
   exercises the voice architecture.
-- **Chosen over a CMSIS-DSP biquad deliberately.** `arm_biquad_cascade_df1_f32`
-  covers the *static* resonant lowpass, but it is a block kernel with fixed
-  coefficients, and direct-form biquads behave badly when coefficients are
-  modulated — the state no longer means what it meant under the previous
-  coefficients, which is audible as zipper noise and, at high Q, as blow-ups.
-  The TPT structure tolerates cutoff and resonance changing between samples,
-  which is the whole point of the stage it serves: sweeping the filter *while a
-  note sounds*. The block-kernel route stays open as a measured optimization.
+- **Chosen over a CMSIS-DSP biquad deliberately.**
+  `arm_biquad_cascade_df1_f32` covers the *static* resonant lowpass, but it is
+  a block kernel with fixed coefficients, and direct-form biquads behave badly
+  when coefficients are modulated — the state no longer means what it meant
+  under the previous coefficients, which is audible as zipper noise and, at
+  high Q, as blow-ups. The TPT structure tolerates cutoff and resonance
+  changing between samples, which is the whole point of the stage it serves:
+  sweeping the filter *while a note sounds*. The block-kernel route stays open
+  as a measured optimization.
 - Rolloff goes 6 → 12 dB/octave, so existing material is filtered more steeply
   at the same cutoff. Resonance defaults to 0 (Q = 0.5, no peak) so a trigger
   that never asked for resonance does not get one. Cutoff at or above Nyquist
@@ -3481,39 +3552,42 @@ class the code's own comments already described.
   in the first derivative — audible as a faint thump on exactly the material a
   click was the problem on. Deliberately *not* the equal-power (sin/cos) shape
   the roadmap recommends for crossfades: equal power is right when two signals
-  sum and the sum must hold level, but a fade to or from silence has nothing to
-  hold level against, and an equal-power fade-in would start at −3 dB rather
-  than zero — which is a step, i.e. the thing being fixed.
+  sum and the sum must hold level, but a fade to or from silence has nothing
+  to hold level against, and an equal-power fade-in would start at −3 dB
+  rather than zero — which is a step, i.e. the thing being fixed.
 - The streaming fade is applied **before** resampling, because the fade
-  position is a *source* frame index: after resampling the block no longer maps
-  one-to-one onto file frames and the ramp would drift against the boundary it
-  covers. That needed the SD buffer slots to record the file offset they were
-  read from — by the time a block is converted the file handle has moved on.
-- Fade lengths are counted at the **file's** rate, not the engine's. A 44.1 kHz
-  sample on a 48 kHz engine advances 0.919 source frames per output frame, so
-  using the engine rate would make the ramp 9% short in source terms.
+  position is a *source* frame index: after resampling the block no longer
+  maps one-to-one onto file frames and the ramp would drift against the
+  boundary it covers. That needed the SD buffer slots to record the file
+  offset they were read from — by the time a block is converted the file
+  handle has moved on.
+- Fade lengths are counted at the **file's** rate, not the engine's. A 44.1
+  kHz sample on a 48 kHz engine advances 0.919 source frames per output frame,
+  so using the engine rate would make the ramp 9% short in source terms.
 - The backend clamps fades to the region, since only it knows what the region
-  ended up being after its own clamping; a fade longer than the audio it shapes
-  never reaches unity, which reads as "the sample got quieter" rather than as a
-  fade. Overlapping fades share the region proportionally instead of
+  ended up being after its own clamping; a fade longer than the audio it
+  shapes never reaches unity, which reads as "the sample got quieter" rather
+  than as a fade. Overlapping fades share the region proportionally instead of
   multiplying into a permanent dip.
-- The per-voice fade is separate from the ADSR and multiplied with it: the ADSR
-  belongs to the instrument (how this note is played), the fade belongs to the
-  sample (where its region was cut). Folding one into the other would make a
-  marker move change the envelope.
+- The per-voice fade is separate from the ADSR and multiplied with it: the
+  ADSR belongs to the instrument (how this note is played), the fade belongs
+  to the sample (where its region was cut). Folding one into the other would
+  make a marker move change the envelope.
 - Sample edit page: FADE IN and FADE OUT join the paged parameter strip, 1 ms
   per detent up to 20 ms and 5 ms above it — a de-click lives in the first few
-  milliseconds and a fade you hear as a fade lives above 50, so a single linear
-  step would make one of the two useless. The gauge reads green while the value
-  is doing the de-click job and blue once it is long enough to be a fade.
+  milliseconds and a fade you hear as a fade lives above 50, so a single
+  linear step would make one of the two useless. The gauge reads green while
+  the value is doing the de-click job and blue once it is long enough to be a
+  fade.
 - **The loop seam is deliberately not covered.** Fades are anchored to the
   region start and end, so with looping on and the loop starting at the region
-  start the fade-in re-fires each pass — a short dip, better than the click but
-  not seam smoothing. That is the crossfade in roadmap 1.5.6 item 2.
+  start the fade-in re-fires each pass — a short dip, better than the click
+  but not seam smoothing. That is the crossfade in roadmap 1.5.6 item 2.
 
 ### Changed
 
-- Added required Daisy and ESP32-P4 coding-guide references to `AGENTS.md` and project-local platform skills under `skills/`.
+- Added required Daisy and ESP32-P4 coding-guide references to `AGENTS.md` and
+  project-local platform skills under `skills/`.
 
 ### Added — Waveform envelopes, cached and mip-mapped (roadmap 1.5.5)
 
@@ -3535,34 +3609,36 @@ class the code's own comments already described.
   `PumpEnvelopeJob` measures ~24 k frames per main-loop pass, after the WAV
   refill, and sends each chunk as it completes. On a full TX queue it rewinds
   and retries next pass rather than blocking or punching a hole.
-- **Mip-mapped cache in PSRAM** (`components/envelope_cache`), host-tested with
-  an instrumented allocator. Tiers are powers of two derived from the view — the
-  largest that still fits inside one display column — so merging tier columns
-  into display columns is exact rather than approximate. Entries are contiguous
-  windowed runs; `nextRequest()` returns only the part of the view not already
-  held, so scrolling sideways fetches the newly exposed edge and nothing else,
-  and a zoom step that lands inside a cached tier costs no round trip at all.
+- **Mip-mapped cache in PSRAM** (`components/envelope_cache`), host-tested
+  with an instrumented allocator. Tiers are powers of two derived from the
+  view — the largest that still fits inside one display column — so merging
+  tier columns into display columns is exact rather than approximate. Entries
+  are contiguous windowed runs; `nextRequest()` returns only the part of the
+  view not already held, so scrolling sideways fetches the newly exposed edge
+  and nothing else, and a zoom step that lands inside a cached tier costs no
+  round trip at all.
 - The budget is measured, not assumed: an eighth of **free** PSRAM at page
   open, clamped to 128 KB–2 MB, with LRU eviction. LVGL's draw buffers and the
   display rotation path share that pool, and a cache that starves them would
   trade a fast waveform for a slow UI.
-- **`generation` is part of the cache key**, not a field checked afterwards, so
-  an entry from generation N can never be read for N+1. The Daisy now bumps it
-  when a load rewrites a sample id that was already in use — a content change
-  even though nothing renders destructively yet. Marker and gain edits do not
-  bump it: they change what plays, not what the sample contains.
+- **`generation` is part of the cache key**, not a field checked afterwards,
+  so an entry from generation N can never be read for N+1. The Daisy now bumps
+  it when a load rewrites a sample id that was already in use — a content
+  change even though nothing renders destructively yet. Marker and gain edits
+  do not bump it: they change what plays, not what the sample contains.
 - Chunks still arrive on the UART RX task, which now must not touch the cache
-  either, since the cache allocates. The callback assembles the run in a buffer
-  allocated once at its ceiling; the UI timer hands the completed run over. An
-  epoch counter is bumped before each request and re-checked after the copy, so
-  a chunk cannot be filed against a request that changed underneath it, and an
-  unanswered run times out after 3 s rather than wedging the page — the backend
-  drops a scan when the sample under it is reloaded and does not say so.
+  either, since the cache allocates. The callback assembles the run in a
+  buffer allocated once at its ceiling; the UI timer hands the completed run
+  over. An epoch counter is bumped before each request and re-checked after
+  the copy, so a chunk cannot be filed against a request that changed
+  underneath it, and an unanswered run times out after 3 s rather than wedging
+  the page — the backend drops a scan when the sample under it is reloaded and
+  does not say so.
 - `WaveformView` gained `setEnvelope()`, drawn against a **fixed** full-scale
   range. An envelope that rescales itself cannot be read as a level, which is
-  most of what it is for. It currently collapses stereo to the widest excursion
-  of either channel; two stacked traces is roadmap 1.5.7 and the format no
-  longer blocks it.
+  most of what it is for. It currently collapses stereo to the widest
+  excursion of either channel; two stacked traces is roadmap 1.5.7 and the
+  format no longer blocks it.
 - The Link tab counts ENVELOPE_CHUNK, so the per-message table stays complete.
 - The legacy `MSG_PREVIEW_REQ` / `MSG_WAVE_CHUNK` path stays for the record
   page and is unchanged.
@@ -3570,13 +3646,13 @@ class the code's own comments already described.
 ### Added — Sample browser status strip, audition progress and pagination row
 
 - The audition progress bar had no data source: the Daisy never reported
-  playback position at all. It now emits position at a fifth of the meter
-  rate — a progress bar does not need 20–50 Hz, and sharing the audition's
-  existing send budget beats adding a second periodic sender. It reuses
-  `MSG_SAMPLE_STATUS` state 1 with `sample_rate` carrying the *region*
-  length, so the UI scales without a second message. This is the **read**
-  position: it leads the audible one by the ring (~42 ms), which is invisible
-  on a bar but makes it useless as a playhead.
+  playback position at all. It now emits position at a fifth of the meter rate
+  — a progress bar does not need 20–50 Hz, and sharing the audition's existing
+  send budget beats adding a second periodic sender. It reuses
+  `MSG_SAMPLE_STATUS` state 1 with `sample_rate` carrying the *region* length,
+  so the UI scales without a second message. This is the **read** position: it
+  leads the audible one by the ring (~42 ms), which is invisible on a bar but
+  makes it useless as a playhead.
 - Status strip: directory and position in the listing on the left, card state
   on the right, tracked by a `storage_mounted` flag on the browser widget. It
   defaults to true, since the frontend cannot poll the slot — "unknown" and
@@ -3610,9 +3686,9 @@ class the code's own comments already described.
   filename headline, format and length rows, audition state and a progress
   bar. The three row-building sites in `wavex_file_browser` had drifted apart
   — different fonts, different selection colours, no duration at all — and now
-  share one `fb_style_row` (54 px rows, green selection ring, dim
-  directories, right-aligned duration), so the selection restyle cannot
-  diverge from the initial build as it had.
+  share one `fb_style_row` (54 px rows, green selection ring, dim directories,
+  right-aligned duration), so the selection restyle cannot diverge from the
+  initial build as it had.
 - Two things deliberately **not** built: the design's "Data offset 44
   (aligned)" row, because `data_start` is carried by neither `FileEntryWire`
   nor `SampleMetadata` and inventing the one field that correlated exactly
@@ -3648,9 +3724,9 @@ class the code's own comments already described.
 ### Added — Sample edit page: real geometry, four markers, loop, gain
 
 - The reported faults shared one root cause: `kSampleFrames` was hard-coded to
-  48000, exactly one second at 48 kHz. That is why Start and End would not move
-  past 1 s and why zoom appeared not to open out — it was already showing the
-  whole "sample" it believed existed. Geometry now comes from the browse
+  48000, exactly one second at 48 kHz. That is why Start and End would not
+  move past 1 s and why zoom appeared not to open out — it was already showing
+  the whole "sample" it believed existed. Geometry now comes from the browse
   listing (rate, duration, channels, bits, size) via `SampleBrowserState`, so
   the page opens fully zoomed out with the region spanning the whole clip.
 - New `MSG_SAMPLE_EDIT_SET` (0x3C) carries start, end, loop start, loop end, a
@@ -3664,10 +3740,11 @@ class the code's own comments already described.
   target's linked CMSIS set). Saturating deliberately: a wrapping multiply
   turns a hot sample into full-scale noise at the moment the user raises gain.
 - UI: five parameters in four card slots, scrolled by `< Param` / `Param >` so
-  the design's 305 px card pitch survives. Encoder steps scale to the *visible*
-  span, not the whole sample, or a three-minute file would be unadjustable.
-  Zoom anchors on the focused marker. Loop handles sit on the bottom edge so
-  they never collide with S/E when the loop is at the region bounds.
+  the design's 305 px card pitch survives. Encoder steps scale to the
+  *visible* span, not the whole sample, or a three-minute file would be
+  unadjustable. Zoom anchors on the focused marker. Loop handles sit on the
+  bottom edge so they never collide with S/E when the loop is at the region
+  bounds.
 - Sample loading shows the shared `ui_busy_overlay`, which is honest because
   the ESP32 is not blocked during a load — the Daisy does the SD work and
   answers over the link.
@@ -3689,13 +3766,12 @@ class the code's own comments already described.
   than hidden** on pages with no alternate row, because a control that appears
   and disappears as you navigate is harder to learn than one that is always
   present and sometimes dim.
-- Sample edit gets the first shifted row: Select / Loop / Gain / Save /
-  Save As / Reset. All but Reset are disabled with their reason attached,
-  since each needs protocol work that does not exist yet
-  (`docs/roadmap.md` § 1.5.1). Its unshifted row is Back / Audition / Zoom − /
-  Zoom + / `< Param` / `Param >`, with Audition toggling to Stop like the
-  browser and stopping on page exit — it used to play on under a page that no
-  longer existed.
+- Sample edit gets the first shifted row: Select / Loop / Gain / Save / Save
+  As / Reset. All but Reset are disabled with their reason attached, since
+  each needs protocol work that does not exist yet (`docs/roadmap.md` §
+  1.5.1). Its unshifted row is Back / Audition / Zoom − / Zoom + / `< Param` /
+  `Param >`, with Audition toggling to Stop like the browser and stopping on
+  page exit — it used to play on under a page that no longer existed.
 - Physical Shift still needs a key: keycode 4 maps to `BUTTON_SHIFT`, but the
   matrix mapping is a three-key stub, so the header chip is the only way in.
 
@@ -3737,14 +3813,14 @@ class the code's own comments already described.
   (~100 ms per detent, much of it under the LVGL lock). `ESP_LOGx` output now
   goes through a non-blocking ring buffer (`main/log_ring`, mirroring the
   Daisy's `comm/log_ring`): writers append and never block, a lowest-priority
-  task drains to the console, and on overflow the oldest bytes are dropped
-  and counted, with gaps marked inline.
+  task drains to the console, and on overflow the oldest bytes are dropped and
+  counted, with gaps marked inline.
 - Scroll-path log messages dropped from INFO to DEBUG (one INFO line per
-  selection change remains). This includes the PCNT task's per-poll delta
-  log, which fired every 2 ms while a knob turned.
+  selection change remains). This includes the PCNT task's per-poll delta log,
+  which fired every 2 ms while a knob turned.
 - The PCNT1 detent accumulator previously posted one step and then reset to
-  zero, discarding every count beyond the first detent per 32 ms poll window
-  — fast turns lost most of their steps. It now consumes whole detents
+  zero, discarding every count beyond the first detent per 32 ms poll window —
+  fast turns lost most of their steps. It now consumes whole detents
   (`WAVEX_PCNT1_COUNTS_PER_DETENT` = 4, PEC11R 4x quadrature), carries the
   remainder, and posts the full detent count in one event.
 - Moving the file-browser selection within the visible page now restyles the
@@ -3759,10 +3835,10 @@ class the code's own comments already described.
   MIDI, following `docs/ui-diagnostics-spec.md` and the WaveX Wireframes v2
   card anatomy (305x226 cards, 273x14 gauges).
 - **System** shows eight cards from sources the ESP32 already has: CPU per
-  core, internal heap, PSRAM, LVGL pool with fragmentation, task count,
-  uptime and minimum-free-heap watermark. Gauges carry a per-card warning
-  threshold rather than one blanket 85% rule, because on several of these a
-  full bar is the healthy state.
+  core, internal heap, PSRAM, LVGL pool with fragmentation, task count, uptime
+  and minimum-free-heap watermark. Gauges carry a per-card warning threshold
+  rather than one blanket 85% rule, because on several of these a full bar is
+  the healthy state.
 - **Link** shows link state with heartbeat age, Daisy CPU (avg/min/max, the
   only backend figure `HeartbeatMessage` already carries), packet totals and
   error counts, plus a scrollable per-message-type table driven straight from
@@ -3771,13 +3847,13 @@ class the code's own comments already described.
   of rendering invented numbers: those figures live on the Daisy and do not
   cross the link until `MSG_DIAG_PUSH` exists.
 - Softkeys are now Back / Tab < / Tab > / Freeze / — / Samples. **Freeze**
-  holds the last values so a transient can actually be read; during the
-  August audition debugging, values routinely changed faster than they could
-  be noted.
+  holds the last values so a transient can actually be read; during the August
+  audition debugging, values routinely changed faster than they could be
+  noted.
 - The sampling timer no longer formats display text. It samples the CPU
   counters (which need a steady cadence to mean anything) and flags the UI;
-  each tab reads its own sources on the UI task when it is the visible one,
-  so hidden tabs cost nothing.
+  each tab reads its own sources on the UI task when it is the visible one, so
+  hidden tabs cost nothing.
 
 ### Changed — ESP32 links against Picolibc instead of Newlib
 
@@ -3785,17 +3861,17 @@ class the code's own comments already described.
   and becomes the default in v6.0, so this is available on the pinned v5.5
   toolchain today and removes one more difference from a future 6.x baseline.
 - Measured on this project, not quoted from the vendor benchmark: the app
-  image drops from 912,992 to 884,624 bytes, a 27.7 KiB (3.1%) saving. That
-  is well short of the ~20% Espressif reports because their figure comes from
-  a stdio-dominated microbenchmark, whereas this image is mostly LVGL and
+  image drops from 912,992 to 884,624 bytes, a 27.7 KiB (3.1%) saving. That is
+  well short of the ~20% Espressif reports because their figure comes from a
+  stdio-dominated microbenchmark, whereas this image is mostly LVGL and
   application code. The flash saving is therefore incidental — the reason to
   do it is the per-task stack and heap-allocation overhead on stdio paths,
   which is a runtime property this build cannot show and which wants
   confirming on hardware against `display_manager`'s DMA-heap telemetry.
-- Safe for this project, checked rather than assumed: nothing in WaveX
-  touches `struct _reent` or redirects `stdin`/`stdout`/`stderr` per task
-  (the two documented `LIBC_PICOLIBC_NEWLIB_COMPATIBILITY` limitations), and
-  no prebuilt archive in the dependency tree targets RISC-V — the NemaGFX
+- Safe for this project, checked rather than assumed: nothing in WaveX touches
+  `struct _reent` or redirects `stdin`/`stdout`/`stderr` per task (the two
+  documented `LIBC_PICOLIBC_NEWLIB_COMPATIBILITY` limitations), and no
+  prebuilt archive in the dependency tree targets RISC-V — the NemaGFX
   libraries are ARM Cortex-M builds and the zl38063 blob is codec firmware,
   neither of which links on ESP32-P4. Revert with `CONFIG_LIBC_NEWLIB=y`.
 - Note the project was on full Newlib, not newlib-nano, which is the
@@ -3804,23 +3880,23 @@ class the code's own comments already described.
 ### Changed — ESP32 encoders move to the pulse_cnt driver
 
 - `pcnt_task` now uses `driver/pulse_cnt.h` instead of the legacy
-  `driver/pcnt.h`, which ESP-IDF removed in v6.0 along with the ADC, DAC,
-  I2S, Timer Group, MCPWM, RMT, temperature-sensor and sigma-delta legacy
-  drivers. The replacement API exists from IDF v5.0, so this builds on the
-  pinned v5.5 toolchain today and removes the project's only hard blocker to
-  a future 6.x upgrade (a full sweep of the removed 6.0 headers and symbols
-  found no other use, in WaveX sources or in resolved components).
-- Units and channels are opaque handles rather than fixed hardware indices,
-  so `WAVEX_ENCODER_PCNT_UNIT` / `WAVEX_PCNT1_UNIT` are now WaveX logical
-  indices (0/1) into this module's own table, and the `*_CH_A` / `*_CH_B`
-  macros are gone — the driver allocates both quadrature channels from the
-  unit handle, so there was no longer anything for them to select.
+  `driver/pcnt.h`, which ESP-IDF removed in v6.0 along with the ADC, DAC, I2S,
+  Timer Group, MCPWM, RMT, temperature-sensor and sigma-delta legacy drivers.
+  The replacement API exists from IDF v5.0, so this builds on the pinned v5.5
+  toolchain today and removes the project's only hard blocker to a future 6.x
+  upgrade (a full sweep of the removed 6.0 headers and symbols found no other
+  use, in WaveX sources or in resolved components).
+- Units and channels are opaque handles rather than fixed hardware indices, so
+  `WAVEX_ENCODER_PCNT_UNIT` / `WAVEX_PCNT1_UNIT` are now WaveX logical indices
+  (0/1) into this module's own table, and the `*_CH_A` / `*_CH_B` macros are
+  gone — the driver allocates both quadrature channels from the unit handle,
+  so there was no longer anything for them to select.
 - Quadrature decoding is preserved exactly: each channel counts both edges of
   one signal and takes direction from the other's level, reproducing the
   legacy pos/neg + lctrl/hctrl matrix. Glitch filtering moves from a raw APB
   cycle count to `pcnt_unit_set_glitch_filter()`'s nanoseconds, so
-  `WAVEX_ENCODER_FILTER_NS` / `WAVEX_PCNT1_FILTER_NS` (10 µs, the previous
-  800 cycles at an assumed 80 MHz APB) are the new source of truth. **The
+  `WAVEX_ENCODER_FILTER_NS` / `WAVEX_PCNT1_FILTER_NS` (10 µs, the previous 800
+  cycles at an assumed 80 MHz APB) are the new source of truth. **The
   converted filter width is the one behavioural change and wants confirming
   against real encoders.**
 - Polling cadence, delta accumulation, counter-clear-on-change and the public
@@ -3835,13 +3911,13 @@ class the code's own comments already described.
   clocks and GPIOs that libDaisy configures only from `HAL_SD_MspInit` inside
   `HAL_SD_Init` — which does not run until first disk access. No card would
   mount at any speed. Teardown is now gated on the peripheral actually having
-  been brought up, so boot follows the sequence that worked before
-  negotiation existed.
+  been brought up, so boot follows the sequence that worked before negotiation
+  existed.
 - `FatFSInterface::Init()` was called per attempt. It calls
-  `FATFS_LinkDriver()`, which claims a slot in a fixed table of `_VOLUMES`
-  (2) and is not idempotent, so the third speed always failed with
-  "FatFS link failed". The driver is linked exactly once; the link is
-  independent of the mount.
+  `FATFS_LinkDriver()`, which claims a slot in a fixed table of `_VOLUMES` (2)
+  and is not idempotent, so the third speed always failed with "FatFS link
+  failed". The driver is linked exactly once; the link is independent of the
+  mount.
 - A failed remount is retried every 2 s instead of being abandoned until the
   card is physically reseated — a card can report ready before it is readable.
 - Mount attempts now log card type and capacity, and name the FatFS result
@@ -3920,8 +3996,9 @@ class the code's own comments already described.
   "ready" status from boot. FatFS then skipped its `STA_NOINIT` check and read
   from an uninitialized peripheral, making every bus clock report
   `FR_DISK_ERR` while the real failure stayed invisible. The card is now
-  brought up explicitly with `HAL_SD_Init()` + `HAL_SD_ConfigWideBusOperation()`,
-  checked, and logged with the HAL error and card state on failure.
+  brought up explicitly with `HAL_SD_Init()` +
+  `HAL_SD_ConfigWideBusOperation()`, checked, and logged with the HAL error
+  and card state on failure.
 - Added a 200 ms settle delay after insertion: card-detect closes before the
   card is electrically ready, and the debounce covers switch bounce, not
   power-up.
@@ -3930,20 +4007,20 @@ class the code's own comments already described.
 
 - `WAVEX_DAISY_UART_PERF_DEBUG` (default 0) reports per-interval link cost:
   call count, total/avg/max microseconds spent in `UartLinkProcess()`, the
-  percentage of the interval that represents, RX/TX bytes and frames, and error
-  deltas. `total_us` is the figure that answers whether the link competes with
-  the audio ring refill — nothing previously measured it. Accumulators reset on
-  read, so each line describes its own interval.
+  percentage of the interval that represents, RX/TX bytes and frames, and
+  error deltas. `total_us` is the figure that answers whether the link
+  competes with the audio ring refill — nothing previously measured it.
+  Accumulators reset on read, so each line describes its own interval.
 - Added RX/TX byte counters to the link stats.
 
 ### Added — docs/backlog.md
 
 - New home for unscheduled work, kept out of `roadmap.md` so phase gates stay
-  readable. Each entry records why the item is not urgent, so the reasoning can
-  be re-checked rather than re-derived. Seeded with the runtime-tunable logging
-  bitmask, the SPI-link question (with the measurements arguing against it for
-  now), the non-frame-aligned WAV `data` chunk finding, and the open SD remount
-  verification.
+  readable. Each entry records why the item is not urgent, so the reasoning
+  can be re-checked rather than re-derived. Seeded with the runtime-tunable
+  logging bitmask, the SPI-link question (with the measurements arguing
+  against it for now), the non-frame-aligned WAV `data` chunk finding, and the
+  open SD remount verification.
 
 ### Added — UI design constraints brief
 
@@ -3977,16 +4054,16 @@ class the code's own comments already described.
 - `WAVEX_ESP_SCREENSHOT_DEBUG` (follows `WAVEX_DEBUG_LOGGING_ENABLED`, this
   codebase's debug/release switch — the ESP32 compiles `OPTIMIZATION_PERF`
   even day-to-day, so the compiler's notion of a debug build would never
-  fire): a listener task watches the console UART for `WAVEX-SCREENSHOT`,
-  the UI task captures the active LVGL screen into PSRAM under the LVGL lock
+  fire): a listener task watches the console UART for `WAVEX-SCREENSHOT`, the
+  UI task captures the active LVGL screen into PSRAM under the LVGL lock
   (`lv_snapshot`, now enabled in sdkconfig), and the listener prints it as
   RLE+base64 RGB565 between markers — so the UI never blocks on the
   seconds-long 115200-baud dump.
-- `scripts/esp32_screenshot.py` triggers a capture and decodes to PNG with
-  CRC verification. By default it writes the trigger to the tty and harvests
-  the dump from `logs/esp32.log`, so it coexists with the running serial
-  logger; `--direct` reads the port when no logger holds it. Decoder
-  round-trip verified against a synthetic dump.
+- `scripts/esp32_screenshot.py` triggers a capture and decodes to PNG with CRC
+  verification. By default it writes the trigger to the tty and harvests the
+  dump from `logs/esp32.log`, so it coexists with the running serial logger;
+  `--direct` reads the port when no logger holds it. Decoder round-trip
+  verified against a synthetic dump.
 
 ### Added — WaveX Wireframes v2 rendered in LVGL
 
@@ -4009,10 +4086,10 @@ class the code's own comments already described.
   needing new instrumentation — plus the reason each figure earns its place,
   drawn from the August 2026 audition debugging where none of the numbers that
   actually identified faults were on the page.
-- Specifies `MSG_DIAG_SUBSCRIBE`/`MSG_DIAG_PUSH` (94 bytes, fits `PKT_SIZE_128`,
-  ~188 B/s at 2 Hz) as the single addition that unblocks most of the content,
-  and two presentation rules: per-interval counters that reset on read, and
-  sparklines over bare numbers.
+- Specifies `MSG_DIAG_SUBSCRIBE`/`MSG_DIAG_PUSH` (94 bytes, fits
+  `PKT_SIZE_128`, ~188 B/s at 2 Hz) as the single addition that unblocks most
+  of the content, and two presentation rules: per-interval counters that reset
+  on read, and sparklines over bare numbers.
 
 ### Added — Firmware flash and serial log workflow
 
@@ -4020,8 +4097,8 @@ class the code's own comments already described.
   parallel, wait for both operations, and restart logging with the result
   status preserved.
 - Added canonical `make start-logs` and `make stop-logs` targets with
-  configurable log rotation (`LOG_KEEP`, default 4); the existing
-  `logs-start` and `logs-stop` names remain compatible aliases.
+  configurable log rotation (`LOG_KEEP`, default 4); the existing `logs-start`
+  and `logs-stop` names remain compatible aliases.
 - Log rotation now copies and truncates the primary `.log` files in place,
   preserving their inodes for existing `tail -f` sessions.
 
@@ -4053,12 +4130,12 @@ class the code's own comments already described.
   card renegotiates from the configured start rather than inheriting the
   previous card's rate. Playback stops cleanly on removal instead of failing
   reads against a card that is physically gone.
-- **`WAVEX_DAISY_SD_AUTO_FORMAT` added, defaulting to 0, and `main()` no longer
-  passes `true`.** FatFS reports `FR_NO_FILESYSTEM` for a card whose boot
-  sector could not be *read*, not only for one that has no filesystem — and
-  read corruption is a demonstrated failure mode here (SDMMC data CRC errors).
-  The previous unconditional `auto_format = true` meant a single corrupted
-  boot-sector read could erase a user's card.
+- **`WAVEX_DAISY_SD_AUTO_FORMAT` added, defaulting to 0, and `main()` no
+  longer passes `true`.** FatFS reports `FR_NO_FILESYSTEM` for a card whose
+  boot sector could not be *read*, not only for one that has no filesystem —
+  and read corruption is a demonstrated failure mode here (SDMMC data CRC
+  errors). The previous unconditional `auto_format = true` meant a single
+  corrupted boot-sector read could erase a user's card.
 - Added per-interval SD throughput and latency reporting under
   `WAVEX_DAISY_SD_DEBUG` (`SD PERF:` — KB/s, read count, avg/min/max latency,
   and the negotiated bus clock). Accumulators reset on read so each report
@@ -4074,9 +4151,9 @@ class the code's own comments already described.
   since a mount that succeeds but cannot be read is exactly what a marginal
   clock looks like.
 - Added `SdSdio::DowngradeSpeed()`, invoked from the streaming recovery path
-  when `HAL_SD_GetError()` reports `SDMMC_ERROR_DATA_CRC_FAIL`. Marginal timing
-  only shows up after sustained transfer, so a boot probe cannot catch it;
-  reopening at the same clock would just fail again. Restricted to CRC:
+  when `HAL_SD_GetError()` reports `SDMMC_ERROR_DATA_CRC_FAIL`. Marginal
+  timing only shows up after sustained transfer, so a boot probe cannot catch
+  it; reopening at the same clock would just fail again. Restricted to CRC:
   timeouts and absent cards are not fixed by going slower.
 - The default start moves from STANDARD (25 MHz) to FAST (50 MHz), which
   negotiation makes safe. Watch for `SD: negotiated DOWN` or `SD: downgrading`
@@ -4090,8 +4167,8 @@ class the code's own comments already described.
   reopened. Retries now back off 20 ms, well inside the ring's ~42 ms of
   headroom, so a transient error costs no audio if the next attempt succeeds.
 - The failure line now reports `HAL_SD_GetError()` and the card state
-  alongside the FatFS code, since `FR_DISK_ERR` only means "disk_read said
-  no" and says nothing about why the SDMMC layer refused.
+  alongside the FatFS code, since `FR_DISK_ERR` only means "disk_read said no"
+  and says nothing about why the SDMMC layer refused.
 
 ### Fixed — Silent SD read failures
 
@@ -4100,9 +4177,9 @@ class the code's own comments already described.
   error check while `s_io_count++` came after it. A card that stopped
   responding therefore presented as "count frozen, last still changing" with
   no error anywhere — audio stopped while the log looked healthy. Read
-  failures are now logged unconditionally (rate-limited to 1/s) with the
-  FatFS result code, counted separately from successful reads, and surfaced
-  in the periodic stats.
+  failures are now logged unconditionally (rate-limited to 1/s) with the FatFS
+  result code, counted separately from successful reads, and surfaced in the
+  periodic stats.
 - `WAVEX_DAISY_SD_DEBUG` and `WAVEX_DAISY_STREAM_DEBUG` temporarily default to
   1 to exercise the non-blocking log ring under playback load. Both revert to
   0 once confirmed.
@@ -4138,8 +4215,8 @@ class the code's own comments already described.
 - `WAVEX_DAISY_SD_CARD_SPEED` documented three mutually contradictory sets of
   clock figures (20/40 MHz in one comment, 12.5/25 MHz in another, neither
   matching libDaisy). Replaced with values derived from the clock tree:
-  `SDMMC_CK = sdmmc_ker_ck / (2 x ClockDiv)` with `sdmmc_ker_ck = PLL2R =
-  200 MHz`, giving 400 kHz / 12.5 / 25 / 50 / 100 MHz. The speed itself is
+  `SDMMC_CK = sdmmc_ker_ck / (2 x ClockDiv)` with `sdmmc_ker_ck = PLL2R = 200
+  MHz`, giving 400 kHz / 12.5 / 25 / 50 / 100 MHz. The speed itself is
   unchanged (STANDARD, 25 MHz).
 - Setting 4 (VERY_FAST) was selectable but unreachable: the switch in
   `sd_sdio.cpp` had no case for it and fell through to `default: STANDARD`,
@@ -4181,17 +4258,17 @@ class the code's own comments already described.
   that by ring capacity).
 - Testing surfaced a pre-existing quirk, preserved deliberately and now
   pinned: the interpolator weights sum to 2^20-1 rather than 2^20, so every
-  output is 1 LSB low and unity-ratio resampling is not bit-transparent.
-  ~-120 dBFS; worth correcting when the polyphase rewrite rebuilds the
-  weights anyway.
+  output is 1 LSB low and unity-ratio resampling is not bit-transparent. ~-120
+  dBFS; worth correcting when the polyphase rewrite rebuilds the weights
+  anyway.
 
 ### Fixed — Audition underruns from diagnostic logging
 
 - Rate-limited the ring-buffer underrun log to one line per second with an
   episode count. It logged once per underrun episode, which under intermittent
-  starvation meant a blocking USB CDC write every few main-loop passes —
-  13k+ lines in a single audition — stealing the main-loop time the ring
-  refill needs. The logging deepened the starvation it was reporting.
+  starvation meant a blocking USB CDC write every few main-loop passes — 13k+
+  lines in a single audition — stealing the main-loop time the ring refill
+  needs. The logging deepened the starvation it was reporting.
 - Inverted the periodic stats throttle: report every interval while playing
   and every 10th when idle. Throttling during playback produced no stats at
   all for any audition shorter than 50 s — no data exactly when the ring is
@@ -4207,25 +4284,25 @@ class the code's own comments already described.
 - Fixed the matching stall in the streaming path: a 1-frame SD-slot tail
   cannot be resampled (the linear resampler needs ≥2 input frames), and the
   skip-without-consume retry then re-requested the same frame forever —
-  playback of non-48 kHz files froze into permanent underrun after ~15 s.
-  The 1-frame tail is now retired with the slot. Both stalls date to the
+  playback of non-48 kHz files froze into permanent underrun after ~15 s. The
+  1-frame tail is now retired with the slot. Both stalls date to the
   2026-07-03 pair `bb3f2cb` (engine 44.1 → 48 kHz, so 44.1 kHz files began
   resampling at all) + `db0b626` (Finding 6 made resample-failure paths skip
   without consuming); needs a hardware listen test.
 - Raised the LONG I/O log threshold to 10 ms and report the periodic
   I/O/stream stats only every 10th interval while a sample is playing — a
-  normal resampling pump costs 1.7–5 ms, so the previous 1 ms threshold
-  logged every pump and the blocking USB CDC writes starved the ring-buffer
-  refill, causing the very underruns being reported.
+  normal resampling pump costs 1.7–5 ms, so the previous 1 ms threshold logged
+  every pump and the blocking USB CDC writes starved the ring-buffer refill,
+  causing the very underruns being reported.
 - Corrected Daisy I/O timing diagnostics to use microseconds and put the
   stream-state telemetry behind `WAVEX_DAISY_STREAM_DEBUG` (off by default)
   rather than deleting it, since resample-path stalls are invisible without
   it.
 - Fixed bogus `LONG I/O: 4273494187 us` readings: the measurement subtracted
-  two `System::GetUs()` values, but that counter wraps at 2^32/200 =
-  21474836 (not a power of two), so any pump spanning the ~21.5 s wrap
-  produced garbage. Timing now subtracts raw `GetTick()` values, which wrap
-  exactly at 2^32, and converts once via `GetTickFreq()`.
+  two `System::GetUs()` values, but that counter wraps at 2^32/200 = 21474836
+  (not a power of two), so any pump spanning the ~21.5 s wrap produced
+  garbage. Timing now subtracts raw `GetTick()` values, which wrap exactly at
+  2^32, and converts once via `GetTickFreq()`.
 
 ### Fixed — DMA and memory allocation
 
@@ -4239,16 +4316,17 @@ class the code's own comments already described.
   allocator pointed at unavailable memory. The centralized layout gives the
   sample allocator 60 MiB and reserves 4 MiB for offline render scratch.
 - The small-sample slab reservation is reduced from an unreachable 4 MiB to
-  256 KiB, and statistics now report the whole reserved slab arena rather
-  than only lazily formatted pages.
-- Replaced the Daisy loaded-sample `std::vector` with a fixed 32-entry registry
-  so sample loads do not grow or fragment the bare-metal heap. The registry
-  retires its least recently loaded entry when it runs out of slots or when the
-  sample arena cannot fit an incoming load, so auditioning is no longer capped
-  at 32 loads per boot and no longer strands SDRAM the browser can never
-  reclaim (it allocates a fresh `sample_id` per audition). Re-loading an
-  existing id now moves that entry to the newest slot, keeping the
-  "most recently loaded sample" that note playback and preview select correct.
+  256 KiB, and statistics now report the whole reserved slab arena rather than
+  only lazily formatted pages.
+- Replaced the Daisy loaded-sample `std::vector` with a fixed 32-entry
+  registry so sample loads do not grow or fragment the bare-metal heap. The
+  registry retires its least recently loaded entry when it runs out of slots
+  or when the sample arena cannot fit an incoming load, so auditioning is no
+  longer capped at 32 loads per boot and no longer strands SDRAM the browser
+  can never reclaim (it allocates a fresh `sample_id` per audition).
+  Re-loading an existing id now moves that entry to the newest slot, keeping
+  the "most recently loaded sample" that note playback and preview select
+  correct.
 - Added a copied-at-boot ITCM section, a 30 KiB D2 DMA link-time ceiling, a
   DTCM static-data ceiling that preserves 64 KiB for stacks, and ESP32
   capability-specific internal/PSRAM DMA heap telemetry around display
@@ -4258,8 +4336,8 @@ class the code's own comments already described.
 
 - The diagnostics page reported a constant `Total=100.0% Core0=100.0%
   Core1=100.0%`, which was a parsing artifact rather than a measurement.
-  FreeRTOS pads task names with spaces to `configMAX_TASK_NAME_LEN-1`, so
-  the run-time-stats field reads `"IDLE0          "` and never matched
+  FreeRTOS pads task names with spaces to `configMAX_TASK_NAME_LEN-1`, so the
+  run-time-stats field reads `"IDLE0          "` and never matched
   `strcmp(name, "IDLE0")`; both idle deltas stayed zero and every sample
   computed `100 - 0`. Trailing padding is now trimmed before comparison.
 - Per-core usage divided one core's idle time by the run-time total summed
@@ -4269,29 +4347,28 @@ class the code's own comments already described.
 ### Fixed — Daisy→ESP32 UART duplicate frames
 
 - The TX pump re-sent an already-delivered frame whenever its DMA completion
-  landed between the result poll and the busy check: the completed head
-  entry was never retired, went out again with the same sequence number
-  (the ESP32's steady `RX seq=N dropped (duplicate), expected=N+1`
-  warnings, ~2–4% of frames), and `StartTransmit()` silently zeroed the
-  un-taken success result. The in-flight gate now runs first, so a taken
-  result is always final. Any remaining retransmit (the deliberate
-  retry-after-failure policy) now logs `UART TX resend seq=N`.
-- A UART receive error (PE/FE/NE/ORE) no longer fails the in-flight
-  transmit: the old handler marked the TX failed on any error and cleared
-  the busy flag while TX DMA could still be running, allowing the next send
-  to `memcpy` into the DMA buffer mid-transfer. TX is now only failed when
-  the HAL actually aborted it (gState left `BUSY_TX`). Latent on current
-  hardware — the error path has never been observed to fire — but it was a
-  real corruption window.
+  landed between the result poll and the busy check: the completed head entry
+  was never retired, went out again with the same sequence number (the ESP32's
+  steady `RX seq=N dropped (duplicate), expected=N+1` warnings, ~2–4% of
+  frames), and `StartTransmit()` silently zeroed the un-taken success result.
+  The in-flight gate now runs first, so a taken result is always final. Any
+  remaining retransmit (the deliberate retry-after-failure policy) now logs
+  `UART TX resend seq=N`.
+- A UART receive error (PE/FE/NE/ORE) no longer fails the in-flight transmit:
+  the old handler marked the TX failed on any error and cleared the busy flag
+  while TX DMA could still be running, allowing the next send to `memcpy` into
+  the DMA buffer mid-transfer. TX is now only failed when the HAL actually
+  aborted it (gState left `BUSY_TX`). Latent on current hardware — the error
+  path has never been observed to fire — but it was a real corruption window.
 
 ### Docs
 
 - `architecture.md` §4.2: recorded the "Why bare-metal, not an RTOS" decision
-  for the Daisy backend — the audio DMA clock is the timebase (sequencer events
-  counted in audio frames, phase-locked to the callback), the workload is a
-  two-level foreground/background split, hand-off is lock-free (the callback
-  never blocks on a mutex), and the real timing risk is callback CPU budget,
-  which an RTOS would only worsen. Cross-linked from §5.1.
+  for the Daisy backend — the audio DMA clock is the timebase (sequencer
+  events counted in audio frames, phase-locked to the callback), the workload
+  is a two-level foreground/background split, hand-off is lock-free (the
+  callback never blocks on a mutex), and the real timing risk is callback CPU
+  budget, which an RTOS would only worsen. Cross-linked from §5.1.
 
 ### Added — Instrument model core (Phase 2.5 stage 1)
 
@@ -4319,8 +4396,8 @@ class the code's own comments already described.
 ### Added — Voice manager extensions for the instrument model (Phase 2.5 stage 2)
 
 - `voice_manager.hpp` per `instrument-model.md` §3/§10: `Voice` gains `slot`
-  and `choke_group`; `VoiceTriggerParams` gains `slot`, `choke_group`, and
-  the identity-default multipliers `gain_mul` / `pitch_ratio_mul` (so the
+  and `choke_group`; `VoiceTriggerParams` gains `slot`, `choke_group`, and the
+  identity-default multipliers `gain_mul` / `pitch_ratio_mul` (so the
   instrument layer can fold in zone gain and coarse/fine/scale tuning without
   re-deriving the base velocity/pitch). `VoiceManager::Choke(group,
   fast_release_s)` mutually-excludes a choke group (open/closed hat) via a
@@ -4345,13 +4422,13 @@ class the code's own comments already described.
   call plus truncated-payload rejection, so a handler can't silently regress
   to a stub.
 - **Deliberately deferred to the next stage** (documented at the
-  `s_seq_transport` declaration): the transport is mutated only from
-  main-loop message context and is **not yet driven from the audio
-  callback**. Advancing the scheduler from the 1 kHz control tick and turning
-  its `TriggerEvent`s into voice triggers needs the double-buffered
-  edit-between-steps discipline (`sequencer.md` §4) and a track→sample kit
-  mapping (instrument model, Phase 2.5). Until then the transport accumulates
-  fully unit-tested state but does not yet produce audio.
+  `s_seq_transport` declaration): the transport is mutated only from main-loop
+  message context and is **not yet driven from the audio callback**. Advancing
+  the scheduler from the 1 kHz control tick and turning its `TriggerEvent`s
+  into voice triggers needs the double-buffered edit-between-steps discipline
+  (`sequencer.md` §4) and a track→sample kit mapping (instrument model, Phase
+  2.5). Until then the transport accumulates fully unit-tested state but does
+  not yet produce audio.
 
 ### Added — Sequencer transport controller (host-tested glue)
 
@@ -4360,20 +4437,19 @@ class the code's own comments already described.
   Phase 2 wire messages. HAL-free and host-tested; it is the layer the audio
   callback will drive (`Tick()`) and the dispatcher will feed (`Apply*`/
   `OnMidi*`), keeping all of that logic testable before touching
-  `audio_engine.cpp`.
-  - `ApplyPatternOp` maps every `SeqPatternOpCode` onto the `Pattern` model
-    with wire-untrusted bounds checks (out-of-range track/step is a silent
-    no-op) and value clamping (velocity ≤127, probability ≤100, swing
-    50–75, length 1–64). Param-lock set overwrites in place / evicts oldest.
-  - `ApplyTransport` handles play/stop/continue, tempo, and clock source.
-    Internal mode starts immediately; MIDI mode **arms** and starts the
-    scheduler on MIDI START so sequencer step 0 aligns to the master
-    downbeat. `Tick()` in MIDI mode syncs the scheduler tempo to the
-    follower's servo-corrected instantaneous BPM each tick.
-  - `BuildPlayhead()` produces the coalesced `SeqPlayheadMessage`.
+  `audio_engine.cpp`. - `ApplyPatternOp` maps every `SeqPatternOpCode` onto
+  the `Pattern` model with wire-untrusted bounds checks (out-of-range
+  track/step is a silent no-op) and value clamping (velocity ≤127, probability
+  ≤100, swing 50–75, length 1–64). Param-lock set overwrites in place / evicts
+  oldest. - `ApplyTransport` handles play/stop/continue, tempo, and clock
+  source. Internal mode starts immediately; MIDI mode **arms** and starts the
+  scheduler on MIDI START so sequencer step 0 aligns to the master downbeat.
+  `Tick()` in MIDI mode syncs the scheduler tempo to the follower's
+  servo-corrected instantaneous BPM each tick. - `BuildPlayhead()` produces
+  the coalesced `SeqPlayheadMessage`.
 - Small additive core support: `TempoFollower::InstantaneousBpm()` (raw
-  estimate × phase-servo trim, factored via a new `CurrentTrim()` helper),
-  and `SequencerScheduler::PlayheadStep()`/`PlayheadLoop()` (track-0 grid
+  estimate × phase-servo trim, factored via a new `CurrentTrim()` helper), and
+  `SequencerScheduler::PlayheadStep()`/`PlayheadLoop()` (track-0 grid
   crossings define the global playhead).
 - 19 new host tests (`sequencer_transport_test.cpp`): pattern-op edits +
   clamping + bounds, internal transport timing, tempo from wire, MIDI
@@ -4382,17 +4458,17 @@ class the code's own comments already described.
 ### Added — Phase 2 sequencer / transport / MIDI-clock protocol messages
 
 - `firmware/shared/spi_protocol/protocol.h`: seven new wire messages in the
-  reserved 0x50–0x57 block:
-  `MSG_SEQ_TRANSPORT` (0x50), `MSG_SEQ_PATTERN_OP` (0x51), `MSG_SEQ_PLAYHEAD`
-  (0x53), `MSG_MIDI_CLOCK_EVENT` (0x55), `MSG_MIDI_CC` (0x56),
-  `MSG_SEQ_CLOCK_OUT` (0x57), plus `MSG_SEQ_PATTERN_SYNC` (0x52) reserved as
-  an enum value (bulk sync deferred; project persistence uses WXCF on SD).
-  All structs follow the packed + named-constructor + zero-default
-  convention. `SeqPatternOpMessage` is a compact idempotent-op envelope
-  (op-code selects which of track/step/arg_* apply — table documented at the
-  struct). `MidiClockEventMessage` carries the ESP-domain **delta** between
-  events, never an absolute timestamp, baking the clock-domain-safety rule
-  (`midi-sync-tempo-follower.md` §2) into the wire contract.
+  reserved 0x50–0x57 block: `MSG_SEQ_TRANSPORT` (0x50), `MSG_SEQ_PATTERN_OP`
+  (0x51), `MSG_SEQ_PLAYHEAD` (0x53), `MSG_MIDI_CLOCK_EVENT` (0x55),
+  `MSG_MIDI_CC` (0x56), `MSG_SEQ_CLOCK_OUT` (0x57), plus
+  `MSG_SEQ_PATTERN_SYNC` (0x52) reserved as an enum value (bulk sync deferred;
+  project persistence uses WXCF on SD). All structs follow the packed +
+  named-constructor + zero-default convention. `SeqPatternOpMessage` is a
+  compact idempotent-op envelope (op-code selects which of track/step/arg_*
+  apply — table documented at the struct). `MidiClockEventMessage` carries the
+  ESP-domain **delta** between events, never an absolute timestamp, baking the
+  clock-domain-safety rule (`midi-sync-tempo-follower.md` §2) into the wire
+  contract.
 - 7 round-trip host tests (`message_types_test.cpp`), incl. signed
   micro-offset survival; `docs/features/inter-mcu-protocol.md` catalog rows.
 
@@ -4400,80 +4476,74 @@ class the code's own comments already described.
 
 - `firmware/shared/wxcf/wxcf.hpp`: `Writer`/`Reader` per
   `docs/features/instrument-model.md` §5 - one versioned little-endian TLV
-  container format (`magic "WXCF" + file_type/file_version/total_len`
-  header, then `chunk_id/chunk_version/payload_len` chunks) shared by every
-  planned SD artifact: instruments (`.wxi`), tunings (`.wxt`), scenes/mixer
-  project chunks, and eventually patterns/projects (`.wxp`). HAL-free:
-  I/O goes through a context-pointer + function-pointer `IoContext`
-  (deliberately not `std::function`, so the header stays includable from
-  the Daisy's C++14 firmware build without pulling in heap-allocation-
-  capable machinery), so it round-trips against an in-memory buffer on
-  host and will wrap FatFs `f_read`/`f_write` on target with a thin
-  adapter (not implemented in this stage). Forward-compatibility is
-  provided by `Reader::SkipPayload()` (unrecognized `chunk_id`s can be
-  skipped without a schema-specific buffer) and `VersionMajor()`/
-  `VersionMinor()` helpers for the caller's own major-version-reject
-  policy - this class only frames bytes, it doesn't know any file_type's
-  chunk schema.
-  - Atomic-save (temp file + rename) is explicitly out of scope for this
-    class - it has no notion of files or paths, only a byte stream. That
-    discipline belongs to whatever wraps this with real FatFs calls.
-- 11 new host tests (`wxcf_test.cpp`): header/chunk round-trip, unknown-
-  chunk skip forward-compatibility, skip-payload across a multi-iteration
-  (>64 B) scratch buffer, bad magic / truncated header / truncated payload
-  error paths, version major/minor packing, on-wire little-endian byte
-  order, and I/O-callback-failure propagation.
+  container format (`magic "WXCF" + file_type/file_version/total_len` header,
+  then `chunk_id/chunk_version/payload_len` chunks) shared by every planned SD
+  artifact: instruments (`.wxi`), tunings (`.wxt`), scenes/mixer project
+  chunks, and eventually patterns/projects (`.wxp`). HAL-free: I/O goes
+  through a context-pointer + function-pointer `IoContext` (deliberately not
+  `std::function`, so the header stays includable from the Daisy's C++14
+  firmware build without pulling in heap-allocation- capable machinery), so it
+  round-trips against an in-memory buffer on host and will wrap FatFs
+  `f_read`/`f_write` on target with a thin adapter (not implemented in this
+  stage). Forward-compatibility is provided by `Reader::SkipPayload()`
+  (unrecognized `chunk_id`s can be skipped without a schema-specific buffer)
+  and `VersionMajor()`/ `VersionMinor()` helpers for the caller's own
+  major-version-reject policy - this class only frames bytes, it doesn't know
+  any file_type's chunk schema. - Atomic-save (temp file + rename) is
+  explicitly out of scope for this class - it has no notion of files or paths,
+  only a byte stream. That discipline belongs to whatever wraps this with real
+  FatFs calls.
+- 11 new host tests (`wxcf_test.cpp`): header/chunk round-trip, unknown- chunk
+  skip forward-compatibility, skip-payload across a multi-iteration (>64 B)
+  scratch buffer, bad magic / truncated header / truncated payload error
+  paths, version major/minor packing, on-wire little-endian byte order, and
+  I/O-callback-failure propagation.
 
 ### Added — MIDI clock PLL tempo follower (roadmap Phase 2 item 3)
 
 - `firmware/daisy/src/sequencer/tempo_follower.hpp`: `TempoFollower` per
   `docs/features/midi-sync-tempo-follower.md` §3-4 - period estimator
   (median-of-5 + EMA, ±25% outlier rejection with 3-consecutive-consistent
-  hard re-acquire for real tempo jumps), phase servo (proportional rate
-  trim, clamped ±0.5%), and the Unlocked/Acquiring/Locked/Freewheel state
-  machine. HAL-free, not yet wired to the UART message or the sequencer
-  scheduler (protocol work is a separate follow-up stage).
-- 22 new host tests (`tempo_follower_test.cpp`) covering the design doc's
-  test plan: clean lock across several tempos, jittered-clock phase-error
-  bounds, a simulated one-hour 50 ppm master-clock offset with no
-  unbounded drift, step and gradual tempo changes, dropout/freewheel/
-  resume, single-glitch rejection, and Start/Stop/Continue+SPP transport
-  math.
-- Fixed a real bug caught by an early version of this class's linked
-  binary: `Tick()`'s rate-trim clamp used `std::min`/`std::max` against a
-  `static constexpr` member, which odr-uses it and fails to link without
-  an out-of-class definition in a header-only class - replaced with a
-  manual clamp.
+  hard re-acquire for real tempo jumps), phase servo (proportional rate trim,
+  clamped ±0.5%), and the Unlocked/Acquiring/Locked/Freewheel state machine.
+  HAL-free, not yet wired to the UART message or the sequencer scheduler
+  (protocol work is a separate follow-up stage).
+- 22 new host tests (`tempo_follower_test.cpp`) covering the design doc's test
+  plan: clean lock across several tempos, jittered-clock phase-error bounds, a
+  simulated one-hour 50 ppm master-clock offset with no unbounded drift, step
+  and gradual tempo changes, dropout/freewheel/ resume, single-glitch
+  rejection, and Start/Stop/Continue+SPP transport math.
+- Fixed a real bug caught by an early version of this class's linked binary:
+  `Tick()`'s rate-trim clamp used `std::min`/`std::max` against a `static
+  constexpr` member, which odr-uses it and fails to link without an
+  out-of-class definition in a header-only class - replaced with a manual
+  clamp.
 
 ### Added — Sequencer scheduler core (roadmap Phase 2 item 1)
 
 - `firmware/daisy/src/sequencer/pattern.hpp`: HAL-free pattern data model
-  (`Pattern`/`Track`/`Step`/`ParamLock`/`TriggerEvent`, 96-internal-PPQN
-  step scales including triplets) per `docs/features/sequencer.md` §3.
-- `firmware/daisy/src/sequencer/sequencer_scheduler.hpp`: sample-accurate
-  step scheduler (`SequencerScheduler`) - swing, per-step micro-timing,
-  probability gating via a seeded xorshift64* RNG, retrig with correct
-  next-step clipping, sorted `(frame, event)` output. Host-testable, not
-  yet wired into the audio callback (engine wiring is separate follow-up
-  work once the pattern-edit protocol and double-buffer discipline from
-  `sequencer.md` §4 exist).
-  - Anti-drift design note: frame timing is computed fresh per candidate
-    event (`frame = tick * frames_per_tick`) rather than via an
-    accumulated per-block phase delta - an accumulated Q32.32 fixed-point
-    version was tried first and failed the 10-minute drift golden test at
-    exactly 120 BPM (accumulated fixed-point rounding over 600,000
-    control-tick calls flipped an exact-integer target tick onto the
-    wrong side of a block boundary). The non-accumulating design is
-    documented in the class header.
+  (`Pattern`/`Track`/`Step`/`ParamLock`/`TriggerEvent`, 96-internal-PPQN step
+  scales including triplets) per `docs/features/sequencer.md` §3.
+- `firmware/daisy/src/sequencer/sequencer_scheduler.hpp`: sample-accurate step
+  scheduler (`SequencerScheduler`) - swing, per-step micro-timing, probability
+  gating via a seeded xorshift64* RNG, retrig with correct next-step clipping,
+  sorted `(frame, event)` output. Host-testable, not yet wired into the audio
+  callback (engine wiring is separate follow-up work once the pattern-edit
+  protocol and double-buffer discipline from `sequencer.md` §4 exist). -
+  Anti-drift design note: frame timing is computed fresh per candidate event
+  (`frame = tick * frames_per_tick`) rather than via an accumulated per-block
+  phase delta - an accumulated Q32.32 fixed-point version was tried first and
+  failed the 10-minute drift golden test at exactly 120 BPM (accumulated
+  fixed-point rounding over 600,000 control-tick calls flipped an
+  exact-integer target tick onto the wrong side of a block boundary). The
+  non-accumulating design is documented in the class header.
 - 20 new host tests (`sequencer_scheduler_test.cpp`) covering the
-  `sequencer.md` §6 test plan: the 10-minute/120 BPM drift golden test
-  (beat 1200 at exactly frame 28,800,000), swing/micro-timing/retrig
-  arithmetic, seeded-probability determinism, pattern looping, and
-  event-sort ordering.
-- Fixed a stale `firmware/daisy/CMakeLists.txt` entry (`src/sampler.hpp`)
-  left over from the `Sampler` class's removal (2026-07-05, code review
-  C2) - the file no longer exists and would fail a from-scratch Daisy
-  configure.
+  `sequencer.md` §6 test plan: the 10-minute/120 BPM drift golden test (beat
+  1200 at exactly frame 28,800,000), swing/micro-timing/retrig arithmetic,
+  seeded-probability determinism, pattern looping, and event-sort ordering.
+- Fixed a stale `firmware/daisy/CMakeLists.txt` entry (`src/sampler.hpp`) left
+  over from the `Sampler` class's removal (2026-07-05, code review C2) - the
+  file no longer exists and would fail a from-scratch Daisy configure.
 
 ### Added — Feature-expansion design suite (docs only, 2026-07-05)
 
@@ -4492,36 +4562,36 @@ class the code's own comments already described.
 ### Added — Stage A paraphonic analog path, engine side (Phase 1 item 5)
 
 - `ParaphonicEnvelope` (`firmware/daisy/src/audio/paraphonic_envelope.hpp`):
-  the shared VCF/VCA envelope law from `analog-voice-board.md` §0 —
-  retrigger on every note-on (from the drained note queue), release when
-  the last held voice releases (`VoiceManager::HeldVoiceCount()`), at the
-  1 kHz control tick. HAL-free, 6 new host tests.
-- The control tick now stages CV values each millisecond (cutoff =
-  base + envelope×depth through the exponential VCF shaping, resonance,
-  envelope→VCA with SSI2164 inversion) via the CV group router;
-  `AudioEngine::FlushCv()` performs the blocking MCP4728 fast-write from
-  the main loop (§7.1.4), with an absent-hardware backoff (8 consecutive
-  I2C failures disable the flush with one log).
-- `MSG_CONTROL_CHANGE` has a real consumer again: cutoff base, resonance,
-  and the shared-envelope ADSR map onto the paraphonic path
-  (`PARAM_MODULATION_MATRIX` temporarily carries env→cutoff depth).
-  `Flush()` returns the transaction result through the CV backend concept.
-- CV calibration wire contract + Daisy workflow (item 5 stage 4): new
-  messages `MSG_CV_CAL_SET/GET/RESP` (`CvCalMessage`, mirrors `CvCal`) and
+  the shared VCF/VCA envelope law from `analog-voice-board.md` §0 — retrigger
+  on every note-on (from the drained note queue), release when the last held
+  voice releases (`VoiceManager::HeldVoiceCount()`), at the 1 kHz control
+  tick. HAL-free, 6 new host tests.
+- The control tick now stages CV values each millisecond (cutoff = base +
+  envelope×depth through the exponential VCF shaping, resonance, envelope→VCA
+  with SSI2164 inversion) via the CV group router; `AudioEngine::FlushCv()`
+  performs the blocking MCP4728 fast-write from the main loop (§7.1.4), with
+  an absent-hardware backoff (8 consecutive I2C failures disable the flush
+  with one log).
+- `MSG_CONTROL_CHANGE` has a real consumer again: cutoff base, resonance, and
+  the shared-envelope ADSR map onto the paraphonic path
+  (`PARAM_MODULATION_MATRIX` temporarily carries env→cutoff depth). `Flush()`
+  returns the transaction result through the CV backend concept.
+- CV calibration wire contract + Daisy workflow (item 5 stage 4): new messages
+  `MSG_CV_CAL_SET/GET/RESP` (`CvCalMessage`, mirrors `CvCal`) and
   `MSG_CV_TEST` (steady CV override for the measurement procedure), with
-  round-trip tests and `inter-mcu-protocol.md` rows. The Daisy applies cal
-  to the CV backend (read-back via new `GroupCal()`), persists the full
-  8-group table to SD (`0:/wavex_cvcal.bin`, magic+version, format
-  documented in `cv_cal_store.hpp`), loads it at boot after SD mount, and
-  the control tick honors the CV-test override. Dispatcher routes pinned
-  by 4 new dispatch tests.
+  round-trip tests and `inter-mcu-protocol.md` rows. The Daisy applies cal to
+  the CV backend (read-back via new `GroupCal()`), persists the full 8-group
+  table to SD (`0:/wavex_cvcal.bin`, magic+version, format documented in
+  `cv_cal_store.hpp`), loads it at boot after SD mount, and the control tick
+  honors the CV-test override. Dispatcher routes pinned by 4 new dispatch
+  tests.
 - CV Calibration UI page (item 5 stage 5, Settings → CV Calibration):
-  per-control gain/offset/curvature editing applied live on the Daisy
-  (every change sends `MSG_CV_CAL_SET`), CV test mode with Cut=0/Cut=1
-  corner-measurement softkeys (steady CVs via `MSG_CV_TEST`, auto-disabled
-  on page exit), Save-to-SD, and read-back of the stored table on entry
-  (`MSG_CV_CAL_GET` → deferred `lv_timer` apply, never touching LVGL from
-  the UART task). `UISettingsPage` internals opened up (`protected`) for
+  per-control gain/offset/curvature editing applied live on the Daisy (every
+  change sends `MSG_CV_CAL_SET`), CV test mode with Cut=0/Cut=1
+  corner-measurement softkeys (steady CVs via `MSG_CV_TEST`, auto-disabled on
+  page exit), Save-to-SD, and read-back of the stored table on entry
+  (`MSG_CV_CAL_GET` → deferred `lv_timer` apply, never touching LVGL from the
+  UART task). `UISettingsPage` internals opened up (`protected`) for
   purpose-built settings pages.
 - Item 5 is code-complete; outstanding is bench verification only
   (CV-update-within-tick scope check, SSI2164 inversion, analog levels).
@@ -4529,19 +4599,18 @@ class the code's own comments already described.
 
 ### Removed — inert legacy DSP surface (review C2)
 
-- Deleted the Daisy audio engine's never-rendered mono-synth remnants: the
-  SVF filter, ADSR, LFO, test oscillator, and the `AudioParameters` bank
-  they shared — `Callback()` never processed any of them, so every
+- Deleted the Daisy audio engine's never-rendered mono-synth remnants: the SVF
+  filter, ADSR, LFO, test oscillator, and the `AudioParameters` bank they
+  shared — `Callback()` never processed any of them, so every
   `MSG_CONTROL_CHANGE` parameter and the "test oscillator fallback" for
   note-on had been silently doing nothing. `OnControlChange` remains as a
-  routed, documented no-op hook until Phase 2 defines real parameter
-  routing.
-- Deleted the `Sampler` (`sampler.hpp` + its 18 host tests): inert
-  end-to-end — nothing fed it input, nothing rendered its playback, and its
-  record/play wire commands were dispatcher stubs. `OnSampleCtrl` remains a
-  routed no-op hook (logs "recording not implemented"); recording will be
-  rebuilt against the voice/streaming architecture when scheduled.
-  `GetInputMeters` (which could only ever report zero) went with it.
+  routed, documented no-op hook until Phase 2 defines real parameter routing.
+- Deleted the `Sampler` (`sampler.hpp` + its 18 host tests): inert end-to-end
+  — nothing fed it input, nothing rendered its playback, and its record/play
+  wire commands were dispatcher stubs. `OnSampleCtrl` remains a routed no-op
+  hook (logs "recording not implemented"); recording will be rebuilt against
+  the voice/streaming architecture when scheduled. `GetInputMeters` (which
+  could only ever report zero) went with it.
 - Deleted `OnSampleData`/`SampleLoadState`: the `MSG_SAMPLE_DATA`
   push-sample-over-the-link receiver was unreachable (its `loading` flag was
   never set). The message id stays reserved in `protocol.h`; the dispatcher
@@ -4555,9 +4624,9 @@ class the code's own comments already described.
   Reader (FatFS adapter on device, `MemReader` for probes/tests). Real bug
   fixed: the two audio-engine copies skipped odd-sized chunks **without the
   RIFF pad byte**, so any WAV carrying an odd-length LIST/INFO chunk before
-  `data` mis-parsed (wrong data offset or unsupported-format rejection).
-  The walk is also bounded now (a corrupt size field can no longer loop or
-  stall the stream), and `data`-before-`fmt` files are tolerated.
+  `data` mis-parsed (wrong data offset or unsupported-format rejection). The
+  walk is also bounded now (a corrupt size field can no longer loop or stall
+  the stream), and `data`-before-`fmt` files are tolerated.
 
 ### Changed — shared UART frame scanner; TX failures retry (review §6.2/M6)
 
@@ -4566,55 +4635,55 @@ class the code's own comments already described.
   one shared, host-tested class (`firmware/shared/uart_protocol/
   frame_scanner.hpp`, 9 tests including the H2 wedge regression). The two
   hand-rolled copies had already diverged once with real consequences (H2
-  existed only on the Daisy). New behavior for both sides: a start byte
-  with an impossible length field resyncs immediately instead of stalling
-  the stream until buffer overflow.
+  existed only on the Daisy). New behavior for both sides: a start byte with
+  an impossible length field resyncs immediately instead of stalling the
+  stream until buffer overflow.
 - Daisy TX (review M6): a failed `BlockingTransmit` now retries on every
-  main-loop pass (bounded by a 1 s per-frame give-up) instead of
-  head-blocking the queue for a second and dropping the frame without one
-  retransmit attempt. The `s_tx_inflight` stuck-transmission machinery —
-  built for an async-TX design that no longer exists — and the 30-line
+  main-loop pass (bounded by a 1 s per-frame give-up) instead of head-blocking
+  the queue for a second and dropping the frame without one retransmit
+  attempt. The `s_tx_inflight` stuck-transmission machinery — built for an
+  async-TX design that no longer exists — and the 30-line
   validate-our-own-frame block are deleted.
 
 ### Fixed — sample-memory stats and handle semantics (review M8)
 
-- `SampleMemMgr` stats now cover both pools: `in_use_bytes`,
-  `objects_alive`, and `failed_allocs` previously tracked only the small
-  slab pool, so the UI's sample-memory page was blind to the dominant
-  consumer — the samples themselves in the large extent pool.
-- Removed the per-handle `refcnt`/`retain()`: handles are copied by value,
-  so each copy counted independently — broken sharing semantics that
-  nothing used. `release()` frees unconditionally and zeroes the handle
-  (idempotent); zero-byte allocations are rejected (a `len==0` handle is
-  the released sentinel). New host tests cover cross-pool stats,
-  failed-alloc counting, and zero-byte rejection.
+- `SampleMemMgr` stats now cover both pools: `in_use_bytes`, `objects_alive`,
+  and `failed_allocs` previously tracked only the small slab pool, so the UI's
+  sample-memory page was blind to the dominant consumer — the samples
+  themselves in the large extent pool.
+- Removed the per-handle `refcnt`/`retain()`: handles are copied by value, so
+  each copy counted independently — broken sharing semantics that nothing
+  used. `release()` frees unconditionally and zeroes the handle (idempotent);
+  zero-byte allocations are rejected (a `len==0` handle is the released
+  sentinel). New host tests cover cross-pool stats, failed-alloc counting, and
+  zero-byte rejection.
 
 ### Changed — preview pipeline bounded (review M7)
 
 - `OnPreviewReq` no longer heap-allocates from wire-controlled values: the
   preview buffer is a fixed 4096-point static array, and an oversized
-  start/end/decim request widens the decimation to fit (full selection
-  stays visible, coarser) instead of reserving megabytes of newlib heap —
-  which, with exceptions disabled, terminated the firmware on allocation
-  failure. `SendPreviewChunks` stages frames in a static buffer instead of
-  a fresh `std::vector` per chunk.
+  start/end/decim request widens the decimation to fit (full selection stays
+  visible, coarser) instead of reserving megabytes of newlib heap — which,
+  with exceptions disabled, terminated the firmware on allocation failure.
+  `SendPreviewChunks` stages frames in a static buffer instead of a fresh
+  `std::vector` per chunk.
 
 ### Removed — dead protocol artifacts; browse path hardened (review H6/M10)
 
-- Deleted `spi_protocol.h` — a third, competing wire framing (`pkt_t`, its
-  own CRC, a barrier-free "lock-free" ring) with zero users; deleted the
+- Deleted `spi_protocol.h` — a third, competing wire framing (`pkt_t`, its own
+  CRC, a barrier-free "lock-free" ring) with zero users; deleted the
   misleading `WaveXPacket` struct (placed `crc` at offset 4 where the wire
   puts it at the end) in favor of a layout comment; deleted
   `ParseBrowseReq`/`ParseSamplePlayReq` (parsed a browse-request format
-  nothing sends — the live `[start_index u8][path][NUL]` format is pinned
-  by the dispatch host test); `MAX_PAYLOAD_SIZE` moved out of `protocol.h`
-  into its only user (`esp_spi_link.cpp`) with an SPI-revival warning that
-  220 B cannot carry browse pages.
-- Browse path (review H6): response staging buffers (~11 KB) and ListDir's
-  ~14 KB directory page buffer moved off the shared main-loop stack into
-  statics; the per-response entry clamp is now derived from the payload
-  capacity (31) instead of a hard-coded 50 that would have overflowed the
-  staging buffer at 32+ entries.
+  nothing sends — the live `[start_index u8][path][NUL]` format is pinned by
+  the dispatch host test); `MAX_PAYLOAD_SIZE` moved out of `protocol.h` into
+  its only user (`esp_spi_link.cpp`) with an SPI-revival warning that 220 B
+  cannot carry browse pages.
+- Browse path (review H6): response staging buffers (~11 KB) and ListDir's ~14
+  KB directory page buffer moved off the shared main-loop stack into statics;
+  the per-response entry clamp is now derived from the payload capacity (31)
+  instead of a hard-coded 50 that would have overflowed the staging buffer at
+  32+ entries.
 
 ### Changed (Tooling/Repo hygiene, review §8)
 
@@ -4622,26 +4691,26 @@ class the code's own comments already described.
   `libwavex_test_lib.a` — obsolete since the vendored-source GoogleTest
   switch) and added `*.a` to `.gitignore`; removed `protocol.o` and an empty
   `node_modules/` from the repo root.
-- `scripts/graphify-refresh.sh` works again with graphify 0.8.x (`update`
-  no longer takes `--no-viz`), and `.graphifyignore` now excludes vendored
-  code (libDaisy, DaisySP, managed components, vendored GoogleTest) so the
-  graph is first-party signal (~7k nodes) instead of 64k mostly-vendor
-  nodes. Pre-commit format hooks also exclude `firmware/**/_deps/`.
+- `scripts/graphify-refresh.sh` works again with graphify 0.8.x (`update` no
+  longer takes `--no-viz`), and `.graphifyignore` now excludes vendored code
+  (libDaisy, DaisySP, managed components, vendored GoogleTest) so the graph is
+  first-party signal (~7k nodes) instead of 64k mostly-vendor nodes.
+  Pre-commit format hooks also exclude `firmware/**/_deps/`.
 
 ### Changed — hot-path logging gated (review M5/M11)
 
 - Daisy no longer logs unconditionally on hot paths: the per-received-frame
   `PrintLine`, the dispatcher's per-message header + hex-dump ladder, the
-  per-note NOTE_ON/OFF logs, per-TX and per-preview-chunk traces, and the
-  1 Hz link-status lines are now compile-gated behind
-  `WAVEX_MCU_LINK_DEBUG` / `WAVEX_MCU_LINK_PACKET_DEBUG` /
-  `WAVEX_DAISY_SD_DEBUG` (all default 0). Error paths and one-shot boot/
-  user-action logs remain. `fs_browse.cpp`'s seven tracing `printf`s and
-  the 22-step `SAMPLE_LOAD: [n/10]` scaffolding are deleted. ESP32
-  per-packet/heartbeat/browse-timing logs demoted from INFO to DEBUG.
-- Deleted `main.cpp`'s dead CPU-measurement scaffold (review M11): eight
-  state variables plus a 100 ms boot busy-loop baseline whose results
-  nothing read (superseded by `CpuLoadMeter`), the unused
+  per-note NOTE_ON/OFF logs, per-TX and per-preview-chunk traces, and the 1 Hz
+  link-status lines are now compile-gated behind `WAVEX_MCU_LINK_DEBUG` /
+  `WAVEX_MCU_LINK_PACKET_DEBUG` / `WAVEX_DAISY_SD_DEBUG` (all default 0).
+  Error paths and one-shot boot/ user-action logs remain. `fs_browse.cpp`'s
+  seven tracing `printf`s and the 22-step `SAMPLE_LOAD: [n/10]` scaffolding
+  are deleted. ESP32 per-packet/heartbeat/browse-timing logs demoted from INFO
+  to DEBUG.
+- Deleted `main.cpp`'s dead CPU-measurement scaffold (review M11): eight state
+  variables plus a 100 ms boot busy-loop baseline whose results nothing read
+  (superseded by `CpuLoadMeter`), the unused
   `wav_path`/`last_sync`/`last_tx_pump`/`busy_start_ticks` locals, the
   duplicate 1 Hz stats logger with its bare `printf`, and a boot log line
   claiming a hardcoded STM32H7B3 revision on an H750.
@@ -4650,22 +4719,22 @@ class the code's own comments already described.
 
 - Both live UART links (`daisy_uart_link.cpp`, `esp_uart_link.cpp`) now run
   every received frame through the shared reboot-aware `SequenceTracker`
-  (previously wired only into the compiled-out SPI path): duplicate and
-  severe out-of-order frames are dropped (counted in link stats as
-  `seq_drops`), and a peer reboot (low, fresh-looking sequence number after
-  real progress) resyncs and continues (`seq_resyncs`) instead of being
-  double-processed or wedging.
+  (previously wired only into the compiled-out SPI path): duplicate and severe
+  out-of-order frames are dropped (counted in link stats as `seq_drops`), and
+  a peer reboot (low, fresh-looking sequence number after real progress)
+  resyncs and continues (`seq_resyncs`) instead of being double-processed or
+  wedging.
 
 ### Fixed
 
 - **MIDI notes now actually reach the voice manager** (code review C1): the
   Daisy message dispatcher's `MSG_NOTE_ON`/`MSG_NOTE_OFF`/
-  `MSG_CONTROL_CHANGE`/`MSG_SAMPLE_CTRL` handlers were log-only stubs, so
-  the entire item-8 MIDI path (ESP32 DIN/USB in → UART link → SPSC note
-  queue → `VoiceManager`) was unreachable from the wire despite being
-  implemented and unit-tested. The four handlers now validate payload size
-  and dispatch to the audio engine; the dead `audio_adapter.{h,cpp}` (zero
-  callers) was deleted. A new dispatch-level host suite
+  `MSG_CONTROL_CHANGE`/`MSG_SAMPLE_CTRL` handlers were log-only stubs, so the
+  entire item-8 MIDI path (ESP32 DIN/USB in → UART link → SPSC note queue →
+  `VoiceManager`) was unreachable from the wire despite being implemented and
+  unit-tested. The four handlers now validate payload size and dispatch to the
+  audio engine; the dead `audio_adapter.{h,cpp}` (zero callers) was deleted. A
+  new dispatch-level host suite
   (`firmware/daisy/tests/unit/comm/message_dispatch_test.cpp`, 12 tests)
   drives the real dispatcher against recording mocks and pins every routed
   message type to its observable subsystem call — the test class that would
@@ -4673,18 +4742,18 @@ class the code's own comments already described.
 - Daisy no longer requires a USB serial terminal to boot (code review H8):
   `StartLog(true)` put libDaisy's logger in synchronous mode — an unbounded
   busy-wait on every `PrintLine` until a host accepts the transfer, so a
-  standalone unit hung inside `StartLog` before the audio engine started.
-  Boot logging is now gated by `WAVEX_DAISY_WAIT_FOR_SERIAL`
-  (hardware_config.h, default 0 = boot standalone, drop early logs; set 1
-  on the bench to keep the old wait-for-terminal behavior).
-- Reclaimed ~254 KB of Daisy internal RAM (code review H1): each
-  `SlabPage` bitmap in the sample-memory manager was sized at one *word*
-  per possible slot instead of one *bit* (512 B where 16 B suffices — ~190
-  KB of BSS across 6 classes × 64 pages of bookkeeping), and
-  `audio_engine.cpp` carried a 64 KB `s_conversion_buffer` unreferenced
-  since the scratch-pool refactor. New `SampleMemTest` host suite (6 tests)
-  pins the slot bookkeeping the bitmap drives (full-page fill of the
-  smallest class, slot distinctness, release/reuse, extent coalescing).
+  standalone unit hung inside `StartLog` before the audio engine started. Boot
+  logging is now gated by `WAVEX_DAISY_WAIT_FOR_SERIAL` (hardware_config.h,
+  default 0 = boot standalone, drop early logs; set 1 on the bench to keep the
+  old wait-for-terminal behavior).
+- Reclaimed ~254 KB of Daisy internal RAM (code review H1): each `SlabPage`
+  bitmap in the sample-memory manager was sized at one *word* per possible
+  slot instead of one *bit* (512 B where 16 B suffices — ~190 KB of BSS across
+  6 classes × 64 pages of bookkeeping), and `audio_engine.cpp` carried a 64 KB
+  `s_conversion_buffer` unreferenced since the scratch-pool refactor. New
+  `SampleMemTest` host suite (6 tests) pins the slot bookkeeping the bitmap
+  drives (full-page fill of the smallest class, slot distinctness,
+  release/reuse, extent coalescing).
 - `CreateWaveXPacket` rejects payloads of 2043–2048 bytes (code review H4):
   `GetOptimalSizeCode` saturates to the 2048-byte class, whose real payload
   capacity is 2042 (header + CRC overhead), so those six sizes previously
@@ -4693,28 +4762,28 @@ class the code's own comments already described.
   2043–2048 rejected).
 - `ParseUartPacket` takes the destination capacity in/out (code review H5):
   the copy length previously came entirely from the wire — the same overflow
-  class fixed earlier in `ParseWaveXPacket`. A frame whose payload exceeds
-  the caller's buffer is now rejected outright (a truncated UART message is
-  never valid). Both link call sites updated; host tests added.
-- ESP32 `PacketRouter` validates payload length before copying typed
-  messages (code review H3): a CRC-valid frame with an empty payload
-  previously reached `memcpy(&msg, nullptr, sizeof)` (undefined behavior),
-  and truncated payloads filled message tails with stale stack bytes. All
-  eight fixed-size message cases now go through one checked helper; new
-  host tests drive every type with null and truncated payloads.
+  class fixed earlier in `ParseWaveXPacket`. A frame whose payload exceeds the
+  caller's buffer is now rejected outright (a truncated UART message is never
+  valid). Both link call sites updated; host tests added.
+- ESP32 `PacketRouter` validates payload length before copying typed messages
+  (code review H3): a CRC-valid frame with an empty payload previously reached
+  `memcpy(&msg, nullptr, sizeof)` (undefined behavior), and truncated payloads
+  filled message tails with stale stack bytes. All eight fixed-size message
+  cases now go through one checked helper; new host tests drive every type
+  with null and truncated payloads.
 - Daisy UART RX can no longer wedge permanently on a frame buffer full of
   start-byte-free garbage (code review H2): the no-start-byte path now
   discards the scanned window (keeping the last frame-overhead-minus-one
   bytes), mirroring the guard the ESP32 side already had. Previously the
-  buffer never drained, new bytes were discarded on arrival, and none of
-  the existing recovery paths could trigger.
-- ESP32 `inter_mcu_send_*` wrappers no longer invert their error result
-  (code review C3): `uart_link_send` returns -1 on failure, and the old
-  `return result ? ESP_OK : -1` mapped that truthy -1 to **ESP_OK**, so
-  every link-send failure (queue full, link down) was reported as success
-  and all upstream error handling — including midi_task's "note dropped"
-  warnings and the UI pages' send-failure paths — was unreachable. Now
-  `result >= 0 → ESP_OK`, else `ESP_FAIL`.
+  buffer never drained, new bytes were discarded on arrival, and none of the
+  existing recovery paths could trigger.
+- ESP32 `inter_mcu_send_*` wrappers no longer invert their error result (code
+  review C3): `uart_link_send` returns -1 on failure, and the old `return
+  result ? ESP_OK : -1` mapped that truthy -1 to **ESP_OK**, so every
+  link-send failure (queue full, link down) was reported as success and all
+  upstream error handling — including midi_task's "note dropped" warnings and
+  the UI pages' send-failure paths — was unreachable. Now `result >= 0 →
+  ESP_OK`, else `ESP_FAIL`.
 - Pre-commit's five repo-local hooks (ESP32/Daisy build checks and all three
   test suites) never actually ran: their `files:` regexes
   (`^(firmware/esp32/|Makefile)$` etc.) matched only the literal directory
@@ -4746,76 +4815,76 @@ class the code's own comments already described.
 ### Changed (Tooling)
 
 - Graphify analysis is now scoped to source directories and root-level build
-  metadata, and the refresh helper no longer generates a submodule ignore list.
+  metadata, and the refresh helper no longer generates a submodule ignore
+  list.
 
 ### Added — MIDI note path (Phase 1 item 8)
 
 - Shared serial-MIDI byte-stream parser
   (`firmware/shared/midi/midi_stream_parser.hpp`) — HAL-free/header-only,
-  handles running status, real-time interleave (including inside SysEx),
-  SysEx skipping, system-common alignment, orphan-data discard, and
-  velocity-0 NoteOn → NoteOff normalization. 16 host tests
+  handles running status, real-time interleave (including inside SysEx), SysEx
+  skipping, system-common alignment, orphan-data discard, and velocity-0
+  NoteOn → NoteOff normalization. 16 host tests
   (`tests/midi/midi_stream_parser_test.cpp`).
 - Daisy: `MSG_NOTE_ON/OFF` now plays loaded samples through the 8-voice
   `VoiceManager`, finally wired into the audio callback. Note events are
   resolved to trigger params in the main loop and handed to the callback
   through an SPSC ring (release/acquire, one-block worst-case latency);
-  mapping policy: most-recently-loaded 16-bit sample, root note 60,
-  velocity → gain, stored sample rate → pitch compensation on the 48 kHz
-  engine. Falls back to the test oscillator when nothing playable is
-  loaded. `VoiceManager` gained interleaved-stereo source support
-  (averaged to mono pre-pan) and `StopAll()`; `OnSampleLoad` now
-  hard-stops voices before releasing/rewriting sample memory. 3 new host
-  tests (76 total Daisy-side).
-- ESP32: DIN MIDI input task (`main/midi_task.cpp`) — UART2 @ 31250 baud
-  (pins in `pin_config.h`), per-byte RX delivery (RX-full threshold 1,
-  1-symbol idle timeout) for the < 5 ms latency budget, shared parser,
-  notes forwarded as `MSG_NOTE_ON/OFF` over the inter-MCU link. Gated by
-  new `WAVEX_ESP_DIN_MIDI_ENABLED` (default on); MIDI init failure is
-  non-fatal. CC events are parsed but not yet forwarded (CC→parameter
-  mapping is Phase 2).
-- ESP32: USB MIDI device (`main/usb_midi_task.cpp`) — the P4's native
-  USB-OTG port now enumerates as a class-compliant USB MIDI device
-  ("WaveX Sampler") via new `esp_tinyusb` (^2.0) dependency with
-  `CONFIG_TINYUSB_MIDI_COUNT=1`. Callback-driven RX (no polling): TinyUSB's
-  `tud_midi_rx_cb` notifies a reader task that drains the class driver's
-  byte stream through the same shared parser and note forwarding as DIN.
-  Gated by the existing `WAVEX_ESP_USB_MIDI_ENABLED` /
-  `WAVEX_USB_MIDI_INPUT_ENABLED` flags. This completes Phase 1 item 8
-  (code-complete; in-to-sound latency measurement needs bench hardware).
+  mapping policy: most-recently-loaded 16-bit sample, root note 60, velocity →
+  gain, stored sample rate → pitch compensation on the 48 kHz engine. Falls
+  back to the test oscillator when nothing playable is loaded. `VoiceManager`
+  gained interleaved-stereo source support (averaged to mono pre-pan) and
+  `StopAll()`; `OnSampleLoad` now hard-stops voices before releasing/rewriting
+  sample memory. 3 new host tests (76 total Daisy-side).
+- ESP32: DIN MIDI input task (`main/midi_task.cpp`) — UART2 @ 31250 baud (pins
+  in `pin_config.h`), per-byte RX delivery (RX-full threshold 1, 1-symbol idle
+  timeout) for the < 5 ms latency budget, shared parser, notes forwarded as
+  `MSG_NOTE_ON/OFF` over the inter-MCU link. Gated by new
+  `WAVEX_ESP_DIN_MIDI_ENABLED` (default on); MIDI init failure is non-fatal.
+  CC events are parsed but not yet forwarded (CC→parameter mapping is Phase
+  2).
+- ESP32: USB MIDI device (`main/usb_midi_task.cpp`) — the P4's native USB-OTG
+  port now enumerates as a class-compliant USB MIDI device ("WaveX Sampler")
+  via new `esp_tinyusb` (^2.0) dependency with `CONFIG_TINYUSB_MIDI_COUNT=1`.
+  Callback-driven RX (no polling): TinyUSB's `tud_midi_rx_cb` notifies a
+  reader task that drains the class driver's byte stream through the same
+  shared parser and note forwarding as DIN. Gated by the existing
+  `WAVEX_ESP_USB_MIDI_ENABLED` / `WAVEX_USB_MIDI_INPUT_ENABLED` flags. This
+  completes Phase 1 item 8 (code-complete; in-to-sound latency measurement
+  needs bench hardware).
 
 ### Fixed — DMA/timing review Findings 4–12 (medium/low batch)
 
 - **F4**: `UartLinkSend` no longer disables all interrupts (audio included)
   while building the frame — the ~60–130 µs CRC-under-IRQ-lock guarded no
-  actual concurrency (producer and consumer both main-loop-only; invariant
-  now documented in code).
+  actual concurrency (producer and consumer both main-loop-only; invariant now
+  documented in code).
 - **F5**: preview wave chunks no longer silently dropped past the 4-deep TX
-  queue — new `UartLinkPumpTx()` (TX-only, safe from message-handler
-  context) drains a frame and the same chunk retries; a pump budget bounds
-  the added main-loop blocking, and a genuine stall aborts loudly instead
-  of punching silent mid-stream gaps.
+  queue — new `UartLinkPumpTx()` (TX-only, safe from message-handler context)
+  drains a frame and the same chunk retries; a pump budget bounds the added
+  main-loop blocking, and a genuine stall aborts loudly instead of punching
+  silent mid-stream gaps.
 - **F7**: the excessive-CRC-error DMA-listener reset is now measured over a
-  real 1-second window instead of per-main-loop-iteration (which its own
-  log claimed was "per sec" but made slow-drip corruption unable to ever
-  trigger recovery).
+  real 1-second window instead of per-main-loop-iteration (which its own log
+  claimed was "per sec" but made slow-drip corruption unable to ever trigger
+  recovery).
 - **F8**: the UART TX queue moved out of `DMA_BUFFER_MEM_SECTION` (it's
-  CPU-polled `BlockingTransmit`, never DMA) — measured RAM_D2_DMA drop:
-  28204 B (86.07%) → 19932 B (60.83%), reclaiming ~8.3 KB of the scarcest
-  region for future DMA TX / SPI buffers.
-- **F9 (ESP32)**: `uart_task` now drains the driver ring fully on every
-  data event *and* in the idle branch — leftover bytes generate no new
-  UART_DATA event until more data arrives, so frame tails could previously
-  sit unread indefinitely. `uart_wait_tx_done`'s result is checked and its
-  timeout sized above a max frame's wire time.
+  CPU-polled `BlockingTransmit`, never DMA) — measured RAM_D2_DMA drop: 28204
+  B (86.07%) → 19932 B (60.83%), reclaiming ~8.3 KB of the scarcest region for
+  future DMA TX / SPI buffers.
+- **F9 (ESP32)**: `uart_task` now drains the driver ring fully on every data
+  event *and* in the idle branch — leftover bytes generate no new UART_DATA
+  event until more data arrives, so frame tails could previously sit unread
+  indefinitely. `uart_wait_tx_done`'s result is checked and its timeout sized
+  above a max frame's wire time.
 - **F10 (ESP32)**: driver rings resized — RX 2 KB → 8 KB (~10 ms → ~40 ms of
-  margin at 2 Mbaud), TX 2 KB → 4 KB (a max 2058 B frame now fits entirely,
-  so `uart_write_bytes` returns without blocking on wire drain);
-  `s_rx_pending` grown to match.
-- **F11 (ESP32)**: the `ui_update_pending` cross-task handoff
-  (UART task → UI task) is now a release-store/acquire-load atomic pair —
-  a plain bool gave no ordering guarantee on the dual-core P4 that
-  `entries[]` writes were visible before the flag.
+  margin at 2 Mbaud), TX 2 KB → 4 KB (a max 2058 B frame now fits entirely, so
+  `uart_write_bytes` returns without blocking on wire drain); `s_rx_pending`
+  grown to match.
+- **F11 (ESP32)**: the `ui_update_pending` cross-task handoff (UART task → UI
+  task) is now a release-store/acquire-load atomic pair — a plain bool gave no
+  ordering guarantee on the dual-core P4 that `entries[]` writes were visible
+  before the flag.
 - **F12**: architecture.md §7.1.2 now documents the load-time SD→SDRAM
   direct-DMA exception instead of silently contradicting the code.
 
@@ -4824,16 +4893,15 @@ class the code's own comments already described.
 - **Frames ≥ ~1990 bytes are no longer deterministically un-sendable.** The
   UART blocking-transmit timeout was a fixed 10 ms, but a max frame (2058
   bytes) at 2 Mbaud needs 10.29 ms of wire time — so near-max frames always
-  timed out mid-frame, sprayed a truncated frame at the peer (CRC/sync
-  storm), and retried the whole frame every main-loop pass (~10 ms blocked
-  each) until the 1-second stuck-TX force-clear dropped the message,
-  starving the audio pump throughout. The timeout is now derived from the
-  frame's own wire time plus margin (`UartTxTimeoutMs()` in
-  `uart_protocol.h`, host-tested — including a regression test documenting
-  that the max frame's wire time really did exceed the old fixed timeout).
-  Documented tradeoff: a max-size frame now legitimately blocks ~13 ms,
-  slightly over §7.1.4's ~10 ms guideline, until TX moves to DMA; typical
-  traffic stays well under 10 ms.
+  timed out mid-frame, sprayed a truncated frame at the peer (CRC/sync storm),
+  and retried the whole frame every main-loop pass (~10 ms blocked each) until
+  the 1-second stuck-TX force-clear dropped the message, starving the audio
+  pump throughout. The timeout is now derived from the frame's own wire time
+  plus margin (`UartTxTimeoutMs()` in `uart_protocol.h`, host-tested —
+  including a regression test documenting that the max frame's wire time
+  really did exceed the old fixed timeout). Documented tradeoff: a max-size
+  frame now legitimately blocks ~13 ms, slightly over §7.1.4's ~10 ms
+  guideline, until TX moves to DMA; typical traffic stays well under 10 ms.
 
 ### Fixed (Daisy link) — DMA/timing review Finding 3
 
@@ -4842,59 +4910,57 @@ class the code's own comments already described.
   NVIC priority (0,0) — the maximum, above the audio SAI DMA at 5 — letting
   the UART RX callback's multi-KB memmoves preempt the audio callback,
   inverting architecture.md §7.1.5's "audio highest" rule. `main.cpp` now
-  re-sets both to priority 7 (below audio 5/6, above SPI 10) immediately
-  after `UartLinkStart()`. Compile-verified; the jitter improvement needs
-  DWT measurement on hardware.
+  re-sets both to priority 7 (below audio 5/6, above SPI 10) immediately after
+  `UartLinkStart()`. Compile-verified; the jitter improvement needs DWT
+  measurement on hardware.
 
 ### Changed (CI)
 
-- GitHub Actions now runs inside `espressif/idf:release-v5.5` — the same
-  base image as `.devcontainer/Dockerfile` — instead of git-cloning ESP-IDF
-  v5.2 from scratch every run. This fixes the toolchain-version mismatch
-  with dev (5.5 vs 5.2), removes ~10 minutes of per-run IDF install, and
-  makes the Daisy toolchain identical too (the image's
-  `gcc-arm-none-eabi` is 13.2.1, matching dev). The stale build-directory
-  caches (which risked restoring stale absolute paths) were dropped along
-  with the separate IDF/ARM-GCC install steps. The full new CI recipe —
-  fresh recursive clone through both firmware builds and all host tests —
-  was dry-run locally in the exact container image before landing.
-  Cosmetic: `make esp32`'s banner no longer claims "ESP32-S3 / ESP-IDF
-  v5.2" (it's P4 / release-v5.5).
+- GitHub Actions now runs inside `espressif/idf:release-v5.5` — the same base
+  image as `.devcontainer/Dockerfile` — instead of git-cloning ESP-IDF v5.2
+  from scratch every run. This fixes the toolchain-version mismatch with dev
+  (5.5 vs 5.2), removes ~10 minutes of per-run IDF install, and makes the
+  Daisy toolchain identical too (the image's `gcc-arm-none-eabi` is 13.2.1,
+  matching dev). The stale build-directory caches (which risked restoring
+  stale absolute paths) were dropped along with the separate IDF/ARM-GCC
+  install steps. The full new CI recipe — fresh recursive clone through both
+  firmware builds and all host tests — was dry-run locally in the exact
+  container image before landing. Cosmetic: `make esp32`'s banner no longer
+  claims "ESP32-S3 / ESP-IDF v5.2" (it's P4 / release-v5.5).
 
 ### Changed (submodules)
 
 - **libDaisy submodule re-pinned to the public upstream v8.1.0 tag**
-  (`9498417a`), and its nested `Drivers/STM32H7xx_HAL_Driver` to the
-  upstream commit v8.1.0 ships with (`404a70d`). The local-only patch
-  commits (44.1 kHz SAI support, ADC HAL sources disabled, `stdint.h`
-  include fix) are now fully obsolete: the 48 kHz switch removed the only
-  consumer of the SAI patch, and a clean-from-scratch build against pure
-  upstream confirms the ADC/stdint build fixes are no longer needed (the
-  CMSIS-include fix in `firmware/daisy/CMakeLists.txt` covers it). This
-  unblocks pushing the repo: fresh clones and CI (`submodules: recursive`
-  checkout) can now fetch every pinned submodule commit from its public
-  upstream. The old patches remain available locally on the
-  `wavex-v8.1.0-with-local-patches` branch in the submodule clone if ever
-  needed for reference.
+  (`9498417a`), and its nested `Drivers/STM32H7xx_HAL_Driver` to the upstream
+  commit v8.1.0 ships with (`404a70d`). The local-only patch commits (44.1 kHz
+  SAI support, ADC HAL sources disabled, `stdint.h` include fix) are now fully
+  obsolete: the 48 kHz switch removed the only consumer of the SAI patch, and
+  a clean-from-scratch build against pure upstream confirms the ADC/stdint
+  build fixes are no longer needed (the CMSIS-include fix in
+  `firmware/daisy/CMakeLists.txt` covers it). This unblocks pushing the repo:
+  fresh clones and CI (`submodules: recursive` checkout) can now fetch every
+  pinned submodule commit from its public upstream. The old patches remain
+  available locally on the `wavex-v8.1.0-with-local-patches` branch in the
+  submodule clone if ever needed for reference.
 
 ### Changed (Daisy audio) — needs hardware listen test
 
 - **Engine sample rate: 44.1 kHz → 48 kHz** (decision 2026-07-03,
-  `docs/dma-timing-review-2026-07-03.md` Finding 1). Restores the
-  1-block = 1-ms control-tick invariant (48-sample blocks at 48 kHz), which
-  44.1 kHz had silently broken — the "1 kHz" tick was running at 918.75 Hz,
-  and a Phase 2 sequencer built on it would have run ~110 BPM at a setting
-  of 120. `timebase.hpp` now `static_assert`s the integer-ms invariant so
-  this can't silently regress again. 44.1 kHz WAV content is rate-converted
-  at playback: streaming/audition through `PumpWavIO`'s existing resampler
-  (made trustworthy by the Finding-6 fix in the previous commit, since
-  resampling is now the *normal* path for 44.1k files), and RAM-resident
-  samples via new playback-rate compensation —
-  `VoiceTriggerParams::sample_rate_hz` scales `Voice::increment` by
-  native/engine rate (0.91875 for 44.1k on 48k), composing multiplicatively
-  with note pitch; 3 new host tests. Resample-on-load stays a later option
-  for Phase 4 uniformity. **Verify on hardware**: audition one 44.1 kHz and
-  one 48 kHz WAV and confirm correct pitch on both.
+  `docs/dma-timing-review-2026-07-03.md` Finding 1). Restores the 1-block =
+  1-ms control-tick invariant (48-sample blocks at 48 kHz), which 44.1 kHz had
+  silently broken — the "1 kHz" tick was running at 918.75 Hz, and a Phase 2
+  sequencer built on it would have run ~110 BPM at a setting of 120.
+  `timebase.hpp` now `static_assert`s the integer-ms invariant so this can't
+  silently regress again. 44.1 kHz WAV content is rate-converted at playback:
+  streaming/audition through `PumpWavIO`'s existing resampler (made
+  trustworthy by the Finding-6 fix in the previous commit, since resampling is
+  now the *normal* path for 44.1k files), and RAM-resident samples via new
+  playback-rate compensation — `VoiceTriggerParams::sample_rate_hz` scales
+  `Voice::increment` by native/engine rate (0.91875 for 44.1k on 48k),
+  composing multiplicatively with note pitch; 3 new host tests.
+  Resample-on-load stays a later option for Phase 4 uniformity. **Verify on
+  hardware**: audition one 44.1 kHz and one 48 kHz WAV and confirm correct
+  pitch on both.
 
 ### Added
 
@@ -4903,33 +4969,32 @@ class the code's own comments already described.
   control tick actually runs at 918.75 Hz not 1 kHz (engine is at 44.1 kHz
   with 48-sample blocks, violating architecture.md §5.1's 1-block=1-ms
   invariant; **decision recorded: return to 48 kHz**, with 44.1 kHz WAVs
-  handled by the existing streaming resampler plus playback-rate
-  compensation in `VoiceManager`); Daisy→ESP32 frames ≥ ~1990 bytes
-  deterministically exceed the 10 ms `BlockingTransmit` timeout at 2 Mbaud
-  and can never transmit (retry storm starves audio ~1 s per attempt-cycle);
-  and libDaisy leaves UART4 + its RX DMA stream at NVIC priority 0, above
-  audio's 5 (priority inversion vs §7.1.5). Fix sequencing added to the
-  front of `roadmap.md`'s Phase 1 next steps; no code changed in this
-  commit.
+  handled by the existing streaming resampler plus playback-rate compensation
+  in `VoiceManager`); Daisy→ESP32 frames ≥ ~1990 bytes deterministically
+  exceed the 10 ms `BlockingTransmit` timeout at 2 Mbaud and can never
+  transmit (retry storm starves audio ~1 s per attempt-cycle); and libDaisy
+  leaves UART4 + its RX DMA stream at NVIC priority 0, above audio's 5
+  (priority inversion vs §7.1.5). Fix sequencing added to the front of
+  `roadmap.md`'s Phase 1 next steps; no code changed in this commit.
 
 - **Link robustness regression tests** (roadmap Phase 1 item 7): investigation
   found the disabled SPI path's sequence-number validation
   (`is_duplicate_packet`, byte-for-byte duplicated between
-  `daisy_spi_link.cpp`/`esp_spi_link.cpp`) would have permanently wedged on
-  a real peer reboot — a sender resetting its sequence counter to 1 gets
+  `daisy_spi_link.cpp`/`esp_spi_link.cpp`) would have permanently wedged on a
+  real peer reboot — a sender resetting its sequence counter to 1 gets
   classified "out-of-order" against the receiver's still-high expectation
   forever, with no recovery path. Extracted into a single shared
-  `firmware/shared/spi_protocol/sequence_tracker.hpp` (`SequenceTracker`)
-  that detects that specific reboot signature (a low, fresh-looking
-  sequence number arriving far below an already-advanced expectation) and
-  resyncs instead of wedging, replacing both duplicated copies. Added
+  `firmware/shared/spi_protocol/sequence_tracker.hpp` (`SequenceTracker`) that
+  detects that specific reboot signature (a low, fresh-looking sequence number
+  arriving far below an already-advanced expectation) and resyncs instead of
+  wedging, replacing both duplicated copies. Added
   `firmware/shared/spi_protocol/attn_watchdog.hpp` (`AttnWatchdog`): the
-  ESP32-side ATTN-assertion code had **no timeout at all** for "asserted
-  ATTN, transaction never completed" — a wedged Daisy left ATTN stuck high
-  forever with no recovery; now force-deasserted after 500ms, mirroring the
-  UART fix's threshold. Both are HAL-free/host-tested (12 new tests) since
-  real GPIO/SPI electrical timing isn't testable without hardware — see the
-  roadmap entry for exactly what is and isn't covered.
+  ESP32-side ATTN-assertion code had **no timeout at all** for "asserted ATTN,
+  transaction never completed" — a wedged Daisy left ATTN stuck high forever
+  with no recovery; now force-deasserted after 500ms, mirroring the UART fix's
+  threshold. Both are HAL-free/host-tested (12 new tests) since real GPIO/SPI
+  electrical timing isn't testable without hardware — see the roadmap entry
+  for exactly what is and isn't covered.
 
 - Synced versioning: a single root `VERSION` file now drives both the ESP32
   (`PROJECT_VER`) and Daisy (`project(... VERSION ...)`) firmware builds.
@@ -4939,21 +5004,20 @@ class the code's own comments already described.
   flags (`hardware_config.h`); `StereoMixSink` (real, sums per-voice buffers
   into the SAI1 stereo stream) and `TdmVoiceSink` (compiling stub for the
   Phase 3 PCM1690/SAI2 bring-up) in
-  `firmware/daisy/src/audio/output_sink.hpp`; a template-based
-  `CvGroupRouter` (`firmware/daisy/src/cv/cv_group_router.hpp`, zero vtable
-  overhead) that folds voice-indexed CV targets onto
-  `WAVEX_ANALOG_CV_GROUPS` physical groups, backed by `Mcp4728Backend` (real
-  I2C, Stage A) or `Mcp48Backend` (compiling stub, Stage B). New CMake cache
-  vars in `firmware/daisy/CMakeLists.txt` plus a `make daisy-stageb` target
-  and CI step prove both flag-set combinations compile. 10 new host tests
-  for the router's voice-to-group folding and the sinks' mixing logic (both
-  are HAL-free and run without any Daisy hardware).
-  **Not wired into the audio callback yet** — today's engine has exactly one
-  playback source (the WAV ring buffer / `Sampler`), not an array of
-  per-voice buffers, so there's nothing for the sink/router to consume until
-  the voice manager (Phase 1 item 2) exists. The paraphonic envelope law
-  (which voice's envelope drives the shared Stage A VCF/VCA) is Phase 1 item
-  5's job, not this seam's.
+  `firmware/daisy/src/audio/output_sink.hpp`; a template-based `CvGroupRouter`
+  (`firmware/daisy/src/cv/cv_group_router.hpp`, zero vtable overhead) that
+  folds voice-indexed CV targets onto `WAVEX_ANALOG_CV_GROUPS` physical
+  groups, backed by `Mcp4728Backend` (real I2C, Stage A) or `Mcp48Backend`
+  (compiling stub, Stage B). New CMake cache vars in
+  `firmware/daisy/CMakeLists.txt` plus a `make daisy-stageb` target and CI
+  step prove both flag-set combinations compile. 10 new host tests for the
+  router's voice-to-group folding and the sinks' mixing logic (both are
+  HAL-free and run without any Daisy hardware). **Not wired into the audio
+  callback yet** — today's engine has exactly one playback source (the WAV
+  ring buffer / `Sampler`), not an array of per-voice buffers, so there's
+  nothing for the sink/router to consume until the voice manager (Phase 1 item
+  2) exists. The paraphonic envelope law (which voice's envelope drives the
+  shared Stage A VCF/VCA) is Phase 1 item 5's job, not this seam's.
 - **Voice manager, RAM-resident half** (roadmap Phase 1 item 2):
   `firmware/daisy/src/audio/voice_manager.hpp` — `VoiceManager`, 8-voice
   array, allocation with oldest-triggered stealing when all 8 are busy,
@@ -4961,46 +5025,46 @@ class the code's own comments already described.
   (`Voice::increment`, hardcoded to 1.0 - note-to-pitch mapping is item 4's
   job), zero-I/O triggering (`Trigger()` just stores a pointer into
   already-SDRAM-resident sample data - no allocation, no blocking), and
-  `Render()` into the stereo buffer shape `output_sink.hpp` (item 1)
-  consumes. HAL-free like the CV router, so it's host-testable without any
-  Daisy hardware; 12 new tests cover allocation, stealing, release-by-note,
-  gain/pan scaling, self-stop at sample end (no looping yet), and rejecting
-  null/too-short samples. Constructed in `audio_engine.cpp` (compiles for
-  the real ARM target - a first pass at this forgot to actually `#include`
-  it into any compiled translation unit, so the ARM build silently never
-  checked it; caught before committing) but **not wired into `Callback()`**
-  — `OnNoteOn`/`OnNoteOff` still only drive the test oscillator, since
-  there's no note-to-sample mapping policy yet (item 8's job).
-  **Streamed-voice concurrency (2 concurrent streams + prebuffer admission
-  control), the other half of item 2's roadmap text, is not started** — the
-  existing WAV-streaming path is a separate, still-singleton subsystem; see
-  `docs/roadmap.md` item 2 for why it's scoped as its own follow-up rather
-  than bundled into this change.
-- **Per-voice digital processing** (roadmap Phase 1 item 4): extends the
-  voice manager above with the pieces it was deliberately missing —
+  `Render()` into the stereo buffer shape `output_sink.hpp` (item 1) consumes.
+  HAL-free like the CV router, so it's host-testable without any Daisy
+  hardware; 12 new tests cover allocation, stealing, release-by-note, gain/pan
+  scaling, self-stop at sample end (no looping yet), and rejecting
+  null/too-short samples. Constructed in `audio_engine.cpp` (compiles for the
+  real ARM target - a first pass at this forgot to actually `#include` it into
+  any compiled translation unit, so the ARM build silently never checked it;
+  caught before committing) but **not wired into `Callback()`** —
+  `OnNoteOn`/`OnNoteOff` still only drive the test oscillator, since there's
+  no note-to-sample mapping policy yet (item 8's job). **Streamed-voice
+  concurrency (2 concurrent streams + prebuffer admission control), the other
+  half of item 2's roadmap text, is not started** — the existing WAV-streaming
+  path is a separate, still-singleton subsystem; see `docs/roadmap.md` item 2
+  for why it's scoped as its own follow-up rather than bundled into this
+  change.
+- **Per-voice digital processing** (roadmap Phase 1 item 4): extends the voice
+  manager above with the pieces it was deliberately missing —
   `Voice::increment` is now a real 12-TET pitch ratio (`note` relative to a
   per-trigger `root_note`, octave up/down verified exactly); start/end/loop
-  playback region (`Voice::start_frame/end_frame/loop/loop_start/loop_end`
-  — a looping voice now keeps playing indefinitely instead of self-stopping
-  at the sample's natural end); a one-pole lowpass filter stand-in for the
-  analog VCF (`firmware/daisy/src/audio/one_pole_filter.hpp`, picked over
-  SVF for simplicity — no per-voice resonance state needed for "a
-  stand-in"); and a linear ADSR envelope
-  (`firmware/daisy/src/audio/envelope.hpp` — deliberately not DaisySP's
-  `Adsr`, which isn't linked into the host test libraries). `Release()` now
-  starts the envelope's release phase instead of hard-stopping the voice —
-  a voice stays allocated and rendering through its release tail, matching
-  real synth behavior; this is a real, deliberate behavior change from the
-  item-2 version. Voice-stealing now prefers a voice already releasing over
-  an older sustaining one (the follow-up the item-2 code comment predicted).
-  `Trigger()`'s signature changed to a `VoiceTriggerParams` struct (named
-  fields) since the old 5-positional-argument form doesn't scale to this
-  many parameters. **Did not adopt `arm_linear_interp_q15`** despite the
-  roadmap citing it — that's a profiling-driven ARM-only optimization
-  (needs the DWT cycle counter on real hardware) that would cost this
-  class's host-testability; the roadmap text reads as "(exists) for later
-  use," not a mandate for this pass. 10 new host tests (22 total).
-  Still not wired into `Callback()`, same reasoning as item 2.
+  playback region (`Voice::start_frame/end_frame/loop/loop_start/loop_end` — a
+  looping voice now keeps playing indefinitely instead of self-stopping at the
+  sample's natural end); a one-pole lowpass filter stand-in for the analog VCF
+  (`firmware/daisy/src/audio/one_pole_filter.hpp`, picked over SVF for
+  simplicity — no per-voice resonance state needed for "a stand-in"); and a
+  linear ADSR envelope (`firmware/daisy/src/audio/envelope.hpp` — deliberately
+  not DaisySP's `Adsr`, which isn't linked into the host test libraries).
+  `Release()` now starts the envelope's release phase instead of hard-stopping
+  the voice — a voice stays allocated and rendering through its release tail,
+  matching real synth behavior; this is a real, deliberate behavior change
+  from the item-2 version. Voice-stealing now prefers a voice already
+  releasing over an older sustaining one (the follow-up the item-2 code
+  comment predicted). `Trigger()`'s signature changed to a
+  `VoiceTriggerParams` struct (named fields) since the old
+  5-positional-argument form doesn't scale to this many parameters. **Did not
+  adopt `arm_linear_interp_q15`** despite the roadmap citing it — that's a
+  profiling-driven ARM-only optimization (needs the DWT cycle counter on real
+  hardware) that would cost this class's host-testability; the roadmap text
+  reads as "(exists) for later use," not a mandate for this pass. 10 new host
+  tests (22 total). Still not wired into `Callback()`, same reasoning as item
+  2.
 
 ### Fixed (Daisy SPI link) — roadmap Phase 1 item 7
 
@@ -5008,16 +5072,16 @@ class the code's own comments already described.
   file/global scope**, before any `namespace WaveX::Comm` block in the file
   opens — the same namespace-scoping bug class as the UART `PacketRouter`
   injection fix (Phase 0.2, `c3c7967`). The real `s_hw` is
-  `WaveX::Comm::s_hw`, defined in `daisy_uart_link.cpp`; the mismatched
-  extern declared a different, never-defined `::s_hw`. Harmless while
+  `WaveX::Comm::s_hw`, defined in `daisy_uart_link.cpp`; the mismatched extern
+  declared a different, never-defined `::s_hw`. Harmless while
   `WAVEX_SPI_LINK_ENABLED=0` wraps this entire file out of the build (the
   default), which is exactly why nobody had noticed: this dead code hadn't
   actually compile-checked, let alone linked, in some time. Found and fixed
   while verifying the sequence-resync/ATTN-watchdog changes below actually
   compile — temporarily flipped the flag to 1, confirmed the link error, hit
-  this bug, fixed it, confirmed a clean build+link on both MCUs, then
-  reverted the flag (SPI stays disabled; re-enabling it for real is roadmap
-  Phase 1 item 6, blocked on oscilloscope access to verify the raised clock).
+  this bug, fixed it, confirmed a clean build+link on both MCUs, then reverted
+  the flag (SPI stays disabled; re-enabling it for real is roadmap Phase 1
+  item 6, blocked on oscilloscope access to verify the raised clock).
 
 ### Fixed (Daisy audio) — roadmap Phase 1 item 3
 
@@ -5025,28 +5089,26 @@ class the code's own comments already described.
   in the audio path.** `Sampler::Init()` now takes a `SampleMemMgr&` and a
   frame-count capacity, and preallocates one fixed-size extent from it up
   front (`audio_engine.cpp` requests 30 seconds at the current sample rate,
-  right after `SampleMemMgr::init()` — reordered so the manager exists
-  before `Sampler` allocates from it). `FeedInputBlock()` now writes within
-  that fixed capacity and silently stops once full, instead of triggering a
-  heap reallocation on every sample past the old 1024-sample
-  `reserve()` (AGENTS.md constraint #1: no heap allocation in the audio
-  path). **Found in the process**: `FeedInputBlock()` was never actually
-  called from `Callback()` in production (only from tests) — recording is
-  wired up via `OnSampleCtrl`'s `StartRec`/`StopRec`, but `Callback()`
-  discards its input buffer (`(void)in;`) and never feeds it to the
-  sampler, so recording currently produces silence regardless of this fix.
-  Making the storage real-time-safe doesn't make recording functional;
-  actually wiring live input into `FeedInputBlock()` is separate, deferred
-  work (same reasoning as items 1/2 - no hardware here to verify audio-input
-  correctness).
+  right after `SampleMemMgr::init()` — reordered so the manager exists before
+  `Sampler` allocates from it). `FeedInputBlock()` now writes within that
+  fixed capacity and silently stops once full, instead of triggering a heap
+  reallocation on every sample past the old 1024-sample `reserve()` (AGENTS.md
+  constraint #1: no heap allocation in the audio path). **Found in the
+  process**: `FeedInputBlock()` was never actually called from `Callback()` in
+  production (only from tests) — recording is wired up via `OnSampleCtrl`'s
+  `StartRec`/`StopRec`, but `Callback()` discards its input buffer
+  (`(void)in;`) and never feeds it to the sampler, so recording currently
+  produces silence regardless of this fix. Making the storage real-time-safe
+  doesn't make recording functional; actually wiring live input into
+  `FeedInputBlock()` is separate, deferred work (same reasoning as items 1/2 -
+  no hardware here to verify audio-input correctness).
 
 - `firmware/daisy/src/cv_bus.hpp` (the `CvBus` class) — superseded by the CV
-  backend seam above. Its `Flush()` had a real bug: hardcoded to always
-  flush DAC slot 0 regardless of which voice/group was queued (harmless in
-  practice only because nothing ever called `QueueVoice`/`Flush` on it —
-  `s_cv.Init()` was the only call site anywhere in the tree). The same
-  calibration math and MCP4728 fast-write protocol now live correctly in
-  `Mcp4728Backend`.
+  backend seam above. Its `Flush()` had a real bug: hardcoded to always flush
+  DAC slot 0 regardless of which voice/group was queued (harmless in practice
+  only because nothing ever called `QueueVoice`/`Flush` on it — `s_cv.Init()`
+  was the only call site anywhere in the tree). The same calibration math and
+  MCP4728 fast-write protocol now live correctly in `Mcp4728Backend`.
 
 ### Changed (ESP32 UI) — needs hardware verification
 
@@ -5055,33 +5117,32 @@ class the code's own comments already described.
   component manager can't silently resolve back down. Enabled
   `CONFIG_LVGL_PORT_ENABLE_PPA=y` (in both `sdkconfig` and
   `sdkconfig.defaults`) to offload display rotation to the ESP32-P4's PPA
-  hardware instead of software. **Important correction to the original
-  roadmap risk assessment**: our UI does use display rotation
-  (`display_manager.cpp` sets `LV_DISPLAY_ROTATION_90`) — the roadmap had
-  assumed otherwise when calling this low-risk, and `LVGL_PORT_ENABLE_PPA`'s
-  Kconfig help text is literally "Enable PPA for screen rotation," so this
-  is likely the correct fix but also puts us squarely in the "known PPA
-  rotation-mode bugs on P4" risk category the roadmap flagged. **Only
-  compile/build-verified so far** (full ESP32 build green in the
-  devcontainer) — this needs to be flashed to the real HX8394/MIPI-DSI panel
-  and checked for tearing/corruption during rotation before being trusted,
-  and the FPS/CPU before-after profiling the roadmap called for on the
-  waveform-preview and meter pages hasn't been done. Flip
-  `CONFIG_LVGL_PORT_ENABLE_PPA` back to unset in both sdkconfig files if it
-  misbehaves on hardware.
+  hardware instead of software. **Important correction to the original roadmap
+  risk assessment**: our UI does use display rotation (`display_manager.cpp`
+  sets `LV_DISPLAY_ROTATION_90`) — the roadmap had assumed otherwise when
+  calling this low-risk, and `LVGL_PORT_ENABLE_PPA`'s Kconfig help text is
+  literally "Enable PPA for screen rotation," so this is likely the correct
+  fix but also puts us squarely in the "known PPA rotation-mode bugs on P4"
+  risk category the roadmap flagged. **Only compile/build-verified so far**
+  (full ESP32 build green in the devcontainer) — this needs to be flashed to
+  the real HX8394/MIPI-DSI panel and checked for tearing/corruption during
+  rotation before being trusted, and the FPS/CPU before-after profiling the
+  roadmap called for on the waveform-preview and meter pages hasn't been done.
+  Flip `CONFIG_LVGL_PORT_ENABLE_PPA` back to unset in both sdkconfig files if
+  it misbehaves on hardware.
 
 ### Fixed (ESP32 dispatch)
 
 - **UART `PacketRouter` injection was silently broken** (roadmap Phase 0.2
-  item 4): `application_context.cpp` had the injection call commented out
-  with "function not linking properly." Root cause was a namespace-scoping
-  bug — the hand-rolled `extern` declaration was lexically inside
-  `namespace WaveX`, so it declared (and looked up) `WaveX::
-  uart_link_set_packet_router` instead of the real global-scope function
-  defined in `esp_uart_link.cpp`. Fixed by including the real header and
-  qualifying the call with `::`. Production UART traffic now routes through
-  `ApplicationContext`'s single owned `PacketRouter` instead of a throwaway
-  `dummy_router` fallback instance in `esp_uart_link.cpp`.
+  item 4): `application_context.cpp` had the injection call commented out with
+  "function not linking properly." Root cause was a namespace-scoping bug —
+  the hand-rolled `extern` declaration was lexically inside `namespace WaveX`,
+  so it declared (and looked up) `WaveX:: uart_link_set_packet_router` instead
+  of the real global-scope function defined in `esp_uart_link.cpp`. Fixed by
+  including the real header and qualifying the call with `::`. Production UART
+  traffic now routes through `ApplicationContext`'s single owned
+  `PacketRouter` instead of a throwaway `dummy_router` fallback instance in
+  `esp_uart_link.cpp`.
 
 ### Removed (ESP32 dispatch consolidation)
 
@@ -5091,9 +5152,9 @@ class the code's own comments already described.
   (`comm/listeners.h/.cpp`, wholesale dead — never instantiated anywhere);
   `inter_mcu_set_meter_listener`/`_set_browse_resp_listener` (dead redundant
   entry points — the live registration path is `CommInterfaceImpl` →
-  `StatisticsManager` directly, bypassing these); the `s_sample_status_listener`
-  static and its always-unreachable fallback branch in
-  `inter_mcu_invoke_sample_status_callback` (`s_statistics` always wins in
+  `StatisticsManager` directly, bypassing these); the
+  `s_sample_status_listener` static and its always-unreachable fallback branch
+  in `inter_mcu_invoke_sample_status_callback` (`s_statistics` always wins in
   production); two dead duplicate SPI dispatch functions in `esp_spi_link.cpp`
   (`handle_control_message_from_daisy`, `_new_format`, zero callers) and the
   hand-rolled byte-unpacking `inter_mcu_process_daisy_control_message` they
@@ -5107,19 +5168,19 @@ class the code's own comments already described.
 
 - Upgraded `libDaisy` submodule v8.0.0 → v8.1.0 (roadmap Phase 0.1). Pulls in
   the `volatile`/error-flag fix for the SD DMA wait-loop compiler-optimization
-  hazard and `HAL_SD_ErrorCallback` wiring, plus a reworked `WavPlayer` (unused
-  by our custom streaming path). Local build-fix patches (44.1kHz SAI support,
-  ADC HAL sources disabled, missing `stdint.h` include in the nested HAL
-  driver) were rebased onto the new tag with no conflicts. `make daisy` and
-  `make test` (79/79) pass; on-hardware SD soak test still needed before
+  hazard and `HAL_SD_ErrorCallback` wiring, plus a reworked `WavPlayer`
+  (unused by our custom streaming path). Local build-fix patches (44.1kHz SAI
+  support, ADC HAL sources disabled, missing `stdint.h` include in the nested
+  HAL driver) were rebased onto the new tag with no conflicts. `make daisy`
+  and `make test` (79/79) pass; on-hardware SD soak test still needed before
   calling the Phase 0 gate closed.
 
 - ESP32 partition table now uses the full 16 MB flash (roadmap Phase 0.2):
   factory image + two 4 MB OTA app slots with `otadata`, `userdata` grown from
   192 KB to ~3.9 MB, and the vestigial `samples` partition removed (samples
   live on the Daisy's SD card; no code referenced the partition). The app
-  offset moved 0x10000 → 0x20000 — reflash via `flash-esp32.sh`/`idf.py
-  flash` as usual; NVS offset/size are unchanged so stored settings survive.
+  offset moved 0x10000 → 0x20000 — reflash via `flash-esp32.sh`/`idf.py flash`
+  as usual; NVS offset/size are unchanged so stored settings survive.
 
 ### Removed
 
@@ -5157,28 +5218,27 @@ class the code's own comments already described.
   tests actually parsed those types back. Also fixed the one real firmware
   caller (`firmware/esp32/main/comm/packet_router.cpp`), which read the
   `payload_size` in/out parameter uninitialized. `payload_size` is now
-  correctly treated as an in/out capacity: at most that many bytes are
-  copied, and the true byte count copied is returned.
+  correctly treated as an in/out capacity: at most that many bytes are copied,
+  and the true byte count copied is returned.
 
 ### Changed (protocol)
 
 - **Wire-struct hygiene** (roadmap Phase 0.2): every message struct in
   `firmware/shared/spi_protocol/protocol.h` now has a zero-initializing
   default constructor and a named-argument constructor, and no other
-  constructors — this makes each type a non-aggregate, so
-  `Type x = {a, b, c};` / designated-initializer construction is now a
-  **compile error** instead of a style guideline (`docs/features/inter-mcu-
-  protocol.md` already warned about field-order bugs from aggregate init;
-  now the compiler enforces it). All ~40 call sites across app and test code
-  were migrated to `Type x(a, b, c);`. `SampleMemStatusMessage` gained a
-  bounds-checked `AddEntry()` for its fixed `entries[]` array.
+  constructors — this makes each type a non-aggregate, so `Type x = {a, b,
+  c};` / designated-initializer construction is now a **compile error**
+  instead of a style guideline (`docs/features/inter-mcu- protocol.md` already
+  warned about field-order bugs from aggregate init; now the compiler enforces
+  it). All ~40 call sites across app and test code were migrated to `Type x(a,
+  b, c);`. `SampleMemStatusMessage` gained a bounds-checked `AddEntry()` for
+  its fixed `entries[]` array.
 - Round-trip tests in `firmware/shared/tests/protocol/message_types_test.cpp`
-  are now exhaustive: every message type is both created and parsed back
-  with field-level assertions (several were previously create-only), and the
-  four types with no coverage at all (`DataRequestMessage`,
-  `StatusRequestMessage`, `SampleLoadMessage`, `SampleMemStatusMessage`/
-  `SampleMemEntryMessage`) now have tests. This is what surfaced the
-  `ParseWaveXPacket` overflow above.
+  are now exhaustive: every message type is both created and parsed back with
+  field-level assertions (several were previously create-only), and the four
+  types with no coverage at all (`DataRequestMessage`, `StatusRequestMessage`,
+  `SampleLoadMessage`, `SampleMemStatusMessage`/ `SampleMemEntryMessage`) now
+  have tests. This is what surfaced the `ParseWaveXPacket` overflow above.
 
 ## [0.1.0] - 2026-07-02
 
