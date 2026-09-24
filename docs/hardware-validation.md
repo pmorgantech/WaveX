@@ -1285,6 +1285,22 @@ mode behavior and wire/WXI retention; they do not close these physical gates.
 
 ## HV-016 — Bank SD transactions
 
+**2026-09-23 — HIL timeout attribution:** The retained transcript
+`logs/hil-20260923-222537.log` shows Bank New request `3775710901`
+reporting `max_us=5107388`: a **5.107388 s foreground step**. The harness's
+three-second `BANKSTATS` timeout expired before query `167439` was answered.
+Fixture teardown then sent `WAVEX-DBG 167440 MSG 50 00000000e02e0000`
+(41 bytes including newline) while that query still occupied the console
+reader. Its late reply appears while teardown waits; the Stop has no reply,
+and the next STATE reports `dropped=41`. This explains the secondary console
+overrun without establishing the cause of the SD stall. Images are the
+handoff's ESP32 `621e3af` and existing Daisy QSPI image; that transcript does
+not establish a readback hash for Daisy. Bank HIL now allows read-only stats
+queries to wait within the existing 60-second job deadline, without replaying
+mutations. Repeat the sparse workflow from `STATE dropped=0` and `SDIO valid=0`,
+retain `BANKSTATS` timings, and require no lost replies or new console drops.
+Storage latency, physical MIDI timing and full-Bank acceptance remain open.
+
 **Status:** Partial. Sparse Bank HIL passed on 2026-09-18; the full
 acceptance cases below remain open. See the dated evidence after the checklist.
 **Design / gate:** [Bank persistence](features/bank-persistence.md),

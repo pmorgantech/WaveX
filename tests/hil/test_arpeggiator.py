@@ -1,7 +1,5 @@
 """Instrument arp edits share sound Apply/Revert and real note admission."""
 
-import time
-
 import pytest
 from test_oscillators import _instrument, _wait_osc
 from test_sequencer_tracks import (  # noqa: F401
@@ -50,14 +48,19 @@ def test_arp_edits_and_generated_voices(esp32, daisy, sequence_samples):
     esp.wait_state(arpready=1, arpenabled=1, editpending=0, editdirty=1)
     esp.softkey("Apply")
     esp.wait_state(arpready=1, editdirty=0)
-    for note in (60, 64, 67):
-        daisy.note(0, note, 100, True)
-    time.sleep(0.3)
-    # Generated notes use normal admission; listening remains a physical check.
-    assert int(daisy.state().get("voices", "0")) > 0
-    for note in (60, 64, 67):
-        daisy.note(0, note, 0, False)
-    esp.page("ARP", 0, 0)
-    esp.wait_state(arpready=1, arpenabled=0, editpending=0, editdirty=1)
-    esp.softkey("Apply")
-    esp.wait_state(editdirty=0)
+    held = []
+    try:
+        for note in (60, 64, 67):
+            daisy.note(0, note, 100, True)
+            held.append(note)
+        # This sparse kit has only pad note 60 assigned. Observe a complete
+        # arp cycle rather than sampling once between its sounding steps.
+        # Listening and physical timing remain separate checks.
+        daisy.wait_state(timeout=2, voices=lambda n: int(n) > 0)
+    finally:
+        for note in held:
+            daisy.note(0, note, 0, False)
+        esp.page("ARP", 0, 0)
+        esp.wait_state(arpready=1, arpenabled=0, editpending=0, editdirty=1)
+        esp.softkey("Apply")
+        esp.wait_state(editdirty=0, editpending=0)

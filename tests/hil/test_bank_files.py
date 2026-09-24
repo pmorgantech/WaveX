@@ -37,7 +37,10 @@ def _files(esp, enabled):
 
 def _operation(esp, daisy, label, op, record_property, confirm=False):
     _files(esp, label in ("New", "Open", "Save copy", "Clear copy"))
-    previous = daisy.cmd("BANKSTATS")["request"]
+    # SD service can exceed the ordinary 3-second console timeout. Keep one
+    # query outstanding until the job deadline: premature fixture cleanup
+    # otherwise sends Stop into the held line reader and increments dropped.
+    previous = daisy.cmd("BANKSTATS", timeout=60)["request"]
     start = time.monotonic()
     esp.softkey(label)
     if confirm:
@@ -45,7 +48,8 @@ def _operation(esp, daisy, label, op, record_property, confirm=False):
         esp.softkey("Confirm")
     deadline = start + 60
     while True:
-        stats = daisy.cmd("BANKSTATS")
+        remaining = max(0.1, deadline - time.monotonic())
+        stats = daisy.cmd("BANKSTATS", timeout=remaining)
         if stats["request"] != previous and stats["busy"] == "0":
             break
         assert time.monotonic() < deadline, (label, stats, esp.state())
@@ -62,11 +66,12 @@ def _operation(esp, daisy, label, op, record_property, confirm=False):
 
 
 def _program(esp, daisy, channel, program, record_property):
-    previous = daisy.cmd("BANKSTATS")["request"]
+    previous = daisy.cmd("BANKSTATS", timeout=60)["request"]
     esp.cmd("MIDIPROGRAM", channel, program)
     deadline = time.monotonic() + 60
     while True:
-        stats = daisy.cmd("BANKSTATS")
+        remaining = max(0.1, deadline - time.monotonic())
+        stats = daisy.cmd("BANKSTATS", timeout=remaining)
         if stats["request"] != previous and stats["busy"] == "0":
             break
         assert time.monotonic() < deadline, stats
@@ -119,12 +124,12 @@ def test_bank_copy_recall_failure_isolation_and_service_timing(
     assert daisy.state()["voices"] == "1"
 
     # Cancellation must leave the Track and retained job identity unchanged.
-    prior = daisy.cmd("BANKSTATS")
+    prior = daisy.cmd("BANKSTATS", timeout=60)
     esp.softkey("Recall")
     esp.wait_state(bankconfirm=6)
     esp.softkey("Cancel")
     esp.wait_state(bankconfirm=0, bankready=1)
-    assert daisy.cmd("BANKSTATS")["request"] == prior["request"]
+    assert daisy.cmd("BANKSTATS", timeout=60)["request"] == prior["request"]
     state = daisy.cmd("LFO", 0, 0)
     values = (0, 0, 1, 0, 100.0, 0.0, 0.0)
     _lfo(daisy, 891002, int(state["revision"]), 0, values)
@@ -236,7 +241,7 @@ def test_bank_copy_recall_failure_isolation_and_service_timing(
     revisions = [daisy.cmd("EDIT", t)["revision"] for t in range(3)]
     esp.cmd("MIDIPROGRAM", 3, 1)
     esp.wait_state(bankready=1, bankerror=12)
-    assert daisy.cmd("BANKSTATS")["request"] == stats["request"]
+    assert daisy.cmd("BANKSTATS", timeout=60)["request"] == stats["request"]
     assert [daisy.cmd("EDIT", t)["revision"] for t in range(3)] == revisions
     # The same program is a fresh command on each event.
     _program(esp, daisy, 3, 127, record_property)
@@ -269,12 +274,12 @@ def test_bank_copy_recall_failure_isolation_and_service_timing(
     esp.softkey("Previous")
     esp.wait_state(bankready=1, bankslot=1, bankoccupied=1, banksource=2)
     esp.page("NAME", prefix + "G")
-    previous = daisy.cmd("BANKSTATS")["request"]
+    previous = daisy.cmd("BANKSTATS", timeout=60)["request"]
     esp.softkey("Move here")
     esp.wait_state(bankconfirm=10)
     esp.softkey("Cancel")
     esp.wait_state(bankconfirm=0, bankready=1, banksource=2)
-    assert daisy.cmd("BANKSTATS")["request"] == previous
+    assert daisy.cmd("BANKSTATS", timeout=60)["request"] == previous
     _operation(esp, daisy, "Move here", 10, record_property, confirm=True)
     esp.wait_state(bankoccupied=1, banksource=0)
     assert daisy.tracks() == before_tracks

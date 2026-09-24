@@ -1087,6 +1087,10 @@ versioning and release process.
   baud, DMA and audio processing are unchanged; faster presets retain their
   existing setting pending qualification.
 
+- Bank HIL stats polling now uses the job's existing deadline so a slow SD
+  step does not trigger premature cleanup into an occupied Daisy console.
+  The measured 5.107388-second storage stall remains an open hardware gate.
+
 - Play octave and active Pads/Keys range labels now agree with MIDI note names
   without transposing performance notes.
 - Busy-overlay load failures and timeouts retain non-spinning error text until

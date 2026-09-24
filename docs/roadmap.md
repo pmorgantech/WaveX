@@ -321,6 +321,10 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   before moving preparation out of the callback. Investigate UART queue-full
   bursts and repeated polling; coalesce replaceable telemetry where justified.
   Rejected enqueue attempts are not automatically lost musical events.
+- **Bank storage latency:** isolate the 5.107388 s Bank New foreground step
+  recorded in [HV-016](hardware-validation.md#hv-016--bank-sd-transactions).
+  The HIL timeout/cleanup interaction explains the ensuing 41 dropped console
+  bytes; longer diagnostic waits do not resolve storage/control latency.
 - **Browse recovery:** verify correlated directory cancellation/delayed replies
   and bounded timeout/retry on both boards in HV-034. Verify request/page loss,
   queue pressure, late replies and explicit retry after exhaustion.
