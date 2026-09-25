@@ -862,6 +862,31 @@ the already recorded ten-minute captures do not satisfy the one-hour gate.
   callback DWT peaks under the same workload before/after. Host job tests pass
   separately; no device latency, SD recovery or capacity acceptance is implied.
 
+  **8 KiB follow-up, 2026-09-25:** increase the resident loader's per-pass
+  payload budget from 4 KiB to 8 KiB, retaining one read/copy per foreground
+  pass and private PCM until completion. On the same card, 25 MHz/four-bit SD,
+  driver mode 0 and 4 Mbaud UART with low TX slew, the 49,250,304-byte PCM
+  payload in `/03 Lips of Ashes.wav` loads in **13.099 s** on the running
+  4 KiB image, then **8.918 s / 8.876 s** on the 8 KiB image. These are
+  firmware whole-load times, about 32% shorter in this small comparison;
+  they are not individual read or input-latency measurements. Unload between
+  trials so each load reads the payload again. All three checkpoints have
+  no retained SD fault, zero sampled underruns and no active voices.
+
+  The Daisy build, all 895 Daisy host tests and the final two-board
+  load/bind/play smoke test pass. Existing host tests verify three payload
+  passes for 20,000 bytes, with a larger scratch buffer to exercise the read
+  cap, and cancellation at every pre-publication boundary. The flashed Daisy
+  binary matches halted SWD readback byte-for-byte; SHA-256:
+  `c842a3ecd0fe351d464c44563651b658613b63cb05efa1b9d77f9c708fb09adf`.
+  The baseline Daisy hash is
+  `3980b4484e280fb088820debf1d3e052dd11ee3763f64346441e19f40dbc0c6d`;
+  unchanged frontend hash is
+  `df119c731c5ece100cb4099205108c0447ae90c645d7cb52a72f6c5a83614785`.
+  Evidence: `logs/sd-load-4k-baseline.json`, `sd-load-8k-{timing.json,times.log,tests.log,smoke.log,verify.log}`
+  under `logs/`. Maximum foreground duration, loaded note-off/control/MIDI
+  latency, listening and interruption/recovery checks above remain open.
+
 - [ ] **Probability regression (2026-09-22):** Capture repeated 25/50/75%
   steps over a long run and compare hit rates to their settings. Verify seeded
   restart repeatability and collect matched before/after DWT peaks for the

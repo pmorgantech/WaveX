@@ -11,7 +11,7 @@ namespace WaveX::Storage {
 // Keep this object in AXI SRAM (FIL contains a DMA-visible sector window).
 class SampleLoadJob {
    public:
-    static constexpr uint32_t kReadBytes = 4096;
+    static constexpr uint32_t kReadBytes = 8192;
     bool Begin(const Protocol::SampleLoadMessage& request, uint32_t request_id = 0);
     void Pump(AudioEngine::SamplePool& pool,
               SampleMemMgr& memory,

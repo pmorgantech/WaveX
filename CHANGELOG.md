@@ -804,6 +804,11 @@ versioning and release process.
 
 ### Changed
 
+- Increase resident sample-load reads from 4 KiB to 8 KiB per foreground pass,
+  retaining cooperative note/control service between reads and private PCM
+  ownership until loading completes. Worst-case input latency remains a
+  hardware profiling gate.
+
 - Run the inter-MCU UART at 4 Mbaud by default and retain the SD-protective
   low Daisy TX slew through the 2/3/4 Mbaud presets. Matched 4 and 3 Mbaud
   write/readback trials passed; the browser reply overflow also reproduces

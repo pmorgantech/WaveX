@@ -22,7 +22,7 @@ class SampleLoadJobTest : public testing::Test {
     SamplePool pool{records.data()};
     SampleMemMgr memory;
     Storage::SampleLoadJob job;
-    alignas(32) std::array<uint8_t, 8192> io{};
+    alignas(32) std::array<uint8_t, 32768> io{};
     SampleLoadMessage request;
     std::vector<uint8_t> wave;
     void SetUp() override {
@@ -86,7 +86,7 @@ TEST_F(SampleLoadJobTest, YieldsBetweenReadsAndPublishesOnlyCompletePcm) {
         }
     }
     ASSERT_FALSE(job.Busy());
-    EXPECT_EQ(payload_passes, 5u);
+    EXPECT_EQ(payload_passes, 3u);
     ASSERT_EQ(job.Status().state, SAMPLE_STATUS_LOAD_COMPLETE);
     ASSERT_EQ(pool.Count(), 1u);
     auto* record = pool.Find(job.Status().sample_id);
@@ -145,7 +145,7 @@ TEST_F(SampleLoadJobTest, ReadFailureTruncationAndCloseFailureNeverPublishPartia
 }
 
 TEST_F(SampleLoadJobTest, CancellationAtEveryPhaseReleasesPrivateStorage) {
-    for (int passes = 0; passes < 10; ++passes) {
+    for (int passes = 0; passes < 8; ++passes) {
         ASSERT_TRUE(job.Begin(request));
         for (int i = 0; i < passes; ++i)
             Pump();

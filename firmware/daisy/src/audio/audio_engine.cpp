@@ -680,7 +680,7 @@ static uint32_t s_loop_gap_remaining = 0;
 // ============================
 // Shared foreground scratch for resident loading and Instrument imports.
 // AXI SRAM is SDMMC-reachable; each borrower returns it before yielding.
-// The resident job limits payload reads to 4 KiB; imports retain their budget.
+// The resident job limits payload reads to 8 KiB; imports retain their budget.
 alignas(32) static uint8_t s_sample_io[32768];
 static BssStatic<Storage::SampleLoadJob> s_sample_load;
 static uint32_t s_sample_load_started_ms = 0;
