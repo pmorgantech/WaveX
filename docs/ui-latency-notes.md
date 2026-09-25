@@ -885,3 +885,15 @@ and root/Display/MIDI/System 1280×800 snapshots were inspected
 the continuous logger capture passed length/CRC verification. The board was
 left at Main Menu. Physical scanout/latency, concurrent loading, broader-page coverage,
 reboot/blank-wake and sustained memory/audio checks remain open in HV-018.
+
+## Softkey-bar transition follow-up — 2026-09-25
+
+Navigation now retains its fixed six-key bar while the screen lives. Page changes
+replace key actions and metadata, and update only labels or looks that changed.
+The real-LVGL host test confirms that a same-parent transition with identical
+key appearance submits zero refreshes, changes to a label still redraw, and the
+new action fires. The ESP32 image compiles. No device timing was recorded in
+this iteration; the last measured full-transition ranges above remain the
+baseline, not an after result. Repeat `scripts/bench_menu_render.py --cycles 10`
+on a profiling image with the same idle and loaded workloads before attributing
+any millisecond saving to this change. HV-018d/f/g remain open.

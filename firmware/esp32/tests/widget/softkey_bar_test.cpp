@@ -84,6 +84,36 @@ TEST_F(SoftkeyBarRenderTest, IdenticalAppearanceDoesNotRedrawButReplacesItsActio
     EXPECT_EQ(new_calls, 1);
 }
 
+TEST_F(SoftkeyBarRenderTest, PageTransitionReusesBarAndOnlyRedrawsChangedKeys) {
+    int calls = 0;
+    std::array<wavex_ui::Softkey, wavex_ui::NUM_SOFTKEYS> keys{};
+    keys[0] = {"Back", [] {}};
+    keys[1] = {"Open", [] {}};
+    bar_.setSoftkeys(keys);
+    Settle();
+
+    lv_obj_t* original = bar_.container();
+    flushes = 0;
+    bar_.create(screen_);
+    keys[1].onPress = [&] { ++calls; };
+    bar_.setSoftkeys(keys);
+    Draw();
+    EXPECT_EQ(bar_.container(), original);
+    EXPECT_EQ(flushes, 0u);
+    ASSERT_TRUE(bar_.press(1));
+    Draw();
+    EXPECT_EQ(calls, 1);
+
+    flushes = 0;
+    keys[1].label = "Save";
+    bar_.create(screen_);
+    bar_.setSoftkeys(keys);
+    Draw();
+    EXPECT_EQ(bar_.container(), original);
+    EXPECT_GT(flushes, 0u);
+    EXPECT_STREQ(lv_label_get_text(lv_obj_get_child(Button(1), 0)), "Save");
+}
+
 TEST_F(SoftkeyBarRenderTest, EmptyDisabledAndRecreatedSlotsKeepCorrectInteraction) {
     std::array<wavex_ui::Softkey, wavex_ui::NUM_SOFTKEYS> keys{};
     bar_.setSoftkeys(keys);

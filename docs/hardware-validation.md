@@ -1831,6 +1831,12 @@ These checks do not close physical layout, touch latency or tear-free scanout.
   settings do not repaint their cards. Record transition overruns and tearing
   separately; neither is closed by a clean LVGL snapshot.
 
+**Softkey-bar follow-up, 2026-09-25 (host only):** The fixed bar now survives
+page transitions. A real-LVGL host regression confirms zero refreshes for an
+identical row while changed labels and new callbacks still work; the ESP32
+image builds. Device transition/render timings and loaded checks above remain
+unrun for this change.
+
 - [ ] **018g — Rotated framebuffer handoff:** Use the default handoff path
   with the 8-inch panel and a profiling image. Run the menu benchmark with
   `--verify-scanout`, both idle and during playback/streaming/loading; include

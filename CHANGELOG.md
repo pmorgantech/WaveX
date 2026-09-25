@@ -804,6 +804,10 @@ versioning and release process.
 
 ### Changed
 
+- Keep the fixed LVGL softkey bar across page transitions. Only keys whose
+  visible state changes are redrawn; callbacks and metadata still follow the
+  active page. Device transition timing remains to be measured.
+
 - Increase resident sample-load reads from 4 KiB to 8 KiB per foreground pass,
   retaining cooperative note/control service between reads and private PCM
   ownership until loading completes. Worst-case input latency remains a

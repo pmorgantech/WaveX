@@ -28,7 +28,12 @@ struct LookStyles {
 }  // namespace
 
 void SoftkeyBar::create(lv_obj_t* parent) {
-    // Destroy previous container if it exists to avoid duplicates on push/pop
+    // The navigator keeps the same screen across page changes. Preserve its
+    // fixed bar so a transition only invalidates keys whose appearance changes.
+    if (container_ && lv_obj_get_parent(container_) == parent) {
+        return;
+    }
+    // A different parent needs a fresh tree and visual cache.
     if (container_) {
         lv_obj_del(container_);
         container_ = nullptr;

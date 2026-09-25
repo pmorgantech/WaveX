@@ -445,7 +445,7 @@ void UINavigator::refreshSoftkeys() {
         return;
     }
 
-    // Rebuilds widgets, so LVGL context only: an lv_obj/lv_timer callback, or
+    // Updates widgets, so LVGL context only: an lv_obj/lv_timer callback, or
     // the UI task, which holds the port lock across input dispatch. Callers
     // reached from the UART task must queue instead (see UISampleBrowser).
     const bool shifted = shifted_ && activePageHasShiftedKeys();
