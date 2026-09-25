@@ -648,6 +648,42 @@ messages still occurred during the recording workflows; this change does not
 claim to resolve telemetry queue pressure. HV-001j and the wider electrical,
 recovery, listening and full-load gates remain open.
 
+### Wiring relocation retest, 2026-09-25
+
+After the user separated closely routed wiring, repeat the recorder-shaped
+probe above with normal UART/audio interrupts, no voices or streaming, the same
+card CID, 25 MHz/four-bit SD (`CLKCR=0x4004`) and driver diagnostic mode 0.
+Both MCUs still use 2 Mbaud; the earlier 5 Mbaud experiment was not promoted
+to the normal image (see [UART baud notes](uart-baud-notes.md)). No firmware
+was flashed during this comparison.
+
+| Control | Result | Evidence under `logs/` |
+|---|---|---|
+| Production low TX slew, relocated wiring | Five 1 MiB plus one 8 MiB probe pass: 13 MiB exactly verified | `sd-rewire-low-slew.jsonl` |
+| Change only TX slew to the original very-high setting | First 1 MiB probe fails during writing at 784384 bytes, after 1819 ms | `sd-rewire-fast-slew.jsonl` |
+| Restore low TX slew, reboot the empty bench session, repeat | Two 1 MiB probes pass: 2 MiB exactly verified | `sd-rewire-recovery.jsonl` |
+
+SWD verified the temporary edge-rate change and restoration; other GPIO mode,
+output-type and pull registers were unchanged (`sd-rewire-{fast,restore}-control.log`).
+The failure again retained single-sector write data CRC: `STA=2`, HAL `6`,
+`DCOUNT=0`, `CLKCR=0x4004`. All sampled test states had zero underruns and
+console drops. Passed scratch files were removed; the failed scratch file
+`/wavex/recordings/wx7f61e5.tmp` remains as evidence. The final recovery probes
+report no retained SD fault. Low TX slew remains enabled.
+
+Tested Daisy identity: SHA-256 of the 512 KiB QSPI region starting at
+`0x90040000` is
+`daac010fac87ccaff9346299d890a27b1046cf3a6420cf38864346d70de5a53d`
+(`sd-rewire-qspi-readback.bin`, `sd-rewire-image-identity.log`). This is a
+fixed-region readback hash, not a build-binary hash. The frontend remains the
+previously flashed normal scanout image, SHA-256
+`cc887fe353a42c5ba4b02ccc8aab81ed77f4725952b09f1c3d21c7528f4c40b1`.
+
+The wiring change did not eliminate the reproduced failure; it does not yet
+justify removing the mitigation or qualifying 5 Mbaud. This short idle-voice
+comparison does not establish full-load, listening, long-soak or fault-recovery
+acceptance. Further physical isolation/scope measurements remain necessary.
+
 **Remaining:** isolate card/socket/wiring integrity and the reproduced wider-bus
 write failure; successful reads alone do not prove write stability. Measure
 sustained WAV streaming and write soak with negotiated clocks. Cancellation,
