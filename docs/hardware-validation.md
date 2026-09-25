@@ -3224,6 +3224,17 @@ fault/queue-pressure instrumentation. Record image identities and transport logs
   legacy uncorrelated statuses. B's progress, selected sample, overlay and Track
   binding must remain unchanged until B's matching reply. Repeat with resident
   reuse, busy refusal and TX pressure; capture the distinct request/Pool IDs.
+- [ ] **HV-034 browser progress bursts:** on paired current images, repeatedly
+  load a small resident/reused WAV and a multi-sample WXI/SFZ while page rendering
+  delays UI servicing. Inject more than 16 matching progress replies before
+  completion/failure, with audition traffic and delayed replies from a prior
+  request. Completion must retain the actual Pool ID, assign only the requested
+  Track after confirmed readback, and retire the overlay. Failure must retain
+  its reason; later progress/duplicate completion must not replace it. Repeat
+  after exit/re-entry and with simultaneous inspection replies. Record image
+  identities, reply IDs, final binding, memory/stack and underrun counters.
+  Pass requires no response-overflow failure or lost terminal result; host
+  mailbox tests alone do not close this check.
 - [ ] Audit follow-up: in a diagnostic image omit router injection. Startup
   reports the missing dependency and fails before installing/starting UART.
   Restore normal injection and verify ordinary two-board message delivery.
@@ -3252,7 +3263,38 @@ fault/queue-pressure instrumentation. Record image identities and transport logs
 - [ ] Repeat under sequencer/streaming load; capture UI stack/memory margins,
   link counters and audio underruns. Preserve the independent capacity/soak gate.
 
-**Blocker:** physical/fault-injection session not run for this remediation.
+### Browser reply retention — 2026-09-25
+
+The request-keyed mailbox change passes all 489 ESP32 host tests and both
+normal firmware builds. Five mailbox tests cover 1,000-update bursts, sticky
+success/failure, cancellation and independent audition/inspection replies.
+The normal paired images pass four focused two-board HIL cases in 39.70 s:
+initial sample load/bind/note, occupied-Track cancellation and replacement,
+20 repeated resident reloads with confirmed IDs/bindings, and SFZ import/note.
+The fixture unloads temporary samples and returns the frontend to Main Menu.
+These checks use console-driven UI actions; they are not physical touch,
+listening, concurrent full-load or injected delayed-reply acceptance.
+
+Application binary SHA-256:
+
+- ESP32: `664e8f15639311cc2c66640822daa98a26a5ac1183e7789015df63350bf0cc20`.
+- Daisy: `c842a3ecd0fe351d464c44563651b658613b63cb05efa1b9d77f9c708fb09adf`.
+
+The first frontend-only flash attempt produced four directory-timeout failures
+before loading. Daisy logged UART noise/overrun and a receive-DMA restart loop;
+that run does not validate the mailbox. Rebuilding/flashing the current Daisy
+and restarting it restored directory delivery and the four passing checks.
+The pre-restart running Daisy image was not independently identified. Preserve
+peer-restart recovery as open; successful recovery through flashing does not
+establish automatic recovery. Both final images use the normal UART defaults
+and profiling is disabled.
+
+Local evidence: `logs/browser-mailbox-{host,build,daisy-build,flash,daisy-flash}.log`,
+`logs/browser-mailbox-hil{,-matched}.{log,xml}`. Keep the initial failed run
+separate from the matched-image passes. The complete HV-034 burst/fault-injection
+procedure above and physical/full-load checks remain open.
+
+**Blocker:** remaining physical/fault-injection cases have not run.
 
 ## Recording a validation session
 

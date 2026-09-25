@@ -1142,6 +1142,12 @@ versioning and release process.
 
 ### Fixed
 
+- Sample/Instrument Browser coalesces progress by active request and retains
+  completion/failure independently of audition and inspection traffic. Progress
+  bursts no longer overflow the UI reply queues and discard load-to-Track
+  completion. Instrument request identities now survive page recreation.
+  Physical burst/recovery acceptance remains in HV-034.
+
 - Settings Edit/Done and touches on the selected control preserve focus and
   scroll position instead of repainting the selected card. Added a repeatable
   menu/Settings RENDER benchmark and real-LVGL regression coverage; measured

@@ -6,8 +6,8 @@
 #include "../components/envelope_panel.h"
 #include "../components/file_browser.h"
 #include "../components/ui_controls.h"
+#include "browser_reply_mailbox.h"
 #include "comm/i_comm_interface.h"
-#include "comm/value_queue.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/portmacro.h"
 #include "input_event.h"
@@ -256,10 +256,10 @@ class UISampleBrowser : public UIPage {
     uint32_t selected_file_index_ = 0;
     char selected_file_path_[96] = {0};
 
-    // RX owns only these queues. Listener deregistration precedes Clear and
+    // RX publishes only these snapshots. Listener deregistration precedes reset and
     // page destruction; all state below is applied in the UI/LVGL domain.
-    WaveX::Comm::ValueQueue<WaveX::Protocol::SampleLoadReply, 16> sample_replies_;
-    WaveX::Comm::ValueQueue<WaveX::Protocol::InstStatusMessage, 16> instrument_replies_;
+    BrowserReplyMailbox<WaveX::Protocol::SampleLoadReply> sample_replies_, audition_replies_;
+    BrowserReplyMailbox<WaveX::Protocol::InstStatusMessage> instrument_replies_, probe_replies_;
     static void applySampleStatus(const WaveX::Protocol::SampleLoadReply&, void*);
     static void sample_load_callback(const WaveX::Protocol::SampleLoadReply&, void*);
     static void applyInstrumentStatus(const WaveX::Protocol::InstStatusMessage&, void*);
@@ -289,7 +289,6 @@ class UISampleBrowser : public UIPage {
     // from invalidating one another.
     std::atomic<uint32_t> probe_request_id_{0};
     std::atomic<uint32_t> load_request_id_{0};
-    uint32_t next_instrument_request_id_ = 1;
     bool sfz_selected_ = false;
     bool sfz_probe_ready_ = false;
     bool sfz_probe_loadable_ = false;

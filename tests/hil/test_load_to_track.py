@@ -291,6 +291,34 @@ def test_sample_manager_assign_asks_before_replacing(
 
 @pytest.mark.both
 @pytest.mark.sdcard
+def test_repeated_browser_loads_keep_completion_and_binding(
+    esp32,
+    daisy,
+    sample_path,
+):
+    """Exercise progress bursts and fast resident reuse replies."""
+    track = _free_track(daisy)
+    esp32.home()
+    esp32.track(track)
+    _open_browser(esp32, sample_path)
+    first = _load_and_wait(esp32)
+    sample_id = int(first["lastid"])
+    assert sample_id > 0
+    for _ in range(20):
+        esp32.softkey("Load")
+        picker = _wait_picker(esp32)
+        esp32.softkey("Load", picker)
+        state = esp32.wait_state(
+            timeout=10.0,
+            picker="0",
+            status=lambda s: "loaded_onto_Track" in s,
+        )
+        assert int(state["lastid"]) == sample_id
+        assert daisy.tracks()[track] == f"sample:{sample_id}"
+
+
+@pytest.mark.both
+@pytest.mark.sdcard
 def test_loading_the_same_file_twice_is_one_pool_entry(
     esp32,
     daisy,

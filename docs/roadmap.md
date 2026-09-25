@@ -185,7 +185,8 @@ playback remains uninterrupted.
   optional Song references. Resolve automation, stop/seek, deletion and Pattern
   authority before versioned storage and atomic recall.
 - Send effects and their macro controls; tuning/scales.
-- Instrument/Bank browser quality, Bank Select, Bank “save with samples” and
+- Instrument/Bank browser quality, Bank Select (resolve Project-wide versus
+  per-channel selection and a stable number-to-file mapping), Bank “save with samples” and
   a frontend control for the Instrument one (the backend op is built).
 - Device/Project settings ownership and persistence; USB sample import.
 - Measured CPU/memory headroom pass. Consider polyphase sample-rate conversion
@@ -347,9 +348,9 @@ host tests or a short callback screen as the full Phase 2.5 gate.
 
 #### Faster UART qualification
 
-Resolve Sample Browser deferred reply queue overflow under repeated loads,
-also reproduced on the saved 2 Mbaud baseline. Preserve terminal load/bind responses under
-progress bursts. The [4/3 Mbaud low-slew trials](hardware-validation.md#faster-uart-with-low-tx-slew-2026-09-25)
+Complete the browser progress-burst and terminal-load acceptance in
+[HV-034](hardware-validation.md#hv-034--frontend-note-browser-and-load-recovery).
+Repeat the previously failing repeated-load workload on the final paired images. The [4/3 Mbaud low-slew trials](hardware-validation.md#faster-uart-with-low-tx-slew-2026-09-25)
 passed recorder-shaped SD write/readback; the browser gate remains open at all
 three tested rates. The selected 4 Mbaud default retains low TX slew.
 Repeat matched controls, loaded recording, peer recovery and long-soak checks;

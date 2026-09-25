@@ -298,13 +298,17 @@ A background callback copies a complete value into a synchronized mailbox or
 bounded queue. A UI service point consumes it, releases the mailbox lock,
 then changes widgets in the LVGL context.
 
-File Browser receives bounded complete packet copies and storage values; Sample
-Browser receives typed sample/Instrument status values. Their UI service drains
-these queues before changing directory entries, selection, persistent strings,
-load state or widget text. Listener teardown waits for RX callbacks before
-clearing/freeing queues. Overflow invalidates the operation/listing and requires
-refresh rather than publishing a partial result. Queue locks never enclose
-callbacks, LVGL or link sends.
+File Browser receives bounded complete packet copies and storage values; its
+UI service drains these queues before changing directory entries or selection.
+Directory overflow invalidates the listing and requires refresh.
+Sample/Instrument Browser instead keeps four synchronized latest-value mailboxes:
+audition, sample load, Instrument inspection and Instrument load. Each correlated
+mailbox admits only its current request, replaces progress and retains the first
+terminal result even after consumption. Audition updates cannot displace a load
+completion. The UI consumes at most one value per mailbox per pass before
+changing persistent state or widgets. Request IDs survive page recreation;
+listener teardown waits for RX callbacks before canceling mailbox admission.
+Mailbox/queue locks never enclose callbacks, LVGL or link sends.
 
 A directory page has a 1.5-second deadline and at most three send attempts,
 including rejected queue admissions. Every attempt gets a fresh reply ID;

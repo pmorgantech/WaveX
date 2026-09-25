@@ -314,6 +314,7 @@ void UISampleBrowser::onEnter(lv_obj_t* parent) {
 
     // Selection metadata below needs live widgets and may start an SFZ probe.
     is_initialized_ = true;
+    audition_replies_.Expect(1);  // Uncorrelated audition keeps its latest state.
     inter_mcu_set_sample_status_listener(sample_status_callback, this);
     inter_mcu_set_sample_load_listener(sample_load_callback, this);
     inter_mcu_set_inst_status_listener(instrument_status_callback, this);
@@ -371,8 +372,12 @@ void UISampleBrowser::onExit() {
     inter_mcu_set_sample_status_listener(nullptr, nullptr);
     inter_mcu_set_sample_load_listener(nullptr, nullptr);
     inter_mcu_set_inst_status_listener(nullptr, nullptr);
-    sample_replies_.Clear();
-    instrument_replies_.Clear();
+    sample_replies_.Expect(0);
+    audition_replies_.Expect(0);
+    instrument_replies_.Expect(0);
+    probe_replies_.Expect(0);
+    load_request_id_.store(0);
+    probe_request_id_.store(0);
     // A half-answered picker does not survive leaving the page, and a load
     // whose completion we will no longer hear must not bind later either.
     awaiting_track_ = false;
@@ -790,6 +795,7 @@ void UISampleBrowser::directory_changed_callback(const char* path, void* user_da
     browser->sfz_sample_count_ = 0;
     browser->sfz_probe_path_[0] = '\0';
     browser->probe_request_id_.store(0, std::memory_order_release);
+    browser->probe_replies_.Expect(0);
 
     strcpy(browser->pending_metadata_text_, "Select a file to view metadata");
     browser->pending_metadata_entry_valid_ = false;
@@ -858,6 +864,7 @@ void UISampleBrowser::updateMetadata(const wavex_file_entry_t* entry) {
         sfz_sample_count_ = 0;
         sfz_probe_path_[0] = '\0';
         probe_request_id_.store(0, std::memory_order_release);
+        probe_replies_.Expect(0);
     }
     refreshSoftkeys();
 
@@ -984,22 +991,15 @@ void UISampleBrowser::processDeferredUpdates() {
 }
 
 void UISampleBrowser::processDeferredUpdates_() {
-    if (sample_replies_.TakeOverflow() | instrument_replies_.TakeOverflow()) {
-        sample_replies_.Clear();
-        instrument_replies_.Clear();
-        bind_on_load_track_.store(-1);
-        persistent_state_.cancelLoad();
-        sample_binding_.Cancel();
-        load_request_id_.store(0);
-        probe_request_id_.store(0);
-        BusyOverlay::failure("Response lost", "Check the operation result before retrying.");
-        updateStatus("Response overflow; refresh before continuing");
-    }
     WaveX::Protocol::SampleLoadReply sample;
-    for (unsigned i = 0; i < 16 && sample_replies_.Pop(sample); ++i)
+    if (audition_replies_.Take(sample))
+        applySampleStatus(sample, this);
+    if (sample_replies_.Take(sample))
         applySampleStatus(sample, this);
     WaveX::Protocol::InstStatusMessage instrument;
-    for (unsigned i = 0; i < 16 && instrument_replies_.Pop(instrument); ++i)
+    if (probe_replies_.Take(instrument))
+        applyInstrumentStatus(instrument, this);
+    if (instrument_replies_.Take(instrument))
         applyInstrumentStatus(instrument, this);
 
     serviceSampleBinding();
@@ -1410,23 +1410,36 @@ void UISampleBrowser::sample_status_callback(
     WaveX::Protocol::SampleLoadReply reply;
     reply.status = {id, state, channels, rate, frames};
     if (browser)
-        browser->sample_replies_.Push(reply);
+        browser->audition_replies_.Publish(1, reply, false);
     wavex_ui_mark_content_changed();
 }
 
 void UISampleBrowser::sample_load_callback(const WaveX::Protocol::SampleLoadReply& reply,
                                            void* user_data) {
     auto* browser = static_cast<UISampleBrowser*>(user_data);
-    if (browser)
-        browser->sample_replies_.Push(reply);
+    if (browser && WaveX::Protocol::IsSampleLoadState(reply.status.state)) {
+        const bool terminal = reply.status.state != WaveX::Protocol::SAMPLE_STATUS_LOAD_PROGRESS;
+        browser->sample_replies_.Publish(reply.request_id, reply, terminal);
+    }
     wavex_ui_mark_content_changed();
 }
 
 void UISampleBrowser::instrument_status_callback(const WaveX::Protocol::InstStatusMessage& status,
                                                  void* user_data) {
     auto* browser = static_cast<UISampleBrowser*>(user_data);
-    if (browser)
-        browser->instrument_replies_.Push(status);
+    if (browser) {
+        using namespace WaveX::Protocol;
+        if (status.op == INST_OP_SFZ_PROBE) {
+            if (status.state == INST_STATUS_PROBE_COMPLETE || status.state == INST_STATUS_FAILED)
+                browser->probe_replies_.Publish(status.request_id, status, true);
+        } else if (status.op == INST_OP_SFZ_LOAD) {
+            const bool terminal =
+                status.state == INST_STATUS_LOAD_COMPLETE || status.state == INST_STATUS_FAILED;
+            if (terminal || status.state == INST_STATUS_LOAD_BEGIN ||
+                status.state == INST_STATUS_LOAD_PROGRESS)
+                browser->instrument_replies_.Publish(status.request_id, status, terminal);
+        }
+    }
     wavex_ui_mark_content_changed();
 }
 
@@ -1666,9 +1679,8 @@ void UISampleBrowser::requestInstrumentProbe(const wavex_file_entry_t* entry) {
     sfz_probe_ready_ = false;
     sfz_probe_loadable_ = false;
     sfz_sample_count_ = 0;
-    uint32_t request_id = next_instrument_request_id_++;
-    if (request_id == 0)
-        request_id = next_instrument_request_id_++;
+    const uint32_t request_id = SampleBrowserState::allocateLoadRequestId();
+    probe_replies_.Expect(request_id);
     probe_request_id_.store(request_id, std::memory_order_release);
     updateStatus("Inspecting instrument references...");
     if (inter_mcu_send_inst_op(
@@ -1792,9 +1804,8 @@ bool UISampleBrowser::loadInstrument(const wavex_file_entry_t* entry) {
         updateStatus("Instrument is not ready to load");
         return false;
     }
-    uint32_t request_id = next_instrument_request_id_++;
-    if (request_id == 0)
-        request_id = next_instrument_request_id_++;
+    const uint32_t request_id = SampleBrowserState::allocateLoadRequestId();
+    instrument_replies_.Expect(request_id);
     load_request_id_.store(request_id, std::memory_order_release);
 
     char detail[160];
@@ -1815,6 +1826,7 @@ bool UISampleBrowser::loadInstrument(const wavex_file_entry_t* entry) {
         request_id, getCurrentTrack(), WaveX::Protocol::INST_OP_SFZ_LOAD, entry->path);
     if (result != ESP_OK) {
         load_request_id_.store(0, std::memory_order_release);
+        instrument_replies_.Expect(0);
         BusyOverlay::failure("Instrument load failed", "Request could not be sent. Try again.");
         updateStatus("Instrument load request failed");
         return false;
@@ -1879,6 +1891,7 @@ bool UISampleBrowser::loadSample(const wavex_file_entry_t* entry) {
     pending_entry.channels = channels;
     pending_entry.bits_per_sample = bits_per_sample;
     persistent_state_.stageLoad(request_id, pending_entry);
+    sample_replies_.Expect(request_id);
 
     {
         // The ESP32 is not blocked here - the Daisy does the SD read and
@@ -1905,6 +1918,7 @@ bool UISampleBrowser::loadSample(const wavex_file_entry_t* entry) {
     if (result != ESP_OK) {
         ESP_LOGE(TAG, "Failed to send sample load request: %d", result);
         persistent_state_.cancelLoad();
+        sample_replies_.Expect(0);
         bind_on_load_track_.store(-1, std::memory_order_release);
         BusyOverlay::failure("Sample load failed", "Request could not be sent. Try again.");
         updateStatus("Error: Load request failed");
