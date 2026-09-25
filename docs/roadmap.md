@@ -455,10 +455,12 @@ read failures at HV-023 before claiming recovery acceptance.
 ## Phase 3 — Analog voice board (deferred)
 
 Implementation remains deferred until after the other phases. The 2026-09-24
-hardware target is eight audio outputs/two inputs and at least four volatile-only
-MCP48CVB28 SPI CV DACs (32 CV channels with four devices); see
-[the target clarification](features/analog-voice-board.md). Confirm the AD1938 codec candidate; the user specified two mono input channels
-(one stereo pair), leaving the second ADC pair unused. AD1938
+hardware target is an AD1938 codec (confirmed 2026-09-25; eight mono outputs,
+two mono inputs from one stereo ADC pair) and four volatile-only MCP48CVB28 SPI
+CV DACs (32 CV channels, expandable to six to eight devices); see
+[the target clarification](features/analog-voice-board.md) and
+[architecture §3.1.1](architecture.md). Resolve which SAI carries the AD1938 on
+the Daisy (its SAI1 serves the onboard codec) and the VisionSOM SD interface. AD1938
 and MCP48CVB28 use SPI control; PCA9956B is the frontend I2C LED driver. Resolve
 clocking, final CV allocation and connectivity before implementation.
 Keep both build configurations viable; then prove audio channel/slot order,

@@ -882,6 +882,22 @@ versioning and release process.
 
 ### Changed
 
+- Recorded the end-state hardware target in `docs/architecture.md` §3.1.1:
+  ESP32-P4 frontend with an MCP3208 reading four RV112FF 20 kΩ endless pots,
+  two PCNT encoders, the 8-DSI-TOUCH-A 1280×800 display, USB MIDI on the OTG
+  port, DIN MIDI in/out, TCA8418 buttons and PCA9956B LEDs; backend (Daisy Seed
+  now, VisionSOM-RT1176 later) with the UART link, microSD (SDMMC on the Daisy,
+  USDHC or SPI on VisionSOM), an AD1938 codec (eight mono outputs, two mono
+  inputs, SAI1 TDM plus SPI configuration) and four MCP48CVB28 CV DACs,
+  expandable to six to eight. AD1938 is now selected rather than a candidate.
+  Recorded that the Daisy's SAI1 serves its onboard codec, so the AD1938's SAI
+  on the Daisy remains open.
+- Added ESP32-P4, RV112FF, PEC11R and 8-DSI-TOUCH-A outline datasheets to
+  `hardware/datasheets/` with checksums and index entries. The RT1176 and
+  ESP32-P4 feature branches held no datasheets beyond those already on
+  `develop`. AD1938, Daisy Seed, JD9365 and GT9271 datasheets are listed as not
+  yet held.
+
 - Bank Files restores its prior selected index on re-entry, handles bounded
   multi-step encoder turns and filters portable sample folders out of the
   500-file Bank listing.

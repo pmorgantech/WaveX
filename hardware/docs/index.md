@@ -53,9 +53,41 @@ row above records the downloaded reference, not the updated component choice.
 See the [updated analog target](../../docs/features/analog-voice-board.md) and
 [Microchip's CVB28 page](https://www.microchip.com/en-us/product/mcp48cvb28).
 
+## Frontend and control datasheets (added 2026-09-25)
+
+Added for the end-state hardware target in
+[architecture §3.1.1](../../docs/architecture.md). The feature branches
+`feat/rt1176-backend` and `feat/esp32-p4-core` held the same ten files as
+`develop` (identical blobs), so these came from the vendors directly.
+
+| Component | Local document | Revision | Download source |
+| --- | --- | --- | --- |
+| ESP32-P4 (frontend MCU) | [ESP32-P4 series datasheet](../datasheets/ESP32-P4_datasheet.pdf) | Pre-release v0.7 | [Espressif](https://www.espressif.com/sites/default/files/documentation/esp32-p4_datasheet_en.pdf) |
+| Alpha RV112FF 20 kΩ endless pot | [RV112FF catalog](../datasheets/RV112FF.pdf) | undated, 3 pages | [Taiwan Alpha](https://www.taiwanalpha.com/downloads?id=79&target=products) |
+| PEC11R navigation encoder | [PEC11R datasheet](../datasheets/PEC11R.pdf) | as downloaded | [Bourns](https://www.bourns.com/docs/Product-Datasheets/PEC11R.pdf) |
+| Waveshare 8-DSI-TOUCH-A | [outline drawing](../datasheets/8-DSI-TOUCH-A_dimensions.pdf) | 2025-10-25 | [Waveshare](https://files.waveshare.com/wiki/8-DSI-TOUCH-A/8-DSI-LCD-A-Size-20251025.pdf) |
+
+The ESP32-P4 technical reference manual (about 3700 pages, 23 MB) is not
+stored; use [Espressif's copy](https://www.espressif.com/sites/default/files/documentation/esp32-p4_technical_reference_manual_en.pdf).
+The RV112FF catalog covers linear tapers from 1 kΩ to 500 kΩ and 1 MΩ; WaveX
+uses the 20 kΩ value (order code `0B20K`). TLC5947 is retained for the temporary bench LED backend;
+PCA9956B is the end-state LED driver.
+
+### Not yet held
+
+Downloads failed from this environment (analog.com timed out; Mouser and the
+Electro-Smith CDN refused). Add them with the same checks when available:
+
+| Component | Where to get it |
+| --- | --- |
+| AD1938 codec (selected) | [Analog Devices, Rev. E](https://www.analog.com/media/en/technical-documentation/data-sheets/ad1938.pdf) |
+| Daisy Seed (current backend) | [Electro-Smith hardware docs](https://daisy.audio/hardware/) |
+| JD9365 panel controller, GT9271 touch controller | Waveshare, [8-DSI-TOUCH-A wiki](https://www.waveshare.com/wiki/8-DSI-TOUCH-A) |
+| DIN MIDI optocoupler | part not yet chosen |
+
 ## Verification and updates
 
-All 10 retained files were checked for a PDF signature, parsed with `pdfinfo`, and had
+All 14 retained files were checked for a PDF signature, parsed with `pdfinfo`, and had
 their identifying text inspected with `pdftotext`. These checks establish
 document identity and readability; they do not validate a circuit or select
 a replacement component.

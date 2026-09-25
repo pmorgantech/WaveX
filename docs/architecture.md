@@ -1,7 +1,7 @@
 # WaveX System Architecture
 
 **Status**: Canonical architecture document — this file is the single source of truth for system design.
-**Last updated**: 2026-09-05 (panel controls / USB port facts in §3.1; Track / Instrument / Bank / Sample Pool model 2026-09-04)
+**Last updated**: 2026-09-25 (end-state hardware target and datasheet index in §3.1.1, AD1938 / MCP48CVB28 decisions in §3.3); 2026-09-05 (panel controls / USB port facts in §3.1; Track / Instrument / Bank / Sample Pool model 2026-09-04)
 **Supersedes**: the former `system-architecture.md`, `communication-protocol.md` and `daisy_devel.md`, which carried mutually contradictory hardware claims (ESP32-S3 vs P4, UART vs SPI link, conflicting pin tables). Deleted; see git history.
 
 When this document and the code disagree, the code wins for *as-built* sections and this document wins for *target design* sections; each section is labeled. Pin assignments live in exactly one place: `firmware/shared/config/pin_config.h`. Hardware feature flags live in `firmware/shared/config/hardware_config.h`. Do not duplicate pin tables into documentation.
@@ -40,7 +40,7 @@ Dual-MCU split, each processor doing what it is best at:
 │  • LVGL 9.5 touchscreen UI   │ UART1 ↔  │  • Audio engine @48 kHz          │
 │    (1280×800 MIPI-DSI+GT9271) │◄────────►│  • Sample streaming from SD      │
 │  • Encoders (PCNT), TCA8418  │  UART4   │    (SDMMC + FatFs)               │
-│    button matrix, TLC5947 LEDs│         │  • 64 MB SDRAM sample RAM        │
+│    button matrix, LED drivers │         │  • 64 MB SDRAM sample RAM        │
 │  • MIDI (UART DIN + USB)     │ (SPI link│  • CV outputs (VCF/VCA/CV-Gate)  │
 │  • Sample browser / metadata │ wired but│  • 8-ch audio codec (planned)    │
 │  • Presets & settings        │ disabled)│  • Metrics, heartbeat, profiling │
@@ -74,15 +74,56 @@ The **file browsing model** follows from the storage split: the SD card is on th
 | Touch | GT9271 capacitive via GT911 driver | I2C0 (shared with backlight and keypad) | configured; five-contact software limit, bench gate open |
 | Button matrix | TCA8418 | BSP I2C bus (shared with touch) + INT | logical key map and interrupt/FIFO adapter implemented; polling fallback retained; physical validation HV-011 open |
 | Encoders | 2× PCNT quadrature (PEC11R, nav); 4× RV112FF 20 kΩ endless pots via MCP3208 | PCNT / SPI2 | PCNT unit 1 working (the bench encoder); MCP3208 driver/calibration/bindings implemented (2.P.4), HV-013 open |
-| LEDs | 2× TLC5947 chained, temporary | SPI2 DMA, `panel_task` only | implemented (2.P.3), HV-012 open; chip-independent frames, PCA9956B stub for later board |
+| LEDs | 2× TLC5947 chained, **temporary bench driver**; PCA9956B is the end-state part (§3.1.1) | SPI2 DMA, `panel_task` only | implemented (2.P.3), HV-012 open; chip-independent frames, PCA9956B stub for later board |
 | MIDI | DIN via UART2 @31250 (compiled out until the receiver is rewired to the new pins, 2.P.5); USB MIDI device or host (saved Settings → MIDI choice, applied after restart) on the USB 2.0 **HS** OTG controller — the board's 4-pin USB connector, independent of the USB-Serial/JTAG flash port | UART / USB HS | USB note input implemented; clock/transport output ports and route implemented (2.P.5), HV-014 open; Daisy clock generation, external-clock ingest and SPP implemented; physical sync unverified |
 | Backend MCU | Daisy Seed rev (STM32H750, 480 MHz, 64 MB SDRAM, 8 MB QSPI) | — | working |
 | Audio codec | Built-in (stereo in/out, 24-bit) | SAI1 | working |
-| Multi-channel audio codec | AD1938 candidate: 8 DAC / 4 ADC channels | I2S/TDM audio + SPI control | target update; final part/input usage and bring-up open (§3.3) |
+| Multi-channel audio codec | AD1938 (selected 2026-09-25): 8 mono outputs, 2 mono inputs used | SAI (TDM) audio + SPI control | target; not fitted; SAI instance on Daisy open (§3.3) |
 | SD card | microSD, SDMMC via libDaisy `SdmmcHandler` + FatFs | SDMMC | working (SPI-SD legacy code still in tree) |
-| CV DACs | At least 4× MCP48CVB28, 8-channel 12-bit each | SPI | target; disabled MCP4728 I2C prototype remains in code (§3.3) |
+| CV DACs | 4× MCP48CVB28, 8-channel 12-bit each (32 CV); may grow to 6–8 devices | SPI | target; disabled MCP4728 I2C prototype remains in code (§3.3) |
 | Inter-MCU link (live) | UART @ 4 Mbaud, framing in `firmware/shared/uart_protocol/` | UART1 (ESP) ↔ UART4 (Daisy) | working — carries **all** inter-MCU traffic |
 | Inter-MCU link (SPI) | SPI: **Daisy master / ESP32 slave**, mode 0, software CS, ATTN line ESP → Daisy (`WAVEX_ESP_ATTN_OUT` / `WAVEX_DAISY_ATTN_IN`) | SPI1 (Daisy) / SPI3_HOST slave (ESP) | wired but **compiled out** (`WAVEX_SPI_LINK_ENABLED=0` in `link_config.h`); revival requires bench re-validation |
+
+### 3.1.1 End-state hardware target (target design, 2026-09-25)
+
+The parts the product is being designed around, independent of what is on the
+bench today. The backend runs on the Daisy Seed now and moves to the
+VisionSOM-RT1176 later ([migration plan](rt1170-migration.md)); the backend
+peripheral set below is the same on both. Local datasheets are in
+[`hardware/datasheets/`](../hardware/datasheets/), indexed with revisions and
+sources in [`hardware/docs/index.md`](../hardware/docs/index.md).
+Interfaces are named by function; pin and bus-instance assignments stay in
+`pin_config.h`.
+
+**Frontend (ESP32-P4)**
+
+| Function | Part | Interface | Datasheet |
+|---|---|---|---|
+| Frontend MCU | ESP32-P4 | — | [ESP32-P4](../hardware/datasheets/ESP32-P4_datasheet.pdf) |
+| Endless pots | 4× Alpha RV112FF 20 kΩ dual-wiper, read by one MCP3208 (8 ch, 12-bit) | SPI | [RV112FF](../hardware/datasheets/RV112FF.pdf), [MCP3208](../hardware/datasheets/MCP3204_MCP3208.pdf) |
+| Navigation encoders | 2× quadrature encoder (PEC11R on the bench) | PCNT | [PEC11R](../hardware/datasheets/PEC11R.pdf) |
+| Inter-MCU link | UART to the backend | UART | — (framing in `firmware/shared/uart_protocol/`) |
+| Display + touch | Waveshare 8-DSI-TOUCH-A, 1280×800 (JD9365 panel, GT9271 touch) | MIPI-DSI 2-lane + I2C | [outline drawing](../hardware/datasheets/8-DSI-TOUCH-A_dimensions.pdf); controller datasheets not held |
+| USB MIDI | ESP32-P4 USB 2.0 HS OTG connector (device or host) | USB | ESP32-P4 datasheet |
+| DIN MIDI in/out | Opto-isolated input and buffered output on GPIO | UART @ 31250 | part not yet chosen |
+| Buttons | TCA8418 keypad scanner | I2C + INT | [TCA8418](../hardware/datasheets/TCA8418.pdf) |
+| LED indicators | PCA9956B 24-ch constant-current driver (replaces the temporary TLC5947 chain) | I2C | [PCA9956B](../hardware/datasheets/PCA9956B.pdf) |
+
+**Backend (Daisy Seed today, VisionSOM-RT1176 later)**
+
+| Function | Part | Interface | Datasheet |
+|---|---|---|---|
+| Backend MCU (current) | Daisy Seed (STM32H750) | — | not held; see Electro-Smith hardware docs |
+| Backend MCU (target) | SoMLabs VisionSOM-RT1176 (i.MX RT1176) | — | [VisionSOM](../hardware/datasheets/VisionSOM-RT117x_Datasheet_and_Pinout.pdf), [RT1170 datasheet](../hardware/datasheets/IMXRT1170BCEC.pdf), [reference manual](../hardware/datasheets/IMXRT1170RM.pdf), [errata](../hardware/datasheets/ES_IMXRT1170BCE.pdf), [hardware design guide](../hardware/datasheets/MIMXRT1170HDUG.pdf) |
+| Inter-MCU link | UART to the frontend | UART | — |
+| Sample storage | microSD | SDMMC 4-bit on Daisy; USDHC or SPI on VisionSOM (open) | — |
+| Audio codec | AD1938: 8 mono outputs, 2 mono inputs (one of its two ADC pairs) | SAI1 TDM audio + SPI configuration | not held — [Analog Devices](https://www.analog.com/media/en/technical-documentation/data-sheets/ad1938.pdf) |
+| CV DACs | 4× MCP48CVB28 (8 ch, 12-bit, volatile) = 32 CV for analog filter and mix circuitry; expandable to 6–8 devices | SPI | [MCP48CXBX4/8 family](../hardware/datasheets/MCP48CXBX4_8.pdf) |
+
+[TLC5947](../hardware/datasheets/TLC5947.pdf) is kept for the temporary bench
+LED backend only. Datasheets not yet in the repo (AD1938, Daisy Seed, JD9365,
+GT9271, DIN MIDI optocoupler) are listed in
+the [datasheet index](../hardware/docs/index.md).
 
 ### 3.2 Authoritative configuration files
 
@@ -94,25 +135,28 @@ Older documents (README pin tables, `system-architecture.md`, `daisy_devel.md`) 
 
 ### 3.3 Open hardware decisions (must be resolved — tracked in roadmap)
 
-1. **Backend peripheral target (2026-09-24)**: replace the earlier PCM1690
-   plan with an audio codec providing eight outputs and the requested two
-   inputs. **AD1938 is the identified candidate**, pending final confirmation:
-   it provides eight DAC channels and four ADC channels (two stereo pairs),
-   with SPI configuration and I2S/TDM audio. The user confirmed **two mono
-   input channels (one stereo pair)**; the other ADC pair is unused. AD1915 was
-   also recalled by the user but has not been established as the intended part.
-   See [Analog Devices AD1938](https://www.analog.com/en/products/ad1938.html).
+1. **Backend peripheral target (2026-09-24, confirmed 2026-09-25)**: the
+   audio codec is **AD1938**, replacing the earlier PCM1690 plan. It provides
+   eight DAC channels (eight mono outputs) and four ADC channels; WaveX uses
+   **two mono inputs (one stereo pair)** and leaves the other pair unused. Audio
+   is TDM over **SAI1**, configuration over **SPI**; no I2C. See
+   [Analog Devices AD1938](https://www.analog.com/en/products/ad1938.html).
    **PCA9956B is the frontend I2C LED driver**, not an audio codec.
-   CV control targets **at least four MCP48CVB28** devices: eight channels and
-   12-bit resolution per device, SPI, **without nonvolatile memory** (32 CV
-   channels with four devices). MCP48CMB28 is the corresponding **MTP-memory**
-   version; earlier dual-channel wording was incorrect. See
-   [Microchip CVB28](https://www.microchip.com/en-us/product/mcp48cvb28) and
-   [CMB28](https://www.microchip.com/en-us/product/mcp48cmb28).
-   **AD1938 plus MCP48CVB28 requires no backend I2C for these devices.** The
-   disabled Stage A MCP4728 option would still require I2C if revived.
-   Final CV allocation, codec selection, clocking and board connectivity remain
-   open; this target update does not enable analog firmware or close Phase 3.
+   CV control uses **four MCP48CVB28** devices (eight channels, 12-bit, SPI,
+   **no nonvolatile memory**; 32 CV channels) driving the analog filter and mix
+   circuitry, with room to expand to **six to eight devices** (48–64 channels).
+   MCP48CMB28 is the corresponding **MTP-memory** version and is not the
+   target. See [Microchip CVB28](https://www.microchip.com/en-us/product/mcp48cvb28).
+   **AD1938 plus MCP48CVB28 requires no backend I2C.** The disabled Stage A
+   MCP4728 option would still require I2C if revived.
+   Still open: (a) **SAI instance on the Daisy** — the Daisy Seed's SAI1 is
+   committed to its onboard stereo codec (§3.1), so an AD1938 on the Daisy
+   needs the broken-out SAI2 or the onboard codec given up; SAI1 is the target
+   instance on the RT1176, where it is the block expected to carry 8-slot TDM
+   ([migration plan](rt1170-migration.md)); (b) SPI bus/chip-select sharing
+   between AD1938 and the CV DAC chain, and the DAC count beyond four; (c)
+   codec clocking and board connectivity; (d) **SD interface on VisionSOM** —
+   USDHC or SPI. None of this enables analog firmware or closes Phase 3.
 2. **Radio**: ESP32-P4 has **no built-in WiFi/Bluetooth** (the WIFI6 board pairs an ESP32-C6 over SDIO). Older docs saying "WiFi/Bluetooth (disabled)" on the P4 were wrong. Decide whether the C6 is ever used (e.g. Ableton Link, sample transfer) or explicitly out of scope.
 3. ~~**ESP32 flash partition table** rework~~ **Done** (roadmap 0.2.2): full 16 MB mapped, factory + two 4 MB OTA slots, vestigial "samples" partition dropped. Flash+boot verification on hardware still pending.
 4. **Analog voice count and CV-per-voice** (affects DAC count, TDM slot mapping, panel space): current plan is 8 voices × (cutoff, resonance, VCA, +1 spare). Confirm before PCB.

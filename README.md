@@ -150,12 +150,12 @@ Full component table and open hardware decisions: [`docs/architecture.md`](docs/
 
 | | Frontend | Backend |
 |---|---|---|
-| MCU | ESP32-P4 (Waveshare P4-WIFI6 board, 16 MB flash, PSRAM) | Daisy Seed (STM32H750, 64 MB SDRAM, 8 MB QSPI) |
-| Display/UI | 8" 1280×800 MIPI-DSI (JD9365) + GT9271 touch (bring-up; panel verification pending), PCNT encoder, TCA8418 button matrix, TLC5947 LEDs | — |
-| Audio | — | built-in stereo codec (SAI1); 8-out/2-in codec target (AD1938 candidate, SPI control) |
+| MCU | ESP32-P4 (Waveshare P4-WIFI6 board, 16 MB flash, PSRAM) | Daisy Seed (STM32H750, 64 MB SDRAM, 8 MB QSPI); VisionSOM-RT1176 planned |
+| Display/UI | 8" 1280×800 MIPI-DSI (JD9365) + GT9271 touch (bring-up; panel verification pending), 2× PCNT encoders, 4× RV112FF endless pots via MCP3208, TCA8418 button matrix, TLC5947 LEDs (bench; PCA9956B target) | — |
+| Audio | — | built-in stereo codec (SAI1); AD1938 8-out/2-in codec targeted (TDM + SPI control) |
 | Storage | 16 MB flash | microSD via SDMMC + FatFs |
 | MIDI | DIN (UART2) + USB | — |
-| CV/Gate | — | ≥4× MCP48CVB28 SPI DACs targeted; analog hardware deferred |
+| CV/Gate | — | 4× MCP48CVB28 SPI DACs targeted (expandable to 6–8); analog hardware deferred |
 | Link | UART1 (4 Mbaud, DMA) | UART4 (4 Mbaud, DMA) — SPI + ATTN wired but compiled out |
 
 Note: the ESP32-P4 itself has **no radio**; the board's WiFi 6 comes from an onboard ESP32-C6 (currently unused).

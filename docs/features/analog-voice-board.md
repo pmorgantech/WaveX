@@ -5,20 +5,23 @@ both build configurations remain; no analog hardware acceptance is claimed.
 
 **Target update (2026-09-24):** replace the earlier PCM1690-only output plan
 with an audio codec for **eight outputs and two requested inputs**. **AD1938
-is the identified candidate**, pending final part confirmation. It contains
-**eight DAC channels and four ADC channels (two stereo pairs)**. The user
-confirmed **two mono input channels (one stereo pair)**; use one ADC pair and
-leave the other unused. AD1915 was also recalled by the user but has not been
-established as the intended device.
+is the selected codec** (confirmed 2026-09-25). It contains
+**eight DAC channels and four ADC channels (two stereo pairs)**. WaveX uses
+**eight mono outputs and two mono inputs (one stereo pair)**; leave the other
+ADC pair unused.
 
-AD1938 uses **SPI for configuration** and **I2S/TDM for audio**. It does not
+AD1938 uses **SPI for configuration** and **TDM over SAI1 for audio** (the
+target instance on the RT1176; on the Daisy, SAI1 belongs to the onboard codec
+— see [architecture §3.3](../architecture.md)). It does not
 require I2C. [PCA9956B](https://www.nxp.com/docs/en/data-sheet/PCA9956B.pdf) is
 the frontend's 24-channel I2C LED driver, not the audio codec.
 See [AD1938 product information](https://www.analog.com/en/products/ad1938.html)
 and [its datasheet](https://www.analog.com/media/en/technical-documentation/data-sheets/ad1938.pdf).
 
-CV control targets **at least four MCP48CVB28** eight-channel, 12-bit SPI DACs
-without nonvolatile memory: four devices provide 32 outputs. MCP48CMB28 includes
+CV control uses **four MCP48CVB28** eight-channel, 12-bit SPI DACs without
+nonvolatile memory to drive the analog filter and mix circuitry: four devices
+provide 32 outputs, and the design should leave room for **six to eight**
+devices (48–64 outputs). MCP48CMB28 includes
 nonvolatile MTP memory. See the manufacturer pages for
 [CVB28](https://www.microchip.com/en-us/product/mcp48cvb28) and
 [CMB28](https://www.microchip.com/en-us/product/mcp48cmb28).
@@ -55,7 +58,7 @@ MCP4728 (I2C, 400 kHz):  CH A = cutoff · CH B = resonance · CH C = VCA · CH D
 ## 1. Signal chain (Stage B target)
 
 ```text
-Backend SAI TX → codec DAC (AD1938 candidate, eight channels)
+Backend SAI1 TX → AD1938 DAC (eight channels)
    → output reconstruction/conditioning
    → per-voice VCF (SSI2144) → VCA (SSI2164)
    → analog summing bus → main outs
@@ -70,10 +73,10 @@ stage cannot be copied unchanged. The Daisy's onboard SAI1 codec remains the
 current stereo path. The RT1176 SAI instance, clock/data routing and ownership
 must be resolved for the selected board, not inherited from Daisy SAI2 names.
 
-## 2. Codec bring-up checklist (pending selection)
+## 2. Codec bring-up checklist
 
-1. Confirm AD1938 versus the recalled alternative; map eight mono outputs
-   and two mono inputs (one stereo pair), leaving the second ADC pair unused.
+1. Map eight mono outputs and two mono inputs (one stereo pair) on the
+   AD1938, leaving the second ADC pair unused.
 2. Validate supplies, reset, clock source, SAI TX/RX format and channel/slot
    mapping against the selected codec and backend board. Do not reuse PCM1690
    register definitions or its I2C initialization for AD1938.

@@ -58,6 +58,8 @@ repos:
         files: \.(yaml|yml)$
       - id: check-merge-conflict
       - id: check-added-large-files
+        # Vendor datasheets are stored deliberately; checksums in SHA256SUMS.
+        exclude: ^hardware/datasheets/.*\.pdf$
 
   # Build validation - run quick checks.
   # NOTE on `files:` patterns: these are regexes matched against each staged
