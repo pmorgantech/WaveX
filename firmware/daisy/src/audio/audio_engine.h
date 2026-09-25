@@ -241,6 +241,7 @@ BankJobMetrics DebugBankJobMetrics();
 void OnMidiProgram(const WaveX::Protocol::MidiProgramMessage&);
 void OnBankSlotOp(const WaveX::Protocol::BankSlotOpMessage&);
 void OnBankOp(const WaveX::Protocol::BankOpMessage&);
+void OnBankMapOp(const Protocol::BankMapOpMessage&);
 void OnSeqSlotEdit(const WaveX::Protocol::SeqSlotEditMessage&);
 void OnSeqNotesRequest(const WaveX::Protocol::SeqPatternRequestMessage&);
 void OnSeqSlotPageRequest(const WaveX::Protocol::SeqPatternRequestMessage&);

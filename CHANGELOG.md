@@ -13,6 +13,13 @@ versioning and release process.
 
 ### Added
 
+- Project-wide MIDI Bank Select: assign up to 128 stable Bank numbers across
+  the full CC0/CC32 range in Bank Manager's MIDI banks tab. Project Save/Load
+  retains the map. CC selects an address; Program Change atomically recalls
+  its Bank slot to matching enabled Tracks. Failed recall preserves the active
+  Bank and sounds. Physical MIDI, panel and recovery acceptance remains open
+  in HV-037.
+
 - **Save with samples** for Instruments: `INST_OP_SAVE` with the new
   `INST_OP_FLAG_WITH_SAMPLES` copies every referenced WAV into
   `/wavex/instruments/<name>/` and writes the zones' paths relative to the

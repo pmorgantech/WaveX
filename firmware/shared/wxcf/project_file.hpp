@@ -12,7 +12,7 @@ namespace ProjectFile {
 using PatternFile::Result;
 using namespace Sequencer;
 constexpr uint16_t kFileType = 6;
-constexpr uint16_t kVersion = 0x0104;
+constexpr uint16_t kVersion = 0x0105;
 constexpr uint32_t kMaxFileBytes = 8 * 1024 * 1024;
 constexpr uint32_t kHeadBytes = 36, kTrackBytes = 272, kPatternPrefixBytes = 44;
 constexpr uint32_t kPatternBytes =
@@ -144,7 +144,7 @@ class Encoder {
         uint8_t b[kTrackBytes]{};
         if (phase_ == 0) {
             if (!detail::Head(p_) || !detail::Path(p_.bank_path) || !detail::Links(p_) ||
-                p_.sample_count > kMaxProjectSamples)
+                !p_.bank_map.Valid() || p_.sample_count > kMaxProjectSamples)
                 return result_ = Result::Invalid;
             std::memcpy(b, p_.name, sizeof(p_.name));
             detail::WriteU16LE(b + 24, p_.tempo_bpm_x100);
@@ -241,8 +241,11 @@ class Encoder {
             return result_;
         }
         if (phase_ == 6) {
-            if (index_ == p_.sample_count)
-                return result_ = Result::Done;
+            if (index_ == p_.sample_count) {
+                index_ = 0;
+                ++phase_;
+                return result_;
+            }
             const auto& sample = p_.samples[index_];
             if (!record_) {
                 if (!detail::Sample(sample) || !detail::UniqueSample(p_, index_))
@@ -260,6 +263,18 @@ class Encoder {
                 record_ = 0;
                 ++index_;
             }
+            return result_;
+        }
+        if (phase_ == 7) {
+            while (index_ < Protocol::BANK_MAP_CAPACITY && !p_.bank_map.entries[index_].name[0])
+                ++index_;
+            if (index_ == Protocol::BANK_MAP_CAPACITY)
+                return result_ = Result::Done;
+            const auto& entry = p_.bank_map.entries[index_];
+            detail::WriteU16LE(b, entry.number);
+            std::memcpy(b + 2, entry.name, sizeof(entry.name));
+            if (!Chunk(static_cast<uint16_t>(0x400 + index_++), b, 26))
+                return result_ = Result::IoError;
             return result_;
         }
         while (index_ < kMaxSongs && !p_.songs[index_].used)
@@ -308,6 +323,7 @@ class Decoder {
    public:
     Decoder(Wxcf::IoContext io, Project& project) : reader_(io), p_(project) {
         p_.sample_count = 0;
+        p_.bank_map = {};
         for (auto& pattern: p_.patterns)
             pattern.used = false;
         for (auto& song: p_.songs)
@@ -377,7 +393,7 @@ class Decoder {
         if (r == Wxcf::Result::EndOfFile)
             return result_ = head_ && bank_ && tracks_ == 0xffff && detail::Head(p_) &&
                                      detail::Links(p_) && (!needs_samples_ || samples_head_) &&
-                                     samples_read_ == p_.sample_count
+                                     samples_read_ == p_.sample_count && p_.bank_map.Valid()
                                  ? Result::Done
                                  : Result::Invalid;
         if (r != Wxcf::Result::Ok)
@@ -420,6 +436,19 @@ class Decoder {
                 return Fail(Result::Invalid);
             samples_head_ = true;
             p_.sample_edits_present = true;
+        } else if (h.chunk_id >= 0x400 && h.chunk_id < 0x400 + Protocol::BANK_MAP_CAPACITY) {
+            auto& entry = p_.bank_map.entries[h.chunk_id - 0x400];
+            if (entry.name[0] || !major || h.payload_len != 26)
+                return Fail(Result::Invalid);
+            if (!Read(b, 26))
+                return result_;
+            const auto number = detail::ReadU16LE(b);
+            if (number >= 16384 || p_.bank_map.Find(number) || !b[2] ||
+                !std::memchr(b + 2, 0, sizeof(entry.name)) ||
+                !BankFile::ValidName(reinterpret_cast<const char*>(b + 2)))
+                return Fail(Result::Invalid);
+            entry.number = number;
+            std::memcpy(entry.name, b + 2, sizeof(entry.name));
         } else if (h.chunk_id >= 0x1000 && h.chunk_id < 0x1000 + kMaxProjectSamples) {
             // Ordered, contiguous records make completeness and duplicate detection
             // independent of a large MCU-side bitmap. Paths remain the identity.

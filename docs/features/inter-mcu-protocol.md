@@ -124,6 +124,8 @@ sequence(u16 LE) | payload[0..2048] | crc16(u16 LE) | end(0x5A)
 | MSG_SAMPLE_SEAM_STATUS | 0x8C | D→E | `SampleSeamStatus` | applied frame, moved/error, separate native-channel raw and effective seam jumps |
 | MSG_BANK_OP | 0x82 | E→D | `BankOpMessage` | named create/open/save-copy, store/clear-copy, confirmed Track recall and explicit sample preload |
 | MSG_MIDI_PROGRAM | 0x84 | E→D | `MidiProgramMessage` | raw channel/program; Daisy resolves enabled matching Tracks against the active Bank |
+| MSG_BANK_MAP_OP | 0x97 | E→D | `BankMapOpMessage` | Project-wide Bank mapping read/assign/clear |
+| MSG_BANK_MAP_STATUS | 0x98 | D→E | `BankMapStatusMessage` | correlated mapping snapshot and retained result |
 | MSG_BANK_SLOT_OP | 0x85 | E→D | `BankSlotOpMessage` | copy/move an explicit source slot into a destination in a new named Bank |
 | MSG_BANK_STATUS | 0x83 | D→E | `BankStatusMessage` | revisioned stable slot, storage availability and retained completion |
 | MSG_ALLOC_OP | 0x86 | E→D | `AllocationOpMessage` (16 B) | revision-checked GET/SET/APPLY/REVERT for Instrument default or Track override |
@@ -671,6 +673,28 @@ requires it for an occupied destination. Both publish a new Bank copy, retaining
 the source file and leaving Tracks/Pool untouched. Status identifies the
 **destination** slot and retains the operation/request pair. Existing Bank
 busy, revision, name, free-space and publication rules apply.
+
+### Project Bank mapping
+
+`BankMapOpMessage` (12 bytes) carries request ID, expected Bank revision, raw
+14-bit Bank number, GET/ASSIGN/CLEAR operation and a zero reserved byte.
+ASSIGN uses the backend's current saved Bank identity, so the revision check
+prevents assigning a file that changed after the UI read. CLEAR removes only
+that number. Neither performs card I/O or recalls a Track.
+
+`BankMapStatusMessage` (68 bytes) echoes request ID/number and contains revision,
+retained completed ID/op/error, busy/loaded flags, mapping count, reserved zero,
+mapped name and current Bank name. The table supports 128 entries. Full-table
+assignment reports BANK_NO_SPACE; missing active Bank reports BANK_NO_BANK.
+Edits reject stale revisions and competing jobs. GET is read-only; mutations
+are never automatically resent after reconnect. Successful edits advance the
+Bank revision, invalidating outstanding Bank mutation drafts too.
+
+CC0/32 use the existing MIDI CC message. They stage one Project-wide Bank
+address; Program Change resolves the map and atomically publishes the new Bank
+with the Track recall. See [Bank Select ownership and failure semantics](bank-persistence.md#project-wide-midi-bank-select).
+Both images need this additive extension; existing packet layouts and protocol
+version remain unchanged. Old peers cannot provide mapping status.
 
 ### MIDI Program Change
 

@@ -649,3 +649,12 @@ the hold. Scoped Pattern identities reject stale edits. A callback-owned evictio
 notice crosses the frontend mailbox and is displayed in the header context for
 three seconds, then the normal page context returns. UI-task servicing owns all
 LVGL changes; transport callbacks only publish values.
+
+### Bank Manager MIDI mapping tab
+
+Bank Manager provides **Slots** and **MIDI banks** header tabs. The mapping tab
+edits Project-wide number-to-file assignments using MSB/LSB controls, Assign
+and shifted Clear. It polls one correlated immutable mapping snapshot; stale
+readback disables writes and reconnection never replays an edit. Unchanged
+polls do not repaint. See [Bank persistence](features/bank-persistence.md#project-wide-midi-bank-select)
+for ownership, physical-key navigation and saved Project semantics.

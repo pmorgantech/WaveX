@@ -1184,3 +1184,20 @@ TEST_F(MessageDispatchTest, CorrelatedLoadReachesEngineForBusyRefusalInsteadOfSi
     ASSERT_EQ(GetDispatchRecord().sample_load_request_ids.size(), 1u);
     EXPECT_EQ(GetDispatchRecord().sample_load_request_ids.back(), 42u);
 }
+
+TEST_F(MessageDispatchTest, BankMapRequestsValidateBeforeForegroundAdmission) {
+    BankMapOpMessage request;
+    request.request_id = 1;
+    request.number = 16383;
+    auto* bytes = reinterpret_cast<const uint8_t*>(&request);
+    for (size_t n = 0; n < sizeof(request); ++n)
+        ProcessInterMcuMessage(MSG_BANK_MAP_OP, 1, bytes, n);
+    EXPECT_TRUE(GetDispatchRecord().bank_map_ops.empty());
+    request.number = 16384;
+    Dispatch(MSG_BANK_MAP_OP, request);
+    EXPECT_TRUE(GetDispatchRecord().bank_map_ops.empty());
+    request.number = 16383;
+    Dispatch(MSG_BANK_MAP_OP, request);
+    ASSERT_EQ(GetDispatchRecord().bank_map_ops.size(), 1u);
+    EXPECT_EQ(GetDispatchRecord().bank_map_ops[0].number, 16383);
+}

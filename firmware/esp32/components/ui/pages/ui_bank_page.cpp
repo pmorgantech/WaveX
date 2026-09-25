@@ -108,6 +108,8 @@ void UIBankPage::onEnter(lv_obj_t* parent) {
         sizeof(message_),
         "Shift: Open / New / Save copy / Clear copy / Slot tools. Store copy saves the Track "
         "in a new named Bank. Preload pins Bank samples until unloaded.");
+    static const char* tabs[] = {"Slots", "MIDI banks"};
+    UINavigator::instance().headerTabs().set(tabs, 2, maps_ ? 1u : 0u, headerTab, this);
     alive_ = inter_mcu_backend_link_alive();
     read();
     timer_ = lv_timer_create(tick, 100, this);
@@ -129,12 +131,23 @@ void UIBankPage::onExit() {
     confirm_ = 0;
 }
 bool UIBankPage::ready() const {
+    if (maps_)
+        return alive_ && valid_ && static_cast<uint32_t>(lv_tick_get() - received_at_) < 1500 &&
+               !map_status_.busy && !pending_id_;
     return alive_ && valid_ && static_cast<uint32_t>(lv_tick_get() - received_at_) < 1500 &&
            !status_.busy && !status_.blocked && !pending_id_;
 }
 void UIBankPage::read() {
     if (!alive_)
         return;
+    if (maps_) {
+        BankMapOpMessage request;
+        request.request_id = read_id_ = nextId();
+        request.number = number_;
+        requested_at_ = lv_tick_get();
+        inter_mcu_send_bank_map_op(request);
+        return;
+    }
     BankOpMessage request;
     request.request_id = read_id_ = nextId();
     request.slot = slot_;
@@ -159,6 +172,10 @@ void UIBankPage::service() {
         if (alive)
             read();
         UINavigator::instance().refreshSoftkeys();
+    }
+    if (maps_) {
+        mapService();
+        return;
     }
     BankStatusMessage received;
     if (alive_ && inter_mcu_get_bank_status(&received) && received.request_id == read_id_ &&
@@ -226,6 +243,26 @@ void UIBankPage::service() {
 }
 void UIBankPage::render() {
     char text[160];
+    if (maps_) {
+        std::snprintf(text,
+                      sizeof(text),
+                      "Project Bank %u   MSB %u / LSB %u   %u / 128 assigned",
+                      number_,
+                      number_ >> 7,
+                      number_ & 127,
+                      valid_ ? map_status_.count : 0);
+        label(last_, text);
+        std::snprintf(
+            text,
+            sizeof(text),
+            "Mapped: %s    Current: %s",
+            valid_ ? (map_status_.name[0] ? map_status_.name : "unassigned") : "reading...",
+            valid_ && map_status_.loaded ? map_status_.current : "none");
+        label(field_, text);
+        lv_obj_add_state(field_, LV_STATE_DISABLED);
+        label(hint_, !alive_ ? "Audio engine disconnected" : message_);
+        return;
+    }
     std::snprintf(
         text,
         sizeof(text),
@@ -353,7 +390,7 @@ void UIBankPage::tick(lv_timer_t* timer) {
 }
 void UIBankPage::fieldEvent(lv_event_t* event) {
     auto* self = static_cast<UIBankPage*>(lv_event_get_user_data(event));
-    if (self->ready() && !self->confirm_)
+    if (!self->maps_ && self->ready() && !self->confirm_)
         self->openNameSheet();
 }
 void UIBankPage::browseFiles() {
@@ -442,6 +479,11 @@ void UIBankPage::onTrackChanged() {
 void UIBankPage::onInput(const InputEvent& event) {
     if (sheet_.open())
         return;
+    if (maps_) {
+        if (event.steps())
+            mapMove(event.steps());
+        return;
+    }
     if (event.steps())
         move(event.steps() > 0 ? 1 : -1);
     else if (event.type == InputType::EncoderClick)
@@ -458,6 +500,18 @@ std::array<Softkey, NUM_SOFTKEYS> UIBankPage::getSoftkeys() {
     if (confirm_) {
         keys[0] = {"Cancel", [this] { cancel(); }};
         keys[1] = {"Confirm", [this] { send(confirm_); }, ready(), "Waiting for the audio engine"};
+        return keys;
+    }
+    if (maps_) {
+        keys[0] = {"Back", [this] { mapMode(false); }};
+        keys[1] = {"MSB -", [this] { mapMove(-128); }, ready(), "Reading Project mapping"};
+        keys[2] = {"MSB +", [this] { mapMove(128); }, ready(), "Reading Project mapping"};
+        keys[3] = {"LSB -", [this] { mapMove(-1); }, ready(), "Reading Project mapping"};
+        keys[4] = {"LSB +", [this] { mapMove(1); }, ready(), "Reading Project mapping"};
+        keys[5] = {"Assign",
+                   [this] { mapSend(BANK_MAP_ASSIGN); },
+                   ready() && map_status_.loaded,
+                   "Open a Bank and wait for fresh status"};
         return keys;
     }
     if (slot_tools_) {
@@ -496,6 +550,19 @@ std::array<Softkey, NUM_SOFTKEYS> UIBankPage::getSoftkeys() {
     return keys;
 }
 std::array<Softkey, NUM_SOFTKEYS> UIBankPage::getShiftedSoftkeys() {
+    if (maps_) {
+        auto keys = getSoftkeys();
+        keys[5] = {"Clear",
+                   [this] { mapSend(BANK_MAP_CLEAR); },
+                   ready() && map_status_.name[0],
+                   "Select an assigned number"};
+        return keys;
+    }
+    if (slot_tools_ && !confirm_ && !sheet_.open()) {
+        auto keys = getSoftkeys();
+        keys[1] = {"MIDI banks", [this] { mapMode(true); }, ready()};
+        return keys;
+    }
     if (sheet_.open() || confirm_ || slot_tools_)
         return getSoftkeys();
     std::array<Softkey, NUM_SOFTKEYS> keys{};
@@ -517,18 +584,27 @@ std::array<Softkey, NUM_SOFTKEYS> UIBankPage::getShiftedSoftkeys() {
 size_t UIBankPage::consoleState(char* out, size_t cap, size_t len) {
     using namespace WaveX::Debug;
     len = AppendKvInt(out, cap, len, "bankready", ready());
-    len = AppendKvInt(out, cap, len, "bankbusy", status_.busy);
+    len = AppendKvInt(out, cap, len, "bankmap", maps_);
+    len = AppendKvInt(out, cap, len, "banknumber", number_);
+    len = AppendKvText(out, cap, len, "bankmapped", maps_ && valid_ ? map_status_.name : "");
+    len = AppendKvInt(out, cap, len, "bankbusy", maps_ ? map_status_.busy : status_.busy);
     len = AppendKvInt(out, cap, len, "bankpending", pending_id_ != 0);
-    len = AppendKvInt(out, cap, len, "bankerror", status_.error);
+    len = AppendKvInt(out, cap, len, "bankerror", maps_ ? map_status_.error : status_.error);
     len = AppendKvInt(out, cap, len, "bankconfirm", confirm_);
     len = AppendKvInt(out, cap, len, "bankslot", slot_ + 1);
     len = AppendKvInt(out, cap, len, "banktools", slot_tools_);
     len = AppendKvInt(out, cap, len, "banksource", source_slot_ + 1);
     len = AppendKvInt(out, cap, len, "bankoccupied", valid_ && status_.occupied);
-    return AppendKvText(out, cap, len, "bankname", valid_ ? status_.name : "");
+    return AppendKvText(
+        out, cap, len, "bankname", valid_ ? (maps_ ? map_status_.current : status_.name) : "");
 }
 bool UIBankPage::consoleCommand(const char* args, char* reply, size_t cap) {
-    if (!args || std::strncmp(args, "NAME ", 5) || !root_ || !ready() || confirm_)
+    if (args && std::strcmp(args, "MAP") == 0 && ready() && !confirm_ && !sheet_.open()) {
+        mapMode(!maps_);
+        std::snprintf(reply, cap, "ok");
+        return true;
+    }
+    if (maps_ || !args || std::strncmp(args, "NAME ", 5) || !root_ || !ready() || confirm_)
         return false;
     if (sheet_.open())
         lv_textarea_set_text(sheet_.input, args + 5);
@@ -538,6 +614,100 @@ bool UIBankPage::consoleCommand(const char* args, char* reply, size_t cap) {
     }
     std::snprintf(reply, cap, "ok");
     return true;
+}
+void UIBankPage::headerTab(void* user, uint32_t index) {
+    auto& page = *static_cast<UIBankPage*>(user);
+    page.mapMode(index != 0);
+    UINavigator::instance().headerTabs().setActive(page.maps_ ? 1u : 0u);
+}
+void UIBankPage::mapMode(bool enabled) {
+    if (pending_id_ || confirm_ || sheet_.open() || maps_ == enabled)
+        return;
+    maps_ = enabled;
+    slot_tools_ = false;
+    source_slot_ = -1;
+    valid_ = false;
+    std::snprintf(
+        message_,
+        sizeof(message_),
+        "%s",
+        enabled ? "Assign the current Bank to this Project number. Shift: Clear. Save the Project "
+                  "to keep assignments. CC0/32 selects; Program Change recalls."
+                : "Choose a slot to recall or store. Shift opens Bank file and slot tools.");
+    UINavigator::instance().setShift(false);
+    UINavigator::instance().headerTabs().setActive(maps_ ? 1u : 0u);
+    read();
+    render();
+    UINavigator::instance().refreshSoftkeys();
+}
+void UIBankPage::mapMove(int delta) {
+    if (!ready())
+        return;
+    number_ = static_cast<uint16_t>((number_ + delta % 16384 + 16384) % 16384);
+    valid_ = false;
+    read();
+    render();
+    UINavigator::instance().refreshSoftkeys();
+}
+void UIBankPage::mapSend(uint8_t op) {
+    if (!ready())
+        return;
+    BankMapOpMessage request;
+    request.request_id = nextId();
+    request.revision = map_status_.revision;
+    request.number = number_;
+    request.op = op;
+    if (inter_mcu_send_bank_map_op(request) != ESP_OK)
+        std::snprintf(message_, sizeof(message_), "Link busy. Try again.");
+    else {
+        pending_id_ = read_id_ = request.request_id;
+        map_pending_op_ = op;
+        pending_at_ = requested_at_ = lv_tick_get();
+        std::snprintf(message_, sizeof(message_), "Updating Project assignment...");
+    }
+    render();
+    UINavigator::instance().refreshSoftkeys();
+}
+void UIBankPage::mapService() {
+    BankMapStatusMessage received;
+    bool refresh = false;
+    if (alive_ && inter_mcu_get_bank_map_status(&received) && IsValidBankMapStatus(received) &&
+        received.request_id == read_id_ && received.request_id != seen_read_id_ &&
+        received.number == number_) {
+        seen_read_id_ = received.request_id;
+        received_at_ = lv_tick_get();
+        refresh = !valid_ || std::memcmp(&map_status_, &received, sizeof(received));
+        valid_ = true;
+        map_status_ = received;
+        if (pending_id_ && received.completed_request_id == pending_id_ &&
+            received.completed_op == map_pending_op_) {
+            pending_id_ = 0;
+            refresh = true;
+            std::snprintf(message_,
+                          sizeof(message_),
+                          "%s",
+                          received.error == BANK_OK ? "Assignment updated. Save Project to keep it."
+                          : received.error == BANK_NO_SPACE
+                              ? "All 128 assignments are used. Clear one first."
+                              : errorText(received.error));
+        }
+    }
+    if (valid_ && static_cast<uint32_t>(lv_tick_get() - received_at_) >= 1500) {
+        valid_ = false;
+        refresh = true;
+    }
+    if (pending_id_ && valid_ && !map_status_.busy &&
+        static_cast<uint32_t>(lv_tick_get() - pending_at_) > 10000) {
+        pending_id_ = 0;
+        refresh = true;
+        std::snprintf(
+            message_, sizeof(message_), "Assignment unconfirmed. Review before retrying.");
+    }
+    if (alive_ && static_cast<uint32_t>(lv_tick_get() - requested_at_) >= 300)
+        read();
+    if (refresh)
+        UINavigator::instance().refreshSoftkeys();
+    render();
 }
 std::shared_ptr<UIPage> createBankPage() {
     return std::make_shared<UIBankPage>();

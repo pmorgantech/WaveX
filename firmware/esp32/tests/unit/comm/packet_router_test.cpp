@@ -1011,3 +1011,19 @@ TEST_F(PacketRouterTest, CorrelatedSampleLoadAcceptsOnlyExactValidReplies) {
     router_->route_packet(frame.data(), frame.size());
     EXPECT_EQ(GetInterMcuCapture().sample_load_reply_calls, 2);
 }
+
+TEST_F(PacketRouterTest, BankMapStatusRejectsTruncationAndInvalidNumbers) {
+    BankMapStatusMessage status;
+    status.request_id = 77;
+    auto* bytes = reinterpret_cast<uint8_t*>(&status);
+    for (size_t n = 0; n < sizeof(status); ++n)
+        router_->route_uart_message(MSG_BANK_MAP_STATUS, bytes, n, 0, 1);
+    EXPECT_EQ(GetInterMcuCapture().bank_map_status_calls, 0);
+    status.number = 16384;
+    router_->route_uart_message(MSG_BANK_MAP_STATUS, bytes, sizeof(status), 0, 1);
+    EXPECT_EQ(GetInterMcuCapture().bank_map_status_calls, 0);
+    status.number = 16383;
+    router_->route_uart_message(MSG_BANK_MAP_STATUS, bytes, sizeof(status), 0, 1);
+    EXPECT_EQ(GetInterMcuCapture().bank_map_status_calls, 1);
+    EXPECT_EQ(GetInterMcuCapture().bank_map_status.number, 16383);
+}

@@ -162,6 +162,13 @@ void PacketRouter::route_by_message_type(uint8_t msg_type,
                 inter_mcu_store_seq_slot_status(message);
             break;
         }
+        case WaveX::Protocol::MSG_BANK_MAP_STATUS: {
+            WaveX::Protocol::BankMapStatusMessage message;
+            if (payload_len == sizeof(message) &&
+                CopyMessage(payload, payload_len, message, "BANK_MAP_STATUS") &&
+                WaveX::Protocol::IsValidBankMapStatus(message))
+                inter_mcu_store_bank_map_status(message);
+        } break;
         case WaveX::Protocol::MSG_BANK_STATUS: {
             WaveX::Protocol::BankStatusMessage message;
             if (payload_len == sizeof(message) &&

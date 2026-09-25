@@ -89,6 +89,36 @@ Result Decode(Memory& m, Sequencer::Project& p) {
     ProjectFile::Decoder decoder(m.Io(), p);
     return AdvanceAll(decoder, m);
 }
+TEST(ProjectFile, BankMapFullRangeCapacityLegacyAndMalformedRecords) {
+    auto p = Example();
+    for (unsigned i = 0; i < Protocol::BANK_MAP_CAPACITY; ++i)
+        ASSERT_TRUE(p->bank_map.Set(i * 129, "Mapped Bank"));
+    EXPECT_FALSE(p->bank_map.Set(1, "Overflow"));
+    auto m = Encode(*p);
+    auto restored = Example();
+    ASSERT_EQ(Decode(m, *restored), Result::Done);
+    EXPECT_EQ(restored->bank_map.Count(), 128);
+    EXPECT_STREQ(restored->bank_map.Find(16383), "Mapped Bank");
+    EXPECT_FALSE(restored->bank_map.Set(16384, "Invalid"));
+    EXPECT_TRUE(restored->bank_map.Set(16383, ""));
+    EXPECT_EQ(restored->bank_map.Count(), 127);
+    EXPECT_TRUE(restored->bank_map.Set(1, "Replacement"));
+    // Final map chunk duplicated: reject duplicate slot before publishing.
+    const std::vector<uint8_t> last(m.bytes.end() - 34, m.bytes.end());
+    m.bytes.insert(m.bytes.end(), last.begin(), last.end());
+    EXPECT_EQ(Decode(m, *restored), Result::Invalid);
+    // Optional map chunks absent in pre-map Projects; clear reused scratch.
+    p->bank_map = {};
+    m = Encode(*p);
+    ASSERT_EQ(Decode(m, *restored), Result::Done);
+    EXPECT_EQ(restored->bank_map.Count(), 0);
+    p->bank_map.Set(0, "One");
+    p->bank_map.Set(1, "Two");
+    p->bank_map.entries[1].number = 0;
+    Memory invalid;
+    ProjectFile::Encoder encoder(invalid.Io(), *p);
+    EXPECT_EQ(encoder.Advance(), Result::Invalid);
+}
 TEST(ProjectFile, AllocationOverrideSurvivesAndLegacyDefaultsToInstrument) {
     auto p = Example();
     p->tracks[15].allocation = {{Allocation::PlayMode::Mono, 4, Allocation::StealFrom::OwnOnly},

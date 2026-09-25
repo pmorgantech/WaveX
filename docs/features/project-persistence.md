@@ -22,7 +22,8 @@ open in [HV-007](../hardware-validation.md#hv-007--project-save-load-and-recover
 
 A Project owns up to 128 named Patterns, 16 Songs, one Performance (16 Track
 settings and mixer strips), the default tempo and transport input settings,
-and references to the saved Instruments and current Bank. A Song contains up
+and references to the saved Instruments and current Bank, plus up to 128
+[Project-wide MIDI Bank assignments](bank-persistence.md#project-wide-midi-bank-select). A Song contains up
 to 128 ordered Pattern references with nonzero repeat counts and its own
 tempo. Pattern steps retain all 64 positions, including positions hidden by a
 shorter pattern length, and all four parameter locks.
@@ -54,8 +55,10 @@ lanes and future settings require their own versioned chunks when implemented.
 ## File transaction
 
 [project_file.hpp](../../firmware/shared/wxcf/project_file.hpp) defines the
-schema: WXCF Project file type 6, version 1.1, with HEAD, Bank-reference,
-per-Track, per-Pattern, per-Song and per-sample edit chunks. Version 1.0 files
+schema: WXCF Project file type 6, version 1.5, with HEAD, Bank-reference,
+per-Track, per-Pattern, per-Song, per-sample edit and optional MIDI Bank mapping
+chunks. Pre-1.5 files load with an empty mapping. Each mapping record contains
+a 14-bit number and saved Bank name; duplicate addresses or records are invalid. Version 1.0 files
 remain readable with no saved sample edits. Float bit patterns and integer
 records use explicit little-endian encoders. No native C++ structure layout
 is an on-disk contract.
@@ -63,13 +66,13 @@ is an on-disk contract.
 Encoder and decoder expose Advance(), returning More, Done, Invalid or
 IoError. Each advance transfers at most 280 bytes; a pattern step or song
 entry is processed independently so the foreground storage job can yield.
-Unknown chunks are skipped in bounded slices. Files are capped at 4 MiB.
+Unknown chunks are skipped in bounded slices. Files are capped at 8 MiB.
 Required metadata and all 16 Track records must be present, chunks cannot
 repeat, booleans and finite numeric ranges are checked, and Song references
 must name populated Pattern slots before the decoder returns Done.
 
 The caller must own a private transaction workspace. The complete Project
-occupies roughly 5.3 MiB: never construct it on either MCU's stack or make it
+is a multi-megabyte foreground document: never construct it on either MCU's stack or make it
 callback-visible. The device reserves retained and candidate documents through the sample
 allocator; they count against available sample memory. The retained document
 keeps inactive Pattern and Song slots between transactions. Candidate storage
@@ -132,7 +135,8 @@ available. Streaming audition stops to give the file job the card. A failed
 Load leaves the previous session intact with playback stopped.
 
 Save captures the callback-owned Pattern and transport settings, accepted
-mixer targets, all foreground Track settings and the selected Bank file path.
+mixer targets, all foreground Track settings, the selected Bank file path and
+the Bank number-to-file map. The transient MIDI Bank Select latch is not saved.
 It exports quiet WXI copies
 into a newly owned `wavex/projects/<name>/` directory and snapshots edits for
 every Track-referenced sample. WAV audio stays at its existing card path;

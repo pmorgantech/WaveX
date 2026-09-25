@@ -50,6 +50,7 @@ struct DispatchRecord {
     bool project_busy = false;
     bool bank_busy = false;
     std::vector<WaveX::Protocol::BankOpMessage> bank_ops;
+    std::vector<WaveX::Protocol::BankMapOpMessage> bank_map_ops;
     std::vector<WaveX::Protocol::BankSlotOpMessage> bank_slot_ops;
     std::vector<WaveX::Protocol::MidiProgramMessage> midi_programs;
     std::vector<WaveX::Protocol::SeqSlotEditMessage> seq_slot_edits;
@@ -123,7 +124,7 @@ struct DispatchRecord {
                seq_notes_requests.size() + seq_slot_edits.size() + seq_slot_pages.size() +
                seq_slot_ops.size() + playhead_requests.size() + seq_song_ops.size() +
                sample_seams.size() + sample_file_ops.size() + project_ops.size() + bank_ops.size() +
-               midi_programs.size() + seq_file_ops.size() + card_ops.size() +
+               bank_map_ops.size() + midi_programs.size() + seq_file_ops.size() + card_ops.size() +
                seq_pattern_ops.size() + seq_pattern_requests.size() + midi_clock_events.size() +
                midi_ccs.size() + instrument_ops.size() + browse_requests.size() +
                play_requests.size() + stop_requests.size() + play_index_requests.size() +

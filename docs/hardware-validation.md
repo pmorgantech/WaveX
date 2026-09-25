@@ -43,6 +43,7 @@ this document owns the runnable checks and their validation status.
 - [HV-031 — Arpeggiator](#hv-031--arpeggiator)
 - [HV-032 — Global LFO, held locks and diagnostics](#hv-032--global-lfo-held-locks-and-diagnostics)
 - [HV-033 — Instrument tags and filtering](#hv-033--instrument-tags-and-filtering)
+- [HV-037 — Project-wide MIDI Bank Select](#hv-037--project-wide-midi-bank-select)
 - [Recording a validation session](#recording-a-validation-session)
 - [Related](#related)
 
@@ -117,6 +118,7 @@ Use Passed or Failed after recording the corresponding evidence.
 | HV-031 | Instrument arpeggiator | Partial | Host timing and edit/generated-voice HIL pass; physical timing, persistence and soak remain open |
 | HV-032 | Global LFO, held locks and diagnostic counts | Partial | Four console-driven board tests pass; physical controls, listening and extended checks remain open |
 | HV-033 | Instrument tags and filtering | Pending | Matched protocol-9 images; reliable card required for save/reboot |
+| HV-037 | Project-wide MIDI Bank Select | Pending | Host tests; physical MIDI, panel, recovery and loaded timing unrun |
 | HV-035 | USB MIDI host and port mode | Partial | Startup/readback verified; user reports adapter working; recovery, persistence and timing acceptance remain open |
 | HV-036 | Instrument save with samples | Partial | Console-driven save/copy/reload HIL passes; card-move, failure recovery and loaded timing remain open |
 
@@ -3301,6 +3303,56 @@ separate from the matched-image passes. The complete HV-034 burst/fault-injectio
 procedure above and physical/full-load checks remain open.
 
 **Blocker:** remaining physical/fault-injection cases have not run.
+
+## HV-037 — Project-wide MIDI Bank Select
+
+**Status:** Pending. No physical acceptance claimed for this change.
+**Roadmap/design:** [Phase 5](roadmap.md#phase-5--performance-and-polish),
+[Bank Select](features/bank-persistence.md#project-wide-midi-bank-select).
+
+**Setup:** Matched frontend/backend images containing Bank mapping support,
+reliable backed-up card, two Banks with audibly distinct populated slots,
+MIDI controller or sender capable of raw CC0/CC32/Program Change, listening
+output and callback/underrun diagnostics. Record source revision, build profile,
+both image hashes, controller/port and logs. Use disposable fixtures for missing
+file/media interruption checks. Do not remove the user's only copy of a Bank.
+
+- [ ] **Panel and assignments:** Open Bank A, select MIDI banks, assign MSB/LSB
+  0/0; open Bank B and assign 127/127. Check both header tabs, encoder and physical
+  softkey route (Shift Slot tools, then Shift MIDI banks), bounds/wrap, long
+  filenames, Assign and shifted Clear. Each number retains exactly its chosen
+  file; no sound or file changes occur while editing. Confirm idle polling
+  causes no recurring redraw and disconnect disables mutation controls.
+- [ ] **Physical MIDI:** Route two Tracks to one input, another to a different
+  channel, one to Omni and disable Program Change on one matching Track. Send
+  CC0 and CC32 in both orders, separately, then PC0 and PC127 using DIN and USB.
+  CC alone must leave the Bank/sounds unchanged; accepted PC must install one
+  Project-wide Bank and replace only matching enabled Tracks. Verify current-
+  Bank PC before any CC, and reset to that behavior after manual Open/New/copy.
+  Selection from a second accepted channel must use the same Project-wide
+  latch. An unmatched or disabled-only channel must not alter the latch.
+- [ ] **Save/New/Load/reboot:** Save assignments, create a new Project (empty
+  map), load the saved Project and reboot/reload. Numbers and active Bank must
+  return without loading every mapped file's samples. Unsaved map edits must not
+  leak to another Project. Older Projects must open with empty mappings.
+- [ ] **Refusal and recovery:** Test unmapped number, missing Bank, empty slot,
+  missing sample, full 128-entry table, memory pressure and interrupted recall.
+  Previous active Bank, Track sounds and Pool must survive failure. Full-table
+  replacement and clear must still work. Failed Project load must retain the
+  previous map. Restore media and explicitly retry; no deferred MIDI recall or
+  automatic map mutation may execute after reconnect or a busy storage job.
+- [ ] **Loaded timing/listening:** Repeat mapped changes during resident
+  sequencing and sustained notes while recording foreground job timing, DWT
+  callback maximum and underruns. Note-offs/clock must continue; non-target
+  Tracks must remain audible, and successful recalls must leave independent
+  editable copies. Record actual recall latency; preload does not promise
+  instant switching. This check does not close callback capacity or Phase 2.
+
+**2026-09-25 software evidence:** Shared map protocol/Project codec, backend
+transaction and LVGL widget tests cover bounds, persistence, rollback, stale
+revision, reconnect without replay and unchanged idle polling. Physical ports,
+listening, power loss and full-load timing remain unrun. The existing
+85.3713%/86.5040% capacity findings and all Phase 2 gates remain open.
 
 ## Recording a validation session
 

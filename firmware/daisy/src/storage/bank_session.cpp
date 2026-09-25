@@ -44,6 +44,8 @@ bool BankSession::ProjectBankName(const char* path, char (&name)[24]) {
 }
 void BankSession::RestoreProject(const char* name, const BankFile::Index& index) {
     index_ = index;
+    selected_bank_ = 0;
+    bank_selected_ = false;
     status_.loaded = name[0] != 0;
     Protocol::detail::CopyWireString(status_.name, sizeof(status_.name), name);
     if (++status_.revision == 0)
@@ -86,6 +88,56 @@ bool BankSession::RequestSlotOperation(const BankSlotOpMessage& message, bool ex
     std::memcpy(request.name, message.name, sizeof(request.name));
     return BeginRequest(request, external_busy, 0, message.source_slot);
 }
+void BankSession::MapRequest(const BankMapOpMessage& request, bool external_busy) {
+    if (!IsValidBankMapOp(request))
+        return;
+    if (request.op != BANK_MAP_GET && !(map_status_.completed_request_id == request.request_id &&
+                                        map_status_.completed_op == request.op)) {
+        uint8_t error = BANK_OK;
+        if (Busy() || external_busy)
+            error = BANK_BUSY;
+        else if (request.revision != status_.revision)
+            error = BANK_STALE;
+        else if (request.op == BANK_MAP_ASSIGN && !status_.loaded)
+            error = BANK_NO_BANK;
+        else if (!map_.Set(request.number, request.op == BANK_MAP_ASSIGN ? status_.name : ""))
+            error = BANK_NO_SPACE;
+        else {
+            if (++status_.revision == 0)
+                ++status_.revision;
+            reply_ = true;
+        }
+        map_status_.completed_request_id = request.request_id;
+        map_status_.completed_op = request.op;
+        map_status_.error = error;
+    }
+    map_status_.request_id = request.request_id;
+    map_status_.revision = status_.revision;
+    map_status_.number = request.number;
+    map_status_.busy = Busy() || external_busy;
+    map_status_.loaded = status_.loaded;
+    map_status_.count = map_.Count();
+    const auto* mapped = map_.Find(request.number);
+    Protocol::detail::CopyWireString(
+        map_status_.name, sizeof(map_status_.name), mapped ? mapped : "");
+    Protocol::detail::CopyWireString(
+        map_status_.current, sizeof(map_status_.current), status_.name);
+    map_reply_ = true;
+}
+void BankSession::SelectBank(const MidiCcMessage& message, bool external_busy) {
+    if (!IsValidMidiCc(message) || (message.cc != 0 && message.cc != 32) || Busy() || external_busy)
+        return;
+    uint8_t tracks[kNumTracks];
+    const auto count = SfzLoader::TracksForMidiChannel(message.channel, tracks, kNumTracks);
+    for (uint8_t i = 0; i < count; ++i) {
+        if (!SfzLoader::TrackProgramChange(tracks[i]))
+            continue;
+        selected_bank_ = message.cc == 0 ? (selected_bank_ & 127) | (uint16_t(message.value) << 7)
+                                         : (selected_bank_ & 0x3f80) | message.value;
+        bank_selected_ = true;
+        return;
+    }
+}
 bool BankSession::ProgramChange(const MidiProgramMessage& message, bool external_busy) {
     if (!IsValidMidiProgram(message) || Busy() || external_busy)
         return false;  // never defer an event across storage/routing changes
@@ -111,6 +163,17 @@ bool BankSession::ProgramChange(const MidiProgramMessage& message, bool external
     request.op = BANK_PROGRAM_RECALL;
     request.slot = message.program;
     request.track = source;
+    if (bank_selected_) {
+        const auto* mapped = map_.Find(selected_bank_);
+        if (!mapped) {
+            status_.request_id = status_.completed_request_id = request.request_id;
+            status_.completed_op = BANK_PROGRAM_RECALL;
+            status_.error = BANK_NOT_FOUND;
+            reply_ = true;
+            return false;
+        }
+        Protocol::detail::CopyWireString(request.name, sizeof(request.name), mapped);
+    }
     return BeginRequest(request, false, targets);
 }
 bool BankSession::BeginRequest(const BankOpMessage& request,
@@ -138,9 +201,11 @@ bool BankSession::BeginRequest(const BankOpMessage& request,
         return reject(BANK_STALE);
     if (!IsRecall(request.op) && request.op != BANK_PRELOAD && !BankFile::ValidName(request.name))
         return reject(BANK_BAD_NAME);
-    if (request.op >= BANK_SAVE_COPY && !status_.loaded)
+    const bool mapped_recall = request.op == BANK_PROGRAM_RECALL && request.name[0];
+    if (request.op >= BANK_SAVE_COPY && !status_.loaded && !mapped_recall)
         return reject(BANK_NO_BANK);
-    if ((IsRecall(request.op) || request.op == BANK_CLEAR_COPY) && !status_.occupied)
+    if ((IsRecall(request.op) || request.op == BANK_CLEAR_COPY) && !status_.occupied &&
+        !mapped_recall)
         return reject(BANK_EMPTY_SLOT);
     if (IsSlotTransfer(request.op)) {
         if (source_slot == request.slot)
@@ -252,7 +317,11 @@ void BankSession::Pump() {
                     phase_ = Phase::PreloadNext;
                     break;
                 }
-                if (!file_.ReadInstrument(status_.name, request_.slot, candidate_->document)) {
+                if (!file_.ReadInstrument(request_.op == BANK_PROGRAM_RECALL && request_.name[0]
+                                              ? request_.name
+                                              : status_.name,
+                                          request_.slot,
+                                          candidate_->document)) {
                     Finish(FileError());
                     break;
                 }
@@ -312,6 +381,8 @@ void BankSession::Pump() {
                 }
                 phase_ = Phase::Index;
             } else if (file_.Status() == R::Indexed) {
+                selected_bank_ = 0;
+                bank_selected_ = false;
                 index_ = file_.Index();
                 status_.loaded = 1;
                 Protocol::detail::CopyWireString(status_.name, sizeof(status_.name), request_.name);
@@ -331,6 +402,8 @@ void BankSession::Pump() {
                 Finish(FileError());
                 break;
             }
+            selected_bank_ = 0;
+            bank_selected_ = false;
             index_ = file_.Index();
             status_.loaded = 1;
             Protocol::detail::CopyWireString(status_.name, sizeof(status_.name), request_.name);
@@ -402,6 +475,13 @@ void BankSession::Pump() {
                 break;
             }
             stage_->Commit();
+            if (request_.op == BANK_PROGRAM_RECALL && request_.name[0]) {
+                index_ = file_.Index();
+                status_.loaded = 1;
+                Protocol::detail::CopyWireString(status_.name, sizeof(status_.name), request_.name);
+                if (++status_.revision == 0)
+                    ++status_.revision;
+            }
             if (boundary_.publish)
                 boundary_.publish();
             Finish(BANK_OK);

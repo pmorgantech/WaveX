@@ -240,7 +240,7 @@ recall or automatic retry**. Send again after the operation finishes. New notes
 remain gated during staging; note-offs, resident sequencing and clock handling
 continue. Send Program Changes ahead of the notes that need the new sound.
 Preload reduces PCM work but does not eliminate card/header reads or guarantee
-instant switching. Bank Select remains deferred.
+instant switching. Project-wide Bank Select is described below.
 
 Program Change outcomes use retained Bank status with the distinct
 `BANK_PROGRAM_RECALL` operation and a foreground-generated request ID. The Bank
@@ -302,6 +302,49 @@ The [physical gate](../hardware-validation.md#hv-016--bank-sd-transactions)
 remains open, including Project restoration/reboot and failure cases in HV-016j.
 Project Bank selection and the v1 named-copy decision are implemented as above;
 see the [roadmap](../roadmap.md) for the next software work.
+
+## Project-wide MIDI Bank Select
+
+One active Bank belongs to the whole Project. Track MIDI routing and the
+Program Change enable setting still choose which Tracks receive a recalled
+Instrument; Bank identity is not per-channel.
+
+The Project retains up to 128 explicit assignments from a raw 14-bit MIDI
+Bank number (`MSB * 128 + LSB`, 0–16383) to a saved Bank filename. Assignments
+never depend on directory order. Open the desired Bank, choose the Manager's
+**MIDI banks** header tab, select MSB/LSB and press **Assign**. **Shift → Clear**
+removes that assignment. Encoder rotation changes the number by one. Physical
+softkeys also reach the tab through **Shift → Slot tools → Shift → MIDI banks**.
+The source Bank is shown beside the existing mapping; assigning replaces only
+that Project mapping, without changing files, Tracks or sound. Save the Project
+to retain edits. A full table refuses a new number; existing entries can still
+be replaced or cleared. Stale status or competing jobs refuse edits.
+
+CC0 and CC32 update one Project-wide transient selection. Both halves start at
+zero; either half may be sent first. Only channels currently routed to at least
+one Program-Change-enabled Track can update it. CC alone performs no file I/O
+and does not change the active Bank. The next accepted Program Change resolves
+the assignment and stages that Bank's program slot. Successful recall installs
+the Bank index/name and the matching Tracks together. Subsequent Program Changes
+use the selected address until it changes. Missing assignments/files, empty
+slots, invalid dependencies, memory refusal or a refused audio stop preserve the
+previous active Bank and Tracks. There is no fallback to a similarly named file
+or another number, and no queued retry. CC and PC arriving during a competing
+job are dropped.
+
+Before any Bank Select CC, Program Change uses the current Bank as before.
+Successful manual Open/New/named-copy operations and Project Load/New reset
+both transient halves and resume current-Bank Program Change. The transient
+selection is not saved. Project Save retains the map and active Bank separately;
+Project Load validates map data but does not open or preload every mapped Bank.
+A missing mapped file fails only when selected. Project New clears assignments;
+a failed Project Load retains the previous assignments.
+
+The optional Project 1.5 map records use explicit little-endian numbers and
+bounded safe Bank names. Older files load with an empty map. Duplicate numbers,
+duplicate records, invalid names and out-of-range numbers fail decoding before
+publication. Physical MIDI, panel, recovery and loaded timing acceptance is
+tracked in [HV-037](../hardware-validation.md#hv-037--project-wide-midi-bank-select).
 
 ## Related
 

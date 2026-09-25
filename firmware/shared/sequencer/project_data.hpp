@@ -2,6 +2,7 @@
 
 #include "spi_protocol/protocol.h"
 
+#include "audio/bank_map.hpp"
 #include "audio/note_policy.hpp"
 #include "audio/track_mix.hpp"
 #include "sequencer/pattern_data.hpp"
@@ -59,6 +60,7 @@ struct ProjectPattern {
 struct Project {
     char name[24]{};
     char bank_path[Protocol::BROWSE_PATH_MAX]{};
+    BankMap bank_map;
     uint16_t tempo_bpm_x100 = 12000;
     uint8_t active_pattern = 0;
     uint8_t selected_song = kNoSong;

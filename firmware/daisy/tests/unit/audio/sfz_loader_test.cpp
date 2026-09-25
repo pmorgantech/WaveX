@@ -2337,10 +2337,18 @@ TEST_F(SfzLoaderTest, ProjectRestoresBankFileIdentityAndIndexWithoutPreloadingSa
                                            {StopProjectTestVoices, PublishProjectTest});
     ASSERT_TRUE(bank.Request(BankRequest(bank, 1, BANK_OPEN, name, 127)));
     ASSERT_EQ(RunBank(bank), BANK_OK);
+    BankMapOpMessage map;
+    map.request_id = 700;
+    map.revision = bank.Status().revision;
+    map.number = 129;
+    map.op = BANK_MAP_ASSIGN;
+    bank.MapRequest(map);
+    ASSERT_EQ(bank.MapStatus().error, BANK_OK);
     ASSERT_TRUE(session.Request(ProjectRequest(1, PROJECT_SAVE_COPY, "Bank reference")));
     RunProject(session, exchange, transport);
     ASSERT_EQ(session.Status().error, PROJECT_OK);
     EXPECT_STREQ(session.Current()->bank_path, "0:/wavex/banks/12345678901234567890123.wxb");
+    EXPECT_STREQ(session.Current()->bank_map.Find(129), name);
     auto stale = BankRequest(bank, 90, BANK_RECALL, "", 127);
     const auto revision = bank.Status().revision;
     bank.ReplySent();
@@ -2353,6 +2361,11 @@ TEST_F(SfzLoaderTest, ProjectRestoresBankFileIdentityAndIndexWithoutPreloadingSa
     EXPECT_STREQ(bank.Status().instrument, "");
     EXPECT_NE(bank.Status().revision, revision);
     EXPECT_TRUE(bank.ReplyPending());
+    map.op = BANK_MAP_GET;
+    map.request_id++;
+    bank.MapRequest(map);
+    EXPECT_EQ(bank.MapStatus().count, 0);
+    EXPECT_STREQ(bank.MapStatus().name, "");
     ASSERT_TRUE(session.Request(ProjectRequest(3, PROJECT_LOAD, "Bank reference")));
     RunProject(session, exchange, transport);
     ASSERT_EQ(session.Status().error, PROJECT_OK);
@@ -2364,6 +2377,10 @@ TEST_F(SfzLoaderTest, ProjectRestoresBankFileIdentityAndIndexWithoutPreloadingSa
     EXPECT_FALSE(SfzLoader::TrackLoaded(0));
     EXPECT_FALSE(bank.Request(stale));
     EXPECT_EQ(bank.Status().error, BANK_STALE);
+    map.request_id++;
+    bank.MapRequest(map);
+    EXPECT_EQ(bank.MapStatus().count, 1);
+    EXPECT_STREQ(bank.MapStatus().name, name);
     // A fresh recall reaches the restored file; its missing WAV fails separately.
     ASSERT_TRUE(bank.Request(BankRequest(bank, 91, BANK_RECALL, "", 127)));
     EXPECT_EQ(RunBank(bank), BANK_DEPENDENCY);
@@ -3007,4 +3024,72 @@ TEST_F(SfzLoaderTest, TagMetadataPersistsThroughInstrumentSaveAndRecall) {
                                 io_.data(),
                                 static_cast<uint32_t>(io_.size())));
     EXPECT_EQ(Edit(INST_OP_GET_PAD_MAP, 0).tags, 0xA5);
+}
+
+TEST_F(SfzLoaderTest, ProjectBankSelectCommitsBankAndTrackTogetherAndRetainsOnFailure) {
+    ASSERT_TRUE(Load(0));
+    for (uint8_t track = 1; track < 16; ++track)
+        ASSERT_TRUE(SfzLoader::SetTrackMidiIn(track, TRACK_MIDI_IN_OFF));
+    SaveBankDependency("Mapped", nullptr, 127, "/kits/a.wav");
+    WaveX::Storage::BankSession bank(
+        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
+    ASSERT_TRUE(bank.Request(BankRequest(bank, 100, BANK_OPEN, "Mapped")));
+    ASSERT_EQ(RunBank(bank), BANK_OK);
+    BankMapOpMessage map;
+    map.request_id = 101;
+    map.revision = bank.Status().revision;
+    map.op = BANK_MAP_ASSIGN;
+    map.number = 16383;
+    bank.MapRequest(map);
+    ASSERT_EQ(bank.MapStatus().error, BANK_OK);
+    EXPECT_STREQ(bank.MapStatus().name, "Mapped");
+    const auto revision = bank.Status().revision;
+    bank.MapRequest(map);  // duplicate is not a stale failure or second edit
+    EXPECT_EQ(bank.Status().revision, revision);
+    ASSERT_TRUE(bank.Request(BankRequest(bank, 102, BANK_NEW, "Empty")));
+    ASSERT_EQ(RunBank(bank), BANK_OK);
+    bank.SelectBank(MidiCcMessage(0, 127, 0));
+    bank.SelectBank(MidiCcMessage(32, 127, 0));
+    EXPECT_FALSE(bank.Busy());
+    EXPECT_STREQ(bank.Status().name, "Empty");
+    bank_stopped_mask = 0;
+    ASSERT_TRUE(bank.ProgramChange(MidiProgramMessage(0, 0)));
+    EXPECT_EQ(RunBank(bank), BANK_EMPTY_SLOT);
+    EXPECT_STREQ(bank.Status().name, "Empty");
+    EXPECT_EQ(bank_stopped_mask, 0u);
+    ASSERT_TRUE(bank.ProgramChange(MidiProgramMessage(127, 0)));
+    EXPECT_STREQ(bank.Status().name, "Empty");
+    ASSERT_EQ(RunBank(bank), BANK_OK);
+    EXPECT_STREQ(bank.Status().name, "Mapped");
+    const auto track_revision = SfzLoader::ReadEditState(0).revision;
+    bank_stopped_mask = 0;
+    // Empty slot in mapped Bank fails before the stop fence.
+    ASSERT_TRUE(bank.ProgramChange(MidiProgramMessage(0, 0)));
+    EXPECT_EQ(RunBank(bank), BANK_EMPTY_SLOT);
+    EXPECT_STREQ(bank.Status().name, "Mapped");
+    EXPECT_EQ(bank_stopped_mask, 0u);
+    EXPECT_EQ(SfzLoader::ReadEditState(0).revision, track_revision);
+    bank.SelectBank(MidiCcMessage(32, 126, 0));
+    EXPECT_FALSE(bank.ProgramChange(MidiProgramMessage(127, 0)));
+    EXPECT_EQ(bank.Status().error, BANK_NOT_FOUND);
+    EXPECT_STREQ(bank.Status().name, "Mapped");
+    // Busy CC is dropped, so it cannot silently fix the unmapped selection.
+    bank.SelectBank(MidiCcMessage(32, 127, 0), true);
+    EXPECT_FALSE(bank.ProgramChange(MidiProgramMessage(127, 0)));
+    EXPECT_EQ(bank.Status().error, BANK_NOT_FOUND);
+    // Manual Open resets the transient selection, restoring current-bank PC.
+    ASSERT_TRUE(bank.Request(BankRequest(bank, 103, BANK_OPEN, "Mapped")));
+    ASSERT_EQ(RunBank(bank), BANK_OK);
+    ASSERT_TRUE(bank.ProgramChange(MidiProgramMessage(127, 0)));
+    EXPECT_EQ(RunBank(bank), BANK_OK);
+    map.request_id = 104;
+    bank.MapRequest(map);  // obsolete revision cannot replace mapping
+    EXPECT_EQ(bank.MapStatus().error, BANK_STALE);
+    EXPECT_STREQ(bank.MapStatus().name, "Mapped");
+    map.request_id = 105;
+    map.revision = bank.Status().revision;
+    map.op = BANK_MAP_CLEAR;
+    bank.MapRequest(map, true);
+    EXPECT_EQ(bank.MapStatus().error, BANK_BUSY);
+    EXPECT_STREQ(bank.MapStatus().name, "Mapped");
 }

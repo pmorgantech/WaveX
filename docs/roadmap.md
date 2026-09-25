@@ -1,7 +1,7 @@
 # WaveX Implementation Roadmap
 
 **Status:** Canonical implementation order. **Current phase:** Phase 2.
-**Last updated:** 2026-09-24.
+**Last updated:** 2026-09-25.
 
 This document tracks remaining implementation, open decisions and phase gates.
 Completed work belongs in [CHANGELOG.md](../CHANGELOG.md) and git history;
@@ -185,9 +185,9 @@ playback remains uninterrupted.
   optional Song references. Resolve automation, stop/seek, deletion and Pattern
   authority before versioned storage and atomic recall.
 - Send effects and their macro controls; tuning/scales.
-- Instrument/Bank browser quality, Bank Select (resolve Project-wide versus
-  per-channel selection and a stable number-to-file mapping), Bank “save with samples” and
+- Instrument/Bank browser quality, Bank “save with samples” and
   a frontend control for the Instrument one (the backend op is built).
+- Project-wide MIDI Bank Select physical acceptance: [HV-037](hardware-validation.md#hv-037--project-wide-midi-bank-select).
 - Device/Project settings ownership and persistence; USB sample import.
 - Measured CPU/memory headroom pass. Consider polyphase sample-rate conversion
   only when profiling identifies a meaningful linear-interpolation cost or

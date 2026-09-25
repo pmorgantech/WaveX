@@ -148,3 +148,48 @@ TEST(BankProtocol, SlotTransfersRoundTripAndRejectInvalidFields) {
     request.op = BANK_MOVE_SLOT + 1;
     EXPECT_FALSE(IsValidBankSlotOp(request));
 }
+
+TEST(BankProtocol, MapOperationsAndStatusRoundTripAndBounds) {
+    std::array<uint8_t, 128> packet{};
+    for (uint8_t op = BANK_MAP_GET; op <= BANK_MAP_CLEAR; ++op) {
+        BankMapOpMessage request, read;
+        request.request_id = 123;
+        request.revision = 456;
+        request.number = 16383;
+        request.op = op;
+        ASSERT_TRUE(IsValidBankMapOp(request));
+        ASSERT_GT(ProtocolHandler::CreatePacket(
+                      packet.data(), packet.size(), MSG_BANK_MAP_OP, &request, sizeof(request)),
+                  0u);
+        ASSERT_TRUE(
+            ProtocolHandler::ParseMessage(packet.data(), MSG_BANK_MAP_OP, &read, sizeof(read)));
+        EXPECT_EQ(std::memcmp(&request, &read, sizeof(read)), 0);
+    }
+    BankMapStatusMessage status, read;
+    status.request_id = 1;
+    status.revision = 2;
+    status.completed_request_id = 3;
+    status.completed_op = BANK_MAP_ASSIGN;
+    status.number = 16383;
+    status.loaded = 1;
+    status.count = 128;
+    std::strcpy(status.name, "Mapped");
+    std::strcpy(status.current, "Current");
+    ASSERT_TRUE(IsValidBankMapStatus(status));
+    ASSERT_GT(ProtocolHandler::CreatePacket(
+                  packet.data(), packet.size(), MSG_BANK_MAP_STATUS, &status, sizeof(status)),
+              0u);
+    ASSERT_TRUE(
+        ProtocolHandler::ParseMessage(packet.data(), MSG_BANK_MAP_STATUS, &read, sizeof(read)));
+    EXPECT_EQ(std::memcmp(&status, &read, sizeof(read)), 0);
+    status.count = 129;
+    EXPECT_FALSE(IsValidBankMapStatus(status));
+    BankMapOpMessage invalid;
+    EXPECT_FALSE(IsValidBankMapOp(invalid));
+    invalid.request_id = 1;
+    invalid.number = 16384;
+    EXPECT_FALSE(IsValidBankMapOp(invalid));
+    invalid.number = 0;
+    invalid.reserved = 1;
+    EXPECT_FALSE(IsValidBankMapOp(invalid));
+}

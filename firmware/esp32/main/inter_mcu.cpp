@@ -2078,9 +2078,36 @@ namespace {
 portMUX_TYPE s_bank_lock = portMUX_INITIALIZER_UNLOCKED;
 WaveX::Protocol::BankStatusMessage s_bank_status;
 bool s_bank_valid = false;
+WaveX::Protocol::BankMapStatusMessage s_bank_map_status;
+bool s_bank_map_valid = false;
 uint32_t s_bank_pool_changed = 0;
 uint8_t s_bank_pool_op = 0;
 }  // namespace
+esp_err_t inter_mcu_send_bank_map_op(const WaveX::Protocol::BankMapOpMessage& request) {
+    if (!WaveX::Protocol::IsValidBankMapOp(request))
+        return ESP_ERR_INVALID_ARG;
+    return send_link_message(WaveX::Protocol::MSG_BANK_MAP_OP, &request, sizeof(request)) >= 0
+               ? ESP_OK
+               : ESP_FAIL;
+}
+void inter_mcu_store_bank_map_status(const WaveX::Protocol::BankMapStatusMessage& status) {
+    if (!WaveX::Protocol::IsValidBankMapStatus(status))
+        return;
+    taskENTER_CRITICAL(&s_bank_lock);
+    s_bank_map_status = status;
+    s_bank_map_valid = true;
+    taskEXIT_CRITICAL(&s_bank_lock);
+}
+bool inter_mcu_get_bank_map_status(WaveX::Protocol::BankMapStatusMessage* out) {
+    if (!out)
+        return false;
+    taskENTER_CRITICAL(&s_bank_lock);
+    const bool valid = s_bank_map_valid;
+    if (valid)
+        *out = s_bank_map_status;
+    taskEXIT_CRITICAL(&s_bank_lock);
+    return valid;
+}
 esp_err_t inter_mcu_send_bank_slot_op(const WaveX::Protocol::BankSlotOpMessage& request) {
     if (!WaveX::Protocol::IsValidBankSlotOp(request))
         return ESP_ERR_INVALID_ARG;

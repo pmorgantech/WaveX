@@ -94,3 +94,6 @@ bool inter_mcu_get_allocation(WaveX::Protocol::AllocationSyncMessage* out);
 
 esp_err_t inter_mcu_send_global_lfo(const WaveX::Protocol::GlobalLfoOpMessage&);
 bool inter_mcu_get_global_lfo(WaveX::Protocol::GlobalLfoSyncMessage*);
+
+esp_err_t inter_mcu_send_bank_map_op(const WaveX::Protocol::BankMapOpMessage&);
+bool inter_mcu_get_bank_map_status(WaveX::Protocol::BankMapStatusMessage*);

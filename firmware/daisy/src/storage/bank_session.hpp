@@ -1,4 +1,5 @@
 #pragma once
+#include "audio/bank_map.hpp"
 #include "audio/sample_pool_stage.hpp"
 #include "audio/sfz_loader.hpp"
 #include "bank_file_job.hpp"
@@ -21,6 +22,11 @@ class BankSession {
     bool RequestSlotOperation(const Protocol::BankSlotOpMessage&, bool external_busy = false);
     // Foreground only. No queue: busy or unmatched events are ignored.
     bool ProgramChange(const Protocol::MidiProgramMessage&, bool external_busy = false);
+    void SelectBank(const Protocol::MidiCcMessage&, bool external_busy = false);
+    void MapRequest(const Protocol::BankMapOpMessage&, bool external_busy = false);
+    const Protocol::BankMapStatusMessage& MapStatus() const { return map_status_; }
+    bool MapReplyPending() const { return map_reply_; }
+    void MapReplySent() { map_reply_ = false; }
     void Pump();
     bool Busy() const { return status_.busy != 0; }
     bool ReplyPending() const { return reply_; }
@@ -59,6 +65,10 @@ class BankSession {
     Boundary boundary_;
     BankFileJob file_;
     BankFile::Index index_{};
+    BankMap map_;
+    Protocol::BankMapStatusMessage map_status_;
+    uint16_t selected_bank_ = 0;
+    bool bank_selected_ = false, map_reply_ = false;
     Candidate* candidate_ = nullptr;
     wxsamp_t candidate_mem_{};
     std::optional<AudioEngine::SamplePoolStage> stage_;
