@@ -95,10 +95,10 @@ bool Init(uint32_t baudrate, daisy::Pin tx_pin, daisy::Pin rx_pin) {
     GPIO_InitTypeDef gpio{};
     gpio.Mode = GPIO_MODE_AF_PP;
     gpio.Pull = GPIO_NOPULL;
-    // At 2 Mbaud, very-high TX slew reproduced SD write CRCs; changing only
-    // this setting to low slew passed the matched bench control (HV-001).
-    // Faster baud presets still need separate signal-integrity qualification.
-    gpio.Speed = baudrate <= 2000000u ? GPIO_SPEED_FREQ_LOW : GPIO_SPEED_FREQ_VERY_HIGH;
+    // Very-high TX slew reproduced SD write CRCs at 2 Mbaud. Low slew passed
+    // matched UART/SD probes at 2, 3 and 4 Mbaud (HV-001); retain it across
+    // those presets. The 5 Mbaud preset still needs separate qualification.
+    gpio.Speed = baudrate <= 4000000u ? GPIO_SPEED_FREQ_LOW : GPIO_SPEED_FREQ_VERY_HIGH;
     gpio.Alternate = GPIO_AF8_UART4;
     gpio.Pin = daisy::GetHALPin(tx_pin);
     HAL_GPIO_Init(daisy::GetHALPort(tx_pin), &gpio);

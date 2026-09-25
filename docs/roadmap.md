@@ -345,6 +345,16 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   treat IDF 6 as a separate spike. Reduce overlapping ESP32 ownership as related
   modules change.
 
+#### Faster UART qualification
+
+Resolve Sample Browser deferred reply queue overflow under repeated loads,
+also reproduced on the saved 2 Mbaud baseline. Preserve terminal load/bind responses under
+progress bursts. The [4/3 Mbaud low-slew trials](hardware-validation.md#faster-uart-with-low-tx-slew-2026-09-25)
+passed recorder-shaped SD write/readback; the browser gate remains open at all
+three tested rates. The selected 4 Mbaud default retains low TX slew.
+Repeat matched controls, loaded recording, peer recovery and long-soak checks;
+keep the SD-protective TX slew setting in the qualification matrix.
+
 #### SPI-link revival requires hardware verification
 
 UART remains production transport. The authorized [hybrid design](features/hybrid-inter-mcu-link.md)

@@ -804,6 +804,12 @@ versioning and release process.
 
 ### Changed
 
+- Run the inter-MCU UART at 4 Mbaud by default and retain the SD-protective
+  low Daisy TX slew through the 2/3/4 Mbaud presets. Matched 4 and 3 Mbaud
+  write/readback trials passed; the browser reply overflow also reproduces
+  on the saved 2 Mbaud firmware and remains open, along with loaded/long-soak
+  acceptance in HV-001.
+
 - Rotate completed UI damage into an inactive native framebuffer and switch
   at frame completion, replacing writes to active scanout. Use measured LVGL
   drawing tiles and combine overlapping repair/rotation work. Add full page

@@ -36,7 +36,7 @@ Dual-MCU split, each processor doing what it is best at:
 ┌──────────────────────────────┐          ┌──────────────────────────────────┐
 │  ESP32-P4 "Frontend"         │          │  Daisy Seed (STM32H750) "Backend"│
 │  ESP-IDF 5.5.1 / FreeRTOS    │   UART   │  libDaisy v8.1.0 (bare-metal)    │
-│                              │ 2 Mbaud  │                                  │
+│                              │ 4 Mbaud  │                                  │
 │  • LVGL 9.5 touchscreen UI   │ UART1 ↔  │  • Audio engine @48 kHz          │
 │    (1280×800 MIPI-DSI+GT9271) │◄────────►│  • Sample streaming from SD      │
 │  • Encoders (PCNT), TCA8418  │  UART4   │    (SDMMC + FatFs)               │
@@ -81,7 +81,7 @@ The **file browsing model** follows from the storage split: the SD card is on th
 | Multi-channel audio codec | AD1938 candidate: 8 DAC / 4 ADC channels | I2S/TDM audio + SPI control | target update; final part/input usage and bring-up open (§3.3) |
 | SD card | microSD, SDMMC via libDaisy `SdmmcHandler` + FatFs | SDMMC | working (SPI-SD legacy code still in tree) |
 | CV DACs | At least 4× MCP48CVB28, 8-channel 12-bit each | SPI | target; disabled MCP4728 I2C prototype remains in code (§3.3) |
-| Inter-MCU link (live) | UART @ 2 Mbaud, framing in `firmware/shared/uart_protocol/` | UART1 (ESP) ↔ UART4 (Daisy) | working — carries **all** inter-MCU traffic |
+| Inter-MCU link (live) | UART @ 4 Mbaud, framing in `firmware/shared/uart_protocol/` | UART1 (ESP) ↔ UART4 (Daisy) | working — carries **all** inter-MCU traffic |
 | Inter-MCU link (SPI) | SPI: **Daisy master / ESP32 slave**, mode 0, software CS, ATTN line ESP → Daisy (`WAVEX_ESP_ATTN_OUT` / `WAVEX_DAISY_ATTN_IN`) | SPI1 (Daisy) / SPI3_HOST slave (ESP) | wired but **compiled out** (`WAVEX_SPI_LINK_ENABLED=0` in `link_config.h`); revival requires bench re-validation |
 
 ### 3.2 Authoritative configuration files
@@ -285,7 +285,7 @@ Known architectural debt (from the 2026-06-26 assessment, still valid): event/ca
 
 See `features/inter-mcu-protocol.md` for the message catalog. Every message struct lives in `firmware/shared/spi_protocol/protocol.h` regardless of transport. Transport status (**as-built; decision recorded 2026-07-05**):
 
-- **UART is the transport of record.** All inter-MCU traffic — heartbeat, meters, status, browse requests/responses, wave-preview chunks, note on/off, sample load/control — runs over UART1 (ESP32) ↔ UART4 (Daisy) at 2 Mbaud, using the framing in `firmware/shared/uart_protocol/uart_protocol.h` (0xA5/0x5A markers, 16-bit length, CRC16-CCITT, 16-bit sequence numbers) with `protocol.h` structs as payloads. Daisy UART4 uses independent continuous RX DMA1 Stream 5 and asynchronous TX DMA2 Stream 4 through the WaveX-owned `uart4_dma_transport`; this bypasses libDaisy v8.1.0's single-operation UART DMA scheduler (upstream issue #653). The ESP32 legacy UART driver is interrupt/ring-buffer driven. New messages target this link.
+- **UART is the transport of record.** All inter-MCU traffic — heartbeat, meters, status, browse requests/responses, wave-preview chunks, note on/off, sample load/control — runs over UART1 (ESP32) ↔ UART4 (Daisy) at 4 Mbaud, using the framing in `firmware/shared/uart_protocol/uart_protocol.h` (0xA5/0x5A markers, 16-bit length, CRC16-CCITT, 16-bit sequence numbers) with `protocol.h` structs as payloads. Daisy UART4 uses independent continuous RX DMA1 Stream 5 and asynchronous TX DMA2 Stream 4 through the WaveX-owned `uart4_dma_transport`; this bypasses libDaisy v8.1.0's single-operation UART DMA scheduler (upstream issue #653). The ESP32 legacy UART driver is interrupt/ring-buffer driven. New messages target this link.
 - **SPI is an opt-in compile-time experiment; UART remains the default.** The shared selector in `firmware/shared/config/link_config.h` now selects startup, routing, sends and service on both MCUs and derives DMA enablement. Both images must be rebuilt and flashed together. SPI retains Daisy-master/ESP32-slave roles and READY ownership; it carries the existing length-bearing UART codec inside fixed DMA slots so exact command lengths survive. There is no automatic fallback. [SPI notes](spi-notes.md#retained-transport-contract) define the lifecycle and record experiment evidence; the production transport decision still requires the remaining bench gates.
 - The pre-2026-07-05 revision of this section stated the opposite ("SPI active, UART legacy"); see `docs/code_review_20260705.md` finding C4 for the correction trail.
 

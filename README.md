@@ -4,7 +4,7 @@ WaveX is a modern **sampler / groovebox / drum machine** with an 8" touchscreen,
 
 - **Frontend — ESP32-P4** (ESP-IDF 5.5, LVGL 9): 1280×800 MIPI-DSI touchscreen UI, encoders, button matrix, LEDs, MIDI I/O.
 - **Backend — Daisy Seed / STM32H750** (libDaisy, 480 MHz Cortex-M7, 64 MB SDRAM): real-time audio engine at 48 kHz, sample streaming from SD (SDMMC), CV outputs, DSP.
-- **Inter-MCU link**: UART at 2 Mbaud (ESP32 UART1 ↔ Daisy UART4), full-duplex DMA both ends, carrying a shared, tested wire protocol (`firmware/shared/uart_protocol/` framing over `firmware/shared/spi_protocol/protocol.h` payloads) with CRC16 and sequence numbers. An SPI link is wired and an ATTN line exists, but both are **compiled out** (`WAVEX_SPI_LINK_ENABLED=0`) — see [`docs/architecture.md`](docs/architecture.md) §4.4.
+- **Inter-MCU link**: UART at 4 Mbaud (ESP32 UART1 ↔ Daisy UART4), full-duplex DMA both ends, carrying a shared, tested wire protocol (`firmware/shared/uart_protocol/` framing over `firmware/shared/spi_protocol/protocol.h` payloads) with CRC16 and sequence numbers. An SPI link is wired and an ATTN line exists, but both are **compiled out** (`WAVEX_SPI_LINK_ENABLED=0`) — see [`docs/architecture.md`](docs/architecture.md) §4.4.
 
 ## Documentation
 
@@ -156,7 +156,7 @@ Full component table and open hardware decisions: [`docs/architecture.md`](docs/
 | Storage | 16 MB flash | microSD via SDMMC + FatFs |
 | MIDI | DIN (UART2) + USB | — |
 | CV/Gate | — | ≥4× MCP48CVB28 SPI DACs targeted; analog hardware deferred |
-| Link | UART1 (2 Mbaud, DMA) | UART4 (2 Mbaud, DMA) — SPI + ATTN wired but compiled out |
+| Link | UART1 (4 Mbaud, DMA) | UART4 (4 Mbaud, DMA) — SPI + ATTN wired but compiled out |
 
 Note: the ESP32-P4 itself has **no radio**; the board's WiFi 6 comes from an onboard ESP32-C6 (currently unused).
 

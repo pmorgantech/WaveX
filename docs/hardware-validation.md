@@ -684,6 +684,83 @@ justify removing the mitigation or qualifying 5 Mbaud. This short idle-voice
 comparison does not establish full-load, listening, long-soak or fault-recovery
 acceptance. Further physical isolation/scope measurements remain necessary.
 
+### Faster UART with low TX slew, 2026-09-25
+
+At the user's request, test matched 4 Mbaud images, then 3 Mbaud after the
+4 Mbaud functional trial failed. Retain the relocated wiring and the same
+25 MHz/four-bit SD setup. Apply the low TX GPIO slew mitigation temporarily
+through SWD, verifying the register readback; the initial higher-baud experiment
+images initialize very-high slew. Do not reset those images and assume the
+low-slew override survives. The 3 Mbaud override was applied without halting
+the running target. The final configuration below makes low slew persistent.
+
+| Trial | Baud readback: Daisy / ESP32 | Recorder-shaped SD probes | Functional result |
+|---|---|---|---|
+| 4 Mbaud, low TX slew | 4000000 / 4000000 | Five 1 MiB plus one 8 MiB pass, exactly verified | Load/play, pattern persistence, sequencer edits and internal recording pass; repeated-load setup reports browser response overflow; codec recording test encounters a disabled audition Stop softkey |
+| 3 Mbaud, low TX slew | 3000000 / 3004694 | Five 1 MiB plus one 8 MiB pass, exactly verified | Load/play and pattern persistence pass; the repeated-load setup reproduces the same browser response overflow, then the trial is interrupted with fixture cleanup |
+
+The ESP32's 3 Mbaud divider error is about 0.16%, within the existing 0.5%
+initialization tolerance. Both trials retain zero SD faults, sampled audio
+underruns and console drops. UART CRC/sync/TX-error/RX-overflow counters remain
+zero in the clean trial windows; ESP framing/parity counters also remain zero.
+Daisy TX enqueue pressure remains present and is distinct from line corruption.
+The 4 Mbaud ESP sequence-drop count stays at two after the Daisy restart; it
+does not grow during the clean test window. The UI failure comes from the
+Sample Browser's deferred reply queue overflow handling, not a UART CRC report.
+The disabled Stop assertion is not evidence of an SD write failure.
+
+Exclude the first 4 Mbaud probe run from qualification: a receive-DMA restart
+loop occurred during the initial mixed-baud/debug cutover. Restarting Daisy
+with the matching frontend restored both-direction communication; repeat the
+load/play smoke test and all six SD probes after that restart. Peer/debug
+recovery remains an open gate.
+
+The experimental images use QSPI/-O2 Daisy profiling and ESP link-health
+profiling, with ordinary UI/scanout profiling disabled. Application SHA-256:
+
+| Trial | MCU | SHA-256 |
+|---|---|---|
+| 4 Mbaud | Daisy | `eb28f17791bb11740b5f441d7b88a0643a7584cdd6b41de9b9ec16f5a9cce8bc` |
+| 4 Mbaud | ESP32 | `ddca6cad9fa1e8056093d4b0bd72a8fefe0619b21823c96aeb107446b747236a` |
+| 3 Mbaud | Daisy | `011230ba4a3fd168420719ce750b59c4168d01df5f60d7b17e5a59be1f9c80b8` |
+| 3 Mbaud | ESP32 | `b04db4225a4335137a638578fdafd7f953a053f41430ca095b0655888802cb42` |
+
+Evidence is under `logs/uart-retest-20260925/`: `sd-4m-low-clean.jsonl`,
+`sd-3m-low.jsonl`, `smoke-4m.log`, `hil-{4m,3m}.log`, each board's rate-specific
+log, GPIO control logs and image manifests. These passes show that low TX slew
+can support the tested faster rates and SD writes together. Neither trial is
+a clean functional acceptance or a full-load/long-soak pass.
+
+Restore the saved normal 2 Mbaud pair and repeat load/play, pattern persistence
+and the repeated-load setup. The first two pass; the same browser overflow
+appears for the second sample, so stop the control with fixture cleanup
+(`hil-2m-control.log`). This reproduces the defect on the existing non-profiling
+baseline; the faster baud is not necessary to trigger it. Select 4 Mbaud with
+low TX slew as the requested operating rate, retain low slew through 3 Mbaud
+as well, and keep reply queue overflow explicitly open in the roadmap.
+
+Final normal images disable the experiment profiling. Both boot readbacks are
+exactly 4000000 baud, and SWD verifies low TX slew without a register override.
+Daisy application readback while halted matches its binary byte-for-byte
+(`final-readback-halted.log`); discard the earlier nonmatching live QSPI debug
+read. Restart after verification before testing. The final pair passes an
+8 MiB recorder-shaped write/readback in 26290 ms with one resident voice
+active before and after, zero sampled underruns/console drops and no retained
+SD fault (`final-resident.json`). That elapsed time includes writing, reading,
+verification and file lifecycle; it is not raw read throughput. Cleanup leaves
+zero voices and resident samples. This is a one-voice check, not full-load or
+listening acceptance.
+
+The final normal frontend load/bind/play smoke test passes
+(`smoke-final-4m.log`), both normal firmware builds pass, and all three host
+test suites pass (`host-tests.log`). Leave the matched normal 4 Mbaud pair
+flashed; retain the saved 2 Mbaud images for paired rollback.
+
+Final normal application SHA-256:
+
+- Daisy: `3980b4484e280fb088820debf1d3e052dd11ee3763f64346441e19f40dbc0c6d`.
+- ESP32: `df119c731c5ece100cb4099205108c0447ae90c645d7cb52a72f6c5a83614785`.
+
 **Remaining:** isolate card/socket/wiring integrity and the reproduced wider-bus
 write failure; successful reads alone do not prove write stability. Measure
 sustained WAV streaming and write soak with negotiated clocks. Cancellation,

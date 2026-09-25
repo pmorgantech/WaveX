@@ -8,7 +8,7 @@
 
 | Property | Value |
 |---|---|
-| Transport | UART, 8-N-1, full duplex, 2 Mbaud |
+| Transport | UART, 8-N-1, full duplex, 4 Mbaud |
 | Endpoints | ESP32-P4 UART1 ↔ Daisy UART4; pins live only in `pin_config.h` |
 | Daisy RX | continuous circular DMA1 Stream 5 |
 | Daisy TX | asynchronous DMA2 Stream 4, one staged frame + four-entry software queue |

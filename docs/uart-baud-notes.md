@@ -4,6 +4,14 @@
 2026-09-13. The source base is `921151f81c1cd07e7042e4a5ab7476e1de0be258` plus
 uncommitted UART experiment changes. Hybrid routing is still a proposal.
 
+**Later retest:** the [2026-09-25 low-TX-slew comparison](hardware-validation.md#faster-uart-with-low-tx-slew-2026-09-25)
+tested 4 Mbaud, then 3 Mbaud on the current application. Both passed the selected
+SD write/readback probes with clean UART line counters, but encountered a
+Sample Browser reply queue overflow, also reproduced on the saved 2 Mbaud
+baseline. The selected default is now 4 Mbaud with low Daisy TX slew; browser,
+loaded-recording and long-soak gates remain open. The tables below remain the
+historical September 13 measurements.
+
 ## Contents
 
 - [Scope and implementation](#scope-and-implementation)
