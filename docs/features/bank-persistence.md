@@ -18,6 +18,7 @@ implemented. Electrical MIDI and full-load timing remain hardware gates.
 - [Sample preload](#sample-preload)
 - [MIDI Program Change recall](#midi-program-change-recall)
 - [Validation and remaining work](#validation-and-remaining-work)
+- [Project-wide MIDI Bank Select](#project-wide-midi-bank-select)
 - [Related](#related)
 
 ## Model and format

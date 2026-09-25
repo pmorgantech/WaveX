@@ -196,7 +196,7 @@ playback remains uninterrupted.
 ## Outstanding hardware verification
 
 [hardware-validation.md](hardware-validation.md) owns procedures, blockers,
-image identities and results for HV-001–034. Keep partial/deferred checks open
+image identities and results for HV-001–037. Keep partial/deferred checks open
 until all acceptance criteria pass. Complete the following validation work:
 
 | Area | Remaining verification |
