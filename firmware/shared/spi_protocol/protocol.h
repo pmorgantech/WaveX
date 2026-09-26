@@ -2056,6 +2056,7 @@ enum BankError : uint8_t {
     BANK_BAD_SLOT
 };
 constexpr uint8_t BANK_CONFIRM_REPLACE = 1;
+constexpr uint8_t BANK_WITH_SAMPLES = 2;  // BANK_SAVE_COPY only
 struct BankOpMessage {
     uint32_t request_id = 0;
     uint32_t revision = 0;
@@ -2098,7 +2099,8 @@ struct BankStatusMessage {
 static_assert(sizeof(BankOpMessage) == 36 && sizeof(BankStatusMessage) == 72, "Bank wire sizes");
 inline bool IsValidBankOp(const BankOpMessage& m) {
     return m.request_id && m.op <= BANK_PRELOAD && m.slot < 128 && m.track < 16 &&
-           !(m.flags & ~BANK_CONFIRM_REPLACE);
+           !(m.flags & ~(BANK_CONFIRM_REPLACE | BANK_WITH_SAMPLES)) &&
+           (!(m.flags & BANK_WITH_SAMPLES) || m.op == BANK_SAVE_COPY);
 }
 inline bool IsValidBankStatus(const BankStatusMessage& m) {
     bool name_end = false, instrument_end = false;

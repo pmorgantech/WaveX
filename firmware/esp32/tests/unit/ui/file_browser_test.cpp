@@ -534,6 +534,20 @@ TEST_F(FileBrowserResponseTest, FetchesOnlySelectedWindowAndPreservesDirectoryId
     EXPECT_EQ(browser_->selected_index, 1u);
     EXPECT_STREQ(wavex_file_browser_get_selected(browser_)->name, "f01.wav");
 }
+TEST_F(FileBrowserResponseTest, DirectoryChangePublishesOnlyAfterAcceptedListing) {
+    unsigned notifications = 0;
+    wavex_file_browser_set_directory_changed_callback(
+        browser_,
+        [](const char*, void* context) { ++*static_cast<unsigned*>(context); },
+        &notifications);
+    Respond(1, {FileEntryWire(0, 100, "old.wav")});
+    EXPECT_EQ(notifications, 1u);
+    ASSERT_TRUE(wavex_file_browser_navigate_to(browser_, "/NEW"));
+    EXPECT_EQ(notifications, 1u);
+    Respond(1, {FileEntryWire(0, 100, "new.wav")});
+    EXPECT_EQ(notifications, 2u);
+    EXPECT_STREQ(wavex_file_browser_get_current_path(browser_), "/NEW");
+}
 
 // An empty listing is authoritative and can arrive UNSOLICITED (SD ejected):
 // it must clear the stale listing and reset the selection.

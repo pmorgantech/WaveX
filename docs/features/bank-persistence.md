@@ -94,6 +94,28 @@ Index/read success alone never installs a Track or replaces a live Bank.
 The foreground session publishes completed operations and serializes this job
 with Project, Instrument, Pattern and card operations.
 
+### Save copy with samples
+
+Bank Manager → Shift → Save copy now asks for confirmation and offers
+**WAVs: Off/On**, reset to Off on each entry. On sends `BANK_WITH_SAMPLES` on
+`BANK_SAVE_COPY`. A separate new Bank name is required; the active Bank and
+Tracks stay unchanged until the new file is published and its index reloads.
+
+The foreground adapter scans every occupied WXI document and stats every Zone
+source before creating the destination folder. It reserves space for the new
+Bank and all WAV copies. It then copies each Zone's WAV in 4 KiB main-loop
+chunks to `banks/<name>/samples/<slot>-<zone>.wav`, rewrites that Zone's path
+in a private document and appends it to the new Bank. A WAV used by several
+Zones currently gets one copy per Zone; a full Bank needs capacity and timing
+measurement before physical acceptance. A failed copy deletes its partial WAV
+and temporary Bank file; completed WAVs from an earlier stage of that attempt
+may remain for a retry. No Track, Pool record or source Bank is edited. The
+serialized WXI is decoded and re-encoded for this option, so unknown future
+WXI chunks are not retained in the portable copy. Plain Save copy still
+streams the original bytes and preserves those chunks. Host SD tests cover
+successful path rewrite, missing sources, preflight space refusal and partial
+copy cleanup; physical card and loaded-audio acceptance remains HV-038.
+
 ## Bank Manager and Track recall
 
 Project → Shift → Banks opens the Manager. Previous/Next or encoder rotation
@@ -102,6 +124,9 @@ Shift exposes Open, New, Save copy, Clear copy and Slot tools. Preload loads Ban
 samples. Open presents saved `.wxb` files in `/wavex/banks`, with page controls
 and an Open name fallback using the Manager name field. Selection obtains fresh
 Bank status before opening; disconnect or expired readback cancels the choice.
+The Bank listing excludes same-named portable sample folders and the parent row,
+so all 500 Bank file slots remain available. Re-entry restores its selected
+index; Back returns to the Manager.
 Enter a new destination name to create/store/clear/save a copy. A slot-grid
 browser remains outside this implementation.
 
@@ -254,7 +279,7 @@ same program sent again is a new recall, allowing stored sound restoration.
 Eight codec tests cover sparse and full-capacity Banks, both oscillator maps,
 modulator persistence, slot boundaries, unknown chunks, malformed files,
 duplicate slots, terminal write errors, bounded serialized copies and empty-Bank
-index replacement. Ten SD-adapter tests cover sparse store/copy/clear and
+index replacement. SD-adapter tests cover sparse store/copy/clear and
 selected-slot reads, source preservation, free-space/query failure, exclusive
 publication, short writes, close/rename failures, cancellation, malformed input
 and failed reads using the byte-backed FatFs mock. Transfer cases cover both

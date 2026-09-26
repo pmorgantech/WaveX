@@ -20,6 +20,7 @@ idf_component_register(
         "usb_midi_task.cpp"
         "usb_midi_host.cpp"
         "usb_midi_port.cpp"
+        "display_settings_store.cpp"
         "comm/packet_router.cpp"
         "comm/statistics.cpp"
         "comm/comm_interface_impl.cpp"

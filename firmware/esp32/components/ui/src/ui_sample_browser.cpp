@@ -418,12 +418,12 @@ void UISampleBrowser::onExit() {
     // This allows users to browse other pages while audio plays in the background
 
     if (file_browser_) {
-        const char* current_path = wavex_file_browser_get_current_path(file_browser_);
-        if (current_path) {
-            persistent_state_.current_directory_path = current_path;
-        }
-        persistent_state_.selected_file_index =
-            wavex_file_browser_get_selected_index(file_browser_);
+        // A requested directory/page is not a confirmed choice. The directory
+        // callback publishes the path only after an accepted listing; retain
+        // the prior selection if navigation is still pending or has failed.
+        if (!wavex_file_browser_loading(file_browser_) && !file_browser_->browse_failed)
+            persistent_state_.selected_file_index =
+                wavex_file_browser_get_selected_index(file_browser_);
         // Note: We keep the is_playing state as-is since playback continues across page navigation
 
         wavex_file_browser_destroy(file_browser_);
@@ -784,10 +784,17 @@ void UISampleBrowser::directory_changed_callback(const char* path, void* user_da
     ESP_LOGI(
         TAG, "Directory changed to: %s (current: %s)", path, browser->current_directory_.c_str());
 
+    const bool changed = browser->current_directory_ != path;
     browser->current_directory_ = path;
-    browser->persistent_state_.changeDirectory(path);
-
-    browser->selected_file_index_ = 0;
+    if (changed) {
+        browser->persistent_state_.changeDirectory(path);
+        browser->selected_file_index_ = 0;
+    } else if (browser->file_browser_->entry_count) {
+        // Initial re-entry and tag refreshes should retain their selection.
+        // The accepted listing supplies the new bound before metadata loads.
+        browser->selected_file_index_ =
+            std::min(browser->selected_file_index_, browser->file_browser_->entry_count - 1);
+    }
     memset(browser->selected_file_path_, 0, sizeof(browser->selected_file_path_));
     browser->sfz_selected_ = false;
     browser->sfz_probe_ready_ = false;

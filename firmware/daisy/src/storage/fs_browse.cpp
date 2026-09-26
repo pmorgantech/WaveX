@@ -63,7 +63,8 @@ bool ListDir(const char* path,
 
     // Manually insert ".." entry at the beginning if not at root
     // FatFS may not always return ".." entries reliably
-    if (!is_root && all_count < Protocol::BROWSE_DIRECTORY_ENTRY_LIMIT) {
+    if (!is_root && filter != Protocol::BrowseFilter::Banks &&
+        all_count < Protocol::BROWSE_DIRECTORY_ENTRY_LIMIT) {
         append(true, 0, "..");
     }
 
@@ -97,7 +98,11 @@ bool ListDir(const char* path,
         }
 
         bool is_dir = (fno.fattrib & AM_DIR) ? true : false;
-        if (is_dir || Protocol::BrowseFileMatches(name, filter)) {
+        // Portable Banks keep WAVs in same-named folders beside their .wxb.
+        // Those folders are not Bank choices and must not consume the 500-file
+        // listing budget or hide the final saved Banks.
+        if ((is_dir && filter != Protocol::BrowseFilter::Banks) ||
+            (!is_dir && Protocol::BrowseFileMatches(name, filter))) {
             if (all_count < Protocol::BROWSE_DIRECTORY_ENTRY_LIMIT) {  // Prevent buffer overflow
                 append(is_dir, is_dir ? 0u : static_cast<uint32_t>(fno.fsize), name);
             }

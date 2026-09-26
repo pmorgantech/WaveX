@@ -217,6 +217,20 @@ The global `PanelKey` mapping handles Back, Shift, six softkeys, root jumps
 and Track changes before forwarding page input. Hardware driver status and
 future LED/pot work live in [panel-controls.md](features/panel-controls.md).
 
+Settings → Display previews brightness through `DisplayManager`. **Save
+brightness** queues one NVS commit on the application loop; leaving the page
+with an unsaved preview restores the last confirmed value. Boot reads that
+value before display initialization, defaults to 100% for absent/invalid NVS,
+and reports a save/read error on the page. The UI timer reads a synchronized
+status snapshot; it never performs flash writes or LVGL updates from the
+application loop. USB mode and pot calibration have separate device NVS keys;
+Project settings remain with Project Save/Load.
+
+Sample and Instrument browsers publish a directory change only when the
+correlated first page arrives. Re-entering the Instrument browser restores its
+confirmed index, including a selection beyond the first 20-entry window;
+leaving during a pending or failed listing keeps the prior confirmed state.
+
 `SoftkeyBar` always has six positions. Touch and mapped panel SOFT keys
 invoke the displayed action. Encoder events are handled by the active page;
 there is no implemented encoder-focus traversal of the softkey bar.

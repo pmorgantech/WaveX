@@ -235,6 +235,8 @@ uint8_t BankSession::FileError() const {
             return BANK_EXISTS;
         case R::NoSpace:
             return BANK_NO_SPACE;
+        case R::MissingSample:
+            return BANK_DEPENDENCY;
         case R::NotFound:
             return BANK_NOT_FOUND;
         case R::EmptySlot:
@@ -333,6 +335,25 @@ void BankSession::Pump() {
                                         static_cast<uint8_t>(source_slot_),
                                         request_.slot,
                                         request_.op == BANK_MOVE_SLOT)) {
+                    Finish(FileError());
+                    break;
+                }
+                phase_ = Phase::File;
+            } else if (request_.op == BANK_SAVE_COPY && (request_.flags & BANK_WITH_SAMPLES)) {
+                void* storage = nullptr;
+                if (!memory_.alloc(sizeof(Candidate), &candidate_mem_) ||
+                    !memory_.ptr(candidate_mem_, &storage)) {
+                    Finish(BANK_NO_MEMORY);
+                    break;
+                }
+                candidate_ = new (storage) Candidate{};
+                if (!file_.SaveCopy(request_.name,
+                                    request_.request_id,
+                                    status_.name,
+                                    -1,
+                                    nullptr,
+                                    true,
+                                    &candidate_->document)) {
                     Finish(FileError());
                     break;
                 }

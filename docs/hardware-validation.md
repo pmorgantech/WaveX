@@ -121,6 +121,7 @@ Use Passed or Failed after recording the corresponding evidence.
 | HV-037 | Project-wide MIDI Bank Select | Pending | Host tests; physical MIDI, panel, recovery and loaded timing unrun |
 | HV-035 | USB MIDI host and port mode | Partial | Startup/readback verified; user reports adapter working; recovery, persistence and timing acceptance remain open |
 | HV-036 | Instrument save with samples | Partial | Console-driven save/copy/reload HIL passes; card-move, failure recovery and loaded timing remain open |
+| HV-038 | Bank save with samples | Pending | Host protocol/SD tests and firmware builds; card move, failure recovery and loaded timing unrun |
 
 ## HV-001 — SD card formatting
 
@@ -1769,9 +1770,13 @@ console connections; paired Daisy for playback/load checks.
   five contacts. **Pass:** Correct landscape image and coordinates, readable
   unclipped controls and no stuck contacts. Ten-contact support is deferred.
 - [ ] **018c — Brightness and wake:** Change Settings → Display brightness;
-  leave the panel idle until blanking, then wake by touch and encoder.
-  **Pass:** Brightness visibly changes, blanking works and wake restores
-  the chosen level without losing input.
+  leave the panel idle until blanking, then wake by touch and encoder. Save a
+  new level, power-cycle, and verify the saved level returns; preview another
+  level without saving and leave the page, then confirm the saved level returns.
+  Inject an invalid/unreadable stored value and a failed save without erasing
+  other NVS records. **Pass:** Brightness visibly changes, blanking and wake
+  restore the chosen level, only a saved level survives reboot, and failure
+  retains the last confirmed value without losing input or calibration.
 - [ ] **018d — Rendering under load:** Navigate and scroll during sample
   loading/playback, inspect for corruption/tearing, and record render timing,
   heap/stack headroom and audio underruns. **Pass:** No corruption, crash or
@@ -3525,3 +3530,37 @@ six-second busy copy that remains pending until correlated completion. The
 ESP32 image compiled and the full ESP32 host suite passed. No new image was
 flashed for this control; panel interaction, actual copy timing and the 036d
 checks above remain open.
+
+## HV-038 — Bank save with samples
+
+**Status:** Pending. **Design:** [Bank portable copies](features/bank-persistence.md#save-copy-with-samples),
+[Phase 5 browser and Bank work](roadmap.md#phase-5--performance-and-polish).
+**Setup:** matched ESP32/Daisy images with the Bank flag, a disposable SD card,
+another card with the same `/wavex/banks` layout, two Instruments sharing a
+WAV and one referencing a unique WAV, serial logs and the physical panel.
+
+- [ ] **038a — Portable copy:** Create a Bank with shared and unique WAV
+  references. Save copy with `WAVs: On`, then move its `.wxb` and same-named
+  sample folder to the second card. Remove the originals, open and recall each
+  slot, and compare copied WAV bytes with the originals. **Pass:** Every slot
+  loads and sounds from its copied path; original Bank and Tracks were retained.
+- [ ] **038b — Refusal and recovery:** Try an existing destination and a missing
+  source WAV. Fill the card below required capacity, then remove it during a
+  multi-megabyte copy. Inspect the destination and retry after restoration.
+  **Pass:** Preflight refusals create no destination folder; failed in-flight
+  copy publishes no `.wxb` and removes its partial WAV; completed earlier
+  copies may remain and retry succeeds under the same name.
+- [ ] **038c — Loaded operation:** Repeat the copy during playback, sequencing
+  and streaming, with 128 populated slots and a smaller representative Bank.
+  Record `BANKSTATS` max/sum pump time, callback DWT peak, stream underruns,
+  console drops, wall time and free memory. **Pass:** no audio interruption or
+  underruns, bounded foreground service, and no capacity regression. This
+  full-load result cannot be inferred from the host checks.
+- [ ] **038d — Panel/browser:** Verify `WAVs: Off` on each new Save copy entry,
+  toggle On by touch and panel softkey, cancel and retry, then find/open the
+  saved Bank among 500 `.wxb` files and their 500 sample folders. **Pass:**
+  all Bank files remain reachable, readable controls, correct selected
+  file, no duplicate mutation after timeout or disconnect.
+
+Record date, both image identities, card identities and evidence for each
+result. Keep HV-034 and HV-016 open until their separate full gates pass.

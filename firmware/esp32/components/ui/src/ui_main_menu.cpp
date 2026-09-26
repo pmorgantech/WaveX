@@ -5,6 +5,7 @@
 
 #include "bsp/esp32_p4_nano.h"
 #include "config/hardware_config.h"
+#include "display_settings_store.h"
 #include "inter_mcu.h"
 #include "ui/current_track.h"
 #include "ui/display_manager.h"
@@ -28,6 +29,7 @@
 #include "ui/ui_tab_host_page.h"
 
 #include <cstdio>
+#include <cstring>
 #include <functional>
 #include <string>
 
@@ -49,6 +51,68 @@ std::string formatPercent(int v) {
     snprintf(buf, sizeof(buf), "%d%%", v);
     return std::string(buf);
 }
+
+class DisplaySettingsPage : public UISettingsPage {
+   public:
+    DisplaySettingsPage() : UISettingsPage("Display") {
+        addSetting("Brightness", 100, 10, 100, applyBrightness, formatPercent);
+        setDesc("Brightness", "Backlight PWM / 10-100");
+        addInfo("Save status", "NVS error - retry");
+        addInfo("Screen blanking", "after 5 min; touch/button/encoder wakes");
+        addUnimplemented("Rotation", "not implemented - fixed landscape");
+    }
+
+    void onEnter(lv_obj_t* parent) override {
+        settings_[0].value = wavex_display::ReadSettings().saved_brightness;
+        UISettingsPage::onEnter(parent);
+        refreshStatus();
+        timer_ = lv_timer_create(
+            [](lv_timer_t* timer) {
+                static_cast<DisplaySettingsPage*>(lv_timer_get_user_data(timer))->refreshStatus();
+            },
+            100,
+            this);
+    }
+    void onExit() override {
+        if (timer_)
+            lv_timer_delete(timer_);
+        timer_ = nullptr;
+        const auto saved = wavex_display::ReadSettings().saved_brightness;
+        if (settings_[0].value != saved)
+            applyBrightness(saved);
+        UISettingsPage::onExit();
+    }
+    bool canLeave() override { return !wavex_display::ReadSettings().saving; }
+    std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override {
+        auto keys = UISettingsPage::getSoftkeys();
+        const auto state = wavex_display::ReadSettings();
+        keys[5] = {
+            state.saving ? "Saving..." : "Save brightness",
+            [this] { wavex_display::SaveBrightness(static_cast<uint8_t>(settings_[0].value)); },
+            !state.saving && settings_[0].value != state.saved_brightness,
+            state.saving ? "Saving device setting" : "No brightness change",
+            false,
+            SoftkeyRole::Primary};
+        return keys;
+    }
+
+   private:
+    void refreshStatus() {
+        const auto state = wavex_display::ReadSettings();
+        const char* value = state.saving                                   ? "Saving..."
+                            : state.error != ESP_OK                        ? "NVS error - retry"
+                            : settings_[0].value != state.saved_brightness ? "Unsaved preview"
+                                                                           : "Saved";
+        if (settings_[1].text != value) {
+            settings_[1].text = value;
+            if (valueLabels_.size() > 1 && valueLabels_[1] &&
+                std::strcmp(lv_label_get_text(valueLabels_[1]), value))
+                lv_label_set_text(valueLabels_[1], value);
+            UINavigator::instance().refreshSoftkeys();
+        }
+    }
+    lv_timer_t* timer_ = nullptr;
+};
 
 // The root menu gets four fast-path softkeys (Project files / Patterns /
 // Songs / Bank) beside Open, so a common destination is one press instead of
@@ -230,30 +294,7 @@ std::shared_ptr<UIPage> createSettingsGroup() {
 }
 
 std::shared_ptr<UIPage> createDisplaySettingsPage() {
-    auto page = std::make_shared<UISettingsPage>("Display");
-
-    // Brightness is real: the Waveshare panel's backlight driver is an I2C
-    // device and the BSP exposes bsp_display_brightness_set(). display_manager
-    // drives it to 100% once at start-up so this row's initial value is the
-    // truth rather than a guess - the BSP has no getter.
-    //
-    // The write is a 2-byte I2C transmit at 100 kHz with a 50 ms timeout, so
-    // it is *bounded* - the property that matters, and not the kind of
-    // open-ended block that has frozen this display before. Its actual cost on
-    // the UI task is unmeasured; it happens at the rate a human turns an
-    // encoder, and the sweep is on the bench list in roadmap
-    // § Outstanding hardware verification.
-    page->addSetting("Brightness", 100, 10, 100, applyBrightness, formatPercent);
-    page->setDesc("Brightness", "Backlight PWM / 10-100");
-
-    // Contrast is gone rather than stubbed: this is a MIPI-DSI panel driven by
-    // an HX8394 with no contrast control to offer, so the row could never do
-    // anything. A control that cannot exist is not a TODO.
-    page->addInfo("Screen blanking", "after 5 min; touch/button/encoder wakes");
-    page->addUnimplemented("Rotation", "not implemented - fixed landscape");
-    page->addUnimplemented("Save on power-off", "not implemented - settings reset at boot");
-
-    return page;
+    return std::make_shared<DisplaySettingsPage>();
 }
 
 }  // namespace wavex_ui

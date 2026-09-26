@@ -74,6 +74,64 @@ TEST_F(BankFileJobTest, EmptyCreateSparseStoreCopyAndClearPreserveSlotIdentity) 
     EXPECT_FALSE(job.Index().slots[127].used());
     EXPECT_EQ(*fs.GetFile("0:/wavex/banks/Base.wxb"), original);
 }
+TEST_F(BankFileJobTest, PortableCopyEmbedsPrivateWavPathsAndPreservesSource) {
+    auto& fs = MockFatFS::Instance();
+    doc->osc[0].zone_count = 2;
+    doc->osc[0].zones[1].index = 1;
+    std::strcpy(doc->osc[0].zones[1].path, "/snare.wav");
+    const std::vector<uint8_t> kick{1, 2, 3, 4};
+    const std::vector<uint8_t> snare{5, 6, 7};
+    fs.AddFile("/keys.wav", kick);
+    fs.AddFile("/snare.wav", snare);
+    Save();
+    const auto source = *fs.GetFile("0:/wavex/banks/Base.wxb");
+    auto scratch = std::make_unique<Wxi::InstrumentFile>();
+    ASSERT_TRUE(job.SaveCopy("Road", 2, "Base", -1, nullptr, true, scratch.get()));
+    ASSERT_EQ(Complete(), R::Saved);
+    EXPECT_EQ(*fs.GetFile("0:/wavex/banks/Base.wxb"), source);
+    ASSERT_NE(fs.GetFile("0:/wavex/banks/Road/samples/127-00.wav"), nullptr);
+    EXPECT_EQ(*fs.GetFile("0:/wavex/banks/Road/samples/127-00.wav"), kick);
+    EXPECT_EQ(*fs.GetFile("0:/wavex/banks/Road/samples/127-01.wav"), snare);
+    ASSERT_TRUE(job.ReadInstrument("Road", 127, *scratch));
+    ASSERT_EQ(Complete(), R::InstrumentRead);
+    EXPECT_STREQ(scratch->osc[0].zones[0].path, "0:/wavex/banks/Road/samples/127-00.wav");
+    EXPECT_STREQ(scratch->osc[0].zones[1].path, "0:/wavex/banks/Road/samples/127-01.wav");
+}
+TEST_F(BankFileJobTest, PortableCopyChecksDependenciesBeforeCreatingFolder) {
+    Save();
+    auto& fs = MockFatFS::Instance();
+    auto scratch = std::make_unique<Wxi::InstrumentFile>();
+    ASSERT_TRUE(job.SaveCopy("Missing", 2, "Base", -1, nullptr, true, scratch.get()));
+    EXPECT_EQ(Complete(), R::MissingSample);
+    EXPECT_EQ(fs.GetDirectory("0:/wavex/banks/Missing"), nullptr);
+    EXPECT_EQ(fs.GetFile("0:/wavex/banks/Missing.wxb"), nullptr);
+}
+TEST_F(BankFileJobTest, PortableCopyRemovesPartialWavAndUnpublishedBank) {
+    auto& fs = MockFatFS::Instance();
+    fs.AddFile("/keys.wav", {1, 2, 3, 4});
+    Save();
+    auto scratch = std::make_unique<Wxi::InstrumentFile>();
+    ASSERT_TRUE(job.SaveCopy("Failing", 2, "Base", -1, nullptr, true, scratch.get()));
+    constexpr char copied[] = "0:/wavex/banks/Failing/samples/127-00.wav";
+    for (unsigned i = 0; i < 70000 && job.Busy() && !fs.GetFile(copied); ++i)
+        job.Pump();
+    ASSERT_TRUE(job.Busy());
+    fs.write_limit = 1;
+    EXPECT_EQ(Complete(), R::NoSpace);
+    EXPECT_EQ(fs.GetFile(copied), nullptr);
+    EXPECT_EQ(fs.GetFile("0:/wavex/banks/Failing.wxb"), nullptr);
+    EXPECT_EQ(fs.GetFile("0:/wavex/banks/.Failing-00000002.tmp"), nullptr);
+}
+TEST_F(BankFileJobTest, PortableCopyRejectsInsufficientSpaceBeforeCreatingFolder) {
+    auto& fs = MockFatFS::Instance();
+    fs.AddFile("/keys.wav", {1, 2, 3, 4});
+    Save();
+    fs.free_clusters = 0;
+    auto scratch = std::make_unique<Wxi::InstrumentFile>();
+    ASSERT_TRUE(job.SaveCopy("Full", 2, "Base", -1, nullptr, true, scratch.get()));
+    EXPECT_EQ(Complete(), R::NoSpace);
+    EXPECT_EQ(fs.GetDirectory("0:/wavex/banks/Full"), nullptr);
+}
 TEST_F(BankFileJobTest, SpaceAndSpaceQueryFailureCreateNothing) {
     auto& fs = MockFatFS::Instance();
     fs.free_clusters = 0;

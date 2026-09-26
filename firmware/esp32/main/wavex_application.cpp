@@ -41,6 +41,7 @@ typedef int esp_err_t;
 #endif
 
 #ifndef WAVEX_TEST_BUILD
+#include "display_settings_store.h"
 #include "log_ring.h"
 #include "pcnt_task.h"
 // MIDI input tasks (roadmap Phase 1 item 8)
@@ -67,6 +68,7 @@ bool WaveXApplication::initialize() {
     }
 
 #ifndef WAVEX_TEST_BUILD
+    wavex_display::LoadSettings();
     // Reroute ESP_LOGx through the non-blocking ring before anything chatty
     // starts; see log_ring.h for why the default blocking sink is a problem.
     if (wavex_log_ring_install() != ESP_OK) {
@@ -137,6 +139,7 @@ void WaveXApplication::run() {
 
 #ifndef WAVEX_TEST_BUILD
         wavex_midi::ServiceUsbSettings();
+        wavex_display::ServiceSettings();
 #endif
         // UART operations are handled by inter_mcu
 

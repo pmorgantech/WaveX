@@ -24,6 +24,18 @@ TEST(BankProtocol, OperationsAndRetainedResultsRoundTrip) {
         EXPECT_EQ(std::memcmp(&read, &request, sizeof(read)), 0);
         EXPECT_TRUE(IsValidBankOp(read));
     }
+    BankOpMessage portable;
+    portable.request_id = 123;
+    portable.op = BANK_SAVE_COPY;
+    portable.flags = BANK_WITH_SAMPLES;
+    ASSERT_GT(ProtocolHandler::CreatePacket(
+                  packet.data(), packet.size(), MSG_BANK_OP, &portable, sizeof(portable)),
+              0u);
+    BankOpMessage portable_read;
+    ASSERT_TRUE(ProtocolHandler::ParseMessage(
+        packet.data(), MSG_BANK_OP, &portable_read, sizeof(portable_read)));
+    EXPECT_EQ(std::memcmp(&portable_read, &portable, sizeof(portable)), 0);
+    EXPECT_TRUE(IsValidBankOp(portable_read));
     for (uint8_t error = BANK_OK; error <= BANK_BAD_SLOT; ++error) {
         BankStatusMessage status;
         status.request_id = 1;
@@ -60,6 +72,8 @@ TEST(BankProtocol, RejectsInvalidBoundsFlagsAndStatus) {
     op.track = 0;
     op.flags = 2;
     EXPECT_FALSE(IsValidBankOp(op));
+    op.op = BANK_SAVE_COPY;
+    EXPECT_TRUE(IsValidBankOp(op));
     op.flags = 0;
     op.op = BANK_PRELOAD + 1;
     EXPECT_FALSE(IsValidBankOp(op));

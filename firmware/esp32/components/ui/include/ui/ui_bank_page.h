@@ -42,6 +42,7 @@ class UIBankPage : public UIPage {
     void openNameSheet();
     void browseFiles();
     bool open_browsed_ = false;
+    uint32_t browser_index_ = 0;
     uint32_t open_browsed_at_ = 0;
     lv_obj_t* field_ = nullptr;
     lv_obj_t* hint_ = nullptr;
@@ -58,6 +59,7 @@ class UIBankPage : public UIPage {
     char source_name_[24]{};
     WaveX::Protocol::BankSlotOpMessage transfer_draft_;
     uint8_t confirm_ = 0, slot_ = 0;
+    bool save_with_samples_ = false;
     WaveX::Protocol::BankOpMessage draft_;
     char message_[192]{};
 };

@@ -384,7 +384,8 @@ The operation names and progress sketch below remain
 **target design**; the as-built wire contract is in
 [the protocol reference](inter-mcu-protocol.md). Projects persist and restore the
 selected Bank index; sample preload remains explicit. V1 retains named-copy
-editing rather than an unsaved Bank copy. Save-with-samples remains future work.
+editing rather than an unsaved Bank copy. Save copy optionally includes the
+referenced WAVs; physical card portability remains open in HV-038.
 
 Every machine surveyed (Digitakt's 128-Sound pool, Octatrack's 128 Flex slots, E-mu's bank image, EP-133's numbered sounds, MIDI itself) has a numbered table of ready sounds. WaveX's is the **Bank**:
 
@@ -393,7 +394,7 @@ Every machine surveyed (Digitakt's 128-Sound pool, Octatrack's 128 Flex slots, E
 - **Recall** (`MSG_BANK_OP`): `LOAD_BANK path`, `SAVE_BANK path`, `LOAD_SLOT n → track` (UI: with the §1.3 confirmation if the Track is occupied), `STORE_TRACK track → slot n`, `CLEAR_SLOT n`, `PRELOAD`. Status via `MSG_BANK_STATUS` with the same progress shape as `MSG_INST_STATUS`.
 - **Program Change**: MIDI PC *n* on a Track's `midi_in` channel loads Bank slot *n* into that Track when `Track::program_change` is on (default on). It replaces without a dialog — the message *is* the instruction, addressed by the user's own routing — but the Track is stopped per-track (§4), never globally. Bank Select MSB/LSB chooses through a saved Project-wide number-to-file map; successful Program Change publishes one current Bank per Project. See [Bank persistence](bank-persistence.md#project-wide-midi-bank-select).
 - **Not** an owner: a Bank never plays. The 16 Tracks hold copies. Editing a Track's Instrument does not write back to the Bank until `STORE_TRACK`; that is what makes "tweak, compare, keep or discard" safe.
-- **Location**: `0:/wavex/banks/<name>.wxb`. "Save with samples" copies referenced WAVs into `banks/<name>/samples/` and rewrites the paths, for a self-contained set that survives a card reorganisation.
+- **Location**: `0:/wavex/banks/<name>.wxb`. "Save with samples" copies referenced WAVs into `banks/<name>/samples/` and rewrites each Zone path to that fixed card location. Copy the `.wxb` and its same-named folder together to the same WaveX layout on another card.
 
 ---
 

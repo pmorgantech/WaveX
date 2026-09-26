@@ -185,10 +185,12 @@ playback remains uninterrupted.
   optional Song references. Resolve automation, stop/seek, deletion and Pattern
   authority before versioned storage and atomic recall.
 - Send effects and their macro controls; tuning/scales.
-- Instrument/Bank browser quality and Bank “save with samples”. Instrument
-  Save with samples has a frontend choice; its physical gate remains HV-036.
+- Instrument/Bank browser quality at 500 entries and Bank file selection
+  under media loss (HV-034). Bank and Instrument Save with samples require
+  physical card, recovery and loaded-audio acceptance (HV-038, HV-036).
 - Project-wide MIDI Bank Select physical acceptance: [HV-037](hardware-validation.md#hv-037--project-wide-midi-bank-select).
-- Device/Project settings ownership and persistence; USB sample import.
+- Remaining Device/Project settings ownership and persistence, including
+  physical brightness reboot acceptance (HV-018); USB sample import.
 - Measured CPU/memory headroom pass. Consider polyphase sample-rate conversion
   only when profiling identifies a meaningful linear-interpolation cost or
   quality limit.

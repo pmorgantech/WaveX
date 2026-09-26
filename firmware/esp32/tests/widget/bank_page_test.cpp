@@ -152,11 +152,25 @@ bool inter_mcu_get_bank_status(BankStatusMessage* out) {
 }
 namespace wavex_ui {
 std::shared_ptr<UIPage> createBankBrowserPage(std::function<void(const char*)> selected,
-                                              const char*) {
+                                              const char*,
+                                              uint32_t&) {
     bank_browser_selection = std::move(selected);
     return std::make_shared<Root>();
 }
 }  // namespace wavex_ui
+TEST_F(BankPageTest, SaveCopySamplesChoiceDefaultsOffAndUsesFlagOnlyWhenSelected) {
+    char reply[32];
+    ASSERT_TRUE(page->consoleCommand("NAME Road kit", reply, sizeof(reply)));
+    Press(3, true);
+    EXPECT_TRUE(mutations.empty());
+    EXPECT_EQ(page->getSoftkeys()[2].label, "WAVs: Off");
+    Press(2);
+    EXPECT_EQ(page->getSoftkeys()[2].label, "WAVs: On");
+    Press(5);
+    ASSERT_EQ(mutations.size(), 1u);
+    EXPECT_EQ(mutations[0].op, BANK_SAVE_COPY);
+    EXPECT_EQ(mutations[0].flags, BANK_WITH_SAMPLES);
+}
 TEST_F(BankPageTest, BrowsedBankWaitsForFreshStatusAndOpensOnce) {
     Press(1, true);
     EXPECT_TRUE(mutations.empty());

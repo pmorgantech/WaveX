@@ -86,6 +86,23 @@ TEST_F(FsBrowseTest, ListsSfzInstrumentsCaseInsensitively) {
     EXPECT_STREQ(entries[0].name, "piano.sfz");
     EXPECT_STREQ(entries[1].name, "STRINGS.SFZ");
 }
+TEST_F(FsBrowseTest, BankFilterKeepsPortableFoldersOutOfTheFileLimit) {
+    std::vector<MockFileEntry> listing;
+    for (unsigned i = 0; i < 500; ++i) {
+        const auto name = "Bank" + std::to_string(i);
+        listing.emplace_back(name, true);
+        listing.emplace_back(name + ".wxb", false, 100);
+    }
+    CreateTestDirectory("/wavex/banks", listing);
+    FileEntry entries[20]{};
+    size_t total = 0, written = 0;
+    ASSERT_TRUE(ListDir(
+        "/wavex/banks", entries, 20, total, 480, written, WaveX::Protocol::BrowseFilter::Banks));
+    EXPECT_EQ(total, 500u);
+    EXPECT_EQ(written, 20u);
+    EXPECT_STREQ(entries[0].name, "Bank480.wxb");
+    EXPECT_STREQ(entries[19].name, "Bank499.wxb");
+}
 
 // Test: ListDir with subdirectory (should include ".." entry)
 TEST_F(FsBrowseTest, SubdirectoryWithParentEntry) {

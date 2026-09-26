@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include "display_settings_store.h"
 #include "esp_timer.h"
 #include "midi_out.h"
 #include "midi_task.h"
@@ -306,6 +307,38 @@ esp_err_t nvs_commit(nvs_handle_t) {
     return commit_result;
 }
 void nvs_close(nvs_handle_t) {}
+
+TEST(DisplaySettings, SaveAndReloadBrightness) {
+    nvs_result = commit_result = ESP_OK;
+    stored = staged = -1;
+    wavex_display::LoadSettings();
+    EXPECT_EQ(wavex_display::ReadSettings().saved_brightness, 100);
+    ASSERT_TRUE(wavex_display::SaveBrightness(42));
+    EXPECT_TRUE(wavex_display::ReadSettings().saving);
+    EXPECT_FALSE(wavex_display::SaveBrightness(55));
+    wavex_display::ServiceSettings();
+    EXPECT_EQ(stored, 42);
+    EXPECT_EQ(wavex_display::ReadSettings().saved_brightness, 42);
+    stored = 42;
+    wavex_display::LoadSettings();
+    EXPECT_EQ(wavex_display::ReadSettings().saved_brightness, 42);
+}
+TEST(DisplaySettings, InvalidValueAndFailedCommitRetainConfirmedBrightness) {
+    nvs_result = commit_result = ESP_OK;
+    stored = 255;
+    wavex_display::LoadSettings();
+    EXPECT_EQ(wavex_display::ReadSettings().saved_brightness, 100);
+    EXPECT_EQ(wavex_display::ReadSettings().error, ESP_ERR_INVALID_RESPONSE);
+    stored = 40;
+    wavex_display::LoadSettings();
+    commit_result = ESP_FAIL;
+    ASSERT_TRUE(wavex_display::SaveBrightness(70));
+    wavex_display::ServiceSettings();
+    EXPECT_EQ(wavex_display::ReadSettings().saved_brightness, 40);
+    EXPECT_EQ(wavex_display::ReadSettings().error, ESP_FAIL);
+    EXPECT_EQ(stored, 40);
+    commit_result = ESP_OK;
+}
 
 TEST_F(UsbMidi, SelectsStreamingInterfaceAndRejectsAllTruncations) {
     UsbMidiInterface result;

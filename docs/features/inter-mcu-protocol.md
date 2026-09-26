@@ -713,6 +713,12 @@ completion by operation **and** ID and invalidate the Pool cache on successful
 recall. Both images must be upgraded for this extension; existing wire layouts
 and operation values stay unchanged.
 
+`BANK_WITH_SAMPLES` uses flag bit 1 of `BankOpMessage` for `BANK_SAVE_COPY`
+only; bit 0 remains replacement confirmation. Other operations reject the
+new bit. The packed message size and protocol number are unchanged, but both
+images need the new behavior before using the flag. Save completion retains
+the usual correlated `BankStatusMessage` outcome.
+
 Busy or unmatched events are not queued/replayed. No Bank, empty slot or failed
 staging preserves Track Instruments and uses existing Bank errors. See
 [Bank persistence](bank-persistence.md#midi-program-change-recall) for routing,

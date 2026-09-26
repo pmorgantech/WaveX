@@ -3,6 +3,7 @@
 #include "../styles/ui_theme.h"
 #include "bsp/esp32_p4_nano.h"
 #include "config/pin_config.h"
+#include "display_settings_store.h"
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "esp_check.h"
@@ -327,8 +328,12 @@ esp_err_t DisplayManager::initLvglDisplay() {
     // Settings > Display would open showing a number that is not the truth.
     // The BSP offers no getter, so a known write is the only way to make the
     // UI's model and the hardware agree.
-    if (esp_err_t err = setBrightness(100); err != ESP_OK) {
-        ESP_LOGW(TAG, "Backlight set to 100%% failed (%d); brightness readout may be wrong", err);
+    const uint8_t saved_brightness = wavex_display::ReadSettings().saved_brightness;
+    if (esp_err_t err = setBrightness(saved_brightness); err != ESP_OK) {
+        ESP_LOGW(TAG,
+                 "Backlight set to %u%% failed (%d); brightness readout may be wrong",
+                 static_cast<unsigned>(saved_brightness),
+                 err);
     }
 
     screen_blanker_.Init(nowMs());

@@ -43,9 +43,13 @@ Track and mixer setup already owned by Project. Existing design documents use
 or a second independently managed hierarchy. The existing Project data type
 already stores Tracks directly.
 
-Project persistence currently has a host-tested data model and codec. Device
-save/load, complete session restore and Song execution remain unfinished.
-There are no implemented Scene slots or Scene recall controls yet.
+Project Save copy/Load owns Track routing and mix, Patterns, Songs and the
+Project-wide MIDI Bank map. Device settings stay in ESP32 NVS: USB MIDI port
+mode, panel pot calibration and saved display brightness. Display brightness
+previews live, then Settings → Display → Save brightness commits it; leaving
+without saving restores the last saved level. NVS failures keep that last
+confirmed value and never erase calibration. Scene slots and recall remain
+future work. Physical reboot and recovery checks remain open.
 
 ## Menu structure
 

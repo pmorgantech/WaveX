@@ -46,6 +46,10 @@ class UITabHostPage : public UIPage {
     const char* name() const override { return name_.c_str(); }
     void onEnter(lv_obj_t* parent) override;
     void onExit() override;
+    bool canLeave() override {
+        auto* page = activePage();
+        return !page || page->canLeave();
+    }
     EncoderBindings encoderBindings() override {
         auto* page = activePage();
         return page ? page->encoderBindings() : EncoderBindings{};

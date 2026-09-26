@@ -205,6 +205,9 @@ void UIBankPage::service() {
                 "%s",
                 received.error == BANK_OK && received.completed_op == BANK_PRELOAD
                     ? "Bank samples preloaded and pinned until unloaded. Tracks unchanged."
+                : received.error == BANK_OK && received.completed_op == BANK_SAVE_COPY &&
+                        (draft_.flags & BANK_WITH_SAMPLES)
+                    ? "Bank copied with WAVs. Copy the .wxb and its sample folder together."
                     : errorText(received.error));
         }
         if (!pending_id_ && midi_completion)
@@ -328,7 +331,10 @@ void UIBankPage::choose(uint8_t op) {
         transfer_draft_.destination_slot = slot_;
         detail::CopyWireString(transfer_draft_.name, sizeof(transfer_draft_.name), draft_.name);
     }
-    if (isTransfer(op) || op == BANK_RECALL || op == BANK_STORE_COPY || op == BANK_CLEAR_COPY) {
+    if (op == BANK_SAVE_COPY)
+        save_with_samples_ = false;
+    if (isTransfer(op) || op == BANK_RECALL || op == BANK_STORE_COPY || op == BANK_CLEAR_COPY ||
+        op == BANK_SAVE_COPY) {
         confirm_ = op;
         if (isTransfer(op))
             std::snprintf(message_,
@@ -340,6 +346,12 @@ void UIBankPage::choose(uint8_t op) {
                           draft_.name,
                           status_.occupied ? "Destination replaced. " : "",
                           op == BANK_MOVE_SLOT ? "Source cleared in new Bank." : "Source kept.");
+        else if (op == BANK_SAVE_COPY)
+            std::snprintf(message_,
+                          sizeof(message_),
+                          "Save Bank copy '%s'? WAVs: %s. The current Bank file is preserved.",
+                          draft_.name,
+                          save_with_samples_ ? "On" : "Off");
         else if (op == BANK_RECALL)
             std::snprintf(message_,
                           sizeof(message_),
@@ -363,8 +375,10 @@ void UIBankPage::choose(uint8_t op) {
 void UIBankPage::send(uint8_t op) {
     if (!ready() || draft_.op != op || draft_.track != getCurrentTrack())
         return;
-    if (confirm_)
+    if (confirm_ && op != BANK_SAVE_COPY)
         draft_.flags = BANK_CONFIRM_REPLACE;
+    if (op == BANK_SAVE_COPY && save_with_samples_)
+        draft_.flags |= BANK_WITH_SAMPLES;
     confirm_ = 0;
     transfer_draft_.flags = draft_.flags;
     const auto result = isTransfer(op) ? inter_mcu_send_bank_slot_op(transfer_draft_)
@@ -402,7 +416,8 @@ void UIBankPage::browseFiles() {
             open_browsed_ = true;
             open_browsed_at_ = lv_tick_get();
         },
-        field_text_));
+        field_text_,
+        browser_index_));
 }
 void UIBankPage::openNameSheet() {
     if (sheet_.open())
@@ -499,7 +514,28 @@ std::array<Softkey, NUM_SOFTKEYS> UIBankPage::getSoftkeys() {
     }
     if (confirm_) {
         keys[0] = {"Cancel", [this] { cancel(); }};
-        keys[1] = {"Confirm", [this] { send(confirm_); }, ready(), "Waiting for the audio engine"};
+        if (confirm_ == BANK_SAVE_COPY) {
+            keys[2] = {save_with_samples_ ? "WAVs: On" : "WAVs: Off", [this] {
+                           save_with_samples_ = !save_with_samples_;
+                           std::snprintf(message_,
+                                         sizeof(message_),
+                                         "Save Bank copy '%s'? WAVs: %s. The current Bank file is "
+                                         "preserved.",
+                                         draft_.name,
+                                         save_with_samples_ ? "On" : "Off");
+                           render();
+                           UINavigator::instance().refreshSoftkeys();
+                       }};
+            keys[2].active = save_with_samples_;
+            keys[5] = {"Confirm",
+                       [this] { send(confirm_); },
+                       ready(),
+                       "Waiting for the audio engine",
+                       false,
+                       SoftkeyRole::Primary};
+        } else
+            keys[1] = {
+                "Confirm", [this] { send(confirm_); }, ready(), "Waiting for the audio engine"};
         return keys;
     }
     if (maps_) {

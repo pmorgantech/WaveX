@@ -78,6 +78,10 @@ void UITabHostPage::activate(int index) {
     if (index < 0 || index >= static_cast<int>(tabs_.size()) || index == active_) {
         return;
     }
+    if (UIPage* prev = activePage(); prev && !prev->canLeave()) {
+        tabGroupSetActive(tabview_, static_cast<uint32_t>(active_), false);
+        return;
+    }
     beginPageTransitionProfile();
     // Tear the outgoing child down before building the incoming one. Both at
     // once would briefly double this page's LVGL memory, and a page that polls

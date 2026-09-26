@@ -542,13 +542,9 @@ bool wavex_file_browser_navigate_to(wavex_file_browser_t* browser, const char* p
     browser->first_visible_index = 0;
     browser->selected_index = 0;
 
-    bool success = refresh_file_list(browser);
-
-    if (success && browser->dir_changed_cb) {
-        browser->dir_changed_cb(browser->current_path, browser->user_data);
-    }
-
-    return success;
+    // The request may time out or be superseded. Publish directory identity
+    // only when its correlated listing is accepted in apply_browse_response().
+    return refresh_file_list(browser);
 }
 
 bool wavex_file_browser_navigate_up(wavex_file_browser_t* browser) {

@@ -13,6 +13,16 @@ versioning and release process.
 
 ### Added
 
+- Bank Save copy can include its referenced WAVs. The frontend asks for an
+  explicit `WAVs: Off/On` choice; the Daisy checks dependencies and free space
+  before copying into the new Bank's sample folder, then publishes the new
+  `.wxb` only after every copy and write succeeds. Physical portability,
+  recovery and loaded-audio acceptance remain open in HV-038.
+- Display brightness now has an explicit NVS Save action. Saved brightness is
+  restored at boot; leaving with an unsaved preview restores the confirmed
+  level. Flash writes run on the application loop. Reboot and panel checks
+  remain open in HV-018c.
+
 - Project-wide MIDI Bank Select: assign up to 128 stable Bank numbers across
   the full CC0/CC32 range in Bank Manager's MIDI banks tab. Project Save/Load
   retains the map. CC selects an address; Program Change atomically recalls
@@ -811,6 +821,13 @@ versioning and release process.
   prerequisite for the pad grid and MIDI clock out.
 
 ### Changed
+
+- Bank Files restores its prior selected index on re-entry, handles bounded
+  multi-step encoder turns and filters portable sample folders out of the
+  500-file Bank listing.
+- Instrument browsing now retains its last confirmed directory and selection
+  across an in-flight or failed listing; directory state changes only after a
+  correlated reply is accepted.
 
 - Keep the fixed LVGL softkey bar across page transitions. Only keys whose
   visible state changes are redrawn; callbacks and metadata still follow the
