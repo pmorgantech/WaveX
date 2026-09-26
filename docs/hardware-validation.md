@@ -3596,20 +3596,20 @@ result. Keep HV-034 and HV-016 open until their separate full gates pass.
 and PCM24 WAVs, a resident sample with edited START/END and an enabled loop,
 another Track playing, serial logs and callback/stream counters.
 
-- [ ] In Sample Edit → Save As, toggle Trim On and save a new name. Verify
+- [ ] In Sample Edit → Save As, select Range Trim and save a new name. Verify
   the new WAV contains exactly START–END frames, sounds correct after Browse
   load, and its loop/region sidecar matches the rebased positions. The source
   WAV, current Pool identity and Track sound remain unchanged. Repeat with
-  Trim Off to confirm a complete byte-for-byte copy.
-- [ ] Select Level: Gain for a PCM16 source, first alone and then with Trim On.
+  Range All to confirm a complete byte-for-byte copy.
+- [ ] Select Level: Gain for a PCM16 source, first alone and then with Range Trim.
   Confirm the output PCM carries the expected level, the new sidecar gain is
   unity, gain-only output retains its original region/loop bounds, and loading
   does not apply gain twice. A PCM24 source must be refused before output
-  creation. Trim and Level default to Off and Keep on a fresh Save As entry.
+  creation. Range and Level default to All and Keep on a fresh Save As entry.
 - [ ] Cycle Level to Norm for a quiet PCM16 source with known peaks. Verify
   the printed file reaches full-scale peak without clipping or changing sign,
   a silent source stays silent, and the output sidecar gain is unity. Repeat
-  with Trim On and verify only the selected range determines the peak. During
+  with Range Trim and verify only the selected range determines the peak. During
   the two passes, progress must advance and no file may publish before both
   the render and sidecar are closed. Level resets to Keep on a fresh entry.
 - [ ] Toggle Fades: Print with saved fade-in/out on PCM16, alone and with
@@ -3622,6 +3622,14 @@ another Track playing, serial logs and callback/stream counters.
   markers, and confirm fade-in/out durations swap. Combine Reverse with Level
   and fade printing on PCM16; verify the source and active Track remain intact.
   Reverse defaults to Off on a fresh entry.
+- [ ] Select Range Loop for enabled mono/stereo PCM16 loops with crossfade
+  off and on. Confirm Render loop extracts exactly one repeating period, the
+  printed seam agrees with audition, and the new whole-file loop has zero
+  crossfade/fades while retaining gain and channel selection. Confirm All/Trim
+  remain available, other print controls reset/disable in Loop, and Cancel
+  remains usable during rendering. Disabled/short loops and PCM24 must fail
+  before output creation. Record image identities, PCM comparison and listening
+  evidence; host PCM and widget tests do not close this check.
 - [ ] Save during playback, sequencing and streaming. Measure foreground
   pump time, callback DWT peak, stream low-water/underruns and UI progress.
   Require no audible interruption, stalled control or lost terminal status.

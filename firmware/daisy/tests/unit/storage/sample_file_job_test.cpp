@@ -154,6 +154,143 @@ TEST_F(SampleFileJobTest, RenderTrimFailureLeavesSourceAndNoPublishedOutput) {
     EXPECT_EQ(MockFatFS::Instance().GetFile("/samples/Copy.wav-00000001.tmp"), nullptr);
     EXPECT_EQ(*MockFatFS::Instance().GetFile("/samples/source.wav"), source);
 }
+TEST_F(SampleFileJobTest, RenderLoopPrintsStereoSeamAcrossAdaptiveChunks) {
+    auto& fs = MockFatFS::Instance();
+    auto* wave = fs.MutableFile("/samples/source.wav");
+    for (uint32_t frame = 0; frame < 5000; ++frame) {
+        const int16_t left = static_cast<int16_t>(frame * 5);
+        const int16_t right = static_cast<int16_t>(-int32_t(frame) * 3);
+        std::memcpy(wave->data() + 44 + frame * 4, &left, 2);
+        std::memcpy(wave->data() + 46 + frame * 4, &right, 2);
+    }
+    const auto original = *wave;
+    geometry.sample.loop_enabled = 1;
+    geometry.sample.loop_crossfade_ms = 20;  // 960 source frames
+    geometry.sample.fade_in_ms = 20;
+    geometry.sample.fade_out_ms = 40;
+    geometry.sample.channel_mode = SAMPLE_CH_RIGHT;
+    Begin(SAMPLE_FILE_RENDER_LOOP);
+    for (unsigned i = 0; i < 100 && job.Busy(); ++i) {
+        job.Pump();
+        job.ObserveStep(480u * 2500u, 480u);
+    }
+    ASSERT_FALSE(job.Busy());
+    ASSERT_EQ(job.Error(), SAMPLE_FILE_OK);
+    const auto* rendered = fs.GetFile("/samples/Copy.wav");
+    ASSERT_NE(rendered, nullptr);
+    constexpr uint32_t first = 70 + 960, count = 4000 - first;
+    ASSERT_EQ(rendered->size(), 44u + count * 4u);
+    for (uint32_t frame = 0; frame < count; ++frame) {
+        const uint32_t source = first + frame;
+        double position = source;
+        if (source >= 4000 - 960) {
+            const uint32_t offset = source - (4000 - 960);
+            const double weight = double(offset) / 959;
+            position = source * (1.0 - weight) + (70 + offset) * weight;
+        }
+        int16_t left = 0, right = 0;
+        std::memcpy(&left, rendered->data() + 44 + frame * 4, 2);
+        std::memcpy(&right, rendered->data() + 46 + frame * 4, 2);
+        EXPECT_NEAR(left, position * 5, 2);
+        EXPECT_NEAR(right, position * -3, 2);
+    }
+    SampleFile::Document output;
+    ASSERT_TRUE(Storage::ProbeSampleFile("/samples/Copy.wav", output));
+    auto restored = output.sample;
+    ASSERT_EQ(Storage::ReadSampleSidecar("/samples/Copy.wav", output, restored),
+              Storage::SampleSidecarResult::Loaded);
+    EXPECT_EQ(restored.total_frames, count);
+    EXPECT_EQ(restored.loop_enabled, 1);
+    EXPECT_EQ(restored.start_frame, 0u);
+    EXPECT_EQ(restored.loop_start, 0u);
+    EXPECT_EQ(restored.end_frame, count);
+    EXPECT_EQ(restored.loop_end, count);
+    EXPECT_EQ(restored.loop_crossfade_ms, 0u);
+    EXPECT_EQ(restored.fade_in_ms, 0u);
+    EXPECT_EQ(restored.fade_out_ms, 0u);
+    EXPECT_EQ(restored.gain_db_x10, -75);
+    EXPECT_EQ(restored.channel_mode, SAMPLE_CH_RIGHT);
+    EXPECT_EQ(*fs.GetFile("/samples/source.wav"), original);
+}
+TEST_F(SampleFileJobTest, RenderLoopWithoutCrossfadeCopiesOnlyLoopFrames) {
+    geometry.sample.loop_enabled = 1;
+    const auto original = *MockFatFS::Instance().GetFile("/samples/source.wav");
+    Begin(SAMPLE_FILE_RENDER_LOOP);
+    ASSERT_EQ(Complete(), SAMPLE_FILE_OK);
+    const auto* rendered = MockFatFS::Instance().GetFile("/samples/Copy.wav");
+    ASSERT_NE(rendered, nullptr);
+    ASSERT_EQ(rendered->size(), 44u + (4000u - 70u) * 4u);
+    EXPECT_TRUE(
+        std::equal(rendered->begin() + 44, rendered->end(), original.begin() + 44 + 70 * 4));
+}
+TEST_F(SampleFileJobTest, RenderMonoLoopClampsOverlapAndPreservesExactEndpoints) {
+    auto& fs = MockFatFS::Instance();
+    auto* wave = fs.MutableFile("/samples/source.wav");
+    Wxcf::detail::WriteU16LE(wave->data() + 22, 1);
+    Wxcf::detail::WriteU32LE(wave->data() + 28, 96000);
+    Wxcf::detail::WriteU16LE(wave->data() + 32, 2);
+    for (uint32_t frame = 100; frame < 700; ++frame) {
+        const int16_t value = frame < 400 ? 32767 : -32768;
+        std::memcpy(wave->data() + 44 + frame * 2, &value, 2);
+    }
+    ASSERT_TRUE(Storage::ProbeSampleFile("/samples/source.wav", geometry));
+    geometry.sample.loop_enabled = 1;
+    geometry.sample.loop_start = 100;
+    geometry.sample.loop_end = 700;
+    geometry.sample.loop_crossfade_ms = 20;  // capped to half the 600-frame loop
+    Begin(SAMPLE_FILE_RENDER_LOOP);
+    ASSERT_EQ(Complete(), SAMPLE_FILE_OK);
+    const auto* rendered = fs.GetFile("/samples/Copy.wav");
+    ASSERT_NE(rendered, nullptr);
+    ASSERT_EQ(rendered->size(), 44u + 300u * 2u);
+    int16_t first = 0, last = 0;
+    std::memcpy(&first, rendered->data() + 44, 2);
+    std::memcpy(&last, rendered->data() + 44 + 299 * 2, 2);
+    EXPECT_EQ(first, -32768);
+    EXPECT_EQ(last, 32767);
+}
+TEST_F(SampleFileJobTest, RenderLoopRejectsDisabledAndShortLoopsBeforeCreatingOutput) {
+    Begin(SAMPLE_FILE_RENDER_LOOP);
+    EXPECT_EQ(Complete(), SAMPLE_FILE_BAD_SAMPLE);
+    geometry.sample.loop_enabled = 1;
+    geometry.sample.loop_end = geometry.sample.loop_start + 255;
+    Begin(SAMPLE_FILE_RENDER_LOOP, 2);
+    EXPECT_EQ(Complete(), SAMPLE_FILE_BAD_SAMPLE);
+    EXPECT_EQ(MockFatFS::Instance().GetFile("/samples/Copy.wav"), nullptr);
+    EXPECT_EQ(MockFatFS::Instance().GetFile("/samples/Copy.wav-00000002.tmp"), nullptr);
+}
+TEST_F(SampleFileJobTest, RenderLoopRejectsPcm24BeforeCreatingOutput) {
+    auto& fs = MockFatFS::Instance();
+    auto* wave = fs.MutableFile("/samples/source.wav");
+    wave->resize(44 + 19998);  // complete stereo PCM24 frames
+    Wxcf::detail::WriteU32LE(wave->data() + 4, static_cast<uint32_t>(wave->size() - 8));
+    Wxcf::detail::WriteU32LE(wave->data() + 28, 288000);
+    Wxcf::detail::WriteU16LE(wave->data() + 32, 6);
+    Wxcf::detail::WriteU16LE(wave->data() + 34, 24);
+    Wxcf::detail::WriteU32LE(wave->data() + 40, 19998);
+    ASSERT_TRUE(Storage::ProbeSampleFile("/samples/source.wav", geometry));
+    geometry.sample.loop_enabled = 1;
+    Begin(SAMPLE_FILE_RENDER_LOOP);
+    EXPECT_EQ(Complete(), SAMPLE_FILE_BAD_SAMPLE);
+    EXPECT_EQ(fs.GetFile("/samples/Copy.wav"), nullptr);
+    EXPECT_EQ(fs.GetFile("/samples/Copy.wav-00000001.tmp"), nullptr);
+}
+TEST_F(SampleFileJobTest, CancelLoopRenderRemovesOwnedTemporaryAndRetainsSource) {
+    auto& fs = MockFatFS::Instance();
+    const auto original = *fs.GetFile("/samples/source.wav");
+    geometry.sample.loop_enabled = 1;
+    geometry.sample.loop_crossfade_ms = 20;
+    Begin(SAMPLE_FILE_RENDER_LOOP);
+    for (unsigned i = 0; i < 4; ++i)
+        job.Pump();
+    ASSERT_TRUE(job.Busy());
+    ASSERT_NE(fs.GetFile("/samples/Copy.wav-00000001.tmp"), nullptr);
+    job.Cancel();
+    EXPECT_EQ(job.Error(), SAMPLE_FILE_CANCELLED);
+    EXPECT_EQ(fs.GetFile("/samples/Copy.wav"), nullptr);
+    EXPECT_EQ(fs.GetFile("/samples/Copy.wav-00000001.tmp"), nullptr);
+    EXPECT_EQ(*fs.GetFile("/samples/source.wav"), original);
+}
 TEST_F(SampleFileJobTest, RenderGainPrintsPcmAndClearsGainButKeepsRegion) {
     geometry.sample.gain_db_x10 = -60;
     const auto source = *MockFatFS::Instance().GetFile("/samples/source.wav");

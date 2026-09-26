@@ -5,6 +5,7 @@
 
 #include "audio/sample_gain.hpp"
 #include "audio/sample_load_info.hpp"
+#include "audio/sample_loop.hpp"
 #include "bss_static.hpp"
 #include "card_space.hpp"
 #include "fatfs_wav_reader.hpp"
@@ -134,7 +135,9 @@ bool SampleFileJob::Begin(const SampleFileOpMessage& request,
                  request.op == SAMPLE_FILE_RENDER_TRIM_NORMALIZE;
     render_fades_ = (request.reserved & SAMPLE_FILE_FLAG_PRINT_FADES) != 0;
     reverse_ = (request.reserved & SAMPLE_FILE_FLAG_REVERSE) != 0;
-    render_ = render_trim_ || render_gain_ || normalize_ || render_fades_ || reverse_;
+    render_loop_ = request.op == SAMPLE_FILE_RENDER_LOOP;
+    render_ =
+        render_trim_ || render_gain_ || normalize_ || render_fades_ || reverse_ || render_loop_;
     copy_ = request.op == SAMPLE_FILE_COPY || render_;
     if (copy_ && !Name(request.name)) {
         error_ = SAMPLE_FILE_BAD_NAME;
@@ -171,6 +174,7 @@ bool SampleFileJob::Begin(const SampleFileOpMessage& request,
     normalize_shift_ = 0;
     fade_ = {};
     copy_target_ = source_file_bytes_ = source_data_offset_ = source_start_frame_ = 0;
+    loop_head_frame_ = loop_end_frame_ = loop_overlap_ = 0;
     error_ = SAMPLE_FILE_OK;
     phase_ = Phase::Probe;
     return true;
@@ -240,6 +244,40 @@ void SampleFileJob::ObserveStep(uint32_t cycles, uint32_t cycles_per_us) {
         fast_steps_ = 0;
     }
 }
+bool SampleFileJob::BlendLoop(uint32_t bytes) {
+    if (!loop_overlap_)
+        return true;
+    const uint32_t channels = snapshot_.sample.channels;
+    const uint32_t frame_bytes = channels * 2u;
+    const uint32_t first = source_start_frame_ + copied_ / frame_bytes;
+    const uint32_t blend_start = loop_end_frame_ - loop_overlap_;
+    const uint32_t from = std::max(first, blend_start);
+    const uint32_t to = std::min(first + bytes / frame_bytes, loop_end_frame_);
+    if (from >= to)
+        return true;
+    // The standalone loop operation cannot print region fades. Reuse their
+    // scratch for just this chunk's head, never allocating a whole-loop cache.
+    const uint32_t head_offset =
+        source_data_offset_ + (loop_head_frame_ + from - blend_start) * frame_bytes;
+    const auto resume = f_tell(&input_);
+    UINT read = 0;
+    const UINT head_bytes = (to - from) * frame_bytes;
+    if (f_lseek(&input_, head_offset) != FR_OK || f_tell(&input_) != head_offset ||
+        f_read(&input_, fade_weights_, head_bytes, &read) != FR_OK || read != head_bytes ||
+        f_lseek(&input_, resume) != FR_OK || f_tell(&input_) != resume)
+        return false;
+    auto* pcm = reinterpret_cast<int16_t*>(block_);
+    const uint32_t step = SampleLoop::RampStep(loop_overlap_);
+    for (uint32_t frame = from; frame < to; ++frame) {
+        const uint32_t weight = SampleLoop::Weight(frame - blend_start, loop_overlap_, step);
+        for (uint32_t channel = 0; channel < channels; ++channel) {
+            const uint32_t index = (frame - first) * channels + channel;
+            pcm[index] = SampleLoop::Mix(
+                pcm[index], fade_weights_[(frame - from) * channels + channel], weight);
+        }
+    }
+    return true;
+}
 void SampleFileJob::Pump() {
     switch (phase_) {
         case Phase::Idle:
@@ -264,13 +302,14 @@ void SampleFileJob::Pump() {
                     Finish(SAMPLE_FILE_BAD_SAMPLE);
                     return;
                 }
-                if ((render_gain_ || normalize_ || render_fades_) && source.bits_per_sample != 16) {
+                if ((render_gain_ || normalize_ || render_fades_ || render_loop_) &&
+                    source.bits_per_sample != 16) {
                     Finish(SAMPLE_FILE_BAD_SAMPLE);
                     return;
                 }
-                const uint32_t end =
-                    render_trim_ ? (source.end_frame ? source.end_frame : source.total_frames)
-                                 : source.total_frames;
+                uint32_t end = render_trim_
+                                   ? (source.end_frame ? source.end_frame : source.total_frames)
+                                   : source.total_frames;
                 if (render_fades_) {
                     const uint32_t fade_end =
                         source.end_frame ? source.end_frame : source.total_frames;
@@ -283,6 +322,22 @@ void SampleFileJob::Pump() {
                 const uint64_t frame_bytes =
                     uint64_t(source.channels) * source.bits_per_sample / 8u;
                 source_start_frame_ = render_trim_ ? source.start_frame : 0;
+                if (render_loop_) {
+                    loop_head_frame_ = source.loop_start;
+                    loop_end_frame_ = source.loop_end    ? source.loop_end
+                                      : source.end_frame ? source.end_frame
+                                                         : source.total_frames;
+                    if (!source.loop_enabled || loop_end_frame_ <= loop_head_frame_ ||
+                        loop_end_frame_ - loop_head_frame_ < SampleLoop::kMinLoopFrames) {
+                        Finish(SAMPLE_FILE_BAD_SAMPLE);
+                        return;
+                    }
+                    loop_overlap_ = SampleLoop::CrossfadeFrames(source.loop_crossfade_ms,
+                                                                source.sample_rate,
+                                                                loop_end_frame_ - loop_head_frame_);
+                    source_start_frame_ = loop_head_frame_ + loop_overlap_;
+                    end = loop_end_frame_;
+                }
                 const uint64_t data_bytes = uint64_t(end - source_start_frame_) * frame_bytes;
                 if (data_bytes > UINT32_MAX - 44u ||
                     uint64_t(source_data_offset_) + uint64_t(source_start_frame_) * frame_bytes >
@@ -293,6 +348,13 @@ void SampleFileJob::Pump() {
                 copy_target_ = static_cast<uint32_t>(data_bytes);
                 gain_q13_ = render_gain_ ? AudioEngine::SampleGainQ13(source.gain_db_x10) : 8192;
                 auto& output = snapshot_.sample;
+                if (render_loop_) {
+                    output.total_frames = end - source_start_frame_;
+                    output.start_frame = output.loop_start = 0;
+                    output.end_frame = output.loop_end = output.total_frames;
+                    output.loop_crossfade_ms = 0;
+                    output.fade_in_ms = output.fade_out_ms = 0;
+                }
                 if (render_trim_) {
                     const bool keep_loop = output.loop_enabled &&
                                            output.loop_start >= source_start_frame_ &&
@@ -499,6 +561,10 @@ void SampleFileJob::Pump() {
                 }
             }
             if (f_read(&input_, block_, bytes, &read) != FR_OK || read != bytes) {
+                Finish(SAMPLE_FILE_IO);
+                return;
+            }
+            if (render_loop_ && !BlendLoop(bytes)) {
                 Finish(SAMPLE_FILE_IO);
                 return;
             }

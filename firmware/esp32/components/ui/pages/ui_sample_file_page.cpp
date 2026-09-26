@@ -26,8 +26,9 @@ const char* errorText(uint8_t error) {
         case SAMPLE_FILE_BUSY:
             return "Storage is busy. Wait for the current operation.";
         case SAMPLE_FILE_BAD_SAMPLE:
-            return "Sample unavailable or unsupported. Level/fade print needs PCM16; fade print "
-                   "needs crossfade off.";
+            return "Sample unavailable or unsupported. Level/fades/loop render need PCM16. "
+                   "Loop render needs an enabled loop of at least 256 frames; fade print needs "
+                   "crossfade off.";
         case SAMPLE_FILE_BAD_NAME:
             return "Use letters, numbers, spaces, hyphens or underscores; no outer spaces.";
         case SAMPLE_FILE_EXISTS:
@@ -124,7 +125,9 @@ class SampleFilePage : public UIPage {
             return keys;
         }
         keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
-        keys[1] = {copy_ ? "Save copy" : "Save edits",
+        keys[1] = {!copy_                  ? "Save edits"
+                   : range_ == Range::Loop ? "Render loop"
+                                           : "Save copy",
                    [this] { save(); },
                    ready(),
                    "Waiting for file status"};
@@ -137,7 +140,7 @@ class SampleFilePage : public UIPage {
         else if (copy_)
             keys[4] = {reverse_ ? "Reverse: On" : "Reverse: Off",
                        [this] {
-                           if (!ready())
+                           if (!optionsReady())
                                return;
                            reverse_ = !reverse_;
                            std::snprintf(message_,
@@ -148,19 +151,30 @@ class SampleFilePage : public UIPage {
                            render();
                            UINavigator::instance().refreshSoftkeys();
                        },
-                       ready(),
-                       "Waiting for file status"};
+                       optionsReady(),
+                       optionsWhy()};
         if (copy_)
-            keys[2] = {render_trim_ ? "Trim: On" : "Trim: Off",
+            keys[2] = {range_ == Range::All    ? "Range: All"
+                       : range_ == Range::Trim ? "Range: Trim"
+                                               : "Range: Loop",
                        [this] {
                            if (!ready())
                                return;
-                           render_trim_ = !render_trim_;
-                           std::snprintf(message_,
-                                         sizeof(message_),
-                                         "%s",
-                                         render_trim_ ? "Render only START to END into the new WAV."
-                                                      : "Copy the complete WAV and its edits.");
+                           range_ = static_cast<Range>((static_cast<unsigned>(range_) + 1u) % 3u);
+                           if (range_ == Range::Loop) {
+                               level_mode_ = 0;
+                               reverse_ = render_fades_ = false;
+                           }
+                           std::snprintf(
+                               message_,
+                               sizeof(message_),
+                               "%s",
+                               range_ == Range::Loop
+                                   ? "Render the repeating loop as PCM16, including its "
+                                     "crossfade. Omit attack/release; keep gain and channels."
+                               : range_ == Range::Trim
+                                   ? "Render only START to END into the new WAV."
+                                   : "Copy the complete WAV and its edits.");
                            render();
                            UINavigator::instance().refreshSoftkeys();
                        },
@@ -171,7 +185,7 @@ class SampleFilePage : public UIPage {
                        : level_mode_ == 1 ? "Level: Gain"
                                           : "Level: Norm",
                        [this] {
-                           if (!ready())
+                           if (!optionsReady())
                                return;
                            level_mode_ = (level_mode_ + 1) % 3;
                            std::snprintf(message_,
@@ -184,12 +198,14 @@ class SampleFilePage : public UIPage {
                            render();
                            UINavigator::instance().refreshSoftkeys();
                        },
-                       ready(),
-                       "Waiting for file status"};
+                       optionsReady(),
+                       optionsWhy()};
         if (copy_)
-            keys[5] = {render_fades_ ? "Fades: Print" : "Fades: Keep",
+            keys[5] = {range_ == Range::Loop ? "Fades: Clear"
+                       : render_fades_       ? "Fades: Print"
+                                             : "Fades: Keep",
                        [this] {
-                           if (!ready())
+                           if (!optionsReady())
                                return;
                            render_fades_ = !render_fades_;
                            std::snprintf(message_,
@@ -201,8 +217,8 @@ class SampleFilePage : public UIPage {
                            render();
                            UINavigator::instance().refreshSoftkeys();
                        },
-                       ready(),
-                       "Waiting for file status"};
+                       optionsReady(),
+                       optionsWhy()};
         return keys;
     }
     std::array<Softkey, NUM_SOFTKEYS> getShiftedSoftkeys() override { return getSoftkeys(); }
@@ -213,14 +229,15 @@ class SampleFilePage : public UIPage {
             out + len,
             cap - len,
             " samplefileid=%u fileready=%u filebusy=%u fileprogress=%u filepending=%lu "
-            "fileerror=%u filecompleted=%lu",
+            "fileerror=%u filecompleted=%lu filerange=%u",
             sample_id_,
             ready(),
             status_.busy,
             status_.progress,
             static_cast<unsigned long>(pending_),
             status_.error,
-            static_cast<unsigned long>(status_.completed_request_id));
+            static_cast<unsigned long>(status_.completed_request_id),
+            static_cast<unsigned>(range_));
         return n > 0 ? len + static_cast<size_t>(n) : len;
     }
     bool consoleCommand(const char* args, char* reply, size_t cap) override {
@@ -240,6 +257,12 @@ class SampleFilePage : public UIPage {
     }
 
    private:
+    enum class Range { All, Trim, Loop };
+    bool optionsReady() const { return ready() && range_ != Range::Loop; }
+    const char* optionsWhy() const {
+        return range_ == Range::Loop ? "Loop render uses its own range and crossfade settings"
+                                     : "Waiting for file status";
+    }
     bool ready() const {
         return alive_ && valid_ && !pending_ && !status_.busy &&
                uint32_t(lv_tick_get() - received_) < 1500;
@@ -282,16 +305,18 @@ class SampleFilePage : public UIPage {
         SampleFileOpMessage request;
         request.request_id = nextId();
         request.sample_id = sample_id_;
-        request.op = !copy_                             ? SAMPLE_FILE_SAVE
-                     : render_trim_ && level_mode_ == 2 ? SAMPLE_FILE_RENDER_TRIM_NORMALIZE
-                     : render_trim_ && level_mode_ == 1 ? SAMPLE_FILE_RENDER_TRIM_GAIN
-                     : render_trim_                     ? SAMPLE_FILE_RENDER_TRIM
-                     : level_mode_ == 2                 ? SAMPLE_FILE_RENDER_NORMALIZE
-                     : level_mode_ == 1                 ? SAMPLE_FILE_RENDER_GAIN
-                                                        : SAMPLE_FILE_COPY;
-        if (copy_ && render_fades_)
+        const bool render_trim = range_ == Range::Trim;
+        request.op = !copy_                            ? SAMPLE_FILE_SAVE
+                     : range_ == Range::Loop           ? SAMPLE_FILE_RENDER_LOOP
+                     : render_trim && level_mode_ == 2 ? SAMPLE_FILE_RENDER_TRIM_NORMALIZE
+                     : render_trim && level_mode_ == 1 ? SAMPLE_FILE_RENDER_TRIM_GAIN
+                     : render_trim                     ? SAMPLE_FILE_RENDER_TRIM
+                     : level_mode_ == 2                ? SAMPLE_FILE_RENDER_NORMALIZE
+                     : level_mode_ == 1                ? SAMPLE_FILE_RENDER_GAIN
+                                                       : SAMPLE_FILE_COPY;
+        if (copy_ && range_ != Range::Loop && render_fades_)
             request.reserved = SAMPLE_FILE_FLAG_PRINT_FADES;
-        if (copy_ && reverse_)
+        if (copy_ && range_ != Range::Loop && reverse_)
             request.reserved |= SAMPLE_FILE_FLAG_REVERSE;
         if (copy_)
             std::snprintf(request.name, sizeof(request.name), "%s", field_text_);
@@ -376,7 +401,8 @@ class SampleFilePage : public UIPage {
         }
     }
     uint16_t sample_id_;
-    bool copy_, render_trim_ = false, render_fades_ = false, reverse_ = false;
+    bool copy_, render_fades_ = false, reverse_ = false;
+    Range range_ = Range::All;
     uint8_t level_mode_ = 0;
     bool alive_ = false, valid_ = false, keys_ready_ = false, cancel_ready_ = false;
     bool cancel_requested_ = false;

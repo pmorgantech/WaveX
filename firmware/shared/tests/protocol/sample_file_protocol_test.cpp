@@ -8,7 +8,7 @@
 using namespace WaveX::Protocol;
 TEST(SampleFileProtocol, OperationsAndRetainedCompletionRoundTrip) {
     std::array<uint8_t, 512> packet{};
-    for (uint8_t op = SAMPLE_FILE_GET; op <= SAMPLE_FILE_CANCEL; ++op) {
+    for (uint8_t op = SAMPLE_FILE_GET; op <= SAMPLE_FILE_RENDER_LOOP; ++op) {
         SampleFileOpMessage in;
         in.request_id = 0x12345678;
         in.sample_id = 4567;
@@ -29,7 +29,7 @@ TEST(SampleFileProtocol, OperationsAndRetainedCompletionRoundTrip) {
     in.completed_request_id = 73;
     in.sample_id = 6543;
     in.busy = 1;
-    in.completed_op = SAMPLE_FILE_COPY;
+    in.completed_op = SAMPLE_FILE_RENDER_LOOP;
     in.error = SAMPLE_FILE_NO_SPACE;
     in.progress = 64;
     std::strcpy(in.path, "0:/samples/Kick copy.wav");
@@ -68,6 +68,13 @@ TEST(SampleFileProtocol, RejectsMalformedRequestsAndStatus) {
     EXPECT_EQ(faded.reserved, SAMPLE_FILE_FLAG_PRINT_FADES);
     r.reserved = SAMPLE_FILE_FLAG_PRINT_FADES | SAMPLE_FILE_FLAG_REVERSE;
     EXPECT_TRUE(IsValidSampleFileOp(r));
+    r.op = SAMPLE_FILE_RENDER_LOOP;
+    EXPECT_FALSE(IsValidSampleFileOp(r));  // standalone loop render has no print flags
+    r.reserved = 0;
+    EXPECT_TRUE(IsValidSampleFileOp(r));
+    r.op = SAMPLE_FILE_RENDER_LOOP + 1;
+    EXPECT_FALSE(IsValidSampleFileOp(r));
+    r.reserved = SAMPLE_FILE_FLAG_REVERSE;
     r.op = SAMPLE_FILE_GET;
     EXPECT_FALSE(IsValidSampleFileOp(r));
     r.reserved = 0;

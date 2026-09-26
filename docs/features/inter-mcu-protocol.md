@@ -791,6 +791,13 @@ terminal status retains the original operation and request ID with
 `SAMPLE_FILE_CANCELLED`. A late or unrelated cancel cannot stop a replacement
 job. No automatic retry follows a lost cancel request.
 
+`SAMPLE_FILE_RENDER_LOOP` extracts the enabled PCM16 loop's repeating period,
+including its crossfade, into a new WAV. It takes no print flags. The output
+sidecar loops the whole new file and clears region fades and playback crossfade,
+while retaining gain/channel metadata. See the [render model](offline-sample-editing.md#destructive-edits-trim-level-fades-and-reverse-as-built-other-operations-target)
+for exact range semantics. The packed layouts and wire version remain unchanged;
+use matching MCU images for the additional operation value.
+
 ## Sample seam requests (protocol 8)
 
 `protocol.h` owns the packed layouts and limits. Protocol 7 assigns the former

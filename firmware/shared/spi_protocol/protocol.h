@@ -1170,7 +1170,8 @@ enum SampleFileOp : uint8_t {
     SAMPLE_FILE_RENDER_TRIM_GAIN,
     SAMPLE_FILE_RENDER_NORMALIZE,
     SAMPLE_FILE_RENDER_TRIM_NORMALIZE,
-    SAMPLE_FILE_CANCEL
+    SAMPLE_FILE_CANCEL,
+    SAMPLE_FILE_RENDER_LOOP
 };
 constexpr uint8_t SAMPLE_FILE_FLAG_PRINT_FADES = 1u << 0;
 constexpr uint8_t SAMPLE_FILE_FLAG_REVERSE = 1u << 1;
@@ -1226,14 +1227,14 @@ struct SampleFileStatusMessage {
     }
 } __attribute__((packed));
 inline bool IsValidSampleFileOp(const SampleFileOpMessage& m) {
-    return m.request_id && m.op <= SAMPLE_FILE_CANCEL &&
+    return m.request_id && m.op <= SAMPLE_FILE_RENDER_LOOP &&
            !(m.reserved & ~(SAMPLE_FILE_FLAG_PRINT_FADES | SAMPLE_FILE_FLAG_REVERSE)) &&
            (!m.reserved || (m.op >= SAMPLE_FILE_COPY && m.op < SAMPLE_FILE_CANCEL)) &&
            (m.op == SAMPLE_FILE_GET || m.sample_id) && std::memchr(m.name, 0, sizeof(m.name));
 }
 inline bool IsValidSampleFileStatus(const SampleFileStatusMessage& m) {
     return m.request_id && m.busy <= 1 && bool(m.busy) == bool(m.active_request_id) &&
-           m.completed_op <= SAMPLE_FILE_CANCEL && m.error <= SAMPLE_FILE_CANCELLED &&
+           m.completed_op <= SAMPLE_FILE_RENDER_LOOP && m.error <= SAMPLE_FILE_CANCELLED &&
            m.progress <= 100 && std::memchr(m.path, 0, sizeof(m.path));
 }
 

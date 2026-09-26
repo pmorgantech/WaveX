@@ -197,9 +197,9 @@ TEST_F(SampleFilePageTest, RequestCarriesSampleIdentityAndFailureAllowsExplicitR
 }
 TEST_F(SampleFilePageTest, TrimModeSendsRenderOperationAndResetsOnReentry) {
     Name();
-    EXPECT_EQ(page->getSoftkeys()[2].label, "Trim: Off");
+    EXPECT_EQ(page->getSoftkeys()[2].label, "Range: All");
     Press(2);
-    EXPECT_EQ(page->getSoftkeys()[2].label, "Trim: On");
+    EXPECT_EQ(page->getSoftkeys()[2].label, "Range: Trim");
     Press(1);
     ASSERT_EQ(mutations.size(), 1u);
     EXPECT_EQ(mutations[0].op, SAMPLE_FILE_RENDER_TRIM);
@@ -208,7 +208,28 @@ TEST_F(SampleFilePageTest, TrimModeSendsRenderOperationAndResetsOnReentry) {
     page = wavex_ui::createSampleFilePage(1234, true);
     wavex_ui::UINavigator::instance().push(page);
     Advance(5);
-    EXPECT_EQ(page->getSoftkeys()[2].label, "Trim: Off");
+    EXPECT_EQ(page->getSoftkeys()[2].label, "Range: All");
+}
+TEST_F(SampleFilePageTest, LoopRenderClearsOtherPrintOptionsAndStillAllowsCancellation) {
+    Name();
+    Press(3);  // gain
+    Press(4);  // reverse
+    Press(5);  // print fades
+    Press(2);  // trim
+    Press(2);  // loop
+    EXPECT_EQ(page->getSoftkeys()[2].label, "Range: Loop");
+    EXPECT_EQ(page->getSoftkeys()[1].label, "Render loop");
+    EXPECT_EQ(page->getSoftkeys()[3].label, "Level: Keep");
+    for (unsigned key: {3u, 4u, 5u})
+        EXPECT_FALSE(page->getSoftkeys()[key].enabled);
+    Press(1);
+    ASSERT_EQ(mutations.size(), 1u);
+    EXPECT_EQ(mutations[0].op, SAMPLE_FILE_RENDER_LOOP);
+    EXPECT_EQ(mutations[0].reserved, 0u);
+    EXPECT_STREQ(mutations[0].name, "Night");
+    Press(4);
+    ASSERT_EQ(mutations.size(), 2u);
+    EXPECT_EQ(mutations[1].op, SAMPLE_FILE_CANCEL);
 }
 TEST_F(SampleFilePageTest, TrimAndGainModesSendCombinedRenderOperation) {
     Name();

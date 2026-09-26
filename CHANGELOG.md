@@ -13,6 +13,11 @@ versioning and release process.
 
 ### Added
 
+- Sample Edit Save As now cycles Range All/Trim/Loop. Render loop writes the
+  enabled PCM16 loop's repeating period, with the stereo crossfade baked in,
+  to a new WAV. Its sidecar clears crossfade and fades to avoid applying them
+  twice. Source audio and Track assignments remain intact; HV-039 owns listening
+  and loaded-playback acceptance.
 - Offline sample save/render jobs now adapt their PCM scan/copy chunk size from
   measured DWT step time and report maximum cycles and 2 ms target overruns.
   SD and file publication latency remain unbounded; HV-039 tracks measurement.

@@ -1,7 +1,7 @@
 # Offline Sample Editing & DSP Mangling — Design
 
 **Status**: Standalone non-destructive persistence and the first Phase 4 render
-operations (trim, PCM16 gain, normalize, fade print and reverse to a new WAV) are implemented. The remaining destructive
+operations (trim, PCM16 gain, normalize, fade print, reverse and loop renders to a new WAV) are implemented. The remaining destructive
 operations below remain target design in `roadmap.md`.
 **Core rule** (from `architecture.md` §1/§6): destructive sample editing and DSP mangling are **offline render jobs**. They never run in the audio callback, and playback must continue glitch-free while a render is in progress.
 
@@ -31,7 +31,8 @@ Sample Edit's shifted **Save** opens a confirmation screen and stores trim,
 loop, crossfade, gain, fades and the metadata channel mode in `<complete WAV filename>.wxs`
 (for example, `Kick.wav.wxs`). **Save As** asks for a new basename and copies
 the entire original WAV byte-for-byte plus those edits into the same directory.
-Names contain 1–47 ASCII letters, digits, spaces, hyphens or underscores, with
+With the default Range All, Level Keep, Fades Keep and Reverse Off selections,
+Save As makes an unchanged copy. Names contain 1–47 ASCII letters, digits, spaces, hyphens or underscores, with
 no leading/trailing spaces; the backend appends `.wav`. Existing targets are
 never overwritten. Save As leaves the current sample and Track bindings alone;
 load the new copy through Browse. It does not crop, normalize or bake gain into PCM.
@@ -169,9 +170,9 @@ gate requirement.
 
 ### Destructive edits (trim, level, fades and reverse as-built; other operations target)
 
-Save As offers `Trim: Off/On` and a cycling `Level: Keep/Gain/Norm`, defaulting
-to Trim Off and Level Keep on each
-entry. With Trim On,
+Save As offers `Range: All/Trim/Loop` and a cycling `Level: Keep/Gain/Norm`, defaulting
+to Range All and Level Keep on each
+entry. With Range Trim,
 the Daisy writes a canonical PCM WAV containing only the selected START–END
 frames. It supports the source's mono/stereo PCM16/PCM24 geometry and copies
 sample bytes without changing gain or channel selection. The new sidecar
@@ -194,11 +195,29 @@ reorders complete mono/stereo PCM16 or PCM24 frames in bounded backward
 reads. It can combine with Trim, Level and fade printing. The new sidecar
 mirrors the region and loop bounds and swaps fade-in/out durations; if fades
 were printed, both durations are zero. The source is never rewritten. Both passes yield
-after each 4 KiB block. The source, Pool
+after each block of at most 4 KiB. The source, Pool
 identity, current Track bindings and held voices are unchanged; load the new
 file through Browse. The existing correlated status reports progress and
 completion, and the source file job's temporary WAV/sidecar publication and
 failure cleanup apply. Only one storage job runs at a time.
+
+`Range: Loop` changes the action to **Render loop**. It extracts one repeating
+period of the enabled PCM16 loop, using the same native mono/stereo crossfade
+weights and overlap limits as playback. With overlap N, the output starts at
+`loop_start + N` and ends at the exclusive `loop_end`; the final N frames blend
+against the original loop head. With crossfade off, it simply extracts the loop.
+The new sidecar loops the complete output and clears crossfade and region fades;
+gain and channel selection remain metadata. This mode intentionally omits the
+source's attack/release region. It requires at least 256 source loop frames.
+Level, Reverse and fade-print options reset and disable while Range Loop is
+selected; their combinations remain available for All/Trim. PCM24 loop rendering
+is not supported. Output uses the same cancel, progress, collision and publication
+path as other renders. The source and current Track assignments are unchanged.
+
+Crossfade rendering reads only the current chunk's matching loop-head span into
+the existing fade scratch, then restores the source cursor. There is no whole-file
+or whole-loop allocation. A pump reads at most two 4 KiB spans and writes one,
+with smaller chunks chosen by the DWT feedback below. All work is foreground-only.
 
 The Save As page offers Cancel only after correlated status confirms the job
 is active. It sends the active request ID, then waits for the terminal
@@ -207,7 +226,7 @@ owns. Leaving the page does not cancel or replay an operation, and link loss
 does not imply cancellation succeeded.
 
 This establishes chunked PCM publication with adaptive DWT feedback on scan
-and copy chunks. Each Daisy foreground pump begins at 4 KiB; a step over 2 ms
+and copy chunks. Each job begins at 4 KiB; a step over 2 ms
 halves the next chunk down to a 512-byte floor, while eight steps under 1 ms
 double it up to 4 KiB. The maximum measured step cycles and overrun count are
 logged when a job completes. This is feedback, not a hard deadline: FatFs
