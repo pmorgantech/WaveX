@@ -35,6 +35,8 @@ const char* errorText(uint8_t error) {
             return "Not enough free card space.";
         case SAMPLE_FILE_CHANGED:
             return "WAV or saved edits have changed. Reload and check the sample.";
+        case SAMPLE_FILE_CANCELLED:
+            return "Operation cancelled. Source sample is unchanged.";
         default:
             return "Card operation failed. Check the card and retry; use a new name for a copy.";
     }
@@ -125,6 +127,12 @@ class SampleFilePage : public UIPage {
                    [this] { save(); },
                    ready(),
                    "Waiting for file status"};
+        if (pending_)
+            keys[4] = {cancel_requested_ ? "Cancelling..." : "Cancel job",
+                       [this] { cancel(); },
+                       alive_ && status_.busy && status_.active_request_id == pending_ &&
+                           !cancel_requested_,
+                       "Waiting for active job status"};
         if (copy_)
             keys[2] = {render_trim_ ? "Trim: On" : "Trim: Off",
                        [this] {
@@ -260,6 +268,21 @@ class SampleFilePage : public UIPage {
         keys_ready_ = ready();
         UINavigator::instance().refreshSoftkeys();
     }
+    void cancel() {
+        if (!pending_ || !alive_ || cancel_requested_ || status_.active_request_id != pending_)
+            return;
+        SampleFileOpMessage request;
+        request.request_id = pending_;
+        request.sample_id = sample_id_;
+        request.op = SAMPLE_FILE_CANCEL;
+        if (inter_mcu_send_sample_file_op(request) == ESP_OK) {
+            cancel_requested_ = true;
+            std::snprintf(message_, sizeof(message_), "Cancelling...");
+        } else
+            std::snprintf(message_, sizeof(message_), "Could not send cancel. Check job status.");
+        render();
+        UINavigator::instance().refreshSoftkeys();
+    }
     void service() {
         const bool alive = inter_mcu_backend_link_alive();
         if (alive != alive_) {
@@ -283,11 +306,13 @@ class SampleFilePage : public UIPage {
             valid_ = true;
             if (pending_ && received.completed_request_id == pending_) {
                 pending_ = 0;
+                cancel_requested_ = false;
                 if (received.error == SAMPLE_FILE_OK)
                     std::snprintf(message_, sizeof(message_), "Saved: %s", received.path);
                 else
                     std::snprintf(message_, sizeof(message_), "%s", errorText(received.error));
-            } else if (received.busy && (!pending_ || received.active_request_id == pending_)) {
+            } else if (received.busy && !cancel_requested_ &&
+                       (!pending_ || received.active_request_id == pending_)) {
                 std::snprintf(message_, sizeof(message_), "Saving... %u%%", received.progress);
             }
         }
@@ -295,8 +320,11 @@ class SampleFilePage : public UIPage {
             read();
         render();
         const bool enabled = ready();
-        if (enabled != keys_ready_) {
+        const bool can_cancel = pending_ && alive_ && status_.busy &&
+                                status_.active_request_id == pending_ && !cancel_requested_;
+        if (enabled != keys_ready_ || can_cancel != cancel_ready_) {
             keys_ready_ = enabled;
+            cancel_ready_ = can_cancel;
             UINavigator::instance().refreshSoftkeys();
         }
     }
@@ -312,7 +340,8 @@ class SampleFilePage : public UIPage {
     uint16_t sample_id_;
     bool copy_, render_trim_ = false;
     uint8_t level_mode_ = 0;
-    bool alive_ = false, valid_ = false, keys_ready_ = false;
+    bool alive_ = false, valid_ = false, keys_ready_ = false, cancel_ready_ = false;
+    bool cancel_requested_ = false;
     lv_obj_t* hint_ = nullptr;
     lv_obj_t* field_ = nullptr;
     lv_timer_t* timer_ = nullptr;

@@ -120,7 +120,8 @@ bool SampleFileJob::Begin(const SampleFileOpMessage& request,
         return false;
     error_ = SAMPLE_FILE_BAD_SAMPLE;
     card_io_failed_ = false;
-    if (!IsValidSampleFileOp(request) || request.op == SAMPLE_FILE_GET || !Path(source))
+    if (!IsValidSampleFileOp(request) || request.op == SAMPLE_FILE_GET ||
+        request.op == SAMPLE_FILE_CANCEL || !Path(source))
         return false;
     render_trim_ = request.op == SAMPLE_FILE_RENDER_TRIM ||
                    request.op == SAMPLE_FILE_RENDER_TRIM_GAIN ||
@@ -205,7 +206,7 @@ void SampleFileJob::Finish(uint8_t error) {
 }
 void SampleFileJob::Cancel() {
     if (Busy())
-        Finish(SAMPLE_FILE_IO);
+        Finish(SAMPLE_FILE_CANCELLED);
 }
 uint8_t SampleFileJob::Progress() const {
     if (!copy_ || !copy_target_)

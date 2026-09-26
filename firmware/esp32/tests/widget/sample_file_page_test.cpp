@@ -229,3 +229,24 @@ TEST_F(SampleFilePageTest, NormalizeModeUsesTwoPassRenderOperation) {
     ASSERT_EQ(mutations.size(), 1u);
     EXPECT_EQ(mutations[0].op, SAMPLE_FILE_RENDER_TRIM_NORMALIZE);
 }
+TEST_F(SampleFilePageTest, CancelTargetsActiveRequestWithoutReplayingSave) {
+    Name();
+    Press(1);
+    ASSERT_EQ(mutations.size(), 1u);
+    const auto active = mutations[0].request_id;
+    ASSERT_TRUE(page->getSoftkeys()[4].enabled);
+    Press(4);
+    ASSERT_EQ(mutations.size(), 2u);
+    EXPECT_EQ(mutations[1].op, SAMPLE_FILE_CANCEL);
+    EXPECT_EQ(mutations[1].request_id, active);
+    EXPECT_EQ(mutations[1].sample_id, 1234);
+    EXPECT_FALSE(page->getSoftkeys()[4].enabled);
+    status.busy = 0;
+    status.active_request_id = 0;
+    status.completed_request_id = active;
+    status.completed_op = SAMPLE_FILE_COPY;
+    status.error = SAMPLE_FILE_CANCELLED;
+    Advance(5);
+    EXPECT_TRUE(page->getSoftkeys()[1].enabled);
+    EXPECT_EQ(mutations.size(), 2u);
+}

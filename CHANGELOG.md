@@ -13,6 +13,9 @@ versioning and release process.
 
 ### Added
 
+- Sample Edit's pending Save As job now offers Cancel. A correlated cancel
+  stops the Daisy file job, closes handles and removes its owned temporary
+  output; the UI waits for terminal status before enabling another save.
 - Sample Edit Save As can normalize PCM16 to full-scale peak, with or without
   Trim. Daisy scans and renders in separate bounded passes; the new sidecar
   resets gain to unity. Loaded playback and card recovery remain open in HV-039.

@@ -2976,6 +2976,11 @@ void OnSampleFileOp(const SampleFileOpMessage& request) {
     auto& status = s_sample_file_status;
     status.request_id = request.request_id;
     s_sample_file_send = true;
+    if (request.op == SAMPLE_FILE_CANCEL) {
+        if (status.active_request_id == request.request_id && status.sample_id == request.sample_id)
+            s_sample_file_job.Get().Cancel();
+        return;
+    }
     if (request.op == SAMPLE_FILE_GET || request.request_id == status.active_request_id ||
         request.request_id == status.completed_request_id)
         return;
@@ -3011,28 +3016,27 @@ void OnSampleFileOp(const SampleFileOpMessage& request) {
 void PumpSampleFile() {
     auto& job = s_sample_file_job.Get();
     auto& status = s_sample_file_status;
-    if (job.Busy()) {
+    if (job.Busy())
         job.Pump();
+    if (status.active_request_id && !job.Busy()) {
         status.progress = job.Progress();
-        if (!job.Busy()) {
-            // All job handles are closed and competing storage jobs were
-            // excluded at admission. A remount invalidates handles, so only
-            // now may a write-side bus error negotiate a lower clock. Keep
-            // the failed result: never replay a mutation automatically.
+        // All job handles are closed and competing storage jobs were
+        // excluded at admission. A remount invalidates handles, so only
+        // now may a write-side bus error negotiate a lower clock. Keep
+        // the failed result: never replay a mutation automatically.
 #if WAVEX_DAISY_SD_CARD_ENABLED && (WAVEX_DAISY_SD_CARD_BACKEND == 1)
-            if (job.CardIoFailed())
-                Storage::SdSdio::DowngradeSpeed();
+        if (job.CardIoFailed())
+            Storage::SdSdio::DowngradeSpeed();
 #endif
-            status.busy = 0;
-            status.active_request_id = 0;
-            status.completed_request_id = s_sample_file_request.request_id;
-            status.completed_op = s_sample_file_request.op;
-            status.sample_id = s_sample_file_request.sample_id;
-            status.error = job.Error();
-            status.progress = status.error == SAMPLE_FILE_OK ? 100 : status.progress;
-            Protocol::detail::CopyWireString(status.path, sizeof(status.path), job.Destination());
-            s_sample_file_send = true;
-        }
+        status.busy = 0;
+        status.active_request_id = 0;
+        status.completed_request_id = s_sample_file_request.request_id;
+        status.completed_op = s_sample_file_request.op;
+        status.sample_id = s_sample_file_request.sample_id;
+        status.error = job.Error();
+        status.progress = status.error == SAMPLE_FILE_OK ? 100 : status.progress;
+        Protocol::detail::CopyWireString(status.path, sizeof(status.path), job.Destination());
+        s_sample_file_send = true;
     }
     if (s_sample_file_send && Comm::LinkSend(MSG_SAMPLE_FILE_STATUS, &status, sizeof(status)) >= 0)
         s_sample_file_send = false;

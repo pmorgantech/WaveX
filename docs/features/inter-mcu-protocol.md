@@ -776,6 +776,11 @@ depth is refused before creating output files.
 chosen PCM16 range before writing a full-scale-peak render. Both passes report
 progress through the same correlated status; they create no output before the
 scan completes. Saved gain metadata is reset in the output.
+`SAMPLE_FILE_CANCEL` carries the active operation's request ID and sample ID
+in the unchanged request layout. Only that active pair may stop a job; the
+terminal status retains the original operation and request ID with
+`SAMPLE_FILE_CANCELLED`. A late or unrelated cancel cannot stop a replacement
+job. No automatic retry follows a lost cancel request.
 
 ## Sample seam requests (protocol 8)
 

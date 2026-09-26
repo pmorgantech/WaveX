@@ -3619,6 +3619,10 @@ another Track playing, serial logs and callback/stream counters.
   close failure. Require no published partial WAV, intact source and explicit
   retry after recovery; inspect any uniquely named temporary files after a
   power cut. Verify an existing name is never replaced.
+- [ ] While a multi-megabyte render is active, press Cancel. Require a
+  correlated `CANCELLED` result, no published WAV and removal of only the
+  job-owned temporary files. Retry explicitly under the same name. Delay a
+  cancel across completion and a new job: it must never stop the new job.
 
 Record date, image/card identities and evidence. Host and compile checks do
 not establish physical audio or power-loss recovery.

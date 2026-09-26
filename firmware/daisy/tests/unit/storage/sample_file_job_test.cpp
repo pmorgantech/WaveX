@@ -222,6 +222,7 @@ TEST_F(SampleFileJobTest, CancellationAndUnownedTemporaryDoNotPublishOrDeleteOth
     job.Pump();
     job.Pump();
     job.Cancel();
+    EXPECT_EQ(job.Error(), SAMPLE_FILE_CANCELLED);
     EXPECT_EQ(fs.GetFile("/samples/Copy.wav"), nullptr);
     EXPECT_EQ(fs.GetFile("/samples/Copy.wav-00000002.tmp"), nullptr);
 }

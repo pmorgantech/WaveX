@@ -1126,7 +1126,8 @@ enum SampleFileOp : uint8_t {
     SAMPLE_FILE_RENDER_GAIN,
     SAMPLE_FILE_RENDER_TRIM_GAIN,
     SAMPLE_FILE_RENDER_NORMALIZE,
-    SAMPLE_FILE_RENDER_TRIM_NORMALIZE
+    SAMPLE_FILE_RENDER_TRIM_NORMALIZE,
+    SAMPLE_FILE_CANCEL
 };
 enum SampleFileError : uint8_t {
     SAMPLE_FILE_OK,
@@ -1136,7 +1137,8 @@ enum SampleFileError : uint8_t {
     SAMPLE_FILE_EXISTS,
     SAMPLE_FILE_NO_SPACE,
     SAMPLE_FILE_IO,
-    SAMPLE_FILE_CHANGED
+    SAMPLE_FILE_CHANGED,
+    SAMPLE_FILE_CANCELLED
 };
 struct SampleFileOpMessage {
     uint32_t request_id = 0;
@@ -1179,12 +1181,12 @@ struct SampleFileStatusMessage {
     }
 } __attribute__((packed));
 inline bool IsValidSampleFileOp(const SampleFileOpMessage& m) {
-    return m.request_id && m.op <= SAMPLE_FILE_RENDER_TRIM_NORMALIZE && !m.reserved &&
+    return m.request_id && m.op <= SAMPLE_FILE_CANCEL && !m.reserved &&
            (m.op == SAMPLE_FILE_GET || m.sample_id) && std::memchr(m.name, 0, sizeof(m.name));
 }
 inline bool IsValidSampleFileStatus(const SampleFileStatusMessage& m) {
     return m.request_id && m.busy <= 1 && bool(m.busy) == bool(m.active_request_id) &&
-           m.completed_op <= SAMPLE_FILE_RENDER_TRIM_NORMALIZE && m.error <= SAMPLE_FILE_CHANGED &&
+           m.completed_op <= SAMPLE_FILE_CANCEL && m.error <= SAMPLE_FILE_CANCELLED &&
            m.progress <= 100 && std::memchr(m.path, 0, sizeof(m.path));
 }
 

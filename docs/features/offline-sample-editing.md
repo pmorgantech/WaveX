@@ -191,9 +191,15 @@ file through Browse. The existing correlated status reports progress and
 completion, and the source file job's temporary WAV/sidecar publication and
 failure cleanup apply. Only one storage job runs at a time.
 
+The Save As page offers Cancel only after correlated status confirms the job
+is active. It sends the active request ID, then waits for the terminal
+`CANCELLED` status. Daisy closes handles and removes only temporary files it
+owns. Leaving the page does not cancel or replay an operation, and link loss
+does not imply cancellation succeeded.
+
 This establishes chunked PCM publication, not the full render scheduler:
-adaptive per-step DWT budgeting, stream high-water scheduling, cancel from
-the UI, other FX, A/B audition and assignment replacement remain open.
+adaptive per-step DWT budgeting, stream high-water scheduling, other FX,
+A/B audition and assignment replacement remain open.
 Card portability, interruption recovery and loaded playback are in
 [HV-039](../hardware-validation.md#hv-039--trim-rendered-sample).
 Slice/choke persistence and the remaining render pipeline are future work.
