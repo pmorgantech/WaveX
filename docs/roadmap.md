@@ -1,17 +1,12 @@
 # WaveX Implementation Roadmap
 
 **Status:** Canonical implementation order. **Current phase:** Phase 2.
-**Last updated:** 2026-09-25.
+**Last updated:** 2026-09-26.
 
 This document tracks remaining implementation, open decisions and phase gates.
 Completed work belongs in [CHANGELOG.md](../CHANGELOG.md) and git history;
 bench procedures and results belong in [hardware-validation.md](hardware-validation.md).
 Code-complete features stay open there until their physical checks pass.
-
-**Current focus (user-directed, 2026-09-24):** measure and optimize the refactored
-menu, 8-inch layout and display pipeline, followed by the selected Phase 5
-browser, Bank Select and settings-persistence work. Keep loaded UI timing,
-physical layout and tear-free scanout acceptance open in HV-018.
 
 **Remaining phase gates:** close recording/arpeggiator and global-LFO/held-lock physical
 acceptance (HV-030–HV-032), resolve callback capacity and SD recovery, and finish
@@ -185,44 +180,24 @@ playback remains uninterrupted.
   optional Song references. Resolve automation, stop/seek, deletion and Pattern
   authority before versioned storage and atomic recall.
 - Send effects and their macro controls; tuning/scales.
-- Instrument/Bank browser quality at 500 entries and Bank file selection
-  under media loss (HV-034). Bank and Instrument Save with samples require
-  physical card, recovery and loaded-audio acceptance (HV-038, HV-036).
-- Project-wide MIDI Bank Select physical acceptance: [HV-037](hardware-validation.md#hv-037--project-wide-midi-bank-select).
-- Remaining Device/Project settings ownership and persistence, including
-  physical brightness reboot acceptance (HV-018); USB sample import.
+- Remaining Device/Project settings ownership and persistence; USB sample import.
 - Measured CPU/memory headroom pass. Consider polyphase sample-rate conversion
   only when profiling identifies a meaningful linear-interpolation cost or
   quality limit.
 
 ## Outstanding hardware verification
 
-[hardware-validation.md](hardware-validation.md) owns procedures, blockers,
-image identities and results for HV-001–037. Keep partial/deferred checks open
-until all acceptance criteria pass. Complete the following validation work:
-
-| Area | Remaining verification |
-|---|---|
-| Card and save recovery | Wider-bus write reliability, fallback streaming performance, write soaks, near-full media and interrupted operations (HV-001–003). |
-| Composition and mix | Project, Pattern and Song reboot/failure recovery, audio timing, Mixer/master, stereo/Mono, waveform tracking and LFO checks (HV-004, HV-006–010, HV-015). |
-| Banks | Full-Bank recall/preload, MIDI Program Change timing, media failure/recovery and remaining Project/Bank restoration and rollback cases (HV-016). |
-| Kits | Listening, reboot and failure recovery for complete kits and pad-addressed Patterns (HV-020). |
-| Touch/display | Independent multi-touch release, Shift plus softkeys, two simultaneous dials/pads, navigation while held, five contacts, corner coordinates and wake from blanking; rotation/PPA corruption and tearing. |
-| UI/input | Brightness, scrolling, MIDI filtering, encoder behavior, live Diagnostics and LVGL responsiveness during control bursts and sample loading. |
-| Boot/settings | Partition migration and settings persistence through reboot. |
-| Audio/storage | Correct 44.1/48 kHz pitch; UART traffic during streaming; SD read/write and hot-unmount soaks. |
-| Filters | Audible SVF response, ladder self-oscillation and high-resonance/drive behavior using `scripts/bench_filter_listen.py`. |
-| Sample retirement | Delayed/stopped callbacks and concurrent imports; timeout must preserve storage. Measure DWT headroom and soak after these transitions. |
-| Sample Edit | Resident-sample selection (HV-017), waveform fetch, handles, loop seams, browser detail and stereo readability. |
-| Load-to-Track/Pool | Hear Keys output and verify Pool-full/arena-full refusal. |
-| Region fades | Measure `Render()` with fades enabled before claiming a performance improvement. |
+[hardware-validation.md](hardware-validation.md) is the human validation backlog:
+it owns bench procedures, blockers, image identities and results. The Phase 2
+gate above remains open until its linked checks pass. In particular, the new
+brightness, browser and portable Bank checks remain in HV-018c, HV-034 and
+HV-038; full-Bank recovery and Instrument portable saves remain in HV-016 and
+HV-036. Project-wide MIDI Bank Select remains in HV-037.
 
 ### Composition and performance workflows
 
-Validate assignment and replacement against the
-[Project/voice model](features/project-menu-and-voice-model.md): preserve
-selected-Track continuity and mix through held notes, sequencing and reconnects.
-Use HV-001–010 for storage, audio and composition checks; Scenes remain Phase 5.
+The [human validation backlog](hardware-validation.md) tracks the physical
+assignment, storage, audio and recovery checks for these phase gates.
 
 ## Rules for every phase
 
@@ -247,12 +222,6 @@ Use HV-001–010 for storage, audio and composition checks; Scenes remain Phase 
 
 These follow-ups retain their phase dependencies. Unscheduled ideas are not
 accepted designs or permission to expand the current audio workload.
-
-### Frontend follow-up
-
-Validate authoritative Diagnostics / MIDI counters and stale-state handling in
-HV-032. Physical contrast, touch/encoder menu scrolling and rendering under load remain in
-[HV-018](hardware-validation.md#hv-018--8-inch-display-bring-up).
 
 ### Sampler and synth architecture references
 
@@ -337,9 +306,6 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   recorded in [HV-016](hardware-validation.md#hv-016--bank-sd-transactions).
   The HIL timeout/cleanup interaction explains the ensuing 41 dropped console
   bytes; longer diagnostic waits do not resolve storage/control latency.
-- **Browse recovery:** verify correlated directory cancellation/delayed replies
-  and bounded timeout/retry on both boards in HV-034. Verify request/page loss,
-  queue pressure, late replies and explicit retry after exhaustion.
 - **Backend upgrade planning:** retain the [RT1170 plan](rt1170-migration.md),
   including the proposed M4 link/storage service after an M7-only audio baseline.
   Resolve shared-memory/cache handoffs, SD-stall command latency and bus contention.
@@ -429,23 +395,13 @@ read failures at HV-023 before claiming recovery acceptance.
 - Sequencer: `transport()` gates Stop on `model_.AllReady()` while the old
   force-stop only needed `settings_.valid`; with force-stop folded into the
   transport key, a row invalidated mid-playback can refuse Stop for a tick.
-- Complete physical tear-free landscape scanout acceptance (HV-018g) and
-  verify backlight registers on hardware (HV-018c).
 - If ten-contact support is adopted, add a GT9271-capable read path; the current
   GT911 driver rejects reports above five.
-
-#### Other frontend maintenance
-
-- Complete HV-034 for encoder limit accounting, Play range labels, root-menu
-  context, busy-overlay terminal states and directory retry under load.
 
 ### Samples, instruments, and browsing
 
 - Reproduce non-frame-aligned WAV data artifacts with a minimal fixture; identify
   the parser/stream fault before changing offsets.
-- Complete physical validation of 500-entry Sample/Instrument paging and saved
-  Bank selection: boundary navigation, filtering, cancellation and media loss
-  under load (HV-034). Both MCUs require the protocol 10 image pair.
 - Define reference-aware rename/delete/reorder behavior and protocol.
 - **Instrument "save with samples" progress:** the copy reports only its final
   outcome through `MSG_INST_ZONE_SYNC`, so a multi-megabyte save looks busy

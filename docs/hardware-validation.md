@@ -1,6 +1,6 @@
 # Hardware validation checklist
 
-Use this checklist for periodic bench sessions: it records implemented behavior
+Use this human validation backlog for periodic bench sessions: it records implemented behavior
 that still needs physical validation, how to check it, and the result. The
 [roadmap](roadmap.md) continues to own implementation order and phase acceptance;
 this document owns the runnable checks and their validation status.
@@ -62,10 +62,9 @@ Keep IDs and the latest result when a check passes; reopen affected checks when
 a subsequent change invalidates that evidence. Link detailed logs/measurements
 instead of copying them here. Update the matching roadmap gate when warranted.
 
-The initial queue covers the current storage changes, stereo follow-up and
-Phase 2 gate. Older outstanding areas remain discoverable in the
-[roadmap hardware inventory](roadmap.md#outstanding-hardware-verification);
-add concrete entries here as those areas next reach a bench gate.
+The queue covers the current storage changes, stereo follow-up and Phase 2 gate.
+The cross-cutting inventory below retains broader physical checks until they
+are expanded into runnable entries for a bench session.
 
 ## Prerequisites
 
@@ -122,6 +121,28 @@ Use Passed or Failed after recording the corresponding evidence.
 | HV-035 | USB MIDI host and port mode | Partial | Startup/readback verified; user reports adapter working; recovery, persistence and timing acceptance remain open |
 | HV-036 | Instrument save with samples | Partial | Console-driven save/copy/reload HIL passes; card-move, failure recovery and loaded timing remain open |
 | HV-038 | Bank save with samples | Pending | Host protocol/SD tests and firmware builds; card move, failure recovery and loaded timing unrun |
+
+### Cross-cutting validation inventory
+
+The numbered entries above own procedures and results. Preserve these broader
+checks when planning a bench session; add setup, steps and pass criteria to the
+relevant numbered entry before running an item that it does not yet cover.
+
+| Area | Remaining physical checks |
+|---|---|
+| Card and save recovery | Wider-bus write reliability, fallback streaming performance, write soaks, near-full media and interrupted operations (HV-001–003). |
+| Composition and mix | Project, Pattern and Song reboot/failure recovery, audio timing, Mixer/master, stereo/Mono, waveform tracking and LFO checks (HV-004, HV-006–010, HV-015). |
+| Banks | Full-Bank recall/preload, MIDI Program Change timing, media failure/recovery and remaining Project/Bank restoration and rollback cases (HV-016). |
+| Kits | Listening, reboot and failure recovery for complete kits and pad-addressed Patterns (HV-020). |
+| Touch/display | Independent multi-touch release, Shift plus softkeys, two simultaneous dials/pads, navigation while held, five contacts, corner coordinates and wake from blanking; rotation/PPA corruption and tearing (HV-018). |
+| UI/input | Brightness, scrolling, MIDI filtering, encoder behavior, live Diagnostics and LVGL responsiveness during control bursts and sample loading (HV-018, HV-032, HV-034). |
+| Boot/settings | Partition migration and settings persistence through reboot (HV-018, HV-035). |
+| Audio/storage | Correct 44.1/48 kHz pitch; UART traffic during streaming; SD read/write and hot-unmount soaks (HV-001, HV-005, HV-023). |
+| Filters | Audible SVF response, ladder self-oscillation and high-resonance/drive behavior using `scripts/bench_filter_listen.py` (HV-006, HV-019). |
+| Sample retirement | Delayed/stopped callbacks and concurrent imports; timeout must preserve storage. Measure DWT headroom and soak after these transitions (HV-005, HV-019). |
+| Sample Edit | Resident-sample selection, waveform fetch, handles, loop seams, browser detail and stereo readability (HV-017, HV-026, HV-034). |
+| Load-to-Track/Pool | Hear Keys output and verify Pool-full/arena-full refusal (HV-003, HV-034). |
+| Region fades | Measure `Render()` with fades enabled before claiming a performance improvement (HV-005). |
 
 ## HV-001 — SD card formatting
 
