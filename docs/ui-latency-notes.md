@@ -892,8 +892,41 @@ Navigation now retains its fixed six-key bar while the screen lives. Page change
 replace key actions and metadata, and update only labels or looks that changed.
 The real-LVGL host test confirms that a same-parent transition with identical
 key appearance submits zero refreshes, changes to a label still redraw, and the
-new action fires. The ESP32 image compiles. No device timing was recorded in
-this iteration; the last measured full-transition ranges above remain the
-baseline, not an after result. Repeat `scripts/bench_menu_render.py --cycles 10`
-on a profiling image with the same idle and loaded workloads before attributing
-any millisecond saving to this change. HV-018d/f/g remain open.
+new action fires. The ESP32 image compiles. The matched device comparison below
+supersedes the earlier host-only timing limitation. HV-018d/f/g remain open.
+
+### Matched idle A/B/A — 2026-09-26
+
+On the connected ESP32-P4, `scripts/bench_menu_render.py --cycles 10`
+completed reuse/recreate/reuse runs in that order. Each image used the same
+source and profiling configuration; the middle image disabled only the
+same-parent early return in `SoftkeyBar::create()`. No values or audio workload
+were changed. Median full transition and peak refresh times are milliseconds;
+each cell is ten transitions.
+
+| Transition | Reuse first: full / refresh | Recreate: full / refresh | Reuse repeat: full / refresh |
+|---|---:|---:|---:|
+| MIDI | 155.51 / 121.40 | 158.11 / 124.17 | 155.14 / 121.02 |
+| System | 140.54 / 125.51 | 140.41 / 125.34 | 141.78 / 126.74 |
+| Display | 123.34 / 107.54 | 123.89 / 108.20 | 125.08 / 109.24 |
+| Root | 169.44 / 131.75 | 169.67 / 131.32 | 168.28 / 130.71 |
+| Settings | 166.55 / 117.44 | 181.00 / 128.31 | 166.39 / 117.29 |
+
+Settings entry saves about 14.5 ms end to end and 10.9 ms of refresh work in
+this matched idle workload. Its median submitted pixels fall from 1,024,000
+to 953,134. Root falls from 1,024,000 to 947,502 pixels, but its time does
+not show a clear saving. Recreating the bar caused 20 full-screen refreshes
+over the 50 phases; both reuse runs caused zero. The three runs' minimum free
+internal heap was 89,275 bytes or higher, with at least 13,420 bytes of UI-task
+stack margin. Full-page rotation still took roughly 53 ms, and all measured
+full transitions remain above the 33 ms frame target.
+
+Profiling app SHA-256: reuse `7eefd5918ca446e9c831e584fcf8ae896cbb05bc57b0dd935572822ce72ab259`;
+recreate `395b537562de658bd01a896a8f35b5dc0f0fa7870038ba0ca8eac0928882ff1c`.
+Raw, gitignored results are `logs/menu-softkey-20260926-{idle,recreate,reuse-repeat}.json`
+and their per-phase logs. These are console-driven idle transitions and do not
+establish loaded rendering, physical touch latency, tear-free scanout or audio
+continuity. The validation work remains in HV-018.
+The normal profiling-off ESP32 app was restored after the benchmark (SHA-256
+`9cb3081d14ce8bc888cf965dda7ec60af132bd55319582e2e081c8ac20f40360`);
+the console reported Main Menu and rejected `RENDER` as unknown.

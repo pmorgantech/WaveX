@@ -813,7 +813,9 @@ versioning and release process.
 
 - Keep the fixed LVGL softkey bar across page transitions. Only keys whose
   visible state changes are redrawn; callbacks and metadata still follow the
-  active page. Device transition timing remains to be measured.
+  active page. A matched idle device benchmark cut median Settings entry from
+  181.00 to 166.55/166.39 ms in two runs and removed full-screen redraws on
+  Settings and root entry; loaded and physical acceptance remains open.
 
 - Increase resident sample-load reads from 4 KiB to 8 KiB per foreground pass,
   retaining cooperative note/control service between reads and private PCM

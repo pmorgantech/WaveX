@@ -1833,11 +1833,17 @@ These checks do not close physical layout, touch latency or tear-free scanout.
   settings do not repaint their cards. Record transition overruns and tearing
   separately; neither is closed by a clean LVGL snapshot.
 
-**Softkey-bar follow-up, 2026-09-25 (host only):** The fixed bar now survives
+**Softkey-bar follow-up, 2026-09-25 (host regression):** The fixed bar now survives
 page transitions. A real-LVGL host regression confirms zero refreshes for an
 identical row while changed labels and new callbacks still work; the ESP32
-image builds. Device transition/render timings and loaded checks above remain
-unrun for this change.
+image builds.
+
+**Softkey-bar idle benchmark, 2026-09-26 (partial):** Three matched ten-cycle
+ESP32 runs (reuse/recreate/reuse) measured Settings entry at 166.55/181.00/166.39
+ms median full transition and removed full-screen refreshes from root and
+Settings entries with reuse. Image identities, refresh/pixel results and
+limitations are in [the UI latency notes](ui-latency-notes.md#matched-idle-aba--2026-09-26).
+The loaded, optical, tearing and sustained checks above remain deferred/open.
 
 - [ ] **018g — Rotated framebuffer handoff:** Use the default handoff path
   with the 8-inch panel and a profiling image. Run the menu benchmark with
