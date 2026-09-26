@@ -3,6 +3,7 @@
 #include "inter_mcu.h"
 #include "ui/ui_navigator.h"
 #include "ui/ui_sample_file_page.h"
+#include "ui/ui_sample_render_page.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -18,6 +19,13 @@ uint32_t ticks = 0, read_id = 0;
 bool alive = true, respond = true;
 SampleFileStatusMessage status;
 std::vector<SampleFileOpMessage> mutations;
+std::vector<SampleLoadRequest> loads;
+std::vector<uint16_t> auditions;
+wavex_sample_load_cb_t load_listener = nullptr;
+void* load_user = nullptr;
+uint16_t mapped_sample = 0;
+bool mapped_keyboard = false;
+unsigned stops = 0;
 uint32_t Tick() {
     return ticks;
 }
@@ -72,6 +80,22 @@ class SampleFilePageTest : public ::testing::Test {
         keys[key].onPress();
         Advance(1);
     }
+    void Preview(const char* variable) {
+        if (const char* path = std::getenv(variable)) {
+            lv_refr_now(nullptr);
+            FILE* image = std::fopen(path, "wb");
+            ASSERT_NE(image, nullptr);
+            std::fprintf(image, "P6\n1280 800\n255\n");
+            for (uint16_t pixel: pixels) {
+                const unsigned char rgb[] = {
+                    static_cast<unsigned char>(((pixel >> 11) & 31) * 255 / 31),
+                    static_cast<unsigned char>(((pixel >> 5) & 63) * 255 / 63),
+                    static_cast<unsigned char>((pixel & 31) * 255 / 31)};
+                std::fwrite(rgb, 1, sizeof(rgb), image);
+            }
+            EXPECT_EQ(std::fclose(image), 0);
+        }
+    }
     std::shared_ptr<wavex_ui::UIPage> page;
 };
 }  // namespace
@@ -96,20 +120,7 @@ bool inter_mcu_get_sample_file_status(SampleFileStatusMessage* out) {
 }
 TEST_F(SampleFilePageTest, LongJobAndReconnectPollWithoutReplayingMutation) {
     Name();
-    if (const char* path = std::getenv("WAVEX_SAMPLE_FILE_PREVIEW")) {
-        lv_refr_now(nullptr);
-        FILE* image = std::fopen(path, "wb");
-        ASSERT_NE(image, nullptr);
-        std::fprintf(image, "P6\n1280 800\n255\n");
-        for (uint16_t pixel: pixels) {
-            const unsigned char rgb[] = {
-                static_cast<unsigned char>(((pixel >> 11) & 31) * 255 / 31),
-                static_cast<unsigned char>(((pixel >> 5) & 63) * 255 / 63),
-                static_cast<unsigned char>((pixel & 31) * 255 / 31)};
-            std::fwrite(rgb, 1, sizeof(rgb), image);
-        }
-        EXPECT_EQ(std::fclose(image), 0);
-    }
+    Preview("WAVEX_SAMPLE_FILE_PREVIEW");
     Press(1);
     ASSERT_EQ(mutations.size(), 1u);
     EXPECT_EQ(mutations[0].op, SAMPLE_FILE_COPY);
@@ -270,4 +281,157 @@ TEST_F(SampleFilePageTest, CancelTargetsActiveRequestWithoutReplayingSave) {
     Advance(5);
     EXPECT_TRUE(page->getSoftkeys()[1].enabled);
     EXPECT_EQ(mutations.size(), 2u);
+}
+
+esp_err_t inter_mcu_send_sample_load(const SampleLoadRequest& request) {
+    loads.push_back(request);
+    return ESP_OK;
+}
+bool inter_mcu_get_sample_meta(uint16_t, SampleMetadata* metadata) {
+    *metadata = {};
+    std::strcpy(metadata->name, "Source.wav");
+    return true;
+}
+void inter_mcu_set_sample_load_listener(wavex_sample_load_cb_t cb, void* user) {
+    load_listener = cb;
+    load_user = user;
+}
+esp_err_t inter_mcu_send_sample_audition(uint16_t sample) {
+    auditions.push_back(sample);
+    return ESP_OK;
+}
+esp_err_t inter_mcu_send_sample_stop_req() {
+    ++stops;
+    return ESP_OK;
+}
+namespace wavex_ui {
+std::shared_ptr<UIPage> createRecordedSampleMap(bool keyboard, uint16_t sample) {
+    mapped_keyboard = keyboard;
+    mapped_sample = sample;
+    return std::make_shared<EmptyPage>();
+}
+}  // namespace wavex_ui
+namespace {
+class RenderReviewTest : public SampleFilePageTest {
+   protected:
+    void SetUp() override {
+        SampleFilePageTest::SetUp();
+        wavex_ui::UINavigator::instance().pop();
+        loads.clear();
+        auditions.clear();
+        stops = mapped_sample = 0;
+        mapped_keyboard = false;
+        page = wavex_ui::createSampleRenderPage(1234, "/samples/Night.wav");
+        wavex_ui::UINavigator::instance().push(page);
+        Advance(1);
+    }
+    void Reply(uint32_t id, uint8_t state, uint16_t sample, uint32_t value = 0) {
+        SampleLoadReply reply;
+        reply.request_id = id;
+        reply.status.state = state;
+        reply.status.sample_id = sample;
+        reply.status.frames_played = value;
+        ASSERT_NE(load_listener, nullptr);
+        load_listener(reply, load_user);
+        Advance(1);
+    }
+};
+}  // namespace
+TEST_F(RenderReviewTest, ExplicitLoadAndCorrelatedCompletionEnableCompareAndMapping) {
+    EXPECT_TRUE(loads.empty());
+    EXPECT_FALSE(page->getSoftkeys()[4].enabled);
+    Press(2);
+    ASSERT_EQ(loads.size(), 1u);
+    EXPECT_STREQ(loads[0].sample.path, "/samples/Night.wav");
+    EXPECT_EQ(loads[0].sample.sample_id, 0u);
+    EXPECT_TRUE(auditions.empty());
+    const uint32_t request = loads[0].request_id;
+    Reply(request + 1, SAMPLE_STATUS_LOAD_COMPLETE, 77);
+    EXPECT_FALSE(page->getSoftkeys()[2].enabled);
+    Reply(request, SAMPLE_STATUS_LOAD_COMPLETE, 88);
+    Reply(request, SAMPLE_STATUS_LOAD_PROGRESS, 0, 50);  // sticky terminal
+    EXPECT_EQ(page->getSoftkeys()[2].label, "B: Result");
+    Preview("WAVEX_RENDER_REVIEW_PREVIEW");
+    Press(1);
+    Press(2);
+    EXPECT_EQ(auditions, (std::vector<uint16_t>{1234, 88}));
+    Advance(50);
+    EXPECT_EQ(loads.size(), 1u);
+    Press(5);
+    EXPECT_EQ(mapped_sample, 88u);
+    EXPECT_TRUE(mapped_keyboard);
+    EXPECT_EQ(stops, 1u);
+    EXPECT_EQ(load_listener, nullptr);
+    // Return from the mocked map so fixture teardown leaves the root intact.
+    wavex_ui::UINavigator::instance().pop();
+}
+TEST_F(RenderReviewTest, FailedLoadKeepsSavedFileAvailableForExplicitRetry) {
+    Press(2);
+    const auto first = loads[0].request_id;
+    Reply(first, SAMPLE_STATUS_LOAD_FAILED, 0, SAMPLE_LOAD_FAIL_RAM);
+    EXPECT_TRUE(page->getSoftkeys()[2].enabled);
+    EXPECT_FALSE(page->getSoftkeys()[4].enabled);
+    EXPECT_EQ(mapped_sample, 0u);
+    Press(2);
+    ASSERT_EQ(loads.size(), 2u);
+    EXPECT_NE(loads[1].request_id, first);
+    Reply(first, SAMPLE_STATUS_LOAD_COMPLETE, 77);
+    EXPECT_FALSE(page->getSoftkeys()[4].enabled);
+    Reply(loads[1].request_id, SAMPLE_STATUS_LOAD_COMPLETE, 88);
+    EXPECT_TRUE(page->getSoftkeys()[4].enabled);
+}
+TEST_F(RenderReviewTest, DisconnectExpiresIdentitiesAndNeverReplaysLoadOrAudition) {
+    Press(2);
+    const auto first = loads[0].request_id;
+    Reply(first, SAMPLE_STATUS_LOAD_COMPLETE, 88);
+    Press(2);
+    alive = false;
+    Advance(1);
+    alive = true;
+    Advance(10);
+    EXPECT_EQ(loads.size(), 1u);
+    EXPECT_EQ(auditions.size(), 1u);
+    EXPECT_FALSE(page->getSoftkeys()[1].enabled);
+    EXPECT_FALSE(page->getSoftkeys()[4].enabled);
+    EXPECT_EQ(page->getSoftkeys()[2].label, "Load result");
+    Reply(first, SAMPLE_STATUS_LOAD_COMPLETE, 88);
+    EXPECT_FALSE(page->getSoftkeys()[4].enabled);
+    Press(3);  // Stop stays useful even after the preview identity expired.
+    EXPECT_EQ(stops, 1u);
+}
+TEST_F(RenderReviewTest, TimeoutAndExitDiscardLateLoadReplies) {
+    Press(2);
+    const auto first = loads[0].request_id;
+    Advance(301);
+    EXPECT_TRUE(page->getSoftkeys()[2].enabled);
+    Reply(first, SAMPLE_STATUS_LOAD_COMPLETE, 88);
+    EXPECT_FALSE(page->getSoftkeys()[4].enabled);
+    Press(2);
+    wavex_ui::UINavigator::instance().pop();
+    EXPECT_EQ(load_listener, nullptr);
+    Advance(10);
+    EXPECT_EQ(loads.size(), 2u);
+    wavex_ui::UINavigator::instance().push(page);
+}
+TEST_F(SampleFilePageTest, ReviewOpensOnlyAfterThisCopyCompletesSuccessfully) {
+    Name();
+    EXPECT_FALSE(page->getShiftedSoftkeys()[1].enabled);
+    Press(1);
+    const auto own = mutations.back().request_id;
+    status.busy = 0;
+    status.active_request_id = 0;
+    status.completed_request_id = own + 1;
+    status.completed_op = SAMPLE_FILE_RENDER_LOOP;
+    std::strcpy(status.path, "/samples/Night.wav");
+    Advance(5);
+    EXPECT_FALSE(page->getShiftedSoftkeys()[1].enabled);
+    status.completed_request_id = own;
+    Advance(5);
+    auto review = page->getShiftedSoftkeys()[1];
+    EXPECT_EQ(review.label, "Review copy");
+    ASSERT_TRUE(review.enabled);
+    review.onPress();
+    EXPECT_NE(load_listener, nullptr);
+    wavex_ui::UINavigator::instance().pop();
+    EXPECT_EQ(load_listener, nullptr);
 }

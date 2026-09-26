@@ -55,7 +55,7 @@ the final path to the same Pool identity. Done releases session ownership and
 selects the saved sample for the existing Sample Edit/Pool and Instrument
 assignment workflows. Shift → To pad / To keys performs the same acknowledged
 Done operation, then opens the existing map with the saved sample carried by
-identity. Choose a destination and press Assign take; entering the map never
+identity. Choose a destination and press Assign sample; entering the map never
 replaces a zone automatically. New kit/keys retains its replacement confirmation,
 and assignment preserves existing ranges and sound settings. An unsaved take
 cannot use this shortcut. Leaving Record or losing the link cancels the

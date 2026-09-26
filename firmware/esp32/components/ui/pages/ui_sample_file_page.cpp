@@ -4,6 +4,7 @@
 
 #include "inter_mcu.h"
 #include "ui/ui_navigator.h"
+#include "ui/ui_sample_render_page.h"
 #include "ui_name_sheet.h"
 #include "ui_theme.h"
 
@@ -221,7 +222,19 @@ class SampleFilePage : public UIPage {
                        optionsWhy()};
         return keys;
     }
-    std::array<Softkey, NUM_SOFTKEYS> getShiftedSoftkeys() override { return getSoftkeys(); }
+    std::array<Softkey, NUM_SOFTKEYS> getShiftedSoftkeys() override {
+        auto keys = getSoftkeys();
+        if (copy_ && !sheet_.open())
+            keys[1] = {"Review copy",
+                       [this] {
+                           if (ready() && review_path_[0])
+                               UINavigator::instance().push(
+                                   createSampleRenderPage(sample_id_, review_path_));
+                       },
+                       ready() && review_path_[0],
+                       "Save a copy successfully first"};
+        return keys;
+    }
     size_t consoleState(char* out, size_t cap, size_t len) override {
         if (len >= cap)
             return len;
@@ -323,6 +336,7 @@ class SampleFilePage : public UIPage {
         if (inter_mcu_send_sample_file_op(request) != ESP_OK) {
             std::snprintf(message_, sizeof(message_), "Could not send save request.");
         } else {
+            review_path_[0] = 0;
             pending_ = request.request_id;
             std::snprintf(message_, sizeof(message_), "Saving...");
             read();
@@ -351,11 +365,13 @@ class SampleFilePage : public UIPage {
         if (alive != alive_) {
             alive_ = alive;
             valid_ = false;
-            if (!alive)
+            if (!alive) {
+                review_path_[0] = 0;
                 std::snprintf(message_,
                               sizeof(message_),
                               "Disconnected. Save outcome is unconfirmed; it will not be retried "
                               "automatically.");
+            }
             if (alive)
                 read();
         }
@@ -370,9 +386,15 @@ class SampleFilePage : public UIPage {
             if (pending_ && received.completed_request_id == pending_) {
                 pending_ = 0;
                 cancel_requested_ = false;
-                if (received.error == SAMPLE_FILE_OK)
-                    std::snprintf(message_, sizeof(message_), "Saved: %s", received.path);
-                else
+                if (received.error == SAMPLE_FILE_OK) {
+                    if (copy_)
+                        detail::CopyWireString(review_path_, sizeof(review_path_), received.path);
+                    std::snprintf(message_,
+                                  sizeof(message_),
+                                  "Saved: %s%s",
+                                  received.path,
+                                  copy_ ? ". Shift: Review copy." : "");
+                } else
                     std::snprintf(message_, sizeof(message_), "%s", errorText(received.error));
             } else if (received.busy && !cancel_requested_ &&
                        (!pending_ || received.active_request_id == pending_)) {
@@ -411,6 +433,7 @@ class SampleFilePage : public UIPage {
     lv_timer_t* timer_ = nullptr;
     NameSheet sheet_;
     char field_text_[FILE_NAME_MAX]{};
+    char review_path_[BROWSE_PATH_MAX]{};
     uint32_t pending_ = 0, read_id_ = 0, requested_ = 0, received_ = 0, seen_ = 0;
     SampleFileStatusMessage status_;
     char message_[BROWSE_PATH_MAX + 80]{};

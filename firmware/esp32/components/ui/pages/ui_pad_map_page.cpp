@@ -636,7 +636,7 @@ void UIPadMapPage::render() {
     labelSet(hint_,
              !alive_ ? "Audio engine disconnected"
              : assign_sample_ && editable() && !failed_
-                 ? "Select a pad, then Assign take. Its sound settings are preserved."
+                 ? "Select a pad or key zone, then Assign sample. Its sound settings are preserved."
                  : message_);
 }
 void UIPadMapPage::select(uint8_t pad, bool audition) {
@@ -812,7 +812,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getSoftkeys() {
         return keys;
     }
     keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
-    keys[1] = {assign_sample_ ? "Assign take" : "Assign",
+    keys[1] = {assign_sample_ ? "Assign sample" : "Assign",
                [this] { changeSample(); },
                editable() && !keyDirty(),
                "Create an Instrument; Apply/Revert edits first"};

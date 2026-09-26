@@ -213,6 +213,12 @@ foreach(test_source IN LISTS widget_tests)
                 ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/current_sample.cpp)
         elseif(test_name STREQUAL "sample_file_page_test")
             set(WAVEX_PAGE_SOURCE ui_sample_file_page.cpp)
+            target_sources(${test_name} PRIVATE
+                ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/pages/ui_sample_render_page.cpp)
+            target_include_directories(${test_name} PRIVATE
+                ${CMAKE_CURRENT_SOURCE_DIR}/stubs
+                ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui
+                ${CMAKE_CURRENT_SOURCE_DIR}/../../components/frontend_contracts/include)
         elseif(test_name STREQUAL "bank_page_test")
             set(WAVEX_PAGE_SOURCE ui_bank_page.cpp)
         elseif(test_name STREQUAL "sample_picker_page_test")

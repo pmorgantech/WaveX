@@ -3630,6 +3630,14 @@ another Track playing, serial logs and callback/stream counters.
   remains usable during rendering. Disabled/short loops and PCM24 must fail
   before output creation. Record image identities, PCM comparison and listening
   evidence; host PCM and widget tests do not close this check.
+- [ ] After a confirmed Save As, open Shift → Review copy. Load result, compare
+  A: Source / B: Result and stop the preview. Verify the result stays in the Pool,
+  and no Track binding changes until To pad/To keys → Assign sample is applied
+  to the selected destination. Test full RAM, lost load replies, navigation and
+  disconnect/reconnect: retain the saved WAV, reject stale results and never
+  replay load/audition automatically. Confirm the mapped render sequences and
+  the source remains available. Capture matched image identities and listening
+  evidence; the host widget checks do not establish these physical results.
 - [ ] Save during playback, sequencing and streaming. Measure foreground
   pump time, callback DWT peak, stream low-water/underruns and UI progress.
   Require no audible interruption, stalled control or lost terminal status.

@@ -232,11 +232,36 @@ double it up to 4 KiB. The maximum measured step cycles and overrun count are
 logged when a job completes. This is feedback, not a hard deadline: FatFs
 open/close/rename and an individual SD transfer can exceed 2 ms even at the
 minimum chunk. The singleton audition stream still closes at save admission.
-Stream high-water scheduling, other FX, A/B audition and assignment replacement
-remain open.
+Stream high-water scheduling, other FX and bulk assignment replacement remain
+open.
 Card portability, interruption recovery and loaded playback are in
 [HV-039](../hardware-validation.md#hv-039--trim-rendered-sample).
 Slice/choke persistence and the remaining render pipeline are future work.
+
+### Review and assign a saved render (as-built)
+
+After this page confirms a successful Save As, **Shift → Review copy** opens
+the saved path beside the source sample identity. **Load result** explicitly
+loads the saved WAV into the Pool through the existing correlated resident-load
+path. It requires enough free RAM and a resident-playable PCM16 file. A failed
+review load does not modify the saved file; check Browse if the path or card
+is unavailable. The result stays pinned in the Pool after leaving the page, so the
+normal Pool controls own its later unload.
+
+**A: Source** and **B: Result** request the singleton streamed audition using
+their Pool identities and current metadata. They restart their own regions;
+this is listening comparison, without synchronized transport or loudness
+matching. **Stop** and page exit request preview stop. No automatic audition,
+load retry or Track replacement follows a save, timeout or reconnect.
+
+**To pad** and **To keys** open the existing assignment editor with the result
+selected; choose a pad/key zone and press **Assign sample** there. Its normal
+Instrument readback and edit checks still apply. Loading for review and switching
+A/B never change Track assignments. Lost connections expire the retained Pool
+identities, and leaving the review page requires an explicit result reload on
+re-entry. The source must be reopened from Sample Edit after its identity expires.
+Listening, panel interaction and loaded sequencing acceptance remain in
+[HV-039](../hardware-validation.md#hv-039--trim-rendered-sample).
 
 **Destructive rendering** happens when the user commits an operation that changes data (normalize, stretch, crush…):
 

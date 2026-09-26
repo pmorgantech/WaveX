@@ -13,6 +13,11 @@ versioning and release process.
 
 ### Added
 
+- Confirmed sample Save As results now offer Shift → Review copy. Load the
+  result into the Pool, compare source/result audition, then open the existing
+  pad or key assignment editor. Correlated load replies gate assignment;
+  timeout, disconnect and page exit never replay a load or replace a Track.
+  Physical listening and assignment acceptance remain open in HV-039.
 - Sample Edit Save As now cycles Range All/Trim/Loop. Render loop writes the
   enabled PCM16 loop's repeating period, with the stereo crossfade baked in,
   to a new WAV. Its sidecar clears crossfade and fades to avoid applying them

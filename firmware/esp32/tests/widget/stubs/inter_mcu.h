@@ -57,6 +57,9 @@ esp_err_t inter_mcu_send_sample_edit(uint16_t,
                                      uint8_t = 0);
 esp_err_t inter_mcu_send_sample_audition(uint16_t);
 esp_err_t inter_mcu_send_sample_stop_req();
+using wavex_sample_load_cb_t = void (*)(const WaveX::Protocol::SampleLoadReply&, void*);
+void inter_mcu_set_sample_load_listener(wavex_sample_load_cb_t, void*);
+esp_err_t inter_mcu_send_sample_load(const WaveX::Protocol::SampleLoadRequest&);
 
 esp_err_t inter_mcu_request_sample_meta(uint16_t);
 

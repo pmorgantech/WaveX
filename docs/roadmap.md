@@ -161,7 +161,7 @@ oscillators active at `WAVEX_NUM_VOICES`.
 
 Extend the bounded Daisy-main-loop renderer with stream-priority admission
 and validate its adaptive DWT budget, including SD latency beyond the target.
-Add render A/B audition and assignment integration, slicing and offline mangling.
+Add bulk render assignment replacement, slicing and offline mangling.
 Use the central protocol reservations and CMSIS-DSP where appropriate.
 
 Prepare reduced-rate assets for [vintage sampler grit](architecture-notes.md#vintage-sampler-grit):
