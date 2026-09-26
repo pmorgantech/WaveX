@@ -196,6 +196,8 @@ enum MessageType : uint8_t {
     MSG_MIX_METERS = 0x79,      // D->E: per-track peak, while the mixer page is open
     MSG_MIX_STATE_REQ = 0x7B,   // E->D: correlated selected Track mix read
     MSG_MIX_STATE = 0x7C,       // D->E: foreground-owned accepted mix settings
+    MSG_SCENE_OP = 0x7A,        // E->D: Project Scene store/recall/read
+    MSG_SCENE_STATUS = 0x7D,    // D->E: Scene slots and retained operation result
     MSG_INST_EDIT_OP = 0x80,    // E->D: sound undo/apply/filter/amp
     MSG_BANK_SLOT_OP = 0x85,    // E->D: explicit source/destination slot copy or move
     MSG_BANK_OP = 0x82,         // E->D: named Bank copies, slot readback and Track recall
@@ -289,6 +291,40 @@ inline bool IsValidMixState(const MixStateMessage& m) {
     return m.request_id != 0 && m.valid == 1 && m.gain <= 6600 &&
            ((m.track < 16 && m.mute <= 1) ||
             (m.track == MIX_MASTER_TRACK && m.pan == 32768 && m.mute == 0));
+}
+
+constexpr uint8_t SCENE_CAPACITY = 8;
+constexpr uint8_t SCENE_NAME_BYTES = 24;
+constexpr uint8_t SCENE_NONE = 0xff;
+enum SceneOp : uint8_t { SCENE_GET, SCENE_STORE, SCENE_RECALL, SCENE_CLEAR };
+enum SceneError : uint8_t { SCENE_OK, SCENE_BUSY, SCENE_EMPTY, SCENE_BAD_NAME, SCENE_NO_MEMORY };
+struct SceneOpMessage {
+    uint32_t request_id = 0;
+    uint8_t op = SCENE_GET, slot = 0;
+    char name[SCENE_NAME_BYTES]{};  // STORE: explicit snapshot name
+} __attribute__((packed));
+struct SceneStatusMessage {
+    uint32_t request_id = 0, active_request_id = 0, completed_request_id = 0;
+    uint8_t busy = 0, completed_op = SCENE_GET, error = SCENE_OK;
+    uint8_t used_mask = 0, active_scene = SCENE_NONE, queued_scene = SCENE_NONE;
+    char names[SCENE_CAPACITY][SCENE_NAME_BYTES]{};
+} __attribute__((packed));
+static_assert(sizeof(SceneOpMessage) == 30 && sizeof(SceneStatusMessage) == 210,
+              "Scene wire layout");
+inline bool IsValidSceneOp(const SceneOpMessage& m) {
+    return m.request_id && m.op <= SCENE_CLEAR && m.slot < SCENE_CAPACITY &&
+           std::memchr(m.name, 0, sizeof(m.name));
+}
+inline bool IsValidSceneStatus(const SceneStatusMessage& m) {
+    if (!m.request_id || m.busy > 1 || bool(m.busy) != bool(m.active_request_id) ||
+        m.completed_op > SCENE_CLEAR || m.error > SCENE_NO_MEMORY ||
+        (m.active_scene != SCENE_NONE && m.active_scene >= SCENE_CAPACITY) ||
+        (m.queued_scene != SCENE_NONE && m.queued_scene >= SCENE_CAPACITY))
+        return false;
+    for (const auto& name: m.names)
+        if (!std::memchr(name, 0, sizeof(name)))
+            return false;
+    return true;
 }
 
 /// Tracks a MixMetersMessage reports on. Matches WaveX::Mix::kNumTracks and
@@ -3778,6 +3814,10 @@ inline const char* MessageTypeName(uint8_t type) {
             return "MIX_OP";
         case MSG_MIX_METERS:
             return "MIX_METERS";
+        case MSG_SCENE_OP:
+            return "SCENE_OP";
+        case MSG_SCENE_STATUS:
+            return "SCENE_STATUS";
         case MSG_ERROR:
             return "ERROR";
         default:

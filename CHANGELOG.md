@@ -13,6 +13,9 @@ versioning and release process.
 
 ### Added
 
+- Reserved correlated Scene GET/STORE/RECALL/CLEAR and eight-slot status wire
+  layouts with round-trip tests. Dispatch, quantized Recall and UI controls
+  remain open.
 - The Daisy Project session can capture accepted Track gain, pan and mute into
   a named Scene slot. Save/Load retains the snapshot and Project New clears it;
   wire, Recall and menu controls remain to be implemented.

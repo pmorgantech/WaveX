@@ -11,7 +11,7 @@ namespace WaveX {
 namespace Sequencer {
 constexpr uint8_t kMaxPatterns = 128;
 constexpr uint8_t kMaxSongs = 16;
-constexpr uint8_t kMaxScenes = 8;
+constexpr uint8_t kMaxScenes = Protocol::SCENE_CAPACITY;
 constexpr uint16_t kMaxSongEntries = 128;
 constexpr uint8_t kNoSong = 0xff;
 

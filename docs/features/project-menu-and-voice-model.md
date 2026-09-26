@@ -5,8 +5,9 @@ Mono held-key fallback and Project persistence are implemented with host,
 compile and selected two-board coverage. Listening, physical controls, reboot
 recovery and the complete soak gate remain open. The Project file now has eight
 named Scene mix snapshots; the Daisy Project session can store its accepted
-Track mix into a slot and retain it through Save/Load. The wire operation,
-Recall and menu controls remain planned.
+Track mix into a slot and retain it through Save/Load. Scene request/status
+wire layouts are reserved and round-trip tested; dispatch, Recall and menu
+controls remain planned.
 Effects and drift retain their target/proposal status. Updated 2026-09-26.
 This document consolidates the terminology and menu discussion so the remaining
 work can be scheduled. It distinguishes current behavior, requested changes and
