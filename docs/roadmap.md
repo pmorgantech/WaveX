@@ -177,10 +177,10 @@ playback remains uninterrupted.
 
 ## Phase 5 — Performance and polish
 
-- **Scenes/macros:** settle the proposed eight Project snapshots, explicit
-  Store/Update, initial level/pan/mute contents, quantized manual recall and
-  optional Song references. Resolve automation, stop/seek, deletion and Pattern
-  authority before versioned storage and atomic recall.
+- **Scenes/macros:** implement Store/Update and atomic recall for the eight
+  Project-owned level/pan/mute Scene slots now supported by the Project file.
+  Add menu controls and quantized manual recall. Resolve automation, stop/seek,
+  deletion, optional Song references and Pattern authority. Macros follow.
 - Send effects and their macro controls; tuning/scales.
 - Remaining Device/Project settings ownership and persistence; USB sample import.
 - Measured CPU/memory headroom pass. Consider polyphase sample-rate conversion

@@ -13,6 +13,9 @@ versioning and release process.
 
 ### Added
 
+- Project files can now carry eight named Scene snapshots of all 16 Tracks'
+  gain, pan and mute settings. The optional bounded records round-trip without
+  changing older Project loads; Scene Store/Recall and menu controls follow.
 - Sample Edit's pending Save As job now offers Cancel. A correlated cancel
   stops the Daisy file job, closes handles and removes its owned temporary
   output; the UI waits for terminal status before enabling another save.

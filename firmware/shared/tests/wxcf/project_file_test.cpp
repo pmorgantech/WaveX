@@ -181,6 +181,65 @@ TEST(ProjectFile, RoundTripSparsePatternsSongsAndSessionSettings) {
     EXPECT_EQ(restored->songs[15].entries[127].repeats, 255);
     EXPECT_LT(sizeof(Sequencer::Project), 6u * 1024u * 1024u);
 }
+TEST(ProjectFile, SceneSnapshotsRoundTripAndLegacyFilesClearReusedSlots) {
+    auto p = Example();
+    auto& first = p->scenes[0];
+    first.used = true;
+    std::strcpy(first.name, "Verse");
+    first.tracks[0].gain = .5f;
+    first.tracks[0].pan_offset = -.25f;
+    first.tracks[0].mute = true;
+    auto& last = p->scenes[Sequencer::kMaxScenes - 1];
+    last.used = true;
+    std::strcpy(last.name, "Outro");
+    last.tracks[15].gain = .75f;
+    last.tracks[15].pan_offset = 1.f;
+    auto m = Encode(*p);
+    auto restored = std::make_unique<Sequencer::Project>();
+    ASSERT_EQ(Decode(m, *restored), Result::Done);
+    EXPECT_STREQ(restored->scenes[0].name, "Verse");
+    EXPECT_FLOAT_EQ(restored->scenes[0].tracks[0].gain, .5f);
+    EXPECT_FLOAT_EQ(restored->scenes[0].tracks[0].pan_offset, -.25f);
+    EXPECT_TRUE(restored->scenes[0].tracks[0].mute);
+    EXPECT_FALSE(restored->scenes[1].used);
+    EXPECT_STREQ(restored->scenes[7].name, "Outro");
+    EXPECT_FLOAT_EQ(restored->scenes[7].tracks[15].pan_offset, 1.f);
+
+    first.used = last.used = false;
+    m = Encode(*p);
+    ASSERT_EQ(Decode(m, *restored), Result::Done);
+    EXPECT_FALSE(restored->scenes[0].used);
+    EXPECT_EQ(restored->scenes[0].name[0], '\0');
+    EXPECT_FALSE(restored->scenes[7].used);
+}
+TEST(ProjectFile, RejectsMalformedAndDuplicateSceneChunks) {
+    auto p = Example();
+    auto& scene = p->scenes[0];
+    scene.used = true;
+    std::strcpy(scene.name, "Verse");
+    auto m = Encode(*p);
+    auto restored = std::make_unique<Sequencer::Project>();
+    ASSERT_EQ(Decode(m, *restored), Result::Done);
+    const auto original = m.bytes;
+    const size_t scene_offset = original.size() - 8 - ProjectFile::kSceneBytes;
+    ASSERT_EQ(Wxcf::detail::ReadU16LE(original.data() + scene_offset), 0x500);
+    m.bytes.insert(m.bytes.end(), original.begin() + scene_offset, original.end());
+    EXPECT_EQ(Decode(m, *restored), Result::Invalid);
+    m.bytes = original;
+    m.bytes[scene_offset + 8 + 32] = 2;
+    EXPECT_EQ(Decode(m, *restored), Result::Invalid);
+    m.bytes = original;
+    m.bytes[scene_offset + 8 + 33] = 1;
+    EXPECT_EQ(Decode(m, *restored), Result::Invalid);
+    m.bytes = original;
+    Wxcf::detail::WriteU16LE(m.bytes.data() + scene_offset + 2, 0x0105);
+    EXPECT_EQ(Decode(m, *restored), Result::Invalid);
+    scene.tracks[0].gain = std::numeric_limits<float>::quiet_NaN();
+    Memory invalid;
+    ProjectFile::Encoder encoder(invalid.Io(), *p);
+    EXPECT_EQ(encoder.Advance(), Result::Invalid);
+    EXPECT_TRUE(invalid.bytes.empty());
+}
 TEST(ProjectFile, FullCapacityRoundTripStaysWithinFileAndPerAdvanceBudgets) {
     auto p = Example();
     for (unsigned i = 0; i < Sequencer::kMaxPatterns; ++i) {

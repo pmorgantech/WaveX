@@ -11,6 +11,7 @@ namespace WaveX {
 namespace Sequencer {
 constexpr uint8_t kMaxPatterns = 128;
 constexpr uint8_t kMaxSongs = 16;
+constexpr uint8_t kMaxScenes = 8;
 constexpr uint16_t kMaxSongEntries = 128;
 constexpr uint8_t kNoSong = 0xff;
 
@@ -53,6 +54,11 @@ struct ProjectPattern {
     char name[24]{};
     Pattern pattern;
 };
+struct ProjectScene {
+    bool used = false;
+    char name[24]{};
+    Mix::TrackMix tracks[kMaxTracks]{};
+};
 // Foreground document, NOT an audio-domain object. The session owner reserves
 // retained and candidate documents through the sample allocator; never
 // instantiate this (~3.5 MiB) on either MCU's stack.
@@ -74,6 +80,7 @@ struct Project {
     ProjectTrack tracks[kMaxTracks]{};
     ProjectPattern patterns[kMaxPatterns]{};
     Song songs[kMaxSongs]{};
+    ProjectScene scenes[kMaxScenes]{};
 };
 }  // namespace Sequencer
 }  // namespace WaveX

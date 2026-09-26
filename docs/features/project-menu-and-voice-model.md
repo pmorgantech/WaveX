@@ -3,8 +3,9 @@
 **Status:** Stereo/Mono rendering, saved Instrument/Track allocation controls,
 Mono held-key fallback and Project persistence are implemented with host,
 compile and selected two-board coverage. Listening, physical controls, reboot
-recovery and the complete soak gate remain open. Scenes, effects and drift
-retain their target/proposal status. Updated 2026-09-20.
+recovery and the complete soak gate remain open. The Project file now has eight
+named Scene mix snapshots; Store/Recall and menu controls remain planned.
+Effects and drift retain their target/proposal status. Updated 2026-09-26.
 This document consolidates the terminology and menu discussion so the remaining
 work can be scheduled. It distinguishes current behavior, requested changes and
 proposals; the [roadmap](../roadmap.md#next-steps-and-backlog) owns task order.
@@ -32,7 +33,7 @@ proposals; the [roadmap](../roadmap.md#next-steps-and-backlog) owns task order.
 | Sample / Zone | Sample is PCM plus metadata; Zone maps a Sample to key/velocity ranges | Zones reference Sample Pool entries; files persist asset references |
 | Pattern | Musical events and parameter locks addressing Tracks | Project codec supports 128 named slots; Pattern changes preserve Track assignments |
 | Song | An ordered arrangement of Pattern references and repeats | Project codec supports 16 Songs, each with up to 128 entries |
-| Scene | A named recallable snapshot of selected Project settings | Project-owned; proposed initial capacity: eight slots |
+| Scene | A named snapshot of the 16 Track gain, pan and mute settings | Project-owned; eight file slots, with Store/Recall pending |
 | Bank | A numbered collection of saved Instruments | Storage and recall; loading makes a Track-owned editable copy |
 | Voice | One resolved note/layer instance with sample cursors, envelopes and modulation | Temporary engine allocation; a stereo voice uses two render channels |
 | Render channel | One mono lane of a voice's audio processing | Allocated from a configurable global budget; distinct from Tracks, MIDI channels and hardware outputs |
@@ -44,12 +45,12 @@ or a second independently managed hierarchy. The existing Project data type
 already stores Tracks directly.
 
 Project Save copy/Load owns Track routing and mix, Patterns, Songs and the
-Project-wide MIDI Bank map. Device settings stay in ESP32 NVS: USB MIDI port
+Project-wide MIDI Bank map and Scene slots. Device settings stay in ESP32 NVS: USB MIDI port
 mode, panel pot calibration and saved display brightness. Display brightness
 previews live, then Settings → Display → Save brightness commits it; leaving
 without saving restores the last saved level. NVS failures keep that last
-confirmed value and never erase calibration. Scene slots and recall remain
-future work. Physical reboot and recovery checks remain open.
+confirmed value and never erase calibration. Scene Store/Recall remains future
+work. Physical reboot and recovery checks remain open.
 
 ## Menu structure
 
@@ -81,9 +82,11 @@ when moving between these views.
 
 ## Scenes and Songs
 
-Proposed first version: **eight named Scenes per Project**, each capturing the
-16 Tracks' level, pan and mute settings. Eight is an initial product proposal,
-not an implemented storage limit. Future additions can include macro values,
+The Project file has **eight named Scene slots**, each containing the
+16 Tracks' gain, pan and mute settings. File version 1.6 adds one optional
+bounded chunk per occupied slot; older Projects load with empty Scene slots.
+The Daisy-owned Project session is the storage authority. Store, Recall and
+the UI are not implemented yet. Future additions can include macro values,
 effect sends and selected modulation parameters after those systems exist.
 
 Use explicit **Store/Update Scene** to capture current settings. Editing a

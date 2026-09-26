@@ -12,12 +12,13 @@ namespace ProjectFile {
 using PatternFile::Result;
 using namespace Sequencer;
 constexpr uint16_t kFileType = 6;
-constexpr uint16_t kVersion = 0x0105;
+constexpr uint16_t kVersion = 0x0106;
 constexpr uint32_t kMaxFileBytes = 8 * 1024 * 1024;
 constexpr uint32_t kHeadBytes = 36, kTrackBytes = 272, kPatternPrefixBytes = 44;
 constexpr uint32_t kPatternBytes =
     kPatternPrefixBytes + kMaxTracks * kMaxSteps * PatternFile::kStepBytes;
 constexpr uint32_t kSongPrefixBytes = 28;
+constexpr uint32_t kSceneBytes = 24 + kMaxTracks * 12;
 constexpr uint32_t kSampleEditBytes = 36;
 constexpr uint32_t kSampleBytes = Protocol::BROWSE_PATH_MAX + kSampleEditBytes;
 
@@ -65,6 +66,17 @@ inline bool Track(const ProjectTrack& t) {
     return Allocation::Valid(t.allocation.policy) && Path(t.instrument_path) &&
            Protocol::TrackMidiInValid(t.midi_in) && t.poly_limit <= 128 && Gain(t.mix.gain) &&
            std::isfinite(t.mix.pan_offset) && t.mix.pan_offset >= -1 && t.mix.pan_offset <= 1;
+}
+inline bool Scene(const ProjectScene& scene) {
+    if (!scene.used)
+        return true;
+    if (!PatternFile::ValidName(scene.name))
+        return false;
+    for (const auto& mix: scene.tracks)
+        if (!Gain(mix.gain) || !std::isfinite(mix.pan_offset) || mix.pan_offset < -1 ||
+            mix.pan_offset > 1)
+            return false;
+    return true;
 }
 inline bool Sample(const ProjectSample& s) {
     const auto end = s.end_frame ? s.end_frame : s.total_frames;
@@ -146,6 +158,9 @@ class Encoder {
             if (!detail::Head(p_) || !detail::Path(p_.bank_path) || !detail::Links(p_) ||
                 !p_.bank_map.Valid() || p_.sample_count > kMaxProjectSamples)
                 return result_ = Result::Invalid;
+            for (const auto& scene: p_.scenes)
+                if (!detail::Scene(scene))
+                    return result_ = Result::Invalid;
             std::memcpy(b, p_.name, sizeof(p_.name));
             detail::WriteU16LE(b + 24, p_.tempo_bpm_x100);
             b[26] = p_.active_pattern;
@@ -268,12 +283,34 @@ class Encoder {
         if (phase_ == 7) {
             while (index_ < Protocol::BANK_MAP_CAPACITY && !p_.bank_map.entries[index_].name[0])
                 ++index_;
-            if (index_ == Protocol::BANK_MAP_CAPACITY)
-                return result_ = Result::Done;
+            if (index_ == Protocol::BANK_MAP_CAPACITY) {
+                index_ = 0;
+                ++phase_;
+                return result_;
+            }
             const auto& entry = p_.bank_map.entries[index_];
             detail::WriteU16LE(b, entry.number);
             std::memcpy(b + 2, entry.name, sizeof(entry.name));
             if (!Chunk(static_cast<uint16_t>(0x400 + index_++), b, 26))
+                return result_ = Result::IoError;
+            return result_;
+        }
+        if (phase_ == 8) {
+            while (index_ < kMaxScenes && !p_.scenes[index_].used)
+                ++index_;
+            if (index_ == kMaxScenes)
+                return result_ = Result::Done;
+            const auto& scene = p_.scenes[index_];
+            if (!detail::Scene(scene))
+                return result_ = Result::Invalid;
+            std::memcpy(b, scene.name, sizeof(scene.name));
+            for (uint8_t t = 0; t < kMaxTracks; ++t) {
+                const auto& mix = scene.tracks[t];
+                detail::Float(b + 24 + t * 12, mix.gain);
+                detail::Float(b + 28 + t * 12, mix.pan_offset);
+                b[32 + t * 12] = mix.mute;
+            }
+            if (!Chunk(static_cast<uint16_t>(0x500 + index_++), b, kSceneBytes))
                 return result_ = Result::IoError;
             return result_;
         }
@@ -328,6 +365,8 @@ class Decoder {
             pattern.used = false;
         for (auto& song: p_.songs)
             song.used = false;
+        for (auto& scene: p_.scenes)
+            scene = {};
     }
     Result Advance() {
         if (result_ != Result::More)
@@ -449,6 +488,24 @@ class Decoder {
                 return Fail(Result::Invalid);
             entry.number = number;
             std::memcpy(entry.name, b + 2, sizeof(entry.name));
+        } else if (h.chunk_id >= 0x500 && h.chunk_id < 0x500 + kMaxScenes) {
+            auto& scene = p_.scenes[h.chunk_id - 0x500];
+            if (scene.used || !major || h.chunk_version < 0x0106 || h.payload_len != kSceneBytes)
+                return Fail(Result::Invalid);
+            if (!Read(b, kSceneBytes))
+                return result_;
+            std::memcpy(scene.name, b, sizeof(scene.name));
+            scene.used = true;
+            for (uint8_t t = 0; t < kMaxTracks; ++t) {
+                auto& mix = scene.tracks[t];
+                mix.gain = detail::Float(b + 24 + t * 12);
+                mix.pan_offset = detail::Float(b + 28 + t * 12);
+                if (b[32 + t * 12] > 1 || b[33 + t * 12] || b[34 + t * 12] || b[35 + t * 12])
+                    return Fail(Result::Invalid);
+                mix.mute = b[32 + t * 12] != 0;
+            }
+            if (!detail::Scene(scene))
+                return Fail(Result::Invalid);
         } else if (h.chunk_id >= 0x1000 && h.chunk_id < 0x1000 + kMaxProjectSamples) {
             // Ordered, contiguous records make completeness and duplicate detection
             // independent of a large MCU-side bitmap. Paths remain the identity.
