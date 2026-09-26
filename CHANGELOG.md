@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Sample Edit Save As now offers `Trim: On` to render START–END into a new
+  PCM WAV in bounded Daisy main-loop chunks. The source and current Track
+  remain untouched; the new sidecar rebases retained loop markers. Card and
+  loaded-playback acceptance remains open in HV-039.
 - Bank Save copy can include its referenced WAVs. The frontend asks for an
   explicit `WAVs: Off/On` choice; the Daisy checks dependencies and free space
   before copying into the new Bank's sample folder, then publishes the new

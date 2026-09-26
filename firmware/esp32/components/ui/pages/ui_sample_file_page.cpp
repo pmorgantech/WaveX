@@ -125,6 +125,22 @@ class SampleFilePage : public UIPage {
                    [this] { save(); },
                    ready(),
                    "Waiting for file status"};
+        if (copy_)
+            keys[2] = {render_trim_ ? "Trim: On" : "Trim: Off",
+                       [this] {
+                           if (!ready())
+                               return;
+                           render_trim_ = !render_trim_;
+                           std::snprintf(message_,
+                                         sizeof(message_),
+                                         "%s",
+                                         render_trim_ ? "Render only START to END into the new WAV."
+                                                      : "Copy the complete WAV and its edits.");
+                           render();
+                           UINavigator::instance().refreshSoftkeys();
+                       },
+                       ready(),
+                       "Waiting for file status"};
         return keys;
     }
     std::array<Softkey, NUM_SOFTKEYS> getShiftedSoftkeys() override { return getSoftkeys(); }
@@ -204,7 +220,8 @@ class SampleFilePage : public UIPage {
         SampleFileOpMessage request;
         request.request_id = nextId();
         request.sample_id = sample_id_;
-        request.op = copy_ ? SAMPLE_FILE_COPY : SAMPLE_FILE_SAVE;
+        request.op =
+            copy_ ? (render_trim_ ? SAMPLE_FILE_RENDER_TRIM : SAMPLE_FILE_COPY) : SAMPLE_FILE_SAVE;
         if (copy_)
             std::snprintf(request.name, sizeof(request.name), "%s", field_text_);
         if (inter_mcu_send_sample_file_op(request) != ESP_OK) {
@@ -268,7 +285,7 @@ class SampleFilePage : public UIPage {
         }
     }
     uint16_t sample_id_;
-    bool copy_, alive_ = false, valid_ = false, keys_ready_ = false;
+    bool copy_, render_trim_ = false, alive_ = false, valid_ = false, keys_ready_ = false;
     lv_obj_t* hint_ = nullptr;
     lv_obj_t* field_ = nullptr;
     lv_timer_t* timer_ = nullptr;

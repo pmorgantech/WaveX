@@ -1,7 +1,8 @@
 # Offline Sample Editing & DSP Mangling — Design
 
-**Status**: Standalone non-destructive persistence is implemented for Phase 1.5.
-Destructive rendering below remains target design for Phase 4 in `roadmap.md`.
+**Status**: Standalone non-destructive persistence and the first Phase 4 render
+operation (trim to a new WAV) are implemented. The remaining destructive
+operations below remain target design in `roadmap.md`.
 **Core rule** (from `architecture.md` §1/§6): destructive sample editing and DSP mangling are **offline render jobs**. They never run in the audio callback, and playback must continue glitch-free while a render is in progress.
 
 Sample Edit's non-destructive audition uses `MSG_SAMPLE_AUDITION` (see the
@@ -166,9 +167,26 @@ requires a resident Pool identity and the complete sample in RAM. File-backed
 editing is out of scope by user decision on 2026-09-21; it is not a Phase 1.5
 gate requirement.
 
-### Destructive edits (target)
+### Destructive edits (trim as-built; other operations target)
 
-Slice/choke persistence and the render pipeline below are future work.
+Save As offers `Trim: Off/On`, defaulting Off on each entry. With Trim On,
+the Daisy writes a canonical PCM WAV containing only the selected START–END
+frames. It supports the source's mono/stereo PCM16/PCM24 geometry and copies
+sample bytes without changing gain or channel selection. The new sidecar
+resets region bounds to the complete rendered file, rebases an enabled loop
+when it lies inside the selection, and otherwise disables looping. Gain,
+fades and channel mode remain non-destructive metadata. The source, Pool
+identity, current Track bindings and held voices are unchanged; load the new
+file through Browse. The existing correlated status reports progress and
+completion, and the source file job's temporary WAV/sidecar publication and
+failure cleanup apply. Only one storage job runs at a time.
+
+This establishes chunked PCM publication, not the full render scheduler:
+adaptive per-step DWT budgeting, stream high-water scheduling, cancel from
+the UI, normalize/FX, A/B audition and assignment replacement remain open.
+Card portability, interruption recovery and loaded playback are in
+[HV-039](../hardware-validation.md#hv-039--trim-rendered-sample).
+Slice/choke persistence and the remaining render pipeline are future work.
 
 **Destructive rendering** happens when the user commits an operation that changes data (normalize, stretch, crush…):
 

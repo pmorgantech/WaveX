@@ -44,6 +44,7 @@ this document owns the runnable checks and their validation status.
 - [HV-032 — Global LFO, held locks and diagnostics](#hv-032--global-lfo-held-locks-and-diagnostics)
 - [HV-033 — Instrument tags and filtering](#hv-033--instrument-tags-and-filtering)
 - [HV-037 — Project-wide MIDI Bank Select](#hv-037--project-wide-midi-bank-select)
+- [HV-039 — Trim-rendered sample](#hv-039--trim-rendered-sample)
 - [Recording a validation session](#recording-a-validation-session)
 - [Related](#related)
 
@@ -121,6 +122,7 @@ Use Passed or Failed after recording the corresponding evidence.
 | HV-035 | USB MIDI host and port mode | Partial | Startup/readback verified; user reports adapter working; recovery, persistence and timing acceptance remain open |
 | HV-036 | Instrument save with samples | Partial | Console-driven save/copy/reload HIL passes; card-move, failure recovery and loaded timing remain open |
 | HV-038 | Bank save with samples | Pending | Host protocol/SD tests and firmware builds; card move, failure recovery and loaded timing unrun |
+| HV-039 | Trim-rendered sample | Pending | Host PCM/sidecar tests and firmware builds; card, playback and loaded timing unrun |
 
 ### Cross-cutting validation inventory
 
@@ -3585,3 +3587,27 @@ WAV and one referencing a unique WAV, serial logs and the physical panel.
 
 Record date, both image identities, card identities and evidence for each
 result. Keep HV-034 and HV-016 open until their separate full gates pass.
+
+## HV-039 — Trim-rendered sample
+
+**Status:** Pending. **Design:** [offline sample editing](features/offline-sample-editing.md#destructive-edits-trim-as-built-other-operations-target),
+[Phase 4](roadmap.md#phase-4--offline-editing-and-mangling).
+**Setup:** matched ESP32/Daisy images, disposable card with mono/stereo PCM16
+and PCM24 WAVs, a resident sample with edited START/END and an enabled loop,
+another Track playing, serial logs and callback/stream counters.
+
+- [ ] In Sample Edit → Save As, toggle Trim On and save a new name. Verify
+  the new WAV contains exactly START–END frames, sounds correct after Browse
+  load, and its loop/region sidecar matches the rebased positions. The source
+  WAV, current Pool identity and Track sound remain unchanged. Repeat with
+  Trim Off to confirm a complete byte-for-byte copy.
+- [ ] Save during playback, sequencing and streaming. Measure foreground
+  pump time, callback DWT peak, stream low-water/underruns and UI progress.
+  Require no audible interruption, stalled control or lost terminal status.
+- [ ] Inject a near-full card, source change, card removal and output write or
+  close failure. Require no published partial WAV, intact source and explicit
+  retry after recovery; inspect any uniquely named temporary files after a
+  power cut. Verify an existing name is never replaced.
+
+Record date, image/card identities and evidence. Host and compile checks do
+not establish physical audio or power-loss recovery.

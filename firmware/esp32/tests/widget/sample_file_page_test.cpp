@@ -195,3 +195,18 @@ TEST_F(SampleFilePageTest, RequestCarriesSampleIdentityAndFailureAllowsExplicitR
     ASSERT_EQ(mutations.size(), 2u);
     EXPECT_NE(mutations[0].request_id, mutations[1].request_id);
 }
+TEST_F(SampleFilePageTest, TrimModeSendsRenderOperationAndResetsOnReentry) {
+    Name();
+    EXPECT_EQ(page->getSoftkeys()[2].label, "Trim: Off");
+    Press(2);
+    EXPECT_EQ(page->getSoftkeys()[2].label, "Trim: On");
+    Press(1);
+    ASSERT_EQ(mutations.size(), 1u);
+    EXPECT_EQ(mutations[0].op, SAMPLE_FILE_RENDER_TRIM);
+    EXPECT_STREQ(mutations[0].name, "Night");
+    wavex_ui::UINavigator::instance().pop();
+    page = wavex_ui::createSampleFilePage(1234, true);
+    wavex_ui::UINavigator::instance().push(page);
+    Advance(5);
+    EXPECT_EQ(page->getSoftkeys()[2].label, "Trim: Off");
+}

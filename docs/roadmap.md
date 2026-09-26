@@ -159,8 +159,10 @@ oscillators active at `WAVEX_NUM_VOICES`.
 
 ## Phase 4 — Offline editing and mangling
 
-Build a bounded Daisy-main-loop render-job scheduler, destructive editing,
-crossfade-loop rendering, editor integration, slicing and offline mangling.
+Extend the bounded Daisy-main-loop trim renderer into a render-job scheduler
+with adaptive DWT budgeting, stream-priority admission and UI cancellation.
+Add normalize/gain/fade/reverse operations, crossfade-loop rendering, editor
+integration, slicing and offline mangling.
 Use the central protocol reservations and CMSIS-DSP where appropriate.
 
 Prepare reduced-rate assets for [vintage sampler grit](architecture-notes.md#vintage-sampler-grit):

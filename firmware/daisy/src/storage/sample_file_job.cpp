@@ -118,7 +118,8 @@ bool SampleFileJob::Begin(const SampleFileOpMessage& request,
     card_io_failed_ = false;
     if (!IsValidSampleFileOp(request) || request.op == SAMPLE_FILE_GET || !Path(source))
         return false;
-    copy_ = request.op == SAMPLE_FILE_COPY;
+    render_trim_ = request.op == SAMPLE_FILE_RENDER_TRIM;
+    copy_ = request.op == SAMPLE_FILE_COPY || render_trim_;
     if (copy_ && !Name(request.name)) {
         error_ = SAMPLE_FILE_BAD_NAME;
         return false;
@@ -146,6 +147,7 @@ bool SampleFileJob::Begin(const SampleFileOpMessage& request,
     snapshot_.sample = metadata;
     request_id_ = request.request_id;
     copied_ = 0;
+    copy_target_ = source_file_bytes_ = source_data_offset_ = source_start_frame_ = 0;
     error_ = SAMPLE_FILE_OK;
     phase_ = Phase::Probe;
     return true;
@@ -192,9 +194,7 @@ void SampleFileJob::Cancel() {
         Finish(SAMPLE_FILE_IO);
 }
 uint8_t SampleFileJob::Progress() const {
-    return copy_ && snapshot_.file_bytes
-               ? static_cast<uint8_t>(uint64_t(copied_) * 95 / snapshot_.file_bytes)
-               : 0;
+    return copy_ && copy_target_ ? static_cast<uint8_t>(uint64_t(copied_) * 95 / copy_target_) : 0;
 }
 void SampleFileJob::Pump() {
     switch (phase_) {
@@ -212,6 +212,39 @@ void SampleFileJob::Pump() {
                 Finish(SAMPLE_FILE_CHANGED);
                 return;
             }
+            source_file_bytes_ = geometry.file_bytes;
+            source_data_offset_ = geometry.data_offset;
+            if (render_trim_) {
+                const auto& source = snapshot_.sample;
+                const uint32_t end = source.end_frame ? source.end_frame : source.total_frames;
+                const uint64_t frame_bytes =
+                    uint64_t(source.channels) * source.bits_per_sample / 8u;
+                const uint64_t data_bytes = uint64_t(end - source.start_frame) * frame_bytes;
+                if (data_bytes > UINT32_MAX - 44u ||
+                    uint64_t(source_data_offset_) + uint64_t(source.start_frame) * frame_bytes >
+                        UINT32_MAX) {
+                    Finish(SAMPLE_FILE_BAD_SAMPLE);
+                    return;
+                }
+                source_start_frame_ = source.start_frame;
+                copy_target_ = static_cast<uint32_t>(data_bytes);
+                auto& output = snapshot_.sample;
+                const bool keep_loop = output.loop_enabled &&
+                                       output.loop_start >= source_start_frame_ &&
+                                       output.loop_end <= end;
+                output.total_frames = end - source_start_frame_;
+                output.start_frame = 0;
+                output.end_frame = output.total_frames;
+                output.loop_enabled = keep_loop;
+                output.loop_start = keep_loop ? output.loop_start - source_start_frame_ : 0;
+                output.loop_end =
+                    keep_loop ? output.loop_end - source_start_frame_ : output.total_frames;
+                if (!keep_loop)
+                    output.loop_crossfade_ms = 0;
+                snapshot_.data_offset = 44;
+                snapshot_.file_bytes = 44 + copy_target_;
+            } else if (copy_)
+                copy_target_ = source_file_bytes_;
             std::snprintf(sidecar_, sizeof(sidecar_), "%s.wxs", destination_);
             std::snprintf(backup_, sizeof(backup_), "%s.bak", sidecar_);
             std::snprintf(temporary_,
@@ -252,9 +285,18 @@ void SampleFileJob::Pump() {
                     return;
                 }
                 input_open_ = true;
-                if (f_size(&input_) != snapshot_.file_bytes) {
+                if (f_size(&input_) != source_file_bytes_) {
                     Finish(SAMPLE_FILE_CHANGED);
                     return;
+                }
+                if (render_trim_) {
+                    const auto frame_bytes =
+                        snapshot_.sample.channels * snapshot_.sample.bits_per_sample / 8u;
+                    const uint32_t offset = source_data_offset_ + source_start_frame_ * frame_bytes;
+                    if (f_lseek(&input_, offset) != FR_OK || f_tell(&input_) != offset) {
+                        Finish(SAMPLE_FILE_IO);
+                        return;
+                    }
                 }
                 const auto opened = f_open(&output_, wave_temp_, FA_WRITE | FA_CREATE_NEW);
                 if (opened != FR_OK) {
@@ -262,6 +304,31 @@ void SampleFileJob::Pump() {
                     return;
                 }
                 output_open_ = wave_owned_ = true;
+                if (render_trim_) {
+                    uint8_t header[44]{};
+                    std::memcpy(header, "RIFF", 4);
+                    Wxcf::detail::WriteU32LE(header + 4, snapshot_.file_bytes - 8);
+                    std::memcpy(header + 8, "WAVEfmt ", 8);
+                    Wxcf::detail::WriteU32LE(header + 16, 16);
+                    Wxcf::detail::WriteU16LE(header + 20, 1);
+                    Wxcf::detail::WriteU16LE(header + 22, snapshot_.sample.channels);
+                    Wxcf::detail::WriteU32LE(header + 24, snapshot_.sample.sample_rate);
+                    const uint32_t rate = snapshot_.sample.sample_rate * snapshot_.sample.channels *
+                                          snapshot_.sample.bits_per_sample / 8u;
+                    Wxcf::detail::WriteU32LE(header + 28, rate);
+                    Wxcf::detail::WriteU16LE(
+                        header + 32,
+                        snapshot_.sample.channels * snapshot_.sample.bits_per_sample / 8u);
+                    Wxcf::detail::WriteU16LE(header + 34, snapshot_.sample.bits_per_sample);
+                    std::memcpy(header + 36, "data", 4);
+                    Wxcf::detail::WriteU32LE(header + 40, copy_target_);
+                    UINT written = 0;
+                    if (f_write(&output_, header, sizeof(header), &written) != FR_OK ||
+                        written != sizeof(header)) {
+                        Finish(SAMPLE_FILE_IO);
+                        return;
+                    }
+                }
                 phase_ = Phase::Copy;
             } else {
                 // Restore a backup after a reset between the two publish renames.
@@ -296,7 +363,7 @@ void SampleFileJob::Pump() {
             return;
         }
         case Phase::Copy: {
-            const uint32_t remaining = snapshot_.file_bytes - copied_;
+            const uint32_t remaining = copy_target_ - copied_;
             const UINT bytes = remaining < sizeof(block_) ? remaining : sizeof(block_);
             UINT read = 0, written = 0;
             if (f_read(&input_, block_, bytes, &read) != FR_OK || read != bytes ||
@@ -305,7 +372,7 @@ void SampleFileJob::Pump() {
                 return;
             }
             copied_ += bytes;
-            if (copied_ == snapshot_.file_bytes) {
+            if (copied_ == copy_target_) {
                 const auto input_closed = f_close(&input_);
                 const auto output_closed = f_close(&output_);
                 input_open_ = output_open_ = false;

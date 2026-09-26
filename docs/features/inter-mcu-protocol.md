@@ -764,6 +764,12 @@ space, I/O failure or changed geometry/sidecar. See the
 [save model](offline-sample-editing.md#standalone-edits-as-built) for ownership
 and recovery semantics.
 
+`SAMPLE_FILE_RENDER_TRIM` uses the existing request and status layouts. It
+renders the selected START–END source frames to a new WAV beside the source,
+with a new sidecar and the same no-replay request identity. Status reports
+bounded copy progress. This adds an operation value without changing the
+packed layout or `PROTOCOL_VERSION`; use matching firmware on both MCUs.
+
 ## Sample seam requests (protocol 8)
 
 `protocol.h` owns the packed layouts and limits. Protocol 7 assigns the former

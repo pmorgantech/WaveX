@@ -93,6 +93,42 @@ TEST_F(SampleFileJobTest, CopyYieldsAndPublishesIndependentAudioAndSidecar) {
     Begin(SAMPLE_FILE_COPY, 2);
     EXPECT_EQ(Complete(), SAMPLE_FILE_EXISTS);
 }
+TEST_F(SampleFileJobTest, RenderTrimWritesSelectedPcmAndRebasedSidecar) {
+    geometry.sample.loop_enabled = 1;
+    const auto source = *MockFatFS::Instance().GetFile("/samples/source.wav");
+    Begin(SAMPLE_FILE_RENDER_TRIM);
+    job.Pump();
+    job.Pump();
+    EXPECT_EQ(MockFatFS::Instance().GetFile("/samples/Copy.wav"), nullptr);
+    ASSERT_EQ(Complete(), SAMPLE_FILE_OK);
+    const auto* rendered = MockFatFS::Instance().GetFile("/samples/Copy.wav");
+    ASSERT_NE(rendered, nullptr);
+    ASSERT_EQ(rendered->size(), 44u + (4500u - 50u) * 4u);
+    EXPECT_EQ(Wxcf::detail::ReadU32LE(rendered->data() + 40), (4500u - 50u) * 4u);
+    EXPECT_TRUE(
+        std::equal(rendered->begin() + 44, rendered->end(), source.begin() + 44 + 50u * 4u));
+    EXPECT_EQ(*MockFatFS::Instance().GetFile("/samples/source.wav"), source);
+    SampleFile::Document output;
+    ASSERT_TRUE(Storage::ProbeSampleFile("/samples/Copy.wav", output));
+    auto restored = output.sample;
+    ASSERT_EQ(Storage::ReadSampleSidecar("/samples/Copy.wav", output, restored),
+              Storage::SampleSidecarResult::Loaded);
+    EXPECT_EQ(restored.total_frames, 4450u);
+    EXPECT_EQ(restored.start_frame, 0u);
+    EXPECT_EQ(restored.end_frame, 4450u);
+    EXPECT_EQ(restored.loop_start, 20u);
+    EXPECT_EQ(restored.loop_end, 3950u);
+    EXPECT_EQ(restored.gain_db_x10, -75);
+}
+TEST_F(SampleFileJobTest, RenderTrimFailureLeavesSourceAndNoPublishedOutput) {
+    const auto source = *MockFatFS::Instance().GetFile("/samples/source.wav");
+    Begin(SAMPLE_FILE_RENDER_TRIM);
+    MockFatFS::Instance().write_limit = 100;
+    EXPECT_EQ(Complete(), SAMPLE_FILE_IO);
+    EXPECT_EQ(MockFatFS::Instance().GetFile("/samples/Copy.wav"), nullptr);
+    EXPECT_EQ(MockFatFS::Instance().GetFile("/samples/Copy.wav-00000001.tmp"), nullptr);
+    EXPECT_EQ(*MockFatFS::Instance().GetFile("/samples/source.wav"), source);
+}
 TEST_F(SampleFileJobTest, WriteCloseRenameAndSpaceFailuresPreserveOldSave) {
     Begin();
     ASSERT_EQ(Complete(), SAMPLE_FILE_OK);
