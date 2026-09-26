@@ -13,6 +13,9 @@ versioning and release process.
 
 ### Added
 
+- Offline sample save/render jobs now adapt their PCM scan/copy chunk size from
+  measured DWT step time and report maximum cycles and 2 ms target overruns.
+  SD and file publication latency remain unbounded; HV-039 tracks measurement.
 - Daisy now dispatches Scene GET/STORE/CLEAR to the Project session and returns
   a correlated eight-slot status. RECALL explicitly reports not-ready until
   its atomic, quantized handoff and frontend controls are implemented.

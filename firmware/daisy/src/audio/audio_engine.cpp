@@ -3036,10 +3036,18 @@ void OnSampleFileOp(const SampleFileOpMessage& request) {
 void PumpSampleFile() {
     auto& job = s_sample_file_job.Get();
     auto& status = s_sample_file_status;
-    if (job.Busy())
+    if (job.Busy()) {
+        const uint32_t started = Profiling::GetCycles();
         job.Pump();
+        static const uint32_t cycles_per_us = SystemCoreClock / 1000000u;
+        job.ObserveStep(Profiling::GetCycles() - started, cycles_per_us);
+    }
     if (status.active_request_id && !job.Busy()) {
         status.progress = job.Progress();
+        Log::PrintLine("SAMPLE_FILE: request=%lu max_step_cycles=%lu budget_overruns=%lu",
+                       static_cast<unsigned long>(s_sample_file_request.request_id),
+                       static_cast<unsigned long>(job.MaxStepCycles()),
+                       static_cast<unsigned long>(job.BudgetOverruns()));
         // All job handles are closed and competing storage jobs were
         // excluded at admission. A remount invalidates handles, so only
         // now may a write-side bus error negotiate a lower clock. Keep

@@ -206,9 +206,15 @@ is active. It sends the active request ID, then waits for the terminal
 owns. Leaving the page does not cancel or replay an operation, and link loss
 does not imply cancellation succeeded.
 
-This establishes chunked PCM publication, not the full render scheduler:
-adaptive per-step DWT budgeting, stream high-water scheduling, other FX,
-A/B audition and assignment replacement remain open.
+This establishes chunked PCM publication with adaptive DWT feedback on scan
+and copy chunks. Each Daisy foreground pump begins at 4 KiB; a step over 2 ms
+halves the next chunk down to a 512-byte floor, while eight steps under 1 ms
+double it up to 4 KiB. The maximum measured step cycles and overrun count are
+logged when a job completes. This is feedback, not a hard deadline: FatFs
+open/close/rename and an individual SD transfer can exceed 2 ms even at the
+minimum chunk. The singleton audition stream still closes at save admission.
+Stream high-water scheduling, other FX, A/B audition and assignment replacement
+remain open.
 Card portability, interruption recovery and loaded playback are in
 [HV-039](../hardware-validation.md#hv-039--trim-rendered-sample).
 Slice/choke persistence and the remaining render pipeline are future work.
@@ -237,7 +243,10 @@ while (job.active) {                       // one call per main-loop iteration
 }
 ```
 
-**Budget rule**: one render step must complete in ≤ 2 ms wall time (measured with DWT, asserted in debug builds) so link servicing and `PumpWavIO` latency stay bounded. Chunk size is derived from that budget per-operation (a normalize chunk can be much larger than a time-stretch chunk).
+**Budget target**: keep render steps near 2 ms, measured with DWT. The current
+adaptive chunk only bounds PCM work in scan/copy phases; FatFs and SD latency
+cannot be preempted. The hard ≤2 ms rule remains a target until measured on
+hardware and storage scheduling is redesigned.
 
 **Priority rule**: if streaming playback is active, `PumpWavIO` runs first each loop; render steps are skipped whenever any stream's prebuffer is below its high-water mark. Renders are throughput-elastic; playback is not.
 

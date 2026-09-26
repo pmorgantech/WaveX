@@ -3625,6 +3625,9 @@ another Track playing, serial logs and callback/stream counters.
 - [ ] Save during playback, sequencing and streaming. Measure foreground
   pump time, callback DWT peak, stream low-water/underruns and UI progress.
   Require no audible interruption, stalled control or lost terminal status.
+  Capture the `SAMPLE_FILE` maximum-step-cycle and budget-overrun log for
+  several card/file sizes; compare with the 2 ms target and note that save
+  currently closes streamed audition at admission.
 - [ ] Inject a near-full card, source change, card removal and output write or
   close failure. Require no published partial WAV, intact source and explicit
   retry after recovery; inspect any uniquely named temporary files after a

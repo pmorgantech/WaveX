@@ -159,8 +159,8 @@ oscillators active at `WAVEX_NUM_VOICES`.
 
 ## Phase 4 — Offline editing and mangling
 
-Extend the bounded Daisy-main-loop renderer into a render-job scheduler with
-adaptive DWT budgeting and stream-priority admission.
+Extend the bounded Daisy-main-loop renderer with stream-priority admission
+and validate its adaptive DWT budget, including SD latency beyond the target.
 Add crossfade-loop rendering, editor
 integration, slicing and offline mangling.
 Use the central protocol reservations and CMSIS-DSP where appropriate.

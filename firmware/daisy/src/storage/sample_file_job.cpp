@@ -163,6 +163,9 @@ bool SampleFileJob::Begin(const SampleFileOpMessage& request,
     snapshot_.sample = metadata;
     request_id_ = request.request_id;
     copied_ = scanned_ = 0;
+    chunk_bytes_ = sizeof(block_);
+    max_step_cycles_ = budget_overruns_ = 0;
+    fast_steps_ = 0;
     normalize_peak_ = 0;
     normalize_scale_ = 32767;
     normalize_shift_ = 0;
@@ -219,6 +222,23 @@ uint8_t SampleFileJob::Progress() const {
     return normalize_ ? static_cast<uint8_t>(uint64_t(scanned_) * 45 / copy_target_ +
                                              uint64_t(copied_) * 50 / copy_target_)
                       : static_cast<uint8_t>(uint64_t(copied_) * 95 / copy_target_);
+}
+void SampleFileJob::ObserveStep(uint32_t cycles, uint32_t cycles_per_us) {
+    if (!cycles_per_us)
+        return;
+    max_step_cycles_ = std::max(max_step_cycles_, cycles);
+    if (cycles > cycles_per_us * 2000u) {
+        ++budget_overruns_;
+        chunk_bytes_ = std::max<uint32_t>(512u, chunk_bytes_ / 2u);
+        fast_steps_ = 0;
+    } else if (cycles < cycles_per_us * 1000u) {
+        if (++fast_steps_ == 8u) {
+            chunk_bytes_ = std::min<uint32_t>(sizeof(block_), chunk_bytes_ * 2u);
+            fast_steps_ = 0;
+        }
+    } else {
+        fast_steps_ = 0;
+    }
 }
 void SampleFileJob::Pump() {
     switch (phase_) {
@@ -398,7 +418,7 @@ void SampleFileJob::Pump() {
         }
         case Phase::ScanPeak: {
             const uint32_t remaining = copy_target_ - scanned_;
-            const UINT bytes = remaining < sizeof(block_) ? remaining : sizeof(block_);
+            const UINT bytes = remaining < chunk_bytes_ ? remaining : chunk_bytes_;
             UINT read = 0;
             if (f_read(&input_, block_, bytes, &read) != FR_OK || read != bytes) {
                 Finish(SAMPLE_FILE_IO);
@@ -467,7 +487,7 @@ void SampleFileJob::Pump() {
             const uint32_t frame_bytes =
                 snapshot_.sample.channels * snapshot_.sample.bits_per_sample / 8u;
             const UINT block_bytes =
-                reverse_ ? sizeof(block_) / frame_bytes * frame_bytes : sizeof(block_);
+                render_ ? chunk_bytes_ / frame_bytes * frame_bytes : chunk_bytes_;
             const UINT bytes = remaining < block_bytes ? remaining : block_bytes;
             UINT read = 0, written = 0;
             if (reverse_) {

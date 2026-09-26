@@ -96,6 +96,28 @@ TEST_F(SampleFileJobTest, CopyYieldsAndPublishesIndependentAudioAndSidecar) {
     Begin(SAMPLE_FILE_COPY, 2);
     EXPECT_EQ(Complete(), SAMPLE_FILE_EXISTS);
 }
+TEST_F(SampleFileJobTest, RenderChunkAdaptsToMeasuredStepCost) {
+    Begin(SAMPLE_FILE_RENDER_TRIM);
+    EXPECT_EQ(job.ChunkBytes(), 4096u);
+    job.ObserveStep(480u * 2500u, 480u);
+    EXPECT_EQ(job.ChunkBytes(), 2048u);
+    EXPECT_EQ(job.BudgetOverruns(), 1u);
+    EXPECT_EQ(job.MaxStepCycles(), 480u * 2500u);
+    for (unsigned i = 0; i < 8; ++i)
+        job.ObserveStep(480u * 500u, 480u);
+    EXPECT_EQ(job.ChunkBytes(), 4096u);
+    for (unsigned i = 0; i < 8; ++i)
+        job.ObserveStep(480u * 2500u, 480u);
+    EXPECT_EQ(job.ChunkBytes(), 512u);
+    ASSERT_EQ(Complete(), SAMPLE_FILE_OK);
+    EXPECT_EQ(MockFatFS::Instance().GetFile("/samples/Copy.wav")->size(), 44u + (4500u - 50u) * 4u);
+    // Closing/publication may be the slowest step; retain terminal feedback.
+    job.ObserveStep(480u * 9000u, 480u);
+    EXPECT_EQ(job.MaxStepCycles(), 480u * 9000u);
+    Begin(SAMPLE_FILE_RENDER_TRIM, 2);
+    EXPECT_EQ(job.ChunkBytes(), 4096u);
+    EXPECT_EQ(job.BudgetOverruns(), 0u);
+}
 TEST_F(SampleFileJobTest, RenderTrimWritesSelectedPcmAndRebasedSidecar) {
     geometry.sample.loop_enabled = 1;
     const auto source = *MockFatFS::Instance().GetFile("/samples/source.wav");
@@ -292,10 +314,17 @@ TEST_F(SampleFileJobTest, ReversePreservesStereoPcm24FrameGroupingAcrossBlocks) 
     ASSERT_TRUE(Storage::ProbeSampleFile("/samples/source.wav", geometry));
     geometry.sample.sample_id = 1234;
     Begin(SAMPLE_FILE_COPY, 1, SAMPLE_FILE_FLAG_REVERSE);
-    ASSERT_EQ(Complete(), SAMPLE_FILE_OK);
+    // Vary the chunk while rendering six-byte frames; the minimum is rounded
+    // to 510 bytes, and no channel bytes may move into an adjacent frame.
+    for (unsigned i = 0; i < 100 && job.Busy(); ++i) {
+        job.Pump();
+        job.ObserveStep(480u * 2500u, 480u);
+    }
+    ASSERT_FALSE(job.Busy());
+    ASSERT_EQ(job.Error(), SAMPLE_FILE_OK);
     const auto* rendered = fs.GetFile("/samples/Copy.wav");
     ASSERT_NE(rendered, nullptr);
-    for (uint32_t frame: {0u, 317u, 682u, 999u})
+    for (uint32_t frame = 0; frame < 1000; ++frame)
         EXPECT_EQ(std::memcmp(
                       rendered->data() + 44 + frame * 6, wave.data() + 44 + (999u - frame) * 6, 6),
                   0);

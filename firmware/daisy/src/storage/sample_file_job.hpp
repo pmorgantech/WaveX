@@ -19,11 +19,16 @@ class SampleFileJob {
                const char* source,
                const Protocol::SampleMetadata& metadata);
     void Pump();
+    // Foreground feedback after a non-idle Pump(), including its terminal step.
+    void ObserveStep(uint32_t cycles, uint32_t cycles_per_us);
     void Cancel();
     bool Busy() const { return phase_ != Phase::Idle; }
     uint8_t Error() const { return error_; }
     bool CardIoFailed() const { return card_io_failed_; }
     uint8_t Progress() const;
+    uint32_t MaxStepCycles() const { return max_step_cycles_; }
+    uint32_t BudgetOverruns() const { return budget_overruns_; }
+    uint32_t ChunkBytes() const { return chunk_bytes_; }
     const char* Destination() const { return destination_; }
     SampleFileJob() = default;
     SampleFileJob(const SampleFileJob&) = delete;
@@ -41,6 +46,8 @@ class SampleFileJob {
     char sidecar_[Protocol::BROWSE_PATH_MAX + 8]{}, backup_[Protocol::BROWSE_PATH_MAX + 12]{};
     char temporary_[Protocol::BROWSE_PATH_MAX + 24]{}, wave_temp_[Protocol::BROWSE_PATH_MAX + 24]{};
     uint32_t request_id_ = 0, copied_ = 0, scanned_ = 0, copy_target_ = 0;
+    uint32_t chunk_bytes_ = 4096, max_step_cycles_ = 0, budget_overruns_ = 0;
+    uint8_t fast_steps_ = 0;
     uint32_t source_file_bytes_ = 0, source_data_offset_ = 0, source_start_frame_ = 0;
     int16_t gain_q13_ = 8192;
     int16_t normalize_peak_ = 0, normalize_scale_ = 32767;
