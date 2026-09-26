@@ -427,7 +427,12 @@ bool UIPadMapPage::send(InstOpMessage request) {
     pending_id_ = request.request_id;
     read_id_ = request.request_id;
     pending_at_ = requested_at_ = lv_tick_get();
-    std::snprintf(message_, sizeof(message_), "Applying...");
+    std::snprintf(message_,
+                  sizeof(message_),
+                  "%s",
+                  request.op == INST_OP_SAVE && (request.flags & INST_OP_FLAG_WITH_SAMPLES)
+                      ? "Copying samples..."
+                      : "Applying...");
     render();
     UINavigator::instance().refreshSoftkeys();
     return true;
@@ -482,6 +487,11 @@ void UIPadMapPage::service() {
             failed_ = received.error != INST_ERROR_NONE;
             pending_id_ = 0;
             std::snprintf(message_, sizeof(message_), "%s", errorText(received.error));
+        } else if (pending_id_ && received.busy) {
+            // A portable save can legitimately copy for longer than the edit
+            // timeout. Keep the pending request while the backend confirms it
+            // is still working; silence for five seconds still times out.
+            pending_at_ = lv_tick_get();
         } else if (!message_[0] || std::strcmp(message_, "Reading Instrument...") == 0) {
             std::snprintf(
                 message_,
@@ -676,6 +686,7 @@ void UIPadMapPage::showNames(uint8_t op) {
     closeOverlay();
     view_ = View::Names;
     name_op_ = op;
+    save_with_samples_ = false;
     char initial[INST_NAME_BYTES];
     std::snprintf(initial,
                   sizeof(initial),
@@ -692,6 +703,8 @@ void UIPadMapPage::showNames(uint8_t op) {
             if (!IsValidInstrumentName(text))
                 return;  // no error slot on the shared sheet; leave it open to retry
             InstOpMessage request(0, getCurrentTrack(), name_op_, text);
+            if (name_op_ == INST_OP_SAVE && save_with_samples_)
+                request.flags = INST_OP_FLAG_WITH_SAMPLES;
             closeOverlay();
             send(request);
         },
@@ -775,9 +788,16 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
     if (view_ != View::Pads) {
         keys[0] = {"Cancel", [this] { closeOverlay(); }};
-        if (view_ == View::Names)
+        if (view_ == View::Names) {
             keys[1] = {"Confirm", [this] { acceptName(); }};
-        else if (view_ == View::ConfirmNew)
+            if (name_op_ == INST_OP_SAVE) {
+                keys[2] = {save_with_samples_ ? "WAVs: On" : "WAVs: Off", [this] {
+                               save_with_samples_ = !save_with_samples_;
+                               UINavigator::instance().refreshSoftkeys();
+                           }};
+                keys[2].active = save_with_samples_;
+            }
+        } else if (view_ == View::ConfirmNew)
             keys[1] = {"Confirm", [this] { showNames(newOp()); }};
         else {
             keys[1] = {"Previous",

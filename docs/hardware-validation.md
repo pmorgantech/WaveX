@@ -3485,9 +3485,9 @@ Host boundary and request-correlation checks do not close panel/audio acceptance
 [wire flag](features/inter-mcu-protocol.md#instrument-editor-introduced-in-protocol-5-extended-in-protocol-9).
 **Setup:** Record the Daisy image identity and card. Use an Instrument whose
 samples span two source folders, two sources sharing a file name and one
-sample on several zones, plus the `--hil-sfz` set. The backend op has no
-frontend control yet; drive it from `tests/hil/test_instrument_file.py` or
-the console `MSG 60` verb.
+sample on several zones, plus the `--hil-sfz` set. Use Pad Map or Key Map
+**Save copy → WAVs: On → Confirm** for the frontend path; the console
+`MSG 60` verb remains useful for backend fault isolation.
 
 - [ ] **036a — Portable folder:** Save with samples, then copy the `.wxi` and
   its folder to another directory and to another card on a computer. Compare
@@ -3500,8 +3500,14 @@ the console `MSG 60` verb.
 - [ ] **036c — Loaded save:** Save a multi-megabyte Instrument while another
   Track plays and the sequencer runs. Record elapsed time, `SDIO` counters,
   console drops, stream underruns and foreground service timing.
+- [ ] **036d — Frontend control:** On Pad Map and Key Map, verify each new Save
+  copy opens with `WAVs: Off`, toggling On copies samples and a later entry
+  defaults Off again. During a long copy, the page stays pending and cannot
+  submit a second save; completion or failure reaches the visible hint. Test
+  touch and panel softkeys, cancellation before Confirm and link loss during
+  copying. Record both image identities and inspect for clipped labels.
 
-**Pass:** 036a–036c pass with image identities and evidence. Host tests and
+**Pass:** 036a–036d pass with image identities and evidence. Host tests and
 the console HIL below do not close these physical checks.
 
 **2026-09-24 — Console HIL:** Daisy QSPI binary SHA-256
@@ -3512,3 +3518,10 @@ check is backend-only. `tests/hil/test_instrument_file.py` passed (4 tests,
 the reload read all 2708454 B from the new folder; a plain save reloaded
 as Pool hits (0 B read); a zone-less kit saved and reloaded by name; saving
 an existing name returned EXISTS and an empty Track returned BAD_FILE.
+
+**2026-09-26 — Frontend host/build check:** Eight real-LVGL Pad/Key Map tests
+passed, including plain versus flagged Save, reset to `WAVs: Off`, and a
+six-second busy copy that remains pending until correlated completion. The
+ESP32 image compiled and the full ESP32 host suite passed. No new image was
+flashed for this control; panel interaction, actual copy timing and the 036d
+checks above remain open.

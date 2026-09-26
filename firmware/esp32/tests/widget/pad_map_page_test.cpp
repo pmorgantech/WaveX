@@ -29,6 +29,8 @@ bool g_alive = true;
 
 InstZoneSyncMessage g_pad_map;
 InstKeyMapSyncMessage g_key_map;
+InstOpMessage g_last_inst_op;
+bool g_hold_save = false;
 std::vector<SampleMetadata> g_samples;
 uint16_t g_sample_first = 0;
 
@@ -70,6 +72,8 @@ class PadMapPageTest : public ::testing::Test {
         g_key_map = {};
         g_key_map.loaded = 1;
         g_key_map.revision = 1;
+        g_last_inst_op = {};
+        g_hold_save = false;
         g_samples = {{}};
         g_samples[0].sample_id = 1;
         std::snprintf(g_samples[0].name, sizeof(g_samples[0].name), "kick.wav");
@@ -122,6 +126,8 @@ bool inter_mcu_backend_link_alive() {
     return g_alive;
 }
 esp_err_t inter_mcu_send_instrument_edit(const InstOpMessage& r) {
+    if (r.op != INST_OP_GET_PAD_MAP)
+        g_last_inst_op = r;
     switch (r.op) {
         case INST_OP_GET_PAD_MAP:
             g_pad_map.request_id = r.request_id;
@@ -137,6 +143,11 @@ esp_err_t inter_mcu_send_instrument_edit(const InstOpMessage& r) {
         case INST_OP_NEW:
         case INST_OP_NEW_KEYBOARD:
         case INST_OP_SAVE:
+            if (r.op == INST_OP_SAVE && g_hold_save) {
+                g_pad_map.busy = 1;
+                break;
+            }
+            [[fallthrough]];
         case INST_OP_SET_NAME:
             g_pad_map.loaded = 1;
             g_pad_map.editable = 1;
@@ -268,6 +279,59 @@ TEST_F(PadMapPageTest, UnchangedSnapshotsDoNotRedrawAndExitDeletesTimer) {
     g_pad_map.request_id = 0;
     Advance(20);
     EXPECT_EQ(g_pad_map.request_id, 0u);
+}
+
+TEST_F(PadMapPageTest, SaveNameSheetDefaultsToPlainAndCanIncludeSamples) {
+    Push(false);
+    Advance();
+    page_->getSoftkeys()[4].onPress();
+    EXPECT_EQ(page_->getSoftkeys()[2].label, "WAVs: Off");
+    ASSERT_TRUE(Command("NAME Plain Kit"));
+    page_->getSoftkeys()[1].onPress();
+    Advance();
+    EXPECT_EQ(g_last_inst_op.op, INST_OP_SAVE);
+    EXPECT_EQ(g_last_inst_op.flags, 0);
+
+    page_->getSoftkeys()[4].onPress();
+    EXPECT_EQ(page_->getSoftkeys()[2].label, "WAVs: Off");
+    page_->getSoftkeys()[2].onPress();
+    EXPECT_EQ(page_->getSoftkeys()[2].label, "WAVs: On");
+    ASSERT_TRUE(Command("NAME Portable Kit"));
+    page_->getSoftkeys()[1].onPress();
+    Advance();
+    EXPECT_EQ(g_last_inst_op.op, INST_OP_SAVE);
+    EXPECT_EQ(g_last_inst_op.flags, INST_OP_FLAG_WITH_SAMPLES);
+    EXPECT_STREQ(g_last_inst_op.path, "Portable Kit");
+}
+
+TEST_F(PadMapPageTest, SaveWithSamplesRemainsPendingDuringConfirmedBackendWork) {
+    Push(false);
+    Advance();
+    g_hold_save = true;
+    page_->getSoftkeys()[4].onPress();
+    page_->getSoftkeys()[2].onPress();
+    page_->getSoftkeys()[1].onPress();
+    Advance(120);  // six seconds, longer than the ordinary edit timeout
+    EXPECT_FALSE(page_->getSoftkeys()[4].enabled);
+    EXPECT_EQ(g_last_inst_op.flags, INST_OP_FLAG_WITH_SAMPLES);
+
+    g_pad_map.busy = 0;
+    g_pad_map.completed_request_id = g_last_inst_op.request_id;
+    Advance();
+    EXPECT_TRUE(page_->getSoftkeys()[4].enabled);
+}
+
+TEST_F(PadMapPageTest, KeyMapCanRequestPortableInstrumentSave) {
+    Push(true);
+    Advance();
+    page_->getSoftkeys()[4].onPress();
+    EXPECT_EQ(page_->getSoftkeys()[2].label, "WAVs: Off");
+    page_->getSoftkeys()[2].onPress();
+    ASSERT_TRUE(Command("NAME Portable Keys"));
+    page_->getSoftkeys()[1].onPress();
+    EXPECT_EQ(g_last_inst_op.op, INST_OP_SAVE);
+    EXPECT_EQ(g_last_inst_op.flags, INST_OP_FLAG_WITH_SAMPLES);
+    EXPECT_STREQ(g_last_inst_op.path, "Portable Keys");
 }
 
 // Key Map: 8 zone-row cards + the ZONE MAP panel + the two ZONES header

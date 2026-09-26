@@ -185,8 +185,8 @@ playback remains uninterrupted.
   optional Song references. Resolve automation, stop/seek, deletion and Pattern
   authority before versioned storage and atomic recall.
 - Send effects and their macro controls; tuning/scales.
-- Instrument/Bank browser quality, Bank “save with samples” and
-  a frontend control for the Instrument one (the backend op is built).
+- Instrument/Bank browser quality and Bank “save with samples”. Instrument
+  Save with samples has a frontend choice; its physical gate remains HV-036.
 - Project-wide MIDI Bank Select physical acceptance: [HV-037](hardware-validation.md#hv-037--project-wide-midi-bank-select).
 - Device/Project settings ownership and persistence; USB sample import.
 - Measured CPU/memory headroom pass. Consider polyphase sample-rate conversion

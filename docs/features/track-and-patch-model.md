@@ -318,6 +318,11 @@ Load: parse, dedupe paths, load Samples through the Pool (§4), bind. Exactly th
 
 Location: `0:/wavex/instruments/<name>.wxi`, Samples referenced by absolute card path. **Save with samples** (`INST_OP_FLAG_WITH_SAMPLES`) instead copies every referenced WAV into `instruments/<name>/` and writes the zones' paths relative to the `.wxi` (`<name>/<file>`), so the file and its folder move between cards as a unit. Zones sharing a sample share one copy; the folder is flat, so a second source with the same file name gets its Pool id as a suffix (`kick-12.wav`). A sample that already sits where its copy would go is not copied over itself. The name, card space for every copy plus the document, and the source files are all checked before the first byte is copied; a failed copy removes its partial file, but files already copied stay in the folder. Card layout, so user data stays apart from everything else:
 
+On Pad Map or Key Map, **Save copy** opens the name sheet. Its `WAVs: Off/On`
+softkey defaults to Off on each entry; On sends the save flag with the name.
+The page retains the pending request while readback reports the backend busy,
+and still treats five seconds without that confirmation as an uncertain save.
+
 ```text
 0:/wavex/samples/      user WAVs, any subfolders (Browse root)
 0:/wavex/sfz/          imported multisample sets (as today)

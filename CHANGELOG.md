@@ -30,7 +30,8 @@ versioning and release process.
   the Track keeps playing throughout. Loading a `.wxi` now resolves relative
   zone paths against the file's own folder. The flag uses half of a reserved
   byte pair in `InstOpMessage`, so the wire layout and `PROTOCOL_VERSION` are
-  unchanged; the frontend does not offer it yet.
+  unchanged. Pad Map and Key Map now offer a `WAVs: Off/On` choice when naming a
+  Save copy; the page waits while readback confirms the copy is still busy.
   `tests/hil/test_instrument_file.py` checks save, save with samples, reload,
   a zone-less kit and the refusals on hardware.
 

@@ -100,6 +100,7 @@ class UIPadMapPage : public UIPage {
     WaveX::Protocol::InstZoneSyncMessage map_{};
     View view_ = View::Pads;
     uint8_t selected_ = 0, name_op_ = 0;
+    bool save_with_samples_ = false;
     uint16_t sample_first_ = 0, sample_total_ = 0;
     uint32_t read_id_ = 0, pending_id_ = 0, requested_at_ = 0, pending_at_ = 0;
     bool valid_ = false, alive_ = false, failed_ = false;
