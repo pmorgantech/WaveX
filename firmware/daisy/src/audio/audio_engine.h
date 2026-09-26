@@ -246,6 +246,7 @@ void OnSeqSlotEdit(const WaveX::Protocol::SeqSlotEditMessage&);
 void OnSeqNotesRequest(const WaveX::Protocol::SeqPatternRequestMessage&);
 void OnSeqSlotPageRequest(const WaveX::Protocol::SeqPatternRequestMessage&);
 void OnSongOp(const WaveX::Protocol::SeqSongOpMessage& request);
+void OnSceneOp(const WaveX::Protocol::SceneOpMessage& request);
 void OnPatternSlotOp(const WaveX::Protocol::SeqSlotOpMessage& request);
 void OnProjectOp(const WaveX::Protocol::ProjectOpMessage& request);
 void PumpProjectSession();

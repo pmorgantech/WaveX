@@ -13,6 +13,9 @@ versioning and release process.
 
 ### Added
 
+- Daisy now dispatches Scene GET/STORE/CLEAR to the Project session and returns
+  a correlated eight-slot status. RECALL explicitly reports not-ready until
+  its atomic, quantized handoff and frontend controls are implemented.
 - Reserved correlated Scene GET/STORE/RECALL/CLEAR and eight-slot status wire
   layouts with round-trip tests. Dispatch, quantized Recall and UI controls
   remain open.

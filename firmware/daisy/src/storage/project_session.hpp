@@ -31,6 +31,10 @@ class ProjectSession {
     bool Request(const Protocol::ProjectOpMessage&, bool external_busy = false);
     bool RequestPattern(const Protocol::SeqSlotOpMessage&, bool external_busy = false);
     bool RequestSong(const Protocol::SeqSongOpMessage&, bool external_busy = false);
+    bool RequestScene(const Protocol::SceneOpMessage&, bool external_busy = false);
+    const Protocol::SceneStatusMessage& SceneStatus() const { return scene_status_; }
+    bool SceneReplyPending() const { return scene_reply_; }
+    void SceneReplySent() { scene_reply_ = false; }
     // Main-loop only. Scene definitions live in the retained Project and are
     // copied into the save candidate; Song playback loans that Project to the
     // callback, so it cannot be mutated until the loan ends.
@@ -80,6 +84,7 @@ class ProjectSession {
     void Promote();
     void ReleaseScratch();
     void CaptureSession();
+    void RefreshScenes();
     void SnapshotPath(uint8_t track, char* out, size_t size) const;
     bool Allocate(uint32_t bytes, wxsamp_t&, void**);
     uint8_t FileError() const;
@@ -105,11 +110,13 @@ class ProjectSession {
     std::optional<AudioEngine::SamplePoolStage> pool_stage_;
     Protocol::ProjectOpMessage request_;
     Protocol::ProjectStatusMessage status_;
+    Protocol::SceneStatusMessage scene_status_;
     Phase phase_ = Phase::Idle;
     uint32_t clone_offset_ = 0;
     uint16_t sample_ = 0, owned_snapshots_ = 0;
     uint8_t track_ = 0, result_ = Protocol::PROJECT_OK;
     bool reply_ = false, owned_directory_ = false, paused_ = false, track_started_ = false;
+    bool scene_reply_ = false;
     char directory_[96]{};
 };
 }  // namespace WaveX::Storage

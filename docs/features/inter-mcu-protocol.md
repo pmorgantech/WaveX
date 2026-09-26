@@ -134,8 +134,8 @@ sequence(u16 LE) | payload[0..2048] | crc16(u16 LE) | end(0x5A)
 | MSG_INST_EDIT_SYNC | 0x81 | D→E | `InstEditSyncMessage` | authoritative audible sound values, revision, busy/error, completion and undo-dirty state |
 | MSG_TRACK_OP | 0x63 | E→D | `TrackOpMessage{op, track, value}` | one Track setting (`track-and-patch-model.md` §2.1), idempotent like `MSG_MIX_OP`. `TRACK_OP_SET_MIDI_IN` (`value` = `TrackMidiIn`: 0 Omni, 1..16 that channel **as displayed**, 0xFF Off), `TRACK_OP_SET_POLY_LIMIT` (0 = none, else ≤ `WAVEX_NUM_VOICES`), `TRACK_OP_SET_PRIORITY`, `TRACK_OP_SET_PROGRAM_CHANGE` (0/1). `midi_in` routes notes and enabled Program Changes; polyphony/priority remain inert legacy metadata; `MSG_ALLOC_OP` owns runtime allocation settings. An out-of-range track or value is rejected and logged, not clamped |
 | MSG_MIX_OP | 0x78 | E→D | `MixOpMessage{op, track, value}` | one mixer control change. `value` is op-dependent: gain/master are **centi-dB above the −60 dB floor** (0 = silence, 6000 = 0 dB, 6600 = +6 dB); pan reuses PARAM_PAN's convention (0 left, 32768 centre, 65535 right); `SET_MUTE_MASK` changes user mutes; `SET_SOLO_MASK` (op 0x08) selects audible Tracks without changing those mutes, with zero disabling Solo. Conversions live in `WaveX::Mix` (`shared/audio/track_mix.hpp`) so both ends use one implementation |
-| MSG_SCENE_OP | 0x7A | E→D | `SceneOpMessage` (30 B) | reserved Scene GET/STORE/RECALL/CLEAR request with stable slot identity; dispatch and UI remain open |
-| MSG_SCENE_STATUS | 0x7D | D→E | `SceneStatusMessage` (210 B) | reserved correlated result and eight-slot name snapshot; dispatch and UI remain open |
+| MSG_SCENE_OP | 0x7A | E→D | `SceneOpMessage` (30 B) | GET/STORE/CLEAR reach the Daisy Project session; RECALL returns `SCENE_NOT_READY` until the bar-boundary handoff exists |
+| MSG_SCENE_STATUS | 0x7D | D→E | `SceneStatusMessage` (210 B) | correlated retained result and eight-slot name snapshot; UI receive path remains open |
 | MSG_MIX_STATE_REQ | 0x7B | E→D | `MixStateRequest` | correlated mixer read; nonzero request id and Track 0–15, or 0xFF for master gain |
 | MSG_MIX_STATE | 0x7C | D→E | `MixStateMessage` | matching identity, validity, gain/pan in existing mixer wire units and mute target; foreground accepted state, applied through the existing block-boundary handoff; no ramp telemetry; master replies use pan=32768 and mute=0 |
 | MSG_MIX_METERS | 0x79 | D→E | `MixMetersMessage{peak[16]}` | strongest post-strip voice peak on either side (pre-master), log-mapped by `Mix::PeakToMeterByte` with 0 reserved for true silence. 40 ms peak-hold windows; only while subscribed. `SUB_METERS` renews a three-second lease, `UNSUB_METERS` ends it; master stereo meters stay on MSG_METER_PUSH |
@@ -160,7 +160,7 @@ Do not assign a new ID outside these blocks without updating this document and
 - **Phase 2 (sequencer)**: pattern-edit ops, transport control, playhead/step feedback (coalesced), MIDI clock in/out (`midi-sync-tempo-follower.md`). Kit management is subsumed by instrument ops (`instrument-model.md` §8; 0x54 stays reserved-unused).
 - **Phase 2.5:** recording, arp and global LFO are implemented below. Zone, mixer and Instrument matrix editing are live. `SRC_MODWHEEL`/`SRC_AFTERTOUCH` receive Track-routed CC1/channel pressure through foreground-to-callback snapshots.
 - **Phase 4 (offline editing)**: render-job submit/progress/cancel (0xA0–0xA3), sidecar marker sync.
-- **Phase 5**: Scene operation/status dispatch (0x7A/0x7D) and tuning protocol allocation.
+- **Phase 5**: Scene recall and UI (0x7A/0x7D), and tuning protocol allocation.
 - Consider a generational "capabilities" handshake at boot (versions on both sides) before the first extension ships.
 
 ## Waveform transfer scheduling (as-built)

@@ -225,6 +225,9 @@ void OnSamplePlayheadRequest(const Protocol::SamplePlayheadRequest& m) {
 void OnSongOp(const Protocol::SeqSongOpMessage& m) {
     WaveX::Test::GetDispatchRecord().seq_song_ops.push_back(m);
 }
+void OnSceneOp(const Protocol::SceneOpMessage& m) {
+    WaveX::Test::GetDispatchRecord().scene_ops.push_back(m);
+}
 void OnPatternSlotOp(const WaveX::Protocol::SeqSlotOpMessage& m) {
     WaveX::Test::GetDispatchRecord().seq_slot_ops.push_back(m);
 }

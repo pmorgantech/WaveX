@@ -5,9 +5,10 @@ Mono held-key fallback and Project persistence are implemented with host,
 compile and selected two-board coverage. Listening, physical controls, reboot
 recovery and the complete soak gate remain open. The Project file now has eight
 named Scene mix snapshots; the Daisy Project session can store its accepted
-Track mix into a slot and retain it through Save/Load. Scene request/status
-wire layouts are reserved and round-trip tested; dispatch, Recall and menu
-controls remain planned.
+Track mix into a slot and retain it through Save/Load. Scene GET/STORE/CLEAR
+requests now dispatch on Daisy with correlated status; Recall returns an
+explicit not-ready result until the bar-boundary handoff exists. Frontend
+receive and menu controls remain planned.
 Effects and drift retain their target/proposal status. Updated 2026-09-26.
 This document consolidates the terminology and menu discussion so the remaining
 work can be scheduled. It distinguishes current behavior, requested changes and
@@ -90,7 +91,7 @@ The Project file has **eight named Scene slots**, each containing the
 bounded chunk per occupied slot; older Projects load with empty Scene slots.
 The Daisy-owned Project session is the storage authority. Its foreground
 Store operation snapshots the accepted 16-Track mix and Save/Load retains it;
-the operation is not yet exposed by the wire or UI. Recall remains planned.
+wire GET/STORE/CLEAR reach that owner, while UI and Recall remain planned.
 Future additions can include macro values,
 effect sends and selected modulation parameters after those systems exist.
 

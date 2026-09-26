@@ -57,6 +57,7 @@ struct DispatchRecord {
     std::vector<WaveX::Protocol::SeqPatternRequestMessage> seq_notes_requests;
     std::vector<WaveX::Protocol::SeqPatternRequestMessage> seq_slot_pages;
     std::vector<WaveX::Protocol::SeqSongOpMessage> seq_song_ops;
+    std::vector<WaveX::Protocol::SceneOpMessage> scene_ops;
     std::vector<WaveX::Protocol::SamplePlayheadRequest> playhead_requests;
     std::vector<WaveX::Protocol::SeqSlotOpMessage> seq_slot_ops;
     std::vector<WaveX::Protocol::ProjectOpMessage> project_ops;
@@ -123,13 +124,14 @@ struct DispatchRecord {
                static_cast<size_t>(get_sample_mem_status_calls) + seq_transports.size() +
                seq_notes_requests.size() + seq_slot_edits.size() + seq_slot_pages.size() +
                seq_slot_ops.size() + playhead_requests.size() + seq_song_ops.size() +
-               sample_seams.size() + sample_file_ops.size() + project_ops.size() + bank_ops.size() +
-               bank_map_ops.size() + midi_programs.size() + seq_file_ops.size() + card_ops.size() +
-               seq_pattern_ops.size() + seq_pattern_requests.size() + midi_clock_events.size() +
-               midi_ccs.size() + instrument_ops.size() + browse_requests.size() +
-               play_requests.size() + stop_requests.size() + play_index_requests.size() +
-               sample_edits.size() + meta_requests.size() + loop_gaps_ms.size() +
-               diag_subscribes.size() + mix_ops.size() + track_ops.size();
+               scene_ops.size() + sample_seams.size() + sample_file_ops.size() +
+               project_ops.size() + bank_ops.size() + bank_map_ops.size() + midi_programs.size() +
+               seq_file_ops.size() + card_ops.size() + seq_pattern_ops.size() +
+               seq_pattern_requests.size() + midi_clock_events.size() + midi_ccs.size() +
+               instrument_ops.size() + browse_requests.size() + play_requests.size() +
+               stop_requests.size() + play_index_requests.size() + sample_edits.size() +
+               meta_requests.size() + loop_gaps_ms.size() + diag_subscribes.size() +
+               mix_ops.size() + track_ops.size();
     }
 };
 

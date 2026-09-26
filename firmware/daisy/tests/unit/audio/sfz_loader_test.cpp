@@ -1867,15 +1867,33 @@ TEST_F(SfzLoaderTest, SceneStoreSurvivesProjectSaveLoadAndRejectsBusyMutation) {
     mute.track = 15;
     mute.value = 1;
     mixer.Update(mute);
-    ASSERT_TRUE(session.StoreScene(7, "Outro"));
+    SceneOpMessage scene;
+    scene.request_id = 5390;
+    scene.op = SCENE_STORE;
+    scene.slot = 7;
+    std::strcpy(scene.name, "Outro");
+    ASSERT_TRUE(session.RequestScene(scene));
+    EXPECT_EQ(session.SceneStatus().completed_request_id, 5390u);
+    EXPECT_EQ(session.SceneStatus().used_mask, 0x80);
+    EXPECT_STREQ(session.SceneStatus().names[7], "Outro");
+    EXPECT_FALSE(session.RequestScene(scene));  // retained completion is idempotent
     ASSERT_NE(session.Current(), nullptr);
     EXPECT_STREQ(session.Current()->scenes[7].name, "Outro");
     EXPECT_FLOAT_EQ(session.Current()->scenes[7].tracks[0].gain, mixer.Pending().tracks[0].gain);
     EXPECT_TRUE(session.Current()->scenes[7].tracks[15].mute);
-    EXPECT_FALSE(session.StoreScene(8, "Too high"));
-    EXPECT_FALSE(session.StoreScene(0, " bad"));
+    scene.request_id = 5391;
+    scene.slot = 8;
+    EXPECT_FALSE(session.RequestScene(scene));
+    scene.slot = 0;
+    std::strcpy(scene.name, " bad");
+    EXPECT_FALSE(session.RequestScene(scene));
+    EXPECT_EQ(session.SceneStatus().error, SCENE_BAD_NAME);
     ASSERT_TRUE(session.Request(ProjectRequest(5400, PROJECT_SAVE_COPY, "Scenes")));
-    EXPECT_FALSE(session.StoreScene(7, "Changed while saving"));
+    scene.request_id = 5392;
+    scene.slot = 7;
+    std::strcpy(scene.name, "Changed while saving");
+    EXPECT_FALSE(session.RequestScene(scene));
+    EXPECT_EQ(session.SceneStatus().error, SCENE_BUSY);
     RunProject(session, exchange, transport);
     ASSERT_EQ(session.Status().error, PROJECT_OK);
     ASSERT_TRUE(session.Request(ProjectRequest(5401, PROJECT_NEW)));
@@ -1888,6 +1906,14 @@ TEST_F(SfzLoaderTest, SceneStoreSurvivesProjectSaveLoadAndRejectsBusyMutation) {
     EXPECT_STREQ(session.Current()->scenes[7].name, "Outro");
     EXPECT_FLOAT_EQ(session.Current()->scenes[7].tracks[0].gain, mixer.Pending().tracks[0].gain);
     EXPECT_TRUE(session.Current()->scenes[7].tracks[15].mute);
+    scene.request_id = 5393;
+    scene.op = SCENE_RECALL;
+    EXPECT_FALSE(session.RequestScene(scene));
+    EXPECT_EQ(session.SceneStatus().error, SCENE_NOT_READY);
+    scene.request_id = 5394;
+    scene.op = SCENE_CLEAR;
+    ASSERT_TRUE(session.RequestScene(scene));
+    EXPECT_EQ(session.SceneStatus().used_mask, 0);
 }
 TEST_F(SfzLoaderTest, ProjectPatternSlotsRejectConflictsAndPlayingWithoutMutation) {
     WaveX::Sequencer::PatternExchange exchange;

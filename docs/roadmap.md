@@ -177,9 +177,10 @@ playback remains uninterrupted.
 
 ## Phase 5 — Performance and polish
 
-- **Scenes/macros:** connect the reserved Scene request/status layout to the
-  Project session's Store/Update operation and implement atomic recall for the
-  eight Project-owned level/pan/mute slots.
+- **Scenes/macros:** connect the Scene request/status frontend, then implement
+  atomic recall for the eight Project-owned level/pan/mute slots. Daisy
+  GET/STORE/CLEAR already dispatch; RECALL reports not-ready until quantized
+  callback handoff exists.
   Add menu controls and quantized manual recall. Resolve automation, stop/seek,
   deletion, optional Song references and Pattern authority. Macros follow.
 - Send effects and their macro controls; tuning/scales.

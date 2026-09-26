@@ -2779,6 +2779,23 @@ void OnSongOp(const SeqSongOpMessage& request) {
         Comm::LinkSend(MSG_SEQ_SONG_STATUS, &status, sizeof(status));
     }
 }
+void OnSceneOp(const SceneOpMessage& request) {
+    if (!IsValidSceneOp(request))
+        return;
+    if (s_project_session.Get()) {
+        s_project_session.Get()->RequestScene(
+            request,
+            s_recording.Get().Busy() || SampleFileBusy() || SampleLoadBusy() || SfzLoader::Busy() ||
+                PatternStore::Busy() || Storage::CardService::Busy());
+    } else {
+        SceneStatusMessage status;
+        status.request_id = request.request_id;
+        status.completed_request_id = request.op == SCENE_GET ? 0 : request.request_id;
+        status.completed_op = request.op;
+        status.error = SCENE_NO_MEMORY;
+        Comm::LinkSend(MSG_SCENE_STATUS, &status, sizeof(status));
+    }
+}
 void OnPatternSlotOp(const SeqSlotOpMessage& request) {
     if (!IsValidSeqSlotOp(request))
         return;
@@ -2951,6 +2968,9 @@ void PumpProjectSession() {
     if (session->ReplyPending() &&
         Comm::LinkSend(MSG_PROJECT_STATUS, &session->Status(), sizeof(ProjectStatusMessage)) >= 0)
         session->ReplySent();
+    if (session->SceneReplyPending() &&
+        Comm::LinkSend(MSG_SCENE_STATUS, &session->SceneStatus(), sizeof(SceneStatusMessage)) >= 0)
+        session->SceneReplySent();
 }
 bool StorageJobBusy() {
     return s_recording.Get().Busy() || SampleFileBusy() || SampleLoadBusy() || BankBusy() ||

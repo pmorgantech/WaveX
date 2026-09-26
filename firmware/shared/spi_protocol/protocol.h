@@ -297,7 +297,14 @@ constexpr uint8_t SCENE_CAPACITY = 8;
 constexpr uint8_t SCENE_NAME_BYTES = 24;
 constexpr uint8_t SCENE_NONE = 0xff;
 enum SceneOp : uint8_t { SCENE_GET, SCENE_STORE, SCENE_RECALL, SCENE_CLEAR };
-enum SceneError : uint8_t { SCENE_OK, SCENE_BUSY, SCENE_EMPTY, SCENE_BAD_NAME, SCENE_NO_MEMORY };
+enum SceneError : uint8_t {
+    SCENE_OK,
+    SCENE_BUSY,
+    SCENE_EMPTY,
+    SCENE_BAD_NAME,
+    SCENE_NO_MEMORY,
+    SCENE_NOT_READY
+};
 struct SceneOpMessage {
     uint32_t request_id = 0;
     uint8_t op = SCENE_GET, slot = 0;
@@ -317,7 +324,7 @@ inline bool IsValidSceneOp(const SceneOpMessage& m) {
 }
 inline bool IsValidSceneStatus(const SceneStatusMessage& m) {
     if (!m.request_id || m.busy > 1 || bool(m.busy) != bool(m.active_request_id) ||
-        m.completed_op > SCENE_CLEAR || m.error > SCENE_NO_MEMORY ||
+        m.completed_op > SCENE_CLEAR || m.error > SCENE_NOT_READY ||
         (m.active_scene != SCENE_NONE && m.active_scene >= SCENE_CAPACITY) ||
         (m.queued_scene != SCENE_NONE && m.queued_scene >= SCENE_CAPACITY))
         return false;

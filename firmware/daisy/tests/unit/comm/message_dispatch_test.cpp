@@ -53,6 +53,23 @@ TEST_F(MessageDispatchTest, NoteOnReachesAudioEngine) {
     EXPECT_EQ(GetDispatchRecord().note_ons[0].channel, 2);
     EXPECT_TRUE(GetDispatchRecord().note_offs.empty());
 }
+TEST_F(MessageDispatchTest, SceneRequestsReachProjectOwnerAndRejectMalformedFrames) {
+    SceneOpMessage request;
+    request.request_id = 61;
+    request.op = SCENE_STORE;
+    request.slot = 7;
+    std::strcpy(request.name, "Outro");
+    Dispatch(MSG_SCENE_OP, request);
+    ASSERT_EQ(GetDispatchRecord().scene_ops.size(), 1u);
+    EXPECT_EQ(GetDispatchRecord().scene_ops[0].slot, 7);
+    request.slot = SCENE_CAPACITY;
+    Dispatch(MSG_SCENE_OP, request);
+    EXPECT_EQ(GetDispatchRecord().scene_ops.size(), 1u);
+    request.slot = 7;
+    ProcessInterMcuMessage(
+        MSG_SCENE_OP, 1, reinterpret_cast<const uint8_t*>(&request), sizeof(request) - 1);
+    EXPECT_EQ(GetDispatchRecord().scene_ops.size(), 1u);
+}
 
 TEST_F(MessageDispatchTest, CardMaintenanceRejectsMalformedCommandsAndBlocksNewWork) {
     const CardOpMessage request{123, 0, CARD_PREPARE_FORMAT, {}};

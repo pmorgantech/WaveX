@@ -108,6 +108,17 @@ void ProcessInterMcuMessage(uint8_t msg_type,
 #endif
         return;
     }
+    if (msg_type == MSG_SCENE_OP) {
+#if WAVEX_AUDIO_ENGINE_ENABLED
+        SceneOpMessage request;
+        if (payload && payload_size == sizeof(request)) {
+            std::memcpy(&request, payload, sizeof(request));
+            if (IsValidSceneOp(request))
+                AudioEngine::OnSceneOp(request);
+        }
+#endif
+        return;
+    }
     if (msg_type == MSG_SEQ_NOTES) {
 #if WAVEX_AUDIO_ENGINE_ENABLED
         SeqPatternRequestMessage request;

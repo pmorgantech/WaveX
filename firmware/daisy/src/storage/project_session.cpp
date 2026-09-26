@@ -253,6 +253,46 @@ bool ProjectSession::StoreScene(uint8_t slot, const char* name) {
         scene.tracks[track] = mix.tracks[track];
     return true;
 }
+void ProjectSession::RefreshScenes() {
+    scene_status_.used_mask = 0;
+    for (uint8_t slot = 0; slot < Sequencer::kMaxScenes; ++slot) {
+        const auto* scene = current_ ? &current_->scenes[slot] : nullptr;
+        if (scene && scene->used)
+            scene_status_.used_mask |= static_cast<uint8_t>(1u << slot);
+        Protocol::detail::CopyWireString(scene_status_.names[slot],
+                                         sizeof(scene_status_.names[slot]),
+                                         scene && scene->used ? scene->name : "");
+    }
+}
+bool ProjectSession::RequestScene(const SceneOpMessage& request, bool external_busy) {
+    if (!IsValidSceneOp(request))
+        return false;
+    scene_status_.request_id = request.request_id;
+    scene_reply_ = true;
+    RefreshScenes();
+    if (request.op == SCENE_GET || request.request_id == scene_status_.completed_request_id)
+        return false;
+    uint8_t error = SCENE_OK;
+    if (Busy() || external_busy || bank_.Busy() || exchange_.state() != Exchange::State::Idle)
+        error = SCENE_BUSY;
+    else if (request.op == SCENE_STORE) {
+        if (!PatternFile::ValidName(request.name))
+            error = SCENE_BAD_NAME;
+        else if (!StoreScene(request.slot, request.name))
+            error = SCENE_NO_MEMORY;
+    } else if (request.op == SCENE_CLEAR) {
+        if (!current_ || !current_->scenes[request.slot].used)
+            error = SCENE_EMPTY;
+        else
+            current_->scenes[request.slot] = {};
+    } else
+        error = SCENE_NOT_READY;
+    scene_status_.completed_request_id = request.request_id;
+    scene_status_.completed_op = request.op;
+    scene_status_.error = error;
+    RefreshScenes();
+    return error == SCENE_OK;
+}
 void ProjectSession::Pump() {
     if (songs_.Busy()) {
         if (!current_ && exchange_.state() == Exchange::State::Captured) {
