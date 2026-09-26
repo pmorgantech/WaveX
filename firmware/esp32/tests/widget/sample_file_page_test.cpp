@@ -210,3 +210,12 @@ TEST_F(SampleFilePageTest, TrimModeSendsRenderOperationAndResetsOnReentry) {
     Advance(5);
     EXPECT_EQ(page->getSoftkeys()[2].label, "Trim: Off");
 }
+TEST_F(SampleFilePageTest, TrimAndGainModesSendCombinedRenderOperation) {
+    Name();
+    Press(2);
+    Press(3);
+    EXPECT_EQ(page->getSoftkeys()[3].label, "Gain: On");
+    Press(1);
+    ASSERT_EQ(mutations.size(), 1u);
+    EXPECT_EQ(mutations[0].op, SAMPLE_FILE_RENDER_TRIM_GAIN);
+}

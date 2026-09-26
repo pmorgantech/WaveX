@@ -769,6 +769,9 @@ renders the selected START–END source frames to a new WAV beside the source,
 with a new sidecar and the same no-replay request identity. Status reports
 bounded copy progress. This adds an operation value without changing the
 packed layout or `PROTOCOL_VERSION`; use matching firmware on both MCUs.
+`SAMPLE_FILE_RENDER_GAIN` prints sample-wide gain into PCM16 without cropping;
+`SAMPLE_FILE_RENDER_TRIM_GAIN` combines the operations. Unsupported source
+depth is refused before creating output files.
 
 ## Sample seam requests (protocol 8)
 

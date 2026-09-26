@@ -13,6 +13,9 @@ versioning and release process.
 
 ### Added
 
+- Sample Edit Save As now also offers `Gain: On` to print the selected
+  sample-wide gain into a new PCM16 WAV, alone or with Trim. The new sidecar
+  resets gain to unity while the source and live sample remain unchanged.
 - Sample Edit Save As now offers `Trim: On` to render START–END into a new
   PCM WAV in bounded Daisy main-loop chunks. The source and current Track
   remain untouched; the new sidecar rebases retained loop markers. Card and

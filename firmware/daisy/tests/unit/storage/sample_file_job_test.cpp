@@ -129,6 +129,30 @@ TEST_F(SampleFileJobTest, RenderTrimFailureLeavesSourceAndNoPublishedOutput) {
     EXPECT_EQ(MockFatFS::Instance().GetFile("/samples/Copy.wav-00000001.tmp"), nullptr);
     EXPECT_EQ(*MockFatFS::Instance().GetFile("/samples/source.wav"), source);
 }
+TEST_F(SampleFileJobTest, RenderGainPrintsPcmAndClearsGainButKeepsRegion) {
+    geometry.sample.gain_db_x10 = -60;
+    const auto source = *MockFatFS::Instance().GetFile("/samples/source.wav");
+    Begin(SAMPLE_FILE_RENDER_GAIN);
+    ASSERT_EQ(Complete(), SAMPLE_FILE_OK);
+    const auto* rendered = MockFatFS::Instance().GetFile("/samples/Copy.wav");
+    ASSERT_NE(rendered, nullptr);
+    ASSERT_EQ(rendered->size(), source.size());
+    for (size_t i = 44; i < 64; i += 2) {
+        int16_t before = 0, after = 0;
+        std::memcpy(&before, source.data() + i, 2);
+        std::memcpy(&after, rendered->data() + i, 2);
+        EXPECT_NEAR(after, before * 0.50118723, 2.0);
+    }
+    SampleFile::Document output;
+    ASSERT_TRUE(Storage::ProbeSampleFile("/samples/Copy.wav", output));
+    auto restored = output.sample;
+    ASSERT_EQ(Storage::ReadSampleSidecar("/samples/Copy.wav", output, restored),
+              Storage::SampleSidecarResult::Loaded);
+    EXPECT_EQ(restored.gain_db_x10, 0);
+    EXPECT_EQ(restored.start_frame, 50u);
+    EXPECT_EQ(restored.end_frame, 4500u);
+    EXPECT_EQ(*MockFatFS::Instance().GetFile("/samples/source.wav"), source);
+}
 TEST_F(SampleFileJobTest, WriteCloseRenameAndSpaceFailuresPreserveOldSave) {
     Begin();
     ASSERT_EQ(Complete(), SAMPLE_FILE_OK);

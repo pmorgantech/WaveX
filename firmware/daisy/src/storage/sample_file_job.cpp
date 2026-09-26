@@ -1,5 +1,6 @@
 #include "sample_file_job.hpp"
 
+#include "audio/sample_gain.hpp"
 #include "audio/sample_load_info.hpp"
 #include "bss_static.hpp"
 #include "card_space.hpp"
@@ -118,8 +119,12 @@ bool SampleFileJob::Begin(const SampleFileOpMessage& request,
     card_io_failed_ = false;
     if (!IsValidSampleFileOp(request) || request.op == SAMPLE_FILE_GET || !Path(source))
         return false;
-    render_trim_ = request.op == SAMPLE_FILE_RENDER_TRIM;
-    copy_ = request.op == SAMPLE_FILE_COPY || render_trim_;
+    render_trim_ =
+        request.op == SAMPLE_FILE_RENDER_TRIM || request.op == SAMPLE_FILE_RENDER_TRIM_GAIN;
+    render_gain_ =
+        request.op == SAMPLE_FILE_RENDER_GAIN || request.op == SAMPLE_FILE_RENDER_TRIM_GAIN;
+    render_ = render_trim_ || render_gain_;
+    copy_ = request.op == SAMPLE_FILE_COPY || render_;
     if (copy_ && !Name(request.name)) {
         error_ = SAMPLE_FILE_BAD_NAME;
         return false;
@@ -214,33 +219,44 @@ void SampleFileJob::Pump() {
             }
             source_file_bytes_ = geometry.file_bytes;
             source_data_offset_ = geometry.data_offset;
-            if (render_trim_) {
+            if (render_) {
                 const auto& source = snapshot_.sample;
-                const uint32_t end = source.end_frame ? source.end_frame : source.total_frames;
+                if (render_gain_ && source.bits_per_sample != 16) {
+                    Finish(SAMPLE_FILE_BAD_SAMPLE);
+                    return;
+                }
+                const uint32_t end =
+                    render_trim_ ? (source.end_frame ? source.end_frame : source.total_frames)
+                                 : source.total_frames;
                 const uint64_t frame_bytes =
                     uint64_t(source.channels) * source.bits_per_sample / 8u;
-                const uint64_t data_bytes = uint64_t(end - source.start_frame) * frame_bytes;
+                source_start_frame_ = render_trim_ ? source.start_frame : 0;
+                const uint64_t data_bytes = uint64_t(end - source_start_frame_) * frame_bytes;
                 if (data_bytes > UINT32_MAX - 44u ||
-                    uint64_t(source_data_offset_) + uint64_t(source.start_frame) * frame_bytes >
+                    uint64_t(source_data_offset_) + uint64_t(source_start_frame_) * frame_bytes >
                         UINT32_MAX) {
                     Finish(SAMPLE_FILE_BAD_SAMPLE);
                     return;
                 }
-                source_start_frame_ = source.start_frame;
                 copy_target_ = static_cast<uint32_t>(data_bytes);
+                gain_q13_ = render_gain_ ? AudioEngine::SampleGainQ13(source.gain_db_x10) : 8192;
                 auto& output = snapshot_.sample;
-                const bool keep_loop = output.loop_enabled &&
-                                       output.loop_start >= source_start_frame_ &&
-                                       output.loop_end <= end;
-                output.total_frames = end - source_start_frame_;
-                output.start_frame = 0;
-                output.end_frame = output.total_frames;
-                output.loop_enabled = keep_loop;
-                output.loop_start = keep_loop ? output.loop_start - source_start_frame_ : 0;
-                output.loop_end =
-                    keep_loop ? output.loop_end - source_start_frame_ : output.total_frames;
-                if (!keep_loop)
-                    output.loop_crossfade_ms = 0;
+                if (render_trim_) {
+                    const bool keep_loop = output.loop_enabled &&
+                                           output.loop_start >= source_start_frame_ &&
+                                           output.loop_end <= end;
+                    output.total_frames = end - source_start_frame_;
+                    output.start_frame = 0;
+                    output.end_frame = output.total_frames;
+                    output.loop_enabled = keep_loop;
+                    output.loop_start = keep_loop ? output.loop_start - source_start_frame_ : 0;
+                    output.loop_end =
+                        keep_loop ? output.loop_end - source_start_frame_ : output.total_frames;
+                    if (!keep_loop)
+                        output.loop_crossfade_ms = 0;
+                }
+                if (render_gain_)
+                    output.gain_db_x10 = 0;
                 snapshot_.data_offset = 44;
                 snapshot_.file_bytes = 44 + copy_target_;
             } else if (copy_)
@@ -289,7 +305,7 @@ void SampleFileJob::Pump() {
                     Finish(SAMPLE_FILE_CHANGED);
                     return;
                 }
-                if (render_trim_) {
+                if (render_) {
                     const auto frame_bytes =
                         snapshot_.sample.channels * snapshot_.sample.bits_per_sample / 8u;
                     const uint32_t offset = source_data_offset_ + source_start_frame_ * frame_bytes;
@@ -304,7 +320,7 @@ void SampleFileJob::Pump() {
                     return;
                 }
                 output_open_ = wave_owned_ = true;
-                if (render_trim_) {
+                if (render_) {
                     uint8_t header[44]{};
                     std::memcpy(header, "RIFF", 4);
                     Wxcf::detail::WriteU32LE(header + 4, snapshot_.file_bytes - 8);
@@ -366,8 +382,14 @@ void SampleFileJob::Pump() {
             const uint32_t remaining = copy_target_ - copied_;
             const UINT bytes = remaining < sizeof(block_) ? remaining : sizeof(block_);
             UINT read = 0, written = 0;
-            if (f_read(&input_, block_, bytes, &read) != FR_OK || read != bytes ||
-                f_write(&output_, block_, bytes, &written) != FR_OK || written != bytes) {
+            if (f_read(&input_, block_, bytes, &read) != FR_OK || read != bytes) {
+                Finish(SAMPLE_FILE_IO);
+                return;
+            }
+            if (render_gain_)
+                AudioEngine::ApplySampleGain(
+                    reinterpret_cast<int16_t*>(block_), bytes / 2u, gain_q13_);
+            if (f_write(&output_, block_, bytes, &written) != FR_OK || written != bytes) {
                 Finish(SAMPLE_FILE_IO);
                 return;
             }

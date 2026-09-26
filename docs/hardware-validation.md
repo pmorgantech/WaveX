@@ -3601,6 +3601,11 @@ another Track playing, serial logs and callback/stream counters.
   load, and its loop/region sidecar matches the rebased positions. The source
   WAV, current Pool identity and Track sound remain unchanged. Repeat with
   Trim Off to confirm a complete byte-for-byte copy.
+- [ ] Toggle Gain On for a PCM16 source, first alone and then with Trim On.
+  Confirm the output PCM carries the expected level, the new sidecar gain is
+  unity, gain-only output retains its original region/loop bounds, and loading
+  does not apply gain twice. A PCM24 source must be refused before output
+  creation. Both switches default Off on a fresh Save As entry.
 - [ ] Save during playback, sequencing and streaming. Measure foreground
   pump time, callback DWT peak, stream low-water/underruns and UI progress.
   Require no audible interruption, stalled control or lost terminal status.
