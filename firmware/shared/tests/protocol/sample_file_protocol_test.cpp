@@ -8,7 +8,7 @@
 using namespace WaveX::Protocol;
 TEST(SampleFileProtocol, OperationsAndRetainedCompletionRoundTrip) {
     std::array<uint8_t, 512> packet{};
-    for (uint8_t op = SAMPLE_FILE_GET; op <= SAMPLE_FILE_RENDER_TRIM_GAIN; ++op) {
+    for (uint8_t op = SAMPLE_FILE_GET; op <= SAMPLE_FILE_RENDER_TRIM_NORMALIZE; ++op) {
         SampleFileOpMessage in;
         in.request_id = 0x12345678;
         in.sample_id = 4567;

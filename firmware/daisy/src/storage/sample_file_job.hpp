@@ -29,7 +29,7 @@ class SampleFileJob {
     SampleFileJob& operator=(const SampleFileJob&) = delete;
 
    private:
-    enum class Phase { Idle, Probe, Prepare, Copy, WriteSidecar, Publish };
+    enum class Phase { Idle, Probe, Prepare, ScanPeak, OpenOutput, Copy, WriteSidecar, Publish };
     void Finish(uint8_t error);
     static bool Write(void*, const void*, size_t);
     FIL input_{}, output_{};  // AXI SRAM, never place this object on the device stack
@@ -38,10 +38,13 @@ class SampleFileJob {
     char source_[Protocol::BROWSE_PATH_MAX]{}, destination_[Protocol::BROWSE_PATH_MAX]{};
     char sidecar_[Protocol::BROWSE_PATH_MAX + 8]{}, backup_[Protocol::BROWSE_PATH_MAX + 12]{};
     char temporary_[Protocol::BROWSE_PATH_MAX + 24]{}, wave_temp_[Protocol::BROWSE_PATH_MAX + 24]{};
-    uint32_t request_id_ = 0, copied_ = 0, copy_target_ = 0;
+    uint32_t request_id_ = 0, copied_ = 0, scanned_ = 0, copy_target_ = 0;
     uint32_t source_file_bytes_ = 0, source_data_offset_ = 0, source_start_frame_ = 0;
     int16_t gain_q13_ = 8192;
+    int16_t normalize_peak_ = 0, normalize_scale_ = 32767;
+    int8_t normalize_shift_ = 0;
     bool copy_ = false, render_ = false, render_trim_ = false, render_gain_ = false;
+    bool normalize_ = false;
     bool input_open_ = false, output_open_ = false;
     bool temp_owned_ = false, wave_owned_ = false, sidecar_owned_ = false;
     bool card_io_failed_ = false;

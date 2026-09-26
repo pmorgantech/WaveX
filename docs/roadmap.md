@@ -161,7 +161,7 @@ oscillators active at `WAVEX_NUM_VOICES`.
 
 Extend the bounded Daisy-main-loop trim renderer into a render-job scheduler
 with adaptive DWT budgeting, stream-priority admission and UI cancellation.
-Add normalize/fade/reverse operations, crossfade-loop rendering, editor
+Add fade/reverse operations, crossfade-loop rendering, editor
 integration, slicing and offline mangling.
 Use the central protocol reservations and CMSIS-DSP where appropriate.
 

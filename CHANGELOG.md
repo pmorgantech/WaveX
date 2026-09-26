@@ -13,7 +13,10 @@ versioning and release process.
 
 ### Added
 
-- Sample Edit Save As now also offers `Gain: On` to print the selected
+- Sample Edit Save As can normalize PCM16 to full-scale peak, with or without
+  Trim. Daisy scans and renders in separate bounded passes; the new sidecar
+  resets gain to unity. Loaded playback and card recovery remain open in HV-039.
+- Sample Edit Save As now also offers `Level: Gain` to print the selected
   sample-wide gain into a new PCM16 WAV, alone or with Trim. The new sidecar
   resets gain to unity while the source and live sample remain unchanged.
 - Sample Edit Save As now offers `Trim: On` to render START–END into a new

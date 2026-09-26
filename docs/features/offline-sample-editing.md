@@ -1,7 +1,7 @@
 # Offline Sample Editing & DSP Mangling — Design
 
 **Status**: Standalone non-destructive persistence and the first Phase 4 render
-operations (trim and PCM16 gain print to a new WAV) are implemented. The remaining destructive
+operations (trim, PCM16 gain print and normalize to a new WAV) are implemented. The remaining destructive
 operations below remain target design in `roadmap.md`.
 **Core rule** (from `architecture.md` §1/§6): destructive sample editing and DSP mangling are **offline render jobs**. They never run in the audio callback, and playback must continue glitch-free while a render is in progress.
 
@@ -169,7 +169,8 @@ gate requirement.
 
 ### Destructive edits (trim as-built; other operations target)
 
-Save As offers `Trim: Off/On` and `Gain: Off/On`, defaulting both Off on each
+Save As offers `Trim: Off/On` and a cycling `Level: Keep/Gain/Norm`, defaulting
+to Trim Off and Level Keep on each
 entry. With Trim On,
 the Daisy writes a canonical PCM WAV containing only the selected START–END
 frames. It supports the source's mono/stereo PCM16/PCM24 geometry and copies
@@ -179,8 +180,12 @@ when it lies inside the selection, and otherwise disables looping. Gain,
 fades and channel mode remain non-destructive metadata. Gain On applies the
 saved sample-wide gain to PCM16 using the same CMSIS-DSP q15 scale kernel as
 streaming audition, then resets gain metadata to unity. It can be combined
-with Trim; a PCM24 source is refused for Gain On. Gain-only output retains the
-original region and loop bounds. The source, Pool
+with Trim; a PCM24 source is refused for Gain. Level Norm first scans the
+selected PCM16 range for its absolute peak, then uses CMSIS-DSP q15 scaling
+to print that range to full-scale peak. Silence stays silent. Normalize ignores
+the saved gain and resets output gain metadata to unity; Trim can be combined
+with it. Gain-only and Normalize-only outputs retain the original region and
+loop bounds. Both passes yield after each 4 KiB block. The source, Pool
 identity, current Track bindings and held voices are unchanged; load the new
 file through Browse. The existing correlated status reports progress and
 completion, and the source file job's temporary WAV/sidecar publication and
@@ -188,7 +193,7 @@ failure cleanup apply. Only one storage job runs at a time.
 
 This establishes chunked PCM publication, not the full render scheduler:
 adaptive per-step DWT budgeting, stream high-water scheduling, cancel from
-the UI, normalize/other FX, A/B audition and assignment replacement remain open.
+the UI, other FX, A/B audition and assignment replacement remain open.
 Card portability, interruption recovery and loaded playback are in
 [HV-039](../hardware-validation.md#hv-039--trim-rendered-sample).
 Slice/choke persistence and the remaining render pipeline are future work.

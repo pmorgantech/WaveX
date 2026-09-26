@@ -4,6 +4,8 @@
 
 #include "fatfs_mock.h"
 
+#include <cstdlib>
+
 namespace {
 using namespace WaveX;
 using namespace WaveX::Protocol;
@@ -152,6 +154,39 @@ TEST_F(SampleFileJobTest, RenderGainPrintsPcmAndClearsGainButKeepsRegion) {
     EXPECT_EQ(restored.start_frame, 50u);
     EXPECT_EQ(restored.end_frame, 4500u);
     EXPECT_EQ(*MockFatFS::Instance().GetFile("/samples/source.wav"), source);
+}
+TEST_F(SampleFileJobTest, NormalizeScansBeforePublishingAndWritesFullScalePcm) {
+    auto& fs = MockFatFS::Instance();
+    auto* source = fs.MutableFile("/samples/source.wav");
+    ASSERT_NE(source, nullptr);
+    for (size_t i = 44; i < source->size(); i += 2) {
+        const int16_t value = ((i / 2) & 1u) ? -1000 : 1000;
+        std::memcpy(source->data() + i, &value, 2);
+    }
+    const auto original = *source;
+    Begin(SAMPLE_FILE_RENDER_NORMALIZE);
+    job.Pump();
+    job.Pump();
+    job.Pump();
+    EXPECT_EQ(fs.GetFile("/samples/Copy.wav"), nullptr);
+    EXPECT_GT(job.Progress(), 0u);
+    ASSERT_EQ(Complete(), SAMPLE_FILE_OK);
+    const auto* rendered = fs.GetFile("/samples/Copy.wav");
+    ASSERT_NE(rendered, nullptr);
+    ASSERT_EQ(rendered->size(), original.size());
+    for (size_t i = 44; i < 60; i += 2) {
+        int16_t value = 0;
+        std::memcpy(&value, rendered->data() + i, 2);
+        EXPECT_NEAR(std::abs(value), 32767, 2);
+    }
+    SampleFile::Document output;
+    ASSERT_TRUE(Storage::ProbeSampleFile("/samples/Copy.wav", output));
+    auto restored = output.sample;
+    ASSERT_EQ(Storage::ReadSampleSidecar("/samples/Copy.wav", output, restored),
+              Storage::SampleSidecarResult::Loaded);
+    EXPECT_EQ(restored.gain_db_x10, 0);
+    EXPECT_EQ(restored.start_frame, 50u);
+    EXPECT_EQ(*fs.GetFile("/samples/source.wav"), original);
 }
 TEST_F(SampleFileJobTest, WriteCloseRenameAndSpaceFailuresPreserveOldSave) {
     Begin();

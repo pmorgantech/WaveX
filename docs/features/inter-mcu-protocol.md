@@ -772,6 +772,10 @@ packed layout or `PROTOCOL_VERSION`; use matching firmware on both MCUs.
 `SAMPLE_FILE_RENDER_GAIN` prints sample-wide gain into PCM16 without cropping;
 `SAMPLE_FILE_RENDER_TRIM_GAIN` combines the operations. Unsupported source
 depth is refused before creating output files.
+`SAMPLE_FILE_RENDER_NORMALIZE` and `SAMPLE_FILE_RENDER_TRIM_NORMALIZE` scan the
+chosen PCM16 range before writing a full-scale-peak render. Both passes report
+progress through the same correlated status; they create no output before the
+scan completes. Saved gain metadata is reset in the output.
 
 ## Sample seam requests (protocol 8)
 

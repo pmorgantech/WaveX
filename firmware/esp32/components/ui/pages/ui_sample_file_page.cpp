@@ -26,7 +26,7 @@ const char* errorText(uint8_t error) {
         case SAMPLE_FILE_BUSY:
             return "Storage is busy. Wait for the current operation.";
         case SAMPLE_FILE_BAD_SAMPLE:
-            return "Sample unavailable or unsupported. Gain print requires PCM16.";
+            return "Sample unavailable or unsupported. Level render requires PCM16.";
         case SAMPLE_FILE_BAD_NAME:
             return "Use letters, numbers, spaces, hyphens or underscores; no outer spaces.";
         case SAMPLE_FILE_EXISTS:
@@ -142,16 +142,20 @@ class SampleFilePage : public UIPage {
                        ready(),
                        "Waiting for file status"};
         if (copy_)
-            keys[3] = {render_gain_ ? "Gain: On" : "Gain: Off",
+            keys[3] = {level_mode_ == 0   ? "Level: Keep"
+                       : level_mode_ == 1 ? "Level: Gain"
+                                          : "Level: Norm",
                        [this] {
                            if (!ready())
                                return;
-                           render_gain_ = !render_gain_;
+                           level_mode_ = (level_mode_ + 1) % 3;
                            std::snprintf(message_,
                                          sizeof(message_),
                                          "%s",
-                                         render_gain_ ? "Print sample gain into a new PCM16 WAV."
-                                                      : "Keep gain as non-destructive metadata.");
+                                         level_mode_ == 0 ? "Keep gain as non-destructive metadata."
+                                         : level_mode_ == 1
+                                             ? "Print saved gain into PCM16."
+                                             : "Normalize PCM16 peak to full scale.");
                            render();
                            UINavigator::instance().refreshSoftkeys();
                        },
@@ -236,11 +240,13 @@ class SampleFilePage : public UIPage {
         SampleFileOpMessage request;
         request.request_id = nextId();
         request.sample_id = sample_id_;
-        request.op = !copy_                         ? SAMPLE_FILE_SAVE
-                     : render_trim_ && render_gain_ ? SAMPLE_FILE_RENDER_TRIM_GAIN
-                     : render_trim_                 ? SAMPLE_FILE_RENDER_TRIM
-                     : render_gain_                 ? SAMPLE_FILE_RENDER_GAIN
-                                                    : SAMPLE_FILE_COPY;
+        request.op = !copy_                             ? SAMPLE_FILE_SAVE
+                     : render_trim_ && level_mode_ == 2 ? SAMPLE_FILE_RENDER_TRIM_NORMALIZE
+                     : render_trim_ && level_mode_ == 1 ? SAMPLE_FILE_RENDER_TRIM_GAIN
+                     : render_trim_                     ? SAMPLE_FILE_RENDER_TRIM
+                     : level_mode_ == 2                 ? SAMPLE_FILE_RENDER_NORMALIZE
+                     : level_mode_ == 1                 ? SAMPLE_FILE_RENDER_GAIN
+                                                        : SAMPLE_FILE_COPY;
         if (copy_)
             std::snprintf(request.name, sizeof(request.name), "%s", field_text_);
         if (inter_mcu_send_sample_file_op(request) != ESP_OK) {
@@ -304,7 +310,8 @@ class SampleFilePage : public UIPage {
         }
     }
     uint16_t sample_id_;
-    bool copy_, render_trim_ = false, render_gain_ = false;
+    bool copy_, render_trim_ = false;
+    uint8_t level_mode_ = 0;
     bool alive_ = false, valid_ = false, keys_ready_ = false;
     lv_obj_t* hint_ = nullptr;
     lv_obj_t* field_ = nullptr;

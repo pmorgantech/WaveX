@@ -1,10 +1,13 @@
 #include "sample_file_job.hpp"
 
+#include "dsp/statistics_functions.h"
+
 #include "audio/sample_gain.hpp"
 #include "audio/sample_load_info.hpp"
 #include "bss_static.hpp"
 #include "card_space.hpp"
 #include "fatfs_wav_reader.hpp"
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 
@@ -119,11 +122,14 @@ bool SampleFileJob::Begin(const SampleFileOpMessage& request,
     card_io_failed_ = false;
     if (!IsValidSampleFileOp(request) || request.op == SAMPLE_FILE_GET || !Path(source))
         return false;
-    render_trim_ =
-        request.op == SAMPLE_FILE_RENDER_TRIM || request.op == SAMPLE_FILE_RENDER_TRIM_GAIN;
+    render_trim_ = request.op == SAMPLE_FILE_RENDER_TRIM ||
+                   request.op == SAMPLE_FILE_RENDER_TRIM_GAIN ||
+                   request.op == SAMPLE_FILE_RENDER_TRIM_NORMALIZE;
     render_gain_ =
         request.op == SAMPLE_FILE_RENDER_GAIN || request.op == SAMPLE_FILE_RENDER_TRIM_GAIN;
-    render_ = render_trim_ || render_gain_;
+    normalize_ = request.op == SAMPLE_FILE_RENDER_NORMALIZE ||
+                 request.op == SAMPLE_FILE_RENDER_TRIM_NORMALIZE;
+    render_ = render_trim_ || render_gain_ || normalize_;
     copy_ = request.op == SAMPLE_FILE_COPY || render_;
     if (copy_ && !Name(request.name)) {
         error_ = SAMPLE_FILE_BAD_NAME;
@@ -151,7 +157,10 @@ bool SampleFileJob::Begin(const SampleFileOpMessage& request,
     snapshot_ = {};
     snapshot_.sample = metadata;
     request_id_ = request.request_id;
-    copied_ = 0;
+    copied_ = scanned_ = 0;
+    normalize_peak_ = 0;
+    normalize_scale_ = 32767;
+    normalize_shift_ = 0;
     copy_target_ = source_file_bytes_ = source_data_offset_ = source_start_frame_ = 0;
     error_ = SAMPLE_FILE_OK;
     phase_ = Phase::Probe;
@@ -199,7 +208,11 @@ void SampleFileJob::Cancel() {
         Finish(SAMPLE_FILE_IO);
 }
 uint8_t SampleFileJob::Progress() const {
-    return copy_ && copy_target_ ? static_cast<uint8_t>(uint64_t(copied_) * 95 / copy_target_) : 0;
+    if (!copy_ || !copy_target_)
+        return 0;
+    return normalize_ ? static_cast<uint8_t>(uint64_t(scanned_) * 45 / copy_target_ +
+                                             uint64_t(copied_) * 50 / copy_target_)
+                      : static_cast<uint8_t>(uint64_t(copied_) * 95 / copy_target_);
 }
 void SampleFileJob::Pump() {
     switch (phase_) {
@@ -221,7 +234,7 @@ void SampleFileJob::Pump() {
             source_data_offset_ = geometry.data_offset;
             if (render_) {
                 const auto& source = snapshot_.sample;
-                if (render_gain_ && source.bits_per_sample != 16) {
+                if ((render_gain_ || normalize_) && source.bits_per_sample != 16) {
                     Finish(SAMPLE_FILE_BAD_SAMPLE);
                     return;
                 }
@@ -255,7 +268,7 @@ void SampleFileJob::Pump() {
                     if (!keep_loop)
                         output.loop_crossfade_ms = 0;
                 }
-                if (render_gain_)
+                if (render_gain_ || normalize_)
                     output.gain_db_x10 = 0;
                 snapshot_.data_offset = 44;
                 snapshot_.file_bytes = 44 + copy_target_;
@@ -314,38 +327,7 @@ void SampleFileJob::Pump() {
                         return;
                     }
                 }
-                const auto opened = f_open(&output_, wave_temp_, FA_WRITE | FA_CREATE_NEW);
-                if (opened != FR_OK) {
-                    Finish(opened == FR_EXIST ? SAMPLE_FILE_EXISTS : SAMPLE_FILE_IO);
-                    return;
-                }
-                output_open_ = wave_owned_ = true;
-                if (render_) {
-                    uint8_t header[44]{};
-                    std::memcpy(header, "RIFF", 4);
-                    Wxcf::detail::WriteU32LE(header + 4, snapshot_.file_bytes - 8);
-                    std::memcpy(header + 8, "WAVEfmt ", 8);
-                    Wxcf::detail::WriteU32LE(header + 16, 16);
-                    Wxcf::detail::WriteU16LE(header + 20, 1);
-                    Wxcf::detail::WriteU16LE(header + 22, snapshot_.sample.channels);
-                    Wxcf::detail::WriteU32LE(header + 24, snapshot_.sample.sample_rate);
-                    const uint32_t rate = snapshot_.sample.sample_rate * snapshot_.sample.channels *
-                                          snapshot_.sample.bits_per_sample / 8u;
-                    Wxcf::detail::WriteU32LE(header + 28, rate);
-                    Wxcf::detail::WriteU16LE(
-                        header + 32,
-                        snapshot_.sample.channels * snapshot_.sample.bits_per_sample / 8u);
-                    Wxcf::detail::WriteU16LE(header + 34, snapshot_.sample.bits_per_sample);
-                    std::memcpy(header + 36, "data", 4);
-                    Wxcf::detail::WriteU32LE(header + 40, copy_target_);
-                    UINT written = 0;
-                    if (f_write(&output_, header, sizeof(header), &written) != FR_OK ||
-                        written != sizeof(header)) {
-                        Finish(SAMPLE_FILE_IO);
-                        return;
-                    }
-                }
-                phase_ = Phase::Copy;
+                phase_ = normalize_ ? Phase::ScanPeak : Phase::OpenOutput;
             } else {
                 // Restore a backup after a reset between the two publish renames.
                 SampleFile::Document old;
@@ -378,6 +360,72 @@ void SampleFileJob::Pump() {
             }
             return;
         }
+        case Phase::ScanPeak: {
+            const uint32_t remaining = copy_target_ - scanned_;
+            const UINT bytes = remaining < sizeof(block_) ? remaining : sizeof(block_);
+            UINT read = 0;
+            if (f_read(&input_, block_, bytes, &read) != FR_OK || read != bytes) {
+                Finish(SAMPLE_FILE_IO);
+                return;
+            }
+            q15_t peak = 0;
+            arm_absmax_no_idx_q15(reinterpret_cast<const q15_t*>(block_), bytes / 2u, &peak);
+            normalize_peak_ = std::max(normalize_peak_, peak);
+            scanned_ += bytes;
+            if (scanned_ == copy_target_) {
+                const auto frame_bytes =
+                    snapshot_.sample.channels * snapshot_.sample.bits_per_sample / 8u;
+                const uint32_t offset = source_data_offset_ + source_start_frame_ * frame_bytes;
+                if (f_lseek(&input_, offset) != FR_OK || f_tell(&input_) != offset) {
+                    Finish(SAMPLE_FILE_IO);
+                    return;
+                }
+                if (normalize_peak_) {
+                    while ((uint32_t(normalize_peak_) << normalize_shift_) < 32767u &&
+                           normalize_shift_ < 15)
+                        ++normalize_shift_;
+                    const uint32_t denominator = uint32_t(normalize_peak_) << normalize_shift_;
+                    normalize_scale_ = static_cast<int16_t>(std::min<uint64_t>(
+                        32767u, (uint64_t(32767) * 32768u + denominator / 2u) / denominator));
+                }
+                phase_ = Phase::OpenOutput;
+            }
+            return;
+        }
+        case Phase::OpenOutput: {
+            const auto opened = f_open(&output_, wave_temp_, FA_WRITE | FA_CREATE_NEW);
+            if (opened != FR_OK) {
+                Finish(opened == FR_EXIST ? SAMPLE_FILE_EXISTS : SAMPLE_FILE_IO);
+                return;
+            }
+            output_open_ = wave_owned_ = true;
+            if (render_) {
+                uint8_t header[44]{};
+                std::memcpy(header, "RIFF", 4);
+                Wxcf::detail::WriteU32LE(header + 4, snapshot_.file_bytes - 8);
+                std::memcpy(header + 8, "WAVEfmt ", 8);
+                Wxcf::detail::WriteU32LE(header + 16, 16);
+                Wxcf::detail::WriteU16LE(header + 20, 1);
+                Wxcf::detail::WriteU16LE(header + 22, snapshot_.sample.channels);
+                Wxcf::detail::WriteU32LE(header + 24, snapshot_.sample.sample_rate);
+                const uint32_t rate = snapshot_.sample.sample_rate * snapshot_.sample.channels *
+                                      snapshot_.sample.bits_per_sample / 8u;
+                Wxcf::detail::WriteU32LE(header + 28, rate);
+                Wxcf::detail::WriteU16LE(
+                    header + 32, snapshot_.sample.channels * snapshot_.sample.bits_per_sample / 8u);
+                Wxcf::detail::WriteU16LE(header + 34, snapshot_.sample.bits_per_sample);
+                std::memcpy(header + 36, "data", 4);
+                Wxcf::detail::WriteU32LE(header + 40, copy_target_);
+                UINT written = 0;
+                if (f_write(&output_, header, sizeof(header), &written) != FR_OK ||
+                    written != sizeof(header)) {
+                    Finish(SAMPLE_FILE_IO);
+                    return;
+                }
+            }
+            phase_ = Phase::Copy;
+            return;
+        }
         case Phase::Copy: {
             const uint32_t remaining = copy_target_ - copied_;
             const UINT bytes = remaining < sizeof(block_) ? remaining : sizeof(block_);
@@ -389,6 +437,12 @@ void SampleFileJob::Pump() {
             if (render_gain_)
                 AudioEngine::ApplySampleGain(
                     reinterpret_cast<int16_t*>(block_), bytes / 2u, gain_q13_);
+            if (normalize_ && normalize_peak_)
+                arm_scale_q15(reinterpret_cast<q15_t*>(block_),
+                              normalize_scale_,
+                              normalize_shift_,
+                              reinterpret_cast<q15_t*>(block_),
+                              bytes / 2u);
             if (f_write(&output_, block_, bytes, &written) != FR_OK || written != bytes) {
                 Finish(SAMPLE_FILE_IO);
                 return;

@@ -214,8 +214,18 @@ TEST_F(SampleFilePageTest, TrimAndGainModesSendCombinedRenderOperation) {
     Name();
     Press(2);
     Press(3);
-    EXPECT_EQ(page->getSoftkeys()[3].label, "Gain: On");
+    EXPECT_EQ(page->getSoftkeys()[3].label, "Level: Gain");
     Press(1);
     ASSERT_EQ(mutations.size(), 1u);
     EXPECT_EQ(mutations[0].op, SAMPLE_FILE_RENDER_TRIM_GAIN);
+}
+TEST_F(SampleFilePageTest, NormalizeModeUsesTwoPassRenderOperation) {
+    Name();
+    Press(2);
+    Press(3);
+    Press(3);
+    EXPECT_EQ(page->getSoftkeys()[3].label, "Level: Norm");
+    Press(1);
+    ASSERT_EQ(mutations.size(), 1u);
+    EXPECT_EQ(mutations[0].op, SAMPLE_FILE_RENDER_TRIM_NORMALIZE);
 }
