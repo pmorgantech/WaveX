@@ -23,6 +23,7 @@
 #include "ui/ui_sample_edit_page.h"
 #include "ui/ui_sample_manager_page.h"
 #include "ui/ui_sample_record_page.h"
+#include "ui/ui_scene_page.h"
 #include "ui/ui_settings_page.h"
 #include "ui/ui_song_page.h"
 #include "ui/ui_system_info_page.h"
@@ -121,6 +122,12 @@ class DisplaySettingsPage : public UISettingsPage {
 class RootMenuPage : public UIMenuPage {
    public:
     using UIMenuPage::UIMenuPage;
+    const char* contextLine() const override { return "Shift: Scenes"; }
+    std::array<Softkey, NUM_SOFTKEYS> getShiftedSoftkeys() override {
+        auto keys = getSoftkeys();
+        keys[1] = {"Scenes", [] { UINavigator::instance().push(createScenePage()); }};
+        return keys;
+    }
 
     std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override {
         std::array<Softkey, NUM_SOFTKEYS> keys{};

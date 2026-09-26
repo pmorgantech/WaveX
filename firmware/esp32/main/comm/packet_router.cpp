@@ -146,6 +146,14 @@ void PacketRouter::route_by_message_type(uint8_t msg_type,
                 inter_mcu_store_sample_playhead(message);
             break;
         }
+        case WaveX::Protocol::MSG_SCENE_STATUS: {
+            WaveX::Protocol::SceneStatusMessage message;
+            if (payload_len == sizeof(message) &&
+                CopyMessage(payload, payload_len, message, "SCENE_STATUS") &&
+                WaveX::Protocol::IsValidSceneStatus(message))
+                inter_mcu_store_scene_status(message);
+            break;
+        }
         case WaveX::Protocol::MSG_SEQ_SONG_STATUS: {
             WaveX::Protocol::SeqSongStatusMessage message;
             if (payload_len == sizeof(message) &&

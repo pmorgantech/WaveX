@@ -427,6 +427,10 @@ void inter_mcu_store_sample_file_status(const WaveX::Protocol::SampleFileStatusM
 bool inter_mcu_get_sample_file_status(WaveX::Protocol::SampleFileStatusMessage*);
 bool inter_mcu_get_project_status(WaveX::Protocol::ProjectStatusMessage*);
 
+esp_err_t inter_mcu_send_scene_op(const WaveX::Protocol::SceneOpMessage& request);
+void inter_mcu_store_scene_status(const WaveX::Protocol::SceneStatusMessage& status);
+bool inter_mcu_get_scene_status(WaveX::Protocol::SceneStatusMessage* out);
+
 esp_err_t inter_mcu_send_seq_song_op(const WaveX::Protocol::SeqSongOpMessage& request);
 void inter_mcu_store_seq_song_status(const WaveX::Protocol::SeqSongStatusMessage& status);
 bool inter_mcu_get_seq_song_status(WaveX::Protocol::SeqSongStatusMessage* out);

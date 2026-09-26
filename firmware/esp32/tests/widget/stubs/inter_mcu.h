@@ -13,6 +13,8 @@ bool inter_mcu_get_project_status(WaveX::Protocol::ProjectStatusMessage*);
 
 esp_err_t inter_mcu_send_seq_slot_op(const WaveX::Protocol::SeqSlotOpMessage&);
 bool inter_mcu_get_seq_slot_status(WaveX::Protocol::SeqSlotStatusMessage*);
+esp_err_t inter_mcu_send_scene_op(const WaveX::Protocol::SceneOpMessage& request);
+bool inter_mcu_get_scene_status(WaveX::Protocol::SceneStatusMessage* out);
 esp_err_t inter_mcu_send_seq_song_op(const WaveX::Protocol::SeqSongOpMessage& request);
 bool inter_mcu_get_seq_song_status(WaveX::Protocol::SeqSongStatusMessage* out);
 

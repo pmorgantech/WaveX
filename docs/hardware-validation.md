@@ -45,6 +45,7 @@ this document owns the runnable checks and their validation status.
 - [HV-033 — Instrument tags and filtering](#hv-033--instrument-tags-and-filtering)
 - [HV-037 — Project-wide MIDI Bank Select](#hv-037--project-wide-midi-bank-select)
 - [HV-039 — Trim-rendered sample](#hv-039--trim-rendered-sample)
+- [HV-040 — Scene storage and menu](#hv-040--scene-storage-and-menu)
 - [Recording a validation session](#recording-a-validation-session)
 - [Related](#related)
 
@@ -123,6 +124,7 @@ Use Passed or Failed after recording the corresponding evidence.
 | HV-036 | Instrument save with samples | Partial | Console-driven save/copy/reload HIL passes; card-move, failure recovery and loaded timing remain open |
 | HV-038 | Bank save with samples | Pending | Host protocol/SD tests and firmware builds; card move, failure recovery and loaded timing unrun |
 | HV-039 | Trim-rendered sample | Pending | Host PCM/sidecar tests and firmware builds; card, playback and loaded timing unrun |
+| HV-040 | Scene storage and menu | Pending | Host UI/router tests; panel, persistence and recovery unrun |
 
 ### Cross-cutting validation inventory
 
@@ -3655,3 +3657,33 @@ another Track playing, serial logs and callback/stream counters.
 
 Record date, image/card identities and evidence. Host and compile checks do
 not establish physical audio or power-loss recovery.
+
+
+## HV-040 — Scene storage and menu
+
+**Status:** Pending. Host UI and packet-routing tests cover correlation,
+confirmation, failures, timeouts and disconnects. No physical result recorded.
+**Links:** [Phase 5](roadmap.md#phase-5--performance-and-polish),
+[Scene ownership and UI](features/project-menu-and-voice-model.md#scenes-and-songs).
+**Setup:** Matched firmware images, both boards, panel/encoder and a known-good
+SD card. Record image identities and card details with the result.
+
+- [ ] From the root menu, hold Shift and open Scenes. Select all eight slots by
+  touch and encoder; verify names, hints and six softkeys fit at physical size.
+- [ ] Set distinct Track level/pan/mute values. Store a named Scene, change the
+  mix, then replace it using the second confirmation press. Switching slots
+  between presses must disarm replacement. Clear must also require confirmation.
+- [ ] Save a Project copy, load another Project, then reload the saved one after
+  reboot. Require all stored names and occupied/empty slots to match the saved
+  Project. Inspect the stored gain/pan/mute values using the Project decoder;
+  Recall is disabled and cannot yet establish audible snapshot correctness.
+- [ ] Start a conflicting Project operation or Song playback, then try Store.
+  Require a clear busy result and intact Scene definitions; retry explicitly.
+- [ ] Interrupt the link during Store/Clear, reconnect and inspect slots. Require
+  no replay, no stale success, no crash and recovery through fresh status.
+- [ ] Navigate away and back, including Project files/Load. Require a fresh Scene
+  snapshot, intact selected Track and no unintended mix or Instrument changes.
+
+**Blocker:** Quantized Recall and its listening/timing acceptance remain open
+software work. These checks do not close the Phase 2 gate or measured headroom.
+Record date, image identities and evidence before checking any item above.

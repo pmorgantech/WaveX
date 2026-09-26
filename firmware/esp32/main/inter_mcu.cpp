@@ -2007,6 +2007,37 @@ bool inter_mcu_get_seq_slot_page(WaveX::Protocol::SeqSlotPageMessage* out) {
 }
 
 namespace {
+portMUX_TYPE s_scene_lock = portMUX_INITIALIZER_UNLOCKED;
+WaveX::Protocol::SceneStatusMessage s_scene_status;
+bool s_scene_valid = false;
+}  // namespace
+esp_err_t inter_mcu_send_scene_op(const WaveX::Protocol::SceneOpMessage& request) {
+    if (!WaveX::Protocol::IsValidSceneOp(request))
+        return ESP_ERR_INVALID_ARG;
+    return send_link_message(WaveX::Protocol::MSG_SCENE_OP, &request, sizeof(request)) >= 0
+               ? ESP_OK
+               : ESP_FAIL;
+}
+void inter_mcu_store_scene_status(const WaveX::Protocol::SceneStatusMessage& status) {
+    if (!WaveX::Protocol::IsValidSceneStatus(status))
+        return;
+    taskENTER_CRITICAL(&s_scene_lock);
+    s_scene_status = status;
+    s_scene_valid = true;
+    taskEXIT_CRITICAL(&s_scene_lock);
+}
+bool inter_mcu_get_scene_status(WaveX::Protocol::SceneStatusMessage* out) {
+    if (!out)
+        return false;
+    taskENTER_CRITICAL(&s_scene_lock);
+    const bool valid = s_scene_valid;
+    if (valid)
+        *out = s_scene_status;
+    taskEXIT_CRITICAL(&s_scene_lock);
+    return valid;
+}
+
+namespace {
 portMUX_TYPE s_seq_song_lock = portMUX_INITIALIZER_UNLOCKED;
 WaveX::Protocol::SeqSongStatusMessage s_seq_song_status;
 bool s_seq_song_valid = false;

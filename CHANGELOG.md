@@ -13,6 +13,11 @@ versioning and release process.
 
 ### Added
 
+- Root menu Shift → Scenes now shows eight Project-owned mix snapshots, with
+  naming, confirmed replacement/clearing and a Project files shortcut. Fresh,
+  correlated backend status gates edits; disconnect and timeout never replay
+  mutations. Quantized Recall remains disabled. HV-040 owns hands-on acceptance.
+
 - Confirmed sample Save As results now offer Shift → Review copy. Load the
   result into the Pool, compare source/result audition, then open the existing
   pad or key assignment editor. Correlated load replies gate assignment;

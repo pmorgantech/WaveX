@@ -125,6 +125,8 @@ struct InterMcuCapture {
 
     int playhead_calls = 0;
     WaveX::Protocol::SamplePlayheadMessage playhead;
+    int scene_status_calls = 0;
+    WaveX::Protocol::SceneStatusMessage scene_status;
     int seq_song_status_calls = 0;
     WaveX::Protocol::SeqSongStatusMessage seq_song_status;
     int seq_slot_status_calls = 0;

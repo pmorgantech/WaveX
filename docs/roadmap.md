@@ -176,12 +176,11 @@ playback remains uninterrupted.
 
 ## Phase 5 — Performance and polish
 
-- **Scenes/macros:** connect the Scene request/status frontend, then implement
-  atomic recall for the eight Project-owned level/pan/mute slots. Daisy
-  GET/STORE/CLEAR already dispatch; RECALL reports not-ready until quantized
-  callback handoff exists.
-  Add menu controls and quantized manual recall. Resolve automation, stop/seek,
-  deletion, optional Song references and Pattern authority. Macros follow.
+- **Scenes/macros:** implement atomic, quantized recall for the eight
+  Project-owned level/pan/mute slots and enable Recall on the Scenes page.
+  Resolve automation, stop/seek, deletion, optional Song references and Pattern
+  authority. Macros follow. Physical Scene storage/menu acceptance is tracked
+  in [HV-040](hardware-validation.md#hv-040--scene-storage-and-menu).
 - Send effects and their macro controls; tuning/scales.
 - Remaining Device/Project settings ownership and persistence; USB sample import.
 - Measured CPU/memory headroom pass. Consider polyphase sample-rate conversion

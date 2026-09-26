@@ -7,8 +7,8 @@ recovery and the complete soak gate remain open. The Project file now has eight
 named Scene mix snapshots; the Daisy Project session can store its accepted
 Track mix into a slot and retain it through Save/Load. Scene GET/STORE/CLEAR
 requests now dispatch on Daisy with correlated status; Recall returns an
-explicit not-ready result until the bar-boundary handoff exists. Frontend
-receive and menu controls remain planned.
+explicit not-ready result until the bar-boundary handoff exists. The root menu now exposes
+Shift → Scenes for naming, Store and Clear, with fresh correlated status.
 Effects and drift retain their target/proposal status. Updated 2026-09-26.
 This document consolidates the terminology and menu discussion so the remaining
 work can be scheduled. It distinguishes current behavior, requested changes and
@@ -30,14 +30,14 @@ proposals; the [roadmap](../roadmap.md#next-steps-and-backlog) owns task order.
 
 | Entity | Owns or describes | Relationship |
 |---|---|---|
-| Project | The working session: Track setup, mixer, Patterns, Songs, settings and asset references; Scenes when implemented | Top-level save/load unit |
+| Project | The working session: Track setup, mixer, Patterns, Songs, settings, asset references and Scenes | Top-level save/load unit |
 | Track | Instrument assignment, MIDI routing, mix strip and allocation-policy overrides | 16 per Project; shared selection across pages |
 | Instrument | A reusable sound: two oscillators, their maps, filter, amp, envelopes, LFOs and modulation; saved allocation defaults | Loaded into a Track; saved as WXI; a Kit is a drum-mode Instrument |
 | Oscillator | One sound source and its source settings | Two per Instrument; sampled stereo can use one oscillator |
 | Sample / Zone | Sample is PCM plus metadata; Zone maps a Sample to key/velocity ranges | Zones reference Sample Pool entries; files persist asset references |
 | Pattern | Musical events and parameter locks addressing Tracks | Project codec supports 128 named slots; Pattern changes preserve Track assignments |
 | Song | An ordered arrangement of Pattern references and repeats | Project codec supports 16 Songs, each with up to 128 entries |
-| Scene | A named snapshot of the 16 Track gain, pan and mute settings | Project-owned; eight file slots, with Store/Recall pending |
+| Scene | A named snapshot of the 16 Track gain, pan and mute settings | Project-owned; eight file slots; Store/Clear implemented, Recall pending |
 | Bank | A numbered collection of saved Instruments | Storage and recall; loading makes a Track-owned editable copy |
 | Voice | One resolved note/layer instance with sample cursors, envelopes and modulation | Temporary engine allocation; a stereo voice uses two render channels |
 | Render channel | One mono lane of a voice's audio processing | Allocated from a configurable global budget; distinct from Tracks, MIDI channels and hardware outputs |
@@ -53,7 +53,7 @@ Project-wide MIDI Bank map and Scene slots. Device settings stay in ESP32 NVS: U
 mode, panel pot calibration and saved display brightness. Display brightness
 previews live, then Settings → Display → Save brightness commits it; leaving
 without saving restores the last saved level. NVS failures keep that last
-confirmed value and never erase calibration. Scene Store/Recall remains future
+confirmed value and never erase calibration. Scene Recall remains future
 work. Physical reboot and recovery checks remain open.
 
 ## Menu structure
@@ -91,7 +91,23 @@ The Project file has **eight named Scene slots**, each containing the
 bounded chunk per occupied slot; older Projects load with empty Scene slots.
 The Daisy-owned Project session is the storage authority. Its foreground
 Store operation snapshots the accepted 16-Track mix and Save/Load retains it;
-wire GET/STORE/CLEAR reach that owner, while UI and Recall remain planned.
+wire GET/STORE/CLEAR and the Scenes page reach that owner. Recall remains planned.
+The root menu's **Shift → Scenes** action opens eight selectable slots. Touch
+or turn the encoder to select; **Name** edits the next Store name. **Store mix**
+captures the accepted mix, with a second **Confirm replace** press for occupied
+slots. **Clear** also requires confirmation. Selection changes, stale status
+and changes to the selected stored name disarm confirmation. **Project files**
+opens the existing Save copy/Load workflow; Scene edits are only durable after
+Project Save. Recall is visibly disabled until its backend handoff exists.
+
+The frontend validates and copies status under a task lock; only its LVGL
+service timer updates widgets. Fresh request IDs, completion IDs and operation
+matching gate edits. Disconnect or a ten-second unconfirmed operation expires
+pending UI state without replaying mutations. Read-only polling resumes and
+the user must inspect the resulting slots before retrying. These are host-tested
+behaviors; [HV-040](../hardware-validation.md#hv-040--scene-storage-and-menu)
+retains panel, persistence and recovery acceptance.
+
 Future additions can include macro values,
 effect sends and selected modulation parameters after those systems exist.
 

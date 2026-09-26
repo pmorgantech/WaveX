@@ -187,6 +187,11 @@ void inter_mcu_store_sample_playhead(const WaveX::Protocol::SamplePlayheadMessag
     ++cap.playhead_calls;
     cap.playhead = status;
 }
+void inter_mcu_store_scene_status(const WaveX::Protocol::SceneStatusMessage& status) {
+    auto& cap = GetInterMcuCapture();
+    ++cap.scene_status_calls;
+    cap.scene_status = status;
+}
 void inter_mcu_store_seq_song_status(const WaveX::Protocol::SeqSongStatusMessage& status) {
     auto& cap = GetInterMcuCapture();
     ++cap.seq_song_status_calls;

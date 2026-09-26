@@ -87,7 +87,7 @@ class PacketRouterTest : public ::testing::Test {
     // strong-override handlers. Used to assert "nothing was dispatched".
     int TotalDispatches() const {
         const auto& cap = GetInterMcuCapture();
-        return cap.sample_load_reply_calls + cap.sample_file_status_calls +
+        return cap.sample_load_reply_calls + cap.sample_file_status_calls + cap.scene_status_calls +
                cap.seq_song_status_calls + cap.seq_slot_page_calls + cap.seq_slot_status_calls +
                cap.project_status_calls + g_handlers.sync_calls + g_handlers.error_calls +
                g_handlers.unknown_calls + cap.oscillator_calls + cap.instrument_map_calls +
@@ -1026,4 +1026,26 @@ TEST_F(PacketRouterTest, BankMapStatusRejectsTruncationAndInvalidNumbers) {
     router_->route_uart_message(MSG_BANK_MAP_STATUS, bytes, sizeof(status), 0, 1);
     EXPECT_EQ(GetInterMcuCapture().bank_map_status_calls, 1);
     EXPECT_EQ(GetInterMcuCapture().bank_map_status.number, 16383);
+}
+
+TEST_F(PacketRouterTest, SceneStatusRejectsWrongSizeInvalidSlotsAndUnterminatedNames) {
+    SceneStatusMessage status;
+    status.request_id = 9;
+    auto dispatch = [&](size_t size) {
+        router_->route_uart_message(
+            MSG_SCENE_STATUS, reinterpret_cast<uint8_t*>(&status), size, 0, 1);
+    };
+    dispatch(sizeof(status) - 1);
+    EXPECT_EQ(GetInterMcuCapture().scene_status_calls, 0);
+    status.active_scene = SCENE_CAPACITY;
+    dispatch(sizeof(status));
+    EXPECT_EQ(GetInterMcuCapture().scene_status_calls, 0);
+    status.active_scene = SCENE_NONE;
+    std::memset(status.names[7], 'x', SCENE_NAME_BYTES);
+    dispatch(sizeof(status));
+    EXPECT_EQ(GetInterMcuCapture().scene_status_calls, 0);
+    status.names[7][23] = 0;
+    dispatch(sizeof(status));
+    EXPECT_EQ(GetInterMcuCapture().scene_status_calls, 1);
+    EXPECT_EQ(GetInterMcuCapture().scene_status.request_id, 9u);
 }
