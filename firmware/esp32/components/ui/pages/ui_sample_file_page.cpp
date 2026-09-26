@@ -134,6 +134,22 @@ class SampleFilePage : public UIPage {
                        alive_ && status_.busy && status_.active_request_id == pending_ &&
                            !cancel_requested_,
                        "Waiting for active job status"};
+        else if (copy_)
+            keys[4] = {reverse_ ? "Reverse: On" : "Reverse: Off",
+                       [this] {
+                           if (!ready())
+                               return;
+                           reverse_ = !reverse_;
+                           std::snprintf(message_,
+                                         sizeof(message_),
+                                         "%s",
+                                         reverse_ ? "Reverse frames in the new WAV."
+                                                  : "Keep the original frame order.");
+                           render();
+                           UINavigator::instance().refreshSoftkeys();
+                       },
+                       ready(),
+                       "Waiting for file status"};
         if (copy_)
             keys[2] = {render_trim_ ? "Trim: On" : "Trim: Off",
                        [this] {
@@ -275,6 +291,8 @@ class SampleFilePage : public UIPage {
                                                         : SAMPLE_FILE_COPY;
         if (copy_ && render_fades_)
             request.reserved = SAMPLE_FILE_FLAG_PRINT_FADES;
+        if (copy_ && reverse_)
+            request.reserved |= SAMPLE_FILE_FLAG_REVERSE;
         if (copy_)
             std::snprintf(request.name, sizeof(request.name), "%s", field_text_);
         if (inter_mcu_send_sample_file_op(request) != ESP_OK) {
@@ -358,7 +376,7 @@ class SampleFilePage : public UIPage {
         }
     }
     uint16_t sample_id_;
-    bool copy_, render_trim_ = false, render_fades_ = false;
+    bool copy_, render_trim_ = false, render_fades_ = false, reverse_ = false;
     uint8_t level_mode_ = 0;
     bool alive_ = false, valid_ = false, keys_ready_ = false, cancel_ready_ = false;
     bool cancel_requested_ = false;

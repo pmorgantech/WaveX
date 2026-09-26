@@ -133,7 +133,8 @@ bool SampleFileJob::Begin(const SampleFileOpMessage& request,
     normalize_ = request.op == SAMPLE_FILE_RENDER_NORMALIZE ||
                  request.op == SAMPLE_FILE_RENDER_TRIM_NORMALIZE;
     render_fades_ = (request.reserved & SAMPLE_FILE_FLAG_PRINT_FADES) != 0;
-    render_ = render_trim_ || render_gain_ || normalize_ || render_fades_;
+    reverse_ = (request.reserved & SAMPLE_FILE_FLAG_REVERSE) != 0;
+    render_ = render_trim_ || render_gain_ || normalize_ || render_fades_ || reverse_;
     copy_ = request.op == SAMPLE_FILE_COPY || render_;
     if (copy_ && !Name(request.name)) {
         error_ = SAMPLE_FILE_BAD_NAME;
@@ -238,7 +239,7 @@ void SampleFileJob::Pump() {
             source_file_bytes_ = geometry.file_bytes;
             source_data_offset_ = geometry.data_offset;
             if (render_) {
-                const auto& source = snapshot_.sample;
+                const auto source = snapshot_.sample;
                 if (render_fades_ && source.loop_enabled && source.loop_crossfade_ms) {
                     Finish(SAMPLE_FILE_BAD_SAMPLE);
                     return;
@@ -285,6 +286,21 @@ void SampleFileJob::Pump() {
                         keep_loop ? output.loop_end - source_start_frame_ : output.total_frames;
                     if (!keep_loop)
                         output.loop_crossfade_ms = 0;
+                }
+                if (reverse_) {
+                    if (!render_trim_) {
+                        output.start_frame =
+                            source.total_frames -
+                            (source.end_frame ? source.end_frame : source.total_frames);
+                        output.end_frame = source.total_frames - source.start_frame;
+                    }
+                    if (!render_trim_ || output.loop_enabled) {
+                        output.loop_start = end - source.loop_end;
+                        output.loop_end = end - source.loop_start;
+                    }
+                    const uint16_t fade_in = output.fade_in_ms;
+                    output.fade_in_ms = output.fade_out_ms;
+                    output.fade_out_ms = fade_in;
                 }
                 if (render_gain_ || normalize_)
                     output.gain_db_x10 = 0;
@@ -448,8 +464,20 @@ void SampleFileJob::Pump() {
         }
         case Phase::Copy: {
             const uint32_t remaining = copy_target_ - copied_;
-            const UINT bytes = remaining < sizeof(block_) ? remaining : sizeof(block_);
+            const uint32_t frame_bytes =
+                snapshot_.sample.channels * snapshot_.sample.bits_per_sample / 8u;
+            const UINT block_bytes =
+                reverse_ ? sizeof(block_) / frame_bytes * frame_bytes : sizeof(block_);
+            const UINT bytes = remaining < block_bytes ? remaining : block_bytes;
             UINT read = 0, written = 0;
+            if (reverse_) {
+                const uint32_t offset = source_data_offset_ + source_start_frame_ * frame_bytes +
+                                        copy_target_ - copied_ - bytes;
+                if (f_lseek(&input_, offset) != FR_OK || f_tell(&input_) != offset) {
+                    Finish(SAMPLE_FILE_IO);
+                    return;
+                }
+            }
             if (f_read(&input_, block_, bytes, &read) != FR_OK || read != bytes) {
                 Finish(SAMPLE_FILE_IO);
                 return;
@@ -466,7 +494,9 @@ void SampleFileJob::Pump() {
             if (render_fades_ && fade_.Active()) {
                 const uint32_t channels = snapshot_.sample.channels;
                 const uint32_t frames = bytes / (channels * sizeof(int16_t));
-                const uint32_t first = source_start_frame_ + copied_ / (channels * sizeof(int16_t));
+                const uint32_t first =
+                    source_start_frame_ + (reverse_ ? copy_target_ - copied_ - bytes : copied_) /
+                                              (channels * sizeof(int16_t));
                 uint32_t run_start = frames;
                 for (uint32_t frame = 0; frame < frames; ++frame) {
                     const auto weight =
@@ -494,6 +524,13 @@ void SampleFileJob::Pump() {
                                  pcm,
                                  (frames - run_start) * channels);
                 }
+            }
+            if (reverse_) {
+                const uint32_t frames = bytes / frame_bytes;
+                for (uint32_t frame = 0; frame < frames / 2u; ++frame)
+                    for (uint32_t byte = 0; byte < frame_bytes; ++byte)
+                        std::swap(block_[frame * frame_bytes + byte],
+                                  block_[(frames - 1u - frame) * frame_bytes + byte]);
             }
             if (f_write(&output_, block_, bytes, &written) != FR_OK || written != bytes) {
                 Finish(SAMPLE_FILE_IO);

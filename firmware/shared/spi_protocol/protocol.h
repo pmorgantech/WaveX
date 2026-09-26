@@ -1130,6 +1130,7 @@ enum SampleFileOp : uint8_t {
     SAMPLE_FILE_CANCEL
 };
 constexpr uint8_t SAMPLE_FILE_FLAG_PRINT_FADES = 1u << 0;
+constexpr uint8_t SAMPLE_FILE_FLAG_REVERSE = 1u << 1;
 enum SampleFileError : uint8_t {
     SAMPLE_FILE_OK,
     SAMPLE_FILE_BUSY,
@@ -1183,9 +1184,8 @@ struct SampleFileStatusMessage {
 } __attribute__((packed));
 inline bool IsValidSampleFileOp(const SampleFileOpMessage& m) {
     return m.request_id && m.op <= SAMPLE_FILE_CANCEL &&
-           !(m.reserved & ~SAMPLE_FILE_FLAG_PRINT_FADES) &&
-           (!(m.reserved & SAMPLE_FILE_FLAG_PRINT_FADES) ||
-            (m.op >= SAMPLE_FILE_COPY && m.op < SAMPLE_FILE_CANCEL)) &&
+           !(m.reserved & ~(SAMPLE_FILE_FLAG_PRINT_FADES | SAMPLE_FILE_FLAG_REVERSE)) &&
+           (!m.reserved || (m.op >= SAMPLE_FILE_COPY && m.op < SAMPLE_FILE_CANCEL)) &&
            (m.op == SAMPLE_FILE_GET || m.sample_id) && std::memchr(m.name, 0, sizeof(m.name));
 }
 inline bool IsValidSampleFileStatus(const SampleFileStatusMessage& m) {

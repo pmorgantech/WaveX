@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Sample Edit Save As can reverse complete PCM16/24 frames in bounded offline
+  reads, with or without Trim. New sidecar region/loop markers are mirrored,
+  fade directions swap, and Reverse can combine with PCM16 Level/fade prints.
+  Physical audition and loaded-playback checks remain open in HV-039.
 - Sample Edit Save As can print saved region fades into a new PCM16 WAV,
   alone or with Trim and Level. The new sidecar clears printed fades; an
   active loop crossfade is refused pending its separate render path. Physical

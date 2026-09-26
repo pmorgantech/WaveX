@@ -1,7 +1,7 @@
 # Offline Sample Editing & DSP Mangling — Design
 
 **Status**: Standalone non-destructive persistence and the first Phase 4 render
-operations (trim, PCM16 gain, normalize and fade print to a new WAV) are implemented. The remaining destructive
+operations (trim, PCM16 gain, normalize, fade print and reverse to a new WAV) are implemented. The remaining destructive
 operations below remain target design in `roadmap.md`.
 **Core rule** (from `architecture.md` §1/§6): destructive sample editing and DSP mangling are **offline render jobs**. They never run in the audio callback, and playback must continue glitch-free while a render is in progress.
 
@@ -167,7 +167,7 @@ requires a resident Pool identity and the complete sample in RAM. File-backed
 editing is out of scope by user decision on 2026-09-21; it is not a Phase 1.5
 gate requirement.
 
-### Destructive edits (trim, level and fade print as-built; other operations target)
+### Destructive edits (trim, level, fades and reverse as-built; other operations target)
 
 Save As offers `Trim: Off/On` and a cycling `Level: Keep/Gain/Norm`, defaulting
 to Trim Off and Level Keep on each
@@ -189,7 +189,11 @@ loop bounds. `Fades: Print` applies the saved region fades to PCM16 in the
 same bounded render, alone or with Trim and either Level mode. It clears fade
 metadata on the copy so playback does not fade twice; samples outside the
 saved region remain byte-for-byte unchanged when Trim is Off. An active loop
-crossfade is refused because its playback fade rules differ. Both passes yield
+crossfade is refused because its playback fade rules differ. `Reverse: On`
+reorders complete mono/stereo PCM16 or PCM24 frames in bounded backward
+reads. It can combine with Trim, Level and fade printing. The new sidecar
+mirrors the region and loop bounds and swaps fade-in/out durations; if fades
+were printed, both durations are zero. The source is never rewritten. Both passes yield
 after each 4 KiB block. The source, Pool
 identity, current Track bindings and held voices are unchanged; load the new
 file through Browse. The existing correlated status reports progress and

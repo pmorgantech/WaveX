@@ -233,6 +233,91 @@ TEST_F(SampleFileJobTest, FadePrintRejectsActiveLoopCrossfadeBeforeOutput) {
     EXPECT_EQ(Complete(), SAMPLE_FILE_BAD_SAMPLE);
     EXPECT_EQ(MockFatFS::Instance().GetFile("/samples/Copy.wav"), nullptr);
 }
+TEST_F(SampleFileJobTest, ReverseTrimReordersFramesAndMirrorsLoopAndFades) {
+    auto& fs = MockFatFS::Instance();
+    auto* source = fs.MutableFile("/samples/source.wav");
+    ASSERT_NE(source, nullptr);
+    for (uint32_t frame = 0; frame < 5000; ++frame) {
+        const int16_t left = static_cast<int16_t>(frame);
+        const int16_t right = -left;
+        std::memcpy(source->data() + 44 + frame * 4, &left, 2);
+        std::memcpy(source->data() + 46 + frame * 4, &right, 2);
+    }
+    const auto original = *source;
+    geometry.sample.loop_enabled = 1;
+    geometry.sample.fade_in_ms = 10;
+    geometry.sample.fade_out_ms = 20;
+    Begin(SAMPLE_FILE_RENDER_TRIM, 1, SAMPLE_FILE_FLAG_REVERSE);
+    ASSERT_EQ(Complete(), SAMPLE_FILE_OK);
+    const auto* rendered = fs.GetFile("/samples/Copy.wav");
+    ASSERT_NE(rendered, nullptr);
+    ASSERT_EQ(rendered->size(), 44u + 4450u * 4u);
+    for (uint32_t frame: {0u, 1023u, 1024u, 4449u}) {
+        const uint32_t original_frame = 4499u - frame;
+        EXPECT_EQ(
+            std::memcmp(
+                rendered->data() + 44 + frame * 4, original.data() + 44 + original_frame * 4, 4),
+            0);
+    }
+    SampleFile::Document output;
+    ASSERT_TRUE(Storage::ProbeSampleFile("/samples/Copy.wav", output));
+    auto restored = output.sample;
+    ASSERT_EQ(Storage::ReadSampleSidecar("/samples/Copy.wav", output, restored),
+              Storage::SampleSidecarResult::Loaded);
+    EXPECT_EQ(restored.loop_start, 500u);
+    EXPECT_EQ(restored.loop_end, 4430u);
+    EXPECT_EQ(restored.fade_in_ms, 20u);
+    EXPECT_EQ(restored.fade_out_ms, 10u);
+    EXPECT_EQ(*fs.GetFile("/samples/source.wav"), original);
+}
+TEST_F(SampleFileJobTest, ReversePreservesStereoPcm24FrameGroupingAcrossBlocks) {
+    auto& fs = MockFatFS::Instance();
+    std::vector<uint8_t> wave(44 + 1000 * 6);
+    std::memcpy(wave.data(), "RIFF", 4);
+    Wxcf::detail::WriteU32LE(wave.data() + 4, static_cast<uint32_t>(wave.size() - 8));
+    std::memcpy(wave.data() + 8, "WAVEfmt ", 8);
+    Wxcf::detail::WriteU32LE(wave.data() + 16, 16);
+    Wxcf::detail::WriteU16LE(wave.data() + 20, 1);
+    Wxcf::detail::WriteU16LE(wave.data() + 22, 2);
+    Wxcf::detail::WriteU32LE(wave.data() + 24, 48000);
+    Wxcf::detail::WriteU32LE(wave.data() + 28, 288000);
+    Wxcf::detail::WriteU16LE(wave.data() + 32, 6);
+    Wxcf::detail::WriteU16LE(wave.data() + 34, 24);
+    std::memcpy(wave.data() + 36, "data", 4);
+    Wxcf::detail::WriteU32LE(wave.data() + 40, 6000);
+    for (uint32_t frame = 0; frame < 1000; ++frame)
+        for (uint32_t byte = 0; byte < 6; ++byte)
+            wave[44 + frame * 6 + byte] = static_cast<uint8_t>((frame + byte * 37u) & 255u);
+    fs.AddFile("/samples/source.wav", wave);
+    ASSERT_TRUE(Storage::ProbeSampleFile("/samples/source.wav", geometry));
+    geometry.sample.sample_id = 1234;
+    Begin(SAMPLE_FILE_COPY, 1, SAMPLE_FILE_FLAG_REVERSE);
+    ASSERT_EQ(Complete(), SAMPLE_FILE_OK);
+    const auto* rendered = fs.GetFile("/samples/Copy.wav");
+    ASSERT_NE(rendered, nullptr);
+    for (uint32_t frame: {0u, 317u, 682u, 999u})
+        EXPECT_EQ(std::memcmp(
+                      rendered->data() + 44 + frame * 6, wave.data() + 44 + (999u - frame) * 6, 6),
+                  0);
+}
+TEST_F(SampleFileJobTest, ReverseFullFileMirrorsUntrimmedRegionAndLoop) {
+    geometry.sample.loop_enabled = 1;
+    geometry.sample.fade_in_ms = 2;
+    geometry.sample.fade_out_ms = 3;
+    Begin(SAMPLE_FILE_COPY, 1, SAMPLE_FILE_FLAG_REVERSE);
+    ASSERT_EQ(Complete(), SAMPLE_FILE_OK);
+    SampleFile::Document output;
+    ASSERT_TRUE(Storage::ProbeSampleFile("/samples/Copy.wav", output));
+    auto restored = output.sample;
+    ASSERT_EQ(Storage::ReadSampleSidecar("/samples/Copy.wav", output, restored),
+              Storage::SampleSidecarResult::Loaded);
+    EXPECT_EQ(restored.start_frame, 500u);
+    EXPECT_EQ(restored.end_frame, 4950u);
+    EXPECT_EQ(restored.loop_start, 1000u);
+    EXPECT_EQ(restored.loop_end, 4930u);
+    EXPECT_EQ(restored.fade_in_ms, 3u);
+    EXPECT_EQ(restored.fade_out_ms, 2u);
+}
 TEST_F(SampleFileJobTest, WriteCloseRenameAndSpaceFailuresPreserveOldSave) {
     Begin();
     ASSERT_EQ(Complete(), SAMPLE_FILE_OK);
