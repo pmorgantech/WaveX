@@ -13,6 +13,9 @@ versioning and release process.
 
 ### Added
 
+- The Daisy Project session can capture accepted Track gain, pan and mute into
+  a named Scene slot. Save/Load retains the snapshot and Project New clears it;
+  wire, Recall and menu controls remain to be implemented.
 - Sample Edit Save As can reverse complete PCM16/24 frames in bounded offline
   reads, with or without Trim. New sidecar region/loop markers are mirrored,
   fade directions swap, and Reverse can combine with PCM16 Level/fade prints.

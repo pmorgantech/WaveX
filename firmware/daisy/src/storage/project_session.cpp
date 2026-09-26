@@ -235,6 +235,24 @@ bool ProjectSession::RequestPattern(const SeqSlotOpMessage& request, bool extern
 bool ProjectSession::RequestSong(const SeqSongOpMessage& request, bool external_busy) {
     return songs_.Request(request, current_, external_busy || status_.busy || patterns_.Busy());
 }
+bool ProjectSession::StoreScene(uint8_t slot, const char* name) {
+    if (slot >= Sequencer::kMaxScenes || !name || !PatternFile::ValidName(name) || Busy() ||
+        bank_.Busy() || exchange_.state() != Exchange::State::Idle)
+        return false;
+    if (!current_) {
+        void* bytes = nullptr;
+        if (!Allocate(sizeof(Project), current_mem_, &bytes))
+            return false;
+        current_ = new (bytes) Project();
+    }
+    auto& scene = current_->scenes[slot];
+    scene.used = true;
+    Protocol::detail::CopyWireString(scene.name, sizeof(scene.name), name);
+    const auto& mix = mixer_.Pending();
+    for (uint8_t track = 0; track < Sequencer::kMaxTracks; ++track)
+        scene.tracks[track] = mix.tracks[track];
+    return true;
+}
 void ProjectSession::Pump() {
     if (songs_.Busy()) {
         if (!current_ && exchange_.state() == Exchange::State::Captured) {

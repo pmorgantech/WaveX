@@ -1842,6 +1842,53 @@ TEST_F(SfzLoaderTest, ProjectPatternSlotsPreserveEditsAndSurviveProjectRecall) {
     EXPECT_STREQ(WaveX::PatternStore::CurrentName(), "Bridge");
     EXPECT_FALSE(transport.IsPlaying());
 }
+TEST_F(SfzLoaderTest, SceneStoreSurvivesProjectSaveLoadAndRejectsBusyMutation) {
+    WaveX::Sequencer::PatternExchange exchange;
+    WaveX::Sequencer::SequencerTransport transport;
+    transport.Init(48000, 48);
+    MixerControlHandoff mixer;
+    mixer.Init();
+    WaveX::Storage::BankSession bank(memory_, pool_, io_.data(), io_.size(), {nullptr, nullptr});
+    WaveX::Storage::ProjectSession session(memory_,
+                                           pool_,
+                                           bank,
+                                           exchange,
+                                           mixer,
+                                           io_.data(),
+                                           io_.size(),
+                                           {StopProjectTestVoices, PublishProjectTest});
+    MixOpMessage gain;
+    gain.op = MIX_OP_SET_GAIN;
+    gain.track = 0;
+    gain.value = WaveX::Mix::GainDbToWire(-6.0f);
+    mixer.Update(gain);
+    MixOpMessage mute;
+    mute.op = MIX_OP_SET_MUTE;
+    mute.track = 15;
+    mute.value = 1;
+    mixer.Update(mute);
+    ASSERT_TRUE(session.StoreScene(7, "Outro"));
+    ASSERT_NE(session.Current(), nullptr);
+    EXPECT_STREQ(session.Current()->scenes[7].name, "Outro");
+    EXPECT_FLOAT_EQ(session.Current()->scenes[7].tracks[0].gain, mixer.Pending().tracks[0].gain);
+    EXPECT_TRUE(session.Current()->scenes[7].tracks[15].mute);
+    EXPECT_FALSE(session.StoreScene(8, "Too high"));
+    EXPECT_FALSE(session.StoreScene(0, " bad"));
+    ASSERT_TRUE(session.Request(ProjectRequest(5400, PROJECT_SAVE_COPY, "Scenes")));
+    EXPECT_FALSE(session.StoreScene(7, "Changed while saving"));
+    RunProject(session, exchange, transport);
+    ASSERT_EQ(session.Status().error, PROJECT_OK);
+    ASSERT_TRUE(session.Request(ProjectRequest(5401, PROJECT_NEW)));
+    RunProject(session, exchange, transport);
+    ASSERT_EQ(session.Status().error, PROJECT_OK);
+    EXPECT_FALSE(session.Current()->scenes[7].used);
+    ASSERT_TRUE(session.Request(ProjectRequest(5402, PROJECT_LOAD, "Scenes")));
+    RunProject(session, exchange, transport);
+    ASSERT_EQ(session.Status().error, PROJECT_OK);
+    EXPECT_STREQ(session.Current()->scenes[7].name, "Outro");
+    EXPECT_FLOAT_EQ(session.Current()->scenes[7].tracks[0].gain, mixer.Pending().tracks[0].gain);
+    EXPECT_TRUE(session.Current()->scenes[7].tracks[15].mute);
+}
 TEST_F(SfzLoaderTest, ProjectPatternSlotsRejectConflictsAndPlayingWithoutMutation) {
     WaveX::Sequencer::PatternExchange exchange;
     WaveX::Sequencer::SequencerTransport transport;

@@ -31,6 +31,10 @@ class ProjectSession {
     bool Request(const Protocol::ProjectOpMessage&, bool external_busy = false);
     bool RequestPattern(const Protocol::SeqSlotOpMessage&, bool external_busy = false);
     bool RequestSong(const Protocol::SeqSongOpMessage&, bool external_busy = false);
+    // Main-loop only. Scene definitions live in the retained Project and are
+    // copied into the save candidate; Song playback loans that Project to the
+    // callback, so it cannot be mutated until the loan ends.
+    bool StoreScene(uint8_t slot, const char* name);
     ProjectSongs& Songs() { return songs_; }
     ProjectPatterns& Patterns() { return patterns_; }
     void Pump();
