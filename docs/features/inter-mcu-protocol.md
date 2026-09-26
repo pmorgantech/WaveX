@@ -776,6 +776,10 @@ depth is refused before creating output files.
 chosen PCM16 range before writing a full-scale-peak render. Both passes report
 progress through the same correlated status; they create no output before the
 scan completes. Saved gain metadata is reset in the output.
+The request's former reserved byte now admits only
+`SAMPLE_FILE_FLAG_PRINT_FADES` for COPY/RENDER. It applies saved region fades
+to a PCM16 render and clears fade metadata on the new sidecar; active loop
+crossfade is refused. The packed request size and wire version are unchanged.
 `SAMPLE_FILE_CANCEL` carries the active operation's request ID and sample ID
 in the unchanged request layout. Only that active pair may stop a job; the
 terminal status retains the original operation and request ID with

@@ -424,6 +424,7 @@ endif()
 # plus the sine kernel's 513-entry table, with the target toolchain.
 add_library(wavex_lfo_math OBJECT
     libs/libDaisy/Drivers/CMSIS-DSP/Source/BasicMathFunctions/arm_scale_q15.c
+    libs/libDaisy/Drivers/CMSIS-DSP/Source/BasicMathFunctions/arm_mult_q15.c
     libs/libDaisy/Drivers/CMSIS-DSP/Source/StatisticsFunctions/arm_absmax_no_idx_q15.c
     libs/libDaisy/Drivers/CMSIS-DSP/Source/SupportFunctions/arm_float_to_q15.c
     libs/libDaisy/Drivers/CMSIS-DSP/Source/FastMathFunctions/arm_sin_f32.c

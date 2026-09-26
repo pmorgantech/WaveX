@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Sample Edit Save As can print saved region fades into a new PCM16 WAV,
+  alone or with Trim and Level. The new sidecar clears printed fades; an
+  active loop crossfade is refused pending its separate render path. Physical
+  audition, card recovery and loaded-playback checks remain open in HV-039.
 - Project files can now carry eight named Scene snapshots of all 16 Tracks'
   gain, pan and mute settings. The optional bounded records round-trip without
   changing older Project loads; Scene Store/Recall and menu controls follow.

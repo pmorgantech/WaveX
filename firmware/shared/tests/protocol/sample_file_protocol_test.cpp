@@ -52,7 +52,20 @@ TEST(SampleFileProtocol, RejectsMalformedRequestsAndStatus) {
     r.sample_id = 1234;
     EXPECT_TRUE(IsValidSampleFileOp(r));
     r.reserved = 1;
+    EXPECT_FALSE(IsValidSampleFileOp(r));  // SAVE cannot print fades
+    r.op = SAMPLE_FILE_COPY;
+    EXPECT_TRUE(IsValidSampleFileOp(r));
+    r.reserved = 2;
     EXPECT_FALSE(IsValidSampleFileOp(r));
+    r.reserved = SAMPLE_FILE_FLAG_PRINT_FADES;
+    std::array<uint8_t, 512> packet{};
+    ASSERT_GT(ProtocolHandler::CreatePacket(
+                  packet.data(), packet.size(), MSG_SAMPLE_FILE_OP, &r, sizeof(r)),
+              0u);
+    SampleFileOpMessage faded;
+    ASSERT_TRUE(
+        ProtocolHandler::ParseMessage(packet.data(), MSG_SAMPLE_FILE_OP, &faded, sizeof(faded)));
+    EXPECT_EQ(faded.reserved, SAMPLE_FILE_FLAG_PRINT_FADES);
     r.reserved = 0;
     std::memset(r.name, 'a', sizeof(r.name));
     EXPECT_FALSE(IsValidSampleFileOp(r));

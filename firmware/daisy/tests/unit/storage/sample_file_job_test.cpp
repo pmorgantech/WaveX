@@ -41,11 +41,12 @@ class SampleFileJobTest : public ::testing::Test {
         geometry.sample.gain_db_x10 = -75;
     }
     void TearDown() override { job.Cancel(); }
-    void Begin(uint8_t op = SAMPLE_FILE_SAVE, uint32_t id = 1) {
+    void Begin(uint8_t op = SAMPLE_FILE_SAVE, uint32_t id = 1, uint8_t flags = 0) {
         SampleFileOpMessage request;
         request.request_id = id;
         request.op = op;
         request.sample_id = 1234;
+        request.reserved = flags;
         std::strcpy(request.name, "Copy");
         ASSERT_TRUE(job.Begin(request, "/samples/source.wav", geometry.sample));
     }
@@ -187,6 +188,50 @@ TEST_F(SampleFileJobTest, NormalizeScansBeforePublishingAndWritesFullScalePcm) {
     EXPECT_EQ(restored.gain_db_x10, 0);
     EXPECT_EQ(restored.start_frame, 50u);
     EXPECT_EQ(*fs.GetFile("/samples/source.wav"), original);
+}
+TEST_F(SampleFileJobTest, FadePrintUsesSavedRegionAndClearsOnlyPrintedFadeMetadata) {
+    auto& fs = MockFatFS::Instance();
+    auto* source = fs.MutableFile("/samples/source.wav");
+    ASSERT_NE(source, nullptr);
+    for (size_t i = 44; i < source->size(); i += 2) {
+        const int16_t value = 10000;
+        std::memcpy(source->data() + i, &value, 2);
+    }
+    const auto original = *source;
+    geometry.sample.fade_in_ms = 1;
+    geometry.sample.fade_out_ms = 1;
+    Begin(SAMPLE_FILE_COPY, 1, SAMPLE_FILE_FLAG_PRINT_FADES);
+    ASSERT_EQ(Complete(), SAMPLE_FILE_OK);
+    const auto* rendered = fs.GetFile("/samples/Copy.wav");
+    ASSERT_NE(rendered, nullptr);
+    auto sample_at = [&](uint32_t frame) {
+        int16_t value = 0;
+        std::memcpy(&value, rendered->data() + 44 + frame * 4, 2);
+        return value;
+    };
+    EXPECT_EQ(sample_at(49), 10000);
+    EXPECT_EQ(sample_at(50), 0);
+    EXPECT_GT(sample_at(51), 0);
+    EXPECT_NEAR(sample_at(100), 10000, 2);
+    EXPECT_EQ(sample_at(4499), 0);
+    EXPECT_EQ(sample_at(4500), 10000);
+    EXPECT_EQ(*fs.GetFile("/samples/source.wav"), original);
+    SampleFile::Document output;
+    ASSERT_TRUE(Storage::ProbeSampleFile("/samples/Copy.wav", output));
+    auto restored = output.sample;
+    ASSERT_EQ(Storage::ReadSampleSidecar("/samples/Copy.wav", output, restored),
+              Storage::SampleSidecarResult::Loaded);
+    EXPECT_EQ(restored.fade_in_ms, 0);
+    EXPECT_EQ(restored.fade_out_ms, 0);
+    EXPECT_EQ(restored.gain_db_x10, -75);
+    EXPECT_EQ(restored.start_frame, 50u);
+}
+TEST_F(SampleFileJobTest, FadePrintRejectsActiveLoopCrossfadeBeforeOutput) {
+    geometry.sample.loop_enabled = 1;
+    geometry.sample.loop_crossfade_ms = 5;
+    Begin(SAMPLE_FILE_COPY, 1, SAMPLE_FILE_FLAG_PRINT_FADES);
+    EXPECT_EQ(Complete(), SAMPLE_FILE_BAD_SAMPLE);
+    EXPECT_EQ(MockFatFS::Instance().GetFile("/samples/Copy.wav"), nullptr);
 }
 TEST_F(SampleFileJobTest, WriteCloseRenameAndSpaceFailuresPreserveOldSave) {
     Begin();

@@ -3590,7 +3590,7 @@ result. Keep HV-034 and HV-016 open until their separate full gates pass.
 
 ## HV-039 — Trim-rendered sample
 
-**Status:** Pending. **Design:** [offline sample editing](features/offline-sample-editing.md#destructive-edits-trim-as-built-other-operations-target),
+**Status:** Pending. **Design:** [offline sample editing](features/offline-sample-editing.md#destructive-edits-trim-level-and-fade-print-as-built-other-operations-target),
 [Phase 4](roadmap.md#phase-4--offline-editing-and-mangling).
 **Setup:** matched ESP32/Daisy images, disposable card with mono/stereo PCM16
 and PCM24 WAVs, a resident sample with edited START/END and an enabled loop,
@@ -3612,6 +3612,11 @@ another Track playing, serial logs and callback/stream counters.
   with Trim On and verify only the selected range determines the peak. During
   the two passes, progress must advance and no file may publish before both
   the render and sidecar are closed. Level resets to Keep on a fresh entry.
+- [ ] Toggle Fades: Print with saved fade-in/out on PCM16, alone and with
+  Trim/Level. Inspect the printed endpoints and unchanged outside-region
+  samples, audition the new WAV, and confirm the sidecar fades are zero so
+  playback does not apply them twice. Active loop crossfade must refuse the
+  print before creating an output. Fades defaults to Keep on a fresh entry.
 - [ ] Save during playback, sequencing and streaming. Measure foreground
   pump time, callback DWT peak, stream low-water/underruns and UI progress.
   Require no audible interruption, stalled control or lost terminal status.

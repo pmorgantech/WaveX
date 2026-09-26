@@ -26,7 +26,8 @@ const char* errorText(uint8_t error) {
         case SAMPLE_FILE_BUSY:
             return "Storage is busy. Wait for the current operation.";
         case SAMPLE_FILE_BAD_SAMPLE:
-            return "Sample unavailable or unsupported. Level render requires PCM16.";
+            return "Sample unavailable or unsupported. Level/fade print needs PCM16; fade print "
+                   "needs crossfade off.";
         case SAMPLE_FILE_BAD_NAME:
             return "Use letters, numbers, spaces, hyphens or underscores; no outer spaces.";
         case SAMPLE_FILE_EXISTS:
@@ -169,6 +170,23 @@ class SampleFilePage : public UIPage {
                        },
                        ready(),
                        "Waiting for file status"};
+        if (copy_)
+            keys[5] = {render_fades_ ? "Fades: Print" : "Fades: Keep",
+                       [this] {
+                           if (!ready())
+                               return;
+                           render_fades_ = !render_fades_;
+                           std::snprintf(message_,
+                                         sizeof(message_),
+                                         "%s",
+                                         render_fades_
+                                             ? "Print saved fades into PCM16; clear fade metadata."
+                                             : "Keep fades as non-destructive metadata.");
+                           render();
+                           UINavigator::instance().refreshSoftkeys();
+                       },
+                       ready(),
+                       "Waiting for file status"};
         return keys;
     }
     std::array<Softkey, NUM_SOFTKEYS> getShiftedSoftkeys() override { return getSoftkeys(); }
@@ -255,6 +273,8 @@ class SampleFilePage : public UIPage {
                      : level_mode_ == 2                 ? SAMPLE_FILE_RENDER_NORMALIZE
                      : level_mode_ == 1                 ? SAMPLE_FILE_RENDER_GAIN
                                                         : SAMPLE_FILE_COPY;
+        if (copy_ && render_fades_)
+            request.reserved = SAMPLE_FILE_FLAG_PRINT_FADES;
         if (copy_)
             std::snprintf(request.name, sizeof(request.name), "%s", field_text_);
         if (inter_mcu_send_sample_file_op(request) != ESP_OK) {
@@ -338,7 +358,7 @@ class SampleFilePage : public UIPage {
         }
     }
     uint16_t sample_id_;
-    bool copy_, render_trim_ = false;
+    bool copy_, render_trim_ = false, render_fades_ = false;
     uint8_t level_mode_ = 0;
     bool alive_ = false, valid_ = false, keys_ready_ = false, cancel_ready_ = false;
     bool cancel_requested_ = false;

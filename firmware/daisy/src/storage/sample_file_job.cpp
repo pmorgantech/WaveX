@@ -1,5 +1,6 @@
 #include "sample_file_job.hpp"
 
+#include "dsp/basic_math_functions.h"
 #include "dsp/statistics_functions.h"
 
 #include "audio/sample_gain.hpp"
@@ -8,6 +9,7 @@
 #include "card_space.hpp"
 #include "fatfs_wav_reader.hpp"
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 
@@ -130,7 +132,8 @@ bool SampleFileJob::Begin(const SampleFileOpMessage& request,
         request.op == SAMPLE_FILE_RENDER_GAIN || request.op == SAMPLE_FILE_RENDER_TRIM_GAIN;
     normalize_ = request.op == SAMPLE_FILE_RENDER_NORMALIZE ||
                  request.op == SAMPLE_FILE_RENDER_TRIM_NORMALIZE;
-    render_ = render_trim_ || render_gain_ || normalize_;
+    render_fades_ = (request.reserved & SAMPLE_FILE_FLAG_PRINT_FADES) != 0;
+    render_ = render_trim_ || render_gain_ || normalize_ || render_fades_;
     copy_ = request.op == SAMPLE_FILE_COPY || render_;
     if (copy_ && !Name(request.name)) {
         error_ = SAMPLE_FILE_BAD_NAME;
@@ -162,6 +165,7 @@ bool SampleFileJob::Begin(const SampleFileOpMessage& request,
     normalize_peak_ = 0;
     normalize_scale_ = 32767;
     normalize_shift_ = 0;
+    fade_ = {};
     copy_target_ = source_file_bytes_ = source_data_offset_ = source_start_frame_ = 0;
     error_ = SAMPLE_FILE_OK;
     phase_ = Phase::Probe;
@@ -235,13 +239,26 @@ void SampleFileJob::Pump() {
             source_data_offset_ = geometry.data_offset;
             if (render_) {
                 const auto& source = snapshot_.sample;
-                if ((render_gain_ || normalize_) && source.bits_per_sample != 16) {
+                if (render_fades_ && source.loop_enabled && source.loop_crossfade_ms) {
+                    Finish(SAMPLE_FILE_BAD_SAMPLE);
+                    return;
+                }
+                if ((render_gain_ || normalize_ || render_fades_) && source.bits_per_sample != 16) {
                     Finish(SAMPLE_FILE_BAD_SAMPLE);
                     return;
                 }
                 const uint32_t end =
                     render_trim_ ? (source.end_frame ? source.end_frame : source.total_frames)
                                  : source.total_frames;
+                if (render_fades_) {
+                    const uint32_t fade_end =
+                        source.end_frame ? source.end_frame : source.total_frames;
+                    fade_ = AudioEngine::RegionFade::Prepare(
+                        source.start_frame,
+                        fade_end,
+                        AudioEngine::FadeFrames(source.fade_in_ms, source.sample_rate),
+                        AudioEngine::FadeFrames(source.fade_out_ms, source.sample_rate));
+                }
                 const uint64_t frame_bytes =
                     uint64_t(source.channels) * source.bits_per_sample / 8u;
                 source_start_frame_ = render_trim_ ? source.start_frame : 0;
@@ -271,6 +288,8 @@ void SampleFileJob::Pump() {
                 }
                 if (render_gain_ || normalize_)
                     output.gain_db_x10 = 0;
+                if (render_fades_)
+                    output.fade_in_ms = output.fade_out_ms = 0;
                 snapshot_.data_offset = 44;
                 snapshot_.file_bytes = 44 + copy_target_;
             } else if (copy_)
@@ -444,6 +463,38 @@ void SampleFileJob::Pump() {
                               normalize_shift_,
                               reinterpret_cast<q15_t*>(block_),
                               bytes / 2u);
+            if (render_fades_ && fade_.Active()) {
+                const uint32_t channels = snapshot_.sample.channels;
+                const uint32_t frames = bytes / (channels * sizeof(int16_t));
+                const uint32_t first = source_start_frame_ + copied_ / (channels * sizeof(int16_t));
+                uint32_t run_start = frames;
+                for (uint32_t frame = 0; frame < frames; ++frame) {
+                    const auto weight =
+                        static_cast<q15_t>(std::lround(fade_.Gain(first + frame) * 32767.0f));
+                    if (weight == 32767) {
+                        if (run_start != frames) {
+                            auto* pcm = reinterpret_cast<q15_t*>(block_) + run_start * channels;
+                            arm_mult_q15(pcm,
+                                         fade_weights_ + run_start * channels,
+                                         pcm,
+                                         (frame - run_start) * channels);
+                            run_start = frames;
+                        }
+                    } else {
+                        if (run_start == frames)
+                            run_start = frame;
+                        for (uint32_t channel = 0; channel < channels; ++channel)
+                            fade_weights_[frame * channels + channel] = weight;
+                    }
+                }
+                if (run_start != frames) {
+                    auto* pcm = reinterpret_cast<q15_t*>(block_) + run_start * channels;
+                    arm_mult_q15(pcm,
+                                 fade_weights_ + run_start * channels,
+                                 pcm,
+                                 (frames - run_start) * channels);
+                }
+            }
             if (f_write(&output_, block_, bytes, &written) != FR_OK || written != bytes) {
                 Finish(SAMPLE_FILE_IO);
                 return;
