@@ -124,7 +124,7 @@ Use Passed or Failed after recording the corresponding evidence.
 | HV-036 | Instrument save with samples | Partial | Console-driven save/copy/reload HIL passes; card-move, failure recovery and loaded timing remain open |
 | HV-038 | Bank save with samples | Pending | Host protocol/SD tests and firmware builds; card move, failure recovery and loaded timing unrun |
 | HV-039 | Trim-rendered sample | Pending | Host PCM/sidecar tests and firmware builds; card, playback and loaded timing unrun |
-| HV-040 | Scene storage and menu | Pending | Host UI/router tests; panel, persistence and recovery unrun |
+| HV-040 | Scene storage and menu | Partial | Recall/cancel HIL and short four-stereo DWT pass; listening, physical controls, persistence and full-load gates open |
 
 ### Cross-cutting validation inventory
 
@@ -3661,8 +3661,10 @@ not establish physical audio or power-loss recovery.
 
 ## HV-040 — Scene storage and menu
 
-**Status:** Pending. Host UI and packet-routing tests cover correlation,
-confirmation, failures, timeouts and disconnects. No physical result recorded.
+**Status:** Partial. Host UI/protocol/Project/mixer tests cover correlation,
+quantization, tempo changes, ramps, busy conflicts and Stop/seek cancellation.
+Selected two-board HIL and short DWT screens passed on 2026-09-26; physical
+listening, controls, reboot recovery and full-load acceptance remain open.
 **Links:** [Phase 5](roadmap.md#phase-5--performance-and-polish),
 [Scene ownership and UI](features/project-menu-and-voice-model.md#scenes-and-songs).
 **Setup:** Matched firmware images, both boards, panel/encoder and a known-good
@@ -3675,8 +3677,8 @@ SD card. Record image identities and card details with the result.
   between presses must disarm replacement. Clear must also require confirmation.
 - [ ] Save a Project copy, load another Project, then reload the saved one after
   reboot. Require all stored names and occupied/empty slots to match the saved
-  Project. Inspect the stored gain/pan/mute values using the Project decoder;
-  Recall is disabled and cannot yet establish audible snapshot correctness.
+  Project. Recall each saved slot and verify level/pan/mute against its saved
+  values, including audible results after reboot.
 - [ ] Start a conflicting Project operation or Song playback, then try Store.
   Require a clear busy result and intact Scene definitions; retry explicitly.
 - [ ] Interrupt the link during Store/Clear, reconnect and inspect slots. Require
@@ -3684,6 +3686,32 @@ SD card. Record image identities and card details with the result.
 - [ ] Navigate away and back, including Project files/Load. Require a fresh Scene
   snapshot, intact selected Track and no unintended mix or Instrument changes.
 
-**Blocker:** Quantized Recall and its listening/timing acceptance remain open
-software work. These checks do not close the Phase 2 gate or measured headroom.
+- [ ] Recall during internal and external-clock playback at several tempos.
+  Require no early change, one coherent update within a block of the next
+  four-beat bar, and no audible click from the 5 ms gain/pan slew. Stop/seek
+  must cancel a queued recall; later mix edits must leave stored slots intact.
+  Confirm master/solo preservation and continued note/expression delivery.
+- [ ] Repeat recalls during the full voice/modulation/streaming workload, with
+  before/after DWT, underrun and UART-delivery evidence. Require the complete
+  callback headroom gate; the short screen below is not full-load acceptance.
+
+**2026-09-26 selected HIL result:** `tests/hil/test_scenes.py` passed (16.25 s):
+UI Store → live edit → stopped Recall restored level/pan/mute readback;
+30-BPM queued Recall cancelled through Stop; 120-BPM queued Recall completed.
+A separate screen completed 40 acknowledged stopped recalls alternating two
+16-Track gain/pan/mute snapshots with four held resident stereo voices and
+zero reported audio underruns. Test cleanup left an empty Project.
+
+Matched `-O2` QSPI, profiling ON/detail OFF, 480 MHz, 48 kHz, 48-frame screens:
+baseline peak **113,329 cycles (23.6102%)**, candidate steady peak
+**115,152 (23.9900%)**, repeated-recall peak **132,004 (27.5008%)**.
+Steady average increased from 84,698 to 91,291 cycles. UART TX-queue-full logs
+also appeared during the overall bench session; this is not a loss-free-link
+claim. Image identities, memory deltas and screen limits are recorded in the
+[callback performance log](callback-performance-log.md#2026-09-26--manual-scene-recall).
+Local raw evidence: `build/scene-{before,after,active}-dwt.log` and
+`build/scene-final-hil.log` (derived, untracked bench artifacts).
+
+**Open:** Listening/timing and physical acceptance above. These checks do not
+close the Phase 2 gate, the 85.3713%/86.5040% findings, or measured headroom.
 Record date, image identities and evidence before checking any item above.

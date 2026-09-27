@@ -45,7 +45,9 @@ class ProjectSession {
     bool BlocksEdits() const {
         return status_.busy || patterns_.BlocksEdits() || songs_.BlocksEdits();
     }
-    bool Busy() const { return status_.busy || patterns_.Busy() || songs_.Busy(); }
+    bool Busy() const {
+        return status_.busy || scene_status_.busy || patterns_.Busy() || songs_.Busy();
+    }
     const Protocol::ProjectStatusMessage& Status() const { return status_; }
     bool ReplyPending() const { return reply_; }
     void ReplySent() { reply_ = false; }
@@ -85,6 +87,7 @@ class ProjectSession {
     void ReleaseScratch();
     void CaptureSession();
     void RefreshScenes();
+    void PumpScene();
     void SnapshotPath(uint8_t track, char* out, size_t size) const;
     bool Allocate(uint32_t bytes, wxsamp_t&, void**);
     uint8_t FileError() const;
@@ -117,6 +120,7 @@ class ProjectSession {
     uint8_t track_ = 0, result_ = Protocol::PROJECT_OK;
     bool reply_ = false, owned_directory_ = false, paused_ = false, track_started_ = false;
     bool scene_reply_ = false;
+    uint32_t scene_revision_ = 0;
     char directory_[96]{};
 };
 }  // namespace WaveX::Storage

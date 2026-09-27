@@ -6,9 +6,9 @@ compile and selected two-board coverage. Listening, physical controls, reboot
 recovery and the complete soak gate remain open. The Project file now has eight
 named Scene mix snapshots; the Daisy Project session can store its accepted
 Track mix into a slot and retain it through Save/Load. Scene GET/STORE/CLEAR
-requests now dispatch on Daisy with correlated status; Recall returns an
-explicit not-ready result until the bar-boundary handoff exists. The root menu now exposes
-Shift → Scenes for naming, Store and Clear, with fresh correlated status.
+requests dispatch on Daisy with correlated status; Recall applies an immutable
+Track mix snapshot at the next bar/control-block boundary. The root menu now exposes
+Shift → Scenes for naming, Store, Recall and Clear, with fresh correlated status.
 Effects and drift retain their target/proposal status. Updated 2026-09-26.
 This document consolidates the terminology and menu discussion so the remaining
 work can be scheduled. It distinguishes current behavior, requested changes and
@@ -37,7 +37,7 @@ proposals; the [roadmap](../roadmap.md#next-steps-and-backlog) owns task order.
 | Sample / Zone | Sample is PCM plus metadata; Zone maps a Sample to key/velocity ranges | Zones reference Sample Pool entries; files persist asset references |
 | Pattern | Musical events and parameter locks addressing Tracks | Project codec supports 128 named slots; Pattern changes preserve Track assignments |
 | Song | An ordered arrangement of Pattern references and repeats | Project codec supports 16 Songs, each with up to 128 entries |
-| Scene | A named snapshot of the 16 Track gain, pan and mute settings | Project-owned; eight file slots; Store/Clear implemented, Recall pending |
+| Scene | A named snapshot of the 16 Track gain, pan and mute settings | Project-owned; eight file slots; Store/Recall/Clear implemented |
 | Bank | A numbered collection of saved Instruments | Storage and recall; loading makes a Track-owned editable copy |
 | Voice | One resolved note/layer instance with sample cursors, envelopes and modulation | Temporary engine allocation; a stereo voice uses two render channels |
 | Render channel | One mono lane of a voice's audio processing | Allocated from a configurable global budget; distinct from Tracks, MIDI channels and hardware outputs |
@@ -53,7 +53,7 @@ Project-wide MIDI Bank map and Scene slots. Device settings stay in ESP32 NVS: U
 mode, panel pot calibration and saved display brightness. Display brightness
 previews live, then Settings → Display → Save brightness commits it; leaving
 without saving restores the last saved level. NVS failures keep that last
-confirmed value and never erase calibration. Scene Recall remains future
+confirmed value and never erase calibration. Quantized Scene Recall is implemented; Song references and macros remain future
 work. Physical reboot and recovery checks remain open.
 
 ## Menu structure
@@ -91,19 +91,22 @@ The Project file has **eight named Scene slots**, each containing the
 bounded chunk per occupied slot; older Projects load with empty Scene slots.
 The Daisy-owned Project session is the storage authority. Its foreground
 Store operation snapshots the accepted 16-Track mix and Save/Load retains it;
-wire GET/STORE/CLEAR and the Scenes page reach that owner. Recall remains planned.
+wire GET/STORE/RECALL/CLEAR and the Scenes page reach that owner.
 The root menu's **Shift → Scenes** action opens eight selectable slots. Touch
 or turn the encoder to select; **Name** edits the next Store name. **Store mix**
 captures the accepted mix, with a second **Confirm replace** press for occupied
 slots. **Clear** also requires confirmation. Selection changes, stale status
 and changes to the selected stored name disarm confirmation. **Project files**
 opens the existing Save copy/Load workflow; Scene edits are only durable after
-Project Save. Recall is visibly disabled until its backend handoff exists.
+Project Save. **Recall** is enabled for occupied slots. Cards label queued and
+recalled slots; a subsequent accepted mix edit or Project load clears the
+recalled marker without changing the stored Scene.
 
 The frontend validates and copies status under a task lock; only its LVGL
 service timer updates widgets. Fresh request IDs, completion IDs and operation
 matching gate edits. Disconnect or a ten-second unconfirmed operation expires
-pending UI state without replaying mutations. Read-only polling resumes and
+pending UI state without replaying mutations. A matching busy reply keeps a
+slow-clock recall pending past ten seconds. Read-only polling resumes and
 the user must inspect the resulting slots before retrying. These are host-tested
 behaviors; [HV-040](../hardware-validation.md#hv-040--scene-storage-and-menu)
 retains panel, persistence and recovery acceptance.
@@ -119,10 +122,34 @@ A Scene does not reload Instruments, sample maps or PCM. Those belong to the
 Project's prepared working set. Recall must use resident state and publish one
 coherent change at an audio/control boundary, with gain ramps to avoid clicks.
 
-Proposed recall behavior:
+As-built manual recall:
 
-- Manual recall defaults to the next bar during playback; while stopped, apply
-  at the next control boundary. Immediate recall can be a later explicit option.
+- Callback admission captures the next four-quarter-note bar on the absolute
+  96-PPQN transport grid, independently of Pattern length. The complete mix is
+  applied on the first audio block at or after that boundary (less than one
+  block late, never early); while stopped it applies on the next block. Tempo
+  changes retain the musical target through the scheduler's frame mapping.
+- Stop, seek or restart after callback admission cancels the queued recall with
+  `SCENE_CANCELLED`. A request first admitted while stopped applies immediately.
+  A lost frontend connection does not cancel an already accepted backend job;
+  reconnect reads its state without replaying it.
+- Foreground Scene definitions remain Project-owned. One bounded snapshot is
+  borrowed by the callback until its release/acquire acknowledgement. The
+  foreground updates accepted mix readback only after that acknowledgement.
+  Mix edits/readback and conflicting Project/Pattern file operations wait while
+  recall is outstanding; notes, expression and MIDI clock remain live. A second
+  recall, Store or Clear reports busy. Store
+  and Recall during Song playback still report busy in this first manual path.
+- Gain/pan slew from their current values over 5 ms at block rate. Mutes retain
+  the existing short ramp. Master and transient solo remain unchanged. Later
+  live mix edits win; an edit does not silently rewrite the Scene. Instrument
+  modulation and Pattern locks retain their own sound-parameter authority.
+- Active/recalled identity is session telemetry, not a persisted Project field.
+  Clearing/replacing that slot or changing the accepted mixer targets removes
+  the marker. No Scene includes a Pattern selection or asset dependency.
+
+Remaining Song-reference design:
+
 - A Song entry may reference a Scene alongside its Pattern. For example,
   “Verse: Pattern 3, four repeats, Scene 1” then “Chorus: Pattern 7, Scene 2”.
 - Apply the Scene once on entering that Song entry. Repeats retain subsequent
@@ -131,9 +158,9 @@ Proposed recall behavior:
   draft's optional Pattern reference is an alternative, not a second authority
   over Song transitions.
 
-Before implementation, settle stop/seek behavior, queued-recall cancellation,
-automation precedence, missing/deleted Scene references and whether restarting
-an entry reapplies its Scene. Save/reload must preserve stable slot identities.
+Before adding Song references, settle missing/deleted references and whether
+restarting an entry reapplies its Scene. Save/reload preserves stable Scene
+slot identities. Extended Scene automation and macros remain roadmap work.
 
 ## Track and Instrument mixing
 

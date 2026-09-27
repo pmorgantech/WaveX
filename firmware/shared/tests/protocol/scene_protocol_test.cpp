@@ -71,3 +71,22 @@ TEST(SceneProtocol, RejectsInvalidIdentitySlotAndState) {
     std::memset(status.names[7], 'x', sizeof(status.names[7]));
     EXPECT_FALSE(IsValidSceneStatus(status));
 }
+
+TEST(SceneProtocol, CancelledRecallRoundTrip) {
+    SceneStatusMessage status;
+    status.request_id = 12;
+    status.completed_request_id = 11;
+    status.completed_op = SCENE_RECALL;
+    status.error = SCENE_CANCELLED;
+    ASSERT_TRUE(IsValidSceneStatus(status));
+    std::array<uint8_t, 512> packet{};
+    ASSERT_GT(ProtocolHandler::CreatePacket(
+                  packet.data(), packet.size(), MSG_SCENE_STATUS, &status, sizeof(status)),
+              0u);
+    SceneStatusMessage restored;
+    ASSERT_TRUE(ProtocolHandler::ParseMessage(
+        packet.data(), MSG_SCENE_STATUS, &restored, sizeof(restored)));
+    EXPECT_EQ(std::memcmp(&status, &restored, sizeof(status)), 0);
+    status.error = SCENE_CANCELLED + 1;
+    EXPECT_FALSE(IsValidSceneStatus(status));
+}

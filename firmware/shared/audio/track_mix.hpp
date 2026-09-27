@@ -20,6 +20,8 @@
 // HAL-free and allocation-free: fixed arrays, no I/O, safe to call from the
 // audio callback at block rate.
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 
@@ -159,25 +161,51 @@ struct TrackMix {
 /**
  * @brief The 16-track table, plus the mute ramps that keep punches click-free.
  *
- * Setters run on the main loop; Tick() and the accessors run at block rate in
- * the audio callback. Nothing here blocks or allocates, and a setter racing a
- * Tick() can at worst change a ramp target one block early.
+ * All setters, Tick() and accessors are callback-owned. Foreground controls
+ * arrive through MixerControlHandoff; nothing here blocks or allocates.
  */
 class TrackMixer {
    public:
+    // Scene-only 5 ms gain/pan slew; normal mix controls retain their semantics.
+    // Retarget from the current interpolated values if another recall arrives.
+    void RecallTracks(const std::array<TrackMix, kNumTracks>& targets, uint16_t solo_mask) {
+        const uint32_t frames =
+            static_cast<uint32_t>(std::max(1.0f, sample_rate_hz_ * kMuteRampSeconds));
+        const auto excluded = ExpandSoloToMutes(solo_mask, 0);
+        for (uint8_t t = 0; t < kNumTracks; ++t) {
+            const float gain = scene_frames_ ? scene_gain_[t] : tracks_[t].gain;
+            const float pan = PanOffsetFor(t);
+            tracks_[t] = targets[t];
+            tracks_[t].mute = targets[t].mute || (excluded & (1u << t));
+            scene_gain_[t] = gain;
+            scene_pan_[t] = pan;
+            scene_gain_step_[t] = (targets[t].gain - gain) / frames;
+            scene_pan_step_[t] = (targets[t].pan_offset - pan) / frames;
+        }
+        scene_frames_ = frames;
+    }
     /// Block-rate ramping needs to know how long a block is in seconds.
     void SetSampleRate(float hz) { sample_rate_hz_ = hz > 0.0f ? hz : 48000.0f; }
 
     void SetGain(uint8_t track, float linear) {
         if (track < kNumTracks) {
-            tracks_[track].gain = linear < 0.0f ? 0.0f : linear;
+            const float next = linear < 0.0f ? 0.0f : linear;
+            if (tracks_[track].gain != next) {
+                tracks_[track].gain = next;
+                scene_gain_[track] = next;
+                scene_gain_step_[track] = 0;
+            }
         }
     }
 
     void SetPanOffset(uint8_t track, float offset) {
         if (track < kNumTracks) {
             const float clamped = offset < -1.0f ? -1.0f : (offset > 1.0f ? 1.0f : offset);
-            tracks_[track].pan_offset = clamped;
+            if (tracks_[track].pan_offset != clamped) {
+                tracks_[track].pan_offset = clamped;
+                scene_pan_[track] = clamped;
+                scene_pan_step_[track] = 0;
+            }
         }
     }
 
@@ -210,6 +238,14 @@ class TrackMixer {
         if (block_frames == 0) {
             return;
         }
+        if (scene_frames_) {
+            const auto frames = std::min(block_frames, scene_frames_);
+            for (uint8_t t = 0; t < kNumTracks; ++t) {
+                scene_gain_[t] += scene_gain_step_[t] * frames;
+                scene_pan_[t] += scene_pan_step_[t] * frames;
+            }
+            scene_frames_ -= frames;
+        }
         const float ramp_frames = kMuteRampSeconds * sample_rate_hz_;
         // A ramp shorter than one block still has to make progress, or a small
         // block size would leave the envelope stuck part-way.
@@ -239,15 +275,18 @@ class TrackMixer {
         if (track >= kNumTracks) {
             return 0.0f;
         }
-        return tracks_[track].gain * mute_level_[track];
+        return (scene_frames_ ? scene_gain_[track] : tracks_[track].gain) * mute_level_[track];
     }
 
     float PanOffsetFor(uint8_t track) const {
-        return track < kNumTracks ? tracks_[track].pan_offset : 0.0f;
+        return track < kNumTracks ? (scene_frames_ ? scene_pan_[track] : tracks_[track].pan_offset)
+                                  : 0.0f;
     }
 
     /// True once every ramp has reached its target - i.e. nothing is mid-punch.
     bool Settled() const {
+        if (scene_frames_)
+            return false;
         for (uint8_t t = 0; t < kNumTracks; ++t) {
             const float target = tracks_[t].mute ? 0.0f : 1.0f;
             if (mute_level_[t] != target) {
@@ -265,10 +304,14 @@ class TrackMixer {
             mute_level_[t] = 1.0f;
         }
         master_gain_ = 1.0f;
+        scene_frames_ = 0;
     }
 
    private:
     TrackMix tracks_[kNumTracks];
+    float scene_gain_[kNumTracks]{}, scene_pan_[kNumTracks]{};
+    float scene_gain_step_[kNumTracks]{}, scene_pan_step_[kNumTracks]{};
+    uint32_t scene_frames_ = 0;
     /// 0 = fully muted, 1 = fully open. Starts open: a fresh mixer must not
     /// fade in.
     float mute_level_[kNumTracks] = {1.0f,

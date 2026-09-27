@@ -1453,3 +1453,46 @@ Sources are the working tree over `7fbee5ed21d189ae0e762f27db5b86de6630712f`;
 image hashes identify the measured builds. Profiling is disabled in the final
 functional image. Physical MIDI, listening, file-inclusive load and full soak
 acceptance remain in HV-028 and the existing callback gate.
+
+
+## 2026-09-26 — Manual Scene recall
+
+Feature measurement, not an optimization or capacity acceptance. Baseline is
+committed `e2d4287`; candidate is the Scene recall implementation over that
+commit. Both use QSPI, `-O2`, profiling ON/detail OFF, UART, 480 MHz, 48 kHz and
+48-frame blocks. Four Tracks hold note 60 on the same resident PCM16 stereo
+`/Drums/Loops/loop15_3.wav.wav`, looping with default sound settings. Load and
+admission windows are excluded from the steady samples.
+
+| Screen | Profiled blocks | Weighted average cycles | Maximum cycles | Deadline used |
+|---|---:|---:|---:|---:|
+| Before, steady four stereo voices | 15,004 | 84,698 | 113,329 | 23.6102% |
+| After, steady four stereo voices | 15,004 | 91,291 | 115,152 | 23.9900% |
+| After, 40 acknowledged stopped recalls | 20,006 | 86,789 | 132,004 | 27.5008% |
+
+The recall screen alternates two snapshots across all 16 Track gains/pans/mutes;
+its different mute/gain state and UI polling make it functional stress evidence,
+not a like-for-like optimization comparison. All screens reported four active
+voices and zero sampled audio underruns. The steady average grew about 7.8%;
+no performance improvement is claimed. UART TX-queue-full logs during the
+broader session leave delivery/soak acceptance open.
+
+Linker regions (baseline → candidate): AXI SRAM 502,736 → 503,216 bytes;
+ITCM 35,088 → 41,016 bytes; QSPI 380,296 → 382,008 bytes. DTCM remains 62,208
+bytes. Moving the mix tick after transport-command processing and adding
+recall/ramp code increases the callback's compiled footprint. The candidate's
+AXI SRAM use is 95.98%; the remaining memory/headroom pass stays on the roadmap.
+
+SHA256 identities of the measured images:
+
+- Baseline Daisy: `2fede9c3b99063e126976ea085320168207a2a72f74e8da07cb58e63c2f4847c`.
+- Candidate Daisy: `5d5e866f146e9756eea30f297cf438696417255bd8c5696038afd09089ce9ce8`.
+- ESP32 for both screens and HIL: `4a7d6aabb0def5fdb980bf948aca51597e8a9f24ce4ff139afa746ddb56285cc`.
+
+The selected two-board Scene Store/edit/Recall/Stop-cancel test passed in
+16.25 seconds. Host tests separately cover non-integral bar/frame boundaries,
+tempo changes and seek cancellation. No physical listening, external-clock
+latency, maximum modulation load, SD streaming or one-hour soak was established.
+HV-040 retains those checks; previous **85.3713%** and **86.5040%** capacity
+findings remain open. Raw local artifacts are
+`build/scene-{before,after,active}-dwt.log` and `build/scene-final-hil.log`.

@@ -160,3 +160,123 @@ TEST(MixerMasterTest, ReadbackAndCallbackShareOneTarget) {
                         WaveX::Mix::DbToLinear(WaveX::Mix::WireToGainDb(value)));
     }
 }
+
+#include "sequencer/sequencer_scheduler.hpp"
+namespace {
+class SceneRecallTest : public MixerControlHandoffTest {
+   protected:
+    void SetUp() override {
+        MixerControlHandoffTest::SetUp();
+        clock_.Init(48000, 48);
+        clock_.SetPattern(&pattern_);
+        clock_.SetTempo(120);
+        for (auto& t: scene_) {
+            t.gain = 0.25f;
+            t.pan_offset = -0.5f;
+        }
+        scene_[15].mute = true;
+    }
+    void Block() {
+        handoff_.ApplyTo(mixer_);
+        handoff_.ApplyRecall(mixer_, clock_);
+        mixer_.Tick(48);
+        Sequencer::TriggerEvent events[Sequencer::kMaxEventsPerTick];
+        clock_.Process(events, Sequencer::kMaxEventsPerTick);
+    }
+    Mix::TrackMix scene_[Mix::kNumTracks];
+    Sequencer::Pattern pattern_;
+    Sequencer::SequencerScheduler clock_;
+};
+TEST_F(SceneRecallTest, StoppedRecallIsAtomicPreservesMasterSoloAndAcknowledgesTargets) {
+    Update(MIX_OP_SET_MASTER, 0, 5400);
+    Update(MIX_OP_SET_SOLO_MASK, 0, 3);
+    ASSERT_TRUE(handoff_.BeginRecall(scene_));
+    EXPECT_FALSE(handoff_.BeginRecall(scene_));
+    EXPECT_FALSE(handoff_.Read({1, 0}).valid);
+    Update(MIX_OP_SET_GAIN, 0, 6600);  // competing edit is not accepted
+    Block();
+    for (uint8_t t = 0; t < 16; ++t) {
+        EXPECT_FLOAT_EQ(mixer_.Track(t).gain, 0.25f);
+        EXPECT_EQ(mixer_.Track(t).mute, t >= 2);
+    }
+    EXPECT_FLOAT_EQ(mixer_.MasterGain(), Mix::DbToLinear(-6));
+    EXPECT_NEAR(mixer_.GainFor(0), 0.85f, 0.00001f);
+    EXPECT_NEAR(mixer_.PanOffsetFor(0), -0.1f, 0.00001f);
+    EXPECT_FLOAT_EQ(handoff_.Pending().tracks[0].gain, 1);
+    bool applied = false;
+    ASSERT_TRUE(handoff_.FinishRecall(applied));
+    EXPECT_TRUE(applied);
+    EXPECT_FLOAT_EQ(handoff_.Pending().tracks[0].gain, 0.25f);
+    EXPECT_FALSE(handoff_.Pending().tracks[2].mute);  // solo is not stored as user mute
+    EXPECT_TRUE(handoff_.Pending().tracks[15].mute);
+    EXPECT_EQ(handoff_.Pending().solo_mask, 3);
+    for (unsigned i = 0; i < 4; ++i)
+        Block();
+    EXPECT_FLOAT_EQ(mixer_.GainFor(0), 0.25f);
+    EXPECT_FLOAT_EQ(mixer_.PanOffsetFor(0), -0.5f);
+    Block();  // existing floating-point mute slew can settle on the sixth block
+    EXPECT_TRUE(mixer_.Settled());
+    EXPECT_FALSE(handoff_.FinishRecall(applied));
+}
+TEST_F(SceneRecallTest, PlayingRecallWaitsForBarAndTracksTempoWithoutEarlyApplication) {
+    clock_.SetTempo(137);
+    clock_.Start();
+    for (unsigned i = 0; i < 31; ++i)
+        Block();
+    ASSERT_TRUE(handoff_.BeginRecall(scene_));
+    Block();
+    for (unsigned i = 0; i < 100; ++i)
+        Block();
+    clock_.SetTempo(93);
+    const auto frame = clock_.FrameAtTick(4 * Sequencer::kInternalPpqn);
+    while (clock_.CurrentFrame() < frame) {
+        Block();
+        EXPECT_FLOAT_EQ(mixer_.Track(0).gain, 1);
+    }
+    EXPECT_LT(clock_.CurrentFrame() - frame, 48u);
+    Block();
+    EXPECT_FLOAT_EQ(mixer_.Track(0).gain, 0.25f);
+    bool applied = false;
+    ASSERT_TRUE(handoff_.FinishRecall(applied));
+    EXPECT_TRUE(applied);
+}
+TEST_F(SceneRecallTest, StopAndSeekCancelQueuedRecallWithoutChangingTheMix) {
+    for (bool seek: {false, true}) {
+        clock_.Start();
+        ASSERT_TRUE(handoff_.BeginRecall(scene_));
+        Block();
+        if (seek)
+            clock_.Seek(768);
+        else
+            clock_.Stop();
+        Block();
+        bool applied = true;
+        ASSERT_TRUE(handoff_.FinishRecall(applied));
+        EXPECT_FALSE(applied);
+        EXPECT_FLOAT_EQ(mixer_.Track(0).gain, 1);
+        EXPECT_FLOAT_EQ(handoff_.Pending().tracks[0].gain, 1);
+    }
+}
+TEST_F(SceneRecallTest, RetargetedRecallRampsFromCurrentValuesAndLiveEditsWinAfterAck) {
+    ASSERT_TRUE(handoff_.BeginRecall(scene_));
+    Block();
+    bool applied;
+    ASSERT_TRUE(handoff_.FinishRecall(applied));
+    for (auto& t: scene_) {
+        t.gain = 1.5f;
+        t.pan_offset = 0.5f;
+    }
+    ASSERT_TRUE(handoff_.BeginRecall(scene_));
+    Block();
+    EXPECT_NEAR(mixer_.GainFor(0), 0.98f, 0.00001f);
+    EXPECT_NEAR(mixer_.PanOffsetFor(0), 0.02f, 0.00001f);
+    ASSERT_TRUE(handoff_.FinishRecall(applied));
+    Update(MIX_OP_SET_GAIN, 0, 6000);
+    Block();
+    EXPECT_FLOAT_EQ(mixer_.GainFor(0), 1);
+    for (unsigned i = 0; i < 6; ++i)
+        Block();
+    EXPECT_FLOAT_EQ(mixer_.GainFor(0), 1);
+    EXPECT_FLOAT_EQ(mixer_.GainFor(1), 1.5f);
+}
+}  // namespace

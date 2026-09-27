@@ -8,7 +8,7 @@
 > implementation still follows the canonical roadmap.
 
 
-**Status**: The Daisy-owned Project file now stores eight named gain/pan/mute Scene snapshots. Store/Clear and the correlated Scenes UI are implemented; quantized Recall and macros remain target design. The older broader Scene shape and ESP32 ownership below are superseded by [the Project model](project-menu-and-voice-model.md#scenes-and-songs).
+**Status**: The Daisy-owned Project file now stores eight named gain/pan/mute Scene snapshots. Store/Clear, quantized manual Recall and the correlated Scenes UI are implemented; Song references and macros remain target design. The older broader Scene shape and ESP32 ownership below are superseded by [the Project model](project-menu-and-voice-model.md#scenes-and-songs).
 **Dependencies**: `param-locks-and-modulation.md` (macros are mod sources; scenes snapshot the same param id space), sequencer (pattern select in scenes), mixer (`output-routing-and-mixer.md`) for track levels in scenes.
 **Lineage**: E-mu's realtime-control assignments (one physical controller → many routed destinations with per-route range) are exactly the macro model; scenes are the modern live-set layer on top.
 

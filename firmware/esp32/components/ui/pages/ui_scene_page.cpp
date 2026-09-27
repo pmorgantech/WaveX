@@ -2,6 +2,7 @@
 
 #include <esp_random.h>
 
+#include "debug/console_command.h"
 #include "inter_mcu.h"
 #include "ui/ui_navigator.h"
 #include "ui/ui_project_files_page.h"
@@ -74,7 +75,8 @@ class ScenePage : public UIPage {
         lv_obj_set_width(scope, UI_CONTENT_WIDTH - 2 * UI_PAGE_PAD);
         lv_label_set_text(scope,
                           "Store captures the current mix. Save the Project to keep Scenes.\n"
-                          "Recall is not available yet. Master level and solo are not stored.");
+                          "Recall: next bar while playing, next block when stopped. Stop cancels a "
+                          "queued recall.");
         hint_ = hintCreate(root_);
         valid_ = false;
         pending_ = 0;
@@ -109,7 +111,10 @@ class ScenePage : public UIPage {
                    [this] { send(SCENE_STORE); },
                    enabled,
                    "Waiting for Scene status"};
-        keys[3] = {"Recall", {}, false, "Quantized recall is not implemented"};
+        keys[3] = {"Recall",
+                   [this] { send(SCENE_RECALL); },
+                   enabled && used(),
+                   "Select an occupied Scene; wait for any queued recall"};
         keys[4] = {armed_ == SCENE_CLEAR ? "Confirm clear" : "Clear",
                    [this] { send(SCENE_CLEAR); },
                    enabled && used(),
@@ -127,6 +132,18 @@ class ScenePage : public UIPage {
             select(static_cast<uint8_t>(std::max(0, int(slot_) - 1)));
         if (e.type == InputType::EncoderRight)
             select(static_cast<uint8_t>(std::min(7, int(slot_) + 1)));
+    }
+    size_t consoleState(char* out, size_t cap, size_t len) override {
+        using namespace WaveX::Debug;
+        len = AppendKvInt(out, cap, len, "scene", slot_ + 1);
+        len = AppendKvInt(out, cap, len, "sceneready", ready());
+        len = AppendKvInt(out, cap, len, "scenevalid", confirmed());
+        len = AppendKvInt(out, cap, len, "scenebusy", status_.busy);
+        len = AppendKvInt(out, cap, len, "sceneused", status_.used_mask);
+        len = AppendKvInt(out, cap, len, "sceneactive", status_.active_scene);
+        len = AppendKvInt(out, cap, len, "scenequeued", status_.queued_scene);
+        len = AppendKvInt(out, cap, len, "scenecompleted", status_.completed_request_id);
+        return AppendKvInt(out, cap, len, "sceneerror", status_.error);
     }
     bool consoleCommand(const char* args, char* reply, size_t cap) override {
         int slot = 0;
@@ -198,9 +215,9 @@ class ScenePage : public UIPage {
             valid_ = false;
     }
     void send(uint8_t op) {
-        if (!ready() || sheet_.open() || (op == SCENE_CLEAR && !used()))
+        if (!ready() || sheet_.open() || ((op == SCENE_CLEAR || op == SCENE_RECALL) && !used()))
             return;
-        if (used() && armed_ != op) {
+        if (op != SCENE_RECALL && used() && armed_ != op) {
             armed_ = op;
             message_ = op == SCENE_STORE
                            ? "Press Confirm replace to overwrite this Scene with the current mix."
@@ -268,8 +285,14 @@ class ScenePage : public UIPage {
                 pending_ = 0;
                 switch (status_.error) {
                     case SCENE_OK:
-                        message_ = "Done. Save the Project to keep these Scenes.";
+                        message_ =
+                            status_.completed_op == SCENE_RECALL
+                                ? "Scene recalled. Live edits leave the stored snapshot unchanged."
+                                : "Done. Save the Project to keep these Scenes.";
                         draft_[0] = 0;
+                        break;
+                    case SCENE_CANCELLED:
+                        message_ = "Recall cancelled by Stop or a transport position change.";
                         break;
                     case SCENE_BUSY:
                         message_ = "Project operation or Song playback active. Stop and try again.";
@@ -289,7 +312,8 @@ class ScenePage : public UIPage {
                 }
             }
         }
-        if (pending_ && uint32_t(lv_tick_get() - pending_at_) >= 10000) {
+        if (pending_ && uint32_t(lv_tick_get() - pending_at_) >= 10000 &&
+            !(confirmed() && status_.busy && status_.active_request_id == pending_)) {
             pending_ = 0;
             valid_ = false;
             message_ =
@@ -305,8 +329,11 @@ class ScenePage : public UIPage {
         for (uint8_t i = 0; i < SCENE_CAPACITY; ++i) {
             std::snprintf(value,
                           sizeof(value),
-                          "%u\n%.23s",
+                          "%u%s\n%.23s",
                           i + 1,
+                          confirmed() && status_.queued_scene == i   ? " / queued"
+                          : confirmed() && status_.active_scene == i ? " / recalled"
+                                                                     : "",
                           !confirmed()                      ? "Checking..."
                           : (status_.used_mask & (1u << i)) ? status_.names[i]
                                                             : "Empty");
@@ -322,9 +349,15 @@ class ScenePage : public UIPage {
                       : confirmed() && used() ? status_.names[slot_]
                                               : fallback);
         text(draft_label_, value);
+        if (confirmed() && status_.busy)
+            std::snprintf(value,
+                          sizeof(value),
+                          "Scene %u queued. Waiting for the next bar; Stop cancels.",
+                          status_.queued_scene + 1);
         text(hint_,
              !alive_        ? "Audio engine disconnected"
              : !confirmed() ? "Waiting for fresh Scene status..."
+             : status_.busy ? value
                             : message_);
         const uint32_t keys = ready() | (uint32_t(used()) << 1) | (uint32_t(armed_) << 2) |
                               (uint32_t(bool(pending_)) << 8) | (uint32_t(sheet_.open()) << 9);

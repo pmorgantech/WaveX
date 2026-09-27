@@ -1908,8 +1908,53 @@ TEST_F(SfzLoaderTest, SceneStoreSurvivesProjectSaveLoadAndRejectsBusyMutation) {
     EXPECT_TRUE(session.Current()->scenes[7].tracks[15].mute);
     scene.request_id = 5393;
     scene.op = SCENE_RECALL;
-    EXPECT_FALSE(session.RequestScene(scene));
-    EXPECT_EQ(session.SceneStatus().error, SCENE_NOT_READY);
+    ASSERT_TRUE(session.RequestScene(scene));
+    EXPECT_TRUE(session.SceneStatus().busy);
+    EXPECT_TRUE(session.Busy());
+    EXPECT_FALSE(session.BlocksEdits());  // notes and MIDI clock remain live
+    EXPECT_EQ(session.SceneStatus().queued_scene, 7);
+    EXPECT_FALSE(session.RequestScene(scene));  // duplicate admission never queues twice
+    auto conflict = scene;
+    conflict.request_id = 5500;
+    conflict.op = SCENE_CLEAR;
+    EXPECT_FALSE(session.RequestScene(conflict));
+    EXPECT_EQ(session.SceneStatus().error, SCENE_BUSY);
+    EXPECT_FALSE(session.Request(ProjectRequest(5501, PROJECT_NEW)));
+    EXPECT_EQ(session.Status().error, PROJECT_BUSY);
+    WaveX::Mix::TrackMixer audible;
+    audible.Reset();
+    mixer.ApplyTo(audible);
+    mixer.ApplyRecall(audible, transport.scheduler());
+    EXPECT_TRUE(session.SceneStatus().busy);  // callback does not own Project status
+    session.Pump();
+    EXPECT_FALSE(session.SceneStatus().busy);
+    EXPECT_EQ(session.SceneStatus().completed_request_id, 5393u);
+    EXPECT_EQ(session.SceneStatus().active_scene, 7);
+    EXPECT_EQ(session.SceneStatus().error, SCENE_OK);
+    EXPECT_TRUE(audible.Track(15).mute);
+    mixer.Update({MIX_OP_SET_MASTER, 0, 5400});
+    mixer.Update({MIX_OP_SET_SOLO_MASK, 0, 1});
+    mixer.Update({MIX_OP_SET_MUTE, 15, 1});  // unchanged Track target
+    session.Pump();
+    EXPECT_EQ(session.SceneStatus().active_scene, 7);
+    mixer.Update({MIX_OP_SET_GAIN, 0, 6000});
+    scene.op = SCENE_GET;
+    scene.request_id = 5502;
+    session.RequestScene(scene);
+    EXPECT_EQ(session.SceneStatus().active_scene, SCENE_NONE);
+    // A queued recall cancelled by Stop retains both saved data and live mix.
+    transport.ApplyTransport({SEQ_TRANSPORT_PLAY, 0, 0, 0, 12000, 0});
+    scene.op = SCENE_RECALL;
+    scene.request_id = 5503;
+    ASSERT_TRUE(session.RequestScene(scene));
+    mixer.ApplyRecall(audible, transport.scheduler());
+    transport.StopForProject();
+    mixer.ApplyRecall(audible, transport.scheduler());
+    session.Pump();
+    EXPECT_EQ(session.SceneStatus().completed_request_id, 5503u);
+    EXPECT_EQ(session.SceneStatus().error, SCENE_CANCELLED);
+    EXPECT_EQ(session.SceneStatus().queued_scene, SCENE_NONE);
+    EXPECT_FLOAT_EQ(mixer.Pending().tracks[0].gain, 1.0f);
     scene.request_id = 5394;
     scene.op = SCENE_CLEAR;
     ASSERT_TRUE(session.RequestScene(scene));

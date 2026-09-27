@@ -176,11 +176,10 @@ playback remains uninterrupted.
 
 ## Phase 5 — Performance and polish
 
-- **Scenes/macros:** implement atomic, quantized recall for the eight
-  Project-owned level/pan/mute slots and enable Recall on the Scenes page.
-  Resolve automation, stop/seek, deletion, optional Song references and Pattern
-  authority. Macros follow. Physical Scene storage/menu acceptance is tracked
-  in [HV-040](hardware-validation.md#hv-040--scene-storage-and-menu).
+- **Scenes/macros:** add Song Scene references and define missing/deleted
+  references, entry restart behavior and extended automation precedence.
+  Macros follow. Complete Scene listening, physical controls and loaded timing
+  acceptance in [HV-040](hardware-validation.md#hv-040--scene-storage-and-menu).
 - Send effects and their macro controls; tuning/scales.
 - Remaining Device/Project settings ownership and persistence; USB sample import.
 - Measured CPU/memory headroom pass. Consider polyphase sample-rate conversion

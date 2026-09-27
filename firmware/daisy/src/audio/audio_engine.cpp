@@ -445,6 +445,8 @@ static WAVEX_ITCM_CODE_NAMED("sequencer") bool drain_sequencer(uint16_t block_si
             s_seq_page_mailbox.Publish(page);
         }
     }
+    s_mixer_controls.ApplyRecall(s_track_mixer, s_seq_transport.scheduler());
+    s_track_mixer.Tick(block_size);
     const uint64_t block_start_frame = s_seq_transport.scheduler().CurrentFrame();
     static uint32_t run_epoch = 0, pattern_epoch = 0;
     const auto current_run = s_seq_transport.scheduler().RunEpoch();
@@ -2243,7 +2245,6 @@ void Callback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, size_t
     const auto& midi_sources = s_midi_modulation.Acquire();
     ModSources global_sources;
     const ModSlotResolver resolver{nullptr, &ResolveModSlots};
-    s_track_mixer.Tick(static_cast<uint32_t>(size));
     // Render chronologically up to each trigger frame before admitting its
     // groups. A later steal must never erase the earlier part of this block.
     const auto render = [&](uint16_t offset, uint16_t frames, uint64_t start) {
@@ -2750,8 +2751,11 @@ void OnSeqPatternRequest(const SeqPatternRequestMessage& request) {
 }
 
 void OnSeqFileOp(const SeqFileOpMessage& request) {
-    const bool accepted = WaveX::PatternStore::Request(
-        request, s_pattern_exchange_storage.Get(), s_recording.Get().Busy() || SampleLoadBusy());
+    const bool accepted =
+        WaveX::PatternStore::Request(request,
+                                     s_pattern_exchange_storage.Get(),
+                                     ProjectBusy() || s_mixer_controls.RecallBusy() ||
+                                         s_recording.Get().Busy() || SampleLoadBusy());
     if (accepted && (request.op == SEQ_FILE_SAVE_COPY || request.op == SEQ_FILE_LOAD))
         CloseWav();  // file jobs own SD bandwidth; resident Track voices continue
 }

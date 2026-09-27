@@ -303,7 +303,8 @@ enum SceneError : uint8_t {
     SCENE_EMPTY,
     SCENE_BAD_NAME,
     SCENE_NO_MEMORY,
-    SCENE_NOT_READY
+    SCENE_NOT_READY,
+    SCENE_CANCELLED
 };
 struct SceneOpMessage {
     uint32_t request_id = 0;
@@ -324,7 +325,7 @@ inline bool IsValidSceneOp(const SceneOpMessage& m) {
 }
 inline bool IsValidSceneStatus(const SceneStatusMessage& m) {
     if (!m.request_id || m.busy > 1 || bool(m.busy) != bool(m.active_request_id) ||
-        m.completed_op > SCENE_CLEAR || m.error > SCENE_NOT_READY ||
+        m.completed_op > SCENE_CLEAR || m.error > SCENE_CANCELLED ||
         (m.active_scene != SCENE_NONE && m.active_scene >= SCENE_CAPACITY) ||
         (m.queued_scene != SCENE_NONE && m.queued_scene >= SCENE_CAPACITY))
         return false;

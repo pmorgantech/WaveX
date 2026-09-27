@@ -229,11 +229,14 @@ bool ProjectSession::RequestPattern(const SeqSlotOpMessage& request, bool extern
     const auto position = exchange_.SongPosition();
     const auto slot =
         static_cast<uint8_t>(songs_.Busy() && (position & (1u << 24)) ? position & 0x7f : 0xff);
-    return patterns_.Request(
-        request, current_, external_busy || status_.busy || songs_.Busy(), slot);
+    return patterns_.Request(request,
+                             current_,
+                             external_busy || status_.busy || scene_status_.busy || songs_.Busy(),
+                             slot);
 }
 bool ProjectSession::RequestSong(const SeqSongOpMessage& request, bool external_busy) {
-    return songs_.Request(request, current_, external_busy || status_.busy || patterns_.Busy());
+    return songs_.Request(
+        request, current_, external_busy || status_.busy || scene_status_.busy || patterns_.Busy());
 }
 bool ProjectSession::StoreScene(uint8_t slot, const char* name) {
     if (slot >= Sequencer::kMaxScenes || !name || !PatternFile::ValidName(name) || Busy() ||
@@ -245,6 +248,8 @@ bool ProjectSession::StoreScene(uint8_t slot, const char* name) {
             return false;
         current_ = new (bytes) Project();
     }
+    if (scene_status_.active_scene == slot)
+        scene_status_.active_scene = SCENE_NONE;
     auto& scene = current_->scenes[slot];
     scene.used = true;
     Protocol::detail::CopyWireString(scene.name, sizeof(scene.name), name);
@@ -253,7 +258,28 @@ bool ProjectSession::StoreScene(uint8_t slot, const char* name) {
         scene.tracks[track] = mix.tracks[track];
     return true;
 }
+void ProjectSession::PumpScene() {
+    bool applied = false;
+    if (scene_status_.busy && mixer_.FinishRecall(applied)) {
+        scene_status_.completed_request_id = scene_status_.active_request_id;
+        scene_status_.completed_op = SCENE_RECALL;
+        scene_status_.error = applied ? SCENE_OK : SCENE_CANCELLED;
+        if (applied) {
+            scene_status_.active_scene = scene_status_.queued_scene;
+            scene_revision_ = mixer_.Revision();
+        }
+        scene_status_.busy = 0;
+        scene_status_.active_request_id = 0;
+        scene_status_.queued_scene = SCENE_NONE;
+        scene_reply_ = true;
+    }
+    if (scene_status_.active_scene != SCENE_NONE && scene_revision_ != mixer_.Revision()) {
+        scene_status_.active_scene = SCENE_NONE;
+        scene_reply_ = true;
+    }
+}
 void ProjectSession::RefreshScenes() {
+    PumpScene();
     scene_status_.used_mask = 0;
     for (uint8_t slot = 0; slot < Sequencer::kMaxScenes; ++slot) {
         const auto* scene = current_ ? &current_->scenes[slot] : nullptr;
@@ -270,7 +296,8 @@ bool ProjectSession::RequestScene(const SceneOpMessage& request, bool external_b
     scene_status_.request_id = request.request_id;
     scene_reply_ = true;
     RefreshScenes();
-    if (request.op == SCENE_GET || request.request_id == scene_status_.completed_request_id)
+    if (request.op == SCENE_GET || request.request_id == scene_status_.active_request_id ||
+        request.request_id == scene_status_.completed_request_id)
         return false;
     uint8_t error = SCENE_OK;
     if (Busy() || external_busy || bank_.Busy() || exchange_.state() != Exchange::State::Idle)
@@ -280,11 +307,25 @@ bool ProjectSession::RequestScene(const SceneOpMessage& request, bool external_b
             error = SCENE_BAD_NAME;
         else if (!StoreScene(request.slot, request.name))
             error = SCENE_NO_MEMORY;
+    } else if (request.op == SCENE_RECALL) {
+        if (!current_ || !current_->scenes[request.slot].used)
+            error = SCENE_EMPTY;
+        else if (!mixer_.BeginRecall(current_->scenes[request.slot].tracks))
+            error = SCENE_BUSY;
+        else {
+            scene_status_.busy = 1;
+            scene_status_.active_request_id = request.request_id;
+            scene_status_.queued_scene = request.slot;
+            return true;
+        }
     } else if (request.op == SCENE_CLEAR) {
         if (!current_ || !current_->scenes[request.slot].used)
             error = SCENE_EMPTY;
-        else
+        else {
             current_->scenes[request.slot] = {};
+            if (scene_status_.active_scene == request.slot)
+                scene_status_.active_scene = SCENE_NONE;
+        }
     } else
         error = SCENE_NOT_READY;
     scene_status_.completed_request_id = request.request_id;
@@ -294,6 +335,7 @@ bool ProjectSession::RequestScene(const SceneOpMessage& request, bool external_b
     return error == SCENE_OK;
 }
 void ProjectSession::Pump() {
+    PumpScene();
     if (songs_.Busy()) {
         if (!current_ && exchange_.state() == Exchange::State::Captured) {
             void* bytes = nullptr;

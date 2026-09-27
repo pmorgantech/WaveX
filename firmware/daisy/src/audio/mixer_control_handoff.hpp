@@ -3,8 +3,10 @@
 #include "spi_protocol/protocol.h"
 
 #include "audio/track_mix.hpp"
+#include "sequencer/pattern_data.hpp"
 #include "snapshot_mailbox.hpp"
 #include <array>
+#include <atomic>
 
 namespace WaveX {
 namespace AudioEngine {
@@ -21,7 +23,11 @@ class MixerControlHandoff {
     };
     // Main-loop snapshots contain accepted targets, never callback ramp state.
     const Controls& Pending() const { return pending_; }
+    uint32_t Revision() const { return revision_; }
     void Restore(const Controls& controls) {
+        if (RecallBusy())
+            return;
+        ++revision_;
         pending_ = controls;
         pending_.solo_mask = 0;  // Solo is transient and never recalled from a file.
         mailbox_.Publish(pending_);
@@ -29,10 +35,15 @@ class MixerControlHandoff {
     void Init() {
         pending_ = Controls{};
         mailbox_.Init(pending_);
+        recall_state_.store(RecallState::Idle, std::memory_order_relaxed);
+        revision_ = 0;
     }
 
     void Update(const Protocol::MixOpMessage& message) {
+        if (RecallBusy())
+            return;
         using namespace Protocol;
+        const auto previous = pending_;
         switch (message.op) {
             case MIX_OP_SET_GAIN:
             case MIX_OP_SET_PAN:
@@ -63,6 +74,14 @@ class MixerControlHandoff {
             default:
                 return;
         }
+        for (uint8_t t = 0; t < Mix::kNumTracks; ++t) {
+            if (previous.tracks[t].gain != pending_.tracks[t].gain ||
+                previous.tracks[t].pan_offset != pending_.tracks[t].pan_offset ||
+                previous.tracks[t].mute != pending_.tracks[t].mute) {
+                ++revision_;
+                break;
+            }
+        }
         mailbox_.Publish(pending_);
     }
 
@@ -71,7 +90,7 @@ class MixerControlHandoff {
         Protocol::MixStateMessage state{};
         state.request_id = request.request_id;
         state.track = request.track;
-        if (!request.request_id)
+        if (!request.request_id || RecallBusy())
             return state;
         if (request.track == Protocol::MIX_MASTER_TRACK) {
             state.valid = 1;
@@ -103,7 +122,66 @@ class MixerControlHandoff {
         mixer.SetMasterGain(latest.master_gain);
     }
 
+    // Foreground admits one immutable recall. Ordinary mix edits/readback wait
+    // until the callback acknowledgement has been retired by the Project owner.
+    bool RecallBusy() const {
+        return recall_state_.load(std::memory_order_acquire) != RecallState::Idle;
+    }
+    bool BeginRecall(const Mix::TrackMix (&tracks)[Mix::kNumTracks]) {
+        if (RecallBusy())
+            return false;
+        recall_ = pending_;  // master and transient solo remain session-owned
+        for (uint8_t t = 0; t < Mix::kNumTracks; ++t)
+            recall_.tracks[t] = tracks[t];
+        recall_state_.store(RecallState::Requested, std::memory_order_release);
+        return true;
+    }
+    bool FinishRecall(bool& applied) {
+        const auto state = recall_state_.load(std::memory_order_acquire);
+        if (state != RecallState::Applied && state != RecallState::Cancelled)
+            return false;
+        applied = state == RecallState::Applied;
+        if (applied) {
+            pending_ = recall_;
+            ++revision_;
+        }
+        recall_state_.store(RecallState::Idle, std::memory_order_release);
+        return true;
+    }
+    // Callback only, after transport commands and before mix Tick/render.
+    // Clock is the callback-owned scheduler; frame comparison preserves its
+    // tempo/phase mapping and never fires before the musical bar boundary.
+    template <typename Clock>
+    void ApplyRecall(Mix::TrackMixer& mixer, const Clock& clock) {
+        auto state = recall_state_.load(std::memory_order_acquire);
+        if (state == RecallState::Requested) {
+            if (clock.IsPlaying()) {
+                constexpr double bar = 4 * Sequencer::kInternalPpqn;
+                recall_tick_ = (std::floor(clock.PositionTicks() / bar) + 1) * bar;
+                recall_epoch_ = clock.RunEpoch();
+                recall_state_.store(RecallState::Waiting, std::memory_order_release);
+                return;
+            }
+        } else if (state == RecallState::Waiting) {
+            if (!clock.IsPlaying() || clock.RunEpoch() != recall_epoch_) {
+                recall_state_.store(RecallState::Cancelled, std::memory_order_release);
+                return;
+            }
+            if (clock.CurrentFrame() < clock.FrameAtTick(recall_tick_))
+                return;
+        } else
+            return;
+        mixer.RecallTracks(recall_.tracks, recall_.solo_mask);
+        recall_state_.store(RecallState::Applied, std::memory_order_release);
+    }
+
    private:
+    enum class RecallState : uint32_t { Idle, Requested, Waiting, Applied, Cancelled };
+    static_assert(std::atomic<RecallState>::is_always_lock_free, "callback recall state");
+    std::atomic<RecallState> recall_state_{RecallState::Idle};
+    Controls recall_;  // foreground writes only while Idle; callback borrows until acknowledgement
+    double recall_tick_ = 0;  // callback only
+    uint32_t recall_epoch_ = 0, revision_ = 0;
     Controls pending_;
     SnapshotMailbox<Controls> mailbox_;
 };

@@ -13,6 +13,13 @@ versioning and release process.
 
 ### Added
 
+- Scenes now recall all 16 Track levels, pans and mutes as one callback-owned
+  snapshot at the next four-beat bar, or next audio block when stopped. Short
+  gain/pan ramps preserve master and solo; Stop/seek cancels queued recall.
+  Correlated queued/recalled UI state and Project conflict guards prevent
+  partial application or stale readback. HV-040 retains listening and full-load
+  acceptance.
+
 - Root menu Shift → Scenes now shows eight Project-owned mix snapshots, with
   naming, confirmed replacement/clearing and a Project files shortcut. Fresh,
   correlated backend status gates edits; disconnect and timeout never replay

@@ -124,7 +124,7 @@ bool inter_mcu_get_scene_status(SceneStatusMessage* out) {
     return true;
 }
 
-TEST_F(ScenePageTest, StoreWaitsForCorrelatedCompletionAndKeepsRecallDisabled) {
+TEST_F(ScenePageTest, StoreWaitsForCorrelatedCompletionAndEmptyRecallIsDisabled) {
     Name();
     Press(2);
     ASSERT_EQ(mutations.size(), 1u);
@@ -232,4 +232,28 @@ TEST_F(ScenePageTest, RenderEightSlotsAndActions) {
         std::snprintf(status.names[i], sizeof(status.names[i]), "Scene %u long name", i + 1);
     Advance(6);
     Preview("WAVEX_SCENE_PREVIEW");
+}
+
+TEST_F(ScenePageTest, RecallRequiresOccupiedSlotAndWaitsForMatchingCompletion) {
+    status.used_mask = 1;
+    std::strcpy(status.names[0], "Verse");
+    Advance(6);
+    Press(3);
+    ASSERT_EQ(mutations.size(), 1u);
+    EXPECT_EQ(mutations[0].op, SCENE_RECALL);
+    EXPECT_FALSE(page->getSoftkeys()[2].enabled);
+    // A slow external clock may legitimately keep a recall queued beyond 10 s.
+    status.queued_scene = 0;
+    Advance(120);
+    EXPECT_FALSE(page->getSoftkeys()[3].enabled);
+    EXPECT_EQ(mutations.size(), 1u);
+    status.busy = 0;
+    status.active_request_id = 0;
+    status.queued_scene = SCENE_NONE;
+    status.completed_request_id = mutations[0].request_id;
+    status.completed_op = SCENE_RECALL;
+    status.error = SCENE_CANCELLED;
+    Advance(6);
+    EXPECT_TRUE(page->getSoftkeys()[3].enabled);
+    EXPECT_EQ(mutations.size(), 1u);
 }
