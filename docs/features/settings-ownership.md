@@ -15,7 +15,7 @@ Settings is a navigation group; it is not a second owner of musical state.
 | Bank map, Patterns, Songs, Scenes, referenced sample edits | Project / WXP | Empty map/arrangement/scenes, initial Pattern | Existing Project transaction owns save/load/reset |
 | Oscillators, envelopes, filters, modulation, per-voice LFO and arp | Instrument / WXI, embedded in Bank or Project snapshot | Instrument defaults | Apply/Revert and Instrument save; Project captures current sound |
 | Solo, held keys, expression, transport position, LFO phase, selection and audition | Transient runtime | Cleared at boot | Never serialized as musical settings; Project load stops voices/transport and clears solos |
-| MIDI clock output ports | Build/device capability | All available DIN/USB outputs | Follows transport; no editable or saved route preference yet |
+| MIDI clock output ports | Device / ESP32 NVS | Both available DIN/USB outputs | Settings → MIDI: Off/DIN/USB/Both; Save clock applies after successful commit, independent of Project |
 | Screen blanking, rotation, velocity curve | Fixed behavior / build | Five minutes, landscape, unchanged velocity | No editable preference yet |
 | CV calibration | Analog backend | Backend defaults | Analog hardware and persistent calibration acceptance remain deferred |
 
@@ -39,3 +39,19 @@ Read/write errors never erase the shared NVS partition or calibration. There
 is no implemented all-device factory reset; use each settings page's explicit
 save. Reboot, power interruption and physical acceptance remain open in
 [HV-041](../hardware-validation.md#hv-041--settings-ownership-and-project-restoration).
+
+## MIDI clock output routing
+
+Settings → MIDI edits a draft output mask. **Save clock** persists and applies
+Off, DIN, USB or Both without changing the Project clock source or the USB port
+role. Only available output ports can transmit. Disabling a port clears queued
+clock/transport/position traffic and queues a final Stop; an already-owned port
+transfer may finish first. Newly enabled ports receive subsequent messages;
+no synthetic Start or position is invented. Stop/restart transport to synchronize
+a newly connected receiver. External-clock input is not echoed by this setting.
+
+A missing preference defaults to Both. Invalid/unreadable records fall back to
+Both with a visible error. A failed save retains the active and saved selection;
+NVS is never erased. The application service task owns writes, and the output
+queue lock owns route changes. Physical routing, restart and external receiver
+checks remain in HV-041e/HV-014.

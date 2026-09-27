@@ -13,6 +13,11 @@ versioning and release process.
 
 ### Added
 
+- Settings → MIDI can save clock output routing as Off, DIN, USB or Both.
+  Successful saves apply immediately; removed outputs discard clock backlog
+  and receive Stop. Failed saves preserve the route, which is independent of
+  Project and USB Device/Host mode. Physical acceptance remains HV-041e/HV-014.
+
 - Daisy-owned USB sample import with a read-only MSC host, local WAV-to-SD copy,
   no-overwrite publication and Settings → Storage browser/progress/cancel UI.
   ESP32 OTG remains available for MIDI; no PCM crosses the MCU link. Import

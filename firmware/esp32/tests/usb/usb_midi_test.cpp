@@ -3,6 +3,7 @@
 #include "display_settings_store.h"
 #include "esp_timer.h"
 #include "midi_out.h"
+#include "midi_settings_store.h"
 #include "midi_task.h"
 #include "nvs.h"
 #include "usb_midi_host.h"
@@ -525,4 +526,41 @@ TEST_F(UsbMidi, InvalidOrUnreadableStoredModeFallsBackWithoutErasingNvs) {
     EXPECT_EQ(ReadUsbPort().save_result, ESP_FAIL);
     EXPECT_EQ(stored, 7);
     EXPECT_FALSE(SaveUsbMode(static_cast<UsbMode>(7)));
+}
+
+namespace {
+uint8_t applied_clock_ports = 3;
+}
+namespace wavex_midi {
+void SetClockPorts(uint8_t ports) {
+    applied_clock_ports = ports;
+}
+}  // namespace wavex_midi
+TEST(ClockSettings, SaveAppliesOnlyAfterCommitAndBadRecordsFallBack) {
+    nvs_result = commit_result = ESP_OK;
+    stored = -1;
+    LoadClockRoute();
+    EXPECT_EQ(ReadClockRoute().active, 3);
+    EXPECT_EQ(applied_clock_ports, 3);
+    EXPECT_FALSE(SaveClockRoute(4));
+    ASSERT_TRUE(SaveClockRoute(0));
+    EXPECT_FALSE(SaveClockRoute(1));
+    EXPECT_EQ(ReadClockRoute().active, 3);
+    ServiceClockRoute();
+    EXPECT_EQ(ReadClockRoute().saved, 0);
+    EXPECT_EQ(applied_clock_ports, 0);
+    LoadClockRoute();
+    EXPECT_EQ(ReadClockRoute().active, 0);
+    ASSERT_TRUE(SaveClockRoute(2));
+    commit_result = ESP_FAIL;
+    ServiceClockRoute();
+    EXPECT_EQ(ReadClockRoute().active, 0);
+    EXPECT_EQ(ReadClockRoute().saved, 0);
+    EXPECT_EQ(ReadClockRoute().error, ESP_FAIL);
+    EXPECT_EQ(applied_clock_ports, 0);
+    commit_result = ESP_OK;
+    stored = 9;
+    LoadClockRoute();
+    EXPECT_EQ(ReadClockRoute().active, 3);
+    EXPECT_EQ(ReadClockRoute().error, ESP_ERR_INVALID_RESPONSE);
 }

@@ -9,6 +9,7 @@ class MidiOutputRoute : public ::testing::Test {
    protected:
     WaveX::Comm::PacketRouter router;
     void SetUp() override {
+        SetClockPorts(kBoth);
         Ready(Port::Din, false);
         Ready(Port::Usb, false);
         Ready(Port::Din, true);
@@ -62,4 +63,24 @@ TEST_F(MidiOutputRoute, InvalidPayloadsAcksAndUnavailablePortCannotLeakMessages)
     EXPECT_FALSE(Take(Port::Usb, packet));
     Ready(Port::Usb, true);
     EXPECT_FALSE(Take(Port::Usb, packet));
+}
+
+TEST_F(MidiOutputRoute, RouteChangeStopsRemovedPortAndClearsOldClockBacklog) {
+    EXPECT_EQ(SendClock({MIDI_CLK_START, 0, 0}), kBoth);
+    EXPECT_EQ(SendClock({MIDI_CLK_TICK, 0, 0}), kBoth);
+    SetClockPorts(kUsb);
+    WaveX::Midi::ClockPacket packet;
+    ASSERT_TRUE(Take(Port::Din, packet));
+    EXPECT_EQ(packet.bytes[0], 0xfc);
+    EXPECT_FALSE(Take(Port::Din, packet));
+    EXPECT_EQ(SendClock({MIDI_CLK_TICK, 0, 0}), kUsb);
+    SetClockPorts(0);
+    ASSERT_TRUE(Take(Port::Usb, packet));
+    EXPECT_EQ(packet.bytes[0], 0xfc);
+    EXPECT_FALSE(Take(Port::Usb, packet));
+    EXPECT_EQ(SendClock({MIDI_CLK_START, 0, 0}), 0);
+    SetClockPorts(kDin);
+    EXPECT_EQ(SendClock({MIDI_CLK_CONTINUE, 0, 0}), kDin);
+    ASSERT_TRUE(Take(Port::Din, packet));
+    EXPECT_EQ(packet.bytes[0], 0xfb);
 }

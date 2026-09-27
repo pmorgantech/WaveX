@@ -3738,6 +3738,14 @@ record both image hashes. Use expendable Project copies and note device values.
 - [ ] **041d — Compatibility:** load a pre-1.7 Project after a non-default LFO;
   confirm default LFO, original boolean quantization and unchanged Track content.
 
+- [ ] **041e — Clock routes:** connect independent DIN and USB clock receivers.
+  Save Off/DIN/USB/Both, including changes during playback; removed ports must
+  receive Stop and no later ticks. Enable a port and restart transport; verify
+  Start/Continue/SPP/Stop on selected available outputs only. Restart, load/New
+  Project and switch USB Device/Host role; retain the route. Inject NVS commit
+  failure; current/saved routes stay intact. Record receiver timing and image
+  identities; host queue/NVS checks do not establish physical timing.
+
 **Pass:** explicit owners survive the above boundaries, no false save success,
 no partial restoration or stuck UI/audio. Power-interruption/card recovery and
 full-load listening remain unrun; related storage gates are still open.

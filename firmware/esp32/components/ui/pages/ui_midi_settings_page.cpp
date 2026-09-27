@@ -1,5 +1,6 @@
 #include "config/hardware_config.h"
 #include "debug/console_command.h"
+#include "midi_settings_store.h"
 #include "ui/ui_main_menu.h"
 #include "ui/ui_settings_page.h"
 #include "usb_midi_port.h"
@@ -7,6 +8,10 @@
 namespace wavex_ui {
 namespace {
 using wavex_midi::UsbMode;
+const char* routeName(int ports) {
+    constexpr const char* names[] = {"Off", "DIN", "USB", "Both"};
+    return ports >= 0 && ports < 4 ? names[ports] : "Unknown";
+}
 const char* modeName(UsbMode mode) {
     return mode == UsbMode::Host ? "Host" : "Device";
 }
@@ -49,6 +54,8 @@ class MidiSettingsPage : public UISettingsPage {
         settings_.clear();
         const auto state = wavex_midi::ReadUsbPort();
         draft_ = state.saved;
+        route_draft_ = wavex_midi::ReadClockRoute().saved;
+        soft_state_ = ~0u;
 
         addSection("INPUTS");
 
@@ -105,13 +112,22 @@ class MidiSettingsPage : public UISettingsPage {
         addUnimplemented("Velocity curve", "Velocity passes through unchanged");
 
         addSection("CLOCK");
-        // The mock draws these as live segmented controls, but MIDI does not
-        // own clock source/output - the Sequencer does - so a control here
-        // would silently do nothing on press. Honest Info rows instead.
         addInfo("Clock source", "Internal or MIDI");
         setDesc("Clock source", "Set in Sequencer; saved with Project");
-        addInfo("MIDI clock out", "DIN / USB");
-        setDesc("MIDI clock out", "Automatic on available ports; follows transport");
+        addSetting(
+            "MIDI clock out",
+            route_draft_,
+            0,
+            3,
+            [this](int value) {
+                route_draft_ = static_cast<uint8_t>(value);
+                refresh();
+            },
+            [](int value) { return std::string(routeName(value)); });
+        setSegmented("MIDI clock out");
+        setDesc("MIDI clock out", "Clock, Start/Stop and position; Save clock to apply");
+        addInfo("Clock route status", "Select, then Save clock");
+        setDesc("Clock route status", "Device preference; available outputs only");
 
         UISettingsPage::onEnter(parent);
         refresh();
@@ -143,6 +159,14 @@ class MidiSettingsPage : public UISettingsPage {
                    state.connection != wavex_midi::UsbConnection::Disabled && !state.saving &&
                        (draft_ != state.saved || state.save_result != ESP_OK),
                    "No change or save in progress"};
+        const auto route = wavex_midi::ReadClockRoute();
+        keys[5] = {"Save clock",
+                   [this] {
+                       wavex_midi::SaveClockRoute(route_draft_);
+                       refresh();
+                   },
+                   !route.saving && (route_draft_ != route.saved || route.error != ESP_OK),
+                   "No change or save in progress"};
         return keys;
     }
     size_t consoleState(char* out, size_t cap, size_t len) override {
@@ -152,7 +176,12 @@ class MidiSettingsPage : public UISettingsPage {
         len = AppendKvInt(out, cap, len, "usbsaved", static_cast<int>(state.saved));
         len = AppendKvInt(out, cap, len, "usbconnection", static_cast<int>(state.connection));
         len = AppendKvInt(out, cap, len, "usbsaving", state.saving);
-        return AppendKvInt(out, cap, len, "usbsaveerror", state.save_result);
+        len = AppendKvInt(out, cap, len, "usbsaveerror", state.save_result);
+        const auto route = wavex_midi::ReadClockRoute();
+        len = AppendKvInt(out, cap, len, "clockports", route.active);
+        len = AppendKvInt(out, cap, len, "clocksaved", route.saved);
+        len = AppendKvInt(out, cap, len, "clocksaving", route.saving);
+        return AppendKvInt(out, cap, len, "clockerror", route.error);
     }
 
    private:
@@ -184,15 +213,23 @@ class MidiSettingsPage : public UISettingsPage {
         info("USB connection", connectionText(state.connection));
         info("USB saved mode", modeName(state.saved));
         info("USB mode change", modeChangeText(state, draft_));
+        const auto route = wavex_midi::ReadClockRoute();
+        info("Clock route status",
+             route.saving                  ? "Saving..."
+             : route.error != ESP_OK       ? "Save failed - retry"
+             : route_draft_ != route.saved ? "Select, then Save clock"
+                                           : "Saved and active");
         const unsigned flags =
-            unsigned(state.saving) | (unsigned(draft_ != state.saved) << 1) |
-            (unsigned(state.save_result != ESP_OK) << 2) |
+            (unsigned(route.saving) << 4) | (unsigned(route_draft_ != route.saved) << 5) |
+            (unsigned(route.error != ESP_OK) << 6) | unsigned(state.saving) |
+            (unsigned(draft_ != state.saved) << 1) | (unsigned(state.save_result != ESP_OK) << 2) |
             (unsigned(state.connection == wavex_midi::UsbConnection::Disabled) << 3);
         if (flags != soft_state_) {
             soft_state_ = flags;
             UINavigator::instance().refreshSoftkeys();
         }
     }
+    uint8_t route_draft_ = 3;
     UsbMode draft_ = UsbMode::Device;
     lv_timer_t* timer_ = nullptr;
     unsigned soft_state_ = ~0u;

@@ -73,6 +73,9 @@ offline backend. Context refresh requests run only while the menu is visible.
   and asynchronous NVS-save status. Save work runs in the application main
   loop; unchanged status rows do not repaint. See [USB port roles](features/panel-controls.md#usb-midi-port-roles-2026-09-23).
 
+  MIDI clock output also offers Off/DIN/USB/Both with explicit Save clock; a
+  successful save applies immediately and stops removed outputs.
+
   Storage also opens Daisy USB import: explicit Refresh, eight folder/WAV cards,
   local SD copy progress and Cancel. Browsing/copying requires idle playback;
   leaving the page does not cancel, and timeouts never replay mutations.

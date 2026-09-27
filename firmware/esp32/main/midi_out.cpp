@@ -6,6 +6,7 @@ namespace wavex_midi {
 namespace {
 portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
 WaveX::Midi::ClockOutputQueue queues[2];
+uint8_t clock_ports = kBoth;
 uint32_t nowMs() {
     return static_cast<uint32_t>(esp_timer_get_time() / 1000);
 }
@@ -20,11 +21,26 @@ uint8_t SendClock(const WaveX::Protocol::SeqClockOutMessage& message, uint8_t po
     const auto now = nowMs();
     uint8_t accepted = 0;
     portENTER_CRITICAL(&mux);
+    ports &= clock_ports;
     for (size_t i = 0; i < 2; ++i)
         if ((ports & (1u << i)) && queues[i].Push(packet, now))
             accepted |= static_cast<uint8_t>(1u << i);
     portEXIT_CRITICAL(&mux);
     return accepted;
+}
+void SetClockPorts(uint8_t ports) {
+    if (ports & ~kBoth)
+        return;
+    const auto now = nowMs();
+    WaveX::Midi::ClockPacket stop;
+    WaveX::Midi::EncodeClock({WaveX::Protocol::MIDI_CLK_STOP, 0, 0}, stop);
+    portENTER_CRITICAL(&mux);
+    const auto removed = clock_ports & ~ports;
+    for (size_t i = 0; i < 2; ++i)
+        if (removed & (1u << i))
+            queues[i].Push(stop, now);  // Stop clears backlog
+    clock_ports = ports;
+    portEXIT_CRITICAL(&mux);
 }
 void Ready(Port port, bool ready) {
     portENTER_CRITICAL(&mux);
