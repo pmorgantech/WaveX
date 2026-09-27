@@ -897,6 +897,14 @@ versioning and release process.
   ESP32-P4 feature branches held no datasheets beyond those already on
   `develop`. AD1938, Daisy Seed, JD9365 and GT9271 datasheets are listed as not
   yet held.
+- Retargeted the frontend to the Waveshare ESP32-P4-Core-DEV-KIT (WIFI6 stays
+  the bench board), placed the AD1938 on VisionSOM-RT1176 SAI1, and replaced
+  the SSI2144/SSI2164 analog plan with the likely SSI2140 VCF and SSI2190
+  voltage-controlled mixer. Each voice drives one SSI2190 channel per stereo
+  bus straight from a DAC through a series resistor for level and pan, making
+  32 CV (cutoff, resonance, left, right) and four SSI2190. The prototype's
+  SSI2164/SSI2144 control mapping no longer applies. Added the SSI2140, SSI2190
+  and Core carrier schematic PDFs.
 
 - Bank Files restores its prior selected index on re-entry, handles bounded
   multi-step encoder turns and filters portable sample folders out of the

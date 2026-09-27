@@ -53,7 +53,7 @@ row above records the downloaded reference, not the updated component choice.
 See the [updated analog target](../../docs/features/analog-voice-board.md) and
 [Microchip's CVB28 page](https://www.microchip.com/en-us/product/mcp48cvb28).
 
-## Frontend and control datasheets (added 2026-09-25)
+## Frontend, control and analog datasheets (added 2026-09-25, 2026-09-27)
 
 Added for the end-state hardware target in
 [architecture §3.1.1](../../docs/architecture.md). The feature branches
@@ -66,6 +66,9 @@ Added for the end-state hardware target in
 | Alpha RV112FF 20 kΩ endless pot | [RV112FF catalog](../datasheets/RV112FF.pdf) | undated, 3 pages | [Taiwan Alpha](https://www.taiwanalpha.com/downloads?id=79&target=products) |
 | PEC11R navigation encoder | [PEC11R datasheet](../datasheets/PEC11R.pdf) | as downloaded | [Bourns](https://www.bourns.com/docs/Product-Datasheets/PEC11R.pdf) |
 | Waveshare 8-DSI-TOUCH-A | [outline drawing](../datasheets/8-DSI-TOUCH-A_dimensions.pdf) | 2025-10-25 | [Waveshare](https://files.waveshare.com/wiki/8-DSI-TOUCH-A/8-DSI-LCD-A-Size-20251025.pdf) |
+| Waveshare ESP32-P4-Core-DEV-KIT (frontend target, 2026-09-27) | [carrier schematic](../datasheets/ESP32-P4-Core-DEV-KIT_schematic.pdf) | 2 sheets, PDF dated 2026-06-07 | [Waveshare](https://files.waveshare.com/wiki/ESP32-P4-Core-DEV-KIT/ESP32-P4-Core-DEV-KIT.pdf) |
+| SSI2140 voice VCF (likely, 2026-09-27) | [SSI2140 datasheet](../datasheets/SSI2140.pdf) | Rev. 3.1.1, March 2023 | [Sound Semiconductor](https://www.soundsemiconductor.com/downloads/ssi2140datasheet.pdf) |
+| SSI2190 VC mixer (likely, 2026-09-27) | [SSI2190 datasheet](../datasheets/SSI2190.pdf) | Rev. 2.0, December 2024 | [Sound Semiconductor](https://www.soundsemiconductor.com/downloads/ssi2190datasheet.pdf) |
 
 The ESP32-P4 technical reference manual (about 3700 pages, 23 MB) is not
 stored; use [Espressif's copy](https://www.espressif.com/sites/default/files/documentation/esp32-p4_technical_reference_manual_en.pdf).
@@ -87,7 +90,7 @@ Electro-Smith CDN refused). Add them with the same checks when available:
 
 ## Verification and updates
 
-All 14 retained files were checked for a PDF signature, parsed with `pdfinfo`, and had
+All 17 retained files were checked for a PDF signature, parsed with `pdfinfo`, and had
 their identifying text inspected with `pdftotext`. These checks establish
 document identity and readability; they do not validate a circuit or select
 a replacement component.

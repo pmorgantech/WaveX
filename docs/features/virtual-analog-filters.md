@@ -82,7 +82,7 @@ nonlinear-loop model:  u = phi(x - k*(G^4*u + S))
 
 These agree when `phi` is the identity, but generally differ under saturation.
 The second equation is a useful **reference candidate**, not a claim to model
-every transistor or the SSI2144. Its difference from current output should be
+every transistor or the SSI2140. Its difference from current output should be
 measured before adding complexity.
 
 First compare a converged host reference using the **same** clipper and gain

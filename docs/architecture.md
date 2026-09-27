@@ -1,7 +1,7 @@
 # WaveX System Architecture
 
 **Status**: Canonical architecture document — this file is the single source of truth for system design.
-**Last updated**: 2026-09-25 (end-state hardware target and datasheet index in §3.1.1, AD1938 / MCP48CVB28 decisions in §3.3); 2026-09-05 (panel controls / USB port facts in §3.1; Track / Instrument / Bank / Sample Pool model 2026-09-04)
+**Last updated**: 2026-09-27 (ESP32-P4-Core-DEV-KIT frontend target, SSI2140/SSI2190 analog parts, AD1938 on VisionSOM SAI1); 2026-09-25 (end-state hardware target and datasheet index in §3.1.1, AD1938 / MCP48CVB28 decisions in §3.3); 2026-09-05 (panel controls / USB port facts in §3.1; Track / Instrument / Bank / Sample Pool model 2026-09-04)
 **Supersedes**: the former `system-architecture.md`, `communication-protocol.md` and `daisy_devel.md`, which carried mutually contradictory hardware claims (ESP32-S3 vs P4, UART vs SPI link, conflicting pin tables). Deleted; see git history.
 
 When this document and the code disagree, the code wins for *as-built* sections and this document wins for *target design* sections; each section is labeled. Pin assignments live in exactly one place: `firmware/shared/config/pin_config.h`. Hardware feature flags live in `firmware/shared/config/hardware_config.h`. Do not duplicate pin tables into documentation.
@@ -14,7 +14,7 @@ WaveX is a modern **sampler / groovebox / drum machine** built around:
 
 - A **8" 1280×800 MIPI-DSI touchscreen** with encoders, a button/pad matrix, and LED feedback — fast, tactile performance workflow (Elektron/MPC-style).
 - A **digital sampler engine** on a Daisy Seed (STM32H750, 480 MHz Cortex-M7, 64 MB SDRAM), organized around a target typed oscillator-source boundary: sampler sources are the implemented product core; wavetable sources are a deferred extension that may share PCM storage infrastructure without sharing sampler playback semantics.
-- A **per-voice analog signal path** — VCF (SSI2144) and VCA (SSI2164) per voice, driven by CV DACs — for genuinely analog filtering and level control.
+- A **per-voice analog signal path** — an SSI2140 VCF per voice and SSI2190 voltage-controlled mixers for per-voice level and mix, driven by CV DACs — for genuinely analog filtering and level control.
 - **CV/Gate outputs** for modular integration.
 - **Modern editing and DSP**: waveform display, trim/slice, normalize, time-stretch, pitch-shift, and "mangling" effects. **All destructive sample editing/mangling is an offline (non-real-time) render**; the real-time audio path only ever plays back prepared data. See `features/offline-sample-editing.md`.
 - A **step/pad sequencer** with song mode as the groovebox core. See `features/sequencer.md`.
@@ -99,7 +99,7 @@ Interfaces are named by function; pin and bus-instance assignments stay in
 
 | Function | Part | Interface | Datasheet |
 |---|---|---|---|
-| Frontend MCU | ESP32-P4 | — | [ESP32-P4](../hardware/datasheets/ESP32-P4_datasheet.pdf) |
+| Frontend MCU | Waveshare **ESP32-P4-Core-DEV-KIT** carrier (vendor lists 32 MB flash, 32 MB PSRAM); the ESP32-P4-WIFI6 remains the bench board until Core bring-up | — | [ESP32-P4](../hardware/datasheets/ESP32-P4_datasheet.pdf), [Core carrier schematic](../hardware/datasheets/ESP32-P4-Core-DEV-KIT_schematic.pdf) |
 | Endless pots | 4× Alpha RV112FF 20 kΩ dual-wiper, read by one MCP3208 (8 ch, 12-bit) | SPI | [RV112FF](../hardware/datasheets/RV112FF.pdf), [MCP3208](../hardware/datasheets/MCP3204_MCP3208.pdf) |
 | Navigation encoders | 2× quadrature encoder (PEC11R on the bench) | PCNT | [PEC11R](../hardware/datasheets/PEC11R.pdf) |
 | Inter-MCU link | UART to the backend | UART | — (framing in `firmware/shared/uart_protocol/`) |
@@ -119,9 +119,15 @@ Interfaces are named by function; pin and bus-instance assignments stay in
 | Sample storage | microSD | SDMMC 4-bit on Daisy; USDHC or SPI on VisionSOM (open) | — |
 | Audio codec | AD1938: 8 mono outputs, 2 mono inputs (one of its two ADC pairs) | SAI1 TDM audio + SPI configuration | not held — [Analog Devices](https://www.analog.com/media/en/technical-documentation/data-sheets/ad1938.pdf) |
 | CV DACs | 4× MCP48CVB28 (8 ch, 12-bit, volatile) = 32 CV for analog filter and mix circuitry; expandable to 6–8 devices | SPI | [MCP48CXBX4/8 family](../hardware/datasheets/MCP48CXBX4_8.pdf) |
+| Voice filter (likely) | SSI2140 multimode VCF, one per voice; exponential cutoff control, linear current-controlled resonance VCA | CV from DACs | [SSI2140](../hardware/datasheets/SSI2140.pdf) |
+| Voice level and mix (likely) | SSI2190 6-into-1 voltage-controlled mixer; linear current control per channel, paralleled current outputs | CV from DACs | [SSI2190](../hardware/datasheets/SSI2190.pdf) |
 
 [TLC5947](../hardware/datasheets/TLC5947.pdf) is kept for the temporary bench
-LED backend only. Datasheets not yet in the repo (AD1938, Daisy Seed, JD9365,
+LED backend only. The Core carrier pin profile, keypad interrupt path and
+PCA9956B driver work are on the unmerged `feat/esp32-p4-core` branch; develop's
+`pin_config.h` still describes the WIFI6 bench board. That branch also carries
+older part choices (5" HX8394 panel, 10 kΩ pots, MCP48CMB28) that this section
+supersedes. Datasheets not yet in the repo (AD1938, Daisy Seed, JD9365,
 GT9271, DIN MIDI optocoupler) are listed in
 the [datasheet index](../hardware/docs/index.md).
 
@@ -149,17 +155,19 @@ Older documents (README pin tables, `system-architecture.md`, `daisy_devel.md`) 
    target. See [Microchip CVB28](https://www.microchip.com/en-us/product/mcp48cvb28).
    **AD1938 plus MCP48CVB28 requires no backend I2C.** The disabled Stage A
    MCP4728 option would still require I2C if revived.
-   Still open: (a) **SAI instance on the Daisy** — the Daisy Seed's SAI1 is
-   committed to its onboard stereo codec (§3.1), so an AD1938 on the Daisy
-   needs the broken-out SAI2 or the onboard codec given up; SAI1 is the target
-   instance on the RT1176, where it is the block expected to carry 8-slot TDM
-   ([migration plan](rt1170-migration.md)); (b) SPI bus/chip-select sharing
+   **SAI1 on the VisionSOM-RT1176 is the target** for the AD1938 (decided
+   2026-09-27); it is the block expected to carry 8-slot TDM
+   ([migration plan](rt1170-migration.md)). The Daisy keeps its onboard stereo
+   codec on its own SAI1 and is not the AD1938 host.
+   Still open: (a) confirm 8-slot TDM on RT1176 SAI1 against the reference
+   manual; (b) SPI bus/chip-select sharing
    between AD1938 and the CV DAC chain, and the DAC count beyond four; (c)
    codec clocking and board connectivity; (d) **SD interface on VisionSOM** —
    USDHC or SPI. None of this enables analog firmware or closes Phase 3.
-2. **Radio**: ESP32-P4 has **no built-in WiFi/Bluetooth** (the WIFI6 board pairs an ESP32-C6 over SDIO). Older docs saying "WiFi/Bluetooth (disabled)" on the P4 were wrong. Decide whether the C6 is ever used (e.g. Ableton Link, sample transfer) or explicitly out of scope.
+2. **Radio**: ESP32-P4 has **no built-in WiFi/Bluetooth** (the WIFI6 bench board pairs an ESP32-C6 over SDIO; check the Core carrier schematic before assuming any radio there). Older docs saying "WiFi/Bluetooth (disabled)" on the P4 were wrong. Decide whether the C6 is ever used (e.g. Ableton Link, sample transfer) or explicitly out of scope.
 3. ~~**ESP32 flash partition table** rework~~ **Done** (roadmap 0.2.2): full 16 MB mapped, factory + two 4 MB OTA slots, vestigial "samples" partition dropped. Flash+boot verification on hardware still pending.
-4. **Analog voice count and CV-per-voice** (affects DAC count, TDM slot mapping, panel space): current plan is 8 voices × (cutoff, resonance, VCA, +1 spare). Confirm before PCB.
+4. **Analog voice count and CV-per-voice** (affects DAC count, TDM slot mapping, panel space): current plan is 8 voices × (cutoff, resonance, left level, right level). With the SSI2190 as the level/pan stage, each voice takes one mixer channel per bus (left, right) driven straight from its own DAC channel, so the per-voice set becomes cutoff, resonance, left and right level — 32 CV, exactly four MCP48CVB28 — and four SSI2190 (two per bus). Details in [analog voice board §3](features/analog-voice-board.md). Confirm before PCB.
+5. **Analog parts (likely, 2026-09-27)**: SSI2140 per-voice VCF and SSI2190 voltage-controlled mixers replace the SSI2144/SSI2164 plan. Control mapping validated on the SSI2144/SSI2164 prototype does not transfer; see [analog voice board §3](features/analog-voice-board.md).
 
 ---
 

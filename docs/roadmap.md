@@ -459,8 +459,9 @@ hardware target is an AD1938 codec (confirmed 2026-09-25; eight mono outputs,
 two mono inputs from one stereo ADC pair) and four volatile-only MCP48CVB28 SPI
 CV DACs (32 CV channels, expandable to six to eight devices); see
 [the target clarification](features/analog-voice-board.md) and
-[architecture §3.1.1](architecture.md). Resolve which SAI carries the AD1938 on
-the Daisy (its SAI1 serves the onboard codec) and the VisionSOM SD interface. AD1938
+[architecture §3.1.1](architecture.md). The AD1938 targets VisionSOM-RT1176 SAI1;
+resolve the VisionSOM SD interface. Analog parts are likely SSI2140 (VCF) and
+SSI2190 (DAC-driven level and pan). AD1938
 and MCP48CVB28 use SPI control; PCA9956B is the frontend I2C LED driver. Resolve
 clocking, final CV allocation and connectivity before implementation.
 Keep both build configurations viable; then prove audio channel/slot order,
