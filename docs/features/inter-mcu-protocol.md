@@ -893,25 +893,3 @@ unchanged. `active_scene` identifies the last recalled slot until a live mix
 edit, slot replacement/clear or Project replacement invalidates that identity;
 `queued_scene` and `active_request_id` identify the outstanding recall.
 See [Scene ownership and timing](project-menu-and-voice-model.md#scenes-and-songs).
-
-
-## USB sample import
-
-The additive `MSG_IMPORT_OP`, `MSG_IMPORT_DATA` and `MSG_IMPORT_STATUS` contracts,
-operation/error enums, limits and packed layouts live in
-[`protocol.h`](../../firmware/shared/spi_protocol/protocol.h). Deploy matching
-images; `PROTOCOL_VERSION` is unchanged. UART is the active transport.
-
-ESP32 owns the USB source; Daisy owns one destination job and an exclusive
-storage lease. BEGIN admits a named new file, DATA supplies offset-addressed
-chunks, COMMIT verifies and publishes, and CANCEL cleans up the owned temporary
-file. GET observes retained status without renewing the lease or replaying work.
-The status echoes the query ID separately from the retained transfer ID.
-
-The sender retains one chunk until its received-offset acknowledgement. It may
-retry DATA; already acknowledged bytes are never rewritten. BEGIN and COMMIT
-are submitted once after successful queue admission; read-only GET recovers a
-lost reply. Cancellation waits for terminal status: DONE takes precedence when
-publication already finished. Timeout/disconnect can leave an unknown result;
-inspect SD imports before retrying. A receiver restart cannot resume a transfer.
-See [USB import](usb-sample-import.md) for ownership, timing and recovery details.

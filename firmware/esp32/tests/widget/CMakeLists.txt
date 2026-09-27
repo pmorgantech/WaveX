@@ -328,19 +328,6 @@ foreach(test_source IN LISTS widget_tests)
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/include)
     endif()
 
-    if(test_name STREQUAL "usb_import_page_test")
-        file(GLOB IMPORT_FONTS ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/fonts/wavex_mono_*.c)
-        target_sources(${test_name} PRIVATE
-            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/pages/ui_usb_import_page.cpp
-            ${WAVEX_CHROME_SOURCES}
-            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/styles/ui_theme.cpp
-            ${IMPORT_FONTS})
-        target_include_directories(${test_name} PRIVATE
-            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/include
-            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/frontend_contracts/include
-            ${CMAKE_CURRENT_SOURCE_DIR}/stubs)
-    endif()
-
     if(test_name STREQUAL "settings_page_test")
         file(GLOB SETTINGS_PAGE_FONTS
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/fonts/wavex_mono_*.c)

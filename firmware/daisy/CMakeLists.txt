@@ -65,7 +65,6 @@ set(WAVEX_COLD_SOURCES
     src/storage/bank_file_job.cpp
     src/storage/bank_session.cpp
     src/storage/sample_file_job.cpp
-    src/storage/usb_import_job.cpp
     src/storage/sample_load_job.cpp
     src/storage/recording_save.cpp
     src/audio/recording_session.cpp
@@ -103,7 +102,6 @@ set(FIRMWARE_SOURCES
     src/storage/bank_file_job.cpp
     src/storage/bank_session.cpp
     src/storage/sample_file_job.cpp
-    src/storage/usb_import_job.cpp
     src/storage/sample_load_job.cpp
     src/storage/recording_save.cpp
     src/audio/recording_session.cpp

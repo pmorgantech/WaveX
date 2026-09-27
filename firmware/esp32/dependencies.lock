@@ -108,7 +108,7 @@ dependencies:
       require: private
       version: '>=5.0'
     source:
-      registry_url: https://components.espressif.com/
+      registry_url: https://components.espressif.com
       type: service
     targets:
     - esp32s2
@@ -117,28 +117,6 @@ dependencies:
     - esp32h4
     - esp32s31
     version: 0.19.0~3
-  espressif/usb_host_msc:
-    component_hash: 865a651c08d0bf2ce255a369778375e493df588dfb0720c3d97e12bfdcc4c0f9
-    dependencies:
-    - name: idf
-      require: private
-      version: '>=4.4.1'
-    - name: espressif/usb
-      registry_url: https://components.espressif.com
-      require: public
-      rules:
-      - if: idf_version >=6.0
-      - if: target not in ["linux"]
-      version: ^1.0.0
-    source:
-      registry_url: https://components.espressif.com/
-      type: service
-    targets:
-    - esp32s2
-    - esp32s3
-    - esp32p4
-    - esp32h4
-    version: 1.1.4
   idf:
     source:
       type: idf
@@ -304,12 +282,10 @@ direct_dependencies:
 - espressif/esp_lcd_touch_gt911
 - espressif/esp_lvgl_port
 - espressif/esp_tinyusb
-- espressif/tinyusb
-- espressif/usb_host_msc
 - lvgl/lvgl
 - waveshare/esp32_p4_nano
 - waveshare/esp_lcd_dsi
 - waveshare/esp_lcd_hx8394
-manifest_hash: 48f37996207b07bc331a97c316f07ca6d6da13e3700db89ed25ed71bd8283f7e
+manifest_hash: 7da82039b8a0c1c5535de1bd92830e9de54523e0ca4b4a78045054c2528a240c
 target: esp32p4
 version: 2.0.0

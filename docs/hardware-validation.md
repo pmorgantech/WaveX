@@ -3744,44 +3744,38 @@ full-load listening remain unrun; related storage gates are still open.
 
 ## HV-042 — USB sample import
 
-**Status:** Open; software tests and compilation only. No USB-stick transfer or
-physical/listening acceptance claimed.
-**Design:** [USB sample import](features/usb-sample-import.md),
+**Status:** Open; blocked on Daisy-owned implementation and confirmed host-port
+setup. The ESP32-hosted implementation from `5d3ba00` was withdrawn on
+2026-09-27. Its host checks passed, but no USB-stick transfer, physical or
+listening result was recorded; none validates this replacement design.
+**Design:** [Daisy USB import target](features/usb-sample-import.md),
 [Phase 5](roadmap.md#phase-5--performance-and-polish).
-**Setup:** Paired current firmware, expendable FAT USB stick and SD, powered
-OTG adapter appropriate to the board, known PCM16 mono/stereo WAVs and an
-unsupported/invalid WAV. Record date, both image hashes, adapter/stick/card
-identities and evidence. Keep original source files for byte comparison.
+**Setup:** Once implemented, matched firmware, expendable USB stick and Daisy
+SD, confirmed Daisy host connector/VBUS arrangement, known mono/stereo WAVs and
+an invalid WAV. Record date, both image hashes and adapter/media identities.
 
-- [ ] **042a — Role/power:** save Storage, restart, confirm saved/active role and
-  stick enumeration. Verify NVS independence across Project New/Load. Switch
-  back to Device and Host MIDI with restart; confirm their enumeration and note
-  lifecycle. Check adapter power using the existing USB host setup procedure.
-- [ ] **042b — Browser/UI:** navigate nested folders, more than eight entries,
-  an empty folder and long supported names by touch/encoder; exercise Up, paging,
-  Refresh and Back/reentry. Require readable names/progress and no clipped cards,
-  stale selection, UI stalls or accidental repeat import.
-- [ ] **042c — Copy/load:** import known mono and stereo files, small and large;
-  compare SD output byte-for-byte with source. Load through Sample Browse,
-  assign and listen. Require original bytes, correct channels/duration and intact
-  unrelated Pool/Track content. Invalid/non-PCM16 files must not publish.
-- [ ] **042d — Refusal/cleanup:** retry a name, including a case-only duplicate;
-  run with full/unavailable SD and competing save/format operations. Cancel at
-  several offsets and around final publication. Require no overwrite, no false
-  success, confirmed cancellation or already-completed success, and no owned
-  temporary file after ordinary failure/cleanup succeeds.
-- [ ] **042e — Disconnect/recovery:** detach USB, interrupt the UART link and
-  restart either board during copy/commit. Require no mutation replay, bounded
-  admission recovery and an honest unknown result when confirmation is lost.
-  Inspect SD before retrying. Cut power on expendable media: inspect filesystem
-  health and retained `.part` files; confirm no automatic orphan publication.
-- [ ] **042f — Playback/load:** import during representative resident and streaming
-  playback while using notes/releases, expression, clock and transport. Record
-  UART queue pressure, foreground/USB task stack and heap, DWT maximum and
-  underruns before/during/after. Require the complete callback/streaming gate,
-  responsive controls and no missing releases; retain any SD stalls as failures.
+- [ ] **042a — Host setup:** confirm Daisy USB host enumeration and power while
+  preserving its CDC/debug/bootloader recovery path. Confirm ESP32 USB MIDI
+  continues receiving notes and sending clock during enumeration and import.
+- [ ] **042b — Browser/UI:** exercise folders, pagination, empty folders, supported
+  long names and stale selections by touch/encoder. Require readable progress,
+  responsive controls and no unintended repeated import after page reentry.
+- [ ] **042c — Copy/load:** import small/large mono/stereo WAVs locally on Daisy;
+  compare SD output byte-for-byte, then load, assign and listen. Confirm no
+  sample payloads traverse the MCU link and unrelated Pool/Track content stays
+  intact. Invalid files must not publish.
+- [ ] **042d — Refusal/cleanup:** exercise duplicate names, full/unavailable SD,
+  competing storage jobs, cancellation and the cancel/publication race. Require
+  no overwrite, accurate terminal results and owned temporary-file cleanup.
+- [ ] **042e — Recovery:** detach USB, interrupt control-link traffic and restart
+  either board during copy/publication. Require no mutation replay or false
+  success. Cut power on expendable media; inspect filesystem health, temporary
+  files and recovery before retrying.
+- [ ] **042f — Loaded playback:** repeat during resident/streamed playback with
+  live USB MIDI, notes/releases, expression, clock and transport. Record copy
+  throughput, foreground stalls, memory high-water, DWT and underruns. Require
+  the complete callback/streaming gate and no missing releases or UI stalls.
 
-**Pass:** all cases above have dated evidence and identities, without data loss,
-false result, stuck state or audio interruption. Adapter setup and hands-on
-listening remain deferred. The 85.3713%/86.5040% capacity findings and Phase 2
-hardware gate remain open regardless of isolated successful imports.
+**Pass:** dated evidence for every case, correct file bytes and ownership, no
+false result, data loss or audio interruption. Hands-on setup/listening remains
+deferred. Preserve the 85.3713%/86.5040% capacity findings and Phase 2 gate.

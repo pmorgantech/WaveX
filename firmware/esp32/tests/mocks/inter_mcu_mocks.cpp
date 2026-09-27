@@ -239,9 +239,3 @@ void inter_mcu_invoke_sample_load_callback(const WaveX::Protocol::SampleLoadRepl
     ++cap.sample_load_reply_calls;
     cap.sample_load_reply = reply;
 }
-
-void inter_mcu_store_import_status(const WaveX::Protocol::ImportStatusMessage& m) {
-    auto& capture = GetInterMcuCapture();
-    ++capture.import_status_calls;
-    capture.import_status = m;
-}

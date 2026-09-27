@@ -304,10 +304,6 @@ function(add_wavex_test test_source)
         )
     endif()
 
-    if(test_name STREQUAL "usb_import_job_test")
-        target_include_directories(${test_name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../esp32/main)
-        target_sources(${test_name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/storage/usb_import_job.cpp)
-    endif()
     if(test_name STREQUAL "sample_load_job_test")
         target_sources(${test_name} PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/../src/storage/sample_load_job.cpp

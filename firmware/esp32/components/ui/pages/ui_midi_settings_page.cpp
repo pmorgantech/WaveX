@@ -8,16 +8,14 @@ namespace wavex_ui {
 namespace {
 using wavex_midi::UsbMode;
 const char* modeName(UsbMode mode) {
-    return mode == UsbMode::Storage ? "Storage" : mode == UsbMode::Host ? "Host" : "Device";
+    return mode == UsbMode::Host ? "Host" : "Device";
 }
 // The mode row's hint depends on which draft is picked, the same fact the
 // row used to state as two separate static "USB Device"/"USB Host" rows -
 // folded into one live subtitle now that the row itself is a Segmented
 // control rather than a plain value.
 const char* modeHint(UsbMode mode) {
-    return mode == UsbMode::Storage ? "USB stick / sample import"
-           : mode == UsbMode::Host  ? "MIDI 1.0 adapter / first cable"
-                                    : "Connect to computer / DAW";
+    return mode == UsbMode::Host ? "MIDI 1.0 adapter / first cable" : "Connect to computer / DAW";
 }
 const char* connectionText(wavex_midi::UsbConnection connection) {
     using Connection = wavex_midi::UsbConnection;
@@ -63,7 +61,7 @@ class MidiSettingsPage : public UISettingsPage {
             "USB port mode",
             static_cast<int>(draft_),
             0,
-            2,
+            1,
             [this](int value) {
                 draft_ = static_cast<UsbMode>(value);
                 refresh();
@@ -133,8 +131,8 @@ class MidiSettingsPage : public UISettingsPage {
     std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override {
         auto keys = UISettingsPage::getSoftkeys();
         const auto state = wavex_midi::ReadUsbPort();
-        keys[2] = {"USB role",
-                   [this] { updateSetting(portModeIndex_, (static_cast<int>(draft_) + 1) % 3); },
+        keys[2] = {"Device / Host",
+                   [this] { updateSetting(portModeIndex_, draft_ == UsbMode::Device ? 1 : 0); },
                    state.connection != wavex_midi::UsbConnection::Disabled && !state.saving,
                    "USB disabled or saving"};
         keys[4] = {"Save mode",

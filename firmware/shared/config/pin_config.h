@@ -43,9 +43,8 @@ extern "C" {
 //     dedicated pins - the board's 4-pin "V D- D+ G" USB connector. It shares
 //     nothing with GPIO24/25.
 //   - GPIO26/GPIO27 are the second full-speed USB transceiver (USB 1.1 OTG
-//     default pair). Left unassigned on purpose: a USB *host* port (USB stick
-//     sample import, a USB MIDI controller) would need them. Do not spend
-//     them on GPIO.
+//     default pair). Left unassigned for a possible additional USB MIDI host
+//     port. Sample import belongs to Daisy. Do not spend these on GPIO.
 // The panel allocation below is the plan in docs/features/panel-controls.md;
 // what is wired on the bench today is only the inter-MCU UART, the I2C
 // keypad, and the PCNT encoders.

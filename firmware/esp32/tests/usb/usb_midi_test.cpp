@@ -526,20 +526,3 @@ TEST_F(UsbMidi, InvalidOrUnreadableStoredModeFallsBackWithoutErasingNvs) {
     EXPECT_EQ(stored, 7);
     EXPECT_FALSE(SaveUsbMode(static_cast<UsbMode>(7)));
 }
-
-namespace wavex_usb {
-esp_err_t StartStorageHost() {
-    return ESP_OK;
-}
-}  // namespace wavex_usb
-TEST_F(UsbMidi, StorageRoleIsSavedAndAppliesOnlyAfterRestart) {
-    ASSERT_TRUE(SaveUsbMode(UsbMode::Storage));
-    ServiceUsbSettings();
-    EXPECT_EQ(ReadUsbPort().active, UsbMode::Device);
-    EXPECT_EQ(ReadUsbPort().saved, UsbMode::Storage);
-    EXPECT_EQ(stored, 2);
-    ASSERT_EQ(StartUsbPort(), ESP_OK);
-    EXPECT_EQ(ReadUsbPort().active, UsbMode::Storage);
-    EXPECT_EQ(host_starts, 0);
-    EXPECT_EQ(device_starts, 1);
-}

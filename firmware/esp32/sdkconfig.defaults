@@ -145,6 +145,3 @@ CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
 
 # Preserve encoder overflow accounting while flash cache is disabled.
 CONFIG_PCNT_ISR_IRAM_SAFE=y
-
-# USB sample import retains long FAT filenames in worker context.
-CONFIG_FATFS_LFN_HEAP=y

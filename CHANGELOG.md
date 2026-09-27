@@ -13,14 +13,6 @@ versioning and release process.
 
 ### Added
 
-- Settings → Storage now imports PCM16 mono/stereo WAVs from a FAT USB stick
-  into Daisy SD `/wavex/imports`, with paged folders, progress, cancellation,
-  collision protection and verified temporary-file publication. A saved Storage
-  USB role shares the existing OTG port and applies after restart. Added the
-  pinned Espressif MSC driver while retaining validated UI/TinyUSB versions.
-  Host transfer, protocol and layout tests cover failure paths; hands-on
-  enumeration, recovery and loaded playback remain open in HV-042.
-
 - Completed Project ownership of global LFO settings and preserved half-step recording quantization in WXP 1.7; documented setting defaults/save/reset scope and corrected Settings persistence and MIDI-clock guidance.
 
 - Scenes now recall all 16 Track levels, pans and mutes as one callback-owned
@@ -1725,6 +1717,11 @@ versioning and release process.
   says it should.
 
 ### Removed
+
+- Withdrawn the ESP32-hosted USB sample importer, Storage USB role, MSC dependency
+  and bulk UART file-transfer protocol. USB import belongs on Daisy with local
+  USB-to-SD copies; ESP32 OTG remains dedicated to MIDI. Daisy implementation
+  and its host-port/storage prerequisites remain open in the roadmap/HV-042.
 
 - The `WAVEX-FILTER` console command, `scripts/wavex_filter.py` and the
   engine-wide slope/drive mailbox: slope and drive are Instrument parameters

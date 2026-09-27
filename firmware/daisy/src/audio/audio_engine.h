@@ -225,10 +225,6 @@ bool StorageJobBusy();
 bool SampleFileBusy();
 void OnSampleFileOp(const WaveX::Protocol::SampleFileOpMessage& request);
 void PumpSampleFile();
-void OnImportOp(const WaveX::Protocol::ImportOpMessage&);
-void OnImportData(const WaveX::Protocol::ImportDataMessage&);
-void PumpImport();
-bool ImportBusy();
 bool ProjectBusy();
 bool BankBusy();
 #if WAVEX_DEBUG_HARNESS_ENABLED

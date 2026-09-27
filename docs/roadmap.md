@@ -181,9 +181,12 @@ playback remains uninterrupted.
   Macros follow. Complete Scene listening, physical controls and loaded timing
   acceptance in [HV-040](hardware-validation.md#hv-040--scene-storage-and-menu).
 - Send effects and their macro controls; tuning/scales.
-- Complete USB import adapter, recovery and playback acceptance in
-  [HV-042](hardware-validation.md#hv-042--usb-sample-import).
-  Optional editable clock-output routing, screen blanking and
+- Implement [Daisy-owned USB sample import](features/usb-sample-import.md):
+  local USB-to-SD copying, with only browser/control/status traffic across the
+  MCU link. Keep ESP32 OTG dedicated to MIDI. Resolve Daisy host-port/power,
+  CDC/debug coexistence and storage scheduling before enabling the feature;
+  hands-on acceptance belongs to HV-042.
+- Optional editable clock-output routing, screen blanking and
   velocity curves require their own scope; current ownership is documented in
   [settings ownership](features/settings-ownership.md). Settings persistence
   physical acceptance remains open in HV-041.

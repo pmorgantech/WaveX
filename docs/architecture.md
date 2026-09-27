@@ -249,16 +249,13 @@ only inline magic numbers:
 | `din_midi` | 5 | 4096 | any | UART read, 100 ms timeout | Bounded so it can observe a stop request |
 | `usb_midi` | 5 | 4096 | any | semaphore / 1 ms | Device mode, woken by TinyUSB |
 | `usb_midi_host` | 5 | 4096 | any | 1 RTOS tick | Host mode, sole owner of IDF host library/client and transfer state |
-| `usb_storage_bus` | 2 | 3072 | any | USB library events | Storage role only |
-| MSC driver | 5 | 4096 | any | USB client events | Storage role only; Espressif driver owns transfers |
-| `usb_import` | 3 | 6144 | any | 5 ms / MSC filesystem calls | Storage role only; sole source file/browser/sender owner |
 | `log_drain` | 1 | 3072 | any | 20 ms delay | Drains the log ring to the console |
 | `scrshot` | 3 | 4096 | any | UART read, 200 ms | Debug builds only |
 | TinyUSB device | esp_tinyusb default | — | — | USB events | Calls `tud_midi_rx_cb` |
 | esp_timer task | 22 | — | 0 | timer queue | Shared; keep callbacks short (guide §11) |
 
-The HS OTG controller runs exactly one role per boot. Settings → MIDI
-stages and saves Device/Host/Storage in the frontend's NVS; Device is the default.
+The HS OTG controller runs exactly one MIDI role per boot. Settings → MIDI
+stages and saves Device/Host in the frontend's NVS; Device is the default.
 The application main loop owns NVS writes, and the UI polls synchronized
 saved/active/connection values. Changing the saved role requires restart;
 there is no live stack handover or automatic fallback after host startup failure.
@@ -269,12 +266,14 @@ IDF allocates the fixed reusable USB transfer buffers and owns their DMA/cache
 maintenance. See [USB MIDI roles](features/panel-controls.md#usb-midi-port-roles-2026-09-23)
 and HV-035 for supported adapters, power checks and remaining acceptance.
 
-Storage uses the same OTG controller with the pinned Espressif MSC driver;
-MIDI device/host tasks are absent in that role. The import worker mounts a FAT
-stick without formatting, reads source WAVs and sends one acknowledged chunk
-at a time over UART. Daisy owns SD admission, verification and publication in
-its main loop; no import work runs in the audio callback. The UI owns no file
-handles. See [USB import](features/usb-sample-import.md) and HV-042 for limits.
+**Target — USB sample import (2026-09-27):** Daisy owns the USB mass-storage
+host, source filesystem and local copy into its SD card. ESP32 retains its
+OTG MIDI role and provides import UI only. The MCU link carries browse/control
+requests and progress/results, not sample-file payloads. The prior ESP32-hosted
+import was withdrawn because it consumed the MIDI port and routed bulk audio
+through the slow inter-MCU link. Daisy port/power, CDC/debug coexistence and
+bounded storage scheduling still need integration; see
+[USB import target](features/usb-sample-import.md) and HV-042.
 
 `panel_task` retains the PCNT 2 ms polling cadence and consumes accumulated
 counts. ESP-IDF limit watch points extend the hardware count with its IRAM-safe

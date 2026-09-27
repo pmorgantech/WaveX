@@ -138,8 +138,6 @@ struct InterMcuCapture {
     int record_status_calls = 0;
     WaveX::Protocol::RecordStatusMessage record_status;
     int sample_file_status_calls = 0;
-    int import_status_calls = 0;
-    WaveX::Protocol::ImportStatusMessage import_status;
     WaveX::Protocol::SampleFileStatusMessage sample_file_status;
     int bank_status_calls = 0;
     int bank_map_status_calls = 0;

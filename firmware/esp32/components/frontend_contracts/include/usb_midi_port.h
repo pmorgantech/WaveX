@@ -4,7 +4,7 @@
 #include <cstdint>
 
 namespace wavex_midi {
-enum class UsbMode : uint8_t { Device, Host, Storage };
+enum class UsbMode : uint8_t { Device, Host };
 enum class UsbConnection : uint8_t { Disabled, Starting, Waiting, Connected, Unsupported, Error };
 struct UsbPortStatus {
     UsbMode active = UsbMode::Device;

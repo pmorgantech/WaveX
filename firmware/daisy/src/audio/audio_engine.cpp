@@ -62,7 +62,6 @@ extern "C" SD_HandleTypeDef hsd1;  // libDaisy per/sdmmc.cpp
 #include "storage/pattern_store.hpp"
 #include "storage/project_session.hpp"
 #include "storage/sample_file_job.hpp"
-#include "storage/usb_import_job.hpp"
 #include "track_live_updates.hpp"
 #include "voice_manager.hpp"
 #include "wav/wav_header_parser.hpp"
@@ -711,7 +710,6 @@ static BssStatic<RecordingSession> s_recording;
 static BssStatic<std::optional<Storage::ProjectSession>> s_project_session;
 static BssStatic<std::optional<Storage::BankSession>> s_bank_session;
 static BssStatic<Storage::SampleFileJob> s_sample_file_job;
-static BssStatic<Storage::UsbImportJob> s_usb_import;
 static SampleFileStatusMessage s_sample_file_status;
 static SampleFileOpMessage s_sample_file_request;
 static bool s_sample_file_send = false;
@@ -2998,29 +2996,7 @@ void PumpRecording() {
     s_recording.Get().Pump(System::GetNow());
 }
 bool SampleFileBusy() {
-    return s_sample_file_job.Get().Busy() || s_usb_import.Get().Busy();
-}
-bool ImportBusy() {
-    return s_usb_import.Get().Busy();
-}
-void OnImportOp(const ImportOpMessage& request) {
-    auto& job = s_usb_import.Get();
-    const bool was_busy = job.Busy();
-    job.Request(request, System::GetNow(), StorageJobBusy() || Storage::CardService::Busy());
-    if (!was_busy && job.Busy()) {
-        CloseWav();
-        CancelEnvelopeJob();
-    }
-}
-void OnImportData(const ImportDataMessage& request) {
-    s_usb_import.Get().Data(request, System::GetNow());
-}
-void PumpImport() {
-    auto& job = s_usb_import.Get();
-    job.Pump(System::GetNow());
-    if (job.ReplyPending() &&
-        Comm::LinkSend(MSG_IMPORT_STATUS, &job.Status(), sizeof(ImportStatusMessage)) >= 0)
-        job.ReplySent();
+    return s_sample_file_job.Get().Busy();
 }
 void OnSampleFileOp(const SampleFileOpMessage& request) {
     if (!IsValidSampleFileOp(request))

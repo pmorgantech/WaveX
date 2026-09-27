@@ -78,8 +78,8 @@ order:
 1. **Never claim a USB pin as GPIO.** One full-speed pair is the
    USB-Serial/JTAG flash and debug port (the cause of the 2026-09-04 MIDI
    storm). The *other* full-speed pair is left free, reserved for a future
-   USB **host** port — USB-stick sample import (Phase 5) or a USB MIDI
-   controller. Two GPIO spent on optionality, deliberately.
+   USB **host** port for a possible additional USB MIDI controller.
+   USB-stick sample import belongs to Daisy. Two GPIO spent on optionality, deliberately.
 2. **Keep what is wired.** Inter-MCU UART, the BSP I2C bus, PCNT unit 1, the
    keypad INT stay where they are.
 3. **Keep the dormant SPI-slave link's five pins reserved** until the SPI
@@ -493,17 +493,14 @@ and the pinned TinyUSB MIDI class in `firmware/esp32/managed_components/`.
 
 ## USB MIDI port roles (2026-09-23)
 
-Settings → MIDI offers **USB port mode: Device / Host / Storage**. Select with the
-encoder or **USB role** softkey, press **Save mode**, wait for **Saved —
+Settings → MIDI offers **USB port mode: Device / Host**. Select with the
+encoder or **Device / Host** softkey, press **Save mode**, wait for **Saved —
 restart to apply**, then restart WaveX. Active mode, saved mode, connection
 and save result are separate readbacks. Leaving without saving discards the
 draft. Device remains the default when no setting exists; invalid/unreadable
 NVS also boots Device and reports the settings error. NVS is never erased
 automatically, and failed writes preserve the last confirmed saved choice.
 This is a device setting, independent of Track routing and Project persistence.
-
-Storage mode provides [USB sample import](usb-sample-import.md) through Settings →
-Storage; it uses the same port and has no MIDI input/output.
 
 Device mode keeps the existing TinyUSB computer/DAW connection. Host mode
 uses ESP-IDF's host library on the same HS OTG controller, with one directly
@@ -531,8 +528,8 @@ allocated once per boot, never per MIDI event or reconnection.
 The connector adapter must carry data and provide suitable 5 V VBUS power to
 the attached MIDI device. Firmware host mode alone does not provide a power
 supply or change board wiring; this implementation adds no VBUS GPIO control.
-Check the board revision/cable power path before the host bench test. Device,
-Host MIDI and Storage are mutually exclusive on this port; the independent USB Serial/JTAG
+Check the board revision/cable power path before the host bench test. Device
+and Host are mutually exclusive on this port; the independent USB Serial/JTAG
 console remains available. Switch back to Device and restart before connecting
 the OTG port to a computer.
 
