@@ -45,6 +45,7 @@ struct DispatchRecord {
     std::vector<WaveX::Protocol::CardOpMessage> card_ops;
     bool card_busy = false;
     bool sample_file_busy = false;
+    bool usb_resident_playback = false;
     std::vector<WaveX::Protocol::UsbStorageOpMessage> usb_storage_ops;
     std::vector<WaveX::Protocol::SampleSeamRequest> sample_seams;
     std::vector<WaveX::Protocol::SampleFileOpMessage> sample_file_ops;

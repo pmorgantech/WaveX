@@ -42,6 +42,10 @@ int CurrentSpeedIndex();
 
 // True while a card is mounted and usable.
 bool IsMounted();
+// Fatal asynchronous I/O failure: controller has been reset, no further SD
+// access or automatic remount until reboot. Resident sample memory is retained.
+void Quarantine();
+bool Quarantined();
 
 // Polls the card-detect pin and handles hot-swap: unmounts on removal and
 // remounts (renegotiating the bus clock) on insertion, so a different card

@@ -4,8 +4,38 @@
 
 #include "fatfs_mock.h"
 
+#include "storage/usb_copy_io.hpp"
 #include "wxcf/wxcf.hpp"
 #include <vector>
+namespace WaveX::Storage::UsbCopyIo {
+namespace {
+FIL source, destination;
+uint32_t total, done;
+}  // namespace
+bool Prepare(FIL& s, FIL& d, uint32_t bytes) {
+    source = s;
+    destination = d;
+    total = bytes;
+    done = 0;
+    return f_lseek(&source, 0) == FR_OK;
+}
+Result Poll(uint32_t, bool cancel, uint32_t& copied) {
+    if (cancel)
+        return Result::Cancelled;
+    uint8_t buffer[512];
+    UINT read = 0, written = 0;
+    const auto size = std::min<uint32_t>(sizeof(buffer), total - done);
+    if (f_read(&source, buffer, size, &read) != FR_OK || read != size ||
+        f_write(&destination, buffer, size, &written) != FR_OK || written != size)
+        return Result::Error;
+    done += written;
+    copied = done;
+    return done == total ? Result::Done : Result::Busy;
+}
+bool DestinationFailed() {
+    return false;
+}
+}  // namespace WaveX::Storage::UsbCopyIo
 namespace {
 using namespace WaveX;
 using namespace Protocol;
@@ -104,7 +134,7 @@ TEST_F(UsbStorageTest, InvalidWavAndWriteCloseRenameFailuresNeverPublish) {
     fs.write_limit = 2;
     job.Request(Op(), 0, true, true);
     Complete();
-    EXPECT_EQ(job.Reply().error, USB_STORAGE_IO);
+    EXPECT_EQ(job.Reply().error, USB_STORAGE_RESTART_REQUIRED);
     fs.write_limit = -1;
     fs.close_result = FR_DISK_ERR;
     job.Request(Op(), 0, true, true);
@@ -128,6 +158,7 @@ TEST_F(UsbStorageTest, CancellationAndDisconnectCleanTemporaryOutput) {
     EXPECT_TRUE(job.Busy());
     cancel.target_id = r.request_id;
     job.Request(cancel, 0, true, true);
+    Complete();
     EXPECT_FALSE(job.Busy());
     EXPECT_EQ(job.Reply().error, USB_STORAGE_CANCELLED);
     EXPECT_EQ(MockFatFS::Instance().GetFile("0:/wavex/imports/.usb-00000029.part"), nullptr);
@@ -135,6 +166,7 @@ TEST_F(UsbStorageTest, CancellationAndDisconnectCleanTemporaryOutput) {
     for (int i = 0; i < 6; ++i)
         job.Pump(i);
     job.Media(false, 8);
+    Complete();
     EXPECT_FALSE(job.Busy());
     EXPECT_EQ(job.Reply().error, USB_STORAGE_STALE);
     EXPECT_EQ(MockFatFS::Instance().GetFile("0:/wavex/imports/Drum.wav"), nullptr);
@@ -156,6 +188,7 @@ TEST_F(UsbStorageTest, MissingOrReplacedDestinationNeverTouchesReplacementCard) 
     ASSERT_NE(fs.GetFile(temp), nullptr);
     fs.AddFile(temp, {9, 8, 7});
     job.DestinationLost();
+    Complete();
     EXPECT_FALSE(job.Busy());
     EXPECT_EQ(job.Reply().error, USB_STORAGE_NOT_READY);
     EXPECT_EQ(*fs.GetFile(temp), (std::vector<uint8_t>{9, 8, 7}));
@@ -194,3 +227,28 @@ TEST_F(UsbStorageTest, BrowserPagesOnlyFoldersAndSupportedNames) {
     EXPECT_EQ(job.Reply().more, 0);
 }
 }  // namespace
+
+TEST_F(UsbStorageTest, ResidentCopyNeedsNoIdleButPublicationAndCancelCleanupDo) {
+    const auto request = Op();
+    job.Request(request, 0, true, true);
+    for (int i = 0; i < 20 && !job.CanPlayResident(); ++i)
+        job.Pump(i, true);
+    ASSERT_TRUE(job.CanPlayResident());
+    EXPECT_EQ(job.Reply().state, USB_STORAGE_COPYING);
+    while (!job.NeedsIdle())
+        job.Pump(30, false);
+    EXPECT_EQ(job.Reply().state, USB_STORAGE_FINALIZING);
+    for (int i = 0; i < 20; ++i)
+        job.Pump(50 + i, false);
+    EXPECT_TRUE(job.Busy());
+    EXPECT_EQ(MockFatFS::Instance().GetFile("0:/wavex/imports/Drum.wav"), nullptr);
+    auto cancel = Op(USB_STORAGE_CANCEL);
+    cancel.target_id = request.request_id;
+    job.Request(cancel, 100, false, false);
+    EXPECT_TRUE(job.Busy());
+    job.Pump(101, false);
+    EXPECT_TRUE(job.Busy());
+    Complete();
+    EXPECT_EQ(job.Reply().error, USB_STORAGE_CANCELLED);
+    EXPECT_EQ(MockFatFS::Instance().GetFile("0:/wavex/imports/Drum.wav"), nullptr);
+}

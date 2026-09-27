@@ -243,7 +243,9 @@ enum UsbStorageState : uint8_t {
     USB_STORAGE_READY,
     USB_STORAGE_COPYING,
     USB_STORAGE_DONE,
-    USB_STORAGE_FAILED
+    USB_STORAGE_FAILED,
+    USB_STORAGE_PREPARING,
+    USB_STORAGE_FINALIZING
 };
 enum UsbStorageError : uint8_t {
     USB_STORAGE_OK,
@@ -256,7 +258,8 @@ enum UsbStorageError : uint8_t {
     USB_STORAGE_NO_SPACE,
     USB_STORAGE_IO,
     USB_STORAGE_CANCELLED,
-    USB_STORAGE_TIMEOUT
+    USB_STORAGE_TIMEOUT,
+    USB_STORAGE_RESTART_REQUIRED
 };
 struct UsbStorageOpMessage {
     uint32_t request_id = 0, target_id = 0, media = 0;
@@ -314,9 +317,10 @@ inline bool IsValidUsbStorageOp(const UsbStorageOpMessage& m) {
            ((m.op != USB_STORAGE_BROWSE && m.op != USB_STORAGE_COPY) || UsbStoragePath(m.path));
 }
 inline bool IsValidUsbStorageStatus(const UsbStorageStatusMessage& m) {
-    if (!m.request_id || m.state > USB_STORAGE_FAILED || m.error > USB_STORAGE_TIMEOUT ||
-        m.count > USB_STORAGE_ENTRIES || m.more > 1 || m.total > USB_STORAGE_MAX_BYTES ||
-        m.copied > m.total || !std::memchr(m.path, 0, sizeof(m.path)))
+    if (!m.request_id || m.state > USB_STORAGE_FINALIZING ||
+        m.error > USB_STORAGE_RESTART_REQUIRED || m.count > USB_STORAGE_ENTRIES || m.more > 1 ||
+        m.total > USB_STORAGE_MAX_BYTES || m.copied > m.total ||
+        !std::memchr(m.path, 0, sizeof(m.path)))
         return false;
     for (unsigned i = 0; i < m.count; ++i)
         if (m.entries[i].directory > 1 ||

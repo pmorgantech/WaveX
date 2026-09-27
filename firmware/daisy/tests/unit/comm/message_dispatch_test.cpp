@@ -1241,3 +1241,26 @@ TEST_F(MessageDispatchTest, UsbStorageValidatesAndAllowsPollingAndCancelDuringLe
     Dispatch(MSG_NOTE_OFF, NoteMessage(60, 0, 0));
     EXPECT_EQ(GetDispatchRecord().note_offs.size(), 1u);
 }
+
+TEST_F(MessageDispatchTest, UsbResidentLeaseAllowsNotesAndTransportButExcludesStreamingAndFiles) {
+    auto& record = GetDispatchRecord();
+    record.sample_file_busy = record.usb_resident_playback = true;
+    Dispatch(MSG_NOTE_ON, NoteMessage(60, 100, 0));
+    Dispatch(MSG_NOTE_OFF, NoteMessage(60, 0, 0));
+    SeqTransportMessage transport;
+    transport.command = SEQ_TRANSPORT_PLAY;
+    Dispatch(MSG_SEQ_TRANSPORT, transport);
+    EXPECT_EQ(record.note_ons.size(), 1u);
+    EXPECT_EQ(record.note_offs.size(), 1u);
+    EXPECT_EQ(record.seq_transports.size(), 1u);
+    InstArpOpMessage arp;
+    arp.request_id = 7;
+    Dispatch(MSG_INST_ARP_OP, arp);
+    EXPECT_EQ(record.arp_ops.size(), 1u);
+    SampleLoadMessage load;
+    Dispatch(MSG_SAMPLE_LOAD, load);
+    EXPECT_TRUE(record.sample_loads.empty());
+    record.project_busy = true;
+    Dispatch(MSG_NOTE_ON, NoteMessage(61, 100, 0));
+    EXPECT_EQ(record.note_ons.size(), 1u);
+}

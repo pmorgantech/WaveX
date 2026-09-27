@@ -181,13 +181,11 @@ playback remains uninterrupted.
   Macros follow. Complete Scene listening, physical controls and loaded timing
   acceptance in [HV-040](hardware-validation.md#hv-040--scene-storage-and-menu).
 - Send effects and their macro controls; tuning/scales.
-- [Daisy USB import](features/usb-sample-import.md): replace blocking MSC/FatFS
-  maintenance with bounded USB **and SD** I/O before supporting concurrent loaded
-  playback. Resolve resident-only versus streamed-playback scope, then implement
-  resumable host/filesystem work, DMA cancellation ownership and SD refill
-  arbitration as described in the feature design. Measure copy throughput,
-  foreground stalls and memory headroom; complete Daisy
-  port/power, CDC/MIDI coexistence and media recovery acceptance in HV-042.
+- [Daisy USB import](features/usb-sample-import.md): measure resident-copy
+  throughput, foreground stalls, memory and callback headroom. Complete port/power,
+  CDC/MIDI coexistence and recovery acceptance in HV-042. Streamed concurrency
+  remains deferred and requires shared SD scheduling/filesystem continuation;
+  preparation/publication still requires idle audio.
 - Complete device/settings persistence and physical acceptance in HV-041;
   save/reset scope is defined in [settings ownership](features/settings-ownership.md).
 - Measured CPU/memory headroom pass. Consider polyphase sample-rate conversion

@@ -51,3 +51,14 @@ TEST(SequencerCommandQueueTest, RejectsNewCommandWhenFullWithoutOverwritingOldes
     ASSERT_TRUE(queue.Pop(received));
     EXPECT_EQ(received.midi_clock.event, 1);
 }
+
+TEST(SequencerCommandQueueTest, IdleAdmissionRequiresAllCommandsConsumed) {
+    WaveX::Sequencer::SequencerCommandQueue<2> queue;
+    queue.Init();
+    WaveX::Sequencer::SequencerCommand command;
+    EXPECT_TRUE(queue.Empty());
+    ASSERT_TRUE(queue.Push(command));
+    EXPECT_FALSE(queue.Empty());
+    ASSERT_TRUE(queue.Pop(command));
+    EXPECT_TRUE(queue.Empty());
+}

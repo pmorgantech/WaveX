@@ -8,6 +8,7 @@
 #if WAVEX_DAISY_SD_CARD_ENABLED && (WAVEX_DAISY_SD_CARD_BACKEND == 1)
 #include "comm/log_ring.h"
 #include "diskio.h"
+#include "sd_sdio.h"
 #include "stm32h7xx_hal.h"
 #include "sys/system.h"
 
@@ -115,6 +116,11 @@ void Report() {
 }
 
 DRESULT Transfer(bool write, BYTE drive, BYTE* buffer, DWORD sector, UINT count) {
+    if (drive == 0 && SdSdio::Quarantined())
+        return RES_NOTRDY;
+    if (drive != 0)
+        return write ? __real_disk_write(drive, buffer, sector, count)
+                     : __real_disk_read(drive, buffer, sector, count);
 #if WAVEX_DEBUG_HARNESS_ENABLED
     // Diagnostic only: audio IRQs remain enabled; this is never callback code.
     if (gap_enabled)

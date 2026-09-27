@@ -1020,10 +1020,18 @@ int main(void) {
 
 #if WAVEX_DAISY_SD_CARD_ENABLED && (WAVEX_DAISY_SD_CARD_BACKEND == 1)
         // Debounced card-detect read; handles hot-swap without a reboot.
-        WaveX::Storage::SdSdio::Poll();
+#if WAVEX_AUDIO_ENGINE_ENABLED
+        // USB import exclusively owns SD through preparation, raw DMA and
+        // publication. Its transfer detects failures; do not remount mid-copy.
+        if (!WaveX::AudioEngine::UsbStorageBusy())
+#endif
+            WaveX::Storage::SdSdio::Poll();
         WaveX::Storage::SdIo::Report();
 #if WAVEX_DEBUG_HARNESS_ENABLED
-        s_sd_probe.Pump();
+#if WAVEX_AUDIO_ENGINE_ENABLED
+        if (!WaveX::AudioEngine::UsbStorageBusy())
+#endif
+            s_sd_probe.Pump();
 #endif
 #endif
 

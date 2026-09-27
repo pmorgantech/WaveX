@@ -83,8 +83,9 @@ offline backend. Context refresh requests run only while the menu is visible.
   successful save applies immediately and stops removed outputs.
 
   Storage also opens Daisy USB import: explicit Refresh, eight folder/WAV cards,
-  local SD copy progress and Cancel. Browsing/copying requires idle playback;
-  leaving the page does not cancel, and timeouts never replay mutations.
+  local SD copy progress and Cancel. Browsing/preparation requires idle audio;
+  copying permits resident playback, and finalization/cleanup waits for idle.
+  Leaving does not cancel; timeouts never replay; controller failures require restart.
   See [USB import](features/usb-sample-import.md).
   Storage offers Format Card, followed by a separate **ALL CARD DATA WILL BE
   LOST** confirmation with Cancel and Erase all data. The backend owns the

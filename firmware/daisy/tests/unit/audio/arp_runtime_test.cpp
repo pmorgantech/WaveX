@@ -80,4 +80,21 @@ TEST_F(ArpRuntimeTest, ReleaseDisableAndRebindRetireOnlyArpOwnedGroups) {
     EXPECT_EQ(voices.GetVoice(0).sequence_release_offset, UINT16_MAX);
     EXPECT_EQ(voices.GetVoice(1).sequence_release_offset, 0);
 }
+TEST_F(ArpRuntimeTest, IdleAdmissionIncludesLatchedNotesBetweenTriggers) {
+    EXPECT_TRUE(runtime.HasNotes());
+    EXPECT_EQ(voices.ActiveVoiceCount(), 0u);
+    LiveNoteEvent release{{1, 0, 60}, 1, 1, 0};
+    runtime.Input(release);
+    EXPECT_FALSE(runtime.HasNotes());
+    map->tracks[0].arp.latch = 1;
+    runtime.Sync(map.get(), voices, Record);
+    LiveNoteEvent press{{2, 0, 60}, 2, 1, 100};
+    runtime.Input(press);
+    release.id = press.id;
+    runtime.Input(release);
+    EXPECT_TRUE(runtime.HasNotes());
+    map->tracks[0].arp.enabled = 0;
+    runtime.Sync(map.get(), voices, Record);
+    EXPECT_FALSE(runtime.HasNotes());
+}
 }  // namespace

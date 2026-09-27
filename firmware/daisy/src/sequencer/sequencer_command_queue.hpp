@@ -60,6 +60,11 @@ class SequencerCommandQueue {
         return true;
     }
 
+    bool Empty() const {
+        return __atomic_load_n(&read_, __ATOMIC_ACQUIRE) ==
+               __atomic_load_n(&write_, __ATOMIC_ACQUIRE);
+    }
+
     // Audio-callback consumer.
     bool Pop(SequencerCommand& command) {
         const uint32_t read = __atomic_load_n(&read_, __ATOMIC_RELAXED);

@@ -21,6 +21,12 @@ class LiveNoteRuntime {
     }
     bool Release(uint8_t source, uint8_t note) { return queue_.Release(source, note); }
     uint32_t Refused() const { return queue_.Refused(); }
+    bool HasHeldInput() const { return queue_.HasHeldInput(); }
+    // Foreground with the callback suspended, or callback consumer only.
+    bool HasQueuedInput() const {
+        LiveNoteEvent event;
+        return queue_.Peek(event);
+    }
     struct IgnoreInput {
         void operator()(const LiveNoteEvent&) const {}
     };

@@ -274,10 +274,14 @@ void ProcessInterMcuMessage(uint8_t msg_type,
     // Keep expression/reset delivery live so a released wheel cannot stick.
     const bool sample_expression = !AudioEngine::ProjectBusy() && !AudioEngine::BankBusy() &&
                                    (msg_type == MSG_MIDI_CC || msg_type == MSG_MIDI_PRESSURE);
+    const bool resident_performance =
+        AudioEngine::UsbResidentPlaybackAllowed() && !AudioEngine::ProjectBusy() &&
+        !AudioEngine::BankBusy() &&
+        (msg_type == MSG_NOTE_ON || msg_type == MSG_SEQ_TRANSPORT || msg_type == MSG_INST_ARP_OP);
     // Project/Bank ownership freezes edits, notes and competing SD operations.
     // Releases and readback remain available; polling cannot replay a job.
     if ((AudioEngine::ProjectBusy() || AudioEngine::BankBusy() || AudioEngine::SampleFileBusy()) &&
-        !project_stop && !sample_expression && msg_type != MSG_HEARTBEAT &&
+        !project_stop && !sample_expression && !resident_performance && msg_type != MSG_HEARTBEAT &&
         msg_type != MSG_STATUS_REQUEST && msg_type != MSG_NOTE_OFF &&
         msg_type != MSG_MIX_STATE_REQ && msg_type != MSG_TRACK_STATE_REQ &&
         msg_type != MSG_SEQ_PATTERN_SYNC && msg_type != MSG_TRACK_BINDING_REQ &&

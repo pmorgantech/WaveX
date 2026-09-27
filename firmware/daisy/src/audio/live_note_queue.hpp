@@ -58,6 +58,15 @@ class LiveNoteQueue {
         return id.Valid() &&
                id.serial <= __atomic_load_n(&keys_[id.source][id.note].overflow, __ATOMIC_ACQUIRE);
     }
+    // Foreground-only scan of producer-owned identity fields. Keep outside an
+    // interrupt mask; the callback writes only each key's overflow watermark.
+    bool HasHeldInput() const {
+        for (const auto& source: keys_)
+            for (const auto& key: source)
+                if (key.pressed != key.released)
+                    return true;
+        return false;
+    }
     uint32_t Refused() const { return refused_; }  // foreground diagnostic
 
    private:

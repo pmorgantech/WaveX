@@ -915,6 +915,9 @@ The UART path carries the exact payload; the unified packet adapter removes its
 fixed envelope padding before validating. The frontend only accepts correlated
 reads or mutation acknowledgements and polls progress without PCM traffic.
 
-Initial host I/O is synchronous and idle-only. A blocked sector read can delay
-status/cancel delivery; a UI timeout means unconfirmed, not cancelled. Leaving
-or reopening the page observes the backend job without resubmitting it.
+Preparing, copying and finalizing are separate states. Admission/preparation
+requires idle audio; prepared DMA copying permits resident notes/transport while
+excluding streamed audition and other storage work. Finalization/Cancel cleanup
+waits for idle audio. Controller reset/quarantine reports restart-required.
+Preparation still uses synchronous I/O and can delay status/Cancel; a UI timeout
+means unconfirmed. Leaving/reopening observes without resubmitting work.

@@ -153,7 +153,8 @@ class UsbStoragePage : public UIPage {
     bool busy() const {
         return known_ &&
                (state_.state == USB_STORAGE_WAITING || state_.state == USB_STORAGE_SCANNING ||
-                state_.state == USB_STORAGE_COPYING);
+                state_.state == USB_STORAGE_COPYING || state_.state == USB_STORAGE_PREPARING ||
+                state_.state == USB_STORAGE_FINALIZING);
     }
     static uint32_t nextId() {
         uint32_t id;
@@ -299,6 +300,9 @@ class UsbStoragePage : public UIPage {
                 case USB_STORAGE_CANCELLED:
                     hint = "Cancelled. Refresh to browse.";
                     break;
+                case USB_STORAGE_RESTART_REQUIRED:
+                    hint = "Transfer failed; stop playback, then restart Daisy before retrying";
+                    break;
                 case USB_STORAGE_TIMEOUT:
                     hint = "USB not ready. Connect a powered stick to Daisy and Refresh.";
                     break;
@@ -310,6 +314,10 @@ class UsbStoragePage : public UIPage {
             hint = "Waiting for Daisy USB media; playback paused";
         else if (state_.state == USB_STORAGE_SCANNING)
             hint = "Reading USB folder; playback paused";
+        else if (state_.state == USB_STORAGE_PREPARING)
+            hint = "Preparing file; playback paused";
+        else if (state_.state == USB_STORAGE_FINALIZING)
+            hint = "Stop transport, release notes and clear arp latch to finish";
         else if (state_.state == USB_STORAGE_READY)
             hint = "Select a WAV to copy locally to SD /wavex/imports";
         else if (state_.state == USB_STORAGE_DONE)
@@ -318,7 +326,7 @@ class UsbStoragePage : public UIPage {
             !state_.error) {
             std::snprintf(message,
                           sizeof(message),
-                          "Copying on Daisy: %lu / %lu bytes; playback paused",
+                          "Copying: %lu / %lu bytes; resident playback available",
                           static_cast<unsigned long>(state_.copied),
                           static_cast<unsigned long>(state_.total));
             hint = message;

@@ -224,6 +224,7 @@ void LoadCvCalFromSd();
 bool StorageJobBusy();
 bool SampleFileBusy();
 bool UsbStorageBusy();
+bool UsbResidentPlaybackAllowed();
 void OnUsbStorageOp(const WaveX::Protocol::UsbStorageOpMessage& request);
 void PumpUsbStorage();
 void OnSampleFileOp(const WaveX::Protocol::SampleFileOpMessage& request);

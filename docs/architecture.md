@@ -321,12 +321,14 @@ and HV-035 for supported adapters, power checks and remaining acceptance.
 **As built — USB sample import (2026-09-27):** Daisy owns the USB mass-storage
 host, source filesystem and local copy into its SD card. ESP32 retains its
 OTG MIDI role and provides Settings → Storage → USB import. Only browser/control
-requests and progress/results cross the MCU link. The initial implementation
-requires idle playback and uses a foreground storage lease with a callback
-stop/ack boundary. USB DMA reads use an aligned non-cacheable sector buffer;
-source media is read-only. Vendor MSC calls can block, so concurrent playback
-import remains unimplemented. Physical port/power, CDC coexistence, copy/recovery
-and headroom acceptance remain in [HV-042](hardware-validation.md#hv-042--usb-sample-import).
+requests and progress/results cross the MCU link. Browsing and filesystem
+preparation/publication use an idle stop/ack lease. Prepared sector maps permit
+resident playback during a foreground, single-sector USB/SD DMA copy; streamed
+audition and competing storage work remain excluded. USB uses an aligned
+non-cacheable D2 buffer; SDMMC uses a dedicated cache-maintained AXI buffer.
+Transfer failures reset/quarantine the affected controller until reboot.
+Physical port/power, CDC coexistence, copy/recovery and headroom acceptance remain
+in [HV-042](hardware-validation.md#hv-042--usb-sample-import).
 See [USB import](features/usb-sample-import.md) for limits and ownership.
 
 `panel_task` retains the PCNT 2 ms polling cadence and consumes accumulated

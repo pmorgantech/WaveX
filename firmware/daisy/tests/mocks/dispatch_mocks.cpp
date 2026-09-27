@@ -213,6 +213,9 @@ bool ProjectBusy() {
 void OnUsbStorageOp(const Protocol::UsbStorageOpMessage& m) {
     Test::GetDispatchRecord().usb_storage_ops.push_back(m);
 }
+bool UsbResidentPlaybackAllowed() {
+    return Test::GetDispatchRecord().usb_resident_playback;
+}
 bool SampleFileBusy() {
     return WaveX::Test::GetDispatchRecord().sample_file_busy;
 }

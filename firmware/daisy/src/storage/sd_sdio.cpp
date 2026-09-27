@@ -63,6 +63,7 @@ static_assert(WAVEX_DAISY_SD_CARD_SPEED >= 0 && WAVEX_DAISY_SD_CARD_SPEED < kSpe
 
 int s_speed_index = WAVEX_DAISY_SD_CARD_SPEED;
 bool s_mounted = false;
+bool s_quarantined = false;
 daisy::DaisySeed* s_hw = nullptr;
 uint32_t s_media_generation = 1;
 CardEventCallback s_card_cb = nullptr;
@@ -258,6 +259,14 @@ bool ConfigureAndMount(int start_index) {
 
 }  // namespace
 
+void Quarantine() {
+    s_quarantined = true;
+    s_mounted = false;
+    ++s_media_generation;
+}
+bool Quarantined() {
+    return s_quarantined;
+}
 bool IsMounted() {
     return s_mounted;
 }
@@ -330,6 +339,8 @@ void SetCardEventCallback(CardEventCallback cb) {
 }
 
 void Poll() {
+    if (s_quarantined)
+        return;
 #if WAVEX_DAISY_SD_CARD_DETECT_PIN >= 0
     if (s_hw == nullptr) {
         return;

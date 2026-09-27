@@ -8,6 +8,13 @@ namespace WaveX::AudioEngine {
 // immutable prepared map. Groups/deadlines belong only to generated arp notes.
 class ArpRuntime {
    public:
+    // Callback owner, or foreground under a short interrupt mask.
+    bool HasNotes() const {
+        for (const auto& track: tracks_)
+            if (track.arp.Config().enabled && track.arp.Count())
+                return true;
+        return false;
+    }
     template <typename Record>
     void Sync(const SequencerVoiceMap* map, VoiceManager& voices, Record record) {
         for (uint8_t t = 0; t < kNumTracks; ++t) {

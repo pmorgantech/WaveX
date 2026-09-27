@@ -54,3 +54,20 @@ TEST(UsbStorageWire, RejectsForeignPathsTraversalAndUnterminatedNames) {
     op.target_id = 8;
     EXPECT_TRUE(IsValidUsbStorageOp(op));
 }
+
+TEST(UsbStorageWire, PreparationAndFinalizationRemainCorrelated) {
+    UsbStorageStatusMessage s;
+    s.request_id = 7;
+    s.operation_id = 5;
+    s.total = s.copied = 2044;
+    for (auto state: {USB_STORAGE_PREPARING, USB_STORAGE_COPYING, USB_STORAGE_FINALIZING}) {
+        s.state = state;
+        ASSERT_TRUE(IsValidUsbStorageStatus(s));
+        UsbRoundTrip(MSG_USB_STORAGE_STATUS, s);
+    }
+    s.error = USB_STORAGE_RESTART_REQUIRED;
+    EXPECT_TRUE(IsValidUsbStorageStatus(s));
+    UsbRoundTrip(MSG_USB_STORAGE_STATUS, s);
+    s.state = USB_STORAGE_FINALIZING + 1;
+    EXPECT_FALSE(IsValidUsbStorageStatus(s));
+}

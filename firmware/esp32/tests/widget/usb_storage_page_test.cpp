@@ -180,3 +180,20 @@ TEST_F(UsbStoragePageTest, LongNamesFitEightCardsAndTouchSelects) {
     ASSERT_EQ(mutations.size(), 1u);
     EXPECT_EQ(mutations[0].op, USB_STORAGE_COPY);
 }
+
+TEST_F(UsbStoragePageTest, PreparingCopyingAndFinalizingKeepCancelAndPreventDuplicateImports) {
+    Ready();
+    Select();
+    for (auto stage: {USB_STORAGE_PREPARING, USB_STORAGE_COPYING, USB_STORAGE_FINALIZING}) {
+        status.state = stage;
+        Advance(7);
+        EXPECT_FALSE(page->getSoftkeys()[4].enabled);
+        EXPECT_TRUE(page->getSoftkeys()[5].enabled);
+        Select();
+        EXPECT_EQ(mutations.size(), 1u);
+    }
+    Press(5);
+    ASSERT_EQ(mutations.size(), 2u);
+    EXPECT_EQ(mutations.back().op, USB_STORAGE_CANCEL);
+    EXPECT_EQ(mutations.back().target_id, mutations.front().request_id);
+}

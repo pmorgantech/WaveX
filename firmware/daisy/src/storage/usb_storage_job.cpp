@@ -2,6 +2,7 @@
 
 #include "card_space.hpp"
 #include "fatfs_wav_reader.hpp"
+#include "usb_copy_io.hpp"
 #include "wav/wav_header_parser.hpp"
 #include <algorithm>
 #include <cstdio>
@@ -49,13 +50,24 @@ void UsbStorageJob::DestinationLost() {
     // The old volume has already been unmounted. Its FIL is invalid; never
     // unlink an identically named file on a newly inserted card.
     target_open_ = owned_ = false;
-    Finish(USB_STORAGE_NOT_READY);
+    if (CanPlayResident()) {
+        cancel_ = true;
+        if (!terminal_error_)
+            terminal_error_ = USB_STORAGE_NOT_READY;
+    } else
+        Finish(USB_STORAGE_NOT_READY);
 }
 void UsbStorageJob::Media(bool ready, uint32_t generation) {
     ready_ = ready;
     generation_ = generation;
-    if (Busy() && phase_ != Phase::Wait && (!ready || state_.media != generation))
-        Finish(USB_STORAGE_STALE);
+    if (Busy() && phase_ != Phase::Wait && (!ready || state_.media != generation)) {
+        if (CanPlayResident()) {
+            cancel_ = true;
+            if (!terminal_error_)
+                terminal_error_ = USB_STORAGE_STALE;
+        } else
+            Finish(USB_STORAGE_STALE);
+    }
 }
 void UsbStorageJob::Request(
     const UsbStorageOpMessage& m, uint32_t now, bool available, bool idle, bool destination_ready) {
@@ -66,7 +78,12 @@ void UsbStorageJob::Request(
         return;
     if (m.op == USB_STORAGE_CANCEL) {
         if (m.target_id == state_.operation_id && Busy()) {
-            Finish(USB_STORAGE_CANCELLED);
+            if (CanPlayResident()) {
+                cancel_ = true;
+                if (!terminal_error_)
+                    terminal_error_ = USB_STORAGE_CANCELLED;
+            } else
+                Finish(USB_STORAGE_CANCELLED);
             Respond(m.request_id);
         } else if (m.target_id != state_.operation_id)
             reply_.error = USB_STORAGE_STALE;
@@ -82,6 +99,8 @@ void UsbStorageJob::Request(
         reply_.error = Busy() || !available ? USB_STORAGE_BUSY : USB_STORAGE_STOP_FIRST;
         return;
     }
+    cancel_ = false;
+    terminal_error_ = USB_STORAGE_OK;
     request_ = m;
     state_ = {};
     state_.operation_id = m.request_id;
@@ -93,8 +112,8 @@ void UsbStorageJob::Request(
     skipped_ = 0;
     Respond(m.request_id);
 }
-void UsbStorageJob::Pump(uint32_t now) {
-    if (!Busy())
+void UsbStorageJob::Pump(uint32_t now, bool idle_lease) {
+    if (!Busy() || (NeedsIdle() && !idle_lease))
         return;
     if (phase_ == Phase::Wait) {
         if (now - started_ >= 10000) {
@@ -110,7 +129,7 @@ void UsbStorageJob::Pump(uint32_t now) {
         state_.media = generation_;
         phase_ = request_.op == USB_STORAGE_BROWSE ? Phase::OpenDirectory : Phase::OpenSource;
         state_.state =
-            request_.op == USB_STORAGE_BROWSE ? USB_STORAGE_SCANNING : USB_STORAGE_COPYING;
+            request_.op == USB_STORAGE_BROWSE ? USB_STORAGE_SCANNING : USB_STORAGE_PREPARING;
         Respond(state_.operation_id);
         return;
     }
@@ -207,38 +226,44 @@ void UsbStorageJob::Pump(uint32_t now) {
                 break;
             }
             target_open_ = owned_ = true;
-            phase_ = Phase::Read;
-            break;
-        }
-        case Phase::Read: {
-            const auto want = std::min<uint32_t>(sizeof(buffer_), state_.total - state_.copied);
-            if (f_read(&source_, buffer_, want, &bytes_) != FR_OK || bytes_ != want) {
+            if (!UsbCopyIo::Prepare(source_, destination_, state_.total)) {
                 Finish(USB_STORAGE_IO);
                 break;
             }
-            phase_ = Phase::Write;
-            break;
-        }
-        case Phase::Write: {
-            UINT written = 0;
-            if (f_write(&destination_, buffer_, bytes_, &written) != FR_OK || written != bytes_) {
-                Finish(USB_STORAGE_IO);
-                break;
-            }
-            state_.copied += written;
-            phase_ = state_.copied == state_.total ? Phase::Close : Phase::Read;
-            break;  // progress is read through GET, never a bulk/status flood
-        }
-        case Phase::Close: {
             const auto a = f_close(&source_), b = f_close(&destination_);
             source_open_ = target_open_ = false;
             if (a != FR_OK || b != FR_OK) {
                 Finish(USB_STORAGE_IO);
                 break;
             }
-            phase_ = Phase::Verify;
+            phase_ = Phase::Copy;
+            state_.state = USB_STORAGE_COPYING;
+            Respond(state_.operation_id);
             break;
         }
+        case Phase::Copy: {
+            auto copied = state_.copied;
+            const auto result = UsbCopyIo::Poll(now, cancel_, copied);
+            state_.copied = copied;
+            if (result == UsbCopyIo::Result::Busy)
+                break;
+            if (result == UsbCopyIo::Result::Error)
+                terminal_error_ = USB_STORAGE_RESTART_REQUIRED;
+            if (result == UsbCopyIo::Result::Cancelled && !terminal_error_)
+                terminal_error_ = USB_STORAGE_CANCELLED;
+            if (UsbCopyIo::DestinationFailed())
+                owned_ = false;  // Controller reset: leave orphan on the old card.
+            phase_ = Phase::AwaitIdle;
+            state_.state = USB_STORAGE_FINALIZING;
+            Respond(state_.operation_id);
+            break;
+        }
+        case Phase::AwaitIdle:
+            if (terminal_error_)
+                Finish(terminal_error_);
+            else
+                phase_ = Phase::Verify;
+            break;
         case Phase::Verify: {
             if (f_open(&destination_, temporary_, FA_READ) != FR_OK) {
                 Finish(USB_STORAGE_IO);

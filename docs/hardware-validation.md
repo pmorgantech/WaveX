@@ -3782,7 +3782,8 @@ Refresh/copy. Record date, both image hashes and adapter/media identities.
 - [ ] **042a — Host setup:** confirm Daisy USB host enumeration and power while
   preserving its CDC/debug/bootloader recovery path. Confirm ESP32 USB MIDI
   retains its saved role and connection. Verify notes work again after import;
-  new note/transport starts must be refused during the maintenance lease.
+  new note/transport starts must be refused during preparation, then accepted
+  during the resident-copy phase. Streamed audition stays excluded throughout.
 - [ ] **042b — Browser/UI:** exercise folders, pagination, empty folders, supported
   long names and stale selections by touch/encoder. Require readable progress,
   correct timeout/unconfirmed messaging and no unintended repeated import after
@@ -3800,14 +3801,21 @@ Refresh/copy. Record date, both image hashes and adapter/media identities.
   output. Require no mutation replay or false
   success. Cut power on expendable media; inspect filesystem health, temporary
   files and recovery before retrying.
-- [ ] **042f — Loaded playback (blocked):** current firmware deliberately refuses
-  import while sounding/playing; first verify that refusal. Concurrent import
-  requires bounded USB/SD I/O and explicit filesystem/stream-refill arbitration;
-  this remains software implementation work in the roadmap. Once available, repeat during
-  resident/streamed playback with
-  live USB MIDI, notes/releases, expression, clock and transport. Record copy
-  throughput, foreground stalls, memory high-water, DWT and underruns. Require
-  the complete callback/streaming gate and no missing releases or UI stalls.
+- [ ] **042f — Resident playback during copy:** prepare a sufficiently large WAV
+  while idle. Wait for copying, then run resident notes, arpeggiator and sequencer
+  with USB/DIN MIDI releases, expression and clock. Require prompt control/status,
+  exact output bytes and no audio underruns. Streamed audition and competing
+  file jobs must remain refused. Copy completion must wait for idle before
+  publication, including queued notes and latched arp gaps. Clear the arp latch
+  through its controls before finalization. Cancel must drain the transfer and wait for idle
+  cleanup. Record `usb_copy_io` foreground peak, full `audio_callback` DWT peak,
+  throughput, memory high-water and both image hashes. Repeat fragmented files,
+  slow media, USB loss and SD faults; forced controller reset must report restart
+  required, retain resident playback and prevent buffer reuse before retirement.
+  SD reset can leave an owned temporary file; require no access to replacement
+  media before reboot. Preparation/finalization stalls are separate idle-only
+  measurements. Streamed concurrency remains software backlog, not an unrun
+  acceptance case for this implementation.
 
 **Pass:** dated evidence for every case, correct file bytes and ownership, no
 false result, data loss or audio interruption. Hands-on setup/listening remains

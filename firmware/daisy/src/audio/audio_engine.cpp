@@ -109,6 +109,7 @@ PROFILE_DEFINE_ZONE(voice_events);
 PROFILE_DEFINE_ZONE(voice_modulation);
 PROFILE_DEFINE_ZONE(voice_render);
 PROFILE_DEFINE_ZONE(wav_pump_io);
+PROFILE_DEFINE_ZONE(usb_copy_io);
 PROFILE_DEFINE_ZONE(format_conversion);
 PROFILE_DEFINE_ZONE(ring_buffer_push);
 PROFILE_DEFINE_ZONE(prebuffer_audio);
@@ -2057,6 +2058,7 @@ void Init(DaisySeed& hw, float sample_rate, bool sdram_available) {
     PROFILE_REGISTER_ZONE(voice_modulation);
     PROFILE_REGISTER_ZONE(voice_render);
     PROFILE_REGISTER_ZONE(wav_pump_io);
+    PROFILE_REGISTER_ZONE(usb_copy_io);
     PROFILE_REGISTER_ZONE(format_conversion);
     PROFILE_REGISTER_ZONE(ring_buffer_push);
     PROFILE_REGISTER_ZONE(prebuffer_audio);
@@ -2710,7 +2712,8 @@ void OnSeqTransport(const SeqTransportMessage& m) {
         }
         return;
     }
-    if ((UsbStorageBusy() || WaveX::PatternStore::BlocksEdits()) &&
+    if (((UsbStorageBusy() && !UsbResidentPlaybackAllowed()) ||
+         WaveX::PatternStore::BlocksEdits()) &&
         m.command != SEQ_TRANSPORT_STOP && m.command != SEQ_TRANSPORT_CONFIGURE)
         return;
     // Publish before enqueuing PLAY: its first downbeat is due in the same
@@ -3007,8 +3010,23 @@ bool SampleFileBusy() {
 bool UsbStorageBusy() {
     return s_usb_storage.Get().Busy();
 }
+bool UsbResidentPlaybackAllowed() {
+    return s_usb_storage.Get().CanPlayResident() && !s_usb_storage_lease;
+}
+static bool PrepareStorageMaintenance();
+static bool UsbPlaybackIdle() {
+    if (s_live_notes.HasHeldInput())
+        return false;
+    const auto primask = __get_PRIMASK();
+    __disable_irq();
+    const bool sounding = s_voice_manager.ActiveVoiceCount() || s_seq_transport.IsPlaying() ||
+                          s_seq_transport.IsArmed() || s_live_notes.HasQueuedInput() ||
+                          !s_seq_command_queue.Empty() || s_arps.Get().HasNotes();
+    __set_PRIMASK(primask);
+    return !sounding && !IsWavPlaying();
+}
 static void ReleaseUsbStorage() {
-    if (s_usb_storage_lease && !UsbStorageBusy()) {
+    if (s_usb_storage_lease && (!UsbStorageBusy() || s_usb_storage.Get().CanPlayResident())) {
         FinishCardFormat();
         s_usb_storage_lease = false;
     }
@@ -3018,14 +3036,7 @@ void OnUsbStorageOp(const UsbStorageOpMessage& request) {
         return;
     auto& job = s_usb_storage.Get();
     const bool available = !StorageJobBusy() && !Storage::CardService::Busy();
-    // Foreground snapshot of callback-owned scalars/voice states. No DSP,
-    // filesystem work or waits under the short interrupt mask.
-    const auto primask = __get_PRIMASK();
-    __disable_irq();
-    const bool sounding = s_voice_manager.ActiveVoiceCount() || s_seq_transport.IsPlaying() ||
-                          s_seq_transport.IsArmed();
-    __set_PRIMASK(primask);
-    bool idle = !sounding && !IsWavPlaying();
+    bool idle = UsbPlaybackIdle();
     if (available && idle && request.op != USB_STORAGE_GET && request.op != USB_STORAGE_CANCEL &&
         request.request_id != job.Reply().operation_id) {
         // Reuse the existing callback stop/ack boundary to retire any queued
@@ -3056,9 +3067,16 @@ void PumpUsbStorage() {
         job.DestinationLost();
 #endif
     if (job.Busy()) {
-        Storage::UsbHostStorage::Pump();
+        if (job.NeedsIdle() && !s_usb_storage_lease && UsbPlaybackIdle())
+            s_usb_storage_lease = PrepareStorageMaintenance();
+        if (s_usb_storage_lease)
+            Storage::UsbHostStorage::Pump();
         job.Media(Storage::UsbHostStorage::Ready(), Storage::UsbHostStorage::Generation());
-        job.Pump(System::GetNow());
+        if (!job.NeedsIdle()) {
+            PROFILE_SCOPE(usb_copy_io);
+            job.Pump(System::GetNow(), false);
+        } else
+            job.Pump(System::GetNow(), s_usb_storage_lease);
     }
     ReleaseUsbStorage();
     if (job.ReplyPending() &&
@@ -3144,9 +3162,7 @@ void PumpSampleFile() {
     if (s_sample_file_send && Comm::LinkSend(MSG_SAMPLE_FILE_STATUS, &status, sizeof(status)) >= 0)
         s_sample_file_send = false;
 }
-bool PrepareCardFormat() {
-    if (StorageJobBusy())
-        return false;
+static bool PrepareStorageMaintenance() {
     CloseWav();
     WaveX::Sequencer::SequencerCommand command;
     command.type = WaveX::Sequencer::SequencerCommandType::Transport;
@@ -3159,6 +3175,9 @@ bool PrepareCardFormat() {
         return false;
     }
     return true;
+}
+bool PrepareCardFormat() {
+    return !StorageJobBusy() && PrepareStorageMaintenance();
 }
 void FinishCardFormat() {
     // Resident PCM remains owned by its Tracks, just as on card removal.
@@ -3278,6 +3297,9 @@ void TakeMidiDiagnostics(DiagPushMessage& out) {
     out.step = head.step;
 }
 void OnMidiClockEvent(const MidiClockEventMessage& m) {
+    if (UsbStorageBusy() && !UsbResidentPlaybackAllowed() &&
+        (m.event == MIDI_CLK_START || m.event == MIDI_CLK_CONTINUE))
+        return;
     if (!IsValidMidiClockEvent(m))
         return;
     if (m.event == MIDI_CLK_TICK)
@@ -3350,6 +3372,8 @@ void OnNoteOn(const NoteMessage& note_msg) {
         OnNoteOff(note_msg);
         return;
     }
+    if (UsbStorageBusy() && !UsbResidentPlaybackAllowed())
+        return;
     if (!NoteAddressesTrack(note_msg.channel))
         ++s_midi_notes;
     uint8_t tracks[kNumTracks];

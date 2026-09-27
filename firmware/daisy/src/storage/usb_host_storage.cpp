@@ -7,6 +7,7 @@
 #include "ff_gen_drv.h"
 #include "sd_sdio.h"
 #include "usbh_msc.h"
+#include "usbh_msc_scsi.h"
 
 #include <cstring>
 extern "C" {
@@ -120,6 +121,30 @@ void Pump() {
 bool Ready() {
     return initialized && !failed && mounted && host.IsDeviceConnected() && host.GetReady();
 }
+ReadResult ReadSector(uint32_t sector, uint8_t* out) {
+    if (!Ready())
+        return ReadResult::Error;
+    const auto result = USBH_MSC_SCSI_Read(&hUsbHostHS, 0, sector, sector_buffer, 1);
+    if (result == USBH_BUSY)
+        return ReadResult::Busy;
+    if (result != USBH_OK)
+        return ReadResult::Error;
+    std::memcpy(out, sector_buffer, 512);
+    return ReadResult::Done;
+}
+void AbortRead() {
+    // Reset retires DMA without waiting in the vendor halt loop. This host is
+    // quarantined until reboot; FS_INTERNAL CDC is a different controller.
+    HAL_NVIC_DisableIRQ(OTG_HS_IRQn);
+    HAL_NVIC_DisableIRQ(OTG_HS_EP1_IN_IRQn);
+    HAL_NVIC_DisableIRQ(OTG_HS_EP1_OUT_IRQn);
+    __HAL_RCC_USB_OTG_HS_FORCE_RESET();
+    __DSB();
+    __HAL_RCC_USB_OTG_HS_RELEASE_RESET();
+    failed = true;
+    mounted = false;
+    ++generation;
+}
 uint32_t Generation() {
     return generation;
 }
@@ -127,6 +152,10 @@ uint32_t Generation() {
 #else
 namespace WaveX::Storage::UsbHostStorage {
 void Pump() {}
+ReadResult ReadSector(uint32_t, uint8_t*) {
+    return ReadResult::Error;
+}
+void AbortRead() {}
 bool Ready() {
     return false;
 }

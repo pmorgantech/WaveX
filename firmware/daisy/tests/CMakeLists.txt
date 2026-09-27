@@ -398,3 +398,6 @@ endforeach()
 # from host-based testing as they require STM32 HAL headers. These should be:
 # 1. Run on target hardware, or
 # 2. Refactored with better mocks to avoid hardware dependencies
+
+# Real pinned FatFS plus controlled hardware completion for raw USB import.
+add_subdirectory(storage_io)

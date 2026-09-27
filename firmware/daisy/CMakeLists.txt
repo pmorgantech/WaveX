@@ -66,6 +66,7 @@ set(WAVEX_COLD_SOURCES
     src/storage/bank_session.cpp
     src/storage/usb_storage_job.cpp
     src/storage/usb_host_storage.cpp
+    src/storage/usb_copy_io.cpp
     src/storage/sample_file_job.cpp
     src/storage/sample_load_job.cpp
     src/storage/recording_save.cpp
@@ -105,6 +106,7 @@ set(FIRMWARE_SOURCES
     src/storage/bank_session.cpp
     src/storage/usb_storage_job.cpp
     src/storage/usb_host_storage.cpp
+    src/storage/usb_copy_io.cpp
     src/storage/sample_file_job.cpp
     src/storage/sample_load_job.cpp
     src/storage/recording_save.cpp
@@ -443,7 +445,7 @@ target_compile_options(wavex_lfo_math PRIVATE -w)
 target_link_libraries(${FIRMWARE_NAME} PRIVATE wavex_lfo_math)
 
 target_link_options(${FIRMWARE_NAME} PRIVATE
-    "-Wl,--wrap=disk_read,--wrap=disk_write,--wrap=HAL_SD_IRQHandler"
+    "-Wl,--wrap=disk_read,--wrap=disk_write,--wrap=HAL_SD_IRQHandler,--wrap=SDMMC_CmdWriteSingleBlock,--wrap=SDMMC_CmdSendStatus"
 )
 
 # Set linker specs to use nano library with nosys stubs

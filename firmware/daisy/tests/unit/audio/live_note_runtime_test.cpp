@@ -315,3 +315,19 @@ TEST_F(LiveNotes, MonoOverflowOffFallsBackOnceAndDoesNotResurrectReleasedKeys) {
     notes.Drain(&map, voices);
     EXPECT_EQ(Held(0), 0u);
 }
+
+TEST_F(LiveNotes, IdleAdmissionIncludesQueuedAndHeldInput) {
+    EXPECT_FALSE(notes.HasHeldInput());
+    EXPECT_FALSE(notes.HasQueuedInput());
+    ASSERT_TRUE(notes.Press(0, 60, 100, 1));
+    EXPECT_TRUE(notes.HasHeldInput());
+    EXPECT_TRUE(notes.HasQueuedInput());
+    notes.Drain(&map, voices);
+    EXPECT_TRUE(notes.HasHeldInput());
+    EXPECT_FALSE(notes.HasQueuedInput());
+    notes.Release(0, 60);
+    EXPECT_FALSE(notes.HasHeldInput());
+    EXPECT_TRUE(notes.HasQueuedInput());
+    notes.Drain(&map, voices);
+    EXPECT_FALSE(notes.HasQueuedInput());
+}

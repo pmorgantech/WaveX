@@ -13,10 +13,12 @@ versioning and release process.
 
 ### Added
 
-- Documented the concurrent USB-import prerequisites found in the pinned USB
-  and SD/FatFS paths: resumable enumeration/metadata, transfer cancellation
-  ownership and stream-refill arbitration. Playback admission remains guarded
-  until these software changes are implemented and tested.
+- Daisy USB copies now permit resident notes and sequencer playback between idle
+  preparation and final publication/cleanup. Prepared sector maps remove FatFS
+  calls from the copy phase; single-sector USB/SD DMA steps, bounded command
+  polling, transfer watchdogs and explicit cancellation ownership keep foreground
+  work bounded. Controller failures require restart. Streamed audition remains
+  excluded; real-FatFS/dispatch/UI tests and HV-042 retain the hardware boundary.
 
 - Settings → MIDI now saves Linear, Soft, Hard or Fixed 100 input velocity
   curves. DIN and both USB roles share one mapping before note admission;
@@ -36,9 +38,9 @@ versioning and release process.
 - Daisy-owned USB sample import with a read-only MSC host, local WAV-to-SD copy,
   no-overwrite publication and Settings → Storage browser/progress/cancel UI.
   ESP32 OTG remains available for MIDI; no PCM crosses the MCU link. Import
-  requires idle playback because vendor USB reads can block. Host coverage and
-  build checks accompany the feature; physical/recovery/headroom acceptance
-  remains open in HV-042, including future concurrent playback support.
+  requires idle audio for preparation/publication; resident playback is allowed
+  during prepared copying. Host coverage and build checks accompany the feature;
+  physical/recovery/headroom acceptance remains open in HV-042.
 
 - Completed Project ownership of global LFO settings and preserved half-step recording quantization in WXP 1.7; documented setting defaults/save/reset scope and corrected Settings persistence and MIDI-clock guidance.
 
