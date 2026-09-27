@@ -77,6 +77,8 @@ offline backend. Context refresh requests run only while the menu is visible.
   and asynchronous NVS-save status. Save work runs in the application main
   loop; unchanged status rows do not repaint. See [USB port roles](features/panel-controls.md#usb-midi-port-roles-2026-09-23).
 
+  MIDI input offers Linear/Soft/Hard/Fixed 100 velocity curves with Save curve;
+  only future DIN/USB presses use the confirmed device preference.
   MIDI clock output also offers Off/DIN/USB/Both with explicit Save clock; a
   successful save applies immediately and stops removed outputs.
 

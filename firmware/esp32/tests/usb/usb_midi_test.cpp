@@ -610,3 +610,73 @@ TEST(DisplaySettings, TimeoutAndBrightnessPersistTogetherWithLegacyMigration) {
     EXPECT_EQ(wavex_display::ReadSettings().saved_blank_minutes, 5);
     EXPECT_EQ(wavex_display::ReadSettings().error, ESP_ERR_INVALID_RESPONSE);
 }
+
+TEST(VelocitySettings, CurvesKeepReleaseAndMonotonicValidPresses) {
+    nvs_result = commit_result = ESP_OK;
+    for (int curve = 0; curve != 4; ++curve) {
+        stored = curve;
+        LoadVelocity();
+        EXPECT_EQ(MapInputVelocity(0), 0);
+        EXPECT_EQ(MapInputVelocity(128), 128);
+        EXPECT_EQ(MapInputVelocity(255), 255);
+        int previous = 0;
+        for (int v = 1; v <= 127; ++v) {
+            const int mapped = MapInputVelocity(v);
+            EXPECT_GE(mapped, 1);
+            EXPECT_LE(mapped, 127);
+            EXPECT_GE(mapped, previous);
+            if (curve == 0)
+                EXPECT_EQ(mapped, v);
+            if (curve == 1)
+                EXPECT_GE(mapped, v);
+            if (curve == 2)
+                EXPECT_LE(mapped, v);
+            if (curve == 3)
+                EXPECT_EQ(mapped, 100);
+            previous = mapped;
+        }
+        if (curve != 3)
+            EXPECT_EQ(MapInputVelocity(127), 127);
+    }
+    stored = 1;
+    LoadVelocity();
+    EXPECT_EQ(MapInputVelocity(64), 96);
+    stored = 2;
+    LoadVelocity();
+    EXPECT_EQ(MapInputVelocity(64), 32);
+}
+TEST(VelocitySettings, OnlyConfirmedSavesChangeFutureNotes) {
+    nvs_result = commit_result = ESP_OK;
+    stored = -1;
+    LoadVelocity();
+    EXPECT_EQ(MapInputVelocity(64), 64);
+    EXPECT_FALSE(SaveVelocity(static_cast<VelocityCurve>(4)));
+    ASSERT_TRUE(SaveVelocity(VelocityCurve::Hard));
+    EXPECT_FALSE(SaveVelocity(VelocityCurve::Soft));
+    EXPECT_EQ(MapInputVelocity(64), 64);
+    ServiceVelocity();
+    EXPECT_EQ(MapInputVelocity(64), 32);
+    LoadVelocity();
+    EXPECT_EQ(ReadVelocity().saved, VelocityCurve::Hard);
+    ASSERT_TRUE(SaveVelocity(VelocityCurve::Soft));
+    commit_result = ESP_FAIL;
+    ServiceVelocity();
+    EXPECT_EQ(ReadVelocity().error, ESP_FAIL);
+    EXPECT_EQ(ReadVelocity().active, VelocityCurve::Hard);
+    EXPECT_EQ(ReadVelocity().saved, VelocityCurve::Hard);
+    EXPECT_EQ(MapInputVelocity(64), 32);
+    commit_result = ESP_OK;
+    ASSERT_TRUE(SaveVelocity(VelocityCurve::Soft));
+    ServiceVelocity();
+    EXPECT_EQ(MapInputVelocity(64), 96);
+    stored = 99;
+    LoadVelocity();
+    EXPECT_EQ(ReadVelocity().error, ESP_ERR_INVALID_RESPONSE);
+    EXPECT_EQ(MapInputVelocity(64), 64);
+    EXPECT_EQ(stored, 99);
+    nvs_result = ESP_FAIL;
+    LoadVelocity();
+    EXPECT_EQ(ReadVelocity().error, ESP_FAIL);
+    EXPECT_EQ(ReadVelocity().saved, VelocityCurve::Linear);
+    nvs_result = ESP_OK;
+}

@@ -71,6 +71,7 @@ bool WaveXApplication::initialize() {
 #ifndef WAVEX_TEST_BUILD
     wavex_display::LoadSettings();
     wavex_midi::LoadClockRoute();
+    wavex_midi::LoadVelocity();
     // Reroute ESP_LOGx through the non-blocking ring before anything chatty
     // starts; see log_ring.h for why the default blocking sink is a problem.
     if (wavex_log_ring_install() != ESP_OK) {
@@ -142,6 +143,7 @@ void WaveXApplication::run() {
 #ifndef WAVEX_TEST_BUILD
         wavex_midi::ServiceUsbSettings();
         wavex_midi::ServiceClockRoute();
+        wavex_midi::ServiceVelocity();
         wavex_display::ServiceSettings();
 #endif
         // UART operations are handled by inter_mcu

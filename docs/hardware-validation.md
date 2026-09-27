@@ -3754,6 +3754,14 @@ record both image hashes. Use expendable Project copies and note device values.
   failure and backlight wake-write failure; retain confirmed settings and retry
   wake on input. Verify migration from an older brightness-only NVS image.
 
+- [ ] **041g — Velocity curves:** send a measured velocity sweep through DIN,
+  USB Device and USB Host with a velocity-layered Instrument. Save each curve;
+  require Linear/Soft/Hard/Fixed 100 response for future presses only. Hold keys
+  across curve changes and release normally, including note-on-zero releases;
+  require no stuck notes or duplicate mapping. Pattern/panel velocities must
+  retain their existing values. Restart and load/New Project; retain the saved
+  curve. Inject NVS failure and retry; keep the last confirmed response.
+
 **Pass:** explicit owners survive the above boundaries, no false save success,
 no partial restoration or stuck UI/audio. Power-interruption/card recovery and
 full-load listening remain unrun; related storage gates are still open.

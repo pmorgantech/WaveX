@@ -8,6 +8,11 @@
 namespace wavex_ui {
 namespace {
 using wavex_midi::UsbMode;
+using wavex_midi::VelocityCurve;
+const char* curveName(int curve) {
+    constexpr const char* names[] = {"Linear", "Soft", "Hard", "Fixed 100"};
+    return curve >= 0 && curve < 4 ? names[curve] : "Unknown";
+}
 const char* routeName(int ports) {
     constexpr const char* names[] = {"Off", "DIN", "USB", "Both"};
     return ports >= 0 && ports < 4 ? names[ports] : "Unknown";
@@ -55,6 +60,7 @@ class MidiSettingsPage : public UISettingsPage {
         const auto state = wavex_midi::ReadUsbPort();
         draft_ = state.saved;
         route_draft_ = wavex_midi::ReadClockRoute().saved;
+        curve_draft_ = wavex_midi::ReadVelocity().saved;
         soft_state_ = ~0u;
 
         addSection("INPUTS");
@@ -109,7 +115,20 @@ class MidiSettingsPage : public UISettingsPage {
         // single occurrence.
         addInfo("Expression", "CC1 / Ch. Pressure");
         setDesc("Expression", "Routed to Instrument Mod");
-        addUnimplemented("Velocity curve", "Velocity passes through unchanged");
+        addSetting(
+            "Velocity curve",
+            static_cast<int>(curve_draft_),
+            0,
+            3,
+            [this](int value) {
+                curve_draft_ = static_cast<VelocityCurve>(value);
+                refresh();
+            },
+            [](int value) { return std::string(curveName(value)); });
+        setSegmented("Velocity curve");
+        setDesc("Velocity curve", "DIN / USB input; Save curve applies to new notes");
+        addInfo("Velocity status", "Select, then Save curve");
+        setDesc("Velocity status", "Soft raises dynamics; Hard lowers; Fixed uses 100");
 
         addSection("CLOCK");
         addInfo("Clock source", "Internal or MIDI");
@@ -151,6 +170,14 @@ class MidiSettingsPage : public UISettingsPage {
                    [this] { updateSetting(portModeIndex_, draft_ == UsbMode::Device ? 1 : 0); },
                    state.connection != wavex_midi::UsbConnection::Disabled && !state.saving,
                    "USB disabled or saving"};
+        const auto velocity = wavex_midi::ReadVelocity();
+        keys[3] = {"Save curve",
+                   [this] {
+                       wavex_midi::SaveVelocity(curve_draft_);
+                       refresh();
+                   },
+                   !velocity.saving && (curve_draft_ != velocity.saved || velocity.error != ESP_OK),
+                   "No change or save in progress"};
         keys[4] = {"Save mode",
                    [this] {
                        wavex_midi::SaveUsbMode(draft_);
@@ -181,7 +208,12 @@ class MidiSettingsPage : public UISettingsPage {
         len = AppendKvInt(out, cap, len, "clockports", route.active);
         len = AppendKvInt(out, cap, len, "clocksaved", route.saved);
         len = AppendKvInt(out, cap, len, "clocksaving", route.saving);
-        return AppendKvInt(out, cap, len, "clockerror", route.error);
+        len = AppendKvInt(out, cap, len, "clockerror", route.error);
+        const auto velocity = wavex_midi::ReadVelocity();
+        len = AppendKvInt(out, cap, len, "velocitycurve", static_cast<int>(velocity.active));
+        len = AppendKvInt(out, cap, len, "velocitysaved", static_cast<int>(velocity.saved));
+        len = AppendKvInt(out, cap, len, "velocitysaving", velocity.saving);
+        return AppendKvInt(out, cap, len, "velocityerror", velocity.error);
     }
 
    private:
@@ -219,16 +251,25 @@ class MidiSettingsPage : public UISettingsPage {
              : route.error != ESP_OK       ? "Save failed - retry"
              : route_draft_ != route.saved ? "Select, then Save clock"
                                            : "Saved and active");
+        const auto velocity = wavex_midi::ReadVelocity();
+        info("Velocity status",
+             velocity.saving                  ? "Saving..."
+             : velocity.error != ESP_OK       ? "Save failed - retry"
+             : curve_draft_ != velocity.saved ? "Select, then Save curve"
+                                              : "Saved and active");
         const unsigned flags =
-            (unsigned(route.saving) << 4) | (unsigned(route_draft_ != route.saved) << 5) |
-            (unsigned(route.error != ESP_OK) << 6) | unsigned(state.saving) |
-            (unsigned(draft_ != state.saved) << 1) | (unsigned(state.save_result != ESP_OK) << 2) |
+            (unsigned(velocity.saving) << 7) | (unsigned(curve_draft_ != velocity.saved) << 8) |
+            (unsigned(velocity.error != ESP_OK) << 9) | (unsigned(route.saving) << 4) |
+            (unsigned(route_draft_ != route.saved) << 5) | (unsigned(route.error != ESP_OK) << 6) |
+            unsigned(state.saving) | (unsigned(draft_ != state.saved) << 1) |
+            (unsigned(state.save_result != ESP_OK) << 2) |
             (unsigned(state.connection == wavex_midi::UsbConnection::Disabled) << 3);
         if (flags != soft_state_) {
             soft_state_ = flags;
             UINavigator::instance().refreshSoftkeys();
         }
     }
+    VelocityCurve curve_draft_ = VelocityCurve::Linear;
     uint8_t route_draft_ = 3;
     UsbMode draft_ = UsbMode::Device;
     lv_timer_t* timer_ = nullptr;

@@ -13,6 +13,11 @@ versioning and release process.
 
 ### Added
 
+- Settings → MIDI now saves Linear, Soft, Hard or Fixed 100 input velocity
+  curves. DIN and both USB roles share one mapping before note admission;
+  releases, held-note identity and programmed Pattern velocities are preserved.
+  Failed saves retain the active curve; physical acceptance remains HV-041g.
+
 - Display settings now offer Off/1/5/10/30-minute screen blanking. Save display
   persists brightness and timeout together, migrates existing brightness
   preferences, and retains confirmed values on save failure. Backlight wake

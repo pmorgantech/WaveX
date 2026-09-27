@@ -16,7 +16,8 @@ Settings is a navigation group; it is not a second owner of musical state.
 | Oscillators, envelopes, filters, modulation, per-voice LFO and arp | Instrument / WXI, embedded in Bank or Project snapshot | Instrument defaults | Apply/Revert and Instrument save; Project captures current sound |
 | Solo, held keys, expression, transport position, LFO phase, selection and audition | Transient runtime | Cleared at boot | Never serialized as musical settings; Project load stops voices/transport and clears solos |
 | MIDI clock output ports | Device / ESP32 NVS | Both available DIN/USB outputs | Settings → MIDI: Off/DIN/USB/Both; Save clock applies after successful commit, independent of Project |
-| Rotation, velocity curve | Fixed behavior / build | Landscape, unchanged velocity | No editable preference yet |
+| MIDI input velocity curve | Device / ESP32 NVS | Linear | Settings → MIDI: Linear/Soft/Hard/Fixed 100; Save curve applies to future DIN/USB presses after successful commit |
+| Rotation | Fixed behavior / build | Landscape | No editable preference yet |
 | CV calibration | Analog backend | Backend defaults | Analog hardware and persistent calibration acceptance remain deferred |
 
 ## Project transaction
@@ -69,3 +70,18 @@ panel. Touch/button/encoder activity wakes at the selected brightness. The UI
 service owns backlight I/O and only marks wake complete after a successful
 hardware write. MIDI/transport and audio keep running while the screen is blank.
 Physical timing and wake/recovery acceptance remain in HV-041f/HV-018c.
+
+## MIDI input velocity
+
+**Save curve** persists Linear, Soft, Hard or Fixed 100 independently of the
+Project. Linear preserves input. Hard uses rounded `v²/127` with a minimum
+press velocity of 1; Soft uses its reflected curve; Fixed maps presses to 100.
+All preserve zero-velocity release semantics. Missing preferences use Linear;
+invalid/unreadable records report an error and use Linear without erasing NVS.
+Failed saves retain the confirmed curve and permit retry.
+
+DIN, USB Device and USB Host share one mapping at MIDI note admission, before
+routing/velocity-zone selection on Daisy. Existing held-note identities and
+releases remain intact when the curve changes. Panel/Track-addressed notes and
+programmed Pattern velocities bypass this input preference. The MIDI path reads
+one atomic choice and performs no NVS I/O. Physical/playing checks are HV-041g.

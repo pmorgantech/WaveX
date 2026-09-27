@@ -185,9 +185,8 @@ playback remains uninterrupted.
   maintenance with bounded host I/O before supporting concurrent loaded playback.
   Measure copy throughput, foreground stalls and memory headroom; complete Daisy
   port/power, CDC/MIDI coexistence and media recovery acceptance in HV-042.
-- Optional velocity curves remain; current ownership is documented in
-  [settings ownership](features/settings-ownership.md). Settings persistence
-  physical acceptance remains open in HV-041.
+- Complete device/settings persistence and physical acceptance in HV-041;
+  save/reset scope is defined in [settings ownership](features/settings-ownership.md).
 - Measured CPU/memory headroom pass. Consider polyphase sample-rate conversion
   only when profiling identifies a meaningful linear-interpolation cost or
   quality limit.

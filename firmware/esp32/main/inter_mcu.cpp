@@ -10,6 +10,7 @@
 #include "comm/note_delivery.h"
 #include "comm/statistics.h"
 #include "comm/task_mutex.h"
+#include "midi_settings_store.h"
 #include "ui/mixer_solo.h"
 #if WAVEX_SPI_LINK_ENABLED
 #include "links/esp_spi_link.h"
@@ -209,7 +210,7 @@ esp_err_t inter_mcu_send_note_on_midi(uint8_t note, uint8_t velocity, uint8_t ch
     // channel with stray high bits cannot forge a Track address.
     return send_note(WaveX::Protocol::MSG_NOTE_ON,
                      note,
-                     velocity,
+                     wavex_midi::MapInputVelocity(velocity),
                      channel & WaveX::Protocol::NOTE_ADDR_INDEX_MASK);
 }
 
