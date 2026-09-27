@@ -13,6 +13,11 @@ versioning and release process.
 
 ### Added
 
+- Documented the concurrent USB-import prerequisites found in the pinned USB
+  and SD/FatFS paths: resumable enumeration/metadata, transfer cancellation
+  ownership and stream-refill arbitration. Playback admission remains guarded
+  until these software changes are implemented and tested.
+
 - Settings → MIDI now saves Linear, Soft, Hard or Fixed 100 input velocity
   curves. DIN and both USB roles share one mapping before note admission;
   releases, held-note identity and programmed Pattern velocities are preserved.

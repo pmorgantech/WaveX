@@ -68,7 +68,7 @@ copy work into small steps does not bound those calls. USB initialization and
 host processing therefore run only while an admitted maintenance job owns the
 stop/ack lease. New notes and transport starts are refused until it finishes;
 releases remain admissible. A blocked read can delay foreground status and
-Cancel processing. This is not concurrent performance-mode import. Bounded MSC
+Cancel processing. This is not concurrent performance-mode import. Bounded USB/SD
 I/O and measured loaded-playback support remain roadmap work.
 
 The wire contract is centralized in [protocol.h](../../firmware/shared/spi_protocol/protocol.h)
@@ -78,6 +78,59 @@ names its target operation. GET only observes. The UI rejects stale replies,
 disables duplicate actions while awaiting acknowledgement, and reports an
 unconfirmed result on timeout. Returning to the page queries state without
 replaying work. Reboot ends backend job history; no persistent resume is implied.
+
+## Concurrent import: implementation requirements (open)
+
+The current maintenance lease remains required. Inspection of the pinned local
+libraries found several independent blocking paths, not just the copy chunk:
+
+| Path | Current blocking behavior | Required boundary before playback admission |
+|---|---|---|
+| USB host startup/enumeration | Host processing and port reset contain delays; initialization can also wait | Idle-only preparation or an elapsed-time host state machine |
+| MSC sector read | `USBH_MSC_Read` loops around BOT/SCSI progress, with a ten-second sector timeout | One foreground poll per pass, explicit completion/cancel ownership and DMA retirement before buffer reuse |
+| Source FatFS calls | `f_open`, header seeks and directory traversal may read several sectors | A resumable filesystem operation; a short caller buffer alone does not bound metadata work |
+| SD target preparation | `f_getfree`, directory creation and cluster allocation can traverse/write FAT metadata | Prepared destination or resumable metadata work under a single volume owner |
+| SD data/close/publication | The current SD driver starts DMA and then waits; card-ready/command polling and filesystem flushes can block | Scheduled transfer completion and bounded command/error handling, including flush/rename/cleanup |
+
+The pinned FatFS API is synchronous, with shared per-volume state and a static
+long-filename work buffer. Returning a temporary disk error is not an async
+continuation: it can poison a `FIL` or leave a write partially advanced. Do not
+retry such operations as if they had no effects, or call FatFS recursively from
+a storage wait loop. Any bridge must define the lifetime of the file, volume
+metadata and DMA buffers across every yield.
+
+### Ownership and admission
+
+- Each physical transfer needs a device, direction, sector range, media
+  generation, owned buffer, deadline and terminal result. Cancellation ends
+  hardware ownership before releasing the buffer; a timeout is not evidence
+  that DMA has stopped.
+- One foreground owner advances the import job and publishes copied bytes only
+  after successful target completion. Temporary-file ownership and no-overwrite
+  publication remain unchanged. Generation loss must not clean up replacement
+  media.
+- Resident playback needs prompt foreground note/release, clock and transport
+  service as well as an uninterrupted callback. Keeping interrupts enabled
+  during a synchronous wait does not establish that requirement.
+- Streamed audition additionally shares SD and FatFS with the destination. Its
+  refill deadline takes priority over import, with explicit volume/controller
+  arbitration. Holding a volume lease while waiting for USB must not starve it.
+- Admission must describe which phases support playback. If preparation or
+  publication still needs idle time, report that state and wait for it explicitly;
+  do not silently stop playback or call a blocking cleanup after cancellation.
+
+The implementation scope still needs a choice between **resident playback
+first** and **resident plus streamed playback**. Both require bounded USB and
+target I/O; the latter also requires integrating the existing stream reader
+with the shared storage scheduler. This is software work, not a hands-on
+validation prerequisite. Keep it in the roadmap until implemented.
+
+Host acceptance must cover repeated busy responses, slow/failing devices,
+cancellation at each transfer stage, disconnect/generation races, exact copied
+bytes, no-overwrite publication and scheduling under refill pressure. Use the
+real pinned FatFS implementation for filesystem continuation tests. Hardware
+latency, throughput, cache/DMA behavior and listening remain HV-042f; no bound or
+concurrent-playback result is claimed from this investigation.
 
 ## Validation and remaining work
 
@@ -90,7 +143,7 @@ CDC/MIDI coexistence or memory headroom.
 
 [HV-042](../hardware-validation.md#hv-042--usb-sample-import) owns hands-on setup,
 copy/load/listening, recovery and performance acceptance. The loaded-playback
-case is blocked on bounded host I/O. Preserve the 85.3713%/86.5040% capacity
+case is blocked on bounded USB/SD I/O. Preserve the 85.3713%/86.5040% capacity
 findings and the open Phase 2 gate.
 
 ## Withdrawn implementation

@@ -3802,7 +3802,8 @@ Refresh/copy. Record date, both image hashes and adapter/media identities.
   files and recovery before retrying.
 - [ ] **042f — Loaded playback (blocked):** current firmware deliberately refuses
   import while sounding/playing; first verify that refusal. Concurrent import
-  requires a bounded host-I/O implementation. Once available, repeat during
+  requires bounded USB/SD I/O and explicit filesystem/stream-refill arbitration;
+  this remains software implementation work in the roadmap. Once available, repeat during
   resident/streamed playback with
   live USB MIDI, notes/releases, expression, clock and transport. Record copy
   throughput, foreground stalls, memory high-water, DWT and underruns. Require

@@ -182,8 +182,11 @@ playback remains uninterrupted.
   acceptance in [HV-040](hardware-validation.md#hv-040--scene-storage-and-menu).
 - Send effects and their macro controls; tuning/scales.
 - [Daisy USB import](features/usb-sample-import.md): replace blocking MSC/FatFS
-  maintenance with bounded host I/O before supporting concurrent loaded playback.
-  Measure copy throughput, foreground stalls and memory headroom; complete Daisy
+  maintenance with bounded USB **and SD** I/O before supporting concurrent loaded
+  playback. Resolve resident-only versus streamed-playback scope, then implement
+  resumable host/filesystem work, DMA cancellation ownership and SD refill
+  arbitration as described in the feature design. Measure copy throughput,
+  foreground stalls and memory headroom; complete Daisy
   port/power, CDC/MIDI coexistence and media recovery acceptance in HV-042.
 - Complete device/settings persistence and physical acceptance in HV-041;
   save/reset scope is defined in [settings ownership](features/settings-ownership.md).
