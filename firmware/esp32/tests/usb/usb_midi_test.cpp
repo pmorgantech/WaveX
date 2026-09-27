@@ -79,6 +79,8 @@ int fail_alloc, alloc_calls;
 bool reject_on, reject_off, output_ready, tx_queued, tx_success, fail_claim, fail_submit;
 esp_err_t nvs_result, commit_result;
 int stored, staged;
+int display_stored = -1, display_staged = -1;
+bool staged_display = false;
 
 void CompleteTransfer(usb_transfer_t* t,
                       usb_transfer_status_t status,
@@ -299,17 +301,34 @@ esp_err_t nvs_get_u8(nvs_handle_t, const char*, uint8_t* value) {
     return ESP_OK;
 }
 esp_err_t nvs_set_u8(nvs_handle_t, const char*, uint8_t value) {
+    staged_display = false;
     staged = value;
     return ESP_OK;
 }
 esp_err_t nvs_commit(nvs_handle_t) {
-    if (commit_result == ESP_OK)
-        stored = staged;
+    if (commit_result == ESP_OK) {
+        if (staged_display)
+            display_stored = display_staged;
+        else
+            stored = staged;
+    }
     return commit_result;
 }
 void nvs_close(nvs_handle_t) {}
+esp_err_t nvs_get_u16(nvs_handle_t, const char*, uint16_t* value) {
+    if (display_stored < 0)
+        return ESP_ERR_NVS_NOT_FOUND;
+    *value = static_cast<uint16_t>(display_stored);
+    return ESP_OK;
+}
+esp_err_t nvs_set_u16(nvs_handle_t, const char*, uint16_t value) {
+    staged_display = true;
+    display_staged = value;
+    return ESP_OK;
+}
 
 TEST(DisplaySettings, SaveAndReloadBrightness) {
+    display_stored = -1;
     nvs_result = commit_result = ESP_OK;
     stored = staged = -1;
     wavex_display::LoadSettings();
@@ -318,13 +337,15 @@ TEST(DisplaySettings, SaveAndReloadBrightness) {
     EXPECT_TRUE(wavex_display::ReadSettings().saving);
     EXPECT_FALSE(wavex_display::SaveBrightness(55));
     wavex_display::ServiceSettings();
-    EXPECT_EQ(stored, 42);
+    EXPECT_EQ(display_stored, (5 << 8) | 42);
+    EXPECT_EQ(stored, -1);
     EXPECT_EQ(wavex_display::ReadSettings().saved_brightness, 42);
     stored = 42;
     wavex_display::LoadSettings();
     EXPECT_EQ(wavex_display::ReadSettings().saved_brightness, 42);
 }
 TEST(DisplaySettings, InvalidValueAndFailedCommitRetainConfirmedBrightness) {
+    display_stored = -1;
     nvs_result = commit_result = ESP_OK;
     stored = 255;
     wavex_display::LoadSettings();
@@ -563,4 +584,29 @@ TEST(ClockSettings, SaveAppliesOnlyAfterCommitAndBadRecordsFallBack) {
     LoadClockRoute();
     EXPECT_EQ(ReadClockRoute().active, 3);
     EXPECT_EQ(ReadClockRoute().error, ESP_ERR_INVALID_RESPONSE);
+}
+
+TEST(DisplaySettings, TimeoutAndBrightnessPersistTogetherWithLegacyMigration) {
+    nvs_result = commit_result = ESP_OK;
+    display_stored = -1;
+    stored = 42;
+    wavex_display::LoadSettings();
+    EXPECT_EQ(wavex_display::ReadSettings().saved_brightness, 42);
+    EXPECT_EQ(wavex_display::ReadSettings().saved_blank_minutes, 5);
+    EXPECT_FALSE(wavex_display::SaveDisplay(50, 7));
+    ASSERT_TRUE(wavex_display::SaveDisplay(50, 0));
+    wavex_display::ServiceSettings();
+    wavex_display::LoadSettings();
+    EXPECT_EQ(wavex_display::ReadSettings().saved_brightness, 50);
+    EXPECT_EQ(wavex_display::ReadSettings().saved_blank_minutes, 0);
+    commit_result = ESP_FAIL;
+    ASSERT_TRUE(wavex_display::SaveDisplay(70, 30));
+    wavex_display::ServiceSettings();
+    EXPECT_EQ(wavex_display::ReadSettings().saved_brightness, 50);
+    EXPECT_EQ(wavex_display::ReadSettings().saved_blank_minutes, 0);
+    commit_result = ESP_OK;
+    display_stored = (7 << 8) | 50;
+    wavex_display::LoadSettings();
+    EXPECT_EQ(wavex_display::ReadSettings().saved_blank_minutes, 5);
+    EXPECT_EQ(wavex_display::ReadSettings().error, ESP_ERR_INVALID_RESPONSE);
 }

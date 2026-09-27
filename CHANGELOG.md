@@ -13,6 +13,11 @@ versioning and release process.
 
 ### Added
 
+- Display settings now offer Off/1/5/10/30-minute screen blanking. Save display
+  persists brightness and timeout together, migrates existing brightness
+  preferences, and retains confirmed values on save failure. Backlight wake
+  is confirmed only after successful I/O; physical checks remain HV-041f.
+
 - Settings → MIDI can save clock output routing as Off, DIN, USB or Both.
   Successful saves apply immediately; removed outputs discard clock backlog
   and receive Stop. Failed saves preserve the route, which is independent of

@@ -37,3 +37,19 @@ TEST(ScreenBlankerTest, TimeoutIsCorrectAcrossMillisecondCounterWrap) {
 }
 
 }  // namespace
+
+TEST(ScreenBlankerTest, PolicyChangesResetCountdownAndOffNeverBlanks) {
+    wavex_ui::ScreenBlanker b;
+    b.Init(0);
+    EXPECT_TRUE(b.SetTimeout(60000, 2000));
+    EXPECT_FALSE(b.ShouldBlank(61999));
+    EXPECT_TRUE(b.ShouldBlank(62000));
+    EXPECT_TRUE(b.SetTimeout(0, 63000));
+    EXPECT_TRUE(b.blanked());  // hardware wake still belongs to owner
+    EXPECT_TRUE(b.ShouldWake(63000));
+    EXPECT_FALSE(b.ShouldBlank(4000000000u));
+    EXPECT_TRUE(b.SetTimeout(1800000, 0xffff0000u));
+    EXPECT_FALSE(b.SetTimeout(1800000, 0xffff1000u));
+    EXPECT_FALSE(b.ShouldBlank(0xffff0000u + 1799999u));
+    EXPECT_TRUE(b.ShouldBlank(0xffff0000u + 1800000u));
+}

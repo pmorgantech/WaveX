@@ -3746,6 +3746,14 @@ record both image hashes. Use expendable Project copies and note device values.
   failure; current/saved routes stay intact. Record receiver timing and image
   identities; host queue/NVS checks do not establish physical timing.
 
+- [ ] **041f — Display preference:** save Off/1/5/10/30 minutes with different
+  brightness values; reboot and load/New Project, then check the confirmed pair.
+  Start playback and wait for the selected timeout; audio must continue.
+  Wake by touch, button and encoder at the saved brightness. Change the timeout
+  and require a fresh interval, with no reset from idle polling. Inject save
+  failure and backlight wake-write failure; retain confirmed settings and retry
+  wake on input. Verify migration from an older brightness-only NVS image.
+
 **Pass:** explicit owners survive the above boundaries, no false save success,
 no partial restoration or stuck UI/audio. Power-interruption/card recovery and
 full-load listening remain unrun; related storage gates are still open.

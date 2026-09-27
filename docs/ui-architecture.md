@@ -68,6 +68,10 @@ offline backend. Context refresh requests run only while the menu is visible.
   opaque background, so their static dimming needs no intermediate opacity
   layer. They remain non-editable; this does not change input handling.
 
+  Display offers brightness preview and Off/1/5/10/30-minute blanking with
+  explicit Save display. Leaving unsaved restores confirmed brightness; the
+  saved timeout controls the backlight without stopping audio.
+
   MIDI offers a saved USB Device/Host choice, applied after restart. The
   page keeps its draft separate from saved/active values and polls connection
   and asynchronous NVS-save status. Save work runs in the application main

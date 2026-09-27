@@ -59,12 +59,27 @@ class DisplaySettingsPage : public UISettingsPage {
         addSetting("Brightness", 100, 10, 100, applyBrightness, formatPercent);
         setDesc("Brightness", "Backlight PWM / 10-100");
         addInfo("Save status", "NVS error - retry");
-        addInfo("Screen blanking", "after 5 min; touch/button/encoder wakes");
+        addSetting(
+            "Screen blanking",
+            2,
+            0,
+            4,
+            [](int) {},
+            [](int value) {
+                constexpr const char* labels[] = {"Off", "1 min", "5 min", "10 min", "30 min"};
+                return std::string(labels[value]);
+            });
+        setSegmented("Screen blanking");
+        setDesc("Screen blanking", "Touch, button or encoder wakes; Save display applies");
         addUnimplemented("Rotation", "not implemented - fixed landscape");
     }
 
     void onEnter(lv_obj_t* parent) override {
-        settings_[0].value = wavex_display::ReadSettings().saved_brightness;
+        const auto saved = wavex_display::ReadSettings();
+        settings_[0].value = saved.saved_brightness;
+        for (int i = 0; i < 5; ++i)
+            if (minutes_[i] == saved.saved_blank_minutes)
+                settings_[2].value = i;
         UISettingsPage::onEnter(parent);
         refreshStatus();
         timer_ = lv_timer_create(
@@ -87,23 +102,30 @@ class DisplaySettingsPage : public UISettingsPage {
     std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override {
         auto keys = UISettingsPage::getSoftkeys();
         const auto state = wavex_display::ReadSettings();
-        keys[5] = {
-            state.saving ? "Saving..." : "Save brightness",
-            [this] { wavex_display::SaveBrightness(static_cast<uint8_t>(settings_[0].value)); },
-            !state.saving && settings_[0].value != state.saved_brightness,
-            state.saving ? "Saving device setting" : "No brightness change",
-            false,
-            SoftkeyRole::Primary};
+        keys[5] = {state.saving ? "Saving..." : "Save display",
+                   [this] {
+                       wavex_display::SaveDisplay(static_cast<uint8_t>(settings_[0].value),
+                                                  minutes_[settings_[2].value]);
+                   },
+                   !state.saving && (dirty(state) || state.error != ESP_OK),
+                   state.saving ? "Saving device settings" : "No display change",
+                   false,
+                   SoftkeyRole::Primary};
         return keys;
     }
 
    private:
+    static constexpr uint8_t minutes_[] = {0, 1, 5, 10, 30};
+    bool dirty(const wavex_display::SettingsStatus& state) const {
+        return settings_[0].value != state.saved_brightness ||
+               minutes_[settings_[2].value] != state.saved_blank_minutes;
+    }
     void refreshStatus() {
         const auto state = wavex_display::ReadSettings();
-        const char* value = state.saving                                   ? "Saving..."
-                            : state.error != ESP_OK                        ? "NVS error - retry"
-                            : settings_[0].value != state.saved_brightness ? "Unsaved preview"
-                                                                           : "Saved";
+        const char* value = state.saving            ? "Saving..."
+                            : state.error != ESP_OK ? "NVS error - retry"
+                            : dirty(state)          ? "Unsaved changes"
+                                                    : "Saved";
         if (settings_[1].text != value) {
             settings_[1].text = value;
             if (valueLabels_.size() > 1 && valueLabels_[1] &&

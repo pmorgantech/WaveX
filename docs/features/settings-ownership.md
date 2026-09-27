@@ -5,7 +5,7 @@ Settings is a navigation group; it is not a second owner of musical state.
 
 | Setting | Owner / saved location | Default | Apply and reset |
 |---|---|---|---|
-| Display brightness | Device / ESP32 NVS | 100% | Live preview; Save brightness commits; leaving unsaved restores saved level |
+| Display brightness and blanking | Device / ESP32 NVS, one display record | 100%, five minutes | Brightness previews live; Save display commits both; leaving unsaved restores saved brightness. Blanking Off/1/5/10/30 minutes applies after successful save |
 | USB port role | Device / ESP32 NVS | MIDI Device | Save mode; restart applies; independent of Project |
 | Pot calibration | Device / ESP32 NVS | Uncalibrated | Explicit calibration save; independent of Project |
 | Tempo, clock source | Project / WXP | 120 BPM, internal | Sequencer edits live; Project Save copy retains; New resets |
@@ -16,7 +16,7 @@ Settings is a navigation group; it is not a second owner of musical state.
 | Oscillators, envelopes, filters, modulation, per-voice LFO and arp | Instrument / WXI, embedded in Bank or Project snapshot | Instrument defaults | Apply/Revert and Instrument save; Project captures current sound |
 | Solo, held keys, expression, transport position, LFO phase, selection and audition | Transient runtime | Cleared at boot | Never serialized as musical settings; Project load stops voices/transport and clears solos |
 | MIDI clock output ports | Device / ESP32 NVS | Both available DIN/USB outputs | Settings → MIDI: Off/DIN/USB/Both; Save clock applies after successful commit, independent of Project |
-| Screen blanking, rotation, velocity curve | Fixed behavior / build | Five minutes, landscape, unchanged velocity | No editable preference yet |
+| Rotation, velocity curve | Fixed behavior / build | Landscape, unchanged velocity | No editable preference yet |
 | CV calibration | Analog backend | Backend defaults | Analog hardware and persistent calibration acceptance remain deferred |
 
 ## Project transaction
@@ -55,3 +55,17 @@ Both with a visible error. A failed save retains the active and saved selection;
 NVS is never erased. The application service task owns writes, and the output
 queue lock owns route changes. Physical routing, restart and external receiver
 checks remain in HV-041e/HV-014.
+
+## Display inactivity
+
+**Save display** stores brightness and blanking timeout together as one NVS
+integer record. Existing brightness-only records migrate on read with the
+five-minute timeout; saving writes the new record. Invalid records use defaults
+and report an error. Failed saves retain both confirmed values.
+
+Blanking supports Off, 1, 5, 10 or 30 minutes. A confirmed timeout change starts
+a fresh inactivity interval; repeated polls do not reset it. Off wakes a blank
+panel. Touch/button/encoder activity wakes at the selected brightness. The UI
+service owns backlight I/O and only marks wake complete after a successful
+hardware write. MIDI/transport and audio keep running while the screen is blank.
+Physical timing and wake/recovery acceptance remain in HV-041f/HV-018c.

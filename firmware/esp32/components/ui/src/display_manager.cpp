@@ -166,15 +166,18 @@ void DisplayManager::serviceScreenBlanker() {
     const uint32_t now_ms = nowMs();
     const uint32_t activity_ms = activity_ms_.load(std::memory_order_acquire);
 
-    // Only the UI task writes the backlight. Touch arrives on the LVGL task,
-    // so its callback records a timestamp and this service pass performs the
-    // bounded I2C transaction without adding work to the render task.
+    const uint32_t timeout = uint32_t{wavex_display::ReadSettings().saved_blank_minutes} * 60000u;
+    const bool policy_changed = screen_blanker_.SetTimeout(timeout, now_ms);
+    // Only the UI task writes the backlight. Touch records activity; policy
+    // changes are consumed here, outside the NVS service task.
     if (screen_blanker_.blanked()) {
-        if (activity_ms != 0 && activity_ms != last_observed_activity_ms_ &&
-            screen_blanker_.ShouldWake(activity_ms)) {
-            last_observed_activity_ms_ = activity_ms;
+        if (policy_changed || !timeout ||
+            (activity_ms != 0 && activity_ms != last_observed_activity_ms_)) {
             if (esp_err_t err = setBrightness(brightness_percent_); err != ESP_OK) {
                 ESP_LOGW(TAG, "screen wake backlight restore failed (%d)", err);
+            } else {
+                last_observed_activity_ms_ = activity_ms;
+                screen_blanker_.ShouldWake(now_ms);
             }
         }
         return;
