@@ -220,7 +220,7 @@ Key subsystems:
   Sequencing reserves one fixed allocation from that arena for its immutable
   prepared-zone handoff; it remains allocated across Sample Pool resets and
   is included in allocator usage. See features/sequencer.md for ownership.
-- **Profiling**: DWT cycle counters (`profiling/`), `PROFILE_SCOPE` macros behind `WAVEX_PROFILING_ENABLED`, CPU load min/avg/max reported in heartbeats.
+- **Profiling**: DWT cycle counters (`profiling/`), `PROFILE_SCOPE` macros behind `WAVEX_PROFILING_ENABLED`, CPU load min/avg/max reported in heartbeats. Optional `WAVEX_PROFILE_CALLBACK_DETAIL` adds bounded same-block stage/IRQ snapshots and a diagnostic RAM vector overlay; normal images keep their original vectors. See [profiling limits and timing ownership](performance_monitoring.md).
 
 **Why bare-metal, not an RTOS (decision, 2026-07-07).** The Daisy backend runs no RTOS by design, and musical timing *depends on* that choice rather than being limited by it:
 

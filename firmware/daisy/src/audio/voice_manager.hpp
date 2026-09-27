@@ -642,7 +642,7 @@ class VoiceManager {
             const auto note = describe(request);
             if (note.track >= track_bindings_.size())
                 continue;
-            CALLBACK_DETAIL_SCOPE(SeqTrigger);
+            CALLBACK_DETAIL_SCOPE(BatchTrigger);
             const auto plan =
                 batch.Admit(note, track_bindings_[note.track], next_group_id_, request);
             if (plan.result != Allocation::Result::Accepted)
@@ -665,7 +665,7 @@ class VoiceManager {
             if (slot.request != NoteTriggerBatch::kExisting) {
                 VoiceTriggerParams params;
                 materialize(slot.request, slot.layer, params);
-                CALLBACK_DETAIL_SCOPE(SeqTrigger);
+                CALLBACK_DETAIL_SCOPE(BatchTrigger);
                 StartVoice(voice, params, ages[i], random[i]);
                 voice.group_id = slot.id;
             }

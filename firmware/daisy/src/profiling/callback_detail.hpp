@@ -17,16 +17,21 @@ namespace WaveX::Profiling {
 inline CallbackPeakWindow callback_detail_window;
 inline AudioEngine::SnapshotMailbox<CallbackPeak> callback_detail_mailbox;
 
+void InitCallbackIrqs();
+void BeginCallbackIrqs();
+const CallbackIrqs& EndCallbackIrqs();
+
 class CallbackDetailScope {
    public:
-    explicit CallbackDetailScope(CallbackStage stage) : stage_(stage), start_(GetCycles()) {}
-    ~CallbackDetailScope() { callback_detail_window.Add(stage_, start_, GetCycles()); }
+    explicit CallbackDetailScope(CallbackStage stage) {
+        callback_detail_window.Enter(scope_, stage, GetCycles());
+    }
+    ~CallbackDetailScope() { callback_detail_window.Leave(scope_, GetCycles()); }
     CallbackDetailScope(const CallbackDetailScope&) = delete;
     CallbackDetailScope& operator=(const CallbackDetailScope&) = delete;
 
    private:
-    CallbackStage stage_;
-    uint32_t start_;
+    CallbackPeakWindow::Scope scope_;
 };
 }  // namespace WaveX::Profiling
 

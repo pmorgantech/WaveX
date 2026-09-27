@@ -13,6 +13,12 @@ versioning and release process.
 
 ### Added
 
+- Daisy detailed callback profiling now correlates per-IRQ overlap and
+  IRQ-to-callback dispatch cycles with each peak block, using bounded storage
+  and foreground-only reporting. Inclusive/exclusive stage timing corrects
+  double counting of shared live/sequencer batch work. Normal builds omit the
+  diagnostic vector wrappers; true interrupt-entry latency remains unmeasured.
+
 - Recorded the combined-load callback checkpoint and same-block peak attribution:
   detail-OFF peak 121.8796% exceeds the deadline; lowering USB debug IRQ priority
   did not eliminate breaches. Documented 13,824 bytes of normal AXI static margin,

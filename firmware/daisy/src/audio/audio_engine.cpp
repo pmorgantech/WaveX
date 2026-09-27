@@ -2185,6 +2185,7 @@ void Callback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, size_t
     PROFILE_SCOPE(audio_callback);
 #if WAVEX_PROFILE_CALLBACK_DETAIL
     const uint32_t detail_start = WaveX::Profiling::GetCycles();
+    WaveX::Profiling::BeginCallbackIrqs();
     WaveX::Profiling::callback_detail_window.Begin();
 #endif
     uint32_t callback_cycles_start = WaveX::Profiling::GetCycles();
@@ -2403,6 +2404,7 @@ void Callback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, size_t
     telemetry.cycles = s_dwt_callback_cycles;
     s_telemetry_mailbox.Publish(telemetry);
 #if WAVEX_PROFILE_CALLBACK_DETAIL
+    WaveX::Profiling::callback_detail_window.SetIrqs(WaveX::Profiling::EndCallbackIrqs());
     // Excludes the peak-selection/mailbox copy and the outer profiler epilogue.
     // Diagnostic scopes have overhead; compare gate images with detail OFF.
     if (WaveX::Profiling::callback_detail_window.End(detail_start, WaveX::Profiling::GetCycles()))

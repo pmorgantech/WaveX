@@ -74,9 +74,11 @@ measured load remediation open.
 workload exceeded the callback deadline at **121.8796%** with detail OFF.
 Detailed stage captures locate substantial live-note and coincident trigger
 work; temporarily lowering USB debug IRQ priority did not remove deadline
-breaches. Resolve burst cost, interrupt attribution/entry latency and loop-log
-pressure, then repeat the complete gate. Normal AXI SRAM has only **13,824 bytes**
-of static margin; runtime heap/stack and active-import memory remain unmeasured.
+breaches. Direct IRQ tracing also found a 120.5279% detailed block with no
+recorded IRQ overlap. Resolve burst admission, repeated sub-block render/modulation
+work, true event-to-IRQ entry latency and loop-log pressure, then repeat the
+complete gate. Normal AXI SRAM has only **13,824 bytes** of static margin; runtime
+heap/stack and active-import memory remain unmeasured.
 
 Use [callback-performance-log.md](callback-performance-log.md) for measured
 images and workloads. Investigate the unresolved 74.5896% mixed-channel
@@ -313,8 +315,9 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   measure numerical/pitch error and DWT cost before adoption. Sine LFOs, fades
   and integer note ratios are already tabulated. Filter tuning above 12 kHz
   and saturation tables need independent response/stability/listening checks.
-- **Event/link attribution:** distinguish trigger, lock and live-snapshot costs
-  before moving preparation out of the callback. Investigate UART queue-full
+- **Event/link attribution:** use corrected exclusive stage/IRQ records to
+  isolate burst admission, live-snapshot and repeated sub-block render/modulation
+  costs before moving preparation out of the callback. Investigate UART queue-full
   bursts and repeated polling; coalesce replaceable telemetry where justified.
   Rejected enqueue attempts are not automatically lost musical events.
 - **Bank storage latency:** isolate the 5.107388 s Bank New foreground step

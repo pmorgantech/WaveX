@@ -5,22 +5,48 @@
 using WaveX::Profiling::CallbackPeakWindow;
 using WaveX::Profiling::CallbackStage;
 
+TEST(CallbackPeak, SubtractsDynamicChildrenAndKeepsIrqsWithWinningBlock) {
+    CallbackPeakWindow window;
+    CallbackPeakWindow::Scope queue, batch, voice;
+    window.Begin();
+    window.Enter(queue, CallbackStage::Queue, 10);
+    window.Enter(batch, CallbackStage::BatchTrigger, 20);
+    window.Enter(voice, CallbackStage::VoiceStart, 30);
+    window.Leave(voice, 40);
+    window.Leave(batch, 60);
+    window.Leave(queue, 90);
+    WaveX::Profiling::CallbackIrqs irqs;
+    irqs.handlers[0] = {117, 2, 15};
+    irqs.dispatch_cycles = 7;
+    window.SetIrqs(irqs);
+    window.End(0, 100);
+    window.Begin();
+    window.End(0, 20);
+    const auto& peak = window.Peak();
+    EXPECT_EQ(peak.cycles[static_cast<size_t>(CallbackStage::Queue)], 80u);
+    EXPECT_EQ(peak.exclusive[static_cast<size_t>(CallbackStage::Queue)], 40u);
+    EXPECT_EQ(peak.exclusive[static_cast<size_t>(CallbackStage::BatchTrigger)], 30u);
+    EXPECT_EQ(peak.exclusive[static_cast<size_t>(CallbackStage::VoiceStart)], 10u);
+    EXPECT_EQ(peak.irqs.handlers[0].cycles, 15u);
+    EXPECT_EQ(peak.irqs.dispatch_cycles, 7u);
+}
+
 TEST(CallbackPeak, KeepsOneCompleteCallbackRatherThanIndependentStageMaxima) {
     CallbackPeakWindow window;
     window.Begin();
-    window.Add(CallbackStage::SeqTrigger, 0, 80);
+    window.Add(CallbackStage::BatchTrigger, 0, 80);
     window.Add(CallbackStage::Render, 80, 90);
     EXPECT_FALSE(window.End(0, 100));
     window.Begin();
-    window.Add(CallbackStage::SeqTrigger, 0, 20);
-    window.Add(CallbackStage::SeqTrigger, 20, 40);
+    window.Add(CallbackStage::BatchTrigger, 0, 20);
+    window.Add(CallbackStage::BatchTrigger, 20, 40);
     window.Add(CallbackStage::Render, 40, 140);
     EXPECT_FALSE(window.End(0, 150));
     const auto& peak = window.Peak();
     EXPECT_EQ(peak.block, 2u);
     EXPECT_EQ(peak.total, 150u);
-    EXPECT_EQ(peak.cycles[static_cast<size_t>(CallbackStage::SeqTrigger)], 40u);
-    EXPECT_EQ(peak.calls[static_cast<size_t>(CallbackStage::SeqTrigger)], 2u);
+    EXPECT_EQ(peak.cycles[static_cast<size_t>(CallbackStage::BatchTrigger)], 40u);
+    EXPECT_EQ(peak.calls[static_cast<size_t>(CallbackStage::BatchTrigger)], 2u);
     EXPECT_EQ(peak.cycles[static_cast<size_t>(CallbackStage::Render)], 100u);
 }
 

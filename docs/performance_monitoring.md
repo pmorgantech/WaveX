@@ -97,23 +97,45 @@ block's** stage cycles/call counts. The foreground prints `callback_peak:` and
 align exactly with the foreground's normal five-second zone reports; skipped
 window IDs indicate that the consumer missed a completed window.
 
-Queue, controls, sequencer commands/tick/resolve/locks/trigger, modulation and
-render are disjoint. `voice_start` is nested inside queue or sequencer triggering;
-its source/filter/envelope/LFO initialization stages are nested again. Do not
-sum parent and child costs. Total minus the disjoint stages includes streaming,
-metering, telemetry, other unmarked work and instrumentation. The detail total
-ends before peak selection/publication and the outer profiler epilogue. It also
-excludes interrupt entry latency, like the existing callback timer.
+Each stage prints inclusive `cycles`, `calls` and `exclusive` cycles after
+subtracting timed child scopes. `batch_trigger` covers admission and voice-start
+scopes shared by live notes and sequencing; its call count combines admission
+attempts and materialized slots, not musical events. `voice_start` and its
+source/filter/envelope/LFO stages nest within it. Only exclusive stage costs
+may be summed. Total minus that sum contains unmarked work and instrumentation.
+Older `seq_trigger` reports did not provide exclusive time and overlapped the
+live-note queue; do not treat those stages as disjoint.
 
-Stage times are elapsed cycles, so a preempting interrupt is charged to the
-stage it interrupted. The current record does **not** separate handler time,
-cache/bus stalls or delay before callback entry. Read the live NVIC priorities
-after peripheral initialization/recovery before naming an interrupt suspect.
-For direct attribution, the remaining diagnostic work is fixed-size per-IRQ
-entry/exit timestamps correlated with the same winning callback, with nested
-interrupts counted once and output deferred to the foreground. Entry latency
-needs an independent audio-event timestamp; a timer started inside the callback
-cannot measure it. The [2026-09-27 priority experiment](callback-performance-log.md#2026-09-27--combined-load-deadline-breach-and-peak-attribution)
+The detail image also copies the STM32H750 vector table into a 1,024-byte aligned
+AXI RAM table before audio starts. A bounded wrapper forwards SysTick and every
+nonzero external IRQ vector to its original handler; reset, faults and NMI are
+unchanged. The table is cache-cleaned before the CMSIS VTOR switch. No vector or
+priority changes occur in normal/detail-OFF images. See the upstream
+[CMSIS vector-remap example](https://arm-software.github.io/CMSIS_5/latest/Core/html/using_VTOR_pg.html).
+
+For the same winning block, `peak_dispatch` prints its audio exception number,
+IRQ-wrapper-entry-to-callback `cycles`, and IRQ record overflow counts/cycles.
+`peak_irq` prints up to eight distinct overlapping exceptions, IRQn, entry count
+and exclusive cycles. External IRQn is IPSR exception number minus 16; SysTick
+is exception 15 / IRQn -1. Match other numbers to the device header. Nested
+handlers are counted once; additional distinct IRQs accumulate in the overflow
+fields. Short PRIMASK guards serialize the shared tracker on this single core.
+Completed snapshots use the existing callback-to-foreground mailbox; no ISR
+logs, allocations or I/O are added.
+
+Stage times still include interrupt overlap: **do not add IRQ cycles to stage
+or total cycles**. Handler timing includes some tracing overhead and excludes
+part of exception entry/exit and wrapper prologue/epilogue. The capture starts
+near callback entry and ends before peak selection/publication and the outer
+profiler epilogue. It does not separate cache misses from bus stalls or DSP work.
+The wrapper and larger snapshots perturb timing and layout: use detail OFF for
+capacity acceptance and matched images for performance comparisons.
+
+Dispatch timing is not hardware-event-to-IRQ entry latency. That still requires
+an independent audio-event timestamp or external trace. Neither a callback
+clock nor the IRQ wrapper observes time spent pending/masked before IRQ entry.
+Read live NVIC priorities after peripheral initialization/recovery before naming
+an interrupt suspect. The [2026-09-27 priority experiment](callback-performance-log.md#2026-09-27--combined-load-deadline-breach-and-peak-attribution)
 illustrates why elapsed-stage cost alone must not be labeled interrupt time.
 
 These diagnostic scopes perturb timing and are compiled out by default.

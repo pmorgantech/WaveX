@@ -755,11 +755,27 @@ static void PrintProfilingStats(DaisySeed& hw) {
                               (unsigned)peak.block,
                               (unsigned)peak.total);
         for (size_t i = 0; i < WaveX::Profiling::kCallbackStages; ++i)
-            WaveX::Log::PrintLine("peak_stage: window=%u name=%s cycles=%u calls=%u",
+            WaveX::Log::PrintLine("peak_stage: window=%u name=%s cycles=%u calls=%u exclusive=%u",
                                   (unsigned)peak.window,
                                   WaveX::Profiling::kCallbackStageNames[i],
                                   (unsigned)peak.cycles[i],
-                                  (unsigned)peak.calls[i]);
+                                  (unsigned)peak.calls[i],
+                                  (unsigned)peak.exclusive[i]);
+        WaveX::Log::PrintLine(
+            "peak_dispatch: window=%u exception=%u cycles=%u overflow_calls=%u overflow_cycles=%u",
+            (unsigned)peak.window,
+            (unsigned)peak.irqs.callback_exception,
+            (unsigned)peak.irqs.dispatch_cycles,
+            (unsigned)peak.irqs.overflow_calls,
+            (unsigned)peak.irqs.overflow_cycles);
+        for (const auto& irq: peak.irqs.handlers)
+            if (irq.exception)
+                WaveX::Log::PrintLine("peak_irq: window=%u exception=%u irqn=%d calls=%u cycles=%u",
+                                      (unsigned)peak.window,
+                                      (unsigned)irq.exception,
+                                      (int)irq.exception - 16,
+                                      (unsigned)irq.calls,
+                                      (unsigned)irq.cycles);
     }
 #endif
     WaveX::Log::PrintLine("=======================\n");
@@ -949,6 +965,9 @@ int main(void) {
 
 // Start audio callback system
 #if WAVEX_AUDIO_ENGINE_ENABLED
+#if WAVEX_PROFILE_CALLBACK_DETAIL
+    WaveX::Profiling::InitCallbackIrqs();
+#endif
     hw.StartAudio(WaveX::AudioEngine::Callback);
     WAVEX_LOG_DAISY(AUDIO_ENGINE, "Audio engine started - callback system active");
 #else

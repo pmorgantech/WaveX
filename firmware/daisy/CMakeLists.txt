@@ -136,6 +136,7 @@ set(FIRMWARE_SOURCES
     src/sequencer/sequencer_transport.hpp
     src/timebase.hpp
     src/profiling/profiler.cpp
+    src/profiling/callback_irqs.cpp
     ../shared/spi_protocol/protocol.cpp
     ../shared/uart_protocol/uart_protocol.cpp
 )

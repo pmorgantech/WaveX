@@ -1996,6 +1996,14 @@ Repeat 019a/019b after remediation, with IRQ-overlap and entry-latency attributi
 heap/stack high-water and reduced diagnostic-log pressure. These results do not
 validate active USB import (HV-042), listening or one-hour acceptance.
 
+**2026-09-27 IRQ follow-up — still partial:** the [direct overlap capture](callback-performance-log.md#2026-09-27--direct-irq-overlap-and-exclusive-stage-attribution)
+ran 90.146 seconds with functional checks passing. Its detail-image maximum
+was 125.3244%; another winning block reached 120.5279% with no recorded IRQ
+overlap or overflow. USB FS consumed 48,177 cycles inside the largest detailed
+block. Corrected exclusive scopes show that the old shared trigger scope
+overlapped live queue time. These measurements validate diagnostic attribution
+on this workload, not normal-image capacity or true audio-event entry latency.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).
@@ -2026,6 +2034,18 @@ the existing DWT logger. Preserve source fixtures and record exact image hashes.
   **Pass:** Saved defaults and overrides follow the documented legacy policy,
   edits apply at a callback boundary, and lowered caps act at the next admission.
   Pad overrides are tested only if separately adopted.
+
+- [ ] **019d — Peak cause and entry latency:** With the same 019a setup, use a
+  separate detail image to capture `callback_peak`, `peak_stage`, `peak_dispatch`
+  and `peak_irq` records. Verify same-window identity, overflow/skipped-window
+  status and live NVIC priorities; identify peaks with and without USB overlap.
+  Repeat capacity timing on detail-OFF images after remediation. Separately
+  correlate an independent audio-event timestamp/logic trace with IRQ entry
+  under USB/link/storage load; IRQ-to-callback dispatch alone cannot measure
+  pending/masked delay. **Pass:** identifiable peak causes, bounded event-to-IRQ
+  delay and the complete 019a/019b timing/underrun criteria. **Blocker:** no
+  independent event-to-IRQ trace or post-remediation capacity result yet; the
+  90-second trace above only partially covers this procedure.
 
 **2026-09-20 saved policy / Mono integration:** Instrument/Kit defaults and
 Track overrides now reach the immutable callback map and round-trip through

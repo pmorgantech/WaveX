@@ -1546,10 +1546,14 @@ does not establish a performance improvement or regression from the priority
 change; event alignment, memory stalls and detailed instrumentation also matter.
 
 Each column below belongs to one winning detailed callback, not a sum of
-independent zone maxima. Both blocks handled 34 sequencer/arp trigger events,
-20 zone resolutions, eight lock applications and 15 nested voice starts.
+independent zone maxima. Both blocks recorded 34 shared batch-trigger scope
+calls, 20 zone-resolution scopes, eight lock scopes and 15 nested voice starts.
+**Attribution correction:** the old `seq_trigger` name covered both live and
+sequenced admission/start scopes; its count is not a sequencer/arp event count.
+It overlaps live-note queue time, so the original disjoint-stage description
+and derived unmarked remainder were incorrect. Raw total/peak timings stand.
 
-| Disjoint stage | USB priority 0: block 140,698 / window 29 | USB priority 8: block 287,839 / window 58 |
+| Inclusive stage (overlaps possible) | USB priority 0: block 140,698 / window 29 | USB priority 8: block 287,839 / window 58 |
 |---|---:|---:|
 | Live-note queue | 125,713 | 128,589 |
 | Controls | 5,269 | 4,536 |
@@ -1557,18 +1561,17 @@ independent zone maxima. Both blocks handled 34 sequencer/arp trigger events,
 | Sequencer tick | 64,083 | 64,519 |
 | Zone resolution | 28,688 | 29,221 |
 | Parameter locks | 20,509 | 19,865 |
-| Sequencer/arp triggering | 154,210 | 157,604 |
+| Shared batch admission/start | 154,210 | 157,604 |
 | Modulation | 26,538 | 26,445 |
 | Rendering | 154,957 | 155,993 |
-| Unmarked work / instrumentation | 27,329 | 41,750 |
 | **Detailed total** | **607,689** | **629,322** |
 
 Nested voice-start costs were 42,785 / 44,602 cycles; do not add them again.
 The detailed total excludes its peak-publication and outer-profiler epilogue.
 Existing scopes attribute elapsed stage time, including any preemption; they
 do not identify IRQ-handler time separately or measure delay before callback
-entry. Next measurements need bounded per-IRQ overlap attribution and entry
-latency, alongside burst admission/trigger work and the loop-log flood.
+entry. The follow-up diagnostic below adds overlap and exclusive stage data;
+true event-to-IRQ entry latency, burst work and loop-log pressure remain open.
 
 ### Static memory and remaining acceptance
 
@@ -1599,3 +1602,75 @@ link sections `build/usb-resident-elf-sections.log`. An earlier attempt failed
 before sample setup when Daisy UART RX recovery remained stuck after frontend
 flashing; resetting the idle Daisy recovered the link. That attempt supplies no
 load evidence (`build/usb-resident-headroom-run.log`). Reboot/recovery remains open.
+
+## 2026-09-27 — Direct IRQ overlap and exclusive stage attribution
+
+Source `f71ebcd` plus the callback-IRQ diagnostic change in this commit. The
+same combined workload above ran for **90.146 seconds**, with 115 injected MIDI
+bursts and one Pattern save/load cycle. Functional assertions passed; sampled
+stream underruns and console RX drops stayed zero, while cumulative `txfull`
+reached 239. USB import remained inactive. Evidence:
+`logs/stereo-0-ladder-20260927-213638.log` / `.json`, extracted same-block records
+`logs/irq-attribution-peaks.json`, and `logs/irq-attribution-nvic.log`.
+
+The 18 foreground profiling windows cover 91,055 blocks: weighted mean
+**340,665.04 cycles**, outer callback maximum **601,557 cycles (125.3244%)**.
+This is diagnostic timing, not a performance comparison against the previous
+image: wrappers, exclusive-scope accounting and snapshot layout add overhead.
+It does not close capacity acceptance.
+
+The largest detailed record is window 25 / block 124,699, **601,322 cycles**.
+Its seven USB FS/CDC interrupts (exception 117 / IRQn 101) consumed **48,177
+exclusive cycles (100.369 µs)** within that callback. IRQ-to-callback dispatch
+was 9,835 cycles. Rendering occupied 315,905 cycles across two slices and
+modulation 76,454 across two slices; those elapsed scopes include preemption.
+Never add IRQ time to them. The largest recorded IRQ overlap across the winning
+blocks was 51,575 cycles in window 15.
+
+Window 23 / block 113,449 reached **578,534 cycles (120.5279%)** with **zero
+recorded overlapping handlers and zero overflow**. Its costs illustrate the
+corrected accounting:
+
+| Stage | Inclusive cycles | Exclusive cycles | Scope calls |
+|---|---:|---:|---:|
+| Live queue | 126,899 | 64,281 | 1 |
+| Shared batch admission/start | 104,132 | 75,056 | 19 |
+| Voice start | 29,076 | 4,059 | 8 |
+| Sequencer tick | 59,738 | 59,738 | 1 |
+| Modulation | 61,617 | 61,617 | 2 |
+| Render | 192,033 | 192,033 | 2 |
+
+The complete record includes controls, locks, resolution and nested voice-init
+scopes. Summing all exclusive scopes leaves 76,920 unmarked/instrumentation
+cycles. The old `seq_trigger` overlapped queue time and combined admission/start
+scope counts; it never represented 34 distinct sequencer events. The earlier
+report is corrected above without changing its measured callback peaks.
+
+All 18 captured peak records had zero IRQ-record overflow; only USB FS appeared
+in their overlap lists. Dispatch ranged from 7,768 to 11,668 cycles for audio
+exception 28. One detailed window was not captured (21), so this is not an
+exhaustive trace of every callback or interrupt. Live SWD reads confirmed RAM
+VTOR, audio priority 5 and USB priority 0. Dispatch excludes pending/masked delay
+before IRQ entry; cache/bus-stall attribution and true event-to-IRQ latency remain
+open. Normal-image repeat, burst/sliced-render remediation, reduced loop-log
+pressure, heap/stack high-water and HV-019/HV-042 acceptance remain open.
+
+Diagnostic AXI static use is **515,400 / 524,288 bytes**, leaving **8,888 bytes**;
+DTCM remains 62,208 and ITCM is 34,280. Normal AXI remains 510,464, DTCM 62,208
+and ITCM 40,952. These are static linker figures, not runtime safety margins.
+
+Image SHA256 identities:
+
+- Measured detail image: `01a1ab7f0f5b8d5c96a6c62c5502e00cdf01c5fd45bcf8232aa7877c6c152f94`.
+- ESP32 unchanged: `23b209e5bb09183379a3be9414e18b5ea20edff38f5e830f831cf059806fed29`.
+
+Normal Daisy firmware was restored after the capture (SHA256
+`16700f0f23d8d0ab8b97fd0ee004dba6d9c7eb8b9789cfac4eea896919556aab`).
+Both probes passed, Daisy reported zero voices/samples/streaming and zero
+underruns/drops, and the frontend returned to Main Menu.
+
+Six focused host tests cover nested IRQ exclusion, pre/post-callback isolation,
+record overflow/reset, cycle wrap, dynamic scope nesting and same-block peak
+correlation. Normal and detailed Daisy builds pass. The normal ELF contains
+no IRQ-tracker/wrapper symbols. Hardware entry-latency, physical MIDI, listening,
+long soak and active USB import results are not claimed.
