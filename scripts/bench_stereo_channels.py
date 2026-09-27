@@ -10,7 +10,6 @@ import argparse
 import hashlib
 import itertools
 import json
-import re
 import struct
 import sys
 import time
@@ -544,7 +543,6 @@ def main():
                         (9, 40000),
                     ):
                         pattern_op(8, track, step, parameter, value)
-        stream_offset = Path(d.logfile).stat().st_size
         send(d, 0x4B, "<H", sid)
         transport(True)
         e.open_menu("Sequencer")
@@ -555,17 +553,14 @@ def main():
         assert baseline["dropped"] == "0", baseline
         data["baseline"] = baseline
         data["stream"] = d.cmd("STREAM")
-        with open(d.logfile, "rb") as fh:
-            fh.seek(stream_offset)
-            opened = fh.read().decode(errors="replace")
-        geometry = re.search(
-            r"WAV open: .* (\d+)Hz ch=(\d+) bits=(\d+) ",
-            opened,
-        )
-        assert geometry and geometry.group(2, 3) == ("2", "16"), opened
-        data["source_format"] = dict(
-            zip(("rate", "channels", "bits"), map(int, geometry.groups()))
-        )
+        # Explicit readback works when all playback text is compiled out.
+        data["source_format"] = {
+            "rate": int(data["stream"]["rate"]),
+            "channels": int(data["stream"]["channels"]),
+            "bits": int(data["stream"]["bits"]),
+        }
+        assert data["source_format"]["channels"] == 2, data["stream"]
+        assert data["source_format"]["bits"] == 16, data["stream"]
         if args.record_source is not None:
             e.home()
             e.open_menu("Sample")

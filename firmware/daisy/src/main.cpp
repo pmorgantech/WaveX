@@ -355,7 +355,10 @@ static void DispatchConsoleCommand(const WaveX::Debug::Command& c) {
         len = AppendKvInt(reply, sizeof(reply), len, "ls", state.loop_start);
         len = AppendKvInt(reply, sizeof(reply), len, "le", state.loop_end);
         len = AppendKvInt(reply, sizeof(reply), len, "gain", state.gain_q15);
-        AppendKvInt(reply, sizeof(reply), len, "rewinds", state.rewinds);
+        len = AppendKvInt(reply, sizeof(reply), len, "rewinds", state.rewinds);
+        len = AppendKvInt(reply, sizeof(reply), len, "rate", state.sample_rate);
+        len = AppendKvInt(reply, sizeof(reply), len, "channels", state.channels);
+        AppendKvInt(reply, sizeof(reply), len, "bits", state.bits);
     } else if (std::strcmp(c.verb, "TRACKS") == 0) {
         // t<i>=<state>[:<sample_id>][:<name>] for every Track.
         size_t len = FormatOk(seq, reply, sizeof(reply));
@@ -710,14 +713,15 @@ static void PrintProfilingStats(DaisySeed& hw) {
     // so a capture started mid-run still carries it.
     WaveX::Log::PrintLine(
         "profile_config: core_hz=%u sample_rate=%u block_size=%u storage=%s opt=%s link=%s "
-        "callback_detail=%u",
+        "callback_detail=%u hot_path_logging=%u",
         (unsigned)SystemCoreClock,
         (unsigned)hw.AudioSampleRate(),
         (unsigned)hw.AudioBlockSize(),
         WAVEX_PROFILE_STORAGE,
         WAVEX_PROFILE_OPT,
         WAVEX_MCU_LINK_NAME,
-        (unsigned)WAVEX_PROFILE_CALLBACK_DETAIL);
+        (unsigned)WAVEX_PROFILE_CALLBACK_DETAIL,
+        (unsigned)WAVEX_DAISY_HOT_PATH_LOGGING);
     uint32_t zone_count = WaveX::Profiling::Profiler::GetZoneCount();
     for (uint32_t i = 0; i < zone_count; ++i) {
         const auto* zone = WaveX::Profiling::Profiler::GetZone(i);
@@ -1086,9 +1090,12 @@ int main(void) {
             // Hoisted: GetTickFreq() reaches HAL_RCC_GetSysClockFreq(),
             // which recomputes the PLL tree in floating point. Fine once,
             // wasteful on every pump - which is where I first put it.
+#if WAVEX_DAISY_HOT_PATH_LOGGING
             static const uint32_t io_ticks_per_us = System::GetTickFreq() / 1000000u;
             uint32_t io_start = System::GetTick();
+#endif
             WaveX::AudioEngine::PumpWavIO();
+#if WAVEX_DAISY_HOT_PATH_LOGGING
             uint32_t io_duration = (System::GetTick() - io_start) / io_ticks_per_us;
 
             // Log long I/O operations that might cause audio pauses. A normal
@@ -1101,6 +1108,7 @@ int main(void) {
                                 "LONG I/O: %u us (might cause audio pause)",
                                 (unsigned)io_duration);
             }
+#endif  // WAVEX_DAISY_HOT_PATH_LOGGING
         }
 #endif
 
@@ -1127,7 +1135,7 @@ int main(void) {
 #endif
 
 // Log SPI processing to verify it continues during auditioning
-#if WAVEX_MCU_LINK_PACKET_DEBUG
+#if WAVEX_MCU_LINK_PACKET_DEBUG && WAVEX_DAISY_HOT_PATH_LOGGING
         static uint32_t spi_debug_count = 0;
         if (++spi_debug_count % 1000 == 0) {
             WAVEX_LOG_DAISY(INTER_MCU_LINK,
@@ -1138,10 +1146,8 @@ int main(void) {
 
         bool send_beacon = (current_time - last_beacon >= 1000);
 
-        // Report I/O performance stats every 5 seconds - but only every 10th
-        // report while a sample is playing. Each line is a blocking USB CDC
-        // write on the same loop that has to refill the audio ring, so during
-        // playback the reporting competes with the thing it reports on.
+#if WAVEX_DAISY_HOT_PATH_LOGGING
+        // Optional foreground diagnostics; timing reports below stay independent.
         static uint32_t last_stats_report = 0;
         static uint32_t stats_report_tick = 0;
         if (current_time - last_stats_report >= 5000) {
@@ -1327,8 +1333,10 @@ int main(void) {
 #endif
         }
 
+#endif  // WAVEX_DAISY_HOT_PATH_LOGGING
+
         if (send_beacon) {
-#if WAVEX_MCU_LINK_PACKET_DEBUG
+#if WAVEX_MCU_LINK_PACKET_DEBUG && WAVEX_DAISY_HOT_PATH_LOGGING
             WAVEX_LOG_DAISY(INTER_MCU_LINK, "Sending heartbeat during auditioning (if active)");
 #endif
             // Create heartbeat message using flexible packet system with detailed CPU metrics
@@ -1347,11 +1355,11 @@ int main(void) {
             int heartbeat_result = WaveX::Comm::LinkSend(
                 WaveX::Protocol::MSG_HEARTBEAT, &heartbeat_msg, sizeof(heartbeat_msg));
             (void)heartbeat_result;  // read only by the packet-debug log below
-#if WAVEX_MCU_LINK_PACKET_DEBUG
+#if WAVEX_MCU_LINK_PACKET_DEBUG && WAVEX_DAISY_HOT_PATH_LOGGING
             WAVEX_LOG_DAISY(INTER_MCU_LINK, "Heartbeat send result: %d", heartbeat_result);
 #endif
 
-#if WAVEX_MCU_LINK_PACKET_DEBUG
+#if WAVEX_MCU_LINK_PACKET_DEBUG && WAVEX_DAISY_HOT_PATH_LOGGING
             float avg_cpu = WaveX::AudioEngine::GetAvgCpuLoad() * 100.0f;
             float min_cpu = WaveX::AudioEngine::GetMinCpuLoad() * 100.0f;
             float max_cpu = WaveX::AudioEngine::GetMaxCpuLoad() * 100.0f;
@@ -1403,7 +1411,7 @@ int main(void) {
 
         if (should_send_meters) {
             last_meter_send = current_time;
-#if WAVEX_MCU_LINK_PACKET_DEBUG
+#if WAVEX_MCU_LINK_PACKET_DEBUG && WAVEX_DAISY_HOT_PATH_LOGGING
             WAVEX_LOG_DAISY(INTER_MCU_LINK, "Sending meter update during auditioning (if active)");
 #endif
             WaveX::AudioEngine::BlockMeters m;
@@ -1425,7 +1433,7 @@ int main(void) {
             int result = WaveX::Comm::LinkSend(
                 WaveX::Protocol::MSG_METER_PUSH, &meter_msg, sizeof(meter_msg));
             (void)result;  // read only by the packet-debug log below
-#if WAVEX_MCU_LINK_PACKET_DEBUG
+#if WAVEX_MCU_LINK_PACKET_DEBUG && WAVEX_DAISY_HOT_PATH_LOGGING
             if (result > 0) {
                 WAVEX_LOG_DAISY(INTER_MCU_LINK,
                                 "Sent meter data via " WAVEX_MCU_LINK_NAME

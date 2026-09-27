@@ -301,11 +301,11 @@ void ProcessInterMcuMessage(uint8_t msg_type,
     // playback or storage operations behind an accepted format request.
     if (Storage::CardService::Busy() && msg_type != MSG_HEARTBEAT)
         return;
-#if WAVEX_MCU_LINK_PACKET_DEBUG
+#if WAVEX_MCU_LINK_PACKET_DEBUG && WAVEX_DAISY_HOT_PATH_LOGGING
     // Per-message tracing: compile-gated (review M5 - this ran unconditionally
     // for every frame, including 20 Hz meter pushes, over blocking USB-CDC).
     if (s_hw) {
-        WaveX::Log::PrintLine(
+        WAVEX_HOT_PATH_LOG(
             "DAISY: Processing message - msg_type=0x%02X, seq=%u, payload_size=%d bytes",
             msg_type,
             sequence_number,
@@ -317,7 +317,7 @@ void ProcessInterMcuMessage(uint8_t msg_type,
             for (size_t i = 0; i < preview; ++i) {
                 pos += snprintf(hex + pos, sizeof(hex) - pos, "%02X ", payload[i]);
             }
-            WaveX::Log::PrintLine("DAISY: Payload bytes: %s", hex);
+            WAVEX_HOT_PATH_LOG("DAISY: Payload bytes: %s", hex);
         }
     }
 #else
@@ -572,7 +572,7 @@ void ProcessInterMcuMessage(uint8_t msg_type,
             break;
         default:
             if (s_hw) {
-                WaveX::Log::PrintLine("DAISY: Unknown message type: 0x%02X", msg_type);
+                WAVEX_HOT_PATH_LOG("DAISY: Unknown message type: 0x%02X", msg_type);
             }
             break;
     }
@@ -613,22 +613,15 @@ static void HandleNoteMessage(const uint8_t* payload, size_t payload_size) {
         return;
     }
 
-    // Logged on arrival, unconditionally.
-    //
-    // A note that played and a note that never arrived both produced exactly
-    // nothing here: this handler had no log of its own, the per-message
-    // dispatch trace is compiled out (WAVEX_MCU_LINK_PACKET_DEBUG defaults to
-    // 0), and OnNoteOn's drop message sits behind an s_hw guard. So silence on
-    // the console distinguished nothing, and cost a bench session working that
-    // out. An instrument has to be able to say whether it heard you.
-    WaveX::Log::PrintLine("RX NOTE_ON note=%u vel=%u ch=%u",
-                          (unsigned)msg->note,
-                          (unsigned)msg->velocity,
-                          (unsigned)msg->channel);
+    // Received-note diagnostics use counters; per-note text is opt-in.
+    WAVEX_HOT_PATH_LOG("RX NOTE_ON note=%u vel=%u ch=%u",
+                       (unsigned)msg->note,
+                       (unsigned)msg->velocity,
+                       (unsigned)msg->channel);
 #if WAVEX_AUDIO_ENGINE_ENABLED
     WaveX::AudioEngine::OnNoteOn(*msg);
 #else
-    WaveX::Log::PrintLine("  -> ignored: WAVEX_AUDIO_ENGINE_ENABLED is 0");
+    WAVEX_HOT_PATH_LOG("  -> ignored: WAVEX_AUDIO_ENGINE_ENABLED is 0");
 #endif
 }
 
@@ -641,7 +634,7 @@ static void HandleNoteOffMessage(const uint8_t* payload, size_t payload_size) {
     if (msg->note > 127 || msg->velocity > 127 || (msg->channel & 0x70u) != 0) {
         return;
     }
-    WaveX::Log::PrintLine("RX NOTE_OFF note=%u ch=%u", (unsigned)msg->note, (unsigned)msg->channel);
+    WAVEX_HOT_PATH_LOG("RX NOTE_OFF note=%u ch=%u", (unsigned)msg->note, (unsigned)msg->channel);
 #if WAVEX_AUDIO_ENGINE_ENABLED
     WaveX::AudioEngine::OnNoteOff(*msg);
 #endif
@@ -650,7 +643,7 @@ static void HandleNoteOffMessage(const uint8_t* payload, size_t payload_size) {
 static void HandleSampleLoadMessage(const uint8_t* payload, size_t payload_size) {
     if (!payload || payload_size < sizeof(WaveX::Protocol::SampleLoadMessage)) {
         if (s_hw) {
-            WaveX::Log::PrintLine(
+            WAVEX_HOT_PATH_LOG(
                 "DAISY: Invalid payload size for SampleLoadMessage: %d (expected %d)",
                 (int)payload_size,
                 (int)sizeof(WaveX::Protocol::SampleLoadMessage));
@@ -697,9 +690,9 @@ static void HandleSampleControlMessage(const uint8_t* payload, size_t payload_si
 static void HandleEnvelopeReqMessage(const uint8_t* payload, size_t payload_size) {
     if (!payload || payload_size < sizeof(EnvelopeReqMessage)) {
         if (s_hw) {
-            WaveX::Log::PrintLine("DAISY: EnvelopeReq invalid size %d (expected %d)",
-                                  (int)payload_size,
-                                  (int)sizeof(EnvelopeReqMessage));
+            WAVEX_HOT_PATH_LOG("DAISY: EnvelopeReq invalid size %d (expected %d)",
+                               (int)payload_size,
+                               (int)sizeof(EnvelopeReqMessage));
         }
         return;
     }
@@ -711,7 +704,7 @@ static void HandleEnvelopeReqMessage(const uint8_t* payload, size_t payload_size
     WaveX::AudioEngine::OnEnvelopeReq(req);
 #else
     if (s_hw) {
-        WaveX::Log::PrintLine("DAISY: Audio engine disabled; cannot process envelope req");
+        WAVEX_HOT_PATH_LOG("DAISY: Audio engine disabled; cannot process envelope req");
     }
 #endif
 }
@@ -851,8 +844,8 @@ static void HandleDiagSubscribeMessage(const uint8_t* payload, size_t payload_si
 static void HandleStatusRequestMessage(const uint8_t* payload, size_t payload_size) {
     if (!payload || payload_size < sizeof(WaveX::Protocol::StatusRequestMessage)) {
         if (s_hw) {
-            WaveX::Log::PrintLine("DAISY: Invalid status request payload (size=%d)",
-                                  (int)payload_size);
+            WAVEX_HOT_PATH_LOG("DAISY: Invalid status request payload (size=%d)",
+                               (int)payload_size);
         }
         return;
     }
@@ -915,7 +908,7 @@ static void HandleSampleStatusMessage(const uint8_t*, size_t) {}
 static void HandleSamplePlayIndexRequestMessage(const uint8_t* payload, size_t payload_size) {
     if (!payload || payload_size < sizeof(WaveX::Protocol::SamplePlayIndexMessage)) {
         if (s_hw) {
-            WaveX::Log::PrintLine(
+            WAVEX_HOT_PATH_LOG(
                 "DAISY: Invalid payload size for SamplePlayIndexMessage: %d (expected %d)",
                 (int)payload_size,
                 (int)sizeof(WaveX::Protocol::SamplePlayIndexMessage));
@@ -926,8 +919,8 @@ static void HandleSamplePlayIndexRequestMessage(const uint8_t* payload, size_t p
     const auto* msg = reinterpret_cast<const WaveX::Protocol::SamplePlayIndexMessage*>(payload);
 
     if (s_hw) {
-        WaveX::Log::PrintLine("DAISY: Parsed sample play index request - index=%lu",
-                              static_cast<unsigned long>(msg->index));
+        WAVEX_HOT_PATH_LOG("DAISY: Parsed sample play index request - index=%lu",
+                           static_cast<unsigned long>(msg->index));
     }
 
     // The gap belongs to this audition, not to the sample, so it is set here

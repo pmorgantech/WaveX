@@ -907,23 +907,23 @@ static void remove_loaded_sample(uint16_t sample_id) {
 
 void SelectSample(uint16_t sample_id, uint8_t slot) {
     if (!s_pool) {
-        WaveX::Log::PrintLine("SAMPLE_SELECT: Sample Pool unavailable");
+        WAVEX_HOT_PATH_LOG("SAMPLE_SELECT: Sample Pool unavailable");
         return;
     }
     if (slot >= kNumTracks) {
-        WaveX::Log::PrintLine("SAMPLE_SELECT: track=%u out of range, ignored", (unsigned)slot);
+        WAVEX_HOT_PATH_LOG("SAMPLE_SELECT: track=%u out of range, ignored", (unsigned)slot);
         return;
     }
     if (SfzLoader::Busy()) {
         PushTrackBinding(slot);
-        WaveX::Log::PrintLine("SAMPLE_SELECT: Instrument loader busy");
+        WAVEX_HOT_PATH_LOG("SAMPLE_SELECT: Instrument loader busy");
         return;
     }
     if (sample_id != 0) {
         if (!find_loaded_sample(sample_id)) {
-            WaveX::Log::PrintLine("SAMPLE_SELECT: track=%u id=%u is not resident, ignored",
-                                  (unsigned)slot,
-                                  (unsigned)sample_id);
+            WAVEX_HOT_PATH_LOG("SAMPLE_SELECT: track=%u id=%u is not resident, ignored",
+                               (unsigned)slot,
+                               (unsigned)sample_id);
             return;
         }
     }
@@ -935,14 +935,13 @@ void SelectSample(uint16_t sample_id, uint8_t slot) {
         if (!StopTracksAndWait(static_cast<uint16_t>(1u << slot))) {
             PublishSequencerVoiceMap();
             PushTrackBinding(slot);
-            WaveX::Log::PrintLine("SAMPLE_SELECT: track=%u callback stop timed out",
-                                  (unsigned)slot);
+            WAVEX_HOT_PATH_LOG("SAMPLE_SELECT: track=%u callback stop timed out", (unsigned)slot);
             return;
         }
     }
     if (!SfzLoader::BindSample(*s_pool, s_sample_mem_mgr, slot, sample_id)) {
         PublishSequencerVoiceMap();
-        WaveX::Log::PrintLine(
+        WAVEX_HOT_PATH_LOG(
             "SAMPLE_SELECT: track=%u id=%u refused", (unsigned)slot, (unsigned)sample_id);
         return;
     }
@@ -951,7 +950,7 @@ void SelectSample(uint16_t sample_id, uint8_t slot) {
     // wait to be asked (the HIL suite found the cache going stale when a
     // Track changed behind the UI's back, 2026-09-04).
     PushTrackBinding(slot);
-    WaveX::Log::PrintLine("SAMPLE_SELECT: track=%u id=%u", (unsigned)slot, (unsigned)sample_id);
+    WAVEX_HOT_PATH_LOG("SAMPLE_SELECT: track=%u id=%u", (unsigned)slot, (unsigned)sample_id);
 }
 
 uint16_t SelectedSample(uint8_t slot) {
@@ -1001,6 +1000,9 @@ StreamDebugState DebugStreamState() {
     }
     auto* record = s_pool ? s_pool->FindByPath(s_wav.path) : nullptr;
     state.sample_id = record ? record->sample_id : 0;
+    state.sample_rate = s_wav.sample_rate;
+    state.channels = static_cast<uint8_t>(s_wav.num_channels);
+    state.bits = static_cast<uint8_t>(s_wav.bits_per_sample);
     const uint32_t bpf = s_wav.num_channels * (s_wav.bits_per_sample / 8u);
     state.start = (s_wav.region_start - s_wav.data_start) / bpf;
     state.end = (s_wav.region_end - s_wav.data_start) / bpf;
@@ -1113,15 +1115,15 @@ bool UnloadSample(uint16_t sample_id) {
     if (s_recording.Get().Owns(sample_id))
         return false;
     if (SfzLoader::Busy()) {
-        WaveX::Log::PrintLine("SAMPLE_UNLOAD: Instrument loader busy");
+        WAVEX_HOT_PATH_LOG("SAMPLE_UNLOAD: Instrument loader busy");
         return false;
     }
     if (sample_id == 0) {
-        WaveX::Log::PrintLine("SAMPLE_UNLOAD: id=0 rejected (not a wildcard)");
+        WAVEX_HOT_PATH_LOG("SAMPLE_UNLOAD: id=0 rejected (not a wildcard)");
         return false;
     }
     if (!find_loaded_sample(sample_id)) {
-        WaveX::Log::PrintLine("SAMPLE_UNLOAD: id=%u not loaded", (unsigned)sample_id);
+        WAVEX_HOT_PATH_LOG("SAMPLE_UNLOAD: id=%u not loaded", (unsigned)sample_id);
         return false;
     }
 
@@ -1130,7 +1132,7 @@ bool UnloadSample(uint16_t sample_id) {
     ClearSequencerVoiceMap();
     if (!StopTracksAndWait(0xFFFFu)) {
         PublishSequencerVoiceMap();
-        WaveX::Log::PrintLine("SAMPLE_UNLOAD: id=%u callback stop timed out", (unsigned)sample_id);
+        WAVEX_HOT_PATH_LOG("SAMPLE_UNLOAD: id=%u callback stop timed out", (unsigned)sample_id);
         return false;
     }
 
@@ -1152,9 +1154,9 @@ bool UnloadSample(uint16_t sample_id) {
     // which, so refresh them all.
     PushTrackBinding(0xFF);
 
-    WaveX::Log::PrintLine("SAMPLE_UNLOAD: id=%u freed (%u still loaded)",
-                          (unsigned)sample_id,
-                          (unsigned)loaded_sample_count());
+    WAVEX_HOT_PATH_LOG("SAMPLE_UNLOAD: id=%u freed (%u still loaded)",
+                       (unsigned)sample_id,
+                       (unsigned)loaded_sample_count());
     return true;
 }
 
@@ -1470,8 +1472,7 @@ static bool prebuffer_audio() {
         s_prebuffering = false;
 #if WAVEX_DAISY_SD_DEBUG
         if (s_hw)
-            WaveX::Log::PrintLine("Pre-buffer complete: %u frames ready",
-                                  (unsigned)PREBUFFER_FRAMES);
+            WAVEX_HOT_PATH_LOG("Pre-buffer complete: %u frames ready", (unsigned)PREBUFFER_FRAMES);
 #endif
         return true;
     }
@@ -1547,8 +1548,8 @@ static bool prebuffer_audio() {
         s_prebuffering = false;
 #if WAVEX_DAISY_SD_DEBUG
         if (s_hw)
-            WaveX::Log::PrintLine("Pre-buffer complete: %u frames (end of file)",
-                                  (unsigned)s_prebuffer_filled);
+            WAVEX_HOT_PATH_LOG("Pre-buffer complete: %u frames (end of file)",
+                               (unsigned)s_prebuffer_filled);
 #endif
         return true;
     }
@@ -1568,7 +1569,7 @@ static bool prebuffer_audio() {
     if (fr != FR_OK || br == 0) {
 #if WAVEX_DAISY_SD_DEBUG
         if (s_hw)
-            WaveX::Log::PrintLine("Pre-buffer read error: fr=%d, br=%u", (int)fr, (unsigned)br);
+            WAVEX_HOT_PATH_LOG("Pre-buffer read error: fr=%d, br=%u", (int)fr, (unsigned)br);
 #endif
         s_prebuffering = false;
         return false;
@@ -1714,34 +1715,32 @@ static bool refill_sd_buffer() {
         }
 
         if (req_bytes == 0) {
-            // Region end reached. Loop back to the loop point if looping, to
-            // the region start otherwise. Logged unconditionally
-            // (it happens once per pass through the file, so it cannot spam)
-            // because a periodic audible artefact with every other metric
-            // healthy points straight here, and this event was previously
-            // invisible - it sat behind WAVEX_DAISY_SD_DEBUG, and f_lseek is
-            // outside the s_io_duration timer that only wraps f_read, so the
-            // rewind cost never appeared in I/O Stats either.
+            // Rewind logging is opt-in: short crossfaded loops can rewind
+            // hundreds of times per second. Counters remain available.
             // Owe the gap before the next pass starts.
             s_loop_gap_remaining = s_loop_gap_frames;
             const uint32_t rewind_to =
                 (s_wav.loop_enabled ? s_wav.loop_start + s_wav.crossfade_frames * file_bpf
                                     : s_wav.region_start);
+#if WAVEX_DAISY_HOT_PATH_LOGGING
             const uint32_t seek_start = System::GetTick();
+#endif
             if (f_lseek(&s_wav.file, rewind_to) == FR_OK) {
 #if WAVEX_DEBUG_HARNESS_ENABLED
                 ++s_wav.rewinds;
 #endif
             }
+#if WAVEX_DAISY_HOT_PATH_LOGGING
             const uint32_t seek_ticks = System::GetTick() - seek_start;
             const uint32_t ticks_per_us = System::GetTickFreq() / 1000000u;
             const uint32_t now_ms = System::GetNow();
             static uint32_t s_last_loop_ms = 0;
-            WaveX::Log::PrintLine("WAV loop: rewind at %lu ms (period %lu ms, lseek %lu us)",
-                                  (unsigned long)now_ms,
-                                  (unsigned long)(now_ms - s_last_loop_ms),
-                                  (unsigned long)(seek_ticks / (ticks_per_us ? ticks_per_us : 1u)));
+            WAVEX_HOT_PATH_LOG("WAV loop: rewind at %lu ms (period %lu ms, lseek %lu us)",
+                               (unsigned long)now_ms,
+                               (unsigned long)(now_ms - s_last_loop_ms),
+                               (unsigned long)(seek_ticks / (ticks_per_us ? ticks_per_us : 1u)));
             s_last_loop_ms = now_ms;
+#endif
 
             const uint32_t rewind_stop = s_wav.loop_enabled ? s_wav.loop_end : s_wav.region_end;
             s_wav.bytes_remaining = (rewind_stop > rewind_to) ? (rewind_stop - rewind_to) : 0u;
@@ -1749,7 +1748,7 @@ static bool refill_sd_buffer() {
             req_bytes = req_frames * file_bpf;
 #if WAVEX_DAISY_SD_DEBUG
             if (s_hw)
-                WaveX::Log::PrintLine("WAV loop: rewinding to data start");
+                WAVEX_HOT_PATH_LOG("WAV loop: rewinding to data start");
 #endif
         }
 
@@ -1776,7 +1775,7 @@ static bool refill_sd_buffer() {
                 last_err_log_ms = now;
                 // hal_err is the SDMMC layer's own reason for the failure;
                 // FR_DISK_ERR (1) only says "disk_read said no".
-                WaveX::Log::PrintLine(
+                WAVEX_HOT_PATH_LOG(
                     "WAV read FAILED: fr=%d br=%u hal_err=0x%08lX state=%u (%lu errors, %lu "
                     "bytes left)",
                     (int)fr,
@@ -1814,25 +1813,25 @@ static bool refill_sd_buffer() {
                 if (reopen == FR_OK) {
                     reopen = f_lseek(&s_wav.file, resume_at);
                 }
-                WaveX::Log::PrintLine("WAV recovery %lu/%lu: reopen '%s' at %lu -> %s",
-                                      (unsigned long)s_io_recoveries,
-                                      (unsigned long)kMaxIoRecoveries,
-                                      s_wav.path,
-                                      (unsigned long)resume_at,
-                                      reopen == FR_OK ? "ok" : "FAILED");
+                WAVEX_HOT_PATH_LOG("WAV recovery %lu/%lu: reopen '%s' at %lu -> %s",
+                                   (unsigned long)s_io_recoveries,
+                                   (unsigned long)kMaxIoRecoveries,
+                                   s_wav.path,
+                                   (unsigned long)resume_at,
+                                   reopen == FR_OK ? "ok" : "FAILED");
                 if (reopen == FR_OK) {
                     s_io_errors = 0;  // fresh budget for the next incident
                 } else {
                     // Unrecoverable: stop pretending to play. CloseWav()
                     // clears the ring, so the callback reports silence rather
                     // than looping stale audio forever.
-                    WaveX::Log::PrintLine("WAV: playback aborted - SD unreadable");
+                    WAVEX_HOT_PATH_LOG("WAV: playback aborted - SD unreadable");
                     s_playback_aborted = true;
                     CloseWav();
                 }
             } else if (s_io_recoveries >= kMaxIoRecoveries) {
-                WaveX::Log::PrintLine("WAV: playback aborted - SD unreadable after %lu recoveries",
-                                      (unsigned long)s_io_recoveries);
+                WAVEX_HOT_PATH_LOG("WAV: playback aborted - SD unreadable after %lu recoveries",
+                                   (unsigned long)s_io_recoveries);
                 s_playback_aborted = true;
                 CloseWav();
             }
@@ -2109,11 +2108,11 @@ void Init(DaisySeed& hw, float sample_rate, bool sdram_available) {
             s_seq_voices->mailbox.Init(s_seq_voices->pending);
         } else {
             s_sample_mem_mgr.release(&s_seq_voice_storage);
-            WaveX::Log::PrintLine("SEQ: prepared voice storage unavailable");
+            WAVEX_HOT_PATH_LOG("SEQ: prepared voice storage unavailable");
         }
     }
     if (s_hw) {
-        WaveX::Log::PrintLine(
+        WAVEX_HOT_PATH_LOG(
             "AUDIO_ENGINE: Sample RAM %s (arena=%lu, pool=%u records in %lu, render scratch=%lu)",
             s_sample_memory_available ? "ready" : "disabled",
             (unsigned long)WaveX::SdramLayout::kSampleArenaBytes,
@@ -2144,13 +2143,13 @@ void Init(DaisySeed& hw, float sample_rate, bool sdram_available) {
 
     // Test basic allocation to ensure SDRAM is working
     if (s_hw) {
-        WaveX::Log::PrintLine("AUDIO_ENGINE: Testing Sample RAM allocation...");
+        WAVEX_HOT_PATH_LOG("AUDIO_ENGINE: Testing Sample RAM allocation...");
     }
     wxsamp_t test_handle = {};
     bool test_alloc = s_sample_mem_mgr.alloc(1024, &test_handle);
     if (test_alloc) {
         if (s_hw) {
-            WaveX::Log::PrintLine(
+            WAVEX_HOT_PATH_LOG(
                 "AUDIO_ENGINE: Sample RAM test allocation successful (handle: cls=%u page=%u "
                 "slot=%u)",
                 (unsigned)test_handle.cls,
@@ -2159,11 +2158,11 @@ void Init(DaisySeed& hw, float sample_rate, bool sdram_available) {
         }
         s_sample_mem_mgr.release(&test_handle);  // Clean up test allocation
         if (s_hw) {
-            WaveX::Log::PrintLine("AUDIO_ENGINE: Sample RAM test completed successfully");
+            WAVEX_HOT_PATH_LOG("AUDIO_ENGINE: Sample RAM test completed successfully");
         }
     } else {
         if (s_hw) {
-            WaveX::Log::PrintLine(
+            WAVEX_HOT_PATH_LOG(
                 "AUDIO_ENGINE: Sample RAM test allocation FAILED - SDRAM may not be initialized");
         }
     }
@@ -2477,10 +2476,10 @@ void OnTrackOp(const TrackOpMessage& m) {
         // Rejected rather than clamped: a bad op/track/value means the two
         // ends disagree about the model, and silently landing it on Track 0
         // is how that stays hidden until a bench session.
-        WaveX::Log::PrintLine("TRACK_OP rejected: op=%u track=%u value=%u",
-                              (unsigned)m.op,
-                              (unsigned)m.track,
-                              (unsigned)m.value);
+        WAVEX_HOT_PATH_LOG("TRACK_OP rejected: op=%u track=%u value=%u",
+                           (unsigned)m.op,
+                           (unsigned)m.track,
+                           (unsigned)m.value);
     }
 }
 
@@ -2605,7 +2604,7 @@ void OnControlChange(const ControlChangeMessage& ctrl_msg) {
             command.control.channel = track;
             command.pattern_epoch = s_seq_capture_epoch.load(std::memory_order_acquire);
             if (!s_seq_command_queue.Push(command))
-                WaveX::Log::PrintLine("SEQ: motion capture queue full; control not recorded");
+                WAVEX_HOT_PATH_LOG("SEQ: motion capture queue full; control not recorded");
         }
     }
 }
@@ -2632,7 +2631,7 @@ static void SendCvCalResp(uint8_t group) {
 void OnCvCalSet(const CvCalMessage& m) {
     if (m.group >= WAVEX_ANALOG_CV_GROUPS_MAX) {
         if (s_hw)
-            WaveX::Log::PrintLine("CV CAL: group %u out of range", (unsigned)m.group);
+            WAVEX_HOT_PATH_LOG("CV CAL: group %u out of range", (unsigned)m.group);
         return;
     }
     CvCal cal;
@@ -2652,8 +2651,9 @@ void OnCvCalSet(const CvCalMessage& m) {
             table[g] = s_cv_backend.GroupCal(g);
         }
         const bool saved = WaveX::Cv::SaveCvCalTable(s_cvcal_file, table);
+        (void)saved;  // Saving is required even when its diagnostic is disabled.
         if (s_hw)
-            WaveX::Log::PrintLine(
+            WAVEX_HOT_PATH_LOG(
                 "CV CAL: group %u applied, persist %s", (unsigned)m.group, saved ? "OK" : "FAILED");
     }
     SendCvCalResp(m.group);
@@ -2674,25 +2674,25 @@ void OnCvTest(const CvTestMessage& m) {
     s_cv_test_pending.active = m.enable != 0;
     s_cv_test_mailbox.Publish(s_cv_test_pending);
     if (s_hw)
-        WaveX::Log::PrintLine("CV TEST: %s (cut=%d res=%d vca=%d x1000)",
-                              m.enable ? "ON" : "off",
-                              (int)(m.cutoff * 1000),
-                              (int)(m.resonance * 1000),
-                              (int)(m.vca * 1000));
+        WAVEX_HOT_PATH_LOG("CV TEST: %s (cut=%d res=%d vca=%d x1000)",
+                           m.enable ? "ON" : "off",
+                           (int)(m.cutoff * 1000),
+                           (int)(m.resonance * 1000),
+                           (int)(m.vca * 1000));
 }
 
 void LoadCvCalFromSd() {
     CvCal table[WAVEX_ANALOG_CV_GROUPS_MAX];
     if (!WaveX::Cv::LoadCvCalTable(s_cvcal_file, table)) {
         if (s_hw)
-            WaveX::Log::PrintLine("CV CAL: no stored table (using defaults)");
+            WAVEX_HOT_PATH_LOG("CV CAL: no stored table (using defaults)");
         return;
     }
     for (uint8_t g = 0; g < WAVEX_ANALOG_CV_GROUPS_MAX; ++g) {
         s_cv_backend.SetGroupCal(g, table[g]);
     }
     if (s_hw)
-        WaveX::Log::PrintLine("CV CAL: table loaded from SD");
+        WAVEX_HOT_PATH_LOG("CV CAL: table loaded from SD");
 }
 
 // ---- Sequencer / transport / MIDI-clock (roadmap Phase 2) ----
@@ -2701,7 +2701,7 @@ void LoadCvCalFromSd() {
 // edits and MIDI timing never race audio scheduling.
 static void EnqueueSequencerCommand(const WaveX::Sequencer::SequencerCommand& command) {
     if (!s_seq_command_queue.Push(command)) {
-        WaveX::Log::PrintLine("SEQ: command queue full; command dropped");
+        WAVEX_HOT_PATH_LOG("SEQ: command queue full; command dropped");
     }
 }
 
@@ -2729,10 +2729,10 @@ void OnSeqTransport(const SeqTransportMessage& m) {
     EnqueueSequencerCommand(command);
 #if WAVEX_MCU_LINK_PACKET_DEBUG
     if (s_hw)
-        WaveX::Log::PrintLine("RX SEQ_TRANSPORT: cmd=%u src=%u bpm=%u",
-                              (unsigned)m.command,
-                              (unsigned)m.clock_source,
-                              (unsigned)m.tempo_bpm_x100);
+        WAVEX_HOT_PATH_LOG("RX SEQ_TRANSPORT: cmd=%u src=%u bpm=%u",
+                           (unsigned)m.command,
+                           (unsigned)m.clock_source,
+                           (unsigned)m.tempo_bpm_x100);
 #endif
 }
 
@@ -3139,10 +3139,10 @@ void PumpSampleFile() {
     }
     if (status.active_request_id && !job.Busy()) {
         status.progress = job.Progress();
-        Log::PrintLine("SAMPLE_FILE: request=%lu max_step_cycles=%lu budget_overruns=%lu",
-                       static_cast<unsigned long>(s_sample_file_request.request_id),
-                       static_cast<unsigned long>(job.MaxStepCycles()),
-                       static_cast<unsigned long>(job.BudgetOverruns()));
+        WAVEX_HOT_PATH_LOG("SAMPLE_FILE: request=%lu max_step_cycles=%lu budget_overruns=%lu",
+                           static_cast<unsigned long>(s_sample_file_request.request_id),
+                           static_cast<unsigned long>(job.MaxStepCycles()),
+                           static_cast<unsigned long>(job.BudgetOverruns()));
         // All job handles are closed and competing storage jobs were
         // excluded at admission. A remount invalidates handles, so only
         // now may a write-side bus error negotiate a lower clock. Keep
@@ -3386,10 +3386,10 @@ void OnNoteOn(const NoteMessage& note_msg) {
             destinations |= static_cast<uint16_t>(1u << tracks[i]);
     if (!s_live_notes.Press(
             LiveSource(note_msg.channel), note_msg.note, note_msg.velocity, destinations))
-        WaveX::Log::PrintLine("RX NOTE_ON: source=%u note=%u DROPPED - note queue full (%lu)",
-                              unsigned(note_msg.channel),
-                              unsigned(note_msg.note),
-                              static_cast<unsigned long>(s_live_notes.Refused()));
+        WAVEX_HOT_PATH_LOG("RX NOTE_ON: source=%u note=%u DROPPED - note queue full (%lu)",
+                           unsigned(note_msg.channel),
+                           unsigned(note_msg.note),
+                           static_cast<unsigned long>(s_live_notes.Refused()));
 }
 
 void OnNoteOff(const NoteMessage& note_msg) {
@@ -3405,8 +3405,7 @@ void OnNoteOff(const NoteMessage& note_msg) {
 // Retired legacy transport commands. Recording uses correlated MSG_REC_OP.
 void OnSampleCtrl(const SampleCtrlMessage& sc) {
     if (s_hw)
-        WaveX::Log::PrintLine("SAMPLE_CTRL cmd=%u retired; recording uses REC_OP",
-                              (unsigned)sc.cmd);
+        WAVEX_HOT_PATH_LOG("SAMPLE_CTRL cmd=%u retired; recording uses REC_OP", (unsigned)sc.cmd);
 }
 
 // How a sample's channels map onto what the display asks for. Resolved in
@@ -3494,7 +3493,7 @@ void OnEnvelopeReq(const WaveX::Protocol::EnvelopeReqMessage& req) {
     }
     if (!info) {
         if (s_hw) {
-            WaveX::Log::PrintLine("ENVELOPE: no sample for id=%u", (unsigned)req.sample_id);
+            WAVEX_HOT_PATH_LOG("ENVELOPE: no sample for id=%u", (unsigned)req.sample_id);
         }
         return;
     }
@@ -3774,16 +3773,16 @@ void PumpSampleLoad() {
         if (status.state == SAMPLE_STATUS_LOAD_COMPLETE) {
             if (const auto* info = find_loaded_sample(status.sample_id))
                 PushSampleMeta(*info);
-            WaveX::Log::PrintLine(
+            WAVEX_HOT_PATH_LOG(
                 "SAMPLE_LOAD: loaded id=%u bytes=%lu in %lu ms",
                 static_cast<unsigned>(status.sample_id),
                 static_cast<unsigned long>(job.BytesRead()),
                 static_cast<unsigned long>(System::GetNow() - s_sample_load_started_ms));
         } else {
-            WaveX::Log::PrintLine("SAMPLE_LOAD: failed request=%u reason=%lu after %lu bytes",
-                                  static_cast<unsigned>(status.sample_id),
-                                  static_cast<unsigned long>(status.frames_played),
-                                  static_cast<unsigned long>(job.BytesRead()));
+            WAVEX_HOT_PATH_LOG("SAMPLE_LOAD: failed request=%u reason=%lu after %lu bytes",
+                               static_cast<unsigned>(status.sample_id),
+                               static_cast<unsigned long>(status.frames_played),
+                               static_cast<unsigned long>(job.BytesRead()));
         }
     }
     // A full UART queue must not lose the terminal result and strand the UI.
@@ -3876,8 +3875,8 @@ void CheckAndLogUnderruns() {
     }
     last_report_ms = now;
     if (s_hw) {
-        WaveX::Log::PrintLine("AUDIO: Ring buffer underrun - outputting silence (%u in last ~1s)",
-                              (unsigned)episodes);
+        WAVEX_HOT_PATH_LOG("AUDIO: Ring buffer underrun - outputting silence (%u in last ~1s)",
+                           (unsigned)episodes);
     }
     episodes = 0;
 }
@@ -3915,7 +3914,7 @@ void FlushCv() {
             if (!disabled_logged) {
                 disabled_logged = true;
                 if (s_hw)
-                    WaveX::Log::PrintLine(
+                    WAVEX_HOT_PATH_LOG(
                         "CV: MCP4728 not responding after %u attempts - CV flush paused, "
                         "retrying every %u ms",
                         (unsigned)kMaxConsecutiveFailures,
@@ -4013,7 +4012,7 @@ bool OpenWav(const char* path) {
     FRESULT fr = f_open(&s_wav.file, path, FA_READ);
     if (fr != FR_OK) {
         if (s_hw)
-            WaveX::Log::PrintLine("WAV open failed: f_open error %d for path %s", (int)fr, path);
+            WAVEX_HOT_PATH_LOG("WAV open failed: f_open error %d for path %s", (int)fr, path);
         return false;
     }
 
@@ -4025,7 +4024,7 @@ bool OpenWav(const char* path) {
     const auto parse_result = WaveX::Wav::ParseWavHeader(reader, wav_info);
     if (parse_result != WaveX::Wav::ParseResult::Ok) {
         if (s_hw)
-            WaveX::Log::PrintLine(
+            WAVEX_HOT_PATH_LOG(
                 "WAV open failed: header parse error %d for %s", (int)parse_result, path);
         f_close(&s_wav.file);
         return false;
@@ -4036,7 +4035,7 @@ bool OpenWav(const char* path) {
     // infinite ratio and left audition permanently open but unable to pump.
     if (!ValidatePcmWavPayload(wav_info, static_cast<uint32_t>(f_size(&s_wav.file)), 0xFFFFFFFFu)) {
         if (s_hw)
-            WaveX::Log::PrintLine(
+            WAVEX_HOT_PATH_LOG(
                 "WAV open failed: invalid geometry fmt=%u rate=%lu bits=%u ch=%u "
                 "data_off=%lu data_size=%lu file_size=%lu",
                 (unsigned)wav_info.audio_format,
@@ -4115,9 +4114,10 @@ bool OpenWav(const char* path) {
     // legal word-aligned RIFF payload need not be aligned to a stereo frame.
     // Whole-frame read sizes preserve channel order from that exact offset.
     // Sector alignment can affect FatFs read cost, not PCM channel identity.
+#if WAVEX_DAISY_HOT_PATH_LOGGING
     const uint32_t frame_bytes =
         (uint32_t)wav_info.num_channels * ((wav_info.bits_per_sample == 24) ? 3u : 2u);
-    WaveX::Log::PrintLine(
+    WAVEX_HOT_PATH_LOG(
         "WAV open: '%s' %luHz ch=%u bits=%u data_start=%lu (frame%%=%lu sector%%=%lu) size=%lu",
         path,
         (unsigned long)wav_info.sample_rate,
@@ -4127,6 +4127,7 @@ bool OpenWav(const char* path) {
         (unsigned long)(frame_bytes ? (wav_info.data_offset % frame_bytes) : 0u),
         (unsigned long)(wav_info.data_offset % 512u),
         (unsigned long)wav_info.data_size);
+#endif
 
     // Reset pre-buffer state and start pre-buffering
     s_prebuffer_filled = 0;
@@ -4147,7 +4148,7 @@ void CloseWav() {
 
     if (s_wav.open) {
         if (s_hw)
-            WaveX::Log::PrintLine("CloseWav: closing WAV file and clearing state");
+            WAVEX_HOT_PATH_LOG("CloseWav: closing WAV file and clearing state");
         f_close(&s_wav.file);
         s_wav = {};
     }
@@ -4638,7 +4639,7 @@ void SetEditParams(uint16_t sample_id,
     LoadedSampleInfo* info = sample_id ? find_loaded_sample(sample_id) : nullptr;
     if (!info || channel_mode > SAMPLE_CH_MONO_SUM) {
         if (s_hw) {
-            WaveX::Log::PrintLine("SAMPLE_EDIT: no sample for id=%u", (unsigned)sample_id);
+            WAVEX_HOT_PATH_LOG("SAMPLE_EDIT: no sample for id=%u", (unsigned)sample_id);
         }
         return;
     }
@@ -4743,16 +4744,16 @@ static void ApplyMetaToStreaming(const LoadedSampleInfo* info) {
     s_wav.fade_out_frames =
         s_wav.crossfade_frames ? 0 : WaveX::AudioEngine::FadeFrames(m.fade_out_ms, file_rate);
 
-    WaveX::Log::PrintLine("WAV edit: region %lu..%lu loop %lu..%lu %s gain %d.%ddB fade %u/%u ms",
-                          (unsigned long)m.start_frame,
-                          (unsigned long)m.end_frame,
-                          (unsigned long)m.loop_start,
-                          (unsigned long)m.loop_end,
-                          s_wav.loop_enabled ? "on" : "off",
-                          m.gain_db_x10 / 10,
-                          (m.gain_db_x10 < 0 ? -m.gain_db_x10 : m.gain_db_x10) % 10,
-                          (unsigned)m.fade_in_ms,
-                          (unsigned)m.fade_out_ms);
+    WAVEX_HOT_PATH_LOG("WAV edit: region %lu..%lu loop %lu..%lu %s gain %d.%ddB fade %u/%u ms",
+                       (unsigned long)m.start_frame,
+                       (unsigned long)m.end_frame,
+                       (unsigned long)m.loop_start,
+                       (unsigned long)m.loop_end,
+                       s_wav.loop_enabled ? "on" : "off",
+                       m.gain_db_x10 / 10,
+                       (m.gain_db_x10 < 0 ? -m.gain_db_x10 : m.gain_db_x10) % 10,
+                       (unsigned)m.fade_in_ms,
+                       (unsigned)m.fade_out_ms);
 }
 
 }  // namespace AudioEngine

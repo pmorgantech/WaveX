@@ -156,6 +156,17 @@ set_target_properties(wavex_test_lib PROPERTIES
 
 enable_testing()
 
+# Exercise the real formatter/context guard with only the USB/IPSR boundary
+# mocked. The vendor stdio bridge stays out so GoogleTest keeps its stdout.
+add_executable(log_ring_context_test
+    logging/log_ring_context_test.cpp
+    ../src/comm/log_ring.cpp
+    ../src/comm/daisy_logging.cpp)
+target_include_directories(log_ring_context_test BEFORE PRIVATE logging/mocks)
+target_compile_definitions(log_ring_context_test PRIVATE DAISY_PLATFORM)
+target_link_libraries(log_ring_context_test PRIVATE GTest::gtest_main)
+gtest_discover_tests(log_ring_context_test)
+
 # Function to add a test executable
 function(add_wavex_test test_source)
     cmake_path(GET test_source STEM test_name)

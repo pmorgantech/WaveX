@@ -76,9 +76,11 @@ Detailed stage captures locate substantial live-note and coincident trigger
 work; temporarily lowering USB debug IRQ priority did not remove deadline
 breaches. Direct IRQ tracing also found a 120.5279% detailed block with no
 recorded IRQ overlap. Resolve burst admission, repeated sub-block render/modulation
-work, true event-to-IRQ entry latency and loop-log pressure, then repeat the
-complete gate. Normal AXI SRAM has only **13,824 bytes** of static margin; runtime
-heap/stack and active-import memory remain unmeasured.
+work and true event-to-IRQ entry latency, then repeat the complete gate with
+hot-path logging disabled. Normal AXI SRAM has only **13,856 bytes** of static margin; runtime
+heap/stack and active-import memory remain unmeasured. Hot-path logging OFF
+short screens still reached **123.2863% / 125.8208%**; isolate the remaining
+stage/IRQ costs with logging disabled before the next focused mitigation.
 
 Use [callback-performance-log.md](callback-performance-log.md) for measured
 images and workloads. Investigate the unresolved 74.5896% mixed-channel

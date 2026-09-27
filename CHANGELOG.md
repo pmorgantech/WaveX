@@ -922,6 +922,16 @@ versioning and release process.
 
 ### Changed
 
+- Daisy audio/playback and note/link logs now require the opt-in
+  `WAVEX_DAISY_HOT_PATH_LOGGING` build flag, OFF by default even in debug and
+  profiling images. Disabled messages skip argument evaluation and formatting;
+  counters, recovery, command replies and DWT timing reports remain available.
+  ISR log attempts are rejected before formatting, including per-module and
+  vendor stdio entry points. The capacity benchmark reads source format from
+  explicit STREAM fields instead of depending on suppressed WAV-open text.
+  Matched short DWT runs still breach the deadline (logging OFF peaks
+  123.2863% / 125.8208%); no worst-case improvement or capacity acceptance is claimed.
+
 - Recorded the end-state hardware target in `docs/architecture.md` §3.1.1:
   ESP32-P4 frontend with an MCP3208 reading four RV112FF 20 kΩ endless pots,
   two PCNT encoders, the 8-DSI-TOUCH-A 1280×800 display, USB MIDI on the OTG

@@ -27,6 +27,37 @@ Emission is per-platform: ESP32 → `ESP_LOG` (tag `WAVEX-<MODULE>`) over native
 the non-blocking log ring (`comm/log_ring.h`; its main-loop-only rule applies
 to log calls unchanged), host tests → `printf`.
 
+## Daisy playback logging is compiled out by default
+
+`WAVEX_DAISY_HOT_PATH_LOGGING=0` is independent of `WAVEX_BUILD_DEBUG` and
+profiling. Audio-engine text, received-note traces, UART-link chatter and
+periodic foreground playback statistics use this additional compile-time gate.
+Disabled call sites evaluate no log arguments and do no formatting; rewind-only
+timing/format preparation is also removed. Counter updates, recovery actions,
+wire responses, bench command replies and foreground DWT reports remain active.
+Startup/storage services outside these paths retain their existing logging.
+
+For a dedicated diagnostic build, opt in explicitly:
+
+```sh
+make -C firmware/daisy BUILD_DIR=build-hotlogs \
+  CMAKE_EXTRA_ARGS="-DWAVEX_DAISY_HOT_PATH_LOGGING=ON" -j$(nproc)
+```
+
+Runtime log levels cannot restore text compiled out by this flag. When it is
+OFF, the Daisy build also compiles shared `UART_LOGx` calls out. Existing module
+and packet-debug gates still apply when it is ON. Profiling headers include
+`hot_path_logging=0/1` so timing captures identify the setting. The `STREAM`
+bench readback includes `rate`, `channels` and `bits`;
+`bench_stereo_channels.py` validates those fields rather than scraping WAV-open
+log text.
+
+The callback and ISR paths must remain log-free even when this flag is ON.
+The logging sink rejects ISR calls **before formatting**, counts them in
+`WAVEX-DBG ... LOGSTATS` → `isr_log`, and never writes them to the ring.
+The per-module adapter routes straight to that guarded formatter. This is a
+backstop for invalid callers, not permission to log from the callback.
+
 ## Tuning at runtime
 
 The command grammar is identical on both boards (parsed by the shared

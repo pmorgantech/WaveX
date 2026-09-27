@@ -198,7 +198,7 @@ void process_rx_frames() {
                 s_stats.seq_resyncs++;
                 UART_LOGW("daisy_uart", "peer reboot detected - seq resynced to %u", seq);
                 if (s_hw)
-                    WaveX::Log::PrintLine("DAISY: peer reboot detected - seq resynced to %u", seq);
+                    WAVEX_HOT_PATH_LOG("DAISY: peer reboot detected - seq resynced to %u", seq);
             }
 
             if (flags & UART_FLAG_ACK) {
@@ -289,7 +289,7 @@ void process_tx_queue() {
     // cause is on its receive side, not here.
     static uint16_t s_last_started_seq = 0;
     if (entry.seq == s_last_started_seq && s_hw) {
-        WaveX::Log::PrintLine("DAISY: UART TX resend seq=%u", entry.seq);
+        WAVEX_HOT_PATH_LOG("DAISY: UART TX resend seq=%u", entry.seq);
     }
     s_last_started_seq = entry.seq;
 
@@ -331,14 +331,14 @@ bool configure_uart() {
 void start_dma_listener() {
     if (s_dma_listening) {
         if (s_hw)
-            WaveX::Log::PrintLine("DAISY: DMA listener already started");
+            WAVEX_HOT_PATH_LOG("DAISY: DMA listener already started");
         return;
     }
 
     if (s_hw)
-        WaveX::Log::PrintLine("DAISY: Attempting to start DMA listener on UART4...");
+        WAVEX_HOT_PATH_LOG("DAISY: Attempting to start DMA listener on UART4...");
     if (s_hw)
-        WaveX::Log::PrintLine(
+        WAVEX_HOT_PATH_LOG(
             "DAISY: DMA RX buffer at %p, size=%u", s_uart_rx_dma, (unsigned)RX_BUFFER_SIZE);
 
     // Clear the DMA buffer to remove any stale data
@@ -346,11 +346,11 @@ void start_dma_listener() {
 
     if (!Uart4Dma::StartReceive(s_uart_rx_dma, RX_BUFFER_SIZE, uart_rx_listener)) {
         if (s_hw)
-            WaveX::Log::PrintLine("DAISY: ERROR - Failed to start DMA listener");
+            WAVEX_HOT_PATH_LOG("DAISY: ERROR - Failed to start DMA listener");
         UART_LOGE("daisy_uart", "Failed to start DMA listener");
     } else {
         if (s_hw)
-            WaveX::Log::PrintLine("DAISY: SUCCESS - DMA listener started");
+            WAVEX_HOT_PATH_LOG("DAISY: SUCCESS - DMA listener started");
         s_dma_listening = true;
         UART_LOGI("daisy_uart", "DMA listener started successfully");
     }
@@ -362,15 +362,15 @@ void stop_dma_listener() {
     }
 
     if (s_hw)
-        WaveX::Log::PrintLine("DAISY: Stopping DMA listener on UART4...");
+        WAVEX_HOT_PATH_LOG("DAISY: Stopping DMA listener on UART4...");
 
     if (!Uart4Dma::StopReceive()) {
         if (s_hw)
-            WaveX::Log::PrintLine("DAISY: ERROR - Failed to stop DMA listener");
+            WAVEX_HOT_PATH_LOG("DAISY: ERROR - Failed to stop DMA listener");
         UART_LOGE("daisy_uart", "Failed to stop DMA listener");
     } else {
         if (s_hw)
-            WaveX::Log::PrintLine("DAISY: SUCCESS - DMA listener stopped");
+            WAVEX_HOT_PATH_LOG("DAISY: SUCCESS - DMA listener stopped");
         s_dma_listening = false;
         UART_LOGI("daisy_uart", "DMA listener stopped successfully");
     }
@@ -383,7 +383,7 @@ void stop_dma_listener() {
 
 void reset_uart_dma_listener() {
     if (s_hw)
-        WaveX::Log::PrintLine("DAISY: UART recovery - resetting DMA listener");
+        WAVEX_HOT_PATH_LOG("DAISY: UART recovery - resetting DMA listener");
     UART_LOGI("daisy_uart", "Resetting UART DMA listener");
 
     stop_dma_listener();
@@ -404,17 +404,17 @@ void UartLinkInit(daisy::DaisySeed* hw) {
     if (s_initialized) {
         UART_LOGI("daisy_uart", "UART link already initialized");
         if (hw) {
-            WaveX::Log::PrintLine("DAISY: UART link already initialized");
+            WAVEX_HOT_PATH_LOG("DAISY: UART link already initialized");
         }
         return;
     }
 
     if (hw) {
-        WaveX::Log::PrintLine("DAISY: UART link init starting (UART4)");
+        WAVEX_HOT_PATH_LOG("DAISY: UART link init starting (UART4)");
     }
     if (!configure_uart()) {
         if (hw)
-            WaveX::Log::PrintLine("DAISY: UART4 DMA initialization failed");
+            WAVEX_HOT_PATH_LOG("DAISY: UART4 DMA initialization failed");
         return;
     }
     s_stats = {};
@@ -429,8 +429,8 @@ void UartLinkInit(daisy::DaisySeed* hw) {
     s_initialized = true;
     UART_LOGI("daisy_uart", "UART link initialized: UART4 @ %d baud", WAVEX_DAISY_UART_INTER_BAUD);
     if (hw) {
-        WaveX::Log::PrintLine("DAISY: UART link initialized: UART4 @ %d baud",
-                              WAVEX_DAISY_UART_INTER_BAUD);
+        WAVEX_HOT_PATH_LOG("DAISY: UART link initialized: UART4 @ %d baud",
+                           WAVEX_DAISY_UART_INTER_BAUD);
     }
 }
 
@@ -438,15 +438,14 @@ void UartLinkStart() {
     if (!s_initialized) {
         UART_LOGE("daisy_uart", "UartLinkStart before init");
         if (s_hw)
-            WaveX::Log::PrintLine("DAISY: ERROR - UartLinkStart called before init");
+            WAVEX_HOT_PATH_LOG("DAISY: ERROR - UartLinkStart called before init");
         return;
     }
     if (s_hw)
-        WaveX::Log::PrintLine("DAISY: UartLinkStart() called - starting DMA listener");
+        WAVEX_HOT_PATH_LOG("DAISY: UartLinkStart() called - starting DMA listener");
     start_dma_listener();
     if (s_hw)
-        WaveX::Log::PrintLine("DAISY: UartLinkStart() complete - s_dma_listening=%d",
-                              s_dma_listening);
+        WAVEX_HOT_PATH_LOG("DAISY: UartLinkStart() complete - s_dma_listening=%d", s_dma_listening);
     UART_LOGI("daisy_uart", "UART link started - DMA listener active");
 }
 
@@ -557,6 +556,7 @@ void UartLinkProcess() {
     if (now - last_error_check > 1000) {  // Check every 1 second
         uint32_t uart_error = Uart4Dma::TakeError();
         if (uart_error != 0) {
+#if WAVEX_DAISY_HOT_PATH_LOGGING
             // Name the bits. A bare code sends the reader to the reference
             // manual for something that is usually self-explanatory, and one
             // case in particular is not a fault at all: until the ESP32 has
@@ -590,22 +590,23 @@ void UartLinkProcess() {
             const bool peer_never_seen = (s_stats.packets_received == 0);
             if (peer_never_seen && uart_error == HAL_UART_ERROR_FE) {
                 if (s_hw)
-                    WaveX::Log::PrintLine(
+                    WAVEX_HOT_PATH_LOG(
                         "DAISY: UART framing error before first frame (peer still booting) "
                         "- resetting DMA");
             } else if (s_hw) {
-                WaveX::Log::PrintLine("DAISY: UART hardware error: 0x%04X [%s]- resetting DMA",
-                                      (unsigned)uart_error,
-                                      bits);
+                WAVEX_HOT_PATH_LOG("DAISY: UART hardware error: 0x%04X [%s]- resetting DMA",
+                                   (unsigned)uart_error,
+                                   bits);
             }
             UART_LOGE("daisy_uart", "UART hardware error: 0x%04X", uart_error);
 
+#endif
             // Reset the DMA listener to recover from error state
             reset_uart_dma_listener();
             last_error_recovery = now;
         } else if (!Uart4Dma::IsReceiving()) {
             if (s_hw)
-                WaveX::Log::PrintLine("DAISY: UART RX DMA stopped unexpectedly - restarting");
+                WAVEX_HOT_PATH_LOG("DAISY: UART RX DMA stopped unexpectedly - restarting");
             reset_uart_dma_listener();
             last_error_recovery = now;
         }
@@ -625,7 +626,7 @@ void UartLinkProcess() {
         uint32_t errors_this_window = s_stats.crc_errors - crc_count_at_window_start;
         if (errors_this_window > 10 && (now - last_error_recovery > 2000)) {
             if (s_hw)
-                WaveX::Log::PrintLine(
+                WAVEX_HOT_PATH_LOG(
                     "DAISY: Excessive CRC errors detected (%lu in 1 sec) - resetting DMA",
                     (unsigned long)errors_this_window);
             UART_LOGE("daisy_uart",
@@ -646,7 +647,7 @@ void UartLinkProcess() {
         consecutive_parse_failures++;
         if (consecutive_parse_failures > 50 && (now - last_error_recovery > 2000)) {
             if (s_hw)
-                WaveX::Log::PrintLine(
+                WAVEX_HOT_PATH_LOG(
                     "DAISY: Frame buffer stuck in error state (%lu failures) - resetting DMA",
                     (unsigned long)consecutive_parse_failures);
             UART_LOGE("daisy_uart",
@@ -661,10 +662,10 @@ void UartLinkProcess() {
         consecutive_parse_failures = 0;
     }
 
-#if WAVEX_MCU_LINK_DEBUG
+#if WAVEX_MCU_LINK_DEBUG && WAVEX_DAISY_HOT_PATH_LOGGING
     if (now - last_log > 1000) {  // Log every 1 second
         if (s_hw)
-            WaveX::Log::PrintLine(
+            WAVEX_HOT_PATH_LOG(
                 "DAISY: UartLinkProcess() executed (buffered=%u s_tx_count=%d "
                 "dma_listening=%d)",
                 (unsigned)s_scanner.Buffered(),
@@ -718,7 +719,7 @@ void UartLinkLogStats() {
         daisy::ScopedIrqBlocker lock;
         health = s_stats;
     }
-    WaveX::Log::PrintLine(
+    WAVEX_HOT_PATH_LOG(
         "DAISY: UART HEALTH sent=%lu received=%lu crc=%lu sync=%lu overflow=%lu "
         "txerr=%lu seqdrop=%lu resync=%lu txfull=%lu rxoverflow=%lu",
         static_cast<unsigned long>(health.packets_sent),

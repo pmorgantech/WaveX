@@ -2004,6 +2004,15 @@ block. Corrected exclusive scopes show that the old shared trigger scope
 overlapped live queue time. These measurements validate diagnostic attribution
 on this workload, not normal-image capacity or true audio-event entry latency.
 
+**2026-09-27 logging follow-up — still partial:** hot-path logging now defaults
+OFF. Two matched-workload, detail-OFF 90-second screens reached **123.2863%**
+and **125.8208%**, with no loop/note text and zero sampled stream underruns,
+console RX drops or ISR log attempts. Functional checks pass; the callback
+budget still fails. See the [logging comparison, images and evidence](callback-performance-log.md#2026-09-27--hot-path-logging-disabled).
+Repeat stage/IRQ attribution with logging OFF, then remediate burst/render work
+before the complete 019a/019b gates. Physical/listening, true entry-latency,
+long soak and active-import checks remain open.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).

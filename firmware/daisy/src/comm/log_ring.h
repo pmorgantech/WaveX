@@ -27,6 +27,17 @@
 #include <cstddef>
 #include <cstdint>
 
+// Foreground playback, note and link tracing. Off even in debug/profiling
+// builds: disabled calls do not evaluate arguments or format messages.
+#ifndef WAVEX_DAISY_HOT_PATH_LOGGING
+#define WAVEX_DAISY_HOT_PATH_LOGGING 0
+#endif
+#if WAVEX_DAISY_HOT_PATH_LOGGING
+#define WAVEX_HOT_PATH_LOG(...) ::WaveX::Log::PrintLine(__VA_ARGS__)
+#else
+#define WAVEX_HOT_PATH_LOG(...) ((void)0)
+#endif
+
 namespace daisy {
 class DaisySeed;
 }
@@ -52,6 +63,7 @@ void Write(const char* data, size_t len);
 // printf-style helpers. Formatting happens on the caller's stack; only the
 // result touches the ring.
 void Printf(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
+int VPrintf(const char* fmt, va_list args);
 void PrintLine(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 // va_list form of PrintLine, for callers that are themselves variadic (the
 // shared UART_LOGx macros route here through WaveX::Debug::VPrintf).
@@ -65,7 +77,7 @@ void Drain();
 // not keeping up, and the log has gaps.
 uint32_t DroppedBytes();
 
-// Write() calls refused because they came from exception context. Must stay
+// Log calls refused before formatting/writing in exception context. Must stay
 // zero: a non-zero value means something on an ISR path started logging, and
 // names a real bug at that call site rather than here.
 uint32_t IsrWrites();

@@ -121,17 +121,28 @@ void Write(const char* data, size_t len) {
 }
 
 void Printf(const char* fmt, ...) {
-    char buf[256];
     va_list args;
     va_start(args, fmt);
-    const int n = vsnprintf(buf, sizeof(buf), fmt, args);
+    VPrintf(fmt, args);
     va_end(args);
+}
+
+int VPrintf(const char* fmt, va_list args) {
+    // Reject before vsnprintf: refusing only in Write still spent ISR time
+    // formatting and could perform format side effects (e.g. %n).
+    if (__get_IPSR() != 0u) {
+        ++s_isr_writes;
+        return 0;
+    }
+    char buf[256];
+    const int n = vsnprintf(buf, sizeof(buf), fmt, args);
     if (n <= 0) {
-        return;
+        return n;
     }
     const size_t len =
         (static_cast<size_t>(n) >= sizeof(buf)) ? sizeof(buf) - 1 : static_cast<size_t>(n);
     Write(buf, len);
+    return n;
 }
 
 void PrintLine(const char* fmt, ...) {
@@ -142,15 +153,8 @@ void PrintLine(const char* fmt, ...) {
 }
 
 void VPrintLine(const char* fmt, va_list args) {
-    char buf[256];
-    const int n = vsnprintf(buf, sizeof(buf), fmt, args);
-    if (n <= 0) {
-        return;
-    }
-    const size_t len =
-        (static_cast<size_t>(n) >= sizeof(buf)) ? sizeof(buf) - 1 : static_cast<size_t>(n);
-    Write(buf, len);
-    Write("\r\n", 2);
+    if (VPrintf(fmt, args) > 0)
+        Write("\r\n", 2);
 }
 
 void Drain() {
@@ -213,32 +217,3 @@ void VPrintf(const char* level, const char* tag, const char* fmt, va_list args) 
 
 }  // namespace Debug
 }  // namespace WaveX
-
-// stdout does not exist on this firmware: --specs=nosys.specs makes _write()
-// a stub that fails, so anything printf()ed is discarded - yet the call still
-// links newlib's whole buffered-stdio machinery (_vfprintf_r, __sfvwrite_r,
-// __sinit, the FILE table, fflush/fclose...), about 5 KB. The only remaining
-// caller is libDaisy's USB device stack: its usbd_conf.h pins
-// USBD_DEBUG_LEVEL 3, so usbd_core.c's four invalid-handle USBD_ErrLog()s
-// expand to printf()/putchar(). Defining both here keeps stdio out of the
-// image and puts those four messages where every other line goes. Nothing
-// first-party may call printf(): use WaveX::Log or the UART_LOGx macros.
-extern "C" int printf(const char* fmt, ...) {
-    char buf[128];
-    va_list args;
-    va_start(args, fmt);
-    const int n = vsnprintf(buf, sizeof(buf), fmt, args);
-    va_end(args);
-    if (n > 0) {
-        WaveX::Log::Write(
-            buf,
-            (static_cast<size_t>(n) >= sizeof(buf)) ? sizeof(buf) - 1 : static_cast<size_t>(n));
-    }
-    return n;
-}
-
-extern "C" int putchar(int c) {
-    const char ch = static_cast<char>(c);
-    WaveX::Log::Write(&ch, 1);
-    return c;
-}

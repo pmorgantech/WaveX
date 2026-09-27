@@ -281,6 +281,8 @@ void DebugTrackBinding(uint8_t track, WaveX::Protocol::TrackBindingMessage& out)
 uint8_t DebugActiveVoices();
 struct StreamDebugState {
     uint16_t sample_id = 0;
+    uint32_t sample_rate = 0;
+    uint8_t channels = 0, bits = 0;
     uint32_t start = 0, end = 0, loop_start = 0, loop_end = 0, rewinds = 0;
     int32_t gain_q15 = 0;
     bool open = false, loop = false;

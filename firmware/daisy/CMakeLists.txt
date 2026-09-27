@@ -93,6 +93,7 @@ set(FIRMWARE_SOURCES
     src/comm/uart4_dma_transport.cpp
     src/comm/daisy_logging.cpp
     src/comm/log_ring.cpp
+    src/comm/log_stdio.cpp
     src/comm/daisy_filesystem.cpp
     src/audio/audio_engine.cpp
     src/audio/note_event_queue.hpp
@@ -313,6 +314,12 @@ endif()
 # CMake configure step when CMakeCache.txt is absent, so reusing a build
 # directory silently keeps the previous profile's flags.
 option(WAVEX_BUILD_DEBUG "Debug profile: logging and the console harness" ON)
+option(WAVEX_DAISY_HOT_PATH_LOGGING "Enable foreground playback/note/link log chatter" OFF)
+if(WAVEX_DAISY_HOT_PATH_LOGGING)
+    add_compile_definitions(WAVEX_DAISY_HOT_PATH_LOGGING=1)
+else()
+    add_compile_definitions(WAVEX_DAISY_HOT_PATH_LOGGING=0 WAVEX_UART_DEBUG_LEVEL=0)
+endif()
 if(WAVEX_BUILD_DEBUG)
     add_compile_definitions(WAVEX_BUILD_DEBUG=1)
 else()

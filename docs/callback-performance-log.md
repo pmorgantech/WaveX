@@ -1674,3 +1674,83 @@ record overflow/reset, cycle wrap, dynamic scope nesting and same-block peak
 correlation. Normal and detailed Daisy builds pass. The normal ELF contains
 no IRQ-tracker/wrapper symbols. Hardware entry-latency, physical MIDI, listening,
 long soak and active USB import results are not claimed.
+
+## 2026-09-27 — Hot-path logging disabled
+
+Source `9d94010` plus the hot-path logging change in this commit. The new
+`WAVEX_DAISY_HOT_PATH_LOGGING` option defaults OFF, independently of debug and
+profiling builds. It removes audio-engine/note/UART chatter, rewind-only
+formatting/timing work and periodic foreground playback statistics. No direct
+callback log call was found; the logging sink now rejects exception-context
+calls before formatting as a defensive backstop. Counters, recovery, bench
+replies and foreground DWT reports remain available. See [logging.md](logging.md).
+
+Both variants below include the same explicit `STREAM` sample-format readback;
+the benchmark no longer scrapes optional WAV-open text. Builds use persistent
+QSPI, `-O2`, 480 MHz, 48 kHz / 48-frame blocks, callback detail OFF and unchanged
+USB/audio IRQ priorities. Each run uses eight Mono channels, ladder filters,
+20 ms crossfade, a 512-frame streaming loop, MIDI expression/bursts, Mono held
+keys, extended modulation, live locks, arpeggiator, internal capture and a
+Pattern save/load cycle. USB sample import is inactive. The deadline is
+480,000 cycles / 1,000 µs.
+
+| Logging | Duration | Windows / blocks | Weighted mean cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| ON, matched reference | 91.194 s | 18 / 90,614 | 332,974.62 | 579,481 | 1,207.252 | 120.7252% |
+| OFF, first | 90.609 s | 18 / 90,666 | 331,780.38 | 591,774 | 1,232.863 | 123.2863% |
+| OFF, repeat | 90.356 s | 18 / 90,653 | 331,791.38 | 603,940 | 1,258.208 | 125.8208% |
+
+The matched ON reference emitted **30,844 loop / 268 note lines**, versus
+zero of either message in both OFF runs. All three functional runs passed.
+The ON readback also reported zero USB drops, ISR attempts, sampled stream
+underruns and console RX drops.
+
+The OFF post-run
+`LOGSTATS` readback reported `usb_drop=0`, `isr_log=0`; sampled stream underruns
+and console RX drops stayed zero. Missing periodic UART text is not evidence
+that UART TX queue-full attempts were zero. Timing and functional checks are
+separate: a benchmark's `passed` result does not accept an over-budget callback.
+
+Removing logs does not resolve the deadline breach. OFF means were about
+0.36% lower than the matched ON mean, but OFF peaks were higher; this is not
+evidence of a worst-case timing improvement. The two OFF means agree
+closely, but their peaks differ by 12,166 cycles (25.346 µs). These short trials
+cannot establish an improvement in worst-case headroom or assign residual time
+to specific IRQs: detail profiling is OFF, and foreground profiler/bench USB
+traffic remains. Next use the exclusive stage/IRQ diagnostic with hot-path
+logging OFF to isolate burst admission, repeated render/modulation slices and
+unmarked time, then measure a focused mitigation on the same workload.
+True event-to-IRQ latency, ten-minute/full mixed-channel one-hour gates,
+heap/stack high-water and active USB import (HV-042) remain open. Preserve the
+85.3713%, 86.5040% and 121.8796% findings; HV-019 remains partial.
+
+Matched ON capture: `logs/stereo-0-ladder-20260927-234352.{log,json}`;
+counters: `logs/hotlogs-on-v2-final-state.json`.
+OFF captures: `logs/stereo-0-ladder-20260927-{233607,233957}.{log,json}`;
+counters: `logs/hotlogs-off-final-state.json`. An earlier OFF attempt
+(`233158`) failed during setup because the old benchmark required WAV-open
+text; it is excluded from timing results. The earlier ON run (`232750`), before
+the explicit metadata readback change, peaked at 594,429 cycles and emitted
+30,728 loop / 268 note lines; it is supporting evidence, not the matched
+comparison above.
+
+Image SHA256 identities:
+
+- OFF profiling: `88876998ea30c27f322e8fc9c45f46f1aa779efac2affae113c684cc60a8b9a6`.
+- ON profiling: `3503450e1ac3798b7bf28e43bc62ab2873429826c1f30f82083410a0aa36bf0e`.
+- Normal OFF: `8a09ce58ed33bf21a47bed2e70013df46baaf80f0c051245737be9603e882e87`.
+- ESP32 unchanged: `23b209e5bb09183379a3be9414e18b5ea20edff38f5e830f831cf059806fed29`.
+
+Normal OFF static AXI use is **510,432 / 524,288 bytes**, leaving **13,856 bytes**.
+DTCM is 62,208 bytes, ITCM 40,952, DMA D2 22,268, CPU D2 143,648 and QSPI
+383,728. These are linker figures, not runtime memory acceptance.
+
+Normal and both profiling builds pass. Two focused host tests verify that ISR
+formatting entry points reject calls before format side effects and preserve
+foreground formatting/newlines. The disabled binary omits loop/note/periodic
+playback strings. These checks do not establish physical listening acceptance.
+
+Normal OFF firmware was restored after testing. Both board probes passed;
+Daisy reported zero voices, samples, streaming, underruns, console drops and ISR
+log attempts, and the frontend returned to Main Menu. Evidence:
+`logs/hotlogs-normal-restored.json`.
