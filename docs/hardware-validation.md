@@ -3744,22 +3744,25 @@ full-load listening remain unrun; related storage gates are still open.
 
 ## HV-042 — USB sample import
 
-**Status:** Open; blocked on Daisy-owned implementation and confirmed host-port
-setup. The ESP32-hosted implementation from `5d3ba00` was withdrawn on
-2026-09-27. Its host checks passed, but no USB-stick transfer, physical or
-listening result was recorded; none validates this replacement design.
-**Design:** [Daisy USB import target](features/usb-sample-import.md),
+**Status:** Open; Daisy implementation has host coverage and device compile
+checks only (2026-09-27). No physical stick, listening or power/recovery result
+is claimed. The earlier ESP32 implementation was withdrawn and supplies no
+acceptance evidence for this path.
+**Design:** [Daisy USB import](features/usb-sample-import.md),
 [Phase 5](roadmap.md#phase-5--performance-and-polish).
-**Setup:** Once implemented, matched firmware, expendable USB stick and Daisy
-SD, confirmed Daisy host connector/VBUS arrangement, known mono/stereo WAVs and
-an invalid WAV. Record date, both image hashes and adapter/media identities.
+**Setup:** matched firmware, expendable USB stick and Daisy SD, confirmed host
+connector/VBUS arrangement from the canonical configuration, known mono/stereo
+PCM16 WAVs and an invalid WAV. Stop transport/audition and release voices before
+Refresh/copy. Record date, both image hashes and adapter/media identities.
 
 - [ ] **042a — Host setup:** confirm Daisy USB host enumeration and power while
   preserving its CDC/debug/bootloader recovery path. Confirm ESP32 USB MIDI
-  continues receiving notes and sending clock during enumeration and import.
+  retains its saved role and connection. Verify notes work again after import;
+  new note/transport starts must be refused during the maintenance lease.
 - [ ] **042b — Browser/UI:** exercise folders, pagination, empty folders, supported
   long names and stale selections by touch/encoder. Require readable progress,
-  responsive controls and no unintended repeated import after page reentry.
+  correct timeout/unconfirmed messaging and no unintended repeated import after
+  page reentry. Record worst foreground stall and cancellation delay.
 - [ ] **042c — Copy/load:** import small/large mono/stereo WAVs locally on Daisy;
   compare SD output byte-for-byte, then load, assign and listen. Confirm no
   sample payloads traverse the MCU link and unrelated Pool/Track content stays
@@ -3768,10 +3771,15 @@ an invalid WAV. Record date, both image hashes and adapter/media identities.
   competing storage jobs, cancellation and the cancel/publication race. Require
   no overwrite, accurate terminal results and owned temporary-file cleanup.
 - [ ] **042e — Recovery:** detach USB, interrupt control-link traffic and restart
-  either board during copy/publication. Require no mutation replay or false
+  either board during copy/publication. Replace SD while copying; ensure the
+  replacement card is untouched and inspect the old card for orphan temporary
+  output. Require no mutation replay or false
   success. Cut power on expendable media; inspect filesystem health, temporary
   files and recovery before retrying.
-- [ ] **042f — Loaded playback:** repeat during resident/streamed playback with
+- [ ] **042f — Loaded playback (blocked):** current firmware deliberately refuses
+  import while sounding/playing; first verify that refusal. Concurrent import
+  requires a bounded host-I/O implementation. Once available, repeat during
+  resident/streamed playback with
   live USB MIDI, notes/releases, expression, clock and transport. Record copy
   throughput, foreground stalls, memory high-water, DWT and underruns. Require
   the complete callback/streaming gate and no missing releases or UI stalls.

@@ -239,3 +239,9 @@ void inter_mcu_invoke_sample_load_callback(const WaveX::Protocol::SampleLoadRepl
     ++cap.sample_load_reply_calls;
     cap.sample_load_reply = reply;
 }
+
+void inter_mcu_store_usb_storage(const WaveX::Protocol::UsbStorageStatusMessage& status) {
+    auto& cap = WaveX::Test::GetInterMcuCapture();
+    ++cap.usb_storage_calls;
+    cap.usb_storage = status;
+}

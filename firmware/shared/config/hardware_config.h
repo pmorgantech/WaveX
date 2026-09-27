@@ -217,6 +217,11 @@
 #endif
 
 // USB Configuration (Daisy only)
+// Separate libDaisy HOST_HS controller; source media read-only. Host VBUS must
+// be supplied by the board/adapter. CDC remains on FS_INTERNAL.
+#ifndef WAVEX_DAISY_USB_HOST_ENABLED
+#define WAVEX_DAISY_USB_HOST_ENABLED 1
+#endif
 #ifndef WAVEX_DAISY_USB_ENABLED
 #define WAVEX_DAISY_USB_ENABLED 1
 #endif

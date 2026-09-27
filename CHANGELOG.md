@@ -13,6 +13,13 @@ versioning and release process.
 
 ### Added
 
+- Daisy-owned USB sample import with a read-only MSC host, local WAV-to-SD copy,
+  no-overwrite publication and Settings → Storage browser/progress/cancel UI.
+  ESP32 OTG remains available for MIDI; no PCM crosses the MCU link. Import
+  requires idle playback because vendor USB reads can block. Host coverage and
+  build checks accompany the feature; physical/recovery/headroom acceptance
+  remains open in HV-042, including future concurrent playback support.
+
 - Completed Project ownership of global LFO settings and preserved half-step recording quantization in WXP 1.7; documented setting defaults/save/reset scope and corrected Settings persistence and MIDI-clock guidance.
 
 - Scenes now recall all 16 Track levels, pans and mutes as one callback-owned

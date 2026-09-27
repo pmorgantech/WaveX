@@ -222,8 +222,110 @@ enum MessageType : uint8_t {
     MSG_SAMPLE_LOAD_REPLY = 0x96,
     MSG_BANK_MAP_OP = 0x97,  // E->D: Project-wide MIDI Bank assignments
     MSG_BANK_MAP_STATUS = 0x98,
+    MSG_USB_STORAGE_OP = 0x9C,
+    MSG_USB_STORAGE_STATUS = 0x9D,
     MSG_ERROR = 0xFF
 };
+
+// Daisy-local USB storage. Only control and directory/status data cross the link.
+constexpr unsigned USB_STORAGE_ENTRIES = 8;
+constexpr uint32_t USB_STORAGE_MAX_BYTES = 512u * 1024u * 1024u;
+enum UsbStorageOp : uint8_t {
+    USB_STORAGE_GET,
+    USB_STORAGE_BROWSE,
+    USB_STORAGE_COPY,
+    USB_STORAGE_CANCEL
+};
+enum UsbStorageState : uint8_t {
+    USB_STORAGE_OFFLINE,
+    USB_STORAGE_WAITING,
+    USB_STORAGE_SCANNING,
+    USB_STORAGE_READY,
+    USB_STORAGE_COPYING,
+    USB_STORAGE_DONE,
+    USB_STORAGE_FAILED
+};
+enum UsbStorageError : uint8_t {
+    USB_STORAGE_OK,
+    USB_STORAGE_BUSY,
+    USB_STORAGE_STOP_FIRST,
+    USB_STORAGE_NOT_READY,
+    USB_STORAGE_STALE,
+    USB_STORAGE_BAD_FILE,
+    USB_STORAGE_EXISTS,
+    USB_STORAGE_NO_SPACE,
+    USB_STORAGE_IO,
+    USB_STORAGE_CANCELLED,
+    USB_STORAGE_TIMEOUT
+};
+struct UsbStorageOpMessage {
+    uint32_t request_id = 0, target_id = 0, media = 0;
+    uint16_t page = 0;
+    uint8_t op = USB_STORAGE_GET;
+    char path[160]{};  // canonical USB path: 1:/...
+} __attribute__((packed));
+struct UsbStorageEntry {
+    char name[64]{};
+    uint8_t directory = 0;
+} __attribute__((packed));
+struct UsbStorageStatusMessage {
+    uint32_t request_id = 0, operation_id = 0, media = 0, copied = 0, total = 0;
+    uint16_t page = 0;
+    uint8_t state = USB_STORAGE_OFFLINE, error = USB_STORAGE_OK, count = 0, more = 0;
+    char path[160]{};
+    UsbStorageEntry entries[USB_STORAGE_ENTRIES]{};
+} __attribute__((packed));
+inline bool UsbStorageName(const char* name, size_t capacity, bool wav) {
+    size_t n = 0;
+    for (; n < capacity && name[n]; ++n) {
+        const auto c = static_cast<uint8_t>(name[n]);
+        if (c < 32 || c >= 127 || std::strchr("\\/:*?\"<>|", c))
+            return false;
+    }
+    if (!n || n == capacity || name[0] == '.' || name[0] == ' ' || name[n - 1] == '.' ||
+        name[n - 1] == ' ')
+        return false;
+    return !wav || (n >= 5 && name[n - 4] == '.' && (name[n - 3] == 'w' || name[n - 3] == 'W') &&
+                    (name[n - 2] == 'a' || name[n - 2] == 'A') &&
+                    (name[n - 1] == 'v' || name[n - 1] == 'V'));
+}
+inline bool UsbStoragePath(const char (&path)[160]) {
+    if (path[0] != '1' || path[1] != ':' || path[2] != '/')
+        return false;
+    size_t start = 3;
+    for (size_t i = 3; i < sizeof(path); ++i) {
+        const auto c = static_cast<uint8_t>(path[i]);
+        if (!c)
+            return i == 3 || (i > start && path[start] != '.' && path[start] != ' ' &&
+                              path[i - 1] != '.' && path[i - 1] != ' ');
+        if (c == '/') {
+            if (i == start || path[start] == '.' || path[start] == ' ' || path[i - 1] == '.' ||
+                path[i - 1] == ' ')
+                return false;
+            start = i + 1;
+        } else if (c < 32 || c >= 127 || std::strchr("\\:*?\"<>|", c))
+            return false;
+    }
+    return false;
+}
+inline bool IsValidUsbStorageOp(const UsbStorageOpMessage& m) {
+    return m.request_id && m.op <= USB_STORAGE_CANCEL &&
+           (m.op != USB_STORAGE_CANCEL || m.target_id) && (m.op != USB_STORAGE_COPY || m.media) &&
+           ((m.op != USB_STORAGE_BROWSE && m.op != USB_STORAGE_COPY) || UsbStoragePath(m.path));
+}
+inline bool IsValidUsbStorageStatus(const UsbStorageStatusMessage& m) {
+    if (!m.request_id || m.state > USB_STORAGE_FAILED || m.error > USB_STORAGE_TIMEOUT ||
+        m.count > USB_STORAGE_ENTRIES || m.more > 1 || m.total > USB_STORAGE_MAX_BYTES ||
+        m.copied > m.total || !std::memchr(m.path, 0, sizeof(m.path)))
+        return false;
+    for (unsigned i = 0; i < m.count; ++i)
+        if (m.entries[i].directory > 1 ||
+            !UsbStorageName(m.entries[i].name, 64, !m.entries[i].directory))
+            return false;
+    return true;
+}
+static_assert(sizeof(UsbStorageOpMessage) == 175);
+static_assert(sizeof(UsbStorageStatusMessage) == 706);
 
 // Mixer ops (MSG_MIX_OP). One small idempotent verb per change rather than a
 // bulk state blob: a project load replays them, and a dropped one is corrected

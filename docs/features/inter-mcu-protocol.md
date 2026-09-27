@@ -126,6 +126,8 @@ sequence(u16 LE) | payload[0..2048] | crc16(u16 LE) | end(0x5A)
 | MSG_MIDI_PROGRAM | 0x84 | E→D | `MidiProgramMessage` | raw channel/program; Daisy resolves enabled matching Tracks against the active Bank |
 | MSG_BANK_MAP_OP | 0x97 | E→D | `BankMapOpMessage` | Project-wide Bank mapping read/assign/clear |
 | MSG_BANK_MAP_STATUS | 0x98 | D→E | `BankMapStatusMessage` | correlated mapping snapshot and retained result |
+| MSG_USB_STORAGE_OP | 0x9C | E→D | `UsbStorageOpMessage` (175 B) | correlated GET/BROWSE/COPY/CANCEL; source path and media identity, no file payload |
+| MSG_USB_STORAGE_STATUS | 0x9D | D→E | `UsbStorageStatusMessage` (706 B) | operation identity, state/error, progress and eight browser entries |
 | MSG_BANK_SLOT_OP | 0x85 | E→D | `BankSlotOpMessage` | copy/move an explicit source slot into a destination in a new named Bank |
 | MSG_BANK_STATUS | 0x83 | D→E | `BankStatusMessage` | revisioned stable slot, storage availability and retained completion |
 | MSG_ALLOC_OP | 0x86 | E→D | `AllocationOpMessage` (16 B) | revision-checked GET/SET/APPLY/REVERT for Instrument default or Track override |
@@ -893,3 +895,26 @@ unchanged. `active_scene` identifies the last recalled slot until a live mix
 edit, slot replacement/clear or Project replacement invalidates that identity;
 `queued_scene` and `active_request_id` identify the outstanding recall.
 See [Scene ownership and timing](project-menu-and-voice-model.md#scenes-and-songs).
+
+## Daisy USB storage
+
+The packed layouts and validators live in `protocol.h`; USB source volume and
+copy ownership are described in [USB import](usb-sample-import.md). No bulk
+message is defined. GET returns a snapshot without starting work. BROWSE/COPY
+require an idle engine and exclusive storage lease. COPY must carry the media
+generation from the listing; changed media rejects that selection. CANCEL names
+the operation it targets and cannot revoke a completed publication.
+
+Every request has a nonzero correlation ID. Status distinguishes the requesting
+ID from the retained operation ID; refusal can report the current operation
+plus an error for the new request. Duplicate current-operation IDs only observe.
+Only the most recent operation is retained in RAM; clients never automatically
+replay mutations, including after either MCU reboots. Path, name, enum, count,
+progress and exact payload size validation precede dispatch/mailbox storage.
+The UART path carries the exact payload; the unified packet adapter removes its
+fixed envelope padding before validating. The frontend only accepts correlated
+reads or mutation acknowledgements and polls progress without PCM traffic.
+
+Initial host I/O is synchronous and idle-only. A blocked sector read can delay
+status/cancel delivery; a UI timeout means unconfirmed, not cancelled. Leaving
+or reopening the page observes the backend job without resubmitting it.

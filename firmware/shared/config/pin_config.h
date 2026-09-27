@@ -168,6 +168,11 @@ extern "C" {
 #define WAVEX_DAISY_SD_MOSI 18  // D18: SD Card Data Out
 #define WAVEX_DAISY_SD_MISO 17  // D17: SD Card Data In
 
+// Daisy USB host uses libDaisy HOST_HS / embedded FS PHY: PB14 (DM), PB15 (DP).
+// The Seed USB CDC/bootloader port stays on FS_INTERNAL (PA11/PA12).
+// No software-controlled VBUS switch is assigned; the host connector needs
+// an externally powered, host-safe VBUS arrangement. HV-042 owns validation.
+
 // Analog Inputs
 #define WAVEX_DAISY_CTRL_1 15  // D15: Potentiometer/CV Input 1
 #define WAVEX_DAISY_CTRL_2 16  // D16: Potentiometer/CV Input 2

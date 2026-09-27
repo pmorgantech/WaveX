@@ -1049,3 +1049,20 @@ TEST_F(PacketRouterTest, SceneStatusRejectsWrongSizeInvalidSlotsAndUnterminatedN
     EXPECT_EQ(GetInterMcuCapture().scene_status_calls, 1);
     EXPECT_EQ(GetInterMcuCapture().scene_status.request_id, 9u);
 }
+
+TEST_F(PacketRouterTest, UsbStorageRequiresExactValidSnapshotOnBothTransports) {
+    UsbStorageStatusMessage s;
+    s.request_id = 19;
+    const auto* bytes = reinterpret_cast<const uint8_t*>(&s);
+    for (size_t n = 0; n < sizeof(s); ++n)
+        router_->route_uart_message(MSG_USB_STORAGE_STATUS, bytes, n, 0, 1);
+    s.count = 9;
+    router_->route_uart_message(MSG_USB_STORAGE_STATUS, bytes, sizeof(s), 0, 1);
+    EXPECT_EQ(GetInterMcuCapture().usb_storage_calls, 0);
+    s.count = 0;
+    router_->route_uart_message(MSG_USB_STORAGE_STATUS, bytes, sizeof(s), 0, 1);
+    auto packet = ProtocolTestHelper::CreateWaveXPacket(MSG_USB_STORAGE_STATUS, &s, sizeof(s));
+    router_->route_packet(packet.data(), packet.size());
+    ASSERT_EQ(GetInterMcuCapture().usb_storage_calls, 2);
+    EXPECT_EQ(GetInterMcuCapture().usb_storage.request_id, 19u);
+}

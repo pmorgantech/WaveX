@@ -1,57 +1,100 @@
 # USB sample import
 
-**Target design — not implemented.** Updated 2026-09-27 following the user's
-ownership correction. USB sample import belongs on Daisy, which owns the SD
-card and sample storage. ESP32 provides the UI and keeps its OTG port for MIDI.
+**As built, 2026-09-27 — host tested; physical acceptance open.** Daisy owns
+USB mass storage and local SD copying. ESP32 provides the browser and keeps its
+OTG port for MIDI. The initial implementation is **idle-only maintenance**:
+stop transport, stop audition and release all voices before browsing or copying.
 
-## Data path and ownership
+## Workflow and ownership
 
-The sample-file path is **USB stick → Daisy → Daisy SD**. File payloads stay
-on Daisy. The inter-MCU link carries only browser requests, import/cancel
-commands and progress/results.
+Open **Settings → Storage → USB import**, then **Refresh** to enumerate the
+Daisy-connected stick. Browse folders and eight entries per page using touch or
+the encoder. Select a WAV to copy it to Daisy SD `/wavex/imports`. Progress and
+Cancel remain on this page; Back leaves the job running. After confirmed success,
+use Sample Browse to load the file and assign it through the existing Pool flow.
+Import does not change Instruments or Track assignments.
 
-| Entity | Owner | Required invariant |
+The data path is **USB stick → Daisy → Daisy SD**. Only browser/control/status
+messages cross the inter-MCU link. ESP32 has no source-file handle or PCM buffer.
+
+| Entity | Owner | Invariant |
 |---|---|---|
-| USB host, mount and source file | Daisy storage service | Read-only source; explicit disconnect lifetime |
-| SD destination and temporary output | Daisy storage service | No overwrite; verify before publishing a new WAV |
-| Copy job, buffers and progress | Daisy foreground | Bounded memory/work; never in the audio callback |
-| Browser selection and display | ESP32 UI | Correlated immutable snapshots; no source-file handle |
-| MIDI USB role | ESP32 | Import never takes the MIDI OTG port or changes its saved role |
+| USB host and source volume | Daisy foreground adapter | Read-only; source generation changes on connection/loss |
+| Copy job and temporary output | Daisy foreground storage job | One operation; create-new temporary; no destination overwrite |
+| Audio/storage maintenance lease | Daisy engine | Stop/ack fence before USB/FAT work; exclude new notes, transport starts and competing storage mutations |
+| Browser/status snapshot | ESP32 communication mailbox, then UI task | Correlated requests; no automatic mutation replay |
+| USB MIDI role | ESP32 | Existing saved Device/Host setting remains independent |
 
-Normal Sample Browse/Pool admission follows a successful copy. Import must not
-implicitly replace Instruments or Track assignments. The exact file limits,
-wire commands and UI are to be defined with the Daisy implementation.
+### Supported media and files
 
-## Existing support and prerequisites
+- A single MSC logical unit with 512-byte sectors and a filesystem supported by
+  the pinned FatFS configuration. SD reserves logical drive zero; USB uses one.
+- PCM16 mono/stereo WAV, nonempty complete frames, nonzero sample rate, at most
+  512 MiB. The normal sample loader still applies its own load/capacity limits.
+- Printable ASCII names up to 63 bytes; source paths up to 159 bytes. Hidden,
+  dot/traversal and invalid FAT names are excluded. Only folders and `.wav`
+  entries appear. Files are copied byte-for-byte; sidecars are not imported.
+- Existing destination names are refused. Rename the source externally before
+  retrying; no automatic replacement or suffix generation.
 
-The vendored libDaisy provides `USBHostHandle`, MSC middleware and
-`FatFSInterface` media registration for SD and USB. These are integration
-building blocks, not evidence that WaveX has a usable USB import port today.
-WaveX currently initializes Daisy USB CDC for logging/debug commands and its
-SD storage separately.
+## Implementation boundaries
 
-Before enabling the feature:
+`UsbHostStorage` lazily starts libDaisy's HOST_HS controller using its embedded
+full-speed PHY. Daisy CDC continues using FS_INTERNAL. Controller pins and the
+host feature flag live exclusively in [pin_config.h](../../firmware/shared/config/pin_config.h)
+and [hardware_config.h](../../firmware/shared/config/hardware_config.h).
+A host-safe external VBUS supply/adapter is required; firmware does not control
+an assigned power switch. Wiring, power and CDC coexistence remain HV-042 checks.
 
-1. Establish the Daisy host controller/connector and VBUS power arrangement
-   using the canonical [pin configuration](../../firmware/shared/config/pin_config.h)
-   and [hardware configuration](../../firmware/shared/config/hardware_config.h).
-   Verify coexistence with CDC logging, debug commands and bootloader recovery.
-2. Audit the vendored host/MSC/disk-I/O path for blocking waits, DMA/cache
-   placement and two-filesystem support. Preserve SD streaming priority; add
-   bounded foreground copy admission and cancellation with explicit ownership.
-3. Define small correlated browse/control/status messages in the shared wire
-   contract and add round-trip tests before implementing frontend controls.
-   Do not add a bulk sample transfer path between the MCUs.
-4. Implement create-new temporary output, WAV validation and no-overwrite
-   publication, with recovery for disconnect, full card and interrupted power.
-5. Validate host failure cases and both firmware builds, then run the physical
-   and full-load checks in [HV-042](../hardware-validation.md#hv-042--usb-sample-import).
+A read-only FatFS driver receives USB DMA into one aligned, non-cacheable
+512-byte sector buffer, then copies to the caller's FatFS buffer. It never
+invalidates cache lines belonging to arbitrary caller buffers. SD registration
+is reserved even when no card is mounted so USB cannot claim the SD volume.
+USB IRQ priority is below audio DMA priority.
+
+`UsbStorageJob` advances directory scanning and 512-byte copy read/write steps
+in the foreground, outside the audio callback. It validates the source WAV,
+checks SD space, creates an exclusively owned `.usb-<request>.part`, closes it,
+reopens and validates its length/header, then renames to the final basename.
+Normal cancellation/failure closes handles and removes only that job's temporary
+output. A late Cancel after publication retains success. The source is never
+written. Interrupted power can leave a temporary file; there is no automatic
+resume or orphan deletion. SD generation loss abandons the invalid destination
+handle without unlinking a same-named file on replacement media.
+
+**Blocking limitation:** the pinned MSC read routine can block for its sector
+retry timeout (up to ten seconds), and FatFS calls are synchronous. Splitting
+copy work into small steps does not bound those calls. USB initialization and
+host processing therefore run only while an admitted maintenance job owns the
+stop/ack lease. New notes and transport starts are refused until it finishes;
+releases remain admissible. A blocked read can delay foreground status and
+Cancel processing. This is not concurrent performance-mode import. Bounded MSC
+I/O and measured loaded-playback support remain roadmap work.
+
+The wire contract is centralized in [protocol.h](../../firmware/shared/spi_protocol/protocol.h)
+and described in [inter-MCU protocol](inter-mcu-protocol.md#daisy-usb-storage).
+Requests carry identities, canonical source paths and media generation; Cancel
+names its target operation. GET only observes. The UI rejects stale replies,
+disables duplicate actions while awaiting acknowledgement, and reports an
+unconfirmed result on timeout. Returning to the page queries state without
+replaying work. Reboot ends backend job history; no persistent resume is implied.
+
+## Validation and remaining work
+
+Host coverage exercises exact local copies, WAV rejection, collisions, full SD,
+write/close/rename failures, cancellation/publication ordering, USB generation
+changes, destination replacement, pagination, wire validation/routing, and real
+LVGL interaction/correlation. Device builds check the HAL integration; they do
+not prove physical enumeration, file integrity on real media, responsiveness,
+CDC/MIDI coexistence or memory headroom.
+
+[HV-042](../hardware-validation.md#hv-042--usb-sample-import) owns hands-on setup,
+copy/load/listening, recovery and performance acceptance. The loaded-playback
+case is blocked on bounded host I/O. Preserve the 85.3713%/86.5040% capacity
+findings and the open Phase 2 gate.
 
 ## Withdrawn implementation
 
-Commit `5d3ba00` implemented an ESP32 MSC host, a mutually exclusive Storage USB
-role and chunked UART copying to Daisy. That implementation has been removed:
-it occupied the port needed for MIDI and sent bulk sample data over the
-inter-MCU link. Its host test results do not validate the Daisy-local target.
-Settings ownership from `bd0d255` is retained. There is currently no USB import
-menu or Storage role in the firmware.
+The ESP32-hosted import from `5d3ba00` was removed in `21a2da5` because it occupied
+the MIDI OTG port and sent bulk audio over UART. Its results do not validate this
+Daisy implementation. Settings ownership from `bd0d255` remains intact.

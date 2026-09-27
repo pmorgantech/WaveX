@@ -210,6 +210,9 @@ void OnBankOp(const WaveX::Protocol::BankOpMessage& m) {
 bool ProjectBusy() {
     return WaveX::Test::GetDispatchRecord().project_busy;
 }
+void OnUsbStorageOp(const Protocol::UsbStorageOpMessage& m) {
+    Test::GetDispatchRecord().usb_storage_ops.push_back(m);
+}
 bool SampleFileBusy() {
     return WaveX::Test::GetDispatchRecord().sample_file_busy;
 }

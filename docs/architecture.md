@@ -318,14 +318,16 @@ IDF allocates the fixed reusable USB transfer buffers and owns their DMA/cache
 maintenance. See [USB MIDI roles](features/panel-controls.md#usb-midi-port-roles-2026-09-23)
 and HV-035 for supported adapters, power checks and remaining acceptance.
 
-**Target — USB sample import (2026-09-27):** Daisy owns the USB mass-storage
+**As built — USB sample import (2026-09-27):** Daisy owns the USB mass-storage
 host, source filesystem and local copy into its SD card. ESP32 retains its
-OTG MIDI role and provides import UI only. The MCU link carries browse/control
-requests and progress/results, not sample-file payloads. The prior ESP32-hosted
-import was withdrawn because it consumed the MIDI port and routed bulk audio
-through the slow inter-MCU link. Daisy port/power, CDC/debug coexistence and
-bounded storage scheduling still need integration; see
-[USB import target](features/usb-sample-import.md) and HV-042.
+OTG MIDI role and provides Settings → Storage → USB import. Only browser/control
+requests and progress/results cross the MCU link. The initial implementation
+requires idle playback and uses a foreground storage lease with a callback
+stop/ack boundary. USB DMA reads use an aligned non-cacheable sector buffer;
+source media is read-only. Vendor MSC calls can block, so concurrent playback
+import remains unimplemented. Physical port/power, CDC coexistence, copy/recovery
+and headroom acceptance remain in [HV-042](hardware-validation.md#hv-042--usb-sample-import).
+See [USB import](features/usb-sample-import.md) for limits and ownership.
 
 `panel_task` retains the PCNT 2 ms polling cadence and consumes accumulated
 counts. ESP-IDF limit watch points extend the hardware count with its IRAM-safe

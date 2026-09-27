@@ -177,13 +177,8 @@ bool TrySpeed(int index) {
         return false;
     }
 
-    if (!s_fs_linked) {
-        if (FATFS_LinkDriver(&SD_Driver, s_sd_path) != 0) {
-            WaveX::Log::PrintLine("SD: FatFS link failed at %s", kSpeeds[index].name);
-            return false;
-        }
-        s_fs_linked = true;
-    }
+    if (!ReserveDrive())
+        return false;
 
     FATFS& fs = s_sd_fs;
     if (f_mount(&fs, "/", 0) != FR_OK) {
@@ -447,6 +442,11 @@ const char* CurrentSpeedName() {
     return kSpeeds[s_speed_index].name;
 }
 
+bool ReserveDrive() {
+    if (!s_fs_linked)
+        s_fs_linked = FATFS_LinkDriver(&SD_Driver, s_sd_path) == 0;
+    return s_fs_linked;
+}
 bool InitAndMount(DaisySeed& hw) {
     s_hw = &hw;
 // Check for Card Detect pin if configured

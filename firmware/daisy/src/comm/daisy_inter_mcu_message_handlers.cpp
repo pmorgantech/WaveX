@@ -219,6 +219,17 @@ void ProcessInterMcuMessage(uint8_t msg_type,
 #endif
         return;
     }
+    if (msg_type == MSG_USB_STORAGE_OP) {
+#if WAVEX_AUDIO_ENGINE_ENABLED
+        UsbStorageOpMessage request;
+        if (payload && payload_size == sizeof(request)) {
+            std::memcpy(&request, payload, sizeof(request));
+            if (IsValidUsbStorageOp(request))
+                AudioEngine::OnUsbStorageOp(request);
+        }
+#endif
+        return;
+    }
     if (msg_type == MSG_REC_OP) {
 #if WAVEX_AUDIO_ENGINE_ENABLED
         RecordOpMessage request;

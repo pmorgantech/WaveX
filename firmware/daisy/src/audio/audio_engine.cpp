@@ -62,6 +62,8 @@ extern "C" SD_HandleTypeDef hsd1;  // libDaisy per/sdmmc.cpp
 #include "storage/pattern_store.hpp"
 #include "storage/project_session.hpp"
 #include "storage/sample_file_job.hpp"
+#include "storage/usb_host_storage.hpp"
+#include "storage/usb_storage_job.hpp"
 #include "track_live_updates.hpp"
 #include "voice_manager.hpp"
 #include "wav/wav_header_parser.hpp"
@@ -710,6 +712,10 @@ static BssStatic<RecordingSession> s_recording;
 static BssStatic<std::optional<Storage::ProjectSession>> s_project_session;
 static BssStatic<std::optional<Storage::BankSession>> s_bank_session;
 static BssStatic<Storage::SampleFileJob> s_sample_file_job;
+static BssStatic<Storage::UsbStorageJob> s_usb_storage;
+static bool s_usb_storage_lease = false;
+static bool s_usb_storage_copy = false;
+static uint32_t s_usb_sd_generation = 0;
 static SampleFileStatusMessage s_sample_file_status;
 static SampleFileOpMessage s_sample_file_request;
 static bool s_sample_file_send = false;
@@ -2704,8 +2710,8 @@ void OnSeqTransport(const SeqTransportMessage& m) {
         }
         return;
     }
-    if (WaveX::PatternStore::BlocksEdits() && m.command != SEQ_TRANSPORT_STOP &&
-        m.command != SEQ_TRANSPORT_CONFIGURE)
+    if ((UsbStorageBusy() || WaveX::PatternStore::BlocksEdits()) &&
+        m.command != SEQ_TRANSPORT_STOP && m.command != SEQ_TRANSPORT_CONFIGURE)
         return;
     // Publish before enqueuing PLAY: its first downbeat is due in the same
     // callback that consumes this command, so its immutable sample pointers
@@ -2996,7 +3002,68 @@ void PumpRecording() {
     s_recording.Get().Pump(System::GetNow());
 }
 bool SampleFileBusy() {
-    return s_sample_file_job.Get().Busy();
+    return s_sample_file_job.Get().Busy() || s_usb_storage.Get().Busy();
+}
+bool UsbStorageBusy() {
+    return s_usb_storage.Get().Busy();
+}
+static void ReleaseUsbStorage() {
+    if (s_usb_storage_lease && !UsbStorageBusy()) {
+        FinishCardFormat();
+        s_usb_storage_lease = false;
+    }
+}
+void OnUsbStorageOp(const UsbStorageOpMessage& request) {
+    if (!IsValidUsbStorageOp(request))
+        return;
+    auto& job = s_usb_storage.Get();
+    const bool available = !StorageJobBusy() && !Storage::CardService::Busy();
+    // Foreground snapshot of callback-owned scalars/voice states. No DSP,
+    // filesystem work or waits under the short interrupt mask.
+    const auto primask = __get_PRIMASK();
+    __disable_irq();
+    const bool sounding = s_voice_manager.ActiveVoiceCount() || s_seq_transport.IsPlaying() ||
+                          s_seq_transport.IsArmed();
+    __set_PRIMASK(primask);
+    bool idle = !sounding && !IsWavPlaying();
+    if (available && idle && request.op != USB_STORAGE_GET && request.op != USB_STORAGE_CANCEL &&
+        request.request_id != job.Reply().operation_id) {
+        // Reuse the existing callback stop/ack boundary to retire any queued
+        // notes/arp work before synchronous USB/FAT operations begin.
+        idle = PrepareCardFormat();
+        s_usb_storage_lease = idle;
+        if (idle)
+            CancelEnvelopeJob();
+    }
+#if WAVEX_DAISY_SD_CARD_ENABLED && (WAVEX_DAISY_SD_CARD_BACKEND == 1)
+    const bool was_busy = job.Busy();
+    job.Request(request, System::GetNow(), available, idle, Storage::SdSdio::IsMounted());
+    if (!was_busy && job.Busy()) {
+        s_usb_storage_copy = request.op == USB_STORAGE_COPY;
+        s_usb_sd_generation = Storage::SdSdio::MediaGeneration();
+    }
+#else
+    job.Request(request, System::GetNow(), available, idle, false);
+#endif
+    ReleaseUsbStorage();
+}
+void PumpUsbStorage() {
+    auto& job = s_usb_storage.Get();
+#if WAVEX_DAISY_SD_CARD_ENABLED && (WAVEX_DAISY_SD_CARD_BACKEND == 1)
+    if (job.Busy() && s_usb_storage_copy &&
+        (!Storage::SdSdio::IsMounted() ||
+         s_usb_sd_generation != Storage::SdSdio::MediaGeneration()))
+        job.DestinationLost();
+#endif
+    if (job.Busy()) {
+        Storage::UsbHostStorage::Pump();
+        job.Media(Storage::UsbHostStorage::Ready(), Storage::UsbHostStorage::Generation());
+        job.Pump(System::GetNow());
+    }
+    ReleaseUsbStorage();
+    if (job.ReplyPending() &&
+        Comm::LinkSend(MSG_USB_STORAGE_STATUS, &job.Reply(), sizeof(UsbStorageStatusMessage)) >= 0)
+        job.ReplySent();
 }
 void OnSampleFileOp(const SampleFileOpMessage& request) {
     if (!IsValidSampleFileOp(request))

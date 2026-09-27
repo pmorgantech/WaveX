@@ -475,3 +475,7 @@ void inter_mcu_store_lock_notice(const WaveX::Protocol::SeqLockNoticeMessage&);
 bool inter_mcu_take_lock_notice(WaveX::Protocol::SeqLockNoticeMessage*);
 
 esp_err_t inter_mcu_send_browse_page_req(const WaveX::Protocol::BrowsePageRequest& request);
+
+esp_err_t inter_mcu_send_usb_storage(const WaveX::Protocol::UsbStorageOpMessage& request);
+void inter_mcu_store_usb_storage(const WaveX::Protocol::UsbStorageStatusMessage& status);
+bool inter_mcu_get_usb_storage(WaveX::Protocol::UsbStorageStatusMessage* status);

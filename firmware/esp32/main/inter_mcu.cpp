@@ -2262,3 +2262,33 @@ esp_err_t inter_mcu_send_browse_page_req(const WaveX::Protocol::BrowsePageReques
                ? ESP_OK
                : ESP_FAIL;
 }
+
+namespace {
+portMUX_TYPE s_usb_storage_lock = portMUX_INITIALIZER_UNLOCKED;
+WaveX::Protocol::UsbStorageStatusMessage s_usb_storage_status;
+bool s_usb_storage_valid = false;
+}  // namespace
+esp_err_t inter_mcu_send_usb_storage(const WaveX::Protocol::UsbStorageOpMessage& r) {
+    if (!WaveX::Protocol::IsValidUsbStorageOp(r))
+        return ESP_ERR_INVALID_ARG;
+    return send_link_message(WaveX::Protocol::MSG_USB_STORAGE_OP, &r, sizeof(r)) >= 0 ? ESP_OK
+                                                                                      : ESP_FAIL;
+}
+void inter_mcu_store_usb_storage(const WaveX::Protocol::UsbStorageStatusMessage& r) {
+    if (!WaveX::Protocol::IsValidUsbStorageStatus(r))
+        return;
+    taskENTER_CRITICAL(&s_usb_storage_lock);
+    s_usb_storage_status = r;
+    s_usb_storage_valid = true;
+    taskEXIT_CRITICAL(&s_usb_storage_lock);
+}
+bool inter_mcu_get_usb_storage(WaveX::Protocol::UsbStorageStatusMessage* out) {
+    if (!out)
+        return false;
+    taskENTER_CRITICAL(&s_usb_storage_lock);
+    const bool valid = s_usb_storage_valid;
+    if (valid)
+        *out = s_usb_storage_status;
+    taskEXIT_CRITICAL(&s_usb_storage_lock);
+    return valid;
+}

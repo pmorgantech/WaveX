@@ -135,6 +135,8 @@ struct InterMcuCapture {
     WaveX::Protocol::SampleSeamStatus sample_seam_status;
     int record_op_calls = 0;
     WaveX::Protocol::RecordOpMessage last_record_op;
+    int usb_storage_calls = 0;
+    WaveX::Protocol::UsbStorageStatusMessage usb_storage;
     int record_status_calls = 0;
     WaveX::Protocol::RecordStatusMessage record_status;
     int sample_file_status_calls = 0;

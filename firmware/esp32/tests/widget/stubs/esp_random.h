@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
 inline uint32_t esp_random() {
-    return 1000;
+    static uint32_t id = 1000;
+    return ++id;
 }

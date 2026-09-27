@@ -1218,3 +1218,26 @@ TEST_F(MessageDispatchTest, BankMapRequestsValidateBeforeForegroundAdmission) {
     ASSERT_EQ(GetDispatchRecord().bank_map_ops.size(), 1u);
     EXPECT_EQ(GetDispatchRecord().bank_map_ops[0].number, 16383);
 }
+
+TEST_F(MessageDispatchTest, UsbStorageValidatesAndAllowsPollingAndCancelDuringLease) {
+    UsbStorageOpMessage r;
+    r.request_id = 42;
+    for (size_t n = 0; n < sizeof(r); ++n)
+        ProcessInterMcuMessage(MSG_USB_STORAGE_OP, 1, reinterpret_cast<uint8_t*>(&r), n);
+    EXPECT_TRUE(GetDispatchRecord().usb_storage_ops.empty());
+    r.op = 255;
+    Dispatch(MSG_USB_STORAGE_OP, r);
+    EXPECT_TRUE(GetDispatchRecord().usb_storage_ops.empty());
+    GetDispatchRecord().sample_file_busy = true;
+    r.op = USB_STORAGE_GET;
+    Dispatch(MSG_USB_STORAGE_OP, r);
+    r.op = USB_STORAGE_CANCEL;
+    r.target_id = 41;
+    Dispatch(MSG_USB_STORAGE_OP, r);
+    ASSERT_EQ(GetDispatchRecord().usb_storage_ops.size(), 2u);
+    EXPECT_EQ(GetDispatchRecord().usb_storage_ops.back().target_id, 41u);
+    Dispatch(MSG_NOTE_ON, NoteMessage(60, 100, 0));
+    EXPECT_TRUE(GetDispatchRecord().note_ons.empty());
+    Dispatch(MSG_NOTE_OFF, NoteMessage(60, 0, 0));
+    EXPECT_EQ(GetDispatchRecord().note_offs.size(), 1u);
+}

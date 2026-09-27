@@ -18,6 +18,8 @@ namespace SdSdio {
 // until the card mounts and reads, so a card or harness that cannot hold the
 // fastest rate lands on the fastest rate it CAN hold instead of failing.
 bool InitAndMount(daisy::DaisySeed& hw);
+// Idempotently reserve SD volume 0 before registering other storage media.
+bool ReserveDrive();
 bool CanFormat();
 uint32_t MediaGeneration();
 // Destructive, main-loop maintenance only: all storage jobs/streaming stopped.
