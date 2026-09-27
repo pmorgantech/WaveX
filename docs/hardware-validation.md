@@ -1986,6 +1986,16 @@ contrast, touch feel or rendering/audio behavior under load.
 
 ## HV-019 — Note-group allocation policy
 
+**2026-09-27 update — still partial:** clean `4bd8129` combined-load diagnostics
+reached **121.8796%** of the callback deadline with detail OFF. The longer run
+was stopped after the breach; two short detailed runs passed functional
+assertions but exceeded the timing budget, including with USB debug IRQs moved
+below audio. UART TX saturation was also observed. See the [measured workload,
+same-block stages, image identities and evidence](callback-performance-log.md#2026-09-27--combined-load-deadline-breach-and-peak-attribution).
+Repeat 019a/019b after remediation, with IRQ-overlap and entry-latency attribution,
+heap/stack high-water and reduced diagnostic-log pressure. These results do not
+validate active USB import (HV-042), listening or one-hour acceptance.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).

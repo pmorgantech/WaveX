@@ -70,6 +70,14 @@ remediation on 2026-09-21. This continuation exception does not raise
 or close acceptance. Keep [backend migration planning](rt1170-migration.md) and
 measured load remediation open.
 
+**2026-09-27 diagnostic:** the combined eight-Mono MIDI/arp/recording/streaming
+workload exceeded the callback deadline at **121.8796%** with detail OFF.
+Detailed stage captures locate substantial live-note and coincident trigger
+work; temporarily lowering USB debug IRQ priority did not remove deadline
+breaches. Resolve burst cost, interrupt attribution/entry latency and loop-log
+pressure, then repeat the complete gate. Normal AXI SRAM has only **13,824 bytes**
+of static margin; runtime heap/stack and active-import memory remain unmeasured.
+
 Use [callback-performance-log.md](callback-performance-log.md) for measured
 images and workloads. Investigate the unresolved 74.5896% mixed-channel
 transition and repeat the complete mixed-channel one-hour soak on the final

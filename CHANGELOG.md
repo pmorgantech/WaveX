@@ -13,6 +13,11 @@ versioning and release process.
 
 ### Added
 
+- Recorded the combined-load callback checkpoint and same-block peak attribution:
+  detail-OFF peak 121.8796% exceeds the deadline; lowering USB debug IRQ priority
+  did not eliminate breaches. Documented 13,824 bytes of normal AXI static margin,
+  UART saturation, diagnostic limits and remaining capacity/import gates.
+
 - Daisy USB copies now permit resident notes and sequencer playback between idle
   preparation and final publication/cleanup. Prepared sector maps remove FatFS
   calls from the copy phase; single-sector USB/SD DMA steps, bounded command

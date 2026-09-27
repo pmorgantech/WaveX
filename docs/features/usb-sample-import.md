@@ -24,9 +24,9 @@ DMA copy. Browsing, preparation and final publication/cleanup require idle audio
 3. When the page reports **resident playback available**, notes and sequencer
    transport may run. Streamed audition, recording and competing storage jobs
    remain excluded. Instruments and Track assignments are retained.
-4. When **Stop playback and release notes to finish or clean up** appears, stop
-   transport, release voices and clear any arp latch. Final validation and no-overwrite publication
-   then run. Full byte progress is not yet a published-file success.
+4. When **Stop transport, release notes and clear arp latch to finish** appears,
+   do so. Final validation and no-overwrite publication then run. Full byte
+   progress is not yet a published-file success.
 5. After confirmed success, use Sample Browse to load the imported file through
    the existing Pool flow. Leaving the page does not cancel the job.
 

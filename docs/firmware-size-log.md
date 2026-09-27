@@ -13,9 +13,10 @@ Columns (Daisy):
   its share of the 7936 KiB QSPI region. `.data` counts here because its
   initial image is stored in QSPI and copied to SRAM at boot.
 - **RAM** - data + bss, and its share of the 512 KiB AXI SRAM. This counts
-  the D2 DMA buffers (`.sram1_bss`, ~22 KiB) that the linker places outside
-  AXI SRAM, so it reads ~4 points higher than the linker's own `SRAM:` line;
-  the trend is what matters, and it is consistent.
+  state in multiple memory regions, including DTCM and both D2 regions, even
+  though its percentage uses one 512 KiB denominator. It is an aggregate trend,
+  **not AXI utilization**; a value above 100% does not mean any one bank
+  overflowed. Use Regions and the linker totals for actual bank headroom.
 - **Regions** - the RAM split by STM32H750 memory region, from the ELF's
   allocated sections (VMA): DTCM (128 KiB, stacks and callback state),
   SRAM (512 KiB AXI), D2DMA (32 KiB, DMA buffers), D2/D3, ITCM (code),
@@ -71,3 +72,5 @@ that they match the sizes recorded in the commit messages byte for byte.
 | 2026-09-06 | 2cf04ef | esp32 app |  |  |  | 1021184 |  |  | UI redesign: token layer, JetBrains Mono ladder, 64px shell, and the restyled Menu/Instrument/Settings/Sample/Play pages |
 | 2026-09-06 | 8c16adb | daisy | 192576 | 2568 | 460004 | 195184 (2.4%) | 462572 (88.2%) | ITCM 184B / DTCM 2.9K (2%) / SRAM 428.1K (84%) / D2DMA 20.0K (63%) / BKP 12B | UI interaction pass: drag-to-adjust on tiles and dials, 48px mono + 36px Montserrat steps, taller sliders |
 | 2026-09-06 | 8c16adb | esp32 app |  |  |  | 1115984 |  |  | UI interaction pass: drag-to-adjust on tiles and dials, 48px mono + 36px Montserrat steps, taller sliders |
+| 2026-09-27 | 4bd8129 | daisy | 374024 | 19808 | 719528 | 393872 (4.8%) | 739336 (141.0%) | ITCM 40.0K (62%) / DTCM 60.8K (47%) / SRAM 498.5K (97%) / D2DMA 21.7K (68%) / D2 140.3K (55%) / BKP 12B | Resident USB import; bank headroom in callback-performance-log.md (runtime high-water unmeasured) |
+| 2026-09-27 | 4bd8129 | esp32 app |  |  |  | 1702816 |  |  | Resident USB import; bank headroom in callback-performance-log.md (runtime high-water unmeasured) |

@@ -105,6 +105,17 @@ metering, telemetry, other unmarked work and instrumentation. The detail total
 ends before peak selection/publication and the outer profiler epilogue. It also
 excludes interrupt entry latency, like the existing callback timer.
 
+Stage times are elapsed cycles, so a preempting interrupt is charged to the
+stage it interrupted. The current record does **not** separate handler time,
+cache/bus stalls or delay before callback entry. Read the live NVIC priorities
+after peripheral initialization/recovery before naming an interrupt suspect.
+For direct attribution, the remaining diagnostic work is fixed-size per-IRQ
+entry/exit timestamps correlated with the same winning callback, with nested
+interrupts counted once and output deferred to the foreground. Entry latency
+needs an independent audio-event timestamp; a timer started inside the callback
+cannot measure it. The [2026-09-27 priority experiment](callback-performance-log.md#2026-09-27--combined-load-deadline-breach-and-peak-attribution)
+illustrates why elapsed-stage cost alone must not be labeled interrupt time.
+
 These diagnostic scopes perturb timing and are compiled out by default.
 `callback_performance.py` rejects detailed captures for the acceptance gate;
 repeat that gate with detail **OFF**. Independent zone maxima alone cannot

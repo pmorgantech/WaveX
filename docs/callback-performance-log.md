@@ -1496,3 +1496,106 @@ latency, maximum modulation load, SD streaming or one-hour soak was established.
 HV-040 retains those checks; previous **85.3713%** and **86.5040%** capacity
 findings remain open. Raw local artifacts are
 `build/scene-{before,after,active}-dwt.log` and `build/scene-final-hil.log`.
+
+## 2026-09-27 — Combined-load deadline breach and peak attribution
+
+Firmware source: clean `4bd8129` on both boards. Persistent QSPI `-O2`,
+480 MHz, 48 kHz, 48-frame blocks, UART. USB import was **inactive** throughout;
+these are callback diagnostics after the resident-import implementation, not
+USB throughput/concurrency acceptance or an A/B regression claim.
+
+The existing `bench_stereo_channels.py` ran eight Mono voices with two
+oscillators, full-drive 24 dB ladder, eight modulation routes including the
+extended destinations, sequencer locks, live lock recording, MIDI expression
+and Mono held-key bursts, arpeggiator, 20 seconds of internal recording, a
+512-frame loop with requested 20 ms crossfade, streamed audition and a Pattern
+save/load cycle. Arguments shared by the three runs:
+
+```sh
+python3 scripts/bench_stereo_channels.py --stereo 0 --topology ladder \
+  --crossfade-ms 20 --loop-frames 512 --midi-expression --midi-bursts \
+  --mono-keys --extended-modulation --live-lock-recording --arpeggiator \
+  --record-source 3 --seconds <610-or-90> --image <profile-image> --commit 4bd8129
+```
+
+| Screen | Profiled blocks / windows | Weighted mean cycles | Whole-callback maximum | Deadline used |
+|---|---:|---:|---:|---:|
+| Detail OFF; original USB priorities | 110,756 / 22 | 328,989.00 | 585,022 | **121.8796%** |
+| Detail ON; original USB priorities | 90,915 / 18 | 343,740.22 | 607,870 | 126.6396% |
+| Same detail image; USB debug priority 8 | 96,066 / 19 | 343,015.68 | 630,353 | 131.3235% |
+
+The first run requested 610 seconds but was deliberately interrupted after
+repeated deadline breaches (110.756 seconds of profiled blocks). The two
+90-second diagnostic scripts completed their functional assertions. Their
+`result=passed` means those assertions passed, **not callback capacity**.
+All sampled stream-underrun and console RX-drop counters remained zero; UART
+TX-queue saturation was present (maximum cumulative `txfull`: 251, 253, 503;
+the last two runs share a boot). There were 36,146 unconditional `WAV loop:`
+lines in the first capture. Zero sampled stream underruns do not negate a
+callback deadline breach or prove audible stability.
+
+### Same-block attribution and interrupt experiment
+
+Live NVIC reads confirmed audio DMA priority 5 and USB FS debug/CDC priority 0.
+The experiment changed only USB FS / EP1 IN / EP1 OUT to priority 8 through SWD
+between runs; a post-run read confirmed those values. Audio stayed at 5.
+Normal firmware and original priorities were restored afterward. No production
+priority change was made. The lower-priority run still exceeded the deadline:
+USB preemption alone cannot explain these peaks. One trial per configuration
+does not establish a performance improvement or regression from the priority
+change; event alignment, memory stalls and detailed instrumentation also matter.
+
+Each column below belongs to one winning detailed callback, not a sum of
+independent zone maxima. Both blocks handled 34 sequencer/arp trigger events,
+20 zone resolutions, eight lock applications and 15 nested voice starts.
+
+| Disjoint stage | USB priority 0: block 140,698 / window 29 | USB priority 8: block 287,839 / window 58 |
+|---|---:|---:|
+| Live-note queue | 125,713 | 128,589 |
+| Controls | 5,269 | 4,536 |
+| Sequencer commands | 393 | 800 |
+| Sequencer tick | 64,083 | 64,519 |
+| Zone resolution | 28,688 | 29,221 |
+| Parameter locks | 20,509 | 19,865 |
+| Sequencer/arp triggering | 154,210 | 157,604 |
+| Modulation | 26,538 | 26,445 |
+| Rendering | 154,957 | 155,993 |
+| Unmarked work / instrumentation | 27,329 | 41,750 |
+| **Detailed total** | **607,689** | **629,322** |
+
+Nested voice-start costs were 42,785 / 44,602 cycles; do not add them again.
+The detailed total excludes its peak-publication and outer-profiler epilogue.
+Existing scopes attribute elapsed stage time, including any preemption; they
+do not identify IRQ-handler time separately or measure delay before callback
+entry. Next measurements need bounded per-IRQ overlap attribution and entry
+latency, alongside burst admission/trigger work and the loop-log flood.
+
+### Static memory and remaining acceptance
+
+The normal image uses AXI SRAM **510,464 / 524,288 bytes (97.36%)**, leaving
+**13,824 bytes** of static margin. The detail-OFF profiling image uses 511,528
+bytes, leaving 12,760. Normal-image DTCM static state is 62,208 bytes, ITCM
+40,952, DMA D2 22,268 and CPU D2 143,648. These are linker measurements, not
+runtime heap/stack high-water or USB-host allocation acceptance. Actual import
+memory/throughput and controller timing remain HV-042.
+
+The older **85.3713% / 86.5040%** findings remain open. This combined workload
+adds a deadline-breaching diagnostic; it does not complete the ten-minute or
+one-hour gates, justify new callback load, validate other channel mixes,
+measure physical MIDI/interrupt-entry latency, or establish listening/recovery
+acceptance. HV-019 remains partial; the roadmap retains remediation and backend
+migration planning.
+
+Image SHA256 identities:
+
+- Normal Daisy (restored): `892e95fff9831d13ed368e6cb3f58ba9f91a0c5be01c026445052e30d095ac87`.
+- Daisy detail OFF: `e83ae69776d668a41e1f25c13a89b29479d3ffaf365eb307da9559fb8add8388`.
+- Daisy detail ON, both priority trials: `72ff07635b60b463edf6b8b976ae4be7a19154aedfea12d6adb0d234b8fe9027`.
+- ESP32 throughout: `23b209e5bb09183379a3be9414e18b5ea20edff38f5e830f831cf059806fed29`.
+
+Raw local evidence: `logs/stereo-0-ladder-20260927-{210133,210617,210929}.{log,json}`;
+NVIC snapshots `build/usb-resident-{nvic,usb-priority-experiment,priority-after}.log`;
+link sections `build/usb-resident-elf-sections.log`. An earlier attempt failed
+before sample setup when Daisy UART RX recovery remained stuck after frontend
+flashing; resetting the idle Daisy recovered the link. That attempt supplies no
+load evidence (`build/usb-resident-headroom-run.log`). Reboot/recovery remains open.
