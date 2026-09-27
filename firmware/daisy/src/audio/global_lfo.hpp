@@ -6,7 +6,7 @@
 #include <cmath>
 
 namespace WaveX::AudioEngine {
-// Session-owned performance control. Foreground owns requests/replies; the
+// Project-owned performance control. Foreground owns requests/replies; the
 // callback owns phase and acquires an immutable settings/reset snapshot.
 class GlobalLfo {
    public:
@@ -14,7 +14,7 @@ class GlobalLfo {
         mailbox_.Init(published_);
         lfo_.Init(1000.f);
     }
-    void Request(const Protocol::GlobalLfoOpMessage& request) {
+    void Request(const Protocol::GlobalLfoOpMessage& request, bool busy = false) {
         using namespace Protocol;
         if (!IsValidGlobalLfoOp(request))
             return;
@@ -23,7 +23,7 @@ class GlobalLfo {
         if (request.op == GLOBAL_LFO_GET || request.request_id == reply_.completed_request_id)
             return;
         reply_.completed_request_id = request.request_id;
-        reply_.error = request.revision != reply_.revision;
+        reply_.error = busy ? 2 : request.revision != reply_.revision;
         if (reply_.error)
             return;
         if (request.op == GLOBAL_LFO_SET)
@@ -34,6 +34,17 @@ class GlobalLfo {
             ++reply_.revision;
         published_.value = reply_.value;
         mailbox_.Publish(published_);
+    }
+    // Foreground Project commit only; uses the existing callback mailbox.
+    void Restore(const Protocol::GlobalLfoSettings& value) {
+        reply_.value = value;
+        reply_.error = 0;
+        if (!++reply_.revision)
+            ++reply_.revision;
+        published_.value = value;
+        ++published_.reset;
+        mailbox_.Publish(published_);
+        pending_ = true;
     }
     template <class Send>
     void Pump(Send send) {

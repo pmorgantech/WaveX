@@ -2089,7 +2089,11 @@ void Init(DaisySeed& hw, float sample_rate, bool sdram_available) {
             s_mixer_controls,
             s_sample_io,
             sizeof(s_sample_io),
-            Storage::ProjectSession::Boundary{StopProjectVoices, PublishProject});
+            Storage::ProjectSession::Boundary{
+                StopProjectVoices,
+                PublishProject,
+                [] { return s_global_lfo.State().value; },
+                [](const GlobalLfoSettings& value) { s_global_lfo.Restore(value); }});
         void* memory = nullptr;
         if (s_sample_mem_mgr.alloc(sizeof(SequencerVoiceState), &s_seq_voice_storage) &&
             s_sample_mem_mgr.ptr(s_seq_voice_storage, &memory)) {
@@ -3143,7 +3147,7 @@ void PumpMixMeters() {
 }
 
 void OnGlobalLfoOp(const GlobalLfoOpMessage& request) {
-    s_global_lfo.Request(request);
+    s_global_lfo.Request(request, ProjectBusy());
 }
 void PumpSequencerState() {
     s_global_lfo.Pump(Comm::LinkSend);

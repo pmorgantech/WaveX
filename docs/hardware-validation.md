@@ -3715,3 +3715,29 @@ Local raw evidence: `build/scene-{before,after,active}-dwt.log` and
 **Open:** Listening/timing and physical acceptance above. These checks do not
 close the Phase 2 gate, the 85.3713%/86.5040% findings, or measured headroom.
 Record date, image identities and evidence before checking any item above.
+
+## HV-041 — Settings ownership and Project restoration
+
+**Status:** Open; host codec, LFO and Project transaction checks only.
+**Design:** [Settings ownership](features/settings-ownership.md).
+**Setup:** Paired current firmware, writable test card, saved known-good Project;
+record both image hashes. Use expendable Project copies and note device values.
+
+- [ ] **041a — Save/reboot/load:** set a non-default global LFO waveform/rate,
+  sync division and restart mode plus half-step recording quantization. Save
+  copy, restart both boards, Load and verify all values and audible modulation.
+  Instrument Apply/Revert and Bank recall must not change global settings.
+- [ ] **041b — Reset/rollback:** New restores LFO defaults and recording defaults.
+  A missing/corrupt Project dependency leaves current LFO/settings unchanged.
+  Queue an old-revision LFO edit across Load; it must be rejected. Try edits
+  during Save/Load; receive a busy result and retain accepted state.
+- [ ] **041c — Device independence:** save brightness, USB mode and pot calibration;
+  load another Project/New and verify device values remain. Verify unsaved
+  brightness rollback and reboot persistence. Inject NVS save failure without
+  erasing calibration; last confirmed values and visible retry must remain.
+- [ ] **041d — Compatibility:** load a pre-1.7 Project after a non-default LFO;
+  confirm default LFO, original boolean quantization and unchanged Track content.
+
+**Pass:** explicit owners survive the above boundaries, no false save success,
+no partial restoration or stuck UI/audio. Power-interruption/card recovery and
+full-load listening remain unrun; related storage gates are still open.

@@ -187,7 +187,9 @@ void ProjectSession::CaptureSession() {
     scratch_->tempo_bpm_x100 = settings.tempo_bpm_x100;
     scratch_->clock_source = settings.clock_source;
     scratch_->input_mode = settings.input_mode;
-    scratch_->quantize = settings.quantize != 0;
+    scratch_->quantize = settings.quantize;
+    if (boundary_.read_global_lfo)
+        scratch_->global_lfo = boundary_.read_global_lfo();
     exchange_.Retire();
     Protocol::detail::CopyWireString(scratch_->name, sizeof(scratch_->name), request_.name);
     bank_.CaptureProjectPath(scratch_->bank_path);
@@ -641,6 +643,8 @@ void ProjectSession::Pump() {
             for (uint8_t t = 0; t < kNumTracks; ++t)
                 mix.tracks[t] = scratch_->tracks[t].mix;
             mixer_.Restore(mix);
+            if (boundary_.restore_global_lfo)
+                boundary_.restore_global_lfo(scratch_->global_lfo);
             const auto& pattern = scratch_->patterns[scratch_->active_pattern];
             exchange_.foreground() = pattern.pattern;
             PatternStore::SetProjectPatternName(pattern.name);

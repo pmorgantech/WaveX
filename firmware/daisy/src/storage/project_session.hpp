@@ -18,6 +18,8 @@ class ProjectSession {
     struct Boundary {
         bool (*stop_voices)();  // called only after callback acknowledges transport pause
         void (*publish)();      // republish live bindings after commit or rollback
+        Protocol::GlobalLfoSettings (*read_global_lfo)() = nullptr;
+        void (*restore_global_lfo)(const Protocol::GlobalLfoSettings&) = nullptr;
     };
     ProjectSession(SampleMemMgr&,
                    AudioEngine::SamplePool&,

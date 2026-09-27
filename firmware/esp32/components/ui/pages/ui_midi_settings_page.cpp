@@ -109,9 +109,9 @@ class MidiSettingsPage : public UISettingsPage {
         // own clock source/output - the Sequencer does - so a control here
         // would silently do nothing on press. Honest Info rows instead.
         addInfo("Clock source", "Internal or MIDI");
-        setDesc("Clock source", "Set in Sequencer");
+        setDesc("Clock source", "Set in Sequencer; saved with Project");
         addInfo("MIDI clock out", "DIN / USB");
-        setDesc("MIDI clock out", "Set in Sequencer");
+        setDesc("MIDI clock out", "Automatic on available ports; follows transport");
 
         UISettingsPage::onEnter(parent);
         refresh();

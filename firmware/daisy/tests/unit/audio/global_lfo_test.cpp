@@ -54,3 +54,25 @@ TEST(GlobalLfo, SyncedRateAndRestartModesUseTransportAndNotes) {
     lfo.Tick(60, true, 1, true);
     EXPECT_NEAR(lfo.Phase(), .001f, .0001f);
 }
+
+TEST(GlobalLfo, ProjectCommitRevisesAndResetsWhileBusyEditsAreRejected) {
+    GlobalLfo lfo;
+    lfo.Init();
+    GlobalLfoOpMessage request;
+    request.request_id = 10;
+    request.revision = 1;
+    request.op = GLOBAL_LFO_SET;
+    request.value.rate_hz = 9;
+    lfo.Request(request, true);
+    EXPECT_EQ(lfo.State().error, 2);
+    EXPECT_FLOAT_EQ(lfo.State().value.rate_hz, 1);
+    lfo.Restore({2, 2, 0, 0, 0});
+    EXPECT_EQ(lfo.State().revision, 2u);
+    EXPECT_EQ(lfo.State().error, 0);
+    lfo.Tick(120, false, 0, false);
+    EXPECT_NEAR(lfo.Phase(), .002f, .0001f);
+    request.request_id = 11;
+    lfo.Request(request);
+    EXPECT_EQ(lfo.State().error, 1);
+    EXPECT_FLOAT_EQ(lfo.State().value.rate_hz, 2);
+}

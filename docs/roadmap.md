@@ -181,7 +181,10 @@ playback remains uninterrupted.
   Macros follow. Complete Scene listening, physical controls and loaded timing
   acceptance in [HV-040](hardware-validation.md#hv-040--scene-storage-and-menu).
 - Send effects and their macro controls; tuning/scales.
-- Remaining Device/Project settings ownership and persistence; USB sample import.
+- USB sample import. Optional editable clock-output routing, screen blanking and
+  velocity curves require their own scope; current ownership is documented in
+  [settings ownership](features/settings-ownership.md). Settings persistence
+  physical acceptance remains open in HV-041.
 - Measured CPU/memory headroom pass. Consider polyphase sample-rate conversion
   only when profiling identifies a meaningful linear-interpolation cost or
   quality limit.

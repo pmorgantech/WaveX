@@ -5,6 +5,7 @@
 #include "comm/daisy_uart_link.h"
 #include "fatfs_mock.h"
 
+#include "audio/global_lfo.hpp"
 #include "audio/sample_pool_stage.hpp"
 #include "storage/bank_session.hpp"
 #include "storage/pattern_store.hpp"
@@ -1564,7 +1565,7 @@ TEST_F(SfzLoaderTest, ProjectSessionSaveNewRecallPreservesEditsMixAndHiddenSteps
     WaveX::Sequencer::SequencerTransport transport;
     transport.Init(48000, 48);
     transport.ApplyTransport(
-        {SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, SEQ_INPUT_STEP_RECORD, 1, 14325, 0});
+        {SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, SEQ_INPUT_STEP_RECORD, 2, 14325, 0});
     transport.ApplyPatternOp({SEQ_OP_SET_STEP_NOTE, 15, 63, 120, 0, 0});
     MixerControlHandoff mixer;
     mixer.Init();
@@ -1574,6 +1575,9 @@ TEST_F(SfzLoaderTest, ProjectSessionSaveNewRecallPreservesEditsMixAndHiddenSteps
     mixer.Update({MIX_OP_SET_MASTER, 0, 5700});
     mixer.Update({MIX_OP_SET_SOLO_MASK, 0, 1});
     WaveX::Storage::BankSession bank(memory_, pool_, io_.data(), io_.size(), {nullptr, nullptr});
+    static GlobalLfo lfo;
+    lfo.Init();
+    lfo.Restore({7.25f, 3, 4, 2, 0});
     WaveX::Storage::ProjectSession session(memory_,
                                            pool_,
                                            bank,
@@ -1581,7 +1585,10 @@ TEST_F(SfzLoaderTest, ProjectSessionSaveNewRecallPreservesEditsMixAndHiddenSteps
                                            mixer,
                                            io_.data(),
                                            io_.size(),
-                                           {StopProjectTestVoices, PublishProjectTest});
+                                           {StopProjectTestVoices,
+                                            PublishProjectTest,
+                                            [] { return lfo.State().value; },
+                                            [](const GlobalLfoSettings& v) { lfo.Restore(v); }});
     const auto save = ProjectRequest(1000, PROJECT_SAVE_COPY, "Night");
     ASSERT_TRUE(session.Request(save));
     EXPECT_FALSE(session.Request(save));
@@ -1604,6 +1611,7 @@ TEST_F(SfzLoaderTest, ProjectSessionSaveNewRecallPreservesEditsMixAndHiddenSteps
     EXPECT_FALSE(transport.IsPlaying());
     EXPECT_EQ(pool_.Count(), 0u);
     EXPECT_EQ(mixer.Pending().solo_mask, 0);
+    EXPECT_FLOAT_EQ(lfo.State().value.rate_hz, 1);
     // A Project owns its captured edits even if an external sidecar is corrupt.
     MockFatFS::Instance().AddFile("/kits/a.wav.wxs", {1, 2, 3});
     ASSERT_TRUE(session.Request(ProjectRequest(1003, PROJECT_LOAD, "Night")));
@@ -1615,6 +1623,9 @@ TEST_F(SfzLoaderTest, ProjectSessionSaveNewRecallPreservesEditsMixAndHiddenSteps
     ASSERT_NE(pool_.FindByPath("/kits/a.wav"), nullptr);
     EXPECT_EQ(pool_.FindByPath("/kits/a.wav")->payload.meta.gain_db_x10, -90);
     EXPECT_EQ(pool_.FindByPath("/kits/a.wav")->payload.meta.channel_mode, SAMPLE_CH_MONO_SUM);
+    EXPECT_FLOAT_EQ(lfo.State().value.rate_hz, 7.25f);
+    EXPECT_EQ(lfo.State().value.restart, 2);
+    EXPECT_EQ(transport.SessionSettings().quantize, 2);
     EXPECT_DOUBLE_EQ(transport.TempoBpm(), 143.25);
     EXPECT_EQ(transport.InputMode(), SEQ_INPUT_STEP_RECORD);
     EXPECT_EQ(transport.pattern().tracks[15].steps[63].note, 120);

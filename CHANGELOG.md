@@ -13,6 +13,8 @@ versioning and release process.
 
 ### Added
 
+- Completed Project ownership of global LFO settings and preserved half-step recording quantization in WXP 1.7; documented setting defaults/save/reset scope and corrected Settings persistence and MIDI-clock guidance.
+
 - Scenes now recall all 16 Track levels, pans and mutes as one callback-owned
   snapshot at the next four-beat bar, or next audio block when stopped. Short
   gain/pan ramps preserve master and solo; Stop/seek cancels queued recall.

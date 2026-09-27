@@ -12,7 +12,7 @@ namespace ProjectFile {
 using PatternFile::Result;
 using namespace Sequencer;
 constexpr uint16_t kFileType = 6;
-constexpr uint16_t kVersion = 0x0106;
+constexpr uint16_t kVersion = 0x0107;
 constexpr uint32_t kMaxFileBytes = 8 * 1024 * 1024;
 constexpr uint32_t kHeadBytes = 36, kTrackBytes = 272, kPatternPrefixBytes = 44;
 constexpr uint32_t kPatternBytes =
@@ -60,7 +60,8 @@ inline bool Head(const Project& p) {
            p.active_pattern < kMaxPatterns &&
            (p.selected_song == kNoSong || p.selected_song < kMaxSongs) &&
            p.clock_source <= Protocol::SEQ_CLOCK_MIDI &&
-           p.input_mode <= Protocol::SEQ_INPUT_LIVE_ERASE && Gain(p.master_gain);
+           p.input_mode <= Protocol::SEQ_INPUT_LIVE_ERASE && p.quantize <= 2 &&
+           Protocol::IsValidGlobalLfoSettings(p.global_lfo) && Gain(p.master_gain);
 }
 inline bool Track(const ProjectTrack& t) {
     return Allocation::Valid(t.allocation.policy) && Path(t.instrument_path) &&
@@ -171,6 +172,13 @@ class Encoder {
             detail::Float(b + 32, p_.master_gain);
             if (writer_.WriteHeader(kFileType, kVersion, 0) != Wxcf::Result::Ok ||
                 !Chunk(1, b, kHeadBytes))
+                return result_ = Result::IoError;
+            std::memset(b, 0, 8);
+            detail::Float(b, p_.global_lfo.rate_hz);
+            b[4] = p_.global_lfo.wave;
+            b[5] = p_.global_lfo.sync_div;
+            b[6] = p_.global_lfo.restart;
+            if (!Chunk(4, b, 8))
                 return result_ = Result::IoError;
             ++phase_;
             return result_;
@@ -360,6 +368,7 @@ class Decoder {
    public:
     Decoder(Wxcf::IoContext io, Project& project) : reader_(io), p_(project) {
         p_.sample_count = 0;
+        p_.global_lfo = {};
         p_.bank_map = {};
         for (auto& pattern: p_.patterns)
             pattern.used = false;
@@ -452,9 +461,9 @@ class Decoder {
             p_.selected_song = b[27];
             p_.clock_source = b[28];
             p_.input_mode = b[29];
-            p_.quantize = b[30] != 0;
+            p_.quantize = b[30];
             p_.master_gain = detail::Float(b + 32);
-            if (b[30] > 1 || b[31] || !detail::Head(p_))
+            if (b[30] > (h.chunk_version >= 0x0107 ? 2 : 1) || b[31] || !detail::Head(p_))
                 return Fail(Result::Invalid);
             head_ = true;
         } else if (h.chunk_id == 2) {
@@ -465,6 +474,19 @@ class Decoder {
             if (!detail::Path(p_.bank_path))
                 return Fail(Result::Invalid);
             bank_ = true;
+        } else if (h.chunk_id == 4) {
+            if (global_lfo_ || !major || h.chunk_version < 0x0107 || h.payload_len != 8)
+                return Fail(Result::Invalid);
+            if (!Read(b, 8))
+                return result_;
+            p_.global_lfo.rate_hz = detail::Float(b);
+            p_.global_lfo.wave = b[4];
+            p_.global_lfo.sync_div = b[5];
+            p_.global_lfo.restart = b[6];
+            p_.global_lfo.reserved = b[7];
+            if (!Protocol::IsValidGlobalLfoSettings(p_.global_lfo))
+                return Fail(Result::Invalid);
+            global_lfo_ = true;
         } else if (h.chunk_id == 3) {
             if (samples_head_ || !major || h.payload_len != 2)
                 return Fail(Result::Invalid);
@@ -606,7 +628,7 @@ class Decoder {
     Project& p_;
     uint32_t consumed_ = 12, skip_ = 0;
     uint16_t tracks_ = 0, record_ = 0, samples_read_ = 0;
-    bool sample_crossfade_ = false;
+    bool sample_crossfade_ = false, global_lfo_ = false;
     bool needs_samples_ = false, samples_head_ = false, sample_pending_ = false;
     uint8_t index_ = 0;
     bool melodic_format_ = false;

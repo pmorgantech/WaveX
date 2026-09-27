@@ -234,7 +234,8 @@ Physical port/latency and listening checks are tracked in HV-028.
 - The backend and ESP32 now run two Instrument-owned per-voice LFOs with typed
   revisioned snapshots, WXI retention, append-only source ids and the two-row
   touch page. Held-voice propagation and the resonance destination are built;
-  global LFO editing is session-owned and independent of Instrument Apply/Revert.
+  global LFO editing is Project-owned and independent of Instrument Apply/Revert.
+  Project Save copy/Load retains its settings; New restores defaults.
 - MIDI CC1/channel-pressure source wiring and UI selection are implemented.
   Live Play-control capture, held-step encoder editing, session-global LFO
   controls and eviction notices are implemented. Analog/group lock lifetimes

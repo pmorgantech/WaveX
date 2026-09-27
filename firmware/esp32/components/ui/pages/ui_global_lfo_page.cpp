@@ -176,7 +176,7 @@ void UIGlobalLfoPage::onEnter(lv_obj_t* parent) {
     lv_label_set_long_mode(lines, LV_LABEL_LONG_WRAP);
     lv_label_set_text(lines,
                       "One global LFO shared by all Tracks. Route Global LFO in the modulation "
-                      "matrix.\n\nSettings belong to this session. Instrument Apply/Revert and "
+                      "matrix.\n\nSaved with Project. Instrument Apply/Revert and "
                       "Save do not change them.");
 
     hint_ = hintCreate(root_);
@@ -247,7 +247,7 @@ void UIGlobalLfoPage::service() {
     }
     GlobalLfoSyncMessage m;
     if (alive_ && inter_mcu_get_global_lfo(&m) && m.request_id == expected_ && m.revision &&
-        m.error <= 1 && IsValidGlobalLfoSettings(m.value)) {
+        m.error <= 2 && IsValidGlobalLfoSettings(m.value)) {
         state_ = m;
         valid_ = true;
         received_at_ = lv_tick_get();
@@ -323,11 +323,12 @@ void UIGlobalLfoPage::render() {
         valueTileSetFill(rate_tile_, 0.f);
     }
 
-    const char* message = !alive_        ? "Disconnected"
-                          : !valid_      ? "Reading global LFO..."
-                          : pending_     ? "Updating..."
-                          : state_.error ? "Settings changed; current values restored"
-                                         : "";
+    const char* message = !alive_             ? "Disconnected"
+                          : !valid_           ? "Reading global LFO..."
+                          : pending_          ? "Updating..."
+                          : state_.error == 2 ? "Project busy; retry after it finishes"
+                          : state_.error      ? "Settings changed; current values restored"
+                                              : "";
     labelSet(hint_, message);
 }
 void UIGlobalLfoPage::adjust(uint8_t field, int delta) {

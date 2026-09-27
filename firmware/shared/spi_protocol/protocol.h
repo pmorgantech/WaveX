@@ -2861,7 +2861,7 @@ inline bool IsValidSeqLockNotice(const SeqLockNoticeMessage& m) {
            m.added;
 }
 
-// Performance-wide session LFO. Instrument/Bank saves do not own this state.
+// Project-owned global LFO. Instrument/Bank saves do not own this state.
 struct GlobalLfoSettings {
     float rate_hz = 1;
     uint8_t wave = 0, sync_div = 0, restart = 0, reserved = 0;
@@ -2874,7 +2874,7 @@ struct GlobalLfoOpMessage {
 } __attribute__((packed));
 struct GlobalLfoSyncMessage {
     uint32_t request_id = 0, completed_request_id = 0, revision = 1;
-    uint8_t error = 0;  // 0 accepted, 1 stale revision
+    uint8_t error = 0;  // 0 accepted, 1 stale revision, 2 Project busy
     GlobalLfoSettings value;
 } __attribute__((packed));
 inline bool IsValidGlobalLfoSettings(const GlobalLfoSettings& v) {

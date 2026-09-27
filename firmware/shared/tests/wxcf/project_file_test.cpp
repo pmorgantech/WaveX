@@ -472,3 +472,40 @@ TEST(ProjectFile, LegacySampleChunkDefaultsCrossfadeOffAndRejectsReservedBits) {
     file.bytes[file.bytes.size() - 2] = 1;
     EXPECT_EQ(Decode(file, *out), Result::Invalid);
 }
+
+TEST(ProjectFile, MusicalSettingsRoundTripLegacyDefaultsAndValidation) {
+    auto p = Example();
+    p->quantize = 2;
+    p->global_lfo = {7.25f, 3, 4, 2, 0};
+    auto m = Encode(*p);
+    auto restored = Example();
+    ASSERT_EQ(Decode(m, *restored), Result::Done);
+    EXPECT_EQ(restored->quantize, 2);
+    EXPECT_FLOAT_EQ(restored->global_lfo.rate_hz, 7.25f);
+    EXPECT_EQ(restored->global_lfo.wave, 3);
+    EXPECT_EQ(restored->global_lfo.sync_div, 4);
+    EXPECT_EQ(restored->global_lfo.restart, 2);
+    const auto offset = 12 + 8 + ProjectFile::kHeadBytes;
+    auto invalid = m;
+    invalid.bytes[offset + 8 + 7] = 1;
+    EXPECT_EQ(Decode(invalid, *restored), Result::Invalid);
+    invalid = m;
+    const std::vector<uint8_t> chunk(m.bytes.begin() + offset, m.bytes.begin() + offset + 16);
+    invalid.bytes.insert(invalid.bytes.end(), chunk.begin(), chunk.end());
+    EXPECT_EQ(Decode(invalid, *restored), Result::Invalid);
+    // Pre-1.7 files have no global LFO chunk. Reused scratch must not leak it.
+    m.bytes.erase(m.bytes.begin() + offset, m.bytes.begin() + offset + 16);
+    m.bytes[12 + 8 + 30] = 1;
+    m.bytes[12 + 2] = 6;
+    ASSERT_EQ(Decode(m, *restored), Result::Done);
+    EXPECT_FLOAT_EQ(restored->global_lfo.rate_hz, 1);
+    EXPECT_EQ(restored->global_lfo.wave, 0);
+    EXPECT_EQ(restored->global_lfo.sync_div, 0);
+    EXPECT_EQ(restored->global_lfo.restart, 0);
+    m.bytes[12 + 8 + 30] = 2;
+    EXPECT_EQ(Decode(m, *restored), Result::Invalid);
+    p->quantize = 3;
+    Memory bad;
+    ProjectFile::Encoder encoder(bad.Io(), *p);
+    EXPECT_EQ(encoder.Advance(), Result::Invalid);
+}

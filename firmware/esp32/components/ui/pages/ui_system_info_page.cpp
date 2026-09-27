@@ -91,8 +91,11 @@ class UISystemInfoPage : public UISettingsPage {
         // Settings that would belong here but do not exist. Named rather than
         // omitted, so the absence is a statement instead of a gap someone has
         // to go read the source to explain.
-        addUnimplemented("Save settings", "no settings are persisted (no NVS store yet)");
-        addUnimplemented("Factory reset", "nothing stored to reset");
+        addInfo("Device preferences", "Saved on device");
+        setDesc("Device preferences", "Save in Display, MIDI or Pots");
+        addInfo("Musical settings", "Saved with Project");
+        setDesc("Musical settings", "Tempo, recording, global LFO and Track setup");
+        addUnimplemented("Factory reset", "Use each settings page; full reset is not available");
     }
 
     const char* name() const override { return "System"; }

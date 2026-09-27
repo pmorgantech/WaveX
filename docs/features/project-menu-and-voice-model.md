@@ -49,7 +49,8 @@ or a second independently managed hierarchy. The existing Project data type
 already stores Tracks directly.
 
 Project Save copy/Load owns Track routing and mix, Patterns, Songs and the
-Project-wide MIDI Bank map and Scene slots. Device settings stay in ESP32 NVS: USB MIDI port
+Project-wide MIDI Bank map, Scene slots and global LFO settings.
+[Settings ownership](settings-ownership.md) defines defaults and reset scope. Device settings stay in ESP32 NVS: USB MIDI port
 mode, panel pot calibration and saved display brightness. Display brightness
 previews live, then Settings → Display → Save brightness commits it; leaving
 without saving restores the last saved level. NVS failures keep that last

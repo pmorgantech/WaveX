@@ -843,7 +843,10 @@ transport. Payload definitions and validation live in `protocol.h`.
 
 Record status preserves the RAM take after a failed save. Done is DISCARD on a
 saved take and releases only recorder ownership. Arp uses shared Instrument
-Apply/Revert and the optional WXI chunk; global LFO settings are session-owned.
+Apply/Revert and the optional WXI chunk; global LFO settings are Project-owned (WXP 1.7). Global LFO sync errors are
+0 accepted, 1 stale revision, and 2 Project busy. SET/RESET are rejected during
+Project transactions; GET remains readable. Successful Load/New revises the
+LFO snapshot and resets phase through the existing callback handoff.
 GET replies never acknowledge a different pending mutation. Callback-generated
 eviction notices cross a latest-value mailbox and retry link enqueue in the
 foreground; bursts retain the newest identity and cumulative count.

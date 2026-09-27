@@ -72,7 +72,8 @@ struct Project {
     uint8_t selected_song = kNoSong;
     uint8_t clock_source = Protocol::SEQ_CLOCK_INTERNAL;
     uint8_t input_mode = Protocol::SEQ_INPUT_PLAY;
-    bool quantize = false;
+    uint8_t quantize = 0;  // 0 off, 1 step, 2 half-step
+    Protocol::GlobalLfoSettings global_lfo;
     float master_gain = 1;
     bool sample_edits_present = true;  // decoder provenance; not a native-layout file field
     uint16_t sample_count = 0;
