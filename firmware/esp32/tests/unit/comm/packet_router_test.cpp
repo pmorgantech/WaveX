@@ -1049,3 +1049,18 @@ TEST_F(PacketRouterTest, SceneStatusRejectsWrongSizeInvalidSlotsAndUnterminatedN
     EXPECT_EQ(GetInterMcuCapture().scene_status_calls, 1);
     EXPECT_EQ(GetInterMcuCapture().scene_status.request_id, 9u);
 }
+
+TEST_F(PacketRouterTest, ImportStatusRejectsTruncationAndRoutesBothEnvelopes) {
+    ImportStatusMessage m{11, 11, 512, 2048, IMPORT_RECEIVING, IMPORT_OK};
+    auto* bytes = reinterpret_cast<uint8_t*>(&m);
+    for (size_t n = 0; n < sizeof(m); ++n)
+        router_->route_uart_message(MSG_IMPORT_STATUS, bytes, n, 0, 1);
+    EXPECT_EQ(GetInterMcuCapture().import_status_calls, 0);
+    router_->route_uart_message(MSG_IMPORT_STATUS, bytes, sizeof(m), 0, 1);
+    EXPECT_EQ(GetInterMcuCapture().import_status_calls, 1);
+    auto wire =
+        WaveX::Test::ProtocolTestHelper::CreateWaveXPacket(MSG_IMPORT_STATUS, &m, sizeof(m));
+    router_->route_packet(wire.data(), wire.size());
+    EXPECT_EQ(GetInterMcuCapture().import_status_calls, 2);
+    EXPECT_EQ(GetInterMcuCapture().import_status.received, 512u);
+}

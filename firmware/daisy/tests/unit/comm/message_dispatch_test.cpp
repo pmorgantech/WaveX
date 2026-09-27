@@ -1218,3 +1218,24 @@ TEST_F(MessageDispatchTest, BankMapRequestsValidateBeforeForegroundAdmission) {
     ASSERT_EQ(GetDispatchRecord().bank_map_ops.size(), 1u);
     EXPECT_EQ(GetDispatchRecord().bank_map_ops[0].number, 16383);
 }
+
+TEST_F(MessageDispatchTest, ImportDispatchValidatesAndSurvivesStorageLease) {
+    GetDispatchRecord().import_busy = true;
+    ImportOpMessage op{42, 1024, IMPORT_BEGIN, "Drum.wav"};
+    ImportDataMessage data;
+    data.request_id = 42;
+    data.size = 512;
+    for (size_t n = 0; n < sizeof(data); ++n)
+        ProcessInterMcuMessage(MSG_IMPORT_DATA, 1, reinterpret_cast<uint8_t*>(&data), n);
+    EXPECT_TRUE(GetDispatchRecord().import_data.empty());
+    GetDispatchRecord().sample_file_busy = true;
+    Dispatch(MSG_IMPORT_OP, op);
+    Dispatch(MSG_IMPORT_DATA, data);
+    EXPECT_EQ(GetDispatchRecord().import_ops.size(), 1u);
+    EXPECT_EQ(GetDispatchRecord().import_data.size(), 1u);
+    data.size = 513;
+    Dispatch(MSG_IMPORT_DATA, data);
+    EXPECT_EQ(GetDispatchRecord().import_data.size(), 1u);
+    Dispatch(MSG_NOTE_ON, NoteMessage(60, 100, 0));
+    EXPECT_EQ(GetDispatchRecord().note_ons.size(), 1u);
+}

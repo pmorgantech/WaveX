@@ -1089,6 +1089,7 @@ int main(void) {
         WaveX::AudioEngine::PumpRecording();
         WaveX::AudioEngine::PumpProjectSession();
         WaveX::AudioEngine::PumpSampleFile();
+        WaveX::AudioEngine::PumpImport();
         WaveX::AudioEngine::PumpSampleLoad();
         WaveX::AudioEngine::PumpInstrumentLoad();
         WaveX::AudioEngine::PumpEnvelopeJob();

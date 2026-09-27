@@ -6,7 +6,7 @@ Settings is a navigation group; it is not a second owner of musical state.
 | Setting | Owner / saved location | Default | Apply and reset |
 |---|---|---|---|
 | Display brightness | Device / ESP32 NVS | 100% | Live preview; Save brightness commits; leaving unsaved restores saved level |
-| USB port role | Device / ESP32 NVS | MIDI Device | Save mode; restart applies; independent of Project |
+| USB port role | Device / ESP32 NVS | MIDI Device | Device / Host MIDI / Storage choice; Save mode and restart; independent of Project |
 | Pot calibration | Device / ESP32 NVS | Uncalibrated | Explicit calibration save; independent of Project |
 | Tempo, clock source | Project / WXP | 120 BPM, internal | Sequencer edits live; Project Save copy retains; New resets |
 | Recording mode, quantization | Project / WXP | Play, off | Sequencer edits live; quantization preserves off, step and half-step |

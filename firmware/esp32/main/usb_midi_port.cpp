@@ -4,6 +4,7 @@
 #include "nvs_flash.h"
 #include "usb_midi_port_internal.h"
 #include "usb_midi_task.h"
+#include "usb_sample_import.h"
 
 namespace wavex_midi {
 namespace {
@@ -28,7 +29,7 @@ void SetUsbConnection(UsbConnection value) {
     portEXIT_CRITICAL(&mutex);
 }
 bool SaveUsbMode(UsbMode mode) {
-    if (!enabled || (mode != UsbMode::Device && mode != UsbMode::Host))
+    if (!enabled || (mode != UsbMode::Device && mode != UsbMode::Host && mode != UsbMode::Storage))
         return false;
     portENTER_CRITICAL(&mutex);
     const bool accepted = !status.saving;
@@ -77,7 +78,7 @@ esp_err_t StartUsbPort() {
     }
     if (result == ESP_ERR_NVS_NOT_FOUND)
         result = ESP_OK;
-    if (result == ESP_OK && mode > 1)
+    if (result == ESP_OK && mode > 2)
         result = ESP_ERR_INVALID_RESPONSE;
     if (result != ESP_OK)
         mode = 0;
@@ -88,7 +89,9 @@ esp_err_t StartUsbPort() {
     if (!enabled)
         return ESP_OK;
     SetUsbConnection(UsbConnection::Starting);
-    result = mode == 1 ? StartUsbHost() : usb_midi_task_start();
+    result = mode == 2   ? wavex_usb::StartStorageHost()
+             : mode == 1 ? StartUsbHost()
+                         : usb_midi_task_start();
     if (result != ESP_OK)
         SetUsbConnection(UsbConnection::Error);
     return result;

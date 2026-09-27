@@ -44,6 +44,7 @@ std::shared_ptr<UIPage> createSettingsGroup();
 std::shared_ptr<UIPage> createDisplaySettingsPage();
 
 std::shared_ptr<UIPage> createStorageSettingsPage();
+std::shared_ptr<UIPage> createUsbImportPage();
 
 std::shared_ptr<UIPage> createMidiSettingsPage();
 

@@ -19,6 +19,7 @@ idf_component_register(
         "midi_out.cpp"
         "usb_midi_task.cpp"
         "usb_midi_host.cpp"
+        "usb_sample_import.cpp"
         "usb_midi_port.cpp"
         "display_settings_store.cpp"
         "comm/packet_router.cpp"
@@ -51,6 +52,7 @@ idf_component_register(
         "esp_app_format"  # esp_app_get_description(): version from the root VERSION file
     PRIV_REQUIRES
         "usb"
+        "usb_host_msc"
         "shared"
         "frontend_contracts"
         "ui"

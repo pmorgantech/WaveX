@@ -68,7 +68,7 @@ offline backend. Context refresh requests run only while the menu is visible.
   opaque background, so their static dimming needs no intermediate opacity
   layer. They remain non-editable; this does not change input handling.
 
-  MIDI offers a saved USB Device/Host choice, applied after restart. The
+  MIDI offers a saved USB Device/Host/Storage choice, applied after restart. The
   page keeps its draft separate from saved/active values and polls connection
   and asynchronous NVS-save status. Save work runs in the application main
   loop; unchanged status rows do not repaint. See [USB port roles](features/panel-controls.md#usb-midi-port-roles-2026-09-23).
@@ -77,6 +77,10 @@ offline backend. Context refresh requests run only while the menu is visible.
   LOST** confirmation with Cancel and Erase all data. The backend owns the
   expiring confirmation and format result; read-only polling recovers lost
   replies without replaying erasure. See [card maintenance](features/inter-mcu-protocol.md#card-maintenance).
+  Storage also opens **USB import**: eight file/folder cards, parent/previous/next
+  navigation, byte progress and acknowledged cancellation. A background worker
+  owns USB and files; the page only submits actions and polls snapshots.
+  Back leaves an admitted copy running. See [USB import](features/usb-sample-import.md).
 - **Diagnostics:** ESP32, Daisy, Audio, Link, Storage, MIDI, Panel.
 
 `ui_main_menu.cpp` registers root groups and their factories, and draws the

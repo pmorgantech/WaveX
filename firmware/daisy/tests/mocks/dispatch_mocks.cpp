@@ -313,3 +313,15 @@ void OnSeqSlotPageRequest(const Protocol::SeqPatternRequestMessage& message) {
 namespace WaveX::AudioEngine {
 void OnGlobalLfoOp(const Protocol::GlobalLfoOpMessage&) {}
 }  // namespace WaveX::AudioEngine
+
+namespace WaveX::AudioEngine {
+bool ImportBusy() {
+    return WaveX::Test::GetDispatchRecord().import_busy;
+}
+void OnImportOp(const WaveX::Protocol::ImportOpMessage& m) {
+    WaveX::Test::GetDispatchRecord().import_ops.push_back(m);
+}
+void OnImportData(const WaveX::Protocol::ImportDataMessage& m) {
+    WaveX::Test::GetDispatchRecord().import_data.push_back(m);
+}
+}  // namespace WaveX::AudioEngine

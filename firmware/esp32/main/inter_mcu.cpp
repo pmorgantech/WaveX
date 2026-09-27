@@ -2262,3 +2262,39 @@ esp_err_t inter_mcu_send_browse_page_req(const WaveX::Protocol::BrowsePageReques
                ? ESP_OK
                : ESP_FAIL;
 }
+
+namespace {
+portMUX_TYPE s_import_lock = portMUX_INITIALIZER_UNLOCKED;
+WaveX::Protocol::ImportStatusMessage s_import_status;
+bool s_import_valid = false;
+}  // namespace
+esp_err_t inter_mcu_send_import_op(const WaveX::Protocol::ImportOpMessage& r) {
+    if (!WaveX::Protocol::IsValidImportOp(r))
+        return ESP_ERR_INVALID_ARG;
+    return send_link_message(WaveX::Protocol::MSG_IMPORT_OP, &r, sizeof(r)) >= 0 ? ESP_OK
+                                                                                 : ESP_FAIL;
+}
+esp_err_t inter_mcu_send_import_data(const WaveX::Protocol::ImportDataMessage& r) {
+    if (!WaveX::Protocol::IsValidImportData(r))
+        return ESP_ERR_INVALID_ARG;
+    return send_link_message(WaveX::Protocol::MSG_IMPORT_DATA, &r, sizeof(r)) >= 0 ? ESP_OK
+                                                                                   : ESP_FAIL;
+}
+void inter_mcu_store_import_status(const WaveX::Protocol::ImportStatusMessage& r) {
+    if (!WaveX::Protocol::IsValidImportStatus(r))
+        return;
+    taskENTER_CRITICAL(&s_import_lock);
+    s_import_status = r;
+    s_import_valid = true;
+    taskEXIT_CRITICAL(&s_import_lock);
+}
+bool inter_mcu_get_import_status(WaveX::Protocol::ImportStatusMessage* out) {
+    if (!out)
+        return false;
+    taskENTER_CRITICAL(&s_import_lock);
+    const bool valid = s_import_valid;
+    if (valid)
+        *out = s_import_status;
+    taskEXIT_CRITICAL(&s_import_lock);
+    return valid;
+}

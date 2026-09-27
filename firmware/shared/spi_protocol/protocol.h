@@ -222,8 +222,76 @@ enum MessageType : uint8_t {
     MSG_SAMPLE_LOAD_REPLY = 0x96,
     MSG_BANK_MAP_OP = 0x97,  // E->D: Project-wide MIDI Bank assignments
     MSG_BANK_MAP_STATUS = 0x98,
+    MSG_IMPORT_OP = 0x99,
+    MSG_IMPORT_DATA = 0x9A,
+    MSG_IMPORT_STATUS = 0x9B,
     MSG_ERROR = 0xFF
 };
+
+// USB-stick import: frontend reads the source; Daisy owns the destination.
+// One transfer at a time. GET only observes; BEGIN is never automatically replayed.
+constexpr uint16_t IMPORT_CHUNK_BYTES = 512;
+constexpr uint32_t IMPORT_MAX_BYTES = 512u * 1024u * 1024u;
+enum ImportOp : uint8_t { IMPORT_GET, IMPORT_BEGIN, IMPORT_COMMIT, IMPORT_CANCEL };
+enum ImportState : uint8_t { IMPORT_IDLE, IMPORT_RECEIVING, IMPORT_DONE, IMPORT_FAILED };
+enum ImportError : uint8_t {
+    IMPORT_OK,
+    IMPORT_BUSY,
+    IMPORT_NOT_READY,
+    IMPORT_EXISTS,
+    IMPORT_BAD_FILE,
+    IMPORT_IO,
+    IMPORT_NO_SPACE,
+    IMPORT_CANCELLED,
+    IMPORT_TIMEOUT,
+    IMPORT_BAD_OFFSET
+};
+struct ImportOpMessage {
+    uint32_t request_id = 0;
+    uint32_t total_bytes = 0;
+    uint8_t op = IMPORT_GET;
+    char name[64]{};  // WAV filename including extension; no path components
+} __attribute__((packed));
+struct ImportDataMessage {
+    uint32_t request_id = 0;
+    uint32_t offset = 0;
+    uint16_t size = 0;
+    uint8_t bytes[IMPORT_CHUNK_BYTES]{};
+} __attribute__((packed));
+struct ImportStatusMessage {
+    uint32_t request_id = 0;   // echoed request being answered
+    uint32_t transfer_id = 0;  // retained active/completed transfer
+    uint32_t received = 0, total_bytes = 0;
+    uint8_t state = IMPORT_IDLE, error = IMPORT_OK;
+} __attribute__((packed));
+inline bool IsImportName(const char (&name)[64]) {
+    size_t n = 0;
+    for (; n < sizeof(name) && name[n]; ++n) {
+        const auto c = static_cast<uint8_t>(name[n]);
+        if (c < 32 || c >= 127 || std::strchr("\\/:*?\"<>|", c))
+            return false;
+    }
+    if (n < 5 || n == sizeof(name) || name[0] == '.' || name[0] == ' ')
+        return false;
+    return name[n - 4] == '.' && (name[n - 3] == 'w' || name[n - 3] == 'W') &&
+           (name[n - 2] == 'a' || name[n - 2] == 'A') && (name[n - 1] == 'v' || name[n - 1] == 'V');
+}
+inline bool IsValidImportOp(const ImportOpMessage& m) {
+    return m.request_id && m.op <= IMPORT_CANCEL &&
+           (m.op != IMPORT_BEGIN ||
+            (m.total_bytes >= 44 && m.total_bytes <= IMPORT_MAX_BYTES && IsImportName(m.name)));
+}
+inline bool IsValidImportData(const ImportDataMessage& m) {
+    return m.request_id && m.size && m.size <= IMPORT_CHUNK_BYTES &&
+           m.offset <= IMPORT_MAX_BYTES - m.size;
+}
+inline bool IsValidImportStatus(const ImportStatusMessage& m) {
+    return m.request_id && m.state <= IMPORT_FAILED && m.error <= IMPORT_BAD_OFFSET &&
+           m.received <= m.total_bytes && m.total_bytes <= IMPORT_MAX_BYTES;
+}
+static_assert(sizeof(ImportOpMessage) == 73);
+static_assert(sizeof(ImportDataMessage) == 522);
+static_assert(sizeof(ImportStatusMessage) == 18);
 
 // Mixer ops (MSG_MIX_OP). One small idempotent verb per change rather than a
 // bulk state blob: a project load replays them, and a dropped one is corrected

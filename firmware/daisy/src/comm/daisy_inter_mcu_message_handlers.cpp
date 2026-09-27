@@ -230,6 +230,28 @@ void ProcessInterMcuMessage(uint8_t msg_type,
 #endif
         return;
     }
+    if (msg_type == MSG_IMPORT_OP) {
+#if WAVEX_AUDIO_ENGINE_ENABLED
+        ImportOpMessage request;
+        if (payload && payload_size == sizeof(request)) {
+            std::memcpy(&request, payload, sizeof(request));
+            if (IsValidImportOp(request))
+                AudioEngine::OnImportOp(request);
+        }
+#endif
+        return;
+    }
+    if (msg_type == MSG_IMPORT_DATA) {
+#if WAVEX_AUDIO_ENGINE_ENABLED
+        ImportDataMessage request;
+        if (payload && payload_size == sizeof(request)) {
+            std::memcpy(&request, payload, sizeof(request));
+            if (IsValidImportData(request))
+                AudioEngine::OnImportData(request);
+        }
+#endif
+        return;
+    }
     if (msg_type == MSG_SAMPLE_FILE_OP) {
 #if WAVEX_AUDIO_ENGINE_ENABLED
         SampleFileOpMessage request;
@@ -263,10 +285,13 @@ void ProcessInterMcuMessage(uint8_t msg_type,
     // Keep expression/reset delivery live so a released wheel cannot stick.
     const bool sample_expression = !AudioEngine::ProjectBusy() && !AudioEngine::BankBusy() &&
                                    (msg_type == MSG_MIDI_CC || msg_type == MSG_MIDI_PRESSURE);
+    const bool import_performance =
+        AudioEngine::ImportBusy() &&
+        (msg_type == MSG_NOTE_ON || msg_type == MSG_MIX_OP || msg_type == MSG_SEQ_TRANSPORT);
     // Project/Bank ownership freezes edits, notes and competing SD operations.
     // Releases and readback remain available; polling cannot replay a job.
     if ((AudioEngine::ProjectBusy() || AudioEngine::BankBusy() || AudioEngine::SampleFileBusy()) &&
-        !project_stop && !sample_expression && msg_type != MSG_HEARTBEAT &&
+        !project_stop && !sample_expression && !import_performance && msg_type != MSG_HEARTBEAT &&
         msg_type != MSG_STATUS_REQUEST && msg_type != MSG_NOTE_OFF &&
         msg_type != MSG_MIX_STATE_REQ && msg_type != MSG_TRACK_STATE_REQ &&
         msg_type != MSG_SEQ_PATTERN_SYNC && msg_type != MSG_TRACK_BINDING_REQ &&

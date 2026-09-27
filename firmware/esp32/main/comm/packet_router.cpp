@@ -92,6 +92,7 @@ void PacketRouter::route_unified_packet(const uint8_t* packet_data, size_t packe
     // The fixed-size envelope exposes padding as payload. This new fixed
     // message admits only zero padding; raw UART payloads stay exact-sized.
     const size_t exact_size = msg_type == MSG_SEQ_CLOCK_OUT       ? sizeof(SeqClockOutMessage)
+                              : msg_type == MSG_IMPORT_STATUS     ? sizeof(ImportStatusMessage)
                               : msg_type == MSG_REC_STATUS        ? sizeof(RecordStatusMessage)
                               : msg_type == MSG_SAMPLE_LOAD_REPLY ? sizeof(SampleLoadReply)
                                                                   : 0;
@@ -197,6 +198,13 @@ void PacketRouter::route_by_message_type(uint8_t msg_type,
                 CopyMessage(payload, payload_len, message, "REC_STATUS") &&
                 WaveX::Protocol::IsValidRecordStatus(message))
                 inter_mcu_store_record_status(message);
+        } break;
+        case WaveX::Protocol::MSG_IMPORT_STATUS: {
+            WaveX::Protocol::ImportStatusMessage message;
+            if (payload_len == sizeof(message) &&
+                CopyMessage(payload, payload_len, message, "IMPORT_STATUS") &&
+                WaveX::Protocol::IsValidImportStatus(message))
+                inter_mcu_store_import_status(message);
         } break;
         case WaveX::Protocol::MSG_SAMPLE_FILE_STATUS: {
             WaveX::Protocol::SampleFileStatusMessage message;

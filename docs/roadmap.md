@@ -181,7 +181,9 @@ playback remains uninterrupted.
   Macros follow. Complete Scene listening, physical controls and loaded timing
   acceptance in [HV-040](hardware-validation.md#hv-040--scene-storage-and-menu).
 - Send effects and their macro controls; tuning/scales.
-- USB sample import. Optional editable clock-output routing, screen blanking and
+- Complete USB import adapter, recovery and playback acceptance in
+  [HV-042](hardware-validation.md#hv-042--usb-sample-import).
+  Optional editable clock-output routing, screen blanking and
   velocity curves require their own scope; current ownership is documented in
   [settings ownership](features/settings-ownership.md). Settings persistence
   physical acceptance remains open in HV-041.

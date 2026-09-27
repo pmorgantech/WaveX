@@ -70,6 +70,7 @@ class UIStoragePage : public UIPage {
                        model_.CanConfirm() && !offline_,
                        "Waiting for confirmation from the card"};
         } else {
+            keys[2] = {"USB import", [] { UINavigator::instance().push(createUsbImportPage()); }};
             keys[5] = {"Format Card",
                        [this] { send(CARD_PREPARE_FORMAT); },
                        !busy && !offline_,

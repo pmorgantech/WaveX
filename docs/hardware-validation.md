@@ -3741,3 +3741,47 @@ record both image hashes. Use expendable Project copies and note device values.
 **Pass:** explicit owners survive the above boundaries, no false save success,
 no partial restoration or stuck UI/audio. Power-interruption/card recovery and
 full-load listening remain unrun; related storage gates are still open.
+
+## HV-042 — USB sample import
+
+**Status:** Open; software tests and compilation only. No USB-stick transfer or
+physical/listening acceptance claimed.
+**Design:** [USB sample import](features/usb-sample-import.md),
+[Phase 5](roadmap.md#phase-5--performance-and-polish).
+**Setup:** Paired current firmware, expendable FAT USB stick and SD, powered
+OTG adapter appropriate to the board, known PCM16 mono/stereo WAVs and an
+unsupported/invalid WAV. Record date, both image hashes, adapter/stick/card
+identities and evidence. Keep original source files for byte comparison.
+
+- [ ] **042a — Role/power:** save Storage, restart, confirm saved/active role and
+  stick enumeration. Verify NVS independence across Project New/Load. Switch
+  back to Device and Host MIDI with restart; confirm their enumeration and note
+  lifecycle. Check adapter power using the existing USB host setup procedure.
+- [ ] **042b — Browser/UI:** navigate nested folders, more than eight entries,
+  an empty folder and long supported names by touch/encoder; exercise Up, paging,
+  Refresh and Back/reentry. Require readable names/progress and no clipped cards,
+  stale selection, UI stalls or accidental repeat import.
+- [ ] **042c — Copy/load:** import known mono and stereo files, small and large;
+  compare SD output byte-for-byte with source. Load through Sample Browse,
+  assign and listen. Require original bytes, correct channels/duration and intact
+  unrelated Pool/Track content. Invalid/non-PCM16 files must not publish.
+- [ ] **042d — Refusal/cleanup:** retry a name, including a case-only duplicate;
+  run with full/unavailable SD and competing save/format operations. Cancel at
+  several offsets and around final publication. Require no overwrite, no false
+  success, confirmed cancellation or already-completed success, and no owned
+  temporary file after ordinary failure/cleanup succeeds.
+- [ ] **042e — Disconnect/recovery:** detach USB, interrupt the UART link and
+  restart either board during copy/commit. Require no mutation replay, bounded
+  admission recovery and an honest unknown result when confirmation is lost.
+  Inspect SD before retrying. Cut power on expendable media: inspect filesystem
+  health and retained `.part` files; confirm no automatic orphan publication.
+- [ ] **042f — Playback/load:** import during representative resident and streaming
+  playback while using notes/releases, expression, clock and transport. Record
+  UART queue pressure, foreground/USB task stack and heap, DWT maximum and
+  underruns before/during/after. Require the complete callback/streaming gate,
+  responsive controls and no missing releases; retain any SD stalls as failures.
+
+**Pass:** all cases above have dated evidence and identities, without data loss,
+false result, stuck state or audio interruption. Adapter setup and hands-on
+listening remain deferred. The 85.3713%/86.5040% capacity findings and Phase 2
+hardware gate remain open regardless of isolated successful imports.

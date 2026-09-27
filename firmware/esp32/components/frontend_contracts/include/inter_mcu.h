@@ -475,3 +475,8 @@ void inter_mcu_store_lock_notice(const WaveX::Protocol::SeqLockNoticeMessage&);
 bool inter_mcu_take_lock_notice(WaveX::Protocol::SeqLockNoticeMessage*);
 
 esp_err_t inter_mcu_send_browse_page_req(const WaveX::Protocol::BrowsePageRequest& request);
+
+esp_err_t inter_mcu_send_import_op(const WaveX::Protocol::ImportOpMessage&);
+esp_err_t inter_mcu_send_import_data(const WaveX::Protocol::ImportDataMessage&);
+void inter_mcu_store_import_status(const WaveX::Protocol::ImportStatusMessage&);
+bool inter_mcu_get_import_status(WaveX::Protocol::ImportStatusMessage*);
