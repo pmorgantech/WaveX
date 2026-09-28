@@ -2376,6 +2376,18 @@ An initial untimed setup failure with one console-input byte dropped is also
 preserved. Restore non-LTO. Prior breaches, console-input attribution, full
 capacity/soak, runtime-memory, physical/listening and active-import gates stay open.
 
+**2026-09-28 foreground recording normalization — rejected, gate still partial:**
+[Snapshot model, identities and paired evidence](callback-performance-log.md#2026-09-28--recording-normalization-in-foreground-snapshots)
+record eight passing focused tests and three builds. Linked Process loses two
+64-bit divisions, but larger snapshots add 64 bytes to the recording session.
+Paired whole-workload means regress **0.482% / 0.488%**; peaks are
+**94.2169% / 96.7744%**, with opposing paired changes. Both runs complete with
+zero capture/stream/console errors and USB-drop/ISR-log counters. Capture runs
+for its 20-second limit within the 90-second screens; this is not continuous
+recording acceptance. Restore original code/storage. Prior breaches, console
+attribution, capacity/soak, runtime-memory, physical/listening and active-import
+gates remain open.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).

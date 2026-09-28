@@ -358,10 +358,8 @@ host tests or a short callback screen as the full Phase 2.5 gate.
      event offsets. Absolute gate-frame caching must respond to tempo changes.
      Retain per-slice source advancement and destination evaluation when
      changing modulation preparation.
-  3. Measure inline idle paths for disabled LFO work. Move recording
-     normalization to foreground snapshots with explicit field meaning
-     and overflow bounds. Preserve the 64 KiB static DTCM cap reserved
-     against stack growth when evaluating remaining state layout.
+  3. Measure inline idle paths for disabled LFO work. Preserve the 64 KiB static
+     DTCM cap reserved against stack growth when evaluating remaining state layout.
   4. Split prepared Track DSP settings from compact per-zone sample records;
      prepare fade frames, envelope rates, LFO constants and filter coefficients
      in the foreground where lock/live-edit ownership permits. Evaluate once-per-

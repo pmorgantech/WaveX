@@ -4498,3 +4498,74 @@ main prefixes, startup/vector/wrapper/table audits, compiler/link flags and
 `logs/stereo-0-ladder-20260928-{095704,095929}.{log,json}`.
 The untimed setup failure, all earlier breaches and full capacity/soak,
 runtime-memory, physical/listening and active-import gates remain open.
+
+## 2026-09-28 — recording normalization in foreground snapshots
+
+Trial base: `2e773d3`, accepted global-LFO image with LTO restored. Replace the
+private recording meter's two normalized uint32 fields with two uint64 square
+sums plus their frame count. The callback owns the accumulated peaks/clips and
+publishes one immutable latest-block snapshot. Pump divides the sums by that
+snapshot's frame count before converting to float and taking roots, preserving
+integer truncation. Initial/reset zero-frame snapshots yield zero RMS. Public
+RecordStatus fields, source routing and the capture/PCM publication path are
+unchanged; the callback still converts and accumulates input samples.
+
+The largest sum is 48 * 32768^2 = 51,539,607,552, below 2^36. The private Meter
+grows 16 to 32 bytes; its three mailbox slots and callback copy grow the
+recording session by 64 bytes (7,296 to 7,360). No heap or new ownership boundary
+is introduced. Eight focused recording tests pass, including full-scale mono
+source selection, latest partial-block coalescing, invalid/zero frame rejection,
+source routing, ownership, save/discard and meter reset behavior.
+
+All three builds pass. Linked disassembly confirms two unsigned 64-bit divide
+calls in Process become zero; Pump's total becomes three from one (including
+its pre-existing unrelated divide). No replacement memcpy call is introduced
+in Process. In normal mode Process grows 478 to 494 bytes and Pump 1,500 to
+1,538 bytes; moving work does not necessarily shrink its caller.
+
+| Build | ITCM | Static DTCM | AXI | QSPI load |
+|---|---:|---:|---:|---:|
+| Normal | 59,472 | 62,200 | 515,104 | 389,352 |
+| Detail OFF | 59,592 | 62,200 | 516,168 | 392,320 |
+| Detail ON | 59,392 | 62,200 | 520,520 | 395,640 |
+
+ITCM/DTCM are unchanged. AXI grows 64 bytes in normal/detail OFF; section
+alignment absorbs that object growth in detail ON. QSPI load grows 96 / 104 /
+96 bytes. All builds remain within linker budgets, without claiming runtime
+memory acceptance.
+
+Candidate SHA256 (`recording-normalize`; frontend unchanged):
+
+- Detail OFF: `7f6d7f9911a540e43fdd9cbf868a80b627c63dc66b1614b38483a081ee42518e`.
+- Normal: `263ca0745a3ef823d5038895703505291a7109cb330207c0436d332c07607a75`.
+- Detail ON: `845e258f8bc1eeb8f88f8e7de91783ec920e36a790161f936d844a1b774117d3`.
+
+Use the same combined ladder detail-OFF workload. Internal capture reaches
+its 20-second limit; means cover the whole 90-second workload, not continuous
+recording. Active USB import is excluded. Accepted reference:
+`6aeb791f294aa1a456ae03d3a0109e41d8d3afc4f3c241d136eafdbe55a2246f`.
+
+| Image / run | Duration | Windows / blocks | Mean cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Global LFO reference first | 90.174 s | 18 / 90,028 | 276,847.57 | 468,909 | 976.894 | 97.6894% |
+| Global LFO reference repeat | 90.361 s | 18 / 90,027 | 276,819.85 | 452,312 | 942.317 | 94.2317% |
+| Foreground normalization first | 90.343 s | 18 / 90,031 | 278,182.64 | 452,241 | 942.169 | 94.2169% |
+| Foreground normalization repeat | 90.431 s | 18 / 90,023 | 278,170.22 | 464,517 | 967.744 | 96.7744% |
+
+**Reject this snapshot variant; restore callback normalization and original
+meter storage.** Paired means regress 0.482% / 0.488% (2.78 / 2.81 µs), with
+opposing paired peak changes. Moving the divisions alone does not yield a
+whole-workload gain after increased snapshot traffic and code/data layout
+changes. These screens do not isolate each contribution or establish the cost
+of continuous recording; candidate tests and source are archived in the patch.
+
+Both screens complete 135 MIDI bursts, one Pattern file cycle and 960,000
+captured frames without capture errors. Sampled stream underruns/console drops
+and final USB-drop/ISR-log counters are zero. Evidence:
+`logs/stereo-0-ladder-20260928-{102205,102430}.{log,json}`,
+`logs/recording-normalize-state.json`, eight-test output, all three builds/
+images/symbols/disassemblies, `recording-normalize-division-audit.json` and
+`recording-normalize-candidate.patch`. Reference captures:
+`logs/stereo-0-ladder-20260928-{095704,095929}.{log,json}`.
+Earlier deadline breaches and the console-input finding, full capacity/soak,
+runtime-memory, physical/listening and active-import gates remain open.

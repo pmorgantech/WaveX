@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Recorded and rejected foreground recording-meter normalization: wide-sum and
+  partial-block tests pass, and callback divisions move, but the larger snapshot
+  regresses whole-workload means 0.48–0.49%. Original meter storage remains.
+
 - Recorded and rejected firmware-target LTO: three builds and linked startup/
   HAL audits pass, but hot functions return to QSPI, callback means regress
   6.44%, and peaks reach 145.75–148.32% of the deadline. Non-LTO remains active.
