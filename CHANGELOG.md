@@ -1407,6 +1407,11 @@ versioning and release process.
 
 ### Fixed
 
+- Fixed arp notes skipped when their musical tick falls just before a block
+  boundary but rounds to the block's first audio frame. Free-run and sequencer
+  admission now compare rounded frames; host regression and matched board timing
+  pass. Mean callback cost rises 0.19–0.22%; physical clock/onset checks stay open.
+
 - Sample/Instrument Browser coalesces progress by active request and retains
   completion/failure independently of audition and inspection traffic. Progress
   bursts no longer overflow the UI reply queues and discard load-to-Track

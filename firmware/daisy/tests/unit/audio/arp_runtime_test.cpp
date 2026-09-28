@@ -98,3 +98,41 @@ TEST_F(ArpRuntimeTest, IdleAdmissionIncludesLatchedNotesBetweenTriggers) {
     EXPECT_FALSE(runtime.HasNotes());
 }
 }  // namespace
+
+TEST_F(ArpRuntimeTest, RoundedOnsetAtBlockStartIsNotSkipped) {
+    for (bool playing: {false, true}) {
+        Sequencer::SequencerScheduler scheduler;
+        scheduler.Init(48000, 48);
+        scheduler.SetTempo(120.001f);
+        scheduler.SetPattern(&pattern);
+        if (playing)
+            scheduler.Start();
+        ArpRuntime arp;
+        arp.Sync(map.get(), voices, Record);
+        LiveNoteEvent press{{1, 0, 60}, 1, 1, 100};
+        arp.Input(press);
+        // Tick 24 lies just before frame 6000, which rounds to the first
+        // frame of block 125. Its raw tick being behind is not a missed note.
+        for (uint64_t block = 0; block <= 125; ++block) {
+            Sequencer::TriggerEvent output[16], unused[64];
+            const auto origin = scheduler.CurrentFrame();
+            const auto n = arp.Events(scheduler,
+                                      origin,
+                                      scheduler.PositionTicks(),
+                                      48,
+                                      playing,
+                                      scheduler.RunEpoch(),
+                                      output,
+                                      voices,
+                                      Record);
+            const bool expected = block == 0 || block == 125;
+            ASSERT_EQ(n, expected ? 1u : 0u) << "playing " << playing << ", block " << block;
+            if (expected) {
+                EXPECT_EQ(output[0].frame, origin);
+                EXPECT_DOUBLE_EQ(output[0].tick, block ? 24.0 : 0.0);
+            }
+            if (playing)
+                scheduler.Process(unused, 64);
+        }
+    }
+}

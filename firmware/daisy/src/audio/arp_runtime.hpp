@@ -56,16 +56,18 @@ class ArpRuntime {
     // Called once per audio block after transport commands have been consumed.
     // Free-run derives phase from an integer frame clock, reanchored on tempo
     // changes. Running transport uses its own frame conversion without drift.
+    // Keep this template inside the concrete ITCM sequencer driver; GCC can
+    // otherwise outline it into QSPI after a small change to the scheduling code.
     template <typename Scheduler, typename Record>
-    size_t Events(const Scheduler& scheduler,
-                  uint64_t block_frame,
-                  double start_tick,
-                  uint16_t frames,
-                  bool playing,
-                  uint32_t epoch,
-                  Sequencer::TriggerEvent* out,
-                  VoiceManager& voices,
-                  Record record) {
+    [[gnu::always_inline]] size_t Events(const Scheduler& scheduler,
+                                         uint64_t block_frame,
+                                         double start_tick,
+                                         uint16_t frames,
+                                         bool playing,
+                                         uint32_t epoch,
+                                         Sequencer::TriggerEvent* out,
+                                         VoiceManager& voices,
+                                         Record record) {
         const double fpt = 48000.0 * 60.0 / (scheduler.Tempo() * 96.0);
         if (playing != playing_ || epoch != epoch_) {
             for (uint8_t t = 0; t < kNumTracks; ++t) {
@@ -101,13 +103,19 @@ class ArpRuntime {
                 state.next = std::ceil((start_ - 1e-9) / division) * division;
                 state.scheduled = true;
             }
-            if (state.next < start_ - 1e-6)
-                state.next = std::ceil(start_ / division) * division;
-            const auto frame =
+            auto frame =
                 playing ? scheduler.FrameAtTick(state.next)
                         : free_anchor_ +
                               static_cast<uint64_t>(std::llround((state.next - free_tick_) * fpt));
             const auto origin = playing ? block_frame : free_frames_;
+            // Admission uses rounded frames. A tick just behind start_ can
+            // still round to this block's first frame and must not be skipped.
+            if (frame < origin) {
+                state.next = std::ceil(start_ / division) * division;
+                frame = playing ? scheduler.FrameAtTick(state.next)
+                                : free_anchor_ + static_cast<uint64_t>(
+                                                     std::llround((state.next - free_tick_) * fpt));
+            }
             if (frame >= origin && frame - origin < frames && state.next < end + 1e-8) {
                 const auto note = state.arp.Next();
                 auto& event = out[n++];

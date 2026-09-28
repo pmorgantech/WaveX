@@ -2155,6 +2155,15 @@ USB-drop/ISR-log counters are zero. See
 Retain the preparation; near-full budget, dispatch/output conversion, full-load
 soak, runtime memory, HV-032 physical controls/listening and active import remain open.
 
+**2026-09-28 arp rounded-boundary fix — still partial:** all three builds
+and four focused arp tests pass, including a reproduced missing onset at frame
+6,000 with 48 kHz / 120.001 BPM. Two combined functional screens pass with mean
+cost **0.19–0.22% higher**, peaks **97.9788% / 98.5904%**, and zero sampled stream
+underruns/console drops or final USB-drop/ISR-log counters. See
+[identities, inlining guard and evidence](callback-performance-log.md#2026-09-28--arp-rounded-block-boundary-admission).
+Retain the correctness fix; this 120 BPM screen does not validate physical
+fractional-tempo onset timing. HV-031, capacity/soak and active import stay open.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).
@@ -3334,6 +3343,16 @@ DAW clock source; enable the Instrument Arp panel.
   state, change every setting and disable it again while holding a chord.
   Verify audible generated timing follows the published settings, including
   rapid edits; capture before/after callback DWT peaks on the matched workload.
+
+- [ ] **Rounded block-boundary onsets:** with the 2026-09-28 fix, use a short
+  transient Instrument and record audio onset timestamps for free-run and running
+  arps. Exercise fractional tempos near 120 BPM and small external MIDI-clock
+  corrections, including stopped/running transitions. Compare onset count and
+  spacing against the generated grid. **Pass:** no skipped/doubled note where an
+  onset rounds to a block boundary; no new gate or restart discontinuity.
+  Host reproduction and matched workload identities are in the
+  [callback log](callback-performance-log.md#2026-09-28--arp-rounded-block-boundary-admission);
+  physical MIDI/audio capture remains unrun.
 
 - [ ] Hear every mode, octave range, division, gate, velocity and latch behavior;
   repeated pitches and stale releases must preserve the current chord/group.

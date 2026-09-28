@@ -2968,3 +2968,64 @@ and HV-042 active import remain open; historical deadline breaches are retained.
 Evidence: `logs/stereo-0-ladder-20260928-{053532,053757}.{log,json}`,
 `logs/global-lfo-prep-state.json`, the variant build/symbol files, focused host
 logs and `logs/global-lfo-prep-normal-disassembly.txt`.
+
+## 2026-09-28 — Arp rounded block-boundary admission
+
+Source `14511e7` plus this fix. The next arp onset is a musical tick, while
+admission uses its rounded audio frame in a half-open block. The old catch-up
+check compared the unrounded tick with the block's start tick first. At 48 kHz
+and 120.001 BPM, tick 24 lies just before frame 6,000 and rounds to that first
+frame of block 125; the old check silently skipped it. This was exposed while
+preparing the separate shared-rate experiment, and reproduced with the accepted
+48 kHz implementation before changing it (`logs/arp-rounding-repro.log`).
+
+Catch-up now compares the rounded onset frame with the block origin. A genuinely
+elapsed onset still advances to the next grid point; a note rounded to this
+block's first frame is admitted once. Musical tick identity, half-open frame
+bounds, group gates, note ordering and free/transport ownership remain unchanged.
+Four focused arp tests pass, including the new boundary regression in both free
+and running modes and the existing ten-minute exact-grid checks.
+
+ELF inspection caught GCC outlining the enlarged Events template into QSPI
+(1,236 bytes) and shrinking the ITCM sequencer driver. An explicit always-inline
+guard keeps that method in the existing concrete ITCM driver; no mangled-name
+linker rule or startup code relocation is introduced. The outlined image was not
+flashed. Its symbols are retained in `logs/arp-rounding-outlined-normal-symbols.txt`.
+
+All three final builds pass. Normal/detail-OFF/detail-ON ITCM is 54,896 /
+55,016 / 55,168 bytes. Arp Events has no out-of-line symbol in any variant.
+Normal and detail-OFF grow 136 bytes relative to the LFO reference; the detailed
+variant shrinks 488 because GCC separately outlines the existing MIDI-clock
+command handler into QSPI (628 bytes). No detailed timing comparison is claimed.
+AXI remains 510,208 / 511,272 / 515,400; static DTCM remains 62,208.
+Normal QSPI load usage is 385,320 bytes. Placement deltas are recorded in
+`logs/arp-rounding-placement-check.json`.
+
+Image SHA256 identities (frontend unchanged):
+
+- Detail OFF: `dc898a582aee4300d91ba7ad7103f9e9db25714fd1efcf36a64c38741b7dace3`.
+- Detail ON: `fc4dce57c967577421f5f3a302ff3e20f9918ba2606ee1b1585451b6d9a7d9b9`.
+- Normal: `07facdbbe9434f835599d5ad05761391886be07673e15af2f3f7bbf636cc1fad`.
+
+Matched detail-OFF combined workload (120 BPM), active USB import excluded:
+
+| Image / run | Duration | Windows / blocks | Mean callback cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| LFO reference, first | 90.314 s | 18 / 90,023 | 290,106.54 | 478,553 | 996.985 | 99.6985% |
+| LFO reference, repeat | 90.093 s | 18 / 90,026 | 290,022.15 | 477,798 | 995.413 | 99.5413% |
+| Arp boundary fix, first | 90.200 s | 18 / 90,018 | 290,651.02 | 470,298 | 979.788 | 97.9788% |
+| Arp boundary fix, repeat | 90.378 s | 18 / 90,026 | 290,662.71 | 473,234 | 985.904 | 98.5904% |
+
+**Retain the correctness fix, with no speed-gain claim.** Mean callback cost
+rises 0.188% / 0.221% (1.13 / 1.33 µs). Peaks are lower in these two screens,
+but that does not establish repeatable worst-case margin. The frame-boundary
+regression is host-reproduced and fixed; the 120 BPM board workload checks
+functional compatibility and callback cost, not physical onset timing at the
+fractional tempo. Whole-image layout effects are included in the comparison.
+
+Both functional runs pass with 135 MIDI bursts and one Pattern file cycle each.
+Sampled stream underruns/console drops and final USB-drop/ISR-log counters are
+zero. Evidence: `logs/stereo-0-ladder-20260928-{054742,055007}.{log,json}`,
+`logs/arp-rounding-state.json`, build/symbol/ELF files and focused host logs.
+HV-031 retains physical clock/onset verification; capacity/soak, runtime memory
+and HV-042 active import remain open. Earlier deadline breaches are preserved.
