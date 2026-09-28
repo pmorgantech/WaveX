@@ -2193,6 +2193,15 @@ The smaller callback stack is a separate memory region and cannot compensate
 for AXI exhaustion. Full runtime memory/soak, physical acceptance and active
 USB import remain open; include these tighter margins in 019b checks.
 
+**2026-09-28 inline timestamp trials — rejected, gate still partial:** plain
+and compiler-barrier inline reads build in all three configurations and pass
+four combined functional screens. Means regress **0.20–0.22%** / **0.13–0.14%**;
+plain-inline peaks are **100.6290% / 97.6004%**, barrier peaks **98.7029% /
+99.1333%**. Sampled stream underruns/console drops and final USB-drop/ISR-log
+counters are zero. See [compiler-boundary limitations, hashes and evidence](callback-performance-log.md#2026-09-28--inline-dwt-timestamp-experiments).
+The original out-of-line timestamp is restored. The over-budget peak, full
+capacity/soak/runtime memory and active-import gate remain open.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).

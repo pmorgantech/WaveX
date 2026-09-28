@@ -13,6 +13,11 @@ versioning and release process.
 
 ### Added
 
+- Recorded and rejected two inline-DWT timestamp variants: plain and
+  compiler-barrier reads show small mean regressions in matched screens. The
+  existing timer implementation remains; a 100.6290% peak preserves the open
+  capacity gate.
+
 - Recorded and rejected the Pattern-exchange idle fast-path experiment: matched
   callback means regress 0.49–0.53% despite avoiding its idle QSPI call. The
   original ownership state machine and open capacity gates are preserved.

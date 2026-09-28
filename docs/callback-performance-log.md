@@ -3202,3 +3202,74 @@ symbol/disassembly files and the four focused test logs. The intermediate
 candidate and were never flashed. Only `event-reuse-accepted` is measured here.
 HV-019 capacity/soak and runtime memory must cover the tighter AXI margin;
 HV-031/HV-032 physical checks and HV-042 concurrent USB import remain open.
+
+## 2026-09-28 — Inline DWT timestamp experiments
+
+The first candidate moves the existing conditional volatile DWT->CYCCNT read from
+profiler.cpp into an always-inline header function. Register, fallback value,
+call sites and unsigned-delta wrap behavior are unchanged. InitHardware remains
+unconditionally called by AudioEngine::Init before audio starts, including
+normal profiling-OFF builds. The first variant adds no barriers; neither variant changes timer resets or
+CPU-load metering. This removes timestamp-call overhead, so changes to reported
+intervals include instrumentation cost and whole-image layout; detailed ON
+numbers must not be directly compared with earlier detailed-ON overhead.
+
+All three variants build. Linked symbols contain no GetCycles function and the
+normal callback contains direct register loads. Static RAM is unchanged. No new
+behavioral host test is warranted for moving the identical register read; ELF
+placement and matched on-board DWT screens are the relevant checks.
+
+Source `30cde5c` plus the isolated timestamp patch. The plain inline variant
+uses normal/detail-OFF/detail-ON ITCM 54,800 / 54,920 / 55,448 bytes and normal
+QSPI load 389,088 bytes. Hashes:
+
+- Detail OFF: `139955ba78df4864bfcf0e5105ec872c24daff8b384d1504d4f6da3d65796d4f`.
+- Detail ON: `bd5820a3a293a1e540f049a75920c0484116b8683e2068c2ad42380d4a8a36c2`.
+- Normal: `88495d93c7d9172a670c63ee3410c76f968beabd19a95c7060e871e1a029b9b8`.
+
+A follow-up adds the vendored CMSIS `__COMPILER_BARRIER()` before and after
+the volatile read. Removing an external call also removes its compiler memory
+boundary; a volatile register access alone does not order unrelated nonvolatile
+memory accesses. The macro expands to empty volatile assembly with a memory
+clobber. It prevents compiler movement of memory accesses without adding a
+CPU DMB/DSB or guaranteeing completion of outstanding bus operations. It also
+is not a universal fence for pure register arithmetic. See
+[CMSIS compiler control](https://arm-software.github.io/CMSIS_6/main/Core/group__compiler__conntrol__gr.html)
+and [GCC memory clobbers](https://gcc.gnu.org/onlinedocs/gcc/Extended-Asm.html).
+The generated images differ, so this variant gets separate board measurements.
+
+Barrier variant normal/detail-OFF/detail-ON ITCM is 54,800 / 54,928 / 55,016;
+normal QSPI load is 388,992 bytes. Both variants leave AXI at 515,008 / 516,104 /
+520,520 and DTCM at 62,208 bytes. Neither emits a GetCycles symbol. Hashes:
+
+- Detail OFF: `dc241e69f437c7d3abefe89d5899d15b8d38448bf24689ec53d8c0f54bcfab0f`.
+- Detail ON: `4293541d0803dccdb2e2c9f8855ed15f8f8e837465c69ec1dfc69d746e84a218`.
+- Normal: `574ac2b9acbbf3e6655e105d0d372a3d95281e81c0f0c383dcb5bb09b6730772`.
+
+Matched detail-OFF combined workload, active USB import excluded:
+
+| Image / run | Duration | Windows / blocks | Mean callback cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Event-storage reference, first | 90.078 s | 18 / 90,032 | 287,235.25 | 474,473 | 988.485 | 98.8485% |
+| Event-storage reference, repeat | 90.081 s | 18 / 90,024 | 287,233.03 | 471,092 | 981.442 | 98.1442% |
+| Plain inline, first | 90.157 s | 18 / 90,278 | 287,864.74 | 483,019 | 1,006.290 | 100.6290% |
+| Plain inline, repeat | 90.334 s | 18 / 90,027 | 287,815.29 | 468,482 | 976.004 | 97.6004% |
+| Compiler barriers, first | 90.423 s | 18 / 90,024 | 287,634.56 | 473,774 | 987.029 | 98.7029% |
+| Compiler barriers, repeat | 90.199 s | 18 / 90,027 | 287,610.73 | 475,840 | 991.333 | 99.1333% |
+
+**Reject both variants and restore the out-of-line timestamp implementation.**
+Mean cost rises 0.219% / 0.203% (1.31 / 1.21 µs) for plain inlining and
+0.139% / 0.131% (0.83 / 0.79 µs) with compiler barriers. Neither demonstrates a
+useful whole-image speed gain; the plain variant also weakens the compiler
+memory boundary. These screens include instrumentation/layout effects and do
+not isolate call latency. The 100.6290% plain-inline peak exceeds 1 ms; all
+near-deadline values and earlier overload findings remain relevant.
+
+All four functional screens pass, each with 135 MIDI bursts and one Pattern
+file cycle, zero sampled stream underruns/console drops and final zero USB-drop/
+ISR-log counters. Evidence: `logs/stereo-0-ladder-20260928-{062724,062948,063401,063626}.{log,json}`,
+`logs/inline-dwt-state.json`, `logs/inline-dwt-barrier-state.json`, both candidate
+patches and all build/symbol/disassembly files. No production source change is
+retained. Capacity/soak/runtime memory, physical acceptance and HV-042 active
+import remain open. The independent command-queue candidates were not part of
+these measured images.
