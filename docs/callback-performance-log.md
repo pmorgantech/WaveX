@@ -3081,3 +3081,53 @@ logs. Evidence: `logs/stereo-0-ladder-20260928-{055745,060009}.{log,json}`,
 arp/scheduler logs. HV-031 physical MIDI/onset checks, full capacity/soak,
 runtime memory and HV-042 active import remain open. Preserve historical
 breaches and this new over-budget peak.
+
+## 2026-09-28 — Idle Pattern-exchange fast path
+
+Pattern exchange remains a single acquire/release ownership protocol. The
+callback now observes the state once in a small inline wrapper and returns
+false immediately for Idle. Every other state passes that exact observed enum
+into the unchanged out-of-line state machine. No second load, new ownership
+state or request coalescing is introduced. Capture row/revision/timeout rules,
+install/discard behavior, launch/Song transitions and terminal states retain
+the same return values and side effects.
+
+Sixteen existing Pattern-exchange and Song tests pass. They cover ownership
+return, capture retries/timeout, trigger-block deferral, stopped capture,
+install/pause, queued launch/cancel, scoped edits and Song transitions.
+
+Source `fa9960e` plus the trial. All three configurations build. ELF inspection
+shows the idle load/acquire barrier/zero branch in the ITCM sequencer driver,
+with the 2,110-byte ProcessState body in QSPI. Normal/detail-OFF/detail-ON ITCM
+is 54,896 / 55,016 / 55,160 bytes (+8 each). AXI remains 510,208 / 511,272 /
+515,400 and static DTCM remains 62,208. Normal QSPI load is 385,296 bytes (+40).
+
+Image SHA256 identities (frontend unchanged):
+
+- Detail OFF: `0beb8ba3cb1bfcfe5b300edcf478539cc0aaf953c97c06158ecd818f90645bc2`.
+- Detail ON: `81532214d95539e42c02529f19ccb027e8e8b08a10843b2debe849d031d45cf5`.
+- Normal: `3ad5aa0a57d093e29248a88f4c41f2a332c26a56512dcc6ccaa5a793dc29c647`.
+
+Matched detail-OFF combined workload, active USB import excluded:
+
+| Image / run | Duration | Windows / blocks | Mean callback cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Shared-rate reference, first | 90.282 s | 18 / 90,023 | 290,669.62 | 464,959 | 968.665 | 96.8665% |
+| Shared-rate reference, repeat | 90.417 s | 18 / 90,025 | 290,628.18 | 481,015 | 1,002.115 | 100.2115% |
+| Pattern idle, first | 90.072 s | 19 / 95,057 | 292,099.21 | 475,022 | 989.629 | 98.9629% |
+| Pattern idle, repeat | 90.440 s | 19 / 95,035 | 292,160.33 | 478,460 | 996.792 | 99.6792% |
+
+**Reject and restore the original implementation.** Mean callback cost rises
+0.492% / 0.527% (2.98 / 3.19 µs). Avoiding the idle QSPI call does not produce
+a whole-image gain in these matched screens; code layout and cache effects
+are included, so this does not isolate the cost of the removed call itself.
+Five-second profiling windows straddle the timed interval; actual sampled
+block counts are shown. Near-deadline peaks do not establish capacity.
+
+Both functional screens pass with 135 MIDI bursts and one Pattern file cycle
+each. Sampled stream underruns/console drops and final USB-drop/ISR-log counters
+are zero. Evidence: `logs/stereo-0-ladder-20260928-{061121,061346}.{log,json}`,
+`logs/pattern-idle-state.json`, the candidate patch and build/symbol/disassembly
+files under `logs/pattern-idle-*`. No production change is retained. HV-019
+capacity/soak/runtime memory, HV-031/HV-032 physical controls/listening and
+HV-042 active import remain open, with all earlier deadline breaches preserved.

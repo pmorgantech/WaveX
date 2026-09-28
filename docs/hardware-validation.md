@@ -2174,6 +2174,14 @@ final USB-drop/ISR-log counters are zero. See
 Retain the single timebase and remove the duplicate sample-rate assumption;
 no speed, capacity or physical MIDI/onset acceptance is claimed.
 
+**2026-09-28 Pattern idle experiment — rejected, gate still partial:** all
+three builds and 16 focused Pattern/Song tests pass. Two combined functional
+screens pass, but mean cost rises **0.49–0.53%**, with peaks **98.9629% /
+99.6792%**. Sampled stream underruns/console drops and final USB-drop/ISR-log
+counters are zero. See [identities and evidence](callback-performance-log.md#2026-09-28--idle-pattern-exchange-fast-path).
+The original implementation is restored; no capacity, soak or physical
+acceptance is implied. Active USB import remains untested in these screens.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).

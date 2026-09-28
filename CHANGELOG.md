@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Recorded and rejected the Pattern-exchange idle fast-path experiment: matched
+  callback means regress 0.49–0.53% despite avoiding its idle QSPI call. The
+  original ownership state machine and open capacity gates are preserved.
+
 - Added region-fade controls and device readback checks to the combined callback
   benchmark. Recorded two rejected fade-cache variants: local copies improve
   fade-enabled means but regress the common crossfade workload and consume extra

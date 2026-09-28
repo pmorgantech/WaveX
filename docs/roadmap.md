@@ -354,7 +354,7 @@ host tests or a short callback screen as the full Phase 2.5 gate.
      event offsets. Absolute gate-frame caching must respond to tempo changes.
      Resolve immutable mod-slot views once per active Track where ownership
      allows; retain per-slice source advancement and destination evaluation.
-  3. Measure inline idle paths for Pattern exchange, disabled LFO/CV work,
+  3. Measure inline idle paths for disabled LFO/CV work,
      DWT reads and removal of redundant CPU metering. Move telemetry roots and
      recording normalization to foreground snapshots with explicit field meaning
      and overflow bounds. Batch recorder copies; evaluate DTCM mixer/master
