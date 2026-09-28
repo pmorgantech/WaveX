@@ -307,11 +307,10 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   Record and Play on device (HV-018e). Remeasure Locks mode against the historical
   243.52 ms baseline; the host invalidation regression does not establish device
   latency. Retain encoder/touch bursts, loaded rendering and physical acceptance.
-- **Compiler/placement experiments:** make the render-slice helper concrete
-  and ITCM-placed, one measured change at a time. Prefer named WaveX functions to
-  mangled-name linker rules. Check cold `TriggerGroup`/`ApplyTransport` callers
-  before reclaiming their ITCM space. Then measure vendor SAI dispatch and math
-  code/table placement separately. Keep startup-used `memcpy`/`memset` out of
+- **Compiler/placement experiments:** measure vendor SAI dispatch and math
+  code/table placement separately. Prefer named WaveX functions to mangled-name
+  linker rules. Check cold `TriggerGroup`/`ApplyTransport` callers before
+  reclaiming their ITCM space. Keep startup-used `memcpy`/`memset` out of
   ITCM and audit all first uses before relocating library code. Inspect the linked
   ELF, preserve startup ordering and verify the 64 KiB ITCM limit in normal and
   diagnostic configurations; annotations alone do not establish placement.

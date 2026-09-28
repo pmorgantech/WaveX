@@ -2073,6 +2073,13 @@ placement costs another 9,720 bytes and is not adopted. See the
 [trial record](callback-performance-log.md#2026-09-27--forced-trigger-batch-inlining-rejected).
 Full capacity, runtime memory, listening and active-import gates remain open.
 
+**2026-09-27 named render-slice follow-up — still partial:** verified ITCM
+placement lowers matched mean callback cost about 0.21–0.25%, while peaks
+**102.4998% / 98.4840%** retain a deadline breach. Scratch accumulation is
+unchanged; see [trial evidence](callback-performance-log.md#2026-09-27--named-render-slice-placement).
+Full capacity/soak, runtime memory, physical listening and active-import gates
+remain open.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).

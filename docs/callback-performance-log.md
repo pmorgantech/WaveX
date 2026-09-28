@@ -2366,3 +2366,49 @@ are zero. Evidence: `logs/stereo-0-ladder-20260928-{032559,032824}.{log,json}`,
 `logs/inline-batch-state.json`, `logs/inline-batch-candidate.patch` and
 `logs/inline-batch-*-symbols.txt`. Full capacity/soak, runtime memory,
 physical listening and active USB import remain open.
+
+## 2026-09-27 — Named render-slice placement
+
+Source `4e68a0c` plus this trial. The former capture lambda is a named ITCM
+function with a synchronous borrowed context. Global modulation sources remain
+referenced so command/LFO updates are visible at each chronological slice.
+Gates, modulation, voice rendering and accumulation retain their order. The
+384-byte AXI scratch and add-back pass are deliberately unchanged for this
+placement comparison; direct accumulation is the following separate trial.
+
+All three firmware variants build; **214 focused host tests pass**. Profile
+ELF places `RenderSequenceSlice` at `0x5398`, 684 bytes, with no QSPI render
+lambda. Normal ITCM is **50,192 / 65,536** (+616), QSPI 384,808 bytes;
+AXI 510,592, static DTCM 62,208 / 65,536, DMA/CPU D2 22,268 / 143,648.
+Detail OFF uses 50,328 ITCM / 511,656 AXI; detail ON 51,112 / 515,400.
+Runtime memory margins remain open.
+
+Image SHA256 identities (frontend unchanged):
+
+- Detail OFF: `8a090d4eaffd7e3ed707353e23ca306344f25fff4fe588a0b92f18ae6b55cb5a`.
+- Normal: `8f99e74e4642890c2d6123dfc028c70797a2cf50cc3e394d756063206e9eae2c`.
+- Detail ON, build only: `60f37e0b76470ad8b8f87d47402c8b147ccae4327cfbcb46b42c82781a32c280`.
+
+Same combined detail-OFF workload as the concrete-drain reference; active USB
+import excluded.
+
+| Image / run | Duration | Windows / blocks | Weighted mean cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Concrete drain, first | 90.088 s | 18 / 90,040 | 300,110.17 | 461,961 | 962.419 | 96.2419% |
+| Concrete drain, repeat | 90.336 s | 18 / 90,029 | 300,185.85 | 494,937 | 1,031.119 | 103.1119% |
+| Named render, first | 90.192 s | 18 / 90,025 | 299,469.06 | 491,999 | 1,024.998 | 102.4998% |
+| Named render, repeat | 90.573 s | 18 / 90,038 | 299,426.54 | 472,723 | 984.840 | 98.4840% |
+
+Retain the named helper: verified placement with a small **0.21–0.25% lower
+mean** in both matched runs (about 1.34–1.58 µs per callback). This is a small
+whole-image difference, not an isolated function-cost measurement. Peak ranges
+overlap and one run still exceeds 1 ms; no reliable worst-case gain or capacity
+pass is established. Direct accumulation remains a separate next experiment.
+
+Both functional runs pass with 135 MIDI bursts and one Pattern file cycle each;
+sampled stream underruns/console drops and final USB-drop/ISR-log counters are
+zero. Evidence: `logs/stereo-0-ladder-20260928-{033411,033636}.{log,json}`,
+`logs/render-helper-state.json` and `logs/render-helper-*-symbols.txt`.
+Full HV-019 capacity/soak, runtime memory, physical listening and HV-042 active
+USB import remain open; earlier 85.3713%, 86.5040%, 121.8796% and later
+breaches remain valid.

@@ -927,6 +927,10 @@ versioning and release process.
 
 ### Changed
 
+- Daisy render slices now use a named ITCM helper with explicit borrowed inputs.
+  Matched short runs lower mean callback cost about 0.21–0.25%; peaks still
+  include a deadline breach. Scratch accumulation is unchanged for this trial.
+
 - Evaluated and rejected forced trigger-batch inlining: verified ITCM placement
   costs another 9,720 bytes and increases matched mean callback cost about
   0.51%, with overlapping peaks and a deadline breach. Production retains the

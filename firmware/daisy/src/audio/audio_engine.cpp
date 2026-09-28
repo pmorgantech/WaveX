@@ -389,6 +389,43 @@ static bool drain_note_queue() {
     return triggered;
 }
 
+// Borrowed for one synchronous drain; global sources are filled after commands.
+// Rendering remains chronological so later steals cannot erase earlier frames.
+struct RenderSliceContext {
+    AudioHandle::OutputBuffer out;
+    size_t size;
+    bool metering;
+    const ModSlotResolver& resolver;
+    const ModSources& global_sources;
+    const MidiModulationSnapshot& midi_sources;
+};
+
+static WAVEX_ITCM_CODE_NAMED("sequencer.RenderSlice") void RenderSequenceSlice(
+    const RenderSliceContext& context, uint16_t offset, uint16_t frames, uint64_t start) {
+    s_arps.Get().Gates(offset, frames, s_voice_manager, RecordArp);
+    s_voice_manager.PrepareSequenceGates(
+        start, frames, [&](double tick) { return s_seq_transport.scheduler().FrameAtTick(tick); });
+    {
+        PROFILE_SCOPE(voice_modulation);
+        CALLBACK_DETAIL_SCOPE(Modulation);
+        s_voice_manager.TickModulation(
+            context.resolver, context.global_sources, frames, &context.midi_sources);
+    }
+    if (!s_voice_manager.ActiveVoiceCount() || context.size > Timebase::kBlockSize)
+        return;
+    static float vm_l[Timebase::kBlockSize], vm_r[Timebase::kBlockSize];
+    {
+        PROFILE_SCOPE(voice_render);
+        CALLBACK_DETAIL_SCOPE(Render);
+        s_voice_manager.Render(
+            vm_l, vm_r, frames, context.metering ? s_mix_meter_window.Peaks() : nullptr);
+    }
+    for (size_t i = 0; i < frames; ++i) {
+        context.out[0][offset + i] += vm_l[i];
+        context.out[1][offset + i] += vm_r[i];
+    }
+}
+
 // Callback-only. drain_note_queue has already acquired the latest voice map.
 // The main loop publishes that map before enqueuing PLAY, so step 0 sees the
 // complete matching binding.
@@ -403,32 +440,8 @@ static WAVEX_ITCM_CODE_NAMED("sequencer") bool drain_sequencer(AudioHandle::Outp
     const auto& midi_sources = s_midi_modulation.Acquire();
     ModSources global_sources;
     const ModSlotResolver resolver{nullptr, &ResolveModSlots};
-    // Render chronologically up to each trigger frame before admitting its
-    // groups. A later steal must never erase the earlier part of this block.
-    const auto render = [&](uint16_t offset, uint16_t frames, uint64_t start) {
-        s_arps.Get().Gates(offset, frames, s_voice_manager, RecordArp);
-        s_voice_manager.PrepareSequenceGates(start, frames, [&](double tick) {
-            return s_seq_transport.scheduler().FrameAtTick(tick);
-        });
-        {
-            PROFILE_SCOPE(voice_modulation);
-            CALLBACK_DETAIL_SCOPE(Modulation);
-            s_voice_manager.TickModulation(resolver, global_sources, frames, &midi_sources);
-        }
-        if (!s_voice_manager.ActiveVoiceCount() || size > Timebase::kBlockSize)
-            return;
-        static float vm_l[Timebase::kBlockSize], vm_r[Timebase::kBlockSize];
-        {
-            PROFILE_SCOPE(voice_render);
-            CALLBACK_DETAIL_SCOPE(Render);
-            s_voice_manager.Render(
-                vm_l, vm_r, frames, metering ? s_mix_meter_window.Peaks() : nullptr);
-        }
-        for (size_t i = 0; i < frames; ++i) {
-            out[0][offset + i] += vm_l[i];
-            out[1][offset + i] += vm_r[i];
-        }
-    };
+    const RenderSliceContext render_context{
+        out, size, metering, resolver, global_sources, midi_sources};
     SeqPatternRequestMessage read_request;
     bool read_requested = false, scoped_read = false, notes_requested = false;
     SeqPatternRequestMessage notes_request;
@@ -559,7 +572,7 @@ static WAVEX_ITCM_CODE_NAMED("sequencer") bool drain_sequencer(AudioHandle::Outp
     s_seq_capture_epoch.store(s_seq_transport.PatternEpoch(), std::memory_order_release);
     bool any_trigger = false;
     if (!s_seq_voices) {
-        render(0, block_size, block_start_frame);
+        RenderSequenceSlice(render_context, 0, block_size, block_start_frame);
         return false;
     }
     const auto& voice_map = s_seq_voices->mailbox.ConsumerValue();
@@ -574,7 +587,8 @@ static WAVEX_ITCM_CODE_NAMED("sequencer") bool drain_sequencer(AudioHandle::Outp
         if (frame >= block_start_frame && frame - block_start_frame < block_size) {
             const auto offset = static_cast<uint16_t>(frame - block_start_frame);
             if (offset > rendered)
-                render(rendered, offset - rendered, block_start_frame + rendered);
+                RenderSequenceSlice(
+                    render_context, rendered, offset - rendered, block_start_frame + rendered);
             rendered = offset;
             for (size_t i = begin; i < end; ++i)
                 if (events[i].lane != 0xff)
@@ -615,7 +629,8 @@ static WAVEX_ITCM_CODE_NAMED("sequencer") bool drain_sequencer(AudioHandle::Outp
         begin = end;
     }
     if (rendered < block_size)
-        render(rendered, block_size - rendered, block_start_frame + rendered);
+        RenderSequenceSlice(
+            render_context, rendered, block_size - rendered, block_start_frame + rendered);
     return any_trigger;
 }
 
