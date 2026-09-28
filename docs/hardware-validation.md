@@ -2211,6 +2211,15 @@ USB-drop/ISR-log counters are zero. See [durations, image identities and evidenc
 Restore the original queue path. No capacity, soak, physical or active-import
 acceptance is claimed; the new deadline breach remains recorded.
 
+**2026-09-28 sine-code placement — rejected, gate still partial:** all three
+builds and 32 LFO tests pass; the linked kernel moves to ITCM with the table
+unchanged in QSPI. Two combined screens show no useful mean gain (**+0.10–0.11%**
+against the paired reference), with peaks **97.6158% / 99.9860%**. Sampled stream
+underruns/console drops and final USB-drop/ISR-log counters are zero. See
+[startup audit, table identity, image hashes and evidence](callback-performance-log.md#2026-09-28--cmsis-sine-code-placement).
+The kernel remains in QSPI. No capacity, soak, listening or active-import
+acceptance is claimed; sine-table placement remains independently unmeasured.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).

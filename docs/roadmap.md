@@ -307,8 +307,8 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   Record and Play on device (HV-018e). Remeasure Locks mode against the historical
   243.52 ms baseline; the host invalidation regression does not establish device
   latency. Retain encoder/touch bursts, loaded rendering and physical acceptance.
-- **Compiler/placement experiments:** measure remaining math code/table
-  placement separately for the remaining sine/filter helpers. Prefer named WaveX
+- **Compiler/placement experiments:** measure remaining sine-table and
+  filter-helper code/table placement separately. Prefer named WaveX
   functions to mangled-name linker rules. Check cold `TriggerGroup`/`ApplyTransport` callers before
   reclaiming their ITCM space. Keep startup-used `memcpy`/`memset` out of
   ITCM and audit all first uses before relocating library code. Inspect the linked
@@ -317,7 +317,7 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   The independent `69aa1f6` candidate remains unmerged and unmeasured here.
   Keep `-O2` as the accepted reference; global `-O3` was rejected. Measure LTO
   separately, including weak HAL symbols and placement. Benchmark remaining
-  QSPI math helpers (`powf`, `tanf`, `arm_sin_f32`) before selective relocation.
+  QSPI math helpers (`powf`, `tanf`) before selective relocation.
   A persistent bootloader-SRAM alternative requires an image below 480 KiB,
   D1/D2/D3 headroom, matched streaming/voice soak and flash/boot/DWT evidence.
 - **Exponential preparation:** measure the remaining moving-exponent cost before

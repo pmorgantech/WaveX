@@ -3332,3 +3332,65 @@ candidate patch, queue test log and all build/ELF artifacts. Only
 `command-idle-accepted` was flashed; earlier command variants included rejected
 timestamp code and were build-only. No production change is retained. Capacity/
 soak/runtime memory, physical listening and active USB import remain open.
+
+## 2026-09-28 — CMSIS sine code placement
+
+The WaveX-owned linker include claims only .text.arm_sin_f32 before generic
+QSPI text. The 136-byte vendored CMSIS kernel moves into ITCM; its 2,052-byte
+sinTable_f32 remains in QSPI for a separate experiment. No DSP implementation,
+coefficients, phase, waveforms or numeric behavior changes. Both normal-image
+table payloads match SHA256 0e805578a690fbf1eb1eca2bf611e78f6ffedf3cd3a876e76ebb119c56416850.
+
+Startup audit: linked call sites are ApplyLiveParams, StartVoice, GlobalLfo::Tick,
+VoiceLfo::Advance/Recompute and AudioEngine::Init. libDaisy/src has no sine use.
+LFO types have no constructor calling the kernel. main copies ITCM at line810
+before InitDSP at898 enters AudioEngine::Init (including global LFO Init/Reset).
+The relocated kernel is therefore ready before its first use. Source and the
+linked ELF, not an annotation alone, establish these facts.
+
+All three builds place arm_sin_f32 in ITCM and sinTable_f32 in QSPI. Normal/
+detail-OFF/detail-ON ITCM grows128bytes (136kernel minus an8byte ITCM veneer);
+QSPI callers acquire a reverse veneer. Static RAM is unchanged. The kernel and
+table have no algorithm change; retained host numeric coverage remains relevant.
+
+The measured candidate is `ce41ead` plus only the linker rule. Intermediate
+`sine-code` builds included the rejected command guard and were not flashed;
+`sine-code-accepted` removes it. Thirty-two existing LFO/global-LFO/voice-LFO
+host tests pass. Normal/detail-OFF/detail-ON ITCM is 54,928 / 55,048 / 54,936;
+AXI remains 515,008 / 516,104 / 520,520 and static DTCM remains 62,208.
+Normal QSPI load remains 389,040 bytes. Table identity is recorded in
+`logs/sine-code-accepted-table-check.json`; input-section names and startup
+call-site evidence are retained with the ELF disassembly.
+
+Image SHA256 identities (frontend unchanged):
+
+- Detail OFF: `a7b75716bfcd1a95855c64c183e8078184ea218052bd71278aae6e412e3630f1`.
+- Detail ON: `61f795cbf3d90df785cc975470519aa9b62085086c3210c22b6da12060d766b5`.
+- Normal: `34efd414c3071105001ed157a469d4fb74aa5a232e6207d96f096733bacf1a5b`.
+
+Matched detail-OFF combined workload, active USB import excluded:
+
+| Image / run | Duration | Windows / blocks | Mean callback cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Event-storage reference, first | 90.078 s | 18 / 90,032 | 287,235.25 | 474,473 | 988.485 | 98.8485% |
+| Event-storage reference, repeat | 90.081 s | 18 / 90,024 | 287,233.03 | 471,092 | 981.442 | 98.1442% |
+| Fresh identical reference | 91.237 s | 19 / 95,028 | 287,086.27 | 474,413 | 988.360 | 98.8360% |
+| Sine code, first | 90.199 s | 18 / 90,028 | 287,548.26 | 468,556 | 976.158 | 97.6158% |
+| Sine code, repeat | 90.522 s | 18 / 90,024 | 287,531.70 | 479,933 | 999.860 | 99.9860% |
+
+**Reject code-only relocation; keep the kernel in QSPI.** Mean cost rises
+0.109% / 0.104% (0.65 / 0.62 µs) against the paired earlier reference, and
+0.161% / 0.155% against the fresh control. These small differences establish
+no useful whole-image gain. They do not isolate kernel latency, cache behavior
+or reverse-veneer overhead. The near-1 ms repeat peak gives no capacity margin.
+Sine-table placement remains a separate experiment; no custom sine approximation
+is introduced.
+
+Both candidate screens pass with 135 MIDI bursts and one Pattern file cycle
+each, zero sampled stream underruns/console drops and final zero USB-drop/ISR-log
+counters. The fresh control used 137 bursts over 91.237 seconds as recorded in
+the preceding experiment. Evidence: `logs/stereo-0-ladder-20260928-{065318,065543}.{log,json}`,
+`logs/sine-code-accepted-state.json`, all three binaries/symbol files, input
+sections, disassembly, table hash and 32 host test results. No production
+code-placement change is retained. Capacity/soak/runtime memory, physical
+acceptance and HV-042 active import stay open.

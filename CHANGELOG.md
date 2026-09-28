@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Recorded and rejected code-only CMSIS sine relocation: the linked kernel
+  reaches ITCM, but matched means show no useful gain and the repeat peak is
+  99.9860%. The kernel stays in QSPI; table placement is measured separately.
+
 - Recorded and rejected the empty-command-queue initialization guard: matched
   callback means rise 0.13–0.14%, and a fresh identical reference remains close
   to its earlier timing. The existing queue path remains; a 100.5190% repeat
