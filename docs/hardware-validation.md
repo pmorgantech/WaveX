@@ -2060,6 +2060,13 @@ pass, but peaks **96.2419% / 103.1119%** still include a deadline breach. See
 for image identities, memory use and limits. Full 019a/019b, physical listening,
 runtime memory and active-import gates remain open.
 
+**2026-09-27 shared-batch trial — rejected:** a shared ITCM batch with named
+function-table callbacks passes functional tests but increases short-run mean
+callback cost about 0.73–0.79%. Peaks **97.6921% / 101.4221%** overlap the
+concrete-drain reference and retain a breach. See the
+[trial record](callback-performance-log.md#2026-09-27--concrete-shared-trigger-batch-trial-rejected).
+The candidate is not adopted; all full HV-019 and physical gates remain open.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).

@@ -927,6 +927,11 @@ versioning and release process.
 
 ### Changed
 
+- Evaluated and rejected shared function-table trigger batching in ITCM:
+  matched short runs increased mean callback cost about 0.73–0.79%, without a
+  clear peak benefit. Retained the concrete live drain and queued batch inlining
+  and direct render accumulation as separate measured experiments.
+
 - Daisy live-note draining now uses a concrete ITCM function and a synchronous
   borrowed observer/context, preserving queue and admission semantics. Matched
   short runs lower mean callback cost about 4.0%; peaks of 962 / 1,031 µs still

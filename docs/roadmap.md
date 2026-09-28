@@ -307,9 +307,9 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   Record and Play on device (HV-018e). Remeasure Locks mode against the historical
   243.52 ms baseline; the host invalidation regression does not establish device
   latency. Retain encoder/touch bursts, loaded rendering and physical acceptance.
-- **Compiler/placement experiments:** make the live `VoiceManager::TriggerBatch`
-  path and render-slice helper concrete and
-  ITCM-placed, one measured change at a time. Prefer named WaveX functions to
+- **Compiler/placement experiments:** try forcing `VoiceManager::TriggerBatch`
+  inline into concrete ITCM callers, then make the render-slice helper concrete
+  and ITCM-placed, one measured change at a time. Prefer named WaveX functions to
   mangled-name linker rules. Check cold `TriggerGroup`/`ApplyTransport` callers
   before reclaiming their ITCM space. Then measure vendor SAI dispatch and math
   code/table placement separately. Keep startup-used `memcpy`/`memset` out of
@@ -342,6 +342,10 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   bursts and repeated polling; coalesce replaceable telemetry where justified.
   Rejected enqueue attempts are not automatically lost musical events.
 - **Callback preparation experiments (after concrete placement):**
+  Prioritize direct rendering into `out + offset` under an explicit accumulation
+  contract: remove per-slice scratch clearing and the add-back pass, verifying
+  pre-existing stream content, silence, slice bounds, peaks and float rounding.
+  If scratch remains necessary, measure DTCM placement as a separate trial.
   1. Remove avoidable event/selection/command initialization and scheduler event
      copies only with a write-before-read/lifetime proof; preserve bounded
      admission and stable event ordering. Guard sorts for zero/one event.

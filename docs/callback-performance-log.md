@@ -2269,3 +2269,56 @@ underruns/console drops and final USB-drop/ISR-log counters are zero. Evidence:
 Continue concrete batch/render helpers next. Earlier 85.3713%, 86.5040%,
 121.8796% and later deadline breaches remain valid; full HV-019 capacity/soak,
 runtime memory, physical listening and active-import HV-042 remain open.
+
+## 2026-09-27 — Concrete shared trigger batch trial (rejected)
+
+Experimental source `f95093a` plus `logs/concrete-batch-candidate.patch`;
+this shared-function-table variant is not retained in production. `VoiceManager::TriggerBatch`
+uses one concrete ITCM body with a borrowed function table/context. Live notes,
+Mono fallback and sequencer events provide named ITCM describe/materialize/
+admission callbacks; their contexts and referenced selections/events remain
+alive for the synchronous call. The existing template API becomes a thin host
+fixture adapter. No context or function table is retained by sounding voices.
+Admission/age/random ordering, release barriers, held-key updates, step locks,
+arp notification and sample offsets are preserved.
+
+All three variants build and **41 focused host tests pass**, including the
+concrete API's surviving-layer materialization and existing batch-versus-
+sequential admission comparisons. Profile symbols verify the batch body at
+`0x563c` (2,704 bytes) and every production callback in ITCM, with no emitted
+production batch-template instance. Normal ITCM is **50,240 / 65,536** (+664),
+QSPI **379,080 bytes** (-5,768). AXI remains 510,592 / 524,288; static DTCM
+62,208 / 65,536; DMA/CPU D2 remain 22,268 / 143,648. Detail OFF uses
+50,320 ITCM / 511,656 AXI; detail ON 50,960 / 515,400. Runtime margins remain
+unmeasured.
+
+Image SHA256 identities (frontend unchanged):
+
+- Detail OFF: `e5741dc834f22e9ba9243f52f2edef774747e4b74fc2d4e8512003df1657df06`.
+- Normal: `492bd76e4bb579d41e579da48e405d71bb63212d9cdc60acc910f123e195a577`.
+- Detail ON, build only: `e8f07d62837fea2b029fc433dbddb2a9bb3da9eeda1db72a6c6a74f9209222d5`.
+
+Same combined detail-OFF workload as the preceding concrete-drain trial,
+including streaming, internal recording, arp, live locks, moving modulation,
+MIDI bursts and one Pattern file cycle. Active USB import is excluded.
+
+| Image / run | Duration | Windows / blocks | Weighted mean cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Concrete drain, first | 90.088 s | 18 / 90,040 | 300,110.17 | 461,961 | 962.419 | 96.2419% |
+| Concrete drain, repeat | 90.336 s | 18 / 90,029 | 300,185.85 | 494,937 | 1,031.119 | 103.1119% |
+| Shared batch, first | 90.238 s | 19 / 95,133 | 302,484.45 | 468,922 | 976.921 | 97.6921% |
+| Shared batch, repeat | 90.630 s | 19 / 95,041 | 302,367.20 | 486,826 | 1,014.221 | 101.4221% |
+
+**Reject this candidate.** Mean callback cost is about **0.73–0.79% higher**,
+while peak ranges overlap and the repeat still breaches 1 ms. Reporting windows
+straddle the workload boundaries, yielding 19 complete five-second reports in
+each capture. No attribution of the regression to function pointers versus
+changed inlining/layout is established. Smaller total code and verified ITCM
+placement do not establish a callback improvement. Restore `f95093a` source
+and try forced batch inlining into its concrete ITCM callers next.
+
+Both functional runs pass with 135 MIDI bursts and one Pattern cycle each;
+sampled stream underruns/console drops and final USB-drop/ISR-log counters are
+zero. Evidence: `logs/stereo-0-ladder-20260928-{031215,031440}.{log,json}`,
+`logs/concrete-batch-state.json`, candidate patch, binaries and symbol reports.
+No capacity, runtime-memory, physical listening or active-import gate is closed.
