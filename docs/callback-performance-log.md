@@ -3273,3 +3273,62 @@ patches and all build/symbol/disassembly files. No production source change is
 retained. Capacity/soak/runtime memory, physical acceptance and HV-042 active
 import remain open. The independent command-queue candidates were not part of
 these measured images.
+
+## 2026-09-28 — Empty command-queue initialization
+
+The main loop is the sole SequencerCommandQueue producer and cannot run while
+the audio callback consumes it. A single acquire Empty check now guards the
+local command construction and existing Pop loop. Commands still have their
+normal C++17 lifetime/defaults and Pop assigns their complete payload. No raw
+storage, new persistent buffer, queue capacity/order or wire behavior changes.
+Read/notes coalescing and replies remain outside the empty guard. For detailed
+profiling, nonempty command construction is now included in SeqCommands rather
+than unassigned callback setup; matched timing uses detail OFF.
+
+Three queue tests pass, and all three builds preserve the concrete ITCM driver
+and inlined sequencer TriggerBatch without additional static RAM.
+
+Final isolated source is the accepted event-storage implementation plus this
+queue guard, with both timestamp experiments removed. Normal/detail-OFF/detail-ON
+ITCM is 54,728 / 54,848 / 54,984 bytes; normal QSPI load is 388,976 bytes.
+AXI remains 515,008 / 516,104 / 520,520 and static DTCM remains 62,208 bytes.
+Normal sequencer-driver local stack reservation falls from 1,036 to 980 bytes.
+Memset call-site count remains 12; the source guard skips construction on the
+empty path rather than removing all constructor code from the image.
+
+Image SHA256 identities (frontend unchanged):
+
+- Detail OFF: `8406cb003b376596060a07d0e01c5dddec311b4c2bc4c085fed6f7f1c2d5bd6d`.
+- Detail ON: `dead4ea6ef77c51185f15df528e1b910d966195123ffa7bbb76a04944b6b7e94`.
+- Normal: `cefee19ee9342b845dee03aca360dfaa8aac3e52beb041c75f9dde7b69ce41b1`.
+
+Matched detail-OFF combined workload, active USB import excluded:
+
+| Image / run | Duration | Windows / blocks | Mean callback cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Event-storage reference, first | 90.078 s | 18 / 90,032 | 287,235.25 | 474,473 | 988.485 | 98.8485% |
+| Event-storage reference, repeat | 90.081 s | 18 / 90,024 | 287,233.03 | 471,092 | 981.442 | 98.1442% |
+| Empty guard, first | 90.501 s | 18 / 90,025 | 287,606.52 | 468,678 | 976.413 | 97.6412% |
+| Empty guard, repeat | 90.199 s | 18 / 90,027 | 287,628.30 | 482,491 | 1,005.190 | 100.5190% |
+| Fresh identical reference control | 91.237 s | 19 / 95,028 | 287,086.27 | 474,413 | 988.360 | 98.8360% |
+
+**Reject the empty guard and restore the accepted command loop.** Means rise
+0.129% / 0.138% (0.77 / 0.82 µs) against the paired earlier reference. The fresh
+control reuses the exact accepted image (SHA256
+`7c4e25d31946f733b653b8d9f790d05564e1b640b175087cd909abde17328023`),
+and returns within 0.052% of its earlier means. This control does not support
+time drift as an explanation for a useful hidden gain. Whole-image layout and
+instrumentation-window differences still prevent isolated constructor-cost
+attribution. Saving 56 stack bytes does not justify retaining a new guard with
+no measured callback improvement. The repeat's 100.5190% peak breaches 1 ms.
+
+Both candidate screens pass with 135 MIDI bursts and one Pattern file cycle
+each. The control passes with 137 bursts and one file cycle over its slightly
+longer 91.237-second interval; actual windows/blocks are shown. All have zero
+sampled stream underruns/console drops and final USB-drop/ISR-log counters.
+Evidence: `logs/stereo-0-ladder-20260928-{064127,064351,064827}.{log,json}`,
+`logs/command-idle-accepted-state.json`, `logs/ref-control-state.json`, the
+candidate patch, queue test log and all build/ELF artifacts. Only
+`command-idle-accepted` was flashed; earlier command variants included rejected
+timestamp code and were build-only. No production change is retained. Capacity/
+soak/runtime memory, physical listening and active USB import remain open.

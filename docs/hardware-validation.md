@@ -2202,6 +2202,15 @@ counters are zero. See [compiler-boundary limitations, hashes and evidence](call
 The original out-of-line timestamp is restored. The over-budget peak, full
 capacity/soak/runtime memory and active-import gate remain open.
 
+**2026-09-28 empty command guard — rejected, gate still partial:** all three
+builds and three queue tests pass. Two combined screens raise mean cost
+**0.13–0.14%**, with peaks **97.6412% / 100.5190%**. A fresh byte-identical
+accepted-reference control returns within **0.052%** of the earlier means,
+with a **98.8360%** peak. All sampled stream underruns/console drops and final
+USB-drop/ISR-log counters are zero. See [durations, image identities and evidence](callback-performance-log.md#2026-09-28--empty-command-queue-initialization).
+Restore the original queue path. No capacity, soak, physical or active-import
+acceptance is claimed; the new deadline breach remains recorded.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).

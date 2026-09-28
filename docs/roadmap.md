@@ -342,9 +342,8 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   bursts and repeated polling; coalesce replaceable telemetry where justified.
   Rejected enqueue attempts are not automatically lost musical events.
 - **Callback preparation experiments (after concrete placement):**
-  1. Remove remaining avoidable command initialization
-     only with a write-before-read/lifetime proof; preserve bounded admission
-     and stable event ordering. Evaluate arp merging and its remaining sorts.
+  1. Evaluate arp merging and its remaining sorts, preserving bounded admission
+     and stable event ordering.
      A mute summary needs a committed playback revision:
      `PatternEpoch` alone misses ordinary mute edits, and pending editor revision
      must not make a mute audible before its existing commit boundary.

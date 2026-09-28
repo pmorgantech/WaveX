@@ -13,6 +13,11 @@ versioning and release process.
 
 ### Added
 
+- Recorded and rejected the empty-command-queue initialization guard: matched
+  callback means rise 0.13–0.14%, and a fresh identical reference remains close
+  to its earlier timing. The existing queue path remains; a 100.5190% repeat
+  peak keeps capacity acceptance open.
+
 - Recorded and rejected two inline-DWT timestamp variants: plain and
   compiler-barrier reads show small mean regressions in matched screens. The
   existing timer implementation remains; a 100.6290% peak preserves the open
