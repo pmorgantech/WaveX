@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Recorded and rejected a bounded modulation exponential polynomial: numerical
+  sweeps, 136 focused tests and three linked/startup-audited builds pass, but
+  callback means rise 0.28% in both screens. Existing libm mapping remains.
+
 - Recorded and rejected the cutoff-lock `powf` to `exp2f` substitution: the
   full-input numerical sweep and three builds pass, but fresh matched controls
   show flat callback means and mixed peaks. Original cutoff mapping remains.

@@ -4762,3 +4762,93 @@ disassemblies, eight-test output, numerical probe, `cutoff-exp2-callers.json`
 and `cutoff-exp2-candidate.patch`. Source and experimental test are restored.
 Earlier breaches, console-input attribution, full capacity/soak, runtime-memory,
 physical/listening and active-import gates remain open.
+
+## 2026-09-28 — scalar modulation exponential polynomial
+
+Trial base: `f0c3a4c`, accepted global-LFO image after rejected cutoff mapping
+was restored. Replace only the moving-exponent evaluation in ModScaleCache and
+the uncached matrix path with a concrete, named ITCM function. The six
+voice-owned exponent/value entries, exact-zero shortcut, route accumulation,
+per-slice envelope/LFO advancement and LFO-rate feedback are unchanged. Cutoff
+and pitch locks still use their original libm mappings; there is no new shared
+mutable state, initialization, heap or per-voice table.
+
+The finite path covers [-64, 64], wider than the nominal eight-route cutoff
+span of +/-32 octaves. Reduce to the nearest integer exponent and a residual
+in [-0.5, 0.5]; evaluate the seventh-degree Taylor polynomial with seven fused
+float multiply-adds, then scale by an exact binary power. IEEE binary32 is
+asserted. Ordered range checks precede integer conversion, sending NaN,
+infinities and all out-of-range inputs to the existing libm exp2f. Integer
+powers, including unity at either signed zero, remain exact. The finite path
+produces normal-range results without table reads or runtime setup.
+
+Local CMSIS review: this Cortex-M7 build lacks the MVE/NEON vector exponential
+implementation; the scalar arm_vexp_f32 fallback calls expf per element. CMSIS
+linear-interpolation probes needed 2,048 intervals / 8,196 table bytes to pass
+the existing 65,537-point 1.2e-7 relative-error bound. A 1,024-interval table,
+including a curvature-biased variant, fails broader probes; no bound was relaxed.
+The passing table would exceed remaining ITCM without a separate eviction.
+These are numerical/budget preflights, not device performance trials.
+
+136 focused matrix/voice tests pass. Existing 65,537-point cache coverage stays
+unchanged. Two new tests cover 4,194,305 points across the finite interval,
+integer/half-integer adjacent-float monotonicity, exact powers, signed zero,
+NaN/infinities and out-of-range underflow/overflow fallback. Standalone probes
+measure worst relative error 6.874718e-8 and pitch error about 0.000119 cents;
+these are host numerical sweeps, not an exhaustive target FPU sweep or listening
+acceptance. The unchanged tolerance is 1.2e-7.
+
+All three builds pass. Linked ModulationExp2 is 236 bytes, including constants,
+at normal 0xbd18, detail OFF 0xbd74 and detail ON 0xc30c. Each has seven vfma.f32
+instructions, no fmaf/memcpy calls, no separately emitted QSPI clone and only
+the explicit exceptional-domain branch to libm. Startup audits reach 183
+functions from 29 roots without early use of the new function. The existing
+unreachable register_tm_clones indirect branch remains; this is a linked
+call-path audit rather than a proof of arbitrary indirect control flow.
+
+| Build | ITCM | Static DTCM | AXI | QSPI load |
+|---|---:|---:|---:|---:|
+| Normal | 59,704 | 62,200 | 515,040 | 389,512 |
+| Detail OFF | 59,832 | 62,200 | 516,104 | 392,472 |
+| Detail ON | 59,624 | 62,200 | 520,520 | 395,736 |
+
+Static RAM is unchanged; ITCM grows 232 / 240 / 232 bytes including call-site
+and veneer changes. All configurations fit the 64 KiB ITCM limit. QSPI load
+includes the ITCM initialization image.
+
+Candidate SHA256 (`modulation-exp2`; frontend unchanged):
+
+- Detail OFF: `a67375d372df483e6c262f026fd5d8239418ff05a007e6c71640d2c7b8c26e9f`.
+- Normal: `858604e01a4c77f48d0587993c2e93fd1477300dc96f09fae2ac9bddc52d6a34`.
+- Detail ON: `f13ef0063a7987a937cde6753a1c5363cf9575b2c9f6f182b82afff067b171b5`.
+
+Use the same combined ladder detail-OFF workload, including moving modulation
+and internal capture up to its 20-second limit. Active USB import is excluded.
+Fresh reference controls immediately precede this trial, using accepted image
+`6aeb791f294aa1a456ae03d3a0109e41d8d3afc4f3c241d136eafdbe55a2246f`.
+
+| Image / run | Duration | Windows / blocks | Mean cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Fresh reference first | 90.417 s | 18 / 90,029 | 276,755.32 | 422,602 | 880.421 | 88.0421% |
+| Fresh reference repeat | 90.285 s | 18 / 90,019 | 276,736.60 | 465,094 | 968.946 | 96.8946% |
+| Polynomial first | 90.174 s | 18 / 90,023 | 277,531.48 | 458,713 | 955.652 | 95.5652% |
+| Polynomial repeat | 90.316 s | 18 / 90,032 | 277,524.40 | 435,872 | 908.067 | 90.8067% |
+
+**Reject this polynomial and restore the libm mapping.** Mean callback cycles
+rise 0.280% / 0.285% (1.617 / 1.641 µs), with opposing paired peak changes.
+Numerical accuracy and removal of the normal-path far call do not demonstrate
+an overall speed gain. These measurements do not isolate arithmetic cost from
+image layout or small downstream numerical changes; no cause is asserted.
+This result applies to this seven-FMA implementation, not every approximation.
+
+Both candidate screens complete 135 MIDI bursts, one Pattern file cycle and
+960,000 captured frames without capture errors. Sampled stream underruns/console
+drops and final USB-drop/ISR-log counters are zero. Evidence:
+`logs/stereo-0-ladder-20260928-{110945,111210}.{log,json}`,
+`logs/modulation-exp2-state.json`, 136-test output, all three builds/images/
+symbols/disassemblies and startup audits, numerical probes and
+`modulation-exp2-candidate.patch`. Fresh reference captures are
+`logs/stereo-0-ladder-20260928-{105856,110121}.{log,json}`.
+Experimental source, build wiring and tests are restored; libm and its retained
+ITCM table remain active. Earlier breaches, console-input attribution, full
+capacity/soak, runtime-memory, physical/listening and active-import gates remain open.

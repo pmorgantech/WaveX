@@ -364,8 +364,9 @@ host tests or a short callback screen as the full Phase 2.5 gate.
      prepare fade frames, envelope rates, LFO constants and filter coefficients
      in the foreground where lock/live-edit ownership permits. Evaluate once-per-
      batch Mono admission availability separately.
-  5. Consider custom exponential/sine approximations only after placement and
-     preparation measurements, checking existing CMSIS/library support first.
+  5. Measure a bounded sine approximation against CMSIS. Revisit custom
+     exponentials only with a new candidate justified against the recorded
+     seven-FMA polynomial and interpolation-table preflights.
      Require numerical/range/exact-unity, pitch/response/stability, listening and
      DWT comparisons; neither polynomial accuracy nor a speed gain is assumed.
   Keep each candidate independently buildable and compare matched detail-OFF

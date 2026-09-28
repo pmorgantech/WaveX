@@ -2420,6 +2420,16 @@ the original cutoff mapping; host numerical coverage does not establish physical
 response/listening acceptance. Earlier breaches, console-input attribution,
 capacity/soak, runtime-memory, physical/listening and active-import gates remain open.
 
+**2026-09-28 modulation exponential polynomial — rejected, gate still partial:**
+[Numerical/placement evidence, identities and paired measurements](callback-performance-log.md#2026-09-28--scalar-modulation-exponential-polynomial)
+record 136 passing focused tests and three startup-audited builds. Means rise
+**0.280% / 0.285%**, with mixed peaks **95.5652% / 90.8067%**. Numerical sweeps
+meet the existing 1.2e-7 bound; this does not establish target-wide numerical or
+listening acceptance. Both screens have zero capture/stream/console errors and
+USB-drop/ISR-log counters. Restore libm and retain its accepted ITCM table.
+Earlier breaches, console-input attribution, capacity/soak, runtime-memory,
+physical/listening and active-import gates remain open.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).
