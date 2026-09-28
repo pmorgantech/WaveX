@@ -352,8 +352,8 @@ host tests or a short callback screen as the full Phase 2.5 gate.
      A mute summary needs a committed playback revision:
      `PatternEpoch` alone misses ordinary mute edits, and pending editor revision
      must not make a mute audible before its existing commit boundary.
-  2. Cache remaining voice-LFO rate increments and scheduler anchors at their
-     actual change boundaries. Preserve sample rate,
+  2. Cache remaining voice-LFO rate increments and evaluate cached event/gate
+     frame deadlines at their actual change boundaries. Preserve sample rate,
      MIDI-clock servo changes, swing, seek, Pattern/Song transitions and exact
      event offsets. Absolute gate-frame caching must respond to tempo changes.
      Retain per-slice source advancement and destination evaluation when

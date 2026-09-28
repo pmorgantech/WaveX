@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Recorded and rejected caching the scheduler frame-anchor conversion: 78 timing/
+  transport tests and three builds pass, but matched means remain flat with no
+  consistent peak benefit. Original scheduler state and open gates remain.
+
 - Recorded and rejected foreground recording-meter normalization: wide-sum and
   partial-block tests pass, and callback divisions move, but the larger snapshot
   regresses whole-workload means 0.48–0.49%. Original meter storage remains.

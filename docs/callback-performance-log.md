@@ -4569,3 +4569,69 @@ images/symbols/disassemblies, `recording-normalize-division-audit.json` and
 `logs/stereo-0-ladder-20260928-{095704,095929}.{log,json}`.
 Earlier deadline breaches and the console-input finding, full capacity/soak,
 runtime-memory, physical/listening and active-import gates remain open.
+
+## 2026-09-28 — scheduler frame-anchor conversion cache
+
+Trial base: `291adb7`, accepted global-LFO image after rejected trials were
+restored. Cache only the double conversion of the scheduler's integer frame
+anchor. Its source of truth remains the uint64 anchor; SetTempo refreshes the
+cache when it reanchors, and Start/Seek clear it with the frame epoch. Init's
+sample-rate change does not change that anchor. CurrentTick still subtracts
+integer frames before conversion; TickToFrame retains the same absolute
+multiply/add and nearest-frame rounding. No running fractional accumulator,
+event-frame or gate cache is introduced. Pattern transitions, tempo/servo,
+swing and per-slice sources retain their current owners and invalidation.
+
+Thirty-one scheduler and 47 transport tests pass, including fractional tempi,
+drift, retriggers, microtiming, queued launches, tempo changes, seek, chords,
+bounded sorting/admission and lock publication. All three builds pass. The
+scheduler's methods inline into callers, so audit emitted call sites rather
+than requiring a standalone TickToFrame symbol. Normal linked ul2d call sites
+fall 2 to 0 in AppendRange, 1 to 0 in ProcessEvents, 1 to 0 in RenderSequenceSlice,
+8 to 6 in drain_sequencer and 2 to 1 in ApplyRecall. ApplyTransport, Init and
+Tick each gain one conversion site for actual anchor changes. Static call-site
+counts are not execution counts; these remain software integer conversions,
+not evidence that the H750 lacks double-precision arithmetic hardware.
+
+The transport storage grows 87,024 to 87,032 bytes in AXI, not DTCM. Alignment
+absorbs the eight-byte growth in all three final static RAM budgets.
+
+| Build | ITCM | Static DTCM | AXI | QSPI load |
+|---|---:|---:|---:|---:|
+| Normal | 59,464 | 62,200 | 515,040 | 389,248 |
+| Detail OFF | 59,592 | 62,200 | 516,104 | 392,208 |
+| Detail ON | 59,368 | 62,200 | 520,520 | 395,472 |
+
+Candidate SHA256 (`scheduler-anchor`; frontend unchanged):
+
+- Detail OFF: `6e2e293d3b05c5fefb8f738421699fe761f4c22c15055fd8666727b773f07908`.
+- Normal: `a975386e2279d2cf3740241be8c61951bebbff7d54f615a88c388e871e8e3687`.
+- Detail ON: `272c23d55cfd3622e81f965712f1f0c759d3d79dcadbe425bfbcb81d36509dfa`.
+
+Use the same combined ladder detail-OFF workload, including internal capture
+up to its 20-second limit. Active USB import is excluded. Accepted reference:
+`6aeb791f294aa1a456ae03d3a0109e41d8d3afc4f3c241d136eafdbe55a2246f`.
+
+| Image / run | Duration | Windows / blocks | Mean cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Global LFO reference first | 90.174 s | 18 / 90,028 | 276,847.57 | 468,909 | 976.894 | 97.6894% |
+| Global LFO reference repeat | 90.361 s | 18 / 90,027 | 276,819.85 | 452,312 | 942.317 | 94.2317% |
+| Anchor cache first | 90.269 s | 18 / 90,023 | 276,906.97 | 466,837 | 972.577 | 97.2577% |
+| Anchor cache repeat | 90.489 s | 18 / 90,027 | 276,874.80 | 462,994 | 964.571 | 96.4571% |
+
+**Reject the added cache; restore the original scheduler fields/conversion.**
+Means are effectively flat: +0.021% / +0.020% (0.124 / 0.114 µs), with opposing
+paired peak changes. Fewer emitted conversions do not establish a useful
+whole-callback gain. This does not reject separately caching event/gate frames
+with their full tempo/servo/transport invalidation contract.
+
+Both screens complete 135 MIDI bursts, one Pattern file cycle and 960,000
+captured frames without capture errors. Sampled stream underruns/console drops
+and final USB-drop/ISR-log counters are zero. Evidence:
+`logs/stereo-0-ladder-20260928-{103047,103312}.{log,json}`,
+`logs/scheduler-anchor-state.json`, 78-test output, all three builds/images/
+symbols/disassemblies, `scheduler-anchor-conversion-callers.json` and
+`scheduler-anchor-candidate.patch`. Reference captures:
+`logs/stereo-0-ladder-20260928-{095704,095929}.{log,json}`.
+Earlier breaches, console-input attribution and full capacity/soak,
+runtime-memory, physical/listening and active-import gates remain open.

@@ -2388,6 +2388,17 @@ recording acceptance. Restore original code/storage. Prior breaches, console
 attribution, capacity/soak, runtime-memory, physical/listening and active-import
 gates remain open.
 
+**2026-09-28 scheduler anchor conversion cache — rejected, gate still partial:**
+[Exact cache model, identities and measurements](callback-performance-log.md#2026-09-28--scheduler-frame-anchor-conversion-cache)
+record 78 passing scheduler/transport tests and three builds. Linked conversion
+sites decrease, but paired whole-callback means are flat (**+0.021% / +0.020%**);
+peaks **97.2577% / 96.4571%** do not establish a consistent improvement.
+Both runs complete with zero capture/stream/console errors and USB-drop/ISR-log
+counters. Restore the original scheduler state. Event/gate-deadline caching is
+a separate experiment requiring complete invalidation. Prior breaches,
+console-input attribution, capacity/soak, runtime-memory, physical/listening
+and active-import gates remain open.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).
