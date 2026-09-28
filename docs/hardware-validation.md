@@ -2500,6 +2500,17 @@ one active arp; any full-chord/sixteen-arp comparison needs matched controls.
 Earlier breaches and all full-load, physical/listening and active-import
 acceptance remain open.
 
+**2026-09-28 primary-event deadlines — rejected, gate still partial:**
+[Mapping rules, linked code, identities and timing](callback-performance-log.md#2026-09-28--cached-primary-event-frame-deadlines)
+record 110 passing focused tests and three builds. Means improve **0.185% /
+0.187%**, but both paired peaks worsen to **97.7133% / 91.6675%**. Restore
+original scheduling. Both clean screens finish bursts, file cycling and capture
+with zero sampled/final counters. An earlier untimed setup dropped five console
+input bytes; its failed capture/counters are preserved separately. Any revisit
+must compare bursts and external-MIDI-servo timing as well as internal-clock
+means. Earlier breaches, console-input attribution and all full-load,
+physical/listening and active-import acceptance remain open.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).

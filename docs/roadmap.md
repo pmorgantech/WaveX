@@ -347,7 +347,7 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   Narrow intermittent USB debug-console input drops while a command line is
   held; preserve borrowed argument lifetime when changing reader release timing.
 - **Callback preparation experiments (after concrete placement):**
-  1. Evaluate cached event/gate frame deadlines at their actual change
+  1. Evaluate cached gate frame deadlines at their actual change
      boundaries. Preserve sample rate,
      MIDI-clock servo changes, swing, seek, Pattern/Song transitions and exact
      event offsets. Absolute gate-frame caching must respond to tempo changes.

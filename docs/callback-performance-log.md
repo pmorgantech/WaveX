@@ -5372,3 +5372,79 @@ and final USB-drop/ISR-log counters are zero. Evidence:
 disassemblies, `arp-order-linked-audit.json` and `arp-order-candidate.patch`.
 Source and experimental tests are restored. Earlier breaches and capacity/soak,
 physical/listening and active-import acceptance remain open.
+
+## 2026-09-28 — cached primary-event frame deadlines
+
+Trial base: `be2344a`; accepted global-LFO production code.
+
+Each callback-owned scheduler TrackState keeps its next musical trigger tick.
+The candidate stores the corresponding absolute frame alongside that tick,
+using the existing TickToFrame formula without changing rounding. Every tick
+assignment refreshes the frame; Init and actual tempo changes refresh all
+sixteen records after rebasing the mapping. Start, Seek and Pattern replacement
+reschedule through the same paths. Retrigger and queued-launch boundary
+conversions remain unchanged. The per-block primary-event test becomes an
+integer deadline comparison, with conversion paid when the deadline changes.
+
+110 focused tests pass: 32 scheduler, 47 transport, seven Song playback,
+fifteen tempo-follower and nine Pattern-exchange tests. New coverage changes
+tempo every block, preserves noninteger swing/micro offsets, seeks and restarts
+at 44.1 kHz/64 frames. Existing tests cover queued launches, retriggers, song
+transitions and MIDI timing behavior. These establish event correctness, not
+MIDI-servo device headroom; refreshing sixteen frames on every actual servo
+rebase has a different cost distribution from stable internal clock.
+
+All three firmware builds pass. Linked AppendRange remains in ITCM and loads
+the primary deadline as a 64-bit integer before comparing it with block end.
+The transport object grows 128 bytes (87,024 to 87,152) in AXI; static DTCM is
+unchanged. Detail-image section padding absorbs its object growth. No startup,
+math-table or vendor-placement contracts change.
+
+| Build | ITCM | Static DTCM | AXI | QSPI load |
+|---|---:|---:|---:|---:|
+| Normal | 59,840 | 62,200 | 515,168 | 390,272 |
+| Detail OFF | 59,960 | 62,200 | 516,232 | 393,240 |
+| Detail ON | 59,760 | 62,200 | 520,520 | 396,568 |
+
+Candidate SHA256 (`event-frames`; frontend unchanged):
+
+- Detail OFF: `ef4f082f5efa02557bf6d0d64bcb7e97d7a0e36a842925e6dd772f6abab949f6`.
+- Normal: `c5e8b9ff7e58043d62edd4d4442bbed669ccba17a4a498185b81120caf45e19e`.
+- Detail ON: `b1b6728f22ab85369573ab92a2b8ac88a4e2a9fd265a0a5de6f01bcb2f531547`.
+
+Matched pitch-follow-ON combined workload and fresh reference captures remain
+as in the arp-insertion trial. The workload includes eight voices, MIDI bursts,
+arp/modulation, live locks, Pattern file activity and 20-second internal capture.
+External MIDI clock, active USB import and physical/listening are excluded.
+
+Initial setup `logs/stereo-0-ladder-20260928-124506.{log,json}` failed before
+any timed interval: five debug-console input bytes were dropped. Stream
+underruns, USB-output drops and ISR-log attempts remained zero. Preserve
+`event-frames-setup-failed-{console.log,state.json}`; reflash the identical
+candidate for the timed retry. This is another instance of the open console-
+input lifetime/attribution issue, not evidence that event caching caused it.
+
+| Image / run | Duration | Windows / blocks | Mean cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Fresh reference first | 90.319 s | 18 / 90,028 | 276,817.56 | 461,227 | 960.890 | 96.0890% |
+| Fresh reference repeat | 90.242 s | 18 / 90,024 | 276,834.33 | 424,036 | 883.408 | 88.3408% |
+| Primary cache first | 90.366 s | 18 / 90,021 | 276,306.78 | 469,024 | 977.133 | 97.7133% |
+| Primary cache repeat | 90.405 s | 18 / 90,028 | 276,316.70 | 440,004 | 916.675 | 91.6675% |
+
+**Do not retain this candidate.** Means improve 0.185% / 0.187%
+(1.064 / 1.078 µs), but both paired peaks increase, by 16.244 / 33.267 µs.
+The 128-byte state and 368-byte ITCM increases have not established a capacity
+benefit; external-servo cost is unmeasured. Two short peaks do not prove that
+caching causes the regression, but a small mean gain alone is insufficient
+for adoption here. Restore the original conversion. Any revisit needs a
+separate burst and external-servo comparison, preserving these results.
+
+Both clean screens complete 135 MIDI bursts, one Pattern file cycle and 960,000
+captured frames without capture errors. Sampled stream underruns/console drops
+and final USB-drop/ISR-log counters are zero. Evidence:
+`logs/stereo-0-ladder-20260928-{124735,125000}.{log,json}`,
+`logs/event-frames-state.json`, 110 focused tests, all three builds/images/symbols/
+disassemblies, `event-frames-linked-audit.json` and `event-frames-candidate.patch`.
+The separate untimed setup failure remains recorded above. Source and
+experimental test are restored. Earlier deadline breaches, console-input
+attribution, full-load/soak, physical/listening and active-import gates remain open.

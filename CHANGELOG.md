@@ -13,6 +13,11 @@ versioning and release process.
 
 ### Added
 
+- Recorded and rejected primary-event frame caching: 110 focused tests and
+  three builds pass, and means improve about 0.19%, but both paired peaks
+  worsen. Original scheduling remains; the untimed console-drop failure and
+  unmeasured external-servo cost are preserved in the evidence.
+
 - Recorded and rejected the arpeggiator pitch-order cache: 43 focused tests
   and three builds pass, but matched means rise 0.06–0.08% for 256 bytes of
   added arp state. Slightly lower short-run peaks do not establish headroom.
