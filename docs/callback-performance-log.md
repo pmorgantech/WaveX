@@ -5918,3 +5918,86 @@ An SDRAM-versus-SRAM source comparison needs the complete real fixture and
 explicit memory budgeting. Remaining pre-entry IRQ latency needs separate
 attribution. Keep physical output capture/listening and complete capacity/soak
 acceptance open in HV-019, with active import concurrency in HV-042.
+
+
+## 2026-09-28 — Owned trigger return-value trial (rejected)
+
+Tested direct initialization from a returned, owned `VoiceTriggerParams`
+instead of default construction followed by materialization into an output
+parameter. Ownership, the 312-byte record, prepared-map lifetime and lock/live
+metadata semantics remain unchanged. ELF inspection confirms removal of one
+redundant 312-byte default/template copy in each live TriggerBatch path and
+in sequencer drain; the necessary prepared-map copy remains. All 984 Daisy
+tests (145 focused) and normal/profile/detail builds pass. The candidate is
+reverted: less copying did not provide a repeatable deadline benefit.
+
+Accepted source is `eaa32df`; frontend SHA256 remains
+`23b209e5bb09183379a3be9414e18b5ea20edff38f5e830f831cf059806fed29`.
+The control profile SHA256 is
+`a6d14ea4100dbd35fd1b8c93f33095604b718bb93dc8484a09278b4e63d71d4f`.
+Candidate SHA256 identities:
+
+- Normal: `fb8a769708d85d4fa85c6a9a6e36d451fd6083596793e138f2e554e85f632754`.
+- Profile: `3b632146db3d238c7619b96e9b1ebb33f52968330764f4e5631e4a4514918d17`.
+- Detail: `900000f5f3bb8229f963f8a1c479b4f6ec49fcb5bc8ee83e84c6d57e5fcce003`.
+
+Candidate ITCM normal/profile/detail is 59,456 / 59,856 / 59,656 bytes;
+DTCM remains 62,200, AXI 515,040 / 516,328 / 520,520, and QSPI text
+388,872 / 393,176 / 396,536. No prepared-map size change.
+
+All timed screens use resident eight-Mono playback, ladder filters, 20 ms
+crossfade, a 512-frame loop, MIDI expression/bursts/held keys, extended modulation,
+LFO pitch follow, live-lock recording, arpeggiator, internal recording and
+Pattern file operations. Ordinary screens use eight Tracks/one layer;
+the follow-up uses 16 burst Tracks/four layers. These are detail-OFF images.
+
+| Image / capture suffix | Seconds | Outer calls | Mean cycles | Peak cycles | Peak budget |
+|---|---:|---:|---:|---:|---:|
+| Candidate 184050 | 90.199 | 90,021 | 279,909.59 | 427,335 | 89.0281% |
+| Candidate 184315 | 90.668 | 90,025 | 279,869.41 | 458,288 | 95.4767% |
+| Control 185235 | 90.493 | 90,024 | 278,860.24 | 413,578 | 86.1621% |
+| Control 185500 | 90.683 | 90,023 | 278,855.94 | 465,161 | 96.9085% |
+| Layered control 185937 | 90.507 | 90,022 | 278,748.79 | 541,933 | 112.9027% |
+| Layered candidate 190402 | 90.896 | 90,026 | 279,651.11 | 539,722 | 112.4421% |
+
+Each screen has 18 complete inner windows, 90,000 observed calls and no
+missing windows. Inner interval thresholds exclude final output conversion,
+reporting/aggregation and pre-entry dispatch.
+
+| Capture | >=70% | >=80% | >=90% | >100% | Longest over-budget run |
+|---|---:|---:|---:|---:|---:|
+| 184050 | 779 | 171 | 0 | 0 | 0 |
+| 184315 | 772 | 170 | 3 | 0 | 0 |
+| 185235 | 816 | 313 | 0 | 0 | 0 |
+| 185500 | 804 | 322 | 1 | 0 | 0 |
+| 185937 | 787 | 714 | 7 | 2 | 1 |
+| 190402 | 768 | 710 | 3 | 1 | 1 |
+
+Ordinary means regress 0.363–0.376%, while >=80% counts improve from
+635 to 341 per 180,000 calls. This positive threshold result is preserved,
+but the layered follow-up shows a 0.324% mean regression and nearly identical
+>=80% counts (714 versus 710). One versus two rare inner overruns does not
+establish causality. Both layered peaks exceed 112%. Reject this implementation;
+continue isolating trigger layout, lifetime and memory traffic before expanding
+prepared records. Fewer copies alone are not a reliable predictor on this image.
+
+Every successful screen completes 135 MIDI bursts, one Pattern file cycle and
+960,000 internal capture frames without capture errors. Sampled stream
+underruns/debug-console drops and final USB-drop/ISR-log counters are zero.
+The initial control setup at **184901** failed before timing with console
+`dropped=3` (debug reader bytes, not musical event loss); `usb_drop=0` and
+`isr_log=0`. Reflashing the identical control preceded both successful controls.
+Do not hide this setup failure.
+
+Two three-second SSL physical-input level checks during ordinary runs contain
+144,000 frames each, no clips or ALSA errors, with peaks around -31/-29 dBFS.
+They establish capture connectivity/level only, not output continuity. Independent
+probe analysis, listening, mixed-channel capacity, active import and the full
+soak remain separate open checks.
+
+Evidence (local, gitignored): `logs/trigger-value-candidate.patch`,
+`trigger-value-{normal,profile,detail}*`, `trigger-value-size-audit.json`,
+focused/full test logs, `stereo-0-ladder-20260928-*.{log,json}` with the seven
+suffixes above, `trigger-value-*-state.json`, failed-setup/retry-flash logs and
+`output-{level-check,reference-level-check}.{wav,json,stderr}`. The accepted
+source is restored; the next output probe is built on that accepted source.

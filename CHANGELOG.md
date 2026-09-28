@@ -13,6 +13,11 @@ versioning and release process.
 
 ### Added
 
+- Recorded and rejected the owned trigger return-value optimization: redundant
+  default copies disappear, but means rise 0.32–0.38%; the ordinary workload
+  improves its 80% count while the layered workload shows no reliable deadline
+  benefit. All 984 Daisy tests pass; the accepted implementation is restored.
+
 - Profiling-only callback threshold counts, over-budget frequency and consecutive
   runs, published through a snapshot mailbox with explicit window IDs. The host
   report supports short diagnostic summaries and reports missing windows; the

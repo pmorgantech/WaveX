@@ -1986,6 +1986,14 @@ contrast, touch feel or rendering/audio behavior under load.
 
 ## HV-019 — Note-group allocation policy
 
+**2026-09-28 trigger-copy follow-up — still partial:** six 90-second screens
+reject the owned return-value candidate despite fewer default copies. Layered
+control/candidate peaks reach 112.9027% / 112.4421%, with two/one isolated
+inner overruns and zero sampled SD underruns. The [trial record](callback-performance-log.md#2026-09-28--owned-trigger-return-value-trial-rejected)
+retains identities, counts and the separate pre-timing debug-reader failure.
+Three-second SSL level checks confirm connected physical inputs, not continuity.
+Independent output, listening, full mixed-channel/soak and HV-042 remain open.
+
 **2026-09-28 measurement follow-up — still partial:** profiling images now report
 complete inner-interval threshold/over-budget counts and consecutive runs, with
 window IDs for missing reports. See the [counter trial](callback-performance-log.md#2026-09-28--callback-budget-frequency-and-observation-cost)
