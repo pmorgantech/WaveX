@@ -448,10 +448,10 @@ class VoiceManager {
     }
 
     WAVEX_ITCM_CODE_NAMED("voice.ApplyLiveParams") void ApplyLiveParams(const VoiceLiveParams& p) {
-        // One pow() per call, not one per voice: this runs at block rate from
+        // One base-2 exponential per call, not one per voice: this runs at block rate from
         // the audio callback whenever a control moved, and eight of them would
         // be eight transcendentals inside the deadline for no benefit.
-        const float live_pitch_scale = std::pow(2.0f, p.pitch_semitones / 12.0f);
+        const float live_pitch_scale = std::exp2(p.pitch_semitones / 12.0f);
         if (p.track == 0xFF) {
             live_pitch_scales_.fill(live_pitch_scale);
             live_pan_offsets_.fill(p.pan - .5f);

@@ -60,7 +60,7 @@ inline void ApplyParamLocks(VoiceTriggerParams& p, const Sequencer::ParamLock* l
                 p.pan = norm;
                 break;
             case PARAM_PITCH:
-                p.locked_pitch_scale = std::pow(2.0f, (norm * 2.0f - 1.0f) * 2.0f);
+                p.locked_pitch_scale = std::exp2((norm * 2.0f - 1.0f) * 2.0f);
                 break;
             case PARAM_GAIN:
                 p.gain_mul *= static_cast<float>(lock.value) / 32768.0f;

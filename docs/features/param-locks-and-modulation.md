@@ -102,12 +102,20 @@ destination, signed depth, curve and flags. Current destinations include
 cutoff, gain, pitch, pan, resonance, OSC1_PITCH, OSC2_PITCH, OSC_MIX,
 LFO1_RATE and LFO2_RATE. Wavetable-position destinations remain planned.
 
-**Evaluation model — control-rate, never per-sample**: once per control block (nominally 1 ms), each active voice sums its instrument routes before applying destination
-clamps. Cutoff and resonance are handed to the existing SVF through combined
-`VoiceFilter::SetParameters` once per block; gain/pan are block-constant
-multipliers and pitch updates the increment once per block. Callback cost is a
-measured gate, not an assumed constant; any future destination or callback
-change requires a fresh DWT capacity run.
+**Evaluation model — control-rate, never per-sample:** each active voice sums
+its Instrument routes before applying destination clamps. The normal control
+interval is one audio block (nominally 1 ms); sequencer events divide it into
+render slices, each with its own source advance and matrix evaluation. Cutoff
+and resonance use combined `VoiceFilter::SetParameters`; gain/pan multipliers
+and pitch increment remain constant within that slice. Callback cost is a
+measured gate, not an assumed constant; changes require a fresh DWT capacity run.
+
+Six voice-owned cache entries retain the final exponent and multiplier for
+cutoff, common/oscillator pitch and both LFO rates. Unchanged exponents reuse the
+value; changing exponents use the existing libm base-2 exponential (`exp2f`),
+whose installed implementation already contains a lookup table. Zero is exact
+unity. Slot accumulation order, clamping and per-slice evaluation are unchanged;
+there is no additional WaveX lookup table or cross-voice mutable cache.
 
 Resonance modulation uses a signed normalized offset. A full-depth source 1
 produces `+1`; routes are summed before the offset is clamped to `[-1, 1]`,
@@ -139,9 +147,10 @@ stays silent. Clearing the route restores the current base mix.
 LFO1_RATE/LFO2_RATE address the two Instrument LFOs, with full depth spanning
 ±4 octaves (1/16–16 times base rate). Routes sum and clamp before conversion;
 the effective rate stays within 0.01–100 Hz. Both Hz and tempo divisions can be
-modulated, preserving phase, note age, delay and fade. Each block advances the
-LFOs using the previous block's rate, evaluates the matrix, then publishes rates
-for the next block. This one-block delay makes self/cross-LFO routing causal.
+modulated, preserving phase, note age, delay and fade. Each control slice advances
+the LFOs using the previous slice's rate, evaluates the matrix, then publishes
+rates for the next slice. This one-control-interval delay makes self/cross-LFO
+routing causal.
 Clearing routes returns to the base rate on the next advance; retrigger resets
 rate modulation to unity.
 

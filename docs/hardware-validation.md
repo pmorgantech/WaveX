@@ -2030,6 +2030,13 @@ Average cost falls slightly; peak ranges overlap the preceding image. See
 [filter evidence](callback-performance-log.md#2026-09-27--filter-kernel-inlining)
 for image identities and limitations. All full HV-019 gates remain open.
 
+**2026-09-27 base-2 math follow-up — still partial:** replacing callback base-2
+powers with libm `exp2f` reduces the two short-run means by about 3.2%. Peaks
+are **105.3544% / 98.4008%**: one remains above deadline, and the passing short
+repeat does not close capacity acceptance. Functional checks and final sampled
+underrun/drop counters pass. See [math evidence](callback-performance-log.md#2026-09-27--base-2-exponential-library-trial)
+for image identities, numerical limits and remaining full-load/listening gates.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).

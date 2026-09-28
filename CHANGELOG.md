@@ -927,6 +927,12 @@ versioning and release process.
 
 ### Changed
 
+- Daisy modulation and pitch updates use libm's table-based `exp2f` for base-2
+  powers, retaining the existing per-voice cache and slice timing. Numerical
+  checks pass; matched short runs reduce average callback cost by about 3.2%,
+  with peaks at 1,054 / 984 µs. Base-1000 cutoff locks remain unchanged;
+  a deadline breach remains and capacity/listening acceptance stays open.
+
 - Forced the Daisy SVF/ladder sample kernels inline into their caller, removing
   per-sample QSPI calls without changing DSP arithmetic. Matched short runs show
   a small average reduction, overlapping peak ranges and continued deadline

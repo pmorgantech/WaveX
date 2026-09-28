@@ -11,6 +11,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <limits>
 
 using namespace WaveX::AudioEngine;
 
@@ -358,4 +359,36 @@ TEST(ModMatrix, MixAndLfoRatesSumClampAndClearIndependently) {
     EXPECT_FLOAT_EQ(value.oscillator_mix_offset, 0.f);
     EXPECT_FLOAT_EQ(value.lfo_rate_mul[0], 1.f);
     EXPECT_FLOAT_EQ(value.lfo_rate_mul[1], 1.f);
+}
+
+// Pin float accuracy for changing exponents independently of the cache's own
+// implementation. The nominal eight-route cutoff span is +/-32 octaves.
+TEST(ModMatrix, ExponentialMappingsStayAccurateAcrossMovingSources) {
+    ModScaleCache cache;
+    double worst_relative = 0;
+    for (int i = -32768; i <= 32768; ++i) {
+        const float power = static_cast<float>(i) / 1023.f;
+        const auto index = static_cast<uint8_t>((i + 32768) % 6);
+        const float actual = cache.Scale(index, power);
+        const double expected = std::pow(2.0, static_cast<double>(power));
+        worst_relative = std::fmax(worst_relative, std::fabs(actual / expected - 1.0));
+        ASSERT_EQ(cache.Scale(index, power), actual);
+    }
+    EXPECT_LE(worst_relative, 1.2e-7);
+    for (uint8_t i = 0; i < 6; ++i)
+        EXPECT_EQ(cache.Scale(i, 0.f), 1.f);
+}
+
+TEST(ModMatrix, ExponentialCacheRetainsSpecialValueAndRecoverySemantics) {
+    ModScaleCache cache;
+    const float infinity = std::numeric_limits<float>::infinity();
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    EXPECT_EQ(cache.Scale(0, -infinity), 0.f);
+    EXPECT_EQ(cache.Scale(0, infinity), infinity);
+    EXPECT_TRUE(std::isnan(cache.Scale(0, nan)));
+    EXPECT_EQ(cache.Scale(0, 0.f), 1.f);
+    EXPECT_EQ(cache.Scale(0, -0.f), 1.f);
+    EXPECT_EQ(cache.Scale(0, 128.f), infinity);
+    EXPECT_EQ(cache.Scale(0, -150.f), 0.f);
+    EXPECT_EQ(cache.Scale(0, 1.f), 2.f);
 }

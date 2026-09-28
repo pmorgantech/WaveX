@@ -150,13 +150,14 @@ struct ModSources {
 // Voice-owned memoization of the exponential destination mappings.
 // Keys are the final base-2 exponents, so changed routes/curves need no
 // separate invalidation and identical sums produce identical sound.
+// libm exp2 uses its existing table for changing inputs; no per-voice LUT is needed.
 struct ModScaleCache {
     float exponent[6] = {};
     float value[6] = {1, 1, 1, 1, 1, 1};
     float Scale(uint8_t index, float power) {
         if (power != exponent[index]) {
             exponent[index] = power;
-            value[index] = power != 0.f ? std::pow(2.f, power) : 1.f;
+            value[index] = power != 0.f ? std::exp2(power) : 1.f;
         }
         return value[index];
     }
@@ -297,7 +298,7 @@ inline ModDestinations EvaluateModMatrix(const ModSlot* slots,
 
     ModDestinations out;
     const auto scale = [cache](uint8_t index, float power) {
-        return cache ? cache->Scale(index, power) : (power != 0.f ? std::pow(2.f, power) : 1.f);
+        return cache ? cache->Scale(index, power) : (power != 0.f ? std::exp2(power) : 1.f);
     };
     // Exponential in octaves: modulation of a frequency has to be
     // multiplicative or the same depth means something different at 200 Hz

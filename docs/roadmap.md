@@ -81,7 +81,8 @@ hot-path logging disabled. Normal AXI SRAM has only **13,888 bytes** of static m
 heap/stack and active-import memory remain unmeasured. Hot-path logging OFF
 short screens reached **123.2863% / 125.8208%** before driver placement and
 **108.5129% / 108.8279%** afterward; filter inlining screens still breach at
-**109.1752% / 105.3942%**. Deadline breaches remain; isolate the
+**109.1752% / 105.3942%**; base-2 math screens reach **105.3544% / 98.4008%**.
+Deadline breaches remain; a sub-1-ms short repeat does not pass capacity. Isolate the
 remaining stage/IRQ costs with logging disabled, retaining burst admission,
 transport-tick and sample-loop work as remediation targets.
 
@@ -316,14 +317,17 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   QSPI math helpers (`powf`, `tanf`, `arm_sin_f32`) before selective relocation.
   A persistent bootloader-SRAM alternative requires an image below 480 KiB,
   D1/D2/D3 headroom, matched streaming/voice soak and flash/boot/DWT evidence.
-- **Exponential LUT candidate:** first benchmark the existing table-based libm
-  `exp2f` against `powf(2, x)` for moving modulation and pitch locks. Consider a
-  shared one-octave `2^x` table only if that leaves material cost. Keep these
-  separate from code-placement trials. Use the existing CMSIS interpolation kernel,
-  explicit startup initialization, finite/range handling and exact unity;
-  measure numerical/pitch error and DWT cost before adoption. Sine LFOs, fades
-  and integer note ratios are already tabulated. Filter tuning above 12 kHz
-  and saturation tables need independent response/stability/listening checks.
+- **Exponential preparation:** measure the remaining moving-exponent cost before
+  adding a shared one-octave `2^x` table beyond the existing libm implementation.
+  Keep table and code-placement trials separate. A WaveX table must use the
+  existing CMSIS interpolation kernel, explicit startup initialization,
+  finite/range handling and exact unity; measure numerical/pitch error and DWT
+  cost before adoption. Prepare live pitch scale with its foreground Track
+  snapshot; evaluate prepared cutoff/pitch locks with invalidation for live
+  recording, edits and Pattern replacement. Keep ownership and lookup memory
+  explicit. Sine LFOs, fades and integer note ratios are already tabulated.
+  Filter tuning above 12 kHz and saturation tables need independent
+  response/stability/listening checks.
 - **Event/link attribution:** use corrected exclusive stage/IRQ records to
   isolate burst admission, live-snapshot and repeated sub-block render/modulation
   costs before moving preparation out of the callback. Separate invariant

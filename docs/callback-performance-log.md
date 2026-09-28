@@ -1969,3 +1969,95 @@ Image SHA256 identities (frontend unchanged):
 - Detail OFF: `2e0d0fc24d43848b9d454836cc3e519dd48bd748c4c958ab6f33f5c00a552f0b`.
 - Normal: `09de1ac69ffde9e780f5c868a7cfa2c67b7108bd5a8bcbce658e7d8d31f538cc`.
 - Detail ON, build only: `89b9fa64f9da45ed44e8c3b085fbb76e9fbea46ff87918d638a85c5829ecc309`.
+
+## 2026-09-27 — Base-2 exponential library trial
+
+Source `86a4098` plus the math change. Four float expressions now use
+`std::exp2`: cached and uncached modulation mappings, pitch locks and live
+pitch updates. Exponent construction and float precision, final-exponent cache
+keys, zero identity, route ordering, clamps, control slices and LFO feedback
+are unchanged. The base-1000 cutoff lock mapping still uses `powf`; foreground
+Instrument preparation and startup note-ratio tables are unchanged.
+
+[Newlib documents `exp2f`](https://sourceware.org/newlib/libm.html#exp2) as the
+base-2 exponential. Inspection of this installed hard-float libm confirms a
+208-byte `exp2f` using the existing 32-entry table and double-precision hardware
+arithmetic (`logs/exp2-newlib-{symbols,disassembly}.txt`). The emitted candidate
+calls `exp2f` from each changed callback path; cutoff locks still call `powf`.
+This adds no WaveX table, initialization step, shared state or dependency.
+
+### What can be precalculated
+
+- Integer note/root ratios already use a startup table. Prepared Instrument
+  tuning is already computed in the foreground.
+- Modulation's six per-voice exponent/value cache entries already reuse
+  unchanged results, including constant note/velocity/random contributions.
+  Moving sources change the final sum each slice; freezing those values would
+  alter the sound. `exp2f` uses its own precomputed table for the changing input.
+- Live pitch scale can be prepared in the existing foreground-to-callback
+  Track snapshot. A future change must carry the derived scale with its matching
+  raw settings, retaining the existing immutable publication/coalescing rules.
+- Stored cutoff/pitch locks can retain derived values, but live lock recording,
+  step edits and Pattern replacement must invalidate/publish them correctly.
+  A shared bounded mapping table is another option; do not allocate full 16-bit
+  cutoff/pitch tables in scarce internal SRAM or assume SDRAM lookup is free.
+
+### Numerical and build checks
+
+The new host tests sweep 65,537 changing exponents slightly beyond +/-32 octaves
+against a double-precision reference, require relative error <=1.2e-7, check all
+six cache slots/repeated inputs/return to unity, and check infinity, NaN,
+overflow/underflow and recovery. Existing lock, live-pitch and cached-versus-fresh
+matrix behavior is retained. The focused run passes 113 tests.
+
+A separate 524,289-point host sweep found both float functions identical on
+that host, with maximum relative error 5.95199e-8 versus double precision
+(`logs/exp2-numerical-host.log`). This is not an ARM bit-identity claim or
+physical listening acceptance. Newlib may round differently from the host.
+
+Normal and both profiling configurations build. Normal static use is
+**46,248 / 65,536 bytes ITCM**, **510,400 / 524,288 AXI SRAM**, 62,208 DTCM,
+22,268 DMA D2 and 143,648 CPU D2; QSPI is 384,504 bytes. Relative to filter-only,
+ITCM falls 24 bytes and QSPI grows 232; runtime memory remains unmeasured.
+Detail-OFF uses 46,320 ITCM / 511,464 AXI; detail ON uses 46,920 / 515,400.
+
+Image SHA256 identities (frontend unchanged):
+
+- Detail OFF: `e0f2b1884366a0d18a9dc05402c98cde107ccb04a4b0fffe11f6a0b12000e7a0`.
+- Normal: `eecf0e2bb920a676cebae54def84c1897570d12258f4b2b09a5a76c150540bb6`.
+- Detail ON, build only: `a98a5716490f5b1b36b313bfabeec72df101cf716fb4d644a4a7bc0dd0a1b0b4`.
+
+### Matched detail-OFF results and decision
+
+Same combined workload, frontend, QSPI `-O2`, 480 MHz, 48 kHz / 48 frames,
+profiling ON and hot-path logs OFF as the filter-only comparison. USB import
+remains inactive. Each run contains 135 MIDI bursts and one Pattern file cycle.
+
+| Image / run | Duration | Windows / blocks | Weighted mean cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Filter-only, first | 90.350 s | 18 / 90,063 | 323,803.53 | 524,041 | 1,091.752 | 109.1752% |
+| Filter-only, repeat | 90.323 s | 18 / 90,064 | 323,678.71 | 505,892 | 1,053.942 | 105.3942% |
+| exp2, first | 90.285 s | 18 / 90,050 | 313,291.45 | 505,701 | 1,053.544 | 105.3544% |
+| exp2, repeat | 90.363 s | 18 / 90,068 | 313,276.52 | 472,324 | 984.008 | 98.4008% |
+
+Retain the base-2 change: average cost falls consistently by about **3.2%**
+(about 21.7 µs per callback). Observed peaks are lower, but remain variable and
+**one run still exceeds the deadline**; the sub-1-ms repeat cannot pass a
+capacity gate or erase the breach. Both functional runs pass with zero sampled
+stream underruns/console drops; final USB-drop and ISR-log counters are zero.
+These are short screens, not ten-minute/full mixed-channel one-hour acceptance.
+No attribution to cache, IRQ or individual math-call cycles is made from these
+whole-callback detail-OFF observations. The detailed image was build-checked,
+not flashed/timed in this experiment.
+
+Evidence: `logs/stereo-0-ladder-20260928-{011330,011610}.{log,json}` and
+`logs/exp2-off-state.json`. Continue batch/slice helper and dispatch placement,
+prepared-map traffic and explicit foreground preparation before a final full
+capacity run. Preserve earlier 85.3713%, 86.5040%, 121.8796% and subsequent
+logging-OFF deadline breaches. HV-019, runtime memory, listening and HV-042
+active USB import remain open.
+
+Normal profiling-OFF firmware was restored after the repeats. Both board probes
+passed; Daisy returned zero voices, samples, streaming, underruns, console/USB
+drops and ISR log attempts, and the frontend returned to Main Menu. Evidence:
+`logs/exp2-normal-restored.json`. Host/build commit gates remain required.
