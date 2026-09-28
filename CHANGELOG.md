@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Added an optional, readback-verified pitch-follow workload to callback timing.
+  The sample-rate LFO-limit cache trial passes 121 tests and three builds but
+  raises means 0.17–0.19%; the existing implementation remains active.
+
 - Recorded and rejected a bounded LFO sine polynomial: 140 focused tests and
   three startup-audited builds pass, but callback means rise 0.31% in both
   screens. The CMSIS kernel and accepted ITCM sine table remain active.

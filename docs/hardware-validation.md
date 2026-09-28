@@ -2440,6 +2440,17 @@ The numerical sweep does not replace listening or full-load validation. Earlier
 breaches, console-input attribution, capacity/soak, runtime-memory, physical/
 listening and active-import gates remain open.
 
+**2026-09-28 LFO sample-rate limits cache — rejected, gate still partial:**
+[Ownership, linked code, identities and pitch-follow comparisons](callback-performance-log.md#2026-09-28--voice-lfo-sample-rate-limits-cache)
+record 121 passing focused tests and three builds. With pitch-follow verified
+ON in every LFO, means rise **0.174% / 0.193%**. Peaks **88.7858% / 95.9194%**
+are both lower, but worst-case headroom is effectively unchanged from 96.1458%.
+All four candidate/reference screens have zero capture/stream/console errors
+and USB-drop/ISR-log counters. Restore the cache implementation; retain the
+optional benchmark flag with default OFF. Earlier breaches, console-input
+attribution, capacity/soak, runtime-memory, physical/listening and active-import
+gates remain open.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).

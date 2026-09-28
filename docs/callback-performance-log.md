@@ -4932,3 +4932,81 @@ Reference captures: `logs/stereo-0-ladder-20260928-{105856,110121}.{log,json}`.
 Experimental source, tests and build wiring are restored; the accepted CMSIS
 sine table remains ITCM. Earlier breaches, console-input attribution, capacity/
 soak, runtime-memory, physical/listening and active-import gates remain open.
+
+## 2026-09-28 — voice-LFO sample-rate limits cache
+
+Trial base: `693bdd0`, accepted global-LFO image after the rejected sine
+polynomial was restored. The callback-owned VoiceLfo already stores derived
+minimum/maximum rate increments and the normalized sample-rate key. Refresh
+those two increments only on first configuration or an actual sample-rate
+change. Pitch-follow or settings changes still recompute their dependent rate,
+delay/fade and waveform values; Start still resets phase/age/seed as before.
+No new state, cross-domain cache, destination hold or rate rounding is added.
+The existing whole-configuration match remains the first early exit.
+
+121 focused voice-LFO/voice tests pass. New coverage compares a reused voice
+with a fresh one over normalized zero, repeated and changed sample rates,
+changed followed pitches and both active rate clamps. Existing tests cover
+held-voice settings updates, exact rate progression, retrigger/free-run, age,
+sync changes and modulation limits. Python formatting/lint and syntax checks
+cover the benchmark extension.
+
+All three builds pass. Linked Configure grows from 624 to 684 bytes. Its two
+limit divisions are bypassed on same-rate configuration changes: for example,
+normal-image 0x9da compares the old and new rates, branching to the divisions
+at 0x88e only on a change; the equal path reaches 0x808. The actual Hz division
+still runs when required. Static emitted double-divide sites fall from four to
+three because the compiler also changes branch sharing; this count alone is
+not a runtime speed claim. The whole-configuration cache-hit path bypassed
+these divisions in the reference too.
+
+| Build | ITCM | Static DTCM | AXI | QSPI load |
+|---|---:|---:|---:|---:|
+| Normal | 59,536 | 62,200 | 515,040 | 389,320 |
+| Detail OFF | 59,656 | 62,200 | 516,104 | 392,280 |
+| Detail ON | 59,448 | 62,200 | 520,520 | 395,608 |
+
+Static RAM is unchanged. Total ITCM grows 64 / 64 / 56 bytes including layout;
+all three builds fit the 64 KiB cap. Existing startup/placement contracts stay
+unchanged; no library code or table moves.
+
+Candidate SHA256 (`lfo-limits`; frontend unchanged):
+
+- Detail OFF: `7ed887d1c980edf0f28df399599c0b8ab625726b96c5a0d3f3687523cf9183f7`.
+- Normal: `fe39143798aba036caa9a40c3dde20c528f8cbab193e10838c5bc0e5cdae2d16`.
+- Detail ON: `2e2e3bb35384adba8508ebe898e23d10b34b01662edbebac4fd742496d906b9e`.
+
+Add optional `--lfo-pitch-follow` to the bench script, default OFF. It sends the
+existing wire field, checks every LFO's returned `follow` value and records the
+flag and scenario text in the capture. Both reference and candidate use it ON,
+with changing 60/64/67 MIDI notes, Mono fallback and the existing combined ladder
+workload. This exercises configuration misses beyond the previous fixed-pitch
+LFO scenario. Run fresh controls; do not compare these means with pitch-follow
+OFF captures. Internal capture stops at its existing 20-second limit; active
+USB import and physical MIDI input are not covered.
+Reference image: `6aeb791f294aa1a456ae03d3a0109e41d8d3afc4f3c241d136eafdbe55a2246f`.
+
+| Image / run | Duration | Windows / blocks | Mean cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Pitch-follow reference first | 90.365 s | 18 / 90,028 | 276,859.35 | 458,708 | 955.642 | 95.5642% |
+| Pitch-follow reference repeat | 90.437 s | 18 / 90,029 | 276,836.87 | 461,500 | 961.458 | 96.1458% |
+| Limits cache first | 90.223 s | 18 / 90,025 | 277,340.80 | 426,172 | 887.858 | 88.7858% |
+| Limits cache repeat | 90.434 s | 18 / 90,030 | 277,370.37 | 460,413 | 959.194 | 95.9194% |
+
+**Reject the cache change; retain the optional benchmark flag.** Whole-callback
+means rise 0.174% / 0.193% (1.003 / 1.111 µs) despite skipping the intended
+same-rate limit divisions. Both observed peaks fall, but the worst is nearly
+unchanged (96.15% to 95.92%); two short screens do not establish dependable tail
+headroom. The extra code is not justified by this evidence. This does not
+remove the existing whole-configuration cache or change rate/clamp semantics.
+
+All four screens complete 135 MIDI bursts, one Pattern file cycle and 960,000
+captured frames without capture errors. Every configured LFO reads back follow=1.
+Sampled stream underruns/console drops and final USB-drop/ISR-log counters are
+zero. Evidence: `logs/stereo-0-ladder-20260928-{112723,112948,113406,113631}.{log,json}`,
+`logs/lfo-limits{,-reference}-state.json`, 121-test output, Python checks, all
+three candidate builds/images/symbols/disassemblies and extracted Configure
+bodies, `lfo-limits-baseline-configure.txt` and `lfo-limits-candidate.patch`.
+Source and experimental test are restored; script default remains pitch-follow
+OFF. Earlier breaches, console-input attribution, capacity/soak, runtime-memory,
+physical/listening and active-import gates remain open.

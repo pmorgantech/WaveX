@@ -119,7 +119,7 @@ def filter_edit(daisy, track, topology, high):
     return state
 
 
-def configure(daisy, track, mono, topology):
+def configure(daisy, track, mono, topology, lfo_pitch_follow=False):
     states = {"osc": [], "env": [], "lfo": [], "routes": []}
     states["osc"].append(osc(daisy, track, 0, mono))
     osc(daisy, track, 1, mono, op=2)
@@ -169,13 +169,14 @@ def configure(daisy, track, mono, topology):
             0,
             0,
             1,
-            0,
+            int(lfo_pitch_follow),
             20.0,
             0.001,
             0.003,
         )
         state = daisy.cmd("LFO", track, index)
         accepted(state, request)
+        assert int(state["follow"]) == int(lfo_pitch_follow), state
         states["lfo"].append(state)
     for slot, (source, destination) in enumerate(ROUTES):
         state = daisy.cmd("MOD", track, slot)
@@ -217,6 +218,11 @@ def main():
     parser.add_argument("--seconds", type=float, default=605)
     parser.add_argument("--record-source", type=int, choices=(0, 3))
     parser.add_argument("--arpeggiator", action="store_true")
+    parser.add_argument(
+        "--lfo-pitch-follow",
+        action="store_true",
+        help="Reconfigure voice LFO rates as changing notes follow pitch",
+    )
     parser.add_argument(
         "--mono-keys",
         action="store_true",
@@ -341,6 +347,7 @@ def main():
         "midi_bursts": 0,
         "midi_expression": args.midi_expression,
         "extended_modulation": args.extended_modulation,
+        "lfo_pitch_follow": args.lfo_pitch_follow,
         "live_lock_recording": args.live_lock_recording,
         "mono_keys": args.mono_keys,
         "melodic": args.melodic,
@@ -355,7 +362,9 @@ def main():
             f"{active_tracks} active Tracks, {args.layers} layers per note; "
             "two oscillators per voice from the same stereo PCM, "
             "Osc2 +17 cents; full-drive 24 dB filter; three envelopes; "
-            "two 20 Hz sine LFOs; eight routes per Instrument; "
+            "two sine LFOs (20 Hz base); "
+            f"pitch-follow {'on' if args.lfo_pitch_follow else 'off'}; "
+            "eight routes per Instrument; "
             "four locks per enabled step; sequencer; looped SD audition; "
             "live filter edits; pattern save/load every 60 seconds"
         ),
@@ -473,6 +482,7 @@ def main():
                     track,
                     force_mono,
                     int(args.topology == "ladder"),
+                    args.lfo_pitch_follow,
                 )
             )
         if args.arpeggiator:
