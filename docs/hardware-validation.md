@@ -2164,6 +2164,16 @@ underruns/console drops or final USB-drop/ISR-log counters. See
 Retain the correctness fix; this 120 BPM screen does not validate physical
 fractional-tempo onset timing. HV-031, capacity/soak and active import stay open.
 
+**2026-09-28 shared scheduler/arp timebase — still partial:** all three
+builds and 36 focused scheduler/arp tests pass, including exact frames at three
+sample rates and fine/coarse tempo changes. Two 48 kHz combined screens have
+flat mean cost (**+0.006% / -0.012%**) and peaks **96.8665% / 100.2115%**;
+the latter breaches the deadline. Sampled stream underruns/console drops and
+final USB-drop/ISR-log counters are zero. See
+[identities and evidence](callback-performance-log.md#2026-09-28--shared-scheduler-and-arp-rate-preparation).
+Retain the single timebase and remove the duplicate sample-rate assumption;
+no speed, capacity or physical MIDI/onset acceptance is claimed.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).

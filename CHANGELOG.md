@@ -932,6 +932,11 @@ versioning and release process.
 
 ### Changed
 
+- Arp scheduling now reuses the scheduler-owned prepared timebase, removing its
+  hardcoded 48 kHz calculation and refreshing the reciprocal only on rate change.
+  Host tests preserve exact frames across sample rates and tempo corrections;
+  matched 48 kHz callback timing is flat, with capacity gates still open.
+
 - Daisy global LFO now prepares rate/tick increments on change and refreshes
   wave/rate configuration at settings or synced-tempo boundaries. Per-tick phase,
   retriggers and sample-and-hold are preserved. Matched callback means improve

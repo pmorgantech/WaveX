@@ -68,7 +68,7 @@ class ArpRuntime {
                                          Sequencer::TriggerEvent* out,
                                          VoiceManager& voices,
                                          Record record) {
-        const double fpt = 48000.0 * 60.0 / (scheduler.Tempo() * 96.0);
+        const double fpt = scheduler.FramesPerTick();
         if (playing != playing_ || epoch != epoch_) {
             for (uint8_t t = 0; t < kNumTracks; ++t) {
                 End(t, 0, voices, record);
@@ -85,9 +85,9 @@ class ArpRuntime {
             free_tick_ += double(free_frames_ - free_anchor_) / free_fpt_;
             free_anchor_ = free_frames_;
             free_fpt_ = fpt;
+            per_frame_ = 1.0 / fpt;
         }
         start_ = playing ? start_tick : free_tick_ + double(free_frames_ - free_anchor_) / fpt;
-        per_frame_ = 1.0 / fpt;
         const double end = start_ + frames * per_frame_;
         size_t n = 0;
         for (uint8_t t = 0; t < kNumTracks; ++t) {

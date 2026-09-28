@@ -136,3 +136,63 @@ TEST_F(ArpRuntimeTest, RoundedOnsetAtBlockStartIsNotSkipped) {
         }
     }
 }
+
+TEST_F(ArpRuntimeTest, SharedTimebasePreservesFramesAcrossRatesAndTempoChanges) {
+    for (uint32_t rate: {48000u, 44100u, 96000u}) {
+        for (bool playing: {false, true}) {
+            Sequencer::SequencerScheduler scheduler;
+            scheduler.Init(rate, 48);
+            scheduler.SetPattern(&pattern);
+            if (playing)
+                scheduler.Start();
+            ArpRuntime arp;
+            arp.Sync(map.get(), voices, Record);
+            LiveNoteEvent press{{1, 0, 60}, 1, 1, 100};
+            arp.Input(press);
+            double anchor_tick = 0, next_tick = 0;
+            uint64_t anchor_frame = 0;
+            float tempo = 120;
+            double fpt = 60.0 * rate / (96.0 * tempo);
+            unsigned notes = 0;
+            for (uint64_t block = 0; block < 12000; ++block) {
+                const uint64_t frame = block * 48;
+                const float next_tempo =
+                    (block < 7000 ? 120.f : 153.f) + static_cast<float>((block / 31) % 5) * .03125f;
+                if (next_tempo != tempo) {
+                    anchor_tick += static_cast<double>(frame - anchor_frame) / fpt;
+                    anchor_frame = frame;
+                    tempo = next_tempo;
+                    fpt = 60.0 * rate / (96.0 * tempo);
+                    scheduler.SetTempo(tempo);
+                }
+                Sequencer::TriggerEvent output[16], unused[64];
+                const auto origin = scheduler.CurrentFrame();
+                const auto n = arp.Events(scheduler,
+                                          origin,
+                                          scheduler.PositionTicks(),
+                                          48,
+                                          playing,
+                                          scheduler.RunEpoch(),
+                                          output,
+                                          voices,
+                                          Record);
+                const auto due = anchor_frame + static_cast<uint64_t>(
+                                                    std::llround((next_tick - anchor_tick) * fpt));
+                const bool expected = due >= frame && due < frame + 48;
+                ASSERT_EQ(n, expected ? 1u : 0u)
+                    << rate << " Hz, playing " << playing << ", block " << block << ", due " << due
+                    << ", next tick " << next_tick << ", start tick "
+                    << anchor_tick + static_cast<double>(frame - anchor_frame) / fpt;
+                if (expected) {
+                    EXPECT_EQ(frame + output[0].frame - origin, due);
+                    EXPECT_DOUBLE_EQ(output[0].tick, next_tick);
+                    next_tick += Arp::kTicks[map->tracks[0].arp.division];
+                    ++notes;
+                }
+                if (playing)
+                    scheduler.Process(unused, 64);
+            }
+            EXPECT_GT(notes, 40u);
+        }
+    }
+}

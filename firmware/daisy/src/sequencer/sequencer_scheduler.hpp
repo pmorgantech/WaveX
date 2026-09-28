@@ -94,6 +94,8 @@ class SequencerScheduler {
     }
 
     float Tempo() const { return bpm_; }
+    // Shared callback timebase; refreshed by Init and every actual tempo change.
+    double FramesPerTick() const { return frames_per_tick_; }
 
     // Not owned; must stay valid (and, if playing, must only be mutated
     // under the caller's double-buffer discipline - see class comment)

@@ -3029,3 +3029,55 @@ zero. Evidence: `logs/stereo-0-ladder-20260928-{054742,055007}.{log,json}`,
 `logs/arp-rounding-state.json`, build/symbol/ELF files and focused host logs.
 HV-031 retains physical clock/onset verification; capacity/soak, runtime memory
 and HV-042 active import remain open. Earlier deadline breaches are preserved.
+
+## 2026-09-28 — Shared scheduler and arp rate preparation
+
+Source `a48b167` plus this trial. The scheduler owns sample rate and tempo, and already derives frames per tick
+when either changes. Arp event scheduling now reads that prepared value instead
+of independently recomputing it with a hardcoded 48 kHz numerator. The arp's
+existing tempo-change branch also refreshes ticks per frame; its free-running
+anchor is still advanced with the old rate before installing the new rate.
+No new cache fields or ownership domains are introduced. Fine clock-servo changes
+are retained, and gates continue to use the current block's conversion.
+
+The existing 48 kHz arithmetic is preserved; the shared timebase also makes free
+and running arp behavior consistent at other scheduler sample rates. Thirty-six
+focused scheduler/arp tests pass, including exact frames across 44.1, 48 and
+96 kHz, fine/coarse tempo changes, free/running modes, ten-minute grids, transport
+transitions and the separately fixed rounded-block-boundary regression.
+
+All three builds pass. Normal/detail-OFF/detail-ON ITCM is 54,888 / 55,008 /
+55,152 bytes (8 / 8 / 16 fewer than the boundary-fix reference). Arp Events and
+the rate getter remain inlined. AXI remains 510,208 / 511,272 / 515,400; static
+DTCM remains 62,208. Normal QSPI load usage is 385,256 bytes (-64).
+
+Image SHA256 identities (frontend unchanged):
+
+- Detail OFF: `6623600ed361811abfb24184e5c286dad19bffb5d7069a8975d932109479eda8`.
+- Detail ON: `9246a434a382fc91cf736860e7f43c9c4fa043cdc5ca9866cb9603d3adcb4087`.
+- Normal: `109c0a20f276fa29216e71ffa60c98419f4b5a3f2d5fd79b49adb1b1fa5076a1`.
+
+Matched detail-OFF combined workload, active USB import excluded:
+
+| Image / run | Duration | Windows / blocks | Mean callback cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Boundary-fix reference, first | 90.200 s | 18 / 90,018 | 290,651.02 | 470,298 | 979.788 | 97.9788% |
+| Boundary-fix reference, repeat | 90.378 s | 18 / 90,026 | 290,662.71 | 473,234 | 985.904 | 98.5904% |
+| Shared rate, first | 90.282 s | 18 / 90,023 | 290,669.62 | 464,959 | 968.665 | 96.8665% |
+| Shared rate, repeat | 90.417 s | 18 / 90,025 | 290,628.18 | 481,015 | 1,002.115 | 100.2115% |
+
+**Retain the shared timebase for ownership/correctness, with no measured speed
+gain.** Means are effectively flat (+0.006% / -0.012%, +0.04 / -0.07 µs).
+The repeat's 100.2115% peak breaches 1 ms. Removing two repeated divisions does
+not establish a useful callback gain in this whole-image comparison, nor does
+it isolate their cost from layout effects. The change removes a duplicate
+sample-rate assumption and adds no static storage; the exact-frame host tests
+cover the supported scheduler model at three rates. Board timing used 48 kHz.
+
+Both functional screens pass with 135 MIDI bursts and one Pattern file cycle
+each, zero sampled stream underruns/console drops and final zero USB drops/ISR
+logs. Evidence: `logs/stereo-0-ladder-20260928-{055745,060009}.{log,json}`,
+`logs/arp-rate-prep-state.json`, build/symbol/disassembly files and the focused
+arp/scheduler logs. HV-031 physical MIDI/onset checks, full capacity/soak,
+runtime memory and HV-042 active import remain open. Preserve historical
+breaches and this new over-budget peak.

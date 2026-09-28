@@ -32,7 +32,8 @@ The HAL-free generator lives in `sequencer/arpeggiator.hpp`; `audio/arp_runtime.
 adds bounded Track state, integer frame scheduling and voice-group gates. Arp
 notes join the chronologically rendered sequencer events. Running transport uses
 the sequencer's straight 96-PPQN timebase, excluding swing. Stopped transport uses
-an integer free-running grid at the current tempo. Generated note-on/off pairs
+an integer free-running grid at the current tempo. Both derive rate conversion
+from the scheduler-owned sample rate and tempo. Generated note-on/off pairs
 feed the melodic live recorder with their own identities. Onset admission and
 late-event catch-up both use rounded audio frames: a tick just before a block
 boundary is still admitted if it rounds to that block's first frame.
