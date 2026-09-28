@@ -3443,3 +3443,56 @@ counters. Evidence: `logs/stereo-0-ladder-20260928-{070057,070322}.{log,json}` a
 `logs/sine-table-state.json`, alongside the image/ELF/table evidence above.
 Capacity/soak/runtime memory, physical MIDI/listening and HV-042 active USB
 import remain open. No custom sine approximation or phase/rate change is used.
+
+## 2026-09-28 — Exact mixer mute-ramp preparation
+
+TrackMixer is callback-owned. Its ramp step is derived only from sample rate
+and nonzero block frame count. The candidate caches the exact original divide,
+invalidates the key in SetSampleRate/Reset, and recomputes on block-size change.
+Scene interpolation, mute targets/clamping, zero-frame no-op, default rate and
+rate fallback remain unchanged. No new cross-domain handoff is introduced.
+
+A reciprocal multiply was deliberately not substituted: float32 at 48 kHz and
+48 frames gives a slightly different step, changing descending-ramp exact-zero
+arrival from block 6 to block 5. The new test compares every gain value and Settled
+result against the original arithmetic across eight rates, repeated/changing/
+zero blocks, rate changes, mute toggles and Reset. All 28 mixer tests pass.
+The cache grows the mixer from 524 to 532 bytes; it is ordinary initialized AXI
+storage, not NOLOAD DTCM. First use is keyed by zero cached frames and positive
+Tick sizes. All three Daisy builds fit and preserve trigger-batch inlining.
+
+The measured candidate is `93f7d4a` plus only the mixer cache and its host test.
+Earlier `mixer-ramp` images included the rejected sine-code relocation and were
+not flashed; `mixer-ramp-table` includes the accepted sine-table placement.
+Normal/detail-OFF/detail-ON ITCM is 56,880 / 57,000 / 57,016 bytes; AXI is
+515,040 / 516,104 / 520,520. The object grows eight bytes; normal AXI grows
+32 bytes including layout/alignment, while both profiling AXI totals are
+unchanged. Static DTCM remains 62,208. Normal QSPI load is 389,120 bytes.
+
+Image SHA256 identities (frontend unchanged):
+
+- Detail OFF: `51acd8b3ba3d9c02023be4af99924aef0d7784bd427094fefd556c11e641185f`.
+- Detail ON: `b02bd1882964334bee3443cad969192644961bdf39571d24b331e3152c2a7d07`.
+- Normal: `dee7fd77a7aed8111d2cac828de9db35623c332809eab1e29864bb7d827fd96d`.
+
+Matched detail-OFF combined workload, active USB import excluded:
+
+| Image / run | Duration | Windows / blocks | Mean callback cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Sine-table reference, first | 90.228 s | 18 / 90,022 | 286,322.83 | 453,158 | 944.079 | 94.4079% |
+| Sine-table reference, repeat | 90.174 s | 18 / 90,029 | 286,318.49 | 445,825 | 928.802 | 92.8802% |
+| Mixer cache, first | 90.347 s | 18 / 90,022 | 285,664.15 | 453,107 | 943.973 | 94.3973% |
+| Mixer cache, repeat | 90.161 s | 18 / 90,026 | 285,628.37 | 468,943 | 976.965 | 97.6965% |
+
+**Retain the exact step cache.** Mean callback cost falls 0.230% / 0.241%
+(1.37 / 1.44 µs) in the paired screens. This is a whole-image gain: it does not
+isolate the single division from instruction/layout effects. Peak variation,
+including the higher repeat peak, gives no worst-case guarantee. No ramp
+arithmetic or audible transition timing is intentionally changed.
+
+Both screens pass with 135 MIDI bursts and one Pattern file cycle each, zero
+sampled stream underruns/console drops and final zero USB-drop/ISR-log counters.
+Evidence: `logs/stereo-0-ladder-20260928-{071328,071553}.{log,json}`,
+`logs/mixer-ramp-table-state.json`, all three images/build logs/symbol tables,
+and the 28 shared mixer tests. Capacity/soak/runtime memory, physical mute/Scene
+listening and HV-042 active import remain open.

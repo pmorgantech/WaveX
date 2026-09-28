@@ -950,6 +950,10 @@ versioning and release process.
 
 ### Changed
 
+- Cache the exact mixer mute-ramp step at sample-rate/block-size changes.
+  Exact-value and settling tests preserve existing transitions; paired callback
+  means improve 0.23–0.24%, with capacity and physical acceptance still open.
+
 - Daisy copies the byte-identical CMSIS sine table into ITCM while retaining
   its kernel in QSPI. Matched callback means improve about 0.27–0.32%; two peaks
   fall to 94.4079% / 92.8802%. The 2,056-byte ITCM cost is measured in all builds;

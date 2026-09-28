@@ -259,6 +259,48 @@ TEST(TrackMixer, ResetDoesNotFadeEverythingBackIn) {
 
 // --- wire encoding (MSG_MIX_OP) -------------------------------------------
 
+TEST(TrackMixer, PreparedRampMatchesExactValuesAndSettlingAcrossRateAndBlockChanges) {
+    const float rates[] = {48000.f, 44100.f, 96000.f, 192000.f, 100.f, 200.f, 0.f, -1.f};
+    const uint32_t blocks[] = {48, 48, 48, 48, 48, 48, 0, 1, 16, 64, 256};
+    for (float initial_rate: rates) {
+        SCOPED_TRACE(initial_rate);
+        TrackMixer mixer;
+        float rate = initial_rate > 0 ? initial_rate : 48000.f;
+        mixer.SetSampleRate(initial_rate);
+        float level = 1.f;
+        bool muted = false;
+        for (unsigned block = 0; block < 400; ++block) {
+            SCOPED_TRACE(block);
+            if (block % 29 == 0) {
+                muted = !muted;
+                mixer.SetMute(0, muted);
+            }
+            if (block == 150 || block == 300) {
+                rate = block == 150 ? 44100.f : 48000.f;
+                mixer.SetSampleRate(rate);
+            }
+            if (block == 225) {
+                mixer.Reset();
+                muted = false;
+                level = 1.f;
+            }
+            const auto frames = blocks[block % (sizeof(blocks) / sizeof(blocks[0]))];
+            const float target = muted ? 0.f : 1.f;
+            if (frames) {
+                const float ramp_frames = kMuteRampSeconds * rate;
+                const float step = ramp_frames > 1.f ? float(frames) / ramp_frames : 1.f;
+                if (level < target)
+                    level = std::min(target, level + step);
+                else if (level > target)
+                    level = std::max(target, level - step);
+            }
+            mixer.Tick(frames);
+            EXPECT_EQ(mixer.GainFor(0), level);
+            EXPECT_EQ(mixer.Settled(), level == target);
+        }
+    }
+}
+
 TEST(TrackMixWire, GainAnchorPoints) {
     EXPECT_EQ(WaveX::Mix::GainDbToWire(kMinGainDb), 0) << "the floor must encode as 0";
     EXPECT_EQ(WaveX::Mix::GainDbToWire(0.0f), 6000);

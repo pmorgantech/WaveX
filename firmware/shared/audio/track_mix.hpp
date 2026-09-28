@@ -185,7 +185,10 @@ class TrackMixer {
         scene_frames_ = frames;
     }
     /// Block-rate ramping needs to know how long a block is in seconds.
-    void SetSampleRate(float hz) { sample_rate_hz_ = hz > 0.0f ? hz : 48000.0f; }
+    void SetSampleRate(float hz) {
+        sample_rate_hz_ = hz > 0.0f ? hz : 48000.0f;
+        mute_step_frames_ = 0;
+    }
 
     void SetGain(uint8_t track, float linear) {
         if (track < kNumTracks) {
@@ -246,11 +249,15 @@ class TrackMixer {
             }
             scene_frames_ -= frames;
         }
-        const float ramp_frames = kMuteRampSeconds * sample_rate_hz_;
-        // A ramp shorter than one block still has to make progress, or a small
-        // block size would leave the envelope stuck part-way.
-        const float step =
-            ramp_frames > 1.0f ? (static_cast<float>(block_frames) / ramp_frames) : 1.0f;
+        if (mute_step_frames_ != block_frames) {
+            const float ramp_frames = kMuteRampSeconds * sample_rate_hz_;
+            // Cache the original divide, not a reciprocal multiply: rounding
+            // can change which block reaches the exact target.
+            mute_step_ =
+                ramp_frames > 1.0f ? (static_cast<float>(block_frames) / ramp_frames) : 1.0f;
+            mute_step_frames_ = block_frames;
+        }
+        const float step = mute_step_;
 
         for (uint8_t t = 0; t < kNumTracks; ++t) {
             const float target = tracks_[t].mute ? 0.0f : 1.0f;
@@ -305,6 +312,8 @@ class TrackMixer {
         }
         master_gain_ = 1.0f;
         scene_frames_ = 0;
+        mute_step_frames_ = 0;
+        mute_step_ = 0.0f;
     }
 
    private:
@@ -332,6 +341,8 @@ class TrackMixer {
                                      1.0f};
     float master_gain_ = 1.0f;
     float sample_rate_hz_ = 48000.0f;
+    uint32_t mute_step_frames_ = 0;
+    float mute_step_ = 0.0f;
 };
 
 }  // namespace Mix

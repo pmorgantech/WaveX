@@ -2230,6 +2230,15 @@ Retain the table, using **56,856 / 56,976 / 56,864 bytes** of ITCM in normal/
 detail-OFF/detail-ON builds. AXI and static DTCM are unchanged. These short
 screens do not pass capacity/soak, physical acceptance or active USB import.
 
+**2026-09-28 mixer-ramp preparation — still partial:** 28 shared mixer tests
+preserve exact gain values and settling across sample rates, changing/zero block
+sizes, target changes and reset. All three Daisy builds fit. Paired combined
+screens reduce mean cost **0.23–0.24%**, with peaks **94.3973% / 97.6965%**.
+Sampled stream underruns/console drops and final USB-drop/ISR-log counters are
+zero. See [identities, memory and evidence](callback-performance-log.md#2026-09-28--exact-mixer-mute-ramp-preparation).
+Retain the cache; mute/Scene listening remains under HV-006 and the existing
+019e comparison, and capacity/soak/active USB import remain open.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).
