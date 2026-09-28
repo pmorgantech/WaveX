@@ -77,7 +77,7 @@ work; temporarily lowering USB debug IRQ priority did not remove deadline
 breaches. Direct IRQ tracing also found a 120.5279% detailed block with no
 recorded IRQ overlap. Resolve burst admission, repeated sub-block render/modulation
 work and true event-to-IRQ entry latency, then repeat the complete gate with
-hot-path logging disabled. Normal AXI SRAM has only **13,696 bytes** of static margin; runtime
+hot-path logging disabled. Normal AXI SRAM has only **14,080 bytes** of static margin; runtime
 heap/stack and active-import memory remain unmeasured. Hot-path logging OFF
 short screens reached **123.2863% / 125.8208%** before driver placement and
 **108.5129% / 108.8279%** afterward; filter inlining screens still breach at
@@ -340,10 +340,6 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   bursts and repeated polling; coalesce replaceable telemetry where justified.
   Rejected enqueue attempts are not automatically lost musical events.
 - **Callback preparation experiments (after concrete placement):**
-  Prioritize direct rendering into `out + offset` under an explicit accumulation
-  contract: remove per-slice scratch clearing and the add-back pass, verifying
-  pre-existing stream content, silence, slice bounds, peaks and float rounding.
-  If scratch remains necessary, measure DTCM placement as a separate trial.
   1. Remove avoidable event/selection/command initialization and scheduler event
      copies only with a write-before-read/lifetime proof; preserve bounded
      admission and stable event ordering. Guard sorts for zero/one event.
@@ -360,8 +356,8 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   3. Measure inline idle paths for Pattern exchange, disabled LFO/CV work,
      DWT reads and removal of redundant CPU metering. Move telemetry roots and
      recording normalization to foreground snapshots with explicit field meaning
-     and overflow bounds. Batch recorder copies; evaluate direct render
-     accumulation and DTCM scratch/mixer/master state without violating DMA,
+     and overflow bounds. Batch recorder copies; evaluate DTCM mixer/master
+     state without violating DMA,
      initialization or the 64 KiB static DTCM cap reserved against stack growth.
   4. Split prepared Track DSP settings from compact per-zone sample records;
      prepare fade frames, envelope rates, LFO constants and filter coefficients

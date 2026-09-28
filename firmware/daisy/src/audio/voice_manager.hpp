@@ -954,7 +954,6 @@ class VoiceManager {
     // silence (release complete) or - for a non-looping voice - once
     // playback reaches end_frame with the envelope not yet started
     // releasing (treated as an implicit release-from-here).
-    WAVEX_ITCM_CODE_NAMED("voice.Render")
     // Optional caller-owned peak hold, one cell per Track. Records the maximum
     // individual voice contribution, not a phase-dependent sum/clip meter.
     void Render(float* out_l, float* out_r, size_t block_size, float* track_peaks = nullptr) {
@@ -962,6 +961,14 @@ class VoiceManager {
             out_l[i] = 0.0f;
             out_r[i] = 0.0f;
         }
+        RenderAdd(out_l, out_r, block_size, track_peaks);
+    }
+
+    // Add voice contributions into an initialized, caller-owned stereo span.
+    // Does not clear it: silence and delayed starts preserve existing content.
+    // Peak holds measure individual voices and exclude pre-existing samples.
+    WAVEX_ITCM_CODE_NAMED("voice.RenderAdd")
+    void RenderAdd(float* out_l, float* out_r, size_t block_size, float* track_peaks = nullptr) {
         for (uint8_t vi = 0; vi < WAVEX_NUM_VOICES; ++vi) {
             Voice& v = voices_[vi];
             if (v.state != VoiceState::Playing)

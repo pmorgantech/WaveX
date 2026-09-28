@@ -2412,3 +2412,78 @@ zero. Evidence: `logs/stereo-0-ladder-20260928-{033411,033636}.{log,json}`,
 Full HV-019 capacity/soak, runtime memory, physical listening and HV-042 active
 USB import remain open; earlier 85.3713%, 86.5040%, 121.8796% and later
 breaches remain valid.
+
+## 2026-09-27 — Direct voice accumulation
+
+Source `5fae4d2` plus this trial. `VoiceManager::RenderAdd` borrows an already
+initialized stereo span and adds each voice directly. `Render` retains its
+clear-then-render contract for existing callers/tests. The production slice
+helper passes `out[0/1] + offset`, removing the two 48-float AXI scratch arrays,
+their clears and the add-back traversal. The callback first fills streamed
+frames and zeroes any remainder. libDaisy's callback float outputs are CPU-owned;
+its integer SAI DMA buffers and cache/ownership protocol are unchanged. The
+float output already lives on the callback stack in DTCM, so direct rendering
+needs no new static DTCM allocation.
+
+All three firmware variants build; **216 focused host tests pass**, including
+silent/nonzero output preservation, guard samples around subspans, delayed
+starts, fractional stereo playback, repeated admission/stealing across three
+slices per block, both filter topologies and peak holds. Independent engines
+compare scratch-then-add with direct accumulation over 16 blocks per topology.
+Maximum observed absolute difference is at most **6e-8** in these fixtures,
+under the 2e-6 regression tolerance; addition order changes, so bit-identical
+audio is not claimed. This host comparison is not physical listening acceptance.
+Numerical evidence: `logs/render-accumulate-numerical.xml`.
+
+Profile ELF places `RenderAdd` in ITCM at `0x1d7c`, 7,444 bytes; its disassembly
+has no `memset` calls and the `vm_l/vm_r` symbols are absent. Normal ITCM is
+**50,056 / 65,536** (-136), AXI **510,208 / 524,288** (-384; 14,080 margin),
+QSPI 384,672 bytes. Static DTCM remains 62,208 / 65,536; DMA/CPU D2 remain
+22,268 / 143,648. Detail OFF uses 50,184 ITCM / 511,272 AXI; detail ON
+50,944 / 515,400. Static figures do not establish runtime stack/heap margins.
+
+Image SHA256 identities (frontend unchanged):
+
+- Detail OFF: `ed76c1aa03be553d822f9f917ef223ce705625c078112ce8cc4a5267eb253dc6`.
+- Normal: `73db0e2908337cd1539721c99e0a44c310279e2b7c782e097d9a769d69e659d6`.
+- Detail ON, build only: `e7450463be640f81b82002cb749b294dfb48e7712d9dd1a365ff9459d44d4558`.
+
+Same combined detail-OFF workload as the named-render reference; active USB
+import excluded.
+
+| Image / run | Duration | Windows / blocks | Weighted mean cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Named render, first | 90.192 s | 18 / 90,025 | 299,469.06 | 491,999 | 1,024.998 | 102.4998% |
+| Named render, repeat | 90.573 s | 18 / 90,038 | 299,426.54 | 472,723 | 984.840 | 98.4840% |
+| Direct accumulation, first | 90.200 s | 19 / 95,167 | 297,562.73 | 475,581 | 990.794 | 99.0794% |
+| Direct accumulation, repeat | 90.387 s | 19 / 95,047 | 297,525.57 | 449,868 | 937.225 | 93.7225% |
+
+Retain direct accumulation: both matched means fall about **0.64%**, roughly
+**4 µs per callback**, and the normal image frees 384 bytes of AXI SRAM.
+The five-second reporting windows straddle workload boundaries, giving 19
+complete reports per candidate run versus 18 in the reference; these are
+whole-image short screens, not an isolated kernel benchmark. The two observed
+peaks are below 1 ms, but ranges overlap the reference and 99.0794% leaves
+insufficient headroom. No reliable worst-case gain or full capacity pass is
+claimed. Scratch no longer exists, so the conditional DTCM scratch-placement
+alternative is unnecessary; mixer/master placement remains a separate trial.
+
+Both clean functional runs pass with 135 MIDI bursts and one Pattern file
+cycle each; sampled stream underruns/console drops and final USB-drop/ISR-log
+counters are zero. Evidence:
+`logs/stereo-0-ladder-20260928-{034734,034958}.{log,json}`,
+`logs/render-accumulate-clean-boot-state.json`,
+`logs/render-accumulate-state.json`, symbols and render disassembly.
+Earlier 85.3713%, 86.5040%, 121.8796% and subsequent breaches remain valid.
+Full HV-019 capacity/soak, runtime memory, listening (019e) and HV-042 active
+USB import remain open.
+
+The initial accumulation attempt `logs/stereo-0-ladder-20260928-034419.json`
+aborted at its setup baseline before the timed workload: `STATE` reported four
+console RX **bytes** dropped, eight voices, streaming active and zero stream
+underruns. The counter is `LineReader::DroppedBytes`, not lost MIDI events;
+it increments when bytes arrive while a complete command is still held. The
+specific sender/timing cause is not established. The failed attempt and
+`logs/render-accumulate-setup-failed-state.json` are preserved; it supplies no
+matched timing result. The identical image is reflashed for a fresh-counter
+retry; no firmware or benchmark pacing change is made.

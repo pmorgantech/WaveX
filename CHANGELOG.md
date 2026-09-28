@@ -927,6 +927,13 @@ versioning and release process.
 
 ### Changed
 
+- Daisy voices now accumulate directly into initialized callback output slices,
+  removing the 384-byte AXI scratch pair, per-slice clearing and add-back pass.
+  Matched clean runs lower mean callback cost about 0.64% (4 µs); host stereo
+  comparisons preserve peak holds with at most 6e-8 sample difference in the
+  fixtures. The 99.0794% short-run peak does not close capacity acceptance;
+  failed setup-console evidence and deferred listening checks are recorded.
+
 - Daisy render slices now use a named ITCM helper with explicit borrowed inputs.
   Matched short runs lower mean callback cost about 0.21–0.25%; peaks still
   include a deadline breach. Scratch accumulation is unchanged for this trial.

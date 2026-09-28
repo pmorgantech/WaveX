@@ -33,6 +33,15 @@ gain; `PARAM_VOLUME` aliases that target.
 - Track mute uses the existing 5 ms block-rate ramp in `TrackMixer`;
   Scene morphing remains future work.
 
+Resident voices use `VoiceManager::RenderAdd` on each chronological output
+slice. The callback initializes every frame from streamed audition or silence
+before voice summation; no intermediate voice scratch or add-back pass remains.
+The overwrite `Render` API retains clear-then-render behavior for other callers.
+Direct accumulation changes floating-point addition order; bounded host
+comparisons and short DWT results are recorded in the
+[performance log](../callback-performance-log.md#2026-09-27--direct-voice-accumulation).
+Physical mix/listening acceptance remains [HV-019e](../hardware-validation.md#hv-019--note-group-allocation-policy).
+
 Master gain is callback-owned and applied after audition and voice summation,
 before the existing stereo meters. Both channels use the same sample gain.
 Repeated identical controls do not restart its fixed 5 ms ramp; a new target

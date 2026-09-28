@@ -413,16 +413,15 @@ static WAVEX_ITCM_CODE_NAMED("sequencer.RenderSlice") void RenderSequenceSlice(
     }
     if (!s_voice_manager.ActiveVoiceCount() || context.size > Timebase::kBlockSize)
         return;
-    static float vm_l[Timebase::kBlockSize], vm_r[Timebase::kBlockSize];
+    // Callback initialized every output frame from the stream or silence.
+    // Only this chronological slice is borrowed by the voice renderer.
     {
         PROFILE_SCOPE(voice_render);
         CALLBACK_DETAIL_SCOPE(Render);
-        s_voice_manager.Render(
-            vm_l, vm_r, frames, context.metering ? s_mix_meter_window.Peaks() : nullptr);
-    }
-    for (size_t i = 0; i < frames; ++i) {
-        context.out[0][offset + i] += vm_l[i];
-        context.out[1][offset + i] += vm_r[i];
+        s_voice_manager.RenderAdd(context.out[0] + offset,
+                                  context.out[1] + offset,
+                                  frames,
+                                  context.metering ? s_mix_meter_window.Peaks() : nullptr);
     }
 }
 
@@ -2281,7 +2280,7 @@ void Callback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, size_t
 
     // MIDI note path (roadmap Phase 1 item 8): apply pending note events,
     // then mix the RAM-resident voices on top of the streaming/ring
-    // content above. Render() only runs when a voice is active, so the
+    // content above. RenderAdd() only runs when a voice is active, so the
     // startup silence requirement is preserved. All callback-safe: fixed
     // buffers, no allocation, no I/O, no logging.
     s_recording.Get().Commands(s_voice_manager);

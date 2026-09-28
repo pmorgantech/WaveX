@@ -2646,3 +2646,94 @@ TEST(VoiceManagerModulationTest, MidiSourcesFollowTrackIncludingReleaseAndNextTr
     vm.TickModulation(resolver, {}, 48, &midi.Acquire());
     EXPECT_NEAR(vm.GetVoice(2).mod_pitch_mul, std::pow(2.f, 2.f / 12), 1e-6);
 }
+
+TEST(VoiceRenderAccumulation, SilentSubspanPreservesInputAndOverwriteStillClears) {
+    VoiceManager vm;
+    vm.Init(48000);
+    float l[50], r[50];
+    std::fill_n(l, 50, .25f);
+    std::fill_n(r, 50, -.75f);
+    vm.RenderAdd(l + 1, r + 1, 48);
+    for (unsigned i = 0; i < 50; ++i) {
+        EXPECT_FLOAT_EQ(l[i], .25f);
+        EXPECT_FLOAT_EQ(r[i], -.75f);
+    }
+    vm.Render(l + 1, r + 1, 48);
+    EXPECT_FLOAT_EQ(l[0], .25f);
+    EXPECT_FLOAT_EQ(l[49], .25f);
+    EXPECT_FLOAT_EQ(r[0], -.75f);
+    EXPECT_FLOAT_EQ(r[49], -.75f);
+    for (unsigned i = 1; i < 49; ++i) {
+        EXPECT_FLOAT_EQ(l[i], 0);
+        EXPECT_FLOAT_EQ(r[i], 0);
+    }
+}
+
+TEST(VoiceRenderAccumulation, MatchesScratchAcrossSlicesTriggersStereoAndPeakHolds) {
+    // Distinct deterministic stereo channels, mixed signs and fractional tuning
+    // expose summation rounding, interpolation and independent filter histories.
+    std::vector<int16_t> pcm(512);
+    for (unsigned i = 0; i < pcm.size(); ++i)
+        pcm[i] = static_cast<int16_t>(static_cast<int>((i * 997u) % 28001u) - 14000);
+    for (auto topology: {WaveX::AudioEngine::FilterTopology::WaveXSvf,
+                         WaveX::AudioEngine::FilterTopology::Ladder}) {
+        VoiceManager scratch, direct;
+        scratch.Init(48000);
+        direct.Init(48000);
+        float expected_peaks[16]{}, actual_peaks[16]{};
+        float largest_error = 0;
+        bool rendered_nonzero = false;
+        for (unsigned block = 0; block < 16; ++block) {
+            float expected_l[50], expected_r[50], actual_l[50], actual_r[50];
+            for (unsigned i = 0; i < 50; ++i) {
+                expected_l[i] = actual_l[i] = static_cast<float>(static_cast<int>(i) - 23) * .013f;
+                expected_r[i] = actual_r[i] = static_cast<float>(static_cast<int>(i) - 31) * -.019f;
+            }
+            unsigned offset = 0;
+            for (unsigned frames: {13u, 7u, 28u}) {
+                auto p = FlatParams(pcm.data(), 256, 60, 101, .37f);
+                p.track = static_cast<uint8_t>((block + offset) % 16);
+                p.channels = 2;
+                p.loop = true;
+                p.pitch_ratio_mul = 1.037f;
+                p.filter_topology = topology;
+                p.filter_cutoff_hz = 3700;
+                p.start_offset_frames = 3;
+                p.release_s = .002f;
+                const auto expected_id = scratch.TriggerGroup(&p, 1);
+                const auto actual_id = direct.TriggerGroup(&p, 1);
+                EXPECT_EQ(expected_id, actual_id);
+                scratch.TickModulation({}, {}, frames);
+                direct.TickModulation({}, {}, frames);
+                float voice_l[48], voice_r[48];
+                scratch.Render(voice_l, voice_r, frames, expected_peaks);
+                direct.RenderAdd(
+                    actual_l + 1 + offset, actual_r + 1 + offset, frames, actual_peaks);
+                for (unsigned i = 0; i < frames; ++i) {
+                    rendered_nonzero |= voice_l[i] != 0 || voice_r[i] != 0;
+                    expected_l[1 + offset + i] += voice_l[i];
+                    expected_r[1 + offset + i] += voice_r[i];
+                }
+                offset += frames;
+            }
+            for (unsigned i = 0; i < 50; ++i) {
+                largest_error = std::max(largest_error, std::fabs(actual_l[i] - expected_l[i]));
+                largest_error = std::max(largest_error, std::fabs(actual_r[i] - expected_r[i]));
+                EXPECT_NEAR(actual_l[i], expected_l[i], 2e-6f);
+                EXPECT_NEAR(actual_r[i], expected_r[i], 2e-6f);
+            }
+            for (unsigned i: {0u, 49u}) {
+                EXPECT_FLOAT_EQ(actual_l[i], expected_l[i]);
+                EXPECT_FLOAT_EQ(actual_r[i], expected_r[i]);
+            }
+            for (unsigned t = 0; t < 16; ++t)
+                EXPECT_EQ(actual_peaks[t], expected_peaks[t]);
+            EXPECT_EQ(direct.ActiveVoiceCount(), scratch.ActiveVoiceCount());
+        }
+        EXPECT_TRUE(rendered_nonzero);
+        RecordProperty(topology == WaveX::AudioEngine::FilterTopology::Ladder
+                           ? "ladder_max_error_nanounits"
+                           : "svf_max_error_nanounits",
+                       static_cast<int>(std::ceil(largest_error * 1e9f)));
+    }
+}

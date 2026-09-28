@@ -2080,6 +2080,15 @@ unchanged; see [trial evidence](callback-performance-log.md#2026-09-27--named-re
 Full capacity/soak, runtime memory, physical listening and active-import gates
 remain open.
 
+**2026-09-27 direct accumulation — still partial:** 216 focused host tests and
+all three builds pass. Two clean combined screens reduce mean callback cost
+about 0.64%, with peaks **99.0794% / 93.7225%**, zero sampled stream underruns
+and zero console/USB drops or ISR-log attempts. An earlier attempt aborted
+before timing with four console RX bytes dropped; cause remains unisolated.
+See [image identities and all evidence](callback-performance-log.md#2026-09-27--direct-voice-accumulation).
+Scratch removal frees 384 normal AXI bytes; no runtime-memory or capacity gate
+is closed. Host sample comparisons do not replace 019e below.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).
@@ -2122,6 +2131,18 @@ the existing DWT logger. Preserve source fixtures and record exact image hashes.
   delay and the complete 019a/019b timing/underrun criteria. **Blocker:** no
   independent event-to-IRQ trace or post-remediation capacity result yet; the
   90-second trace above only partially covers this procedure.
+
+- [ ] **019e — Direct-accumulation mix/listening:** Use the named-render and
+  direct-accumulation normal images identified in the performance log, identical
+  resident stereo fixtures, streamed audition, stereo audio capture and monitors.
+  Capture/listen to silence → resident onset, stream-only → stream-plus-voices,
+  split-frame retriggers/steals, release tails, both filter topologies, Track
+  mutes and master ramps. Repeat with opposite-polarity channels and quiet
+  content under a louder stream. **Pass:** no new clicks, missing/duplicated
+  frames, channel leakage, stale output or audible mix change; capture alignment
+  preserves event onset and Track peak meaning. Record exact image identities
+  and capture files. **Blocker:** physical capture/listening not run; host
+  numerical fixtures and the short DWT screens cover only part of this check.
 
 **2026-09-20 saved policy / Mono integration:** Instrument/Kit defaults and
 Track overrides now reach the immutable callback map and round-trip through
