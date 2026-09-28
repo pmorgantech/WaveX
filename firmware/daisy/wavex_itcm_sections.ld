@@ -1,0 +1,21 @@
+/* Included inside the generated QSPI SECTIONS before its generic .text.
+   First match owns an input section; a trailing -T script cannot reclaim it.
+   Interrupt vector entry points and early-boot dependencies remain in QSPI. */
+    .itcm_text : ALIGN(4)
+    {
+        __itcm_text_start__ = .;
+        *(.itcm_text)
+        *(.itcm_text*)
+
+        /* Only callback-time vendor code. Seed::Init runs before InitItcm:
+           leave startup-used accessors and libc memory routines in QSPI. */
+        *(.text._ZN5daisy11AudioHandle4Impl16InternalCallbackE*)
+        *(.text.HAL_DMA_IRQHandler)
+        *(.text.SAI_DMARxCplt)
+        *(.text.SAI_DMARxHalfCplt)
+        *(.text.HAL_SAI_RxCpltCallback)
+        *(.text.HAL_SAI_RxHalfCpltCallback)
+        . = ALIGN(4);
+        __itcm_text_end__ = .;
+    } > ITCMRAM AT > QSPIFLASH
+    __itcm_text_load__ = LOADADDR(.itcm_text);

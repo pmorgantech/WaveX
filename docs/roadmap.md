@@ -307,8 +307,8 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   Record and Play on device (HV-018e). Remeasure Locks mode against the historical
   243.52 ms baseline; the host invalidation regression does not establish device
   latency. Retain encoder/touch bursts, loaded rendering and physical acceptance.
-- **Compiler/placement experiments:** measure vendor SAI dispatch and math
-  code/table placement separately. Prefer named WaveX functions to mangled-name
+- **Compiler/placement experiments:** measure remaining math code/table
+  placement separately. Prefer named WaveX functions to mangled-name
   linker rules. Check cold `TriggerGroup`/`ApplyTransport` callers before
   reclaiming their ITCM space. Keep startup-used `memcpy`/`memset` out of
   ITCM and audit all first uses before relocating library code. Inspect the linked
@@ -336,7 +336,9 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   preparation from sources that advance each slice; once-per-block matrix
   evaluation changes destination values and LFO-rate feedback. Consider a compact
   prepared-map summary and an SDRAM-versus-SRAM source experiment after isolating
-  instruction-fetch costs. Investigate UART queue-full
+  instruction-fetch costs. Narrow the remaining pre-callback dispatch outliers:
+  per-IRQ overlap currently starts at callback entry and cannot attribute
+  earlier preemption or masked event-to-IRQ latency. Investigate UART queue-full
   bursts and repeated polling; coalesce replaceable telemetry where justified.
   Rejected enqueue attempts are not automatically lost musical events.
 - **Callback preparation experiments (after concrete placement):**

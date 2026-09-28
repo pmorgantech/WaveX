@@ -927,6 +927,12 @@ versioning and release process.
 
 ### Changed
 
+- Daisy SAI dispatch bodies now use ITCM via a section include before the QSPI
+  wildcard, with early-boot dependencies preserved. Median dispatch associated
+  with peak callbacks falls from 22.22 to 8.87 µs in matched detailed screens.
+  Callback means remain effectively flat and short-run peaks still breach
+  1 ms; full capacity and independent IRQ-entry latency remain open.
+
 - Daisy voices now accumulate directly into initialized callback output slices,
   removing the 384-byte AXI scratch pair, per-slice clearing and add-back pass.
   Matched clean runs lower mean callback cost about 0.64% (4 µs); host stereo

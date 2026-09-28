@@ -2487,3 +2487,100 @@ specific sender/timing cause is not established. The failed attempt and
 `logs/render-accumulate-setup-failed-state.json` are preserved; it supplies no
 matched timing result. The identical image is reflashed for a fresh-counter
 retry; no firmware or benchmark pacing change is made.
+
+## 2026-09-28 — Vendor SAI dispatch placement
+
+Source `f7cdb05` plus this trial. A WaveX-owned section fragment is included
+before the generated QSPI script's generic `.text` wildcard; the trailing
+auxiliary script cannot reclaim sections already assigned there. It owns the
+existing annotated ITCM functions and selects only the vendor audio callback,
+DMA dispatcher and SAI RX completion chain. No vendor source is patched.
+
+Startup audit: `DaisySeed::Init` initializes audio before `InitItcm`, and
+`AudioHandle::Impl::Init` calls `SaiHandle::GetConfig`. That accessor remains
+in QSPI, as do `GetOffset`, interrupt vector entry stubs and startup-used
+`memcpy`/`memset`. Selected callback bodies run only after audio DMA starts;
+UART DMA is also initialized after the copy. The boot sequence is unchanged.
+Cold WaveX functions need no eviction for this trial. The SRAM debug linker
+script is unaffected. The included fragment participates in CMake configure
+dependencies; the generated primary script is already a link dependency.
+
+All three persistent variants build. Normal ITCM is **54,144 / 65,536**,
+up 4,088 bytes; detail OFF **54,272**, detail ON **55,032**. AXI remains
+510,208 / 511,272 / 515,400 respectively; static DTCM 62,208 / 65,536,
+DMA/CPU D2 22,268 / 143,648. Normal QSPI load-region usage is 384,696 bytes
+(+24): that region includes the ITCM load image, so relocation does not remove
+those bytes from storage. Runtime margins remain open.
+
+Normal ELF verifies these addresses (bytes):
+
+| Body | ITCM address | Size |
+|---|---:|---:|
+| AudioHandle::Impl::InternalCallback | `0xc1f8` | 2,672 |
+| HAL_DMA_IRQHandler | `0xcc68` | 1,060 |
+| SAI_DMARxCplt | `0xd08c` | 90 |
+| SAI_DMARxHalfCplt | `0xd0e8` | 10 |
+| HAL_SAI_RxCpltCallback | `0xd0f4` | 112 |
+| HAL_SAI_RxHalfCpltCallback | `0xd164` | 120 |
+
+The vendor callback still makes far calls to the two intentionally retained
+QSPI accessors. `DMA1_Stream0/1_IRQHandler` remain QSPI entry stubs.
+Evidence: `logs/sai-dispatch-*-symbols.txt` and vendor disassembly.
+
+Image SHA256 identities (frontend unchanged):
+
+- Baseline detail ON (`f7cdb05`): `e7450463be640f81b82002cb749b294dfb48e7712d9dd1a365ff9459d44d4558`.
+- Candidate detail ON: `5f66bba904f7a63686cbbbd14bdd1a11f1fa784861e28d20ce939736ce5515aa`.
+- Candidate detail OFF: `40a9bd234ca30f134dac88a64529a80e67d8c9864eb21c4a3de4dec25f1051d3`.
+- Candidate normal: `e27314f33e588bcf40e72484c265706477e3b6b0de8767f47503ab78f620f4cc`.
+
+Same combined workload; active USB import excluded. Detail ON is used for
+IRQ-entry-to-callback attribution, detail OFF for callback-budget comparison.
+These dispatch records belong to the callback selected as each window's peak;
+they are not maxima or a distribution over every IRQ. They exclude event-to-IRQ
+pending/masked latency and the vendor's post-callback conversion work.
+Detailed matched runs each contain 18 complete five-second windows:
+
+| Detail ON | Duration | Blocks | Mean callback cycles | Peak callback cycles | Dispatch min / median / max cycles |
+|---|---:|---:|---:|---:|---:|
+| Baseline | 90.523 s | 90,052 | 309,054.30 | 511,979 | 6,025 / 10,666.5 / 13,135 |
+| SAI in ITCM | 90.277 s | 90,021 | 307,613.88 | 502,337 | 3,114 / 4,256 / 12,704 |
+
+Median dispatch associated with each peak falls about **60.1%**, from
+22.22 to 8.87 µs. The 12,704-cycle outlier remains. The tracker only accumulates
+per-IRQ overlap after callback entry; dispatch can include earlier preemption,
+which this trace cannot identify. No cause for that remaining outlier is
+established, and this median is not a per-block dispatch average. Neither
+masked event latency nor post-callback conversion cost is measured here.
+
+Both detailed functional runs pass with 135 MIDI bursts and one Pattern file
+cycle each. Stream underrun, console/USB drop and ISR-log counters are zero;
+IRQ overflow fields are zero. Evidence:
+`logs/stereo-0-ladder-20260928-{035652,040058}.{log,json}`,
+`logs/sai-dispatch-{baseline,candidate}-peaks.json` and state snapshots.
+Detail-OFF comparison:
+
+| Image / run | Duration | Windows / blocks | Mean callback cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Direct accumulation, first | 90.200 s | 19 / 95,167 | 297,562.73 | 475,581 | 990.794 | 99.0794% |
+| Direct accumulation, repeat | 90.387 s | 19 / 95,047 | 297,525.57 | 449,868 | 937.225 | 93.7225% |
+| SAI in ITCM, first | 91.211 s | 18 / 90,024 | 297,587.55 | 486,993 | 1,014.569 | 101.4569% |
+| SAI in ITCM, repeat | 90.146 s | 18 / 90,023 | 297,659.97 | 483,492 | 1,007.275 | 100.7275% |
+
+Retain this placement **for the measured dispatch reduction**, not as a
+callback-body optimization. Detail-OFF means are effectively flat (increases
+of 0.008% / 0.045%, about 0.05 / 0.28 µs). Both observed callback peaks now
+breach 1 ms. Short-run peak variation and different report-window alignment
+prevent attributing that difference to placement; no worst-case gain, complete
+IRQ-service-time improvement or capacity acceptance is established. Dispatch
+is outside the callback timer, so its reduction is a separate result.
+
+Both detail-OFF functional runs pass with one Pattern file cycle each, zero
+sampled stream underruns/console drops and final zero USB-drop/ISR-log counters.
+The first ran 91.211 seconds with **137** MIDI bursts; the repeat ran 90.146
+seconds with **135**. Five-second reports straddle workload boundaries.
+Evidence: `logs/stereo-0-ladder-20260928-{040455,040721}.{log,json}`,
+`logs/sai-dispatch-state.json` and the three-ELF placement check JSON.
+Full HV-019 capacity/soak, runtime memory, physical listening, independent
+IRQ-entry latency and HV-042 active USB import remain open. Preserve earlier
+85.3713%, 86.5040%, 121.8796% and subsequent breaches.

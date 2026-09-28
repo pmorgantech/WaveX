@@ -2089,6 +2089,18 @@ See [image identities and all evidence](callback-performance-log.md#2026-09-27--
 Scratch removal frees 384 normal AXI bytes; no runtime-memory or capacity gate
 is closed. Host sample comparisons do not replace 019e below.
 
+**2026-09-28 SAI dispatch placement — still partial:** all three ELF checks
+verify the selected vendor chain in ITCM and early dependencies in QSPI. Matched
+detail-ON screens reduce peak-associated median dispatch **22.22 → 8.87 µs**,
+with an unattributed **26.47 µs** outlier. Per-IRQ attribution starts after
+callback entry, so earlier preemption is not identified. Detail-OFF means are
+effectively flat; peaks **101.4569% / 100.7275%** both breach 1 ms. All four
+functional screens pass with zero sampled stream underruns/console drops and
+final zero USB drops/ISR logs. See
+[identities and comparison limits](callback-performance-log.md#2026-09-28--vendor-sai-dispatch-placement).
+Neither complete IRQ service time, 019a/019b capacity, runtime memory nor
+independent event-to-IRQ latency is accepted.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).

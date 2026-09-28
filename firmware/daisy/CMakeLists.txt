@@ -180,6 +180,16 @@ else()
     if(WAVEX_QSPI_LDS MATCHES "libc\.a")
         message(FATAL_ERROR "libc.a still referenced in the generated QSPI linker script")
     endif()
+    # Select measured vendor callback sections before the vendor .text wildcard.
+    # An auxiliary -T script runs too late to claim these input sections.
+    set(WAVEX_ITCM_LDS "${CMAKE_CURRENT_LIST_DIR}/wavex_itcm_sections.ld")
+    if(NOT WAVEX_QSPI_LDS MATCHES "\\.text[ \t]*:")
+        message(FATAL_ERROR "Missing .text insertion point in vendor QSPI script")
+    endif()
+    string(REGEX REPLACE "([ \t]*)\\.text[ \t]*:"
+        "\\1INCLUDE \"${WAVEX_ITCM_LDS}\"\n\n\\1.text :"
+        WAVEX_QSPI_LDS "${WAVEX_QSPI_LDS}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${WAVEX_ITCM_LDS}")
     file(WRITE "${CMAKE_BINARY_DIR}/wavex_qspi.lds" "${WAVEX_QSPI_LDS}")
     # Re-run configure if the vendor script changes underneath us.
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${WAVEX_VENDOR_QSPI_LDS}")
