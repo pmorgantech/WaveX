@@ -2440,6 +2440,16 @@ The numerical sweep does not replace listening or full-load validation. Earlier
 breaches, console-input attribution, capacity/soak, runtime-memory, physical/
 listening and active-import gates remain open.
 
+**2026-09-28 Mono capacity count — rejected, gate still partial:**
+[Ownership, linked code, identities and matched comparisons](callback-performance-log.md#2026-09-28--mono-held-key-capacity-count)
+record 22 passing focused tests and three builds without static RAM growth.
+Callback means rise 0.163% / 0.169%; the worst peak rises from 96.15% to 97.78%.
+Both screens complete MIDI bursts, file cycling and 20-second internal capture
+with sampled/final counters zero. The candidate is restored. Full 64-key ledger
+behavior is host-tested only; this workload does not fill that ledger. A future
+full-ledger timing comparison needs matched controls. Earlier breaches and all
+full-load, physical/listening and active-import acceptance remain open.
+
 **2026-09-28 LFO sample-rate limits cache — rejected, gate still partial:**
 [Ownership, linked code, identities and pitch-follow comparisons](callback-performance-log.md#2026-09-28--voice-lfo-sample-rate-limits-cache)
 record 121 passing focused tests and three builds. With pitch-follow verified

@@ -362,8 +362,9 @@ host tests or a short callback screen as the full Phase 2.5 gate.
      DTCM cap reserved against stack growth when evaluating remaining state layout.
   4. Split prepared Track DSP settings from compact per-zone sample records;
      prepare fade frames, envelope rates, LFO constants and filter coefficients
-     in the foreground where lock/live-edit ownership permits. Evaluate once-per-
-     batch Mono admission availability separately.
+     in the foreground where lock/live-edit ownership permits. Qualify full-ledger
+     Mono pressure separately if revisiting admission capacity checks; preserve
+     changes made by earlier admissions within a batch.
   5. Revisit custom exponential/sine mappings only with a new candidate
      justified against the recorded polynomial trials and interpolation-table
      preflights; preserve the existing numerical bounds.

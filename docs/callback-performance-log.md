@@ -5010,3 +5010,81 @@ bodies, `lfo-limits-baseline-configure.txt` and `lfo-limits-candidate.patch`.
 Source and experimental test are restored; script default remains pitch-follow
 OFF. Earlier breaches, console-input attribution, capacity/soak, runtime-memory,
 physical/listening and active-import gates remain open.
+
+## 2026-09-28 — Mono held-key capacity count
+
+Trial base: `48cf101`, accepted global-LFO image after rejected LFO-limit caching
+was restored. Replace MonoHeldKeys::Available's up-to-64-key scan with one
+callback-owned byte counting entries whose velocity is nonzero. Init resets it;
+Add increments only when a nonzero-velocity key occupies a free slot; Remove
+and Clear decrement only for occupied entries actually removed. Full refusal,
+zero velocity, repeat clear, top-key age and fallback flags retain their behavior.
+The count fits existing alignment padding: no RAM growth.
+
+This is a current occupancy count, not one stale Boolean captured per flush.
+TriggerBatch calls admitted immediately after each accepted request, before
+calling describe for the next request; that admission updates the count.
+Later descriptions therefore see earlier admissions in the same batch. No
+second writer, atomic, heap, lock or cross-domain snapshot is introduced.
+
+22 focused tests pass: three new ledger tests plus nineteen live-note tests.
+They cover 64-entry capacity, refusal identity, filtered release/refill,
+selective/repeated clear, reset, zero velocity and surviving fallback identity.
+Existing tests exercise routed Mono admission, complete refusal, overflow
+release and map/policy changes. Full-ledger correctness is host-tested; the
+combined device workload does not hold all 64 ledger entries simultaneously.
+
+All three builds pass. In each linked live TriggerBatch, availability is one
+byte load and comparison with 63, replacing the capacity scan; Add and release
+searches remain bounded loops. The concrete LiveNoteRuntime::Drain remains in ITCM
+(2,640 bytes); live TriggerBatch template instances retain their existing QSPI
+placement. The DTCM live-note runtime remains 51,848 bytes, with total static
+DTCM unchanged at 62,200 bytes. No startup or library-placement change is made.
+
+| Build | ITCM | Static DTCM | AXI | QSPI load |
+|---|---:|---:|---:|---:|
+| Normal | 59,488 | 62,200 | 515,040 | 389,240 |
+| Detail OFF | 59,600 | 62,200 | 516,104 | 392,200 |
+| Detail ON | 59,408 | 62,200 | 520,520 | 395,560 |
+
+Total ITCM changes +16 / +8 / +16 bytes including layout. All builds fit 64 KiB.
+
+Candidate SHA256 (`mono-capacity`; frontend unchanged):
+
+- Detail OFF: `a6e4fc483fea583f9ff0eb651d294615812cabc19399b9c4407d4bb68cc0ad97`.
+- Normal: `af5303a77fe55efc7eb9d29dfb2e0a40057e57f6b53a734b52c5b6f83c4809db`.
+- Detail ON: `af3f2d3ab0f26ec3cbf9c5ba7c4e5246d72277746db57cce1b9607a9602a791a`.
+
+Use the combined ladder detail-OFF workload with pitch-follow ON, matching the
+fresh LFO-trial controls. It includes 60/64/67 Mono fallback bursts, modulation,
+arp and internal capture up to 20 seconds. Active USB import and physical MIDI
+input are excluded. Reference remains
+`6aeb791f294aa1a456ae03d3a0109e41d8d3afc4f3c241d136eafdbe55a2246f`.
+
+| Image / run | Duration | Windows / blocks | Mean cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Pitch-follow reference first | 90.365 s | 18 / 90,028 | 276,859.35 | 458,708 | 955.642 | 95.5642% |
+| Pitch-follow reference repeat | 90.437 s | 18 / 90,029 | 276,836.87 | 461,500 | 961.458 | 96.1458% |
+| Capacity count first | 90.261 s | 18 / 90,021 | 277,310.46 | 457,753 | 953.652 | 95.3652% |
+| Capacity count repeat | 90.270 s | 18 / 90,026 | 277,304.33 | 469,365 | 977.844 | 97.7844% |
+
+**Reject the occupancy count; restore the bounded scan.** Whole-callback means
+rise 0.163% / 0.169% (0.940 / 0.974 µs), with mixed paired peaks and a higher
+worst peak. The linked capacity check is smaller, but this workload does not
+establish a net gain after the added maintenance and image-layout changes.
+Their individual contributions are not isolated. A future full-ledger pressure
+experiment would need its own matched controls; these results do not measure
+that case. Caching one availability Boolean per batch would be incorrect because
+earlier admissions can fill the ledger before later descriptions.
+
+Both screens complete 135 MIDI bursts, one Pattern file cycle and 960,000
+captured frames without capture errors. Sampled stream underruns/console drops
+and final USB-drop/ISR-log counters are zero. Evidence:
+`logs/stereo-0-ladder-20260928-{114402,114627}.{log,json}`,
+`logs/mono-capacity-state.json`, 22 focused tests, all three builds/images/symbols/
+disassemblies, `mono-capacity-availability-code.json` and
+`mono-capacity-candidate.patch`. Reference captures are
+`logs/stereo-0-ladder-20260928-{112723,112948}.{log,json}`.
+Experimental source and tests are restored. Earlier deadline breaches and
+capacity/soak, console-input attribution, physical/listening and active-import
+gates remain open.

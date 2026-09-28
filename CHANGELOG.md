@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Recorded the Mono held-key occupancy-count experiment: 22 focused tests and
+  three builds pass, but callback means rise 0.163% / 0.169% and the worst peak
+  rises to 97.78%. Restored the existing bounded scan; full-ledger device pressure
+  and capacity acceptance remain open.
 - Added an optional, readback-verified pitch-follow workload to callback timing.
   The sample-rate LFO-limit cache trial passes 121 tests and three builds but
   raises means 0.17–0.19%; the existing implementation remains active.
