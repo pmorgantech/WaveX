@@ -4852,3 +4852,83 @@ symbols/disassemblies and startup audits, numerical probes and
 Experimental source, build wiring and tests are restored; libm and its retained
 ITCM table remain active. Earlier breaches, console-input attribution, full
 capacity/soak, runtime-memory, physical/listening and active-import gates remain open.
+
+## 2026-09-28 — bounded LFO sine polynomial
+
+Trial base: `13c8c18`, accepted global-LFO image after the rejected modulation
+exponential was restored. Change only the shared LfoSine implementation used by
+global and voice LFOs. Their phase, delay/fade, retrigger/free-run, pitch-follow,
+rate-feedback and slice cadence remain unchanged. The concrete named ITCM
+function reduces wrapped radians [0, 2*pi] to [-pi/2, pi/2], evaluates a
+ninth-degree Taylor polynomial using four fused multiply-adds and clamps to
+the existing [-1, 1] source range. Other inputs use the existing CMSIS fallback;
+this does not extend CMSIS's valid input domain or define its NaN/infinity
+behavior. The normal runtime call sites supply bounded phase-derived radians.
+No new mutable state, tables, allocation or initialization is introduced.
+
+The vendored CMSIS implementation uses a 512-interval sine table and linear
+interpolation. Keep its code and accepted ITCM table placement unchanged for
+this isolated calculation trial, including fallback calls. Do not infer that
+accuracy alone justifies replacing CMSIS.
+
+140 focused LFO/global-LFO/voice tests pass. The original 16,385-point sine
+reference test retains its 3e-5 absolute-error bound. New coverage checks
+4,194,305 points over the wrapped phase, finite/bounded output, adjacent floats
+at all quadrant boundaries, exact quadrant outputs and unchanged CMSIS fallback
+for representative finite inputs outside the wrapped range. The new tighter
+sweep bound is 4e-6. A standalone host probe measures maximum absolute error
+3.571854e-6 against double sine. This is numerical evidence, not a target-wide
+FPU sweep, musical-response or listening acceptance.
+
+All three builds pass. Linked LfoSine occupies 208 ITCM bytes including constants,
+at normal 0xbd18, detail OFF 0xbd74 and detail ON 0xc30c. The bounded path has
+four vfma.f32 instructions and no library calls; the explicit fallback still
+branches to arm_sin_f32 in QSPI. Startup audits reach 183 functions from 29
+roots without early LfoSine use. Runtime DSP initialization remains after
+InitItcm. No read-only table or vendor code is relocated by this trial.
+
+| Build | ITCM | Static DTCM | AXI | QSPI load |
+|---|---:|---:|---:|---:|
+| Normal | 59,680 | 62,200 | 515,040 | 389,456 |
+| Detail OFF | 59,800 | 62,200 | 516,104 | 392,416 |
+| Detail ON | 59,600 | 62,200 | 520,520 | 395,744 |
+
+ITCM grows exactly 208 bytes in each image; static RAM is unchanged. QSPI load
+includes the ITCM initialization image. Every build fits the 64 KiB ITCM limit.
+
+Candidate SHA256 (`sine-polynomial`; frontend unchanged):
+
+- Detail OFF: `c4c501eb392aefbb7ea1af847b741229570d2ad15e74b24e5e5d5c235af6efc7`.
+- Normal: `6ce967d0a06130914765884015526a46e68536616853b54acd516125cc9de3ba`.
+- Detail ON: `46f26461847aae951d70fd10e8e021e82a1248b2ca5a290f23210ad54addec74`.
+
+Use the same combined ladder detail-OFF workload, with both sine voice LFOs,
+modulation, sequencing and internal capture up to its 20-second limit. Active
+USB import is excluded. Reference controls use the unchanged accepted image
+`6aeb791f294aa1a456ae03d3a0109e41d8d3afc4f3c241d136eafdbe55a2246f`.
+
+| Image / run | Duration | Windows / blocks | Mean cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Reference first | 90.417 s | 18 / 90,029 | 276,755.32 | 422,602 | 880.421 | 88.0421% |
+| Reference repeat | 90.285 s | 18 / 90,019 | 276,736.60 | 465,094 | 968.946 | 96.8946% |
+| Sine polynomial first | 90.410 s | 18 / 90,025 | 277,603.65 | 465,201 | 969.169 | 96.9169% |
+| Sine polynomial repeat | 90.392 s | 18 / 90,027 | 277,597.64 | 452,988 | 943.725 | 94.3725% |
+
+**Reject this polynomial; restore the CMSIS wrapper.** Mean callback cycles rise
+0.307% / 0.311% (1.767 / 1.794 µs), with opposing paired peak changes. The worst
+candidate peak is essentially the same as the worst reference. Numerical error
+is small, but neither that nor eliminating the bounded-path QSPI call establishes
+a whole-callback improvement. Arithmetic, image layout and downstream numerical
+effects are not isolated by this comparison; no specific cause is asserted.
+
+Both screens complete 135 MIDI bursts, one Pattern file cycle and 960,000
+captured frames without capture errors. Sampled stream underruns/console drops
+and final USB-drop/ISR-log counters are zero. Evidence:
+`logs/stereo-0-ladder-20260928-{111937,112201}.{log,json}`,
+`logs/sine-polynomial-state.json`, 140 focused tests (including the final
+16-test voice-LFO run), all three builds/images/symbols/disassemblies/startup
+audits, the standalone probe and `sine-polynomial-candidate.patch`.
+Reference captures: `logs/stereo-0-ladder-20260928-{105856,110121}.{log,json}`.
+Experimental source, tests and build wiring are restored; the accepted CMSIS
+sine table remains ITCM. Earlier breaches, console-input attribution, capacity/
+soak, runtime-memory, physical/listening and active-import gates remain open.

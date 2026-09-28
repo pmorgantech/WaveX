@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Recorded and rejected a bounded LFO sine polynomial: 140 focused tests and
+  three startup-audited builds pass, but callback means rise 0.31% in both
+  screens. The CMSIS kernel and accepted ITCM sine table remain active.
+
 - Recorded and rejected a bounded modulation exponential polynomial: numerical
   sweeps, 136 focused tests and three linked/startup-audited builds pass, but
   callback means rise 0.28% in both screens. Existing libm mapping remains.

@@ -2430,6 +2430,16 @@ USB-drop/ISR-log counters. Restore libm and retain its accepted ITCM table.
 Earlier breaches, console-input attribution, capacity/soak, runtime-memory,
 physical/listening and active-import gates remain open.
 
+**2026-09-28 bounded sine polynomial — rejected, gate still partial:**
+[Numerical bounds, linked placement, identities and timing](callback-performance-log.md#2026-09-28--bounded-lfo-sine-polynomial)
+record 140 passing focused tests and three startup-audited builds. Means rise
+**0.307% / 0.311%** for 208 more ITCM bytes; peaks **96.9169% / 94.3725%** show
+no consistent improvement. Both screens have zero capture/stream/console errors
+and USB-drop/ISR-log counters. Restore CMSIS and retain its accepted ITCM table.
+The numerical sweep does not replace listening or full-load validation. Earlier
+breaches, console-input attribution, capacity/soak, runtime-memory, physical/
+listening and active-import gates remain open.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).
