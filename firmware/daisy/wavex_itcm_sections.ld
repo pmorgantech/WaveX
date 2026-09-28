@@ -15,6 +15,10 @@
         *(.text.SAI_DMARxHalfCplt)
         *(.text.HAL_SAI_RxCpltCallback)
         *(.text.HAL_SAI_RxHalfCpltCallback)
+
+        /* Shared by exp2f/expf/powf, none called before InitItcm. Keep their
+           code in QSPI; only this table showed a useful measured mean gain. */
+        *libm.a:libm_a-sf_exp2_data.o(.rodata)
         . = ALIGN(4);
         __itcm_text_end__ = .;
     } > ITCMRAM AT > QSPIFLASH

@@ -20,9 +20,10 @@
 namespace WaveX {
 namespace MemorySections {
 
-// Copies explicitly annotated code from its QSPI load image into ITCM.
-// Call once after System::Init and before enabling any IRQ that uses it.
+// Zero callback-owned DTCM storage before its explicit initialization.
 void InitDtcmBss();
+// Copy linked hot code and read-only tables from their QSPI load image.
+// Call after System::Init, before starting interrupt sources that use them.
 void InitItcm();
 
 }  // namespace MemorySections

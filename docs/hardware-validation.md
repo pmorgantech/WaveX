@@ -2109,6 +2109,15 @@ worst-case improvement or capacity acceptance. See
 [startup audit, identities and evidence](callback-performance-log.md#2026-09-28--exp2f-code-placement).
 The accepted SAI reference is retained; table placement is separate.
 
+**2026-09-28 exponential table placement — still partial:** all three builds
+and ELF checks pass, with identical coefficient bytes. Two combined functional
+screens lower mean callback cost **0.68–0.70%**, with peaks **99.9667% /
+99.8458%** and zero sampled stream underruns/console drops or final USB drops/
+ISR logs. Retain the 328-byte ITCM table placement; code remains QSPI. See
+[identities and evidence](callback-performance-log.md#2026-09-28--shared-exponential-table-placement).
+The almost-full callback budget excludes dispatch/post-conversion; no capacity,
+runtime-memory or physical-listening acceptance follows.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).

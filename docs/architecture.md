@@ -555,7 +555,7 @@ These rules are mandatory for all new code. Most past instability (SPI corruptio
 3. **SDRAM accesses from the audio callback** should be sequential/batched (the q15 ring buffer does this); random single-word SDRAM access in the hot loop destroys the budget.
 4. **No blocking transactions on the main loop longer than ~10 ms** (lesson learned from the UART-era ESP32-restart hang: a 100 ms blocking TX froze the system when the peer disappeared). All link I/O needs a timeout and a stuck-queue recovery path.
 5. **Interrupt priorities**: audio SAI DMA highest (5/6); UART RX/TX DMA below audio (7); SPI link DMA below UART (10); SysTick lowest. Any ISR added must be justified against the 1 ms budget.
-6. **QSPI-resident code** (app runs from QSPI via bootloader, `BOOT_QSPI`): `WAVEX_ITCM_CODE` places measured hot functions in the copied-at-boot `.itcm_text` section. UART4 DMA RX position handling uses it; the IRQ entry points stay in QSPI so no vector can target ITCM during its early-boot copy. Audio callback code must move only after before/after DWT measurement. The generated QSPI script includes `wavex_itcm_sections.ld` before its generic `.text` rule to select measured vendor SAI dispatch bodies; startup-used accessors and memory routines remain in QSPI. The concrete sequencer driver, render-slice helper and live-note drain/observer use the same placement; verify emitted ELF addresses because the former function-template instance remained in QSPI despite its attribute.
+6. **QSPI-resident code** (app runs from QSPI via bootloader, `BOOT_QSPI`): `WAVEX_ITCM_CODE` places measured hot functions in the copied-at-boot `.itcm_text` section. UART4 DMA RX position handling uses it; the IRQ entry points stay in QSPI so no vector can target ITCM during its early-boot copy. Audio callback code must move only after before/after DWT measurement. The generated QSPI script includes `wavex_itcm_sections.ld` before its generic `.text` rule to select measured vendor SAI dispatch bodies and the shared exponential coefficient table; startup-used accessors and memory routines remain in QSPI. The table is copied with the code before audio starts; its math functions remain in QSPI. The concrete sequencer driver, render-slice helper and live-note drain/observer use the same placement; verify emitted ELF addresses because the former function-template instance remained in QSPI despite its attribute.
 
 ### 7.2 ESP32-P4
 
@@ -595,7 +595,7 @@ These rules are mandatory for all new code. Most past instability (SPI corruptio
 
 | Region | Size | Use |
 |---|---|---|
-| ITCM/DTCM | 64/128 KB | explicitly annotated hot code / stack, **not DMA-reachable**; static DTCM is link-capped at 64 KB to preserve at least 64 KB for descending stacks |
+| ITCM/DTCM | 64/128 KB | measured hot code/read-only tables / stack, **not DMA-reachable**; static DTCM is link-capped at 64 KB to preserve at least 64 KB for descending stacks |
 | AXI + D2/D3 SRAM | 512 KiB AXI + 352 KiB D2/D3 | audio ring buffer, DMA slots, link buffers, foreground Track state, bss |
 | SDRAM (external) | 64 MB | 60 MiB sample arena + 512 KiB Sample Registry + 32 KiB foreground WXI document + 3552 KiB offline-render scratch (`sdram_layout.h`) |
 | QSPI flash | 8 MB | application (BOOT_QSPI via Daisy bootloader) |

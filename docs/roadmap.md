@@ -308,10 +308,8 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   243.52 ms baseline; the host invalidation regression does not establish device
   latency. Retain encoder/touch bursts, loaded rendering and physical acceptance.
 - **Compiler/placement experiments:** measure remaining math code/table
-  placement separately. Test the `exp2f` coefficient table independently of its
-  inconclusive code-only trial; combine them only if measured evidence warrants
-  another comparison. Prefer named WaveX functions to mangled-name
-  linker rules. Check cold `TriggerGroup`/`ApplyTransport` callers before
+  placement separately for the remaining sine/filter helpers. Prefer named WaveX
+  functions to mangled-name linker rules. Check cold `TriggerGroup`/`ApplyTransport` callers before
   reclaiming their ITCM space. Keep startup-used `memcpy`/`memset` out of
   ITCM and audit all first uses before relocating library code. Inspect the linked
   ELF, preserve startup ordering and verify the 64 KiB ITCM limit in normal and

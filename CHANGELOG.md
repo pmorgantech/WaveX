@@ -927,6 +927,11 @@ versioning and release process.
 
 ### Changed
 
+- Daisy now copies the shared exp2f/powf coefficient table into ITCM while
+  keeping math code in QSPI. Matched screens lower mean callback cost about
+  0.68–0.70% (4.2–4.4 µs) for 328 ITCM bytes; coefficients are unchanged.
+  Peaks remain almost at 1 ms, so capacity and listening acceptance stay open.
+
 - Evaluated exp2f code-only ITCM placement in all three firmware variants and
   two matched hardware screens. Mean changes are effectively flat (0.045–0.075%
   lower), so the candidate is not retained. Recorded startup/ELF evidence and

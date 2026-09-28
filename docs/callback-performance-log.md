@@ -2637,3 +2637,53 @@ are zero. Evidence: `logs/stereo-0-ladder-20260928-{042015,042239}.{log,json}`,
 no new host behavioral tests are needed for a rejected linker-only candidate.
 Full capacity/soak, listening, runtime memory, independent IRQ-entry latency
 and HV-042 active-import acceptance remain open. Earlier breaches remain valid.
+
+## 2026-09-28 — Shared exponential table placement
+
+Source `b5bf0c5` plus this trial, using the accepted SAI firmware reference.
+Copy only the 328-byte `__exp2f_data` table into ITCM through the existing
+section copy. `exp2f` and `powf` code remain in QSPI. The archive also lists
+`expf` as a table consumer; the startup call audit covers all three and finds
+no pre-copy path. Static initialization's `cosf` and memory routines remain
+in QSPI. This is a placement experiment, with unchanged math and coefficients.
+All 328 bytes in the normal ELF match the archive's original table exactly.
+
+All three builds pass. ELF checks verify the table in ITCM and functions in
+QSPI. Normal ITCM is 54,472 / 65,536 bytes (+328), detail OFF 54,600, detail ON
+55,360. AXI remains 510,208 / 511,272 / 515,400; static DTCM 62,208, DMA/CPU D2
+22,268 / 143,648. Normal QSPI load-region usage is 384,688 bytes. The table is
+8-byte aligned and copied by the existing startup routine; no new startup
+sequence, DMA buffer or dynamic allocation is introduced.
+
+Image SHA256 identities (frontend unchanged):
+
+- Detail OFF: `efa1eaaebdb384ca04adee1b9ec2df6edf14aff055c55ba7b460419cbc0cfb75`.
+- Detail ON: `e6371bebe50d40a451397c17b2b2725af6dea90aa49fcb650aad52667de761db`.
+- Normal: `eec6b692961d6cdfbb808b7a4eb9fa1e69b3b61b6f7067a149c2004f5629399b`.
+
+Evidence: `logs/exp2-table-{archive-users.txt,startup-audit.json,placement-check.json,bytes-check.json}`,
+variant symbols and build logs. The earlier code-only trial is not included.
+
+Matched detail-OFF combined workload, active USB import excluded:
+
+| Image / run | Duration | Windows / blocks | Mean callback cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| SAI reference, first | 91.211 s | 18 / 90,024 | 297,587.55 | 486,993 | 1,014.569 | 101.4569% |
+| SAI reference, repeat | 90.146 s | 18 / 90,023 | 297,659.97 | 483,492 | 1,007.275 | 100.7275% |
+| Table in ITCM, first | 90.290 s | 18 / 90,026 | 295,492.19 | 479,840 | 999.667 | 99.9667% |
+| Table in ITCM, repeat | 90.122 s | 18 / 90,025 | 295,626.90 | 479,260 | 998.458 | 99.8458% |
+
+**Retain table placement.** Matched means fall 0.704% / 0.683%
+(4.37 / 4.24 µs), with a 328-byte ITCM cost and no AXI/DTCM growth. The table
+is shared with `powf`, so the change cannot be attributed to `exp2f` alone.
+Whole-image layout also changes; this is not an isolated memory-stall counter.
+The near-deadline peaks supply no adequate headroom or reliable worst-case
+improvement. Dispatch and post-callback conversion are outside this timer.
+
+Both functional runs pass with 135 MIDI bursts and one Pattern file cycle
+each. Sampled stream underruns/console drops and final USB-drop/ISR-log counters
+are zero. Evidence: `logs/stereo-0-ladder-20260928-{042847,043112}.{log,json}`
+and `logs/exp2-table-state.json`. Full capacity/soak, runtime memory, physical
+listening, independent IRQ-entry latency and HV-042 active-import acceptance
+remain open; preserve historical breaches. No new numerical approximation or
+new behavioral unit test is introduced for this byte-identical relocation.
