@@ -2124,3 +2124,98 @@ Evidence: `logs/stereo-0-ladder-20260928-{022037,022313}.{log,json}` and
 reuse and batch/slice/dispatch work. Full HV-019 capacity/soak, runtime memory,
 physical listening and HV-042 active-import acceptance remain open. Normal
 firmware restoration follows the separate lock-mapping experiment.
+
+## 2026-09-27 — Exact cutoff and pitch lock cache trial (rejected)
+
+Experimental source `4088ffb` plus `logs/lock-cache-candidate.patch` (not retained
+in production). The trial's callback-owned `ParamLockMappingCache`
+contains two eight-byte entries: exact uint16 input, validity and float output,
+separately for cutoff Hz and pitch multiplier. The mapping depends solely on
+kind/input, so edits, live recording, Pattern replacement and different Tracks
+need no identity-based invalidation. Changed values miss, and first/changed
+values still calculate the original float expression in the callback. There
+is no approximation, new table, allocation, scan, wire/file change or moving
+modulation change. Gain/source-region results are not cached.
+
+`AudioEngine::Init` resets the DTCM object before audio starts; the callback is
+its only runtime reader/writer. The explicit cache argument keeps ownership
+visible to `ApplyParamLocks` callers. ELF inspection places the 16-byte object
+at `0x2000cb08` and the application function in ITCM. Both mapping methods
+inline; exact-key hit branches load the result and bypass `powf`/`exp2f`.
+Other existing work in this function, including source-region copies and
+normalization, remains. See `logs/lock-cache-{symbols,apply-disassembly}.txt`.
+
+The focused **27 host tests pass**, including all 65,536 inputs against the
+original mapping expressions, repeated hits with both kinds sharing a key,
+changing/revisited values across layers, reset, no-lock behavior, independent
+source regions and locked-versus-live Instrument fields. These verify mapping
+semantics on the host; they do not constitute physical listening acceptance.
+
+Normal and both profiling configurations build. Normal static usage is
+**46,344 / 65,536 ITCM**, **510,592 / 524,288 AXI SRAM** (13,696 bytes margin),
+**62,224 DTCM**, 22,268 DMA D2 and 143,648 CPU D2; QSPI is 384,904 bytes.
+Relative to prepared pitch, this adds 16 bytes DTCM and 128 ITCM, with unchanged
+AXI usage. Detail OFF uses 46,416 ITCM / 511,656 AXI; detail ON uses
+46,992 / 515,400. Runtime high-water remains unmeasured.
+
+Image SHA256 identities (frontend unchanged):
+
+- Detail OFF: `aef693ea5ebba43821b80a581649cdba1032c838561e52db0a5e69e13fdd82bb`.
+- Normal: `19058c4e131da159b0c54afb2d5a29adbbdb5ca304dfd4b367c1337f5b85b8f7`.
+- Detail ON, build only: `73bf04b3507db1cd66cfe96e8f053807d09e57fb1aed81437162abeeb49f5940`.
+
+### Matched detail-OFF results
+
+Same eight-Mono combined workload as the prepared-pitch trial, including
+moving controls/live lock recording and Pattern file work. USB import remains
+inactive. Neither cache hits nor individual math cycles are instrumented in
+these detail-OFF runs; compare whole-callback cost without attributing peak
+variation to cache/IRQ causes.
+
+| Image / run | Duration | Windows / blocks | Weighted mean cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Prepared pitch, first | 90.188 s | 18 / 90,046 | 312,558.72 | 524,681 | 1,093.085 | 109.3085% |
+| Prepared pitch, repeat | 90.217 s | 18 / 90,052 | 312,538.84 | 484,233 | 1,008.819 | 100.8819% |
+| Lock cache, first | 90.335 s | 19 / 95,089 | 313,490.57 | 503,510 | 1,048.979 | 104.8979% |
+| Lock cache, repeat | 90.275 s | 18 / 90,050 | 313,699.73 | 516,312 | 1,075.650 | 107.5650% |
+
+**Decision: reject this candidate and retain `4088ffb` production code.**
+Mean cost is about **0.30–0.37% higher** than prepared pitch (roughly 2 µs per
+callback); peak ranges overlap and both exceed the deadline. The first capture
+contains 19 complete reporting windows: five-second reports do not align
+exactly with the 90-second workload window. The repeat has 18 windows and also
+shows higher mean cost. These data do not isolate the cause of the difference;
+image layout and other callback work remain potential factors. Avoided library
+calls alone do not establish a whole-callback win, so the additional cache
+state/code is not adopted.
+
+Both functional runs pass, each with 135 MIDI bursts and one Pattern file
+cycle, zero sampled stream underruns/console drops, and final zero USB drops
+and ISR log attempts. Evidence:
+`logs/stereo-0-ladder-20260928-{023149,023430}.{log,json}` and
+`logs/lock-cache-off-state.json`. The detail-ON candidate is build-only, not
+flashed/timed. Cache code/tests and its as-built feature text were removed;
+normal production remains the foreground-prepared live-pitch implementation.
+
+Continue batch/slice and SAI dispatch placement plus prepared-map traffic
+attribution. Revisit lock precomputation only with targeted stage evidence and
+a whole-callback improvement. Earlier 85.3713%, 86.5040%, 121.8796% and later
+breaches remain valid. Full HV-019 capacity/soak, runtime memory, listening and
+HV-042 active-import gates remain open.
+
+Normal profiling-OFF firmware from `4088ffb` was restored after rejecting the
+cache. A rebuild from restored production source exactly matches the archived
+normal SHA256 `e0e111d00f051f599c5019ed903782bd5ef2ca9539dc39dabdbfbc2e56f3c196`.
+Both board probes pass; Daisy reports zero voices, samples, streaming,
+underruns, console/USB drops and ISR log attempts. Evidence:
+`logs/prepared-pitch-normal-restored.json` and
+`logs/prepared-pitch-normal-rebuild.log`. The accepted prepared-pitch commit
+passed all **959 Daisy host tests** and required commit hooks. Candidate tests
+are not retained as production changes.
+
+The next experiment sequence is captured in [the roadmap](roadmap.md#next-steps-and-backlog):
+concrete live admission/batch/render helpers, bounded initialization/map traffic,
+vendor dispatch/math placement and preparation at verified change boundaries.
+One review correction is already established: ordinary mute edits update the
+pending Pattern revision, and `CommitPendingPattern` installs them without
+advancing `PatternEpoch`; epoch-only mute caching would miss those edits.

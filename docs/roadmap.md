@@ -307,8 +307,13 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   Record and Play on device (HV-018e). Remeasure Locks mode against the historical
   243.52 ms baseline; the host invalidation regression does not establish device
   latency. Retain encoder/touch bursts, loaded rendering and physical acceptance.
-- **Compiler/placement experiments:** measure remaining batch/slice helper and
-  SAI dispatch placement. Inspect the linked
+- **Compiler/placement experiments:** first make the live `LiveNoteRuntime::Drain`,
+  live `VoiceManager::TriggerBatch` path and render-slice helper concrete and
+  ITCM-placed, one measured change at a time. Prefer named WaveX functions to
+  mangled-name linker rules. Check cold `TriggerGroup`/`ApplyTransport` callers
+  before reclaiming their ITCM space. Then measure vendor SAI dispatch and math
+  code/table placement separately. Keep startup-used `memcpy`/`memset` out of
+  ITCM and audit all first uses before relocating library code. Inspect the linked
   ELF, preserve startup ordering and verify the 64 KiB ITCM limit in normal and
   diagnostic configurations; annotations alone do not establish placement.
   The independent `69aa1f6` candidate remains unmerged and unmeasured here.
@@ -322,9 +327,9 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   Keep table and code-placement trials separate. A WaveX table must use the
   existing CMSIS interpolation kernel, explicit startup initialization,
   finite/range handling and exact unity; measure numerical/pitch error and DWT
-  cost before adoption. Evaluate bounded cutoff/pitch lock mapping reuse across
-  live recording, edits and Pattern replacement; keep ownership and lookup
-  memory explicit. Sine LFOs, fades and integer note ratios are already tabulated.
+  cost before adoption. Isolate cutoff/pitch lock mapping cost and image-layout
+  effects before retrying a cache or introducing foreground-prepared Pattern
+  data; keep callback Pattern ownership and lookup memory explicit. Sine LFOs, fades and integer note ratios are already tabulated.
   Filter tuning above 12 kHz and saturation tables need independent
   response/stability/listening checks.
 - **Event/link attribution:** use corrected exclusive stage/IRQ records to
@@ -336,6 +341,38 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   instruction-fetch costs. Investigate UART queue-full
   bursts and repeated polling; coalesce replaceable telemetry where justified.
   Rejected enqueue attempts are not automatically lost musical events.
+- **Callback preparation experiments (after concrete placement):**
+  1. Remove avoidable event/selection/command initialization and scheduler event
+     copies only with a write-before-read/lifetime proof; preserve bounded
+     admission and stable event ordering. Guard sorts for zero/one event.
+     Gate SDRAM Mono/arp scans on confirmed map publication, including reset and
+     invalidation behavior. A mute summary needs a committed playback revision:
+     `PatternEpoch` alone misses ordinary mute edits, and pending editor revision
+     must not make a mute audible before its existing commit boundary.
+  2. Cache fade preparation, LFO/arp rate increments, mixer ramp constants and
+     scheduler anchors at their actual change boundaries. Preserve sample rate,
+     MIDI-clock servo changes, swing, seek, Pattern/Song transitions and exact
+     event offsets. Absolute gate-frame caching must respond to tempo changes.
+     Resolve immutable mod-slot views once per active Track where ownership
+     allows; retain per-slice source advancement and destination evaluation.
+  3. Measure inline idle paths for Pattern exchange, disabled LFO/CV work,
+     DWT reads and removal of redundant CPU metering. Move telemetry roots and
+     recording normalization to foreground snapshots with explicit field meaning
+     and overflow bounds. Batch recorder copies; evaluate direct render
+     accumulation and DTCM scratch/mixer/master state without violating DMA,
+     initialization or the 64 KiB static DTCM cap reserved against stack growth.
+  4. Split prepared Track DSP settings from compact per-zone sample records;
+     prepare fade frames, envelope rates, LFO constants and filter coefficients
+     in the foreground where lock/live-edit ownership permits. Evaluate once-per-
+     batch Mono admission availability and redundant filter retuning separately.
+     Benchmark cutoff `exp2(norm * log2(1000))` only after a full-input numerical
+     comparison; it is not necessarily float-identical to the current mapping.
+  5. Consider custom exponential/sine approximations only after placement and
+     preparation measurements, checking existing CMSIS/library support first.
+     Require numerical/range/exact-unity, pitch/response/stability, listening and
+     DWT comparisons; neither polynomial accuracy nor a speed gain is assumed.
+  Keep each candidate independently buildable and compare matched detail-OFF
+  images before retaining it; use detailed attribution only to narrow a cause.
 - **Bank storage latency:** isolate the 5.107388 s Bank New foreground step
   recorded in [HV-016](hardware-validation.md#hv-016--bank-sd-transactions).
   The HIL timeout/cleanup interaction explains the ensuing 41 dropped console

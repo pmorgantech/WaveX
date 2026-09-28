@@ -927,6 +927,13 @@ versioning and release process.
 
 ### Changed
 
+- Evaluated and rejected a two-entry Daisy cutoff/pitch lock cache: matched
+  short runs increased mean callback cost about 0.30–0.37%, with overlapping
+  peaks and continued deadline breaches. Recorded image identities and results;
+  production retains foreground live-pitch preparation and direct lock mappings.
+  Prioritized the next placement/preparation experiments and their ownership,
+  numerical and memory validation requirements.
+
 - Daisy live Track snapshots now carry their pitch multiplier prepared in the
   foreground. Callback application reads the consumer-owned mailbox slot
   directly, preserving coalescing, lock precedence and release tails. Short

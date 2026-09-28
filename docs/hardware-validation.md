@@ -2045,6 +2045,14 @@ nor zero sampled underrun/drop counters close capacity acceptance. See
 [prepared-pitch evidence](callback-performance-log.md#2026-09-27--foreground-live-pitch-preparation)
 for image identities, memory cost and unrun listening/runtime-memory/soak gates.
 
+**2026-09-27 lock-cache trial — rejected, gates still partial:** a two-entry
+exact-value cache passed functional checks but increased short-run mean cost
+about 0.30–0.37%, with peaks **104.8979% / 107.5650%**. The candidate was not
+adopted; production retains the prepared-pitch build. See
+[trial evidence](callback-performance-log.md#2026-09-27--exact-cutoff-and-pitch-lock-cache-trial-rejected)
+for experimental image identities and comparison limits. Full 019a/019b,
+physical listening, runtime memory and active-import validation remain open.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).
