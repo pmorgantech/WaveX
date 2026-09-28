@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Recorded and rejected the arpeggiator pitch-order cache: 43 focused tests
+  and three builds pass, but matched means rise 0.06–0.08% for 256 bytes of
+  added arp state. Slightly lower short-run peaks do not establish headroom.
+
 - Recorded and rejected guarded arp-event insertion: 43 focused tests preserve
   existing equal-key admission behavior, but matched means rise 0.43–0.44%
   with mixed peaks. The original combined event sort remains active.

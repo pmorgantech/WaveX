@@ -5313,3 +5313,62 @@ all three builds/images/symbols/disassemblies, `arp-merge-call-audit.json` and
 as `arp-merge-stable-untimed-*`. Source and experimental header/tests are restored.
 Earlier breaches and capacity/soak, console-input attribution, physical/listening
 and active-import gates remain open.
+
+## 2026-09-28 — cached arpeggiator pitch ordering
+
+Trial base: `be473b7`; accepted global-LFO production code. Arpeggiator owns
+sixteen keys in physical press order. The candidate adds sixteen sorted key
+indices plus a validity flag. Clear, accepted new presses and non-latched
+removals invalidate the cache; duplicate/refused presses and latched releases
+leave it valid. Mode 4 reads press order directly. Other modes rebuild lazily
+using the same total `(pitch, index)` ordering. Octaves, velocity settings,
+step/RNG advancement and latch replacement retain their existing semantics.
+Only indices are cached, not the sixty-four-note octave expansion.
+
+43 focused tests pass: seven arpeggiator, five arp-runtime and 31 scheduler.
+New coverage compares a reused chord with freshly reconstructed keys through
+all six modes and three velocity modes, repeated-pitch identities, full-chord
+refusal, pruning/refill, clearing and latch/mode transitions. All three firmware
+builds pass. Linked Next remains in QSPI, with a cache-valid branch before its
+sort; no placement change is bundled. The sixteen-Track arp object grows from
+4,032 to 4,288 bytes in AXI. Static DTCM stays unchanged. Detail-image section
+padding absorbs the 256-byte object growth; normal/profile AXI usage rises 256 bytes.
+
+| Build | ITCM | Static DTCM | AXI | QSPI load |
+|---|---:|---:|---:|---:|
+| Normal | 59,608 | 62,200 | 515,296 | 389,424 |
+| Detail OFF | 59,736 | 62,200 | 516,360 | 392,384 |
+| Detail ON | 59,408 | 62,200 | 520,520 | 395,584 |
+
+Candidate SHA256 (`arp-order`; frontend unchanged):
+
+- Detail OFF: `91f13ca696750db3c7135885736d362778c394afe9936c00e27629ba4ad05800`.
+- Normal: `c6340fd9bb61444b29f647fb3649f363efb3f6caa28c0302c0c52e07414eee45`.
+- Detail ON: `da94d9c3b5ad40211556a9a72b56994314794177fd64d2e4e570b33ce5abd100`.
+
+Matched pitch-follow-ON combined workload and fresh reference captures remain
+as in the preceding arp-insertion trial. The workload exercises one active
+arpeggiator, not sixteen full held chords. Full key bounds/mode transitions
+are host-tested. Active USB import, physical input and listening are excluded.
+
+| Image / run | Duration | Windows / blocks | Mean cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Fresh reference first | 90.319 s | 18 / 90,028 | 276,817.56 | 461,227 | 960.890 | 96.0890% |
+| Fresh reference repeat | 90.242 s | 18 / 90,024 | 276,834.33 | 424,036 | 883.408 | 88.3408% |
+| Cached order first | 90.211 s | 18 / 90,019 | 277,041.37 | 454,703 | 947.298 | 94.7298% |
+| Cached order repeat | 90.299 s | 18 / 90,031 | 277,008.39 | 420,713 | 876.485 | 87.6485% |
+
+**Reject this cache and restore the original implementation.** Mean cost rises
+0.081% / 0.063% (0.466 / 0.363 µs). Both observed peaks are slightly lower, but
+two short screens do not establish dependable tail savings. The larger state
+and changed image layout are not independently attributed. This does not rule
+out a benefit under a separate full-chord/sixteen-arp workload.
+
+Both screens complete 135 MIDI bursts, one Pattern file cycle and 960,000
+captured frames without capture errors. Sampled stream underruns/console drops
+and final USB-drop/ISR-log counters are zero. Evidence:
+`logs/stereo-0-ladder-20260928-{123623,123848}.{log,json}`,
+`logs/arp-order-state.json`, 43 focused tests, all three builds/images/symbols/
+disassemblies, `arp-order-linked-audit.json` and `arp-order-candidate.patch`.
+Source and experimental tests are restored. Earlier breaches and capacity/soak,
+physical/listening and active-import acceptance remain open.

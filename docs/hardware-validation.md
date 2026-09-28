@@ -2490,6 +2490,16 @@ burst comparison must preserve equal-key admission order and use matched
 controls. Earlier breaches and all full-load, physical/listening and active-
 import acceptance remain open.
 
+**2026-09-28 arpeggiator order cache — rejected, gate still partial:**
+[Invalidation, linked state, identities and timing](callback-performance-log.md#2026-09-28--cached-arpeggiator-pitch-ordering)
+record 43 passing focused tests and three builds. Means rise **0.081% / 0.063%**;
+peaks **94.7298% / 87.6485%** are slightly lower, without dependable tail
+qualification. Both screens complete bursts, file cycling and internal capture
+with zero sampled/final counters. Restore the original sort. The workload uses
+one active arp; any full-chord/sixteen-arp comparison needs matched controls.
+Earlier breaches and all full-load, physical/listening and active-import
+acceptance remain open.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).
