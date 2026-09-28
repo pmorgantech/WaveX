@@ -13,6 +13,11 @@ versioning and release process.
 
 ### Added
 
+- Recorded and rejected foreground fade-frame preparation in the current
+  record layout: 307 Daisy and six shared tests pass, but triggers grow
+  312→328 bytes and four maps grow 64 KiB. Fresh controls show a 1.49–1.54%
+  mean regression despite removing three callback division call sites.
+
 - Recorded and rejected voice gate-frame caching: 230 focused tests preserve
   exact releases and mapping invalidation, but fresh melodic controls show a
   0.72% mean regression and worse paired peaks. Original gate calculations

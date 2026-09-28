@@ -348,8 +348,10 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   held; preserve borrowed argument lifetime when changing reader release timing.
 - **Callback preparation experiments (after concrete placement):**
   1. Split prepared Track DSP settings from compact per-zone sample records;
-     prepare fade frames, envelope rates, LFO constants and filter coefficients
-     in the foreground where lock/live-edit ownership permits. Qualify full-ledger
+     prepare envelope rates, LFO constants and filter coefficients in the
+     foreground where lock/live-edit ownership permits. Revisit source-fade
+     frame preparation only after the record split avoids the measured record
+     growth/mean regression, with ordinary and fade-enabled comparisons. Qualify full-ledger
      Mono pressure separately if revisiting admission capacity checks; preserve
      changes made by earlier admissions within a batch.
   2. Revisit custom exponential/sine mappings only with a new candidate

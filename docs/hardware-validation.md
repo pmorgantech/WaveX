@@ -2521,6 +2521,17 @@ zero sampled/final counters. Restore original gate calculations and DTCM
 usage. Exact release timing is host-tested; external MIDI timing and all
 full-load, physical/listening and active-import acceptance remain open.
 
+**2026-09-28 prepared source fades — rejected, gate still partial:**
+[Rate/lock semantics, ARM layouts, identities and timing](callback-performance-log.md#2026-09-28--foreground-source-fade-frame-preparation)
+record 307 Daisy and six shared tests plus three builds. Fresh controls show
+mean regressions **1.494% / 1.536%**; lower observed peaks **96.8554% / 87.2685%**
+do not qualify reliable tail savings. All four screens finish bursts, file
+cycling and capture with zero sampled/final counters. Restore callback
+conversion and original 312-byte records. The measured workload has active
+crossfades and zero fade-in/out; any revisit after record compaction needs both
+ordinary and fade-enabled comparisons. Earlier breaches and all full-load,
+physical/listening, external-MIDI and active-import acceptance remain open.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).

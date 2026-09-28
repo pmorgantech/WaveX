@@ -5525,3 +5525,87 @@ builds/images/symbols/disassemblies, `gate-frames-linked-audit.json` and
 `gate-frames-candidate.patch`. Source and experimental tests are restored.
 Earlier breaches, full-load/soak, external MIDI timing, physical/listening and
 active-import acceptance remain open.
+
+## 2026-09-28 — foreground source-fade frame preparation
+
+Trial base: `9fdfa1c`; accepted global-LFO production code. SampleRef/metadata
+retain raw milliseconds. Foreground trigger preparation converts requested
+fade-in, fade-out and crossfade lengths to source frames. Every preparation API
+receives the actual engine rate explicitly for records whose native rate is
+zero; a nonzero native rate takes precedence. The prepared trigger carries
+only frame counts, not a duplicate millisecond/cache-valid representation.
+Engine rate is fixed for the engine lifetime.
+
+Voice admission still validates the final region and loop after locks, clamps
+crossfade overlap to the existing minimum/maximum/half-loop/headroom limits,
+computes the ramp step, limits initial fade-in to the crossfade resume point,
+and suppresses fade-out when crossfade is active. The old shared crossfade API
+and callback now use the same extracted clamp helper. No PCM or storage format
+changes, live settings reownership or once-per-block modulation holds occur.
+
+307 focused Daisy tests pass: 44 Instrument, eighteen live-Instrument, nineteen
+live-note runtime, twelve prepared-map, 82 loader, 106 voice-manager, thirteen
+voice-group and thirteen fade tests. Six shared crossfade tests also pass.
+New tests cover native/fallback rates, saturation, capped requests, final-region
+changes after preparation and valid two/three-frame crossfades. Existing audio
+and map tests retain source pairing, channel selection, loop and snapshot behavior.
+
+All three builds pass. Linked InitSource has zero 64-bit division call sites,
+down from three; clamps/ramp work remain. The ordinary workload enables 20 ms
+crossfades but leaves fade-in/out at zero, so it exercises crossfade conversion
+removal, not every former division site. The before-function audit uses the
+unchanged InitSource in archived arp-order images; no arp code is retained.
+
+The ARM ABI probe finds VoiceSampleParams grows 76 to 80 bytes, but derived
+VoiceTriggerParams grows **312 to 328** because of alignment. PreparedOscillator
+grows 10,264 to 10,776; PreparedTrack 20,552 to 21,576; the map 328,832 to 345,216.
+That is 16,384 more SDRAM bytes per map, 65,536 across four copies, and sixteen
+more bytes materialized per layer. Static DTCM is unchanged; normal/profile AXI
+grows 64 bytes. The whole-workload comparison must include this traffic cost.
+
+| Build | ITCM | Static DTCM | AXI | QSPI load |
+|---|---:|---:|---:|---:|
+| Normal | 59,232 | 62,200 | 515,104 | 389,408 |
+| Detail OFF | 59,352 | 62,200 | 516,168 | 392,376 |
+| Detail ON | 59,152 | 62,200 | 520,520 | 395,704 |
+
+Candidate SHA256 (`prepared-fades`; frontend unchanged):
+
+- Detail OFF: `1086a1b5dd30530e226a9466ded60939b93523dbe4834b808cb151beae80687d`.
+- Normal: `6ed6d478ca0e0268f6f92c5945a7e55d5e747e797c7bc131b0a06d7764302a63`.
+- Detail ON: `152aaba3cfe2443481eb609a886614ac8901d7bba9f440aedad174143a6a2d84`.
+
+Use the original combined Mono-key workload with pitch-follow ON, eight voices,
+arp/modulation, live locks, Pattern file activity and capped internal capture.
+External MIDI clock, active import and physical/listening acceptance are excluded.
+
+Fresh reference detail-OFF SHA256:
+`6aeb791f294aa1a456ae03d3a0109e41d8d3afc4f3c241d136eafdbe55a2246f`.
+Candidate screens precede a clean accepted-image flash and two matched controls.
+
+| Image / run | Duration | Windows / blocks | Mean cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Fresh reference first | 90.241 s | 18 / 90,025 | 276,803.40 | 467,736 | 974.450 | 97.4450% |
+| Fresh reference repeat | 90.473 s | 18 / 90,023 | 276,747.73 | 451,259 | 940.123 | 94.0123% |
+| Prepared fades first | 90.417 s | 18 / 90,030 | 280,940.14 | 464,906 | 968.554 | 96.8554% |
+| Prepared fades repeat | 90.244 s | 18 / 90,023 | 280,999.50 | 418,889 | 872.685 | 87.2685% |
+
+**Reject foreground fade preparation in this record layout.** Means rise
+1.494% / 1.536% (8.618 / 8.858 µs). Both observed peaks are lower, but two
+short captures do not establish dependable tail savings against the mean
+regression and additional record traffic. Extra SDRAM copying, address/layout
+changes and compiler effects are not separately attributed. Removing arithmetic
+alone is not a measured win. Restore raw trigger fields and callback conversion;
+any revisit should follow compact prepared records and include fade-enabled
+as well as ordinary workloads.
+
+All four screens complete 135 MIDI bursts, one Pattern file cycle and 960,000
+captured frames without capture errors. Sampled stream underruns/console drops
+and final USB-drop/ISR-log counters are zero. Evidence:
+`logs/stereo-0-ladder-20260928-{131713,131937,132449,132714}.{log,json}`,
+`logs/prepared-fades{,-reference}-state.json`, 307 focused Daisy plus six shared
+tests, all three builds/images/symbols/disassemblies,
+`prepared-fades-{linked,size}-audit.json`, the ARM sizeof probe and
+`prepared-fades-candidate.patch`. Source and experimental tests are restored.
+Earlier breaches, full-load/soak, physical/listening, external MIDI timing and
+active-import gates remain open.
