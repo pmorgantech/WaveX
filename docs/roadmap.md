@@ -364,8 +364,6 @@ host tests or a short callback screen as the full Phase 2.5 gate.
      prepare fade frames, envelope rates, LFO constants and filter coefficients
      in the foreground where lock/live-edit ownership permits. Evaluate once-per-
      batch Mono admission availability separately.
-     Benchmark cutoff `exp2(norm * log2(1000))` only after a full-input numerical
-     comparison; it is not necessarily float-identical to the current mapping.
   5. Consider custom exponential/sine approximations only after placement and
      preparation measurements, checking existing CMSIS/library support first.
      Require numerical/range/exact-unity, pitch/response/stability, listening and

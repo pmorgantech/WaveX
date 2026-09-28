@@ -2410,6 +2410,16 @@ the range helper to QSPI; accepted wrapper/kernel placement remains. Large-angle
 paths are unmeasured. Prior breaches, console-input attribution, capacity/soak,
 runtime-memory, physical/listening and active-import gates remain open.
 
+**2026-09-28 cutoff exp2 mapping — rejected, gate still partial:**
+[Numerical sweep, image identities and fresh controls](callback-performance-log.md#2026-09-28--cutoff-lock-exp2-mapping)
+record eight passing tests and three builds. Candidate means are effectively
+flat (**-0.001% / +0.011%**) against fresh controls; peaks **88.4102% / 95.4675%**
+versus **88.0421% / 96.8946%** change in opposite directions. All four screens
+have zero capture/stream/console errors and USB-drop/ISR-log counters. Restore
+the original cutoff mapping; host numerical coverage does not establish physical
+response/listening acceptance. Earlier breaches, console-input attribution,
+capacity/soak, runtime-memory, physical/listening and active-import gates remain open.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).

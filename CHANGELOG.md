@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Recorded and rejected the cutoff-lock `powf` to `exp2f` substitution: the
+  full-input numerical sweep and three builds pass, but fresh matched controls
+  show flat callback means and mixed peaks. Original cutoff mapping remains.
+
 - Recorded and rejected isolated `tanf` range-reduction placement: 51 focused
   tests and three startup-audited builds pass, but means rise 0.18–0.19% for
   608 more ITCM bytes without dependable worst-case headroom. Helper stays QSPI.

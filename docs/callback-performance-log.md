@@ -4699,3 +4699,66 @@ disassemblies, startup audits and `tanf-reduction-candidate.patch`.
 Reference captures: `logs/stereo-0-ladder-20260928-{095704,095929}.{log,json}`.
 Prior breaches, console-input attribution, full capacity/soak, runtime-memory,
 physical/listening and active-import gates remain open.
+
+## 2026-09-28 — cutoff-lock exp2 mapping
+
+Trial base: `3480a47`, accepted global-LFO image after rejected trials were
+restored. Replace the callback cutoff-lock mapping `20 * pow(1000, norm)` with
+`20 * exp2(norm * log2(1000))`, using a rounded float constant and an explicit
+65535-input branch to retain exactly 20 kHz. Zero remains exactly 20 Hz. This
+is mathematically equivalent but not float-identical. No Pattern/prepared-map
+cache, ownership, invalidation, protocol or destination range changes.
+
+Eight parameter-lock tests pass. The new full 65,536-input sweep checks finite,
+strictly increasing output, both exact endpoints and bounds against the legacy
+float curve. Maximum measured host error is about 0.009766 Hz / 0.001083 cents,
+with relative error below 1e-6; limits are 0.02 Hz, 1e-6 and 0.002 cents. The
+standalone preflight records relative error 6.256698578e-7. These use host libm,
+not a target-newlib exhaustive numerical sweep; device timing and physical
+response/listening remain distinct evidence. Existing tests preserve locked
+source regions, update composition, bounded editing and other voices/base state.
+
+All three builds pass. Linked ApplyParamLocks has two exp2f call sites and no
+powf call, replacing its previous one exp2f and one powf site. Unrelated powf
+users are unchanged. ITCM grows 16 bytes in each build; static RAM and QSPI load
+sizes are unchanged after alignment. Existing library/table placements remain.
+
+| Build | ITCM | Static DTCM | AXI | QSPI load |
+|---|---:|---:|---:|---:|
+| Normal | 59,488 | 62,200 | 515,040 | 389,256 |
+| Detail OFF | 59,608 | 62,200 | 516,104 | 392,216 |
+| Detail ON | 59,408 | 62,200 | 520,520 | 395,544 |
+
+Candidate SHA256 (`cutoff-exp2`; frontend unchanged):
+
+- Detail OFF: `ecef069dc6143049a6da6195cda13ba12cc67015196d001ca4d82a62cf745bf6`.
+- Normal: `7a28c9f11398078d836dcefb0ad9d7432e4a039337d37ea0f68f0160b5a2132b`.
+- Detail ON: `61c33405581d00fa86d2a9b43c29ef9beece88c1a2291a0fadca6106f1274e41`.
+
+Use the same combined ladder detail-OFF workload, with cutoff locks, modulation
+and internal capture up to its 20-second limit. Active USB import is excluded.
+Accepted reference: `6aeb791f294aa1a456ae03d3a0109e41d8d3afc4f3c241d136eafdbe55a2246f`.
+
+| Image / run | Duration | Windows / blocks | Mean cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Candidate first | 90.155 s | 18 / 90,024 | 276,752.73 | 424,369 | 884.102 | 88.4102% |
+| Candidate repeat | 90.192 s | 18 / 90,026 | 276,768.02 | 458,244 | 954.675 | 95.4675% |
+| Fresh reference first | 90.417 s | 18 / 90,029 | 276,755.32 | 422,602 | 880.421 | 88.0421% |
+| Fresh reference repeat | 90.285 s | 18 / 90,019 | 276,736.60 | 465,094 | 968.946 | 96.8946% |
+
+**Reject this substitution; restore the original cutoff mapping.** Fresh
+reference controls reduce the apparent tiny improvement against the older
+095704/095929 captures to effectively flat means: -0.001% / +0.011%
+(-0.005 / +0.065 µs). Paired peak changes oppose each other. A different float
+curve, endpoint branch and 16 more ITCM bytes have no demonstrated benefit here.
+This does not reject a separately measured modulation exponential implementation.
+
+All four screens complete 135 MIDI bursts, one Pattern file cycle and 960,000
+captured frames without capture errors. Sampled stream underruns/console drops
+and final USB-drop/ISR-log counters are zero. Evidence:
+`logs/stereo-0-ladder-20260928-{105147,105412,105856,110121}.{log,json}`,
+`logs/cutoff-exp2{,-reference}-state.json`, all three builds/images/symbols/
+disassemblies, eight-test output, numerical probe, `cutoff-exp2-callers.json`
+and `cutoff-exp2-candidate.patch`. Source and experimental test are restored.
+Earlier breaches, console-input attribution, full capacity/soak, runtime-memory,
+physical/listening and active-import gates remain open.
