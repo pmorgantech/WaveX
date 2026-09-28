@@ -1033,76 +1033,79 @@ class VoiceManager {
 
             float* peak =
                 track_peaks && v.track < WaveX::Mix::kNumTracks ? &track_peaks[v.track] : nullptr;
-            for (size_t i = 0; i < block_size; ++i) {
-                if (i < start_offset)
-                    continue;
-                if (i == v.sequence_release_offset) {
-                    v.envelope.Release();
-                    v.env2.Release();
-                    v.env3.Release();
-                    v.sequence_lane = 0xff;
-                    v.sequence_release_offset = UINT16_MAX;
-                }
-                uint32_t frame = 0;
-                bool ended = false;
-                StereoFrame s = ReadSource(v, frame, ended);
-                if (stereo && !v.stereo)
-                    s *= .5f;  // mono source centered inside a stereo submix
-                if (dual) {
-                    uint32_t frame2 = 0;
-                    bool ended2 = false;
-                    StereoFrame s2 = ReadSource(v.secondary, frame2, ended2);
-                    if (stereo && !v.secondary.stereo)
-                        s2 *= .5f;
-                    // A shorter source falls silent while its partner continues.
-                    // Only both source ends release the shared amplitude envelope.
-                    if (ended && !ended2)
-                        s = {};
-                    if (ended2 && !ended)
-                        s2 = {};
-                    if (ended && ended2)
+            {
+                CALLBACK_DETAIL_SCOPE(RenderSamples);
+                for (size_t i = 0; i < block_size; ++i) {
+                    if (i < start_offset)
+                        continue;
+                    if (i == v.sequence_release_offset) {
                         v.envelope.Release();
-                    if (apply_region_fade)
-                        s *= region_fade.Gain(frame);
-                    if (fade2.Active())
-                        s2 *= fade2.Gain(frame2);
-                    s = s * source_level + s2 * second_level;
-                    if (!ended2)
-                        v.secondary.AdvancePhase();
-                } else {
-                    if (ended)
-                        v.envelope.Release();
-                    s *= source_level;
-                    // The region fade shapes the SOURCE, before the filter,
-                    // exactly as the dual path applies it. It used to sit
-                    // after the filter and envelope, where a sample's
-                    // fade-out multiplied the whole voice by zero past the
-                    // end frame - so a resonant filter's ring through the
-                    // release, and the release itself, were silenced
-                    // (found 2026-09-14 chasing a ladder that would not sing).
-                    if (apply_region_fade)
-                        s *= region_fade.Gain(frame);
-                }
+                        v.env2.Release();
+                        v.env3.Release();
+                        v.sequence_lane = 0xff;
+                        v.sequence_release_offset = UINT16_MAX;
+                    }
+                    uint32_t frame = 0;
+                    bool ended = false;
+                    StereoFrame s = ReadSource(v, frame, ended);
+                    if (stereo && !v.stereo)
+                        s *= .5f;  // mono source centered inside a stereo submix
+                    if (dual) {
+                        uint32_t frame2 = 0;
+                        bool ended2 = false;
+                        StereoFrame s2 = ReadSource(v.secondary, frame2, ended2);
+                        if (stereo && !v.secondary.stereo)
+                            s2 *= .5f;
+                        // A shorter source falls silent while its partner continues.
+                        // Only both source ends release the shared amplitude envelope.
+                        if (ended && !ended2)
+                            s = {};
+                        if (ended2 && !ended)
+                            s2 = {};
+                        if (ended && ended2)
+                            v.envelope.Release();
+                        if (apply_region_fade)
+                            s *= region_fade.Gain(frame);
+                        if (fade2.Active())
+                            s2 *= fade2.Gain(frame2);
+                        s = s * source_level + s2 * second_level;
+                        if (!ended2)
+                            v.secondary.AdvancePhase();
+                    } else {
+                        if (ended)
+                            v.envelope.Release();
+                        s *= source_level;
+                        // The region fade shapes the SOURCE, before the filter,
+                        // exactly as the dual path applies it. It used to sit
+                        // after the filter and envelope, where a sample's
+                        // fade-out multiplied the whole voice by zero past the
+                        // end frame - so a resonant filter's ring through the
+                        // release, and the release itself, were silenced
+                        // (found 2026-09-14 chasing a ladder that would not sing).
+                        if (apply_region_fade)
+                            s *= region_fade.Gain(frame);
+                    }
 
-                const float left = v.filter.Process(s.left);
-                const float right = stereo ? v.right_filter.Process(s.right) : left;
-                const float env = v.envelope.Process();
-                const float contribution_l = left * env * left_gain;
-                const float contribution_r = right * env * right_gain;
-                out_l[i] += contribution_l;
-                out_r[i] += contribution_r;
-                if (peak) {
-                    *peak = std::max(
-                        *peak, std::max(std::fabs(contribution_l), std::fabs(contribution_r)));
-                }
+                    const float left = v.filter.Process(s.left);
+                    const float right = stereo ? v.right_filter.Process(s.right) : left;
+                    const float env = v.envelope.Process();
+                    const float contribution_l = left * env * left_gain;
+                    const float contribution_r = right * env * right_gain;
+                    out_l[i] += contribution_l;
+                    out_r[i] += contribution_r;
+                    if (peak) {
+                        *peak = std::max(
+                            *peak, std::max(std::fabs(contribution_l), std::fabs(contribution_r)));
+                    }
 
-                if (v.envelope.IsIdle()) {
-                    v.state = VoiceState::Idle;
-                    break;
-                }
+                    if (v.envelope.IsIdle()) {
+                        v.state = VoiceState::Idle;
+                        break;
+                    }
 
-                if (!ended)
-                    v.AdvancePhase();
+                    if (!ended)
+                        v.AdvancePhase();
+                }
             }
             // A scheduled hold/transport release may be beyond this segment.
             if (v.sequence_release_offset != UINT16_MAX)

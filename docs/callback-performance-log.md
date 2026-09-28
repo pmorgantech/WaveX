@@ -1754,3 +1754,168 @@ Normal OFF firmware was restored after testing. Both board probes passed;
 Daisy reported zero voices, samples, streaming, underruns, console drops and ISR
 log attempts, and the frontend returned to Main Menu. Evidence:
 `logs/hotlogs-normal-restored.json`.
+
+## 2026-09-27 — Logging-off attribution and sequencer-driver placement
+
+Source `a82ed823` plus this change; capture filenames use UTC on September 28
+(local bench date September 27). The combined workload and configuration match
+[the logging comparison](#2026-09-27--hot-path-logging-disabled): eight Mono
+channels, ladder, expression/MIDI bursts, held keys, extended modulation, live
+locks, arpeggiator, internal recording, short-loop streaming and Pattern files.
+Hot-path logging stays OFF throughout. USB import is inactive.
+
+### Attribution before the candidate
+
+The existing detail image ran **91.179 seconds**, 18 foreground windows /
+90,876 blocks, weighted mean **339,504.13 cycles** and outer maximum **612,487
+cycles (127.6015%)**. Functional assertions passed. Its largest detailed block
+(window 23 / block 111,290) was **611,672 cycles** with **zero recorded IRQ
+overlap or overflow**. Summed exclusive stages left 98,688 cycles unmarked.
+This reinforces that USB logging/interrupts alone cannot explain the breach.
+Evidence: `logs/stereo-0-ladder-20260928-003127.{log,json}` and
+`logs/logoff-detail-peaks.json`.
+
+Three nested scopes then separated sequencer work between existing stages,
+modulation-matrix evaluation and each voice's sample loop. That refined baseline
+ran **90.281 seconds**, 18 windows / 90,912 blocks, mean **348,527.17 cycles**,
+outer maximum **631,261 cycles (131.5127%)**, functional assertions passing.
+Added instrumentation changes timing/layout; do not call the difference from
+the preceding diagnostic image a regression.
+
+Two representative refined records:
+
+| Same-block measurement | Window 18 / block 86,442 | Window 22 / block 106,319 |
+|---|---:|---:|
+| Detailed total | 630,974 | 626,833 |
+| USB FS overlap (included in elapsed stages) | 71,273 / 10 calls | 0 |
+| Queue exclusive | 11,213 | 64,822 |
+| Shared batch admission/start exclusive | 32,132 | 117,189 |
+| Sequencer driver exclusive | 60,171 | 80,458 |
+| Transport tick exclusive | 61,732 | 67,835 |
+| Render sample loops | 274,147 / 16 calls | 147,983 / 8 calls |
+| Render setup/teardown exclusive | 48,189 | 6,224 |
+| Modulation matrix | 35,641 / 16 calls | 13,482 / 8 calls |
+| Other modulation work exclusive | 33,191 | 14,103 |
+
+The burst block started 15 voice slots, while the two-slice block started one.
+These are surviving slot starts, not counts of distinct musical notes. The
+sequencer parent accounts for much of the old unmarked time. Remaining outer
+work, source/filter/envelope/LFO initialization, locks and resolution are not
+all shown in this compact table. IRQ time must not be added to elapsed stages.
+Evidence: `logs/stereo-0-ladder-20260928-003612.{log,json}` and
+`logs/logoff-refined-peaks.json`; both baseline counter readbacks reported zero
+USB drops, ISR log attempts, sampled stream underruns and console RX drops.
+
+### Focused candidate
+
+The emitted `drain_sequencer` function-template instance remained in QSPI
+(`0x9005bd40` in the initial detail image) despite its named ITCM attribute.
+The normal pre-change image likewise placed it at `0x90059ed0`. The candidate
+makes this single-use driver a concrete function, with its existing render
+lambda and global-source update inside it. Immutable snapshot lifetime, event
+order, arithmetic, voice limits and slice boundaries are preserved.
+
+ELF inspection places the candidate driver in ITCM at `0x00006c20` (detail) /
+`0x00006940` (detail OFF). Sorting helpers and the outlined slice lambda remain
+in QSPI; this is not a claim that every transitive helper moved. No new DMA
+buffers, shared state, allocation, logging or runtime dependencies are added.
+
+### Candidate diagnostic result
+
+The candidate's detailed run passed for **90.137 seconds**, 18 windows / 90,189
+blocks, weighted mean **336,138.96 cycles** and outer maximum **543,110 cycles
+(113.1479%)**. Evidence: `logs/stereo-0-ladder-20260928-004158.{log,json}`,
+`logs/logoff-placement-detail-peaks.json` and its `*-state.json` counter readback.
+
+A comparable no-overlap burst block (window 20 / block 95,751) retained 34
+batch scope calls and 15 voice starts. Its total was **536,905 cycles**, versus
+626,833 in the refined baseline's no-overlap block: **89,928 cycles / 187.350 µs
+less**. Sequencer exclusive cost fell 80,458 → 48,124; shared batch exclusive
+117,189 → 80,476. Render sample loops stayed near-identical, 147,983 → 148,070,
+and matrix work was 13,482 → 12,947. These records support the placement
+hypothesis without changing sample processing, though they are individual
+blocks under diagnostic instrumentation, not a WCET proof.
+
+The candidate's largest detailed block was **542,836 cycles**, with two render
+slices and seven USB FS handlers totaling 54,788 included cycles. Its sample
+loops consumed 295,358 cycles. CPU work and USB overlap therefore remain
+separate contributors. Runtime memory, physical listening, true event-to-IRQ
+latency and full workload/soak acceptance are not established by these runs.
+
+Image SHA256 identities (ESP32 unchanged from the logging comparison):
+
+- Initial detail: `e029a77d04bd89d5ff1b4b05d10a54b3a70b4a10dc47481053858fe5c78f155b`.
+- Refined detail baseline: `f41abe1eb5276aefb741303000b24058d825b3e2e18b8c7e582743c64cf36d33`.
+- Placement detail: `745c4ca97bd9c533bfb493432ee34d46523bc0dd3e69a9c156725746566c01b2`.
+- Placement detail OFF: `1e36aaaa73bae70d9336ce790c96a522eabdcab101b6f0128999b857448796dd`.
+- Placement normal: `7a8f60e2b03819be0578f002cf0f740c2dd35b09c45e2b9bb0ce67b20cb081b2`.
+
+The initial build reused an incompatible old toolchain cache and failed before
+producing a new image; the successful measurements use fresh supported wrapper
+build directories. No failed-build image was flashed.
+
+### Detail-OFF comparison and remaining work
+
+All rows below have profiling ON, detailed scopes OFF and hot-path logging OFF.
+The two pre-change rows are the unchanged-image repeats from the preceding
+logging task; the candidate uses the same bench script/options and frontend.
+Each run is a short screen, not a ten-minute or one-hour gate.
+
+| Image / run | Duration | Windows / blocks | Weighted mean cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Pre-change, first | 90.609 s | 18 / 90,666 | 331,780.38 | 591,774 | 1,232.863 | 123.2863% |
+| Pre-change, repeat | 90.356 s | 18 / 90,653 | 331,791.38 | 603,940 | 1,258.208 | 125.8208% |
+| Candidate, first | 90.555 s | 18 / 90,204 | 324,457.60 | 520,862 | 1,085.129 | 108.5129% |
+| Candidate, repeat | 90.904 s | 18 / 90,112 | 324,554.04 | 522,374 | 1,088.279 | 108.8279% |
+
+Retain the concrete-driver change: both observed peaks are below both baseline
+peaks, and the weighted means fall from about 331.8k to 324.5k cycles. The
+remaining **85–88 µs deadline overrun** still blocks capacity acceptance. The
+runs are workload-matched screens with live arrival timing, not a deterministic
+worst-case bound. Both functional checks passed with zero sampled stream
+underruns/console drops; the final same-boot counters also report zero USB drops
+and ISR logging attempts. Candidate evidence:
+`logs/stereo-0-ladder-20260928-{004601,004846}.{log,json}` and
+`logs/logoff-placement-off-state.json`.
+
+The normal candidate uses **44,864 / 65,536 bytes ITCM**, versus 40,952 before,
+and **510,400 / 524,288 bytes AXI SRAM**, leaving **13,888 bytes**. DTCM remains
+62,208, DMA D2 22,268 and CPU D2 143,648; QSPI is 383,584 bytes. Detail-OFF
+profiling uses 44,936 ITCM / 511,464 AXI; the refined detailed candidate uses
+45,520 ITCM / 515,400 AXI. These are static linker figures, not runtime
+heap/stack acceptance.
+
+Retain the outstanding work: live burst queue/admission planning, transport
+boundary work and sample-loop costs; USB IRQ overlap and event-entry latency;
+then the complete detail-OFF capacity gate, mixed-channel one-hour soak,
+runtime memory high-water and active USB import (HV-042). Earlier 85.3713%,
+86.5040%, 121.8796% and logging-OFF deadline breaches remain part of the evidence.
+No physical MIDI, listening or release acceptance is claimed.
+
+Normal profiling-OFF firmware was restored after both repeats. Both board
+probes passed; Daisy reported zero voices, samples, streaming, underruns,
+console/USB drops and ISR log attempts, and the frontend returned to Main Menu.
+Evidence: `logs/logoff-placement-normal-restored.json`. Normal, detail-OFF and
+detailed firmware builds pass; host/build commit gates remain required.
+
+### Follow-up from the independent placement audit
+
+The user supplied branch `analysis/daisy-audio-dwt`, commit `69aa1f6` based on
+`9d94010`, and its `docs/callback-hot-path-audit.md`. Its reported 61,944-byte
+ITCM image and filter/dispatch changes are a separate, unmeasured candidate;
+that branch has not been merged into this measured image. Use filter-kernel
+inlining first as a separate experiment, then selective placement of remaining
+batch/slice helpers and SAI dispatch, checking actual ELF placement and boot
+ordering at each step. Rebase placement rules onto the concrete driver before
+use, and check all supported profiling configurations against the 64 KiB limit.
+SDRAM-versus-SRAM source trials and a compact prepared-map summary are useful
+follow-ups after code-fetch costs are isolated. Static stall estimates do not
+establish a measured partition of callback time.
+
+Do not adopt once-per-block matrix evaluation as an equivalent transformation:
+`TickModulation` advances envelopes/LFOs before evaluating each slice, and
+`Voice::SetBlockModulation` also changes the rate used by the next LFO advance.
+Holding destinations across slices can change cutoff, pitch and LFO phase even
+for an already-playing voice. Any preparation cache must distinguish invariant
+inputs from advancing sources and mid-block events, with explicit invalidation
+and equivalence coverage before timing it.

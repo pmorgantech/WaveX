@@ -106,6 +106,16 @@ may be summed. Total minus that sum contains unmarked work and instrumentation.
 Older `seq_trigger` reports did not provide exclusive time and overlapped the
 live-note queue; do not treat those stages as disjoint.
 
+The `sequencer` parent surrounds command handling, transport/arp scheduling,
+admission and chronological rendering. Its exclusive time identifies work
+between those child scopes. `render_samples` measures each active voice's
+complete sample loop (source reads, filter, envelope, mix and cursor advance);
+`render` exclusive time is the remaining slice setup/teardown. `mod_matrix`
+nests inside `modulation`, leaving envelope/LFO/source preparation in the
+parent's exclusive time. Scope calls count render voices/slices or matrix
+evaluations, not musical events. These nested elapsed times still include IRQ
+overlap; they cannot separate memory stalls from instruction cost.
+
 The detail image also copies the STM32H750 vector table into a 1,024-byte aligned
 AXI RAM table before audio starts. A bounded wrapper forwards SysTick and every
 nonzero external IRQ vector to its original handler; reset, faults and NMI are

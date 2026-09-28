@@ -13,6 +13,11 @@ versioning and release process.
 
 ### Added
 
+- Daisy detailed callback profiling separates sample-loop rendering from slice
+  setup, modulation-matrix evaluation from source preparation, and sequencer
+  work between child stages. These bounded nested measurements use the existing
+  same-block snapshot and compile out of normal firmware.
+
 - Daisy detailed callback profiling now correlates per-IRQ overlap and
   IRQ-to-callback dispatch cycles with each peak block, using bounded storage
   and foreground-only reporting. Inclusive/exclusive stage timing corrects
@@ -921,6 +926,13 @@ versioning and release process.
   prerequisite for the pad grid and MIDI clock out.
 
 ### Changed
+
+- Daisy's single-use sequencer driver is now concrete so its ITCM section
+  attribute takes effect; the previous function-template instance still ran
+  from QSPI. Event ordering, DSP arithmetic and channel limits are preserved.
+  Logging-disabled short timing repeats reduce observed peaks from
+  1,233–1,258 µs to 1,085–1,088 µs against a 1,000 µs deadline. Stage/IRQ
+  evidence is recorded; callback capacity and physical/soak acceptance remain open.
 
 - Daisy audio/playback and note/link logs now require the opt-in
   `WAVEX_DAISY_HOT_PATH_LOGGING` build flag, OFF by default even in debug and

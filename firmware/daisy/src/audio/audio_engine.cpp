@@ -390,10 +390,43 @@ static bool drain_note_queue() {
 // Callback-only. drain_note_queue has already acquired the latest voice map.
 // The main loop publishes that map before enqueuing PLAY, so step 0 sees the
 // complete matching binding.
-template <typename Render, typename Controls>
-static WAVEX_ITCM_CODE_NAMED("sequencer") bool drain_sequencer(uint16_t block_size,
-                                                               Render render,
-                                                               Controls controls) {
+// This driver has one caller. Keep it concrete: GCC emitted the former
+// function-template instantiation in QSPI despite its named ITCM attribute.
+static WAVEX_ITCM_CODE_NAMED("sequencer") bool drain_sequencer(AudioHandle::OutputBuffer out,
+                                                               size_t size,
+                                                               bool metering,
+                                                               bool live_note_on) {
+    CALLBACK_DETAIL_SCOPE(Sequencer);
+    const auto block_size = static_cast<uint16_t>(size);
+    const auto& midi_sources = s_midi_modulation.Acquire();
+    ModSources global_sources;
+    const ModSlotResolver resolver{nullptr, &ResolveModSlots};
+    // Render chronologically up to each trigger frame before admitting its
+    // groups. A later steal must never erase the earlier part of this block.
+    const auto render = [&](uint16_t offset, uint16_t frames, uint64_t start) {
+        s_arps.Get().Gates(offset, frames, s_voice_manager, RecordArp);
+        s_voice_manager.PrepareSequenceGates(start, frames, [&](double tick) {
+            return s_seq_transport.scheduler().FrameAtTick(tick);
+        });
+        {
+            PROFILE_SCOPE(voice_modulation);
+            CALLBACK_DETAIL_SCOPE(Modulation);
+            s_voice_manager.TickModulation(resolver, global_sources, frames, &midi_sources);
+        }
+        if (!s_voice_manager.ActiveVoiceCount() || size > Timebase::kBlockSize)
+            return;
+        static float vm_l[Timebase::kBlockSize], vm_r[Timebase::kBlockSize];
+        {
+            PROFILE_SCOPE(voice_render);
+            CALLBACK_DETAIL_SCOPE(Render);
+            s_voice_manager.Render(
+                vm_l, vm_r, frames, metering ? s_mix_meter_window.Peaks() : nullptr);
+        }
+        for (size_t i = 0; i < frames; ++i) {
+            out[0][offset + i] += vm_l[i];
+            out[1][offset + i] += vm_r[i];
+        }
+    };
     SeqPatternRequestMessage read_request;
     bool read_requested = false, scoped_read = false, notes_requested = false;
     SeqPatternRequestMessage notes_request;
@@ -517,7 +550,10 @@ static WAVEX_ITCM_CODE_NAMED("sequencer") bool drain_sequencer(uint16_t block_si
         lock_notice_count = notice.count;
         s_lock_notice.Publish(notice);
     }
-    controls(event_count != 0);
+    global_sources.lfo1 = s_global_lfo.Tick(s_seq_transport.scheduler().Tempo(),
+                                            s_seq_transport.IsPlaying(),
+                                            s_seq_transport.scheduler().RunEpoch(),
+                                            live_note_on || event_count != 0);
     s_seq_capture_epoch.store(s_seq_transport.PatternEpoch(), std::memory_order_release);
     bool any_trigger = false;
     if (!s_seq_voices) {
@@ -2254,45 +2290,7 @@ void Callback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, size_t
         s_mix_meter_window.Reset();
         s_callback_metering = metering;
     }
-    const auto& midi_sources = s_midi_modulation.Acquire();
-    ModSources global_sources;
-    const ModSlotResolver resolver{nullptr, &ResolveModSlots};
-    // Render chronologically up to each trigger frame before admitting its
-    // groups. A later steal must never erase the earlier part of this block.
-    const auto render = [&](uint16_t offset, uint16_t frames, uint64_t start) {
-        s_arps.Get().Gates(offset, frames, s_voice_manager, RecordArp);
-        s_voice_manager.PrepareSequenceGates(start, frames, [&](double tick) {
-            return s_seq_transport.scheduler().FrameAtTick(tick);
-        });
-        {
-            PROFILE_SCOPE(voice_modulation);
-            CALLBACK_DETAIL_SCOPE(Modulation);
-            s_voice_manager.TickModulation(resolver, global_sources, frames, &midi_sources);
-        }
-        if (!s_voice_manager.ActiveVoiceCount() || size > Timebase::kBlockSize)
-            return;
-        static float vm_l[Timebase::kBlockSize], vm_r[Timebase::kBlockSize];
-        {
-            PROFILE_SCOPE(voice_render);
-            CALLBACK_DETAIL_SCOPE(Render);
-            s_voice_manager.Render(
-                vm_l, vm_r, frames, metering ? s_mix_meter_window.Peaks() : nullptr);
-        }
-        for (size_t i = 0; i < frames; ++i) {
-            out[0][offset + i] += vm_l[i];
-            out[1][offset + i] += vm_r[i];
-        }
-    };
-    any_note_on = drain_sequencer(static_cast<uint16_t>(size),
-                                  render,
-                                  [&](bool scheduled) {
-                                      global_sources.lfo1 =
-                                          s_global_lfo.Tick(s_seq_transport.scheduler().Tempo(),
-                                                            s_seq_transport.IsPlaying(),
-                                                            s_seq_transport.scheduler().RunEpoch(),
-                                                            any_note_on || scheduled);
-                                  }) ||
-                  any_note_on;
+    any_note_on = drain_sequencer(out, size, metering, any_note_on) || any_note_on;
     if (s_para_mailbox.ConsumeLatest(s_para_active)) {
         s_para_env.SetParams(s_para_active.attack_s,
                              s_para_active.decay_s,

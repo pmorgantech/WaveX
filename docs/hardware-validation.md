@@ -2013,6 +2013,17 @@ Repeat stage/IRQ attribution with logging OFF, then remediate burst/render work
 before the complete 019a/019b gates. Physical/listening, true entry-latency,
 long soak and active-import checks remain open.
 
+**2026-09-27 placement follow-up — still partial:** logging-OFF stage/IRQ
+captures confirm a deadline breach without overlapping handlers. Refined scopes
+locate substantial sequencer-driver and batch work. The concrete-driver ITCM
+candidate reduces a comparable no-overlap burst from 626,833 to 536,905 cycles,
+still above the deadline. Two detail-OFF repeats peak at **108.5129% / 108.8279%**
+with zero sampled stream underruns and console drops; these short screens do
+not close the capacity gate. See the [attribution and placement evidence](callback-performance-log.md#2026-09-27--logging-off-attribution-and-sequencer-driver-placement)
+for exact images, workload, detail-OFF comparison and limitations. Repeat full
+019a/019b after remaining CPU/IRQ remediation; listening, true event-entry
+latency, runtime memory and active USB import remain open.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).

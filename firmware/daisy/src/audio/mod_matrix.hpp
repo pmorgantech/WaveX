@@ -20,6 +20,7 @@
 #include "memory_sections.h"
 #include "spi_protocol/protocol.h"
 
+#include "profiling/callback_detail.hpp"
 #include <cmath>
 #include <cstdint>
 
@@ -231,6 +232,7 @@ inline ModDestinations EvaluateModMatrix(const ModSlot* slots,
                                          uint8_t count,
                                          const ModSources& sources,
                                          ModScaleCache* cache = nullptr) {
+    CALLBACK_DETAIL_SCOPE(ModMatrix);
     float cutoff = 0.0f;
     float gain = 0.0f;
     float pitch = 0.0f;

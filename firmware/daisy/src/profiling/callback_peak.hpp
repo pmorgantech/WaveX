@@ -24,6 +24,9 @@ enum class CallbackStage : size_t {
     FilterInit,
     EnvelopeInit,
     LfoInit,
+    Sequencer,
+    ModMatrix,
+    RenderSamples,
     Count
 };
 inline constexpr size_t kCallbackStages = static_cast<size_t>(CallbackStage::Count);
@@ -40,7 +43,10 @@ inline constexpr const char* kCallbackStageNames[kCallbackStages] = {"queue",
                                                                      "source_init",
                                                                      "filter_init",
                                                                      "envelope_init",
-                                                                     "lfo_init"};
+                                                                     "lfo_init",
+                                                                     "sequencer",
+                                                                     "mod_matrix",
+                                                                     "render_samples"};
 
 struct CallbackPeak {
     uint32_t window = 0;

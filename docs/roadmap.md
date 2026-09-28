@@ -1,7 +1,7 @@
 # WaveX Implementation Roadmap
 
 **Status:** Canonical implementation order. **Current phase:** Phase 2.
-**Last updated:** 2026-09-26.
+**Last updated:** 2026-09-27.
 
 This document tracks remaining implementation, open decisions and phase gates.
 Completed work belongs in [CHANGELOG.md](../CHANGELOG.md) and git history;
@@ -77,10 +77,12 @@ work; temporarily lowering USB debug IRQ priority did not remove deadline
 breaches. Direct IRQ tracing also found a 120.5279% detailed block with no
 recorded IRQ overlap. Resolve burst admission, repeated sub-block render/modulation
 work and true event-to-IRQ entry latency, then repeat the complete gate with
-hot-path logging disabled. Normal AXI SRAM has only **13,856 bytes** of static margin; runtime
+hot-path logging disabled. Normal AXI SRAM has only **13,888 bytes** of static margin; runtime
 heap/stack and active-import memory remain unmeasured. Hot-path logging OFF
-short screens still reached **123.2863% / 125.8208%**; isolate the remaining
-stage/IRQ costs with logging disabled before the next focused mitigation.
+short screens reached **123.2863% / 125.8208%** before driver placement and
+**108.5129% / 108.8279%** afterward. Deadline breaches remain; isolate the
+remaining stage/IRQ costs with logging disabled, retaining burst admission,
+transport-tick and sample-loop work as remediation targets.
 
 Use [callback-performance-log.md](callback-performance-log.md) for measured
 images and workloads. Investigate the unresolved 74.5896% mixed-channel
@@ -303,7 +305,11 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   Record and Play on device (HV-018e). Remeasure Locks mode against the historical
   243.52 ms baseline; the host invalidation regression does not establish device
   latency. Retain encoder/touch bursts, loaded rendering and physical acceptance.
-- **Compiler/placement experiments:** further optimizations remain deferred.
+- **Compiler/placement experiments:** measure filter-kernel inlining separately,
+  then remaining batch/slice helper and SAI dispatch placement. Inspect the linked
+  ELF, preserve startup ordering and verify the 64 KiB ITCM limit in normal and
+  diagnostic configurations; annotations alone do not establish placement.
+  The independent `69aa1f6` candidate remains unmerged and unmeasured here.
   Keep `-O2` as the accepted reference; global `-O3` was rejected. Measure LTO
   separately, including weak HAL symbols and placement. Benchmark remaining
   QSPI math helpers (`powf`, `tanf`, `arm_sin_f32`) before selective relocation.
@@ -319,7 +325,11 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   and saturation tables need independent response/stability/listening checks.
 - **Event/link attribution:** use corrected exclusive stage/IRQ records to
   isolate burst admission, live-snapshot and repeated sub-block render/modulation
-  costs before moving preparation out of the callback. Investigate UART queue-full
+  costs before moving preparation out of the callback. Separate invariant
+  preparation from sources that advance each slice; once-per-block matrix
+  evaluation changes destination values and LFO-rate feedback. Consider a compact
+  prepared-map summary and an SDRAM-versus-SRAM source experiment after isolating
+  instruction-fetch costs. Investigate UART queue-full
   bursts and repeated polling; coalesce replaceable telemetry where justified.
   Rejected enqueue attempts are not automatically lost musical events.
 - **Bank storage latency:** isolate the 5.107388 s Bank New foreground step
