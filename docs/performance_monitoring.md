@@ -43,6 +43,37 @@ and its epilogue; use that outer zone for before/after cost comparisons. The
 [CPU-meter experiment](callback-performance-log.md#2026-09-28--cpu-telemetry-from-the-existing-dwt-interval)
 records the changed inner boundary and the matched outer-zone measurements.
 
+### Callback overruns versus stream starvation
+
+At 48 kHz with 48-frame blocks, each block lasts **1 ms**. The vendored
+libDaisy `AudioHandle::Impl::Start` gives SAI two stereo DMA halves; its receive
+half/full interrupts refill the corresponding transmit half. While one half
+plays, the other has one block period to become ready. This is not a deeper
+queue of already-rendered blocks that can absorb arbitrary occasional overruns.
+
+DMA continues transmitting when software is late. It can consume old contents
+from a half that the CPU has not finished replacing, so the symptom may be a
+short repeated/stale fragment or click rather than a silent gap. The affected
+samples depend on RX/TX alignment, peripheral buffering and write timing; DWT
+callback duration alone does not determine their exact count. Sparse events,
+the signal itself and playback conditions can make artifacts hard to hear.
+A quick following callback does not repair samples already sent to the codec.
+
+The reported `underruns` count belongs to the **SD stream ring**. A nonempty
+ring and zero stream underruns do not prove that output DMA deadlines were met;
+resident voices can miss an output deadline without starving that ring. Both
+inner and outer WaveX callback timers exclude libDaisy's final float-to-SAI
+conversion/copy after the callback returns, as well as event-to-entry delay.
+Those costs also consume the available output time.
+
+Internal-mix recording observes generated samples before that final DMA handoff.
+It can verify DSP/capture behavior but cannot prove what the codec actually
+transmitted during an overrun. Use independent codec-output capture or SAI
+capture plus a known deterministic signal for output continuity, with timing
+records from the same image/workload. The open procedure is tracked in
+[HV-019](hardware-validation.md#hv-019--note-group-allocation-policy).
+No reported click or zero stream underruns is not a deadline or soak pass.
+
 ### Per-section cycle cost: `WaveX::Profiling::Profiler`
 
 A separate, zone-based cycle counter (`firmware/daisy/src/profiling/profiler.h`/`.cpp`),

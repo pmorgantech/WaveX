@@ -2543,6 +2543,32 @@ the extra full-template/source copy and repeat timing before adding derived DSP
 state. Earlier breaches and all full-load, physical/listening, external-MIDI
 and active-import acceptance remain open.
 
+**Output continuity during sporadic overruns — open (2026-09-28):**
+The [profiling guide](performance_monitoring.md#callback-overruns-versus-stream-starvation)
+distinguishes stream-ring starvation from output deadlines. Existing zero
+`underruns` reports and internal-mix WAV captures do not establish gap-free SAI
+output. Deferred human bench procedure:
+
+1. Record both firmware image identities, audio rate/block size and exact load.
+   Feed a deterministic, non-repeating test signal through the resident path;
+   independently capture the codec output, or capture SAI with frame alignment.
+   Establish the same signal/capture chain at low callback load first.
+2. Repeat the matched burst/modulation/file/recording workload and preserve
+   detail-OFF DWT peaks, callback counts and stream counters alongside capture.
+   Include previously observed near/over-budget transitions where reproducible;
+   do not substitute internal recording for independent output capture.
+3. Compare continuity against the low-load signal: detect repeated, missing or
+   corrupted frames with SAI capture, or discontinuities with codec capture;
+   listen for clicks/gaps and record equipment, duration and evidence. Keep
+   capture-clock drift and analog noise separate from discontinuities.
+4. Pass only when the complete capacity/soak gate meets its timing criteria and
+   the independent output check finds no discontinuities. An inaudible sparse
+   overrun does not waive the existing timing gate. A negative short capture
+   only bounds the tested workload and duration.
+
+**Blocker:** independent output capture/listening requires hands-on bench setup;
+not performed by the callback timing screens. Full HV-019 remains open.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).

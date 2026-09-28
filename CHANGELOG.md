@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Clarified that zero SD stream underruns and internal recordings do not prove
+  output-DMA continuity during callback overruns. Added the independent output
+  capture/listening procedure to the open hardware-validation backlog.
+
 - Recorded and rejected the shared-template compact zone layout: 292 focused
   tests and three builds pass; four maps save 799,744 SDRAM bytes, but paired
   callback means rise 1.55–1.56%. Original prepared records and the retained
