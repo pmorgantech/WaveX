@@ -927,6 +927,11 @@ versioning and release process.
 
 ### Changed
 
+- Evaluated and rejected forced trigger-batch inlining: verified ITCM placement
+  costs another 9,720 bytes and increases matched mean callback cost about
+  0.51%, with overlapping peaks and a deadline breach. Production retains the
+  concrete live drain; render placement and accumulation remain separate trials.
+
 - Evaluated and rejected shared function-table trigger batching in ITCM:
   matched short runs increased mean callback cost about 0.73–0.79%, without a
   clear peak benefit. Retained the concrete live drain and queued batch inlining

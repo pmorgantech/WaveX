@@ -2322,3 +2322,47 @@ sampled stream underruns/console drops and final USB-drop/ISR-log counters are
 zero. Evidence: `logs/stereo-0-ladder-20260928-{031215,031440}.{log,json}`,
 `logs/concrete-batch-state.json`, candidate patch, binaries and symbol reports.
 No capacity, runtime-memory, physical listening or active-import gate is closed.
+
+## 2026-09-27 — Forced trigger-batch inlining (rejected)
+
+Source `8482310` plus this trial. Keep the existing template batch API and
+admission semantics, but force its body and live capture helpers inline into
+the concrete ITCM drivers. No new function-pointer dispatch or state is added.
+ELF inspection finds no emitted `TriggerBatch` instance or QSPI live-drain
+lambda; `LiveNoteRuntime::Drain` is 12,340 bytes at `0x6660`.
+
+All three firmware variants build and **31 focused host tests pass**. Normal
+ITCM is **59,296 / 65,536**, QSPI 388,128 bytes; AXI remains 510,592,
+static DTCM 62,208 / 65,536, DMA/CPU D2 22,268 / 143,648. Detail OFF uses
+59,376 ITCM / 511,656 AXI; detail ON 60,816 / 515,400. The extra ITCM cost
+is 9,720 bytes versus the concrete-drain reference. Runtime margins are open.
+
+Image SHA256 identities (frontend unchanged):
+
+- Detail OFF: `4947ba9cf3f811f28da60549743eeef897b73fae60f5983f98c73ab336dd2a31`.
+- Normal: `e633310ea950fffe81efa5b3c88e09a7652ed7b1193aa3ec37c4eb33da6dc603`.
+- Detail ON, build only: `1402e5c8201907001bed93d943d7cd9a8ad847c5e51fa0888d40e31708e5dd6a`.
+
+Same combined detail-OFF workload as the concrete-drain reference: streaming,
+internal recording, arp, live locks, moving modulation, MIDI bursts and one
+Pattern file cycle; active USB import excluded.
+
+| Image / run | Duration | Windows / blocks | Weighted mean cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Concrete drain, first | 90.088 s | 18 / 90,040 | 300,110.17 | 461,961 | 962.419 | 96.2419% |
+| Concrete drain, repeat | 90.336 s | 18 / 90,029 | 300,185.85 | 494,937 | 1,031.119 | 103.1119% |
+| Forced inline, first | 90.281 s | 18 / 90,030 | 301,637.43 | 491,126 | 1,023.179 | 102.3179% |
+| Forced inline, repeat | 90.317 s | 18 / 90,030 | 301,710.85 | 469,855 | 978.865 | 97.8865% |
+
+**Reject this candidate.** Both matched means increase about **0.51%**;
+peak ranges overlap and the first run breaches the deadline. Moving the batch
+into ITCM alone does not establish a gain, and the additional 9,720 bytes are
+not justified here. No causal attribution to code size/layout is established.
+Restore the concrete-drain production code before the named render-slice trial.
+
+Both functional runs pass with 135 MIDI bursts and one Pattern file cycle;
+sampled stream underruns/console drops and final USB-drop/ISR-log counters
+are zero. Evidence: `logs/stereo-0-ladder-20260928-{032559,032824}.{log,json}`,
+`logs/inline-batch-state.json`, `logs/inline-batch-candidate.patch` and
+`logs/inline-batch-*-symbols.txt`. Full capacity/soak, runtime memory,
+physical listening and active USB import remain open.

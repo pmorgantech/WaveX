@@ -2067,6 +2067,12 @@ concrete-drain reference and retain a breach. See the
 [trial record](callback-performance-log.md#2026-09-27--concrete-shared-trigger-batch-trial-rejected).
 The candidate is not adopted; all full HV-019 and physical gates remain open.
 
+**2026-09-27 forced batch-inlining trial — rejected:** both short-run means
+increase about 0.51%, with peaks **102.3179% / 97.8865%**. The verified ITCM
+placement costs another 9,720 bytes and is not adopted. See the
+[trial record](callback-performance-log.md#2026-09-27--forced-trigger-batch-inlining-rejected).
+Full capacity, runtime memory, listening and active-import gates remain open.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).
