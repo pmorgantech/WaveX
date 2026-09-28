@@ -5686,3 +5686,95 @@ tests, all three builds/images/symbols/disassemblies, ARM sizeof probe and
 Direct RenderAdd output accumulation remains active. These are short resident
 screens, not active USB sample-import, listening, external MIDI timing or
 full-load/soak acceptance; earlier callback breaches remain open.
+
+## 2026-09-28 — typed compact trigger composition
+
+Trial base: `85613df`; accepted global-LFO production code. This follows the
+rejected shared-template map without retaining its source. A preliminary
+DSP-only Track record plus `out = VoiceTriggerParams{}` passed 292 focused tests
+and three builds, but linked Materialize still copied a full 312-byte constant
+from QSPI before overwriting its fields. That preflight (`compact-dsp`) was not
+flashed/timed; removing only the SDRAM template does not remove default-copy work.
+
+The measured candidate groups VoiceTriggerParams by source, zone settings,
+Instrument DSP and admission runtime, preserving named-field access and defaults.
+A compact zone stores source plus zone-owned overrides; each Track stores one
+shared DSP record. Materialize resets only admission runtime, copies each typed
+group and sets Track/note/velocity. It copies a paired secondary source or clears
+that source when absent. CopyLiveFrom publishes common DSP with the Track revision.
+Neither sample ownership nor live/lock rules change, and raw fade milliseconds
+remain. This is an internal C++ layout change, not a wire/storage-format change.
+
+All **976 Daisy tests pass**, including the new full-field materialization versus
+ResolveNoteOn comparison. The 292 focused tests cover Instrument/live edits,
+map publication, zone overrides, drum/keytrack, primary/secondary/pairs, dirty
+output defaults, layers/velocity fades, admission, gates, source rendering and
+direct accumulation. The equivalence test also passed against the original map
+in the preceding trial. No new production dependency or DSP approximation occurs.
+
+ARM ABI: compact zones are 112 bytes, shared DSP 84, per-Track state 7,832
+(previously 20,552), map 125,312 (previously 328,832). Four maps save **814,080
+SDRAM bytes**. VoiceSampleParams remains 76 bytes; VoiceTriggerParams grows
+312→320 because of grouped layout/alignment. All three linked Materialize bodies
+stay in ITCM with no full 312/320-byte trigger copy: shared DSP is copied with
+84 bytes, source base with 73 non-padding bytes, and zone/runtime groups with
+inline loads/stores. Profile Materialize grows 570→728 bytes. Smaller memcpy calls remain, including secondary defaults;
+libc stays in QSPI. Static DTCM is unchanged. Normal/profile AXI grows 32 bytes;
+detail padding absorbs the change. No new library relocation/startup ordering.
+
+| Build | ITCM | Static DTCM | AXI | QSPI load |
+|---|---:|---:|---:|---:|
+| Normal | 59,608 | 62,200 | 515,072 | 389,504 |
+| Detail OFF | 59,728 | 62,200 | 516,136 | 392,464 |
+| Detail ON | 59,544 | 62,200 | 520,520 | 395,784 |
+
+Candidate SHA256 (`compact-compose`; frontend unchanged):
+
+- Normal: `fbed49dbffa992fd83a284c38ab4a4e3c2f3611797213f82c7ef51835c8e3222`.
+- Detail OFF: `ed071af078a16f595305cec5426362a11c59e8b7dc2895aea0637540255efa1c`.
+- Detail ON: `6672dc3cb62dd25f0df8f2c96094790a7b79822deae8317e8a46d42cdad300b6`.
+
+Use the unchanged resident eight-Mono, ladder, 20 ms crossfade/512-frame loop,
+MIDI-expression/burst/held-key, extended-modulation with LFO pitch follow,
+lock-recording, arp, internal-recording and Pattern-file workload. Two 90-second
+candidate screens precede two fresh accepted-reference screens, all detail OFF.
+The workload has eight active Tracks with one layer each; it does not measure
+full 32-zone/multilayer Instrument pressure. Accepted image SHA256 is
+`6aeb791f294aa1a456ae03d3a0109e41d8d3afc4f3c241d136eafdbe55a2246f`.
+
+| Image / screen | Duration | Windows / calls | Mean cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Candidate 170845 | 90.191 s | 18 / 90,029 | 279,466.57 | 415,866 | 866.388 | 86.6388% |
+| Candidate 171110 | 90.334 s | 18 / 90,032 | 279,477.08 | 435,636 | 907.575 | 90.7575% |
+| Reference 171518 | 90.299 s | 19 / 95,027 | 276,769.71 | 470,115 | 979.406 | 97.9406% |
+| Reference 171743 | 90.388 s | 18 / 90,211 | 276,817.13 | 410,458 | 855.121 | 85.5121% |
+
+**Rejected:** candidate means rise **0.974% / 0.961%** (5.618 / 5.542 µs).
+One paired peak improves and one worsens; no reliable tail benefit is established.
+Typed composition reduces the preceding compact candidate's regression, but
+still loses to the original production representation. This does not attribute
+the difference among smaller-copy calls, default initialization, changed trigger
+ABI, compiler layout and SDRAM/cache effects. Saving mostly unused map capacity
+is not automatically a reduction in the live callback working set.
+
+Restore the original 312-byte trigger and full-zone records. Before another
+layout trial, isolate remaining composition cost or model an immutable prepared
+DSP view plus bounded per-trigger lock overrides, consumed only while the
+acquired map is valid. Do not retain borrowed prepared pointers in Voice state
+or assume foreground DSP preparation is free with the present copy contract.
+
+All four screens complete 135 MIDI bursts, one Pattern file cycle and 960,000
+captured frames with no capture errors. Sampled stream underruns/console drops
+and final USB-drop/ISR-log counters are zero. These counters do not establish
+output continuity; the independent codec/SAI capture and listening procedure
+remains open in HV-019. No active USB import, external MIDI timing, full-zone
+pressure or complete capacity/soak qualification occurs here. Earlier deadline
+breaches remain open and direct output accumulation remains active.
+
+Evidence: `logs/stereo-0-ladder-20260928-{170845,171110,171518,171743}.{log,json}`,
+`compact-compose{,-reference}-state.json`, 976-test full Daisy suite, focused
+tests, all three candidate/reference builds/images/symbols/disassemblies,
+`compact-compose-{linked,size}-audit.json` and `compact-compose-candidate.patch`.
+The untimed default-reset preflight has separate `compact-dsp-*` artifacts and
+`compact-dsp-default-preflight.patch`. Candidate source/tests are restored;
+all three rebuilt reference SHA256 identities match the accepted images.

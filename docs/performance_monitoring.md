@@ -58,6 +58,8 @@ samples depend on RX/TX alignment, peripheral buffering and write timing; DWT
 callback duration alone does not determine their exact count. Sparse events,
 the signal itself and playback conditions can make artifacts hard to hear.
 A quick following callback does not repair samples already sent to the codec.
+A maximum and an average do not establish overrun frequency; preserve counts
+or event-level timing if attributing how often the deadline is crossed.
 
 The reported `underruns` count belongs to the **SD stream ring**. A nonempty
 ring and zero stream underruns do not prove that output DMA deadlines were met;

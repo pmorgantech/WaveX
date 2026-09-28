@@ -2543,6 +2543,18 @@ the extra full-template/source copy and repeat timing before adding derived DSP
 state. Earlier breaches and all full-load, physical/listening, external-MIDI
 and active-import acceptance remain open.
 
+**2026-09-28 typed compact composition — rejected, gate still partial:**
+[Typed ownership, linked copies, identities and fresh controls](callback-performance-log.md#2026-09-28--typed-compact-trigger-composition)
+record all 976 Daisy tests passing and three builds. Four maps save 814,080
+SDRAM bytes, but means rise **0.974% / 0.961%** and paired peaks are mixed
+(**86.6388% / 90.7575%** versus **97.9406% / 85.5121%**). All four screens
+finish bursts, file cycling and capture with zero sampled/final counters.
+Restore original records; direct accumulation remains active. The one-layer
+workload does not qualify full-zone pressure, and zero stream underruns/internal
+recording do not establish output continuity. Earlier breaches, independent
+output capture/listening, external-MIDI, full-load/soak and active-import gates
+remain open.
+
 **Output continuity during sporadic overruns — open (2026-09-28):**
 The [profiling guide](performance_monitoring.md#callback-overruns-versus-stream-starvation)
 distinguishes stream-ring starvation from output deadlines. Existing zero

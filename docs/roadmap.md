@@ -347,11 +347,13 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   Narrow intermittent USB debug-console input drops while a command line is
   held; preserve borrowed argument lifetime when changing reader release timing.
 - **Callback preparation experiments (after concrete placement):**
-  1. Redesign compact Track/zone composition to avoid a full-template copy
-     followed by source overwrites; the measured shared-template layout saved
-     SDRAM but regressed callback means. Establish a measured record split,
-     then prepare envelope rates, LFO constants and filter coefficients in the
-     foreground where lock/live-edit ownership permits. Revisit source-fade
+  1. Isolate remaining small-copy/default-initialization and trigger-layout
+     costs before another prepared-record trial. Consider an immutable DSP
+     view with bounded per-trigger lock overrides, consumed within the acquired
+     map lifetime; no borrowed prepared pointer may survive in Voice state.
+     Establish a measured admission path, then prepare envelope rates, LFO
+     constants and filter coefficients in the foreground where lock/live-edit
+     ownership permits. Revisit source-fade
      frame preparation only after the record split avoids the measured record
      growth/mean regression, with ordinary and fade-enabled comparisons. Qualify full-ledger
      Mono pressure separately if revisiting admission capacity checks; preserve

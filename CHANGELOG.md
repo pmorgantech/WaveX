@@ -13,6 +13,11 @@ versioning and release process.
 
 ### Added
 
+- Recorded and rejected typed compact trigger composition: all 976 Daisy
+  tests and three builds pass; four maps save 814,080 SDRAM bytes without
+  a full-trigger template copy, but fresh controls show 0.96–0.97% higher
+  callback means and mixed peaks. Original trigger records remain active.
+
 - Clarified that zero SD stream underruns and internal recordings do not prove
   output-DMA continuity during callback overruns. Added the independent output
   capture/listening procedure to the open hardware-validation backlog.
