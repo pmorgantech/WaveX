@@ -77,6 +77,71 @@ records from the same image/workload. The open procedure is tracked in
 [HV-019](hardware-validation.md#hv-019--note-group-allocation-policy).
 No reported click or zero stream underruns is not a deadline or soak pass.
 
+### Independent output probe
+
+`WAVEX_PROFILE_OUTPUT_PROBE=ON` is a diagnostic build option. It requires
+profiling and replaces the left output with a fixed-seed 32-bit test sequence
+held for four frames per symbol, at a maximum amplitude of 0.05. The complete
+DSP workload still runs, and the right output remains the musical mix. Probe
+state belongs to the callback and is initialized before audio starts. The
+probe enters the same libDaisy conversion, SAI DMA, codec and physical cable
+path as normal output. Its work is included in callback timing.
+
+Probe images print `output_probe:` identification and are rejected by the
+capacity-report parser. They cannot establish normal-image performance or
+sound quality. The probe replaces the final left mix after internal recording
+and meters; it checks the downstream output handoff, not correctness of the
+rendered mix. Restore the normal image after capture.
+
+Build in the devcontainer, using a separate directory:
+
+```bash
+make -C firmware/daisy BUILD_DIR=build-output-probe \
+  CMAKE_EXTRA_ARGS="-DWAVEX_PROFILING_ENABLED=ON -DWAVEX_PROFILE_OUTPUT_PROBE=ON" \
+  bin -j$(nproc)
+```
+
+For the connected SSL 2+ Mk II, `scripts/capture_ssl_output.py` runs the host's
+`arecord` against its ALSA hardware device at 48 kHz/PCM32. It retains physical
+inputs 1–2 and discards USB loopback channels 3–4; no software remix/resampling
+is requested. The [SSL guide](https://support.solidstatelogic.com/hc/en-gb/articles/20859917333789-SSL-2-MKII-User-Guide)
+describes the physical inputs and separate loopback facility. Confirm cabling,
+check levels first, and preserve WAV, JSON and stderr together. A capture error,
+wrong frame count or clipping invalidates a continuity inference.
+
+```bash
+python3 scripts/capture_ssl_output.py logs/output-probe.wav --seconds 90
+```
+
+Run the analyzer in a host Python environment with NumPy and SciPy, isolated
+from firmware dependencies. `--reference-seconds` must cover the device's entire
+uptime through the end of capture because the probe begins at audio startup.
+Choose the captured physical input receiving the Daisy left output:
+
+```bash
+python3 scripts/check_output_continuity.py logs/output-probe.wav \
+  --reference-seconds 600 --channel 1 --output logs/output-probe-analysis.json
+```
+
+The analyzer identifies the sequence by normalized correlation, fits clock drift
+from long windows and checks short windows for unexpected phase/correlation
+changes. It excludes at least 100 ms at each capture edge and reports the exact start/end
+exclusions, including any residual frames from the analysis hop.
+Its controls inject repeated, deleted and silent 48-frame blocks while separately
+checking a continuous signal with drift, filtering, gain/polarity changes and
+noise. The default correlation threshold is 0.82, selected after the first
+physical trial found that 0.70 missed partial-block corruption. Validate that
+threshold against each capture chain; it is not a universal noise bound. One
+synthetic eight-frame stale-prefix control still evades detection, so a clean
+report cannot exclude all smaller glitches. The report preserves the worst
+window location for inspection. Establish a low-load physical baseline before interpreting a stress
+capture. Preserve suspect intervals for follow-up; analog captures do not give
+bit-exact DAC samples, and a negative short test is limited by the validated
+sensitivity, channel, workload and duration. The analyzer does not attribute
+a flagged event to DMA versus the codec, cable or capture chain. Validate the
+physical baseline and injected controls before narrowing a cause. Full HV-019
+acceptance remains open.
+
 ### Callback frequency and consecutive overruns
 
 Profiling images publish `callback_budget:` records for complete **5,000-call**

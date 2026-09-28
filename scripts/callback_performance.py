@@ -270,6 +270,11 @@ def parse_capture(path) -> Capture:
     budget_rows = []
     with path.open(errors="replace") as capture:
         for line in capture:
+            if "output_probe:" in line:
+                sys.exit(
+                    f"{path}: output probe is diagnostic only; restore "
+                    "WAVEX_PROFILE_OUTPUT_PROBE=OFF for the gate"
+                )
             if "callback_detail=1" in line or "callback_peak:" in line:
                 sys.exit(
                     f"{path}: detailed callback instrumentation is "

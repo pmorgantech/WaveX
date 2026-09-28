@@ -5942,13 +5942,13 @@ Candidate SHA256 identities:
 - Detail: `900000f5f3bb8229f963f8a1c479b4f6ec49fcb5bc8ee83e84c6d57e5fcce003`.
 
 Candidate ITCM normal/profile/detail is 59,456 / 59,856 / 59,656 bytes;
-DTCM remains 62,200, AXI 515,040 / 516,328 / 520,520, and QSPI text
+DTCM remains 62,200, AXI 515,040 / 516,328 / 520,520, and QSPI usage
 388,872 / 393,176 / 396,536. No prepared-map size change.
 
 All timed screens use resident eight-Mono playback, ladder filters, 20 ms
 crossfade, a 512-frame loop, MIDI expression/bursts/held keys, extended modulation,
 LFO pitch follow, live-lock recording, arpeggiator, internal recording and
-Pattern file operations. Ordinary screens use eight Tracks/one layer;
+Pattern file operations and looped SD audition. Ordinary screens use eight Tracks/one layer;
 the follow-up uses 16 burst Tracks/four layers. These are detail-OFF images.
 
 | Image / capture suffix | Seconds | Outer calls | Mean cycles | Peak cycles | Peak budget |
@@ -6001,3 +6001,128 @@ focused/full test logs, `stereo-0-ladder-20260928-*.{log,json}` with the seven
 suffixes above, `trigger-value-*-state.json`, failed-setup/retry-flash logs and
 `output-{level-check,reference-level-check}.{wav,json,stderr}`. The accepted
 source is restored; the next output probe is built on that accepted source.
+
+
+## 2026-09-28 — Independent SSL output capture and partial-block faults
+
+**Result: output continuity is not accepted.** The user confirmed physical
+Daisy-to-SSL cabling. A deterministic diagnostic probe survives an idle capture,
+but the loaded physical capture contains two short anomalies consistent with
+stale prefixes from the same DMA half's previous cycle. The initial full-block
+correlation screen missed them; its negative result is preserved, not treated
+as proof of continuity. No normal-image optimization is retained in this task.
+
+### Image and acquisition
+
+Source is `7810093` plus the output-probe change; frontend remains
+`23b209e5bb09183379a3be9414e18b5ea20edff38f5e830f831cf059806fed29`.
+Profiling/detail-OFF probe SHA256:
+`fcc2bbc327151de1680062f06b0e23013c0e88b7d855bc1719659ae78177dc5a`.
+ITCM is 60,000 bytes, DTCM 62,200, AXI 516,328 and QSPI usage 393,800.
+The diagnostic replaces only the final left output after complete DSP,
+internal capture and meters. It exercises conversion/SAI/DMA/codec/cable/ADC;
+it does not establish correctness of the generated musical mix. Its small
+additional work and layout change prevent normal-image capacity inference.
+
+Hardware: SSL 2+ Mk II (`31e9:0009`), ALSA `hw:CARD=II,DEV=0`, direct 48 kHz
+S32_LE four-channel capture. Retain physical inputs 1/2, discard USB loopback
+3/4, with no requested software resampling/remixing. Correlation identifies
+Daisy left on **SSL input 2**; input 1 records the right musical output.
+No interface gain or cabling change was required. Both stable recordings have
+exact requested frame counts, zero clips, zero ALSA errors and no leftover bytes.
+The first 20-second capture overlapped firmware startup and is retained as
+`output-probe-idle.*`; use `output-probe-idle-stable.*` for the idle control.
+
+| Capture | Duration / frames | Input 2 peak / RMS | Fitted clock drift | Minimum short-window correlation |
+|---|---|---|---:|---:|
+| Stable idle | 20 s / 960,000 | -38.698 / -48.114 dBFS | 232.413 ppm | 0.843800 |
+| Layered | 240 s / 11,520,000 | -38.396 / -48.104 dBFS | 232.180 ppm | 0.711677 |
+
+The 240-second recording brackets the complete 180.957-second workload:
+eight Mono resident voices, 16 burst Tracks, four layers, ladder filters,
+20 ms crossfade, 512-frame loop, looped SD audition, sequencer/locks,
+MIDI expression/bursts/held keys, extended modulation, LFO pitch follow,
+live-lock recording, arpeggiator, internal mix recording and Pattern I/O.
+Capture `stereo-0-ladder-20260928-191517` passes functional checks:
+273 bursts, two file cycles, 960,000 internal capture frames and no recording
+errors. Outer timing: 36 windows / 180,051 calls, mean **278,477.84 cycles**,
+peak **557,692 cycles (116.1858%)**. This is diagnostic-image timing, not a
+candidate/control optimization comparison.
+
+The timed log contains 36 complete inner windows (29–64): 180,000 calls,
+>=70% 1,554, >=80% 1,427, >=90% 12, **three isolated >100% calls**, no missing
+windows. The longer physical recording also includes window 65, which reports
+another isolated overrun. All 47 complete windows wholly inside the physical
+capture (28–74, 235,000 calls) contain **four** overruns, longest run one:
+
+| Inner window | Maximum cycles | Physical observation |
+|---|---:|---|
+| 32 | 557,141 | No anomaly flagged by the calibrated correlation screen |
+| 36 | 540,817 | No anomaly flagged by the calibrated correlation screen |
+| 40 | 539,205 | Short anomaly around capture 61.009 s |
+| 65 | 529,833 | Short anomaly around capture 187.743 s; outside the timed log's last complete window |
+
+Sampled SD underruns/debug-reader drops and final USB-drop/ISR-log counters
+are zero. These counters did not report the physical anomalies.
+
+### Detector calibration and causative evidence
+
+The analyzer fits sequence alignment and capture-clock drift, then checks
+96-frame windows every 24 frames. Both captures exclude exactly 4,800 frames
+at each edge. Stable idle has 39,597 checked windows and no flags. Layered has
+479,597 windows, no persistent coarse phase jump (maximum 0.250 frame), but
+two short suspect intervals when the threshold is raised from **0.70 to 0.82**:
+
+| Capture interval | Minimum correlation | Best stale-prefix hypothesis | Residual squared-error ratio versus continuous signal |
+|---|---:|---|---:|
+| 61.008–61.0115 s | 0.809483 | Eight source frames, starting at 9,370,512, from 96 frames earlier | 0.429 |
+| 187.7415–187.745 s | 0.711677 | Seven source frames, starting at 15,455,136, from 96 frames earlier | 0.235 |
+
+The interval widths include overlapping analysis windows and analog ringing;
+they are not glitch lengths. The best-fit stale prefixes are approximately
+**0.167 / 0.146 ms**. Exploratory fitting uses a 25-tap linear analog response
+learned from neighboring samples excluding the suspect interval, then compares
+continuous reference with 1–48-frame stale prefixes at nearby 48-frame callback
+boundaries, for lags of 48 and 96 frames. Both best fits select **96 frames**,
+the same half's preceding turn in a two-half buffer. Source-frame alignment
+places the faults in windows 40 and 65. This supports partial stale output
+rather than a long silence or accumulated clock slip. It is not an exact
+SAI trace, per-callback timestamp match or proof of the sole cause.
+
+The initial 0.70 screen reports no faults. The final default is 0.82, calibrated
+against this idle chain; retain both results. Synthetic drift/filter/gain/noise
+controls and injected 48-frame repeat/silence/deletion in the actual idle WAV
+pass their expected controls at the final threshold. A synthetic eight-frame
+stale-prefix case still evades detection: detection depends on sample values,
+so neither the threshold nor this experiment guarantees every small glitch is
+found. Do not interpret the two unflagged overrun windows as proven continuity.
+
+### Mitigation and remaining gate
+
+Continue reducing burst admission/render cost until the complete handoff has
+margin, including pre-entry delay and final conversion. Sparse overruns do not
+become safe merely because the mean is low or the fault is hard to hear. Before
+changing buffer size or scheduling, obtain synchronized SAI/IRQ evidence to
+measure which output frames were consumed before replacement, and repeat this
+physical check with matched normal-output/listening coverage. Do not hide the
+fault with a larger buffer without evaluating latency and sustained capacity.
+HV-019 remains partial/failed for continuity on this diagnostic workload;
+complete mixed-channel, one-hour, human listening and HV-042 active-import gates
+remain open. No hardware wiring work was needed for this acquisition.
+
+All **987 Daisy tests**, **nine parser tests**, and **five analyzer controls**
+pass. Probe-disabled normal/profile/detail builds are byte-identical to the
+accepted images (`ba08c145…`, `a6d14ea4…`, `0542f7cc…`, full hashes in the
+preceding counter/trial records). The capacity parser rejects probe logs.
+Accepted normal firmware is restored, both boards are idle, and no gain claim
+is made for this instrumentation.
+
+Evidence (local, gitignored): `logs/output-probe-accepted*`,
+`output-probe-reference-*`, `output-probe-{idle,idle-stable,layered}.{wav,json,stderr}`,
+initial/final/sensitive analysis JSON/logs, `output-probe-physical-controls.{py,json}`,
+`output-probe-residual.{py,json}`, `output-probe-full-capture-budgets.{log,json}`,
+`output-probe-budget-summary.json`, `stereo-0-ladder-20260928-191517.{log,json}`,
+unit/build/parser logs, final normal-flash log and `output-probe-final-state.json`.
+Host analysis used NumPy 2.5.3 / SciPy 1.18.1 in an isolated container environment;
+no production dependency was added. Reproduction commands and limitations are
+in [the profiling guide](performance_monitoring.md#independent-output-probe).

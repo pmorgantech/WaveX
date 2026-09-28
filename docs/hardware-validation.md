@@ -1986,6 +1986,19 @@ contrast, touch feel or rendering/audio behavior under load.
 
 ## HV-019 — Note-group allocation policy
 
+**2026-09-28 independent output check — partial / continuity failure:** the
+user-connected SSL 2+ Mk II captured the diagnostic left output on input 2.
+A 20-second stable idle control passes; a 240-second loaded capture contains
+two short anomalies consistent with 7–8 stale frames from the same DMA half's
+previous cycle. The aligned reporting windows each contain an overrun, while
+SD underruns remain zero. The initial full-block detector missed these faults;
+the calibrated threshold and its remaining small-fault blind spot are recorded
+in the [complete evidence and image identities](callback-performance-log.md#2026-09-28--independent-ssl-output-capture-and-partial-block-faults).
+Normal firmware was restored. Repeat after deadline remediation; obtain a
+synchronized SAI/IRQ trace for exact attribution. This checks the downstream
+handoff on a diagnostic image, not normal mix correctness or human listening.
+Complete 019a/019b/019e and HV-042 remain open.
+
 **2026-09-28 trigger-copy follow-up — still partial:** six 90-second screens
 reject the owned return-value candidate despite fewer default copies. Layered
 control/candidate peaks reach 112.9027% / 112.4421%, with two/one isolated
@@ -2577,11 +2590,14 @@ remain open.
 The [profiling guide](performance_monitoring.md#callback-overruns-versus-stream-starvation)
 distinguishes stream-ring starvation from output deadlines. Existing zero
 `underruns` reports and internal-mix WAV captures do not establish gap-free SAI
-output. Deferred human bench procedure:
+output. Repeatable bench procedure (automated capture now available; listening
+and full acceptance remain deferred):
 
 1. Record both firmware image identities, audio rate/block size and exact load.
-   Feed a deterministic, non-repeating test signal through the resident path;
-   independently capture the codec output, or capture SAI with frame alignment.
+   Use the [profiling-only output probe](performance_monitoring.md#independent-output-probe)
+   for downstream handoff checks, or feed a known resident signal when checking
+   rendered mix correctness. Independently capture the codec output, or capture
+   SAI with frame alignment.
    Establish the same signal/capture chain at low callback load first.
 2. Repeat the matched burst/modulation/file/recording workload and preserve
    detail-OFF DWT peaks, callback counts and stream counters alongside capture.
@@ -2596,8 +2612,11 @@ output. Deferred human bench procedure:
    overrun does not waive the existing timing gate. A negative short capture
    only bounds the tested workload and duration.
 
-**Blocker:** independent output capture/listening requires hands-on bench setup;
-not performed by the callback timing screens. Full HV-019 remains open.
+**Remaining gate:** the user confirmed Daisy-to-SSL cabling on 2026-09-28.
+Automated physical capture is available; preserve its image, equipment and
+analysis evidence separately from callback timing. Listening, rendered-mix
+correctness, exact SAI/DMA attribution and complete capacity/soak acceptance
+remain open in HV-019.
 
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),

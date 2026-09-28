@@ -31,6 +31,13 @@ class DecisionTest(unittest.TestCase):
 
 
 class CaptureTest(unittest.TestCase):
+    def test_output_probe_is_never_capacity_acceptance(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory) / "capture.log"
+            path.write_text("output_probe: seed=1831565813 channel=0\n")
+            with self.assertRaisesRegex(SystemExit, "diagnostic only"):
+                parse_capture(path)
+
     def test_diagnostic_images_cannot_be_recorded_as_acceptance_evidence(self):
         config = (
             "profile_config: core_hz=480000000 sample_rate=48000 "

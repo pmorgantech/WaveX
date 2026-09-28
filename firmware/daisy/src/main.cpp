@@ -28,6 +28,7 @@
 #include "audio/sfz_loader.hpp"
 #include "profiling/callback_budget_detail.hpp"
 #include "profiling/callback_detail.hpp"
+#include "profiling/output_probe.hpp"
 #include "timebase.hpp"
 
 using namespace daisy;
@@ -723,6 +724,11 @@ static void PrintProfilingStats(DaisySeed& hw) {
         WAVEX_MCU_LINK_NAME,
         (unsigned)WAVEX_PROFILE_CALLBACK_DETAIL,
         (unsigned)WAVEX_DAISY_HOT_PATH_LOGGING);
+#if WAVEX_PROFILE_OUTPUT_PROBE
+    WaveX::Log::PrintLine("output_probe: seed=%u symbol_frames=%u amplitude_milli=50 channel=0",
+                          (unsigned)WaveX::Profiling::OutputProbe::kSeed,
+                          (unsigned)WaveX::Profiling::OutputProbe::kFramesPerSymbol);
+#endif
     uint32_t zone_count = WaveX::Profiling::Profiler::GetZoneCount();
     for (uint32_t i = 0; i < zone_count; ++i) {
         const auto* zone = WaveX::Profiling::Profiler::GetZone(i);

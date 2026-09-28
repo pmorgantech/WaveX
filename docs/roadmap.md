@@ -339,7 +339,11 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   rare maxima to a change. Exercise the candidate's actual path (full zone/layer
   pressure, disabled LFOs or large-angle math where relevant), then qualify the
   complete mixed-channel workload. Inner counts do not close the independent
-  output-continuity or full capacity/soak gates in HV-019.
+  output-continuity or full capacity/soak gates in HV-019. Remediate the measured
+  partial-block output faults, then repeat the independent SSL probe and normal
+  mix/listening checks ([physical evidence](callback-performance-log.md#2026-09-28--independent-ssl-output-capture-and-partial-block-faults)).
+  Synchronize SAI/IRQ traces to distinguish consumed stale prefixes from other
+  downstream corruption; zero SD underruns does not close this requirement.
 - **Event/link attribution:** use corrected exclusive stage/IRQ records to
   isolate burst admission, live-snapshot and repeated sub-block render/modulation
   costs before moving preparation out of the callback. Separate invariant

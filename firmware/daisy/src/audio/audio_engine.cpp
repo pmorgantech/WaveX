@@ -54,6 +54,7 @@ extern "C" SD_HandleTypeDef hsd1;  // libDaisy per/sdmmc.cpp
 #include "playback_cursor.hpp"
 #include "profiling/callback_budget_detail.hpp"
 #include "profiling/callback_detail.hpp"
+#include "profiling/output_probe.hpp"
 #include "sample_load_info.hpp"
 #include "sequencer/pattern_exchange.hpp"
 #include "sequencer/sequencer_command_queue.hpp"
@@ -668,6 +669,9 @@ static const CallbackTelemetry& ReadCallbackTelemetry() {
 
 // CPU Load Meter for audio processing performance monitoring
 static CpuLoadStats s_cpu_load_meter WAVEX_DTCM_DATA;
+#if WAVEX_PROFILE_OUTPUT_PROBE
+static WaveX::Profiling::OutputProbe s_output_probe;
+#endif
 // Counts audio callbacks. The callback is driven by SAI DMA interrupts, not
 // the main loop, so comparing its rate against the expected 1 kHz separates
 // "the ring starved" from "the callback stopped running" - the latter reports
@@ -2237,6 +2241,9 @@ void Init(DaisySeed& hw, float sample_rate, bool sdram_available) {
                                                   static_cast<uint32_t>(hw.AudioBlockSize()));
     WaveX::Profiling::callback_budget_mailbox.Init(WaveX::Profiling::CallbackBudgetReport{});
 #endif
+#if WAVEX_PROFILE_OUTPUT_PROBE
+    s_output_probe.Init();
+#endif
     s_telemetry_main = CallbackTelemetry{};
     s_telemetry_mailbox.Init(s_telemetry_main);
     s_callback_blocks = 0;
@@ -2416,6 +2423,10 @@ void Callback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, size_t
 #endif
 
     // Capture once for both raw-cycle telemetry and CPU-load statistics.
+#if WAVEX_PROFILE_OUTPUT_PROBE
+    // Keep the complete DSP workload, then mark the actual codec/DMA path.
+    s_output_probe.Process(out[0], size);
+#endif
     // This interval ends before the statistics update; the outer profiler
     // still includes it, along with telemetry publication and the epilogue.
     s_dwt_callback_cycles = WaveX::Profiling::GetCycles() - callback_cycles_start;

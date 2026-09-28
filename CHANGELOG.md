@@ -13,6 +13,13 @@ versioning and release process.
 
 ### Added
 
+- Profiling-only physical output probe, direct SSL capture helper and continuity
+  analyzer with clock-drift and injected-fault controls. Probe-disabled images
+  are unchanged and probe logs cannot pass the capacity gate. A 240-second
+  physical capture found two anomalies consistent with 7–8 stale samples
+  during isolated callback overruns, despite zero SD underruns; output
+  continuity, listening and full capacity acceptance remain open.
+
 - Recorded and rejected the owned trigger return-value optimization: redundant
   default copies disappear, but means rise 0.32–0.38%; the ordinary workload
   improves its 80% count while the layered workload shows no reliable deadline
