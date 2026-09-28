@@ -80,7 +80,8 @@ work and true event-to-IRQ entry latency, then repeat the complete gate with
 hot-path logging disabled. Normal AXI SRAM has only **13,888 bytes** of static margin; runtime
 heap/stack and active-import memory remain unmeasured. Hot-path logging OFF
 short screens reached **123.2863% / 125.8208%** before driver placement and
-**108.5129% / 108.8279%** afterward. Deadline breaches remain; isolate the
+**108.5129% / 108.8279%** afterward; filter inlining screens still breach at
+**109.1752% / 105.3942%**. Deadline breaches remain; isolate the
 remaining stage/IRQ costs with logging disabled, retaining burst admission,
 transport-tick and sample-loop work as remediation targets.
 
@@ -305,8 +306,8 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   Record and Play on device (HV-018e). Remeasure Locks mode against the historical
   243.52 ms baseline; the host invalidation regression does not establish device
   latency. Retain encoder/touch bursts, loaded rendering and physical acceptance.
-- **Compiler/placement experiments:** measure filter-kernel inlining separately,
-  then remaining batch/slice helper and SAI dispatch placement. Inspect the linked
+- **Compiler/placement experiments:** measure remaining batch/slice helper and
+  SAI dispatch placement. Inspect the linked
   ELF, preserve startup ordering and verify the 64 KiB ITCM limit in normal and
   diagnostic configurations; annotations alone do not establish placement.
   The independent `69aa1f6` candidate remains unmerged and unmeasured here.

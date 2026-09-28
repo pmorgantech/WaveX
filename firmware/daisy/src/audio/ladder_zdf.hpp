@@ -91,7 +91,7 @@ class ZdfLadder {
     void SetFilterMode(Mode mode) { mode_ = mode; }
     Mode GetFilterMode() const { return mode_; }
 
-    float Process(float in) {
+    [[gnu::always_inline]] inline float Process(float in) {
         const float S = one_minus_G_ * (G3_ * s_[0] + G2_ * s_[1] + G_ * s_[2] + s_[3]);
         const float x = in * drive_scaled_ * input_gain_;
         const float u = Clip((x - k_ * S) * loop_inv_);
@@ -124,7 +124,7 @@ class ZdfLadder {
 
     // The rational tanh of the DaisySP/Teensy ladder: one divide, unit
     // slope at the origin, hard limit at |x| >= 3.
-    static float Clip(float x) {
+    [[gnu::always_inline]] static inline float Clip(float x) {
         if (x > 3.0f)
             return 1.0f;
         if (x < -3.0f)
@@ -133,7 +133,7 @@ class ZdfLadder {
         return x * (27.0f + x2) / (27.0f + 9.0f * x2);
     }
 
-    float Stage(float x, float& s) const {
+    [[gnu::always_inline]] inline float Stage(float x, float& s) const {
         const float v = (x - s) * G_;
         const float y = v + s;
         s = y + v;

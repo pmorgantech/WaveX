@@ -1919,3 +1919,53 @@ Holding destinations across slices can change cutoff, pitch and LFO phase even
 for an already-playing voice. Any preparation cache must distinguish invariant
 inputs from advancing sources and mid-block events, with explicit invalidation
 and equivalence coverage before timing it.
+
+## 2026-09-27 — Filter-kernel inlining
+
+Source `b7c24af` plus only forced inline attributes on `VoiceFilter::Process`,
+`SvfFilter::{Process,Stage,Saturate}` and `ZdfLadder::{Process,Stage,Clip}`.
+This extracts one experiment from the independent `69aa1f6` audit; its linker,
+topology-switch and cold-function changes are not included. GCC's
+[`always_inline` attribute](https://gcc.gnu.org/onlinedocs/gcc/Common-Function-Attributes.html)
+keeps these kernels in their caller. Filter arithmetic, integrator lifetime,
+voice limits, slice boundaries and all profiling/logging flags are unchanged.
+
+ELF inspection confirms no out-of-line filter Process symbols and no calls to
+those kernels in `VoiceManager::Render`. Its size increases from 6,092 to
+7,512 bytes. Render still calls block/slice setup helpers, including tuning,
+`memset` and the existing region-clamp integer division; it is not wholly
+call-free. The normal image uses **46,272 / 65,536 bytes ITCM** (+1,408),
+**510,400 / 524,288 bytes AXI SRAM** (unchanged, 13,888 static bytes free),
+62,208 DTCM, 22,268 DMA D2 and 143,648 CPU D2. QSPI is 384,272 bytes.
+Detail-OFF profiling uses 46,344 ITCM. Normal and both profiling variants build.
+
+The same eight-Mono combined workload and frontend from the preceding section
+ran with profiling ON, detail OFF and hot-path logs OFF; USB import inactive.
+Capture names use September 28 UTC (September 27 local):
+
+| Image / run | Duration | Windows / blocks | Weighted mean cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Prior driver placement, first | 90.555 s | 18 / 90,204 | 324,457.60 | 520,862 | 1,085.129 | 108.5129% |
+| Prior driver placement, repeat | 90.904 s | 18 / 90,112 | 324,554.04 | 522,374 | 1,088.279 | 108.8279% |
+| Filter inline, first | 90.350 s | 18 / 90,063 | 323,803.53 | 524,041 | 1,091.752 | 109.1752% |
+| Filter inline, repeat | 90.323 s | 18 / 90,064 | 323,678.71 | 505,892 | 1,053.942 | 105.3942% |
+
+Retained as a small removal of sample-loop call overhead: both means improve
+about 0.2–0.3%, but peak ranges overlap. **No reliable worst-case headroom gain
+is established**, and both peaks still exceed 1 ms. Both functional checks
+passed, with zero sampled stream underruns/console drops; final counters show
+zero USB drops and ISR log attempts. Host/build commit gates remain required;
+physical listening and HV-019 capacity/soak/memory acceptance remain open.
+
+Evidence: `logs/stereo-0-ladder-20260928-{010231,010509}.{log,json}`,
+`logs/filter-inline-off-state.json`, `logs/filter-inline-profile-symbols.txt`
+and `logs/filter-inline-profile-disassembly.txt`. An initial benchmark launch
+occurred before DFU flashing finished and exited with no Daisy present; it
+produced no timing capture and is excluded. The detailed image was build-checked
+but not flashed or timed in this experiment.
+
+Image SHA256 identities (frontend unchanged):
+
+- Detail OFF: `2e0d0fc24d43848b9d454836cc3e519dd48bd748c4c958ab6f33f5c00a552f0b`.
+- Normal: `09de1ac69ffde9e780f5c868a7cfa2c67b7108bd5a8bcbce658e7d8d31f538cc`.
+- Detail ON, build only: `89b9fa64f9da45ed44e8c3b085fbb76e9fbea46ff87918d638a85c5829ecc309`.

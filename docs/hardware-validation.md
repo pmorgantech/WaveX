@@ -2024,6 +2024,12 @@ for exact images, workload, detail-OFF comparison and limitations. Repeat full
 019a/019b after remaining CPU/IRQ remediation; listening, true event-entry
 latency, runtime memory and active USB import remain open.
 
+**2026-09-27 filter-inlining follow-up — still partial:** two matched detail-OFF
+screens pass their functional checks but peak at **109.1752% / 105.3942%**.
+Average cost falls slightly; peak ranges overlap the preceding image. See
+[filter evidence](callback-performance-log.md#2026-09-27--filter-kernel-inlining)
+for image identities and limitations. All full HV-019 gates remain open.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).

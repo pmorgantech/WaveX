@@ -143,7 +143,7 @@ class VoiceFilter {
         Retune();
     }
 
-    float Process(float in) {
+    [[gnu::always_inline]] inline float Process(float in) {
         if (topology_ == FilterTopology::WaveXSvf) {
             return mine_.Process(in);
         }

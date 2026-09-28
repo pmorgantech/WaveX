@@ -927,6 +927,11 @@ versioning and release process.
 
 ### Changed
 
+- Forced the Daisy SVF/ladder sample kernels inline into their caller, removing
+  per-sample QSPI calls without changing DSP arithmetic. Matched short runs show
+  a small average reduction, overlapping peak ranges and continued deadline
+  breaches; ITCM grows by 1,408 bytes. Capacity/listening acceptance stays open.
+
 - Daisy's single-use sequencer driver is now concrete so its ITCM section
   attribute takes effect; the previous function-template instance still ran
   from QSPI. Event ordering, DSP arithmetic and channel limits are preserved.

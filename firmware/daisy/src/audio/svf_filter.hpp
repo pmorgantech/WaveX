@@ -187,7 +187,7 @@ class SvfFilter {
     }
     float GetDrive() const { return drive_; }
 
-    float Process(float in) {
+    [[gnu::always_inline]] inline float Process(float in) {
         if (boundary_) {
             const bool pass = boundary_ == 2 ? mode_ == Mode::LowPass || mode_ == Mode::Notch
                                              : mode_ == Mode::HighPass || mode_ == Mode::Notch;
@@ -219,7 +219,8 @@ class SvfFilter {
    private:
     // One TPT stage over the given integrator pair and coefficient set:
     // exactly the original single-stage Process() for the first stage.
-    float Stage(float in, float& ic1, float& ic2, float a1, float a2, float a3, float k) const {
+    [[gnu::always_inline]] inline float Stage(
+        float in, float& ic1, float& ic2, float a1, float a2, float a3, float k) const {
         const float v3 = in - ic2;
         const float v1 = a1 * ic1 + a2 * v3;
         const float v2 = ic2 + a2 * ic1 + a3 * v3;
@@ -235,7 +236,7 @@ class SvfFilter {
 
     // x - x^3/6.75 on [-1.5, 1.5], +-1 outside: unit slope at 0, unit
     // ceiling, C1 at the clamp. (The cubic x - x^3/3 scaled by 1.5.)
-    static float Saturate(float x) {
+    [[gnu::always_inline]] static inline float Saturate(float x) {
         if (x > 1.5f)
             return 1.0f;
         if (x < -1.5f)
