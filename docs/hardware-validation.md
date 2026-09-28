@@ -2182,6 +2182,17 @@ counters are zero. See [identities and evidence](callback-performance-log.md#202
 The original implementation is restored; no capacity, soak or physical
 acceptance is implied. Active USB import remains untested in these screens.
 
+**2026-09-28 reusable event/selection arrays — still partial:** all three
+builds and 61 focused scheduler/arp/map/admission tests pass. Two combined
+functional screens reduce mean cost **1.17–1.18%**, with peaks **98.8485% /
+98.1442%** and zero sampled stream underruns/console drops or final USB-drop/
+ISR-log counters. See [ownership proof, memory costs and image evidence](callback-performance-log.md#2026-09-28--reusable-callback-event-and-selection-storage).
+Retain the arrays: normal AXI static margin is now **9,280 bytes** and detailed
+margin **3,768 bytes**, with DTCM static use unchanged at **62,208 bytes**.
+The smaller callback stack is a separate memory region and cannot compensate
+for AXI exhaustion. Full runtime memory/soak, physical acceptance and active
+USB import remain open; include these tighter margins in 019b checks.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).

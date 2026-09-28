@@ -432,10 +432,8 @@ static WAVEX_ITCM_CODE_NAMED("sequencer.RenderSlice") void RenderSequenceSlice(
 // complete matching binding.
 // This driver has one caller. Keep it concrete: GCC emitted the former
 // function-template instantiation in QSPI despite its named ITCM attribute.
-static WAVEX_ITCM_CODE_NAMED("sequencer") bool drain_sequencer(AudioHandle::OutputBuffer out,
-                                                               size_t size,
-                                                               bool metering,
-                                                               bool live_note_on) {
+[[gnu::noinline]] static WAVEX_ITCM_CODE_NAMED("sequencer") bool drain_sequencer(
+    AudioHandle::OutputBuffer out, size_t size, bool metering, bool live_note_on) {
     CALLBACK_DETAIL_SCOPE(Sequencer);
     const auto block_size = static_cast<uint16_t>(size);
     const auto& midi_sources = s_midi_modulation.Acquire();
@@ -516,7 +514,10 @@ static WAVEX_ITCM_CODE_NAMED("sequencer") bool drain_sequencer(AudioHandle::Outp
     s_voice_manager.EndSequence(muted);
 
     constexpr size_t kPlaybackEvents = WaveX::Sequencer::kMaxEventsPerTick + kNumTracks;
-    WaveX::Sequencer::TriggerEvent events[kPlaybackEvents];
+    // Callback-only storage: Tick/Events fully assign every entry below
+    // event_count before sorting or admission. Reuse avoids initializing all
+    // 80 records on empty blocks; stale entries are never consumed.
+    static WaveX::Sequencer::TriggerEvent events[kPlaybackEvents];
     const double arp_start_tick = s_seq_transport.scheduler().PositionTicks();
     const auto boundary_frame = s_seq_transport.scheduler().HasQueuedPattern()
                                     ? s_seq_transport.scheduler().QueuedBoundaryFrame()
@@ -578,7 +579,9 @@ static WAVEX_ITCM_CODE_NAMED("sequencer") bool drain_sequencer(AudioHandle::Outp
     }
     const auto& voice_map = s_seq_voices->mailbox.ConsumerValue();
     static_assert(WaveX::Sequencer::kMaxEventsPerTick <= 64);
-    SequencerVoiceMap::Selection selected[kPlaybackEvents];
+    // Select fully assigns each admitted request before Describe/Materialize.
+    // These are indices, not retained references into an acquired voice map.
+    static SequencerVoiceMap::Selection selected[kPlaybackEvents];
     uint16_t rendered = 0;
     for (size_t begin = 0; begin < event_count;) {
         size_t end = begin + 1;

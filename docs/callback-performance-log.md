@@ -3131,3 +3131,74 @@ are zero. Evidence: `logs/stereo-0-ladder-20260928-{061121,061346}.{log,json}`,
 files under `logs/pattern-idle-*`. No production change is retained. HV-019
 capacity/soak/runtime memory, HV-031/HV-032 physical controls/listening and
 HV-042 active import remain open, with all earlier deadline breaches preserved.
+
+## 2026-09-28 — Reusable callback event and selection storage
+
+The callback exclusively owns two fixed arrays: 80 TriggerEvent records and
+80 Selection records. Scheduler production fully assigns every emitted event,
+arp production value-initializes each appended event, and sorting/rendering
+only read entries below event_count. Each batch description fully assigns its
+Selection before Describe, Materialize or admitted handling can read it.
+Selection stores indices, not pointers into an acquired map; stale entries are
+not consumed on subsequent callbacks. The callback is non-reentrant and no
+foreground code accesses either array.
+
+The candidate keeps normal C++17 object lifetime/default initialization but
+reuses static arrays instead of reinitializing them on every block. This trades
+callback stack/clearing work for 3,840 bytes of initialized AXI data and 960 bytes
+of AXI BSS. It introduces neither raw-storage lifetime assumptions nor DTCM/DMA
+sharing. Existing dirty-output scheduler tests cover full batches, bounds,
+truncation, tempo, seek, launch, melodic lanes, locks, retriggers and stop/start.
+
+The first linked candidate caused GCC to inline the concrete sequencer driver
+into Callback and outline its 3,722-byte TriggerBatch instantiation into QSPI.
+It was not flashed. A noinline driver variant was built separately to test
+whether the intended ITCM placement could be preserved.
+
+The driver noinline variant restores the trigger batch inside ITCM. After
+removing the independently rejected Pattern-idle candidate, the final image
+uses source `59f68ad` plus only this event-storage patch. Sixty-one focused
+scheduler, arp, map and admission tests pass. All three builds fit; no array
+guard symbol or runtime initialization call is emitted. Normal ELF driver
+local stack reservation drops from 5,804 to 1,036 bytes (register saves excluded),
+and its memset call sites drop from 14 to 12. These are static facts, not
+standalone cycle attribution.
+
+Normal/detail-OFF/detail-ON ITCM is 54,800 / 54,920 / 54,808 bytes. AXI is
+515,008 / 516,104 / 520,520 bytes, leaving 9,280 / 8,184 / 3,768 bytes of static
+margin. Array storage is 4,800 bytes; alignment/compiler changes bring total
+AXI growth to 4,800 / 4,832 / 5,120 bytes. Static DTCM remains 62,208 bytes.
+Normal QSPI load usage is 389,040 bytes (+3,784, including initialized events).
+The reduced stack use does not increase the separate AXI static margin.
+
+Image SHA256 identities (frontend unchanged):
+
+- Detail OFF: `7c4e25d31946f733b653b8d9f790d05564e1b640b175087cd909abde17328023`.
+- Detail ON: `2022a1628bcad74df5921e83c720101d0a137d1f91c113f808520de2208685ea`.
+- Normal: `e4bcca5dbe4361e1a949d98334221315a73dd71c99165db68193696bda55df7a`.
+
+Matched detail-OFF combined workload, active USB import excluded:
+
+| Image / run | Duration | Windows / blocks | Mean callback cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Shared-rate reference, first | 90.282 s | 18 / 90,023 | 290,669.62 | 464,959 | 968.665 | 96.8665% |
+| Shared-rate reference, repeat | 90.417 s | 18 / 90,025 | 290,628.18 | 481,015 | 1,002.115 | 100.2115% |
+| Reused arrays, first | 90.078 s | 18 / 90,032 | 287,235.25 | 474,473 | 988.485 | 98.8485% |
+| Reused arrays, repeat | 90.081 s | 18 / 90,024 | 287,233.03 | 471,092 | 981.442 | 98.1442% |
+
+**Retain the bounded callback-owned arrays and concrete driver.** Mean callback
+cost falls 1.182% / 1.168% (7.15 / 7.07 µs), while stack reservation falls by
+4,768 bytes. This repeatable whole-image gain justifies the measured AXI cost
+for this candidate; it does not prove that its static/runtime margins cover
+full workloads. The detailed build has only 3,768 bytes of AXI static margin.
+Peaks remain close to 1 ms, and earlier deadline breaches remain relevant.
+
+Both functional screens pass with 135 MIDI bursts and one Pattern file cycle
+each; sampled stream underruns/console drops and final USB-drop/ISR-log counters
+are zero. Evidence: `logs/stereo-0-ladder-20260928-{061938,062202}.{log,json}`,
+`logs/event-reuse-accepted-state.json`, candidate patches, all three binaries,
+symbol/disassembly files and the four focused test logs. The intermediate
+`event-reuse` and `event-reuse-fixed` images included the rejected Pattern
+candidate and were never flashed. Only `event-reuse-accepted` is measured here.
+HV-019 capacity/soak and runtime memory must cover the tighter AXI margin;
+HV-031/HV-032 physical checks and HV-042 concurrent USB import remain open.

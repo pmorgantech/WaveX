@@ -936,6 +936,11 @@ versioning and release process.
 
 ### Changed
 
+- Daisy reuses bounded callback-owned event/selection arrays, removing two
+  clearing calls and about 4.7 KiB of sequencer stack reservation. Matched means
+  fall 1.17–1.18% (about 7.1 µs). The tradeoff is 4,800 bytes of array storage in AXI;
+  tight diagnostic memory and near-deadline peaks keep capacity gates open.
+
 - Arp scheduling now reuses the scheduler-owned prepared timebase, removing its
   hardcoded 48 kHz calculation and refreshing the reciprocal only on rate change.
   Host tests preserve exact frames across sample rates and tempo corrections;
