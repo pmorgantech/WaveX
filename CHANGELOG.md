@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Recorded and rejected code-only `powf` relocation: startup audits and three
+  builds pass, but callback means regress 0.25–0.28% without a repeatable peak
+  improvement. The implementation stays in QSPI; capacity gates remain open.
+
 - Recorded and rejected isolated `powf` logarithm-table placement in ITCM:
   byte-identical coefficients and safe startup ordering pass, but paired callback
   means regress 0.34–0.36%. Original placement and open capacity gates remain.

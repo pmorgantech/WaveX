@@ -2312,6 +2312,15 @@ capture/stream/console errors and final USB-drop/ISR-log counters. See
 The table returns to QSPI. Earlier deadline breaches and capacity/soak,
 runtime-memory, physical/listening and active-import gates remain open.
 
+**2026-09-28 powf code-only trial — rejected, gate still partial:**
+All three builds and startup audits pass; the 840-byte implementation reaches
+ITCM while its logarithm table stays in QSPI. Matched callback means regress
+**0.252% / 0.283%**, with peaks **92.1146% / 98.5487%** and no repeatable tail
+gain. Both screens pass functional checks with zero capture/stream/console
+errors and final USB-drop/ISR-log counters. See [identities and evidence](callback-performance-log.md#2026-09-28--isolated-powf-code-in-itcm).
+Restore the QSPI implementation. Earlier deadline breaches and capacity/soak,
+runtime-memory, physical/listening and active-import gates remain open.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).

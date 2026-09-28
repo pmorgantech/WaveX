@@ -4083,3 +4083,64 @@ startup audits, byte-comparison results and `logs/powf-log-table-candidate.patch
 Reference captures are `logs/stereo-0-ladder-20260928-{085025,085251}.{log,json}`.
 Earlier deadline breaches and capacity/soak, runtime-memory, physical/listening
 and active USB import gates remain open.
+
+## 2026-09-28 — isolated powf code in ITCM
+
+Trial base: `fee2c96` (accepted CPU telemetry; the table-only trial was rejected).
+Select only `libm_a-sf_pow.o(.text)` before generic QSPI text. The original
+840-byte implementation now links in ITCM; `__powf_log2_data` remains in QSPI
+and the previously accepted shared exponential coefficients remain in ITCM.
+No math approximation, lock mapping or initialization change is made.
+
+The three linked startup audits each traverse 183 functions from 22 init-array
+entries plus early-main/reset helpers and find no pre-copy powf/tanf/expf/exp2f
+call. The unreachable clone-registration branch and local switch transfers
+retain the earlier table-trial audit conclusions. Constructors still use QSPI
+cosf and ITCM initialization still uses QSPI memcpy. DSP initialization and
+callback start follow InitItcm; vendor/submodule source is unchanged.
+
+| Build | ITCM | Static DTCM | AXI | QSPI load |
+|---|---:|---:|---:|---:|
+| Normal | 57,728 | 62,200 | 515,040 | 389,360 |
+| Detail OFF | 57,848 | 62,200 | 516,104 | 392,320 |
+| Detail ON | 57,928 | 62,200 | 520,520 | 395,616 |
+
+The powf symbol is at `0xdc78` / `0xdcd0` / `0xdd48` respectively, each
+840 bytes and eight-byte aligned. ITCM grows 872 / 864 / 872 bytes including
+changed alignment/veneers. Static RAM is unchanged; all three builds fit.
+
+Candidate SHA256 (`powf-code`; frontend unchanged):
+
+- Detail OFF: `ac2dde35b7ee3704e2c294db6acca8cb5f8318390da163a9f69b5c0bd3bfad1c`.
+- Normal: `006e940918c21e443969b92742d8241dcd78fa2e06a32509eda2d8e15f1d865f`.
+- Detail ON: `0f99eb7595473b145c7c5feb610d5836efefad77385fa6ce2d6d55096c77f731`.
+
+Matched detail-OFF combined ladder workload and CPU reference image
+`0e110c8f8f5ab88289b14f9501b323798741bf48a00e078c0933a92f4b2cc9f6` are unchanged.
+Internal capture reaches its 20-second limit within each roughly 90-second
+screen; active USB import is excluded. Compare outer audio_callback zones.
+
+| Image / run | Duration | Windows / blocks | Mean cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| CPU reference first | 90.413 s | 18 / 90,027 | 284,625.57 | 460,731 | 959.856 | 95.9856% |
+| CPU reference repeat | 90.342 s | 18 / 90,026 | 284,692.41 | 472,232 | 983.817 | 98.3817% |
+| Code first | 90.299 s | 19 / 95,031 | 285,343.81 | 442,150 | 921.146 | 92.1146% |
+| Code repeat | 90.194 s | 18 / 90,158 | 285,499.22 | 473,034 | 985.487 | 98.5487% |
+
+**Reject code-only placement.** Means regress 0.252% / 0.283%
+(1.50 / 1.68 µs), and the lower first peak does not repeat. The first candidate
+has 19 reporting windows versus 18 because five-second reports straddle the
+workload boundaries; no isolated powf-kernel cost or dependable tail improvement
+is established. Keep the existing QSPI implementation and the accepted shared
+exponential table. Fewer QSPI instruction fetches alone do not guarantee a
+whole-image benefit; linked layout/cache effects remain unseparated.
+
+Both screens pass with 135 MIDI bursts, one Pattern file cycle, 960,000 captured
+frames and zero capture errors. Sampled stream underruns/console drops and final
+USB-drop/ISR-log counters are zero. Evidence:
+`logs/stereo-0-ladder-20260928-{091350,091614}.{log,json}`,
+`logs/powf-code-state.json`, three builds/images/symbols/disassemblies and
+startup audits, plus `logs/powf-code-candidate.patch`. Reference captures:
+`logs/stereo-0-ladder-20260928-{085025,085251}.{log,json}`.
+The linker candidate is restored. Capacity/soak, runtime-memory,
+physical/listening and active USB import gates remain open.
