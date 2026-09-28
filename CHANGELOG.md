@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Recorded and rejected the inline LFO idle-path split: 121 focused tests and
+  three builds pass, but fresh control screens confirm a 0.16% mean regression
+  with mixed peaks. The existing ITCM LFO implementation remains active.
+
 - Recorded and rejected the committed sequence-release mask: 65 focused tests
   and three builds pass, but callback means rise 1.55–1.56% and both peaks
   worsen. The committed playback-row scan remains active.

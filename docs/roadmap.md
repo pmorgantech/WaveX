@@ -355,19 +355,19 @@ host tests or a short callback screen as the full Phase 2.5 gate.
      event offsets. Absolute gate-frame caching must respond to tempo changes.
      Retain per-slice source advancement and destination evaluation when
      changing modulation preparation.
-  3. Measure inline idle paths for disabled LFO work. Preserve the 64 KiB static
-     DTCM cap reserved against stack growth when evaluating remaining state layout.
-  4. Split prepared Track DSP settings from compact per-zone sample records;
+  3. Split prepared Track DSP settings from compact per-zone sample records;
      prepare fade frames, envelope rates, LFO constants and filter coefficients
      in the foreground where lock/live-edit ownership permits. Qualify full-ledger
      Mono pressure separately if revisiting admission capacity checks; preserve
      changes made by earlier admissions within a batch.
-  5. Revisit custom exponential/sine mappings only with a new candidate
+  4. Revisit custom exponential/sine mappings only with a new candidate
      justified against the recorded polynomial trials and interpolation-table
      preflights; preserve the existing numerical bounds.
      Require numerical/range/exact-unity, pitch/response/stability, listening and
      DWT comparisons; neither polynomial accuracy nor a speed gain is assumed.
-  Keep each candidate independently buildable and compare matched detail-OFF
+  Preserve the 64 KiB static DTCM cap reserved against stack growth when
+  evaluating remaining state layout. Keep each candidate independently buildable
+  and compare matched detail-OFF
   images before retaining it; use detailed attribution only to narrow a cause.
 - **Bank storage latency:** isolate the 5.107388 s Bank New foreground step
   recorded in [HV-016](hardware-validation.md#hv-016--bank-sd-transactions).

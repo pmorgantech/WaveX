@@ -5158,3 +5158,79 @@ disassemblies, extracted drain bodies and `sequence-mask-candidate.patch`.
 Source and experimental tests are restored. Earlier deadline breaches and
 capacity/soak, console-input attribution, physical/listening and active-import
 gates remain open.
+
+## 2026-09-28 — inline voice-LFO idle paths
+
+Trial base: `13b33de`, accepted global-LFO image after rejected sequence-release
+summary was restored. Split VoiceLfo::Advance into an always-inline guard/age
+wrapper and one named noinline ITCM AdvanceActive. Zero frames return the current
+value without advancing phase/age; nonzero disabled calls still advance saturated
+note age then return zero. Enabled calls retain the same phase, rate-feedback,
+delay/fade, random and per-slice destination behavior. No cached destination or
+sample-rate arithmetic change is included.
+
+121 focused tests pass: fifteen voice-LFO and 106 voice tests. The new case
+preserves disabled note age through a settings enable and repeated zero-frame
+calls, checking unchanged phase/value before advancing again. There is no
+supported user "off" waveform: protocol validation accepts waves 0–4, and zero
+rate clamps to 0.01 Hz. Disabled evaluation applies internally to unsupported
+settings. The VoiceManager API permits zero active frames when a voice starts
+after a slice, but the current chronological sequencer driver sets new voice
+start offsets to zero. The combined workload measures active-LFO overhead, not
+full disabled-state capacity or an established frequent zero-frame case. Any claim about that special case would need a separate fixture.
+
+The initial build let GCC inline the entire active body twice, increasing ITCM
+960 bytes. That image was not flashed or timed. After explicit noinline on the
+active helper, all three final ELFs contain exactly one 644-byte AdvanceActive
+at 0x504 and a 1,208-byte TickModulation in ITCM; the latter contains the two
+conditional calls and inline idle guards. No QSPI LFO clone is emitted. No
+startup call ordering, vendor routine or read-only table changes.
+
+| Build | ITCM | Static DTCM | AXI | QSPI load |
+|---|---:|---:|---:|---:|
+| Normal | 59,536 | 62,200 | 515,040 | 389,320 |
+| Detail OFF | 59,656 | 62,200 | 516,104 | 392,280 |
+| Detail ON | 59,456 | 62,200 | 520,520 | 395,608 |
+
+Total ITCM grows 64 bytes in each configuration; static RAM is unchanged.
+All configurations fit the 64 KiB limit.
+
+Candidate SHA256 (`lfo-idle`; frontend unchanged):
+
+- Detail OFF: `19ba79af1cc7e76bdf590b601ff33161cd9bf43fe608145a170f58393d9de70c`.
+- Normal: `b1d045735ec1dee9ec3706e98a12c8ff218c2239fe34cf056ba0beddd80da48a`.
+- Detail ON: `19cbd8f9933ac101f8e7c8e13b3089fe5910949dd20d2b02addf8cd4449a473f`.
+
+Use the matched combined ladder workload with pitch-follow ON, both sine LFOs,
+MIDI fallback bursts, arp/modulation, Pattern file cycling and internal capture
+up to its 20-second cap. Active USB import and physical input/listening are
+excluded. Reference remains
+`6aeb791f294aa1a456ae03d3a0109e41d8d3afc4f3c241d136eafdbe55a2246f`,
+with fresh captures `logs/stereo-0-ladder-20260928-{120942,121207}.{log,json}`.
+The fresh means differ from the earlier pitch-follow controls by less than
+0.016%, checking for drift before deciding on this small effect.
+
+| Image / run | Duration | Windows / blocks | Mean cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Fresh reference first | 90.319 s | 18 / 90,028 | 276,817.56 | 461,227 | 960.890 | 96.0890% |
+| Fresh reference repeat | 90.242 s | 18 / 90,024 | 276,834.33 | 424,036 | 883.408 | 88.3408% |
+| Idle split first | 90.251 s | 18 / 90,029 | 277,276.55 | 454,219 | 946.290 | 94.6290% |
+| Idle split repeat | 90.271 s | 18 / 90,024 | 277,288.80 | 465,756 | 970.325 | 97.0325% |
+
+**Reject the split; restore the existing ITCM Advance.** Whole-callback means
+rise 0.166% / 0.164% (0.956 / 0.947 µs), with mixed paired peaks and a higher
+worst candidate peak. The inline guard behavior is verified, but the common
+active workload shows no benefit. This does not establish the cost of a future
+supported disabled-LFO mode. Inlining, register allocation and layout effects
+are not independently attributed by this whole-image comparison.
+
+All four screens complete 135 MIDI bursts, one Pattern file cycle and 960,000
+captured frames without capture errors. Sampled stream underruns/console drops
+and final USB-drop/ISR-log counters are zero. Evidence:
+`logs/stereo-0-ladder-20260928-{120322,120547,120942,121207}.{log,json}`,
+`logs/lfo-idle{,-reference}-state.json`, 121 focused tests, all three final
+builds/images/symbols/disassemblies, `lfo-idle-linked-audit.json` and
+`lfo-idle-candidate.patch`. Untimed initial inlined images are archived separately
+as `lfo-idle-inlined-*`. Source and experimental test are restored. Earlier
+breaches and capacity/soak, console-input attribution, physical/listening and
+active-import gates remain open.

@@ -2470,6 +2470,15 @@ final error counters. Restore the row scan. Pending edits must remain inaudible
 until their existing commit boundary in any future summary. Earlier breaches
 and all full-load, physical/listening and active-import acceptance remain open.
 
+**2026-09-28 inline LFO idle paths — rejected, gate still partial:**
+[Scope, linked code, identities and fresh controls](callback-performance-log.md#2026-09-28--inline-voice-lfo-idle-paths)
+record 121 passing focused tests and three builds. Means rise **0.166% / 0.164%**
+against fresh controls; peaks **94.6290% / 97.0325%** have opposing changes.
+All four screens complete bursts, file cycling and internal capture with zero
+sampled/final error counters. The supported workload uses enabled LFOs, not a
+user Off mode. Restore the existing ITCM Advance. Earlier breaches and all
+full-load, physical/listening and active-import acceptance remain open.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).
