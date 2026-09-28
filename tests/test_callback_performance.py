@@ -50,5 +50,96 @@ class CaptureTest(unittest.TestCase):
                 self.assertEqual(parse_capture(path).max_cycles, 200)
 
 
+class BudgetCaptureTest(unittest.TestCase):
+    config = (
+        "profile_config: core_hz=480000000 sample_rate=48000 "
+        "block_size=48 storage=qspi opt=-O2 callback_detail=0\n"
+    )
+    outer = "audio_callback: calls=5000 avg_cycles=300000 max_cycles=600000\n"
+
+    def row(self, window=1, **changes):
+        values = dict(
+            window=window,
+            calls=5000,
+            budget=480000,
+            avg=299000,
+            min=100000,
+            max=590000,
+            ge70=100,
+            ge80=20,
+            ge90=10,
+            over=3,
+            longest=2,
+            inner=1,
+        )
+        values.update(changes)
+        return (
+            "callback_budget: "
+            + " ".join(f"{key}={value}" for key, value in values.items())
+            + "\n"
+        )
+
+    def parse(self, *rows):
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory) / "capture.log"
+            path.write_text(self.config + self.outer + "".join(rows))
+            return parse_capture(path)
+
+    def test_old_images_remain_readable_without_inventing_counts(self):
+        capture = self.parse()
+        self.assertIsNone(capture.budget)
+        self.assertEqual(capture.max_cycles, 600000)
+
+    def test_inner_counts_never_replace_the_outer_gate_peak(self):
+        capture = self.parse(self.row(), self.row(2, over=1, longest=1))
+        self.assertEqual(capture.max_cycles, 600000)
+        self.assertEqual(capture.budget.calls, 10000)
+        self.assertEqual(capture.budget.over, 4)
+        self.assertEqual(capture.budget.longest, 2)
+        self.assertEqual(capture.budget.ge90, 20)
+        self.assertEqual(capture.budget.missing_windows, 0)
+
+    def test_missing_windows_are_reported_without_extrapolation(self):
+        capture = self.parse(self.row(7), self.row(10, longest=6000))
+        self.assertEqual(capture.budget.windows, 2)
+        self.assertEqual(capture.budget.calls, 10000)
+        self.assertEqual(capture.budget.missing_windows, 2)
+        # A streak can include a prefix from an earlier/unobserved window.
+        self.assertEqual(capture.budget.longest, 6000)
+
+    def test_repeated_or_reversed_window_ids_cannot_double_count(self):
+        for second in (1, 2):
+            with self.subTest(second=second):
+                with self.assertRaisesRegex(SystemExit, "duplicate/reversed"):
+                    self.parse(self.row(2), self.row(second))
+
+    def test_wrong_timebase_or_boundary_is_rejected(self):
+        for changes in (dict(budget=960000), dict(inner=0)):
+            with self.subTest(changes=changes):
+                with self.assertRaisesRegex(SystemExit, "boundary/timebase"):
+                    self.parse(self.row(**changes))
+
+    def test_incomplete_or_inconsistent_records_are_rejected(self):
+        for changes in (
+            dict(calls=0),
+            dict(window=0),
+            dict(ge70=5001),
+            dict(ge90=21),
+            dict(over=11),
+            dict(avg=99999),
+            dict(longest=0),
+            dict(over=0),
+        ):
+            with self.subTest(changes=changes):
+                with self.assertRaises(SystemExit):
+                    self.parse(self.row(**changes))
+        for broken in (
+            "callback_budget: window=1\n",
+            self.row().rstrip() + " inner=1\n",
+        ):
+            with self.assertRaisesRegex(SystemExit, "malformed"):
+                self.parse(broken)
+
+
 if __name__ == "__main__":
     unittest.main()

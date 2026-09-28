@@ -1986,6 +1986,16 @@ contrast, touch feel or rendering/audio behavior under load.
 
 ## HV-019 — Note-group allocation policy
 
+**2026-09-28 measurement follow-up — still partial:** profiling images now report
+complete inner-interval threshold/over-budget counts and consecutive runs, with
+window IDs for missing reports. See the [counter trial](callback-performance-log.md#2026-09-28--callback-budget-frequency-and-observation-cost)
+for image identities, observation cost and short board results. Repeat matched
+candidate/control captures using the same instrumentation before interpreting
+rare maxima; record counts, gaps, outer mean/maximum and the workload exercised.
+These inner counts exclude final output conversion and event-to-entry delay.
+Independent codec/SAI capture/listening, active import (HV-042), mixed-channel
+capacity and full one-hour acceptance remain open; no gate closes here.
+
 **2026-09-27 update — still partial:** clean `4bd8129` combined-load diagnostics
 reached **121.8796%** of the callback deadline with detail OFF. The longer run
 was stopped after the breach; two short detailed runs passed functional

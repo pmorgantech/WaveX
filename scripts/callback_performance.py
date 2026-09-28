@@ -94,6 +94,68 @@ class Target(NamedTuple):
         return f"{self.storage} `{self.opt}`"
 
 
+class BudgetCapture(NamedTuple):
+    """Observed inner windows, with explicit gaps and no extrapolation."""
+
+    windows: int
+    calls: int
+    ge70: int
+    ge80: int
+    ge90: int
+    over: int
+    longest: int
+    missing_windows: int
+
+
+def aggregate_budget(rows, target, path):
+    if not rows:
+        return None
+    previous = None
+    missing = 0
+    for row in rows:
+        if row["inner"] != 1 or row["budget"] != int(target.budget_cycles):
+            sys.exit(f"{path}: callback_budget boundary/timebase mismatch")
+        calls = row["calls"]
+        if calls != 5000 or not row["window"]:
+            sys.exit(f"{path}: callback_budget is not a complete window")
+        keys = ("ge70", "ge80", "ge90", "over")
+        counts = [calls] + [row[key] for key in keys]
+        if any(a < b for a, b in zip(counts, counts[1:])):
+            sys.exit(f"{path}: inconsistent callback_budget counts")
+        if not (row["min"] <= row["avg"] <= row["max"]):
+            sys.exit(f"{path}: inconsistent callback_budget cycle range")
+        if bool(row["over"]) != bool(row["longest"]):
+            sys.exit(f"{path}: inconsistent callback_budget overrun streak")
+        if previous is not None:
+            if row["window"] <= previous:
+                sys.exit(f"{path}: duplicate/reversed callback_budget window")
+            missing += row["window"] - previous - 1
+        previous = row["window"]
+    thresholds = ("ge70", "ge80", "ge90", "over")
+    return BudgetCapture(
+        len(rows),
+        sum(row["calls"] for row in rows),
+        *(sum(row[key] for row in rows) for key in thresholds),
+        max(row["longest"] for row in rows),
+        missing,
+    )
+
+
+def budget_summary(budget):
+    if budget is None:
+        return "Inner callback counts: unavailable in this image/capture."
+    return (
+        f"Inner callback counts: {budget.windows} windows, "
+        f"{budget.calls} calls; "
+        f">=70%={budget.ge70}, >=80%={budget.ge80}, >=90%={budget.ge90}, "
+        f">100%={budget.over} ({100 * budget.over / budget.calls:.6f}%); "
+        f"longest run={budget.longest}, "
+        f"missing windows={budget.missing_windows}. "
+        "Observed windows only; excludes dispatch/output conversion; "
+        "not a DMA continuity check."
+    )
+
+
 class Capture(NamedTuple):
     """One scenario's aggregate over every profiling window in the file."""
 
@@ -103,6 +165,7 @@ class Capture(NamedTuple):
     avg_cycles: int
     max_cycles: int
     underruns: int
+    budget: Optional[BudgetCapture] = None
 
 
 @enum.unique
@@ -204,6 +267,7 @@ def parse_capture(path) -> Capture:
     weighted_cycles = 0
     max_cycles = 0
     underruns = 0
+    budget_rows = []
     with path.open(errors="replace") as capture:
         for line in capture:
             if "callback_detail=1" in line or "callback_peak:" in line:
@@ -234,6 +298,28 @@ def parse_capture(path) -> Capture:
                         f"({target} -> {seen}); capture one scenario per "
                         "file"
                     )
+                continue
+            if "callback_budget:" in line:
+                body = line.split("callback_budget:", 1)[1]
+                pairs = re.findall(r"(\w+)=(\d+)", body)
+                row = {key: int(value) for key, value in pairs}
+                required = {
+                    "window",
+                    "calls",
+                    "budget",
+                    "avg",
+                    "min",
+                    "max",
+                    "ge70",
+                    "ge80",
+                    "ge90",
+                    "over",
+                    "longest",
+                    "inner",
+                }
+                if set(row) != required or len(pairs) != len(required):
+                    sys.exit(f"{path}: malformed callback_budget record")
+                budget_rows.append(row)
                 continue
             underrun = UNDERRUN_RE.search(line)
             if underrun:
@@ -267,6 +353,7 @@ def parse_capture(path) -> Capture:
         round(weighted_cycles / total_calls),
         max_cycles,
         underruns,
+        aggregate_budget(budget_rows, target, path),
     )
 
 
@@ -336,6 +423,14 @@ def main():
     parser.add_argument(
         "--record", metavar="NOTE", help="append the result to the project log"
     )
+    parser.add_argument(
+        "--summary-only",
+        action="store_true",
+        help=(
+            "summarize a short diagnostic capture "
+            "without evaluating or recording the gate"
+        ),
+    )
     backfill = parser.add_argument_group(
         "backfill overrides", "normally taken from the tree or the capture"
     )
@@ -355,6 +450,8 @@ def main():
     if not args.capture.is_file():
         parser.error(f"capture does not exist: {args.capture}")
 
+    if args.summary_only and args.record is not None:
+        parser.error("--summary-only cannot record a gate result")
     capture = parse_capture(args.capture)
     if capture.target.storage != "qspi":
         parser.error(
@@ -368,6 +465,14 @@ def main():
         args.features_remaining == "yes",
         capture.underruns if args.underruns is None else args.underruns,
     )
+    print(budget_summary(capture.budget))
+    if args.summary_only:
+        print(
+            f"Outer callback: calls={capture.calls} mean={capture.avg_cycles} "
+            f"max={capture.max_cycles} cycles ({m.max_pct:.4f}% of budget)."
+        )
+        print("Diagnostic summary only; no capacity/soak acceptance.")
+        return 0
     if m.duration_s < MIN_DURATION_S:
         parser.error(
             f"capture covers only {m.duration_s:.1f}s of profiled "

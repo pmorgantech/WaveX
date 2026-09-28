@@ -333,6 +333,13 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   data; keep callback Pattern ownership and lookup memory explicit. Sine LFOs, fades and integer note ratios are already tabulated.
   Filter tuning above 12 kHz and saturation tables need independent
   response/stability/listening checks.
+- **Callback measurement:** use matched profiling images with observed threshold
+  counts, consecutive over-budget runs and explicit missing-window counts; retain
+  outer mean/maximum comparisons. Repeat or interleave controls before attributing
+  rare maxima to a change. Exercise the candidate's actual path (full zone/layer
+  pressure, disabled LFOs or large-angle math where relevant), then qualify the
+  complete mixed-channel workload. Inner counts do not close the independent
+  output-continuity or full capacity/soak gates in HV-019.
 - **Event/link attribution:** use corrected exclusive stage/IRQ records to
   isolate burst admission, live-snapshot and repeated sub-block render/modulation
   costs before moving preparation out of the callback. Separate invariant

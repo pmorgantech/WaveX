@@ -52,6 +52,7 @@ extern "C" SD_HandleTypeDef hsd1;  // libDaisy per/sdmmc.cpp
 #include "output_sink.hpp"
 #include "paraphonic_envelope.hpp"
 #include "playback_cursor.hpp"
+#include "profiling/callback_budget_detail.hpp"
 #include "profiling/callback_detail.hpp"
 #include "sample_load_info.hpp"
 #include "sequencer/pattern_exchange.hpp"
@@ -2230,6 +2231,12 @@ void Init(DaisySeed& hw, float sample_rate, bool sdram_available) {
     // Preserve 1 Hz CPU-load smoothing, using the callback's existing DWT
     // duration and core-clock timebase rather than a second TIM2 timer pair.
     s_cpu_load_meter.Init(sample_rate, 48, SystemCoreClock);
+#if WAVEX_PROFILING_ENABLED
+    WaveX::Profiling::callback_budget_window.Init(SystemCoreClock,
+                                                  static_cast<uint32_t>(sample_rate),
+                                                  static_cast<uint32_t>(hw.AudioBlockSize()));
+    WaveX::Profiling::callback_budget_mailbox.Init(WaveX::Profiling::CallbackBudgetReport{});
+#endif
     s_telemetry_main = CallbackTelemetry{};
     s_telemetry_mailbox.Init(s_telemetry_main);
     s_callback_blocks = 0;
@@ -2412,6 +2419,12 @@ void Callback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, size_t
     // This interval ends before the statistics update; the outer profiler
     // still includes it, along with telemetry publication and the epilogue.
     s_dwt_callback_cycles = WaveX::Profiling::GetCycles() - callback_cycles_start;
+#if WAVEX_PROFILING_ENABLED
+    // Reuse the existing inner interval; the outer profiler includes this accounting.
+    if (WaveX::Profiling::callback_budget_window.Record(s_dwt_callback_cycles))
+        WaveX::Profiling::callback_budget_mailbox.Publish(
+            WaveX::Profiling::callback_budget_window.Report());
+#endif
     s_cpu_load_meter.RecordCycles(s_dwt_callback_cycles);
     s_dwt_callback_max = std::max(s_dwt_callback_max, s_dwt_callback_cycles);
     CallbackTelemetry telemetry;

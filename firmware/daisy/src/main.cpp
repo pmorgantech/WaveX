@@ -26,6 +26,7 @@
 #include "profiling/profiler.h"
 
 #include "audio/sfz_loader.hpp"
+#include "profiling/callback_budget_detail.hpp"
 #include "profiling/callback_detail.hpp"
 #include "timebase.hpp"
 
@@ -748,6 +749,23 @@ static void PrintProfilingStats(DaisySeed& hw) {
             (unsigned)max_ns,
             (unsigned)min_ns,
             (unsigned)WaveX::Profiling::CyclesToNanoseconds(zone->last_cycles));
+    }
+    WaveX::Profiling::CallbackBudgetReport budget;
+    if (WaveX::Profiling::callback_budget_mailbox.ConsumeLatest(budget)) {
+        WaveX::Log::PrintLine(
+            "callback_budget: window=%u calls=%u budget=%u avg=%u min=%u max=%u "
+            "ge70=%u ge80=%u ge90=%u over=%u longest=%u inner=1",
+            (unsigned)budget.window,
+            (unsigned)budget.calls,
+            (unsigned)budget.budget,
+            (unsigned)(budget.calls ? budget.total_cycles / budget.calls : 0),
+            (unsigned)budget.min,
+            (unsigned)budget.max,
+            (unsigned)budget.ge70,
+            (unsigned)budget.ge80,
+            (unsigned)budget.ge90,
+            (unsigned)budget.over,
+            (unsigned)budget.longest);
     }
 #if WAVEX_PROFILE_CALLBACK_DETAIL
     WaveX::Profiling::CallbackPeak peak;

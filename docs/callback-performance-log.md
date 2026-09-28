@@ -5778,3 +5778,143 @@ tests, all three candidate/reference builds/images/symbols/disassemblies,
 The untimed default-reset preflight has separate `compact-dsp-*` artifacts and
 `compact-dsp-default-preflight.patch`. Candidate source/tests are restored;
 all three rebuilt reference SHA256 identities match the accepted images.
+
+## 2026-09-28 — Callback budget frequency and observation cost
+
+The recent optimization series has reliable repeat means but noisy maxima.
+Two short runs cannot establish that a candidate systematically worsens the tail
+merely because one peak is higher. Earlier mean regressions remain measured;
+peak-only rejection rationale should be read as an unproven capacity benefit,
+not proof of causality. More representative and repeated/interleaved controls
+are needed for paths barely exercised by the combined-load screen.
+
+### Measurement change
+
+Profiling-only `CallbackBudgetWindow` records the existing inner DWT interval,
+with cumulative >=70/80/90% counts, strict >100% counts, a longest consecutive
+run spanning window boundaries, sum/min/max and a monotonic window ID. The
+callback publishes complete 5,000-call values through the existing mailbox;
+foreground owns formatting. It does not add a timer read, callback logging,
+allocation or I/O. Missing/latest-only publications are visible as ID gaps.
+The parser reports observed counts without extrapolation and supports short
+`--summary-only` diagnostics; it preserves the outer maximum/duration gate.
+
+The inner interval ends before these counters and telemetry. The outer
+`audio_callback` measurement includes the new accounting/publication cost.
+Neither includes event-to-entry delay or libDaisy's final float-to-SAI output
+conversion. Counts are not DMA underrun detection. Counter and outer report
+windows are independently aligned; completed windows can straddle setup and
+workload boundaries. See [measurement semantics](performance_monitoring.md#callback-frequency-and-consecutive-overruns).
+
+All three builds pass. Linked code inlines ordinary counting and 48-byte
+mailbox publication into the ITCM callback. Rollover clears part of the 48-byte report with one 36-byte QSPI
+`memset` every 5,000 calls (the other fields use inline stores), outside the
+inner interval and inside the outer one;
+there is no new per-block library call. This is bounded diagnostic overhead,
+not a performance optimization. No library is relocated or startup order changed.
+The counter/mailbox occupy AXI; static DTCM remains unchanged.
+
+| Build | ITCM | Static DTCM | AXI | QSPI load |
+|---|---:|---:|---:|---:|
+| Normal | 59,472 | 62,200 | 515,040 | 389,256 |
+| Detail OFF | 59,872 | 62,200 | 516,328 | 393,552 |
+| Detail ON | 59,688 | 62,200 | 520,520 | 396,888 |
+
+SHA256 identities:
+
+- Normal: `ba08c14538072bbda8ec0ef04e8943f910e527f2ae98463b066e7dc85e6e2d2f`,
+  byte-identical to the accepted normal image.
+- New detail OFF: `a6d14ea4100dbd35fd1b8c93f33095604b718bb93dc8484a09278b4e63d71d4f`.
+- New detail ON: `0542f7cc9bfc9cadd7757095a8d31fdcbaeec04b2283943e5503389d6403959e`.
+- Old detail-OFF control: `6aeb791f294aa1a456ae03d3a0109e41d8d3afc4f3c241d136eafdbe55a2246f`.
+- Frontend unchanged: `23b209e5bb09183379a3be9414e18b5ea20edff38f5e830f831cf059806fed29`.
+
+### Board comparison
+
+Two 90-second counter-enabled screens precede two fresh old-profile controls.
+The workload remains resident eight-Mono, one layer per Track, ladder,
+20 ms crossfade/512-frame loop, MIDI expression/bursts/held keys, extended
+modulation with LFO pitch follow, live lock recording, arpeggiator, internal
+recording and Pattern-file activity. It does not exercise full 32-zone/layer
+pressure or active USB sample import. The detail-ON image is build-verified only.
+
+| Image / screen | Duration | Outer windows / calls | Mean cycles | Peak cycles | Deadline |
+|---|---:|---:|---:|---:|---:|
+| Counters 174032 | 90.098 s | 18 / 90,019 | 278,983.26 | 476,009 | 99.1685% |
+| Counters 174257 | 90.260 s | 18 / 90,026 | 279,001.08 | 444,167 | 92.5348% |
+| Reference 174750 | 90.297 s | 18 / 90,029 | 276,853.63 | 459,695 | 95.7698% |
+| Reference 175014 | 90.010 s | 18 / 90,020 | 276,832.38 | 434,915 | 90.6073% |
+
+The new profiling image raises outer means **0.769% / 0.783%** (4.437 / 4.518 µs).
+This measures the whole diagnostic image change, including aggregation,
+publication, foreground reporting and changed code/data layout; it is not an
+isolated instruction cost. Retain the counters for better diagnostic evidence,
+with the observation cost explicit. Compare future optimization images with
+identical instrumentation; the normal image remains byte-identical. The pair
+of short maxima does not establish a tail distribution or physical continuity.
+
+| Counter screen | Observed inner calls | >=70% | >=80% | >=90% | >100% | Longest run | Missing windows |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 174032 | 90,000 | 813 | 304 | 1 | 0 | 0 | 0 |
+| 174257 | 90,000 | 818 | 314 | 2 | 0 | 0 | 0 |
+
+Both screens contain 18 complete inner windows. Absence of inner overruns here
+neither refutes earlier breaches nor establishes output deadlines; the first
+outer peak is already 99.17% before final output conversion. The old controls
+have no frequency counters: unavailable is not zero. Positive/cross-window
+overdue sequences and skipped-window handling are host-tested, not deliberately
+induced on these board runs.
+
+All **983 Daisy tests** and **eight host parser tests** pass. The focused C++
+run covers 21 budget/peak/CPU/mailbox tests. All four board screens complete
+135 MIDI bursts, one Pattern file cycle and 960,000 internally captured frames
+without capture errors. Sampled stream underruns/console drops and final
+USB-drop/ISR-log counters are zero. These are short functional/measurement
+screens; independent output capture/listening and full capacity/soak gates
+remain open in HV-019, with active USB import in HV-042.
+
+Evidence: `logs/stereo-0-ladder-20260928-{174032,174257,174750,175014}.{log,json}`,
+`callback-budget{,-reference}-state.json`, all three `callback-budget-*` images,
+build logs/symbols/disassemblies, full/focused tests and parser test logs.
+Controls use the archived accepted image identified above; capture labels name
+the experiment checkout, while image SHA256 identifies the firmware actually
+flashed. The accepted normal image is restored after the experiment.
+
+### What the optimization series supports
+
+These are independent matched trials, not additive percentages or a common
+end-to-end baseline. The workload evolved, including LFO pitch-follow coverage.
+
+| Retained change | Measured mean reduction / observation |
+|---|---|
+| Concrete live-note Drain in ITCM | About 4% |
+| Base-2 modulation exponent/cache changes | About 3.2% |
+| Global LFO code in ITCM | About 2.23% |
+| Reusable event/selection storage | About 1.18% |
+| Gated prepared-map scans / global-LFO invariant cache | About 0.7% each |
+| Direct output accumulation | About 0.64%; removes 384-byte scratch and extra passes |
+| `exp2f` data / sine table in ITCM | About 0.7% / 0.27% |
+| Vendor SAI dispatch placement | Dispatch median 10,666.5→4,256 cycles; not a 60% total-callback gain |
+
+Removing repeated work and expensive instruction/data fetches has produced the
+clearest wins. A smaller representation or fewer arithmetic operations alone
+has not predicted speed. Custom exp2/sine polynomials passed accuracy checks
+but raised means; code placement sometimes lost while table placement won.
+The compiler had already removed the duplicated ladder update and used hardware
+square roots, reducing the value of those proposed changes.
+
+Prepared-layout trials saved roughly 0.8 MB across four SDRAM maps but raised
+means about 0.96–1.56% on eight active one-zone Tracks. Foreground fade-frame
+preparation removed three software division sites but grew records and raised
+means about 1.5%. Gate-frame caching raised means about 0.72%. These results
+justify rejecting those implementations on the measured workload; they do not
+isolate the contribution of copy calls, initialization, cache traffic and code
+layout. Target-only LTO raised means about 6.4% while moving hot code back to
+QSPI, a concrete placement failure that needs a contract before another trial.
+
+The next experiments should isolate trigger composition/ownership costs and
+exercise full zone/layer pressure before adding more prepared DSP fields.
+An SDRAM-versus-SRAM source comparison needs the complete real fixture and
+explicit memory budgeting. Remaining pre-entry IRQ latency needs separate
+attribution. Keep physical output capture/listening and complete capacity/soak
+acceptance open in HV-019, with active import concurrency in HV-042.

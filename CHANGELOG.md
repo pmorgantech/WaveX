@@ -13,6 +13,11 @@ versioning and release process.
 
 ### Added
 
+- Profiling-only callback threshold counts, over-budget frequency and consecutive
+  runs, published through a snapshot mailbox with explicit window IDs. The host
+  report supports short diagnostic summaries and reports missing windows; the
+  outer capacity gate and normal firmware remain unchanged.
+
 - Recorded and rejected typed compact trigger composition: all 976 Daisy
   tests and three builds pass; four maps save 814,080 SDRAM bytes without
   a full-trigger template copy, but fresh controls show 0.96–0.97% higher

@@ -15,8 +15,9 @@ this file for both.
 ## Part 1 - Daisy audio callback
 
 Two facilities consume the existing DWT counter: callback CPU telemetry and
-optional per-section profiling. Reuse them rather than introducing another
-hardware timer or an unconsumed instrumentation scaffold.
+optional profiling. Profiling includes per-section timing and threshold counts
+from the existing callback interval. Reuse these facilities rather than adding
+another hardware timer or an unconsumed instrumentation scaffold.
 
 ### Overall callback CPU load: existing DWT duration
 
@@ -75,6 +76,45 @@ capture plus a known deterministic signal for output continuity, with timing
 records from the same image/workload. The open procedure is tracked in
 [HV-019](hardware-validation.md#hv-019--note-group-allocation-policy).
 No reported click or zero stream underruns is not a deadline or soak pass.
+
+### Callback frequency and consecutive overruns
+
+Profiling images publish `callback_budget:` records for complete **5,000-call**
+windows of the existing inner DWT interval. `ge70`, `ge80` and `ge90` are
+cumulative counts at or above those budget percentages; `over` counts strictly
+above 100%. `longest` is the longest over-budget run ending in that window,
+including any consecutive prefix from the previous window. Equality with the
+budget ends an over-budget run. `budget` comes from the actual core clock,
+block size and sample rate; `inner=1` identifies the measurement boundary.
+
+The callback owns the accumulator and publishes a completed value through the
+existing snapshot mailbox. The foreground formats it. Window IDs expose skipped
+publications when the foreground falls behind; sum only observed windows and
+report gaps rather than estimating the missing counts. Counter windows are
+callback-counted, while outer profiler windows are foreground-timed; neither is
+automatically aligned to the start of a benchmark. Preserve this distinction
+when comparing captures near workload transitions.
+
+Use the host parser for a short diagnostic capture:
+
+```bash
+python3 scripts/callback_performance.py logs/example.log \
+  --scenario "resident combined load" --voices 8 --features-remaining yes \
+  --summary-only
+```
+
+This prints observed counts, gaps and the outer mean/maximum without evaluating
+or recording the capacity gate. Older images report counts as unavailable.
+The regular gate still uses the outer callback maximum and minimum duration.
+`--summary-only` cannot be combined with `--record`.
+
+These counts exclude the aggregation itself, telemetry, dispatch and libDaisy's
+final output conversion. The outer profiler includes the new aggregation cost;
+compare its cost before/after changing instrumentation, and keep the same
+instrumentation in both optimization images. Counts are not a hardware DMA
+miss detector or an output-continuity result. They compile out of normal images.
+Use repeated or interleaved matched trials to investigate tails: a single worse
+maximum in two short screens does not establish a systematic tail regression.
 
 ### Per-section cycle cost: `WaveX::Profiling::Profiler`
 
