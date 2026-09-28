@@ -4011,3 +4011,75 @@ Reference evidence: `logs/stereo-0-ladder-20260928-{084355,084620}.{log,json}`
 and `logs/pre-cpu-reference-state.json`. Its means differ by less than one cycle;
 both are within 0.08% of the earlier accepted recorder measurements. Its lower
 short-run peaks do not erase the earlier **100.7467%** reference breach.
+
+## 2026-09-28 — original powf logarithm table in ITCM
+
+Trial base: `207f1b5`, including retained single-counter CPU telemetry. Select
+only `libm_a-sf_pow_log2_data.o(.rodata)` ahead of the generic QSPI section.
+`powf` code remains in QSPI; existing shared exponential and CMSIS sine tables
+remain in ITCM. No approximation, table generation or lock-mapping change.
+
+The pinned toolchain member contains one 296-byte, eight-byte-aligned table.
+All three linked images put `__powf_log2_data` in ITCM at aligned addresses
+`0xde18` / `0xde98` / `0xdee0`, with every byte matching the original archive
+section (SHA256 `7ec533a8fb322fe9e82ad2eb0bba7d53003e78359d51b55c94bcc2f66facc2fd`).
+The 840-byte `powf` implementation remains at QSPI addresses.
+
+Startup audit, repeated against all three linked images: 22 init-array entries
+plus early-main/reset helper roots reach 183 functions; no `powf`, `tanf`,
+`expf` or `exp2f` use occurs before `InitItcm`. The preinit array is empty and
+`_init` does no work. The only indirect external branch in that transitive set,
+`register_tm_clones`, has equal begin/end addresses and a zero weak target, so
+is not taken. Other computed transfers are returns or local GPIO/SAI/DMA/RCC
+switch dispatch. Keep `cosf` and libc memory routines in QSPI: constructors use
+the former, and reset/ITCM initialization use the latter.
+
+Seed initialization configures SAI buffers but does not start audio. USB/link,
+SD, DSP initialization and `StartAudio` follow the existing ITCM copy in main.
+No startup IRQ handler uses the powf table. This preserves first-use ordering;
+no vendor/submodule code is edited.
+
+| Build | ITCM | Static DTCM | AXI | QSPI load |
+|---|---:|---:|---:|---:|
+| Normal | 57,152 | 62,200 | 515,040 | 389,312 |
+| Detail OFF | 57,280 | 62,200 | 516,104 | 392,272 |
+| Detail ON | 57,352 | 62,200 | 520,520 | 395,568 |
+
+ITCM grows exactly 296 bytes; static RAM is unchanged. QSPI total load grows
+24 bytes from alignment/layout, despite moving the table's execution address.
+All builds remain within the 64 KiB ITCM limit.
+
+Candidate SHA256 (`powf-log-table`; frontend unchanged):
+
+- Detail OFF: `12372bd1fb2bcf65d9533d9bbc563e19ea7b8b619535bb7b652b49671f12ecf8`.
+- Normal: `584bc686634dec6a8cdddb32f9a254c7d1e47faf68426d798511f5605ff4bf4c`.
+- Detail ON: `a4798b80bd955408bb2fc7f98eabcb48a9bf6fc43c80d5415a38396802853924`.
+
+The matched combined ladder detail-OFF comparison uses the accepted CPU-meter
+image `0e110c8f8f5ab88289b14f9501b323798741bf48a00e078c0933a92f4b2cc9f6`.
+Internal capture stops at its 20-second limit within each roughly 90-second
+workload. Active USB import is excluded. Compare outer `audio_callback` zones.
+
+| Image / run | Duration | Windows / blocks | Mean cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| CPU reference first | 90.413 s | 18 / 90,027 | 284,625.57 | 460,731 | 959.856 | 95.9856% |
+| CPU reference repeat | 90.342 s | 18 / 90,026 | 284,692.41 | 472,232 | 983.817 | 98.3817% |
+| Table first | 90.295 s | 18 / 90,021 | 285,639.07 | 457,735 | 953.615 | 95.3615% |
+| Table repeat | 90.348 s | 18 / 90,030 | 285,673.23 | 477,112 | 993.983 | 99.3983% |
+
+**Reject table-only placement.** Means regress 0.356% / 0.345%
+(2.11 / 2.04 µs), with no repeatable peak improvement. Byte identity and
+startup safety establish that the experiment is valid; they do not establish
+that a faster memory location improves the complete callback. Instruction/data
+layout and cache interactions are not isolated by this whole-image comparison.
+Restore the original table location; measure code placement independently.
+
+Both candidate screens pass functional checks with 135 MIDI bursts, one Pattern
+file cycle, 960,000 captured frames and zero capture errors. Sampled stream
+underruns/console drops and final USB-drop/ISR-log counters are zero. Evidence:
+`logs/stereo-0-ladder-20260928-{090505,090730}.{log,json}`,
+`logs/powf-log-table-state.json`, three builds/images/symbols/disassemblies,
+startup audits, byte-comparison results and `logs/powf-log-table-candidate.patch`.
+Reference captures are `logs/stereo-0-ladder-20260928-{085025,085251}.{log,json}`.
+Earlier deadline breaches and capacity/soak, runtime-memory, physical/listening
+and active USB import gates remain open.

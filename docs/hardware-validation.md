@@ -2303,6 +2303,15 @@ Retain the single-counter accounting with existing 1 Hz smoothing/min/max.
 Earlier deadline breaches and capacity/soak, runtime-memory, physical/listening
 and active-import gates remain open; use outer profiling for cost comparisons.
 
+**2026-09-28 powf logarithm-table trial — rejected, gate still partial:**
+All three builds preserve the original 296-byte coefficients in aligned ITCM
+and pass first-use ordering audits. Matched means regress **0.356% / 0.345%**;
+peaks are **95.3615% / 99.3983%**. Both screens pass functional checks with zero
+capture/stream/console errors and final USB-drop/ISR-log counters. See
+[identities, placement and evidence](callback-performance-log.md#2026-09-28--original-powf-logarithm-table-in-itcm).
+The table returns to QSPI. Earlier deadline breaches and capacity/soak,
+runtime-memory, physical/listening and active-import gates remain open.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).
