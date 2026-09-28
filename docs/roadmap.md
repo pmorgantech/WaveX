@@ -307,7 +307,7 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   Record and Play on device (HV-018e). Remeasure Locks mode against the historical
   243.52 ms baseline; the host invalidation regression does not establish device
   latency. Retain encoder/touch bursts, loaded rendering and physical acceptance.
-- **Compiler/placement experiments:** measure remaining filter-helper
+- **Compiler/placement experiments:** measure remaining voice/global-LFO and filter-helper
   code/table placement separately. Prefer named WaveX
   functions to mangled-name linker rules. Check cold `TriggerGroup`/`ApplyTransport` callers before
   reclaiming their ITCM space. Keep startup-used `memcpy`/`memset` out of
@@ -354,8 +354,8 @@ host tests or a short callback screen as the full Phase 2.5 gate.
      event offsets. Absolute gate-frame caching must respond to tempo changes.
      Retain per-slice source advancement and destination evaluation when
      changing modulation preparation.
-  3. Measure inline idle paths for disabled LFO work. Move telemetry roots and
-     recording normalization to foreground snapshots with explicit field meaning
+  3. Measure inline idle paths for disabled LFO work. Move recording
+     normalization to foreground snapshots with explicit field meaning
      and overflow bounds. Preserve the 64 KiB static DTCM cap reserved
      against stack growth when evaluating remaining state layout.
   4. Split prepared Track DSP settings from compact per-zone sample records;

@@ -2331,6 +2331,16 @@ remains near the deadline; no dependable tail or full capacity gain is proved.
 Earlier breaches and capacity/soak, runtime-memory, physical/listening and
 active-import gates remain open.
 
+**2026-09-28 foreground RMS roots — rejected, gate still partial:**
+Three builds pass with unchanged static RAM and 112–136 fewer ITCM bytes.
+Matched callback means regress **0.572% / 0.583%**; peaks are
+**96.5767% / 92.8250%**. The original normal path already uses hardware roots,
+with QSPI calls only as error fallbacks. Both screens pass functional checks
+with zero capture/stream/console errors and final USB-drop/ISR-log counters.
+See [image identities, linked-code evidence and measurements](callback-performance-log.md#2026-09-28--output-rms-roots-in-the-foreground).
+Restore callback RMS calculation. Earlier breaches and capacity/soak,
+runtime-memory, physical/listening and active-import gates remain open.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).

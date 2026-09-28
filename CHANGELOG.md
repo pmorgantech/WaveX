@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Recorded and rejected moving output RMS roots into foreground telemetry:
+  means regress 0.57–0.58% despite smaller ITCM. Linked code confirms the original
+  normal path already uses hardware roots; callback RMS and open gates remain.
+
 - Recorded and rejected code-only `powf` relocation: startup audits and three
   builds pass, but callback means regress 0.25–0.28% without a repeatable peak
   improvement. The implementation stays in QSPI; capacity gates remain open.

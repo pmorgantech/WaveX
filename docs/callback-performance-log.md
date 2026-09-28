@@ -4206,3 +4206,74 @@ startup audits, plus `logs/tanf-kernel-candidate.patch`. Reference captures:
 `logs/stereo-0-ladder-20260928-{085025,085251}.{log,json}`.
 Earlier deadline breaches and full capacity/soak, runtime-memory,
 physical/listening and active USB import gates remain open.
+
+## 2026-09-28 — output RMS roots in the foreground
+
+Trial base: `23956bc`, retained tanf wrapper/kernel placement. The callback
+publishes post-master mean squares and peaks through its existing telemetry
+mailbox; foreground GetMeters applies the same sqrtf operations and returns the
+unchanged public BlockMeters representation. Internal BlockPowerMeters names
+its mean-square fields explicitly. A static assertion preserves the 16-byte
+meter payload; mailbox and callback state sizes are unchanged. Existing main-loop
+console, diagnostic and wire-telemetry callers are the only GetMeters consumers.
+No mutable callback data is read directly by foreground code.
+
+Post-master sample traversal, float sums/division, peaks, audio output and
+recording behavior are unchanged. Moving roots does not move normalization,
+change floating-point expressions or introduce allocation. Initial zero powers
+still produce zero RMS. The private snapshot does not change a wire structure.
+
+**Linked-code correction to the original hypothesis:** accepted normal Callback
+already uses two hardware vsqrt instructions for ordinary nonnegative inputs;
+its two QSPI sqrtf calls are negative-input fallbacks, not unconditional work.
+A third static vsqrt instruction handles the zero-size branch. The candidate
+has no callback vsqrt or sqrtf call; GetMeters now has the two hardware roots
+and fallback calls. This is a small arithmetic/domain-placement experiment,
+not elimination of two routine QSPI calls per block.
+
+| Build | ITCM | Static DTCM | AXI | QSPI load |
+|---|---:|---:|---:|---:|
+| Normal | 57,272 | 62,200 | 515,040 | 389,232 |
+| Detail OFF | 57,408 | 62,200 | 516,104 | 392,192 |
+| Detail ON | 57,464 | 62,200 | 520,520 | 395,488 |
+
+All three builds pass. ITCM falls 128 / 112 / 136 bytes; static RAM is unchanged.
+Normal meter state remains 16 bytes, telemetry consumer 36 and mailbox 120.
+The disassembly comparison is archived in `logs/meter-roots-call-audit.json`
+and the callback/GetMeters excerpts for both reference and candidate.
+
+Candidate SHA256 (`meter-roots`; frontend unchanged):
+
+- Detail OFF: `57ff214cec6833246a7fdc9efb9016db89b29d806d9f6f2222af247d202bd1c1`.
+- Normal: `f765d7c7ab47badd7e93b3aac9318f572f13e252c3e381cfc17a999d3d6054a2`.
+- Detail ON: `89047f083438b8ee71d75563bc30ccdb8a2bec3662040011eab326b8f64d8c12`.
+
+Use the same combined ladder detail-OFF workload, including internal capture
+up to its 20-second limit. Active USB import is excluded. Reference tanf image:
+`472975516352f1b6fda5897fc4c62433da1c6bb4078fbc6ab850d87aa89cebe8`.
+
+| Image / run | Duration | Windows / blocks | Mean cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Tanf reference first | 90.564 s | 18 / 90,021 | 284,199.76 | 440,243 | 917.173 | 91.7173% |
+| Tanf reference repeat | 90.352 s | 18 / 90,022 | 284,164.83 | 467,276 | 973.492 | 97.3492% |
+| Foreground roots first | 90.412 s | 18 / 90,032 | 285,826.63 | 463,568 | 965.767 | 96.5767% |
+| Foreground roots repeat | 90.198 s | 18 / 90,023 | 285,822.55 | 445,560 | 928.250 | 92.8250% |
+
+**Reject this relocation; restore callback RMS calculation.** Means regress
+0.572% / 0.583% (3.39 / 3.45 µs), while peaks move in opposite directions.
+The candidate means differ by only four cycles. Its smaller ITCM footprint
+does not justify the repeatable whole-callback regression. The original
+hardware roots are already inexpensive; these screens do not isolate the
+remaining code-layout/cache or foreground-work contributions to the regression.
+
+Both candidate screens pass with 135 MIDI bursts, one Pattern file cycle,
+960,000 captured frames and zero capture errors. Sampled stream underruns/
+console drops and final USB-drop/ISR-log counters are zero. Evidence:
+`logs/stereo-0-ladder-20260928-{093216,093441}.{log,json}`,
+`logs/meter-roots-state.json`, three builds/images/symbols, linked disassembly
+and `logs/meter-roots-candidate.patch`. Reference captures are
+`logs/stereo-0-ladder-20260928-{092207,092432}.{log,json}`.
+Source and API comments are restored together. No new numerical algorithm was
+introduced; three builds and the two-board workload validate the candidate,
+not physical/listening or full capacity acceptance. Earlier deadline breaches
+and capacity/soak, runtime-memory and active-import gates remain open.
