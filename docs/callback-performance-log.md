@@ -5609,3 +5609,80 @@ tests, all three builds/images/symbols/disassemblies,
 `prepared-fades-candidate.patch`. Source and experimental tests are restored.
 Earlier breaches, full-load/soak, physical/listening, external MIDI timing and
 active-import gates remain open.
+
+## 2026-09-28 — compact prepared zone records
+
+Trial base: `cc0b976`; accepted global-LFO production code. Foreground-owned
+immutable maps retain one complete shared Instrument/default trigger template
+per Track. Each oscillator stores 112-byte source/zone records instead of
+312-byte triggers. Materialize copies the Track template, overwrites every
+zone-owned source/filter/amp/pan/choke field, then applies original note,
+velocity and paired-oscillator logic. Source references remain borrowed from
+the acquired map; no new runtime cache, PCM copy or storage-format change occurs.
+CopyLiveFrom publishes the common template only with its Track revision and
+copies only live oscillator records. Raw fade milliseconds remain unchanged.
+
+292 focused Daisy tests pass: thirteen prepared-map, 41 Instrument, eighteen
+live-Instrument, nineteen live-note runtime, 82 loader, 106 voice-manager and
+thirteen voice-group. The added equivalence test first passes against the
+original layout, then the candidate: all primary/secondary source and trigger
+fields match ResolveNoteOn across Keyboard/Drum, primary-only/secondary-only/
+paired sources, note/velocity layering, zone filter/amp overrides, repeated
+shared edits and dirty output records. Existing revocation, sparse-publication,
+voice-offset and direct-accumulation tests pass.
+
+The ARM ABI probe finds PreparedOscillator 10,264→3,860 bytes; PreparedTrack
+20,552→8,056; map 328,832→128,896. Four maps save **799,744 SDRAM bytes**.
+VoiceSampleParams remains 76 bytes; VoiceTriggerParams 312; static DTCM/AXI
+remain unchanged. ApplyTo is inlined into ITCM Materialize, which still calls
+QSPI memcpy for the 312-byte common template and a new 73-byte primary source
+copy (the base's non-padding bytes), plus explicit override loads/stores. A
+paired secondary source still needs its original copy. Reduced map size does
+not establish reduced per-trigger traffic or callback time. No library code
+moves and no boot ordering changes.
+
+| Build | ITCM | Static DTCM | AXI | QSPI load |
+|---|---:|---:|---:|---:|
+| Normal | 59,656 | 62,200 | 515,040 | 389,896 |
+| Detail OFF | 59,784 | 62,200 | 516,104 | 392,856 |
+| Detail ON | 59,496 | 62,200 | 520,520 | 396,032 |
+
+Candidate SHA256 (`compact-zones`; frontend unchanged):
+
+- Normal: `24b5a0bd405e1c0959e2e51aed251cd40fa797c4e8967851e7929f1795b5710c`.
+- Detail OFF: `d3ea090dbbbacd49c5f0e1b2e4b121a8e44f4d451e05f38202fdf4c4f024fa7f`.
+- Detail ON: `c219057b63380b456b0a68330ddb4a215c99bf7c1a035d0a211304eb3c27788b`.
+
+Compare the unchanged resident eight-Mono, ladder, 20 ms crossfade/512-frame
+loop, MIDI-expression/burst/held-key, extended-modulation with LFO pitch follow,
+lock-recording, arp, internal-recording and Pattern-file workload with the
+fresh accepted `132449`/`132714` controls in the preceding fade trial. Each
+screen is 90 seconds with detailed profiling OFF. Accepted image SHA256 is
+`6aeb791f294aa1a456ae03d3a0109e41d8d3afc4f3c241d136eafdbe55a2246f`.
+
+| Image / screen | Duration | Windows / calls | Mean cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Reference 132449 | 90.241 s | 18 / 90,025 | 276,803.40 | 467,736 | 974.450 | 97.4450% |
+| Reference 132714 | 90.473 s | 18 / 90,023 | 276,747.73 | 451,259 | 940.123 | 94.0123% |
+| Candidate 133914 | 90.265 s | 18 / 90,020 | 281,101.52 | 443,075 | 923.073 | 92.3073% |
+| Candidate 134139 | 90.247 s | 18 / 90,167 | 281,063.51 | 447,272 | 931.817 | 93.1817% |
+
+**Rejected:** callback means rise **1.553% / 1.559%** (8.954 / 8.991 µs).
+Lower short-screen peaks do not establish a dependable tail benefit. The
+extra materialization copy is a concrete remaining cost, but its share versus
+map/sample placement, instruction layout and cache effects is not independently
+attributed. Restore the original map and trigger-copy path. A future compact
+layout should compose source and shared DSP records without first copying a
+full default trigger and overwriting its source portion; repeat matched timing
+before building foreground-derived DSP caches on that layout.
+
+Both candidate screens complete 135 MIDI bursts, one Pattern file cycle and
+960,000 captured frames with no capture error. Sampled underruns/console drops
+and final USB-drop/ISR-log counters are zero. Evidence:
+`logs/stereo-0-ladder-20260928-{133914,134139}.{log,json}`,
+`logs/compact-zones-state.json`, baseline equivalence preflight, 292 focused
+tests, all three builds/images/symbols/disassemblies, ARM sizeof probe and
+`compact-zones-candidate.patch`. Source and experimental tests are restored.
+Direct RenderAdd output accumulation remains active. These are short resident
+screens, not active USB sample-import, listening, external MIDI timing or
+full-load/soak acceptance; earlier callback breaches remain open.

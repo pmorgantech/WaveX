@@ -13,6 +13,11 @@ versioning and release process.
 
 ### Added
 
+- Recorded and rejected the shared-template compact zone layout: 292 focused
+  tests and three builds pass; four maps save 799,744 SDRAM bytes, but paired
+  callback means rise 1.55–1.56%. Original prepared records and the retained
+  direct output accumulation remain active.
+
 - Recorded and rejected foreground fade-frame preparation in the current
   record layout: 307 Daisy and six shared tests pass, but triggers grow
   312→328 bytes and four maps grow 64 KiB. Fresh controls show a 1.49–1.54%

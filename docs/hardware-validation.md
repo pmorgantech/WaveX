@@ -2532,6 +2532,17 @@ crossfades and zero fade-in/out; any revisit after record compaction needs both
 ordinary and fade-enabled comparisons. Earlier breaches and all full-load,
 physical/listening, external-MIDI and active-import acceptance remain open.
 
+**2026-09-28 compact prepared zones — rejected, gate still partial:**
+[Ownership, equivalence, ARM layouts and matched timing](callback-performance-log.md#2026-09-28--compact-prepared-zone-records)
+record 292 focused tests and three builds. Four maps save 799,744 SDRAM bytes,
+but means rise **1.553% / 1.559%**. Observed peaks **92.3073% / 93.1817%**
+do not establish reliable tail savings. Both screens complete bursts, file
+cycling and capture with zero sampled/final counters. Restore original records;
+direct output accumulation remains active. Any record-split revisit must avoid
+the extra full-template/source copy and repeat timing before adding derived DSP
+state. Earlier breaches and all full-load, physical/listening, external-MIDI
+and active-import acceptance remain open.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).
