@@ -129,4 +129,99 @@ TEST(RecorderCapture, ProducerAndConsumerPreservePublicationOrder) {
     for (int16_t i = 0; i < 2048; ++i)
         EXPECT_EQ(take[static_cast<size_t>(i)], i);
 }
+TEST(RecorderCapture, BlockAndFrameInputPreservePrerollOnsetWrapLimitAndOverflow) {
+    // Identical consumer schedules make input partitioning the only variable.
+    // Small rings/history force wrapping, prefix overwrites and early stops.
+    for (uint8_t channels: {1, 2}) {
+        for (uint32_t preroll: {0u, 1u, 3u, 7u}) {
+            for (uint32_t ring_frames: {1u, 5u, 17u}) {
+                for (uint16_t threshold: {0, 30000}) {
+                    for (uint32_t onset: {0u, 1u, 7u, 19u, 31u}) {
+                        for (uint32_t maximum: {8u, 40u}) {
+                            SCOPED_TRACE(testing::Message()
+                                         << unsigned(channels) << '/' << preroll << '/'
+                                         << ring_frames << '/' << threshold << '/' << onset << '/'
+                                         << maximum);
+                            Capture block, frame;
+                            std::array<int16_t, 18> bh, fh;
+                            std::array<int16_t, 36> br, fr;
+                            std::array<int16_t, 82> bt, ft;
+                            bh.fill(12345);
+                            fh = bh;
+                            br.fill(12345);
+                            fr = br;
+                            bt.fill(12345);
+                            ft = bt;
+                            const Capture::Config config{maximum, preroll, threshold, channels};
+                            ASSERT_TRUE(block.Configure(
+                                config,
+                                {bh.data() + 1, br.data() + 1, bt.data() + 1, ring_frames, 40, 8}));
+                            ASSERT_TRUE(frame.Configure(
+                                config,
+                                {fh.data() + 1, fr.data() + 1, ft.data() + 1, ring_frames, 40, 8}));
+                            block.Arm();
+                            frame.Arm();
+                            std::array<int16_t, 128> pcm{};
+                            for (uint32_t i = 0; i < 64; ++i) {
+                                for (uint8_t c = 0; c < channels; ++c)
+                                    pcm[i * channels + c] = int16_t(i * 2 + c + 1);
+                            }
+                            pcm[onset * channels + channels - 1] = -32768;
+                            uint32_t offset = 0;
+                            for (uint32_t count: {0u, 2u, 11u, 1u, 17u, 3u, 30u}) {
+                                if (!threshold && offset == 14) {
+                                    block.Start();
+                                    frame.Start();
+                                }
+                                block.Process(pcm.data() + offset * channels, count);
+                                for (uint32_t i = 0; i < count; ++i)
+                                    frame.Process(pcm.data() + (offset + i) * channels, 1);
+                                offset += count;
+                                EXPECT_EQ(block.State(), frame.State());
+                                EXPECT_EQ(block.Reason(), frame.Reason());
+                                EXPECT_EQ(block.Drain(3), frame.Drain(3));
+                                EXPECT_EQ(block.Frames(), frame.Frames());
+                                EXPECT_EQ(bt, ft);
+                            }
+                            block.Stop();
+                            frame.Stop();
+                            EXPECT_EQ(block.Drain(100), frame.Drain(100));
+                            EXPECT_TRUE(block.Complete());
+                            EXPECT_TRUE(frame.Complete());
+                            EXPECT_EQ(block.Reason(), frame.Reason());
+                            EXPECT_EQ(bt, ft);
+                            EXPECT_EQ(bh, fh);
+                            EXPECT_EQ(br, fr);
+                            EXPECT_EQ(bt.front(), 12345);
+                            EXPECT_EQ(bt.back(), 12345);
+                            EXPECT_EQ(bh.front(), 12345);
+                            EXPECT_EQ(bh.back(), 12345);
+                            EXPECT_EQ(br.front(), 12345);
+                            EXPECT_EQ(br.back(), 12345);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+TEST(RecorderCapture, BlockPublicationIsCompleteBeforeConcurrentDrain) {
+    Capture capture;
+    std::array<int16_t, 4096> ring{}, take{}, input{};
+    for (size_t i = 0; i < input.size(); ++i)
+        input[i] = static_cast<int16_t>(i);
+    ASSERT_TRUE(
+        capture.Configure({2048, 0, 0, 2}, {nullptr, ring.data(), take.data(), 2048, 2048, 0}));
+    capture.Arm();
+    capture.Start();
+    std::thread producer([&] {
+        for (uint32_t i = 0; i < 2048; i += 32)
+            capture.Process(input.data() + i * 2, 32);
+    });
+    while (!capture.Complete())
+        capture.Drain(7);
+    producer.join();
+    ASSERT_EQ(capture.Frames(), 2048u);
+    EXPECT_EQ(take, input);
+}
 }  // namespace

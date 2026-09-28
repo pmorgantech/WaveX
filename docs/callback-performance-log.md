@@ -3496,3 +3496,65 @@ Evidence: `logs/stereo-0-ladder-20260928-{071328,071553}.{log,json}`,
 `logs/mixer-ramp-table-state.json`, all three images/build logs/symbol tables,
 and the 28 shared mixer tests. Capacity/soak/runtime memory, physical mute/Scene
 listening and HV-042 active import remain open.
+
+## 2026-09-28 — Contiguous recorder copies
+
+Capture remains a single callback producer and foreground consumer over
+caller-owned interleaved q15 buffers. No DMA touches these buffers. The candidate
+scans for the first threshold crossing, writes the preceding preroll in at most
+two contiguous runs, and captures the crossing frame exactly once. Preroll writes
+that would be overwritten within the same block are skipped; the history is not
+published until Start freezes it. Capturing copies runs bounded by the available
+input, acquired ring capacity, wrap boundary and remaining recording length.
+Each release store publishes a fully copied prefix. Limit stops take precedence
+at the configured length; overflow preserves the existing contiguous prefix.
+No heap, new persistent storage or wire-format change is introduced.
+
+Ten recorder tests pass, including 480 block-versus-single-frame partition
+configurations spanning mono/stereo, threshold/manual start, preroll overwrite,
+ring wrapping, limit/overflow, output identity and canaries. A concurrent stereo
+producer publishes 32-frame runs while the consumer drains seven frames at a
+time; the existing single-frame publication test remains. All three firmware
+builds fit; the sequencer batch remains within its concrete ITCM driver.
+
+The combined workload exercises internal-mix capture. Any timing conclusion here
+applies to that whole-image workload; armed-preroll-specific timing and physical
+onset/listening/long-recording acceptance remain separate.
+
+The measured source is `5a9f698` plus recorder batching (built while the mixer
+commit was pending; JSON records `93f7d4a+recorder-batch-mixer`). The disabled-CV
+guard is excluded. Normal/detail-OFF/detail-ON ITCM remains 56,880 / 57,000 /
+57,016 bytes; AXI remains 515,040 / 516,104 / 520,520; static DTCM remains
+62,208. Normal QSPI load grows 224 bytes to 389,344.
+
+Image SHA256 identities (frontend unchanged):
+
+- Detail OFF: `5e67c1c36b95eef91f8233ee7763aca0437843fd5ef0ad4bb840f21590092f54`.
+- Detail ON: `c1f0ba2417713569be84cbf212d1917cf16740106a3e321dd6a01c4ca452900c`.
+- Normal: `424e2386aa906fa79ae4620725fa7f7aa91daae91f8d6b16672dc2a7b4912a74`.
+
+Matched detail-OFF combined workload, active USB import excluded. Recording
+reaches its configured 20-second maximum early in each 90-second screen; the
+mean includes both capturing and stopped periods, not continuous 90-second
+capture. The first candidate screen sends 137 MIDI bursts; the other three send
+135. Each completes one Pattern file cycle.
+
+| Image / run | Duration | Windows / blocks | Mean callback cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Mixer reference, first | 90.347 s | 18 / 90,022 | 285,664.15 | 453,107 | 943.973 | 94.3973% |
+| Mixer reference, repeat | 90.161 s | 18 / 90,026 | 285,628.37 | 468,943 | 976.965 | 97.6965% |
+| Recorder runs, first | 90.798 s | 18 / 90,206 | 284,526.92 | 459,665 | 957.635 | 95.7635% |
+| Recorder runs, repeat | 90.126 s | 18 / 90,019 | 284,530.63 | 453,946 | 945.721 | 94.5721% |
+
+**Retain contiguous recorder copies.** Mean callback cost falls 0.398% / 0.384%
+(2.37 / 2.29 µs) across the paired complete screens. This does not establish
+isolated capture-kernel cost or armed-preroll timing. No extra RAM/ITCM budget
+is required, and the host partition/publication tests preserve PCM semantics.
+
+Both screens capture 960,000 frames with zero capture errors and nonzero peaks
+8,914 / 8,836; sampled stream underruns/console drops and final USB-drop/ISR-log
+counters are zero. Evidence: `logs/stereo-0-ladder-20260928-{072032,072256}.{log,json}`,
+`logs/recorder-batch-mixer-state.json`, the candidate patch, three builds/images/
+symbol tables, normal ELF disassembly and ten recorder tests. These checks do
+not verify physical input chronology, listening, save/reload or long recording;
+HV-030, capacity/soak/runtime memory and HV-042 active import remain open.

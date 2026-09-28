@@ -950,6 +950,11 @@ versioning and release process.
 
 ### Changed
 
+- Batch recorder ring and preroll copies into contiguous runs while preserving
+  onset, chronology, recording limits and overflow prefixes. Host PCM/publication
+  tests and paired board screens pass; mean callback cost falls 0.38–0.40% in
+  the combined workload. Physical recording and capacity gates remain open.
+
 - Cache the exact mixer mute-ramp step at sample-rate/block-size changes.
   Exact-value and settling tests preserve existing transitions; paired callback
   means improve 0.23–0.24%, with capacity and physical acceptance still open.

@@ -67,39 +67,51 @@ class Capture {
         Phase phase = State();
         if (!frames || (phase != Phase::Armed && phase != Phase::Capturing))
             return;
-        for (uint32_t i = 0; i < count; ++i) {
-            const auto* frame = frames + i * config_.channels;
-            if (phase == Phase::Armed) {
-                bool trigger = false;
-                if (config_.threshold) {
+        if (phase == Phase::Armed) {
+            uint32_t prefix = count;
+            if (config_.threshold) {
+                for (uint32_t i = 0; i < count; ++i) {
+                    const auto* frame = frames + i * config_.channels;
+                    bool trigger = false;
                     for (uint8_t c = 0; c < config_.channels; ++c) {
                         const int32_t value = frame[c];
                         const int32_t magnitude = value < 0 ? -value : value;
                         trigger = trigger || magnitude >= config_.threshold;
                     }
-                }
-                if (!trigger) {
-                    if (config_.preroll_frames) {
-                        Copy(buffers_.preroll, history_head_, frame, 1);
-                        history_head_ = (history_head_ + 1) % config_.preroll_frames;
-                        history_count_ = std::min(history_count_ + 1, config_.preroll_frames);
+                    if (trigger) {
+                        prefix = i;
+                        break;
                     }
-                    continue;
                 }
-                Start();
-                phase = Phase::Capturing;
             }
+            AppendHistory(frames, prefix);
+            if (prefix == count)
+                return;
+            Start();
+            frames += prefix * config_.channels;
+            count -= prefix;  // Capture the threshold-crossing frame exactly once.
+        }
+        while (count) {
             const uint32_t write = write_.load(std::memory_order_relaxed);
-            if (write - read_.load(std::memory_order_acquire) >= buffers_.ring_frames) {
+            const uint32_t used = write - read_.load(std::memory_order_acquire);
+            if (used >= buffers_.ring_frames) {
                 Finish(End::Overflow);  // Preserve the contiguous prefix, never drop oldest.
                 return;
             }
-            Copy(buffers_.ring, write % buffers_.ring_frames, frame, 1);
-            write_.store(write + 1, std::memory_order_release);
-            if (++produced_ == config_.max_frames) {
+            const uint32_t pos = write % buffers_.ring_frames;
+            const uint32_t n = std::min({count,
+                                         buffers_.ring_frames - used,
+                                         buffers_.ring_frames - pos,
+                                         config_.max_frames - produced_});
+            Copy(buffers_.ring, pos, frames, n);
+            write_.store(write + n, std::memory_order_release);
+            produced_ += n;
+            if (produced_ == config_.max_frames) {
                 Finish(End::Limit);
                 return;
             }
+            frames += n * config_.channels;
+            count -= n;
         }
     }
 
@@ -141,6 +153,23 @@ class Capture {
 
    private:
     static_assert(std::atomic<uint32_t>::is_always_lock_free);
+    void AppendHistory(const int16_t* frames, uint32_t count) {
+        const uint32_t capacity = config_.preroll_frames;
+        if (!capacity || !count)
+            return;
+        // Earlier frames overwritten within this block cannot be consumed:
+        // preroll becomes immutable and visible to Drain only at Start.
+        const uint32_t retained = std::min(count, capacity);
+        const uint32_t skipped = count - retained;
+        const uint32_t pos = (history_head_ + skipped % capacity) % capacity;
+        const uint32_t first = std::min(retained, capacity - pos);
+        frames += skipped * config_.channels;
+        Copy(buffers_.preroll, pos, frames, first);
+        if (retained > first)
+            Copy(buffers_.preroll, 0, frames + first * config_.channels, retained - first);
+        history_head_ = (history_head_ + count % capacity) % capacity;
+        history_count_ = std::min(history_count_ + retained, capacity);
+    }
     void Publish(Phase phase) {
         phase_.store(static_cast<uint32_t>(phase), std::memory_order_release);
     }

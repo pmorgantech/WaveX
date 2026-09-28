@@ -2239,6 +2239,15 @@ zero. See [identities, memory and evidence](callback-performance-log.md#2026-09-
 Retain the cache; mute/Scene listening remains under HV-006 and the existing
 019e comparison, and capacity/soak/active USB import remain open.
 
+**2026-09-28 recorder batching — still partial:** ten recorder tests include
+480 partition cases and concurrent block publication; all three builds fit
+without RAM/ITCM growth. Paired combined screens lower whole-run mean cost
+**0.38–0.40%**, with peaks **95.7635% / 94.5721%**. Each captures 960,000 internal
+mix frames with zero capture errors; sampled stream underruns/console drops and
+final USB-drop/ISR-log counters are zero. See [durations, hashes and evidence](callback-performance-log.md#2026-09-28--contiguous-recorder-copies).
+Retain batching. Recording content/listening remains HV-030; these screens do
+not pass capacity/soak, runtime memory or active USB import.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).
@@ -3377,9 +3386,15 @@ controls, listening and save/reboot acceptance remain open.
 Setup: matched normal images, writable card, a stereo codec-input test signal and
 resident sequenced material for internal resampling. Record tested image hashes.
 
-- [ ] For codec stereo, left, right and internal mix: arm manually and by threshold;
-  verify pre-roll chronology, selected-source RMS/peak/clip feedback, maximum
-  length and input monitoring without internal feedback.
+- [ ] **030b — Batched capture content:** on the matched normal images above,
+  feed a known stereo signal with distinct channels and a clear threshold onset;
+  repeat codec stereo, left, right and internal mix with manual/threshold arming
+  and short preroll that wraps before onset. Stop, audition and inspect the WAV.
+  Pass: chronological preroll, exactly one onset frame, no duplicated/dropped or
+  swapped-channel spans at ring wraps, correct maximum length and preserved
+  prefix after injected overflow. Check selected-source RMS/peak/clip feedback
+  and monitoring without internal feedback. Host partition/publication tests and
+  short internal-mix HIL pass; physical signal/content/listening remain unrun.
 - [ ] Stop, audition within 100 ms, save under a unique name, Done, assign to an
   Instrument/Track, sequence, reboot and reload. Verify stereo content and markers.
 - [ ] Inject full/failed media, allocation refusal, ring overflow, stale take IDs,
