@@ -2127,6 +2127,14 @@ drops and final zero USB drops/ISR logs. See
 [identities, lifetime proof and evidence](callback-performance-log.md#2026-09-28--direct-scheduler-event-output).
 Retain the staging removal; capacity, runtime stack and physical gates stay open.
 
+**2026-09-28 prepared-map publication gating — still partial:** all three
+builds and 39 focused tests pass, including same-address Mono refresh, null
+invalidation and reset. Two combined functional runs reduce mean callback cost
+**0.74–0.78%**, but peaks **100.9175% / 100.4365%** both breach 1 ms. Sampled
+stream underruns/console drops and final USB drops/ISR logs are zero. See
+[ownership proof, identities and evidence](callback-performance-log.md#2026-09-28--prepared-map-publication-gating).
+Retain the gating; full capacity/soak, runtime memory and physical gates stay open.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).

@@ -927,6 +927,12 @@ versioning and release process.
 
 ### Changed
 
+- Daisy refreshes Mono-policy and arp-configuration summaries on acquired
+  prepared-map publications instead of scanning all Tracks every callback.
+  Initial use, reset and invalidation remain explicit; per-block note/release
+  work is unchanged. Matched means fall about 0.74–0.78% (4.5–4.8 µs), while
+  both short-run peaks still breach 1 ms and leave capacity acceptance open.
+
 - Daisy scheduling writes directly into full-capacity caller buffers, removing
   a duplicate 3 KiB staging clear/copy and skipping zero/one-event sorts.
   Smaller buffers preserve sort-before-truncate behavior. Transition, bounds

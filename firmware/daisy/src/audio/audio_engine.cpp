@@ -275,6 +275,8 @@ struct SequencerVoiceState {
     SnapshotMailbox<SequencerVoiceMap> mailbox;
 };
 static SequencerVoiceState* s_seq_voices = nullptr;
+// Callback-owned derived summaries; reset before the callback starts again.
+static bool s_seq_map_synced = false;
 // One AXI SRAM buffer whose ownership crosses only on release/acquire handoff.
 static WaveX::BssStatic<WaveX::Sequencer::PatternExchange> s_pattern_exchange_storage
     WAVEX_BACKGROUND_DATA;
@@ -368,15 +370,15 @@ static WAVEX_ITCM_CODE_NAMED("live.Observe") void ObserveLiveInput(void*, LiveNo
 }
 
 static bool drain_note_queue() {
-    if (s_seq_voices)
-        s_seq_voices->mailbox.AcquireLatest();
-    s_arps.Get().Sync(s_seq_voices ? &s_seq_voices->mailbox.ConsumerValue() : nullptr,
-                      s_voice_manager,
-                      RecordArp);
+    const bool acquired = s_seq_voices && s_seq_voices->mailbox.AcquireLatest();
+    const bool refresh_map = acquired || !s_seq_map_synced;
+    const auto* map = s_seq_voices ? &s_seq_voices->mailbox.ConsumerValue() : nullptr;
+    if (refresh_map) {
+        s_arps.Get().Sync(map, s_voice_manager, RecordArp);
+        s_seq_map_synced = true;
+    }
     const bool triggered =
-        s_live_notes.Drain(s_seq_voices ? &s_seq_voices->mailbox.ConsumerValue() : nullptr,
-                           s_voice_manager,
-                           ObserveLiveInput);
+        s_live_notes.Drain(map, s_voice_manager, ObserveLiveInput, nullptr, refresh_map);
     if (s_seq_transport.InputMode())
         s_seq_transport.PruneRecording([](uint8_t source, uint8_t note, uint32_t serial) {
             return source < 32 && s_live_notes.OverflowReleased({serial, source, note});
@@ -2097,6 +2099,7 @@ void Init(DaisySeed& hw, float sample_rate, bool sdram_available) {
         s_seq_telemetry_interval = 1;
 
     s_seq_voices = nullptr;
+    s_seq_map_synced = false;
     s_seq_voice_storage = {};
     s_rb_low_water = 0xFFFFFFFFu;
 

@@ -339,3 +339,58 @@ TEST_F(LiveNotes, IdleAdmissionIncludesQueuedAndHeldInput) {
     notes.Drain(&map, voices);
     EXPECT_FALSE(notes.HasQueuedInput());
 }
+
+TEST_F(LiveNotes, UnchangedMapRetainsMonoFallbackAndModeRefreshForgetsOldKeys) {
+    map.tracks[0].policy.mode = Allocation::PlayMode::Mono;
+    notes.Drain(&map, voices, nullptr, nullptr, true);  // initial consumer view
+    notes.Press(0, 60, 70, 1);
+    notes.Press(0, 64, 100, 1);
+    notes.Drain(&map, voices, nullptr, nullptr, false);
+    notes.Release(0, 64);
+    notes.Drain(&map, voices, nullptr, nullptr, false);
+    ASSERT_EQ(Held(0), 1u);
+    for (uint8_t i = 0; i < WAVEX_NUM_VOICES; ++i)
+        if (!voices.GetVoice(i).IsFree() && !voices.GetVoice(i).envelope.IsReleasing())
+            EXPECT_EQ(voices.GetVoice(i).live_note.note, 60);
+
+    // A publication may reuse an address; identity is the acquisition, not
+    // pointer equality. Each mode transition must invalidate its held ledger.
+    map.tracks[0].policy.mode = Allocation::PlayMode::Poly;
+    notes.Drain(&map, voices, nullptr, nullptr, true);
+    map.tracks[0].policy.mode = Allocation::PlayMode::Mono;
+    notes.Drain(&map, voices, nullptr, nullptr, true);
+    notes.Press(0, 67, 100, 1);
+    notes.Drain(&map, voices, nullptr, nullptr, false);
+    notes.Release(0, 67);
+    notes.Drain(&map, voices, nullptr, nullptr, false);
+    EXPECT_EQ(Held(0), 0u);  // the old held 60 must not return
+}
+
+TEST_F(LiveNotes, NullMapRefreshAndRuntimeResetInvalidateCachedMonoPolicy) {
+    map.tracks[0].policy.mode = Allocation::PlayMode::Mono;
+    notes.Press(0, 60, 70, 1);
+    notes.Press(0, 64, 100, 1);
+    notes.Drain(&map, voices, nullptr, nullptr, true);
+    notes.Drain(nullptr, voices, nullptr, nullptr, true);
+    notes.Release(0, 64);
+    notes.Drain(nullptr, voices, nullptr, nullptr, false);
+    EXPECT_EQ(Held(0), 0u);
+    notes.Drain(&map, voices, nullptr, nullptr, true);
+    notes.Press(0, 67, 100, 1);
+    notes.Drain(&map, voices, nullptr, nullptr, false);
+    notes.Release(0, 67);
+    notes.Drain(&map, voices, nullptr, nullptr, false);
+    EXPECT_EQ(Held(0), 0u);
+
+    notes.Init();
+    voices.Init(48000);
+    notes.Press(0, 70, 90, 1);
+    notes.Press(0, 72, 100, 1);
+    notes.Drain(&map, voices, nullptr, nullptr, true);
+    notes.Release(0, 72);
+    notes.Drain(&map, voices, nullptr, nullptr, false);
+    ASSERT_EQ(Held(0), 1u);
+    for (uint8_t i = 0; i < WAVEX_NUM_VOICES; ++i)
+        if (!voices.GetVoice(i).IsFree() && !voices.GetVoice(i).envelope.IsReleasing())
+            EXPECT_EQ(voices.GetVoice(i).live_note.note, 70);
+}

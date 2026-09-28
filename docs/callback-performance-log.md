@@ -2747,3 +2747,61 @@ logs. Evidence: `logs/stereo-0-ladder-20260928-{044023,044248}.{log,json}` and
 `logs/scheduler-direct-state.json`. Full capacity/soak, runtime stack margin,
 physical listening/latency and active-import acceptance remain open. Preserve
 historical overloads and this new 100.2960% peak.
+
+## 2026-09-28 — Prepared-map publication gating
+
+Source `1c2b579` plus this trial. The prepared map is immutable while held by
+the callback's mailbox consumer. Mono policy and arp configuration are derived
+from that map; their two 16-Track SDRAM scans now run only on first use or a
+successful `AcquireLatest`. Publication, including revocation, remains the sole
+update boundary. Pointer equality and foreground Track revisions are not used
+as publication identities, so reused mailbox slots cannot hide an update.
+
+A callback-owned first-use flag is explicitly cleared by engine initialization;
+all map-pointer replacement happens there before audio starts. The live drain's
+`refresh_map` argument defaults true for existing callers, and production passes
+the same acquisition decision used for arp synchronization. Refreshing null
+clears the Mono summary/ledger as before. Note draining, overflow release/pruning,
+Mono fallback and stop fences still run every block, in their original order.
+No references survive a later mailbox acquisition, and no new foreground writer
+is introduced for callback state.
+
+All three builds and 39 focused live-note, arp, prepared-map and mailbox tests
+pass. New cases cover unchanged-map fallback, same-address mode refresh,
+null-map invalidation and runtime reset. ELF checks retain the concrete drain
+in ITCM; its false-refresh branch skips the 16-Track scan before touching those
+policy fields. The one-byte first-use flag uses existing AXI alignment slack.
+Normal ITCM is 54,760 / 65,536 (+88), detail OFF 54,880 (+80), detail ON 55,656
+(+96). AXI remains 510,208 / 511,272 / 515,400; static DTCM 62,208 and DMA/CPU
+D2 22,268 / 143,648. Normal QSPI load-region usage is 385,064 bytes.
+
+Image SHA256 identities (frontend unchanged):
+
+- Detail OFF: `75618fb24ced7c6113b13c359f3cc8f50ba38a335d4bf876d23788ee565df765`.
+- Detail ON: `996d81a589e0e9db595f524fb981c290fb686ce2819f745c186f6477a0b84b32`.
+- Normal: `ccf7770b444d3953ae566a5b11e977d009e21a9df50434c78344678aed7a21b5`.
+
+Evidence: `logs/map-publication-{placement-check.json,normal-disassembly.txt,host-tests.log}`,
+variant symbols and build logs.
+
+Matched detail-OFF combined workload, active USB import excluded:
+
+| Image / run | Duration | Windows / blocks | Mean callback cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Direct scheduler reference, first | 90.153 s | 18 / 90,025 | 294,323.13 | 473,484 | 986.425 | 98.6425% |
+| Direct scheduler reference, repeat | 90.281 s | 18 / 90,025 | 294,418.72 | 481,421 | 1,002.960 | 100.2960% |
+| Publication gating, first | 90.284 s | 18 / 90,024 | 292,146.15 | 484,404 | 1,009.175 | 100.9175% |
+| Publication gating, repeat | 90.116 s | 18 / 90,034 | 292,133.70 | 482,095 | 1,004.365 | 100.4365% |
+
+**Retain publication gating.** Matched means fall 0.740% / 0.776%
+(4.54 / 4.76 µs), without static RAM growth. Both observed peaks still breach
+1 ms; no worst-case improvement or capacity acceptance is established.
+The source change removes repeated invariant reads, but this whole-image
+comparison does not isolate their memory-stall cycles from layout effects.
+
+Both functional runs pass with 135 MIDI bursts and one Pattern file cycle
+each. Sampled stream underruns/console drops and final USB-drop/ISR-log counters
+are zero. Evidence: `logs/stereo-0-ladder-20260928-{045133,045357}.{log,json}`
+and `logs/map-publication-state.json`. Full capacity/soak, runtime memory,
+physical MIDI/listening, independent IRQ-entry latency and HV-042 active import
+remain open. Preserve earlier overloads and both new deadline breaches.

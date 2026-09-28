@@ -345,8 +345,7 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   1. Remove remaining avoidable caller event/selection/command initialization
      only with a write-before-read/lifetime proof; preserve bounded admission
      and stable event ordering. Evaluate arp merging and its remaining sorts.
-     Gate SDRAM Mono/arp scans on confirmed map publication, including reset and
-     invalidation behavior. A mute summary needs a committed playback revision:
+     A mute summary needs a committed playback revision:
      `PatternEpoch` alone misses ordinary mute edits, and pending editor revision
      must not make a mute audible before its existing commit boundary.
   2. Cache fade preparation, LFO/arp rate increments, mixer ramp constants and

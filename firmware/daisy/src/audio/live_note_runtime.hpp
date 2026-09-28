@@ -35,16 +35,21 @@ class LiveNoteRuntime {
     bool Drain(const SequencerVoiceMap* map,
                VoiceManager& voices,
                Observe observe = nullptr,
-               void* context = nullptr) {
+               void* context = nullptr,
+               bool refresh_map = true) {
         bool any_trigger = false;
-        uint16_t mono = 0;
-        if (map)
-            for (uint8_t t = 0; t < kNumTracks; ++t)
-                if (map->tracks[t].policy.mode == Allocation::PlayMode::Mono)
-                    mono |= static_cast<uint16_t>(1u << t);
-        if (mono != mono_)
-            held_.Clear(static_cast<uint16_t>(mono ^ mono_));
-        mono_ = mono;
+        // Skip only while the caller retains the same immutable acquired map.
+        // Refresh on first use, publication, reset or a change to/from nullptr.
+        if (refresh_map) {
+            uint16_t mono = 0;
+            if (map)
+                for (uint8_t t = 0; t < kNumTracks; ++t)
+                    if (map->tracks[t].policy.mode == Allocation::PlayMode::Mono)
+                        mono |= static_cast<uint16_t>(1u << t);
+            if (mono != mono_)
+                held_.Clear(static_cast<uint16_t>(mono ^ mono_));
+            mono_ = mono;
+        }
         // Limit both input events and routed admissions per callback. A 16-Track
         // press is one queue entry and one batch; release events are batch barriers.
         constexpr uint8_t kRoutedBudget = 32, kInputBudget = 32;
