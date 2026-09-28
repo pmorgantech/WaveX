@@ -2511,6 +2511,16 @@ must compare bursts and external-MIDI-servo timing as well as internal-clock
 means. Earlier breaches, console-input attribution and all full-load,
 physical/listening and active-import acceptance remain open.
 
+**2026-09-28 voice gate deadlines — rejected, gate still partial:**
+[Ownership, linked state, identities and melodic timing](callback-performance-log.md#2026-09-28--cached-voice-gate-deadlines)
+record 230 passing focused tests and three builds. Fresh controls use two
+four-lane Poly Tracks with 96-tick gates, rather than ungated drum rows.
+Candidate means rise **0.719% / 0.720%**, with worse paired peaks **93.4783% /
+94.5731%**. All four screens complete bursts, file cycling and capture with
+zero sampled/final counters. Restore original gate calculations and DTCM
+usage. Exact release timing is host-tested; external MIDI timing and all
+full-load, physical/listening and active-import acceptance remain open.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).

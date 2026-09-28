@@ -13,6 +13,11 @@ versioning and release process.
 
 ### Added
 
+- Recorded and rejected voice gate-frame caching: 230 focused tests preserve
+  exact releases and mapping invalidation, but fresh melodic controls show a
+  0.72% mean regression and worse paired peaks. Original gate calculations
+  remain active; no extra DTCM is retained.
+
 - Recorded and rejected primary-event frame caching: 110 focused tests and
   three builds pass, and means improve about 0.19%, but both paired peaks
   worsen. Original scheduling remains; the untimed console-drop failure and

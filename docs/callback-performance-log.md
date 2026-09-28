@@ -5448,3 +5448,80 @@ disassemblies, `event-frames-linked-audit.json` and `event-frames-candidate.patc
 The separate untimed setup failure remains recorded above. Source and
 experimental test are restored. Earlier deadline breaches, console-input
 attribution, full-load/soak, physical/listening and active-import gates remain open.
+
+## 2026-09-28 — cached voice gate deadlines
+
+Trial base: `e855cef`; accepted global-LFO production code. Each callback-owned
+voice caches its absolute sequencer gate frame with the scheduler mapping
+revision. Init, actual tempo changes and Start advance a nonzero 64-bit mapping
+identity; Seek calls Start before changing its anchor, with no intermediate
+render consumer. Pattern edits and grid changes do not change the absolute
+mapping. StartVoice invalidates the voice's cache on every admission. The gate
+still checks each slice and uses the original FrameAtTick rounding when stale.
+Hold gates remain unchanged. No source modulation or destination value is held
+across slices.
+
+230 focused tests pass: 32 scheduler, 47 transport, seven Song playback,
+fifteen tempo-follower, nine Pattern-exchange, fourteen voice-group and 106
+voice-manager tests. New tests check exact release frames after a tempo rebase,
+seek and slot reuse, conversion counts across repeated slices, and mapping
+identity across unchanged tempo and Pattern edits. Direct render accumulation
+regressions continue to pass.
+
+All three builds pass. Gate preparation inlines into the named ITCM render
+slice; linked code compares the cached revision before entering frame
+conversion. VoiceManager grows 128 bytes (10,232 to 10,360) in static DTCM.
+The transport's eight-byte revision grows its AXI object, absorbed by section
+padding. The project 64 KiB static DTCM cap retains 3,208 bytes of margin.
+Startup/vendor/table placement is unchanged.
+
+| Build | ITCM | Static DTCM | AXI | QSPI load |
+|---|---:|---:|---:|---:|
+| Normal | 59,648 | 62,328 | 515,040 | 389,560 |
+| Detail OFF | 59,768 | 62,328 | 516,104 | 392,528 |
+| Detail ON | 59,560 | 62,328 | 520,520 | 395,792 |
+
+Candidate SHA256 (`gate-frames`; frontend unchanged):
+
+- Detail OFF: `7605e4a767533f0f4759d49854379bae18a9e316667dd009743509a7c708c8ad`.
+- Normal: `ec03cd74ecac554cb2a8b6e793161783dd03163bb812d33e9dc23ee320052d97`.
+- Detail ON: `24b37203b6f92540d26855a4f1c12164f175083b6f10fa85b6418accd83d7efd`.
+
+The ordinary combined workload uses drum rows, not musical gates. Use the
+existing `--melodic` workload in place of `--mono-keys`, with all other options
+unchanged: two active Tracks, four lanes each, 96-tick overlapping gates,
+eight mono audio voices with Poly admission, MIDI bursts, pitch-follow,
+arp/modulation, live locks, Pattern file activity and internal capture. Obtain
+fresh accepted-image controls for these exact options. Internal clock only;
+external-servo timing, active import, physical input/listening and soak are
+not established by this comparison.
+
+Reference detail-OFF SHA256:
+`6aeb791f294aa1a456ae03d3a0109e41d8d3afc4f3c241d136eafdbe55a2246f`.
+Candidate screens ran first, followed by a clean flash of that accepted image
+and two controls. Each uses the same melodic command/options and frontend.
+
+| Image / run | Duration | Windows / blocks | Mean cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Melodic reference first | 90.599 s | 18 / 90,029 | 278,182.27 | 420,051 | 875.106 | 87.5106% |
+| Melodic reference repeat | 90.739 s | 18 / 90,026 | 278,192.25 | 452,340 | 942.375 | 94.2375% |
+| Gate cache first | 90.551 s | 18 / 90,029 | 280,181.76 | 448,696 | 934.783 | 93.4783% |
+| Gate cache repeat | 90.817 s | 18 / 90,024 | 280,196.51 | 453,951 | 945.731 | 94.5731% |
+
+**Reject the gate cache; restore the original calculation.** Both means rise
+0.719% / 0.720% (4.166 / 4.176 µs), and both paired peaks worsen. The extra
+revision checks, Voice stride change (992 to 1,008 bytes) and compiled layout
+are not independently attributed; this comparison does not establish which
+one caused the regression. The cache passes exact-timing tests but does not
+justify its additional DTCM in the tested gated workload.
+
+All four screens complete 71 MIDI bursts, one Pattern file cycle and 960,000
+captured frames without capture errors. Sampled stream underruns/console drops
+and final USB-drop/ISR-log counters are zero. Final voice counts can fall to
+two after the timed eight-voice workload as gates expire. Evidence:
+`logs/stereo-0-ladder-20260928-{125736,125951,130410,130625}.{log,json}`,
+`logs/gate-frames{,-reference}-state.json`, 230 focused tests, all three candidate
+builds/images/symbols/disassemblies, `gate-frames-linked-audit.json` and
+`gate-frames-candidate.patch`. Source and experimental tests are restored.
+Earlier breaches, full-load/soak, external MIDI timing, physical/listening and
+active-import acceptance remain open.

@@ -347,22 +347,18 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   Narrow intermittent USB debug-console input drops while a command line is
   held; preserve borrowed argument lifetime when changing reader release timing.
 - **Callback preparation experiments (after concrete placement):**
-  1. Evaluate cached gate frame deadlines at their actual change
-     boundaries. Preserve sample rate,
-     MIDI-clock servo changes, swing, seek, Pattern/Song transitions and exact
-     event offsets. Absolute gate-frame caching must respond to tempo changes.
-     Retain per-slice source advancement and destination evaluation when
-     changing modulation preparation.
-  2. Split prepared Track DSP settings from compact per-zone sample records;
+  1. Split prepared Track DSP settings from compact per-zone sample records;
      prepare fade frames, envelope rates, LFO constants and filter coefficients
      in the foreground where lock/live-edit ownership permits. Qualify full-ledger
      Mono pressure separately if revisiting admission capacity checks; preserve
      changes made by earlier admissions within a batch.
-  3. Revisit custom exponential/sine mappings only with a new candidate
+  2. Revisit custom exponential/sine mappings only with a new candidate
      justified against the recorded polynomial trials and interpolation-table
      preflights; preserve the existing numerical bounds.
      Require numerical/range/exact-unity, pitch/response/stability, listening and
      DWT comparisons; neither polynomial accuracy nor a speed gain is assumed.
+  Preserve sample-rate/tempo changes, exact event offsets and per-slice source
+  advancement and destination evaluation in any remaining preparation work.
   Preserve the 64 KiB static DTCM cap reserved against stack growth when
   evaluating remaining state layout. Keep each candidate independently buildable
   and compare matched detail-OFF
