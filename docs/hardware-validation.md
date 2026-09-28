@@ -2365,6 +2365,17 @@ and raw capture paths are in the linked record. Prior deadline breaches and the
 separate console-input setup failure remain recorded. Full capacity/soak,
 runtime-memory, physical/listening and active-import gates remain open.
 
+**2026-09-28 firmware-target LTO — rejected, gate still partial:**
+[Linked audits and paired screens](callback-performance-log.md#2026-09-28--firmware-target-link-time-optimization)
+record three successful builds and intact startup/strong HAL/vector/wrapper
+behavior, but concrete hot code moves back to QSPI. Mean callback cycles
+regress **6.435% / 6.439%**, with peaks **145.7544% / 148.3190%**.
+Clean repeats complete the workload with zero capture/stream/console errors
+and USB-drop/ISR-log counters; the functional pass is not deadline acceptance.
+An initial untimed setup failure with one console-input byte dropped is also
+preserved. Restore non-LTO. Prior breaches, console-input attribution, full
+capacity/soak, runtime-memory, physical/listening and active-import gates stay open.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).

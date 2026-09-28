@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Recorded and rejected firmware-target LTO: three builds and linked startup/
+  HAL audits pass, but hot functions return to QSPI, callback means regress
+  6.44%, and peaks reach 145.75–148.32% of the deadline. Non-LTO remains active.
+
 - Recorded and rejected moving output RMS roots into foreground telemetry:
   means regress 0.57–0.58% despite smaller ITCM. Linked code confirms the original
   normal path already uses hardware roots; callback RMS and open gates remain.

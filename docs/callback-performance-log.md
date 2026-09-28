@@ -4410,3 +4410,91 @@ Reference captures: `logs/stereo-0-ladder-20260928-{094540,094805}.{log,json}`.
 Earlier deadline breaches and the separate console-input setup failure remain
 recorded. Full capacity/soak, runtime-memory, physical/listening and active USB
 import gates remain open.
+
+## 2026-09-28 — firmware-target link-time optimization
+
+Trial base: `c704068`, retained global-LFO placement. Set CMake IPO only on the
+WaveX firmware executable, with explicit `-O2` at link. Vendor libraries and
+the CMSIS object target retain native compilation. Vendor header bodies used
+by WaveX remain eligible for optimization. Actual first-party compile flags
+include `-flto=auto -fno-fat-lto-objects`, existing `-O2` and cold-source `-Os`.
+Do not infer unchanged cold code generation from the compile flags: this trial
+permits cross-translation-unit optimization. No `-fwhole-program` is added.
+
+The temporary CMake additions after firmware target creation are:
+
+```cmake
+set_property(TARGET ${FIRMWARE_NAME} PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
+target_link_options(${FIRMWARE_NAME} PRIVATE ${WAVEX_DAISY_OPT})
+```
+
+All three builds pass with no LTO type/ODR mismatch diagnostic. Linked startup
+inspection accounts for InitDtcmBss/InitItcm being inlined into main: the prefix
+still clears DTCM, copies ITCM via QSPI memcpy, executes DSB/ISB, and only then
+starts USB and later audio. Constructors plus the explicit main prefix reach
+172 functions from 17 roots; none execute from ITCM before that copy. The
+remaining register_tm_clones indirect branch has the same unreachable bounds
+case. Early-used cosf/memcpy/memset remain QSPI. This is a linked call-path
+inspection, not a formal proof over arbitrary indirect calls.
+
+All 198 previously strong HAL/IRQ/wrapper symbols remain strong in each image;
+all strong device IRQ entries still appear in the vector table. Disassembly
+retains calls through all five SD wrappers. The vendor SAI/DMA dispatch chain,
+sine table, shared exponential table and tanf wrapper/kernel remain in ITCM;
+the exponential table retains eight-byte alignment. LTO moves VoiceLfo::Advance
+and the concrete live-note Drain back to QSPI; the render-slice, sequencer drain
+and callback remain ITCM. Thus lower ITCM occupancy is not solely code removal.
+GlobalLfo::Tick and RenderAdd no longer have standalone emitted symbols.
+
+| Build | ITCM | Static DTCM | AXI | QSPI load |
+|---|---:|---:|---:|---:|
+| Normal | 37,824 | 62,208 | 515,032 | 372,004 |
+| Detail OFF | 37,832 | 62,208 | 516,120 | 375,108 |
+| Detail ON | 38,328 | 62,208 | 521,296 | 380,804 |
+
+Detail-ON AXI leaves just 2,992 static bytes below 512 KiB; this does not prove
+runtime heap/stack margin. All three images remain within linker budgets.
+
+Candidate SHA256 (`firstparty-lto`; frontend unchanged):
+
+- Detail OFF: `537013855a6ec3899861c7699ae9aaedfde1213ae667c61b775e85430c4226c2`.
+- Normal: `4120d1aa2456a0e85a003a51406f06853d142d26ccca918c79ef7f8552c95bab`.
+- Detail ON: `983a5c1d6f3d0323ddc60d7b77087fc51e9768e52a3a4c3845b110e444cfd987`.
+
+Use the same combined ladder detail-OFF workload, including internal capture
+up to its 20-second limit. Active USB import is excluded. Global-LFO reference:
+`6aeb791f294aa1a456ae03d3a0109e41d8d3afc4f3c241d136eafdbe55a2246f`.
+
+Initial attempt `logs/stereo-0-ladder-20260928-101047.{log,json}` failed
+before timing with one debug-console input byte dropped. The initial postboot
+state already showed that byte; stream underruns, USB-output drops and ISR logs
+were zero. Preserve the untimed capture, `firstparty-lto-failed-setup-console.log`
+and `firstparty-lto-clean-boot-state.json`. Reflash the identical image before
+clean repeats; this does not attribute the intermittent input fault to LTO.
+
+| Image / run | Duration | Windows / blocks | Mean cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Global LFO reference first | 90.174 s | 18 / 90,028 | 276,847.57 | 468,909 | 976.894 | 97.6894% |
+| Global LFO reference repeat | 90.361 s | 18 / 90,027 | 276,819.85 | 452,312 | 942.317 | 94.2317% |
+| LTO first clean | 90.404 s | 18 / 90,244 | 294,662.01 | 699,621 | 1,457.544 | 145.7544% |
+| LTO repeat clean | 90.386 s | 18 / 90,252 | 294,641.75 | 711,931 | 1,483.190 | 148.3190% |
+
+**Reject this LTO configuration; restore the accepted non-LTO build.** Paired
+means regress 6.435% / 6.439% (37.11 / 37.13 µs), with both peaks far beyond
+the one-millisecond deadline. The smaller image is not an audio-path gain.
+The placement regressions are concrete linked evidence; these whole-image
+screens do not isolate their share from changed code generation/layout.
+Further LTO work would first need a dependable placement contract and a fresh
+three-configuration startup/HAL/size audit, not blanket enabling of more targets.
+
+Both clean screens complete 135 MIDI bursts, one Pattern file cycle and 960,000
+captured frames without capture errors. Sampled stream underruns/console drops
+and final USB-drop/ISR-log counters are zero. The harness's functional pass does
+not mean its DWT deadline passed. Evidence:
+`logs/stereo-0-ladder-20260928-{101309,101534}.{log,json}`,
+`logs/firstparty-lto-state.json`, all three builds/images/symbols/disassemblies,
+main prefixes, startup/vector/wrapper/table audits, compiler/link flags and
+`logs/firstparty-lto-candidate.patch`. Reference captures:
+`logs/stereo-0-ladder-20260928-{095704,095929}.{log,json}`.
+The untimed setup failure, all earlier breaches and full capacity/soak,
+runtime-memory, physical/listening and active-import gates remain open.
