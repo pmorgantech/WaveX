@@ -38,6 +38,8 @@ class Lfo {
     /// @param tick_hz control-tick rate (1 kHz on this engine).
     void Init(float tick_hz) {
         tick_hz_ = tick_hz > 0.0f ? tick_hz : 1000.0f;
+        tick_seconds_ = 1.0f / tick_hz_;
+        phase_increment_ = rate_hz_ / tick_hz_;
         Reset();
     }
 
@@ -62,6 +64,7 @@ class Lfo {
 
     void SetRateHz(float hz) {
         rate_hz_ = hz < kLfoMinRateHz ? kLfoMinRateHz : (hz > kLfoMaxRateHz ? kLfoMaxRateHz : hz);
+        phase_increment_ = rate_hz_ / tick_hz_;
     }
     float RateHz() const { return rate_hz_; }
 
@@ -96,13 +99,12 @@ class Lfo {
      * the period rather than drifting across it.
      */
     float Tick() {
-        const float increment = rate_hz_ / tick_hz_;
-        phase_ += increment;
+        phase_ += phase_increment_;
         while (phase_ >= 1.0f) {
             phase_ -= 1.0f;
             SampleAndHold();
         }
-        elapsed_s_ += 1.0f / tick_hz_;
+        elapsed_s_ += tick_seconds_;
         Recompute();
         return value_;
     }
@@ -163,6 +165,9 @@ class Lfo {
     LfoWave wave_ = LfoWave::Sine;
     float rate_hz_ = 1.0f;
     float tick_hz_ = 1000.0f;
+    // Derived only when the rate or control-tick frequency changes.
+    float phase_increment_ = 1.0f / 1000.0f;
+    float tick_seconds_ = 1.0f / 1000.0f;
     float phase_ = 0.0f;
     float value_ = 0.0f;
     float sh_value_ = 0.0f;

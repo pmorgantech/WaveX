@@ -13,6 +13,7 @@ class GlobalLfo {
     void Init() {
         mailbox_.Init(published_);
         lfo_.Init(1000.f);
+        configured_ = false;
     }
     void Request(const Protocol::GlobalLfoOpMessage& request, bool busy = false) {
         using namespace Protocol;
@@ -52,15 +53,23 @@ class GlobalLfo {
             pending_ = false;
     }
     float Tick(float tempo, bool playing, uint32_t run, bool note) {
-        mailbox_.ConsumeLatest(active_);
+        const bool changed = mailbox_.ConsumeLatest(active_);
         const auto& v = active_.value;
-        lfo_.SetWave(static_cast<LfoWave>(v.wave));
-        float hz = v.rate_hz;
-        if (v.sync_div) {
-            const auto& d = LfoControl::kDivisions[v.sync_div];
-            hz = std::ldexp(tempo / 60.f, d.shift) / d.divisor;
+        // The callback owns these derived settings. Every settings publication
+        // and every synced tempo change (including clock servo updates) refreshes
+        // them; phase, retriggers and sample-and-hold still advance every tick.
+        if (!configured_ || changed)
+            lfo_.SetWave(static_cast<LfoWave>(v.wave));
+        if (!configured_ || changed || (v.sync_div && tempo != tempo_)) {
+            float hz = v.rate_hz;
+            if (v.sync_div) {
+                const auto& d = LfoControl::kDivisions[v.sync_div];
+                hz = std::ldexp(tempo / 60.f, d.shift) / d.divisor;
+            }
+            lfo_.SetRateHz(hz);
+            tempo_ = tempo;
+            configured_ = true;
         }
-        lfo_.SetRateHz(hz);
         if (reset_ != active_.reset || (v.restart == 1 && playing && (!playing_ || run != run_)) ||
             (v.restart == 2 && note))
             lfo_.Retrigger();
@@ -82,6 +91,7 @@ class GlobalLfo {
     Settings published_, active_;
     Lfo lfo_;
     uint32_t reset_ = 0, run_ = 0;
-    bool pending_ = false, playing_ = false;
+    bool pending_ = false, playing_ = false, configured_ = false;
+    float tempo_ = 0;
 };
 }  // namespace WaveX::AudioEngine

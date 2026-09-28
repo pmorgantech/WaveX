@@ -932,6 +932,11 @@ versioning and release process.
 
 ### Changed
 
+- Daisy global LFO now prepares rate/tick increments on change and refreshes
+  wave/rate configuration at settings or synced-tempo boundaries. Per-tick phase,
+  retriggers and sample-and-hold are preserved. Matched callback means improve
+  0.70–0.72%; near-deadline peaks leave capacity and physical acceptance open.
+
 - Daisy refreshes Mono-policy and arp-configuration summaries on acquired
   prepared-map publications instead of scanning all Tracks every callback.
   Initial use, reset and invalidation remain explicit; per-block note/release

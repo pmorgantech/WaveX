@@ -76,3 +76,57 @@ TEST(GlobalLfo, ProjectCommitRevisesAndResetsWhileBusyEditsAreRejected) {
     EXPECT_EQ(lfo.State().error, 1);
     EXPECT_FLOAT_EQ(lfo.State().value.rate_hz, 2);
 }
+
+TEST(GlobalLfo, CachedSettingsMatchPerTickConfigurationThroughTempoAndRestore) {
+    GlobalLfo actual;
+    actual.Init();
+    Lfo reference;
+    reference.Init(1000);
+    uint32_t request_id = 0;
+    bool was_playing = false;
+    uint32_t previous_run = 0;
+    for (uint8_t wave = 0; wave < 5; ++wave) {
+        for (uint8_t division = 0; division < WaveX::LfoControl::kDivisionCount; ++division) {
+            GlobalLfoSettings value;
+            value.wave = wave;
+            value.rate_hz = 7.25f;
+            value.sync_div = division;
+            value.restart = wave % 3;
+            actual.Restore(value);
+            for (int tick = 0; tick < 400; ++tick) {
+                if (tick == 80) {
+                    value.rate_hz = 19.5f;
+                    value.wave = static_cast<uint8_t>((wave + 1) % 5);
+                    GlobalLfoOpMessage request;
+                    request.op = GLOBAL_LFO_SET;
+                    request.request_id = ++request_id;
+                    request.revision = actual.State().revision;
+                    request.value = value;
+                    actual.Request(request);
+                    ASSERT_EQ(actual.State().error, 0);
+                }
+                // Include small clock-servo changes and a larger tempo change.
+                const float tempo =
+                    (tick < 200 ? 120.f : 90.f) + static_cast<float>(tick % 5) * .03125f;
+                const bool playing = tick >= 60 && tick < 350;
+                const uint32_t run = tick >= 180 ? 2 : 1;
+                const bool note = tick % 73 == 0;
+                reference.SetWave(static_cast<LfoWave>(value.wave));
+                float hz = value.rate_hz;
+                if (value.sync_div) {
+                    const auto& d = WaveX::LfoControl::kDivisions[value.sync_div];
+                    hz = std::ldexp(tempo / 60.f, d.shift) / d.divisor;
+                }
+                reference.SetRateHz(hz);
+                if (tick == 0 ||
+                    (value.restart == 1 && playing && (!was_playing || run != previous_run)) ||
+                    (value.restart == 2 && note))
+                    reference.Retrigger();
+                EXPECT_FLOAT_EQ(actual.Tick(tempo, playing, run, note), reference.Tick());
+                EXPECT_FLOAT_EQ(actual.Phase(), reference.Phase());
+                was_playing = playing;
+                previous_run = run;
+            }
+        }
+    }
+}

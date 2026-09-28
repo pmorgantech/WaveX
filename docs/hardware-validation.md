@@ -2146,6 +2146,15 @@ console drops and final USB-drop/ISR-log counters. See
 [identities, rejected patches and evidence](callback-performance-log.md#2026-09-28--per-source-region-fade-preparation).
 Capacity, runtime memory, physical listening/MIDI and active-import gates stay open.
 
+**2026-09-28 global LFO preparation — still partial:** all three builds and
+18 focused tests pass, including tempo corrections and settings/reset transitions.
+Two combined functional screens lower mean callback cost **0.70–0.72%**, with
+peaks **99.6985% / 99.5413%**. Sampled stream underruns/console drops and final
+USB-drop/ISR-log counters are zero. See
+[identities and evidence](callback-performance-log.md#2026-09-28--global-lfo-invariant-preparation).
+Retain the preparation; near-full budget, dispatch/output conversion, full-load
+soak, runtime memory, HV-032 physical controls/listening and active import remain open.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).
@@ -3348,6 +3357,13 @@ listening, generated-note recording and persistence combinations remain open.
 
 Setup: matched images, a modulated Instrument, wired encoders, MIDI input and a
 one-step Pattern. Preserve image hashes and console/render logs.
+
+2026-09-28 invariant-preparation update: host tests preserve all waveform/division,
+rate/tick, settings/restore, restart and fine/coarse tempo transitions. Two combined
+board screens cover steady ticking, not every physical transition. Repeat the
+checks below with the [recorded candidate identities](callback-performance-log.md#2026-09-28--global-lfo-invariant-preparation),
+including small MIDI-clock servo corrections while synced; pass requires unchanged
+phase/restart behavior and no audible stale rate. These checks remain open.
 
 - [ ] Exercise global waveform/Hz/sync/restart/reset; navigate away and back,
   Apply/Revert/Save an Instrument, and confirm the session settings stay separate.

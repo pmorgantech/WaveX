@@ -2908,3 +2908,63 @@ and `logs/fade-{prep-baseline,prep-fades,prep-crossfade,copy-fades,copy-crossfad
 Retain the new overloads, including 106.9638% baseline and 113.2592% candidate
 peaks. Full capacity/soak, runtime memory, physical listening/MIDI and HV-042
 active-import gates remain open. Functional PASS does not mean deadline PASS.
+
+## 2026-09-28 — Global LFO invariant preparation
+
+Source `f8175e9` plus this trial. The callback remains the sole owner of the active global LFO. Its source of
+truth is the latest immutable settings snapshot and current scheduler tempo;
+Wave/rate configuration is derived on first use and each settings publication;
+rate is also refreshed on each synced tempo change. Small MIDI-clock servo corrections are not quantized
+away. Unsynced tempo changes do not alter the rate. The underlying control-rate
+LFO derives phase increment and tick duration when its rate or tick frequency
+changes, with the same clamping and floating-point operations as before.
+
+Every tick still advances phase, elapsed delay/fade time and sample-and-hold,
+and applies the same explicit/transport/note retrigger decisions in the same
+order. Voice LFOs, per-slice modulation evaluation and destination feedback are
+unchanged. This removes redundant configuration and the associated waveform
+recomputation; it does not hold changing modulation sources across slices.
+
+Eighteen focused LFO/global-LFO tests pass. New coverage checks default/changed
+control frequency, rate-before-Init, clamping, reset/retrigger and delay/fade
+against direct per-tick arithmetic, then compares cached global configuration
+with per-tick configuration across every waveform/division, live settings
+publication, Project restore, run changes and fine/coarse tempo changes.
+
+All three builds pass. `GlobalLfo::Tick` remains in QSPI (1,112 bytes, +32);
+its settings/tempo checks bypass redundant preparation in the unchanged-settings
+path. The object grows 12 bytes to 160, using existing AXI alignment slack.
+Normal/detail-OFF/detail-ON ITCM remains 54,760 / 54,880 / 55,656; AXI remains
+510,208 / 511,272 / 515,400; static DTCM remains 62,208. Normal QSPI load usage
+is 385,128 bytes (+64). Voice layout is the accepted pre-fade-cache layout.
+
+Image SHA256 identities (frontend unchanged):
+
+- Detail OFF: `1ef605a083ed3646600d2ea8312b9789b24acd8f9d80e1a012148a5d353bff50`.
+- Detail ON: `da8ff0a7240ff00ca0d3b07ddbc1a3afb452da2ca9dce1c1bbd972dc5073b1d2`.
+- Normal: `f512b034e24418970b837f77a1bc543fcd5cd66e66c330121732b868a0b79867`.
+
+Matched detail-OFF combined workload, active USB import excluded:
+
+| Image / run | Duration | Windows / blocks | Mean callback cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Publication reference, first | 90.284 s | 18 / 90,024 | 292,146.15 | 484,404 | 1,009.175 | 100.9175% |
+| Publication reference, repeat | 90.116 s | 18 / 90,034 | 292,133.70 | 482,095 | 1,004.365 | 100.4365% |
+| LFO preparation, first | 90.314 s | 18 / 90,023 | 290,106.54 | 478,553 | 996.985 | 99.6985% |
+| LFO preparation, repeat | 90.093 s | 18 / 90,026 | 290,022.15 | 477,798 | 995.413 | 99.5413% |
+
+**Retain global LFO preparation.** Matched means fall 0.698% / 0.723%
+(4.25 / 4.40 µs), without growth in the reported static RAM totals. The peaks
+are still near the full callback budget, which excludes dispatch and output
+conversion. Two short runs do not establish worst-case margin or close capacity.
+Whole-image layout effects are included; this is not isolated sine/divide timing.
+
+Both functional screens pass with 135 MIDI bursts and one Pattern file cycle
+each, zero sampled stream underruns/console drops and final zero USB drops/ISR
+logs. This screen covers steady global-LFO ticking, not hardware verification of
+every sync/restart/clock-servo transition; those transitions have host coverage
+and retain HV-032 physical/listening checks. Full capacity/soak, runtime memory
+and HV-042 active import remain open; historical deadline breaches are retained.
+Evidence: `logs/stereo-0-ladder-20260928-{053532,053757}.{log,json}`,
+`logs/global-lfo-prep-state.json`, the variant build/symbol files, focused host
+logs and `logs/global-lfo-prep-normal-disassembly.txt`.

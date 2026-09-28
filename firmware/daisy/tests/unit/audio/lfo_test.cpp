@@ -205,3 +205,36 @@ TEST(LfoRange, GlobalRuntimeAcceptsExpandedRange) {
     lfo.SetRateHz(1000);
     EXPECT_FLOAT_EQ(lfo.RateHz(), 100);
 }
+
+TEST(LfoRate, PreparedIncrementTracksRateTickFrequencyAndReset) {
+    Lfo lfo;
+    lfo.SetWave(LfoWave::Saw);
+    lfo.SetDelayFade(.01f, .1f);
+    for (float tick_hz: {0.f, 800.f, 1000.f, 960.f}) {
+        lfo.SetRateHz(7.25f);  // Init must refresh a rate set before it.
+        lfo.Init(tick_hz);
+        const float actual_tick = tick_hz > 0 ? tick_hz : 1000.f;
+        float phase = 0, elapsed = 0;
+        for (int tick = 0; tick < 2048; ++tick) {
+            if (tick == 71)
+                lfo.SetRateHz(.01f);
+            if (tick == 97)
+                lfo.SetRateHz(1000.f);  // clamped rate must drive the increment
+            if (tick == 123) {
+                lfo.Retrigger();
+                phase = elapsed = 0;
+            }
+            if (tick == 301) {
+                lfo.Reset();
+                phase = elapsed = 0;
+            }
+            phase += lfo.RateHz() / actual_tick;
+            while (phase >= 1.f)
+                phase -= 1.f;
+            elapsed += 1.f / actual_tick;
+            const float gain = elapsed < .01f ? 0.f : std::min(1.f, (elapsed - .01f) / .1f);
+            EXPECT_FLOAT_EQ(lfo.Tick(), (2.f * phase - 1.f) * gain);
+            EXPECT_FLOAT_EQ(lfo.Phase(), phase);
+        }
+    }
+}
