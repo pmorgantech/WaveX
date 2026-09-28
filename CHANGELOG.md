@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Recorded two rejected per-callback modulation-table view variants. Tests
+  preserve slice advancement and LFO-rate feedback, but measured means regress
+  0.43–0.47% and 0.83–0.88%. Existing resolution and open capacity gates remain.
+
 - Recorded DTCM mixer/master/meter and isolated master-only placement trials.
   Combined means regress 0.25–0.35%; master-only means are flat. Original
   placements remain, with the fresh reference's 100.7467% deadline breach and

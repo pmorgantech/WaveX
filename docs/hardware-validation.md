@@ -2280,6 +2280,17 @@ Original AXI placements remain. Short timing screens do not establish improved
 tails or pass continuous metering, physical listening, runtime-memory,
 capacity/soak or active USB import acceptance.
 
+**2026-09-28 modulation-table views — both rejected, gate still partial:**
+Each variant passes 109 voice-manager tests and all three builds, preserving
+per-slice sources/destinations and LFO-rate feedback. Generic and concrete
+provider means regress **0.43–0.47%** and **0.83–0.88%** respectively. Observed
+peaks are **88.9158% / 97.7588%** and **90.1988% / 96.9702%**; lower short-run
+maxima do not prove a reliable tail benefit. All four screens pass functional
+checks with zero capture/stream/console errors and final USB-drop/ISR-log
+counters. See [identities, stack costs, workload limits and evidence](callback-performance-log.md#2026-09-28--one-modulation-table-view-per-track-per-callback).
+Existing resolution is restored. The reference **100.7467%** breach and all
+capacity/soak, runtime-memory, physical/listening and active-import gates remain.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).

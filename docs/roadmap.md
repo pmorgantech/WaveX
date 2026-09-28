@@ -351,8 +351,8 @@ host tests or a short callback screen as the full Phase 2.5 gate.
      actual change boundaries. Preserve sample rate,
      MIDI-clock servo changes, swing, seek, Pattern/Song transitions and exact
      event offsets. Absolute gate-frame caching must respond to tempo changes.
-     Resolve immutable mod-slot views once per active Track where ownership
-     allows; retain per-slice source advancement and destination evaluation.
+     Retain per-slice source advancement and destination evaluation when
+     changing modulation preparation.
   3. Measure inline idle paths for disabled LFO work and evaluate removal
      of redundant CPU metering. Move telemetry roots and
      recording normalization to foreground snapshots with explicit field meaning

@@ -3817,3 +3817,124 @@ Reference evidence: `logs/stereo-0-ladder-20260928-{080403,080628}.{log,json}`
 and `logs/pre-dtcm-reference-state.json`. Candidate builds, symbols, disassembly
 and focused test logs use `logs/hot-dtcm-*`. The reference deadline breach is
 preserved; zero stream-underrun counters do not pass the capacity gate.
+
+## 2026-09-28 — one modulation table view per Track per callback
+
+Trial base: accepted recorder code `6b8c3f9`, with rejected DTCM trials recorded
+in `63c4619`. Original AXI state, filters and CV callback work are present.
+`ModSlotBlockView` is local to `drain_sequencer`, borrowing the existing provider
+and caching at most sixteen table pointers, including null results. A seen mask
+makes invalid/unread slots safe without clearing the pointer array. It dies only
+after the last render slice; no view escapes into a voice or foreground state.
+
+SfzLoader's main loop publishes complete tables. Only the callback consumes them
+into `s_mod_active`; Reset initializes the arrays before audio starts. Foreground
+cannot publish during this ISR. Each Track's first use consumes its latest table,
+and later voices/slices reuse the same stable pointer until the next callback.
+LFOs, envelopes, matrix destinations and LFO-rate feedback still advance/evaluate
+on every slice. Preview and invalid Tracks retain their null-slot behavior.
+
+109 voice-manager tests pass, including new provider-count/null/invalid cases,
+fresh-block publication acquisition, and exact rendered output and LFO phases
+against uncached evaluation over three slices and two voices sharing a Track.
+The provider is called once rather than six times in the latter case.
+
+The named 66-byte resolver actually links into ITCM. Normal sequencer stack
+reservation grows from 1,036 to 1,116 bytes (+80); both images retain twelve
+sequencer `memset` calls, so the pointer array introduces no clearing pass.
+
+| Build | ITCM | Static DTCM | AXI | QSPI load |
+|---|---:|---:|---:|---:|
+| Normal | 56,952 | 62,208 | 515,040 | 389,408 |
+| Detail OFF | 57,072 | 62,208 | 516,104 | 392,368 |
+| Detail ON | 57,096 | 62,208 | 520,520 | 395,608 |
+
+ITCM grows 72/72/80 bytes, with no static RAM growth. Startup calls cannot reach
+the callback-local resolver before the existing ITCM copy. These link results
+do not establish runtime stack capacity.
+
+Candidate image SHA256 (`mod-slot-view`; frontend unchanged):
+
+- Detail OFF: `f6e9ee98315b95a994a519cc6cd17cf69d59f8123dadc8387741d5fd0025cad3`.
+- Normal: `4352d68e2f74110b2480a7c7bd36c08afbd57628bb3447b60ce029dc2ddfcd32`.
+- Detail ON: `d8a7b7bffbb468ecb72dfe139fca752116e8ee8ef0bc570043f853c4a89bd9bc`.
+
+Compare the matched combined ladder detail-OFF workload against the recent
+accepted recorder reference (`5e67c1c36b95eef91f8233ee7763aca0437843fd5ef0ad4bb840f21590092f54`),
+including stream/file work, MIDI bursts/expression, Mono fallback, modulation,
+locks, arp and internal capture up to its 20-second limit. USB import is excluded.
+
+| Image / run | Duration | Windows / blocks | Mean cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Reference first | 90.179 s | 18 / 90,031 | 284,704.60 | 469,575 | 978.281 | 97.8281% |
+| Reference repeat | 90.284 s | 18 / 90,026 | 284,599.23 | 483,584 | 1,007.467 | 100.7467% |
+| Generic view first | 91.199 s | 18 / 90,026 | 285,918.54 | 426,796 | 889.158 | 88.9158% |
+| Generic view repeat | 90.220 s | 18 / 90,026 | 285,930.58 | 469,242 | 977.587 | 97.7588% |
+
+The generic provider variant increases means 0.426% / 0.468% (2.53 / 2.77 µs).
+Its first peak falls substantially, but the repeat approaches the deadline;
+these short screens do not prove reliable tail improvement. The cache adds an
+extra indirect provider call on each Track's first use. Test a concrete resolver
+that can directly call the known SfzLoader provider before choosing an outcome.
+
+Both screens pass: first/repeat use 137/135 MIDI bursts, one Pattern file cycle,
+960,000 captured frames, zero capture errors, zero sampled stream underruns/
+console drops and zero final USB-drop/ISR-log counters. Evidence:
+`logs/stereo-0-ladder-20260928-{082725,082951}.{log,json}`,
+`logs/mod-slot-view-state.json`, three builds/symbols/images/disassembly,
+109-test output and `logs/mod-slot-view-candidate.patch`.
+
+### Concrete provider variant
+
+Keep only the bounded pointer array and seen mask in the view. Its always-inline
+lookup accepts a provider at the call site; the engine's named ITCM resolver
+supplies a known provider, allowing a direct SfzLoader call on a miss. Tests use
+the same lookup with a fixture provider. A user-provided constructor initializes
+only the seen mask, deliberately leaving unread pointer entries uninitialized.
+No template/lambda placement assumptions are needed.
+
+The 56-byte named resolver links into ITCM and directly branches through the
+SfzLoader veneer on a miss; no nested indirect call or separate acquisition
+wrapper remains. Normal sequencer stack reservation is 1,108 bytes (+72 over
+reference, eight fewer than the generic variant). Static RAM is unchanged.
+
+| Build | ITCM | Static DTCM | AXI | QSPI load |
+|---|---:|---:|---:|---:|
+| Normal | 56,944 | 62,208 | 515,040 | 389,400 |
+| Detail OFF | 57,064 | 62,208 | 516,104 | 392,296 |
+| Detail ON | 57,072 | 62,208 | 520,520 | 395,600 |
+
+Candidate image SHA256 (`mod-slot-direct`):
+
+- Detail OFF: `0c6a63a96780177dede136d2282779b3f59607e8e0d00e32898ad60c335c10d6`.
+- Normal: `9bb8b9cdc197cb2d49cb163fa8ef181400d4fef760619fa4953aabf2c46728dd`.
+- Detail ON: `8e6ba7f74e7d4f9089f2b0ba1294a4bd95a34bc61ba611c57fe6ca68032feb4e`.
+
+| Image / run | Duration | Windows / blocks | Mean cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Concrete first | 90.500 s | 18 / 90,028 | 287,075.44 | 432,954 | 901.987 | 90.1988% |
+| Concrete repeat | 90.196 s | 18 / 90,067 | 287,089.08 | 465,457 | 969.702 | 96.9702% |
+
+**Reject both views; keep existing per-voice/slice resolution.** Concrete-provider
+means regress 0.833% / 0.875% (4.94 / 5.19 µs), despite eliminating the extra
+indirect call. The repeat peak is still near 97%; the lower observed peaks do not
+establish a dependable tail improvement. Neither variant demonstrates a mean
+benefit on the combined workload, and both spend callback stack/ITCM. Their
+correctness tests establish semantic safety, not performance suitability.
+
+Cache bookkeeping and linked instruction/data layout remain possible costs;
+these measurements do not isolate their shares. This eight-Mono workload often
+has one voice per Track, so a per-Track cache can miss without avoiding another
+lookup in that block. No gain is claimed for a denser layered workload that was
+not measured. A future retry needs attribution or a different prepared-data
+shape, rather than assuming fewer provider calls make the whole image faster.
+
+Both concrete screens pass with 135 MIDI bursts, one Pattern file cycle,
+960,000 captured frames and zero capture errors. Sampled stream underruns/
+console drops and final USB-drop/ISR-log counters are zero. Evidence:
+`logs/stereo-0-ladder-20260928-{083607,083832}.{log,json}`,
+`logs/mod-slot-direct-state.json`, three builds/symbols/images/disassembly,
+109-test output and `logs/mod-slot-direct-candidate.patch`. Candidate source and
+its three experimental tests are restored together; accepted static memory and
+code placement are unchanged. The reference's **100.7467%** deadline breach and
+all capacity/soak, runtime-memory, listening and active-import gates remain open.
