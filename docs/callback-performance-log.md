@@ -4635,3 +4635,67 @@ symbols/disassemblies, `scheduler-anchor-conversion-callers.json` and
 `logs/stereo-0-ladder-20260928-{095704,095929}.{log,json}`.
 Earlier breaches, console-input attribution and full capacity/soak,
 runtime-memory, physical/listening and active-import gates remain open.
+
+## 2026-09-28 — tanf range-reduction code in ITCM
+
+Trial base: `cb28687`, accepted global-LFO image after rejected trials were
+restored. Add only `libm_a-ef_rem_pio2.o(.text)` to the owned ITCM section.
+The original 608-byte `__ieee754_rem_pio2f` implementation moves; its 920 bytes
+of tables (128-byte npio2_hw and 792-byte two_over_pi), 1,596-byte large-angle
+kernel, fabsf and scalbnf remain in QSPI. The already accepted tanf wrapper and
+kernel retain their placements. No coefficient or mathematical algorithm changes.
+
+All three builds pass, along with 51 focused tangent/SVF/ladder/voice-filter
+tests. Linked startup audits again reach 183 functions from 29 roots, with no
+tanf/range-reduction first use before InitItcm. Startup-used cosf and memory
+routines remain QSPI. Linked helper addresses are normal `0xe6b4`, detail OFF
+`0xe70c`, detail ON `0xe664`, all four-byte aligned. The branch to the large-angle
+kernel remains a far call, not an implicit relocation. Valid filter fallback
+arguments lie in [pi/4, pi/2), using the small-angle reduction path; this workload
+does not establish large-angle kernel/table performance.
+
+| Build | ITCM | Static DTCM | AXI | QSPI load |
+|---|---:|---:|---:|---:|
+| Normal | 60,080 | 62,200 | 515,040 | 389,320 |
+| Detail OFF | 60,200 | 62,200 | 516,104 | 392,216 |
+| Detail ON | 60,000 | 62,200 | 520,520 | 395,544 |
+
+ITCM grows exactly 608 bytes in each build; static RAM is unchanged. Normal
+QSPI load grows 64 bytes from placement/alignment, profiling loads are unchanged.
+Every build stays below the 64 KiB ITCM cap.
+
+Candidate SHA256 (`tanf-reduction`; frontend unchanged):
+
+- Detail OFF: `2e3c6c10862ea3a7872a5583a95fa60688e321a442c782423b7b561b1a151932`.
+- Normal: `2354b78d19292557a678428f1f331747a9eaeaf02b05f0fbf8d2e9eb1a62926a`.
+- Detail ON: `681f305f00e057a302a63596a0b262360cd46c9fd484568d149de80336fa5f2d`.
+
+Use the same combined ladder detail-OFF workload, including moving filter
+modulation and internal capture up to its 20-second limit. No per-invocation
+helper count is collected. Active USB import is excluded. Accepted reference:
+`6aeb791f294aa1a456ae03d3a0109e41d8d3afc4f3c241d136eafdbe55a2246f`.
+
+| Image / run | Duration | Windows / blocks | Mean cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Global LFO reference first | 90.174 s | 18 / 90,028 | 276,847.57 | 468,909 | 976.894 | 97.6894% |
+| Global LFO reference repeat | 90.361 s | 18 / 90,027 | 276,819.85 | 452,312 | 942.317 | 94.2317% |
+| Range helper first | 90.317 s | 18 / 90,022 | 277,337.24 | 467,376 | 973.700 | 97.3700% |
+| Range helper repeat | 90.351 s | 18 / 90,078 | 277,350.09 | 420,743 | 876.548 | 87.6548% |
+
+**Reject this relocation; restore the helper to QSPI.** Means rise 0.177% /
+0.192% (1.02 / 1.10 µs) for 608 additional ITCM bytes. Both observed peaks are
+lower, but the worst peak remains essentially unchanged (97.69% to 97.37%);
+the much lower repeat does not establish dependable worst-case headroom from
+two short screens. The mean cost and added ITCM are not justified by that tail
+evidence. The accepted tanf wrapper/kernel stay in ITCM, with their prior
+measurements intact. Large-angle helpers/tables were not exercised or relocated.
+
+Both screens complete 135 MIDI bursts, one Pattern file cycle and 960,000
+captured frames without capture errors. Sampled stream underruns/console drops
+and final USB-drop/ISR-log counters are zero. Evidence:
+`logs/stereo-0-ladder-20260928-{104037,104301}.{log,json}`,
+`logs/tanf-reduction-state.json`, 51-test output, all three builds/images/symbols/
+disassemblies, startup audits and `tanf-reduction-candidate.patch`.
+Reference captures: `logs/stereo-0-ladder-20260928-{095704,095929}.{log,json}`.
+Prior breaches, console-input attribution, full capacity/soak, runtime-memory,
+physical/listening and active-import gates remain open.

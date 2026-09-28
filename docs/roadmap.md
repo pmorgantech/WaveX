@@ -318,9 +318,9 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   Keep `-O2` as the accepted reference; global `-O3` was rejected. Any LTO revisit
   first needs a dependable hot-code placement contract and renewed startup,
   weak-HAL and memory-budget audits; the measured target-only trial regressed.
-  Audit and measure
-  any further QSPI range-reduction helper placement independently; do not move
-  unmeasured transitive callees with a retained math wrapper/kernel.
+  Establish a valid callback workload before relocating remaining large-angle
+  range-reduction helpers/tables; normal filter arguments do not exercise them.
+  Do not move unmeasured transitive callees with a retained math wrapper/kernel.
   A persistent bootloader-SRAM alternative requires an image below 480 KiB,
   D1/D2/D3 headroom, matched streaming/voice soak and flash/boot/DWT evidence.
 - **Exponential preparation:** measure the remaining moving-exponent cost before

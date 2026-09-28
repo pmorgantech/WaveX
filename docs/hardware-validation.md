@@ -2399,6 +2399,17 @@ a separate experiment requiring complete invalidation. Prior breaches,
 console-input attribution, capacity/soak, runtime-memory, physical/listening
 and active-import gates remain open.
 
+**2026-09-28 tanf range-reduction placement — rejected, gate still partial:**
+[Linked placement, startup audits and paired evidence](callback-performance-log.md#2026-09-28--tanf-range-reduction-code-in-itcm)
+record 51 passing focused tests and three builds. Mean callback cycles rise
+**0.177% / 0.192%** for 608 more ITCM bytes. Peaks are **97.3700% / 87.6548%**,
+but the worst is essentially unchanged from the reference's 97.6894%; two
+short screens do not establish dependable worst-case headroom. Both runs have
+zero capture/stream/console errors and USB-drop/ISR-log counters. Restore only
+the range helper to QSPI; accepted wrapper/kernel placement remains. Large-angle
+paths are unmeasured. Prior breaches, console-input attribution, capacity/soak,
+runtime-memory, physical/listening and active-import gates remain open.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).

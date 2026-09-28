@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Recorded and rejected isolated `tanf` range-reduction placement: 51 focused
+  tests and three startup-audited builds pass, but means rise 0.18–0.19% for
+  608 more ITCM bytes without dependable worst-case headroom. Helper stays QSPI.
+
 - Recorded and rejected caching the scheduler frame-anchor conversion: 78 timing/
   transport tests and three builds pass, but matched means remain flat with no
   consistent peak benefit. Original scheduler state and open gates remain.
