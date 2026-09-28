@@ -3394,3 +3394,52 @@ the preceding experiment. Evidence: `logs/stereo-0-ladder-20260928-{065318,06554
 sections, disassembly, table hash and 32 host test results. No production
 code-placement change is retained. Capacity/soak/runtime memory, physical
 acceptance and HV-042 active import stay open.
+
+## 2026-09-28 — CMSIS sine-table placement
+
+Source `0cd37da` plus only the WaveX linker rule for .rodata.sinTable_f32.
+The kernel stays in QSPI; the 2,052-byte read-only table moves into ITCM before
+the generic QSPI text/rodata rules can claim it. This follows the same startup
+proof as the preceding code-only trial: every linked LFO use, including
+AudioEngine::Init, occurs after InitItcm. No DSP algorithm or table value changes.
+
+The raw copied table is byte-identical to the accepted QSPI table: SHA256
+`0e805578a690fbf1eb1eca2bf611e78f6ffedf3cd3a876e76ebb119c56416850`.
+All three builds preserve QSPI kernel/ITCM table placement. Thirty-two existing
+LFO tests pass. Normal/detail-OFF/detail-ON ITCM is 56,856 / 56,976 / 56,864 bytes;
+AXI remains 515,008 / 516,104 / 520,520 and static DTCM remains 62,208.
+Normal QSPI load is 389,032 bytes. ITCM growth is 2,056 bytes including alignment.
+
+Image SHA256 identities (frontend unchanged):
+
+- Detail OFF: `a2b6cd72c26e457eb6ab436453fe68719f8804f4228d654f2260679db6d2e2b2`.
+- Detail ON: `c095d4b99f136190fe6b585ade9a9ec1c14b6b3139529fa71bb4cae6e7ad3db9`.
+- Normal: `dfe1711d22967617b677f463cccc038f78cb73dcfadff8442cf793c796463db7`.
+
+The mixer cache is excluded from these measured images. Evidence includes
+`logs/sine-table-table-check.json`, the input-section inspection, all three
+builds and symbol tables, the candidate patch, and the normal ELF disassembly.
+
+Matched detail-OFF combined workload, active USB import excluded:
+
+| Image / run | Duration | Windows / blocks | Mean callback cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Event-storage reference, first | 90.078 s | 18 / 90,032 | 287,235.25 | 474,473 | 988.485 | 98.8485% |
+| Event-storage reference, repeat | 90.081 s | 18 / 90,024 | 287,233.03 | 471,092 | 981.442 | 98.1442% |
+| Fresh identical reference | 91.237 s | 19 / 95,028 | 287,086.27 | 474,413 | 988.360 | 98.8360% |
+| Sine table, first | 90.228 s | 18 / 90,022 | 286,322.83 | 453,158 | 944.079 | 94.4079% |
+| Sine table, repeat | 90.174 s | 18 / 90,029 | 286,318.49 | 445,825 | 928.802 | 92.8802% |
+
+**Retain the byte-identical table in ITCM, with the kernel in QSPI.** Mean
+callback cost falls 0.318% / 0.318% (1.90 / 1.91 µs) versus the paired earlier
+reference, and 0.266% / 0.267% (1.59 / 1.60 µs) versus the fresh control. This
+repeatable whole-image gain justifies the 2,056-byte ITCM allocation. Peaks are
+lower in these screens but remain above the continuation threshold; they do
+not prove worst-case margin or erase the earlier deadline breaches.
+
+Both functional screens pass with 135 MIDI bursts and one Pattern file cycle
+each, zero sampled stream underruns/console drops and final zero USB-drop/ISR-log
+counters. Evidence: `logs/stereo-0-ladder-20260928-{070057,070322}.{log,json}` and
+`logs/sine-table-state.json`, alongside the image/ELF/table evidence above.
+Capacity/soak/runtime memory, physical MIDI/listening and HV-042 active USB
+import remain open. No custom sine approximation or phase/rate change is used.

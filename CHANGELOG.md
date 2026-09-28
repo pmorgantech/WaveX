@@ -950,6 +950,11 @@ versioning and release process.
 
 ### Changed
 
+- Daisy copies the byte-identical CMSIS sine table into ITCM while retaining
+  its kernel in QSPI. Matched callback means improve about 0.27–0.32%; two peaks
+  fall to 94.4079% / 92.8802%. The 2,056-byte ITCM cost is measured in all builds;
+  full capacity, runtime memory, listening and active-import gates remain open.
+
 - Daisy reuses bounded callback-owned event/selection arrays, removing two
   clearing calls and about 4.7 KiB of sequencer stack reservation. Matched means
   fall 1.17–1.18% (about 7.1 µs). The tradeoff is 4,800 bytes of array storage in AXI;

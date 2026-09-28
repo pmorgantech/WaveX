@@ -2220,6 +2220,16 @@ underruns/console drops and final USB-drop/ISR-log counters are zero. See
 The kernel remains in QSPI. No capacity, soak, listening or active-import
 acceptance is claimed; sine-table placement remains independently unmeasured.
 
+**2026-09-28 sine-table placement — still partial:** all three builds and
+32 LFO tests pass, with byte-identical lookup data in ITCM and the kernel in
+QSPI. Two combined screens reduce mean cost **0.27–0.32%** depending on paired/
+fresh reference, with peaks **94.4079% / 92.8802%**. Sampled stream underruns/
+console drops and final USB-drop/ISR-log counters are zero. See
+[startup proof, memory budgets, hashes and evidence](callback-performance-log.md#2026-09-28--cmsis-sine-table-placement).
+Retain the table, using **56,856 / 56,976 / 56,864 bytes** of ITCM in normal/
+detail-OFF/detail-ON builds. AXI and static DTCM are unchanged. These short
+screens do not pass capacity/soak, physical acceptance or active USB import.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).

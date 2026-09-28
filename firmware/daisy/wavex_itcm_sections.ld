@@ -16,6 +16,10 @@
         *(.text.HAL_SAI_RxCpltCallback)
         *(.text.HAL_SAI_RxHalfCpltCallback)
 
+        /* Global/voice LFO first use follows InitItcm. Keep the kernel in
+           QSPI to measure this read-only lookup table independently. */
+        *(.rodata.sinTable_f32)
+
         /* Shared by exp2f/expf/powf, none called before InitItcm. Keep their
            code in QSPI; only this table showed a useful measured mean gain. */
         *libm.a:libm_a-sf_exp2_data.o(.rodata)
