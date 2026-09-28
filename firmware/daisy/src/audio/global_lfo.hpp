@@ -1,4 +1,5 @@
 #pragma once
+#include "memory_sections.h"
 #include "spi_protocol/protocol.h"
 
 #include "lfo.hpp"
@@ -52,6 +53,7 @@ class GlobalLfo {
         if (pending_ && send(Protocol::MSG_GLOBAL_LFO_SYNC, &reply_, sizeof(reply_)) >= 0)
             pending_ = false;
     }
+    WAVEX_ITCM_CODE_NAMED("lfo.GlobalTick")
     float Tick(float tempo, bool playing, uint32_t run, bool note) {
         const bool changed = mailbox_.ConsumeLatest(active_);
         const auto& v = active_.value;

@@ -307,7 +307,7 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   Record and Play on device (HV-018e). Remeasure Locks mode against the historical
   243.52 ms baseline; the host invalidation regression does not establish device
   latency. Retain encoder/touch bursts, loaded rendering and physical acceptance.
-- **Compiler/placement experiments:** measure remaining global-LFO and filter-helper
+- **Compiler/placement experiments:** measure remaining filter-helper
   code/table placement separately. Prefer named WaveX
   functions to mangled-name linker rules. Check cold `TriggerGroup`/`ApplyTransport` callers before
   reclaiming their ITCM space. Keep startup-used `memcpy`/`memset` out of

@@ -2353,6 +2353,18 @@ Retain placement with unchanged math and state. Console-input attribution,
 earlier deadline breaches and capacity/soak, runtime-memory, physical/listening
 and active-import gates remain open.
 
+**2026-09-28 concrete global LFO placement — retained, gate still partial:**
+[Paired placement screen](callback-performance-log.md#2026-09-28--concrete-global-lfo-tick-in-itcm)
+records unchanged DSP/state with linked Tick in ITCM in all three builds.
+Four focused tests and startup audits pass. Two 90-second combined ladder runs
+reduce mean callback cycles 2.224% / 2.228% (13.12 / 13.14 µs); peaks are
+97.6894% / 94.2317%, with no consistent paired peak improvement. Each completes
+135 MIDI bursts, one Pattern file cycle and 960,000 captured frames without
+capture errors; stream/console/USB/ISR counters are zero. All image identities
+and raw capture paths are in the linked record. Prior deadline breaches and the
+separate console-input setup failure remain recorded. Full capacity/soak,
+runtime-memory, physical/listening and active-import gates remain open.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).

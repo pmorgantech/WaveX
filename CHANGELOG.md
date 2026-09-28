@@ -980,6 +980,10 @@ versioning and release process.
 
 ### Changed
 
+- Placed the concrete global-LFO tick in ITCM with unchanged DSP and state.
+  Three builds and startup audits pass; paired callback means fall 2.22–2.23%
+  (about 13.1 µs). Peak improvement is inconsistent; capacity gates stay open.
+
 - Placed concrete voice-LFO advancement/recomputation in ITCM with unchanged
   phase, math and feedback behavior. Fourteen focused tests and three builds
   pass; clean paired callback means fall about 0.37%. Near-deadline peaks and

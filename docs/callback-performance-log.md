@@ -4351,3 +4351,62 @@ Reference captures: `logs/stereo-0-ladder-20260928-{092207,092432}.{log,json}`.
 The earlier setup failure remains a separate open console-input finding; clean
 repeats do not erase it. Earlier deadline breaches and full capacity/soak,
 runtime-memory, physical/listening and active USB import gates remain open.
+
+## 2026-09-28 — concrete global LFO tick in ITCM
+
+Trial base: `fc816af`, retained voice-LFO placement. Add the existing named ITCM
+attribute to GlobalLfo::Tick and include its defining local header explicitly.
+The foreground settings/reset mailbox, cached-rate invalidation, transport/note
+restart rules and per-block phase/shape advancement are unchanged. No table,
+state, DSP algorithm or transitive library placement changes.
+
+Four focused GlobalLfo tests pass, covering revisions/duplicate reset, busy edit
+rejection, Project restore, synced tempo/rate caching and restart modes. All
+three firmware builds pass. Their linked startup audits again reach 183 early
+functions and no GlobalLfo/VoiceLfo method; DSP initialization and callback
+execution follow InitItcm. The 1,112-byte Tick symbol reaches `0xac` in ITCM in
+all three images. Its QSPI arm_sin_f32/ldexpf helpers are not moved implicitly.
+
+| Build | ITCM | Static DTCM | AXI | QSPI load |
+|---|---:|---:|---:|---:|
+| Normal | 59,472 | 62,200 | 515,040 | 389,256 |
+| Detail OFF | 59,592 | 62,200 | 516,104 | 392,216 |
+| Detail ON | 59,392 | 62,200 | 520,520 | 395,544 |
+
+ITCM grows 1,112 bytes in each build; static RAM is unchanged. All images fit
+below 64 KiB. Normal/detail-OFF QSPI load falls 24 bytes; detail ON grows 40
+bytes from code/alignment/veneer changes.
+
+Candidate SHA256 (`global-lfo-itcm`; frontend unchanged):
+
+- Detail OFF: `6aeb791f294aa1a456ae03d3a0109e41d8d3afc4f3c241d136eafdbe55a2246f`.
+- Normal: `ba08c14538072bbda8ec0ef04e8943f910e527f2ae98463b066e7dc85e6e2d2f`.
+- Detail ON: `621a1823c900509c66f85152af66f1bbf0db24d276107d0fb4305c498a471bd2`.
+
+Use the same combined ladder detail-OFF workload, including internal capture
+up to its 20-second limit. Active USB import is excluded. Voice-LFO reference:
+`4b3717b438e1eb6ebc7d82f407aaf50b4a741c540748753a1af190fdbcfe5fb6`.
+
+| Image / run | Duration | Windows / blocks | Mean cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Voice LFO reference first | 90.470 s | 18 / 90,020 | 283,144.53 | 468,462 | 975.962 | 97.5962% |
+| Voice LFO reference repeat | 90.043 s | 18 / 90,023 | 283,128.63 | 465,591 | 969.981 | 96.9981% |
+| Global LFO first | 90.174 s | 18 / 90,028 | 276,847.57 | 468,909 | 976.894 | 97.6894% |
+| Global LFO repeat | 90.361 s | 18 / 90,027 | 276,819.85 | 452,312 | 942.317 | 94.2317% |
+
+**Retain concrete global-LFO placement.** Paired means fall 2.224% / 2.228%
+(13.12 / 13.14 µs). The first peak slightly exceeds its paired reference;
+no consistent peak/headroom improvement is established. This measures the
+complete image, including instruction-fetch/layout effects, not an isolated
+kernel or a per-invocation saving.
+
+Both screens pass with 135 MIDI bursts, one Pattern file cycle, 960,000
+captured frames and zero capture errors. Clean-boot and final state checks
+show zero stream underruns, console drops, USB drops and ISR logging. Evidence:
+`logs/stereo-0-ladder-20260928-{095704,095929}.{log,json}`,
+`logs/global-lfo-itcm-{clean-boot-state,state}.json`, all three builds/images/
+symbols/disassemblies, startup audits, focused tests and candidate patch.
+Reference captures: `logs/stereo-0-ladder-20260928-{094540,094805}.{log,json}`.
+Earlier deadline breaches and the separate console-input setup failure remain
+recorded. Full capacity/soak, runtime-memory, physical/listening and active USB
+import gates remain open.
