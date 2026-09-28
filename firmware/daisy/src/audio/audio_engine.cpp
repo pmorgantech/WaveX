@@ -361,20 +361,22 @@ static bool StopTracksAndWait(uint16_t tracks) {
 // triggers queued before it (they reference the memory being released).
 // Returns true if any trigger was applied - the paraphonic envelope's
 // note-on edge (item 5).
+static WAVEX_ITCM_CODE_NAMED("live.Observe") void ObserveLiveInput(void*, LiveNoteEvent& event) {
+    s_arps.Get().Input(event);
+    s_seq_transport.RecordInput(
+        event.id.source, event.id.note, event.id.serial, event.velocity, event.tracks);
+}
+
 static bool drain_note_queue() {
     if (s_seq_voices)
         s_seq_voices->mailbox.AcquireLatest();
     s_arps.Get().Sync(s_seq_voices ? &s_seq_voices->mailbox.ConsumerValue() : nullptr,
                       s_voice_manager,
                       RecordArp);
-    const bool triggered = s_live_notes.Drain(
-        s_seq_voices ? &s_seq_voices->mailbox.ConsumerValue() : nullptr,
-        s_voice_manager,
-        [](LiveNoteEvent& event) {
-            s_arps.Get().Input(event);
-            s_seq_transport.RecordInput(
-                event.id.source, event.id.note, event.id.serial, event.velocity, event.tracks);
-        });
+    const bool triggered =
+        s_live_notes.Drain(s_seq_voices ? &s_seq_voices->mailbox.ConsumerValue() : nullptr,
+                           s_voice_manager,
+                           ObserveLiveInput);
     if (s_seq_transport.InputMode())
         s_seq_transport.PruneRecording([](uint8_t source, uint8_t note, uint32_t serial) {
             return source < 32 && s_live_notes.OverflowReleased({serial, source, note});

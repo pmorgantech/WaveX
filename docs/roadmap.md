@@ -77,7 +77,7 @@ work; temporarily lowering USB debug IRQ priority did not remove deadline
 breaches. Direct IRQ tracing also found a 120.5279% detailed block with no
 recorded IRQ overlap. Resolve burst admission, repeated sub-block render/modulation
 work and true event-to-IRQ entry latency, then repeat the complete gate with
-hot-path logging disabled. Normal AXI SRAM has only **13,888 bytes** of static margin; runtime
+hot-path logging disabled. Normal AXI SRAM has only **13,696 bytes** of static margin; runtime
 heap/stack and active-import memory remain unmeasured. Hot-path logging OFF
 short screens reached **123.2863% / 125.8208%** before driver placement and
 **108.5129% / 108.8279%** afterward; filter inlining screens still breach at
@@ -307,8 +307,8 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   Record and Play on device (HV-018e). Remeasure Locks mode against the historical
   243.52 ms baseline; the host invalidation regression does not establish device
   latency. Retain encoder/touch bursts, loaded rendering and physical acceptance.
-- **Compiler/placement experiments:** first make the live `LiveNoteRuntime::Drain`,
-  live `VoiceManager::TriggerBatch` path and render-slice helper concrete and
+- **Compiler/placement experiments:** make the live `VoiceManager::TriggerBatch`
+  path and render-slice helper concrete and
   ITCM-placed, one measured change at a time. Prefer named WaveX functions to
   mangled-name linker rules. Check cold `TriggerGroup`/`ApplyTransport` callers
   before reclaiming their ITCM space. Then measure vendor SAI dispatch and math

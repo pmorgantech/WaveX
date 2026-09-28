@@ -27,12 +27,15 @@ class LiveNoteRuntime {
         LiveNoteEvent event;
         return queue_.Peek(event);
     }
-    struct IgnoreInput {
-        void operator()(const LiveNoteEvent&) const {}
-    };
     bool OverflowReleased(LiveNoteId id) const { return queue_.OverflowReleased(id); }
-    template <typename Observe = IgnoreInput>
-    bool Drain(const SequencerVoiceMap* map, VoiceManager& voices, Observe observe = {}) {
+    // Observer/context are borrowed only for this synchronous drain. Keep this
+    // function concrete so GCC retains its ITCM section (templates lose it).
+    using Observe = void (*)(void*, LiveNoteEvent&);
+    WAVEX_ITCM_CODE_NAMED("live.Drain")
+    bool Drain(const SequencerVoiceMap* map,
+               VoiceManager& voices,
+               Observe observe = nullptr,
+               void* context = nullptr) {
         bool any_trigger = false;
         uint16_t mono = 0;
         if (map)
@@ -105,7 +108,8 @@ class LiveNoteRuntime {
                         else
                             cutoff_active_ &= static_cast<uint16_t>(~(1u << track));
                     }
-            observe(event);
+            if (observe)
+                observe(context, event);
             if (!event.velocity) {
                 flush();
                 voices.ReleaseLive(event.id);

@@ -2219,3 +2219,53 @@ vendor dispatch/math placement and preparation at verified change boundaries.
 One review correction is already established: ordinary mute edits update the
 pending Pattern revision, and `CommitPendingPattern` installs them without
 advancing `PatternEpoch`; epoch-only mute caching would miss those edits.
+
+## 2026-09-27 — Concrete live-note drain placement
+
+Source `95b1df9` plus the first callback-roadmap experiment. `LiveNoteRuntime::Drain`
+is a non-template ITCM function with an optional function-pointer observer and
+borrowed context. The observer runs synchronously after binding-cutoff filtering
+and before playback, preserving mutable arpeggiator routing and sequencer
+recording order. The production observer is also a named ITCM function. Queue
+budgets, held-key ownership, release barriers and admission order are unchanged.
+
+All three firmware variants build; **18 focused host tests pass**. Profile ELF
+places `Drain` at `0x6660` (2,616 bytes) and `ObserveLiveInput` at `0x5398`
+(720 bytes). The compiler now outlines a fallback `TriggerBatch` in QSPI in
+addition to the existing live batch; this code-generation difference is included
+in the whole-callback comparison rather than hidden by annotation-only claims.
+Normal static ITCM is **49,576 / 65,536**, AXI **510,592 / 524,288** (13,696
+bytes margin), DTCM 62,208 / 65,536 static budget, DMA D2 22,268 and CPU D2
+143,648 bytes. Normal QSPI is 384,848 bytes. Detail OFF uses 49,656 ITCM /
+511,656 AXI; detail ON uses 50,264 / 515,400. Runtime margins remain open.
+
+Image SHA256 identities (frontend unchanged):
+
+- Detail OFF: `b276c1835f690837d97b443d320ceb018cd1e0a2d69c5628d57d6e8ba2b83361`.
+- Normal: `e65d993981a6dcfd07464a341c5507f6b08556c57aabe0a0665eccb6c637ea46`.
+- Detail ON, build only: `dd35b8c7e97ea8dec912412e64f45ab0ef4070db3da768d38df2471ceda6a34a`.
+
+Same matched combined eight-Mono workload, QSPI `-O2`, 480 MHz, 48 kHz / 48
+frames, detail OFF and hot-path logs OFF as the accepted prepared-pitch build.
+Streaming, internal recording, arp, live locks, moving modulation and MIDI
+bursts are enabled; active USB import remains excluded. Detailed images are
+build-only for this comparison.
+
+| Image / run | Duration | Windows / blocks | Weighted mean cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Prepared pitch, first | 90.188 s | 18 / 90,046 | 312,558.72 | 524,681 | 1,093.085 | 109.3085% |
+| Prepared pitch, repeat | 90.217 s | 18 / 90,052 | 312,538.84 | 484,233 | 1,008.819 | 100.8819% |
+| Concrete drain, first | 90.088 s | 18 / 90,040 | 300,110.17 | 461,961 | 962.419 | 96.2419% |
+| Concrete drain, repeat | 90.336 s | 18 / 90,029 | 300,185.85 | 494,937 | 1,031.119 | 103.1119% |
+
+Retain the concrete drain: both means are about **4.0% lower** (roughly 25.8 µs
+per callback). Peak ranges overlap and the repeat still breaches 1 ms, so no
+reliable worst-case gain or capacity pass is established. Both functional runs
+pass with 135 MIDI bursts and one Pattern file cycle each; sampled stream
+underruns/console drops and final USB-drop/ISR-log counters are zero. Evidence:
+`logs/stereo-0-ladder-20260928-{030131,030355}.{log,json}`,
+`logs/concrete-drain-state.json` and `logs/concrete-drain-*-symbols.txt`.
+
+Continue concrete batch/render helpers next. Earlier 85.3713%, 86.5040%,
+121.8796% and later deadline breaches remain valid; full HV-019 capacity/soak,
+runtime memory, physical listening and active-import HV-042 remain open.

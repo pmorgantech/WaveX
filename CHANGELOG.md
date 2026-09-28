@@ -927,6 +927,11 @@ versioning and release process.
 
 ### Changed
 
+- Daisy live-note draining now uses a concrete ITCM function and a synchronous
+  borrowed observer/context, preserving queue and admission semantics. Matched
+  short runs lower mean callback cost about 4.0%; peaks of 962 / 1,031 µs still
+  include a deadline breach. Full capacity and physical acceptance remain open.
+
 - Evaluated and rejected a two-entry Daisy cutoff/pitch lock cache: matched
   short runs increased mean callback cost about 0.30–0.37%, with overlapping
   peaks and continued deadline breaches. Recorded image identities and results;

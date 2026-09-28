@@ -2053,6 +2053,13 @@ adopted; production retains the prepared-pitch build. See
 for experimental image identities and comparison limits. Full 019a/019b,
 physical listening, runtime memory and active-import validation remain open.
 
+**2026-09-27 concrete live-drain follow-up — still partial:** the named ITCM
+drain/observer lowers short-run mean callback cost about 4.0%. Functional checks
+pass, but peaks **96.2419% / 103.1119%** still include a deadline breach. See
+[placement evidence](callback-performance-log.md#2026-09-27--concrete-live-note-drain-placement)
+for image identities, memory use and limits. Full 019a/019b, physical listening,
+runtime memory and active-import gates remain open.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).
