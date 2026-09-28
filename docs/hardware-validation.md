@@ -2256,6 +2256,18 @@ ISR-log counters are zero. See [hashes, workload and evidence](callback-performa
 Restore the existing callback path. The deadline breach remains recorded;
 no capacity/soak, physical analog or active-import acceptance is claimed.
 
+**2026-09-28 SVF preparation — both variants rejected, gate still partial:**
+42 filter tests and all three builds pass for each variant. Refresh-on-selection
+lowers means 0.37–0.41% across SVF/ladder, but raises paired run peaks (ladder
+**99.7329% / 99.4015%**) and grows ITCM by about 1.2 KiB. The smaller cached-g
+variant regresses SVF means **0.45–0.46%** and adds 64 DTCM bytes. Six candidate
+screens capture 960,000 frames each with zero capture/stream/console errors;
+final USB-drop/ISR-log counters are zero. See [image identities, window maxima
+and limitations](callback-performance-log.md#2026-09-28--inactive-svf-stage-and-ladder-retune-experiments).
+Original filters remain. No capacity/soak, physical listening or active-import
+acceptance is claimed. The linked ladder already elides the duplicate loop
+calculation; no source rewrite or gain is claimed for that existing behavior.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).

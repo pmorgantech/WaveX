@@ -13,6 +13,11 @@ versioning and release process.
 
 ### Added
 
+- Recorded two rejected SVF second-stage preparation variants. Small mean gains
+  in the first came with higher observed peaks and extra ITCM; the smaller cached
+  variant regressed means. Linked code already removes the duplicate ladder
+  loop calculation. Original filters and open capacity gates are preserved.
+
 - Recorded and rejected the disabled-CV mailbox guard: paired callback means
   regress 0.63–0.67% despite smaller code/state, and one peak reaches 100.6462%.
   The original callback path and open capacity/physical gates are preserved.

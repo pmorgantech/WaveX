@@ -3611,3 +3611,103 @@ above. Evidence: `logs/stereo-0-ladder-20260928-{072807,073031}.{log,json}`,
 the separate enabled compile, ELF/symbol evidence and thirteen host tests.
 No production code change is retained. Capacity/soak/runtime memory, physical
 analog-CV checks and HV-042 active import remain open.
+
+## 2026-09-28 — Inactive SVF stage and ladder retune experiments
+
+The accepted linked VoiceFilter::Retune already eliminates the first redundant
+ladder UpdateLoop across SetFreq followed by SetRes. Its ladder branch contains
+three explicit divisions: normalized frequency, the integrator coefficient and the final
+feedback-loop reciprocal. There is no extra loop reciprocal to remove. Evidence:
+`logs/ladder-retune-existing-elision.txt`, from the accepted recorder ELF; Retune
+is 660 bytes in normal/detail-OFF/detail-ON images. No ladder source refactor or
+new performance gain is claimed for this existing compiler optimization.
+
+Two SVF variants were built over `bf9d820`, with DTCM relocation excluded:
+
+1. **Refresh on selection:** skip second-stage coefficients in 12 dB mode;
+   call UpdateCoeffs when selecting 24 dB. This preserves state but repeats
+   first-stage tuning, including TanPi, on the transition. VoiceFilter applies
+   configuration to both objects, so this can also affect the ladder workload.
+2. **Cache tuning:** retain the derived g value and refresh only b1..b3 when
+   selecting 24 dB. Every valid cutoff/sample-rate update refreshes g; boundary
+   states bypass the second stage until valid tuning returns. This avoids the
+   extra first-stage calculation at a cost of 64 bytes across the voices.
+
+Both preserve the second-stage reset policy and first-stage integrator history.
+Forty-two filter tests pass, including an experimental exact-output test against
+an explicitly refreshed filter across rates, modes, boundary/valid tuning and
+slope changes. The added test is archived with the candidate patches, not retained
+on its own. All three firmware builds fit and sample kernels remain inlined.
+
+| Image | ITCM normal / detail OFF / detail ON | Static DTCM | Normal QSPI load |
+|---|---:|---:|---:|
+| Recorder reference | 56,880 / 57,000 / 57,016 | 62,208 | 389,344 |
+| Refresh on selection | 58,112 / 58,232 / 58,232 | 62,208 | 390,896 |
+| Cache tuning | 57,192 / 57,312 / 57,320 | 62,272 | 389,752 |
+
+AXI is unchanged at 515,040 / 516,104 / 520,520 bytes. Earlier `svf-stage-cv`
+images included the rejected CV guard and were never flashed. Measured
+`svf-stage-recorder` and `svf-stage-cached` exclude that guard and the separate
+DTCM placement candidate.
+
+Image SHA256 identities (frontend unchanged):
+
+| Image | Detail OFF | Normal | Detail ON |
+|---|---|---|---|
+| Recorder reference | `5e67c1c36b95eef91f8233ee7763aca0437843fd5ef0ad4bb840f21590092f54` | `424e2386aa906fa79ae4620725fa7f7aa91daae91f8d6b16672dc2a7b4912a74` | `c1f0ba2417713569be84cbf212d1917cf16740106a3e321dd6a01c4ca452900c` |
+| Refresh on selection | `1946bc1ef137ab5d2b63cc0f7ccdf6ad02679ffa8358799cf3df5ce04c5823a8` | `744c512e4fbaa55b9d53ab4a6f3ccc947c83e52d0cc3ada3ff76df22e7075e2c` | `5ad7967d010c9c3602f631fe09aea34b4aa6b38f557df249dde5da65a1ffd7e9` |
+| Cache tuning | `b2731704b2964387a75d14e7af5d2d2dad47e0175185f7b77298044d1d9dbac4` | `84f061df649d5d58c28947a53d6184c072ae95ee022d78e0855b033231a2dc29` | `9f6aa59fd77c0c018c93f6b0acadcc79fa113142713dc282542bdc7641540977` |
+
+Matched detail-OFF combined workloads, active USB import excluded. The SVF
+reference changes only the existing topology option from the ladder workload.
+Recording reaches its 20-second limit early in each approximately 90-second
+screen; these are whole-workload means, not isolated filter-kernel costs.
+
+| Workload / image / run | Duration | Windows / blocks | Mean cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| SVF reference, first | 91.215 s | 18 / 90,031 | 268,119.01 | 407,179 | 848.290 | 84.8290% |
+| SVF reference, repeat | 90.282 s | 18 / 90,032 | 268,120.70 | 433,287 | 902.681 | 90.2681% |
+| SVF refresh, first | 90.403 s | 18 / 90,027 | 267,015.41 | 466,006 | 970.846 | 97.0846% |
+| SVF refresh, repeat | 90.196 s | 18 / 90,032 | 267,069.64 | 443,923 | 924.840 | 92.4840% |
+| SVF cached, first | 90.159 s | 18 / 90,033 | 269,346.00 | 460,333 | 959.027 | 95.9027% |
+| SVF cached, repeat | 90.138 s | 18 / 90,035 | 269,338.85 | 430,787 | 897.473 | 89.7473% |
+| Ladder reference, first | 90.798 s | 18 / 90,206 | 284,526.92 | 459,665 | 957.635 | 95.7635% |
+| Ladder reference, repeat | 90.126 s | 18 / 90,019 | 284,530.63 | 453,946 | 945.721 | 94.5721% |
+| Ladder refresh, first | 90.364 s | 18 / 90,024 | 283,474.79 | 478,718 | 997.329 | 99.7329% |
+| Ladder refresh, repeat | 90.170 s | 18 / 90,030 | 283,390.13 | 477,127 | 994.015 | 99.4015% |
+
+**Reject both SVF variants; retain the original filter.** The first reduces
+means 0.39–0.41% on SVF and 0.37–0.40% on ladder, but costs about 1.2 KiB ITCM
+and raises all paired run peaks. Across the 36 SVF reporting windows, the number
+whose maximum exceeds 90% grows from 1 to 6; window-maximum p90 grows from
+406,763.5 to 440,963 cycles. These are statistics of five-second window maxima,
+not per-callback percentiles or proof of a specific stall. This trade does not
+establish improved headroom. Extra transition tuning is a concrete added cost;
+layout/fetch effects and IRQ overlap are not isolated here.
+
+The cached variant removes that redundant transition calculation and reduces
+code growth, but regresses SVF means 0.458% / 0.454% (2.56 / 2.54 µs) and uses
+64 extra DTCM bytes. It is rejected on its primary workload; no additional ladder
+screen is needed once its primary workload already regresses.
+No coefficient algorithm, voice layout or test-only residue is retained.
+
+All six candidate screens pass their functional checks with 135 MIDI bursts,
+one Pattern file cycle and 960,000 captured frames each, zero capture errors,
+zero sampled stream underruns/console drops and final zero USB-drop/ISR-log
+counters. The first reference in each topology uses 137 bursts; the other
+references use 135. Evidence:
+
+- SVF reference: `logs/stereo-0-svf-20260928-{073528,073753}.{log,json}` and
+  `logs/svf-reference-state.json`.
+- First variant: `logs/stereo-0-svf-20260928-{074221,074446}.{log,json}` and
+  `logs/stereo-0-ladder-20260928-{074743,075008}.{log,json}`, with
+  `logs/svf-stage-recorder-state.json` / `logs/svf-stage-ladder-state.json`.
+- Cached variant: `logs/stereo-0-svf-20260928-{075439,075703}.{log,json}` and
+  `logs/svf-stage-cached-state.json`.
+- `logs/svf-stage-window-peaks.json`, candidate patches, all three builds/images/
+  symbols, linked disassembly and 42-test outputs for both variants.
+
+Capacity/soak/runtime memory, filter listening/response acceptance and HV-042
+active import remain open. The higher observed peaks are preserved despite zero
+stream-underrun counters. A fresh accepted ladder control precedes the next
+DTCM experiment; no conclusion here requires that later control to pass.
