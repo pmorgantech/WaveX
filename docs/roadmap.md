@@ -356,9 +356,8 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   3. Measure inline idle paths for disabled LFO work and evaluate removal
      of redundant CPU metering. Move telemetry roots and
      recording normalization to foreground snapshots with explicit field meaning
-     and overflow bounds. Evaluate DTCM mixer/master
-     state without violating DMA,
-     initialization or the 64 KiB static DTCM cap reserved against stack growth.
+     and overflow bounds. Preserve the 64 KiB static DTCM cap reserved
+     against stack growth when evaluating remaining state layout.
   4. Split prepared Track DSP settings from compact per-zone sample records;
      prepare fade frames, envelope rates, LFO constants and filter coefficients
      in the foreground where lock/live-edit ownership permits. Evaluate once-per-

@@ -3711,3 +3711,109 @@ Capacity/soak/runtime memory, filter listening/response acceptance and HV-042
 active import remain open. The higher observed peaks are preserved despite zero
 stream-underrun counters. A fresh accepted ladder control precedes the next
 DTCM experiment; no conclusion here requires that later control to pass.
+
+## 2026-09-28 — callback-private mixer state in DTCM
+
+Trial base: accepted recorder batching `6b8c3f9`; intervening commits only record
+rejected CV/SVF experiments. The original filters and analog mailbox path are
+present. Move only `TrackMixer` (532 bytes), `MasterGain` (20) and
+`MixMeterWindow` (72) from cacheable AXI into static DTCM. Their 624 bytes are
+CPU-only and callback-owned after initialization; no DMA buffer or foreground
+mailbox moves. Render scratch is already eliminated by `f7cdb05`.
+
+`InitDtcmBss` precedes `InitDSP`/`AudioEngine::Init`. Existing `Reset`,
+`SetSampleRate` and `Init` calls establish every live field before audio starts.
+Scene arrays are unread while the reset scene-frame count is zero; recall fills
+all of them before activating a transition. This does not rely on C++ defaults
+surviving NOLOAD clearing. Host mixer/master/meter tests: 43 pass.
+
+| Build | ITCM | Static DTCM | AXI | QSPI load |
+|---|---:|---:|---:|---:|
+| Normal | 56,880 | 62,832 | 514,400 | 388,716 |
+| Detail OFF | 57,000 | 62,832 | 515,464 | 391,616 |
+| Detail ON | 57,016 | 62,832 | 519,496 | 394,920 |
+
+Static DTCM grows 624 bytes, leaving 2,704 below the 64 KiB project cap that
+reserves the remaining physical DTCM for stacks. AXI falls 640/640/1,024 bytes
+including alignment; ITCM is unchanged. These are link budgets, not a runtime
+stack-watermark result. Linked addresses of meter/master/mixer are respectively
+`0x2000cb08`, `0x2000cb50`, `0x2000cb64`.
+
+Candidate image SHA256 (`hot-dtcm-recorder`; frontend unchanged):
+
+- Detail OFF: `0777adcc7930c5344e139a8d7ebb1280096905a3772c149bbe5b343ec5aae0d1`.
+- Normal: `09ec53f784764c4bb9f19b48dedf27a5fbe1a32c99708945b01bc63129fa6f28`.
+- Detail ON: `f5d5fb69ac1ee60392b4f42baf96f12f1c8647ebe95fbb7acb206aa60756526c`.
+
+Preliminary `hot-dtcm-svf`/`hot-dtcm-cached` builds included rejected filter
+experiments and were not flashed. All measured candidate images contain only
+this placement change over the recorder baseline.
+
+Fresh matched detail-OFF ladder references use the accepted recorder image
+`5e67c1c36b95eef91f8233ee7763aca0437843fd5ef0ad4bb840f21590092f54`.
+The existing combined workload includes internal capture (its 20-second limit),
+MIDI bursts/expression, Mono fallback, modulation, locks, arp, stream and Pattern
+file activity. Active USB import is excluded. Meter subscriptions occur during
+navigation; this is not a continuous-meter workload.
+
+| Image / run | Duration | Windows / blocks | Mean cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Reference first | 90.179 s | 18 / 90,031 | 284,704.60 | 469,575 | 978.281 | 97.8281% |
+| Reference repeat | 90.284 s | 18 / 90,026 | 284,599.23 | 483,584 | 1,007.467 | 100.7467% |
+
+| Combined first | 90.549 s | 19 / 95,055 | 285,417.68 | 474,153 | 987.819 | 98.7819% |
+| Combined repeat | 90.057 s | 18 / 90,301 | 285,591.61 | 461,706 | 961.888 | 96.1887% |
+
+**Reject combined placement.** Means regress 0.250% / 0.349% (1.49 / 2.07 µs).
+One peak rises and one falls; two short screens do not establish tail-latency
+improvement. Both pass their functional checks with 135 MIDI bursts, one Pattern
+file cycle, 960,000 captured frames and zero capture errors. Sampled stream
+underruns/console drops and final USB-drop/ISR-log counters remain zero.
+The two fresh reference means are within 0.03–0.06% of the earlier recorder
+measurements; the paired candidate regressions are larger. Layout and fetch
+changes remain confounded; these numbers do not prove DTCM loads are slower.
+
+Candidate evidence: `logs/stereo-0-ladder-20260928-{081112,081338}.{log,json}`,
+`logs/hot-dtcm-recorder-state.json` and `logs/hot-dtcm-candidate.patch`.
+The 19-window first capture includes reporting windows straddling the measured
+interval, as with the existing five-second profiler; counts are shown explicitly.
+
+### Master gain alone
+
+Separate the 20-byte per-sample master ramp from the mixer/meter placement.
+All three builds fit: static DTCM 62,232 (+24 with alignment), AXI
+515,008 / 516,072 / 520,520, ITCM unchanged at 56,880 / 57,000 / 57,016,
+and QSPI load 389,320 / 392,216 / 395,520 bytes. The same explicit Init proof
+and host tests apply; mixer and meter remain in AXI.
+
+- Detail OFF: `d89b164da37d7046b53c5a8ed96bc09518f4fd154f93d8e59de866213f36bac6`.
+- Normal: `3455dfb8b1b491df1b472db1a286e29153e07786c4053916bf39802c50a40d46`.
+- Detail ON: `10396bfd8341b911b07d04ba18f70fdf9bb3180ad6b0e876f2cc3eb93ae68130`.
+
+| Image / run | Duration | Windows / blocks | Mean cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Master only first | 90.481 s | 18 / 90,024 | 284,711.65 | 446,019 | 929.206 | 92.9206% |
+| Master only repeat | 90.248 s | 18 / 90,025 | 284,737.23 | 472,090 | 983.521 | 98.3521% |
+
+**Do not retain master-only placement.** Means are effectively flat
+(+0.0025% / +0.0485%, 0.015 / 0.288 µs), with no demonstrated repeated mean
+benefit. Both observed peaks are below the fresh reference peaks, but the repeat
+still approaches the deadline; this small sample does not establish a reliable
+tail improvement worth spending DTCM headroom. No claim is made that AXI is
+intrinsically faster. The original three object placements are restored.
+
+Both screens pass with 135 MIDI bursts, one Pattern file cycle and 960,000
+captured frames each. Capture errors, sampled stream underruns/console drops
+and final USB-drop/ISR-log counters are zero. Evidence:
+`logs/stereo-0-ladder-20260928-{081757,082022}.{log,json}`,
+`logs/master-dtcm-recorder-state.json`, the three `master-dtcm-recorder` builds,
+images/symbols/disassembly and `logs/master-dtcm-candidate.patch`.
+No continuous-meter, listening, runtime memory, capacity/soak or active-import
+acceptance is claimed. A future placement retry needs a workload isolating the
+state accesses or a measured runtime-memory need; do not repeat this trial on
+the assumption that DTCM placement alone guarantees a win.
+
+Reference evidence: `logs/stereo-0-ladder-20260928-{080403,080628}.{log,json}`
+and `logs/pre-dtcm-reference-state.json`. Candidate builds, symbols, disassembly
+and focused test logs use `logs/hot-dtcm-*`. The reference deadline breach is
+preserved; zero stream-underrun counters do not pass the capacity gate.

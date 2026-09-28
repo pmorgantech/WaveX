@@ -13,6 +13,11 @@ versioning and release process.
 
 ### Added
 
+- Recorded DTCM mixer/master/meter and isolated master-only placement trials.
+  Combined means regress 0.25–0.35%; master-only means are flat. Original
+  placements remain, with the fresh reference's 100.7467% deadline breach and
+  open capacity/physical gates preserved.
+
 - Recorded two rejected SVF second-stage preparation variants. Small mean gains
   in the first came with higher observed peaks and extra ITCM; the smaller cached
   variant regressed means. Linked code already removes the duplicate ladder

@@ -2268,6 +2268,18 @@ Original filters remain. No capacity/soak, physical listening or active-import
 acceptance is claimed. The linked ladder already elides the duplicate loop
 calculation; no source rewrite or gain is claimed for that existing behavior.
 
+**2026-09-28 hot-state DTCM trials — not retained, gate still partial:**
+43 focused mixer/master/meter tests and all three builds pass. Combined placement
+uses 624 more DTCM bytes and regresses means **0.25–0.35%**; master-only means are
+flat. Four candidate screens pass their functional checks with zero capture,
+stream, console, USB-drop and ISR-log counters. The fresh reference peak of
+**100.7467%** remains a deadline breach; candidate peaks are **98.7819% / 96.1887%**
+and **92.9206% / 98.3521%** respectively. See [identities, initialization proof,
+budgets and limitations](callback-performance-log.md#2026-09-28--callback-private-mixer-state-in-dtcm).
+Original AXI placements remain. Short timing screens do not establish improved
+tails or pass continuous metering, physical listening, runtime-memory,
+capacity/soak or active USB import acceptance.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).
