@@ -976,6 +976,10 @@ versioning and release process.
 
 ### Changed
 
+- Placed the original `tanf` wrapper and kernel in ITCM after linked startup
+  audits. Matched callback means fall 0.15–0.19% with unchanged math and static
+  RAM; the near-deadline repeat peak leaves capacity acceptance open.
+
 - Daisy CPU telemetry reuses the existing DWT duration, removing two redundant
   TIM2 reads per callback and eight aligned bytes of DTCM. First-sample, min/max
   and 1 Hz smoothing behavior are preserved. Matched whole-callback timing is

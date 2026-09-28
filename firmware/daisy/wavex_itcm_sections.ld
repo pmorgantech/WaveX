@@ -23,6 +23,10 @@
         /* Shared by exp2f/expf/powf, none called before InitItcm. Keep their
            code in QSPI; only this table showed a useful measured mean gain. */
         *libm.a:libm_a-sf_exp2_data.o(.rodata)
+        /* Filter initialization and tanf first use follow InitItcm.
+           Wrapper/kernel placement is measured; range reduction stays QSPI. */
+        *libm.a:libm_a-sf_tan.o(.text)
+        *libm.a:libm_a-kf_tan.o(.text)
         . = ALIGN(4);
         __itcm_text_end__ = .;
     } > ITCMRAM AT > QSPIFLASH

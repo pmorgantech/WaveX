@@ -4144,3 +4144,65 @@ startup audits, plus `logs/powf-code-candidate.patch`. Reference captures:
 `logs/stereo-0-ladder-20260928-{085025,085251}.{log,json}`.
 The linker candidate is restored. Capacity/soak, runtime-memory,
 physical/listening and active USB import gates remain open.
+
+## 2026-09-28 — tanf wrapper and kernel in ITCM
+
+Trial base: `f9d4d6e`, accepted CPU telemetry with both powf placement trials
+restored. Select `libm_a-sf_tan.o(.text)` (84 bytes) and
+`libm_a-kf_tan.o(.text)` (448 bytes). Original coefficients in their literal
+pools move with code. No filter calculation or approximation changes.
+`__ieee754_rem_pio2f`, its general reduction kernel and fabsf stay in QSPI;
+this is a wrapper/kernel experiment, not relocation of every transitive callee.
+
+All three linked startup audits reach the same 183 functions from constructors
+and early-main/reset helpers, with no pre-copy use of tanf or its kernel. The
+current linked cosf does not use tanf's range reducer; no shared startup callee
+is moved. Existing ITCM initialization and vendor source are unchanged.
+
+| Build | ITCM | Static DTCM | AXI | QSPI load |
+|---|---:|---:|---:|---:|
+| Normal | 57,400 | 62,200 | 515,040 | 389,296 |
+| Detail OFF | 57,520 | 62,200 | 516,104 | 392,256 |
+| Detail ON | 57,600 | 62,200 | 520,520 | 395,552 |
+
+Normal tanf/kernel addresses are `0xdc78` / `0xdccc`, detail OFF
+`0xdcd0` / `0xdd24`, detail ON `0xdd48` / `0xdd9c`; sizes are 84 / 448 bytes
+in every image. ITCM grows 544 / 536 / 544 bytes including alignment/veneers;
+all builds fit and static RAM is unchanged.
+
+Candidate SHA256 (`tanf-kernel`; frontend unchanged):
+
+- Detail OFF: `472975516352f1b6fda5897fc4c62433da1c6bb4078fbc6ab850d87aa89cebe8`.
+- Normal: `b9b07b51194fcf9a0e9ec215feadedc379a5353c6f299d8037b800cb4c0e9c3d`.
+- Detail ON: `ec6b69a6336944bdcf3387f590bf54c282edef3378f201dc42d5efeba03fe13a`.
+
+Use the unchanged detail-OFF combined ladder/MIDI/Mono/modulation/locks/arp/
+stream/file workload with internal capture up to its 20-second limit. Moving
+cutoff can reach the exact-tangent branch above 12 kHz; this screen does not
+count tanf invocations or isolate its kernel cost. Active USB import is excluded.
+CPU reference image:
+`0e110c8f8f5ab88289b14f9501b323798741bf48a00e078c0933a92f4b2cc9f6`.
+
+| Image / run | Duration | Windows / blocks | Mean cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| CPU reference first | 90.413 s | 18 / 90,027 | 284,625.57 | 460,731 | 959.856 | 95.9856% |
+| CPU reference repeat | 90.342 s | 18 / 90,026 | 284,692.41 | 472,232 | 983.817 | 98.3817% |
+| Tanf first | 90.564 s | 18 / 90,021 | 284,199.76 | 440,243 | 917.173 | 91.7173% |
+| Tanf repeat | 90.352 s | 18 / 90,022 | 284,164.83 | 467,276 | 973.492 | 97.3492% |
+
+**Retain wrapper/kernel placement for the small repeated mean reduction:**
+0.150% / 0.185% (0.89 / 1.10 µs). Both observed peaks are below their paired
+controls, but the repeat remains near the deadline and two short screens do not
+establish a reliable worst-case improvement. These are whole-image results;
+linked layout/cache effects and the math body's own savings are not separated.
+No numerical behavior changes, new state, dependency or callback work are added.
+
+Both screens pass with 135 MIDI bursts, one Pattern file cycle, 960,000 captured
+frames and zero capture errors. Sampled stream underruns/console drops and final
+USB-drop/ISR-log counters are zero. Evidence:
+`logs/stereo-0-ladder-20260928-{092207,092432}.{log,json}`,
+`logs/tanf-kernel-state.json`, all three builds/images/symbols/disassemblies and
+startup audits, plus `logs/tanf-kernel-candidate.patch`. Reference captures:
+`logs/stereo-0-ladder-20260928-{085025,085251}.{log,json}`.
+Earlier deadline breaches and full capacity/soak, runtime-memory,
+physical/listening and active USB import gates remain open.

@@ -316,8 +316,9 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   diagnostic configurations; annotations alone do not establish placement.
   The independent `69aa1f6` candidate remains unmerged and unmeasured here.
   Keep `-O2` as the accepted reference; global `-O3` was rejected. Measure LTO
-  separately, including weak HAL symbols and placement. Benchmark remaining
-  QSPI filter-math code (`tanf`) before selective relocation.
+  separately, including weak HAL symbols and placement. Audit and measure
+  any further QSPI range-reduction helper placement independently; do not move
+  unmeasured transitive callees with a retained math wrapper/kernel.
   A persistent bootloader-SRAM alternative requires an image below 480 KiB,
   D1/D2/D3 headroom, matched streaming/voice soak and flash/boot/DWT evidence.
 - **Exponential preparation:** measure the remaining moving-exponent cost before

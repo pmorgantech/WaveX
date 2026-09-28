@@ -2321,6 +2321,16 @@ errors and final USB-drop/ISR-log counters. See [identities and evidence](callba
 Restore the QSPI implementation. Earlier deadline breaches and capacity/soak,
 runtime-memory, physical/listening and active-import gates remain open.
 
+**2026-09-28 tanf wrapper/kernel — retained, gate still partial:**
+Three builds and linked startup audits pass. Matched means fall
+**0.150% / 0.185%** (0.89 / 1.10 µs); peaks are **91.7173% / 97.3492%**.
+Both screens pass functional checks with zero capture/stream/console errors
+and final USB-drop/ISR-log counters. See [image identities, placement and evidence](callback-performance-log.md#2026-09-28--tanf-wrapper-and-kernel-in-itcm).
+Retain unchanged math in ITCM, with range helpers still in QSPI. The repeat
+remains near the deadline; no dependable tail or full capacity gain is proved.
+Earlier breaches and capacity/soak, runtime-memory, physical/listening and
+active-import gates remain open.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).
