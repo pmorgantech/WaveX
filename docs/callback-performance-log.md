@@ -4277,3 +4277,77 @@ Source and API comments are restored together. No new numerical algorithm was
 introduced; three builds and the two-board workload validate the candidate,
 not physical/listening or full capacity acceptance. Earlier deadline breaches
 and capacity/soak, runtime-memory and active-import gates remain open.
+
+## 2026-09-28 — concrete voice LFO code in ITCM
+
+Trial base: `ae9cc4e`, retained tanf placement with the RMS experiment restored.
+Apply the existing named ITCM attribute to VoiceLfo::Advance and Recompute.
+No settings, arithmetic, phase/age advancement, disabled/zero-frame behavior,
+rate feedback, table or ownership changes. GlobalLfo::Tick remains in QSPI for
+a separate experiment; arm_sin_f32 remains QSPI with its accepted ITCM table.
+
+Fourteen focused VoiceLfo tests pass, including retrigger/free-run ownership,
+phase wrap, delay/fade, live edits, sync/tempo, pitch follow, sample-rate changes,
+sine interpolation, sample-and-hold and modulated-rate bounds. All three builds
+pass. Linked startup audits reach the same 183 early functions and no VoiceLfo
+method; implicit object initialization only initializes fields before ITCM copy.
+Actual Start/Advance work follows DSP/audio initialization after InitItcm.
+
+Normal/detail-OFF Advance is 688 bytes at `0xac`; its inlined recomputation
+moves with it. The separately emitted 288-byte Recompute is at `0xb8c0` /
+`0xb91c`. Detail ON has no standalone Recompute in either reference or candidate;
+its uses are inlined, and Advance still moves to ITCM. Attributes are verified
+against linked symbols/disassembly, not assumed from declarations.
+
+| Build | ITCM | Static DTCM | AXI | QSPI load |
+|---|---:|---:|---:|---:|
+| Normal | 58,360 | 62,200 | 515,040 | 389,280 |
+| Detail OFF | 58,480 | 62,200 | 516,104 | 392,240 |
+| Detail ON | 58,280 | 62,200 | 520,520 | 395,504 |
+
+ITCM grows 960 / 960 / 680 bytes including veneer changes; static RAM is
+unchanged. Every configuration remains below 64 KiB.
+
+Candidate SHA256 (`voice-lfo-itcm`; frontend unchanged):
+
+- Detail OFF: `4b3717b438e1eb6ebc7d82f407aaf50b4a741c540748753a1af190fdbcfe5fb6`.
+- Normal: `a5352d67623e1f36bdb5d71c3ee9c9f7c7f492a5b7ad6cd3839234c3f1c4eb69`.
+- Detail ON: `04eb643a95411d0de8b112c1bfbd09ac9c189ac20e66dca6f661ee91e83be1cb`.
+
+Use the same combined ladder detail-OFF workload, including moving modulation
+and rate feedback and internal capture up to its 20-second limit. Active USB
+import is excluded. Reference tanf image:
+`472975516352f1b6fda5897fc4c62433da1c6bb4078fbc6ab850d87aa89cebe8`.
+
+Initial attempt `logs/stereo-0-ladder-20260928-094200.{log,json}` failed the
+setup baseline assertion with three console input bytes dropped, before a timed
+interval began (no started_utc/duration_actual). Stream underruns and final
+USB-output-drop/ISR-log counters were zero. The counter is LineReader's
+while-a-line-is-pending input discard count, not a sample underrun. Its cause is
+not attributed to LFO placement. Preserve this failure and reflash the identical
+candidate before repeating; do not include this untimed attempt in timing means.
+Evidence: `logs/voice-lfo-itcm-failed-setup-{console.log,state.json}`.
+
+| Image / run | Duration | Windows / blocks | Mean cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Tanf reference first | 90.564 s | 18 / 90,021 | 284,199.76 | 440,243 | 917.173 | 91.7173% |
+| Tanf reference repeat | 90.352 s | 18 / 90,022 | 284,164.83 | 467,276 | 973.492 | 97.3492% |
+| Voice LFO first clean | 90.470 s | 18 / 90,020 | 283,144.53 | 468,462 | 975.962 | 97.5962% |
+| Voice LFO repeat clean | 90.043 s | 18 / 90,023 | 283,128.63 | 465,591 | 969.981 | 96.9981% |
+
+**Retain concrete voice-LFO placement.** Clean paired means fall 0.371% /
+0.365% (2.20 / 2.16 µs) without additional state or altered source advancement.
+Peaks remain near 97%; the first exceeds its paired reference, so no reliable
+tail/headroom gain is established. This measures the complete linked image,
+including changed instruction-fetch/layout effects, not an isolated LFO kernel.
+
+Both clean screens pass with 135 MIDI bursts, one Pattern file cycle, 960,000
+captured frames and zero capture errors. Sampled stream underruns/console drops
+and final USB-drop/ISR-log counters are zero. Evidence:
+`logs/stereo-0-ladder-20260928-{094540,094805}.{log,json}`,
+`logs/voice-lfo-itcm-state.json`, all three builds/images/symbols/disassemblies,
+startup audits, 14-test output and `logs/voice-lfo-itcm-candidate.patch`.
+Reference captures: `logs/stereo-0-ladder-20260928-{092207,092432}.{log,json}`.
+The earlier setup failure remains a separate open console-input finding; clean
+repeats do not erase it. Earlier deadline breaches and full capacity/soak,
+runtime-memory, physical/listening and active USB import gates remain open.

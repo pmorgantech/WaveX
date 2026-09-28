@@ -2341,6 +2341,18 @@ See [image identities, linked-code evidence and measurements](callback-performan
 Restore callback RMS calculation. Earlier breaches and capacity/soak,
 runtime-memory, physical/listening and active-import gates remain open.
 
+**2026-09-28 concrete voice LFO placement — retained, gate still partial:**
+Fourteen focused tests, three builds and linked startup audits pass. Clean
+paired means fall **0.371% / 0.365%** (2.20 / 2.16 µs), with peaks
+**97.5962% / 96.9981%**. Both clean screens pass with zero capture/stream/
+console errors and final USB-drop/ISR-log counters. The first attempt failed
+before timing with **three console input bytes dropped**; preserve that finding
+and its clean-flash repeats, not just successful captures. See [all attempts,
+identities and evidence](callback-performance-log.md#2026-09-28--concrete-voice-lfo-code-in-itcm).
+Retain placement with unchanged math and state. Console-input attribution,
+earlier deadline breaches and capacity/soak, runtime-memory, physical/listening
+and active-import gates remain open.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).

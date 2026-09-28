@@ -52,6 +52,7 @@ class VoiceLfo {
         Configure(settings, sample_rate, pitch_ratio);
         Recompute();
     }
+    WAVEX_ITCM_CODE_NAMED("lfo.Advance")
     float Advance(uint32_t frames, uint32_t beat_step) {
         if (!frames)
             return value_;
@@ -129,6 +130,7 @@ class VoiceLfo {
         fade_frames_ = frames(settings.fade_s);
         fade_scale_ = fade_frames_ ? 1.0f / static_cast<float>(fade_frames_) : 1.0f;
     }
+    WAVEX_ITCM_CODE_NAMED("lfo.Recompute")
     void Recompute() {
         if (!enabled_ || elapsed_frames_ < delay_frames_) {
             value_ = 0;

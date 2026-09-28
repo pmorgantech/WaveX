@@ -307,7 +307,7 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   Record and Play on device (HV-018e). Remeasure Locks mode against the historical
   243.52 ms baseline; the host invalidation regression does not establish device
   latency. Retain encoder/touch bursts, loaded rendering and physical acceptance.
-- **Compiler/placement experiments:** measure remaining voice/global-LFO and filter-helper
+- **Compiler/placement experiments:** measure remaining global-LFO and filter-helper
   code/table placement separately. Prefer named WaveX
   functions to mangled-name linker rules. Check cold `TriggerGroup`/`ApplyTransport` callers before
   reclaiming their ITCM space. Keep startup-used `memcpy`/`memset` out of
@@ -342,6 +342,8 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   earlier preemption or masked event-to-IRQ latency. Investigate UART queue-full
   bursts and repeated polling; coalesce replaceable telemetry where justified.
   Rejected enqueue attempts are not automatically lost musical events.
+  Narrow intermittent USB debug-console input drops while a command line is
+  held; preserve borrowed argument lifetime when changing reader release timing.
 - **Callback preparation experiments (after concrete placement):**
   1. Evaluate arp merging and its remaining sorts, preserving bounded admission
      and stable event ordering.

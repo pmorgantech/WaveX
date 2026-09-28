@@ -980,6 +980,11 @@ versioning and release process.
 
 ### Changed
 
+- Placed concrete voice-LFO advancement/recomputation in ITCM with unchanged
+  phase, math and feedback behavior. Fourteen focused tests and three builds
+  pass; clean paired callback means fall about 0.37%. Near-deadline peaks and
+  an initial console-input setup failure remain documented with open gates.
+
 - Placed the original `tanf` wrapper and kernel in ITCM after linked startup
   audits. Matched callback means fall 0.15–0.19% with unchanged math and static
   RAM; the near-deadline repeat peak leaves capacity acceptance open.
