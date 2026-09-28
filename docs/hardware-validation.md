@@ -2118,6 +2118,15 @@ ISR logs. Retain the 328-byte ITCM table placement; code remains QSPI. See
 The almost-full callback budget excludes dispatch/post-conversion; no capacity,
 runtime-memory or physical-listening acceptance follows.
 
+**2026-09-28 direct scheduler output — still partial:** all three builds and
+31 focused host tests pass, including buffer boundaries, truncation, transport
+transitions and clock-only calls. Matched combined screens lower mean callback
+cost **0.40–0.41%** with peaks **98.6425% / 100.2960%**; the latter breaches
+the deadline. Both functional runs have zero sampled stream underruns/console
+drops and final zero USB drops/ISR logs. See
+[identities, lifetime proof and evidence](callback-performance-log.md#2026-09-28--direct-scheduler-event-output).
+Retain the staging removal; capacity, runtime stack and physical gates stay open.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).

@@ -2687,3 +2687,63 @@ and `logs/exp2-table-state.json`. Full capacity/soak, runtime memory, physical
 listening, independent IRQ-entry latency and HV-042 active-import acceptance
 remain open; preserve historical breaches. No new numerical approximation or
 new behavioral unit test is introduced for this byte-identical relocation.
+
+## 2026-09-28 — Direct scheduler event output
+
+Source `46a30c4` plus this trial. The callback's event array has at least the
+scheduler's 64-event admission capacity, so `ProcessEvents` now writes complete
+events directly into it. Small output buffers retain a separate fixed stack
+array and sort-before-truncate path; zero-capacity calls still advance the
+clock and consume due events. Sorts with zero or one event are skipped.
+No queue, event order, Pattern ownership, RNG sequence or admission bound changes.
+
+Lifetime/write-before-read proof: caller storage contains live `TriggerEvent`
+objects. `AppendRange` assigns a complete `MakeEvent` value to every emitted
+slot before returning its live count (melodic lanes then fill timing/gate fields). Only
+`[0, count)` is sorted/read, and the existing bound prevents overflow. Default
+member initialization and the remaining caller event/selection arrays are
+unchanged; no raw unconstructed storage is introduced. Truncation still keeps
+the earliest sorted events, rather than the first tracks traversed.
+
+All three builds and 31 focused scheduler tests pass. New tests compare full
+and truncated buffers through 64-event chords, tempo changes, queued Pattern
+launch/Stop, seek, retriggers and restart, with surrounding and unused-span
+sentinels. A separate zero-capacity test verifies clock/event consumption.
+ELF checks place `ProcessEvents` in ITCM (544 bytes) and the small-buffer
+fallback in QSPI (98 bytes). The normal path has no 3,072-byte staging clear,
+per-record default-fixup loop or copy to the caller. The callback still owns
+its original event array, so this reduces transient stack use, not static RAM.
+
+Normal ITCM is 54,672 / 65,536 bytes (+200); detail OFF 54,800, detail ON
+55,560. AXI remains 510,208 / 511,272 / 515,400, static DTCM 62,208 and DMA/CPU
+D2 22,268 / 143,648. Normal QSPI load-region usage is 384,992 bytes.
+
+Image SHA256 identities (frontend unchanged):
+
+- Detail OFF: `923d3c0a78182ef2b5579aa58ddd6c8606723a83d89d98f675e4d27e7ac35d68`.
+- Detail ON: `91fc7c3be4dc498e2401c1e8d285b8b17c93eac3aea27105e53ddf7f969b38ab`.
+- Normal: `5afd9810f585f954f026a8e3b25a6fb5dca3672de37a0fc191301f4b1ae8ba12`.
+
+Evidence: `logs/scheduler-direct-{placement-check.json,normal-disassembly.txt,transport-disassembly.txt,host-tests.log}`,
+variant build logs and symbols.
+
+Matched detail-OFF combined workload, active USB import excluded:
+
+| Image / run | Duration | Windows / blocks | Mean callback cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Table reference, first | 90.290 s | 18 / 90,026 | 295,492.19 | 479,840 | 999.667 | 99.9667% |
+| Table reference, repeat | 90.122 s | 18 / 90,025 | 295,626.90 | 479,260 | 998.458 | 99.8458% |
+| Direct output, first | 90.153 s | 18 / 90,025 | 294,323.13 | 473,484 | 986.425 | 98.6425% |
+| Direct output, repeat | 90.281 s | 18 / 90,025 | 294,418.72 | 481,421 | 1,002.960 | 100.2960% |
+
+**Retain direct output and the zero/one-event sort guard.** Matched mean
+reductions are 0.396% / 0.409% (2.44 / 2.52 µs). The repeat still breaches
+1 ms, and the peak ranges overlap; no reliable worst-case gain is established.
+The change includes a whole-image layout shift, not an isolated memset timing.
+
+Both functional screens pass with 135 MIDI bursts and one Pattern file cycle
+each, zero sampled stream underruns/console drops and final zero USB drops/ISR
+logs. Evidence: `logs/stereo-0-ladder-20260928-{044023,044248}.{log,json}` and
+`logs/scheduler-direct-state.json`. Full capacity/soak, runtime stack margin,
+physical listening/latency and active-import acceptance remain open. Preserve
+historical overloads and this new 100.2960% peak.

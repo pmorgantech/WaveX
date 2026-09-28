@@ -790,3 +790,117 @@ TEST(SequencerSchedulerTest, SixteenFullChordsFitOneBoundedEventBatch) {
     EXPECT_EQ(events[63].track, 15);
     EXPECT_EQ(events[63].lane, 3);
 }
+
+TEST(SequencerSchedulerTest, DirectBatchMatchesTruncationAcrossTransportTransitions) {
+    Pattern first;
+    first.length = 4;
+    for (uint8_t track = 0; track < WaveX::Sequencer::kMaxTracks; ++track) {
+        auto& row = first.tracks[track];
+        row.melodic = true;
+        for (uint8_t step = 0; step < first.length; ++step) {
+            auto& hit = row.steps[step];
+            hit.on = true;
+            hit.micro_offset = step ? static_cast<int8_t>((track + step) % 5 - 2) : 0;
+            hit.param_locks[0] = {1, static_cast<uint16_t>(100 + track)};
+            for (uint8_t lane = 0; lane < 4; ++lane)
+                hit.notes[lane] = {static_cast<uint8_t>(48 + track + lane), 100, 36};
+        }
+    }
+    Pattern next = first;
+    next.length = 1;
+    for (uint8_t track = 0; track < WaveX::Sequencer::kMaxTracks; track += 2) {
+        auto& row = next.tracks[track];
+        row.melodic = false;
+        row.steps[0].retrig_count = 2;
+        row.steps[0].retrig_rate_ticks = 2;
+    }
+    SequencerScheduler direct, truncated;
+    for (auto* scheduler: {&direct, &truncated}) {
+        scheduler->Init(48000, 48);
+        scheduler->SetPattern(&first);
+        scheduler->Start();
+    }
+    bool switched = false, stopped = false, retriggered = false;
+    for (unsigned block = 0; block < 1200; ++block) {
+        SCOPED_TRACE(block);
+        for (auto* scheduler: {&direct, &truncated}) {
+            if (block == 150)
+                scheduler->SetTempo(83.25f);
+            if (block == 300) {
+                ASSERT_TRUE(scheduler->QueuePattern(&next));
+            }
+            if (block == 750)
+                scheduler->Seek(17);
+            if (block == 800) {
+                ASSERT_TRUE(scheduler->QueueStop());
+            }
+            if (block == 1000)
+                scheduler->Start();
+        }
+        TriggerEvent large[66], small[65];
+        for (auto& event: large) {
+            event.frame = UINT64_MAX;
+            event.arp = true;
+        }
+        for (auto& event: small)
+            event.frame = UINT64_MAX;
+        const size_t count = direct.Process(large + 1, 64);
+        const size_t kept = truncated.Process(small + 1, 63);
+        if (block == 0) {
+            ASSERT_EQ(count, 64u);
+        }
+        ASSERT_EQ(kept, std::min(count, size_t{63}));
+        EXPECT_EQ(large[0].frame, UINT64_MAX);
+        EXPECT_EQ(small[0].frame, UINT64_MAX);
+        for (size_t i = count + 1; i < 66; ++i)
+            EXPECT_EQ(large[i].frame, UINT64_MAX);
+        for (size_t i = kept + 1; i < 65; ++i)
+            EXPECT_EQ(small[i].frame, UINT64_MAX);
+        for (size_t i = 1; i <= kept; ++i) {
+            const auto& a = large[i];
+            const auto& b = small[i];
+            EXPECT_EQ(a.frame, b.frame);
+            EXPECT_DOUBLE_EQ(a.tick, b.tick);
+            EXPECT_EQ(a.gate_ticks, b.gate_ticks);
+            EXPECT_EQ(a.lane, b.lane);
+            EXPECT_EQ(a.track, b.track);
+            EXPECT_EQ(a.step, b.step);
+            EXPECT_EQ(a.velocity, b.velocity);
+            EXPECT_EQ(a.note, b.note);
+            EXPECT_FALSE(a.arp);
+            EXPECT_EQ(a.is_retrig, b.is_retrig);
+            retriggered |= a.is_retrig;
+            EXPECT_EQ(a.param_lock_count, b.param_lock_count);
+            for (size_t lock = 0; lock < WaveX::Sequencer::kMaxParamLocks; ++lock) {
+                EXPECT_EQ(a.param_locks[lock].param_id, b.param_locks[lock].param_id);
+                EXPECT_EQ(a.param_locks[lock].value, b.param_locks[lock].value);
+            }
+        }
+        EXPECT_EQ(direct.CurrentFrame(), truncated.CurrentFrame());
+        EXPECT_DOUBLE_EQ(direct.PositionTicks(), truncated.PositionTicks());
+        EXPECT_EQ(direct.ProcessedStepBoundary(), truncated.ProcessedStepBoundary());
+        EXPECT_EQ(direct.SwitchedPattern(), truncated.SwitchedPattern());
+        EXPECT_EQ(direct.IsPlaying(), truncated.IsPlaying());
+        switched |= direct.SwitchedPattern();
+        stopped |= !direct.IsPlaying();
+    }
+    EXPECT_TRUE(switched);
+    EXPECT_TRUE(stopped);
+    EXPECT_TRUE(retriggered);
+}
+
+TEST(SequencerSchedulerTest, ZeroCapacityStillAdvancesClockAndConsumesDueEvents) {
+    Pattern pattern;
+    pattern.tracks[0].steps[0].on = true;
+    SequencerScheduler scheduler;
+    scheduler.Init(48000, 48);
+    scheduler.SetPattern(&pattern);
+    scheduler.Start();
+    EXPECT_EQ(scheduler.Process(nullptr, 0), 0u);
+    EXPECT_EQ(scheduler.CurrentFrame(), 48u);
+    EXPECT_TRUE(scheduler.ProcessedStepBoundary());
+    TriggerEvent events[64];
+    EXPECT_EQ(scheduler.Process(events, 64), 0u);
+    EXPECT_EQ(scheduler.CurrentFrame(), 96u);
+    EXPECT_FALSE(scheduler.ProcessedStepBoundary());
+}

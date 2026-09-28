@@ -342,9 +342,9 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   bursts and repeated polling; coalesce replaceable telemetry where justified.
   Rejected enqueue attempts are not automatically lost musical events.
 - **Callback preparation experiments (after concrete placement):**
-  1. Remove avoidable event/selection/command initialization and scheduler event
-     copies only with a write-before-read/lifetime proof; preserve bounded
-     admission and stable event ordering. Guard sorts for zero/one event.
+  1. Remove remaining avoidable caller event/selection/command initialization
+     only with a write-before-read/lifetime proof; preserve bounded admission
+     and stable event ordering. Evaluate arp merging and its remaining sorts.
      Gate SDRAM Mono/arp scans on confirmed map publication, including reset and
      invalidation behavior. A mute summary needs a committed playback revision:
      `PatternEpoch` alone misses ordinary mute edits, and pending editor revision

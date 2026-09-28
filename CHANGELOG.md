@@ -927,6 +927,12 @@ versioning and release process.
 
 ### Changed
 
+- Daisy scheduling writes directly into full-capacity caller buffers, removing
+  a duplicate 3 KiB staging clear/copy and skipping zero/one-event sorts.
+  Smaller buffers preserve sort-before-truncate behavior. Transition, bounds
+  and clock-only tests pass; matched means fall about 0.40–0.41% (2.4–2.5 µs),
+  but a 100.2960% peak keeps capacity acceptance open.
+
 - Daisy now copies the shared exp2f/powf coefficient table into ITCM while
   keeping math code in QSPI. Matched screens lower mean callback cost about
   0.68–0.70% (4.2–4.4 µs) for 328 ITCM bytes; coefficients are unchanged.

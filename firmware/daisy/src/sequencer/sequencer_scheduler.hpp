@@ -46,7 +46,8 @@
 // elapsed frames. Pattern launches establish a new grid origin on that timebase.
 //
 // Real-time-safety: Process() does no allocation and no I/O; the local
-// working buffer is a fixed-size stack array. Safe to call from the audio
+// working buffer is caller-owned, with fixed-size stack fallback for smaller
+// output capacities. Safe to call from the audio
 // callback's control-tick context (architecture.md §1) PROVIDED the
 // Pattern this scheduler points at is not mutated concurrently - that
 // discipline (double-buffered pattern rows, edits applied between steps)
@@ -237,10 +238,31 @@ class SequencerScheduler {
         if (!playing_ || !pattern_ || pattern_->length == 0)
             return 0;
 
+        // The callback supplies the full bounded capacity. Every live slot is
+        // assigned a complete MakeEvent value before sorting or consumption.
+        if (max_events >= kMaxEventsPerTick)
+            return ProcessEvents(out_events);
+        return ProcessTruncated(out_events, max_events);
+    }
+
+   private:
+    // Small callers still need the earliest events after sorting all admitted
+    // candidates, not the first tracks traversed. Keep their staging off the
+    // normal callback path, including the zero-capacity clock-only case.
+    size_t ProcessTruncated(TriggerEvent* out_events, size_t max_events) {
+        TriggerEvent local[kMaxEventsPerTick];
+        const size_t count = ProcessEvents(local);
+        const size_t n = std::min(count, max_events);
+        for (size_t i = 0; i < n; ++i)
+            out_events[i] = local[i];
+        return n;
+    }
+
+    WAVEX_ITCM_CODE_NAMED("scheduler.ProcessEvents")
+    size_t ProcessEvents(TriggerEvent* local) {
         const uint64_t block_start_frame = frame_counter_;
         const uint64_t block_end_frame = block_start_frame + block_size_;  // exclusive
 
-        TriggerEvent local[kMaxEventsPerTick];
         size_t local_count = 0;
 
         const auto boundary = queued_pattern_ ? TickToFrame(queued_tick_) : block_end_frame;
@@ -264,23 +286,19 @@ class SequencerScheduler {
         } else
             AppendRange(local, local_count, block_start_frame, block_end_frame);
 
-        std::sort(local, local + local_count, [](const TriggerEvent& a, const TriggerEvent& b) {
-            if (a.frame != b.frame)
-                return a.frame < b.frame;
-            if (a.track != b.track)
-                return a.track < b.track;
-            return a.lane < b.lane;
-        });
-
-        size_t n = std::min(local_count, max_events);
-        for (size_t i = 0; i < n; ++i)
-            out_events[i] = local[i];
+        if (local_count > 1)
+            std::sort(local, local + local_count, [](const TriggerEvent& a, const TriggerEvent& b) {
+                if (a.frame != b.frame)
+                    return a.frame < b.frame;
+                if (a.track != b.track)
+                    return a.track < b.track;
+                return a.lane < b.lane;
+            });
 
         frame_counter_ = block_end_frame;
-        return n;
+        return local_count;
     }
 
-   private:
     struct TrackState {
         uint8_t step_index = 0;
         uint32_t loop_count = 0;
