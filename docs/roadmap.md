@@ -347,8 +347,8 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   Narrow intermittent USB debug-console input drops while a command line is
   held; preserve borrowed argument lifetime when changing reader release timing.
 - **Callback preparation experiments (after concrete placement):**
-  1. Evaluate arp merging and its remaining sorts, preserving bounded admission
-     and stable event ordering.
+  1. Evaluate caching the arpeggiator's pitch-order sort while its held-key set
+     is unchanged, preserving press identity, latch transitions and mode behavior.
   2. Evaluate cached event/gate frame deadlines at their actual change
      boundaries. Preserve sample rate,
      MIDI-clock servo changes, swing, seek, Pattern/Song transitions and exact

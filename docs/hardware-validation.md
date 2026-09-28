@@ -2479,6 +2479,17 @@ sampled/final error counters. The supported workload uses enabled LFOs, not a
 user Off mode. Restore the existing ITCM Advance. Earlier breaches and all
 full-load, physical/listening and active-import acceptance remain open.
 
+**2026-09-28 guarded arp insertion — rejected, gate still partial:**
+[Ordering contract, linked code, identities and timing](callback-performance-log.md#2026-09-28--bounded-arp-insertion-with-original-tie-ordering)
+record 43 passing focused tests and three builds. Means rise **0.442% / 0.429%**;
+peaks **91.7223% / 91.4935%** improve the observed worst but have mixed paired
+changes. Both screens complete bursts, file cycling and internal capture with
+zero sampled/final counters. Restore the existing sort. Full 64+16 event bounds
+are host-tested, not measured with sixteen active arps on device. Any future
+burst comparison must preserve equal-key admission order and use matched
+controls. Earlier breaches and all full-load, physical/listening and active-
+import acceptance remain open.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).

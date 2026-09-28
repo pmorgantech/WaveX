@@ -5234,3 +5234,82 @@ builds/images/symbols/disassemblies, `lfo-idle-linked-audit.json` and
 as `lfo-idle-inlined-*`. Source and experimental test are restored. Earlier
 breaches and capacity/soak, console-input attribution, physical/listening and
 active-import gates remain open.
+
+## 2026-09-28 — bounded arp insertion with original tie ordering
+
+Trial base: `0ec9ee6`, accepted global-LFO image after rejected LFO idle paths
+were restored. The scheduler supplies a sorted prefix of at most 64 events;
+ArpRuntime appends at most one event per Track, at most sixteen. TryMergeArpEvents
+inserts only that tail when all frame/Track keys are unique. First scan adjacent
+prefix keys and lower-bound-search the prefix for each appended key. On any tie,
+return false without writing, and run the original comparator/sort on the
+original input. Tail keys are unique because each comes from a different Track.
+The zero-tail path leaves the scheduler order untouched.
+
+A plain stable insertion candidate was built but not flashed or timed: changing
+relative equal-key order can change Mono/voice admission winners. Preserving
+existing behavior takes priority over removing every sort. The final candidate
+uses the original ordering even on four-lane chords and simultaneous arp/sequence
+keys. Unique keys have one total order, so insertion matches the old sort exactly.
+
+43 focused tests pass: two merge, five arp-runtime, five arpeggiator and 31
+scheduler tests. The merge sweep checks 640 prefix/tail/seed combinations through
+64+16 capacity, empty cases, unchanged tie input, insertion and fallback paths,
+all event/lock fields, and untouched sentinel/trailing records. Existing tests
+cover arp timing, modes, gate identity, launch boundaries, retriggers and sorting.
+
+All three builds pass. The helper and lower-bound search inline into the concrete
+ITCM driver; no out-of-line merge/lookup clone is emitted. Address-to-source
+checks of every linked driver call identify no call from the new header in any
+configuration, including no memcpy/memmove helper for event shifts. Original
+sort helpers remain available for fallback. The driver retains its existing
+1,036-byte normal/detail-OFF stack reservation; no second event array is added.
+Static RAM is unchanged, as are startup/vendor/table placement contracts.
+
+| Build | ITCM | Static DTCM | AXI | QSPI load |
+|---|---:|---:|---:|---:|
+| Normal | 59,984 | 62,200 | 515,040 | 389,768 |
+| Detail OFF | 60,104 | 62,200 | 516,104 | 392,728 |
+| Detail ON | 59,456 | 62,200 | 520,520 | 396,016 |
+
+Total ITCM grows 512 / 512 / 64 bytes including compiler layout/inlining.
+All configurations fit the 64 KiB limit.
+
+Candidate SHA256 (`arp-merge`; frontend unchanged):
+
+- Detail OFF: `a3a1ff58a035b07a3c049680d8f2a0d6d184956f8487104271cd1c76a8b6a28d`.
+- Normal: `07056b9221eb0c582d1f5f4da79bfc57fece83db2e38ce5f1310d508db1706b6`.
+- Detail ON: `510b8a3eb43f35e4ab91a09f04095618440be3997687b876d49113da51b9ed12`.
+
+Use the matched combined ladder workload with pitch-follow ON, MIDI fallback
+bursts, arp/modulation, Pattern file cycling and internal capture to its 20-second
+cap. It exercises one active arpeggiator, not sixteen full held chords. The
+64+16 bound is host-tested. Active USB import and physical input/listening are
+excluded. Reference remains
+`6aeb791f294aa1a456ae03d3a0109e41d8d3afc4f3c241d136eafdbe55a2246f`,
+with fresh captures `logs/stereo-0-ladder-20260928-{120942,121207}.{log,json}`.
+
+| Image / run | Duration | Windows / blocks | Mean cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Fresh reference first | 90.319 s | 18 / 90,028 | 276,817.56 | 461,227 | 960.890 | 96.0890% |
+| Fresh reference repeat | 90.242 s | 18 / 90,024 | 276,834.33 | 424,036 | 883.408 | 88.3408% |
+| Arp insertion first | 90.428 s | 18 / 90,025 | 278,040.84 | 440,267 | 917.223 | 91.7223% |
+| Arp insertion repeat | 90.479 s | 18 / 90,024 | 278,023.04 | 439,169 | 914.935 | 91.4935% |
+
+**Reject the guarded insertion; restore the original combined sort.** Means rise
+0.442% / 0.429% (2.548 / 2.477 µs). The worst observed candidate peak is lower,
+but the paired peaks move in opposite directions; two short screens do not
+establish dependable tail savings. Extra guard work and image-layout changes
+are not independently attributed. The result does not measure a sixteen-arp
+burst or justify changing equal-key admission behavior to remove the fallback.
+
+Both screens complete 135 MIDI bursts, one Pattern file cycle and 960,000
+captured frames without capture errors. Sampled stream underruns/console drops
+and final USB-drop/ISR-log counters are zero. Evidence:
+`logs/stereo-0-ladder-20260928-{122252,122516}.{log,json}`,
+`logs/arp-merge-state.json`, 43 focused tests (including the final two-test sweep),
+all three builds/images/symbols/disassemblies, `arp-merge-call-audit.json` and
+`arp-merge-candidate.patch`. Untimed stable-insertion prototypes are archived
+as `arp-merge-stable-untimed-*`. Source and experimental header/tests are restored.
+Earlier breaches and capacity/soak, console-input attribution, physical/listening
+and active-import gates remain open.

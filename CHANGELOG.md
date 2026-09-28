@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Recorded and rejected guarded arp-event insertion: 43 focused tests preserve
+  existing equal-key admission behavior, but matched means rise 0.43–0.44%
+  with mixed peaks. The original combined event sort remains active.
+
 - Recorded and rejected the inline LFO idle-path split: 121 focused tests and
   three builds pass, but fresh control screens confirm a 0.16% mean regression
   with mixed peaks. The existing ITCM LFO implementation remains active.
