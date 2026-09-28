@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Recorded and rejected the committed sequence-release mask: 65 focused tests
+  and three builds pass, but callback means rise 1.55–1.56% and both peaks
+  worsen. The committed playback-row scan remains active.
+
 - Recorded the Mono held-key occupancy-count experiment: 22 focused tests and
   three builds pass, but callback means rise 0.163% / 0.169% and the worst peak
   rises to 97.78%. Restored the existing bounded scan; full-ledger device pressure

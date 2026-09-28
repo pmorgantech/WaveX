@@ -5088,3 +5088,73 @@ disassemblies, `mono-capacity-availability-code.json` and
 Experimental source and tests are restored. Earlier deadline breaches and
 capacity/soak, console-input attribution, physical/listening and active-import
 gates remain open.
+
+## 2026-09-28 — committed sequence-release summary
+
+Trial base: `52a72e7`, accepted global-LFO image after rejected Mono occupancy
+count was restored. Replace the per-block sixteen-Track scan for disabled or
+nonmelodic playback rows with a transport-owned uint16_t summary. This is a
+release mask, not merely a mute mask. Its source is PlaybackPattern: the active
+working copy or the foreground-frozen Song slot. Refresh at Init, full committed
+Pattern copies, Song-entry installation and explicit Pattern slot changes.
+Lock-only publications do not affect row flags. Pending editor revisions and
+PatternEpoch are not cache keys; ordinary mute edits can leave the epoch intact.
+The callback consumes the summary at the same pre-Tick point as the old scan.
+
+65 focused tests pass: 48 transport, seven Song playback and ten Pattern exchange.
+New assertions cover pending mute/melodic changes through the existing step
+boundary, an unchanged epoch, replacement before/after its commit, reset, Song
+section/stop, install, stopped and queued launch, and cancellation. Source data
+and derived mask have the same callback owner; no new mailbox, lock or heap use.
+
+All three builds pass. Each linked drain reads the mask with one halfword load
+(normal 0x8a16, detail-OFF 0x8a46, detail-ON 0x8e66) instead of the row scan.
+It still performs the existing voice release work. The uint16_t fits alignment
+padding: the transport remains 87,024 bytes and total static RAM is unchanged.
+Normal/detail-OFF driver stack reservation remains 1,036 bytes; detail-ON uses
+1,068 bytes. No vendor code/table placement or pre-ITCM startup call changes.
+
+| Build | ITCM | Static DTCM | AXI | QSPI load |
+|---|---:|---:|---:|---:|
+| Normal | 59,416 | 62,200 | 515,040 | 389,504 |
+| Detail OFF | 59,536 | 62,200 | 516,104 | 392,464 |
+| Detail ON | 59,968 | 62,200 | 520,520 | 395,808 |
+
+Total ITCM changes -56 / -56 / +576 bytes including compiler layout/inlining.
+All configurations fit the 64 KiB limit.
+
+Candidate SHA256 (`sequence-mask`; frontend unchanged):
+
+- Detail OFF: `30a736fabfca5a096a698b9d397a4b841706dd7e4877764b1be1569ce2044289`.
+- Normal: `ed9badaddb999990f11459721632e5af6c986be59c22f978d35c992695d46b1b`.
+- Detail ON: `6f1536e20bbbbe8c992635a4189145ea480c953a62d7e3404fe3783531684c7c`.
+
+Matched combined ladder workload uses pitch-follow ON, MIDI fallback bursts,
+arp/modulation, Pattern file cycling and internal capture to its 20-second cap.
+Active USB import and physical input/listening are excluded. Reference remains
+`6aeb791f294aa1a456ae03d3a0109e41d8d3afc4f3c241d136eafdbe55a2246f`,
+with captures `logs/stereo-0-ladder-20260928-{112723,112948}.{log,json}`.
+
+| Image / run | Duration | Windows / blocks | Mean cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Pitch-follow reference first | 90.365 s | 18 / 90,028 | 276,859.35 | 458,708 | 955.642 | 95.5642% |
+| Pitch-follow reference repeat | 90.437 s | 18 / 90,029 | 276,836.87 | 461,500 | 961.458 | 96.1458% |
+| Release summary first | 90.168 s | 18 / 90,026 | 281,176.11 | 471,523 | 982.340 | 98.2340% |
+| Release summary repeat | 90.112 s | 18 / 90,030 | 281,137.61 | 473,138 | 985.704 | 98.5704% |
+
+**Reject this summary; restore the playback-row scan.** Callback means rise
+1.559% / 1.554% (8.993 / 8.960 µs), and both observed peaks worsen. Replacing
+the scan is verified, but generated code/layout changes and the added commit
+work are not independently attributed. This comparison establishes no net
+benefit. A future revision must still derive from committed playback rows;
+pending revision or PatternEpoch alone remains an invalid shortcut.
+
+Both screens complete 135 MIDI bursts, one Pattern file cycle and 960,000
+captured frames without capture errors. Sampled stream underruns/console drops
+and final USB-drop/ISR-log counters are zero. Evidence:
+`logs/stereo-0-ladder-20260928-{115355,115620}.{log,json}`,
+`logs/sequence-mask-state.json`, 65 focused tests, all three builds/images/symbols/
+disassemblies, extracted drain bodies and `sequence-mask-candidate.patch`.
+Source and experimental tests are restored. Earlier deadline breaches and
+capacity/soak, console-input attribution, physical/listening and active-import
+gates remain open.

@@ -2461,6 +2461,15 @@ optional benchmark flag with default OFF. Earlier breaches, console-input
 attribution, capacity/soak, runtime-memory, physical/listening and active-import
 gates remain open.
 
+**2026-09-28 committed release summary — rejected, gate still partial:**
+[Ownership, boundary tests, identities and timing](callback-performance-log.md#2026-09-28--committed-sequence-release-summary)
+record 65 passing focused tests and three builds without static RAM growth.
+Means rise **1.559% / 1.554%**; peaks rise to **98.2340% / 98.5704%**. Both
+screens complete bursts, file cycling and internal capture with zero sampled/
+final error counters. Restore the row scan. Pending edits must remain inaudible
+until their existing commit boundary in any future summary. Earlier breaches
+and all full-load, physical/listening and active-import acceptance remain open.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).

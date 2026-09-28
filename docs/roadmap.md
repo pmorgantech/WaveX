@@ -349,9 +349,6 @@ host tests or a short callback screen as the full Phase 2.5 gate.
 - **Callback preparation experiments (after concrete placement):**
   1. Evaluate arp merging and its remaining sorts, preserving bounded admission
      and stable event ordering.
-     A mute summary needs a committed playback revision:
-     `PatternEpoch` alone misses ordinary mute edits, and pending editor revision
-     must not make a mute audible before its existing commit boundary.
   2. Evaluate cached event/gate frame deadlines at their actual change
      boundaries. Preserve sample rate,
      MIDI-clock servo changes, swing, seek, Pattern/Song transitions and exact
