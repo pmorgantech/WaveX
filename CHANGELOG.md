@@ -927,6 +927,11 @@ versioning and release process.
 
 ### Changed
 
+- Evaluated exp2f code-only ITCM placement in all three firmware variants and
+  two matched hardware screens. Mean changes are effectively flat (0.045–0.075%
+  lower), so the candidate is not retained. Recorded startup/ELF evidence and
+  near-deadline peaks; coefficient-table placement remains a separate trial.
+
 - Daisy SAI dispatch bodies now use ITCM via a section include before the QSPI
   wildcard, with early-boot dependencies preserved. Median dispatch associated
   with peak callbacks falls from 22.22 to 8.87 µs in matched detailed screens.

@@ -2584,3 +2584,56 @@ Evidence: `logs/stereo-0-ladder-20260928-{040455,040721}.{log,json}`,
 Full HV-019 capacity/soak, runtime memory, physical listening, independent
 IRQ-entry latency and HV-042 active USB import remain open. Preserve earlier
 85.3713%, 86.5040%, 121.8796% and subsequent breaches.
+
+## 2026-09-28 — exp2f code placement
+
+Source `151cac5` plus this trial. Select only `libm_a-sf_exp2.o(.text)`
+from the linked libm archive into ITCM; this object contains the 208-byte
+`exp2f`. Its 328-byte `__exp2f_data` table and exceptional-range helpers remain
+in QSPI. No arithmetic, approximation, caller or input range changes. The
+archive/member selector follows the [GNU ld input-section syntax](https://sourceware.org/binutils/docs/ld/Input-Section-Basics.html).
+
+The startup audit walks direct calls/branches from all 22 init-array entries,
+`DaisySeed::Init` and DTCM initialization in the accepted ELF. It finds 178
+reachable symbols and no unresolved indirect calls or path to `exp2f`.
+`cosf` is reached by static fade-table initialization and remains in QSPI,
+as do startup-used memory routines. Evidence: `logs/math-startup-audit.json`,
+`logs/math-startup-audit-summary.txt` and `logs/math-startup-init-array.txt`.
+
+All three builds pass, with `exp2f` verified in ITCM and the table, exceptional
+helpers, `cosf`, `memcpy` and `memset` verified in QSPI. Normal ITCM is
+54,368 / 65,536 bytes (+224 including linkage/alignment); detail OFF 54,496,
+detail ON 55,256. AXI remains 510,208 / 511,272 / 515,400; static DTCM 62,208,
+DMA/CPU D2 22,268 / 143,648. Normal QSPI load-region usage is 384,640 bytes.
+Evidence: `logs/exp2-code-placement-check.json` and variant symbols/build logs.
+
+Image SHA256 identities (frontend unchanged):
+
+- Detail OFF: `261c61aaa4945e6dd00e3793bb171e69cd6182831715e57e96f97d3d9d7bb9de`.
+- Detail ON: `cee7f3d40d9d21e8361c71278059dd22cac6b683375876cacab830bd9cf88c8f`.
+- Normal: `68dc426a8b3afd96220e86c71dda7f27ba67a7196bd900136618fce7d9f04a65`.
+
+Matched detail-OFF combined workload, active USB import excluded:
+
+| Image / run | Duration | Windows / blocks | Mean callback cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| SAI reference, first | 91.211 s | 18 / 90,024 | 297,587.55 | 486,993 | 1,014.569 | 101.4569% |
+| SAI reference, repeat | 90.146 s | 18 / 90,023 | 297,659.97 | 483,492 | 1,007.275 | 100.7275% |
+| exp2f code, first | 90.149 s | 18 / 90,030 | 297,453.95 | 469,958 | 979.079 | 97.9079% |
+| exp2f code, repeat | 90.223 s | 18 / 90,029 | 297,436.90 | 477,476 | 994.742 | 99.4742% |
+
+**Do not retain code-only placement.** Mean changes of -0.045% / -0.075%
+(0.28 / 0.46 µs) are effectively flat at this screen's resolution, with no
+isolated instruction-fetch measurement. The lower short-run peaks do not
+establish worst-case improvement. Preserve the candidate patch for a later
+combined comparison; table placement is a separate trial on the accepted
+reference. No mathematical approximation was evaluated here.
+
+Both functional runs pass with 135 MIDI bursts and one Pattern file cycle
+each. Sampled stream underruns/console drops and final USB-drop/ISR-log counters
+are zero. Evidence: `logs/stereo-0-ladder-20260928-{042015,042239}.{log,json}`,
+`logs/exp2-code-state.json`, three-variant placement checks and
+`logs/exp2-code-candidate.patch`. Firmware changes are restored after the trial;
+no new host behavioral tests are needed for a rejected linker-only candidate.
+Full capacity/soak, listening, runtime memory, independent IRQ-entry latency
+and HV-042 active-import acceptance remain open. Earlier breaches remain valid.

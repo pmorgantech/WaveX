@@ -2101,6 +2101,14 @@ final zero USB drops/ISR logs. See
 Neither complete IRQ service time, 019a/019b capacity, runtime memory nor
 independent event-to-IRQ latency is accepted.
 
+**2026-09-28 exp2f code-only trial — not retained:** all three builds and ELF
+checks pass; two combined functional screens pass with zero sampled stream
+underruns/console drops and final zero USB drops/ISR logs. Means are effectively
+flat (0.045–0.075% lower); peaks **97.9079% / 99.4742%** do not establish
+worst-case improvement or capacity acceptance. See
+[startup audit, identities and evidence](callback-performance-log.md#2026-09-28--exp2f-code-placement).
+The accepted SAI reference is retained; table placement is separate.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).
