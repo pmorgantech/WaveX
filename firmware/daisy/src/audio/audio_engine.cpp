@@ -12,7 +12,9 @@
 #include "storage/sample_load_job.hpp"
 #if WAVEX_AUDIO_ENGINE_ENABLED
 
-#include <daisy.h>  // For CpuLoadMeter
+#include <daisy.h>
+
+#include "audio/cpu_load_stats.hpp"
 
 extern "C" SD_HandleTypeDef hsd1;  // libDaisy per/sdmmc.cpp
 
@@ -664,7 +666,7 @@ static const CallbackTelemetry& ReadCallbackTelemetry() {
 }
 
 // CPU Load Meter for audio processing performance monitoring
-static CpuLoadMeter s_cpu_load_meter WAVEX_DTCM_DATA;
+static CpuLoadStats s_cpu_load_meter WAVEX_DTCM_DATA;
 // Counts audio callbacks. The callback is driven by SAI DMA interrupts, not
 // the main loop, so comparing its rate against the expected 1 kHz separates
 // "the ring starved" from "the callback stopped running" - the latter reports
@@ -2225,13 +2227,9 @@ void Init(DaisySeed& hw, float sample_rate, bool sdram_available) {
         }
     }
 
-    // Initialize CPU load meter for audio processing performance monitoring.
-    // The third argument is a smoothing-filter CUTOFF IN HZ, not a block
-    // count - libDaisy's CpuLoadMeter::Init() defaults it to 1.0f for a
-    // ~1 Hz-smoothed average. Passing 200 (Hz) against a 1 kHz block rate
-    // gave a smoothing constant of ~0.56, i.e. GetAvgCpuLoad() was reporting
-    // essentially per-block instantaneous load, not an average.
-    s_cpu_load_meter.Init(sample_rate, 48);
+    // Preserve 1 Hz CPU-load smoothing, using the callback's existing DWT
+    // duration and core-clock timebase rather than a second TIM2 timer pair.
+    s_cpu_load_meter.Init(sample_rate, 48, SystemCoreClock);
     s_telemetry_main = CallbackTelemetry{};
     s_telemetry_mailbox.Init(s_telemetry_main);
     s_callback_blocks = 0;
@@ -2246,7 +2244,6 @@ void Callback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, size_t
     WaveX::Profiling::callback_detail_window.Begin();
 #endif
     uint32_t callback_cycles_start = WaveX::Profiling::GetCycles();
-    s_cpu_load_meter.OnBlockStart();
     ++s_callback_blocks;
     {
         const uint32_t occupancy = rb_count_frames();
@@ -2411,8 +2408,11 @@ void Callback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, size_t
     (void)any_note_on;
 #endif
 
-    s_cpu_load_meter.OnBlockEnd();
+    // Capture once for both raw-cycle telemetry and CPU-load statistics.
+    // This interval ends before the statistics update; the outer profiler
+    // still includes it, along with telemetry publication and the epilogue.
     s_dwt_callback_cycles = WaveX::Profiling::GetCycles() - callback_cycles_start;
+    s_cpu_load_meter.RecordCycles(s_dwt_callback_cycles);
     s_dwt_callback_max = std::max(s_dwt_callback_max, s_dwt_callback_cycles);
     CallbackTelemetry telemetry;
     telemetry.meters = s_last_block_meters;

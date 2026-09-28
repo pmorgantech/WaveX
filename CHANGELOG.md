@@ -968,6 +968,12 @@ versioning and release process.
 
 ### Changed
 
+- Daisy CPU telemetry reuses the existing DWT duration, removing two redundant
+  TIM2 reads per callback and eight aligned bytes of DTCM. First-sample, min/max
+  and 1 Hz smoothing behavior are preserved. Matched whole-callback timing is
+  essentially flat; capacity gates remain open. Inner cycle telemetry now ends
+  before statistics update, as documented in the performance guide.
+
 - Batch recorder ring and preroll copies into contiguous runs while preserving
   onset, chronology, recording limits and overflow prefixes. Host PCM/publication
   tests and paired board screens pass; mean callback cost falls 0.38–0.40% in

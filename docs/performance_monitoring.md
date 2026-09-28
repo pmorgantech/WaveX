@@ -14,40 +14,34 @@ this file for both.
 
 ## Part 1 - Daisy audio callback
 
-Two facilities already exist and are wired up in production code. **Do not
-write a new DWT/CPU-load header** — a hand-rolled scaffold like that sat in
-`main.cpp` until Review M11 deleted it because nothing read its output; see
-the comment at `main.cpp:48-51`. Use one of these two instead.
+Two facilities consume the existing DWT counter: callback CPU telemetry and
+optional per-section profiling. Reuse them rather than introducing another
+hardware timer or an unconsumed instrumentation scaffold.
 
-### Overall callback CPU load: libDaisy's `CpuLoadMeter`
+### Overall callback CPU load: existing DWT duration
 
-Vendored at `firmware/daisy/libs/libDaisy/src/util/CpuLoadMeter.h` (a
-submodule — do not edit it locally) and already instantiated as
-`s_cpu_load_meter` in `audio_engine.cpp:279` (`WAVEX_DTCM_DATA`-placed). The
-real API:
+`CpuLoadStats` (`firmware/daisy/src/audio/cpu_load_stats.hpp`) owns statistics,
+not a timer. The callback records its existing unsigned DWT duration once, using
+`SystemCoreClock` and the configured sample rate/block size to express load as a
+fraction of the block budget. Values above 1 indicate overload; they are not
+clamped. Init explicitly establishes this callback-owned DTCM state before audio.
 
-```cpp
-s_cpu_load_meter.Init(sample_rate, block_size);  // audio_engine.cpp:~1581
+The smoothing cutoff is **1 Hz**, preserving the previous libDaisy meter's
+one-pole response. It is a frequency, not a block count. The first observed block
+initializes average/min/max; reset leaves them NaN until that first observation.
+Minimum and maximum retain the extrema since initialization/reset.
 
-// In the audio callback:
-s_cpu_load_meter.OnBlockStart();  // audio_engine.cpp:1592
-// ... DSP ...
-s_cpu_load_meter.OnBlockEnd();    // audio_engine.cpp:1699
+The existing callback telemetry snapshot carries these values to the main loop.
+Use `AudioEngine::GetAvgCpuLoad()`, `GetMinCpuLoad()` and `GetMaxCpuLoad()` there;
+do not directly read the callback-owned accumulator. Heartbeat and diagnostic
+messages continue to use these APIs.
 
-// Read out anywhere (main loop, diagnostics push):
-float avg = s_cpu_load_meter.GetAvgCpuLoad();  // 0.0-1.0, smoothed
-float min = s_cpu_load_meter.GetMinCpuLoad();
-float max = s_cpu_load_meter.GetMaxCpuLoad();
-```
-
-`WaveX::AudioEngine::GetAvgCpuLoad()` (`audio_engine.h:155`,
-`audio_engine.cpp:2809`) exposes the average to the rest of the firmware —
-it feeds both `MSG_HEARTBEAT`'s CPU fields and `MSG_DIAG_PUSH`'s
-`engine_cpu_x10` (`diag_push.cpp:116`). There is a smoothing-constant
-gotcha documented right above the `OnBlockStart()` call site
-(`audio_engine.cpp:~1581`): libDaisy's `Init()` defaults its window count to
-`1.0f` for a reason specific to this project's block size — read that
-comment before changing the window.
+The inner DWT interval begins near callback entry and ends before the statistics
+update. It excludes pre-callback dispatch, statistics update and telemetry
+publication. Optional outer `audio_callback` profiling includes the latter two
+and its epilogue; use that outer zone for before/after cost comparisons. The
+[CPU-meter experiment](callback-performance-log.md#2026-09-28--cpu-telemetry-from-the-existing-dwt-interval)
+records the changed inner boundary and the matched outer-zone measurements.
 
 ### Per-section cycle cost: `WaveX::Profiling::Profiler`
 

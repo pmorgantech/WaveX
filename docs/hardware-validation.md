@@ -2291,6 +2291,18 @@ counters. See [identities, stack costs, workload limits and evidence](callback-p
 Existing resolution is restored. The reference **100.7467%** breach and all
 capacity/soak, runtime-memory, physical/listening and active-import gates remain.
 
+**2026-09-28 CPU telemetry consolidation — retained, gate still partial:**
+Four statistics tests and all three builds pass; linked callback code removes
+both duplicate TIM2 reads and static DTCM falls eight bytes. Matched outer-zone
+means are effectively flat (**0.040% / 0.017% lower**), with candidate peaks
+**95.9856% / 98.3817%**. Both exceed the fresh controls; neither tail improvement
+nor a meaningful headroom gain is established. All four control/candidate screens
+pass functional checks with zero capture/stream/console errors and final
+USB-drop/ISR-log counters. See [interval boundary, image identities and evidence](callback-performance-log.md#2026-09-28--cpu-telemetry-from-the-existing-dwt-interval).
+Retain the single-counter accounting with existing 1 Hz smoothing/min/max.
+Earlier deadline breaches and capacity/soak, runtime-memory, physical/listening
+and active-import gates remain open; use outer profiling for cost comparisons.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).

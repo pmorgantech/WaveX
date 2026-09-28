@@ -3938,3 +3938,76 @@ console drops and final USB-drop/ISR-log counters are zero. Evidence:
 its three experimental tests are restored together; accepted static memory and
 code placement are unchanged. The reference's **100.7467%** deadline breach and
 all capacity/soak, runtime-memory, listening and active-import gates remain open.
+
+## 2026-09-28 — CPU telemetry from the existing DWT interval
+
+Trial base: accepted recorder code `6b8c3f9`; intervening experiments through
+`ea0d30a` did not retain source changes. Replace libDaisy's duplicate TIM2 timer
+pair with callback-owned `CpuLoadStats` over the already-computed unsigned DWT
+delta. Keep the original 1 Hz smoothing expression, first-cycle initialization,
+NaNs after reset, and lifetime min/max without clamping overload values.
+`SystemCoreClock`, not TIM2 frequency, establishes the duration-to-load scale.
+No extra timer, logging, allocation, submodule change or foreground read of
+callback-owned state is introduced. Existing telemetry snapshots and APIs remain.
+
+Explicit Init establishes every field after DTCM clearing; DWT initialization
+already runs unconditionally before audio, including normal profiling-OFF builds.
+Four host tests cover first/zero/overload values, the analytic smoothing response,
+min/max, reset/timebase changes and initialization over poisoned storage.
+
+**Measurement boundary:** inner DWT/CPU telemetry now ends before statistics
+update; previously inner DWT included the old meter update. The outer
+`audio_callback` zone still includes statistics, telemetry publication and the
+epilogue. Compare that outer zone for this experiment; a shorter inner interval
+alone is not a performance gain. CPU telemetry still omits pre-callback dispatch.
+
+Normal disassembly confirms two `GetCycles` calls and zero `GetTick` calls in
+Callback, versus two of each before. The 24-byte accumulator replaces a 28-byte
+meter; static DTCM falls eight bytes including alignment. All three builds fit.
+
+| Build | ITCM | Static DTCM | AXI | QSPI load |
+|---|---:|---:|---:|---:|
+| Normal | 56,856 | 62,200 | 515,040 | 389,288 |
+| Detail OFF | 56,984 | 62,200 | 516,104 | 392,248 |
+| Detail ON | 57,056 | 62,200 | 520,520 | 395,544 |
+
+Candidate SHA256 (`cpu-load-dwt`; frontend unchanged):
+
+- Detail OFF: `0e110c8f8f5ab88289b14f9501b323798741bf48a00e078c0933a92f4b2cc9f6`.
+- Normal: `eebbeceb32d7c50a96134c4e4013f5ffba0cdc791b9c251889010e00d8f965ec`.
+- Detail ON: `3ff3a80cdcf9b807df56524a4e48524fc8063b04863ce84eacee2e0cbd5f7fea`.
+
+Fresh detail-OFF controls use the accepted recorder image
+`5e67c1c36b95eef91f8233ee7763aca0437843fd5ef0ad4bb840f21590092f54` and the same
+combined ladder/MIDI/Mono/modulation/locks/arp/stream/file workload, with internal
+capture up to its 20-second limit. Active USB import is excluded.
+
+| Image / run | Duration | Windows / blocks | Mean cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Reference first | 90.127 s | 18 / 90,024 | 284,740.63 | 448,726 | 934.846 | 93.4846% |
+| Reference repeat | 90.365 s | 18 / 90,024 | 284,739.65 | 425,807 | 887.098 | 88.7098% |
+| Candidate first | 90.413 s | 18 / 90,027 | 284,625.57 | 460,731 | 959.856 | 95.9856% |
+| Candidate repeat | 90.342 s | 18 / 90,026 | 284,692.41 | 472,232 | 983.817 | 98.3817% |
+
+**Retain single-counter accounting; timing is essentially flat.** Means are
+0.040% / 0.017% lower (0.240 / 0.098 µs), too small to claim an established
+headroom gain. Both candidate peaks exceed the fresh paired controls, while
+remaining below the earlier identical reference's deadline breach. These short
+runs do not establish an improved or worsened tail distribution. Retention is
+for removing redundant clock reads/timebases and eight aligned bytes of DTCM,
+with the existing telemetry behavior and explicit interval boundary preserved.
+
+Both candidate and fresh reference pairs pass their functional checks: each
+uses 135 MIDI bursts, one Pattern file cycle, 960,000 captured frames and zero
+capture errors. Sampled stream underruns/console drops and final USB-drop/
+ISR-log counters are zero. Candidate evidence:
+`logs/stereo-0-ladder-20260928-{085025,085251}.{log,json}`,
+`logs/cpu-load-dwt-state.json`, all three builds/images/symbols/disassembly,
+four-test output and `logs/cpu-load-dwt-candidate.patch`.
+Full capacity/soak, runtime-memory, physical/listening and active USB import
+acceptance remain open. Lower inner telemetry cycles cannot close those gates.
+
+Reference evidence: `logs/stereo-0-ladder-20260928-{084355,084620}.{log,json}`
+and `logs/pre-cpu-reference-state.json`. Its means differ by less than one cycle;
+both are within 0.08% of the earlier accepted recorder measurements. Its lower
+short-run peaks do not erase the earlier **100.7467%** reference breach.

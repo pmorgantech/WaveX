@@ -353,8 +353,7 @@ host tests or a short callback screen as the full Phase 2.5 gate.
      event offsets. Absolute gate-frame caching must respond to tempo changes.
      Retain per-slice source advancement and destination evaluation when
      changing modulation preparation.
-  3. Measure inline idle paths for disabled LFO work and evaluate removal
-     of redundant CPU metering. Move telemetry roots and
+  3. Measure inline idle paths for disabled LFO work. Move telemetry roots and
      recording normalization to foreground snapshots with explicit field meaning
      and overflow bounds. Preserve the 64 KiB static DTCM cap reserved
      against stack growth when evaluating remaining state layout.
