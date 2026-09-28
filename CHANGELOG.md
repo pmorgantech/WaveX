@@ -927,6 +927,12 @@ versioning and release process.
 
 ### Changed
 
+- Daisy live Track snapshots now carry their pitch multiplier prepared in the
+  foreground. Callback application reads the consumer-owned mailbox slot
+  directly, preserving coalescing, lock precedence and release tails. Short
+  timing repeats show about 0.24% lower mean cost but peaks of 1,093 / 1,009 µs;
+  worst-case improvement and capacity acceptance remain unproven.
+
 - Daisy modulation and pitch updates use libm's table-based `exp2f` for base-2
   powers, retaining the existing per-voice cache and slice timing. Numerical
   checks pass; matched short runs reduce average callback cost by about 3.2%,

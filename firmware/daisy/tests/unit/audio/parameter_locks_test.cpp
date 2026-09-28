@@ -92,7 +92,7 @@ TEST(ParameterLocks, LiveEditsPreserveOnlyLockedFieldsAndModulationComposes) {
     edit.sustain_level = .4f;
     edit.pan = .25f;
     edit.pitch_semitones = -12;
-    voices.ApplyLiveParams(edit);
+    voices.ApplyLiveParams(PreparedVoiceLiveParams{edit});
     const auto& a = voices.GetVoice(0);
     const auto& b = voices.GetVoice(1);
     EXPECT_FLOAT_EQ(a.base_cutoff_hz, 20);

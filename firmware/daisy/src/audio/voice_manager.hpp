@@ -365,6 +365,23 @@ struct VoiceLiveParams {
     VoiceInstrumentParams instrument;
 };
 
+// Construct in the foreground, then publish/copy as one immutable value.
+// Only the prepared type crosses into ApplyLiveParams: callback callers cannot
+// accidentally request pitch conversion by passing the editable settings.
+class PreparedVoiceLiveParams {
+   public:
+    PreparedVoiceLiveParams() = default;
+    explicit PreparedVoiceLiveParams(const VoiceLiveParams& params)
+        : params_(params), pitch_scale_(std::exp2(params.pitch_semitones / 12.0f)) {}
+
+    const VoiceLiveParams& Params() const { return params_; }
+    float PitchScale() const { return pitch_scale_; }
+
+   private:
+    VoiceLiveParams params_{};
+    float pitch_scale_ = 1.0f;
+};
+
 // A value, not a second cursor: both channels advance at exactly the same rate.
 struct StereoFrame {
     float left = 0, right = 0;
@@ -447,11 +464,10 @@ class VoiceManager {
         beat_step_ = VoiceLfo::BeatStep(bpm, sample_rate_);
     }
 
-    WAVEX_ITCM_CODE_NAMED("voice.ApplyLiveParams") void ApplyLiveParams(const VoiceLiveParams& p) {
-        // One base-2 exponential per call, not one per voice: this runs at block rate from
-        // the audio callback whenever a control moved, and eight of them would
-        // be eight transcendentals inside the deadline for no benefit.
-        const float live_pitch_scale = std::exp2(p.pitch_semitones / 12.0f);
+    WAVEX_ITCM_CODE_NAMED("voice.ApplyLiveParams")
+    void ApplyLiveParams(const PreparedVoiceLiveParams& prepared) {
+        const auto& p = prepared.Params();
+        const float live_pitch_scale = prepared.PitchScale();
         if (p.track == 0xFF) {
             live_pitch_scales_.fill(live_pitch_scale);
             live_pan_offsets_.fill(p.pan - .5f);

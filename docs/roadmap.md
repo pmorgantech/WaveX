@@ -322,10 +322,9 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   Keep table and code-placement trials separate. A WaveX table must use the
   existing CMSIS interpolation kernel, explicit startup initialization,
   finite/range handling and exact unity; measure numerical/pitch error and DWT
-  cost before adoption. Prepare live pitch scale with its foreground Track
-  snapshot; evaluate prepared cutoff/pitch locks with invalidation for live
-  recording, edits and Pattern replacement. Keep ownership and lookup memory
-  explicit. Sine LFOs, fades and integer note ratios are already tabulated.
+  cost before adoption. Evaluate bounded cutoff/pitch lock mapping reuse across
+  live recording, edits and Pattern replacement; keep ownership and lookup
+  memory explicit. Sine LFOs, fades and integer note ratios are already tabulated.
   Filter tuning above 12 kHz and saturation tables need independent
   response/stability/listening checks.
 - **Event/link attribution:** use corrected exclusive stage/IRQ records to

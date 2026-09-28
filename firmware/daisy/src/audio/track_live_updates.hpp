@@ -16,27 +16,28 @@ class TrackLiveUpdates {
         for (uint8_t track = 0; track < Mix::kNumTracks; ++track) {
             VoiceLiveParams initial;
             initial.track = track;
-            mailboxes_[track].Init(initial);
+            mailboxes_[track].Init(PreparedVoiceLiveParams{initial});
         }
     }
 
     void Publish(const VoiceLiveParams& params) {
         if (params.track < mailboxes_.size()) {
-            mailboxes_[params.track].Publish(params);
+            mailboxes_[params.track].Publish(PreparedVoiceLiveParams{params});
         }
     }
 
     void ApplyTo(VoiceManager& voices) {
-        VoiceLiveParams params;
         for (auto& mailbox: mailboxes_) {
-            if (mailbox.ConsumeLatest(params)) {
-                voices.ApplyLiveParams(params);
+            if (mailbox.AcquireLatest()) {
+                // This slot remains consumer-owned until this mailbox's next
+                // acquisition. Apply copies values and retains no references.
+                voices.ApplyLiveParams(mailbox.ConsumerValue());
             }
         }
     }
 
    private:
-    std::array<SnapshotMailbox<VoiceLiveParams>, Mix::kNumTracks> mailboxes_;
+    std::array<SnapshotMailbox<PreparedVoiceLiveParams>, Mix::kNumTracks> mailboxes_;
 };
 
 }  // namespace AudioEngine

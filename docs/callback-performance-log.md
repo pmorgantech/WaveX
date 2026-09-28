@@ -1994,9 +1994,9 @@ This adds no WaveX table, initialization step, shared state or dependency.
   unchanged results, including constant note/velocity/random contributions.
   Moving sources change the final sum each slice; freezing those values would
   alter the sound. `exp2f` uses its own precomputed table for the changing input.
-- Live pitch scale can be prepared in the existing foreground-to-callback
-  Track snapshot. A future change must carry the derived scale with its matching
-  raw settings, retaining the existing immutable publication/coalescing rules.
+- Live pitch scale is now prepared in the foreground-to-callback Track snapshot;
+  see the prepared-live-pitch follow-up below. Its derived scale travels with
+  matching raw settings under the existing immutable publication/coalescing rules.
 - Stored cutoff/pitch locks can retain derived values, but live lock recording,
   step edits and Pattern replacement must invalidate/publish them correctly.
   A shared bounded mapping table is another option; do not allocate full 16-bit
@@ -2061,3 +2061,66 @@ Normal profiling-OFF firmware was restored after the repeats. Both board probes
 passed; Daisy returned zero voices, samples, streaming, underruns, console/USB
 drops and ISR log attempts, and the frontend returned to Main Menu. Evidence:
 `logs/exp2-normal-restored.json`. Host/build commit gates remain required.
+
+## 2026-09-27 — Foreground live-pitch preparation
+
+Source `01b22a5` plus this change. `PreparedVoiceLiveParams` owns the raw
+settings and their derived pitch multiplier as one value. Foreground Track
+publication calculates the same float `exp2` expression before handing the
+complete value to the existing per-Track mailbox. The callback accepts only
+this prepared type and applies the acquired consumer-owned slot directly;
+no references survive application. Coalescing, lock precedence, release tails
+and per-slice modulation are unchanged. This removes both live-pitch math and
+the temporary snapshot copy from callback application. It does not move dynamic
+modulation or step-lock conversion to the foreground.
+
+The existing mailbox enforces trivially copyable payloads. Tests cover raw
+settings changed after preparation, matching Track/pitch ownership, default
+unity, reset discarding a stale update, per-Track coalescing, lock preservation
+and release tails. The focused run passes **117 tests**. Final profile ELF
+inspection confirms `ApplyLiveParams` contains no `exp2f` or `powf` call
+(`logs/prepared-pitch-disassembly.txt`).
+
+Normal and both diagnostic configurations build. Payload storage grows by
+**192 bytes** (one float per slot, three slots per Track, 16 Tracks). Normal
+static memory uses **46,216 / 65,536 ITCM**, **510,592 / 524,288 AXI SRAM**
+(**13,696 bytes margin**), 62,208 DTCM, 22,268 DMA D2 and 143,648 CPU D2;
+QSPI is 384,752 bytes. Detail OFF uses 46,288 ITCM / 511,656 AXI; detail ON
+uses 46,912 / 515,400. The detail-ON aggregate AXI total is unchanged; the
+prepared payload itself still grows. Runtime margins remain unmeasured.
+
+Image SHA256 identities (frontend unchanged):
+
+- Detail OFF: `d93ac8b8511f88975134cc9c9273961799dc32b99e98fc802799486f56dc9b73`.
+- Normal: `e0e111d00f051f599c5019ed903782bd5ef2ca9539dc39dabdbfbc2e56f3c196`.
+- Detail ON, build only: `1c38fd429ac0d39ac9465524f9398551130acfb351b7fd09ec4d734e4e63197d`.
+
+### Matched detail-OFF results
+
+Same combined eight-Mono workload and flags as the exp2 trial: QSPI `-O2`,
+480 MHz, 48 kHz / 48 frames, detail OFF, hot-path logging OFF, streaming,
+internal recording, arpeggiator, moving modulation, MIDI bursts, live locks and
+Pattern file work. Active USB import is excluded. The detail-ON image is build
+verification only.
+
+| Image / run | Duration | Windows / blocks | Weighted mean cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| exp2, first | 90.285 s | 18 / 90,050 | 313,291.45 | 505,701 | 1,053.544 | 105.3544% |
+| exp2, repeat | 90.363 s | 18 / 90,068 | 313,276.52 | 472,324 | 984.008 | 98.4008% |
+| Prepared pitch, first | 90.188 s | 18 / 90,046 | 312,558.72 | 524,681 | 1,093.085 | 109.3085% |
+| Prepared pitch, repeat | 90.217 s | 18 / 90,052 | 312,538.84 | 484,233 | 1,008.819 | 100.8819% |
+
+Both functional runs pass, each with 135 MIDI bursts and one Pattern file
+cycle. Sampled stream underruns, console/USB drops and ISR log attempts are
+zero. Mean callback cost falls about **0.24%** (about 1.5 µs), while peaks
+remain variable and both breach the deadline. **No worst-case improvement or
+capacity acceptance is established.** Retain the explicit foreground
+preparation and immutable handoff; the measured small mean change does not
+justify attributing the earlier jitter to this calculation.
+
+Evidence: `logs/stereo-0-ladder-20260928-{022037,022313}.{log,json}` and
+`logs/prepared-pitch-off-state.json`. Preserve earlier 85.3713%, 86.5040%,
+121.8796% and subsequent logging-OFF breaches. Continue bounded lock mapping
+reuse and batch/slice/dispatch work. Full HV-019 capacity/soak, runtime memory,
+physical listening and HV-042 active-import acceptance remain open. Normal
+firmware restoration follows the separate lock-mapping experiment.

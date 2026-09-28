@@ -2037,6 +2037,14 @@ repeat does not close capacity acceptance. Functional checks and final sampled
 underrun/drop counters pass. See [math evidence](callback-performance-log.md#2026-09-27--base-2-exponential-library-trial)
 for image identities, numerical limits and remaining full-load/listening gates.
 
+**2026-09-27 foreground-pitch follow-up — still partial:** prepared Track
+snapshots remove pitch conversion and temporary copying from callback
+application. Two matched detail-OFF screens pass functional checks, but peak at
+**109.3085% / 100.8819%**. Mean cost falls about 0.24%; neither the variable peaks
+nor zero sampled underrun/drop counters close capacity acceptance. See
+[prepared-pitch evidence](callback-performance-log.md#2026-09-27--foreground-live-pitch-preparation)
+for image identities, memory cost and unrun listening/runtime-memory/soak gates.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).

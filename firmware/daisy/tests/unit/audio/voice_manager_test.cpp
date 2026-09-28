@@ -8,6 +8,7 @@
 #include <cstring>
 #include <vector>
 
+using WaveX::AudioEngine::PreparedVoiceLiveParams;
 using WaveX::AudioEngine::Voice;
 using WaveX::AudioEngine::VoiceManager;
 using WaveX::AudioEngine::VoiceState;
@@ -1198,7 +1199,7 @@ TEST(VoiceManagerLiveParamsTest, CutoffChangeReachesASoundingVoice) {
     // Close the filter on the ALREADY SOUNDING voice - no retrigger.
     WaveX::AudioEngine::VoiceLiveParams live;
     live.filter_cutoff_hz = 200.0f;
-    vm.ApplyLiveParams(live);
+    vm.ApplyLiveParams(PreparedVoiceLiveParams{live});
 
     std::vector<float> l2(256), r2(256);
     vm.Render(l2.data(), r2.data(), l2.size());
@@ -1211,7 +1212,7 @@ TEST(VoiceManagerLiveParamsTest, IdleVoicesAreUntouched) {
     vm.Init(48000);
     WaveX::AudioEngine::VoiceLiveParams live;
     live.filter_cutoff_hz = 200.0f;
-    vm.ApplyLiveParams(live);  // must not fault or wake anything
+    vm.ApplyLiveParams(PreparedVoiceLiveParams{live});  // must not fault or wake anything
     EXPECT_EQ(vm.ActiveVoiceCount(), 0);
 }
 
@@ -1235,7 +1236,7 @@ TEST(VoiceManagerLiveParamsTest, SustainChangeReachesASoundingVoice) {
     live.decay_s = 0.0f;
     live.sustain_level = 0.25f;  // quarter level
     live.release_s = 0.0f;
-    vm.ApplyLiveParams(live);
+    vm.ApplyLiveParams(PreparedVoiceLiveParams{live});
 
     std::vector<float> l2(256), r2(256);
     vm.Render(l2.data(), r2.data(), l2.size());
@@ -1270,7 +1271,7 @@ TEST(VoiceManagerLiveParamsTest, DoesNotResurrectAChokedVoicesReleaseTime) {
     // A live edit arrives mid-choke asking for a long release again.
     WaveX::AudioEngine::VoiceLiveParams live;
     live.release_s = 5.0f;
-    vm.ApplyLiveParams(live);
+    vm.ApplyLiveParams(PreparedVoiceLiveParams{live});
 
     // 5 ms at 48 kHz is 240 frames; render well past that.
     std::vector<float> l(2048), r(2048);
@@ -1301,7 +1302,7 @@ TEST(VoiceManagerLiveParamsTest, FilterStillTracksThroughTheReleaseTail) {
 
     WaveX::AudioEngine::VoiceLiveParams live;
     live.filter_cutoff_hz = 200.0f;
-    vm.ApplyLiveParams(live);
+    vm.ApplyLiveParams(PreparedVoiceLiveParams{live});
 
     std::vector<float> l(256), r(256);
     vm.Render(l.data(), r.data(), l.size());
@@ -2063,7 +2064,7 @@ TEST(VoiceManagerLiveParamsTest, InstrumentEditsPreserveSoundingZoneOverrides) {
     live.sustain_level = .8f;
     live.attack_s = 0;
     live.decay_s = 0;
-    vm.ApplyLiveParams(live);
+    vm.ApplyLiveParams(PreparedVoiceLiveParams{live});
     EXPECT_FLOAT_EQ(vm.GetVoice(0).base_cutoff_hz, 1234);
     EXPECT_FLOAT_EQ(vm.GetVoice(1).base_cutoff_hz, 7000);
     EXPECT_TRUE(vm.GetVoice(0).own_filter_env);
@@ -2157,7 +2158,7 @@ TEST(VoiceManagerDualSource, IndependentNativeRateTuningAndLivePitch) {
     EXPECT_EQ(vm.GetVoice(0).secondary.phase.Frame(), 42u);
     WaveX::AudioEngine::VoiceLiveParams edit;
     edit.pitch_semitones = 12;
-    vm.ApplyLiveParams(edit);
+    vm.ApplyLiveParams(PreparedVoiceLiveParams{edit});
     vm.Render(l, r, 16);
     EXPECT_EQ(vm.GetVoice(0).phase.Frame(), 48u);
     EXPECT_EQ(vm.GetVoice(0).secondary.phase.Frame(), 106u);
@@ -2354,7 +2355,7 @@ TEST(VoiceChannels, StereoFiltersHaveIndependentStateAndFollowLiveSettings) {
         live.filter_cutoff_hz = 4000;
         live.instrument.enabled = true;
         live.instrument.filter_topology = topology;
-        vm.ApplyLiveParams(live);
+        vm.ApplyLiveParams(PreparedVoiceLiveParams{live});
         float l[64], r[64];
         vm.Render(l, r, 64);
         EXPECT_GT(std::fabs(l[1]), 0.f);

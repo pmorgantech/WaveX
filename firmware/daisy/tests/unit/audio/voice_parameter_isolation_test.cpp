@@ -32,7 +32,7 @@ class VoiceParameterIsolationTest : public ::testing::Test {
         VoiceLiveParams params;
         params.track = track;
         params.pitch_semitones = semitones;
-        voices_.ApplyLiveParams(params);
+        voices_.ApplyLiveParams(PreparedVoiceLiveParams{params});
     }
     float RenderPeak() {
         voices_.Render(left_.data(), right_.data(), left_.size());
@@ -82,6 +82,40 @@ TEST_F(VoiceParameterIsolationTest, PendingEditsForDifferentTracksBothReachSound
     Pitch(0, 0);
     updates.ApplyTo(voices_);
     EXPECT_FLOAT_EQ(voices_.GetVoice(0).increment, 1.0f);
+}
+
+TEST_F(VoiceParameterIsolationTest, PreparedUpdateOwnsMatchingSettingsAndPitch) {
+    Trigger(0);
+    Trigger(1);
+    VoiceLiveParams params;
+    params.track = 0;
+    params.pitch_semitones = 12;
+    params.pan = .25f;
+    const PreparedVoiceLiveParams prepared{params};
+    params.track = 1;
+    params.pitch_semitones = -12;
+    params.pan = .75f;
+    voices_.ApplyLiveParams(prepared);
+    EXPECT_FLOAT_EQ(voices_.GetVoice(0).increment, 2.f);
+    EXPECT_FLOAT_EQ(voices_.GetVoice(0).pan, .25f);
+    EXPECT_FLOAT_EQ(voices_.GetVoice(1).increment, 1.f);
+    EXPECT_FLOAT_EQ(voices_.GetVoice(1).pan, .5f);
+}
+
+TEST_F(VoiceParameterIsolationTest, MailboxResetDiscardsStalePreparedPitch) {
+    TrackLiveUpdates updates;
+    updates.Init();
+    VoiceLiveParams params;
+    params.track = 0;
+    params.pitch_semitones = 12;
+    updates.Publish(params);
+    updates.Init();
+    updates.ApplyTo(voices_);
+    Trigger(0);
+    EXPECT_FLOAT_EQ(voices_.GetVoice(0).increment, 1.f);
+    // Default preparation must preserve unity and the broadcast convention.
+    voices_.ApplyLiveParams(PreparedVoiceLiveParams{});
+    EXPECT_FLOAT_EQ(voices_.GetVoice(0).increment, 1.f);
 }
 
 TEST_F(VoiceParameterIsolationTest, ReturningPitchModulationToZeroRestoresTheBaseRate) {

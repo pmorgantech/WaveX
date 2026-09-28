@@ -184,6 +184,18 @@ enum as retired-but-reserved and reads 0.
   Values are 0–127, normalized to 0–1 by the Daisy; unsupported CCs are ignored.
   CC121 resets these two supported controller sources to zero.
 
+### Live sound update ownership (as-built)
+
+Foreground Track edits prepare a `PreparedVoiceLiveParams` value containing a
+copy of the complete settings and the matching live-pitch multiplier. The
+multiplier is calculated before publishing through that Track's existing
+mailbox. The callback accepts only this prepared type and reads the acquired
+consumer-owned slot directly, retaining no references after application.
+Coalescing remains per Track, and edits retain existing lock and release-tail
+behavior. Initialization and default preparation preserve unity pitch. Live
+pitch conversion and temporary snapshot copying are absent from application in
+the callback; advancing modulation still runs per control slice.
+
 ### MIDI source ownership (as-built)
 
 The foreground resolves each incoming MIDI channel to the current Track input

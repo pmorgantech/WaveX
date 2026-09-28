@@ -34,7 +34,7 @@ class InstrumentLiveTest : public ::testing::Test {
         VoiceLiveParams p;
         p.track = track;
         PrepareInstrumentLive(ins, p);
-        vm.ApplyLiveParams(p);
+        vm.ApplyLiveParams(PreparedVoiceLiveParams{p});
     }
     float Render() {
         std::array<float, 48> left{}, right{};
@@ -138,11 +138,11 @@ TEST_F(InstrumentLiveTest, TrackPanAppliesToHeldAndFutureNotesWithoutCompounding
     live.track = 0;
     live.pan = .1f;
     PrepareInstrumentLive(ins, live);
-    vm.ApplyLiveParams(live);
+    vm.ApplyLiveParams(PreparedVoiceLiveParams{live});
     vm.Trigger(TriggerParams());
     EXPECT_NEAR(vm.GetVoice(0).pan, .8f, 1e-6f);
     EXPECT_NEAR(vm.GetVoice(1).pan, .8f, 1e-6f);
-    vm.ApplyLiveParams(live);
+    vm.ApplyLiveParams(PreparedVoiceLiveParams{live});
     EXPECT_NEAR(vm.GetVoice(0).pan, .8f, 1e-6f);
     auto p = TriggerParams();
     p.track = 1;
@@ -156,7 +156,7 @@ TEST_F(InstrumentLiveTest, TrackPanAppliesToHeldAndFutureNotesWithoutCompounding
     WaveX::Sequencer::ParamLock lock{WaveX::Protocol::PARAM_PAN, 0};
     ApplyParamLocks(p, &lock, 1);
     vm.Trigger(p);
-    vm.ApplyLiveParams(live);
+    vm.ApplyLiveParams(PreparedVoiceLiveParams{live});
     EXPECT_FLOAT_EQ(vm.GetVoice(4).pan, 0.f);
     vm.Init(48000);
     EXPECT_FLOAT_EQ(vm.GetVoice(0).pan, .5f);
@@ -438,7 +438,7 @@ TEST_F(InstrumentLiveTest, PitchLockAndStolenVoiceDoNotInheritOscillatorModulati
     VoiceLiveParams live;
     live.track = 0;
     live.pitch_semitones = -12;
-    vm.ApplyLiveParams(live);
+    vm.ApplyLiveParams(PreparedVoiceLiveParams{live});
     Render();
     EXPECT_NEAR(vm.GetVoice(0).increment, locked * up, 1e-6);
     ins.mod_slots[0] = {};
