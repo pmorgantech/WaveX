@@ -2135,6 +2135,17 @@ stream underruns/console drops and final USB drops/ISR logs are zero. See
 [ownership proof, identities and evidence](callback-performance-log.md#2026-09-28--prepared-map-publication-gating).
 Retain the gating; full capacity/soak, runtime memory and physical gates stay open.
 
+**2026-09-28 region-fade cache trials — not retained:** both candidates pass
+all three builds and 120 focused host tests. Ten new functional screens pass,
+including a matched fade-enabled baseline and two workloads per candidate.
+Borrowed caches regress both workloads; local copies improve fade-enabled means
+**1.03–1.04%** but regress ordinary crossfade means **0.37–0.38%**, with 384 bytes
+of extra DTCM. Restore the accepted renderer. Peaks include **106.9638%** on the
+baseline and **113.2592%** on a candidate, despite zero sampled stream underruns/
+console drops and final USB-drop/ISR-log counters. See
+[identities, rejected patches and evidence](callback-performance-log.md#2026-09-28--per-source-region-fade-preparation).
+Capacity, runtime memory, physical listening/MIDI and active-import gates stay open.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).

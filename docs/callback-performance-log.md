@@ -2805,3 +2805,106 @@ are zero. Evidence: `logs/stereo-0-ladder-20260928-{045133,045357}.{log,json}`
 and `logs/map-publication-state.json`. Full capacity/soak, runtime memory,
 physical MIDI/listening, independent IRQ-entry latency and HV-042 active import
 remain open. Preserve earlier overloads and both new deadline breaches.
+
+## 2026-09-28 — Per-source region-fade preparation
+
+Source `b5f726e` plus this trial. The first candidate stores a prepared
+`RegionFade` in each callback-owned sample source, derived in `InitSource`
+after start/end bounds,
+source-rate fade conversion and crossfade suppression/clamping. Its render slices
+borrow this immutable value while advancing the source cursor. Trigger/reuse
+replaces it for each oscillator, and removal clears the secondary source.
+Pitch and modulation do not change the source-frame region or fade lengths.
+The per-sample gain, interpolation, filter ordering and dual-source behavior
+are unchanged. This moves preparation to admission; it does not move sample
+processing or evolving modulation out of a render slice.
+
+Both candidates pass all three firmware builds and 120 focused voice/fade
+tests. The candidate-only regression reuses one Mono voice with overlapping head/tail requests, independent primary
+and secondary regions at 44.1 kHz on a 48 kHz engine, then removes fades and the
+secondary source. Existing tests cover fades, crossfade suppression, fractional
+cursors and slicing. Both `InitSource` and `RenderAdd` remain in ITCM. The linked
+normal RenderAdd has no unsigned 64-bit divide calls (four previously); its
+floating divide sites fall from thirteen to two. InitSource gains two unsigned
+64-bit divide sites and four floating divide sites. These are static call-site
+counts, not measured execution counts or cycle attribution.
+
+The cache costs 24 bytes per source, 384 bytes across eight dual-source voices.
+Static DTCM is 62,592 / 65,536 bytes, leaving 2,944 bytes under the static cap
+reserved against runtime stack growth. Normal ITCM is 54,568 (-192), detail OFF
+54,688 (-192), detail ON 55,472 (-184). AXI remains 510,208 / 511,272 / 515,400;
+DMA/CPU D2 remains 22,268 / 143,648. Normal QSPI load usage is 384,920 bytes.
+
+Image SHA256 identities (frontend unchanged):
+
+- Detail OFF: `83641ebd2869c93cd200fbcf29eea626711d53179ab0927f117eb57c374c9566`.
+- Detail ON: `55aaf811125a0ecd6bdd8b337f94d0d83c6d63dc2f6b40060c8b6dc3760b03cb`.
+- Normal: `6cbcb610a8108234996954e02c0bcba448cfced8581c98bafcb1c68172f17ef9`.
+
+The original combined workload sets region fades to zero. New benchmark
+`--fade-in-ms` / `--fade-out-ms` options record requested values and verify the
+SAMPLE reply; a silently clamped request fails setup. The matched fade workload
+sets both to 10 ms on the 512-frame 44.1 kHz region, with loop crossfade zero.
+Its overlapping requests exercise proportional fade clamping. All other
+combined controls, bursts, streaming and file operations are retained; active
+USB import remains excluded. Two further runs of each candidate repeat the original
+20 ms crossfade / zero-region-fade workload to check its common-case cost.
+
+
+A second candidate copies the cached value into local render-slice variables
+instead of borrowing it. This leaves the preparation boundary and source state
+unchanged, while allowing the compiler to treat fade values as independent of
+output-buffer writes. It is an access/layout experiment, not proof that aliasing
+caused the first result. The same 120 focused tests and all three builds pass.
+Normal/detail-OFF/detail-ON ITCM is 54,552 / 54,672 / 55,544; DTCM and AXI are
+unchanged from the first candidate. Normal QSPI load usage is 384,920 bytes.
+
+Local-copy image identities:
+
+- Detail OFF: `04c3bae556b761a7bc72246888701f37a8700ba8626dc10af921da5c17a1dbea`.
+- Detail ON: `3c2de87beca7e9b743e6ba85dbedb2f9308e945f7705f08542e7076e79236e71`.
+- Normal: `1ff5bc0dadc02d768b62818ae96818496ba1fdc088109ea3f388ae8e842a4e67`.
+
+Detail-OFF comparisons (fades and crossfade are separate workloads):
+
+| Image / run | Duration | Windows / blocks | Mean callback cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Fades: reference, first | 90.205 s | 18 / 90,039 | 248,827.57 | 477,392 | 994.567 | 99.4567% |
+| Fades: reference, repeat | 90.153 s | 18 / 90,049 | 248,903.35 | 513,426 | 1,069.638 | 106.9638% |
+| Fades: borrowed cache, first | 90.208 s | 18 / 90,028 | 249,120.42 | 479,864 | 999.717 | 99.9717% |
+| Fades: borrowed cache, repeat | 90.912 s | 18 / 90,041 | 249,004.04 | 543,644 | 1,132.592 | 113.2592% |
+| Fades: local copy, first | 90.185 s | 18 / 90,176 | 246,268.44 | 524,931 | 1,093.606 | 109.3606% |
+| Fades: local copy, repeat | 90.265 s | 18 / 90,042 | 246,308.78 | 474,391 | 988.315 | 98.8315% |
+| Crossfade: reference, first | 90.284 s | 18 / 90,024 | 292,146.15 | 484,404 | 1,009.175 | 100.9175% |
+| Crossfade: reference, repeat | 90.116 s | 18 / 90,034 | 292,133.70 | 482,095 | 1,004.365 | 100.4365% |
+| Crossfade: borrowed cache, first | 91.223 s | 18 / 90,020 | 294,758.47 | 485,918 | 1,012.329 | 101.2329% |
+| Crossfade: borrowed cache, repeat | 90.273 s | 18 / 90,023 | 294,821.48 | 480,855 | 1,001.781 | 100.1781% |
+| Crossfade: local copy, first | 90.271 s | 18 / 90,029 | 293,249.28 | 484,801 | 1,010.002 | 101.0002% |
+| Crossfade: local copy, repeat | 90.616 s | 18 / 90,022 | 293,223.36 | 471,131 | 981.523 | 98.1523% |
+
+**Reject both source-cache candidates.** Borrowing the cached struct is
+0.04–0.12% slower on fade-enabled means and 0.89–0.92% slower on the original
+crossfade workload. Local copies lower fade-enabled means by 1.03–1.04%
+(5.33–5.41 µs), but raise original-workload means by 0.37–0.38% (2.27–2.30 µs).
+That tradeoff does not justify the 384-byte DTCM cost for the common zero-fade
+path. Peaks still breach the deadline in both candidates, with overlapping
+ranges; none establishes a worst-case gain. These whole-image comparisons
+include changed voice layout and code generation. They do not isolate an
+aliasing, register-pressure or memory-stall cause.
+
+Restore the accepted renderer and voice layout. Keep the benchmark fade options
+and readback checks. A compact foreground-prepared source record remains a
+separate roadmap experiment; do not repeat this larger per-source cache without
+new evidence. Both rejected patches, build/ELF evidence, and candidate-only
+regression tests are preserved in `logs/fade-{prep,copy}-candidate.patch` and
+corresponding build, symbol, disassembly and host-test logs. Static site counts
+are in `logs/fade-prep-placement-check.json`.
+
+All ten new functional screens pass (two baselines plus four per candidate).
+Each has one Pattern file cycle; runs `051313` and `051559` have 137 MIDI bursts,
+the others 135. Sampled stream underruns/console drops and final USB-drop/ISR-log
+counters are zero. Evidence: `logs/stereo-0-ladder-20260928-{050116,050341,051049,051313,051559,051824,052205,052429,052710,052935}.{log,json}`
+and `logs/fade-{prep-baseline,prep-fades,prep-crossfade,copy-fades,copy-crossfade}-state.json`.
+Retain the new overloads, including 106.9638% baseline and 113.2592% candidate
+peaks. Full capacity/soak, runtime memory, physical listening/MIDI and HV-042
+active-import gates remain open. Functional PASS does not mean deadline PASS.

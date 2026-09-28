@@ -277,12 +277,17 @@ def main():
         default=0,
     )
     parser.add_argument("--loop-frames", type=int, default=0)
+    parser.add_argument("--fade-in-ms", type=int, default=0)
+    parser.add_argument("--fade-out-ms", type=int, default=0)
     parser.add_argument("--sample", default="/03 Lips of Ashes.wav")
     parser.add_argument("--image", type=Path, required=True)
     parser.add_argument(
         "--commit", required=True, help="Source commit used to build --image"
     )
     args = parser.parse_args()
+    fades = (args.fade_in_ms, args.fade_out_ms)
+    if any(value < 0 or value > 65535 for value in fades):
+        parser.error("region fades must fit unsigned 16-bit milliseconds")
     if args.loop_frames and args.loop_frames < 256:
         parser.error("--loop-frames must be zero or at least 256")
     if args.melodic and (
@@ -329,6 +334,8 @@ def main():
         "channels": 8,
         "layers": args.layers,
         "crossfade_ms": args.crossfade_ms,
+        "fade_in_ms": args.fade_in_ms,
+        "fade_out_ms": args.fade_out_ms,
         "loop_frames": args.loop_frames,
         "active_tracks": active_tracks,
         "midi_bursts": 0,
@@ -442,9 +449,12 @@ def main():
             rate * 10 + (args.loop_frames or rate),
             rate * 10,
             rate * 10 + (args.loop_frames or rate),
-            0,
-            0,
+            args.fade_in_ms,
+            args.fade_out_ms,
         )
+        data["region"] = d.cmd("SAMPLE", sid)
+        assert int(data["region"]["fi"]) == args.fade_in_ms, data["region"]
+        assert int(data["region"]["fo"]) == args.fade_out_ms, data["region"]
         data["instruments"] = []
         if args.midi_bursts or args.midi_expression:
             for track in range(16):

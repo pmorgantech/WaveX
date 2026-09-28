@@ -13,6 +13,11 @@ versioning and release process.
 
 ### Added
 
+- Added region-fade controls and device readback checks to the combined callback
+  benchmark. Recorded two rejected fade-cache variants: local copies improve
+  fade-enabled means but regress the common crossfade workload and consume extra
+  DTCM. The accepted renderer and open capacity gates are preserved.
+
 - Daisy detailed callback profiling separates sample-loop rendering from slice
   setup, modulation-matrix evaluation from source preparation, and sequencer
   work between child stages. These bounded nested measurements use the existing
