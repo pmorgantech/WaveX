@@ -3558,3 +3558,56 @@ counters are zero. Evidence: `logs/stereo-0-ladder-20260928-{072032,072256}.{log
 symbol tables, normal ELF disassembly and ten recorder tests. These checks do
 not verify physical input chronology, listening, save/reload or long recording;
 HV-030, capacity/soak/runtime memory and HV-042 active import remain open.
+
+## 2026-09-28 — Disabled analog-CV mailbox work
+
+The candidate guards the paraphonic parameter and CV-test mailbox consumers
+with the existing analog-CV feature flag. Their sole callback consumers are
+already inside the analog control branch. Digital Track sound edits use the
+independent live-parameter handoff. Foreground publication remains bounded:
+the triple-buffer mailbox can replace its middle slot indefinitely without a
+consumer. The flag is compile-time only; enabled builds retain the same control
+consumption order, and initialization is unchanged.
+
+Thirteen existing mailbox/envelope tests pass. All three standard firmware
+builds fit, plus a separate normal build with WAVEX_ANALOG_CV_ENABLED=1. The
+enabled flags and linked callback were inspected; that image was not flashed.
+Default disabled normal/detail-OFF/detail-ON ITCM is 56,512 / 56,640 / 56,672
+bytes and static DTCM is 62,192, 16 bytes below the preceding reference. AXI
+remains 515,040 / 516,104 / 520,520. Normal QSPI load is 388,952 bytes.
+
+Image SHA256 identities (frontend unchanged):
+
+- Detail OFF: `ae37de9880da686d4a4f0f712afac6d35ba2c28742873dff0fb2eb2612147425`.
+- Detail ON: `908d6e0600753d97074cf2741178fc2006af351fec034f2f2ae35179ad0f30e8`.
+- Normal: `8f3458b4b3f4330777a05e881c93cb6d6e9b26a11b48f6d35e548046f6b99a32`.
+
+The measured source is `6b8c3f9` plus only the two-line compile guard; the
+recorder commit was pending at build/start, so JSON records
+`5a9f698+cv-idle-recorder`. The SVF preparation candidate is excluded.
+
+Matched detail-OFF combined workload, active USB import excluded:
+
+| Image / run | Duration | Windows / blocks | Mean callback cycles | Peak cycles | Peak µs | Deadline |
+|---|---:|---:|---:|---:|---:|---:|
+| Recorder reference, first | 90.798 s | 18 / 90,206 | 284,526.92 | 459,665 | 957.635 | 95.7635% |
+| Recorder reference, repeat | 90.126 s | 18 / 90,019 | 284,530.63 | 453,946 | 945.721 | 94.5721% |
+| CV guard, first | 90.097 s | 18 / 90,034 | 286,423.36 | 483,102 | 1,006.462 | 100.6462% |
+| CV guard, repeat | 90.406 s | 18 / 90,026 | 286,316.96 | 465,145 | 969.052 | 96.9052% |
+
+**Reject this guard variant and restore the existing callback path.** Mean
+cost rises 0.667% / 0.628% (3.95 / 3.72 µs) despite reducing code and static
+DTCM. This is a whole-image regression, not evidence that mailbox reads are
+intrinsically faster than omitting them. Instruction/data layout or fetch effects
+remain possible causes; this experiment does not isolate them. The first run
+also exceeds the callback deadline. No speed or capacity acceptance follows from
+removing source-level work or from zero stream-underrun counters.
+
+Both screens pass their functional checks with 135 MIDI bursts and one Pattern
+file cycle each, zero sampled stream underruns/console drops and final zero
+USB-drop/ISR-log counters. The earlier first reference had 137 bursts as recorded
+above. Evidence: `logs/stereo-0-ladder-20260928-{072807,073031}.{log,json}`,
+`logs/cv-idle-recorder-state.json`, candidate patch, all three standard builds,
+the separate enabled compile, ELF/symbol evidence and thirteen host tests.
+No production code change is retained. Capacity/soak/runtime memory, physical
+analog-CV checks and HV-042 active import remain open.

@@ -2248,6 +2248,14 @@ final USB-drop/ISR-log counters are zero. See [durations, hashes and evidence](c
 Retain batching. Recording content/listening remains HV-030; these screens do
 not pass capacity/soak, runtime memory or active USB import.
 
+**2026-09-28 disabled-CV guard — rejected, gate still partial:** all three
+standard builds, a separate enabled-CV compile and thirteen mailbox/envelope
+tests pass. Matched combined means regress **0.63–0.67%**; peaks are
+**100.6462% / 96.9052%**. Sampled stream underruns/console drops and final USB-drop/
+ISR-log counters are zero. See [hashes, workload and evidence](callback-performance-log.md#2026-09-28--disabled-analog-cv-mailbox-work).
+Restore the existing callback path. The deadline breach remains recorded;
+no capacity/soak, physical analog or active-import acceptance is claimed.
+
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
 [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).

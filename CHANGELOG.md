@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Recorded and rejected the disabled-CV mailbox guard: paired callback means
+  regress 0.63–0.67% despite smaller code/state, and one peak reaches 100.6462%.
+  The original callback path and open capacity/physical gates are preserved.
+
 - Recorded and rejected code-only CMSIS sine relocation: the linked kernel
   reaches ITCM, but matched means show no useful gain and the repeat peak is
   99.9860%. The kernel stays in QSPI; table placement is measured separately.
