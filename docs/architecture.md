@@ -207,6 +207,13 @@ Bare-metal cooperative model — **two execution contexts only**:
 
 Key subsystems:
 
+- **Resident reconstruction**: oscillator-owned Interpolated/Held is captured in
+  immutable triggers and applies on the next note. Both use the same Q24 rate/pitch
+  accumulator; held reads one source frame. EII filtering/resampling/companding is
+  foreground-only, with a separate replacement buffer and Undo. See
+  [offline editing](features/offline-sample-editing.md) and
+  [Instrument reconstruction](features/instrument-model.md#oscillator-reconstruction-2026-09-29-bench-acceptance-open).
+  Hardware performance/listening acceptance remains open in HV-043.
 - **Sample streaming**: triple-buffered SD read slots with ready/consumed flags; `PumpWavIO()` refills while the callback drains; conversion (mono/stereo → output mode, resampling via the fixed-point linear interpolator in `linear_resampler.hpp`) happens in the pump path, not the callback's per-sample loop; `rb_push_frames()` batches ring-buffer writes with minimal barriers.
 - **Sample RAM**: `memory.h` slab (32 B–1 KB classes) + extent (64 KB pages) allocator over a 60 MB arena; the final 4 MiB contains a 512 KiB Sample Registry and 3.5 MiB offline-render scratch. `sdram_layout.h` is the single ownership map. Stats report the complete reserved pool to the UI via `MSG_STATUS_RESPONSE`/`SampleMemStatusMessage`.
   Resident WAV loads run as foreground `SampleLoadJob` phases, with at most

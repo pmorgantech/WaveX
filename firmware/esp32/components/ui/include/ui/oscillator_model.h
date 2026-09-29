@@ -31,7 +31,7 @@ class OscillatorModel {
             return false;
         if (!expected_ || s.request_id != expected_ || s.track != state_.track ||
             s.oscillator != state_.oscillator || !s.revision || s.valid > 1 || s.busy > 1 ||
-            s.type > 2 || s.zones > 32 || s.reserved || s.value.mono > 1 ||
+            s.type > 2 || s.zones > 32 || s.playback > 1 || s.value.mono > 1 ||
             !(s.value.level >= 0 && s.value.level <= 64) ||
             !(s.value.mix >= 0 && s.value.mix <= 1) || s.value.keytrack > 1)
             return false;
@@ -118,7 +118,8 @@ class OscillatorModel {
         request.revision = state_.revision;
         request.track = state_.track;
         request.oscillator = state_.oscillator;
-        request.source = 1 - state_.oscillator;
+        request.source = op == WaveX::Protocol::INST_OSC_SET_PLAYBACK ? 1 - state_.playback
+                                                                      : 1 - state_.oscillator;
         request.op = op;
         request.value = draft_;
         return request;

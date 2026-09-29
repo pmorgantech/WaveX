@@ -111,6 +111,7 @@ struct VoiceSampleState {
     uint8_t channel_mode = Protocol::SAMPLE_CH_AS_RECORDED;
     uint8_t src_channels = 1;  // native PCM interleave stride
     bool stereo = false;       // preserve both source channels for this note
+    bool held = false;         // next-note source reconstruction, no live mutation
     PlaybackPhase phase;       // exact frame + fractional playback position
     float increment = 1.0f;    // playback rate (pitch), from note/root_note
     uint32_t increment_frames = 1;
@@ -270,6 +271,7 @@ struct VoiceSampleParams {
     uint8_t oscillator = 0xFF, key_note = 60;
     bool keytrack = true, drum = false;
     bool mono = false;  // downmix after the sample channel selection
+    bool held = false;
     uint8_t channel_mode = Protocol::SAMPLE_CH_AS_RECORDED;
     uint32_t start_frame = 0, end_frame = 0;
     bool loop = false;
@@ -1524,6 +1526,7 @@ class VoiceManager {
         v.sample_frames = params.sample_frames;
         v.src_channels = (params.channels == 2) ? 2 : 1;
         v.stereo = SourceChannels(params) == 2;
+        v.held = params.held;
         v.channel_mode =
             params.channels == 2 ? params.channel_mode : Protocol::SAMPLE_CH_AS_RECORDED;
         v.source_level = params.source_level;
@@ -1583,6 +1586,31 @@ class VoiceManager {
                            (params.oscillator < 2 && !params.keytrack ? 1.f : v.key_ratio);
         v.SetIncrement(v.base_increment * pitch_scale);
     }
+    // Keep the optional seam mixer in one ITCM body. Inlining it for every
+    // source exhausted ITCM in the profiling image; the ordinary hold remains
+    // inline and pays no call. This placement is not a measured cycle win.
+    WAVEX_ITCM_CODE_NAMED("voice.ReadHeldCrossfade")
+    [[gnu::noinline]] static StereoFrame ReadHeldCrossfade(const VoiceSampleState& v, uint32_t at) {
+        const uint32_t offset = at - (v.loop_end - v.crossfade_frames);
+        const uint32_t weight = SampleLoop::Weight(offset, v.crossfade_frames, v.crossfade_step);
+        const auto read = [&](uint8_t channel) {
+            return SampleLoop::Mix(v.sample[at * v.src_channels + channel],
+                                   v.sample[(v.loop_start + offset) * v.src_channels + channel],
+                                   weight) *
+                   (1.f / 32768.f);
+        };
+        const bool picked = v.channel_mode == Protocol::SAMPLE_CH_LEFT ||
+                            v.channel_mode == Protocol::SAMPLE_CH_RIGHT;
+        const float left = read(v.channel_mode == Protocol::SAMPLE_CH_RIGHT ? 1 : 0);
+        if (v.src_channels == 1 || picked)
+            return {left, left};
+        const float right = read(1);
+        if (v.stereo)
+            return {left, right};
+        const float mono = (left + right) * .5f;
+        return {mono, mono};
+    }
+
     // This runs once per sample per oscillator. Keep cursor state and the
     // returned frame/end flags in the caller's registers instead of spilling
     // them through an out-of-line call at audio rate.
@@ -1617,6 +1645,29 @@ class VoiceManager {
             // whole release time.
 
             holding_release_tail = true;
+        }
+
+        if (v.held) {
+            // Same Q24 clock/region rules as interpolation, but never blend
+            // adjacent time samples. Decode/companding happened offline.
+            const uint32_t at = holding_release_tail ? last_valid_frame : v.phase.Frame();
+            frame = at;
+            ended = holding_release_tail;
+            if (v.crossfade_frames && at >= v.loop_end - v.crossfade_frames)
+                return ReadHeldCrossfade(v, at);
+            const auto read = [&](uint8_t channel) {
+                return v.sample[at * v.src_channels + channel] * (1.f / 32768.f);
+            };
+            const bool picked = v.channel_mode == Protocol::SAMPLE_CH_LEFT ||
+                                v.channel_mode == Protocol::SAMPLE_CH_RIGHT;
+            const float left = read(v.channel_mode == Protocol::SAMPLE_CH_RIGHT ? 1 : 0);
+            if (v.src_channels == 1 || picked)
+                return {left, left};
+            const float right = read(1);
+            if (v.stereo)
+                return {left, right};
+            const float mono = (left + right) * .5f;
+            return {mono, mono};
         }
 
         uint32_t idx0, idx1;

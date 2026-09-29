@@ -535,6 +535,11 @@ acknowledges accepted edits; no optimistic UI value becomes the pattern authorit
 
 The centralized `InstOscOpMessage` / `InstOscSyncMessage` contract in
 `protocol.h` adds oscillator GET, SET and copy-into-empty-map operations.
+`INST_OSC_SET_PLAYBACK` selects Interpolated (source=0) or Held (source=1),
+independently of sample preparation. The formerly reserved snapshot byte is
+`playback`; sizes are unchanged. This is a next-note setting and requires paired
+firmware: old backends reject the new opcode; old frontends reject held readback.
+Requests use the same revision, duplicate detection and sound Revert lifecycle.
 SET updates level, coarse/fine tuning, key tracking, Mono and the Instrument's
 oscillator mix. `InstOscSettings::mono` uses its formerly reserved final byte,
 validated as 0/1 with default 0; request/snapshot sizes remain unchanged.

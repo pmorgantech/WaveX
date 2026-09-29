@@ -4891,3 +4891,23 @@ stereo balance, silence, marker mapping, collapsed-loop rejection, chunk identit
 and normalization after filter overshoot have automated coverage. Both firmware
 images compile. No connected bench device was available; listening, DWT and the
 85% task-specific peak gate remain unrun.
+
+- [ ] **043g — Interpolated/Held comparison (open):** use the same resident
+  27,700 Hz mono/stereo material, MIDI/sequence, levels, filter/modulation,
+  crossfade and logging settings in three runs: pre-Held interpolation image,
+  candidate Interpolated and candidate Held. Record both MCU image hashes and
+  DWT callback mean/peak/distribution at idle, normal use and full capacity,
+  while foreground EII rendering and UI traffic run. Task pass requires peak
+  **≤85% (408,000 cycles at 480 MHz / 48-frame 48 kHz blocks)**, no underruns
+  or independent output discontinuity, responsive note-off and no regression
+  on ordinary untagged interpolation. Inspect both oscillators, all channel
+  modes, fractional ±1/2-octave pitches, short/high-rate loops and release tails.
+  Switch mode, retrigger from keyboard, save/reload Instrument/Project and use
+  sound Revert. EII process/Undo must not silently change reconstruction mode.
+  Match listening levels; expect held stair steps/images rather than the linear
+  blend. Sample Edit's streamed audition is not a mode comparison.
+
+**2026-09-29 held candidate — no physical result:** host comparisons and build
+results are recorded in the callback performance log. DWT, listening and the
+85% peak threshold remain unmeasured because no bench connection is available.
+The older 85.3713% / 86.5040% capacity findings are not superseded.

@@ -309,7 +309,7 @@ law; stereo uses balance, preserving both channels at center.
 Stored oscillator pan fields remain reserved; independent stereo oscillator
 panning is not exposed. The transport can read/edit oscillator level, mix,
 coarse/fine tune, key tracking and Mono, and copy a map into an empty oscillator.
-Except for Mono (a next-note setting), those edits update sounding voices through the bounded prepared handoff while
+Except for Mono and reconstruction mode (next-note settings), those edits update sounding voices through the bounded prepared handoff while
 preserving source cursors and zone-specific gain/tuning. Instrument > Osc now
 exposes both source selectors, level, submix, coarse/fine tuning and key
 tracking plus a Mono toggle with authoritative readback. Drag or step values, then use Shift >
@@ -437,3 +437,29 @@ Apply/Revert and WXI retain the setting. The OSC header appends one byte;
 legacy 17-byte headers default Mono Off, and older readers skip the extension.
 Sample metadata channel modes and streaming audition are separate Sample Edit
 concerns, not an additional saved owner of oscillator Mono.
+
+### Oscillator reconstruction (2026-09-29, bench acceptance open)
+
+Instrument → Osc → Shift → Use Held / Use Interp selects reconstruction for
+new notes in that oscillator. Preparation tags do not change this setting.
+It travels through immutable prepared triggers, sound Revert, WXI and embedded
+Instrument snapshots. Existing voices keep their captured mode. The OSC header
+now has 19 bytes: appended `held` defaults false for 17/18-byte files; invalid
+mode bytes are rejected. Older readers skip it and play interpolated; saving
+with old firmware loses this setting.
+
+Held uses the same Q24 source-rate/pitch accumulator and loop/tail handling as
+linear interpolation, reading only `floor(phase)`. Both oscillators, stereo,
+channel selection/downmix, region fades and explicit loop crossfade work with
+it. A configured loop crossfade still mixes loop head/tail; turn it off for an
+unblended seam. Sample Edit's file-stream audition remains interpolated; use the
+Instrument keyboard for mode comparison. No per-frame companding, random jitter,
+DAC-edge oversampling or reconstruction filter is added. This is a host-grid
+approximation, not exact EII variable-clock hardware.
+
+Ordinary mono reads drop from two PCM words to one in Held; stereo from four to
+two. Held avoids fractional-phase conversion and adjacent-frame lerp arithmetic.
+The shared phase, envelope, modulation, filter and mixing costs remain. A mode
+branch is paid per source read, and extra code changes instruction placement;
+these facts alone cannot predict whole-callback peak savings. See HV-043g for
+matched DWT and output-continuity acceptance at the user's 85% task limit.

@@ -703,3 +703,12 @@ and shifted Clear. It polls one correlated immutable mapping snapshot; stale
 readback disables writes and reconnection never replays an edit. Unchanged
 polls do not repaint. See [Bank persistence](features/bank-persistence.md#project-wide-midi-bank-select)
 for ownership, physical-key navigation and saved Project semantics.
+
+### Oscillator playback selection
+
+Instrument → Osc → Shift offers **Use Held / Use Interp**; the status displays
+current reconstruction and “next note”. Selection is independent of EII prep
+and sample ownership. It follows authoritative oscillator readback, revision,
+pending/reconnect handling and sound Revert. Console `PLAYBACK 0|1` and
+`oscplayback` permit repeatable keyboard/sequence comparisons. Streamed Sample
+Edit audition retains interpolation; mode comparison uses Instrument notes.

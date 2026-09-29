@@ -153,6 +153,7 @@ inline void FromFile(const Wxi::InstrumentFile& doc,
         target.fine_tune = osc.fine_tune;
         target.keytrack = osc.keytrack;
         target.mono = osc.mono;
+        target.held = osc.held;
 
         if (target.type != OscType::Sample)
             continue;
@@ -282,6 +283,7 @@ inline bool ToFile(const Instrument& instrument,
         osc.fine_tune = source.fine_tune;
         osc.keytrack = source.keytrack;
         osc.mono = source.mono;
+        osc.held = source.held;
 
         osc.zone_count = 0;
         for (uint8_t z = 0; z < kMaxZones; ++z) {

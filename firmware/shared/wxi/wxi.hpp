@@ -160,6 +160,7 @@ struct Oscillator {
     int8_t fine_tune = 0;
     uint8_t keytrack = 1;  // 1 = pitch follows the note; 0 = fixed (pads)
     bool mono = false;     // explicit stereo downmix, sampled on note-on
+    bool held = false;     // host-grid zero-order hold, independently selected
     uint8_t zone_count = 0;
     Zone zones[kMaxZonesPerOsc];
 };
@@ -232,7 +233,7 @@ struct InstrumentFile {
 // ---------------------------------------------------------------------------
 
 static constexpr uint32_t kHeadWireSize = 42;
-static constexpr uint32_t kOscHeaderWireSize = 18;
+static constexpr uint32_t kOscHeaderWireSize = 19;
 // Derived from the fields, not typed as a literal: the path is the only
 // variable-length part of it, and a literal here silently disagreed with the
 // encoder the moment kPathBytes moved.
@@ -483,6 +484,7 @@ inline void EncodeOscHeader(const Oscillator& osc, uint8_t* b) {
     WriteI8(b + 15, osc.fine_tune);
     b[16] = osc.keytrack;
     b[17] = osc.mono ? 1 : 0;
+    b[18] = osc.held ? 1 : 0;
 }
 
 inline void DecodeOscHeader(const uint8_t* b, Oscillator& osc) {
@@ -495,6 +497,7 @@ inline void DecodeOscHeader(const uint8_t* b, Oscillator& osc) {
     osc.fine_tune = ReadI8(b + 15);
     osc.keytrack = b[16] ? 1 : 0;
     osc.mono = b[17] != 0;
+    osc.held = b[18] == 1;
 }
 
 inline void EncodeFilt(const Filter& f, uint8_t* b) {
@@ -759,6 +762,8 @@ inline Result ReadOscChunk(Wxcf::Reader& r, uint32_t payload_len, Oscillator& ou
     if (zone_count > kMaxZonesPerOsc)
         return Result::TooManyZones;
 
+    if (buf[18] > 1)
+        return Result::BadChunk;
     DecodeOscHeader(buf, out);
     out.zone_count = static_cast<uint8_t>(zone_count);
     uint32_t seen_indices = 0;

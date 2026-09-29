@@ -2751,6 +2751,7 @@ TEST(VoiceManagerTest, SpecializedRenderMatchesRuntimeBranchAcrossChannelReserva
                 p.track = static_cast<uint8_t>(block % 4);
                 p.channels = 2;
                 p.mono = (block % 3) != 0;
+                p.held = (block % 2) != 0;
                 p.channel_mode = static_cast<uint8_t>(mode);
                 p.loop = block % 5 != 0;
                 p.loop_start = 7;
@@ -2768,6 +2769,7 @@ TEST(VoiceManagerTest, SpecializedRenderMatchesRuntimeBranchAcrossChannelReserva
                     p.secondary = static_cast<const WaveX::AudioEngine::VoiceSampleParams&>(p);
                     p.secondary.pitch_ratio_mul = .79f;
                     p.secondary.mono = block % 2;
+                    p.secondary.held = !p.held;
                 }
                 ASSERT_EQ(reference.TriggerGroup(&p, 1), candidate.TriggerGroup(&p, 1));
                 for (unsigned count: {13u, 7u, 28u}) {
@@ -2785,6 +2787,135 @@ TEST(VoiceManagerTest, SpecializedRenderMatchesRuntimeBranchAcrossChannelReserva
                     EXPECT_EQ(std::memcmp(peaks_a, peaks_b, sizeof(peaks_a)), 0);
                     EXPECT_EQ(reference.ActiveVoiceCount(), candidate.ActiveVoiceCount());
                 }
+            }
+        }
+    }
+}
+
+TEST(VoiceHeld, SameClockButHeldReadsFloorInsteadOfBlending) {
+    std::vector<int16_t> pcm(128);
+    for (unsigned i = 0; i < pcm.size(); ++i)
+        pcm[i] = int16_t(i * 200 - 12000);
+    for (float rate: {.25f, .5f, 27700.f / 48000.f, 1.25f, 2.f}) {
+        VoiceManager held, interpolated;
+        held.Init(48000);
+        interpolated.Init(48000);
+        auto p = FlatParams(pcm.data(), pcm.size(), 60, 127, .5f);
+        p.pitch_ratio_mul = rate;
+        interpolated.Trigger(p);
+        p.held = true;
+        held.Trigger(p);
+        for (unsigned i = 0; i < 48; ++i) {
+            const auto& cursor = held.GetVoice(0).phase;
+            const auto frame = cursor.Frame();
+            const float fraction = cursor.Fraction();
+            float hl, hr, il, ir;
+            held.Render(&hl, &hr, 1);
+            interpolated.Render(&il, &ir, 1);
+            EXPECT_NEAR(hl, pcm[frame] * (.5f / 32768.f), 1e-6f);
+            EXPECT_NEAR(il,
+                        (pcm[frame] + (pcm[frame + 1] - pcm[frame]) * fraction) * (.5f / 32768.f),
+                        1e-6f);
+            EXPECT_FLOAT_EQ(hl, hr);
+            EXPECT_EQ(held.GetVoice(0).phase.Frame(), interpolated.GetVoice(0).phase.Frame());
+            EXPECT_FLOAT_EQ(held.GetVoice(0).phase.Fraction(),
+                            interpolated.GetVoice(0).phase.Fraction());
+        }
+    }
+}
+TEST(VoiceHeld, StereoSelectionDownmixAndCircularLoopReadOnlyCurrentFrame) {
+    const int16_t pcm[] = {1000, -2000, 3000, -4000, 5000, -6000, 7000, -8000};
+    for (uint8_t mode = 0; mode < 4; ++mode)
+        for (bool mono: {false, true}) {
+            VoiceManager vm;
+            vm.Init(48000);
+            auto p = FlatParams(pcm, 4, 60, 127, .5f);
+            p.channels = 2;
+            p.channel_mode = mode;
+            p.mono = mono;
+            p.held = true;
+            p.loop = true;
+            p.loop_start = 1;
+            p.loop_end = 4;
+            p.start_frame = 1;
+            p.pitch_ratio_mul = .5f;
+            vm.Trigger(p);
+            float l[48], r[48];
+            vm.Render(l, r, 48);
+            for (unsigned i = 0; i < 48; ++i) {
+                const unsigned frame = 1 + (i / 2) % 3;
+                float left = pcm[frame * 2] / 32768.f, right = pcm[frame * 2 + 1] / 32768.f;
+                if (mode == WaveX::Protocol::SAMPLE_CH_LEFT)
+                    right = left;
+                else if (mode == WaveX::Protocol::SAMPLE_CH_RIGHT)
+                    left = right;
+                else if (mono || mode == WaveX::Protocol::SAMPLE_CH_MONO_SUM)
+                    left = right = (left + right) * .5f;
+                const float pan_gain = mode == 0 && !mono ? 1.f : .5f;
+                EXPECT_NEAR(l[i], left * pan_gain, 1e-6f);
+                EXPECT_NEAR(r[i], right * pan_gain, 1e-6f);
+            }
+        }
+}
+TEST(VoiceHeld, IndependentOscillatorsAndReleaseTailStayInsideRegion) {
+    const int16_t pcm[] = {1000, 3000, 5000, 30000};
+    VoiceManager vm;
+    vm.Init(48000);
+    auto p = FlatParams(pcm, 4, 60, 127, .5f);
+    p.end_frame = 3;
+    p.pitch_ratio_mul = .5f;
+    p.release_s = .1f;
+    p.secondary = static_cast<WaveX::AudioEngine::VoiceSampleParams&>(p);
+    p.secondary.held = true;
+    vm.Trigger(p);
+    EXPECT_FALSE(vm.GetVoice(0).held);
+    EXPECT_TRUE(vm.GetVoice(0).secondary.held);
+    float l[8], r[8];
+    vm.Render(l, r, 8);
+    EXPECT_NEAR(l[1], (2000 + 1000) * (.5f / 32768.f), 1e-6f);
+    for (unsigned i = 4; i < 8; ++i)
+        EXPECT_LE(l[i], 5000.f / 32768.f);
+}
+
+TEST(VoiceHeld, CrossfadeMatchesBakedLoopAndLargeIncrementsStayBounded) {
+    constexpr uint32_t end = 512, head = 64, overlap = 48;
+    std::vector<int16_t> pcm(end * 2), baked;
+    for (unsigned i = 0; i < pcm.size(); ++i)
+        pcm[i] = int16_t((i * 173) % 18000 - 9000);
+    baked = pcm;
+    for (unsigned i = 0; i < overlap; ++i) {
+        const uint32_t weight = i == overlap - 1 ? 32768 : (i * ((1u << 24) / (overlap - 1))) >> 9;
+        for (unsigned channel = 0; channel < 2; ++channel)
+            baked[(end - overlap + i) * 2 + channel] =
+                int16_t((int32_t(pcm[(end - overlap + i) * 2 + channel]) * int32_t(32768 - weight) +
+                         int32_t(pcm[(head + i) * 2 + channel]) * int32_t(weight)) >>
+                        15);
+    }
+    for (float rate: {.37f, 2.5f, 1000.f}) {
+        VoiceManager live, reference;
+        live.Init(48000);
+        reference.Init(48000);
+        auto p = FlatParams(pcm.data(), end, 60, 127, .5f);
+        p.held = true;
+        p.channels = 2;
+        p.loop = true;
+        p.loop_start = head;
+        p.loop_end = end;
+        p.start_frame = end - overlap - 1;
+        p.pitch_ratio_mul = rate;
+        p.loop_crossfade_ms = 1;
+        live.Trigger(p);
+        p.sample = baked.data();
+        p.loop_start = head + overlap;
+        p.loop_crossfade_ms = 0;
+        reference.Trigger(p);
+        for (unsigned block = 0; block < 20; ++block) {
+            float l[48], r[48], a[48], b[48];
+            live.Render(l, r, 48);
+            reference.Render(a, b, 48);
+            for (unsigned i = 0; i < 48; ++i) {
+                EXPECT_FLOAT_EQ(l[i], a[i]);
+                EXPECT_FLOAT_EQ(r[i], b[i]);
             }
         }
     }

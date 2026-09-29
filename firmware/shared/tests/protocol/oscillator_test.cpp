@@ -9,7 +9,7 @@
 using namespace WaveX::Protocol;
 TEST(OscillatorProtocol, SettingsCopyAndReadbackRoundTrip) {
     std::array<uint8_t, 128> wire{};
-    for (uint8_t op = INST_OSC_GET; op <= INST_OSC_COPY_EMPTY; ++op) {
+    for (uint8_t op = INST_OSC_GET; op <= INST_OSC_SET_PLAYBACK; ++op) {
         InstOscOpMessage in;
         in.request_id = 123;
         in.revision = 456;
@@ -34,6 +34,7 @@ TEST(OscillatorProtocol, SettingsCopyAndReadbackRoundTrip) {
     in.valid = 1;
     in.type = 1;
     in.zones = 32;
+    in.playback = 1;
     in.value = {0.25f, 0.75f, 48, -100, 1, 1};
     ASSERT_GT(
         ProtocolHandler::CreatePacket(wire.data(), wire.size(), MSG_INST_OSC_SYNC, &in, sizeof(in)),
@@ -96,5 +97,20 @@ TEST(OscillatorProtocol, MonoDefaultsOffAndRejectsNonBooleanValues) {
     m.value.mono = 1;
     EXPECT_TRUE(IsValidInstOscOp(m));
     m.value.mono = 2;
+    EXPECT_FALSE(IsValidInstOscOp(m));
+}
+
+TEST(OscillatorProtocol, PlaybackModeIsIndependentAndRejectsUnknownModes) {
+    InstOscOpMessage m;
+    m.request_id = m.revision = 1;
+    m.op = INST_OSC_SET_PLAYBACK;
+    for (uint8_t mode: {0, 1}) {
+        m.source = mode;
+        EXPECT_TRUE(IsValidInstOscOp(m));
+    }
+    m.source = 2;
+    EXPECT_FALSE(IsValidInstOscOp(m));
+    m.source = 1;
+    m.revision = 0;
     EXPECT_FALSE(IsValidInstOscOp(m));
 }

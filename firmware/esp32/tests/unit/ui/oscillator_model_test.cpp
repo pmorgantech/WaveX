@@ -146,3 +146,24 @@ TEST(OscillatorModel, MonoRoundTripAndUndoKeepAuthoritativeState) {
     s.value.mono = 2;
     EXPECT_FALSE(m.Accept(s));
 }
+
+TEST(OscillatorModel, PlaybackHasIndependentNextNoteRequestAndValidatedReadback) {
+    auto m = model();
+    auto r = m.Request(11, INST_OSC_SET_PLAYBACK);
+    EXPECT_EQ(r.source, 1);
+    EXPECT_TRUE(IsValidInstOscOp(r));
+    m.MutationSent(11);
+    auto s = snapshot();
+    s.request_id = s.completed_request_id = 11;
+    s.revision = 4;
+    s.playback = 1;
+    ASSERT_TRUE(m.Accept(s));
+    EXPECT_FALSE(m.Pending());
+    EXPECT_FALSE(m.Dirty());
+    EXPECT_EQ(m.Request(12, INST_OSC_SET_PLAYBACK).source, 0);
+    m.Expect(12);
+    s.request_id = 12;
+    s.playback = 2;
+    EXPECT_FALSE(m.Accept(s));
+    EXPECT_EQ(m.Snapshot().playback, 1);
+}

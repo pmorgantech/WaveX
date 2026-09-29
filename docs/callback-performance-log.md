@@ -8515,3 +8515,57 @@ exact measured/build identities, invariants, test coverage and memory limits.
 No new optimization search or longer timing qualification is required for this
 acceptance. HV-019 keeps recovery, full capacity/soak, exact-image output and
 listening checks open, including the earlier unreproduced debugger fault.
+
+## 2026-09-29 — Held reconstruction candidate, compile evidence only
+
+**No DWT result or capacity acceptance.** The user permits **85% peak** for
+this task (408,000 cycles at 480 MHz, 48-frame 48 kHz blocks). No serial device
+or USB probe was exposed in this environment. The remaining matched runs and
+independent continuity/listening checks are [HV-043g](hardware-validation.md#hv-043--eii-offline-preparation-and-tagging).
+Existing capacity findings are retained.
+
+Baseline source is `4f0dd7e2` (EII capture conversion; interpolation only).
+Candidate source is the held-mode change following that commit. Both normal
+images are Stage A QSPI `-O2`, profiling off. A separate candidate build with
+ordinary DWT profiling on also links and passes the callback placement check.
+Fresh binaries were generated from the corresponding ELFs; none was flashed.
+
+| Compile/link measure | Baseline normal | Candidate normal | Candidate profiling |
+|---|---:|---:|---:|
+| ITCM bytes used / 65,536 | 64,000 | 64,808 | 65,216 |
+| AXI SRAM bytes used / 524,288 | 522,272 | 522,400 | 523,688 |
+| CPU D2 SRAM bytes used | 162,720 | 162,848 | 162,848 |
+| DTCM bytes used | 64,960 | 64,960 | 64,960 |
+
+The initial fully inlined held crossfade overflowed profiling ITCM by 160 bytes.
+Keeping that optional seam path in one 204-byte ITCM function fixes the link;
+ordinary held reads stay inline. Normal `RenderAdd` grows from 11,752 to 12,344
+bytes; `InitSource` from 820 to 832. This is code-size evidence, not cycle data.
+Profiling leaves only 320 bytes ITCM and 600 bytes AXI SRAM, so further additions
+must account for both budgets.
+
+Held and interpolated sources share the same Q24 phase advance and rate/pitch
+calculation. Without crossfade, mono/picked-channel PCM reads are two versus one,
+and stereo reads four versus two. Held removes fractional conversion and lerp
+arithmetic; it retains envelope, filter, modulation and mix work, plus a per-read
+mode branch. Crossfade still performs the requested loop head/tail blend and
+uses the helper call in Held mode. No callback allocation, I/O, logarithm or
+companding was introduced. Do not infer a whole-callback speedup from load counts.
+
+Host checks: 517 shared, 536 frontend and 1,019 Daisy tests pass. Held output
+checks cover fractional rates, 27,700/48,000 rate ratio, stereo/channel modes,
+independent oscillators, loop seams, crossfade, large increments, release bounds,
+next-note ownership, sound Revert and saved settings. Normal firmware builds
+for both MCUs and the Daisy profiling build pass; physical behavior is untested.
+
+SHA256 image identities for these **unflashed build candidates**:
+
+- Baseline Daisy normal: `28ac25134db9d429636ea396d68d00da8d6f69ce80036a413e6776dec5061434`
+- Held Daisy normal: `ba090f45c4a8e5000b0fc0783d8be1b8fc38898e7fbab8f40c32cb5d33d92457`
+- Held Daisy profiling: `ac8c72ec39f26058778b6f0af1d3e2efc62cccf6c8041cd921b732d360046cc2`
+- ESP32: `ecc9c02c7fbc100ac65d3818390262fb452c161fba86656e66d698875a56192c`
+
+For timing, build a profiling-enabled baseline from `4f0dd7e2` with the same
+flags as the candidate. Compare baseline interpolation, candidate interpolation
+and candidate Held under the same workload. The profiling-off baseline above
+is solely a compiled-size comparison and cannot supply DWT timing.

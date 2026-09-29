@@ -160,6 +160,7 @@ struct Oscillator {
     int8_t coarse_tune = 0, fine_tune = 0;
     uint8_t keytrack = 1;
     bool mono = false;
+    bool held = false;
     Zone zones[kMaxZones];
 };
 struct InstrumentLfo {
@@ -278,6 +279,7 @@ inline VoiceTriggerParams PrepareZoneTrigger(const Instrument& ins,
     p.sample_rate_hz = ref.sample_rate_hz;
     const auto& osc = ins.osc[oscillator];
     p.mono = osc.mono;
+    p.held = osc.held;
     p.note = (ins.mode == InstrumentMode::Drum || !osc.keytrack) ? zone.root_note : note;
     p.trigger_note = note;
     p.velocity = velocity;

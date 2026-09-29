@@ -3237,19 +3237,55 @@ TEST_F(SfzLoaderTest, ProjectSaveMaterializesUnsavedResidentDependencyBeforeSamp
     MixerControlHandoff mixer;
     mixer.Init();
     WaveX::Storage::BankSession bank(memory_, pool_, io_.data(), io_.size(), {nullptr, nullptr});
-    WaveX::Storage::ProjectSession session(memory_, pool_, bank, exchange, mixer,
-        io_.data(), io_.size(), {StopProjectTestVoices, PublishProjectTest});
+    WaveX::Storage::ProjectSession session(memory_,
+                                           pool_,
+                                           bank,
+                                           exchange,
+                                           mixer,
+                                           io_.data(),
+                                           io_.size(),
+                                           {StopProjectTestVoices, PublishProjectTest});
     ASSERT_TRUE(session.Request(ProjectRequest(11001, PROJECT_SAVE_COPY, "Resident edit")));
     RunProject(session, exchange, transport);
     ASSERT_EQ(session.Status().error, PROJECT_OK);
     ASSERT_NE(source->payload.path[0], 0);
     ASSERT_NE(MockFatFS::Instance().GetFile(source->payload.path), nullptr);
-    bool captured=false;
-    for(uint16_t i=0;i<session.Current()->sample_count;++i) {
-        const auto& sample=session.Current()->samples[i];
-        if(!std::strcmp(sample.path,source->payload.path)) {
-            captured=true;EXPECT_EQ(sample.preparation_flags,SAMPLE_META_EII_PREPARED);
+    bool captured = false;
+    for (uint16_t i = 0; i < session.Current()->sample_count; ++i) {
+        const auto& sample = session.Current()->samples[i];
+        if (!std::strcmp(sample.path, source->payload.path)) {
+            captured = true;
+            EXPECT_EQ(sample.preparation_flags, SAMPLE_META_EII_PREPARED);
         }
     }
     EXPECT_TRUE(captured);
+}
+
+TEST_F(SfzLoaderTest, PlaybackModeRevertsAndPersistsWithoutChangingSampleOwnership) {
+    ASSERT_TRUE(Load(0));
+    const auto count = pool_.Count();
+    InstOscOpMessage op;
+    op.request_id = 940001;
+    op.revision = SfzLoader::ReadOscState(0, 0).revision;
+    op.op = INST_OSC_SET_PLAYBACK;
+    op.source = 1;
+    ASSERT_TRUE(SfzLoader::OnOscOp(op));
+    EXPECT_EQ(SfzLoader::ReadOscState(0, 0).playback, 1);
+    EXPECT_EQ(SfzLoader::ReadOscState(0, 1).playback, 0);
+    EXPECT_EQ(pool_.Count(), count);
+    EXPECT_FALSE(SfzLoader::OnOscOp(op));
+    InstEditOpMessage undo;
+    undo.request_id = 940002;
+    undo.revision = SfzLoader::ReadEditState(0).revision;
+    undo.op = INST_EDIT_REVERT;
+    ASSERT_TRUE(SfzLoader::OnEditOp(undo));
+    EXPECT_EQ(SfzLoader::ReadOscState(0, 0).playback, 0);
+    op.request_id = 940003;
+    op.revision = SfzLoader::ReadOscState(0, 0).revision;
+    ASSERT_TRUE(SfzLoader::OnOscOp(op));
+    EXPECT_EQ(Edit(INST_OP_SAVE, 0, "Held sound").error, INST_ERROR_NONE);
+    ASSERT_TRUE(SfzLoader::BindSample(pool_, memory_, 0, 0));
+    ASSERT_TRUE(SfzLoader::Load(
+        "0:/wavex/instruments/Held sound.wxi", 0, pool_, memory_, io_.data(), io_.size()));
+    EXPECT_EQ(SfzLoader::ReadOscState(0, 0).playback, 1);
 }

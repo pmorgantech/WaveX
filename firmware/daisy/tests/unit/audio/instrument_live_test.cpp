@@ -527,3 +527,23 @@ TEST_F(InstrumentLiveTest, MixRouteUsesLoneOscillatorTwoIdentityAndPreservesZero
     Live();
     EXPECT_EQ(voice.SourceLevel(voice), 0);
 }
+
+TEST_F(InstrumentLiveTest, ReconstructionIsPreparedPerOscillatorAndDoesNotMutateHeldNotes) {
+    ins.osc[1].type = OscType::Sample;
+    ins.osc[1].held = true;
+    auto first = TriggerParams();
+    auto second = TriggerParams(60, 1);
+    EXPECT_FALSE(first.held);
+    EXPECT_TRUE(second.held);
+    PairOscillatorTrigger(first, second);
+    vm.Trigger(first);
+    EXPECT_FALSE(vm.GetVoice(0).held);
+    EXPECT_TRUE(vm.GetVoice(0).secondary.held);
+    ins.osc[0].held = true;
+    ins.osc[1].held = false;
+    Live();
+    EXPECT_FALSE(vm.GetVoice(0).held);
+    EXPECT_TRUE(vm.GetVoice(0).secondary.held);
+    EXPECT_TRUE(TriggerParams().held);
+    EXPECT_FALSE(TriggerParams(60, 1).held);
+}

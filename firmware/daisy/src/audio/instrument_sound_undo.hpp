@@ -24,7 +24,7 @@ class InstrumentSoundUndo {
         fine_ = ins.fine_tune;
         for (uint8_t i = 0; i < 2; ++i) {
             const auto& o = ins.osc[i];
-            osc_[i] = {o.level, o.pan, o.coarse_tune, o.fine_tune, o.keytrack, o.mono};
+            osc_[i] = {o.level, o.pan, o.coarse_tune, o.fine_tune, o.keytrack, o.mono, o.held};
         }
         active_ = true;
     }
@@ -51,6 +51,7 @@ class InstrumentSoundUndo {
             o.fine_tune = s.fine;
             o.keytrack = s.keytrack;
             o.mono = s.mono;
+            o.held = s.held;
         }
         active_ = false;
         return true;
@@ -61,7 +62,7 @@ class InstrumentSoundUndo {
         float level = 1, pan = .5f;
         int8_t coarse = 0, fine = 0;
         uint8_t keytrack = 1;
-        bool mono = false;
+        bool mono = false, held = false;
     };
     Allocation::Policy allocation_;
     Arp::Config arp_;

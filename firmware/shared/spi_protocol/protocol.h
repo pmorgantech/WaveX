@@ -1276,14 +1276,26 @@ inline bool IsValidRecordStatus(const RecordStatusMessage& m) {
 
 // Resident PCM edits. One foreground operation and one Undo point; GET never mutates.
 enum SampleProcessOp : uint8_t {
-    SAMPLE_PROCESS_GET, SAMPLE_PROCESS_NORMALIZE, SAMPLE_PROCESS_REVERSE,
-    SAMPLE_PROCESS_TRIM, SAMPLE_PROCESS_GAIN, SAMPLE_PROCESS_FADES,
-    SAMPLE_PROCESS_EII, SAMPLE_PROCESS_UNDO, SAMPLE_PROCESS_CANCEL, SAMPLE_PROCESS_SAVE
+    SAMPLE_PROCESS_GET,
+    SAMPLE_PROCESS_NORMALIZE,
+    SAMPLE_PROCESS_REVERSE,
+    SAMPLE_PROCESS_TRIM,
+    SAMPLE_PROCESS_GAIN,
+    SAMPLE_PROCESS_FADES,
+    SAMPLE_PROCESS_EII,
+    SAMPLE_PROCESS_UNDO,
+    SAMPLE_PROCESS_CANCEL,
+    SAMPLE_PROCESS_SAVE
 };
 enum SampleProcessError : uint8_t {
-    SAMPLE_PROCESS_OK, SAMPLE_PROCESS_BUSY, SAMPLE_PROCESS_STALE,
-    SAMPLE_PROCESS_NO_MEMORY, SAMPLE_PROCESS_INVALID, SAMPLE_PROCESS_CANCELLED,
-    SAMPLE_PROCESS_IO, SAMPLE_PROCESS_EXISTS
+    SAMPLE_PROCESS_OK,
+    SAMPLE_PROCESS_BUSY,
+    SAMPLE_PROCESS_STALE,
+    SAMPLE_PROCESS_NO_MEMORY,
+    SAMPLE_PROCESS_INVALID,
+    SAMPLE_PROCESS_CANCELLED,
+    SAMPLE_PROCESS_IO,
+    SAMPLE_PROCESS_EXISTS
 };
 struct __attribute__((packed)) SampleProcessOpMessage {
     uint32_t request_id = 0, revision = 0;
@@ -1302,11 +1314,12 @@ inline bool IsValidSampleProcessOp(const SampleProcessOpMessage& m) {
     return m.request_id && m.track < 16 && m.oscillator < 2 && m.zone < 32 &&
            m.op <= SAMPLE_PROCESS_SAVE &&
            (m.op == SAMPLE_PROCESS_GET || m.op == SAMPLE_PROCESS_CANCEL ||
-            (m.revision && m.sample_id)) && std::memchr(m.name, 0, sizeof(m.name));
+            (m.revision && m.sample_id)) &&
+           std::memchr(m.name, 0, sizeof(m.name));
 }
 inline bool IsValidSampleProcessStatus(const SampleProcessStatusMessage& m) {
-    return m.request_id && m.track < 16 && m.oscillator < 2 && m.zone < 32 &&
-           m.busy <= 1 && m.progress <= 100 && m.undo <= 1 && m.unsaved <= 1 &&
+    return m.request_id && m.track < 16 && m.oscillator < 2 && m.zone < 32 && m.busy <= 1 &&
+           m.progress <= 100 && m.undo <= 1 && m.unsaved <= 1 &&
            m.completed_op <= SAMPLE_PROCESS_SAVE && m.error <= SAMPLE_PROCESS_EXISTS;
 }
 
@@ -2966,7 +2979,12 @@ struct InstZoneSyncMessage {
 } __attribute__((packed));
 static_assert(sizeof(InstZoneSyncMessage) <= 122, "pad map fits a 128-byte packet");
 
-enum InstOscOp : uint8_t { INST_OSC_GET = 0, INST_OSC_SET = 1, INST_OSC_COPY_EMPTY = 2 };
+enum InstOscOp : uint8_t {
+    INST_OSC_GET = 0,
+    INST_OSC_SET = 1,
+    INST_OSC_COPY_EMPTY = 2,
+    INST_OSC_SET_PLAYBACK = 3
+};
 struct InstOscSettings {
     float level = 1.0f, mix = 0.0f;
     int8_t coarse = 0, fine = 0;
@@ -2980,14 +2998,14 @@ struct InstOscOpMessage {
 struct InstOscSyncMessage {
     uint32_t request_id = 0, completed_request_id = 0, revision = 0;
     uint8_t track = 0, oscillator = 0, valid = 0, busy = 0;
-    uint8_t error = 0, type = 0, zones = 0, reserved = 0;
+    uint8_t error = 0, type = 0, zones = 0, playback = 0;  // 0 interpolated, 1 held (next note)
     InstOscSettings value{};
 } __attribute__((packed));
 static_assert(sizeof(InstOscOpMessage) == 24, "oscillator request wire size");
 static_assert(sizeof(InstOscSyncMessage) == 32, "oscillator snapshot wire size");
 inline bool IsValidInstOscOp(const InstOscOpMessage& m) {
     if (!m.request_id || m.track >= 16 || m.oscillator >= 2 || m.source >= 2 ||
-        m.op > INST_OSC_COPY_EMPTY || m.value.mono > 1)
+        m.op > INST_OSC_SET_PLAYBACK || m.value.mono > 1)
         return false;
     if (m.op == INST_OSC_GET)
         return true;
@@ -2995,6 +3013,8 @@ inline bool IsValidInstOscOp(const InstOscOpMessage& m) {
         return false;
     if (m.op == INST_OSC_COPY_EMPTY)
         return m.source != m.oscillator;
+    if (m.op == INST_OSC_SET_PLAYBACK)
+        return true;  // source carries playback mode, validated 0..1 above
     // Inclusive comparisons reject infinities and NaNs without a libm dependency.
     return m.value.level >= 0 && m.value.level <= 64 && m.value.mix >= 0 && m.value.mix <= 1 &&
            m.value.keytrack <= 1;

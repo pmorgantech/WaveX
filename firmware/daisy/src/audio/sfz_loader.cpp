@@ -1,4 +1,3 @@
-#include "storage/recording_save.hpp"
 #include "sfz_loader.hpp"
 
 #include <strings.h>  // for strcasecmp
@@ -20,6 +19,7 @@
 #include "snapshot_mailbox.hpp"
 #include "storage/card_space.hpp"
 #include "storage/fatfs_wav_reader.hpp"
+#include "storage/recording_save.hpp"
 #include "storage/sample_file_job.hpp"
 #include "wav/wav_header_parser.hpp"
 #include <algorithm>
@@ -590,6 +590,7 @@ void FillOscReply(const InstOscOpMessage& request,
     out.completed_request_id = s_edit_completed[request.track];
     out.error = s_edit_error[request.track];
     out.type = static_cast<uint8_t>(osc.type);
+    out.playback = osc.held ? 1 : 0;
     for (const auto& zone: osc.zones)
         if (zone.in_use)
             ++out.zones;
@@ -780,33 +781,48 @@ uint8_t MaterializeResidentSamples(SamplePool& pool, SampleMemMgr& memory, bool&
     ready = false;
     if (s_resident_saving) {
         Storage::EditedSampleWriter().Pump();
-        if (Storage::EditedSampleWriter().Busy()) return INST_ERROR_NONE;
-        const auto id = s_resident_saving; s_resident_saving = 0;
+        if (Storage::EditedSampleWriter().Busy())
+            return INST_ERROR_NONE;
+        const auto id = s_resident_saving;
+        s_resident_saving = 0;
         if (Storage::EditedSampleWriter().Error() != REC_OK)
-            return Storage::EditedSampleWriter().Error() == REC_EXISTS ? INST_ERROR_EXISTS : INST_ERROR_IO;
-        if (!pool.BindPath(id, Storage::EditedSampleWriter().Path())) return INST_ERROR_BAD_FILE;
+            return Storage::EditedSampleWriter().Error() == REC_EXISTS ? INST_ERROR_EXISTS
+                                                                       : INST_ERROR_IO;
+        if (!pool.BindPath(id, Storage::EditedSampleWriter().Path()))
+            return INST_ERROR_BAD_FILE;
         return INST_ERROR_NONE;
     }
     const auto& ins = s_bank->At(s_request.slot).instrument;
-    for (const auto& osc : ins.osc) for (const auto& z : osc.zones) {
-        if (!z.in_use) continue;
-        auto* record = pool.Find(z.sample_id);
-        if (!record) return INST_ERROR_MISSING_SAMPLES;
-        if (record->payload.path[0]) continue;
-        void* pcm = nullptr;
-        if (!SampleIsPlayable(record->payload) || !memory.ptr(record->payload.handle, &pcm))
-            return INST_ERROR_MISSING_SAMPLES;
-        char name[FILE_NAME_MAX];
-        if (!++s_resident_serial) ++s_resident_serial;
-        std::snprintf(name,sizeof(name),"Edit %08lx %04x %08lx",
-            static_cast<unsigned long>(s_request.request_id), z.sample_id,
-            static_cast<unsigned long>(s_resident_serial));
-        if (!Storage::EditedSampleWriter().BeginSample(s_resident_serial,name,
-             static_cast<const int16_t*>(pcm),record->payload.meta)) return INST_ERROR_BAD_FILE;
-        s_resident_saving=z.sample_id;
-        return INST_ERROR_NONE;
-    }
-    ready=true;
+    for (const auto& osc: ins.osc)
+        for (const auto& z: osc.zones) {
+            if (!z.in_use)
+                continue;
+            auto* record = pool.Find(z.sample_id);
+            if (!record)
+                return INST_ERROR_MISSING_SAMPLES;
+            if (record->payload.path[0])
+                continue;
+            void* pcm = nullptr;
+            if (!SampleIsPlayable(record->payload) || !memory.ptr(record->payload.handle, &pcm))
+                return INST_ERROR_MISSING_SAMPLES;
+            char name[FILE_NAME_MAX];
+            if (!++s_resident_serial)
+                ++s_resident_serial;
+            std::snprintf(name,
+                          sizeof(name),
+                          "Edit %08lx %04x %08lx",
+                          static_cast<unsigned long>(s_request.request_id),
+                          z.sample_id,
+                          static_cast<unsigned long>(s_resident_serial));
+            if (!Storage::EditedSampleWriter().BeginSample(s_resident_serial,
+                                                           name,
+                                                           static_cast<const int16_t*>(pcm),
+                                                           record->payload.meta))
+                return INST_ERROR_BAD_FILE;
+            s_resident_saving = z.sample_id;
+            return INST_ERROR_NONE;
+        }
+    ready = true;
     return INST_ERROR_NONE;
 }
 uint8_t PrepareSave(SamplePool& pool) {
@@ -1753,6 +1769,9 @@ bool OnOscOp(const InstOscOpMessage& request) {
     uint8_t error = INST_ERROR_NONE;
     if (ins.origin == InstrumentOrigin::None || request.revision != s_key_revision[request.track]) {
         error = INST_ERROR_BAD_FILE;
+    } else if (request.op == INST_OSC_SET_PLAYBACK) {
+        s_sound_undo[request.track].Capture(ins);
+        osc.held = request.source == 1;
     } else if (request.op == INST_OSC_COPY_EMPTY) {
         const auto& source = ins.osc[request.source];
         if (source.type != OscType::Sample)
@@ -2236,8 +2255,10 @@ void Pump(SamplePool& pool, SampleMemMgr& memory, uint8_t* io_buffer, uint32_t i
         case Phase::PrepareSave: {
             bool ready = false;
             uint8_t error = MaterializeResidentSamples(pool, memory, ready);
-            if (error == INST_ERROR_NONE && ready) error = PrepareSave(pool);
-            if (error != INST_ERROR_NONE) FinishEdit(error);
+            if (error == INST_ERROR_NONE && ready)
+                error = PrepareSave(pool);
+            if (error != INST_ERROR_NONE)
+                FinishEdit(error);
         } break;
         case Phase::ProbeSaveSample:
             ProbeSaveSample(pool);
@@ -2407,16 +2428,23 @@ bool FinishProjectLoad(bool commit, int only_track, uint16_t recall_targets) {
 }
 
 bool ReadSampleEditBinding(uint8_t track, uint8_t osc, uint8_t zone, SampleEditBinding& out) {
-    if (track >= kNumTracks || osc >= 2 || zone >= kMaxZones || !TrackLoaded(track)) return false;
+    if (track >= kNumTracks || osc >= 2 || zone >= kMaxZones || !TrackLoaded(track))
+        return false;
     const auto& ins = s_bank->At(track).instrument;
-    if (ins.osc[osc].type != OscType::Sample || !ins.osc[osc].zones[zone].in_use) return false;
+    if (ins.osc[osc].type != OscType::Sample || !ins.osc[osc].zones[zone].in_use)
+        return false;
     out.zone = ins.osc[osc].zones[zone];
-    out.revision = s_key_revision[track]; out.epoch = s_sample_epoch[track];
+    out.revision = s_key_revision[track];
+    out.epoch = s_sample_epoch[track];
     out.edited = s_pcm_dirty[track];
     return out.zone.sample_id != 0;
 }
-bool ReplaceSampleEditBinding(SamplePool& pool, uint8_t track, uint8_t osc, uint8_t index,
-                              const SampleEditBinding& expected, const Zone& replacement,
+bool ReplaceSampleEditBinding(SamplePool& pool,
+                              uint8_t track,
+                              uint8_t osc,
+                              uint8_t index,
+                              const SampleEditBinding& expected,
+                              const Zone& replacement,
                               bool edited) {
     SampleEditBinding current;
     if (Busy() || !ReadSampleEditBinding(track, osc, index, current) ||
@@ -2428,13 +2456,17 @@ bool ReplaceSampleEditBinding(SamplePool& pool, uint8_t track, uint8_t osc, uint
     const uint16_t old = zone.sample_id;
     // Only fields owned by PCM replacement: preserve later tuning/filter/key edits on Undo.
     zone.sample_id = replacement.sample_id;
-    zone.start_frame = replacement.start_frame; zone.end_frame = replacement.end_frame;
-    zone.loop_start = replacement.loop_start; zone.loop_end = replacement.loop_end;
+    zone.start_frame = replacement.start_frame;
+    zone.end_frame = replacement.end_frame;
+    zone.loop_start = replacement.loop_start;
+    zone.loop_end = replacement.loop_end;
     zone.loop_mode = replacement.loop_mode;
     pool.SetUsedBy(zone.sample_id, track, true);
     if (old != zone.sample_id) {
-        if (auto* r = pool.Find(old)) r->retired = true;
-        if (!KitEdit::Uses(ins, old)) pool.SetUsedBy(old, track, false);
+        if (auto* r = pool.Find(old))
+            r->retired = true;
+        if (!KitEdit::Uses(ins, old))
+            pool.SetUsedBy(old, track, false);
     }
     s_pcm_dirty[track] = edited;
     BumpKeyRevision(track);

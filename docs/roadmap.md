@@ -203,21 +203,14 @@ Measure matched interpolated/held images and independent output continuity.
 This explicit allowance does not erase prior capacity findings or close physical,
 recovery and full-load gates; broader release policy remains in the performance guide.
 
-**Selectable interpolated/held playback — requested 2026-09-29; runtime work pending.**
-The earlier preparation-only step kept the callback unchanged. Keep preparation
-and transaction work separate from this measured runtime change. Define an
-oscillator setting independent of asset provenance, publish it per source and
-persist it with Instrument sound settings. Use the existing fractional accumulator
-at fixed 48 kHz; do not decode mu-law per output sample.
-Compare a host-grid hold with fractional-edge reconstruction, including stereo,
-both oscillators, loops, high-pitch event bounds and streamed audition parity.
-Select interpolation/hold outside the sample loop where possible; account for
-code duplication, ITCM and state size as well as arithmetic. Adoption requires
-matched baseline/candidate DWT measurements and full-load/output-continuity
-acceptance, including ordinary untagged playback. Pre/post filters, optional
-saturation and complete offline prints remain separate work in the
-[playback model](features/vintage-sampler-math.md). No runtime capacity gate is
-closed by the offline preparation tests.
+**Interpolated/Held acceptance — HV-043g remains open.** Measure matched
+baseline interpolation, candidate interpolation and candidate Held at the
+85% task-specific peak limit, including ordinary untagged playback and output
+continuity. Inspect code/state placement and full-load behavior; host output
+tests and successful linking do not satisfy DWT acceptance. The implementation
+is a host-grid hold. Fractional-edge reconstruction, streamed audition parity,
+pre/post filters, optional saturation and complete offline prints remain
+separate work in the [playback model](features/vintage-sampler-math.md).
 
 **Gate:** record, edit, slice, assign and sequence entirely on-device while
 playback remains uninterrupted.

@@ -13,6 +13,12 @@ versioning and release process.
 
 ### Changed
 
+- Added independent Interpolated/Held reconstruction per oscillator, selected
+  from Instrument → Osc → Shift and retained by sound Revert and WXI. Held
+  reads the current accumulator frame without interpolation; capture processing
+  stays offline. Host-grid approximation and next-note application are explicit.
+  The 85% DWT/listening acceptance remains open without a connected bench.
+
 - EII Process now filters and resamples to 27,700 Hz before stereo-linked peak
   normalization and mu-law quantization. The new resident buffer is immediately
   playable with Undo; Save As directs preparation to Process. Rate and mapped
@@ -23,13 +29,13 @@ versioning and release process.
 - Added immediate resident sample processing from Key/Pad Map with one-step Undo,
   private PCM buffers and safe retirement. Normalize, reverse, trim and gain/fade
   printing publish to the selected zone for keyboard audition; saving is separate.
-  Instrument/Project saves materialize unsaved dependencies. EII resampling and
-  measured held playback follow separately; panel/listening acceptance is open.
+  Instrument/Project saves materialize unsaved dependencies. Panel/listening
+  acceptance remains open.
 
 - Defined the revised offline-edit target: render a new resident sample, make
-  it immediately playable with Undo, and save separately. EII prep will resample
-  before peak normalization; Interpolated/Held remains an independent planned
-  playback setting. The shared lifecycle also covers normalize, compression,
+  it immediately playable with Undo, and save separately. The design specifies
+  resampling before peak normalization and independent Interpolated/Held selection.
+  The shared lifecycle also covers normalize, compression,
   excitation and later sampler profiles. Firmware behavior is unchanged.
 
 - Closed the current callback experiment round with measured rejection evidence:

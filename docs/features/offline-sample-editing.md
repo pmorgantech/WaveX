@@ -6,7 +6,7 @@ EII preparation at 27,700 Hz) are implemented. The remaining destructive
 operations below remain target design in `roadmap.md`.
 **Resident workflow, 2026-09-29:** basic PCM processes now render a separate
 resident version, publish it to the selected zone and retain one Undo point.
-Keyboard audition uses the Instrument immediately; saving is separate. Held playback is the next step; EII preparation now uses 27,700 Hz. Compression/excitation remain planned processors.
+Keyboard audition uses the Instrument immediately; saving is separate. EII preparation uses 27,700 Hz; independent Interpolated/Held selection is available on Instrument → Osc → Shift (bench acceptance open). Compression/excitation remain planned processors.
 **Core rule** (from `architecture.md` §1/§6): destructive sample editing and DSP mangling are **offline render jobs**. They never run in the audio callback, and playback must continue glitch-free while a render is in progress.
 
 Sample Edit's non-destructive audition uses `MSG_SAMPLE_AUDITION` (see the
@@ -487,14 +487,12 @@ hardware and storage scheduling is redesigned.
 | 4 — heavy DSP | time-stretch & pitch-shift (phase vocoder or WSOLA — recommend **WSOLA** first: integer math friendly, no FFT memory pressure), granular freeze/scatter, spectral gate | needs overlap state carried across chunks; design each as a streaming processor with explicit carry buffer |
 | 5 — analysis | transient detection for auto-slice, loudness scan, silence trim | feeds the slicer UI; runs as a render job that outputs markers (sidecar), not audio |
 
-The requested [vintage sampler grit](../architecture-notes.md#vintage-sampler-grit)
-extends the character tier beyond native-rate EII preparation: 27.7/22.05 kHz rate reduction, companded 8-bit
-quantization, explicit pre/post filtering and optional post-filter saturation.
-After the basic render pipeline, prepare reduced-rate decoded PCM16 assets for
-the requested [virtual-clock playback at fixed 48 kHz](vintage-sampler-math.md).
-Live reconstruction and post-filter saturation require their own measured
-runtime gate. Complete offline prints remain optional; linear bit-crushing
-alone does not satisfy this request.
+Further [vintage sampler grit](../architecture-notes.md#vintage-sampler-grit)
+can extend the current EII preparation and host-grid Held mode with independently
+specified capture profiles, pre/post filtering, saturation and fractional-edge
+reconstruction. New callback DSP needs its own measured runtime gate. Complete
+offline prints remain optional; linear bit-crushing alone does not satisfy this
+request.
 
 ## 5. Waveform editor UI (ESP32 side)
 

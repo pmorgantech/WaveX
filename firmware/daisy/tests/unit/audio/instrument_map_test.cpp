@@ -421,3 +421,16 @@ TEST(InstrumentMapTest, RelativeZonePathsResolveAgainstTheDocument) {
     IM::FromFile(doc, back);
     EXPECT_STREQ(back.sample_paths[0], "Kit/kick.wav");
 }
+
+TEST(InstrumentMapTest, PlaybackModeIsIndependentPerOscillatorAndRoundTrips) {
+    Instrument source;
+    Sfz::MappedInstrument restored;
+    source.osc[1].held = true;
+    Wxi::InstrumentFile doc;
+    ASSERT_TRUE(IM::ToFile(source, Resolver(), doc));
+    EXPECT_FALSE(doc.osc[0].held);
+    EXPECT_TRUE(doc.osc[1].held);
+    IM::FromFile(doc, restored);
+    EXPECT_FALSE(restored.instrument.osc[0].held);
+    EXPECT_TRUE(restored.instrument.osc[1].held);
+}

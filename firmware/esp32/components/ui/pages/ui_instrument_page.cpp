@@ -1190,6 +1190,10 @@ std::array<Softkey, NUM_SOFTKEYS> UIInstrumentPage::getShiftedSoftkeys() {
         const bool navigating = !oscillator_.Dirty() && !oscillator_.Pending();
         keys[3].enabled = keys[4].enabled = navigating;
         keys[3].why = keys[4].why = "Updating sound...";
+        keys[4] = {oscillator_.Snapshot().playback ? "Use Interp" : "Use Held",
+                   [this] { applyOscillator(WaveX::Protocol::INST_OSC_SET_PLAYBACK); },
+                   ready && navigating,
+                   "Updating sound..."};
         keys[5] = {"Copy Other",
                    [this] { applyOscillator(WaveX::Protocol::INST_OSC_COPY_EMPTY); },
                    ready && navigating && oscillator_.Snapshot().zones == 0,
@@ -1341,6 +1345,7 @@ void UIInstrumentPage::selectOscillator(uint8_t oscillator) {
 void UIInstrumentPage::applyOscillator(uint8_t operation) {
     if (!alive_ || !oscillator_.Ready() || !oscillator_.Editable() ||
         (operation == WaveX::Protocol::INST_OSC_SET && !oscillator_.Dirty()) ||
+        (operation == WaveX::Protocol::INST_OSC_SET_PLAYBACK && draftActive()) ||
         (operation == WaveX::Protocol::INST_OSC_COPY_EMPTY &&
          (oscillator_.Dirty() || oscillator_.Snapshot().zones)))
         return;
@@ -1401,13 +1406,14 @@ void UIInstrumentPage::refreshOscillator() {
     char status[256];
     snprintf(status,
              sizeof(status),
-             "Osc %u / %s / %u zone%s\n\n%s",
+             "Osc %u / %s / %u zone%s / %s (next note)\n\n%s",
              state.oscillator + 1,
              state.type == 1   ? "Sample"
              : state.type == 2 ? "Wavetable"
                                : "Off",
              state.zones,
              state.zones == 1 ? "" : "s",
+             state.playback ? "Held" : "Interpolated",
              message);
     if (oscillator_status_ && strcmp(lv_label_get_text(oscillator_status_), status))
         lv_label_set_text(oscillator_status_, status);
@@ -1867,6 +1873,7 @@ size_t UIInstrumentPage::consoleState(char* out, size_t cap, size_t len) {
         AppendKvInt(out, cap, len, "oscvalid", oscillator_.Valid() && oscillator_.Snapshot().valid);
     len = AppendKvInt(out, cap, len, "osc", oscillator_.Snapshot().oscillator + 1);
     len = AppendKvInt(out, cap, len, "osczones", oscillator_.Snapshot().zones);
+    len = AppendKvInt(out, cap, len, "oscplayback", oscillator_.Snapshot().playback);
     len = AppendKvInt(out, cap, len, "oscdirty", oscillator_.Dirty());
     len = AppendKvInt(out, cap, len, "oscerror", oscillator_.Snapshot().error);
     const char* fields[] = {"osclevel", "oscmix", "osccoarse", "oscfine", "osckeytrack", "oscmono"};
@@ -1965,6 +1972,14 @@ bool UIInstrumentPage::consoleCommand(const char* args, char* reply, size_t cap)
     if (!args || stage_ != static_cast<int>(Stage::Oscillator) ||
         sscanf(args, "%15s %d %c", name, &value, &extra) != 2)
         return false;
+    if (!strcmp(name, "PLAYBACK") && value >= 0 && value <= 1) {
+        if (!alive_ || !oscillator_.Ready() || !oscillator_.Editable() || draftActive())
+            return false;
+        if (value != oscillator_.Snapshot().playback)
+            applyOscillator(WaveX::Protocol::INST_OSC_SET_PLAYBACK);
+        snprintf(reply, cap, "ok");
+        return true;
+    }
     if (!strcmp(name, "OSC") && value >= 1 && value <= 2 && !oscillator_.Dirty() &&
         !oscillator_.Pending()) {
         selectOscillator(static_cast<uint8_t>(value - 1));

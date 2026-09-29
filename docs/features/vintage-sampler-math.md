@@ -1,21 +1,13 @@
 # Vintage sampler math at a fixed 48 kHz engine rate
 
-**Status: playback research proposal, 2026-09-17.** The
-[2026-09-28 preparation groundwork](offline-sample-editing.md#eii-preparation-as-built-groundwork-2026-09-28)
-implements native-rate, peak-normalized mu-law conversion and tagging only;
-the live callback remains unchanged. The smooth quantizer and moving-clock
-reconstruction below remain research models. This note
-develops a companded sampler model for WaveX. The engine and codec remain at
-48,000 Hz; each voice simulates a variable playback clock. Offline preparation
-belongs with Phase 4; new playback reconstruction needs a separately scoped,
-measured runtime gate in the [roadmap](../roadmap.md).
-
-The [2026-09-29 workflow revision](offline-sample-editing.md#immediate-offline-edits-with-undo-target-2026-09-29)
-requests rate-converted EII preparation as an immediate resident edit with Undo,
-followed by keyboard audition and optional persistence. There is no separate
-Accept phase. The same edit lifecycle serves other offline processors and future
-sampler profiles. Interpolated/Held is independent of preparation provenance;
-the revision is target design, not an implemented playback change.
+**Status:** research models below are distinct from the current implementation.
+[EII Process](offline-sample-editing.md#eii-preparation-as-built-groundwork-2026-09-28)
+now filters/resamples to 27,700 Hz, normalizes and compands into a resident PCM16
+version with Undo. Independent Interpolated/Held oscillator selection implements
+a host-grid hold; fractional DAC-edge reconstruction and analog transfer matching
+remain research. The smooth logarithmic quantizer below is not the G.711-level
+approximation used by Process. Hardware/listening/DWT acceptance remains open
+at [HV-043](../hardware-validation.md#hv-043--eii-offline-preparation-and-tagging).
 
 ## Contents
 
@@ -292,7 +284,8 @@ promising a polyphony count before measuring it.
 WaveX already has an integer-frame plus Q24 fractional playback cursor and
 native-rate compensation in `VoiceSampleState` / `PlaybackPhase` in
 [`voice_manager.hpp`](../../firmware/daisy/src/audio/voice_manager.hpp).
-Its RAM renderer uses PCM16 source data with float interpolation and filtering.
+Its RAM renderer uses PCM16 source data with selectable linear interpolation or
+host-grid hold, followed by float filtering.
 Reusing that cursor does not require evaluating `pow`, `log` or `exp` per output
 sample. The extra feature cost is primarily the chosen reconstruction and
 nonlinearity, plus their state and memory traffic.
