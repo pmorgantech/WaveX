@@ -413,8 +413,8 @@ host tests or a short callback screen as the full Phase 2.5 gate.
      the original scans. Immutable held-policy reuse also leaves mean unchanged
      and peaks near 90%; its original lookup is restored. The group/render/runtime combination lowers mean about 1.27% but reaches
      81.93% on repeat. Reusing private validation proof raises mean about 0.44% versus the
-     group-cache pair; finish its combined-layout check and next-layer prefetch
-     before spending the render specialization's additional 4.2 KiB of ITCM.
+     group-cache pair. Its combination still reaches 83.87%; finish the
+     address-matched next-layer prefetch check before spending the render specialization's additional 4.2 KiB of ITCM.
      Preserve batch boundaries unless release/control/identity semantics are
      explicitly modeled and verified. The
      matched two-body ITCM relocation still reaches 94.18% with only a 0.03%

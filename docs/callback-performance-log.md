@@ -8168,3 +8168,29 @@ Normal/detail: `d5d61c46e21e9775fbf40e548052c6ddcfd2800d72fbaf282aff30b986bf11e2
 `0498f08c6d1ae0a511b0f3e944384850685ecf86342b199d9f64ba7038aec06b`.
 Evidence: `logs/iterate-validation-cache-*`,
 `logs/iterate-production-validation-cache-*` and dated captures.
+
+## 2026-09-29 — Validation-cache combination (not retained)
+
+Add private validation-proof reuse to the group/render/runtime combination.
+All **1,000 Daisy tests** pass, all three builds pass placement checks, and the
+expanded startup audit reports no direct/tail/veneer path into SRAM before its
+copy. Profile ITCM is 64,288 bytes, normal 63,888, detail 60,856; DTCM is 62,200.
+No callback workload or musical ordering changes are made.
+
+| UTC suffix | Mean cycles | Peak cycles | >=70 | >=80 | >=90 | >100 |
+|---|---:|---:|---:|---:|---:|---:|
+| 091449 | 272,964.72 | 354,516 | 295 | 0 | 0 | 0 |
+| 091731 | 272,897.51 | 402,588 | 316 | 1 | 0 | 0 |
+
+Mean improves only about **0.09%** against the previous combination. Peaks are
+**73.86% / 83.87%**; the target still fails on repeat. Do not retain the extra
+cache/proof complexity on this evidence. Each screen passes 135 bursts, one
+Pattern cycle, 960,000 recording frames, 18 complete windows / 90,000 inner
+calls, no missing windows and zero sampled SD underruns/drops. No SSL capture
+was made; these short results do not qualify longer load or output continuity.
+
+Profile SHA256: `803a597941fbb50060612db70bb87071e4cfca830b59f586a1e9574c38fa2c15`.
+Normal/detail: `2d9980e7ac2caf12bc636eb3705f0446d9f8f677a7ed9277c60c57e15e4cf61d` /
+`f09f9d98fa26eb807dfddff87b866ebf529db11c31e248181360c2190a2496a3`.
+Evidence: `logs/iterate-validated-combination-*`,
+`logs/iterate-production-validated-combination-*` and dated captures.

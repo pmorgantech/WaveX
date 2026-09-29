@@ -2833,6 +2833,12 @@ passes 999 tests and both short screens, but mean rises about 0.44% against the
 group-cache comparison and peaks remain 86.60% / 85.55%. No output acquisition
 was made. Independent output, recovery and full capacity remain open.
 
+**2026-09-29 validation-cache combination — not retained:**
+The [combined proof-cache trial](callback-performance-log.md#2026-09-29--validation-cache-combination-not-retained)
+passes 1,000 tests and both short screens but peaks at 73.86% / 83.87%. Mean
+changes only -0.09% against the preceding combination. No independent output
+capture was made; longer capacity, output, recovery and listening remain open.
+
 **Output continuity during sporadic overruns — open (2026-09-28):**
 The [profiling guide](performance_monitoring.md#callback-overruns-versus-stream-starvation)
 distinguishes stream-ring starvation from output deadlines. Existing zero

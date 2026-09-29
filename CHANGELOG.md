@@ -13,6 +13,9 @@ versioning and release process.
 
 ### Added
 
+- Recorded the validation-cache combination: 1,000 tests pass, but the repeat
+  peaks at 83.87% with only a 0.09% mean change against the prior combination.
+
 - Recorded private batch-validation reuse: 999 tests pass, but mean rises
   about 0.44% against group caching and peaks remain 86.60% / 85.55%.
 
