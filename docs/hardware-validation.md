@@ -2728,6 +2728,14 @@ recording do not establish output continuity. Earlier breaches, independent
 output capture/listening, external-MIDI, full-load/soak and active-import gates
 remain open.
 
+**2026-09-29 sample-memory diagnostic — gate still partial:**
+The [byte-controlled source comparison](callback-performance-log.md#2026-09-29--byte-controlled-resident-sample-memory-comparison)
+passes four interleaved 90-second screens and 998 Daisy tests. SRAM reduces
+mean about 0.54%, but peaks remain 86.90% / 86.58%. The diagnostic reserves and
+copies one 512-frame fixture per boot; it is not retained as a production cache.
+No new SSL acquisition was made. Output continuity, the provisional D2 fault,
+longer/full load, physical listening and complete HV-019 acceptance stay open.
+
 **Output continuity during sporadic overruns — open (2026-09-28):**
 The [profiling guide](performance_monitoring.md#callback-overruns-versus-stream-starvation)
 distinguishes stream-ring starvation from output deadlines. Existing zero

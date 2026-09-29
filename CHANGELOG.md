@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Recorded the byte-controlled sample-memory experiment: SRAM lowers callback
+  mean about 0.54%, but peaks remain 86.6–86.9%. The fixture-only relocation is
+  not retained; independent output and full capacity acceptance remain open.
+
 - Recorded focused SRAM burst attribution and rejected validated-layer/shared
   exponent caches: both raise mean cost, and the exponent cache's under-80%
   first peak fails to repeat. Existing admission and modulation behavior stay

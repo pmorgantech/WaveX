@@ -7616,3 +7616,51 @@ restored; exact patches, builds/tests and dated captures remain under
 |---|---|---|---|
 | Validated layers | `e32914038b33fe01accc80a520a4b168835ba63cb02f354309c81e3d5079c0ce` | `b7296ad2fc811d06e96cfb7e588b680704ed311b6a7843332bd641f7e7963317` | `03bc9c7d11bd605126e851e21b25f9d1180c906d3e721a7fa337fa548e0f0268` |
 | Shared exponent | `fa872632b3e129bc34ce5e9ff464d18568c609da828e738e76404fc1f02f5001` | `ab4bab4f685e9ebcdc9f83ecb5d81965f94c1fa5353a0add98ba62e558b22930` | `6743ce5296aafb24c27101d3b0591c1f72b23324e5feab55073475dfbf8b173a` |
+
+
+## 2026-09-29 — Byte-controlled resident sample-memory comparison
+
+A diagnostic prepares the same 512-frame stereo source window beginning at
+frame 441,000 in the 44.1 kHz fixture. Both images reserve a 2,048-byte CPU D2
+buffer and copy the window once before publishing the prepared voice map. The
+control retains the SDRAM pointer; the candidate selects the D2 copy. Every
+other code/data address and binary byte matches: one immutable selection byte
+is the only difference in each normal/profile/detail pair. The source is
+rebased identically in both images, preserving PCM, loops and DSP settings.
+This is one fixture per boot, not a production cache or a general lifetime
+model. Fresh flashes bracket the interleaved SDRAM/SRAM/SRAM/SDRAM sequence.
+
+998 Daisy tests and all three builds pass. The added reused-source comparison
+covers both oscillators, mono/stereo inputs, four channel modes, pitch changes,
+fades and crossfades with bit-identical output. The foreground diagnostic logs
+exactly one source-window copy in each measured run. Profile ITCM is 59,800
+bytes, static DTCM 62,200, AXI 516,360 and CPU D2 total 163,904.
+
+| UTC suffix | Source | Mean cycles | Peak cycles | >=70 | >=80 | >=90 | >100 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 064324 | SDRAM | 277,769.29 | 428,207 | 360 | 1 | 0 | 0 |
+| 064644 | SRAM | 276,256.14 | 417,133 | 358 | 2 | 0 | 0 |
+| 065005 | SRAM | 276,264.80 | 415,564 | 355 | 0 | 0 | 0 |
+| 065327 | SDRAM | 277,756.75 | 427,645 | 358 | 2 | 0 | 0 |
+
+Each 90-second run passes 135 bursts, one Pattern cycle, 960,000 captured frames,
+eighteen complete windows / 90,000 inner calls, zero missing windows and zero
+sampled SD underruns/drops. SRAM reduces pooled mean about **0.54%**, with
+**86.90% / 86.58%** outer peaks versus **89.21% / 89.09%** for SDRAM. It does not
+reach the 80% target. Source-memory cost contributes modestly in this small-loop
+fixture; these results do not establish it as the dominant remaining tail cost.
+The second SRAM screen has no inner >=80% count but an outer peak above 80%:
+the timers cover different windows/call populations, so this is not evidence
+of an interrupt cause without exact callback correlation. Some independent
+host builds ran concurrently; final qualification needs a longer quiet run.
+
+No SSL acquisition was made. All source changes are restored. Preserve output,
+listening, longer-load and the provisional D2 fault gates. Evidence:
+`logs/iterate-source-memory-*`, especially the byte audit, interleaved runner,
+source observations, build/test logs, archived patch and four dated captures.
+
+| Image | SDRAM SHA256 | SRAM SHA256 |
+|---|---|---|
+| Profile | `5371e8063e4cf6f482d3e2653f647ee53695a635861b99ea739a0753de8956f1` | `e52d56eeb19741548b2eab7169a3a88ddfc846d2a24f9942a1bb318b8bf5e1c5` |
+| Normal | `66ddaf94b67c96b58fa73c729060e57f88338a759cc5014b0b829fa6fe266995` | `46d8286a7462b0afbd039b2e471cb3e49500f37925686637a10e44bccae1e139` |
+| Detail | `5b35664217eadfae7c2a2daa5477658c8971a57d921a98ae723aa89a226f2216` | `8a78a8ab8f2f8c28cd0e5f9c00068fb91cf7d10da8df4cb61fa052109dd13e5c` |
