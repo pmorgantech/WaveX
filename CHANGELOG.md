@@ -13,6 +13,11 @@ versioning and release process.
 
 ### Added
 
+- Recorded focused SRAM burst attribution and rejected validated-layer/shared
+  exponent caches: both raise mean cost, and the exponent cache's under-80%
+  first peak fails to repeat. Existing admission and modulation behavior stay
+  unchanged; sample-memory and per-batch grouping experiments remain open.
+
 - Recorded the integrated SRAM callback candidate: about 1.13% lower mean and
   88.02% / 89.23% peaks against fresh 98.68% / 98.76% references. Placement
   remains provisional: a debugger-sequence fault, the 80% target, longer load

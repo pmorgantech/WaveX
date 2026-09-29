@@ -7544,3 +7544,75 @@ Evidence: `logs/iterate-integrated-control-bench.log`,
 fault/register/stack recovery logs), and the four dated captures. Prepared
 layer, exponent-cache and source-reset images are separate experiments; their
 builds do not constitute timing results.
+
+
+## 2026-09-29 — Focused SRAM burst scopes and rejected memoization trials
+
+All three candidates below use the provisional production-sized D2 layout from
+the preceding experiment, not the padded isolated-tree image. Their ordinary
+reference is the `062100` / `062343` pair; no further placement is accepted by
+these measurements.
+
+### Focused diagnostic
+
+A diagnostic retains burst materialization/admission/source/filter/envelope/LFO
+setup, scheduler/exchange/commit, render/modulation and recording-capture scopes.
+It omits the per-voice matrix/LFO/sample timers. Normal and detail-OFF outputs
+remain byte-identical to the production D2 candidate. 997 tests and all builds
+pass. Detail SHA256 is
+`811c6e9a987fed582ce0fbda1479842f1e32bec795f18a5203c0d85a23665fc2`.
+
+Capture `062725` passes the full 90-second workload; outer mean is 281,306.25
+cycles and maximum 375,687. Its largest recorded callback (375,369 inner cycles)
+has render 253,262, modulation 34,397, source initialization 8,907 / four starts,
+admission 7,385 / four attempts, materialization 6,231, envelope initialization
+1,494 and filter initialization 1,280. No preempting IRQ is recorded in that
+callback. Across the eighteen peak records, admission reaches 35,983 cycles,
+source setup 19,841, envelope setup 4,480 and Pattern commit 33,980. These maxima
+belong to different callbacks and must not be added together. Inclusive parent
+scopes overlap their children.
+
+This capture does not reproduce the larger detail-OFF tail. Its lower maximum
+is not a performance result or evidence that the workload is qualified. The
+bounded envelope cost still limits the gain available from its precalculation;
+render/sample-memory and burst grouping remain separate hypotheses. Evidence:
+`logs/iterate-production-burst-coarse-*`, dated capture and attribution JSON.
+
+### Owned validated-layer snapshot
+
+The candidate validates slot identity/owner/channel constraints while building
+an owned grouped snapshot, then avoids repeating those checks in the planner.
+The raw-snapshot API retains full validation. 1,000 Daisy tests pass, including
+252,000 raw/builder plan comparisons, invalid input, high-bit/unordered slots
+and existing serial-versus-batch state/audio checks. All builds and placement
+checks pass. This candidate is **rejected**: moving validation to each layer
+raises whole-callback mean about 0.45%; code/layout effects are not isolated.
+
+### Shared exponent memoization
+
+A 48-byte callback-owned cache reuses the existing `exp2` result when another
+voice has the exact same final exponent. Private caches, evolving sources and
+per-slice destination evaluation remain; no approximation or destination hold
+is introduced. Explicit initialization covers DTCM placement. 999 Daisy tests
+pass, including changing routes/exponents across eight voices, aliasing and
+nonfinite/zero recovery; all builds and placement checks pass. This candidate
+is **rejected**: pooled mean rises about 0.10%, and its first under-80% peak does
+not repeat. A short maximum alone cannot justify retaining the extra cache.
+
+| UTC suffix | Candidate | Mean cycles | Peak cycles | >=70 | >=80 | >=90 | >100 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 063048 | Validated layers | 277,946.82 | 429,484 | 356 | 1 | 0 | 0 |
+| 063331 | Validated layers | 277,926.27 | 427,017 | 358 | 1 | 0 | 0 |
+| 063654 | Shared exponent | 276,988.62 | 360,663 | 358 | 0 | 0 | 0 |
+| 063937 | Shared exponent | 276,940.66 | 424,635 | 357 | 1 | 0 | 0 |
+
+Each run passes with 135 bursts, one Pattern cycle, 960,000 capture frames,
+eighteen complete windows / 90,000 inner calls, zero missing windows and sampled
+SD underruns/drops zero. No new SSL acquisition was made. Their source is
+restored; exact patches, builds/tests and dated captures remain under
+`logs/iterate-production-layer-proof-*` and `logs/iterate-production-shared-exp-*`.
+
+| Candidate | Profile SHA256 | Normal SHA256 | Detail SHA256 |
+|---|---|---|---|
+| Validated layers | `e32914038b33fe01accc80a520a4b168835ba63cb02f354309c81e3d5079c0ce` | `b7296ad2fc811d06e96cfb7e588b680704ed311b6a7843332bd641f7e7963317` | `03bc9c7d11bd605126e851e21b25f9d1180c906d3e721a7fa337fa548e0f0268` |
+| Shared exponent | `fa872632b3e129bc34ce5e9ff464d18568c609da828e738e76404fc1f02f5001` | `ab4bab4f685e9ebcdc9f83ecb5d81965f94c1fa5353a0add98ba62e558b22930` | `6743ce5296aafb24c27101d3b0591c1f72b23324e5feab55073475dfbf8b173a` |

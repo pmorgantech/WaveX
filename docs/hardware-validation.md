@@ -1986,6 +1986,14 @@ contrast, touch feel or rendering/audio behavior under load.
 
 ## HV-019 — Note-group allocation policy
 
+**2026-09-29 follow-up candidates — rejected:** owned validated-layer snapshots
+and shared exponent memoization pass 1,000 / 999 host tests but increase mean
+callback cost. The latter's 75.14% first peak becomes 88.47% on repeat. Focused
+burst scopes bound setup costs but miss that detail-OFF tail. See
+[full evidence](callback-performance-log.md#2026-09-29--focused-sram-burst-scopes-and-rejected-memoization-trials).
+No source from these trials is retained; capacity, fault diagnosis, output
+continuity, listening and longer/mixed-channel acceptance remain open.
+
 **2026-09-29 integrated SRAM candidate — provisional:** fresh integrated
 reference peaks are 98.68% / 98.76%; the unpadded candidate gives 88.02% / 89.23%
 and about 1.13% lower mean, with three >=80% blocks / 180,000 observed blocks.

@@ -388,6 +388,10 @@ host tests or a short callback screen as the full Phase 2.5 gate.
      remains above target. Resolve its debugger-sequence fault and qualify
      longer load/output behavior before adoption; short maxima alone do not
      establish the target margin.
+     Per-layer validated snapshots and shared cross-voice exponent memoization
+     also fail to improve whole-callback timing. Keep the existing validator;
+     a per-batch owned group cache and an address-matched sample-memory A/B are
+     distinct remaining experiments. Neither has measured results yet.
      Tiny helper inlining, native working masks and dense active-group scans
      did not establish repeatable peak gains; require a different measured
      hypothesis before revisiting them independently. Exact frame arithmetic
