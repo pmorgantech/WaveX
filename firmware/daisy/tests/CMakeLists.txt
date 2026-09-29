@@ -301,7 +301,7 @@ function(add_wavex_test test_source)
         )
     endif()
 
-    if(test_name STREQUAL "recording_session_test")
+    if(test_name STREQUAL "recording_session_test" OR test_name STREQUAL "sample_process_session_test")
         target_sources(${test_name} PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/../src/audio/recording_session.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/../src/storage/recording_save.cpp

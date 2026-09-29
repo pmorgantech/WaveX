@@ -324,3 +324,16 @@ TEST_F(Fixture, TransientTakesHaveDistinctIdsAndPromoteWithoutReplacingOwners) {
     EXPECT_EQ(second->payload.path[0], 0);
     EXPECT_FALSE(reg.BindPath(id, "/renamed.wav"));
 }
+
+TEST(SampleRegistryLeases, UndoHoldSurvivesTrackReleaseAndUserUnpin) {
+    struct Payload { char path[64]{}; };
+    using Registry=WaveX::Audio::SampleRegistry<Payload,2>;
+    Registry::Record records[2];Registry pool(records);Registry::Record* record=nullptr;
+    ASSERT_EQ(pool.AdmitTransient(&record),Registry::Admit::Ok);
+    const auto id=record->sample_id;
+    ASSERT_TRUE(pool.Acquire(id));pool.SetUsedBy(id,0,true);pool.SetPinned(id,false);
+    bool freed=false;pool.ClearTrack(0,[&](uint16_t){freed=true;});
+    EXPECT_FALSE(freed);EXPECT_FALSE(pool.Releasable(id));EXPECT_FALSE(pool.Remove(id));
+    pool.ReleaseLease(id);EXPECT_FALSE(pool.Releasable(id)); // still needs the voice fence
+    record->retired=false;EXPECT_TRUE(pool.Releasable(id));EXPECT_TRUE(pool.Remove(id));
+}

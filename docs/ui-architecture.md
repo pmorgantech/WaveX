@@ -195,16 +195,14 @@ Save copy succeeds; it never modifies the source. See
 [EII preparation](features/offline-sample-editing.md#eii-preparation-as-built-groundwork-2026-09-28)
 and HV-043.
 
-**Target revision, 2026-09-29:** sample processes move to immediate edits with
-**Undo <operation>**. A completed background render becomes the selected sound
-and marks it edited; keyboard notes audition it through the current Instrument.
-There is no Accept step. Save/Save As persists the current version. Show progress
-and Cancel during processing, retain the old sound on failure, and show unsaved
-state until persistence succeeds. This common flow covers EII prep, normalize,
-compression, excitation and other offline PCM processes. Interpolated/Held is
-an independent oscillator setting. See the authoritative
-[transaction design](features/offline-sample-editing.md#immediate-offline-edits-with-undo-target-2026-09-29)
-for binding scope, Undo limits and RAM ownership; the UI above remains as built.
+Key Map / Pad Map → Shift → Process now opens the selected zone's resident
+processing page. Completed edits become playable immediately, Undo restores the
+preceding sample, and Save sample persists the current PCM separately. Shift →
+Waveform opens the current result. GET polling is correlated, stale state disables
+mutations, reconnects do not replay processing and unchanged replies do not redraw
+labels. Processing and Undo survive page navigation. See the
+[resident workflow](features/offline-sample-editing.md#resident-process-workflow-as-built-2026-09-29)
+and HV-043f. Interpolated/Held and EII rate conversion remain the next stages.
 
 Sample Edit has eight paged controls, including a 0–20 ms Crossfade card.
 Shift's third key is Snap for a focused marker, Gain 0dB for gain, and Check

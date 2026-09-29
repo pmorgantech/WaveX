@@ -1,4 +1,5 @@
 #include "ui/ui_pad_map_page.h"
+#include "ui/ui_sample_process_page.h"
 
 #include <esp_random.h>
 
@@ -880,8 +881,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getShiftedSoftkeys() {
                    ready && selectedSample(),
                    "Empty zone / Apply edits"};
         keys[3].role = SoftkeyRole::Destructive;
-        keys[4] = {
-            "Rename", [this] { showNames(INST_OP_SET_NAME); }, ready, "No editable Instrument"};
+        keys[4] = {"Process", [this] { UINavigator::instance().push(createSampleProcessPage(getCurrentTrack(), oscillator_, selected_)); }, ready && selectedSample(), "Assign a sample / Apply map edits"};
         keys[5] = {"Audition",
                    [this] {
                        const auto& z = key_model_.Draft();
@@ -910,13 +910,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getShiftedSoftkeys() {
                [this] { UINavigator::instance().push(createPadSoundPage(selected_)); },
                editable() && selectedSample(),
                "Assign a sample first"};
-    keys[4] = {"Track -",
-               [this] {
-                   setCurrentTrack(getCurrentTrack() - 1);
-                   onTrackChanged();
-               },
-               getCurrentTrack() > 0,
-               "First Track"};
+    keys[4] = {"Process", [this] { UINavigator::instance().push(createSampleProcessPage(getCurrentTrack(), 0, selected_)); }, editable() && selectedSample(), "Assign a sample first"};
     keys[5] = {"Track +",
                [this] {
                    setCurrentTrack(getCurrentTrack() + 1);

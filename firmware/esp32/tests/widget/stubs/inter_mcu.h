@@ -105,3 +105,7 @@ bool inter_mcu_get_bank_map_status(WaveX::Protocol::BankMapStatusMessage*);
 
 esp_err_t inter_mcu_send_usb_storage(const WaveX::Protocol::UsbStorageOpMessage&);
 bool inter_mcu_get_usb_storage(WaveX::Protocol::UsbStorageStatusMessage*);
+
+esp_err_t inter_mcu_send_sample_process_op(const WaveX::Protocol::SampleProcessOpMessage&);
+void inter_mcu_store_sample_process_status(const WaveX::Protocol::SampleProcessStatusMessage&);
+bool inter_mcu_get_sample_process_status(WaveX::Protocol::SampleProcessStatusMessage*);

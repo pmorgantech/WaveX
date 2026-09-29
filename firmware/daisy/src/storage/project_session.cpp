@@ -209,23 +209,9 @@ void ProjectSession::CaptureSession() {
         if (SfzLoader::TrackLoaded(t))
             SnapshotPath(t, target.instrument_path, sizeof(target.instrument_path));
     }
-    scratch_->sample_edits_present = true;
-    scratch_->sample_count = 0;
-    bool valid = true;
-    pool_.ForEach([&](const SamplePool::Record& record) {
-        if (!record.used_by || !valid)
-            return;
-        if (scratch_->sample_count == Sequencer::kMaxProjectSamples ||
-            !CaptureProjectSample(record.payload, scratch_->samples[scratch_->sample_count])) {
-            valid = false;
-            return;
-        }
-        ++scratch_->sample_count;
-    });
-    if (!valid)
-        Finish(PROJECT_DEPENDENCY);
-    else
-        phase_ = Phase::Assets;
+    // Sample paths may be created by the Instrument snapshot jobs. Capture their
+    // immutable metadata only after all resident dependencies have durable paths.
+    phase_ = Phase::Assets;
 }
 bool ProjectSession::RequestPattern(const SeqSlotOpMessage& request, bool external_busy) {
     const auto position = exchange_.SongPosition();
@@ -453,6 +439,20 @@ void ProjectSession::Pump() {
                 ++track_;
             status_.progress = static_cast<uint8_t>(5 + track_ * 3);
             if (track_ == kNumTracks) {
+                scratch_->sample_edits_present = true;
+                scratch_->sample_count = 0;
+                bool valid = true;
+                pool_.ForEach([&](const SamplePool::Record& record) {
+                    if (!record.used_by || !valid)
+                        return;
+                    if (scratch_->sample_count == Sequencer::kMaxProjectSamples ||
+                        !CaptureProjectSample(record.payload, scratch_->samples[scratch_->sample_count])) {
+                        valid = false;
+                        return;
+                    }
+                    ++scratch_->sample_count;
+                });
+                if (!valid) { Finish(PROJECT_DEPENDENCY); break; }
                 if (!file_.SaveCopy(*scratch_, request_.request_id))
                     Finish(FileError());
                 else

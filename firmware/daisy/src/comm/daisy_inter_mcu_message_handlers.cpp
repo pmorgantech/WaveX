@@ -241,6 +241,16 @@ void ProcessInterMcuMessage(uint8_t msg_type,
 #endif
         return;
     }
+    if (msg_type == MSG_SAMPLE_PROCESS_OP) {
+#if WAVEX_AUDIO_ENGINE_ENABLED
+        SampleProcessOpMessage request;
+        if (payload && payload_size == sizeof(request)) {
+            std::memcpy(&request, payload, sizeof(request));
+            if (IsValidSampleProcessOp(request)) AudioEngine::OnSampleProcessOp(request);
+        }
+#endif
+        return;
+    }
     if (msg_type == MSG_SAMPLE_FILE_OP) {
 #if WAVEX_AUDIO_ENGINE_ENABLED
         SampleFileOpMessage request;
@@ -275,7 +285,7 @@ void ProcessInterMcuMessage(uint8_t msg_type,
     const bool sample_expression = !AudioEngine::ProjectBusy() && !AudioEngine::BankBusy() &&
                                    (msg_type == MSG_MIDI_CC || msg_type == MSG_MIDI_PRESSURE);
     const bool resident_performance =
-        AudioEngine::UsbResidentPlaybackAllowed() && !AudioEngine::ProjectBusy() &&
+        (AudioEngine::UsbResidentPlaybackAllowed() || AudioEngine::SampleProcessBusy()) && !AudioEngine::ProjectBusy() &&
         !AudioEngine::BankBusy() &&
         (msg_type == MSG_NOTE_ON || msg_type == MSG_SEQ_TRANSPORT || msg_type == MSG_INST_ARP_OP);
     // Project/Bank ownership freezes edits, notes and competing SD operations.

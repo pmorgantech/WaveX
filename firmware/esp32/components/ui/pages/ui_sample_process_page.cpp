@@ -1,0 +1,289 @@
+#include "ui/ui_sample_process_page.h"
+
+#include <esp_random.h>
+
+#include "inter_mcu.h"
+#include "ui/current_sample.h"
+#include "ui/ui_navigator.h"
+#include "ui/ui_sample_edit_page.h"
+#include "ui_name_sheet.h"
+#include "ui_theme.h"
+
+#include <cstdio>
+#include <cstring>
+namespace wavex_ui {
+namespace {
+using namespace WaveX::Protocol;
+uint32_t nextId() {
+    static uint32_t id = esp_random();
+    if (!++id)
+        ++id;
+    return id;
+}
+const char* operation(uint8_t op) {
+    switch (op) {
+        case SAMPLE_PROCESS_NORMALIZE:
+            return "Normalize";
+        case SAMPLE_PROCESS_REVERSE:
+            return "Reverse";
+        case SAMPLE_PROCESS_TRIM:
+            return "Trim";
+        case SAMPLE_PROCESS_GAIN:
+            return "Print gain";
+        case SAMPLE_PROCESS_FADES:
+            return "Print fades";
+        case SAMPLE_PROCESS_EII:
+            return "EII prep";
+        default:
+            return "Process";
+    }
+}
+const char* error(uint8_t code) {
+    switch (code) {
+        case SAMPLE_PROCESS_OK:
+            return "Ready. Play the keyboard to hear the current sound.";
+        case SAMPLE_PROCESS_BUSY:
+            return "Another operation is running.";
+        case SAMPLE_PROCESS_STALE:
+            return "The sound changed. Read the current state and try again.";
+        case SAMPLE_PROCESS_NO_MEMORY:
+            return "Not enough sample RAM. Current sound and Undo are retained.";
+        case SAMPLE_PROCESS_INVALID:
+            return "Unsupported sample, fade/crossfade combination, or save name.";
+        case SAMPLE_PROCESS_CANCELLED:
+            return "Cancelled. Current sound and Undo are retained.";
+        case SAMPLE_PROCESS_EXISTS:
+            return "Save name already exists. Choose a different name.";
+        default:
+            return "Save failed. The edited sample is still available in RAM.";
+    }
+}
+class SampleProcessPage : public UIPage {
+   public:
+    SampleProcessPage(uint8_t track, uint8_t osc, uint8_t zone) {
+        address_.track = track;
+        address_.oscillator = osc;
+        address_.zone = zone;
+    }
+    const char* name() const override { return "Process sample"; }
+    void onEnter(lv_obj_t* parent) override {
+        root_ = lv_obj_create(parent);
+        ui_theme_apply_container_style(root_, false);
+        lv_obj_set_size(root_, UI_CONTENT_WIDTH, UI_CONTENT_HEIGHT);
+        lv_obj_remove_flag(root_, LV_OBJ_FLAG_SCROLLABLE);
+        label_ = lv_label_create(root_);
+        ui_theme_apply_label_style(label_, false);
+        lv_obj_set_pos(label_, UI_MARGIN_X, UI_PADDING_LARGE);
+        lv_obj_set_width(label_, UI_CONTENT_WIDTH - 2 * UI_MARGIN_X);
+        valid_ = false;
+        pending_ = 0;
+        read();
+        timer_ = lv_timer_create(
+            [](lv_timer_t* t) {
+                static_cast<SampleProcessPage*>(lv_timer_get_user_data(t))->service();
+            },
+            100,
+            this);
+        render();
+    }
+    void onExit() override {
+        if (timer_)
+            lv_timer_delete(timer_);
+        timer_ = nullptr;
+        nameSheetClose(sheet_);
+        if (root_)
+            lv_obj_delete(root_);
+        root_ = label_ = nullptr;
+        valid_ = false;
+    }
+    std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override {
+        std::array<Softkey, NUM_SOFTKEYS> keys{};
+        if (sheet_.open()) {
+            keys[0] = {"Cancel", [this] { nameSheetCancel(sheet_); }};
+            keys[5] = {"Confirm", [this] { nameSheetConfirm(sheet_); }};
+            return keys;
+        }
+        keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
+        keys[1] = {"Operation -",
+                   [this] {
+                       op_ = op_ == SAMPLE_PROCESS_NORMALIZE ? SAMPLE_PROCESS_EII : op_ - 1;
+                       render();
+                   },
+                   ready(),
+                   "Waiting / processing"};
+        keys[2] = {"Operation +",
+                   [this] {
+                       op_ = op_ == SAMPLE_PROCESS_EII ? SAMPLE_PROCESS_NORMALIZE : op_ + 1;
+                       render();
+                   },
+                   ready(),
+                   "Waiting / processing"};
+        keys[3] = {status_.busy ? "Cancel" : "Process",
+                   [this] { send(status_.busy ? SAMPLE_PROCESS_CANCEL : op_); },
+                   fresh() && (status_.busy || ready()),
+                   "Waiting for backend"};
+        keys[4] = {"Undo",
+                   [this] { send(SAMPLE_PROCESS_UNDO); },
+                   ready() && status_.undo,
+                   "No Undo for this zone"};
+        keys[5] = {"Save sample",
+                   [this] { saveName(); },
+                   ready() && status_.unsaved,
+                   "Already saved / waiting"};
+        return keys;
+    }
+    std::array<Softkey, NUM_SOFTKEYS> getShiftedSoftkeys() override {
+        auto keys = getSoftkeys();
+        if (!sheet_.open())
+            keys[1] = {"Waveform",
+                       [this] {
+                           setCurrentSampleId(status_.sample_id);
+                           UINavigator::instance().push(createSampleEditPage());
+                       },
+                       ready(),
+                       "Waiting / processing"};
+        return keys;
+    }
+    size_t consoleState(char* out, size_t cap, size_t len) override {
+        if (len < cap) {
+            const int n = std::snprintf(out + len,
+                                        cap - len,
+                                        " processop=%u processsample=%u processbusy=%u "
+                                        "processundo=%u processdirty=%u processerror=%u",
+                                        op_,
+                                        status_.sample_id,
+                                        status_.busy,
+                                        status_.undo,
+                                        status_.unsaved,
+                                        status_.error);
+            if (n > 0)
+                len += static_cast<size_t>(n);
+        }
+        return len;
+    }
+    bool consoleCommand(const char* args, char* out, size_t cap) override {
+        unsigned op = 0;
+        if (std::sscanf(args, "PROCESS %u", &op) == 1 && op >= SAMPLE_PROCESS_NORMALIZE &&
+            op <= SAMPLE_PROCESS_EII) {
+            op_ = op;
+            send(op_);
+        } else if (!std::strcmp(args, "UNDO"))
+            send(SAMPLE_PROCESS_UNDO);
+        else if (!std::strncmp(args, "SAVE ", 5))
+            send(SAMPLE_PROCESS_SAVE, args + 5);
+        else
+            return false;
+        std::snprintf(out, cap, "ok");
+        return true;
+    }
+
+   private:
+    bool fresh() const {
+        return valid_ && inter_mcu_backend_link_alive() &&
+               uint32_t(lv_tick_get() - received_) < 1500;
+    }
+    bool ready() const { return fresh() && status_.sample_id && !status_.busy && !pending_; }
+    void read() {
+        auto r = address_;
+        r.request_id = read_id_ = nextId();
+        r.op = SAMPLE_PROCESS_GET;
+        inter_mcu_send_sample_process_op(r);
+        requested_ = lv_tick_get();
+    }
+    void send(uint8_t op, const char* name = "") {
+        if (op == SAMPLE_PROCESS_CANCEL ? !fresh() : !ready())
+            return;
+        auto r = address_;
+        r.op = op;
+        r.sample_id = status_.sample_id;
+        r.revision = status_.revision;
+        r.request_id = op == SAMPLE_PROCESS_CANCEL ? status_.active_request_id : nextId();
+        detail::CopyWireString(r.name, sizeof(r.name), name);
+        if (inter_mcu_send_sample_process_op(r) == ESP_OK) {
+            pending_ = r.request_id;
+            read();
+        }
+        render();
+    }
+    void service() {
+        SampleProcessStatusMessage s;
+        if (!inter_mcu_backend_link_alive()) {
+            valid_ = false;
+            pending_ = 0;
+            render();
+            return;
+        }
+        if (inter_mcu_get_sample_process_status(&s) && s.request_id == read_id_ &&
+            s.track == address_.track && s.oscillator == address_.oscillator &&
+            s.zone == address_.zone) {
+            status_ = s;
+            valid_ = true;
+            received_ = lv_tick_get();
+            if (pending_ == s.completed_request_id)
+                pending_ = 0;
+            if (!s.busy && s.sample_id)
+                setCurrentSampleId(s.sample_id);
+        }
+        if (uint32_t(lv_tick_get() - requested_) >= 300)
+            read();
+        render();
+    }
+    void render() {
+        char text[512];
+        std::snprintf(
+            text,
+            sizeof(text),
+            "Track %u / Osc %u / Zone %u\n\n%s\n\n%s\n\n%s%s\n%s",
+            address_.track + 1,
+            address_.oscillator + 1,
+            address_.zone + 1,
+            operation(op_),
+            fresh() ? error(status_.error) : "Waiting for backend...",
+            status_.busy ? "Processing... " : "",
+            status_.unsaved ? "Edited sample is unsaved." : "",
+            "Processing replaces this zone immediately. Undo restores its previous sample.\nOther "
+            "zones keep their samples. Save stores the result in /wavex/edits.");
+        if (label_ && std::strcmp(lv_label_get_text(label_), text))
+            lv_label_set_text(label_, text);
+        const uint32_t key = (fresh() ? 1 : 0) | (ready() ? 2 : 0) | (status_.busy ? 4 : 0) |
+                             (status_.undo ? 8 : 0) | (status_.unsaved ? 16 : 0) |
+                             (sheet_.open() ? 32 : 0);
+        if (key != keys_) {
+            keys_ = key;
+            UINavigator::instance().refreshSoftkeys();
+        }
+    }
+    void saveName() {
+        NameSheetConfig cfg;
+        cfg.initial = "Edited sample";
+        cfg.placeholder = "New sample name";
+        cfg.accepted = kNameSheetFileChars;
+        cfg.max_len = FILE_NAME_MAX - 1;
+        sheet_ = nameSheetOpen(
+            root_,
+            cfg,
+            [this](const char* name) {
+                send(SAMPLE_PROCESS_SAVE, name);
+                nameSheetClose(sheet_);
+                render();
+            },
+            [this] {
+                nameSheetClose(sheet_);
+                render();
+            });
+        render();
+    }
+    lv_obj_t* label_ = nullptr;
+    lv_timer_t* timer_ = nullptr;
+    NameSheet sheet_;
+    SampleProcessOpMessage address_;
+    SampleProcessStatusMessage status_;
+    uint32_t read_id_ = 0, requested_ = 0, received_ = 0, pending_ = 0, keys_ = UINT32_MAX;
+    uint8_t op_ = SAMPLE_PROCESS_NORMALIZE;
+    bool valid_ = false;
+};
+}  // namespace
+std::shared_ptr<UIPage> createSampleProcessPage(uint8_t track, uint8_t osc, uint8_t zone) {
+    return std::make_shared<SampleProcessPage>(track, osc, zone);
+}
+}  // namespace wavex_ui

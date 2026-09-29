@@ -10,6 +10,7 @@
 #include "instrument.hpp"
 #include "mod_matrix.hpp"
 #include "sample_pool.hpp"
+#include "sample_edit_binding.hpp"
 #include "voice_manager.hpp"
 #include "wxi/wxi.hpp"
 #include <cstdint>
@@ -70,6 +71,10 @@ const Wxi::InstrumentFile& BankSnapshot();
 // Parent directory must already exist; destination is never overwritten.
 bool BeginProjectSnapshot(uint8_t track, const char* destination);
 uint8_t ProjectSnapshotError();  // meaningful after Busy() becomes false
+bool ReadSampleEditBinding(uint8_t track, uint8_t osc, uint8_t zone, SampleEditBinding& out);
+bool ReplaceSampleEditBinding(SamplePool& pool, uint8_t track, uint8_t osc, uint8_t zone,
+                              const SampleEditBinding& expected, const Zone& replacement,
+                              bool edited);
 // Returns true only for a newly applied edit; caller republishes that Track.
 WaveX::Protocol::InstOscSyncMessage ReadOscState(uint8_t track, uint8_t oscillator);
 WaveX::Protocol::InstEditSyncMessage ReadEditState(uint8_t track);

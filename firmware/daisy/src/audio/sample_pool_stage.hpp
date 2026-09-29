@@ -52,7 +52,7 @@ class SamplePoolStage {
         if (!active_)
             return false;
         candidate_.ForEach([&](SamplePool::Record& record) {
-            if (!additions_ && !record.used_by && !record.pinned)
+            if (!additions_ && candidate_.Releasable(record.sample_id))
                 Release(record);
         });
         live_.CopyStateFrom(candidate_);

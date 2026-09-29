@@ -4,10 +4,11 @@
 operations (trim, PCM16 gain, normalize, fade print, reverse, loop renders and
 native-rate EII preparation to a new WAV) are implemented. The remaining destructive
 operations below remain target design in `roadmap.md`.
-**Workflow revision, 2026-09-29 (target):** offline processes become immediate
-resident edits with Undo and keyboard audition. Acceptance is implicit; saving
-persists the current result. The file-first implementation below remains as built
-until this shared edit lifecycle is implemented.
+**Resident workflow, 2026-09-29:** basic PCM processes now render a separate
+resident version, publish it to the selected zone and retain one Undo point.
+Keyboard audition uses the Instrument immediately; saving is separate. EII rate
+conversion and held playback are the next steps; the initial resident EII process
+still uses the source rate. Compression/excitation remain planned processors.
 **Core rule** (from `architecture.md` §1/§6): destructive sample editing and DSP mangling are **offline render jobs**. They never run in the audio callback, and playback must continue glitch-free while a render is in progress.
 
 Sample Edit's non-destructive audition uses `MSG_SAMPLE_AUDITION` (see the
@@ -121,6 +122,45 @@ remain in [Phase 4](../roadmap.md#phase-4--offline-editing-and-mangling).
 Use a source already at the desired rate for this first preparation stage.
 Listening, panel flow, recovery and concurrent-render timing remain open in
 [HV-043](../hardware-validation.md#hv-043--eii-offline-preparation-and-tagging).
+
+### Resident process workflow (as built, 2026-09-29)
+
+Open a populated **Key Map / Pad Map → Shift → Process**. Select Normalize,
+Reverse, Trim, Print gain, Print fades or EII prep and press Process. The job
+renders a separate PCM16 buffer, then switches only the selected zone. Play keys
+to hear the result; Undo restores the previous binding without an Accept step.
+Shift → Waveform selects the current result in Sample Edit. The existing saved
+render/review workflow remains available for file exports and loop rendering.
+
+One foreground edit job and one Undo point are retained across page navigation.
+A subsequent successful edit replaces Undo; cancellation/failure preserves it.
+A replaced Instrument or changed sample binding invalidates that history.
+Other zones and Tracks keep their original samples, including shared imports.
+Already sounding notes keep their PCM; new notes use the published result.
+Edits and Undo mark the Instrument edited; saving clears its saved sound state.
+
+The Pool now tracks internal leases independently of user pins and Track use.
+Replaced versions are retired, not freed at publication. Foreground collection
+waits for idle keys, voices, arpeggiator and transport, then uses the existing
+callback stop acknowledgement before reclamation. Long uninterrupted performance
+can therefore retain multiple retired versions; no-space errors preserve the
+current sound and Undo. This adds no DSP or new work inside the callback.
+
+Save sample writes the current PCM and sidecar into `/wavex/edits` under a new
+name. Instrument, Bank snapshot and Project saves first materialize pathless
+sample dependencies through the same foreground writer. Project sample metadata
+is captured after those paths exist. A failed save retains the resident sound
+and Undo; already published dependencies may remain on the card for reuse.
+Normalization uses one peak across both channels; reverse preserves whole frames,
+Trim rebases metadata, and printed gain/fades clear their metadata controls.
+Print fades refuses an active playback crossfade. Compression, excitation and
+resident loop rendering remain extensions to this shared lifecycle.
+
+Host tests cover the transaction, private output, shared-source retention,
+cancel/stale completion, save failure, Project dependencies and UI polling.
+Device compilation is distinct from panel/listening/performance acceptance;
+[HV-043f](../hardware-validation.md#hv-043--eii-offline-preparation-and-tagging)
+remains open.
 
 ### Immediate offline edits with Undo (target, 2026-09-29)
 

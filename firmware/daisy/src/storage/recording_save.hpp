@@ -10,6 +10,8 @@ class RecordingSave {
    public:
     bool Begin(
         uint32_t request, const char* name, const int16_t* pcm, uint32_t frames, uint8_t channels);
+    bool BeginSample(uint32_t request, const char* name, const int16_t* pcm,
+                     const Protocol::SampleMetadata& metadata);
     void Pump();
     // Cancellation before the first Pump performs no filesystem work.
     void Cancel() {
@@ -38,6 +40,10 @@ class RecordingSave {
     char temp_[40]{}, meta_temp_[40]{};
     Phase phase_ = Phase::Idle;
     uint8_t error_ = Protocol::REC_OK, last_result_ = 0;
+    bool preserve_metadata_ = false;
+    const char* directory_ = "/wavex/recordings";
     bool open_ = false, wave_owned_ = false, meta_owned_ = false, sidecar_owned_ = false;
 };
+// Shared only by mutually exclusive foreground edit/Instrument save jobs.
+RecordingSave& EditedSampleWriter();
 }  // namespace WaveX::Storage

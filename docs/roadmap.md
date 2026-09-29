@@ -183,13 +183,12 @@ Use the central protocol reservations and CMSIS-DSP where appropriate.
 Implement the requested [immediate offline edits with Undo](features/offline-sample-editing.md#immediate-offline-edits-with-undo-target-2026-09-29)
 (2026-09-29), in this order:
 
-1. Define foreground sample leases, revision-checked target bindings and bounded
-   Undo ownership. Publish complete new resident buffers; retain old PCM through
-   callback retirement. Add the centralized transaction protocol and round trips.
-2. Route existing PCM processes through that lifecycle: successful processing
-   immediately changes the addressed sound, marks it edited and enables keyboard
-   audition. No Accept step. Undo restores the preceding version. Separate
-   Save/Save As and materialize unsaved dependencies for Instrument/Project saves.
+1. Validate the implemented resident edit/Undo lifecycle at HV-043f: source
+   sharing, page navigation, keyboard audition, low RAM, save failures, Project
+   dependency persistence and retirement under load. Keep the initial one-step
+   Undo limit visible; deeper history/Redo remains separate work.
+2. Extend remaining file-only loop rendering to the common resident lifecycle;
+   retain Save As as an export path. Complete physical UI/listening acceptance.
 3. Extend EII prep with 27,700 Hz capture filtering/resampling, then mandatory
    stereo-linked peak normalization and mu-law conversion. Preserve rate identity,
    root tuning and duration; remap sample/zone markers. Cover chunk invariance,
@@ -200,6 +199,12 @@ Implement the requested [immediate offline edits with Undo](features/offline-sam
    separate Emax, DSS-1, Ensoniq (exact model to resolve) and Mirage recipes after
    EII; do not generalize the EII compander to every machine. Bulk oscillator
    processing needs an explicit all-or-nothing assignment scope and RAM budget.
+
+**Task-specific capacity acceptance, user 2026-09-29:** the resident/EII/held
+comparison may use **85% peak** (408,000 cycles at 480 MHz / 48 frames / 48 kHz).
+Measure matched interpolated/held images and independent output continuity.
+This explicit allowance does not erase prior capacity findings or close physical,
+recovery and full-load gates; broader release policy remains in the performance guide.
 
 **Selectable interpolated/held playback — requested 2026-09-29; runtime work pending.**
 The earlier preparation-only step kept the callback unchanged. Keep preparation

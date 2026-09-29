@@ -13,6 +13,12 @@ versioning and release process.
 
 ### Added
 
+- Added immediate resident sample processing from Key/Pad Map with one-step Undo,
+  private PCM buffers and safe retirement. Normalize, reverse, trim and gain/fade
+  printing publish to the selected zone for keyboard audition; saving is separate.
+  Instrument/Project saves materialize unsaved dependencies. EII resampling and
+  measured held playback follow separately; panel/listening acceptance is open.
+
 - Defined the revised offline-edit target: render a new resident sample, make
   it immediately playable with Undo, and save separately. EII prep will resample
   before peak normalization; Interpolated/Held remains an independent planned

@@ -6,6 +6,7 @@
 #include "audio/mix_meter_window.hpp"
 #include "audio/parameter_locks.hpp"
 #include "audio/recording_session.hpp"
+#include "audio/sample_process_session.hpp"
 #include "audio/sample_channels.hpp"
 #include "audio/sample_gain.hpp"
 #include "audio/sample_loop.hpp"
@@ -786,6 +787,7 @@ static_assert(sizeof(SamplePool::Record) * WAVEX_SAMPLE_POOL_CAPACITY <=
 alignas(SamplePool) static uint8_t s_pool_bytes[sizeof(SamplePool)];
 static SamplePool* s_pool = nullptr;
 static BssStatic<RecordingSession> s_recording;
+static BssStatic<SampleProcessSession> s_sample_process;
 static BssStatic<std::optional<Storage::ProjectSession>> s_project_session;
 static BssStatic<std::optional<Storage::BankSession>> s_bank_session;
 static BssStatic<Storage::SampleFileJob> s_sample_file_job;
@@ -1189,7 +1191,8 @@ void PumpTrackBinding() {
 }
 
 bool UnloadSample(uint16_t sample_id) {
-    if (s_recording.Get().Owns(sample_id))
+    if (s_recording.Get().Owns(sample_id) ||
+        (s_pool && s_pool->Find(sample_id) && s_pool->Find(sample_id)->leases))
         return false;
     if (SfzLoader::Busy()) {
         WAVEX_HOT_PATH_LOG("SAMPLE_UNLOAD: Instrument loader busy");
@@ -2200,6 +2203,8 @@ void Init(DaisySeed& hw, float sample_rate, bool sdram_available) {
     }
 
     s_recording.Get().Init(s_pool, &s_sample_mem_mgr, PushSampleMeta, Comm::LinkSend);
+    s_sample_process.Get().Init(s_pool, &s_sample_mem_mgr,
+        {SfzLoader::ReadSampleEditBinding, SfzLoader::ReplaceSampleEditBinding});
     s_voice_manager.Init(static_cast<uint32_t>(sample_rate));
 
     // The global LFO advances once per 1 kHz audio/control block.
@@ -3065,8 +3070,9 @@ void OnRecordOp(const RecordOpMessage& request) {
 void PumpRecording() {
     s_recording.Get().Pump(System::GetNow());
 }
+bool SampleProcessBusy() { return s_sample_process.Get().Busy() && !s_sample_process.Get().Saving(); }
 bool SampleFileBusy() {
-    return s_sample_file_job.Get().Busy() || s_usb_storage.Get().Busy();
+    return s_sample_file_job.Get().Busy() || s_usb_storage.Get().Busy() || s_sample_process.Get().Busy();
 }
 bool UsbStorageBusy() {
     return s_usb_storage.Get().Busy();
@@ -3085,6 +3091,45 @@ static bool UsbPlaybackIdle() {
                           !s_seq_command_queue.Empty() || s_arps.Get().HasNotes();
     __set_PRIMASK(primask);
     return !sounding && !IsWavPlaying();
+}
+void OnSampleProcessOp(const SampleProcessOpMessage& request) {
+    auto& session = s_sample_process.Get();
+    session.Request(request, StorageJobBusy() || Storage::CardService::Busy());
+    if (session.Busy()) { CloseWav(); CancelEnvelopeJob(); }
+}
+void PumpSampleProcess() {
+    auto& session = s_sample_process.Get();
+    session.Pump();
+    if (session.Changed()) {
+        PublishSequencerVoiceMap(static_cast<uint16_t>(1u << session.ChangedTrack()));
+        PushAllSampleMeta(session.ChangedSample());
+        PushTrackBinding(session.ChangedTrack());
+    }
+    if (session.ReplyPending() &&
+        Comm::LinkSend(MSG_SAMPLE_PROCESS_STATUS, &session.Status(), sizeof(session.Status())) >= 0)
+        session.ReplySent();
+    // Retire discarded edit versions only at an existing complete stop fence.
+    // No forced note cut: wait until keys/arp/transport/voices are all idle.
+    static uint32_t next_collect = 0;
+    const auto now = System::GetNow();
+    if (!s_pool || StorageJobBusy() || static_cast<int32_t>(now-next_collect)<0) return;
+    next_collect = now+250;
+    bool retired=false;
+    s_pool->ForEach([&](SamplePool::Record& r) { retired = retired || r.retired; });
+    if (!retired || !UsbPlaybackIdle()) return;
+    ClearSequencerVoiceMap();
+    if (StopTracksAndWait(0xffff)) {
+        s_pool->ForEach([&](SamplePool::Record& r) {
+            if (!r.retired) return;
+            r.retired=false;
+            if (s_pool->Releasable(r.sample_id)) {
+                SampleMetadata removed = r.payload.meta; removed.flags=0;
+                Comm::LinkSend(MSG_SAMPLE_META, &removed, sizeof(removed));
+                remove_loaded_sample(r.sample_id);
+            }
+        });
+    }
+    PublishSequencerVoiceMap();
 }
 static void ReleaseUsbStorage() {
     if (s_usb_storage_lease && (!UsbStorageBusy() || s_usb_storage.Get().CanPlayResident())) {
@@ -4703,7 +4748,8 @@ void SetEditParams(uint16_t sample_id,
         return;
     }
 
-    if (s_recording.Get().Owns(sample_id)) {
+    if (s_recording.Get().Owns(sample_id) ||
+        (s_pool && s_pool->Find(sample_id) && s_pool->Find(sample_id)->leases)) {
         PushSampleMeta(*info);
         return;
     }

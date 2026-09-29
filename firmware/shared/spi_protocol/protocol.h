@@ -224,6 +224,8 @@ enum MessageType : uint8_t {
     MSG_BANK_MAP_STATUS = 0x98,
     MSG_USB_STORAGE_OP = 0x9C,
     MSG_USB_STORAGE_STATUS = 0x9D,
+    MSG_SAMPLE_PROCESS_OP = 0x9E,
+    MSG_SAMPLE_PROCESS_STATUS = 0x9F,
     MSG_ERROR = 0xFF
 };
 
@@ -1270,6 +1272,42 @@ inline bool IsValidRecordStatus(const RecordStatusMessage& m) {
            m.completed_op <= REC_AUDITION && m.frames <= m.max_frames && m.progress <= 100 &&
            m.monitor <= 1 && m.threshold <= 32768 && m.preroll_ms <= 500 &&
            std::memchr(m.path, 0, sizeof(m.path));
+}
+
+// Resident PCM edits. One foreground operation and one Undo point; GET never mutates.
+enum SampleProcessOp : uint8_t {
+    SAMPLE_PROCESS_GET, SAMPLE_PROCESS_NORMALIZE, SAMPLE_PROCESS_REVERSE,
+    SAMPLE_PROCESS_TRIM, SAMPLE_PROCESS_GAIN, SAMPLE_PROCESS_FADES,
+    SAMPLE_PROCESS_EII, SAMPLE_PROCESS_UNDO, SAMPLE_PROCESS_CANCEL, SAMPLE_PROCESS_SAVE
+};
+enum SampleProcessError : uint8_t {
+    SAMPLE_PROCESS_OK, SAMPLE_PROCESS_BUSY, SAMPLE_PROCESS_STALE,
+    SAMPLE_PROCESS_NO_MEMORY, SAMPLE_PROCESS_INVALID, SAMPLE_PROCESS_CANCELLED,
+    SAMPLE_PROCESS_IO, SAMPLE_PROCESS_EXISTS
+};
+struct __attribute__((packed)) SampleProcessOpMessage {
+    uint32_t request_id = 0, revision = 0;
+    uint16_t sample_id = 0;
+    uint8_t track = 0, oscillator = 0, zone = 0, op = SAMPLE_PROCESS_GET;
+    char name[FILE_NAME_MAX]{};
+};
+struct __attribute__((packed)) SampleProcessStatusMessage {
+    uint32_t request_id = 0, active_request_id = 0, completed_request_id = 0, revision = 0;
+    uint16_t sample_id = 0;
+    uint8_t track = 0, oscillator = 0, zone = 0;
+    uint8_t busy = 0, progress = 0, undo = 0, unsaved = 0;
+    uint8_t completed_op = SAMPLE_PROCESS_GET, error = SAMPLE_PROCESS_OK;
+};
+inline bool IsValidSampleProcessOp(const SampleProcessOpMessage& m) {
+    return m.request_id && m.track < 16 && m.oscillator < 2 && m.zone < 32 &&
+           m.op <= SAMPLE_PROCESS_SAVE &&
+           (m.op == SAMPLE_PROCESS_GET || m.op == SAMPLE_PROCESS_CANCEL ||
+            (m.revision && m.sample_id)) && std::memchr(m.name, 0, sizeof(m.name));
+}
+inline bool IsValidSampleProcessStatus(const SampleProcessStatusMessage& m) {
+    return m.request_id && m.track < 16 && m.oscillator < 2 && m.zone < 32 &&
+           m.busy <= 1 && m.progress <= 100 && m.undo <= 1 && m.unsaved <= 1 &&
+           m.completed_op <= SAMPLE_PROCESS_SAVE && m.error <= SAMPLE_PROCESS_EXISTS;
 }
 
 enum SampleFileOp : uint8_t {

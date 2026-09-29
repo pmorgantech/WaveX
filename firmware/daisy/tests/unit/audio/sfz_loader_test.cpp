@@ -3222,3 +3222,34 @@ TEST_F(SfzLoaderTest, ProjectBankSelectCommitsBankAndTrackTogetherAndRetainsOnFa
     EXPECT_EQ(bank.MapStatus().error, BANK_BUSY);
     EXPECT_STREQ(bank.MapStatus().name, "Mapped");
 }
+
+TEST_F(SfzLoaderTest, ProjectSaveMaterializesUnsavedResidentDependencyBeforeSampleEdits) {
+    project_stop_allowed = true;
+    ASSERT_TRUE(Load(0));
+    const auto id = SampleId("/kits/a.wav");
+    auto* source = pool_.Find(id);
+    ASSERT_NE(source, nullptr);
+    source->payload.path[0] = 0;
+    source->payload.meta.flags |= SAMPLE_META_EII_PREPARED;
+    WaveX::Sequencer::PatternExchange exchange;
+    WaveX::Sequencer::SequencerTransport transport;
+    transport.Init(48000, 48);
+    MixerControlHandoff mixer;
+    mixer.Init();
+    WaveX::Storage::BankSession bank(memory_, pool_, io_.data(), io_.size(), {nullptr, nullptr});
+    WaveX::Storage::ProjectSession session(memory_, pool_, bank, exchange, mixer,
+        io_.data(), io_.size(), {StopProjectTestVoices, PublishProjectTest});
+    ASSERT_TRUE(session.Request(ProjectRequest(11001, PROJECT_SAVE_COPY, "Resident edit")));
+    RunProject(session, exchange, transport);
+    ASSERT_EQ(session.Status().error, PROJECT_OK);
+    ASSERT_NE(source->payload.path[0], 0);
+    ASSERT_NE(MockFatFS::Instance().GetFile(source->payload.path), nullptr);
+    bool captured=false;
+    for(uint16_t i=0;i<session.Current()->sample_count;++i) {
+        const auto& sample=session.Current()->samples[i];
+        if(!std::strcmp(sample.path,source->payload.path)) {
+            captured=true;EXPECT_EQ(sample.preparation_flags,SAMPLE_META_EII_PREPARED);
+        }
+    }
+    EXPECT_TRUE(captured);
+}

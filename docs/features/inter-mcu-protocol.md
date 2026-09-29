@@ -930,3 +930,19 @@ excluding streamed audition and other storage work. Finalization/Cancel cleanup
 waits for idle audio. Controller reset/quarantine reports restart-required.
 Preparation still uses synchronous I/O and can delay status/Cancel; a UI timeout
 means unconfirmed. Leaving/reopening observes without resubmitting work.
+
+### Resident sample processing (2026-09-29)
+
+`MSG_SAMPLE_PROCESS_OP` / `MSG_SAMPLE_PROCESS_STATUS` use the packed definitions
+and validators in `protocol.h`. The command names a Track/oscillator/zone plus
+expected revision and Pool sample identity. Operations are GET, Normalize,
+Reverse, Trim, Print gain, Print fades, EII prep, Undo, Cancel and Save. Names are
+used only by Save. Status retains active/completed request IDs, current binding
+revision/sample ID, progress, error, Undo availability and unsaved state.
+
+GET never mutates; a duplicate active/completed mutation never reruns DSP.
+Cancel must name the active request and target. Stale bindings reject publication;
+reconnects query status rather than replaying edits. Messages are additive;
+existing payload layouts/version are unchanged. Deploy matching firmware.
+See the [resident lifecycle](offline-sample-editing.md#resident-process-workflow-as-built-2026-09-29)
+for ownership and retirement. The round-trip tests precede engine/UI integration.

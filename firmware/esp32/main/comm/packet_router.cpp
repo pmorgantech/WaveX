@@ -213,6 +213,13 @@ void PacketRouter::route_by_message_type(uint8_t msg_type,
                 WaveX::Protocol::IsValidSampleFileStatus(message))
                 inter_mcu_store_sample_file_status(message);
         } break;
+        case WaveX::Protocol::MSG_SAMPLE_PROCESS_STATUS: {
+            WaveX::Protocol::SampleProcessStatusMessage message;
+            if (payload_len == sizeof(message) &&
+                CopyMessage(payload, payload_len, message, "SAMPLE_PROCESS_STATUS") &&
+                WaveX::Protocol::IsValidSampleProcessStatus(message))
+                inter_mcu_store_sample_process_status(message);
+        } break;
         case WaveX::Protocol::MSG_PROJECT_STATUS: {
             WaveX::Protocol::ProjectStatusMessage message;
             if (payload_len == sizeof(message) &&

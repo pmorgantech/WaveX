@@ -1,0 +1,137 @@
+#include <gtest/gtest.h>
+
+#include "inter_mcu.h"
+#include "ui/ui_navigator.h"
+#include "ui/ui_sample_process_page.h"
+#include "ui/ui_sample_render_page.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <vector>
+using namespace WaveX::Protocol;
+namespace wavex_ui {
+void statusStripCreate(lv_obj_t*) {}
+}  // namespace wavex_ui
+namespace {
+uint16_t pixels[1280 * 800];
+uint32_t ticks = 0, read_id = 0;
+bool alive = true, respond = true;
+SampleProcessStatusMessage status;
+std::vector<SampleProcessOpMessage> mutations;
+uint32_t Tick() {
+    return ticks;
+}
+void Flush(lv_display_t* display, const lv_area_t*, uint8_t*) {
+    lv_display_flush_ready(display);
+}
+class EmptyPage : public wavex_ui::UIPage {
+   public:
+    const char* name() const override { return "Root"; }
+    void onEnter(lv_obj_t* parent) override { root_ = lv_obj_create(parent); }
+    void onExit() override {
+        lv_obj_delete(root_);
+        root_ = nullptr;
+    }
+};
+class SampleProcessPageTest : public ::testing::Test {
+   protected:
+    void SetUp() override {
+        static bool initialized = false;
+        if (!initialized) {
+            lv_init();
+            lv_tick_set_cb(Tick);
+            auto* display = lv_display_create(1280, 800);
+            lv_display_set_buffers(
+                display, pixels, nullptr, sizeof(pixels), LV_DISPLAY_RENDER_MODE_DIRECT);
+            lv_display_set_flush_cb(display, Flush);
+            wavex_ui::UINavigator::instance().push(std::make_shared<EmptyPage>());
+            initialized = true;
+        }
+        alive = respond = true;
+        status = {}; status.sample_id=1234; status.revision=5;
+        mutations.clear();
+        page = wavex_ui::createSampleProcessPage(0, 0, 0);
+        wavex_ui::UINavigator::instance().push(page);
+        Advance(5);
+    }
+    void TearDown() override { wavex_ui::UINavigator::instance().pop(); }
+    void Advance(unsigned count) {
+        for (unsigned i = 0; i < count; ++i) {
+            ticks += 100;
+            lv_timer_handler();
+        }
+    }
+    void Name() {
+        char reply[64];
+        ASSERT_TRUE(page->consoleCommand("NAME Night", reply, sizeof(reply)));
+    }
+    void Press(unsigned key) {
+        const auto keys = page->getSoftkeys();
+        ASSERT_TRUE(keys[key].enabled);
+        ASSERT_TRUE(keys[key].onPress);
+        keys[key].onPress();
+        Advance(1);
+    }
+    void Preview(const char* variable) {
+        if (const char* path = std::getenv(variable)) {
+            lv_refr_now(nullptr);
+            FILE* image = std::fopen(path, "wb");
+            ASSERT_NE(image, nullptr);
+            std::fprintf(image, "P6\n1280 800\n255\n");
+            for (uint16_t pixel: pixels) {
+                const unsigned char rgb[] = {
+                    static_cast<unsigned char>(((pixel >> 11) & 31) * 255 / 31),
+                    static_cast<unsigned char>(((pixel >> 5) & 63) * 255 / 63),
+                    static_cast<unsigned char>((pixel & 31) * 255 / 31)};
+                std::fwrite(rgb, 1, sizeof(rgb), image);
+            }
+            EXPECT_EQ(std::fclose(image), 0);
+        }
+    }
+    std::shared_ptr<wavex_ui::UIPage> page;
+};
+}  // namespace
+bool inter_mcu_backend_link_alive() {
+    return alive;
+}
+esp_err_t inter_mcu_send_sample_process_op(const SampleProcessOpMessage& request) {
+    read_id = request.request_id;
+    if (request.op != SAMPLE_PROCESS_GET) {
+        mutations.push_back(request);
+        status.busy = 1;
+        status.active_request_id = request.request_id;
+    }
+    return ESP_OK;
+}
+bool inter_mcu_get_sample_process_status(SampleProcessStatusMessage* out) {
+    if (!respond)
+        return false;
+    *out = status;
+    out->request_id = read_id;
+    return true;
+}
+
+namespace wavex_ui {
+std::shared_ptr<UIPage> createSampleEditPage() {return nullptr;}
+}
+TEST_F(SampleProcessPageTest, ImmediateProcessUsesBindingIdentityAndRetainsUndoAfterNavigation) {
+    Preview("WAVEX_SAMPLE_PROCESS_PREVIEW");
+    Press(3);
+    ASSERT_EQ(mutations.size(),1u);
+    EXPECT_EQ(mutations[0].sample_id,1234);EXPECT_EQ(mutations[0].revision,5u);
+    EXPECT_EQ(mutations[0].op,SAMPLE_PROCESS_NORMALIZE);
+    const auto id=mutations[0].request_id;
+    Advance(30);EXPECT_EQ(mutations.size(),1u);
+    status.busy=0;status.active_request_id=0;status.completed_request_id=id;
+    status.sample_id=2345;status.revision=6;status.undo=1;status.unsaved=1;
+    Advance(5);EXPECT_TRUE(page->getSoftkeys()[4].enabled);EXPECT_TRUE(page->getSoftkeys()[5].enabled);
+    wavex_ui::UINavigator::instance().pop();wavex_ui::UINavigator::instance().push(page);Advance(5);
+    Press(4);ASSERT_EQ(mutations.size(),2u);EXPECT_EQ(mutations[1].op,SAMPLE_PROCESS_UNDO);
+    EXPECT_EQ(mutations[1].sample_id,2345);EXPECT_EQ(mutations[1].revision,6u);
+}
+TEST_F(SampleProcessPageTest, StaleStatusAndReconnectDoNotReplayProcessing) {
+    Press(3);alive=false;Advance(3);alive=true;Advance(5);
+    EXPECT_EQ(mutations.size(),1u);EXPECT_FALSE(page->getSoftkeys()[1].enabled);
+    respond=false;Advance(20);EXPECT_FALSE(page->getSoftkeys()[3].enabled);
+}

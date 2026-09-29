@@ -4872,7 +4872,7 @@ ownership, no new audio interruption or unbounded foreground stall. This does
 not close Phase 2 capacity or approve held-sample playback. Capture-rate
 conversion/filtering and live held-DAC integration remain software backlog.
 
-- [ ] **043f — Immediate resident edits and Undo (target; blocked on implementation):**
+- [ ] **043f — Immediate resident edits and Undo (open; EII rate/held stages pending):**
   follow the [common edit lifecycle](features/offline-sample-editing.md#immediate-offline-edits-with-undo-target-2026-09-29).
   Convert a 48 kHz sample to EII from a selected Instrument zone. Verify the new
   buffer reports 27,700 Hz, preserves root pitch/duration and has remapped valid

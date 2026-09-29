@@ -101,6 +101,7 @@ void inter_mcu_store_project_status(const WaveX::Protocol::ProjectStatusMessage&
     ++cap.project_status_calls;
     cap.project_status = status;
 }
+void inter_mcu_store_sample_process_status(const WaveX::Protocol::SampleProcessStatusMessage&) {}
 void inter_mcu_store_sample_file_status(const WaveX::Protocol::SampleFileStatusMessage& status) {
     auto& cap = GetInterMcuCapture();
     ++cap.sample_file_status_calls;

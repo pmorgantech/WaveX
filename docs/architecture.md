@@ -546,8 +546,8 @@ bounded Undo retaining the previous version. Acceptance is implicit; Save
 persists the edited result separately. This applies to all PCM processes,
 including EII preparation, normalize, compression and excitation. The
 [edit transaction model](features/offline-sample-editing.md#immediate-offline-edits-with-undo-target-2026-09-29)
-owns buffer leases, stale-target checks, publication and persistence. The current
-file-first renderer has not yet implemented that lifecycle.
+owns buffer leases, stale-target checks, publication and persistence. The basic resident process lifecycle is now implemented alongside the file-export
+renderer; remaining processors and playback reconstruction retain separate gates.
 
 ---
 

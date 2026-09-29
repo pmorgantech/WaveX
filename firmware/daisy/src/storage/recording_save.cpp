@@ -11,6 +11,8 @@
 
 namespace WaveX::Storage {
 using namespace Protocol;
+static RecordingSave s_edited_sample_writer;
+RecordingSave& EditedSampleWriter() { return s_edited_sample_writer; }
 bool RecordingSave::Begin(
     uint32_t request, const char* name, const int16_t* pcm, uint32_t frames, uint8_t channels) {
     if (Busy())
@@ -45,6 +47,8 @@ bool RecordingSave::Begin(
                   sizeof(meta_temp_),
                   "/wavex/recordings/%08lx.met",
                   static_cast<unsigned long>(request));
+    preserve_metadata_ = false;
+    directory_ = "/wavex/recordings";
     document_ = {};
     auto& m = document_.sample;
     m.sample_rate = 48000;
@@ -62,6 +66,20 @@ bool RecordingSave::Begin(
     document_.data_offset = 44;
     error_ = REC_OK;
     phase_ = Phase::Open;
+    return true;
+}
+bool RecordingSave::BeginSample(uint32_t request, const char* name, const int16_t* pcm,
+                                const SampleMetadata& metadata) {
+    if (metadata.bits_per_sample != 16 || !metadata.sample_rate) return false;
+    if (!Begin(request, name, pcm, metadata.total_frames, metadata.channels)) return false;
+    preserve_metadata_ = true;
+    directory_ = "/wavex/edits";
+    document_.sample = metadata;
+    document_.sample.Resolve();
+    std::snprintf(path_, sizeof(path_), "%s/%s.wav", directory_, name);
+    std::snprintf(sidecar_, sizeof(sidecar_), "%s.wxs", path_);
+    std::snprintf(temp_, sizeof(temp_), "%s/%08lx.tmp", directory_, static_cast<unsigned long>(request));
+    std::snprintf(meta_temp_, sizeof(meta_temp_), "%s/%08lx.met", directory_, static_cast<unsigned long>(request));
     return true;
 }
 bool RecordingSave::Write(const void* data, size_t size) {
@@ -107,7 +125,7 @@ void RecordingSave::Pump() {
         case Phase::Idle:
             return;
         case Phase::Open: {
-            auto mkdir = f_mkdir("/wavex/recordings");
+            auto mkdir = f_mkdir(directory_);
             last_result_ = mkdir;
             if (mkdir != FR_OK && mkdir != FR_EXIST) {
                 Finish(REC_IO);
@@ -146,9 +164,9 @@ void RecordingSave::Pump() {
             header.SubChunk1Size = 16;
             header.AudioFormat = daisy::WAVE_FORMAT_PCM;
             header.NbrChannels = document_.sample.channels;
-            header.SampleRate = 48000;
+            header.SampleRate = document_.sample.sample_rate;
             header.BlockAlign = static_cast<uint16_t>(header.NbrChannels * 2);
-            header.ByteRate = 48000u * header.BlockAlign;
+            header.ByteRate = header.SampleRate * header.BlockAlign;
             header.BitPerSample = 16;
             header.SubChunk2ID = daisy::kWavFileSubChunk2Id;
             header.SubCHunk2Size = bytes_;
@@ -185,7 +203,7 @@ void RecordingSave::Pump() {
                     Finish(REC_IO);
                     return;
                 }
-                if (first_ != UINT32_MAX) {
+                if (!preserve_metadata_ && first_ != UINT32_MAX) {
                     auto& m = document_.sample;
                     m.start_frame = first_ > 480 ? first_ - 480 : 0;
                     m.end_frame = std::min(m.total_frames, last_ + 481);

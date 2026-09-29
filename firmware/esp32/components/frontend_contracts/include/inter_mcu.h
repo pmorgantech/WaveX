@@ -479,3 +479,7 @@ esp_err_t inter_mcu_send_browse_page_req(const WaveX::Protocol::BrowsePageReques
 esp_err_t inter_mcu_send_usb_storage(const WaveX::Protocol::UsbStorageOpMessage& request);
 void inter_mcu_store_usb_storage(const WaveX::Protocol::UsbStorageStatusMessage& status);
 bool inter_mcu_get_usb_storage(WaveX::Protocol::UsbStorageStatusMessage* status);
+
+esp_err_t inter_mcu_send_sample_process_op(const WaveX::Protocol::SampleProcessOpMessage&);
+void inter_mcu_store_sample_process_status(const WaveX::Protocol::SampleProcessStatusMessage&);
+bool inter_mcu_get_sample_process_status(WaveX::Protocol::SampleProcessStatusMessage*);

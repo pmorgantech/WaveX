@@ -229,6 +229,9 @@ void OnUsbStorageOp(const WaveX::Protocol::UsbStorageOpMessage& request);
 void PumpUsbStorage();
 void OnSampleFileOp(const WaveX::Protocol::SampleFileOpMessage& request);
 void PumpSampleFile();
+void OnSampleProcessOp(const WaveX::Protocol::SampleProcessOpMessage&);
+void PumpSampleProcess();
+bool SampleProcessBusy();
 bool ProjectBusy();
 bool BankBusy();
 #if WAVEX_DEBUG_HARNESS_ENABLED

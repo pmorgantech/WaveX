@@ -68,6 +68,8 @@ class SampleRegistry {
         uint16_t sample_id = 0;   ///< as on the wire; 0 = slot free
         uint16_t used_by = 0;     ///< Track mask
         uint16_t generation = 0;  ///< last generation this slot handed out; survives Remove()
+        uint16_t leases = 0;  ///< foreground render/Undo holds, independent of user pins
+        bool retired = false;  ///< PCM may still be referenced by a sounding voice
         bool pinned = false;
         uint32_t path_hash = 0;
         Payload payload{};
@@ -171,7 +173,7 @@ class SampleRegistry {
     /// after - the registry does not touch it). False if the id is stale.
     bool Remove(uint16_t sample_id) {
         Record* r = Find(sample_id);
-        if (!r) {
+        if (!r || r->leases) {
             return false;
         }
         const uint16_t slot = SlotOf(sample_id);
@@ -195,6 +197,17 @@ class SampleRegistry {
         return true;
     }
 
+    bool Acquire(uint16_t id) {
+        auto* r = Find(id);
+        if (!r || r->leases == UINT16_MAX) return false;
+        ++r->leases;
+        return true;
+    }
+    void ReleaseLease(uint16_t id) {
+        auto* r = Find(id);
+        if (r && r->leases && --r->leases == 0) r->retired = true;
+    }
+
     bool SetPinned(uint16_t sample_id, bool pinned) {
         Record* r = Find(sample_id);
         if (!r) {
@@ -207,7 +220,7 @@ class SampleRegistry {
     /// Neither the user nor any Track holds it: the caller may free it.
     bool Releasable(uint16_t sample_id) const {
         const Record* r = Find(sample_id);
-        return r && !r->pinned && r->used_by == 0;
+        return r && !r->pinned && !r->leases && !r->retired && r->used_by == 0;
     }
 
     /// Clears Track `track` from every entry and reports, through
@@ -224,7 +237,7 @@ class SampleRegistry {
                 continue;
             }
             records_[i].used_by &= static_cast<uint16_t>(~bit);
-            if (records_[i].used_by == 0 && !records_[i].pinned) {
+            if (Releasable(ids_[i])) {
                 on_releasable(ids_[i]);
             }
         }

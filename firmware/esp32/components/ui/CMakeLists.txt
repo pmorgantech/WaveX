@@ -65,6 +65,7 @@ set(COMPONENT_SRCS
         "pages/ui_usb_storage_page.cpp"
     "pages/ui_sample_edit_page.cpp"
     "pages/ui_sample_file_page.cpp"
+    "pages/ui_sample_process_page.cpp"
     "pages/ui_sample_render_page.cpp"
     "styles/ui_theme.cpp"
     "styles/ui_styles.cpp"

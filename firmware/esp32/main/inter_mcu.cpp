@@ -1797,6 +1797,9 @@ namespace {
 portMUX_TYPE s_sample_seam_lock = portMUX_INITIALIZER_UNLOCKED;
 WaveX::Protocol::SampleSeamStatus s_sample_seam_status;
 bool s_sample_seam_valid = false;
+portMUX_TYPE s_sample_process_lock = portMUX_INITIALIZER_UNLOCKED;
+WaveX::Protocol::SampleProcessStatusMessage s_sample_process_status;
+bool s_sample_process_valid = false;
 portMUX_TYPE s_sample_file_lock = portMUX_INITIALIZER_UNLOCKED;
 WaveX::Protocol::SampleFileStatusMessage s_sample_file_status;
 bool s_sample_file_valid = false;
@@ -1860,6 +1863,31 @@ bool inter_mcu_get_sample_file_status(WaveX::Protocol::SampleFileStatusMessage* 
     if (valid)
         *out = s_sample_file_status;
     taskEXIT_CRITICAL(&s_sample_file_lock);
+    return valid;
+}
+esp_err_t inter_mcu_send_sample_process_op(const WaveX::Protocol::SampleProcessOpMessage& request) {
+    if (!WaveX::Protocol::IsValidSampleProcessOp(request))
+        return ESP_ERR_INVALID_ARG;
+    return send_link_message(WaveX::Protocol::MSG_SAMPLE_PROCESS_OP, &request, sizeof(request)) >= 0
+               ? ESP_OK
+               : ESP_FAIL;
+}
+void inter_mcu_store_sample_process_status(const WaveX::Protocol::SampleProcessStatusMessage& status) {
+    if (!WaveX::Protocol::IsValidSampleProcessStatus(status))
+        return;
+    taskENTER_CRITICAL(&s_sample_process_lock);
+    s_sample_process_status = status;
+    s_sample_process_valid = true;
+    taskEXIT_CRITICAL(&s_sample_process_lock);
+}
+bool inter_mcu_get_sample_process_status(WaveX::Protocol::SampleProcessStatusMessage* out) {
+    if (!out)
+        return false;
+    taskENTER_CRITICAL(&s_sample_process_lock);
+    const bool valid = s_sample_process_valid;
+    if (valid)
+        *out = s_sample_process_status;
+    taskEXIT_CRITICAL(&s_sample_process_lock);
     return valid;
 }
 void inter_mcu_store_project_status(const WaveX::Protocol::ProjectStatusMessage& status) {
