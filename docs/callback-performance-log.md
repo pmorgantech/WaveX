@@ -7900,3 +7900,38 @@ images/ELFs and dated captures; the source sidecars identify the isolated base.
 | Profile | `983656c96ecd9dcfa5bc0be151f13e47db47fefdaf4d6fe06a31745a806f5f9d` | `bcda83b13d045a17907467ec3bb006f9813192b94b5255aa90b57ffe1c7a42ae` |
 | Normal | `8a8b5cb2225b871492214520cf4de1877af49f12beac5ccd04083a3cd7778412` | `bf5b87836dcf674433252389a0366de72af4ddf7322f33dc060098ea1e8a23df` |
 | Detail | `e2e49d78c8409027ea38798bb72a1247e64b79576fd2bc8a6a4ee73814c204c5` | `56b323314094b03b5a25780257f395067ca46b38a529d864366ea74ac386f3d3` |
+
+
+## 2026-09-29 — Integrated runtime-helper placement (partial gain)
+
+Remove the diagnostic padding while retaining the same audited three libgcc
+objects in the provisional CPU D2 callback section. The shared constructor-used
+conversion object remains in QSPI, and the narrow CANTUNWIND discard remains
+explicit. All three builds/placement checks and the expanded startup audit
+pass. This is a separate integrated image, not the byte/address-matched pair.
+
+| UTC suffix | Mean cycles | Peak cycles | >=70 | >=80 | >=90 | >100 |
+|---|---:|---:|---:|---:|---:|---:|
+| 080019 | 275,009.37 | 359,786 | 340 | 0 | 0 | 0 |
+| 080302 | 275,012.83 | 411,282 | 356 | 2 | 0 | 0 |
+
+The first **74.96%** peak does not repeat: the second reaches **85.68%**. Mean
+is about **0.61%** below the earlier production D2 pair, but code layout is not
+held fixed in that integration comparison. This is a partial gain, **not target
+qualification or production adoption**. The next independent candidate is
+specialized Mono/stereo rendering; longer focused attribution remains useful
+if the rare tail persists.
+
+Each screen passes 135 bursts, one Pattern cycle, 960,000 capture frames,
+eighteen complete windows / 90,000 inner calls, zero missing windows and zero
+sampled SD underruns/drops. No SSL acquisition was made. The earlier debugger
+fault, independent output and longer/full-load gates remain open. Source is
+restored to the provisional D2 base. Evidence:
+`logs/iterate-production-runtime-*`, integrated build/startup audit, archived
+linker patch and dated captures.
+
+Profile SHA256:
+`0151b9428f7affd18525d7058acac69a42f884ec1070038bc5c3aa68332cf479`.
+Normal/detail:
+`0b8346711cf37fb0970cd63261345650b2b593d4c0fbc73e0d043c88020781ee` /
+`7bc08a6942c479865a65d1d07739db526b333df118036a2427a080f8da3834ba`.

@@ -2777,6 +2777,13 @@ about -0.03%, and candidate peaks remain 82.81% / 94.18%. The layout is not
 retained. Independent output, longer/full load, listening and full HV-019
 acceptance remain open.
 
+**2026-09-29 integrated runtime helpers — partial gain, gate open:**
+The [unpadded retest](callback-performance-log.md#2026-09-29--integrated-runtime-helper-placement-partial-gain)
+passes two screens at 74.96% / 85.68% peaks, with about 0.61% lower mean than
+the earlier D2 pair. This does not qualify the 80% target. No SSL acquisition
+was made; the debugger fault, independent output, longer/full load and human
+listening remain open. Placement is still provisional.
+
 **Output continuity during sporadic overruns — open (2026-09-28):**
 The [profiling guide](performance_monitoring.md#callback-overruns-versus-stream-starvation)
 distinguishes stream-ring starvation from output deadlines. Existing zero

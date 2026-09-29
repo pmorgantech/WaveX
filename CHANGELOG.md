@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Recorded the unpadded runtime-helper retest: about 0.61% lower mean than
+  the earlier D2 candidate, but peaks are 74.96% / 85.68%. The target, output
+  checks and debugger-fault investigation remain open; placement is provisional.
+
 - Recorded matched two-body live-batch ITCM placement: mean changes only
   about -0.03% and peaks remain 82.81% / 94.18%. The diagnostic layout is not
   retained; integrated SRAM-helper qualification remains the next timing step.
