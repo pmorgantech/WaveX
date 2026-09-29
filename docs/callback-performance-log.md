@@ -7272,3 +7272,45 @@ Evidence: `logs/iterate-d2-{qspi,ram}-*`, `iterate-d2-address-audit.json`,
 `iterate-d2-ram-retry-bench.log`, exact expected/two halted readback files,
 saved patches/build logs and the captures above. No output-continuity or
 full capacity gate is closed.
+
+### Wider owned-code SRAM placement (partial gain, not adopted)
+
+A separate matched pair extends the same boot/cache contract to 16 unique
+function bodies: both live admission batches, NoteRecorder input, Pattern
+exchange/publication, recording commands/monitor/capture, mixer control/recall,
+arp recording and the arp next-note/sort helpers. These total 13,706 bytes in
+normal/profile and 14,298 in detail. Every first use follows the startup copy;
+default constructors do not call these methods. Startup libc stays in QSPI.
+Both images reserve 16 KiB in D2 and QSPI. All three configurations build, and
+ELF audits find no other sized named symbol address/size changes. Two halted
+readbacks of the complete D2 reservation match the expected bytes before each
+placement's timing. CPU D2 including background/reservation is 160,032 bytes;
+profile ITCM/AXI/DTCM stay at 59,800 / 516,328 / 62,200 bytes.
+
+| UTC suffix | Placement | Mean cycles | Peak cycles | >=70 | >=80 | >=90 | >100 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 045722 | QSPI | 279,347.40 | 494,241 | 754 | 3 | 1 | 1 |
+| 050005 | QSPI | 279,229.59 | 473,981 | 767 | 4 | 1 | 0 |
+| 050325 | D2 | 276,545.65 | 432,553 | 415 | 1 | 1 | 0 |
+| 050607 | D2 | 276,484.77 | 433,648 | 416 | 2 | 1 | 0 |
+
+All four unchanged combined-workload screens pass: 135 bursts, one file cycle,
+960,000 capture frames, 18 complete inner windows / 90,000 calls, zero missing
+windows and sampled SD underruns/drops zero. Pooled mean improves about 0.99%;
+>=70% calls fall from 1,521 to 831. The SRAM peaks repeat at **90.1152% / 90.3433%**,
+with three >=80% calls and no observed overrun, versus seven and one isolated
+overrun in the padded QSPI control. This is evidence that the broader placement
+helps this workload, but it still fails the 80% target. It does not establish
+that a production image with different padding/layout will retain the gain.
+The source changes are restored, with the candidate saved for justified further
+comparison. An incremental experiment will keep these bodies in D2 in both
+controls while moving the remaining event-sort/voice-setup helpers separately.
+
+Profile QSPI SHA256:
+`36045cd4f8f678b99d6cc1ad8a69e8a8432b9faf42ded2a3c00f67cf1996bf1f`.
+Profile D2 SHA256:
+`5bc10160ba51cabb814e65c60f008bc81a35ae8cfdd35826d92cdf3f040126cf`.
+Evidence: `logs/iterate-d2wide-*`, including all three configuration builds,
+source patches, address audit, section tables, expected/two actual D2 copies
+and the four dated captures. Independent output continuity, integrated-image
+qualification, long mixed-channel soak and physical listening remain open.

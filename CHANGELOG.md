@@ -1137,6 +1137,10 @@ versioning and release process.
 
 ### Changed
 
+- Recorded a broader address-matched SRAM callback-code trial: about 0.99%
+  lower mean cost and fewer high-load blocks, but 90.12% / 90.34% peaks still
+  miss the target. The diagnostic placement is not adopted.
+
 - Recorded admission-helper inlining and address-matched live-batch D2 code
   placement. Neither establishes the requested peak margin; experimental code
   is restored and full output/capacity gates remain open.

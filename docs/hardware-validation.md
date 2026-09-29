@@ -1986,6 +1986,12 @@ contrast, touch feel or rendering/audio behavior under load.
 
 ## HV-019 — Note-group allocation policy
 
+**2026-09-29 broader D2 trial — still partial:** matched placement lowers mean
+about 0.99% and >=70% counts from 1,521 to 831 across paired screens, but
+90.12% / 90.34% peaks miss the target. It remains an unadopted diagnostic; see
+[the comparison and image identities](callback-performance-log.md#wider-owned-code-sram-placement-partial-gain-not-adopted).
+Production layout, independent output and full capacity/listening remain open.
+
 **2026-09-29 admission helper trial — still partial:** helper inlining passes
 994 tests but repeats at 97.51% / 97.35% peaks and is not retained. Address-matched
 live-batch D2 placement repeats at 92.58% / 95.41%, with essentially unchanged

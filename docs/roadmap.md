@@ -382,8 +382,9 @@ host tests or a short callback screen as the full Phase 2.5 gate.
      to narrow residual admission work. Evaluate matched on-chip SRAM placement
      outside the DMA region, with startup/cache and linked-address audits.
      The two-body live-batch D2 trial leaves mean cost essentially unchanged
-     and does not establish a useful peak gain; broader owned burst code is
-     a distinct remaining placement experiment.
+     and does not establish a useful peak gain. Extend the measured broader
+     owned-code placement only through separately controlled remaining sort/
+     voice-setup helpers; qualify a production layout before adopting it.
      Tiny admission-helper inlining did not improve paired peaks; require a
      different measured hypothesis before revisiting it.
      Remeasure after integration onto newer develop,
