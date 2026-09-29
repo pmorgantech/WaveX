@@ -20,6 +20,12 @@ versioning and release process.
   remain backlogged. Hardware listening, UI, recovery and render-load acceptance
   remain open in HV-043.
 
+- Bound callback burst work with changed-Track schedule refresh, unchanged-top
+  held-key fast paths and small-slot admission counts; debug USB now yields to
+  audio DMA. The measured combination passes 994 tests and repeats at 82.24% /
+  81.80% peaks. New detail-only arp/sort scopes narrow remaining work. The 80%
+  target, integrated retest and independent output/listening gates remain open.
+
 - Recording now publishes changed Tracks at the existing step boundary,
   preserving gate release, target changes, motion locks and replacement behavior.
   993 tests pass; paired screens reduce >=80% callback frequency about 96.7%.

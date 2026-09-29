@@ -49,6 +49,10 @@ class MonoHeldKeys {
                 key.velocity = 0;
             }
         }
+        // Removed non-top keys cannot change any Track's fallback. The
+        // overflow sweep commonly removes nothing at all.
+        if (!retop)
+            return;
         for (uint8_t t = 0; t < 16; ++t)
             if (retop & (1u << t))
                 top_[t] = kNone;

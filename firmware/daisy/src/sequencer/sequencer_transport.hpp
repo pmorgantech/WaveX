@@ -930,7 +930,7 @@ class SequencerTransport {
                 for (uint8_t track = 0; track < kMaxTracks; ++track)
                     if (note_dirty_tracks_ & (1u << track))
                         active_pattern_.tracks[track] = pending_pattern_->tracks[track];
-                scheduler_.SetPattern(&active_pattern_, true);
+                scheduler_.RefreshTracks(note_dirty_tracks_);
             }
             if (lock_dirty_) {
                 // Motion changes at most four locks in each touched step.

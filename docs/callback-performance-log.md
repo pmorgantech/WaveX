@@ -6922,3 +6922,134 @@ The first promising maximum therefore does not establish a repeatable peak
 limit. Keep the validated bounded changes and continue IRQ/burst experiments.
 No additional physical SSL or listening acceptance is claimed. Evidence:
 `logs/iterate-record-ordered-bench.log` and the two captures above.
+
+## 2026-09-28 — Bounded burst work and debug-USB priority
+
+**Retain the measured combination; under-80% peaks are not established.**
+On top of `bb5e120` (recording dirty Tracks plus ordered scheduler events):
+
+- Recording-only publication refreshes the schedules of its dirty Tracks.
+  Pattern identity, length, scale and swing must be unchanged; global edits
+  still use the original full refresh. The post-step boundary is unchanged.
+- Mono held-key removal skips fallback reconstruction when no top key was
+  removed. Non-top removals still occur, and pending fallback bits are preserved.
+- The planner uses a fixed sequence of byte-population-count operations for
+  capacities up to eight slots. Snapshot validation independently rejects high
+  bits; generic capacities, including 64, retain their original implementation.
+  Admission order, policy, identities, rejection and RNG behavior are unchanged.
+- Debug USB FS and its EP1 interrupts use priority 8; audio DMA remains priority
+  5. The separate USB HS host/import controller is unchanged. Console/DFU and
+  workload commands still pass. Startup register reads before timed captures
+  confirm DMA bytes `0x50 0x50`, FS bytes `0x80 0x80 0x00 0x80`.
+
+The combination passes **994 host tests** and all three firmware builds. A new
+12,000-block differential test compares Track-only refresh with full refresh
+under probability, microtiming, retriggers, note gates, enable/type changes and
+tempo changes. Existing planner oracle/invalid-snapshot/high-bit and live-key
+fallback/overflow tests remain green. No allocation, logging or I/O is added
+to the callback. Static DTCM remains 62,200 bytes. Normal/profile/detail ITCM
+is 59,400 / 59,800 / 60,240; AXI is 515,040 / 516,328 / 520,520.
+
+### Measured variants
+
+All use the established eight-Mono combined workload, profiling ON/detail OFF,
+reflash then repeat. Each has 18 complete inner windows / 90,000 calls, zero
+missing windows, one Pattern file cycle and 960,000 internal capture frames.
+Workload assertions pass; sampled SD underruns and console drops are zero.
+Only the first final-combination run sends 137 bursts; the rest send 135.
+
+| UTC suffix | Variant | Seconds | Outer calls | Mean | Peak | >=70 | >=80 | >=90 | >100 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 031557 | recording + USB selector 8 | 90.237 | 90,023 | 280,088.81 | 408,382 | 817 | 11 | 0 | 0 |
+| 031841 | recording + USB selector 8 | 90.483 | 90,032 | 280,007.73 | 484,913 | 821 | 14 | 1 | 1 |
+| 032159 | recording + ordered + USB 8 | 90.206 | 90,026 | 281,006.50 | 491,914 | 823 | 6 | 1 | 1 |
+| 032442 | recording + ordered + USB 8 | 90.102 | 90,019 | 280,936.00 | 481,692 | 843 | 5 | 1 | 1 |
+| 032803 | plus bounded burst changes | 91.203 | 90,035 | 280,445.64 | 394,742 | 781 | 1 | 0 | 0 |
+| 033047 | plus bounded burst changes | 90.132 | 90,021 | 280,350.00 | 392,630 | 770 | 2 | 0 | 0 |
+
+The last pair has **82.2379% / 81.7979% peaks**, no observed overruns, and
+**three >=80% callbacks** across 180,000. Pooled mean **280,397.82** is about
+0.49% below the accepted recording/ordered pair's 281,777.06; its >=80% count
+was 19, and its repeat had two overruns. The intervening USB-only addition still
+has isolated overruns, so it is not a sufficient fix. These are source/layout-
+changing comparisons: the three burst changes are retained as a measured
+combination, with no independent speed claim for each component. Saved standalone
+builds (`iterate-record-refresh`, `iterate-retop`, `iterate-byte-count`) are
+build/test evidence only, not independent hardware measurements.
+
+Profile SHA256 by variant: recording + USB selector 8
+`d7a6859f8801f11db28199c2e61053a63237246171d5424efd1c8a2f4372368d`;
+recording + ordered + fixed USB 8
+`52c0b7bc12c10f13e85b19ace371b3a06ca85a8687dda92ce11265b7c7ec7dc8`;
+final burst combination
+`9dd880fb486ede9c322d2e29a902ee7112ba9b6308084a88036e0bb66290af71`.
+Final normal SHA256:
+`386303e601dd21fdd052aaae19a1757ba37959cc47afbeaed535f7fb3055298c`;
+original detail SHA256:
+`46139cdb3d28c7d2ffa03273fb333ea0a6142d0430af1667971ad89e8dbff6fa`.
+The selector is diagnostic only and is not retained. Its matching recording/
+priority-0 binary was built but not measured, so this is not presented as a
+one-byte causal priority comparison. An earlier priority-0 pair on the original
+pre-recording engine (`030356`, `030639`; hash `099292e5...`) passed with means
+279,084.44 / 278,986.87, peaks 459,374 / 540,565 and >=80 counts 721 / 714.
+The local runner ended after both captures due to a script-edit error; its
+priority-8 half did not run. Both completed captures remain valid; no missing
+comparison is invented.
+
+### Attribution and provenance
+
+Original combined detail capture `033533` passes the workload with 18 complete
+windows, mean 286,833.28 and outer maximum 503,363. Its largest inner peak is
+**503,055**, no recorded IRQ overlap: 35 admissions take 81,600 cycles, 16 voice
+starts take 48,831, and rendering takes 143,915 over eight voice calls. Sequencer
+commit is now 9,415, schedule 13,561, exchange 935; remaining sequencer exclusive
+work is 37,631. These are overlapping/nested elapsed stages, not additive totals.
+The detailed image still overruns twice and does not establish production headroom.
+
+New `arp_generate` and `seq_sort` scopes split the remaining sequencer work.
+All builds and 994 tests pass; normal/profile hashes above remain byte-identical.
+New detail hash `26f1fa2b2350ae89ce167937464516ccec84b92ca71fd4cc82fcf06dba77d40d`;
+ITCM 59,864 and AXI 521,544. Capture `034537` passes at 90.496 seconds,
+18 complete windows, zero missing windows, mean 289,110.34 and outer peak
+507,831. The largest inner peak is 507,204 with no IRQ overlap: arp generation
+is 8,549 cycles, event sorting 13,796, and remaining sequencer exclusive work
+13,429. Across selected peak blocks, sorting has eight calls averaging
+11,220.63 cycles (maximum 14,298). This supports testing an indirect event
+order that moves byte indices instead of complete records while preserving
+tie ordering. Detail results are attribution only; compare capacity with detail OFF.
+
+Concurrent sample-format development advanced primary develop to `044a5af`.
+These saved candidate binaries were built from the earlier callback source;
+they do **not** contain that concurrent change. The isolated worktree at
+`bb5e120` reproduces all accepted pre-combination hashes exactly. Some older
+capture `source_commit` labels reflect the checkout HEAD at capture time rather
+than the saved binary's source; hashes and saved patches identify the actual
+images. New captures carry explicit source-revision sidecars. Integration onto
+newer develop requires another build and timing screen.
+
+Evidence: `logs/iterate-{record-usb,combined-usb,combined-burst-usb,arp-scope}-*`,
+`iterate-isolated-reference-*`, saved patches, register reads, and the dated
+captures above. Continue narrowing burst work, then recheck the integrated image
+and a longer workload. Full HV-019 capacity/soak, independent SSL output
+continuity, normal listening and active USB-import acceptance remain open.
+
+### Empty-Track clear shortcut (rejected)
+
+A separate candidate uses existing top-key state to skip a 64-key scan when
+clearing only empty Tracks. It passes **995 tests**, including pending-fallback,
+other-Track preservation and full-ledger capacity coverage, and all three builds.
+It adds no persistent state. Profile SHA256:
+`f8e14132f71f3756f148fe571086474bffcc7f24a1a67d4224905c738ad8d000`.
+
+| UTC suffix | Seconds | Outer calls | Mean | Peak | >=70 | >=80 | >=90 | >100 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 033853 | 90.137 | 90,045 | 280,988.77 | 400,186 | 808 | 3 | 0 | 0 |
+| 034136 | 90.431 | 90,023 | 280,898.27 | 477,581 | 791 | 3 | 1 | 0 |
+
+Both pass the same workload, with 135 bursts, one file cycle, 960,000 recording
+frames, 18 complete windows / 90,000 calls and no missing windows. Sampled SD
+underruns/drops are zero. Mean increases about 0.19%, >=80% frequency doubles
+from three to six, and peaks are **83.3721% / 99.4960%**. Do not retain this
+shortcut or its test-only addition; source and evidence remain in the local
+`iterate-clear-empty-*` / `iterate-combined-clear-usb-*` artifacts. No isolated
+performance claim is made for the standalone empty-Track build.

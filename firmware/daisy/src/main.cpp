@@ -944,6 +944,10 @@ int main(void) {
 #if WAVEX_AUDIO_ENGINE_ENABLED
     // Configure interrupt priorities to prevent audio starvation
     // Audio DMA should have higher priority (lower number) than SPI
+    // Debug USB yields to the audio DMA deadline.
+    HAL_NVIC_SetPriority(OTG_FS_IRQn, 8, 0);
+    HAL_NVIC_SetPriority(OTG_FS_EP1_IN_IRQn, 8, 0);
+    HAL_NVIC_SetPriority(OTG_FS_EP1_OUT_IRQn, 8, 0);
     HAL_NVIC_SetPriority(SAI1_IRQn, 5, 0);
     HAL_NVIC_SetPriority(DMA1_Stream0_IRQn, 5, 0);  // SAI1 DMA A
     HAL_NVIC_SetPriority(DMA1_Stream1_IRQn, 5, 0);  // SAI1 DMA B

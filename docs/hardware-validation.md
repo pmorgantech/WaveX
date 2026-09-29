@@ -1986,6 +1986,15 @@ contrast, touch feel or rendering/audio behavior under load.
 
 ## HV-019 — Note-group allocation policy
 
+**2026-09-28 bounded burst work — still partial:** the combined Track refresh,
+held-key fallback, small-slot count and debug-USB priority changes pass 994 tests
+and paired screens at 82.24% / 81.80%, with three total >=80% callbacks and no
+observed overruns. The detail image still overruns; no 80% or output-continuity
+pass is claimed. The additional empty-Track clear shortcut is rejected. See
+[identities, comparisons and attribution](callback-performance-log.md#2026-09-28--bounded-burst-work-and-debug-usb-priority).
+Integration onto the concurrent newer develop, longer mixed-channel capacity,
+independent SSL continuity and physical listening remain open.
+
 **2026-09-28 recording publication — still partial:** 993 tests and all three
 builds pass. Paired detail-OFF screens reduce >=80% calls from 1,430 to 47,
 confirmed against a fresh unchanged reference; peaks still exceed 100% and

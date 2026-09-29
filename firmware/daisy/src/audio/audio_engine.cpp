@@ -557,20 +557,26 @@ static WAVEX_ITCM_CODE_NAMED("sequencer.RenderSlice") void RenderSequenceSlice(
         }
         s_voice_manager.SetTempo(s_seq_transport.scheduler().Tempo());
     }
-    const auto arp_count = s_arps.Get().Events(s_seq_transport.scheduler(),
-                                               block_start_frame,
-                                               arp_start_tick,
-                                               block_size,
-                                               s_seq_transport.IsPlaying(),
-                                               current_run,
-                                               events + event_count,
-                                               s_voice_manager,
-                                               RecordArp);
+    size_t arp_count;
+    {
+        CALLBACK_DETAIL_SCOPE(ArpGenerate);
+        arp_count = s_arps.Get().Events(s_seq_transport.scheduler(),
+                                        block_start_frame,
+                                        arp_start_tick,
+                                        block_size,
+                                        s_seq_transport.IsPlaying(),
+                                        current_run,
+                                        events + event_count,
+                                        s_voice_manager,
+                                        RecordArp);
+    }
     event_count += arp_count;
-    if (arp_count)
+    if (arp_count) {
+        CALLBACK_DETAIL_SCOPE(SeqSort);
         std::sort(events, events + event_count, [](const auto& a, const auto& b) {
             return a.frame < b.frame || (a.frame == b.frame && a.track < b.track);
         });
+    }
     static uint32_t lock_notice_count = 0;
     const auto& notice = s_seq_transport.LockNotice();
     if (notice.count != lock_notice_count) {

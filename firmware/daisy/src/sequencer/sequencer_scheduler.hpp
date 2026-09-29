@@ -113,6 +113,15 @@ class SequencerScheduler {
         }
     }
 
+    // In-place Track-only publication, after Process has completed a step.
+    // Pattern identity, length, scale and swing must remain unchanged.
+    void RefreshTracks(uint16_t tracks) {
+        if (playing_ && pattern_)
+            for (uint8_t t = 0; t < kMaxTracks; ++t)
+                if (tracks & (1u << t))
+                    ClampAndRescheduleTrack(t, true);
+    }
+
     // Deterministic probability-gate sequence (sequencer.md §6: "golden
     // tests for... probability (seeded RNG)"). A seed of 0 is remapped to
     // a fixed nonzero value - xorshift's state must never be zero.

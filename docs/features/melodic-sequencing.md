@@ -26,8 +26,8 @@ Capture and erase publish only the changed Tracks through a callback-owned
 16-bit dirty mask. Changing the recording target before a boundary accumulates
 both rows; note-off gate updates use the same boundary. Motion-lock patches
 compose with these rows. Global edits and Pattern replacement retain a full
-copy and clear pending row state. The scheduler refresh and post-step visibility
-boundary remain unchanged.
+copy and clear pending row state. Recording-only publication refreshes only
+changed Track schedules; the post-step visibility boundary remains unchanged.
 
 Pattern WXCF schema 1.1 uses 36-byte step records and a row melodic flag.
 Schema 1.0 still loads as drum rows with empty lanes, including into reused

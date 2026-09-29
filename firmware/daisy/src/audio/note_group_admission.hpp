@@ -140,6 +140,14 @@ class Admission {
     }
     static bool ValidOwner(Owner owner) { return owner.binding && owner.track < 16; }
     static unsigned Count(uint64_t bits) {
+        if constexpr (Slots <= 8) {
+            // Capacity masks fit one byte. Snapshot validation independently
+            // rejects every out-of-range bit before using this count.
+            uint32_t value = static_cast<uint32_t>(bits) & 0xffu;
+            value -= (value >> 1) & 0x55u;
+            value = (value & 0x33u) + ((value >> 2) & 0x33u);
+            return (value + (value >> 4)) & 0x0fu;
+        }
         unsigned count = 0;
         for (; bits; bits &= bits - 1)
             ++count;  // at most Slots iterations for a validated snapshot

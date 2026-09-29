@@ -904,3 +904,68 @@ TEST(SequencerSchedulerTest, ZeroCapacityStillAdvancesClockAndConsumesDueEvents)
     EXPECT_EQ(scheduler.CurrentFrame(), 96u);
     EXPECT_FALSE(scheduler.ProcessedStepBoundary());
 }
+
+TEST(SequencerSchedulerTest, TrackRefreshMatchesWholePatternRefreshAcrossBoundaries) {
+    Pattern pattern;
+    pattern.length = 7;
+    pattern.swing = 63;
+    for (uint8_t t = 0; t < WaveX::Sequencer::kMaxTracks; ++t)
+        for (uint8_t step = 0; step < pattern.length; ++step) {
+            auto& value = pattern.tracks[t].steps[step];
+            value.on = true;
+            value.note = 48 + t;
+            value.probability = 73;
+            value.micro_offset = (t % 3) - 1;
+            value.retrig_count = 3;
+            value.retrig_rate_ticks = 3;
+            value.notes[0] = {uint8_t(60 + t), 90, 12};
+            value.param_locks[0] = {1, uint16_t(1000 + t)};
+        }
+    SequencerScheduler full, partial;
+    for (auto* scheduler: {&full, &partial}) {
+        scheduler->Init(48000, 48);
+        scheduler->SetTempo(137.5f);
+        scheduler->SetPattern(&pattern);
+        scheduler->Start();
+    }
+    unsigned boundaries = 0;
+    for (unsigned block = 0; block < 12000; ++block) {
+        TriggerEvent a[64], b[64];
+        auto count = full.Process(a, 64);
+        ASSERT_EQ(count, partial.Process(b, 64)) << block;
+        ASSERT_EQ(full.ProcessedStepBoundary(), partial.ProcessedStepBoundary());
+        for (size_t i = 0; i < count; ++i) {
+            EXPECT_EQ(a[i].frame, b[i].frame);
+            EXPECT_EQ(a[i].tick, b[i].tick);
+            EXPECT_EQ(a[i].track, b[i].track);
+            EXPECT_EQ(a[i].step, b[i].step);
+            EXPECT_EQ(a[i].lane, b[i].lane);
+            EXPECT_EQ(a[i].note, b[i].note);
+            EXPECT_EQ(a[i].velocity, b[i].velocity);
+            EXPECT_EQ(a[i].gate_ticks, b[i].gate_ticks);
+            EXPECT_EQ(a[i].is_retrig, b[i].is_retrig);
+            EXPECT_EQ(a[i].param_lock_count, b[i].param_lock_count);
+            for (uint8_t lock = 0; lock < a[i].param_lock_count; ++lock) {
+                EXPECT_EQ(a[i].param_locks[lock].param_id, b[i].param_locks[lock].param_id);
+                EXPECT_EQ(a[i].param_locks[lock].value, b[i].param_locks[lock].value);
+            }
+        }
+        if (!full.ProcessedStepBoundary())
+            continue;
+        ++boundaries;
+        const auto track = uint8_t(boundaries % 16);
+        auto& row = pattern.tracks[track];
+        row.melodic = boundaries % 3 == 0;
+        row.enabled = boundaries % 5 != 0;
+        auto& step = row.steps[boundaries % pattern.length];
+        step.micro_offset = int16_t(boundaries % 9) - 4;
+        step.notes[0].gate_ticks = uint16_t(boundaries % 24);
+        full.SetPattern(&pattern, true);
+        partial.RefreshTracks(uint16_t(1u << track));
+        if (boundaries % 11 == 0) {
+            full.SetTempo(110.f + boundaries % 50);
+            partial.SetTempo(110.f + boundaries % 50);
+        }
+    }
+    EXPECT_GT(boundaries, 80u);
+}
