@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Recorded address-controlled runtime-helper SRAM placement: about 0.33%
+  lower mean and 75.30% / 75.66% short peaks. Startup-used shared code stays
+  in QSPI; integrated, longer-load and output qualification remain pending.
+
 - Recorded the combined batch-group/exact-frame trial: 998 Daisy and 514
   shared tests pass, but peaks remain 86.65% / 83.10% without a mean gain.
   The combination is not retained; capacity and output gates remain open.

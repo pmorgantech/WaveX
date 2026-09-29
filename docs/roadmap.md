@@ -399,8 +399,10 @@ host tests or a short callback screen as the full Phase 2.5 gate.
      ownership before introducing a production sample cache.
      Skipping secondary-source reset and retaining private exponent memos
      across retriggers also fail to establish a useful peak gain; both trials
-     are restored. Finish controlled runtime-helper/live-batch placement
-     before revisiting these hypotheses. Starting the
+     are restored. Integrate and longer-qualify the controlled runtime-helper
+     SRAM trial (75.30% / 75.66% short peaks); preserve its startup/shared-object
+     and unwind constraints. Finish live-batch ITCM placement and specialized
+     Mono/stereo rendering before revisiting these hypotheses. Starting the
      render loop at its active offset regresses mean about 5%; retain the
      original loop unless a new generated-code hypothesis justifies a revisit.
      Tiny helper inlining, native working masks and dense active-group scans

@@ -7810,3 +7810,55 @@ header/test and dated captures. Profile SHA256:
 Normal/detail:
 `4735b1054eaeea600dc599339f8e1b37edbd35c001cbd0d54f182a7dbd6f5110` /
 `33fe96c2b7d9c3a6722066edbcb40e31a95472fd8804e7fa4a9fe2c1216cf49f`.
+
+
+## 2026-09-29 — Address-controlled runtime-helper SRAM placement
+
+Both diagnostic images reserve 32 KiB of CPU D2 code and 4 KiB of QSPI space.
+The same owned callback functions remain in D2; only libgcc's unsigned 64-bit
+divide wrapper/kernel and double-to-unsigned-64 conversion move. Their three
+archive objects total 812 code bytes. All unrelated named function/data
+addresses and sizes match in normal/profile/detail images; veneers remain
+with their callers. All three configurations build and pass placement guards.
+The existing startup copy/cache-barrier sequence initializes the D2 range.
+
+An initial, **never flashed**, wider selection also included the object holding
+unsigned-64-to-double conversion. The expanded disassembly audit found static
+constructors calling cosf and then another helper in that shared object before
+SRAM initialization. The whole shared object stays in QSPI. The final three
+objects have no paths from the enumerated constructors or pre-copy startup
+roots, following direct calls, tail branches and veneers. This does not resolve
+arbitrary indirect calls by itself; startup source ordering was also checked.
+
+The divide object's CANTUNWIND descriptor cannot encode the QSPI-to-D2 distance
+with R_ARM_PREL31. Both diagnostic link scripts discard only that object's
+ARM exidx/extab inputs. Exceptions are disabled; no libc or general unwind
+sections are moved or discarded. This remains a diagnostic linker change,
+not an accepted production policy.
+
+| UTC suffix | Helpers | Mean cycles | Peak cycles | >=70 | >=80 | >=90 | >100 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 073454 | QSPI | 275,630.19 | 412,357 | 357 | 1 | 0 | 0 |
+| 073737 | QSPI | 275,559.67 | 361,739 | 351 | 0 | 0 | 0 |
+| 074059 | SRAM | 274,683.12 | 361,461 | 338 | 0 | 0 | 0 |
+| 074342 | SRAM | 274,705.80 | 363,178 | 356 | 0 | 0 | 0 |
+
+SRAM lowers pooled mean about **0.33%**; its two observed peaks are
+**75.30% / 75.66%**. This is a promising short pair, not target qualification:
+the padded layout needs an integrated-image retest and longer load. Each
+90-second screen passes 135 bursts, one Pattern cycle, 960,000 capture frames,
+eighteen complete windows / 90,000 inner calls, zero missing windows and zero
+sampled SD underruns/drops. No independent output acquisition was made. The
+provisional D2 debugger-sequence fault remains open.
+
+Source is restored. Evidence: `logs/iterate-runtime-*`,
+`logs/iterate-sram-math-*`, address and startup audits (including the rejected
+initial audit), exact images/ELFs and dated captures. An unpadded production
+candidate is built separately under `logs/iterate-production-runtime-*`; its
+build/startup audit is not yet a measured result.
+
+| Image | QSPI SHA256 | SRAM SHA256 |
+|---|---|---|
+| Profile | `a59da224253b233f7dc0169e485a90f19185a1b47442897467feca54198deb46` | `d93ad7f80ae5f49a1e50fff0fcf1feca4f27d258d7827d4cd720a7fc9a3f4c98` |
+| Normal | `555b989ce23ee1edab985650e1064213ead67288e22c00d0bf0f543bae02c0f2` | `04c81ff11b330e0056c83dcdfcaf9e580f604ad5fb8114953a14fb268f53d75a` |
+| Detail | `9fda0c5a3a1e8a0983e40de06cb46c7daffe558e6ed3a9a6976975672c2d738b` | `374d97e12c587729c67b6d97c7f271bd5899cdc1d70cd6be4b2486e26d67bbd2` |

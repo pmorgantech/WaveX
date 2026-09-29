@@ -2762,6 +2762,14 @@ passes 998 Daisy / 514 shared tests and two workload screens. Peaks remain
 86.65% / 83.10%, with no mean gain. It is not retained; longer/full load,
 independent output, physical listening and the provisional SRAM fault stay open.
 
+**2026-09-29 runtime-helper placement — promising short pair, gate partial:**
+The [matched runtime-helper comparison](callback-performance-log.md#2026-09-29--address-controlled-runtime-helper-sram-placement)
+reduces mean about 0.33% and repeats at 75.30% / 75.66% peaks. The padded
+diagnostic is not adopted: integrated and longer-load timing, independent
+output, the provisional SRAM fault and full capacity/listening gates remain
+open. The initially unsafe shared constructor dependency was excluded before
+any flash; retain the startup and narrow unwind-descriptor constraints.
+
 **Output continuity during sporadic overruns — open (2026-09-28):**
 The [profiling guide](performance_monitoring.md#callback-overruns-versus-stream-starvation)
 distinguishes stream-ring starvation from output deadlines. Existing zero
