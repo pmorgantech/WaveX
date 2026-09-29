@@ -2858,6 +2858,13 @@ qualification is claimed. Exact image identities, erase-error/retry evidence and
 all workload/window counts are in the linked record. Combined/accepted-placement
 trials, recovery, output/listening and full capacity acceptance remain open.
 
+**2026-09-29 deferred combination — not retained:**
+The [combined pending-DSP trial](callback-performance-log.md#2026-09-29--deferred-dsp-combined-with-grouping-render-and-runtime-changes)
+passes 1,001 tests and both complete short workloads, but outer peaks are 81.62%
+/ 80.93%. Mean rises about 0.18% versus the combination without pending DSP.
+No longer qualification or matching output capture is claimed; recovery,
+accepted-placement testing, output/listening and full capacity remain open.
+
 **Output continuity during sporadic overruns — open (2026-09-28):**
 The [profiling guide](performance_monitoring.md#callback-overruns-versus-stream-starvation)
 distinguishes stream-ring starvation from output deadlines. Existing zero

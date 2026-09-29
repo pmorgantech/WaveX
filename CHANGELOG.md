@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Recorded the deferred-DSP/group/render/runtime combination: 1,001 tests pass,
+  but peaks remain 81.62% / 80.93% and mean rises versus the prior combination.
+  The candidate is not retained.
+
 - Recorded deferred voice DSP against a one-byte, address-matched eager control:
   999 tests pass, but mean is unchanged and repeated peaks remain above 80%.
   The isolated candidate is not retained.

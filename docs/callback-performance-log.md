@@ -8343,3 +8343,35 @@ Normal/detail: `b50e046a5dda36cf697292bf7865c399a65ad4f9ad5c860114aa5f260e28a33a
 Evidence: `logs/iterate-deferred-dsp-*`, `logs/iterate-deferred-control*`,
 `logs/iterate-deferred-eager-control-*`, exact images/ELFs and dated captures.
 Source is archived/restored; the 80% target and full HV-019 gate remain open.
+
+## 2026-09-29 — Deferred DSP combined with grouping, render and runtime changes
+
+Combine the owned pending-DSP experiment with the already tested group cache,
+Mono/stereo render specialization and three startup-audited runtime objects in
+D2. All **1,001 Daisy tests**, normal/profile/detail builds and placement checks
+pass; the profile startup audit finds no direct/tail/veneer path into the relocated
+code before its copy. Static DTCM is 64,960 bytes. Normal/profile/detail ITCM is
+64,000 / 64,408 / 62,872 bytes; no memory cap is raised.
+
+| UTC suffix | Mean cycles | Peak cycles | >=70 | >=80 | >=90 | >100 |
+|---|---:|---:|---:|---:|---:|---:|
+| 100229 | 273,702.24 | 391,771 | 338 | 1 | 0 | 0 |
+| 100512 | 273,608.44 | 388,465 | 349 | 0 | 0 | 0 |
+
+Peaks are **81.62% / 80.93%**, so neither screen meets the outer callback target.
+The inner threshold windows and outer profiler intervals have different bounds;
+the second screen's zero inner >=80% count does not supersede its outer peak.
+Mean rises about **0.18%** against the earlier group/render/runtime pair without
+pending DSP. Do not retain the added pending state or this combination on these
+results. A longer qualification is not warranted after both short screens fail.
+
+Each 90-second screen passes 135 bursts, one Pattern cycle, 960,000 recording
+frames, 18 complete windows / 90,000 inner calls, no missing windows and zero
+sampled SD underruns/drops. No matching SSL capture was made. Source is archived
+and restored; accepted-placement testing is separate. Recovery, independent
+output/listening and full HV-019 acceptance remain open.
+
+Profile SHA256: `435ea62f2b9fab241db645207ea0919dcda4c3f9e4dcfcaf9ac24c4fbb684147`.
+Normal/detail: `ee5c8febfd6805323dbe55539434243d671a2de7eccf2a57710f78e8f08a9703` /
+`3a14757203e1a6db26beeea1194dededfa8d597a130a4b53735f5522359f8b12`.
+Evidence: `logs/iterate-deferred-combination-*`, exact images/ELFs and dated captures.
