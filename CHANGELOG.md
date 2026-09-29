@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Recorded deferred voice DSP against a one-byte, address-matched eager control:
+  999 tests pass, but mean is unchanged and repeated peaks remain above 80%.
+  The isolated candidate is not retained.
+
 - Recorded address-matched PLD/NOP prefetch trials: short peaks of 76.76% /
   76.72% fail longer qualification at 91.01%. The hints are not retained.
   Consolidated the callback roadmap around remaining validation/design work.

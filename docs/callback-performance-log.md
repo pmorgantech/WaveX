@@ -8285,3 +8285,61 @@ SHA prefix `64237e057`; no full flashed ESP identity was independently recovered
 Evidence: `logs/iterate-prefetch-output-{idle,loaded}*`, full logger slice/context,
 and `logs/stereo-0-ladder-20260929-094001*`. No physical listening, synchronized
 SAI trace, debugger-fault resolution or full HV-019 acceptance is claimed.
+
+## 2026-09-29 — Deferred voice DSP with an address-matched eager control
+
+Keep callback admission, group identities, RNG/age, envelope state, releases,
+chokes and event offsets immediate. Each slot owns a pending copy of the trigger
+record plus trigger-time frame/beat clocks, rate, RNG and pitch scale. Defer only
+source, filter and LFO initialization; successful replacement supersedes pending
+DSP, rejection leaves it untouched, and retirement discards it. Flush before
+modulation, rendering, live-control application, voice observation and callback
+exit. No borrowed prepared-map pointer survives materialization, and no musical
+event moves to another block. Sample retirement remains protected by the existing
+callback/foreground handoff. Explicit Init clears the mode/mask for DTCM startup.
+Production raw voice observation is callback-owned through FindVoicePlayhead.
+
+All **999 Daisy tests** pass, including exact eager/deferred rendered samples and
+state across 96 rounds of mixed groups/batches, rejection, release/choke/stop,
+slot reuse, stereo/dual sources, both filters, LFO modes, tempo/live edits, const
+observation and mutation of the original trigger records. A second test covers
+direct render flush and reset with pending state. Normal/profile/detail builds
+and placement checks pass; the profile image startup audit passes. Static DTCM grows from 62,200 to **64,960 bytes**,
+leaving 576 bytes under the 64 KiB static cap; ITCM is 59,624 / 60,032 / 61,832
+bytes for normal/profile/detail. This remains on the provisional D2 placement.
+
+The eager control changes only the callback's enable immediate at ITCM 0xb0e2:
+`movs r3,#1` becomes `movs r3,#0`. Both entry paths converge before this store;
+r3 and flags are overwritten before any other use. Exactly **one binary byte**
+changes, all code/data addresses remain fixed, and both ELF-to-bin round trips
+match. Thus the comparison isolates deferred scheduling within the split-DSP
+implementation, rather than attributing different compiler placement to it.
+
+| UTC suffix | Mode | Mean cycles | Peak cycles | >=70 | >=80 | >=90 | >100 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 094826 | Deferred | 276,993.71 | 389,991 | 355 | 1 | 0 | 0 |
+| 095109 | Deferred | 276,929.10 | 414,235 | 358 | 3 | 0 | 0 |
+| 095606 | Eager control | 276,953.27 | 424,616 | 353 | 2 | 0 | 0 |
+| 095850 | Eager control | 276,936.75 | 421,792 | 355 | 1 | 0 | 0 |
+
+Mean is unchanged (+0.006% deferred). Deferred peaks are **81.25% / 86.30%**,
+versus 88.46% / 87.87% eager, but >=80% counts are four versus three. These short
+maxima do not establish a reliable tail reduction or justify adopting the extra
+state. The isolated candidate is not retained; its combined and accepted-placement
+variants are separate experiments. Every screen passes 135 bursts, one Pattern
+cycle, 960,000 recording frames, 18 complete windows / 90,000 inner calls,
+zero missing windows and zero sampled SD underruns/drops. No matching output
+capture or longer qualification was run.
+
+The first eager-control DFU attempt fails the initial erase status request and
+never starts a benchmark. Preserve that log; the bootloader remains enumerated,
+the same-image retry succeeds and readiness checks pass before the recorded pair.
+This is separate from the earlier unexplained debugger fault.
+
+Deferred profile SHA256: `693e4bc12aeef01f846cf58fc42a21ae802bd938e2df90deaedc972af968b956`.
+Eager control: `63efe1f56d0d79bf71cbde8be19c289088b45e4d2ed1279cc823e4161cad612f`.
+Normal/detail: `b50e046a5dda36cf697292bf7865c399a65ad4f9ad5c860114aa5f260e28a33a` /
+`bbaeb59b308f7f91c4490fd63bed9a7d3db9b0d5db6f82b84cc4670e73daa412`.
+Evidence: `logs/iterate-deferred-dsp-*`, `logs/iterate-deferred-control*`,
+`logs/iterate-deferred-eager-control-*`, exact images/ELFs and dated captures.
+Source is archived/restored; the 80% target and full HV-019 gate remain open.

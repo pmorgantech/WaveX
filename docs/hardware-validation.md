@@ -2848,6 +2848,16 @@ interrupted after the target failure. Saved evidence has 43 complete windows /
 zero sampled SD underruns/drops. This is not a completed ten-minute soak.
 Hints are not retained; independent output, recovery and full acceptance remain open.
 
+**2026-09-29 deferred DSP — isolated candidate not retained:**
+The [owned pending-DSP experiment and address-matched control](callback-performance-log.md#2026-09-29--deferred-voice-dsp-with-an-address-matched-eager-control)
+pass 999 host tests, three device builds and all four short workload screens.
+Deferred peaks are 81.25% / 86.30%, eager 88.46% / 87.87%; mean is unchanged
+and >=80% counts are four versus three. Extra state consumes 2,760 DTCM bytes.
+This does not establish repeatable headroom; no matching SSL capture or longer
+qualification is claimed. Exact image identities, erase-error/retry evidence and
+all workload/window counts are in the linked record. Combined/accepted-placement
+trials, recovery, output/listening and full capacity acceptance remain open.
+
 **Output continuity during sporadic overruns — open (2026-09-28):**
 The [profiling guide](performance_monitoring.md#callback-overruns-versus-stream-starvation)
 distinguishes stream-ring starvation from output deadlines. Existing zero
