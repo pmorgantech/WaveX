@@ -914,6 +914,7 @@ class SequencerTransport {
     }
 
     void CommitPendingPattern(bool force = true) {
+        CALLBACK_DETAIL_SCOPE(SeqCommit);
         if (force || pending_pattern_dirty_) {
             active_pattern_ = *pending_pattern_;
             scheduler_.SetPattern(&active_pattern_, !force);

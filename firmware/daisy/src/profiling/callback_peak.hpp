@@ -34,15 +34,16 @@ enum class CallbackStage : size_t {
     SeqSchedule,
     SeqExchange,
     SeqPublish,
+    SeqCommit,
     Count
 };
 inline constexpr size_t kCallbackStages = static_cast<size_t>(CallbackStage::Count);
 inline constexpr const char* kCallbackStageNames[kCallbackStages] = {
-    "queue",       "controls",       "seq_commands",  "seq_tick",   "seq_resolve",
-    "seq_locks",   "batch_trigger",  "modulation",    "render",     "voice_start",
-    "source_init", "filter_init",    "envelope_init", "lfo_init",   "sequencer",
-    "mod_matrix",  "render_samples", "map_refresh",   "live_apply", "materialize",
-    "note_admit",  "seq_schedule",   "seq_exchange",  "seq_publish"};
+    "queue",       "controls",       "seq_commands",  "seq_tick",    "seq_resolve",
+    "seq_locks",   "batch_trigger",  "modulation",    "render",      "voice_start",
+    "source_init", "filter_init",    "envelope_init", "lfo_init",    "sequencer",
+    "mod_matrix",  "render_samples", "map_refresh",   "live_apply",  "materialize",
+    "note_admit",  "seq_schedule",   "seq_exchange",  "seq_publish", "seq_commit"};
 
 struct CallbackPeak {
     uint32_t window = 0;

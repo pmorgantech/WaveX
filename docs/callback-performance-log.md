@@ -6696,3 +6696,36 @@ separately attributed. Continue with scheduling/recording data movement and
 measured preemption. Full capacity/soak, independent output and listening gates
 remain open. Evidence: `logs/iterate-concrete-admit-*` builds/tests/symbols/
 disassemblies/timing JSON and `stereo-0-ladder-20260929-{022956,023239}.{log,json}`.
+
+## 2026-09-28 — Scheduler breakdown and Pattern-commit scope
+
+The detail image from `4506aac` completed capture
+`stereo-0-ladder-20260929-022638`: 90.450 seconds, 18 windows, no missing
+windows, outer mean **288,243.31** and maximum **491,164** cycles. It uses the
+same combined workload as the surrounding trials, with detail ON; these values
+are attribution evidence, not a comparison against detail-OFF images.
+
+Largest inner record: window 23 / block 111,602, **490,890** cycles, with
+seven USB FS interrupts totaling **59,078 cycles**. Render samples consumed
+271,591 cycles over 16 voice-slice calls; IRQ time overlaps elapsed stages and
+must not be added to them or assigned to a particular stage without correlation.
+In this callback `seq_tick` is 56,083 inclusive / 46,032 exclusive, scheduling
+8,379, Pattern exchange 1,672, and no playhead publication. Across the eighteen
+selected peaks, medians are scheduling **28,242.5**, exchange **1,668**, and
+remaining `seq_tick` **46,080** cycles. None selects a publishing callback; this
+does not mean publication never ran. The residual points toward transport/
+commit work rather than proving that scheduling or a particular copy caused it.
+
+A new `seq_commit` scope isolates `CommitPendingPattern`, including data
+publication and scheduler refresh. It nests in transport Tick or the command
+caller that performs a forced commit. It is detail-only: all three builds pass,
+normal/profile remain byte-identical to the accepted `6d03b1...` / `01d0e299...`
+images. Detail SHA256:
+`33c96b3f4a1e74db0720692f858ff1eb5891d4eb20e96316136812fd227a3b8d`.
+Its hardware capture is queued. ARM size probe reports **40,996 bytes per
+Pattern / 2,562 per Track**. The candidate dirty-Track copy has separate
+functional tests and awaits timing; no gain is claimed here.
+
+Evidence: `logs/iterate-scheduler-summary.json`, capture above,
+`iterate-commit-scope-*`, `iterate-pattern-size.{cpp,o,log}`. Output continuity,
+full mixed-channel capacity/soak and listening remain open in HV-019.

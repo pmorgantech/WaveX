@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Added a detail-only Pattern-commit scope after scheduler attribution left
+  about 46k cycles in transport/boundary work; normal/profile images are
+  unchanged. Recording-copy and USB-preemption experiments remain pending.
+
 - Recorded and rejected the shared ITCM admission-helper trial: mean cost
   increased about 0.41%, with unchanged >=80% callback frequency. Existing
   admission semantics remain; recording-copy and IRQ attribution continue.

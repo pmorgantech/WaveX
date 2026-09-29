@@ -251,7 +251,10 @@ do not imply there were no handoffs elsewhere in that window.
 `seq_schedule` isolates `SequencerScheduler::Process` inside the transport tick;
 `seq_exchange` isolates the Pattern-exchange service; `seq_publish` counts only
 actual playhead construction/publication. All three nest inside `seq_tick`.
-Its remaining exclusive time includes transport bookkeeping and boundary cleanup.
+`seq_commit` times the actual pending-Pattern commit, including copy and
+rescheduling, inside transport Tick when it occurs there. Forced commits from
+commands nest under their caller instead. The remaining `seq_tick` exclusive
+time includes transport bookkeeping and boundary cleanup.
 Arp generation and combined-event sorting remain outside `seq_tick`, under
 the parent sequencer scope. These scopes compile out with detail OFF.
 
