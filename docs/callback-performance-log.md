@@ -6762,3 +6762,48 @@ population-count expressions alone does not establish lower total cost. No new
 SSL continuity or listening test was performed; HV-019 remains open. Evidence:
 `logs/iterate-slot-count-*` patch, builds, images, symbols, tests and bench log;
 `stereo-0-ladder-20260929-{024201,024444}.{log,json}`.
+
+## 2026-09-28 — Strictly ordered scheduler events
+
+Base `00f3abb`; `SequencerScheduler::ProcessEvents` checks whether its bounded
+local event array is already strictly ordered by the existing frame/Track/lane
+comparator. If so, no sorting is necessary. The first inversion or equal key
+runs the original `std::sort`, preserving its tie handling. Zero/one-event
+blocks also avoid sorting. Event payloads, RNG, truncation and scheduling state
+are unchanged. This introduces no persistent state or allocation.
+
+All **990 host tests** and all three firmware builds pass, including event
+ordering, retriggers and earliest-event truncation coverage. Normal/profile
+SHA256: `100ecab696f312da59a078a7e29d8c526397be1642fda28688910514adc2fcba` /
+`1fb3fa852866649d972f813e420e002fa81ec90485dbdef358bc9e53ea17c790`.
+The measured profile image is byte-identical after adding the new Pattern-commit
+scope. Current detail SHA256 is
+`02b8b7dc865221752041be259e6a30a44b2fa9ed0dd9029c2453a2e46c992b16`;
+detail is build-only for this experiment. The earlier detail build/hash is
+preserved in `logs/iterate-ordered-events-*`. Profile ITCM is 59,896 bytes,
+AXI 516,328 and static DTCM 62,200; all variants remain within their limits.
+
+Same established combined workload and unchanged frontend as the preceding
+trials; profiling ON/detail OFF, first after reflash, then without reboot:
+
+| UTC suffix | Seconds | Outer calls | Mean cycles | Peak cycles | >=70 | >=80 | >=90 | >100 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 023559 | 90.072 | 90,021 | 278,594.97 | 452,451 | 773 | 598 | 3 | 0 |
+| 023842 | 90.308 | 90,023 | 278,522.95 | 539,495 | 788 | 605 | 4 | 2 |
+
+Each screen passes assertions with 18 inner windows / 90,000 calls, zero
+missing windows, 135 MIDI bursts, one Pattern file cycle and 960,000 internal
+capture frames. Sampled SD underruns and console drops are zero. Two overruns
+in the second screen are isolated. Pooled mean is **278,558.96** versus original
+reference **278,717.13** (-0.057%, too small to establish a robust mean gain).
+>=80% counts fall from **1,430 to 1,203**, about **15.9%** across 180,000 calls.
+Observed peaks remain **94.2606% / 112.3948%**: this does not meet the 80% goal
+or establish better output continuity. Longer-run drift is checked separately
+by the interleaved original reference following the recording-copy trial.
+
+**Retain the bounded shortcut** for the repeated reduction in expensive callback
+frequency. Continue measuring recording publication, preemption and combined
+changes; do not infer that independent improvements add. No new SSL output or
+listening check was performed. Full HV-019 capacity/soak and output gates remain
+open. Evidence: `logs/iterate-ordered-events-*`, `iterate-ordered-current-*`,
+`stereo-0-ladder-20260929-{023559,023842}.{log,json}`.

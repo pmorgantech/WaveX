@@ -1986,6 +1986,13 @@ contrast, touch feel or rendering/audio behavior under load.
 
 ## HV-019 — Note-group allocation policy
 
+**2026-09-28 ordered-events follow-up — still partial:** the scheduler shortcut
+passes 990 tests and reduces >=80% callback frequency about 15.9% in paired
+short screens, but peaks remain 94.3% / 112.4%. Retain the bounded shortcut;
+[exact evidence and limits](callback-performance-log.md#2026-09-28--strictly-ordered-scheduler-events).
+The 80% target, combined-image retest, full soak and physical output/listening
+acceptance remain open.
+
 **2026-09-28 planner-count follow-up — still partial:** the incremental occupied-
 slot count passes all 990 tests and both short workload screens but leaves
 >=80% frequency unchanged and records an isolated overrun. It is rejected;

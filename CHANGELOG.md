@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Skip scheduler sorting when events are already strictly ordered, retaining
+  original equal-key/unsorted behavior. Paired screens reduce >=80% callback
+  frequency about 15.9%; isolated deadline breaches and output gates remain.
+
 - Recorded and rejected incremental admission slot counting: 990 tests pass,
   but paired callback screens show unchanged >=80% frequency and an overrun.
 

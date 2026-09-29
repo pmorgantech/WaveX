@@ -288,14 +288,20 @@ class SequencerScheduler {
         } else
             AppendRange(local, local_count, block_start_frame, block_end_frame);
 
-        if (local_count > 1)
-            std::sort(local, local + local_count, [](const TriggerEvent& a, const TriggerEvent& b) {
-                if (a.frame != b.frame)
-                    return a.frame < b.frame;
-                if (a.track != b.track)
-                    return a.track < b.track;
-                return a.lane < b.lane;
-            });
+        const auto before = [](const TriggerEvent& a, const TriggerEvent& b) {
+            if (a.frame != b.frame)
+                return a.frame < b.frame;
+            if (a.track != b.track)
+                return a.track < b.track;
+            return a.lane < b.lane;
+        };
+        // Track traversal commonly produces strictly ordered events already.
+        // Equal keys still use the original sort, preserving its tie ordering.
+        for (size_t i = 1; i < local_count; ++i)
+            if (!before(local[i - 1], local[i])) {
+                std::sort(local, local + local_count, before);
+                break;
+            }
 
         frame_counter_ = block_end_frame;
         return local_count;

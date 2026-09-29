@@ -365,7 +365,8 @@ host tests or a short callback screen as the full Phase 2.5 gate.
      The [ordinary-batch controlled relocation](callback-performance-log.md#2026-09-28--address-controlled-ordinary-live-batch-placement)
      does not establish a production headroom gain.
      Use the scheduler/exchange/publication scopes to isolate remaining
-     transport commit work; evaluate dirty-Track recording publication without
+     transport commit work; combine and remeasure the retained ordered-event
+     shortcut with dirty-Track recording publication without
      changing the post-step handoff boundary. Arp generation/sorting remain
      in the parent sequencer scope. Preserve admission order, stealing/choke
      policy, rejection invariants and identities.
