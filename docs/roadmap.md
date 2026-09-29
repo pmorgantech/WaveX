@@ -180,12 +180,24 @@ and validate its adaptive DWT budget, including SD latency beyond the target.
 Add bulk render assignment replacement, slicing and offline mangling.
 Use the central protocol reservations and CMSIS-DSP where appropriate.
 
-Prepare reduced-rate assets for [vintage sampler grit](architecture-notes.md#vintage-sampler-grit):
-27.7/22.05 kHz, companded 8-bit quantization, rate-based pitch, pre/post filters
-and gentle saturation. The [playback model](features/vintage-sampler-math.md)
-keeps the engine at 48 kHz and simulates per-voice sample clocks; complete
-offline prints are optional. Runtime reconstruction remains unscheduled pending
-a separate callback-capacity gate.
+Extend [EII preparation](features/offline-sample-editing.md#eii-preparation-as-built-groundwork-2026-09-28)
+with 27.7/22.05 kHz capture filtering/rate conversion, preserving rate identity,
+root tuning and remapped markers. Validate native-rate preparation, tagging,
+listening, recovery and render timing at HV-043.
+
+**Held-sample playback — explicitly backlogged by the user, 2026-09-28.**
+Keep the live callback unchanged for preparation work. Before activating the
+prepared tag, design immutable per-source playback settings and use the existing
+fractional accumulator at fixed 48 kHz; do not decode mu-law per output sample.
+Compare a host-grid hold with fractional-edge reconstruction, including stereo,
+both oscillators, loops, high-pitch event bounds and streamed audition parity.
+Select interpolation/hold outside the sample loop where possible; account for
+code duplication, ITCM and state size as well as arithmetic. Adoption requires
+matched baseline/candidate DWT measurements and full-load/output-continuity
+acceptance, including ordinary untagged playback. Pre/post filters, optional
+saturation and complete offline prints remain separate work in the
+[playback model](features/vintage-sampler-math.md). No runtime capacity gate is
+closed by the offline preparation tests.
 
 **Gate:** record, edit, slice, assign and sequence entirely on-device while
 playback remains uninterrupted.

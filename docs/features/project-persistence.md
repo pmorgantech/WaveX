@@ -55,7 +55,7 @@ lanes and future settings require their own versioned chunks when implemented.
 ## File transaction
 
 [project_file.hpp](../../firmware/shared/wxcf/project_file.hpp) defines the
-schema: WXCF Project file type 6, version 1.5, with HEAD, Bank-reference,
+schema: WXCF Project file type 6, version 1.8, with HEAD, Bank-reference,
 per-Track, per-Pattern, per-Song, per-sample edit and optional MIDI Bank mapping
 chunks. Pre-1.5 files load with an empty mapping. Each mapping record contains
 a 14-bit number and saved Bank name; duplicate addresses or records are invalid. Version 1.0 files
@@ -230,3 +230,11 @@ outside the edit record. Recall applies the captured setting before preparing
 voice snapshots and does not adopt a newer external sidecar. See
 [stereo sample editing](offline-sample-editing.md#stereo-markers-seam-checks-and-playback-crossfade)
 for overlap and loop-period semantics.
+
+### Sample preparation (schema 1.8)
+
+Project 1.8 retains the sample's EII preparation tag in the versioned sample-edit
+record. It stores no Pool ownership flags and does not enable held-DAC playback.
+Earlier sample chunks require that field to be zero and restore no preparation
+tag; a Project snapshot overrides external sidecar metadata. See
+[EII preparation](offline-sample-editing.md#eii-preparation-as-built-groundwork-2026-09-28).

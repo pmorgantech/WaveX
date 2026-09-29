@@ -473,6 +473,29 @@ TEST(ProjectFile, LegacySampleChunkDefaultsCrossfadeOffAndRejectsReservedBits) {
     EXPECT_EQ(Decode(file, *out), Result::Invalid);
 }
 
+TEST(ProjectFile, EiiPreparationRoundTripAndLegacyOrUnknownFlagsAreRejected) {
+    auto p = Example();
+    AddSample(*p);
+    p->samples[0].preparation_flags = Protocol::SAMPLE_META_EII_PREPARED;
+    auto file = Encode(*p);
+    auto out = std::make_unique<Sequencer::Project>();
+    ASSERT_EQ(Decode(file, *out), Result::Done);
+    EXPECT_EQ(out->samples[0].preparation_flags, Protocol::SAMPLE_META_EII_PREPARED);
+    const auto chunk = file.bytes.size() - ProjectFile::kSampleBytes - 8;
+    Wxcf::detail::WriteU16LE(file.bytes.data() + chunk + 2, 0x0107);
+    EXPECT_EQ(Decode(file, *out), Result::Invalid);
+    file.bytes.back() = 0;
+    ASSERT_EQ(Decode(file, *out), Result::Done);
+    EXPECT_EQ(out->samples[0].preparation_flags, 0);
+    Wxcf::detail::WriteU16LE(file.bytes.data() + chunk + 2, ProjectFile::kVersion);
+    file.bytes.back() = Protocol::SAMPLE_META_PINNED;
+    EXPECT_EQ(Decode(file, *out), Result::Invalid);
+    p->samples[0].preparation_flags = 0x80;
+    Memory invalid;
+    ProjectFile::Encoder encoder(invalid.Io(), *p);
+    EXPECT_EQ(AdvanceAll(encoder, invalid), Result::Invalid);
+}
+
 TEST(ProjectFile, MusicalSettingsRoundTripLegacyDefaultsAndValidation) {
     auto p = Example();
     p->quantize = 2;

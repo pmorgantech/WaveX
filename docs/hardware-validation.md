@@ -4571,3 +4571,46 @@ Refresh/copy. Record date, both image hashes and adapter/media identities.
 **Pass:** dated evidence for every case, correct file bytes and ownership, no
 false result, data loss or audio interruption. Hands-on setup/listening remains
 deferred. Preserve the 85.3713%/86.5040% capacity findings and Phase 2 gate.
+
+## HV-043 — EII offline preparation and tagging
+
+**Status:** Open, 2026-09-28. Host checks cover codec levels, normalization,
+stereo balance, persistence, cancellation and file-job failures. No panel,
+listening, SD recovery or loaded-render timing acceptance is claimed.
+**Design:** [EII preparation](features/offline-sample-editing.md#eii-preparation-as-built-groundwork-2026-09-28),
+[Phase 4 and held-playback backlog](roadmap.md#phase-4--offline-editing-and-mangling).
+**Setup:** matching firmware, expendable SD, quiet mono/stereo PCM16 WAVs,
+silence, a file with its peak outside a selected trim, and a near-full-scale
+source. Include 27,700 and 48,000 Hz sources. Record both image hashes and date.
+
+- [ ] **043a — Panel workflow:** Save As → Shift → EII prep: On must show
+  Level: EII peak and prevent changing it. Toggle off to restore ordinary
+  options; Range Loop must clear/disable preparation. Check touch/softkeys,
+  stale/offline state and page reentry. No edit may change the source or bindings.
+- [ ] **043b — Render and listen:** render All and Trim with preparation on.
+  Inspect output PCM16 headers, preserved sample rates and rebased markers.
+  Before optional fade printing, a non-silent region must reach the largest
+  positive or negative mu-law decoded level, 32124 in magnitude, using one
+  stereo-linked gain. Silence stays zero; quiet-channel balance survives.
+  Review source/result and assign the copy. Compare at matched listening levels;
+  do not mistake mandatory normalization for converter colour. Confirm this
+  groundwork retains ordinary interpolated playback at every note.
+- [ ] **043c — Persistence:** reload the copy and inspect its preparation flag
+  in single/paged Pool metadata. Save/load an Instrument referencing it, then
+  save/reboot/load a Project. Keep sample geometry and tag; old untagged files
+  default untagged. Copy/save must not persist resident/pinned ownership flags.
+- [ ] **043d — Failure and recovery:** cancel during scan and output, fill/remove
+  the card, disconnect the frontend and interrupt publication on expendable
+  media. Require no source overwrite, false success or automatic mutation replay.
+  Inspect owned/orphan temporary files before retrying with a new name.
+- [ ] **043e — Render under load:** compare baseline/candidate images while
+  resident notes, sequencer, arpeggiator and MIDI run during a long preparation.
+  Record foreground step peaks/overruns, callback DWT mean/max and independent
+  output continuity. Check stop/note-off responsiveness and SD recovery; audition
+  and competing file work stay excluded by existing admission. No new callback
+  DSP is present, but foreground storage/bus contention still needs measurement.
+
+**Pass:** all checks have dated image/evidence records, correct output and
+ownership, no new audio interruption or unbounded foreground stall. This does
+not close Phase 2 capacity or approve held-sample playback. Capture-rate
+conversion/filtering and live held-DAC integration remain software backlog.

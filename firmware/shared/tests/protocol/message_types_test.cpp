@@ -1266,7 +1266,7 @@ TEST_F(MessageTypeTest, SampleMetadataRoundTrip) {
     original.bits_per_sample = 24;
     original.loop_enabled = 1;
     original.channel_mode = SAMPLE_CH_MONO_SUM;
-    original.flags = 1;
+    original.flags = SAMPLE_META_RESIDENT | SAMPLE_META_PINNED | SAMPLE_META_EII_PREPARED;
     detail::CopyWireString(original.name, sizeof(original.name), "amen-full.wav");
 
     size_t created =

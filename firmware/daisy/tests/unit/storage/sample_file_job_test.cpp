@@ -4,6 +4,7 @@
 
 #include "fatfs_mock.h"
 
+#include "audio/mu_law.hpp"
 #include <cstdlib>
 
 namespace {
@@ -95,6 +96,97 @@ TEST_F(SampleFileJobTest, CopyYieldsAndPublishesIndependentAudioAndSidecar) {
     EXPECT_EQ(restored.start_frame, 50u);
     Begin(SAMPLE_FILE_COPY, 2);
     EXPECT_EQ(Complete(), SAMPLE_FILE_EXISTS);
+}
+
+TEST_F(SampleFileJobTest, EiiPreparationNormalizesSelectedStereoRangeAndRetainsSourceRate) {
+    auto& fs = MockFatFS::Instance();
+    auto* source = fs.MutableFile("/samples/source.wav");
+    // A louder frame outside the trim must not lower the prepared region's level.
+    for (size_t frame = 0; frame < 5000; ++frame) {
+        const int16_t left = frame < 50 ? 30000 : 1000;
+        const int16_t right = frame < 50 ? -30000 : -250;
+        std::memcpy(source->data() + 44 + frame * 4, &left, 2);
+        std::memcpy(source->data() + 46 + frame * 4, &right, 2);
+    }
+    const auto original = *source;
+    geometry.sample.flags = SAMPLE_META_RESIDENT | SAMPLE_META_PINNED;
+    Begin(SAMPLE_FILE_RENDER_TRIM_GAIN, 1, SAMPLE_FILE_FLAG_EII_PREPARE);
+    // EII normalization overrides saved attenuation even through a GAIN request.
+    for (unsigned i = 0; job.Busy() && i < 150; ++i) {
+        job.Pump();
+        job.ObserveStep(480u * 2500u, 480u);
+    }
+    ASSERT_FALSE(job.Busy());
+    ASSERT_EQ(job.Error(), SAMPLE_FILE_OK);
+    EXPECT_EQ(*fs.GetFile("/samples/source.wav"), original);
+    const auto* output = fs.GetFile("/samples/Copy.wav");
+    ASSERT_NE(output, nullptr);
+    ASSERT_EQ(output->size(), 44u + 4450u * 4u);
+    EXPECT_EQ(Wxcf::detail::ReadU32LE(output->data() + 24), 48000u);
+    for (size_t offset = 44; offset < output->size(); offset += 4) {
+        int16_t left, right;
+        std::memcpy(&left, output->data() + offset, 2);
+        std::memcpy(&right, output->data() + offset + 2, 2);
+        ASSERT_EQ(left, 32124);          // largest positive mu-law code, not linear PCM max
+        ASSERT_NEAR(right, -8192, 256);  // one stereo-linked gain, not per-channel peaks
+        ASSERT_EQ(Audio::MuLaw::Decode(Audio::MuLaw::Encode(right)), right);
+    }
+    SampleFile::Document file;
+    ASSERT_TRUE(Storage::ProbeSampleFile("/samples/Copy.wav", file));
+    auto metadata = file.sample;
+    ASSERT_EQ(Storage::ReadSampleSidecar("/samples/Copy.wav", file, metadata),
+              Storage::SampleSidecarResult::Loaded);
+    EXPECT_EQ(metadata.flags, SAMPLE_META_EII_PREPARED);
+    EXPECT_EQ(metadata.bits_per_sample, 16);
+    EXPECT_EQ(metadata.gain_db_x10, 0);
+    EXPECT_EQ(metadata.total_frames, 4450u);
+    EXPECT_EQ(metadata.start_frame, 0u);
+    EXPECT_EQ(metadata.fade_in_ms, geometry.sample.fade_in_ms);
+}
+
+TEST_F(SampleFileJobTest, EiiPreparationScansWholeFileBeforeQuantizingAndKeepsSilence) {
+    auto& fs = MockFatFS::Instance();
+    auto* source = fs.MutableFile("/samples/source.wav");
+    std::fill(source->begin() + 44, source->end(), uint8_t(0));
+    const int16_t first = 100, last = -1000;
+    std::memcpy(source->data() + 44, &first, 2);
+    std::memcpy(source->data() + source->size() - 2, &last, 2);
+    Begin(SAMPLE_FILE_COPY, 1, SAMPLE_FILE_FLAG_EII_PREPARE);
+    ASSERT_EQ(Complete(), SAMPLE_FILE_OK);
+    const auto* output = fs.GetFile("/samples/Copy.wav");
+    int16_t low, peak;
+    std::memcpy(&low, output->data() + 44, 2);
+    std::memcpy(&peak, output->data() + output->size() - 2, 2);
+    EXPECT_NEAR(low, 3277, 128);
+    EXPECT_EQ(peak, -32124);
+    EXPECT_TRUE(std::all_of(
+        output->begin() + 46, output->end() - 2, [](uint8_t byte) { return byte == 0; }));
+    fs.RemoveFile("/samples/Copy.wav");
+    fs.RemoveFile("/samples/Copy.wav.wxs");
+    source = fs.MutableFile("/samples/source.wav");
+    std::fill(source->begin() + 44, source->end(), uint8_t(0));
+    Begin(SAMPLE_FILE_COPY, 2, SAMPLE_FILE_FLAG_EII_PREPARE);
+    ASSERT_EQ(Complete(), SAMPLE_FILE_OK);
+    output = fs.GetFile("/samples/Copy.wav");
+    EXPECT_TRUE(
+        std::all_of(output->begin() + 44, output->end(), [](uint8_t byte) { return byte == 0; }));
+}
+
+TEST_F(SampleFileJobTest, EiiPreparationFailureAndCancellationNeverPublishOrModifySource) {
+    const auto source = *MockFatFS::Instance().GetFile("/samples/source.wav");
+    Begin(SAMPLE_FILE_COPY, 1, SAMPLE_FILE_FLAG_EII_PREPARE);
+    job.Pump();
+    job.Pump();
+    job.Pump();  // peak scan; cancellation must still own no published output
+    job.Cancel();
+    EXPECT_EQ(job.Error(), SAMPLE_FILE_CANCELLED);
+    EXPECT_EQ(MockFatFS::Instance().GetFile("/samples/Copy.wav"), nullptr);
+    Begin(SAMPLE_FILE_COPY, 2, SAMPLE_FILE_FLAG_EII_PREPARE);
+    MockFatFS::Instance().write_limit = 100;
+    EXPECT_EQ(Complete(), SAMPLE_FILE_IO);
+    EXPECT_EQ(MockFatFS::Instance().GetFile("/samples/Copy.wav"), nullptr);
+    EXPECT_EQ(MockFatFS::Instance().GetFile("/samples/Copy.wav.wxs"), nullptr);
+    EXPECT_EQ(*MockFatFS::Instance().GetFile("/samples/source.wav"), source);
 }
 TEST_F(SampleFileJobTest, RenderChunkAdaptsToMeasuredStepCost) {
     Begin(SAMPLE_FILE_RENDER_TRIM);

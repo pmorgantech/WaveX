@@ -751,7 +751,7 @@ capture ownership; audio recording remains a separate subsystem.
 ## Standalone sample files (as-built)
 
 Sample file requests validate exact payload size, nonzero request ID, operation,
-sample identity for mutations, reserved zero and bounded strings. The backend
+sample identity for mutations, allowed operation flags and bounded strings. The backend
 retains one active and one completed request ID; repeated IDs do not replay a
 mutation. GET is available during a job. The frontend polls at 300 ms, disables
 mutations when status is older than 1.5 seconds and never automatically resends
@@ -781,12 +781,21 @@ chosen PCM16 range before writing a full-scale-peak render. Both passes report
 progress through the same correlated status; they create no output before the
 scan completes. Saved gain metadata is reset in the output.
 The request's former reserved byte now admits only
-`SAMPLE_FILE_FLAG_PRINT_FADES` and `SAMPLE_FILE_FLAG_REVERSE` for COPY/RENDER.
+`SAMPLE_FILE_FLAG_PRINT_FADES`, `SAMPLE_FILE_FLAG_REVERSE` and
+`SAMPLE_FILE_FLAG_EII_PREPARE` for COPY/RENDER (excluding standalone loop render).
 The first applies saved region fades
 to a PCM16 render and clears fade metadata on the new sidecar; active loop
 crossfade is refused. The second reverses whole PCM frames and mirrors the
 region/loop sidecar bounds. Both flags may be combined. The packed request
 size and wire version are unchanged.
+EII preparation forces stereo-linked peak normalization of the selected PCM16
+range before mu-law encode/decode, regardless of the requested level operation.
+It then applies optional fades/reversal and publishes a PCM16 WAV at the source
+rate. `SAMPLE_META_EII_PREPARED` in the unchanged metadata flags byte records
+preparation provenance, not active held-DAC playback. Single and paged metadata
+replies preserve it while deriving resident/pinned ownership separately. Old
+backends reject the new request flag; use matching images. See
+[EII preparation](offline-sample-editing.md#eii-preparation-as-built-groundwork-2026-09-28).
 `SAMPLE_FILE_CANCEL` carries the active operation's request ID and sample ID
 in the unchanged request layout. Only that active pair may stop a job; the
 terminal status retains the original operation and request ID with

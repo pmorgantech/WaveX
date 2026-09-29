@@ -19,8 +19,10 @@ TEST(ProjectSampleEdits, RejectsChangedDependencyWithoutChangingCandidateMetadat
     source.meta.fade_out_ms = 20;
     source.meta.loop_enabled = 1;
     source.meta.channel_mode = Protocol::SAMPLE_CH_LEFT;
+    source.meta.flags |= Protocol::SAMPLE_META_EII_PREPARED;
     Sequencer::ProjectSample saved;
     ASSERT_TRUE(CaptureProjectSample(source, saved));
+    EXPECT_EQ(saved.preparation_flags, Protocol::SAMPLE_META_EII_PREPARED);
     LoadedSampleInfo candidate;
     FillLoadedSample(candidate, 2048, "/sample.wav", resident, {});
     candidate.meta.total_frames = 24000;
@@ -38,5 +40,9 @@ TEST(ProjectSampleEdits, RejectsChangedDependencyWithoutChangingCandidateMetadat
     EXPECT_EQ(candidate.meta.generation, 1);
     ASSERT_TRUE(ApplyProjectSample(saved, candidate));
     EXPECT_EQ(candidate.meta.generation, 1);
+    EXPECT_EQ(candidate.meta.flags,
+              Protocol::SAMPLE_META_RESIDENT | Protocol::SAMPLE_META_EII_PREPARED);
+    saved.preparation_flags = 0;
+    ASSERT_TRUE(ApplyProjectSample(saved, candidate));
     EXPECT_EQ(candidate.meta.flags, Protocol::SAMPLE_META_RESIDENT);
 }

@@ -1,6 +1,10 @@
 # Vintage sampler math at a fixed 48 kHz engine rate
 
-**Status: research proposal, 2026-09-17; no firmware implementation.** This note
+**Status: playback research proposal, 2026-09-17.** The
+[2026-09-28 preparation groundwork](offline-sample-editing.md#eii-preparation-as-built-groundwork-2026-09-28)
+implements native-rate, peak-normalized mu-law conversion and tagging only;
+the live callback remains unchanged. The smooth quantizer and moving-clock
+reconstruction below remain research models. This note
 develops a companded sampler model for WaveX. The engine and codec remain at
 48,000 Hz; each voice simulates a variable playback clock. Offline preparation
 belongs with Phase 4; new playback reconstruction needs a separately scoped,

@@ -609,6 +609,7 @@ void ProjectSession::Pump() {
                         m.gain_db_x10 = 0;
                         m.fade_in_ms = m.fade_out_ms = kDefaultDeclickMs;
                         m.loop_crossfade_ms = 0;
+                        m.flags &= ~SAMPLE_META_PERSISTENT_MASK;
                         m.loop_enabled = 0;
                         if (m.channel_mode != SAMPLE_CH_AS_RECORDED) {
                             m.channel_mode = SAMPLE_CH_AS_RECORDED;

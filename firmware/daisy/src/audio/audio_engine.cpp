@@ -897,7 +897,7 @@ static void ClearSequencerVoiceMap(uint16_t tracks = 0xFFFFu) {
 // pinned) rides along from the Pool record when there is one.
 static void PushSampleMeta(const LoadedSampleInfo& info) {
     SampleMetadata wire = info.meta;
-    wire.flags = SAMPLE_META_RESIDENT;
+    wire.flags = (wire.flags & SAMPLE_META_PERSISTENT_MASK) | SAMPLE_META_RESIDENT;
     if (s_pool) {
         if (const SamplePool::Record* r = s_pool->Find(info.sample_id)) {
             wire.used_by = r->used_by;
@@ -1126,7 +1126,8 @@ void RequestSampleMetaPage(uint16_t first, uint8_t count) {
 static void MetaForWire(const SamplePool::Record& r, SampleMetadata& out) {
     out = r.payload.meta;
     out.used_by = r.used_by;
-    out.flags = SAMPLE_META_RESIDENT | (r.pinned ? SAMPLE_META_PINNED : 0);
+    out.flags = (out.flags & SAMPLE_META_PERSISTENT_MASK) | SAMPLE_META_RESIDENT |
+                (r.pinned ? SAMPLE_META_PINNED : 0);
 }
 
 static void PumpSampleMetaPage() {

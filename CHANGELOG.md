@@ -13,6 +13,13 @@ versioning and release process.
 
 ### Added
 
+- Added Save As **EII prep**: stereo-linked peak normalization followed by
+  offline 8-bit mu-law encode/decode to a new PCM16 WAV at the source rate.
+  Sidecar/Project persistence and Pool metadata retain its preparation tag.
+  The live callback is unchanged; held-DAC playback and capture-rate conversion
+  remain backlogged. Hardware listening, UI, recovery and render-load acceptance
+  remain open in HV-043.
+
 - Recording now publishes changed Tracks at the existing step boundary,
   preserving gate release, target changes, motion locks and replacement behavior.
   993 tests pass; paired screens reduce >=80% callback frequency about 96.7%.

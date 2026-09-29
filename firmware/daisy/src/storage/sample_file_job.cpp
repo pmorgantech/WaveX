@@ -3,6 +3,7 @@
 #include "dsp/basic_math_functions.h"
 #include "dsp/statistics_functions.h"
 
+#include "audio/mu_law.hpp"
 #include "audio/sample_gain.hpp"
 #include "audio/sample_load_info.hpp"
 #include "audio/sample_loop.hpp"
@@ -131,8 +132,13 @@ bool SampleFileJob::Begin(const SampleFileOpMessage& request,
                    request.op == SAMPLE_FILE_RENDER_TRIM_NORMALIZE;
     render_gain_ =
         request.op == SAMPLE_FILE_RENDER_GAIN || request.op == SAMPLE_FILE_RENDER_TRIM_GAIN;
+    eii_prepare_ = (request.reserved & SAMPLE_FILE_FLAG_EII_PREPARE) != 0;
     normalize_ = request.op == SAMPLE_FILE_RENDER_NORMALIZE ||
-                 request.op == SAMPLE_FILE_RENDER_TRIM_NORMALIZE;
+                 request.op == SAMPLE_FILE_RENDER_TRIM_NORMALIZE || eii_prepare_;
+    // EII preparation always uses the full code range. One peak across both
+    // channels replaces saved input gain; later playback gain remains free.
+    if (eii_prepare_)
+        render_gain_ = false;
     render_fades_ = (request.reserved & SAMPLE_FILE_FLAG_PRINT_FADES) != 0;
     reverse_ = (request.reserved & SAMPLE_FILE_FLAG_REVERSE) != 0;
     render_loop_ = request.op == SAMPLE_FILE_RENDER_LOOP;
@@ -386,6 +392,8 @@ void SampleFileJob::Pump() {
                 }
                 if (render_gain_ || normalize_)
                     output.gain_db_x10 = 0;
+                if (eii_prepare_)
+                    output.flags |= SAMPLE_META_EII_PREPARED;
                 if (render_fades_)
                     output.fade_in_ms = output.fade_out_ms = 0;
                 snapshot_.data_offset = 44;
@@ -577,6 +585,8 @@ void SampleFileJob::Pump() {
                               normalize_shift_,
                               reinterpret_cast<q15_t*>(block_),
                               bytes / 2u);
+            if (eii_prepare_)
+                Audio::MuLaw::Prepare(reinterpret_cast<int16_t*>(block_), bytes / 2u);
             if (render_fades_ && fade_.Active()) {
                 const uint32_t channels = snapshot_.sample.channels;
                 const uint32_t frames = bytes / (channels * sizeof(int16_t));

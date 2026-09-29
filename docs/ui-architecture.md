@@ -187,6 +187,14 @@ of copy length, stale status disables writes, and reconnects never replay a
 mutation. See [the save model](features/offline-sample-editing.md#standalone-edits-as-built)
 and HV-025 for recovery and remaining hardware checks.
 
+Save As → Shift → EII prep toggles offline preparation for Range All/Trim.
+Its mandatory stereo-linked peak normalization appears as **Level: EII peak**;
+Range Loop clears preparation. The hint explains that source rate and current
+playback behaviour stay unchanged. The flag is draft state on this page until
+Save copy succeeds; it never modifies the source. See
+[EII preparation](features/offline-sample-editing.md#eii-preparation-as-built-groundwork-2026-09-28)
+and HV-043.
+
 Sample Edit has eight paged controls, including a 0–20 ms Crossfade card.
 Shift's third key is Snap for a focused marker, Gain 0dB for gain, and Check
 Seam for fade/crossfade controls. Snap/check replies are correlated value

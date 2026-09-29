@@ -1,7 +1,8 @@
 # Offline Sample Editing & DSP Mangling — Design
 
 **Status**: Standalone non-destructive persistence and the first Phase 4 render
-operations (trim, PCM16 gain, normalize, fade print, reverse and loop renders to a new WAV) are implemented. The remaining destructive
+operations (trim, PCM16 gain, normalize, fade print, reverse, loop renders and
+native-rate EII preparation to a new WAV) are implemented. The remaining destructive
 operations below remain target design in `roadmap.md`.
 **Core rule** (from `architecture.md` §1/§6): destructive sample editing and DSP mangling are **offline render jobs**. They never run in the audio callback, and playback must continue glitch-free while a render is in progress.
 
@@ -37,10 +38,10 @@ no leading/trailing spaces; the backend appends `.wav`. Existing targets are
 never overwritten. Save As leaves the current sample and Track bindings alone;
 load the new copy through Browse. It does not crop, normalize or bake gain into PCM.
 
-The sidecar is a WXCF 1.1 type-8 document (1.0 remains readable), defined and tested in
+The sidecar is a WXCF 1.2 type-8 document (1.0/1.1 remain readable), defined and tested in
 [`sample_file.hpp`](../../firmware/shared/wxcf/sample_file.hpp). It stores file
 geometry and edit parameters, excluding runtime IDs, paths, names and Pool
-ownership. Bounds and geometry must validate before any edit is applied.
+ownership. It also retains the EII preparation tag. Bounds and geometry must validate before any edit is applied.
 Geometry matching detects length/format changes, not replacement PCM with
 identical geometry; this version has no content hash. Missing sidecars mean
 unedited defaults. Invalid or unreadable sidecars fail loading instead of
@@ -74,6 +75,47 @@ inspected/removed on a computer. FAT publication of a WAV/sidecar pair is not a
 power-loss-atomic transaction. See [HV-025](../hardware-validation.md#hv-025--standalone-sample-saves)
 for the passing two-board save/recall checks and remaining physical recovery
 work; host tests do not establish card durability.
+
+### EII preparation (as-built groundwork, 2026-09-28)
+
+In **Save As → Shift → EII prep: On**, choose Range All or Trim and a new
+name, then Save copy. The original WAV, resident PCM and Track bindings remain
+unchanged. Range Loop disables/clears EII preparation. Review copy loads and
+auditions the result through the existing workflow.
+
+The foreground job scans the selected PCM16 range for its absolute peak across
+both channels, applies one common normalization gain, then performs 8-bit
+mu-law encoding and decoding. Normalization is mandatory for this mode: it
+replaces Level Keep/Gain/Norm and clears the output gain metadata. Silence stays
+zero; stereo balance is preserved. The largest mu-law decoded magnitude is
+32124, which uses the full code range even though it is below PCM16's 32767.
+There is no second normalization after decoding. Optional fade printing follows
+quantization; reverse changes whole-frame order. No dither is added.
+
+The file remains **PCM16 at the source sample rate**, with unchanged duration
+unless Range Trim is selected. It is not a packed 8-bit WAV and gives no RAM
+saving. The codec uses G.711 decoder levels with a symmetric PCM16 encoder;
+it is an EII-inspired preparation baseline, not a measured AM6072 transfer
+function. The smooth logarithmic quantizer in the earlier math experiment
+is a separate research model.
+
+`SAMPLE_META_EII_PREPARED` marks the new asset's preparation provenance and
+future held-DAC playback intent. It is separate from Pool resident/pinned
+ownership, survives Save/Save As, loading and Project capture/restore, and
+does **not** activate a playback mode. Subsequent sample renders retain that
+provenance even if gain/fade processing changes the exact decoded levels.
+Sidecar 1.2 and Project 1.8 persist only the defined preparation bits; older
+files default to no tag. Older sidecar readers reject the new chunk version;
+older Project readers reject the nonzero preparation field rather than silently
+losing it. The wire layouts remain unchanged.
+
+The user explicitly deferred live held-sample playback on 2026-09-28. This
+change adds no callback work, voice state, decoding or interpolation switch.
+27.7/22.05 kHz capture filtering/rate conversion and held-DAC reconstruction
+remain in [Phase 4](../roadmap.md#phase-4--offline-editing-and-mangling).
+Use a source already at the desired rate for this first preparation stage.
+Listening, panel flow, recovery and concurrent-render timing remain open in
+[HV-043](../hardware-validation.md#hv-043--eii-offline-preparation-and-tagging).
 
 ### Playback channels
 
@@ -307,7 +349,7 @@ hardware and storage scheduling is redesigned.
 | 5 — analysis | transient detection for auto-slice, loudness scan, silence trim | feeds the slicer UI; runs as a render job that outputs markers (sidecar), not audio |
 
 The requested [vintage sampler grit](../architecture-notes.md#vintage-sampler-grit)
-extends the character tier: 27.7/22.05 kHz rate reduction, companded 8-bit
+extends the character tier beyond native-rate EII preparation: 27.7/22.05 kHz rate reduction, companded 8-bit
 quantization, explicit pre/post filtering and optional post-filter saturation.
 After the basic render pipeline, prepare reduced-rate decoded PCM16 assets for
 the requested [virtual-clock playback at fixed 48 kHz](vintage-sampler-math.md).

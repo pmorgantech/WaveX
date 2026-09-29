@@ -469,7 +469,11 @@ current gate requires a specific piece.
 
 ## Vintage sampler grit
 
-**Requested 2026-09-17; feature direction, not implemented.** The goal is
+**Requested 2026-09-17; preparation groundwork added 2026-09-28.** Native-rate,
+peak-normalized mu-law preparation and persistent tagging are described in
+[offline editing](features/offline-sample-editing.md#eii-preparation-as-built-groundwork-2026-09-28).
+Live held-sample playback is explicitly backlogged; this section describes
+the remaining sound direction. The goal is
 early-sampler character on one-shots that can be layered into Instruments.
 Offline asset preparation belongs with Phase 4, after the basic render,
 audition and save pipeline. The engine remains at **48 kHz**; the requested live

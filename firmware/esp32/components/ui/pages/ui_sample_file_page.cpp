@@ -165,6 +165,7 @@ class SampleFilePage : public UIPage {
                            if (range_ == Range::Loop) {
                                level_mode_ = 0;
                                reverse_ = render_fades_ = false;
+                               eii_prepare_ = false;
                            }
                            std::snprintf(
                                message_,
@@ -182,11 +183,12 @@ class SampleFilePage : public UIPage {
                        ready(),
                        "Waiting for file status"};
         if (copy_)
-            keys[3] = {level_mode_ == 0   ? "Level: Keep"
+            keys[3] = {eii_prepare_       ? "Level: EII peak"
+                       : level_mode_ == 0 ? "Level: Keep"
                        : level_mode_ == 1 ? "Level: Gain"
                                           : "Level: Norm",
                        [this] {
-                           if (!optionsReady())
+                           if (!optionsReady() || eii_prepare_)
                                return;
                            level_mode_ = (level_mode_ + 1) % 3;
                            std::snprintf(message_,
@@ -199,8 +201,9 @@ class SampleFilePage : public UIPage {
                            render();
                            UINavigator::instance().refreshSoftkeys();
                        },
-                       optionsReady(),
-                       optionsWhy()};
+                       optionsReady() && !eii_prepare_,
+                       eii_prepare_ ? "EII preparation always peak-normalizes before encoding"
+                                    : optionsWhy()};
         if (copy_)
             keys[5] = {range_ == Range::Loop ? "Fades: Clear"
                        : render_fades_       ? "Fades: Print"
@@ -224,7 +227,7 @@ class SampleFilePage : public UIPage {
     }
     std::array<Softkey, NUM_SOFTKEYS> getShiftedSoftkeys() override {
         auto keys = getSoftkeys();
-        if (copy_ && !sheet_.open())
+        if (copy_ && !sheet_.open()) {
             keys[1] = {"Review copy",
                        [this] {
                            if (ready() && review_path_[0])
@@ -233,6 +236,26 @@ class SampleFilePage : public UIPage {
                        },
                        ready() && review_path_[0],
                        "Save a copy successfully first"};
+            keys[2] = {
+                eii_prepare_ ? "EII prep: On" : "EII prep: Off",
+                [this] {
+                    if (!optionsReady())
+                        return;
+                    eii_prepare_ = !eii_prepare_;
+                    std::snprintf(
+                        message_,
+                        sizeof(message_),
+                        "%s",
+                        eii_prepare_
+                            ? "Peak-normalize, then print 8-bit mu-law to PCM16 at the source "
+                              "rate. Tag for future EII playback; playback stays unchanged."
+                            : "EII preparation off. Keep the selected copy/render options.");
+                    render();
+                    UINavigator::instance().refreshSoftkeys();
+                },
+                optionsReady(),
+                optionsWhy()};
+        }
         return keys;
     }
     size_t consoleState(char* out, size_t cap, size_t len) override {
@@ -242,7 +265,7 @@ class SampleFilePage : public UIPage {
             out + len,
             cap - len,
             " samplefileid=%u fileready=%u filebusy=%u fileprogress=%u filepending=%lu "
-            "fileerror=%u filecompleted=%lu filerange=%u",
+            "fileerror=%u filecompleted=%lu filerange=%u fileeii=%u",
             sample_id_,
             ready(),
             status_.busy,
@@ -250,7 +273,8 @@ class SampleFilePage : public UIPage {
             static_cast<unsigned long>(pending_),
             status_.error,
             static_cast<unsigned long>(status_.completed_request_id),
-            static_cast<unsigned>(range_));
+            static_cast<unsigned>(range_),
+            eii_prepare_);
         return n > 0 ? len + static_cast<size_t>(n) : len;
     }
     bool consoleCommand(const char* args, char* reply, size_t cap) override {
@@ -319,18 +343,21 @@ class SampleFilePage : public UIPage {
         request.request_id = nextId();
         request.sample_id = sample_id_;
         const bool render_trim = range_ == Range::Trim;
+        const bool normalize = level_mode_ == 2 || eii_prepare_;
         request.op = !copy_                            ? SAMPLE_FILE_SAVE
                      : range_ == Range::Loop           ? SAMPLE_FILE_RENDER_LOOP
-                     : render_trim && level_mode_ == 2 ? SAMPLE_FILE_RENDER_TRIM_NORMALIZE
+                     : render_trim && normalize        ? SAMPLE_FILE_RENDER_TRIM_NORMALIZE
                      : render_trim && level_mode_ == 1 ? SAMPLE_FILE_RENDER_TRIM_GAIN
                      : render_trim                     ? SAMPLE_FILE_RENDER_TRIM
-                     : level_mode_ == 2                ? SAMPLE_FILE_RENDER_NORMALIZE
+                     : normalize                       ? SAMPLE_FILE_RENDER_NORMALIZE
                      : level_mode_ == 1                ? SAMPLE_FILE_RENDER_GAIN
                                                        : SAMPLE_FILE_COPY;
         if (copy_ && range_ != Range::Loop && render_fades_)
             request.reserved = SAMPLE_FILE_FLAG_PRINT_FADES;
         if (copy_ && range_ != Range::Loop && reverse_)
             request.reserved |= SAMPLE_FILE_FLAG_REVERSE;
+        if (copy_ && range_ != Range::Loop && eii_prepare_)
+            request.reserved |= SAMPLE_FILE_FLAG_EII_PREPARE;
         if (copy_)
             std::snprintf(request.name, sizeof(request.name), "%s", field_text_);
         if (inter_mcu_send_sample_file_op(request) != ESP_OK) {
@@ -424,6 +451,7 @@ class SampleFilePage : public UIPage {
     }
     uint16_t sample_id_;
     bool copy_, render_fades_ = false, reverse_ = false;
+    bool eii_prepare_ = false;
     Range range_ = Range::All;
     uint8_t level_mode_ = 0;
     bool alive_ = false, valid_ = false, keys_ready_ = false, cancel_ready_ = false;
