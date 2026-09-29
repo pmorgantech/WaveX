@@ -7780,3 +7780,33 @@ Profile SHA256:
 Normal/detail SHA256:
 `2e0355a73a2faf05a3b9434ad26683c245aeb81e7c2cdef52bada1990db8d2f2` /
 `d9676ac9f8f3366c476a12ed23e567502ba0262ce8c2f9b3a1325aef9ee11676`.
+
+
+## 2026-09-29 — Combined group cache and exact-frame arithmetic (not retained)
+
+Combine only the two independently tested changes above on the provisional
+production D2 image: owned batch grouping and exact source-frame conversion.
+No new record fields, render-loop changes, source-reset shortcuts or exponent
+memo retention are included. 998 Daisy and 514 shared tests pass, as do all
+three builds and callback-placement checks. Profile ITCM is 60,040 bytes,
+static DTCM 62,200, AXI 516,328 and CPU D2 total 162,240.
+
+| UTC suffix | Mean cycles | Peak cycles | >=70 | >=80 | >=90 | >100 |
+|---|---:|---:|---:|---:|---:|---:|
+| 072850 | 276,912.32 | 415,914 | 337 | 2 | 0 | 0 |
+| 073133 | 276,903.03 | 398,863 | 353 | 1 | 0 | 0 |
+
+Peaks are **86.65% / 83.10%**, and pooled mean is about 0.08% above the earlier
+production D2 reference. The combination does not reach the target or establish
+a repeatable whole-callback benefit; it is **not retained**. Both screens pass
+135 bursts, one Pattern cycle, 960,000 capture frames, eighteen complete
+windows / 90,000 inner calls, zero missing windows and zero sampled SD
+underruns/drops. Output continuity and longer/full-load acceptance remain open.
+
+Source is restored. Evidence: `logs/iterate-group-frame-*`,
+`logs/iterate-production-group-frame-*`, the separately archived exact-frame
+header/test and dated captures. Profile SHA256:
+`72804626acbd0eaf361a4798cd3067ff27721c3ab72f8c5db1716d039ea2769b`.
+Normal/detail:
+`4735b1054eaeea600dc599339f8e1b37edbd35c001cbd0d54f182a7dbd6f5110` /
+`33fe96c2b7d9c3a6722066edbcb40e31a95472fd8804e7fa4a9fe2c1216cf49f`.

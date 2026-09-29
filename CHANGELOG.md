@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Recorded the combined batch-group/exact-frame trial: 998 Daisy and 514
+  shared tests pass, but peaks remain 86.65% / 83.10% without a mean gain.
+  The combination is not retained; capacity and output gates remain open.
+
 - Recorded and rejected starting the sample loop at its active offset:
   callback mean rises about 5.04% despite fewer source-level checks. The
   existing loop remains; peak and independent output qualification stay open.

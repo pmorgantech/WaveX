@@ -392,14 +392,15 @@ host tests or a short callback screen as the full Phase 2.5 gate.
      also fail to improve whole-callback timing. Keep the existing validator;
      the per-batch owned group cache reaches 83.9–84.9% peaks without a mean
      gain. Integrated exact-frame arithmetic fails to repeat its under-80%
-     first peak; evaluate their combination separately. The
+     first peak, and their combination also remains above target without a
+     mean gain. The
      byte-controlled sample-memory A/B reduces mean only 0.54% and retains
      86.6–86.9% peaks; require a broader measured benefit and explicit source
      ownership before introducing a production sample cache.
      Skipping secondary-source reset and retaining private exponent memos
      across retriggers also fail to establish a useful peak gain; both trials
-     are restored. Finish controlled runtime-helper/live-batch placement and
-     combined-burst trials before revisiting these hypotheses. Starting the
+     are restored. Finish controlled runtime-helper/live-batch placement
+     before revisiting these hypotheses. Starting the
      render loop at its active offset regresses mean about 5%; retain the
      original loop unless a new generated-code hypothesis justifies a revisit.
      Tiny helper inlining, native working masks and dense active-group scans

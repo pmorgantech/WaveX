@@ -2756,6 +2756,12 @@ passes 997 Daisy tests and two workload screens, but mean rises about 5.04%
 and peaks are 92.00% / 79.70%. Original code is restored. No output acquisition
 was made; the 80% target and complete output/listening/capacity gates stay open.
 
+**2026-09-29 combined burst trial — gate still partial:**
+The [group-cache/exact-frame combination](callback-performance-log.md#2026-09-29--combined-group-cache-and-exact-frame-arithmetic-not-retained)
+passes 998 Daisy / 514 shared tests and two workload screens. Peaks remain
+86.65% / 83.10%, with no mean gain. It is not retained; longer/full load,
+independent output, physical listening and the provisional SRAM fault stay open.
+
 **Output continuity during sporadic overruns — open (2026-09-28):**
 The [profiling guide](performance_monitoring.md#callback-overruns-versus-stream-starvation)
 distinguishes stream-ring starvation from output deadlines. Existing zero
