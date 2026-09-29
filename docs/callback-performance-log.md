@@ -8100,3 +8100,39 @@ Evidence: `logs/iterate-held-policy-*`,
 Profile SHA256: `291e7da7830fa18dcd5a28c51327962efaea6aaa6a5223e7ce1a4d3771ab19e5`.
 Normal/detail: `57a54a1644a428d1eced5da3aecb7e0604f393b6d1b2ff4e4be8b72b1195a9c6` /
 `850673af759a0144e2dec085129e68f4540c10dd29af79befa1ffd2935eb8066`.
+
+## 2026-09-29 — Combined group cache, specialized render and runtime placement
+
+Combine the independently measured owned group cache, Mono/stereo render
+specialization and three startup-audited libgcc SRAM objects on the provisional
+D2 placement. All **999 Daisy tests** pass; normal/profile/detail builds pass
+placement checks. Profile ITCM is 64,152 bytes, normal 63,752, detail 60,856;
+static DTCM remains 62,200. No resource/workload limit changes are made.
+
+The detailed build emitted the sequencer batch out of line into QSPI. Broaden
+the input-section selector to every emitted TriggerBatch body: the detailed
+sequencer instance is now at `0x30009c48`, size 4,544. Normal/profile binaries
+remain byte-identical after this correction. The expanded direct/tail/veneer
+startup audit finds no pre-copy path into the selected SRAM functions; indirect
+calls remain a source-review limitation. Runtime relocation retains the earlier
+shared-object exclusions and narrow CANTUNWIND-section discard.
+
+| UTC suffix | Mean cycles | Peak cycles | >=70 | >=80 | >=90 | >100 |
+|---|---:|---:|---:|---:|---:|---:|
+| 090011 | 273,196.66 | 356,350 | 319 | 0 | 0 | 0 |
+| 090254 | 273,150.58 | 393,272 | 346 | 1 | 0 | 0 |
+
+Pooled mean falls about **1.27%** versus the provisional D2 pair, but peaks are
+**74.24% / 81.93%**. The repeated sub-80% target is not met, so no ten-minute
+qualification follows this pair. Layout changes prevent attributing the combined
+gain to any one operation. Each 90-second screen passes 135 bursts, one Pattern
+cycle, 960,000 recording frames, 18 complete windows / 90,000 inner calls, no
+missing windows and zero sampled SD underruns/drops. No SSL acquisition was
+made. Source experiments are archived/restored; D2 adoption remains provisional.
+
+Profile SHA256: `f663fbb787362b66e4e2132cd00bc4ced1822c0b9af81285e3e54754fbafaef3`.
+Normal/detail: `9cfb6d5acf23126f0a4ca52c92b35252dde1c300309c7c3e96da5cf4cd35318f` /
+`95a3d53c761e87a1dbcf04fdba99acfc0131eb8a3572a57b97ab46eab5482117`.
+Evidence: `logs/iterate-combined-burst-*`, `logs/iterate-production-combined-burst-*`
+and dated captures. Original debugger fault, independent output, full capacity
+and human listening remain open.

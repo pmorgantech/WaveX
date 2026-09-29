@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Recorded the combined group/render/runtime candidate: 999 tests pass and
+  mean falls about 1.27%, but the repeated peak reaches 81.93%. The 80% target
+  and independent output/recovery gates remain open.
+
 - Recorded and rejected immutable held-policy reuse: 998 tests pass, but
   mean is unchanged and peaks remain 89.71% / 90.05%.
 - Recorded and rejected the held-key free-slot bitmap: 999 tests pass, but

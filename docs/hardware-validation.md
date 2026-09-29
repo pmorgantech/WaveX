@@ -2821,6 +2821,12 @@ passes 998 tests and both 90-second screens, but mean is unchanged and peaks
 remain 89.71% / 90.05%. Original lookup is restored. No output acquisition
 was made; peak margin, recovery, full load and human listening remain open.
 
+**2026-09-29 combined burst candidate — target unmet:**
+The [group/render/runtime combination](callback-performance-log.md#2026-09-29--combined-group-cache-specialized-render-and-runtime-placement)
+passes 999 tests and both short screens. Mean improves about 1.27% versus the
+provisional D2 pair, but peaks are 74.24% / 81.93%; no longer qualification or
+SSL acquisition follows this pair. Recovery, output and full acceptance remain open.
+
 **Output continuity during sporadic overruns — open (2026-09-28):**
 The [profiling guide](performance_monitoring.md#callback-overruns-versus-stream-starvation)
 distinguishes stream-ring starvation from output deadlines. Existing zero
