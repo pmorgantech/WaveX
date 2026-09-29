@@ -2750,6 +2750,12 @@ pass four 90-second screens and 998 Daisy tests per candidate. Peaks remain
 is no new independent output acquisition. Longer/full load, output continuity,
 physical listening and the provisional SRAM fault remain unresolved.
 
+**2026-09-29 render-offset trial — rejected, gate still partial:**
+The [loop-start comparison](callback-performance-log.md#2026-09-29--starting-the-render-loop-at-the-active-offset-rejected)
+passes 997 Daisy tests and two workload screens, but mean rises about 5.04%
+and peaks are 92.00% / 79.70%. Original code is restored. No output acquisition
+was made; the 80% target and complete output/listening/capacity gates stay open.
+
 **Output continuity during sporadic overruns — open (2026-09-28):**
 The [profiling guide](performance_monitoring.md#callback-overruns-versus-stream-starvation)
 distinguishes stream-ring starvation from output deadlines. Existing zero

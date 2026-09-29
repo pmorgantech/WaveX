@@ -7746,3 +7746,37 @@ patches, exact images/ELFs, builds/tests and dated captures are archived under
 |---|---|---|---|
 | Source reset | `fa91113eb613f81005726dcc3a8fc846c2ef131fcb7285b473736b2fe7ac0540` | `aec2bf8c095068e6b11f912d08557a48f89a8d5bf793d6f699882e931ca5b249` | `3c501f72944d7145689b54b497109373a012ef3c50a7bb272ca1ccf7c3913cac` |
 | Retained memo | `d806f65480fc4462aaaa89eb6bfbaaa97efda0884a8463148b0417d0db0715ba` | `7d9aa93cc934752bc0c78d3906e5502ae8a0d8926ebb13c33089501b5eaf3893` | `191c88ce745ddd7f5b53d9964fc72cc2c9a37c16d296670f6364a708b0672eeb` |
+
+
+## 2026-09-29 — Starting the render loop at the active offset (rejected)
+
+A one-line loop transformation begins RenderAdd at the clamped start offset,
+removing the per-sample skip of the silent prefix. Delayed-start and release
+semantics are unchanged; all 997 Daisy tests and three firmware builds pass.
+It uses the provisional production D2 layout. This candidate is **rejected**:
+pooled mean rises about **5.04%**, despite fewer source-level checks.
+
+| UTC suffix | Mean cycles | Peak cycles | >=70 | >=80 | >=90 | >100 |
+|---|---:|---:|---:|---:|---:|---:|
+| 072246 | 290,625.07 | 441,610 | 423 | 2 | 1 | 0 |
+| 072529 | 290,658.50 | 382,582 | 428 | 0 | 0 | 0 |
+
+Peaks are 92.00% / 79.70%; the second low maximum does not erase the first
+breach or the repeatable mean regression. Both screens pass 135 bursts, one
+Pattern cycle, 960,000 capture frames, eighteen complete windows / 90,000 inner
+calls, zero missing windows and zero sampled SD underruns/drops. No output
+acquisition was made, and the original loop is restored.
+
+RenderAdd retains address 0x2484 but grows from 7,444 to 7,472 bytes. Static
+instruction and stack-load/store counts change, confirming different register
+allocation/generated code. Those static totals are not dynamic sample-loop
+costs. Other following code addresses are not held fixed, so this comparison
+does not isolate register allocation from layout as the cause. Evidence:
+`logs/iterate-render-offset-*`, `logs/iterate-render-{d2,render-offset}-body.txt`,
+`logs/iterate-production-render-offset-*` and the dated captures.
+
+Profile SHA256:
+`94f93dc02005068663b4d90810ca9c4d1309f271c099b480084f964f4208feaa`.
+Normal/detail SHA256:
+`2e0355a73a2faf05a3b9434ad26683c245aeb81e7c2cdef52bada1990db8d2f2` /
+`d9676ac9f8f3366c476a12ed23e567502ba0262ce8c2f9b3a1325aef9ee11676`.

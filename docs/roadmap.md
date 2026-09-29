@@ -399,7 +399,9 @@ host tests or a short callback screen as the full Phase 2.5 gate.
      Skipping secondary-source reset and retaining private exponent memos
      across retriggers also fail to establish a useful peak gain; both trials
      are restored. Finish controlled runtime-helper/live-batch placement and
-     render-loop/combined-burst trials before revisiting these hypotheses.
+     combined-burst trials before revisiting these hypotheses. Starting the
+     render loop at its active offset regresses mean about 5%; retain the
+     original loop unless a new generated-code hypothesis justifies a revisit.
      Tiny helper inlining, native working masks and dense active-group scans
      did not establish repeatable peak gains; require a different measured
      hypothesis before revisiting them independently. Exact frame arithmetic

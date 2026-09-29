@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Recorded and rejected starting the sample loop at its active offset:
+  callback mean rises about 5.04% despite fewer source-level checks. The
+  existing loop remains; peak and independent output qualification stay open.
+
 - Recorded and rejected redundant-source-reset and retained exponent-memo
   trials: means barely change and callback peaks remain 86.9–88.7%. Existing
   source/modulation initialization is restored; capacity/output gates stay open.
