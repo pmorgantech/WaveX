@@ -1227,6 +1227,11 @@ versioning and release process.
 
 ### Changed
 
+- Retained the user-accepted combined Daisy callback optimizations measured at
+  81.62% / 80.93% peaks: owned admission-group caching, Mono/stereo rendering,
+  same-callback deferred DSP and audited CPU-SRAM code/runtime placement.
+  Preserved optimization notes, exact image identities and open hardware gates.
+
 - Recorded a clean 330-second direct SSL continuity-probe acquisition spanning
   the complete loaded callback workload; detector sensitivity, earlier partial-block
   findings and the 80% timing/full hardware gates remain explicit and open.

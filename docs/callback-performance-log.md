@@ -1,5 +1,10 @@
 # Daisy callback performance log
 
+**Current acceptance (2026-09-29):** the user accepts the combined 81.62% /
+80.93% candidate for continuation. See [retained components and image identities](callback-optimization-notes.md).
+This supersedes the historical rejection/restoration decisions below; original
+measurements and open hardware checks remain unchanged.
+
 This is the durable report for the recurring callback-headroom gate defined in
 [`performance_monitoring.md`](performance_monitoring.md#callback-headroom-gate).
 One row represents one scenario, captured in its own serial log, on the
@@ -8496,3 +8501,17 @@ in HV-019. The clean 330-second SSL probe is useful bounded evidence, and does
 not close those gates. Future callback work needs new evidence or an explicit
 architecture/DSP tradeoff; it must preserve the fixed workload and musical
 semantics unless that tradeoff is deliberately approved.
+
+## 2026-09-29 — User acceptance of the combined candidate
+
+The user explicitly accepts the 81.62% / 80.93% results as sufficient, requests
+retention/commit of that exact combined candidate and asks to move on. Restore
+its group cache, specialized render, owned pending DSP, CPU D2 placement and
+three audited runtime objects. Preserve the historical results; the earlier
+rejection and restoration decision is superseded for this bundle only.
+
+[Optimization notes](callback-optimization-notes.md) document the retained code,
+exact measured/build identities, invariants, test coverage and memory limits.
+No new optimization search or longer timing qualification is required for this
+acceptance. HV-019 keeps recovery, full capacity/soak, exact-image output and
+listening checks open, including the earlier unreproduced debugger fault.

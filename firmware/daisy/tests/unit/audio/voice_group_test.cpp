@@ -345,3 +345,233 @@ TEST(VoiceGroup, HeldLaneRetriggerEndsOnlyItsOldGroupAndTempoReanchorsGate) {
     voices.Render(l, r, 48);
     EXPECT_EQ(Members(voices, next, true), 1u);
 }
+
+TEST(VoiceGroup, BatchCachedGroupsMatchFreshGroupingAfterRejectionsAndExplicitWrites) {
+    NoteTriggerBatch cached;
+    uint32_t random = 842933;
+    const auto next = [&]() {
+        random ^= random << 13;
+        random ^= random >> 17;
+        random ^= random << 5;
+        return random;
+    };
+    for (uint16_t request = 0; request < 12000; ++request) {
+        SCOPED_TRACE(request);
+        if (request % 11 == 0) {
+            const auto index = next() % WAVEX_NUM_VOICES;
+            auto slot = cached.Slots()[index];
+            if (request % 33 == 0)
+                slot = {};
+            else if (request % 33 == 11)
+                slot.owner.binding = 1 + next() % 4;
+            else {
+                slot.releasing = !slot.releasing;
+                if (slot.id)
+                    slot.channels = 3 - slot.channels;
+            }
+            ASSERT_TRUE(cached.SetSlot(index, slot));
+        }
+        NoteTriggerBatch fresh;
+        for (size_t i = 0; i < cached.Slots().size(); ++i)
+            ASSERT_TRUE(fresh.SetSlot(i, cached.Slots()[i]));
+        TriggerDescription note;
+        note.track = next() % 16;
+        note.count = next() % 6;
+        note.policy.limit = next() % 9;
+        note.policy.mode = static_cast<Allocation::PlayMode>(next() % 2);
+        note.policy.steal = static_cast<Allocation::StealFrom>(next() % 3);
+        for (size_t i = 0; i < note.count; ++i)
+            note.layers[i] = {static_cast<uint8_t>(1 + next() % 2),
+                              static_cast<uint8_t>(next() % 4)};
+        const uint32_t binding = next() % 5;
+        const auto a = cached.Admit(note, binding, request + 1, request);
+        const auto b = fresh.Admit(note, binding, request + 1, request);
+        ASSERT_EQ(a.result, b.result);
+        ASSERT_EQ(a.victims, b.victims);
+        ASSERT_EQ(a.retire_slots, b.retire_slots);
+        ASSERT_EQ(a.new_slots, b.new_slots);
+        for (size_t i = 0; i < cached.Slots().size(); ++i) {
+            const auto& x = cached.Slots()[i];
+            const auto& y = fresh.Slots()[i];
+            ASSERT_EQ(x.id, y.id);
+            ASSERT_EQ(x.owner.binding, y.owner.binding);
+            ASSERT_EQ(x.owner.track, y.owner.track);
+            ASSERT_EQ(x.request, y.request);
+            ASSERT_EQ(x.layer, y.layer);
+            ASSERT_EQ(x.channels, y.channels);
+            ASSERT_EQ(x.choke, y.choke);
+            ASSERT_EQ(x.releasing, y.releasing);
+        }
+    }
+    EXPECT_FALSE(cached.SetSlot(WAVEX_NUM_VOICES, {}));
+}
+
+TEST(VoiceGroup, DeferredDspMatchesEagerAcrossOrderedEventsAndObservations) {
+    for (size_t i = 0; i < 256; ++i)
+        pcm[i] = static_cast<int16_t>((i * 193u) % 22001u - 11000);
+    VoiceManager eager, deferred;
+    eager.Init(48000);
+    deferred.Init(48000);
+    ModSources global{};
+    ModSlotResolver resolver{};
+    for (unsigned round = 0; round < 96; ++round) {
+        SCOPED_TRACE(round);
+        deferred.BeginDeferredDsp();
+        uint64_t last = 0;
+        for (unsigned event = 0; event < 7; ++event) {
+            VoiceTriggerParams layers[4];
+            const uint8_t count = static_cast<uint8_t>(1 + (round + event) % 4);
+            for (uint8_t layer = 0; layer < count; ++layer) {
+                auto& p = layers[layer];
+                p = Layer(static_cast<uint8_t>((round + event) % 4), (round + event) % 3 == 0);
+                p.note = static_cast<uint8_t>(48 + (round + event + layer) % 29);
+                p.trigger_note = static_cast<uint8_t>(48 + (round + event) % 29);
+                p.choke_group = static_cast<uint8_t>(event % 3);
+                p.one_shot = event % 4 == 0;
+                p.start_offset_frames = static_cast<uint16_t>(event % 8);
+                p.filter_topology = round % 2 ? FilterTopology::Ladder : FilterTopology::WaveXSvf;
+                p.filter_mode = static_cast<SvfFilter::Mode>((round + event) % 4);
+                p.filter_cutoff_hz = 700.f + 173.f * event;
+                p.filter_resonance = .31f;
+                p.filter_config.drive = .2f;
+                p.attack_s = .002f;
+                p.loop_end = 64;
+                p.loop_crossfade_ms = 1;
+                p.sample_rate_hz = 44100;
+                p.secondary = static_cast<const VoiceSampleParams&>(p);
+                p.secondary.pitch_ratio_mul = 1.017f;
+                for (uint8_t i = 0; i < 2; ++i) {
+                    p.lfo[i].wave = static_cast<uint8_t>((round + i) % 5);
+                    p.lfo[i].retrigger = event % 2;
+                    p.lfo[i].pitch_follow = 1;
+                    p.lfo[i].sync_div = event % 3 == 0 ? 3 : 0;
+                    p.lfo[i].rate_hz = 2.31f + event;
+                    p.lfo[i].delay_s = .0001f;
+                    p.lfo[i].fade_s = .004f;
+                }
+            }
+            Allocation::Policy policy;
+            policy.steal = static_cast<Allocation::StealFrom>(event % 3);
+            policy.mode = event % 2 ? Allocation::PlayMode::Mono : Allocation::PlayMode::Poly;
+            uint64_t a, b;
+            if (event % 2) {
+                TriggerDescription description;
+                description.track = layers[0].track;
+                description.count = count;
+                description.policy = policy;
+                for (uint8_t layer = 0; layer < count; ++layer)
+                    description.layers[layer] = {
+                        static_cast<uint8_t>(layers[layer].channels == 2 ? 2 : 1),
+                        layers[layer].choke_group};
+                const auto describe = [&](uint16_t) { return description; };
+                const auto materialize = [&](uint16_t, uint8_t layer, VoiceTriggerParams& out) {
+                    out = layers[layer];
+                };
+                a = eager.TriggerBatch(3, describe, materialize);
+                b = deferred.TriggerBatch(3, describe, materialize);
+            } else {
+                a = eager.TriggerGroup(layers, count, policy);
+                b = deferred.TriggerGroup(layers, count, policy);
+            }
+            ASSERT_EQ(a, b);
+            if (event % 3 == 1) {
+                eager.ReleaseGroup(last);
+                deferred.ReleaseGroup(last);
+            }
+            if (event == 2) {
+                eager.Choke(1, .003f);
+                deferred.Choke(1, .003f);
+                eager.SetTempo(93.f + round);
+                deferred.SetTempo(93.f + round);
+            }
+            if (event == 3 && round % 3 == 0) {
+                VoiceLiveParams live;
+                live.track = layers[0].track;
+                live.filter_cutoff_hz = 1777;
+                const PreparedVoiceLiveParams prepared(live);
+                eager.ApplyLiveParams(prepared);
+                deferred.ApplyLiveParams(prepared);
+            }
+            if (event == 4 && round % 3 == 1) {
+                const VoiceManager& observed = deferred;
+                for (uint8_t i = 0; i < WAVEX_NUM_VOICES; ++i)
+                    if (!eager.GetVoice(i).IsFree()) {
+                        EXPECT_EQ(observed.GetVoice(i).sample, eager.GetVoice(i).sample);
+                        EXPECT_EQ(observed.GetVoice(i).lfo[0].Phase(),
+                                  eager.GetVoice(i).lfo[0].Phase());
+                    }
+            }
+            if (event == 6) {
+                eager.ReleaseGroupAt(last, 5);
+                deferred.ReleaseGroupAt(last, 5);
+            }
+            if (event == 5 && round % 5 == 0) {
+                eager.StopTrack(layers[0].track);
+                deferred.StopTrack(layers[0].track);
+            }
+            for (auto& p: layers) {
+                p.sample = nullptr;
+                p.lfo[0].rate_hz = 999;
+            }
+            last = a;
+        }
+        if (round % 7 == 0) {
+            eager.StopAll();
+            deferred.StopAll();
+        }
+        deferred.EndDeferredDsp();
+        for (unsigned block = 0; block < 8; ++block) {
+            for (const auto frames: {13u, 7u, 28u}) {
+                eager.TickModulation(resolver, global, frames);
+                deferred.TickModulation(resolver, global, frames);
+                float al[48]{}, ar[48]{}, bl[48]{}, br[48]{};
+                eager.RenderAdd(al, ar, frames);
+                deferred.RenderAdd(bl, br, frames);
+                for (size_t i = 0; i < frames; ++i) {
+                    ASSERT_EQ(al[i], bl[i]);
+                    ASSERT_EQ(ar[i], br[i]);
+                }
+                ASSERT_EQ(eager.ActiveVoiceCount(), deferred.ActiveVoiceCount());
+                for (uint8_t i = 0; i < WAVEX_NUM_VOICES; ++i) {
+                    const auto& x = eager.GetVoice(i);
+                    const auto& y = deferred.GetVoice(i);
+                    ASSERT_EQ(x.state, y.state);
+                    if (x.IsFree())
+                        continue;
+                    ASSERT_EQ(x.group_id, y.group_id);
+                    ASSERT_EQ(x.mod_random, y.mod_random);
+                    ASSERT_EQ(x.phase.Frame(), y.phase.Frame());
+                    ASSERT_EQ(x.envelope.IsReleasing(), y.envelope.IsReleasing());
+                    for (uint8_t lfo = 0; lfo < 2; ++lfo) {
+                        ASSERT_EQ(x.lfo[lfo].Phase(), y.lfo[lfo].Phase());
+                        ASSERT_EQ(x.lfo[lfo].Value(), y.lfo[lfo].Value());
+                    }
+                }
+            }
+        }
+    }
+}
+
+TEST(VoiceGroup, DeferredDspFlushesForRenderAndInitClearsPendingState) {
+    VoiceManager eager, deferred;
+    eager.Init(48000);
+    deferred.Init(48000);
+    auto params = Layer();
+    deferred.BeginDeferredDsp();
+    eager.Trigger(params);
+    deferred.Trigger(params);
+    params.sample = nullptr;  // pending state must own its parameters
+    float al[48]{}, ar[48]{}, bl[48]{}, br[48]{};
+    eager.Render(al, ar, 48);
+    deferred.Render(bl, br, 48);
+    for (size_t i = 0; i < 48; ++i) {
+        EXPECT_EQ(al[i], bl[i]);
+        EXPECT_EQ(ar[i], br[i]);
+    }
+    deferred.Trigger(Layer());
+    deferred.Init(48000);
+    deferred.EndDeferredDsp();
+    EXPECT_EQ(deferred.ActiveVoiceCount(), 0);
+    deferred.Trigger(Layer());
+    EXPECT_EQ(deferred.GetVoice(0).sample, pcm);
+}

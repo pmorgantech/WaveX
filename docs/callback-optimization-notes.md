@@ -1,0 +1,104 @@
+# Accepted Daisy callback optimizations
+
+**Decision: 2026-09-29.** The user accepted the combined candidate measured at
+**81.62% / 80.93% peak callback utilization** and requested that it be committed
+so development can move on. This supersedes its earlier rejection against the
+experimental 80% target. The complete experiment history remains in the
+[callback performance log](callback-performance-log.md).
+
+## Contents
+
+- [What is retained](#what-is-retained)
+- [Measured result](#measured-result)
+- [Lessons and remaining validation](#lessons-and-remaining-validation)
+- [Related documents](#related-documents)
+
+## What is retained
+
+- **Owned admission-group cache.** The callback owns the slot state and derived
+  group view. Slot mutations invalidate the view; admission still applies the
+  original validation, release, stealing and choke rules. Private validation
+  bypasses and held-key caches from other trials are excluded.
+- **Mono/stereo render specialization.** Select the channel path outside the
+  sample loop. Preserve sample values, start offsets, filter state and slice
+  behavior; the host oracle compares against the original render implementation.
+- **Deferred voice DSP within one callback.** Admission, group identity, RNG/age,
+  envelopes, releases, chokes and event offsets remain immediate. Each pending
+  slot owns its trigger parameters and trigger-time clocks/pitch state. Source,
+  filter and LFO setup runs before modulation, rendering, live edits, voice
+  inspection or callback exit. Replacement can supersede unobserved setup;
+  rejection cannot mutate it. No borrowed prepared-map pointer or musical event
+  is carried into a later callback. Init explicitly clears the pending mode/mask.
+- **Selected callback code in CPU D2 SRAM.** The linker selects emitted admission,
+  sorting, recording, mixer and setup bodies before the generic QSPI text rule.
+  A separate section follows the first 32 KiB DMA region. Boot copies it after
+  hardware/ITCM initialization and before peripheral/audio use, cleans the copied
+  D-cache lines, and invalidates the instruction cache with ordering barriers.
+  The post-link placement guard verifies selected bodies and section bounds.
+- **Three runtime objects in the same section.** `_aeabi_uldivmod.o`,
+  `_fixunsdfdi.o` and `_udivmoddi4.o` have audited post-copy first uses. Only the
+  latter object's unwind sections are discarded. Startup-used libc and other
+  runtime objects stay in QSPI; do not broaden selectors without auditing all
+  aliases and first uses.
+
+The data and execution ownership rules are in
+[architecture §7](architecture.md#7-dma-cache-and-timing-rules-normative).
+The memory caps and workload are unchanged.
+
+## Measured result
+
+Same combined workload: 48 frames at 48 kHz, 480 MHz, eight active voices,
+16 burst Tracks, four layers, ladder filters, dual sources, loop crossfades,
+modulation, live locks, MIDI expression/bursts, Mono fallback, arpeggiator,
+streaming, internal recording and Pattern save/load.
+
+| Run (UTC suffix) | Mean cycles | Peak cycles | Peak utilization |
+|---|---:|---:|---:|
+| 100229 | 273,702.24 | 391,771 | 81.62% |
+| 100512 | 273,608.44 | 388,465 | 80.93% |
+
+Each screen passes 135 bursts, one Pattern cycle, 960,000 recording frames,
+18 complete windows / 90,000 inner callbacks, zero missing windows and zero
+sampled SD underruns/drops. These are two 90-second screens. Inner threshold
+windows and outer profiling intervals differ; the outer peak is retained even
+when the corresponding run has no inner >=80% count.
+
+| Image | SHA256 |
+|---|---|
+| Profile (measured) | `435ea62f2b9fab241db645207ea0919dcda4c3f9e4dcfcaf9ac24c4fbb684147` |
+| Normal | `ee5c8febfd6805323dbe55539434243d671a2de7eccf2a57710f78e8f08a9703` |
+| Detail | `3a14757203e1a6db26beeea1194dededfa8d597a130a4b53735f5522359f8b12` |
+
+The acceptance rebuild reproduces all three binaries byte-for-byte
+(`logs/accept-combined-*`); all 1,001 Daisy tests and six placement controls
+pass. Host validation comprises cached/fresh admission and eager/deferred exact
+sample comparisons.
+must fit: normal/profile/detail ITCM is 64,000 / 64,408 / 62,872 bytes; static
+DTCM is 64,960 bytes, leaving 576 bytes below the project cap.
+
+## Lessons and remaining validation
+
+The combination is accepted as a whole. The experiments do not establish that
+every component independently improves the mean or worst case. Small code
+changes affect layout, cache behavior and rare maxima. Address-matched controls
+and repeated/longer runs are necessary before attributing a gain.
+
+Deferral can skip setup, but admission, queue work and rendering remain large.
+A separate detailed image skipped eight of sixteen DSP setups in its worst
+selected callback. Other callbacks rendered between replacements and needed
+all setup. Preserve that audio and event ordering when revisiting the design.
+
+[HV-019](hardware-validation.md#hv-019--note-group-allocation-policy) retains:
+longer/mixed-channel capacity and soak, independent output checks on this exact
+bundle, normal-mix listening, earlier partial-block output findings, and the
+unreproduced SRAM/debugger fault. A clean 330-second SSL probe belongs to a
+different image; it does not qualify this bundle. Acceptance of the measured
+peaks authorizes continuation and does not mark those checks passed.
+
+## Related documents
+
+- [Exact combined trial](callback-performance-log.md#2026-09-29--deferred-dsp-combined-with-grouping-render-and-runtime-changes)
+- [Full optimization history](callback-performance-log.md)
+- [Profiling procedure](performance_monitoring.md)
+- [Remaining roadmap](roadmap.md#next-steps-and-backlog)
+- [Build and flash instructions](flashing.md)

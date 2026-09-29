@@ -237,6 +237,11 @@ SECTIONS
         __itcm_text_end__ = .;
     } > ITCMRAM AT > SRAM
     __itcm_text_load__ = LOADADDR(.itcm_text);
+    /* Ordinary .text is already in SRAM for direct SWD loading. */
+    __wavex_callback_start__ = ORIGIN(RAM_D2);
+    __wavex_callback_end__ = __wavex_callback_start__;
+    __wavex_callback_load__ = __wavex_callback_start__;
+
 
     .sdram_bss (NOLOAD) :
     {

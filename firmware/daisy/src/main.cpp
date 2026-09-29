@@ -832,6 +832,7 @@ int main(void) {
     // libDaisy's startup does not cover it, so its initializers never landed.
     WaveX::MemorySections::InitDtcmBss();
     WaveX::MemorySections::InitItcm();
+    WaveX::MemorySections::InitCallbackSram();
 
     // Initialize USB CDC for debugging
     hw.usb_handle.Init(UsbHandle::FS_INTERNAL);

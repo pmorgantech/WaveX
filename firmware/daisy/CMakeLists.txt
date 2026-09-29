@@ -444,6 +444,15 @@ target_include_directories(${FIRMWARE_NAME} SYSTEM PRIVATE
 )
 
 if(NOT WAVEX_SRAM_DEBUG)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    set(WAVEX_CALLBACK_PLACEMENT_CHECK "${CMAKE_CURRENT_LIST_DIR}/../../scripts/check_callback_placement.py")
+    add_custom_command(TARGET ${FIRMWARE_NAME} POST_BUILD
+        COMMAND "${Python3_EXECUTABLE}" "${WAVEX_CALLBACK_PLACEMENT_CHECK}"
+            --nm "${CMAKE_NM}" --elf "$<TARGET_FILE:${FIRMWARE_NAME}>"
+            --linker "${WAVEX_ITCM_LDS}"
+        VERBATIM)
+    set_property(TARGET ${FIRMWARE_NAME} APPEND PROPERTY LINK_DEPENDS
+        "${WAVEX_CALLBACK_PLACEMENT_CHECK}")
     # The SRAM debug linker script already contains these WaveX-specific
     # sections and assertions, with SRAM rather than QSPI load addresses.
     target_link_options(${FIRMWARE_NAME} PRIVATE

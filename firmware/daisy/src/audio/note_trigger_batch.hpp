@@ -27,7 +27,16 @@ class NoteTriggerBatch {
         uint8_t layer = 0, channels = 0, choke = 0;
         bool releasing = false;
     };
-    std::array<Slot, WAVEX_NUM_VOICES> slots{};
+    // Slot writes invalidate the derived groups. A const view is the only
+    // escaping reference, so admissions can maintain the grouping incrementally.
+    [[gnu::always_inline]] inline bool SetSlot(size_t index, const Slot& slot) {
+        if (index >= slots_.size())
+            return false;
+        slots_[index] = slot;
+        grouped_ = false;
+        return true;
+    }
+    [[gnu::always_inline]] inline const auto& Slots() const { return slots_; }
 
     // Replays the ordinary whole-note admission and choke ordering. Rejected
     // notes cannot change the working state; superseded notes still consume
@@ -37,7 +46,7 @@ class NoteTriggerBatch {
                                                          uint64_t id,
                                                          uint16_t request) {
         CALLBACK_DETAIL_SCOPE(NoteAdmit);
-        if (!id || request == kExisting || !note.count || note.count > slots.size())
+        if (!id || request == kExisting || !note.count || note.count > slots_.size())
             return {};
         uint8_t channels = 0;
         for (uint8_t i = 0; i < note.count; ++i) {
@@ -53,36 +62,33 @@ class NoteTriggerBatch {
                     return true;
             return false;
         };
-        Allocation::Admission<>::Snapshot groups{};
-        for (size_t i = 0; i < slots.size(); ++i) {
-            const auto& slot = slots[i];
-            if (!slot.id)
-                continue;
-            size_t group = 0;
-            while (group < i && groups[group].id != slot.id)
-                ++group;
-            auto& g = groups[group];
-            if (!g.slots) {
-                g.id = slot.id;
-                g.owner = slot.owner;
-                g.releasing = true;
-            }
-            g.slots |= uint64_t{1} << i;
-            g.channels += slot.channels;
-            g.releasing = g.releasing && (slot.releasing || chokes(slot));
+        if (!grouped_)
+            RebuildGroups();
+        for (auto& group: groups_)
+            group.releasing = true;
+        for (size_t i = 0; i < slots_.size(); ++i) {
+            const auto& slot = slots_[i];
+            if (slot.id)
+                groups_[slot_groups_[i]].releasing &= slot.releasing || chokes(slot);
         }
         const auto plan = Allocation::Admission<>::Build(
-            groups, {{binding, note.track}, note.policy, note.count, channels});
+            groups_, {{binding, note.track}, note.policy, note.count, channels});
         if (plan.result != Allocation::Result::Accepted)
             return plan;
-        uint8_t layer = 0;
-        for (size_t i = 0; i < slots.size(); ++i) {
-            auto& slot = slots[i];
+        for (size_t i = 0; i < groups_.size(); ++i)
+            if (plan.victims & (uint64_t{1} << i))
+                groups_[i] = {};
+        uint8_t layer = 0, first_new = 0;
+        for (size_t i = 0; i < slots_.size(); ++i) {
+            auto& slot = slots_[i];
             if (plan.retire_slots & (uint64_t{1} << i))
                 slot = {};
             if (slot.id && chokes(slot))
                 slot.releasing = true;
             if (plan.new_slots & (uint64_t{1} << i)) {
+                if (!layer)
+                    first_new = static_cast<uint8_t>(i);
+                slot_groups_[i] = first_new;
                 slot = {id,
                         {binding, note.track},
                         request,
@@ -93,7 +99,35 @@ class NoteTriggerBatch {
                 ++layer;
             }
         }
+        groups_[first_new] = {id, plan.new_slots, {binding, note.track}, channels, false};
         return plan;
     }
+
+   private:
+    [[gnu::always_inline]] inline void RebuildGroups() {
+        groups_ = {};
+        for (size_t i = 0; i < slots_.size(); ++i) {
+            const auto& slot = slots_[i];
+            if (!slot.id)
+                continue;
+            size_t group = 0;
+            while (group < i && groups_[group].id != slot.id)
+                ++group;
+            slot_groups_[i] = static_cast<uint8_t>(group);
+            auto& g = groups_[group];
+            if (!g.slots) {
+                g.id = slot.id;
+                g.owner = slot.owner;
+            }
+            g.slots |= uint64_t{1} << i;
+            g.channels += slot.channels;
+        }
+        grouped_ = true;
+    }
+
+    std::array<Slot, WAVEX_NUM_VOICES> slots_{};
+    Allocation::Admission<>::Snapshot groups_{};
+    std::array<uint8_t, WAVEX_NUM_VOICES> slot_groups_{};
+    bool grouped_ = false;
 };
 }  // namespace WaveX::AudioEngine

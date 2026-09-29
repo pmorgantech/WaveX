@@ -2315,6 +2315,7 @@ void Callback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, size_t
     // buffers, no allocation, no I/O, no logging.
     s_recording.Get().Commands(s_voice_manager);
     PROFILE_BEGIN(voice_events);
+    s_voice_manager.BeginDeferredDsp();
     bool any_note_on;
     {
         CALLBACK_DETAIL_SCOPE(Queue);
@@ -2337,6 +2338,7 @@ void Callback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, size_t
         s_callback_metering = metering;
     }
     any_note_on = drain_sequencer(out, size, metering, any_note_on) || any_note_on;
+    s_voice_manager.EndDeferredDsp();
     if (s_para_mailbox.ConsumeLatest(s_para_active)) {
         s_para_env.SetParams(s_para_active.attack_s,
                              s_para_active.decay_s,

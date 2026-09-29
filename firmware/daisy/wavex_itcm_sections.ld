@@ -31,3 +31,44 @@
         __itcm_text_end__ = .;
     } > ITCMRAM AT > QSPIFLASH
     __itcm_text_load__ = LOADADDR(.itcm_text);
+
+    /* Measured burst admission, event sorting and voice setup. Templates and
+       header COMDAT bodies may ignore section attributes: select their emitted
+       sections before the generic .text rule and verify the linked ELF.
+       Every first use follows InitCallbackSram; startup libc stays in QSPI. */
+    .wavex_callback_text : ALIGN(32)
+    {
+        __wavex_callback_start__ = .;
+        *(.text._ZN5WaveX11AudioEngine12VoiceManager12TriggerBatchI*)
+        *(.text._ZN5WaveX9Sequencer12NoteRecorder5Input*)
+        *(.text._ZN5WaveX9Sequencer15PatternExchange7Process*)
+        *(.text._ZN5WaveX11AudioEngine16RecordingSession7Monitor*)
+        *(.text._ZN5WaveX11AudioEngine16RecordingSession7Process*)
+        *(.text._ZN5WaveX11AudioEngine16RecordingSession8Commands*)
+        *(.text._ZN5WaveX11AudioEngine19MixerControlHandoff11ApplyRecall*)
+        *(.text._ZN5WaveX11AudioEngine19MixerControlHandoff7ApplyTo*)
+        *(.text._ZN5WaveX11AudioEngineL9RecordArp*)
+        *(.text._ZN5WaveX9Sequencer18SequencerTransport20CommitPendingPattern*)
+        *(.text.*Arpeggiator4Next*)
+        *(.text._ZSt*TriggerEvent*)
+        *(.text.*VoiceFilter5Reset*)
+        *(.text.*VoiceFilter7SetMode*)
+        *(.text.*VoiceFilter9SetConfig*)
+        *(.text.*8Envelope9SetParams*)
+        *(.text.*VoiceManager15TriggerChannels*)
+        *(.text.*VoiceManager15VoicePitchScale*)
+        *(.text.*Allocation5Ownereq*)
+        *(.text.*Allocation9Admission*5Count*)
+        *libgcc.a:_aeabi_uldivmod.o(.text)
+        *libgcc.a:_fixunsdfdi.o(.text)
+        *libgcc.a:_udivmoddi4.o(.text)
+        . = ALIGN(32);
+        __wavex_callback_end__ = .;
+    } > RAM_D2 AT > QSPIFLASH
+    __wavex_callback_load__ = LOADADDR(.wavex_callback_text);
+    ASSERT(SIZEOF(.wavex_callback_text) > 0,
+           "WaveX callback SRAM selection is empty: audit emitted sections")
+    ASSERT(SIZEOF(.wavex_callback_text) <= 32K,
+           "WaveX callback SRAM code exceeds its 32 KiB budget")
+
+    /DISCARD/ : { *libgcc.a:_udivmoddi4.o(.ARM.exidx* .ARM.extab*) }

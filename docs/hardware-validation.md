@@ -2887,6 +2887,20 @@ not a new capacity run. The accepted reference's recorded peaks remain 98.68%
 / 98.76%. Keep full capacity/soak, earlier partial-block attribution, listening
 and the original SRAM/debugger fault open; do not adopt archived experiments.
 
+**2026-09-29 user acceptance — combined candidate retained:**
+The user accepts **81.62% / 80.93%** as sufficient and requests the exact combined
+candidate be committed. This supersedes the rejection/restoration decisions
+above for that bundle. [Retained components, identities and evidence](callback-optimization-notes.md)
+remain explicit; the original two short screens are not relabeled as longer
+qualification. Profile SHA256:
+`435ea62f2b9fab241db645207ea0919dcda4c3f9e4dcfcaf9ac24c4fbb684147`;
+normal SHA256:
+`ee5c8febfd6805323dbe55539434243d671a2de7eccf2a57710f78e8f08a9703`.
+Keep the unreproduced SRAM/debugger fault, longer/mixed capacity and soak,
+exact-image output checks, earlier partial-block findings and listening open.
+The clean SSL capture on the prefetch image does not qualify this bundle.
+Continuation is authorized; none of these validation checks is marked passed.
+
 **Output continuity during sporadic overruns — open (2026-09-28):**
 The [profiling guide](performance_monitoring.md#callback-overruns-versus-stream-starvation)
 distinguishes stream-ring starvation from output deadlines. Existing zero

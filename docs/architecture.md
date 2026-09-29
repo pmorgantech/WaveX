@@ -557,6 +557,22 @@ These rules are mandatory for all new code. Most past instability (SPI corruptio
 5. **Interrupt priorities**: audio SAI DMA highest (5/6); UART RX/TX DMA below audio (7); SPI link DMA below UART (10); SysTick lowest. Any ISR added must be justified against the 1 ms budget.
 6. **QSPI-resident code** (app runs from QSPI via bootloader, `BOOT_QSPI`): `WAVEX_ITCM_CODE` places measured hot functions in the copied-at-boot `.itcm_text` section. UART4 DMA RX position handling uses it; the IRQ entry points stay in QSPI so no vector can target ITCM during its early-boot copy. Audio callback code must move only after before/after DWT measurement. The generated QSPI script includes `wavex_itcm_sections.ld` before its generic `.text` rule to select measured vendor SAI dispatch bodies and the shared exponential coefficient and CMSIS sine lookup tables; startup-used accessors and memory routines remain in QSPI. The tables are copied with the code before audio starts; their math functions remain in QSPI. The concrete sequencer driver, render-slice helper and live-note drain/observer use the same placement; verify emitted ELF addresses because the former function-template instance remained in QSPI despite its attribute.
 
+7. **Selected callback code in CPU D2 SRAM (as built):** `.wavex_callback_text`
+   occupies a separate aligned section after the first 32 KiB DMA region.
+   `InitCallbackSram` copies its QSPI load image after Seed/ITCM initialization,
+   cleans the copied D-cache lines and invalidates I-cache with barriers before
+   peripheral/audio startup. Early-boot code must not depend on it. Link assertions
+   and `scripts/check_callback_placement.py` guard size/bounds and emitted body
+   placement. This section is distinct from foreground data and DMA buffers.
+8. **Callback-owned pending voice DSP (as built):** admission, identities,
+   envelopes, releases and event offsets remain immediate. Per-slot owned trigger
+   records can defer source/filter/LFO setup until its first observation in the
+   same callback. Flush before modulation, render, live edits, raw voice inspection
+   and callback exit. No prepared-map view escapes materialization. Slot writes
+   invalidate the owned admission-group cache. See the
+   [accepted optimization notes](callback-optimization-notes.md) for the measured
+   bundle, memory budget and open hardware validation.
+
 ### 7.2 ESP32-P4
 
 1. **SPI slave DMA buffers** must be in internal, DMA-capable memory (`MALLOC_CAP_DMA`), aligned to complete cache lines using the configured P4 cache-line size. The dormant adapter uses the fixed physical frame in `spi_transport.hpp` with ESP-IDF performing cache maintenance.

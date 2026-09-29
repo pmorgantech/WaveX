@@ -25,6 +25,9 @@ void InitDtcmBss();
 // Copy linked hot code and read-only tables from their QSPI load image.
 // Call after System::Init, before starting interrupt sources that use them.
 void InitItcm();
+// Copy measured callback code into cacheable CPU D2 and synchronize caches.
+// Call after System::Init, before USB/audio or any relocated function can run.
+void InitCallbackSram();
 
 }  // namespace MemorySections
 }  // namespace WaveX

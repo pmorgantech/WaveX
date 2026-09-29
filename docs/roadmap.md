@@ -369,24 +369,14 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   Rejected enqueue attempts are not automatically lost musical events.
   Narrow intermittent USB debug-console input drops while a command line is
   held; preserve borrowed argument lifetime when changing reader release timing.
-- **Callback headroom follow-up:**
-  - Establish repeated <80% peaks on the unchanged combined workload before
-    the complete mixed-channel capacity/soak gate. Require a new measured
-    hypothesis or an explicit architecture/DSP tradeoff before more cache,
-    prepared-record, math-mapping or render-loop work; the
-    [experiment decision and controls](callback-performance-log.md#2026-09-29--final-deferred-dsp-attribution-and-iteration-decision)
-    bound the current choices. Preserve admission/stealing/choke order, note
-    identity, event offsets and audio rendered between replacements. No borrowed
-    prepared-map pointer may survive in Voice state.
-  - Resolve the original provisional SRAM/debugger fault before revisiting
-    adoption. Matched controls did not reproduce or explain it. Preserve startup,
-    shared-library-object, unwind, cache and normal/profile/detail placement
-    checks, memory caps and integrated-image qualification.
-  - Extend independent output checks to any retained candidate and the normal
-    musical mix. Preserve the clean diagnostic capture's sensitivity limits and
-    investigate earlier partial-block findings with synchronized SAI/IRQ evidence.
-  - Complete capacity/soak, output continuity and physical listening in
-    [HV-019](hardware-validation.md#hv-019--note-group-allocation-policy).
+- **Retained callback bundle validation:** follow the accepted
+  [optimization notes](callback-optimization-notes.md). The user accepts the
+  81.62% / 80.93% peaks for continuation; further optimization is deferred.
+  Complete longer/mixed-channel capacity and soak, independent output and normal
+  mix/listening in [HV-019](hardware-validation.md#hv-019--note-group-allocation-policy).
+  Investigate the original unreproduced SRAM/debugger fault and earlier partial-block
+  output findings. Preserve startup/alias/unwind/cache audits, all three build
+  configurations, memory caps, event ordering and exact-image qualification.
 - **Bank storage latency:** isolate the 5.107388 s Bank New foreground step
   recorded in [HV-016](hardware-validation.md#hv-016--bank-sd-transactions).
   The HIL timeout/cleanup interaction explains the ensuing 41 dropped console

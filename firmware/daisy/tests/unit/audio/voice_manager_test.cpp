@@ -2737,3 +2737,55 @@ TEST(VoiceRenderAccumulation, MatchesScratchAcrossSlicesTriggersStereoAndPeakHol
                        static_cast<int>(std::ceil(largest_error * 1e9f)));
     }
 }
+
+TEST(VoiceManagerTest, SpecializedRenderMatchesRuntimeBranchAcrossChannelReservations) {
+    auto pcm = MakeRampSample(512, -15000, 53);
+    for (auto topology: {WaveX::AudioEngine::FilterTopology::WaveXSvf,
+                         WaveX::AudioEngine::FilterTopology::Ladder}) {
+        for (unsigned mode = 0; mode < 4; ++mode) {
+            VoiceManager reference, candidate;
+            reference.Init(48000);
+            candidate.Init(48000);
+            for (unsigned block = 0; block < 64; ++block) {
+                auto p = FlatParams(pcm.data(), 256, 60, 101, .37f);
+                p.track = static_cast<uint8_t>(block % 4);
+                p.channels = 2;
+                p.mono = (block % 3) != 0;
+                p.channel_mode = static_cast<uint8_t>(mode);
+                p.loop = block % 5 != 0;
+                p.loop_start = 7;
+                p.loop_end = 197;
+                p.loop_crossfade_ms = 1;
+                p.fade_in_ms = 1;
+                p.fade_out_ms = 1;
+                p.pitch_ratio_mul = 1.037f;
+                p.filter_topology = topology;
+                p.filter_cutoff_hz = 3700;
+                p.start_offset_frames = static_cast<uint16_t>(block % 13);
+                p.sequence_release_offset = block % 2 ? 17 : UINT16_MAX;
+                p.release_s = .002f;
+                if (block % 4) {
+                    p.secondary = static_cast<const WaveX::AudioEngine::VoiceSampleParams&>(p);
+                    p.secondary.pitch_ratio_mul = .79f;
+                    p.secondary.mono = block % 2;
+                }
+                ASSERT_EQ(reference.TriggerGroup(&p, 1), candidate.TriggerGroup(&p, 1));
+                for (unsigned count: {13u, 7u, 28u}) {
+                    reference.TickModulation({}, {}, count);
+                    candidate.TickModulation({}, {}, count);
+                    float a[48], b[48], c[48], d[48], peaks_a[16]{}, peaks_b[16]{};
+                    for (unsigned i = 0; i < 48; ++i) {
+                        a[i] = c[i] = .003f * i;
+                        b[i] = d[i] = -.005f * i;
+                    }
+                    reference.RenderAddReference(a, b, count, peaks_a);
+                    candidate.RenderAdd(c, d, count, peaks_b);
+                    EXPECT_EQ(std::memcmp(a, c, sizeof(a)), 0);
+                    EXPECT_EQ(std::memcmp(b, d, sizeof(b)), 0);
+                    EXPECT_EQ(std::memcmp(peaks_a, peaks_b, sizeof(peaks_a)), 0);
+                    EXPECT_EQ(reference.ActiveVoiceCount(), candidate.ActiveVoiceCount());
+                }
+            }
+        }
+    }
+}
