@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Recorded matched debugger controls: five cycles per image pass, with exact
+  SRAM code readbacks. The earlier UNALIGNED fault remains unreproduced and
+  unexplained; hardware recovery acceptance stays open.
+
 - Recorded ten-minute burst attribution: remaining expensive callbacks combine
   19/35 admissions and 12/16 voice starts, with no recorded IRQ overlap.
   Admission and live-queue work remain the next measured optimization targets.

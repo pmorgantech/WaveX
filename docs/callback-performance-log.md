@@ -8019,3 +8019,25 @@ Evidence: `logs/stereo-0-ladder-20260929-082753.{log,json}`,
 `logs/iterate-production-burst-long-{attribution,outliers}.json` and the archived
 focused image/patch. Independent output, debugger fault, full capacity and human
 listening remain open.
+
+## 2026-09-29 — Debugger-sequence control and SRAM readback repeat
+
+Fresh-flash the unchanged integrated profile (`bdac504d6021523734e85ff45f19e6d9d102ed8c01d74b7e51f17e06360c1c9c`),
+then repeat attach, halt, register/fault-status reads, an 18,208-byte D2 dump,
+resume and a console readiness probe five times. Repeat on the provisional D2
+profile (`b18e2cd6dcdb1e7bc5fab38c80477f1c66ebe89668ec20b813309404d3cc9aee`).
+Use the same OpenOCD 0.12.0 / HLA-SWD / ST-LINK V2J29S7 setup at 1 MHz.
+
+Both images complete all five cycles without a HardFault and respond after
+each resume. All five candidate dumps match the linked callback section exactly.
+The control's initial second connection failed before target examination;
+retrying with a one-second gap between sessions completed the remaining cycles.
+That probe connection failure is not a firmware fault. Its observed error is
+preserved in a separate note because the retry reused that attempt's log path.
+
+The earlier UNALIGNED fault is **not reproduced or explained**. These checks
+reduce the reproducibility concern but do not prove the original failure was
+debugger-caused or close the recovery gate. No performance result is taken
+while the target is halted, and no output-continuity claim follows from readback.
+Evidence: `logs/iterate-debugger-{control,d2}-*`,
+`logs/iterate-debugger-comparison.json` and the original fault capture.

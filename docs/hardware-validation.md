@@ -2801,6 +2801,14 @@ recorded IRQ overlap; the worst inner callback is 458,008 cycles. Detail timing
 does not qualify normal-image capacity. Output, debugger fault, full-load and
 human listening checks remain open.
 
+**2026-09-29 debugger controls — original fault remains unresolved:**
+The [matched attach/halt/read/resume checks](callback-performance-log.md#2026-09-29--debugger-sequence-control-and-sram-readback-repeat)
+complete five times on the unchanged image and five times on the provisional
+SRAM image. Both respond after each resume; all five SRAM code dumps match the
+ELF. A control-side probe connection failure succeeds on retry. The original
+UNALIGNED fault neither recurs nor gains a demonstrated cause; recovery and
+full hardware acceptance remain open.
+
 **Output continuity during sporadic overruns — open (2026-09-28):**
 The [profiling guide](performance_monitoring.md#callback-overruns-versus-stream-starvation)
 distinguishes stream-ring starvation from output deadlines. Existing zero

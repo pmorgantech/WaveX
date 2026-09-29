@@ -385,7 +385,9 @@ host tests or a short callback screen as the full Phase 2.5 gate.
      and does not establish a useful peak gain. The incremental sort/voice-setup
      D2 helpers give a sub-80% short pair but reach 87.53% over ten minutes.
      The production-sized integrated candidate improves mean about 1.13% but
-     remains above target. Resolve its debugger-sequence fault and qualify
+     remains above target. Five [debugger cycles per image](callback-performance-log.md#2026-09-29--debugger-sequence-control-and-sram-readback-repeat)
+     do not reproduce the earlier fault; all SRAM readbacks match. Resolve the
+     original failure and qualify
      longer load/output behavior before adoption; short maxima alone do not
      establish the target margin.
      Per-layer validated snapshots and shared cross-voice exponent memoization
