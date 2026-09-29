@@ -7709,3 +7709,40 @@ and `logs/iterate-production-frame-*`, with test logs also under
 |---|---|---|---|
 | Group cache | `18d54900ca91b0601a1746dc6bace213253932464d9c4813ebd70eb0bdd37fb2` | `3f4230be82a306a34f9a05fd7f5a8ccff2dcb327dab4a61297f19ff045b4e8cc` | `7314a3c3c9e37915fa0562d306cceed963f9931b10b0dfe4e1654aec66fae229` |
 | Exact frames | `9184cd5612755c4287c4f6f4aa4632249df094e46fbd6272cc1050f46be4ebdd` | `1f5b8bd505bcccb2487538f8bf6bb6278936d9cbdcdfa75d9be94e2876feaf1a` | `93a0af57932b42bb5a82cd0e01af76f001888bdfd1e67add9393e3ae385aaef6` |
+
+
+## 2026-09-29 — Source reset and retained exponent-cache trials
+
+Two independent candidates retain the provisional production D2 layout. The
+first skips clearing a secondary source immediately before InitSource writes
+all of its state, while still clearing absent/invalid sources. The second
+retains each voice's pure exponent/result memo across note reuse; destination
+values still reset and every slice evaluates current modulation sources.
+VoiceManager initialization still clears the cache. Neither changes record
+sizes or introduces shared cache ownership.
+
+Each passes 998 Daisy tests and all three firmware builds/placement checks.
+Source-reset coverage compares reused and fresh voices through twelve source
+changes, while cache-retention coverage compares thirty-six retriggers and
+changing routes/exponents against fresh voices. These changes are **rejected**:
+mean differences against the earlier D2 reference are negligible, and neither
+establishes a repeatable peak gain or the target margin.
+
+| UTC suffix | Candidate | Mean cycles | Peak cycles | >=70 | >=80 | >=90 | >100 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 071011 | Source reset | 276,702.91 | 417,169 | 354 | 1 | 0 | 0 |
+| 071253 | Source reset | 276,630.36 | 425,809 | 352 | 2 | 0 | 0 |
+| 071615 | Retained memo | 276,597.17 | 418,968 | 352 | 2 | 0 | 0 |
+| 071859 | Retained memo | 276,552.05 | 422,299 | 359 | 3 | 0 | 0 |
+
+Peaks remain 86.91% / 88.71% and 87.29% / 87.98%, respectively. Each screen
+passes 135 bursts, one Pattern cycle, 960,000 capture frames, eighteen complete
+windows / 90,000 inner calls, zero missing windows and zero sampled SD
+underruns/drops. There is no independent output acquisition. Source is restored;
+patches, exact images/ELFs, builds/tests and dated captures are archived under
+`logs/iterate-production-secondary-*` and `logs/iterate-production-retain-exp-*`.
+
+| Candidate | Profile SHA256 | Normal SHA256 | Detail SHA256 |
+|---|---|---|---|
+| Source reset | `fa91113eb613f81005726dcc3a8fc846c2ef131fcb7285b473736b2fe7ac0540` | `aec2bf8c095068e6b11f912d08557a48f89a8d5bf793d6f699882e931ca5b249` | `3c501f72944d7145689b54b497109373a012ef3c50a7bb272ca1ccf7c3913cac` |
+| Retained memo | `d806f65480fc4462aaaa89eb6bfbaaa97efda0884a8463148b0417d0db0715ba` | `7d9aa93cc934752bc0c78d3906e5502ae8a0d8926ebb13c33089501b5eaf3893` | `191c88ce745ddd7f5b53d9964fc72cc2c9a37c16d296670f6364a708b0672eeb` |

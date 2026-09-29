@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Recorded and rejected redundant-source-reset and retained exponent-memo
+  trials: means barely change and callback peaks remain 86.9–88.7%. Existing
+  source/modulation initialization is restored; capacity/output gates stay open.
+
 - Recorded owned batch-group caching and integrated exact-frame arithmetic:
   neither reaches repeatable sub-80% peaks. Original admission validation and
   trigger-record size are preserved; combined and longer qualification remain.

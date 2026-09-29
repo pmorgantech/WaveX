@@ -2743,6 +2743,13 @@ peaks are 75.05% / 88.86%. No candidate reaches repeatable sub-80% peaks, and
 neither is adopted. Combined/longer timing, output capture, the provisional
 SRAM fault, listening and full capacity acceptance remain open.
 
+**2026-09-29 source reset/cache retention — rejected, gate still partial:**
+The [independent reset/memo trials](callback-performance-log.md#2026-09-29--source-reset-and-retained-exponent-cache-trials)
+pass four 90-second screens and 998 Daisy tests per candidate. Peaks remain
+86.9–88.7%, with negligible mean change. Original behavior is restored; there
+is no new independent output acquisition. Longer/full load, output continuity,
+physical listening and the provisional SRAM fault remain unresolved.
+
 **Output continuity during sporadic overruns — open (2026-09-28):**
 The [profiling guide](performance_monitoring.md#callback-overruns-versus-stream-starvation)
 distinguishes stream-ring starvation from output deadlines. Existing zero

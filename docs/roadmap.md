@@ -396,6 +396,10 @@ host tests or a short callback screen as the full Phase 2.5 gate.
      byte-controlled sample-memory A/B reduces mean only 0.54% and retains
      86.6–86.9% peaks; require a broader measured benefit and explicit source
      ownership before introducing a production sample cache.
+     Skipping secondary-source reset and retaining private exponent memos
+     across retriggers also fail to establish a useful peak gain; both trials
+     are restored. Finish controlled runtime-helper/live-batch placement and
+     render-loop/combined-burst trials before revisiting these hypotheses.
      Tiny helper inlining, native working masks and dense active-group scans
      did not establish repeatable peak gains; require a different measured
      hypothesis before revisiting them independently. Exact frame arithmetic
