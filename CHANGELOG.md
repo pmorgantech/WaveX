@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Recorded address-controlled live-batch placement: unchanged mean and >=80%
+  frequency, with lower observed peaks against the padded QSPI control but no
+  established production capacity gain. Diagnostic relocation is not adopted.
+
 - Added detail-only scheduler, Pattern-exchange and playhead-publication scopes
   to narrow burst peaks; normal and detail-OFF binaries remain byte-identical.
 

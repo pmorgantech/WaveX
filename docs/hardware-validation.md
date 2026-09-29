@@ -1986,6 +1986,13 @@ contrast, touch feel or rendering/audio behavior under load.
 
 ## HV-019 — Note-group allocation policy
 
+**2026-09-28 placement follow-up — still partial:** six short combined-load
+screens isolate ordinary live-batch relocation with matching unrelated symbol
+addresses. Means/threshold frequency do not improve; the padded diagnostic is
+not adopted. Lower candidate peaks against its padded control do not establish
+production headroom or output continuity. See [images, counts and limitations](callback-performance-log.md#2026-09-28--address-controlled-ordinary-live-batch-placement).
+The full mixed-channel/one-hour, physical output and listening gates remain open.
+
 **2026-09-28 controlled DSP follow-up — still partial:** a handoff-focused
 capture finds an 18,081-cycle combined refresh/application in a 315,494-cycle
 callback. A one-byte A/B pair reduces local modulation-envelope setup but

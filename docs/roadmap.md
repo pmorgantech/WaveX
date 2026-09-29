@@ -358,8 +358,10 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   Narrow intermittent USB debug-console input drops while a command line is
   held; preserve borrowed argument lifetime when changing reader release timing.
 - **Callback preparation experiments (after concrete placement):**
-  1. Test placement of the two remaining live TriggerBatch bodies (6,422 bytes
-     in QSPI), preserving the ITCM budget and unrelated code/data placement.
+  1. Test a named shared admission helper and the remaining held-key fallback
+     placement, preserving the ITCM budget and unrelated code/data placement.
+     The [ordinary-batch controlled relocation](callback-performance-log.md#2026-09-28--address-controlled-ordinary-live-batch-placement)
+     does not establish a production headroom gain.
      Narrow repeated planner work and split transport Tick, Pattern exchange
      and playhead publication within `seq_tick`; arp generation/sorting remain
      in the parent sequencer scope. Preserve admission order, stealing/choke

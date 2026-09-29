@@ -6573,3 +6573,82 @@ Hardware attribution is queued; this instrumentation alone establishes no
 performance gain or capacity/output-continuity acceptance. Evidence:
 `logs/iterate-scheduler-{build.log,tests.log,format.log}` and
 `logs/iterate-scheduler-detail-{normal,profile,detail}*`.
+
+## 2026-09-28 — Address-controlled ordinary live batch placement
+
+This isolates the ordinary live-note `TriggerBatch` body (3,516 profile bytes),
+without refactoring its algorithm, callbacks, records or inlining decisions.
+The held-key fallback body stays in QSPI. Base source is `5810bc5`; the later
+`4506aac` scheduler scopes leave normal/detail-OFF binaries identical.
+
+A temporary linker rule selects the existing emitted section. Both controls
+reserve ITCM through 64 KiB and a 5,376-byte QSPI block before ordinary text.
+The candidate places the batch at ITCM `0xeb00`; the control places it at
+QSPI `0x90050298`. In all three configurations every other named function and
+data symbol retains its address and size. Linker-generated branch veneers
+move/change as required by relocation; this is address-controlled, not a
+one-byte code-identical comparison. Both images pay the padding/layout cost.
+The mangled selector and fixed reservations are diagnostic only and are removed.
+
+All six images build. No algorithm or data ownership changes, so the existing
+990-test baseline remains the functional reference. AXI normal/profile/detail
+is 515,040 / 516,328 / 520,520 bytes; static DTCM remains 62,200. ITCM is
+reserved to 65,536 in both controls; this does not mean all padding executes.
+QSPI usage is 397,192 / 401,112 / 404,656 bytes. Startup copies the reserved
+ITCM image before the live-note path can execute.
+
+| Variant | Normal SHA256 | Profile SHA256 | Detail SHA256 |
+|---|---|---|---|
+| QSPI | `ee55941b1fbe44964e5d7caa4f99c548165108abae32550e12cb401d271317a5` | `8b52fdf9cff0c9a5d4ed309f5251254bc23df5d09b2b2570e1e163892b2c4ee3` | `d043ecea0d216be535a69c21e740b2bcb45024bb0954285bf5d3faeff3d954d3` |
+| ITCM | `634d394bd8aaa3ded85a916d5c61230ccbd2fc51e3823610487bc0b07913d6ee` | `14e86dc023e03be9d32d065dd8701c97a45ca589f8cbb00ff35838ee62303a2c` | `b203833a5454216c95d2065b88f8315700460a63d92a748e8e927bf97b5e9042` |
+
+Frontend remains `23b209e5bb09183379a3be9414e18b5ea20edff38f5e830f831cf059806fed29`.
+Unpadded profile reference is
+`01d0e299c07939dada41eff3ee1ac148e0071d2f6661d251d31a5c5798521e26`.
+
+Order: two original references, two padded QSPI controls, two ITCM candidates.
+The first of each pair follows a fresh reflash; the second repeats without
+reboot. Each screen uses the established eight-Mono, 16-Track/four-layer
+combined workload: ladder, two oscillators, 20 ms crossfade/512-frame loop,
+SD audition, MIDI bursts/held keys/expression, moving modulation/pitch-follow,
+sequencer locks, live recording/arp, internal recording and Pattern file I/O.
+QSPI `-O2`, 480 MHz, 48 kHz/48 frames; profiling ON, detail/output-probe and
+hot-path logging OFF. Dates in capture names are UTC September 29.
+
+| Variant | Capture suffix | Seconds | Outer calls | Mean cycles | Peak cycles | Peak % | >=70 | >=80 | >=90 | >100 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| reference | 020830 | 90.380 | 90,077 | 278,791.57 | 456,118 | 95.0246 | 785 | 716 | 4 | 0 |
+| reference | 021113 | 90.287 | 90,022 | 278,642.66 | 459,147 | 95.6556 | 798 | 714 | 4 | 0 |
+| batch-qspi | 021433 | 91.227 | 90,018 | 279,573.15 | 534,292 | 111.3108 | 821 | 711 | 5 | 1 |
+| batch-qspi | 021716 | 90.392 | 90,028 | 279,560.53 | 544,191 | 113.3731 | 809 | 712 | 6 | 2 |
+| batch-itcm | 022036 | 90.243 | 90,056 | 279,570.08 | 445,467 | 92.8056 | 775 | 714 | 4 | 0 |
+| batch-itcm | 022319 | 90.174 | 90,022 | 279,528.03 | 451,490 | 94.0604 | 800 | 716 | 3 | 0 |
+
+Every screen has 18 observed inner windows / 90,000 calls and zero missing
+windows. The padded QSPI pair has three isolated inner overruns; every other
+run has zero. All pass workload assertions, with one Pattern file cycle and
+960,000 internal capture frames each. QSPI A lasts 91.227 s and sends 137 MIDI
+bursts; the other screens send 135. Sampled SD underruns and console drops
+are zero. No new SSL output capture or listening check was performed.
+
+Pooled means: original **278,717.13**, padded QSPI **279,566.84**, ITCM
+**279,549.06** cycles. ITCM versus its matched padded control is **-0.0064%**;
+>=80% counts are 1,430 versus 1,423 across 180,000 calls each. Both ITCM peaks
+are lower than padded QSPI (92.8–94.1% versus 111.3–113.4%), but the original
+unpadded pair also has no overruns and peaks at 95.0–95.7%. These observations
+do not establish a reliable production tail improvement or meet the 80% goal.
+The fixed-padding layout itself raises mean cost about 0.3% versus production.
+
+**Do not adopt the diagnostic relocation.** Continue with a named shared
+admission helper and measured scheduler/recording work. The remaining fallback
+placement is not independently measured by this ordinary-batch experiment.
+The accepted linker script is restored, while sequential bench experiments
+continue using saved image identities. Full HV-019 capacity/soak, independent
+output continuity, normal listening and active USB-import HV-042 remain open.
+
+Evidence: `logs/iterate-placement.py`, `iterate-original-itcm.ld`,
+`iterate-batch-itcm.ld`, `iterate-placement-symbol-audit.json`,
+`iterate-placement-timing.json`, `iterate-summary.py`, all
+`iterate-batch-{qspi,itcm}-{normal,profile,detail}` binaries/build/symbol/
+disassembly files, and the six `stereo-0-ladder-20260929-*.{log,json}` captures
+named above.
