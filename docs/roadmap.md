@@ -1,7 +1,7 @@
 # WaveX Implementation Roadmap
 
 **Status:** Canonical implementation order. **Current phase:** Phase 2.
-**Last updated:** 2026-09-27.
+**Last updated:** 2026-09-29.
 
 This document tracks remaining implementation, open decisions and phase gates.
 Completed work belongs in [CHANGELOG.md](../CHANGELOG.md) and git history;
@@ -177,18 +177,36 @@ oscillators active at `WAVEX_NUM_VOICES`.
 
 Extend the bounded Daisy-main-loop renderer with stream-priority admission
 and validate its adaptive DWT budget, including SD latency beyond the target.
-Add bulk render assignment replacement, slicing and offline mangling.
+Add resident edit transactions, slicing and offline mangling.
 Use the central protocol reservations and CMSIS-DSP where appropriate.
 
-Extend [EII preparation](features/offline-sample-editing.md#eii-preparation-as-built-groundwork-2026-09-28)
-with 27.7/22.05 kHz capture filtering/rate conversion, preserving rate identity,
-root tuning and remapped markers. Validate native-rate preparation, tagging,
-listening, recovery and render timing at HV-043.
+Implement the requested [immediate offline edits with Undo](features/offline-sample-editing.md#immediate-offline-edits-with-undo-target-2026-09-29)
+(2026-09-29), in this order:
 
-**Held-sample playback — explicitly backlogged by the user, 2026-09-28.**
-Keep the live callback unchanged for preparation work. Before activating the
-prepared tag, design immutable per-source playback settings and use the existing
-fractional accumulator at fixed 48 kHz; do not decode mu-law per output sample.
+1. Define foreground sample leases, revision-checked target bindings and bounded
+   Undo ownership. Publish complete new resident buffers; retain old PCM through
+   callback retirement. Add the centralized transaction protocol and round trips.
+2. Route existing PCM processes through that lifecycle: successful processing
+   immediately changes the addressed sound, marks it edited and enables keyboard
+   audition. No Accept step. Undo restores the preceding version. Separate
+   Save/Save As and materialize unsaved dependencies for Instrument/Project saves.
+3. Extend EII prep with 27,700 Hz capture filtering/resampling, then mandatory
+   stereo-linked peak normalization and mu-law conversion. Preserve rate identity,
+   root tuning and duration; remap sample/zone markers. Cover chunk invariance,
+   silence, resampler peaks, stale targets, shared sources, low RAM, cancel and
+   failed-save retention. Native-rate preparation acceptance remains in HV-043;
+   the new lifecycle checks are HV-043f, blocked on implementation.
+4. Add compression/excitation through the same transaction interface. Research
+   separate Emax, DSS-1, Ensoniq (exact model to resolve) and Mirage recipes after
+   EII; do not generalize the EII compander to every machine. Bulk oscillator
+   processing needs an explicit all-or-nothing assignment scope and RAM budget.
+
+**Selectable interpolated/held playback — requested 2026-09-29; runtime work pending.**
+The earlier preparation-only step kept the callback unchanged. Keep preparation
+and transaction work separate from this measured runtime change. Define an
+oscillator setting independent of asset provenance, publish it per source and
+persist it with Instrument sound settings. Use the existing fractional accumulator
+at fixed 48 kHz; do not decode mu-law per output sample.
 Compare a host-grid hold with fractional-edge reconstruction, including stereo,
 both oscillators, loops, high-pitch event bounds and streamed audition parity.
 Select interpolation/hold outside the sample loop where possible; account for

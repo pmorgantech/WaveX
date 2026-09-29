@@ -10,6 +10,13 @@ develops a companded sampler model for WaveX. The engine and codec remain at
 belongs with Phase 4; new playback reconstruction needs a separately scoped,
 measured runtime gate in the [roadmap](../roadmap.md).
 
+The [2026-09-29 workflow revision](offline-sample-editing.md#immediate-offline-edits-with-undo-target-2026-09-29)
+requests rate-converted EII preparation as an immediate resident edit with Undo,
+followed by keyboard audition and optional persistence. There is no separate
+Accept phase. The same edit lifecycle serves other offline processors and future
+sampler profiles. Interpolated/Held is independent of preparation provenance;
+the revision is target design, not an implemented playback change.
+
 ## Contents
 
 - [Data and ownership](#data-and-ownership)

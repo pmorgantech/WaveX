@@ -472,7 +472,10 @@ current gate requires a specific piece.
 **Requested 2026-09-17; preparation groundwork added 2026-09-28.** Native-rate,
 peak-normalized mu-law preparation and persistent tagging are described in
 [offline editing](features/offline-sample-editing.md#eii-preparation-as-built-groundwork-2026-09-28).
-Live held-sample playback is explicitly backlogged; this section describes
+The [2026-09-29 revision](features/offline-sample-editing.md#immediate-offline-edits-with-undo-target-2026-09-29)
+requests resampled preparation as an immediate resident edit with Undo, shared
+by all offline PCM processes, and a separate Interpolated/Held oscillator choice.
+Those changes remain pending; this section describes
 the remaining sound direction. The goal is
 early-sampler character on one-shots that can be layered into Instruments.
 Offline asset preparation belongs with Phase 4, after the basic render,

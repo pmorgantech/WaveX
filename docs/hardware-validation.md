@@ -4867,7 +4867,24 @@ source. Include 27,700 and 48,000 Hz sources. Record both image hashes and date.
   and competing file work stay excluded by existing admission. No new callback
   DSP is present, but foreground storage/bus contention still needs measurement.
 
-**Pass:** all checks have dated image/evidence records, correct output and
+**Pass for the existing groundwork (043a–043e):** all checks have dated image/evidence records, correct output and
 ownership, no new audio interruption or unbounded foreground stall. This does
 not close Phase 2 capacity or approve held-sample playback. Capture-rate
 conversion/filtering and live held-DAC integration remain software backlog.
+
+- [ ] **043f — Immediate resident edits and Undo (target; blocked on implementation):**
+  follow the [common edit lifecycle](features/offline-sample-editing.md#immediate-offline-edits-with-undo-target-2026-09-29).
+  Convert a 48 kHz sample to EII from a selected Instrument zone. Verify the new
+  buffer reports 27,700 Hz, preserves root pitch/duration and has remapped valid
+  markers. Play keys immediately after completion without Save/Assign/Accept;
+  inspect dirty state and waveform. Undo must restore the original binding and
+  sound. Repeat for Normalize and, when implemented, compression/excitation.
+  Exercise repeated edits, page navigation, a source shared by another Track,
+  stereo, loops, held notes, low RAM, cancel, target replacement and reconnect.
+  Failures must preserve the current sound and prior Undo. Save/reload the sample,
+  Instrument and Project; failed save must leave the edited sound playable.
+  Capture baseline/candidate DWT and independent output continuity under load.
+  Validate Interpolated/Held separately at multiple pitches when that runtime
+  change exists; ordinary interpolated playback must retain its performance gate.
+  Record matching image identities and listening evidence before closing this
+  check. No result for 043a–043e satisfies this new lifecycle gate.

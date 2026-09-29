@@ -4,6 +4,10 @@
 operations (trim, PCM16 gain, normalize, fade print, reverse, loop renders and
 native-rate EII preparation to a new WAV) are implemented. The remaining destructive
 operations below remain target design in `roadmap.md`.
+**Workflow revision, 2026-09-29 (target):** offline processes become immediate
+resident edits with Undo and keyboard audition. Acceptance is implicit; saving
+persists the current result. The file-first implementation below remains as built
+until this shared edit lifecycle is implemented.
 **Core rule** (from `architecture.md` §1/§6): destructive sample editing and DSP mangling are **offline render jobs**. They never run in the audio callback, and playback must continue glitch-free while a render is in progress.
 
 Sample Edit's non-destructive audition uses `MSG_SAMPLE_AUDITION` (see the
@@ -99,8 +103,8 @@ it is an EII-inspired preparation baseline, not a measured AM6072 transfer
 function. The smooth logarithmic quantizer in the earlier math experiment
 is a separate research model.
 
-`SAMPLE_META_EII_PREPARED` marks the new asset's preparation provenance and
-future held-DAC playback intent. It is separate from Pool resident/pinned
+`SAMPLE_META_EII_PREPARED` marks the new asset's preparation provenance.
+It is separate from Pool resident/pinned
 ownership, survives Save/Save As, loading and Project capture/restore, and
 does **not** activate a playback mode. Subsequent sample renders retain that
 provenance even if gain/fade processing changes the exact decoded levels.
@@ -109,13 +113,121 @@ files default to no tag. Older sidecar readers reject the new chunk version;
 older Project readers reject the nonzero preparation field rather than silently
 losing it. The wire layouts remain unchanged.
 
-The user explicitly deferred live held-sample playback on 2026-09-28. This
-change adds no callback work, voice state, decoding or interpolation switch.
+The 2026-09-28 preparation-only step adds no callback work, voice state,
+decoding or interpolation switch. The 2026-09-29 target below revises the workflow
+and requests a separate playback-mode choice.
 27.7/22.05 kHz capture filtering/rate conversion and held-DAC reconstruction
 remain in [Phase 4](../roadmap.md#phase-4--offline-editing-and-mangling).
 Use a source already at the desired rate for this first preparation stage.
 Listening, panel flow, recovery and concurrent-render timing remain open in
 [HV-043](../hardware-validation.md#hv-043--eii-offline-preparation-and-tagging).
+
+### Immediate offline edits with Undo (target, 2026-09-29)
+
+This is the common workflow for **all operations that produce PCM**: EII
+preparation, normalize, compression, excitation, trim, gain/fade printing,
+reverse, resampling and later mangling. Processing is an edit, not Save As.
+There is no separate Accept step or compulsory preview mode. After a successful
+render, play the edited sound from the keyboard through the current Instrument;
+**Undo** restores the previous sound. Save/Save As persists the current result.
+Compression and excitation are requested operations, not implemented processors.
+
+#### Data and ownership
+
+| Entity | Source of truth | Constraint |
+|---|---|---|
+| Edit target | Track, oscillator, stable zone slot, expected binding revision and source Pool ID | Replace only the addressed binding; selecting a shared Pool sample must not silently edit other Instruments or zones |
+| Render request | Operation, validated parameters, source geometry/metadata snapshot and source identity | Immutable after admission; a correlated request ID prevents duplicate processing |
+| Candidate version | New Pool identity, separate PCM16 allocation, actual rate, frame count, remapped markers and preparation provenance | Foreground-owned while rendering; never mutate source PCM or expose partial output |
+| Undo record | Previous binding and its sample metadata/zone overrides, playback setting, dirty state and retained sample identity | Retains the previous buffer independently of user pins and Track ownership |
+| Published sound | Complete prepared binding snapshot referring to the finished candidate | Callback consumes immutable state; no render work or reclamation in the callback |
+| Saved asset | WAV/sidecar path assigned after successful persistence | A pathless edited sample remains playable and visibly unsaved; a Pool ID is never persisted as file identity |
+
+The initial scope is a selected zone/sample within the current oscillator.
+Processing a whole multisampled oscillator is a later explicit batch operation,
+with complete admission and publication for the batch. Standalone Sample Edit
+can update its selected Pool version without assigning an arbitrary Track;
+keyboard audition requires an explicit Instrument/zone editing context.
+
+Use a bounded, initially one-operation Undo record for the active edit context.
+A subsequent successful process replaces that record; a failed or cancelled
+process preserves it. Page navigation must not discard it. The UI exposes the
+operation name, for example **Undo EII prep** or **Undo Normalize**. Additional
+history/Redo is separate work with an explicit RAM budget.
+
+The existing `InstrumentSoundUndo` retains sound parameters only. It cannot own
+this history without a new sample-lifetime contract. Pool `used_by` bits and
+the user pin alone also cannot represent an Undo hold. Add explicit foreground
+leases for source, candidate and Undo ownership; every unload, eviction,
+Instrument replacement and Project transition must honor them. Old PCM stays
+allocated until neither bindings nor Undo/job leases need it **and** the existing
+callback retirement/stop acknowledgement proves no sounding voice or prepared
+map can still reference it. Never free it merely because a new map was published.
+
+#### Process, publish, undo, save
+
+1. Snapshot the addressed binding and metadata. Reserve the complete destination
+   plus bounded scratch while preserving the current sound and Undo buffer.
+   Insufficient RAM fails visibly before changing either; do not fall back to
+   editing a playing buffer in place or silently clear Undo to make room.
+2. Render in bounded foreground chunks while the current sound keeps playing.
+   Cancellation and failure release only candidate resources. Competing edits
+   of the target are rejected or invalidate the job by revision; never attach a
+   late result to a replacement Instrument or a newly selected Track.
+3. Validate the complete output, prepare the replacement binding, then publish
+   it through the immutable handoff. The new sample is current and the Instrument
+   is dirty; refresh the waveform/rate/markers. Subsequent keyboard notes use
+   it without a Save, Assign or Accept action. Already sounding notes retain
+   their existing snapshot; do not exchange their PCM pointer mid-note.
+4. Undo restores the preceding binding, markers/overrides, preparation and
+   playback settings through the same handoff. It restores only this edit's
+   state, preserving unrelated sound edits made since. Dirty-state bookkeeping
+   must compare revisions, not blindly clear an Instrument-wide flag.
+5. Saving an unsaved result writes its PCM and metadata, then publishes its
+   durable path. Instrument/Project saving must materialize those dependencies
+   before persisting references. A failed save preserves the playable edit and
+   Undo. Save does not re-run processing or silently discard Undo. Never overwrite
+   a shared source asset as an incidental consequence of saving the edited sound.
+
+The wire contract and status/readback for these transactions belong in
+`protocol.h` and its round-trip tests before engine/UI integration. Reconnects
+query authoritative state; they do not repeat an uncertain mutation. The
+current file-copy job and streamed review player do not supply RAM keyboard
+audition or this ownership model.
+
+#### EII preparation and independent playback choice
+
+The first EII recipe uses **27,700 Hz** as an explicit creative preset rate:
+capture low-pass filtering and rate conversion → stereo-linked peak scan of
+the resampled result → normalization → 8-bit mu-law encode/decode → PCM16
+candidate. The resampler preserves root pitch and duration to output-frame
+rounding; region/loop indices and explicit zone overrides are remapped to the
+new frame grid. Validate collapsed short loops rather than publishing invalid
+bounds. Filtering state and fractional resampler position persist across chunks.
+Normalization follows resampling so filter peaks cannot clip the quantizer and
+quiet material uses its full range. Silence remains zero. Keep the real output
+rate in the asset; do not convert it back to 48 kHz before playback.
+
+**Interpolated / Held** is a separate oscillator playback setting, carried into
+each source's prepared state and persisted with the Instrument. The asset's
+preparation provenance does not secretly select playback. EII conversion
+preserves the current playback choice; selecting a mode does not re-render PCM.
+An oscillator's mode applies to all its zones. Held initially means the explicit
+host-grid sample-and-hold approximation described in
+[the playback research](vintage-sampler-math.md), not exact historical DAC timing.
+Both modes use the source-rate/pitch accumulator. Decode remains offline.
+
+Use the same recipe boundary for future **Emax, Korg DSS-1, Ensoniq and Mirage**
+profiles, each with independently specified capture rate/filter and quantizer.
+Confirm which Ensoniq model the request's “ops” denotes before defining it.
+Do not make these aliases for EII mu-law or claim hardware accuracy without
+primary documentation and listening evidence. Ship EII first; the common edit
+and Undo lifecycle must not depend on the selected profile.
+
+This design supersedes the earlier mandatory A/B/Accept and file-backup Undo
+proposal. The old native-rate Save As preparation remains available as built.
+Implementation order and callback measurement gates are in
+[Phase 4](../roadmap.md#phase-4--offline-editing-and-mangling).
 
 ### Playback channels
 
@@ -305,15 +417,10 @@ re-entry. The source must be reopened from Sample Edit after its identity expire
 Listening, panel interaction and loaded sequencing acceptance remain in
 [HV-039](../hardware-validation.md#hv-039--trim-rendered-sample).
 
-**Destructive rendering** happens when the user commits an operation that changes data (normalize, stretch, crush…):
-
-1. UI sends `RENDER_SUBMIT` (new protocol message, Phase 4) with: source path, operation + parameters, destination path.
-2. Daisy render scheduler validates, estimates length, replies with a job id.
-3. Job runs chunked on the main loop (§3). Progress events → UI progress bar. Cancel supported at chunk granularity.
-4. Output is written to `<dest>.tmp`; on success: `f_rename` to final name (after closing the file; power-loss recovery still requires validation), sidecar copied/adjusted, `RENDER_DONE` sent. On failure/cancel: tmp deleted, `RENDER_FAILED` with error code.
-5. UI offers A/B audition (source vs render) before replacing pad assignments.
-
-Undo = keep the source file; "save over" is implemented as render-to-temp + rename-swap, and the previous version is retained as `<name>.bak` until the project is saved (bounded to 1 backup per file to cap SD usage).
+The saved-render review above is the current file-first workflow. Its target
+replacement is [immediate editing with Undo](#immediate-offline-edits-with-undo-target-2026-09-29):
+render to a new resident version, publish to the addressed binding, then save
+separately. A filesystem backup is recovery data, not the in-session Undo record.
 
 ## 3. Render scheduler (Daisy main loop)
 
@@ -321,9 +428,9 @@ The main loop is already cooperative (`PumpWavIO`, link servicing). Renders join
 
 ```
 while (job.active) {                       // one call per main-loop iteration
-    read chunk (≤ N frames) from source    // through the same triple-buffer SD slots
+    read chunk (≤ N frames) from source    // resident PCM; SD input requires stream arbitration
     process chunk (CMSIS-DSP kernels)      // budget-bounded, see below
-    write chunk to dest .tmp
+    write chunk to private destination    // RAM edit buffer; export/save uses a temp file
     update progress counter (report every ~250 ms)
     yield                                   // return to main loop
 }
@@ -344,7 +451,7 @@ hardware and storage scheduling is redesigned.
 |---|---|---|
 | 1 — trivial, ship first | trim/crop, gain, normalize, fade in/out, reverse, mono↔stereo, DC removal | single-pass or two-pass (peak scan + apply); validates the whole pipeline |
 | 2 — resampling | sample-rate convert, pitch-shift-by-resample (speed change), **crossfade loop** (`xfade_loop(loop_start, loop_end, xfade_ms)` — renders a crossfaded loop seam to a new file + sidecar loop markers; requested by `instrument-model.md` §11 for zone loops) | windowed-sinc polyphase; CMSIS-DSP FIR interpolate/decimate kernels (`arm_fir_interpolate_q15` etc. — one motivation for the CMSIS-DSP 1.17 upgrade, which fixes an OOB coefficient access in FIR interpolation) |
-| 3 — character/mangle | bit-crush, drive/saturation, ring-mod against an oscillator, comb/flanger print, filter print | stateless or short-state per chunk; cheap |
+| 3 — character/mangle | bit-crush, compression, excitation, drive/saturation, ring-mod against an oscillator, comb/flanger print, filter print | preserve envelope/filter state across chunks; use the common resident edit/Undo lifecycle |
 | 4 — heavy DSP | time-stretch & pitch-shift (phase vocoder or WSOLA — recommend **WSOLA** first: integer math friendly, no FFT memory pressure), granular freeze/scatter, spectral gate | needs overlap state carried across chunks; design each as a streaming processor with explicit carry buffer |
 | 5 — analysis | transient detection for auto-slice, loudness scan, silence trim | feeds the slicer UI; runs as a render job that outputs markers (sidecar), not audio |
 

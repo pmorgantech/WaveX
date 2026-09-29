@@ -13,6 +13,12 @@ versioning and release process.
 
 ### Added
 
+- Defined the revised offline-edit target: render a new resident sample, make
+  it immediately playable with Undo, and save separately. EII prep will resample
+  before peak normalization; Interpolated/Held remains an independent planned
+  playback setting. The shared lifecycle also covers normalize, compression,
+  excitation and later sampler profiles. Firmware behavior is unchanged.
+
 - Closed the current callback experiment round with measured rejection evidence:
   deferred DSP skips eight of sixteen setups in the worst diagnostic callback,
   but admission/queue/render costs still dominate. The 80% target remains open;

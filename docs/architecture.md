@@ -540,6 +540,15 @@ Invariants that keep the transition safe: voice index == TDM slot index == CV gr
 
 Real-time-safe *playback-time* parameters (start/end/loop points, playback rate, per-voice filter/level) remain non-destructive and live.
 
+The requested offline workflow (2026-09-29) renders a new immutable resident
+sample and immediately publishes it to the addressed Instrument binding, with
+bounded Undo retaining the previous version. Acceptance is implicit; Save
+persists the edited result separately. This applies to all PCM processes,
+including EII preparation, normalize, compression and excitation. The
+[edit transaction model](features/offline-sample-editing.md#immediate-offline-edits-with-undo-target-2026-09-29)
+owns buffer leases, stale-target checks, publication and persistence. The current
+file-first renderer has not yet implemented that lifecycle.
+
 ---
 
 ## 7. DMA, Cache, and Timing Rules (normative)
