@@ -1986,6 +1986,17 @@ contrast, touch feel or rendering/audio behavior under load.
 
 ## HV-019 — Note-group allocation policy
 
+**2026-09-28 lock-work follow-up — still partial:** seven matched 90-second
+screens reject the compact position snapshot (+0.194% pooled mean) and retain
+only the empty-lock fast return, whose -0.014% mean difference is within run
+variation. Peaks still exceed the deadline. See [images, counts and exact
+comparison limits](callback-performance-log.md#2026-09-28--parameter-lock-snapshot-and-empty-list-experiments).
+All 990 Daisy tests pass, including repeated/reordered dual-source position
+locks. These runs do not repeat the physical output check; prior partial-block
+faults remain unresolved. Repeat independent output capture, normal-mix
+listening and position-lock playback after deadline remediation. Complete
+019a/019b/019e, synchronized SAI/IRQ attribution and HV-042 remain open.
+
 **2026-09-28 independent output check — partial / continuity failure:** the
 user-connected SSL 2+ Mk II captured the diagnostic left output on input 2.
 A 20-second stable idle control passes; a 240-second loaded capture contains

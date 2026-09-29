@@ -358,9 +358,12 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   Narrow intermittent USB debug-console input drops while a command line is
   held; preserve borrowed argument lifetime when changing reader release timing.
 - **Callback preparation experiments (after concrete placement):**
-  1. Isolate trigger-layout and memory-traffic costs before another prepared-record
-     trial; fewer default copies alone did not provide a repeatable deadline
-     benefit ([trial evidence](callback-performance-log.md#2026-09-28--owned-trigger-return-value-trial-rejected)). Consider an immutable DSP
+  1. Isolate dominant burst/handoff and trigger memory-traffic costs before
+     another prepared-record trial. Use address/byte-matched controls where
+     practical ([lock-work evidence](callback-performance-log.md#2026-09-28--parameter-lock-snapshot-and-empty-list-experiments));
+     correlate exact callbacks/windows before attributing outer/inner timing
+     discrepancies. Require a demonstrated benefit before another compact
+     snapshot rewrite. Consider an immutable DSP
      view with bounded per-trigger lock overrides, consumed within the acquired
      map lifetime; no borrowed prepared pointer may survive in Voice state.
      Establish a measured admission path, then prepare envelope rates, LFO

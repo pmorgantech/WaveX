@@ -6126,3 +6126,145 @@ unit/build/parser logs, final normal-flash log and `output-probe-final-state.jso
 Host analysis used NumPy 2.5.3 / SciPy 1.18.1 in an isolated container environment;
 no production dependency was added. Reproduction commands and limitations are
 in [the profiling guide](performance_monitoring.md#independent-output-probe).
+
+
+## 2026-09-28 — Parameter-lock snapshot and empty-list experiments
+
+Two isolated candidates follow the trigger-copy experiment. The compact
+position snapshot is **rejected**. Only the one-line empty-lock return is
+**retained as a no-op fast path**, with no demonstrated whole-callback headroom
+gain. Dates below use UTC capture filenames; this session starts September 28
+in the user's local time and crosses September 29 UTC.
+
+### Model, linked evidence and correctness
+
+`ApplyParamLocks` applies at most four locks to one callback-owned trigger.
+Only sample-start and loop-start change within a source-position lock batch;
+lengths, end markers and loop enablement remain fixed. The original function
+copies both complete sample-parameter records before checking a zero count.
+The linked control contains 73-byte and 76-byte calls into QSPI `memcpy` and a
+188-byte local stack allocation.
+
+1. **Compact basis:** retain only original start/loop-start for each oscillator
+   (four integers), apply positions against those originals, and return for
+   zero locks. Both copy calls disappear; local stack allocation drops to
+   12 bytes and the ITCM routine shrinks 836→772 bytes. No prepared-map or
+   Voice layout changes. Full function saved-register stack is additional to
+   the reported local allocation. The two measured means regress and threshold
+   rates do not improve meaningfully, so the compact rewrite is reverted.
+2. **Empty list only:** retain the original snapshots and arithmetic, adding
+   `!n` to the existing null-pointer guard. Empty calls skip both copies;
+   nonempty calls retain them. The compiler still allocates the local stack
+   before the count check, so this variant does **not** claim stack savings.
+   The routine shrinks 836→832 bytes within existing section padding.
+   All three image sizes and symbol addresses are unchanged: byte comparison
+   finds exactly 767 changed bytes, all inside the old lock-function extent,
+   with every byte outside it identical to the corresponding control. This
+   eliminates surrounding image-placement changes from this comparison.
+
+Both candidates pass **990 Daisy tests**, including ten focused lock tests.
+New regressions cover repeated/reordered locks, original fallback bounds,
+independent oscillator ranges, disabled/too-short regions and zero-count calls.
+No approximation, new library, ownership transfer or retained pointer is added.
+Neither code size nor fewer operations is treated as a measured deadline gain.
+
+### Images and memory
+
+Source control is `73f757d`; frontend remains
+`23b209e5bb09183379a3be9414e18b5ea20edff38f5e830f831cf059806fed29`.
+Control profiling SHA256 is
+`a6d14ea4100dbd35fd1b8c93f33095604b718bb93dc8484a09278b4e63d71d4f`.
+Both candidates use QSPI `-O2`, profiling ON, detail/output-probe/hot-path logging
+OFF for timing. All normal/profile/detail builds pass.
+
+| Variant | Normal SHA256 | Profile SHA256 | Detail SHA256 |
+|---|---|---|---|
+| Rejected compact | `1e01dbd0a6da307ff3551345e8ccede3e361dd704e4eb4ea249c8d7e77c82257` | `c7e2f01adcf59a7cfceba97845dee793425363960a5555714e4222fa1fc40eea` | `8b86c3e00843a85e3e52d12123b0d4896aee34439d7cc4f5e6df9cb568a6a62b` |
+| Retained empty return | `6d03b1cf8cd77f609e610f83fcbf839b057fe6d259a156db32792a54d0b5e312` | `01d0e299c07939dada41eff3ee1ac148e0071d2f6661d251d31a5c5798521e26` | `2113cc866dc987ba37c44f581383cc24fa94bb0a63ac62c94a82f43cd4982dac` |
+
+Compact ITCM normal/profile/detail: 59,408 / 59,808 / 59,624 bytes; QSPI usage
+389,192 / 393,488 / 396,824. Empty-return/control ITCM: 59,472 / 59,872 / 59,688;
+QSPI usage 389,256 / 393,552 / 396,888. DTCM remains 62,200 bytes in every image,
+and AXI remains 515,040 / 516,328 / 520,520 by configuration. Prepared records,
+map SDRAM use and sample placement are unchanged.
+
+### Matched board screens
+
+Order: two controls, two compact candidates, fresh reflash of the same control,
+then two empty-return candidates. Every screen requests 90 seconds of eight
+Mono resident voices with 16 burst Tracks/four layers, ladder filters, 20 ms
+crossfade, 512-frame loop, looped SD audition, sequencer/locks, MIDI expression,
+bursts/held keys, extended modulation, LFO pitch follow, live-lock recording,
+arpeggiator, internal mix recording and Pattern file I/O.
+
+| Image | UTC capture suffix | Seconds | Outer windows / calls | Mean cycles | Peak cycles | Peak budget |
+|---|---|---:|---:|---:|---:|---:|
+| Control A | 20260928-235143 | 90.461 | 19 / 95,022 | 278,733.05 | 471,313 | 98.1902% |
+| Control B | 20260928-235425 | 90.188 | 18 / 90,023 | 278,841.99 | 540,867 | 112.6806% |
+| Compact A | 20260928-235905 | 90.500 | 18 / 90,029 | 279,350.87 | 548,476 | 114.2658% |
+| Compact B | 20260929-000148 | 90.604 | 18 / 90,030 | 279,268.21 | 538,349 | 112.1560% |
+| Control C | 20260929-000607 | 90.394 | 19 / 95,082 | 278,738.39 | 456,464 | 95.0967% |
+| Empty A | 20260929-001048 | 90.372 | 18 / 90,023 | 278,780.62 | 526,735 | 109.7365% |
+| Empty B | 20260929-001331 | 90.541 | 18 / 90,029 | 278,679.37 | 472,070 | 98.3479% |
+
+Report publication boundaries yield 18 or 19 complete observed windows; these
+are the actual counts, not an assumption of exactly 90,000 calls per capture.
+All inner windows contain 5,000 calls and every capture has zero missing windows.
+Normalize threshold counts when comparing unequal observation lengths:
+
+| Image | Inner calls | >=70% | >=80% | >=90% | >100% | Longest run | >=80% / 100k |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Control A | 95,000 | 851 | 754 | 9 | 0 | 0 | 793.68 |
+| Control B | 90,000 | 780 | 717 | 7 | 0 | 0 | 796.67 |
+| Compact A | 90,000 | 807 | 716 | 7 | 3 | 1 | 795.56 |
+| Compact B | 90,000 | 795 | 712 | 7 | 1 | 1 | 791.11 |
+| Control C | 95,000 | 819 | 753 | 11 | 0 | 0 | 792.63 |
+| Empty A | 90,000 | 783 | 712 | 6 | 1 | 1 | 791.11 |
+| Empty B | 90,000 | 790 | 712 | 7 | 0 | 0 | 791.11 |
+
+Pooled control mean is **278,769.87 cycles**. Compact mean is **279,309.54**
+(**+0.1936%**); individual compact runs are +0.179–0.208% against the pooled
+control. The fresh control returns to the earlier range, supporting rejection
+rather than attributing the difference to monotonic bench drift. This does not
+isolate instruction scheduling, stack access and code-placement effects.
+
+The empty-return mean is **278,729.99 cycles** (**-0.0143%**), within run-to-run
+variation; individual results bracket the pooled control closely. Its >=80%
+rate is 791.11 per 100,000 versus 794.29 for pooled controls. Rare peaks and
+one versus zero inner overruns are not causal evidence of a deadline change.
+Retain only this clear no-op shortcut: it avoids needless copies for empty lists,
+adds no footprint and has no observed whole-callback regression. Do not present
+it as a capacity improvement or infer that the compact regression was solely
+caused by image layout.
+
+Every timed screen passes 135 MIDI bursts, one Pattern file cycle and 960,000
+internal capture frames with zero recording errors. Sampled stream underruns,
+console drops and final USB-drop/ISR-log counters are zero. An initial harness
+attempt ran before DFU/USB reenumeration finished and failed with `no daisy on
+USB`, before any setup or timing; preserve `lock-basis-reference-preboot-attempt.log`.
+The retry starts only after a successful STATE/LOGSTATS response.
+
+The second control has an outer 112.6806% peak despite zero observed inner
+>100% counts. The inner boundary excludes statistics/telemetry/outer epilogue;
+it also differs from the output handoff boundary. Independently published
+windows need not cover identical boundary callbacks. Correlate exact callbacks
+before attributing the discrepancy to epilogue work or assuming the render body
+caused every breach.
+
+No new independent physical capture or listening was performed in this trial.
+The earlier SSL partial-block faults remain unresolved; neither zero SD
+underruns nor the no-op shortcut closes HV-019. The retained **normal** image
+is restored after the experiment and both boards are returned to idle.
+Full mixed-channel capacity/one-hour soak, normal-output listening, SAI/IRQ
+attribution and active USB import in HV-042 remain open.
+
+Evidence (local, gitignored): `logs/lock-basis-candidate.patch`,
+`lock-empty-candidate.patch`, both variants' normal/profile/detail binaries,
+build logs/symbols/disassemblies, `lock-basis-size-audit.json`,
+`lock-empty-{symbol-comparison.txt,binary-comparison.json,all-image-comparisons.json}`,
+full/focused host-test logs, all seven `stereo-0-ladder-*.{log,json}` captures
+named above, `lock-basis-timing-summary.json` and its summary script,
+control/candidate state and flash logs, and `lock-empty-final-state.json`.
+The remaining experiment priority is to isolate dominant burst and handoff
+costs, using address/byte-matched controls where practical, before another
+prepared-layout or copy-removal proposal.

@@ -27,7 +27,7 @@ inline void ApplySourcePositionLock(VoiceSampleParams& p, const Sequencer::Param
 WAVEX_ITCM_CODE_NAMED("locks")
 inline void ApplyParamLocks(VoiceTriggerParams& p, const Sequencer::ParamLock* locks, uint8_t n) {
     using namespace Protocol;
-    if (!locks)
+    if (!locks || !n)
         return;
     const auto original = static_cast<const VoiceSampleParams&>(p);
     const auto original_secondary = p.secondary;

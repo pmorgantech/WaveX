@@ -13,6 +13,12 @@ versioning and release process.
 
 ### Added
 
+- Recorded matched parameter-lock experiments: rejected compact position
+  snapshots after a 0.194% mean regression; retained only an empty-list fast
+  return with neutral whole-callback timing. Added repeated/order-independent,
+  dual-source boundary and zero-count regression coverage; output faults and
+  capacity gates remain open.
+
 - Profiling-only physical output probe, direct SSL capture helper and continuity
   analyzer with clock-drift and injected-fault controls. Probe-disabled images
   are unchanged and probe logs cannot pass the capacity gate. A 240-second
@@ -1077,6 +1083,10 @@ versioning and release process.
   prerequisite for the pad grid and MIDI clock out.
 
 ### Changed
+
+- Empty parameter-lock lists return before copying source parameters. The
+  surrounding firmware bytes and memory footprint remain unchanged; measured
+  whole-callback headroom improvement is not established.
 
 - Placed the concrete global-LFO tick in ITCM with unchanged DSP and state.
   Three builds and startup audits pass; paired callback means fall 2.22–2.23%
