@@ -1137,6 +1137,10 @@ versioning and release process.
 
 ### Changed
 
+- Record additional callback burst experiments and reduced-scope attribution.
+  Lower average costs have not established under-80% peaks; the later event-order
+  and recording candidates remain unadopted, and output/soak gates stay open.
+
 - Empty parameter-lock lists return before copying source parameters. The
   surrounding firmware bytes and memory footprint remain unchanged; measured
   whole-callback headroom improvement is not established.

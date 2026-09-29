@@ -378,8 +378,10 @@ host tests or a short callback screen as the full Phase 2.5 gate.
      does not establish a production headroom gain.
      Use the scheduler/exchange/publication scopes to isolate remaining
      transport/burst work. The bounded recording/held-key combination repeats
-     near 82% peaks; use the arpeggiator-generation and event-sort scopes to
-     narrow residual work. Remeasure after integration onto newer develop,
+     near 82% peaks; use the [coarser burst attribution](callback-performance-log.md#coarser-diagnostic-scopes)
+     to narrow residual admission work. Evaluate matched on-chip SRAM placement
+     outside the DMA region, with startup/cache and linked-address audits.
+     Remeasure after integration onto newer develop,
      then qualify longer load and independent output continuity. Keep the
      post-step handoff boundary and include rare event collisions. Preserve
      admission order, stealing/choke

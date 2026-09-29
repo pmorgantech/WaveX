@@ -1986,6 +1986,15 @@ contrast, touch feel or rendering/audio behavior under load.
 
 ## HV-019 — Note-group allocation policy
 
+**2026-09-29 further burst trials — still partial:** event indices, compact sort
+keys, step-granular recording publication, recording guards and publication
+placement do not establish the requested peak margin and are not retained.
+The coarser reference captures a 492,945-cycle callback with no recorded IRQ
+overlap; capture processing accounts for only 1,520 cycles. See
+[identities and results](callback-performance-log.md#2026-09-29--event-ordering-and-recording-publication-refinements).
+The accepted reference remains `9f44a3bf` / primary `d5c2b797`; no new SSL output
+capture, listening or full capacity acceptance is claimed.
+
 **2026-09-28 bounded burst work — still partial:** the combined Track refresh,
 held-key fallback, small-slot count and debug-USB priority changes pass 994 tests
 and paired screens at 82.24% / 81.80%, with three total >=80% callbacks and no

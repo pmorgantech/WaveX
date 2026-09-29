@@ -7053,3 +7053,138 @@ from three to six, and peaks are **83.3721% / 99.4960%**. Do not retain this
 shortcut or its test-only addition; source and evidence remain in the local
 `iterate-clear-empty-*` / `iterate-combined-clear-usb-*` artifacts. No isolated
 performance claim is made for the standalone empty-Track build.
+
+## 2026-09-29 — Event ordering and recording publication refinements
+
+Trials start from isolated `9f44a3bf` (integrated separately as `d5c2b797`).
+The newer primary sample-format implementation is absent from these binaries.
+All use the established combined workload, profiling ON/detail OFF, reflash then
+repeat. Every row below passes with 135 bursts, one Pattern file cycle, 960,000
+internal capture frames, 18 complete inner windows / 90,000 calls and zero
+missing windows. Sampled SD underruns and console drops remain zero.
+
+| UTC suffix | Trial | Mean cycles | Peak cycles | >=70 | >=80 | >=90 | >100 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 035507 | byte event indices | 277,328.16 | 490,246 | 721 | 5 | 1 | 1 |
+| 035750 | byte event indices | 277,138.92 | 390,309 | 717 | 1 | 0 | 0 |
+| 040111 | publication in ITCM | 278,302.45 | 391,626 | 682 | 3 | 0 | 0 |
+| 040354 | publication in ITCM | 278,186.46 | 400,082 | 667 | 2 | 0 | 0 |
+| 040714 | recorder guards | 280,713.57 | 484,967 | 798 | 5 | 1 | 1 |
+| 040957 | recorder guards | 280,628.74 | 468,023 | 791 | 3 | 1 | 0 |
+
+Byte event indices preserve fully assigned `TriggerEvent` records in their
+callback-owned storage. The ordered view is borrowed only until the synchronous
+admission finishes. `std::sort` compares the same frame/Track keys and swaps
+indices instead of 48-byte records. Differential tests cover every count 0–80,
+128 distributions per count, dense ties, ordered/reversed input, long absolute
+frames and exact payload identity. Two added tests bring the suite to 996.
+All three firmware variants build. The pair's pooled mean is about 1.13% below
+the 280,397.82-cycle reference, but six >=80% calls and one isolated overrun
+remain; peaks are 102.1346% / 81.3144%. This is not an under-80% result.
+
+Named ITCM placement of `CommitPendingPattern` retains the original data and
+publication boundary. Normal/profile/detail ITCM is 60,496 / 60,896 / 61,064
+bytes, static DTCM 62,200. Paired peaks are 81.5888% / 83.3504%, with five >=80%
+callbacks and no observed overrun. Mean improves about 0.77%; differing code
+layout prevents assigning that whole-callback gain solely to the moved body.
+
+The recorder-guard candidate moves the existing acceptance predicate before
+Pattern-time conversion and limits the second held-key scan to step-entry
+releases. Releases still reach the recorder with a zero Track mask. Existing
+chord, gate-duration, replacement, erase and Song tests pass. The source's
+baseline 994 tests plus the two uncommitted index-order tests pass; those two
+extra tests do not provide recorder evidence. All three builds fit. The pair's
+mean is about 0.10% higher, with eight >=80% calls and one isolated overrun;
+peaks are 101.0348% / 97.5048%. **Do not retain it independently on these results.**
+A guard-only release-scan binary was built but not measured separately.
+
+Profile SHA256 by trial:
+
+- Byte indices: `99121d59bef3370018aa3811ec757f80d1f1ff7286ce93efcf3809b983743763`.
+- Publication ITCM: `31a82a22799804927229cd4fd728a5e8ff5e5df4864996f69e9835d19a142431`.
+- Recorder guards: `a542efeac8c3679116db897a1d52498ddb7e61f737dba1627e20609ca706ed6a`.
+
+**None of these later variants is adopted into the reference.** Some lower
+mean time or the >=70% count, but none establishes a repeatable peak improvement
+over the retained 82.24% / 81.80% pair, let alone the 80% target. These short
+comparisons do not establish a universal regression either. Keep the saved
+candidates for a specifically justified combination; do not accumulate their
+code based only on arithmetic expectations. All physical output/listening,
+full mixed-channel capacity/one-hour soak and active USB-import gates remain open.
+
+Evidence: `logs/iterate-{index-sort,burst-commit-itcm,recorder-release,recorder-skip,record-steps,step-combined,packed-sort}-*`,
+including exact source patches/revision sidecars, ELF symbol/disassembly maps,
+three-configuration builds, host test logs and the dated captures above.
+
+### Step masks, combined trial and compact sort keys
+
+Recording step masks add 128 callback-owned bytes. `NoteRecorder::Input` returns
+every changed step, including multi-capture releases; publication copies those
+40-byte steps and the row melodic flag at the existing post-step boundary.
+The Track mask is a cached nonempty summary. Full edits/replacement still copy
+the complete Pattern, and all dirty state clears at the same lifetime boundaries.
+Two new tests cover duplicate-identity releases spanning steps 0/63 and committed
+visibility across both mask halves. The combined suite passes 998 tests (994
+baseline, two event-order, two step-publication); all three builds fit.
+The standalone step build was also checked with the first new step test.
+
+The combined candidate includes byte-index sorting, step masks, recorder guards
+and publication ITCM placement. The compact-key trial is separate on `9f44a3bf`:
+precompute relative-frame/Track keys with identity bits ignored by the comparator,
+falling back to wide-frame index sorting outside the supported range. Its 996
+tests cover both paths and equivalent-key identity; all three builds fit.
+
+| UTC suffix | Trial | Mean | Peak | >=70 | >=80 | >=90 | >100 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 041318 | dirty steps | 278,019.58 | 394,001 | 764 | 4 | 0 | 0 |
+| 041601 | dirty steps | 277,996.10 | 402,342 | 764 | 3 | 0 | 0 |
+| 041926 | combined | 277,836.95 | 463,409 | 446 | 4 | 3 | 0 |
+| 042210 | combined | 277,808.32 | 467,680 | 469 | 3 | 3 | 0 |
+| 043219 | packed sort keys | 279,759.36 | 463,313 | 731 | 3 | 1 | 0 |
+| 043502 | packed sort keys | 279,625.47 | 398,426 | 726 | 4 | 0 | 0 |
+
+Each row has the same complete-window/workload counts described above. Step masks
+peak at 82.0835% / 83.8213%; the combination at 96.5435% / 97.4333%; compact keys
+at 96.5235% / 83.0054%. The combination reduces >=70% calls from 1,551 to 915
+across paired runs, but has six >=90% calls versus none in the retained pair.
+Compact keys have higher mean cost than the simpler byte-index candidate.
+These results do not justify replacing the accepted reference for a peak target.
+
+Profile SHA256:
+
+- Steps: `9a724f4595001757e0480a094c56b7799856e6fd4d564a07366643be30ef9e11`.
+- Combined: `4c3bfa2cb465664cd581b7cd8d309d8e12d73e4cfd1dadbc09a341926084d497`.
+- Compact keys: `d1e2c533d22e6e4c134287d079bb895fa84085be4c6554ab7f8779f402f04777`.
+
+### Coarser diagnostic scopes
+
+A temporary scope filter removes per-voice/per-admission timers and adds one
+recording-capture scope. The major queue, sequencer, modulation, render, handoff,
+arp and sort stages remain. The change is diagnostic only and is reverted.
+Normal/profile images are byte-identical to their corresponding reference or
+combined image; the two diagnostic hashes are
+`0c41dbde15b37f643591ac02f1bde5a9cf33c34362af4206717d8e45dce8d284` and
+`b0d7ad621d9147ac81b2fc16a145bec8fd61d1e69701fb228143962f0f8a52ab`.
+The reference suite plus the two uncommitted event-order tests passes (996).
+All diagnostic builds fit. This does not make their timing production timing:
+code placement and observer cost still differ, and selected callbacks differ.
+
+Reference capture `042533`: 90.417 seconds, 18 complete windows / 90,000 calls,
+zero missing, mean 282,649.57, outer peak 493,256 and two isolated overruns. Its
+largest inner callback is **492,945**, window 19/block 91,529, no recorded IRQ
+overlap. Queue processing is 137,876 cycles; sequencer inclusive 339,734 (render
+151,066, modulation 18,052, sort 14,508, arp 12,007, commit 10,226). Recording
+capture itself is only **1,520**. Nested times overlap; do not sum them as siblings.
+The residual expensive callback is a burst-processing problem, not explained
+by capture work or a recorded interrupt in this observation.
+
+Combined capture `042854`: 90.426 seconds, 18 complete windows / 90,000 calls,
+zero missing, mean 282,268.09, outer peak 395,934 and no overruns. Its largest
+inner callback is 395,627, no IRQ overlap: queue 129,176, sequencer 251,265,
+render 158,492 across two slices, sort 1,955 and recording 1,150. This is a
+different selected callback, so the lower maximum cannot establish a causal
+normal-image gain. Both captures pass all workload checks (135 bursts, one
+file cycle, 960,000 internal frames, sampled SD underruns/drops zero).
+Recent profile overruns also precede the Pattern file cycle, so that cycle does
+not explain those specific spikes. Evidence: `iterate-{coarse,combined-coarse}-*`
+and the corresponding raw captures/attribution JSON.
