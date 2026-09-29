@@ -248,6 +248,13 @@ voices, beneath `controls`; an idle mailbox scan has no `live_apply` call. These
 scopes compile out with detail OFF. Zero handoff calls in the winning callback
 do not imply there were no handoffs elsewhere in that window.
 
+`seq_schedule` isolates `SequencerScheduler::Process` inside the transport tick;
+`seq_exchange` isolates the Pattern-exchange service; `seq_publish` counts only
+actual playhead construction/publication. All three nest inside `seq_tick`.
+Its remaining exclusive time includes transport bookkeeping and boundary cleanup.
+Arp generation and combined-event sorting remain outside `seq_tick`, under
+the parent sequencer scope. These scopes compile out with detail OFF.
+
 The `sequencer` parent surrounds command handling, transport/arp scheduling,
 admission and chronological rendering. Its exclusive time identifies work
 between those child scopes. `render_samples` measures each active voice's

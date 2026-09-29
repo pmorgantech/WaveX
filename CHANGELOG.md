@@ -13,6 +13,9 @@ versioning and release process.
 
 ### Added
 
+- Added detail-only scheduler, Pattern-exchange and playhead-publication scopes
+  to narrow burst peaks; normal and detail-OFF binaries remain byte-identical.
+
 - Recorded handoff-focused and one-byte controlled prepared-envelope trials.
   Precalculation reduces local setup time but shows no consistent whole-callback
   or deadline gain; the experimental record/view is not adopted. The roadmap

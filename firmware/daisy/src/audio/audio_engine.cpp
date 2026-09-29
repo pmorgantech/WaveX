@@ -532,8 +532,12 @@ static WAVEX_ITCM_CODE_NAMED("sequencer.RenderSlice") void RenderSequenceSlice(
     {
         CALLBACK_DETAIL_SCOPE(SeqTick);
         event_count = s_seq_transport.Tick(events, WaveX::Sequencer::kMaxEventsPerTick);
-        if (s_pattern_exchange_storage.Get().Process(s_seq_transport, event_count == 0))
-            event_count = 0;  // a validated replacement discards this block's old-pattern triggers
+        {
+            CALLBACK_DETAIL_SCOPE(SeqExchange);
+            if (s_pattern_exchange_storage.Get().Process(s_seq_transport, event_count == 0))
+                event_count =
+                    0;  // a validated replacement discards this block's old-pattern triggers
+        }
         if (pattern_epoch != s_seq_transport.PatternEpoch() ||
             run_epoch != s_seq_transport.scheduler().RunEpoch()) {
             cleanup_offset =
@@ -548,6 +552,7 @@ static WAVEX_ITCM_CODE_NAMED("sequencer.RenderSlice") void RenderSequenceSlice(
         s_seq_telemetry_frames += block_size;
         if (s_seq_telemetry_frames >= s_seq_telemetry_interval) {
             s_seq_telemetry_frames = 0;
+            CALLBACK_DETAIL_SCOPE(SeqPublish);
             s_seq_head_mailbox.Publish(s_seq_transport.BuildPlayhead());
         }
         s_voice_manager.SetTempo(s_seq_transport.scheduler().Tempo());

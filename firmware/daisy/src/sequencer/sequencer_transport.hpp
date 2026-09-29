@@ -1,4 +1,6 @@
 #pragma once
+
+#include "profiling/callback_detail.hpp"
 #include "sequencer/parameter_locks.hpp"
 
 // Sequencer transport controller (roadmap Phase 2; design bridge across
@@ -600,7 +602,11 @@ class SequencerTransport {
                 ++pattern_revision_;
             }
         }
-        const size_t count = scheduler_.Process(out_events, max_events);
+        size_t count;
+        {
+            CALLBACK_DETAIL_SCOPE(SeqSchedule);
+            count = scheduler_.Process(out_events, max_events);
+        }
         if (song_project_) {
             if (scheduler_.SwitchedPattern()) {
                 song_entry_ = static_cast<uint8_t>(song_entry_ + 1);

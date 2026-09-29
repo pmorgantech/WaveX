@@ -6555,3 +6555,21 @@ QSPI fetches caused a particular slow admission. Verify the complete call path
 and 64 KiB ITCM budget, separate relocation from algorithm/record changes, and
 control unrelated code/data addresses when comparing. Evidence:
 `logs/burst-live-batch-placement.json` and accepted profile symbols/disassembly.
+
+## 2026-09-28 — Scheduler attribution scopes
+
+Source `5810bc5` plus three detail-only stages: `seq_schedule` times scheduler
+Process within transport Tick, `seq_exchange` times Pattern exchange, and
+`seq_publish` times actual playhead construction/publication. Transport
+bookkeeping and boundary cleanup remain in `seq_tick` exclusive time; arp
+generation/sorting remain outside it. No scheduling or ownership changes.
+
+All three firmware variants build and **990 Daisy host tests pass**. Normal
+SHA256 `6d03b1cf8cd77f609e610f83fcbf839b057fe6d259a156db32792a54d0b5e312`
+and detail-OFF `01d0e299c07939dada41eff3ee1ac148e0071d2f6661d251d31a5c5798521e26`
+are byte-identical to the accepted images. New detail image SHA256 is
+`43ee2f426d670e5fd8714d16f24192d8866a670bd45fb1feb1db6f46696b175e`.
+Hardware attribution is queued; this instrumentation alone establishes no
+performance gain or capacity/output-continuity acceptance. Evidence:
+`logs/iterate-scheduler-{build.log,tests.log,format.log}` and
+`logs/iterate-scheduler-detail-{normal,profile,detail}*`.
