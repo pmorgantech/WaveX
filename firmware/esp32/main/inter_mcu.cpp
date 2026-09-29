@@ -1872,7 +1872,8 @@ esp_err_t inter_mcu_send_sample_process_op(const WaveX::Protocol::SampleProcessO
                ? ESP_OK
                : ESP_FAIL;
 }
-void inter_mcu_store_sample_process_status(const WaveX::Protocol::SampleProcessStatusMessage& status) {
+void inter_mcu_store_sample_process_status(
+    const WaveX::Protocol::SampleProcessStatusMessage& status) {
     if (!WaveX::Protocol::IsValidSampleProcessStatus(status))
         return;
     taskENTER_CRITICAL(&s_sample_process_lock);

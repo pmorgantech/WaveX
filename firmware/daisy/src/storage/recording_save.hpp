@@ -10,7 +10,9 @@ class RecordingSave {
    public:
     bool Begin(
         uint32_t request, const char* name, const int16_t* pcm, uint32_t frames, uint8_t channels);
-    bool BeginSample(uint32_t request, const char* name, const int16_t* pcm,
+    bool BeginSample(uint32_t request,
+                     const char* name,
+                     const int16_t* pcm,
                      const Protocol::SampleMetadata& metadata);
     void Pump();
     // Cancellation before the first Pump performs no filesystem work.

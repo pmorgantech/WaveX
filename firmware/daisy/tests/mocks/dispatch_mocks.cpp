@@ -216,7 +216,9 @@ void OnUsbStorageOp(const Protocol::UsbStorageOpMessage& m) {
 bool UsbResidentPlaybackAllowed() {
     return Test::GetDispatchRecord().usb_resident_playback;
 }
-bool SampleProcessBusy() { return false; }
+bool SampleProcessBusy() {
+    return false;
+}
 void OnSampleProcessOp(const WaveX::Protocol::SampleProcessOpMessage&) {}
 bool SampleFileBusy() {
     return WaveX::Test::GetDispatchRecord().sample_file_busy;

@@ -12,7 +12,9 @@
 namespace WaveX::Storage {
 using namespace Protocol;
 static RecordingSave s_edited_sample_writer;
-RecordingSave& EditedSampleWriter() { return s_edited_sample_writer; }
+RecordingSave& EditedSampleWriter() {
+    return s_edited_sample_writer;
+}
 bool RecordingSave::Begin(
     uint32_t request, const char* name, const int16_t* pcm, uint32_t frames, uint8_t channels) {
     if (Busy())
@@ -68,18 +70,27 @@ bool RecordingSave::Begin(
     phase_ = Phase::Open;
     return true;
 }
-bool RecordingSave::BeginSample(uint32_t request, const char* name, const int16_t* pcm,
+bool RecordingSave::BeginSample(uint32_t request,
+                                const char* name,
+                                const int16_t* pcm,
                                 const SampleMetadata& metadata) {
-    if (metadata.bits_per_sample != 16 || !metadata.sample_rate) return false;
-    if (!Begin(request, name, pcm, metadata.total_frames, metadata.channels)) return false;
+    if (metadata.bits_per_sample != 16 || !metadata.sample_rate)
+        return false;
+    if (!Begin(request, name, pcm, metadata.total_frames, metadata.channels))
+        return false;
     preserve_metadata_ = true;
     directory_ = "/wavex/edits";
     document_.sample = metadata;
     document_.sample.Resolve();
     std::snprintf(path_, sizeof(path_), "%s/%s.wav", directory_, name);
     std::snprintf(sidecar_, sizeof(sidecar_), "%s.wxs", path_);
-    std::snprintf(temp_, sizeof(temp_), "%s/%08lx.tmp", directory_, static_cast<unsigned long>(request));
-    std::snprintf(meta_temp_, sizeof(meta_temp_), "%s/%08lx.met", directory_, static_cast<unsigned long>(request));
+    std::snprintf(
+        temp_, sizeof(temp_), "%s/%08lx.tmp", directory_, static_cast<unsigned long>(request));
+    std::snprintf(meta_temp_,
+                  sizeof(meta_temp_),
+                  "%s/%08lx.met",
+                  directory_,
+                  static_cast<unsigned long>(request));
     return true;
 }
 bool RecordingSave::Write(const void* data, size_t size) {

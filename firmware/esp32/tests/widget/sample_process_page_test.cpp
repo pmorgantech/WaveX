@@ -49,7 +49,9 @@ class SampleProcessPageTest : public ::testing::Test {
             initialized = true;
         }
         alive = respond = true;
-        status = {}; status.sample_id=1234; status.revision=5;
+        status = {};
+        status.sample_id = 1234;
+        status.revision = 5;
         mutations.clear();
         page = wavex_ui::createSampleProcessPage(0, 0, 0);
         wavex_ui::UINavigator::instance().push(page);
@@ -113,25 +115,48 @@ bool inter_mcu_get_sample_process_status(SampleProcessStatusMessage* out) {
 }
 
 namespace wavex_ui {
-std::shared_ptr<UIPage> createSampleEditPage() {return nullptr;}
+std::shared_ptr<UIPage> createSampleEditPage() {
+    return nullptr;
 }
+}  // namespace wavex_ui
 TEST_F(SampleProcessPageTest, ImmediateProcessUsesBindingIdentityAndRetainsUndoAfterNavigation) {
     Preview("WAVEX_SAMPLE_PROCESS_PREVIEW");
     Press(3);
-    ASSERT_EQ(mutations.size(),1u);
-    EXPECT_EQ(mutations[0].sample_id,1234);EXPECT_EQ(mutations[0].revision,5u);
-    EXPECT_EQ(mutations[0].op,SAMPLE_PROCESS_NORMALIZE);
-    const auto id=mutations[0].request_id;
-    Advance(30);EXPECT_EQ(mutations.size(),1u);
-    status.busy=0;status.active_request_id=0;status.completed_request_id=id;
-    status.sample_id=2345;status.revision=6;status.undo=1;status.unsaved=1;
-    Advance(5);EXPECT_TRUE(page->getSoftkeys()[4].enabled);EXPECT_TRUE(page->getSoftkeys()[5].enabled);
-    wavex_ui::UINavigator::instance().pop();wavex_ui::UINavigator::instance().push(page);Advance(5);
-    Press(4);ASSERT_EQ(mutations.size(),2u);EXPECT_EQ(mutations[1].op,SAMPLE_PROCESS_UNDO);
-    EXPECT_EQ(mutations[1].sample_id,2345);EXPECT_EQ(mutations[1].revision,6u);
+    ASSERT_EQ(mutations.size(), 1u);
+    EXPECT_EQ(mutations[0].sample_id, 1234);
+    EXPECT_EQ(mutations[0].revision, 5u);
+    EXPECT_EQ(mutations[0].op, SAMPLE_PROCESS_NORMALIZE);
+    const auto id = mutations[0].request_id;
+    Advance(30);
+    EXPECT_EQ(mutations.size(), 1u);
+    status.busy = 0;
+    status.active_request_id = 0;
+    status.completed_request_id = id;
+    status.sample_id = 2345;
+    status.revision = 6;
+    status.undo = 1;
+    status.unsaved = 1;
+    Advance(5);
+    EXPECT_TRUE(page->getSoftkeys()[4].enabled);
+    EXPECT_TRUE(page->getSoftkeys()[5].enabled);
+    wavex_ui::UINavigator::instance().pop();
+    wavex_ui::UINavigator::instance().push(page);
+    Advance(5);
+    Press(4);
+    ASSERT_EQ(mutations.size(), 2u);
+    EXPECT_EQ(mutations[1].op, SAMPLE_PROCESS_UNDO);
+    EXPECT_EQ(mutations[1].sample_id, 2345);
+    EXPECT_EQ(mutations[1].revision, 6u);
 }
 TEST_F(SampleProcessPageTest, StaleStatusAndReconnectDoNotReplayProcessing) {
-    Press(3);alive=false;Advance(3);alive=true;Advance(5);
-    EXPECT_EQ(mutations.size(),1u);EXPECT_FALSE(page->getSoftkeys()[1].enabled);
-    respond=false;Advance(20);EXPECT_FALSE(page->getSoftkeys()[3].enabled);
+    Press(3);
+    alive = false;
+    Advance(3);
+    alive = true;
+    Advance(5);
+    EXPECT_EQ(mutations.size(), 1u);
+    EXPECT_FALSE(page->getSoftkeys()[1].enabled);
+    respond = false;
+    Advance(20);
+    EXPECT_FALSE(page->getSoftkeys()[3].enabled);
 }

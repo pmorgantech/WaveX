@@ -6,10 +6,10 @@
 #include "audio/mix_meter_window.hpp"
 #include "audio/parameter_locks.hpp"
 #include "audio/recording_session.hpp"
-#include "audio/sample_process_session.hpp"
 #include "audio/sample_channels.hpp"
 #include "audio/sample_gain.hpp"
 #include "audio/sample_loop.hpp"
+#include "audio/sample_process_session.hpp"
 #include "storage/sample_load_job.hpp"
 #if WAVEX_AUDIO_ENGINE_ENABLED
 
@@ -2203,7 +2203,9 @@ void Init(DaisySeed& hw, float sample_rate, bool sdram_available) {
     }
 
     s_recording.Get().Init(s_pool, &s_sample_mem_mgr, PushSampleMeta, Comm::LinkSend);
-    s_sample_process.Get().Init(s_pool, &s_sample_mem_mgr,
+    s_sample_process.Get().Init(
+        s_pool,
+        &s_sample_mem_mgr,
         {SfzLoader::ReadSampleEditBinding, SfzLoader::ReplaceSampleEditBinding});
     s_voice_manager.Init(static_cast<uint32_t>(sample_rate));
 
@@ -3070,9 +3072,12 @@ void OnRecordOp(const RecordOpMessage& request) {
 void PumpRecording() {
     s_recording.Get().Pump(System::GetNow());
 }
-bool SampleProcessBusy() { return s_sample_process.Get().Busy() && !s_sample_process.Get().Saving(); }
+bool SampleProcessBusy() {
+    return s_sample_process.Get().Busy() && !s_sample_process.Get().Saving();
+}
 bool SampleFileBusy() {
-    return s_sample_file_job.Get().Busy() || s_usb_storage.Get().Busy() || s_sample_process.Get().Busy();
+    return s_sample_file_job.Get().Busy() || s_usb_storage.Get().Busy() ||
+           s_sample_process.Get().Busy();
 }
 bool UsbStorageBusy() {
     return s_usb_storage.Get().Busy();
@@ -3095,7 +3100,10 @@ static bool UsbPlaybackIdle() {
 void OnSampleProcessOp(const SampleProcessOpMessage& request) {
     auto& session = s_sample_process.Get();
     session.Request(request, StorageJobBusy() || Storage::CardService::Busy());
-    if (session.Busy()) { CloseWav(); CancelEnvelopeJob(); }
+    if (session.Busy()) {
+        CloseWav();
+        CancelEnvelopeJob();
+    }
 }
 void PumpSampleProcess() {
     auto& session = s_sample_process.Get();
@@ -3112,18 +3120,22 @@ void PumpSampleProcess() {
     // No forced note cut: wait until keys/arp/transport/voices are all idle.
     static uint32_t next_collect = 0;
     const auto now = System::GetNow();
-    if (!s_pool || StorageJobBusy() || static_cast<int32_t>(now-next_collect)<0) return;
-    next_collect = now+250;
-    bool retired=false;
+    if (!s_pool || StorageJobBusy() || static_cast<int32_t>(now - next_collect) < 0)
+        return;
+    next_collect = now + 250;
+    bool retired = false;
     s_pool->ForEach([&](SamplePool::Record& r) { retired = retired || r.retired; });
-    if (!retired || !UsbPlaybackIdle()) return;
+    if (!retired || !UsbPlaybackIdle())
+        return;
     ClearSequencerVoiceMap();
     if (StopTracksAndWait(0xffff)) {
         s_pool->ForEach([&](SamplePool::Record& r) {
-            if (!r.retired) return;
-            r.retired=false;
+            if (!r.retired)
+                return;
+            r.retired = false;
             if (s_pool->Releasable(r.sample_id)) {
-                SampleMetadata removed = r.payload.meta; removed.flags=0;
+                SampleMetadata removed = r.payload.meta;
+                removed.flags = 0;
                 Comm::LinkSend(MSG_SAMPLE_META, &removed, sizeof(removed));
                 remove_loaded_sample(r.sample_id);
             }

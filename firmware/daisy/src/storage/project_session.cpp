@@ -446,13 +446,17 @@ void ProjectSession::Pump() {
                     if (!record.used_by || !valid)
                         return;
                     if (scratch_->sample_count == Sequencer::kMaxProjectSamples ||
-                        !CaptureProjectSample(record.payload, scratch_->samples[scratch_->sample_count])) {
+                        !CaptureProjectSample(record.payload,
+                                              scratch_->samples[scratch_->sample_count])) {
                         valid = false;
                         return;
                     }
                     ++scratch_->sample_count;
                 });
-                if (!valid) { Finish(PROJECT_DEPENDENCY); break; }
+                if (!valid) {
+                    Finish(PROJECT_DEPENDENCY);
+                    break;
+                }
                 if (!file_.SaveCopy(*scratch_, request_.request_id))
                     Finish(FileError());
                 else

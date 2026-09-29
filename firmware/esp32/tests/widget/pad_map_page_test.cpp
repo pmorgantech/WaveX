@@ -218,7 +218,9 @@ esp_err_t inter_mcu_send_note_off_track(uint8_t, uint8_t) {
     return ESP_OK;
 }
 namespace wavex_ui {
-std::shared_ptr<UIPage> createSampleProcessPage(uint8_t, uint8_t, uint8_t) { return nullptr; }
+std::shared_ptr<UIPage> createSampleProcessPage(uint8_t, uint8_t, uint8_t) {
+    return nullptr;
+}
 std::shared_ptr<UIPage> createPadSoundPage(uint8_t) {
     return nullptr;  // never pressed in this test; only the symbol must link
 }

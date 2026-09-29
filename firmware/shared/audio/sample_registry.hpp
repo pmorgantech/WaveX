@@ -68,8 +68,8 @@ class SampleRegistry {
         uint16_t sample_id = 0;   ///< as on the wire; 0 = slot free
         uint16_t used_by = 0;     ///< Track mask
         uint16_t generation = 0;  ///< last generation this slot handed out; survives Remove()
-        uint16_t leases = 0;  ///< foreground render/Undo holds, independent of user pins
-        bool retired = false;  ///< PCM may still be referenced by a sounding voice
+        uint16_t leases = 0;      ///< foreground render/Undo holds, independent of user pins
+        bool retired = false;     ///< PCM may still be referenced by a sounding voice
         bool pinned = false;
         uint32_t path_hash = 0;
         Payload payload{};
@@ -199,13 +199,15 @@ class SampleRegistry {
 
     bool Acquire(uint16_t id) {
         auto* r = Find(id);
-        if (!r || r->leases == UINT16_MAX) return false;
+        if (!r || r->leases == UINT16_MAX)
+            return false;
         ++r->leases;
         return true;
     }
     void ReleaseLease(uint16_t id) {
         auto* r = Find(id);
-        if (r && r->leases && --r->leases == 0) r->retired = true;
+        if (r && r->leases && --r->leases == 0)
+            r->retired = true;
     }
 
     bool SetPinned(uint16_t sample_id, bool pinned) {
