@@ -6722,7 +6722,8 @@ caller that performs a forced commit. It is detail-only: all three builds pass,
 normal/profile remain byte-identical to the accepted `6d03b1...` / `01d0e299...`
 images. Detail SHA256:
 `33c96b3f4a1e74db0720692f858ff1eb5891d4eb20e96316136812fd227a3b8d`.
-Its hardware capture is queued. ARM size probe reports **40,996 bytes per
+The subsequent recording trial uses a one-byte copy-path control with this
+scope instead of measuring this exact detail image. ARM size probe reports **40,996 bytes per
 Pattern / 2,562 per Track**. The candidate dirty-Track copy has separate
 functional tests and awaits timing; no gain is claimed here.
 
@@ -6824,7 +6825,7 @@ is introduced. Native transport storage grows eight bytes due to alignment.
 targets plus motion locks, and full-edit/Pattern-replacement regressions. The
 isolated candidate and the combination with the retained ordered-event shortcut
 build in normal/profile/detail configurations. The three combined builds and
-993 tests are verified; combined hardware timing is queued separately and is
+993 tests are verified; combined hardware timing is recorded below and is
 not inferred by adding the independent gains.
 
 ### Detail-OFF production-path screens
@@ -6899,3 +6900,25 @@ normal listening and physical recording acceptance remain open. Evidence:
 `logs/iterate-record-{tracks,ordered,switch,switch-on}-*`, corresponding
 `stereo-0-ladder-20260929-*.{log,json}` captures above, and both switch attribution
 summaries. The diagnostic selectors and alternative placements remain local.
+
+### Combined recording and ordered-event retest
+
+The committed `6dd3c51` combination uses profile SHA256 `7452979e...` above.
+The same combined-load pair follows reflash/repeat, with the unchanged frontend
+and profiling ON/detail OFF. Both pass functional assertions with one Pattern
+file cycle, 960,000 internal recording frames, 18 complete inner windows /
+90,000 calls and zero missing windows. Sampled SD underruns/drops are zero.
+
+| UTC suffix | Seconds | Bursts | Outer calls | Mean | Peak | >=70 | >=80 | >=90 | >100 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 030956 | 91.185 | 137 | 90,020 | 281,803.16 | 404,971 | 876 | 7 | 0 | 0 |
+| 031240 | 90.143 | 135 | 90,026 | 281,750.97 | 491,042 | 876 | 12 | 2 | 2 |
+
+Pooled mean **281,777.06** is about 0.034% below recording-only, too small to
+establish a robust average gain. >=80% counts total **19**, versus recording-
+only **47** and the original pair **1,430** across equal observed call counts.
+Peaks are **84.3690% / 102.3004%**; the second run's overruns are isolated.
+The first promising maximum therefore does not establish a repeatable peak
+limit. Keep the validated bounded changes and continue IRQ/burst experiments.
+No additional physical SSL or listening acceptance is claimed. Evidence:
+`logs/iterate-record-ordered-bench.log` and the two captures above.

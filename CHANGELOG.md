@@ -16,8 +16,9 @@ versioning and release process.
 - Recording now publishes changed Tracks at the existing step boundary,
   preserving gate release, target changes, motion locks and replacement behavior.
   993 tests pass; paired screens reduce >=80% callback frequency about 96.7%.
-  A byte-controlled copy trial confirms local savings; rare overruns, combined
-  timing, output continuity and physical listening remain open.
+  A byte-controlled copy trial confirms local savings. Combined scheduler/
+  recording screens reach 84.4% / 102.3% peaks with 19 total >=80% callbacks;
+  rare overruns, output continuity and physical listening remain open.
 
 - Skip scheduler sorting when events are already strictly ordered, retaining
   original equal-key/unsorted behavior. Paired screens reduce >=80% callback

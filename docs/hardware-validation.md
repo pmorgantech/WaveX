@@ -1991,8 +1991,10 @@ builds pass. Paired detail-OFF screens reduce >=80% calls from 1,430 to 47,
 confirmed against a fresh unchanged reference; peaks still exceed 100% and
 mean cost rises about 1.1%. A one-byte detail control independently reduces
 copy/commit cost ([identities and attribution](callback-performance-log.md#2026-09-28--recording-publishes-dirty-tracks)).
-Retain dirty-Track publication; combined-image timing is pending. No new SSL
-continuity/listening acceptance is claimed. Full capacity/soak remains open.
+The committed combined recording/scheduler image passes paired short screens
+with 19 total >=80% callbacks, but peaks at 84.4% / 102.3% and has two isolated
+overruns. No new SSL continuity/listening acceptance is claimed. Full
+capacity/soak remains open.
 
 - [ ] **019j — Recording publication listening:** with the retained normal
   image, record and release notes while switching armed Tracks, record motion
