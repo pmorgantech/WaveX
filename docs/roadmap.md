@@ -358,12 +358,14 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   Narrow intermittent USB debug-console input drops while a command line is
   held; preserve borrowed argument lifetime when changing reader release timing.
 - **Callback preparation experiments (after concrete placement):**
-  1. Test a named shared admission helper and the remaining held-key fallback
-     placement, preserving the ITCM budget and unrelated code/data placement.
+  1. Isolate remaining held-key fallback placement and planner work only with
+     a new measured hypothesis; the [shared admission helper](callback-performance-log.md#2026-09-28--shared-concrete-admission-helper-rejected)
+     regresses. Preserve the ITCM budget and unrelated code/data placement.
      The [ordinary-batch controlled relocation](callback-performance-log.md#2026-09-28--address-controlled-ordinary-live-batch-placement)
      does not establish a production headroom gain.
-     Narrow repeated planner work and split transport Tick, Pattern exchange
-     and playhead publication within `seq_tick`; arp generation/sorting remain
+     Use the scheduler/exchange/publication scopes to isolate remaining
+     transport commit work; evaluate dirty-Track recording publication without
+     changing the post-step handoff boundary. Arp generation/sorting remain
      in the parent sequencer scope. Preserve admission order, stealing/choke
      policy, rejection invariants and identities.
      Bound expected envelope savings using the [controlled prepared-view evidence](callback-performance-log.md#2026-09-28--handoff-focused-capture-and-controlled-prepared-dsp-trial)

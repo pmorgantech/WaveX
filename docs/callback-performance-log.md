@@ -6652,3 +6652,47 @@ Evidence: `logs/iterate-placement.py`, `iterate-original-itcm.ld`,
 `iterate-batch-{qspi,itcm}-{normal,profile,detail}` binaries/build/symbol/
 disassembly files, and the six `stereo-0-ladder-20260929-*.{log,json}` captures
 named above.
+
+## 2026-09-28 — Shared concrete admission helper (rejected)
+
+Base `4506aac`; prototype `logs/iterate-concrete-admit.patch`. `NoteTriggerBatch::Admit`
+becomes a named, noinline ITCM function; the validated planner algorithm,
+identity/RNG ordering, choke/rejection rules and slot/trigger layout are unchanged.
+It serves live flush, held-key fallback and sequencer callers. Profile ELF places
+the 2,098-byte helper at `0xfd4`; this changes callers and overall code layout,
+so the experiment is not an address-matched or instruction-fetch-only comparison.
+
+All three variants build; **990 host tests pass**, including the independent
+small-snapshot feasibility oracle, highest-bit coverage and batch-versus-
+sequential admission/audio comparison. ITCM normal/profile/detail is
+59,456 / 59,856 / 61,080 bytes; QSPI 385,192 / 389,496 / 393,976. AXI
+515,040 / 516,328 / 520,520 and static DTCM 62,200 remain unchanged.
+
+Image SHA256: normal `747cf763656320c1e70a050339373dc81ef602ef614d807353772b75b7d78762`,
+profile `77c5334c82d98d011426b05b345417ff898ee860f1acda43f8005adab78f6749`,
+detail `617b368dc2220b38d36e164361b2ecfb9475a770412c6fdb72af0da39748622f`.
+Frontend unchanged from the preceding placement trial. Both screens use its
+established eight-Mono combined workload with profiling ON/detail OFF; first
+follows reflash, second runs without reboot. Detail image is build-only.
+
+| UTC suffix | Seconds | Outer calls | Mean | Peak | Peak % | >=70 | >=80 | >=90 | >100 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 022956 | 90.298 | 90,028 | 279,925.14 | 517,987 | 107.9140 | 766 | 716 | 5 | 1 |
+| 023239 | 90.211 | 90,024 | 279,809.30 | 461,098 | 96.0621 | 777 | 715 | 3 | 0 |
+
+Each has 18 inner windows / 90,000 calls, zero missing windows, 135 MIDI bursts,
+one Pattern file cycle and 960,000 error-free internal capture frames. Sampled
+SD underruns and console drops are zero. The single inner overrun is isolated.
+The earlier original-reference pair has mean 278,717.13, peaks 456,118/459,147
+and 1,430 >=80% callbacks. This candidate has pooled mean **279,867.22**
+(**+0.4126%**) and 1,431 >=80% callbacks: no headroom improvement. A later
+interleaved reference is queued to check longer-run drift; the current evidence
+already does not support retaining the helper or claiming a placement win.
+
+**Reject this implementation.** Candidate source is removed; saved binaries and
+patch preserve the experiment. Fewer duplicated planner bytes do not prove lower
+runtime cost; call/return overhead and changed surrounding placement are not
+separately attributed. Continue with scheduling/recording data movement and
+measured preemption. Full capacity/soak, independent output and listening gates
+remain open. Evidence: `logs/iterate-concrete-admit-*` builds/tests/symbols/
+disassemblies/timing JSON and `stereo-0-ladder-20260929-{022956,023239}.{log,json}`.

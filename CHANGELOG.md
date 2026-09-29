@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Recorded and rejected the shared ITCM admission-helper trial: mean cost
+  increased about 0.41%, with unchanged >=80% callback frequency. Existing
+  admission semantics remain; recording-copy and IRQ attribution continue.
+
 - Recorded address-controlled live-batch placement: unchanged mean and >=80%
   frequency, with lower observed peaks against the padded QSPI control but no
   established production capacity gain. Diagnostic relocation is not adopted.

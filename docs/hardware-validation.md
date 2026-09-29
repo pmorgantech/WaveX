@@ -1986,6 +1986,11 @@ contrast, touch feel or rendering/audio behavior under load.
 
 ## HV-019 — Note-group allocation policy
 
+**2026-09-28 shared admission follow-up — still partial:** two full-workload
+short screens pass functional assertions but show no headroom improvement;
+the concrete helper is rejected ([images and counts](callback-performance-log.md#2026-09-28--shared-concrete-admission-helper-rejected)).
+No additional listening/output-continuity acceptance is claimed.
+
 **2026-09-28 placement follow-up — still partial:** six short combined-load
 screens isolate ordinary live-batch relocation with matching unrelated symbol
 addresses. Means/threshold frequency do not improve; the padded diagnostic is
