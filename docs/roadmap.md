@@ -387,8 +387,10 @@ host tests or a short callback screen as the full Phase 2.5 gate.
      voice-setup helpers; qualify a production layout before adopting it.
      Tiny helper inlining, native working masks and dense active-group scans
      did not establish repeatable peak gains; require a different measured
-     hypothesis before revisiting them independently. Isolate voice setup and
-     exact frame-conversion arithmetic without expanding prepared records.
+     hypothesis before revisiting them independently. Exact frame arithmetic
+     without record growth repeats near 81.4–81.9%; its dense-group combination
+     fails to repeat a near-target peak. Use fresh/interleaved controls before
+     adoption, and isolate remaining voice setup with focused burst scopes.
      Remeasure after integration onto newer develop,
      then qualify longer load and independent output continuity. Keep the
      post-step handoff boundary and include rare event collisions. Preserve

@@ -1137,6 +1137,11 @@ versioning and release process.
 
 ### Changed
 
+- Recorded exact source-frame arithmetic without prepared-record growth:
+  507 shared / 994 Daisy tests pass, with repeated 81.86% / 81.36% peaks.
+  A dense-group combination fails to repeat its near-target result. The
+  experiments remain unadopted; integrated and output/capacity gates stay open.
+
 - Recorded native-width admission masks, dense active-group scans and their
   combination. Host tests pass, but near-80% peaks fail to repeat; none is adopted.
 

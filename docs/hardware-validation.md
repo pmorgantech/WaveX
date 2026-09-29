@@ -1986,6 +1986,13 @@ contrast, touch feel or rendering/audio behavior under load.
 
 ## HV-019 — Note-group allocation policy
 
+**2026-09-29 exact frame arithmetic — still partial:** 507 shared / 994 Daisy
+tests and all builds pass without growing trigger records. Peaks repeat at
+81.86% / 81.36%; the dense-group combination's 80.54% first peak does not repeat.
+Neither meets the target or is adopted. See
+[identities and results](callback-performance-log.md#2026-09-29--exact-source-frame-arithmetic-without-prepared-record-growth).
+Integrated timing, independent output, mixed-channel soak and listening remain open.
+
 **2026-09-29 planner representation trials — still partial:** native masks,
 dense active-group scans and their combination pass 996/996/998 host tests,
 but the near-target peaks fail to repeat. They are not adopted; see

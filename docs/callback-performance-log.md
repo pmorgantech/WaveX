@@ -7369,3 +7369,50 @@ Evidence: `logs/iterate-{native-masks,dense-groups,compact-planner}-*`, exact
 patches, revision sidecars, all configuration builds/maps, host test logs and
 the six dated captures above. Newer primary sample-format work is absent from
 these isolated images; integrated qualification remains required.
+
+## 2026-09-29 — Exact source-frame arithmetic without prepared-record growth
+
+Source `9f44a3bf`; no newer primary sample-format work is included. The candidate
+retains raw millisecond fields and the 312-byte trigger record. It computes
+`floor(ms * rate / 1000)` by splitting rate into quotient and remainder, with
+an exact 64-bit final product and the existing uint32 saturation. For uint16
+milliseconds, the remainder product fits uint32. Crossfade clamps and the
+zero-fade fast path are preserved. InitSource has zero linked 64-bit division
+call sites, down from three, without adding SDRAM traffic or cached state.
+
+507 shared and 994 Daisy tests pass, including all 65,536 millisecond values
+at seventeen native/boundary rates and every byte-sized crossfade request
+across eight rates and nine region lengths. Normal/profile/detail builds pass.
+The separate combination with dense active groups passes 507 shared / 996
+Daisy tests and all three builds. The ordinary fixture exercises crossfade
+conversion; zero fade-in/out values do not exercise all removed division sites.
+
+| UTC suffix | Candidate | Mean cycles | Peak cycles | >=70 | >=80 | >=90 | >100 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 052755 | exact frame arithmetic | 278,905.39 | 392,926 | 733 | 3 | 0 | 0 |
+| 053038 | exact frame arithmetic | 278,890.93 | 390,549 | 760 | 2 | 0 | 0 |
+| 053400 | dense groups + arithmetic | 280,737.91 | 386,592 | 637 | 2 | 0 | 0 |
+| 053643 | dense groups + arithmetic | 280,742.54 | 464,463 | 621 | 1 | 1 | 0 |
+
+All four screens pass the unchanged combined workload: 135 MIDI bursts, one
+Pattern file cycle, 960,000 captured frames, eighteen complete inner windows /
+90,000 calls, zero missing windows, sampled SD underruns/drops zero. Arithmetic
+alone repeats at **81.8596% / 81.3644%**. Its lower mean against the historical
+accepted pair is not yet a fresh interleaved causal comparison. The combined
+candidate's **80.5400%** first peak fails to repeat (**96.7631%**), despite fewer
+>=70% calls. Neither meets the requested peak target; both source experiments
+are saved and restored pending justified further comparison. Do not select a
+winner from the lowest short-run maximum or equate counters with output continuity.
+
+Profile SHA256:
+
+- Arithmetic: `9ff083cc7a215e7c5c1e859d2a1eef23d7619e947bfa58904f180560b12ce2f3`.
+- Dense combination: `00eabd0ecf47bc4464312b1d6c668899be06b57324b475325e177f22956e7885`.
+
+Evidence: `logs/iterate-{frame-math,dense-frame}-*`, exact source patches and
+new-header/test copies, revision sidecars, all builds/maps/tests and the four
+dated captures. The linked reference also confirms `vdiv.f64` in VoiceLfo
+Configure: double division here is hardware, while integer 64-bit division
+and some integer conversions still call helpers. Do not infer software-double
+cost from the C++ type alone. Integrated timing, independent SSL continuity,
+full mixed-channel soak and physical listening remain open in HV-019.
