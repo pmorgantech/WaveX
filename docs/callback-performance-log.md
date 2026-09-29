@@ -7664,3 +7664,48 @@ source observations, build/test logs, archived patch and four dated captures.
 | Profile | `5371e8063e4cf6f482d3e2653f647ee53695a635861b99ea739a0753de8956f1` | `e52d56eeb19741548b2eab7169a3a88ddfc846d2a24f9942a1bb318b8bf5e1c5` |
 | Normal | `66ddaf94b67c96b58fa73c729060e57f88338a759cc5014b0b829fa6fe266995` | `46d8286a7462b0afbd039b2e471cb3e49500f37925686637a10e44bccae1e139` |
 | Detail | `5b35664217eadfae7c2a2daa5477658c8971a57d921a98ae723aa89a226f2216` | `8a78a8ab8f2f8c28cd0e5f9c00068fb91cf7d10da8df4cb61fa052109dd13e5c` |
+
+
+## 2026-09-29 — Owned batch-group cache and integrated exact-frame arithmetic
+
+Both candidates use the provisional production-sized D2 image. The owned
+batch cache makes the working slot array private: writes invalidate derived
+identity/owner/channel groups, while accepted admissions update those groups
+in place. Request-specific release/choke eligibility is still recomputed,
+and the original Admission validator remains unchanged. Rejection cannot
+mutate the working slots. 998 Daisy tests pass, including 12,000 cached versus
+fresh grouping comparisons with rejection, mutations and invalid indices,
+and the existing serial-versus-batch state/audio checks. The extra bounded
+state is local to a batch; static DTCM is unchanged.
+
+The independently tested exact-frame candidate uses the previously verified
+quotient/remainder conversion for floor(milliseconds * rate / 1000), preserving
+saturation and zero cases without enlarging the trigger record. It passes
+514 shared and 997 Daisy tests. Both candidates pass all three firmware builds
+and callback-placement checks.
+
+| UTC suffix | Candidate | Mean cycles | Peak cycles | >=70 | >=80 | >=90 | >100 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 065800 | Group cache | 276,890.68 | 402,659 | 357 | 2 | 0 | 0 |
+| 070042 | Group cache | 276,795.18 | 407,462 | 355 | 1 | 0 | 0 |
+| 070406 | Exact frames | 276,581.47 | 360,256 | 341 | 0 | 0 | 0 |
+| 070649 | Exact frames | 276,536.78 | 426,507 | 347 | 1 | 0 | 0 |
+
+All four 90-second screens pass 135 bursts, one Pattern cycle, 960,000 capture
+frames, eighteen complete windows / 90,000 inner calls, zero missing windows
+and zero sampled SD underruns/drops. Group-cache peaks are **83.89% / 84.89%**;
+mean is essentially unchanged against the earlier production D2 reference.
+Exact-frame peaks are **75.05% / 88.86%**: its low first maximum does not repeat.
+Neither reaches the target or is adopted. Their combination is a distinct
+pending test; no combined timing benefit is implied. Fresh controls and longer
+qualification remain necessary. No new independent output capture was made.
+
+Source is restored after each independent build. Exact patches, builds/tests,
+ELFs and dated captures are archived under `logs/iterate-production-group-cache-*`
+and `logs/iterate-production-frame-*`, with test logs also under
+`logs/iterate-group-cache-*`. The frame header/test are archived separately.
+
+| Candidate | Profile SHA256 | Normal SHA256 | Detail SHA256 |
+|---|---|---|---|
+| Group cache | `18d54900ca91b0601a1746dc6bace213253932464d9c4813ebd70eb0bdd37fb2` | `3f4230be82a306a34f9a05fd7f5a8ccff2dcb327dab4a61297f19ff045b4e8cc` | `7314a3c3c9e37915fa0562d306cceed963f9931b10b0dfe4e1654aec66fae229` |
+| Exact frames | `9184cd5612755c4287c4f6f4aa4632249df094e46fbd6272cc1050f46be4ebdd` | `1f5b8bd505bcccb2487538f8bf6bb6278936d9cbdcdfa75d9be94e2876feaf1a` | `93a0af57932b42bb5a82cd0e01af76f001888bdfd1e67add9393e3ae385aaef6` |

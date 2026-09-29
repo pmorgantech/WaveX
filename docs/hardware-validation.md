@@ -2736,6 +2736,13 @@ copies one 512-frame fixture per boot; it is not retained as a production cache.
 No new SSL acquisition was made. Output continuity, the provisional D2 fault,
 longer/full load, physical listening and complete HV-019 acceptance stay open.
 
+**2026-09-29 batch grouping/frame arithmetic — gate still partial:**
+The [integrated independent trials](callback-performance-log.md#2026-09-29--owned-batch-group-cache-and-integrated-exact-frame-arithmetic)
+pass four 90-second screens. Group-cache peaks are 83.89% / 84.89%; exact-frame
+peaks are 75.05% / 88.86%. No candidate reaches repeatable sub-80% peaks, and
+neither is adopted. Combined/longer timing, output capture, the provisional
+SRAM fault, listening and full capacity acceptance remain open.
+
 **Output continuity during sporadic overruns — open (2026-09-28):**
 The [profiling guide](performance_monitoring.md#callback-overruns-versus-stream-starvation)
 distinguishes stream-ring starvation from output deadlines. Existing zero

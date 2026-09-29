@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Recorded owned batch-group caching and integrated exact-frame arithmetic:
+  neither reaches repeatable sub-80% peaks. Original admission validation and
+  trigger-record size are preserved; combined and longer qualification remain.
+
 - Recorded the byte-controlled sample-memory experiment: SRAM lowers callback
   mean about 0.54%, but peaks remain 86.6–86.9%. The fixture-only relocation is
   not retained; independent output and full capacity acceptance remain open.

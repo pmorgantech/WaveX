@@ -390,7 +390,9 @@ host tests or a short callback screen as the full Phase 2.5 gate.
      establish the target margin.
      Per-layer validated snapshots and shared cross-voice exponent memoization
      also fail to improve whole-callback timing. Keep the existing validator;
-     the per-batch owned group cache remains a separate experiment. The
+     the per-batch owned group cache reaches 83.9–84.9% peaks without a mean
+     gain. Integrated exact-frame arithmetic fails to repeat its under-80%
+     first peak; evaluate their combination separately. The
      byte-controlled sample-memory A/B reduces mean only 0.54% and retains
      86.6–86.9% peaks; require a broader measured benefit and explicit source
      ownership before introducing a production sample cache.
