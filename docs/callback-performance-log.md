@@ -8247,3 +8247,41 @@ Normal/detail: `d7d7a9a79352fc7583a33b0f5e9296d980c21e6c034370518c48babfcc498589
 Evidence: `logs/iterate-prefetch-*`, `logs/iterate-next-layer-prefetch-*`,
 `logs/iterate-production-next-layer-prefetch-*`, dated captures and the explicit
 qualification-stop note.
+
+## 2026-09-29 — Independent SSL output check after prefetch trial
+
+Run the profiling-only final-left-channel continuity probe on the provisional
+D2 plus prefetch image. This probe replaces that output after musical DSP and
+internal recording; it does not qualify the musical mix or capacity. Daisy left
+is physically connected to SSL 2+ Mk II input 2. Capture directly through ALSA,
+48 kHz S32_LE, retaining physical inputs 1/2 and excluding USB loopback channels.
+
+The 20-second idle control captures exactly 960,000 frames with no capture errors,
+clipping or pending bytes. Channel 2 has no detected suspect events across 39,597
+fine windows (minimum correlation 0.845437, threshold 0.82). The subsequent
+**330-second loaded capture** contains exactly 15,840,000 frames, return code zero,
+no ALSA overruns/errors, no clipping and no pending bytes. It brackets the complete
+combined workload: capture 09:39:55.808–09:45:25.814 UTC; timed workload starts
+09:41:11 UTC and lasts 186.054 seconds. All 275 MIDI bursts, three Pattern cycles
+and 960,000 recording frames pass; sampled SD underruns/drops remain zero.
+
+Loaded input 2 peaks at -38.39 dBFS. Analysis finds **zero suspect events** across
+659,597 fine windows; minimum correlation is 0.838346 against threshold 0.82,
+anchor correlation 0.940938, fitted clock drift 232.187 ppm, maximum coarse phase
+error 0.270134 frames and zero bad coarse windows. The first/last 4,800 frames are
+excluded. This is a clean acquisition within the detector's sensitivity and
+recorded duration, not proof against every short stale-sample pattern. Earlier
+synthetic controls include an eight-frame stale-prefix miss, and the earlier
+physical partial-block findings remain unexplained.
+
+The probe image's callback mean is 276,617.50 cycles and peak **425,615 (88.67%)**;
+37 complete windows contain 185,000 inner calls, counts 742 / 2 / 0 / 0 at
+>=70 / >=80 / >=90 / >100%, with no missing windows. This diagnostic output run
+neither meets the 80% target nor replaces uninstrumented qualification.
+
+Daisy SHA256: `ce70f416be0d37192ba2920109e1b3051cff1d71bb5fbfffd1f76561f59b6c02`.
+ESP32 remains its reported 0.5.0 image, compiled Sep 22 2026 23:07:33, reported ELF
+SHA prefix `64237e057`; no full flashed ESP identity was independently recovered.
+Evidence: `logs/iterate-prefetch-output-{idle,loaded}*`, full logger slice/context,
+and `logs/stereo-0-ladder-20260929-094001*`. No physical listening, synchronized
+SAI trace, debugger-fault resolution or full HV-019 acceptance is claimed.

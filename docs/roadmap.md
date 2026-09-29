@@ -370,7 +370,9 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   Narrow intermittent USB debug-console input drops while a command line is
   held; preserve borrowed argument lifetime when changing reader release timing.
 - **Callback preparation experiments (after concrete placement):**
-  1. Finish the independent SSL output check. Prefetch joins the render/runtime
+  1. Extend output validation to the retained candidate and normal musical mix;
+     preserve the [clean diagnostic acquisition's sensitivity limits](callback-performance-log.md#2026-09-29--independent-ssl-output-check-after-prefetch-trial)
+     and investigate earlier partial-block findings. Prefetch joins the render/runtime
      candidates that pass short sub-80% screens but fail longer or repeated load;
      retain its [matched control and failed qualification](callback-performance-log.md#2026-09-29--address-matched-next-layer-prefetch-target-failed).
      Keep complete threshold/missing-window counts and exact image identities.

@@ -2874,6 +2874,20 @@ and full acceptance remain deferred):
    overrun does not waive the existing timing gate. A negative short capture
    only bounds the tested workload and duration.
 
+**2026-09-29 independent SSL acquisition — partial pass:**
+The [idle and loaded output checks](callback-performance-log.md#2026-09-29--independent-ssl-output-check-after-prefetch-trial)
+record zero detected suspect events over 20 seconds idle and 330 seconds bracketing
+186.054 seconds of the complete workload. Direct ALSA capture returns exact frame
+counts, no errors/overruns or clipping; all 275 bursts, three Pattern cycles and
+960,000 recording frames pass. Daisy diagnostic image SHA256 is
+`ce70f416be0d37192ba2920109e1b3051cff1d71bb5fbfffd1f76561f59b6c02`;
+ESP reports 0.5.0 / Sep 22 2026 23:07:33 / ELF prefix `64237e057`.
+The final-left-channel probe bypasses the musical mix. Threshold/sensitivity,
+excluded edges and the earlier synthetic eight-frame miss limit this result;
+earlier physical partial-block findings are not explained or closed. Peak timing
+is 88.67%, so capacity, longer qualification, listening and full acceptance remain
+open. Exact setup, identities and evidence are in the linked performance record.
+
 **Remaining gate:** the user confirmed Daisy-to-SSL cabling on 2026-09-28.
 Automated physical capture is available; preserve its image, equipment and
 analysis evidence separately from callback timing. Listening, rendered-mix

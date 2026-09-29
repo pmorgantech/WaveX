@@ -1210,6 +1210,10 @@ versioning and release process.
 
 ### Changed
 
+- Recorded a clean 330-second direct SSL continuity-probe acquisition spanning
+  the complete loaded callback workload; detector sensitivity, earlier partial-block
+  findings and the 80% timing/full hardware gates remain explicit and open.
+
 - Recorded matched callback SRAM helper relocation: a 75.13% / 76.82% short
   pair reaches 87.53% over ten minutes. Seven >=80% callbacks and no overruns
   leave the peak target open; production layout and output qualification continue.
