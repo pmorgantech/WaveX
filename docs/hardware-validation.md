@@ -4840,18 +4840,16 @@ listening, SD recovery or loaded-render timing acceptance is claimed.
 silence, a file with its peak outside a selected trim, and a near-full-scale
 source. Include 27,700 and 48,000 Hz sources. Record both image hashes and date.
 
-- [ ] **043a — Panel workflow:** Save As → Shift → EII prep: On must show
-  Level: EII peak and prevent changing it. Toggle off to restore ordinary
-  options; Range Loop must clear/disable preparation. Check touch/softkeys,
-  stale/offline state and page reentry. No edit may change the source or bindings.
-- [ ] **043b — Render and listen:** render All and Trim with preparation on.
-  Inspect output PCM16 headers, preserved sample rates and rebased markers.
-  Before optional fade printing, a non-silent region must reach the largest
-  positive or negative mu-law decoded level, 32124 in magnitude, using one
-  stereo-linked gain. Silence stays zero; quiet-channel balance survives.
-  Review source/result and assign the copy. Compare at matched listening levels;
-  do not mistake mandatory normalization for converter colour. Confirm this
-  groundwork retains ordinary interpolated playback at every note.
+- [ ] **043a — Panel workflow:** Key Map / Pad Map → Shift → Process → EII
+  prep must convert the selected zone immediately, with Undo and separate Save.
+  Check touch/softkeys, stale/offline state and page reentry. Shared source PCM
+  and other bindings must stay unchanged.
+- [ ] **043b — Render and listen:** convert quiet, silent and near-full-scale
+  sources at 22.05, 44.1, 48 and 96 kHz. Inspect 27,700 Hz output headers and
+  mapped markers. A non-silent output must reach mu-law magnitude 32124 using
+  one stereo-linked gain; silence stays zero. Compare source/result at matched
+  listening levels and verify root pitch and duration. Check high-frequency
+  capture filtering and filter overshoot before normalization.
 - [ ] **043c — Persistence:** reload the copy and inspect its preparation flag
   in single/paged Pool metadata. Save/load an Instrument referencing it, then
   save/reboot/load a Project. Keep sample geometry and tag; old untagged files
@@ -4869,10 +4867,9 @@ source. Include 27,700 and 48,000 Hz sources. Record both image hashes and date.
 
 **Pass for the existing groundwork (043a–043e):** all checks have dated image/evidence records, correct output and
 ownership, no new audio interruption or unbounded foreground stall. This does
-not close Phase 2 capacity or approve held-sample playback. Capture-rate
-conversion/filtering and live held-DAC integration remain software backlog.
+not close Phase 2 capacity or approve held-sample playback. Live held-DAC integration and measured capacity remain open.
 
-- [ ] **043f — Immediate resident edits and Undo (open; EII rate/held stages pending):**
+- [ ] **043f — Immediate resident edits and Undo (open; EII resampling implemented, bench pending):**
   follow the [common edit lifecycle](features/offline-sample-editing.md#immediate-offline-edits-with-undo-target-2026-09-29).
   Convert a 48 kHz sample to EII from a selected Instrument zone. Verify the new
   buffer reports 27,700 Hz, preserves root pitch/duration and has remapped valid
@@ -4888,3 +4885,9 @@ conversion/filtering and live held-DAC integration remain software backlog.
   change exists; ordinary interpolated playback must retain its performance gate.
   Record matching image identities and listening evidence before closing this
   check. No result for 043a–043e satisfies this new lifecycle gate.
+
+**2026-09-29 EII resampling — host/build evidence only:** filtering, rate/duration,
+stereo balance, silence, marker mapping, collapsed-loop rejection, chunk identity
+and normalization after filter overshoot have automated coverage. Both firmware
+images compile. No connected bench device was available; listening, DWT and the
+85% task-specific peak gate remain unrun.

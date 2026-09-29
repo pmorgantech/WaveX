@@ -463,6 +463,9 @@ endif()
 # Compile the vendored CMSIS kernels used by LFOs and foreground sample rendering,
 # plus the sine kernel's 513-entry table, with the target toolchain.
 add_library(wavex_lfo_math OBJECT
+    libs/libDaisy/Drivers/CMSIS-DSP/Source/BasicMathFunctions/arm_dot_prod_f32.c
+    libs/libDaisy/Drivers/CMSIS-DSP/Source/BasicMathFunctions/arm_scale_f32.c
+    libs/libDaisy/Drivers/CMSIS-DSP/Source/StatisticsFunctions/arm_absmax_no_idx_f32.c
     libs/libDaisy/Drivers/CMSIS-DSP/Source/BasicMathFunctions/arm_scale_q15.c
     libs/libDaisy/Drivers/CMSIS-DSP/Source/BasicMathFunctions/arm_mult_q15.c
     libs/libDaisy/Drivers/CMSIS-DSP/Source/StatisticsFunctions/arm_absmax_no_idx_q15.c

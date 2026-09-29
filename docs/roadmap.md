@@ -189,12 +189,9 @@ Implement the requested [immediate offline edits with Undo](features/offline-sam
    Undo limit visible; deeper history/Redo remains separate work.
 2. Extend remaining file-only loop rendering to the common resident lifecycle;
    retain Save As as an export path. Complete physical UI/listening acceptance.
-3. Extend EII prep with 27,700 Hz capture filtering/resampling, then mandatory
-   stereo-linked peak normalization and mu-law conversion. Preserve rate identity,
-   root tuning and duration; remap sample/zone markers. Cover chunk invariance,
-   silence, resampler peaks, stale targets, shared sources, low RAM, cancel and
-   failed-save retention. Native-rate preparation acceptance remains in HV-043;
-   the new lifecycle checks are HV-043f, blocked on implementation.
+3. Validate the 27,700 Hz EII conversion at HV-043: listening, keyboard audition,
+   mapped markers, SD persistence/recovery and concurrent-render timing. Host
+   results do not close the physical gate.
 4. Add compression/excitation through the same transaction interface. Research
    separate Emax, DSS-1, Ensoniq (exact model to resolve) and Mirage recipes after
    EII; do not generalize the EII compander to every machine. Bulk oscillator

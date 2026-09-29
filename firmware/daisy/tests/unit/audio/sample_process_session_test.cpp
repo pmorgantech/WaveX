@@ -76,7 +76,7 @@ struct SampleProcessSessionTest : testing::Test {
         return r;
     }
     void Finish() {
-        for (unsigned i = 0; i < 100 && session.Busy(); ++i)
+        for (unsigned i = 0; i < 1000 && session.Busy(); ++i)
             session.Pump();
         ASSERT_FALSE(session.Busy());
     }
@@ -150,6 +150,31 @@ TEST_F(SampleProcessSessionTest, SavesCurrentPcmWithoutRerenderingAndRetainsUndo
     EXPECT_EQ(session.Status().undo, 1);
     EXPECT_EQ(session.Status().unsaved, 0);
 }
+TEST_F(SampleProcessSessionTest, EiiPublishesRateAndSavesSamePcmThenUndoRestoresSource) {
+    Request(SAMPLE_PROCESS_EII);
+    EXPECT_EQ(binding.zone.sample_id, original);
+    Finish();
+    const auto edited = binding.zone.sample_id;
+    ASSERT_NE(edited, original);
+    const auto& meta = pool.Find(edited)->payload.meta;
+    EXPECT_EQ(meta.sample_rate, 27700u);
+    EXPECT_EQ(meta.total_frames, 591u);
+    EXPECT_NE(meta.flags & SAMPLE_META_EII_PREPARED, 0);
+    EXPECT_EQ(Pcm(edited)[1], -32124);
+    EXPECT_EQ(source[1], -1000);
+    Request(SAMPLE_PROCESS_SAVE);
+    Finish();
+    ASSERT_EQ(session.Status().error, SAMPLE_PROCESS_OK);
+    const auto* wave = MockFatFS::Instance().GetFile(pool.Find(edited)->payload.path);
+    ASSERT_NE(wave, nullptr);
+    uint32_t rate = 0;
+    std::memcpy(&rate, wave->data() + 24, sizeof(rate));
+    EXPECT_EQ(rate, 27700u);
+    EXPECT_EQ(std::memcmp(wave->data() + 44, Pcm(edited), meta.total_frames * 4), 0);
+    Request(SAMPLE_PROCESS_UNDO);
+    EXPECT_EQ(binding.zone.sample_id, original);
+    EXPECT_EQ(pool.Find(original)->payload.meta.sample_rate, 48000u);
+}
 TEST_F(SampleProcessSessionTest, ReplacedInstrumentCannotUndoEvenWithSameSample) {
     Request(SAMPLE_PROCESS_REVERSE);
     Finish();
@@ -170,8 +195,10 @@ TEST(ResidentSampleRender, StereoReverseAndNormalizeAreChunkInvariant) {
         input[i] = static_cast<int16_t>(i - 1000);
     for (auto op: {SAMPLE_PROCESS_NORMALIZE, SAMPLE_PROCESS_REVERSE, SAMPLE_PROCESS_EII}) {
         ResidentSampleRender first, second;
-        ASSERT_TRUE(first.Begin(op, input.data(), a.data(), m));
-        ASSERT_TRUE(second.Begin(op, input.data(), b.data(), m));
+        std::vector<float> work_a(EiiResample::kWorkspaceFloats),
+            work_b(EiiResample::kWorkspaceFloats);
+        ASSERT_TRUE(first.Begin(op, input.data(), a.data(), m, work_a.data()));
+        ASSERT_TRUE(second.Begin(op, input.data(), b.data(), m, work_b.data()));
         while (first.Busy())
             first.Pump(1);
         while (second.Busy())

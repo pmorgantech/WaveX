@@ -118,15 +118,27 @@ class SampleProcessSession {
         meta.Resolve();
         SamplePool::Record* candidate = nullptr;
         void* destination = nullptr;
-        // Full-size reservation also permits future rate reduction in the same job.
+        const uint32_t frames = r.op == SAMPLE_PROCESS_EII
+                                    ? EiiResample::OutputFrames(meta.total_frames, meta.sample_rate)
+                                    : meta.total_frames;
+        const uint64_t bytes = uint64_t(frames) * meta.channels * 2;
+        if (!frames || bytes > UINT32_MAX) {
+            Complete(r, SAMPLE_PROCESS_INVALID);
+            Refresh();
+            return;
+        }
+        void* scratch = nullptr;
         if (pool_->AdmitTransient(&candidate) != SamplePool::Admit::Ok) {
             Complete(r, SAMPLE_PROCESS_NO_MEMORY);
             Refresh();
             return;
         }
         candidate_ = candidate->sample_id;
-        if (!memory_->alloc(source->payload.loaded_bytes, &candidate->payload.handle) ||
-            !memory_->ptr(candidate->payload.handle, &destination)) {
+        if (!memory_->alloc(static_cast<uint32_t>(bytes), &candidate->payload.handle) ||
+            !memory_->ptr(candidate->payload.handle, &destination) ||
+            (r.op == SAMPLE_PROCESS_EII &&
+             (!memory_->alloc(EiiResample::kWorkspaceBytes, &workspace_) ||
+              !memory_->ptr(workspace_, &scratch)))) {
             CancelCandidate();
             Complete(r, SAMPLE_PROCESS_NO_MEMORY);
             Refresh();
@@ -134,8 +146,11 @@ class SampleProcessSession {
         }
         pool_->Acquire(r.sample_id);
         source_lease_ = r.sample_id;
-        if (!render_.Begin(
-                r.op, static_cast<const int16_t*>(raw), static_cast<int16_t*>(destination), meta)) {
+        if (!render_.Begin(r.op,
+                           static_cast<const int16_t*>(raw),
+                           static_cast<int16_t*>(destination),
+                           meta,
+                           static_cast<float*>(scratch))) {
             CancelCandidate();
             ReleaseSource();
             Complete(r, SAMPLE_PROCESS_INVALID);
@@ -165,7 +180,8 @@ class SampleProcessSession {
             if (Storage::EditedSampleWriter().Busy())
                 return;
             if (Storage::EditedSampleWriter().Error() != REC_OK) {
-                Finish(Storage::EditedSampleWriter().Error() == REC_EXISTS ? SAMPLE_PROCESS_EXISTS : SAMPLE_PROCESS_IO);
+                Finish(Storage::EditedSampleWriter().Error() == REC_EXISTS ? SAMPLE_PROCESS_EXISTS
+                                                                           : SAMPLE_PROCESS_IO);
                 return;
             }
             if (!pool_->BindPath(request_.sample_id, Storage::EditedSampleWriter().Path())) {
@@ -247,7 +263,12 @@ class SampleProcessSession {
             pool_->ReleaseLease(source_lease_);
         source_lease_ = 0;
     }
+    void FreeWorkspace() {
+        if (workspace_.len)
+            memory_->release(&workspace_);
+    }
     void CancelCandidate() {
+        FreeWorkspace();
         if (auto* r = pool_->Find(candidate_)) {
             if (r->payload.handle.len)
                 memory_->release(&r->payload.handle);
@@ -266,6 +287,7 @@ class SampleProcessSession {
         status_.error = error;
     }
     void Finish(uint8_t error) {
+        FreeWorkspace();
         Complete(request_, error);
         ReleaseSource();
         active_ = 0;
@@ -279,7 +301,9 @@ class SampleProcessSession {
         status_.zone = query_.zone;
         status_.active_request_id = active_;
         status_.busy = Busy();
-        status_.progress = Busy() ? (Saving() ? Storage::EditedSampleWriter().Progress() : render_.Progress()) : 100;
+        status_.progress =
+            Busy() ? (Saving() ? Storage::EditedSampleWriter().Progress() : render_.Progress())
+                   : 100;
         SampleEditBinding current;
         const bool valid = bindings_.read(query_.track, query_.oscillator, query_.zone, current);
         status_.sample_id = valid ? current.zone.sample_id : 0;
@@ -295,6 +319,7 @@ class SampleProcessSession {
     SampleEditBinding before_, undo_before_;
     Protocol::SampleProcessOpMessage request_, query_, undo_target_;
     Protocol::SampleProcessStatusMessage status_;
+    wxsamp_t workspace_{};
     uint32_t active_ = 0;
     uint16_t candidate_ = 0, source_lease_ = 0, undo_source_ = 0, undo_result_ = 0,
              changed_sample_ = 0;

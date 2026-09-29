@@ -11,6 +11,13 @@ versioning and release process.
 
 ## [Unreleased]
 
+### Changed
+
+- EII Process now filters and resamples to 27,700 Hz before stereo-linked peak
+  normalization and mu-law quantization. The new resident buffer is immediately
+  playable with Undo; Save As directs preparation to Process. Rate and mapped
+  markers persist in the result; callback playback is unchanged by this step.
+
 ### Added
 
 - Added immediate resident sample processing from Key/Pad Map with one-step Undo,

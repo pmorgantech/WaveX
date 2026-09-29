@@ -4,6 +4,7 @@
 
 #include "audio/mu_law.hpp"
 #include "audio/sample_gain.hpp"
+#include "eii_resample.hpp"
 #include "fade.hpp"
 #include <algorithm>
 #include <cstring>
@@ -16,7 +17,8 @@ class ResidentSampleRender {
     bool Begin(uint8_t op,
                const int16_t* source,
                int16_t* output,
-               const Protocol::SampleMetadata& metadata) {
+               const Protocol::SampleMetadata& metadata,
+               float* workspace = nullptr) {
         using namespace Protocol;
         if (!source || !output || source == output || metadata.bits_per_sample != 16 ||
             (metadata.channels != 1 && metadata.channels != 2) || !metadata.total_frames ||
@@ -24,6 +26,8 @@ class ResidentSampleRender {
             (op == SAMPLE_PROCESS_FADES && metadata.loop_crossfade_ms))
             return false;
         op_ = op;
+        if (op == SAMPLE_PROCESS_EII)
+            return eii_.Begin(source, output, metadata, workspace);
         source_ = source;
         output_ = output;
         meta_ = metadata;
@@ -62,6 +66,10 @@ class ResidentSampleRender {
     }
     void Pump(uint32_t budget = 256) {
         using namespace Protocol;
+        if (op_ == SAMPLE_PROCESS_EII) {
+            eii_.Pump(budget);
+            return;
+        }
         if (!Busy() || !budget)
             return;
         const uint32_t n = std::min(std::min<uint32_t>(budget, 256), frames_ - position_);
@@ -77,7 +85,7 @@ class ResidentSampleRender {
                 std::memcpy(out,
                             source_ + (offset_ + position_) * channels,
                             n * channels * sizeof(int16_t));
-            if (op_ == SAMPLE_PROCESS_NORMALIZE || op_ == SAMPLE_PROCESS_EII) {
+            if (op_ == SAMPLE_PROCESS_NORMALIZE) {
                 q15_t peak;
                 arm_absmax_no_idx_q15(out, n * channels, &peak);
                 peak_ = std::max(peak_, peak);
@@ -94,14 +102,11 @@ class ResidentSampleRender {
         } else {
             if (peak_)
                 arm_scale_q15(out, scale_, shift_, out, n * channels);
-            if (op_ == SAMPLE_PROCESS_EII)
-                Audio::MuLaw::Prepare(out, n * channels);
         }
         position_ += n;
         if (position_ != frames_)
             return;
-        if (phase_ == Phase::Copy &&
-            (op_ == SAMPLE_PROCESS_NORMALIZE || op_ == SAMPLE_PROCESS_EII)) {
+        if (phase_ == Phase::Copy && (op_ == SAMPLE_PROCESS_NORMALIZE)) {
             if (peak_) {
                 while ((uint32_t(peak_) << shift_) < 32767 && shift_ < 15)
                     ++shift_;
@@ -112,23 +117,27 @@ class ResidentSampleRender {
             position_ = 0;
             phase_ = Phase::Scale;
         } else {
-            if (op_ == SAMPLE_PROCESS_NORMALIZE || op_ == SAMPLE_PROCESS_EII ||
-                op_ == SAMPLE_PROCESS_GAIN)
+            if (op_ == SAMPLE_PROCESS_NORMALIZE || op_ == SAMPLE_PROCESS_GAIN)
                 meta_.gain_db_x10 = 0;
             if (op_ == SAMPLE_PROCESS_FADES)
                 meta_.fade_in_ms = meta_.fade_out_ms = 0;
-            if (op_ == SAMPLE_PROCESS_EII)
-                meta_.flags |= SAMPLE_META_EII_PREPARED;
             phase_ = Phase::Done;
         }
     }
-    bool Busy() const { return phase_ != Phase::Done; }
-    const Protocol::SampleMetadata& Metadata() const { return meta_; }
+    bool Busy() const {
+        return op_ == Protocol::SAMPLE_PROCESS_EII ? eii_.Busy() : phase_ != Phase::Done;
+    }
+    const Protocol::SampleMetadata& Metadata() const {
+        return op_ == Protocol::SAMPLE_PROCESS_EII ? eii_.Metadata() : meta_;
+    }
     uint8_t Progress() const {
+        if (op_ == Protocol::SAMPLE_PROCESS_EII)
+            return eii_.Progress();
         return Busy() ? static_cast<uint8_t>(position_ * 90ull / frames_) : 100;
     }
 
    private:
+    EiiResample eii_;
     enum class Phase { Copy, Scale, Done };
     Phase phase_ = Phase::Done;
     const int16_t* source_ = nullptr;

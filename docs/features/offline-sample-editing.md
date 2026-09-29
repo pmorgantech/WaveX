@@ -2,13 +2,11 @@
 
 **Status**: Standalone non-destructive persistence and the first Phase 4 render
 operations (trim, PCM16 gain, normalize, fade print, reverse, loop renders and
-native-rate EII preparation to a new WAV) are implemented. The remaining destructive
+EII preparation at 27,700 Hz) are implemented. The remaining destructive
 operations below remain target design in `roadmap.md`.
 **Resident workflow, 2026-09-29:** basic PCM processes now render a separate
 resident version, publish it to the selected zone and retain one Undo point.
-Keyboard audition uses the Instrument immediately; saving is separate. EII rate
-conversion and held playback are the next steps; the initial resident EII process
-still uses the source rate. Compression/excitation remain planned processors.
+Keyboard audition uses the Instrument immediately; saving is separate. Held playback is the next step; EII preparation now uses 27,700 Hz. Compression/excitation remain planned processors.
 **Core rule** (from `architecture.md` §1/§6): destructive sample editing and DSP mangling are **offline render jobs**. They never run in the audio callback, and playback must continue glitch-free while a render is in progress.
 
 Sample Edit's non-destructive audition uses `MSG_SAMPLE_AUDITION` (see the
@@ -83,26 +81,25 @@ work; host tests do not establish card durability.
 
 ### EII preparation (as-built groundwork, 2026-09-28)
 
-In **Save As → Shift → EII prep: On**, choose Range All or Trim and a new
-name, then Save copy. The original WAV, resident PCM and Track bindings remain
-unchanged. Range Loop disables/clears EII preparation. Review copy loads and
-auditions the result through the existing workflow.
+Use **Key Map / Pad Map → Shift → Process → EII prep**. The foreground job
+renders a new **27,700 Hz** buffer and publishes it to the selected zone with
+one-step Undo. Save is separate. The old native-rate Save As wire operation
+remains compatible, but the page now directs EII preparation to Process.
 
-The foreground job scans the selected PCM16 range for its absolute peak across
-both channels, applies one common normalization gain, then performs 8-bit
-mu-law encoding and decoding. Normalization is mandatory for this mode: it
-replaces Level Keep/Gain/Norm and clears the output gain metadata. Silence stays
-zero; stereo balance is preserved. The largest mu-law decoded magnitude is
-32124, which uses the full code range even though it is below PCM16's 32767.
-There is no second normalization after decoding. Optional fade printing follows
-quantization; reverse changes whole-frame order. No dither is added.
+A 64-tap, 128-phase windowed-sinc capture filter precedes rate conversion.
+The renderer scans the floating-point filtered output for its peak, then repeats
+the deterministic conversion with one common stereo normalization gain before
+8-bit mu-law encoding/decoding. This accounts for filter overshoot without
+clipping before normalization. Silence stays zero; the largest decoded magnitude
+is 32124, using the full mu-law code range. No post-decode normalization or dither
+is applied. Scratch space is about 33 KiB from the sample arena and is released
+on completion, cancellation or failure. Work yields in bounded chunks.
 
-The file remains **PCM16 at the source sample rate**, with unchanged duration
-unless Range Trim is selected. It is not a packed 8-bit WAV and gives no RAM
-saving. The codec uses G.711 decoder levels with a symmetric PCM16 encoder;
-it is an EII-inspired preparation baseline, not a measured AM6072 transfer
-function. The smooth logarithmic quantizer in the earlier math experiment
-is a separate research model.
+The live buffer and saved WAV remain **PCM16**, so this gives no packed-8-bit
+RAM saving. They contain the expanded quantized levels at 27,700 Hz. Duration
+is rounded to the nearest output frame; markers are mapped to output boundaries,
+and collapsed regions/loops are rejected. Root tuning is unchanged. The G.711
+level approximation is EII-inspired, not a measured AM6072 transfer function.
 
 `SAMPLE_META_EII_PREPARED` marks the new asset's preparation provenance.
 It is separate from Pool resident/pinned
@@ -114,14 +111,9 @@ files default to no tag. Older sidecar readers reject the new chunk version;
 older Project readers reject the nonzero preparation field rather than silently
 losing it. The wire layouts remain unchanged.
 
-The 2026-09-28 preparation-only step adds no callback work, voice state,
-decoding or interpolation switch. The 2026-09-29 target below revises the workflow
-and requests a separate playback-mode choice.
-27.7/22.05 kHz capture filtering/rate conversion and held-DAC reconstruction
-remain in [Phase 4](../roadmap.md#phase-4--offline-editing-and-mangling).
-Use a source already at the desired rate for this first preparation stage.
-Listening, panel flow, recovery and concurrent-render timing remain open in
-[HV-043](../hardware-validation.md#hv-043--eii-offline-preparation-and-tagging).
+All filtering, normalization and companding are foreground work; playback reads
+already decoded PCM. Listening, panel flow, recovery and concurrent-render timing
+remain open in [HV-043](../hardware-validation.md#hv-043--eii-offline-preparation-and-tagging).
 
 ### Resident process workflow (as built, 2026-09-29)
 
@@ -265,7 +257,7 @@ primary documentation and listening evidence. Ship EII first; the common edit
 and Undo lifecycle must not depend on the selected profile.
 
 This design supersedes the earlier mandatory A/B/Accept and file-backup Undo
-proposal. The old native-rate Save As preparation remains available as built.
+proposal. The legacy native-rate Save As wire operation remains compatible.
 Implementation order and callback measurement gates are in
 [Phase 4](../roadmap.md#phase-4--offline-editing-and-mangling).
 
