@@ -2827,6 +2827,12 @@ passes 999 tests and both short screens. Mean improves about 1.27% versus the
 provisional D2 pair, but peaks are 74.24% / 81.93%; no longer qualification or
 SSL acquisition follows this pair. Recovery, output and full acceptance remain open.
 
+**2026-09-29 cached validation — not retained:**
+The [private proof reuse](callback-performance-log.md#2026-09-29--reusing-private-batch-validation-not-retained)
+passes 999 tests and both short screens, but mean rises about 0.44% against the
+group-cache comparison and peaks remain 86.60% / 85.55%. No output acquisition
+was made. Independent output, recovery and full capacity remain open.
+
 **Output continuity during sporadic overruns — open (2026-09-28):**
 The [profiling guide](performance_monitoring.md#callback-overruns-versus-stream-starvation)
 distinguishes stream-ring starvation from output deadlines. Existing zero

@@ -8136,3 +8136,35 @@ Normal/detail: `9cfb6d5acf23126f0a4ca52c92b35252dde1c300309c7c3e96da5cf4cd35318f
 Evidence: `logs/iterate-combined-burst-*`, `logs/iterate-production-combined-burst-*`
 and dated captures. Original debugger fault, independent output, full capacity
 and human listening remain open.
+
+## 2026-09-29 — Reusing private batch validation (not retained)
+
+Extend the owned group cache with a validity proof. Raw Admission::Build still
+validates every snapshot; only the friend batch's private implementation can
+reuse proof. The first successful admission validates the grouped state and
+request; subsequent commits remove whole groups and insert disjoint valid
+costs. Every external slot write forces rebuilding and validation. Duplicate
+incoming identities also force original regrouping before the next request.
+Rejections leave musical state unchanged; request validation is never skipped.
+
+All **999 Daisy tests** pass, including 12,000 cached-versus-fresh comparisons,
+explicit invalid writes, duplicate identities, rejection, and existing
+serial/batched state/audio checks. Normal/profile/detail builds and placement
+checks pass. This is a whole-image test, not a byte-controlled arithmetic test.
+
+| UTC suffix | Mean cycles | Peak cycles | >=70 | >=80 | >=90 | >100 |
+|---|---:|---:|---:|---:|---:|---:|
+| 090822 | 278,083.56 | 415,667 | 355 | 3 | 0 | 0 |
+| 091105 | 278,029.55 | 410,656 | 356 | 1 | 0 | 0 |
+
+Mean rises about **0.44%** versus the owned-group-cache pair (0.49% versus
+the D2 base). Peaks are **86.60% / 85.55%**. The isolated candidate is not
+retained. Both 90-second screens pass 135 bursts, one Pattern cycle, 960,000
+recording frames, 18 complete windows / 90,000 inner calls, no missing windows
+and zero sampled SD underruns/drops. No output capture was made.
+
+Profile SHA256: `7b27ee0c1247e610f084a090fed6271712029d2fd6190ed17c09900ab4f88083`.
+Normal/detail: `d5d61c46e21e9775fbf40e548052c6ddcfd2800d72fbaf282aff30b986bf11e2` /
+`0498f08c6d1ae0a511b0f3e944384850685ecf86342b199d9f64ba7038aec06b`.
+Evidence: `logs/iterate-validation-cache-*`,
+`logs/iterate-production-validation-cache-*` and dated captures.

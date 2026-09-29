@@ -13,6 +13,9 @@ versioning and release process.
 
 ### Added
 
+- Recorded private batch-validation reuse: 999 tests pass, but mean rises
+  about 0.44% against group caching and peaks remain 86.60% / 85.55%.
+
 - Recorded the combined group/render/runtime candidate: 999 tests pass and
   mean falls about 1.27%, but the repeated peak reaches 81.93%. The 80% target
   and independent output/recovery gates remain open.

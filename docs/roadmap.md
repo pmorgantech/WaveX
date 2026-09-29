@@ -412,7 +412,8 @@ host tests or a short callback screen as the full Phase 2.5 gate.
      The held-key free-slot bitmap also regresses mean about 1.07%; preserve
      the original scans. Immutable held-policy reuse also leaves mean unchanged
      and peaks near 90%; its original lookup is restored. The group/render/runtime combination lowers mean about 1.27% but reaches
-     81.93% on repeat. Test reuse of the private group cache's validation proof
+     81.93% on repeat. Reusing private validation proof raises mean about 0.44% versus the
+     group-cache pair; finish its combined-layout check and next-layer prefetch
      before spending the render specialization's additional 4.2 KiB of ITCM.
      Preserve batch boundaries unless release/control/identity semantics are
      explicitly modeled and verified. The
