@@ -8041,3 +8041,35 @@ debugger-caused or close the recovery gate. No performance result is taken
 while the target is halted, and no output-continuity claim follows from readback.
 Evidence: `logs/iterate-debugger-{control,d2}-*`,
 `logs/iterate-debugger-comparison.json` and the original fault capture.
+
+## 2026-09-29 — Held-key free-slot bitmap (rejected)
+
+Unlike the earlier availability-only count, two callback-owned 32-bit free-slot
+masks replace both Available's search and Add's first-free-slot search. Init,
+Remove and Clear maintain the velocity-zero invariant; allocation still chooses
+the lowest free index. Zero-velocity and full-refusal behavior are preserved.
+Static DTCM grows eight bytes to 62,208. No cross-domain state is introduced.
+
+All **999 Daisy tests** pass, including a chronological held-note history oracle
+over capacity pressure and 4,096 release/clear/refill operations, plus explicit
+zero-velocity/capacity coverage. Normal/profile/detail builds and placement
+checks pass. Profile ITCM is 59,744 bytes. Whole-image layout changes, so this
+does not isolate bitmap arithmetic from code placement.
+
+| UTC suffix | Mean cycles | Peak cycles | >=70 | >=80 | >=90 | >100 |
+|---|---:|---:|---:|---:|---:|---:|
+| 084449 | 279,661.02 | 424,835 | 357 | 1 | 0 | 0 |
+| 084732 | 279,628.70 | 420,169 | 352 | 1 | 0 | 0 |
+
+Mean regresses about **1.07%** versus the earlier production D2 pair; peaks are
+**88.51% / 87.54%**. Reject the bitmap and restore the original scans. Each
+90-second screen passes 135 bursts, one Pattern cycle, 960,000 recording frames,
+18 complete windows / 90,000 inner calls, no missing windows and zero sampled
+SD underruns/drops. No output acquisition was made.
+
+Evidence: `logs/iterate-held-slots-*`, `logs/iterate-production-held-slots-*`
+and dated captures. Profile SHA256:
+`8e191d036105458abf16d2acec1f5396b76a4e29e86adcde70cd882e599e8ebb`.
+Normal/detail:
+`e13e98ee66a4a547bbb000ace39a1ffffb54e9a25676f83bde0574fc2e6c5df0` /
+`dcce2403f7a7c17b23762dd6d4b3e7c061b7ed75db8e7bb1dd6771f02941be8f`.

@@ -408,8 +408,9 @@ host tests or a short callback screen as the full Phase 2.5 gate.
      reaches 86.37% over ten minutes (seven >=80% callbacks / 600,000).
      The [longer focused capture](callback-performance-log.md#2026-09-29--longer-focused-burst-attribution)
      repeats admission-heavy live/sequencer collisions (19/35 admissions,
-     12/16 starts), with no IRQ overlap in the selected >=80% records. Test
-     held-key free-slot lookup including insertion, then measured combinations
+     12/16 starts), with no IRQ overlap in the selected >=80% records.
+     The held-key free-slot bitmap also regresses mean about 1.07%; preserve
+     the original scans. Test immutable selection-policy reuse and combinations
      before spending the render specialization's additional 4.2 KiB of ITCM.
      Preserve batch boundaries unless release/control/identity semantics are
      explicitly modeled and verified. The

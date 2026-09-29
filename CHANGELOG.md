@@ -13,6 +13,9 @@ versioning and release process.
 
 ### Added
 
+- Recorded and rejected the held-key free-slot bitmap: 999 tests pass, but
+  callback mean rises about 1.07% and peaks remain 88.51% / 87.54%.
+
 - Recorded matched debugger controls: five cycles per image pass, with exact
   SRAM code readbacks. The earlier UNALIGNED fault remains unreproduced and
   unexplained; hardware recovery acceptance stays open.
