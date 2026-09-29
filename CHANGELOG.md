@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Recorded ten-minute burst attribution: remaining expensive callbacks combine
+  19/35 admissions and 12/16 voice starts, with no recorded IRQ overlap.
+  Admission and live-queue work remain the next measured optimization targets.
+
 - Recorded specialized Mono/stereo rendering: short-run mean falls about
   0.73%, but ten-minute qualification reaches 86.37% with seven >=80% callbacks.
   The 4.2 KiB ITCM expansion remains experimental; longer attribution follows.

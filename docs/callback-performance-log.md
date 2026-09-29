@@ -7973,3 +7973,49 @@ captures. Profile SHA256:
 Normal/detail:
 `484bc5ae667b374c24a229c5f3648aeb47ac0e007e1212d8996594592d9a1949` /
 `cbbd3ab3a803002431b78cfd0fb040d719fe38d722522fc61ed133de49145f93`.
+
+## 2026-09-29 — Longer focused burst attribution
+
+The existing focused-burst image (`811c6e9a987fed582ce0fbda1479842f1e32bec795f18a5203c0d85a23665fc2`)
+completes 600.119 seconds: 895 bursts, nine Pattern cycles, 960,000 recording
+frames, 120 complete windows / 600,000 inner calls, no missing windows and zero
+sampled SD underruns/drops. Mean is 279,814.09 cycles, outer peak 458,326, with
+2,460 / 11 / 3 / 0 callbacks at >=70 / >=80 / >=90 / >100%. These totals include
+diagnostic overhead and are not a capacity comparison with detail OFF.
+
+Worst inner callback: window 111, block 550,911, **458,008 cycles**. Its disjoint
+exclusive stages include:
+
+| Work | Cycles | Calls |
+|---|---:|---:|
+| Render | 148,620 | 1 slice |
+| Admission planner | 74,860 | 35 |
+| Remaining sequencer work | 41,159 | 1 |
+| Remaining live queue work | 38,748 | 1 |
+| Materialization | 21,875 | 16 layers |
+| Source initialization | 20,913 | 16 voices |
+| Remaining batch bookkeeping | 20,177 | 51 scopes |
+| Modulation | 17,206 | 1 slice |
+| Scheduling | 13,998 | 1 |
+| LFO initialization | 12,560 | 16 voices |
+| Envelope initialization | 5,972 | 16 voices |
+| Filter initialization | 5,080 | 16 voices |
+| Pattern commit | 3,485 | 1 |
+
+No overlapping IRQ is recorded in any of the eleven selected >=80% callbacks.
+They contain either 19 admissions / 12 starts or 35 admissions / 16 starts.
+This repeats the earlier live/sequencer collision finding after the intervening
+optimizations; it does not implicate a new handoff or envelope bottleneck.
+The worst record has no map refresh or live-parameter application.
+
+Survivor-only materialization already operates within each batch. Avoiding
+additional setup across batches would require preserving intervening releases,
+held-key identities, controls, sample offsets, RNG and stealing/choke order.
+Do not silently merge or defer those boundaries. The next small experiment
+targets repeated held-key free-slot lookup, including insertion, rather than
+repeating the rejected availability-only counter.
+
+Evidence: `logs/stereo-0-ladder-20260929-082753.{log,json}`,
+`logs/iterate-production-burst-long-{attribution,outliers}.json` and the archived
+focused image/patch. Independent output, debugger fault, full capacity and human
+listening remain open.

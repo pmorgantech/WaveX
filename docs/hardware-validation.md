@@ -2793,6 +2793,14 @@ The additional 4.2 KiB of ITCM is not adopted on this evidence. No independent
 output capture was made; the debugger fault, output, full capacity and human
 listening gates remain open. Continue with longer burst attribution.
 
+**2026-09-29 longer burst attribution — diagnostic evidence, gate open:**
+The [600-second focused capture](callback-performance-log.md#2026-09-29--longer-focused-burst-attribution)
+passes 895 bursts, nine Pattern cycles and all 120 timing windows. Eleven
+selected >=80% callbacks contain 19/35 admissions and 12/16 starts, with no
+recorded IRQ overlap; the worst inner callback is 458,008 cycles. Detail timing
+does not qualify normal-image capacity. Output, debugger fault, full-load and
+human listening checks remain open.
+
 **Output continuity during sporadic overruns — open (2026-09-28):**
 The [profiling guide](performance_monitoring.md#callback-overruns-versus-stream-starvation)
 distinguishes stream-ring starvation from output deadlines. Existing zero

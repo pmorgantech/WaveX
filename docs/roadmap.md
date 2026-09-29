@@ -404,8 +404,13 @@ host tests or a short callback screen as the full Phase 2.5 gate.
      unwind constraints; evaluate combinations only after independent timing.
      Specialized Mono/stereo rendering lowers short-run mean about 0.73% but
      reaches 86.37% over ten minutes (seven >=80% callbacks / 600,000).
-     Use longer focused attribution before spending its additional 4.2 KiB
-     of ITCM or combining it with runtime-helper placement. The
+     The [longer focused capture](callback-performance-log.md#2026-09-29--longer-focused-burst-attribution)
+     repeats admission-heavy live/sequencer collisions (19/35 admissions,
+     12/16 starts), with no IRQ overlap in the selected >=80% records. Test
+     held-key free-slot lookup including insertion, then measured combinations
+     before spending the render specialization's additional 4.2 KiB of ITCM.
+     Preserve batch boundaries unless release/control/identity semantics are
+     explicitly modeled and verified. The
      matched two-body ITCM relocation still reaches 94.18% with only a 0.03%
      mean change; require new evidence before spending that ITCM budget. Starting the
      render loop at its active offset regresses mean about 5%; retain the
