@@ -410,7 +410,8 @@ host tests or a short callback screen as the full Phase 2.5 gate.
      repeats admission-heavy live/sequencer collisions (19/35 admissions,
      12/16 starts), with no IRQ overlap in the selected >=80% records.
      The held-key free-slot bitmap also regresses mean about 1.07%; preserve
-     the original scans. Test immutable selection-policy reuse and combinations
+     the original scans. Immutable held-policy reuse also leaves mean unchanged
+     and peaks near 90%; its original lookup is restored. Test combinations
      before spending the render specialization's additional 4.2 KiB of ITCM.
      Preserve batch boundaries unless release/control/identity semantics are
      explicitly modeled and verified. The

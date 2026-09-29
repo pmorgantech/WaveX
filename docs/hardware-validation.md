@@ -2815,6 +2815,12 @@ passes 999 tests and both 90-second screens, but mean rises about 1.07% and
 peaks remain 88.51% / 87.54%. Original scans are restored. No independent output
 capture was made; peak margin, recovery, full load and human listening stay open.
 
+**2026-09-29 held-policy reuse — rejected, gate open:**
+The [immutable policy cache](callback-performance-log.md#2026-09-29--immutable-held-policy-reuse-rejected)
+passes 998 tests and both 90-second screens, but mean is unchanged and peaks
+remain 89.71% / 90.05%. Original lookup is restored. No output acquisition
+was made; peak margin, recovery, full load and human listening remain open.
+
 **Output continuity during sporadic overruns — open (2026-09-28):**
 The [profiling guide](performance_monitoring.md#callback-overruns-versus-stream-starvation)
 distinguishes stream-ring starvation from output deadlines. Existing zero

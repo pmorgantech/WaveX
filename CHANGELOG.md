@@ -13,6 +13,8 @@ versioning and release process.
 
 ### Added
 
+- Recorded and rejected immutable held-policy reuse: 998 tests pass, but
+  mean is unchanged and peaks remain 89.71% / 90.05%.
 - Recorded and rejected the held-key free-slot bitmap: 999 tests pass, but
   callback mean rises about 1.07% and peaks remain 88.51% / 87.54%.
 

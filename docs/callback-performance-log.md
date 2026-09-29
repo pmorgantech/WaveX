@@ -8073,3 +8073,30 @@ and dated captures. Profile SHA256:
 Normal/detail:
 `e13e98ee66a4a547bbb000ace39a1ffffb54e9a25676f83bde0574fc2e6c5df0` /
 `dcce2403f7a7c17b23762dd6d4b3e7c061b7ed75db8e7bb1dd6771f02941be8f`.
+
+## 2026-09-29 — Immutable held-policy reuse (rejected)
+
+Cache each selected request's held-key policy in a callback-local 32-entry bool
+array. Describe and Admitted reuse it; capacity remains a live check after each
+admission. Reused selection indices overwrite their policy after release
+barriers. No map or held-key lifetime changes are introduced. All **998 Daisy
+tests** pass, including mixed gated/one-shot Mono requests, release barriers,
+selection reuse and fallback. Normal/profile/detail builds and placement checks
+pass. Whole-image placement changes, so arithmetic alone is not isolated.
+
+| UTC suffix | Mean cycles | Peak cycles | >=70 | >=80 | >=90 | >100 |
+|---|---:|---:|---:|---:|---:|---:|
+| 085055 | 276,815.20 | 430,605 | 355 | 2 | 0 | 0 |
+| 085338 | 276,742.46 | 432,220 | 363 | 4 | 0 | 0 |
+
+Mean changes only +0.03% versus the production D2 pair; peaks remain
+**89.71% / 90.05%**. Reject and restore the original policy lookup. Both
+90-second screens pass 135 bursts, one Pattern cycle, 960,000 recording frames,
+18 complete windows / 90,000 inner calls, no missing windows and zero sampled
+SD underruns/drops. No independent output acquisition was made.
+
+Evidence: `logs/iterate-held-policy-*`,
+`logs/iterate-production-held-policy-profile-bench.log` and dated captures.
+Profile SHA256: `291e7da7830fa18dcd5a28c51327962efaea6aaa6a5223e7ce1a4d3771ab19e5`.
+Normal/detail: `57a54a1644a428d1eced5da3aecb7e0604f393b6d1b2ff4e4be8b72b1195a9c6` /
+`850673af759a0144e2dec085129e68f4540c10dd29af79befa1ffd2935eb8066`.
