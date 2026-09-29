@@ -384,8 +384,10 @@ host tests or a short callback screen as the full Phase 2.5 gate.
      The two-body live-batch D2 trial leaves mean cost essentially unchanged
      and does not establish a useful peak gain. The incremental sort/voice-setup
      D2 helpers give a sub-80% short pair but reach 87.53% over ten minutes.
-     Qualify the production layout against fresh integrated controls before
-     adoption; short maxima alone do not establish the target margin.
+     The production-sized integrated candidate improves mean about 1.13% but
+     remains above target. Resolve its debugger-sequence fault and qualify
+     longer load/output behavior before adoption; short maxima alone do not
+     establish the target margin.
      Tiny helper inlining, native working masks and dense active-group scans
      did not establish repeatable peak gains; require a different measured
      hypothesis before revisiting them independently. Exact frame arithmetic

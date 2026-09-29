@@ -1986,6 +1986,16 @@ contrast, touch feel or rendering/audio behavior under load.
 
 ## HV-019 — Note-group allocation policy
 
+**2026-09-29 integrated SRAM candidate — provisional:** fresh integrated
+reference peaks are 98.68% / 98.76%; the unpadded candidate gives 88.02% / 89.23%
+and about 1.13% lower mean, with three >=80% blocks / 180,000 observed blocks.
+All workload checks pass. A preceding debugger-attach attempt faulted after
+readiness; the cause remains unresolved, despite exact SRAM copy readbacks
+and successful subsequent debugger-free runs. See
+[identities, fault evidence and results](callback-performance-log.md#2026-09-29--integrated-production-sized-sram-trial).
+Keep fault reproduction, longer qualification, independent SSL output,
+mixed-channel/one-hour, listening and active-import acceptance open.
+
 **2026-09-29 incremental D2 qualification — target still unmet:** matched
 sort/voice-setup helper relocation gives 75.13% / 76.82% short peaks, but the
 identical image reaches **87.53%** over 605.9 seconds: seven >=80% callbacks /

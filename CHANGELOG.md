@@ -13,6 +13,11 @@ versioning and release process.
 
 ### Added
 
+- Recorded the integrated SRAM callback candidate: about 1.13% lower mean and
+  88.02% / 89.23% peaks against fresh 98.68% / 98.76% references. Placement
+  remains provisional: a debugger-sequence fault, the 80% target, longer load
+  and independent output validation are unresolved.
+
 - Added Save As **EII prep**: stereo-linked peak normalization followed by
   offline 8-bit mu-law encode/decode to a new PCM16 WAV at the source rate.
   Sidecar/Project persistence and Pool metadata retain its preparation tag.

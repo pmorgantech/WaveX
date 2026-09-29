@@ -7480,3 +7480,67 @@ Profile D2 and long-run SHA256:
 Evidence: `logs/iterate-d2extra-*`, address audit, exact patches/revision
 sidecars, all build/maps, expected/double actual copies, and the five dated
 captures. The newer production candidate is not represented by these hashes.
+
+
+## 2026-09-29 — Integrated production-sized SRAM trial
+
+The candidate selects the same measured callback bodies as the incremental D2
+trial, removes its padding and QSPI reservation, and integrates onto `d3674eb1`
+(including the newer sample-format work). It remains provisional while burst
+experiments and output checks continue. Fresh integrated reference screens
+replace comparisons against the older isolated-tree short pair.
+
+The CPU-owned `.wavex_callback_text` is copied after hardware/ITCM initialization
+and before USB/audio initialization, with aligned D-cache cleaning, I-cache
+invalidation and barriers. Startup libc stays in QSPI. Normal/profile use
+18,208 bytes; detail uses 18,336. Total CPU D2 use is 161,856 bytes in profile,
+ITCM 59,800, static DTCM 62,200 and AXI 516,328. A post-link guard checks selected
+emitted bodies and both unique live-admission instantiations; six host controls
+cover aliases, veneers and placement failures. All three firmware builds,
+997 Daisy tests and the formatting/hook checks pass. These are build/startup
+facts, not qualification of callback capacity.
+
+| UTC suffix | Image | Mean cycles | Peak cycles | >=70 | >=80 | >=90 | >100 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 060622 | Integrated reference | 279,848.89 | 473,653 | 775 | 4 | 1 | 0 |
+| 060906 | Integrated reference | 279,825.73 | 474,060 | 769 | 7 | 2 | 0 |
+| 062100 | Production-sized D2 | 276,730.85 | 422,517 | 359 | 1 | 0 | 0 |
+| 062343 | Production-sized D2 | 276,646.12 | 428,307 | 360 | 2 | 0 | 0 |
+
+Each run passes the fixed combined workload with 135 bursts, one Pattern file
+cycle, 960,000 internally recorded frames, eighteen complete inner windows /
+90,000 calls, no missing windows, and sampled SD underruns/drops zero. Candidate
+peaks are **88.0244% / 89.2306%**, versus **98.6777% / 98.7625%**. Pooled mean
+falls about **1.13%** and >=70% count falls from 1,544 to 719. Three >=80% blocks
+remain. Neither the target margin nor independent output continuity is proven;
+rare maxima require longer/interleaved observation.
+
+### Fault during the pre-timing debugger sequence
+
+The first candidate flash answered both-board readiness and had completed 1,154
+callbacks. The subsequent OpenOCD attach reported an examine-end register-read
+failure and stopped in HardFault. Two 18,208-byte SRAM readbacks nevertheless
+matched each other and the linked image. No timing from that attempt is valid.
+
+Captured CFSR is `0x01000000` (unaligned access), HFSR `0x40000000`; the exception
+stack reports PC `0x9006efc4`, LR `0x9006453b`, in foreground
+`SfzLoader::PumpEditorReply` / `PumpInstrumentLoad`, outside the relocated code.
+Saved instruction bytes agree with the exact rebuilt candidate ELF. This does
+**not** establish the cause: a debugger interaction is a hypothesis, not a
+confirmed diagnosis. SWD reset recovered the board. A subsequent fresh flash
+without debugger readback completes the two workload screens above without
+another fault. Keep the incident open before accepting the placement; do not
+silently discard it as measurement noise.
+
+Reference profile SHA256:
+`bdac504d6021523734e85ff45f19e6d9d102ed8c01d74b7e51f17e06360c1c9c`.
+Candidate profile:
+`b18e2cd6dcdb1e7bc5fab38c80477f1c66ebe89668ec20b813309404d3cc9aee`.
+Candidate normal/detail:
+`fac4fbe37a178d73444f0941a461de479d7c3a6320bc66d1e2b95ee96d13a226` /
+`ce46c0942387b8e809a75405f667c6874396bc8871da96180b20e9357056b924`.
+Evidence: `logs/iterate-integrated-control-bench.log`,
+`logs/iterate-production-d2-*` (exact ELF, builds, source, expected/actual copies,
+fault/register/stack recovery logs), and the four dated captures. Prepared
+layer, exponent-cache and source-reset images are separate experiments; their
+builds do not constitute timing results.
