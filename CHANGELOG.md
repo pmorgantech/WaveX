@@ -1137,6 +1137,10 @@ versioning and release process.
 
 ### Changed
 
+- Recorded matched callback SRAM helper relocation: a 75.13% / 76.82% short
+  pair reaches 87.53% over ten minutes. Seven >=80% callbacks and no overruns
+  leave the peak target open; production layout and output qualification continue.
+
 - Recorded exact source-frame arithmetic without prepared-record growth:
   507 shared / 994 Daisy tests pass, with repeated 81.86% / 81.36% peaks.
   A dense-group combination fails to repeat its near-target result. The

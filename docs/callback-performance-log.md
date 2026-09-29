@@ -7416,3 +7416,67 @@ Configure: double division here is hardware, while integer 64-bit division
 and some integer conversions still call helpers. Do not infer software-double
 cost from the C++ type alone. Integrated timing, independent SSL continuity,
 full mixed-channel soak and physical listening remain open in HV-019.
+
+## 2026-09-29 — Incremental SRAM helpers and longer qualification
+
+This matched experiment keeps the previous sixteen owned callback bodies in
+D2 in **both** images. It moves only the remaining TriggerEvent sort helpers,
+filter reset/mode/config, envelope parameter setup, channel/pitch accessors,
+Owner equality and admission count bodies from QSPI into D2. These are eighteen
+additional unique bodies / 4,308 bytes in normal/profile, thirteen / 3,834 in
+detail. Symbol aliases are not counted twice. The three ELF pairs preserve
+every other sized named function/data address and size; selected call targets
+and linker veneers necessarily differ. Baseline source is `9f44a3bf` with
+subsequent documentation-only commits, excluding newer primary sample-format work.
+
+Both controls reserve 32 KiB in CPU D2 and 32 KiB in QSPI. The selected helpers
+have no pre-copy first use; startup-used libc remains in QSPI. All six builds
+pass. For each flash, two halted 1 MHz SWD readbacks exactly match the complete
+32 KiB expected copy before timing. Cache cleaning, instruction invalidation
+and barriers follow the earlier D2 experiment. Profile ITCM / static DTCM /
+AXI stay at 59,800 / 62,200 / 516,328 bytes; background plus reserved CPU D2
+occupies 176,416 bytes. This padded experiment is not the production layout.
+
+| UTC suffix | Extra helper placement | Mean cycles | Peak cycles | >=70 | >=80 | >=90 | >100 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 054011 | QSPI | 277,095.20 | 422,539 | 359 | 2 | 0 | 0 |
+| 054253 | QSPI | 277,040.59 | 418,952 | 357 | 1 | 0 | 0 |
+| 054619 | D2 | 277,127.72 | 360,630 | 336 | 0 | 0 | 0 |
+| 054902 | D2 | 277,017.04 | 368,726 | 353 | 0 | 0 | 0 |
+
+Each short run passes the established combined workload: 135 bursts, one
+Pattern file cycle, 960,000 internal capture frames, eighteen complete inner
+windows / 90,000 calls, no missing windows and sampled SD underruns/drops zero.
+The paired D2 peaks are **75.1313% / 76.8179%**, versus **88.0290% / 87.2817%**
+for the matched QSPI control. Pooled means are effectively unchanged; this
+is a promising tail observation, not an established average improvement.
+Optional diagnostic/source-reset/ITCM comparisons were not started after this
+pair; their saved builds are not hardware measurements.
+
+### Longer run prevents premature acceptance
+
+A fresh flash of the identical D2 binary, with another exact double readback,
+runs for **605.888 seconds** (`055349`). It completes 899 MIDI bursts, ten
+Pattern file cycles and 960,000 internally recorded frames. All workload
+assertions pass; sampled SD underruns/drops remain zero. It contains 121
+complete inner windows / **605,000 calls**, no missing windows, 2,355 >=70%,
+**seven >=80%, zero >=90%, zero overruns**, longest over-budget run zero.
+Outer mean is **275,158.41**, maximum **420,146 cycles (87.5304%)** across
+605,182 calls. Do not compare its mean directly with 90-second screens: the
+fixed-duration internal capture and repeated file cycles have different weights.
+
+**The requested under-80% peak gate is not met.** The longer observation
+invalidates treating the short pair as qualification. It does not show a
+physical audio fault or establish output continuity; no SSL acquisition was
+performed in this trial. Source remains restored and saved. A production-sized
+section, current-develop integration, fresh integrated controls and independent
+output checks are separate subsequent work, with full mixed-channel/one-hour,
+listening and active-import gates still open.
+
+Profile QSPI SHA256:
+`162869094f6332c004c18d52939cc043ebd2667baa23e0ce02cfe071b69e023f`.
+Profile D2 and long-run SHA256:
+`e7f9e1e4dd82ad3963c01d2d9c1669ff959d079bfcf38005f38c73027d1052e4`.
+Evidence: `logs/iterate-d2extra-*`, address audit, exact patches/revision
+sidecars, all build/maps, expected/double actual copies, and the five dated
+captures. The newer production candidate is not represented by these hashes.

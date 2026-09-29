@@ -1986,6 +1986,14 @@ contrast, touch feel or rendering/audio behavior under load.
 
 ## HV-019 — Note-group allocation policy
 
+**2026-09-29 incremental D2 qualification — target still unmet:** matched
+sort/voice-setup helper relocation gives 75.13% / 76.82% short peaks, but the
+identical image reaches **87.53%** over 605.9 seconds: seven >=80% callbacks /
+605,000 observed blocks, zero >=90% or overruns, no missing windows. All workload
+checks pass. See [image identities and complete evidence](callback-performance-log.md#2026-09-29--incremental-sram-helpers-and-longer-qualification).
+This does not close independent output, integrated production-layout timing,
+mixed-channel/one-hour, listening or active-import acceptance.
+
 **2026-09-29 exact frame arithmetic — still partial:** 507 shared / 994 Daisy
 tests and all builds pass without growing trigger records. Peaks repeat at
 81.86% / 81.36%; the dense-group combination's 80.54% first peak does not repeat.
