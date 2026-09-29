@@ -358,16 +358,19 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   Narrow intermittent USB debug-console input drops while a command line is
   held; preserve borrowed argument lifetime when changing reader release timing.
 - **Callback preparation experiments (after concrete placement):**
-  1. Narrow repeated admission planning, transport/arp tick and remaining live
-     queue work identified by the [burst scopes](callback-performance-log.md#2026-09-28--burst-admission-and-handoff-attribution).
-     Measure handoff-selected callbacks as well as overall peaks; isolate
-     trigger memory traffic before another prepared-record trial. Use address/byte-matched controls where
-     practical ([lock-work evidence](callback-performance-log.md#2026-09-28--parameter-lock-snapshot-and-empty-list-experiments));
-     correlate exact callbacks/windows before attributing outer/inner timing
-     discrepancies. Require a demonstrated benefit before another compact
-     snapshot rewrite. Consider an immutable DSP
-     view with bounded per-trigger lock overrides, consumed within the acquired
-     map lifetime; no borrowed prepared pointer may survive in Voice state.
+  1. Test placement of the two remaining live TriggerBatch bodies (6,422 bytes
+     in QSPI), preserving the ITCM budget and unrelated code/data placement.
+     Narrow repeated planner work and split transport Tick, Pattern exchange
+     and playhead publication within `seq_tick`; arp generation/sorting remain
+     in the parent sequencer scope. Preserve admission order, stealing/choke
+     policy, rejection invariants and identities.
+     Bound expected envelope savings using the [controlled prepared-view evidence](callback-performance-log.md#2026-09-28--handoff-focused-capture-and-controlled-prepared-dsp-trial)
+     before widening trigger records or adding borrowed DSP views.
+     Keep handoff-selected records as well as total peaks, balance reboot/repeat
+     history and use address/byte-matched controls where practical. Correlate
+     exact callbacks/windows before attributing outer/inner timing differences.
+     Require a demonstrated benefit before another compact snapshot rewrite or
+     prepared-view layout; no borrowed pointer may survive in Voice state.
      Establish a measured admission path, then prepare envelope rates, LFO
      constants and filter coefficients in the foreground where lock/live-edit
      ownership permits. Revisit source-fade

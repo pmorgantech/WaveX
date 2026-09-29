@@ -13,6 +13,12 @@ versioning and release process.
 
 ### Added
 
+- Recorded handoff-focused and one-byte controlled prepared-envelope trials.
+  Precalculation reduces local setup time but shows no consistent whole-callback
+  or deadline gain; the experimental record/view is not adopted. The roadmap
+  now targets remaining QSPI live admission and scheduling work, with balanced
+  reboot/repeat controls and physical output/capacity gates still open.
+
 - Detail-only callback scopes distinguish note admission, prepared-layer
   materialization, map refresh and acquired live-parameter application.
   Matched burst diagnostics identify repeated admission/scheduling ahead of

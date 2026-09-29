@@ -6310,7 +6310,7 @@ starts**, despite only eight render slots. Same-callback exclusive costs:
 |---|---:|---:|
 | Sample rendering | 143,889 | 8 |
 | Note planner and slot commit | 84,440 | 35 |
-| Transport/arp tick | 74,673 | 1 |
+| Transport / Pattern exchange / playhead publication (`seq_tick`) | 74,673 | 1 |
 | Remaining live queue work | 49,584 | 1 |
 | Remaining sequencer work | 40,085 | 1 |
 | Remaining batch bookkeeping | 28,625 | 51 |
@@ -6333,7 +6333,10 @@ for the two map-refresh scopes and 3,672 for one Track application. This does
 not bound handoff cost elsewhere. A separate handoff-focused diagnostic is
 needed before attributing all snapshot costs from total-peak selection. The
 largest observed burst is currently explained more by repeated planning,
-scheduling and live queue work than envelope arithmetic. Preserve bounded
+scheduling and live queue work than envelope arithmetic. The `seq_tick` scope
+includes transport Tick, Pattern exchange, boundary cleanup, playhead publication
+and tempo application; arp event generation and the combined sort are outside
+it, in remaining sequencer work. Preserve bounded
 admission order, stealing/choke policy and source identities in future trials.
 
 Both screens pass workload assertions with 135 MIDI bursts, one Pattern file
@@ -6349,3 +6352,206 @@ with `.json`, `.log` and `-attribution.json` outputs;
 binaries, symbols/disassembly and tests; `logs/burst-summarize.py`. Normal and
 detail-OFF acceptance are unchanged; these detail captures cannot pass the
 capacity gate.
+
+## 2026-09-28 — Handoff-focused capture and controlled prepared DSP trial
+
+### Handoff selection
+
+After `8e78ccf`'s scope experiment, one temporary detail image selects the
+callback with the largest `map_refresh + live_apply` elapsed sum per 5,000-block
+window. It emits **`callback_handoff:`**, not `callback_peak:`. All stage and IRQ
+fields still belong to that exact callback; the reported total is **not** the
+largest callback in the window. The selector/label patch is preserved locally
+and reverted in source; production and ordinary peak selection are unchanged.
+
+Image SHA256 `8ffdd684dce80ed7fa9aacb981674a19a0f2e806feaa4da853712851507d58bf`;
+frontend unchanged. Capture `stereo-0-ladder-20260929-010448` runs the preceding
+16-Track/four-layer workload for 90.472 seconds, with 18 complete records and
+zero missing windows. It passes workload assertions. Seventeen selected
+callbacks refresh the map; twelve apply a Track snapshot. Those are counts
+of selected callbacks, **not all publications during the run**.
+
+The largest combined handoff is window 27, block 132596:
+
+| Same callback | Cycles | Calls |
+|---|---:|---:|
+| Map refresh (arp synchronization and Mono scan) | 12,567 | 2 |
+| Acquired live-parameter application | 5,514 | 1 |
+| Combined handoff | **18,081** | — |
+| Complete inner callback | 315,494 | 1 |
+
+The largest individual live application among selected callbacks is 8,379
+cycles. These bounds apply only to this workload/image; they do not establish
+worst-case simultaneous sixteen-Track edits. The combined handoff uses 3.77%
+of the 480,000-cycle budget and occurs in a callback below its deadline.
+It is not the main contributor to the previously captured 573,423-cycle
+burst. Earlier source/cache/IRQ concerns remain open; elapsed stages do not
+identify hardware stalls by themselves.
+
+Evidence: `logs/burst-handoff-{bench.log,detail.bin,detail-build.log,summary.json,winners.json}`,
+`burst-handoff-candidate.patch` (selector; the final image also changes the
+record label), and capture `.log/.json/-attribution.json`. No independent
+physical output/listening, synchronized SAI trace or full capacity/soak gate is
+performed by this diagnostic.
+
+### Immutable modulation-envelope view: model and control
+
+The prototype prepares only Instrument envelopes 2 and 3. Both are Track-owned,
+independent of zone amp/filter overrides and of the current amp-envelope lock
+IDs. One immutable per-Track record stores the engine-rate tag and eight
+prepared floats (attack/decay/release rates and sustain for each envelope).
+Foreground `PrepareTrack` derives it and revision-aware `CopyLiveFrom` publishes
+it with the rest of the Track. Materialize assigns a pointer to the **acquired
+destination map**, never to the producer's slot. `StartVoice` copies rates into
+its owned envelopes and retains no pointer. A missing view or engine-rate
+mismatch uses the original raw-parameter computation. Amp-envelope locks,
+per-slice envelope advancement and existing live-update/choke rules are unchanged.
+
+This deliberately tests a narrow preparation opportunity before a record split.
+It does not prepare filters, LFOs, source fades or live-edit application. The
+48 kHz prepared tag is checked against the runtime engine rate; non-48 kHz
+engines fall back rather than reusing wrong rates. Host tests check exact
+per-sample transitions at 0/44.1/48/96 kHz, instant/negative/short/long times,
+sustain clamping, release/retrigger/choke, destination-map rebinding, lifetime
+after rate storage changes, and sample-rate fallback. **993 Daisy tests pass**,
+and all three firmware configurations build.
+
+For each configuration, build **once** with both raw and prepared paths linked.
+A volatile initialized `.data` word `prepared_envelope_trial` selects the path.
+Change its value from `0x44535000` to `0x44535001` by patching the generated bin
+at the symbol's verified load address. The toggler checks the ELF symbol and
+`.data` VMA/LMA, checks the original bytes and asserts exactly one changed byte.
+Thus instructions, function addresses, tables, records, sample placement and
+instrumentation are identical within each pair. This is stronger placement
+control than separately linking two optimized builds. It does not remove
+run-to-run workload/interrupt/cache variation or the experiment's branch cost.
+
+Both variants pay the prototype's record/layout cost. ARM sizes: trigger
+312→320 bytes, oscillator record 10,264→10,520, Track 20,552→21,096, map
+328,832→337,536. Four maps add **34,816 SDRAM bytes**; the prepared pair itself
+is 36 bytes per Track. The comparison isolates using prepared rates under
+this layout; it is **not** a comparison against unmodified production and
+cannot by itself justify adopting record growth.
+
+| Build | ITCM | Static DTCM | AXI | QSPI load | Patched file offset |
+|---|---:|---:|---:|---:|---:|
+| Normal | 57,928 | 62,200 | 515,072 | 387,536 | `0x58fec` |
+| Detail OFF | 58,328 | 62,200 | 516,360 | 391,840 | `0x59c4c` |
+| Detail ON | 60,080 | 62,200 | 520,520 | 398,088 | `0x5ad3c` |
+
+StartVoice remains ITCM (`0x4918` normal/profile, `0x49e0` detail). The raw-mode
+prototype itself changes compiler layout versus production; that is why all
+performance attribution below uses its one-byte pairs rather than comparing
+against the earlier production captures.
+
+| Build | Raw-path SHA256 | Prepared-path SHA256 |
+|---|---|---|
+| Normal | `d9a000a4cba8dc5d21ab226255b5de894bbc674998250015bd347e55ce0affdb` | `f4af60c71f003d69d7f8f58e772b64015c62377332242bac693772e28598bc0e` |
+| Detail OFF | `b118ff34daaba2f742411693450b18a9052e60db3bd75109a5dfad11862965ae` | `cc48d3b06c5b4798df1f1138200a1b4f48717f68d7ef47b0f3d8f2c017a092b1` |
+| Detail ON | `0154365210ba9c09644b2c9c2ae2218c4a69bb7bfa14b07e078e1a07fca3cea1` | `5c832ffa6727b30e38214deed1886fd628631a7c46b8bc82175cb46df71eb8c6` |
+
+### Detailed prepared-path result
+
+Identical workload and one-byte pair, raw then prepared, each 90 seconds:
+
+| Capture / path | Actual duration | Complete peak windows / missing | Voice starts in selected callbacks | Envelope cycles/start, inclusive mean | Median per-callback cycles/start |
+|---|---:|---:|---:|---:|---:|
+| `011122` / raw | 90.581 s | 18 / 0 | 120 | 389.625 | 390.042 |
+| `011441` / prepared | 90.473 s | 18 / 0 | 120 | 290.958 | 210.250 |
+
+The prepared path has one envelope-stage outlier: window 27, block 131246,
+10,044 cycles for four starts. That same callback records seven USB IRQ entries
+(60,373 cycles), but the IRQ record does not locate them inside a particular
+stage. Do not subtract that IRQ total from the envelope stage or discard the
+outlier silently. Across callbacks with **no recorded IRQ overlap**, raw has
+11 selected callbacks/80 starts, weighted 389.488 cycles/start (range of block
+averages 389.0–390.5); prepared has 14/96, weighted 215.531 (186.25–255.25).
+The sets are selected independently, not paired identical note events.
+
+This establishes a local setup reduction under controlled placement, with
+roughly 174 fewer cycles/start in the no-recorded-IRQ subset, about 0.36 µs.
+For sixteen starts that is around 2,800 cycles/5.8 µs—less than 0.6% of the
+480,000-cycle budget. It cannot resolve a roughly 90,000-cycle deadline breach
+on its own. The inclusive average retains the interruption-sensitive outlier.
+Detail outer means are 287,440.04 / 287,493.07 cycles; maxima 582,599 / 559,759.
+Neither detail maximum nor the local stage gain is capacity acceptance.
+
+Both captures pass workload assertions (135 MIDI bursts, one Pattern file
+cycle, 960,000 captured frames), with zero sampled stream underruns/console
+drops and no missing records. Evidence includes `prepared-envelope-stage-comparison.json`
+and its script, both detail summaries and the named capture files. A separate
+repeated detail-OFF comparison is required before any adoption decision.
+
+### Detail-OFF comparison and decision
+
+Run order is raw A, prepared A, prepared B without reboot, raw B after reflash,
+then raw C without reboot. The fifth run was added because the first four's
+pooled mean slightly favored the prepared pair while its second run had a
+different reboot history. All images within the pair differ only in the one
+selector byte. All five captures have 18 complete inner windows, 90,000 inner
+callbacks and **zero missing windows**; outer call counts are independent.
+
+| Path / UTC capture suffix | Duration | Outer calls | Mean cycles | Peak cycles | Peak/deadline | Inner ≥70 / ≥80 / ≥90 / over | Longest over |
+|---|---:|---:|---:|---:|---:|---|---:|
+| Raw A / `011800` | 90.414 s | 90,025 | 279,945.98 | 470,386 | 97.9971% | 799 / 717 / 4 / 0 | 0 |
+| Prepared A / `012115` | 90.506 s | 90,090 | 279,953.64 | 555,129 | 115.6519% | 804 / 716 / 11 / 1 | 1 |
+| Prepared B, no reboot / `012358` | 90.438 s | 90,028 | 279,849.82 | 537,756 | 112.0325% | 802 / 716 / 9 / 1 | 1 |
+| Raw B / `012713` | 90.506 s | 90,025 | 279,956.15 | 558,510 | 116.3563% | 799 / 716 / 8 / 2 | 1 |
+| Raw C, no reboot / `013055` | 90.405 s | 90,025 | 279,780.38 | 479,477 | 99.8910% | 807 / 714 / 7 / 0 | 0 |
+
+The first four runs give pooled raw/prepared means of 279,951.06 / 279,901.75
+cycles (**−0.0176%**), with two inner overruns in 180,000 callbacks on each path.
+That small pooled difference is not a reliable preparation gain:
+
+- Prepared A versus the two freshly flashed raw controls is **+0.0009%**.
+- The unrebooted prepared repeat versus the unrebooted raw repeat is **+0.0248%**.
+- Both unrebooted repeats have lower means than their freshly flashed cases.
+  These observations motivate balancing run history; they do not identify
+  cache state, musical phase or event alignment individually as the cause.
+- Rare peaks and threshold counts establish no consistent tail benefit. Inner
+  and outer intervals remain separately measured, not exact shared windows.
+
+**Do not adopt this prepared-view prototype.** The detailed comparison supports
+precalculating these rates as a local arithmetic reduction, but there is no
+consistent whole-callback or deadline improvement to justify the added record
+size, pointer contract and mode branch. Restore the original 312-byte triggers
+and callback envelope setup. The local saving may be useful in a future DSP
+record model; it is not the current burst bottleneck. No production prepared
+pointer, test-only selector or unused preparation API remains.
+
+Across these five runs, each completes 135 MIDI bursts, one Pattern file cycle
+and 960,000 captured frames, with zero sampled stream underruns/console drops.
+Post-test `LOGSTATS` reports zero USB drops and ISR logs. This brings the task
+to **ten board screens** (three attribution, two detailed DSP and five
+detail-OFF comparisons). The prototype's 993 host tests are experimental;
+retained firmware remains the previously validated 990-test source. No
+independent SSL capture, normal-mix listening, synchronized SAI trace, active
+USB import or full mixed-channel/soak acceptance ran.
+
+Evidence: `logs/prepared-envelope-candidate.patch`, `prepare-envelope-trial.py`,
+`prepared-envelope-toggle.py`, `prepared-envelope-byte-controls.json`, ARM size
+probe, linked audit, all build/test logs, binaries/symbols/disassemblies,
+`prepared-envelope-*-bench.log`, `prepared-envelope-timing-summary.json` and
+its script, named captures, and `prepared-envelope-post-tests-state.json`.
+Restoration rebuilds are checked byte-for-byte against all three accepted
+`burst-attribution` images before normal firmware is flashed. The first
+restoration preflight failed this check after a host Git restore was denied;
+no flash occurred, and container restoration corrected it. Preserve
+`burst-restore-preflight-mismatch.log`, `burst-restore.log` and the final idle
+state in `burst-final-state.json`. All three restored binaries match their
+accepted baseline byte-for-byte; normal firmware is flashed and both boards
+are idle with clean counters. Physical output faults and all capacity gates
+remain open.
+
+### Remaining placement candidate
+
+The accepted profile ELF still contains two distinct live-note TriggerBatch
+bodies in QSPI: `0x900652bc` (3,516 bytes, normal flush) and `0x90066078`
+(2,906 bytes, held-key fallback). Alias symbols at the same addresses are not
+additional copies. The planner is inlined into those bodies for live notes,
+whereas sequencer planning is in the ITCM driver. This **6,422-byte** execution
+placement difference is a concrete next experiment; it is not proof that
+QSPI fetches caused a particular slow admission. Verify the complete call path
+and 64 KiB ITCM budget, separate relocation from algorithm/record changes, and
+control unrelated code/data addresses when comparing. Evidence:
+`logs/burst-live-batch-placement.json` and accepted profile symbols/disassembly.

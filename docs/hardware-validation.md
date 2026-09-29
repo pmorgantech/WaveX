@@ -1986,6 +1986,16 @@ contrast, touch feel or rendering/audio behavior under load.
 
 ## HV-019 — Note-group allocation policy
 
+**2026-09-28 controlled DSP follow-up — still partial:** a handoff-focused
+capture finds an 18,081-cycle combined refresh/application in a 315,494-cycle
+callback. A one-byte A/B pair reduces local modulation-envelope setup but
+five detail-OFF screens show no consistent whole-callback gain; the prepared
+view is not adopted. See [images, counts, reboot-history controls and decision](callback-performance-log.md#2026-09-28--handoff-focused-capture-and-controlled-prepared-dsp-trial).
+The prototype passes 993 tests; its data/API/selector changes are removed and
+the accepted source and normal firmware are restored. Next measure remaining QSPI live admission
+placement and scheduling work. Independent SSL output/listening, synchronized
+SAI/IRQ attribution, 019a/019b/019e and active-import HV-042 remain open.
+
 **2026-09-28 burst attribution — still partial:** two full-burst detail screens
 pass functional assertions but peak at 570,831 / 573,423 cycles. New scopes
 separate planner/materialization from actual acquired handoffs; normal and

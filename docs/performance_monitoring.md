@@ -299,6 +299,27 @@ identify which stages coincided in the worst callback.
 DWT-cycle-counter primitives underneath both facilities, if you need a
 one-off timestamp rather than either wrapper.
 
+### Placement-controlled preparation experiments
+
+When two builds change unrelated code/table/sample addresses, a timing change
+cannot be attributed to removed arithmetic alone. For a narrow diagnostic,
+link both equivalent paths into one image and choose them with a foreground
+initialized scalar. Produce the second image by changing only that scalar's
+load-image bytes; verify the ELF symbol, section VMA/LMA, original value, image
+length and exact byte difference. Preserve both hashes and the patch script.
+The [prepared-envelope experiment](callback-performance-log.md#2026-09-28--handoff-focused-capture-and-controlled-prepared-dsp-trial)
+uses this method. Keep the selector experimental, never a product setting.
+
+Both variants must have the same records, storage placement and instrumentation.
+They therefore measure the selected operation **within the experimental
+layout**; they do not measure the cost of introducing that layout into production.
+After a promising result, remove diagnostic branching and compare the final
+implementation against current production separately. Record added memory,
+callback ownership and borrowed-view lifetime. Interleave/repeat detail-OFF
+controls and balance freshly booted versus unrebooted repeats; use detailed
+scopes only for attribution and retain all acceptance
+gates, including independent output continuity.
+
 ### Callback headroom gate
 
 This is a recurring hardware gate, not a Phase 5 cleanup exercise. Run it:
