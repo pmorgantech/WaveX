@@ -2865,6 +2865,15 @@ passes 1,001 tests and both complete short workloads, but outer peaks are 81.62%
 No longer qualification or matching output capture is claimed; recovery,
 accepted-placement testing, output/listening and full capacity remain open.
 
+**2026-09-29 accepted-placement deferred DSP — rejected:**
+The [accepted-placement pair](callback-performance-log.md#2026-09-29--deferred-dsp-on-accepted-placement-not-retained)
+passes both complete workloads but peaks at 83.06% / 99.66%, with mean about
+0.38% higher than the accepted reference. Eleven inner calls reach >=80%, three
+reach >=90%, none exceed budget; SD underruns/drops and missing windows remain
+zero. The candidate is not retained. Accepted source is restored and its three
+binaries reproduce prior reference hashes; final detailed attribution/device
+restoration are separate. Output/listening, recovery and full capacity stay open.
+
 **Output continuity during sporadic overruns — open (2026-09-28):**
 The [profiling guide](performance_monitoring.md#callback-overruns-versus-stream-starvation)
 distinguishes stream-ring starvation from output deadlines. Existing zero

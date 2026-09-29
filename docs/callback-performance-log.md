@@ -8375,3 +8375,39 @@ Profile SHA256: `435ea62f2b9fab241db645207ea0919dcda4c3f9e4dcfcaf9ac24c4fbb68414
 Normal/detail: `ee5c8febfd6805323dbe55539434243d671a2de7eccf2a57710f78e8f08a9703` /
 `3a14757203e1a6db26beeea1194dededfa8d597a130a4b53735f5522359f8b12`.
 Evidence: `logs/iterate-deferred-combination-*`, exact images/ELFs and dated captures.
+
+## 2026-09-29 — Deferred DSP on accepted placement (not retained)
+
+Remove the provisional D2 relocation and run the same owned pending-DSP change
+on accepted placement. All **999 tests** and normal/profile/detail builds pass.
+Static DTCM is 64,960 bytes; ITCM is 59,624 / 60,032 / 61,832 bytes. This is a
+whole-image comparison, not an address-controlled comparison with the earlier
+accepted reference. The matching eager/deferred scheduling control is recorded
+separately above.
+
+| UTC suffix | Mean cycles | Peak cycles | >=70 | >=80 | >=90 | >100 |
+|---|---:|---:|---:|---:|---:|---:|
+| 100953 | 280,803.18 | 398,668 | 829 | 5 | 0 | 0 |
+| 101236 | 280,974.73 | 478,368 | 842 | 6 | 3 | 0 |
+
+Peaks are **83.06% / 99.66%**. Pooled mean rises about **0.38%** against the
+fresh accepted-reference pair (279,837.31 cycles). This does not justify adding
+2,760 DTCM bytes of pending state. Do not retain the candidate or run longer
+capacity qualification after the repeated failure. Existing detailed-image
+attribution is a separate diagnostic to check how often setup can actually be
+skipped before any intervening audio slice.
+
+Both screens pass 135 bursts, one Pattern cycle, 960,000 recording frames,
+18 complete windows / 90,000 inner calls, zero missing windows and zero sampled
+SD underruns/drops. No matching SSL capture was made. Before these measurements,
+archive/remove the provisional D2 source and its placement guard/tests, rebuild
+the accepted source, and pass all 997 accepted-source tests. No build runs during
+the timed workload. Accepted normal/profile/detail binaries exactly reproduce
+the earlier reference hashes; device restoration follows the final diagnostic.
+
+Candidate profile SHA256: `70378abb31533ef417279843a2fd9bac64b9d1e469ff004a5940151de6b20221`.
+Normal/detail: `8bd6065e3cba81da998b9ab4bb7aa8a34b119d5c4f5474e62eda345b4f2c540c` /
+`1d60a4d3d86bed723dee9373656b98cc0a0d730975083dc11eed6aec5c2ddc08`.
+Evidence: `logs/iterate-deferred-no-d2-*`, exact candidate images/ELFs,
+`logs/iterate-final-provisional-d2.patch`, archived placement guard/tests,
+`logs/iterate-restored-*` and dated captures. The timing target remains open.

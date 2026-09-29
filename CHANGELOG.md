@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Recorded deferred DSP on accepted placement: peaks of 83.06% / 99.66% and
+  a higher mean reject the candidate. Archived provisional SRAM changes and
+  reproduced the accepted firmware binaries with all 997 tests passing.
+
 - Recorded the deferred-DSP/group/render/runtime combination: 1,001 tests pass,
   but peaks remain 81.62% / 80.93% and mean rises versus the prior combination.
   The candidate is not retained.

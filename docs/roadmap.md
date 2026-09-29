@@ -376,12 +376,11 @@ host tests or a short callback screen as the full Phase 2.5 gate.
      candidates that pass short sub-80% screens but fail longer or repeated load;
      retain its [matched control and failed qualification](callback-performance-log.md#2026-09-29--address-matched-next-layer-prefetch-target-failed).
      Keep complete threshold/missing-window counts and exact image identities.
-  2. Finish the accepted-placement pending-DSP trial. The
-     [address-matched isolated experiment](callback-performance-log.md#2026-09-29--deferred-voice-dsp-with-an-address-matched-eager-control)
-     and [combined trial](callback-performance-log.md#2026-09-29--deferred-dsp-combined-with-grouping-render-and-runtime-changes)
-     do not establish reliable headroom. Retain pending state only for a
-     measured gain that justifies its DTCM cost; preserve exact event ordering,
-     owned records, same-callback flushes and eager/deferred sample equivalence.
+  2. Check the existing detailed image's logical-start and DSP-initialization
+     counts before revisiting pending DSP. The
+     [accepted-placement trial](callback-performance-log.md#2026-09-29--deferred-dsp-on-accepted-placement-not-retained)
+     does not justify added state. Preserve event offsets and audio rendered
+     between replacements; no musical event may move to another callback.
   3. Resolve the original provisional SRAM/debugger fault before adoption.
      [Matched debugger controls](callback-performance-log.md#2026-09-29--debugger-sequence-control-and-sram-readback-repeat)
      do not reproduce it, but do not establish its cause. Preserve startup,
