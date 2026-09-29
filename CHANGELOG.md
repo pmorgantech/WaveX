@@ -13,6 +13,12 @@ versioning and release process.
 
 ### Added
 
+- Recording now publishes changed Tracks at the existing step boundary,
+  preserving gate release, target changes, motion locks and replacement behavior.
+  993 tests pass; paired screens reduce >=80% callback frequency about 96.7%.
+  A byte-controlled copy trial confirms local savings; rare overruns, combined
+  timing, output continuity and physical listening remain open.
+
 - Skip scheduler sorting when events are already strictly ordered, retaining
   original equal-key/unsorted behavior. Paired screens reduce >=80% callback
   frequency about 15.9%; isolated deadline breaches and output gates remain.

@@ -1986,6 +1986,22 @@ contrast, touch feel or rendering/audio behavior under load.
 
 ## HV-019 — Note-group allocation policy
 
+**2026-09-28 recording publication — still partial:** 993 tests and all three
+builds pass. Paired detail-OFF screens reduce >=80% calls from 1,430 to 47,
+confirmed against a fresh unchanged reference; peaks still exceed 100% and
+mean cost rises about 1.1%. A one-byte detail control independently reduces
+copy/commit cost ([identities and attribution](callback-performance-log.md#2026-09-28--recording-publishes-dirty-tracks)).
+Retain dirty-Track publication; combined-image timing is pending. No new SSL
+continuity/listening acceptance is claimed. Full capacity/soak remains open.
+
+- [ ] **019j — Recording publication listening:** with the retained normal
+  image, record and release notes while switching armed Tracks, record motion
+  locks concurrently, erase held pitches, then replace/load the Pattern.
+  **Pass:** post-step visibility and recorded gate durations remain correct;
+  untouched Tracks and replacement content are preserved, with no audible
+  discontinuity. Record image hashes, setup and evidence. Hands-on check deferred;
+  automated functional screens do not close this listening requirement.
+
 **2026-09-28 ordered-events follow-up — still partial:** the scheduler shortcut
 passes 990 tests and reduces >=80% callback frequency about 15.9% in paired
 short screens, but peaks remain 94.3% / 112.4%. Retain the bounded shortcut;

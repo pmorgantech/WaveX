@@ -793,3 +793,72 @@ TEST(SequencerTransportTest, LiveLockPublicationReachesPlaybackAndComposesWithOt
     EXPECT_EQ(events[0].note, 70);
     EXPECT_EQ(events[0].param_locks[0].value, 23456);
 }
+
+TEST(SequencerTransportTest, RecordedTrackPublishesAtBoundaryIncludingLaterGateRelease) {
+    auto t = MakeTransport();
+    t.ApplyTransport({SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, SEQ_INPUT_LIVE_RECORD, 1, 12000, 0});
+    RunTicks(t, 10);
+    t.RecordInput(0, 65, 1, 101, 1);
+    EXPECT_FALSE(t.PlaybackPattern().tracks[0].melodic);
+    EXPECT_EQ(t.PlaybackPattern().tracks[0].steps[0].notes[0].velocity, 0);
+    RunTicks(t, 114);
+    EXPECT_FALSE(t.PlaybackPattern().tracks[0].melodic);
+    RunTicks(t, 2);
+    EXPECT_TRUE(t.PlaybackPattern().tracks[0].melodic);
+    EXPECT_EQ(t.PlaybackPattern().tracks[0].steps[0].notes[0].note, 65);
+    EXPECT_EQ(t.PlaybackPattern().tracks[0].steps[0].notes[0].velocity, 101);
+    const auto initial_gate = t.PlaybackPattern().tracks[0].steps[0].notes[0].gate_ticks;
+    t.RecordInput(0, 65, 1, 0, 0);
+    const auto recorded_gate = t.pattern().tracks[0].steps[0].notes[0].gate_ticks;
+    ASSERT_NE(recorded_gate, initial_gate);
+    EXPECT_EQ(t.PlaybackPattern().tracks[0].steps[0].notes[0].gate_ticks, initial_gate);
+    RunTicks(t, 126);
+    EXPECT_EQ(t.PlaybackPattern().tracks[0].steps[0].notes[0].gate_ticks, recorded_gate);
+}
+
+TEST(SequencerTransportTest, RecordingTargetChangesComposeDirtyTracksAndMotionAtOneBoundary) {
+    auto t = MakeTransport();
+    t.pattern().tracks[15].enabled = false;
+    t.pattern().tracks[15].steps[63].note = 99;
+    t.ApplyTransport({SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, SEQ_INPUT_LIVE_RECORD, 1, 12000, 0});
+    RunTicks(t, 10);
+    for (uint8_t track: {1, 3}) {
+        t.ApplyPatternOp({SEQ_OP_RECORD_TARGET, track, 0, 0, 0, 0});
+        t.RecordInput(0, static_cast<uint8_t>(60 + track), track, 100, 1u << track);
+        ASSERT_TRUE(t.RecordControl({PARAM_PAN, track, uint16_t(10000 + track)}, t.PatternEpoch()));
+        EXPECT_FALSE(t.PlaybackPattern().tracks[track].melodic);
+    }
+    RunTicks(t, 116);
+    for (uint8_t track: {1, 3}) {
+        const auto& row = t.PlaybackPattern().tracks[track];
+        EXPECT_TRUE(row.melodic);
+        EXPECT_EQ(row.steps[0].notes[0].note, 60 + track);
+        EXPECT_EQ(row.steps[0].param_locks[0].value, 10000 + track);
+    }
+    EXPECT_FALSE(t.PlaybackPattern().tracks[15].enabled);
+    EXPECT_EQ(t.PlaybackPattern().tracks[15].steps[63].note, 99);
+}
+
+TEST(SequencerTransportTest, RecordedTracksComposeWithFullEditsAndReplacement) {
+    auto t = MakeTransport();
+    t.ApplyTransport({SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, SEQ_INPUT_LIVE_RECORD, 1, 12000, 0});
+    RunTicks(t, 10);
+    t.RecordInput(0, 65, 1, 100, 1);
+    t.ApplyPatternOp({SEQ_OP_PATTERN_LENGTH, 0, 0, 0, 8, 0});
+    RunTicks(t, 116);
+    EXPECT_EQ(t.PlaybackPattern().length, 8);
+    EXPECT_EQ(t.PlaybackPattern().tracks[0].steps[0].notes[0].note, 65);
+    t.RecordInput(0, 67, 2, 90, 1);
+    auto replacement = std::make_unique<WaveX::Sequencer::Pattern>();
+    replacement->length = 4;
+    replacement->tracks[0].steps[0].note = 77;
+    t.ReplacePattern(*replacement);
+    RunTicks(t, 1);
+    EXPECT_EQ(t.PlaybackPattern().length, 4);
+    EXPECT_FALSE(t.PlaybackPattern().tracks[0].melodic);
+    EXPECT_EQ(t.PlaybackPattern().tracks[0].steps[0].notes[0].velocity, 0);
+    EXPECT_EQ(t.PlaybackPattern().tracks[0].steps[0].note, 77);
+    t.RecordInput(0, 67, 2, 0, 0);
+    RunTicks(t, 1);
+    EXPECT_EQ(t.PlaybackPattern().tracks[0].steps[0].notes[0].velocity, 0);
+}

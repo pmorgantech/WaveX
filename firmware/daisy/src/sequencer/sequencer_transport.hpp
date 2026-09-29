@@ -54,6 +54,7 @@ class SequencerTransport {
     void Init(uint32_t sample_rate, uint16_t block_size) {
         recorder_.Target(0, 0);
         lock_dirty_ = false;
+        note_dirty_tracks_ = 0;
         for (auto& track: lock_dirty_steps_)
             for (auto& half: track)
                 half = 0;
@@ -437,7 +438,7 @@ class SequencerTransport {
                                               serial,
                                               velocity,
                                               tracks)) {
-            pending_pattern_dirty_ = true;
+            note_dirty_tracks_ |= static_cast<uint16_t>(1u << recorder_.Track());
             ++pattern_revision_;
         }
     }
@@ -574,7 +575,8 @@ class SequencerTransport {
     WAVEX_ITCM_CODE_NAMED("transport.Tick")
     size_t Tick(TriggerEvent* out_events, size_t max_events) {
         SyncRecorderEpoch();
-        if (!scheduler_.IsPlaying() && (pending_pattern_dirty_ || lock_dirty_)) {
+        if (!scheduler_.IsPlaying() &&
+            (pending_pattern_dirty_ || note_dirty_tracks_ || lock_dirty_)) {
             CommitPendingPattern(false);
         }
         clock_frame_ += block_size_;
@@ -598,7 +600,7 @@ class SequencerTransport {
             if (recorder_.Erase(*pending_pattern_, step)) {
                 active_pattern_.tracks[recorder_.Track()].steps[step] =
                     pending_pattern_->tracks[recorder_.Track()].steps[step];
-                pending_pattern_dirty_ = true;
+                note_dirty_tracks_ |= static_cast<uint16_t>(1u << recorder_.Track());
                 ++pattern_revision_;
             }
         }
@@ -627,7 +629,8 @@ class SequencerTransport {
                 launch_cancelled_ = true;
             }
         }
-        if ((pending_pattern_dirty_ || lock_dirty_) && scheduler_.ProcessedStepBoundary()) {
+        if ((pending_pattern_dirty_ || note_dirty_tracks_ || lock_dirty_) &&
+            scheduler_.ProcessedStepBoundary()) {
             CommitPendingPattern(false);
         }
         return count;
@@ -883,6 +886,7 @@ class SequencerTransport {
         ++pattern_revision_;
         AdvanceEpoch();
         pending_pattern_dirty_ = false;
+        note_dirty_tracks_ = 0;
         scheduler_.SetPattern(&song_project_->patterns[active_slot_].pattern);
     }
     void ArmSongBoundary() {
@@ -918,24 +922,34 @@ class SequencerTransport {
         if (force || pending_pattern_dirty_) {
             active_pattern_ = *pending_pattern_;
             scheduler_.SetPattern(&active_pattern_, !force);
-        } else if (lock_dirty_) {
-            // Motion changes at most four locks in each touched step. Publish
-            // those bounded records, not the entire 16x64 Pattern at every
-            // knob update. The scheduler is between step evaluations here.
-            for (uint8_t track = 0; track < kMaxTracks; ++track)
-                for (uint8_t half = 0; half < 2; ++half) {
-                    uint32_t mask = lock_dirty_steps_[track][half];
-                    while (mask) {
-                        const auto bit = static_cast<uint8_t>(__builtin_ctz(mask));
-                        const auto step = static_cast<uint8_t>(half * 32 + bit);
-                        for (uint8_t slot = 0; slot < kMaxParamLocks; ++slot)
-                            active_pattern_.tracks[track].steps[step].param_locks[slot] =
-                                pending_pattern_->tracks[track].steps[step].param_locks[slot];
-                        mask &= mask - 1;
+        } else {
+            // Note capture/erase only changes its armed Track. Preserve the
+            // same post-step commit and rescheduling boundary without copying
+            // the other fifteen rows. Target changes can leave several rows dirty.
+            if (note_dirty_tracks_) {
+                for (uint8_t track = 0; track < kMaxTracks; ++track)
+                    if (note_dirty_tracks_ & (1u << track))
+                        active_pattern_.tracks[track] = pending_pattern_->tracks[track];
+                scheduler_.SetPattern(&active_pattern_, true);
+            }
+            if (lock_dirty_) {
+                // Motion changes at most four locks in each touched step.
+                for (uint8_t track = 0; track < kMaxTracks; ++track)
+                    for (uint8_t half = 0; half < 2; ++half) {
+                        uint32_t mask = lock_dirty_steps_[track][half];
+                        while (mask) {
+                            const auto bit = static_cast<uint8_t>(__builtin_ctz(mask));
+                            const auto step = static_cast<uint8_t>(half * 32 + bit);
+                            for (uint8_t slot = 0; slot < kMaxParamLocks; ++slot)
+                                active_pattern_.tracks[track].steps[step].param_locks[slot] =
+                                    pending_pattern_->tracks[track].steps[step].param_locks[slot];
+                            mask &= mask - 1;
+                        }
                     }
-                }
+            }
         }
         pending_pattern_dirty_ = lock_dirty_ = false;
+        note_dirty_tracks_ = 0;
         for (auto& track: lock_dirty_steps_)
             for (auto& half: track)
                 half = 0;
@@ -959,6 +973,7 @@ class SequencerTransport {
     bool launch_cancelled_ = false;
     Pattern active_pattern_;
     bool pending_pattern_dirty_ = false;
+    uint16_t note_dirty_tracks_ = 0;
     bool lock_dirty_ = false;
     uint32_t lock_dirty_steps_[kMaxTracks][2]{};
     uint32_t pattern_revision_ = 0, active_epoch_ = 1;

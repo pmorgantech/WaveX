@@ -6807,3 +6807,95 @@ changes; do not infer that independent improvements add. No new SSL output or
 listening check was performed. Full HV-019 capacity/soak and output gates remain
 open. Evidence: `logs/iterate-ordered-events-*`, `iterate-ordered-current-*`,
 `stereo-0-ladder-20260929-{023559,023842}.{log,json}`.
+
+## 2026-09-28 — Recording publishes dirty Tracks
+
+**Retain the bounded publication change; the 80% goal is not met.** Note capture,
+note-off gate capture and live erase previously marked the entire pending Pattern
+dirty. `SequencerTransport` now owns a 16-bit dirty-Track mask, accumulating target
+changes until the same stopped/post-step commit boundary. It copies each changed
+2,562-byte Track instead of the 40,996-byte Pattern, then performs the original
+scheduler refresh. Motion-lock patches compose with it. Global edits/forced
+replacement still copy the whole Pattern and clear all dirty state. Song entry
+also clears the mask. No ownership, file/wire format, RNG or event-offset change
+is introduced. Native transport storage grows eight bytes due to alignment.
+
+**993 host tests pass**, including new boundary/gate-release, multiple recording
+targets plus motion locks, and full-edit/Pattern-replacement regressions. The
+isolated candidate and the combination with the retained ordered-event shortcut
+build in normal/profile/detail configurations. The three combined builds and
+993 tests are verified; combined hardware timing is queued separately and is
+not inferred by adding the independent gains.
+
+### Detail-OFF production-path screens
+
+Same established combined workload and frontend as the preceding experiments.
+Isolated recording candidate hashes: normal
+`c67625a6c5cc3d124871b0e247c1c4928f74903f3cd5caee23ac9652ca64fd27`,
+profile `2debb9bba0425ace77375b97ee226f72c59f12e71112882d898a99362ee87760`.
+The recording pair is reflash/repeat; the unchanged original reference is then
+reflashed to check drift. Reference hash remains `01d0e299...` from the placement
+section above.
+
+| UTC suffix | Variant | Seconds | Outer calls | Mean | Peak | >=70 | >=80 | >=90 | >100 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 024800 | dirty Tracks | 90.476 | 90,020 | 281,882.64 | 500,691 | 881 | 27 | 2 | 2 |
+| 025043 | dirty Tracks | 90.311 | 90,021 | 281,865.05 | 497,017 | 893 | 20 | 2 | 1 |
+| 025401 | original reference | 90.097 | 90,025 | 278,817.96 | 544,316 | 804 | 720 | 9 | 3 |
+
+Each passes workload assertions with 18 inner windows / 90,000 calls, no missing
+windows, 135 bursts, one Pattern file cycle and 960,000 internal capture frames.
+Sampled SD underruns and console drops are zero; overruns are isolated. Against
+the initial reference pair's 1,430 >=80% calls, the candidate has **47**, a
+**96.7% reduction** across equal 180,000-call observations. The interleaved
+reference's 720 confirms the original frequency persists. Candidate mean is
+**281,873.85**, about **1.10% higher** than the initial reference; peaks remain
+**104.3106% / 103.5452%**. Code/data layout changes confound attributing that
+mean regression to the smaller copy itself.
+
+### One-byte control: copy size with identical placement
+
+A local diagnostic image contains both copy paths behind an initialized,
+volatile selector that is never changed at runtime. Only one `.data` byte is
+patched before flashing; all instruction/data addresses and bytes otherwise
+match. Both paths use identical dirty-mask bookkeeping and scheduler refresh.
+The control copies the whole Pattern on a recording commit; the candidate
+copies only marked Tracks. This isolates copy-path selection from the preceding
+production implementation's code/layout changes. It is not retained in source.
+
+Detail hashes: full copy
+`cf59e88bfa904bc7ff779799a902dd75a4cff01e87286414730d13014325f33c`,
+Track copy `3d9fc80724ae986b48ced23a6e2be00efd88e4b092035422f417906e9780e807`.
+All three byte-control builds/offsets/hashes are in
+`logs/iterate-record-switch-byte-controls.json`. Both detail screens follow
+reflash and use the same workload; instrumentation makes their absolute timing
+incomparable with detail-OFF capacity results.
+
+| UTC suffix | Copy | Seconds | Mean | Peak | >=70 | >=80 | >=90 | >100 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| 025718 | whole Pattern | 90.394 | 288,125.67 | 568,758 | 1,266 | 717 | 35 | 2 |
+| 030037 | dirty Tracks | 90.344 | 287,729.89 | 455,876 | 1,262 | 183 | 1 | 0 |
+
+Both have 18 complete windows, 90,000 inner calls, 135 bursts, one file cycle,
+960,000 capture frames and passing assertions. Original control outer calls
+90,019; candidate 90,020. Mean falls about **0.137%** with identical placement.
+Across selected peak callbacks, `seq_commit` median falls from **45,799** to
+**12,171** cycles; 18 control peaks execute it versus 16 candidate peaks. These
+are separately selected callbacks, not matched executions of identical events.
+The control's largest inner peak, 568,453, has no recorded IRQ overlap and
+35 admission calls (82,928 cycles), 16 starts and 44,599 commit cycles. The
+candidate's largest, 455,568, includes seven USB FS interrupts / 53,782 cycles.
+IRQ overlap is already included in elapsed stage timing and cannot be added.
+This supports a copy-cost reduction while demonstrating both burst and
+preemption causes remain relevant.
+
+Combined ordered-event/recording hashes: normal
+`e909731e48a8067ddce93be8dadabb045fa90378e9157c571553ebdc5b8fe3d8`,
+profile `7452979e6d5840b7bd9b82e61747dc95efede2e392103434ffbd63a77d7586ae`,
+detail `df01c35d12d5924e133e6c020c0f5856ad713ead7738e4fb7c2e8fd9ea939cc2`.
+Continue with combined timing, Track-only scheduler refresh, commit placement
+and USB priority controls. Full HV-019 soak, independent SSL output continuity,
+normal listening and physical recording acceptance remain open. Evidence:
+`logs/iterate-record-{tracks,ordered,switch,switch-on}-*`, corresponding
+`stereo-0-ladder-20260929-*.{log,json}` captures above, and both switch attribution
+summaries. The diagnostic selectors and alternative placements remain local.

@@ -22,6 +22,13 @@ the existing step boundary. Song playback borrows a frozen Project and rejects
 recording and edits. Scoped editor commands carry Pattern slot and epoch;
 replacing a Pattern invalidates an outgoing editor's commands.
 
+Capture and erase publish only the changed Tracks through a callback-owned
+16-bit dirty mask. Changing the recording target before a boundary accumulates
+both rows; note-off gate updates use the same boundary. Motion-lock patches
+compose with these rows. Global edits and Pattern replacement retain a full
+copy and clear pending row state. The scheduler refresh and post-step visibility
+boundary remain unchanged.
+
 Pattern WXCF schema 1.1 uses 36-byte step records and a row melodic flag.
 Schema 1.0 still loads as drum rows with empty lanes, including into reused
 scratch storage. Project schema 1.3 embeds the same lanes; earlier Project
