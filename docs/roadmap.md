@@ -402,7 +402,10 @@ host tests or a short callback screen as the full Phase 2.5 gate.
      are restored. The integrated runtime-helper trial reduces mean about
      0.61% but reaches 85.68% on repeat. Preserve its startup/shared-object and
      unwind constraints; evaluate combinations only after independent timing.
-     Test specialized Mono/stereo rendering and longer focused attribution. The
+     Specialized Mono/stereo rendering lowers short-run mean about 0.73% but
+     reaches 86.37% over ten minutes (seven >=80% callbacks / 600,000).
+     Use longer focused attribution before spending its additional 4.2 KiB
+     of ITCM or combining it with runtime-helper placement. The
      matched two-body ITCM relocation still reaches 94.18% with only a 0.03%
      mean change; require new evidence before spending that ITCM budget. Starting the
      render loop at its active offset regresses mean about 5%; retain the

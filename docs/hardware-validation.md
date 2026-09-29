@@ -2784,6 +2784,15 @@ the earlier D2 pair. This does not qualify the 80% target. No SSL acquisition
 was made; the debugger fault, independent output, longer/full load and human
 listening remain open. Placement is still provisional.
 
+**2026-09-29 specialized render loops — longer qualification fails target:**
+The [Mono/stereo specialization](callback-performance-log.md#2026-09-29--specialized-monostereo-sample-loops)
+passes 998 Daisy tests and two short screens at 74.66% / 74.75%, but a fresh
+600-second run reaches 86.37%. Seven of 600,000 inner callbacks are >=80%,
+none overruns; all 120 windows are present and workload assertions pass.
+The additional 4.2 KiB of ITCM is not adopted on this evidence. No independent
+output capture was made; the debugger fault, output, full capacity and human
+listening gates remain open. Continue with longer burst attribution.
+
 **Output continuity during sporadic overruns — open (2026-09-28):**
 The [profiling guide](performance_monitoring.md#callback-overruns-versus-stream-starvation)
 distinguishes stream-ring starvation from output deadlines. Existing zero

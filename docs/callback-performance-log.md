@@ -7935,3 +7935,41 @@ Profile SHA256:
 Normal/detail:
 `0b8346711cf37fb0970cd63261345650b2b593d4c0fbc73e0d043c88020781ee` /
 `7bc08a6942c479865a65d1d07739db526b333df118036a2427a080f8da3834ba`.
+
+## 2026-09-29 — Specialized Mono/stereo sample loops
+
+Select the mono or stereo sample loop once per voice/slice using two always-inline
+instantiations. Source stepping, filters, envelopes, accumulation and the original
+start-offset loop remain unchanged. A frozen host reference compares output and
+meters byte-for-byte across both filter topologies, four channel reservations,
+single/dual sources, loops, fades, delayed starts and scheduled releases.
+All 998 Daisy tests and normal/profile/detail builds pass. The device contains
+no reference implementation. Profile ITCM grows from 59,800 to 63,952 bytes;
+normal/detail use 63,552 / 64,128 bytes. DTCM remains 62,200 bytes.
+
+| UTC suffix | Duration | Mean cycles | Peak cycles | >=70 | >=80 | >=90 | >100 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 080626 | 90 s | 274,667.23 | 358,357 | 345 | 0 | 0 | 0 |
+| 080909 | 90 s | 274,645.33 | 358,820 | 351 | 0 | 0 | 0 |
+| 081503 | 600 s | 272,785.13 | 414,599 | 2,330 | 7 | 0 | 0 |
+
+Both short screens pass 135 bursts, one Pattern cycle, 960,000 recording frames,
+eighteen complete windows / 90,000 inner calls, no missing windows and zero
+sampled SD underruns/drops. Peaks are **74.66% / 74.75%**; pooled mean is about
+**0.73%** below the earlier production D2 pair. Code layout is not held fixed.
+The fresh ten-minute qualification reaches **86.37%**: seven of 600,000 inner
+callbacks exceed the target, with no deadline overruns. It completes 897 bursts,
+nine Pattern cycles, 960,000 recording frames and 120 complete windows, with no
+missing windows or sampled SD underruns/drops. The longer mean is not directly
+comparable with the short pair because recording occupies a smaller share of
+the run. This remains a partial improvement, not target qualification or
+production adoption. A longer focused burst capture follows. The provisional
+D2 debugger fault, independent output and full-load/listening gates stay open.
+
+Source is archived and restored to the provisional D2 base. Evidence:
+`logs/iterate-mono-render-*`, `logs/iterate-production-mono-render-*` and dated
+captures. Profile SHA256:
+`71345f0d79fd417f16f95583ec5ed591eac23da20c0ed420805ad6f54ae7df46`.
+Normal/detail:
+`484bc5ae667b374c24a229c5f3648aeb47ac0e007e1212d8996594592d9a1949` /
+`cbbd3ab3a803002431b78cfd0fb040d719fe38d722522fc61ed133de49145f93`.

@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Recorded specialized Mono/stereo rendering: short-run mean falls about
+  0.73%, but ten-minute qualification reaches 86.37% with seven >=80% callbacks.
+  The 4.2 KiB ITCM expansion remains experimental; longer attribution follows.
+
 - Recorded the unpadded runtime-helper retest: about 0.61% lower mean than
   the earlier D2 candidate, but peaks are 74.96% / 85.68%. The target, output
   checks and debugger-fault investigation remain open; placement is provisional.
