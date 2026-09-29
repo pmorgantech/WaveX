@@ -369,40 +369,24 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   Rejected enqueue attempts are not automatically lost musical events.
   Narrow intermittent USB debug-console input drops while a command line is
   held; preserve borrowed argument lifetime when changing reader release timing.
-- **Callback preparation experiments (after concrete placement):**
-  1. Extend output validation to the retained candidate and normal musical mix;
-     preserve the [clean diagnostic acquisition's sensitivity limits](callback-performance-log.md#2026-09-29--independent-ssl-output-check-after-prefetch-trial)
-     and investigate earlier partial-block findings. Prefetch joins the render/runtime
-     candidates that pass short sub-80% screens but fail longer or repeated load;
-     retain its [matched control and failed qualification](callback-performance-log.md#2026-09-29--address-matched-next-layer-prefetch-target-failed).
-     Keep complete threshold/missing-window counts and exact image identities.
-  2. Check the existing detailed image's logical-start and DSP-initialization
-     counts before revisiting pending DSP. The
-     [accepted-placement trial](callback-performance-log.md#2026-09-29--deferred-dsp-on-accepted-placement-not-retained)
-     does not justify added state. Preserve event offsets and audio rendered
-     between replacements; no musical event may move to another callback.
-  3. Resolve the original provisional SRAM/debugger fault before adoption.
-     [Matched debugger controls](callback-performance-log.md#2026-09-29--debugger-sequence-control-and-sram-readback-repeat)
-     do not reproduce it, but do not establish its cause. Preserve startup,
-     shared-library-object, unwind, cache and normal/profile/detail placement
-     checks. Qualify integrated images; address-controlled diagnostic layouts
-     alone do not establish a production gain.
-  4. Require a new measured hypothesis before revisiting rejected planner masks,
-     group/validation/held-key caches, record/view layouts, render-loop forms,
-     source resets or exponent memoization. The
-     [performance log](callback-performance-log.md) retains the experiments,
-     controls and failures. Bound prepared-envelope/LFO/filter savings from
-     observed burst scopes before widening records or adding borrowed views.
-     No borrowed prepared-map pointer may survive in Voice state.
-  5. Revisit custom exponential/sine mappings only with a new candidate justified
-     against recorded polynomial trials and interpolation-table preflights.
-     Preserve numerical/range/exact-unity bounds and require pitch/response,
-     stability, listening and DWT comparisons. Keep per-slice source advancement
-     and destination evaluation, sample-rate/tempo changes and live/lock ownership.
-  Finish full mixed-channel capacity/soak, output continuity and physical
-  listening in [HV-019](hardware-validation.md#hv-019--note-group-allocation-policy)
-  after a candidate establishes repeatable headroom. Preserve post-step handoff,
-  admission/stealing/choke order, rejection invariants and note identities.
+- **Callback headroom follow-up:**
+  - Establish repeated <80% peaks on the unchanged combined workload before
+    the complete mixed-channel capacity/soak gate. Require a new measured
+    hypothesis or an explicit architecture/DSP tradeoff before more cache,
+    prepared-record, math-mapping or render-loop work; the
+    [experiment decision and controls](callback-performance-log.md#2026-09-29--final-deferred-dsp-attribution-and-iteration-decision)
+    bound the current choices. Preserve admission/stealing/choke order, note
+    identity, event offsets and audio rendered between replacements. No borrowed
+    prepared-map pointer may survive in Voice state.
+  - Resolve the original provisional SRAM/debugger fault before revisiting
+    adoption. Matched controls did not reproduce or explain it. Preserve startup,
+    shared-library-object, unwind, cache and normal/profile/detail placement
+    checks, memory caps and integrated-image qualification.
+  - Extend independent output checks to any retained candidate and the normal
+    musical mix. Preserve the clean diagnostic capture's sensitivity limits and
+    investigate earlier partial-block findings with synchronized SAI/IRQ evidence.
+  - Complete capacity/soak, output continuity and physical listening in
+    [HV-019](hardware-validation.md#hv-019--note-group-allocation-policy).
 - **Bank storage latency:** isolate the 5.107388 s Bank New foreground step
   recorded in [HV-016](hardware-validation.md#hv-016--bank-sd-transactions).
   The HIL timeout/cleanup interaction explains the ensuing 41 dropped console

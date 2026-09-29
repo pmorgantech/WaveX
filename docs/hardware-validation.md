@@ -2874,6 +2874,19 @@ zero. The candidate is not retained. Accepted source is restored and its three
 binaries reproduce prior reference hashes; final detailed attribution/device
 restoration are separate. Output/listening, recovery and full capacity stay open.
 
+**2026-09-29 final attribution and accepted-image restoration:**
+The [final diagnostic and iteration decision](callback-performance-log.md#2026-09-29--final-deferred-dsp-attribution-and-iteration-decision)
+confirm eight skipped DSP setups in the worst selected callback, with admission,
+queue and rendering costs still dominant. The detailed image reaches 102.76%
+and one over-budget callback; no independent output capture was made on it.
+The concrete experiment round is exhausted without repeated <80% acceptance.
+All 997 accepted-source tests and three builds pass; restore normal image
+`0750670d5d0a2110b560fdb43962bae2573ec5a604595ec5e4522ab1f953d33d`.
+Both boards pass readiness and task loggers stop afterward. This restoration is
+not a new capacity run. The accepted reference's recorded peaks remain 98.68%
+/ 98.76%. Keep full capacity/soak, earlier partial-block attribution, listening
+and the original SRAM/debugger fault open; do not adopt archived experiments.
+
 **Output continuity during sporadic overruns — open (2026-09-28):**
 The [profiling guide](performance_monitoring.md#callback-overruns-versus-stream-starvation)
 distinguishes stream-ring starvation from output deadlines. Existing zero

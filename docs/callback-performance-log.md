@@ -8411,3 +8411,88 @@ Normal/detail: `8bd6065e3cba81da998b9ab4bb7aa8a34b119d5c4f5474e62eda345b4f2c540c
 Evidence: `logs/iterate-deferred-no-d2-*`, exact candidate images/ELFs,
 `logs/iterate-final-provisional-d2.patch`, archived placement guard/tests,
 `logs/iterate-restored-*` and dated captures. The timing target remains open.
+
+## 2026-09-29 — Final deferred-DSP attribution and iteration decision
+
+Use the existing accepted-placement detailed image to check whether deferral's
+skip path is actually exercised. This is diagnostic instrumentation, not the
+capacity image: source SHA256
+`1d60a4d3d86bed723dee9373656b98cc0a0d730975083dc11eed6aec5c2ddc08`,
+48 frames / 48 kHz / 480 MHz / QSPI `-O2`, hot-path logging disabled.
+The 90.602-second complete workload passes 135 bursts, one Pattern cycle and
+960,000 recording frames, with zero sampled SD underruns/drops and no missing
+windows. Eighteen windows cover 90,000 inner callbacks; >=70 / >=80 / >=90 /
+>100% counts are 1,158 / 7 / 1 / 1, longest over-budget run one. Outer mean is
+284,358.33 cycles and peak **493,227 (102.76%)**. No independent output acquisition
+was made on this detailed image; zero stream underruns do not qualify output.
+
+Across the **18 selected peak callbacks**, 124 logical voice starts require 108
+source/filter/LFO initializations. Three selected callbacks skip 16 setups in
+total. This selected-peak sample is not the population's average skip rate.
+The worst selected callback (window 18, block 89,268, 492,912 inner cycles) has
+**35 admissions, 16 voice starts, eight DSP initializations and one render slice**.
+Thus the intended optimization does run and skips half the DSP setup in that
+callback. Other expensive callbacks have 12 starts, 12 initializations and two
+render slices: rendering between replacements preserves necessary setup.
+
+| Worst selected callback scope | Exclusive cycles | Calls |
+|---|---:|---:|
+| Render samples | 146,147 | 8 |
+| Note admission | 79,800 | 35 |
+| Remaining live queue work | 47,867 | 1 |
+| Batch bookkeeping | 22,589 | 51 |
+| Trigger materialization | 20,531 | 16 |
+| Sequence resolution | 17,235 | 28 |
+| Sequence sort | 14,994 | 1 |
+| Scheduler | 13,351 | 1 |
+| Source initialization | 8,604 | 8 |
+| LFO initialization | 6,160 | 8 |
+| Envelope initialization | 6,128 | 16 |
+| Filter initialization | 2,584 | 8 |
+
+Dynamic exclusive scopes account for nesting after the initialization moves.
+These instrumented costs do not reconstruct a detail-OFF peak or isolate a
+cache-stall mechanism. They do show that successful DSP skipping leaves much
+larger admission, queue and rendering work. The address-matched experiment's
+unchanged mean, failed repeated peaks and DTCM cost remain the adoption evidence.
+Do not merge event boundaries or omit intermediate audio to make the trial win.
+Evidence: `logs/stereo-0-ladder-20260929-101621*`,
+`logs/iterate-deferred-final-attribution.json` and
+`logs/iterate-deferred-starts-versus-dsp.json`.
+
+### Iteration decision and restored state
+
+The current concrete, behavior-preserving roadmap experiments and follow-up
+combinations are exhausted. **Repeated peaks below 80% were not achieved.**
+Several short screens below 80% failed on repetition or longer qualification;
+mean savings from the late placement/render/runtime trials were small, and
+extra caches/records frequently erased them. The byte-controlled prefetch and
+address-matched pending-DSP controls prevent attributing layout changes to an
+algorithm. No further speculative cache, table or state is retained without a
+new measured hypothesis. This is not a claim that all future architecture or
+DSP designs are exhausted.
+
+Restore and flash the accepted normal image after the diagnostic. All **997
+accepted-source tests** pass, all three builds pass, and the binaries exactly
+match the earlier fresh reference:
+
+- Normal (flashed): `0750670d5d0a2110b560fdb43962bae2573ec5a604595ec5e4522ab1f953d33d`.
+- Profile: `bdac504d6021523734e85ff45f19e6d9d102ed8c01d74b7e51f17e06360c1c9c`.
+- Detail: `9a0f573fad6b1e131031997933bedf57107fe193c6f84b43430afdea9d906716`.
+
+The accepted reference's last matched peaks remain **98.68% / 98.76%**; restoration
+is a hash/readiness check, not a new loaded capacity screen. Daisy reaches 1,119
+callbacks with zero voices/streaming/underruns/drops, zero USB-console drops and
+zero ISR log attempts. ESP32 returns to Main Menu with zero reply drops; its
+reported image remains 0.5.0 / Sep 22 2026 23:07:33 / ELF prefix `64237e057`.
+Preserve both user-owned untracked datasheet images. Stop the task-owned serial
+loggers after readiness, releasing the ports. Evidence is in
+`logs/iterate-restored-*`; rejected D2 and DSP source/guard/test patches remain
+archived under `logs/`, while the tracked source is restored.
+
+Capacity/soak, the original provisional-SRAM debugger fault, synchronized output
+attribution, earlier partial-block findings and normal-mix listening stay open
+in HV-019. The clean 330-second SSL probe is useful bounded evidence, and does
+not close those gates. Future callback work needs new evidence or an explicit
+architecture/DSP tradeoff; it must preserve the fixed workload and musical
+semantics unless that tradeoff is deliberately approved.

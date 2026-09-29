@@ -13,6 +13,11 @@ versioning and release process.
 
 ### Added
 
+- Closed the current callback experiment round with measured rejection evidence:
+  deferred DSP skips eight of sixteen setups in the worst diagnostic callback,
+  but admission/queue/render costs still dominate. The 80% target remains open;
+  restored the exact accepted normal firmware and preserved all hardware gates.
+
 - Recorded deferred DSP on accepted placement: peaks of 83.06% / 99.66% and
   a higher mean reject the candidate. Archived provisional SRAM changes and
   reproduced the accepted firmware binaries with all 997 tests passing.
