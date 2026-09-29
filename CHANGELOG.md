@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Recorded matched two-body live-batch ITCM placement: mean changes only
+  about -0.03% and peaks remain 82.81% / 94.18%. The diagnostic layout is not
+  retained; integrated SRAM-helper qualification remains the next timing step.
+
 - Recorded address-controlled runtime-helper SRAM placement: about 0.33%
   lower mean and 75.30% / 75.66% short peaks. Startup-used shared code stays
   in QSPI; integrated, longer-load and output qualification remain pending.

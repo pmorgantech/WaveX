@@ -2770,6 +2770,13 @@ output, the provisional SRAM fault and full capacity/listening gates remain
 open. The initially unsafe shared constructor dependency was excluded before
 any flash; retain the startup and narrow unwind-descriptor constraints.
 
+**2026-09-29 two-body ITCM trial — not retained, gate partial:**
+The [matched live-batch placement](callback-performance-log.md#2026-09-29--matched-two-body-live-batch-itcm-placement-not-retained)
+passes four workload screens and all build/address checks. Mean changes only
+about -0.03%, and candidate peaks remain 82.81% / 94.18%. The layout is not
+retained. Independent output, longer/full load, listening and full HV-019
+acceptance remain open.
+
 **Output continuity during sporadic overruns — open (2026-09-28):**
 The [profiling guide](performance_monitoring.md#callback-overruns-versus-stream-starvation)
 distinguishes stream-ring starvation from output deadlines. Existing zero

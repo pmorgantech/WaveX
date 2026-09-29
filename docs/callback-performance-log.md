@@ -7862,3 +7862,41 @@ build/startup audit is not yet a measured result.
 | Profile | `a59da224253b233f7dc0169e485a90f19185a1b47442897467feca54198deb46` | `d93ad7f80ae5f49a1e50fff0fcf1feca4f27d258d7827d4cd720a7fc9a3f4c98` |
 | Normal | `555b989ce23ee1edab985650e1064213ead67288e22c00d0bf0f543bae02c0f2` | `04c81ff11b330e0056c83dcdfcaf9e580f604ad5fb8114953a14fb268f53d75a` |
 | Detail | `9fda0c5a3a1e8a0983e40de06cb46c7daffe558e6ed3a9a6976975672c2d738b` | `374d97e12c587729c67b6d97c7f271bd5899cdc1d70cd6be4b2486e26d67bbd2` |
+
+
+## 2026-09-29 — Matched two-body live-batch ITCM placement (not retained)
+
+This isolated-tree diagnostic holds all unrelated named code/data addresses
+and sizes fixed in normal/profile/detail images. Both images move cold
+TriggerGroup and ApplyTransport bodies into the same reserved QSPI span.
+The two live TriggerBatch bodies occupy either a fixed QSPI span or the final
+8 KiB of ITCM; both images reserve the same spans, including a full 64 KiB ITCM
+allocation. No admission, DSP or data-ownership behavior changes. All three
+builds and address audits pass. This pair has its own control and must not be
+compared directly with the integrated D2/runtime images.
+
+| UTC suffix | Live batches | Mean cycles | Peak cycles | >=70 | >=80 | >=90 | >100 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 074706 | QSPI | 279,032.89 | 477,180 | 771 | 6 | 2 | 0 |
+| 074949 | QSPI | 278,968.40 | 471,342 | 764 | 5 | 1 | 0 |
+| 075312 | ITCM | 278,918.82 | 397,494 | 746 | 1 | 0 | 0 |
+| 075555 | ITCM | 278,902.56 | 452,053 | 756 | 3 | 2 | 0 |
+
+Pooled mean improves only about **0.03%**. ITCM peaks are **82.81% / 94.18%**
+versus **99.41% / 98.20%** for QSPI; >=80% counts fall from eleven to four,
+but the large tail remains and this pair does not reach the target. The layout
+is **not retained**. Any revisit must justify the scarce ITCM budget against
+the already tested D2 alternatives, rather than treating one lower maximum
+as reliable capacity margin.
+
+Each screen passes 135 bursts, one Pattern cycle, 960,000 capture frames,
+eighteen complete windows / 90,000 inner calls, zero missing windows and zero
+sampled SD underruns/drops. No independent output acquisition was made. Source
+is restored. Evidence: `logs/iterate-live-*`, matched address audit, exact
+images/ELFs and dated captures; the source sidecars identify the isolated base.
+
+| Image | QSPI SHA256 | ITCM SHA256 |
+|---|---|---|
+| Profile | `983656c96ecd9dcfa5bc0be151f13e47db47fefdaf4d6fe06a31745a806f5f9d` | `bcda83b13d045a17907467ec3bb006f9813192b94b5255aa90b57ffe1c7a42ae` |
+| Normal | `8a8b5cb2225b871492214520cf4de1877af49f12beac5ccd04083a3cd7778412` | `bf5b87836dcf674433252389a0366de72af4ddf7322f33dc060098ea1e8a23df` |
+| Detail | `e2e49d78c8409027ea38798bb72a1247e64b79576fd2bc8a6a4ee73814c204c5` | `56b323314094b03b5a25780257f395067ca46b38a529d864366ea74ac386f3d3` |
