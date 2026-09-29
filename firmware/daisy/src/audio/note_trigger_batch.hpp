@@ -1,6 +1,7 @@
 #pragma once
 
 #include "audio/note_group_admission.hpp"
+#include "profiling/callback_detail.hpp"
 
 namespace WaveX::AudioEngine {
 
@@ -35,6 +36,7 @@ class NoteTriggerBatch {
                                                          uint32_t binding,
                                                          uint64_t id,
                                                          uint16_t request) {
+        CALLBACK_DETAIL_SCOPE(NoteAdmit);
         if (!id || request == kExisting || !note.count || note.count > slots.size())
             return {};
         uint8_t channels = 0;

@@ -41,6 +41,7 @@ class LiveNoteRuntime {
         // Skip only while the caller retains the same immutable acquired map.
         // Refresh on first use, publication, reset or a change to/from nullptr.
         if (refresh_map) {
+            CALLBACK_DETAIL_SCOPE(MapRefresh);
             uint16_t mono = 0;
             if (map)
                 for (uint8_t t = 0; t < kNumTracks; ++t)

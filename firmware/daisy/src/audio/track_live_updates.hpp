@@ -29,6 +29,7 @@ class TrackLiveUpdates {
     void ApplyTo(VoiceManager& voices) {
         for (auto& mailbox: mailboxes_) {
             if (mailbox.AcquireLatest()) {
+                CALLBACK_DETAIL_SCOPE(LiveApply);
                 // This slot remains consumer-owned until this mailbox's next
                 // acquisition. Apply copies values and retains no references.
                 voices.ApplyLiveParams(mailbox.ConsumerValue());

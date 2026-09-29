@@ -238,6 +238,16 @@ may be summed. Total minus that sum contains unmarked work and instrumentation.
 Older `seq_trigger` reports did not provide exclusive time and overlapped the
 live-note queue; do not treat those stages as disjoint.
 
+`note_admit` nests inside `batch_trigger` and measures the bounded planner plus
+slot retirement/assignment, one call per attempted note. `materialize` measures
+the surviving layer's prepared-record copy and source pairing in both live and
+sequencer paths; it nests inside `seq_resolve` for sequencer notes. `map_refresh`
+covers arp synchronization and the Mono-mask scan (two calls on an acquired-map
+refresh). `live_apply` counts only acquired Track snapshots actually applied to
+voices, beneath `controls`; an idle mailbox scan has no `live_apply` call. These
+scopes compile out with detail OFF. Zero handoff calls in the winning callback
+do not imply there were no handoffs elsewhere in that window.
+
 The `sequencer` parent surrounds command handling, transport/arp scheduling,
 admission and chronological rendering. Its exclusive time identifies work
 between those child scopes. `render_samples` measures each active voice's

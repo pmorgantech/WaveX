@@ -13,6 +13,11 @@ versioning and release process.
 
 ### Added
 
+- Detail-only callback scopes distinguish note admission, prepared-layer
+  materialization, map refresh and acquired live-parameter application.
+  Matched burst diagnostics identify repeated admission/scheduling ahead of
+  envelope setup; normal and detail-OFF firmware remain byte-identical.
+
 - Recorded matched parameter-lock experiments: rejected compact position
   snapshots after a 0.194% mean regression; retained only an empty-list fast
   return with neutral whole-callback timing. Added repeated/order-independent,

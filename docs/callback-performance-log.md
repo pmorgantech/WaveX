@@ -6268,3 +6268,84 @@ control/candidate state and flash logs, and `lock-empty-final-state.json`.
 The remaining experiment priority is to isolate dominant burst and handoff
 costs, using address/byte-matched controls where practical, before another
 prepared-layout or copy-removal proposal.
+
+## 2026-09-28 — Burst admission and handoff attribution
+
+Base `001a826`. Add detail-only scopes for `note_admit`, `materialize`,
+`map_refresh` and `live_apply`; their nesting and call meanings are documented
+in [performance monitoring](performance_monitoring.md). No audio algorithm,
+record layout, allocation policy or foreground ownership changes. Normal and
+detail-OFF images are byte-identical to the accepted base, including all
+symbols/placement; no performance improvement is claimed for instrumentation.
+All **990 Daisy tests** and normal/profile/detail builds pass.
+
+| Image | SHA256 |
+|---|---|
+| Normal, unchanged | `6d03b1cf8cd77f609e610f83fcbf839b057fe6d259a156db32792a54d0b5e312` |
+| Detail OFF, unchanged | `01d0e299c07939dada41eff3ee1ac148e0071d2f6661d251d31a5c5798521e26` |
+| Previous detail ON | `2113cc866dc987ba37c44f581383cc24fa94bb0a63ac62c94a82f43cd4982dac` |
+| Expanded detail ON | `1402142f3075a7beebe43904c712cfbd34537e1dd6c89b095774bd67fd1e0085` |
+
+Expanded detail uses 59,976 bytes ITCM, 62,200 static DTCM, 520,520 AXI and
+397,504 QSPI load bytes. Frontend remains
+`23b209e5bb09183379a3be9414e18b5ea20edff38f5e830f831cf059806fed29`.
+The fixed workload is eight Mono voices, 16 burst Tracks/four layers, ladder,
+20 ms crossfade/512-frame loops, MIDI expression/bursts/held keys, extended
+modulation with LFO pitch follow, live-lock recording, arp, internal capture,
+SD audition and Pattern save/load. Output probe and hot-path logging are OFF.
+
+Captures are local September 28 / UTC September 29:
+
+| Detail image / capture suffix | Duration | Complete windows / missing | Largest inner callback |
+|---|---:|---:|---:|
+| Previous / `005627` | 91.074 s | 18 / 0 | 570,831 cycles |
+| Expanded / `010037` | 90.363 s | 18 / 0 | 573,423 cycles |
+
+Do not interpret the difference as a regression: instrumentation and code
+layout differ. The expanded winning callback is window 24, block 117370. It
+combines live and sequencer admissions, with **35 planner attempts and 16 voice
+starts**, despite only eight render slots. Same-callback exclusive costs:
+
+| Work | Cycles | Calls |
+|---|---:|---:|
+| Sample rendering | 143,889 | 8 |
+| Note planner and slot commit | 84,440 | 35 |
+| Transport/arp tick | 74,673 | 1 |
+| Remaining live queue work | 49,584 | 1 |
+| Remaining sequencer work | 40,085 | 1 |
+| Remaining batch bookkeeping | 28,625 | 51 |
+| Surviving-layer materialization | 24,518 | 16 |
+| Source setup | 21,393 | 16 |
+| Envelope setup, all three | 5,968 | 16 |
+| Map refresh / acquired live-parameter application | 0 / 0 | 0 / 0 |
+
+This is a subset of disjoint exclusive stages, not a full sum; elapsed scopes
+include instrumentation and any IRQ overlap. No overlapping IRQ is recorded in
+this particular peak. Across the 18 selected peaks, planner cost averages
+2,030.4 cycles per attempt and materialization 1,468.4 per layer. These are
+**peak-selected callbacks**, not averages over all admissions. Envelope setup
+is consistently 373 cycles per voice in both captures. Even eliminating all
+three envelopes' setup would save only about 1.04% of the winning callback;
+preparing the two unlocked modulation envelopes has a smaller ceiling.
+
+Only one expanded winning callback includes acquired handoffs: 4,016 cycles
+for the two map-refresh scopes and 3,672 for one Track application. This does
+not bound handoff cost elsewhere. A separate handoff-focused diagnostic is
+needed before attributing all snapshot costs from total-peak selection. The
+largest observed burst is currently explained more by repeated planning,
+scheduling and live queue work than envelope arithmetic. Preserve bounded
+admission order, stealing/choke policy and source identities in future trials.
+
+Both screens pass workload assertions with 135 MIDI bursts, one Pattern file
+cycle and 960,000 recorded frames; sampled SD underruns/console drops are zero.
+A readiness check issued before the first flash completed returned `no daisy
+on USB`; no benchmark started until flashing and a later state check succeeded.
+No independent SSL capture/listening or complete capacity gate ran. Earlier
+physical output faults remain unresolved.
+
+Evidence (local, gitignored): `logs/stereo-0-ladder-20260929-{005627,010037}`
+with `.json`, `.log` and `-attribution.json` outputs;
+`burst-{reference-detail,attribution}-bench.log`, `burst-attribution-*` builds,
+binaries, symbols/disassembly and tests; `logs/burst-summarize.py`. Normal and
+detail-OFF acceptance are unchanged; these detail captures cannot pass the
+capacity gate.

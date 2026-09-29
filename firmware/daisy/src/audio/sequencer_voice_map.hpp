@@ -177,6 +177,7 @@ struct SequencerVoiceMap {
 
     WAVEX_ITCM_CODE_NAMED("resolve.Materialize")
     void Materialize(const Selection& selected, uint8_t layer, VoiceTriggerParams& out) const {
+        CALLBACK_DETAIL_SCOPE(Materialize);
         const bool primary = selected.zones[0][layer] != kNoZone;
         const uint8_t osc = primary ? 0 : 1;
         const auto& source = Oscillator(selected.track, osc);

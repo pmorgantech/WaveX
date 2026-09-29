@@ -1986,6 +1986,14 @@ contrast, touch feel or rendering/audio behavior under load.
 
 ## HV-019 — Note-group allocation policy
 
+**2026-09-28 burst attribution — still partial:** two full-burst detail screens
+pass functional assertions but peak at 570,831 / 573,423 cycles. New scopes
+separate planner/materialization from actual acquired handoffs; normal and
+detail-OFF images remain byte-identical. See [same-callback evidence](callback-performance-log.md#2026-09-28--burst-admission-and-handoff-attribution).
+All 990 Daisy tests pass. Prepared DSP evaluation and broader handoff attribution
+continue; independent SSL output/listening, synchronized SAI/IRQ tracing,
+019a/019b/019e and HV-042 remain open. No capacity or physical gate closes.
+
 **2026-09-28 lock-work follow-up — still partial:** seven matched 90-second
 screens reject the compact position snapshot (+0.194% pooled mean) and retain
 only the empty-lock fast return, whose -0.014% mean difference is within run

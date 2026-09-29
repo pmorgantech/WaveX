@@ -378,6 +378,7 @@ static bool drain_note_queue() {
     const bool refresh_map = acquired || !s_seq_map_synced;
     const auto* map = s_seq_voices ? &s_seq_voices->mailbox.ConsumerValue() : nullptr;
     if (refresh_map) {
+        CALLBACK_DETAIL_SCOPE(MapRefresh);
         s_arps.Get().Sync(map, s_voice_manager, RecordArp);
         s_seq_map_synced = true;
     }

@@ -358,8 +358,10 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   Narrow intermittent USB debug-console input drops while a command line is
   held; preserve borrowed argument lifetime when changing reader release timing.
 - **Callback preparation experiments (after concrete placement):**
-  1. Isolate dominant burst/handoff and trigger memory-traffic costs before
-     another prepared-record trial. Use address/byte-matched controls where
+  1. Narrow repeated admission planning, transport/arp tick and remaining live
+     queue work identified by the [burst scopes](callback-performance-log.md#2026-09-28--burst-admission-and-handoff-attribution).
+     Measure handoff-selected callbacks as well as overall peaks; isolate
+     trigger memory traffic before another prepared-record trial. Use address/byte-matched controls where
      practical ([lock-work evidence](callback-performance-log.md#2026-09-28--parameter-lock-snapshot-and-empty-list-experiments));
      correlate exact callbacks/windows before attributing outer/inner timing
      discrepancies. Require a demonstrated benefit before another compact
