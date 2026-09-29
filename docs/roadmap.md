@@ -370,93 +370,39 @@ host tests or a short callback screen as the full Phase 2.5 gate.
   Narrow intermittent USB debug-console input drops while a command line is
   held; preserve borrowed argument lifetime when changing reader release timing.
 - **Callback preparation experiments (after concrete placement):**
-  1. Isolate remaining held-key fallback placement and planner work only with
-     a new measured hypothesis; the [shared admission helper](callback-performance-log.md#2026-09-28--shared-concrete-admission-helper-rejected)
-     regresses, and the [incremental slot-count trial](callback-performance-log.md#2026-09-28--incremental-admission-slot-count-rejected)
-     leaves threshold frequency unchanged. Preserve the ITCM budget and unrelated code/data placement.
-     The [ordinary-batch controlled relocation](callback-performance-log.md#2026-09-28--address-controlled-ordinary-live-batch-placement)
-     does not establish a production headroom gain.
-     Use the scheduler/exchange/publication scopes to isolate remaining
-     transport/burst work. The bounded recording/held-key combination repeats
-     near 82% peaks; use the [coarser burst attribution](callback-performance-log.md#coarser-diagnostic-scopes)
-     to narrow residual admission work. Evaluate matched on-chip SRAM placement
-     outside the DMA region, with startup/cache and linked-address audits.
-     The two-body live-batch D2 trial leaves mean cost essentially unchanged
-     and does not establish a useful peak gain. The incremental sort/voice-setup
-     D2 helpers give a sub-80% short pair but reach 87.53% over ten minutes.
-     The production-sized integrated candidate improves mean about 1.13% but
-     remains above target. Five [debugger cycles per image](callback-performance-log.md#2026-09-29--debugger-sequence-control-and-sram-readback-repeat)
-     do not reproduce the earlier fault; all SRAM readbacks match. Resolve the
-     original failure and qualify
-     longer load/output behavior before adoption; short maxima alone do not
-     establish the target margin.
-     Per-layer validated snapshots and shared cross-voice exponent memoization
-     also fail to improve whole-callback timing. Keep the existing validator;
-     the per-batch owned group cache reaches 83.9–84.9% peaks without a mean
-     gain. Integrated exact-frame arithmetic fails to repeat its under-80%
-     first peak, and their combination also remains above target without a
-     mean gain. The
-     byte-controlled sample-memory A/B reduces mean only 0.54% and retains
-     86.6–86.9% peaks; require a broader measured benefit and explicit source
-     ownership before introducing a production sample cache.
-     Skipping secondary-source reset and retaining private exponent memos
-     across retriggers also fail to establish a useful peak gain; both trials
-     are restored. The integrated runtime-helper trial reduces mean about
-     0.61% but reaches 85.68% on repeat. Preserve its startup/shared-object and
-     unwind constraints; evaluate combinations only after independent timing.
-     Specialized Mono/stereo rendering lowers short-run mean about 0.73% but
-     reaches 86.37% over ten minutes (seven >=80% callbacks / 600,000).
-     The [longer focused capture](callback-performance-log.md#2026-09-29--longer-focused-burst-attribution)
-     repeats admission-heavy live/sequencer collisions (19/35 admissions,
-     12/16 starts), with no IRQ overlap in the selected >=80% records.
-     The held-key free-slot bitmap also regresses mean about 1.07%; preserve
-     the original scans. Immutable held-policy reuse also leaves mean unchanged
-     and peaks near 90%; its original lookup is restored. The group/render/runtime combination lowers mean about 1.27% but reaches
-     81.93% on repeat. Reusing private validation proof raises mean about 0.44% versus the
-     group-cache pair. Its combination still reaches 83.87%; finish the
-     address-matched next-layer prefetch check before spending the render specialization's additional 4.2 KiB of ITCM.
-     Preserve batch boundaries unless release/control/identity semantics are
-     explicitly modeled and verified. The
-     matched two-body ITCM relocation still reaches 94.18% with only a 0.03%
-     mean change; require new evidence before spending that ITCM budget. Starting the
-     render loop at its active offset regresses mean about 5%; retain the
-     original loop unless a new generated-code hypothesis justifies a revisit.
-     Tiny helper inlining, native working masks and dense active-group scans
-     did not establish repeatable peak gains; require a different measured
-     hypothesis before revisiting them independently. Exact frame arithmetic
-     without record growth repeats near 81.4–81.9%; its dense-group combination
-     fails to repeat a near-target peak. Use fresh/interleaved controls before
-     adoption, and isolate remaining voice setup with focused burst scopes.
-     Remeasure after integration onto newer develop,
-     then qualify longer load and independent output continuity. Keep the
-     post-step handoff boundary and include rare event collisions. Preserve
-     admission order, stealing/choke
-     policy, rejection invariants and identities.
-     Bound expected envelope savings using the [controlled prepared-view evidence](callback-performance-log.md#2026-09-28--handoff-focused-capture-and-controlled-prepared-dsp-trial)
-     before widening trigger records or adding borrowed DSP views.
-     Keep handoff-selected records as well as total peaks, balance reboot/repeat
-     history and use address/byte-matched controls where practical. Correlate
-     exact callbacks/windows before attributing outer/inner timing differences.
-     Require a demonstrated benefit before another compact snapshot rewrite or
-     prepared-view layout; no borrowed pointer may survive in Voice state.
-     Establish a measured admission path, then prepare envelope rates, LFO
-     constants and filter coefficients in the foreground where lock/live-edit
-     ownership permits. Revisit source-fade
-     frame preparation only after the record split avoids the measured record
-     growth/mean regression, with ordinary and fade-enabled comparisons. Qualify full-ledger
-     Mono pressure separately if revisiting admission capacity checks; preserve
-     changes made by earlier admissions within a batch.
-  2. Revisit custom exponential/sine mappings only with a new candidate
-     justified against the recorded polynomial trials and interpolation-table
-     preflights; preserve the existing numerical bounds.
-     Require numerical/range/exact-unity, pitch/response/stability, listening and
-     DWT comparisons; neither polynomial accuracy nor a speed gain is assumed.
-  Preserve sample-rate/tempo changes, exact event offsets and per-slice source
-  advancement and destination evaluation in any remaining preparation work.
-  Preserve the 64 KiB static DTCM cap reserved against stack growth when
-  evaluating remaining state layout. Keep each candidate independently buildable
-  and compare matched detail-OFF
-  images before retaining it; use detailed attribution only to narrow a cause.
+  1. Finish the independent SSL output check. Prefetch joins the render/runtime
+     candidates that pass short sub-80% screens but fail longer or repeated load;
+     retain its [matched control and failed qualification](callback-performance-log.md#2026-09-29--address-matched-next-layer-prefetch-target-failed).
+     Keep complete threshold/missing-window counts and exact image identities.
+  2. Evaluate an owned, callback-local deferred-DSP
+     transaction. Keep admission, group identity, RNG/age, envelopes, releases,
+     choke and exact event offsets immediate. Flush source/filter/LFO setup
+     before any DSP observation, control mutation, rendering or callback exit.
+     Prove eager/deferred state and rendered-sample equivalence, sample retirement
+     and DTCM initialization; preserve the 64 KiB static DTCM cap. Do not merge
+     event batches or defer musical events to another callback.
+  3. Resolve the original provisional SRAM/debugger fault before adoption.
+     [Matched debugger controls](callback-performance-log.md#2026-09-29--debugger-sequence-control-and-sram-readback-repeat)
+     do not reproduce it, but do not establish its cause. Preserve startup,
+     shared-library-object, unwind, cache and normal/profile/detail placement
+     checks. Qualify integrated images; address-controlled diagnostic layouts
+     alone do not establish a production gain.
+  4. Require a new measured hypothesis before revisiting rejected planner masks,
+     group/validation/held-key caches, record/view layouts, render-loop forms,
+     source resets or exponent memoization. The
+     [performance log](callback-performance-log.md) retains the experiments,
+     controls and failures. Bound prepared-envelope/LFO/filter savings from
+     observed burst scopes before widening records or adding borrowed views.
+     No borrowed prepared-map pointer may survive in Voice state.
+  5. Revisit custom exponential/sine mappings only with a new candidate justified
+     against recorded polynomial trials and interpolation-table preflights.
+     Preserve numerical/range/exact-unity bounds and require pitch/response,
+     stability, listening and DWT comparisons. Keep per-slice source advancement
+     and destination evaluation, sample-rate/tempo changes and live/lock ownership.
+  Finish full mixed-channel capacity/soak, output continuity and physical
+  listening in [HV-019](hardware-validation.md#hv-019--note-group-allocation-policy)
+  after a candidate establishes repeatable headroom. Preserve post-step handoff,
+  admission/stealing/choke order, rejection invariants and note identities.
 - **Bank storage latency:** isolate the 5.107388 s Bank New foreground step
   recorded in [HV-016](hardware-validation.md#hv-016--bank-sd-transactions).
   The HIL timeout/cleanup interaction explains the ensuing 41 dropped console

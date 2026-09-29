@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Added
 
+- Recorded address-matched PLD/NOP prefetch trials: short peaks of 76.76% /
+  76.72% fail longer qualification at 91.01%. The hints are not retained.
+  Consolidated the callback roadmap around remaining validation/design work.
+
 - Recorded the validation-cache combination: 1,000 tests pass, but the repeat
   peaks at 83.87% with only a 0.09% mean change against the prior combination.
 

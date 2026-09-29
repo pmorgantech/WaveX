@@ -2839,6 +2839,15 @@ passes 1,000 tests and both short screens but peaks at 73.86% / 83.87%. Mean
 changes only -0.09% against the preceding combination. No independent output
 capture was made; longer capacity, output, recovery and listening remain open.
 
+**2026-09-29 matched prefetch — qualification failed:**
+The [PLD/NOP comparison](callback-performance-log.md#2026-09-29--address-matched-next-layer-prefetch-target-failed)
+keeps all addresses fixed and passes 997 tests. Short PLD peaks are 76.76% /
+76.72%, but fresh longer qualification reaches 91.01% and is deliberately
+interrupted after the target failure. Saved evidence has 43 complete windows /
+215,000 inner calls, two >=80% and one >=90% callback, no >100% callbacks and
+zero sampled SD underruns/drops. This is not a completed ten-minute soak.
+Hints are not retained; independent output, recovery and full acceptance remain open.
+
 **Output continuity during sporadic overruns — open (2026-09-28):**
 The [profiling guide](performance_monitoring.md#callback-overruns-versus-stream-starvation)
 distinguishes stream-ring starvation from output deadlines. Existing zero

@@ -8194,3 +8194,56 @@ Normal/detail: `2d9980e7ac2caf12bc636eb3705f0446d9f8f677a7ed9277c60c57e15e4cf61d
 `f09f9d98fa26eb807dfddff87b866ebf529db11c31e248181360c2190a2496a3`.
 Evidence: `logs/iterate-validated-combination-*`,
 `logs/iterate-production-validated-combination-*` and dated captures.
+
+## 2026-09-29 — Address-matched next-layer prefetch (target failed)
+
+Materialize preloads the next selected layer's immutable trigger records, one
+32-byte step plus the final byte per record. The final-byte hint covers an
+unaligned record's last cache line. No pointers, copied state or ownership
+escape the acquired map's callback lifetime. The implementation follows the
+[Arm PLD contract](https://support.arm.com/documentation/dui0646/c/The-Cortex-M7-Instruction-Set/Memory-access-instructions/PLD)
+and [GCC prefetch builtin](https://gcc.sourceware.org/projects/prefetch.html).
+
+All **997 Daisy tests** and normal/profile/detail builds pass. Disassembly
+contains four PLD instruction sites in Materialize (two bounded loops and two
+final-line hints). For the control, replace only those instructions with
+assembler-generated same-size NOPs. Every code/data address and all other image
+bytes remain unchanged: 14 differing bytes in four four-byte instructions at
+`0x6d98`, `0x6da2`, `0x6dc2`, `0x6dcc`. ELF-to-binary round trips verify both
+images. The control retains the address arithmetic and loops, isolating the
+preload hints rather than their total source-level overhead.
+
+| UTC suffix | Image | Mean cycles | Peak cycles | >=70 | >=80 | >=90 | >100 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 092123 | NOP control | 276,951.86 | 422,407 | 363 | 2 | 0 | 0 |
+| 092447 | PLD | 277,016.34 | 368,436 | 363 | 0 | 0 | 0 |
+| 092730 | PLD repeat | 276,976.38 | 368,272 | 357 | 0 | 0 | 0 |
+
+Mean is essentially unchanged (+0.02%). Each short screen passes 135 bursts,
+one Pattern cycle, 960,000 recording frames, 18 complete windows / 90,000 inner
+calls, no missing windows and zero sampled SD underruns/drops. The PLD pair
+peaks at **76.76% / 76.72%**, so a fresh 600-second qualification is attempted.
+
+That qualification **fails**. Inner window 45 reaches 408,944 cycles; window 50
+reaches 435,924. Stop early with SIGINT after the threshold failure, preserving
+the harness's capture and cleanup. This is a deliberately interrupted failed
+qualification, not a completed ten-minute soak or a functional assertion failure.
+Saved evidence contains 43 complete windows / 215,000 inner calls (215,069
+outer calls), 323 bursts, three Pattern cycles and 960,000 recording frames.
+Counts are 866 / 2 / 1 / 0 at >=70 / >=80 / >=90 / >100%, with no missing windows;
+outer peak is **436,856 cycles (91.01%)**. The last periodic state is at 210.604 s;
+the interrupted harness does not populate its final wall-duration field.
+All sampled SD underruns/drops remain zero. The longer mean, 275,722.50 cycles,
+has a different recording-duty share and is not a direct short-run comparison.
+
+Do not retain the hints on short maxima alone. Source is archived/restored.
+An independent output-probe acquisition is separate work; the timing screen
+provides no output-continuity acceptance.
+
+PLD profile SHA256: `2a813e4cc43ddb786927f7c0c92ea274b65d837fd69754116576224831f37b4c`.
+NOP control: `6420b57dd95c047f7aec4579bf73c3baeb4cd23462827cc0860edb10daf6dccf`.
+Normal/detail: `d7d7a9a79352fc7583a33b0f5e9296d980c21e6c034370518c48babfcc498589` /
+`557bf0908b110eba12cabb7ab9695717ab9d0b0de70e1b4b88cc2d0447a85add`.
+Evidence: `logs/iterate-prefetch-*`, `logs/iterate-next-layer-prefetch-*`,
+`logs/iterate-production-next-layer-prefetch-*`, dated captures and the explicit
+qualification-stop note.
