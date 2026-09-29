@@ -1986,6 +1986,13 @@ contrast, touch feel or rendering/audio behavior under load.
 
 ## HV-019 — Note-group allocation policy
 
+**2026-09-29 admission helper trial — still partial:** helper inlining passes
+994 tests but repeats at 97.51% / 97.35% peaks and is not retained. Address-matched
+live-batch D2 placement repeats at 92.58% / 95.41%, with essentially unchanged
+mean cost against its padded control; it is not retained either. See
+[image identities and timing](callback-performance-log.md#2026-09-29--admission-helper-inlining-and-controlled-d2-placement).
+No new independent output or full-load acceptance is claimed.
+
 **2026-09-29 further burst trials — still partial:** event indices, compact sort
 keys, step-granular recording publication, recording guards and publication
 placement do not establish the requested peak margin and are not retained.

@@ -1137,6 +1137,10 @@ versioning and release process.
 
 ### Changed
 
+- Recorded admission-helper inlining and address-matched live-batch D2 code
+  placement. Neither establishes the requested peak margin; experimental code
+  is restored and full output/capacity gates remain open.
+
 - Record additional callback burst experiments and reduced-scope attribution.
   Lower average costs have not established under-80% peaks; the later event-order
   and recording candidates remain unadopted, and output/soak gates stay open.

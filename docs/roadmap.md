@@ -381,6 +381,11 @@ host tests or a short callback screen as the full Phase 2.5 gate.
      near 82% peaks; use the [coarser burst attribution](callback-performance-log.md#coarser-diagnostic-scopes)
      to narrow residual admission work. Evaluate matched on-chip SRAM placement
      outside the DMA region, with startup/cache and linked-address audits.
+     The two-body live-batch D2 trial leaves mean cost essentially unchanged
+     and does not establish a useful peak gain; broader owned burst code is
+     a distinct remaining placement experiment.
+     Tiny admission-helper inlining did not improve paired peaks; require a
+     different measured hypothesis before revisiting it.
      Remeasure after integration onto newer develop,
      then qualify longer load and independent output continuity. Keep the
      post-step handoff boundary and include rare event collisions. Preserve

@@ -7188,3 +7188,87 @@ file cycle, 960,000 internal frames, sampled SD underruns/drops zero).
 Recent profile overruns also precede the Pattern file cycle, so that cycle does
 not explain those specific spikes. Evidence: `iterate-{coarse,combined-coarse}-*`
 and the corresponding raw captures/attribution JSON.
+
+## 2026-09-29 — Admission helper inlining and controlled D2 placement
+
+### Tiny admission helpers (not retained)
+
+Forcing `Owner::operator==` and the existing SWAR `Admission::Count` inline
+removes their QSPI bodies/veneers without changing policy or rejection
+invariants. The isolated reference is `9f44a3bf`; newer primary sample-format
+work is absent. All three configurations build and the baseline 994 host tests
+pass. The paired established combined workload gives:
+
+| UTC suffix | Mean cycles | Peak cycles | >=70 | >=80 | >=90 | >100 |
+|---|---:|---:|---:|---:|---:|---:|
+| 044507 | 279,275.34 | 468,070 | 785 | 3 | 2 | 0 |
+| 044751 | 279,239.05 | 467,263 | 790 | 5 | 1 | 0 |
+
+Both runs pass with 135 bursts, one Pattern file cycle, 960,000 capture frames,
+18 complete inner windows / 90,000 calls, zero missing windows and sampled
+SD underruns/console drops zero. Peaks are 97.5146% / 97.3465%; eight >=80%
+callbacks versus three in the accepted pair do not justify retention for the
+peak target. The source change is restored. Mean improvement alone does not
+establish deadline headroom. Normal/profile/detail SHA256:
+
+- `0d57e442a964a30aabd834d406e7f95df81ba64b000cfc16cfa133441a7b9bf6`.
+- `2a0f426e24489a46b13497349b5d8999d41eb87661cf01209987f51a7982d4ef`.
+- `8cb60eab6de8fd4f51e5c24c5add74a21a7c44777b7632807a2b9be69e773a1d`.
+
+Evidence: `logs/iterate-inline-planner-*`, including saved patch, source identity,
+ELF maps, builds, the baseline test log and the captures above. Output continuity,
+physical listening, mixed-channel capacity and active USB-import gates remain open.
+
+### Matched live-batch SRAM placement (not retained)
+
+The two live `TriggerBatch` instantiations, ordinary and Mono fallback, occupy
+6,302 unique bytes in normal/profile and 6,794 in detail (symbol aliases must
+not be counted twice). The trial changes placement only. Both images reserve
+12 KiB in CPU D2 at `0x30008000` and 12 KiB in QSPI, placing the two bodies in
+one reservation and padding the other. Normal/profile/detail ELF audits find
+no address/size changes to any other sized named function/data symbol; branch
+veneers and relocated call targets necessarily differ. This control's padding
+and startup work mean it is not the unmodified production reference.
+
+D2 code is above the first 32 KiB noncacheable DMA interval. `InitItcm` copies
+it after `hw.Init`, cleans the aligned D-cache range, invalidates I-cache and
+issues barriers before USB/audio initialization. Neither selected body can
+run before the copy. Startup-used libc remains in QSPI. The cache operation
+follows the vendored CMSIS implementation and the official
+[D-cache](https://arm-software.github.io/CMSIS_6/latest/Core/group__Dcache__functions__m7.html)
+and [I-cache](https://arm-software.github.io/CMSIS_6/latest/Core/group__Icache__functions__m7.html)
+contracts. Profile ITCM is 59,800 bytes, static DTCM 62,200, AXI 516,328;
+background plus reserved CPU D2 occupies 155,936 / 262,144 bytes.
+
+One initial readback while running differs from the expected image in 120 bytes
+within offsets `0x388..0x3ff`. The wrapper stops before timing that attempt.
+After reflash, two readbacks while halted at 1 MHz SWD exactly match all 12 KiB
+of expected bytes. The mismatch does not reproduce; no firmware fix or causal
+claim is inferred from that debugger observation. Timed SRAM runs use this
+verified boot. The matched QSPI control also passes its copy check.
+
+| UTC suffix | Placement | Mean cycles | Peak cycles | >=70 | >=80 | >=90 | >100 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 043823 | QSPI | 279,348.39 | 472,590 | 779 | 4 | 0 | 0 |
+| 044106 | QSPI | 279,262.62 | 466,392 | 753 | 3 | 1 | 0 |
+| 045115 | D2 | 279,301.84 | 444,367 | 746 | 3 | 1 | 0 |
+| 045358 | D2 | 279,242.88 | 457,990 | 757 | 3 | 2 | 0 |
+
+Every capture passes the unchanged combined workload: 135 MIDI bursts, one
+Pattern file cycle, 960,000 recording frames, 18 complete inner windows / 90,000
+calls, no missing windows and sampled SD underruns/drops zero. Outer peaks and
+inner threshold counts have different observation boundaries; do not invent a
+>=90 count for the first control from its outer maximum. Pooled means differ
+by only about 0.012%. The SRAM peaks are 92.5765% / 95.4146%; six >=80% calls
+versus seven in the padded control do not establish a useful deadline gain,
+or beat the accepted unpadded pair. The diagnostic linker/startup changes are
+restored. Wider owned callback code remains a separate queued experiment.
+
+Profile QSPI SHA256:
+`790c9f49cefcc05b2bd716d54df31630cc6beb437629c36cae9c8244fee42e16`.
+Profile D2 SHA256:
+`333a301caf6fe1e8a93296ba8363ab9629cde294cd6660a4200855e3a7cc31d8`.
+Evidence: `logs/iterate-d2-{qspi,ram}-*`, `iterate-d2-address-audit.json`,
+`iterate-d2-ram-retry-bench.log`, exact expected/two halted readback files,
+saved patches/build logs and the captures above. No output-continuity or
+full capacity gate is closed.
