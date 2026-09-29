@@ -16,15 +16,16 @@ struct Render {
     void Run(const std::vector<int16_t>& source,
              uint32_t rate,
              uint8_t channels = 2,
-             unsigned chunk = 32) {
+             unsigned chunk = 32,
+             uint8_t op = SAMPLE_PROCESS_EII) {
         meta.sample_rate = rate;
         meta.total_frames = source.size() / channels;
         meta.start_frame = 0;
         meta.end_frame = meta.loop_end = meta.total_frames;
         meta.channels = channels;
         meta.bits_per_sample = 16;
-        output.resize(EiiResample::OutputFrames(meta.total_frames, rate) * channels);
-        ASSERT_TRUE(job.Begin(source.data(), output.data(), meta, scratch.data()));
+        output.resize(EiiResample::OutputFrames(meta.total_frames, rate, op) * channels);
+        ASSERT_TRUE(job.Begin(source.data(), output.data(), meta, scratch.data(), op));
         for (unsigned i = 0; i < 100000 && job.Busy(); ++i)
             job.Pump(chunk);
         ASSERT_FALSE(job.Busy());
@@ -115,5 +116,90 @@ TEST(EiiResample, NormalizesAfterFilterOvershootInsteadOfClippingBeforePeakScan)
     // therefore reduce the constant channel below what a clipped scan would yield.
     EXPECT_LT(r.output[801], 7900);
     EXPECT_GT(r.output[801], 6800);
+}
+TEST(SamplerCapture, LinearProfilesPreserveLevelStereoAndSilenceAtTheirOwnRate) {
+    for (auto op: {SAMPLE_PROCESS_EMAX, SAMPLE_PROCESS_DSS1, SAMPLE_PROCESS_MIRAGE}) {
+        const auto recipe = WaveX::Audio::CaptureRecipe(op);
+        for (uint32_t rate: {22050u, 44100u, 48000u, 96000u}) {
+            std::vector<int16_t> source(rate / 10 * 2);
+            for (size_t i = 0; i < source.size(); i += 2) {
+                source[i] = 1024;
+                source[i + 1] = -512;
+            }
+            Render a, b;
+            a.Run(source, rate, 2, 1, op);
+            b.Run(source, rate, 2, 31, op);
+            EXPECT_EQ(a.output, b.output);
+            EXPECT_EQ(a.job.Metadata().sample_rate, recipe.rate);
+            EXPECT_EQ(a.job.Metadata().total_frames, (recipe.rate + 5) / 10);
+            EXPECT_EQ(a.job.Metadata().flags & SAMPLE_META_EII_PREPARED, 0);
+            for (size_t i = 0; i < a.output.size(); i += 2) {
+                EXPECT_EQ(a.output[i], 1024);
+                EXPECT_EQ(a.output[i + 1], -512);
+            }
+        }
+        Render silent;
+        silent.Run(std::vector<int16_t>(2048, 0), 48000, 1, 32, op);
+        EXPECT_TRUE(std::all_of(
+            silent.output.begin(), silent.output.end(), [](int16_t value) { return value == 0; }));
+    }
+}
+TEST(SamplerCapture, LinearQuantizerIsMonotoneBoundedAndHasUniformLevels) {
+    for (uint8_t bits: {uint8_t{8}, uint8_t{12}}) {
+        const int step = 1 << (16 - bits);
+        int previous = -32768;
+        for (int value = -32768; value <= 32767; ++value) {
+            const int result = WaveX::Audio::QuantizeLinear(static_cast<int16_t>(value), bits);
+            ASSERT_GE(result, previous);
+            ASSERT_EQ(result % step, 0);
+            ASSERT_LE(std::abs(result - value), step - 1);
+            previous = result;
+        }
+        EXPECT_EQ(WaveX::Audio::QuantizeLinear(0, bits), 0);
+        EXPECT_EQ(WaveX::Audio::QuantizeLinear(-32768, bits), -32768);
+        EXPECT_EQ(WaveX::Audio::QuantizeLinear(32767, bits), 32768 - step);
+    }
+}
+TEST(SamplerCapture, EveryLinearProfileFiltersBeforeQuantizingAndMapsLoopMarkers) {
+    SampleMetadata m;
+    m.sample_rate = 48000;
+    m.total_frames = 4800;
+    m.start_frame = 480;
+    m.end_frame = 4320;
+    m.loop_start = 960;
+    m.loop_end = 3840;
+    m.loop_enabled = 1;
+    m.channels = 2;
+    m.bits_per_sample = 16;
+    m.gain_db_x10 = -60;
+    std::vector<int16_t> source(9600);
+    for (unsigned i = 0; i < 4800; ++i) {
+        source[2 * i] = std::lround(12000 * std::sin(2 * 3.141592653589793 * 1000 * i / 48000));
+        source[2 * i + 1] =
+            std::lround(12000 * std::sin(2 * 3.141592653589793 * 20000 * i / 48000));
+    }
+    for (auto op: {SAMPLE_PROCESS_EMAX, SAMPLE_PROCESS_DSS1, SAMPLE_PROCESS_MIRAGE}) {
+        SampleCapture job;
+        std::vector<float> work(SampleCapture::kWorkspaceFloats);
+        std::vector<int16_t> output(SampleCapture::OutputFrames(4800, 48000, op) * 2);
+        ASSERT_TRUE(job.Begin(source.data(), output.data(), m, work.data(), op));
+        job.Pump(0);
+        EXPECT_EQ(job.Progress(), 0);
+        while (job.Busy())
+            job.Pump();
+        const auto& result = job.Metadata();
+        EXPECT_EQ(result.gain_db_x10, -60);
+        EXPECT_EQ(result.start_frame, (uint64_t(480) * result.sample_rate + 24000) / 48000);
+        EXPECT_EQ(result.loop_start, (uint64_t(960) * result.sample_rate + 24000) / 48000);
+        EXPECT_EQ(result.loop_end, (uint64_t(3840) * result.sample_rate + 24000) / 48000);
+        double pass = 0, stop = 0;
+        for (size_t i = 128; i < output.size() - 128; i += 2) {
+            pass += double(output[i]) * output[i];
+            stop += double(output[i + 1]) * output[i + 1];
+        }
+        EXPECT_LT(std::sqrt(stop / pass), .01);
+        EXPECT_EQ(job.Progress(), 100);
+        EXPECT_FALSE(job.Begin(source.data(), source.data(), m, work.data(), op));
+    }
 }
 }  // namespace

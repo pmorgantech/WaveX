@@ -2,7 +2,7 @@
 
 **Status**: Standalone non-destructive persistence and the first Phase 4 render
 operations (trim, PCM16 gain, normalize, fade print, reverse, loop renders and
-EII preparation at 27,700 Hz) are implemented. The remaining destructive
+EII preparation at 27,700 Hz and Emax/DSS-1/Mirage capture recipes) are implemented. The remaining destructive
 operations below remain target design in `roadmap.md`.
 **Resident workflow, 2026-09-29:** basic PCM processes now render a separate
 resident version, publish it to the selected zone and retain one Undo point.
@@ -118,7 +118,8 @@ remain open in [HV-043](../hardware-validation.md#hv-043--eii-offline-preparatio
 ### Resident process workflow (as built, 2026-09-29)
 
 Open a populated **Key Map / Pad Map → Shift → Process**. Select Normalize,
-Reverse, Trim, Print gain, Print fades or EII prep and press Process. The job
+Reverse, Trim, Print gain, Print fades, EII prep or an Emax/DSS-1/Mirage capture
+recipe and press Process. The job
 renders a separate PCM16 buffer, then switches only the selected zone. Play keys
 to hear the result; Undo restores the previous binding without an Accept step.
 Shift → Waveform selects the current result in Sample Edit. The existing saved
@@ -153,6 +154,52 @@ cancel/stale completion, save failure, Project dependencies and UI polling.
 Device compilation is distinct from panel/listening/performance acceptance;
 [HV-043f](../hardware-validation.md#hv-043--eii-offline-preparation-and-tagging)
 remains open.
+
+### Additional sampler capture recipes (as built, 2026-09-29)
+
+The recipes in [`sampler_capture_recipe.hpp`](../../firmware/shared/audio/sampler_capture_recipe.hpp)
+describe capture conversion only. They reuse the bounded foreground polyphase
+FIR, CMSIS-DSP dot products and the resident transaction above. Coefficients
+are generated once per admitted job in leased sample-arena scratch, not in the
+callback. The destination keeps its actual sample rate; frame duration, markers
+and zone overrides are remapped before publication.
+
+| Process choice | Stored rate | Converter approximation | Level policy |
+|---|---:|---|---|
+| EII prep | 27,700 Hz | Existing 8-bit mu-law encode/decode | Stereo-linked peak normalization after filtering |
+| Emax-inspired | 27,778 Hz | Uniform signed 12-bit levels in PCM16 | Preserve input level |
+| DSS-1-inspired | 32,000 Hz | Uniform signed 12-bit levels in PCM16 | Preserve input level |
+| Mirage-inspired | 30,000 Hz | Uniform signed 8-bit levels in PCM16 | Preserve input level |
+
+Linear conversion rounds to the nearest representable signed level, saturates
+at converter limits, uses no dither and preserves exact silence. Quantization
+can remove sufficiently quiet content; Normalize remains an explicit separate
+process. Metadata gain is retained for these three recipes. Rate and PCM are
+authoritative on Save/reload; no new recipe identity tag or on-disk version is
+introduced. Existing EII preparation provenance survives later processing.
+
+These are creative approximations, not measured circuit emulations. The common
+64-tap capture filter does not reproduce each machine's analog input/output
+filters, converter nonlinearity, noise, internal coding or clock timing. Stereo
+support extends the original mono capture concept. Interpolated/Held remains
+independent and is never selected by processing or Undo. Compression/excitation
+and an Ensoniq EPS/EPS-16 Plus/ASR-10 recipe remain separate decisions.
+
+Primary source grounding: the [E-mu Emax owner's manual](https://www.vintagesynth.com/sites/default/files/2017-05/EmaxManual.pdf)
+gives the nominal 28 kHz setting as 27,777.8 Hz; its
+[service manual](https://www.cyborgstudio.com/wp-content/uploads/usermanuals/EmaxServiceManual_text.pdf)
+specifies 12-bit converters and distinguishes internal compression from
+companding. Korg's [DSS-1 brochure](http://korgforums.com/support/brochure/DSS-1_1986_Brochure.pdf)
+and published [Making It Happen guide](https://audiopro.r-massive.com/Korg/Korg_DSS-1_Making_It_Happen_(REVAMP).pdf)
+ground the 12-bit sampling system; this preset selects its 32 kHz capture mode.
+The [Ensoniq Mirage musician's manual](https://www.deepsonic.ch/deep/docs_manuals/ensoniq_mirage_dsk-1_dsk-8_musicians_manual.pdf)
+gives a default 30,000 samples/second within its variable capture range. Uniform
+8-bit quantization is this recipe's explicit approximation, not an EII compander.
+
+Host checks cover source rates, chunk identity, silence, quantizer bounds,
+anti-alias attenuation, marker mapping, shared-source ownership, Save and Undo.
+Physical/listening, recovery and concurrent-render acceptance remain at
+[HV-043h](../hardware-validation.md#hv-043--eii-offline-preparation-and-tagging).
 
 ### Immediate offline edits with Undo (target, 2026-09-29)
 
@@ -249,7 +296,8 @@ host-grid sample-and-hold approximation described in
 [the playback research](vintage-sampler-math.md), not exact historical DAC timing.
 Both modes use the source-rate/pitch accumulator. Decode remains offline.
 
-Use the same recipe boundary for future **Emax, Korg DSS-1, Ensoniq and Mirage**
+The [Emax, Korg DSS-1 and Mirage capture recipes](#additional-sampler-capture-recipes-as-built-2026-09-29)
+now use this boundary. Use it for a future **Ensoniq**
 profiles, each with independently specified capture rate/filter and quantizer.
 Confirm which Ensoniq model the request's “ops” denotes before defining it.
 Do not make these aliases for EII mu-law or claim hardware accuracy without

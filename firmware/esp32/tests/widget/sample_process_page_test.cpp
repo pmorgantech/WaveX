@@ -160,3 +160,30 @@ TEST_F(SampleProcessPageTest, StaleStatusAndReconnectDoNotReplayProcessing) {
     Advance(20);
     EXPECT_FALSE(page->getSoftkeys()[3].enabled);
 }
+TEST_F(SampleProcessPageTest, CaptureSelectionSkipsUndoCancelAndSaveOperationIds) {
+    const auto process = [&](uint8_t expected) {
+        const auto before = mutations.size();
+        Press(3);
+        ASSERT_EQ(mutations.size(), before + 1);
+        EXPECT_EQ(mutations.back().op, expected);
+        status.busy = 0;
+        status.active_request_id = 0;
+        status.completed_request_id = mutations.back().request_id;
+        Advance(5);
+    };
+    Press(1);  // Wrap backward from Normalize to the last render operation.
+    Preview("WAVEX_SAMPLE_CAPTURE_PREVIEW");
+    process(SAMPLE_PROCESS_MIRAGE);
+    Press(1);
+    process(SAMPLE_PROCESS_DSS1);
+    Press(1);
+    process(SAMPLE_PROCESS_EMAX);
+    Press(1);
+    process(SAMPLE_PROCESS_EII);
+    Press(2);
+    process(SAMPLE_PROCESS_EMAX);
+    Press(2);
+    Press(2);
+    Press(2);  // Forward wrap must return to Normalize, never a control operation.
+    process(SAMPLE_PROCESS_NORMALIZE);
+}

@@ -8569,3 +8569,209 @@ For timing, build a profiling-enabled baseline from `4f0dd7e2` with the same
 flags as the candidate. Compare baseline interpolation, candidate interpolation
 and candidate Held under the same workload. The profiling-off baseline above
 is solely a compiled-size comparison and cannot supply DWT timing.
+
+## 2026-09-29 — EII Held connected-board continuation
+
+**Partial hardware evidence; HV-043f/g remain open.** Stage A Daisy codec output,
+UART transport and ESP32 touchscreen firmware are connected. Software-injected
+controls/MIDI exercise the production paths; physical panel/MIDI operation and
+human listening are not inferred. The task-specific peak limit is 85%
+(408,000 cycles), with the older capacity findings and release gates retained.
+
+Matched timing uses baseline `4f0dd7e2` and Held candidate `036470ff`, both
+QSPI `-O2`, DWT profiling on, detailed callback instrumentation/output probe off,
+hot-path logging off and runtime logging `* OFF`. Each run starts from a fresh
+Daisy flash. ESP32 SHA256 is
+`8778b10aa2520789ba5c07bb2afb713b43d14c719539343d3ff7333ca9b0a9d5`.
+Daisy timing SHA256 identities:
+
+- Baseline: `49e3f07a3c8125027a73bdd7eea0b329295f6c8e433ab323e673e1f23a99a3d2`.
+- Candidate (both reconstruction choices):
+  `ac8c72ec39f26058778b6f0af1d3e2efc62cccf6c8041cd921b732d360046cc2`.
+
+The controlled stereo source is `/wavex/recordings/DWT Source 0929 182028.wav`,
+646,752 frames at 48 kHz, captured through internal mix. Its input peak was
+126/32768, so it is quiet and is not representative listening material. Each
+run applies EII conversion/normalization, saves that result and loops its
+10–11 second region. Eight Mono voices use two oscillators (+17 cents on Osc2),
+full-drive Ladder 24 dB, three envelopes, two pitch-follow LFOs, eight routes,
+step locks, sequencer, arpeggiator, forwarded MIDI expression, Mono key bursts,
+internal recording, live edits and Pattern save/load. Rendering happens during
+setup; these matched runs do **not** measure concurrent EII render contention.
+
+| Run | Measured interval | Outer mean cycles | Outer peak cycles / budget | Inner distribution | Stream underruns / dropped triggers |
+|---|---:|---:|---:|---|---:|
+| Baseline interpolation | 605.16 s / 605,160 calls | 177,403 | 339,284 / 70.6842% | 605,000 calls; >=70% 4, >=80% 0, >=90% 0, >100% 0; no missing windows | 0 / 0 |
+| Candidate Interpolated | 605.15 s / 605,154 calls | 181,680 | 341,464 / 71.1383% | 605,000 calls; >=70% 5, >=80% 0, >=90% 0, >100% 0; no missing windows | 0 / 0 |
+| Candidate Held | 605.49 s / 605,486 calls | 151,392 | 311,386 / 64.8721% | 605,000 calls; >=70% 0, >=80% 0, >=90% 0, >100% 0; no missing windows | 0 / 0 |
+
+Baseline evidence: `logs/stereo-0-ladder-20260929-182350.{log,json}` and
+`logs/eii-held-baseline-clean-bench.log`. Inner windows exclude dispatch/output
+conversion; outer peaks include that work. Both are observed data, not an
+independent DMA continuity measurement.
+
+Console/touch-injected HIL on the original candidate passes immediate EII
+publication, three keyboard pitches, another Track's unchanged shared sample,
+Save/reload with rate/markers, page reentry and Undo. Per-oscillator Held choice
+and sound Revert pass (two tests, 8.34 s;
+`logs/eii-held-hil-process-rerun.log`). The broader oscillator/sample-edit run
+passed six cases then failed locating the standalone Save As copy in the
+source directory (`logs/eii-held-hil-rerun.log`); that check remains open.
+
+An attempted EII conversion of the four-minute `/03 Lips of Ashes.wav` exceeded
+resident RAM. Hardware returned `SAMPLE_PROCESS_NO_MEMORY`, retained the source
+binding and remained responsive. This is one low-RAM rejection check, not
+complete cancellation/recovery acceptance. The failed setup and retry captures
+are excluded from the timing table.
+
+Candidate Interpolated capture: `logs/stereo-0-ladder-20260929-183542.{log,json}`.
+Its mean is 2.41% above baseline; the peak remains below this task's 85% limit.
+The internal 20-second recording reports a clip count of 57 (peak 26,951);
+this is distinct from the five-second SSL physical capture, which reports no
+clipped ADC samples. Neither recording supplies human listening acceptance.
+
+Held capture: `logs/stereo-0-ladder-20260929-184735.{log,json}`. Mean falls
+16.67% against candidate Interpolated and 14.66% against baseline. All three
+observed outer peaks are below 85%; this approves neither broader capacity nor
+complete HV-043g. This is one run per mode, not a confidence interval. Table
+intervals derive from reported outer calls at 1 kHz; wall intervals are 606.49,
+605.79 and 606.53 seconds. Internal recording clip counts are 76, 57 and 72.
+Ordinary untagged interpolation, four-stereo/mixed channels, short-loop
+crossfade, concurrent rendering, Project/reboot recall and listening remain
+separate acceptance checks. Both oscillator mode mutations completed with
+correlated success; the original Daisy OSC debug reply omits playback itself.
+Subsequent probe/final-image runs additionally record authoritative frontend
+mode readbacks for both oscillators of every active Track.
+
+### Independent physical-output probe controls
+
+Diagnostic images replace codec output channel 0 with the existing four-frame
+pseudorandom sequence after mixing; they cannot supply capacity timing. Baseline
+probe SHA256 is
+`ca91e4b8047f078680c8ec8f2589bd9561149a67a037ded5badb3d0b5f87430c`;
+candidate probe SHA256 is
+`fdd802be0b2e21dcf35e45f059fcff13c9034da3654cd3a339f3217b66af524f`.
+Normal candidate timing uses the distinct probe-OFF image above.
+
+The SSL 2+ Mk II captures physical inputs 1/2 directly at 48 kHz PCM32,
+discarding USB loopback channels. Codec channel 0's sequence appears on **SSL
+input 2** in this cable mapping. Initial input-1 identification fails (idle RMS
+-88.89 dBFS, correlation 0.148); that is not a detected dropout. Calibration on
+input 2 identifies the sequence with anchor correlation 0.9525. Its 20-second
+idle control has minimum short-window correlation 0.8475, zero suspect events
+and zero coarse phase violations; fitted relative clock drift is 232.24 ppm.
+Evidence: `logs/eii-continuity-idle-ssl.{wav,json}` and
+`logs/eii-continuity-idle-channel2-analysis.{json,log}`.
+
+The analyzer's five control tests plus two subtests pass in the devcontainer
+(`logs/eii-continuity-analyzer-tests.log`): clock drift/filter/gain/polarity/noise
+remain continuous, complete repeated/deleted/silent 48-frame blocks are detected,
+and absent/clipped probes reject. Preserve its documented eight-frame stale
+prefix blind spot. These controls do not guarantee detection of every glitch.
+
+| 20-second SSL input-2 capture | Minimum short-window correlation | Coarse phase violations | Suspect events |
+|---|---:|---:|---:|
+| Idle baseline | 0.8475 | 0 | 0 |
+| Eight-Mono pre-Held interpolation | 0.8518 | 0 | 0 |
+| Eight-Mono candidate Interpolated | 0.8523 | 0 | 0 |
+| Eight-Mono candidate Held | 0.8441 | 0 | 0 |
+
+Loaded baseline evidence: `logs/eii-continuity-baseline-ssl.{wav,json}` and
+`logs/eii-continuity-baseline-channel2-analysis.{json,log}`. Loaded captures use
+the EII source and active controls described above, without the 20-second
+internal recording or periodic Pattern save/load in their short 40-second
+bench interval. Analysis excludes 100 ms at each capture edge. Negative results
+cover this channel, duration, load and detector sensitivity only.
+
+Candidate Interpolated continuity evidence:
+`logs/eii-continuity-interpolated-ssl.{wav,json}` and
+`logs/eii-continuity-interpolated-channel2-analysis.{json,log}`. Both oscillators
+of all eight Tracks report Interpolated through authoritative frontend snapshots
+in `logs/stereo-0-ladder-20260929-190211.json`.
+
+Held continuity evidence: `logs/eii-continuity-held-ssl.{wav,json}` and
+`logs/eii-continuity-held-channel2-analysis.{json,log}`. Its sixteen oscillator
+readbacks report Held in `logs/stereo-0-ladder-20260929-190450.json`. All four
+physical captures contain exactly 960,000 frames, no ALSA errors and no clipped
+ADC samples. No detected discontinuity is a bounded negative result, not full
+output/soak acceptance. Default input-1 analyses of loaded captures fail probe
+identification as expected; only calibrated input-2 reports populate this table.
+The older capacity findings, ordinary untagged playback and all broader
+physical/listening/recovery gates remain open.
+
+### Additional capture-profile image validation
+
+The new Emax/DSS-1/Mirage recipes share the foreground capture renderer; no new
+DSP enters the callback. The final profiling image has 65,216 bytes ITCM and
+523,688 bytes AXI SRAM in use (320/600 bytes free), unchanged from the original
+Held profiling budget; 30 unique callback SRAM bodies pass the placement audit.
+Host suites pass 1,023 Daisy, 537 frontend and 517 shared tests. Six connected
+HIL tests pass in 29.45 seconds, including all four capture recipes' immediate
+audition with a held shared source, Save/reload and Undo, independent modes,
+sound Revert and Held WXI recall. See `logs/sampler-profiles-hil.log`.
+
+Final image SHA256 identities:
+
+- Daisy profiling: `a2627c5930768b2c35a6d975770cf7a3b0a1e4cff229dc0a3e57ed8b2cbfaaf8`.
+- Daisy normal: `5c60d616fa312fdd3b00fb077df9282302dc7b6ae5d4b73776571c6d1c172061`.
+- ESP32: `b9a9e14be4521683bde53e457df800b03c41c0ca39977ab732091ba848c7f101`.
+
+These include the capture-profile changes atop `036470ff`; exact binaries are
+preserved under `logs/sampler-profiles-{profile,normal,esp32}.bin`. The matched
+three-mode table above measures the original Held candidate, not this later
+image. Separate loaded-render screens qualify only their observed workload
+and duration; they do not substitute for a final-image ten-minute/soak gate.
+
+Loaded-render screens use a fresh final profiling flash per recipe, eight Mono
+voices with both oscillators Held, and the same EII source/control workload.
+After the first Pattern/recording cycle, Process renders only **Track 1 / Osc 1's
+selected zone**; the other fifteen oscillator bindings retain their EII source.
+Singleton SD audition is intentionally closed during Process, then restarted.
+Before/after readbacks retain eight voices, zero underruns and zero dropped
+triggers. These runs screen foreground contention; they are not eight voices
+all switched to each new recipe, nor uninterrupted streamed audition.
+
+| Capture operation under load | Requested screen | Observed outer calls | Mean cycles | Peak cycles / budget | UI entry-to-completion interval | Output rate |
+|---|---:|---:|---:|---:|---:|---:|
+| EII | 125 s | 125,027 | 155,908 | 320,135 / 66.6948% | 13.50 s | 27,700 Hz |
+| Emax | 125 s | 130,034 | 156,209 | 307,563 / 64.0756% | 8.75 s | 27,778 Hz |
+| DSS-1 | 125 s | 130,035 | 156,314 | 313,712 / 65.3567% | 10.52 s | 32,000 Hz |
+| Mirage | 125 s | 130,031 | 156,272 | 308,678 / 64.3079% | 9.47 s | 30,000 Hz |
+
+The complete profiling windows can straddle the harness interval; Pattern
+operations also extend the requested wall time. Entry-to-completion includes
+UI navigation/admission/polling, not just DSP execution. These screens have
+zero inner >=70/80/90% or >100% events and no missing windows. Evidence:
+`logs/stereo-0-ladder-20260929-190902.{log,json}` and
+`logs/stereo-0-ladder-20260929-191300.{log,json}`. Foreground **per-step** DWT
+peaks are not instrumented here; complete loaded-render/soak acceptance and
+concurrent-render physical output continuity remain open.
+
+DSS-1 screen evidence: `logs/stereo-0-ladder-20260929-191703.{log,json}`. Its
+result has 431,168 frames at 32 kHz, region/loop 320,000–352,000, with unchanged
+shared bindings and no reported underruns/dropped triggers. It also has zero
+inner threshold/deadline events and no missing windows.
+
+Mirage screen evidence: `logs/stereo-0-ladder-20260929-192104.{log,json}`. Its
+result has 404,220 frames at 30 kHz, region/loop 300,000–330,000. All four
+loaded-render screens complete successfully with zero observed underruns or
+dropped triggers, zero inner threshold/deadline events and no missing windows.
+Their peaks span 64.08–66.69%; they remain short screens, not final-image
+ten-minute/soak acceptance.
+
+Normal firmware is restored to the exact Daisy/ESP32 hashes listed above; no
+probe or profiling image remains installed. The expanded six-case HIL suite
+passes on that normal image in 36.82 seconds
+(`logs/sampler-profiles-normal-hil-rerun.log`), explicitly retaining Osc1 Held
+and Osc2 Interpolated through each capture and Undo. An initial repeat exposed
+a fixture dependency: resetting samples retained the preceding Instrument's
+Held setting. The fixture now claims fresh sounds through NEW_KEYBOARD before
+binding samples; the failed test-isolation transcript remains in
+`logs/sampler-profiles-normal-hil.log`. No firmware fix was needed.
+
+The standalone Save As browse/reload failure remains separate and open.
+Physical/listening, normal untagged interpolation comparison, other channel
+mixes, per-step foreground peaks, rendering-time physical output, long soak
+and Project/reboot/card-removal recovery remain required by HV-043 and the
+broader Phase 2 gates. The 85.3713% / 86.5040% findings and subsequent capacity
+records are retained.

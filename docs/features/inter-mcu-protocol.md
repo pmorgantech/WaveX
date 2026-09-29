@@ -941,7 +941,8 @@ means unconfirmed. Leaving/reopening observes without resubmitting work.
 `MSG_SAMPLE_PROCESS_OP` / `MSG_SAMPLE_PROCESS_STATUS` use the packed definitions
 and validators in `protocol.h`. The command names a Track/oscillator/zone plus
 expected revision and Pool sample identity. Operations are GET, Normalize,
-Reverse, Trim, Print gain, Print fades, EII prep, Undo, Cancel and Save. Names are
+Reverse, Trim, Print gain, Print fades, EII prep, Undo, Cancel, Save and the
+Emax/DSS-1/Mirage capture recipes. Names are
 used only by Save. Status retains active/completed request IDs, current binding
 revision/sample ID, progress, error, Undo availability and unsaved state.
 

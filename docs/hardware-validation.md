@@ -46,6 +46,7 @@ this document owns the runnable checks and their validation status.
 - [HV-037 — Project-wide MIDI Bank Select](#hv-037--project-wide-midi-bank-select)
 - [HV-039 — Trim-rendered sample](#hv-039--trim-rendered-sample)
 - [HV-040 — Scene storage and menu](#hv-040--scene-storage-and-menu)
+- [HV-043 — EII offline preparation and tagging](#hv-043--eii-offline-preparation-and-tagging)
 - [Recording a validation session](#recording-a-validation-session)
 - [Related](#related)
 
@@ -125,6 +126,7 @@ Use Passed or Failed after recording the corresponding evidence.
 | HV-038 | Bank save with samples | Pending | Host protocol/SD tests and firmware builds; card move, failure recovery and loaded timing unrun |
 | HV-039 | Trim-rendered sample | Pending | Host PCM/sidecar tests and firmware builds; card, playback and loaded timing unrun |
 | HV-040 | Scene storage and menu | Partial | Recall/cancel HIL and short four-stereo DWT pass; listening, physical controls, persistence and full-load gates open |
+| HV-043 | Resident sampler capture and Held playback | Partial | Selected EII HIL and matched DWT recorded; physical/listening, recovery and complete loaded acceptance open |
 
 ### Cross-cutting validation inventory
 
@@ -4831,9 +4833,10 @@ deferred. Preserve the 85.3713%/86.5040% capacity findings and Phase 2 gate.
 
 ## HV-043 — EII offline preparation and tagging
 
-**Status:** Open, 2026-09-28. Host checks cover codec levels, normalization,
-stereo balance, persistence, cancellation and file-job failures. No panel,
-listening, SD recovery or loaded-render timing acceptance is claimed.
+**Status:** Partial, 2026-09-29. Host checks cover codec levels, normalization,
+stereo balance, persistence, cancellation and file-job failures. Selected
+console/touch-injected board workflows and DWT checks are recorded below.
+Panel/listening, SD recovery and complete loaded-render acceptance remain open.
 **Design:** [EII preparation](features/offline-sample-editing.md#eii-preparation-as-built-groundwork-2026-09-28),
 [Phase 4 and held-playback backlog](roadmap.md#phase-4--offline-editing-and-mangling).
 **Setup:** matching firmware, expendable SD, quiet mono/stereo PCM16 WAVs,
@@ -4869,7 +4872,7 @@ source. Include 27,700 and 48,000 Hz sources. Record both image hashes and date.
 ownership, no new audio interruption or unbounded foreground stall. This does
 not close Phase 2 capacity or approve held-sample playback. Live held-DAC integration and measured capacity remain open.
 
-- [ ] **043f — Immediate resident edits and Undo (open; EII resampling implemented, bench pending):**
+- [ ] **043f — Immediate resident edits and Undo (partial; complete bench acceptance pending):**
   follow the [common edit lifecycle](features/offline-sample-editing.md#immediate-offline-edits-with-undo-target-2026-09-29).
   Convert a 48 kHz sample to EII from a selected Instrument zone. Verify the new
   buffer reports 27,700 Hz, preserves root pitch/duration and has remapped valid
@@ -4907,7 +4910,72 @@ images compile. No connected bench device was available; listening, DWT and the
   Match listening levels; expect held stair steps/images rather than the linear
   blend. Sample Edit's streamed audition is not a mode comparison.
 
-**2026-09-29 held candidate — no physical result:** host comparisons and build
+**2026-09-29 initial held candidate — compile evidence:** host comparisons and build
 results are recorded in the callback performance log. DWT, listening and the
 85% peak threshold remain unmeasured because no bench connection is available.
 The older 85.3713% / 86.5040% capacity findings are not superseded.
+
+**2026-09-29 connected-board continuation — partial:** the
+[connected-board record](callback-performance-log.md#2026-09-29--eii-held-connected-board-continuation)
+contains image hashes, captures and measured DWT distributions. EII publication,
+three injected keyboard pitches, shared-source preservation, Save/reload with
+rate/markers, page reentry, Undo and independent oscillator choice/Revert pass.
+An oversized EII job returns NO_MEMORY without changing the binding. The wider
+sample-edit suite fails locating a standalone Save As copy; leave that check
+open. These results do not close physical/listening, Project/reboot recovery,
+cancel/stale-target or complete loaded-render checks.
+
+- [ ] **043h — Additional sampler capture recipes:** use matching firmware,
+  expendable SD and mono/stereo PCM16 sources at 22.05, 44.1, 48 and 96 kHz.
+  Follow the [capture recipes](features/offline-sample-editing.md#additional-sampler-capture-recipes-as-built-2026-09-29).
+  From Key/Pad Map → Shift → Process select each Emax, DSS-1 and Mirage recipe.
+  Verify actual rate, duration/root pitch and mapped region/loop bounds; inspect
+  PCM quantizer levels and compare quiet, silent, near-full-scale and bright
+  sources at matched listening levels. Play keys immediately, retain another
+  Track's shared source/held voice, navigate, Undo and save/reload the result,
+  Instrument and Project. Keep independent oscillator reconstruction choices.
+  Repeat under full playback/MIDI/sequence load; capture DWT, foreground peaks
+  and independent output continuity. Exercise low RAM, cancellation, stale
+  target, frontend reconnect and failed/removed-card Save. **Pass:** immutable
+  source, correct new PCM/rate/markers, no false completion or loss of Undo,
+  responsive UI/note-off and no new audio interruption. These are capture
+  approximations; passing does not establish original-circuit equivalence.
+  **Blockers:** physical/listening, SD/reboot recovery and complete loaded-render
+  checks remain unrun until their dated image/evidence records exist.
+
+**2026-09-29 final capture-profile HIL — partial:** six tests pass in 29.45 s
+(`logs/sampler-profiles-hil.log`). For EII/Emax/DSS-1/Mirage, a private result
+publishes immediately with its expected actual rate and rounded frame count;
+three injected keyboard pitches sound while another Track holds the unchanged
+looping shared source. Save/reload retains rate/region/loop markers; page
+reentry and Undo restore the original binding. Independent oscillator mode,
+sound Revert and Held Instrument save/load pass. Daisy profiling SHA256 is
+`a2627c5930768b2c35a6d975770cf7a3b0a1e4cff229dc0a3e57ed8b2cbfaaf8`;
+ESP32 is `b9a9e14be4521683bde53e457df800b03c41c0ca39977ab732091ba848c7f101`.
+Host suites pass 517 shared, 537 frontend and 1,023 Daisy tests; both device
+builds and the profiling placement audit pass. The Mirage Process host preview
+(`logs/sampler-capture-preview.png`) has readable text and unclipped softkeys;
+this is not physical LCD acceptance. Actual listening, ADC/converter transfer
+matching, Project/reboot recovery, low-RAM/cancel/stale-target breadth and
+complete loaded acceptance remain open.
+
+**2026-09-29 loaded-render screens — partial:** final profiling firmware runs
+EII, Emax, DSS-1 and Mirage Process on one selected zone during the common
+eight-Mono/two-Held-oscillator workload. All four requested 125-second screens
+complete, retain eight resident voices before/after processing and report zero
+underruns/dropped triggers; outer peaks are 66.6948%, 64.0756%, 65.3567% and
+64.3079%. Actual rate/markers publish correctly. Singleton SD audition stops
+by admission design and restarts afterward. Exact image hashes, scope and
+raw captures are in the [connected-board record](callback-performance-log.md#2026-09-29--eii-held-connected-board-continuation).
+This is not uninterrupted streaming or complete loaded/soak acceptance.
+Foreground per-step DWT and physical output continuity during rendering remain
+unmeasured; preserve all open physical/listening/recovery checks.
+
+**2026-09-29 normal-image repeat — partial:** normal Daisy
+`5c60d616fa312fdd3b00fb077df9282302dc7b6ae5d4b73776571c6d1c172061` and the
+ESP32 image above are restored. Six expanded HIL cases pass in 36.82 s
+(`logs/sampler-profiles-normal-hil-rerun.log`), including Osc1 Held/Osc2
+Interpolated preservation through every capture and Undo. Initial repeat
+failure was fixture mode carryover; claiming fresh sounds fixes isolation.
+No probe/profiling image is left installed. All unchecked acceptance remains
+open, including the separate standalone Save As browse/reload failure.

@@ -1285,8 +1285,18 @@ enum SampleProcessOp : uint8_t {
     SAMPLE_PROCESS_EII,
     SAMPLE_PROCESS_UNDO,
     SAMPLE_PROCESS_CANCEL,
-    SAMPLE_PROCESS_SAVE
+    SAMPLE_PROCESS_SAVE,
+    SAMPLE_PROCESS_EMAX,
+    SAMPLE_PROCESS_DSS1,
+    SAMPLE_PROCESS_MIRAGE
 };
+constexpr bool IsSampleProcessCapture(uint8_t op) {
+    return op == SAMPLE_PROCESS_EII || (op >= SAMPLE_PROCESS_EMAX && op <= SAMPLE_PROCESS_MIRAGE);
+}
+constexpr bool IsSampleProcessRender(uint8_t op) {
+    return (op >= SAMPLE_PROCESS_NORMALIZE && op <= SAMPLE_PROCESS_EII) ||
+           IsSampleProcessCapture(op);
+}
 enum SampleProcessError : uint8_t {
     SAMPLE_PROCESS_OK,
     SAMPLE_PROCESS_BUSY,
@@ -1312,7 +1322,7 @@ struct __attribute__((packed)) SampleProcessStatusMessage {
 };
 inline bool IsValidSampleProcessOp(const SampleProcessOpMessage& m) {
     return m.request_id && m.track < 16 && m.oscillator < 2 && m.zone < 32 &&
-           m.op <= SAMPLE_PROCESS_SAVE &&
+           m.op <= SAMPLE_PROCESS_MIRAGE &&
            (m.op == SAMPLE_PROCESS_GET || m.op == SAMPLE_PROCESS_CANCEL ||
             (m.revision && m.sample_id)) &&
            std::memchr(m.name, 0, sizeof(m.name));
@@ -1320,7 +1330,7 @@ inline bool IsValidSampleProcessOp(const SampleProcessOpMessage& m) {
 inline bool IsValidSampleProcessStatus(const SampleProcessStatusMessage& m) {
     return m.request_id && m.track < 16 && m.oscillator < 2 && m.zone < 32 && m.busy <= 1 &&
            m.progress <= 100 && m.undo <= 1 && m.unsaved <= 1 &&
-           m.completed_op <= SAMPLE_PROCESS_SAVE && m.error <= SAMPLE_PROCESS_EXISTS;
+           m.completed_op <= SAMPLE_PROCESS_MIRAGE && m.error <= SAMPLE_PROCESS_EXISTS;
 }
 
 enum SampleFileOp : uint8_t {

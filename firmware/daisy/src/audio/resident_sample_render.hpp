@@ -4,8 +4,8 @@
 
 #include "audio/mu_law.hpp"
 #include "audio/sample_gain.hpp"
-#include "eii_resample.hpp"
 #include "fade.hpp"
+#include "sampler_capture.hpp"
 #include <algorithm>
 #include <cstring>
 
@@ -22,12 +22,12 @@ class ResidentSampleRender {
         using namespace Protocol;
         if (!source || !output || source == output || metadata.bits_per_sample != 16 ||
             (metadata.channels != 1 && metadata.channels != 2) || !metadata.total_frames ||
-            !metadata.sample_rate || op < SAMPLE_PROCESS_NORMALIZE || op > SAMPLE_PROCESS_EII ||
+            !metadata.sample_rate || !IsSampleProcessRender(op) ||
             (op == SAMPLE_PROCESS_FADES && metadata.loop_crossfade_ms))
             return false;
         op_ = op;
-        if (op == SAMPLE_PROCESS_EII)
-            return eii_.Begin(source, output, metadata, workspace);
+        if (IsSampleProcessCapture(op))
+            return capture_.Begin(source, output, metadata, workspace, op);
         source_ = source;
         output_ = output;
         meta_ = metadata;
@@ -66,8 +66,8 @@ class ResidentSampleRender {
     }
     void Pump(uint32_t budget = 256) {
         using namespace Protocol;
-        if (op_ == SAMPLE_PROCESS_EII) {
-            eii_.Pump(budget);
+        if (IsSampleProcessCapture(op_)) {
+            capture_.Pump(budget);
             return;
         }
         if (!Busy() || !budget)
@@ -125,19 +125,19 @@ class ResidentSampleRender {
         }
     }
     bool Busy() const {
-        return op_ == Protocol::SAMPLE_PROCESS_EII ? eii_.Busy() : phase_ != Phase::Done;
+        return Protocol::IsSampleProcessCapture(op_) ? capture_.Busy() : phase_ != Phase::Done;
     }
     const Protocol::SampleMetadata& Metadata() const {
-        return op_ == Protocol::SAMPLE_PROCESS_EII ? eii_.Metadata() : meta_;
+        return Protocol::IsSampleProcessCapture(op_) ? capture_.Metadata() : meta_;
     }
     uint8_t Progress() const {
-        if (op_ == Protocol::SAMPLE_PROCESS_EII)
-            return eii_.Progress();
+        if (Protocol::IsSampleProcessCapture(op_))
+            return capture_.Progress();
         return Busy() ? static_cast<uint8_t>(position_ * 90ull / frames_) : 100;
     }
 
    private:
-    EiiResample eii_;
+    SampleCapture capture_;
     enum class Phase { Copy, Scale, Done };
     Phase phase_ = Phase::Done;
     const int16_t* source_ = nullptr;

@@ -173,6 +173,36 @@ update the corresponding roadmap gate if all of its criteria passed.
 commands and transcripts. Missing boards cause skips: an all-skipped run is
 not a passing hardware gate.
 
+### Resident sampler capture and reconstruction
+
+With matching firmware, loggers and the short PCM16 WAV fixture on the card,
+run inside the devcontainer:
+
+```bash
+python3 -m pytest -v tests/hil/test_sample_process.py
+```
+
+The six cases cover EII/Emax/DSS-1/Mirage publication, three injected keyboard
+pitches while another Track holds the unchanged looping source, separate
+Save/reload and Undo, independent oscillator reconstruction, sound Revert and
+Held Instrument recall. Tests replace the bench's resident bindings and loop
+metadata, leave uniquely named sample/Instrument copies, and preserve source
+WAVs/sidecars. They do not establish physical controls, listening, reboot/SD
+recovery or a complete performance gate; retain [HV-043](hardware-validation.md#hv-043--eii-offline-preparation-and-tagging).
+
+For matched timing, `bench_stereo_channels.py --prepare-eii` converts and saves
+the selected source during setup. It must fit source, destination and Undo in
+sample RAM, and have more than eleven seconds after conversion. `--playback 0`
+selects Interpolated and `--playback 1` Held on both oscillators of every active
+Track, with frontend readbacks. Omit this option on a pre-Held baseline image.
+Keep all other parameters and material matched. `--render-under-load` accepts
+a capture operation from [`protocol.h`](../firmware/shared/spi_protocol/protocol.h)
+and publishes on Track 1 after 75 seconds; use a run longer than 90 seconds.
+Process deliberately closes singleton SD audition, which the harness restarts
+after completion. This screens resident playback contention, not uninterrupted
+streaming through a render. Preserve image hashes, raw captures and partial
+results; short screens cannot replace ten-minute/soak acceptance.
+
 ### Project, Pattern and Instrument save/load
 
 With both current firmware images loaded, the serial loggers running, and a

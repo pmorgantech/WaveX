@@ -14,6 +14,22 @@
 namespace wavex_ui {
 namespace {
 using namespace WaveX::Protocol;
+constexpr uint8_t kOperations[] = {SAMPLE_PROCESS_NORMALIZE,
+                                   SAMPLE_PROCESS_REVERSE,
+                                   SAMPLE_PROCESS_TRIM,
+                                   SAMPLE_PROCESS_GAIN,
+                                   SAMPLE_PROCESS_FADES,
+                                   SAMPLE_PROCESS_EII,
+                                   SAMPLE_PROCESS_EMAX,
+                                   SAMPLE_PROCESS_DSS1,
+                                   SAMPLE_PROCESS_MIRAGE};
+uint8_t nextOperation(uint8_t current, int delta) {
+    constexpr int count = sizeof(kOperations) / sizeof(kOperations[0]);
+    for (int i = 0; i < count; ++i)
+        if (kOperations[i] == current)
+            return kOperations[(i + count + delta) % count];
+    return kOperations[0];
+}
 uint32_t nextId() {
     static uint32_t id = esp_random();
     if (!++id)
@@ -34,6 +50,12 @@ const char* operation(uint8_t op) {
             return "Print fades";
         case SAMPLE_PROCESS_EII:
             return "EII prep";
+        case SAMPLE_PROCESS_EMAX:
+            return "Emax-inspired: 27.778 kHz / 12-bit linear";
+        case SAMPLE_PROCESS_DSS1:
+            return "DSS-1-inspired: 32 kHz / 12-bit linear";
+        case SAMPLE_PROCESS_MIRAGE:
+            return "Mirage-inspired: 30 kHz / 8-bit linear";
         default:
             return "Process";
     }
@@ -106,14 +128,14 @@ class SampleProcessPage : public UIPage {
         keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
         keys[1] = {"Operation -",
                    [this] {
-                       op_ = op_ == SAMPLE_PROCESS_NORMALIZE ? SAMPLE_PROCESS_EII : op_ - 1;
+                       op_ = nextOperation(op_, -1);
                        render();
                    },
                    ready(),
                    "Waiting / processing"};
         keys[2] = {"Operation +",
                    [this] {
-                       op_ = op_ == SAMPLE_PROCESS_EII ? SAMPLE_PROCESS_NORMALIZE : op_ + 1;
+                       op_ = nextOperation(op_, 1);
                        render();
                    },
                    ready(),
@@ -163,8 +185,8 @@ class SampleProcessPage : public UIPage {
     }
     bool consoleCommand(const char* args, char* out, size_t cap) override {
         unsigned op = 0;
-        if (std::sscanf(args, "PROCESS %u", &op) == 1 && op >= SAMPLE_PROCESS_NORMALIZE &&
-            op <= SAMPLE_PROCESS_EII) {
+        if (std::sscanf(args, "PROCESS %u", &op) == 1 && op <= UINT8_MAX &&
+            IsSampleProcessRender(static_cast<uint8_t>(op))) {
             op_ = op;
             send(op_);
         } else if (!std::strcmp(args, "UNDO"))
@@ -233,11 +255,17 @@ class SampleProcessPage : public UIPage {
         std::snprintf(
             text,
             sizeof(text),
-            "Track %u / Osc %u / Zone %u\n\n%s\n\n%s\n\n%s%s\n%s",
+            "Track %u / Osc %u / Zone %u\n\n%s\n%s\n\n%s\n\n%s%s\n%s",
             address_.track + 1,
             address_.oscillator + 1,
             address_.zone + 1,
             operation(op_),
+            IsSampleProcessCapture(op_)
+                ? (op_ == SAMPLE_PROCESS_EII ? "Capture approximation with peak normalization. "
+                                               "Playback is selected in Osc."
+                                             : "Capture approximation preserves level; normalize "
+                                               "separately. Playback is selected in Osc.")
+                : "",
             fresh() ? error(status_.error) : "Waiting for backend...",
             status_.busy ? "Processing... " : "",
             status_.unsaved ? "Edited sample is unsaved." : "",

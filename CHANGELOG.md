@@ -17,7 +17,8 @@ versioning and release process.
   from Instrument → Osc → Shift and retained by sound Revert and WXI. Held
   reads the current accumulator frame without interpolation; capture processing
   stays offline. Host-grid approximation and next-note application are explicit.
-  The 85% DWT/listening acceptance remains open without a connected bench.
+  Selected connected-board HIL/DWT checks are recorded; complete 85% timing,
+  physical/listening and recovery acceptance remains open.
 
 - EII Process now filters and resamples to 27,700 Hz before stereo-linked peak
   normalization and mu-law quantization. The new resident buffer is immediately
@@ -25,6 +26,19 @@ versioning and release process.
   markers persist in the result; callback playback is unchanged by this step.
 
 ### Added
+
+- Recorded connected-board EII/Held validation: three ten-minute matched
+  runs peak at 70.68% / 71.14% / 64.87%, with Held mean 16.67% below candidate
+  Interpolated and zero reported underruns. Short calibrated physical probe
+  captures detect no discontinuity. Six final-profile HIL tests pass; complete
+  physical/listening, recovery and capacity acceptance remains open.
+
+- Added Emax-inspired 27,778 Hz/12-bit, DSS-1-inspired 32,000 Hz/12-bit and
+  Mirage-inspired 30,000 Hz/8-bit offline capture recipes in Process. They
+  filter/resample into private PCM16, preserve level and use the existing
+  immediate audition, one-step Undo and separate Save lifecycle. Playback
+  reconstruction remains an independent oscillator choice. Circuit/listening
+  equivalence and complete hardware acceptance are not claimed.
 
 - Added immediate resident sample processing from Key/Pad Map with one-step Undo,
   private PCM buffers and safe retirement. Normalize, reverse, trim and gain/fade

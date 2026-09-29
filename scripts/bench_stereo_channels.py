@@ -34,6 +34,59 @@ def accepted(state, request):
     assert state["error"] == "0", state
 
 
+def render_capture(esp, sample_id, operation):
+    from test_sample_process import open_process
+
+    open_process(esp, sample_id)
+    esp.page("PROCESS", operation)
+    deadline = time.monotonic() + 180
+    while True:
+        state = esp.state()
+        assert state["processerror"] == "0", state
+        published = int(state["processsample"]) != sample_id
+        if state["processbusy"] == "0" and published:
+            break
+        assert time.monotonic() < deadline, state
+        time.sleep(0.1)
+    assert state["processerror"] == "0", state
+    assert state["processundo"] == "1", state
+    return state
+
+
+def prepare_eii(esp, sample_id):
+    state = render_capture(esp, sample_id, 6)
+    result = int(state["processsample"])
+    esp.page("SAVE", "DWT EII " + time.strftime("%m%d %H%M%S"))
+    esp.wait_state(timeout=60, processbusy=0, processdirty=0, processerror=0)
+    esp.home()
+    return result
+
+
+def playback(daisy, track, index, mode):
+    state = daisy.cmd("OSC", track, index)
+    request = next(REQUESTS)
+    send(
+        daisy,
+        0x6A,
+        "<IIBBBBffbbBB",
+        request,
+        int(state["revision"]),
+        track,
+        index,
+        3,
+        mode,
+        1.0,
+        0.5,
+        0,
+        0,
+        1,
+        0,
+    )
+    state = daisy.cmd("OSC", track, index)
+    accepted(state, request)
+    return state
+
+
 def add_layers(daisy, track, sample_id, count):
     for zone in range(1, count):
         state = daisy.cmd("OSC", track, 0)
@@ -216,6 +269,14 @@ def main():
         required=True,
     )
     parser.add_argument("--seconds", type=float, default=605)
+    parser.add_argument("--prepare-eii", action="store_true")
+    parser.add_argument(
+        "--render-under-load",
+        type=int,
+        choices=(6, 10, 11, 12),
+        help="Publish a capture on Track 1 after 75s while playback continues",
+    )
+    parser.add_argument("--playback", type=int, choices=(0, 1))
     parser.add_argument("--record-source", type=int, choices=(0, 3))
     parser.add_argument("--arpeggiator", action="store_true")
     parser.add_argument(
@@ -304,6 +365,8 @@ def main():
         parser.error("--mono-keys requires --midi-bursts")
     if args.seconds <= 0:
         parser.error("--seconds must be positive")
+    if args.render_under_load is not None and args.seconds <= 90:
+        parser.error("--render-under-load needs more than 90 seconds")
     if args.mix_seconds <= 0:
         parser.error("--mix-seconds must be positive")
     if args.cycle_mixes and args.stereo != 0:
@@ -331,6 +394,9 @@ def main():
     offset = None
     data = {
         "source_commit": args.commit,
+        "prepare_eii": args.prepare_eii,
+        "render_under_load": args.render_under_load,
+        "playback": args.playback,
         "record_source": args.record_source,
         "arpeggiator": args.arpeggiator,
         "image_sha256": hashlib.sha256(args.image.read_bytes()).hexdigest(),
@@ -443,6 +509,9 @@ def main():
             timeout=40,
         )
         sid = int(loaded["lastid"])
+        data["original_sample"] = d.cmd("SAMPLE", sid)
+        if args.prepare_eii:
+            sid = prepare_eii(e, sid)
         meta = d.cmd("SAMPLE", sid)
         rate = int(meta["rate"])
         assert int(meta["frames"]) > rate * 11, meta
@@ -485,6 +554,26 @@ def main():
                     args.lfo_pitch_follow,
                 )
             )
+            if args.playback is not None:
+                mode = args.playback
+                data["instruments"][-1]["playback"] = [
+                    playback(d, track, index, mode) for index in (0, 1)
+                ]
+        if args.playback is not None:
+            data["playback_readback"] = []
+            e.home()
+            for track in range(active_tracks):
+                e.track(track)
+                e.open_menu("Instrument")
+                e.wait_state(oscready=1)
+                for index in (1, 2):
+                    e.page("OSC", index)
+                    oscillator_state = e.wait_state(
+                        oscready=1, osc=index, oscplayback=mode
+                    )
+                    data["playback_readback"].append(oscillator_state)
+                e.home()
+            e.track(0)
         if args.arpeggiator:
             state = d.cmd("OSC", 0, 0)
             request = next(REQUESTS)
@@ -680,6 +769,30 @@ def main():
                 bool(tick % 2),
             )
             elapsed = time.monotonic() - start
+            if (
+                args.render_under_load is not None
+                and elapsed >= 75
+                and "render" not in data
+            ):
+                before = d.state()
+                rendered = render_capture(e, sid, args.render_under_load)
+                result_id = int(rendered["processsample"])
+                data["render"] = {
+                    "began_elapsed": elapsed,
+                    "completed_elapsed": time.monotonic() - start,
+                    "before": before,
+                    "status": rendered,
+                    "metadata": d.cmd("SAMPLE", result_id),
+                    "after": d.state(),
+                }
+                # Process intentionally closes the singleton file audition.
+                # Resident voice continuity is the concurrent-render check.
+                send(d, 0x4B, "<H", sid)
+                d.wait_state(voices=voices, streaming=1)
+                e.home()
+                e.open_menu("Sequencer")
+                e.wait_state(seqready=1, seqplaying=1)
+                elapsed = time.monotonic() - start
             if elapsed >= next_file:
                 if args.record_source is not None and "capture" not in data:
                     e.home()

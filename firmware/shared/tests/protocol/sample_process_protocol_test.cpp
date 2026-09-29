@@ -7,7 +7,7 @@
 using namespace WaveX::Protocol;
 TEST(SampleProcessProtocol, RoundTripEveryOperationAndStatus) {
     std::array<uint8_t, 512> packet{};
-    for (uint8_t op = 0; op <= SAMPLE_PROCESS_SAVE; ++op) {
+    for (uint8_t op = 0; op <= SAMPLE_PROCESS_MIRAGE; ++op) {
         SampleProcessOpMessage in;
         in.request_id = 123;
         in.revision = 456;
@@ -31,6 +31,7 @@ TEST(SampleProcessProtocol, RoundTripEveryOperationAndStatus) {
     in.revision = 23;
     in.undo = 1;
     in.unsaved = 1;
+    in.completed_op = SAMPLE_PROCESS_MIRAGE;
     ASSERT_TRUE(IsValidSampleProcessStatus(in));
     ASSERT_GT(ProtocolHandler::CreatePacket(
                   packet.data(), packet.size(), MSG_SAMPLE_PROCESS_STATUS, &in, sizeof(in)),
@@ -39,6 +40,8 @@ TEST(SampleProcessProtocol, RoundTripEveryOperationAndStatus) {
     ASSERT_TRUE(
         ProtocolHandler::ParseMessage(packet.data(), MSG_SAMPLE_PROCESS_STATUS, &out, sizeof(out)));
     EXPECT_EQ(std::memcmp(&in, &out, sizeof(in)), 0);
+    in.completed_op = SAMPLE_PROCESS_MIRAGE + 1;
+    EXPECT_FALSE(IsValidSampleProcessStatus(in));
 }
 TEST(SampleProcessProtocol, RejectsUnaddressedMutationAndInvalidBounds) {
     SampleProcessOpMessage r;
@@ -58,6 +61,10 @@ TEST(SampleProcessProtocol, RejectsUnaddressedMutationAndInvalidBounds) {
     r.track = 16;
     EXPECT_FALSE(IsValidSampleProcessOp(r));
     r.track = 0;
+    r.op = SAMPLE_PROCESS_MIRAGE + 1;
+    EXPECT_FALSE(IsValidSampleProcessOp(r));
+    r.op = SAMPLE_PROCESS_EMAX;
+    EXPECT_TRUE(IsValidSampleProcessOp(r));
     std::memset(r.name, 'x', sizeof(r.name));
     EXPECT_FALSE(IsValidSampleProcessOp(r));
 }

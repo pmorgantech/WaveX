@@ -184,6 +184,37 @@ TEST_F(SampleProcessSessionTest, ReplacedInstrumentCannotUndoEvenWithSameSample)
     EXPECT_EQ(session.Status().error, SAMPLE_PROCESS_STALE);
     EXPECT_EQ(pool.Find(original)->leases, 0);
 }
+TEST_F(SampleProcessSessionTest, LinearCapturePublishesSavesAndUndoesWithoutChangingSharedSource) {
+    for (auto op: {SAMPLE_PROCESS_EMAX, SAMPLE_PROCESS_DSS1, SAMPLE_PROCESS_MIRAGE}) {
+        Request(op);
+        Finish();
+        ASSERT_EQ(session.Status().error, SAMPLE_PROCESS_OK);
+        const auto result = binding.zone.sample_id;
+        ASSERT_NE(result, original);
+        const auto& meta = pool.Find(result)->payload.meta;
+        const auto recipe = WaveX::Audio::CaptureRecipe(op);
+        EXPECT_EQ(meta.sample_rate, recipe.rate);
+        EXPECT_EQ(pool.Find(original)->payload.meta.sample_rate, 48000u);
+        EXPECT_EQ(pool.Find(original)->used_by, 2);
+        EXPECT_EQ(source[0], 500);
+        EXPECT_EQ(source[1], -1000);
+        Request(SAMPLE_PROCESS_SAVE,
+                op == SAMPLE_PROCESS_EMAX   ? "Emax"
+                : op == SAMPLE_PROCESS_DSS1 ? "DSS1"
+                                            : "Mirage");
+        Finish();
+        ASSERT_EQ(session.Status().error, SAMPLE_PROCESS_OK);
+        const auto* wave = MockFatFS::Instance().GetFile(pool.Find(result)->payload.path);
+        ASSERT_NE(wave, nullptr);
+        uint32_t rate = 0;
+        std::memcpy(&rate, wave->data() + 24, sizeof(rate));
+        EXPECT_EQ(rate, recipe.rate);
+        EXPECT_EQ(std::memcmp(wave->data() + 44, Pcm(result), meta.total_frames * 4), 0);
+        Request(SAMPLE_PROCESS_UNDO);
+        EXPECT_EQ(binding.zone.sample_id, original);
+        EXPECT_EQ(session.Status().undo, 0);
+    }
+}
 TEST(ResidentSampleRender, StereoReverseAndNormalizeAreChunkInvariant) {
     SampleMetadata m;
     m.total_frames = m.end_frame = m.loop_end = 1024;
@@ -195,8 +226,8 @@ TEST(ResidentSampleRender, StereoReverseAndNormalizeAreChunkInvariant) {
         input[i] = static_cast<int16_t>(i - 1000);
     for (auto op: {SAMPLE_PROCESS_NORMALIZE, SAMPLE_PROCESS_REVERSE, SAMPLE_PROCESS_EII}) {
         ResidentSampleRender first, second;
-        std::vector<float> work_a(EiiResample::kWorkspaceFloats),
-            work_b(EiiResample::kWorkspaceFloats);
+        std::vector<float> work_a(SampleCapture::kWorkspaceFloats),
+            work_b(SampleCapture::kWorkspaceFloats);
         ASSERT_TRUE(first.Begin(op, input.data(), a.data(), m, work_a.data()));
         ASSERT_TRUE(second.Begin(op, input.data(), b.data(), m, work_b.data()));
         while (first.Busy())

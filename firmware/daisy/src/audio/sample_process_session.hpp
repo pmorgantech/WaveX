@@ -118,9 +118,10 @@ class SampleProcessSession {
         meta.Resolve();
         SamplePool::Record* candidate = nullptr;
         void* destination = nullptr;
-        const uint32_t frames = r.op == SAMPLE_PROCESS_EII
-                                    ? EiiResample::OutputFrames(meta.total_frames, meta.sample_rate)
-                                    : meta.total_frames;
+        const uint32_t frames =
+            IsSampleProcessCapture(r.op)
+                ? SampleCapture::OutputFrames(meta.total_frames, meta.sample_rate, r.op)
+                : meta.total_frames;
         const uint64_t bytes = uint64_t(frames) * meta.channels * 2;
         if (!frames || bytes > UINT32_MAX) {
             Complete(r, SAMPLE_PROCESS_INVALID);
@@ -136,8 +137,8 @@ class SampleProcessSession {
         candidate_ = candidate->sample_id;
         if (!memory_->alloc(static_cast<uint32_t>(bytes), &candidate->payload.handle) ||
             !memory_->ptr(candidate->payload.handle, &destination) ||
-            (r.op == SAMPLE_PROCESS_EII &&
-             (!memory_->alloc(EiiResample::kWorkspaceBytes, &workspace_) ||
+            (IsSampleProcessCapture(r.op) &&
+             (!memory_->alloc(SampleCapture::kWorkspaceBytes, &workspace_) ||
               !memory_->ptr(workspace_, &scratch)))) {
             CancelCandidate();
             Complete(r, SAMPLE_PROCESS_NO_MEMORY);
