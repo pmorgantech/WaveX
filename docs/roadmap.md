@@ -385,8 +385,10 @@ host tests or a short callback screen as the full Phase 2.5 gate.
      and does not establish a useful peak gain. Extend the measured broader
      owned-code placement only through separately controlled remaining sort/
      voice-setup helpers; qualify a production layout before adopting it.
-     Tiny admission-helper inlining did not improve paired peaks; require a
-     different measured hypothesis before revisiting it.
+     Tiny helper inlining, native working masks and dense active-group scans
+     did not establish repeatable peak gains; require a different measured
+     hypothesis before revisiting them independently. Isolate voice setup and
+     exact frame-conversion arithmetic without expanding prepared records.
      Remeasure after integration onto newer develop,
      then qualify longer load and independent output continuity. Keep the
      post-step handoff boundary and include rare event collisions. Preserve

@@ -1986,6 +1986,12 @@ contrast, touch feel or rendering/audio behavior under load.
 
 ## HV-019 — Note-group allocation policy
 
+**2026-09-29 planner representation trials — still partial:** native masks,
+dense active-group scans and their combination pass 996/996/998 host tests,
+but the near-target peaks fail to repeat. They are not adopted; see
+[full counts and image identities](callback-performance-log.md#2026-09-29--bounded-admission-working-masks-and-dense-group-views).
+Independent output, integrated qualification and full capacity/listening remain open.
+
 **2026-09-29 broader D2 trial — still partial:** matched placement lowers mean
 about 0.99% and >=70% counts from 1,521 to 831 across paired screens, but
 90.12% / 90.34% peaks miss the target. It remains an unadopted diagnostic; see

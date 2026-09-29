@@ -7314,3 +7314,58 @@ Evidence: `logs/iterate-d2wide-*`, including all three configuration builds,
 source patches, address audit, section tables, expected/two actual D2 copies
 and the four dated captures. Independent output continuity, integrated-image
 qualification, long mixed-channel soak and physical listening remain open.
+
+## 2026-09-29 — Bounded admission working masks and dense group views
+
+Three isolated candidates retain source `9f44a3bf` and unchanged prepared/voice
+record sizes. Native masks keep public Group/Plan masks and high-bit validation
+64-bit while using 32-bit working masks when capacity is <=32. Two tests cover
+the highest 32-slot bit and every forbidden high bit; the existing 64-slot and
+independent feasibility tests remain. The 996-test Daisy suite passes.
+
+The separate dense-group candidate builds a contiguous prefix of active groups
+inside the existing snapshot. Its explicit prefix length bounds validation and
+victim scans; default callers still validate the full snapshot. The prefix must
+contain every active group, and no suffix entry is read. No policy, age, RNG,
+choke ordering, render-slot assignment or rejected-request effects change.
+13,824 prefix/full-snapshot comparisons, invalid-bound/suffix checks and existing
+100-batch serial-versus-batched audio/state comparisons pass (996 tests total).
+The combined candidate applies both changes and passes all four new tests
+(998 total). All three firmware configurations build for each candidate.
+
+All trials use the unchanged established combined workload with detail OFF.
+Every capture has one Pattern file cycle, 960,000 recorded frames, 18 complete
+inner windows / 90,000 calls, no missing windows and sampled SD underruns/drops
+zero. All have 135 MIDI bursts except `051822`, which runs 91.216 seconds and
+has 137; do not present that repeat as an exactly equal burst count.
+
+| UTC suffix | Candidate | Mean cycles | Peak cycles | >=70 | >=80 | >=90 | >100 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 050932 | native masks | 279,321.56 | 486,183 | 780 | 3 | 2 | 1 |
+| 051215 | native masks | 279,277.35 | 481,750 | 772 | 3 | 1 | 1 |
+| 051539 | dense groups | 280,416.64 | 389,708 | 794 | 2 | 0 | 0 |
+| 051822 | dense groups | 280,350.28 | 485,885 | 781 | 5 | 4 | 1 |
+| 052146 | combined | 278,934.54 | 464,358 | 773 | 5 | 1 | 0 |
+| 052429 | combined | 278,869.15 | 388,140 | 773 | 1 | 0 | 0 |
+
+Native masks peak at 101.2881% / 100.3646%; dense groups at 81.1892% / 101.2260%;
+the combination at 96.7413% / 80.8625%. The six/seven/six paired >=80% counts
+compare with three in the accepted short reference pair. None establishes a
+repeatable deadline-margin improvement. The lower combined mean does not
+justify adoption for the peak target, and compiler/layout changes prevent
+assigning every whole-callback difference to the intended operation. In
+particular, the dense candidate's first near-target result fails to repeat.
+All source/test experiments are restored and saved for justified combinations;
+full output/capacity/listening gates remain open. Exact frame-time arithmetic
+is a separate subsequent experiment, including a dense-group combination.
+
+Profile SHA256:
+
+- Native masks: `b087cdc3d71df6fa1c14e3aa1c174b983215f5505fc60cf5a91b5330d3b15b79`.
+- Dense groups: `c235746630e2d36fb97905e04600511d1741d223e114edc4ad4f1e33f6f2253c`.
+- Combined: `30ec55d9fb95fe4a14649734d3ad94f68cca8dbc8af2a471be7a6ad0f18e9346`.
+
+Evidence: `logs/iterate-{native-masks,dense-groups,compact-planner}-*`, exact
+patches, revision sidecars, all configuration builds/maps, host test logs and
+the six dated captures above. Newer primary sample-format work is absent from
+these isolated images; integrated qualification remains required.

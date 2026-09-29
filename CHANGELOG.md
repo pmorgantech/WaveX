@@ -1137,6 +1137,9 @@ versioning and release process.
 
 ### Changed
 
+- Recorded native-width admission masks, dense active-group scans and their
+  combination. Host tests pass, but near-80% peaks fail to repeat; none is adopted.
+
 - Recorded a broader address-matched SRAM callback-code trial: about 0.99%
   lower mean cost and fewer high-load blocks, but 90.12% / 90.34% peaks still
   miss the target. The diagnostic placement is not adopted.
