@@ -360,7 +360,8 @@ host tests or a short callback screen as the full Phase 2.5 gate.
 - **Callback preparation experiments (after concrete placement):**
   1. Isolate remaining held-key fallback placement and planner work only with
      a new measured hypothesis; the [shared admission helper](callback-performance-log.md#2026-09-28--shared-concrete-admission-helper-rejected)
-     regresses. Preserve the ITCM budget and unrelated code/data placement.
+     regresses, and the [incremental slot-count trial](callback-performance-log.md#2026-09-28--incremental-admission-slot-count-rejected)
+     leaves threshold frequency unchanged. Preserve the ITCM budget and unrelated code/data placement.
      The [ordinary-batch controlled relocation](callback-performance-log.md#2026-09-28--address-controlled-ordinary-live-batch-placement)
      does not establish a production headroom gain.
      Use the scheduler/exchange/publication scopes to isolate remaining

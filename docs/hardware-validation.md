@@ -1986,6 +1986,12 @@ contrast, touch feel or rendering/audio behavior under load.
 
 ## HV-019 — Note-group allocation policy
 
+**2026-09-28 planner-count follow-up — still partial:** the incremental occupied-
+slot count passes all 990 tests and both short workload screens but leaves
+>=80% frequency unchanged and records an isolated overrun. It is rejected;
+see [images and measurements](callback-performance-log.md#2026-09-28--incremental-admission-slot-count-rejected).
+Full capacity, independent output continuity and listening remain open.
+
 **2026-09-28 shared admission follow-up — still partial:** two full-workload
 short screens pass functional assertions but show no headroom improvement;
 the concrete helper is rejected ([images and counts](callback-performance-log.md#2026-09-28--shared-concrete-admission-helper-rejected)).

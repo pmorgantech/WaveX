@@ -13,6 +13,9 @@ versioning and release process.
 
 ### Added
 
+- Recorded and rejected incremental admission slot counting: 990 tests pass,
+  but paired callback screens show unchanged >=80% frequency and an overrun.
+
 - Added a detail-only Pattern-commit scope after scheduler attribution left
   about 46k cycles in transport/boundary work; normal/profile images are
   unchanged. Recording-copy and USB-preemption experiments remain pending.

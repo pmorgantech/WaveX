@@ -6729,3 +6729,36 @@ functional tests and awaits timing; no gain is claimed here.
 Evidence: `logs/iterate-scheduler-summary.json`, capture above,
 `iterate-commit-scope-*`, `iterate-pattern-size.{cpp,o,log}`. Output continuity,
 full mixed-channel capacity/soak and listening remain open in HV-019.
+
+## 2026-09-28 — Incremental admission slot count (rejected)
+
+Base `00f3abb`; local prototype `logs/iterate-slot-count.patch`. The validated
+planner accumulates occupied slots during its existing group validation and
+subtracts retired groups, replacing repeated population counts of the occupied
+mask. Policies, 64-slot masks, identities and rejected-request behavior remain
+unchanged. All three builds and **990 host tests** pass, including the independent
+small-snapshot feasibility oracle. This is a compiler/layout-changing comparison.
+
+SHA256: normal `9281599077bcef802234456f2e3d718e762faf009331ef11d8eda817ecb0df0d`,
+profile `96423536b95488a54625998070cf46bc4aa2c08a57a518a6800124f74454323a`,
+detail `e64963ee307d5ffa6f17791d50a1b905776f62425ad4dabcf359e0fd7d498696`.
+The profiling ON/detail OFF pair uses the preceding established combined workload,
+first after reflash and then without reboot; the frontend is unchanged.
+
+| UTC suffix | Seconds | Outer calls | Mean cycles | Peak cycles | >=70 | >=80 | >=90 | >100 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 024201 | 90.467 | 90,034 | 278,698.33 | 535,939 | 792 | 717 | 8 | 1 |
+| 024444 | 90.388 | 90,020 | 278,608.75 | 470,070 | 777 | 715 | 6 | 0 |
+
+Each capture has 18 inner windows / 90,000 calls, no missing windows, 135 MIDI
+bursts, one Pattern file cycle and 960,000 internal capture frames. Workload
+assertions pass; sampled SD underruns and drops are zero. One isolated overrun
+occurs. Pooled mean is about **278,653.54** versus reference **278,717.13**
+(-0.023%); >=80% counts are **1,432 versus 1,430**. Peaks remain 111.6540% /
+97.9313%. There is no meaningful threshold-frequency or tail improvement.
+
+**Reject this candidate** and retain the original planner. A smaller number of
+population-count expressions alone does not establish lower total cost. No new
+SSL continuity or listening test was performed; HV-019 remains open. Evidence:
+`logs/iterate-slot-count-*` patch, builds, images, symbols, tests and bench log;
+`stereo-0-ladder-20260929-{024201,024444}.{log,json}`.
