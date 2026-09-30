@@ -8775,3 +8775,112 @@ mixes, per-step foreground peaks, rendering-time physical output, long soak
 and Project/reboot/card-removal recovery remain required by HV-043 and the
 broader Phase 2 gates. The 85.3713% / 86.5040% findings and subsequent capacity
 records are retained.
+
+
+## 2026-09-30 — Selected Mirage DOC32 digital profile
+
+Three matched ten-minute trials use the existing 13.47-second stereo bench
+recording (`/wavex/recordings/DWT Source 0929 182028.wav`), prepared with Mirage
+Process to 30 kHz uniform PCM8 levels. The region loops frames 300000..330000.
+The full eight-Mono workload includes two sample oscillators per voice, Osc2
++17 cents, full-drive 24 dB WaveX filter, three envelopes, two sine LFOs,
+eight routes per Instrument, four locks per step, SD audition, live filter
+changes and Pattern save/load every 60 seconds. Streaming pauses/restarts for
+file cycles by the existing admission design. This is selected digital-path
+evidence, not factory Mirage or full-load acceptance.
+
+All images use 480 MHz, 48 kHz/48-frame blocks, UART, QSPI `-O2`, profiling ON,
+callback detail and output probe OFF. Raw metadata/logs share the stems below;
+`logs/mirage-doc-matched-summary.json` contains hashes, observed counts and
+source/region metadata. The candidate is `c4f9dbb5 + Mirage DOC32`; final
+constant/comment refinements are proven byte-identical to the measured binaries.
+
+| Image/mode | UTC capture suffix | Actual seconds | Outer mean cycles | Outer peak cycles | Peak budget | Pattern cycles |
+|---|---|---:|---:|---:|---:|---:|
+| c4f9dbb5 Held | 084603 | 606.26 | 144934.54 | 277178 | 57.7454% | 10 |
+| Candidate Held | 085800 | 606.03 | 148134.20 | 284236 | 59.2158% | 10 |
+| Candidate DOC32 | 083408 | 606.73 | 223203.69 | 362042 | 75.4254% | 10 |
+
+Each capture is `logs/stereo-0-ladder-20260930-<suffix>`. Each reports zero
+sampled underruns/dropped triggers. DOC32 has 122 observed complete inner
+windows / 610000 calls and no missing IDs; candidate Held has 121 / 605000
+and no missing IDs. Baseline Held has 121 / 605000 with **one missing window**;
+do not infer its counts or peak. DOC32 has nine observed inner calls >=70%,
+none >=80% or >100%; observed Held windows have none >=70%. Inner counts
+exclude profiler aggregation and
+are not a DMA deadline detector. Their boundaries need not align to the
+benchmark's start or file operations.
+
+Candidate Held mean rises **2.21%** in this pair, consistent with the additional
+mode/state/placement cost; this single pair does not isolate those contributions
+or qualify a systematic tail change. DOC32 mean is **50.68%** above candidate
+Held. Its peak exceeds the broader 70% target: **capacity acceptance remains
+open**. The earlier 85% resident/EII/Held task exception and previous 85.3713%,
+86.5040% and >100% capacity findings remain unchanged. No phase/release gate is
+closed by this record.
+
+| Artifact | SHA256 |
+|---|---|
+| Baseline profiling (`logs/sampler-profiles-profile.bin`) | `a2627c5930768b2c35a6d975770cf7a3b0a1e4cff229dc0a3e57ed8b2cbfaaf8` |
+| Candidate profiling (`logs/mirage-doc-profile.bin`) | `c43975d497c76586916a8f844d5a2c4cd05c6a814b786cafb780c256d8ce6693` |
+| Candidate normal (`logs/mirage-doc-normal.bin`) | `308adcb56b2ab05e28cdd860a40647ff347fd748cd01f77c0e35fa1ea9ceae6a` |
+| Frontend (`logs/mirage-doc-esp32.bin`) | `a7572d77e97681365c44c1d630beaaff16f0393d6c437fb79b54aaa24cf16c17` |
+| Candidate physical probe (`logs/mirage-doc-probe.bin`) | `8435ea4784cb0c0189f5075b26989a6bf8d3837124fc9e777a90436801497f7b` |
+
+Normal/profile/probe builds and the callback placement audit pass (34 selected
+function bodies). Profiling uses 64992 bytes ITCM, 65152 bytes static DTCM and
+523688 bytes AXI SRAM: only 544/384/600 bytes remain before the respective
+64 KiB ITCM/static-DTCM and 512 KiB AXI ceilings. D2 usage is 164608 bytes.
+These are linked placement limits, not a runtime stack/heap or capacity pass.
+The full-length song first returned NO_MEMORY for capture; using the bounded
+recording resolves fixture capacity. The retry exposed stale previous error
+readback while a new render was busy; the bench helper now evaluates completion
+errors after busy clears. The production render lifecycle is unchanged.
+
+Host suites pass 522 shared, 537 frontend and 1026 Daisy tests, including native
+accumulator addressing, exact rational timing/edge boundaries, frequency-word
+rounding/saturation, independent waveform interval references, long regions,
+short-loop/high-pitch bounds, slice equivalence, per-note immutability, Revert,
+WXI and packet round trips. Required pre-commit hooks pass. Selected physical
+and normal-image HIL results are recorded below and at HV-043i; native chip
+modes/slot phase, analog transfer, physical listening, Project/reboot recovery
+and complete load breadth remain open.
+
+
+### Physical output continuity (selected short check)
+
+Probe image `8435ea...` runs the same DOC32 workload for 126.50 seconds
+(`logs/stereo-0-ladder-20260930-091058.{json,log}`), with two Pattern file cycles
+and zero sampled underruns/drops. Outer peak is 358759 cycles (74.7415%); this
+instrumented short run is not a replacement for the probe-OFF timing trials.
+A twenty-second SSL2+ Mk II capture retains physical inputs 1/2 and discards
+USB loopback 3/4. Input 2 carries the injected output probe. The capture spans
+loaded playback and the first Pattern file cycle, contains 960000 frames,
+returns status 0 and has no clipping. Raw evidence is
+`logs/mirage-doc-continuity-ssl.{wav,json,stderr}`.
+
+The existing analyzer uses threshold 0.82, accounts for 232.29 ppm clock drift,
+and finds **zero coarse bad windows and zero suspect events** across 39597
+fine windows. Minimum fine correlation is 0.84199; maximum coarse phase error
+is 0.10215 frames. The first/last 0.1 seconds are excluded. Evidence:
+`logs/mirage-doc-continuity-analysis.{json,log}`. On the first two seconds of
+that physical recording, synthetic 48-frame repeat/silence/deletion controls
+are detected while the clean control passes
+(`logs/mirage-doc-continuity-controls.{json,log}`). These controls establish
+sensitivity for the inserted faults, not proof of every possible hardware miss.
+This is short output-continuity evidence; it does not measure Mirage analog
+transfer, certify waveform fidelity/listening or close a full-load/soak gate.
+
+
+### Normal-image restoration and repeat
+
+The normal Daisy/frontend artifacts in the table above are installed; no
+profiling/probe image is left running. The first normal DFU attempt fails during
+ERASE_PAGE status and leaves Daisy enumerated in DFU; retrying the identical
+artifact completes successfully. Expanded paired-board HIL passes **eight
+cases in 41.40 seconds** (`logs/mirage-doc-hil-normal.log`): capture/Undo retains
+DOC32 on the Mirage case, independent oscillator selection and Revert work for
+Held and DOC32, and both modes survive WXI save/load and injected-key audition.
+The final empty/idle session is recorded in
+`logs/mirage-doc-normal-final-state.json`. These selected workflows leave all
+unchecked HV-043i and prior roadmap acceptance open.

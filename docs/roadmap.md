@@ -192,7 +192,10 @@ Implement the requested [immediate offline edits with Undo](features/offline-sam
 3. Validate the 27,700 Hz EII conversion at HV-043: listening, keyboard audition,
    mapped markers, SD persistence/recovery and concurrent-render timing. Host
    results do not close the physical gate.
-4. Validate Emax, DSS-1 and Mirage capture recipes at HV-043h, including matched
+4. Validate opt-in Mirage DOC32 at HV-043i: factory scan-register/timing evidence,
+   measured reconstruction/filter matching, listening, persistence/recovery and
+   full-load output continuity. Keep its fixed selected configuration explicit.
+   Validate Emax, DSS-1 and Mirage capture recipes at HV-043h, including matched
    listening, persistence/recovery and rendering under load. Add
    compression/excitation through the same transaction interface. Resolve the
    Ensoniq model before its recipe; do not generalize the EII compander to every

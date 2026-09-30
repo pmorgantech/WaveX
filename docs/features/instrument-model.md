@@ -440,13 +440,14 @@ concerns, not an additional saved owner of oscillator Mono.
 
 ### Oscillator reconstruction (2026-09-29, bench acceptance open)
 
-Instrument → Osc → Shift → Use Held / Use Interp selects reconstruction for
+Instrument → Osc → Shift cycles Interpolated → Held → Mirage DOC32 → Interpolated for
 new notes in that oscillator. Preparation tags do not change this setting.
 It travels through immutable prepared triggers, sound Revert, WXI and embedded
 Instrument snapshots. Existing voices keep their captured mode. The OSC header
-now has 19 bytes: appended `held` defaults false for 17/18-byte files; invalid
-mode bytes are rejected. Older readers skip it and play interpolated; saving
-with old firmware loses this setting.
+has 19 bytes: byte 18 is `playback` (0 Interpolated, 1 Held, 2 Mirage DOC32),
+with absent bytes defaulting to 0 in 17/18-byte files. Invalid choices are
+rejected on read/write. Firmware supporting only 0/1 rejects a DOC32 file;
+earlier 17/18-byte readers skip the extension. Use matching firmware for DOC32.
 
 Held uses the same Q24 source-rate/pitch accumulator and loop/tail handling as
 linear interpolation, reading only `floor(phase)`. Both oscillators, stereo,
@@ -463,3 +464,8 @@ The shared phase, envelope, modulation, filter and mixing costs remain. A mode
 branch is paid per source read, and extra code changes instruction placement;
 these facts alone cannot predict whole-callback peak savings. See HV-043g for
 matched DWT and output-continuity acceptance at the user's 85% task limit.
+
+Mirage DOC32 is opt-in and captures its mode on each new note. It uses the
+[selected digital profile](vintage-sampler-math.md#mirage-doc32-as-built-2026-09-30),
+not the Held mode's host-grid cursor. WXI, embedded Project/Bank sounds and
+Revert retain all three values. Streamed Sample Edit audition stays interpolated.

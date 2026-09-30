@@ -1,6 +1,7 @@
 # Vintage sampler math at a fixed 48 kHz engine rate
 
-**Status:** research models below are distinct from the current implementation.
+**Status:** research models below are distinct from the current implementation,
+except the explicitly labeled DOC32 section at the end.
 [EII Process](offline-sample-editing.md#eii-preparation-as-built-groundwork-2026-09-28)
 now filters/resamples to 27,700 Hz, normalizes and compands into a resident PCM16
 version with Undo. Independent Interpolated/Held oscillator selection implements
@@ -11,6 +12,7 @@ at [HV-043](../hardware-validation.md#hv-043--eii-offline-preparation-and-taggin
 
 ## Contents
 
+- [Mirage DOC32 as built](#mirage-doc32-as-built-2026-09-30)
 - [Data and ownership](#data-and-ownership)
 - [Capture clock and playback clock](#capture-clock-and-playback-clock)
 - [Companding with an exact zero](#companding-with-an-exact-zero)
@@ -415,3 +417,62 @@ complete EII emulation from those numbers.
 - [Offline sample editing](offline-sample-editing.md)
 - [Project principles](../project-principles.md)
 - [Daisy real-time audio guide](../daisy_rt_audio_coding_guide.md)
+
+## Mirage DOC32 as built (2026-09-30)
+
+This opt-in digital profile uses an explicit **8 MHz clock and 32 enabled DOC
+slots**, yielding `8,000,000 / (8 * (32 + 2)) = 29,411.7647059` scans/s.
+The scan population stays fixed when WaveX notes start/stop. It is a selected
+configuration, not verified factory timing for every Mirage OS or sound.
+Mirage musical polyphony is eight notes; that does not establish the DOC's
+enabled slot count. The [ES5503 manufacturer data](https://6502.org/documents/datasheets/ensoniq/ensoniq_5503_digital_oscillator_chip.pdf)
+and [MAME's executable reference](https://github.com/mamedev/mame/blob/master/src/devices/sound/es5503.cpp)
+support separating accumulator addressing from the scan clock.
+
+| Data | Owner / rule |
+|---|---|
+| Saved playback choice | Instrument oscillator; 0/1 retain existing meanings, 2 selects DOC32 |
+| PCM16 asset and actual rate | Immutable Sample Pool source; capture tags do not activate DOC32 |
+| Frequency word, source cursor, rational scan phase, held L/R | One callback-owned source; captured per note; live pitch changes the word without resetting either clock |
+| Selected clock/slots/resolution | Compile-time profile, shared reference math; independent of sounding WaveX voice count |
+
+`mirage_doc.hpp` provides the chip's 24-bit accumulator and size/resolution
+address primitive. Runtime uses the resolution-0, size-0 **Q9 increment**, with
+`frequency = round(actual_rate * pitch / scan_rate * 512)`, clamped to 0..65535.
+It extends the integer address across arbitrary WaveX regions instead of
+wrapping the address every 256 bytes or the accumulator every 32768 frames.
+Rounding changes pitch slightly: a 30 kHz root asset requests 522.24 and uses
+522, giving 29,986.2132 source frames/s. Capture remains the existing independent
+30 kHz recipe. Other table/resolution modes remain research.
+
+Each scan reads the current address without adjacent-address interpolation.
+After existing channel/downmix and optional seam mapping, it rounds/saturates
+to signed PCM8 levels and holds those amplitudes until the next scan. WaveX's
+explicit region end replaces the native raw-byte-zero stop sentinel, so PCM
+silence remains playable. Stereo uses a shared clock with separate held L/R;
+long regions, envelopes, musical filters, source gains and crossfades are WaveX
+extensions, not a full DOC register/DAC-volume or Mirage voice-board emulation.
+Disable seam crossfade for unblended reads. Large increments wrap loops with
+bounded integer remainder arithmetic; no per-edge traversal depends on pitch.
+
+The 48 kHz converter uses an exact rational scan phase (125/204 scans per
+output frame) and integrates the held signal over each host-frame interval.
+At most one scan edge occurs per interval. This box aperture over `[n/48000, (n+1)/48000)` blends DAC
+steps at fractional times; it never interpolates WaveRAM addresses. Its extra
+`sinc(f/48000)` aperture response is a declared host-conversion approximation,
+not an ideal anti-alias filter or measured analog reconstruction. Residual
+above-24-kHz image foldover and analog filtering need measured refinement.
+Note-on starts with address zero relative to the region and a scan at time zero;
+clock/cursor survive render slices, pitch edits and loops. Per-note scan phase
+is a deterministic adapter choice, not the original chip's global voice-slot
+phase or measured note-on latency. Host test engines
+below the selected scan rate fall back to Held; production remains 48 kHz.
+
+DOC state adds 12 bytes per source. Source initialization, optional frequency
+math and DOC reads are selected into copied cacheable CPU D2 SRAM to keep the
+profiling image inside ITCM; the ELF placement audit guards emitted bodies.
+Host reference/persistence tests and selected connected-board checks are tracked
+at HV-043i. Factory scan-register traces, paired-oscillator modes, native byte
+termination, DAC gain/settling, analog transfer and long physical acceptance
+remain open. This profile does not resolve EII feedback decoding or establish
+DSS-1/Emax/FZ-1 playback topology.

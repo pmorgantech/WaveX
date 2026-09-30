@@ -580,6 +580,10 @@ These rules are mandatory for all new code. Most past instability (SPI corruptio
    peripheral/audio startup. Early-boot code must not depend on it. Link assertions
    and `scripts/check_callback_placement.py` guard size/bounds and emitted body
    placement. This section is distinct from foreground data and DMA buffers.
+   Mirage DOC32 source initialization, frequency conversion and reads use this
+   section to keep the profiling image inside ITCM; callback-owned scan/held
+   state remains in the existing voice object. See the [digital profile](features/vintage-sampler-math.md#mirage-doc32-as-built-2026-09-30)
+   and HV-043i for scope and timing evidence.
 8. **Callback-owned pending voice DSP (as built):** admission, identities,
    envelopes, releases and event offsets remain immediate. Per-slot owned trigger
    records can defer source/filter/LFO setup until its first observation in the

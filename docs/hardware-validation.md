@@ -4979,3 +4979,62 @@ Interpolated preservation through every capture and Undo. Initial repeat
 failure was fixture mode carryover; claiming fresh sounds fixes isolation.
 No probe/profiling image is left installed. All unchecked acceptance remains
 open, including the separate standalone Save As browse/reload failure.
+
+
+- [ ] **043i — Mirage DOC32 digital playback:** use matching normal/profiling
+  images, expendable SD and the [selected DOC32 profile](features/vintage-sampler-math.md#mirage-doc32-as-built-2026-09-30).
+  Load mono/stereo quiet, bright and near-full-scale PCM at known actual rates;
+  select Instrument → Osc → Shift → Use Mirage independently on each oscillator.
+  Verify next-note application, unchanged held notes, capture independence,
+  sound Revert and WXI/Project/reboot recall. Audition root ±octaves, fine pitch,
+  live modulation, short loops, long regions, fades, channel selection and seam
+  crossfade. Confirm bounded timing at extreme pitch. Run matched Interpolated,
+  Held and DOC32 DWT trials and an independent calibrated physical continuity
+  probe under the combined loaded scenario; retain all prior capacity findings.
+  Compare original-hardware scan/register traces before changing the selected
+  slot population; measure frequency quantization, DAC reconstruction and analog
+  filter transfer separately from capture processing. **Pass:** reference timing
+  and persistence match the documented selected configuration, no new underruns,
+  dropped triggers or physical interruption; timing remains within the applicable
+  capacity limit. **Blockers:** factory scan configuration, analog matching,
+  physical listening, complete load breadth and Project/reboot recovery are open.
+
+
+**2026-09-30 DOC32 timing/reference validation — partial:** three matched
+606-second eight-Mono/two-oscillator trials and ten Pattern file cycles each
+complete. Baseline Held / candidate Held / candidate DOC32 peaks are
+57.7454% / 59.2158% / 75.4254%; all report zero sampled underruns/dropped
+triggers. DOC32 exceeds the broader 70% target; no capacity or phase gate is
+closed. Exact image identities, workload, counts and linked memory limits are
+in the [connected-board record](callback-performance-log.md#2026-09-30--selected-mirage-doc32-digital-profile).
+Host suites pass 522 shared, 537 frontend and 1026 Daisy tests; normal/profile/
+probe images and 34-body placement audit pass. Seven initial paired-board HIL
+cases pass in 38.84 seconds (`logs/mirage-doc-hil-profile.log`), including Held
+and DOC32 WXI recall. Capture/mode/Revert coverage is expanded for the final
+normal-image repeat. Factory register traces/slot phase, analog matching,
+physical listening, complete load breadth and Project/reboot recovery remain
+open. Preserve all earlier capacity findings and the existing task exception.
+
+
+**2026-09-30 physical continuity — partial:** the probe image above completes
+126.50 seconds of loaded DOC32 playback and two Pattern file cycles. A
+20-second physical SSL2+ capture has 960000 frames, no clipping and no detected
+coarse phase faults or suspect continuity events at threshold 0.82; synthetic
+repeat/silence/deletion controls are detected. Only physical input 2 is analyzed;
+USB loopback inputs are excluded. The first/last 0.1 seconds are unassessed.
+Exact metrics and evidence are in the linked connected-board record. This
+short check does not close listening, analog transfer, complete load breadth,
+Project/reboot recovery or capacity acceptance.
+
+
+**2026-09-30 normal-image repeat — partial:** normal Daisy SHA256
+`308adcb56b2ab05e28cdd860a40647ff347fd748cd01f77c0e35fa1ea9ceae6a`
+and frontend
+`a7572d77e97681365c44c1d630beaaff16f0393d6c437fb79b54aaa24cf16c17`
+are restored. Eight expanded HIL cases pass in 41.40 seconds
+(`logs/mirage-doc-hil-normal.log`), including Mirage capture/Undo with DOC32,
+per-oscillator selection, Held/DOC32 sound Revert and WXI recall. An initial
+DFU erase-status USB error is recovered by retrying the identical artifact.
+The bench returns to an empty idle session with no probe/profiling firmware
+installed; final state is in `logs/mirage-doc-normal-final-state.json`.
+This does not close any unchecked factory, listening, recovery or capacity gate.

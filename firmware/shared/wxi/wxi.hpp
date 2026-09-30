@@ -38,6 +38,7 @@
 
 #include "audio/arp_config.hpp"
 #include "audio/note_policy.hpp"
+#include "audio/sample_playback.hpp"
 #include "wxcf/wxcf.hpp"
 #include <cstddef>
 #include <cstdint>
@@ -160,7 +161,7 @@ struct Oscillator {
     int8_t fine_tune = 0;
     uint8_t keytrack = 1;  // 1 = pitch follows the note; 0 = fixed (pads)
     bool mono = false;     // explicit stereo downmix, sampled on note-on
-    bool held = false;     // host-grid zero-order hold, independently selected
+    uint8_t playback = 0;  // Audio::Playback choice, independently selected
     uint8_t zone_count = 0;
     Zone zones[kMaxZonesPerOsc];
 };
@@ -484,7 +485,7 @@ inline void EncodeOscHeader(const Oscillator& osc, uint8_t* b) {
     WriteI8(b + 15, osc.fine_tune);
     b[16] = osc.keytrack;
     b[17] = osc.mono ? 1 : 0;
-    b[18] = osc.held ? 1 : 0;
+    b[18] = osc.playback;
 }
 
 inline void DecodeOscHeader(const uint8_t* b, Oscillator& osc) {
@@ -497,7 +498,7 @@ inline void DecodeOscHeader(const uint8_t* b, Oscillator& osc) {
     osc.fine_tune = ReadI8(b + 15);
     osc.keytrack = b[16] ? 1 : 0;
     osc.mono = b[17] != 0;
-    osc.held = b[18] == 1;
+    osc.playback = b[18];
 }
 
 inline void EncodeFilt(const Filter& f, uint8_t* b) {
@@ -619,6 +620,9 @@ inline uint32_t TotalFileSize(const InstrumentFile& doc) {
 inline Result Write(Wxcf::IoContext io, const InstrumentFile& doc) {
     if (!Allocation::Valid(doc.allocation) || !Arp::Valid(doc.arp))
         return Result::BadChunk;
+    for (const auto& osc: doc.osc)
+        if (!Audio::Playback::Valid(osc.playback))
+            return Result::BadChunk;
     Wxcf::Writer w(io);
     uint8_t buf[kScratchBytes];
 
@@ -762,7 +766,7 @@ inline Result ReadOscChunk(Wxcf::Reader& r, uint32_t payload_len, Oscillator& ou
     if (zone_count > kMaxZonesPerOsc)
         return Result::TooManyZones;
 
-    if (buf[18] > 1)
+    if (!Audio::Playback::Valid(buf[18]))
         return Result::BadChunk;
     DecodeOscHeader(buf, out);
     out.zone_count = static_cast<uint8_t>(zone_count);

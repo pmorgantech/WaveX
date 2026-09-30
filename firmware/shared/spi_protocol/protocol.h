@@ -8,6 +8,7 @@
 #include "audio/instrument_tags.hpp"
 #include "audio/lfo_config.hpp"
 #include "audio/note_policy.hpp"
+#include "audio/sample_playback.hpp"
 #include <cstring>
 
 namespace WaveX {
@@ -3008,13 +3009,14 @@ struct InstOscOpMessage {
 struct InstOscSyncMessage {
     uint32_t request_id = 0, completed_request_id = 0, revision = 0;
     uint8_t track = 0, oscillator = 0, valid = 0, busy = 0;
-    uint8_t error = 0, type = 0, zones = 0, playback = 0;  // 0 interpolated, 1 held (next note)
+    uint8_t error = 0, type = 0, zones = 0, playback = 0;  // Audio::Playback choice (next note)
     InstOscSettings value{};
 } __attribute__((packed));
 static_assert(sizeof(InstOscOpMessage) == 24, "oscillator request wire size");
 static_assert(sizeof(InstOscSyncMessage) == 32, "oscillator snapshot wire size");
 inline bool IsValidInstOscOp(const InstOscOpMessage& m) {
-    if (!m.request_id || m.track >= 16 || m.oscillator >= 2 || m.source >= 2 ||
+    if (!m.request_id || m.track >= 16 || m.oscillator >= 2 ||
+        (m.op == INST_OSC_SET_PLAYBACK ? !Audio::Playback::Valid(m.source) : m.source >= 2) ||
         m.op > INST_OSC_SET_PLAYBACK || m.value.mono > 1)
         return false;
     if (m.op == INST_OSC_GET)
@@ -3024,7 +3026,7 @@ inline bool IsValidInstOscOp(const InstOscOpMessage& m) {
     if (m.op == INST_OSC_COPY_EMPTY)
         return m.source != m.oscillator;
     if (m.op == INST_OSC_SET_PLAYBACK)
-        return true;  // source carries playback mode, validated 0..1 above
+        return true;  // source carries a validated Audio::Playback choice
     // Inclusive comparisons reject infinities and NaNs without a libm dependency.
     return m.value.level >= 0 && m.value.level <= 64 && m.value.mix >= 0 && m.value.mix <= 1 &&
            m.value.keytrack <= 1;

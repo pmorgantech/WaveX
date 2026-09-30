@@ -160,10 +160,14 @@ TEST(OscillatorModel, PlaybackHasIndependentNextNoteRequestAndValidatedReadback)
     ASSERT_TRUE(m.Accept(s));
     EXPECT_FALSE(m.Pending());
     EXPECT_FALSE(m.Dirty());
-    EXPECT_EQ(m.Request(12, INST_OSC_SET_PLAYBACK).source, 0);
+    EXPECT_EQ(m.Request(12, INST_OSC_SET_PLAYBACK).source, 2);
+    EXPECT_EQ(m.Request(12, INST_OSC_SET_PLAYBACK, 0).source, 0);
     m.Expect(12);
     s.request_id = 12;
     s.playback = 2;
+    ASSERT_TRUE(m.Accept(s));
+    EXPECT_EQ(m.Request(13, INST_OSC_SET_PLAYBACK).source, 0);
+    s.playback = 3;
     EXPECT_FALSE(m.Accept(s));
-    EXPECT_EQ(m.Snapshot().playback, 1);
+    EXPECT_EQ(m.Snapshot().playback, 2);
 }

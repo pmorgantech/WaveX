@@ -155,7 +155,7 @@ class UIInstrumentPage : public UIPage {
     void readOscillator();
     void serviceOscillator();
     void selectOscillator(uint8_t oscillator);
-    void applyOscillator(uint8_t operation);
+    void applyOscillator(uint8_t operation, uint8_t playback = 0xFF);
     void refreshOscillator();
     static void tick(lv_timer_t* timer);
     int stage_ = 0;  ///< index into Stage, and the active tab index

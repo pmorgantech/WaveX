@@ -34,7 +34,7 @@ TEST(OscillatorProtocol, SettingsCopyAndReadbackRoundTrip) {
     in.valid = 1;
     in.type = 1;
     in.zones = 32;
-    in.playback = 1;
+    in.playback = 2;
     in.value = {0.25f, 0.75f, 48, -100, 1, 1};
     ASSERT_GT(
         ProtocolHandler::CreatePacket(wire.data(), wire.size(), MSG_INST_OSC_SYNC, &in, sizeof(in)),
@@ -104,11 +104,23 @@ TEST(OscillatorProtocol, PlaybackModeIsIndependentAndRejectsUnknownModes) {
     InstOscOpMessage m;
     m.request_id = m.revision = 1;
     m.op = INST_OSC_SET_PLAYBACK;
-    for (uint8_t mode: {0, 1}) {
+    for (uint8_t mode: {0, 1, 2}) {
         m.source = mode;
-        EXPECT_TRUE(IsValidInstOscOp(m));
+        ASSERT_TRUE(IsValidInstOscOp(m));
+        std::array<uint8_t, 128> wire{};
+        ASSERT_GT(
+            ProtocolHandler::CreatePacket(wire.data(), wire.size(), MSG_INST_OSC_OP, &m, sizeof(m)),
+            0);
+        InstOscOpMessage decoded;
+        ASSERT_TRUE(
+            ProtocolHandler::ParseMessage(wire.data(), MSG_INST_OSC_OP, &decoded, sizeof(decoded)));
+        EXPECT_EQ(std::memcmp(&m, &decoded, sizeof(m)), 0);
     }
+    m.op = INST_OSC_COPY_EMPTY;
     m.source = 2;
+    EXPECT_FALSE(IsValidInstOscOp(m));
+    m.op = INST_OSC_SET_PLAYBACK;
+    m.source = 3;
     EXPECT_FALSE(IsValidInstOscOp(m));
     m.source = 1;
     m.revision = 0;

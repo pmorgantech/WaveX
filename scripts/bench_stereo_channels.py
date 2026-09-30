@@ -42,10 +42,13 @@ def render_capture(esp, sample_id, operation):
     deadline = time.monotonic() + 180
     while True:
         state = esp.state()
-        assert state["processerror"] == "0", state
+        # The page retains the previous result until the new operation's
+        # first snapshot. Only a completed operation owns its final error.
         published = int(state["processsample"]) != sample_id
-        if state["processbusy"] == "0" and published:
-            break
+        if state["processbusy"] == "0":
+            assert state["processerror"] == "0", state
+            if published:
+                break
         assert time.monotonic() < deadline, state
         time.sleep(0.1)
     assert state["processerror"] == "0", state
@@ -53,10 +56,10 @@ def render_capture(esp, sample_id, operation):
     return state
 
 
-def prepare_eii(esp, sample_id):
-    state = render_capture(esp, sample_id, 6)
+def prepare_capture(esp, sample_id, operation):
+    state = render_capture(esp, sample_id, operation)
     result = int(state["processsample"])
-    esp.page("SAVE", "DWT EII " + time.strftime("%m%d %H%M%S"))
+    esp.page("SAVE", "DWT Capture " + time.strftime("%m%d %H%M%S"))
     esp.wait_state(timeout=60, processbusy=0, processdirty=0, processerror=0)
     esp.home()
     return result
@@ -270,13 +273,14 @@ def main():
     )
     parser.add_argument("--seconds", type=float, default=605)
     parser.add_argument("--prepare-eii", action="store_true")
+    parser.add_argument("--prepare-capture", type=int, choices=(6, 10, 11, 12))
     parser.add_argument(
         "--render-under-load",
         type=int,
         choices=(6, 10, 11, 12),
         help="Publish a capture on Track 1 after 75s while playback continues",
     )
-    parser.add_argument("--playback", type=int, choices=(0, 1))
+    parser.add_argument("--playback", type=int, choices=(0, 1, 2))
     parser.add_argument("--record-source", type=int, choices=(0, 3))
     parser.add_argument("--arpeggiator", action="store_true")
     parser.add_argument(
@@ -363,6 +367,8 @@ def main():
         parser.error("--melodic requires homogeneous channels and Poly policy")
     if args.mono_keys and not args.midi_bursts:
         parser.error("--mono-keys requires --midi-bursts")
+    if args.prepare_eii and args.prepare_capture is not None:
+        parser.error("choose one preparation recipe")
     if args.seconds <= 0:
         parser.error("--seconds must be positive")
     if args.render_under_load is not None and args.seconds <= 90:
@@ -395,6 +401,7 @@ def main():
     data = {
         "source_commit": args.commit,
         "prepare_eii": args.prepare_eii,
+        "prepare_capture": args.prepare_capture,
         "render_under_load": args.render_under_load,
         "playback": args.playback,
         "record_source": args.record_source,
@@ -510,8 +517,10 @@ def main():
         )
         sid = int(loaded["lastid"])
         data["original_sample"] = d.cmd("SAMPLE", sid)
-        if args.prepare_eii:
-            sid = prepare_eii(e, sid)
+        if args.prepare_eii or args.prepare_capture is not None:
+            sid = prepare_capture(
+                e, sid, 6 if args.prepare_eii else args.prepare_capture
+            )
         meta = d.cmd("SAMPLE", sid)
         rate = int(meta["rate"])
         assert int(meta["frames"]) > rate * 11, meta

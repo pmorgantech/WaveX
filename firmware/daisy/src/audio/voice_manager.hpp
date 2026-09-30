@@ -1,5 +1,6 @@
 #pragma once
 
+#include "audio/mirage_doc.hpp"
 #include "audio/sample_loop.hpp"
 #include "midi_modulation.hpp"
 #include "voice_lfo.hpp"
@@ -111,9 +112,10 @@ struct VoiceSampleState {
     uint8_t channel_mode = Protocol::SAMPLE_CH_AS_RECORDED;
     uint8_t src_channels = 1;  // native PCM interleave stride
     bool stereo = false;       // preserve both source channels for this note
-    bool held = false;         // next-note source reconstruction, no live mutation
-    PlaybackPhase phase;       // exact frame + fractional playback position
-    float increment = 1.0f;    // playback rate (pitch), from note/root_note
+    uint8_t playback = 0;      // next-note source reconstruction, no live mutation
+    Audio::MirageDoc::HoldClock doc;
+    PlaybackPhase phase;     // exact frame + fractional playback position
+    float increment = 1.0f;  // playback rate (pitch), from note/root_note
     uint32_t increment_frames = 1;
     uint32_t increment_fraction = 0;
     // The increment this voice's own note implies, before any live transpose.
@@ -137,10 +139,26 @@ struct VoiceSampleState {
 
     void SetIncrement(float rate) {
         increment = rate;
-        PlaybackPhase::SplitRate(rate, increment_frames, increment_fraction);
+        if (playback == Audio::Playback::MirageDoc32) {
+            SetDocIncrement(rate);
+        } else {
+            PlaybackPhase::SplitRate(rate, increment_frames, increment_fraction);
+        }
     }
 
-    void AdvancePhase() { phase.Advance(increment_frames, increment_fraction); }
+    // Keep the optional pitch conversion out of every ITCM modulation body.
+    [[gnu::noinline]] void SetDocIncrement(float rate) {
+        const auto word = Audio::MirageDoc::FrequencyWord(rate * static_cast<float>(doc.period) *
+                                                          (1.f / Audio::MirageDoc::ScanUnits));
+        increment_frames = word >> Audio::MirageDoc::FractionBits;
+        increment_fraction = (word & (Audio::MirageDoc::FractionOne - 1))
+                             << (24 - Audio::MirageDoc::FractionBits);
+    }
+
+    void AdvancePhase() {
+        if (playback != Audio::Playback::MirageDoc32)
+            phase.Advance(increment_frames, increment_fraction);
+    }
 
     float source_level = 1.0f;
     float unmixed_level = 1.0f, oscillator_mix = 0.0f;
@@ -271,7 +289,7 @@ struct VoiceSampleParams {
     uint8_t oscillator = 0xFF, key_note = 60;
     bool keytrack = true, drum = false;
     bool mono = false;  // downmix after the sample channel selection
-    bool held = false;
+    uint8_t playback = 0;
     uint8_t channel_mode = Protocol::SAMPLE_CH_AS_RECORDED;
     uint32_t start_frame = 0, end_frame = 0;
     bool loop = false;
@@ -1520,13 +1538,21 @@ class VoiceManager {
         source.base_increment =
             source.dry_increment * osc.tune_ratio * (osc.keytrack ? source.key_ratio : 1.f);
     }
-    WAVEX_ITCM_CODE_NAMED("voice.InitSource")
-    void InitSource(VoiceSampleState& v, const VoiceSampleParams& params, float pitch_scale) const {
+    [[gnu::noinline]] void InitSource(VoiceSampleState& v,
+                                      const VoiceSampleParams& params,
+                                      float pitch_scale) const {
         v.sample = params.sample;
         v.sample_frames = params.sample_frames;
         v.src_channels = (params.channels == 2) ? 2 : 1;
         v.stereo = SourceChannels(params) == 2;
-        v.held = params.held;
+        v.playback = Audio::Playback::Valid(params.playback) ? params.playback : 0;
+        // This bounded converter supports the engine's fixed 48 kHz rate.
+        // Lower-rate host test engines fall back to the existing Held path.
+        if (v.playback == Audio::Playback::MirageDoc32 &&
+            sample_rate_ < (Audio::MirageDoc::ClockHz + Audio::MirageDoc::ScanDivisor - 1) /
+                               Audio::MirageDoc::ScanDivisor)
+            v.playback = Audio::Playback::Held;
+        v.doc.Init(sample_rate_);
         v.channel_mode =
             params.channels == 2 ? params.channel_mode : Protocol::SAMPLE_CH_AS_RECORDED;
         v.source_level = params.source_level;
@@ -1611,12 +1637,54 @@ class VoiceManager {
         return {mono, mono};
     }
 
-    // This runs once per sample per oscillator. Keep cursor state and the
-    // returned frame/end flags in the caller's registers instead of spilling
-    // them through an out-of-line call at audio rate.
+    // The DOC reads on its scan clock. The host converter integrates each
+    // held DAC interval over the current output frame (a box aperture). This
+    // blends DAC steps, never neighboring WaveRAM addresses. It is bounded
+    // and suppresses host-grid edge error, but is not an ideal bandlimit or
+    // a measured Mirage analog reconstruction filter. Kept out of ITCM.
+    [[gnu::noinline]] static StereoFrame ReadDoc(VoiceSampleState& v,
+                                                 uint32_t& frame,
+                                                 bool& ended) {
+        auto read = [&]() {
+            const auto value = ReadLinearOrHeld(v, frame, ended, true);
+            v.doc.left = Audio::MirageDoc::Quantize(static_cast<int16_t>(value.left * 32768.f));
+            v.doc.right = Audio::MirageDoc::Quantize(static_cast<int16_t>(value.right * 32768.f));
+        };
+        if (v.doc.First())
+            read();
+        const float left = v.doc.left * (1.f / 32768.f);
+        const float right = v.doc.right * (1.f / 32768.f);
+        const float after = v.doc.Step();
+        if (after > 0 || v.doc.phase == 0) {
+            if (v.loop || v.phase.Frame() < v.end_frame - 1)
+                v.phase.Advance(v.increment_frames, v.increment_fraction);
+            const uint32_t resume = v.loop_start + v.crossfade_frames;
+            const uint32_t length = v.loop_end - resume;
+            if (v.loop && v.phase.Frame() >= v.loop_end)
+                v.phase.SubtractFrames((v.phase.Frame() - resume) / length * length);
+            read();
+        } else {
+            frame = v.loop ? v.phase.Frame() : std::min(v.phase.Frame(), v.end_frame - 1);
+            ended = !v.loop && frame >= v.end_frame - 1;
+        }
+        return {left + (v.doc.left * (1.f / 32768.f) - left) * after,
+                right + (v.doc.right * (1.f / 32768.f) - right) * after};
+    }
     [[gnu::always_inline]] static inline StereoFrame ReadSource(VoiceSampleState& v,
                                                                 uint32_t& frame,
                                                                 bool& ended) {
+        return v.playback == Audio::Playback::MirageDoc32
+                   ? ReadDoc(v, frame, ended)
+                   : ReadLinearOrHeld(v, frame, ended, v.playback == Audio::Playback::Held);
+    }
+
+    // This runs once per sample per oscillator. Keep cursor state and the
+    // returned frame/end flags in the caller's registers instead of spilling
+    // them through an out-of-line call at audio rate.
+    [[gnu::always_inline]] static inline StereoFrame ReadLinearOrHeld(VoiceSampleState& v,
+                                                                      uint32_t& frame,
+                                                                      bool& ended,
+                                                                      bool held) {
         const uint32_t last_valid_frame = v.end_frame - 1;
         const uint32_t loop_resume = v.loop_start + v.crossfade_frames;
         const uint32_t loop_len = v.loop_end - loop_resume;
@@ -1647,7 +1715,7 @@ class VoiceManager {
             holding_release_tail = true;
         }
 
-        if (v.held) {
+        if (held) {
             // Same Q24 clock/region rules as interpolation, but never blend
             // adjacent time samples. Decode/companding happened offline.
             const uint32_t at = holding_release_tail ? last_valid_frame : v.phase.Frame();

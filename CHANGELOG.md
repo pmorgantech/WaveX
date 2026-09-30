@@ -27,6 +27,14 @@ versioning and release process.
 
 ### Added
 
+- Opt-in Mirage DOC32 oscillator playback with a selected 8 MHz/32-slot scan
+  clock, 16-bit frequency-word pitch steps, PCM8 amplitude hold and fractional
+  DAC-edge interval integration at 48 kHz. Sound Revert/WXI retain the mode;
+  existing Interpolated/Held sounds retain their meanings. Long regions/stereo
+  are explicit WaveX extensions; factory timing and analog fidelity remain open.
+  Eight normal-image HIL cases and selected physical continuity checks pass;
+  ten-minute DOC32 peak is 75.43%, leaving broader capacity acceptance open.
+
 - Recorded connected-board EII/Held validation: three ten-minute matched
   runs peak at 70.68% / 71.14% / 64.87%, with Held mean 16.67% below candidate
   Interpolated and zero reported underruns. Short calibrated physical probe

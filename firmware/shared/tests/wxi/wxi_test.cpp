@@ -85,7 +85,7 @@ InstrumentFile MakeFullDoc() {
         osc.fine_tune = static_cast<int8_t>(11 + o);
         osc.keytrack = static_cast<uint8_t>(o == 0 ? 1 : 0);
         osc.mono = o == 1;
-        osc.held = o == 0;
+        osc.playback = static_cast<uint8_t>(o + 1);
         osc.zone_count = 3;
         for (uint8_t z = 0; z < osc.zone_count; ++z) {
             Zone& zn = osc.zones[z];
@@ -201,7 +201,7 @@ void ExpectDocEq(const InstrumentFile& a, const InstrumentFile& b) {
         EXPECT_EQ(a.osc[o].fine_tune, b.osc[o].fine_tune);
         EXPECT_EQ(a.osc[o].keytrack, b.osc[o].keytrack);
         EXPECT_EQ(a.osc[o].mono, b.osc[o].mono);
-        EXPECT_EQ(a.osc[o].held, b.osc[o].held);
+        EXPECT_EQ(a.osc[o].playback, b.osc[o].playback);
         ASSERT_EQ(a.osc[o].zone_count, b.osc[o].zone_count);
         for (uint8_t z = 0; z < a.osc[o].zone_count; ++z) {
             SCOPED_TRACE("zone " + std::to_string(z));
@@ -854,10 +854,10 @@ TEST(WxiCodec, OriginalOscillatorHeaderDefaultsMonoOff) {
     PutChunk(bytes, Wxi::kChunkOsc1, osc);
     InstrumentFile dst;
     dst.osc[0].mono = true;
-    dst.osc[0].held = true;
+    dst.osc[0].playback = true;
     ASSERT_EQ(ReadBytes(bytes, dst), Result::Ok);
     EXPECT_FALSE(dst.osc[0].mono);
-    EXPECT_FALSE(dst.osc[0].held);
+    EXPECT_FALSE(dst.osc[0].playback);
     EXPECT_EQ(dst.osc[0].keytrack, 1);
 }
 
@@ -974,7 +974,7 @@ TEST(WxiTagScan, SkipsLargeUnknownChunksAndAllowsHeadAfterThem) {
 }
 
 TEST(WxiCodec, LegacyMonoHeaderDefaultsInterpolatedAndRejectsUnknownPlayback) {
-    for (uint8_t mode: {0, 1, 2}) {
+    for (uint8_t mode: {0, 1, 2, 3}) {
         std::vector<uint8_t> osc(19, 0);
         Wxi::detail::WriteU16LE(osc.data(), mode == 0 ? 18 : 19);
         Wxi::detail::WriteU16LE(osc.data() + 2, Wxi::kZoneWireSize);
@@ -989,12 +989,20 @@ TEST(WxiCodec, LegacyMonoHeaderDefaultsInterpolatedAndRejectsUnknownPlayback) {
         PutChunk(bytes, Wxi::kChunkHead, MinimalHead());
         PutChunk(bytes, Wxi::kChunkOsc1, osc);
         InstrumentFile out;
-        if (mode == 2)
+        if (mode == 3)
             EXPECT_EQ(ReadBytes(bytes, out), Result::BadChunk);
         else {
             ASSERT_EQ(ReadBytes(bytes, out), Result::Ok);
             EXPECT_TRUE(out.osc[0].mono);
-            EXPECT_EQ(out.osc[0].held, mode == 1);
+            EXPECT_EQ(out.osc[0].playback, mode);
         }
     }
+}
+
+TEST(WxiCodec, InvalidPlaybackCannotEmitPartialFile) {
+    MemoryIo io;
+    InstrumentFile doc;
+    doc.osc[1].playback = 3;
+    EXPECT_EQ(Wxi::Write(io.AsWriter(), doc), Result::BadChunk);
+    EXPECT_TRUE(io.buf.empty());
 }

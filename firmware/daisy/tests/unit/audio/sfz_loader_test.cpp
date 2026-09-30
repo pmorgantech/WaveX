@@ -3268,9 +3268,9 @@ TEST_F(SfzLoaderTest, PlaybackModeRevertsAndPersistsWithoutChangingSampleOwnersh
     op.request_id = 940001;
     op.revision = SfzLoader::ReadOscState(0, 0).revision;
     op.op = INST_OSC_SET_PLAYBACK;
-    op.source = 1;
+    op.source = 2;
     ASSERT_TRUE(SfzLoader::OnOscOp(op));
-    EXPECT_EQ(SfzLoader::ReadOscState(0, 0).playback, 1);
+    EXPECT_EQ(SfzLoader::ReadOscState(0, 0).playback, 2);
     EXPECT_EQ(SfzLoader::ReadOscState(0, 1).playback, 0);
     EXPECT_EQ(pool_.Count(), count);
     EXPECT_FALSE(SfzLoader::OnOscOp(op));
@@ -3287,5 +3287,5 @@ TEST_F(SfzLoaderTest, PlaybackModeRevertsAndPersistsWithoutChangingSampleOwnersh
     ASSERT_TRUE(SfzLoader::BindSample(pool_, memory_, 0, 0));
     ASSERT_TRUE(SfzLoader::Load(
         "0:/wavex/instruments/Held sound.wxi", 0, pool_, memory_, io_.data(), io_.size()));
-    EXPECT_EQ(SfzLoader::ReadOscState(0, 0).playback, 1);
+    EXPECT_EQ(SfzLoader::ReadOscState(0, 0).playback, 2);
 }

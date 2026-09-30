@@ -2751,7 +2751,7 @@ TEST(VoiceManagerTest, SpecializedRenderMatchesRuntimeBranchAcrossChannelReserva
                 p.track = static_cast<uint8_t>(block % 4);
                 p.channels = 2;
                 p.mono = (block % 3) != 0;
-                p.held = (block % 2) != 0;
+                p.playback = static_cast<uint8_t>(block % 3);
                 p.channel_mode = static_cast<uint8_t>(mode);
                 p.loop = block % 5 != 0;
                 p.loop_start = 7;
@@ -2769,7 +2769,7 @@ TEST(VoiceManagerTest, SpecializedRenderMatchesRuntimeBranchAcrossChannelReserva
                     p.secondary = static_cast<const WaveX::AudioEngine::VoiceSampleParams&>(p);
                     p.secondary.pitch_ratio_mul = .79f;
                     p.secondary.mono = block % 2;
-                    p.secondary.held = !p.held;
+                    p.secondary.playback = static_cast<uint8_t>((p.playback + 1) % 3);
                 }
                 ASSERT_EQ(reference.TriggerGroup(&p, 1), candidate.TriggerGroup(&p, 1));
                 for (unsigned count: {13u, 7u, 28u}) {
@@ -2803,7 +2803,7 @@ TEST(VoiceHeld, SameClockButHeldReadsFloorInsteadOfBlending) {
         auto p = FlatParams(pcm.data(), pcm.size(), 60, 127, .5f);
         p.pitch_ratio_mul = rate;
         interpolated.Trigger(p);
-        p.held = true;
+        p.playback = true;
         held.Trigger(p);
         for (unsigned i = 0; i < 48; ++i) {
             const auto& cursor = held.GetVoice(0).phase;
@@ -2833,7 +2833,7 @@ TEST(VoiceHeld, StereoSelectionDownmixAndCircularLoopReadOnlyCurrentFrame) {
             p.channels = 2;
             p.channel_mode = mode;
             p.mono = mono;
-            p.held = true;
+            p.playback = true;
             p.loop = true;
             p.loop_start = 1;
             p.loop_end = 4;
@@ -2866,10 +2866,10 @@ TEST(VoiceHeld, IndependentOscillatorsAndReleaseTailStayInsideRegion) {
     p.pitch_ratio_mul = .5f;
     p.release_s = .1f;
     p.secondary = static_cast<WaveX::AudioEngine::VoiceSampleParams&>(p);
-    p.secondary.held = true;
+    p.secondary.playback = true;
     vm.Trigger(p);
-    EXPECT_FALSE(vm.GetVoice(0).held);
-    EXPECT_TRUE(vm.GetVoice(0).secondary.held);
+    EXPECT_FALSE(vm.GetVoice(0).playback);
+    EXPECT_TRUE(vm.GetVoice(0).secondary.playback);
     float l[8], r[8];
     vm.Render(l, r, 8);
     EXPECT_NEAR(l[1], (2000 + 1000) * (.5f / 32768.f), 1e-6f);
@@ -2896,7 +2896,7 @@ TEST(VoiceHeld, CrossfadeMatchesBakedLoopAndLargeIncrementsStayBounded) {
         live.Init(48000);
         reference.Init(48000);
         auto p = FlatParams(pcm.data(), end, 60, 127, .5f);
-        p.held = true;
+        p.playback = true;
         p.channels = 2;
         p.loop = true;
         p.loop_start = head;
@@ -2919,4 +2919,86 @@ TEST(VoiceHeld, CrossfadeMatchesBakedLoopAndLargeIncrementsStayBounded) {
             }
         }
     }
+}
+
+TEST(VoiceMirageDoc, MatchesIndependentScanIntervalReferenceAtSeveralPitches) {
+    // Independent oracle uses 125/204 scan events per host frame and integer
+    // source coordinates. No production HoldClock/Accumulator math is called.
+    std::vector<int16_t> pcm(20000);
+    for (size_t i = 0; i < pcm.size(); ++i)
+        pcm[i] = int16_t((i * 7919u) % 60000u - 30000);
+    for (float pitch: {.125f, .5f, 1.f, 2.f, 32.f}) {
+        VoiceManager player;
+        player.Init(48000);
+        auto p = FlatParams(pcm.data(), pcm.size(), 60, 127, .5f);
+        p.sample_rate_hz = 30000;
+        p.pitch_ratio_mul = pitch;
+        p.playback = WaveX::Audio::Playback::MirageDoc32;
+        player.Trigger(p);
+        const uint32_t word = std::min(65535u, uint32_t(std::lround(522.24 * pitch)));
+        const auto quantize = [&](uint64_t tick) {
+            const int32_t value = pcm[(tick * word) / 512];
+            const int32_t magnitude = std::abs(value);
+            int32_t level = (magnitude + 128) / 256;
+            level = std::min(level, value < 0 ? 128 : 127);
+            return (value < 0 ? -level : level) * (256.f / 32768.f);
+        };
+        for (uint64_t n = 0; n < 240; ++n) {
+            const uint64_t before = n * 125 / 204;
+            const uint64_t after = (n + 1) * 125 / 204;
+            const float weight = after > before ? float((n + 1) * 125 - after * 204) / 125.f : 0;
+            const float expected =
+                (quantize(before) * (1 - weight) + quantize(after) * weight) * .5f;
+            float left, right;
+            player.Render(&left, &right, 1);
+            EXPECT_NEAR(left, expected, 2e-6f) << "pitch=" << pitch << " frame=" << n;
+            EXPECT_NEAR(right, expected, 2e-6f);
+        }
+    }
+}
+
+TEST(VoiceMirageDoc, LongRegionAndChunkPartitionKeepStateWithoutChipAddressWrapping) {
+    std::vector<int16_t> pcm(65536, 10000);
+    VoiceManager whole, split;
+    whole.Init(48000);
+    split.Init(48000);
+    auto p = FlatParams(pcm.data(), pcm.size(), 60, 127, .5f);
+    p.start_frame = 40000;
+    p.playback = WaveX::Audio::Playback::MirageDoc32;
+    p.loop = true;
+    p.loop_start = 40000;
+    p.loop_end = 40017;
+    p.pitch_ratio_mul = 128;
+    whole.Trigger(p);
+    split.Trigger(p);
+    float a[48], b[48], c[48], d[48];
+    whole.Render(a, b, 48);
+    for (unsigned offset = 0; offset < 48; offset += 3)
+        split.Render(c + offset, d + offset, 3);
+    EXPECT_EQ(std::memcmp(a, c, sizeof(a)), 0);
+    EXPECT_EQ(std::memcmp(b, d, sizeof(b)), 0);
+    EXPECT_GE(whole.GetVoice(0).phase.Frame(), 40000u);
+    EXPECT_LT(whole.GetVoice(0).phase.Frame(), 40017u);
+    EXPECT_EQ(whole.GetVoice(0).phase.Frame(), split.GetVoice(0).phase.Frame());
+}
+
+TEST(VoiceMirageDoc, PitchUpdatePreservesScanClockAndFractionalCursor) {
+    WaveX::AudioEngine::VoiceSampleState source;
+    source.playback = WaveX::Audio::Playback::MirageDoc32;
+    source.doc.Init(48000);
+    source.doc.Step();
+    source.phase.SetFrame(40000);
+    source.phase.Advance(0, 17u << 15);
+    source.SetIncrement(.625f);
+    EXPECT_EQ(source.increment_frames, 1u);
+    EXPECT_EQ(source.increment_fraction, 10u << 15);
+    source.SetIncrement(1.25f);
+    EXPECT_EQ(source.increment_frames, 2u);
+    EXPECT_EQ(source.increment_fraction, 20u << 15);
+    EXPECT_EQ(source.phase.Frame(), 40000u);
+    EXPECT_FLOAT_EQ(source.phase.Fraction(), 17.f / 512.f);
+    EXPECT_EQ(source.doc.phase, 1000000u);
+    source.SetIncrement(std::numeric_limits<float>::infinity());
+    EXPECT_EQ(source.increment_frames, 127u);
+    EXPECT_EQ(source.increment_fraction, 511u << 15);
 }

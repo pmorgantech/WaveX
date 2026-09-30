@@ -590,7 +590,7 @@ void FillOscReply(const InstOscOpMessage& request,
     out.completed_request_id = s_edit_completed[request.track];
     out.error = s_edit_error[request.track];
     out.type = static_cast<uint8_t>(osc.type);
-    out.playback = osc.held ? 1 : 0;
+    out.playback = osc.playback;
     for (const auto& zone: osc.zones)
         if (zone.in_use)
             ++out.zones;
@@ -1771,7 +1771,7 @@ bool OnOscOp(const InstOscOpMessage& request) {
         error = INST_ERROR_BAD_FILE;
     } else if (request.op == INST_OSC_SET_PLAYBACK) {
         s_sound_undo[request.track].Capture(ins);
-        osc.held = request.source == 1;
+        osc.playback = request.source;
     } else if (request.op == INST_OSC_COPY_EMPTY) {
         const auto& source = ins.osc[request.source];
         if (source.type != OscType::Sample)

@@ -425,12 +425,12 @@ TEST(InstrumentMapTest, RelativeZonePathsResolveAgainstTheDocument) {
 TEST(InstrumentMapTest, PlaybackModeIsIndependentPerOscillatorAndRoundTrips) {
     Instrument source;
     Sfz::MappedInstrument restored;
-    source.osc[1].held = true;
+    source.osc[1].playback = 2;
     Wxi::InstrumentFile doc;
     ASSERT_TRUE(IM::ToFile(source, Resolver(), doc));
-    EXPECT_FALSE(doc.osc[0].held);
-    EXPECT_TRUE(doc.osc[1].held);
+    EXPECT_FALSE(doc.osc[0].playback);
+    EXPECT_EQ(doc.osc[1].playback, 2);
     IM::FromFile(doc, restored);
-    EXPECT_FALSE(restored.instrument.osc[0].held);
-    EXPECT_TRUE(restored.instrument.osc[1].held);
+    EXPECT_FALSE(restored.instrument.osc[0].playback);
+    EXPECT_EQ(restored.instrument.osc[1].playback, 2);
 }

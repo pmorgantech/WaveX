@@ -1190,7 +1190,9 @@ std::array<Softkey, NUM_SOFTKEYS> UIInstrumentPage::getShiftedSoftkeys() {
         const bool navigating = !oscillator_.Dirty() && !oscillator_.Pending();
         keys[3].enabled = keys[4].enabled = navigating;
         keys[3].why = keys[4].why = "Updating sound...";
-        keys[4] = {oscillator_.Snapshot().playback ? "Use Interp" : "Use Held",
+        keys[4] = {oscillator_.Snapshot().playback == 0   ? "Use Held"
+                   : oscillator_.Snapshot().playback == 1 ? "Use Mirage"
+                                                          : "Use Interp",
                    [this] { applyOscillator(WaveX::Protocol::INST_OSC_SET_PLAYBACK); },
                    ready && navigating,
                    "Updating sound..."};
@@ -1342,14 +1344,14 @@ void UIInstrumentPage::selectOscillator(uint8_t oscillator) {
     refreshParams();
     UINavigator::instance().refreshSoftkeys();
 }
-void UIInstrumentPage::applyOscillator(uint8_t operation) {
+void UIInstrumentPage::applyOscillator(uint8_t operation, uint8_t playback) {
     if (!alive_ || !oscillator_.Ready() || !oscillator_.Editable() ||
         (operation == WaveX::Protocol::INST_OSC_SET && !oscillator_.Dirty()) ||
         (operation == WaveX::Protocol::INST_OSC_SET_PLAYBACK && draftActive()) ||
         (operation == WaveX::Protocol::INST_OSC_COPY_EMPTY &&
          (oscillator_.Dirty() || oscillator_.Snapshot().zones)))
         return;
-    auto request = oscillator_.Request(nextId(), operation);
+    auto request = oscillator_.Request(nextId(), operation, playback);
     if (inter_mcu_send_oscillator(request) != ESP_OK) {
         refreshStatus("Send failed");
         return;
@@ -1413,7 +1415,7 @@ void UIInstrumentPage::refreshOscillator() {
                                : "Off",
              state.zones,
              state.zones == 1 ? "" : "s",
-             state.playback ? "Held" : "Interpolated",
+             WaveX::Audio::Playback::Name(state.playback),
              message);
     if (oscillator_status_ && strcmp(lv_label_get_text(oscillator_status_), status))
         lv_label_set_text(oscillator_status_, status);
@@ -1972,11 +1974,11 @@ bool UIInstrumentPage::consoleCommand(const char* args, char* reply, size_t cap)
     if (!args || stage_ != static_cast<int>(Stage::Oscillator) ||
         sscanf(args, "%15s %d %c", name, &value, &extra) != 2)
         return false;
-    if (!strcmp(name, "PLAYBACK") && value >= 0 && value <= 1) {
+    if (!strcmp(name, "PLAYBACK") && value >= 0 && value <= 2) {
         if (!alive_ || !oscillator_.Ready() || !oscillator_.Editable() || draftActive())
             return false;
         if (value != oscillator_.Snapshot().playback)
-            applyOscillator(WaveX::Protocol::INST_OSC_SET_PLAYBACK);
+            applyOscillator(WaveX::Protocol::INST_OSC_SET_PLAYBACK, static_cast<uint8_t>(value));
         snprintf(reply, cap, "ok");
         return true;
     }
