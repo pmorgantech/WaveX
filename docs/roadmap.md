@@ -519,9 +519,11 @@ read failures at HV-023 before claiming recovery acceptance.
   release ceiling from field-diagnostics needs. Measure backend link counter
   cost before changing its release/build-profile policy.
 - **Filter quality, unscheduled:** use the [VA filter notes](features/virtual-analog-filters.md)
-  to characterize sweep artifacts, aliasing and nonlinear ladder approximation
+  to listen to the [nonlinear-loop host comparisons](features/virtual-analog-filters.md#ssm2044-notes-and-runnable-comparison)
+  and characterize sweep artifacts, aliasing and nonlinear ladder approximation
   error before comparing control smoothing, SVF-input ADAA or a bounded
-  nonlinear solve. Adoption needs matched DWT/full-load and listening evidence;
+  device solve. SSM2044 circuit calibration remains a separate model task.
+  Adoption needs matched DWT/full-load and listening evidence;
   the existing capacity checkpoint remains open. Evaluate circuit-derived
   self-oscillation/drive and the user-proposed quality/polyphony exchange through
   measured DSP reservations in the whole-group allocator; four expensive mono

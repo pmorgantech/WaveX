@@ -1988,6 +1988,31 @@ contrast, touch feel or rendering/audio behavior under load.
 
 ## HV-019 — Note-group allocation policy
 
+**2026-09-30 implicit ladder reference — host only, listening pending:**
+the [SSM2044 comparison](features/virtual-analog-filters.md#ssm2044-notes-and-runnable-comparison)
+adds an offline nonlinear-loop variation and A/B renders. Six solver/core tests
+and sixteen existing wrapper tests pass. No device image changes, DWT result,
+circuit equivalence or capacity acceptance follow from that result.
+
+**Reference listening setup:** run the linked renderer in the devcontainer;
+use the same audio interface/headphones and modest level for each pair. Keep
+the generated CSV with source commit and playback setup as evidence.
+
+- [ ] Compare existing/implicit RMS-matched clean, driven, high-cutoff LP/HP/BP,
+  seeded-oscillation and sweep files. Record distinguishability, preference,
+  resonance pitch/decay and objectionable tones/clicks for each case. Compare
+  raw files separately, retaining the CSV gain/peak values. Completion means
+  all cases have recorded observations, including no audible distinction;
+  it does not imply a better or more faithful filter.
+- [ ] If a device candidate is pursued, first define bounded solving/failure
+  behavior and DSP reservation weights. Record matched normal-QSPI image
+  identities, DWT peaks/means and memory; repeat held-edit/transitions,
+  stereo/multilayer mixtures and the full callback/one-hour workload gates.
+  **Blocked on a device implementation and measured admission budget.**
+  The offline 48-bisection reference is not ready for callback deployment.
+
+Listening and device acceptance are unrun; existing capacity findings remain open.
+
 **2026-09-29 follow-up candidates — rejected:** owned validated-layer snapshots
 and shared exponent memoization pass 1,000 / 999 host tests but increase mean
 callback cost. The latter's 75.14% first peak becomes 88.47% on repeat. Focused

@@ -27,6 +27,12 @@ versioning and release process.
 
 ### Added
 
+- Added an offline implicit nonlinear-feedback ladder variation, six host tests
+  and reproducible raw/RMS-matched A/B WAV renders against the existing ladder.
+  Documented the SSM2044/Chamberlin distinction and a separate resonance bass-loss
+  comparison. Device filters remain unchanged; listening, circuit calibration
+  and DWT/capacity acceptance remain open.
+
 - Opt-in Mirage DOC32 oscillator playback with a selected 8 MHz/32-slot scan
   clock, 16-bit frequency-word pitch steps, PCM8 amplitude hold and fractional
   DAC-edge interval integration at 48 kHz. Sound Revert/WXI retain the mode;

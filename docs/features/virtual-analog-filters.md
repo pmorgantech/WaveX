@@ -1,7 +1,8 @@
 # Virtual-analog filters: lessons for WaveX
 
-**Status:** Research and proposed comparisons, 2026-09-22. No DSP change or new
-topology is approved by this note. Implementation order remains in the
+**Status:** Research and host reference comparison, updated 2026-09-30.
+The user requested the contained nonlinear-loop experiment below. Device DSP
+and selectable topologies are unchanged; adoption remains gated by the
 [roadmap](../roadmap.md).
 
 WaveX already uses the central idea in the supplied virtual-analog overview:
@@ -15,6 +16,7 @@ analog-board work, separating current behavior from experiments.
 - [What WaveX already has](#what-wavex-already-has)
 - [Lessons worth keeping](#lessons-worth-keeping)
 - [The ladder comparison that matters](#the-ladder-comparison-that-matters)
+- [SSM2044 notes and runnable comparison](#ssm2044-notes-and-runnable-comparison)
 - [Improving self-oscillation and analog character](#improving-self-oscillation-and-analog-character)
 - [Antialiasing without breaking the filter](#antialiasing-without-breaking-the-filter)
 - [Analog hardware implications](#analog-hardware-implications)
@@ -96,6 +98,126 @@ solution. This preserves deterministic work and single ownership (principles
 Per-stage saturation is a separate sound/model change. The current SVF input
 drive deliberately avoids damping its resonant state; inserting a limiter
 there would change resonance and gain. Compare these choices independently.
+
+## SSM2044 notes and runnable comparison
+
+The supplied notes correctly identify a four-pole ladder and resonance from
+global feedback. They conflate that ladder with **Chamberlin's two-integrator
+state-variable filter**, whose original digital form has tuning/stability limits.
+Forward/backward Euler does not automatically produce a stable full-band ladder.
+The [Chamberlin analysis by Lazzarini and Timoney](https://arxiv.org/html/2111.05592v2)
+derives the corrected bilinear/TPT realization; WaveX already uses that family
+of discretization in both filters.
+
+For an ideal equal-pole ladder, the normalized linear denominator is
+`(1 + s/wc)^4 + k`. At `k = 0` the four poles coincide at `-wc`; raising `k`
+separates them and `k = 4` reaches a marginal imaginary pair. This is pole
+movement and instability, not evidence of chaos: a linear system cannot
+produce a bounded chaotic attractor. Here `wc` is the individual-pole frequency;
+four cascaded unresonant poles have -12 dB there, not the full filter's -3 dB
+corner. The [SSI2144 manufacturer datasheet](https://www.soundsemiconductor.com/downloads/ssi2144datasheet.pdf)
+describes the SSM2044-derived improved ladder, resonance-related passband loss
+and sinewave self-oscillation. It does not establish a chaotic resonance region.
+
+The claim that a flawed SSM2044 caused the SP-1200's metallic/ring-mod character
+is unsupported by the checked primary sources. [Dave Rossum's product account](https://www.rossum-electro.com/products/sp-1200)
+identifies aliasing and imaging in its 12-bit/26.04 kHz playback and describes
+replacing the SSM2044 with another analog IC, the SSI2144. We did not verify the
+claim about replacing the filter with discrete logic. Keep sampler conversion,
+pitch/hold reconstruction and analog output filtering as separate stages.
+
+**Existing-code findings:** the linear TPT loop is already the appropriate
+starting point. The single post-solve clipper is an intentional approximation,
+not a solved nonlinear loop. Its gain compensation also differs from an
+uncompensated SSM2044 application. Neither issue warrants silently changing
+saved sounds. Claims of exact tuning or guaranteed nonlinear stability in
+header comments should be read with the limits above: approximate prewarping,
+cutoff clamp, nonlinear aliases and finite tested modulation ranges remain.
+
+Library-first checks found the existing DaisySP/Teensy Huovilainen ladder and
+the [D'Angelo/Välimäki ImprovedMoog implementation](https://github.com/ddiakopoulos/MoogLadders/blob/master/src/ImprovedModel.h)
+(listed under ISC in that repository). These are Moog models; the
+[Python project advertised as an SSM2044 approximation](https://github.com/mwcm/MoogFilter)
+derives from ImprovedMoog rather than a calibrated folding-ladder circuit.
+No verified drop-in SSM2044-specific model was identified in this search.
+CMSIS-DSP does not provide this implicit nonlinear loop. A small first-party
+reference isolates the approximation without adding a production dependency
+or repeating the already rejected oversampling experiment (principles 8–10).
+
+### Reference data and ownership
+
+[ImplicitLadder](../../tools/ladder_compare/implicit_ladder.hpp) owns four float
+TPT histories per instance, just like the baseline. Cutoff/resonance/drive/mode
+are input settings; stage gains and compensation are derived coefficients.
+Only `Process()` advances history, exactly once after solving the current
+sample. `Init()` establishes all defaults even from zeroed storage; `Reset()`
+clears history while preserving settings. Independent instances represent
+independent voices/channels. This tool does not use the VoiceFilter wrapper's
+Nyquist bypass or Notch behavior: it compares the six core ladder taps over
+the same 5 Hz–0.45 × sample-rate tuning clamp.
+
+The reference solves `u = phi(a - b*u)` for `a = x - k*S`, `b = k*G^4`, using
+the baseline rational clipper evaluated in double precision. Since `b >= 0`
+and the clipper is monotone and bounded, the residual is strictly increasing
+and has one root in `[-1,1]`. Forty-eight bisections bound the root error before
+float rounding; the tool reports the residual after rounding. Exactly zero
+input/history remains exactly silent, even above oscillation threshold. This
+is a converged reference for a **single nonlinearity**, not an SSM2044 circuit
+emulation, antialiasing method or practical Daisy callback solver.
+
+The first candidate retains all baseline gain laws. A second candidate removes
+only resonance input compensation, keeping drive scaling fixed to isolate
+bass loss. It is an exploratory voicing, not calibrated chip gain behavior.
+Per-stage differential-pair saturation, thermal/bias effects and component
+variation remain separate comparisons needing a circuit or measured reference.
+
+### Build and audition
+
+Prerequisites: the normal devcontainer image and vendored GoogleTest submodule.
+From a [devcontainer shell](../../README.md#development-setup):
+
+```bash
+cmake -S firmware/daisy/tests -B firmware/daisy/tests/build
+cmake --build firmware/daisy/tests/build --target implicit_ladder_test voice_filter_test ladder_compare -j$(nproc)
+firmware/daisy/tests/build/bin/implicit_ladder_test
+firmware/daisy/tests/build/bin/voice_filter_test
+firmware/daisy/tests/build/ladder_compare build/ladder-comparison
+```
+
+The renderer writes 42 mono PCM16/48 kHz WAVs plus `measurements.csv` for low-level
+LP24, driven LP24, high-cutoff LP24/HP24/BP24, impulse-seeded oscillation and a
+block-held cutoff sweep. Each three-second source includes zero-input behavior;
+the sustained sources stop at two seconds. `_raw.wav` files share one safety
+gain within a case, preserving relative levels. `_matched.wav` files match RMS
+over the full render and share additional peak headroom if necessary. CSV values
+precede WAV gain/quantization; the gains are reported for reproducibility.
+`difference_db` is RMS waveform difference relative to baseline RMS; phase
+drift during self-oscillation can dominate it. It is not an audibility or alias
+score. A baseline row uses -300 as the zero-difference sentinel.
+
+Start with matched `clean_lp24` and `driven_lp24`, then compare `high_lp24`,
+`high_hp24` and `high_bp24` at modest playback level. Compare raw files to judge
+gain separately. Listen to `seeded_lp24` for oscillation amplitude/decay and
+`sweep_lp24` for control artifacts. Proper high-rate reference resampling and
+spectral alias measurements remain open; these renders cannot establish chip
+fidelity or an antialiasing improvement.
+
+**2026-09-30 host results:** six reference tests and sixteen existing wrapper
+tests pass in the devcontainer. Small-signal impulse comparisons agree within
+-80 dB difference energy across six taps and six cutoffs. The matched-gain
+candidate's render differences are approximately -136 dB at low-level 1 kHz,
+-117 dB for driven 1 kHz, and -10.6 dB for strongly driven/resonant 18 kHz LP24.
+High-cutoff HP/BP differences exceed baseline RMS, including phase divergence
+in the zero-input oscillation tail. Maximum rendered implicit-loop residual
+is below `6.1e-8`; no nonfinite output occurs. These results identify useful
+listening cases and do not select a winner. No DWT/device performance,
+physical listening, new selectable topology or capacity acceptance is claimed.
+
+Remaining device/listening procedures are owned by
+[HV-019](../hardware-validation.md#hv-019--note-group-allocation-policy).
+First listen to this host reference, then design a bounded device solver and
+measured DSP reservations only if the difference justifies them. Retired wire
+values 2 and 3 remain retired.
 
 ## Improving self-oscillation and analog character
 
