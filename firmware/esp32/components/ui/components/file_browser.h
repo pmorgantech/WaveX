@@ -115,6 +115,7 @@ bool wavex_file_browser_set_filter(wavex_file_browser_t* browser,
 bool wavex_file_browser_loading(wavex_file_browser_t* browser);
 
 void wavex_file_browser_set_selection(wavex_file_browser_t* browser, uint32_t index);
+void wavex_file_browser_move_selection(wavex_file_browser_t* browser, int delta);
 void wavex_file_browser_move_page(wavex_file_browser_t* browser, int delta);
 const wavex_file_entry_t* wavex_file_browser_get_selected(wavex_file_browser_t* browser);
 uint32_t wavex_file_browser_get_selected_index(wavex_file_browser_t* browser);

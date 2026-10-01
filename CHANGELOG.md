@@ -11,6 +11,12 @@ versioning and release process.
 
 ## [Unreleased]
 
+### Fixed
+
+- Sample browser hides dot directories, supports tappable ancestor breadcrumbs
+  and touch scrolling through each bounded page, with More/Previous controls.
+  Browser encoder events preserve movement beyond ten accumulated detents.
+
 ### Changed
 
 - Added independent Interpolated/Held reconstruction per oscillator, selected

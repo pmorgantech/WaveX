@@ -221,8 +221,9 @@ static void fb_rebuild_breadcrumb(wavex_file_browser_t* browser) {
         return;
     lv_obj_clean(browser->breadcrumb_chips);
 
-    constexpr int kMaxSegments = 8;
+    constexpr int kMaxSegments = sizeof(browser->current_path) / 2;
     char segments[kMaxSegments][48];
+    size_t path_ends[kMaxSegments + 1] = {};
     int segment_count = 0;
     // Manual split rather than strtok(_r): current_path is read-only here,
     // and this avoids relying on a POSIX reentrant-string extension in a
@@ -241,6 +242,7 @@ static void fb_rebuild_breadcrumb(wavex_file_browser_t* browser) {
             memcpy(segments[segment_count], start, len);
             segments[segment_count][len] = '\0';
             ++segment_count;
+            path_ends[segment_count] = static_cast<size_t>(p - browser->current_path);
         }
         if (*p == '/')
             ++p;
@@ -264,6 +266,24 @@ static void fb_rebuild_breadcrumb(wavex_file_browser_t* browser) {
         lv_obj_set_style_pad_right(chip, 12, LV_PART_MAIN);
         lv_obj_set_width(chip, LV_SIZE_CONTENT);
         lv_obj_set_height(chip, FB_BREADCRUMB_H - 8);
+
+        lv_obj_set_user_data(chip, reinterpret_cast<void*>(path_ends[i]));
+        lv_obj_add_event_cb(
+            chip,
+            [](lv_event_t* event) {
+                auto* b = static_cast<wavex_file_browser_t*>(lv_event_get_user_data(event));
+                auto* obj = static_cast<lv_obj_t*>(lv_event_get_current_target(event));
+                const size_t end = reinterpret_cast<uintptr_t>(lv_obj_get_user_data(obj));
+                char path[sizeof(b->current_path)]{};
+                if (end == 0)
+                    strcpy(path, "/");
+                else
+                    memcpy(path, b->current_path, std::min(end, sizeof(path) - 1));
+                if (strcmp(path, b->current_path))
+                    wavex_file_browser_navigate_to(b, path);
+            },
+            LV_EVENT_SHORT_CLICKED,
+            browser);
 
         lv_obj_t* label = lv_label_create(chip);
         lv_obj_set_style_text_font(label, UI_FONT_SMALL, LV_PART_MAIN);
@@ -452,7 +472,11 @@ wavex_file_browser_t* wavex_file_browser_create(lv_obj_t* parent,
     lv_obj_set_flex_align(
         browser->breadcrumb_chips, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(browser->breadcrumb_chips, 8, LV_PART_MAIN);
+#ifndef WAVEX_TEST_BUILD
+    lv_obj_set_scroll_dir(browser->breadcrumb_chips, LV_DIR_HOR);
+#else
     lv_obj_remove_flag(browser->breadcrumb_chips, LV_OBJ_FLAG_SCROLLABLE);
+#endif
 
     browser->breadcrumb_counter = lv_label_create(browser->breadcrumb);
     lv_obj_set_style_text_font(browser->breadcrumb_counter, UI_FONT_MONO_SMALL, LV_PART_MAIN);
@@ -594,29 +618,35 @@ void wavex_file_browser_set_selection(wavex_file_browser_t* browser, uint32_t in
             browser_clear_pagination_in_progress(browser);
         browser_set_ui_update(browser);
     } else {
-        const uint32_t before = browser->first_visible_index;
-        if (index < before)
+        if (index < browser->first_visible_index)
             browser->first_visible_index = index;
-        else if (index >= before + browser->visible_count)
+        else if (index >= browser->first_visible_index + browser->visible_count)
             browser->first_visible_index = index + 1 - browser->visible_count;
-        if (before != browser->first_visible_index)
-            browser_set_ui_update(browser);
-        else
-            browser_set_selection_update(browser);
+        browser_set_selection_update(browser);
+#ifndef WAVEX_TEST_BUILD
+        const uint32_t child = index - browser->current_page * browser->entries_per_page;
+        if (auto* row = lv_obj_get_child(browser->list, child))
+            lv_obj_scroll_to_view(row, LV_ANIM_OFF);
+#endif
     }
     wavex_ui_mark_content_changed();
 }
 
-void wavex_file_browser_move_page(wavex_file_browser_t* browser, int delta) {
+void wavex_file_browser_move_selection(wavex_file_browser_t* browser, int delta) {
     if (!browser || !browser->entry_count)
         return;
-    const int64_t index = static_cast<int64_t>(browser->selected_index) +
-                          static_cast<int64_t>(delta) * browser->entries_per_page;
+    const int64_t index = static_cast<int64_t>(browser->selected_index) + delta;
     wavex_file_browser_set_selection(
         browser, static_cast<uint32_t>(std::clamp<int64_t>(index, 0, browser->entry_count - 1)));
     const auto* entry = wavex_file_browser_get_selected(browser);
     if (entry && browser->file_selected_index_cb)
         browser->file_selected_index_cb(browser->selected_index, entry, browser->user_data);
+}
+
+void wavex_file_browser_move_page(wavex_file_browser_t* browser, int delta) {
+    if (browser)
+        wavex_file_browser_move_selection(browser,
+                                          delta * static_cast<int>(browser->entries_per_page));
 }
 
 const wavex_file_entry_t* wavex_file_browser_get_selected(wavex_file_browser_t* browser) {
@@ -1162,8 +1192,8 @@ static void update_file_browser_ui(wavex_file_browser_t* browser) {
             browser->first_visible_index = 0;
         }
 
-        uint32_t start_index = browser->first_visible_index;
-        uint32_t end_index = start_index + browser->visible_count;
+        uint32_t start_index = browser->current_page * browser->entries_per_page;
+        uint32_t end_index = start_index + browser->loaded_entries;
         if (end_index > browser->entry_count) {
             end_index = browser->entry_count;
         }
@@ -1208,6 +1238,30 @@ static void update_file_browser_ui(wavex_file_browser_t* browser) {
         // for nothing. Only remember what is now drawn as selected, so the
         // next selection-only move (update_visual_selection()) knows which
         // row to undo.
+        if (start_index > 0 || end_index < browser->entry_count) {
+            auto add_page = [&](const char* name, bool next) {
+                auto* btn = lv_list_add_btn(browser->list, nullptr, name);
+                lv_obj_set_user_data(
+                    btn, reinterpret_cast<void*>(uintptr_t(next ? UINT32_MAX - 1 : UINT32_MAX)));
+                lv_obj_add_event_cb(
+                    btn,
+                    [](lv_event_t* event) {
+                        auto* b = static_cast<wavex_file_browser_t*>(lv_event_get_user_data(event));
+                        const bool next =
+                            reinterpret_cast<uintptr_t>(lv_obj_get_user_data(static_cast<lv_obj_t*>(
+                                lv_event_get_current_target(event)))) == UINT32_MAX - 1;
+                        const uint32_t first = b->current_page * b->entries_per_page;
+                        wavex_file_browser_set_selection(
+                            b, next ? first + b->entries_per_page : first - b->entries_per_page);
+                    },
+                    LV_EVENT_SHORT_CLICKED,
+                    browser);
+            };
+            if (start_index > 0)
+                add_page("Previous files", false);
+            if (end_index < browser->entry_count)
+                add_page("More files", true);
+        }
         browser->styled_selected_index = browser->selected_index;
 
         ESP_LOGD(TAG, "Updated file browser UI with %d entries", browser->entry_count);
@@ -1246,6 +1300,15 @@ static void update_file_browser_ui(wavex_file_browser_t* browser) {
         fb_show_loading_row(browser, true);
     }
 
+#ifndef WAVEX_TEST_BUILD
+    for (uint32_t i = 0; i < lv_obj_get_child_count(browser->list); ++i) {
+        auto* row = lv_obj_get_child(browser->list, i);
+        if (reinterpret_cast<uintptr_t>(lv_obj_get_user_data(row)) == browser->selected_index) {
+            lv_obj_scroll_to_view(row, LV_ANIM_OFF);
+            break;
+        }
+    }
+#endif
     wavex_ui_mark_content_changed();
 }
 

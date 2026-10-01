@@ -832,3 +832,17 @@ TEST_F(FileBrowserResponseTest, QueueRejectionIsPacedAndRecoversWithoutAccepting
     EXPECT_EQ(browser_->entry_count, 1u);
     EXPECT_FALSE(wavex_file_browser_loading(browser_));
 }
+
+TEST_F(FileBrowserTest, AccumulatedEncoderMovementPreservesAllDetents) {
+    auto* browser = CreateMinimalBrowser("/", 20);
+    ASSERT_NE(browser, nullptr);
+    wavex_file_browser_move_selection(browser, 15);
+    EXPECT_EQ(browser->selected_index, 15u);
+    wavex_file_browser_move_selection(browser, -12);
+    EXPECT_EQ(browser->selected_index, 3u);
+    wavex_file_browser_move_selection(browser, 100);
+    EXPECT_EQ(browser->selected_index, 19u);
+    wavex_file_browser_move_selection(browser, -100);
+    EXPECT_EQ(browser->selected_index, 0u);
+    DestroyBrowser(browser);
+}

@@ -10,8 +10,8 @@ namespace WaveX {
 namespace Storage {
 
 static bool is_dot_entry(const char* name) {
-    // Only filter "." entries, allow ".." entries for navigation
-    return (name[0] == '.' && name[1] == '\0');
+    // Ancestor navigation belongs to the frontend breadcrumb.
+    return std::strcmp(name, ".") == 0 || std::strcmp(name, "..") == 0;
 }
 
 bool ListDir(const char* path,
@@ -42,10 +42,6 @@ bool ListDir(const char* path,
         return false;
     }
 
-    // Check if we're at root directory (need to manually add ".." when not at root)
-    bool is_root =
-        (strcmp(path, "/") == 0 || strlen(path) == 0 || (path[0] == '/' && strlen(path) == 1));
-
     // Count up to the shared bound while retaining only the requested window.
     // No second full-directory array: the caller owns any persistent index.
     size_t all_count = 0;
@@ -60,13 +56,6 @@ bool ListDir(const char* path,
         std::strncpy(entry.name, name, sizeof(entry.name) - 1);
         entry.name[sizeof(entry.name) - 1] = '\0';
     };
-
-    // Manually insert ".." entry at the beginning if not at root
-    // FatFS may not always return ".." entries reliably
-    if (!is_root && filter != Protocol::BrowseFilter::Banks &&
-        all_count < Protocol::BROWSE_DIRECTORY_ENTRY_LIMIT) {
-        append(true, 0, "..");
-    }
 
     bool read_error = false;
 
@@ -88,14 +77,6 @@ bool ListDir(const char* path,
 #endif
         if (is_dot_entry(name))
             continue;
-
-        // Always skip a filesystem-returned "..": non-root listings get one
-        // inserted manually above, and at root there is no parent to
-        // navigate to (real FAT never returns dot entries at root, but the
-        // contract shouldn't depend on that).
-        if (strcmp(name, "..") == 0) {
-            continue;
-        }
 
         bool is_dir = (fno.fattrib & AM_DIR) ? true : false;
         // Portable Banks keep WAVs in same-named folders beside their .wxb.

@@ -104,7 +104,7 @@ TEST_F(FsBrowseTest, BankFilterKeepsPortableFoldersOutOfTheFileLimit) {
     EXPECT_STREQ(entries[19].name, "Bank499.wxb");
 }
 
-// Test: ListDir with subdirectory (should include ".." entry)
+// Test: A subdirectory contains real files only.
 TEST_F(FsBrowseTest, SubdirectoryWithParentEntry) {
     CreateTestDirectory("/SOUNDS",
                         {
@@ -119,19 +119,10 @@ TEST_F(FsBrowseTest, SubdirectoryWithParentEntry) {
     bool result = ListDir("/SOUNDS", entries, 10, total_count, 0, entries_written);
 
     EXPECT_TRUE(result);
-    EXPECT_EQ(3, total_count);  // "..", sample1.wav, sample2.wav
-    EXPECT_EQ(3, entries_written);
-
-    // First entry should be ".."
-    EXPECT_EQ(1, entries[0].is_dir);
-    EXPECT_STREQ("..", entries[0].name);
-
-    // Then the files
-    EXPECT_EQ(0, entries[1].is_dir);
-    EXPECT_STREQ("sample1.wav", entries[1].name);
-
-    EXPECT_EQ(0, entries[2].is_dir);
-    EXPECT_STREQ("sample2.wav", entries[2].name);
+    EXPECT_EQ(2, total_count);
+    EXPECT_EQ(2, entries_written);
+    EXPECT_STREQ("sample1.wav", entries[0].name);
+    EXPECT_STREQ("sample2.wav", entries[1].name);
 }
 
 // Test: ListDir pagination - first page
@@ -208,8 +199,8 @@ TEST_F(FsBrowseTest, PaginationLastPage) {
     EXPECT_STREQ("file17.wav", out_entries[2].name);
 }
 
-// Test: ListDir with subdirectory pagination (ensures ".." is first)
-TEST_F(FsBrowseTest, SubdirectoryPaginationWithParent) {
+// Test: Subdirectory pagination starts with the first real entry.
+TEST_F(FsBrowseTest, SubdirectoryPaginationExcludesDotEntries) {
     std::vector<MockFileEntry> entries;
     for (int i = 0; i < 10; i++) {
         char name[32];
@@ -225,21 +216,17 @@ TEST_F(FsBrowseTest, SubdirectoryPaginationWithParent) {
     bool result = ListDir("/SOUNDS", out_entries, 5, total_count, 0, entries_written);
 
     EXPECT_TRUE(result);
-    EXPECT_EQ(11, total_count);  // ".." + 10 files
+    EXPECT_EQ(10, total_count);
     EXPECT_EQ(5, entries_written);
 
-    // First entry must be ".."
-    EXPECT_EQ(1, out_entries[0].is_dir);
-    EXPECT_STREQ("..", out_entries[0].name);
-
-    // Then files
-    EXPECT_STREQ("file00.wav", out_entries[1].name);
+    EXPECT_STREQ("file00.wav", out_entries[0].name);
+    EXPECT_STREQ("file04.wav", out_entries[4].name);
 }
 
 // Test: ListDir filters dot entries by NAME, not count alone (a count can't
 // distinguish "filtered '.'" from "filtered the file"). A filesystem-returned
-// ".." is always dropped: non-root listings get one inserted manually, and at
-// root there is no parent to navigate to (real FatFS never returns dot
+// Both dot entries are dropped in root and subdirectories (real FatFS
+// never returns dot
 // entries at the root of a FAT volume, but the contract shouldn't depend on
 // that).
 TEST_F(FsBrowseTest, FiltersDotEntriesByName) {
@@ -418,25 +405,26 @@ TEST_F(FsBrowseTest, SubdirectorySecondPageContinuesWithoutGapOrOverlap) {
         snprintf(name, sizeof(name), "file%02d.wav", i);
         files.push_back(MockFileEntry(name, false, 1000 + i));
     }
+    files.push_back(MockFileEntry(".", true));
+    files.push_back(MockFileEntry("..", true));
     CreateTestDirectory("/SOUNDS", files);
 
     FileEntry page[5];
     size_t total_count = 0;
     size_t written = 0;
 
-    // Page 1: "..", file00..file03.
+    // Page 1: file00..file04.
     ASSERT_TRUE(ListDir("/SOUNDS", page, 5, total_count, 0, written));
     ASSERT_EQ(5u, written);
-    EXPECT_EQ(10u, total_count);  // ".." + 9 files
-    EXPECT_STREQ("..", page[0].name);
-    EXPECT_STREQ("file00.wav", page[1].name);
-    EXPECT_STREQ("file03.wav", page[4].name);
+    EXPECT_EQ(9u, total_count);
+    EXPECT_STREQ("file00.wav", page[0].name);
+    EXPECT_STREQ("file04.wav", page[4].name);
 
-    // Page 2 (start_index 5): file04..file08, no repeat of file03, no skip.
+    // Page 2: file05..file08, no repeated or skipped entries.
     ASSERT_TRUE(ListDir("/SOUNDS", page, 5, total_count, 5, written));
-    ASSERT_EQ(5u, written);
-    EXPECT_STREQ("file04.wav", page[0].name);
-    EXPECT_STREQ("file08.wav", page[4].name);
+    ASSERT_EQ(4u, written);
+    EXPECT_STREQ("file05.wav", page[0].name);
+    EXPECT_STREQ("file08.wav", page[3].name);
 }
 
 // Test: ListDir with long filenames (LFN support)

@@ -474,28 +474,9 @@ void UISampleBrowser::onInput(const InputEvent& evt) {
                 break;
             }
 
-            // Handle each step of delta separately for responsive scrolling.
-            // Clockwise (positive steps()) walks DOWN the list to the next
-            // entry, like every other list on the device. This used to be
-            // keyed on the event type with EncoderUp meaning "previous", which
-            // only felt right because the encoder counted backwards and
-            // clockwise arrived as EncoderDown. Direction is set once per
-            // encoder in hardware_config.h (WAVEX_*_DIRECTION), never here.
-            const int signed_steps = evt.steps();
-            const int steps = (signed_steps > 0) ? signed_steps : -signed_steps;
-            bool result = false;
-
-            for (int step = 0; step < steps && step < 10; step++) {
-                if (signed_steps > 0) {
-                    result = wavex_file_browser_navigate_down_entry(file_browser_);
-                } else {
-                    result = wavex_file_browser_navigate_up_entry(file_browser_);
-                }
-                if (!result) {
-                    ESP_LOGD(TAG, "Navigation reached boundary at step %d/%d", step, steps);
-                    break;
-                }
-            }
+            // Apply the whole accumulated movement once. A per-event cap
+            // discarded detents when the UI was busy or the encoder turned fast.
+            wavex_file_browser_move_selection(file_browser_, evt.steps());
 
             uint32_t new_index = wavex_file_browser_get_selected_index(file_browser_);
             ESP_LOGD(TAG,
