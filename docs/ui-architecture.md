@@ -308,7 +308,7 @@ that invalidate their held-note map. Latch and panic share that lifecycle. Each 
 originating Track; changing selection never redirects its release.
 The inter-MCU client reserves one of 128 fixed note-address slots before
 admitting a press. Matching releases survive page exit and link queue pressure;
-the UI service retries up to eight per pass, stopping at backpressure. Repeated
+the transport service retries up to eight per pass, stopping at backpressure. Repeated
 press counts are retained, and a pending release blocks a same-address retrigger.
 This covers Play and DIN/USB forwarding; it guarantees retry of rejected enqueue
 attempts, not acknowledgment of arbitrary wire loss. Rejected note-ons are never
@@ -712,3 +712,12 @@ and sample ownership. It follows authoritative oscillator readback, revision,
 pending/reconnect handling and sound Revert. Console `PLAYBACK 0|1` and
 `oscplayback` permit repeatable keyboard/sequence comparisons. Streamed Sample
 Edit audition retains interpolation; mode comparison uses Instrument notes.
+
+### Note release ownership
+
+The application note owner retains admitted source/address counts, timed pad
+auditions and queued releases independently of pages. The UART worker pumps it
+before its idle wait and after freeing TX queue capacity, outside the link
+mutex. UI/LVGL startup and servicing are not prerequisites. Source retirement
+transfers counts to this owner; it never calls LVGL. Physical congested release
+latency remains open in HV-014, HV-034 and HV-035.

@@ -309,7 +309,7 @@ change. Preserve the distinction between host coverage and hardware evidence
 
 ### Firmware architecture audit handoff — 2026-10-01
 
-**Status: FA-003–FA-007 open.** Static review of `cea63ed2`, using the Daisy,
+**Status: FA-004–FA-007 open.** Static review of `cea63ed2`, using the Daisy,
 ESP32-P4 and LVGL skills, identified the following fixes. This handoff records
 remaining work; no fixes, new test runs or hardware acceptance are claimed.
 Apply [project principles](project-principles.md) and Ousterhout's information
@@ -325,20 +325,6 @@ identity/lifetime, invariants and source of truth described below. Extend the
 linked hardware procedures in the implementation change; keep unrun checks open.
 UART remains the transport of record. The Phase 2 capacity/SD/recovery gates,
 measured callback findings and existing continuation exceptions remain unchanged.
-
-3. **FA-003 — High: service pending note releases independently of LVGL.**
-   Owner: ESP32 application/transport service (Phase 2.P), especially
-   [`ui_task.cpp`](../firmware/esp32/main/ui_task.cpp) and `NoteDelivery`.
-   Move the bounded retry pump from the UI loop to a promptly woken transport
-   or application service point with a measured bounded cadence, also running
-   without LCD startup. The existing one-second application loop is insufficient.
-   Preserve one synchronized
-   press owner and the note-mutex-to-link-mutex order; release the transport
-   queue mutex before invoking the pump. Regress TX-full then TX-ready while
-   UI servicing is paused, plus startup without LCD. Measure congested note-off
-   latency under display contention; successful initial sends are a separate
-   case. Hardware acceptance: [HV-014](hardware-validation.md#hv-014--midi-ports-and-clock-serialization)
-   and HV-034/HV-035. Principles 1, 2, 3 and 11.
 
 4. **FA-004 — High: centralize assignment readiness and replacement confirmation.**
    Owner: ESP32 Sample Manager/browser binding workflow (Phase 2.5), especially

@@ -84,6 +84,7 @@ void SlaveTask(void*) {
     unsigned traced_tx = 0;
 #endif
     while (!stop_requested.load(std::memory_order_acquire)) {
+        inter_mcu_service_note_releases();
         xSemaphoreTake(mutex, portMAX_DELAY);
         const bool prepared = outgoing.Begin(tx_dma);
         xSemaphoreGive(mutex);
@@ -110,8 +111,10 @@ void SlaveTask(void*) {
         // returns it. New messages stay behind even an in-flight empty frame.
         spi_slave_transaction_t* completed = nullptr;
         for (;;) {
+            // No queue mutex or CPU ownership of DMA buffers is held here.
+            inter_mcu_service_note_releases();
             const auto result =
-                spi_slave_get_trans_result(WAVEX_ESP_SPI_HOST, &completed, pdMS_TO_TICKS(50));
+                spi_slave_get_trans_result(WAVEX_ESP_SPI_HOST, &completed, pdMS_TO_TICKS(10));
             if (result == ESP_OK && completed == &transaction)
                 break;
             if (result != ESP_ERR_TIMEOUT) {

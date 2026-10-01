@@ -538,6 +538,14 @@ expire after 180 ms and release on their original Track even after navigation.
 Rejected presses never create release debt; queued releases survive source
 retirement and reconnection. Physical acceptance remains HV-034/HV-035.
 
+The UART worker services the single synchronized press owner before its 10 ms
+idle event wait and immediately after each bounded TX dequeue releases the link
+mutex. It starts without the LCD and does not wait for the UI input/render loop.
+The lock order remains note mutex then link mutex; dequeuing never calls the
+pump while holding the link mutex. The 10 ms wait is a configured service
+interval, not a measured worst-case latency: driver/queue contention and TX
+completion waits still need HV-014/HV-034/HV-035 measurements.
+
 The connector adapter must carry data and provide suitable 5 V VBUS power to
 the attached MIDI device. Firmware host mode alone does not provide a power
 supply or change board wiring; this implementation adds no VBUS GPIO control.

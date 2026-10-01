@@ -254,6 +254,9 @@ void uart_task(void* /*param*/) {
 #endif
 
     while (s_uart_running) {
+        // This task starts independently of LCD/LVGL. Never hold s_uart_mutex
+        // when entering the note owner: its sender acquires the link mutex.
+        inter_mcu_service_note_releases();
         if (xQueueReceive(s_uart_event_queue, &event, pdMS_TO_TICKS(10))) {
             uint32_t now = xTaskGetTickCount();
             event_count++;
@@ -366,6 +369,8 @@ void uart_task(void* /*param*/) {
         // this loop and starve RX.
         uart_msg_entry_t entry;
         for (size_t sent = 0; sent < MSG_QUEUE_SIZE && dequeue_tx_entry(entry); ++sent) {
+            // dequeue released the queue mutex; promptly reuse freed capacity.
+            inter_mcu_service_note_releases();
             UART_LOGI(TAG, "TX: About to write %u bytes to UART", (unsigned)entry.frame_len);
             int written = uart_write_bytes(WAVEX_ESP_UART_INTER_NUM,
                                            reinterpret_cast<const char*>(entry.frame),

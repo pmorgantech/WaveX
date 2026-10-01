@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Fixed
 
+- FA-003: pending note releases and timed auditions are serviced by the UART
+  worker independently of LCD startup and LVGL, after releasing the TX mutex.
+  Congested physical release latency remains an open hardware check.
+
 - FA-002: USB Device/Host retirement shares source-owned press accounting;
   colliding wire addresses cannot cross-release. Pad Map/Sound auditions now
   expire and preserve queued releases across navigation and backpressure.

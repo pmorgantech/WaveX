@@ -4282,6 +4282,15 @@ identities. SD save/reboot checks remain blocked by the unresolved write CRCs.
 
 ## HV-034 — Frontend note, browser and load recovery
 
+- [ ] FA-003: with identified paired images and TX queue instrumentation,
+  admit held notes, fill TX, pause LVGL/UI servicing, then free TX capacity.
+  Repeat with LCD startup disabled and under display contention. Pass requires
+  original-address release without a UI pass, no lock inversion/deadlock and
+  measured congested note-off latency/cadence. Record initial-send latency
+  separately; repeat Device/Host cleanup (HV-035) and MIDI timing (HV-014).
+  The configured UART idle wait is 10 ms; this is not measured acceptance.
+
+
 - [ ] FA-002: audition more than 128 distinct Track/note addresses in Pad Map
   and Pad Sound, including repeats, gated/looping samples, rejected TX and
   backpressured expiry. Every admitted audition releases on its original Track;
