@@ -54,6 +54,11 @@ versioning and release process.
 
 ### Added
 
+- Added nine Daisy allocation and real-time efficiency review findings to the
+  roadmap, incorporating refined callback guidance, source evidence, linked
+  memory margins and validation criteria. USB interrupt allocation, unchecked
+  heap growth and UART interrupt masking lead the open backlog.
+
 - Added four ESP32-P4 review findings to the roadmap covering backend-session
   sample identity, screen blanking, backlight ownership and input backpressure,
   with source evidence, regression criteria and open hardware acceptance.

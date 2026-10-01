@@ -23,6 +23,7 @@ of capacity remediation; the above-threshold callback findings and all release g
 - [Hardware verification](#outstanding-hardware-verification)
 - [Rules for every phase](#rules-for-every-phase)
 - [Next steps and backlog](#next-steps-and-backlog)
+- [Daisy allocation and real-time efficiency audit](#daisy-allocation-and-real-time-efficiency-audit--2026-10-01)
 - [Firmware architecture audit handoff](#firmware-architecture-audit-handoff--2026-10-01)
 - [ESP32-P4 ownership and recovery audit](#esp32-p4-ownership-and-recovery-audit--2026-10-01)
 - [Phase 3: analog board, deferred](#phase-3--analog-voice-board-deferred)
@@ -491,6 +492,201 @@ MIDI output remain deferred. Scale snapping specifically depends on the
 unimplemented Phase 5 tuning/root/mask model; current note entry is chromatic.
 Hardware acceptance stays in HV-024; do not treat
 host tests or a short callback screen as the full Phase 2.5 gate.
+
+### Daisy allocation and real-time efficiency audit — 2026-10-01
+
+**Status: DP-001–DP-009 open; findings, not implemented optimizations.**
+Review began at `2320b131`, using the supplied `daisy_h750_embedded_notes.md`
+and refined `daisy_h750_embedded_notes-1.md`, checkout-local CodeGraph,
+application/vendor source and linked ELF inspection. These are Phase 2
+reliability/capacity and memory follow-ups, not new features or a change to the
+user's continuation exception. Prioritize DP-001–DP-003; performance candidates
+require matched DWT evidence before adoption. Apply the
+[project principles](project-principles.md), retain the
+[accepted callback bundle](callback-optimization-notes.md), and extend the owning
+[hardware procedures](hardware-validation.md) with each implementation.
+All capacity, independent output, listening, SD/recovery and soak gates remain open.
+
+Qualify the notes against the actual target:
+
+- Ordinary globals and the newlib heap use AXI SRAM; the stack and explicitly
+  selected state use DTCM. SAI/UART DMA buffers already use D2 DMA storage.
+  Do not move DMA buffers into DTCM or disable cache globally. Use the actual
+  linker/MPU layout and [ST's cache guidance](https://www.st.com/resource/en/application_note/an4839-level-1-cache-on-stm32f7-series-and-stm32h7-series-stmicroelectronics.pdf).
+- The inspected WaveX render/note/recording callback paths use fixed storage;
+  sample loading, filesystem work, logging and CV bus writes stay in foreground
+  services. DP-001 exposes allocation in a reachable vendor IRQ lifecycle.
+  Foreground sample allocation at owned publication/retirement boundaries remains
+  valid; prohibiting every allocation after `StartAudio` is not this design.
+- Preserve sample-offset event order and sub-block modulation updates; blindly
+  processing one message or updating all coefficients once per block changes
+  behavior. Budget bounded batches and hoist only invariant work.
+- Measure worst-case completion through the final DMA-buffer write, including
+  entry delay and libDaisy conversion outside WaveX's callback timers. A late
+  callback cannot simply discard a block already being consumed by DMA; retain
+  the [independent output checks](performance_monitoring.md#part-1---daisy-audio-callback).
+
+The normal QSPI/`-O2` build passed during review. Its inspected image has only
+**1,888 bytes between heap start and AXI SRAM end**, **384 bytes below the
+64 KiB DTCM static cap** (which preserves stack space), and **952 bytes of ITCM
+headroom**. These are linked margins, not runtime free-heap/stack measurements.
+Evidence identity: normal BIN SHA-256
+`308adcb56b2ab05e28cdd860a40647ff347fd748cd01f77c0e35fa1ea9ceae6a`;
+libDaisy `9498417add4a4c76bc10737d5e9f43750a4da639`. Concurrent changes and diagnostic
+configurations require fresh maps. No new hardware timing, allocator-exhaustion
+or audio-continuity result is claimed by this review.
+
+1. **DP-001 — High: remove USB CDC heap allocation from interrupt context.**
+   Owner: Daisy USB integration and the pinned libDaisy CDC patch.
+   `OTG_FS_IRQHandler` → HAL setup callback → `USBD_LL_SetupStage` → SetConfig
+   reaches `USBD_CDC_Init` in the compiled
+   [patched CDC driver](../firmware/daisy/libs/libDaisy/Middlewares/Patched/ST/STM32_USB_Device_Library/Class/CDC/Src/usbd_cdc.c).
+   It allocates class state with `USBD_malloc`; teardown uses `USBD_free`.
+   [USB configuration](../firmware/daisy/libs/libDaisy/src/usbd/usbd_conf.h)
+   maps these to the general heap. The linked init allocates 540 bytes with
+   `calloc`; linked `__malloc_lock` is a no-op. Enumeration/reconfiguration
+   can occur after audio starts. USB's lower priority does not make allocator
+   work deterministic or protect an interrupted foreground allocator.
+   Model fixed, per-device class storage initialized before IRQ service and
+   deterministically reused through reset/reconnect; preserve USB/DFU behavior
+   and independent instances where supported. Verify malloc/calloc/new/free
+   are absent from the IRQ path, including reconnect/error teardown, then run
+   simultaneous playback/storage and USB lifecycle tests in
+   [HV-021](hardware-validation.md#hv-021--usb-console-and-daisy-rtt) and HV-019.
+   Principles 1, 2 and 5: interrupt latency and allocator reentrancy.
+
+2. **DP-002 — High: enforce the system heap boundary and recover SRAM margin.**
+   Owner: Daisy runtime/linker and foreground storage owners.
+   [Memory sections](../firmware/daisy/wavex_memory_sections.ld) expose
+   `__wavex_heap_limit`, but [diagnostics](../firmware/daisy/src/comm/diag_push.cpp)
+   only report against it. Disassembly of the linked nosys `_sbrk` shows an
+   unchecked bump pointer: heap growth can return memory beyond AXI SRAM instead
+   of reporting exhaustion. The 1,888-byte static margin precedes USB class
+   allocation and allocator overhead; it is not proof of an observed overrun.
+   Add checked growth/shrink/overflow handling with correct allocation failure,
+   a deliberate minimum heap reserve and high-water telemetry. Inventory cold
+   foreground buffers for explicit D2/SDRAM ownership and initialization before
+   relocating them; preserve DMA reachability and the DTCM stack reservation.
+   Test exact-limit/over-limit requests and failure propagation, then measure
+   heap and nested-IRQ stack high-water through boot, USB reconnect, Bank/Project
+   and import workloads (HV-016k, HV-021, HV-042). Recheck normal, profile and
+   SRAM-debug maps; retain the existing debug-image overflow backlog below.
+   Principles 1, 2 and 10: out-of-region allocation and unmeasured runtime margin.
+
+3. **DP-003 — High: shorten the UART receive interrupt mask.**
+   Owner: Daisy UART transport and its foreground scanner.
+   [`pull_pending_into_frame_buffer`](../firmware/daisy/src/comm/daisy_uart_link.cpp)
+   holds `ScopedIrqBlocker`/PRIMASK across `FrameScanner::Append`. With current
+   limits this copies up to 4 KiB; scanner overflow can also compact retained
+   bytes with `memmove`. This masks the audio interrupt even though the UART
+   IRQ itself has lower priority. CRC scanning occurs outside this mask already.
+   Model producer-owned pending storage and consumer-owned detached spans, or
+   a bounded SPSC byte ring, so the critical section publishes ownership/indexes
+   and bulk copying/parsing happens with audio interrupts enabled. A detached
+   span must remain unavailable to IRQ reuse until consumed.
+   Preserve overflow/resynchronization accounting and byte order; regress wrap,
+   full buffers and fragmented frames. Measure maximum IRQ-off duration and
+   event-to-SAI-entry delay during 4 Mbaud bursts plus SD activity, alongside
+   callback/output continuity and RX loss in HV-019/HV-034. This is a concrete
+   follow-up to event/link attribution below, not a measured deadline miss.
+   Principles 1, 2, 5 and 6: global masking delays a ready audio callback.
+
+4. **DP-004 — Medium opportunity: separate cold note identity state from DTCM.**
+   Owner: [`LiveNoteQueue`](../firmware/daisy/src/audio/live_note_queue.hpp) and
+   [audio-engine placement](../firmware/daisy/src/audio/audio_engine.cpp).
+   `s_live_notes` occupies 51,848 DTCM bytes. Its 32 × 128 key records contain
+   `pressed`, `released` and `overflow`; the first two fields are foreground-only
+   and account for **32 KiB**. The callback consumes overflow watermarks and
+   queued events. Split these ownership/lifetime groups before moving the cold
+   serial ledger to measured CPU-accessible storage. Correct the stale comment
+   saying the callback writes overflow: `Release` publishes it from foreground.
+   Preserve all sources/notes, serial-wrap refusal, exact release identity,
+   acquire/release publication and Mono fallback. Regress full queues and
+   delayed releases, verify startup initialization, then compare DWT and maps.
+   Reclaimed DTCM is a placement option, not a demonstrated speedup or permission
+   to consume stack space. Principles 5, 6 and 10; hardware acceptance: HV-019.
+
+5. **DP-005 — Medium opportunity: narrow Pattern commits and bound burst cost.**
+   Owner: callback commands and
+   [`SequencerTransport`](../firmware/daisy/src/sequencer/sequencer_transport.hpp).
+   `ApplyPatternOp` sets the whole-Pattern dirty flag even for one step edit;
+   `CommitPendingPattern` then copies the approximately 40 KiB Pattern.
+   Note/lock recording already has narrower dirty-row/step commits: extend that
+   model to ordinary editor operations where scheduling semantics permit.
+   Distinguish global changes/full replacement from row/step changes, and audit
+   the callback's bounded command-queue drain for multiple expensive transport,
+   Song-stop or replacement operations in one block. Preserve event order,
+   Stop/release responsiveness, scheduling boundaries and immutable handoffs;
+   do not defer arbitrary commands solely to improve a benchmark.
+   Regress edits across playback/recording/launch boundaries, then measure
+   commands/`seq_commit` under rapid grid/lock edits plus live input, Song stop
+   and Pattern load. Extend existing event/link attribution (HV-005/HV-019).
+   Principles 1, 2, 5, 6 and 10: avoid broad copies for small logical changes.
+
+6. **DP-006 — Medium opportunity: measure resident PCM access locality.**
+   Owner: [`VoiceManager::RenderAdd` and source readers](../firmware/daisy/src/audio/voice_manager.hpp).
+   Resident playback indexes SDRAM PCM from the per-output-frame loop; stereo,
+   second oscillators and loop crossfades add source streams. Unity-rate access
+   is often sequential and cache reuse may help, so do not assume every read
+   stalls or that a staging copy wins. First run the already-proposed matched
+   SDRAM-versus-SRAM source experiment. If memory stalls dominate, evaluate
+   bounded local windows/runs with explicit ownership and a bounded high-rate
+   fallback; do not introduce callback allocation or unbounded prefetch work.
+   Preserve source retirement, Q24/long-region cursor behavior, sample rates,
+   loop seams, stereo and Held/DOC32 modes. Reuse CMSIS kernels where their
+   indexing/precision contract fits; a wholesale float-to-q15 rewrite or a
+   nonlinear-filter-to-biquad substitution is not supported by this review.
+   Compare raw output and DWT under mixed-channel/dual-source pressure, followed
+   by HV-019 and the owning loop/playback listening checks. Principles 1, 2, 9
+   and 10; this specializes the existing source-locality experiment below.
+
+7. **DP-007 — Medium opportunity: share stereo filter coefficient preparation.**
+   Owner: [voice filter](../firmware/daisy/src/audio/voice_filter.hpp) and
+   `VoiceManager::CompleteVoiceDsp`/`RenderAdd`.
+   Left/right filters receive identical topology, cutoff and resonance updates,
+   but each prepares its own tuning coefficients, including nonlinear mapping
+   and reciprocal work. Unchanged parameters already skip retuning; focus on
+   stereo note starts and moving modulation. Separate one immutable coefficient
+   bundle per stereo voice from two independent channel histories. Preserve
+   reset order, topology transitions, drive and the existing sub-block update
+   cadence. This differs from the previously rejected ladder arithmetic trial.
+   Validate impulses/sweeps, stereo isolation and modulated transitions; compare
+   four stereo voices against the eight-mono control with matched DWT, image
+   placement and listening (HV-019). No gain is asserted before measurement.
+   Principles 1, 5, 6 and 10: duplicate preparation with separate required histories.
+
+8. **DP-008 — Medium: make optional profiling bounded and its windows coherent.**
+   Owner: [profiler](../firmware/daisy/src/profiling/profiler.cpp) and
+   [`PrintProfilingStats`](../firmware/daisy/src/main.cpp).
+   `GetZone` exposes ISR-updated counters, including a 64-bit total, while the
+   foreground reads them repeatedly for one report. `ResetAll` is protected,
+   but it runs after printing: a peak arriving after its zone was read can be
+   reset without being reported. Publish a coherent completed window with one
+   bounded ownership handoff/snapshot-and-reset; format outside the interrupt
+   mask and keep foreground-owned zones explicit. Use sequence/count checks to
+   expose missing windows; preserve the separate callback-budget mailbox.
+   Additionally, opt-in `WAVEX_PROFILING_ITM_ENABLED` makes `Profiler::End` spin
+   until an ITM port is ready, including from the callback. It is **off by
+   default**; replace the wait with a bounded attempt/drop counter before using
+   that mode. Test rollover/snapshot boundaries and unavailable/saturated trace,
+   measure instrumentation overhead, and rerun affected profiling comparisons
+   in HV-019. Principles 1, 2, 6 and 10: instrumentation must neither block audio
+   nor silently omit part of a claimed measurement window.
+
+9. **DP-009 — Medium opportunity: reduce short-sample allocation slack.**
+   Owner: foreground [`SampleMemMgr`](../firmware/daisy/src/memory.h).
+   Requests above 1,024 bytes go directly to extents rounded to 64 KiB. For
+   example, 128 resident samples of 20 KiB reserve 8 MiB for 2.5 MiB of PCM,
+   before other objects; this is arithmetic, not a measured kit workload.
+   Record requested/reserved bytes and size distribution for real kits before
+   choosing intermediate classes or bounded page packing. Preserve stable live
+   pointers, handle/refcount retirement, bounded metadata and deterministic
+   rejection; never compact callback-visible PCM in place. Test fragmentation,
+   allocation failure and complete reclamation across Bank/Project replacement
+   and sample-edit/Undo workloads (HV-016/HV-042 and owning editor checks).
+   Keep this separate from FA-006's Trim output sizing. Allocation remains
+   foreground-only; this targets resident capacity, not a claimed ISR speedup.
+   Principles 2, 5 and 10.
 
 ### Performance, build, and transport
 
