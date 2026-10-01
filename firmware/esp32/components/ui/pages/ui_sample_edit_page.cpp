@@ -564,20 +564,24 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleEditPage::getShiftedSoftkeys() {
             params_dirty_ = true;
             sendEdit();
         }};
-    keys[3] = {
-        "Save",
-        [this] { UINavigator::instance().push(createSampleFilePage(currentSampleId(), false)); },
-        has_sample_,
-        "Select a sample",
-        false,
-        SoftkeyRole::Primary};
-    keys[4] = {
-        "Save As",
-        [this] { UINavigator::instance().push(createSampleFilePage(currentSampleId(), true)); },
-        has_sample_,
-        "Select a sample",
-        false,
-        SoftkeyRole::Primary};
+    keys[3] = {"Save",
+               [this] {
+                   if (sampleAvailable())
+                       UINavigator::instance().push(createSampleFilePage(currentSampleId(), false));
+               },
+               has_sample_,
+               "Select a sample",
+               false,
+               SoftkeyRole::Primary};
+    keys[4] = {"Save As",
+               [this] {
+                   if (sampleAvailable())
+                       UINavigator::instance().push(createSampleFilePage(currentSampleId(), true));
+               },
+               has_sample_,
+               "Select a sample",
+               false,
+               SoftkeyRole::Primary};
     keys[5] = {"Reset", [this]() {
                    if (!has_sample_ || seam_pending_)
                        return;
@@ -603,6 +607,10 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleEditPage::getShiftedSoftkeys() {
 // The Pool id resolves to a card path on the backend. This shares Browse's
 // singleton stream, with the selected sample's metadata and no Track binding.
 void UISampleEditPage::toggleAudition() {
+    if (!sampleAvailable()) {
+        retireSample();
+        return;
+    }
     if (!has_sample_) {
         refreshStatus("No sample loaded. Load via Sample Browser first.");
         return;
@@ -825,6 +833,8 @@ void UISampleEditPage::setZoom(int direction) {
 // arrives, so the display always shows what the engine actually applied -
 // which matters because the backend clamps and can refuse a short loop.
 void UISampleEditPage::applyMeta(const WaveX::Protocol::SampleMetadata& m) {
+    backend_session_ = m.backend_session;
+    editing_sample_id_ = m.sample_id;
     sample_rate_ = m.sample_rate ? m.sample_rate : 48000;
     total_frames_ = m.total_frames;
     generation_ = m.generation;
@@ -854,7 +864,8 @@ void UISampleEditPage::applyMeta(const WaveX::Protocol::SampleMetadata& m) {
 }
 
 void UISampleEditPage::sendEdit() {
-    if (!has_sample_) {
+    if (!sampleAvailable()) {
+        retireSample();
         return;
     }
     clampMarkers();
@@ -873,6 +884,7 @@ void UISampleEditPage::sendEdit() {
                                                     fade_out_ms_);
     sent_edit_.loop_crossfade_ms = crossfade_ms_;
     sent_edit_.channel_mode = channel_mode_;
+    sent_edit_.backend_session = backend_session_;
     edit_wait_until_ = static_cast<uint32_t>(esp_timer_get_time() / 1000) + 500;
     inter_mcu_send_sample_edit(currentSampleId(),
                                loop_enabled_,
@@ -884,7 +896,8 @@ void UISampleEditPage::sendEdit() {
                                fade_in_ms_,
                                fade_out_ms_,
                                crossfade_ms_,
-                               channel_mode_);
+                               channel_mode_,
+                               backend_session_);
 }
 
 void UISampleEditPage::refreshParams() {
@@ -1262,6 +1275,31 @@ uint16_t UISampleEditPage::currentSampleId() const {
     return getCurrentSampleId();
 }
 
+bool UISampleEditPage::sampleAvailable() const {
+    WaveX::Protocol::SampleMetadata m;
+    return has_sample_ && currentSampleId() == editing_sample_id_ && editing_sample_id_ &&
+           inter_mcu_get_sample_meta(editing_sample_id_, &m) &&
+           WaveX::Protocol::SameBackendSession(backend_session_, m.backend_session) &&
+           WaveX::Protocol::SameBackendSession(backend_session_, inter_mcu_sample_session().boot);
+}
+
+void UISampleEditPage::retireSample() {
+    if (!has_sample_)
+        return;
+    has_sample_ = false;
+    auditioning_ = false;
+    edit_due_ms_ = edit_wait_until_ = seam_pending_ = 0;
+    marker_drag_mask_ = 0;
+    seam_text_[0] = sample_name_[0] = 0;
+    total_frames_ = view_frames_ = view_start_ = 0;
+    start_frame_ = end_frame_ = loop_start_ = loop_end_ = 0;
+    loop_enabled_ = false;
+    panel_.clearSample();
+    params_dirty_ = true;
+    refreshStatus("Sample unavailable. Select a loaded sample again.");
+    UINavigator::instance().refreshSoftkeys();
+}
+
 void UISampleEditPage::uiTimerCb(lv_timer_t* t) {
     auto* self = static_cast<UISampleEditPage*>(lv_timer_get_user_data(t));
     if (self) {
@@ -1272,6 +1310,8 @@ void UISampleEditPage::uiTimerCb(lv_timer_t* t) {
 // UI task. The only place this page touches LVGL after onEnter.
 void UISampleEditPage::serviceUi() {
     const uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
+    if (has_sample_ && !sampleAvailable())
+        retireSample();
 
     if (seam_pending_) {
         WaveX::Protocol::SampleSeamStatus reply;
@@ -1387,7 +1427,7 @@ void UISampleEditPage::syncWindows() {
         panel_sample_id_ = sample_id;
         panel_generation_ = generation_;
         panel_total_frames_ = total_frames_;
-        panel_.setSample(sample_id, generation_, total_frames_);
+        panel_.setSample(sample_id, generation_, total_frames_, backend_session_);
     }
 
     const uint32_t span = view_frames_ ? view_frames_ : total_frames_;
@@ -1477,7 +1517,7 @@ void UISampleEditPage::updateWaveformMode() {
 
 void UISampleEditPage::requestSeam(bool snap) {
     using namespace WaveX::Protocol;
-    if (!has_sample_ || seam_pending_)
+    if (!sampleAvailable() || seam_pending_)
         return;
     if (edit_due_ms_) {
         edit_due_ms_ = 0;
@@ -1502,6 +1542,7 @@ void UISampleEditPage::requestSeam(bool snap) {
                                          fade_out_ms_);
     request.expected.loop_crossfade_ms = crossfade_ms_;
     request.expected.channel_mode = channel_mode_;
+    request.expected.backend_session = backend_session_;
     if (inter_mcu_send_sample_seam_request(request) != ESP_OK) {
         refreshStatus("Seam request failed");
         return;

@@ -308,47 +308,17 @@ change. Preserve the distinction between host coverage and hardware evidence
 (principles 13 and 15).
 
 
-### ESP32-P4 ownership and recovery audit — 2026-10-01
+### ESP32-P4 ownership and recovery acceptance — 2026-10-01
 
-**Status: EP4-001 open (High).** Review input:
-the supplied `esp32p4_embedded_notes.md`, checked against the current platform
-guides, CodeGraph call paths and firmware source. Coverage included UART/router
-and response ownership, USB/DIN MIDI, panel input, settings, waveform caching
-and PPA/DSI scanout. These are additional findings; retain the separate FA
-remediation tasks and their hardware gates.
-
-Prioritize EP4-001 with the existing High recovery work. It fits the current
-Phase 2 reliability backlog; no new
-audio engine, SPI dependency or phase advancement is proposed. Extend the
-linked hardware procedures when implementing each fix. An isolated C++17 host
-probe in the devcontainer reproduced the EP4-001 cache alias using production
-classes. On-device timing and end-to-end recovery remain unmeasured.
-
-1. **EP4-001 — High: retire frontend sample state across backend sessions.**
-   Owner: inter-MCU session state and Sample Edit/browser (Phase 1.5/2.5).
-   [`SampleRegistry`](../firmware/shared/audio/sample_registry.hpp) restarts its
-   IDs at boot; [`FillLoadedSample`](../firmware/daisy/src/audio/sample_pool.hpp)
-   starts waveform revision at zero. UART sequence resynchronization only logs
-   the reboot, while heartbeat handling updates statistics without retiring
-   sample state. The process-lifetime
-   [`EnvelopeCache`](../firmware/esp32/components/ui/components/envelope_cache.cpp)
-   keys entries by sample ID/revision, so a different file reusing both can
-   display the previous waveform without requesting new data.
-   [`UISampleEditPage::serviceUi/sendEdit`](../firmware/esp32/components/ui/pages/ui_sample_edit_page.cpp)
-   also retain `has_sample_` on missing metadata/link loss and send edits by ID
-   alone: a surviving page can send old markers to a reused sample slot.
-   Model backend session identity, selected sample identity and confirmed
-   metadata lifetime together. Invalidate derived caches and pending UI edits
-   on session retirement, and require current-session metadata before editing.
-   Deliver invalidation to the UI owner; never reset its cache from UART RX.
-   Define reliable restart detection, including short reboots and uptime wrap;
-   any wire extension first needs the centralized contract and round-trip tests.
-   Regress two boots with different paths/PCM but identical ID, revision and
-   geometry, page re-entry, delayed chunks and pending marker edits. The host
-   probe reproduced ID 1024 reuse and an old cache hit at revision zero; the
-   wrong-target edit path still needs integration coverage. Extend
-   [HV-034](hardware-validation.md#hv-034--frontend-note-browser-and-load-recovery)
-   with Daisy-only reboot while ESP32 remains on. Principles 3, 5 and 6.
+Physical acceptance remains open for backend-session recovery
+([HV-034](hardware-validation.md#hv-034--frontend-note-browser-and-load-recovery)),
+backlight preview/blank/wake ordering
+([HV-018](hardware-validation.md#hv-018--8-inch-display-bring-up)),
+touch inactivity timing ([HV-041](hardware-validation.md#hv-041--settings-ownership-and-project-restoration))
+and produced-versus-delivered encoder/pot steps under queue/render pressure
+([HV-045](hardware-validation.md#hv-045--browser-touch-navigation-and-saved-recording-loop-editing)).
+Use matching protocol-11 images for the reboot checks. These are Phase 2
+reliability gates; preserve the separate capacity, recovery and full-phase gates.
 
 ### ESP32 frontend audit — 2026-09-22
 

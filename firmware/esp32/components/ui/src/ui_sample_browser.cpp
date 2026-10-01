@@ -908,7 +908,32 @@ void UISampleBrowser::showDetailGrid(bool show) {
 //     "Load to preview" used to demand be loaded again to be seen.
 // The lookup is cached by what it was made from, and while it has no answer
 // it is retried every so often for a record that arrives later.
+void UISampleBrowser::serviceSampleSession() {
+    const auto session = inter_mcu_sample_session();
+    if (persistent_state_.sample_session_epoch != session.epoch) {
+        persistent_state_.sample_session_epoch = session.epoch;
+        persistent_state_.last_load_sample_id = 0;
+        persistent_state_.last_load_sample_path.clear();
+        const bool loading = persistent_state_.loading();
+        persistent_state_.cancelLoad();
+        sample_replies_.Expect(0);
+        audition_replies_.Expect(1);
+        bind_on_load_track_.store(-1, std::memory_order_release);
+        sample_binding_.Cancel();
+        if (loading)
+            BusyOverlay::hide();
+        persistent_state_.is_playing = false;
+        resolved_sample_id_ = resolved_from_load_id_ = shown_sample_id_ = 0;
+        resolved_path_[0] = 0;
+        envelope_panel_.clearSample();
+        GetEnvelopeCache().bindSession(session.boot, session.epoch);
+    }
+}
+
 uint16_t UISampleBrowser::resolveSelectedSample(WaveX::Protocol::SampleMetadata& meta) {
+    serviceSampleSession();
+    if (!inter_mcu_sample_session().boot)
+        return 0;
     if (!selected_file_path_[0]) {
         return 0;
     }
@@ -964,12 +989,14 @@ void UISampleBrowser::serviceWaveform() {
         return;
     }
 
-    if (sample_id != shown_sample_id_ || meta.generation != shown_generation_) {
+    if (!envelope_panel_.hasSample() || sample_id != shown_sample_id_ ||
+        meta.generation != shown_generation_) {
         shown_sample_id_ = sample_id;
         shown_generation_ = meta.generation;
         waveform_->setMonoLabel(meta.channels == 1 ? 0 : meta.channel_mode);
         envelope_panel_.setWindow(0, 0, meta.total_frames);
-        envelope_panel_.setSample(sample_id, meta.generation, meta.total_frames);
+        envelope_panel_.setSample(
+            sample_id, meta.generation, meta.total_frames, meta.backend_session);
     }
 
     // Silent on retry and give-up by design. The edit page says so on its
@@ -993,6 +1020,7 @@ void UISampleBrowser::processDeferredUpdates() {
 }
 
 void UISampleBrowser::processDeferredUpdates_() {
+    serviceSampleSession();
     WaveX::Protocol::SampleLoadReply sample;
     if (audition_replies_.Take(sample))
         applySampleStatus(sample, this);
@@ -1492,7 +1520,9 @@ void UISampleBrowser::applySampleStatus(const WaveX::Protocol::SampleLoadReply& 
 
     UISampleBrowser* browser = static_cast<UISampleBrowser*>(user_data);
     if (WaveX::Protocol::IsSampleLoadState(state) &&
-        (!browser || !browser->persistent_state_.matchesLoad(reply.request_id)))
+        (!browser || !browser->persistent_state_.matchesLoad(reply.request_id) ||
+         !WaveX::Protocol::SameBackendSession(reply.backend_session,
+                                              inter_mcu_sample_session().boot)))
         return;
 
     if (!browser) {

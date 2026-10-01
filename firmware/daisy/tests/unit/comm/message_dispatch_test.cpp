@@ -15,6 +15,7 @@
 #include <gtest/gtest.h>
 
 #include "../../mocks/dispatch_mocks.h"
+#include "comm/backend_session.h"
 #include "daisy_inter_mcu_message_handlers.h"
 #include "spi_protocol/protocol.h"
 
@@ -31,7 +32,10 @@ namespace {
 
 class MessageDispatchTest : public ::testing::Test {
    protected:
-    void SetUp() override { GetDispatchRecord().Clear(); }
+    void SetUp() override {
+        GetDispatchRecord().Clear();
+        WaveX::Comm::InitBackendSession(0x12345678, 0xabcdef12);
+    }
 
     // Serialize a packed message struct into a payload byte buffer, exactly
     // as it arrives from ParseUartPacket.
@@ -202,6 +206,7 @@ TEST_F(MessageDispatchTest, SampleCtrlReachesAudioEngine) {
 
 TEST_F(MessageDispatchTest, EnvelopeReqReachesAudioEngine) {
     EnvelopeReqMessage req(7, 1256, 44100, 7000000);
+    req.backend_session = WaveX::Comm::BackendSession();
     Dispatch(MSG_ENVELOPE_REQ, req);
 
     ASSERT_EQ(GetDispatchRecord().envelope_reqs.size(), 1u);
@@ -220,6 +225,7 @@ TEST_F(MessageDispatchTest, SampleEditReachesAudioEngine) {
     // "newest sample", so the edit landed on the wrong record while the
     // dispatch itself looked fine.
     SampleEditMessage edit(1025, 1, -35, 44100, 396900, 88200, 352800, 3, 250);
+    edit.backend_session = WaveX::Comm::BackendSession();
     Dispatch(MSG_SAMPLE_EDIT_SET, edit);
 
     ASSERT_EQ(GetDispatchRecord().sample_edits.size(), 1u);
@@ -1131,6 +1137,7 @@ TEST_F(MessageDispatchTest, StereoSnapRejectsMalformedAndTruncatedRequests) {
     SampleSeamRequest r;
     r.request_id = 99;
     r.expected.sample_id = 1025;
+    r.expected.backend_session = WaveX::Comm::BackendSession();
     for (size_t n = 0; n < sizeof(r); ++n)
         ProcessInterMcuMessage(MSG_SAMPLE_SEAM_REQ, 1, reinterpret_cast<uint8_t*>(&r), n);
     EXPECT_TRUE(GetDispatchRecord().sample_seams.empty());
@@ -1263,4 +1270,36 @@ TEST_F(MessageDispatchTest, UsbResidentLeaseAllowsNotesAndTransportButExcludesSt
     record.project_busy = true;
     Dispatch(MSG_NOTE_ON, NoteMessage(61, 100, 0));
     EXPECT_EQ(record.note_ons.size(), 1u);
+}
+
+TEST_F(MessageDispatchTest, ReusedSampleIdRejectsOldBootEditsAndSeamsBeforeEngineMutation) {
+    SampleEditMessage edit(1024, 1, -35, 100, 400, 150, 350);
+    edit.backend_session = WaveX::Comm::BackendSession();
+    SampleSeamRequest seam;
+    seam.request_id = 1;
+    seam.expected = edit;
+    EnvelopeReqMessage envelope(1024, 256, 0, 65536);
+    envelope.backend_session = edit.backend_session;
+    WaveX::Comm::InitBackendSession(0x87654321, 0xabcdef12);
+    Dispatch(MSG_SAMPLE_EDIT_SET, edit);
+    Dispatch(MSG_SAMPLE_SEAM_REQ, seam);
+    Dispatch(MSG_ENVELOPE_REQ, envelope);
+    EXPECT_TRUE(GetDispatchRecord().sample_edits.empty());
+    EXPECT_TRUE(GetDispatchRecord().sample_seams.empty());
+    EXPECT_TRUE(GetDispatchRecord().envelope_reqs.empty());
+    edit.backend_session = WaveX::Comm::BackendSession();
+    Dispatch(MSG_SAMPLE_EDIT_SET, edit);
+    ASSERT_EQ(GetDispatchRecord().sample_edits.size(), 1u);
+    EXPECT_EQ(GetDispatchRecord().sample_edits.back().sample_id, 1024);
+    seam.expected = edit;
+    envelope.backend_session = edit.backend_session;
+    Dispatch(MSG_SAMPLE_SEAM_REQ, seam);
+    Dispatch(MSG_ENVELOPE_REQ, envelope);
+    ASSERT_EQ(GetDispatchRecord().sample_seams.size(), 1u);
+    EXPECT_EQ(GetDispatchRecord().sample_seams.back().expected.backend_session, 0u);
+    EXPECT_EQ(GetDispatchRecord().envelope_reqs.size(), 1u);
+    WaveX::Comm::InitBackendSession(0, 0);
+    edit.backend_session = 0;
+    Dispatch(MSG_SAMPLE_EDIT_SET, edit);
+    EXPECT_EQ(GetDispatchRecord().sample_edits.size(), 1u);
 }

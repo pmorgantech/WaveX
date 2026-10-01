@@ -7,6 +7,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "backend_session.h"
 #include "comm/statistics_types.h"
 #include "note_source.h"
 #include "spi_protocol/protocol.h"
@@ -20,6 +21,11 @@ typedef int esp_err_t;
 #endif
 
 class StatisticsManager;
+
+// Immutable snapshot under a short SMP lock; a missing/expired heartbeat
+// returns boot 0 and retires the local epoch. No LVGL/cache allocation here.
+WaveX::Comm::SampleSessionSnapshot inter_mcu_sample_session();
+void inter_mcu_observe_backend_session(uint64_t boot);
 
 esp_err_t inter_mcu_init(StatisticsManager& statistics);
 esp_err_t inter_mcu_start(void);
@@ -107,7 +113,8 @@ esp_err_t inter_mcu_send_sample_ctrl(uint8_t slot, wavex_sample_ctrl_cmd_t cmd, 
 esp_err_t inter_mcu_send_envelope_req(uint16_t sample_id,
                                       uint16_t columns,
                                       uint32_t start_frame,
-                                      uint32_t end_frame);
+                                      uint32_t end_frame,
+                                      uint64_t backend_session = 0);
 
 // Non-destructive playback edit (MSG_SAMPLE_EDIT_SET) of Pool sample
 // @p sample_id. Frames are absolute at the file's own rate; 0 means "to the
@@ -123,7 +130,8 @@ esp_err_t inter_mcu_send_sample_edit(uint16_t sample_id,
                                      uint16_t fade_in_ms,
                                      uint16_t fade_out_ms,
                                      uint8_t loop_crossfade_ms = 0,
-                                     uint8_t channel_mode = WaveX::Protocol::SAMPLE_CH_AS_RECORDED);
+                                     uint8_t channel_mode = WaveX::Protocol::SAMPLE_CH_AS_RECORDED,
+                                     uint64_t backend_session = 0);
 
 // Per-sample metadata cache (MSG_SAMPLE_META). The Daisy is authoritative and
 // pushes on every change; the frontend never derives these values.

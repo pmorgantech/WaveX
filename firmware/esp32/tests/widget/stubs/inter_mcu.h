@@ -1,4 +1,9 @@
 #pragma once
+#include "../../../components/frontend_contracts/include/backend_session.h"
+inline WaveX::Comm::SampleSessionSnapshot test_sample_session{1, 1};
+inline WaveX::Comm::SampleSessionSnapshot inter_mcu_sample_session() {
+    return test_sample_session;
+}
 #include "../../../components/frontend_contracts/include/note_source.h"
 #include "spi_protocol/protocol.h"
 using esp_err_t = int;
@@ -57,7 +62,8 @@ esp_err_t inter_mcu_send_sample_edit(uint16_t,
                                      uint16_t,
                                      uint16_t,
                                      uint8_t = 0,
-                                     uint8_t = 0);
+                                     uint8_t = 0,
+                                     uint64_t = 0);
 esp_err_t inter_mcu_send_sample_audition(uint16_t);
 esp_err_t inter_mcu_send_sample_stop_req();
 using wavex_sample_load_cb_t = void (*)(const WaveX::Protocol::SampleLoadReply&, void*);

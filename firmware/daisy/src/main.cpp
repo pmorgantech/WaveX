@@ -10,6 +10,7 @@
 #include "debug/console_command.h"
 #include "memory_sections.h"
 #include "per/gpio.h"
+#include "per/rng.h"
 #include "runtime/system_heap.h"
 #include "stm32h7xx_hal.h"
 #include "usb/cdc_storage.h"
@@ -885,6 +886,11 @@ int main(void) {
     // it. Grep before adding a hard-coded one.
     hw.Configure();
     hw.Init(/*boost=*/true);
+    // libDaisy initializes RNG in System::Init. Each read is bounded to 100 ms;
+    // do this before audio starts, never in the callback or foreground service.
+    const uint32_t session_high = daisy::Random::GetValue();
+    const uint32_t session_low = daisy::Random::GetValue();
+    WaveX::Comm::InitBackendSession(session_high, session_low);
     // Before anything reads DTCM-placed state: the section is (NOLOAD) and
     // libDaisy's startup does not cover it, so its initializers never landed.
     WaveX::MemorySections::InitDtcmBss();
@@ -1440,6 +1446,7 @@ int main(void) {
                            1000.0f)  // cpu_max_percent (scaled by 10)
             );
 
+            heartbeat_msg.backend_session = WaveX::Comm::BackendSession();
             int heartbeat_result = WaveX::Comm::LinkSend(
                 WaveX::Protocol::MSG_HEARTBEAT, &heartbeat_msg, sizeof(heartbeat_msg));
             (void)heartbeat_result;  // read only by the packet-debug log below

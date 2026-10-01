@@ -28,7 +28,13 @@ namespace Protocol {
 // 7: sample reserved bytes now carry loop_crossfade_ms (0..20); stereo seam requests.
 // 8: sample edit/seam requests append the playback channel mode.
 // 9: Instrument tag edits/readback and tagged Instrument browse filters.
-static const uint32_t PROTOCOL_VERSION = 10;
+// 11: sample metadata, edits and waveform traffic carry a backend boot identity.
+static const uint32_t PROTOCOL_VERSION = 11;
+
+// Boot-local Pool IDs must never authorize work in another backend boot.
+inline bool SameBackendSession(uint64_t expected, uint64_t actual) {
+    return expected != 0 && actual != 0 && expected == actual;
+}
 
 // Wire layout (review M10: a packed `WaveXPacket` struct used to "document"
 // this but placed `crc` at offset 4 while the wire puts it at the packet
@@ -1021,6 +1027,7 @@ struct SampleLoadReply {
     uint32_t request_id = 0;
     uint8_t version = 1;
     SampleStatusMessage status{};
+    uint64_t backend_session = 0;  // nonzero boot nonce; never persisted
 } __attribute__((packed));
 inline bool IsSampleLoadState(uint8_t state) {
     return state == SAMPLE_STATUS_LOAD_COMPLETE || state == SAMPLE_STATUS_LOAD_PROGRESS ||
@@ -1041,7 +1048,7 @@ inline bool IsValidSampleLoadReply(const SampleLoadReply& m) {
            m.status.frames_played <= SAMPLE_LOAD_FAIL_BUSY;
 }
 static_assert(sizeof(SampleLoadRequest) == 5 + sizeof(SampleLoadMessage), "load request size");
-static_assert(sizeof(SampleLoadReply) == 17, "load reply size");
+static_assert(sizeof(SampleLoadReply) == 25, "load reply size");
 
 // Display-only audio position, absolute source frames. Never an SD read pointer.
 struct SamplePlayheadRequest {
@@ -1199,6 +1206,7 @@ struct SampleMetadata {
             loop_start = start_frame;
         }
     }
+    uint64_t backend_session = 0;  // nonzero boot nonce; never persisted
 } __attribute__((packed));
 
 enum SampleMetaFlags : uint8_t {
@@ -1436,6 +1444,7 @@ struct SampleMetaPageHeader {
     uint8_t reserved[3];
 
     SampleMetaPageHeader() : total(0), first(0), n(0), reserved{0, 0, 0} {}
+    uint64_t backend_session = 0;  // nonzero boot nonce; never persisted
 } __attribute__((packed));
 
 // Request a metadata resend. sample_id 0 means "every loaded sample", which
@@ -1514,6 +1523,7 @@ struct SampleEditMessage {
           fade_in_ms(fade_in_ms_),
           fade_out_ms(fade_out_ms_),
           channel_mode(SAMPLE_CH_AS_RECORDED) {}
+    uint64_t backend_session = 0;  // nonzero boot nonce; never persisted
 } __attribute__((packed));
 
 // Optimistic concurrency: compare the complete expected edit and content
@@ -1548,6 +1558,7 @@ struct SampleSeamStatus {
     // Signed PCM16 jump (head minus tail), separate native channels. Raw
     // markers and effective crossfade seam are both reported; not a click verdict.
     int32_t raw_left = 0, raw_right = 0, left = 0, right = 0;
+    uint64_t backend_session = 0;  // nonzero boot nonce; never persisted
 } __attribute__((packed));
 inline bool IsValidSampleSeamRequest(const SampleSeamRequest& r) {
     return r.request_id && r.expected.sample_id && r.radius <= 2048 &&
@@ -1561,8 +1572,8 @@ inline bool IsValidSampleSeamStatus(const SampleSeamStatus& s) {
            s.raw_right <= 65535 && s.left >= -65535 && s.left <= 65535 && s.right >= -65535 &&
            s.right <= 65535;
 }
-static_assert(sizeof(SampleEditMessage) == 27 && sizeof(SampleSeamRequest) == 37 &&
-                  sizeof(SampleSeamStatus) == 30,
+static_assert(sizeof(SampleEditMessage) == 35 && sizeof(SampleSeamRequest) == 45 &&
+                  sizeof(SampleSeamStatus) == 38,
               "sample seam wire contract");
 
 // ---------------------------------------------------------------------------
@@ -1654,6 +1665,7 @@ struct EnvelopeReqMessage {
           columns(columns_),
           start_frame(start_frame_),
           end_frame(end_frame_) {}
+    uint64_t backend_session = 0;  // nonzero boot nonce; never persisted
 } __attribute__((packed));
 
 // Envelope chunk (backend -> frontend). Header, then
@@ -1686,6 +1698,7 @@ struct EnvelopeChunkMessage {
           columns(0),
           channels(1),
           encoding(ENVELOPE_ENCODING_S8) {}
+    uint64_t backend_session = 0;  // nonzero boot nonce; never persisted
 } __attribute__((packed));
 
 inline bool IsValidEnvelopeChunk(const EnvelopeChunkMessage& msg) {
@@ -1877,6 +1890,7 @@ struct HeartbeatMessage {
           cpu_avg_percent(cpu_avg_percent_),
           cpu_min_percent(cpu_min_percent_),
           cpu_max_percent(cpu_max_percent_) {}
+    uint64_t backend_session = 0;  // nonzero boot nonce; never persisted
 } __attribute__((packed));
 
 // Index-based file selection messages

@@ -112,6 +112,10 @@ class UISampleEditPage : public UIPage {
     bool splice_shown_ = false;
 
     bool has_sample_ = false;
+    uint64_t backend_session_ = 0;
+    uint16_t editing_sample_id_ = 0;
+    bool sampleAvailable() const;
+    void retireSample();
 
     // The waveform cycle - requests, chunk assembly, the cache, rendering -
     // for all three views. Shared with the sample browser and the record

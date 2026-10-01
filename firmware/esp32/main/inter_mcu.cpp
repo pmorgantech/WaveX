@@ -34,6 +34,30 @@
 #define ESP_LOGD(tag, fmt, ...) printf("[%s] DEBUG: " fmt "\n", tag, ##__VA_ARGS__)
 #endif
 
+namespace {
+portMUX_TYPE s_session_lock = portMUX_INITIALIZER_UNLOCKED;
+WaveX::Comm::BackendSessionState s_backend_session;
+}  // namespace
+WaveX::Comm::SampleSessionSnapshot inter_mcu_sample_session() {
+    taskENTER_CRITICAL(&s_session_lock);
+    const auto result = s_backend_session.Read(static_cast<uint32_t>(esp_timer_get_time() / 1000),
+                                               WAVEX_LINK_STALE_MS);
+    taskEXIT_CRITICAL(&s_session_lock);
+    return result;
+}
+void inter_mcu_observe_backend_session(uint64_t boot) {
+    taskENTER_CRITICAL(&s_session_lock);
+    const auto now = static_cast<uint32_t>(esp_timer_get_time() / 1000);
+    const auto before = s_backend_session.Read(now, WAVEX_LINK_STALE_MS);
+    s_backend_session.Observe(boot, now, WAVEX_LINK_STALE_MS);
+    const auto after = s_backend_session.Read(now, WAVEX_LINK_STALE_MS);
+    taskEXIT_CRITICAL(&s_session_lock);
+    if (after.boot && before.epoch != after.epoch) {
+        inter_mcu_request_sample_meta(0);
+        inter_mcu_request_sample_meta_page(0, WaveX::Protocol::MAX_SAMPLE_META_PAGE);
+    }
+}
+
 static const char* TAG = "InterMCU";
 
 // Selected link state
@@ -297,12 +321,16 @@ esp_err_t inter_mcu_send_sample_ctrl(uint8_t slot, wavex_sample_ctrl_cmd_t cmd, 
 esp_err_t inter_mcu_send_envelope_req(uint16_t sample_id,
                                       uint16_t columns,
                                       uint32_t start_frame,
-                                      uint32_t end_frame) {
+                                      uint32_t end_frame,
+                                      uint64_t backend_session) {
+    if (!WaveX::Protocol::SameBackendSession(backend_session, inter_mcu_sample_session().boot))
+        return ESP_ERR_INVALID_STATE;
     if (!s_initialized || s_suspended) {
         return ESP_ERR_INVALID_STATE;
     }
 
     WaveX::Protocol::EnvelopeReqMessage msg(sample_id, columns, start_frame, end_frame);
+    msg.backend_session = backend_session;
     int result = send_link_message(WaveX::Protocol::MSG_ENVELOPE_REQ, &msg, sizeof(msg));
     return result >= 0 ? ESP_OK : ESP_FAIL;
 }
@@ -317,6 +345,7 @@ constexpr uint8_t kTrackBindingCount = WAVEX_MIX_TRACKS;
 portMUX_TYPE s_meta_lock = portMUX_INITIALIZER_UNLOCKED;
 WaveX::Protocol::SampleMetadata s_meta[kMetaCacheSize];
 bool s_meta_valid[kMetaCacheSize] = {};
+uint32_t s_meta_epoch[kMetaCacheSize] = {};
 size_t s_meta_next = 0;
 uint16_t s_meta_newest_id = 0;
 
@@ -327,6 +356,7 @@ uint8_t s_meta_page_n = 0;
 uint16_t s_meta_page_first = 0;
 uint16_t s_meta_page_total = 0;
 bool s_meta_page_valid = false;
+uint32_t s_meta_page_epoch = 0;
 uint32_t s_meta_page_received_ms = 0;
 
 portMUX_TYPE s_track_binding_lock = portMUX_INITIALIZER_UNLOCKED;
@@ -345,6 +375,9 @@ std::atomic<uint32_t> s_cache_revision{0};
 // counts it as a Pool change; the page store, which files a whole page of
 // records the Pool already had, must not.
 void store_meta_record(const WaveX::Protocol::SampleMetadata& msg) {
+    const auto session = inter_mcu_sample_session();
+    if (!WaveX::Protocol::SameBackendSession(msg.backend_session, session.boot))
+        return;
     taskENTER_CRITICAL(&s_meta_lock);
     size_t slot = kMetaCacheSize;
     for (size_t i = 0; i < kMetaCacheSize; ++i) {
@@ -369,6 +402,7 @@ void store_meta_record(const WaveX::Protocol::SampleMetadata& msg) {
         s_meta_next = (s_meta_next + 1) % kMetaCacheSize;
     }
     s_meta[slot] = msg;
+    s_meta_epoch[slot] = session.epoch;
     s_meta_valid[slot] = true;
     s_meta_newest_id = msg.sample_id;
     taskEXIT_CRITICAL(&s_meta_lock);
@@ -382,14 +416,15 @@ void inter_mcu_store_sample_meta(const WaveX::Protocol::SampleMetadata& msg) {
 }
 
 uint32_t inter_mcu_sample_pool_revision() {
-    return s_pool_revision.load(std::memory_order_relaxed);
+    return s_pool_revision.load(std::memory_order_relaxed) + inter_mcu_sample_session().epoch;
 }
 
 uint32_t inter_mcu_sample_cache_revision() {
-    return s_cache_revision.load(std::memory_order_relaxed);
+    return s_cache_revision.load(std::memory_order_relaxed) + inter_mcu_sample_session().epoch;
 }
 
 bool inter_mcu_get_sample_meta(uint16_t sample_id, WaveX::Protocol::SampleMetadata* out) {
+    const auto session = inter_mcu_sample_session();
     if (!out) {
         return false;
     }
@@ -397,7 +432,8 @@ bool inter_mcu_get_sample_meta(uint16_t sample_id, WaveX::Protocol::SampleMetada
     taskENTER_CRITICAL(&s_meta_lock);
     const uint16_t want = sample_id ? sample_id : s_meta_newest_id;
     for (size_t i = 0; i < kMetaCacheSize; ++i) {
-        if (s_meta_valid[i] && s_meta[i].sample_id == want) {
+        if ((s_meta_valid[i] && session.boot && s_meta_epoch[i] == session.epoch) &&
+            s_meta[i].sample_id == want) {
             *out = s_meta[i];
             found = true;
             break;
@@ -408,6 +444,7 @@ bool inter_mcu_get_sample_meta(uint16_t sample_id, WaveX::Protocol::SampleMetada
 }
 
 bool inter_mcu_find_sample_meta_by_name(const char* path, WaveX::Protocol::SampleMetadata* out) {
+    const auto session = inter_mcu_sample_session();
     if (!path || !path[0] || !out) {
         return false;
     }
@@ -416,7 +453,7 @@ bool inter_mcu_find_sample_meta_by_name(const char* path, WaveX::Protocol::Sampl
     bool found = false;
     taskENTER_CRITICAL(&s_meta_lock);
     for (size_t i = 0; i < kMetaCacheSize; ++i) {
-        if (!s_meta_valid[i]) {
+        if (!(s_meta_valid[i] && session.boot && s_meta_epoch[i] == session.epoch)) {
             continue;
         }
         const char* name = s_meta[i].name;
@@ -437,10 +474,11 @@ bool inter_mcu_find_sample_meta_by_name(const char* path, WaveX::Protocol::Sampl
 }
 
 size_t inter_mcu_sample_meta_snapshot(WaveX::Protocol::SampleMetadata* out, size_t max) {
+    const auto session = inter_mcu_sample_session();
     size_t n = 0;
     taskENTER_CRITICAL(&s_meta_lock);
     for (size_t i = 0; i < kMetaCacheSize && n < max; ++i) {
-        if (s_meta_valid[i]) {
+        if ((s_meta_valid[i] && session.boot && s_meta_epoch[i] == session.epoch)) {
             out[n++] = s_meta[i];
         }
     }
@@ -460,15 +498,28 @@ esp_err_t inter_mcu_request_sample_meta_page(uint16_t first, uint8_t count) {
 
 void inter_mcu_store_sample_meta_page(const WaveX::Protocol::SampleMetaPageHeader& header,
                                       const uint8_t* records) {
+    const auto session = inter_mcu_sample_session();
+    if (!WaveX::Protocol::SameBackendSession(header.backend_session, session.boot))
+        return;
     const uint8_t n = header.n > WaveX::Protocol::MAX_SAMPLE_META_PAGE
                           ? WaveX::Protocol::MAX_SAMPLE_META_PAGE
                           : header.n;
+    if (n && !records)
+        return;
+    for (uint8_t i = 0; i < n; ++i) {
+        WaveX::Protocol::SampleMetadata record;
+        memcpy(&record, records + i * sizeof(record), sizeof(record));
+        if (record.backend_session != session.boot)
+            return;
+    }
     taskENTER_CRITICAL(&s_meta_page_lock);
-    memcpy(s_meta_page, records, n * sizeof(WaveX::Protocol::SampleMetadata));
+    if (n)
+        memcpy(s_meta_page, records, n * sizeof(WaveX::Protocol::SampleMetadata));
     s_meta_page_n = n;
     s_meta_page_first = header.first;
     s_meta_page_total = header.total;
     s_meta_page_valid = true;
+    s_meta_page_epoch = session.epoch;
     s_meta_page_received_ms = static_cast<uint32_t>(esp_timer_get_time() / 1000);
     taskEXIT_CRITICAL(&s_meta_page_lock);
     // The per-id cache sees them too, so a page a list showed can be looked
@@ -482,11 +533,13 @@ void inter_mcu_store_sample_meta_page(const WaveX::Protocol::SampleMetaPageHeade
 }
 
 bool inter_mcu_get_sample_pool_count(uint16_t* total, uint32_t max_age_ms) {
+    const auto session = inter_mcu_sample_session();
     if (!total || !inter_mcu_backend_link_alive())
         return false;
     const uint32_t now = static_cast<uint32_t>(esp_timer_get_time() / 1000);
     taskENTER_CRITICAL(&s_meta_page_lock);
-    const bool valid = s_meta_page_valid && now - s_meta_page_received_ms <= max_age_ms;
+    const bool valid = (s_meta_page_valid && session.boot && session.epoch == s_meta_page_epoch) &&
+                       now - s_meta_page_received_ms <= max_age_ms;
     if (valid)
         *total = s_meta_page_total;
     taskEXIT_CRITICAL(&s_meta_page_lock);
@@ -497,9 +550,10 @@ size_t inter_mcu_get_sample_meta_page(WaveX::Protocol::SampleMetadata* out,
                                       size_t max,
                                       uint16_t* total,
                                       uint16_t* first) {
+    const auto session = inter_mcu_sample_session();
     size_t n = 0;
     taskENTER_CRITICAL(&s_meta_page_lock);
-    if (s_meta_page_valid) {
+    if ((s_meta_page_valid && session.boot && session.epoch == s_meta_page_epoch)) {
         n = s_meta_page_n < max ? s_meta_page_n : max;
         for (size_t i = 0; i < n; ++i) {
             out[i] = s_meta_page[i];
@@ -621,7 +675,13 @@ esp_err_t inter_mcu_send_sample_edit(uint16_t sample_id,
                                      uint16_t fade_in_ms,
                                      uint16_t fade_out_ms,
                                      uint8_t loop_crossfade_ms,
-                                     uint8_t channel_mode) {
+                                     uint8_t channel_mode,
+                                     uint64_t backend_session) {
+    WaveX::Protocol::SampleMetadata confirmed;
+    if (!WaveX::Protocol::SameBackendSession(backend_session, inter_mcu_sample_session().boot) ||
+        !inter_mcu_get_sample_meta(sample_id, &confirmed) ||
+        confirmed.backend_session != backend_session)
+        return ESP_ERR_INVALID_STATE;
     if (!s_initialized || s_suspended) {
         return ESP_ERR_INVALID_STATE;
     }
@@ -636,6 +696,7 @@ esp_err_t inter_mcu_send_sample_edit(uint16_t sample_id,
                                            fade_out_ms);
     msg.loop_crossfade_ms = loop_crossfade_ms;
     msg.channel_mode = channel_mode;
+    msg.backend_session = backend_session;
     int result = send_link_message(WaveX::Protocol::MSG_SAMPLE_EDIT_SET, &msg, sizeof(msg));
     return result >= 0 ? ESP_OK : ESP_FAIL;
 }
@@ -834,7 +895,9 @@ void inter_mcu_set_envelope_chunk_listener(wavex_envelope_chunk_cb_t cb, void* u
 void inter_mcu_invoke_envelope_chunk_callback(const WaveX::Protocol::EnvelopeChunkMessage& header,
                                               const WaveX::Protocol::EnvelopeColumn* columns) {
     // No page open that wants a waveform is the normal case; not worth a log line.
-    s_envelope_chunk_listener.invoke(header, columns);
+    if (WaveX::Protocol::SameBackendSession(header.backend_session,
+                                            inter_mcu_sample_session().boot))
+        s_envelope_chunk_listener.invoke(header, columns);
 }
 
 void inter_mcu_invoke_browse_resp_callback(const uint8_t* data, size_t length) {
@@ -1164,10 +1227,11 @@ void inter_mcu_set_sample_load_listener(wavex_sample_load_cb_t cb, void* user_da
     s_sample_load_listener.set(cb, user_data);
 }
 void inter_mcu_invoke_sample_load_callback(const WaveX::Protocol::SampleLoadReply& reply) {
-    s_sample_load_listener.invoke(reply);
+    if (WaveX::Protocol::SameBackendSession(reply.backend_session, inter_mcu_sample_session().boot))
+        s_sample_load_listener.invoke(reply);
 }
 esp_err_t inter_mcu_send_sample_load(const WaveX::Protocol::SampleLoadRequest& request) {
-    if (!s_initialized || s_suspended)
+    if (!s_initialized || s_suspended || !inter_mcu_sample_session().boot)
         return ESP_ERR_INVALID_STATE;
     if (!WaveX::Protocol::IsValidSampleLoadRequest(request))
         return ESP_ERR_INVALID_ARG;
@@ -1855,6 +1919,9 @@ esp_err_t inter_mcu_send_project_op(const WaveX::Protocol::ProjectOpMessage& req
                : ESP_FAIL;
 }
 esp_err_t inter_mcu_send_sample_seam_request(const WaveX::Protocol::SampleSeamRequest& request) {
+    if (!WaveX::Protocol::SameBackendSession(request.expected.backend_session,
+                                             inter_mcu_sample_session().boot))
+        return ESP_ERR_INVALID_STATE;
     if (!WaveX::Protocol::IsValidSampleSeamRequest(request))
         return ESP_ERR_INVALID_ARG;
     return send_link_message(WaveX::Protocol::MSG_SAMPLE_SEAM_REQ, &request, sizeof(request)) >= 0
@@ -1877,7 +1944,8 @@ bool inter_mcu_get_sample_seam_status(WaveX::Protocol::SampleSeamStatus* out) {
     if (valid)
         *out = s_sample_seam_status;
     taskEXIT_CRITICAL(&s_sample_seam_lock);
-    return valid;
+    return valid && WaveX::Protocol::SameBackendSession(out->backend_session,
+                                                        inter_mcu_sample_session().boot);
 }
 esp_err_t inter_mcu_send_sample_file_op(const WaveX::Protocol::SampleFileOpMessage& request) {
     if (!WaveX::Protocol::IsValidSampleFileOp(request))

@@ -60,6 +60,14 @@ class EnvelopeCache {
 
     void init(size_t budget_bytes, const Allocator& allocator);
     void reset();  ///< Drops every entry and any request in flight.
+    // UI owner only. Entries are meaningful within one backend boot/lease.
+    void bindSession(uint64_t boot, uint32_t epoch) {
+        if (boot != session_ || epoch != epoch_) {
+            reset();
+            session_ = boot;
+            epoch_ = epoch;
+        }
+    }
 
     bool initialized() const { return alloc_.alloc != nullptr; }
 
@@ -161,6 +169,8 @@ class EnvelopeCache {
     size_t entryCount() const;
 
    private:
+    uint64_t session_ = 0;
+    uint32_t epoch_ = 0;
     struct Entry {
         bool used = false;
         uint16_t sample_id = 0;

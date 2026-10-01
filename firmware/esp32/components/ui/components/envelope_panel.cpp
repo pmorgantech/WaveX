@@ -18,6 +18,7 @@ void EnvelopePanel::attach(const Config& config,
     }
     config_ = config;
     link_ = link;
+    session_epoch_ = link_.epoch ? link_.epoch() : 0;
     cache_ = cache;
 
     view_count_ = std::min<uint8_t>(count, kMaxViews);
@@ -78,11 +79,17 @@ void EnvelopePanel::chunkTrampoline(const EnvelopeChunkMessage& header,
     }
 }
 
-void EnvelopePanel::setSample(uint16_t sample_id, uint16_t generation, uint32_t total_frames) {
+void EnvelopePanel::setSample(uint16_t sample_id,
+                              uint16_t generation,
+                              uint32_t total_frames,
+                              uint64_t backend_session) {
     if (!attached()) {
         return;
     }
     fetcher_.abort();
+    backend_session_ = backend_session;
+    session_epoch_ = link_.epoch ? link_.epoch() : 0;
+    cache_->bindSession(backend_session_, session_epoch_);
     sample_id_ = sample_id;
     generation_ = generation;
     total_frames_ = total_frames;
@@ -189,6 +196,12 @@ EnvelopePanel::Event EnvelopePanel::service(uint32_t now_ms) {
     if (!attached()) {
         return Event::None;
     }
+    if (link_.epoch && link_.epoch() != session_epoch_) {
+        clearSample();
+        session_epoch_ = link_.epoch();
+        cache_->bindSession(0, session_epoch_);
+        return Event::None;
+    }
     Event event = Event::None;
 
     switch (fetcher_.service(now_ms)) {
@@ -246,8 +259,14 @@ bool EnvelopePanel::requestMissing(uint32_t now_ms, Event& event) {
         if (!v.enabled || !v.sink || v.end <= v.start) {
             continue;
         }
-        switch (fetcher_.request(
-            sample_id_, generation_, v.start, v.end, total_frames_, v.sink->columns(), now_ms)) {
+        switch (fetcher_.request(sample_id_,
+                                 generation_,
+                                 v.start,
+                                 v.end,
+                                 total_frames_,
+                                 v.sink->columns(),
+                                 now_ms,
+                                 backend_session_)) {
             case EnvelopeFetcher::Request::AlreadyCached:
                 continue;
             case EnvelopeFetcher::Request::Sent:

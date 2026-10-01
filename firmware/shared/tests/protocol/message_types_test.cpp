@@ -238,7 +238,7 @@ TEST_F(MessageTypeTest, SampleStatusLoadBusyCarriesRequestIdentity) {
 // A Pool page is one frame: header + up to MAX_SAMPLE_META_PAGE records must
 // fit UART_MAX_PAYLOAD, or the reply the design relies on cannot be sent.
 TEST_F(MessageTypeTest, SampleMetaPageFitsOneFrame) {
-    EXPECT_EQ(sizeof(SampleMetaPageHeader), 8u);
+    EXPECT_EQ(sizeof(SampleMetaPageHeader), 16u);
     EXPECT_EQ(sizeof(SampleMetaPageReqMessage), 4u);
     const size_t page_bytes =
         sizeof(SampleMetaPageHeader) + MAX_SAMPLE_META_PAGE * sizeof(SampleMetadata);
@@ -1248,7 +1248,7 @@ TEST_F(MessageTypeTest, SampleEditMessageCarriesNegativeGain) {
 // The record is the single source of truth for every playback and display
 // path, so its round trip and its clamping are both load-bearing.
 TEST_F(MessageTypeTest, SampleMetadataRoundTrip) {
-    EXPECT_EQ(sizeof(SampleMetadata), 90u);  // + 4 header + 2 CRC fits PKT_SIZE_128
+    EXPECT_EQ(sizeof(SampleMetadata), 98u);  // + 4 header + 2 CRC fits PKT_SIZE_128
 
     SampleMetadata original;
     original.sample_id = 7;
@@ -1302,7 +1302,7 @@ TEST_F(MessageTypeTest, SampleMetadataRoundTrip) {
 // shape is worth pinning: the payload length depends on `channels`, which is
 // data, not a constant - get that wrong and the receiver reads past the frame.
 TEST_F(MessageTypeTest, EnvelopeReqRoundTrip) {
-    EXPECT_EQ(sizeof(EnvelopeReqMessage), 12u);
+    EXPECT_EQ(sizeof(EnvelopeReqMessage), 20u);
 
     EnvelopeReqMessage original(7, 1256, 44100, 7000000);
     size_t created =
@@ -1321,7 +1321,7 @@ TEST_F(MessageTypeTest, EnvelopeReqRoundTrip) {
 }
 
 TEST_F(MessageTypeTest, EnvelopeChunkCarriesBothChannels) {
-    EXPECT_EQ(sizeof(EnvelopeChunkMessage), 20u);
+    EXPECT_EQ(sizeof(EnvelopeChunkMessage), 28u);
     EXPECT_EQ(sizeof(EnvelopeColumn8), 2u);
 
     constexpr uint16_t kColumns = 3;
@@ -2013,4 +2013,41 @@ TEST_F(MessageTypeTest, MidiSppRoundTripAndInputValidation) {
     original.esp_delta_us = 0;
     original.event = 255;
     EXPECT_FALSE(IsValidMidiClockEvent(original));
+}
+
+// Each boot-scoped record must preserve all 64 bits, including values above
+// the RV32 native word size. Existing payload size/column tests still apply.
+TEST_F(MessageTypeTest, SampleBackendSessionsRoundTrip) {
+    constexpr uint64_t session = UINT64_C(0xfedcba9876543210);
+    auto check = [&](auto original, MessageType type) {
+        original.backend_session = session;
+        const auto bytes = ProtocolHandler::CreatePacket(
+            buffer_.data(), buffer_.size(), type, &original, sizeof(original));
+        ASSERT_GT(bytes, 0u);
+        ASSERT_TRUE(ProtocolHandler::ValidatePacket(buffer_.data(), bytes));
+        decltype(original) parsed{};
+        ASSERT_TRUE(ProtocolHandler::ParseMessage(buffer_.data(), type, &parsed, sizeof(parsed)));
+        EXPECT_EQ(parsed.backend_session, session);
+    };
+    check(HeartbeatMessage{}, MSG_HEARTBEAT);
+    check(SampleMetadata{}, MSG_SAMPLE_META);
+    check(SampleMetaPageHeader{}, MSG_SAMPLE_META_PAGE);
+    check(SampleEditMessage{}, MSG_SAMPLE_EDIT_SET);
+    check(EnvelopeReqMessage{}, MSG_ENVELOPE_REQ);
+    check(EnvelopeChunkMessage{}, MSG_ENVELOPE_CHUNK);
+    check(SampleSeamStatus{}, MSG_SAMPLE_SEAM_STATUS);
+    check(SampleLoadReply{}, MSG_SAMPLE_LOAD_REPLY);
+    SampleSeamRequest request;
+    request.expected.backend_session = session;
+    const auto bytes = ProtocolHandler::CreatePacket(
+        buffer_.data(), buffer_.size(), MSG_SAMPLE_SEAM_REQ, &request, sizeof(request));
+    ASSERT_GT(bytes, 0u);
+    SampleSeamRequest parsed;
+    ASSERT_TRUE(ProtocolHandler::ParseMessage(
+        buffer_.data(), MSG_SAMPLE_SEAM_REQ, &parsed, sizeof(parsed)));
+    EXPECT_EQ(parsed.expected.backend_session, session);
+    EXPECT_TRUE(SameBackendSession(session, session));
+    EXPECT_FALSE(SameBackendSession(session, session ^ (UINT64_C(1) << 32)));
+    EXPECT_FALSE(SameBackendSession(0, 0));
+    EXPECT_FALSE(SameBackendSession(0, session));
 }

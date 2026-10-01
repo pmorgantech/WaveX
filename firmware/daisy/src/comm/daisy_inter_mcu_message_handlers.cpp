@@ -213,8 +213,13 @@ void ProcessInterMcuMessage(uint8_t msg_type,
         SampleSeamRequest request;
         if (payload && payload_size == sizeof(request)) {
             memcpy(&request, payload, sizeof(request));
-            if (IsValidSampleSeamRequest(request))
+            if (IsValidSampleSeamRequest(request) &&
+                AcceptSampleSession(request.expected.backend_session)) {
+                // The wire boundary validates boot identity. The sample engine
+                // compares the edit against its boot-local, nonpersistent record.
+                request.expected.backend_session = 0;
                 WaveX::AudioEngine::OnSampleSeam(request);
+            }
         }
 #endif
         return;
@@ -710,6 +715,8 @@ static void HandleEnvelopeReqMessage(const uint8_t* payload, size_t payload_size
 
     EnvelopeReqMessage req{};
     memcpy(&req, payload, sizeof(req));
+    if (!AcceptSampleSession(req.backend_session))
+        return;
 
 #if WAVEX_AUDIO_ENGINE_ENABLED
     WaveX::AudioEngine::OnEnvelopeReq(req);
@@ -800,6 +807,8 @@ static void HandleSampleEditMessage(const uint8_t* payload, size_t payload_size)
     }
     SampleEditMessage msg;
     memcpy(&msg, payload, sizeof(msg));
+    if (!AcceptSampleSession(msg.backend_session))
+        return;
     WaveX::AudioEngine::SetEditParams(msg.sample_id,
                                       msg.loop_enabled != 0,
                                       msg.gain_db_x10,

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "backend_session.h"
 #include "config/link_config.h"
 #include "daisy_uart_link.h"
 #if WAVEX_SPI_LINK_ENABLED

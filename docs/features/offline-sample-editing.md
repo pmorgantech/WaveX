@@ -26,6 +26,12 @@ Time-stretch, pitch-shift, granular processing, and even simple normalize-over-a
 
 ### Standalone edits (as-built)
 
+Sample Edit requires confirmed metadata from the current backend boot. Link
+expiry, reboot or missing metadata retires its markers, pending drag/seam work
+and waveform; choose a resident sample again after recovery. Both endpoints
+check the [boot identity](inter-mcu-protocol.md#sample-boot-identity-protocol-11)
+for marker/seam commands, including commands queued before a reboot.
+
 Sample gain follows the same dB law in resident playback and streamed audition:
 -24 dB attenuates rather than mutes, 0 dB is unity, and +12 dB amplifies.
 The streaming producer uses the vendored CMSIS q15 scale kernel with a Q13

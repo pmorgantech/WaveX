@@ -246,3 +246,5 @@ void inter_mcu_store_usb_storage(const WaveX::Protocol::UsbStorageStatusMessage&
     ++cap.usb_storage_calls;
     cap.usb_storage = status;
 }
+
+void inter_mcu_observe_backend_session(uint64_t) {}

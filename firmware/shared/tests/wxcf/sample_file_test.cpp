@@ -55,6 +55,7 @@ TEST(SampleFile, RoundTripEditsWithoutRuntimeIdentity) {
     auto d = Example();
     d.sample.sample_id = 1234;
     d.sample.generation = 9;
+    d.sample.backend_session = UINT64_C(0xfedcba9876543210);
     d.sample.used_by = 5;
     d.sample.flags = WaveX::Protocol::SAMPLE_META_RESIDENT | WaveX::Protocol::SAMPLE_META_PINNED |
                      WaveX::Protocol::SAMPLE_META_EII_PREPARED;
@@ -64,6 +65,7 @@ TEST(SampleFile, RoundTripEditsWithoutRuntimeIdentity) {
     WaveX::SampleFile::Document out;
     ASSERT_TRUE(WaveX::SampleFile::Read(file.Io(), static_cast<uint32_t>(file.bytes.size()), out));
     EXPECT_TRUE(WaveX::SampleFile::Matches(out, d));
+    EXPECT_EQ(out.sample.backend_session, 0u);
     auto live = d.sample;
     live.flags = WaveX::Protocol::SAMPLE_META_RESIDENT | WaveX::Protocol::SAMPLE_META_PINNED;
     live.start_frame = 0;

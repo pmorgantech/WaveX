@@ -45,7 +45,9 @@ class SampleEditPageTest : public ::testing::Test {
             wavex_ui::UINavigator::instance().push(std::make_shared<EmptyPage>());
             initialized = true;
         }
+        test_sample_session = {1, 1};
         meta = {};
+        meta.backend_session = test_sample_session.boot;
         meta.sample_id = 1234;
         meta.generation = 3;
         meta.sample_rate = 48000;
@@ -105,7 +107,8 @@ std::shared_ptr<UIPage> createSampleFilePage(uint16_t, bool) {
 }
 }  // namespace wavex_ui
 bool inter_mcu_get_sample_meta(uint16_t id, SampleMetadata* out) {
-    if (id != meta.sample_id)
+    if (id != meta.sample_id || !meta.backend_session ||
+        meta.backend_session != test_sample_session.boot)
         return false;
     *out = meta;
     return true;
@@ -120,7 +123,9 @@ esp_err_t inter_mcu_send_sample_edit(uint16_t,
                                      uint16_t fi,
                                      uint16_t fo,
                                      uint8_t xf,
-                                     uint8_t mode) {
+                                     uint8_t mode,
+                                     uint64_t backend_session) {
+    EXPECT_EQ(backend_session, meta.backend_session);
     ++edits;
     if (acknowledge) {
         meta.loop_enabled = loop;
@@ -389,4 +394,61 @@ TEST_F(SampleEditPageTest, LoopViewIsExplicitAndDoesNotChangeAudioMetadata) {
     EXPECT_FALSE(lv_obj_has_flag(handle, LV_OBJ_FLAG_HIDDEN));
     EXPECT_TRUE(meta.loop_enabled);
     EXPECT_EQ(edits, 0u);
+}
+
+TEST_F(SampleEditPageTest, RebootBeforeNextUiTickCannotSendOldEditsToReusedId) {
+    Focus(0);
+    test_sample_session = {UINT64_C(0x100000002), 2};
+    meta.backend_session = test_sample_session.boot;
+    // Even current metadata for the reused ID cannot validate the old selection.
+    const auto before = meta.start_frame;
+    Adjust(3);
+    EXPECT_EQ(edits, 0u);
+    EXPECT_EQ(meta.start_frame, before);
+    EXPECT_EQ(wavex_ui::getCurrentSampleId(), 0);
+    EXPECT_FALSE(page->getSoftkeys()[1].enabled);
+    wavex_ui::UINavigator::instance().pop();
+    wavex_ui::UINavigator::instance().push(page);
+    EXPECT_FALSE(page->getSoftkeys()[1].enabled);
+    wavex_ui::UINavigator::instance().pop();
+    wavex_ui::setCurrentSampleId(meta.sample_id);
+    wavex_ui::UINavigator::instance().push(page);
+    Focus(0);
+    Adjust(1);
+    EXPECT_EQ(edits, 1u);
+}
+TEST_F(SampleEditPageTest, MissingMetadataRetiresPendingSeamAndDisablesEditing) {
+    Focus(3);
+    page->getShiftedSoftkeys()[2].onPress();
+    ASSERT_EQ(requests.size(), 1u);
+    meta.backend_session = 0;
+    Advance(2);
+    EXPECT_NE(State().find("seampending=0"), std::string::npos);
+    EXPECT_FALSE(page->getSoftkeys()[1].enabled);
+    const auto prior_edits = edits;
+    Adjust(1);
+    EXPECT_EQ(edits, prior_edits);
+}
+
+TEST_F(SampleEditPageTest, LinkExpiryDuringMarkerDragCannotFlushOnReleaseOrExit) {
+    auto* label = FindLabel(lv_screen_active(), "LS");
+    ASSERT_NE(label, nullptr);
+    wavex_ui::MultiTouchInput touch;
+    ASSERT_TRUE(touch.init(lv_display_get_default()));
+    wavex_ui::TouchContact point{1, Centre(lv_obj_get_parent(label))};
+    touch.update(&point, 1);
+    point.point.x += 20;
+    touch.update(&point, 1);
+    test_sample_session = {0, 2};
+    const auto before = edits;
+    touch.update(nullptr, 0);
+    touch.deinit();
+    Advance(3);
+    EXPECT_EQ(edits, before);
+    EXPECT_EQ(wavex_ui::getCurrentSampleId(), 0);
+    wavex_ui::UINavigator::instance().pop();
+    EXPECT_EQ(edits, before);
+    test_sample_session = {1, 3};  // Same backend returns; old selection stays retired.
+    wavex_ui::UINavigator::instance().push(page);
+    EXPECT_FALSE(page->getSoftkeys()[1].enabled);
 }

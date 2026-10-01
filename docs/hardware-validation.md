@@ -4505,6 +4505,27 @@ identities. SD save/reboot checks remain blocked by the unresolved write CRCs.
 
 ## HV-034 — Frontend note, browser and load recovery
 
+- [ ] **EP4-001 backend-only reboot:** record paired protocol-11 image IDs.
+  Load A and cache its waveform; leave ESP32 on with Edit open and reboot Daisy.
+  Load a different B with the same Pool ID, waveform revision and geometry.
+  Repeat during a marker drag, pending Snap, page exit/re-entry and browser load.
+  The old selection/markers/preview and pending load/bind intent must retire;
+  controls require a new selection and current metadata. Release the drag and
+  inject retained A edit/seam/envelope packets before and after the first new
+  heartbeat: no A command may alter B and no A chunk may fill B's waveform.
+  Re-select B and verify fresh waveform/readback and edits. Also disconnect for
+  longer than `WAVEX_LINK_STALE_MS`, reconnect to the same boot and require
+  reselection. Exercise a reboot shorter than the heartbeat interval and repeat
+  under sequencer/SD/UI load. Record boot IDs, UART traffic, actual B markers,
+  recovery time and audio underruns; use a clock-injection image for rollover.
+
+**2026-10-01 EP4 host verification — partial:** protocol round trips preserve
+all session bits; real Daisy dispatcher tests reject stale edits/seams/envelopes
+before engine calls. Frontend tests cover same-ID/revision/geometry waveforms,
+delayed chunks, page re-entry, timeout/reconnect, missing metadata and drag
+release/exit after retirement. Both normal images compile. No physical reboot,
+RNG startup timing, listening or congested recovery result is claimed here.
+
 **DP-003 UART handoff follow-up (open):** On matched identified normal/profile
 images, exercise 4 Mbaud RX bursts up to a full 4 KiB pending span during SD
 activity. Require unchanged frame order/resynchronization, no unexpected RX

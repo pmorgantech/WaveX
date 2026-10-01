@@ -29,7 +29,8 @@ EnvelopeFetcher::Request EnvelopeFetcher::request(uint16_t sample_id,
                                                   uint32_t view_end,
                                                   uint32_t total_frames,
                                                   uint16_t display_columns,
-                                                  uint32_t now_ms) {
+                                                  uint32_t now_ms,
+                                                  uint64_t backend_session) {
     if (!initialized() || staging_.empty()) {
         return Request::NotReady;
     }
@@ -60,6 +61,7 @@ EnvelopeFetcher::Request EnvelopeFetcher::request(uint16_t sample_id,
         received_ = 0;
         channels_ = 0;
         pending_sample_id_ = sample_id;
+        pending_session_ = backend_session;
         pending_generation_ = generation;
         pending_start_ = req_start;
         pending_end_ = req_end;
@@ -75,7 +77,9 @@ EnvelopeFetcher::Request EnvelopeFetcher::request(uint16_t sample_id,
     // either. Both halves have to be armed together or not at all. Safe to
     // order this way: ingest() is only reached from service() on this task, so
     // no chunk can be filed between the send and the noteRequest().
-    if (!send_(sample_id, req_columns, req_start, req_end)) {
+    WaveX::Protocol::EnvelopeReqMessage request(sample_id, req_columns, req_start, req_end);
+    request.backend_session = backend_session;
+    if (!send_(request)) {
         std::lock_guard<std::mutex> lock(receive_mutex_);
         receive_state_ = ReceiveState::Idle;
         return Request::SendFailed;
@@ -92,9 +96,9 @@ void EnvelopeFetcher::onChunk(const WaveX::Protocol::EnvelopeChunkMessage& heade
     if (!columns || receive_state_ != ReceiveState::Receiving || staging_.empty()) {
         return;  // nothing armed, or the last run is still waiting to be filed
     }
-    if (header.sample_id != pending_sample_id_ || header.generation != pending_generation_ ||
-        header.start_frame != pending_start_ || header.end_frame != pending_response_end_ ||
-        header.total_columns != pending_columns_) {
+    if (header.backend_session != pending_session_ || header.sample_id != pending_sample_id_ ||
+        header.generation != pending_generation_ || header.start_frame != pending_start_ ||
+        header.end_frame != pending_response_end_ || header.total_columns != pending_columns_) {
         return;  // a reply to a view the user has already left
     }
     if (header.channels == 0 || header.channels > 2 || header.columns == 0) {
@@ -148,6 +152,7 @@ EnvelopeFetcher::Service EnvelopeFetcher::service(uint32_t now_ms) {
     if (complete) {
         WaveX::Protocol::EnvelopeChunkMessage header;
         header.sample_id = pending_sample_id_;
+        header.backend_session = pending_session_;
         header.generation = pending_generation_;
         header.start_frame = pending_start_;
         header.end_frame = pending_end_;

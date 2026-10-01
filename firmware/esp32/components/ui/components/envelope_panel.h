@@ -56,6 +56,7 @@ class EnvelopePanel {
         void (*listen)(ChunkCb cb, void* user) = nullptr;
         uint32_t (*request_cursor)(uint16_t sample_id, uint16_t generation) = nullptr;
         bool (*read_cursor)(WaveX::Protocol::SamplePlayheadMessage* out) = nullptr;
+        uint32_t (*epoch)() = nullptr;
     };
 
     struct Config {
@@ -109,7 +110,10 @@ class EnvelopePanel {
      * data is still on its way. Calling it again with the same identity is
      * NOT a no-op: it is how a page forces a fresh start after give-up.
      */
-    void setSample(uint16_t sample_id, uint16_t generation, uint32_t total_frames);
+    void setSample(uint16_t sample_id,
+                   uint16_t generation,
+                   uint32_t total_frames,
+                   uint64_t backend_session = 0);
 
     /// No sample. Clears every sink and asks nothing until setSample().
     void clearSample();
@@ -198,6 +202,8 @@ class EnvelopePanel {
     uint8_t view_count_ = 0;
 
     uint16_t sample_id_ = 0;
+    uint64_t backend_session_ = 0;
+    uint32_t session_epoch_ = 0;
     uint16_t generation_ = 0;
     uint32_t total_frames_ = 0;
     bool has_sample_ = false;

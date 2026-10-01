@@ -35,6 +35,7 @@ struct SampleBrowserState {
     std::string playing_sample_path = "";
     uint32_t playing_sample_index = 0;
     uint16_t last_load_sample_id = 0;
+    uint32_t sample_session_epoch = 0;
     std::string last_load_sample_path = "";
 
     // Geometry of the loaded sample, captured from the browse listing. The
@@ -335,6 +336,7 @@ class UISampleBrowser : public UIPage {
     void updateStatus(const char* status);
     void updateMetadata(const wavex_file_entry_t* entry);
     void processDeferredUpdates_();
+    void serviceSampleSession();
     bool auditionSampleByIndex(uint32_t file_index);
     bool stopAudition();
     void refreshSoftkeys();

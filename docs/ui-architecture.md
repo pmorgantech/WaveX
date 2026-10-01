@@ -219,6 +219,17 @@ The header status strip owns its LVGL timer and reads meter snapshots from
 Backend uptime comes from the heartbeat; storage diagnostics have one
 authoritative source on the Storage tab.
 
+Sample metadata and selection belong to a backend boot and a local heartbeat
+lease epoch. `inter_mcu_sample_session()` snapshots them under a short SMP lock;
+64-bit identity is never published through a potentially non-lock-free atomic.
+A boot change or heartbeat expiry makes cached metadata unavailable and retires
+the global selected sample. Sample Edit drops pending drags/seam requests and
+requires explicit reselection. Browser discards pending load/bind intent while
+keeping its directory. `EnvelopePanel` resets the shared cache from the UI domain
+before a different boot/epoch uses it; RX stages only matching tagged chunks.
+The [protocol contract](features/inter-mcu-protocol.md#sample-boot-identity-protocol-11)
+defines the backend rejection of stale edit commands.
+
 ## Input and softkeys
 
 The GT911 adapter reads one complete snapshot per LVGL refresh period and

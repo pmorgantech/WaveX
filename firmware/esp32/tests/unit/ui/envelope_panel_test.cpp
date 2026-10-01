@@ -30,6 +30,7 @@ struct SentRequest {
     uint16_t columns;
     uint32_t start_frame;
     uint32_t end_frame;
+    uint64_t backend_session = 0;
 };
 
 // Captured by the injected link. Function pointers cannot carry state, so
@@ -49,11 +50,15 @@ bool FakeCursorRead(WaveX::Protocol::SamplePlayheadMessage* out) {
     return true;
 }
 
-bool FakeSend(uint16_t sample_id, uint16_t columns, uint32_t start_frame, uint32_t end_frame) {
+bool FakeSend(const WaveX::Protocol::EnvelopeReqMessage& request) {
     if (!g_send_ok) {
         return false;
     }
-    g_sent.push_back({sample_id, columns, start_frame, end_frame});
+    g_sent.push_back({request.sample_id,
+                      request.columns,
+                      request.start_frame,
+                      request.end_frame,
+                      request.backend_session});
     return true;
 }
 
@@ -176,6 +181,7 @@ class EnvelopePanelTest : public ::testing::Test {
         }
         EnvelopeChunkMessage h;
         h.sample_id = req.sample_id;
+        h.backend_session = req.backend_session;
         h.generation = 0;
         h.start_frame = req.start_frame;
         // PumpEnvelopeJob echoes its EOF-clamped end, not the rounded request.
@@ -605,4 +611,43 @@ TEST_F(EnvelopePanelTest, CursorNeverDrawsOnSpliceHalvesAndPollingIsBoundedAcros
     g_cursor_reply.source = WaveX::Protocol::PLAYHEAD_IDLE;
     panel_.service(1010);
     EXPECT_FALSE(sinks_[0].playing);
+}
+
+TEST_F(EnvelopePanelTest, TwoBootsWithIdenticalSampleGeometryCannotReuseCacheOrDelayedChunks) {
+    static uint32_t epoch;
+    epoch = 1;
+    link_.epoch = [] { return epoch; };
+    attachOne(256);
+    constexpr uint64_t old_boot = UINT64_C(0x1234567800000001);
+    constexpr uint64_t new_boot = UINT64_C(0x2345678900000001);
+    panel_.setSample(1024, 0, 65536, old_boot);
+    panel_.setWindow(0, 0, 65536);
+    panel_.service(0);
+    ASSERT_EQ(g_sent.size(), 1u);
+    const auto delayed = g_sent.back();
+    deliver(delayed, 2, 30000, 65536);
+    panel_.service(1);
+    ASSERT_TRUE(panel_.drawn(0));
+    ASSERT_GT(cache_.entryCount(), 0u);
+    ++epoch;
+    panel_.service(2);
+    EXPECT_FALSE(panel_.hasSample());
+    EXPECT_TRUE(sinks_[0].last.empty());
+    EXPECT_EQ(cache_.entryCount(), 0u);
+    panel_.detach();
+    EnvelopeSink* sink[] = {&sinks_[0]};
+    panel_.attach(config_, link_, &cache_, sink, 1);
+    panel_.setSample(1024, 0, 65536, new_boot);
+    panel_.setWindow(0, 0, 65536);
+    panel_.service(3);
+    ASSERT_EQ(g_sent.size(), 2u);
+    EXPECT_EQ(g_sent.back().backend_session, new_boot);
+    deliver(delayed, 2, 30000, 65536);
+    panel_.service(4);
+    EXPECT_FALSE(panel_.drawn(0));
+    deliver(g_sent.back(), 2, 1000, 65536);
+    panel_.service(5);
+    ASSERT_TRUE(panel_.drawn(0));
+    ASSERT_FALSE(sinks_[0].last.empty());
+    EXPECT_EQ(sinks_[0].last.front().max_sample, 1000);
 }

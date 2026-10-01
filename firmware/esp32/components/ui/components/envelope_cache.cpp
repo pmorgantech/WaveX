@@ -298,7 +298,7 @@ void EnvelopeCache::abortPending() {
 }
 
 bool EnvelopeCache::ingest(const EnvelopeChunkMessage& header, const EnvelopeColumn* columns) {
-    if (!initialized() || !columns || !pending_.active) {
+    if (!initialized() || !columns || !pending_.active || header.backend_session != session_) {
         return false;
     }
     if (header.sample_id != pending_.sample_id || header.generation != pending_.generation ||

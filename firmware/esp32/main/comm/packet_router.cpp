@@ -474,6 +474,7 @@ WEAK_HANDLER void PacketRouter::handle_sync(const WaveX::Protocol::SyncMessage& 
 }
 
 WEAK_HANDLER void PacketRouter::handle_heartbeat(const WaveX::Protocol::HeartbeatMessage& msg) {
+    inter_mcu_observe_backend_session(msg.backend_session);
     float cpu_avg = msg.cpu_avg_percent / 10.0f;
     float cpu_min = msg.cpu_min_percent / 10.0f;
     float cpu_max = msg.cpu_max_percent / 10.0f;

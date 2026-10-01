@@ -12,8 +12,9 @@
 namespace wavex_ui {
 namespace {
 
-bool SendEnvelopeReq(uint16_t sample_id, uint16_t columns, uint32_t start, uint32_t end) {
-    return inter_mcu_send_envelope_req(sample_id, columns, start, end) == ESP_OK;
+bool SendEnvelopeReq(const WaveX::Protocol::EnvelopeReqMessage& r) {
+    return inter_mcu_send_envelope_req(
+               r.sample_id, r.columns, r.start_frame, r.end_frame, r.backend_session) == ESP_OK;
 }
 
 void ListenForChunks(EnvelopePanel::ChunkCb cb, void* user) {
@@ -28,6 +29,7 @@ EnvelopePanel::Link EspEnvelopeLink() {
     link.listen = &ListenForChunks;
     link.request_cursor = &inter_mcu_request_sample_playhead;
     link.read_cursor = &inter_mcu_get_sample_playhead;
+    link.epoch = [] { return inter_mcu_sample_session().epoch; };
     return link;
 }
 

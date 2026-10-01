@@ -15,8 +15,8 @@ versioning and release process.
 
 - EP4-001: bind sample metadata, marker/seam edits and waveforms to a Daisy boot
   nonce. Reboot or heartbeat expiry retires cached metadata, selected samples,
-  pending edits and browser load/bind intent; stale commands/chunks cannot reuse
-  a new boot's sample ID. Explicit reselection restores editing. Protocol 11
+  pending edits and browser load/bind intent. Stale marker/seam commands and
+  waveform chunks cannot reuse a new boot's sample ID. Reselection restores editing. Protocol 11
   requires matching frontend/backend images; saved formats are unchanged.
   Host regressions and firmware builds cover the fix; HV-034 remains open.
 

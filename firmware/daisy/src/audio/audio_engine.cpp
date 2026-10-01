@@ -910,6 +910,7 @@ static void ClearSequencerVoiceMap(uint16_t tracks = 0xFFFFu) {
 // pinned) rides along from the Pool record when there is one.
 static void PushSampleMeta(const LoadedSampleInfo& info) {
     SampleMetadata wire = info.meta;
+    wire.backend_session = Comm::BackendSession();
     wire.flags = (wire.flags & SAMPLE_META_PERSISTENT_MASK) | SAMPLE_META_RESIDENT;
     if (s_pool) {
         if (const SamplePool::Record* r = s_pool->Find(info.sample_id)) {
@@ -1153,6 +1154,7 @@ void RequestSampleMetaPage(uint16_t first, uint8_t count) {
 // Pool's ownership, which lives on the Record, not in the meta.
 static void MetaForWire(const SamplePool::Record& r, SampleMetadata& out) {
     out = r.payload.meta;
+    out.backend_session = Comm::BackendSession();
     out.used_by = r.used_by;
     out.flags = (out.flags & SAMPLE_META_PERSISTENT_MASK) | SAMPLE_META_RESIDENT |
                 (r.pinned ? SAMPLE_META_PINNED : 0);
@@ -1167,6 +1169,7 @@ static void PumpSampleMetaPage() {
     const size_t n = s_pool ? s_pool->Page(s_meta_page_first, s_meta_page_count, page, &total) : 0;
     auto* header = reinterpret_cast<SampleMetaPageHeader*>(s_meta_page_buf);
     *header = SampleMetaPageHeader();
+    header->backend_session = Comm::BackendSession();
     header->total = static_cast<uint16_t>(total);
     header->first = s_meta_page_first;
     header->n = static_cast<uint8_t>(n);
@@ -1246,6 +1249,7 @@ bool UnloadSample(uint16_t sample_id) {
     if (LoadedSampleInfo* gone = find_loaded_sample(sample_id)) {
         WaveX::Protocol::SampleMetadata bye = gone->meta;
         bye.flags = 0;
+        bye.backend_session = Comm::BackendSession();
         WaveX::Comm::LinkSend(WaveX::Protocol::MSG_SAMPLE_META, &bye, sizeof(bye));
     }
     remove_loaded_sample(sample_id);
@@ -3156,6 +3160,7 @@ void PumpSampleProcess() {
             if (s_pool->Releasable(r.sample_id)) {
                 SampleMetadata removed = r.payload.meta;
                 removed.flags = 0;
+                removed.backend_session = Comm::BackendSession();
                 Comm::LinkSend(MSG_SAMPLE_META, &removed, sizeof(removed));
                 remove_loaded_sample(r.sample_id);
             }
@@ -3660,6 +3665,7 @@ void OnEnvelopeReq(const WaveX::Protocol::EnvelopeReqMessage& req) {
     const DisplayChannelPlan plan = ResolveDisplayChannels(*info, /*allow_stereo=*/true);
 
     WaveX::Protocol::EnvelopeChunkMessage identity;
+    identity.backend_session = Comm::BackendSession();
     identity.sample_id = info->sample_id;
     identity.generation = info->meta.generation;
     identity.start_frame = start;
@@ -3856,6 +3862,7 @@ static int SendSampleLoadStatus(const SampleStatusMessage& status, uint32_t requ
     if (!request_id)
         return Comm::LinkSend(MSG_SAMPLE_STATUS, &status, sizeof(status));
     SampleLoadReply reply;
+    reply.backend_session = Comm::BackendSession();
     reply.request_id = request_id;
     reply.status = status;
     return Comm::LinkSend(MSG_SAMPLE_LOAD_REPLY, &reply, sizeof(reply));
@@ -4709,6 +4716,7 @@ void OnSampleSeam(const SampleSeamRequest& request) {
     if (!IsValidSampleSeamRequest(request))
         return;
     SampleSeamStatus reply;
+    reply.backend_session = Comm::BackendSession();
     reply.request_id = request.request_id;
     reply.sample_id = request.expected.sample_id;
     auto* info = find_loaded_sample(reply.sample_id);

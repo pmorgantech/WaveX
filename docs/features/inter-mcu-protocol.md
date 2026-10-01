@@ -1,6 +1,6 @@
 # Inter-MCU Protocol — As-Built Wire Specification
 
-**Status**: As-built reference for the live UART framing in `firmware/shared/uart_protocol/uart_protocol.h` and the shared payload catalog in `firmware/shared/spi_protocol/protocol.h` (PROTOCOL_VERSION 10). Historical version references below describe the version at introduction; the current contract lives in `protocol.h`.
+**Status**: As-built reference for the live UART framing in `firmware/shared/uart_protocol/uart_protocol.h` and the shared payload catalog in `firmware/shared/spi_protocol/protocol.h` (PROTOCOL_VERSION 11). Historical version references below describe the version at introduction; the current contract lives in `protocol.h`.
 **Rule**: `protocol.h` is the contract. This document explains it; if they diverge, fix one of them in the same commit that changed the other. Every message type must have a round-trip test in `firmware/shared/tests/`.
 **Supersedes**: the former `communication-protocol.md`, which described an ESP32-S3 / ESP-master / 0xAA-sync design that was never what shipped. Deleted; see git history.
 
@@ -41,7 +41,39 @@ These source fixes do not change the live UART framing or protocol version.
 Macro-selected SPI startup is integrated; production adoption still requires
 the remaining hardware verification. The proposed
 [hybrid link](hybrid-inter-mcu-link.md) is a separate target design; no hybrid
-routing or session wire extension is implemented yet.
+routing or negotiated bulk session is implemented yet. The sample boot identity
+below is independent of that future cutover.
+
+### Sample boot identity (protocol 11)
+
+`backend_session` is an explicit 64-bit, nonzero Daisy boot nonce. The backend
+reads two words from libDaisy's hardware RNG after hardware initialization and
+before audio/link startup. A failed/zero RNG result leaves the identity zero
+and sample edit/seam/envelope admission disabled. The
+[libDaisy RNG contract](https://electro-smith.github.io/libDaisy/classdaisy_1_1_random.html)
+bounds each read to 100 ms; no random-number read occurs in the audio callback.
+Uptime is telemetry, so short reboots and its millisecond rollover do not define
+identity. The nonce provides collision-resistant boot identity, not authentication.
+
+The packed layouts in `protocol.h` append this identity to heartbeat, sample
+metadata and metadata-page headers, correlated load replies, edit commands,
+envelope requests/chunks and seam replies. Seam requests carry it in their
+expected edit. Deploy matching firmware on both MCUs; the firmware release
+number and saved WXCF formats are unchanged. The nonce is never saved in WXS,
+Project, Instrument or Kit files.
+
+Frontend metadata records also carry a local lease epoch under SMP locks. A
+boot change or expired heartbeat retires that epoch; old records cannot become
+valid again when the same backend reconnects. The UI owner retires selections,
+pending marker/seam edits and browser load/binding intent. It resets the waveform
+cache before use in a new boot/epoch. RX only stages values and validates tags.
+Envelope receive identity includes the nonce, so a delayed run cannot fill a
+new request with the same ID, revision and geometry. Marker and seam commands
+carry the identity captured with the edited metadata; Daisy rejects mismatches
+before calling the engine, including the interval before ESP32 sees a new
+heartbeat. Re-entering Edit does not restore the retired selection: select a
+current resident sample explicitly. Physical restart/latency acceptance is
+[HV-034](../hardware-validation.md#hv-034--frontend-note-browser-and-load-recovery).
 
 ## 2. Packet framing
 
@@ -69,7 +101,7 @@ sequence(u16 LE) | payload[0..2048] | crc16(u16 LE) | end(0x5A)
 | MSG_SAMPLE_CTRL | 0x09 | E→D | `SampleCtrlMessage{slot, cmd, rate}` | rec start/stop, play start/stop |
 | MSG_DATA_REQUEST | 0x0B | E→D | `DataRequestMessage{request_type}` | slave pulls queued data (any/meter/wave) |
 | MSG_METER_PUSH | 0x10 | D→E | `MeterPushMessage{rms L/R, peak L/R}` | level meters (20–50 ms cadence) |
-| MSG_HEARTBEAT | 0x12 | both | `HeartbeatMessage{uptime, rx_total, loop_counter, cpu avg/min/max ×10}` | health + CPU load telemetry. `uptime` is the **only** source of backend uptime and needs no diagnostics subscription — the Diagnostics Daisy tab reads it from here rather than from `MSG_DIAG_PUSH`, so there is one copy of the number and one cadence for it. |
+| MSG_HEARTBEAT | 0x12 | both | `HeartbeatMessage{uptime, rx_total, loop_counter, cpu avg/min/max ×10, backend_session}` | health + CPU load telemetry. `uptime` is the **only** source of backend uptime and needs no diagnostics subscription — the Diagnostics Daisy tab reads it from here rather than from `MSG_DIAG_PUSH`, so there is one copy of the number and one cadence for it. |
 | MSG_ACK | 0x13 | both | `AckMessage{serial_id}` | explicit ack of a sequence number |
 | MSG_BROWSE_REQ / RESP | 0x30/0x31 | E→D / D→E | path + start_index + max_entries / `BrowseRespHeader` + `FileEntryWire[]` | paginated SD directory listing; entries carry WAV metadata (rate, channels, bits, duration_ms) |
 | MSG_SAMPLE_PLAY_REQ | 0x32 | E→D | path string | audition by path |
@@ -80,20 +112,20 @@ sequence(u16 LE) | payload[0..2048] | crc16(u16 LE) | end(0x5A)
 | MSG_STORAGE_STATUS | 0x39 | D→E | `StorageStatusMessage{mounted, reserved[3]}` | **unsolicited**: SD mounted (1) or lost (0). The frontend has no view of the card slot and cannot poll for this, so ejection/insertion is only observable if the backend says so. On loss the backend also sends `MSG_SAMPLE_STOP_RESP` + an empty `MSG_BROWSE_RESP` so audition exits and the listing clears; on mount the browser re-lists its current path. |
 | MSG_DIAG_SUBSCRIBE | 0x3A | E→D | `DiagSubscribeMessage{enable, interval_hz, reserved[2]}` | start/stop the telemetry push. Subscription-gated on purpose: the push flows only while the diagnostics page is open, so it costs nothing the rest of the time. `interval_hz` is clamped 1–10 by the backend. |
 | MSG_DIAG_PUSH | 0x3B | D→E | `DiagPushMessage` (102 B → `PKT_SIZE_128`) | **unsolicited** while subscribed: one interval of audio/storage/link/MIDI telemetry plus the backend's system-heap level. Counters are **deltas over `interval_ms`, reset on read**; absolute values only for levels and states. At 2 Hz this is ~216 B/s against a 200 KB/s link — under 0.15%. |
-| MSG_SAMPLE_EDIT_SET | 0x3C | E→D | `SampleEditMessage{sample_id, loop_enabled, loop_crossfade_ms, gain_db_x10, start_frame, end_frame, loop_start, loop_end, fade_in_ms, fade_out_ms, channel_mode}` | non-destructive playback-edit command (roadmap 1.5.1) for Pool sample `sample_id` (16-bit since protocol 3; the one-byte `slot` it replaced truncated every Pool id, and 0 then meant "newest"). An id the backend cannot find is dropped. Sentinel `end_frame`/`loop_end` 0 = end of file/region. This is the **command**; the backend clamps and never assumes these values were taken verbatim — its reply is the authoritative `MSG_SAMPLE_META`. |
-| MSG_SAMPLE_META | 0x3D | D→E | `SampleMetadata{sample_id, generation, sample_rate, total_frames, start_frame, end_frame, loop_start, loop_end, gain_db_x10, fade_in_ms, fade_out_ms, channels, bits_per_sample, loop_enabled, channel_mode, flags, loop_crossfade_ms, used_by, name[48]}` | authoritative per-sample record (roadmap 1.5.5 item 1), owned by the Daisy and pushed on every change — geometry, edit markers, fades, and load/resident state in one place so playback and display paths cannot disagree. `generation` bumps on PCM or channel-mapping changes, not on marker edits, so a waveform cache keyed on (sample_id, generation) survives region-only edits. Since protocol 2 the record carries `used_by` (Track mask) and `flags` bit 0 resident / bit 1 pinned; a record pushed with the resident bit clear means "unloaded, forget it" |
+| MSG_SAMPLE_EDIT_SET | 0x3C | E→D | `SampleEditMessage{sample_id, loop_enabled, loop_crossfade_ms, gain_db_x10, start_frame, end_frame, loop_start, loop_end, fade_in_ms, fade_out_ms, channel_mode, backend_session}` | non-destructive playback-edit command (roadmap 1.5.1) for Pool sample `sample_id` (16-bit since protocol 3; the one-byte `slot` it replaced truncated every Pool id, and 0 then meant "newest"). An id the backend cannot find is dropped. Sentinel `end_frame`/`loop_end` 0 = end of file/region. This is the **command**; the backend clamps and never assumes these values were taken verbatim — its reply is the authoritative `MSG_SAMPLE_META`. |
+| MSG_SAMPLE_META | 0x3D | D→E | `SampleMetadata{sample_id, generation, sample_rate, total_frames, start_frame, end_frame, loop_start, loop_end, gain_db_x10, fade_in_ms, fade_out_ms, channels, bits_per_sample, loop_enabled, channel_mode, flags, loop_crossfade_ms, used_by, name[48], backend_session}` | authoritative per-sample record (roadmap 1.5.5 item 1), owned by the Daisy and pushed on every change — geometry, edit markers, fades, and load/resident state in one place so playback and display paths cannot disagree. `generation` bumps on PCM or channel-mapping changes, not on marker edits, so a waveform cache scoped to one backend session and keyed on (sample_id, generation) survives region-only edits. Since protocol 2 the record carries `used_by` (Track mask) and `flags` bit 0 resident / bit 1 pinned; a record pushed with the resident bit clear means "unloaded, forget it" |
 | MSG_SAMPLE_META_REQ | 0x3E | E→D | `SampleMetaReqMessage{sample_id}` | request a metadata resend; `sample_id` 0 means "every loaded sample" (how the frontend repopulates after its own restart) |
-| MSG_ENVELOPE_REQ | 0x3F | E→D | `EnvelopeReqMessage{sample_id, columns, start_frame, end_frame}` | request a min/max envelope for a frame window (roadmap 1.5.5 item 2), not decimated samples — avoids the aliasing the decimated preview it replaced (`MSG_PREVIEW_REQ` 0x0A / `MSG_WAVE_CHUNK` 0x11, retired in protocol 3; values not reused) was prone to. `sample_id` 0 = most recently loaded; `columns` clamped to `MAX_ENVELOPE_COLUMNS` (1280) |
+| MSG_ENVELOPE_REQ | 0x3F | E→D | `EnvelopeReqMessage{sample_id, columns, start_frame, end_frame, backend_session}` | request a min/max envelope for a frame window (roadmap 1.5.5 item 2), not decimated samples — avoids the aliasing the decimated preview it replaced (`MSG_PREVIEW_REQ` 0x0A / `MSG_WAVE_CHUNK` 0x11, retired in protocol 3; values not reused) was prone to. `sample_id` 0 = most recently loaded; `columns` clamped to `MAX_ENVELOPE_COLUMNS` (1280) |
 | MSG_CV_CAL_SET | 0x40 | E→D | `CvCalMessage{group, persist, 7×float}` | apply one group's CV calibration; `persist=1` also writes the table to SD; Daisy replies with MSG_CV_CAL_RESP |
 | MSG_CV_CAL_GET | 0x41 | E→D | `CvCalGetMessage{group}` | request one group's calibration |
 | MSG_CV_CAL_RESP | 0x42 | D→E | `CvCalMessage` (persist unused) | reply to SET and GET |
 | MSG_CV_TEST | 0x43 | E→D | `CvTestMessage{group, enable, cutoff, resonance, vca}` | calibration procedure: while enabled, the control tick stages these fixed CVs instead of the paraphonic law |
-| MSG_ENVELOPE_CHUNK | 0x44 | D→E | `EnvelopeChunkMessage{sample_id, generation, start_frame, end_frame, total_columns, first_column, columns, channels, encoding}` + `EnvelopeColumn8{min_sample, max_sample}[columns × channels]`, channel-interleaved per column | reply to `MSG_ENVELOPE_REQ`; self-describing (repeats the whole window + generation) so a frontend that missed a chunk or has since moved the view can tell without keeping request state |
+| MSG_ENVELOPE_CHUNK | 0x44 | D→E | `EnvelopeChunkMessage{sample_id, generation, start_frame, end_frame, total_columns, first_column, columns, channels, encoding, backend_session}` + `EnvelopeColumn8{min_sample, max_sample}[columns × channels]`, channel-interleaved per column | reply to `MSG_ENVELOPE_REQ`; self-describing (repeats the whole window + generation) so a frontend that missed a chunk or has since moved the view can tell without keeping request state |
 | MSG_SAMPLE_SELECT | 0x45 | E→D | `SampleSelectMessage{sample_id, slot, reserved}` | binds `sample_id` for playback on `slot` (0..15, matches `MSG_NOTE_ON`'s channel & 0x0F); `sample_id` 0 clears that slot's binding, so its note-on drops rather than falling back to any other slot's or the most-recently-loaded sample (roadmap Phase 2.5 item 1, "retire the fallback" - the any-channel single-selection behaviour this replaced) |
 | MSG_SAMPLE_UNLOAD | 0x46 | E→D | `SampleUnloadMessage{sample_id}` | frees a loaded sample's RAM; voices sounding from it are stopped first. `sample_id` 0 is rejected, not treated as "unload everything" |
 | MSG_TRACK_BINDING_REQ | 0x47 | E→D | `TrackBindingReqMessage{track}` | requests backend-authoritative binding state for one Track (0..15), or every Track (`track=0xFF`) |
 | MSG_SAMPLE_META_PAGE_REQ | 0x49 | E→D | `SampleMetaPageReqMessage{first, count}` | one window of the Sample Pool in registry order: `first` counts resident records, `count` ≤ `MAX_SAMPLE_META_PAGE` (20). The Pool (1024) is paged, not mirrored |
-| MSG_SAMPLE_META_PAGE | 0x4A | D→E | `SampleMetaPageHeader{total, first, n}` + n × `SampleMetadata` | the whole window in ONE frame, so a page cannot be lost to the 4-deep TX queue the way n separate `MSG_SAMPLE_META` would be; retried next main-loop pass if the queue is full. Records carry `used_by` (Track mask) and `flags` (resident / pinned) filled from the Pool |
+| MSG_SAMPLE_META_PAGE | 0x4A | D→E | `SampleMetaPageHeader{total, first, n, backend_session}` + n × `SampleMetadata` | the whole window in ONE frame, so a page cannot be lost to the 4-deep TX queue the way n separate `MSG_SAMPLE_META` would be; retried next main-loop pass if the queue is full. Records carry `used_by` (Track mask) and `flags` (resident / pinned) filled from the Pool |
 | MSG_SAMPLE_AUDITION | 0x4B | E→D | `SampleAuditionMessage{sample_id}` | stream the Pool sample's card file with its current region, loop, gain and fades; never claims a Track. Zero/unknown ids or missing paths fail. Stop with `MSG_SAMPLE_STOP_REQ`. Requires an SD-backed sample |
 | MSG_CARD_OP | 0x4C | E→D | `CardOpMessage` | read status, prepare, explicitly confirm or cancel card formatting; see Card maintenance |
 | MSG_CARD_STATE | 0x4D | D→E | `CardStateMessage` | correlated card confirmation/progress/result; retained for read-only recovery |
@@ -186,7 +218,7 @@ those values into the existing receive staging; the UI cache and renderer keep
 their signed 16-bit coordinate scale, without gaining additional precision.
 No allocation or LVGL work is added to the receive path. At 1,140 stereo columns,
 the amplitude payload is 4,560 bytes, and headers/framing bring the transfer to
-5,100 bytes in 18 packets. Cache-tier rounding can still request extra columns;
+5,244 bytes in 18 packets with protocol 11. Cache-tier rounding can still request extra columns;
 8-bit encoding does not change the horizontal cache/request policy.
 
 EnvelopeScan (firmware/daisy/src/audio/envelope_scan.hpp) owns a partial-column
@@ -200,7 +232,7 @@ the sample and generation before each scan or send.
 Envelope packets carry at most 256 data bytes. They are admitted only to an
 idle UART TX queue, including the DMA-active frame. This leaves queue slots for
 normal replies and prevents a backlog of waveform packets. One already-admitted
-frame cannot be preempted: its maximum serialization time is 1.43 ms at the
+frame cannot be preempted: its maximum serialization time is 1.47 ms at the
 current link rate, excluding main-loop scheduling and unrelated traffic.
 The scan runs after streaming refill and does no SD I/O, allocation, interrupt
 masking or blocking TX. Incoming controls use the independent RX direction.
@@ -218,8 +250,8 @@ changes; only missing-data requests wait for the settle. A complete finer-tier
 run satisfies a coarser view without another scan or transfer.
 
 Host regression: an 8,000,000-frame stereo run at 1,280 columns takes 20 packets
-and 5,720 framed bytes, versus 640 packets and 29,440 bytes under the previous
-per-pump packet flush. This is a byte-count comparison, not measured hardware
+and 5,880 framed bytes with protocol 11. The earlier per-pump packet flush
+used 640 packets and 29,440 bytes with the old header. This is a byte-count comparison, not measured hardware
 latency. Small scans can use more framing bytes with the smaller packets.
 Bench acceptance remains concurrent streamed playback, control bursts, repeated
 sample/window changes, UART queue statistics and a zero-underrun soak.

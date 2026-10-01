@@ -40,11 +40,11 @@ struct SentRequest {
 std::vector<SentRequest> g_sent;
 bool g_send_ok = true;
 
-bool FakeSend(uint16_t sample_id, uint16_t columns, uint32_t start_frame, uint32_t end_frame) {
+bool FakeSend(const WaveX::Protocol::EnvelopeReqMessage& request) {
     if (!g_send_ok) {
         return false;
     }
-    g_sent.push_back({sample_id, columns, start_frame, end_frame});
+    g_sent.push_back({request.sample_id, request.columns, request.start_frame, request.end_frame});
     return true;
 }
 

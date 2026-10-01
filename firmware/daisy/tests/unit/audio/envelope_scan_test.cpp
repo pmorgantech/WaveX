@@ -236,7 +236,7 @@ TEST(EnvelopeScanTest, LongStereoScanPacksFullChunksAcrossPumpBudgets) {
     }
     EXPECT_FALSE(scan.Active());
     EXPECT_EQ(packets, 20u);
-    EXPECT_EQ(wire_bytes, 5720u);
+    EXPECT_EQ(wire_bytes, 5880u);  // 5120 data + 20 * (28-byte identity + 10 framing)
 }
 
 TEST(EnvelopeScanTest, Stereo1140ColumnsHave4560DataBytesAndBoundedFrames) {
@@ -251,12 +251,12 @@ TEST(EnvelopeScanTest, Stereo1140ColumnsHave4560DataBytesAndBoundedFrames) {
             [&](const EnvelopeScan::Packet& p, uint16_t bytes) {
                 ++packets;
                 bytes_total += bytes + WaveX::UartProtocol::UART_FRAME_OVERHEAD;
-                EXPECT_LE(bytes, 276u);
+                EXPECT_LE(bytes, 284u);  // protocol 11 adds the 8-byte boot nonce
                 EXPECT_LE(p.header.columns, 64u);
                 return true;
             });
     }
     EXPECT_FALSE(scan.Active());
     EXPECT_EQ(packets, 18u);
-    EXPECT_EQ(bytes_total, 4560u + 18u * 30u);
+    EXPECT_EQ(bytes_total, 4560u + 18u * 38u);
 }

@@ -68,6 +68,7 @@ inline Protocol::SampleEditMessage Edit(const Protocol::SampleMetadata& m) {
                                   m.fade_out_ms);
     e.loop_crossfade_ms = m.loop_crossfade_ms;
     e.channel_mode = m.channel_mode;
+    e.backend_session = m.backend_session;
     return e;
 }
 inline bool Matches(const Protocol::SampleMetadata& m, const Protocol::SampleSeamRequest& r) {

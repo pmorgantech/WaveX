@@ -41,8 +41,8 @@ The objective is to remove waveform serialization and periodic display traffic
 from the UART reply queue while preserving UART's command path. SPI has much
 more raw byte capacity, but the existing small waveform chunks underfill its
 fixed slots. For the documented 1,140-column stereo example, eighteen slots
-at nominal 32 MHz require about 9.792 ms of wire time, versus 25.5 ms for its
-5,100 UART-framed bytes. These are calculations without scan, queue or dispatch
+at nominal 32 MHz require about 9.792 ms of wire time, versus 26.22 ms for its
+5,244 UART-framed bytes with protocol 11. These are calculations without scan, queue or dispatch
 time; do not promise a twentyfold improvement in waveform completion.
 
 Keep physical framing and chunk size unchanged for the first comparison.
@@ -223,8 +223,10 @@ A production-capable split needs an explicit UART-managed bulk session before
 SPI data publication. Model that session with peer boot/session identities,
 a routing revision, readiness and an error state. Bind received bulk to the
 accepted session; application sample IDs can repeat after a backend reboot and
-are not sufficient reboot protection. The existing heartbeat and READY signals
-alone do not negotiate a hybrid session.
+are not sufficient reboot protection. Protocol 11's sample boot nonce
+already prevents old marker edits and waveform data from crossing backend
+boots; reuse that identity when designing the handshake. Heartbeat and READY
+still do not negotiate routing revision, readiness or a hybrid session.
 
 Settle the minimal session wire extension before the waveform/recovery milestone:
 UART opens/confirms the session, and SPI data must carry a verifiable session

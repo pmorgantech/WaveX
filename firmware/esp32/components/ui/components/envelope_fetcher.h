@@ -46,10 +46,7 @@ namespace wavex_ui {
 class EnvelopeFetcher {
    public:
     /// Returns false if the request could not be handed to the link.
-    using SendFn = bool (*)(uint16_t sample_id,
-                            uint16_t columns,
-                            uint32_t start_frame,
-                            uint32_t end_frame);
+    using SendFn = bool (*)(const WaveX::Protocol::EnvelopeReqMessage& request);
 
     struct Config {
         /// Most columns one run may carry; sizes the staging buffer.
@@ -85,7 +82,8 @@ class EnvelopeFetcher {
                     uint32_t view_end,
                     uint32_t total_frames,
                     uint16_t display_columns,
-                    uint32_t now_ms);
+                    uint32_t now_ms,
+                    uint64_t backend_session = 0);
 
     /// UART RX task. Assembles one chunk into the staging buffer.
     void onChunk(const WaveX::Protocol::EnvelopeChunkMessage& header,
@@ -124,6 +122,7 @@ class EnvelopeFetcher {
 
     /// Complete receive identity, guarded with the buffer/progress below.
     uint16_t pending_sample_id_ = 0;
+    uint64_t pending_session_ = 0;
     uint16_t pending_generation_ = 0;
     uint32_t pending_start_ = 0;
     uint32_t pending_end_ = 0;
