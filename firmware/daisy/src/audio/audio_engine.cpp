@@ -139,7 +139,9 @@ static constexpr uint32_t kScratchPoolSamples = kScratchPoolBytes / sizeof(q15_t
 static constexpr uint32_t kSdBufferCount = 3;
 static constexpr uint32_t kSdBufferAlignment = 32;
 static uint32_t s_output_channels = static_cast<uint32_t>(AudioOutputMode::StereoSAI1);
-static q15_t s_scratch_pool[kScratchPoolSamples];
+// Foreground conversion/resampling only; each acquired span is written before
+// use. DMA uses its own AXI staging buffers, never this NOLOAD CPU D2 scratch.
+WAVEX_BACKGROUND_DATA static q15_t s_scratch_pool[kScratchPoolSamples];
 static uint32_t s_scratch_offset = 0;
 
 // (Review C2: a legacy mono-synth DSP surface sat here - Svf/Adsr/LFO/test

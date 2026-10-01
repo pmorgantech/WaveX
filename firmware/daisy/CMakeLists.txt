@@ -84,6 +84,7 @@ set(WAVEX_COLD_SOURCES
 # Set the project name and sources
 set(FIRMWARE_NAME wavex-daisy)
 set(FIRMWARE_SOURCES
+    src/runtime/system_heap.cpp
     src/main.cpp
     src/usb/cdc_storage.cpp
     src/config.hpp

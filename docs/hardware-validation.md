@@ -1454,6 +1454,31 @@ mode behavior and wire/WXI retention; they do not close these physical gates.
 
 ## HV-016 — Bank SD transactions
 
+**HV-016n — DP-002 heap/stack margins (open):** Use the identified normal and
+profiling images, and SRAM-debug once its capacity blocker is resolved. Record
+`MEMSTATS` after boot, USB reconfiguration, full Bank/Project replacement and
+two-oscillator SFZ import during resident/SD playback. Verify heap usage never
+exceeds capacity, peak is monotonic, no unexpected failures occur, and reserved
+stack free-min stays positive with an agreed nested-IRQ margin. Run the
+`tests/hil/test_daisy_memory.py` fault check separately: exactly this intentional
+over-capacity request may increment heap failures. Confirm subsequent storage
+work, callback progress and output continuity. Retain the 64 KiB normal stack
+reservation, DMA reachability and >=16 KiB linked heap reserve. The stack
+watermark excludes pre-main/bootloader use; it is not a stack-overflow guard.
+Design: [memory ownership](architecture.md#8-memory-architecture-as-built).
+
+**2026-10-01 selected DP-002 evidence:** Three host boundary/overflow tests and
+the normal/profile builds pass. Normal BIN SHA-256
+`39b878079e17338ffd33ec8b67e9cc0efa915f6fcb70fb690d22b9817a8e78e7`
+was flashed through software DFU. The real-newlib HIL test passed
+(`logs/dp002-memory.xml`): 34,616-byte heap, 40-byte used/peak, one deliberately
+failed allocation, 61,624 bytes of the 65,536-byte stack reserve untouched after
+the check, advancing callbacks and zero underruns. The profile image links with
+33,336 bytes of heap reserve. The existing default `-O0` SRAM-debug image still
+fails to link (AXI +261,440 B, DTCM +44,304 B, D2 +8,516 B), also failing the new
+heap guard. It was not flashed. Full Bank/Project/import, nested-IRQ peaks,
+listening and recovery acceptance remain open.
+
 **HV-016m — FA-001 metadata authority (open):** On identified paired images,
 save a stereo WAV sidecar with Right channel, nonzero gain and a trimmed loop.
 Cold-recall its Bank, then reboot and preload/recall; also load the WAV normally
@@ -3420,8 +3445,17 @@ build the optional RTT QSPI image using the pinned source in `logging.md`.
 CDC driver against the fixed-storage adapter, covering independent FS/HS state,
 100 reconfigurations, invalid release/owner/size and incomplete-init retry.
 The normal Daisy build passes; the CDC object references the fixed adapter and
-no general allocator. Device reconnect, DFU and active-audio checks above are
-not yet run for this change.
+no general allocator.
+
+**2026-10-01 selected DP-001 board evidence:** On the DP-002 normal BIN identified
+in HV-016n, 100 Linux USB host reset/reconfiguration cycles each recovered
+acknowledged PING/STATE replies during resident kick retriggering and SD
+audition. Callback blocks advanced 146,078 → 248,604 without MCU reboot;
+underruns stayed zero and heap used/peak stayed 40 bytes. Reserved stack free-min
+ended at 60,332 bytes. The console reader counted 100 dropped bytes during
+reset/retry traffic; this is not a lossless-console claim. Evidence:
+`logs/dp001-usb-reconfigure-complete.log`. Full-load timing, independent output,
+listening, physical disconnect/reconnect and HS hardware acceptance remain open.
 
 **2026-09-19 bench:** Native ESP32 JTAG detected both HP cores without halting
 or resetting. Native USB console firmware flashed successfully, including an

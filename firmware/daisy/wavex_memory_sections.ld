@@ -16,9 +16,9 @@ ASSERT(SIZEOF(.sram1_bss) <= 30K,
 ASSERT(SIZEOF(.dtcmram_bss) <= 64K,
        "WaveX DTCM static budget exceeded: preserve at least 64 KiB for stacks")
 
-/* Ceiling of the newlib heap, for the free-heap figure in MSG_DIAG_PUSH.
-   libDaisy's script places `.heap` last in SRAM and provides `end` as its
-   base, but provides nothing for the top - the heap simply grows toward the
-   end of the region. Derived from the MEMORY block rather than restated as a
-   literal, so it cannot drift from the region it describes. */
+/* Checked by WaveX's _sbrk; end is libDaisy's base of the newlib heap. */
 PROVIDE(__wavex_heap_limit = ORIGIN(SRAM) + LENGTH(SRAM));
+ASSERT(end + 16K <= __wavex_heap_limit,
+       "WaveX AXI heap reserve must remain >= 16 KiB")
+PROVIDE(__wavex_stack_floor = ORIGIN(DTCMRAM) + 64K);
+PROVIDE(__wavex_stack_top = ORIGIN(DTCMRAM) + LENGTH(DTCMRAM));

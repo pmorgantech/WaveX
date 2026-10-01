@@ -15,10 +15,44 @@ extern uint8_t __wavex_callback_end__;
 extern uint8_t __wavex_callback_load__;
 extern uint8_t __dtcmram_bss_start__;
 extern uint8_t __dtcmram_bss_end__;
+extern uint8_t __wavex_stack_floor;
+extern uint8_t __wavex_stack_top;
 }
 
 namespace WaveX {
 namespace MemorySections {
+
+namespace {
+constexpr uint32_t kStackColor = 0xa5c39e71;
+uint32_t stack_free_min = 0;
+}  // namespace
+
+[[gnu::noinline]] void InitStackWatermark() {
+    const uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    const auto floor = reinterpret_cast<uintptr_t>(&__wavex_stack_floor);
+    const auto top = reinterpret_cast<uintptr_t>(&__wavex_stack_top);
+    const auto stop = static_cast<uintptr_t>(__get_MSP()) & ~uintptr_t{3};
+    if (stop >= floor && stop <= top) {
+        // Volatile stores prevent an out-of-line memset from creating a frame
+        // inside the region being colored. No calls after reading MSP.
+        for (auto address = floor; address < stop; address += sizeof(uint32_t))
+            *reinterpret_cast<volatile uint32_t*>(address) = kStackColor;
+        stack_free_min = static_cast<uint32_t>(stop - floor);
+    }
+    __set_PRIMASK(primask);
+}
+
+StackStats StackWatermark() {
+    const auto floor = reinterpret_cast<uintptr_t>(&__wavex_stack_floor);
+    auto address = floor;
+    const auto stop = floor + stack_free_min;
+    while (address < stop && *reinterpret_cast<volatile const uint32_t*>(address) == kStackColor)
+        address += sizeof(uint32_t);
+    stack_free_min = static_cast<uint32_t>(address - floor);
+    return {static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&__wavex_stack_top) - floor),
+            stack_free_min};
+}
 
 // Zero the DTCM .bss.
 //

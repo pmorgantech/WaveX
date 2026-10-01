@@ -10,15 +10,18 @@
 #include "debug/console_command.h"
 #include "memory_sections.h"
 #include "per/gpio.h"
+#include "runtime/system_heap.h"
 #include "stm32h7xx_hal.h"
 #include "usb/cdc_storage.h"
 
 #include "config.hpp"
 #include <atomic>
+#include <cerrno>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 // Feature macros moved to config.hpp
@@ -151,7 +154,8 @@ static void DispatchConsoleCommand(const WaveX::Debug::Command& c) {
 #if WAVEX_AUDIO_ENGINE_ENABLED
     if ((WaveX::AudioEngine::ProjectBusy() || WaveX::AudioEngine::BankBusy()) &&
         std::strcmp(c.verb, "PING") && std::strcmp(c.verb, "STATE") && std::strcmp(c.verb, "LOG") &&
-        std::strcmp(c.verb, "BANKSTATS") && std::strcmp(c.verb, "SDIO")) {
+        std::strcmp(c.verb, "BANKSTATS") && std::strcmp(c.verb, "SDIO") &&
+        std::strcmp(c.verb, "MEMSTATS")) {
         FormatErr(
             seq, WaveX::AudioEngine::BankBusy() ? "bankbusy" : "projectbusy", reply, sizeof(reply));
         WaveX::Log::PrintLine("%s", reply);
@@ -287,6 +291,32 @@ static void DispatchConsoleCommand(const WaveX::Debug::Command& c) {
                           WaveX::Storage::SdSdio::CurrentSpeedIndex());
         }
 #endif
+    } else if (std::strcmp(c.verb, "HEAPCHECK") == 0) {
+        // Bench-only, foreground: exercise newlib's failure propagation, then
+        // prove a small allocation still works. No live allocations are freed.
+        const auto before = WaveX::Runtime::SystemHeapStats();
+        errno = 0;
+        void* rejected = std::malloc(before.capacity + 1u);
+        const bool failed = !rejected && errno == ENOMEM;
+        std::free(rejected);
+        const auto after = WaveX::Runtime::SystemHeapStats();
+        void* probe = std::malloc(32);
+        const bool recovered = probe != nullptr;
+        std::free(probe);
+        if (failed && after.used == before.used && recovered)
+            FormatOk(seq, reply, sizeof(reply));
+        else
+            FormatErr(seq, "heapcheck", reply, sizeof(reply));
+    } else if (std::strcmp(c.verb, "MEMSTATS") == 0) {
+        const auto heap = WaveX::Runtime::SystemHeapStats();
+        const auto stack = WaveX::MemorySections::StackWatermark();
+        size_t len = FormatOk(seq, reply, sizeof(reply));
+        len = AppendKvInt(reply, sizeof(reply), len, "heap_total", heap.capacity);
+        len = AppendKvInt(reply, sizeof(reply), len, "heap_used", heap.used);
+        len = AppendKvInt(reply, sizeof(reply), len, "heap_peak", heap.peak);
+        len = AppendKvInt(reply, sizeof(reply), len, "heap_fail", heap.failures);
+        len = AppendKvInt(reply, sizeof(reply), len, "stack_total", stack.capacity);
+        AppendKvInt(reply, sizeof(reply), len, "stack_free_min", stack.free_min);
     } else if (std::strcmp(c.verb, "LOGSTATS") == 0) {
         size_t len = FormatOk(seq, reply, sizeof(reply));
         len = AppendKvInt(reply, sizeof(reply), len, "usb_drop", WaveX::Log::DroppedBytes());
@@ -812,6 +842,7 @@ static void PrintProfilingStats(DaisySeed& hw) {
 #endif
 
 int main(void) {
+    WaveX::MemorySections::InitStackWatermark();
     // Initialize Daisy Seed hardware.
     //
     // Init(true) selects System::Config::Boost(): SysClk 480 MHz instead of

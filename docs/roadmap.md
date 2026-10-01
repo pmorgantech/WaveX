@@ -422,13 +422,14 @@ host tests or a short callback screen as the full Phase 2.5 gate.
 
 ### Daisy allocation and real-time efficiency audit — 2026-10-01
 
-**Status: DP-002–DP-009 open.** Fixed items retain their hardware acceptance
-in [HV-021](hardware-validation.md#hv-021--usb-console-and-daisy-rtt).
+**Status: DP-003–DP-009 open.** Fixed items retain their hardware acceptance
+in [HV-016n](hardware-validation.md#hv-016--bank-sd-transactions) and
+[HV-021](hardware-validation.md#hv-021--usb-console-and-daisy-rtt).
 Review began at `2320b131`, using the supplied `daisy_h750_embedded_notes.md`
 and refined `daisy_h750_embedded_notes-1.md`, checkout-local CodeGraph,
 application/vendor source and linked ELF inspection. These are Phase 2
 reliability/capacity and memory follow-ups, not new features or a change to the
-user's continuation exception. Prioritize DP-002–DP-003; performance candidates
+user's continuation exception. Prioritize DP-003; performance candidates
 require matched DWT evidence before adoption. Apply the
 [project principles](project-principles.md), retain the
 [accepted callback bundle](callback-optimization-notes.md), and extend the owning
@@ -463,24 +464,6 @@ Evidence identity: normal BIN SHA-256
 libDaisy `9498417add4a4c76bc10737d5e9f43750a4da639`. Concurrent changes and diagnostic
 configurations require fresh maps. No new hardware timing, allocator-exhaustion
 or audio-continuity result is claimed by this review.
-
-2. **DP-002 — High: enforce the system heap boundary and recover SRAM margin.**
-   Owner: Daisy runtime/linker and foreground storage owners.
-   [Memory sections](../firmware/daisy/wavex_memory_sections.ld) expose
-   `__wavex_heap_limit`, but [diagnostics](../firmware/daisy/src/comm/diag_push.cpp)
-   only report against it. Disassembly of the linked nosys `_sbrk` shows an
-   unchecked bump pointer: heap growth can return memory beyond AXI SRAM instead
-   of reporting exhaustion. The 1,888-byte static margin precedes USB class
-   allocation and allocator overhead; it is not proof of an observed overrun.
-   Add checked growth/shrink/overflow handling with correct allocation failure,
-   a deliberate minimum heap reserve and high-water telemetry. Inventory cold
-   foreground buffers for explicit D2/SDRAM ownership and initialization before
-   relocating them; preserve DMA reachability and the DTCM stack reservation.
-   Test exact-limit/over-limit requests and failure propagation, then measure
-   heap and nested-IRQ stack high-water through boot, USB reconnect, Bank/Project
-   and import workloads (HV-016k, HV-021, HV-042). Recheck normal, profile and
-   SRAM-debug maps; retain the existing debug-image overflow backlog below.
-   Principles 1, 2 and 10: out-of-region allocation and unmeasured runtime margin.
 
 3. **DP-003 — High: shorten the UART receive interrupt mask.**
    Owner: Daisy UART transport and its foreground scanner.

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 #ifdef UNIT_TEST
 #define WAVEX_ITCM_CODE
 #define WAVEX_ITCM_CODE_NAMED(name)
@@ -19,6 +21,16 @@
 
 namespace WaveX {
 namespace MemorySections {
+
+// First operation in main, before peripheral initialization. Colors unused
+// reserved stack only, below the current MSP; never touches live frames.
+void InitStackWatermark();
+struct StackStats {
+    uint32_t capacity, free_min;
+};
+// Foreground scan; includes main/IRQ usage since InitStackWatermark, not the
+// bootloader or pre-main constructors. Not an overflow guard.
+StackStats StackWatermark();
 
 // Zero callback-owned DTCM storage before its explicit initialization.
 void InitDtcmBss();

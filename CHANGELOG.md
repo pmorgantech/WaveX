@@ -13,6 +13,13 @@ versioning and release process.
 
 ### Fixed
 
+- DP-002: Daisy's newlib heap rejects out-of-region growth/shrink with ENOMEM,
+  retains peak/failure counters and has a 16 KiB linker-enforced minimum reserve.
+  Foreground conversion scratch moved to CPU D2, increasing the normal linked
+  reserve to 34,616 bytes. `MEMSTATS` reports the heap and stack watermark from
+  entry to main; `HEAPCHECK` and its board regression verify real newlib failure
+  and recovery. Normal/profile builds pass; SRAM-debug capacity and full
+  workload/physical acceptance remain open.
 - DP-001: Daisy USB CDC uses fixed, separate FS/HS class records in CPU D2
   storage instead of allocating/freeing the general heap in USB interrupts.
   Three real-driver host lifecycle regressions and the normal device build

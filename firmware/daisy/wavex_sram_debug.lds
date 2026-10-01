@@ -280,6 +280,8 @@ SECTIONS
 
     PROVIDE(end = .);
     PROVIDE(__wavex_heap_limit = ORIGIN(SRAM) + LENGTH(SRAM));
+    PROVIDE(__wavex_stack_floor = ORIGIN(DTCMRAM) + 96K);
+    PROVIDE(__wavex_stack_top = ORIGIN(DTCMRAM) + LENGTH(DTCMRAM));
 
     .reserved_for_stack (NOLOAD) :
     {
@@ -296,6 +298,8 @@ SECTIONS
      * -lc_nano the specs select. Deliberately omitted - see CMakeLists.txt. */
 }
 
+ASSERT(end + 16K <= __wavex_heap_limit,
+       "WaveX AXI heap reserve must remain >= 16 KiB")
 ASSERT(SIZEOF(.sram1_bss) <= 30K,
        "WaveX D2 DMA budget exceeded: .sram1_bss must remain <= 30 KiB")
 ASSERT(SIZEOF(.sram_debug_sd_axi_bss) <= 80K,

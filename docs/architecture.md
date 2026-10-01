@@ -637,6 +637,16 @@ These rules are mandatory for all new code. Most past instability (SPI corruptio
 | QSPI flash | 8 MB | application (BOOT_QSPI via Daisy bootloader) |
 | SD card | up to SDXC | samples, projects/presets, rendered files |
 
+Daisy's foreground newlib heap is bounded by linker symbols (`end` through
+`__wavex_heap_limit`). WaveX's `_sbrk` rejects growth past that region and shrink
+below its base with `ENOMEM`; both linker profiles require at least 16 KiB of
+reserve. The CPU-only WAV conversion/resampling scratch lives in CPU D2 and is
+written before use. SDMMC staging stays in aligned AXI SRAM.
+The debug console's [memory counters](features/debug-harness-and-hil.md#10-as-built)
+report heap-break high-water/failures and a reserved-stack watermark from entry
+to `main`. These are workload measurements, not proof against all stack overflow
+or allocator fragmentation; physical acceptance stays in HV-016n/HV-021e/HV-042.
+
 ### ESP32-P4
 
 | Region | Size | Use |
