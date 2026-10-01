@@ -53,11 +53,7 @@ class SequencerTransport {
     SequencerTransport& operator=(const SequencerTransport&) = delete;
     void Init(uint32_t sample_rate, uint16_t block_size) {
         recorder_.Target(0, 0);
-        lock_dirty_ = false;
-        note_dirty_tracks_ = 0;
-        for (auto& track: lock_dirty_steps_)
-            for (auto& half: track)
-                half = 0;
+        ClearDirtyPattern();
         clock_out_.Init();
         output_control_.store(0);
         output_control_seen_ = 0;
@@ -91,7 +87,11 @@ class SequencerTransport {
 
     // Direct pattern access is for pre-play test setup only. Runtime edits use
     // ApplyPatternOp(), which marks the pending copy for the next safe swap.
-    Pattern& pattern() { return *pending_pattern_; }
+    Pattern& pattern() {
+        // Mutable setup access cannot describe its eventual write footprint.
+        pending_pattern_dirty_ = true;
+        return *pending_pattern_;
+    }
     const Pattern& pattern() const {
         return song_project_ ? song_project_->patterns[active_slot_].pattern : *pending_pattern_;
     }
@@ -183,6 +183,7 @@ class SequencerTransport {
         follower_.OnStop();
         armed_ = midi_enabled_ = awaiting_clock_ = false;
         *pending_pattern_ = song_project_->patterns[active_slot_].pattern;
+        pending_pattern_dirty_ = true;
         song_project_ = nullptr;
         ++pattern_revision_;
         AdvanceEpoch();
@@ -292,121 +293,119 @@ class SequencerTransport {
                 if (m.track >= kMaxTracks || m.arg_u8 > 1)
                     return;
                 pending_pattern_->tracks[m.track].melodic = m.arg_u8 != 0;
+                row_dirty_tracks_ |= static_cast<uint16_t>(1u << m.track);
                 break;
-            case SEQ_OP_SET_NOTE_LANE:
+            case SEQ_OP_SET_NOTE_LANE: {
                 if (!StepValid(m.track, m.step) || m.arg_u8 >= kNoteLanes ||
                     (m.arg_u16 & 0xff) > 127 || (m.arg_u16 >> 8) > 127 || m.arg_s16 < 0)
                     return;
                 recorder_.InvalidateLane(m.track, m.step, m.arg_u8);
-                pending_pattern_->tracks[m.track].steps[m.step].notes[m.arg_u8] = {
-                    static_cast<uint8_t>(m.arg_u16),
-                    static_cast<uint8_t>(m.arg_u16 >> 8),
-                    static_cast<uint16_t>(m.arg_s16)};
+                auto& step = EditStep(m.track, m.step);
+                step.notes[m.arg_u8] = {static_cast<uint8_t>(m.arg_u16),
+                                        static_cast<uint8_t>(m.arg_u16 >> 8),
+                                        static_cast<uint16_t>(m.arg_s16)};
                 if (m.arg_u16 >> 8)
-                    pending_pattern_->tracks[m.track].steps[m.step].on = true;
+                    step.on = true;
                 break;
-            case SEQ_OP_SET_STEP:
-                if (StepValid(m.track, m.step)) {
-                    Step& s = pending_pattern_->tracks[m.track].steps[m.step];
-                    s.on = (m.arg_u8 != 0);
-                    s.velocity = ClampVelocity(m.arg_u16);
-                }
+            }
+            case SEQ_OP_SET_STEP: {
+                if (!StepValid(m.track, m.step))
+                    return;
+                auto& step = EditStep(m.track, m.step);
+                step.on = m.arg_u8 != 0;
+                step.velocity = ClampVelocity(m.arg_u16);
                 break;
+            }
             case SEQ_OP_SET_STEP_NOTE:
-                if (StepValid(m.track, m.step) && m.arg_u8 <= 127)
-                    pending_pattern_->tracks[m.track].steps[m.step].note = m.arg_u8;
+                if (!StepValid(m.track, m.step) || m.arg_u8 > 127)
+                    return;
+                EditStep(m.track, m.step).note = m.arg_u8;
                 break;
-            case SEQ_OP_TOGGLE_STEP:
-                if (StepValid(m.track, m.step)) {
-                    Step& s = pending_pattern_->tracks[m.track].steps[m.step];
-                    s.on = !s.on;
-                }
+            case SEQ_OP_TOGGLE_STEP: {
+                if (!StepValid(m.track, m.step))
+                    return;
+                auto& step = EditStep(m.track, m.step);
+                step.on = !step.on;
                 break;
+            }
             case SEQ_OP_SET_STEP_PROB:
-                if (StepValid(m.track, m.step)) {
-                    pending_pattern_->tracks[m.track].steps[m.step].probability =
-                        m.arg_u8 > 100 ? 100 : m.arg_u8;
-                }
+                if (!StepValid(m.track, m.step))
+                    return;
+                EditStep(m.track, m.step).probability = m.arg_u8 > 100 ? 100 : m.arg_u8;
                 break;
-            case SEQ_OP_SET_STEP_MICRO:
-                if (StepValid(m.track, m.step)) {
-                    Step& s = pending_pattern_->tracks[m.track].steps[m.step];
-                    s.retrig_count = m.arg_u8 > kMaxRetrigCount ? kMaxRetrigCount : m.arg_u8;
-                    s.retrig_rate_ticks = static_cast<uint8_t>(m.arg_u16 & 0xFF);
-                    s.micro_offset = m.arg_s16;
-                }
+            case SEQ_OP_SET_STEP_MICRO: {
+                if (!StepValid(m.track, m.step))
+                    return;
+                auto& step = EditStep(m.track, m.step);
+                step.retrig_count = m.arg_u8 > kMaxRetrigCount ? kMaxRetrigCount : m.arg_u8;
+                step.retrig_rate_ticks = static_cast<uint8_t>(m.arg_u16 & 0xff);
+                step.micro_offset = m.arg_s16;
                 break;
+            }
             case SEQ_OP_TRACK_MUTE:
-                if (m.track < kMaxTracks)
-                    pending_pattern_->tracks[m.track].enabled = (m.arg_u8 != 0);
+                if (m.track >= kMaxTracks)
+                    return;
+                pending_pattern_->tracks[m.track].enabled = m.arg_u8 != 0;
+                row_dirty_tracks_ |= static_cast<uint16_t>(1u << m.track);
                 break;
-            case SEQ_OP_PATTERN_LENGTH: {
-                uint16_t len = m.arg_u16;
-                if (len < 1)
-                    len = 1;
-                if (len > kMaxSteps)
-                    len = kMaxSteps;
-                pending_pattern_->length = static_cast<uint8_t>(len);
+            case SEQ_OP_PATTERN_LENGTH:
+                pending_pattern_->length =
+                    static_cast<uint8_t>(std::clamp<uint16_t>(m.arg_u16, 1, kMaxSteps));
+                header_dirty_ = true;
                 break;
-            }
             case SEQ_OP_PATTERN_SCALE:
-                if (m.arg_u8 <= static_cast<uint8_t>(StepScale::EighthTriplet))
-                    pending_pattern_->scale = static_cast<StepScale>(m.arg_u8);
+                if (m.arg_u8 > static_cast<uint8_t>(StepScale::EighthTriplet))
+                    return;
+                pending_pattern_->scale = static_cast<StepScale>(m.arg_u8);
+                header_dirty_ = true;
                 break;
-            case SEQ_OP_PATTERN_SWING: {
-                uint8_t sw = m.arg_u8;
-                if (sw < 50)
-                    sw = 50;
-                if (sw > 75)
-                    sw = 75;
-                pending_pattern_->swing = sw;
+            case SEQ_OP_PATTERN_SWING:
+                pending_pattern_->swing = std::clamp<uint8_t>(m.arg_u8, 50, 75);
+                header_dirty_ = true;
                 break;
-            }
             case SEQ_OP_SET_PARAM_LOCK:
-                if (StepValid(m.track, m.step) && IsVoiceLockParameter(m.arg_u8))
-                    NoteLockEviction(
-                        SetParamLock(
-                            pending_pattern_->tracks[m.track].steps[m.step], m.arg_u8, m.arg_u16),
-                        m.arg_u8,
-                        m.track,
-                        m.step);
+                if (!StepValid(m.track, m.step) || !IsVoiceLockParameter(m.arg_u8))
+                    return;
+                NoteLockEviction(SetParamLock(EditStep(m.track, m.step), m.arg_u8, m.arg_u16),
+                                 m.arg_u8,
+                                 m.track,
+                                 m.step);
                 break;
             case SEQ_OP_CLEAR_TRACK:
-                if (m.track < kMaxTracks) {
-                    for (auto& step: pending_pattern_->tracks[m.track].steps)
-                        step = Step{};
-                }
+                if (m.track >= kMaxTracks)
+                    return;
+                for (auto& step: pending_pattern_->tracks[m.track].steps)
+                    step = Step{};
+                row_dirty_tracks_ |= static_cast<uint16_t>(1u << m.track);
                 break;
-            case SEQ_OP_SET_PARAM_LOCK_SLOT:
-                if (StepValid(m.track, m.step) && m.arg_s16 >= 0 && m.arg_s16 < kMaxParamLocks &&
-                    (m.arg_u8 == 0 || IsVoiceLockParameter(m.arg_u8))) {
-                    auto& locks = pending_pattern_->tracks[m.track].steps[m.step].param_locks;
-                    bool duplicate = false;
-                    for (int i = 0; i < kMaxParamLocks; ++i)
-                        duplicate |=
-                            m.arg_u8 != 0 && i != m.arg_s16 && locks[i].param_id == m.arg_u8;
-                    if (!duplicate)
-                        locks[m.arg_s16] = {m.arg_u8, m.arg_u8 ? m.arg_u16 : uint16_t{0}};
-                }
+            case SEQ_OP_SET_PARAM_LOCK_SLOT: {
+                if (!StepValid(m.track, m.step) || m.arg_s16 < 0 || m.arg_s16 >= kMaxParamLocks ||
+                    (m.arg_u8 != 0 && !IsVoiceLockParameter(m.arg_u8)))
+                    return;
+                const auto& locks = pending_pattern_->tracks[m.track].steps[m.step].param_locks;
+                for (int i = 0; i < kMaxParamLocks; ++i)
+                    if (m.arg_u8 != 0 && i != m.arg_s16 && locks[i].param_id == m.arg_u8)
+                        return;
+                EditStep(m.track, m.step).param_locks[m.arg_s16] = {
+                    m.arg_u8, m.arg_u8 ? m.arg_u16 : uint16_t{0}};
                 break;
+            }
             case SEQ_OP_CLEAR_PARAM_LOCK:
-                if (StepValid(m.track, m.step)) {
-                    for (auto& lock: pending_pattern_->tracks[m.track].steps[m.step].param_locks)
-                        if (lock.param_id == m.arg_u8)
-                            lock = ParamLock{};
-                }
+                if (!StepValid(m.track, m.step))
+                    return;
+                for (auto& lock: EditStep(m.track, m.step).param_locks)
+                    if (lock.param_id == m.arg_u8)
+                        lock = ParamLock{};
                 break;
             case SEQ_OP_CLEAR_PARAM_LOCKS:
-                if (StepValid(m.track, m.step)) {
-                    Step& s = pending_pattern_->tracks[m.track].steps[m.step];
-                    for (auto& lock: s.param_locks)
-                        lock = ParamLock{};
-                }
+                if (!StepValid(m.track, m.step))
+                    return;
+                for (auto& lock: EditStep(m.track, m.step).param_locks)
+                    lock = ParamLock{};
                 break;
             default:
-                break;
+                return;
         }
-        pending_pattern_dirty_ = true;
         ++pattern_revision_;
     }
 
@@ -438,7 +437,7 @@ class SequencerTransport {
                                               serial,
                                               velocity,
                                               tracks)) {
-            note_dirty_tracks_ |= static_cast<uint16_t>(1u << recorder_.Track());
+            row_dirty_tracks_ |= static_cast<uint16_t>(1u << recorder_.Track());
             ++pattern_revision_;
         }
     }
@@ -575,8 +574,7 @@ class SequencerTransport {
     WAVEX_ITCM_CODE_NAMED("transport.Tick")
     size_t Tick(TriggerEvent* out_events, size_t max_events) {
         SyncRecorderEpoch();
-        if (!scheduler_.IsPlaying() &&
-            (pending_pattern_dirty_ || note_dirty_tracks_ || lock_dirty_)) {
+        if (!scheduler_.IsPlaying() && PendingPatternDirty()) {
             CommitPendingPattern(false);
         }
         clock_frame_ += block_size_;
@@ -600,7 +598,7 @@ class SequencerTransport {
             if (recorder_.Erase(*pending_pattern_, step)) {
                 active_pattern_.tracks[recorder_.Track()].steps[step] =
                     pending_pattern_->tracks[recorder_.Track()].steps[step];
-                note_dirty_tracks_ |= static_cast<uint16_t>(1u << recorder_.Track());
+                row_dirty_tracks_ |= static_cast<uint16_t>(1u << recorder_.Track());
                 ++pattern_revision_;
             }
         }
@@ -629,8 +627,7 @@ class SequencerTransport {
                 launch_cancelled_ = true;
             }
         }
-        if ((pending_pattern_dirty_ || note_dirty_tracks_ || lock_dirty_) &&
-            scheduler_.ProcessedStepBoundary()) {
+        if (PendingPatternDirty() && scheduler_.ProcessedStepBoundary()) {
             CommitPendingPattern(false);
         }
         return count;
@@ -885,8 +882,7 @@ class SequencerTransport {
         active_slot_ = song_project_->songs[song_slot_].entries[song_entry_].pattern;
         ++pattern_revision_;
         AdvanceEpoch();
-        pending_pattern_dirty_ = false;
-        note_dirty_tracks_ = 0;
+        ClearDirtyPattern();
         scheduler_.SetPattern(&song_project_->patterns[active_slot_].pattern);
     }
     void ArmSongBoundary() {
@@ -912,47 +908,73 @@ class SequencerTransport {
     void SwapWorkingPattern(Pattern*& buffer) {
         AdvanceEpoch();
         std::swap(pending_pattern_, buffer);
+        pending_pattern_dirty_ = true;
         ++pattern_revision_;
         active_slot_ = launch_slot_;
         CommitPendingPattern();
     }
 
-    void CommitPendingPattern(bool force = true) {
-        CALLBACK_DETAIL_SCOPE(SeqCommit);
-        if (force || pending_pattern_dirty_) {
-            active_pattern_ = *pending_pattern_;
-            scheduler_.SetPattern(&active_pattern_, !force);
-        } else {
-            // Note capture/erase only changes its armed Track. Preserve the
-            // same post-step commit and rescheduling boundary without copying
-            // the other fifteen rows. Target changes can leave several rows dirty.
-            if (note_dirty_tracks_) {
-                for (uint8_t track = 0; track < kMaxTracks; ++track)
-                    if (note_dirty_tracks_ & (1u << track))
-                        active_pattern_.tracks[track] = pending_pattern_->tracks[track];
-                scheduler_.RefreshTracks(note_dirty_tracks_);
-            }
-            if (lock_dirty_) {
-                // Motion changes at most four locks in each touched step.
-                for (uint8_t track = 0; track < kMaxTracks; ++track)
-                    for (uint8_t half = 0; half < 2; ++half) {
-                        uint32_t mask = lock_dirty_steps_[track][half];
-                        while (mask) {
-                            const auto bit = static_cast<uint8_t>(__builtin_ctz(mask));
-                            const auto step = static_cast<uint8_t>(half * 32 + bit);
-                            for (uint8_t slot = 0; slot < kMaxParamLocks; ++slot)
-                                active_pattern_.tracks[track].steps[step].param_locks[slot] =
-                                    pending_pattern_->tracks[track].steps[step].param_locks[slot];
-                            mask &= mask - 1;
-                        }
-                    }
-            }
-        }
-        pending_pattern_dirty_ = lock_dirty_ = false;
-        note_dirty_tracks_ = 0;
+    Step& EditStep(uint8_t track, uint8_t step) {
+        step_dirty_tracks_ |= static_cast<uint16_t>(1u << track);
+        step_dirty_steps_[track][step / 32] |= 1u << (step % 32);
+        return pending_pattern_->tracks[track].steps[step];
+    }
+    bool PendingPatternDirty() const {
+        return pending_pattern_dirty_ || header_dirty_ || row_dirty_tracks_ || step_dirty_tracks_ ||
+               lock_dirty_;
+    }
+    void ClearDirtyPattern() {
+        pending_pattern_dirty_ = header_dirty_ = lock_dirty_ = false;
+        row_dirty_tracks_ = step_dirty_tracks_ = 0;
+        for (auto& track: step_dirty_steps_)
+            for (auto& half: track)
+                half = 0;
         for (auto& track: lock_dirty_steps_)
             for (auto& half: track)
                 half = 0;
+    }
+    void CommitPendingPattern(bool reset_schedule = true) {
+        CALLBACK_DETAIL_SCOPE(SeqCommit);
+        if (pending_pattern_dirty_) {
+            active_pattern_ = *pending_pattern_;
+        } else {
+            if (header_dirty_) {
+                active_pattern_.length = pending_pattern_->length;
+                active_pattern_.scale = pending_pattern_->scale;
+                active_pattern_.swing = pending_pattern_->swing;
+            }
+            for (uint8_t track = 0; track < kMaxTracks; ++track) {
+                if (row_dirty_tracks_ & (1u << track)) {
+                    active_pattern_.tracks[track] = pending_pattern_->tracks[track];
+                    continue;  // a whole row subsumes both step and lock edits
+                }
+                if (!(step_dirty_tracks_ & (1u << track)) && !lock_dirty_)
+                    continue;
+                for (uint8_t half = 0; half < 2; ++half) {
+                    uint32_t mask = step_dirty_steps_[track][half] | lock_dirty_steps_[track][half];
+                    while (mask) {
+                        const auto bit = static_cast<uint8_t>(__builtin_ctz(mask));
+                        const auto step = static_cast<uint8_t>(half * 32 + bit);
+                        auto& destination = active_pattern_.tracks[track].steps[step];
+                        const auto& source = pending_pattern_->tracks[track].steps[step];
+                        if (step_dirty_steps_[track][half] & (1u << bit))
+                            destination = source;
+                        else
+                            for (uint8_t slot = 0; slot < kMaxParamLocks; ++slot)
+                                destination.param_locks[slot] = source.param_locks[slot];
+                        mask &= mask - 1;
+                    }
+                }
+            }
+        }
+        // Publication remains after Process's shared step boundary. Global
+        // timing edits refresh all rows; ordinary edits refresh touched rows.
+        // Play/Continue still reset scheduling, without copying unchanged data.
+        if (reset_schedule || pending_pattern_dirty_ || header_dirty_)
+            scheduler_.SetPattern(&active_pattern_, !reset_schedule);
+        else if (row_dirty_tracks_ || step_dirty_tracks_)
+            scheduler_.RefreshTracks(static_cast<uint16_t>(row_dirty_tracks_ | step_dirty_tracks_));
+        ClearDirtyPattern();
     }
 
     const Project* song_project_ = nullptr;
@@ -973,7 +995,9 @@ class SequencerTransport {
     bool launch_cancelled_ = false;
     Pattern active_pattern_;
     bool pending_pattern_dirty_ = false;
-    uint16_t note_dirty_tracks_ = 0;
+    bool header_dirty_ = false;
+    uint16_t row_dirty_tracks_ = 0, step_dirty_tracks_ = 0;
+    uint32_t step_dirty_steps_[kMaxTracks][2]{};
     bool lock_dirty_ = false;
     uint32_t lock_dirty_steps_[kMaxTracks][2]{};
     uint32_t pattern_revision_ = 0, active_epoch_ = 1;

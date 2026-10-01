@@ -152,14 +152,15 @@ class PatternExchange {
             if (!allow_capture)
                 return false;
             const auto revision = transport.PatternRevision();
+            const auto& source = static_cast<const SequencerTransport&>(transport).pattern();
             if (!rows_ || revision != revision_) {
                 rows_ = 0;
                 revision_ = revision;
-                buffer_->length = transport.pattern().length;
-                buffer_->scale = transport.pattern().scale;
-                buffer_->swing = transport.pattern().swing;
+                buffer_->length = source.length;
+                buffer_->scale = source.scale;
+                buffer_->swing = source.swing;
             }
-            buffer_->tracks[rows_] = transport.pattern().tracks[rows_];
+            buffer_->tracks[rows_] = source.tracks[rows_];
             if (++rows_ == kMaxTracks) {
                 settings_ = transport.SessionSettings();
                 state_.store(State::Captured, std::memory_order_release);

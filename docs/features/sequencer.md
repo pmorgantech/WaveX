@@ -119,6 +119,25 @@ Daisy, not inferred from the frontend metadata cache.
 the pending copy; it is committed while stopped or after a processed step
 boundary. The callback is the sole runtime writer of both copies.
 
+Publication follows the changed data: ordinary step edits copy their touched
+steps; Track changes and note recording copy dirty rows; length/scale/swing
+copy only the header fields and reschedule all rows. Motion recording retains
+its lock-only copies. A row subsumes its step/lock edits, and a full replacement
+subsumes all dirty ranges. Replacements, launches and returning from a Song
+still copy a complete Pattern at their existing ownership boundary. The
+mutable setup-only `pattern()` accessor marks a full copy; persistence uses
+const access. Invalid editor operations do not advance the snapshot revision.
+
+Play/Continue retain restart/seek semantics while avoiding a full copy when no
+Pattern data changed. The callback drains at most 32 queued commands because
+its sole producer is the interrupted foreground; order and Stop responsiveness
+are preserved. One Song-stop transition can return its frozen Project lease,
+copying the Song Pattern into pending and active storage; later stops in that
+drain see no active Song. Page/note readback is
+coalesced and the Pattern exchange processes one owned request per callback.
+This bounds work structurally; complete full-queue/MIDI/SD DWT and physical
+output acceptance still belong to HV-005/HV-019.
+
 Use the existing transport, pattern-op, playhead and MIDI messages in
 [inter-mcu-protocol.md](inter-mcu-protocol.md).
 MSG_SEQ_PATTERN_SYNC provides the pending-pattern page readback below.

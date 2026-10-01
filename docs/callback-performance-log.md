@@ -8969,3 +8969,51 @@ Evidence: `logs/stereo-0-ladder-20261001-153059.{json,log}` and
 `logs/dp004-setup-failed.log`. Base `2c8d8d6b` plus DP-004;
 `logs/dp004-profile.bin` SHA-256
 `d3857f06b14aea2eb56b691d6e909b5415ac4c370d1e91bf39f47f36a79d9b1d`.
+
+
+## 2026-10-01 — Narrow Pattern publication (DP-005)
+
+Ordinary editor commands now mark touched steps, rows or header fields; motion
+recording retains lock-only publication. Full replacements and Song ownership
+transitions keep their full copies. Play/Continue reset scheduling without
+recopying unchanged data. The 32-entry command drain retains FIFO order,
+including immediate Stop; this change adds no command deferral.
+
+All Daisy tests and normal/profile builds pass. Focused coverage includes
+79 sequencer/exchange/Song/lock tests, 7,000 blocks comparing event streams
+against the former full-copy scheduling policy, recording/editor composition,
+invalid commands and repeated edit/Play barriers. The comparison covers event
+frames, notes, velocity, retriggers and locks. Normal/profile ITCM is
+64,680 / 65,104 bytes; the profile image therefore has only 432 bytes remaining.
+
+Same coherent-profiler, requested 90-second eight-Mono combined workload as
+DP-004, with an extra 960 ordinary editor commands including setup: after
+each existing filter edit, alternate SET_STEP velocities 98/99 and
+SET_PARAM_LOCK cutoff values 40000/40001 on steps 0,2,...,14 of that active
+Track (message 0x51, existing `<BBBBHh` payload, operations 0 and 8). Commands
+are acknowledged individually; this is not a full-queue arrival test. Both
+runs retain dual oscillators, modulation, crossfade, Mono fallback, live-lock
+recording, arp, SD audition, 960,000 internal capture frames and a Pattern cycle.
+Both issue 105 MIDI bursts. The driver is retained as
+`logs/dp005-grid-screen.py`; its only change to the existing bench is the
+additional editor traffic described above.
+
+| Capture suffix | Image | Outer calls | Mean cycles | Peak cycles | Inner >=80% / calls | Missing outer / inner |
+|---|---|---:|---:|---:|---:|---:|
+| `153600` | DP-004 control | 90,037 | 293,365 | 400,800 (83.5000%) | 71 / 90,000 | 0 / 0 |
+| `154350` | DP-005 candidate | 90,040 | 294,320 | 367,598 (76.5829%) | 0 / 90,000 | 0 / 0 |
+
+Candidate mean is 0.33% higher; its observed edit-time tail is lower. These
+whole-image short screens do not isolate instruction placement or establish
+a universal speedup. They support retaining the smaller, semantically checked
+publication under this editor workload. Both pass workload checks with zero
+sampled stream underruns/console drops and zero >=90% or >100% inner calls.
+No independent output capture/listening was performed. Full-queue pressure,
+physical control/MIDI timing, mixed-channel load and one-hour acceptance stay
+open in HV-005/HV-019; preserve all historical capacity findings.
+
+Evidence: `logs/stereo-0-ladder-20261001-{153600,154350}.{json,log}` and
+`logs/dp005-grid-{control,candidate}.log`. Control BIN is DP-004
+`d3857f06b14aea2eb56b691d6e909b5415ac4c370d1e91bf39f47f36a79d9b1d`.
+Candidate base `345aa97e` plus DP-005, `logs/dp005-profile.bin` SHA-256
+`e3031f304a55cf0ecf75c1644c1cd52cd374af4952bdf974f8f5fcaa60e63745`.

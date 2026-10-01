@@ -13,6 +13,12 @@ versioning and release process.
 
 ### Fixed
 
+- DP-005: ordinary sequencer edits publish only dirty steps, rows or timing
+  fields at the existing step boundary. Recording edits compose with them;
+  replacements/launches retain full publication and retrigger/Stop ordering.
+  Play/Continue no longer recopy unchanged Pattern data. Host event-stream
+  comparison covers the previous full-copy policy, edit composition and barriers.
+
 - DP-006: reconcile the PCM-locality audit with the already completed controlled
   source-memory experiment. Its 0.54% mean gain does not justify a general
   callback cache; retain the resident readers and conditional larger-working-set

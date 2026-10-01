@@ -456,6 +456,8 @@ static WAVEX_ITCM_CODE_NAMED("sequencer.RenderSlice") void RenderSequenceSlice(
     WaveX::Sequencer::SequencerCommand command;
     {
         CALLBACK_DETAIL_SCOPE(SeqCommands);
+        // At most 32 commands: the sole producer is the interrupted foreground.
+        // Preserve order and Stop responsiveness; never defer an arbitrary suffix.
         while (s_seq_command_queue.Pop(command)) {
             switch (command.type) {
                 case WaveX::Sequencer::SequencerCommandType::StopOnly:

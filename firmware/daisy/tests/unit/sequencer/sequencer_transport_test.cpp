@@ -53,6 +53,155 @@ TestTransport MakeTransport() {
 
 // ---- Pattern edits ----
 
+TEST(SequencerTransportTest, StepRowHeaderAndRecordedEditsComposeAtOneBoundary) {
+    auto t = MakeTransport();
+    t.pattern().tracks[15].steps[63].note = 99;
+    t.ApplyTransport({SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, SEQ_INPUT_LIVE_RECORD, 1, 12000, 0});
+    RunTicks(t, 10);
+    t.RecordInput(0, 65, 1, 101, 1);
+    ASSERT_TRUE(t.RecordControl({PARAM_PAN, 0, 12345}, t.PatternEpoch()));
+    // One recorded row, several individual steps (both mask halves), another
+    // row and the global timing header all publish together after this step.
+    t.ApplyPatternOp({SEQ_OP_SET_STEP_NOTE, 2, 3, 71, 0, 0});
+    t.ApplyPatternOp({SEQ_OP_SET_PARAM_LOCK, 2, 3, PARAM_PAN, 23456, 0});
+    t.ApplyPatternOp({SEQ_OP_SET_NOTE_LANE, 2, 63, 2, uint16_t(75 | (90 << 8)), 48});
+    t.ApplyPatternOp({SEQ_OP_TRACK_MUTE, 5, 0, 0, 0, 0});
+    t.ApplyPatternOp({SEQ_OP_PATTERN_LENGTH, 0, 0, 0, 64, 0});
+    EXPECT_EQ(t.PlaybackPattern().tracks[2].steps[3].note, 60);
+    EXPECT_TRUE(t.PlaybackPattern().tracks[5].enabled);
+    EXPECT_EQ(t.PlaybackPattern().length, 16);
+    RunTicks(t, 116);
+    const auto& playing = t.PlaybackPattern();
+    EXPECT_EQ(playing.length, 64);
+    EXPECT_TRUE(playing.tracks[0].melodic);
+    EXPECT_EQ(playing.tracks[0].steps[0].notes[0].note, 65);
+    EXPECT_EQ(playing.tracks[0].steps[0].param_locks[0].value, 12345);
+    EXPECT_EQ(playing.tracks[2].steps[3].note, 71);
+    EXPECT_EQ(playing.tracks[2].steps[3].param_locks[0].value, 23456);
+    EXPECT_EQ(playing.tracks[2].steps[63].notes[2].gate_ticks, 48);
+    EXPECT_FALSE(playing.tracks[5].enabled);
+    EXPECT_EQ(playing.tracks[15].steps[63].note, 99);
+    // The held recording's later release still patches the committed row.
+    t.RecordInput(0, 65, 1, 0, 0);
+    const auto& pending = static_cast<const SequencerTransport&>(t).pattern();
+    const auto gate = pending.tracks[0].steps[0].notes[0].gate_ticks;
+    RunTicks(t, 126);
+    EXPECT_EQ(t.PlaybackPattern().tracks[0].steps[0].notes[0].gate_ticks, gate);
+}
+
+TEST(SequencerTransportTest, RepeatedTransportBarriersRetainEditsAndRestartOrder) {
+    auto t = MakeTransport();
+    const SeqTransportMessage play{SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, 0, 0, 12000, 0};
+    t.ApplyPatternOp({SEQ_OP_SET_STEP, 0, 0, 1, 100, 0});
+    t.ApplyTransport(play);
+    const auto epoch = t.scheduler().RunEpoch();
+    // Model the bounded command drain: each Play remains a musical restart.
+    for (uint8_t i = 0; i < 16; ++i) {
+        t.ApplyPatternOp({SEQ_OP_SET_STEP_NOTE, 0, 0, uint8_t(60 + i), 0, 0});
+        t.ApplyTransport(play);
+    }
+    EXPECT_EQ(t.scheduler().RunEpoch(), epoch + 16);
+    const auto events = RunTicks(t, 1);
+    ASSERT_EQ(events.size(), 1u);
+    EXPECT_EQ(events[0].note, 75);
+    EXPECT_EQ(events[0].frame, 0u);
+    t.ApplyTransport({SEQ_TRANSPORT_STOP, SEQ_CLOCK_INTERNAL, 0, 0, 12000, 0});
+    EXPECT_TRUE(RunTicks(t, 1).empty());
+}
+
+TEST(SequencerTransportTest, InvalidEditorCommandsDoNotInvalidateSnapshots) {
+    auto t = MakeTransport();
+    const auto revision = t.PatternRevision();
+    for (const auto& invalid: {
+             SeqPatternOpMessage{SEQ_OP_SET_STEP, 16, 0, 1, 100, 0},
+             SeqPatternOpMessage{SEQ_OP_SET_STEP_NOTE, 0, 64, 60, 0, 0},
+             SeqPatternOpMessage{SEQ_OP_PATTERN_SCALE, 0, 0, 255, 0, 0},
+             SeqPatternOpMessage{255, 0, 0, 0, 0, 0},
+         })
+        t.ApplyPatternOp(invalid);
+    EXPECT_EQ(t.PatternRevision(), revision);
+}
+
+TEST(SequencerTransportTest, NarrowPublicationMatchesFullCopyEventStream) {
+    auto narrow = MakeTransport();
+    auto full = MakeTransport();
+    for (auto* t: {&narrow, &full}) {
+        auto& pattern = t->pattern();
+        for (uint8_t track = 0; track < 4; ++track)
+            for (uint8_t step = 0; step < 16; ++step) {
+                auto& s = pattern.tracks[track].steps[step];
+                s.on = step % 2 == 0;
+                s.note = static_cast<uint8_t>(60 + track);
+                s.probability = 75;
+                s.micro_offset = static_cast<int16_t>(step % 3 - 1);
+                s.retrig_count = 2;
+                s.retrig_rate_ticks = 4;
+            }
+        t->ApplyTransport({SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, 0, 0, 12000, 0});
+    }
+    uint32_t random = 1234567;
+    for (unsigned block = 0; block < 7000; ++block) {
+        SCOPED_TRACE(block);
+        if (block % 37 == 0) {
+            random = random * 1664525u + 1013904223u;
+            const auto track = static_cast<uint8_t>((random >> 8) % 4);
+            const auto step = static_cast<uint8_t>((random >> 16) % 16);
+            SeqPatternOpMessage edit;
+            switch ((block / 37) % 7) {
+                case 0:
+                    edit = {SEQ_OP_SET_STEP_NOTE, track, step, uint8_t(60 + random % 12), 0, 0};
+                    break;
+                case 1:
+                    edit = {SEQ_OP_SET_STEP_MICRO, track, step, 2, 4, int16_t(int(random % 7) - 3)};
+                    break;
+                case 2:
+                    edit = {SEQ_OP_SET_PARAM_LOCK, track, step, PARAM_PAN, uint16_t(random), 0};
+                    break;
+                case 3:
+                    edit = {SEQ_OP_PATTERN_SWING, 0, 0, uint8_t(50 + random % 26), 0, 0};
+                    break;
+                case 4:
+                    edit = {SEQ_OP_TRACK_MUTE, track, 0, uint8_t(random & 1), 0, 0};
+                    break;
+                case 5:
+                    edit = {SEQ_OP_PATTERN_LENGTH, 0, 0, 0, uint16_t(8 + random % 9), 0};
+                    break;
+                default:
+                    edit = {SEQ_OP_TOGGLE_STEP, track, step, 0, 0, 0};
+                    break;
+            }
+            narrow.ApplyPatternOp(edit);
+            full.ApplyPatternOp(edit);
+            // Mutable setup access marks the entire reference Pattern dirty,
+            // reproducing the previous copy + all-row rescheduling policy.
+            (void)full.pattern();
+        }
+        if (block == 2000 || block == 4000) {
+            for (auto* t: {&narrow, &full}) {
+                t->ApplyTransport({SEQ_TRANSPORT_STOP, SEQ_CLOCK_INTERNAL, 0, 0, 12000, 0});
+                t->ApplyTransport({SEQ_TRANSPORT_CONTINUE, SEQ_CLOCK_INTERNAL, 0, 0, 12000, 3});
+            }
+        }
+        TriggerEvent a[64], b[64];
+        const auto count = narrow.Tick(a, 64);
+        ASSERT_EQ(count, full.Tick(b, 64));
+        for (size_t i = 0; i < count; ++i) {
+            ASSERT_EQ(a[i].frame, b[i].frame);
+            ASSERT_EQ(a[i].tick, b[i].tick);
+            ASSERT_EQ(a[i].track, b[i].track);
+            ASSERT_EQ(a[i].step, b[i].step);
+            ASSERT_EQ(a[i].note, b[i].note);
+            ASSERT_EQ(a[i].velocity, b[i].velocity);
+            ASSERT_EQ(a[i].is_retrig, b[i].is_retrig);
+            ASSERT_EQ(a[i].param_lock_count, b[i].param_lock_count);
+            for (uint8_t lock = 0; lock < a[i].param_lock_count; ++lock) {
+                ASSERT_EQ(a[i].param_locks[lock].param_id, b[i].param_locks[lock].param_id);
+                ASSERT_EQ(a[i].param_locks[lock].value, b[i].param_locks[lock].value);
+            }
+        }
+    }
+}
+
 TEST(SequencerTransportTest, EditsPreserveFiredRetriggersAndRespectNewBoundaries) {
     for (int edit = 0; edit < 4; ++edit) {
         auto t = MakeTransport();

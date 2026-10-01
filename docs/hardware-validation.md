@@ -2022,6 +2022,29 @@ contrast, touch feel or rendering/audio behavior under load.
 
 ## HV-019 — Note-group allocation policy
 
+**DP-005 Pattern publication follow-up (2026-10-01, open):** ordinary edits
+publish dirty steps/rows/header fields; full replacements and launches retain
+their owned boundary. Host coverage includes 7,000 blocks against the previous
+full-copy rescheduling policy, composed recording/step/row/header changes,
+invalid operations and a 32-command edit/Play burst with immediate Stop.
+Existing retrigger, launch, Song, persistence and lock regressions also pass.
+The matched selected grid-edit screens each issue 960 additional step/lock
+commands. Control/candidate peaks are 83.5000% / 76.5829%; candidate has zero
+>=80% inner callbacks, coherent windows and no sampled underruns/drops.
+Whole-image mean rises 0.33%; this is a short edit-tail comparison, not broad
+capacity acceptance. See [DP-005 evidence](callback-performance-log.md#2026-10-01--narrow-pattern-publication-dp-005)
+for image identities and workload limits.
+
+- [ ] Repeat rapid physical grid/encoder lock edits plus live MIDI, Song stop,
+  Pattern launch/load and SD activity. Include the full 32-command queue and
+  repeated Play/Continue/locate controls. Record command/`seq_commit` stages and
+  end-to-output timing. Require unchanged sample-offset order, release/Stop
+  responsiveness, exact readback after each boundary and no stuck notes.
+- [ ] Qualify the final combined/mixed-channel and one-hour workloads, independent
+  output and listening. A short serial-injected editor screen does not establish
+  full-queue arrival pressure, physical controls or the whole phase gate.
+
+
 **DP-004 note-ledger placement follow-up (2026-10-01, open):** foreground
 press/release serials now live in explicitly initialized CPU D2 storage;
 callback events, held notes and overflow watermarks remain in DTCM. Host tests

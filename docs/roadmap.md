@@ -422,7 +422,7 @@ host tests or a short callback screen as the full Phase 2.5 gate.
 
 ### Daisy allocation and real-time efficiency audit — 2026-10-01
 
-**Status: DP-005, DP-007 and DP-009 open.** Fixed items retain their hardware acceptance
+**Status: DP-007 and DP-009 open.** Fixed items retain their hardware acceptance
 in [HV-016n](hardware-validation.md#hv-016--bank-sd-transactions) and
 [HV-021](hardware-validation.md#hv-021--usb-console-and-daisy-rtt),
 [HV-034](hardware-validation.md#hv-034--frontend-note-browser-and-load-recovery) and
@@ -465,23 +465,6 @@ Evidence identity: normal BIN SHA-256
 libDaisy `9498417add4a4c76bc10737d5e9f43750a4da639`. Concurrent changes and diagnostic
 configurations require fresh maps. No new hardware timing, allocator-exhaustion
 or audio-continuity result is claimed by this review.
-
-5. **DP-005 — Medium opportunity: narrow Pattern commits and bound burst cost.**
-   Owner: callback commands and
-   [`SequencerTransport`](../firmware/daisy/src/sequencer/sequencer_transport.hpp).
-   `ApplyPatternOp` sets the whole-Pattern dirty flag even for one step edit;
-   `CommitPendingPattern` then copies the approximately 40 KiB Pattern.
-   Note/lock recording already has narrower dirty-row/step commits: extend that
-   model to ordinary editor operations where scheduling semantics permit.
-   Distinguish global changes/full replacement from row/step changes, and audit
-   the callback's bounded command-queue drain for multiple expensive transport,
-   Song-stop or replacement operations in one block. Preserve event order,
-   Stop/release responsiveness, scheduling boundaries and immutable handoffs;
-   do not defer arbitrary commands solely to improve a benchmark.
-   Regress edits across playback/recording/launch boundaries, then measure
-   commands/`seq_commit` under rapid grid/lock edits plus live input, Song stop
-   and Pattern load. Extend existing event/link attribution (HV-005/HV-019).
-   Principles 1, 2, 5, 6 and 10: avoid broad copies for small logical changes.
 
 7. **DP-007 — Medium opportunity: share stereo filter coefficient preparation.**
    Owner: [voice filter](../firmware/daisy/src/audio/voice_filter.hpp) and
