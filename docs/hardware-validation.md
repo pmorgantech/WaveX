@@ -4282,6 +4282,15 @@ identities. SD save/reboot checks remain blocked by the unresolved write CRCs.
 
 ## HV-034 — Frontend note, browser and load recovery
 
+- [ ] FA-004: delay/drop Track binding replies in Sample Manager and Browser.
+  Unknown/stale and loading targets cannot authorize an assignment. Confirm an
+  empty target without a replacement prompt, then occupied sample/Instrument
+  targets with a prompt. Change Track, row, binding or its name while the prompt
+  is open and while the sample loads; old consent cannot replace the new sound.
+  Cancel/exit/re-enter and inject TX refusal. The loaded sample remains in Pool
+  if post-load target freshness/identity fails. Record images and binding logs.
+
+
 - [ ] FA-003: with identified paired images and TX queue instrumentation,
   admit held notes, fill TX, pause LVGL/UI servicing, then free TX capacity.
   Repeat with LCD startup disabled and under display contention. Pass requires

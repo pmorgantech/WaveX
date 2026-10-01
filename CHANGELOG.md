@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Fixed
 
+- FA-004: Sample Manager and Browser share assignment readiness, naming and
+  binding-specific replacement consent. Unknown targets cannot authorize writes;
+  target changes during confirmation or loading require fresh consent.
+
 - FA-003: pending note releases and timed auditions are serviced by the UART
   worker independently of LCD startup and LVGL, after releasing the TX mutex.
   Congested physical release latency remains an open hardware check.

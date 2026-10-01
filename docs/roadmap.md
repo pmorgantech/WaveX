@@ -310,7 +310,7 @@ change. Preserve the distinction between host coverage and hardware evidence
 
 ### Firmware architecture audit handoff — 2026-10-01
 
-**Status: FA-004–FA-007 open.** Static review of `cea63ed2`, using the Daisy,
+**Status: FA-005–FA-007 open.** Static review of `cea63ed2`, using the Daisy,
 ESP32-P4 and LVGL skills, identified the following fixes. This handoff records
 remaining work; no fixes, new test runs or hardware acceptance are claimed.
 Apply [project principles](project-principles.md) and Ousterhout's information
@@ -326,18 +326,6 @@ identity/lifetime, invariants and source of truth described below. Extend the
 linked hardware procedures in the implementation change; keep unrun checks open.
 UART remains the transport of record. The Phase 2 capacity/SD/recovery gates,
 measured callback findings and existing continuation exceptions remain unchanged.
-
-4. **FA-004 — High: centralize assignment readiness and replacement confirmation.**
-   Owner: ESP32 Sample Manager/browser binding workflow (Phase 2.5), especially
-   [`ui_sample_manager_page.cpp`](../firmware/esp32/components/ui/pages/ui_sample_manager_page.cpp)
-   and [`ui_sample_browser.cpp`](../firmware/esp32/components/ui/src/ui_sample_browser.cpp).
-   Model selected Pool ID, target Track, confirmed binding identity and
-   confirmation state; distinguish unknown, confirmed empty and occupied targets.
-   A missing cached reply must not authorize replacement. Share target naming and
-   confirmation policy, and associate confirmation with the target binding
-   identity so a changed target cannot reuse it. Regress delayed/lost binding
-   replies, empty/occupied targets, cancellation and binding changes while the
-   prompt is open. Hardware acceptance: HV-034. Principles 3, 5 and 13.
 
 5. **FA-005 — Medium: separate PCM persistence from recording duration admission.**
    Owner: Daisy resident processing/storage (Phase 4), especially

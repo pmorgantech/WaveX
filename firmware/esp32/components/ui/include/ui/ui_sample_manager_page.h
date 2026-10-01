@@ -1,6 +1,7 @@
 // WaveX Sample Manager: what is resident in sample RAM, and what to do with it
 #pragma once
 
+#include "assignment_policy.h"
 #include "input_event.h"
 #include "spi_protocol/protocol.h"
 #include "ui_page.h"
@@ -114,9 +115,7 @@ class UISampleManagerPage : public UIPage {
     void buildTrackStrip(lv_obj_t* parent);
     void refreshTrackStrip();
     void assignFocused();
-    /// Sample id the last Assign press asked to confirm for, 0 = none. A
-    /// second press on the same row within the same Track replaces.
-    uint16_t confirm_assign_id_ = 0;
+    AssignmentPolicy assignment_;
     void unloadFocused();
     void editFocused();
     void moveFocus(int delta);

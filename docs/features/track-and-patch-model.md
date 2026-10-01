@@ -622,3 +622,16 @@ control-tick or voice-count change. No new DWT performance claim is made.
 Physical panel integration and the complete Phase 2 gate remain open. Bank
 follow-ups continue in Phase 2.5; save/load and Program Change are implemented
 as described in [Bank persistence](bank-persistence.md).
+
+### Assignment confirmation (as built, FA-004)
+
+Sample Manager and Browser share one UI-owned assignment policy: selected Pool
+ID, target Track and the complete displayed wire binding (state, sample ID and
+name). Unknown/stale readback never means empty. Empty or already-bound targets
+need no replacement prompt; occupied targets require consent tied to that
+binding. Track/sample changes, cancellation or lost freshness invalidate consent.
+The Browser rechecks the displayed binding at confirmation and again before
+its post-load binding enqueue. If it changed or cannot be confirmed, the loaded
+sample remains in the Pool for an explicit assignment. GETs refresh state;
+mutations are never replayed automatically. This uses the existing wire binding
+identity, not a new Instrument identity. Physical acceptance remains HV-034.

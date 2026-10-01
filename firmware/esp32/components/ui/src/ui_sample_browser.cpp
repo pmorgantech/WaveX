@@ -381,6 +381,7 @@ void UISampleBrowser::onExit() {
     // A half-answered picker does not survive leaving the page, and a load
     // whose completion we will no longer hear must not bind later either.
     awaiting_track_ = false;
+    assignment_.Cancel();
     pending_load_ = PendingLoad::None;
     bind_on_load_track_.store(-1, std::memory_order_release);
     persistent_state_.cancelLoad();
@@ -554,6 +555,7 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleBrowser::getSoftkeys() {
     if (awaiting_track_) {
         keys[0] = {"Cancel", [this]() {
                        awaiting_track_ = false;
+                       assignment_.Cancel();
                        pending_load_ = PendingLoad::None;
                        updateStatus("Load cancelled");
                        refreshLoadCard();
@@ -573,7 +575,18 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleBrowser::getSoftkeys() {
                        refreshSoftkeys();
                    }};
         keys[3] = {"Load", [this]() {
+                       WaveX::Protocol::TrackBindingMessage current;
+                       const bool known = inter_mcu_backend_link_alive() &&
+                                          inter_mcu_get_track_binding(target_track_, &current);
+                       if (!assignment_.Matches(target_track_, 0, known ? &current : nullptr) ||
+                           current.state == WaveX::Protocol::TRACK_BINDING_LOADING) {
+                           refreshTrackPrompt();
+                           refreshLoadCard();
+                           refreshSoftkeys();
+                           return;
+                       }
                        awaiting_track_ = false;
+                       assignment_.Cancel();
                        const PendingLoad kind = pending_load_;
                        pending_load_ = PendingLoad::None;
                        // The chosen Track becomes the shared one, so Play and
@@ -596,10 +609,11 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleBrowser::getSoftkeys() {
         // that HOLDS an import is fine - with the Sample Pool, replacing it
         // with a sample is a per-track release behind the prompt above.)
         WaveX::Protocol::TrackBindingMessage binding;
-        if (inter_mcu_get_track_binding(target_track_, &binding) &&
+        if (!inter_mcu_backend_link_alive() ||
+            !inter_mcu_get_track_binding(target_track_, &binding) ||
             binding.state == WaveX::Protocol::TRACK_BINDING_LOADING) {
             keys[3].enabled = false;
-            keys[3].why = "Still loading an Instrument - wait, or pick another Track";
+            keys[3].why = "Waiting for confirmed Track binding / loading";
         }
         return keys;
     }
@@ -990,6 +1004,21 @@ void UISampleBrowser::processDeferredUpdates_() {
     if (instrument_replies_.Take(instrument))
         applyInstrumentStatus(instrument, this);
 
+    if (awaiting_track_) {
+        WaveX::Protocol::TrackBindingMessage binding;
+        const bool known =
+            inter_mcu_backend_link_alive() && inter_mcu_get_track_binding(target_track_, &binding);
+        if (known != assignment_known_ ||
+            (known && !assignment_.Matches(target_track_, 0, &binding))) {
+            refreshTrackPrompt();
+            refreshLoadCard();
+            refreshSoftkeys();
+        }
+        if (uint32_t(lv_tick_get() - assignment_read_at_) >= 750) {
+            assignment_read_at_ = lv_tick_get();
+            inter_mcu_request_track_binding(target_track_);
+        }
+    }
     serviceSampleBinding();
     // This should be called from UI task loop with LVGL lock held
 
@@ -1355,6 +1384,16 @@ void UISampleBrowser::serviceSampleBinding() {
     const uint32_t now = lv_tick_get();
     sample_binding_.Check(now, inter_mcu_backend_link_alive());
     if (sample_binding_.NeedSend(now)) {
+        WaveX::Protocol::TrackBindingMessage target;
+        const bool known = inter_mcu_get_track_binding(sample_binding_.Track(), &target);
+        if (!load_assignment_.Matches(sample_binding_.Track(), 0, known ? &target : nullptr)) {
+            sample_binding_.Cancel();
+            load_assignment_.Cancel();
+            BusyOverlay::failure("Sample loaded",
+                                 "Track binding changed or is unknown. Assign from the Pool.");
+            updateStatus("Sample loaded; Track assignment requires fresh confirmation");
+            return;
+        }
         const bool sent = inter_mcu_send_sample_select(sample_binding_.Sample(),
                                                        sample_binding_.Track()) == ESP_OK;
         sample_binding_.Sent(sent, now);
@@ -1686,38 +1725,37 @@ void UISampleBrowser::requestInstrumentProbe(const wavex_file_entry_t* entry) {
 // discovered afterwards. An empty Track just asks where to load.
 void UISampleBrowser::refreshTrackPrompt() {
     WaveX::Protocol::TrackBindingMessage binding;
-    const bool known = inter_mcu_get_track_binding(target_track_, &binding);
+    const bool known =
+        inter_mcu_backend_link_alive() && inter_mcu_get_track_binding(target_track_, &binding);
+    assignment_known_ = known;
+    assignment_.Present(
+        target_track_, 0, known && inter_mcu_backend_link_alive() ? &binding : nullptr);
     const char* what = pending_load_ == PendingLoad::Instrument ? "Instrument" : "sample";
     char prompt[160];
-    const unsigned shown = trackDisplayNumber(target_track_);
     if (!known) {
-        snprintf(prompt, sizeof(prompt), "Load %s onto Track %u?", what, shown);
+        assignment_read_at_ = lv_tick_get();
+        inter_mcu_request_track_binding(target_track_);
+        snprintf(prompt,
+                 sizeof(prompt),
+                 "Waiting for Track %u binding...",
+                 trackDisplayNumber(target_track_));
+    } else if (binding.state == WaveX::Protocol::TRACK_BINDING_EMPTY) {
+        snprintf(prompt,
+                 sizeof(prompt),
+                 "Load %s onto Track %u?",
+                 what,
+                 trackDisplayNumber(target_track_));
     } else {
-        switch (binding.state) {
-            case WaveX::Protocol::TRACK_BINDING_PATCH:
-            case WaveX::Protocol::TRACK_BINDING_LOADING:
-                snprintf(prompt,
-                         sizeof(prompt),
-                         "Track %u holds Instrument %.23s - replace with this %s?",
-                         shown,
-                         binding.name[0] ? binding.name : "(unnamed)",
-                         what);
-                break;
-            case WaveX::Protocol::TRACK_BINDING_SAMPLE: {
-                WaveX::Protocol::SampleMetadata m;
-                const bool named = inter_mcu_get_sample_meta(binding.sample_id, &m) && m.name[0];
-                snprintf(prompt,
-                         sizeof(prompt),
-                         "Track %u holds sample %.32s - replace with this %s?",
-                         shown,
-                         named ? m.name : "(unnamed)",
-                         what);
-                break;
-            }
-            default:
-                snprintf(prompt, sizeof(prompt), "Load %s onto Track %u?", what, shown);
-                break;
-        }
+        WaveX::Protocol::SampleMetadata metadata;
+        const bool named = inter_mcu_get_sample_meta(binding.sample_id, &metadata);
+        char held[64];
+        AssignmentPolicy::Describe(binding, named ? &metadata : nullptr, held, sizeof(held));
+        snprintf(prompt,
+                 sizeof(prompt),
+                 "Track %u holds %s - replace with this %s?",
+                 trackDisplayNumber(target_track_),
+                 held,
+                 what);
     }
     updateStatus(prompt);
 }
@@ -1833,6 +1871,15 @@ bool UISampleBrowser::loadSample(const wavex_file_entry_t* entry) {
         updateStatus("A sample load is already pending");
         return false;
     }
+    WaveX::Protocol::TrackBindingMessage target;
+    if (!inter_mcu_backend_link_alive() ||
+        !inter_mcu_get_track_binding(getCurrentTrack(), &target) ||
+        target.state == WaveX::Protocol::TRACK_BINDING_LOADING) {
+        inter_mcu_request_track_binding(getCurrentTrack());
+        updateStatus("Waiting for confirmed Track binding");
+        return false;
+    }
+    load_assignment_.Present(getCurrentTrack(), 0, &target);
     ESP_LOGI(TAG, "=== SAMPLE LOAD OPERATION: Loading sample: %s ===", entry->name);
 
     // Gracefully fall back if metadata isn't available from the backend yet.

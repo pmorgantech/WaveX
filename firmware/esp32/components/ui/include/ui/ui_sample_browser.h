@@ -6,6 +6,7 @@
 #include "../components/envelope_panel.h"
 #include "../components/file_browser.h"
 #include "../components/ui_controls.h"
+#include "assignment_policy.h"
 #include "browser_reply_mailbox.h"
 #include "comm/i_comm_interface.h"
 #include "freertos/FreeRTOS.h"
@@ -300,6 +301,9 @@ class UISampleBrowser : public UIPage {
     // loads onto target_track_ and cancelling leaves every Track untouched.
     enum class PendingLoad : uint8_t { None, Instrument, Sample };
     PendingLoad pending_load_ = PendingLoad::None;
+    AssignmentPolicy assignment_, load_assignment_;
+    uint32_t assignment_read_at_ = 0;
+    bool assignment_known_ = false;
     bool awaiting_track_ = false;
     uint8_t target_track_ = 0;
     // The Track a sample load will be bound to once the Daisy reports it

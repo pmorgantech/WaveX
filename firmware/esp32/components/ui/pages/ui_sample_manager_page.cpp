@@ -59,6 +59,7 @@ void format_frames(uint32_t frames, uint32_t rate, char* out, size_t n) {
 }  // namespace
 
 void UISampleManagerPage::onEnter(lv_obj_t* parent) {
+    assignment_.Cancel();
     lv_obj_clean(parent);
 
     root_ = lv_obj_create(parent);
@@ -206,6 +207,7 @@ void UISampleManagerPage::refreshTrackStrip() {
 }
 
 void UISampleManagerPage::onExit() {
+    assignment_.Cancel();
     if (refresh_timer_) {
         lv_timer_delete(refresh_timer_);
         refresh_timer_ = nullptr;
@@ -599,7 +601,7 @@ void UISampleManagerPage::moveFocus(int delta) {
     if (row_count_ == 0) {
         return;
     }
-    confirm_assign_id_ = 0;  // the question was about the row that had focus
+    assignment_.Cancel();  // the question was about the row that had focus
     // Past either end of the page: turn it, wrapping around the whole Pool
     // the way a single page always wrapped. The rows change when the next
     // page lands; until then the focus sits at the edge.
@@ -634,7 +636,7 @@ void UISampleManagerPage::changeTrack(int delta) {
 }
 
 void UISampleManagerPage::onTrackChanged() {
-    confirm_assign_id_ = 0;  // the confirm was about the Track that was selected
+    assignment_.Cancel();  // the confirm was about the Track that was selected
     refreshTrackLabel();
     rebuildList();
     refreshDetail();
@@ -656,48 +658,37 @@ void UISampleManagerPage::assignFocused() {
     }
     WaveX::Protocol::TrackBindingMessage current;
     const bool known = inter_mcu_get_track_binding(getCurrentTrack(), &current);
-    if (known && current.state == WaveX::Protocol::TRACK_BINDING_LOADING) {
+    const auto decision =
+        assignment_.Decide(getCurrentTrack(),
+                           row->sample_id,
+                           known && inter_mcu_backend_link_alive() ? &current : nullptr);
+    if (decision == AssignmentPolicy::Decision::Unknown ||
+        decision == AssignmentPolicy::Decision::Loading) {
+        inter_mcu_request_track_binding(getCurrentTrack());
+        if (status_label_)
+            lv_label_set_text(
+                status_label_,
+                decision == AssignmentPolicy::Decision::Unknown
+                    ? "Waiting for confirmed Track binding. Try Assign after readback."
+                    : "Track is loading. Wait or choose another Track.");
+        return;
+    }
+    if (decision == AssignmentPolicy::Decision::Confirm) {
         if (status_label_) {
-            lv_label_set_text(status_label_,
-                              "Track is still loading an Instrument - wait, or pick another");
+            WaveX::Protocol::SampleMetadata metadata;
+            const bool named = inter_mcu_get_sample_meta(current.sample_id, &metadata);
+            char what[64], prompt[160];
+            AssignmentPolicy::Describe(current, named ? &metadata : nullptr, what, sizeof(what));
+            std::snprintf(prompt,
+                          sizeof(prompt),
+                          "Track %u holds %s - press Assign again to replace",
+                          trackDisplayNumber(getCurrentTrack()),
+                          what);
+            lv_label_set_text(status_label_, prompt);
         }
         return;
     }
-    // Replacing is always confirmed (§6.2): a Track that holds a different
-    // sample, or an Instrument, asks once. With the Sample Pool an import's
-    // samples are released per Track, so replacing an Instrument with a
-    // sample is an ordinary bind - one the user cannot undo, hence the
-    // question. Re-binding the same sample is a no-op and needs none; an
-    // empty Track needs none either.
-    const bool holds_instrument = known && current.state == WaveX::Protocol::TRACK_BINDING_PATCH;
-    const bool occupied =
-        holds_instrument || (known && current.state == WaveX::Protocol::TRACK_BINDING_SAMPLE &&
-                             current.sample_id != row->sample_id);
-    if (occupied && confirm_assign_id_ != row->sample_id) {
-        confirm_assign_id_ = row->sample_id;
-        if (status_label_) {
-            char what[48];
-            if (holds_instrument) {
-                snprintf(what,
-                         sizeof(what),
-                         "Instrument %.24s",
-                         current.name[0] ? current.name : "(unnamed)");
-            } else {
-                WaveX::Protocol::SampleMetadata m;
-                const bool named = inter_mcu_get_sample_meta(current.sample_id, &m) && m.name[0];
-                snprintf(what, sizeof(what), "%.40s", named ? m.name : "a sample");
-            }
-            char msg[160];
-            snprintf(msg,
-                     sizeof(msg),
-                     "Track %u holds %s - press Assign again to replace it",
-                     trackDisplayNumber(getCurrentTrack()),
-                     what);
-            lv_label_set_text(status_label_, msg);
-        }
-        return;
-    }
-    confirm_assign_id_ = 0;
+    assignment_.Cancel();
     if (inter_mcu_send_sample_select(row->sample_id, getCurrentTrack()) == ESP_OK) {
         inter_mcu_request_track_binding(getCurrentTrack());
         ESP_LOGI(TAG,
