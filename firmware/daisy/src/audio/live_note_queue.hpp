@@ -10,22 +10,36 @@ struct LiveNoteEvent {
     uint8_t velocity = 0;  // zero is release
 };
 
+// Foreground-only identity ledger. Its owner supplies storage that outlives the
+// queue; no callback reads it. Init explicitly resets every key before use.
+struct LiveNoteProducerState {
+    struct Key {
+        uint32_t pressed, released;
+    };
+    Key keys[32][128];
+};
+static_assert(sizeof(LiveNoteProducerState) == 32768);
+
 // Foreground owns press/release serials; callback owns rendering. Overflow
 // releases retain an exact FIFO watermark, never an unscoped pitch bitmap.
 template <uint32_t Capacity = 64>
 class LiveNoteQueue {
    public:
-    void Init() {
+    void Init(LiveNoteProducerState& producer) {
+        producer_ = &producer;
         queue_.Init();
-        for (auto& source: keys_)
+        for (auto& source: producer_->keys)
             for (auto& key: source)
                 key = {};
+        for (auto& source: overflow_)
+            for (auto& watermark: source)
+                __atomic_store_n(&watermark, 0u, __ATOMIC_RELAXED);
         sequence_ = refused_ = 0;
     }
     bool Press(uint8_t source, uint8_t note, uint8_t velocity, uint16_t tracks) {
         if (source >= 32 || note >= 128 || !velocity || velocity > 127)
             return false;
-        auto& key = keys_[source][note];
+        auto& key = producer_->keys[source][note];
         // Never alias an ancient held key after serial wrap. Reinitialization
         // requires the existing stopped-engine/session initialization boundary.
         if (key.pressed == UINT32_MAX) {
@@ -42,13 +56,13 @@ class LiveNoteQueue {
     bool Release(uint8_t source, uint8_t note) {
         if (source >= 32 || note >= 128)
             return false;
-        auto& key = keys_[source][note];
+        auto& key = producer_->keys[source][note];
         if (key.released == key.pressed)
             return true;  // unmatched off does not consume a future press
         const auto serial = ++key.released;
         if (queue_.Push({{serial, source, note}, 0, 0, 0}))
             return true;
-        __atomic_store_n(&key.overflow, serial, __ATOMIC_RELEASE);
+        __atomic_store_n(&overflow_[source][note], serial, __ATOMIC_RELEASE);
         return false;
     }
     bool Peek(LiveNoteEvent& event) const { return queue_.Peek(event); }
@@ -56,12 +70,12 @@ class LiveNoteQueue {
     uint32_t LastSequence() const { return __atomic_load_n(&sequence_, __ATOMIC_ACQUIRE); }
     bool OverflowReleased(LiveNoteId id) const {
         return id.Valid() &&
-               id.serial <= __atomic_load_n(&keys_[id.source][id.note].overflow, __ATOMIC_ACQUIRE);
+               id.serial <= __atomic_load_n(&overflow_[id.source][id.note], __ATOMIC_ACQUIRE);
     }
     // Foreground-only scan of producer-owned identity fields. Keep outside an
-    // interrupt mask; the callback writes only each key's overflow watermark.
+    // interrupt mask; only foreground writes serials and overflow watermarks.
     bool HasHeldInput() const {
-        for (const auto& source: keys_)
+        for (const auto& source: producer_->keys)
             for (const auto& key: source)
                 if (key.pressed != key.released)
                     return true;
@@ -70,10 +84,9 @@ class LiveNoteQueue {
     uint32_t Refused() const { return refused_; }  // foreground diagnostic
 
    private:
-    struct Key {
-        uint32_t pressed = 0, released = 0, overflow = 0;
-    };
-    Key keys_[32][128]{};
+    LiveNoteProducerState* producer_ = nullptr;
+    // Foreground publishes failed releases; callback consumes these in DTCM.
+    uint32_t overflow_[32][128]{};
     NoteEventQueue<LiveNoteEvent, Capacity> queue_;
     uint32_t sequence_ = 0, refused_ = 0;
 };

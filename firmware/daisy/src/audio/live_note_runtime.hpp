@@ -8,8 +8,8 @@ namespace WaveX::AudioEngine {
 // No pointers are queued. The callback borrows one acquired immutable zone map.
 class LiveNoteRuntime {
    public:
-    void Init() {
-        queue_.Init();
+    void Init(LiveNoteProducerState& producer) {
+        queue_.Init(producer);
         held_.Init();
         mono_ = 0;
         cutoff_active_ = 0;

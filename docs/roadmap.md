@@ -422,7 +422,7 @@ host tests or a short callback screen as the full Phase 2.5 gate.
 
 ### Daisy allocation and real-time efficiency audit — 2026-10-01
 
-**Status: DP-004–DP-007 and DP-009 open.** Fixed items retain their hardware acceptance
+**Status: DP-005–DP-007 and DP-009 open.** Fixed items retain their hardware acceptance
 in [HV-016n](hardware-validation.md#hv-016--bank-sd-transactions) and
 [HV-021](hardware-validation.md#hv-021--usb-console-and-daisy-rtt),
 [HV-034](hardware-validation.md#hv-034--frontend-note-browser-and-load-recovery) and
@@ -465,21 +465,6 @@ Evidence identity: normal BIN SHA-256
 libDaisy `9498417add4a4c76bc10737d5e9f43750a4da639`. Concurrent changes and diagnostic
 configurations require fresh maps. No new hardware timing, allocator-exhaustion
 or audio-continuity result is claimed by this review.
-
-4. **DP-004 — Medium opportunity: separate cold note identity state from DTCM.**
-   Owner: [`LiveNoteQueue`](../firmware/daisy/src/audio/live_note_queue.hpp) and
-   [audio-engine placement](../firmware/daisy/src/audio/audio_engine.cpp).
-   `s_live_notes` occupies 51,848 DTCM bytes. Its 32 × 128 key records contain
-   `pressed`, `released` and `overflow`; the first two fields are foreground-only
-   and account for **32 KiB**. The callback consumes overflow watermarks and
-   queued events. Split these ownership/lifetime groups before moving the cold
-   serial ledger to measured CPU-accessible storage. Correct the stale comment
-   saying the callback writes overflow: `Release` publishes it from foreground.
-   Preserve all sources/notes, serial-wrap refusal, exact release identity,
-   acquire/release publication and Mono fallback. Regress full queues and
-   delayed releases, verify startup initialization, then compare DWT and maps.
-   Reclaimed DTCM is a placement option, not a demonstrated speedup or permission
-   to consume stack space. Principles 5, 6 and 10; hardware acceptance: HV-019.
 
 5. **DP-005 — Medium opportunity: narrow Pattern commits and bound burst cost.**
    Owner: callback commands and

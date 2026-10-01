@@ -7,11 +7,12 @@ namespace {
 class LiveNotes : public ::testing::Test {
    protected:
     LiveNoteRuntime notes;
+    LiveNoteProducerState producer;
     VoiceManager voices;
     SequencerVoiceMap map;
     int16_t pcm[256]{};
     void SetUp() override {
-        notes.Init();
+        notes.Init(producer);
         voices.Init(48000);
         Prepare(1);
     }
@@ -382,7 +383,7 @@ TEST_F(LiveNotes, NullMapRefreshAndRuntimeResetInvalidateCachedMonoPolicy) {
     notes.Drain(&map, voices, nullptr, nullptr, false);
     EXPECT_EQ(Held(0), 0u);
 
-    notes.Init();
+    notes.Init(producer);
     voices.Init(48000);
     notes.Press(0, 70, 90, 1);
     notes.Press(0, 72, 100, 1);

@@ -13,6 +13,11 @@ versioning and release process.
 
 ### Fixed
 
+- DP-004: the live-note queue borrows an explicitly initialized, foreground-owned
+  32 KiB serial ledger in CPU D2. Callback events, held-key state and atomic
+  release watermarks remain in DTCM. Full-source, serial-wrap and release/Mono
+  regressions preserve note identity while recovering static DTCM capacity.
+
 - DP-008: profiling reports now consume immutable numbered windows while IRQs
   keep recording, preserving peaks and coherent 64-bit totals during printing.
   Optional ITM output makes one bounded attempt and counts drops. Regression

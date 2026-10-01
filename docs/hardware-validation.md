@@ -2022,6 +2022,36 @@ contrast, touch feel or rendering/audio behavior under load.
 
 ## HV-019 — Note-group allocation policy
 
+**DP-004 note-ledger placement follow-up (2026-10-01, open):** foreground
+press/release serials now live in explicitly initialized CPU D2 storage;
+callback events, held notes and overflow watermarks remain in DTCM. Host tests
+exercise all 32 sources × 128 notes, dirty startup storage, serial-wrap refusal,
+full-queue releases, independent ledgers and the existing Mono fallback cases.
+
+Normal/profile builds and all Daisy tests pass. The normal link reduces DTCM
+from 65,152 to 32,392 bytes (32,760 recovered including pointer/alignment cost);
+CPU D2 increases to 239,424 bytes. The 64 KiB reserved stack is unchanged.
+The same 90-second combined-load screen as DP-008 passes after a fresh boot:
+`logs/stereo-0-ladder-20261001-153059.{json,log}`, profile BIN SHA-256
+`d3857f06b14aea2eb56b691d6e909b5415ac4c370d1e91bf39f47f36a79d9b1d`.
+There are 19 observed inner windows / 95,000 calls, no gaps or >=80% calls,
+zero sampled underruns/drops; the outer mean is 293,030 and maximum 369,517
+cycles (76.9827%). Stack free minimum remains 58,960 bytes. An earlier setup
+attempt stopped on one console-dropped byte; preserve its failed `152851`
+capture and `logs/dp004-setup-failed.log`. It is not a passing workload result.
+See the [placement comparison](callback-performance-log.md#2026-10-01--foreground-note-ledger-placement-dp-004);
+no speedup or full phase acceptance is claimed.
+
+- [ ] On paired images, exercise physical USB/DIN/UI note sources concurrently,
+  repeated pitches, queue saturation and delayed releases through Instrument
+  changes, recording and resets. Require exact release identity, no stuck or
+  cross-released notes and unchanged Mono fallback.
+- [ ] Repeat the accepted callback workload with matched profiler settings and
+  record DWT/map/stack evidence, then complete independent output, listening,
+  mixed-channel and one-hour gates. Recovered DTCM does not authorize reducing
+  the stack reserve or claim a callback speedup.
+
+
 **DP-008 coherent-profiler follow-up (2026-10-01, open):** the foreground
 consumes numbered immutable banks; a callback finishing during printing belongs
 to the next report. Host boundary/64-bit/DWT-wrap and disabled/full/ready trace

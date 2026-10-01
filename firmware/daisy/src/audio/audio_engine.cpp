@@ -338,6 +338,7 @@ static FIL s_cvcal_file;
 
 // Explicit initialization before audio starts; CPU-only, no DMA access.
 static LiveNoteRuntime s_live_notes WAVEX_DTCM_DATA;
+static LiveNoteProducerState s_live_note_producer WAVEX_BACKGROUND_DATA;
 // Foreground-owned received MIDI events; UI Track notes are excluded.
 static uint32_t s_midi_notes = 0, s_midi_ccs = 0, s_midi_clocks = 0;
 // CPU-only SRAM state; preserve the linker-enforced DTCM stack reserve.
@@ -2111,7 +2112,7 @@ void Init(DaisySeed& hw, float sample_rate, bool sdram_available) {
     s_cv_test_pending = CvTestParams{};
     s_cv_test_active = s_cv_test_pending;
     s_cv_test_mailbox.Init(s_cv_test_pending);
-    s_live_notes.Init();
+    s_live_notes.Init(s_live_note_producer);
     s_voice_stop_fence.Init();
     s_seq_command_queue.Init();
     s_seq_page_pending_storage.Reconstruct();

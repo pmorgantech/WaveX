@@ -653,6 +653,12 @@ report heap-break high-water/failures and a reserved-stack watermark from entry
 to `main`. These are workload measurements, not proof against all stack overflow
 or allocator fragmentation; physical acceptance stays in HV-016n/HV-021e/HV-042.
 
+Live note identities have separate storage by owner: the 32 × 128 foreground
+press/release serial ledger lives in CPU D2; queued events, callback held-note
+state and acquire/release overflow watermarks remain in DTCM. `Init` explicitly
+clears both domains before audio starts. This recovers static DTCM without
+reducing source/note coverage or the separate 64 KiB stack reservation.
+
 ### ESP32-P4
 
 | Region | Size | Use |

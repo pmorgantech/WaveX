@@ -8929,3 +8929,43 @@ final `logs/dp008-final-profile.bin` SHA-256
 `3cfa3800f85e17b82e27f50d3758c157fb5dc9522ddd30c4a3c1ad5218d946cf`.
 Base commit `3608587d` plus DP-008. An immediate post-flash harness start preceded
 USB enumeration and was retried after readiness; the measured run above passed.
+
+
+## 2026-10-01 — Foreground note-ledger placement (DP-004)
+
+Separate foreground press/release serials from the callback's event queue and
+atomic overflow watermarks. The 32 × 128 × 8-byte ledger moves to CPU D2 and is
+explicitly initialized before audio. No DMA storage or callback allocation is
+introduced. All source/note, dirty-startup, serial-wrap, overflow and existing
+Mono regressions pass, as do all Daisy tests and normal/profile builds.
+
+Normal map: static DTCM falls from 65,152 to **32,392 bytes**, recovering
+**32,760 bytes** after pointer/alignment cost. `s_live_notes` is 19,088 bytes at
+`0x20000030`; the 32,768-byte producer ledger is at `0x300175a0` in CPU D2.
+CPU D2 is 239,424 bytes; AXI is 485,576; D2 DMA is 22,268 and ITCM is 64,584.
+The 64 KiB stack reservation is unchanged. Profile AXI is 487,912 and ITCM
+65,008. Board `MEMSTATS` has 36,376 heap capacity, used/peak/failures 0 and
+58,960 stack free minimum of 65,536 bytes.
+
+Same requested 90-second eight-Mono combined workload and coherent-profiler
+settings as the preceding DP-008 final screen. DP-008's outer mean/maximum were
+292,564 / 360,382 cycles; DP-004 gives **293,030 / 369,517** (76.9827% peak).
+Mean is about 0.16% higher in this short comparison; different report/workload
+boundaries and placement prevent attribution to the ledger alone. No speedup
+is claimed. The measured benefit is static DTCM capacity, with no observed
+underrun or loss of release behavior in the selected workload.
+
+The passing run contains 19 observed inner windows / 95,000 callbacks, 466 >=70%
+and zero >=80%, >=90% or >100%; outer calls 95,043. Both window sequences have
+zero gaps. Workload checks pass, including live bursts, Mono fallback, SD,
+recording, arp and one Pattern cycle; no sampled underruns or console drops.
+The failed first attempt stopped during setup at a console drop count of one,
+before the timed screen. A fresh flash and retry passed; this is not proof
+against every console/physical-MIDI loss. Independent output/listening,
+all-source physical pressure, longer mixed-channel and one-hour gates stay open.
+
+Evidence: `logs/stereo-0-ladder-20261001-153059.{json,log}` and
+`logs/dp004-screen.log`; rejected setup `...-152851.{json,log}` and
+`logs/dp004-setup-failed.log`. Base `2c8d8d6b` plus DP-004;
+`logs/dp004-profile.bin` SHA-256
+`d3857f06b14aea2eb56b691d6e909b5415ac4c370d1e91bf39f47f36a79d9b1d`.
