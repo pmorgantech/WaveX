@@ -14,26 +14,58 @@ namespace WaveX::AudioEngine {
 // Position/peak state persists across Pump calls; no callback work or allocation.
 class ResidentSampleRender {
    public:
+    struct Plan {
+        Protocol::SampleMetadata source;
+        uint32_t frames = 0, bytes = 0, workspace_bytes = 0;
+        uint8_t op = 0;
+    };
+    static bool ResolvePlan(uint8_t op, Protocol::SampleMetadata metadata, Plan& out) {
+        using namespace Protocol;
+        if (metadata.bits_per_sample != 16 || (metadata.channels != 1 && metadata.channels != 2) ||
+            !metadata.total_frames || !metadata.sample_rate || !IsSampleProcessRender(op) ||
+            (op == SAMPLE_PROCESS_FADES && metadata.loop_crossfade_ms))
+            return false;
+        metadata.Resolve();
+        const uint32_t frames =
+            IsSampleProcessCapture(op)
+                ? SampleCapture::OutputFrames(metadata.total_frames, metadata.sample_rate, op)
+                : (op == SAMPLE_PROCESS_TRIM ? metadata.end_frame - metadata.start_frame
+                                             : metadata.total_frames);
+        const uint64_t bytes = uint64_t(frames) * metadata.channels * sizeof(int16_t);
+        if (!frames || bytes > UINT32_MAX)
+            return false;
+        out = {metadata,
+               frames,
+               static_cast<uint32_t>(bytes),
+               IsSampleProcessCapture(op) ? SampleCapture::kWorkspaceBytes : 0,
+               op};
+        return true;
+    }
     bool Begin(uint8_t op,
                const int16_t* source,
                int16_t* output,
                const Protocol::SampleMetadata& metadata,
                float* workspace = nullptr) {
+        Plan plan;
+        return ResolvePlan(op, metadata, plan) && Begin(plan, source, output, workspace);
+    }
+    bool Begin(const Plan& plan,
+               const int16_t* source,
+               int16_t* output,
+               float* workspace = nullptr) {
         using namespace Protocol;
-        if (!source || !output || source == output || metadata.bits_per_sample != 16 ||
-            (metadata.channels != 1 && metadata.channels != 2) || !metadata.total_frames ||
-            !metadata.sample_rate || !IsSampleProcessRender(op) ||
-            (op == SAMPLE_PROCESS_FADES && metadata.loop_crossfade_ms))
+        if (!source || !output || source == output || !plan.frames)
             return false;
+        const auto op = plan.op;
+        const auto& metadata = plan.source;
         op_ = op;
         if (IsSampleProcessCapture(op))
             return capture_.Begin(source, output, metadata, workspace, op);
         source_ = source;
         output_ = output;
         meta_ = metadata;
-        meta_.Resolve();
         offset_ = op == SAMPLE_PROCESS_TRIM ? meta_.start_frame : 0;
-        frames_ = op == SAMPLE_PROCESS_TRIM ? meta_.end_frame - offset_ : meta_.total_frames;
+        frames_ = plan.frames;
         if (!frames_)
             return false;
         position_ = 0;

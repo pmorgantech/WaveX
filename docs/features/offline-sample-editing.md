@@ -568,3 +568,14 @@ immutable PCM and failures preserve the playable result and Undo. The separate
 4 MiB Instrument dependency admission remains deliberate and unchanged; this
 does not make large edited samples recallable through Instrument/Project loading.
 Physical acceptance remains HV-025, HV-030 and HV-043f.
+
+### Resident render plan (FA-006)
+
+After resolving this Zone's region/loop overrides, one foreground output plan
+owns the source metadata, output frames, channel-derived byte count and capture
+workspace requirement. Both allocation and rendering consume it. Trim reserves
+only the selected region's PCM, so it can succeed without room for a second full
+source. Its markers rebase to zero; shared source PCM/metadata remain immutable.
+Candidate allocation failure, cancellation and stale publication retain the
+current sound and previous Undo and release candidate storage/leases. Hardware
+RAM-pressure and audible Undo acceptance remain HV-043f.

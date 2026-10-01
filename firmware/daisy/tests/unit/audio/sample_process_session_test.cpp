@@ -110,6 +110,65 @@ TEST_F(SampleProcessSessionTest, PublishesCompletePrivateBufferAndUndoPreservesS
     EXPECT_EQ(session.Status().undo, 0);
     EXPECT_TRUE(pool.Find(result)->retired);  // remains allocated until engine stop fence
 }
+TEST_F(SampleProcessSessionTest, TrimFitsWithoutRoomForASecondFullSource) {
+    binding.zone.start_frame = 128;
+    binding.zone.end_frame = 256;
+    binding.zone.loop_start = 160;
+    binding.zone.loop_end = 220;
+    binding.zone.loop_mode = ZONE_LOOP_FORWARD;
+    wxsamp_stats_t stats{};
+    memory.stats(&stats);
+    wxsamp_t blocker{};
+    ASSERT_TRUE(memory.alloc(stats.large_free_bytes, &blocker));
+    memory.stats(&stats);
+    ASSERT_EQ(stats.large_free_bytes, 0u);  // 4096-byte copy cannot fit, 512-byte Trim can
+    Request(SAMPLE_PROCESS_TRIM);
+    Finish();
+    ASSERT_EQ(session.Status().error, SAMPLE_PROCESS_OK);
+    const auto result = binding.zone.sample_id;
+    ASSERT_NE(result, original);
+    const auto& meta = pool.Find(result)->payload.meta;
+    EXPECT_EQ(meta.total_frames, 128u);
+    EXPECT_EQ(meta.start_frame, 0u);
+    EXPECT_EQ(meta.end_frame, 128u);
+    EXPECT_EQ(meta.loop_start, 32u);
+    EXPECT_EQ(meta.loop_end, 92u);
+    EXPECT_TRUE(meta.loop_enabled);
+    EXPECT_EQ(pool.Find(result)->payload.handle.len, 512u);
+    EXPECT_EQ(std::memcmp(Pcm(result), source + 256, 512), 0);
+    EXPECT_EQ(pool.Find(original)->payload.meta.total_frames, 1024u);
+    EXPECT_EQ(pool.Find(original)->used_by, 2);
+    EXPECT_EQ(session.Status().undo, 1);
+    Request(SAMPLE_PROCESS_UNDO);
+    EXPECT_EQ(binding.zone.sample_id, original);
+    EXPECT_EQ(binding.zone.start_frame, 128u);
+    EXPECT_EQ(binding.zone.end_frame, 256u);
+    memory.release(&blocker);
+    EXPECT_EQ(blocker.len, 0u);
+}
+TEST_F(SampleProcessSessionTest, AllocationFailurePreservesCurrentSoundUndoAndLeases) {
+    Request(SAMPLE_PROCESS_REVERSE);
+    Finish();
+    const auto result = binding.zone.sample_id;
+    wxsamp_stats_t before{}, after{};
+    memory.stats(&before);
+    wxsamp_t blocker{};
+    ASSERT_TRUE(memory.alloc(before.large_free_bytes, &blocker));
+    memory.stats(&before);
+    Request(SAMPLE_PROCESS_NORMALIZE);
+    EXPECT_FALSE(session.Busy());
+    EXPECT_EQ(session.Status().error, SAMPLE_PROCESS_NO_MEMORY);
+    EXPECT_EQ(binding.zone.sample_id, result);
+    EXPECT_EQ(session.Status().undo, 1);
+    memory.stats(&after);
+    EXPECT_EQ(after.objects_alive, before.objects_alive);
+    EXPECT_EQ(after.in_use_bytes, before.in_use_bytes);
+    EXPECT_EQ(pool.Find(original)->leases, 1);
+    Request(SAMPLE_PROCESS_UNDO);
+    EXPECT_EQ(binding.zone.sample_id, original);
+    memory.release(&blocker);
+    EXPECT_EQ(blocker.len, 0u);
+}
 TEST_F(SampleProcessSessionTest, CancelAndStaleCompletionPreservePreviousUndo) {
     Request(SAMPLE_PROCESS_REVERSE);
     Finish();

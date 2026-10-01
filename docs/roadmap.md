@@ -310,7 +310,7 @@ change. Preserve the distinction between host coverage and hardware evidence
 
 ### Firmware architecture audit handoff — 2026-10-01
 
-**Status: FA-006–FA-007 open.** Static review of `cea63ed2`, using the Daisy,
+**Status: FA-007 open.** Static review of `cea63ed2`, using the Daisy,
 ESP32-P4 and LVGL skills, identified the following fixes. This handoff records
 remaining work; no fixes, new test runs or hardware acceptance are claimed.
 Apply [project principles](project-principles.md) and Ousterhout's information
@@ -326,18 +326,6 @@ identity/lifetime, invariants and source of truth described below. Extend the
 linked hardware procedures in the implementation change; keep unrun checks open.
 UART remains the transport of record. The Phase 2 capacity/SD/recovery gates,
 measured callback findings and existing continuation exceptions remain unchanged.
-
-6. **FA-006 — Medium: allocate Trim from one resolved output plan.**
-   Owner: Daisy resident processing (Phase 4), especially `SampleProcessSession`
-   and [`ResidentSampleRender`](../firmware/daisy/src/audio/resident_sample_render.hpp).
-   Resolve effective Zone region overrides once into a plan owning output
-   frames, channel/byte count and workspace requirements. Allocation and rendering
-   consume that same plan. Regress free space sufficient for the trimmed result
-   but insufficient for a second full source; verify PCM, frame count, rebased
-   markers, shared-source preservation and Undo. Cancellation, stale binding and
-   genuine allocation failure must retain the current sound/prior Undo and
-   release candidate resources. Hardware acceptance: HV-043f. Principles 3, 14
-   and 15.
 
 7. **FA-007 — Medium: bound unacknowledged Sample Process mutations.**
    Owner: ESP32 resident-process operation model (Phase 4), especially

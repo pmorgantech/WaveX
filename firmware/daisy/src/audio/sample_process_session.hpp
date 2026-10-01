@@ -115,15 +115,10 @@ class SampleProcessSession {
             meta.loop_end = before.zone.loop_end;
         if (before.zone.loop_mode != ZONE_LOOP_INHERIT)
             meta.loop_enabled = before.zone.loop_mode == ZONE_LOOP_FORWARD;
-        meta.Resolve();
         SamplePool::Record* candidate = nullptr;
         void* destination = nullptr;
-        const uint32_t frames =
-            IsSampleProcessCapture(r.op)
-                ? SampleCapture::OutputFrames(meta.total_frames, meta.sample_rate, r.op)
-                : meta.total_frames;
-        const uint64_t bytes = uint64_t(frames) * meta.channels * 2;
-        if (!frames || bytes > UINT32_MAX) {
+        ResidentSampleRender::Plan plan;
+        if (!ResidentSampleRender::ResolvePlan(r.op, meta, plan)) {
             Complete(r, SAMPLE_PROCESS_INVALID);
             Refresh();
             return;
@@ -135,11 +130,10 @@ class SampleProcessSession {
             return;
         }
         candidate_ = candidate->sample_id;
-        if (!memory_->alloc(static_cast<uint32_t>(bytes), &candidate->payload.handle) ||
+        if (!memory_->alloc(plan.bytes, &candidate->payload.handle) ||
             !memory_->ptr(candidate->payload.handle, &destination) ||
-            (IsSampleProcessCapture(r.op) &&
-             (!memory_->alloc(SampleCapture::kWorkspaceBytes, &workspace_) ||
-              !memory_->ptr(workspace_, &scratch)))) {
+            (plan.workspace_bytes && (!memory_->alloc(plan.workspace_bytes, &workspace_) ||
+                                      !memory_->ptr(workspace_, &scratch)))) {
             CancelCandidate();
             Complete(r, SAMPLE_PROCESS_NO_MEMORY);
             Refresh();
@@ -147,10 +141,9 @@ class SampleProcessSession {
         }
         pool_->Acquire(r.sample_id);
         source_lease_ = r.sample_id;
-        if (!render_.Begin(r.op,
+        if (!render_.Begin(plan,
                            static_cast<const int16_t*>(raw),
                            static_cast<int16_t*>(destination),
-                           meta,
                            static_cast<float*>(scratch))) {
             CancelCandidate();
             ReleaseSource();

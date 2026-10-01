@@ -4898,6 +4898,15 @@ deferred. Preserve the 85.3713%/86.5040% capacity findings and Phase 2 gate.
 
 ## HV-043 — EII offline preparation and tagging
 
+**FA-006 / HV-043f Trim admission (open):** On identified paired images, share a
+resident source across two Zones, set a short Zone region/loop override and fill
+RAM so the trimmed result fits but a second full source cannot. Trim must publish
+correct PCM/frame count and rebased markers; the other Zone remains unchanged
+and Undo restores the original region. Repeat cancellation, changed binding and
+true allocation refusal with a prior Undo. Pass requires retained current sound,
+prior Undo and no candidate/lease leaks; host allocation tests are partial.
+
+
 **FA-005 / HV-043f long standalone save (open):** On identified images, process
 resident mono/stereo samples beyond 5,760,000 frames, save, reboot and cold-load
 the standalone WAV/sidecar. Verify native rate, exact frame/channel dimensions,

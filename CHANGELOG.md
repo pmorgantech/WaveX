@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Fixed
 
+- FA-006: resident processing allocates and renders from one resolved output
+  plan. Trim reserves only the effective Zone region and preserves shared sources,
+  rebased markers, Undo and failure/cancellation cleanup.
+
 - FA-005: generic resident PCM saves validate overflow-safe WAV geometry without
   the recording-duration cap. Native-rate long mono/stereo saves retain metadata;
   recording and Instrument dependency admission keep their existing limits.
