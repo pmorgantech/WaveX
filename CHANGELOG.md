@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Fixed
 
+- FA-005: generic resident PCM saves validate overflow-safe WAV geometry without
+  the recording-duration cap. Native-rate long mono/stereo saves retain metadata;
+  recording and Instrument dependency admission keep their existing limits.
+
 - FA-004: Sample Manager and Browser share assignment readiness, naming and
   binding-specific replacement consent. Unknown targets cannot authorize writes;
   target changes during confirmation or loading require fresh consent.

@@ -87,4 +87,63 @@ TEST_F(RecordingSaveTest, WriteFailureLeavesTakeAndNoPublishedFile) {
     Finish();
     EXPECT_EQ(job.Error(), REC_OK);
 }
+TEST_F(RecordingSaveTest, StandalonePcmBeyondCaptureLimitColdReloadsNativeGeometryAndEdits) {
+    constexpr uint32_t frames = 5760001;
+    for (uint8_t channels: {1, 2}) {
+        SCOPED_TRACE(channels);
+        std::vector<int16_t> audio(size_t(frames) * channels);
+        for (size_t i = 0; i < audio.size(); ++i)
+            audio[i] = static_cast<int16_t>(static_cast<int>(i % 30000) - 15000);
+        SampleMetadata metadata;
+        metadata.sample_rate = channels == 1 ? 27700 : 44100;
+        metadata.total_frames = frames;
+        metadata.channels = channels;
+        metadata.bits_per_sample = 16;
+        metadata.start_frame = 123;
+        metadata.end_frame = frames - 99;
+        metadata.loop_start = 456;
+        metadata.loop_end = frames - 500;
+        metadata.loop_enabled = 1;
+        metadata.gain_db_x10 = -32;
+        metadata.channel_mode = channels == 1 ? SAMPLE_CH_AS_RECORDED : SAMPLE_CH_RIGHT;
+        EXPECT_FALSE(job.Begin(channels, "Capture", audio.data(), frames, channels));
+        ASSERT_TRUE(job.BeginSample(
+            channels, channels == 1 ? "Long mono" : "Long stereo", audio.data(), metadata));
+        for (unsigned i = 0; i < 10000 && job.Busy(); ++i)
+            job.Pump();
+        ASSERT_FALSE(job.Busy());
+        ASSERT_EQ(job.Error(), REC_OK);
+        const auto* wave = MockFatFS::Instance().GetFile(job.Path());
+        ASSERT_NE(wave, nullptr);
+        EXPECT_EQ(wave->size(), 44u + audio.size() * 2u);
+        EXPECT_EQ(std::memcmp(wave->data() + 44, audio.data(), audio.size() * 2), 0);
+        // A cold file probe and sidecar read own no capture/session state.
+        SampleFile::Document loaded;
+        ASSERT_TRUE(Storage::ProbeSampleFile(job.Path(), loaded));
+        auto restored = loaded.sample;
+        ASSERT_EQ(Storage::ReadSampleSidecar(job.Path(), loaded, restored),
+                  Storage::SampleSidecarResult::Loaded);
+        EXPECT_EQ(restored.total_frames, frames);
+        EXPECT_EQ(restored.sample_rate, metadata.sample_rate);
+        EXPECT_EQ(restored.channels, channels);
+        EXPECT_EQ(restored.start_frame, 123u);
+        EXPECT_EQ(restored.loop_start, 456u);
+        EXPECT_EQ(restored.loop_end, frames - 500);
+        EXPECT_EQ(restored.gain_db_x10, -32);
+        EXPECT_EQ(restored.channel_mode, metadata.channel_mode);
+    }
+}
+TEST_F(RecordingSaveTest, RejectsOverflowingWavGeometryBeforeFilesystemWork) {
+    SampleMetadata metadata;
+    metadata.sample_rate = 48000;
+    metadata.total_frames = UINT32_MAX;
+    metadata.channels = 2;
+    metadata.bits_per_sample = 16;
+    EXPECT_FALSE(job.BeginSample(1, "Overflow", pcm.data(), metadata));
+    EXPECT_FALSE(job.Busy());
+    metadata.total_frames = 100;
+    metadata.sample_rate = UINT32_MAX;
+    EXPECT_FALSE(job.BeginSample(2, "Rate overflow", pcm.data(), metadata));
+    EXPECT_FALSE(job.Busy());
+}
 }  // namespace

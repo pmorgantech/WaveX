@@ -30,6 +30,12 @@ class RecordingSave {
 
    private:
     enum class Phase { Idle, Open, Header, Data, Sidecar, Publish };
+    bool BeginPcm(uint32_t request,
+                  const char* name,
+                  const int16_t* pcm,
+                  uint32_t frames,
+                  uint8_t channels,
+                  uint32_t sample_rate);
     void Finish(uint8_t error);
     bool Write(const void* data, size_t size);
     static bool WriteSidecar(void* context, const void* data, size_t size);

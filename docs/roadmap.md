@@ -310,7 +310,7 @@ change. Preserve the distinction between host coverage and hardware evidence
 
 ### Firmware architecture audit handoff — 2026-10-01
 
-**Status: FA-005–FA-007 open.** Static review of `cea63ed2`, using the Daisy,
+**Status: FA-006–FA-007 open.** Static review of `cea63ed2`, using the Daisy,
 ESP32-P4 and LVGL skills, identified the following fixes. This handoff records
 remaining work; no fixes, new test runs or hardware acceptance are claimed.
 Apply [project principles](project-principles.md) and Ousterhout's information
@@ -326,21 +326,6 @@ identity/lifetime, invariants and source of truth described below. Extend the
 linked hardware procedures in the implementation change; keep unrun checks open.
 UART remains the transport of record. The Phase 2 capacity/SD/recovery gates,
 measured callback findings and existing continuation exceptions remain unchanged.
-
-5. **FA-005 — Medium: separate PCM persistence from recording duration admission.**
-   Owner: Daisy resident processing/storage (Phase 4), especially
-   [`RecordingSave::BeginSample`](../firmware/daisy/src/storage/recording_save.cpp)
-   and [`SampleProcessSession`](../firmware/daisy/src/audio/sample_process_session.hpp).
-   Give generic PCM writing validated geometry and overflow-safe WAV byte counts;
-   keep the capture-duration limit in recording admission. Regress standalone
-   Save and cold reload beyond 5,760,000 frames, including mono/stereo, native
-   rate, PCM and metadata preservation. Recording must retain its capture limit;
-   failed saves must preserve the playable result and Undo. Keep the deliberate
-   4 MiB Instrument recall/save admission policy; this task does not expand
-   Instrument/Project dependency limits. Hardware acceptance: [HV-043f](hardware-validation.md#hv-043--eii-offline-preparation-and-tagging),
-   [HV-025](hardware-validation.md#hv-025--standalone-sample-saves) and
-   [HV-030](hardware-validation.md#hv-030--codec-and-internal-mix-recording).
-   Principles 3, 14 and 15.
 
 6. **FA-006 — Medium: allocate Trim from one resolved output plan.**
    Owner: Daisy resident processing (Phase 4), especially `SampleProcessSession`

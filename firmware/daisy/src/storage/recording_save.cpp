@@ -17,6 +17,19 @@ RecordingSave& EditedSampleWriter() {
 }
 bool RecordingSave::Begin(
     uint32_t request, const char* name, const int16_t* pcm, uint32_t frames, uint8_t channels) {
+    if (frames > 48000u * 120u) {
+        if (!Busy())
+            error_ = REC_BAD_STATE;
+        return false;
+    }
+    return BeginPcm(request, name, pcm, frames, channels, 48000);
+}
+bool RecordingSave::BeginPcm(uint32_t request,
+                             const char* name,
+                             const int16_t* pcm,
+                             uint32_t frames,
+                             uint8_t channels,
+                             uint32_t sample_rate) {
     if (Busy())
         return false;
     error_ = REC_BAD_NAME;
@@ -32,7 +45,9 @@ bool RecordingSave::Begin(
     if (n == FILE_NAME_MAX || name[n - 1] == ' ')
         return false;
     error_ = REC_BAD_STATE;
-    if (!request || !pcm || !frames || frames > 48000u * 120u || (channels != 1 && channels != 2))
+    const uint64_t bytes = uint64_t(frames) * channels * sizeof(int16_t);
+    if (!request || !pcm || !frames || !sample_rate || (channels != 1 && channels != 2) ||
+        bytes > UINT32_MAX - 44u || uint64_t(sample_rate) * channels * 2u > UINT32_MAX)
         return false;
     const int size = std::snprintf(path_, sizeof(path_), "/wavex/recordings/%s.wav", name);
     if (size < 0 || static_cast<size_t>(size) >= sizeof(path_)) {
@@ -53,14 +68,14 @@ bool RecordingSave::Begin(
     directory_ = "/wavex/recordings";
     document_ = {};
     auto& m = document_.sample;
-    m.sample_rate = 48000;
+    m.sample_rate = sample_rate;
     m.total_frames = frames;
     m.end_frame = frames;
     m.loop_end = frames;
     m.channels = channels;
     m.bits_per_sample = 16;
     pcm_ = pcm;
-    bytes_ = frames * channels * 2u;
+    bytes_ = static_cast<uint32_t>(bytes);
     copied_ = 0;
     first_ = UINT32_MAX;
     last_ = 0;
@@ -74,14 +89,26 @@ bool RecordingSave::BeginSample(uint32_t request,
                                 const char* name,
                                 const int16_t* pcm,
                                 const SampleMetadata& metadata) {
-    if (metadata.bits_per_sample != 16 || !metadata.sample_rate)
+    const uint64_t bytes = uint64_t(metadata.total_frames) * metadata.channels * 2u;
+    SampleFile::Document geometry;
+    geometry.sample = metadata;
+    geometry.sample.Resolve();
+    geometry.data_offset = 44;
+    if (Busy())
         return false;
-    if (!Begin(request, name, pcm, metadata.total_frames, metadata.channels))
+    error_ = REC_BAD_STATE;
+    if (metadata.bits_per_sample != 16 || bytes > UINT32_MAX - 44u ||
+        uint64_t(metadata.sample_rate) * metadata.channels * 2u > UINT32_MAX)
+        return false;
+    geometry.file_bytes = static_cast<uint32_t>(bytes) + 44u;
+    if (!SampleFile::Valid(geometry))
+        return false;
+    if (!BeginPcm(
+            request, name, pcm, metadata.total_frames, metadata.channels, metadata.sample_rate))
         return false;
     preserve_metadata_ = true;
     directory_ = "/wavex/edits";
-    document_.sample = metadata;
-    document_.sample.Resolve();
+    document_.sample = geometry.sample;
     std::snprintf(path_, sizeof(path_), "%s/%s.wav", directory_, name);
     std::snprintf(sidecar_, sizeof(sidecar_), "%s.wxs", path_);
     std::snprintf(

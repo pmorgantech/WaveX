@@ -556,3 +556,15 @@ request.
 ## 6. What is explicitly out of scope for the real-time path
 
 To keep the boundary crisp, these must **never** be added to the audio callback, however tempting: FFTs of any size, file I/O, sample-format conversion of whole files, allocation, and any operation whose worst case scales with file length rather than block length. If a "live mangling" performance feature is wanted later (e.g. live granular), it gets its own bounded real-time design with preallocated buffers — it does not reuse the offline operations.
+
+### Standalone PCM save geometry (FA-005)
+
+Generic edited PCM writing validates rate, channel/frame geometry, sidecar edits
+and overflow-safe WAV data/file/byte-rate counts before filesystem work. It has
+no recording-duration limit; native-rate mono/stereo resident results above
+5,760,000 frames can be saved and cold-loaded with their metadata. Capture
+admission and the recording writer retain the 120-second limit. Save borrows
+immutable PCM and failures preserve the playable result and Undo. The separate
+4 MiB Instrument dependency admission remains deliberate and unchanged; this
+does not make large edited samples recallable through Instrument/Project loading.
+Physical acceptance remains HV-025, HV-030 and HV-043f.

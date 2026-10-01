@@ -4898,6 +4898,14 @@ deferred. Preserve the 85.3713%/86.5040% capacity findings and Phase 2 gate.
 
 ## HV-043 — EII offline preparation and tagging
 
+**FA-005 / HV-043f long standalone save (open):** On identified images, process
+resident mono/stereo samples beyond 5,760,000 frames, save, reboot and cold-load
+the standalone WAV/sidecar. Verify native rate, exact frame/channel dimensions,
+gain/trim/loop metadata and matching PCM/listening (HV-025). Interrupt/fail a
+save and verify playable result/Undo remain. Recording still refuses captures
+beyond 120 seconds (HV-030); Instrument's 4 MiB admission remains unchanged.
+
+
 **Status:** Partial, 2026-09-29. Host checks cover codec levels, normalization,
 stereo balance, persistence, cancellation and file-job failures. Selected
 console/touch-injected board workflows and DWT checks are recorded below.
