@@ -310,9 +310,11 @@ change. Preserve the distinction between host coverage and hardware evidence
 
 ### ESP32-P4 ownership and recovery acceptance — 2026-10-01
 
-Physical acceptance remains open for backend-session recovery
+Remaining backend-session recovery acceptance covers exact ID/revision/geometry
+reuse, delayed-packet injection, timeout/reconnect, short-reboot detection,
+clock rollover and recovery under sequencer/SD/UI load
 ([HV-034](hardware-validation.md#hv-034--frontend-note-browser-and-load-recovery)),
-backlight preview/blank/wake ordering
+plus backlight preview/blank/wake ordering
 ([HV-018](hardware-validation.md#hv-018--8-inch-display-bring-up)),
 touch inactivity timing ([HV-041](hardware-validation.md#hv-041--settings-ownership-and-project-restoration))
 and produced-versus-delivered encoder/pot steps under queue/render pressure

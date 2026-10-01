@@ -4505,7 +4505,21 @@ identities. SD save/reboot checks remain blocked by the unresolved write CRCs.
 
 ## HV-034 — Frontend note, browser and load recovery
 
-- [ ] **EP4-001 backend-only reboot:** record paired protocol-11 image IDs.
+- [x] **EP4-001 manual backend-only reboot:** keep ESP32 powered while resetting
+  Daisy with Sample Edit open. The frontend remains responsive, retires the old
+  waveform/selection and requires fresh selection. Exit/re-entry must not revive
+  the retired selection. Load another sample and verify its waveform, marker
+  edits and audition. Repeat during a marker drag, pending Snap and browser Load;
+  release/exit must not apply the old sample's pending edits to the new sample.
+
+**2026-10-01 manual reboot recovery — passed (user report):** the user reported
+successful HV-034 checks after the manual checklist above. Tested pair: the
+protocol-11 `c594706e` images identified by SHA-256 in the paired-deployment
+record below. Evidence is the user's bench report in this session. Recovery
+duration, boot nonces and detailed counter measurements were not supplied;
+the advanced recovery checks and other HV-034 procedures remain open.
+
+- [ ] **EP4-001 advanced recovery:** record paired protocol-11 image IDs.
   Load A and cache its waveform; leave ESP32 on with Edit open and reboot Daisy.
   Load a different B with the same Pool ID, waveform revision and geometry.
   Repeat during a marker drag, pending Snap, page exit/re-entry and browser load.
@@ -4542,7 +4556,8 @@ BIN SHA-256 identities:
 
 Evidence: `logs/ep4-flash-20261001.log`,
 `logs/ep4-flash-smoke-20261001.log` and
-`logs/ep4-postflash-{esp32,daisy}-20261001.log`. All acceptance boxes remain open.
+`logs/ep4-postflash-{esp32,daisy}-20261001.log`. Deployment alone does not close
+the recovery acceptance checks.
 
 **DP-003 UART handoff follow-up (open):** On matched identified normal/profile
 images, exercise 4 Mbaud RX bursts up to a full 4 KiB pending span during SD
