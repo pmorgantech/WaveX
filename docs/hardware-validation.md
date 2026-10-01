@@ -4526,6 +4526,24 @@ delayed chunks, page re-entry, timeout/reconnect, missing metadata and drag
 release/exit after retirement. Both normal images compile. No physical reboot,
 RNG startup timing, listening or congested recovery result is claimed here.
 
+**2026-10-01 paired deployment smoke — partial:** flashed the normal protocol-11
+images from `c594706e` persistently with `make flash-all` (ESP32 USB Serial/JTAG,
+Daisy QSPI/DFU). Both transfers succeeded and both boards answered fresh `PING`
+and `STATE` requests after boot. Daisy initialized SD and the audio callback on
+the 4 Mbaud UART link. Its sampled state reported one resident sample, zero
+underruns and zero dropped commands; UART RX advanced from 5,028 to 5,234 bytes
+over one second with zero RX overflow. Frontend state resolved Track 0 to sample
+1024 and reported zero input/reply drops. This checks deployment and basic
+communication, not the backend-only reboot procedure above, listening or soak.
+BIN SHA-256 identities:
+
+- ESP32: `cfe4c140529093eafcbc9ee0ce84191b84ac45951d2a960da9b225dc366a06f1`.
+- Daisy: `6ae9ef453636c3b82657c5e1961f65dfc9de030a5058be26054e726716b90be6`.
+
+Evidence: `logs/ep4-flash-20261001.log`,
+`logs/ep4-flash-smoke-20261001.log` and
+`logs/ep4-postflash-{esp32,daisy}-20261001.log`. All acceptance boxes remain open.
+
 **DP-003 UART handoff follow-up (open):** On matched identified normal/profile
 images, exercise 4 Mbaud RX bursts up to a full 4 KiB pending span during SD
 activity. Require unchanged frame order/resynchronization, no unexpected RX
