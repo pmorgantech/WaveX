@@ -1899,6 +1899,11 @@ console connections; paired Daisy for playback/load checks.
   other NVS records. **Pass:** Brightness visibly changes, blanking and wake
   restore the chosen level, only a saved level survives reboot, and failure
   retains the last confirmed value without losing input or calibration.
+  Interleave preview, unsaved rollback and wake while forcing a slow/failed
+  backlight write. The latest requested awake level must win; failed blank/wake
+  must retry, and touch callbacks must remain responsive. Record both image
+  identities and worst input/render delay. EP4-003 has seven host ownership/
+  failure regressions; this physical timing and BSP-failure check remains unrun.
 - [ ] **018d — Rendering under load:** Navigate and scroll during sample
   loading/playback, inspect for corruption/tearing, and record render timing,
   heap/stack headroom and audio underruns. **Pass:** No corruption, crash or

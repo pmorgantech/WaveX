@@ -254,7 +254,13 @@ Settings → Display previews brightness through `DisplayManager`. **Save
 brightness** queues one NVS commit on the application loop; leaving the page
 with an unsaved preview restores the last confirmed value. Boot reads that
 value before display initialization, defaults to 100% for absent/invalid NVS,
-and reports a save/read error on the page. The UI timer reads a synchronized
+and reports a save/read error on the page. Brightness callbacks publish one
+atomic requested awake level; they never write the BSP. After the initial
+startup write, the UI task alone services brightness, blank and wake outside
+the LVGL lock. `BacklightState` commits the policy and confirmed level only
+after a successful write, retries failure on the next service pass and never
+overwrites a newer request. The page reports a backlight error while retrying.
+The UI timer reads a synchronized
 status snapshot; it never performs flash writes or LVGL updates from the
 application loop. USB mode and pot calibration have separate device NVS keys;
 Project settings remain with Project Save/Load.

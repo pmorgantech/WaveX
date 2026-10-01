@@ -13,6 +13,11 @@ versioning and release process.
 
 ### Fixed
 
+- EP4-003: Display settings publish brightness requests; one UI service owns
+  backlight writes, blank/wake state and retries. A completed older write cannot
+  erase preview/rollback, and failed blank/wake retries on the next pass.
+  Seven host regressions cover ownership and failure; physical timing stays open.
+
 - EP4-002: screen blanking samples touch activity before its reference clock
   and rejects future activity as elapsed inactivity. Host regressions cover
   the cross-core ordering and millisecond rollover; physical wake checks stay open.

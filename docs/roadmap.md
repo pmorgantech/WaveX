@@ -310,19 +310,19 @@ change. Preserve the distinction between host coverage and hardware evidence
 
 ### ESP32-P4 ownership and recovery audit — 2026-10-01
 
-**Status: EP4-001, EP4-003 and EP4-004 open (one High, two Medium).** Review input:
+**Status: EP4-001 and EP4-004 open (one High, one Medium).** Review input:
 the supplied `esp32p4_embedded_notes.md`, checked against the current platform
 guides, CodeGraph call paths and firmware source. Coverage included UART/router
 and response ownership, USB/DIN MIDI, panel input, settings, waveform caching
 and PPA/DSI scanout. These are additional findings; retain the separate FA
 remediation tasks and their hardware gates.
 
-Prioritize EP4-001 with the existing High recovery work, then the two bounded
-input/display fixes. All fit the current Phase 2 reliability backlog; no new
+Prioritize EP4-001 with the existing High recovery work, then the bounded
+input fix. All fit the current Phase 2 reliability backlog; no new
 audio engine, SPI dependency or phase advancement is proposed. Extend the
 linked hardware procedures when implementing each fix. An isolated C++17 host
 probe in the devcontainer reproduced the EP4-001 cache alias using production
-classes. EP4-003/004 are source-traced findings;
+classes. EP4-004 is a source-traced finding;
 on-device frequency, timing and end-to-end recovery remain unmeasured.
 
 1. **EP4-001 — High: retire frontend sample state across backend sessions.**
@@ -350,22 +350,6 @@ on-device frequency, timing and end-to-end recovery remain unmeasured.
    wrong-target edit path still needs integration coverage. Extend
    [HV-034](hardware-validation.md#hv-034--frontend-note-browser-and-load-recovery)
    with Daisy-only reboot while ESP32 remains on. Principles 3, 5 and 6.
-
-3. **EP4-003 — Medium: give backlight writes one task owner.**
-   Owner: `DisplayManager` and
-   [`applyBrightness` / `DisplaySettingsPage::onExit`](../firmware/esp32/components/ui/src/ui_main_menu.cpp).
-   Touch-driven settings preview/rollback call `setBrightness()` under the
-   LVGL lock, while the UI task services blank/wake outside that lock. Both
-   paths issue BSP writes and access the plain `brightness_percent_` field;
-   the stated single-writer contract is not enforced. This is a C++ data race
-   and permits a wake to overwrite a newer preview/rollback with an old level.
-   Model requested awake brightness, blank state and confirmed hardware state
-   with one owner; callbacks should publish synchronized requests. Apply BSP
-   writes outside LVGL and preserve write-failure retry and unsaved rollback.
-   Regress controlled preview/rollback/blank/wake interleavings and failed
-   writes, then measure responsiveness during those operations. Extend
-   [HV-018c](hardware-validation.md#hv-018--8-inch-display-bring-up) and
-   HV-041c/f. Principles 2, 3 and 5.
 
 4. **EP4-004 — Medium: retain control deltas until queue admission succeeds.**
    Owner: [`UITask::run`](../firmware/esp32/main/ui_task.cpp) and

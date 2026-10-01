@@ -6,7 +6,7 @@
 #include "esp_lcd_types.h"
 #include "esp_timer.h"
 #include "lvgl.h"
-#include "ui/screen_blanker.h"
+#include "ui/backlight_state.h"
 
 #include <atomic>
 #include <cstdint>
@@ -27,9 +27,10 @@ class DisplayManager {
 
     esp_err_t panelHandle(esp_lcd_panel_handle_t* out);
 
-    /// Sets the normal (awake) backlight level. A blanked panel keeps this
-    /// value and restores it on the next user interaction.
-    esp_err_t setBrightness(uint8_t percent);
+    /// Publishes the normal (awake) level; no hardware I/O in the caller.
+    /// The service owner retries failed writes and restores this level on wake.
+    esp_err_t requestBrightness(uint8_t percent);
+    esp_err_t brightnessError() const { return brightness_error_.load(std::memory_order_acquire); }
 
     /// Safe from the LVGL input task and the UI task: records activity only.
     /// The UI task performs the I2C backlight write in serviceScreenBlanker().
@@ -38,7 +39,7 @@ class DisplayManager {
     /// UI-task service point for the five-minute blank/wake policy.
     void serviceScreenBlanker();
     // UI task only, after serviceScreenBlanker().
-    bool screenBlanked() const { return screen_blanker_.blanked(); }
+    bool screenBlanked() const { return backlight_.blanked(); }
 
    private:
     DisplayManager() = default;
@@ -53,10 +54,10 @@ class DisplayManager {
     // and a doubled tick.
     esp_lcd_panel_handle_t panel_handle_ = nullptr;
     lv_display_t* display_ = nullptr;
-    ScreenBlanker screen_blanker_;
+    BacklightState backlight_;
     std::atomic<uint32_t> activity_ms_{0};
-    uint32_t last_observed_activity_ms_ = 0;
-    uint8_t brightness_percent_ = 100;
+    std::atomic<uint8_t> requested_brightness_{100};
+    std::atomic<esp_err_t> brightness_error_{ESP_OK};
 };
 
 }  // namespace wavex_ui

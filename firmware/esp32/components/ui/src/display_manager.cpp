@@ -146,16 +146,12 @@ uint32_t DisplayManager::nowMs() {
     return static_cast<uint32_t>(esp_timer_get_time() / 1000);
 }
 
-esp_err_t DisplayManager::setBrightness(uint8_t percent) {
-    if (percent > 100) {
+esp_err_t DisplayManager::requestBrightness(uint8_t percent) {
+    if (percent == 0 || percent > 100) {
         return ESP_ERR_INVALID_ARG;
     }
-
-    const esp_err_t err = bsp_display_brightness_set(percent);
-    if (err == ESP_OK && percent > 0) {
-        brightness_percent_ = percent;
-    }
-    return err;
+    requested_brightness_.store(percent, std::memory_order_release);
+    return ESP_OK;
 }
 
 void DisplayManager::noteUserActivity() {
@@ -169,35 +165,15 @@ void DisplayManager::serviceScreenBlanker() {
     const uint32_t now_ms = nowMs();
 
     const uint32_t timeout = uint32_t{wavex_display::ReadSettings().saved_blank_minutes} * 60000u;
-    const bool policy_changed = screen_blanker_.SetTimeout(timeout, now_ms);
-    // Only the UI task writes the backlight. Touch records activity; policy
-    // changes are consumed here, outside the NVS service task.
-    if (screen_blanker_.blanked()) {
-        if (policy_changed || !timeout ||
-            (activity_ms != 0 && activity_ms != last_observed_activity_ms_)) {
-            if (esp_err_t err = setBrightness(brightness_percent_); err != ESP_OK) {
-                ESP_LOGW(TAG, "screen wake backlight restore failed (%d)", err);
-            } else {
-                last_observed_activity_ms_ = activity_ms;
-                screen_blanker_.ShouldWake(now_ms);
-            }
-        }
-        return;
-    }
-
-    // Record activity after testing the blank state. Repeated timestamps are
-    // harmless; the ScreenBlanker owns the timeout arithmetic.
-    if (activity_ms != 0 && activity_ms != last_observed_activity_ms_) {
-        screen_blanker_.RecordActivity(activity_ms);
-        last_observed_activity_ms_ = activity_ms;
-    }
-    if (screen_blanker_.ShouldBlank(now_ms)) {
-        if (esp_err_t err = bsp_display_brightness_set(0); err != ESP_OK) {
-            ESP_LOGW(TAG, "screen blank backlight disable failed (%d)", err);
-            // A failed write must not leave the policy thinking the panel is
-            // safely blanked; the next pass should retry.
-            screen_blanker_.ShouldWake(now_ms);
-        }
+    const uint8_t requested = requested_brightness_.load(std::memory_order_acquire);
+    esp_err_t error = ESP_OK;
+    backlight_.Service(now_ms, activity_ms, timeout, requested, [&](uint8_t target) {
+        error = bsp_display_brightness_set(target);
+        return error == ESP_OK;
+    });
+    const auto previous = brightness_error_.exchange(error, std::memory_order_acq_rel);
+    if (error != ESP_OK && previous != error) {
+        ESP_LOGW(TAG, "backlight write failed (%d); service will retry", error);
     }
 }
 
@@ -333,18 +309,13 @@ esp_err_t DisplayManager::initLvglDisplay() {
     // Settings > Display would open showing a number that is not the truth.
     // The BSP offers no getter, so a known write is the only way to make the
     // UI's model and the hardware agree.
-    const uint8_t saved_brightness = wavex_display::ReadSettings().saved_brightness;
-    if (esp_err_t err = setBrightness(saved_brightness); err != ESP_OK) {
-        ESP_LOGW(TAG,
-                 "Backlight set to %u%% failed (%d); brightness readout may be wrong",
-                 static_cast<unsigned>(saved_brightness),
-                 err);
-    }
-
-    screen_blanker_.Init(nowMs());
     const uint32_t activity_ms = nowMs();
+    backlight_.Init(activity_ms);
     activity_ms_.store(activity_ms, std::memory_order_release);
-    last_observed_activity_ms_ = activity_ms;
+    requestBrightness(wavex_display::ReadSettings().saved_brightness);
+    // Startup owns the initial write before UITask starts. Thereafter only
+    // that task services hardware; touch/settings callbacks publish requests.
+    serviceScreenBlanker();
     LV_LOCK();
     // Every finger counts as activity, even if an earlier contact stays held.
     for (lv_indev_t* touch = lv_indev_get_next(nullptr); touch; touch = lv_indev_get_next(touch)) {

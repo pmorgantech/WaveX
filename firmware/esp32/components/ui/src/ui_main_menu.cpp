@@ -41,7 +41,7 @@ namespace wavex_ui {
 namespace {
 
 void applyBrightness(int percent) {
-    esp_err_t err = DisplayManager::instance().setBrightness(static_cast<uint8_t>(percent));
+    esp_err_t err = DisplayManager::instance().requestBrightness(static_cast<uint8_t>(percent));
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "brightness set to %d%% failed: %d", percent, (int)err);
     }
@@ -122,7 +122,9 @@ class DisplaySettingsPage : public UISettingsPage {
     }
     void refreshStatus() {
         const auto state = wavex_display::ReadSettings();
-        const char* value = state.saving            ? "Saving..."
+        const char* value = DisplayManager::instance().brightnessError() != ESP_OK
+                                ? "Backlight error - retrying"
+                            : state.saving          ? "Saving..."
                             : state.error != ESP_OK ? "NVS error - retry"
                             : dirty(state)          ? "Unsaved changes"
                                                     : "Saved";
