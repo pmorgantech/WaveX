@@ -163,8 +163,10 @@ void DisplayManager::noteUserActivity() {
 }
 
 void DisplayManager::serviceScreenBlanker() {
-    const uint32_t now_ms = nowMs();
     const uint32_t activity_ms = activity_ms_.load(std::memory_order_acquire);
+    // Touch may publish on the other core. Sample the reference clock after
+    // its timestamp so new activity cannot look like an elapsed counter wrap.
+    const uint32_t now_ms = nowMs();
 
     const uint32_t timeout = uint32_t{wavex_display::ReadSettings().saved_blank_minutes} * 60000u;
     const bool policy_changed = screen_blanker_.SetTimeout(timeout, now_ms);

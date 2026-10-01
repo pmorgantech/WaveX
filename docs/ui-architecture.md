@@ -71,6 +71,8 @@ offline backend. Context refresh requests run only while the menu is visible.
   Display offers brightness preview and Off/1/5/10/30-minute blanking with
   explicit Save display. Leaving unsaved restores confirmed brightness; the
   saved timeout controls the backlight without stopping audio.
+  The blanking service snapshots published activity before reading its clock;
+  a newer activity timestamp cannot be mistaken for counter-wrap inactivity.
 
   MIDI offers a saved USB Device/Host choice, applied after restart. The
   page keeps its draft separate from saved/active values and polls connection

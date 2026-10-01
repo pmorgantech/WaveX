@@ -36,6 +36,30 @@ TEST(ScreenBlankerTest, TimeoutIsCorrectAcrossMillisecondCounterWrap) {
     EXPECT_TRUE(blanker.ShouldBlank(start + wavex_ui::ScreenBlanker::kTimeoutMs));
 }
 
+TEST(ScreenBlankerTest, NewActivityAfterClockSnapshotDoesNotBlank) {
+    wavex_ui::ScreenBlanker blanker;
+    blanker.Init(0);
+
+    // UI sampled its clock, then the other core published a touch timestamp.
+    blanker.RecordActivity(1001);
+    EXPECT_FALSE(blanker.ShouldBlank(1000));
+    EXPECT_FALSE(blanker.blanked());
+    EXPECT_FALSE(blanker.ShouldBlank(1001));
+    EXPECT_FALSE(blanker.ShouldBlank(1001 + wavex_ui::ScreenBlanker::kTimeoutMs - 1));
+    EXPECT_TRUE(blanker.ShouldBlank(1001 + wavex_ui::ScreenBlanker::kTimeoutMs));
+}
+
+TEST(ScreenBlankerTest, NewActivityAcrossClockWrapDoesNotBlank) {
+    wavex_ui::ScreenBlanker blanker;
+    blanker.Init(0xfffffff0u);
+    blanker.RecordActivity(0);
+
+    EXPECT_FALSE(blanker.ShouldBlank(0xffffffffu));
+    EXPECT_FALSE(blanker.ShouldBlank(0));
+    EXPECT_FALSE(blanker.ShouldBlank(wavex_ui::ScreenBlanker::kTimeoutMs - 1));
+    EXPECT_TRUE(blanker.ShouldBlank(wavex_ui::ScreenBlanker::kTimeoutMs));
+}
+
 }  // namespace
 
 TEST(ScreenBlankerTest, PolicyChangesResetCountdownAndOffNeverBlanks) {

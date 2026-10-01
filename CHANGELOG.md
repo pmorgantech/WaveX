@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Fixed
 
+- EP4-002: screen blanking samples touch activity before its reference clock
+  and rejects future activity as elapsed inactivity. Host regressions cover
+  the cross-core ordering and millisecond rollover; physical wake checks stay open.
+
 - DP-009: sample-arena extents use 16 KiB pages, reducing short-sample slack
   while preserving live addresses and foreground ownership. Bounded compact
   metadata covers worst-case fragmentation; release merges before consuming a

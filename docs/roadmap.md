@@ -310,19 +310,19 @@ change. Preserve the distinction between host coverage and hardware evidence
 
 ### ESP32-P4 ownership and recovery audit — 2026-10-01
 
-**Status: EP4-001–EP4-004 open (one High, three Medium).** Review input:
+**Status: EP4-001, EP4-003 and EP4-004 open (one High, two Medium).** Review input:
 the supplied `esp32p4_embedded_notes.md`, checked against the current platform
 guides, CodeGraph call paths and firmware source. Coverage included UART/router
 and response ownership, USB/DIN MIDI, panel input, settings, waveform caching
 and PPA/DSI scanout. These are additional findings; retain the separate FA
 remediation tasks and their hardware gates.
 
-Prioritize EP4-001 with the existing High recovery work, then the three bounded
+Prioritize EP4-001 with the existing High recovery work, then the two bounded
 input/display fixes. All fit the current Phase 2 reliability backlog; no new
 audio engine, SPI dependency or phase advancement is proposed. Extend the
-linked hardware procedures when implementing each fix. Two isolated C++17 host
-probes in the devcontainer reproduced the EP4-001 cache alias and EP4-002 timer
-failure using production classes. EP4-003/004 are source-traced findings;
+linked hardware procedures when implementing each fix. An isolated C++17 host
+probe in the devcontainer reproduced the EP4-001 cache alias using production
+classes. EP4-003/004 are source-traced findings;
 on-device frequency, timing and end-to-end recovery remain unmeasured.
 
 1. **EP4-001 — High: retire frontend sample state across backend sessions.**
@@ -350,20 +350,6 @@ on-device frequency, timing and end-to-end recovery remain unmeasured.
    wrong-target edit path still needs integration coverage. Extend
    [HV-034](hardware-validation.md#hv-034--frontend-note-browser-and-load-recovery)
    with Daisy-only reboot while ESP32 remains on. Principles 3, 5 and 6.
-
-2. **EP4-002 — Medium: sample activity before the blanker's reference clock.**
-   Owner: [`DisplayManager::serviceScreenBlanker`](../firmware/esp32/components/ui/src/display_manager.cpp)
-   and [`ScreenBlanker`](../firmware/esp32/components/ui/include/ui/screen_blanker.h).
-   The service reads `nowMs()` before loading the timestamp published by the
-   LVGL task. A touch between those reads can produce `now=1000`,
-   `activity=1001`; unsigned subtraction becomes `UINT32_MAX` and immediately
-   blanks a recently used screen. The production-class host probe reproduced
-   this result. Preserve a clock/activity ordering that cannot interpret a
-   newer activity snapshot as elapsed inactivity; retain counter-wrap handling.
-   Regress this interleaving, equal timestamps, genuine timeout, Off policy
-   and millisecond wrap. Extend [HV-041f](hardware-validation.md#hv-041--settings-ownership-and-project-restoration)
-   with repeated touch/encoder activity around service boundaries. Principles
-   2 and 6.
 
 3. **EP4-003 — Medium: give backlight writes one task owner.**
    Owner: `DisplayManager` and

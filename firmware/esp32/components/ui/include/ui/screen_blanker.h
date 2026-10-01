@@ -26,12 +26,13 @@ class ScreenBlanker {
     }
     void RecordActivity(uint32_t now_ms) { last_activity_ms_ = now_ms; }
 
-    // Returns true once when the inactivity timeout expires. Unsigned
-    // subtraction deliberately makes the ESP timer's 32-bit millisecond
-    // wrap harmless.
+    // Returns true once when the inactivity timeout expires. Our maximum
+    // timeout is 30 minutes, well below half the 32-bit clock range. Ignore
+    // an activity snapshot newer than now rather than treating it as a wrap
+    // of elapsed inactivity; ordinary counter rollover remains valid.
     bool ShouldBlank(uint32_t now_ms) {
-        if (!timeout_ms_ || blanked_ ||
-            static_cast<uint32_t>(now_ms - last_activity_ms_) < timeout_ms_)
+        const uint32_t elapsed = now_ms - last_activity_ms_;
+        if (!timeout_ms_ || blanked_ || elapsed > UINT32_MAX / 2 || elapsed < timeout_ms_)
             return false;
         blanked_ = true;
         return true;

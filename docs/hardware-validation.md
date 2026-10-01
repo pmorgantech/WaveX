@@ -5081,6 +5081,10 @@ record both image hashes. Use expendable Project copies and note device values.
   and require a fresh interval, with no reset from idle polling. Inject save
   failure and backlight wake-write failure; retain confirmed settings and retry
   wake on input. Verify migration from an older brightness-only NVS image.
+  Repeatedly touch/turn an encoder across blanking-service boundaries, including
+  a short test interval and timer rollover in an instrumented image. Recent
+  input must never blank the panel; genuine inactivity must still blank once.
+  EP4-002 ordering/rollover host regressions pass; physical acceptance is unrun.
 
 - [ ] **041g — Velocity curves:** send a measured velocity sweep through DIN,
   USB Device and USB Host with a velocity-layered Instrument. Save each curve;
