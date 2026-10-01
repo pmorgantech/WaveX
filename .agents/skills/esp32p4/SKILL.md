@@ -8,8 +8,8 @@ description: Design, implement, or review ESP32-P4 / ESP-IDF embedded C++ with S
 Use this skill for any WaveX code that runs on the ESP32-P4 frontend, especially FreeRTOS tasks, ISRs, IRAM-safe handlers, UI/peripheral DMA, SPI/display/storage paths, and cross-core communication.
 
 Before making design decisions, edits, or reviews, read the complete
-[`docs/project-principles.md`](../../docs/project-principles.md) and
-[`docs/esp32p4_coding_guide.md`](../../docs/esp32p4_coding_guide.md). The
+[`docs/project-principles.md`](../../../docs/project-principles.md) and
+[`docs/esp32p4_coding_guide.md`](../../../docs/esp32p4_coding_guide.md). The
 principles are the architectural constitution and the platform guide is the
 detailed source of truth for ESP32-P4 constraints; do not duplicate or casually
 override either one.
@@ -39,6 +39,17 @@ For every significant ESP32-P4 review:
 - Prefer ESP-IDF or existing project facilities to custom synchronization,
   transport, and DSP code, and require measurements for ISR, task, DMA, cache,
   queue-depth, memory, or display performance claims.
+- Follow the guide's §15 mapping to the Daisy notes for shared deadline,
+  block-handoff and ownership rules; load the referenced Daisy sections for
+  cross-MCU reviews. Do not transfer H750 memory addresses, CMSIS cache APIs or
+  a blanket callback policy to ordinary UI tasks.
+- Verify usable internal RAM after cache reservations, per-buffer alignment,
+  both RX/TX ownership cycles and driver-managed synchronization. Cross-core
+  publication and DMA coherency are separate obligations. Measure core affinity
+  and PSRAM contention under concurrent UI/decode/link traffic.
+- Keep LVGL objects as views, wire encoding behind the shared protocol and
+  backend memory/voice allocation out of screens. Any authorized local audio
+  callback needs bounded transitive work and copied or retained worker buffers.
 - Check roadmap phase alignment and require architecture/feature documentation
   to change with intentional design changes. Record unrelated architectural
   debt in the roadmap or backlog instead of expanding the reviewed patch.

@@ -4,6 +4,12 @@ Use this guide when designing or reviewing C++ code for Daisy Seed, STM32H750, l
 
 The primary design goals are deterministic audio execution, correct DMA/cache behavior, bounded memory use, and predictable interrupt latency.
 
+This guide incorporates the supplied `daisy_h750_embedded_notes-1.md` and the
+shared real-time lessons referenced by `esp32p4_embedded_notes.md`. Use the
+[ESP32-P4 guide](esp32p4_coding_guide.md#15-shared-real-time-lessons-and-the-frontend-boundary)
+for their frontend application. Memory layouts and accepted placement decisions
+remain in [architecture §§7–8](architecture.md#7-dma-cache-and-timing-rules-normative).
+
 ## 1. Real-time audio is the highest-priority workload
 
 Treat the libDaisy audio callback as a hard real-time interrupt handler.
@@ -40,6 +46,15 @@ The callback should primarily:
 
 Move everything else outside the callback.
 
+These restrictions apply transitively: inspect helpers, library calls,
+constructors/destructors and error paths as well as the callback body. A
+spinlock, retry-until-success loop, large clear/copy or repeated queue drain can
+miss the deadline without using a blocking API. Bound work by admitted voices,
+frames and events; bounded linear block processing is valid. Budget control
+work per block while preserving sample-offset events and release/Stop behavior.
+Define overflow/coalescing and deferred-work policies; the callback never waits
+for a producer or catches up by stalling DMA.
+
 libDaisy explicitly describes the audio callback as interrupt-context code with a deadline determined by sample rate and block size.
 
 ## 2. Understand STM32H750 memory before placing buffers
@@ -68,6 +83,12 @@ Advantages:
 Important: normal DMA1/DMA2 cannot access DTCM.
 
 Do NOT put DMA1/DMA2 buffers in DTCM.
+
+MDMA can reach TCM; that does not make TCM valid for SAI's DMA1/DMA2. Check the
+actual bus master and linked buffer address, including driver-owned buffers.
+Do not infer placement from a variable being global or from a generic Daisy
+linker example. WaveX's static DTCM limit reserves stack space; the chip's
+128 KiB DTCM is not an entirely available voice-state budget.
 
 #### DTCM objects get NO static initialization
 
@@ -133,6 +154,27 @@ If CPU and DMA both touch the same cacheable region, explicit cache coherency ma
 
 The H750 has distinct D1, D2, and D3 bus domains. DMA1/DMA2 reside in D2; MDMA, SDMMC1 and some high-bandwidth masters reside in D1; BDMA resides in D3. DMA reachability and bus placement therefore matter.
 
+Keep the active DSP working set compact and place cold state separately.
+Traverse external PCM/delay data sequentially or in bounded batches; account
+for pitch, interpolation and loop boundaries. A staging copy costs bandwidth
+and scarce internal RAM too: do not require a new per-voice PCM cache without
+before/after evidence. Retain the measured decisions in
+[callback optimization notes](callback-optimization-notes.md) and the
+[Daisy qualification backlog](roadmap.md#daisy-allocation-and-real-time-efficiency-audit--2026-10-01).
+For SD/FatFs, trace the actual DMA payload and staging buffer; a CPU-only file
+object does not automatically need DMA placement. WaveX stages SDMMC transfers
+in aligned AXI SRAM as specified in architecture §7.1.
+
+### ITCM and executable placement
+
+QSPI instruction-cache misses can add callback jitter. Inspect the linked ELF
+and map for measured hot render/filter/interpolation functions and their called
+helpers/tables before proposing ITCM or CPU D2 placement. Verify copy-before-use,
+cache/barrier initialization, early-boot callers and section capacity in normal
+and diagnostic images. An attribute alone is not proof of placement; moving the
+entire callback graph to ITCM is not a blanket requirement. Preserve the accepted
+placement and startup rules in architecture §7.1.
+
 ## 3. Cache coherency and DMA are separate from C++ synchronization
 
 Cortex-M7 has 32-byte L1 cache lines.
@@ -158,6 +200,14 @@ Then ensure ordering before starting the DMA transaction when required.
 After DMA completes and before CPU consumes DMA-written data:
 
     SCB_InvalidateDCache_by_Addr(...)
+
+Before handing a cacheable RX buffer to DMA, also ensure no dirty CPU line can
+later evict over the incoming data. For dedicated, fully overwritten RX lines,
+invalidate before starting reception and again after completion; preserve any
+required old bytes before the handoff. Do not access the buffer during DMA and
+do not clean stale CPU data over a completed RX transfer. Audit both directions
+and each independently owned ping-pong half, including padded extents; aligning
+only the start of a combined allocation is insufficient.
 
 Buffers and ranges should be aligned to complete 32-byte cache lines.
 
@@ -205,10 +255,9 @@ Prefer compile-time structure.
 
 Use:
 - `constexpr`
-- `consteval` when genuinely useful
 - templates for fixed configuration
 - `std::array`
-- `std::span`
+- pointer/count views or existing C++17-compatible view types
 - `std::optional`
 - strongly typed `enum class`
 - trivially copyable command/state structures
@@ -229,13 +278,13 @@ Templates and `constexpr` should move work to compile time without causing unrea
 
 ### Heap policy
 
-Prefer no general-purpose heap allocation after system initialization.
-
-If dynamic allocation is necessary:
-- perform it during initialization
-- allocate pools up front
-- use fixed-size arenas or object pools
-- never allocate from audio/ISR context
+Preallocate callback/ISR state and scratch before audio starts; voice stealing
+reuses an existing slot. Allocation and deallocation are forbidden throughout
+the audio/ISR call graph. Ordinary foreground sample loading, offline rendering
+and document work may allocate from their owned arenas/heap while audio runs,
+provided failure is handled and publication/retirement keeps callback-visible
+addresses alive and stable. Do not turn this into a blanket ban after
+`StartAudio`. Prefer fixed pools for bounded latency-sensitive workflows.
 
 Be suspicious of:
 - `std::vector`
@@ -281,6 +330,12 @@ A typical SPSC ring should have:
 - no allocation
 
 Use `static_assert(std::atomic<uint32_t>::is_always_lock_free)` where a lock-free implementation is required.
+
+Publish complete prepared commands/snapshots, not a shared mutable preset.
+Identify the producer and consumer before selecting SPSC; multiple producers
+need serialization outside the callback or a suitable existing bounded handoff.
+Define buffer acknowledgement/reclamation and queue-full behavior. A lock-free
+primitive with unbounded retries is not enough for a hard deadline.
 
 C++ memory ordering controls CPU-visible ordering. It does not substitute for M7 D-cache maintenance when DMA is involved.
 
@@ -340,6 +395,20 @@ instead of a generic initializer where the FFT size is known at compile time. Th
 
 Place very hot non-DMA DSP state in DTCM where measurements justify it.
 
+Expose rendering as a block or sample-offset slice with a pointer and count;
+keep per-sample loops inside the DSP module. Prepare coefficients at the
+appropriate control/slice boundary and slew audible parameter changes without
+collapsing sample-accurate modulation or events into a once-per-block update.
+Avoid per-sample virtual dispatch; select a renderer once per block/slice when
+useful. Compiler no-alias annotations require a proven non-overlap contract;
+in-place processing must remain valid where supported. Sample format is also a
+memory-bandwidth decision: preserve compact q15 paths unless measured audio
+quality and timing justify conversion.
+
+The audio engine hides sample representation, voice allocation and placement;
+output backends own codec/peripheral details. Review boundaries for decisions
+they hide, not setter count or function length alone.
+
 CMSIS-DSP explicitly recommends optimized compilation, fast memory, enabled cache, and DTCM for performance-sensitive data.
 
 ## 9. FreeRTOS, if used
@@ -382,6 +451,14 @@ Useful techniques:
 
 Do not log continuously from the audio callback to measure performance; the measurement mechanism must not become the performance problem.
 
+Average utilization does not establish headroom. Include burst admission,
+cache/SDRAM stalls and interrupt interference in worst-case measurements, and
+count late blocks/underruns without blocking DMA. Measure on the identified
+normal QSPI image and workload; SRAM debug timings are not equivalent. End-to-end
+audio latency includes codec delay and DMA buffering as well as block duration;
+measure physical round trip separately. Preserve the existing capacity thresholds
+and full-soak gate in [performance monitoring](performance_monitoring.md).
+
 ## 11. Code-review checklist
 
 Before accepting real-time Daisy code, verify:
@@ -402,3 +479,18 @@ Before accepting real-time Daisy code, verify:
 - CMSIS-DSP routines are used where appropriate.
 - Performance-sensitive changes include measurements.
 - Failure modes produce silence/drop data/recover rather than blocking the audio path.
+- Transitive helpers, bulk work and queue draining have explicit worst-case bounds.
+- Linked code/data placement, startup copies and stack/heap reserves are verified.
+- RX pre-handoff safety and post-completion invalidation cover whole owned lines.
+- Block/slice boundaries retain event timing, smoothing and stable snapshot lifetimes.
+- Average load, host tests and short screens are not presented as capacity or latency acceptance.
+
+## Related sources
+
+- [Architecture §§7–8](architecture.md#7-dma-cache-and-timing-rules-normative) and
+  [hardware validation](hardware-validation.md) own WaveX placement and bench gates.
+- [ST: DMA is not working on STM32H7 devices](https://community.st.com/stm32-mcus-60/dma-is-not-working-on-stm32h7-devices-97/index2.html)
+  covers bus reachability and cache handoffs; consult ST AN4839/AN4891 and RM0433
+  for the selected controller rather than copying another STM32's memory map.
+- [Bencina: Real-time audio programming 101](https://www.rossbencina.com/code/real-time-audio-programming-101-time-waits-for-nothing)
+  motivates deadline discipline. Host paging/OS details are not H750 mechanisms.

@@ -9,9 +9,9 @@ Use this skill for any code under `firmware/esp32/components/ui/` — pages,
 navigation, styling, custom widgets, or anything that calls into LVGL 9.5.
 
 Before making design decisions, edits, or reviews, read the complete
-[`docs/ui-architecture.md`](../../docs/ui-architecture.md) (how the UI code is
+[`docs/ui-architecture.md`](../../../docs/ui-architecture.md) (how the UI code is
 structured, page lifecycle, threading) and
-[`docs/ui-design-constraints.md`](../../docs/ui-design-constraints.md) (the
+[`docs/ui-design-constraints.md`](../../../docs/ui-design-constraints.md) (the
 hardware/rendering budget and palette every design must fit). Also load the
 [`esp32p4`](../esp32p4/SKILL.md) skill for anything touching FreeRTOS
 tasks, DMA, or cache — the display pipeline lives on top of all of it. These
@@ -68,7 +68,7 @@ all have empty/no-op defaults, so a page opts in to exactly what it uses.
   `activePageHasShiftedKeys()` before treating Shift as meaningful). Shift
   itself is intercepted globally by `InputDispatcher`, never per-page.
 - Two distinct grouping shapes exist — pick per
-  [`ui-architecture.md`](../../docs/ui-architecture.md)
+  [`ui-architecture.md`](../../../docs/ui-architecture.md)
   under "Navigation structure":
   - `UITabHostPage` hosts independent existing `UIPage`s unchanged (Sample,
     Settings) — lazy entry, exits a hidden tab so it holds no LVGL objects.
@@ -154,7 +154,7 @@ justified, and keep its buffers pre-allocated and fixed-size.
 
 Apply this while designing and implementing every new or changed page, before
 it becomes a later optimization task. See
-[UI latency measurements](../../docs/ui-latency-notes.md) for the measured
+[UI latency measurements](../../../docs/ui-latency-notes.md) for the measured
 Sequencer, Play, Instrument and Diagnostics examples and profiling commands.
 
 - **Define the visual update model first.** Identify backend-owned values,
@@ -201,7 +201,7 @@ when attributing interaction delay rather than blaming the transport.
 ## Measuring instead of guessing
 
 Never claim a WaveX UI change is faster or "smoother" without a number — see
-[`docs/performance_monitoring.md`](../../docs/performance_monitoring.md) Part
+[`docs/performance_monitoring.md`](../../../docs/performance_monitoring.md) Part
 2 in full before touching rendering-sensitive code. In brief:
 
 - Enable `CONFIG_LV_USE_SYSMON` + `CONFIG_LV_USE_PERF_MONITOR` +
@@ -242,8 +242,9 @@ blocks the render loop for more than one frame.
 For every significant LVGL/UI review:
 
 - Apply the decision filter in `docs/project-principles.md`; cite the
-  relevant principle number(s) on constitutional findings (esp. Principle 3
-  hardware independence, 5 explicit ownership, 6 immutable snapshots across
+  relevant principle number(s) on constitutional findings (esp. Principles 3
+  separation of responsibilities, 4 hardware independence, 5 explicit ownership,
+  6 immutable snapshots across
   task boundaries, 14 favor simplicity).
 - Trace every path that touches an LVGL call: is it inside `onEnter`/`onExit`,
   under an explicit `LV_LOCK()`/`LV_UNLOCK()` pair, or reached from a
@@ -256,6 +257,14 @@ For every significant LVGL/UI review:
   the standard-widget alternative it replaces, not just aesthetic preference.
 - Check the bounded-repainting workflow above for new pages and repeated
   refresh paths, not only when the user reports lag.
+- Apply the [ESP32-P4 guide §15](../../../docs/esp32p4_coding_guide.md#15-shared-real-time-lessons-and-the-frontend-boundary)
+  for the embedded notes' frontend boundary: widgets view confirmed model state;
+  screens do not own backend memory/voice slots or wire encoding. Follow copied
+  or retained snapshot lifetimes through asynchronous completion and page exit.
+- For display changes, trace CPU/PPA/DPI buffer ownership and existing driver
+  cache maintenance before adding synchronization. Budget concurrent PSRAM
+  decode/copy traffic and measure draw, flush/rotation and retirement separately;
+  fewer dirty pixels do not eliminate scanout traffic or prove panel latency.
 - Check that a performance claim (faster page, PPA on/off, shadow/blur added)
   cites log-mode sysmon numbers with render/flush split, not the on-screen
   overlay or an impression.

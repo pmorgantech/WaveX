@@ -8,8 +8,8 @@ description: Design, implement, or review Daisy Seed / STM32H750 real-time audio
 Use this skill for any WaveX code that runs on the Daisy Seed / STM32H750 backend, especially audio callbacks, SAI/DMA, SD/sample streaming, DSP, ISR communication, and performance-sensitive control code.
 
 Before making design decisions, edits, or reviews, read the complete
-[`docs/project-principles.md`](../../docs/project-principles.md) and
-[`docs/daisy_rt_audio_coding_guide.md`](../../docs/daisy_rt_audio_coding_guide.md).
+[`docs/project-principles.md`](../../../docs/project-principles.md) and
+[`docs/daisy_rt_audio_coding_guide.md`](../../../docs/daisy_rt_audio_coding_guide.md).
 The principles are the architectural constitution and the platform guide is
 the detailed source of truth for Daisy constraints; do not duplicate or
 casually override either one.
@@ -38,6 +38,14 @@ For every significant Daisy review:
 - Check libDaisy, DaisySP, and CMSIS-DSP coverage before accepting custom DSP,
   and require DWT evidence for callback, control-tick, memory-placement, or
   kernel performance claims.
+- Apply the supplied embedded notes as incorporated in the guide: bound the
+  transitive callback graph and queue/bulk work; verify actual linked placement,
+  startup copies, stack reserve, RX pre-handoff safety and both DMA directions.
+  Keep sample-offset block/slice processing and audible parameter smoothing.
+- Require worst-case timing under contention, overflow/underrun counts and
+  separately measured physical latency. Average CPU load is not headroom.
+  Preserve accepted foreground allocation and measured PCM-cache/placement
+  decisions; do not impose a global post-start heap ban or mandatory PCM staging.
 - Check roadmap phase alignment and require architecture/feature documentation
   to change with intentional design changes. Record unrelated architectural
   debt in the roadmap or backlog instead of expanding the reviewed patch.

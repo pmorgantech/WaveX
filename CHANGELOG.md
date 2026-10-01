@@ -13,6 +13,13 @@ versioning and release process.
 
 ### Fixed
 
+- EP4-001: bind sample metadata, marker/seam edits and waveforms to a Daisy boot
+  nonce. Reboot or heartbeat expiry retires cached metadata, selected samples,
+  pending edits and browser load/bind intent; stale commands/chunks cannot reuse
+  a new boot's sample ID. Explicit reselection restores editing. Protocol 11
+  requires matching frontend/backend images; saved formats are unchanged.
+  Host regressions and firmware builds cover the fix; HV-034 remains open.
+
 - EP4-004: the UI owner delivers polled encoder/pot movement directly after
   older queued keys, so a full input queue cannot discard consumed deltas.
   Fractional detents survive; extreme magnitudes saturate visibly rather than
@@ -119,6 +126,13 @@ versioning and release process.
   valid playhead, sequencer and editor replies as Unknown.
 
 ### Changed
+
+- Incorporated the supplied Daisy H750 and ESP32-P4 embedded notes into the
+  platform coding guides, code-review rules and Daisy/ESP32-P4/LVGL skills.
+  Reviews explicitly trace worst-case callback work, linked placement, RX/TX
+  cache ownership, frontend/backend boundaries and shared display traffic;
+  ESP32 guidance links the applicable Daisy lessons while preserving measured
+  allocation/placement decisions and open physical acceptance gates.
 
 - Sample Edit offers an explicit Regular/Seam view selector while looping.
 

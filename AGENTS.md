@@ -141,6 +141,18 @@ correction) before adding logic on top. Do not paper over a bad shape with more 
 
 ## Review discipline
 
+- Load the applicable `daisy`, `esp32p4` and `lvgl9` skills even when entering
+  through a general code-review workflow. The two platform coding guides
+  incorporate the supplied embedded performance notes; ESP32-P4 guide §15
+  explicitly maps its shared rules to Daisy guide §§1, 4, 6, 8 and 10.
+  Cross-MCU reviews read both. Use current architecture/linker/driver contracts
+  instead of copying generic note memory maps or optimization prescriptions.
+- Treat deadline violations as correctness failures: inspect transitive callback
+  work, bounded queues and bulk operations, linked memory placement/startup,
+  both DMA ownership directions and worst-case timing under contention. Keep
+  CPU synchronization distinct from cache coherency and UI views distinct from
+  backend state. Mean utilization is not capacity evidence; physical timing and
+  soak gates remain required. Do not expand the review into an unmeasured rewrite.
 - Apply the decision filter in `docs/project-principles.md` to every significant review. Constitutional findings cite the relevant principle number(s) and a concrete bug, risk, ownership conflict, or maintenance failure in the reviewed scope.
 - Trace audio stability and determinism first, then ownership and immutable cross-domain handoffs, responsibility and hardware boundaries, library reuse and measurement evidence, roadmap phase alignment, and documentation changes.
 - Do not manufacture style findings from the principles or demand a big-bang cleanup. Principle-driven remediation stays small, phase-aligned, and independently buildable; existing debt belongs in `docs/roadmap.md` under Next steps and backlog, not an unrelated patch.

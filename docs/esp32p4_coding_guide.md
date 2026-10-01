@@ -4,6 +4,12 @@ Use this guide when designing or reviewing C++ code for ESP32-P4 and ESP-IDF.
 
 The primary goals are bounded latency, correct SMP synchronization, deliberate memory placement, safe DMA/cache interaction, and clean separation between interrupt and task-level processing.
 
+This guide incorporates the supplied `esp32p4_embedded_notes.md`, including its
+references to `daisy_h750_embedded_notes-1.md`. Read
+[§15](#15-shared-real-time-lessons-and-the-frontend-boundary) for that shared
+guidance and its scope; Cortex-M7 addresses, cache-line sizes and CMSIS cache
+operations do not apply to this RISC-V frontend.
+
 ## 1. Treat ESP32-P4 as a dual-core SMP machine
 
 ESP-IDF FreeRTOS on ESP32-P4 supports symmetric multiprocessing.
@@ -52,6 +58,12 @@ Task notifications are lighter-weight than introducing queues/semaphores merely 
 Use queues when actual messages must be copied/queued.
 
 Use fixed SPSC rings for high-frequency streams where exactly one producer and consumer exist.
+
+Core affinity is a measured scheduling choice, not isolation from PSRAM bus
+contention. Compare UI/flush/decode and link latency under concurrent load before
+pinning or moving tasks. Do not prescribe one universal core layout. Any future
+HP/LP shared-memory path needs an explicit publication/acknowledgement contract;
+LP memory and peripherals are not spare general-purpose display/audio resources.
 
 ## 3. ISR rules
 
@@ -127,6 +139,16 @@ Prefer static/fixed DMA buffers when practical.
 
 Do not put DMA buffers casually on a task stack.
 
+Budget usable internal memory from the selected cache configuration, linker map
+and capability-specific free/largest-block measurements. L2 cache consumes part
+of L2MEM; nominal SRAM size is not the allocatable heap. Keep latency-sensitive
+rings, descriptors and required ISR data internal. Full framebuffers and large
+UI assets belong in PSRAM under the current display design; a small internal
+draw/staging buffer is an experiment to measure, not an assumed speedup. Reserve
+the small scratchpad for a demonstrated hotspot with a supported placement
+contract. Do not import a generic cache size, PSRAM clock or board capacity from
+the supplied notes as WaveX configuration; see [architecture §8](architecture.md#8-memory-architecture-as-built).
+
 ## 6. DMA and cache coherency
 
 ESP32-P4 does not provide a hardware cache-coherent interconnect between CPU caches and DMA.
@@ -158,6 +180,15 @@ Do not casually use the unaligned synchronization option. Synchronizing an unali
 Prefer allocating buffers with the correct DMA/cache alignment in the first place.
 
 First consult the individual peripheral driver's contract: many ESP-IDF drivers handle portions of the DMA/cache problem internally. Do not add redundant cache operations without understanding the driver's ownership semantics.
+
+Review the complete TX and RX cycle, including preventing dirty CPU lines from
+being written over data while DMA owns the destination. Capability flags select
+memory; they do not by themselves establish coherency. Align and pad each owned
+buffer/half to the actual configured cache synchronization and peripheral
+requirements, rather than hardcoding a line size from another target. Handle
+synchronization errors before handing ownership onward. CPU cross-core
+publication still needs synchronization and lifetime protection; an
+`esp_cache_msync()` call or a generation counter alone does not provide either.
 
 ESP-IDF documents `esp_cache_msync()` specifically for CPU/DMA coherency on ESP32-P4.
 
@@ -360,3 +391,55 @@ Before accepting ESP32-P4 embedded code, verify:
 - Blocking operations do not occur in high-priority or interrupt contexts.
 - Critical sections are very short.
 - Timing/performance claims are backed by measurements.
+- Usable internal RAM and PSRAM bandwidth are budgeted under concurrent display/link load.
+- Cache ownership covers RX as well as TX, including each driver's existing guarantees.
+- Views do not own backend voice/sample state or encode transport-specific messages.
+- Any local audio callback follows §15 without imposing ISR restrictions on ordinary UI tasks.
+
+## 15. Shared real-time lessons and the frontend boundary
+
+The Daisy notes supply the deadline argument, bounded handoffs, block processing
+and ownership reasoning used here. For a review touching both MCUs, read the
+[Daisy guide §§1, 4, 6, 8 and 10](daisy_rt_audio_coding_guide.md) as well. Apply
+the following translation, rather than transplanting H750 implementation details:
+
+- **Protect the deadline transitively.** If a future P4 I2S/USB audio endpoint
+  is explicitly authorized, its callback and everything it calls must not
+  allocate/free, lock/spin, log, draw or wait on I/O. Prepare state and buffers
+  beforehand, bound work and measure maximum duration plus underruns under UI
+  load. Size the DMA ring from the driver's requirements and measured service
+  latency. This does not authorize moving the voice engine to the frontend.
+- **Publish owned blocks.** A meter/FFT worker consumes a copied block or an
+  explicitly retained ring slot. Posting a DMA pointer is unsafe if the slot
+  can be reused before consumption. Define completion, queue-full/drop policy
+  and return of ownership; use SPSC only for a single producer and consumer.
+  Keep allocation/blocking prohibitions scoped to the actual real-time island;
+  normal UI tasks may use the established LVGL lock and bounded task waits.
+- **Keep the engine behind the protocol.** The frontend owns controls and views;
+  Daisy owns rendering, sample storage and voice allocation. Send commands and
+  backend identities through existing application/transport interfaces, never
+  remote memory pointers. Widgets are a view of confirmed model state, not its
+  source of truth. Keep wire encoding in the centralized
+  [protocol contract](features/inter-mcu-protocol.md); use its defined version,
+  length and unknown-message handling and round-trip tests, not raw C++ struct
+  layouts or an independently versioned screen protocol. UART remains the live
+  transport. A backend replacement should not require screens to know its memory
+  format or hardware voice slots.
+- **Budget shared memory traffic.** Review decode, bulk copies, waveform work,
+  rotation and scanout together. Reducing dirty pixels can help, but does not
+  remove full-panel scanout bandwidth. Measure rendering, cache work, PPA/flush
+  and frame retirement separately; neither MIPI bandwidth nor CPU frequency is
+  automatically the bottleneck. Preserve the current inactive-buffer ownership
+  and driver-managed PPA/DPI synchronization in
+  [architecture §7.2](architecture.md#72-esp32-p4). A raw per-rectangle sync or
+  alternative LVGL buffer mode needs its own ownership and performance evidence.
+
+## Related sources
+
+- [ESP-IDF 5.5 memory synchronization](https://docs.espressif.com/projects/esp-idf/en/v5.5/esp32p4/api-reference/system/mm_sync.html)
+  defines cache direction, alignment and error semantics.
+- [UI design constraints](ui-design-constraints.md) and
+  [performance monitoring](performance_monitoring.md) define the display and
+  measurement contracts; [hardware validation](hardware-validation.md) owns
+  physical acceptance. DSP benchmark figures from another application are not
+  WaveX capacity evidence.
