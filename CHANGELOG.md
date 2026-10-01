@@ -41,6 +41,10 @@ versioning and release process.
 
 ### Added
 
+- Added a firmware architecture audit handoff to the roadmap with eight open
+  remediation tasks, implementation ownership, regression criteria and hardware
+  gate links. Firmware behavior and existing acceptance gates are unchanged.
+
 - Added an offline implicit nonlinear-feedback ladder variation, six host tests
   and reproducible raw/RMS-matched A/B WAV renders against the existing ladder.
   Documented the SSM2044/Chamberlin distinction and a separate resonance bass-loss

@@ -1,7 +1,7 @@
 # WaveX Implementation Roadmap
 
 **Status:** Canonical implementation order. **Current phase:** Phase 2.
-**Last updated:** 2026-09-29.
+**Last updated:** 2026-10-01.
 
 This document tracks remaining implementation, open decisions and phase gates.
 Completed work belongs in [CHANGELOG.md](../CHANGELOG.md) and git history;
@@ -23,6 +23,7 @@ of capacity remediation; the above-threshold callback findings and all release g
 - [Hardware verification](#outstanding-hardware-verification)
 - [Rules for every phase](#rules-for-every-phase)
 - [Next steps and backlog](#next-steps-and-backlog)
+- [Firmware architecture audit handoff](#firmware-architecture-audit-handoff--2026-10-01)
 - [Phase 3: analog board, deferred](#phase-3--analog-voice-board-deferred)
 
 ## Phase 1.5 — Sample editing
@@ -301,9 +302,143 @@ retrigger and combined bounds before reusing/measuring the pitch-modulation path
 
 ### Firmware audit remediation — 2026-09-06
 
-Finish reference consistency checks against live transport/parameter behavior
-across platform and feature guides. Preserve the distinction between host
-coverage and hardware evidence (principles 13 and 15).
+Carry the remaining reference consistency checks across platform and feature
+guides into FA-008 below. Preserve the distinction between host coverage and
+hardware evidence (principles 13 and 15).
+
+### Firmware architecture audit handoff — 2026-10-01
+
+**Status: all eight tasks open.** Static review of `cea63ed2`, using the Daisy,
+ESP32-P4 and LVGL skills, identified the following fixes. This handoff records
+remaining work; no fixes, new test runs or hardware acceptance are claimed.
+Apply [project principles](project-principles.md) and Ousterhout's information
+hiding/module-depth guidance: put each lifecycle or policy decision with its
+owner, and consolidate only the demonstrated duplication.
+
+FA-008 can land first to correct the references. Prioritize the High findings
+FA-001–FA-004 next; FA-003 should use the press ownership established by FA-002.
+Then address FA-005–FA-007 within the existing resident-edit scope. Keep each
+task in a separate, independently reviewable change. Firmware fixes include
+narrow regressions, feature documentation and changelog entries, and remain
+independently buildable. Before coding, state the entities,
+identity/lifetime, invariants and source of truth described below. Extend the
+linked hardware procedures in the implementation change; keep unrun checks open.
+UART remains the transport of record. The Phase 2 capacity/SD/recovery gates,
+measured callback findings and existing continuation exceptions remain unchanged.
+
+1. **FA-001 — High: separate Bank staging from sample metadata authority.**
+   Owner: Daisy Bank/Instrument loading (Phase 2.5), especially
+   [`BankSession`](../firmware/daisy/src/storage/bank_session.cpp) and
+   [`sfz_loader.cpp`](../firmware/daisy/src/audio/sfz_loader.cpp).
+   Bank recall/preload currently obtains private loading through
+   `BeginProjectLoad`, which skips saved sample sidecars. Represent transaction
+   destination independently from metadata authority: cold Bank dependencies use
+   asset sidecars; Project recall uses captured Project edits; resident live
+   metadata retains its documented authority. Regress cold recall,
+   preload-then-recall and sidecar-loaded warm recall with nondefault channel,
+   gain and loop values. Preserve Project snapshot precedence, existing live
+   edits and failed-load rollback. Hardware acceptance:
+   [HV-016](hardware-validation.md#hv-016--bank-sd-transactions) and
+   [HV-027](hardware-validation.md#hv-027--sample-playback-channel-selection).
+   Principles 2, 3, 5 and 15.
+
+2. **FA-002 — High: give admitted presses and auditions explicit lifetimes.**
+   Owner: ESP32 MIDI input and UI auditions (Phase 2.P/2.5), especially
+   [`NoteDelivery`](../firmware/esp32/main/comm/note_delivery.h), the
+   [`USB Device worker`](../firmware/esp32/main/usb_midi_task.cpp),
+   [Pad Map](../firmware/esp32/components/ui/pages/ui_pad_map_page.cpp) and
+   [Pad Sound](../firmware/esp32/components/ui/pages/ui_pad_sound_page.cpp).
+   Model source/session-owned admitted Track/channel/note counts, queued
+   releases and retirement. Pair every admitted audition with a release and
+   share Device/Host teardown tracking that balances only that source's admitted
+   counts. Preserve original wire addresses and resolve shared channel/pitch
+   collisions before claiming source-isolated teardown. Any required wire change
+   needs the centralized contract/docs and round-trip tests before consumers.
+   Regress more than 128 distinct sequential drum auditions,
+   repeated pitches, rejected presses and backpressured releases. Exercise
+   Device disconnect/suspend/reconnect with held gated/looping notes and preserve
+   Host cleanup. Hardware acceptance: [HV-034](hardware-validation.md#hv-034--frontend-note-browser-and-load-recovery)
+   and [HV-035](hardware-validation.md#hv-035--usb-midi-host-and-port-mode).
+   Principles 2, 3, 5 and 11.
+
+3. **FA-003 — High: service pending note releases independently of LVGL.**
+   Owner: ESP32 application/transport service (Phase 2.P), especially
+   [`ui_task.cpp`](../firmware/esp32/main/ui_task.cpp) and `NoteDelivery`.
+   Move the bounded retry pump from the UI loop to a promptly woken transport
+   or application service point with a measured bounded cadence, also running
+   without LCD startup. The existing one-second application loop is insufficient.
+   Preserve one synchronized
+   press owner and the note-mutex-to-link-mutex order; release the transport
+   queue mutex before invoking the pump. Regress TX-full then TX-ready while
+   UI servicing is paused, plus startup without LCD. Measure congested note-off
+   latency under display contention; successful initial sends are a separate
+   case. Hardware acceptance: [HV-014](hardware-validation.md#hv-014--midi-ports-and-clock-serialization)
+   and HV-034/HV-035. Principles 1, 2, 3 and 11.
+
+4. **FA-004 — High: centralize assignment readiness and replacement confirmation.**
+   Owner: ESP32 Sample Manager/browser binding workflow (Phase 2.5), especially
+   [`ui_sample_manager_page.cpp`](../firmware/esp32/components/ui/pages/ui_sample_manager_page.cpp)
+   and [`ui_sample_browser.cpp`](../firmware/esp32/components/ui/src/ui_sample_browser.cpp).
+   Model selected Pool ID, target Track, confirmed binding identity and
+   confirmation state; distinguish unknown, confirmed empty and occupied targets.
+   A missing cached reply must not authorize replacement. Share target naming and
+   confirmation policy, and associate confirmation with the target binding
+   identity so a changed target cannot reuse it. Regress delayed/lost binding
+   replies, empty/occupied targets, cancellation and binding changes while the
+   prompt is open. Hardware acceptance: HV-034. Principles 3, 5 and 13.
+
+5. **FA-005 — Medium: separate PCM persistence from recording duration admission.**
+   Owner: Daisy resident processing/storage (Phase 4), especially
+   [`RecordingSave::BeginSample`](../firmware/daisy/src/storage/recording_save.cpp)
+   and [`SampleProcessSession`](../firmware/daisy/src/audio/sample_process_session.hpp).
+   Give generic PCM writing validated geometry and overflow-safe WAV byte counts;
+   keep the capture-duration limit in recording admission. Regress standalone
+   Save and cold reload beyond 5,760,000 frames, including mono/stereo, native
+   rate, PCM and metadata preservation. Recording must retain its capture limit;
+   failed saves must preserve the playable result and Undo. Keep the deliberate
+   4 MiB Instrument recall/save admission policy; this task does not expand
+   Instrument/Project dependency limits. Hardware acceptance: [HV-043f](hardware-validation.md#hv-043--eii-offline-preparation-and-tagging),
+   [HV-025](hardware-validation.md#hv-025--standalone-sample-saves) and
+   [HV-030](hardware-validation.md#hv-030--codec-and-internal-mix-recording).
+   Principles 3, 14 and 15.
+
+6. **FA-006 — Medium: allocate Trim from one resolved output plan.**
+   Owner: Daisy resident processing (Phase 4), especially `SampleProcessSession`
+   and [`ResidentSampleRender`](../firmware/daisy/src/audio/resident_sample_render.hpp).
+   Resolve effective Zone region overrides once into a plan owning output
+   frames, channel/byte count and workspace requirements. Allocation and rendering
+   consume that same plan. Regress free space sufficient for the trimmed result
+   but insufficient for a second full source; verify PCM, frame count, rebased
+   markers, shared-source preservation and Undo. Cancellation, stale binding and
+   genuine allocation failure must retain the current sound/prior Undo and
+   release candidate resources. Hardware acceptance: HV-043f. Principles 3, 14
+   and 15.
+
+7. **FA-007 — Medium: bound unacknowledged Sample Process mutations.**
+   Owner: ESP32 resident-process operation model (Phase 4), especially
+   [`ui_sample_process_page.cpp`](../firmware/esp32/components/ui/pages/ui_sample_process_page.cpp).
+   Keep GET correlation separate from mutation ID, target/sample/revision and
+   admission time. Model queue admission, backend-active/completed evidence and
+   an unconfirmed outcome separately. Bound an admitted request that never reaches Daisy even
+   while heartbeat/GET remain healthy. Reconcile through authoritative reads
+   before restoring edit readiness, preserve confirmed active-job ownership and
+   never automatically replay a mutation. Reuse the proven editor uncertainty
+   policy where it fits. Regress lost commands, lost replies, slow active jobs,
+   page re-entry and reconnect; distinguish retained completion from a command
+   the backend never received. Hardware acceptance: HV-034 and HV-043f.
+   Principles 2, 3 and 14.
+
+8. **FA-008 — Medium: reconcile canonical as-built summaries.**
+   Owner: architecture/protocol references, extending the 2026-09-06 audit
+   remediation above. Correct [`architecture.md` §10](architecture.md#10-known-design-gaps-summary--details-and-sequencing-in-roadmapmd)
+   statements that rendering and persistence are unimplemented, and the stale
+   version in [`inter-mcu-protocol.md`](features/inter-mcu-protocol.md).
+   Verify references against current implementations and
+   [`protocol.h`](../firmware/shared/spi_protocol/protocol.h); preserve
+   the distinction between implemented work and open physical acceptance.
+   Keep remaining tasks here and completion records in feature docs/changelog.
+   Acceptance: consistent as-built ownership/version/status and working links;
+   this documentation task closes no hardware gate. Principles 13 and 15.
 
 ### ESP32 frontend audit — 2026-09-22
 
