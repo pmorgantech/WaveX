@@ -521,9 +521,22 @@ and uses the existing MIDI parsers and inter-MCU protocol. Up to one 512-byte
 RX transfer and one output packet are serviced per tick. Transfer errors close
 the session and require reconnection; no failed clock packet is replayed.
 Disconnect/fault cleanup stops output, flushes endpoints, releases admitted
-held notes in bounded groups through the existing note-release retry service,
+held notes by transferring its source-owned admitted counts to the bounded
+note-release retry service,
 and waits for all DMA completions before releasing the interface. Buffers are
 allocated once per boot, never per MIDI event or reconnection.
+
+DIN/injected MIDI, USB Device, USB Host, Play and the two pad audition pages
+have distinct frontend press owners. A wire address retains one owner until
+all of its releases enter the link. A competing source's same channel/pitch
+press is refused, and its release or teardown cannot balance the current owner.
+This deliberately avoids pretending the existing wire carries port identity;
+MIDI channel and direct Track addresses remain unchanged. Device suspend,
+disconnect, session-generation changes and stop retire only Device counts;
+Host fault/disconnect uses the same owner. Pad Map and Pad Sound auditions
+expire after 180 ms and release on their original Track even after navigation.
+Rejected presses never create release debt; queued releases survive source
+retirement and reconnection. Physical acceptance remains HV-034/HV-035.
 
 The connector adapter must carry data and provide suitable 5 V VBUS power to
 the attached MIDI device. Firmware host mode alone does not provide a power

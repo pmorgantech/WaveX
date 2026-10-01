@@ -380,3 +380,8 @@ TEST_F(PadMapPageTest, KeyMapFieldEditsStayDirtyUntilAppliedWithoutRebuilding) {
 }
 
 }  // namespace
+
+void inter_mcu_retire_notes(WaveX::Comm::NoteSource) {}
+esp_err_t inter_mcu_audition_note(uint8_t, uint8_t, uint8_t, WaveX::Comm::NoteSource) {
+    return ESP_OK;
+}

@@ -4282,6 +4282,12 @@ identities. SD save/reboot checks remain blocked by the unresolved write CRCs.
 
 ## HV-034 — Frontend note, browser and load recovery
 
+- [ ] FA-002: audition more than 128 distinct Track/note addresses in Pad Map
+  and Pad Sound, including repeats, gated/looping samples, rejected TX and
+  backpressured expiry. Every admitted audition releases on its original Track;
+  leaving or changing Track transfers release ownership without stuck notes.
+
+
 **Status:** Open; host regressions and builds do not establish physical acceptance.
 **Design:** [frontend remediation](roadmap.md#esp32-frontend-audit--2026-09-22),
 [UI ownership](ui-architecture.md#cross-task-updates), Phase 2.
@@ -4462,6 +4468,13 @@ Failure follow-up / remaining cases:
 
 
 ## HV-035 — USB MIDI host and port mode
+
+- [ ] FA-002: hold repeated gated/looping Device notes, suspend/disconnect then
+  reconnect with TX full. Repeat Host removal/fault. Only that source's admitted
+  counts retire; DIN notes survive. A colliding DIN/USB channel/pitch press is
+  refused until the prior owner's releases are queued, with no cross-release.
+  Record paired image IDs and physical note-off latency; host tests are partial.
+
 
 **Status:** Partial. Startup/readback verified and user reports the adapter
 working. Source build and eleven ASan/UBSan tests pass; full mode-change,

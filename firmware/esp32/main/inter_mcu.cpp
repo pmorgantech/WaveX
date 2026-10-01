@@ -188,45 +188,84 @@ static bool send_note_packet(uint8_t type, const WaveX::Protocol::NoteMessage& m
 void inter_mcu_service_note_releases() {
     WaveX::Comm::TaskLock lock(s_note_mutex);
     if (lock)
-        s_notes.Service(send_note_packet);
+        s_notes.Service(send_note_packet, static_cast<uint32_t>(esp_timer_get_time() / 1000));
 }
 
 static esp_err_t send_note(uint8_t msg_type,
                            uint8_t note,
                            uint8_t velocity,
-                           uint8_t addressed_channel) {
+                           uint8_t addressed_channel,
+                           WaveX::Comm::NoteSource source) {
     WaveX::Protocol::NoteMessage msg;
     msg.note = note;
     msg.velocity = velocity;
     msg.channel = addressed_channel;
     msg.reserved = 0;
     WaveX::Comm::TaskLock lock(s_note_mutex);
-    return lock && s_notes.Send(msg_type, msg, send_note_packet) ? ESP_OK : ESP_FAIL;
+    return lock && s_notes.Send(msg_type, msg, send_note_packet, source) ? ESP_OK : ESP_FAIL;
 }
 
-esp_err_t inter_mcu_send_note_on_midi(uint8_t note, uint8_t velocity, uint8_t channel) {
+esp_err_t inter_mcu_send_note_on_midi(uint8_t note,
+                                      uint8_t velocity,
+                                      uint8_t channel,
+                                      WaveX::Comm::NoteSource source) {
     // Raw MIDI channel, NOTE_ADDR_TRACK clear: the backend decides which
     // Tracks hear it. Masked rather than trusted so a caller that hands us a
     // channel with stray high bits cannot forge a Track address.
     return send_note(WaveX::Protocol::MSG_NOTE_ON,
                      note,
                      wavex_midi::MapInputVelocity(velocity),
-                     channel & WaveX::Protocol::NOTE_ADDR_INDEX_MASK);
+                     channel & WaveX::Protocol::NOTE_ADDR_INDEX_MASK,
+                     source);
 }
 
-esp_err_t inter_mcu_send_note_off_midi(uint8_t note, uint8_t channel) {
-    return send_note(
-        WaveX::Protocol::MSG_NOTE_OFF, note, 0, channel & WaveX::Protocol::NOTE_ADDR_INDEX_MASK);
+esp_err_t inter_mcu_send_note_off_midi(uint8_t note,
+                                       uint8_t channel,
+                                       WaveX::Comm::NoteSource source) {
+    return send_note(WaveX::Protocol::MSG_NOTE_OFF,
+                     note,
+                     0,
+                     channel & WaveX::Protocol::NOTE_ADDR_INDEX_MASK,
+                     source);
 }
 
 esp_err_t inter_mcu_send_note_on_track(uint8_t note, uint8_t velocity, uint8_t track) {
-    return send_note(
-        WaveX::Protocol::MSG_NOTE_ON, note, velocity, WaveX::Protocol::NoteChannelForTrack(track));
+    return send_note(WaveX::Protocol::MSG_NOTE_ON,
+                     note,
+                     velocity,
+                     WaveX::Protocol::NoteChannelForTrack(track),
+                     WaveX::Comm::NoteSource::Track);
 }
 
 esp_err_t inter_mcu_send_note_off_track(uint8_t note, uint8_t track) {
-    return send_note(
-        WaveX::Protocol::MSG_NOTE_OFF, note, 0, WaveX::Protocol::NoteChannelForTrack(track));
+    return send_note(WaveX::Protocol::MSG_NOTE_OFF,
+                     note,
+                     0,
+                     WaveX::Protocol::NoteChannelForTrack(track),
+                     WaveX::Comm::NoteSource::Track);
+}
+
+void inter_mcu_retire_notes(WaveX::Comm::NoteSource source) {
+    WaveX::Comm::TaskLock lock(s_note_mutex);
+    if (lock)
+        s_notes.Retire(source);
+}
+esp_err_t inter_mcu_audition_note(uint8_t note,
+                                  uint8_t velocity,
+                                  uint8_t track,
+                                  WaveX::Comm::NoteSource source) {
+    WaveX::Protocol::NoteMessage message;
+    message.note = note;
+    message.velocity = velocity;
+    message.channel = WaveX::Protocol::NoteChannelForTrack(track);
+    message.reserved = 0;
+    WaveX::Comm::TaskLock lock(s_note_mutex);
+    return lock && s_notes.Audition(message,
+                                    source,
+                                    static_cast<uint32_t>(esp_timer_get_time() / 1000),
+                                    send_note_packet)
+               ? ESP_OK
+               : ESP_FAIL;
 }
 
 esp_err_t inter_mcu_send_track_op(uint8_t op, uint8_t track, uint16_t value) {

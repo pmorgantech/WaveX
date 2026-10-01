@@ -36,10 +36,10 @@ static const char* TAG = "midi_task";
 // Shared with the USB MIDI reader (usb_midi_task.cpp) - declared in
 // midi_task.h. Not gated on WAVEX_ESP_DIN_MIDI_ENABLED so either
 // transport can be compiled out independently.
-void midi_forward_event(const WaveX::Midi::Event& ev) {
+void midi_forward_event(const WaveX::Midi::Event& ev, WaveX::Comm::NoteSource source) {
     switch (ev.type) {
         case WaveX::Midi::EventType::NoteOn: {
-            esp_err_t err = inter_mcu_send_note_on_midi(ev.data1, ev.data2, ev.channel);
+            esp_err_t err = inter_mcu_send_note_on_midi(ev.data1, ev.data2, ev.channel, source);
             if (err != ESP_OK) {
                 ESP_LOGW(
                     TAG, "note-on %u dropped (link send failed: %d)", (unsigned)ev.data1, (int)err);
@@ -47,7 +47,7 @@ void midi_forward_event(const WaveX::Midi::Event& ev) {
             break;
         }
         case WaveX::Midi::EventType::NoteOff: {
-            esp_err_t err = inter_mcu_send_note_off_midi(ev.data1, ev.channel);
+            esp_err_t err = inter_mcu_send_note_off_midi(ev.data1, ev.channel, source);
             if (err != ESP_OK) {
                 ESP_LOGW(TAG,
                          "note-off %u dropped (link send failed: %d)",

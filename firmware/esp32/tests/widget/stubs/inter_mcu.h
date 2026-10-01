@@ -1,4 +1,5 @@
 #pragma once
+#include "../../../components/frontend_contracts/include/note_source.h"
 #include "spi_protocol/protocol.h"
 using esp_err_t = int;
 constexpr esp_err_t ESP_OK = 0;
@@ -109,3 +110,6 @@ bool inter_mcu_get_usb_storage(WaveX::Protocol::UsbStorageStatusMessage*);
 esp_err_t inter_mcu_send_sample_process_op(const WaveX::Protocol::SampleProcessOpMessage&);
 void inter_mcu_store_sample_process_status(const WaveX::Protocol::SampleProcessStatusMessage&);
 bool inter_mcu_get_sample_process_status(WaveX::Protocol::SampleProcessStatusMessage*);
+
+void inter_mcu_retire_notes(WaveX::Comm::NoteSource);
+esp_err_t inter_mcu_audition_note(uint8_t, uint8_t, uint8_t, WaveX::Comm::NoteSource);

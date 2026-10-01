@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include "comm/note_delivery.h"
 #include "display_settings_store.h"
 #include "esp_timer.h"
 #include "midi_out.h"
@@ -72,6 +73,7 @@ usb_host_client_config_t client_config;
 std::vector<usb_host_client_event_msg_t> events;
 std::vector<usb_transfer_t*> allocated, pending;
 std::vector<uint8_t> notes_on, notes_off;
+WaveX::Comm::NoteDelivery delivery;
 std::vector<WaveX::Midi::Event> expression;
 std::vector<WaveX::Protocol::MidiClockEventMessage> clocks;
 int releases, closes, submits, frees, installs, uninstalls, device_starts, host_starts;
@@ -100,6 +102,7 @@ class UsbMidi : public testing::Test {
         events.clear();
         pending.clear();
         allocated.clear();
+        delivery = {};
         notes_on.clear();
         notes_off.clear();
         expression.clear();
@@ -244,25 +247,43 @@ esp_err_t usb_host_endpoint_flush(usb_device_handle_t, uint8_t) {
     // Deliberately asynchronous: tests decide when cancellation retires DMA.
     return ESP_OK;
 }
-esp_err_t inter_mcu_send_note_on_midi(uint8_t note, uint8_t, uint8_t) {
-    if (reject_on)
-        return ESP_FAIL;
-    notes_on.push_back(note);
-    return ESP_OK;
+bool SendNote(uint8_t type, const WaveX::Protocol::NoteMessage& m) {
+    if (type == WaveX::Protocol::MSG_NOTE_ON) {
+        if (reject_on)
+            return false;
+        notes_on.push_back(m.note);
+    } else {
+        if (reject_off)
+            return false;
+        notes_off.push_back(m.note);
+    }
+    return true;
 }
-esp_err_t inter_mcu_send_note_off_midi(uint8_t note, uint8_t) {
-    if (reject_off)
-        return ESP_FAIL;
-    notes_off.push_back(note);
-    return ESP_OK;
+void inter_mcu_retire_notes(WaveX::Comm::NoteSource source) {
+    delivery.Retire(source);
+    delivery.Service(SendNote);
 }
 esp_err_t inter_mcu_send_midi_clock(const WaveX::Protocol::MidiClockEventMessage& e) {
     clocks.push_back(e);
     return ESP_OK;
 }
-void midi_forward_event(const WaveX::Midi::Event& e) {
-    expression.push_back(e);
+void midi_forward_event(const WaveX::Midi::Event& e, WaveX::Comm::NoteSource source) {
+    using namespace WaveX;
+    if (e.type == Midi::EventType::NoteOn || e.type == Midi::EventType::NoteOff) {
+        Protocol::NoteMessage m;
+        m.note = e.data1;
+        m.velocity = e.data2;
+        m.channel = e.channel;
+        m.reserved = 0;
+        delivery.Send(
+            e.type == Midi::EventType::NoteOn ? Protocol::MSG_NOTE_ON : Protocol::MSG_NOTE_OFF,
+            m,
+            SendNote,
+            source);
+    } else
+        expression.push_back(e);
 }
+
 namespace wavex_midi {
 void Ready(Port, bool value) {
     output_ready = value;
@@ -455,9 +476,12 @@ TEST_F(UsbMidi, DisconnectWaitsForDmaAndReleasesHeldNotesBeforeReconnect) {
     EXPECT_EQ(closes, 0);
     CompleteTransfer(allocated[1], USB_TRANSFER_STATUS_CANCELED);
     host.Service();
-    EXPECT_EQ(closes, 0);
+    EXPECT_EQ(closes, 1);  // retry owner outlives the retired USB session
     reject_off = false;
+    delivery.Service(SendNote);
+    delivery.Service(SendNote);
     host.Service();
+    std::sort(notes_off.begin(), notes_off.end());
     EXPECT_EQ(notes_off, (std::vector<uint8_t>{60, 61}));
     EXPECT_EQ(releases, 1);
     EXPECT_EQ(closes, 1);

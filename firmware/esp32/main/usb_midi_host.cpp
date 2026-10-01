@@ -126,17 +126,7 @@ void Host::Receive() {
             WaveX::Midi::Event event;
             if (!parser_.Feed(packet[i], event))
                 continue;
-            auto& held = held_[event.channel][event.data1];
-            if (event.type == WaveX::Midi::EventType::NoteOn) {
-                if (held != 255 &&
-                    inter_mcu_send_note_on_midi(event.data1, event.data2, event.channel) == ESP_OK)
-                    ++held;
-            } else if (event.type == WaveX::Midi::EventType::NoteOff) {
-                if (held && inter_mcu_send_note_off_midi(event.data1, event.channel) == ESP_OK)
-                    --held;
-            } else {
-                midi_forward_event(event);
-            }
+            midi_forward_event(event, WaveX::Comm::NoteSource::UsbHost);
         }
     }
 #endif
@@ -162,21 +152,8 @@ void Host::Close() {
         }
         flushed_ = true;
     }
-    // Bound cleanup traffic; other input and UI retain inter-MCU access.
-    unsigned budget = 8;
-    while (release_cursor_ < 16 * 128 && budget) {
-        auto& count = held_[release_cursor_ / 128][release_cursor_ % 128];
-        if (count) {
-            if (inter_mcu_send_note_off_midi(static_cast<uint8_t>(release_cursor_ % 128),
-                                             static_cast<uint8_t>(release_cursor_ / 128)) != ESP_OK)
-                return;
-            --count;
-            --budget;
-        } else {
-            ++release_cursor_;
-        }
-    }
-    if (rx_pending_ || tx_pending_ || release_cursor_ < 16 * 128)
+    inter_mcu_retire_notes(WaveX::Comm::NoteSource::UsbHost);
+    if (rx_pending_ || tx_pending_)
         return;
     if (claimed_) {
         if (usb_host_interface_release(client_, device_, interface_.number) != ESP_OK)
@@ -187,7 +164,6 @@ void Host::Close() {
         return;
     device_ = nullptr;
     closing_ = flushed_ = false;
-    release_cursor_ = 0;
     interface_ = {};
     parser_.Reset();
     clock_.Reset();

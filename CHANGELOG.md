@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Fixed
 
+- FA-002: USB Device/Host retirement shares source-owned press accounting;
+  colliding wire addresses cannot cross-release. Pad Map/Sound auditions now
+  expire and preserve queued releases across navigation and backpressure.
+
 - FA-001: Bank recall/preload restores sidecars for cold dependencies, separately
   from private staging. Project snapshots and live Pool edits retain precedence.
 
@@ -45,6 +49,10 @@ versioning and release process.
   markers persist in the result; callback playback is unchanged by this step.
 
 ### Added
+
+- Added four ESP32-P4 review findings to the roadmap covering backend-session
+  sample identity, screen blanking, backlight ownership and input backpressure,
+  with source evidence, regression criteria and open hardware acceptance.
 
 - Added a firmware architecture audit handoff to the roadmap with eight open
   remediation tasks, implementation ownership, regression criteria and hardware

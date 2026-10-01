@@ -47,6 +47,8 @@ esp_err_t midi_task_stop(void);
 #ifdef __cplusplus
 }
 
+#include "note_source.h"
+
 #include "midi/midi_stream_parser.hpp"
 
 /**
@@ -56,5 +58,6 @@ esp_err_t midi_task_stop(void);
  * (usb_midi_task.cpp) so both transports get identical note, expression and Program Change
  * handling. Thread-safe (the underlying link send path is mutex-protected).
  */
-void midi_forward_event(const WaveX::Midi::Event& ev);
+void midi_forward_event(const WaveX::Midi::Event& ev,
+                        WaveX::Comm::NoteSource source = WaveX::Comm::NoteSource::Midi);
 #endif

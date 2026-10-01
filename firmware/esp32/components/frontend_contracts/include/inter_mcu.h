@@ -4,11 +4,11 @@
  */
 
 #pragma once
-
 #include <stdbool.h>
 #include <stdint.h>
 
 #include "comm/statistics_types.h"
+#include "note_source.h"
 #include "spi_protocol/protocol.h"
 #ifdef ESP_PLATFORM
 #include "esp_err.h"
@@ -39,7 +39,7 @@ esp_err_t inter_mcu_send_midi_pressure(const WaveX::Protocol::MidiPressureMessag
 esp_err_t inter_mcu_send_midi_program(const WaveX::Protocol::MidiProgramMessage& message);
 esp_err_t inter_mcu_send_midi_clock(const WaveX::Protocol::MidiClockEventMessage& message);
 
-// Ordinary UI-task service; releases persist independently of page lifetime.
+// Synchronized release service; releases persist independently of page lifetime.
 void inter_mcu_service_note_releases();
 
 // Basic MIDI message sending
@@ -61,10 +61,20 @@ esp_err_t inter_mcu_send_control_change(uint8_t parameter, uint8_t channel, uint
  * always knows which it means, and a bool at the call site is exactly the
  * kind of thing that gets passed the wrong way round.
  */
-esp_err_t inter_mcu_send_note_on_midi(uint8_t note, uint8_t velocity, uint8_t channel);
-esp_err_t inter_mcu_send_note_off_midi(uint8_t note, uint8_t channel);
+esp_err_t inter_mcu_send_note_on_midi(
+    uint8_t note,
+    uint8_t velocity,
+    uint8_t channel,
+    WaveX::Comm::NoteSource source = WaveX::Comm::NoteSource::Midi);
+esp_err_t inter_mcu_send_note_off_midi(
+    uint8_t note, uint8_t channel, WaveX::Comm::NoteSource source = WaveX::Comm::NoteSource::Midi);
 esp_err_t inter_mcu_send_note_on_track(uint8_t note, uint8_t velocity, uint8_t track);
 esp_err_t inter_mcu_send_note_off_track(uint8_t note, uint8_t track);
+void inter_mcu_retire_notes(WaveX::Comm::NoteSource source);
+esp_err_t inter_mcu_audition_note(uint8_t note,
+                                  uint8_t velocity,
+                                  uint8_t track,
+                                  WaveX::Comm::NoteSource source);
 
 /**
  * One Track setting (MSG_TRACK_OP). `op` is a WaveX::Protocol::TrackOp and

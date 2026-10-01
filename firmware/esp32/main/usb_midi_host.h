@@ -28,9 +28,5 @@ class Host {
     uint32_t received_at_ = 0;
     WaveX::Midi::StreamParser parser_;
     WaveX::Midi::ClockInput clock_{1};
-    // Only admitted presses count. Normal releases and disconnect cleanup
-    // hand ownership to the existing retry-capable note-delivery service.
-    uint8_t held_[16][128]{};
-    unsigned release_cursor_ = 0;
 };
 }  // namespace wavex_midi

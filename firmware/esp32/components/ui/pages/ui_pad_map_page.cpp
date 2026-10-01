@@ -353,9 +353,7 @@ void UIPadMapPage::onEnter(lv_obj_t* parent) {
     onTrackChanged();
 }
 void UIPadMapPage::onExit() {
-    if (audition_at_)
-        inter_mcu_send_note_off_track(audition_note_, audition_track_);
-    audition_at_ = 0;
+    inter_mcu_retire_notes(WaveX::Comm::NoteSource::PadMap);
     for (auto& tile: key_tiles_)
         tile = ValueTile{};
     if (timer_)
@@ -376,9 +374,7 @@ void UIPadMapPage::onExit() {
 }
 void UIPadMapPage::onTrackChanged() {
     failed_ = false;
-    if (audition_at_)
-        inter_mcu_send_note_off_track(audition_note_, audition_track_);
-    audition_at_ = 0;
+    inter_mcu_retire_notes(WaveX::Comm::NoteSource::PadMap);
     key_model_.Reset(getCurrentTrack(), oscillator_);
     if (keyboard_)
         selected_ = 0;
@@ -439,10 +435,6 @@ bool UIPadMapPage::send(InstOpMessage request) {
     return true;
 }
 void UIPadMapPage::service() {
-    if (audition_at_ && static_cast<uint32_t>(lv_tick_get() - audition_at_) >= 180) {
-        inter_mcu_send_note_off_track(audition_note_, audition_track_);
-        audition_at_ = 0;
-    }
     const bool alive = inter_mcu_backend_link_alive();
     if (alive != alive_) {
         alive_ = alive;
@@ -647,7 +639,8 @@ void UIPadMapPage::select(uint8_t pad, bool audition) {
         return;
     selected_ = pad;
     if (!keyboard_ && audition && editable() && map_.pads[pad].sample_id)
-        inter_mcu_send_note_on_track(INST_PAD_FIRST_NOTE + pad, 100, getCurrentTrack());
+        inter_mcu_audition_note(
+            INST_PAD_FIRST_NOTE + pad, 100, getCurrentTrack(), WaveX::Comm::NoteSource::PadMap);
     render();
     UINavigator::instance().refreshSoftkeys();
 }
@@ -891,14 +884,10 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getShiftedSoftkeys() {
         keys[5] = {"Audition",
                    [this] {
                        const auto& z = key_model_.Draft();
-                       if (audition_at_)
-                           inter_mcu_send_note_off_track(audition_note_, audition_track_);
-                       audition_note_ = std::clamp(z.root_note, z.key_lo, z.key_hi);
-                       audition_track_ = getCurrentTrack();
-                       inter_mcu_send_note_on_track(audition_note_,
-                                                    static_cast<uint8_t>((z.vel_lo + z.vel_hi) / 2),
-                                                    audition_track_);
-                       audition_at_ = lv_tick_get();
+                       inter_mcu_audition_note(std::clamp(z.root_note, z.key_lo, z.key_hi),
+                                               static_cast<uint8_t>((z.vel_lo + z.vel_hi) / 2),
+                                               getCurrentTrack(),
+                                               WaveX::Comm::NoteSource::PadMap);
                    },
                    ready && selectedSample(),
                    "Assign a sample first"};

@@ -20,10 +20,10 @@ esp_err_t inter_mcu_send_midi_pressure(const Protocol::MidiPressureMessage& m) {
 esp_err_t inter_mcu_send_midi_program(const Protocol::MidiProgramMessage&) {
     return ESP_OK;
 }
-esp_err_t inter_mcu_send_note_on_midi(uint8_t, uint8_t, uint8_t) {
+esp_err_t inter_mcu_send_note_on_midi(uint8_t, uint8_t, uint8_t, WaveX::Comm::NoteSource) {
     return ESP_OK;
 }
-esp_err_t inter_mcu_send_note_off_midi(uint8_t, uint8_t) {
+esp_err_t inter_mcu_send_note_off_midi(uint8_t, uint8_t, WaveX::Comm::NoteSource) {
     return ESP_OK;
 }
 TEST(MidiForward, ParsesAndForwardsCcAndPressureWithOriginalChannel) {

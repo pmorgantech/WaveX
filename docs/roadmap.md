@@ -24,6 +24,7 @@ of capacity remediation; the above-threshold callback findings and all release g
 - [Rules for every phase](#rules-for-every-phase)
 - [Next steps and backlog](#next-steps-and-backlog)
 - [Firmware architecture audit handoff](#firmware-architecture-audit-handoff--2026-10-01)
+- [ESP32-P4 ownership and recovery audit](#esp32-p4-ownership-and-recovery-audit--2026-10-01)
 - [Phase 3: analog board, deferred](#phase-3--analog-voice-board-deferred)
 
 ## Phase 1.5 — Sample editing
@@ -308,7 +309,7 @@ change. Preserve the distinction between host coverage and hardware evidence
 
 ### Firmware architecture audit handoff — 2026-10-01
 
-**Status: FA-002–FA-007 open.** Static review of `cea63ed2`, using the Daisy,
+**Status: FA-003–FA-007 open.** Static review of `cea63ed2`, using the Daisy,
 ESP32-P4 and LVGL skills, identified the following fixes. This handoff records
 remaining work; no fixes, new test runs or hardware acceptance are claimed.
 Apply [project principles](project-principles.md) and Ousterhout's information
@@ -324,25 +325,6 @@ identity/lifetime, invariants and source of truth described below. Extend the
 linked hardware procedures in the implementation change; keep unrun checks open.
 UART remains the transport of record. The Phase 2 capacity/SD/recovery gates,
 measured callback findings and existing continuation exceptions remain unchanged.
-
-2. **FA-002 — High: give admitted presses and auditions explicit lifetimes.**
-   Owner: ESP32 MIDI input and UI auditions (Phase 2.P/2.5), especially
-   [`NoteDelivery`](../firmware/esp32/main/comm/note_delivery.h), the
-   [`USB Device worker`](../firmware/esp32/main/usb_midi_task.cpp),
-   [Pad Map](../firmware/esp32/components/ui/pages/ui_pad_map_page.cpp) and
-   [Pad Sound](../firmware/esp32/components/ui/pages/ui_pad_sound_page.cpp).
-   Model source/session-owned admitted Track/channel/note counts, queued
-   releases and retirement. Pair every admitted audition with a release and
-   share Device/Host teardown tracking that balances only that source's admitted
-   counts. Preserve original wire addresses and resolve shared channel/pitch
-   collisions before claiming source-isolated teardown. Any required wire change
-   needs the centralized contract/docs and round-trip tests before consumers.
-   Regress more than 128 distinct sequential drum auditions,
-   repeated pitches, rejected presses and backpressured releases. Exercise
-   Device disconnect/suspend/reconnect with held gated/looping notes and preserve
-   Host cleanup. Hardware acceptance: [HV-034](hardware-validation.md#hv-034--frontend-note-browser-and-load-recovery)
-   and [HV-035](hardware-validation.md#hv-035--usb-midi-host-and-port-mode).
-   Principles 2, 3, 5 and 11.
 
 3. **FA-003 — High: service pending note releases independently of LVGL.**
    Owner: ESP32 application/transport service (Phase 2.P), especially
@@ -411,6 +393,96 @@ measured callback findings and existing continuation exceptions remain unchanged
    the backend never received. Hardware acceptance: HV-034 and HV-043f.
    Principles 2, 3 and 14.
 
+
+### ESP32-P4 ownership and recovery audit — 2026-10-01
+
+**Status: EP4-001–EP4-004 open (one High, three Medium).** Review input:
+the supplied `esp32p4_embedded_notes.md`, checked against the current platform
+guides, CodeGraph call paths and firmware source. Coverage included UART/router
+and response ownership, USB/DIN MIDI, panel input, settings, waveform caching
+and PPA/DSI scanout. These are additional findings; retain the separate FA
+remediation tasks and their hardware gates.
+
+Prioritize EP4-001 with the existing High recovery work, then the three bounded
+input/display fixes. All fit the current Phase 2 reliability backlog; no new
+audio engine, SPI dependency or phase advancement is proposed. Extend the
+linked hardware procedures when implementing each fix. Two isolated C++17 host
+probes in the devcontainer reproduced the EP4-001 cache alias and EP4-002 timer
+failure using production classes. EP4-003/004 are source-traced findings;
+on-device frequency, timing and end-to-end recovery remain unmeasured.
+
+1. **EP4-001 — High: retire frontend sample state across backend sessions.**
+   Owner: inter-MCU session state and Sample Edit/browser (Phase 1.5/2.5).
+   [`SampleRegistry`](../firmware/shared/audio/sample_registry.hpp) restarts its
+   IDs at boot; [`FillLoadedSample`](../firmware/daisy/src/audio/sample_pool.hpp)
+   starts waveform revision at zero. UART sequence resynchronization only logs
+   the reboot, while heartbeat handling updates statistics without retiring
+   sample state. The process-lifetime
+   [`EnvelopeCache`](../firmware/esp32/components/ui/components/envelope_cache.cpp)
+   keys entries by sample ID/revision, so a different file reusing both can
+   display the previous waveform without requesting new data.
+   [`UISampleEditPage::serviceUi/sendEdit`](../firmware/esp32/components/ui/pages/ui_sample_edit_page.cpp)
+   also retain `has_sample_` on missing metadata/link loss and send edits by ID
+   alone: a surviving page can send old markers to a reused sample slot.
+   Model backend session identity, selected sample identity and confirmed
+   metadata lifetime together. Invalidate derived caches and pending UI edits
+   on session retirement, and require current-session metadata before editing.
+   Deliver invalidation to the UI owner; never reset its cache from UART RX.
+   Define reliable restart detection, including short reboots and uptime wrap;
+   any wire extension first needs the centralized contract and round-trip tests.
+   Regress two boots with different paths/PCM but identical ID, revision and
+   geometry, page re-entry, delayed chunks and pending marker edits. The host
+   probe reproduced ID 1024 reuse and an old cache hit at revision zero; the
+   wrong-target edit path still needs integration coverage. Extend
+   [HV-034](hardware-validation.md#hv-034--frontend-note-browser-and-load-recovery)
+   with Daisy-only reboot while ESP32 remains on. Principles 3, 5 and 6.
+
+2. **EP4-002 — Medium: sample activity before the blanker's reference clock.**
+   Owner: [`DisplayManager::serviceScreenBlanker`](../firmware/esp32/components/ui/src/display_manager.cpp)
+   and [`ScreenBlanker`](../firmware/esp32/components/ui/include/ui/screen_blanker.h).
+   The service reads `nowMs()` before loading the timestamp published by the
+   LVGL task. A touch between those reads can produce `now=1000`,
+   `activity=1001`; unsigned subtraction becomes `UINT32_MAX` and immediately
+   blanks a recently used screen. The production-class host probe reproduced
+   this result. Preserve a clock/activity ordering that cannot interpret a
+   newer activity snapshot as elapsed inactivity; retain counter-wrap handling.
+   Regress this interleaving, equal timestamps, genuine timeout, Off policy
+   and millisecond wrap. Extend [HV-041f](hardware-validation.md#hv-041--settings-ownership-and-project-restoration)
+   with repeated touch/encoder activity around service boundaries. Principles
+   2 and 6.
+
+3. **EP4-003 — Medium: give backlight writes one task owner.**
+   Owner: `DisplayManager` and
+   [`applyBrightness` / `DisplaySettingsPage::onExit`](../firmware/esp32/components/ui/src/ui_main_menu.cpp).
+   Touch-driven settings preview/rollback call `setBrightness()` under the
+   LVGL lock, while the UI task services blank/wake outside that lock. Both
+   paths issue BSP writes and access the plain `brightness_percent_` field;
+   the stated single-writer contract is not enforced. This is a C++ data race
+   and permits a wake to overwrite a newer preview/rollback with an old level.
+   Model requested awake brightness, blank state and confirmed hardware state
+   with one owner; callbacks should publish synchronized requests. Apply BSP
+   writes outside LVGL and preserve write-failure retry and unsaved rollback.
+   Regress controlled preview/rollback/blank/wake interleavings and failed
+   writes, then measure responsiveness during those operations. Extend
+   [HV-018c](hardware-validation.md#hv-018--8-inch-display-bring-up) and
+   HV-041c/f. Principles 2, 3 and 5.
+
+4. **EP4-004 — Medium: retain control deltas until queue admission succeeds.**
+   Owner: [`UITask::run`](../firmware/esp32/main/ui_task.cpp) and
+   [`InputDispatcher::post`](../firmware/esp32/components/ui/src/input_dispatcher.cpp).
+   `pcnt_consume_delta()` and `TakePotSteps()` clear producer counts before
+   posting to the 64-entry input queue; PCNT1 also subtracts whole detents
+   before checking admission. If the queue is full, Nav A and pot posts ignore
+   failure, while Nav B only logs it. The drop counter records lost movement
+   but cannot recover it. Keep bounded, source-owned pending deltas and retire
+   them only after admission, preserving direction, detent remainder and input
+   ordering across page/Track changes. Define overflow behavior explicitly;
+   do not block the panel worker or replay movement onto an unrelated control.
+   Regress full-queue rejection followed by drain, both directions, repeated
+   turns, four simultaneous pots and navigation interleaving. Extend
+   [HV-045](hardware-validation.md#hv-045--browser-touch-navigation-and-saved-recording-loop-editing)
+   with input bursts during loaded rendering; measure delivered versus produced
+   steps and queue drops. Principles 2, 3 and 5.
 
 ### ESP32 frontend audit — 2026-09-22
 

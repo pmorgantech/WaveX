@@ -42,8 +42,6 @@ class UIPadMapPage : public UIPage {
     const uint16_t assign_sample_;
     KeyMapModel key_model_;
     ValueTile key_tiles_[5]{};
-    uint8_t audition_note_ = 0, audition_track_ = 0;
-    uint32_t audition_at_ = 0;
     enum class View { Pads, Names, Samples, ConfirmNew };
 
     /// One grid cell: a pad card (Pad Map) or a zone row (Key Map). `label`

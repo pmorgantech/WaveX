@@ -151,6 +151,7 @@ static void usb_midi_task(void* arg) {
         const bool connected = tud_mounted() && !tud_suspended();
         const auto current_generation = s_usb_generation.load();
         if (connected != connected_before || generation != current_generation) {
+            inter_mcu_retire_notes(WaveX::Comm::NoteSource::UsbDevice);
             parser.Reset();
             clock.Reset();
             wavex_midi::Ready(wavex_midi::Port::Usb, false);
@@ -175,7 +176,7 @@ static void usb_midi_task(void* arg) {
                 if (clock.Feed(chunk.bytes[i], chunk.at_us, message))
                     inter_mcu_send_midi_clock(message);
                 if (parser.Feed(chunk.bytes[i], ev))
-                    midi_forward_event(ev);
+                    midi_forward_event(ev, WaveX::Comm::NoteSource::UsbDevice);
             }
 #endif
         }
@@ -190,6 +191,7 @@ static void usb_midi_task(void* arg) {
 #endif
         xSemaphoreTake(s_rx_signal, pdMS_TO_TICKS(1));
     }
+    inter_mcu_retire_notes(WaveX::Comm::NoteSource::UsbDevice);
     wavex_midi::Ready(wavex_midi::Port::Usb, false);
     s_usb_midi_task_handle = nullptr;
     vTaskDelete(nullptr);

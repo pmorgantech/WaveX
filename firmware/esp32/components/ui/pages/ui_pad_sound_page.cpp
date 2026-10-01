@@ -56,6 +56,7 @@ void UIPadSoundPage::onEnter(lv_obj_t* parent) {
     onTrackChanged();
 }
 void UIPadSoundPage::onExit() {
+    inter_mcu_retire_notes(WaveX::Comm::NoteSource::PadSound);
     if (timer_)
         lv_timer_delete(timer_);
     timer_ = nullptr;
@@ -67,6 +68,7 @@ void UIPadSoundPage::onExit() {
     model_.Reset(getCurrentTrack(), pad_);
 }
 void UIPadSoundPage::onTrackChanged() {
+    inter_mcu_retire_notes(WaveX::Comm::NoteSource::PadSound);
     model_.Reset(getCurrentTrack(), pad_);
     softkey_state_ = UINT32_MAX;
     timed_out_ = false;
@@ -198,7 +200,10 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadSoundPage::getSoftkeys() {
     keys[0] = {"Back", [] { UINavigator::instance().pop(); }, !model_.Pending(), "Applying edit"};
     keys[1] = {"Audition",
                [this] {
-                   inter_mcu_send_note_on_track(INST_PAD_FIRST_NOTE + pad_, 100, getCurrentTrack());
+                   inter_mcu_audition_note(INST_PAD_FIRST_NOTE + pad_,
+                                           100,
+                                           getCurrentTrack(),
+                                           WaveX::Comm::NoteSource::PadSound);
                },
                ready && model_.Snapshot().valid,
                "Assign a sample first"};
