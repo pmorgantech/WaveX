@@ -96,6 +96,33 @@ class BudgetCaptureTest(unittest.TestCase):
         capture = self.parse()
         self.assertIsNone(capture.budget)
         self.assertEqual(capture.max_cycles, 600000)
+        self.assertIsNone(capture.missing_windows)
+
+    def test_coherent_window_gaps_rollover_and_bad_records(self):
+        def outer(sequence):
+            return self.outer.rstrip() + f" window_seq={sequence}\n"
+
+        def parse(rows):
+            with tempfile.TemporaryDirectory() as directory:
+                path = pathlib.Path(directory) / "capture.log"
+                path.write_text(self.config + "".join(rows))
+                return parse_capture(path)
+
+        self.assertEqual(parse([outer(7), outer(10)]).missing_windows, 2)
+        self.assertEqual(
+            parse([outer(0xFFFFFFFF), outer(0), outer(1)]).missing_windows, 0
+        )
+        for rows in (
+            [outer(2), outer(2)],
+            [outer(2), outer(1)],
+            [outer(2), self.outer],
+            [outer("broken")],
+            [outer(0x100000000)],
+            ["audio_callback: calls=5000 avg_cycles=100\n"],
+        ):
+            with self.subTest(rows=rows):
+                with self.assertRaises(SystemExit):
+                    parse(rows)
 
     def test_inner_counts_never_replace_the_outer_gate_peak(self):
         capture = self.parse(self.row(), self.row(2, over=1, longest=1))

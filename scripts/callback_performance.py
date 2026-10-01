@@ -43,6 +43,7 @@ WINDOW_RE = re.compile(
     r"audio_callback:\s+calls=(?P<calls>\d+)\s+"
     r"avg_cycles=(?P<avg>\d+)\s+max_cycles=(?P<max>\d+)"
 )
+WINDOW_SEQUENCE_RE = re.compile(r"\bwindow_seq=(\d+)\b")
 # AudioEngine::CheckAndLogUnderruns(): stream-ring starvation episodes,
 # reported at most once a second with the count since the last report.
 UNDERRUN_RE = re.compile(
@@ -166,6 +167,8 @@ class Capture(NamedTuple):
     max_cycles: int
     underruns: int
     budget: Optional[BudgetCapture] = None
+    # None means a legacy image: its mutable reporting windows are unqualified.
+    missing_windows: Optional[int] = None
 
 
 @enum.unique
@@ -268,6 +271,9 @@ def parse_capture(path) -> Capture:
     max_cycles = 0
     underruns = 0
     budget_rows = []
+    previous_sequence = None
+    sequenced_windows = 0
+    missing_windows = 0
     with path.open(errors="replace") as capture:
         for line in capture:
             if "output_probe:" in line:
@@ -332,10 +338,28 @@ def parse_capture(path) -> Capture:
                 continue
             window = WINDOW_RE.search(line)
             if not window:
+                if "audio_callback:" in line:
+                    sys.exit(f"{path}: malformed audio_callback record")
                 continue
             calls = int(window.group("calls"))
             if calls == 0:
-                continue
+                sys.exit(f"{path}: empty audio_callback record")
+            sequence = WINDOW_SEQUENCE_RE.search(line)
+            if "window_seq=" in line and sequence is None:
+                sys.exit(f"{path}: malformed window_seq")
+            if sequence is not None:
+                current = int(sequence.group(1))
+                if current > 0xFFFFFFFF:
+                    sys.exit(f"{path}: invalid window_seq")
+                if previous_sequence is not None:
+                    advance = (current - previous_sequence) & 0xFFFFFFFF
+                    if advance == 0 or advance >= 0x80000000:
+                        sys.exit(f"{path}: duplicate/reversed profile window")
+                    missing_windows += advance - 1
+                previous_sequence = current
+                sequenced_windows += 1
+            if int(window.group("avg")) > int(window.group("max")):
+                sys.exit(f"{path}: inconsistent audio_callback cycle range")
             windows += 1
             total_calls += calls
             weighted_cycles += int(window.group("avg")) * calls
@@ -351,6 +375,8 @@ def parse_capture(path) -> Capture:
             "firmware that reports its target parameters - rebuild and "
             "re-measure"
         )
+    if sequenced_windows not in (0, windows):
+        sys.exit(f"{path}: mixed legacy and coherent profile windows")
     return Capture(
         target,
         windows,
@@ -359,6 +385,7 @@ def parse_capture(path) -> Capture:
         max_cycles,
         underruns,
         aggregate_budget(budget_rows, target, path),
+        missing_windows if sequenced_windows else None,
     )
 
 
@@ -471,6 +498,14 @@ def main():
         capture.underruns if args.underruns is None else args.underruns,
     )
     print(budget_summary(capture.budget))
+    print(
+        "Outer window continuity: "
+        + (
+            "unknown (legacy profiler)."
+            if capture.missing_windows is None
+            else f"{capture.missing_windows} missing windows."
+        )
+    )
     if args.summary_only:
         print(
             f"Outer callback: calls={capture.calls} mean={capture.avg_cycles} "
@@ -478,6 +513,10 @@ def main():
         )
         print("Diagnostic summary only; no capacity/soak acceptance.")
         return 0
+    if capture.missing_windows is None or capture.missing_windows:
+        parser.error("the gate requires coherent, consecutive outer windows")
+    if capture.budget is not None and capture.budget.missing_windows:
+        parser.error("the gate requires consecutive inner windows")
     if m.duration_s < MIN_DURATION_S:
         parser.error(
             f"capture covers only {m.duration_s:.1f}s of profiled "

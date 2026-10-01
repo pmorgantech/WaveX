@@ -13,6 +13,12 @@ versioning and release process.
 
 ### Fixed
 
+- DP-008: profiling reports now consume immutable numbered windows while IRQs
+  keep recording, preserving peaks and coherent 64-bit totals during printing.
+  Optional ITM output makes one bounded attempt and counts drops. Regression
+  tests cover handoff/DWT rollover and unavailable trace; the capture gate
+  rejects legacy or missing outer windows while retaining diagnostic summaries.
+
 - DP-003: Daisy UART RX now detaches a producer buffer under a short interrupt
   mask and copies/scans it with audio interrupts enabled. Two fixed CPU D2
   buffers preserve byte order and overflow recovery while protecting a span

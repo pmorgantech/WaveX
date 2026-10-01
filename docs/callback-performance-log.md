@@ -8884,3 +8884,48 @@ Held and DOC32, and both modes survive WXI save/load and injected-key audition.
 The final empty/idle session is recorded in
 `logs/mirage-doc-normal-final-state.json`. These selected workflows leave all
 unchecked HV-043i and prior roadmap acceptance open.
+
+
+## 2026-10-01 — Coherent profiler windows (DP-008)
+
+The foreground now retires one fixed bank before formatting, while callback
+and foreground zones continue into the other bank. Each zone has one writer;
+only the bank/sequence handoff masks IRQs. The final target record is 32 bytes,
+with two banks of 32 records. Optional ITM makes one attempt and counts drops.
+Normal/profile builds, all Daisy host tests, ten parser tests and the opt-in ITM
+translation-unit compile pass. The compiled handoff has no loop in its mask;
+the compiled ITM path has no readiness polling loop.
+
+Same established 90-second eight-Mono combined workload as DP-003: dual
+oscillators, moving modulation, 512-frame loop, crossfade, SD audition, 135
+live MIDI bursts, Mono fallback, lock recording, arp, Pattern copy/load and
+960,000 internal capture frames. All workload checks pass. No independent
+output acquisition or listening was performed.
+
+| Capture suffix | Profiler | Outer calls | Mean cycles | Peak cycles | Inner calls / >=80 | Missing outer / inner |
+|---|---|---:|---:|---:|---:|---:|
+| `150137` | DP-003 legacy window | 90,030 | 292,930 | 362,453 | 90,000 / 0 | unknown / 0 |
+| `151703` | DP-008 initial 40-byte record | 90,039 | 292,556 | 363,958 | 90,000 / 0 | 0 / 0 |
+| `152133` | DP-008 final 32-byte record | 90,032 | 292,564 | 360,382 | 90,000 / 0 | 0 / 0 |
+
+The final mean is 0.12% below the preceding legacy run, and its peak is
+75.0796% of the 480,000-cycle block budget. These short whole-image screens
+check instrumentation in the workload; they do not isolate profiler overhead
+or demonstrate a callback speedup. The legacy reader/reset race can omit
+peaks, and code/data placement differs. Use the same new profiler in both
+images for subsequent performance decisions; retain every historical capacity
+finding and the full HV-019/output/soak gates.
+
+All new runs have zero sampled stream underruns/console drops. Final profile
+map: AXI 487,912 bytes, CPU D2 206,656, D2 DMA 22,268, DTCM 65,152 and ITCM
+64,992. `MEMSTATS`: heap capacity 36,376, used/peak/failures 0; stack free minimum
+58,960 of 65,536 bytes. The optional ITM build is compile/host verified only;
+physical unavailable/saturated/draining trace acceptance remains open.
+
+Evidence: `logs/stereo-0-ladder-20261001-{150137,151703,152133}.{json,log}`,
+`logs/dp008-screen.log`, `logs/dp008-final-screen.log`. Initial profile BIN SHA-256
+`ba4702d4ad418b998bb5d1799e14dde7edbd9a119895bc4ae0323fa357899465`;
+final `logs/dp008-final-profile.bin` SHA-256
+`3cfa3800f85e17b82e27f50d3758c157fb5dc9522ddd30c4a3c1ad5218d946cf`.
+Base commit `3608587d` plus DP-008. An immediate post-flash harness start preceded
+USB enumeration and was retried after readiness; the measured run above passed.

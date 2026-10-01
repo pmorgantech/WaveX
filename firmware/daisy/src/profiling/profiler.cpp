@@ -1,7 +1,5 @@
 #include "profiling/profiler.h"
 
-#include <cstring>
-
 #if WAVEX_PROFILING_ENABLED
 #include "util/scopedirqblocker.h"
 #endif
@@ -53,18 +51,6 @@ uint32_t CyclesToNanoseconds(uint32_t cycles) {
     return static_cast<uint32_t>((static_cast<uint64_t>(cycles) * 1000ull) / mhz);
 }
 
-void ProfileZone::Reset() {
-    total_cycles = 0;
-    min_cycles = UINT32_MAX;
-    max_cycles = 0;
-    entry_count = 0;
-    last_cycles = 0;
-}
-
-uint32_t ProfileZone::GetAvgCycles() const {
-    return entry_count ? static_cast<uint32_t>(total_cycles / entry_count) : 0;
-}
-
 void ProfileZone::GetStats(float& avg_us, float& min_us, float& max_us) const {
     avg_us = CyclesToMicroseconds(GetAvgCycles());
     min_us = min_cycles == UINT32_MAX ? 0.0f : CyclesToMicroseconds(min_cycles);
@@ -78,19 +64,12 @@ void ProfileZone::GetStatsNs(uint32_t& avg_ns, uint32_t& min_ns, uint32_t& max_n
 }
 
 #if WAVEX_PROFILING_ENABLED
-ProfileZone Profiler::zones_[PROFILE_MAX_ZONES];
-uint32_t Profiler::zone_count_ = 0;
+ProfileWindows<PROFILE_MAX_ZONES> Profiler::windows_;
 #endif
 
 uint32_t Profiler::RegisterZone(const char* name) {
 #if WAVEX_PROFILING_ENABLED
-    if (zone_count_ >= PROFILE_MAX_ZONES) {
-        return UINT32_MAX;
-    }
-    ProfileZone& zone = zones_[zone_count_];
-    zone.name = name;
-    zone.Reset();
-    return zone_count_++;
+    return windows_.Register(name);
 #else
     (void)name;
     return 0;
@@ -107,31 +86,21 @@ uint32_t Profiler::Begin() {
 
 void Profiler::End(uint32_t zone_id, uint32_t start_cycles) {
 #if WAVEX_PROFILING_ENABLED
-    if (zone_id >= zone_count_) {
-        return;
-    }
-
-    uint32_t end_cycles = GetCycles();
-    uint32_t elapsed = end_cycles - start_cycles;
-
-    ProfileZone& zone = zones_[zone_id];
-    zone.last_cycles = elapsed;
-    zone.total_cycles += elapsed;
-    zone.entry_count++;
-
-    if (elapsed < zone.min_cycles) {
-        zone.min_cycles = elapsed;
-    }
-    if (elapsed > zone.max_cycles) {
-        zone.max_cycles = elapsed;
-    }
-
+    auto* zone = windows_.Record(zone_id, start_cycles, GetCycles());
 #if WAVEX_PROFILING_ITM_ENABLED
-    if ((ITM->TCR & ITM_TCR_ITMENA_Msk) && (ITM->TER & (1U << 0))) {
-        while (ITM->PORT[0].u32 == 0) {
-        }
-        ITM->PORT[0].u32 = (zone_id << 24) | (elapsed & 0xFFFFFF);
+    if (zone) {
+        struct ItmSink {
+            bool Enabled() const { return (ITM->TCR & ITM_TCR_ITMENA_Msk) && (ITM->TER & 1u); }
+            bool Ready() const { return ITM->PORT[0].u32 != 0; }
+            void Write(uint32_t value) { ITM->PORT[0].u32 = value; }
+        } sink;
+        // Serialize a single readiness test + write; never spin on the port.
+        daisy::ScopedIrqBlocker lock;
+        if (!TryTrace(sink, (zone_id << 24) | (zone->last_cycles & 0xFFFFFF)))
+            ++zone->trace_dropped;
     }
+#else
+    (void)zone;
 #endif
 #else
     (void)zone_id;
@@ -139,37 +108,13 @@ void Profiler::End(uint32_t zone_id, uint32_t start_cycles) {
 #endif
 }
 
-const ProfileZone* Profiler::GetZone(uint32_t zone_id) {
+ProfileWindow Profiler::TakeWindow() {
 #if WAVEX_PROFILING_ENABLED
-    if (zone_id >= zone_count_) {
-        return nullptr;
-    }
-    return &zones_[zone_id];
-#else
-    (void)zone_id;
-    return nullptr;
-#endif
-}
-
-void Profiler::ResetAll() {
-#if WAVEX_PROFILING_ENABLED
-    // Runs from the main loop while End() runs from the audio ISR and does a
-    // non-atomic 64-bit total_cycles += (two 32-bit stores on Cortex-M7).
-    // Without this, ResetAll() can interleave mid-update and leave a
-    // zone's total_cycles torn (high/low word from different values), not
-    // just lose a sample.
+    windows_.PrepareNext();
     daisy::ScopedIrqBlocker lock;
-    for (uint32_t i = 0; i < zone_count_; ++i) {
-        zones_[i].Reset();
-    }
-#endif
-}
-
-uint32_t Profiler::GetZoneCount() {
-#if WAVEX_PROFILING_ENABLED
-    return zone_count_;
+    return windows_.PublishNext();
 #else
-    return 0;
+    return {};
 #endif
 }
 

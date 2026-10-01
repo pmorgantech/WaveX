@@ -2,6 +2,7 @@
 
 #include "stm32h7xx.h"
 
+#include "profiling/profile_window.hpp"
 #include <cstddef>
 #include <cstdint>
 
@@ -34,34 +35,17 @@ float CyclesToMicroseconds(uint32_t cycles);
 // into every image for the sake of a bench-only dump.
 uint32_t CyclesToNanoseconds(uint32_t cycles);
 
-struct ProfileZone {
-    const char* name = nullptr;
-    uint64_t total_cycles = 0;
-    uint32_t min_cycles = UINT32_MAX;
-    uint32_t max_cycles = 0;
-    uint32_t entry_count = 0;
-    uint32_t last_cycles = 0;
-
-    void Reset();
-    uint32_t GetAvgCycles() const;
-    void GetStats(float& avg_us, float& min_us, float& max_us) const;
-    /// Same figures in integer nanoseconds - printable under newlib-nano.
-    void GetStatsNs(uint32_t& avg_ns, uint32_t& min_ns, uint32_t& max_ns) const;
-};
-
 class Profiler {
    public:
     static uint32_t RegisterZone(const char* name);
     static uint32_t Begin();
     static void End(uint32_t zone_id, uint32_t start_cycles);
-    static const ProfileZone* GetZone(uint32_t zone_id);
-    static void ResetAll();
-    static uint32_t GetZoneCount();
+    // Foreground only, before formatting output. View expires on the next call.
+    static ProfileWindow TakeWindow();
 
    private:
 #if WAVEX_PROFILING_ENABLED
-    static ProfileZone zones_[PROFILE_MAX_ZONES];
-    static uint32_t zone_count_;
+    static ProfileWindows<PROFILE_MAX_ZONES> windows_;
 #endif
 };
 

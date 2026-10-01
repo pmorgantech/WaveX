@@ -748,6 +748,7 @@ void InitDSP(bool sdram_available) {
 
 #if WAVEX_PROFILING_ENABLED
 static void PrintProfilingStats(DaisySeed& hw) {
+    const auto window = WaveX::Profiling::Profiler::TakeWindow();
     WaveX::Log::PrintLine("\n=== Profiling Stats ===");
     // The target parameters every window was measured under, from the
     // running hardware and the build - the callback-headroom gate
@@ -770,9 +771,8 @@ static void PrintProfilingStats(DaisySeed& hw) {
                           (unsigned)WaveX::Profiling::OutputProbe::kSeed,
                           (unsigned)WaveX::Profiling::OutputProbe::kFramesPerSymbol);
 #endif
-    uint32_t zone_count = WaveX::Profiling::Profiler::GetZoneCount();
-    for (uint32_t i = 0; i < zone_count; ++i) {
-        const auto* zone = WaveX::Profiling::Profiler::GetZone(i);
+    for (uint32_t i = 0; i < window.count; ++i) {
+        const auto* zone = &window.zones[i];
         if (!zone || zone->entry_count == 0)
             continue;
         // Nanoseconds, not %f microseconds: newlib-nano's vfprintf has no
@@ -784,12 +784,15 @@ static void PrintProfilingStats(DaisySeed& hw) {
         // periodic callback-headroom gate consumes the cycle fields directly;
         // converting back from integer nanoseconds would add rounding error.
         WaveX::Log::PrintLine(
-            "%s: calls=%u avg_cycles=%u max_cycles=%u min_cycles=%u last_cycles=%u "
+            "%s: calls=%u avg_cycles=%u max_cycles=%u window_seq=%u trace_dropped=%u "
+            "min_cycles=%u last_cycles=%u "
             "avg=%u ns max=%u ns min=%u ns last=%u ns",
             zone->name,
             (unsigned)zone->entry_count,
             (unsigned)zone->GetAvgCycles(),
             (unsigned)zone->max_cycles,
+            (unsigned)window.sequence,
+            (unsigned)zone->trace_dropped,
             (unsigned)(zone->min_cycles == UINT32_MAX ? 0u : zone->min_cycles),
             (unsigned)zone->last_cycles,
             (unsigned)avg_ns,
@@ -1538,7 +1541,6 @@ int main(void) {
 #if WAVEX_PROFILING_ENABLED
         if (current_time - last_profile_print >= 5000) {
             PrintProfilingStats(hw);
-            WaveX::Profiling::Profiler::ResetAll();
             last_profile_print = current_time;
         }
 #endif

@@ -209,16 +209,32 @@ Real zones already registered in `audio_engine.cpp`: `audio_callback`,
 `sd_refill` — grep `PROFILE_SCOPE`/`PROFILE_REGISTER_ZONE` there for live
 examples.
 
-Read results via `Profiler::GetZoneCount()` / `Profiler::GetZone(i)`
-(`main.cpp:121-123` dumps every zone this way), which returns a
-`ProfileZone` carrying `total_cycles`, `min_cycles`, `max_cycles`,
-`entry_count`, `last_cycles`, plus `GetAvgCycles()` and
-`GetStats(avg_us, min_us, max_us)` for the converted form.
-`Profiler::ResetAll()` clears every zone's counters — it runs from the main
-loop while `End()` runs from the audio ISR, so it takes a
-`ScopedIrqBlocker` internally to avoid tearing the non-atomic 64-bit
-`total_cycles` accumulator (`profiler.cpp`, fixed in the same session this
-doc was corrected).
+Call `Profiler::TakeWindow()` once from foreground before printing. It returns
+an immutable `ProfileWindow` (`zones`, `count`, `sequence`), valid until the
+next call. The inactive bank is cleared with IRQs enabled; only the constant
+size bank/sequence handoff masks interrupts. No counter copying, clearing or
+formatting runs in that mask. Interrupts record into the new bank throughout
+printing; a peak arriving after a zone is printed is retained for the next
+window. The 64-bit totals cannot tear while being read.
+
+Register zones before audio starts. Each zone has one writer context: the
+callback owns `audio_callback`/`voice_*`; the foreground owns the I/O/conversion
+zones. A scope belongs to the window active when it ends, including one that
+crosses the boundary. Do not share one zone between foreground and interrupts.
+`ProfileZone` provides raw counters, `GetAvgCycles()` and converted time helpers.
+
+Each report includes `window_seq` and `trace_dropped`. The capture parser accepts
+legacy files for diagnostic summaries, labels their continuity unknown and
+requires consecutive coherent outer windows for new gate results. Missing
+inner windows also block gate recording. A capture beginning or ending between
+reports covers only its observed complete windows. The separate inner budget
+mailbox retains its existing callback-counted boundaries.
+
+`WAVEX_PROFILING_ITM_ENABLED` is off by default. When explicitly compiled in,
+trace publication tests the enabled/ready bits once under a short IRQ mask,
+writes one word if ready, or increments that zone's drop count. It never waits
+for a debugger or FIFO space. Keep ITM off for ordinary capacity comparisons;
+its optional masking and MMIO costs are additional instrumentation.
 
 For peak attribution, also enable `WAVEX_PROFILE_CALLBACK_DETAIL=ON` in a
 separate profiling build directory. This adds bounded stage timing through the

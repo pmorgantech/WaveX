@@ -2022,6 +2022,36 @@ contrast, touch feel or rendering/audio behavior under load.
 
 ## HV-019 — Note-group allocation policy
 
+**DP-008 coherent-profiler follow-up (2026-10-01, open):** the foreground
+consumes numbered immutable banks; a callback finishing during printing belongs
+to the next report. Host boundary/64-bit/DWT-wrap and disabled/full/ready trace
+tests pass, together with parser gap/rollover/malformed-record regressions.
+
+The final QSPI/-O2 profile image (detail/ITM off), SHA-256
+`3cfa3800f85e17b82e27f50d3758c157fb5dc9522ddd30c4a3c1ad5218d946cf`,
+passes the selected 90-second eight-Mono/dual-oscillator/SD/recording/arp/live-input
+screen. `logs/stereo-0-ladder-20261001-152133.{json,log}` retains 18 inner
+windows / 90,000 calls, zero gaps or >=80% calls, no sampled underruns/drops,
+and consecutive outer windows: 90,032 calls, mean 292,564, maximum 360,382
+cycles (75.0796%). Heap reserve is 36,376 bytes and measured stack free minimum
+58,960 of 65,536 bytes. See the [profiler evidence](callback-performance-log.md#2026-10-01--coherent-profiler-windows-dp-008)
+for the comparison limits and initial layout screen. Firmware disassembly
+confirms the handoff mask contains no loop/counter clearing; the optional ITM
+translation unit compiles and has no readiness polling loop. This is selected
+board coverage, not full capacity, SWO delivery, listening or output acceptance.
+
+- [ ] Repeat the full accepted combined-load and mixed-channel workloads with
+  a QSPI/-O2 profile image, detail and ITM off. Keep image hashes and raw captures;
+  require consecutive outer `window_seq` and inner window IDs, consistent
+  count/mean/range, no underruns and the existing capacity/output/soak criteria.
+  Historical mutable-profiler captures remain diagnostic evidence; this fix
+  does not retroactively qualify them.
+- [ ] With optional ITM explicitly enabled, test absent, saturated and draining
+  trace sinks while audio runs. Verify progress and drop counts without any
+  waiting, measure its additional cost, then restore ITM off. Host sink tests
+  do not establish SWO delivery or physical audio continuity.
+
+
 **2026-09-30 implicit ladder reference — host only, listening pending:**
 the [SSM2044 comparison](features/virtual-analog-filters.md#ssm2044-notes-and-runnable-comparison)
 adds an offline nonlinear-loop variation and A/B renders. Six solver/core tests

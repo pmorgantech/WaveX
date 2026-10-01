@@ -422,9 +422,11 @@ host tests or a short callback screen as the full Phase 2.5 gate.
 
 ### Daisy allocation and real-time efficiency audit — 2026-10-01
 
-**Status: DP-004–DP-009 open.** Fixed items retain their hardware acceptance
+**Status: DP-004–DP-007 and DP-009 open.** Fixed items retain their hardware acceptance
 in [HV-016n](hardware-validation.md#hv-016--bank-sd-transactions) and
-[HV-021](hardware-validation.md#hv-021--usb-console-and-daisy-rtt).
+[HV-021](hardware-validation.md#hv-021--usb-console-and-daisy-rtt),
+[HV-034](hardware-validation.md#hv-034--frontend-note-browser-and-load-recovery) and
+[HV-019](hardware-validation.md#hv-019--note-group-allocation-policy).
 Review began at `2320b131`, using the supplied `daisy_h750_embedded_notes.md`
 and refined `daisy_h750_embedded_notes-1.md`, checkout-local CodeGraph,
 application/vendor source and linked ELF inspection. These are Phase 2
@@ -527,24 +529,6 @@ or audio-continuity result is claimed by this review.
    four stereo voices against the eight-mono control with matched DWT, image
    placement and listening (HV-019). No gain is asserted before measurement.
    Principles 1, 5, 6 and 10: duplicate preparation with separate required histories.
-
-8. **DP-008 — Medium: make optional profiling bounded and its windows coherent.**
-   Owner: [profiler](../firmware/daisy/src/profiling/profiler.cpp) and
-   [`PrintProfilingStats`](../firmware/daisy/src/main.cpp).
-   `GetZone` exposes ISR-updated counters, including a 64-bit total, while the
-   foreground reads them repeatedly for one report. `ResetAll` is protected,
-   but it runs after printing: a peak arriving after its zone was read can be
-   reset without being reported. Publish a coherent completed window with one
-   bounded ownership handoff/snapshot-and-reset; format outside the interrupt
-   mask and keep foreground-owned zones explicit. Use sequence/count checks to
-   expose missing windows; preserve the separate callback-budget mailbox.
-   Additionally, opt-in `WAVEX_PROFILING_ITM_ENABLED` makes `Profiler::End` spin
-   until an ITM port is ready, including from the callback. It is **off by
-   default**; replace the wait with a bounded attempt/drop counter before using
-   that mode. Test rollover/snapshot boundaries and unavailable/saturated trace,
-   measure instrumentation overhead, and rerun affected profiling comparisons
-   in HV-019. Principles 1, 2, 6 and 10: instrumentation must neither block audio
-   nor silently omit part of a claimed measurement window.
 
 9. **DP-009 — Medium opportunity: reduce short-sample allocation slack.**
    Owner: foreground [`SampleMemMgr`](../firmware/daisy/src/memory.h).
