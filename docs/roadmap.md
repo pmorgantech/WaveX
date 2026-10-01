@@ -422,7 +422,7 @@ host tests or a short callback screen as the full Phase 2.5 gate.
 
 ### Daisy allocation and real-time efficiency audit — 2026-10-01
 
-**Status: DP-005–DP-007 and DP-009 open.** Fixed items retain their hardware acceptance
+**Status: DP-005, DP-007 and DP-009 open.** Fixed items retain their hardware acceptance
 in [HV-016n](hardware-validation.md#hv-016--bank-sd-transactions) and
 [HV-021](hardware-validation.md#hv-021--usb-console-and-daisy-rtt),
 [HV-034](hardware-validation.md#hv-034--frontend-note-browser-and-load-recovery) and
@@ -482,23 +482,6 @@ or audio-continuity result is claimed by this review.
    commands/`seq_commit` under rapid grid/lock edits plus live input, Song stop
    and Pattern load. Extend existing event/link attribution (HV-005/HV-019).
    Principles 1, 2, 5, 6 and 10: avoid broad copies for small logical changes.
-
-6. **DP-006 — Medium opportunity: measure resident PCM access locality.**
-   Owner: [`VoiceManager::RenderAdd` and source readers](../firmware/daisy/src/audio/voice_manager.hpp).
-   Resident playback indexes SDRAM PCM from the per-output-frame loop; stereo,
-   second oscillators and loop crossfades add source streams. Unity-rate access
-   is often sequential and cache reuse may help, so do not assume every read
-   stalls or that a staging copy wins. First run the already-proposed matched
-   SDRAM-versus-SRAM source experiment. If memory stalls dominate, evaluate
-   bounded local windows/runs with explicit ownership and a bounded high-rate
-   fallback; do not introduce callback allocation or unbounded prefetch work.
-   Preserve source retirement, Q24/long-region cursor behavior, sample rates,
-   loop seams, stereo and Held/DOC32 modes. Reuse CMSIS kernels where their
-   indexing/precision contract fits; a wholesale float-to-q15 rewrite or a
-   nonlinear-filter-to-biquad substitution is not supported by this review.
-   Compare raw output and DWT under mixed-channel/dual-source pressure, followed
-   by HV-019 and the owning loop/playback listening checks. Principles 1, 2, 9
-   and 10; this specializes the existing source-locality experiment below.
 
 7. **DP-007 — Medium opportunity: share stereo filter coefficient preparation.**
    Owner: [voice filter](../firmware/daisy/src/audio/voice_filter.hpp) and
@@ -584,8 +567,11 @@ or audio-continuity result is claimed by this review.
   costs before moving preparation out of the callback. Separate invariant
   preparation from sources that advance each slice; once-per-block matrix
   evaluation changes destination values and LFO-rate feedback. Consider a compact
-  prepared-map summary and an SDRAM-versus-SRAM source experiment after isolating
-  instruction-fetch costs. Narrow the remaining pre-callback dispatch outliers:
+  prepared-map summary. Revisit larger PCM working sets only if correlated
+  measurements implicate source stalls: the existing
+  [byte-controlled source experiment](callback-performance-log.md#2026-09-29--byte-controlled-resident-sample-memory-comparison)
+  shows only a 0.54% mean gain for its small-loop fixture and does not justify
+  a general callback PCM cache. Narrow the remaining pre-callback dispatch outliers:
   per-IRQ overlap currently starts at callback entry and cannot attribute
   earlier preemption or masked event-to-IRQ latency. Investigate UART queue-full
   bursts and repeated polling; coalesce replaceable telemetry where justified.

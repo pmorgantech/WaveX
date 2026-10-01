@@ -88,6 +88,18 @@ A separate detailed image skipped eight of sixteen DSP setups in its worst
 selected callback. Other callbacks rendered between replacements and needed
 all setup. Preserve that audio and event ordering when revisiting the design.
 
+**DP-006 review disposition (2026-10-01):** the audit's proposed first
+SDRAM-versus-SRAM experiment had already been completed on 2026-09-29. In the
+[one-byte-controlled comparison](callback-performance-log.md#2026-09-29--byte-controlled-resident-sample-memory-comparison),
+four interleaved runs use identical PCM and placement; SRAM improves pooled
+mean by about 0.54%, while its 86.90% / 86.58% peaks remain above the 80% target.
+These findings do not justify the lifetime, prefetch and fallback machinery of
+a general callback cache. Retain the existing resident readers. This resolves
+the proposed experiment, not locality for every sample/pitch/mixed-channel
+working set. Reopen a narrowly scoped candidate only if new correlated evidence
+shows source stalls dominate. Historical outer peaks also retain the DP-008
+mutable-window limitation; no capacity or output gate is closed by this decision.
+
 [HV-019](hardware-validation.md#hv-019--note-group-allocation-policy) retains:
 longer/mixed-channel capacity and soak, independent output checks on this exact
 bundle, normal-mix listening, earlier partial-block output findings, and the

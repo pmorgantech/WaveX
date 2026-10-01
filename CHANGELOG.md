@@ -13,6 +13,11 @@ versioning and release process.
 
 ### Fixed
 
+- DP-006: reconcile the PCM-locality audit with the already completed controlled
+  source-memory experiment. Its 0.54% mean gain does not justify a general
+  callback cache; retain the resident readers and conditional larger-working-set
+  investigation without repeating the completed experiment or closing gates.
+
 - DP-004: the live-note queue borrows an explicitly initialized, foreground-owned
   32 KiB serial ledger in CPU D2. Callback events, held-key state and atomic
   release watermarks remain in DTCM. Full-source, serial-wrap and release/Mono
