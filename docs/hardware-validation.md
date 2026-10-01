@@ -4334,6 +4334,32 @@ identities. SD save/reboot checks remain blocked by the unresolved write CRCs.
 
 ## HV-034 — Frontend note, browser and load recovery
 
+**DP-003 UART handoff follow-up (open):** On matched identified normal/profile
+images, exercise 4 Mbaud RX bursts up to a full 4 KiB pending span during SD
+activity. Require unchanged frame order/resynchronization, no unexpected RX
+loss, balanced notes and continuous output. Record `UARTSTATS` masked-body
+maximum and associated bytes; separately measure total IRQ-off duration and
+event-to-SAI-entry delay, which this counter does not cover. Include DMA wrap,
+pending/scanner overflow and recovery. Retain HV-019's full-load and listening
+criteria; a short screen does not close them.
+
+**2026-10-01 selected DP-003 evidence:** Three host tests cover held-buffer
+ownership across producer overflow, alternating reuse and 100 fragmented
+frames through the real scanner/CRC. Normal/profile builds pass; D2 DMA remains
+22,268 B and normal DTCM 65,152 B. Profile BIN SHA-256
+`1e97e3d34c1ad28670be5c0bedf55e8a2cd135fc52e39f49621a2a8a2aafc457`
+passed a 90-second eight-Mono combined-load screen (135 injected MIDI bursts,
+SD audition, internal capture and one Pattern save/load copy). Sampled underruns
+and console drops stayed zero. Afterwards `UARTSTATS` reported 33,078 RX bytes,
+zero RX overflow and a 925-cycle maximum timed handoff body associated with an
+18-byte span. This is an observed body cost, not a measured before/after win or
+full 4 KiB burst qualification. The callback screen's outer peak was 362,453
+cycles (75.5110%); 18 inner windows contained 90,000 calls with no missing
+windows or >=80% calls. The outer profiler's DP-008 window caveat still applies.
+Evidence: `logs/dp003-screen.log`,
+`logs/stereo-0-ladder-20261001-150137.{json,log}`. Hardware DFU entry from the
+fixed CDC image also succeeded; USB physical/listening acceptance remains open.
+
 - [ ] FA-007 / HV-043f: admit a Process mutation, discard it before Daisy while
   continuing heartbeat and GET replies. After five seconds the UI reports an
   unconfirmed outcome and obtains a new authoritative read before edit readiness.

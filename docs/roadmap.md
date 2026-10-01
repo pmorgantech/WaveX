@@ -422,15 +422,14 @@ host tests or a short callback screen as the full Phase 2.5 gate.
 
 ### Daisy allocation and real-time efficiency audit — 2026-10-01
 
-**Status: DP-003–DP-009 open.** Fixed items retain their hardware acceptance
+**Status: DP-004–DP-009 open.** Fixed items retain their hardware acceptance
 in [HV-016n](hardware-validation.md#hv-016--bank-sd-transactions) and
 [HV-021](hardware-validation.md#hv-021--usb-console-and-daisy-rtt).
 Review began at `2320b131`, using the supplied `daisy_h750_embedded_notes.md`
 and refined `daisy_h750_embedded_notes-1.md`, checkout-local CodeGraph,
 application/vendor source and linked ELF inspection. These are Phase 2
 reliability/capacity and memory follow-ups, not new features or a change to the
-user's continuation exception. Prioritize DP-003; performance candidates
-require matched DWT evidence before adoption. Apply the
+user's continuation exception. Performance candidates require matched DWT evidence before adoption. Apply the
 [project principles](project-principles.md), retain the
 [accepted callback bundle](callback-optimization-notes.md), and extend the owning
 [hardware procedures](hardware-validation.md) with each implementation.
@@ -464,24 +463,6 @@ Evidence identity: normal BIN SHA-256
 libDaisy `9498417add4a4c76bc10737d5e9f43750a4da639`. Concurrent changes and diagnostic
 configurations require fresh maps. No new hardware timing, allocator-exhaustion
 or audio-continuity result is claimed by this review.
-
-3. **DP-003 — High: shorten the UART receive interrupt mask.**
-   Owner: Daisy UART transport and its foreground scanner.
-   [`pull_pending_into_frame_buffer`](../firmware/daisy/src/comm/daisy_uart_link.cpp)
-   holds `ScopedIrqBlocker`/PRIMASK across `FrameScanner::Append`. With current
-   limits this copies up to 4 KiB; scanner overflow can also compact retained
-   bytes with `memmove`. This masks the audio interrupt even though the UART
-   IRQ itself has lower priority. CRC scanning occurs outside this mask already.
-   Model producer-owned pending storage and consumer-owned detached spans, or
-   a bounded SPSC byte ring, so the critical section publishes ownership/indexes
-   and bulk copying/parsing happens with audio interrupts enabled. A detached
-   span must remain unavailable to IRQ reuse until consumed.
-   Preserve overflow/resynchronization accounting and byte order; regress wrap,
-   full buffers and fragmented frames. Measure maximum IRQ-off duration and
-   event-to-SAI-entry delay during 4 Mbaud bursts plus SD activity, alongside
-   callback/output continuity and RX loss in HV-019/HV-034. This is a concrete
-   follow-up to event/link attribution below, not a measured deadline miss.
-   Principles 1, 2, 5 and 6: global masking delays a ready audio callback.
 
 4. **DP-004 — Medium opportunity: separate cold note identity state from DTCM.**
    Owner: [`LiveNoteQueue`](../firmware/daisy/src/audio/live_note_queue.hpp) and

@@ -21,6 +21,11 @@ void UartLinkPumpTx();
 // Main-loop-only admission for background traffic. Includes active DMA.
 bool UartLinkTxIdle();
 void UartLinkLogStats();
+struct UartRxStats {
+    uint32_t bytes, overflows, mask_max_cycles, mask_max_bytes;
+};
+// Foreground snapshot; mask timing is present only in profiling builds.
+UartRxStats UartLinkRxStats();
 
 #if WAVEX_DAISY_UART_PERF_DEBUG
 // Per-interval cost and throughput of the inter-MCU link. Reading RESETS the

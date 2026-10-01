@@ -8,12 +8,14 @@
 #include "comm/log_ring.h"
 #include "daisy_inter_mcu_message_handlers.h"
 #include "daisy_seed.h"
+#include "memory_sections.h"
 #include "sys/dma.h"
 #include "uart4_dma_transport.h"
 #include "util/scopedirqblocker.h"
 
 #include "../../shared/spi_protocol/sequence_tracker.hpp"
 #include "../../shared/uart_protocol/frame_scanner.hpp"
+#include "comm/rx_pending.hpp"
 #include <algorithm>
 #include <cstring>
 
@@ -73,8 +75,7 @@ static uart_perf_t s_perf;
 alignas(32) static DMA_BUFFER_MEM_SECTION uint8_t s_uart_rx_dma[RX_BUFFER_SIZE];
 alignas(32) static DMA_BUFFER_MEM_SECTION uint8_t
     s_uart_tx_dma[UART_MAX_PAYLOAD + UART_FRAME_OVERHEAD];
-static uint8_t s_rx_pending[RX_PENDING_CAPACITY];
-static volatile size_t s_rx_pending_len = 0;
+WAVEX_BACKGROUND_DATA static RxPending<RX_PENDING_CAPACITY> s_rx_pending;
 
 // RX frame extraction: shared scan/consume policy (frame_scanner.hpp,
 // review P3.14) over caller-provided storage. Single-context: only the
@@ -94,6 +95,9 @@ static uint16_t s_next_sequence = 1;
 static uart_stats_t s_stats;
 static bool s_initialized = false;
 static bool s_dma_listening = false;
+#if WAVEX_PROFILING_ENABLED
+static uint32_t s_rx_mask_max_cycles = 0, s_rx_mask_max_bytes = 0;
+#endif
 
 // Reboot-aware duplicate/out-of-order gate for the peer's RX sequence
 // stream (shared with the SPI path's implementation - see
@@ -111,40 +115,54 @@ void append_rx_data_isr(const uint8_t* data, size_t len) {
     // We must copy it immediately to avoid reading recycled data on the next wraparound.
     // The transport already invalidated these cache lines, so the data is valid.
 
-    if (len > RX_PENDING_CAPACITY) {
-        data += (len - RX_PENDING_CAPACITY);
-        len = RX_PENDING_CAPACITY;
+    const auto result = s_rx_pending.Append(data, len);
+    if (result.truncated) {
         s_stats.queue_overflows++;
         s_stats.rx_overflows++;
     }
 
-    if (s_rx_pending_len + len > RX_PENDING_CAPACITY) {
+    if (result.discarded_pending) {
         // Overflow already means at least one frame is lost. Drop the stale
         // pending span and let the scanner resynchronize instead of doing a
         // multi-kilobyte memmove inside the UART DMA interrupt.
-        s_rx_pending_len = 0;
         s_stats.frame_sync_errors++;
         s_stats.rx_overflows++;
     }
 
-    // Copy from DMA buffer into our pending buffer
-    // This MUST happen before the transport's next callback overwrites the DMA circular buffer.
-    std::memcpy(s_rx_pending + s_rx_pending_len, data, len);
-    s_rx_pending_len += len;
-    s_stats.rx_bytes += len;
+    s_stats.rx_bytes += static_cast<uint32_t>(result.accepted);
 }
 
 void pull_pending_into_frame_buffer() {
-    daisy::ScopedIrqBlocker lock;
-    if (s_rx_pending_len == 0) {
-        return;
+    RxPending<RX_PENDING_CAPACITY>::Span span;
+#if WAVEX_PROFILING_ENABLED
+    uint32_t cycles;
+#endif
+    {
+        daisy::ScopedIrqBlocker lock;
+#if WAVEX_PROFILING_ENABLED
+        const uint32_t start = DWT->CYCCNT;
+#endif
+        span = s_rx_pending.Detach();
+#if WAVEX_PROFILING_ENABLED
+        cycles = DWT->CYCCNT - start;
+#endif
     }
+#if WAVEX_PROFILING_ENABLED
+    if (cycles > s_rx_mask_max_cycles) {
+        s_rx_mask_max_cycles = cycles;
+        s_rx_mask_max_bytes = static_cast<uint32_t>(span.size);
+    }
+#endif
+    if (!span.size)
+        return;
     WaveX::UartProtocol::ScanStats append_stats{};
-    if (s_scanner.Append(s_rx_pending, s_rx_pending_len, append_stats) > 0) {
+    const bool overflow = s_scanner.Append(span.data, span.size, append_stats) > 0;
+    s_rx_pending.Release();
+    if (overflow) {
+        daisy::ScopedIrqBlocker lock;
         s_stats.queue_overflows++;
         s_stats.rx_overflows++;
     }
-    s_rx_pending_len = 0;
 }
 
 void process_rx_frames() {
@@ -377,7 +395,7 @@ void stop_dma_listener() {
 
     // Clear buffers after stopping
     std::memset(s_uart_rx_dma, 0, RX_BUFFER_SIZE);
-    s_rx_pending_len = 0;
+    s_rx_pending.Init();
     s_scanner.Clear();
 }
 
@@ -419,7 +437,7 @@ void UartLinkInit(daisy::DaisySeed* hw) {
     }
     s_stats = {};
     s_next_sequence = 1;
-    s_rx_pending_len = 0;
+    s_rx_pending.Init();
     s_scanner.Clear();
     s_tx_head = 0;
     s_tx_tail = 0;
@@ -472,8 +490,12 @@ int UartLinkSend(uint16_t msg_type, const void* payload, uint16_t len) {
     // reintroduced here AND in process_tx_queue.
 
     if (s_tx_count >= static_cast<int>(MSG_QUEUE_SIZE)) {
-        s_stats.queue_overflows++;
-        s_stats.tx_queue_full++;
+        uint32_t overflows;
+        {
+            daisy::ScopedIrqBlocker lock;
+            overflows = ++s_stats.queue_overflows;
+            ++s_stats.tx_queue_full;
+        }
         // Once per burst, not once per attempt: callers retry every
         // main-loop pass (a directory listing, a binding refresh), and a
         // line per attempt flooded the log ring badly enough to drop the
@@ -484,7 +506,7 @@ int UartLinkSend(uint16_t msg_type, const void* payload, uint16_t len) {
         if (s_last_full_ms == 0 || (now - s_last_full_ms) >= 1000u) {
             UART_LOGE("daisy_uart",
                       "TX queue full (%lu overflows so far)",
-                      static_cast<unsigned long>(s_stats.queue_overflows));
+                      static_cast<unsigned long>(overflows));
         }
         s_last_full_ms = now ? now : 1u;
         return -1;
@@ -641,9 +663,9 @@ void UartLinkProcess() {
     }
 
     // Detect frame buffer stuck in error state
-    // If frame_len is zero repeatedly but DMA is still receiving data (s_rx_pending_len > 0),
+    // If frame_len is zero repeatedly but DMA still has pending bytes,
     // the parser is unable to extract valid frames
-    if (s_scanner.Buffered() == 0 && s_rx_pending_len > 0) {
+    if (s_scanner.Buffered() == 0 && s_rx_pending.HasPending()) {
         consecutive_parse_failures++;
         if (consecutive_parse_failures > 50 && (now - last_error_recovery > 2000)) {
             if (s_hw)
@@ -744,6 +766,20 @@ void UartLinkLogStats() {
               s_stats.tx_errors,
               s_stats.seq_drops,
               s_stats.seq_resyncs);
+}
+
+UartRxStats UartLinkRxStats() {
+    UartRxStats stats{};
+    {
+        daisy::ScopedIrqBlocker lock;
+        stats.bytes = s_stats.rx_bytes;
+        stats.overflows = s_stats.rx_overflows;
+    }
+#if WAVEX_PROFILING_ENABLED
+    stats.mask_max_cycles = s_rx_mask_max_cycles;
+    stats.mask_max_bytes = s_rx_mask_max_bytes;
+#endif
+    return stats;
 }
 
 #endif  // !WAVEX_SPI_LINK_ENABLED

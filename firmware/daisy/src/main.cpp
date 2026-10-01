@@ -291,6 +291,16 @@ static void DispatchConsoleCommand(const WaveX::Debug::Command& c) {
                           WaveX::Storage::SdSdio::CurrentSpeedIndex());
         }
 #endif
+#if !WAVEX_SPI_LINK_ENABLED
+    } else if (std::strcmp(c.verb, "UARTSTATS") == 0) {
+        const auto stats = WaveX::Comm::UartLinkRxStats();
+        size_t len = FormatOk(seq, reply, sizeof(reply));
+        len = AppendKvInt(reply, sizeof(reply), len, "rx_bytes", stats.bytes);
+        len = AppendKvInt(reply, sizeof(reply), len, "rx_overflow", stats.overflows);
+        len = AppendKvInt(reply, sizeof(reply), len, "profiled", WAVEX_PROFILING_ENABLED);
+        len = AppendKvInt(reply, sizeof(reply), len, "mask_max_cycles", stats.mask_max_cycles);
+        AppendKvInt(reply, sizeof(reply), len, "mask_max_bytes", stats.mask_max_bytes);
+#endif
     } else if (std::strcmp(c.verb, "HEAPCHECK") == 0) {
         // Bench-only, foreground: exercise newlib's failure propagation, then
         // prove a small allocation still works. No live allocations are freed.

@@ -13,6 +13,11 @@ versioning and release process.
 
 ### Fixed
 
+- DP-003: Daisy UART RX now detaches a producer buffer under a short interrupt
+  mask and copies/scans it with audio interrupts enabled. Two fixed CPU D2
+  buffers preserve byte order and overflow recovery while protecting a span
+  held by the foreground. Host ownership/framing tests and a selected loaded
+  board screen pass; full burst/entry-delay/output acceptance remains open.
 - DP-002: Daisy's newlib heap rejects out-of-region growth/shrink with ENOMEM,
   retains peak/failure counters and has a 16 KiB linker-enforced minimum reserve.
   Foreground conversion scratch moved to CPU D2, increasing the normal linked

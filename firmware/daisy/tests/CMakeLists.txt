@@ -372,6 +372,12 @@ function(add_wavex_test test_source)
         )
     endif()
 
+    if(test_name STREQUAL "rx_pending_test")
+        target_sources(${test_name} PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../shared/spi_protocol/protocol.cpp
+        )
+    endif()
+
     target_link_libraries(${test_name} PUBLIC
         wavex_test_lib
         Threads::Threads
