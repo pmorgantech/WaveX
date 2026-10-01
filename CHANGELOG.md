@@ -13,6 +13,11 @@ versioning and release process.
 
 ### Fixed
 
+- DP-001: Daisy USB CDC uses fixed, separate FS/HS class records in CPU D2
+  storage instead of allocating/freeing the general heap in USB interrupts.
+  Three real-driver host lifecycle regressions and the normal device build
+  pass; physical reconnect, DFU and loaded-audio acceptance remain open.
+
 - FA-007: Process mutations retain admission/target identity separately from GETs.
   Missing backend admission becomes unconfirmed after five seconds and requires
   authoritative reconciliation; active jobs survive re-entry/reconnect without replay.

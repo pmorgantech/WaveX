@@ -85,6 +85,7 @@ set(WAVEX_COLD_SOURCES
 set(FIRMWARE_NAME wavex-daisy)
 set(FIRMWARE_SOURCES
     src/main.cpp
+    src/usb/cdc_storage.cpp
     src/config.hpp
     src/comm/daisy_spi_link.cpp
     src/comm/daisy_inter_mcu_message_handlers.cpp
@@ -206,6 +207,13 @@ endif()
 # `set(DAISYSP_LIB DaisySP)` is the upstream way; the MIT/LGPL split of its
 # modules is in docs/LICENSES.md.
 add_subdirectory(libs/libDaisy)
+
+# Bind the pinned device CDC allocator to per-device static storage. Its init
+# and teardown can run from USB IRQs after StartAudio; they must not use newlib.
+set(WAVEX_CDC_SOURCE "${CMAKE_CURRENT_LIST_DIR}/libs/libDaisy/Middlewares/Patched/ST/STM32_USB_Device_Library/Class/CDC/Src/usbd_cdc.c")
+set_source_files_properties("${WAVEX_CDC_SOURCE}"
+    TARGET_DIRECTORY STM32_USB_DEVICE_LIBRARY
+    PROPERTIES COMPILE_OPTIONS "-include;${CMAKE_CURRENT_LIST_DIR}/src/usb/cdc_allocation.h")
 
 if(NOT WAVEX_SRAM_DEBUG)
     # DaisyProject.cmake defines BOOT_APP (the bootloader has already run
@@ -428,7 +436,7 @@ set_target_properties(${FIRMWARE_NAME} PROPERTIES
 # and builds clean under it - unlike the ESP32, where `#if CONFIG_FOO` on an
 # unset Kconfig bool is the idiomatic spelling and -Wundef is unusable.
 target_compile_options(${FIRMWARE_NAME} PRIVATE -Wall -Wextra -Wconversion -Wundef)
-foreach(vendor_target daisy STM32H7xx_HAL_Driver daisysp_modules)
+foreach(vendor_target daisy STM32H7xx_HAL_Driver STM32_USB_DEVICE_LIBRARY daisysp_modules)
     if(TARGET ${vendor_target})
         set_target_properties(${vendor_target} PROPERTIES SYSTEM TRUE)
     endif()

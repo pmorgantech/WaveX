@@ -11,6 +11,7 @@
 #include "memory_sections.h"
 #include "per/gpio.h"
 #include "stm32h7xx_hal.h"
+#include "usb/cdc_storage.h"
 
 #include "config.hpp"
 #include <atomic>
@@ -835,6 +836,7 @@ int main(void) {
     WaveX::MemorySections::InitCallbackSram();
 
     // Initialize USB CDC for debugging
+    wavex_cdc_storage_init();
     hw.usb_handle.Init(UsbHandle::FS_INTERNAL);
 
     // Route logging through the non-blocking ring before anything logs. See

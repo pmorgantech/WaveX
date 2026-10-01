@@ -422,12 +422,13 @@ host tests or a short callback screen as the full Phase 2.5 gate.
 
 ### Daisy allocation and real-time efficiency audit — 2026-10-01
 
-**Status: DP-001–DP-009 open; findings, not implemented optimizations.**
+**Status: DP-002–DP-009 open.** Fixed items retain their hardware acceptance
+in [HV-021](hardware-validation.md#hv-021--usb-console-and-daisy-rtt).
 Review began at `2320b131`, using the supplied `daisy_h750_embedded_notes.md`
 and refined `daisy_h750_embedded_notes-1.md`, checkout-local CodeGraph,
 application/vendor source and linked ELF inspection. These are Phase 2
 reliability/capacity and memory follow-ups, not new features or a change to the
-user's continuation exception. Prioritize DP-001–DP-003; performance candidates
+user's continuation exception. Prioritize DP-002–DP-003; performance candidates
 require matched DWT evidence before adoption. Apply the
 [project principles](project-principles.md), retain the
 [accepted callback bundle](callback-optimization-notes.md), and extend the owning
@@ -442,7 +443,7 @@ Qualify the notes against the actual target:
   linker/MPU layout and [ST's cache guidance](https://www.st.com/resource/en/application_note/an4839-level-1-cache-on-stm32f7-series-and-stm32h7-series-stmicroelectronics.pdf).
 - The inspected WaveX render/note/recording callback paths use fixed storage;
   sample loading, filesystem work, logging and CV bus writes stay in foreground
-  services. DP-001 exposes allocation in a reachable vendor IRQ lifecycle.
+  services. Include vendor IRQ lifecycles in allocation checks.
   Foreground sample allocation at owned publication/retirement boundaries remains
   valid; prohibiting every allocation after `StartAudio` is not this design.
 - Preserve sample-offset event order and sub-block modulation updates; blindly
@@ -462,25 +463,6 @@ Evidence identity: normal BIN SHA-256
 libDaisy `9498417add4a4c76bc10737d5e9f43750a4da639`. Concurrent changes and diagnostic
 configurations require fresh maps. No new hardware timing, allocator-exhaustion
 or audio-continuity result is claimed by this review.
-
-1. **DP-001 — High: remove USB CDC heap allocation from interrupt context.**
-   Owner: Daisy USB integration and the pinned libDaisy CDC patch.
-   `OTG_FS_IRQHandler` → HAL setup callback → `USBD_LL_SetupStage` → SetConfig
-   reaches `USBD_CDC_Init` in the compiled
-   [patched CDC driver](../firmware/daisy/libs/libDaisy/Middlewares/Patched/ST/STM32_USB_Device_Library/Class/CDC/Src/usbd_cdc.c).
-   It allocates class state with `USBD_malloc`; teardown uses `USBD_free`.
-   [USB configuration](../firmware/daisy/libs/libDaisy/src/usbd/usbd_conf.h)
-   maps these to the general heap. The linked init allocates 540 bytes with
-   `calloc`; linked `__malloc_lock` is a no-op. Enumeration/reconfiguration
-   can occur after audio starts. USB's lower priority does not make allocator
-   work deterministic or protect an interrupted foreground allocator.
-   Model fixed, per-device class storage initialized before IRQ service and
-   deterministically reused through reset/reconnect; preserve USB/DFU behavior
-   and independent instances where supported. Verify malloc/calloc/new/free
-   are absent from the IRQ path, including reconnect/error teardown, then run
-   simultaneous playback/storage and USB lifecycle tests in
-   [HV-021](hardware-validation.md#hv-021--usb-console-and-daisy-rtt) and HV-019.
-   Principles 1, 2 and 5: interrupt latency and allocator reentrancy.
 
 2. **DP-002 — High: enforce the system heap boundary and recover SRAM margin.**
    Owner: Daisy runtime/linker and foreground storage owners.

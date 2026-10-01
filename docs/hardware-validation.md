@@ -3404,6 +3404,24 @@ build the optional RTT QSPI image using the pinned source in `logging.md`.
   playback, capturing callback timing and listening for faults.
   **Pass:** No new underruns, command stalls or audio faults; callback timing
   remains within the phase gate. **Deferred:** resolve 021b before promotion.
+- [ ] **021e — Fixed CDC class storage (DP-001):** Use the normal QSPI image
+  and record its SHA256. While resident notes and an SD-backed audition run,
+  disconnect/reconnect USB and issue at least 100 host USB reset/configuration
+  cycles; distinguish host port reset from MCU reboot. After every cycle,
+  require fresh PING/STATE replies, advancing callbacks, balanced note releases
+  and no new stream underruns. Compare heap usage before/after and inspect the
+  linked CDC object: only `wavex_cdc_acquire`/`wavex_cdc_release` may supply its
+  class state, with no malloc/calloc/free references. Verify software DFU entry
+  and return to the same normal image. Repeat HS-device operation if fitted;
+  FS/HS state must remain separate. Listen/capture output during the resets;
+  host lifecycle tests alone do not establish physical continuity.
+
+**2026-10-01 DP-001 host/build evidence:** Three tests compile the real pinned
+CDC driver against the fixed-storage adapter, covering independent FS/HS state,
+100 reconfigurations, invalid release/owner/size and incomplete-init retry.
+The normal Daisy build passes; the CDC object references the fixed adapter and
+no general allocator. Device reconnect, DFU and active-audio checks above are
+not yet run for this change.
 
 **2026-09-19 bench:** Native ESP32 JTAG detected both HP cores without halting
 or resetting. Native USB console firmware flashed successfully, including an

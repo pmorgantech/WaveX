@@ -725,6 +725,12 @@ These rules are mandatory for all new code. Most past instability (SPI corruptio
 
 ## Debug console transport (as-built, 2026-09-19)
 
+Daisy's CDC class records have fixed per-device FS/HS storage in CPU D2,
+initialized before USB IRQs start. The build binds the pinned driver's allocation
+hooks to `usb/cdc_storage.cpp`; reconnect/configuration and teardown do not enter
+newlib's heap. USB peripheral DMA remains disabled by libDaisy, so this state is
+CPU-only and distinct from the non-cacheable DMA pool. See HV-021e for acceptance.
+
 ESP32 logs, screenshots and acknowledged debug commands use native USB
 Serial/JTAG; CH343 UART remains a ROM recovery/flash fallback. USB MIDI uses
 the separate OTG controller. Daisy normally uses its bounded USB CDC log ring;

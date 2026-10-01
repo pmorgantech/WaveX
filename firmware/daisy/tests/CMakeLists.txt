@@ -415,6 +415,7 @@ endforeach()
 
 # Real pinned FatFS plus controlled hardware completion for raw USB import.
 add_subdirectory(storage_io)
+add_subdirectory(usb_cdc)
 
 # Offline nonlinear-loop reference and listening renders. Not a device target.
 add_executable(ladder_compare ../../../tools/ladder_compare/render.cpp)
