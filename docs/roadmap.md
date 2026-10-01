@@ -55,7 +55,9 @@ that region without a UI freeze.
    resolution for the four-Track gate (HV-005).
 2. Close the [outstanding hardware checks](#outstanding-hardware-verification)
    for persistence, recovery, audio controls and feedback.
-3. Complete panel integration and MIDI synchronization below.
+3. Complete panel integration and MIDI synchronization below, including
+   browser touch navigation, saved-recording loop editing and measured PCNT
+   reliability ([HV-045](hardware-validation.md#hv-045--browser-touch-navigation-and-saved-recording-loop-editing)).
 4. Complete the callback capacity and one-hour soak requirements below.
 
 ### 2.C — Callback capacity checkpoint

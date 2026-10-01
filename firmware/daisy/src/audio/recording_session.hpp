@@ -20,6 +20,9 @@ class RecordingSession {
     void Process(
         const float* left, const float* right, float* out_l, float* out_r, uint32_t frames);
     bool Busy() const;
+    // Saved PCM has an ordinary Pool identity; the retained recording status
+    // must not prevent non-destructive Sample Edit changes.
+    bool ProtectsEdits(uint16_t sample) const { return Owns(sample) && !saved_; }
     bool Owns(uint16_t sample) const { return sample && status_.sample_id == sample; }
 
    private:

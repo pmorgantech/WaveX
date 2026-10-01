@@ -332,7 +332,12 @@ when the selected waveform shows one channel.
 Touch a parameter tile to select it for the navigation encoder; its push
 advances focus. Drag anywhere on a tile, including its fill bar and knob, to
 adjust it. Region and loop handles use the continuous waveform while held;
-the loop seam view appears after a loop-handle drag is released.
+choose **Regular / Seam** in the LOOP card while looping is enabled. Regular
+keeps loop markers in the continuous waveform; Seam aligns end | start for
+inspection and encoder editing. Active drags retain their coordinate system
+until release. Enabled loop marker edits retain the 256-frame streaming minimum.
+Saved recordings accept metadata edits while Recording remains visible;
+unfinished takes and render/Undo leases remain protected.
 
 Focus START, END, LOOP START or LOOP END, then use **Shift → Snap**.
 The Daisy searches at most 512 source frames either side of the marker.

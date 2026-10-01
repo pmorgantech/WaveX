@@ -4760,7 +4760,7 @@ void SetEditParams(uint16_t sample_id,
         return;
     }
 
-    if (s_recording.Get().Owns(sample_id) ||
+    if (s_recording.Get().ProtectsEdits(sample_id) ||
         (s_pool && s_pool->Find(sample_id) && s_pool->Find(sample_id)->leases)) {
         PushSampleMeta(*info);
         return;

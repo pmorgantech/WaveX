@@ -16,11 +16,16 @@ versioning and release process.
 - Sample browser hides dot directories, supports tappable ancestor breadcrumbs
   and touch scrolling through each bounded page, with More/Previous controls.
   Browser encoder events preserve movement beyond ten accumulated detents.
-
+- Saved recordings accept Sample Edit changes without dismissing Recording.
+  Enabled loop encoder edits keep the streaming minimum; metadata readback
+  cannot replace marker positions during an active drag.
 - Link diagnostics recognize current backend telemetry, rather than counting
   valid playhead, sequencer and editor replies as Unknown.
 
 ### Changed
+
+- Sample Edit offers an explicit Regular/Seam view selector while looping.
+
 
 - Added independent Interpolated/Held reconstruction per oscillator, selected
   from Instrument → Osc → Shift and retained by sound Revert and WXI. Held

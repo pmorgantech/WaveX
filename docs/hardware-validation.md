@@ -5063,3 +5063,40 @@ DFU erase-status USB error is recovered by retrying the identical artifact.
 The bench returns to an empty idle session with no probe/profiling firmware
 installed; final state is in `logs/mirage-doc-normal-final-state.json`.
 This does not close any unchecked factory, listening, recovery or capacity gate.
+
+## HV-045 — Browser touch navigation and saved-recording loop editing
+
+**Status:** Open — physical checks unrun.
+**Design:** [sample editing](features/offline-sample-editing.md),
+[panel integration](roadmap.md#phase-2--groovebox-core-sequencer-and-pads).
+
+**Setup:** Record both tested image identities; use a writable SD card with
+`/wavex/recordings`, nested folders and at least 45 WAVs in one folder. Use the
+connected touchscreen, encoders, Recording and Link diagnostics.
+
+1. Browse root and nested folders: neither `.` nor `..` may appear. Tap SD and
+   each path chip; each must list the addressed ancestor.
+2. Drag the file pane up/down, starting on a row and blank space. Reach each
+   page's end; use More/Previous, then encoder-select and audition a file on
+   every page. A drag must not accidentally open or audition an entry.
+3. Record, Save, then open Sample Edit before dismissing Recording. Toggle Loop,
+   drag LS/LE repeatedly and encoder-adjust them near each other. Loop must
+   remain enabled at valid bounds. Switch Regular/Seam: Regular retains handles;
+   Seam aligns end | start and supports loop encoder edits. Repeat on an ordinary
+   loaded WAV; verify unfinished takes stay protected.
+4. Reset Link counters; exercise idle, sequencer, editor and browse traffic.
+   Supported telemetry must not increment Unknown. Invalid/CRC and explicit
+   backend errors remain separate. Log any remaining unknown message type.
+5. Measure PCNT raw counts and emitted steps for 20 slow and 20 fast detents in
+   each direction, reversals and stationary bounce. Compare idle and browsing
+   under load; record missed/extra/reversed steps. PCNT1 expects four counts per
+   detent. Capture GPIO phases if raw counts differ before tuning the filter.
+
+**Pass criteria:** All files remain reachable, touch/encoder selection agrees,
+saved loop edits survive backend readback and supported traffic does not count
+as Unknown. Listen for audition interruptions during marker edits and record
+their duration; the existing stream reopen/prebuffer behavior needs acceptance.
+PCNT reliability remains open until measured detent/edge counts agree.
+
+**Blockers:** Physical panel/listening and encoder waveforms unmeasured for this
+change. This check does not close callback capacity or any phase gate.

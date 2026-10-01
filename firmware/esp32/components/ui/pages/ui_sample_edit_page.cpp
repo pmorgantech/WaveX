@@ -393,9 +393,13 @@ bool UISampleEditPage::layoutParamStrip() {
 void UISampleEditPage::buildBottomRow(lv_obj_t* parent) {
     lv_obj_t* loop_card = cardCreate(parent, kMargin, kBottomY, kLoopW, kBottomH);
     capsLabelCreate(loop_card, "LOOP", 16, 16);
-    loop_toggle_ = toggleCreate(loop_card,
-                                kLoopW - UI_PAGE_PAD - UI_TOGGLE_WIDTH,
-                                kBottomH - UI_PAGE_PAD - UI_TOGGLE_HEIGHT);
+    static const char* const views[] = {"Regular", "Seam"};
+    loop_view_ = segmentedCreate(loop_card, 16, 48, kLoopW - 32, UI_CONTROL_HEIGHT, views, 2);
+    segmentedSetOnSelect(loop_view_, [this](int index) {
+        seam_view_ = index == 1;
+        params_dirty_ = true;
+    });
+    loop_toggle_ = toggleCreate(loop_card, kLoopW - UI_PAGE_PAD - UI_TOGGLE_WIDTH, UI_PAGE_PAD);
     toggleSetOnChange(loop_toggle_, [this](bool on) {
         if (!has_sample_ || seam_pending_)
             return;
@@ -479,6 +483,7 @@ void UISampleEditPage::onExit() {
     marker_le_line_ = nullptr;
     loop_tint_ = nullptr;
     loop_toggle_ = Toggle{};
+    loop_view_ = Segmented{};
     channel_seg_ = Segmented{};
     channel_seg_mono_ = false;
     for (auto& c: cards_) {
@@ -648,6 +653,16 @@ void UISampleEditPage::clampMarkers() {
     if (loop_start_ >= loop_end_) {
         loop_start_ = loop_end_ > start_frame_ ? loop_end_ - 1 : start_frame_;
     }
+    if (loop_enabled_ && end_frame_ - start_frame_ >= kMinLoopFrames &&
+        loop_end_ - loop_start_ < kMinLoopFrames) {
+        if (focus_ == PARAM_LOOP_END) {
+            loop_start_ = std::min(loop_start_, end_frame_ - kMinLoopFrames);
+            loop_end_ = std::clamp(loop_end_, loop_start_ + kMinLoopFrames, end_frame_);
+        } else {
+            loop_end_ = std::max(loop_end_, start_frame_ + kMinLoopFrames);
+            loop_start_ = std::clamp(loop_start_, start_frame_, loop_end_ - kMinLoopFrames);
+        }
+    }
 }
 
 void UISampleEditPage::adjustFocused(int steps) {
@@ -733,6 +748,15 @@ void UISampleEditPage::adjustFocused(int steps) {
     if (v > static_cast<int64_t>(total_frames_)) {
         v = total_frames_;
     }
+    const uint32_t gap =
+        loop_enabled_ && end_frame_ - start_frame_ >= kMinLoopFrames ? kMinLoopFrames : 1;
+    if (focus_ == PARAM_LOOP_START)
+        v = std::clamp<int64_t>(
+            v,
+            start_frame_,
+            std::max(start_frame_, loop_end_ >= gap ? loop_end_ - gap : start_frame_));
+    else if (focus_ == PARAM_LOOP_END)
+        v = std::clamp<int64_t>(v, std::min(loop_start_ + gap, end_frame_), end_frame_);
     *target = static_cast<uint32_t>(v);
     clampMarkers();
 
@@ -833,6 +857,7 @@ void UISampleEditPage::sendEdit() {
     if (!has_sample_) {
         return;
     }
+    clampMarkers();
     // end_frame/loop_end are sent verbatim rather than as the 0 sentinel: we
     // know the real length here, so let the backend clamp against the file
     // rather than guessing what "to the end" meant.
@@ -958,6 +983,8 @@ void UISampleEditPage::refreshParams() {
     }
     // LOOP toggle: same optimistic-then-reconciled loop_enabled_ every other
     // control on this page already reads.
+    segmentedSetChecked(loop_view_, seam_view_ ? 1 : 0);
+    segmentedSetEnabled(loop_view_, has_sample_ && loop_enabled_ && !seam_pending_);
     if (loop_toggle_.sw) {
         toggleSet(loop_toggle_, loop_enabled_);
         toggleSetEnabled(loop_toggle_, has_sample_ && !seam_pending_);
@@ -1279,7 +1306,7 @@ void UISampleEditPage::serviceUi() {
             UINavigator::instance().refreshSoftkeys();
         }
     }
-    if (has_sample_ && !edit_due_ms_) {
+    if (has_sample_ && !edit_due_ms_ && marker_drag_mask_ == 0) {
         WaveX::Protocol::SampleMetadata m;
         if (inter_mcu_get_sample_meta(currentSampleId(), &m) && m.total_frames > 0) {
             const auto edit = WaveX::SampleLoop::Edit(m);
@@ -1381,14 +1408,7 @@ void UISampleEditPage::syncWindows() {
 }
 
 bool UISampleEditPage::spliceActive() const {
-    // "When editing a loop, show the seam" - so the view follows the focused
-    // parameter rather than a softkey. Both softkey rows are full, and a mode
-    // you have to remember to turn on is a mode that does not get used; this
-    // way focusing LS or LE is the gesture.
-    // A loop handle still owns its pointer until release. Changing focus
-    // during that drag must not replace its coordinate system or hide it.
-    return has_sample_ && loop_enabled_ && marker_drag_mask_ == 0 &&
-           (focus_ == PARAM_LOOP_START || focus_ == PARAM_LOOP_END || focus_ == PARAM_CROSSFADE);
+    return has_sample_ && loop_enabled_ && seam_view_ && marker_drag_mask_ == 0;
 }
 
 uint32_t UISampleEditPage::spliceHalfSpan() const {

@@ -87,6 +87,8 @@ class UISampleEditPage : public UIPage {
     // loop_enabled_ and channel_mode_ through the same sendEdit() path the
     // paged cards and the Shift softkeys already use. See buildBottomRow().
     Toggle loop_toggle_{};
+    Segmented loop_view_{};
+    bool seam_view_ = false;
     Segmented channel_seg_{};
     /// Cached so the L/R segment disable (mono source) only writes the
     /// button-matrix control bits when source_channels_ actually changes.

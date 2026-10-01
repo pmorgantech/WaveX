@@ -341,3 +341,52 @@ TEST_F(SampleEditPageTest, BottomRowControlsAndEncoderBadgeMatchTheV2Layout) {
     // cover the drag itself via the LS tag).
     EXPECT_NE(FindLabel(lv_screen_active(), "S"), nullptr);
 }
+
+TEST_F(SampleEditPageTest, EncoderCannotShrinkEnabledLoopBelowStreamingMinimum) {
+    Focus(2);
+    Adjust(100);
+    EXPECT_TRUE(meta.loop_enabled);
+    EXPECT_GE(meta.loop_end - meta.loop_start, 256u);
+    EXPECT_EQ(meta.loop_end, 4096u);
+    Focus(3);
+    wavex_ui::InputEvent e{};
+    e.type = wavex_ui::InputType::EncoderLeft;
+    e.delta = 100;
+    page->onInput(e);
+    Advance(12);
+    EXPECT_TRUE(meta.loop_enabled);
+    EXPECT_GE(meta.loop_end - meta.loop_start, 256u);
+}
+
+namespace {
+lv_obj_t* FindLoopView(lv_obj_t* root) {
+    if (lv_obj_check_type(root, &lv_buttonmatrix_class)) {
+        const char* text = lv_buttonmatrix_get_button_text(root, 0);
+        if (text && !std::strcmp(text, "Regular"))
+            return root;
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_count(root); ++i)
+        if (auto* found = FindLoopView(lv_obj_get_child(root, i)))
+            return found;
+    return nullptr;
+}
+}  // namespace
+TEST_F(SampleEditPageTest, LoopViewIsExplicitAndDoesNotChangeAudioMetadata) {
+    Focus(2);
+    Advance(1);
+    auto* handle = lv_obj_get_parent(FindLabel(lv_screen_active(), "LS"));
+    ASSERT_NE(handle, nullptr);
+    EXPECT_FALSE(lv_obj_has_flag(handle, LV_OBJ_FLAG_HIDDEN));
+    auto* view = FindLoopView(lv_screen_active());
+    ASSERT_NE(view, nullptr);
+    lv_buttonmatrix_set_selected_button(view, 1);
+    lv_obj_send_event(view, LV_EVENT_VALUE_CHANGED, nullptr);
+    Advance(1);
+    EXPECT_TRUE(lv_obj_has_flag(handle, LV_OBJ_FLAG_HIDDEN));
+    lv_buttonmatrix_set_selected_button(view, 0);
+    lv_obj_send_event(view, LV_EVENT_VALUE_CHANGED, nullptr);
+    Advance(1);
+    EXPECT_FALSE(lv_obj_has_flag(handle, LV_OBJ_FLAG_HIDDEN));
+    EXPECT_TRUE(meta.loop_enabled);
+    EXPECT_EQ(edits, 0u);
+}

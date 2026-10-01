@@ -94,6 +94,7 @@ TEST_F(RecordingSessionTest, SourceSelectionAndTakeMemoryOwnership) {
 TEST_F(RecordingSessionTest, SavePromotesSameIdAndDonePreservesSavedSample) {
     Capture();
     const auto sample = latest.sample_id;
+    EXPECT_TRUE(session.ProtectsEdits(sample));
     Request(REC_SAVE);
     for (unsigned i = 0; i < 30; ++i)
         Pump();
@@ -101,6 +102,8 @@ TEST_F(RecordingSessionTest, SavePromotesSameIdAndDonePreservesSavedSample) {
     ASSERT_EQ(latest.state, REC_READY);
     ASSERT_NE(latest.path[0], 0);
     EXPECT_EQ(pool.FindByPath(latest.path)->sample_id, sample);
+    EXPECT_TRUE(session.Owns(sample));
+    EXPECT_FALSE(session.ProtectsEdits(sample));
     Request(REC_DISCARD);
     Block();
     EXPECT_EQ(latest.state, REC_IDLE);
