@@ -217,6 +217,23 @@ class SvfFilter {
     }
 
    private:
+    friend class VoiceFilter;
+
+    // Same-rate stereo tuning only. Integrators, mode, slope and drive belong
+    // to this channel and are deliberately not copied.
+    void CopyTuningFrom(const SvfFilter& other) {
+        cutoff_hz_ = other.cutoff_hz_;
+        resonance_ = other.resonance_;
+        boundary_ = other.boundary_;
+        damping_ = other.damping_;
+        a1_ = other.a1_;
+        a2_ = other.a2_;
+        a3_ = other.a3_;
+        b1_ = other.b1_;
+        b2_ = other.b2_;
+        b3_ = other.b3_;
+    }
+
     // One TPT stage over the given integrator pair and coefficient set:
     // exactly the original single-stage Process() for the first stage.
     [[gnu::always_inline]] inline float Stage(

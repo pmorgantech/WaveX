@@ -143,6 +143,32 @@ class VoiceFilter {
         Retune();
     }
 
+    // Prepare tuning once for a stereo voice, then copy its value into the
+    // other channel. Each filter retains its own integrators, mode and drive;
+    // no borrowed pointer or extra per-sample load enters Process().
+    WAVEX_ITCM_CODE_NAMED("filter.SetTuningFrom") void SetTuningFrom(const VoiceFilter& prepared) {
+        if (sample_rate_ != prepared.sample_rate_) {
+            SetTopology(prepared.topology_);
+            SetParameters(prepared.cutoff_hz_, prepared.resonance_);
+            return;
+        }
+        const bool changed_topology = topology_ != prepared.topology_;
+        if (!changed_topology && cutoff_hz_ == prepared.cutoff_hz_ &&
+            resonance_ == prepared.resonance_)
+            return;
+        topology_ = prepared.topology_;
+        cutoff_hz_ = prepared.cutoff_hz_;
+        resonance_ = prepared.resonance_;
+        if (topology_ == FilterTopology::WaveXSvf) {
+            mine_.CopyTuningFrom(prepared.mine_);
+        } else {
+            ladder_boundary_ = prepared.ladder_boundary_;
+            ladder_.CopyTuningFrom(prepared.ladder_);
+        }
+        if (changed_topology)
+            Reset();
+    }
+
     [[gnu::always_inline]] inline float Process(float in) {
         if (topology_ == FilterTopology::WaveXSvf) {
             return mine_.Process(in);

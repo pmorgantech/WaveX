@@ -516,8 +516,7 @@ class VoiceManager {
             v.filter.SetParameters(v.base_cutoff_hz * v.mod_cutoff_mul,
                                    v.base_resonance + v.mod_resonance_offset);
             if (v.render_channels == 2)
-                v.right_filter.SetParameters(v.base_cutoff_hz * v.mod_cutoff_mul,
-                                             v.base_resonance + v.mod_resonance_offset);
+                v.right_filter.SetTuningFrom(v.filter);
             if (!v.own_filter_env && !v.envelope.IsReleasing()) {
                 auto& amp = v.amp_params;
                 if (unlocked(Protocol::PARAM_ENVELOPE_ATTACK))
@@ -538,7 +537,7 @@ class VoiceManager {
                     v.right_filter.SetConfig(p.instrument.filter_config);
                 v.filter.SetTopology(p.instrument.filter_topology);
                 if (v.render_channels == 2)
-                    v.right_filter.SetTopology(p.instrument.filter_topology);
+                    v.right_filter.SetTuningFrom(v.filter);
                 v.filter.SetMode(p.instrument.filter_mode);
                 if (v.render_channels == 2)
                     v.right_filter.SetMode(p.instrument.filter_mode);
@@ -861,14 +860,14 @@ class VoiceManager {
                 v.right_filter.SetConfig(params.filter_config);
             v.filter.SetTopology(params.filter_topology);
             if (v.render_channels == 2)
-                v.right_filter.SetTopology(params.filter_topology);
+                v.right_filter.SetTuningFrom(v.filter);
             v.filter.SetMode(params.filter_mode);
             if (v.render_channels == 2)
                 v.right_filter.SetMode(params.filter_mode);
             v.base_cutoff_hz = params.filter_cutoff_hz;
             v.filter.SetParameters(v.base_cutoff_hz, params.filter_resonance);
             if (v.render_channels == 2)
-                v.right_filter.SetParameters(v.base_cutoff_hz, params.filter_resonance);
+                v.right_filter.SetTuningFrom(v.filter);
             v.filter.Reset();
             if (v.render_channels == 2)
                 v.right_filter.Reset();
@@ -1055,8 +1054,7 @@ class VoiceManager {
                 v.filter.SetParameters(v.base_cutoff_hz * v.mod_cutoff_mul,
                                        v.base_resonance + v.mod_resonance_offset);
                 if (v.render_channels == 2)
-                    v.right_filter.SetParameters(v.base_cutoff_hz * v.mod_cutoff_mul,
-                                                 v.base_resonance + v.mod_resonance_offset);
+                    v.right_filter.SetTuningFrom(v.filter);
                 v.modulation_cutoff_dirty = false;
             }
 
@@ -1235,8 +1233,7 @@ class VoiceManager {
                 v.filter.SetParameters(v.base_cutoff_hz * v.mod_cutoff_mul,
                                        v.base_resonance + v.mod_resonance_offset);
                 if (v.render_channels == 2)
-                    v.right_filter.SetParameters(v.base_cutoff_hz * v.mod_cutoff_mul,
-                                                 v.base_resonance + v.mod_resonance_offset);
+                    v.right_filter.SetTuningFrom(v.filter);
                 v.modulation_cutoff_dirty = false;
             }
 

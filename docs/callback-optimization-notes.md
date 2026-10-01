@@ -100,6 +100,16 @@ working set. Reopen a narrowly scoped candidate only if new correlated evidence
 shows source stalls dominate. Historical outer peaks also retain the DP-008
 mutable-window limitation; no capacity or output gate is closed by this decision.
 
+**DP-007 stereo preparation (2026-10-01):** `VoiceFilter::SetTuningFrom`
+copies the active topology's prepared tuning into the second channel at the
+existing update sites. Channel histories, mode, slope and drive remain locally
+owned; changing topology resets the incoming history. Processing retains local
+coefficient values, with no cross-channel pointer in the sample loop. Different
+sample rates use the ordinary tuning path. Host exact-output tests preserve the
+former independent preparation across modulation and transitions. See the
+[matched screens](callback-performance-log.md#2026-10-01--stereo-filter-preparation-dp-007)
+for the measured magnitude and image-layout limits; physical listening stays open.
+
 [HV-019](hardware-validation.md#hv-019--note-group-allocation-policy) retains:
 longer/mixed-channel capacity and soak, independent output checks on this exact
 bundle, normal-mix listening, earlier partial-block output findings, and the

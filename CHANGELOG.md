@@ -13,6 +13,11 @@ versioning and release process.
 
 ### Fixed
 
+- DP-007: stereo voices prepare filter tuning once and copy only coefficients
+  into the right channel; integrators, drive, mode and reset behavior remain
+  independent. Exact-output modulation/transition regressions and matched DWT
+  screens cover the change. Sub-block update cadence and the mono path remain.
+
 - DP-005: ordinary sequencer edits publish only dirty steps, rows or timing
   fields at the existing step boundary. Recording edits compose with them;
   replacements/launches retain full publication and retrigger/Stop ordering.

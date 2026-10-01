@@ -379,3 +379,82 @@ TEST(VoiceFilterTest, ModeCutoffBoundariesAndResonantDriveStayFinite) {
         }
     }
 }
+
+TEST(VoiceFilterTest, StereoPreparedTuningMatchesIndependentModulatedChannelsExactly) {
+    VoiceFilter left, copied, independent;
+    left.Init(kSr);
+    copied.Init(kSr);
+    independent.Init(kSr);
+    for (unsigned block = 0; block < 1200; ++block) {
+        const auto topology = static_cast<FilterTopology>((block / 19) % 2);
+        const auto mode = static_cast<SvfFilter::Mode>((block / 7) % 4);
+        const FilterConfig config{block % 5 ? SvfFilter::Slope::Db24 : SvfFilter::Slope::Db12,
+                                  float(block % 11) / 10.f};
+        const float cutoff = block % 23 == 0   ? 0.f
+                             : block % 29 == 0 ? 48000.f
+                                               : 20.f + (block * 173) % 23980;
+        const float resonance = float(block % 17) / 16.f;
+        // Exercise the live-edit order, including retuning before topology
+        // changes, exactly as VoiceManager does with independent channels.
+        left.SetParameters(cutoff, resonance);
+        copied.SetTuningFrom(left);
+        independent.SetParameters(cutoff, resonance);
+        for (auto* filter: {&left, &copied, &independent})
+            filter->SetConfig(config);
+        left.SetTopology(topology);
+        copied.SetTuningFrom(left);
+        independent.SetTopology(topology);
+        for (auto* filter: {&left, &copied, &independent}) {
+            filter->SetMode(mode);
+            if (block % 97 == 0)
+                filter->Reset();
+        }
+        for (unsigned frame = 0; frame < 48; ++frame) {
+            const float t = float(block * 48 + frame);
+            // Different channels must retain different histories through every
+            // update. Includes silence, impulses and moving-frequency input.
+            const float right = block % 13 == 0   ? 0.f
+                                : block % 11 == 0 ? (frame == 0 ? 0.5f : 0.f)
+                                                  : .2f * std::sin(t * (.001f + block * .00001f));
+            left.Process(.3f * std::cos(t * .027f));
+            const float actual = copied.Process(right);
+            const float expected = independent.Process(right);
+            ASSERT_TRUE(std::isfinite(actual));
+            ASSERT_EQ(actual, expected) << "block " << block << " frame " << frame;
+        }
+    }
+}
+
+TEST(VoiceFilterTest, StereoTuningNeverCopiesHistoryOrChangesChannelCharacter) {
+    for (const auto topology: kBoth) {
+        auto source = MakeFilter(topology, 1200.f, .6f);
+        auto right = MakeFilter(topology, 800.f, .3f);
+        auto reference = right;
+        right.SetMode(SvfFilter::Mode::HighPass);
+        reference.SetMode(SvfFilter::Mode::HighPass);
+        right.SetConfig({SvfFilter::Slope::Db24, .7f});
+        reference.SetConfig(right.GetConfig());
+        for (unsigned i = 0; i < 400; ++i)
+            source.Process(.8f);
+        right.SetTuningFrom(source);
+        reference.SetParameters(1200.f, .6f);
+        for (unsigned i = 0; i < 400; ++i) {
+            const float input = i == 200 ? .3f : 0.f;
+            ASSERT_EQ(right.Process(input), reference.Process(input));
+        }
+    }
+}
+
+TEST(VoiceFilterTest, DifferentSampleRatesRecomputeInsteadOfCopyingCoefficients) {
+    auto source = MakeFilter(FilterTopology::Ladder, 8000.f, .6f);
+    VoiceFilter right, reference;
+    right.Init(96000);
+    reference.Init(96000);
+    right.SetTuningFrom(source);
+    reference.SetTopology(source.GetTopology());
+    reference.SetParameters(8000.f, .6f);
+    for (unsigned i = 0; i < 1000; ++i) {
+        const float input = i == 0 ? .4f : 0.f;
+        ASSERT_EQ(right.Process(input), reference.Process(input));
+    }
+}

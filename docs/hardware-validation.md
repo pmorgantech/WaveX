@@ -2022,6 +2022,28 @@ contrast, touch feel or rendering/audio behavior under load.
 
 ## HV-019 — Note-group allocation policy
 
+**DP-007 stereo-tuning follow-up (2026-10-01, open):** stereo voices reuse one
+coefficient preparation with independent per-channel state and unchanged
+sub-block modulation cadence. Host exact-output tests cover 1,200 alternating
+modulation/topology blocks, cutoff boundaries, slope/mode/drive, resets, channel
+isolation and mismatched sample rates. All 1,058 Daisy host tests and both
+normal/profile builds pass; ITCM decreases by 1,024 bytes in each configuration.
+The two stereo control means are 199,076 / 199,095 cycles; candidate mean
+is 197,745 (0.67% lower), with 52.6412% peak versus 54.1702% / 54.7017%.
+The mono candidate/control means are 292,567 / 294,141. All five timed screens
+pass without sampled underruns/drops or missing windows. Separate control and
+candidate repeats stopped in setup with six/five dropped console bytes; they
+supply no timing result and keep USB/control acceptance open. See the
+[image identities and captures](callback-performance-log.md#2026-10-01--stereo-filter-preparation-dp-007).
+
+- [ ] Repeat stereo/mono SVF and ladder sweeps and moving modulation through
+  the physical output, including live topology switches and sound changes on
+  release tails. Require the same stereo separation and no new click/noise.
+- [ ] Extend the selected short DWT comparisons below to the full mixed-channel,
+  independent-output and soak gates. Image layout differs; the short mean
+  comparison does not isolate arithmetic from instruction-placement effects.
+
+
 **DP-005 Pattern publication follow-up (2026-10-01, open):** ordinary edits
 publish dirty steps/rows/header fields; full replacements and launches retain
 their owned boundary. Host coverage includes 7,000 blocks against the previous

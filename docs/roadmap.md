@@ -422,7 +422,7 @@ host tests or a short callback screen as the full Phase 2.5 gate.
 
 ### Daisy allocation and real-time efficiency audit — 2026-10-01
 
-**Status: DP-007 and DP-009 open.** Fixed items retain their hardware acceptance
+**Status: DP-009 open.** Fixed items retain their hardware acceptance
 in [HV-016n](hardware-validation.md#hv-016--bank-sd-transactions) and
 [HV-021](hardware-validation.md#hv-021--usb-console-and-daisy-rtt),
 [HV-034](hardware-validation.md#hv-034--frontend-note-browser-and-load-recovery) and
@@ -465,21 +465,6 @@ Evidence identity: normal BIN SHA-256
 libDaisy `9498417add4a4c76bc10737d5e9f43750a4da639`. Concurrent changes and diagnostic
 configurations require fresh maps. No new hardware timing, allocator-exhaustion
 or audio-continuity result is claimed by this review.
-
-7. **DP-007 — Medium opportunity: share stereo filter coefficient preparation.**
-   Owner: [voice filter](../firmware/daisy/src/audio/voice_filter.hpp) and
-   `VoiceManager::CompleteVoiceDsp`/`RenderAdd`.
-   Left/right filters receive identical topology, cutoff and resonance updates,
-   but each prepares its own tuning coefficients, including nonlinear mapping
-   and reciprocal work. Unchanged parameters already skip retuning; focus on
-   stereo note starts and moving modulation. Separate one immutable coefficient
-   bundle per stereo voice from two independent channel histories. Preserve
-   reset order, topology transitions, drive and the existing sub-block update
-   cadence. This differs from the previously rejected ladder arithmetic trial.
-   Validate impulses/sweeps, stereo isolation and modulated transitions; compare
-   four stereo voices against the eight-mono control with matched DWT, image
-   placement and listening (HV-019). No gain is asserted before measurement.
-   Principles 1, 5, 6 and 10: duplicate preparation with separate required histories.
 
 9. **DP-009 — Medium opportunity: reduce short-sample allocation slack.**
    Owner: foreground [`SampleMemMgr`](../firmware/daisy/src/memory.h).

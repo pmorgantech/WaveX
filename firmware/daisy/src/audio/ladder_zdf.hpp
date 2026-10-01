@@ -118,6 +118,19 @@ class ZdfLadder {
     }
 
    private:
+    friend class VoiceFilter;
+
+    // Same-rate stereo tuning only; never copy channel history or character.
+    void CopyTuningFrom(const ZdfLadder& other) {
+        G_ = other.G_;
+        G2_ = other.G2_;
+        G3_ = other.G3_;
+        one_minus_G_ = other.one_minus_G_;
+        k_ = other.k_;
+        loop_inv_ = other.loop_inv_;
+        input_gain_ = other.input_gain_;
+    }
+
     static constexpr float kPassbandCompensation = 0.5f;
 
     void UpdateLoop() { loop_inv_ = 1.0f / (1.0f + k_ * G2_ * G2_); }

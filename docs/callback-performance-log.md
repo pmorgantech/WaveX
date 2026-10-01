@@ -9017,3 +9017,64 @@ Evidence: `logs/stereo-0-ladder-20261001-{153600,154350}.{json,log}` and
 `d3857f06b14aea2eb56b691d6e909b5415ac4c370d1e91bf39f47f36a79d9b1d`.
 Candidate base `345aa97e` plus DP-005, `logs/dp005-profile.bin` SHA-256
 `e3031f304a55cf0ecf75c1644c1cd52cd374af4952bdf974f8f5fcaa60e63745`.
+
+
+## 2026-10-01 — Stereo filter preparation (DP-007)
+
+`VoiceFilter::SetTuningFrom` reuses the left channel's active tuning at the
+existing note-start, live-edit and modulation update sites. It copies only
+coefficients and cutoff/resonance/boundary state. Each channel retains its
+integrators, mode, slope and drive; topology transitions reset the incoming
+history. Same-rate voices avoid duplicate tangent/reciprocal preparation;
+different-rate callers use the ordinary setters. No coefficient pointer or
+extra per-sample branch is introduced. The existing TPT/nonlinear filters and
+sub-block update cadence remain; this is not a CMSIS kernel replacement.
+
+All 1,058 Daisy host tests pass, including exact-output comparison through
+1,200 48-frame blocks of changing topology, cutoff, resonance, slope, mode,
+drive, silence, impulses and sweeps. Separate tests cover channel-history
+isolation and differing sample rates. Normal/profile builds pass. ITCM falls
+from 64,680 / 65,104 to **63,656 / 64,080 bytes**, a 1,024-byte reduction in
+each configuration. Static DTCM remains 32,392 bytes; profile AXI 488,040,
+CPU D2 239,712 and DMA D2 22,268. The compiled image/layout also changes, so
+whole-callback gains cannot be assigned solely to saved tuning arithmetic.
+
+The matched requested 90-second screens use the existing combined workload,
+eight rendered channels (four stereo or eight mono voices), ladder, two
+oscillators, 512-frame loop, 20 ms crossfade, moving modulation, 135 live MIDI
+bursts, Mono fallback, lock recording, arp, SD audition, internal recording
+and Pattern copy/load. Both images use the coherent DP-008 profiler.
+
+| Capture suffix | Voices / image | Outer calls | Mean cycles | Peak cycles | Inner calls / >=80% |
+|---|---|---:|---:|---:|---:|
+| `155102` | Four stereo / control | 90,029 | 199,076 | 260,017 (54.1702%) | 90,000 / 0 |
+| `155535` | Four stereo / candidate | 95,031 | 197,745 | 252,678 (52.6412%) | 95,000 / 0 |
+| `155758` | Eight mono / candidate | 90,035 | 292,567 | 363,607 (75.7515%) | 90,000 / 0 |
+| `160357` | Eight mono / control retry | 90,492 | 294,141 | 371,083 (77.3090%) | 90,000 / 0 |
+| `160623` | Four stereo / control repeat | 90,027 | 199,095 | 262,568 (54.7017%) | 90,000 / 0 |
+
+The two stereo control means differ by 19 cycles; the candidate mean is
+0.67% lower than their pooled mean. The mono candidate is also 0.54% below
+its control, so this is evidence for a modest whole-image effect, not a
+measurement isolating stereo arithmetic. Retain the change with its 1 KiB
+ITCM saving and exact-output regressions. All five successful screens pass
+workload checks with zero sampled underruns/drops, zero inner >=80% callbacks
+and no inner/outer window gaps. These short screens do not establish full capacity. Physical SVF/ladder sweep listening, independent
+output, longer mixed-channel and one-hour gates remain in HV-019.
+
+Evidence: `logs/stereo-{0,4}-ladder-20261001-<suffix>.{json,log}` and
+`logs/dp007-{stereo,mono}-{control,candidate}.log`. Control base `74f9fd67`,
+`logs/dp005-profile.bin` SHA-256
+`e3031f304a55cf0ecf75c1644c1cd52cd374af4952bdf974f8f5fcaa60e63745`;
+candidate that base plus DP-007, `logs/dp007-profile.bin` SHA-256
+`d5d23b97314824f7303bb420105fadf67442d4f70438f9318aea83c44229911d`.
+An immediate candidate start preceded USB enumeration and never began a
+workload; a subsequent control attempt stopped during setup with six console
+dropped bytes and no timed result. Preserve both attempts in
+`logs/dp007-stereo-enumeration-retry.log` and
+`logs/dp007-mono-control-setup-failed.log`. A second stereo candidate attempt
+also stopped during setup at five dropped console bytes after a fresh flash
+and settling delay (`logs/dp007-stereo-candidate-repeat-setup-failed.log`).
+It contributes no timed result. These setup losses remain open USB/control
+qualification evidence; successful short captures cannot close USB/physical-MIDI
+loss or full output acceptance. No second successful stereo candidate is claimed.
