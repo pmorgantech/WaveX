@@ -696,9 +696,12 @@ These rules are mandatory for all new code. Most past instability (SPI corruptio
    held-step locks and eviction notices are implemented (HV-030–HV-032).
    The user authorized continuation ahead of measured callback remediation;
    physical acceptance and the capacity checkpoint remain open.
-4. **Offline editing pipeline**: non-destructive marker foundations exist; the
-   bounded render-job scheduler and destructive editing/mangling pipeline are
-   unimplemented.
+4. **Offline editing pipeline**: resident Trim, Reverse, Normalize, gain/fade
+   baking and capture recipes use a bounded foreground render transaction,
+   private PCM, one-step Undo and separate Save. File-only loop rendering still
+   needs the common resident lifecycle; further destructive mangling remains
+   deferred. Physical acceptance stays open in HV-043f; see
+   [offline sample editing](features/offline-sample-editing.md).
 5. **Analog Stage B**: no analog hardware is currently planned. The TDM/CV
    backend stubs remain buildable, but final codec confirmation and bench verification remain open; the
    updated peripheral target is recorded in §3.3.
@@ -710,9 +713,12 @@ These rules are mandatory for all new code. Most past instability (SPI corruptio
 8. **MIDI**: DIN/USB input forwarding reaches the Daisy note path, pending
    hardware verification; MIDI clock in/out, SPP and tempo-following are
    implemented, with the physical timing gate still open.
-9. **Persistence**: the WXCF container exists, but Instrument (`.wxi`), Bank
-   (`.wxb`) and Project serializers plus atomic kit/Pattern/Song save and
-   reload are not implemented.
+9. **Persistence**: Instrument (`.wxi`), Bank (`.wxb`), Project, kit, Pattern
+   and Song save/load are implemented through foreground transaction owners
+   and checked temporary-file publication. Host coverage and selected bench
+   results do not close reboot, interrupted-save, SD recovery or loaded-audio
+   gates. See [Project persistence](features/project-persistence.md),
+   [Bank persistence](features/bank-persistence.md) and the roadmap.
 10. **Wavetable source**: the typed boundary and its oscillator slot are
     defined, but the renderer is intentionally unscheduled until promoted from
     `roadmap.md` after the sampler/Instrument/sequencer gates.

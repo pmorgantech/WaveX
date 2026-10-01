@@ -302,21 +302,20 @@ retrigger and combined bounds before reusing/measuring the pitch-modulation path
 
 ### Firmware audit remediation — 2026-09-06
 
-Carry the remaining reference consistency checks across platform and feature
-guides into FA-008 below. Preserve the distinction between host coverage and
-hardware evidence (principles 13 and 15).
+Continue reference consistency checks as related platform and feature guides
+change. Preserve the distinction between host coverage and hardware evidence
+(principles 13 and 15).
 
 ### Firmware architecture audit handoff — 2026-10-01
 
-**Status: all eight tasks open.** Static review of `cea63ed2`, using the Daisy,
+**Status: FA-001–FA-007 open.** Static review of `cea63ed2`, using the Daisy,
 ESP32-P4 and LVGL skills, identified the following fixes. This handoff records
 remaining work; no fixes, new test runs or hardware acceptance are claimed.
 Apply [project principles](project-principles.md) and Ousterhout's information
 hiding/module-depth guidance: put each lifecycle or policy decision with its
 owner, and consolidate only the demonstrated duplication.
 
-FA-008 can land first to correct the references. Prioritize the High findings
-FA-001–FA-004 next; FA-003 should use the press ownership established by FA-002.
+Prioritize the High findings FA-001–FA-004; FA-003 should use the press ownership established by FA-002.
 Then address FA-005–FA-007 within the existing resident-edit scope. Keep each
 task in a separate, independently reviewable change. Firmware fixes include
 narrow regressions, feature documentation and changelog entries, and remain
@@ -428,17 +427,6 @@ measured callback findings and existing continuation exceptions remain unchanged
    the backend never received. Hardware acceptance: HV-034 and HV-043f.
    Principles 2, 3 and 14.
 
-8. **FA-008 — Medium: reconcile canonical as-built summaries.**
-   Owner: architecture/protocol references, extending the 2026-09-06 audit
-   remediation above. Correct [`architecture.md` §10](architecture.md#10-known-design-gaps-summary--details-and-sequencing-in-roadmapmd)
-   statements that rendering and persistence are unimplemented, and the stale
-   version in [`inter-mcu-protocol.md`](features/inter-mcu-protocol.md).
-   Verify references against current implementations and
-   [`protocol.h`](../firmware/shared/spi_protocol/protocol.h); preserve
-   the distinction between implemented work and open physical acceptance.
-   Keep remaining tasks here and completion records in feature docs/changelog.
-   Acceptance: consistent as-built ownership/version/status and working links;
-   this documentation task closes no hardware gate. Principles 13 and 15.
 
 ### ESP32 frontend audit — 2026-09-22
 

@@ -13,6 +13,8 @@ versioning and release process.
 
 ### Fixed
 
+- FA-008: reconciled canonical rendering and persistence summaries with the
+  implemented foreground owners and current wire version; physical gates remain open.
 - Sample browser hides dot directories, supports tappable ancestor breadcrumbs
   and touch scrolling through each bounded page, with More/Previous controls.
   Browser encoder events preserve movement beyond ten accumulated detents.
