@@ -545,3 +545,13 @@ TEST_F(StatisticsManagerTest, ResetPacketStatsLeavesTxAndHeartbeatIntact) {
 }
 
 }  // namespace
+
+TEST_F(StatisticsManagerTest, CurrentBackendTelemetryIsKnown) {
+    const uint8_t types[] = {0x52, 0x53, 0x54, 0x57, 0x67};
+    for (auto type: types)
+        stats->increment_packet_stat(type);
+    wavex_packet_stats_t result{};
+    stats->get_packet_stats(&result);
+    EXPECT_EQ(result.other_known_packets, 5u);
+    EXPECT_EQ(result.unknown_packets, 0u);
+}

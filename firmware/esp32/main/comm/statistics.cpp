@@ -3,6 +3,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "spi_protocol/protocol.h"
+
 #ifdef ESP_PLATFORM
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -107,6 +109,40 @@ void StatisticsManager::increment_packet_stat(uint8_t packet_type) {
         // Recognised, but with no counter of their own. These are the busiest
         // messages on the live link, and counting them as "unknown" - which is
         // what happened before - drowned the signal that counter exists for.
+        case WaveX::Protocol::MSG_SEQ_CLOCK_OUT:
+        case WaveX::Protocol::MSG_SAMPLE_PLAYHEAD:
+        case WaveX::Protocol::MSG_SCENE_STATUS:
+        case WaveX::Protocol::MSG_SEQ_SONG_STATUS:
+        case WaveX::Protocol::MSG_SEQ_SLOT_STATUS:
+        case WaveX::Protocol::MSG_BANK_MAP_STATUS:
+        case WaveX::Protocol::MSG_SAMPLE_SEAM_STATUS:
+        case WaveX::Protocol::MSG_REC_STATUS:
+        case WaveX::Protocol::MSG_USB_STORAGE_STATUS:
+        case WaveX::Protocol::MSG_SAMPLE_FILE_STATUS:
+        case WaveX::Protocol::MSG_SAMPLE_PROCESS_STATUS:
+        case WaveX::Protocol::MSG_PROJECT_STATUS:
+        case WaveX::Protocol::MSG_CARD_STATE:
+        case WaveX::Protocol::MSG_SEQ_FILE_STATUS:
+        case WaveX::Protocol::MSG_SEQ_NOTES:
+        case WaveX::Protocol::MSG_SEQ_SLOT_PAGE:
+        case WaveX::Protocol::MSG_SEQ_PATTERN_SYNC:
+        case WaveX::Protocol::MSG_MIX_METERS:
+        case WaveX::Protocol::MSG_MIX_STATE:
+        case WaveX::Protocol::MSG_TRACK_STATE:
+        case WaveX::Protocol::MSG_INST_OSC_SYNC:
+        case WaveX::Protocol::MSG_ALLOC_SYNC:
+        case WaveX::Protocol::MSG_INST_EDIT_SYNC:
+        case WaveX::Protocol::MSG_INST_MOD_SYNC:
+        case WaveX::Protocol::MSG_SEQ_LOCK_NOTICE:
+        case WaveX::Protocol::MSG_GLOBAL_LFO_SYNC:
+        case WaveX::Protocol::MSG_INST_ARP_SYNC:
+        case WaveX::Protocol::MSG_INST_LFO_SYNC:
+        case WaveX::Protocol::MSG_INST_KEY_MAP_SYNC:
+        case WaveX::Protocol::MSG_INST_PAD_SOUND_SYNC:
+        case WaveX::Protocol::MSG_INST_ZONE_SYNC:
+        case WaveX::Protocol::MSG_SEQ_PLAYHEAD:
+        case WaveX::Protocol::MSG_BROWSE_PAGE_RESP:
+        case WaveX::Protocol::MSG_SAMPLE_LOAD_REPLY:
         case 0x31:  // MSG_BROWSE_RESP
         case 0x34:  // MSG_SAMPLE_STATUS
         case 0x35:  // MSG_SAMPLE_STOP_RESP

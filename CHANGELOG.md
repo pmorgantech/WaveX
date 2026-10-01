@@ -17,6 +17,9 @@ versioning and release process.
   and touch scrolling through each bounded page, with More/Previous controls.
   Browser encoder events preserve movement beyond ten accumulated detents.
 
+- Link diagnostics recognize current backend telemetry, rather than counting
+  valid playhead, sequencer and editor replies as Unknown.
+
 ### Changed
 
 - Added independent Interpolated/Held reconstruction per oscillator, selected
