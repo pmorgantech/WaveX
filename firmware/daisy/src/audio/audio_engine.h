@@ -294,6 +294,12 @@ StreamDebugState DebugStreamState();
 // Foreground-only copy of the authoritative playback markers for bench checks.
 bool DebugSampleMeta(uint16_t sample_id, Protocol::SampleMetadata& out);
 size_t DebugLoadedSamples(uint16_t* ids, size_t cap);
+// Foreground allocator telemetry; no wire-contract or callback change.
+struct SampleAllocationStats {
+    uint32_t requested, reserved, objects, largest_free, failures, page_bytes;
+    uint32_t size_bins[5];  // <=1, <=4, <=16, <=64 KiB, then larger
+};
+SampleAllocationStats DebugSampleAllocationStats();
 
 /// A resident sample's card path, for naming it in a saved Instrument.
 /// False when the id is unknown or the path would not fit, which fails the

@@ -1106,6 +1106,21 @@ bool DebugSampleMeta(uint16_t sample_id, SampleMetadata& out) {
     return true;
 }
 
+SampleAllocationStats DebugSampleAllocationStats() {
+    wxsamp_stats_t stats{};
+    s_sample_mem_mgr.stats(&stats);
+    SampleAllocationStats out{stats.requested_bytes,
+                              stats.in_use_bytes,
+                              stats.objects_alive,
+                              stats.largest_free_bytes,
+                              stats.failed_allocs,
+                              WXM_LARGE_PAGE_BYTES,
+                              {}};
+    static_assert(sizeof(out.size_bins) == sizeof(stats.size_bins));
+    memcpy(out.size_bins, stats.size_bins, sizeof(out.size_bins));
+    return out;
+}
+
 size_t DebugLoadedSamples(uint16_t* ids, size_t cap) {
     if (!s_pool) {
         return 0;

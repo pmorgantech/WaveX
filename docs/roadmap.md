@@ -422,64 +422,48 @@ host tests or a short callback screen as the full Phase 2.5 gate.
 
 ### Daisy allocation and real-time efficiency audit — 2026-10-01
 
-**Status: DP-009 open.** Fixed items retain their hardware acceptance
-in [HV-016n](hardware-validation.md#hv-016--bank-sd-transactions) and
-[HV-021](hardware-validation.md#hv-021--usb-console-and-daisy-rtt),
-[HV-034](hardware-validation.md#hv-034--frontend-note-browser-and-load-recovery) and
-[HV-019](hardware-validation.md#hv-019--note-group-allocation-policy).
-Review began at `2320b131`, using the supplied `daisy_h750_embedded_notes.md`
-and refined `daisy_h750_embedded_notes-1.md`, checkout-local CodeGraph,
-application/vendor source and linked ELF inspection. These are Phase 2
-reliability/capacity and memory follow-ups, not new features or a change to the
-user's continuation exception. Performance candidates require matched DWT evidence before adoption. Apply the
-[project principles](project-principles.md), retain the
-[accepted callback bundle](callback-optimization-notes.md), and extend the owning
-[hardware procedures](hardware-validation.md) with each implementation.
-All capacity, independent output, listening, SD/recovery and soak gates remain open.
+The remaining Phase 2 work is qualification of the allocation/ISR/callback
+changes against the supplied H750 notes and refined callback directions.
+Keep the user's continuation exception and historical capacity findings; these
+checks do not introduce a new phase or close any physical gate. Implementation
+and experiment evidence live in the [changelog](../CHANGELOG.md),
+[callback log](callback-performance-log.md) and
+[optimization decisions](callback-optimization-notes.md).
 
-Qualify the notes against the actual target:
+- **Heap/stack and replacement pressure — HV-016n/o:** exercise full Bank/Project,
+  shared-sample, render/Undo and active-import workloads on identified normal
+  and profiling images. Verify bounded heap failure/recovery, stack margin,
+  allocator reclamation and stable callback-visible pointers. Preserve the
+  64 KiB stack reservation and >=16 KiB linked heap reserve; the default SRAM
+  debug build still has its separate capacity blocker below.
+  Resolve the selected HIL Bank Save copy / Project navigation failures and
+  the non-isolated render/Undo release failure recorded in HV-016o; standalone
+  render/Undo passes do not close the combined-workflow gate.
+- **USB lifecycle and control loss — HV-021e:** qualify physical reconnects,
+  FS/HS class reconfiguration and unavailable/saturated optional trace. Retain
+  the dropped-console-byte setup failures from the selected DP-004/DP-007
+  screens; successful retries do not establish loss-free operation.
+- **UART interruption — HV-034:** measure full-size RX bursts and the complete
+  IRQ-disabled interval, ISR-entry delay and end-to-output completion. The
+  measured short handoff body does not qualify those larger intervals.
+- **Callback pressure — HV-005/HV-019:** repeat full-queue transport/editor bursts,
+  Song transitions, stereo SVF/ladder modulation and mixed-channel rendering,
+  with physical MIDI, SD and recording. Preserve sample-offset ordering,
+  release/Stop behavior and sub-block modulation; extend coherent profiler
+  captures to independent output, listening and the required one-hour soak.
+- **Resident capacity — HV-016o/HV-042:** extend the selected real Kit/Instrument
+  allocation comparison to constrained/fragmented memory, cancellation,
+  recovery and active USB import. Size distributions include non-PCM runtime
+  allocations; compare against the identified idle reservation. Reopen a PCM
+  locality/cache experiment only if correlated evidence on a new working set
+  shows source stalls dominate; the completed DP-006 trial does not justify a
+  general callback cache.
 
-- Ordinary globals and the newlib heap use AXI SRAM; the stack and explicitly
-  selected state use DTCM. SAI/UART DMA buffers already use D2 DMA storage.
-  Do not move DMA buffers into DTCM or disable cache globally. Use the actual
-  linker/MPU layout and [ST's cache guidance](https://www.st.com/resource/en/application_note/an4839-level-1-cache-on-stm32f7-series-and-stm32h7-series-stmicroelectronics.pdf).
-- The inspected WaveX render/note/recording callback paths use fixed storage;
-  sample loading, filesystem work, logging and CV bus writes stay in foreground
-  services. Include vendor IRQ lifecycles in allocation checks.
-  Foreground sample allocation at owned publication/retirement boundaries remains
-  valid; prohibiting every allocation after `StartAudio` is not this design.
-- Preserve sample-offset event order and sub-block modulation updates; blindly
-  processing one message or updating all coefficients once per block changes
-  behavior. Budget bounded batches and hoist only invariant work.
-- Measure worst-case completion through the final DMA-buffer write, including
-  entry delay and libDaisy conversion outside WaveX's callback timers. A late
-  callback cannot simply discard a block already being consumed by DMA; retain
-  the [independent output checks](performance_monitoring.md#part-1---daisy-audio-callback).
-
-The normal QSPI/`-O2` build passed during review. Its inspected image has only
-**1,888 bytes between heap start and AXI SRAM end**, **384 bytes below the
-64 KiB DTCM static cap** (which preserves stack space), and **952 bytes of ITCM
-headroom**. These are linked margins, not runtime free-heap/stack measurements.
-Evidence identity: normal BIN SHA-256
-`308adcb56b2ab05e28cdd860a40647ff347fd748cd01f77c0e35fa1ea9ceae6a`;
-libDaisy `9498417add4a4c76bc10737d5e9f43750a4da639`. Concurrent changes and diagnostic
-configurations require fresh maps. No new hardware timing, allocator-exhaustion
-or audio-continuity result is claimed by this review.
-
-9. **DP-009 — Medium opportunity: reduce short-sample allocation slack.**
-   Owner: foreground [`SampleMemMgr`](../firmware/daisy/src/memory.h).
-   Requests above 1,024 bytes go directly to extents rounded to 64 KiB. For
-   example, 128 resident samples of 20 KiB reserve 8 MiB for 2.5 MiB of PCM,
-   before other objects; this is arithmetic, not a measured kit workload.
-   Record requested/reserved bytes and size distribution for real kits before
-   choosing intermediate classes or bounded page packing. Preserve stable live
-   pointers, handle/refcount retirement, bounded metadata and deterministic
-   rejection; never compact callback-visible PCM in place. Test fragmentation,
-   allocation failure and complete reclamation across Bank/Project replacement
-   and sample-edit/Undo workloads (HV-016/HV-042 and owning editor checks).
-   Keep this separate from FA-006's Trim output sizing. Allocation remains
-   foreground-only; this targets resident capacity, not a claimed ISR speedup.
-   Principles 2, 5 and 10.
+Procedures and partial results remain in the
+[hardware checklist](hardware-validation.md). Use current linked maps and exact
+image hashes, coherent DWT windows and physical output evidence; ordinary
+foreground allocation at owned publication/retirement boundaries remains valid,
+while callback/ISR allocation, blocking work and DMA in DTCM remain prohibited.
 
 ### Performance, build, and transport
 

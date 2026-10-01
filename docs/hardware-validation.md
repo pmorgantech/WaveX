@@ -1454,6 +1454,67 @@ mode behavior and wire/WXI retention; they do not close these physical gates.
 
 ## HV-016 — Bank SD transactions
 
+**HV-016o — DP-009 sample-arena capacity/reclamation (open):** Run
+`scripts/bench_sample_allocation.py --image <flashed.bin> --output <capture>`
+with the managed loggers. It loads nine existing kick WAVs into a native Kit,
+then the Minimoog Saw_Synth_Bass SFZ, preserves card sources, saves no new files
+and checks reclamation to the persistent sequencer reservation. It replaces
+the unsaved bench session. Record `SAMPLEMEM`, `MEMSTATS`, exact image/card
+identities and the per-file requested/reserved JSON. The histogram includes
+all arena objects; idle is not zero because sequencer state stays allocated.
+
+- [ ] Repeat full 128-slot Bank and Project replacement, shared samples,
+  recording/render/Undo, allocation refusal and recovery under resident/SD
+  playback. After each retirement, require baseline accounting, correct largest
+  extent, no stale pointers, no damaged unrelated sound and responsive controls.
+- [ ] Repeat active import (HV-042), constrained/fragmented memory, cold boot and
+  nested-IRQ heap/stack pressure. Include full arena exhaustion and cancellation
+  before/after callback publication; host fragmentation tests do not qualify
+  physical audio, SD recovery or the complete phase gate.
+- [ ] Resolve the selected HIL Bank Save copy / Project navigation failures and
+  render/Undo release failure in the combined run. Repeat both isolated and
+  combined workflows; preserve failed attempts alongside successful retries.
+
+**2026-10-01 selected evidence:** The 64 KiB-page control loads a nine-pad Kit
+whose PCM requests total 495,684 bytes and reserve 720,896 bytes. Seven requests
+are <=64 KiB and two are larger; none are <=16 KiB. The seven-sample SFZ requests
+2,708,454 bytes and reserves 2,752,512 bytes. Both retire fully to the idle
+sequencer reservation (1,315,344 requested / 1,376,256 reserved bytes), with zero
+sampled underruns/drops. The 16 KiB candidate reserves **573,440 bytes** for
+the same Kit (147,456 fewer, **20.45%**) and the same 2,752,512 bytes for SFZ
+PCM. Its persistent sequencer reservation falls to 1,327,104 bytes. Both
+workloads retire exactly to their own baseline, including largest extent and
+live size bins. All 1,062 host tests and 20 ASan/UBSan allocator checks pass.
+Normal/profile builds retain the stack/heap caps; candidate profile `MEMSTATS`
+reports 32,120-byte heap capacity, used/peak/failures zero and 60,688 stack
+free-min of 65,536 after the selected allocation screen. See the [allocation comparison](callback-performance-log.md#2026-10-01--sample-arena-granularity-dp-009)
+for candidate measurements, image identities and limits. Independent listening,
+full Bank/Project pressure, recovery and active import remain open.
+
+**Selected workflow failures:** The ordinary combined HIL run fails Bank Save
+copy, Project navigation and final voice release after render/Undo. Isolated
+render/Undo passes on freshly flashed control and candidate. Adding 300 ms
+after UI inputs makes Project pass, but Bank Save copy and subsequent
+render/Undo release fail on **both** 64 KiB control and 16 KiB candidate. Keep
+these open; they predate the page policy and do not qualify full replacement
+pressure. The [allocation log](callback-performance-log.md#2026-10-01--sample-arena-granularity-dp-009)
+records failed captures, exact Daisy image hashes and the unidentified ESP32
+image limitation. Repeat with identified images on both boards.
+
+The final 16 KiB profiling image passes a requested 90-second combined eight-Mono
+screen (`163605`): outer peak 363,460 cycles (75.7208%), mean 290,924, 95,129
+calls; inner 95,000 calls with zero >=80%, zero overruns and no missing windows.
+Sampled underruns/console drops stay zero through MIDI, recording, SD audition
+and Pattern copy/load. This short selected screen leaves independent output,
+listening, full replacement/recovery and one-hour acceptance open.
+
+The final normal image is restored with profiling disabled (SHA-256 in the
+allocation log). Its real newlib fault/recovery HIL passes (`164004`): heap
+capacity 34,456 bytes, used/peak 40 after the probe, one intentional failure,
+stack free-min 60,096 of 65,536, and zero sampled underruns/drops. Full heap/stack
+pressure stays open in HV-016n.
+
+
 **HV-016n — DP-002 heap/stack margins (open):** Use the identified normal and
 profiling images, and SRAM-debug once its capacity blocker is resolved. Record
 `MEMSTATS` after boot, USB reconfiguration, full Bank/Project replacement and

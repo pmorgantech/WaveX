@@ -155,7 +155,7 @@ static void DispatchConsoleCommand(const WaveX::Debug::Command& c) {
     if ((WaveX::AudioEngine::ProjectBusy() || WaveX::AudioEngine::BankBusy()) &&
         std::strcmp(c.verb, "PING") && std::strcmp(c.verb, "STATE") && std::strcmp(c.verb, "LOG") &&
         std::strcmp(c.verb, "BANKSTATS") && std::strcmp(c.verb, "SDIO") &&
-        std::strcmp(c.verb, "MEMSTATS")) {
+        std::strcmp(c.verb, "MEMSTATS") && std::strcmp(c.verb, "SAMPLEMEM")) {
         FormatErr(
             seq, WaveX::AudioEngine::BankBusy() ? "bankbusy" : "projectbusy", reply, sizeof(reply));
         WaveX::Log::PrintLine("%s", reply);
@@ -339,6 +339,18 @@ static void DispatchConsoleCommand(const WaveX::Debug::Command& c) {
         HandleLogCommand(c.args) ? FormatOk(seq, reply, sizeof(reply))
                                  : FormatErr(seq, "badlog", reply, sizeof(reply));
 #if WAVEX_AUDIO_ENGINE_ENABLED
+    } else if (std::strcmp(c.verb, "SAMPLEMEM") == 0) {
+        const auto stats = WaveX::AudioEngine::DebugSampleAllocationStats();
+        size_t len = FormatOk(seq, reply, sizeof(reply));
+        len = AppendKvInt(reply, sizeof(reply), len, "requested", stats.requested);
+        len = AppendKvInt(reply, sizeof(reply), len, "reserved", stats.reserved);
+        len = AppendKvInt(reply, sizeof(reply), len, "objects", stats.objects);
+        len = AppendKvInt(reply, sizeof(reply), len, "largest", stats.largest_free);
+        len = AppendKvInt(reply, sizeof(reply), len, "fail", stats.failures);
+        len = AppendKvInt(reply, sizeof(reply), len, "page", stats.page_bytes);
+        constexpr const char* bins[] = {"le1k", "le4k", "le16k", "le64k", "gt64k"};
+        for (unsigned i = 0; i < 5; ++i)
+            len = AppendKvInt(reply, sizeof(reply), len, bins[i], stats.size_bins[i]);
     } else if (std::strcmp(c.verb, "STATE") == 0) {
         size_t len = FormatOk(seq, reply, sizeof(reply));
         len = AppendKvInt(

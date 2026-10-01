@@ -9078,3 +9078,120 @@ and settling delay (`logs/dp007-stereo-candidate-repeat-setup-failed.log`).
 It contributes no timed result. These setup losses remain open USB/control
 qualification evidence; successful short captures cannot close USB/physical-MIDI
 loss or full output acceptance. No second successful stereo candidate is claimed.
+
+
+## 2026-10-01 — Sample arena granularity (DP-009)
+
+Measure before choosing a policy: a telemetry-only image retained 64 KiB
+extent pages, loaded nine existing `/Drums/Kicks` WAVs into a native Kit, then
+loaded `/99 - Vintage Sound Library/Minimoog/Saw_Synth_Bass.sfz`. The repeatable
+`scripts/bench_sample_allocation.py` records per-file requested/reserved bytes,
+metadata, live size bins, image SHA and reclamation. Sources are preserved and
+this screen saves no files; it replaces the unsaved bench session.
+
+The allocator also owns persistent sequencer state. With no Pool samples the
+baseline is **1,315,344 requested bytes / one object**, not zero. The initial
+probe correctly exposed this; the driver was corrected to compare each workload
+against its idle baseline. `SAMPLEMEM` includes every arena object, including
+Project/render transactions, rather than claiming those bytes are PCM. Its
+five disjoint live bins end at 1, 4, 16 and 64 KiB, then larger.
+
+| Workload (excluding idle reservation) | Requested bytes | 64 KiB reserved | 16 KiB reserved | Reduction |
+|---|---:|---:|---:|---:|
+| Nine-pad drum Kit | 495,684 | 720,896 | 573,440 | 147,456 (20.45%) |
+| Seven-sample SFZ Instrument | 2,708,454 | 2,752,512 | 2,752,512 | 0 |
+
+The Kit has seven requests <=64 KiB and two larger; none are <=16 KiB. Its
+measured requests would reserve 622,592 bytes with 32 KiB pages, compared with
+573,440 at 16 KiB. Adopt 16 KiB for lower bounded slack across short resident
+sets, with an explicit 4 KiB additional AXI metadata cost. The large SFZ gets
+no PCM saving here; this is not a universal percentage reduction or a callback
+speedup. Persistent sequencer reservation separately falls from 1,376,256 to
+1,327,104 bytes (49,152 saved). Both actual board runs return exactly to their
+own idle requested/reserved/object/bin counts and largest free extent.
+
+The fixed free list has 2,048 records of two 16-bit page fields (8 KiB total).
+Arena admission bounds page handles and requires enough records for the worst
+case of alternating free/used pages; a 64 MiB arena needs at most 2,048 runs.
+Release merges neighbors before asking for another record, including when
+metadata is full. Runs remain sorted with bounded shifts, and an unsuccessful
+release retains its handle. No live sample pointer moves, no callback/ISR
+allocation is introduced, and the registry/refcount retirement boundary and
+wire contract are unchanged. This is separate from Trim's output-size policy.
+
+All **1,062 Daisy host tests** pass. Twenty allocator cases also pass under
+ASan/UBSan. Coverage fills all 4,096 pages of a 64 MiB test arena, frees every
+other page to exhaust the metadata, verifies surviving pointers/content,
+rejects a fragmented two-page request, and reclaims/reallocates the entire
+arena. Tests also cover size-bin boundaries, failed/double release, invalid
+arenas, reinitialization, overflow, repeated eviction and 128 × 20 KiB requests
+(4 MiB reserved instead of 8 MiB). Existing Bank/Project/render/Undo host tests pass.
+Three former validation fixtures used a fixed 70,000-byte request in a
+four-page arena; they now request `page + 1`, retaining the intended two-page
+bounds checks with the smaller policy.
+
+Normal/profile maps: AXI **489,832 / 492,168 bytes**, leaving
+**34,456 / 32,120 bytes** for the bounded newlib heap. Static DTCM is 32,392,
+CPU D2 239,712, DMA D2 22,268; ITCM 63,656 / 64,080. Both builds satisfy the
+>=16 KiB heap reserve, 64 KiB static DTCM cap and other linker/placement guards.
+Candidate board `MEMSTATS` after the selected allocation screen reports heap
+used/peak/failures zero and 60,688 stack free-min of 65,536 bytes. Control stack
+free-min was 60,212. Both screens have zero sampled underruns/console drops.
+
+Control base `be24776a` content plus DP-009 telemetry (built before that commit),
+`logs/dp009-64k-profile.bin` SHA-256
+`21c723b46c37e930f0f2ecc6a8ba9604c93624e521601f4697d0dea697106f83`.
+Candidate adds 16 KiB extents/compact metadata,
+`logs/dp009-16k-profile.bin` SHA-256
+`c1fea4cc53cfff66d6ce4e6c4a787d5e893a41bb579c1035104ee4afbff636a9`.
+Evidence: `logs/dp009-{64k,16k}.{json,log}`, the initial
+`logs/dp009-64k-baseline-probe.{json,log}`, and
+`logs/dp009-final-{build,tests,asan}.log`. HV-016o/HV-042 retain full Bank/Project
+pressure, memory exhaustion/recovery, active import, physical output/listening
+and soak; the selected capacity screen does not close those gates.
+
+The first combined board workflow run failed all three selected tests
+(`logs/dp009-workflows.xml`, `logs/hil-20261001-161921.log`): Bank New,
+Store/Recall and cancellation ran, but Save copy never advanced `BANKSTATS`;
+Project navigation timed out waiting for Main Menu; render/publish/Save/Undo
+completed its content checks but one voice remained after the final release.
+The latter test passes unchanged when run alone after fresh flashes on both
+64 KiB control and 16 KiB candidate (`dp009-{control,candidate}-render.xml`,
+HIL captures `162249` and `162727`). The original combined failure remains
+evidence; its cause is not established by the isolated passes. An isolated
+candidate Project run also fails navigation (`dp009-candidate-project.xml`,
+capture `162758`). None of these failures is counted as physical acceptance.
+
+A diagnostic runner adding 300 ms after each ESP32 input makes Project pass,
+while Bank Save copy and the following render/Undo release still fail
+(`logs/dp009-paced-workflows.py`, `dp009-paced-workflows.xml`, capture `162845`).
+The pacing changes only the test driver; it does not establish UI latency or
+repair the ordinary HIL workflow.
+Repeating the same paced sequence after a fresh 64 KiB-control flash gives the
+same two failures (Bank Save copy and subsequent render/Undo release) and a
+Project pass (`dp009-control-paced-workflows.xml`, capture `163231`). Thus these
+failures also occur before the 16 KiB policy; their root cause and the full
+workflow gate remain open. They are not a successful allocator stress result.
+The ESP32 image was not independently read back and identified for these
+follow-ups; identify both boards before closing the two-board acceptance gate.
+
+The final candidate's requested 90-second combined eight-Mono screen passes
+with 135 MIDI bursts, internal recording, arpeggiator, modulation/locks,
+SD audition and one Pattern copy/load cycle. Capture
+`logs/stereo-0-ladder-20261001-163605.{json,log}` contains 95,129 outer calls,
+mean **290,924 cycles**, peak **363,460 cycles (75.7208%)**. Nineteen coherent
+inner windows contain 95,000 calls, 394 >=70%, zero >=80% and zero overruns;
+inner/outer window gaps and sampled underruns/console drops are zero. This is
+an integrated-image screen, not a matched timing experiment for allocation
+granularity or physical DMA/output continuity acceptance. Preserve longer,
+mixed-channel, listening and one-hour gates in HV-019.
+
+Restored the normal QSPI image with profiling disabled:
+`logs/dp009-normal.bin`, SHA-256
+`e42b744fb4d4235d64bb500978ba0024691f6cdcaa7e713d55b95184bdf4dc7c`.
+The real newlib fault/recovery HIL passes (`dp009-normal-memory.xml`,
+`logs/hil-20261001-164004.log`). `MEMSTATS` reports heap capacity 34,456 bytes,
+used/peak 0 before the probe and 40 afterward, exactly one intentional failure,
+and stack free-min 60,096 of 65,536 bytes. The idle callback continues with zero
+sampled underruns/drops. This startup/probe watermark does not qualify the full
+nested-IRQ or Bank/Project stack workload.

@@ -215,7 +215,7 @@ Key subsystems:
   [Instrument reconstruction](features/instrument-model.md#oscillator-reconstruction-2026-09-29-bench-acceptance-open).
   Hardware performance/listening acceptance remains open in HV-043.
 - **Sample streaming**: triple-buffered SD read slots with ready/consumed flags; `PumpWavIO()` refills while the callback drains; conversion (mono/stereo → output mode, resampling via the fixed-point linear interpolator in `linear_resampler.hpp`) happens in the pump path, not the callback's per-sample loop; `rb_push_frames()` batches ring-buffer writes with minimal barriers.
-- **Sample RAM**: `memory.h` slab (32 B–1 KB classes) + extent (64 KB pages) allocator over a 60 MB arena; the final 4 MiB contains a 512 KiB Sample Registry and 3.5 MiB offline-render scratch. `sdram_layout.h` is the single ownership map. Stats report the complete reserved pool to the UI via `MSG_STATUS_RESPONSE`/`SampleMemStatusMessage`.
+- **Sample RAM**: `memory.h` slab (32 B–1 KB classes) + extent (16 KiB pages) allocator over a 60 MB arena; the final 4 MiB contains a 512 KiB Sample Registry and 3.5 MiB offline-render scratch. `sdram_layout.h` is the single ownership map. Stats report the complete reserved pool to the UI via `MSG_STATUS_RESPONSE`/`SampleMemStatusMessage`.
   Resident WAV loads run as foreground `SampleLoadJob` phases, with at most
   4 KiB of payload read per main-loop pass through aligned AXI SRAM scratch.
   The file and allocation remain job-owned until the complete PCM, sidecar
@@ -652,6 +652,16 @@ The debug console's [memory counters](features/debug-harness-and-hil.md#10-as-bu
 report heap-break high-water/failures and a reserved-stack watermark from entry
 to `main`. These are workload measurements, not proof against all stack overflow
 or allocator fragmentation; physical acceptance stays in HV-016n/HV-021e/HV-042.
+
+The foreground sample arena uses 16 KiB extent pages above the small-slab
+threshold. Its fixed free list has 2,048 four-byte records; arena admission
+bounds both page handles and the worst possible number of separated free runs.
+Release coalesces adjacent runs before consuming another metadata slot, and a
+failed release retains the handle. Live PCM is never moved to recover space.
+`SAMPLEMEM` reports requested/reserved bytes and live size bins for **all** arena
+objects, including persistent sequencer state and Project/render work, not just
+Pool PCM. Compare a workload against its own idle baseline; memory acceptance
+and repeated replacement remain in HV-016o/HV-042.
 
 Live note identities have separate storage by owner: the 32 × 128 foreground
 press/release serial ledger lives in CPU D2; queued events, callback held-note

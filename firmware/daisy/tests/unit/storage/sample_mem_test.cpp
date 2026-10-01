@@ -253,3 +253,117 @@ TEST(SampleMemInitTest, RejectsUnavailableOrInvalidArena) {
     EXPECT_EQ(stats.small_total_bytes, 0u);
     EXPECT_EQ(stats.large_total_bytes, 0u);
 }
+
+TEST_F(SampleMemTest, RequestedAndReservedBytesAndLiveBinsSurviveFailureAndReclamation) {
+    constexpr uint32_t sizes[] = {32, 1024, 1025, 4096, 4097, 16384, 16385, 65536, 65537};
+    wxsamp_t handles[9]{};
+    uint32_t requested = 0, reserved = 0;
+    for (unsigned i = 0; i < 9; ++i) {
+        ASSERT_TRUE(mgr_.alloc(sizes[i], &handles[i]));
+        requested += sizes[i];
+        reserved += sizes[i] <= 1024
+                        ? sizes[i]
+                        : ((sizes[i] - 1) / WXM_LARGE_PAGE_BYTES + 1) * WXM_LARGE_PAGE_BYTES;
+    }
+    wxsamp_t refused{};
+    EXPECT_FALSE(mgr_.alloc(UINT32_MAX, &refused));
+    wxsamp_stats_t stats{};
+    mgr_.stats(&stats);
+    EXPECT_EQ(stats.requested_bytes, requested);
+    EXPECT_EQ(stats.in_use_bytes, reserved);
+    EXPECT_EQ(stats.objects_alive, 9u);
+    for (unsigned i = 0; i < kSampleAllocationBins; ++i)
+        EXPECT_EQ(stats.size_bins[i], i == 4 ? 1u : 2u);
+    // Reject an already-free copied handle without double-subtracting stats.
+    const auto stale = handles[0];
+    for (auto& handle: handles)
+        mgr_.release(&handle);
+    auto duplicate = stale;
+    mgr_.release(&duplicate);
+    EXPECT_EQ(duplicate.len, stale.len);  // failed release retains evidence
+    mgr_.stats(&stats);
+    EXPECT_EQ(stats.requested_bytes, 0u);
+    EXPECT_EQ(stats.in_use_bytes, 0u);
+    EXPECT_EQ(stats.objects_alive, 0u);
+    for (auto count: stats.size_bins)
+        EXPECT_EQ(count, 0u);
+}
+
+TEST(SampleMemFragmentationTest, WorstCaseMetadataPressureStillReclaimsEveryPage) {
+    constexpr uint32_t pages = 2 * WXM_LARGE_MAX_RUNS;
+    constexpr uint32_t bytes = pages * WXM_LARGE_PAGE_BYTES;
+    static uint8_t arena[bytes];
+    wxsamp_t handles[pages]{};
+    SampleMemMgr mgr;
+    ASSERT_TRUE(mgr.init(arena, bytes, 0));
+    for (uint32_t i = 0; i < pages; ++i) {
+        ASSERT_TRUE(mgr.alloc(WXM_LARGE_PAGE_BYTES, &handles[i]));
+        void* ptr = nullptr;
+        ASSERT_TRUE(mgr.ptr(handles[i], &ptr));
+        ASSERT_EQ(ptr, arena + i * WXM_LARGE_PAGE_BYTES);
+        *static_cast<uint8_t*>(ptr) = static_cast<uint8_t>(i);
+    }
+    // Every other page becomes a separate free run, filling all metadata.
+    for (uint32_t i = 0; i < pages; i += 2)
+        mgr.release(&handles[i]);
+    wxsamp_t fragmented{};
+    EXPECT_FALSE(mgr.alloc(2 * WXM_LARGE_PAGE_BYTES, &fragmented));
+    wxsamp_stats_t stats{};
+    mgr.stats(&stats);
+    EXPECT_EQ(stats.large_free_bytes, bytes / 2);
+    EXPECT_EQ(stats.largest_free_bytes, WXM_LARGE_PAGE_BYTES);
+    for (uint32_t i = 1; i < pages; i += 2) {
+        void* ptr = nullptr;
+        ASSERT_TRUE(mgr.ptr(handles[i], &ptr));
+        ASSERT_EQ(ptr, arena + i * WXM_LARGE_PAGE_BYTES);
+        EXPECT_EQ(*static_cast<uint8_t*>(ptr), static_cast<uint8_t>(i));
+    }
+    // The final page merges left at full capacity; interior pages merge both.
+    mgr.release(&handles[pages - 1]);
+    EXPECT_EQ(handles[pages - 1].len, 0u);
+    for (uint32_t i = 1; i + 1 < pages; i += 2) {
+        mgr.release(&handles[i]);
+        ASSERT_EQ(handles[i].len, 0u) << i;
+    }
+    mgr.stats(&stats);
+    EXPECT_EQ(stats.large_free_bytes, bytes);
+    EXPECT_EQ(stats.largest_free_bytes, bytes);
+    EXPECT_EQ(stats.objects_alive, 0u);
+    EXPECT_EQ(stats.requested_bytes, 0u);
+    EXPECT_EQ(stats.in_use_bytes, 0u);
+    ASSERT_TRUE(mgr.alloc(bytes, &fragmented));
+    mgr.release(&fragmented);
+}
+
+TEST(SampleMemInitTest, RejectsArenaBeyondFreeRunOrHandleCapacity) {
+    SampleMemMgr mgr;
+    EXPECT_FALSE(mgr.init(g_arena, (2 * WXM_LARGE_MAX_RUNS + 1u) * WXM_LARGE_PAGE_BYTES, 0));
+    EXPECT_FALSE(mgr.initialized());
+    wxsamp_t handle{};
+    EXPECT_FALSE(mgr.alloc(2048, &handle));
+    EXPECT_TRUE(mgr.init(g_arena, kArenaBytes, kSmallBytes));
+    EXPECT_TRUE(mgr.alloc(2048, &handle));
+    mgr.release(&handle);
+}
+
+TEST(SampleMemCapacityTest, ShortResidentSetUsesBoundedSlackAndReturnsAllExtents) {
+    static uint8_t arena[8 * 1024 * 1024];
+    SampleMemMgr mgr;
+    ASSERT_TRUE(mgr.init(arena, sizeof(arena), 0));
+    wxsamp_t handles[128]{};
+    for (auto& handle: handles)
+        ASSERT_TRUE(mgr.alloc(20 * 1024, &handle));
+    wxsamp_stats_t stats{};
+    mgr.stats(&stats);
+    EXPECT_EQ(stats.requested_bytes, 128u * 20 * 1024);
+    EXPECT_EQ(stats.in_use_bytes, 128u * 32 * 1024);
+    EXPECT_EQ(stats.size_bins[3], 128u);
+    for (unsigned parity = 0; parity < 2; ++parity)
+        for (unsigned i = parity; i < 128; i += 2)
+            mgr.release(&handles[i]);
+    mgr.stats(&stats);
+    EXPECT_EQ(stats.requested_bytes, 0u);
+    EXPECT_EQ(stats.in_use_bytes, 0u);
+    EXPECT_EQ(stats.large_free_bytes, sizeof(arena));
+    EXPECT_EQ(stats.largest_free_bytes, sizeof(arena));
+}

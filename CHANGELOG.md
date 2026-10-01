@@ -13,6 +13,14 @@ versioning and release process.
 
 ### Fixed
 
+- DP-009: sample-arena extents use 16 KiB pages, reducing short-sample slack
+  while preserving live addresses and foreground ownership. Bounded compact
+  metadata covers worst-case fragmentation; release merges before consuming a
+  slot and retains rejected handles. `SAMPLEMEM` and a repeatable card-backed
+  Kit/Instrument bench expose requested/reserved bytes and live size bins.
+  Fragmentation, exhaustion, pointer stability and reclamation regressions
+  cover the smaller pages; physical storage/output qualification stays open.
+
 - DP-007: stereo voices prepare filter tuning once and copy only coefficients
   into the right channel; integrators, drive, mode and reset behavior remain
   independent. Exact-output modulation/transition regressions and matched DWT

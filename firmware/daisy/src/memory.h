@@ -12,7 +12,7 @@
 #define WXM_SMALL_PAGE_BYTES 4096u  // slab page size for tiny samples
 #endif
 #ifndef WXM_LARGE_PAGE_BYTES
-#define WXM_LARGE_PAGE_BYTES (64u * 1024u)  // extent page size for large samples
+#define WXM_LARGE_PAGE_BYTES (16u * 1024u)  // bounded slack for short resident PCM
 #endif
 #ifndef WXM_SMALL_CLASS_COUNT
 #define WXM_SMALL_CLASS_COUNT 6  // number of size classes below
@@ -24,7 +24,7 @@
 #define WXM_SMALL_MAX_PAGES_PER_CLASS 64  // up to 64 * 4KB = 256KB per class (tweak)
 #endif
 #ifndef WXM_LARGE_MAX_RUNS
-#define WXM_LARGE_MAX_RUNS 512  // free list capacity for extent pool
+#define WXM_LARGE_MAX_RUNS 2048  // covers worst-case fragmentation of a 64 MiB arena
 #endif
 #ifndef WXM_SMALL_MIN_CLASS_BYTES
 #define WXM_SMALL_MIN_CLASS_BYTES 32u  // smallest WXM_SMALL_CLASSES_BYTES entry (bitmap sizing)
@@ -42,6 +42,10 @@ typedef struct {
     // ever needed (Phase 2 kits), refcount in the manager, not the handle.)
 } wxsamp_t;
 
+// Live allocation-size distribution: <=1, <=4, <=16, <=64 KiB, then larger.
+// Foreground-owned, like the allocator; no callback reads or heap storage.
+static constexpr unsigned kSampleAllocationBins = 5;
+
 // ===== Stats =====
 typedef struct {
     // small pool per class
@@ -58,7 +62,9 @@ typedef struct {
     uint32_t large_free_bytes;
     uint32_t largest_free_bytes;
     // global
-    uint32_t in_use_bytes;
+    uint32_t in_use_bytes;  // reserved slab/extent bytes
+    uint32_t requested_bytes;
+    uint32_t size_bins[kSampleAllocationBins];
     uint32_t objects_alive;
     uint32_t failed_allocs;
 } wxsamp_stats_t;
@@ -295,17 +301,25 @@ class SmallSlabPool {
 // External definition for static constexpr member (required by some compilers/linkers)
 constexpr uint16_t SmallSlabPool::class_block_[WXM_SMALL_CLASS_COUNT];
 
-// ===== Large extent pool (64KB pages, coalescing runs) =====
+// ===== Large extent pool (16 KiB pages, sorted coalescing runs) =====
 class LargeExtentPool {
    public:
-    void init(uint8_t* base, uint32_t bytes) {
+    bool init(uint8_t* base, uint32_t bytes) {
+        base_ = nullptr;
+        size_ = 0;
+        run_count_ = 0;
+        in_use_bytes_ = objects_alive_ = failed_allocs_ = 0;
+        const uint32_t pages = bytes / WXM_LARGE_PAGE_BYTES;
+        // N pages need at most ceil(N/2) separated free runs. Admit only arenas
+        // whose worst-case free list and every handle fit, so release cannot
+        // leak a valid allocation when the arena is maximally fragmented.
+        if (!base || pages == 0 || pages > UINT16_MAX || pages > 2u * WXM_LARGE_MAX_RUNS)
+            return false;
         base_ = base;
-        size_ = (bytes / WXM_LARGE_PAGE_BYTES) * WXM_LARGE_PAGE_BYTES;  // page-align down
+        size_ = pages * WXM_LARGE_PAGE_BYTES;
         run_count_ = 1;
-        free_runs_[0] = {0u, pages_total()};
-        in_use_bytes_ = 0;
-        objects_alive_ = 0;
-        failed_allocs_ = 0;
+        free_runs_[0] = {0u, static_cast<uint16_t>(pages)};
+        return true;
     }
 
     bool alloc(uint32_t nbytes, wxsamp_t* out) {
@@ -327,8 +341,10 @@ class LargeExtentPool {
         if (free_runs_[idx].count == need_pages)
             remove_run(idx);
         else {
-            free_runs_[idx].first += need_pages;
-            free_runs_[idx].count -= need_pages;
+            // init bounds all page indices/counts; best-fit proves this split fits.
+            auto& run = free_runs_[idx];
+            run.first = static_cast<uint16_t>(run.first + need_pages);
+            run.count = static_cast<uint16_t>(run.count - need_pages);
         }
         fill_handle_large(*out, first, (uint16_t)need_pages, nbytes);
         in_use_bytes_ += need_pages * WXM_LARGE_PAGE_BYTES;
@@ -344,10 +360,8 @@ class LargeExtentPool {
     }
 
     bool release(wxsamp_t* h) {
-        if (!h || !valid_handle(*h) || run_count_ >= WXM_LARGE_MAX_RUNS)
+        if (!h || !valid_handle(*h) || !insert_run({h->page, h->slot}))
             return false;
-        insert_run({h->page, h->slot});
-        coalesce();
         const uint32_t bytes = (uint32_t)h->slot * WXM_LARGE_PAGE_BYTES;
         in_use_bytes_ = (in_use_bytes_ >= bytes) ? (in_use_bytes_ - bytes) : 0;
         objects_alive_ = objects_alive_ ? objects_alive_ - 1 : 0;
@@ -367,9 +381,12 @@ class LargeExtentPool {
     }
 
    private:
+    static_assert(WXM_LARGE_PAGE_BYTES > 0 && WXM_LARGE_MAX_RUNS > 0 &&
+                      WXM_LARGE_MAX_RUNS <= UINT16_MAX,
+                  "extent configuration must fit its bounded metadata");
     struct Run {
-        uint32_t first;
-        uint32_t count;
+        uint16_t first;
+        uint16_t count;
     };
     uint8_t* base_ = nullptr;
     uint32_t size_ = 0;
@@ -417,38 +434,33 @@ class LargeExtentPool {
         run_count_--;
     }
 
-    void insert_run(Run r) {
-        if (run_count_ < WXM_LARGE_MAX_RUNS)
-            free_runs_[run_count_++] = r;
-    }
-
-    void coalesce() {
-        // simple insertion sort by first
-        for (int i = 1; i < run_count_; ++i) {
-            Run key = free_runs_[i];
-            int j = i - 1;
-            while (j >= 0 && free_runs_[j].first > key.first) {
-                free_runs_[j + 1] = free_runs_[j];
-                j--;
+    bool insert_run(Run r) {
+        uint16_t next = 0;
+        while (next < run_count_ && free_runs_[next].first < r.first)
+            ++next;
+        const bool left =
+            next && free_runs_[next - 1].first + free_runs_[next - 1].count == r.first;
+        const bool right = next < run_count_ && r.first + r.count == free_runs_[next].first;
+        // Merge before asking for a new metadata slot, including at capacity.
+        if (left) {
+            auto& previous = free_runs_[next - 1];
+            previous.count += r.count;
+            if (right) {
+                previous.count += free_runs_[next].count;
+                remove_run(next);
             }
-            free_runs_[j + 1] = key;
+        } else if (right) {
+            free_runs_[next].first = r.first;
+            free_runs_[next].count += r.count;
+        } else {
+            if (run_count_ == WXM_LARGE_MAX_RUNS)
+                return false;  // impossible for a valid arena/handle; retain ownership
+            for (uint16_t i = run_count_; i > next; --i)
+                free_runs_[i] = free_runs_[i - 1];
+            free_runs_[next] = r;
+            ++run_count_;
         }
-        // merge neighbors
-        int w = 0;
-        for (int i = 0; i < run_count_; ++i) {
-            if (w == 0) {
-                free_runs_[w++] = free_runs_[i];
-                continue;
-            }
-            auto& prev = free_runs_[w - 1];
-            auto cur = free_runs_[i];
-            if (prev.first + prev.count == cur.first) {
-                prev.count += cur.count;
-            } else {
-                free_runs_[w++] = cur;
-            }
-        }
-        run_count_ = static_cast<uint16_t>(w);  // bounded by free_runs_ capacity
+        return true;
     }
 
     uint32_t free_bytes() const {
@@ -484,6 +496,8 @@ class SampleMemMgr {
     // Provide a single contiguous SDRAM region; we'll carve small/large split
     bool init(void* sdram_base, uint32_t sdram_bytes, uint32_t small_bytes) {
         initialized_ = false;
+        requested_bytes_ = 0;
+        memset(size_bins_, 0, sizeof(size_bins_));
         if (!sdram_base || small_bytes > sdram_bytes ||
             sdram_bytes - small_bytes < WXM_LARGE_PAGE_BYTES) {
             return false;
@@ -491,7 +505,8 @@ class SampleMemMgr {
         uint8_t* base = static_cast<uint8_t*>(sdram_base);
         uint32_t sb = (small_bytes / WXM_SMALL_PAGE_BYTES) * WXM_SMALL_PAGE_BYTES;
         small_.init(base, sb);
-        large_.init(base + sb, sdram_bytes - sb);
+        if (!large_.init(base + sb, sdram_bytes - sb))
+            return false;
         initialized_ = true;
         return true;
     }
@@ -502,13 +517,14 @@ class SampleMemMgr {
     bool alloc(uint32_t nbytes, wxsamp_t* out) {
         if (!initialized_ || nbytes == 0 || !out)
             return false;
-        if (nbytes <= class_threshold_bytes()) {
-            if (small_.alloc(nbytes, out))
-                return true;
-            // fallback: try large if small exhausted
-            return large_.alloc(nbytes, out);
+        // Fallback to an extent if the matching small class is exhausted.
+        const bool allocated = (nbytes <= class_threshold_bytes() && small_.alloc(nbytes, out)) ||
+                               large_.alloc(nbytes, out);
+        if (allocated) {
+            requested_bytes_ += nbytes;
+            ++size_bins_[SizeBin(nbytes)];
         }
-        return large_.alloc(nbytes, out);
+        return allocated;
     }
 
     // Direct pointer for read access. len == 0 is the released-handle
@@ -523,16 +539,17 @@ class SampleMemMgr {
         return small_.ptr(h, out_ptr);
     }
 
-    // Frees the allocation and zeroes the handle. Safe to call on an
-    // already-released (zeroed) handle - it is a no-op.
+    // Zero the handle only after a successful release. A rejected handle
+    // retains its ownership evidence; a zeroed handle remains a safe no-op.
     void release(wxsamp_t* h) {
         if (!initialized_ || !h || h->len == 0)
             return;
-        if (h->cls == 0xFF)
-            large_.release(h);
-        else
-            small_.release(h);
-        *h = {};
+        const bool released = h->cls == 0xFF ? large_.release(h) : small_.release(h);
+        if (released) {
+            requested_bytes_ -= h->len;
+            --size_bins_[SizeBin(h->len)];
+            *h = {};
+        }
     }
 
     void stats(wxsamp_stats_t* s) {
@@ -543,6 +560,8 @@ class SampleMemMgr {
             return;
         small_.fill_small_stats(*s);
         large_.fill_large_stats(*s);
+        s->requested_bytes = requested_bytes_;
+        memcpy(s->size_bins, size_bins_, sizeof(size_bins_));
     }
 
     bool initialized() const { return initialized_; }
@@ -558,6 +577,11 @@ class SampleMemMgr {
     }
 
    private:
+    static unsigned SizeBin(uint32_t bytes) {
+        return bytes <= 1024 ? 0 : bytes <= 4096 ? 1 : bytes <= 16384 ? 2 : bytes <= 65536 ? 3 : 4;
+    }
+    uint32_t requested_bytes_ = 0;
+    uint32_t size_bins_[kSampleAllocationBins]{};
     SmallSlabPool small_;
     LargeExtentPool large_;
     bool initialized_ = false;
