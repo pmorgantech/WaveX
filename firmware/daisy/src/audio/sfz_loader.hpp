@@ -41,7 +41,9 @@ bool Busy();
 // The caller freezes live Pool/Track edits, owns both scratch objects and
 // drives only PumpProjectLoad until each Track finishes. No editor undo,
 // revision or callback modulation state changes until FinishProjectLoad(true).
-bool BeginProjectLoad(Tracks& candidate);
+enum class SampleMetadataAuthority { ProjectSnapshot, AssetSidecar };
+bool BeginProjectLoad(Tracks& candidate,
+                      SampleMetadataAuthority metadata = SampleMetadataAuthority::ProjectSnapshot);
 bool ProjectLoadActive();
 bool BeginProjectTrack(uint8_t track, const char* path);
 bool ProjectTrackBusy();

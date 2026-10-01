@@ -13,6 +13,9 @@ versioning and release process.
 
 ### Fixed
 
+- FA-001: Bank recall/preload restores sidecars for cold dependencies, separately
+  from private staging. Project snapshots and live Pool edits retain precedence.
+
 - FA-008: reconciled canonical rendering and persistence summaries with the
   implemented foreground owners and current wire version; physical gates remain open.
 - Sample browser hides dot directories, supports tappable ancestor breadcrumbs

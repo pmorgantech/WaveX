@@ -2699,6 +2699,64 @@ TEST_F(SfzLoaderTest, BankPreloadPinsDependenciesWithoutStoppingOrChangingTracks
     EXPECT_EQ(pool_.Find(fresh)->used_by, 1u);
     EXPECT_TRUE(pool_.Find(fresh)->pinned);
 }
+TEST_F(SfzLoaderTest, BankMetadataAuthorityIsIndependentOfPrivateStaging) {
+    for (unsigned mode = 0; mode < 3; ++mode) {
+        SCOPED_TRACE(mode);  // cold recall, cold preload, sidecar-loaded warm recall
+        const std::string path = "/metadata" + std::to_string(mode) + ".wav";
+        const std::string name = "Metadata" + std::to_string(mode);
+        MockFatFS::Instance().AddFile(path, PcmWave(2048, 2));
+        WaveX::SampleFile::Document geometry;
+        ASSERT_TRUE(WaveX::Storage::ProbeSampleFile(path.c_str(), geometry));
+        geometry.sample.channel_mode = SAMPLE_CH_RIGHT;
+        geometry.sample.gain_db_x10 = -90;
+        geometry.sample.start_frame = 5;
+        geometry.sample.loop_start = 10;
+        geometry.sample.loop_end = 100;
+        geometry.sample.loop_enabled = 1;
+        WaveX::Storage::SampleFileJob sidecar;
+        SampleFileOpMessage save;
+        save.request_id = 900 + mode;
+        save.sample_id = 1024;
+        save.op = SAMPLE_FILE_SAVE;
+        ASSERT_TRUE(sidecar.Begin(save, path.c_str(), geometry.sample));
+        for (unsigned i = 0; i < 50 && sidecar.Busy(); ++i)
+            sidecar.Pump();
+        ASSERT_EQ(sidecar.Error(), SAMPLE_FILE_OK);
+        SaveBankDependency(name.c_str(), nullptr, 0, path.c_str());
+        if (mode == 2) {
+            const std::string sfz = "<region> sample=" + path + " key=60\n";
+            MockFatFS::Instance().AddFile("/warm.sfz", {sfz.begin(), sfz.end()});
+            ASSERT_TRUE(SfzLoader::Load("/warm.sfz", 2, pool_, memory_, io_.data(), io_.size()));
+        }
+        WaveX::Storage::BankSession bank(
+            memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
+        ASSERT_TRUE(bank.Request(BankRequest(bank, 100 + mode * 10, BANK_OPEN, name.c_str())));
+        ASSERT_EQ(RunBank(bank), BANK_OK);
+        if (mode == 1) {
+            ASSERT_TRUE(bank.Request(BankRequest(bank, 101 + mode * 10, BANK_PRELOAD)));
+            ASSERT_EQ(RunBank(bank), BANK_OK);
+            ASSERT_EQ(pool_.FindByPath(path.c_str())->payload.meta.channel_mode, SAMPLE_CH_RIGHT);
+        }
+        ASSERT_TRUE(bank.Request(BankRequest(bank, 102 + mode * 10, BANK_RECALL)));
+        ASSERT_EQ(RunBank(bank), BANK_OK);
+        auto* record = pool_.FindByPath(path.c_str());
+        ASSERT_NE(record, nullptr);
+        EXPECT_EQ(record->payload.meta.channel_mode, SAMPLE_CH_RIGHT);
+        EXPECT_EQ(record->payload.meta.gain_db_x10, -90);
+        EXPECT_EQ(record->payload.meta.start_frame, 5u);
+        EXPECT_EQ(record->payload.meta.loop_start, 10u);
+        EXPECT_EQ(record->payload.meta.loop_end, 100u);
+        EXPECT_TRUE(record->payload.meta.loop_enabled);
+        // A resident edit remains authoritative on subsequent Bank recall.
+        record->payload.meta.channel_mode = SAMPLE_CH_LEFT;
+        record->payload.meta.gain_db_x10 = -30;
+        ASSERT_TRUE(bank.Request(BankRequest(bank, 103 + mode * 10, BANK_RECALL)));
+        ASSERT_EQ(RunBank(bank), BANK_OK);
+        EXPECT_EQ(pool_.FindByPath(path.c_str())->payload.meta.channel_mode, SAMPLE_CH_LEFT);
+        EXPECT_EQ(pool_.FindByPath(path.c_str())->payload.meta.gain_db_x10, -30);
+    }
+}
+
 TEST_F(SfzLoaderTest, BankPreloadLateFailureRollsBackAllNewPcmAndPins) {
     ASSERT_TRUE(Load(0));
     const auto old = SampleId("/kits/a.wav");

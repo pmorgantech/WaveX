@@ -308,14 +308,14 @@ change. Preserve the distinction between host coverage and hardware evidence
 
 ### Firmware architecture audit handoff — 2026-10-01
 
-**Status: FA-001–FA-007 open.** Static review of `cea63ed2`, using the Daisy,
+**Status: FA-002–FA-007 open.** Static review of `cea63ed2`, using the Daisy,
 ESP32-P4 and LVGL skills, identified the following fixes. This handoff records
 remaining work; no fixes, new test runs or hardware acceptance are claimed.
 Apply [project principles](project-principles.md) and Ousterhout's information
 hiding/module-depth guidance: put each lifecycle or policy decision with its
 owner, and consolidate only the demonstrated duplication.
 
-Prioritize the High findings FA-001–FA-004; FA-003 should use the press ownership established by FA-002.
+Prioritize the High findings FA-002–FA-004; FA-003 should use the press ownership established by FA-002.
 Then address FA-005–FA-007 within the existing resident-edit scope. Keep each
 task in a separate, independently reviewable change. Firmware fixes include
 narrow regressions, feature documentation and changelog entries, and remain
@@ -324,22 +324,6 @@ identity/lifetime, invariants and source of truth described below. Extend the
 linked hardware procedures in the implementation change; keep unrun checks open.
 UART remains the transport of record. The Phase 2 capacity/SD/recovery gates,
 measured callback findings and existing continuation exceptions remain unchanged.
-
-1. **FA-001 — High: separate Bank staging from sample metadata authority.**
-   Owner: Daisy Bank/Instrument loading (Phase 2.5), especially
-   [`BankSession`](../firmware/daisy/src/storage/bank_session.cpp) and
-   [`sfz_loader.cpp`](../firmware/daisy/src/audio/sfz_loader.cpp).
-   Bank recall/preload currently obtains private loading through
-   `BeginProjectLoad`, which skips saved sample sidecars. Represent transaction
-   destination independently from metadata authority: cold Bank dependencies use
-   asset sidecars; Project recall uses captured Project edits; resident live
-   metadata retains its documented authority. Regress cold recall,
-   preload-then-recall and sidecar-loaded warm recall with nondefault channel,
-   gain and loop values. Preserve Project snapshot precedence, existing live
-   edits and failed-load rollback. Hardware acceptance:
-   [HV-016](hardware-validation.md#hv-016--bank-sd-transactions) and
-   [HV-027](hardware-validation.md#hv-027--sample-playback-channel-selection).
-   Principles 2, 3, 5 and 15.
 
 2. **FA-002 — High: give admitted presses and auditions explicit lifetimes.**
    Owner: ESP32 MIDI input and UI auditions (Phase 2.P/2.5), especially

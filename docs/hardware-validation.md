@@ -1454,6 +1454,15 @@ mode behavior and wire/WXI retention; they do not close these physical gates.
 
 ## HV-016 — Bank SD transactions
 
+**HV-016m — FA-001 metadata authority (open):** On identified paired images,
+save a stereo WAV sidecar with Right channel, nonzero gain and a trimmed loop.
+Cold-recall its Bank, then reboot and preload/recall; also load the WAV normally
+before a warm recall. Pass requires identical saved metadata/audio, retained
+live edits on another warm recall, Project snapshot precedence over a changed
+sidecar, and unchanged live sound/Pool after an injected dependency failure.
+Use HV-027 listening checks. Host regressions do not close this procedure.
+
+
 **HV-016l — Bank creation latency attribution (open):** On an identified QSPI
 image, repeat new-name Bank creation immediately after reboot/card mount and
 again with the same mounted card. Preserve `BANKSTATS max_us/max_step/work_us`,

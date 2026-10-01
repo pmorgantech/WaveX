@@ -212,6 +212,12 @@ Only successful publication and index reload select the new Bank. Busy/stale
 requests, empty sources and identical slots are rejected. At the protocol layer,
 Move always requires confirmation; Copy requires it for an occupied destination.
 
+Bank staging selects asset-sidecar metadata independently of its private Track
+and Pool destination. Newly admitted dependencies restore saved channel, gain
+and region/loop edits. Already resident metadata stays authoritative. Project
+recall separately selects captured Project edits and ignores external sidecars;
+failed staging publishes neither PCM nor metadata.
+
 ## Sample preload
 
 Preload loads dependencies from every occupied slot of the active Bank. It

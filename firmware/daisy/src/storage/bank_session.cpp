@@ -311,7 +311,8 @@ void BankSession::Pump() {
                 if (request_.op == BANK_PRELOAD) {
                     stage_.emplace(pool_, candidate_->pool, memory_);
                     if (!stage_->BeginAdditions() ||
-                        !SfzLoader::BeginProjectLoad(candidate_->tracks)) {
+                        !SfzLoader::BeginProjectLoad(
+                            candidate_->tracks, SfzLoader::SampleMetadataAuthority::AssetSidecar)) {
                         Finish(BANK_DEPENDENCY);
                         break;
                     }
@@ -443,7 +444,8 @@ void BankSession::Pump() {
             }
             stage_.emplace(pool_, candidate_->pool, memory_);
             if (!stage_->Begin(static_cast<uint16_t>(~recall_targets_)) ||
-                !SfzLoader::BeginProjectLoad(candidate_->tracks) ||
+                !SfzLoader::BeginProjectLoad(candidate_->tracks,
+                                             SfzLoader::SampleMetadataAuthority::AssetSidecar) ||
                 !SfzLoader::BeginProjectDocument(request_.track, candidate_->document)) {
                 Finish(BANK_DEPENDENCY);
                 break;

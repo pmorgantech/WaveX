@@ -84,6 +84,7 @@ enum class Phase : uint8_t {
 alignas(Tracks) static uint8_t s_bank_storage[sizeof(Tracks)] WAVEX_BACKGROUND_DATA;
 static Tracks* s_bank = nullptr;
 static Tracks* s_project_bank = nullptr;
+static SampleMetadataAuthority s_metadata_authority = SampleMetadataAuthority::AssetSidecar;
 static bool s_in_project_step = false;
 static bool s_project_samples_only = false;
 static bool s_project_close_failed = false;
@@ -1153,6 +1154,7 @@ void Reset(bool document_available) {
 #endif
     }
     s_project_bank = nullptr;
+    s_metadata_authority = SampleMetadataAuthority::AssetSidecar;
     s_in_project_step = false;
     s_project_samples_only = false;
     s_project_close_failed = false;
@@ -2134,7 +2136,7 @@ void Pump(SamplePool& pool, SampleMemMgr& memory, uint8_t* io_buffer, uint32_t i
                 Fail(&pool, &memory, INST_ERROR_NO_MEMORY);
                 return;
             }
-            if (!s_project_bank) {
+            if (s_metadata_authority == SampleMetadataAuthority::AssetSidecar) {
                 const auto result = Storage::ReadSampleSidecar(path, saved, saved.sample);
                 if (result == Storage::SampleSidecarResult::Invalid ||
                     result == Storage::SampleSidecarResult::IoError) {
@@ -2302,13 +2304,14 @@ bool Load(const char* path,
     return s_status.state == INST_STATUS_LOAD_COMPLETE && TrackLoaded(slot);
 }
 
-bool BeginProjectLoad(Tracks& candidate) {
+bool BeginProjectLoad(Tracks& candidate, SampleMetadataAuthority metadata) {
     if (!s_doc || Busy())
         return false;
     for (uint8_t track = 0; track < kNumTracks; ++track)
         if (candidate.At(track).instrument.origin != InstrumentOrigin::None)
             return false;
     s_project_failed = false;
+    s_metadata_authority = metadata;
     s_project_bank = &candidate;
     return true;
 }
@@ -2410,6 +2413,7 @@ bool FinishProjectLoad(bool commit, int only_track, uint16_t recall_targets) {
                         s_project_bank->At(static_cast<uint8_t>(only_track)).instrument;
     }
     s_project_bank = nullptr;
+    s_metadata_authority = SampleMetadataAuthority::AssetSidecar;
     s_project_samples_only = false;
     if (commit) {
         for (uint8_t track = 0; track < kNumTracks; ++track) {
