@@ -4,6 +4,7 @@
 
 #include "inter_mcu.h"
 #include "ui/current_sample.h"
+#include "ui/sample_process_model.h"
 #include "ui/ui_navigator.h"
 #include "ui/ui_sample_edit_page.h"
 #include "ui_name_sheet.h"
@@ -98,7 +99,6 @@ class SampleProcessPage : public UIPage {
         lv_obj_set_pos(label_, UI_MARGIN_X, UI_PADDING_LARGE);
         lv_obj_set_width(label_, UI_CONTENT_WIDTH - 2 * UI_MARGIN_X);
         valid_ = false;
-        pending_ = 0;
         read();
         timer_ = lv_timer_create(
             [](lv_timer_t* t) {
@@ -204,7 +204,9 @@ class SampleProcessPage : public UIPage {
         return valid_ && inter_mcu_backend_link_alive() &&
                uint32_t(lv_tick_get() - received_) < 1500;
     }
-    bool ready() const { return fresh() && status_.sample_id && !status_.busy && !pending_; }
+    bool ready() const {
+        return fresh() && status_.sample_id && !status_.busy && !mutation_.Pending();
+    }
     void read() {
         auto r = address_;
         r.request_id = read_id_ = nextId();
@@ -222,27 +224,29 @@ class SampleProcessPage : public UIPage {
         r.request_id = op == SAMPLE_PROCESS_CANCEL ? status_.active_request_id : nextId();
         detail::CopyWireString(r.name, sizeof(r.name), name);
         if (inter_mcu_send_sample_process_op(r) == ESP_OK) {
-            pending_ = r.request_id;
+            if (op != SAMPLE_PROCESS_CANCEL)
+                mutation_.Sent(r, lv_tick_get());
             read();
         }
         render();
     }
     void service() {
+        const uint32_t now = lv_tick_get();
+        mutation_.Check(now);
         SampleProcessStatusMessage s;
         if (!inter_mcu_backend_link_alive()) {
             valid_ = false;
-            pending_ = 0;
             render();
             return;
         }
         if (inter_mcu_get_sample_process_status(&s) && s.request_id == read_id_ &&
-            s.track == address_.track && s.oscillator == address_.oscillator &&
-            s.zone == address_.zone) {
+            s.request_id != accepted_read_id_ && s.track == address_.track &&
+            s.oscillator == address_.oscillator && s.zone == address_.zone) {
+            accepted_read_id_ = s.request_id;
+            mutation_.Observe(s, now, requested_);
             status_ = s;
             valid_ = true;
             received_ = lv_tick_get();
-            if (pending_ == s.completed_request_id)
-                pending_ = 0;
             if (!s.busy && s.sample_id)
                 setCurrentSampleId(s.sample_id);
         }
@@ -266,7 +270,11 @@ class SampleProcessPage : public UIPage {
                                              : "Capture approximation preserves level; normalize "
                                                "separately. Playback is selected in Osc.")
                 : "",
-            fresh() ? error(status_.error) : "Waiting for backend...",
+            mutation_.Unconfirmed()
+                ? (mutation_.Pending() ? "Outcome unconfirmed. Reading current state..."
+                                       : "Outcome unconfirmed. Current state refreshed; check the "
+                                         "sound before retrying.")
+                : (fresh() ? error(status_.error) : "Waiting for backend..."),
             status_.busy ? "Processing... " : "",
             status_.unsaved ? "Edited sample is unsaved." : "",
             "Processing replaces this zone immediately. Undo restores its previous sample.\nOther "
@@ -306,7 +314,8 @@ class SampleProcessPage : public UIPage {
     NameSheet sheet_;
     SampleProcessOpMessage address_;
     SampleProcessStatusMessage status_;
-    uint32_t read_id_ = 0, requested_ = 0, received_ = 0, pending_ = 0, keys_ = UINT32_MAX;
+    uint32_t read_id_ = 0, requested_ = 0, received_ = 0, accepted_read_id_ = 0, keys_ = UINT32_MAX;
+    SampleProcessModel mutation_;
     uint8_t op_ = SAMPLE_PROCESS_NORMALIZE;
     bool valid_ = false;
 };

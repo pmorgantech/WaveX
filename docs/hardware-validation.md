@@ -4282,6 +4282,15 @@ identities. SD save/reboot checks remain blocked by the unresolved write CRCs.
 
 ## HV-034 — Frontend note, browser and load recovery
 
+- [ ] FA-007 / HV-043f: admit a Process mutation, discard it before Daisy while
+  continuing heartbeat and GET replies. After five seconds the UI reports an
+  unconfirmed outcome and obtains a new authoritative read before edit readiness.
+  Verify no automatic replay. Repeat lost replies with retained completion,
+  a slow confirmed active render/save, page re-entry and disconnect/reconnect.
+  Active jobs retain ownership; a command never received differs from a completed
+  command. Record image IDs, request IDs, target/sample/revision and elapsed time.
+
+
 - [ ] FA-004: delay/drop Track binding replies in Sample Manager and Browser.
   Unknown/stale and loading targets cannot authorize an assignment. Confirm an
   empty target without a replacement prompt, then occupied sample/Instrument

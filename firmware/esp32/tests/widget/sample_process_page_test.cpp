@@ -16,7 +16,7 @@ void statusStripCreate(lv_obj_t*) {}
 namespace {
 uint16_t pixels[1280 * 800];
 uint32_t ticks = 0, read_id = 0;
-bool alive = true, respond = true;
+bool alive = true, respond = true, deliver = true;
 SampleProcessStatusMessage status;
 std::vector<SampleProcessOpMessage> mutations;
 uint32_t Tick() {
@@ -48,7 +48,7 @@ class SampleProcessPageTest : public ::testing::Test {
             wavex_ui::UINavigator::instance().push(std::make_shared<EmptyPage>());
             initialized = true;
         }
-        alive = respond = true;
+        alive = respond = deliver = true;
         status = {};
         status.sample_id = 1234;
         status.revision = 5;
@@ -101,8 +101,10 @@ esp_err_t inter_mcu_send_sample_process_op(const SampleProcessOpMessage& request
     read_id = request.request_id;
     if (request.op != SAMPLE_PROCESS_GET) {
         mutations.push_back(request);
-        status.busy = 1;
-        status.active_request_id = request.request_id;
+        if (deliver) {
+            status.busy = 1;
+            status.active_request_id = request.request_id;
+        }
     }
     return ESP_OK;
 }
@@ -186,4 +188,45 @@ TEST_F(SampleProcessPageTest, CaptureSelectionSkipsUndoCancelAndSaveOperationIds
     Press(2);
     Press(2);  // Forward wrap must return to Normalize, never a control operation.
     process(SAMPLE_PROCESS_NORMALIZE);
+}
+
+TEST_F(SampleProcessPageTest, LostCommandWithHealthyReadsRecoversWithoutReplay) {
+    deliver = false;
+    Press(3);
+    ASSERT_EQ(mutations.size(), 1u);
+    EXPECT_FALSE(page->getSoftkeys()[1].enabled);
+    Advance(60);
+    EXPECT_TRUE(page->getSoftkeys()[1].enabled);
+    EXPECT_EQ(mutations.size(), 1u);
+}
+TEST_F(SampleProcessPageTest, ReentryKeepsActiveMutationBeyondAdmissionTimeout) {
+    Press(3);
+    const auto mutation = mutations.front().request_id;
+    wavex_ui::UINavigator::instance().pop();
+    wavex_ui::UINavigator::instance().push(page);
+    Advance(120);
+    EXPECT_EQ(mutations.size(), 1u);
+    EXPECT_FALSE(page->getSoftkeys()[1].enabled);
+    status.busy = 0;
+    status.active_request_id = 0;
+    status.completed_request_id = mutation;
+    status.completed_op = SAMPLE_PROCESS_NORMALIZE;
+    status.revision++;
+    Advance(5);
+    EXPECT_TRUE(page->getSoftkeys()[1].enabled);
+}
+TEST_F(SampleProcessPageTest, LostCommandAcrossDisconnectNeedsFreshReadAfterReconnect) {
+    deliver = false;
+    Press(3);
+    alive = false;
+    Advance(60);
+    EXPECT_FALSE(page->getSoftkeys()[1].enabled);
+    alive = true;
+    respond = false;
+    Advance(5);
+    EXPECT_FALSE(page->getSoftkeys()[1].enabled);
+    respond = true;
+    Advance(5);
+    EXPECT_TRUE(page->getSoftkeys()[1].enabled);
+    EXPECT_EQ(mutations.size(), 1u);
 }

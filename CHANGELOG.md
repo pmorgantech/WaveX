@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Fixed
 
+- FA-007: Process mutations retain admission/target identity separately from GETs.
+  Missing backend admission becomes unconfirmed after five seconds and requires
+  authoritative reconciliation; active jobs survive re-entry/reconnect without replay.
+
 - FA-006: resident processing allocates and renders from one resolved output
   plan. Trim reserves only the effective Zone region and preserves shared sources,
   rebased markers, Undo and failure/cancellation cleanup.

@@ -24,7 +24,6 @@ of capacity remediation; the above-threshold callback findings and all release g
 - [Rules for every phase](#rules-for-every-phase)
 - [Next steps and backlog](#next-steps-and-backlog)
 - [Daisy allocation and real-time efficiency audit](#daisy-allocation-and-real-time-efficiency-audit--2026-10-01)
-- [Firmware architecture audit handoff](#firmware-architecture-audit-handoff--2026-10-01)
 - [ESP32-P4 ownership and recovery audit](#esp32-p4-ownership-and-recovery-audit--2026-10-01)
 - [Phase 3: analog board, deferred](#phase-3--analog-voice-board-deferred)
 
@@ -307,39 +306,6 @@ retrigger and combined bounds before reusing/measuring the pitch-modulation path
 Continue reference consistency checks as related platform and feature guides
 change. Preserve the distinction between host coverage and hardware evidence
 (principles 13 and 15).
-
-### Firmware architecture audit handoff — 2026-10-01
-
-**Status: FA-007 open.** Static review of `cea63ed2`, using the Daisy,
-ESP32-P4 and LVGL skills, identified the following fixes. This handoff records
-remaining work; no fixes, new test runs or hardware acceptance are claimed.
-Apply [project principles](project-principles.md) and Ousterhout's information
-hiding/module-depth guidance: put each lifecycle or policy decision with its
-owner, and consolidate only the demonstrated duplication.
-
-Prioritize the High findings FA-002–FA-004; FA-003 should use the press ownership established by FA-002.
-Then address FA-005–FA-007 within the existing resident-edit scope. Keep each
-task in a separate, independently reviewable change. Firmware fixes include
-narrow regressions, feature documentation and changelog entries, and remain
-independently buildable. Before coding, state the entities,
-identity/lifetime, invariants and source of truth described below. Extend the
-linked hardware procedures in the implementation change; keep unrun checks open.
-UART remains the transport of record. The Phase 2 capacity/SD/recovery gates,
-measured callback findings and existing continuation exceptions remain unchanged.
-
-7. **FA-007 — Medium: bound unacknowledged Sample Process mutations.**
-   Owner: ESP32 resident-process operation model (Phase 4), especially
-   [`ui_sample_process_page.cpp`](../firmware/esp32/components/ui/pages/ui_sample_process_page.cpp).
-   Keep GET correlation separate from mutation ID, target/sample/revision and
-   admission time. Model queue admission, backend-active/completed evidence and
-   an unconfirmed outcome separately. Bound an admitted request that never reaches Daisy even
-   while heartbeat/GET remain healthy. Reconcile through authoritative reads
-   before restoring edit readiness, preserve confirmed active-job ownership and
-   never automatically replay a mutation. Reuse the proven editor uncertainty
-   policy where it fits. Regress lost commands, lost replies, slow active jobs,
-   page re-entry and reconnect; distinguish retained completion from a command
-   the backend never received. Hardware acceptance: HV-034 and HV-043f.
-   Principles 2, 3 and 14.
 
 
 ### ESP32-P4 ownership and recovery audit — 2026-10-01

@@ -579,3 +579,17 @@ source. Its markers rebase to zero; shared source PCM/metadata remain immutable.
 Candidate allocation failure, cancellation and stale publication retain the
 current sound and previous Undo and release candidate storage/leases. Hardware
 RAM-pressure and audible Undo acceptance remain HV-043f.
+
+### Process mutation delivery (FA-007)
+
+The UI retains mutation ID, target/sample/revision and queue-admission time
+separately from GET correlation. An admitted mutation with no active/completed
+evidence becomes unconfirmed after five seconds even while heartbeat and GETs
+remain healthy. It never replays automatically. A GET issued after that deadline
+must return authoritative idle state before controls become ready; the page
+keeps an outcome-unconfirmed notice so the user checks the sound before retrying.
+Matching retained completion resolves the request. Positively observed active
+jobs retain ownership beyond that timeout and across navigation/reconnection;
+lost active completion requires another idle read. Page re-entry refreshes
+readback without erasing the retained mutation. Hardware delivery fault checks
+remain HV-034/HV-043f.
