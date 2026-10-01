@@ -5411,6 +5411,19 @@ connected touchscreen, encoders, Recording and Link diagnostics.
    under load; record missed/extra/reversed steps. PCNT1 expects four counts per
    detent. Capture GPIO phases if raw counts differ before tuning the filter.
 
+6. Fill the input queue with debug/key bursts while rendering and browsing;
+   turn both encoders in both directions and all four pots, including reversals.
+   Interleave Back/Track keys before polling. Compare producer counts with
+   delivered control changes: queued navigation takes effect first, accepted
+   motion is delivered once, and no old whole delta reappears after switching
+   pages. Log input-drop counts and distinguish key-queue rejection or explicit
+   magnitude saturation from physical PCNT/ADC loss.
+
+**2026-10-01 host verification — partial:** four production-dispatch regressions
+cover a full 64-entry queue, repeated bidirectional turns/four pots, Back/Track
+ordering, fractional detents and extreme-count saturation. Device load, input
+latency and physical edge/detent agreement remain unrun.
+
 **Pass criteria:** All files remain reachable, touch/encoder selection agrees,
 saved loop edits survive backend readback and supported traffic does not count
 as Unknown. Listen for audition interruptions during marker edits and record

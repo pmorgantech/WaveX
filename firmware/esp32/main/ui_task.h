@@ -50,9 +50,6 @@ struct UiContext {
     bool content_changed = false;
     uint32_t last_refresh_time = 0;
     uint32_t refresh_count = 0;
-
-    // Encoder delta accumulation for detent-based events
-    int32_t pcnt1_delta_accumulator = 0;
 };
 
 class UITask {

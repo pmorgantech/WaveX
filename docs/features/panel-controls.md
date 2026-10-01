@@ -173,10 +173,10 @@ panel_task (prio 5, 2 ms delay + I/O)            keypad_task (existing → INT-d
 ├─ MCP3208 8-ch DMA scan                 │
 ├─ endless-pot decoder → bounded delta mailbox            │  physical keycode → PanelKey (table)
 ├─ LED frame flush if dirty                │
-│      │  InputEvent (Pot/Encoder)         │  InputEvent (Key press/release)
-│      └──────────────► InputDispatcher::post() ◄──────────┘
-│                               │
-│              UI task: InputDispatcher::processAll()
+│      │  accumulated deltas             │  InputEvent (Key press/release)
+│      │                                └──► InputDispatcher::post()
+│      │                                      │
+│      └─► UI task: processAll() first, then capture + processPolled() under LVGL
 │              ├─ global keys: SHIFT, BACK, SOFTn, menu jumps, TRACK±, transport
 │              └─ page: UIPage::onInput() / pot bindings
 │
@@ -186,8 +186,12 @@ panel_task (prio 5, 2 ms delay + I/O)            keypad_task (existing → INT-d
 - `panel_task` services PCNT, ADC and LEDs, then delays 2 ms. Its actual
   period includes transactions and occasional calibration persistence; measure
   latency and PCNT overflow headroom in HV-013. It is the **sole SPI2 user**
-  and never touches LVGL. The UI drains at most four accumulated pot deltas
-  per pass into the existing input queue; queue overflow uses its existing drop counter.
+  and never touches LVGL. The UI first drains queued keys, then
+  takes two encoder/four pot deltas and delivers them directly under the LVGL
+  lock. No second queue admission can discard consumed movement. Nav B keeps
+  fractional detents; unrepresentable magnitudes saturate at `INT16_MAX` and
+  count one partially dropped event per affected source. Whole deltas are never
+  deferred onto a later page or Track.
 - The keypad task switches to the INT line (the TCA8418 `CFG` register's
   `KE_IEN` bit is written, INT falling edge → task notification), keeping a
   slow poll as a safety net. Physical latency remains unmeasured in HV-011; no sub-millisecond claim is made.

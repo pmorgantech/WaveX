@@ -137,6 +137,18 @@ foreach(test_source IN LISTS widget_tests)
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/include)
     endif()
 
+    if(test_name STREQUAL "input_dispatcher_test")
+        file(GLOB INPUT_FONTS ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/fonts/wavex_mono_*.c)
+        target_sources(${test_name} PRIVATE
+            ${WAVEX_CHROME_SOURCES}
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/input_dispatcher.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/current_track.cpp
+            ${INPUT_FONTS})
+        target_include_directories(${test_name} PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/stubs
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/include)
+    endif()
+
     if(test_name STREQUAL "parameter_widgets_test")
         target_include_directories(${test_name} PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/include)

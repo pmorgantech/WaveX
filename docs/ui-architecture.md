@@ -233,9 +233,14 @@ The adapter owns its sampling timer and pointers; removal stops the timer
 before deleting them. Physical two-finger behavior still needs the bench
 checks in [roadmap.md](roadmap.md#outstanding-hardware-verification).
 
-`InputDispatcher` has a bounded queue shared by keypad, encoder and debug
-input producers. Producers post value events; the UI task drains them under
-the LVGL port lock.
+`InputDispatcher` has a bounded queue for keypad and debug input. The UI task
+processes at most one queue capacity per pass, locking LVGL per event. It then
+captures PCNT and the four pot deltas and dispatches them synchronously under
+one LVGL lock. Older queued navigation takes effect first; mailbox consumption
+cannot lose movement to queue pressure or leave whole steps for later replay.
+Nav B retains fractional detent counts. Each source emits at most one event per
+pass; magnitudes above `INT16_MAX` saturate and increment the existing input-drop
+counter instead of wrapping direction. Physical delivery timing remains HV-045.
 
 Panel feedback is derived under the UI lock by `ServicePanelLeds()`: cached
 softkey metadata (`active` is explicit), navigator state, confirmed transport,

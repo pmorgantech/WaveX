@@ -13,6 +13,12 @@ versioning and release process.
 
 ### Fixed
 
+- EP4-004: the UI owner delivers polled encoder/pot movement directly after
+  older queued keys, so a full input queue cannot discard consumed deltas.
+  Fractional detents survive; extreme magnitudes saturate visibly rather than
+  reversing or replaying later. Four host regressions cover pressure and routing;
+  physical detent/latency acceptance remains open in HV-045.
+
 - EP4-003: Display settings publish brightness requests; one UI service owns
   backlight writes, blank/wake state and retries. A completed older write cannot
   erase preview/rollback, and failed blank/wake retries on the next pass.

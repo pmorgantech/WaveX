@@ -10,6 +10,9 @@
 #include "ui/ui_navigator.h"
 #include "ui/ui_softkey.h"
 
+#include <algorithm>
+#include <climits>
+
 static const char* TAG = "INPUT";
 
 namespace wavex_ui {
@@ -52,7 +55,8 @@ void InputDispatcher::processAll() {
     if (!queue_)
         return;
     InputEvent evt;
-    while (xQueueReceive(queue_, &evt, 0) == pdTRUE) {
+    // A continuously refilled queue must not starve polled controls or rendering.
+    for (size_t n = 0; n < kQueueLength && xQueueReceive(queue_, &evt, 0) == pdTRUE; ++n) {
         // Button and encoder producers converge here. Unlike a page-local
         // handler this catches every physical button and encoder movement,
         // even when no page consumes the event.
@@ -79,6 +83,42 @@ void InputDispatcher::processAll() {
         dispatch(evt);
         lvgl_port_unlock();
     }
+}
+
+void InputDispatcher::dispatchSteps(InputType positive,
+                                    InputType negative,
+                                    int64_t steps,
+                                    uint8_t source) {
+    if (!steps)
+        return;
+    const int64_t magnitude = steps > 0 ? steps : -steps;
+    // The event contract has an int16 magnitude. A stalled consumer may see
+    // more: saturate explicitly and count the partial loss, never wrap direction
+    // or replay an enormous backlog onto a subsequently selected control.
+    if (magnitude > INT16_MAX)
+        dropped_events_.fetch_add(1, std::memory_order_relaxed);
+    InputEvent evt;
+    evt.type = steps > 0 ? positive : negative;
+    evt.delta = static_cast<int16_t>(std::min<int64_t>(magnitude, INT16_MAX));
+    evt.source_id = source;
+    evt.timestamp_ms = static_cast<uint32_t>(esp_timer_get_time() / 1000);
+    DisplayManager::instance().noteUserActivity();
+    dispatch(evt);
+}
+
+void InputDispatcher::processPolled(int32_t nav_a_counts,
+                                    int32_t nav_b_counts,
+                                    const std::array<int16_t, 4>& pots) {
+    dispatchSteps(InputType::EncoderRight, InputType::EncoderLeft, nav_a_counts);
+    // Widen before addition, including INT32_MIN, and carry only fractional
+    // detents. Whole movement is delivered synchronously in this call.
+    static_assert(WAVEX_PCNT1_COUNTS_PER_DETENT > 0);
+    const int64_t total = static_cast<int64_t>(nav_b_remainder_) + nav_b_counts;
+    nav_b_remainder_ = static_cast<int32_t>(total % WAVEX_PCNT1_COUNTS_PER_DETENT);
+    dispatchSteps(
+        InputType::EncoderUp, InputType::EncoderDown, total / WAVEX_PCNT1_COUNTS_PER_DETENT);
+    for (uint8_t i = 0; i < pots.size(); ++i)
+        dispatchSteps(InputType::PotUp, InputType::PotDown, pots[i], i);
 }
 
 void InputDispatcher::dispatch(InputEvent evt) {

@@ -212,75 +212,20 @@ void UITask::run() {
     ESP_LOGI(TAG, "UI loop started with adaptive refresh rate control");
     wavex_console_start();
     while (s_ui_running) {
-        int32_t enc_delta = pcnt_consume_delta(WAVEX_ENCODER_PCNT_UNIT);
-        if (enc_delta != 0) {
-            wavex_ui::InputEvent evt;
-            evt.type = (enc_delta > 0) ? wavex_ui::InputType::EncoderRight
-                                       : wavex_ui::InputType::EncoderLeft;
-            // Magnitude only - the type above carries the direction. Posting
-            // the raw signed count here is what let a page negating `delta` on
-            // an EncoderLeft come out positive, which is how counter-clockwise
-            // ended up increasing values. The pot below has always posted a
-            // magnitude; these two now agree. See InputEvent::steps().
-            evt.delta = (int16_t)((enc_delta > 0) ? enc_delta : -enc_delta);
-            evt.timestamp_ms = (uint32_t)(esp_timer_get_time() / 1000);
-            wavex_ui::InputDispatcher::instance().post(evt);
-
-            // Navigation system handles all encoder input through InputDispatcher
-            // No need for manual encoder handling here
-        }
-
+        auto &input = wavex_ui::InputDispatcher::instance();
+        // Older queued keys select the page/Track before newly polled controls.
+        // Limit the drain to one queue capacity so producers cannot starve us.
+        input.processAll();
+        LV_LOCK();
+        const int32_t nav_a = pcnt_consume_delta(WAVEX_ENCODER_PCNT_UNIT);
+        int32_t nav_b = 0;
 #if WAVEX_ESP_PCNT1_ENABLED
-        int32_t pot_delta = pcnt_consume_delta(WAVEX_PCNT1_UNIT);
-        if (pot_delta != 0) {
-            // Accumulate raw counts and consume whole detents, carrying the
-            // remainder forward. The old reset-to-zero logic discarded every
-            // count beyond one detent per poll window, so fast turns lost
-            // most of their steps - the list moved far less than the knob.
-            m_context.pcnt1_delta_accumulator += pot_delta;
-
-            const int32_t detents =
-                m_context.pcnt1_delta_accumulator / WAVEX_PCNT1_COUNTS_PER_DETENT;
-            if (detents != 0) {
-                m_context.pcnt1_delta_accumulator -= detents * WAVEX_PCNT1_COUNTS_PER_DETENT;
-
-                // One event carrying the full detent count; onInput walks the
-                // delta one entry at a time.
-                wavex_ui::InputEvent pot_evt;
-                pot_evt.type = (detents > 0) ? wavex_ui::InputType::EncoderUp
-                                             : wavex_ui::InputType::EncoderDown;
-                pot_evt.delta = (int16_t)((detents > 0) ? detents : -detents);
-                pot_evt.timestamp_ms = (uint32_t)(esp_timer_get_time() / 1000);
-
-                ESP_LOGD(TAG,
-                         "PCNT1 encoder: %ld detent(s), posting %s (remainder=%d)",
-                         (long)detents,
-                         (detents > 0) ? "EncoderUp" : "EncoderDown",
-                         m_context.pcnt1_delta_accumulator);
-
-                bool posted = wavex_ui::InputDispatcher::instance().post(pot_evt);
-                if (!posted) {
-                    ESP_LOGW(TAG, "Failed to post PCNT1 encoder event to queue");
-                }
-            }
-        }
+        nav_b = pcnt_consume_delta(WAVEX_PCNT1_UNIT);
 #endif
-        const auto pot_steps = wavex_panel::TakePotSteps();
-        for (uint8_t i = 0; i < pot_steps.size(); ++i) {
-            if (!pot_steps[i])
-                continue;
-            wavex_ui::InputEvent event;
-            event.type =
-                pot_steps[i] > 0 ? wavex_ui::InputType::PotUp : wavex_ui::InputType::PotDown;
-            event.source_id = i;
-            event.delta = static_cast<int16_t>(pot_steps[i] > 0 ? pot_steps[i] : -pot_steps[i]);
-            event.timestamp_ms = static_cast<uint32_t>(esp_timer_get_time() / 1000);
-            wavex_ui::InputDispatcher::instance().post(event);
-        }
-        // Dispatch queued input events to current context. processAll() takes
-        // the LVGL port lock around each event itself (see input_dispatcher.cpp
-        // for why per event and not around the drain), so no lock here.
-        wavex_ui::InputDispatcher::instance().processAll();
+        // The same owner consumes and delivers these values while navigation
+        // is locked. Queue pressure cannot discard cleared mailbox deltas.
+        input.processPolled(nav_a, nav_b, wavex_panel::TakePotSteps());
+        LV_UNLOCK();
 
         // The screen blanker records touch activity from the LVGL task and
         // button/encoder activity from InputDispatcher. Keep its actual

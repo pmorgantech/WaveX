@@ -310,20 +310,19 @@ change. Preserve the distinction between host coverage and hardware evidence
 
 ### ESP32-P4 ownership and recovery audit — 2026-10-01
 
-**Status: EP4-001 and EP4-004 open (one High, one Medium).** Review input:
+**Status: EP4-001 open (High).** Review input:
 the supplied `esp32p4_embedded_notes.md`, checked against the current platform
 guides, CodeGraph call paths and firmware source. Coverage included UART/router
 and response ownership, USB/DIN MIDI, panel input, settings, waveform caching
 and PPA/DSI scanout. These are additional findings; retain the separate FA
 remediation tasks and their hardware gates.
 
-Prioritize EP4-001 with the existing High recovery work, then the bounded
-input fix. All fit the current Phase 2 reliability backlog; no new
+Prioritize EP4-001 with the existing High recovery work. It fits the current
+Phase 2 reliability backlog; no new
 audio engine, SPI dependency or phase advancement is proposed. Extend the
 linked hardware procedures when implementing each fix. An isolated C++17 host
 probe in the devcontainer reproduced the EP4-001 cache alias using production
-classes. EP4-004 is a source-traced finding;
-on-device frequency, timing and end-to-end recovery remain unmeasured.
+classes. On-device timing and end-to-end recovery remain unmeasured.
 
 1. **EP4-001 — High: retire frontend sample state across backend sessions.**
    Owner: inter-MCU session state and Sample Edit/browser (Phase 1.5/2.5).
@@ -350,23 +349,6 @@ on-device frequency, timing and end-to-end recovery remain unmeasured.
    wrong-target edit path still needs integration coverage. Extend
    [HV-034](hardware-validation.md#hv-034--frontend-note-browser-and-load-recovery)
    with Daisy-only reboot while ESP32 remains on. Principles 3, 5 and 6.
-
-4. **EP4-004 — Medium: retain control deltas until queue admission succeeds.**
-   Owner: [`UITask::run`](../firmware/esp32/main/ui_task.cpp) and
-   [`InputDispatcher::post`](../firmware/esp32/components/ui/src/input_dispatcher.cpp).
-   `pcnt_consume_delta()` and `TakePotSteps()` clear producer counts before
-   posting to the 64-entry input queue; PCNT1 also subtracts whole detents
-   before checking admission. If the queue is full, Nav A and pot posts ignore
-   failure, while Nav B only logs it. The drop counter records lost movement
-   but cannot recover it. Keep bounded, source-owned pending deltas and retire
-   them only after admission, preserving direction, detent remainder and input
-   ordering across page/Track changes. Define overflow behavior explicitly;
-   do not block the panel worker or replay movement onto an unrelated control.
-   Regress full-queue rejection followed by drain, both directions, repeated
-   turns, four simultaneous pots and navigation interleaving. Extend
-   [HV-045](hardware-validation.md#hv-045--browser-touch-navigation-and-saved-recording-loop-editing)
-   with input bursts during loaded rendering; measure delivered versus produced
-   steps and queue drops. Principles 2, 3 and 5.
 
 ### ESP32 frontend audit — 2026-09-22
 
