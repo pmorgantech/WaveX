@@ -9,6 +9,9 @@
 namespace {
 uint16_t pixels[1280 * 800];
 uint32_t ticks = 0;
+WaveX::Protocol::InstArpSyncMessage arp_reply;
+bool respond_arp = true;
+std::vector<WaveX::Protocol::InstArpOpMessage> arp_sets;
 std::vector<uint8_t> on_notes, off_notes;
 std::vector<uint8_t> on_tracks, off_tracks;
 esp_err_t on_result = ESP_OK, off_result = ESP_OK;
@@ -54,6 +57,10 @@ class PlayPageTest : public ::testing::Test {
         on_result = off_result = ESP_OK;
         link_alive = respond_controls = true;
         controls.clear();
+        arp_reply = {};
+        arp_reply.revision = arp_reply.valid = 1;
+        respond_arp = true;
+        arp_sets.clear();
         filter_reply = {};
         envelope_reply = {};
         on_notes.clear();
@@ -226,4 +233,91 @@ TEST_F(PlayPageTest, RangeFollowsActiveSurfaceWithoutTransposingNotes) {
     EXPECT_EQ(std::string(page->contextLine()).find("C4-C6 /"), 0u);
     Select(0);
     EXPECT_EQ(std::string(page->contextLine()).find("C4-D#5 /"), 0u);
+}
+
+esp_err_t inter_mcu_send_instrument_arp(const WaveX::Protocol::InstArpOpMessage& request) {
+    if (request.op == WaveX::Protocol::INST_ARP_SET)
+        arp_sets.push_back(request);
+    if (!respond_arp)
+        return ESP_OK;
+    arp_reply.request_id = request.request_id;
+    arp_reply.track = request.track;
+    if (request.op == WaveX::Protocol::INST_ARP_SET) {
+        arp_reply.completed_request_id = request.request_id;
+        arp_reply.value = request.value;
+        ++arp_reply.revision;
+    }
+    return ESP_OK;
+}
+bool inter_mcu_get_instrument_arp(WaveX::Protocol::InstArpSyncMessage* out) {
+    *out = arp_reply;
+    return respond_arp;
+}
+TEST_F(PlayPageTest, ArpLivesOnPlayAndToggleKeepsPadsAndKeysPlayable) {
+    char reply[80];
+    ASSERT_TRUE(page->consoleCommand("ARP 0 1", reply, sizeof(reply)));
+    Draw();
+    ASSERT_EQ(arp_sets.size(), 1u);
+    EXPECT_TRUE(arp_sets.back().value.enabled);
+    Select(1);
+    auto* key = FindType(lv_obj_get_child(lv_tabview_get_content(tabs), 1), &lv_button_class);
+    lv_obj_send_event(key, LV_EVENT_PRESSED, nullptr);
+    lv_obj_send_event(key, LV_EVENT_RELEASED, nullptr);
+    EXPECT_EQ(on_notes.size(), 1u);
+    EXPECT_EQ(off_notes, on_notes);
+    Select(2);
+    auto* arp = lv_obj_get_child(lv_tabview_get_content(tabs), 2);
+    const auto count = lv_obj_get_child_count(arp);
+    EXPECT_GE(count, 8u);
+    page->encoderBindings()[1].onSteps(page.get(), 1, 1);
+    Draw();
+    EXPECT_EQ(arp_sets.back().value.mode, 1);
+    Select(0);
+    page->getShiftedSoftkeys()[0].onPress();
+    Draw();
+    EXPECT_FALSE(arp_sets.back().value.enabled);
+    Select(2);
+    EXPECT_EQ(lv_obj_get_child_count(arp), count);
+}
+TEST_F(PlayPageTest, StaleReadbackAndReconnectCannotEditAnotherTrack) {
+    const auto old_reply = arp_reply;
+    respond_arp = false;
+    wavex_ui::setCurrentTrack(7);
+    page->onTrackChanged();
+    arp_reply = old_reply;
+    respond_arp = true;
+    Draw();
+    EXPECT_FALSE(page->getShiftedSoftkeys()[0].enabled);
+    Draw();
+    Draw();  // fresh correlated GET for Track 8
+    Draw();  // accept its response on the next service tick
+    ASSERT_TRUE(page->getShiftedSoftkeys()[0].enabled);
+    page->getShiftedSoftkeys()[0].onPress();
+    Draw();
+    ASSERT_FALSE(arp_sets.empty());
+    EXPECT_EQ(arp_sets.back().track, 7);
+    link_alive = false;
+    Draw();
+    EXPECT_FALSE(page->getShiftedSoftkeys()[0].enabled);
+    link_alive = true;
+    Draw();
+    Draw();
+    EXPECT_TRUE(page->getShiftedSoftkeys()[0].enabled);
+}
+
+TEST_F(PlayPageTest, ArpTimeoutRecoversThroughReadWithoutReplayingMutation) {
+    char reply[32];
+    respond_arp = false;
+    ASSERT_TRUE(page->consoleCommand("ARP 0 1", reply, sizeof(reply)));
+    ASSERT_EQ(arp_sets.size(), 1u);
+    EXPECT_FALSE(page->canLeave());
+    ticks += 5100;
+    Draw();
+    EXPECT_TRUE(page->canLeave());
+    EXPECT_FALSE(page->getShiftedSoftkeys()[0].enabled);
+    respond_arp = true;
+    for (int i = 0; i < 5; ++i)
+        Draw();
+    EXPECT_TRUE(page->getShiftedSoftkeys()[0].enabled);
+    EXPECT_EQ(arp_sets.size(), 1u);
 }

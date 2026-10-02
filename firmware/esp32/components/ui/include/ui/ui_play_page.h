@@ -2,6 +2,7 @@
 #pragma once
 #include <lvgl.h>
 
+#include "arp_model.h"
 #include "components/encoder_strip.h"
 #include "components/ui_value_tile.h"
 #include "play_controls_model.h"
@@ -66,6 +67,9 @@ class UIPlayPage : public UIPage {
     void onEnter(lv_obj_t* parent) override;
     const char* contextLine() const override { return context_line_; }
     void onExit() override;
+    bool canLeave() override { return !arp_.Dirty() && !arp_.Pending(); }
+    size_t consoleState(char* out, size_t cap, size_t len) override;
+    bool consoleCommand(const char* args, char* reply, size_t cap) override;
     void onInput(const InputEvent& evt) override;
     void onTrackChanged() override;
     EncoderBindings encoderBindings() override;
@@ -75,6 +79,20 @@ class UIPlayPage : public UIPage {
     std::array<Softkey, NUM_SOFTKEYS> getShiftedSoftkeys() override;
 
    private:
+    ArpModel arp_;
+    ValueTile arp_tiles_[8]{};
+    lv_obj_t* arp_tab_ = nullptr;
+    bool arp_built_ = false, arp_alive_ = false;
+    uint8_t arp_field_ = 0;
+    uint32_t arp_read_at_ = 0, arp_pending_at_ = 0;
+    bool arpTab() const;
+    void buildArp();
+    void readArp();
+    void serviceArp();
+    void refreshArp();
+    void adjustArp(uint8_t field, int steps);
+    void formatArp(uint8_t field, char* out, size_t cap) const;
+    void toggleArp();
     EncoderStrip encoder_strip_;
     struct Key {
         lv_obj_t* obj = nullptr;

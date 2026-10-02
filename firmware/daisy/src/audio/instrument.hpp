@@ -193,7 +193,6 @@ struct Instrument {
     float trim_gain = 1.0f, trim_pan = 0.5f, osc_mix = 0.0f;
     Oscillator osc[kNumOscillators]{{OscType::Sample}, {OscType::Off}};
     InstrumentLfo lfo[2];
-    Arp::Config arp;
     // Modulation matrix (param-locks-and-modulation.md §3/§9 stage 4).
     // Always kMaxModSlots (8) entries - there is no separate "how many are
     // populated" count, because a default-constructed ModSlot is already
@@ -480,6 +479,7 @@ inline uint8_t ResolveNoteOn(const Instrument& ins,
 struct Track {
     Instrument instrument;
     Allocation::Override allocation;
+    Arp::Config arp;  // Track performance mode; independent of the bound sound.
 
     /// TrackMidiIn (protocol.h): 0 = Omni, 1..16 = that channel, 0xFF = Off.
     /// Default is Omni-per-index: see Tracks::Reset().

@@ -908,17 +908,27 @@ TEST(WxiCodec, AllocationPolicyRoundTripAndLegacyDefaults) {
     EXPECT_EQ(Wxi::Read(m.AsReader(), out), Result::BadChunk);
 }
 
-TEST(WxiArpeggiator, OptionalChunkRoundTripAndValidation) {
+TEST(WxiArpeggiator, WritersOmitPerformanceAndLegacyChunksRemainReadable) {
     InstrumentFile in;
     in.arp = {1, 5, 4, 11, 99, 1, 2, 120};
     MemoryIo io;
     ASSERT_EQ(Wxi::Write(io.AsWriter(), in), Result::Ok);
     InstrumentFile out;
     ASSERT_EQ(Wxi::Read(io.AsReader(), out), Result::Ok);
+    EXPECT_TRUE(WaveX::Arp::Equal(out.arp, WaveX::Arp::Config{}));
+    // Old WXI remains readable; the engine importer ignores this performance chunk.
+    auto bytes = io.buf;
+    Wxcf::detail::WriteU32LE(bytes.data() + 8, 0);
+    const auto* config = reinterpret_cast<const uint8_t*>(&in.arp);
+    PutChunk(bytes, Wxi::kChunkArp, {config, config + sizeof(in.arp)});
+    MemoryIo legacy;
+    legacy.buf = bytes;
+    ASSERT_EQ(Wxi::Read(legacy.AsReader(), out), Result::Ok);
     EXPECT_TRUE(WaveX::Arp::Equal(in.arp, out.arp));
-    in.arp.octaves = 0;
-    MemoryIo invalid;
-    EXPECT_EQ(Wxi::Write(invalid.AsWriter(), in), Result::BadChunk);
+    legacy = {};
+    legacy.buf = bytes;
+    legacy.buf[legacy.buf.size() - 6] = 0;  // invalid octave count
+    EXPECT_EQ(Wxi::Read(legacy.AsReader(), out), Result::BadChunk);
 }
 
 TEST(WxiTagScan, ReadsRealWriterOutputWithBoundedReadsAndRejectsTruncation) {

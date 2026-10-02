@@ -300,8 +300,8 @@ void ProcessInterMcuMessage(uint8_t msg_type,
         !project_stop && !sample_expression && !resident_performance && msg_type != MSG_HEARTBEAT &&
         msg_type != MSG_STATUS_REQUEST && msg_type != MSG_NOTE_OFF &&
         msg_type != MSG_MIX_STATE_REQ && msg_type != MSG_TRACK_STATE_REQ &&
-        msg_type != MSG_SEQ_PATTERN_SYNC && msg_type != MSG_TRACK_BINDING_REQ &&
-        msg_type != MSG_MIDI_CLOCK_EVENT)
+        msg_type != MSG_INST_ARP_OP && msg_type != MSG_SEQ_PATTERN_SYNC &&
+        msg_type != MSG_TRACK_BINDING_REQ && msg_type != MSG_MIDI_CLOCK_EVENT)
         return;
 #endif
     if (msg_type == MSG_CARD_OP) {

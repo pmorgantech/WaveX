@@ -1,6 +1,6 @@
 # Inter-MCU Protocol — As-Built Wire Specification
 
-**Status**: As-built reference for the live UART framing in `firmware/shared/uart_protocol/uart_protocol.h` and the shared payload catalog in `firmware/shared/spi_protocol/protocol.h` (PROTOCOL_VERSION 11). Historical version references below describe the version at introduction; the current contract lives in `protocol.h`.
+**Status**: As-built reference for the live UART framing in `firmware/shared/uart_protocol/uart_protocol.h` and the shared payload catalog in `firmware/shared/spi_protocol/protocol.h` (PROTOCOL_VERSION 12). Historical version references below describe the version at introduction; the current contract lives in `protocol.h`.
 **Rule**: `protocol.h` is the contract. This document explains it; if they diverge, fix one of them in the same commit that changed the other. Every message type must have a round-trip test in `firmware/shared/tests/`.
 **Supersedes**: the former `communication-protocol.md`, which described an ESP32-S3 / ESP-master / 0xAA-sync design that was never what shipped. Deleted; see git history.
 
@@ -883,15 +883,19 @@ transport. Payload definitions and validation live in `protocol.h`.
 |---|---|---|---|
 | `MSG_REC_OP` | 0x70 | E→D | `RecordOpMessage`: request/take identity; GET, ARM, START, STOP, SAVE, DISCARD, AUDITION; source, threshold, pre-roll, ceiling, monitoring and name |
 | `MSG_REC_STATUS` | 0x71 | D→E | `RecordStatusMessage`: correlated active/completed operation, take/Pool identity, capture state/error, frames, progress, selected-source RMS/peak/clips and saved path |
-| `MSG_INST_ARP_OP` | 0x8E | E→D | `InstArpOpMessage`: Track, GET/SET, expected Instrument revision and complete eight-field config |
+| `MSG_INST_ARP_OP` | 0x8E | E→D | `InstArpOpMessage`: Track, GET/SET, expected Track-performance revision and complete eight-field config |
 | `MSG_INST_ARP_SYNC` | 0x8F | D→E | `InstArpSyncMessage`: retained mutation outcome, revision, validity/busy and confirmed config |
 | `MSG_GLOBAL_LFO_OP` | 0x90 | E→D | `GlobalLfoOpMessage`: GET/SET/RESET, expected session revision and waveform/rate/sync/restart settings |
 | `MSG_GLOBAL_LFO_SYNC` | 0x91 | D→E | `GlobalLfoSyncMessage`: current session settings, revision and retained completed request/error |
 | `MSG_SEQ_LOCK_NOTICE` | 0x92 | D→E | `SeqLockNoticeMessage`: latest eviction's cumulative count, Pattern epoch/slot, Track/step and removed/added parameter |
 
 Record status preserves the RAM take after a failed save. Done is DISCARD on a
-saved take and releases only recorder ownership. Arp uses shared Instrument
-Apply/Revert and the optional WXI chunk; global LFO settings are Project-owned (WXP 1.7). Global LFO sync errors are
+saved take and releases only recorder ownership. Arp uses an independent
+Track-performance revision and Project chunk (WXP 1.9), with no Instrument
+Apply/Revert or WXI persistence. Protocol 12 requires paired firmware; legacy
+INST Arp message names and payload sizes are retained. GET remains readable
+during Project/Bank transactions; SET returns busy without changing state.
+Global LFO settings are Project-owned (WXP 1.7). Global LFO sync errors are
 0 accepted, 1 stale revision, and 2 Project busy. SET/RESET are rejected during
 Project transactions; GET remains readable. Successful Load/New revises the
 LFO snapshot and resets phase through the existing callback handoff.

@@ -1,7 +1,7 @@
 #pragma once
 #include <cstdint>
 namespace WaveX::Arp {
-// Instrument-owned, persisted verbatim in the optional eight-byte ARP chunk.
+// Track-owned performance mode; persisted in the Project performance chunk.
 // Division is an index; tick values use the sequencer's 96 PPQN clock.
 inline constexpr uint16_t kTicks[] = {12, 16, 18, 24, 32, 36, 48, 64, 72, 96, 144, 192};
 inline constexpr const char* kDivisionNames[] = {

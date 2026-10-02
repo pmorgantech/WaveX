@@ -1,7 +1,7 @@
 # WaveX Implementation Roadmap
 
 **Status:** Canonical implementation order. **Current phase:** Phase 2.
-**Last updated:** 2026-10-01.
+**Last updated:** 2026-10-02.
 
 This document tracks remaining implementation, open decisions and phase gates.
 Completed work belongs in [CHANGELOG.md](../CHANGELOG.md) and git history;
@@ -319,7 +319,7 @@ plus backlight preview/blank/wake ordering
 touch inactivity timing ([HV-041](hardware-validation.md#hv-041--settings-ownership-and-project-restoration))
 and produced-versus-delivered encoder/pot steps under queue/render pressure
 ([HV-045](hardware-validation.md#hv-045--browser-touch-navigation-and-saved-recording-loop-editing)).
-Use matching protocol-11 images for the reboot checks. These are Phase 2
+Use matching protocol-12 images for the reboot checks. These are Phase 2
 reliability gates; preserve the separate capacity, recovery and full-phase gates.
 
 ### ESP32 frontend audit — 2026-09-22
@@ -520,9 +520,13 @@ read failures at HV-023 before claiming recovery acceptance.
 
 ### UI and frontend maintenance
 
-- Move Arp to Play as a per-Track performance mode saved with the Project,
-  independent of Instrument Apply/Revert and sound replacement. Preserve
-  generated-note identity, recording and bounded publication; qualify HV-031.
+- Investigate the frontend-only restart that left authoritative Track/Arp
+  state unavailable until Daisy reboot (HV-034, 034-fe-restart). Reproduce and
+  isolate the UART recovery failure before closing reconnect acceptance.
+- Migrate remaining raw HIL/sample-edit setup to the current boot-scoped
+  protocol and require complete region/loop readback before loaded-recovery
+  acceptance (HV-034). The short Track-Arp runner checks do not qualify its
+  unconfirmed sample-region setup.
 - Add diagnostic packet delay/drop controls for HV-034 recovery acceptance.
 - Add authoritative bulk Track mix and master-meter readback before exposing
   their remaining Project/Mixer indicators.

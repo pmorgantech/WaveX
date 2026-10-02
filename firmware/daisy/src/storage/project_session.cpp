@@ -201,6 +201,7 @@ void ProjectSession::CaptureSession() {
         auto& target = scratch_->tracks[t];
         target.midi_in = SfzLoader::TrackMidiIn(t);
         target.allocation = SfzLoader::TrackAllocation(t);
+        target.arp = SfzLoader::ReadArpState(t).value;
         target.poly_limit = SfzLoader::TrackPolyLimit(t);
         target.priority = SfzLoader::TrackPriority(t);
         target.program_change = SfzLoader::TrackProgramChange(t);
@@ -633,6 +634,7 @@ void ProjectSession::Pump() {
                 const auto& source = scratch_->tracks[t];
                 target.midi_in = source.midi_in;
                 target.allocation = source.allocation;
+                target.arp = source.arp;
                 target.poly_limit = source.poly_limit;
                 target.priority = source.priority;
                 target.program_change = source.program_change;

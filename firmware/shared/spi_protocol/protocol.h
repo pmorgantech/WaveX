@@ -29,7 +29,7 @@ namespace Protocol {
 // 8: sample edit/seam requests append the playback channel mode.
 // 9: Instrument tag edits/readback and tagged Instrument browse filters.
 // 11: sample metadata, edits and waveform traffic carry a backend boot identity.
-static const uint32_t PROTOCOL_VERSION = 11;
+static const uint32_t PROTOCOL_VERSION = 12;
 
 // Boot-local Pool IDs must never authorize work in another backend boot.
 inline bool SameBackendSession(uint64_t expected, uint64_t actual) {
@@ -3086,6 +3086,7 @@ static_assert(sizeof(GlobalLfoOpMessage) == 17);
 static_assert(sizeof(GlobalLfoSyncMessage) == 21);
 
 // Instrument-owned arpeggiator; revisions and Apply/Revert follow sound edits.
+// Legacy INST names retain wire IDs; revision and config are Track-performance owned.
 enum InstArpOp : uint8_t { INST_ARP_GET, INST_ARP_SET };
 struct InstArpOpMessage {
     uint32_t request_id = 0, revision = 0;

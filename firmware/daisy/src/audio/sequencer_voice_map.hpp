@@ -38,13 +38,16 @@ struct SequencerVoiceMap {
     };
     PreparedTrack tracks[kNumTracks]{};
 
-    void PrepareTrack(uint8_t track, const Instrument& instrument, const SampleResolver& resolver) {
+    void PrepareTrack(uint8_t track,
+                      const Instrument& instrument,
+                      const SampleResolver& resolver,
+                      const Arp::Config& arp = {}) {
         if (track >= kNumTracks)
             return;
         auto& dest = tracks[track];
         ++dest.revision;
         dest.policy = instrument.allocation;
-        dest.arp = instrument.arp;
+        dest.arp = arp;
         dest.keyboard = instrument.mode == InstrumentMode::Keyboard;
         PrepareOscillator(dest, instrument, resolver, track, 0);
         PrepareOscillator(dest.secondary, instrument, resolver, track, 1);

@@ -117,7 +117,7 @@ Use Passed or Failed after recording the corresponding evidence.
 | HV-028 | MIDI expression routing and reset | Partial | Host and console-injected board checks pass; physical MIDI, listening and full soak remain open |
 | HV-029 | Oscillator mix/LFO-rate routes and live locks | Partial | Host and live-lock HIL pass; 85.3713% Mono callback finding remains open; listening, panel and save/reboot acceptance remain open |
 | HV-030 | Codec/internal-mix recording | Partial | Two source workflows passed; later 25 MHz WAV write failed; signal, recovery and capacity remain open |
-| HV-031 | Instrument arpeggiator | Partial | Host timing and edit/generated-voice HIL pass; physical timing, persistence and soak remain open |
+| HV-031 | Track performance arpeggiator | Partial | Host timing and edit/generated-voice HIL pass; physical timing, persistence and soak remain open |
 | HV-032 | Global LFO, held locks and diagnostic counts | Partial | Four console-driven board tests pass; physical controls, listening and extended checks remain open |
 | HV-033 | Instrument tags and filtering | Pending | Matched protocol-9 images; reliable card required for save/reboot |
 | HV-037 | Project-wide MIDI Bank Select | Pending | Host tests; physical MIDI, panel, recovery and loaded timing unrun |
@@ -4408,7 +4408,7 @@ saving and soak remain open. Final image evidence follows below.
 **Status:** partial; host and selected board checks do not close physical acceptance.
 
 Setup: matched images, a gated keyboard Instrument, DIN/USB MIDI chord input and a
-DAW clock source; enable the Instrument Arp panel.
+DAW clock source; enable Play → Arp. Record both image hashes (protocol 12).
 
 - [ ] After the 2026-09-22 publication fix, enable Arp from its default-off
   state, change every setting and disable it again while holding a chord.
@@ -4427,8 +4427,18 @@ DAW clock source; enable the Instrument Arp panel.
 
 - [ ] Hear every mode, octave range, division, gate, velocity and latch behavior;
   repeated pitches and stale releases must preserve the current chord/group.
-- [ ] Verify Apply/Revert and Instrument/Bank/Project save/reload, rebind, disable,
-  Stop/Continue, reconnect and live recording of generated notes.
+- [ ] **Track performance ownership (031-owner):** edit all eight fields from
+  Play → Arp and toggle from Pads/Keys with Shift. Change Track and verify
+  independent settings. Instrument Apply/Revert, sample assignment, WXI/Bank
+  recall and Program Change must preserve performance; loading legacy WXI must
+  not enable it. Save/New/Load a Project: New disables all Tracks, Load restores
+  every field. Old Projects without performance default Off. During Project
+  jobs GET stays available, SET returns busy and cannot change the saved/live
+  configuration. Drop/delay replies and reconnect; show confirmed Track state
+  without replaying a mutation or applying an old Track's snapshot. **Pass:**
+  no stuck generated group, wrong Track, unintended enable or lost saved value.
+- [ ] Verify rebind, disable, Stop/Continue, reconnect and live recording of
+  generated notes with the performance-owned settings.
 - [ ] Run ten minutes against MIDI slave clock without grid drift; measure physical
   note latency and full callback workload, then complete the one-hour soak.
 
@@ -4438,6 +4448,55 @@ clock tests pass (`logs/arp-core-tests.log`, `logs/arp-runtime-tests.log`).
 2026-09-21 board evidence: Instrument Arp edits, shared Apply/Revert and generated
 voice admission pass (`logs/arpeggiator-hil.log`, one test). Physical MIDI,
 listening, generated-note recording and persistence combinations remain open.
+
+**2026-10-01 Track-performance checks — partial:** host tests cover independent
+sound/performance revisions, retained busy outcomes, sound replacement/Revert,
+Project Save/New/Load and missing/invalid performance chunks. Play widget tests
+cover deferred Arp controls, Track changes, reconnect and timeout recovery
+through GET without replaying SET. Paired console-driven HIL passes one test
+(`logs/arp-performance-hil.{log,xml}`): Play edits enable/mode/octaves/latch,
+sound Revert preserves them, Project Save/New/Load restores them, and generated
+voice admission is observed. The framebuffer capture
+`logs/arp-play-panel.png` shows all eight controls and softkeys without content
+clipping; it does not qualify physical scanout, touch or encoders.
+
+Tested normal protocol-12 binary SHA-256 identities:
+
+- ESP32: `107a38efbde347686675a79f7f0d4aae0defa4a0445c6a9dad5b4baae4ffbb34`
+- Daisy: `7508ca8c9cbeb8358126d0c674a22672baa773d752158854e384853ed4915706`
+
+Build/flash evidence is in `logs/arp-firmware-build.log`,
+`logs/arp-final-backend-{build,flash}.log` and `logs/arp-tested-images.sha256`.
+After the timing comparison, the same normal images were restored; fresh Daisy
+STATE and Play Arp readback report zero underruns/drops and confirmed default
+Off (`logs/arp-restored-normal-{flash,probe,commands}.log`,
+`logs/arp-restored-images.sha256`). The final tree also links in the repaired
+SRAM debug profile (`logs/arp-final-sram-build.log`).
+The remaining 031-owner combinations, delayed/lost packets, loaded recovery,
+physical MIDI/listening, generated-note recording and one-hour soak are unrun.
+The matched eight-Mono Arp-Off diagnostic screen is recorded in the
+[callback log](callback-performance-log.md#2026-10-01--track-owned-arp-and-sram-startup);
+it does not cover active-Arp edits, full load or the SRAM debug timing gate.
+The updated runner's confirmed Track-Arp setup/reset/disable smoke passes.
+A separate 20-second eight-Mono modulation/streaming screen retains confirmed
+enabled Arp and zero sampled underruns/drops. Its raw sample-region setup is
+unconfirmed because the harness omits boot-session identity; the initial
+fade-readback failure and limited retry are preserved in the callback log.
+This remains diagnostic evidence, with the full ownership and physical gate open.
+
+**2026-10-02 final formatted pair — partial:** the final frontend build was
+flashed, then both consoles answered fresh probes. The Arp workflow initially
+failed in Project setup after the frontend-only restart; Daisy reboot restored
+authoritative Track/Arp readiness. The repeated undo/Project-persistence/generated
+voice HIL then passes one test in 15.94 seconds
+(`logs/arp-paired-reboot-hil.{log,xml}`), with fresh readiness evidence in
+`logs/arp-paired-reboot-{probe,commands}.log`. Final normal binary identities:
+
+- ESP32: `71f1e773cf31a51e824156256a41458641c107adb06d390f26ab10962239cca8`
+- Daisy: `7508ca8c9cbeb8358126d0c674a22672baa773d752158854e384853ed4915706`
+
+The frontend-only failure remains recorded under HV-034; this selected workflow
+pass does not close recovery or other physical acceptance.
 
 ## HV-032 — Global LFO, held locks and diagnostics
 
@@ -4528,6 +4587,28 @@ identities. SD save/reboot checks remain blocked by the unresolved write CRCs.
 
 ## HV-034 — Frontend note, browser and load recovery
 
+- [ ] **Frontend-only restart (034-fe-restart):** identify both images and keep
+  Daisy running while resetting/reflashing ESP32. Require fresh backend
+  heartbeat, Track/mix/Arp readiness and current sample metadata without a Daisy
+  reset. Repeat with held notes, a pending edit/load and sequencer/SD/UI pressure;
+  record UART counters and recovery time. **Pass:** authoritative state returns
+  without replaying mutations, losing release identity or restarting Daisy.
+
+**2026-10-02 frontend-only restart — failed; cause unresolved:** after flashing
+the final formatted protocol-12 frontend, the immediate HIL attempt skipped
+before its console was ready (`logs/arp-post-commit-hil.{log,xml}`). A retry after
+fresh PING/STATE on both consoles failed waiting for Project `trackready=1`;
+Track state remained unknown and Track/mix readiness stayed zero
+(`logs/arp-post-commit-fresh-probe.log`,
+`logs/arp-post-commit-hil-retry.{log,xml}`). Reflashing/rebooting the same Daisy
+binary restored Track/mix/Arp readiness, followed by the selected Arp HIL pass
+recorded in HV-031. The recovered Daisy had zero sampled underruns/drops and
+18,914 received UART bytes with zero overflow. UART counters before the failure
+and its transport/root cause were not captured; the backend reboot is a recovery
+workaround, not frontend-only acceptance. Image hashes are in the HV-031 final
+pair record and `logs/arp-post-commit-images.sha256`; deployment logs are
+`logs/arp-post-commit-{esp32-flash,daisy-reflash}.log`.
+
 - [x] **EP4-001 manual backend-only reboot:** keep ESP32 powered while resetting
   Daisy with Sample Edit open. The frontend remains responsive, retires the old
   waveform/selection and requires fresh selection. Exit/re-entry must not revive
@@ -4542,7 +4623,7 @@ record below. Evidence is the user's bench report in this session. Recovery
 duration, boot nonces and detailed counter measurements were not supplied;
 the advanced recovery checks and other HV-034 procedures remain open.
 
-- [ ] **EP4-001 advanced recovery:** record paired protocol-11 image IDs.
+- [ ] **EP4-001 advanced recovery:** record paired protocol-12 image IDs.
   Load A and cache its waveform; leave ESP32 on with Edit open and reboot Daisy.
   Load a different B with the same Pool ID, waveform revision and geometry.
   Repeat during a marker drag, pending Snap, page exit/re-entry and browser load.

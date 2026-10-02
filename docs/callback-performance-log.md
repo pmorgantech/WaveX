@@ -9195,3 +9195,79 @@ used/peak 0 before the probe and 40 afterward, exactly one intentional failure,
 and stack free-min 60,096 of 65,536 bytes. The idle callback continues with zero
 sampled underruns/drops. This startup/probe watermark does not qualify the full
 nested-IRQ or Bank/Project stack workload.
+
+## 2026-10-01 — Track-owned Arp and SRAM startup
+
+The Track-performance change moves Arp configuration ownership and editing;
+the bounded callback generator and prepared snapshot fields are unchanged.
+The preceding Stop fix separates stopping from configuration, and the SRAM
+repair defers CPU runtime construction only in the debug image. A short matched
+normal-QSPI screen checks the integrated callback path; it does not measure an
+optimization or qualify debug timing.
+
+Both images use 480 MHz, 48 kHz, 48-frame blocks, QSPI `-O2`, outer DWT profiling
+enabled and callback detail disabled. Eight raw-sample Mono Tracks share the
+resident `/Drums/Kicks/bassdr01.wav`, with step zero enabled in a
+four-step Pattern at 120 BPM, other Tracks muted, Arp Off and the frontend on
+Home. Setup settles for six seconds before capture; the same probe and polling
+run on both images (`logs/arp_timing_probe.py`). Seven coherent outer windows
+contain 35,010 callbacks per run:
+
+| Image | Mean cycles | Peak cycles | Peak / 480,000-cycle budget |
+| --- | ---: | ---: | ---: |
+| Pre-change callback source | 85,261 | 164,053 | 34.1777% |
+| Track-performance candidate | 85,379 | 163,113 | 33.9819% |
+
+Mean cost differs by 118 cycles (0.14%); this single short pair supports no
+performance-gain claim. Each inner capture contains 35,000 calls, zero >=70%,
+zero overruns and no missing windows. STATE confirms eight voices and zero
+stream underruns throughout; each image already reports one console drop at
+the first post-boot probe, with no increment through the workload. The screen
+excludes active-Arp edits, burst MIDI, extended modulation, recording,
+streaming/file operations and independent codec output capture. The probe's
+raw sample-loop request omits the current boot-session field; its region/loop
+setup was not confirmed. This is matched eight-voice timing evidence only,
+not validation of loop behavior.
+
+The baseline is `1bf831a26e2aa5c8efde02b826e486b65856a629`, built in an isolated
+worktree with only the protocol-version constant changed to 12 for the current
+frontend handshake. Its callback source precedes all three changes. The
+candidate is the Track-performance tree atop Stop/SRAM commit `7b001741`.
+Profiling binary SHA-256 identities:
+
+- Baseline: `f175548d8a60dd2aa5dd96f235b490f71e32736df19e29c63a80d254ae1052ef`
+- Candidate: `df9213979a849ada88bece9857f207343a08e06aff0cbe3e415368bf2ee2fc72`
+
+Raw evidence: `logs/arp-timing-{baseline,candidate}.log`,
+`logs/arp-timing-{baseline,candidate}-commands.log`, corresponding run/flash
+logs and `logs/arp-timing-images.sha256`. The normal paired-image Arp HIL and
+framebuffer checks are recorded in [HV-031](hardware-validation.md#hv-031--arpeggiator).
+The repaired SRAM ST-Link startup/MEMSTATS checks are recorded in
+[HV-016k](hardware-validation.md#hv-016--bank-sd-transactions).
+Retain the 85.3713%/86.5040% findings, later deadline breaches, loaded Stop and
+recovery checks, physical MIDI/listening, full callback workload and one-hour
+soak. These diagnostic windows close no phase or capacity gate.
+
+The workload runner now uses confirmed Play Arp readback instead of the
+Instrument revision, starts with Project New to clear prior Track performance,
+and disables its mode during cleanup. A paired setup/reset/disable smoke passes
+(`logs/arp-bench-owner-{smoke,commands}.log`). A requested 20-second eight-Mono
+screen with Arp, the existing two-oscillator modulation/lock workload, live
+filter edits and streamed audition passes its sampled voice/underrun/drop
+assertions (`logs/stereo-0-ladder-20261002-034454.{json,log}`). JSON records
+confirmed enabled Up, two octaves, division 0, 75% gate, latch On and as-played
+velocity before chord admission. Four coherent windows contain 20,009 outer
+calls: mean **224,580 cycles**, peak **319,184 cycles (66.4967%)**; inner calls
+20,000, no >=70% blocks, overruns or window gaps. The profiling binary identity
+matches the candidate above. The derived `.dwt.log` prefixes the raw capture
+with its boot `profile_config` for the parser.
+
+The first attempt fails before Arp setup because the region readback remains
+at one-millisecond fades after requesting zero (`logs/arp-verified-bench-run.log`,
+`logs/stereo-0-ladder-20261002-034241.json`). Retrying with those existing fade
+values passes the short screen, but the runner's raw sample-edit request also
+omits boot-session identity: readback remains full-file, Loop Off, rather than
+the requested ten-second loop. Preserve both results. Migrate these raw harness
+messages and require complete region readback before using the runner for
+loop/region or loaded-recovery acceptance. No recording, MIDI burst, file cycle,
+physical output or long soak was exercised by this 20-second screen.

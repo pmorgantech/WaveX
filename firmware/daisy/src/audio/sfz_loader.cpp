@@ -530,6 +530,13 @@ static InstModSyncMessage s_mod_reply;
 static bool s_mod_pending = false;
 static InstArpSyncMessage s_arp_reply;
 static bool s_arp_pending = false;
+static uint32_t s_arp_revision[kNumTracks]{};
+static uint32_t s_arp_completed[kNumTracks]{};
+static uint8_t s_arp_error[kNumTracks]{};
+void BumpArpRevision(uint8_t track) {
+    if (++s_arp_revision[track] == 0)
+        ++s_arp_revision[track];
+}
 static InstLfoSyncMessage s_lfo_reply;
 static bool s_lfo_pending = false;
 static InstOscSyncMessage s_osc_reply;
@@ -616,13 +623,13 @@ void FillArpReply(const InstArpOpMessage& request,
         out.error = INST_ERROR_BAD_FILE;
         return;
     }
-    const auto& ins = s_bank->At(request.track).instrument;
-    out.valid = ins.origin != InstrumentOrigin::None;
+    const auto& track = s_bank->At(request.track);
+    out.valid = 1;
     out.busy = Busy();
-    out.revision = s_key_revision[request.track];
-    out.completed_request_id = s_edit_completed[request.track];
-    out.error = s_edit_error[request.track];
-    out.value = ins.arp;
+    out.revision = s_arp_revision[request.track];
+    out.completed_request_id = s_arp_completed[request.track];
+    out.error = s_arp_error[request.track];
+    out.value = track.arp;
     if (immediate_error) {
         out.completed_request_id = request.request_id;
         out.error = immediate_error;
@@ -1188,6 +1195,9 @@ void Reset(bool document_available) {
         s_action_error[track] = 0;
         s_sound_completed[track] = 0;
         s_sound_error[track] = 0;
+        BumpArpRevision(track);
+        s_arp_completed[track] = 0;
+        s_arp_error[track] = 0;
         s_edit_completed[track] = 0;
         s_edit_error[track] = 0;
         s_mod_active[track] = ModTable{};
@@ -1638,31 +1648,34 @@ InstArpSyncMessage ReadArpState(uint8_t track) {
     FillArpReply(request, out);
     return out;
 }
-bool OnArpOp(const InstArpOpMessage& request) {
+bool OnArpOp(const InstArpOpMessage& request, bool external_busy) {
     if (!IsValidInstArpOp(request)) {
         QueueArpReply(request, INST_ERROR_BAD_FILE);
         return false;
     }
-    if (request.op == INST_ARP_GET || s_edit_completed[request.track] == request.request_id) {
+    if (request.op == INST_ARP_GET || s_arp_completed[request.track] == request.request_id) {
         QueueArpReply(request);
+        s_arp_reply.busy = Busy() || external_busy;
         return false;
     }
-    if (Busy()) {
-        QueueArpReply(request, INST_ERROR_BUSY);
+    if (Busy() || external_busy) {
+        s_arp_completed[request.track] = request.request_id;
+        s_arp_error[request.track] = INST_ERROR_BUSY;
+        QueueArpReply(request);
+        s_arp_reply.busy = 1;
         return false;
     }
-    auto& ins = s_bank->At(request.track).instrument;
+    auto& track = s_bank->At(request.track);
     uint8_t error = INST_ERROR_NONE;
-    if (ins.origin == InstrumentOrigin::None || request.revision != s_key_revision[request.track])
+    if (request.revision != s_arp_revision[request.track])
         error = INST_ERROR_BAD_FILE;
     else {
-        s_sound_undo[request.track].Capture(ins);
-        ins.arp = request.value;
+        track.arp = request.value;
     }
-    s_edit_completed[request.track] = request.request_id;
-    s_edit_error[request.track] = error;
+    s_arp_completed[request.track] = request.request_id;
+    s_arp_error[request.track] = error;
     if (!error)
-        BumpKeyRevision(request.track);
+        BumpArpRevision(request.track);
     QueueArpReply(request);
     return error == INST_ERROR_NONE;
 }
@@ -2310,6 +2323,9 @@ bool BeginProjectLoad(Tracks& candidate, SampleMetadataAuthority metadata) {
     for (uint8_t track = 0; track < kNumTracks; ++track)
         if (candidate.At(track).instrument.origin != InstrumentOrigin::None)
             return false;
+    // Bank/Instrument staging inherits performance; Project commit supplies its saved values.
+    for (uint8_t track = 0; track < kNumTracks; ++track)
+        candidate.At(track).arp = s_bank->At(track).arp;
     s_project_failed = false;
     s_metadata_authority = metadata;
     s_project_bank = &candidate;
@@ -2422,8 +2438,12 @@ bool FinishProjectLoad(bool commit, int only_track, uint16_t recall_targets) {
             s_sound_undo[track].Apply();
             ++s_sample_epoch[track];
             s_pcm_dirty[track] = false;
-            if (only_track < 0)
+            if (only_track < 0) {
                 s_allocation_dirty[track] = false;
+                BumpArpRevision(track);
+                s_arp_completed[track] = 0;
+                s_arp_error[track] = 0;
+            }
             BumpKeyRevision(track);
             PublishModSlots(track);
         }
@@ -2655,7 +2675,7 @@ void PrepareSequencerVoices(SequencerVoiceMap& map, uint16_t tracks) {
             map.Revoke(static_cast<uint16_t>(1u << track));
         else {
             const auto& source = s_bank->At(track);
-            map.PrepareTrack(track, source.instrument, s_loaded_resolver);
+            map.PrepareTrack(track, source.instrument, s_loaded_resolver, source.arp);
             map.tracks[track].policy = source.allocation.Resolve(source.instrument.allocation);
         }
     }

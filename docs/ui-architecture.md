@@ -57,8 +57,9 @@ offline backend. Context refresh requests run only while the menu is visible.
 ## Navigation structure
 
 - **Sample:** Browse, Edit, Manage, Record.
-- **Play:** Pads and Keys, sharing note lifecycle and live parameters.
-- **Instrument:** Sample, Env, Amp, Filter, Mod, LFO, Arp, Tags.
+- **Play:** Pads and Keys share note lifecycle and live parameters; Arp edits
+  the selected Track's performance mode.
+- **Instrument:** Sample, Env, Amp, Filter, Mod, LFO, Tags.
 - **Project:** all sixteen Tracks as a 4x4 card grid, Instrument assignment, MIDI input, Track level, pan/balance and mute for the selected Track.
 - **Settings:** Display, Storage, MIDI, System, Calibrate, Pots, Global LFO.
   Settings rows are two-column row cards whose control follows the row's kind
@@ -698,7 +699,7 @@ column, and the actual playing section. Draft edits require Apply/Revert; playba
 freezes arrangement edits. Widgets compare values before repainting on each poll.
 See [Song sequencing](features/song-sequencing.md) for operation and timing rules.
 
-### Recording and performance controls (as built, 2026-09-21)
+### Recording and performance controls (as built, 2026-10-01)
 
 Sample → Record owns only the visible configuration/readback; its take name is
 entered through the shared name sheet from the Rename key, and the record state
@@ -707,8 +708,10 @@ Capture continues on Daisy across navigation. Source meters, pending actions and
 take identity come from typed status; Save/Done selects the resulting Pool sample
 for existing editing and assignment. See [recording](features/sampling-and-recording.md).
 
-Instrument → Arp shares the page's revision and automatic preview Apply/Revert
-lifetime. Global LFO opens from Instrument → LFO and Settings, with independent
+Play → Arp edits Track performance with independent revisions and automatic
+application. Shift → Arp toggles it on Pads/Keys. Project save/load owns the
+settings; sound Apply/Revert and replacement preserve them. Global LFO opens
+from Instrument → LFO and Settings, with independent
 session settings and reset; Instrument saves do not own it. Unchanged polling
 replies reuse tile values and do not rewrite status labels.
 

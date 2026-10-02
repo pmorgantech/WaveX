@@ -532,3 +532,41 @@ TEST(ProjectFile, MusicalSettingsRoundTripLegacyDefaultsAndValidation) {
     ProjectFile::Encoder encoder(bad.Io(), *p);
     EXPECT_EQ(encoder.Advance(), Result::Invalid);
 }
+
+TEST(ProjectFile, TrackArpRoundTripLegacyDefaultsAndMalformedChunks) {
+    auto p = Example();
+    for (uint8_t t = 0; t < 16; ++t)
+        p->tracks[t].arp = {1,
+                            static_cast<uint8_t>(t % 6),
+                            static_cast<uint8_t>(1 + t % 4),
+                            static_cast<uint8_t>(t % 12),
+                            static_cast<uint8_t>(40 + t),
+                            static_cast<uint8_t>(t % 2),
+                            static_cast<uint8_t>(t % 3),
+                            static_cast<uint8_t>(90 + t)};
+    auto file = Encode(*p);
+    auto restored = Example();
+    ASSERT_EQ(Decode(file, *restored), Result::Done);
+    for (uint8_t t = 0; t < 16; ++t)
+        EXPECT_TRUE(Arp::Equal(p->tracks[t].arp, restored->tracks[t].arp));
+    size_t offset = Wxcf::kHeaderSize;
+    while (offset < file.bytes.size() && Wxcf::detail::ReadU16LE(file.bytes.data() + offset) != 5)
+        offset += 8 + Wxcf::detail::ReadU32LE(file.bytes.data() + offset + 4);
+    ASSERT_LT(offset, file.bytes.size());
+    const size_t size = 8 + 16 * sizeof(Arp::Config);
+    auto invalid = file;
+    invalid.bytes[offset + 8 + 15 * sizeof(Arp::Config) + 2] = 0;
+    EXPECT_EQ(Decode(invalid, *restored), Result::Invalid);
+    invalid = file;
+    const std::vector<uint8_t> duplicate(file.bytes.begin() + offset,
+                                         file.bytes.begin() + offset + size);
+    invalid.bytes.insert(invalid.bytes.end(), duplicate.begin(), duplicate.end());
+    EXPECT_EQ(Decode(invalid, *restored), Result::Invalid);
+    invalid = file;
+    Wxcf::detail::WriteU32LE(invalid.bytes.data() + offset + 4, 127);
+    EXPECT_EQ(Decode(invalid, *restored), Result::Invalid);
+    file.bytes.erase(file.bytes.begin() + offset, file.bytes.begin() + offset + size);
+    ASSERT_EQ(Decode(file, *restored), Result::Done);
+    for (const auto& track: restored->tracks)
+        EXPECT_TRUE(Arp::Equal(track.arp, Arp::Config{}));
+}

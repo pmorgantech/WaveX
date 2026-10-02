@@ -11,6 +11,17 @@ versioning and release process.
 
 ## [Unreleased]
 
+### Changed
+
+- Arpeggiator controls move from Instrument to Play as a per-Track performance
+  mode, with a quick toggle from Pads/Keys. Project Save/Load retains settings;
+  New disables them. Sound Apply/Revert and replacement preserve performance.
+  New WXI files omit Arp; legacy WXI is readable without enabling it. WXP 1.9
+  adds Track performance; old Projects default Off. Protocol 12 requires paired
+  frontend/backend images for the independent revision domain.
+  The callback workload runner resets session performance and records confirmed
+  Play Arp settings before admitting its chord.
+
 ### Fixed
 
 - Restore the default Daisy SRAM debug build with `-Og` and a debug-only

@@ -2,6 +2,7 @@
 
 #include "spi_protocol/protocol.h"
 
+#include "audio/arp_config.hpp"
 #include "audio/bank_map.hpp"
 #include "audio/note_policy.hpp"
 #include "audio/track_mix.hpp"
@@ -33,6 +34,7 @@ struct ProjectSample {
 };
 struct ProjectTrack {
     Allocation::Override allocation;
+    Arp::Config arp;
     char instrument_path[Protocol::BROWSE_PATH_MAX]{};
     uint8_t midi_in = Protocol::TRACK_MIDI_IN_OMNI;
     uint8_t poly_limit = 0, priority = 0;

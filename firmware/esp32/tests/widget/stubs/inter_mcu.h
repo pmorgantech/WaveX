@@ -119,3 +119,6 @@ bool inter_mcu_get_sample_process_status(WaveX::Protocol::SampleProcessStatusMes
 
 void inter_mcu_retire_notes(WaveX::Comm::NoteSource);
 esp_err_t inter_mcu_audition_note(uint8_t, uint8_t, uint8_t, WaveX::Comm::NoteSource);
+
+esp_err_t inter_mcu_send_instrument_arp(const WaveX::Protocol::InstArpOpMessage& request);
+bool inter_mcu_get_instrument_arp(WaveX::Protocol::InstArpSyncMessage* out);

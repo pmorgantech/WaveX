@@ -1,7 +1,11 @@
-"""Instrument arp edits share sound Apply/Revert and real note admission."""
+"""Track Arp stays independent of sound undo and saves with Project."""
+
+import time
 
 import pytest
 from test_oscillators import _instrument, _wait_osc
+from test_project_files import _confirmed, _files
+from test_project_files import empty_project as empty_project_fixture  # noqa: E501,F401
 from test_sequencer_tracks import (  # noqa: F401
     sequence_samples as sequence_samples_fixture,
 )
@@ -9,7 +13,12 @@ from test_sequencer_tracks import (  # noqa: F401
 
 @pytest.mark.both
 @pytest.mark.sdcard
-def test_arp_edits_and_generated_voices(esp32, daisy, sequence_samples):
+def test_arp_edits_and_generated_voices(
+    esp32,
+    daisy,
+    sequence_samples,
+    empty_project,
+):
     esp = esp32
     _instrument(daisy, 854001, 4, "HIL Arp")
     _wait_osc(daisy, 0, 0, completed=854001, error=0)
@@ -17,8 +26,7 @@ def test_arp_edits_and_generated_voices(esp32, daisy, sequence_samples):
     _wait_osc(daisy, 0, 0, completed=854002, error=0, zones=1)
     esp.home()
     esp.track(0)
-    esp.open_menu("Instrument")
-    esp.wait_state(oscready=1, oscvalid=1)
+    esp.open_menu("Play")
     esp.page("TAB", "Arp")
     esp.wait_state(tab="Arp", arpready=1, arpenabled=0)
     for field, value, key in [
@@ -31,23 +39,52 @@ def test_arp_edits_and_generated_voices(esp32, daisy, sequence_samples):
         esp.wait_state(
             arpready=1,
             arppending=0,
-            editpending=0,
-            editdirty=1,
             **{key: value},
         )
+    assert daisy.cmd("EDIT", 0)["dirty"] == "0"
+    esp.open_menu("Instrument")
+    esp.page("TAB", "Filter")
+    esp.wait_state(editready=1)
+    esp.page("CUTOFF", 32000)
+    esp.wait_state(editdirty=1, editpending=0)
+    esp.key("SHIFT")
     esp.softkey("Revert")
+    esp.wait_state(editdirty=0, editpending=0)
+    esp.open_menu("Play")
     esp.wait_state(
         arpready=1,
-        arpenabled=0,
-        arpmode=0,
-        arpoctaves=1,
-        arplatch=0,
-        editdirty=0,
+        arpenabled=1,
+        arpmode=3,
+        arpoctaves=2,
+        arplatch=1,
     )
-    esp.page("ARP", 0, 1)
-    esp.wait_state(arpready=1, arpenabled=1, editpending=0, editdirty=1)
-    esp.softkey("Apply")
-    esp.wait_state(arpready=1, editdirty=0)
+
+    name = "HIL Arp " + str(time.time_ns())[-13:]
+    _files(esp)
+    esp.page("NAME", name)
+    esp.softkey("Save copy")
+    esp.wait_state(
+        projectready=1,
+        projectpending=0,
+        projectbusy=0,
+        projecterror=0,
+        projectname=name.replace(" ", "_"),
+        timeout=45,
+    )
+    _confirmed(esp, "New", 3)
+    esp.open_menu("Play")
+    esp.wait_state(arpready=1, arpenabled=0)
+    _files(esp)
+    esp.page("NAME", name)
+    _confirmed(esp, "Load", 2)
+    esp.open_menu("Play")
+    esp.wait_state(
+        arpready=1,
+        arpenabled=1,
+        arpmode=3,
+        arpoctaves=2,
+        arplatch=1,
+    )
     held = []
     try:
         for note in (60, 64, 67):
@@ -61,6 +98,4 @@ def test_arp_edits_and_generated_voices(esp32, daisy, sequence_samples):
         for note in held:
             daisy.note(0, note, 0, False)
         esp.page("ARP", 0, 0)
-        esp.wait_state(arpready=1, arpenabled=0, editpending=0, editdirty=1)
-        esp.softkey("Apply")
-        esp.wait_state(editdirty=0, editpending=0)
+        esp.wait_state(arpready=1, arpenabled=0, arppending=0)

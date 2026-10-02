@@ -4,6 +4,7 @@
 #include <esp_log.h>
 
 #include "../styles/ui_theme.h"
+#include "debug/console_command.h"
 #include "inter_mcu.h"
 #include "spi_protocol/protocol.h"
 #include "ui/current_track.h"
@@ -11,6 +12,7 @@
 #include "ui/ui_palette.h"
 #include "ui/ui_tab_group.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -22,6 +24,15 @@ using namespace wavex_ui::palette;
 namespace {
 
 constexpr int kMidiNoteMax = 127;
+const char* const kArpFields[] = {
+    "ENABLE", "MODE", "DIVISION", "OCTAVES", "GATE", "LATCH", "VELOCITY", "FIXED VEL"};
+const char* const kPlayTabs[] = {"Pads", "Keys", "Arp"};
+uint32_t nextArpId() {
+    static uint32_t id = 0x50410000;
+    if (++id == 0)
+        ++id;
+    return id;
+}
 
 // Content geometry. The panel is 720x1280 rotated to 1280x720; the navigator
 // takes UI_HEADER_HEIGHT (75) off the top and UI_HOTKEY_HEIGHT (100) off the
@@ -136,6 +147,8 @@ void UIPlayPage::onEnter(lv_obj_t* parent) {
     for (auto& k: keys_) {
         k = Key{};
     }
+    arp_.Reset(currentTrack());
+    arp_alive_ = inter_mcu_backend_link_alive();
     controls_.Reset(currentTrack());
     controls_alive_ = inter_mcu_backend_link_alive();
 
@@ -159,6 +172,9 @@ void UIPlayPage::onEnter(lv_obj_t* parent) {
     lv_obj_t* t_pads = tabGroupAddTab(tabview_, "Pads");
     keys_tab_ = tabGroupAddTab(tabview_, "Keys");
     keys_built_ = false;
+    arp_tab_ = tabGroupAddTab(tabview_, "Arp");
+    arp_built_ = false;
+    arp_field_ = 0;
 
     buildPads(t_pads);
     buildParamColumn(t_pads);
@@ -178,6 +194,7 @@ void UIPlayPage::onEnter(lv_obj_t* parent) {
     inter_mcu_request_track_binding(currentTrack());
     binding_requested_at_ = lv_tick_get();
     serviceParameters();
+    readArp();
     binding_timer_ = lv_timer_create(bindingTimerCb, 20, this);
 }
 
@@ -193,7 +210,10 @@ void UIPlayPage::onExit() {
     if (root_) {
         lv_obj_del(root_);
         root_ = nullptr;
-        tabview_ = keys_tab_ = nullptr;
+        tabview_ = keys_tab_ = arp_tab_ = nullptr;
+        arp_built_ = false;
+        for (auto& tile: arp_tiles_)
+            tile = {};
         keys_built_ = false;
 
         param_tile_ = ValueTile{};
@@ -216,7 +236,11 @@ void UIPlayPage::tabChangedCb(lv_event_t* e) {
             self->buildKeys(self->keys_tab_);
             self->keys_built_ = true;
         }
+        if (self->arpTab())
+            self->buildArp();
+        self->refreshArp();
         self->refreshKeys();
+        UINavigator::instance().refreshSoftkeys();
     }
 }
 
@@ -228,6 +252,7 @@ void UIPlayPage::bindingTimerCb(lv_timer_t* timer) {
     // The request is small and idempotent. The timer is in LVGL context, so
     // the label update is safe; the UART task only fills the shared cache.
     self->serviceParameters();
+    self->serviceArp();
     if (lv_tick_get() - self->binding_requested_at_ >= 500) {
         self->binding_requested_at_ = lv_tick_get();
         inter_mcu_request_track_binding(self->currentTrack());
@@ -604,7 +629,14 @@ void UIPlayPage::refreshBindingStatus() {
     // note range, velocity and latch are performance state and live in the
     // tiles beside the pads, where they can be read without moving your eyes
     // off the surface you are playing.
-    snprintf(context_line_, sizeof(context_line_), "%s-%s / %s", low, high, state);
+    const char* performance = !arp_alive_                      ? "Arp disconnected"
+                              : !arp_.Valid()                  ? "Reading Arp"
+                              : arp_.Pending() || arp_.Dirty() ? "Updating Arp"
+                              : arp_.Snapshot().error          ? "Arp edit refused"
+                              : arp_.Value(0)                  ? "Arp on"
+                                                               : "Arp off";
+    snprintf(
+        context_line_, sizeof(context_line_), "%s-%s / %s / %s", low, high, state, performance);
     UINavigator::instance().refreshContext();
 }
 
@@ -631,6 +663,11 @@ void UIPlayPage::onInput(const InputEvent& evt) {
 }
 
 void UIPlayPage::selectParam(int direction) {
+    if (arpTab()) {
+        arp_field_ = static_cast<uint8_t>((int(arp_field_) + direction + 8) % 8);
+        refreshArp();
+        return;
+    }
     const int count = static_cast<int>(Param::kCount);
     int idx = static_cast<int>(current_param_) + direction;
     if (idx < 0) {
@@ -643,6 +680,10 @@ void UIPlayPage::selectParam(int direction) {
 }
 
 void UIPlayPage::stepParam(int direction, int divisor) {
+    if (arpTab()) {
+        adjustArp(arp_field_, direction);
+        return;
+    }
     const size_t i = static_cast<size_t>(current_param_);
     // Track is a 0..15 Track index, not a continuous CC value - one
     // detent per step, and nothing rides the wire (it only takes effect on
@@ -781,6 +822,21 @@ void UIPlayPage::refreshPadTiles() {
 
 EncoderBindings UIPlayPage::encoderBindings() {
     EncoderBindings bindings;
+    if (arpTab()) {
+        const uint8_t base = arp_field_ < 4 ? 0 : 4;
+        for (uint8_t i = 0; i < 4; ++i) {
+            auto& binding = bindings[i];
+            binding.parameter = base + i;
+            binding.label = kArpFields[base + i];
+            formatArp(base + i, binding.value.data(), binding.value.size());
+            binding.enabled = inter_mcu_backend_link_alive() && arp_.Editable();
+            binding.owner = this;
+            binding.onSteps = [](void* owner, uint8_t field, int steps) {
+                static_cast<UIPlayPage*>(owner)->adjustArp(field, steps);
+            };
+        }
+        return bindings;
+    }
     for (uint8_t i = 0; i < 4; ++i) {
         auto& binding = bindings[i];
         binding.label = kParams[i].label;
@@ -814,6 +870,28 @@ PanelPageLeds UIPlayPage::panelLeds() const {
 
 std::array<Softkey, NUM_SOFTKEYS> UIPlayPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
+    if (arpTab()) {
+        keys[0] = {"Pads", [this] {
+                       lv_tabview_set_active(tabview_, 0, LV_ANIM_OFF);
+                       lv_obj_send_event(tabview_, LV_EVENT_VALUE_CHANGED, nullptr);
+                   }};
+        keys[1] = {"< Param", [this] { selectParam(-1); }};
+        keys[2] = {"Param >", [this] { selectParam(1); }};
+        keys[3] = {"Value -",
+                   [this] { adjustArp(arp_field_, -1); },
+                   arp_.Editable(),
+                   "Reading performance"};
+        keys[4] = {"Value +",
+                   [this] { adjustArp(arp_field_, 1); },
+                   arp_.Editable(),
+                   "Reading performance"};
+        keys[5] = {arp_.Value(0) ? "Arp On" : "Arp Off",
+                   [this] { toggleArp(); },
+                   arp_.Editable(),
+                   "Reading performance"};
+        keys[5].active = arp_.Valid() && arp_.Value(0);
+        return keys;
+    }
     keys[0] = {"Back", []() { UINavigator::instance().pop(); }};
     keys[1] = {"< Param", [this]() { selectParam(-1); }};
     keys[2] = {"Param >", [this]() { selectParam(+1); }};
@@ -840,7 +918,11 @@ std::array<Softkey, NUM_SOFTKEYS> UIPlayPage::getSoftkeys() {
 
 std::array<Softkey, NUM_SOFTKEYS> UIPlayPage::getShiftedSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
-    keys[0] = {"Back", []() { UINavigator::instance().pop(); }};
+    keys[0] = {arp_.Value(0) ? "Arp On" : "Arp Off",
+               [this] { toggleArp(); },
+               inter_mcu_backend_link_alive() && arp_.Editable(),
+               "Reading performance"};
+    keys[0].active = arp_.Valid() && arp_.Value(0);
     keys[1] = {"Oct -", [this]() { setRoot(root_note_ - 12); }};
     keys[2] = {"Oct +", [this]() { setRoot(root_note_ + 12); }};
     keys[3] = {"Semi -", [this]() { setRoot(root_note_ - 1); }};
@@ -855,6 +937,10 @@ std::array<Softkey, NUM_SOFTKEYS> UIPlayPage::getShiftedSoftkeys() {
 }
 
 void UIPlayPage::onTrackChanged() {
+    releaseAll();
+    arp_.Reset(currentTrack());
+    readArp();
+    refreshArp();
     controls_.Reset(currentTrack());
     serviceParameters();
     // The panel's Track -/+ stepped the shared Track; the binding request is
@@ -865,6 +951,154 @@ void UIPlayPage::onTrackChanged() {
 
 std::shared_ptr<UIPage> createPlayPage() {
     return std::make_shared<UIPlayPage>();
+}
+
+bool UIPlayPage::arpTab() const {
+    return tabview_ && lv_tabview_get_tab_active(tabview_) == 2;
+}
+void UIPlayPage::buildArp() {
+    if (arp_built_ || !arp_tab_)
+        return;
+    arp_built_ = true;
+    constexpr int gap = 12;
+    constexpr int width = (kDesignW - 2 * UI_MARGIN_X - 3 * gap) / 4;
+    constexpr int height = (kTabBodyH - 3 * gap) / 2;
+    for (uint8_t i = 0; i < 8; ++i) {
+        auto& tile = arp_tiles_[i];
+        tile = valueTileCreate(arp_tab_,
+                               UI_MARGIN_X + (i % 4) * (width + gap),
+                               gap + (i / 4) * (height + gap),
+                               width,
+                               height,
+                               kArpFields[i],
+                               i == 4 ? "%" : nullptr);
+        valueTileHideFill(tile);
+        valueTileSetOnAdjust(tile, [this, i](int steps) { adjustArp(i, steps); });
+    }
+}
+void UIPlayPage::formatArp(uint8_t field, char* out, size_t cap) const {
+    const int v = arp_.Value(field);
+    const char* velocities[] = {"As played", "Fixed", "Ramp down"};
+    if (!arp_.Valid())
+        std::snprintf(out, cap, "--");
+    else if (field == 0 || field == 5)
+        std::snprintf(out, cap, "%s", v ? "On" : "Off");
+    else if (field == 1)
+        std::snprintf(out, cap, "%s", WaveX::Arp::kModeNames[v]);
+    else if (field == 2)
+        std::snprintf(out, cap, "%s", WaveX::Arp::kDivisionNames[v]);
+    else if (field == 6)
+        std::snprintf(out, cap, "%s", velocities[v]);
+    else
+        std::snprintf(out, cap, "%d", v);
+}
+void UIPlayPage::refreshArp() {
+    for (uint8_t i = 0; i < 8; ++i) {
+        if (!arp_tiles_[i].card)
+            continue;
+        char value[40];
+        formatArp(i, value, sizeof(value));
+        valueTileSetValue(arp_tiles_[i], value, true);
+        valueTileSetFocus(arp_tiles_[i], i == arp_field_);
+    }
+    refreshBindingStatus();
+}
+void UIPlayPage::adjustArp(uint8_t field, int steps) {
+    if (!inter_mcu_backend_link_alive() || field >= 8)
+        return;
+    arp_field_ = field;
+    arp_.Set(field,
+             static_cast<int>(std::clamp<int64_t>(int64_t(arp_.Value(field)) + steps,
+                                                  ArpModel::Minimum(field),
+                                                  ArpModel::Maximum(field))));
+    serviceArp();
+    refreshArp();
+}
+void UIPlayPage::toggleArp() {
+    adjustArp(0, arp_.Value(0) ? -1 : 1);
+}
+void UIPlayPage::readArp() {
+    if (!inter_mcu_backend_link_alive())
+        return;
+    const auto request = arp_.Request(nextArpId(), true);
+    if (inter_mcu_send_instrument_arp(request) == ESP_OK)
+        arp_.Expect(request.request_id);
+    arp_read_at_ = lv_tick_get();
+}
+void UIPlayPage::serviceArp() {
+    const bool alive = inter_mcu_backend_link_alive();
+    if (alive != arp_alive_ || arp_.Snapshot().track != currentTrack()) {
+        arp_.Reset(currentTrack());
+        arp_alive_ = alive;
+        if (alive)
+            readArp();
+    }
+    if (!alive)
+        return;
+    WaveX::Protocol::InstArpSyncMessage received;
+    bool changed = inter_mcu_get_instrument_arp(&received) && arp_.Accept(received);
+    const auto now = lv_tick_get();
+    if (arp_.Pending() && now - arp_pending_at_ >= 5000) {
+        arp_.Reset(currentTrack());
+        readArp();
+        changed = true;
+    }
+    if (arp_.Ready() && arp_.Dirty()) {
+        const auto request = arp_.Request(nextArpId());
+        if (inter_mcu_send_instrument_arp(request) == ESP_OK) {
+            arp_.Sent(request.request_id);
+            arp_pending_at_ = arp_read_at_ = now;
+            changed = true;
+        }
+    }
+    if (now - arp_read_at_ >= 300)
+        readArp();
+    if (changed)
+        refreshArp();
+}
+size_t UIPlayPage::consoleState(char* out, size_t cap, size_t len) {
+    using namespace WaveX::Debug;
+    const auto tab = tabview_ ? lv_tabview_get_tab_active(tabview_) : 0;
+    len = AppendKv(out, cap, len, "tab", kPlayTabs[tab < 3 ? tab : 0]);
+    len = AppendKvInt(out, cap, len, "arpready", arp_alive_ && arp_.Ready());
+    len = AppendKvInt(out, cap, len, "arppending", arp_.Pending());
+    len = AppendKvInt(out, cap, len, "arperror", arp_.Snapshot().error);
+    const char* fields[] = {"arpenabled",
+                            "arpmode",
+                            "arpdivision",
+                            "arpoctaves",
+                            "arpgate",
+                            "arplatch",
+                            "arpvelocity",
+                            "arpfixed"};
+    for (uint8_t i = 0; i < 8; ++i)
+        len = AppendKvInt(out, cap, len, fields[i], arp_.Value(i));
+    return len;
+}
+bool UIPlayPage::consoleCommand(const char* args, char* reply, size_t cap) {
+    if (!args)
+        return false;
+    char tab[16], extra;
+    if (std::sscanf(args, "TAB %15s %c", tab, &extra) == 1) {
+        for (uint8_t i = 0; i < 3; ++i)
+            if (!std::strcmp(tab, kPlayTabs[i])) {
+                lv_tabview_set_active(tabview_, i, LV_ANIM_OFF);
+                lv_obj_send_event(tabview_, LV_EVENT_VALUE_CHANGED, nullptr);
+                std::snprintf(reply, cap, "ok tab=%s", tab);
+                return true;
+            }
+        return false;
+    }
+    unsigned field;
+    int value;
+    if (std::sscanf(args, "ARP %u %d %c", &field, &value, &extra) == 2 && field < 8 &&
+        inter_mcu_backend_link_alive() && arp_.Set(static_cast<uint8_t>(field), value)) {
+        serviceArp();
+        refreshArp();
+        std::snprintf(reply, cap, "ok");
+        return true;
+    }
+    return false;
 }
 
 }  // namespace wavex_ui

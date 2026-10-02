@@ -225,7 +225,7 @@ struct InstrumentFile {
     Amp amp;
     Adsr env[kNumEnvelopes];  // 0 = amp (hard-wired), 1 = filter, 2 = pitch
     LfoParams lfo[kNumVoiceLfos];
-    Arp::Config arp;
+    Arp::Config arp;  // Legacy read-only chunk; writers omit Track performance.
     ModSlot mod_slots[kMaxModSlots];
 };
 
@@ -598,7 +598,6 @@ inline uint32_t TotalFileSize(const InstrumentFile& doc) {
     n += chunk_hdr + kAmpWireSize;
     n += (chunk_hdr + kEnvWireSize) * kNumEnvelopes;
     n += (chunk_hdr + kLfoWireSize) * kNumVoiceLfos;
-    n += chunk_hdr + sizeof(Arp::Config);
     n += chunk_hdr + kModmHeaderWireSize + kModSlotWireSize * kMaxModSlots;
     return n;
 }
@@ -618,7 +617,7 @@ inline uint32_t TotalFileSize(const InstrumentFile& doc) {
 // what this build can hold, so a caller that leaves the array partly filled
 // cannot emit uninitialised paths.
 inline Result Write(Wxcf::IoContext io, const InstrumentFile& doc) {
-    if (!Allocation::Valid(doc.allocation) || !Arp::Valid(doc.arp))
+    if (!Allocation::Valid(doc.allocation))
         return Result::BadChunk;
     for (const auto& osc: doc.osc)
         if (!Audio::Playback::Valid(osc.playback))
@@ -677,8 +676,6 @@ inline Result Write(Wxcf::IoContext io, const InstrumentFile& doc) {
             return Result::IoError;
     }
 
-    if (w.WriteChunk(kChunkArp, kChunkVersion, &doc.arp, sizeof(doc.arp)) != Wxcf::Result::Ok)
-        return Result::IoError;
     for (uint8_t i = 0; i < kNumVoiceLfos; ++i) {
         detail::EncodeLfo(doc.lfo[i], buf);
         const uint16_t id = static_cast<uint16_t>(kChunkLfo1 + i);

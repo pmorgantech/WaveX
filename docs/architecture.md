@@ -729,7 +729,7 @@ reducing source/note coverage or the separate 64 KiB stack reservation.
    hardware acceptance remains open. Oscillator-mix and LFO-rate modulation
    destinations and live Play-control lock capture are implemented, with
    selected two-board checks recorded in HV-029. Codec-input and internal
-   post-master recording, Instrument arpeggiator, session-global LFO editing,
+   post-master recording, Track-performance arpeggiator, session-global LFO editing,
    held-step locks and eviction notices are implemented (HV-030–HV-032).
    The user authorized continuation ahead of measured callback remediation;
    physical acceptance and the capacity checkpoint remain open.

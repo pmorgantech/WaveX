@@ -171,8 +171,9 @@ TEST_F(SequencerVoiceMapTest, SparseTrackEditsAndRevocationsSurviveMailboxReuse)
     for (uint8_t edit = 0; edit < 64; ++edit) {
         const uint8_t track = edit % 16;
         instrument.filter.cutoff_hz = expected[track] = 2000.0f + edit;
-        instrument.arp = {static_cast<uint8_t>((edit / 16) % 2), 5, 3, 7, 42, 1, 2, 91};
-        map.PrepareTrack(track, instrument, resolver);
+        const WaveX::Arp::Config arp = {
+            static_cast<uint8_t>((edit / 16) % 2), 5, 3, 7, 42, 1, 2, 91};
+        map.PrepareTrack(track, instrument, resolver, arp);
         mailbox.ProducerValue().CopyLiveFrom(map);
         mailbox.PublishPrepared();
         // Exercise coalescing and all three slot ownership rotations.

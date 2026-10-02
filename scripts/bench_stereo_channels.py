@@ -19,6 +19,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests/hil"))
 from test_pattern_files import _back as pattern_back  # noqa: E402
 from test_pattern_files import _files as pattern_files  # noqa: E402
+from test_project_files import _confirmed as project_confirmed  # noqa: E402
+from test_project_files import _files as project_files  # noqa: E402
 from wavex_target import Daisy, Esp32  # noqa: E402
 
 REQUESTS = itertools.count(int(time.time() * 1000) & 0x7FFFFFFF)
@@ -32,6 +34,31 @@ def send(daisy, kind, fmt, *values):
 def accepted(state, request):
     assert state["completed"] == str(request), state
     assert state["error"] == "0", state
+
+
+def arp_performance(esp, enabled):
+    esp.home()
+    esp.track(0)
+    esp.open_menu("Play")
+    esp.page("TAB", "Arp")
+    esp.wait_state(arpready=1, arppending=0)
+    expected = {}
+    for field, value, key in (
+        (1, 0, "arpmode"),
+        (2, 0, "arpdivision"),
+        (3, 2, "arpoctaves"),
+        (4, 75, "arpgate"),
+        (5, 1, "arplatch"),
+        (6, 0, "arpvelocity"),
+        (7, 100, "arpfixed"),
+        (0, int(enabled), "arpenabled"),
+    ):
+        esp.page("ARP", field, value)
+        expected[key] = value
+        esp.wait_state(arpready=1, arppending=0, arperror=0, **expected)
+    state = esp.wait_state(arpready=1, arppending=0, arperror=0, **expected)
+    esp.home()
+    return state
 
 
 def render_capture(esp, sample_id, operation):
@@ -468,6 +495,11 @@ def main():
 
     try:
         assert d.probe() and e.probe()
+        # Sound replacement preserves Track performance. Begin every run with
+        # a new session so a previous latched Arp cannot affect this workload.
+        project_files(e)
+        project_confirmed(e, "New", 3)
+        e.home()
         transport(False)
         send(d, 0x33, "<I", 0)
         for track in range(16):
@@ -584,25 +616,7 @@ def main():
                 e.home()
             e.track(0)
         if args.arpeggiator:
-            state = d.cmd("OSC", 0, 0)
-            request = next(REQUESTS)
-            send(
-                d,
-                0x8E,
-                "<IIBB8B",
-                request,
-                int(state["revision"]),
-                0,
-                1,
-                1,
-                0,
-                2,
-                0,
-                75,
-                1,
-                0,
-                100,
-            )
+            data["arp_readback"] = arp_performance(e, True)
             for note in (60, 64, 67):
                 d.note(0, note, 100, True)
         # Instrument replacement preserves Track overrides; reset them here.
@@ -899,6 +913,8 @@ def main():
                 if state["recstate"] == "4":
                     e.softkey("Discard")
                     e.wait_state(recready=1, recstate=0)
+            if "arp_readback" in data:
+                arp_performance(e, False)
             e.home()
         finally:
             d.close()

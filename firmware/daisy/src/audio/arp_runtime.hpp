@@ -4,7 +4,7 @@
 #include <cmath>
 
 namespace WaveX::AudioEngine {
-// Callback-owned. Instruments publish configurations through the existing
+// Callback-owned. Tracks publish performance configurations through the existing
 // immutable prepared map. Groups/deadlines belong only to generated arp notes.
 class ArpRuntime {
    public:

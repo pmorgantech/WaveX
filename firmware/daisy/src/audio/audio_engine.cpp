@@ -3759,8 +3759,8 @@ void OnEditOp(const InstEditOpMessage& request) {
         PublishInstrumentSound(request.track);
 }
 void OnArpOp(const InstArpOpMessage& request) {
-    if (SfzLoader::OnArpOp(request))
-        PublishInstrumentSound(request.track);
+    if (SfzLoader::OnArpOp(request, ProjectBusy() || BankBusy() || SampleFileBusy()))
+        PublishSequencerVoiceMap(static_cast<uint16_t>(1u << request.track));
 }
 void OnLfoOp(const InstLfoOpMessage& request) {
     if (SfzLoader::OnLfoOp(request))

@@ -1839,14 +1839,28 @@ TEST_F(SfzLoaderTest, ProjectPatternSlotsPreserveEditsAndSurviveProjectRecall) {
     RunProject(session, exchange, transport);
     EXPECT_EQ(transport.pattern().tracks[15].steps[63].note, 101);
     EXPECT_EQ(session.Current()->patterns[1].pattern.tracks[15].steps[63].note, 99);
+    InstArpOpMessage arp;
+    arp.request_id = 5090;
+    arp.track = 15;
+    arp.op = INST_ARP_SET;
+    arp.revision = SfzLoader::ReadArpState(15).revision;
+    arp.value = {1, 5, 4, 11, 99, 1, 2, 120};
+    ASSERT_TRUE(SfzLoader::OnArpOp(arp));  // performance also exists on an empty Track
+    const auto arp_revision = SfzLoader::ReadArpState(15).revision;
     ASSERT_TRUE(session.Request(ProjectRequest(5006, PROJECT_SAVE_COPY, "Slots")));
     RunProject(session, exchange, transport);
     ASSERT_EQ(session.Status().error, PROJECT_OK);
     ASSERT_TRUE(session.Request(ProjectRequest(5007, PROJECT_NEW)));
     RunProject(session, exchange, transport);
+    EXPECT_FALSE(SfzLoader::ReadArpState(15).value.enabled);
+    EXPECT_NE(SfzLoader::ReadArpState(15).revision, arp_revision);
     ASSERT_TRUE(session.Request(ProjectRequest(5008, PROJECT_LOAD, "Slots")));
     RunProject(session, exchange, transport);
     ASSERT_EQ(session.Status().error, PROJECT_OK);
+    EXPECT_TRUE(WaveX::Arp::Equal(SfzLoader::ReadArpState(15).value, arp.value));
+    EXPECT_TRUE(WaveX::Arp::Equal(session.Current()->tracks[15].arp, arp.value));
+    ++arp.request_id;
+    EXPECT_FALSE(SfzLoader::OnArpOp(arp));  // pre-recall edit revision is fenced
     ASSERT_TRUE(session.RequestPattern(SlotRequest(5009, SEQ_SLOT_SELECT, 1)));
     RunProject(session, exchange, transport);
     EXPECT_EQ(transport.pattern().tracks[15].steps[63].note, 99);
@@ -3149,7 +3163,7 @@ TEST_F(SfzLoaderTest, StandaloneSidecarRestoresImportedSampleDefaults) {
     EXPECT_EQ(record->payload.meta.gain_db_x10, -60);
 }
 
-TEST_F(SfzLoaderTest, ArpRevisionUndoAndSavedInstrumentRecall) {
+TEST_F(SfzLoaderTest, ArpPerformanceSurvivesSoundEditsUndoAndInstrumentRecall) {
     ASSERT_TRUE(Load(0));
     InstArpOpMessage m;
     m.request_id = 99601;
@@ -3163,6 +3177,21 @@ TEST_F(SfzLoaderTest, ArpRevisionUndoAndSavedInstrumentRecall) {
     ++m.request_id;
     EXPECT_FALSE(SfzLoader::OnArpOp(m));
     EXPECT_EQ(SfzLoader::ReadArpState(0).error, INST_ERROR_BAD_FILE);
+    const auto arp_revision = SfzLoader::ReadArpState(0).revision;
+    const auto sound_before = SfzLoader::ReadEditState(0);
+    InstEditOpMessage sound;
+    sound.request_id = 99610;
+    sound.revision = sound_before.revision;
+    sound.op = INST_EDIT_FILTER;
+    sound.sound.cutoff_hz = 12345;
+    ASSERT_TRUE(SfzLoader::OnEditOp(sound));
+    EXPECT_EQ(SfzLoader::ReadArpState(0).revision, arp_revision);
+    sound.request_id++;
+    sound.revision = SfzLoader::ReadEditState(0).revision;
+    sound.op = INST_EDIT_REVERT;
+    ASSERT_TRUE(SfzLoader::OnEditOp(sound));
+    EXPECT_TRUE(WaveX::Arp::Equal(SfzLoader::ReadArpState(0).value, m.value));
+    EXPECT_EQ(SfzLoader::ReadArpState(0).revision, arp_revision);
     EXPECT_EQ(Edit(INST_OP_SAVE, 0, "Test Arp").error, INST_ERROR_NONE);
     ASSERT_TRUE(SfzLoader::BindSample(pool_, memory_, 0, 0));
     ASSERT_TRUE(SfzLoader::Load("0:/wavex/instruments/Test Arp.wxi",
@@ -3172,6 +3201,14 @@ TEST_F(SfzLoaderTest, ArpRevisionUndoAndSavedInstrumentRecall) {
                                 io_.data(),
                                 static_cast<uint32_t>(io_.size())));
     EXPECT_TRUE(WaveX::Arp::Equal(SfzLoader::ReadArpState(0).value, m.value));
+    ASSERT_TRUE(SfzLoader::Load("0:/wavex/instruments/Test Arp.wxi",
+                                1,
+                                pool_,
+                                memory_,
+                                io_.data(),
+                                static_cast<uint32_t>(io_.size())));
+    EXPECT_FALSE(SfzLoader::ReadArpState(1).value.enabled);
+    EXPECT_EQ(SfzLoader::ReadArpState(0).revision, arp_revision);
 }
 
 TEST_F(SfzLoaderTest, TagMetadataUsesRevisionAndNeverStopsVoices) {
@@ -3346,4 +3383,23 @@ TEST_F(SfzLoaderTest, PlaybackModeRevertsAndPersistsWithoutChangingSampleOwnersh
     ASSERT_TRUE(SfzLoader::Load(
         "0:/wavex/instruments/Held sound.wxi", 0, pool_, memory_, io_.data(), io_.size()));
     EXPECT_EQ(SfzLoader::ReadOscState(0, 0).playback, 2);
+}
+
+TEST_F(SfzLoaderTest, ArpRefusesBusyMutationWithoutChangingSoundOrPerformance) {
+    InstArpOpMessage arp;
+    arp.request_id = 99801;
+    arp.op = INST_ARP_SET;
+    arp.value.enabled = 1;
+    arp.revision = SfzLoader::ReadArpState(0).revision;
+    const auto revision = arp.revision;
+    EXPECT_FALSE(SfzLoader::OnArpOp(arp, true));
+    EXPECT_FALSE(SfzLoader::ReadArpState(0).value.enabled);
+    EXPECT_EQ(SfzLoader::ReadArpState(0).revision, revision);
+    EXPECT_FALSE(SfzLoader::ReadEditState(0).dirty);
+    EXPECT_EQ(SfzLoader::ReadArpState(0).completed_request_id, arp.request_id);
+    EXPECT_EQ(SfzLoader::ReadArpState(0).error, INST_ERROR_BUSY);
+    EXPECT_FALSE(SfzLoader::OnArpOp(arp));  // a lost busy reply cannot replay the SET
+    ++arp.request_id;
+    EXPECT_TRUE(SfzLoader::OnArpOp(arp));
+    EXPECT_TRUE(SfzLoader::ReadArpState(0).value.enabled);
 }

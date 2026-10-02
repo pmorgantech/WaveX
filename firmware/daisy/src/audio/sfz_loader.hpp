@@ -89,7 +89,7 @@ WaveX::Protocol::AllocationSyncMessage ReadAllocationState(uint8_t track, uint8_
 bool OnAllocationOp(const WaveX::Protocol::AllocationOpMessage& request);
 bool OnEditOp(const WaveX::Protocol::InstEditOpMessage& request);
 WaveX::Protocol::InstArpSyncMessage ReadArpState(uint8_t track);
-bool OnArpOp(const WaveX::Protocol::InstArpOpMessage& request);
+bool OnArpOp(const WaveX::Protocol::InstArpOpMessage& request, bool external_busy = false);
 bool OnLfoOp(const WaveX::Protocol::InstLfoOpMessage& request);
 WaveX::Protocol::InstLfoSyncMessage ReadLfoState(uint8_t track);
 bool OnModOp(const WaveX::Protocol::InstModOpMessage& request);

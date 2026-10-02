@@ -12,7 +12,7 @@ namespace ProjectFile {
 using PatternFile::Result;
 using namespace Sequencer;
 constexpr uint16_t kFileType = 6;
-constexpr uint16_t kVersion = 0x0108;
+constexpr uint16_t kVersion = 0x0109;
 constexpr uint32_t kMaxFileBytes = 8 * 1024 * 1024;
 constexpr uint32_t kHeadBytes = 36, kTrackBytes = 272, kPatternPrefixBytes = 44;
 constexpr uint32_t kPatternBytes =
@@ -64,7 +64,7 @@ inline bool Head(const Project& p) {
            Protocol::IsValidGlobalLfoSettings(p.global_lfo) && Gain(p.master_gain);
 }
 inline bool Track(const ProjectTrack& t) {
-    return Allocation::Valid(t.allocation.policy) && Path(t.instrument_path) &&
+    return Allocation::Valid(t.allocation.policy) && Arp::Valid(t.arp) && Path(t.instrument_path) &&
            Protocol::TrackMidiInValid(t.midi_in) && t.poly_limit <= 128 && Gain(t.mix.gain) &&
            std::isfinite(t.mix.pan_offset) && t.mix.pan_offset >= -1 && t.mix.pan_offset <= 1;
 }
@@ -185,6 +185,13 @@ class Encoder {
             b[5] = p_.global_lfo.sync_div;
             b[6] = p_.global_lfo.restart;
             if (!Chunk(4, b, 8))
+                return result_ = Result::IoError;
+            for (uint8_t t = 0; t < kMaxTracks; ++t) {
+                if (!Arp::Valid(p_.tracks[t].arp))
+                    return result_ = Result::Invalid;
+                std::memcpy(b + t * sizeof(Arp::Config), &p_.tracks[t].arp, sizeof(Arp::Config));
+            }
+            if (!Chunk(5, b, kMaxTracks * sizeof(Arp::Config)))
                 return result_ = Result::IoError;
             ++phase_;
             return result_;
@@ -375,6 +382,8 @@ class Decoder {
     Decoder(Wxcf::IoContext io, Project& project) : reader_(io), p_(project) {
         p_.sample_count = 0;
         p_.global_lfo = {};
+        for (auto& track: p_.tracks)
+            track.arp = {};
         p_.bank_map = {};
         for (auto& pattern: p_.patterns)
             pattern.used = false;
@@ -493,6 +502,18 @@ class Decoder {
             if (!Protocol::IsValidGlobalLfoSettings(p_.global_lfo))
                 return Fail(Result::Invalid);
             global_lfo_ = true;
+        } else if (h.chunk_id == 5) {
+            constexpr uint32_t bytes = kMaxTracks * sizeof(Arp::Config);
+            if (arp_ || !major || h.chunk_version < 0x0109 || h.payload_len != bytes)
+                return Fail(Result::Invalid);
+            if (!Read(b, bytes))
+                return result_;
+            for (uint8_t t = 0; t < kMaxTracks; ++t) {
+                std::memcpy(&p_.tracks[t].arp, b + t * sizeof(Arp::Config), sizeof(Arp::Config));
+                if (!Arp::Valid(p_.tracks[t].arp))
+                    return Fail(Result::Invalid);
+            }
+            arp_ = true;
         } else if (h.chunk_id == 3) {
             if (samples_head_ || !major || h.payload_len != 2)
                 return Fail(Result::Invalid);
@@ -631,6 +652,7 @@ class Decoder {
         Fail(Result::IoError);
         return false;
     }
+    bool arp_ = false;
     Wxcf::Reader reader_;
     Project& p_;
     uint32_t consumed_ = 12, skip_ = 0;
