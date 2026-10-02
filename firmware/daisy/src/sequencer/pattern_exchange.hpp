@@ -136,8 +136,11 @@ class PatternExchange {
             transport.ReplacePattern(*buffer_);
             if (slot_ != 0xff)
                 transport.SetPatternSlot(slot_);
-            if (install_settings_)
-                transport.ApplyTransport(settings_);
+            if (install_settings_) {
+                auto settings = settings_;
+                settings.command = Protocol::SEQ_TRANSPORT_CONFIGURE;
+                transport.ApplyTransport(settings);
+            }
             state_.store(State::Installed, std::memory_order_release);
             return true;
         } else if (s == State::Capture) {

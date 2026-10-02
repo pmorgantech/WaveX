@@ -881,15 +881,14 @@ bool UISequencerPage::clockSource(uint8_t source) {
     return true;
 }
 void UISequencerPage::stop() {
-    if (link_alive_ && settings_.valid)
-        inter_mcu_send_seq_transport({SEQ_TRANSPORT_STOP,
-                                      settings_.clock_source,
-                                      settings_.input_mode,
-                                      settings_.quantize,
-                                      settings_.tempo_bpm_x100,
-                                      0});
+    if (link_alive_)
+        inter_mcu_send_seq_transport(SeqTransportMessage{});
 }
 void UISequencerPage::transport() {
+    if (playhead_.playing) {
+        stop();
+        return;
+    }
     if (!link_alive_ || !model_.AllReady())
         return;
     inter_mcu_send_seq_transport(
@@ -1043,6 +1042,7 @@ std::array<Softkey, NUM_SOFTKEYS> UISequencerPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
     keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
     const bool ready = link_alive_ && model_.AllReady();
+    const bool transport_ready = link_alive_ && (playhead_.playing || model_.AllReady());
     if (locks_mode_) {
         keys[1] = {"Grid", [this] { lockMode(false); }};
         keys[2] = {"Lock -", [this] { adjustLock(4, -1); }, lock_slot_ > 0, "First lock"};
@@ -1053,7 +1053,7 @@ std::array<Softkey, NUM_SOFTKEYS> UISequencerPage::getSoftkeys() {
                    : settings_.clock_source == SEQ_CLOCK_MIDI ? "Arm"
                                                               : "Play",
                    [this] { transport(); },
-                   ready,
+                   transport_ready,
                    "Waiting for the audio engine"};
         keys[5].active = link_alive_ && playhead_.playing;
         keys[5].role = SoftkeyRole::Primary;
@@ -1073,7 +1073,7 @@ std::array<Softkey, NUM_SOFTKEYS> UISequencerPage::getSoftkeys() {
                : settings_.clock_source == SEQ_CLOCK_MIDI ? "Arm"
                                                           : "Play",
                [this] { transport(); },
-               ready,
+               transport_ready,
                "Waiting for the audio engine"};
     keys[1].active = link_alive_ && playhead_.playing;
     keys[1].role = SoftkeyRole::Primary;
@@ -1239,7 +1239,7 @@ bool UISequencerPage::consoleCommand(const char* args, char* reply, size_t cap) 
     } else if (count == 2 && std::strcmp(verb, "CLOCK") == 0 && a >= 0 && a <= 1) {
         if (!clockSource(static_cast<uint8_t>(a)))
             return false;
-    } else if (count == 1 && std::strcmp(verb, "STOP") == 0 && link_alive_ && settings_.valid) {
+    } else if (count == 1 && std::strcmp(verb, "STOP") == 0 && link_alive_) {
         stop();
     } else if (count == 3 && locks_mode_ && std::strcmp(verb, "LOCK") == 0 && a >= 0 && a <= 255 &&
                b >= 0 && b <= 65535) {

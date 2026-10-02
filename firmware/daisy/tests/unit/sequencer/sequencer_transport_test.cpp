@@ -427,6 +427,20 @@ TEST(SequencerTransportTest, StopHaltsPlayback) {
     EXPECT_TRUE(events.empty());
 }
 
+TEST(SequencerTransportTest, StopIgnoresStaleFrontendSettings) {
+    auto t = MakeTransport();
+    t.ApplyTransport({SEQ_TRANSPORT_PLAY, SEQ_CLOCK_MIDI, SEQ_INPUT_LIVE_RECORD, 2, 15300, 0});
+    const auto before = t.SessionSettings();
+    t.ApplyTransport(SeqTransportMessage{});
+    EXPECT_FALSE(t.IsPlaying());
+    const auto after = t.SessionSettings();
+    EXPECT_EQ(after.clock_source, before.clock_source);
+    EXPECT_EQ(after.input_mode, before.input_mode);
+    EXPECT_EQ(after.quantize, before.quantize);
+    EXPECT_EQ(after.tempo_bpm_x100, before.tempo_bpm_x100);
+    EXPECT_TRUE(RunTicks(t, 100).empty());
+}
+
 TEST(SequencerTransportTest, TempoFromTransportMessageDrivesTiming) {
     auto t = MakeTransport();
     t.pattern().length = 1;
@@ -446,7 +460,7 @@ TEST(SequencerTransportTest, TempoFromTransportMessageDrivesTiming) {
 TEST(SequencerTransportTest, TempoIsClampedToOneBpmMinimum) {
     auto t = MakeTransport();
     t.ApplyTransport(
-        SeqTransportMessage(SEQ_TRANSPORT_STOP, SEQ_CLOCK_INTERNAL, SEQ_INPUT_PLAY, 0, 0, 0));
+        SeqTransportMessage(SEQ_TRANSPORT_CONFIGURE, SEQ_CLOCK_INTERNAL, SEQ_INPUT_PLAY, 0, 0, 0));
     EXPECT_DOUBLE_EQ(t.TempoBpm(), 1.0) << "tempo_bpm_x100 = 0 must clamp, not stop time";
 }
 
@@ -502,7 +516,7 @@ TEST(SequencerTransportTest, MidiContinueWaitsForFirstClockAtSpp) {
 TEST(SequencerTransportTest, SppRepositionsFollowerPhase) {
     auto t = MakeTransport();
     t.ApplyTransport(
-        SeqTransportMessage(SEQ_TRANSPORT_STOP, SEQ_CLOCK_MIDI, SEQ_INPUT_PLAY, 0, 12000, 0));
+        SeqTransportMessage(SEQ_TRANSPORT_CONFIGURE, SEQ_CLOCK_MIDI, SEQ_INPUT_PLAY, 0, 12000, 0));
     ASSERT_FALSE(t.IsPlaying());
 
     t.OnMidiClock(MidiClockEventMessage(MIDI_CLK_SPP, 0, 0, 0, /*spp_beats16=*/32));
@@ -613,7 +627,7 @@ TEST(SequencerTransportTest, MidiStopHaltsScheduler) {
 TEST(SequencerTransportTest, InputModeStoredFromTransport) {
     auto t = MakeTransport();
     t.ApplyTransport(SeqTransportMessage(
-        SEQ_TRANSPORT_STOP, SEQ_CLOCK_INTERNAL, SEQ_INPUT_LIVE_RECORD, 1, 12000, 0));
+        SEQ_TRANSPORT_CONFIGURE, SEQ_CLOCK_INTERNAL, SEQ_INPUT_LIVE_RECORD, 1, 12000, 0));
     EXPECT_EQ(t.InputMode(), SEQ_INPUT_LIVE_RECORD);
 }
 

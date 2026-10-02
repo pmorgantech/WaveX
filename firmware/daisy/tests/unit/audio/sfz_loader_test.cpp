@@ -1811,7 +1811,7 @@ TEST_F(SfzLoaderTest, ProjectPatternSlotsPreserveEditsAndSurviveProjectRecall) {
                                            io_.size(),
                                            {StopProjectTestVoices, PublishProjectTest});
     transport.ApplyTransport(
-        {SEQ_TRANSPORT_STOP, SEQ_CLOCK_MIDI, SEQ_INPUT_STEP_RECORD, 1, 14750, 0});
+        {SEQ_TRANSPORT_CONFIGURE, SEQ_CLOCK_MIDI, SEQ_INPUT_STEP_RECORD, 1, 14750, 0});
     transport.ApplyPatternOp({SEQ_OP_SET_STEP_NOTE, 15, 63, 101, 0, 0});
     transport.ApplyPatternOp({SEQ_OP_SET_PARAM_LOCK_SLOT, 15, 63, PARAM_FILTER_CUTOFF, 333, 3});
     ASSERT_TRUE(session.RequestPattern(SlotRequest(5000, SEQ_SLOT_COPY, 127, "Variation")));

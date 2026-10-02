@@ -200,7 +200,10 @@ class SequencerTransport {
 
     // ---- Transport + mode (MSG_SEQ_TRANSPORT) ----
     WAVEX_ITCM_CODE_NAMED("transport.ApplyTransport")
-    void ApplyTransport(const Protocol::SeqTransportMessage& m) {
+    void ApplyTransport(const Protocol::SeqTransportMessage& request) {
+        // Stop must remain safe when the frontend has no current settings.
+        const auto m =
+            request.command == Protocol::SEQ_TRANSPORT_STOP ? SessionSettings() : request;
         if (song_project_ && (m.command == Protocol::SEQ_TRANSPORT_STOP ||
                               m.command == Protocol::SEQ_TRANSPORT_PLAY ||
                               m.command == Protocol::SEQ_TRANSPORT_CONTINUE))

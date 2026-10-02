@@ -521,6 +521,13 @@ read failures at HV-023 before claiming recovery acceptance.
 
 ### UI and frontend maintenance
 
+- Move Arp to Play as a per-Track performance mode saved with the Project,
+  independent of Instrument Apply/Revert and sound replacement. Preserve
+  generated-note identity, recording and bounded publication; qualify HV-031.
+- Add diagnostic packet delay/drop controls for HV-034 recovery acceptance.
+- Add authoritative bulk Track mix and master-meter readback before exposing
+  their remaining Project/Mixer indicators.
+
 #### 8-inch display bring-up
 
 - [ ] Investigate font sizes and vertical layout on the 1280×800 panel.
@@ -552,9 +559,6 @@ read failures at HV-023 before claiming recovery acceptance.
 - `ui_theme.h` still carries the pre-v2 page geometry macros
   (`UI_SEQ_*`, `UI_MIX_*`, `UI_RECORD_*`, `UI_PROJECT_FILE_*`, `UI_SLOT_*`,
   `UI_SONG_*`, `UI_GLOBAL_LFO_STATUS_Y`); remove them once no page reads them.
-- Sequencer: `transport()` gates Stop on `model_.AllReady()` while the old
-  force-stop only needed `settings_.valid`; with force-stop folded into the
-  transport key, a row invalidated mid-playback can refuse Stop for a tick.
 - If ten-contact support is adopted, add a GT9271-capable read path; the current
   GT911 driver rejects reports above five.
 

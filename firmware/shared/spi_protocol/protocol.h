@@ -2129,6 +2129,7 @@ enum SeqInputMode : uint8_t {
 // MSG_SEQ_TRANSPORT (E->D): transport + global sequencer mode. tempo_bpm_x100
 // is BPM*100 (12000 = 120.00 BPM); song_position is in MIDI beats (16th notes)
 // and is only consulted for SEQ_TRANSPORT_CONTINUE.
+// STOP preserves backend session settings; its other fields are ignored.
 struct SeqTransportMessage {
     uint8_t command;       // SeqTransportCmd
     uint8_t clock_source;  // SeqClockSource

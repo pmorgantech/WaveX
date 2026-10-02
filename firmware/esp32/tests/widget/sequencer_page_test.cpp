@@ -6,12 +6,15 @@
 #include "ui_theme.h"
 
 #include <cstring>
+#include <vector>
 using namespace WaveX::Protocol;
 namespace {
 uint16_t pixels[1280 * 800];
 uint32_t ticks = 0, submitted = 0, full = 0;
 SeqPatternRequestMessage read_request;
 SeqPlayheadMessage playhead;
+bool row_replies = true;
+std::vector<SeqTransportMessage> transport_commands;
 uint32_t Tick() {
     return ticks;
 }
@@ -51,6 +54,8 @@ class SequencerPageTest : public ::testing::Test {
             initialized = true;
         }
         playhead = {};
+        row_replies = true;
+        transport_commands.clear();
         page = wavex_ui::createSequencerPage();
         wavex_ui::UINavigator::instance().push(page);
         Advance(30);
@@ -98,6 +103,8 @@ esp_err_t inter_mcu_request_seq_slot_page(const SeqPatternRequestMessage& r) {
     return ESP_OK;
 }
 bool inter_mcu_get_seq_slot_page(SeqSlotPageMessage* out) {
+    if (!row_replies)
+        return false;
     *out = {};
     out->epoch = 1;
     auto& p = out->page;
@@ -120,7 +127,8 @@ bool inter_mcu_get_seq_playhead(SeqPlayheadMessage* out) {
     *out = playhead;
     return true;
 }
-esp_err_t inter_mcu_send_seq_transport(const SeqTransportMessage&) {
+esp_err_t inter_mcu_send_seq_transport(const SeqTransportMessage& command) {
+    transport_commands.push_back(command);
     return ESP_OK;
 }
 esp_err_t inter_mcu_send_seq_slot_edit(const SeqSlotEditMessage&) {
@@ -193,4 +201,41 @@ TEST_F(SequencerPageTest, NotesAndClockToggleFillTheFreedSoftkeySlots) {
     ASSERT_TRUE(keys[4].onPress);
     EXPECT_STREQ(keys[5].label.c_str(), "Clock INT");
     ASSERT_TRUE(keys[5].onPress);
+}
+
+TEST_F(SequencerPageTest, StopRemainsAvailableWithoutPatternReadinessInGridAndLocks) {
+    row_replies = false;
+    playhead.playing = 1;
+    // Changing the window invalidates all four rows while playback continues.
+    page->getSoftkeys()[3].onPress();
+    Advance(1);
+    auto keys = page->getSoftkeys();
+    ASSERT_EQ(keys[1].label, "Stop");
+    ASSERT_TRUE(keys[1].enabled);
+    keys[1].onPress();
+    ASSERT_EQ(transport_commands.size(), 1u);
+    EXPECT_EQ(transport_commands.back().command, SEQ_TRANSPORT_STOP);
+    row_replies = true;
+    Advance(30);
+    Command("HOLD 1");
+    row_replies = false;
+    Command("FOCUS 9 1");
+    keys = page->getSoftkeys();
+    ASSERT_EQ(keys[5].label, "Stop");
+    ASSERT_TRUE(keys[5].enabled);
+    keys[5].onPress();
+    EXPECT_EQ(transport_commands.size(), 2u);
+    playhead.playing = 0;
+    Advance(1);
+    EXPECT_FALSE(page->getSoftkeys()[5].enabled);
+}
+
+TEST_F(SequencerPageTest, ExplicitStopDoesNotRequireAnyRowReply) {
+    wavex_ui::UINavigator::instance().pop();
+    row_replies = false;
+    page = wavex_ui::createSequencerPage();
+    wavex_ui::UINavigator::instance().push(page);
+    Command("STOP");
+    ASSERT_EQ(transport_commands.size(), 1u);
+    EXPECT_EQ(transport_commands.back().command, SEQ_TRANSPORT_STOP);
 }

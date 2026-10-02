@@ -881,6 +881,15 @@ the already recorded ten-minute captures do not satisfy the one-hour gate.
 
 ## HV-005 — Phase 2 timing and soak gate
 
+- [ ] **005-stop — Stop without row readiness:** On identified paired images,
+  start a Pattern, delay/drop row readbacks and change Track/step windows.
+  Press Stop in Grid and Locks while the rows remain unreadable. Repeat with
+  MIDI clock, recording and concurrent SD/UI pressure. Stop must stop transport
+  and generated groups without changing backend tempo, clock source, record
+  mode or quantize. Play/Arm still requires confirmed rows; no stuck notes or
+  late generated-note bursts are acceptable. Host page/transport regressions
+  pass separately; physical timing, listening and soak remain open.
+
 - [ ] **Resident loading liveness (2026-09-22):** On matched images, loop a
   Pattern and hold a gated keyboard note while loading a large admitted WAV.
   Release/repress the note, move controls and send MIDI clock throughout the

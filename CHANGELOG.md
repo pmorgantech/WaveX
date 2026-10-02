@@ -13,6 +13,11 @@ versioning and release process.
 
 ### Fixed
 
+- Sequencer Stop stays available while Pattern rows are stale or unreadable,
+  in Grid and Locks views. Stop preserves backend tempo, clock and recording
+  settings; Project installation configures its saved settings explicitly.
+  Host regressions cover the change; loaded panel/MIDI acceptance stays open.
+
 - EP4-001: bind sample metadata, marker/seam edits and waveforms to a Daisy boot
   nonce. Reboot or heartbeat expiry retires cached metadata, selected samples,
   pending edits and browser load/bind intent. Stale marker/seam commands and
