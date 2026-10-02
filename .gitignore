@@ -92,6 +92,8 @@ __pycache__/
 sdkconfig
 
 docs/archive/
+# Local research and draft documents
+/docs/untracked/
 tools/docx2md.py
 tools/docx2md-venv/
 
