@@ -64,6 +64,7 @@ implementation.
 | Document | Contents |
 |---|---|
 | [architecture-notes.md](architecture-notes.md) | Exploratory ASR-10 and E4/EOS comparisons: navigation, edit scope, multisample synthesis, modulation and loading; promotion stays in the roadmap backlog |
+| [chompi-research.md](chompi-research.md) | Pinned CHOMPI source research: MIT reuse, slices, wavetables, streaming, tape/delay/reverb algorithms, reproduced defects and unscheduled WaveX experiments |
 | [ui-architecture.md](ui-architecture.md) | ESP32 UI framework and navigation map: page lifecycle, softkeys, synchronized updates and page registration |
 | [ui-design-constraints.md](ui-design-constraints.md) | One-page brief for UI/UX design passes — display, fonts, palette, rendering budget, widget inventory, each claim cited to code |
 | [logging.md](logging.md) | Per-module log levels with compile-time ceilings and runtime control, on both consoles |
