@@ -141,7 +141,7 @@ static constexpr uint32_t kSdBufferAlignment = 32;
 static uint32_t s_output_channels = static_cast<uint32_t>(AudioOutputMode::StereoSAI1);
 // Foreground conversion/resampling only; each acquired span is written before
 // use. DMA uses its own AXI staging buffers, never this NOLOAD CPU D2 scratch.
-WAVEX_BACKGROUND_DATA static q15_t s_scratch_pool[kScratchPoolSamples];
+WAVEX_ENGINE_BACKGROUND_DATA static q15_t s_scratch_pool[kScratchPoolSamples];
 static uint32_t s_scratch_offset = 0;
 
 // (Review C2: a legacy mono-synth DSP surface sat here - Svf/Adsr/LFO/test
@@ -248,8 +248,15 @@ static SnapshotMailbox<SeqLockNoticeMessage> s_lock_notice;
 // non-zero defaults are velocity/probability/tempo, and as a plain static it
 // was a 50 KB image in flash copied into SRAM at boot. Same for the voice
 // map, its mailbox and the note queue below.
-static WaveX::BssStatic<WaveX::Sequencer::SequencerTransport> s_seq_transport_storage;
-static WaveX::Sequencer::SequencerTransport& s_seq_transport = s_seq_transport_storage.Get();
+static WaveX::BssStatic<WaveX::Sequencer::SequencerTransport, !WAVEX_SRAM_DEBUG>
+    s_seq_transport_storage
+#if WAVEX_SRAM_DEBUG
+        WAVEX_ENGINE_BACKGROUND_DATA
+#endif
+    ;
+static WaveX::Sequencer::SequencerTransport& SeqTransport() {
+    return s_seq_transport_storage.Get();
+}
 // Callback publishes the Pattern identity for foreground motion-capture commands.
 static std::atomic<uint32_t> s_seq_capture_epoch{0};
 static constexpr uint32_t kSequencerCommandQueueSize = 32;
@@ -285,8 +292,8 @@ static SequencerVoiceState* s_seq_voices = nullptr;
 // Callback-owned derived summaries; reset before the callback starts again.
 static bool s_seq_map_synced = false;
 // One AXI SRAM buffer whose ownership crosses only on release/acquire handoff.
-static WaveX::BssStatic<WaveX::Sequencer::PatternExchange> s_pattern_exchange_storage
-    WAVEX_BACKGROUND_DATA;
+static WaveX::BssStatic<WaveX::Sequencer::PatternExchange, !WAVEX_SRAM_DEBUG>
+    s_pattern_exchange_storage WAVEX_ENGINE_BACKGROUND_DATA;
 
 static wxsamp_t s_seq_voice_storage{};
 
@@ -338,14 +345,14 @@ static FIL s_cvcal_file;
 
 // Explicit initialization before audio starts; CPU-only, no DMA access.
 static LiveNoteRuntime s_live_notes WAVEX_DTCM_DATA;
-static LiveNoteProducerState s_live_note_producer WAVEX_BACKGROUND_DATA;
+static LiveNoteProducerState s_live_note_producer WAVEX_ENGINE_BACKGROUND_DATA;
 // Foreground-owned received MIDI events; UI Track notes are excluded.
 static uint32_t s_midi_notes = 0, s_midi_ccs = 0, s_midi_clocks = 0;
 // CPU-only SRAM state; preserve the linker-enforced DTCM stack reserve.
 static BssStatic<ArpRuntime> s_arps;
 static void RecordArp(
     uint8_t source, uint8_t note, uint32_t serial, uint8_t velocity, uint16_t tracks) {
-    s_seq_transport.RecordInput(source, note, serial, velocity, tracks);
+    SeqTransport().RecordInput(source, note, serial, velocity, tracks);
 }
 
 // One main-loop producer and one callback consumer. Select/unload and the
@@ -373,7 +380,7 @@ static bool StopTracksAndWait(uint16_t tracks) {
 // note-on edge (item 5).
 static WAVEX_ITCM_CODE_NAMED("live.Observe") void ObserveLiveInput(void*, LiveNoteEvent& event) {
     s_arps.Get().Input(event);
-    s_seq_transport.RecordInput(
+    SeqTransport().RecordInput(
         event.id.source, event.id.note, event.id.serial, event.velocity, event.tracks);
 }
 
@@ -388,8 +395,8 @@ static bool drain_note_queue() {
     }
     const bool triggered =
         s_live_notes.Drain(map, s_voice_manager, ObserveLiveInput, nullptr, refresh_map);
-    if (s_seq_transport.InputMode())
-        s_seq_transport.PruneRecording([](uint8_t source, uint8_t note, uint32_t serial) {
+    if (SeqTransport().InputMode())
+        SeqTransport().PruneRecording([](uint8_t source, uint8_t note, uint32_t serial) {
             return source < 32 && s_live_notes.OverflowReleased({serial, source, note});
         });
     s_arps.Get().Prune([](LiveNoteId id) { return s_live_notes.OverflowReleased(id); });
@@ -415,7 +422,7 @@ static WAVEX_ITCM_CODE_NAMED("sequencer.RenderSlice") void RenderSequenceSlice(
     const RenderSliceContext& context, uint16_t offset, uint16_t frames, uint64_t start) {
     s_arps.Get().Gates(offset, frames, s_voice_manager, RecordArp);
     s_voice_manager.PrepareSequenceGates(
-        start, frames, [&](double tick) { return s_seq_transport.scheduler().FrameAtTick(tick); });
+        start, frames, [&](double tick) { return SeqTransport().scheduler().FrameAtTick(tick); });
     {
         PROFILE_SCOPE(voice_modulation);
         CALLBACK_DETAIL_SCOPE(Modulation);
@@ -461,16 +468,16 @@ static WAVEX_ITCM_CODE_NAMED("sequencer.RenderSlice") void RenderSequenceSlice(
         while (s_seq_command_queue.Pop(command)) {
             switch (command.type) {
                 case WaveX::Sequencer::SequencerCommandType::StopOnly:
-                    s_seq_transport.StopForProject();
+                    SeqTransport().StopForProject();
                     break;
                 case WaveX::Sequencer::SequencerCommandType::Transport:
-                    s_seq_transport.ApplyTransport(command.transport);
+                    SeqTransport().ApplyTransport(command.transport);
                     break;
                 case WaveX::Sequencer::SequencerCommandType::PatternOp:
-                    s_seq_transport.ApplyPatternOp(command.pattern_op);
+                    SeqTransport().ApplyPatternOp(command.pattern_op);
                     break;
                 case WaveX::Sequencer::SequencerCommandType::SlotEdit:
-                    s_seq_transport.ApplySlotEdit(command.slot_edit);
+                    SeqTransport().ApplySlotEdit(command.slot_edit);
                     break;
                 case WaveX::Sequencer::SequencerCommandType::NotesRequest:
                     notes_request = command.pattern_request;
@@ -486,39 +493,39 @@ static WAVEX_ITCM_CODE_NAMED("sequencer.RenderSlice") void RenderSequenceSlice(
                     read_requested = true;
                     break;
                 case WaveX::Sequencer::SequencerCommandType::RecordControl:
-                    s_seq_transport.RecordControl(command.control, command.pattern_epoch);
+                    SeqTransport().RecordControl(command.control, command.pattern_epoch);
                     break;
                 case WaveX::Sequencer::SequencerCommandType::MidiClock:
-                    s_seq_transport.OnMidiClock(command.midi_clock);
+                    SeqTransport().OnMidiClock(command.midi_clock);
                     break;
             }
         }
         if (notes_requested) {
             SeqNotesMessage reply;
-            s_seq_transport.BuildNotes(notes_request, reply);
+            SeqTransport().BuildNotes(notes_request, reply);
             s_seq_notes_mailbox.Publish(reply);
         }
         // At most one bounded page copy per callback, regardless of request bursts.
         if (read_requested) {
             SeqPageSnapshot page;
             page.scoped = scoped_read;
-            s_seq_transport.BuildSlotPage(read_request, page.value);
+            SeqTransport().BuildSlotPage(read_request, page.value);
             s_seq_page_mailbox.Publish(page);
         }
     }
-    s_mixer_controls.ApplyRecall(s_track_mixer, s_seq_transport.scheduler());
+    s_mixer_controls.ApplyRecall(s_track_mixer, SeqTransport().scheduler());
     s_track_mixer.Tick(block_size);
-    const uint64_t block_start_frame = s_seq_transport.scheduler().CurrentFrame();
+    const uint64_t block_start_frame = SeqTransport().scheduler().CurrentFrame();
     static uint32_t run_epoch = 0, pattern_epoch = 0;
-    const auto current_run = s_seq_transport.scheduler().RunEpoch();
-    if (run_epoch != current_run || pattern_epoch != s_seq_transport.PatternEpoch() ||
-        !s_seq_transport.IsPlaying()) {
+    const auto current_run = SeqTransport().scheduler().RunEpoch();
+    if (run_epoch != current_run || pattern_epoch != SeqTransport().PatternEpoch() ||
+        !SeqTransport().IsPlaying()) {
         s_voice_manager.EndSequence();
         run_epoch = current_run;
-        pattern_epoch = s_seq_transport.PatternEpoch();
+        pattern_epoch = SeqTransport().PatternEpoch();
     }
     uint16_t muted = 0;
-    const auto& playing_pattern = s_seq_transport.PlaybackPattern();
+    const auto& playing_pattern = SeqTransport().PlaybackPattern();
     for (uint8_t t = 0; t < 16; ++t)
         if (!playing_pattern.tracks[t].enabled || !playing_pattern.tracks[t].melodic)
             muted |= static_cast<uint16_t>(1u << t);
@@ -529,48 +536,48 @@ static WAVEX_ITCM_CODE_NAMED("sequencer.RenderSlice") void RenderSequenceSlice(
     // event_count before sorting or admission. Reuse avoids initializing all
     // 80 records on empty blocks; stale entries are never consumed.
     static WaveX::Sequencer::TriggerEvent events[kPlaybackEvents];
-    const double arp_start_tick = s_seq_transport.scheduler().PositionTicks();
-    const auto boundary_frame = s_seq_transport.scheduler().HasQueuedPattern()
-                                    ? s_seq_transport.scheduler().QueuedBoundaryFrame()
+    const double arp_start_tick = SeqTransport().scheduler().PositionTicks();
+    const auto boundary_frame = SeqTransport().scheduler().HasQueuedPattern()
+                                    ? SeqTransport().scheduler().QueuedBoundaryFrame()
                                     : block_start_frame;
     uint16_t cleanup_offset = UINT16_MAX;
     size_t event_count;
     {
         CALLBACK_DETAIL_SCOPE(SeqTick);
-        event_count = s_seq_transport.Tick(events, WaveX::Sequencer::kMaxEventsPerTick);
+        event_count = SeqTransport().Tick(events, WaveX::Sequencer::kMaxEventsPerTick);
         {
             CALLBACK_DETAIL_SCOPE(SeqExchange);
-            if (s_pattern_exchange_storage.Get().Process(s_seq_transport, event_count == 0))
+            if (s_pattern_exchange_storage.Get().Process(SeqTransport(), event_count == 0))
                 event_count =
                     0;  // a validated replacement discards this block's old-pattern triggers
         }
-        if (pattern_epoch != s_seq_transport.PatternEpoch() ||
-            run_epoch != s_seq_transport.scheduler().RunEpoch()) {
+        if (pattern_epoch != SeqTransport().PatternEpoch() ||
+            run_epoch != SeqTransport().scheduler().RunEpoch()) {
             cleanup_offset =
                 static_cast<uint16_t>(boundary_frame > block_start_frame &&
                                               boundary_frame < block_start_frame + block_size
                                           ? boundary_frame - block_start_frame
                                           : 0);
             s_voice_manager.EndSequence(0xffff, cleanup_offset);
-            pattern_epoch = s_seq_transport.PatternEpoch();
-            run_epoch = s_seq_transport.scheduler().RunEpoch();
+            pattern_epoch = SeqTransport().PatternEpoch();
+            run_epoch = SeqTransport().scheduler().RunEpoch();
         }
         s_seq_telemetry_frames += block_size;
         if (s_seq_telemetry_frames >= s_seq_telemetry_interval) {
             s_seq_telemetry_frames = 0;
             CALLBACK_DETAIL_SCOPE(SeqPublish);
-            s_seq_head_mailbox.Publish(s_seq_transport.BuildPlayhead());
+            s_seq_head_mailbox.Publish(SeqTransport().BuildPlayhead());
         }
-        s_voice_manager.SetTempo(s_seq_transport.scheduler().Tempo());
+        s_voice_manager.SetTempo(SeqTransport().scheduler().Tempo());
     }
     size_t arp_count;
     {
         CALLBACK_DETAIL_SCOPE(ArpGenerate);
-        arp_count = s_arps.Get().Events(s_seq_transport.scheduler(),
+        arp_count = s_arps.Get().Events(SeqTransport().scheduler(),
                                         block_start_frame,
                                         arp_start_tick,
                                         block_size,
-                                        s_seq_transport.IsPlaying(),
+                                        SeqTransport().IsPlaying(),
                                         current_run,
                                         events + event_count,
                                         s_voice_manager,
@@ -584,16 +591,16 @@ static WAVEX_ITCM_CODE_NAMED("sequencer.RenderSlice") void RenderSequenceSlice(
         });
     }
     static uint32_t lock_notice_count = 0;
-    const auto& notice = s_seq_transport.LockNotice();
+    const auto& notice = SeqTransport().LockNotice();
     if (notice.count != lock_notice_count) {
         lock_notice_count = notice.count;
         s_lock_notice.Publish(notice);
     }
-    global_sources.lfo1 = s_global_lfo.Tick(s_seq_transport.scheduler().Tempo(),
-                                            s_seq_transport.IsPlaying(),
-                                            s_seq_transport.scheduler().RunEpoch(),
+    global_sources.lfo1 = s_global_lfo.Tick(SeqTransport().scheduler().Tempo(),
+                                            SeqTransport().IsPlaying(),
+                                            SeqTransport().scheduler().RunEpoch(),
                                             live_note_on || event_count != 0);
-    s_seq_capture_epoch.store(s_seq_transport.PatternEpoch(), std::memory_order_release);
+    s_seq_capture_epoch.store(SeqTransport().PatternEpoch(), std::memory_order_release);
     bool any_trigger = false;
     if (!s_seq_voices) {
         RenderSequenceSlice(render_context, 0, block_size, block_start_frame);
@@ -756,7 +763,8 @@ struct WavState {
 static WavState s_wav = {};
 // Foreground converted loop head. No pointers into the Pool survive an unload,
 // and nonresident sidecar auditions use the same bounded cache. Never DMA here.
-WAVEX_BACKGROUND_DATA static q15_t s_loop_head[SampleLoop::kMaxCrossfadeFrames * kMaxMixChannels];
+WAVEX_ENGINE_BACKGROUND_DATA static q15_t
+    s_loop_head[SampleLoop::kMaxCrossfadeFrames * kMaxMixChannels];
 
 // Loop gap (browser audition). Frames of silence still owed after a rewind.
 static uint32_t s_loop_gap_frames = 0;  // configured length
@@ -1292,7 +1300,7 @@ static uint32_t s_rb_tail = 0;
 static bool s_rb_live = false;
 static q15_t s_rb[RB_CAP_FRAMES * kMaxMixChannels];
 // CPU-only provenance shares the PCM ring's head/tail publication. No DMA.
-static uint32_t s_rb_source_frames[RB_CAP_FRAMES];
+static uint32_t s_rb_source_frames[RB_CAP_FRAMES] WAVEX_DEBUG_D3_DATA;
 static uint32_t s_stream_epoch = 0;  // main writes only with s_rb_live false
 static uint32_t s_consumed_source_frame = SourceFrameWalk::kSilent;  // callback-owned
 struct PlayheadQuery {
@@ -1308,7 +1316,7 @@ static PlayheadQuery s_playhead_latest;  // foreground owner
 static const uint32_t PREBUFFER_FRAMES =
     1024;  // ~21ms at 48kHz (much more responsive for auditioning)
 static q15_t s_prebuffer[PREBUFFER_FRAMES * kMaxMixChannels];  // ~23ms of interleaved audio
-static uint32_t s_prebuffer_source_frames[PREBUFFER_FRAMES];
+static uint32_t s_prebuffer_source_frames[PREBUFFER_FRAMES] WAVEX_DEBUG_D3_DATA;
 static uint32_t s_prebuffer_filled = 0;  // Number of frames pre-buffered
 static bool s_prebuffer_ready = false;   // Whether pre-buffer is ready for playback
 static bool s_prebuffering = false;      // Whether we're currently pre-buffering
@@ -2081,6 +2089,10 @@ static inline size_t rb_pop_stereo_batch(float* out_l, float* out_r, size_t size
 }
 
 void Init(DaisySeed& hw, float sample_rate, bool sdram_available) {
+#if WAVEX_SRAM_DEBUG
+    s_seq_transport_storage.Construct();
+    s_pattern_exchange_storage.Construct();
+#endif
     s_hw = &hw;
     s_sample_rate = sample_rate;
 
@@ -2239,7 +2251,7 @@ void Init(DaisySeed& hw, float sample_rate, bool sdram_available) {
 
     // Sequencer transport uses the same sample-rate/block-size timebase as
     // the audio engine so its scheduler frames line up with the callback.
-    s_seq_transport.Init(static_cast<uint32_t>(sample_rate), Timebase::kBlockSize);
+    SeqTransport().Init(static_cast<uint32_t>(sample_rate), Timebase::kBlockSize);
 
     // Stage A paraphonic envelope runs at the control-tick rate (1 kHz).
     // Defaults are musical bring-up values; stage 3 maps ENVELOPE_* wire
@@ -3115,8 +3127,8 @@ static bool UsbPlaybackIdle() {
         return false;
     const auto primask = __get_PRIMASK();
     __disable_irq();
-    const bool sounding = s_voice_manager.ActiveVoiceCount() || s_seq_transport.IsPlaying() ||
-                          s_seq_transport.IsArmed() || s_live_notes.HasQueuedInput() ||
+    const bool sounding = s_voice_manager.ActiveVoiceCount() || SeqTransport().IsPlaying() ||
+                          SeqTransport().IsArmed() || s_live_notes.HasQueuedInput() ||
                           !s_seq_command_queue.Empty() || s_arps.Get().HasNotes();
     __set_PRIMASK(primask);
     return !sounding && !IsWavPlaying();
@@ -3386,9 +3398,9 @@ void PumpSequencerState() {
     if (notice_pending && Comm::LinkSend(MSG_SEQ_LOCK_NOTICE, &notice, sizeof(notice)) >= 0)
         notice_pending = false;
     SeqClockOutMessage clock;
-    for (unsigned i = 0; i < 8 && s_seq_transport.PopClockOut(clock); ++i) {
+    for (unsigned i = 0; i < 8 && SeqTransport().PopClockOut(clock); ++i) {
         if (WaveX::Comm::LinkSend(MSG_SEQ_CLOCK_OUT, &clock, sizeof(clock)) < 0) {
-            s_seq_transport.ClockOutFailed(clock);
+            SeqTransport().ClockOutFailed(clock);
             break;
         }
     }

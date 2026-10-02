@@ -16,7 +16,8 @@
 // in flash - and runs T's constructor into it during static initialisation.
 // The image is replaced by the constructor's code, a loop writing the
 // defaults. Audio starts long after static initialisation, so callback-owned
-// state is fully constructed before it is ever read.
+// state is fully constructed before it is ever read. The optional deferred
+// form reserves storage without touching it until Construct() after RAM init.
 //
 // Reconstruct() and ReconstructInPlace() are the reset idiom for the same
 // objects. `obj = T{}` first builds a complete T on the stack and then copies
@@ -39,10 +40,18 @@ inline void ReconstructInPlace(T& obj) {
     new (&obj) T();
 }
 
-template <typename T>
+template <typename T, bool ConstructAtStartup = true>
 class BssStatic {
    public:
-    BssStatic() { new (storage_) T(); }
+    BssStatic() {
+        if constexpr (ConstructAtStartup)
+            new (storage_) T();
+    }
+    // Late storage must be constructed exactly once after its RAM is ready, before Get().
+    void Construct() {
+        static_assert(!ConstructAtStartup, "Construct is for deferred storage only");
+        new (storage_) T();
+    }
     BssStatic(const BssStatic&) = delete;
     BssStatic& operator=(const BssStatic&) = delete;
 

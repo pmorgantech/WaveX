@@ -648,6 +648,11 @@ Daisy's foreground newlib heap is bounded by linker symbols (`end` through
 below its base with `ENOMEM`; both linker profiles require at least 16 KiB of
 reserve. The CPU-only WAV conversion/resampling scratch lives in CPU D2 and is
 written before use. SDMMC staging stays in aligned AXI SRAM.
+The direct-SWD debug profile reserves 512 KiB from offline-render scratch for
+late CPU runtime; its sample arena is unchanged. That state is cleared and
+constructed only after SDRAM initialization. A failed SDRAM initialization
+stops the debug profile before audio starts. DMA placements remain internal;
+see [debug profiles](flashing.md#debug-probe-workflows-swd-not-dfu).
 The debug console's [memory counters](features/debug-harness-and-hil.md#10-as-built)
 report heap-break high-water/failures and a reserved-stack watermark from entry
 to `main`. These are workload measurements, not proof against all stack overflow

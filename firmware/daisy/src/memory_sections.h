@@ -2,6 +2,17 @@
 
 #include <cstdint>
 
+#ifndef WAVEX_SRAM_DEBUG
+#define WAVEX_SRAM_DEBUG 0
+#endif
+#if WAVEX_SRAM_DEBUG && !defined(UNIT_TEST)
+#define WAVEX_ENGINE_BACKGROUND_DATA __attribute__((section(".sram_debug_runtime")))
+#define WAVEX_DEBUG_D3_DATA __attribute__((section(".sram_debug_cpu_d3")))
+#else
+#define WAVEX_ENGINE_BACKGROUND_DATA WAVEX_BACKGROUND_DATA
+#define WAVEX_DEBUG_D3_DATA
+#endif
+
 #ifdef UNIT_TEST
 #define WAVEX_ITCM_CODE
 #define WAVEX_ITCM_CODE_NAMED(name)
@@ -15,7 +26,7 @@
 #define WAVEX_BACKGROUND_DATA
 #else
 // Raw foreground storage; explicitly constructed after System/SDRAM init.
-// Outside the non-cacheable DMA window, never a DMA or callback buffer.
+// Outside the non-cacheable DMA window, never a DMA buffer.
 #define WAVEX_BACKGROUND_DATA __attribute__((section(".wavex_background")))
 #endif
 

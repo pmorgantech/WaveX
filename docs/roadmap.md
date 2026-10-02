@@ -358,8 +358,8 @@ and experiment evidence live in the [changelog](../CHANGELOG.md),
   shared-sample, render/Undo and active-import workloads on identified normal
   and profiling images. Verify bounded heap failure/recovery, stack margin,
   allocator reclamation and stable callback-visible pointers. Preserve the
-  64 KiB stack reservation and >=16 KiB linked heap reserve; the default SRAM
-  debug build still has its separate capacity blocker below.
+  64 KiB stack reservation and >=16 KiB linked heap reserve; the SRAM
+  debug profile retains separate physical qualification below.
   Resolve the selected HIL Bank Save copy / Project navigation failures and
   the non-isolated render/Undo release failure recorded in HV-016o; standalone
   render/Undo passes do not close the combined-workflow gate.
@@ -511,10 +511,9 @@ read failures at HV-023 before claiming recovery acceptance.
 - Validate the foreground WXI SDRAM reservation through cold boot, Instrument
   save/load, Bank and Project workflows (HV-016k). Use current map files for
   headroom, not old SRAM percentages.
-- Restore the default `-O0` SRAM-debug profile's build: baseline `297e0b2`
-  overflows SRAM, D2 and DTCM; moving the WXI document reduces DTCM use but
-  does not close this limit (HV-016k). Evaluate `-Og` or explicit placement
-  before assuming debugger-loaded ITCM/DTCM works.
+- Qualify the repaired `-Og` SRAM-debug profile through cold boot, debugger
+  halt/resume, Instrument/Bank/Project persistence and failed SDRAM bring-up
+  (HV-016k). Keep debugger timing separate from QSPI capacity/soak evidence.
 - Consider gating USB CDC logging only after field logging through the UART
   bridge is confirmed. Removing unused USB host IRQ linkage requires a justified
   libDaisy submodule change.

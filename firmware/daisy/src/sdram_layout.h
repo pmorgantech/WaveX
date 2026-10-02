@@ -1,6 +1,9 @@
 #pragma once
 
 #include <cstdint>
+#ifndef WAVEX_SRAM_DEBUG
+#define WAVEX_SRAM_DEBUG 0
+#endif
 
 namespace WaveX {
 namespace SdramLayout {
@@ -20,14 +23,18 @@ constexpr uint32_t kTotalBytes = 64u * 1024u * 1024u;
 // this partition, so the sample ARENA is unchanged - the one number that
 // would have cost user-visible sample memory. Nothing consumes the render
 // scratch yet; future jobs must use kRenderScratchBytes.
+// Debug-only CPU runtime, initialized after SDRAM bring-up. Sample arena stays 60 MiB.
+constexpr uint32_t kDebugRuntimeBytes = WAVEX_SRAM_DEBUG ? 512u * 1024u : 0u;
+constexpr uintptr_t kDebugRuntimeBase = kBase + kTotalBytes - kDebugRuntimeBytes;
 constexpr uint32_t kSampleRegistryBytes = 512u * 1024u;
 // Foreground loader's WXI document, constructed only after SDRAM bring-up.
 // This CPU-only reservation must never be borrowed by render jobs or samples.
 constexpr uint32_t kInstrumentDocumentBytes = 32u * 1024u;
 constexpr uint32_t kRenderScratchBytes =
-    4u * 1024u * 1024u - kSampleRegistryBytes - kInstrumentDocumentBytes;
-constexpr uint32_t kSampleArenaBytes =
-    kTotalBytes - kSampleRegistryBytes - kInstrumentDocumentBytes - kRenderScratchBytes;
+    4u * 1024u * 1024u - kSampleRegistryBytes - kInstrumentDocumentBytes - kDebugRuntimeBytes;
+constexpr uint32_t kSampleArenaBytes = kTotalBytes - kSampleRegistryBytes -
+                                       kInstrumentDocumentBytes - kRenderScratchBytes -
+                                       kDebugRuntimeBytes;
 constexpr uint32_t kSmallSamplePoolBytes = 256u * 1024u;
 constexpr uint32_t kLargeSamplePoolBytes = kSampleArenaBytes - kSmallSamplePoolBytes;
 constexpr uintptr_t kSampleRegistryBase = kBase + kSampleArenaBytes;
@@ -35,13 +42,15 @@ constexpr uintptr_t kInstrumentDocumentBase = kSampleRegistryBase + kSampleRegis
 constexpr uintptr_t kRenderScratchBase = kInstrumentDocumentBase + kInstrumentDocumentBytes;
 
 static_assert(kSampleArenaBytes + kSampleRegistryBytes + kInstrumentDocumentBytes +
-                      kRenderScratchBytes ==
+                      kRenderScratchBytes + kDebugRuntimeBytes ==
                   kTotalBytes,
               "SDRAM partitions must cover the complete device");
-static_assert(kRenderScratchBase + kRenderScratchBytes == kBase + kTotalBytes,
+static_assert(kRenderScratchBase + kRenderScratchBytes == kDebugRuntimeBase,
               "SDRAM partitions must remain contiguous");
 static_assert(kInstrumentDocumentBase % 32 == 0 && kInstrumentDocumentBytes % 32 == 0,
               "document reservation must own whole cache lines");
+static_assert(!WAVEX_SRAM_DEBUG || kDebugRuntimeBase == 0xC3F80000u,
+              "debug runtime reservation must match wavex_sram_debug.lds");
 static_assert((kSampleArenaBytes % (64u * 1024u)) == 0,
               "sample arena must align to the extent allocator page size");
 static_assert((kSmallSamplePoolBytes % 4096u) == 0,

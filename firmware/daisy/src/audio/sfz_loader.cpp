@@ -81,7 +81,7 @@ enum class Phase : uint8_t {
 // from Reset(), after System initialization has enabled that RAM. The SRAM
 // debug layout instead uses its spare AXI range. Keeping
 // these expanded Instruments out of AXI SRAM preserves SD buffers and heap.
-alignas(Tracks) static uint8_t s_bank_storage[sizeof(Tracks)] WAVEX_BACKGROUND_DATA;
+alignas(Tracks) static uint8_t s_bank_storage[sizeof(Tracks)] WAVEX_ENGINE_BACKGROUND_DATA;
 static Tracks* s_bank = nullptr;
 static Tracks* s_project_bank = nullptr;
 static SampleMetadataAuthority s_metadata_authority = SampleMetadataAuthority::AssetSidecar;

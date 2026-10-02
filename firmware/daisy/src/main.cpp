@@ -9,6 +9,10 @@
 #include "daisy_seed.h"
 #include "debug/console_command.h"
 #include "memory_sections.h"
+#if WAVEX_SRAM_DEBUG
+extern "C" uint8_t __wavex_debug_runtime_start__;
+extern "C" uint8_t __wavex_debug_runtime_end__;
+#endif
 #include "per/gpio.h"
 #include "per/rng.h"
 #include "runtime/system_heap.h"
@@ -964,12 +968,23 @@ int main(void) {
     if (sdram_result != SdramHandle::Result::OK) {
         WAVEX_LOG_DAISY(
             INTER_MCU_LINK, "SDRAM initialization FAILED! Result: %d", (int)sdram_result);
+#if WAVEX_SRAM_DEBUG
+        // Debug runtime requires SDRAM; do not construct or start audio on failure.
+        while (true)
+            System::Delay(1000);
+#endif
         // Continue with streaming-only audio. The audio engine receives this
         // state and leaves all SDRAM-backed sample operations disabled.
     } else {
         WAVEX_LOG_DAISY(INTER_MCU_LINK, "SDRAM initialized successfully");
     }
     WAVEX_LOG_DAISY(INTER_MCU_LINK, "=== SDRAM INIT COMPLETE ===");
+
+#if WAVEX_SRAM_DEBUG
+    const auto runtime_start = reinterpret_cast<uintptr_t>(&__wavex_debug_runtime_start__);
+    const auto runtime_end = reinterpret_cast<uintptr_t>(&__wavex_debug_runtime_end__);
+    std::memset(reinterpret_cast<void*>(runtime_start), 0, runtime_end - runtime_start);
+#endif
 
     // Initialize audio (if enabled)
     WAVEX_LOG_DAISY(INTER_MCU_LINK, "=== AUDIO ENGINE INIT START ===");

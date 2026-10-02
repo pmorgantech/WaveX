@@ -171,21 +171,28 @@ The two Daisy profiles intentionally have different memory timing:
 |---|---|---|
 | Executable code | Memory-mapped QSPI | D1 AXI SRAM |
 | Initialized globals | D1 AXI SRAM | DTCM |
-| Ordinary non-DMA state | D1 AXI SRAM | D2 SRAM, with parser-only spill in D3 |
+| Ordinary non-DMA state | D1 AXI SRAM | D2/D3 SRAM; late CPU runtime in reserved SDRAM |
 | Explicit hot callback state | DTCM | DTCM |
 | SAI/UART DMA buffers | Dedicated D2 DMA region | Same dedicated D2 DMA region |
 | SDMMC1/FatFS I/O buffers | D1 AXI SRAM | D1 AXI SRAM (SDMMC1 cannot reach D2/D3) |
 
-`DEBUG_OPT` defaults to `-O0` for stepping; the persistent build is `-O2`
+`DEBUG_OPT` defaults to `-Og` for stepping; the persistent build is `-O2`
 (`WAVEX_DAISY_OPT`, since 2026-09-04), so the debug profile differs from it in
 optimization level as well as in memory placement. Pass `DEBUG_OPT=-O2` to
-remove that difference when chasing something timing-sensitive. Only WaveX's
+match the optimization level when chasing something timing-sensitive. Only WaveX's
 own sources get `DEBUG_OPT`: the vendor archives (libDaisy, the HAL, FatFS,
 the USB stacks) are built `-Os` in this profile
 (`WAVEX_SRAM_DEBUG_VENDOR_OPT`, since 2026-09-13), because at `-O0` they were
 almost half of the image's code and no longer fit in SRAM. To step into a
 driver, configure with `CMAKE_EXTRA_ARGS=-DWAVEX_SRAM_DEBUG_VENDOR_OPT=-O0`
 and expect to have to spill something.
+
+The debug build reserves 512 KiB at the top of SDRAM for late-constructed
+Track, sequencer and CPU scratch state. It reduces offline-render scratch,
+leaving the 60 MiB sample arena unchanged. No constructor touches that reservation
+until SDRAM initialization succeeds; failed SDRAM initialization leaves this
+profile stopped before audio starts. DMA buffers keep their internal regions.
+Both profiles retain a 64 KiB stack and at least 16 KiB linked heap reserve.
 
 That makes the SRAM profile suitable for functional work, debugger use, and
 controlled comparisons made with matching compiler flags and workloads. It is

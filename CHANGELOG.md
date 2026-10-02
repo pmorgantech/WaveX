@@ -13,6 +13,11 @@ versioning and release process.
 
 ### Fixed
 
+- Restore the default Daisy SRAM debug build with `-Og` and a debug-only
+  late-initialized SDRAM runtime reservation. DMA placement, the 60 MiB sample
+  arena, 64 KiB stack and minimum 16 KiB linked heap reserve are retained.
+  ST-Link startup passes; persistence, debugger and loaded timing gates stay open.
+
 - Sequencer Stop stays available while Pattern rows are stale or unreadable,
   in Grid and Locks views. Stop preserves backend tempo, clock and recording
   settings; Project installation configures its saved settings explicitly.

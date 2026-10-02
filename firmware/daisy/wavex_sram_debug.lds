@@ -5,7 +5,8 @@
  * project-specific sections and memory budgets folded in. The stock layout
  * places all .data and .bss in 128 KiB of DTCM; WaveX's foreground state is
  * larger, so ordinary .bss lives in D2 SRAM and a small, explicitly-cleared
- * spill range lives in D3 SRAM. Code and initialization images remain wholly
+ * spill range lives in D3 SRAM. Late CPU runtime uses a debug-only SDRAM
+ * reservation initialized after SDRAM bring-up; DMA buffers remain internal. Code and initialization images remain wholly
  * in internal SRAM -- this script never places or loads a section in QSPI.
  */
 
@@ -21,7 +22,8 @@ MEMORY
     RAM_D3      (RWX) : ORIGIN = 0x38000000, LENGTH = 64K
     BACKUP_SRAM (RWX) : ORIGIN = 0x38800000, LENGTH = 4K
     ITCMRAM     (RWX) : ORIGIN = 0x00000000, LENGTH = 64K
-    SDRAM       (RWX) : ORIGIN = 0xc0000000, LENGTH = 64M
+    SDRAM       (RWX) : ORIGIN = 0xc0000000, LENGTH = 64M - 512K
+    DEBUG_SDRAM (RWX) : ORIGIN = 0xc3f80000, LENGTH = 512K
 }
 
 _estack = 0x20020000;
@@ -164,37 +166,28 @@ SECTIONS
     } > DTCMRAM
 
     /*
-     * These are large foreground/parser buffers rather than DMA or callback
-     * state. Moving them makes the remaining SRAM-only state fit in D2. The
+     * These are large CPU-only parser buffers and streaming cursor tags, never DMA buffers. Moving them makes the remaining SRAM-only state fit in D2. The
      * preinit hook clears every SRAM-only BSS range before constructors.
      */
     .sram_debug_bss (NOLOAD) :
     {
         . = ALIGN(32);
         PROVIDE(__wavex_sram_debug_bss_start__ = .);
+        *(.sram_debug_cpu_d3)
         *(.bss._ZN5WaveX11AudioEngine9SfzLoader12_GLOBAL__N_1L8s_parserE)
         *(.bss._ZN5WaveX11AudioEngine9SfzLoader12_GLOBAL__N_1L18s_fallback_subdirsE)
         . = ALIGN(32);
         PROVIDE(__wavex_sram_debug_bss_end__ = .);
     } > RAM_D3
 
-    /*
-     * The sequencer transport is constructed state (bss_static.hpp).
-     * Spill it into DTCM so the remaining
-     * foreground state fits in D2. The expanded Tracks use raw late-
-     * constructed storage in AXI SRAM in this SRAM-only layout.
-     * Cleared from preinit, BEFORE global constructors run - unlike
-     * .dtcmram_bss below, which main() zeroes after them and which would
-     * therefore wipe the defaults the constructors wrote.
-     */
-    .sram_debug_dtcm_bss (NOLOAD) :
+    /* CPU-only state, cleared/constructed by main AFTER SDRAM initialization. */
+    .sram_debug_runtime (NOLOAD) : ALIGN(32)
     {
-        . = ALIGN(8);
-        PROVIDE(__wavex_sram_debug_dtcm_bss_start__ = .);
-        *(.bss._ZN5WaveX11AudioEngineL23s_seq_transport_storageE)
-        . = ALIGN(4);
-        PROVIDE(__wavex_sram_debug_dtcm_bss_end__ = .);
-    } > DTCMRAM
+        __wavex_debug_runtime_start__ = .;
+        *(.sram_debug_runtime)
+        . = ALIGN(32);
+        __wavex_debug_runtime_end__ = .;
+    } > DEBUG_SDRAM
 
     .wavex_background (NOLOAD) : ALIGN(32)
     {
@@ -280,7 +273,7 @@ SECTIONS
 
     PROVIDE(end = .);
     PROVIDE(__wavex_heap_limit = ORIGIN(SRAM) + LENGTH(SRAM));
-    PROVIDE(__wavex_stack_floor = ORIGIN(DTCMRAM) + 96K);
+    PROVIDE(__wavex_stack_floor = ORIGIN(DTCMRAM) + 64K);
     PROVIDE(__wavex_stack_top = ORIGIN(DTCMRAM) + LENGTH(DTCMRAM));
 
     .reserved_for_stack (NOLOAD) :
@@ -306,5 +299,5 @@ ASSERT(SIZEOF(.sram_debug_sd_axi_bss) <= 80K,
        "WaveX SRAM debug SD/AXI budget exceeded 80 KiB")
 ASSERT(SIZEOF(.sram_debug_bss) <= LENGTH(RAM_D3),
        "WaveX SRAM debug D3 spill exceeded 64 KiB")
-ASSERT(SIZEOF(.data) + SIZEOF(.sram_debug_dtcm_bss) + SIZEOF(.dtcmram_bss) <= 96K,
-       "WaveX SRAM debug DTCM budget exceeded: preserve at least 32 KiB for stacks")
+ASSERT(SIZEOF(.data) + SIZEOF(.dtcmram_bss) <= 64K,
+       "WaveX SRAM debug DTCM budget exceeded: preserve at least 64 KiB for stacks")

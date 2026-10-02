@@ -390,13 +390,17 @@ endif()
 
 include(DaisyProject)
 
+if(WAVEX_SRAM_DEBUG)
+    target_compile_definitions(${FIRMWARE_NAME} PRIVATE WAVEX_SRAM_DEBUG=1)
+endif()
+
 set_source_files_properties(${WAVEX_COLD_SOURCES} PROPERTIES COMPILE_OPTIONS "${WAVEX_DAISY_COLD_OPT}")
 
 # SRAM debug image only: the vendor archives (libDaisy, the HAL, FatFS, the
 # USB stacks) are built for size. At the image's -O0 they were ~146 KB of its
 # ~336 KB of code, and on 2026-09-13 that pushed the 480 KB SRAM region over
 # by ~10 KB with nothing left to spill. Nobody steps through the HAL with
-# WaveX's debugger; WaveX's own sources keep DEBUG_OPT (-O0). Target-level
+# WaveX's debugger; WaveX's own sources keep DEBUG_OPT (-Og). Target-level
 # options land after the directory-level flag DaisyProject adds, so this -Os
 # wins for exactly these targets and nothing else. To step into a driver,
 # configure with -DWAVEX_SRAM_DEBUG_VENDOR_OPT=-O0 and accept the overflow risk.

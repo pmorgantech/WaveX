@@ -1603,6 +1603,20 @@ Initial software checks did not flash an image. The later HV-016l QSPI bench
 includes this reservation and Bank store/recall coverage; full Project/reboot,
 SRAM-debug, DWT and listening acceptance remain open.
 
+2026-10-01 SRAM repair — partial: the default profile now uses `-Og`, with
+296480 B of late CPU runtime in a reserved 512 KiB SDRAM range. Map usage:
+468856 B AXI SRAM, 55592 B DTCM, 258688 B CPU D2, 47552 B D3 and 22268 B
+D2 DMA. Link assertions preserve 64 KiB stack and 22664 B heap headroom.
+SDMMC staging remains AXI; cursor tags in D3 are CPU-only. The 60 MiB sample
+arena is unchanged. ST-Link load reaches boot completion and fresh PING/STATE
+replies: 22968 callbacks, zero stream underruns and console drops. Evidence:
+`logs/sram-debug-recovered.log`, `logs/sram-debug-load-20261001.log`,
+`logs/sram-debug-probe-20261001.log`. Tested ELF SHA-256:
+`45f09e0fc2c792481b173b64ad0307b9cfd9b72171dfffbfc37309066050017c`.
+Cold power boot, repeated debugger halt/resume, failed SDRAM injection,
+Instrument/Bank/Project workflows, listening and loaded DWT remain unrun here.
+This startup check does not qualify QSPI timing or close HV-016k.
+
 **2026-09-23 — HIL timeout attribution:** The retained transcript
 `logs/hil-20260923-222537.log` shows Bank New request `3775710901`
 reporting `max_us=5107388`: a **5.107388 s foreground step**. The harness's
