@@ -216,7 +216,7 @@ std::shared_ptr<UIPage> createMainMenu() {
     } kItems[] = {
         {"Project", "Tracks / Instruments / MIDI", RootGroup::Track},
         {"Mixer", "Level / Pan / Mute / Solo / Master", RootGroup::Mixer},
-        {"Instrument", "Sample / Env / Amp / Filter / Mod", RootGroup::Instrument},
+        {"Instrument", "Browse / Edit sound", RootGroup::Instrument},
         {"Play", "Pads / Keys", RootGroup::Play},
         {"Sequencer", "Steps / Tempo / Swing", RootGroup::Sequencer},
         {"Sample", "Manage / Browse / Edit / Record", RootGroup::Sample},

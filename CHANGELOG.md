@@ -13,6 +13,11 @@ versioning and release process.
 
 ### Changed
 
+- Instrument shows a visible Browse button beside every editor tab, including
+  Osc and Tags. The main-menu description now reads Browse / Edit sound.
+  Browsing uses the existing Instrument load/replacement flow; pending sound
+  edits retain the navigation guard. Physical navigation acceptance stays open.
+
 - Arpeggiator controls move from Instrument to Play as a per-Track performance
   mode, with a quick toggle from Pads/Keys. Project Save/Load retains settings;
   New disables them. Sound Apply/Revert and replacement preserve performance.

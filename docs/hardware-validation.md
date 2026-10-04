@@ -4571,6 +4571,19 @@ Global LFO unit labels and state-specific recording help.
 SFZ imports, folders and more than one page of Instrument entries. Record image
 identities. SD save/reboot checks remain blocked by the unresolved write CRCs.
 
+- [ ] **033-discover — Visible Instrument browsing:** use current paired images
+  containing the Browse-button change. Open Instrument from the main-menu card
+  labelled Browse / Edit sound and from the panel Instrument jump. On Osc, Env,
+  Amp, Filter, Mod, LFO and Tags, tap the visible Browse button; require the
+  Instrument Browser, unchanged selected Track and no load on entry. Back must
+  return to the editor with correct tab/content geometry and no clipped controls.
+  Repeat after a sound edit and during a pending update: navigation waits for
+  the existing leave guard, and Load still asks before occupied-Track replacement.
+  Verify the existing panel shifted Browse route from a non-Osc/non-Tags stage,
+  and retain Osc playback and normal Tags controls. **Status:** unrun; physical
+  touch, rendering and panel verification required. Scroll-and-try audition is
+  not implemented by this navigation change.
+
 - [ ] Stage multiple categories, Revert, then Apply while notes sound. Confirm
   tags change only on Apply and sounding voices continue without interruption.
 - [ ] Save a new Instrument copy, reload it and reboot; categories must persist.

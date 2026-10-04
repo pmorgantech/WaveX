@@ -551,13 +551,22 @@ open in the roadmap.
 
 ### Instrument Browser (as built, 2026-09-11)
 
-Project → Assign and Instrument → Shift → Browse open the dedicated Instrument
-Browser. It reuses the existing browser lifecycle with independent directory and
-selection state. The Daisy filters WXI/SFZ before pagination; Sample → Browse
+Instrument exposes a visible **Browse** button beside its editor tabs, including
+Osc and Tags; the main-menu card reads **Browse / Edit sound**. The button is a
+navigation action, not an editor stage, and retains the editor's pending-update
+leave guard. Its 128×64 touch target uses a 64 px Instrument tab strip; editor
+content is reduced by 8 px. Project → Assign and the existing Instrument shifted
+Browse shortcut also open the dedicated Instrument Browser (Osc's shifted key
+remains playback selection). It reuses the existing browser lifecycle with
+independent directory and selection state. The Daisy filters WXI/SFZ before pagination; Sample → Browse
 lists WAV files. Saved opens /wavex/instruments, Root opens /. Selecting an
 Instrument inspects its referenced samples; Load asks for the target Track and
 confirmation before replacement. The kit HIL test recalls its saved WXI through
 this flow and checks cancellation and preserved pad overrides.
+
+Instrument audition remains unavailable in this browser: selection inspects,
+and Load performs confirmed Track replacement. Reversible scroll-and-try
+preview is separate remaining work, not implied by the visible Browse action.
 
 Instrument → Tags stages the eight category bits with explicit Apply/Revert;
 Instrument Save persists them. Browser Shift selects All or one category using

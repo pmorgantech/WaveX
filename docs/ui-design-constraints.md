@@ -100,6 +100,11 @@ structured, and how to build a page.
 > listings arrive in pages of 20 entries and may take visible time — lists
 > need a "loading" presentation, not a blank flash.
 
+Instrument's in-content tab strip is 64 px high to accommodate its separate
+128×64 **Browse** button. Seven sound-editor tabs retain their stage identities;
+Browse opens a page. Compared with the shared 56 px strip, its editor bodies
+have 8 px less height. See [Instrument Browser](ui-architecture.md#instrument-browser-as-built-2026-09-11).
+
 ## Where each claim comes from
 
 | Claim | Source |

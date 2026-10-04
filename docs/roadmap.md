@@ -169,7 +169,12 @@ subject to the callback checkpoint:
    note recording, persistence and pressure checks (HV-031). Add admission-controlled concurrent
    streamed voices; the current SD/ring path is singleton-only.
 5. **Instrument browsing acceptance.** Validate tag editing, saved WXI filtering,
-   pagination and storage-error recovery in [HV-033](hardware-validation.md#hv-033--instrument-tags-and-filtering).
+   pagination, visible Browse navigation from every editor tab and storage-error
+   recovery in [HV-033](hardware-validation.md#hv-033--instrument-tags-and-filtering).
+   Design reversible scroll-and-try Instrument preview with explicit Use/Cancel,
+   preserved original sound/unsaved edits and unchanged Track routing/mix/notes;
+   this is separate from the existing confirmed Load flow and subject to capacity
+   and storage gates.
 
 **Gate:** from power-on, hear a card sample on the Keys in four taps; build and
 save a 16-pad kit and a multisampled keyboard Instrument; load a Bank and recall
