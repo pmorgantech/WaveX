@@ -4584,6 +4584,21 @@ identities. SD save/reboot checks remain blocked by the unresolved write CRCs.
   touch, rendering and panel verification required. Scroll-and-try audition is
   not implemented by this navigation change.
 
+**2026-10-04 frontend flash / selected navigation check:** ESP32 commit
+`98e1d606`, version 0.5.0 debug app SHA256
+`de1e6c3cef4b20177f4e3f7aa3042efd67ba95ffe5a106acd072523b1734da77`
+was flashed over USB/JTAG with esptool hash verification. PING/STATE pass;
+console TAP at the visible Browse button opens Instrument Browser from all
+seven editor tabs, Back returns to Instrument, and selected Track stays 1.
+Evidence: `logs/instrument-browse-98e1d606-navigation.log` and the reviewed
+1280×800 screenshot `logs/instrument-browse-98e1d606.png`. Physical finger/panel,
+pending-edit guards and occupied-Track loading remain unrun. Daisy was left
+running unchanged (image identity not established for this check); it answers
+USB PING, but frontend sound readback remains unavailable (`tstate=unknown`,
+`editready=0`, `oscready=0`). This repeats the frontend-only restart recovery
+symptom tracked in HV-034 and blocks patch loading/audio acceptance; it does not
+close 033-discover or any phase gate.
+
 - [ ] Stage multiple categories, Revert, then Apply while notes sound. Confirm
   tags change only on Apply and sounding voices continue without interruption.
 - [ ] Save a new Instrument copy, reload it and reboot; categories must persist.
