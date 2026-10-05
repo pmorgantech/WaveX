@@ -4615,6 +4615,51 @@ close 033-discover or any phase gate.
 
 ## HV-034 — Frontend note, browser and load recovery
 
+- [ ] **034-inst-result — Instrument load completion:** On identified paired
+  images, enter Instrument Browse after boot; require `/wavex/instruments`.
+  Leave/re-enter after confirmed folder navigation and require restoration.
+  Load a multi-WAV Instrument onto a disposable Track, then repeat replacement;
+  require `Instrument loaded`, no spinning overlay, correct Track identity and
+  audible notes. Stress browsing/status traffic during load; terminal results
+  must survive backend TX-queue refusal without another load mutation. Suppress
+  the completion reply on a test link; at 120 seconds require an unconfirmed
+  result and a dismissible explanation. No automatic replay or inferred success.
+  Inspect the Track before an explicit retry. **Status:** open; queue-refusal
+  regressions are host-testable; panel, audio and wire-loss checks remain physical.
+
+**2026-10-05 Instrument result check (034-inst-result, partial):** Before the
+change, the backend had bound `Saw_Synth_Bass.sfz.wxi` (seven Samples, 2,708,454 B)
+to Track 1, while the browser still said Loading minutes later. Both firmware
+builds and 1,068 Daisy / 582 ESP32 host tests pass after the change. New loader
+tests refuse status queue admission, start a separate cursor probe, and verify
+the original completion/failure is retained, sent once when admitted and
+discarded by Reset. A refused new load cannot overwrite the retained result.
+
+The ESP32 app was flashed with esptool verification; the Daisy SRAM ELF was
+loaded with ST-Link (persistent QSPI unchanged). The initial paired update left
+Track state unknown and directory entries unavailable, repeating the existing
+restart symptom. A second Daisy SRAM reload with ESP32 running recovered the
+link after navigation/request refresh. This is a workaround, not a restart
+recovery pass. Afterwards console touch navigation confirmed the initial
+`/wavex/instruments` path, loading the seven-Sample Instrument onto Track 1,
+`Instrument loaded`, folder/selection restoration and one occupied-Track
+replacement. Both completions arrived; sampled Daisy underrun/drop counters
+were zero. Reviewed screenshot has the loaded hint and no busy overlay.
+
+- Source: `a03b9b97` plus the Instrument result/default-folder changes;
+  firmware 0.5.0 debug, UART link.
+- ESP32 app SHA256:
+  `a57a9078bd5c59ca2fba1af13f8557fb4b72967bac6f0efe54a886e7382c28fd`.
+- Daisy tested SRAM ELF SHA256:
+  `818e527ef203cf237c9b948828a0730fcdab370f3d0833e193f53a2ab1b31b18`.
+- Evidence: `logs/instrument-load-recovery-check.log`,
+  `logs/instrument-load-recovered.png`; build/test/flash output in the
+  logger-owning devcontainer's `/tmp/instrument-load-*.log`.
+- Physical touch/listening, busy-link stress, suppressed-wire-result timeout
+  and persistent/reboot behavior remain unrun. Queue admission retries cannot
+  acknowledge a result lost after transmission. Keep 034-inst-result, 034-fe-restart
+  and full phase/capacity gates open.
+
 - [ ] **Frontend-only restart (034-fe-restart):** identify both images and keep
   Daisy running while resetting/reflashing ESP32. Require fresh backend
   heartbeat, Track/mix/Arp readiness and current sample metadata without a Daisy

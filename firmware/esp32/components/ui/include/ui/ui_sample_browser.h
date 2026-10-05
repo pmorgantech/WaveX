@@ -77,7 +77,8 @@ struct SampleBrowserState {
     wavex_file_entry_t pending_entry_{};
 
    public:
-    SampleBrowserState() = default;
+    explicit SampleBrowserState(const char* initial_directory = "/")
+        : current_directory_path(initial_directory) {}
     SampleBrowserState(const SampleBrowserState&) = default;
     SampleBrowserState& operator=(const SampleBrowserState&) = default;
 
@@ -291,6 +292,7 @@ class UISampleBrowser : public UIPage {
     // from invalidating one another.
     std::atomic<uint32_t> probe_request_id_{0};
     std::atomic<uint32_t> load_request_id_{0};
+    uint32_t instrument_load_started_at_ = 0;  // UI-owned, same deadline as BusyOverlay
     bool sfz_selected_ = false;
     bool sfz_probe_ready_ = false;
     bool sfz_probe_loadable_ = false;

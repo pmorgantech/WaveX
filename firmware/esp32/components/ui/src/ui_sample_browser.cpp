@@ -715,6 +715,10 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleBrowser::getSoftkeys() {
         keys[2].why = sfz_probe_ready_ ? "Resolve instrument warnings before loading"
                                        : "Inspecting referenced WAV files";
     }
+    if (load_request_id_.load(std::memory_order_acquire)) {
+        keys[2].enabled = false;
+        keys[2].why = "Waiting for the Instrument load result";
+    }
 
     keys[3] = {"Up", [this]() {
         ESP_LOGI(TAG, "Up button pressed");
@@ -1031,6 +1035,15 @@ void UISampleBrowser::processDeferredUpdates_() {
         applyInstrumentStatus(instrument, this);
     if (instrument_replies_.Take(instrument))
         applyInstrumentStatus(instrument, this);
+    if (load_request_id_.load(std::memory_order_acquire) &&
+        uint32_t(lv_tick_get() - instrument_load_started_at_) >= 120000) {
+        load_request_id_.store(0, std::memory_order_release);
+        instrument_replies_.Expect(0);
+        BusyOverlay::failure("Instrument result unconfirmed",
+                             "Check the destination Track before loading again.");
+        updateStatus("Load result unconfirmed; check the destination Track");
+        refreshSoftkeys();
+    }
 
     if (awaiting_track_) {
         WaveX::Protocol::TrackBindingMessage binding;
@@ -1718,6 +1731,7 @@ void UISampleBrowser::applyInstrumentStatus(const WaveX::Protocol::InstStatusMes
         BusyOverlay::requestHide();
         browser->load_request_id_.store(0, std::memory_order_release);
         browser->updateStatus("Instrument loaded");
+        browser->refreshSoftkeys();
         wavex_ui_mark_content_changed();
     } else if (status.state == WaveX::Protocol::INST_STATUS_FAILED) {
         browser->load_request_id_.store(0, std::memory_order_release);
@@ -1725,6 +1739,7 @@ void UISampleBrowser::applyInstrumentStatus(const WaveX::Protocol::InstStatusMes
         snprintf(message, sizeof(message), "Instrument load failed (error %u)", status.error);
         BusyOverlay::failure("Instrument load failed", message);
         browser->updateStatus(message);
+        browser->refreshSoftkeys();
         wavex_ui_mark_content_changed();
     }
 }
@@ -1856,6 +1871,8 @@ void UISampleBrowser::beginSampleLoad(const wavex_file_entry_t* entry) {
 }
 
 bool UISampleBrowser::loadInstrument(const wavex_file_entry_t* entry) {
+    if (load_request_id_.load(std::memory_order_acquire))
+        return false;
     if (!entry || !isInstrumentFile(entry->name) || !sfz_probe_ready_ || !sfz_probe_loadable_) {
         updateStatus("Instrument is not ready to load");
         return false;
@@ -1863,6 +1880,7 @@ bool UISampleBrowser::loadInstrument(const wavex_file_entry_t* entry) {
     const uint32_t request_id = SampleBrowserState::allocateLoadRequestId();
     instrument_replies_.Expect(request_id);
     load_request_id_.store(request_id, std::memory_order_release);
+    instrument_load_started_at_ = lv_tick_get();
 
     char detail[160];
     snprintf(detail,
@@ -2090,7 +2108,7 @@ std::shared_ptr<UIPage> createSampleBrowserPage(WaveX::Comm::ICommInterface& com
 }
 
 std::shared_ptr<UIPage> createInstrumentBrowserPage() {
-    static SampleBrowserState state;
+    static SampleBrowserState state("/wavex/instruments");
     auto comm = uiContext().comm;
     return comm ? std::make_shared<UISampleBrowser>(*comm, state, true) : nullptr;
 }

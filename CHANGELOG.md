@@ -29,6 +29,13 @@ versioning and release process.
 
 ### Fixed
 
+- Instrument Browse initially opens `/wavex/instruments` and retains confirmed
+  navigation on later visits. Daisy retries terminal Instrument load/probe
+  replies when the transport queue is full; probes cannot displace a load
+  result. The browser prevents overlapping loads and reports an unconfirmed
+  result after its two-minute deadline instead of leaving a Loading hint.
+  Lost-link readback and physical/listening acceptance remain open.
+
 - Restore the default Daisy SRAM debug build with `-Og` and a debug-only
   late-initialized SDRAM runtime reservation. DMA placement, the 60 MiB sample
   arena, 64 KiB stack and minimum 16 KiB linked heap reserve are retained.

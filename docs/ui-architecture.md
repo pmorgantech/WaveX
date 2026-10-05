@@ -558,11 +558,21 @@ leave guard. Its 128×64 touch target uses a 64 px Instrument tab strip; editor
 content is reduced by 8 px. Project → Assign and the existing Instrument shifted
 Browse shortcut also open the dedicated Instrument Browser (Osc's shifted key
 remains playback selection). It reuses the existing browser lifecycle with
-independent directory and selection state. The Daisy filters WXI/SFZ before pagination; Sample → Browse
+independent directory and selection state, initially `/wavex/instruments`.
+Later visits restore the last confirmed folder and selection.
+The Daisy filters WXI/SFZ before pagination; Sample → Browse
 lists WAV files. Saved opens /wavex/instruments, Root opens /. Selecting an
 Instrument inspects its referenced samples; Load asks for the target Track and
 confirmation before replacement. The kit HIL test recalls its saved WXI through
 this flow and checks cancellation and preserved pad overrides.
+
+The Daisy retains terminal load/probe results until the transport queue accepts
+them; new cursor probes cannot displace a completed load. The browser admits
+one Instrument load at a time. After 120 seconds without a matching result it
+reports **Load result unconfirmed; check the destination Track** and releases
+its pending request. This does not cancel the backend job, infer success from a
+Track name, or replay a load. A reply already admitted to UART can still be
+lost on the link; acknowledged readback remains separate recovery work.
 
 Instrument audition remains unavailable in this browser: selection inspects,
 and Load performs confirmed Track replacement. Reversible scroll-and-try

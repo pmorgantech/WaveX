@@ -147,6 +147,12 @@ static bool WxiEofCb(void* user) {
 
 static InstOpMessage s_request;
 static InstStatusMessage s_status;
+// Terminal results outlive the storage job. The main loop retries queue
+// admission; probes must not overwrite a completed load's reply.
+static InstStatusMessage s_load_result;
+static InstStatusMessage s_probe_result;
+static bool s_load_result_pending = false;
+static bool s_probe_result_pending = false;
 static Phase s_phase = Phase::Idle;
 static Sfz::Parser s_parser;
 static WaveX::BssStatic<Sfz::MappedInstrument> s_mapped_storage;
@@ -209,7 +215,17 @@ void SendStatus(uint8_t state, uint8_t error = INST_ERROR_NONE) {
     s_status.state = state;
     s_status.error = error;
     if (s_request.request_id != 0) {
-        WaveX::Comm::LinkSend(MSG_INST_STATUS, &s_status, sizeof(s_status));
+        const bool terminal = state == INST_STATUS_LOAD_COMPLETE ||
+                              state == INST_STATUS_PROBE_COMPLETE || state == INST_STATUS_FAILED;
+        if (terminal) {
+            const bool load = s_status.op == INST_OP_SFZ_LOAD;
+            auto& result = load ? s_load_result : s_probe_result;
+            auto& pending = load ? s_load_result_pending : s_probe_result_pending;
+            result = s_status;
+            pending = true;
+        } else {
+            WaveX::Comm::LinkSend(MSG_INST_STATUS, &s_status, sizeof(s_status));
+        }
     }
 }
 
@@ -1171,6 +1187,7 @@ void Reset(bool document_available) {
     CloseFile();
     CloseOutFile(true);
     s_zone_pending = false;
+    s_load_result_pending = s_probe_result_pending = false;
     s_sound_pending = false;
     s_track_pending = false;
     s_key_pending = s_key_assignment = false;
@@ -1250,6 +1267,21 @@ bool Begin(const InstOpMessage& request) {
         s_bank_snapshot = false;
     if (s_project_bank && !s_in_project_step)
         return false;
+    // Do not admit another load while its predecessor's terminal reply still
+    // owns the retained slot. A cursor probe has its own disposable slot.
+    if (request.op == INST_OP_SFZ_LOAD && s_load_result_pending) {
+        if (WaveX::Comm::LinkSend(MSG_INST_STATUS, &s_load_result, sizeof(s_load_result)) < 0) {
+            InstStatusMessage busy;
+            busy.request_id = request.request_id;
+            busy.slot = request.slot;
+            busy.op = request.op;
+            busy.state = INST_STATUS_FAILED;
+            busy.error = INST_ERROR_BUSY;
+            WaveX::Comm::LinkSend(MSG_INST_STATUS, &busy, sizeof(busy));
+            return false;
+        }
+        s_load_result_pending = false;
+    }
     if (request.op >= INST_OP_NEW && request.op <= INST_OP_SET_TAGS) {
         if (request.slot >= kNumTracks || request.request_id == 0) {
             QueueZoneReply(request.request_id, request.slot, INST_ERROR_BAD_FILE);
@@ -1913,6 +1945,12 @@ void OnTrackStateRequest(const TrackStateRequest& request) {
     Protocol::detail::CopyWireString(out.name, sizeof(out.name), ins.name);
 }
 void PumpEditorReply() {
+    if (s_load_result_pending &&
+        WaveX::Comm::LinkSend(MSG_INST_STATUS, &s_load_result, sizeof(s_load_result)) >= 0)
+        s_load_result_pending = false;
+    if (s_probe_result_pending &&
+        WaveX::Comm::LinkSend(MSG_INST_STATUS, &s_probe_result, sizeof(s_probe_result)) >= 0)
+        s_probe_result_pending = false;
     if (s_allocation_pending &&
         WaveX::Comm::LinkSend(MSG_ALLOC_SYNC, &s_allocation_reply, sizeof(s_allocation_reply)) >= 0)
         s_allocation_pending = false;

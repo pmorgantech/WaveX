@@ -23,7 +23,16 @@ static WaveX::Protocol::InstOscSyncMessage last_osc;
 static WaveX::Protocol::TrackStateMessage last_track_state;
 static WaveX::Protocol::InstZoneSyncMessage last_pad_map;
 static WaveX::Protocol::InstPadSoundSyncMessage last_pad_sound;
+static bool reject_inst_status = false;
+static std::vector<WaveX::Protocol::InstStatusMessage> inst_status_replies;
 int UartLinkSend(uint16_t type, const void* payload, uint16_t length) {
+    if (type == WaveX::Protocol::MSG_INST_STATUS) {
+        if (reject_inst_status)
+            return -1;
+        WaveX::Protocol::InstStatusMessage reply;
+        std::memcpy(&reply, payload, sizeof(reply));
+        inst_status_replies.push_back(reply);
+    }
     if (type == WaveX::Protocol::MSG_INST_OSC_SYNC && length == sizeof(last_osc))
         std::memcpy(&last_osc, payload, length);
     if (type == WaveX::Protocol::MSG_INST_KEY_MAP_SYNC && length == sizeof(last_key_map))
@@ -70,6 +79,8 @@ class SfzLoaderTest : public ::testing::Test {
    protected:
     SfzLoaderTest() : pool_(records.data()) {}
     void SetUp() override {
+        WaveX::Comm::reject_inst_status = false;
+        WaveX::Comm::inst_status_replies.clear();
         MockFatFS::Instance().Reset();
         SfzLoader::Reset();
         ASSERT_TRUE(memory_.init(arena.data(), static_cast<uint32_t>(arena.size()), 256 * 1024));
@@ -148,6 +159,43 @@ class SfzLoaderTest : public ::testing::Test {
     SampleMemMgr memory_;
     std::array<uint8_t, 512> io_{};
 };
+
+TEST_F(SfzLoaderTest, FullTransmitQueueRetainsLoadCompletionAcrossANewProbe) {
+    WaveX::Comm::reject_inst_status = true;
+    Edit(INST_OP_SFZ_LOAD, 0, "/kits/kit.sfz");
+    ASSERT_FALSE(SfzLoader::Busy());
+    ASSERT_TRUE(SfzLoader::TrackLoaded(0));
+    const uint32_t load_request = next_request_;
+    EXPECT_FALSE(SfzLoader::Begin(InstOpMessage(9000, 1, INST_OP_SFZ_LOAD, "/kits/kit.sfz")));
+    EXPECT_FALSE(SfzLoader::TrackLoaded(1));
+    Run(InstOpMessage(++next_request_, 0, INST_OP_SFZ_PROBE, "/kits/kit.sfz"));
+    EXPECT_TRUE(WaveX::Comm::inst_status_replies.empty());
+    WaveX::Comm::reject_inst_status = false;
+    SfzLoader::PumpEditorReply();
+    ASSERT_EQ(WaveX::Comm::inst_status_replies.size(), 2u);
+    EXPECT_EQ(WaveX::Comm::inst_status_replies[0].request_id, load_request);
+    EXPECT_EQ(WaveX::Comm::inst_status_replies[0].state, INST_STATUS_LOAD_COMPLETE);
+    EXPECT_EQ(WaveX::Comm::inst_status_replies[1].request_id, next_request_);
+    EXPECT_EQ(WaveX::Comm::inst_status_replies[1].state, INST_STATUS_PROBE_COMPLETE);
+    SfzLoader::PumpEditorReply();
+    EXPECT_EQ(WaveX::Comm::inst_status_replies.size(), 2u);
+}
+
+TEST_F(SfzLoaderTest, FullTransmitQueueRetainsFailureAndResetDiscardsIt) {
+    WaveX::Comm::reject_inst_status = true;
+    Run(InstOpMessage(++next_request_, 0, INST_OP_SFZ_LOAD, "/missing.sfz"));
+    WaveX::Comm::reject_inst_status = false;
+    SfzLoader::PumpEditorReply();
+    ASSERT_EQ(WaveX::Comm::inst_status_replies.size(), 1u);
+    EXPECT_EQ(WaveX::Comm::inst_status_replies[0].state, INST_STATUS_FAILED);
+    EXPECT_EQ(WaveX::Comm::inst_status_replies[0].error, INST_ERROR_BAD_FILE);
+    WaveX::Comm::reject_inst_status = true;
+    Run(InstOpMessage(++next_request_, 0, INST_OP_SFZ_LOAD, "/missing.sfz"));
+    SfzLoader::Reset();
+    WaveX::Comm::reject_inst_status = false;
+    SfzLoader::PumpEditorReply();
+    EXPECT_EQ(WaveX::Comm::inst_status_replies.size(), 1u);
+}
 
 TEST_F(SfzLoaderTest, FailedSdramBringupRefusesDocumentJobsAndResetRecovers) {
     SfzLoader::Reset(false);
