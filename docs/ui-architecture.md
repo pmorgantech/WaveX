@@ -225,7 +225,7 @@ lease epoch. `inter_mcu_sample_session()` snapshots them under a short SMP lock;
 64-bit identity is never published through a potentially non-lock-free atomic.
 A boot change or heartbeat expiry makes cached metadata unavailable and retires
 the global selected sample. Sample Edit drops pending drags/seam requests and
-requires explicit reselection. Browser discards pending load/bind intent while
+requires explicit reselection. Browser discards pending load intent while
 keeping its directory. `EnvelopePanel` resets the shared cache from the UI domain
 before a different boot/epoch uses it; RX stages only matching tagged chunks.
 The [protocol contract](features/inter-mcu-protocol.md#sample-boot-identity-protocol-11)
@@ -337,18 +337,18 @@ the transport service retries up to eight per pass, stopping at backpressure. Re
 press counts are retained, and a pending release blocks a same-address retrigger.
 This covers Play and DIN/USB forwarding; it guarantees retry of rejected enqueue
 attempts, not acknowledgment of arbitrary wire loss. Rejected note-ons are never
-replayed. Browser audition streams a file; loading and binding a resident sample makes
-it playable through an Instrument. Pending load tags/geometry are separate from
-the confirmed resident editor selection. Only successful completion adopts the
-Daisy-assigned ID; failure or navigation discards the pending selection.
-Resident load replies echo a separate nonzero request ID that survives page
-recreation. The UI matches it before applying progress, failure, editor identity
-or Track binding. Uncorrelated legacy load statuses cannot affect UI loads.
-Load-to-Track retains a rejected bind enqueue for bounded retry. After admission,
-it polls correlated Track state and reports success only when the requested
-resident ID is confirmed on the original target Track. A timeout, refusal, page
-exit or link loss ends UI retry; admitted mutations may already have applied
-and are never resubmitted. The successfully loaded sample remains in the Pool.
+replayed. Sample Browser audition streams a file. **Import** admits a resident
+Sample to the Pool and selects it for Sample Edit, without changing any Track.
+Its destination card reads Sample Pool, with no Track stepper or picker. Pending
+load tags/geometry remain separate from the confirmed resident selection;
+only successful completion adopts the Daisy-assigned ID. Resident replies echo
+nonzero request IDs that survive page recreation. The UI matches request and
+backend boot before applying progress, failure or editor identity. Legacy load
+statuses cannot affect UI imports; rejected sends/failure/navigation discard
+pending selection. Import remains disabled while awaiting its result. Explicit
+Sample Manage Assign remains the legacy quick-sound path and confirms occupied
+Track replacement. Pool Instrument ownership/editor selection are the separate
+[architecture migration](architecture.md#53-musical-ownership-hierarchy-target-design-revised-2026-10-05).
 
 Play uses MIDI note 60 = C4 consistently in key names and the octave tile.
 Its header shows the active surface's range: sixteen chromatic Pads or the

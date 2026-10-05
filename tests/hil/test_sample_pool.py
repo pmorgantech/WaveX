@@ -9,6 +9,7 @@ import os
 import time
 
 import pytest
+import test_load_to_track as load_flow
 from test_load_to_track import _free_track, _open_browser, _wait_picker
 
 
@@ -103,19 +104,12 @@ def test_sample_replaces_an_import_and_frees_what_only_it_held(
     import_samples = set(daisy.samples())
     assert import_samples
 
-    # Load a bare sample onto that Track through the browser: the picker
-    # names the Instrument and asks; confirming replaces it.
+    # Import does not replace the Instrument; explicitly assign afterwards.
     _open_browser(esp32, sample_path)
-    esp32.softkey("Load")
-    st = _wait_picker(esp32)
-    assert "holds_Instrument" in st["status"], st["status"]
-    esp32.softkey("Load", st)
-    st = esp32.wait_state(
-        timeout=25.0,
-        status=lambda s: "loaded_onto_Track" in s or "Load_failed" in s,
-    )
-    assert "loaded_onto_Track" in st["status"], st["status"]
+    st = load_flow._load_and_wait(esp32)
+    assert daisy.tracks()[track].startswith("instrument:")
     sample_id = int(st["lastid"])
+    daisy.bind_track(track, sample_id)
     assert daisy.tracks()[track] == f"sample:{sample_id}"
     remaining = set(daisy.samples())
     assert sample_id in remaining

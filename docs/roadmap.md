@@ -176,7 +176,28 @@ subject to the callback checkpoint:
    this is separate from the existing confirmed Load flow and subject to capacity
    and storage gates.
 
-**Gate:** from power-on, hear a card sample on the Keys in four taps; build and
+6. **Project Instrument Pool migration (authorized 2026-10-05).** Follow
+   [architecture §5.3](architecture.md#53-musical-ownership-hierarchy-target-design-revised-2026-10-05)
+   on `feature/instrument-pool`, in independently buildable steps:
+   - Separate foreground Instrument identities/revisions from Track bindings;
+     retain unassigned Instruments and their Sample dependencies, with explicit
+     memory admission and failed-operation rollback.
+   - Add centralized identity-addressed commands and round-trip coverage before
+     moving editor/loader services to the pool. Track playback consumes prepared
+     snapshots; linked editing and Duplicate retain independent Track policy.
+   - Version Project persistence for all Instruments and Track references;
+     migrate old files without inferring sharing, and preserve WXI/SFZ/WXB import.
+   - Expose Project Instruments / Files / Banks / New, separate editor selection,
+     per-oscillator Sample maps, direct Pool assignment and explicit Assign/Unassign.
+     Keep quick sample-to-sound creation explicit. Add multiple/folder sample import
+     and ordered assignment to pads without a scratch Track.
+   - Add bounded Instrument audition without borrowing a Track, then qualify
+     linked editing, unassign/reassign, Project reboot/recovery and the full
+     16-pad/multisample flow. Sample-only import physical acceptance is
+     [HV-046](hardware-validation.md#hv-046--sample-pool-import-without-track-assignment).
+
+**Gate:** import a card sample without changing any Track, create and audition
+an unassigned Instrument, then assign it explicitly and hear it on the Keys; build and
 save a 16-pad kit and a multisampled keyboard Instrument; load a Bank and recall
 a slot with MIDI Program Change; record a chord progression and arp over a
 p-locked drum pattern; complete a one-hour zero-underrun soak with both
@@ -365,6 +386,8 @@ and experiment evidence live in the [changelog](../CHANGELOG.md),
   allocator reclamation and stable callback-visible pointers. Preserve the
   64 KiB stack reservation and >=16 KiB linked heap reserve; the SRAM
   debug profile retains separate physical qualification below.
+  Correct its remaining SampleFileJob FIL/write-buffer DMA placement within
+  that budget before SRAM-debug Save/Save As acceptance (HV-016k).
   Resolve the selected HIL Bank Save copy / Project navigation failures and
   the non-isolated render/Undo release failure recorded in HV-016o; standalone
   render/Undo passes do not close the combined-workflow gate.

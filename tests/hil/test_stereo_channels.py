@@ -122,8 +122,9 @@ def stereo_sample(esp32, daisy):
     esp32.softkey("Stop")
     daisy.wait_state(streaming=0)
     loaded = _load_and_wait(esp32, timeout=40)
-    assert "loaded_onto_Track" in loaded["status"], loaded
+    assert "Imported_to_Sample_Pool" in loaded["status"], loaded
     sid = int(loaded["lastid"])
+    daisy.bind_track(0, sid)
     meta = daisy.cmd("SAMPLE", sid)
     # A bounded one-second region avoids relying on a song-length sustain.
     rate = int(meta["rate"])

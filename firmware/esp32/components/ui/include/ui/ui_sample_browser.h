@@ -13,7 +13,6 @@
 #include "freertos/portmacro.h"
 #include "input_event.h"
 #include "inter_mcu.h"
-#include "sample_binding_model.h"
 #include "ui_navigator.h"
 #include "ui_page.h"
 
@@ -35,6 +34,7 @@ struct SampleBrowserState {
     std::string playing_sample_path = "";
     uint32_t playing_sample_index = 0;
     uint16_t last_load_sample_id = 0;
+    uint32_t last_load_result_request_id = 0;
     uint32_t sample_session_epoch = 0;
     std::string last_load_sample_path = "";
 
@@ -65,6 +65,14 @@ struct SampleBrowserState {
         last_load_channels = pending_entry_.channels;
         last_load_bits = pending_entry_.bits_per_sample;
         last_load_size_bytes = pending_entry_.size_bytes;
+        last_load_result_request_id = request_id;
+        cancelLoad();
+        return true;
+    }
+    bool failLoad(uint32_t request_id) {
+        if (!matchesLoad(request_id))
+            return false;
+        last_load_result_request_id = request_id;
         cancelLoad();
         return true;
     }
@@ -90,6 +98,7 @@ struct SampleBrowserState {
         playing_sample_path.clear();
         playing_sample_index = 0;
         last_load_sample_id = 0;
+        last_load_result_request_id = 0;
         last_load_sample_path.clear();
         last_load_sample_rate = 0;
         last_load_duration_ms = 0;
@@ -237,8 +246,6 @@ class UISampleBrowser : public UIPage {
     uint16_t shown_generation_ = 0;
 
     void serviceWaveform();
-    void serviceSampleBinding();
-    SampleBindingModel sample_binding_;
     /// The resident sample behind the highlighted row, with its record, or 0.
     uint16_t resolveSelectedSample(WaveX::Protocol::SampleMetadata& meta);
     /// resolveSelectedSample() is asked ~30 Hz; the answer only changes with
@@ -297,22 +304,13 @@ class UISampleBrowser : public UIPage {
     bool sfz_probe_ready_ = false;
     bool sfz_probe_loadable_ = false;
     uint8_t sfz_sample_count_ = 0;
-    // Load binds to a Track (track-and-patch-model.md §1.3, §6.2): an
-    // Instrument always asks which Track first; a sample goes straight onto
-    // the selected Track when it is empty and asks when it is not. While
-    // awaiting_track_ is set the softkeys become a Track picker; confirming
-    // loads onto target_track_ and cancelling leaves every Track untouched.
-    enum class PendingLoad : uint8_t { None, Instrument, Sample };
-    PendingLoad pending_load_ = PendingLoad::None;
-    AssignmentPolicy assignment_, load_assignment_;
+    // Legacy Instrument loading asks which Track to replace. Sample import
+    // is independent of Track selection and never enters this picker.
+    AssignmentPolicy assignment_;
     uint32_t assignment_read_at_ = 0;
     bool assignment_known_ = false;
     bool awaiting_track_ = false;
     uint8_t target_track_ = 0;
-    // The Track a sample load will be bound to once the Daisy reports it
-    // resident (SAMPLE_STATUS_LOAD_COMPLETE), and the id it must arrive with.
-    // -1 = nothing pending. Owned by the UI domain.
-    std::atomic<int16_t> bind_on_load_track_{-1};
     char sfz_probe_path_[96] = {};
     WaveX::Protocol::InstStatusMessage pending_inst_status_{};
     portMUX_TYPE inst_status_lock_ = portMUX_INITIALIZER_UNLOCKED;
@@ -343,9 +341,9 @@ class UISampleBrowser : public UIPage {
     bool stopAudition();
     void refreshSoftkeys();
     void refreshTrackPrompt();
-    /// Opens the Track picker for `kind` starting at the selected Track.
-    void askForTrack(PendingLoad kind);
-    /// The sample half of Load: straight onto an empty selected Track, else ask.
+    /// Opens the legacy Instrument load picker at the selected Track.
+    void askForTrack();
+    /// Imports a sample into the Pool without touching any Track.
     void beginSampleLoad(const wavex_file_entry_t* entry);
     bool loadSample(const wavex_file_entry_t* entry);
     bool loadInstrument(const wavex_file_entry_t* entry);

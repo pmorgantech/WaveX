@@ -62,21 +62,11 @@ def edited_samples(at_home, daisy, sample_path, sample_path2):
         for track, path in ((14, sample_path), (15, sample_path2)):
             esp.track(track)
             _open_browser(esp, path)
-            esp.softkey("Load")
-            st = esp.wait_state(
-                timeout=120.0,
-                status=lambda s: "loaded_onto_Track" in s
-                or "replace" in s
-                or "onto_Track" in s,
-            )
-            if st.get("picker") == "1":
-                from test_load_to_track import _wait_picker
+            from test_load_to_track import _load_and_wait
 
-                esp.softkey("Load", _wait_picker(esp))
-                st = esp.wait_state(
-                    timeout=120.0, status=lambda s: "loaded_onto_Track" in s
-                )  # noqa: E501
+            st = _load_and_wait(esp, timeout=120)
             ids.append(int(st["lastid"]))
+            daisy.bind_track(track, ids[-1])  # explicit playback setup
         yield esp, ids
     finally:
         if esp.state().get("filebusy") == "1":
@@ -147,7 +137,7 @@ def test_pages_can_exit_repeatedly_during_waveform_traffic(
         esp.wait_state(page="Play", depth="2")
         esp.open_menu("Sample")
         esp.page("TAB", "Browse")
-        esp.wait_state(tab="Browse", sk2="Load")
+        esp.wait_state(tab="Browse", sk2="Import")
     assert esp.cmd("PING") == {}
     assert daisy.cmd("PING") == {}
 
@@ -177,7 +167,7 @@ def test_standalone_save_copy_then_save_survives_pool_reload(
     """Only write unique copies; source WAVs and their sidecars are untouched."""  # noqa: E501
     import posixpath
 
-    from test_load_to_track import _wait_picker
+    from test_load_to_track import _load_and_wait
 
     esp, (_, sample_id) = edited_samples
     _edit(daisy, sample_id, gain=-90, crossfade=13)
@@ -207,15 +197,7 @@ def test_standalone_save_copy_then_save_survives_pool_reload(
     def load_copy():
         esp.track(15)
         _open_browser(esp, copy_path)
-        esp.softkey("Load")
-        state = esp.wait_state(
-            timeout=120.0, status=lambda s: "onto_Track" in s or "replace" in s
-        )
-        if state.get("picker") == "1":
-            esp.softkey("Load", _wait_picker(esp))
-            state = esp.wait_state(
-                timeout=120.0, status=lambda s: "onto_Track" in s
-            )  # noqa: E501
+        state = _load_and_wait(esp, timeout=120)
         return int(state["lastid"])
 
     restored = load_copy()

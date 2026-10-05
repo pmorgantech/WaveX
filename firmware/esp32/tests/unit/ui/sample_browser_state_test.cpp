@@ -37,6 +37,24 @@ TEST(SampleBrowserState, CompletionAdoptsResidentIdRatherThanRequestTag) {
     EXPECT_FALSE(state.completeLoad(3, 92));
 }
 
+TEST(SampleBrowserState, CorrelatedFailureRetainsSampleAndRejectsOldResults) {
+    wavex_ui::SampleBrowserState state;
+    wavex_file_entry_t file{};
+    std::strcpy(file.path, "/saved.wav");
+    state.stageLoad(11, file);
+    ASSERT_TRUE(state.completeLoad(11, 42));
+    EXPECT_EQ(state.last_load_result_request_id, 11u);
+    state.stageLoad(12, file);
+    EXPECT_FALSE(state.failLoad(11));
+    EXPECT_TRUE(state.loading());
+    ASSERT_TRUE(state.failLoad(12));
+    EXPECT_EQ(state.last_load_result_request_id, 12u);
+    EXPECT_EQ(state.last_load_sample_id, 42);
+    EXPECT_EQ(state.last_load_sample_path, "/saved.wav");
+    EXPECT_FALSE(state.completeLoad(12, 99));
+    EXPECT_FALSE(state.loading());
+}
+
 TEST(SampleBrowserState, OldCompletionCannotAdoptNewLoadAfterExitAndReentry) {
     using wavex_ui::SampleBrowserState;
     wavex_file_entry_t file{};

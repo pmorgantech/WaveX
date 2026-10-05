@@ -13,6 +13,13 @@ versioning and release process.
 
 ### Changed
 
+- Sample Browse imports WAVs into the resident Sample Pool without selecting,
+  replacing or creating a Track Instrument. The Import destination is visible;
+  completion selects the sample for editing. Explicit Sample Manage Assign
+  remains available. Browse cards reserve space for the completion hint.
+  The experimental Instrument Pool ownership migration is
+  defined in architecture §5.3; its editor and persistence stages remain open.
+
 - Instrument shows a visible Browse button beside every editor tab, including
   Osc and Tags. The main-menu description now reads Browse / Edit sound.
   Browsing uses the existing Instrument load/replacement flow; pending sound
@@ -28,6 +35,10 @@ versioning and release process.
   Play Arp settings before admitting its chord.
 
 ### Fixed
+
+- Keep the resident SampleLoadJob and Sample sidecar reader in SDMMC-accessible
+  AXI SRAM in the direct SWD debug image. Their FIL buffers previously landed
+  in D2, causing valid WAV imports to report a format error.
 
 - Instrument Browse initially opens `/wavex/instruments` and retains confirmed
   navigation on later visits. Daisy retries terminal Instrument load/probe

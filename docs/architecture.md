@@ -472,41 +472,86 @@ The analog output section is deliberately **two-stage**, selected by build flags
 
 Digital send effects (delay/reverb) return into the stereo mix; per-voice character DSP (bit-crush, drive) runs digitally pre-DAC in both stages.
 
-### 5.3 Musical ownership hierarchy (target design)
+### 5.3 Musical ownership hierarchy (target design, revised 2026-10-05)
 
-WaveX separates stored content, playable sound, performance state, and musical
-time. These are references and ownership boundaries, not merely product names:
+The experimental `feature/instrument-pool` branch defines the target model for
+moving sound ownership out of Tracks. Project owns both its Sample Pool and its
+Instrument Pool. A Track
+references an Instrument and owns MIDI routing, performance controls, allocation
+overrides and mixer state. Creating, importing, selecting or editing a sound must
+not require an available Track.
 
 ```text
-SD assets -> Sample Pool (resident, refcounted) <- Instrument oscillator Zones
-Bank (.wxb): 128 saved Instruments -> copied into a Track on recall / Program Change
-
 Project
-├── Performance    -> current live Track/Instrument and mixer setup
-│   └── Tracks[16] -> active Instrument + MIDI routing + mixer strip
-├── Patterns       -> note/trigger/lock rows addressed to Tracks
-├── Scenes         -> performance-state snapshots; no samples or pattern content
-└── Songs          -> ordered Pattern references, repeats, tempo, and overrides
+├── Sample Pool       <- Sample-oscillator maps reference resident Samples
+├── Instrument Pool   -> Instruments -> two typed Oscillators -> Sample maps
+├── Tracks[16]        -> Instrument references + MIDI/performance/mix
+├── Patterns          -> note/trigger/lock rows addressed to Tracks
+├── Scenes            -> performance-state snapshots; no duplicated content
+└── Songs             -> ordered Pattern references
+
+SD library: WAV / WXI / SFZ / WXB imports feed the Project pools
+Optional Bank: numbered Instrument collection for browse and Program Change
 ```
 
-A sampler **Kit** is a drum-mode Instrument with a pad-to-Zone map, not a
-separate engine object. A **Bank** is a file of 128 numbered Instruments; it is
-storage, addressable by MIDI Program Change, and owns no runtime sound or
-sequencer events — recall copies into a Track. The **Sample Pool** is the one
-registry of resident samples, whoever loaded them. The **Performance** is the
-current live set of Track/Instrument bindings, routing, mixer state, and shared
-effects; v1 stores one such set directly in the Project rather than introducing
-another file type. Patterns own time and parameter locks. The as-built sequencer addresses each
-row to the matching Track at the step's MIDI note through a foreground-prepared
-immutable voice map; see [sequencer.md](features/sequencer.md) for the current
-note and velocity-resolution limits. Changing Pattern
-therefore does not silently replace the Performance's sound set. Scenes may
-recall sparse performance state, and Songs arrange Patterns, but both reference
-content rather than embedding duplicate samples or Instruments. Nothing claims
-a Track without asking (model doc §1.3).
+| Entity | Identity, ownership and lifetime |
+|---|---|
+| Sample | Sample Pool owns PCM and metadata. Runtime IDs are boot-scoped; files use asset paths. Explicit imports remain resident until an explicit unload or Project replacement. |
+| Sample map / Multisample | Each Sample oscillator initially owns its key/velocity Zones, root notes and playback overrides. Zones reference Samples; they do not own PCM. Reusable standalone maps are deferred. |
+| Instrument | Instrument Pool owns one named sound definition, including both oscillators and sound controls. A Kit is a drum-mode Instrument with a pad view of the maps. It survives zero Track references. |
+| Track | Sixteen musical destinations; each references zero or one Instrument. Unassign clears the reference and retires that Track's notes, retaining the Instrument and its edits. |
+| Bank | Optional ordered collection/import package; it is not the mandatory owner of every working sound. The existing WXB format remains a portable file of 128 embedded WXI documents until deliberately migrated. |
+| Voice | Temporary callback-owned playback state admitted for a note, with its originating Track or audition owner. Never a saved user object or an editor target. |
 
-The authoritative vocabulary, persistence boundaries, and UI consequences are
-in `features/track-and-patch-model.md`.
+Several Tracks may reference one Instrument. The foreground Instrument owner is
+its only writer; Track assignment does not create another mutable definition.
+Sound edits update all referencing Tracks through complete prepared snapshots.
+Duplicate creates an independent Instrument while sharing referenced Sample
+assets. Track mix, MIDI input, Arp and note/allocation identity remain independent.
+Voice stealing/chokes must continue to distinguish Track bindings even when the
+sound definition is shared.
+
+The selected Instrument for editing is separate from the selected Track for
+performance. Sample Import affects only the Sample Pool. Instrument Import/New
+creates a pool object; Assign chooses a Track separately. Instrument selection
+must reveal referencing Tracks before an edit. Instrument Save exports WXI;
+Project Save must include every working Instrument, including unassigned and
+unsaved sounds, and preserve shared identities on reload. Remove from Project
+and Delete saved file are separate operations. Referenced Samples cannot be
+unloaded until both Instrument ownership and active/retired playback leases
+permit it; Track use bits alone no longer establish that permission.
+
+The backend owns object identities, revisions and admission. Cross-MCU commands
+must carry a boot-scoped Instrument identity and expected revision, rather than
+using a Track number as an editor address. Pool slots must not let a stale
+command edit a newly allocated object. No screen owns sound definitions or raw
+backend pointers. The callback continues to consume prepared immutable data;
+it never walks the Instrument library, loads files, or acquires ownership locks.
+
+Audition of an unassigned Instrument requires a separate bounded playback owner,
+using the existing global resource budget and retained note-release identity.
+It must not borrow a user Track or overwrite its unsaved sound. Define release,
+replacement, link-loss and storage admission before exposing this operation.
+Sample-file audition can continue to use the existing singleton stream.
+
+**Migration status:** Sample Browse Import is independent of Tracks on this
+branch. Instrument editors, WXI/SFZ loading, Bank recall, Project persistence and
+Sample Manager's explicit quick assignment still use the legacy Track-owned
+sound model. They are not an Instrument Pool implementation. See the remaining
+steps in [roadmap](roadmap.md#phase-25--sampler-instrument-layer).
+
+Keep existing WXI/SFZ/WXB readers. New Project persistence needs a versioned
+Instrument table and Track references, translating each legacy Track-owned sound
+into a distinct Instrument without guessing shared identity from names or paths.
+Reference-aware Sample retention, bounded pool memory admission, failed-import
+rollback and coherent Project publication precede pool UI adoption. Pool capacity
+must be selected from measured memory budgets, not assumed to match 16 Tracks or
+128 Bank slots.
+
+Patterns continue to own time and locks; changing Pattern does not replace
+Project sounds. Scenes and Songs reference their defined content and retain
+current roadmap placement. The feature documents describe legacy as-built
+behavior until each migration step changes it.
 
 ### 5.4 Output/CV backend abstraction (design rule, seam implemented)
 

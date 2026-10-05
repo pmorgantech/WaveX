@@ -1617,6 +1617,23 @@ Cold power boot, repeated debugger halt/resume, failed SDRAM injection,
 Instrument/Bank/Project workflows, listening and loaded DWT remain unrun here.
 This startup check does not qualify QSPI timing or close HV-016k.
 
+2026-10-05 resident import placement repair — partial: the SampleLoadJob's
+embedded FIL was found at `0x3002fc58` in the SRAM debug image, with FatFS
+`FR_DISK_ERR`, a zero sector window and no parsed geometry. The linker still
+selected the removed `s_sample_load_file` name. Selecting `s_sample_load`
+instead places the owner at `0x24053568` in AXI SRAM; the same PCM16 kick then
+imports successfully. The sidecar reader moves from `0x3003e694` to
+`0x2405394c` in the same AXI section. Final map usage is 470936 B AXI,
+55464 B DTCM, 257472 B CPU
+D2, 47552 B D3 and 22268 B D2 DMA; linked heap/stack assertions pass.
+Evidence: `logs/instrument-pool-gdb-header.log`,
+`logs/instrument-pool-placement-check.log`, and HV-046 below for image identities
+and functional import checks. This repairs a debug-only storage placement
+regression; loaded timing, cold boot and the remaining HV-016k gates stay open.
+The separate SampleFileJob save object still maps to `0x30024d00` in this debug
+image, including its FIL windows and write block. Its DMA storage must be placed
+within the AXI heap-reserve budget before qualifying SRAM-debug Save/Save As.
+
 **2026-09-23 — HIL timeout attribution:** The retained transcript
 `logs/hil-20260923-222537.log` shows Bank New request `3775710901`
 reporting `max_us=5107388`: a **5.107388 s foreground step**. The harness's
@@ -5663,3 +5680,78 @@ PCNT reliability remains open until measured detent/edge counts agree.
 
 **Blockers:** Physical panel/listening and encoder waveforms unmeasured for this
 change. This check does not close callback capacity or any phase gate.
+
+
+## HV-046 — Sample Pool import without Track assignment
+
+**Status:** Open — physical/listening, loaded recovery and soak unrun.
+**Design:** [ownership migration](architecture.md#53-musical-ownership-hierarchy-target-design-revised-2026-10-05),
+[Phase 2.5](roadmap.md#phase-25--sampler-instrument-layer).
+
+**Setup:** Matching protocol-12 debug boards, writable SD with sixteen short
+PCM16 WAVs, occupied and empty Tracks, and both managed console logs. Record
+image hashes and source commit. Back up the current Project before bench tests;
+`test_load_to_track.py` resets resident samples and Track sounds after each case.
+
+1. Sample → Browse a WAV. Verify Import and the Sample Pool destination, with
+   no Track control. Import while an empty Track is selected: every Track and
+   MIDI route must retain its prior value. The new Sample is pinned and editable.
+2. Occupy a Track, import another WAV and verify no replacement prompt or
+   temporary Instrument creation. Unassign the Track and verify imported
+   Samples remain available in the Pool.
+3. Import sixteen distinct drum samples with one selected Track. Verify all
+   sixteen resident identities and unchanged Track bindings. Reimport twenty
+   times; the same asset must reuse one resident ID, with no duplicate PCM.
+4. Use Sample Manage Assign explicitly. Confirm replacement names the prior
+   sound; only this action changes the Track. Import further WAVs afterwards.
+5. Audition/import under a playing Pattern; inspect failures, full RAM, SD
+   removal, exit during load and peer restart. Check terminal failure messages,
+   no stale completion/assignment, and note release. Listen and measure the
+   existing callback/SD gates separately; a Track readback is not audio evidence.
+
+**Pass criteria:** Import never sends a Track mutation; explicit assignment
+remains available; retained Samples can populate multiple Zones of one Kit.
+Record all failures and leave recovery/listening checks open until exercised.
+The unassigned Instrument and shared-edit cases belong to subsequent migration
+steps; this entry cannot establish that the full Instrument Pool exists.
+
+**2026-10-05 two-board checks — partial:** on `feature/instrument-pool`, based
+on `c3d688eb` plus this change, all six functional import cases pass: unchanged
+sixteen-Track bindings/MIDI routing, occupied Track preservation, pinned Samples
+after unassignment, explicit replacement confirmation, twenty reimports using
+one identity, and sixteen distinct Pool entries with unchanged Tracks. The
+pagination timing window was unavailable and the optional invalid-WAV fixture
+was not supplied (two skips); failure correlation has a host regression.
+Evidence: `logs/instrument-pool-import-hil-final.xml`,
+`logs/hil-20261005-232732.log`.
+All six cases also pass after the sidecar-reader placement correction in
+`logs/instrument-pool-import-hil-sidecar.xml`. Legacy SFZ picker/load and note
+release pass in `logs/instrument-pool-legacy-instrument-hil.xml` (prior reader
+placement; that path uses the unchanged SFZ file owner).
+An existing saved Sample also imports with its start/end, loop bounds and
+crossfade retained (`logs/instrument-pool-saved-metadata.log`, all Tracks empty).
+The first screenshot exposed an unsupported dash glyph in the destination
+label and cards overlapping the hint; plain text lines and the reserved hint
+gutter correct both. All six functional cases pass again with this final layout
+(`logs/instrument-pool-import-hil-screen-final.xml`).
+The final serial screenshot passes length/CRC checks and was visually inspected:
+`logs/instrument-pool-import-screen.png` shows Import, the Sample Pool destination,
+no Track picker and a readable completion hint. This is a display capture,
+not physical touch/encoder or acoustic acceptance.
+
+Tested firmware 0.5.0/protocol 12 image SHA-256:
+
+- Final ESP32 flashed app: `18359afd5c72954fcde79a1980f4f3a59102435528bfe43d103ed5db0d75b77a`.
+- Earlier functional-check ESP32 app: `178feda8a3ee8697035f73b06291d3a382c6866c9d324218468ff878c5349c6b`.
+- Final Daisy volatile SRAM ELF: `a82dc80c628a982611f0cc2d020ec8aac1fd0361a3128b48838f2921166aade2`.
+- Prior six-case/legacy-loader Daisy ELF: `8f36206d6aa3494ba1553602970895e541c2546fa6fff447c49a997a6361717b`.
+
+Initial failed runs remain in `logs/instrument-pool-import-hil.xml`
+(debug FIL placement and fixture issues),
+`logs/instrument-pool-import-hil-restart.xml` (ESP32-only restart leaves browse
+without UART replies), and `logs/instrument-pool-import-hil-recovered.xml`
+(four pass, two fail due to stale Manager readback/end-of-directory test setup).
+The known peer-restart failure required a fresh volatile Daisy load; HV-034
+recovery remains open. Later harness retries are retained separately. These
+functional results do not establish listening, capacity, SD-removal, load/exit
+recovery, persistence or soak acceptance, and persistent Daisy QSPI was unchanged.

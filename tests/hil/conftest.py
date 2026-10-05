@@ -31,6 +31,11 @@ def pytest_configure(config):
 
 def pytest_addoption(parser):
     parser.addoption(
+        "--hil-invalid-sample",
+        default=os.environ.get("WAVEX_HIL_INVALID_SAMPLE"),
+        help="optional existing WAV intentionally rejected by resident import",
+    )
+    parser.addoption(
         "--hil-slow",
         action="store_true",
         help="run @slow soak tests too",

@@ -1,5 +1,12 @@
 # Track and Instrument Model — the user-facing paradigm and its end state
 
+> **2026-10-05 ownership revision:** [Architecture §5.3](../architecture.md#53-musical-ownership-hierarchy-target-design-revised-2026-10-05)
+> supersedes this document's target Track-owned Instrument hierarchy and
+> automatic sample-to-Track loading. The experimental branch now imports WAVs
+> into the Sample Pool only. Instrument Pool ownership, independent editing and
+> persistence are a staged migration, not yet as-built behavior. Legacy sections
+> below retain their historical implementation context.
+
 > **2026-09-14 planning update:** See
 > [Project, menus, mixing and voice channels](project-menu-and-voice-model.md)
 > for the Project-owned setup model, proposed Scene/menu simplification,
@@ -497,7 +504,7 @@ Pages reorganised around the nouns. Each page owns exactly one thing.
 | **Pad Map** | Drum-mode oscillator: 16 pads × Sample, choke, optional per-pad filter/env | touch editor with assignment, audition, choke, naming and new-copy saves; per-pad cutoff and amp attack/decay/sustain overrides with inheritance reset |
 | **Instrument Browser** | `0:/wavex/instruments/*.wxi` and `sfz/**/*.sfz`; preflight; load into the selected Track (asks, §1.3); tag filter | Dedicated WXI/SFZ browser with Saved/Root shortcuts, preflight and confirmed Track load (2026-09-11); tag filtering awaits metadata support |
 | **Bank** | the current `.wxb`: 128 slots, Load/Save Bank, recall slot → Track, store Track → slot, preload | nothing |
-| **Sample Browser** | what is on the card; audition; **Load onto the selected Track** (§6.1) | WAV-only listing; Load binds to the selected Track |
+| **Sample Browser** | what is on the card; audition; **Import into Sample Pool** | WAV-only listing; Import never binds a Track (2026-10-05) |
 | **Sample Manager** | the Pool: what is resident, who uses it, unload, assign to Track / to pad, **set current sample for editing** | exists; today cannot see an import's samples (§4); "Assign" with a replace confirm (stage 2, 2026-09-04); "to pad" waits for the Pad Map |
 | **Sample Edit** | the **current sample**'s markers/gain/fades | exists |
 | **Play** | the grid, addressed to the selected Track | exists; follows the selected Track (2026-09-04) |
@@ -625,13 +632,12 @@ as described in [Bank persistence](bank-persistence.md).
 
 ### Assignment confirmation (as built, FA-004)
 
-Sample Manager and Browser share one UI-owned assignment policy: selected Pool
-ID, target Track and the complete displayed wire binding (state, sample ID and
-name). Unknown/stale readback never means empty. Empty or already-bound targets
-need no replacement prompt; occupied targets require consent tied to that
-binding. Track/sample changes, cancellation or lost freshness invalidate consent.
-The Browser rechecks the displayed binding at confirmation and again before
-its post-load binding enqueue. If it changed or cannot be confirmed, the loaded
-sample remains in the Pool for an explicit assignment. GETs refresh state;
-mutations are never replayed automatically. This uses the existing wire binding
-identity, not a new Instrument identity. Physical acceptance remains HV-034.
+Sample Manager's explicit Assign and the legacy Instrument Browser's load
+picker use a UI-owned assignment policy: target Track and the complete displayed
+binding, plus selected Pool ID for Sample Manager. Unknown/stale readback never
+means empty. Empty or already-bound targets need no replacement prompt;
+occupied targets require consent tied to that binding. Track/sample changes,
+cancellation or lost freshness invalidate consent. Sample Browse Import has no
+assignment intent and never enqueues a post-load bind. GETs refresh state;
+mutations are never replayed automatically. Physical acceptance remains HV-034
+and sample-only import is HV-046.
