@@ -1108,8 +1108,11 @@ std::array<Softkey, NUM_SOFTKEYS> UIInstrumentPage::getSoftkeys() {
                    UINavigator::instance().refreshSoftkeys();
                }};
     if (stage_ == static_cast<int>(Stage::Oscillator))
-        keys[5] = {"Pad Map",
-                   [] { UINavigator::instance().push(createPadMapPage()); },
+        keys[5] = {"Sample Map",
+                   [this] {
+                       UINavigator::instance().push(
+                           createSampleMapPage(oscillator_.Snapshot().oscillator));
+                   },
                    !oscillator_.Dirty() && !oscillator_.Pending(),
                    "Updating sound..."};
     if (modStage()) {

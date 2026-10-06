@@ -583,17 +583,54 @@ Instrument Save persists them. Browser Shift selects All or one category using
 All tags / Tag < / Tag >. Folders stay visible, and SFZ imports appear under All.
 See [tag ownership and filtering bounds](features/track-and-patch-model.md#34-tags).
 
-### Key Map (as built, 2026-09-11)
+### Sample maps (as built, 2026-10-06)
 
-Instrument → Shift → Key Map opens the keyboard editor. It shares naming, sample
-selection and save-copy flows with Pad Map. Eight of 32 stable slots appear per
-view; Shift → Previous 8 / Next 8 pages them. Assign selects a resident sample.
+Instrument → Osc → **Sample Map** opens the selected oscillator's current
+Pad Map or Key Map. The header exposes **Pads / Keys** and the normal softkey
+row exposes Choose sample, Previous, Next, Actions and Use Pads/Use Keys.
+Eight of 32 stable keyboard slots appear per view; Previous/Next walks destinations
+and crosses pages without Shift. A populated pad or zone tap selects and auditions.
+The Pad Map's Choke stepper stays visible; Actions provides New, Save copy,
+Clear and Process, plus Rename for Keys or Sound for Osc 1 pads.
+Shift shortcuts remain available but are not required for these workflows.
+
+Choose sample opens the resident Sample Pool picker. A single tap assigns and
+returns to the map. **Multiple** toggles an ordered selection retained across
+picker pages; numbered rows show tap order. **Apply samples** fills consecutive
+pads/zones starting at the selected destination, with a visible replacement
+summary. It is disabled if the selection cannot fit. Keyboard batches default to
+**Spread keys**: divide MIDI 0-127 evenly, full velocity, root at each span's
+midpoint. **Keep ranges** preserves the destinations' existing key/velocity/root
+values instead. Cancel leaves the map unchanged before Apply. Stop batch waits
+for the admitted edit, then leaves the confirmed prefix in place. Errors,
+unconfirmed edits, Track switches and link loss never replay the batch.
+
+Both oscillators support Pad Map assignment. Per-pad Sound remains Osc 1 only;
+the Instrument sound editor still controls both. Mode belongs to the Instrument,
+so conversion affects both oscillators. Keys retains the current map ranges and
+enables pitch tracking/held notes. Pads explicitly confirms remapping slots 1-16
+to C4-D#5, full velocity and one-shot playback. Any occupied later slot or reserved
+Wavetable source rejects Pads conversion without changing either map. Converting
+back to Keys retains the pad ranges, rather than restoring the previous splits.
+Save a copy before conversion to retain the original mapping.
+
+The backend owns maps and revisions; the UI owns only selection and delivery.
+Assignment waits for one correlated completion at a time, with revision checks
+at admission and the voice-stop boundary. A batch is a sequence of confirmed
+edits, not an atomic multi-zone transaction. Keyboard spread assigns the Sample
+and range together in each publication. See the centralized
+[protocol](features/inter-mcu-protocol.md#sample-map-authoring-protocol-13) and
+[HV-047](hardware-validation.md#hv-047--sample-map-authoring-without-shift).
+
+The Instrument Pool migration remains separate: these editors still address the
+selected Track's legacy-owned Instrument. Sample import does not assign a Track.
+
 Five draggable controls stage key low/high, velocity low/high and root note;
 Apply publishes the ranges and Revert discards them. Inclusive limits stay
 ordered. A replacement revision discards a stale draft.
 
-New keys confirms replacement before naming an empty keyboard Instrument.
-Shift provides Clear zone, Rename and a short note audition. Range edits preserve
+Actions → New keys confirms replacement before naming an empty keyboard Instrument.
+Actions provides Clear zone and Rename; a populated zone tap auditions. Range edits preserve
 held voices; assignment/clear stops only the edited Track. Replacing a sample
 resets its zone's sample-specific region/loop markers, retaining key ranges,
 tuning, gain and sound settings. Save copy preserves sparse slots and ranges in

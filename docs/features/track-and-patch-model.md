@@ -271,7 +271,7 @@ Akai has two program types — *Drum* (a pad is one fixed-pitch sound with its o
 
 **Instrument-level defaults vs. zone overrides.** An Instrument owns `filter` (type, cutoff, resonance) and `env`; a zone follows them unless it sets `ZONE_FLAG_OWN_FILTER_ENV`. That is what lets a 16-pad kit be given one envelope instead of sixteen. The Instrument page's Filter and Env tabs edit the Instrument; the Pad Map overrides per pad (the MPC drum case). SFZ import sets the override on every region, since an `.sfz` always carries its own values, so imported Instruments sound exactly as they did before the split. Resonance has no per-zone field and always comes from the Instrument.
 
-The touch Pad Map's shifted **Sound** key opens per-pad cutoff and amp
+The touch Pad Map's **Actions → Sound** opens per-pad cutoff and amp
 attack/decay/sustain controls, audition, adjacent-pad navigation, and **Use
 Instrument** to clear the shared override. Edits affect subsequent hits and
 are saved by the kit's **Save copy** operation. Sounding overridden voices
@@ -325,7 +325,7 @@ Load: parse, dedupe paths, load Samples through the Pool (§4), bind. Exactly th
 
 Location: `0:/wavex/instruments/<name>.wxi`, Samples referenced by absolute card path. **Save with samples** (`INST_OP_FLAG_WITH_SAMPLES`) instead copies every referenced WAV into `instruments/<name>/` and writes the zones' paths relative to the `.wxi` (`<name>/<file>`), so the file and its folder move between cards as a unit. Zones sharing a sample share one copy; the folder is flat, so a second source with the same file name gets its Pool id as a suffix (`kick-12.wav`). A sample that already sits where its copy would go is not copied over itself. The name, card space for every copy plus the document, and the source files are all checked before the first byte is copied; a failed copy removes its partial file, but files already copied stay in the folder. Card layout, so user data stays apart from everything else:
 
-On Pad Map or Key Map, **Save copy** opens the name sheet. Its `WAVs: Off/On`
+On Pad Map or Key Map, **Actions → Save copy** opens the name sheet. Its `WAVs: Off/On`
 softkey defaults to Off on each entry; On sends the save flag with the name.
 The page retains the pending request while readback reports the backend busy,
 and still treats five seconds without that confirmation as an uncertain save.
@@ -517,7 +517,15 @@ Pages reorganised around the nouns. Each page owns exactly one thing.
 The survey's common trait: every groovebox loads a sample straight onto the current pad/track and it plays, creating the sound object implicitly. WaveX's equivalents, counted from the main menu:
 
 - **A. Hear a card sample on the keys (4 taps).** Play → pick Track → Browse → **Load**. Load with a Track selected builds a **Quick Instrument** on the Daisy — Init + one Zone at root C4 on Osc 1, Env/Filter at defaults — and binds it to that Track (today: `MSG_SAMPLE_LOAD` + `MSG_SAMPLE_SELECT`, which already does exactly this via `SfzLoader::BindSample`). Keys play it immediately. If the Track is occupied, the §1.3 prompt names what it would replace. Audition remains the non-destructive preview.
-- **B. Build a kit.** Track → Instrument → Osc → Mode: Drum → Pad Map → focus pad → Browse → Load lands on that pad (`INST_OP_SET_PAD_SAMPLE`); or Sample Manager → "To pad". Save → `instruments/`.
+- **B. Build a kit.** Sample → Browse → Import collects WAVs in the Sample Pool.
+  Instrument → Osc → Sample Map → Pads → Actions → New kit creates the sound
+  on the selected Track. Choose a pad → Choose sample; Single assigns one hit,
+  Multiple selects hits in tap order and Apply samples fills consecutive pads.
+  Actions → Save copy exports the Instrument. Keys uses the same picker, with
+  Spread keys or Keep ranges for multiple samples. See the
+  [map authoring contract](../ui-architecture.md#sample-maps-as-built-2026-10-06).
+  Instrument Pool ownership remains a target migration, not this legacy editor's
+  current storage model.
 - **C. Load a soundfont.** Browse → `.sfz` → Load → asks which Track (built 2026-09-04), keeps its name (built). Two on two Tracks share the Pool (§4).
 - **D. Bank.** Bank page → Load Bank; recall slot *n* → Track (prompt if occupied); tweak; Store back; Save Bank. From a DAW: Program Change *n*.
 - **E. Sequence.** Patterns address Tracks (Phase 2); nothing here changes that.

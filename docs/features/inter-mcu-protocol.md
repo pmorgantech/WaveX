@@ -988,3 +988,31 @@ reconnects query status rather than replaying edits. Messages are additive;
 existing payload layouts/version are unchanged. Deploy matching firmware.
 See the [resident lifecycle](offline-sample-editing.md#resident-process-workflow-as-built-2026-09-29)
 for ownership and retirement. The round-trip tests precede engine/UI integration.
+
+
+### Sample map authoring (protocol 13)
+
+The canonical opcodes/field meanings remain in
+[protocol.h](../../firmware/shared/spi_protocol/protocol.h). Protocol 13 requires
+paired firmware before the formerly reserved Instrument-op byte can target
+oscillator 2 pads. Pad GET/assignment use that byte as oscillator selection;
+mode conversion uses it as the requested Instrument mode. Pad assignment accepts
+a nonzero expected Instrument revision; zero retains legacy behavior. New UI
+writes always carry a revision, checked again after the Track voice-stop barrier.
+Replies are scoped by request identity to the selected oscillator.
+
+SET_MAP_MODE checks a nonzero revision and changes both oscillator maps only
+following voice retirement. Pads conversion refuses occupied slots beyond the
+16-pad view and reserved Wavetable sources before changing anything; otherwise
+it remaps occupied slots to fixed pad notes/full velocity and sets one-shot.
+Keys retains current ranges and removes pad one-shot flags. Pool references,
+root notes and sound settings are preserved. Retained completion prevents
+replaying duplicate conversions; stale revisions are rejected.
+
+KEY_MAP_ASSIGN_RANGE publishes a Sample reference plus validated inclusive
+key/velocity/root values in one edit. It retains the existing expected-Sample,
+revision, playable-residency and voice-stop checks. Ordinary ASSIGN still
+preserves current ranges. No message grows, and no alternate wire format is
+introduced. The UI sends a bounded batch sequentially from confirmed revisions,
+stops on failure, and reports the confirmed prefix; it does not claim whole-batch
+rollback or atomicity. See [map UI](../ui-architecture.md#sample-maps-as-built-2026-10-06).

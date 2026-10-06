@@ -9,7 +9,7 @@ from test_sequencer_tracks import (  # noqa: F401
 )
 
 
-def open_keys(esp, track, oscillator=1):
+def open_map(esp, track, keyboard=True, oscillator=1):
     esp.home()
     esp.track(track)
     esp.open_menu("Instrument")
@@ -17,10 +17,43 @@ def open_keys(esp, track, oscillator=1):
     if oscillator != 1:
         esp.page("OSC", oscillator)
         esp.wait_state(oscready=1, osc=oscillator)
-    esp.key("SHIFT")
-    esp.wait_state(shift=1)
-    esp.softkey("Key Map")
-    return esp.wait_state(page="Key_Map", keyready=1)
+    esp.softkey("Sample Map")
+    deadline = time.monotonic() + 5
+    while True:
+        state = esp.state()
+        prefix = "key" if state["page"] == "Key_Map" else "kit"
+        if (
+            state.get("maposc") == str(oscillator)
+            and state.get(prefix + "ready") == "1"
+        ):
+            break
+        assert time.monotonic() < deadline, state
+        time.sleep(0.05)
+    desired = "Key_Map" if keyboard else "Pad_Map"
+    if state["page"] != desired:
+        action = "Use Keys" if keyboard else "Use Pads"
+        esp.softkey(action)
+        state = esp.state()
+        # Conversion confirms; an empty map changes view directly.
+        deadline = time.monotonic() + 5
+        while state["page"] != desired and state.get(prefix + "view") != "4":
+            assert time.monotonic() < deadline, state
+            time.sleep(0.05)
+            state = esp.state()
+        if state["page"] != desired:
+            esp.softkey(action)
+    prefix = "key" if keyboard else "kit"
+    return esp.wait_state(page=desired, **{prefix + "ready": 1})
+
+
+def open_keys(esp, track, oscillator=1):
+    return open_map(esp, track, True, oscillator)
+
+
+def map_action(esp, label):
+    esp.softkey("Actions")
+    esp.wait_state(sk0="Cancel", sk3="Save_copy")
+    esp.softkey(label)
 
 
 def stage(esp, **values):
@@ -42,7 +75,7 @@ def test_key_map_velocity_split_staging_and_saved_recall(
     daisy.note(1, 60)
     daisy.wait_state(voices=1)
     open_keys(esp, 0)
-    esp.softkey("New keys")
+    map_action(esp, "New keys")
     esp.wait_state(keyview=3)
     esp.softkey("Confirm")
     esp.wait_state(keyview=1)
@@ -55,7 +88,7 @@ def test_key_map_velocity_split_staging_and_saved_recall(
     for zone, choice, lo, hi in [(1, 1, 1, 63), (32, 2, 64, 127)]:
         esp.page("ZONE", zone)
         esp.wait_state(keyzone=zone)
-        esp.softkey("Assign")
+        esp.softkey("Choose sample")
         esp.wait_state(keyview=2, keypick0=a)
         esp.page("CHOOSE", choice)
         esp.wait_state(keyready=1, keysample=a if choice == 1 else b)
@@ -90,7 +123,7 @@ def test_key_map_velocity_split_staging_and_saved_recall(
     time.sleep(0.12)
     assert daisy.state()["voices"] == "1"
     stage(esp, KEYLO=48)
-    esp.softkey("Save copy")
+    map_action(esp, "Save copy")
     esp.wait_state(keyview=1)
     esp.softkey("Confirm")
     esp.wait_state(keyready=1, keyerror=0, timeout=10)
@@ -170,7 +203,7 @@ def test_second_oscillator_key_map_assignment_ranges_and_wxi_recall(
     esp = esp32
     a, b = sequence_samples
     open_keys(esp, 0)
-    esp.softkey("New keys")
+    map_action(esp, "New keys")
     esp.wait_state(keyview=3)
     esp.softkey("Confirm")
     esp.wait_state(keyview=1)
@@ -182,12 +215,12 @@ def test_second_oscillator_key_map_assignment_ranges_and_wxi_recall(
         if oscillator == 2:
             open_keys(esp, 0, oscillator)
         esp.wait_state(keyready=1, keyosc=oscillator, keysample=0)
-        esp.softkey("Assign")
+        esp.softkey("Choose sample")
         esp.wait_state(keyview=2, keypick0=a)
         esp.page("CHOOSE", choice)
         esp.wait_state(keyready=1, keysample=a if oscillator == 1 else b)
         stage(esp, KEYLO=lo, KEYHI=hi, VELLO=1, VELHI=127, ROOT=60)
-    esp.softkey("Save copy")
+    map_action(esp, "Save copy")
     esp.wait_state(keyview=1)
     esp.softkey("Confirm")
     esp.wait_state(keyready=1, keyerror=0, timeout=10)

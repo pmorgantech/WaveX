@@ -7,7 +7,7 @@
 #include <cstring>
 using namespace WaveX::Protocol;
 TEST(KeyMapProtocol, OperationsAndSparseSnapshotRoundTrip) {
-    for (uint8_t op = KEY_MAP_GET; op <= KEY_MAP_ASSIGN; ++op) {
+    for (uint8_t op = KEY_MAP_GET; op <= KEY_MAP_ASSIGN_RANGE; ++op) {
         InstKeyMapOpMessage in;
         in.request_id = 123456;
         in.revision = 789;
@@ -102,4 +102,32 @@ TEST(KeyMapProtocol, RejectsInvalidRangesAndIdentity) {
     EXPECT_FALSE(IsValidKeyMapOp(bad));
     m.oscillator = 1;
     EXPECT_TRUE(IsValidKeyMapOp(m));
+}
+
+TEST(KeyMapProtocol, MapModeAndOscillatorPadOperationsRoundTrip) {
+    for (const uint8_t op: {INST_OP_GET_PAD_MAP, INST_OP_SET_PAD_SAMPLE, INST_OP_SET_MAP_MODE}) {
+        InstOpMessage in(91, 15, op, "");
+        in.reserved = 1;
+        in.revision = 876;
+        in.pad_index = 14;
+        in.pad_sample_id = 65000;
+        in.pad_choke = 12;
+        std::array<uint8_t, 512> wire{};
+        ASSERT_GT(
+            ProtocolHandler::CreatePacket(wire.data(), wire.size(), MSG_INST_OP, &in, sizeof(in)),
+            0);
+        InstOpMessage out;
+        ASSERT_TRUE(ProtocolHandler::ParseMessage(wire.data(), MSG_INST_OP, &out, sizeof(out)));
+        EXPECT_EQ(std::memcmp(&in, &out, sizeof(in)), 0);
+    }
+    InstKeyMapOpMessage m;
+    m.request_id = m.revision = 1;
+    m.op = KEY_MAP_ASSIGN_RANGE;
+    m.value = {7, 64, 127, 1, 127, 96};
+    EXPECT_TRUE(IsValidKeyMapOp(m));
+    m.value.key_lo = 128;
+    EXPECT_FALSE(IsValidKeyMapOp(m));
+    m.value.key_lo = 64;
+    m.value.sample_id = 0;
+    EXPECT_FALSE(IsValidKeyMapOp(m));
 }

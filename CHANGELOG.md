@@ -195,6 +195,13 @@ versioning and release process.
 
 ### Added
 
+- Instrument Sample Map opens without Shift, with visible Pads/Keys mode,
+  single or ordered multiple Sample Pool assignment, keyboard spreading,
+  consecutive pad filling, Stop batch and normal-key Actions. Both oscillators
+  support pad assignment. Mode conversion confirms changed ranges and rejects
+  hidden zones; revisioned map commands require paired protocol-13 firmware.
+
+
 - Added nine Daisy allocation and real-time efficiency review findings to the
   roadmap, incorporating refined callback guidance, source evidence, linked
   memory margins and validation criteria. USB interrupt allocation, unchecked

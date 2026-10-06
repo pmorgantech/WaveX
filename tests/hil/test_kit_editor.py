@@ -4,6 +4,7 @@ import struct
 import time
 
 import pytest
+from test_key_map import map_action, open_map
 from test_sequencer_tracks import (  # noqa: F401
     sequence_samples as sequence_samples_fixture,
 )
@@ -20,10 +21,9 @@ def test_touch_kit_save_reload_preserves_samples_and_other_tracks(
     daisy.note(1, 60)
     daisy.wait_state(voices=1)
     esp.track(0)
-    esp.open_menu("Instrument")
-    esp.softkey("Pad Map")
+    open_map(esp, int(esp.state()["track"]), False)
     esp.wait_state(page="Pad_Map", kitready=1)
-    esp.softkey("New kit")
+    map_action(esp, "New kit")
     esp.wait_state(kitview=3)
     esp.softkey("Confirm")
     esp.wait_state(kitview=1)
@@ -38,11 +38,11 @@ def test_touch_kit_save_reload_preserves_samples_and_other_tracks(
     )
     assert daisy.state()["voices"] == "1"
     esp.page("PAD", 16)
-    esp.softkey("Assign")
+    esp.softkey("Choose sample")
     esp.wait_state(kitview=2, kitpick0=a)
     esp.page("CHOOSE", 1)
     esp.wait_state(kitready=1, kitpad=16, kitsample=a)
-    esp.softkey("Choke +")
+    esp.page("CHOKE", 1)
     esp.wait_state(kitready=1, kitchoke=1)
     esp.key("SHIFT")
     esp.wait_state(shift=1)
@@ -71,11 +71,11 @@ def test_touch_kit_save_reload_preserves_samples_and_other_tracks(
     )
     esp.softkey("Back")
     esp.wait_state(page="Pad_Map", kitready=1, kitpad=16)
-    esp.softkey("Save copy")
+    map_action(esp, "Save copy")
     esp.wait_state(kitview=1)
     esp.softkey("Confirm")
     esp.wait_state(kitready=1, kitview=0, kiterror=0, timeout=10)
-    esp.softkey("Save copy")
+    map_action(esp, "Save copy")
     esp.wait_state(kitview=1)
     esp.softkey("Confirm")
     esp.wait_state(kitready=1, kiterror=9, timeout=10)
@@ -105,8 +105,7 @@ def test_touch_kit_save_reload_preserves_samples_and_other_tracks(
     esp.softkey("Load")
     esp.wait_state(timeout=15, status="Instrument_loaded")
     esp.home()
-    esp.open_menu("Instrument")
-    esp.softkey("Pad Map")
+    open_map(esp, int(esp.state()["track"]), False)
     esp.wait_state(
         kitready=1,
         kiteditable=1,

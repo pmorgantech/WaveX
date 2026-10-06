@@ -29,7 +29,9 @@ namespace Protocol {
 // 8: sample edit/seam requests append the playback channel mode.
 // 9: Instrument tag edits/readback and tagged Instrument browse filters.
 // 11: sample metadata, edits and waveform traffic carry a backend boot identity.
-static const uint32_t PROTOCOL_VERSION = 12;
+// 13: map mode conversion and oscillator-addressed pads; explicit sample/range assignment.
+// Both images must agree before an oscillator-2 pad edit can be admitted safely.
+static const uint32_t PROTOCOL_VERSION = 13;
 
 // Boot-local Pool IDs must never authorize work in another backend boot.
 inline bool SameBackendSession(uint64_t expected, uint64_t actual) {
@@ -2855,6 +2857,7 @@ enum InstOpCode : uint8_t {
     INST_OP_SET_NAME = 6,        // rename in RAM; path carries the display name
     INST_OP_SET_PAD_SAMPLE = 7,  // pad_index/sample_id/choke; zero sample clears the pad
     INST_OP_GET_PAD_MAP = 8,     // reply is MSG_INST_ZONE_SYNC
+    INST_OP_SET_MAP_MODE = 11,   // revision guards conversion; reserved = 0 Keys / 1 Pads
 
 };
 
@@ -2911,6 +2914,8 @@ struct InstOpMessage {
     uint8_t slot;
     uint8_t op;     // InstOpCode
     uint8_t flags;  // InstOpFlags; zero from every frontend that predates them
+    // GET_PAD_MAP / SET_PAD_SAMPLE: oscillator 0/1. SET_MAP_MODE: mode 0/1.
+    // Zero retains the legacy oscillator-1 behavior; other operations leave zero.
     uint8_t reserved;
     char path[BROWSE_PATH_MAX] = {};
     uint8_t mod_slot_index;  // 0..kMaxModSlots-1 (mod_matrix.hpp)
@@ -3330,7 +3335,12 @@ inline bool IsValidInstEditOp(const InstEditOpMessage& m) {
 // Key Map edits target stable slots, never a packed/sorted view. Revisions
 // invalidate stale edits after replacement even when a sample id is reused.
 static constexpr uint8_t INST_KEY_ZONE_COUNT = 32;
-enum InstKeyMapOp : uint8_t { KEY_MAP_GET = 0, KEY_MAP_SET_RANGE = 1, KEY_MAP_ASSIGN = 2 };
+enum InstKeyMapOp : uint8_t {
+    KEY_MAP_GET = 0,
+    KEY_MAP_SET_RANGE = 1,
+    KEY_MAP_ASSIGN = 2,
+    KEY_MAP_ASSIGN_RANGE = 3,  // assign sample and explicit range in one publication
+};
 struct InstKeyZone {
     uint16_t sample_id = 0;
     uint8_t key_lo = 0, key_hi = 127, vel_lo = 1, vel_hi = 127, root_note = 60;
@@ -3357,12 +3367,14 @@ inline bool IsValidKeyZoneRange(const InstKeyZone& z) {
 }
 inline bool IsValidKeyMapOp(const InstKeyMapOpMessage& m) {
     if (!m.request_id || m.track >= 16 || m.zone >= INST_KEY_ZONE_COUNT || m.oscillator >= 2 ||
-        m.op > KEY_MAP_ASSIGN)
+        m.op > KEY_MAP_ASSIGN_RANGE)
         return false;
     if (m.op == KEY_MAP_GET)
         return true;
     if (!m.revision)
         return false;
+    if (m.op == KEY_MAP_ASSIGN_RANGE)
+        return m.value.sample_id && IsValidKeyZoneRange(m.value);
     return m.op == KEY_MAP_ASSIGN || (m.expected_sample && m.value.sample_id == m.expected_sample &&
                                       IsValidKeyZoneRange(m.value));
 }

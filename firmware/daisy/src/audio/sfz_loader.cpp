@@ -565,11 +565,14 @@ static bool s_track_pending = false;
 static uint32_t s_sound_completed[kNumTracks] = {};
 static uint8_t s_sound_error[kNumTracks] = {};
 
-void QueueZoneReply(uint32_t id, uint8_t track, uint8_t immediate_error = 0) {
+void QueueZoneReply(uint32_t id,
+                    uint8_t track,
+                    uint8_t immediate_error = 0,
+                    uint8_t oscillator = 0) {
     s_zone_reply = InstZoneSyncMessage{};
     s_zone_reply.request_id = id;
     s_zone_reply.track = track;
-    if (track >= kNumTracks) {
+    if (track >= kNumTracks || oscillator >= kNumOscillators) {
         s_zone_reply.error = INST_ERROR_BAD_FILE;
     } else {
         const auto& ins = s_bank->At(track).instrument;
@@ -579,11 +582,11 @@ void QueueZoneReply(uint32_t id, uint8_t track, uint8_t immediate_error = 0) {
         s_zone_reply.mode = static_cast<uint8_t>(ins.mode);
         s_zone_reply.tags = ins.tags;
         s_zone_reply.revision = s_key_revision[track];
-        s_zone_reply.editable = KitEdit::Editable(ins);
+        s_zone_reply.editable = KitEdit::Editable(ins, oscillator);
         s_zone_reply.busy = s_phase != Phase::Idle;
         std::memcpy(s_zone_reply.name, ins.name, sizeof(ins.name));
         for (uint8_t i = 0; i < INST_PAD_COUNT; ++i) {
-            const auto& z = ins.osc[0].zones[i];
+            const auto& z = ins.osc[oscillator].zones[i];
             s_zone_reply.pads[i].sample_id = z.in_use ? z.sample_id : 0;
             s_zone_reply.pads[i].choke_group = z.choke_group;
             s_zone_reply.pads[i].note = static_cast<uint8_t>(INST_PAD_FIRST_NOTE + i);
@@ -779,7 +782,10 @@ void FinishEdit(uint8_t error = INST_ERROR_NONE) {
     s_edit_completed[s_request.slot] = s_request.request_id;
     s_edit_error[s_request.slot] = error;
     s_phase = Phase::Idle;
-    QueueZoneReply(s_request.request_id, s_request.slot);
+    QueueZoneReply(s_request.request_id,
+                   s_request.slot,
+                   0,
+                   s_request.op == INST_OP_SET_PAD_SAMPLE ? s_request.reserved : 0);
 }
 bool SaveSamplePath(const void* context, uint16_t id, char* out, size_t size) {
     const auto* pool = static_cast<const SamplePool*>(context);
@@ -1282,13 +1288,13 @@ bool Begin(const InstOpMessage& request) {
         }
         s_load_result_pending = false;
     }
-    if (request.op >= INST_OP_NEW && request.op <= INST_OP_SET_TAGS) {
+    if (request.op >= INST_OP_NEW && request.op <= INST_OP_SET_MAP_MODE) {
         if (request.slot >= kNumTracks || request.request_id == 0) {
             QueueZoneReply(request.request_id, request.slot, INST_ERROR_BAD_FILE);
             return false;
         }
         if (request.op == INST_OP_GET_PAD_MAP) {
-            QueueZoneReply(request.request_id, request.slot);
+            QueueZoneReply(request.request_id, request.slot, 0, request.reserved);
             return true;
         }
         if (s_edit_completed[request.slot] == request.request_id) {
@@ -1307,7 +1313,15 @@ bool Begin(const InstOpMessage& request) {
         if ((named && !IsValidInstrumentName(request.path)) || (request.flags & ~flags) ||
             (request.op == INST_OP_SET_PAD_SAMPLE &&
              (request.pad_index >= INST_PAD_COUNT || request.pad_choke > 15 ||
-              !KitEdit::Editable(s_bank->At(request.slot).instrument)))) {
+              !KitEdit::Editable(s_bank->At(request.slot).instrument, request.reserved) ||
+              (request.revision && request.revision != s_key_revision[request.slot])))) {
+            FinishEdit(INST_ERROR_BAD_FILE);
+            return false;
+        }
+        if (request.op == INST_OP_SET_MAP_MODE &&
+            (request.reserved > 1 || !request.revision ||
+             request.revision != s_key_revision[request.slot] ||
+             s_bank->At(request.slot).instrument.origin == InstrumentOrigin::None)) {
             FinishEdit(INST_ERROR_BAD_FILE);
             return false;
         }
@@ -1406,7 +1420,7 @@ bool TrackLoading(uint8_t slot) {
     return Busy() && s_request.slot == slot &&
            (s_key_assignment || s_request.op == INST_OP_NEW_KEYBOARD ||
             s_request.op == INST_OP_SFZ_LOAD || s_request.op == INST_OP_NEW ||
-            s_request.op == INST_OP_SET_PAD_SAMPLE);
+            s_request.op == INST_OP_SET_PAD_SAMPLE || s_request.op == INST_OP_SET_MAP_MODE);
 }
 
 uint8_t VoiceStopTrack() {
@@ -1445,6 +1459,13 @@ void ConfirmVoicesStopped(SamplePool& pool, SampleMemMgr& memory) {
             ins.osc[s_key_request.oscillator].type = OscType::Sample;
             zone.sample_id = sample;
             zone.in_use = true;
+            if (s_key_request.op == KEY_MAP_ASSIGN_RANGE) {
+                zone.key_lo = s_key_request.value.key_lo;
+                zone.key_hi = s_key_request.value.key_hi;
+                zone.vel_lo = s_key_request.value.vel_lo;
+                zone.vel_hi = s_key_request.value.vel_hi;
+                zone.root_note = s_key_request.value.root_note;
+            }
             pool.SetUsedBy(sample, s_key_request.track, true);
         }
         if (old && old != sample && !KitEdit::Uses(ins, old)) {
@@ -1469,17 +1490,35 @@ void ConfirmVoicesStopped(SamplePool& pool, SampleMemMgr& memory) {
         FinishEdit();
         return;
     }
+    if (s_request.op == INST_OP_SET_MAP_MODE) {
+        auto& ins = s_bank->At(s_request.slot).instrument;
+        if (s_request.revision != s_key_revision[s_request.slot]) {
+            FinishEdit(INST_ERROR_BAD_FILE);
+            return;
+        }
+        if (!KitEdit::SetMode(ins, s_request.reserved)) {
+            FinishEdit(INST_ERROR_TOO_MANY_REGIONS);
+            return;
+        }
+        BumpKeyRevision(s_request.slot);
+        FinishEdit();
+        return;
+    }
     if (s_request.op == INST_OP_SET_PAD_SAMPLE) {
         auto& ins = s_bank->At(s_request.slot).instrument;
+        if (s_request.revision && s_request.revision != s_key_revision[s_request.slot]) {
+            FinishEdit(INST_ERROR_BAD_FILE);
+            return;
+        }
         const auto sample = s_request.pad_sample_id;
         const auto* record = pool.Find(sample);
         if (sample && (!record || !SampleIsPlayable(record->payload))) {
             FinishEdit(INST_ERROR_MISSING_SAMPLES);
             return;
         }
-        const auto old = ins.osc[0].zones[s_request.pad_index].sample_id;
+        const auto old = ins.osc[s_request.reserved].zones[s_request.pad_index].sample_id;
         BumpKeyRevision(s_request.slot);
-        KitEdit::Assign(ins, s_request.pad_index, sample, s_request.pad_choke);
+        KitEdit::Assign(ins, s_request.pad_index, sample, s_request.pad_choke, s_request.reserved);
         if (sample)
             pool.SetUsedBy(sample, s_request.slot, true);
         if (old && old != sample && !KitEdit::Uses(ins, old)) {
@@ -1870,7 +1909,7 @@ bool OnKeyMapOp(const InstKeyMapOpMessage& request) {
         FinishKey(INST_ERROR_BAD_FILE);
         return false;
     }
-    if (request.op == KEY_MAP_ASSIGN) {
+    if (request.op == KEY_MAP_ASSIGN || request.op == KEY_MAP_ASSIGN_RANGE) {
         s_key_assignment = true;
         s_request = InstOpMessage(request.request_id, request.track, 0, "");
         s_phase = Phase::AwaitVoiceStop;

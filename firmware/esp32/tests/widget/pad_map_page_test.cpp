@@ -68,6 +68,8 @@ class PadMapPageTest : public ::testing::Test {
         g_alive = true;
         g_pad_map = {};
         g_pad_map.loaded = 1;
+        g_pad_map.mode = 1;
+        g_pad_map.revision = 1;
         g_pad_map.editable = 1;
         g_key_map = {};
         g_key_map.loaded = 1;
@@ -100,6 +102,10 @@ class PadMapPageTest : public ::testing::Test {
             lv_timer_handler();
             lv_refr_now(nullptr);
         }
+    }
+    void Save() {
+        page_->getSoftkeys()[4].onPress();  // Actions
+        page_->getSoftkeys()[3].onPress();  // Save copy
     }
     bool Command(const char* command) {
         char out[256];
@@ -134,11 +140,18 @@ esp_err_t inter_mcu_send_instrument_edit(const InstOpMessage& r) {
             g_pad_map.track = r.slot;
             break;
         case INST_OP_SET_PAD_SAMPLE:
+            ++g_pad_map.revision;
             g_pad_map.pads[r.pad_index].sample_id = r.pad_sample_id;
             g_pad_map.pads[r.pad_index].choke_group = r.pad_choke;
             g_pad_map.completed_request_id = r.request_id;
             g_pad_map.request_id = r.request_id;
             g_pad_map.error = INST_ERROR_NONE;
+            break;
+        case INST_OP_SET_MAP_MODE:
+            g_pad_map.mode = g_key_map.mode = r.reserved;
+            ++g_pad_map.revision;
+            ++g_key_map.revision;
+            g_pad_map.completed_request_id = g_key_map.completed_request_id = r.request_id;
             break;
         case INST_OP_NEW:
         case INST_OP_NEW_KEYBOARD:
@@ -172,6 +185,7 @@ esp_err_t inter_mcu_send_key_map(const InstKeyMapOpMessage& r) {
         g_key_map.request_id = r.request_id;
         g_key_map.track = r.track;
     } else {
+        ++g_key_map.revision;
         g_key_map.zones[r.zone] = r.value;
         g_key_map.completed_request_id = r.request_id;
         g_key_map.request_id = r.request_id;
@@ -267,7 +281,7 @@ TEST_F(PadMapPageTest, AssignAndChokeStepperUpdateTheSelectedPad) {
     EXPECT_EQ(FieldInt(State(), "kitsample"), 1);
     EXPECT_EQ(FieldInt(State(), "kitchoke"), 0);
 
-    page_->getSoftkeys()[3].onPress();  // Choke +
+    ASSERT_TRUE(Command("CHOKE 1"));
     Advance();
     EXPECT_EQ(FieldInt(State(), "kitchoke"), 1);
 }
@@ -287,7 +301,7 @@ TEST_F(PadMapPageTest, UnchangedSnapshotsDoNotRedrawAndExitDeletesTimer) {
 TEST_F(PadMapPageTest, SaveNameSheetDefaultsToPlainAndCanIncludeSamples) {
     Push(false);
     Advance();
-    page_->getSoftkeys()[4].onPress();
+    Save();
     EXPECT_EQ(page_->getSoftkeys()[2].label, "WAVs: Off");
     ASSERT_TRUE(Command("NAME Plain Kit"));
     page_->getSoftkeys()[1].onPress();
@@ -295,7 +309,7 @@ TEST_F(PadMapPageTest, SaveNameSheetDefaultsToPlainAndCanIncludeSamples) {
     EXPECT_EQ(g_last_inst_op.op, INST_OP_SAVE);
     EXPECT_EQ(g_last_inst_op.flags, 0);
 
-    page_->getSoftkeys()[4].onPress();
+    Save();
     EXPECT_EQ(page_->getSoftkeys()[2].label, "WAVs: Off");
     page_->getSoftkeys()[2].onPress();
     EXPECT_EQ(page_->getSoftkeys()[2].label, "WAVs: On");
@@ -311,7 +325,7 @@ TEST_F(PadMapPageTest, SaveWithSamplesRemainsPendingDuringConfirmedBackendWork) 
     Push(false);
     Advance();
     g_hold_save = true;
-    page_->getSoftkeys()[4].onPress();
+    Save();
     page_->getSoftkeys()[2].onPress();
     page_->getSoftkeys()[1].onPress();
     Advance(120);  // six seconds, longer than the ordinary edit timeout
@@ -327,7 +341,7 @@ TEST_F(PadMapPageTest, SaveWithSamplesRemainsPendingDuringConfirmedBackendWork) 
 TEST_F(PadMapPageTest, KeyMapCanRequestPortableInstrumentSave) {
     Push(true);
     Advance();
-    page_->getSoftkeys()[4].onPress();
+    Save();
     EXPECT_EQ(page_->getSoftkeys()[2].label, "WAVs: Off");
     page_->getSoftkeys()[2].onPress();
     ASSERT_TRUE(Command("NAME Portable Keys"));
@@ -384,4 +398,90 @@ TEST_F(PadMapPageTest, KeyMapFieldEditsStayDirtyUntilAppliedWithoutRebuilding) {
 void inter_mcu_retire_notes(WaveX::Comm::NoteSource) {}
 esp_err_t inter_mcu_audition_note(uint8_t, uint8_t, uint8_t, WaveX::Comm::NoteSource) {
     return ESP_OK;
+}
+
+TEST_F(PadMapPageTest, MultipleSelectionUsesTapOrderAndWaitsForEachConfirmation) {
+    g_samples.resize(2);
+    g_samples[1].sample_id = 7;
+    std::snprintf(g_samples[1].name, sizeof(g_samples[1].name), "snare.wav");
+    Push(false);
+    Advance();
+    page_->getSoftkeys()[1].onPress();
+    Advance();
+    ASSERT_EQ(page_->getSoftkeys()[3].label, "Multiple");
+    page_->getSoftkeys()[3].onPress();
+    ASSERT_TRUE(Command("CHOOSE 2"));
+    ASSERT_TRUE(Command("CHOOSE 1"));
+    EXPECT_EQ(FieldInt(State(), "mapselected"), 2);
+    page_->getSoftkeys()[5].onPress();
+    EXPECT_EQ(g_last_inst_op.pad_sample_id, 7);
+    EXPECT_EQ(g_last_inst_op.pad_index, 0);
+    EXPECT_FALSE(page_->getSoftkeys()[1].enabled);
+    Advance();
+    EXPECT_EQ(FieldInt(State(), "mapassigned"), 2);
+    EXPECT_EQ(g_pad_map.pads[0].sample_id, 7);
+    EXPECT_EQ(g_pad_map.pads[1].sample_id, 1);
+    EXPECT_EQ(g_last_inst_op.pad_index, 1);
+    EXPECT_EQ(FieldInt(State(), "mapbatch"), 2);
+}
+TEST_F(PadMapPageTest, ModeConfirmationCancelsWithoutMutationAndRebuildsOnConfirmedResult) {
+    Push(false);
+    Advance();
+    page_->getSoftkeys()[5].onPress();
+    EXPECT_EQ(FieldInt(State(), "kitview"), 4);
+    page_->getSoftkeys()[0].onPress();
+    EXPECT_EQ(g_last_inst_op.request_id, 0u);
+    EXPECT_STREQ(page_->name(), "Pad Map");
+    page_->getSoftkeys()[5].onPress();
+    page_->getSoftkeys()[1].onPress();
+    EXPECT_EQ(g_last_inst_op.op, INST_OP_SET_MAP_MODE);
+    EXPECT_EQ(g_last_inst_op.revision, 1u);
+    Advance();
+    EXPECT_STREQ(page_->name(), "Key Map");
+    EXPECT_EQ(FieldInt(State(), "keyready"), 1);
+    g_flushes = 0;
+    Advance();
+    EXPECT_EQ(g_flushes, 0u);
+}
+
+TEST_F(PadMapPageTest, StopBatchConfirmsOnlyTheAdmittedPadAndSkipsTheRest) {
+    g_samples.resize(2);
+    g_samples[1].sample_id = 7;
+    Push(false);
+    Advance();
+    page_->getSoftkeys()[1].onPress();
+    Advance();
+    page_->getSoftkeys()[3].onPress();
+    ASSERT_TRUE(Command("CHOOSE 1"));
+    ASSERT_TRUE(Command("CHOOSE 2"));
+    page_->getSoftkeys()[5].onPress();
+    ASSERT_EQ(page_->getSoftkeys()[0].label, "Stop batch");
+    page_->getSoftkeys()[0].onPress();
+    Advance();
+    EXPECT_EQ(FieldInt(State(), "mapassigned"), 1);
+    EXPECT_EQ(FieldInt(State(), "mapbatch"), 4);
+    EXPECT_EQ(g_pad_map.pads[0].sample_id, 1);
+    EXPECT_EQ(g_pad_map.pads[1].sample_id, 0);
+    EXPECT_TRUE(page_->getSoftkeys()[1].enabled);
+}
+TEST_F(PadMapPageTest, PickerRetainsOrderedSelectionAcrossPagesAndCancelDoesNotAssign) {
+    g_samples.resize(9);
+    for (uint16_t i = 0; i < 9; ++i)
+        g_samples[i].sample_id = i + 1;
+    Push(false);
+    Advance();
+    page_->getSoftkeys()[1].onPress();
+    Advance();
+    page_->getSoftkeys()[3].onPress();
+    ASSERT_TRUE(Command("CHOOSE 1"));
+    page_->getSoftkeys()[2].onPress();
+    Advance();
+    ASSERT_TRUE(Command("CHOOSE 1"));
+    EXPECT_EQ(FieldInt(State(), "mapselected"), 2);
+    page_->getSoftkeys()[1].onPress();
+    Advance();
+    EXPECT_EQ(FieldInt(State(), "mapselected"), 2);
+    page_->getSoftkeys()[0].onPress();
+    EXPECT_EQ(g_last_inst_op.request_id, 0u);
+    EXPECT_EQ(g_pad_map.pads[0].sample_id, 0);
 }

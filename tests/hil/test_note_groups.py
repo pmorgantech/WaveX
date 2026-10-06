@@ -1,7 +1,7 @@
 """Whole-note admission in the live and sequenced sampler paths."""
 
 import pytest
-from test_key_map import open_keys, stage
+from test_key_map import map_action, open_keys, stage
 from test_sequencer_tracks import _pattern, _transport
 from test_sequencer_tracks import (  # noqa: F401
     sequence_samples as sequence_samples_fixture,
@@ -17,7 +17,7 @@ def test_stealing_a_four_layer_note_retires_all_its_layers(
     a, b = sequence_samples
     esp = esp32
     open_keys(esp, 0)
-    esp.softkey("New keys")
+    map_action(esp, "New keys")
     esp.wait_state(keyview=3)
     esp.softkey("Confirm")
     esp.wait_state(keyview=1)
@@ -27,7 +27,7 @@ def test_stealing_a_four_layer_note_retires_all_its_layers(
     for zone in range(1, 5):
         esp.page("ZONE", zone)
         esp.wait_state(keyzone=zone)
-        esp.softkey("Assign")
+        esp.softkey("Choose sample")
         esp.wait_state(keyview=2, keypick0=a)
         esp.page("CHOOSE", 1)
         esp.wait_state(keyready=1, keysample=a)

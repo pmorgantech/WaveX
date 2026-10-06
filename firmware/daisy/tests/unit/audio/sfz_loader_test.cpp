@@ -845,6 +845,112 @@ InstKeyMapSyncMessage KeyRead(uint8_t track, uint32_t id = 998, uint8_t oscillat
     return WaveX::Comm::last_key_map;
 }
 
+TEST_F(SfzLoaderTest, AssignRangePublishesSampleAndRangeTogetherAndRejectsStaleRevision) {
+    ASSERT_TRUE(Load(0));
+    const auto before = KeyRead(0);
+    InstKeyMapOpMessage m;
+    m.request_id = 91001;
+    m.revision = before.revision;
+    m.op = KEY_MAP_ASSIGN_RANGE;
+    m.zone = 2;
+    m.value = {before.zones[0].sample_id, 64, 127, 12, 100, 96};
+    SfzLoader::OnKeyMapOp(m);
+    EXPECT_EQ(KeyRead(0).zones[2].sample_id, 0);
+    SfzLoader::ConfirmVoicesStopped(pool_, memory_);
+    const auto after = KeyRead(0);
+    EXPECT_EQ(std::memcmp(&after.zones[2], &m.value, sizeof(m.value)), 0);
+    m.request_id++;
+    m.zone = 3;
+    SfzLoader::OnKeyMapOp(m);
+    EXPECT_EQ(KeyRead(0).error, INST_ERROR_BAD_FILE);
+    EXPECT_EQ(KeyRead(0).zones[3].sample_id, 0);
+}
+TEST_F(SfzLoaderTest, MapConversionPreservesSamplesAndSupportsIndependentSecondOscillatorPads) {
+    ASSERT_TRUE(Load(0));
+    ASSERT_TRUE(Load(1));
+    auto before = KeyRead(0);
+    const auto sample = before.zones[0].sample_id;
+    InstOpMessage mode(92001, 0, INST_OP_SET_MAP_MODE, "");
+    mode.reserved = 1;
+    mode.revision = before.revision;
+    ASSERT_TRUE(SfzLoader::Begin(mode));
+    EXPECT_EQ(SfzLoader::VoiceStopTrack(), 0);
+    SfzLoader::ConfirmVoicesStopped(pool_, memory_);
+    SfzLoader::PumpEditorReply();
+    auto pads = WaveX::Comm::last_pad_map;
+    ASSERT_EQ(pads.error, INST_ERROR_NONE);
+    EXPECT_EQ(pads.mode, 1);
+    EXPECT_EQ(pads.pads[0].sample_id, sample);
+    EXPECT_EQ(KeyRead(1).mode, 0);
+    const auto used = pool_.Find(sample)->used_by;
+    InstOpMessage assign(92002, 0, INST_OP_SET_PAD_SAMPLE, "");
+    assign.reserved = 1;
+    assign.revision = pads.revision;
+    assign.pad_index = 15;
+    assign.pad_sample_id = sample;
+    ASSERT_TRUE(SfzLoader::Begin(assign));
+    SfzLoader::ConfirmVoicesStopped(pool_, memory_);
+    const auto second = KeyRead(0, 92003, 1);
+    EXPECT_EQ(second.zones[15].sample_id, sample);
+    EXPECT_EQ(second.zones[15].key_lo, INST_PAD_FIRST_NOTE + 15);
+    EXPECT_EQ(KeyRead(0).zones[15].sample_id, 0);
+    EXPECT_EQ(pool_.Find(sample)->used_by, used);
+    mode.request_id = 92004;
+    mode.revision = second.revision;
+    mode.reserved = 0;
+    ASSERT_TRUE(SfzLoader::Begin(mode));
+    SfzLoader::ConfirmVoicesStopped(pool_, memory_);
+    auto keys = KeyRead(0, 92005, 1);
+    EXPECT_EQ(keys.mode, 0);
+    EXPECT_EQ(keys.zones[15].sample_id, sample);
+    EXPECT_EQ(keys.zones[15].key_lo, INST_PAD_FIRST_NOTE + 15);
+    mode.request_id = 92006;  // stale conversion never changes the sound
+    mode.reserved = 1;
+    EXPECT_FALSE(SfzLoader::Begin(mode));
+    EXPECT_EQ(KeyRead(0).mode, 0);
+}
+TEST_F(SfzLoaderTest, MapConversionRejectsHiddenZonesBeforeChangingEitherOscillator) {
+    ASSERT_TRUE(Load(0));
+    auto state = KeyRead(0);
+    InstKeyMapOpMessage m;
+    m.request_id = 93001;
+    m.revision = state.revision;
+    m.op = KEY_MAP_ASSIGN;
+    m.oscillator = 1;
+    m.zone = 31;
+    m.value.sample_id = state.zones[0].sample_id;
+    SfzLoader::OnKeyMapOp(m);
+    SfzLoader::ConfirmVoicesStopped(pool_, memory_);
+    state = KeyRead(0, 93002, 1);
+    InstOpMessage mode(93003, 0, INST_OP_SET_MAP_MODE, "");
+    mode.reserved = 1;
+    mode.revision = state.revision;
+    ASSERT_TRUE(SfzLoader::Begin(mode));
+    SfzLoader::ConfirmVoicesStopped(pool_, memory_);
+    const auto after = KeyRead(0, 93004, 1);
+    EXPECT_EQ(after.error, INST_ERROR_TOO_MANY_REGIONS);
+    EXPECT_EQ(after.mode, 0);
+    EXPECT_EQ(after.revision, state.revision);
+    EXPECT_EQ(std::memcmp(after.zones, state.zones, sizeof(state.zones)), 0);
+    EXPECT_EQ(KeyRead(0).zones[1].key_lo, 61);
+}
+TEST_F(SfzLoaderTest, PadRequestsRejectOutOfRangeOscillatorsBeforeReadingOrWriting) {
+    ASSERT_EQ(Edit(INST_OP_NEW, 0, "Pads").error, INST_ERROR_NONE);
+    const auto before = KeyRead(0);
+    for (const uint8_t oscillator: {uint8_t{2}, uint8_t{255}}) {
+        InstOpMessage read(++next_request_, 0, INST_OP_GET_PAD_MAP, "");
+        read.reserved = oscillator;
+        SfzLoader::Begin(read);
+        SfzLoader::PumpEditorReply();
+        EXPECT_EQ(WaveX::Comm::last_pad_map.error, INST_ERROR_BAD_FILE);
+        InstOpMessage write(++next_request_, 0, INST_OP_SET_PAD_SAMPLE, "");
+        write.reserved = oscillator;
+        write.revision = before.revision;
+        EXPECT_FALSE(SfzLoader::Begin(write));
+        EXPECT_EQ(SfzLoader::VoiceStopTrack(), 255);
+        EXPECT_EQ(KeyRead(0).revision, before.revision);
+    }
+}
 TEST_F(SfzLoaderTest, SecondMapEditsAreIndependentAndRetainCrossMapOwnership) {
     ASSERT_TRUE(Load(0));
     const auto first = KeyRead(0);

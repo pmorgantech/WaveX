@@ -3,16 +3,21 @@
 #include "components/ui_name_sheet.h"
 #include "components/ui_value_tile.h"
 #include "key_map_model.h"
+#include "map_assignment_model.h"
 #include "spi_protocol/protocol.h"
 #include "ui_page.h"
 
 namespace wavex_ui {
 class UIPadMapPage : public UIPage {
    public:
-    explicit UIPadMapPage(bool keyboard = false, uint8_t oscillator = 0, uint16_t assign_sample = 0)
+    explicit UIPadMapPage(bool keyboard = false,
+                          uint8_t oscillator = 0,
+                          uint16_t assign_sample = 0,
+                          bool follow_mode = false)
         : keyboard_(keyboard),
           oscillator_(oscillator < 2 ? oscillator : 0),
-          assign_sample_(assign_sample) {}
+          assign_sample_(assign_sample),
+          follow_mode_(follow_mode) {}
     const char* name() const override { return keyboard_ ? "Key Map" : "Pad Map"; }
     const char* contextLine() const override { return context_; }
     void onEnter(lv_obj_t* parent) override;
@@ -37,12 +42,12 @@ class UIPadMapPage : public UIPage {
     uint16_t selectedSample() const {
         return keyboard_ ? key_model_.Draft().sample_id : map_.pads[selected_].sample_id;
     }
-    const bool keyboard_;
+    bool keyboard_;
     const uint8_t oscillator_;
     const uint16_t assign_sample_;
     KeyMapModel key_model_;
     ValueTile key_tiles_[5]{};
-    enum class View { Pads, Names, Samples, ConfirmNew };
+    enum class View { Pads, Names, Samples, ConfirmNew, ConfirmMode, Actions };
 
     /// One grid cell: a pad card (Pad Map) or a zone row (Key Map). `label`
     /// is the pad number / zone chip, `label2` the note name / sample name,
@@ -71,6 +76,14 @@ class UIPadMapPage : public UIPage {
     void showSamples(uint16_t first = 0);
     void closeOverlay();
     void changeSample();
+    void requestMode(bool keyboard);
+    void rebuild(bool keyboard);
+    void startAssignments();
+    void serviceAssignments();
+    void chooseSample(uint16_t sample);
+    MapAssignmentModel assignments_;
+    bool multiple_ = false, spread_keys_ = true, follow_mode_ = false, mode_pending_ = false;
+    lv_obj_t* picker_hint_ = nullptr;
     bool editable() const;
     Cell pads_[16]{}, choices_[8]{};
 
@@ -106,5 +119,6 @@ class UIPadMapPage : public UIPage {
 };
 std::shared_ptr<UIPage> createRecordedSampleMap(bool keyboard, uint16_t sample);
 std::shared_ptr<UIPage> createPadMapPage();
+std::shared_ptr<UIPage> createSampleMapPage(uint8_t oscillator = 0);
 std::shared_ptr<UIPage> createKeyMapPage(uint8_t oscillator = 0);
 }  // namespace wavex_ui

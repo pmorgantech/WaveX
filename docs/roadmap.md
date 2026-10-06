@@ -176,7 +176,14 @@ subject to the callback checkpoint:
    this is separate from the existing confirmed Load flow and subject to capacity
    and storage gates.
 
-6. **Project Instrument Pool migration (authorized 2026-10-05).** Follow
+6. **Sample-map authoring acceptance.** Complete no-Shift touch/encoder/keypad,
+   ordered selection across Pool pages, stopped/failed batch feedback, map-mode
+   conversion, WXI/Project recall and listening checks in
+   [HV-047](hardware-validation.md#hv-047--sample-map-authoring-without-shift).
+   Extend per-pad Sound to oscillator 2; add card/folder selection and useful
+   pitch/root suggestions without conflating import with assignment.
+
+7. **Project Instrument Pool migration (authorized 2026-10-05).** Follow
    [architecture §5.3](architecture.md#53-musical-ownership-hierarchy-target-design-revised-2026-10-05)
    on `feature/instrument-pool`, in independently buildable steps:
    - Separate foreground Instrument identities/revisions from Track bindings;

@@ -9,11 +9,12 @@ namespace KitEdit {
 // File-safe, nonempty ASCII names; one source for UI/wire validation is in
 // protocol.h. This helper tests whether a map can be edited without hiding
 // imported ranges/layers outside the sixteen fixed pads.
-inline bool Editable(const Instrument& ins) {
-    if (ins.origin == InstrumentOrigin::None || ins.mode != InstrumentMode::Drum)
+inline bool Editable(const Instrument& ins, uint8_t oscillator = 0) {
+    if (oscillator >= kNumOscillators || ins.origin == InstrumentOrigin::None ||
+        ins.mode != InstrumentMode::Drum || ins.osc[oscillator].type == OscType::Wavetable)
         return false;
     for (uint8_t i = 0; i < kMaxZones; ++i) {
-        const auto& z = ins.osc[0].zones[i];
+        const auto& z = ins.osc[oscillator].zones[i];
         if (!z.in_use)
             continue;
         if (i >= Protocol::INST_PAD_COUNT || z.key_lo != Protocol::INST_PAD_FIRST_NOTE + i ||
@@ -22,8 +23,40 @@ inline bool Editable(const Instrument& ins) {
     }
     return true;
 }
-inline void Assign(Instrument& ins, uint8_t pad, uint16_t sample, uint8_t choke) {
-    auto& z = ins.osc[0].zones[pad];
+// Conversion is explicit: Pads remaps stable slots to fixed notes/full velocity.
+// Refuse hidden zones before changing anything. Keys retains the current ranges.
+inline bool SetMode(Instrument& ins, uint8_t mode) {
+    if (mode > 1 || ins.origin == InstrumentOrigin::None)
+        return false;
+    if (mode == static_cast<uint8_t>(ins.mode))
+        return true;
+    if (mode == 1)
+        for (const auto& osc: ins.osc) {
+            if (osc.type == OscType::Wavetable)
+                return false;
+            for (uint8_t i = Protocol::INST_PAD_COUNT; i < kMaxZones; ++i)
+                if (osc.zones[i].in_use)
+                    return false;
+        }
+    for (auto& osc: ins.osc)
+        for (uint8_t i = 0; i < kMaxZones; ++i) {
+            auto& z = osc.zones[i];
+            if (!z.in_use)
+                continue;
+            if (mode == 1) {
+                z.key_lo = z.key_hi = static_cast<uint8_t>(Protocol::INST_PAD_FIRST_NOTE + i);
+                z.vel_lo = 1;
+                z.vel_hi = 127;
+                z.flags |= ZONE_FLAG_ONE_SHOT;
+            } else
+                z.flags &= static_cast<uint8_t>(~ZONE_FLAG_ONE_SHOT);
+        }
+    ins.mode = static_cast<InstrumentMode>(mode);
+    return true;
+}
+inline void Assign(
+    Instrument& ins, uint8_t pad, uint16_t sample, uint8_t choke, uint8_t oscillator = 0) {
+    auto& z = ins.osc[oscillator].zones[pad];
     // Sample assignment preserves that pad's edits; removal resets its zone.
     if (!sample) {
         z = Zone{};
@@ -32,6 +65,7 @@ inline void Assign(Instrument& ins, uint8_t pad, uint16_t sample, uint8_t choke)
     if (!z.in_use)
         z.loop_mode = ZONE_LOOP_OFF;
     z.in_use = true;
+    ins.osc[oscillator].type = OscType::Sample;
     z.sample_id = sample;
     z.key_lo = z.key_hi = static_cast<uint8_t>(Protocol::INST_PAD_FIRST_NOTE + pad);
     z.root_note = 60;

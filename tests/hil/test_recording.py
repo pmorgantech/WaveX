@@ -3,6 +3,7 @@
 import time
 
 import pytest
+from test_key_map import map_action
 
 
 @pytest.mark.both
@@ -51,7 +52,7 @@ def test_capture_audition_save_and_assign(at_home, daisy, source):
     esp.softkey("To keys" if source == 3 else "To pad")
     prefix = "key" if source == 3 else "kit"
     esp.wait_state(**{prefix + "ready": "1", "assigntake": sample})
-    esp.softkey("New keys" if source == 3 else "New kit")
+    map_action(esp, "New keys" if source == 3 else "New kit")
     # The tap lands asynchronously; wait for the confirm view (3) the way
     # test_key_map / test_kit_sequence do before pressing its Confirm.
     esp.wait_state(**{prefix + "view": "3"})
@@ -60,7 +61,7 @@ def test_capture_audition_save_and_assign(at_home, daisy, source):
     esp.page("NAME", "HIL recorded assignment")
     esp.softkey("Confirm")
     esp.wait_state(**{prefix + "ready": "1", prefix + "editable": "1"})
-    esp.softkey("Assign take")
+    esp.softkey("Assign sample")
     esp.wait_state(**{prefix + "ready": "1", prefix + "sample": sample})
     note = 60
     daisy.note(15, note, 100, True)

@@ -7,6 +7,7 @@ paths. Replaces the bench session; saved source files are never overwritten.
 import time
 
 import pytest
+from test_key_map import map_action, open_map
 from test_pattern_files import _back, _files, _new
 from test_project_files import empty_project  # noqa: F401
 from test_sequencer_tracks import (  # noqa: F401
@@ -28,10 +29,9 @@ def test_full_kit_and_pad_pattern_round_trip(
     daisy.wait_state(voices=1)
     preserved = daisy.tracks()[1]
     esp.track(0)
-    esp.open_menu("Instrument")
-    esp.softkey("Pad Map")
+    open_map(esp, int(esp.state()["track"]), False)
     esp.wait_state(kitready=1)
-    esp.softkey("New kit")
+    map_action(esp, "New kit")
     esp.wait_state(kitview=3)
     esp.softkey("Confirm")
     esp.wait_state(kitview=1)
@@ -46,17 +46,17 @@ def test_full_kit_and_pad_pattern_round_trip(
     for pad in range(1, 17):
         esp.page("PAD", pad)
         esp.wait_state(kitready=1, kitpad=pad)
-        esp.softkey("Assign")
+        esp.softkey("Choose sample")
         esp.wait_state(kitview=2, kitpick0=sequence_samples[0])
         choice = (pad - 1) % 2
         esp.page("CHOOSE", choice + 1)
         esp.wait_state(kitready=1, kitsample=sequence_samples[choice])
         if pad % 2 == 0:
-            esp.softkey("Choke +")
+            esp.page("CHOKE", 1)
             esp.wait_state(kitready=1, kitchoke=1)
     assert daisy.tracks()[1] == preserved
     daisy.wait_state(voices=1)
-    esp.softkey("Save copy")
+    map_action(esp, "Save copy")
     esp.wait_state(kitview=1)
     esp.softkey("Confirm")
     esp.wait_state(kitready=1, kitview=0, kiterror=0, timeout=20)
@@ -82,8 +82,7 @@ def test_full_kit_and_pad_pattern_round_trip(
     esp.wait_state(picker=1)
     esp.softkey("Load")
     esp.wait_state(status="Instrument_loaded", timeout=20)
-    esp.open_menu("Instrument")
-    esp.softkey("Pad Map")
+    open_map(esp, int(esp.state()["track"]), False)
     esp.wait_state(kitready=1, kitname=name.replace(" ", "_"))
     for pad in range(1, 17):
         esp.page("PAD", pad)

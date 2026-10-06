@@ -5755,3 +5755,88 @@ The known peer-restart failure required a fresh volatile Daisy load; HV-034
 recovery remains open. Later harness retries are retained separately. These
 functional results do not establish listening, capacity, SD-removal, load/exit
 recovery, persistence or soak acceptance, and persistent Daisy QSPI was unchanged.
+
+## HV-047 — Sample map authoring without Shift
+
+**Status:** Open — physical controls, listening, persistence and recovery unrun.
+**Design:** [Sample maps](ui-architecture.md#sample-maps-as-built-2026-10-06),
+[protocol 13](features/inter-mcu-protocol.md#sample-map-authoring-protocol-13),
+[Phase 2.5](roadmap.md#phase-25--sampler-instrument-layer).
+
+**Setup:** Matching protocol-13 boards, writable SD, at least sixteen short
+drum WAVs and pitched samples with known roots. Back up the Project; automated
+checks reset resident Samples and Track sounds. Record image hashes, source
+commit, UART logs and audio evidence. Use an occupied second Track to detect
+unintended edits. The current Instrument remains Track-owned; independent
+Instrument Pool ownership and retention are subsequent migration work.
+
+1. Import Samples into the Pool. Open Instrument → Sample Map; verify the
+   selected oscillator and current Pads/Keys mode. Select an empty destination,
+   Choose sample, and tap one Sample. Verify assignment and audition without
+   Shift, then repeat through touch and physical controls.
+2. Choose sample → Multiple. Select Samples in a different order from the
+   browser, including across pages; verify numbered selection order. Apply
+   samples fills consecutive pads from the selected destination. Cancel before
+   Apply must leave the map unchanged. Exceed the remaining destinations and
+   verify Apply is disabled. Repeat for sixteen pads and oscillator 2.
+3. In Keys, assign several Samples using Spread keys, then Keep ranges. Verify
+   contiguous spread boundaries, displayed roots, retained custom ranges in
+   Keep ranges, and unchanged other oscillator/Tracks. Exercise all 32 zones.
+   Apply/Revert range edits and listen at boundaries and velocity limits;
+   spread roots are geometric midpoints, not detected Sample pitches.
+4. Switch Pads/Keys using the visible tabs or Use Pads/Use Keys. Confirm that
+   populated-map conversion requires confirmation; Cancel preserves the map.
+   Pads uses C4–D#5/full velocity on both oscillators. Keys retains those ranges
+   and removes one-shot flags; it does not restore earlier key splits. Verify
+   rejection of occupied zones above slot 16 and Wavetable oscillators, then
+   Save copy and test WXI/Project recall and reboot independently.
+5. Stop a long batch after several confirmations. Verify only the acknowledged
+   prefix changes. Repeat with Track switching, UART loss, peer restart and an
+   explicit backend error. No subsequent edit may be replayed or sent to a new
+   Track. A batch is a sequence of confirmed edits, not an atomic transaction.
+
+**Pass criteria:** Common assignment, mode switching and range editing need no
+Shift; the destination, replacement range and selection order are clear.
+Samples and other Track/oscillator data survive the operations described above.
+No notes remain held after audition, conversion, page exit or interrupted edits.
+Physical/listening, save/reboot and recovery results must be recorded separately
+before acceptance; this entry does not close callback capacity or a phase gate.
+
+**2026-10-06 verification — partial:** shared 525, Daisy 1072 and ESP32 591 host
+tests pass, including real-LVGL lifecycle/idle rendering, cross-page selection,
+Stop-prefix behavior and batch correlation. Four focused backend cases pass
+ASan/UBSan, including malformed oscillator selectors and conversion bounds
+(`logs/map-authoring-asan.log`). The new ordered-selection regression fails
+against the prior production page and passes with this implementation
+(`logs/map-authoring-before-regression.log`). Both production images compile.
+
+Two new console-driven board workflows and all six Sample Pool import checks
+pass: ordered pad filling, Cancel, destination limits, keyboard spread, both
+mode conversions, oscillator-2 assignment and other Track preservation. The
+import pagination window and optional invalid-WAV fixture were unavailable
+(two skips). Evidence: `logs/map-authoring-final-hil.xml`,
+`logs/hil-20261006-140456.log`. Earlier harness timing failures are retained in
+`logs/map-assignment-hil.xml`, `logs/map-assignment-hil2.xml` and
+`logs/map-assignment-hil3.xml`; explicit picker/mode readiness waits resolve
+those failures. Serial captures in `logs/map-authoring-pads.png`,
+`logs/map-authoring-keys.png` and `logs/map-authoring-picker.png` were visually
+inspected; the first Keys capture exposed a covered page counter, corrected
+before the final layout check. Display captures do not validate physical touch.
+
+Initial combined-pass firmware 0.5.0/protocol 13 image SHA-256:
+
+- ESP32 flashed app: `60c7439417346a821c70ed73e237b442af64da934000e58701f1f6c9f7244b6b`.
+- Daisy volatile SRAM ELF: `e7b4f71f36bd78053a0e2999e12a06e9d915b2b8145f33528ad51f702894af84`.
+
+All eight functional checks pass again after the counter correction, with the
+same two optional skips (`logs/map-authoring-counter-hil.xml`,
+`logs/hil-20261006-141426.log`). Final ESP32 app SHA-256:
+`7af372471949ede97732fc3355598999f6c085bb03208d7fdb9a55def9db097e`;
+the Daisy SRAM ELF is unchanged. The three captures above were regenerated on
+these final images (`logs/map-authoring-demo.log`).
+
+**Blockers:** Physical/listening, full-map board batches, interrupted-batch
+recovery, WXI/Project recall, reboot and soak checks remain open. ESP32 flashing
+was followed by a deliberate fresh SRAM load for the known HV-034 UART restart
+issue; recovery is not fixed. Daisy persistent QSPI was unchanged. The separate
+debug Sample Save DMA issue and callback capacity findings remain open.
