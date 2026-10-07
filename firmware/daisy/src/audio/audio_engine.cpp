@@ -1224,7 +1224,7 @@ void PumpTrackBinding() {
 bool UnloadSample(uint16_t sample_id) {
     if (s_recording.Get().Owns(sample_id) ||
         (s_pool && s_pool->Find(sample_id) &&
-         (s_pool->Find(sample_id)->leases || s_pool->Find(sample_id)->instrument_owners)))
+         (s_pool->Find(sample_id)->leases || s_pool->Find(sample_id)->instrument_owners.Any())))
         return false;
     if (SfzLoader::Busy()) {
         WAVEX_HOT_PATH_LOG("SAMPLE_UNLOAD: Instrument loader busy");
@@ -4814,7 +4814,7 @@ void SetEditParams(uint16_t sample_id,
 
     if (s_recording.Get().ProtectsEdits(sample_id) ||
         (s_pool && s_pool->Find(sample_id) &&
-         (s_pool->Find(sample_id)->leases || s_pool->Find(sample_id)->instrument_owners))) {
+         (s_pool->Find(sample_id)->leases || s_pool->Find(sample_id)->instrument_owners.Any()))) {
         PushSampleMeta(*info);
         return;
     }

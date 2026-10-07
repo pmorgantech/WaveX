@@ -545,8 +545,9 @@ Project Bank Select map. Their as-built descriptions in
 [bank-persistence.md](features/bank-persistence.md) remain accurate until the
 corresponding migration step lands.
 
-Project 2.0 Instrument indices 0–31 remain valid slot numbers, so its files need
-no migration to the larger table; their Bank-map chunks are ignored.
+Project 2.0 Instrument indices 0–31 remain valid slots of the larger table, so
+those files load without migration (implemented as Project 2.1, below); their
+Bank-map chunks are to be ignored once Bank Select is retired.
 
 Several Tracks may reference one Instrument. The foreground Instrument owner is
 its only writer; Track assignment does not create another mutable definition.
@@ -580,18 +581,19 @@ replacement, link-loss and storage admission before exposing this operation.
 Sample-file audition can continue to use the existing singleton stream.
 
 **Migration status (2026-10-06):** Sample Browse Import is independent of
-Tracks. The backend now owns 32 working Instruments (target: 128 numbered
-slots, above), with boot-scoped IDs,
+Tracks. The backend now owns 128 working Instruments
+(`WAVEX_INSTRUMENT_POOL_CAPACITY`; numbered-slot addressing is still target), with boot-scoped IDs,
 revisions, shared Track bindings, Duplicate and guarded removal. Sound Undo
 belongs to the Instrument; Sample ownership includes unassigned Instruments.
-The fixed CPU-only SDRAM pool uses 139,648 bytes inside a 192 KiB reservation;
+The fixed CPU-only SDRAM workspace (the Pool plus one sound undo point per slot)
+uses 586,752 bytes inside a 640 KiB reservation sized from the capacity;
 allocation refusal preserves the existing sound. Track playback still consumes
 prepared snapshots, never mutable Pool records in the callback.
 
-Project format **2.0** saves every working Instrument into a WXI snapshot table
+Project format **2.1** saves every working Instrument into a WXI snapshot table
 and stores compact Track references, preserving shared identities and unassigned
-sounds. Legacy Projects are deliberately rejected; recreate test Projects in the
-new format rather than maintaining migration code. WXI exports stamp file
+sounds; it still reads 2.0. Projects before 2.0 are deliberately rejected;
+recreate them in the new format rather than maintaining migration code. WXI exports stamp file
 version **1.1**; WXI/SFZ/WXB import remains available. File format versions are
 independent of firmware and wire protocol versions.
 
@@ -738,7 +740,7 @@ These rules are mandatory for all new code. Most past instability (SPI corruptio
 |---|---|---|
 | ITCM/DTCM | 64/128 KB | measured hot code/read-only tables / stack, **not DMA-reachable**; static DTCM is link-capped at 64 KB to preserve at least 64 KB for descending stacks |
 | AXI + D2/D3 SRAM | 512 KiB AXI + 352 KiB D2/D3 | audio ring buffer, DMA slots, link buffers, foreground Track state, bss |
-| SDRAM (external) | 64 MB | 60 MiB sample arena + 512 KiB Sample Registry + 32 KiB foreground WXI document + 192 KiB foreground Instrument Pool + 3360 KiB offline-render scratch (`sdram_layout.h`) |
+| SDRAM (external) | 64 MB | 60 MiB sample arena + 512 KiB Sample Registry + 32 KiB foreground WXI document + 640 KiB foreground Instrument Pool and undo points + 2912 KiB offline-render scratch (`sdram_layout.h`) |
 | QSPI flash | 8 MB | application (BOOT_QSPI via Daisy bootloader) |
 | SD card | up to SDXC | samples, projects/presets, rendered files |
 

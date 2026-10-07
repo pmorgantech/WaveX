@@ -21,7 +21,7 @@ class SamplePoolStage {
         candidate_.ForEach([retained_tracks, retain_instruments](SamplePool::Record& record) {
             record.used_by &= retained_tracks;
             if (!retain_instruments)
-                record.instrument_owners = 0;
+                record.instrument_owners.Clear();
         });
         additions_ = false;
         active_ = true;
@@ -66,7 +66,7 @@ class SamplePoolStage {
    private:
     void Release(SamplePool::Record& record) {
         const uint16_t id = record.sample_id;
-        record.instrument_owners = 0;  // private-only on rollback; releasable on commit
+        record.instrument_owners.Clear();  // private-only on rollback; releasable on commit
         if (record.payload.handle.len)
             memory_.release(&record.payload.handle);
         candidate_.Remove(id);

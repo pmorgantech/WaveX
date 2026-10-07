@@ -80,12 +80,19 @@ enum class Phase : uint8_t {
 // Track metadata stays in CPU RAM even when SDRAM bring-up fails. Working
 // sounds use a separate CPU-only SDRAM reservation, initialized after bring-up.
 alignas(Tracks) static uint8_t s_bank_storage[sizeof(Tracks)] WAVEX_ENGINE_BACKGROUND_DATA;
+// The working Instrument Pool and each slot's sound undo point share one
+// CPU-only SDRAM reservation; both scale with the Pool capacity, which would
+// otherwise overflow internal SRAM.
+struct InstrumentWorkspace {
+    InstrumentPool pool;
+    InstrumentSoundUndo undo[InstrumentPool::kCapacity];
+};
 #ifdef UNIT_TEST
-alignas(32) static uint8_t s_instrument_storage[sizeof(InstrumentPool)];
+alignas(32) static uint8_t s_instrument_storage[sizeof(InstrumentWorkspace)];
 #endif
-static_assert(sizeof(InstrumentPool) <= SdramLayout::kInstrumentPoolBytes,
+static_assert(sizeof(InstrumentWorkspace) <= SdramLayout::kInstrumentPoolBytes,
               "working Instrument Pool exceeds its SDRAM reservation");
-static_assert(SdramLayout::kInstrumentPoolBase % alignof(InstrumentPool) == 0,
+static_assert(SdramLayout::kInstrumentPoolBase % alignof(InstrumentWorkspace) == 0,
               "working Instrument Pool reservation must satisfy object alignment");
 static Tracks* s_bank = nullptr;
 static Tracks* s_project_bank = nullptr;
@@ -99,11 +106,16 @@ static uint32_t s_last_import_id = 0;
 static uint32_t s_snapshot_instrument_id = 0;
 static bool s_project_close_failed = false;
 static bool s_project_failed = false;
-static InstrumentSoundUndo s_sound_undo[InstrumentPool::kCapacity];
-static InstrumentSoundUndo s_empty_undo;  // read-only empty binding query
+static InstrumentSoundUndo* s_sound_undo = nullptr;  // per Pool slot; null without SDRAM
+static InstrumentSoundUndo s_empty_undo;             // read-only empty binding query
 static InstrumentSoundUndo& SoundUndo(uint8_t track) {
     const auto* bound = s_bank->Bound(track);
     return bound ? s_sound_undo[s_bank->Instruments().Slot(bound->id)] : s_empty_undo;
+}
+static void ApplyAllSoundUndo() {
+    if (s_sound_undo)
+        for (uint8_t slot = 0; slot < InstrumentPool::kCapacity; ++slot)
+            s_sound_undo[slot].Apply();
 }
 static InstEditSyncMessage s_action_reply;
 static uint32_t s_action_completed[kNumTracks]{};
@@ -267,7 +279,7 @@ void CloseFile() {
 // record this load admitted and never committed).
 void FreeFromPool(SamplePool& pool, SampleMemMgr& memory, uint16_t sample_id) {
     SamplePool::Record* r = pool.Find(sample_id);
-    if (!r || r->leases || r->retired || r->instrument_owners)
+    if (!r || r->leases || r->retired || r->instrument_owners.Any())
         return;
     memory.release(&r->payload.handle);
     pool.Remove(sample_id);
@@ -300,12 +312,12 @@ void BumpKeyRevision(uint8_t track) {
 // unassigned sounds; Track bits describe routing only, never Sample lifetime.
 void RefreshOwnership(SamplePool& pool) {
     pool.ForEach([&](SamplePool::Record& sample) {
-        sample.instrument_owners = 0;
+        sample.instrument_owners.Clear();
         sample.used_by = 0;
         for (uint8_t slot = 0; slot < InstrumentPool::kCapacity; ++slot) {
             const auto& record = s_bank->Instruments().At(slot);
             if (record.id && KitEdit::Uses(record.sound, sample.sample_id)) {
-                sample.instrument_owners |= uint32_t{1} << slot;
+                sample.instrument_owners.Set(slot);
                 sample.used_by |= s_bank->References(record.id);
             }
         }
@@ -1236,17 +1248,19 @@ void Reset(bool document_available) {
     s_lfo_pending = false;
     s_action_pending = s_allocation_pending = false;
     InstrumentPool* instruments = nullptr;
+    s_sound_undo = nullptr;
     if (document_available) {
 #ifdef UNIT_TEST
-        instruments = new (s_instrument_storage) InstrumentPool();
+        auto* workspace = new (s_instrument_storage) InstrumentWorkspace();
 #else
-        instruments =
-            new (reinterpret_cast<void*>(SdramLayout::kInstrumentPoolBase)) InstrumentPool();
+        auto* workspace =
+            new (reinterpret_cast<void*>(SdramLayout::kInstrumentPoolBase)) InstrumentWorkspace();
 #endif
+        instruments = &workspace->pool;
+        s_sound_undo = workspace->undo;
     }
     s_bank = new (s_bank_storage) Tracks(instruments);
-    for (auto& undo: s_sound_undo)
-        undo.Apply();
+    ApplyAllSoundUndo();
     s_empty_undo.Apply();
     for (uint8_t track = 0; track < kNumTracks; ++track) {
         BumpKeyRevision(track);
@@ -2662,8 +2676,7 @@ bool FinishProjectLoad(bool commit, int only_track, uint16_t recall_targets) {
     s_project_samples_only = false;
     if (commit) {
         if (only_track < 0)
-            for (auto& undo: s_sound_undo)
-                undo.Apply();
+            ApplyAllSoundUndo();
         for (uint8_t track = 0; track < kNumTracks; ++track) {
             if (only_track >= 0 && !(recall_targets & (1u << track)))
                 continue;

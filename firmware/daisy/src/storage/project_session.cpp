@@ -106,7 +106,8 @@ bool ProjectSession::Request(const ProjectOpMessage& request, bool external_busy
     status_.failed_track = 0xff;
     status_.error = PROJECT_OK;
     owned_directory_ = paused_ = track_started_ = false;
-    owned_snapshots_ = sample_ = track_ = 0;
+    owned_snapshots_.Clear();
+    sample_ = track_ = 0;
     std::fill_n(instrument_ids_, kInstrumentPoolCapacity, 0);
     phase_ = Phase::Allocate;
     return true;
@@ -444,7 +445,7 @@ void ProjectSession::Pump() {
                     Finish(InstrumentError(SfzLoader::ProjectSnapshotError()));
                     break;
                 }
-                owned_snapshots_ |= uint32_t{1} << track_;
+                owned_snapshots_.Set(track_);
                 ++track_;
             }
             while (track_ < kInstrumentPoolCapacity && !scratch_->instruments[track_].path[0])
@@ -454,7 +455,7 @@ void ProjectSession::Pump() {
                 scratch_->sample_count = 0;
                 bool valid = true;
                 pool_.ForEach([&](const SamplePool::Record& record) {
-                    if (!record.instrument_owners || !valid)
+                    if (!record.instrument_owners.Any() || !valid)
                         return;
                     if (scratch_->sample_count == Sequencer::kMaxProjectSamples ||
                         !CaptureProjectSample(record.payload,
@@ -489,7 +490,7 @@ void ProjectSession::Pump() {
                 break;
             }
             owned_directory_ = false;
-            owned_snapshots_ = 0;  // published .wxp now owns its Instrument copies
+            owned_snapshots_.Clear();  // published .wxp now owns its Instrument copies
             Promote();
             Finish(PROJECT_OK);
             break;
@@ -616,7 +617,7 @@ void ProjectSession::Pump() {
             if (sample_ < scratch_->sample_count) {
                 const auto& saved = scratch_->samples[sample_++];
                 auto* record = candidate_->pool.FindByPath(saved.path);
-                if (!record || !record->instrument_owners ||
+                if (!record || !record->instrument_owners.Any() ||
                     !ApplyProjectSample(saved, record->payload))
                     Finish(PROJECT_DEPENDENCY);
                 break;
@@ -624,7 +625,7 @@ void ProjectSession::Pump() {
             {
                 uint16_t referenced = 0;
                 candidate_->pool.ForEach([&](SamplePool::Record& r) {
-                    if (!r.instrument_owners)
+                    if (!r.instrument_owners.Any())
                         return;
                     ++referenced;
                 });
@@ -681,7 +682,7 @@ void ProjectSession::Pump() {
             }
             break;
         case Phase::Cleanup:
-            while (track_ < kInstrumentPoolCapacity && !(owned_snapshots_ & (1u << track_)))
+            while (track_ < kInstrumentPoolCapacity && !owned_snapshots_.Test(track_))
                 ++track_;
             if (track_ < kInstrumentPoolCapacity) {
                 char path[128];

@@ -414,7 +414,7 @@ TEST(ProjectFile, MissingMandatoryTablesAndIncompatibleFileVersionsAreRejected) 
     const auto valid = Encode(*p);
     auto restored = std::make_unique<Sequencer::Project>();
     for (const auto version:
-         {uint16_t{0x0100}, uint16_t{0x0109}, uint16_t{0x0201}, uint16_t{0x0300}}) {
+         {uint16_t{0x0100}, uint16_t{0x0109}, uint16_t{0x0202}, uint16_t{0x0300}}) {
         auto m = valid;
         Wxcf::detail::WriteU16LE(m.bytes.data() + 6, version);
         EXPECT_EQ(Decode(m, *restored), Result::Invalid);
@@ -535,7 +535,10 @@ TEST(ProjectFile, NativePoolPreservesUnassignedSoundsSharingAndSparseIndices) {
     EXPECT_EQ(restored->tracks[15].instrument, 0);
     EXPECT_EQ(restored->tracks[1].instrument, kNoInstrument);
     EXPECT_STREQ(restored->instruments[31].path, "/unassigned.wxi");
-    EXPECT_EQ(ProjectFile::detail::InstrumentMask(*restored), 0x80000001u);
+    InstrumentSlotMask expected;
+    expected.Set(0);
+    expected.Set(31);
+    EXPECT_EQ(ProjectFile::detail::InstrumentMask(*restored), expected);
     // A stale scratch object cannot retain a removed Instrument or binding.
     p->instruments[31] = {};
     p->tracks[15].instrument = kNoInstrument;
@@ -568,10 +571,67 @@ TEST(ProjectFile, NativePoolRejectsMissingDuplicateAndDanglingRecords) {
         offset += 8 + len;
     }
     EXPECT_EQ(Decode(bad, *restored), Result::Invalid);
-    p->tracks[15].instrument = 32;
-    Memory output;
-    ProjectFile::Encoder encoder(output.Io(), *p);
-    EXPECT_EQ(encoder.Advance(), Result::Invalid);
+    for (const uint8_t dangling: {uint8_t{32}, kInstrumentPoolCapacity}) {
+        p->tracks[15].instrument = dangling;
+        Memory output;
+        ProjectFile::Encoder encoder(output.Io(), *p);
+        EXPECT_EQ(encoder.Advance(), Result::Invalid);
+    }
+}
+TEST(ProjectFile, FullPoolTableRoundTripsEveryCapacitySlot) {
+    auto p = Example();
+    const uint8_t last = kInstrumentPoolCapacity - 1;
+    std::strcpy(p->instruments[last].path, "/last.wxi");
+    std::strcpy(p->instruments[32].path, "/beyond-2-0.wxi");
+    p->tracks[3].instrument = last;
+    auto file = Encode(*p);
+    const auto offset = ChunkOffset(file, 6);
+    ASSERT_LT(offset, file.bytes.size());
+    EXPECT_EQ(Wxcf::detail::ReadU32LE(file.bytes.data() + offset + 4),
+              ProjectFile::kInstrumentMaskBytes);
+    auto restored = std::make_unique<Sequencer::Project>();
+    ASSERT_EQ(Decode(file, *restored), Result::Done);
+    EXPECT_EQ(restored->tracks[3].instrument, last);
+    EXPECT_STREQ(restored->instruments[last].path, "/last.wxi");
+    EXPECT_STREQ(restored->instruments[32].path, "/beyond-2-0.wxi");
+    EXPECT_EQ(ProjectFile::detail::InstrumentMask(*restored),
+              ProjectFile::detail::InstrumentMask(*p));
+}
+// Rewrites a 2.1 encoding into the 2.0 layout: every version field 0x0200 and
+// a 4-byte Instrument occupancy mask. Only valid while slots stay below 32.
+Memory AsVersion20(const Memory& source) {
+    Memory m = source;
+    Wxcf::detail::WriteU16LE(m.bytes.data() + 6, ProjectFile::kVersion20);
+    for (size_t offset = Wxcf::kHeaderSize; offset + 8 <= m.bytes.size();) {
+        const auto id = Wxcf::detail::ReadU16LE(m.bytes.data() + offset);
+        auto len = Wxcf::detail::ReadU32LE(m.bytes.data() + offset + 4);
+        Wxcf::detail::WriteU16LE(m.bytes.data() + offset + 2, ProjectFile::kVersion20);
+        if (id == 6) {
+            m.bytes.erase(m.bytes.begin() + offset + 8 + 4, m.bytes.begin() + offset + 8 + len);
+            len = 4;
+            Wxcf::detail::WriteU32LE(m.bytes.data() + offset + 4, len);
+        }
+        offset += 8 + len;
+    }
+    return m;
+}
+TEST(ProjectFile, Version20FilesStillLoadIntoTheLargerTable) {
+    auto p = Example();
+    std::strcpy(p->instruments[31].path, "/unassigned.wxi");
+    auto legacy = AsVersion20(Encode(*p));
+    auto restored = std::make_unique<Sequencer::Project>();
+    ASSERT_EQ(Decode(legacy, *restored), Result::Done);
+    EXPECT_STREQ(restored->instruments[15].path, p->instruments[15].path);
+    EXPECT_STREQ(restored->instruments[31].path, "/unassigned.wxi");
+    EXPECT_EQ(restored->tracks[15].instrument, p->tracks[15].instrument);
+    // A 2.0 mask cannot describe slot 32 or above, so such a table is rejected.
+    std::strcpy(p->instruments[32].path, "/beyond-2-0.wxi");
+    auto beyond = AsVersion20(Encode(*p));
+    EXPECT_EQ(Decode(beyond, *restored), Result::Invalid);
+    // Mixed 2.0/2.1 chunk versions never decode.
+    auto mixed = Encode(*p);
+    Wxcf::detail::WriteU16LE(mixed.bytes.data() + 6, ProjectFile::kVersion20);
+    EXPECT_EQ(Decode(mixed, *restored), Result::Invalid);
 }
 TEST(ProjectFile, EqualSnapshotPathsNeverImplySharedIdentity) {
     auto p = Example();

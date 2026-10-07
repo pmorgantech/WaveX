@@ -396,7 +396,8 @@ A recall imports one new working Instrument into the Project Pool. All matching
 Program Change targets reference that same sound while preserving their own MIDI,
 allocation, Arp and mixer settings. Editing the recalled sound affects all its
 bindings; Duplicate provides an independent sound. Replaced Instruments remain
-in the Pool. The as-built 32-object capacity is independent of the 128 Bank
-slots, and a full Pool rejects recall before changing targets; repeated Program
-Changes can therefore fill it. The 128-slot target above removes that failure. WXB storage remains an immutable
+in the Pool. The as-built 128-object capacity is not yet the Bank's slot
+numbering, and a full Pool rejects recall before changing targets; 128 distinct
+Program Change recalls can therefore fill it. Resident slot selection (the target
+above) removes that failure. WXB storage remains an immutable
 numbered collection; working edits never rewrite it implicitly.

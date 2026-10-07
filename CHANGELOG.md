@@ -13,7 +13,16 @@ versioning and release process.
 
 ### Changed
 
-- Working Instruments now belong to a fixed 32-object Project Pool independently
+- The working Instrument Pool holds 128 sounds instead of 32, matching a Bank
+  and the MIDI Program Change range. The capacity is now
+  `WAVEX_INSTRUMENT_POOL_CAPACITY` in `hardware_config.h`. Its SDRAM reservation
+  grows from 192 KiB to 640 KiB, taken from unused offline-render scratch, and
+  now also holds each sound's undo point, freeing 6,624 bytes of AXI SRAM and
+  6,024 bytes of QSPI in the Daisy image. Project files are written as format
+  2.1 (a 128-bit Instrument occupancy mask); format 2.0 Projects still load.
+  Numbered slot addressing, resident Program Change and Load Bank remain
+  follow-up steps (architecture §5.3).
+- Working Instruments now belong to a fixed-capacity Project Pool independently
   of the sixteen Tracks. Unassign/replacement retains sounds, Sample dependencies
   and sound Undo; shared bindings receive sound edits while Track settings remain
   independent. Backend Duplicate/removal use identity and revision checks.

@@ -191,8 +191,11 @@ subject to the callback checkpoint:
      prepared snapshots; linked editing and Duplicate retain independent Track policy.
    - Recover direct-SWD `-Og`/`-O2` build headroom without relaxing linked heap,
      stack or SD/AXI constraints; keep `-Os` functional checks separate from
-     production timing acceptance.
-   - Qualify Project 2.0 save/load, unassigned/shared Instrument retention,
+     production timing acceptance. On 2026-10-06 the default `daisy-debug-build`
+     image already failed its "AXI heap reserve must remain >= 16 KiB" link check
+     at `3ee0632a` (SRAM 483,544 of 480 KB); moving Instrument undo points to
+     SDRAM reduced that to 477,912 bytes, still short of the reserve.
+   - Qualify Project 2.1 save/load (and 2.0 reads), unassigned/shared Instrument retention,
      missing-dependency rollback and test-card replacement of incompatible Projects
      in [HV-048](hardware-validation.md#hv-048--instrument-pool-and-project-20).
    - Expose Project Instruments / Files / Banks / New, separate editor selection,
@@ -205,20 +208,17 @@ subject to the callback checkpoint:
      [HV-046](hardware-validation.md#hv-046--sample-pool-import-without-track-assignment).
    - **128 numbered Pool slots (decided 2026-10-06).** Implement
      [numbered slots, Bank load and Program Change](architecture.md#numbered-pool-slots-bank-load-and-program-change-decided-2026-10-06)
-     in separately buildable steps:
-     1. Raise the Pool to 128 numbered slots and move `kInstrumentPoolCapacity`
-        from `instrument_pool_limits.hpp` into `hardware_config.h`. Widen the
-        32-bit per-Instrument masks (`ProjectSession::owned_snapshots_` and
-        each Sample Registry record's `instrument_owners`, which grows 12 bytes
-        per record inside its 512 KiB partition) and the Project Instrument
-        table/chunk range; keep reading
-        Project 2.0 indices 0–31. Record SDRAM before/after: about 4.4 KB per
-        Instrument needs roughly 560 KiB against today's 192 KiB reservation,
-        taken from offline-render scratch; confirm the remaining scratch still
-        fits every render job.
-     2. Program Change sets matching Tracks' slot references with no card
-        access; ignore and report empty slots. Remove card recall, Bank Select
-        CC handling and the Project bank map, with their wire operations.
+     in separately buildable steps. The 128-object capacity, its SDRAM workspace
+     and Project 2.1 are in place; Tracks still reference runtime identities.
+     **Open user decision (2026-10-06):** the user is not yet settled on the
+     Pool/Bank overlap and the 128 sizing; revisit before steps 2–3 retire
+     Bank recall, Preload and Bank Select.
+     1. Numbered slot addressing: Tracks, Duplicate and import address stable
+        Pool slot numbers (saved), keeping boot-scoped identities/revisions for
+        stale-command checks. Program Change sets matching Tracks' slot
+        references with no card access; ignore and report empty slots.
+     2. Remove card recall, Bank Select CC handling and the Project bank map,
+        with their wire operations.
      3. Load Bank: preflight index and WAV headers against audio memory and the
         1,024-record Sample Pool limit, refuse with a size report, otherwise
         confirm, stop all Tracks, replace the set and report slots that failed
@@ -226,7 +226,9 @@ subject to the callback checkpoint:
         Keep single-slot/WXI/SFZ import into a chosen slot.
      4. Bank Manager becomes the Pool slot view: Load Bank, Save as Bank,
         Import, Duplicate, Copy/Move between Pool slots and Assign to Track.
-     Open concerns, unmeasured: full-Bank load time and foreground stalls; a
+     Open concerns, unmeasured: Project and Bank candidates now each stage a
+     full 546 KiB Pool from the sample arena, and whole-Pool copies at commit
+     move the same amount in the foreground; full-Bank load time and foreground stalls; a
      dense Bank can exceed the 1,024 distinct-sample limit or the 60 MiB arena
      and will be refused; Project Load currently stages a complete candidate set
      beside the live one, so at 128 slots it needs room for both sets. Decide

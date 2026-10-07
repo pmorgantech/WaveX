@@ -314,7 +314,7 @@ TEST_F(SfzLoaderTest, SamplesRemainResidentUntilTheirLastInstrumentIsRemoved) {
     ASSERT_TRUE(SfzLoader::RemoveInstrument(pool_, memory_, first.id, first.revision));
     ASSERT_NE(pool_.Find(sample), nullptr);
     EXPECT_EQ(pool_.Find(sample)->used_by, 0);
-    EXPECT_NE(pool_.Find(sample)->instrument_owners, 0u);
+    EXPECT_TRUE(pool_.Find(sample)->instrument_owners.Any());
     ASSERT_TRUE(SfzLoader::RemoveInstrument(pool_, memory_, second.id, second.revision));
     EXPECT_EQ(pool_.Count(), 0u);
 }

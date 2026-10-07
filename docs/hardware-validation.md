@@ -5865,10 +5865,12 @@ as Project cleanup.
    while Sample assets remain shared. Refuse removal of assigned or stale-ID/
    revision objects. Unload must refuse Samples owned by unassigned Instruments,
    render Undo or sounding/retired voices.
-3. Save shared, unassigned and empty Instruments; inspect Project format 2.0 and
+3. Save shared, unassigned and empty Instruments; inspect Project format 2.1 and
    WXI snapshot format 1.1 headers. New/Load/reboot must restore table identity,
-   Track links and Sample edits. Fill all 32 objects with fewer than 16 assigned
-   Tracks; further creation/import/recall must refuse without evicting state.
+   Track links and Sample edits, including Instruments in table slots above 32.
+   Load a Project saved as 2.0 by the previous image. Fill all 128 objects with
+   fewer than 16 assigned Tracks; further creation/import/recall must refuse
+   without evicting state. Record Project Load/Save time with a full table.
 4. Make a later unassigned snapshot/dependency unavailable and Load. Verify full
    rollback: old sound identities, PCM, edits, names and Undo remain intact.
    Repeat with cancellation, low memory and card interruption. Retain partial

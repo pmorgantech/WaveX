@@ -120,7 +120,7 @@ class ProjectSession {
     Phase phase_ = Phase::Idle;
     uint32_t clone_offset_ = 0;
     uint16_t sample_ = 0;
-    uint32_t owned_snapshots_ = 0;
+    InstrumentSlotMask owned_snapshots_;
     uint32_t instrument_ids_[kInstrumentPoolCapacity]{};
     uint8_t track_ = 0, result_ = Protocol::PROJECT_OK;
     bool reply_ = false, owned_directory_ = false, paused_ = false, track_started_ = false;

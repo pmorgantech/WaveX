@@ -355,11 +355,15 @@ TEST_F(Fixture, UnassignedInstrumentOwnershipAndPlaybackLeaseBothProtectPcm) {
     ASSERT_TRUE(reg.SetInstrumentOwner(sample, 0, true));
     ASSERT_TRUE(reg.SetInstrumentOwner(sample, 31, true));
     ASSERT_TRUE(reg.SetUsedBy(sample, 15, true));
+    EXPECT_FALSE(reg.SetInstrumentOwner(sample, WaveX::kInstrumentPoolCapacity, true));
     unsigned released = 0;
     reg.ClearTrack(15, [&](uint16_t) { ++released; });
     EXPECT_EQ(released, 0u);
     EXPECT_EQ(reg.Find(sample)->used_by, 0);
-    EXPECT_EQ(reg.Find(sample)->instrument_owners, 0x80000001u);
+    WaveX::InstrumentSlotMask expected;
+    expected.Set(0);
+    expected.Set(31);
+    EXPECT_EQ(reg.Find(sample)->instrument_owners, expected);
     EXPECT_FALSE(reg.Remove(sample));
     ASSERT_TRUE(reg.SetInstrumentOwner(sample, 0, false));
     EXPECT_FALSE(reg.Releasable(sample));
@@ -369,6 +373,19 @@ TEST_F(Fixture, UnassignedInstrumentOwnershipAndPlaybackLeaseBothProtectPcm) {
     reg.ReleaseLease(sample);
     EXPECT_FALSE(reg.Releasable(sample));
     reg.Find(sample)->retired = false;  // callback fence has retired the last reader
+    EXPECT_TRUE(reg.Releasable(sample));
+    EXPECT_TRUE(reg.Remove(sample));
+}
+
+TEST_F(Fixture, InstrumentOwnershipCoversEveryPoolSlot) {
+    const auto sample = admit("/last-slot.wav");
+    const uint8_t last = WaveX::kInstrumentPoolCapacity - 1;
+    ASSERT_TRUE(reg.SetInstrumentOwner(sample, last, true));
+    EXPECT_TRUE(reg.Find(sample)->instrument_owners.Test(last));
+    EXPECT_FALSE(reg.Find(sample)->instrument_owners.Test(31));
+    EXPECT_FALSE(reg.Releasable(sample));
+    EXPECT_FALSE(reg.Remove(sample));
+    ASSERT_TRUE(reg.SetInstrumentOwner(sample, last, false));
     EXPECT_TRUE(reg.Releasable(sample));
     EXPECT_TRUE(reg.Remove(sample));
 }

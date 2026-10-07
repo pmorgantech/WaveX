@@ -149,6 +149,17 @@
 #define WAVEX_SAMPLE_POOL_CAPACITY 1024
 #endif
 
+// Instrument Pool capacity (Daisy only): working sounds a Project holds,
+// assigned to a Track or not (architecture.md §5.3, decided 2026-10-06).
+// 128 matches a Bank and the MIDI Program Change range. Each slot costs
+// about 4.6 KB of SDRAM (sound plus undo point) in the reservation sized by
+// sdram_layout.h, and a Project/Bank load stages one more complete Pool in
+// the sample arena. A multiple of 32, at most 224: slot indices are uint8_t
+// with 0xff meaning "no Instrument" and the capacity itself meaning "none".
+#ifndef WAVEX_INSTRUMENT_POOL_CAPACITY
+#define WAVEX_INSTRUMENT_POOL_CAPACITY 128
+#endif
+
 // DAC CV Outputs (Daisy only)
 #ifndef WAVEX_DAISY_CV_OUTPUTS_ENABLED
 #define WAVEX_DAISY_CV_OUTPUTS_ENABLED 0

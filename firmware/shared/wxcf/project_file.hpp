@@ -12,7 +12,9 @@ namespace ProjectFile {
 using PatternFile::Result;
 using namespace Sequencer;
 constexpr uint16_t kFileType = 6;
-constexpr uint16_t kVersion = 0x0200;  // 2.0: Project-owned Instruments and Track references
+constexpr uint16_t kVersion = 0x0201;    // 2.1: Instrument table sized by the Pool capacity
+constexpr uint16_t kVersion20 = 0x0200;  // 2.0: Project-owned Instruments, 32-slot table; read only
+constexpr uint32_t kInstrumentMaskBytes = InstrumentSlotMask::kWords * 4;
 constexpr uint32_t kMaxFileBytes = 8 * 1024 * 1024;
 constexpr uint32_t kHeadBytes = 36, kTrackBytes = 20, kPatternPrefixBytes = 44;
 constexpr uint32_t kPatternBytes =
@@ -21,6 +23,7 @@ constexpr uint32_t kSongPrefixBytes = 28;
 constexpr uint32_t kSceneBytes = 24 + kMaxTracks * 12;
 constexpr uint32_t kSampleEditBytes = 36;
 constexpr uint32_t kSampleBytes = Protocol::BROWSE_PATH_MAX + kSampleEditBytes;
+static_assert(kInstrumentMaskBytes <= kSceneBytes, "Instrument mask fits the codec chunk buffer");
 
 namespace detail {
 using Wxcf::detail::ReadU16LE;
@@ -132,11 +135,11 @@ inline bool DecodeSampleEdits(const uint8_t* b, ProjectSample& s) {
     s.preparation_flags = b[35];
     return b[32] <= 1 && Sample(s);
 }
-inline uint32_t InstrumentMask(const Project& p) {
-    uint32_t mask = 0;
+inline InstrumentSlotMask InstrumentMask(const Project& p) {
+    InstrumentSlotMask mask;
     for (uint8_t i = 0; i < kInstrumentPoolCapacity; ++i)
         if (p.instruments[i].path[0])
-            mask |= uint32_t{1} << i;
+            mask.Set(i);
     return mask;
 }
 inline bool InstrumentLinks(const Project& p) {
@@ -354,8 +357,10 @@ class Encoder {
             return result_;
         }
         if (phase_ == 9) {
-            Wxcf::detail::WriteU32LE(b, detail::InstrumentMask(p_));
-            if (!Chunk(6, b, 4))
+            const auto mask = detail::InstrumentMask(p_);
+            for (uint8_t i = 0; i < InstrumentSlotMask::kWords; ++i)
+                Wxcf::detail::WriteU32LE(b + i * 4, mask.Word(i));
+            if (!Chunk(6, b, kInstrumentMaskBytes))
                 return result_ = Result::IoError;
             ++phase_;
             return result_;
@@ -440,8 +445,10 @@ class Decoder {
             uint16_t type = 0, version = 0;
             uint32_t length = 0;
             if (reader_.ReadHeader(type, version, length) != Wxcf::Result::Ok ||
-                type != kFileType || version != kVersion || length > kMaxFileBytes)
+                type != kFileType || (version != kVersion && version != kVersion20) ||
+                length > kMaxFileBytes)
                 return Fail(Result::Invalid);
+            version_ = version;
             started_ = true;
             return result_;
         }
@@ -503,7 +510,7 @@ class Decoder {
         if (h.payload_len > kMaxFileBytes - 8 || consumed_ > kMaxFileBytes - 8 - h.payload_len)
             return Fail(Result::Invalid);
         consumed_ += 8 + h.payload_len;
-        const bool current = h.chunk_version == kVersion;
+        const bool current = h.chunk_version == version_;
         if (h.chunk_id == 1) {
             if (head_ || !current || h.payload_len != kHeadBytes)
                 return Fail(Result::Invalid);
@@ -529,22 +536,24 @@ class Decoder {
                 return Fail(Result::Invalid);
             bank_ = true;
         } else if (h.chunk_id == 6) {
-            if (instrument_head_ || !current || h.payload_len != 4)
+            // 2.0 wrote 32 slots; its indices remain valid in the larger table.
+            const uint32_t bytes = version_ == kVersion20 ? 4 : kInstrumentMaskBytes;
+            if (instrument_head_ || !current || h.payload_len != bytes)
                 return Fail(Result::Invalid);
-            if (!Read(b, 4))
+            if (!Read(b, bytes))
                 return result_;
-            instrument_mask_ = Wxcf::detail::ReadU32LE(b);
+            for (uint8_t i = 0; i < bytes / 4; ++i)
+                instrument_mask_.SetWord(i, Wxcf::detail::ReadU32LE(b + i * 4));
             instrument_head_ = true;
         } else if (h.chunk_id >= 0x600 && h.chunk_id < 0x600 + kInstrumentPoolCapacity) {
             const auto i = static_cast<uint8_t>(h.chunk_id - 0x600);
-            const auto bit = uint32_t{1} << i;
-            if (!current || h.payload_len != Protocol::BROWSE_PATH_MAX || (instruments_read_ & bit))
+            if (!current || h.payload_len != Protocol::BROWSE_PATH_MAX || instruments_read_.Test(i))
                 return Fail(Result::Invalid);
             if (!Read(p_.instruments[i].path, Protocol::BROWSE_PATH_MAX))
                 return result_;
             if (!p_.instruments[i].path[0] || !detail::Path(p_.instruments[i].path))
                 return Fail(Result::Invalid);
-            instruments_read_ |= bit;
+            instruments_read_.Set(i);
         } else if (h.chunk_id == 4) {
             if (global_lfo_ || !current || h.payload_len != 8)
                 return Fail(Result::Invalid);
@@ -699,7 +708,8 @@ class Decoder {
         return false;
     }
     bool instrument_head_ = false;
-    uint32_t instrument_mask_ = 0, instruments_read_ = 0;
+    InstrumentSlotMask instrument_mask_, instruments_read_;
+    uint16_t version_ = kVersion;
     bool arp_ = false;
     Wxcf::Reader reader_;
     Project& p_;

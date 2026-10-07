@@ -101,7 +101,7 @@ A failed preflight or late load failure preserves the previous Track binding,
 Instrument and PCM. Commit creates a new Pool object only after all dependencies
 succeed; replacing or unassigning a Track retains its old Instrument and sound
 Undo. Explicit removal releases only that Instrument's otherwise releasable
-Sample dependencies. Pool admission is bounded at 32 Instruments; refusal never
+Sample dependencies. Pool admission is bounded at 128 Instruments; refusal never
 evicts or silently overwrites a sound.
 
 Resident format and memory admission limits come from the shared policy and

@@ -22,7 +22,7 @@ open in [HV-007](../hardware-validation.md#hv-007--project-save-load-and-recover
 
 A Project owns up to 128 named Patterns, 16 Songs, one Performance (16 Track
 settings and mixer strips), the default tempo and transport input settings,
-a pool of up to 32 working Instruments and the current Bank reference, plus up to 128
+a pool of up to 128 working Instruments (`WAVEX_INSTRUMENT_POOL_CAPACITY`) and the current Bank reference, plus up to 128
 [Project-wide MIDI Bank assignments](bank-persistence.md#project-wide-midi-bank-select). A Song contains up
 to 128 ordered Pattern references with nonzero repeat counts and its own
 tempo. Pattern steps retain all 64 positions, including positions hidden by a
@@ -59,12 +59,15 @@ are persisted; later effects/settings require explicit schema changes.
 ## File transaction
 
 [project_file.hpp](../../firmware/shared/wxcf/project_file.hpp) defines the
-schema: WXCF Project file type 6, version **2.0**, with HEAD, Bank-reference,
+schema: WXCF Project file type 6, version **2.1**, with HEAD, Bank-reference,
 compact per-Track records, an Instrument table, per-Pattern, per-Song, per-sample
 edit, global LFO, Track Arp and optional MIDI Bank mapping chunks. The file header
-and known chunks must match this version. Earlier Projects are rejected; there
-is no compatibility translation. Recreate old test Projects with current
-firmware. Each MIDI mapping record contains a 14-bit number and saved Bank name;
+and every known chunk must carry one version. Version 2.1 sizes the Instrument
+occupancy mask from the Pool capacity (16 bytes for 128 slots). Version 2.0 files,
+whose 4-byte mask describes 32 slots, still load: their indices are valid slots of
+the larger table, and a 2.0 table naming slot 32 or above is rejected. Projects
+before 2.0 are rejected; there is no compatibility translation. Recreate those
+test Projects with current firmware. Each MIDI mapping record contains a 14-bit number and saved Bank name;
 duplicate addresses or records are invalid. Float bit patterns and integer
 records use explicit little-endian encoders. No native C++ structure layout
 is an on-disk contract.
@@ -221,7 +224,7 @@ and the full target ownership model.
 
 ### Current Pattern and Sample records
 
-Project 2.0 retains four note/velocity/gate lanes per Pattern step, Track
+Project 2.x retains four note/velocity/gate lanes per Pattern step, Track
 allocation overrides and Arp settings, Scenes, global LFO settings, sample
 playback crossfade and EII preparation tags. Sample snapshots override external
 sidecars before prepared voice maps are published. They retain no runtime Pool
@@ -232,6 +235,6 @@ and [EII preparation](offline-sample-editing.md#eii-preparation-as-built-groundw
 Two live transaction documents can consume about 10.6 MiB of the shared SDRAM
 arena, plus candidate Sample/Instrument storage. Allocation failure must preserve
 the current session rather than evicting its dependencies. Host tests cover
-all 32 unassigned Instruments, shared Track references, missing unassigned assets
+every unassigned Pool slot, shared Track references, missing unassigned assets
 and strict format rejection; physical validation remains open in
 [HV-048](../hardware-validation.md#hv-048--instrument-pool-and-project-20).
