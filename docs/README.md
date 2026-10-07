@@ -29,6 +29,12 @@ live in `firmware/shared/config/pin_config.h` and `hardware_config.h` only.
 | [daisy_rt_audio_coding_guide.md](daisy_rt_audio_coding_guide.md) | Daisy Seed / STM32H750 / libDaisy / CMSIS-DSP real-time audio code. Load the `daisy` project skill alongside it |
 | [esp32p4_coding_guide.md](esp32p4_coding_guide.md) | ESP32-P4 / ESP-IDF embedded code. Load the `esp32p4` project skill alongside it; §14 is the review checklist |
 
+## Research (`research/`)
+
+| Document | Contents |
+|---|---|
+| [groovebox-sound-organization.md](research/groovebox-sound-organization.md) | 2026-10-07 survey of how MPC, Roland, Elektron and other grooveboxes (and rack samplers) organize sounds, kits, pools, Program Change and memory; basis for the 128-slot Pool decision in architecture §5.3 |
+
 ## Feature designs (`features/`)
 
 Each carries an explicit status line saying what is built and what is not.

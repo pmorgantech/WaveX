@@ -507,15 +507,25 @@ Bank (.wxb): a saved 128-slot Instrument set; Load Bank fills the Instrument Poo
 
 Three overlapping sound containers (a 128-slot Bank on the card, a 32-object
 Pool in memory and 16 Tracks) were confusing, and the 32 had no recorded
-rationale. Decided:
+rationale. The 2026-10-07 [groovebox survey](research/groovebox-sound-organization.md)
+found no groovebox that keeps a Program-Change Bank beside its project sound
+pool: rack samplers' banks were saved copies of RAM, and grooveboxes converged
+on Track-owned sounds drawn from a 128-entry project pool. Decided (user
+confirmed 2026-10-07 that a Bank is a saved copy of the Pool):
 
 - **One number space.** The Instrument Pool has 128 numbered slots, the same
   as a Bank and the MIDI Program Change range. Slot numbers are the user-visible
   address and are saved; boot-scoped identities and revisions still guard
   cross-MCU edits against a stale slot. Duplicate and import target a chosen
   or first empty slot.
-- **Load Bank fills the Pool.** Loading a Bank replaces all 128 Instrument
-  slots and loads every sample they reference. It first preflights the Bank
+- **A Bank is a saved copy of the Pool, not a second live container.** The
+  Project's Pool is the only sound set in memory. Nothing plays "from a Bank".
+- **Load Bank: Replace or Merge.** Replace loads all 128 Instrument
+  slots and every sample they reference.
+  Merge copies the Bank's occupied slots into the Pool's empty slots with the
+  same numbers, refusing each slot that is occupied or does not fit and listing
+  the refusals; it never replaces a working sound.
+  Replace first preflights the Bank
   index and every referenced WAV header, counting audio memory and distinct
   Sample Pool records as if the outgoing set were already released (explicit
   pins and unsaved takes stay). If the new set will not fit, it refuses with a
@@ -537,7 +547,15 @@ rationale. Decided:
   from a WXI, SFZ or a single slot of another Bank file into a chosen Pool slot
   remains available. Project Save continues to embed the whole set, so a
   Project does not depend on the Bank file it was loaded from.
-- No automatic purge of unused Instruments; Remove stays explicit.
+- No automatic purge of unused Instruments; Remove stays explicit. A
+  purge-unused command was recommended by the survey and declined by the user
+  (2026-10-06). Show Pool memory use where Banks and Instruments are loaded.
+
+Proposals from the survey, not yet decided: Program Change on a global auto
+channel selecting a Pattern (the groovebox convention) alongside per-Track slot
+selection; opening a Project whose samples do not all fit with the missing
+samples flagged (MPC 3.x) instead of refusing; per-step sound locks drawn from
+the Pool (Elektron); "Make unique" for a sound shared by several Tracks.
 
 Retired by this decision: Bank recall into a selected Track, Program Change
 recall from the card, Bank sample Preload (Load Bank subsumes it) and the
