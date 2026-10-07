@@ -14,6 +14,20 @@ palette and rendering limits live in
 - [Cross-task updates](#cross-task-updates)
 - [Adding a page](#adding-a-page)
 - [Verification and remaining work](#verification-and-remaining-work)
+- [UI generations](#ui-generations)
+
+## UI generations
+
+A UI generation names a design, not a firmware release; it never changes
+`VERSION`. The last commit of each generation is marked with an annotated
+`ui/<generation>-final` tag, and a new generation's first commit with
+`ui/<generation>-start`.
+
+| Generation | Defined by | Marker |
+|---|---|---|
+| v1 | Original page set before the redesign | none (pre-dates the scheme) |
+| v2 | The WaveX UI v2 design: Graphite theme and role palette, 64 px header with chip tabs, six-card softkey bar, root 4x2 card menu, Project/Mixer/Instrument/Sample/Settings roots, Track-addressed Instrument editors | `ui/v2-final` at `0a833125` |
+| v3 | Planned: Project Instrument Pool view (numbered slots, Bank import), Pool-addressed sound editing, revised softkey and jump-key rules | not started |
 
 ## Runtime owners
 

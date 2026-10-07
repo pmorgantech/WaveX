@@ -523,8 +523,9 @@ confirmed 2026-10-07 that a Bank is a saved copy of the Pool):
 - **Bank import: Add selected, Replace selected slots, Replace complete set**
   (refined 2026-10-07 by the [sounds, sets and memory study](research/sounds-sets-memory.md)).
   A `.wxb` holds up to 128 numbered sounds, need not be full and need not fit
-  in RAM. Add selected is the default: it copies chosen sounds into free slots
-  (the same number when free) and never replaces a working sound. Replace
+  in RAM. Add selected is the default: it copies chosen sounds into the same
+  slot number when free, otherwise the first free slot, lists any that moved
+  and never replaces a working sound. Replace
   selected slots is confirmed and names affected Tracks. Every operation
   preflights the incremental audio memory and Sample Pool records and refuses
   before any change if they will not fit.
@@ -540,7 +541,8 @@ confirmed 2026-10-07 that a Bank is a saved copy of the Pool):
 - **Tracks keep slot numbers.** A Track on slot 5 plays the new Bank's slot 5,
   like a multitimbral part keeping its program number. An empty slot leaves the
   Track silent. Track MIDI, mix, Arp and allocation settings are unchanged.
-- **Program Change selects a resident slot.** Program 0–127 sets every matching
+- **Program Change selects a resident slot** (slot n, not a separate program
+  map; user 2026-10-07). Program 0–127 sets every matching
   Program-Change-enabled Track's reference to slot 1–128 with no card access.
   An empty slot is ignored and reported; the Tracks keep their current sound.
   Voices of the retargeted Tracks retire through the existing stop boundary.

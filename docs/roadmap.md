@@ -224,11 +224,12 @@ subject to the callback checkpoint:
         over every zone, layer, oscillator and pad, and refusing before any
         change if the result will not fit:
         - **Add selected** (default): chosen sounds go to the same slot number
-          when free, otherwise to a chosen empty slot; never replaces a sound.
+          when free, otherwise to the first free slot; never replaces a sound.
+          The result lists any sound that moved.
         - **Replace selected slots:** confirmed, naming the affected Tracks and
           any unsaved edits.
         - **Replace complete set:** deliberate, with a preview of every Track
-          assignment change; stops all Tracks, releases the outgoing set and
+          assignment change (sufficient confirmation, user 2026-10-07); stops all Tracks, releases the outgoing set and
           loads the new one; late card failures leave the affected slots empty
           and listed (no rollback to the released set).
         Save as Bank and Export selected write `.wxb` files. Replaces Preload
@@ -239,11 +240,9 @@ subject to the callback checkpoint:
         always have a way to fill numbered slots. Remove card recall, Bank
         Select CC handling and the Project bank map, with their wire
         operations; ignore CC0/CC32 consistently but keep protocol/file room for
-        a future resident bank. **Open decision:** program n selects Pool slot n
-        (current plan, simplest; stable slots already prevent renumbering), or a
-        per-Project 128-entry program map to Instruments (the study's proposal;
-        any sound on any program, one sound on several). Recommendation: slot n
-        now; a map can be added later with an identity default.
+        a future resident bank. **Decided 2026-10-07:** program n selects Pool
+        slot n. A per-Project program map (the study's proposal) stays possible
+        later with an identity default.
      3. Import and Duplicate into a chosen slot, through identity-addressed
         Pool commands.
      4. Bank Manager becomes the Pool slot view: Load Bank, Save as Bank,
@@ -252,9 +251,18 @@ subject to the callback checkpoint:
      full 546 KiB Pool from the sample arena, and whole-Pool copies at commit
      move the same amount in the foreground; full-Bank load time and foreground stalls; a
      dense Bank can exceed the 1,024 distinct-sample limit or the 60 MiB arena
-     and will be refused; Project Load currently stages a complete candidate set
-     beside the live one, so at 128 slots it needs room for both sets. Decide
-     whether Project Load adopts Load Bank's preflight-then-replace sequence.
+     and will be refused.
+     5. **Project Load: preflight, confirm, replace (decided 2026-10-07).**
+        Today Load stages a complete candidate set beside the live one, so at
+        128 slots it needs room for both. Instead, preflight the new Project's
+        Instruments and samples against memory as if the current set were
+        released (explicit pins and unsaved takes stay) and refuse with a size
+        report if it will not fit. After the existing unsaved-work
+        confirmation, stop all Tracks, release the current set and load the new
+        one. A late card or decode failure cannot roll back to the released
+        Project: report it, leave the failed Instruments empty and keep the
+        Project name unsaved/dirty. HV-048 step 4's full-rollback criterion
+        changes accordingly when this lands.
 
 **Gate:** import a card sample without changing any Track, create and audition
 an unassigned Instrument, then assign it explicitly and hear it on the Keys; build and
