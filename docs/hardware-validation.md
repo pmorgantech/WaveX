@@ -5685,7 +5685,7 @@ change. This check does not close callback capacity or any phase gate.
 ## HV-046 — Sample Pool import without Track assignment
 
 **Status:** Open — physical/listening, loaded recovery and soak unrun.
-**Design:** [ownership migration](architecture.md#53-musical-ownership-hierarchy-target-design-revised-2026-10-05),
+**Design:** [ownership migration](architecture.md#53-musical-ownership-hierarchy-target-design-revised-2026-10-06),
 [Phase 2.5](roadmap.md#phase-25--sampler-instrument-layer).
 
 **Setup:** Matching protocol-12 debug boards, writable SD with sixteen short
@@ -5845,7 +5845,7 @@ debug Sample Save DMA issue and callback capacity findings remain open.
 
 **Status:** Open — host/compile validation and selected two-board checks; full
 physical/listening, recovery, reboot and capacity acceptance remain pending.
-**Design:** [architecture §5.3](architecture.md#53-musical-ownership-hierarchy-target-design-revised-2026-10-05),
+**Design:** [architecture §5.3](architecture.md#53-musical-ownership-hierarchy-target-design-revised-2026-10-06),
 [Project persistence](features/project-persistence.md),
 [Phase 2.5](roadmap.md#phase-25--sampler-instrument-layer).
 

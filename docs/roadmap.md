@@ -184,7 +184,7 @@ subject to the callback checkpoint:
    pitch/root suggestions without conflating import with assignment.
 
 7. **Project Instrument Pool migration (authorized 2026-10-05).** Follow
-   [architecture §5.3](architecture.md#53-musical-ownership-hierarchy-target-design-revised-2026-10-05)
+   [architecture §5.3](architecture.md#53-musical-ownership-hierarchy-target-design-revised-2026-10-06)
    on `feature/instrument-pool`, in independently buildable steps:
    - Add centralized identity-addressed commands and round-trip coverage before
      exposing Pool selection and editing in the frontend. Track playback consumes
@@ -203,11 +203,39 @@ subject to the callback checkpoint:
      linked editing, unassign/reassign, Project reboot/recovery and the full
      16-pad/multisample flow. Sample-only import physical acceptance is
      [HV-046](hardware-validation.md#hv-046--sample-pool-import-without-track-assignment).
+   - **128 numbered Pool slots (decided 2026-10-06).** Implement
+     [numbered slots, Bank load and Program Change](architecture.md#numbered-pool-slots-bank-load-and-program-change-decided-2026-10-06)
+     in separately buildable steps:
+     1. Raise the Pool to 128 numbered slots and move `kInstrumentPoolCapacity`
+        from `instrument_pool_limits.hpp` into `hardware_config.h`. Widen the
+        32-bit per-Instrument masks (`ProjectSession::owned_snapshots_` and
+        each Sample Registry record's `instrument_owners`, which grows 12 bytes
+        per record inside its 512 KiB partition) and the Project Instrument
+        table/chunk range; keep reading
+        Project 2.0 indices 0–31. Record SDRAM before/after: about 4.4 KB per
+        Instrument needs roughly 560 KiB against today's 192 KiB reservation,
+        taken from offline-render scratch; confirm the remaining scratch still
+        fits every render job.
+     2. Program Change sets matching Tracks' slot references with no card
+        access; ignore and report empty slots. Remove card recall, Bank Select
+        CC handling and the Project bank map, with their wire operations.
+     3. Load Bank: preflight index and WAV headers against audio memory and the
+        1,024-record Sample Pool limit, refuse with a size report, otherwise
+        confirm, stop all Tracks, replace the set and report slots that failed
+        late. Replace Preload and Track recall. Save as Bank writes all slots.
+        Keep single-slot/WXI/SFZ import into a chosen slot.
+     4. Bank Manager becomes the Pool slot view: Load Bank, Save as Bank,
+        Import, Duplicate, Copy/Move between Pool slots and Assign to Track.
+     Open concerns, unmeasured: full-Bank load time and foreground stalls; a
+     dense Bank can exceed the 1,024 distinct-sample limit or the 60 MiB arena
+     and will be refused; Project Load currently stages a complete candidate set
+     beside the live one, so at 128 slots it needs room for both sets. Decide
+     whether Project Load adopts Load Bank's preflight-then-replace sequence.
 
 **Gate:** import a card sample without changing any Track, create and audition
 an unassigned Instrument, then assign it explicitly and hear it on the Keys; build and
-save a 16-pad kit and a multisampled keyboard Instrument; load a Bank and recall
-a slot with MIDI Program Change; record a chord progression and arp over a
+save a 16-pad kit and a multisampled keyboard Instrument; load a full Bank into
+the Pool and switch a Track's slot with MIDI Program Change; record a chord progression and arp over a
 p-locked drum pattern; complete a one-hour zero-underrun soak with both
 oscillators active at `WAVEX_NUM_VOICES`.
 

@@ -472,7 +472,7 @@ The analog output section is deliberately **two-stage**, selected by build flags
 
 Digital send effects (delay/reverb) return into the stereo mix; per-voice character DSP (bit-crush, drive) runs digitally pre-DAC in both stages.
 
-### 5.3 Musical ownership hierarchy (target design, revised 2026-10-05)
+### 5.3 Musical ownership hierarchy (target design, revised 2026-10-06)
 
 The experimental `feature/instrument-pool` branch defines the target model for
 moving sound ownership out of Tracks. Project owns both its Sample Pool and its
@@ -484,24 +484,69 @@ not require an available Track.
 ```text
 Project
 ├── Sample Pool       <- Sample-oscillator maps reference resident Samples
-├── Instrument Pool   -> Instruments -> two typed Oscillators -> Sample maps
-├── Tracks[16]        -> Instrument references + MIDI/performance/mix
+├── Instrument Pool   -> 128 numbered slots -> Instruments -> two typed Oscillators -> Sample maps
+├── Tracks[16]        -> Instrument slot references + MIDI/performance/mix
 ├── Patterns          -> note/trigger/lock rows addressed to Tracks
 ├── Scenes            -> performance-state snapshots; no duplicated content
 └── Songs             -> ordered Pattern references
 
-SD library: WAV / WXI / SFZ / WXB imports feed the Project pools
-Optional Bank: numbered Instrument collection for browse and Program Change
+SD library: WAV / WXI / SFZ / WXB files import into the Project pools
+Bank (.wxb): a saved 128-slot Instrument set; Load Bank fills the Instrument Pool
 ```
 
 | Entity | Identity, ownership and lifetime |
 |---|---|
 | Sample | Sample Pool owns PCM and metadata. Runtime IDs are boot-scoped; files use asset paths. Explicit imports remain resident until an explicit unload or Project replacement. |
 | Sample map / Multisample | Each Sample oscillator initially owns its key/velocity Zones, root notes and playback overrides. Zones reference Samples; they do not own PCM. Reusable standalone maps are deferred. |
-| Instrument | Instrument Pool owns one named sound definition, including both oscillators and sound controls. A Kit is a drum-mode Instrument with a pad view of the maps. It survives zero Track references. |
-| Track | Sixteen musical destinations; each references zero or one Instrument. Unassign clears the reference and retires that Track's notes, retaining the Instrument and its edits. |
-| Bank | Optional ordered collection/import package; it is not the mandatory owner of every working sound. The existing WXB format remains a portable file of 128 embedded WXI documents until deliberately migrated. |
+| Instrument | Instrument Pool owns one named sound definition in a numbered slot (1–128 on screen, 0–127 in files and on the wire), including both oscillators and sound controls. A Kit is a drum-mode Instrument with a pad view of the maps. It survives zero Track references. Every occupied slot is fully resident and playable. |
+| Track | Sixteen musical destinations; each references zero or one Instrument slot by number. Unassign clears the reference and retires that Track's notes, retaining the Instrument and its edits. |
+| Bank | A saved Instrument set: one `.wxb` file of 128 slots that maps one-to-one onto the Instrument Pool. It is a file only; there is no separately open or resident Bank. |
 | Voice | Temporary callback-owned playback state admitted for a note, with its originating Track or audition owner. Never a saved user object or an editor target. |
+
+#### Numbered Pool slots, Bank load and Program Change (decided 2026-10-06)
+
+Three overlapping sound containers (a 128-slot Bank on the card, a 32-object
+Pool in memory and 16 Tracks) were confusing, and the 32 had no recorded
+rationale. Decided:
+
+- **One number space.** The Instrument Pool has 128 numbered slots, the same
+  as a Bank and the MIDI Program Change range. Slot numbers are the user-visible
+  address and are saved; boot-scoped identities and revisions still guard
+  cross-MCU edits against a stale slot. Duplicate and import target a chosen
+  or first empty slot.
+- **Load Bank fills the Pool.** Loading a Bank replaces all 128 Instrument
+  slots and loads every sample they reference. It first preflights the Bank
+  index and every referenced WAV header, counting audio memory and distinct
+  Sample Pool records as if the outgoing set were already released (explicit
+  pins and unsaved takes stay). If the new set will not fit, it refuses with a
+  size report and changes nothing. After an explicit confirmation that names
+  unsaved Instrument edits, it stops all Track voices, releases the outgoing
+  set and loads the new one. A late card or decode failure cannot roll back
+  to the released set: affected slots load empty and the result lists them.
+- **Tracks keep slot numbers.** A Track on slot 5 plays the new Bank's slot 5,
+  like a multitimbral part keeping its program number. An empty slot leaves the
+  Track silent. Track MIDI, mix, Arp and allocation settings are unchanged.
+- **Program Change selects a resident slot.** Program 0–127 sets every matching
+  Program-Change-enabled Track's reference to slot 1–128 with no card access.
+  An empty slot is ignored and reported; the Tracks keep their current sound.
+  Voices of the retargeted Tracks retire through the existing stop boundary.
+- **MIDI Bank Select is retired.** CC0/CC32 no longer address Bank files and the
+  Project's bank-number-to-file map is removed. Changing Banks is a deliberate
+  UI operation because a full load takes card time.
+- **Save as Bank** writes all 128 slots to a `.wxb`. Importing one Instrument
+  from a WXI, SFZ or a single slot of another Bank file into a chosen Pool slot
+  remains available. Project Save continues to embed the whole set, so a
+  Project does not depend on the Bank file it was loaded from.
+- No automatic purge of unused Instruments; Remove stays explicit.
+
+Retired by this decision: Bank recall into a selected Track, Program Change
+recall from the card, Bank sample Preload (Load Bank subsumes it) and the
+Project Bank Select map. Their as-built descriptions in
+[bank-persistence.md](features/bank-persistence.md) remain accurate until the
+corresponding migration step lands.
+
+Project 2.0 Instrument indices 0–31 remain valid slot numbers, so its files need
+no migration to the larger table; their Bank-map chunks are ignored.
 
 Several Tracks may reference one Instrument. The foreground Instrument owner is
 its only writer; Track assignment does not create another mutable definition.
@@ -535,7 +580,8 @@ replacement, link-loss and storage admission before exposing this operation.
 Sample-file audition can continue to use the existing singleton stream.
 
 **Migration status (2026-10-06):** Sample Browse Import is independent of
-Tracks. The backend now owns 32 working Instruments, with boot-scoped IDs,
+Tracks. The backend now owns 32 working Instruments (target: 128 numbered
+slots, above), with boot-scoped IDs,
 revisions, shared Track bindings, Duplicate and guarded removal. Sound Undo
 belongs to the Instrument; Sample ownership includes unassigned Instruments.
 The fixed CPU-only SDRAM pool uses 139,648 bytes inside a 192 KiB reservation;

@@ -38,7 +38,7 @@ proposals; the [roadmap](../roadmap.md#next-steps-and-backlog) owns task order.
 | Pattern | Musical events and parameter locks addressing Tracks | Project codec supports 128 named slots; Pattern changes preserve Track assignments |
 | Song | An ordered arrangement of Pattern references and repeats | Project codec supports 16 Songs, each with up to 128 entries |
 | Scene | A named snapshot of the 16 Track gain, pan and mute settings | Project-owned; eight file slots; Store/Recall/Clear implemented |
-| Bank | A numbered collection of saved Instruments | Storage and recall; loading makes a Track-owned editable copy |
+| Bank | A saved 128-slot Instrument set | Target: Load Bank fills the Project's 128-slot Instrument Pool ([decision](../architecture.md#numbered-pool-slots-bank-load-and-program-change-decided-2026-10-06)) |
 | Voice | One resolved note/layer instance with sample cursors, envelopes and modulation | Temporary engine allocation; a stereo voice uses two render channels |
 | Render channel | One mono lane of a voice's audio processing | Allocated from a configurable global budget; distinct from Tracks, MIDI channels and hardware outputs |
 

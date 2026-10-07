@@ -4,7 +4,7 @@
 implemented on `feature/instrument-pool` (2026-10-06). The existing editor and
 import UI still address a selected Track; separate Pool selection, identity-based
 commands and unassigned audition remain roadmap work. See
-[architecture §5.3](../architecture.md#53-musical-ownership-hierarchy-target-design-revised-2026-10-05)
+[architecture §5.3](../architecture.md#53-musical-ownership-hierarchy-target-design-revised-2026-10-06)
 for the target and migration boundary. Bank recall/preload and MIDI Program Change
 are described in [bank-persistence.md](bank-persistence.md).
 
@@ -29,7 +29,7 @@ are described in [bank-persistence.md](bank-persistence.md).
 | Zone | Index in an Instrument | Key/velocity range, sample reference and playback overrides |
 | Sample Pool record | Resident sample id | Shared by Zones across Tracks; owns metadata and an allocator handle |
 | Voice | Callback-owned playback slot | Copies complete trigger parameters and borrows immutable sample storage |
-| Bank | Target file of numbered Instruments | Recall imports one Pool object and assigns targets; not another runtime voice owner |
+| Bank | `.wxb` file of 128 numbered Instruments | Target: Load Bank fills the 128-slot Pool ([decision](../architecture.md#numbered-pool-slots-bank-load-and-program-change-decided-2026-10-06)); as built, recall imports one Pool object and assigns targets |
 
 All resident samples use the same Pool, whether loaded individually or through
 an import. There is no longer a separate SFZ-private sample table.

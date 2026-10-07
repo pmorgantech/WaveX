@@ -7,6 +7,13 @@ still open in HV-016. A sparse two-board HIL regression passed on 2026-09-18;
 explicit Bank sample preload and channel-routed MIDI Program Change recall are
 implemented. Electrical MIDI and full-load timing remain hardware gates.
 
+**Target change (decided 2026-10-06):** the Instrument Pool becomes 128
+numbered slots matching a Bank. Load Bank fills the whole Pool after a memory
+preflight, Program Change selects a resident Pool slot, and Bank Select,
+selected-Track recall and Preload are retired. See
+[architecture §5.3](../architecture.md#numbered-pool-slots-bank-load-and-program-change-decided-2026-10-06).
+The sections below describe as-built behavior until those migration steps land.
+
 ## Contents
 
 - [Model and format](#model-and-format)
@@ -389,6 +396,7 @@ A recall imports one new working Instrument into the Project Pool. All matching
 Program Change targets reference that same sound while preserving their own MIDI,
 allocation, Arp and mixer settings. Editing the recalled sound affects all its
 bindings; Duplicate provides an independent sound. Replaced Instruments remain
-in the Pool. The 32-object capacity is independent of the 128 Bank slots, and a
-full Pool rejects recall before changing targets. WXB storage remains an immutable
+in the Pool. The as-built 32-object capacity is independent of the 128 Bank
+slots, and a full Pool rejects recall before changing targets; repeated Program
+Changes can therefore fill it. The 128-slot target above removes that failure. WXB storage remains an immutable
 numbered collection; working edits never rewrite it implicitly.
