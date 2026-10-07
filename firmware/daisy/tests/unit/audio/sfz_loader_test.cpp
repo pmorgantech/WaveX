@@ -3219,6 +3219,63 @@ TEST_F(SfzLoaderTest, BankImportAllRefusesWithoutConfirmationEmptyBankOrStop) {
     EXPECT_EQ(SampleId("/new.wav"), 0u);
     EXPECT_NE(SampleId("/kits/b.wav"), 0u);
 }
+namespace {
+BankExportMessage ExportRequest(WaveX::Storage::BankSession& session,
+                                uint32_t id,
+                                const char* name,
+                                std::initializer_list<uint8_t> slots = {}) {
+    BankExportMessage request;
+    request.request_id = id;
+    request.revision = session.Status().revision;
+    std::snprintf(request.name, sizeof(request.name), "%s", name);
+    for (const auto slot: slots)
+        request.selection[slot / 32] |= 1u << (slot % 32);
+    return request;
+}
+}  // namespace
+TEST_F(SfzLoaderTest, BankExportSavesPoolSlotsAtTheirNumbersAndRoundTrips) {
+    ASSERT_TRUE(Load(0));  // Pool slot 0
+    ASSERT_TRUE(Load(1));  // Pool slot 1
+    const auto* instruments = SfzLoader::WorkingInstruments();
+    auto filter = *SfzLoader::GetInstrumentFilter(1);
+    filter.cutoff_hz = 777.f;
+    ASSERT_TRUE(SfzLoader::SetInstrumentFilter(1, filter));
+    WaveX::Storage::BankSession bank(
+        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
+    // Save as Bank: every occupied slot, and the new Bank opens.
+    ASSERT_TRUE(bank.RequestExport(ExportRequest(bank, 1, "Gig set")));
+    ASSERT_EQ(RunBank(bank), BANK_OK);
+    EXPECT_EQ(bank.Status().completed_op, BANK_EXPORT);
+    EXPECT_STREQ(bank.Status().name, "Gig set");
+    ASSERT_NE(MockFatFS::Instance().GetFile("0:/wavex/banks/Gig set.wxb"), nullptr);
+    // Export selected writes only the chosen slot; names never overwrite.
+    ASSERT_TRUE(bank.RequestExport(ExportRequest(bank, 2, "Just one", {1})));
+    ASSERT_EQ(RunBank(bank), BANK_OK);
+    EXPECT_FALSE(bank.RequestExport(ExportRequest(bank, 3, "Missing", {7})));
+    EXPECT_EQ(bank.Status().error, BANK_EMPTY_SLOT);
+    ASSERT_TRUE(bank.RequestExport(ExportRequest(bank, 4, "Gig set")));
+    EXPECT_EQ(RunBank(bank), BANK_EXISTS);
+    EXPECT_FALSE(bank.RequestExport(ExportRequest(bank, 5, "bad/name")));
+    EXPECT_EQ(bank.Status().error, BANK_BAD_NAME);
+    // Round trip: the saved set replaces the Pool at the same numbers.
+    ASSERT_TRUE(bank.Request(BankRequest(bank, 6, BANK_OPEN, "Gig set")));
+    ASSERT_EQ(RunBank(bank), BANK_OK);
+    ASSERT_TRUE(
+        bank.RequestImport(ImportRequest(bank, 7, BANK_IMPORT_ALL, {}, BANK_CONFIRM_REPLACE)));
+    ASSERT_EQ(RunBank(bank), BANK_OK);
+    instruments = SfzLoader::WorkingInstruments();
+    EXPECT_EQ(instruments->Count(), 2);
+    EXPECT_STREQ(instruments->At(0).sound.name, "kit.sfz");
+    EXPECT_STREQ(instruments->At(1).sound.name, "kit.sfz");
+    EXPECT_FLOAT_EQ(instruments->At(1).sound.filter.cutoff_hz, 777.f);
+    EXPECT_EQ(SfzLoader::TrackInstrumentId(1), instruments->At(1).id);
+    ASSERT_TRUE(bank.Request(BankRequest(bank, 8, BANK_OPEN, "Just one")));
+    ASSERT_EQ(RunBank(bank), BANK_OK);
+    bank.Request(BankRequest(bank, 9, BANK_GET, "", 1));  // readback only
+    EXPECT_TRUE(bank.Status().occupied);
+    bank.Request(BankRequest(bank, 10, BANK_GET, "", 0));
+    EXPECT_FALSE(bank.Status().occupied);
+}
 TEST_F(SfzLoaderTest, BankImportRefusesWhenThePoolHasTooFewFreeSlots) {
     for (uint8_t i = 0; i < InstrumentPool::kCapacity - 1; ++i) {
         char name[24];

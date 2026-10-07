@@ -210,8 +210,8 @@ subject to the callback checkpoint:
      [slot, Bank and Program Change decisions](architecture.md#numbered-pool-slots-bank-load-and-program-change-decided-2026-10-06)
      (rationale in the [groovebox survey](research/groovebox-sound-organization.md)
      and the [sounds, sets and memory study](research/sounds-sets-memory.md)):
-     1. Save as Bank and Export selected write `.wxb` files from the Pool;
-        retire Preload and Track recall; show Pool memory use.
+     1. Retire Bank Preload and selected-Track recall (Bank import and
+        Save as Bank replace them), with their wire operations and UI.
      2. Program Change selects Pool slot n for every matching
         Program-Change-enabled Track, with no card access; empty slots are
         ignored and reported. Remove card recall,
@@ -224,8 +224,9 @@ subject to the callback checkpoint:
         selected slots and Replace complete set with its Track-assignment
         preview (backend and transport exist:
         [Bank import](features/bank-persistence.md#instrument-pool-import-2026-10-07))
-        with the moved-sound list from `MSG_BANK_IMPORT_RESULT`, Save as Bank,
-        Duplicate, Copy/Move between Pool slots and Assign to Track.
+        with the moved-sound list from `MSG_BANK_IMPORT_RESULT`, Save as Bank
+        and Export selected (`MSG_BANK_EXPORT`), Pool memory use, Duplicate,
+        Copy/Move between Pool slots and Assign to Track.
      5. **Project Load: preflight, confirm, replace (decided 2026-10-07).**
         Load currently stages a complete candidate set beside the live one, so
         at 128 slots it needs room for both. Preflight the new Project against

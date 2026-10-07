@@ -1102,6 +1102,24 @@ TEST_F(MessageDispatchTest, BankImportValidatesAndReachesBusyAdmission) {
     EXPECT_EQ(GetDispatchRecord().bank_imports[0].selection[3], 0x80000000u);
 }
 
+TEST_F(MessageDispatchTest, BankExportValidatesAndReachesBusyAdmission) {
+    BankExportMessage request;
+    request.request_id = 1;
+    std::strcpy(request.name, "Gig set");
+    const auto* bytes = reinterpret_cast<const uint8_t*>(&request);
+    for (size_t size = 0; size < sizeof(request); ++size)
+        ProcessInterMcuMessage(MSG_BANK_EXPORT, 1, bytes, size);
+    EXPECT_TRUE(GetDispatchRecord().bank_exports.empty());
+    request.flags = 1;
+    Dispatch(MSG_BANK_EXPORT, request);
+    EXPECT_TRUE(GetDispatchRecord().bank_exports.empty());
+    request.flags = 0;
+    GetDispatchRecord().bank_busy = true;
+    Dispatch(MSG_BANK_EXPORT, request);
+    ASSERT_EQ(GetDispatchRecord().bank_exports.size(), 1u);
+    EXPECT_STREQ(GetDispatchRecord().bank_exports[0].name, "Gig set");
+}
+
 TEST_F(MessageDispatchTest, AllocationEditsReachEngineOnlyAsCompletePayloadsOutsideProjectLease) {
     AllocationOpMessage op;
     op.request_id = 1;

@@ -207,7 +207,7 @@ TEST(BankProtocol, ImportRoundTripsAndRejectsInvalidFields) {
     }
     BankStatusMessage status;
     status.request_id = status.completed_request_id = 1;
-    status.completed_op = BANK_IMPORT_ALL + 1;
+    status.completed_op = BANK_EXPORT + 1;
     EXPECT_FALSE(IsValidBankStatus(status));
     status.completed_op = BANK_GET;
     status.error = BANK_PARTIAL + 1;
@@ -264,6 +264,38 @@ TEST(BankProtocol, ImportResultRoundTripsAndChecksDestinations) {
     partial.op = BANK_IMPORT_ADD;  // only a complete set can be partial
     EXPECT_FALSE(IsValidBankImportResult(partial));
     EXPECT_STREQ(MessageTypeName(MSG_BANK_IMPORT_RESULT), "BANK_IMPORT_RESULT");
+}
+
+TEST(BankProtocol, ExportRoundTripsAndRequiresATerminatedName) {
+    BankExportMessage request, read;
+    request.request_id = 11;
+    request.revision = 2;
+    request.selection[1] = 0x10u;  // Pool slot 36
+    std::strcpy(request.name, "Gig set");
+    ASSERT_TRUE(IsValidBankExport(request));
+    std::array<uint8_t, 128> packet{};
+    ASSERT_GT(ProtocolHandler::CreatePacket(
+                  packet.data(), packet.size(), MSG_BANK_EXPORT, &request, sizeof(request)),
+              0u);
+    ASSERT_TRUE(ProtocolHandler::ParseMessage(packet.data(), MSG_BANK_EXPORT, &read, sizeof(read)));
+    EXPECT_EQ(std::memcmp(&read, &request, sizeof(read)), 0);
+    auto bad = request;
+    bad.name[0] = 0;
+    EXPECT_FALSE(IsValidBankExport(bad));
+    bad = request;
+    std::memset(bad.name, 'x', sizeof(bad.name));
+    EXPECT_FALSE(IsValidBankExport(bad));
+    bad = request;
+    bad.reserved[2] = 1;
+    EXPECT_FALSE(IsValidBankExport(bad));
+    bad = request;
+    bad.request_id = 0;
+    EXPECT_FALSE(IsValidBankExport(bad));
+    BankStatusMessage status;
+    status.request_id = status.completed_request_id = 1;
+    status.completed_op = BANK_EXPORT;
+    EXPECT_TRUE(IsValidBankStatus(status));
+    EXPECT_STREQ(MessageTypeName(MSG_BANK_EXPORT), "BANK_EXPORT");
 }
 
 TEST(BankProtocol, MapOperationsAndStatusRoundTripAndBounds) {

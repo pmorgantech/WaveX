@@ -26,6 +26,10 @@ class BankSession {
     // the Tracks that used a replaced sound and requires BANK_CONFIRM_REPLACE.
     // Everything stages privately and commits all or nothing.
     bool RequestImport(const Protocol::BankImportMessage&, bool external_busy = false);
+    // Save as Bank / Export selected: snapshots each selected occupied Pool slot
+    // (empty selection: all) into the same slot number of a new named Bank,
+    // which becomes the open Bank on success. Never replaces an existing file.
+    bool RequestExport(const Protocol::BankExportMessage&, bool external_busy = false);
     // Pool slot the last accepted import placed Bank slot `bank_slot` into, or
     // kNoInstrument when that slot was not selected.
     uint8_t ImportDestination(uint8_t bank_slot) const {
@@ -82,7 +86,10 @@ class BankSession {
         PreloadNext,
         ImportProbeNext,
         ImportNext,
-        ImportCommit
+        ImportCommit,
+        ExportFile,
+        ExportNext,
+        ExportSnapshot
     };
     static void CountProbedSample(void*, const char*, uint32_t, bool);
     bool BeginCompleteSetSound();
@@ -128,6 +135,8 @@ class BankSession {
     bool import_cleared_ = false;  // Replace complete set released the outgoing sounds
     uint8_t import_failures_ = 0;
     uint8_t import_track_slots_[AudioEngine::kNumTracks]{};
+    InstrumentSlotMask export_slots_;
+    uint16_t export_slot_ = 0;
     bool import_reply_ = false;
     uint32_t program_id_ = 0;
     int source_slot_ = -1;

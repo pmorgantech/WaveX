@@ -33,7 +33,8 @@ namespace Protocol {
 // Both images must agree before an oscillator-2 pad edit can be admitted safely.
 // 14: MSG_BANK_IMPORT copies selected Bank slots into the Instrument Pool;
 //     Bank status gains the import ops and BANK_POOL_FULL; MSG_BANK_IMPORT_RESULT
-//     reports each selected sound's destination slot.
+//     reports each selected sound's destination slot; MSG_BANK_EXPORT saves
+//     Instrument Pool slots as a new Bank.
 static const uint32_t PROTOCOL_VERSION = 14;
 
 // Boot-local Pool IDs must never authorize work in another backend boot.
@@ -236,6 +237,7 @@ enum MessageType : uint8_t {
     MSG_BANK_MAP_STATUS = 0x98,
     MSG_BANK_IMPORT = 0x99,         // E->D: copy selected Bank slots into the Instrument Pool
     MSG_BANK_IMPORT_RESULT = 0x9A,  // D->E: destination slot of every imported sound
+    MSG_BANK_EXPORT = 0x9B,         // E->D: save Instrument Pool slots as a new Bank
     MSG_USB_STORAGE_OP = 0x9C,
     MSG_USB_STORAGE_STATUS = 0x9D,
     MSG_SAMPLE_PROCESS_OP = 0x9E,
@@ -2294,7 +2296,8 @@ enum BankOpCode : uint8_t {
     BANK_MOVE_SLOT,
     BANK_IMPORT_ADD,      // MSG_BANK_IMPORT only: own slot number if free, else first free
     BANK_IMPORT_REPLACE,  // MSG_BANK_IMPORT only: same slot numbers; needs BANK_CONFIRM_REPLACE
-    BANK_IMPORT_ALL       // MSG_BANK_IMPORT only: the Pool becomes the whole Bank; needs confirm
+    BANK_IMPORT_ALL,      // MSG_BANK_IMPORT only: the Pool becomes the whole Bank; needs confirm
+    BANK_EXPORT           // MSG_BANK_EXPORT only: Save as Bank / Export selected
 };
 enum BankError : uint8_t {
     BANK_OK = 0,
@@ -2362,6 +2365,23 @@ inline bool IsValidBankImport(const BankImportMessage& m) {
            (m.op == BANK_IMPORT_ADD || m.op == BANK_IMPORT_REPLACE || m.op == BANK_IMPORT_ALL) &&
            !(m.flags & ~BANK_CONFIRM_REPLACE) && !m.reserved[0] && !m.reserved[1] &&
            (m.op == BANK_IMPORT_ALL ? !any : any);
+}
+// Save as Bank (empty selection: every occupied Pool slot) or Export selected:
+// bit n of selection[n / 32] selects Instrument Pool slot n, written to the
+// same Bank slot number in a new Bank named `name`. Existing files are never
+// replaced. On success the new Bank becomes the open Bank.
+struct BankExportMessage {
+    uint32_t request_id = 0;
+    uint32_t revision = 0;
+    uint8_t flags = 0;
+    uint8_t reserved[3]{};
+    uint32_t selection[4]{};
+    char name[24]{};
+} __attribute__((packed));
+static_assert(sizeof(BankExportMessage) == 52, "Bank export wire size");
+inline bool IsValidBankExport(const BankExportMessage& m) {
+    return m.request_id && !m.flags && !m.reserved[0] && !m.reserved[1] && !m.reserved[2] &&
+           m.name[0] && std::memchr(m.name, 0, sizeof(m.name));
 }
 // Sent once when an accepted import completes, after its MSG_BANK_STATUS.
 // destination[n] is the Instrument Pool slot that received Bank slot n, or
@@ -2432,7 +2452,7 @@ inline bool IsValidBankStatus(const BankStatusMessage& m) {
         instrument_end |= c == 0;
     return m.request_id && m.revision && m.busy <= 1 && m.blocked <= 1 && m.loaded <= 1 &&
            m.occupied <= m.loaded && m.slot < 128 && m.error <= BANK_PARTIAL &&
-           m.active_op <= BANK_IMPORT_ALL && m.completed_op <= BANK_IMPORT_ALL && name_end &&
+           m.active_op <= BANK_EXPORT && m.completed_op <= BANK_EXPORT && name_end &&
            instrument_end &&
            (m.busy ? m.active_request_id != 0 && m.active_op != BANK_GET
                    : m.active_request_id == 0);
@@ -3982,6 +4002,8 @@ inline const char* MessageTypeName(uint8_t type) {
             return "BANK_IMPORT";
         case MSG_BANK_IMPORT_RESULT:
             return "BANK_IMPORT_RESULT";
+        case MSG_BANK_EXPORT:
+            return "BANK_EXPORT";
         case MSG_BANK_MAP_OP:
             return "BANK_MAP_OP";
         case MSG_BANK_MAP_STATUS:

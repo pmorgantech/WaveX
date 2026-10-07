@@ -3029,6 +3029,20 @@ void OnBankImport(const BankImportMessage& request) {
     if (s_bank_session.Get()->RequestImport(request, BankExternalBusy()))
         BankAccepted();
 }
+void OnBankExport(const BankExportMessage& request) {
+    if (!IsValidBankExport(request))
+        return;
+    if (!s_bank_session.Get()) {
+        BankStatusMessage status;
+        status.request_id = status.completed_request_id = request.request_id;
+        status.completed_op = BANK_EXPORT;
+        status.error = BANK_NO_MEMORY;
+        Comm::LinkSend(MSG_BANK_STATUS, &status, sizeof(status));
+        return;
+    }
+    if (s_bank_session.Get()->RequestExport(request, BankExternalBusy()))
+        BankAccepted();
+}
 void OnBankMapOp(const BankMapOpMessage& request) {
     if (!IsValidBankMapOp(request))
         return;

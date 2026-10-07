@@ -55,6 +55,7 @@ struct DispatchRecord {
     std::vector<WaveX::Protocol::BankMapOpMessage> bank_map_ops;
     std::vector<WaveX::Protocol::BankSlotOpMessage> bank_slot_ops;
     std::vector<WaveX::Protocol::BankImportMessage> bank_imports;
+    std::vector<WaveX::Protocol::BankExportMessage> bank_exports;
     std::vector<WaveX::Protocol::MidiProgramMessage> midi_programs;
     std::vector<WaveX::Protocol::SeqSlotEditMessage> seq_slot_edits;
     std::vector<WaveX::Protocol::SeqPatternRequestMessage> seq_notes_requests;

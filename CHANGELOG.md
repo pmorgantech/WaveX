@@ -233,7 +233,10 @@ versioning and release process.
   complete set (`BANK_IMPORT_ALL`) makes the Pool the whole Bank: after the
   preflight credits the outgoing set, it stops every Track, releases the old
   sounds (keeping samples the new set uses), loads each sound separately and
-  reports late failures as `BANK_PARTIAL`; Tracks keep their slot numbers. The Daisy dispatches imports and the ESP32 can send them;
+  reports late failures as `BANK_PARTIAL`; Tracks keep their slot numbers.
+- Save as Bank / Export selected: `MSG_BANK_EXPORT` writes all occupied (or
+  selected) Instrument Pool slots to the same numbers of a new named Bank,
+  which then opens. Existing files are never replaced. The Daisy dispatches imports and the ESP32 can send them;
   Bank Manager controls are still to come.
 
 - Instrument Sample Map opens without Shift, with visible Pads/Keys mode,

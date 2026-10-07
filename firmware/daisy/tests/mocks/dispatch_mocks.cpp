@@ -204,6 +204,9 @@ void OnBankSlotOp(const WaveX::Protocol::BankSlotOpMessage& m) {
 void OnBankImport(const WaveX::Protocol::BankImportMessage& m) {
     WaveX::Test::GetDispatchRecord().bank_imports.push_back(m);
 }
+void OnBankExport(const WaveX::Protocol::BankExportMessage& m) {
+    WaveX::Test::GetDispatchRecord().bank_exports.push_back(m);
+}
 void OnBankMapOp(const WaveX::Protocol::BankMapOpMessage& m) {
     WaveX::Test::GetDispatchRecord().bank_map_ops.push_back(m);
 }

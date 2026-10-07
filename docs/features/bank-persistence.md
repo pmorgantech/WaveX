@@ -471,6 +471,28 @@ samples kept resident and old-only samples freed, a late failure reported as
 partial with the other sounds kept, and refusals for missing confirmation,
 an empty Bank and a refused stop.
 
+## Save as Bank and Export selected (2026-10-07)
+
+**As-built backend and transport; Bank Manager controls are roadmap work.**
+`MSG_BANK_EXPORT` (protocol 14, `BankExportMessage`) names a new Bank and
+selects Instrument Pool slots; an empty selection means every occupied slot
+(Save as Bank). Each selected sound is written to the same slot number of the
+new Bank, so exporting and later replacing the complete set restores the same
+numbers. A selected empty slot, an invalid name or a stale revision is refused
+before any card work; an existing file is never replaced (`BANK_EXISTS`).
+
+`BankSession::RequestExport` composes the file through
+`BankFileJob::Compose`: free space is admitted for the 4 MiB Bank cap before
+the temporary file is created, since each document's size is known only once
+it is snapshotted. Each selected sound is then snapshotted by identity
+(`SfzLoader::BeginBankSnapshotId`, with the usual card dependency checks) and
+appended in ascending slot order, checked against the cap. A dependency or
+card failure discards the temporary file. On success the file is published
+through the same checked close and rename as Save copy, and its index opens
+as the current Bank. Host tests cover Save as Bank, Export selected, refusals
+and an export/Replace-complete-set round trip that restores names, edited
+filter settings and Track slots.
+
 ### Instrument Pool recall boundary (2026-10-06)
 
 A recall imports one new working Instrument into the Project Pool. All matching

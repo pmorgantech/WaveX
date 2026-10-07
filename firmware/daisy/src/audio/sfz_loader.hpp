@@ -116,6 +116,9 @@ void ReleaseUnownedSamples(SamplePool& pool,
 // Preflight a Track snapshot without a temporary standalone WXI file. The
 // caller serializes all edits until its borrowed document is no longer used.
 bool BeginBankSnapshot(uint8_t track);
+// The same in-memory WXI snapshot for a working Instrument by identity, so an
+// unassigned sound can be written to a Bank (Save as Bank).
+bool BeginBankSnapshotId(uint32_t id);
 const Wxi::InstrumentFile& BankSnapshot();
 // Project-owned WXI copy. Uses normal sample admission, but does not rename
 // the live Instrument, apply its undo point, or emit an editor completion.

@@ -2260,6 +2260,13 @@ esp_err_t inter_mcu_send_bank_import(const WaveX::Protocol::BankImportMessage& r
                ? ESP_OK
                : ESP_FAIL;
 }
+esp_err_t inter_mcu_send_bank_export(const WaveX::Protocol::BankExportMessage& request) {
+    if (!WaveX::Protocol::IsValidBankExport(request))
+        return ESP_ERR_INVALID_ARG;
+    return send_link_message(WaveX::Protocol::MSG_BANK_EXPORT, &request, sizeof(request)) >= 0
+               ? ESP_OK
+               : ESP_FAIL;
+}
 void inter_mcu_store_bank_import_result(const WaveX::Protocol::BankImportResultMessage& result) {
     if (!WaveX::Protocol::IsValidBankImportResult(result))
         return;

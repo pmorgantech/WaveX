@@ -244,6 +244,58 @@ bool BankSession::RequestImport(const BankImportMessage& request, bool external_
     phase_ = Phase::Begin;
     return true;
 }
+bool BankSession::RequestExport(const BankExportMessage& request, bool external_busy) {
+    if (!IsValidBankExport(request))
+        return false;
+    status_.request_id = request.request_id;
+    status_.blocked = external_busy;
+    RefreshSlot();
+    reply_ = true;
+    if ((request.request_id == status_.active_request_id && status_.active_op == BANK_EXPORT) ||
+        (request.request_id == status_.completed_request_id && status_.completed_op == BANK_EXPORT))
+        return false;
+    const auto reject = [&](uint8_t error) {
+        status_.completed_request_id = request.request_id;
+        status_.completed_op = BANK_EXPORT;
+        status_.error = error;
+        return false;
+    };
+    if (Busy() || external_busy)
+        return reject(BANK_BUSY);
+    if (request.revision != status_.revision)
+        return reject(BANK_STALE);
+    if (!BankFile::ValidName(request.name))
+        return reject(BANK_BAD_NAME);
+    const auto* live = SfzLoader::WorkingInstruments();
+    if (!live)
+        return reject(BANK_NO_MEMORY);
+    const bool all = !(request.selection[0] | request.selection[1] | request.selection[2] |
+                       request.selection[3]);
+    export_slots_.Clear();
+    for (uint16_t slot = 0; slot < BankFile::kSlots; ++slot) {
+        const bool selected = all || ((request.selection[slot / 32] >> (slot % 32)) & 1u);
+        if (!selected)
+            continue;
+        const bool occupied = slot < InstrumentPool::kCapacity && live->At(slot).id;
+        if (occupied)
+            export_slots_.Set(static_cast<uint8_t>(slot));
+        else if (!all)
+            return reject(BANK_EMPTY_SLOT);
+    }
+    if (!export_slots_.Any())
+        return reject(BANK_EMPTY_SLOT);
+    request_ = BankOpMessage{};
+    request_.request_id = request.request_id;
+    request_.revision = request.revision;
+    request_.op = BANK_EXPORT;
+    std::memcpy(request_.name, request.name, sizeof(request_.name));
+    export_slot_ = 0;
+    status_.busy = 1;
+    status_.active_request_id = request.request_id;
+    status_.active_op = BANK_EXPORT;
+    phase_ = Phase::Begin;
+    return true;
+}
 void BankSession::MapRequest(const BankMapOpMessage& request, bool external_busy) {
     if (!IsValidBankMapOp(request))
         return;
@@ -470,6 +522,12 @@ const char* BankSession::StepName() const {
             return "import_next";
         case Phase::ImportCommit:
             return "import_commit";
+        case Phase::ExportFile:
+            return file_.StepName();
+        case Phase::ExportNext:
+            return "export_next";
+        case Phase::ExportSnapshot:
+            return "export_snapshot";
     }
     return "unknown";
 }
@@ -478,7 +536,13 @@ void BankSession::Pump() {
         return;
     switch (phase_) {
         case Phase::Begin:
-            if (request_.op == BANK_STORE_COPY) {
+            if (request_.op == BANK_EXPORT) {
+                if (!file_.Compose(request_.name, request_.request_id)) {
+                    Finish(FileError());
+                    break;
+                }
+                phase_ = Phase::ExportFile;
+            } else if (request_.op == BANK_STORE_COPY) {
                 if (!SfzLoader::BeginBankSnapshot(request_.track)) {
                     Finish(BANK_DEPENDENCY);
                     break;
@@ -837,6 +901,49 @@ void BankSession::Pump() {
                     Finish(FileError());
             } else
                 phase_ = Phase::File;
+            break;
+        case Phase::ExportFile:
+            file_.Pump();
+            if (file_.ComposeReady())
+                phase_ = Phase::ExportNext;
+            else if (!file_.Busy())
+                Finish(FileError());
+            break;
+        case Phase::ExportNext: {
+            // Ascending slots; each sound is snapshotted with its card dependency checks.
+            while (export_slot_ < InstrumentPool::kCapacity &&
+                   !export_slots_.Test(static_cast<uint8_t>(export_slot_)))
+                ++export_slot_;
+            if (export_slot_ == InstrumentPool::kCapacity) {
+                if (!file_.FinishCompose())
+                    Finish(FileError());
+                else
+                    phase_ = Phase::File;  // publish, then open the new Bank's index
+                break;
+            }
+            const auto* live = SfzLoader::WorkingInstruments();
+            const uint32_t id = live ? live->At(static_cast<uint8_t>(export_slot_)).id : 0;
+            if (!id || !SfzLoader::BeginBankSnapshotId(id)) {
+                Finish(id ? BANK_DEPENDENCY : BANK_EMPTY_SLOT);
+                break;
+            }
+            phase_ = Phase::ExportSnapshot;
+        } break;
+        case Phase::ExportSnapshot:
+            SfzLoader::Pump(pool_, memory_, io_, io_bytes_);
+            if (SfzLoader::Busy())
+                break;
+            if (SfzLoader::ProjectSnapshotError() != INST_ERROR_NONE) {
+                Finish(InstrumentError(SfzLoader::ProjectSnapshotError()));
+                break;
+            }
+            if (!file_.AppendDocument(static_cast<uint8_t>(export_slot_),
+                                      SfzLoader::BankSnapshot())) {
+                Finish(FileError());
+                break;
+            }
+            ++export_slot_;
+            phase_ = Phase::ExportNext;
             break;
         case Phase::ImportCommit: {
             // Tracks keep their slot numbers: each one that used a replaced

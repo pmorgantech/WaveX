@@ -40,7 +40,8 @@ bool BankFileJob::Begin(const char* name) {
     flat_zone_ = 0;
     slot_ = 0;
     edit_slot_ = source_slot_ = destination_slot_ = -1;
-    move_slot_ = false;
+    move_slot_ = compose_ = false;
+    composed_slot_ = -1;
     io_failed_ = saving_ = with_samples_ = sample_input_open_ = sample_output_open_ = false;
     result_ = Result::Working;
     return true;
@@ -85,6 +86,54 @@ bool BankFileJob::SaveCopy(const char* name,
         phase_ = Phase::OpenSource;
     } else
         phase_ = Phase::Prepare;
+    return true;
+}
+bool BankFileJob::Compose(const char* name, uint32_t request_id) {
+    if (Busy())
+        return false;
+    if (!request_id) {
+        result_ = Result::Invalid;
+        return false;
+    }
+    if (!Begin(name))
+        return false;
+    saving_ = compose_ = true;
+    std::snprintf(temporary_,
+                  sizeof(temporary_),
+                  "0:/wavex/banks/.%s-%08lx.tmp",
+                  name_,
+                  static_cast<unsigned long>(request_id));
+    bytes_ = BankFile::kMaxFileBytes;
+    phase_ = Phase::CheckSpace;
+    return true;
+}
+bool BankFileJob::AppendDocument(uint8_t slot, const Wxi::InstrumentFile& document) {
+    if (!ComposeReady())
+        return false;
+    const uint32_t size = Wxi::detail::TotalFileSize(document);
+    if (slot >= BankFile::kSlots || static_cast<int>(slot) <= composed_slot_ ||
+        !BankFile::ValidInstrumentName(document.name) || !size ||
+        size > BankFile::kMaxDocumentBytes ||
+        bytes_ > BankFile::kMaxFileBytes - 8 - BankFile::kSlotPrefixBytes - size) {
+        Finish(Result::Invalid);
+        return false;
+    }
+    if (encoder_->Append(slot, document) != Codec::More) {
+        Finish(Result::IoError);
+        return false;
+    }
+    bytes_ += 8 + BankFile::kSlotPrefixBytes + size;
+    composed_slot_ = slot;
+    return true;
+}
+bool BankFileJob::FinishCompose() {
+    if (!ComposeReady())
+        return false;
+    if (encoder_->Finish() != Codec::Done || !CloseFiles()) {
+        Finish(Result::IoError);
+        return false;
+    }
+    phase_ = Phase::Publish;
     return true;
 }
 bool BankFileJob::TransferCopy(const char* name,
@@ -253,6 +302,8 @@ const char* BankFileJob::StepName() const {
             return "publish";
         case Phase::ReadSlot:
             return "read_slot";
+        case Phase::ComposeWait:
+            return "compose";
     }
     return "unknown";
 }
@@ -411,6 +462,11 @@ void BankFileJob::Pump() {
                 return;
             }
             slot_ = 0;
+            if (compose_) {
+                bytes_ = 12 + 8 + sizeof(index_.name);  // grows per appended document
+                phase_ = Phase::ComposeWait;
+                break;
+            }
             phase_ = Phase::Write;
             break;
         }
@@ -546,6 +602,8 @@ void BankFileJob::Pump() {
                                     : Result::Invalid);
             break;
         }
+        case Phase::ComposeWait:
+            break;  // the owner supplies documents, then FinishCompose()
     }
 }
 }  // namespace WaveX::Storage

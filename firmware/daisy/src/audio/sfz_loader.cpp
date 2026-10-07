@@ -1312,6 +1312,16 @@ bool BeginInstrumentSnapshot(uint32_t id, const char* destination) {
 bool BeginProjectSnapshot(uint8_t track, const char* destination) {
     return BeginInstrumentSnapshot(TrackInstrumentId(track), destination);
 }
+bool BeginBankSnapshotId(uint32_t id) {
+    if (!s_doc || Busy() || !s_bank->HasInstruments() || !s_bank->Instruments().Find(id))
+        return false;
+    s_request = InstOpMessage(0, 0, INST_OP_SAVE, "");
+    s_snapshot_instrument_id = id;
+    s_snapshot_error = INST_ERROR_NONE;
+    s_project_snapshot = s_bank_snapshot = true;
+    s_phase = Phase::PrepareSave;
+    return true;
+}
 bool BeginBankSnapshot(uint8_t track) {
     if (!s_doc || Busy() || track >= kNumTracks || !TrackLoaded(track))
         return false;

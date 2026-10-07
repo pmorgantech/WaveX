@@ -44,6 +44,15 @@ class BankFileJob {
                       uint8_t source_slot,
                       uint8_t destination_slot,
                       bool move);
+    // Compose a new Bank from documents supplied one at a time (Save as Bank).
+    // After ComposeReady(), AppendDocument() writes each validated WXI in
+    // ascending slot order; FinishCompose() publishes through the same
+    // temporary file, checked close and rename as SaveCopy. Free space is
+    // admitted for the Bank size cap, since sizes are known only per append.
+    bool Compose(const char* name, uint32_t request_id);
+    bool ComposeReady() const { return result_ == Result::Working && phase_ == Phase::ComposeWait; }
+    bool AppendDocument(uint8_t slot, const Wxi::InstrumentFile& document);
+    bool FinishCompose();
     bool LoadIndex(const char* name);
     bool ReadInstrument(const char* name, uint8_t slot, Wxi::InstrumentFile& scratch);
     void Pump();
@@ -78,7 +87,8 @@ class BankFileJob {
         CopySampleOpen,
         CopySampleChunk,
         Publish,
-        ReadSlot
+        ReadSlot,
+        ComposeWait
     };
     bool Begin(const char* name);
     int SourceSlot(uint8_t output_slot) const;
@@ -108,6 +118,8 @@ class BankFileJob {
     uint32_t bytes_ = 0;
     int edit_slot_ = -1, source_slot_ = -1, destination_slot_ = -1;
     bool move_slot_ = false;
+    bool compose_ = false;
+    int composed_slot_ = -1;
     uint16_t slot_ = 0;
     bool saving_ = false, input_open_ = false, output_open_ = false;
     bool with_samples_ = false, sample_input_open_ = false, sample_output_open_ = false;
