@@ -3817,6 +3817,56 @@ TEST_F(SfzLoaderTest, FullUnassignedPoolSavesBeyondSixteenTracksAndRejectsStaleR
         EXPECT_FALSE(SfzLoader::TrackLoaded(track));
 }
 
+TEST_F(SfzLoaderTest, ProjectRestoresEachSoundAtItsOwnPoolSlotNumber) {
+    project_stop_allowed = true;
+    uint32_t ids[6]{};
+    for (uint8_t i = 0; i < 6; ++i) {
+        char name[24];
+        std::snprintf(name, sizeof(name), "Slot %u", i + 1);
+        ids[i] = SfzLoader::CreateInstrument(pool_, name, InstrumentMode::Keyboard);
+        ASSERT_NE(ids[i], 0u);
+    }
+    for (uint8_t i = 1; i < 5; ++i)
+        ASSERT_TRUE(SfzLoader::RemoveInstrument(pool_, memory_, ids[i], 1));
+    const auto* instruments = SfzLoader::WorkingInstruments();
+    ASSERT_EQ(instruments->Slot(ids[5]), 5);
+    ASSERT_TRUE(SfzLoader::AssignInstrument(pool_, 7, ids[5], instruments->Find(ids[5])->revision));
+    WaveX::Sequencer::PatternExchange exchange;
+    WaveX::Sequencer::SequencerTransport transport;
+    transport.Init(48000, 48);
+    MixerControlHandoff mixer;
+    mixer.Init();
+    WaveX::Storage::BankSession bank(memory_, pool_, io_.data(), io_.size(), {nullptr, nullptr});
+    WaveX::Storage::ProjectSession session(memory_,
+                                           pool_,
+                                           bank,
+                                           exchange,
+                                           mixer,
+                                           io_.data(),
+                                           io_.size(),
+                                           {StopProjectTestVoices, PublishProjectTest});
+    ASSERT_TRUE(session.Request(ProjectRequest(830001, PROJECT_SAVE_COPY, "Sparse")));
+    RunProject(session, exchange, transport);
+    ASSERT_EQ(session.Status().error, PROJECT_OK);
+    EXPECT_EQ(session.Current()->tracks[7].instrument, 5);
+    ASSERT_TRUE(session.Request(ProjectRequest(830002, PROJECT_NEW)));
+    RunProject(session, exchange, transport);
+    ASSERT_TRUE(session.Request(ProjectRequest(830003, PROJECT_LOAD, "Sparse")));
+    RunProject(session, exchange, transport);
+    ASSERT_EQ(session.Status().error, PROJECT_OK);
+    instruments = SfzLoader::WorkingInstruments();
+    ASSERT_EQ(instruments->Count(), 2);
+    EXPECT_STREQ(instruments->At(0).sound.name, "Slot 1");
+    for (uint8_t slot = 1; slot < 5; ++slot)
+        EXPECT_EQ(instruments->At(slot).id, 0u);
+    EXPECT_STREQ(instruments->At(5).sound.name, "Slot 6");
+    EXPECT_EQ(instruments->Slot(SfzLoader::TrackInstrumentId(7)), 5);
+    // A later ordinary import still takes the first free slot.
+    const auto later = SfzLoader::CreateInstrument(pool_, "Later", InstrumentMode::Drum);
+    ASSERT_NE(later, 0u);
+    EXPECT_EQ(SfzLoader::WorkingInstruments()->Slot(later), 1);
+}
+
 TEST_F(SfzLoaderTest, MissingUnassignedSnapshotRollsBackTheCompleteLivePool) {
     project_stop_allowed = true;
     ASSERT_TRUE(Load(0));

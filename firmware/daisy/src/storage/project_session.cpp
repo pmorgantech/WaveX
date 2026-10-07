@@ -607,7 +607,8 @@ void ProjectSession::Pump() {
                 SfzLoader::RefreshProjectOwnership(candidate_->pool);
                 sample_ = 0;
                 phase_ = Phase::SampleEdits;
-            } else if (!SfzLoader::BeginProjectInstrument(scratch_->instruments[track_].path)) {
+            } else if (!SfzLoader::BeginProjectInstrument(scratch_->instruments[track_].path,
+                                                          track_)) {
                 status_.failed_track = track_;
                 Finish(InstrumentError(SfzLoader::ProjectTrackError()));
             } else

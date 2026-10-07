@@ -100,6 +100,7 @@ static SampleMetadataAuthority s_metadata_authority = SampleMetadataAuthority::A
 static bool s_in_project_step = false;
 static bool s_project_samples_only = false;
 static bool s_project_pool_only = false;
+static uint8_t s_project_slot = kNoInstrument;  // Pool slot a Project table entry restores into
 static uint16_t s_project_loaded_tracks = 0;
 static bool s_project_retains_instruments = false;
 static uint32_t s_last_import_id = 0;
@@ -1230,6 +1231,7 @@ void Reset(bool document_available) {
     s_in_project_step = false;
     s_project_samples_only = false;
     s_project_pool_only = false;
+    s_project_slot = kNoInstrument;
     s_last_import_id = s_snapshot_instrument_id = 0;
     s_project_close_failed = false;
     s_project_snapshot = false;
@@ -1331,8 +1333,10 @@ uint8_t ProjectSnapshotError() {
 bool Begin(const InstOpMessage& request) {
     if (!s_doc)
         return false;
-    if (!s_in_project_step)
+    if (!s_in_project_step) {
         s_project_pool_only = false;
+        s_project_slot = kNoInstrument;
+    }
     if (!Busy()) {
         s_bank_snapshot = false;
         s_snapshot_instrument_id = 0;
@@ -2405,7 +2409,9 @@ void Pump(SamplePool& pool, SampleMemMgr& memory, uint8_t* io_buffer, uint32_t i
             }
             InstrumentPool::Record* created = nullptr;
             if (!s_project_samples_only) {
-                created = s_bank->Instruments().Create();
+                created = s_project_slot != kNoInstrument
+                              ? s_bank->Instruments().CreateAt(s_project_slot)
+                              : s_bank->Instruments().Create();
                 if (!created) {
                     Fail(&pool, &memory, INST_ERROR_NO_MEMORY);
                     return;
@@ -2563,6 +2569,7 @@ bool BeginProjectTrack(uint8_t track, const char* path) {
     s_in_project_step = true;
     s_project_samples_only = false;
     s_project_pool_only = false;
+    s_project_slot = kNoInstrument;
     s_project_close_failed = false;
     s_last_import_id = 0;
     auto* live = s_bank;
@@ -2576,12 +2583,15 @@ bool BeginProjectTrack(uint8_t track, const char* path) {
         s_project_loaded_tracks |= static_cast<uint16_t>(1u << track);
     return accepted;
 }
-bool BeginProjectInstrument(const char* path) {
+bool BeginProjectInstrument(const char* path, uint8_t slot) {
+    if (slot >= InstrumentPool::kCapacity)
+        return false;
     s_project_loaded_tracks &= static_cast<uint16_t>(~1u);
     if (!BeginProjectTrack(0, path))
         return false;
     s_project_loaded_tracks &= static_cast<uint16_t>(~1u);
     s_project_pool_only = true;
+    s_project_slot = slot;
     return true;
 }
 uint32_t ProjectInstrumentId() {

@@ -213,19 +213,21 @@ subject to the callback checkpoint:
      The Pool/Bank overlap was settled on 2026-10-07 after the
      [groovebox survey](research/groovebox-sound-organization.md): a Bank is a
      saved copy of the Pool, and 128 slots stay.
-     1. Numbered slot addressing: Tracks, Duplicate and import address stable
-        Pool slot numbers (saved), keeping boot-scoped identities/revisions for
-        stale-command checks. Program Change sets matching Tracks' slot
-        references with no card access; ignore and report empty slots.
-     2. Remove card recall, Bank Select CC handling and the Project bank map,
-        with their wire operations.
-     3. Load Bank: preflight index and WAV headers against audio memory and the
+     Project Save/Load now keeps every sound at its own Pool slot number.
+     1. Load Bank: preflight index and WAV headers against audio memory and the
         1,024-record Sample Pool limit, refuse with a size report, otherwise
         confirm, stop all Tracks, replace the set and report slots that failed
         late. Merge fills only empty slots, refusing and listing occupied or
         oversized ones. Replace Preload and Track recall. Save as Bank writes
         all slots. Keep single-slot/WXI/SFZ import into a chosen slot. Show
         Pool memory use.
+     2. Program Change sets matching Tracks' slot references with no card
+        access; ignore and report empty slots. Lands with or after step 1, so
+        Program Change users always have a way to fill numbered slots. Remove
+        card recall, Bank Select CC handling and the Project bank map, with
+        their wire operations.
+     3. Import and Duplicate into a chosen slot, through identity-addressed
+        Pool commands.
      4. Bank Manager becomes the Pool slot view: Load Bank, Save as Bank,
         Import, Duplicate, Copy/Move between Pool slots and Assign to Track.
      Open concerns, unmeasured: Project and Bank candidates now each stage a

@@ -38,7 +38,9 @@ sentinel, plus MIDI input, allocation override, Arp, priority, Program Change,
 gain, pan offset and mute. Several Tracks can name one table entry; identical
 asset paths in different entries do not imply shared identity. Runtime Instrument
 and Sample IDs and pointers are never persisted. Load allocates fresh Instrument
-IDs and resolves Track references only after the complete table succeeds.
+IDs and resolves Track references only after the complete table succeeds. Each
+table index is the sound's Instrument Pool slot number, and Load restores every
+sound into that same slot, so sparse numbering survives a save/load cycle.
 
 Sample edits are Project-owned snapshots keyed by the full, case-sensitive WAV
 path, matching Pool identity. Up to 1024 unique paths retain trim/loop markers,

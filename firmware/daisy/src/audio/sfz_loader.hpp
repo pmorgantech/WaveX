@@ -42,7 +42,8 @@ bool BeginProjectLoad(Tracks& candidate,
                       SampleMetadataAuthority metadata = SampleMetadataAuthority::ProjectSnapshot,
                       bool retain_instruments = false);
 bool ProjectLoadActive();
-bool BeginProjectInstrument(const char* path);
+// Loads one Project table entry into the candidate Pool at that same slot number.
+bool BeginProjectInstrument(const char* path, uint8_t slot);
 uint32_t ProjectInstrumentId();
 void RefreshProjectOwnership(SamplePool& pool);
 bool BeginInstrumentSnapshot(uint32_t id, const char* destination);

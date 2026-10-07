@@ -55,6 +55,10 @@ versioning and release process.
 
 ### Fixed
 
+- Project Load now restores each Instrument into the Pool slot it was saved
+  from. Previously sparse slots were packed down on load (sounds saved in slots
+  1 and 6 came back as 1 and 2), which would break numbered-slot addressing.
+
 - Keep the Project session's embedded FatFs sector buffers in AXI SRAM in the
   direct-SWD image, preventing SDMMC writes through inaccessible D2 memory.
 

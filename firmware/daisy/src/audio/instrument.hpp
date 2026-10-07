@@ -497,15 +497,20 @@ class InstrumentPool {
     }
     const Record* Find(uint32_t id) const { return const_cast<InstrumentPool*>(this)->Find(id); }
     Record* Create() {
-        if (next_id_ == UINT32_MAX)
-            return nullptr;
-        for (auto& record: records_)
-            if (!record.id) {
-                record = Record{};
-                record.id = ++next_id_;
-                return &record;
-            }
+        for (uint8_t slot = 0; slot < kCapacity; ++slot)
+            if (!records_[slot].id)
+                return CreateAt(slot);
         return nullptr;
+    }
+    // Numbered slots are saved and shown to the user; restoring a Project
+    // must put each sound back at its own number. Refuses an occupied slot.
+    Record* CreateAt(uint8_t slot) {
+        if (slot >= kCapacity || records_[slot].id || next_id_ == UINT32_MAX)
+            return nullptr;
+        auto& record = records_[slot];
+        record = Record{};
+        record.id = ++next_id_;
+        return &record;
     }
     bool Remove(uint32_t id) {
         auto* record = Find(id);

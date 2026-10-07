@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cmath>
+#include <memory>
 #include <vector>
 
 using namespace WaveX::AudioEngine;
@@ -828,4 +829,19 @@ TEST(InstrumentPoolTest, StorageReuseAndProjectReplacementNeverReuseAnId) {
                 sizeof(InstrumentPool),
                 sizeof(InstrumentPool::Record),
                 sizeof(Tracks));
+}
+
+TEST(InstrumentPoolTest, CreateAtRestoresANumberedSlotAndRefusesOccupiedOrInvalidSlots) {
+    auto pool = std::make_unique<InstrumentPool>();
+    const uint8_t last = InstrumentPool::kCapacity - 1;
+    auto* high = pool->CreateAt(last);
+    ASSERT_TRUE(high);
+    EXPECT_EQ(pool->Slot(high->id), last);
+    EXPECT_EQ(pool->CreateAt(last), nullptr);
+    EXPECT_EQ(pool->CreateAt(InstrumentPool::kCapacity), nullptr);
+    auto* low = pool->Create();
+    ASSERT_TRUE(low);
+    EXPECT_EQ(pool->Slot(low->id), 0);
+    EXPECT_GT(low->id, high->id);
+    EXPECT_EQ(pool->Count(), 2);
 }
