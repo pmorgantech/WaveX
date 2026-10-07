@@ -3119,6 +3119,106 @@ TEST_F(SfzLoaderTest, BankImportReplaceRetargetsSharingTracksAfterTheirStop) {
     EXPECT_FALSE(pool_.FindByPath("/kits/a.wav")->instrument_owners.Test(0));
     EXPECT_TRUE(pool_.FindByPath("/new.wav")->instrument_owners.Test(0));
 }
+TEST_F(SfzLoaderTest, BankImportAllReplacesTheWholeSetAndTracksKeepTheirNumbers) {
+    ASSERT_TRUE(Load(0));  // Pool slot 0: kit on Track 0
+    ASSERT_TRUE(Load(1));  // Pool slot 1: kit on Track 1
+    ASSERT_NE(SfzLoader::CreateInstrument(pool_, "Spare", InstrumentMode::Drum), 0u);  // slot 2
+    MockFatFS::Instance().AddFile("/new.wav", PcmWave(2048));
+    SaveBankDependency("Set A", nullptr, 1, "/new.wav");
+    SaveBankDependency("Set", "Set A", 5, "/kits/a.wav");
+    WaveX::Storage::BankSession bank(
+        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
+    ASSERT_TRUE(bank.Request(BankRequest(bank, 1, BANK_OPEN, "Set")));
+    ASSERT_EQ(RunBank(bank), BANK_OK);
+    const auto a = SampleId("/kits/a.wav");
+    bank_stopped_mask = 0;
+    bank_published = 0;
+    ASSERT_TRUE(
+        bank.RequestImport(ImportRequest(bank, 2, BANK_IMPORT_ALL, {}, BANK_CONFIRM_REPLACE)));
+    ASSERT_EQ(RunBank(bank), BANK_OK);
+    EXPECT_EQ(bank_stopped_mask, 0xFFFF);
+    EXPECT_GT(bank_published, 0u);
+    const auto* instruments = SfzLoader::WorkingInstruments();
+    EXPECT_EQ(instruments->Count(), 2);
+    EXPECT_EQ(instruments->At(0).id, 0u);
+    EXPECT_EQ(instruments->At(2).id, 0u);
+    EXPECT_STREQ(instruments->At(1).sound.name, "Preload test");
+    EXPECT_STREQ(instruments->At(5).sound.name, "Preload test");
+    // Track 1 keeps slot 1 and plays its new sound; slot 0 is empty now.
+    EXPECT_EQ(SfzLoader::TrackInstrumentId(1), instruments->At(1).id);
+    EXPECT_EQ(SfzLoader::TrackInstrumentId(0), 0u);
+    // a.wav is used by the incoming slot 5, so it never left; b.wav was freed.
+    EXPECT_EQ(SampleId("/kits/a.wav"), a);
+    EXPECT_TRUE(pool_.Find(a)->instrument_owners.Test(5));
+    EXPECT_EQ(SampleId("/kits/b.wav"), 0u);
+    bank.ReplySent();
+    ASSERT_TRUE(bank.ImportResultPending());
+    const auto& result = bank.ImportResult();
+    EXPECT_TRUE(IsValidBankImportResult(result));
+    EXPECT_EQ(result.op, BANK_IMPORT_ALL);
+    EXPECT_EQ(result.destination[1], 1);
+    EXPECT_EQ(result.destination[5], 5);
+    EXPECT_EQ(result.destination[0], BANK_IMPORT_NONE);
+    EXPECT_EQ(result.needed_bytes, 2048u);
+}
+TEST_F(SfzLoaderTest, BankImportAllListsLateFailuresAndKeepsTheOtherSounds) {
+    ASSERT_TRUE(Load(0));
+    MockFatFS::Instance().AddFile("/new.wav", PcmWave(2048));
+    MockFatFS::Instance().AddFile("/late.wav", PcmWave(2048));
+    SaveBankDependency("Late A", nullptr, 0, "/new.wav");
+    SaveBankDependency("Late", "Late A", 9, "/late.wav");
+    WaveX::Storage::BankSession bank(
+        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
+    ASSERT_TRUE(bank.Request(BankRequest(bank, 1, BANK_OPEN, "Late")));
+    ASSERT_EQ(RunBank(bank), BANK_OK);
+    bank_stopped_mask = 0;
+    ASSERT_TRUE(
+        bank.RequestImport(ImportRequest(bank, 2, BANK_IMPORT_ALL, {}, BANK_CONFIRM_REPLACE)));
+    // The file disappears after the preflight passed and the old set was released.
+    while (bank.Busy()) {
+        if (bank_stopped_mask == 0xFFFF)
+            MockFatFS::Instance().RemoveFile("/late.wav");
+        bank.Pump();
+    }
+    EXPECT_EQ(bank.Status().error, BANK_PARTIAL);
+    const auto* instruments = SfzLoader::WorkingInstruments();
+    EXPECT_EQ(instruments->Count(), 1);
+    EXPECT_STREQ(instruments->At(0).sound.name, "Preload test");
+    EXPECT_EQ(instruments->At(9).id, 0u);
+    EXPECT_EQ(SfzLoader::TrackInstrumentId(0), instruments->At(0).id);
+    EXPECT_EQ(SampleId("/late.wav"), 0u);
+    bank.ReplySent();
+    ASSERT_TRUE(bank.ImportResultPending());
+    EXPECT_TRUE(IsValidBankImportResult(bank.ImportResult()));
+    EXPECT_EQ(bank.ImportResult().destination[0], 0);
+    EXPECT_EQ(bank.ImportResult().destination[9], BANK_IMPORT_NONE);
+}
+TEST_F(SfzLoaderTest, BankImportAllRefusesWithoutConfirmationEmptyBankOrStop) {
+    ASSERT_TRUE(Load(0));
+    const auto kit = SfzLoader::TrackInstrumentId(0);
+    MockFatFS::Instance().AddFile("/new.wav", PcmWave(2048));
+    SaveBankDependency("Whole", nullptr, 3, "/new.wav");
+    WaveX::Storage::BankSession bank(
+        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
+    ASSERT_TRUE(bank.Request(BankRequest(bank, 1, BANK_NEW, "Empty")));
+    ASSERT_EQ(RunBank(bank), BANK_OK);
+    EXPECT_FALSE(
+        bank.RequestImport(ImportRequest(bank, 2, BANK_IMPORT_ALL, {}, BANK_CONFIRM_REPLACE)));
+    EXPECT_EQ(bank.Status().error, BANK_EMPTY_SLOT);
+    ASSERT_TRUE(bank.Request(BankRequest(bank, 3, BANK_OPEN, "Whole")));
+    ASSERT_EQ(RunBank(bank), BANK_OK);
+    EXPECT_FALSE(bank.RequestImport(ImportRequest(bank, 4, BANK_IMPORT_ALL, {})));
+    EXPECT_EQ(bank.Status().error, BANK_CONFIRM_REQUIRED);
+    bank_stop_ok = false;
+    ASSERT_TRUE(
+        bank.RequestImport(ImportRequest(bank, 5, BANK_IMPORT_ALL, {}, BANK_CONFIRM_REPLACE)));
+    EXPECT_EQ(RunBank(bank), BANK_AUDIO_BUSY);
+    bank_stop_ok = true;
+    EXPECT_EQ(SfzLoader::TrackInstrumentId(0), kit);
+    EXPECT_EQ(SfzLoader::WorkingInstruments()->Count(), 1);
+    EXPECT_EQ(SampleId("/new.wav"), 0u);
+    EXPECT_NE(SampleId("/kits/b.wav"), 0u);
+}
 TEST_F(SfzLoaderTest, BankImportRefusesWhenThePoolHasTooFewFreeSlots) {
     for (uint8_t i = 0; i < InstrumentPool::kCapacity - 1; ++i) {
         char name[24];

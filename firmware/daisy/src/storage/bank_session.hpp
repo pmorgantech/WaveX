@@ -66,6 +66,9 @@ class BankSession {
         // Import preflight: path hashes of new samples already counted.
         uint32_t counted[AudioEngine::SamplePool::kCapacity]{};
         uint16_t counted_count = 0;
+        // Resident samples the incoming sounds use; Replace complete set keeps them.
+        uint32_t kept[AudioEngine::SamplePool::kCapacity]{};
+        uint16_t kept_count = 0;
     };
     enum class Phase {
         Idle,
@@ -82,6 +85,8 @@ class BankSession {
         ImportCommit
     };
     static void CountProbedSample(void*, const char*, uint32_t, bool);
+    bool BeginCompleteSetSound();
+    void CompleteSetSoundFailed();
     bool IsImport() const;
     bool PlanImport(const Protocol::BankImportMessage&);
     bool BeginRequest(const Protocol::BankOpMessage&,
@@ -120,6 +125,9 @@ class BankSession {
     uint32_t import_available_ = 0;
     uint16_t import_new_samples_ = 0, import_free_samples_ = 0;
     bool import_counted_ = false, import_overflow_ = false;
+    bool import_cleared_ = false;  // Replace complete set released the outgoing sounds
+    uint8_t import_failures_ = 0;
+    uint8_t import_track_slots_[AudioEngine::kNumTracks]{};
     bool import_reply_ = false;
     uint32_t program_id_ = 0;
     int source_slot_ = -1;

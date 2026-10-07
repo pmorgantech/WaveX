@@ -2674,6 +2674,70 @@ uint32_t FreeSampleBytes(SampleMemMgr& memory) {
     const uint64_t usable = free_bytes - WAVEX_INST_LOAD_RESERVE_BYTES;
     return usable > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(usable);
 }
+namespace {
+bool Kept(uint32_t hash, const uint32_t* keep, uint16_t keep_count) {
+    for (uint16_t i = 0; i < keep_count; ++i)
+        if (keep[i] == hash)
+            return true;
+    return false;
+}
+}  // namespace
+uint64_t ReclaimableWorkingSet(SamplePool& pool,
+                               const uint32_t* keep,
+                               uint16_t keep_count,
+                               uint16_t& records) {
+    uint64_t bytes = 0;
+    records = 0;
+    pool.ForEach([&](const SamplePool::Record& r) {
+        if (!r.instrument_owners.Any() || r.pinned || r.leases || r.retired ||
+            Kept(r.path_hash, keep, keep_count))
+            return;
+        bytes += r.payload.handle.len;
+        ++records;
+    });
+    return bytes;
+}
+bool ClearWorkingSet(SamplePool& pool,
+                     SampleMemMgr& memory,
+                     const uint32_t* keep,
+                     uint16_t keep_count,
+                     uint8_t (&track_slots)[kNumTracks]) {
+    if (Busy() || s_project_bank || !s_bank->HasInstruments())
+        return false;
+    for (uint8_t track = 0; track < kNumTracks; ++track) {
+        const auto* bound = s_bank->Bound(track);
+        track_slots[track] = bound ? s_bank->Instruments().Slot(bound->id) : kNoInstrument;
+        s_bank->Assign(track, 0);
+    }
+    for (uint8_t slot = 0; slot < InstrumentPool::kCapacity; ++slot)
+        if (const uint32_t id = s_bank->Instruments().At(slot).id)
+            s_bank->Instruments().Remove(id);
+    ApplyAllSoundUndo();
+    RefreshOwnership(pool);
+    pool.ForEach([&](SamplePool::Record& r) {
+        if (pool.Releasable(r.sample_id) && !Kept(r.path_hash, keep, keep_count))
+            FreeFromPool(pool, memory, r.sample_id);
+    });
+    for (uint8_t track = 0; track < kNumTracks; ++track) {
+        ++s_sample_epoch[track];
+        s_pcm_dirty[track] = false;
+        BumpBindingRevision(track);
+        PublishModSlots(track);
+    }
+    return true;
+}
+void ReleaseUnownedSamples(SamplePool& pool,
+                           SampleMemMgr& memory,
+                           const uint32_t* keep,
+                           uint16_t keep_count) {
+    if (Busy() || s_project_bank)
+        return;
+    RefreshOwnership(pool);
+    pool.ForEach([&](SamplePool::Record& r) {
+        if (pool.Releasable(r.sample_id) && Kept(r.path_hash, keep, keep_count))
+            FreeFromPool(pool, memory, r.sample_id);
+    });
+}
 uint16_t ReleaseProjectSlot(uint8_t slot) {
     if (slot >= InstrumentPool::kCapacity || !s_project_bank || !s_project_retains_instruments ||
         s_phase != Phase::Idle)

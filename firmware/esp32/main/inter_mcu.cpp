@@ -2327,8 +2327,10 @@ void inter_mcu_store_bank_status(const WaveX::Protocol::BankStatusMessage& statu
     const bool pool_changed =
         (status.completed_op == BANK_RECALL || status.completed_op == BANK_PRELOAD ||
          status.completed_op == BANK_PROGRAM_RECALL || status.completed_op == BANK_IMPORT_ADD ||
-         status.completed_op == BANK_IMPORT_REPLACE) &&
-        status.error == BANK_OK && status.completed_request_id &&
+         status.completed_op == BANK_IMPORT_REPLACE || status.completed_op == BANK_IMPORT_ALL) &&
+        (status.error == BANK_OK ||
+         (status.completed_op == BANK_IMPORT_ALL && status.error == BANK_PARTIAL)) &&
+        status.completed_request_id &&
         (status.completed_request_id != s_bank_pool_changed ||
          status.completed_op != s_bank_pool_op);
     if (pool_changed) {

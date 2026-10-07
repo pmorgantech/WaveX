@@ -201,17 +201,25 @@ TEST(BankProtocol, ImportRoundTripsAndRejectsInvalidFields) {
     EXPECT_FALSE(IsValidBankImport(request));
     request.reserved[1] = 0;
     for (uint8_t op:
-         {uint8_t{BANK_RECALL}, uint8_t{BANK_MOVE_SLOT}, uint8_t{BANK_IMPORT_REPLACE + 1}}) {
+         {uint8_t{BANK_RECALL}, uint8_t{BANK_MOVE_SLOT}, uint8_t{BANK_IMPORT_ALL + 1}}) {
         request.op = op;
         EXPECT_FALSE(IsValidBankImport(request));
     }
     BankStatusMessage status;
     status.request_id = status.completed_request_id = 1;
-    status.completed_op = BANK_IMPORT_REPLACE + 1;
+    status.completed_op = BANK_IMPORT_ALL + 1;
     EXPECT_FALSE(IsValidBankStatus(status));
     status.completed_op = BANK_GET;
-    status.error = BANK_POOL_FULL + 1;
+    status.error = BANK_PARTIAL + 1;
     EXPECT_FALSE(IsValidBankStatus(status));
+    // Replace complete set takes no selection and needs one.
+    BankImportMessage all;
+    all.request_id = 3;
+    all.op = BANK_IMPORT_ALL;
+    all.flags = BANK_CONFIRM_REPLACE;
+    EXPECT_TRUE(IsValidBankImport(all));
+    all.selection[0] = 1;
+    EXPECT_FALSE(IsValidBankImport(all));
     EXPECT_STREQ(MessageTypeName(MSG_BANK_IMPORT), "BANK_IMPORT");
 }
 
@@ -245,6 +253,16 @@ TEST(BankProtocol, ImportResultRoundTripsAndChecksDestinations) {
     bad = result;
     bad.op = BANK_RECALL;
     EXPECT_FALSE(IsValidBankImportResult(bad));
+    // A partial complete-set load lists what it placed, at the same numbers.
+    auto partial = result;
+    partial.op = BANK_IMPORT_ALL;
+    partial.error = BANK_PARTIAL;
+    EXPECT_FALSE(IsValidBankImportResult(partial));  // slot 0 -> 1 is a move
+    partial.destination[0] = BANK_IMPORT_NONE;
+    partial.moved = 0;
+    EXPECT_TRUE(IsValidBankImportResult(partial));
+    partial.op = BANK_IMPORT_ADD;  // only a complete set can be partial
+    EXPECT_FALSE(IsValidBankImportResult(partial));
     EXPECT_STREQ(MessageTypeName(MSG_BANK_IMPORT_RESULT), "BANK_IMPORT_RESULT");
 }
 

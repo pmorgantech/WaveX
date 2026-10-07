@@ -2292,8 +2292,9 @@ enum BankOpCode : uint8_t {
     BANK_PROGRAM_RECALL,  // status only; initiated by MSG_MIDI_PROGRAM
     BANK_COPY_SLOT,       // MSG_BANK_SLOT_OP only
     BANK_MOVE_SLOT,
-    BANK_IMPORT_ADD,     // MSG_BANK_IMPORT only: own slot number if free, else first free
-    BANK_IMPORT_REPLACE  // MSG_BANK_IMPORT only: same slot numbers; needs BANK_CONFIRM_REPLACE
+    BANK_IMPORT_ADD,      // MSG_BANK_IMPORT only: own slot number if free, else first free
+    BANK_IMPORT_REPLACE,  // MSG_BANK_IMPORT only: same slot numbers; needs BANK_CONFIRM_REPLACE
+    BANK_IMPORT_ALL       // MSG_BANK_IMPORT only: the Pool becomes the whole Bank; needs confirm
 };
 enum BankError : uint8_t {
     BANK_OK = 0,
@@ -2312,7 +2313,8 @@ enum BankError : uint8_t {
     BANK_STALE,
     BANK_CONFIRM_REQUIRED,
     BANK_BAD_SLOT,
-    BANK_POOL_FULL  // too few free Instrument Pool slots for an import
+    BANK_POOL_FULL,  // too few free Instrument Pool slots for an import
+    BANK_PARTIAL     // BANK_IMPORT_ALL: the outgoing set was released, some slots failed
 };
 constexpr uint8_t BANK_CONFIRM_REPLACE = 1;
 constexpr uint8_t BANK_WITH_SAMPLES = 2;  // BANK_SAVE_COPY only
@@ -2341,7 +2343,10 @@ inline bool IsValidBankSlotOp(const BankSlotOpMessage& m) {
 }
 // Selected slots of the open Bank, copied into the Project's Instrument Pool
 // (architecture.md §5.3). Bit n of selection[n / 32] selects Bank slot n.
-// The whole selection is staged privately and commits all or nothing.
+// Add and Replace stage the whole selection privately and commit all or
+// nothing. BANK_IMPORT_ALL ignores the selection (send it empty): after a
+// preflight it releases every working sound and loads every occupied Bank
+// slot at its own number, one sound at a time; late failures are listed.
 struct BankImportMessage {
     uint32_t request_id = 0;
     uint32_t revision = 0;  // Bank revision the selection was made against
@@ -2353,8 +2358,10 @@ struct BankImportMessage {
 static_assert(sizeof(BankImportMessage) == 28, "Bank import wire size");
 inline bool IsValidBankImport(const BankImportMessage& m) {
     const bool any = m.selection[0] | m.selection[1] | m.selection[2] | m.selection[3];
-    return m.request_id && (m.op == BANK_IMPORT_ADD || m.op == BANK_IMPORT_REPLACE) &&
-           !(m.flags & ~BANK_CONFIRM_REPLACE) && !m.reserved[0] && !m.reserved[1] && any;
+    return m.request_id &&
+           (m.op == BANK_IMPORT_ADD || m.op == BANK_IMPORT_REPLACE || m.op == BANK_IMPORT_ALL) &&
+           !(m.flags & ~BANK_CONFIRM_REPLACE) && !m.reserved[0] && !m.reserved[1] &&
+           (m.op == BANK_IMPORT_ALL ? !any : any);
 }
 // Sent once when an accepted import completes, after its MSG_BANK_STATUS.
 // destination[n] is the Instrument Pool slot that received Bank slot n, or
@@ -2379,15 +2386,17 @@ struct BankImportResultMessage {
 } __attribute__((packed));
 static_assert(sizeof(BankImportResultMessage) == 148, "Bank import result wire size");
 inline bool IsValidBankImportResult(const BankImportResultMessage& m) {
-    if (!m.request_id || (m.op != BANK_IMPORT_ADD && m.op != BANK_IMPORT_REPLACE) ||
-        m.error > BANK_POOL_FULL || m.reserved)
+    if (!m.request_id ||
+        (m.op != BANK_IMPORT_ADD && m.op != BANK_IMPORT_REPLACE && m.op != BANK_IMPORT_ALL) ||
+        m.error > BANK_PARTIAL || m.reserved)
         return false;
+    const bool placed = m.error == BANK_OK || (m.error == BANK_PARTIAL && m.op == BANK_IMPORT_ALL);
     unsigned moved = 0;
     for (unsigned slot = 0; slot < 128; ++slot) {
         const uint8_t d = m.destination[slot];
         if (d == BANK_IMPORT_NONE)
             continue;
-        if (d >= 128 || m.error != BANK_OK || (m.op == BANK_IMPORT_REPLACE && d != slot))
+        if (d >= 128 || !placed || (m.op != BANK_IMPORT_ADD && d != slot))
             return false;
         moved += d != slot;
     }
@@ -2422,9 +2431,9 @@ inline bool IsValidBankStatus(const BankStatusMessage& m) {
     for (char c: m.instrument)
         instrument_end |= c == 0;
     return m.request_id && m.revision && m.busy <= 1 && m.blocked <= 1 && m.loaded <= 1 &&
-           m.occupied <= m.loaded && m.slot < 128 && m.error <= BANK_POOL_FULL &&
-           m.active_op <= BANK_IMPORT_REPLACE && m.completed_op <= BANK_IMPORT_REPLACE &&
-           name_end && instrument_end &&
+           m.occupied <= m.loaded && m.slot < 128 && m.error <= BANK_PARTIAL &&
+           m.active_op <= BANK_IMPORT_ALL && m.completed_op <= BANK_IMPORT_ALL && name_end &&
+           instrument_end &&
            (m.busy ? m.active_request_id != 0 && m.active_op != BANK_GET
                    : m.active_request_id == 0);
 }

@@ -408,6 +408,10 @@ Replace invalidates the ESP32's cached Pool view, as recall and preload do.
 | `BANK_IMPORT_ADD` | Each sound's own slot number when free, otherwise the first free slot. Own numbers are reserved before any sound moves, so a moved sound never takes a later selection's number | Unchanged; no voice stop | Never retired |
 | `BANK_IMPORT_REPLACE` | The same slot numbers; requires `BANK_CONFIRM_REPLACE` | Every Track that used a replaced sound now references the imported sound in that slot; only those Tracks are stopped | Retired at commit when no other sound, pin or voice holds it |
 
+`BANK_IMPORT_ALL` (**Replace complete set**, also confirmed) makes the Pool the
+whole Bank: every occupied Bank slot at its own number and every other Pool
+slot empty. It sends an empty selection; an empty Bank is refused.
+
 Refusals happen before any card work: a stale revision, no open Bank, an empty
 selected slot, missing confirmation, or too few free Pool slots
 (`BANK_POOL_FULL`); they produce a status only. The destinations are planned up
@@ -438,6 +442,34 @@ samples. Each selected document is read twice, once per pass. Host tests cover p
 a refused stop, Track retargeting with shared samples, a full Pool, exact
 preflight byte/sample counts with a shared and a resident file, and a
 shortfall refused before any audio is staged.
+
+### Replace complete set
+
+Old and new sets cannot both be resident, so this path is not all-or-nothing:
+
+1. **Preflight, no change.** The probe pass counts the incoming set's new
+   files and records resident files it uses. Available memory and records
+   are credited with what releasing the outgoing set would free, excluding
+   samples the incoming set uses, pins, render leases and retired voices. A
+   shortfall or a missing file refuses before anything changes.
+2. **Release.** Every Track is stopped through the Bank stop fence; a refused
+   stop changes nothing (`BANK_AUDIO_BUSY`). The Pool slot each Track used is
+   recorded, every working Instrument is removed, every Track is unassigned
+   and samples nothing else retains are freed. Samples the incoming set uses
+   stay resident.
+3. **Load sound by sound.** Each occupied slot is read and staged as its own
+   additive transaction into the emptied Pool. A failure discards only that
+   sound's newly staged PCM. Tracks that used a slot reference its new sound
+   as soon as it lands; they are silent until then.
+4. **Finish.** Kept samples no loaded sound adopted are freed. The outcome
+   is `BANK_OK`, or `BANK_PARTIAL` when some slots failed; the result lists
+   the slots that landed. There is no rollback to the released set, and
+   unsaved edits to the outgoing sounds are lost, as confirmed by the user.
+
+Host tests cover replacement with Tracks keeping their numbers, shared
+samples kept resident and old-only samples freed, a late failure reported as
+partial with the other sounds kept, and refusals for missing confirmation,
+an empty Bank and a refused stop.
 
 ### Instrument Pool recall boundary (2026-10-06)
 

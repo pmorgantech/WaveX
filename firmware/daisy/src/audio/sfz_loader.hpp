@@ -92,6 +92,27 @@ bool ProbedMissingOrInvalid();
 // Sample memory a load may use, after the shared load reserve. Same formula
 // the loader applies to each Instrument, without reclaiming any Track's PCM.
 uint32_t FreeSampleBytes(SampleMemMgr& memory);
+// Replace complete set (architecture.md §5.3). `keep` lists path hashes of
+// samples the incoming set already uses; they stay resident throughout.
+// ReclaimableWorkingSet estimates what releasing every working sound frees.
+// ClearWorkingSet, with every Track already stopped and no load active,
+// removes every working Instrument and unassigns every Track, recording the
+// Pool slot each Track used, then frees samples nothing else retains (pins,
+// leases and retired voices hold theirs). ReleaseUnownedSamples later frees
+// kept samples that no loaded sound adopted.
+uint64_t ReclaimableWorkingSet(SamplePool& pool,
+                               const uint32_t* keep,
+                               uint16_t keep_count,
+                               uint16_t& records);
+bool ClearWorkingSet(SamplePool& pool,
+                     SampleMemMgr& memory,
+                     const uint32_t* keep,
+                     uint16_t keep_count,
+                     uint8_t (&track_slots)[kNumTracks]);
+void ReleaseUnownedSamples(SamplePool& pool,
+                           SampleMemMgr& memory,
+                           const uint32_t* keep,
+                           uint16_t keep_count);
 // Preflight a Track snapshot without a temporary standalone WXI file. The
 // caller serializes all edits until its borrowed document is no longer used.
 bool BeginBankSnapshot(uint8_t track);
