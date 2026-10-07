@@ -350,6 +350,20 @@ uint8_t BankSession::InstrumentError(uint8_t error) const {
 void BankSession::Finish(uint8_t error) {
     file_.Cancel();
     Cleanup();
+    if (IsImport()) {
+        import_result_ = BankImportResultMessage{};
+        import_result_.request_id = request_.request_id;
+        import_result_.op = request_.op;
+        import_result_.error = error;
+        for (uint16_t slot = 0; error == BANK_OK && slot < BankFile::kSlots; ++slot) {
+            const uint8_t destination = import_destination_[slot];
+            if (destination == kNoInstrument)
+                continue;
+            import_result_.destination[slot] = destination;
+            import_result_.moved += destination != slot;
+        }
+        import_reply_ = true;
+    }
     status_.busy = 0;
     status_.active_request_id = 0;
     status_.active_op = BANK_GET;

@@ -465,6 +465,11 @@ bool inter_mcu_get_bank_map_status(WaveX::Protocol::BankMapStatusMessage*);
 
 // Bank snapshots cross from the link task as one locked value.
 esp_err_t inter_mcu_send_bank_slot_op(const WaveX::Protocol::BankSlotOpMessage&);
+// Bank import into the Instrument Pool. The result arrives once, after the
+// completion status; the Pool view remains the authority if it is lost.
+esp_err_t inter_mcu_send_bank_import(const WaveX::Protocol::BankImportMessage&);
+void inter_mcu_store_bank_import_result(const WaveX::Protocol::BankImportResultMessage&);
+bool inter_mcu_get_bank_import_result(WaveX::Protocol::BankImportResultMessage*);
 esp_err_t inter_mcu_send_bank_op(const WaveX::Protocol::BankOpMessage&);
 void inter_mcu_store_bank_status(const WaveX::Protocol::BankStatusMessage&);
 bool inter_mcu_get_bank_status(WaveX::Protocol::BankStatusMessage*);

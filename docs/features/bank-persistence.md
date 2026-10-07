@@ -393,14 +393,15 @@ tracked in [HV-037](../hardware-validation.md#hv-037--project-wide-midi-bank-sel
 
 ## Instrument Pool import (2026-10-07)
 
-**As-built backend; not yet dispatched from the frontend.**
+**As-built backend and transport; Bank Manager controls are roadmap work.**
 `BankSession::RequestImport` copies selected occupied slots of the open Bank
 into the Project's Instrument Pool, as decided in
 [architecture §5.3](../architecture.md#numbered-pool-slots-bank-load-and-program-change-decided-2026-10-06).
 The request is `BankImportMessage` (`MSG_BANK_IMPORT`, protocol 14): a request
 id, the Bank revision the selection was made against, the operation, flags and
-a 128-bit selection of Bank slots. The UART dispatch, ESP32 transport and Bank
-Manager controls are roadmap work.
+a 128-bit selection of Bank slots. The Daisy dispatches it to the Bank owner;
+the ESP32 sends it with `inter_mcu_send_bank_import()`. A completed Add or
+Replace invalidates the ESP32's cached Pool view, as recall and preload do.
 
 | Operation | Destination | Tracks | Live PCM |
 |---|---|---|---|
@@ -409,8 +410,10 @@ Manager controls are roadmap work.
 
 Refusals happen before any card work: a stale revision, no open Bank, an empty
 selected slot, missing confirmation, or too few free Pool slots
-(`BANK_POOL_FULL`). The destinations are planned up front and readable through
-`ImportDestination()`; a later wire reply will report sounds that moved.
+(`BANK_POOL_FULL`); they produce a status only. The destinations are planned up
+front. After an accepted import completes, its `MSG_BANK_STATUS` is followed by
+one `MSG_BANK_IMPORT_RESULT` giving each Bank slot's destination and the number
+of sounds that moved; a failed import reports no destinations.
 
 The job allocates the usual private candidate (a complete Pool copy) from the
 sample allocator, then reads and stages one selected Instrument at a time into

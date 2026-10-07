@@ -1082,6 +1082,26 @@ TEST_F(MessageDispatchTest, SlotTransferValidatesAndReachesBusyAdmission) {
     EXPECT_EQ(GetDispatchRecord().bank_slot_ops[0].source_slot, 127);
 }
 
+TEST_F(MessageDispatchTest, BankImportValidatesAndReachesBusyAdmission) {
+    BankImportMessage request;
+    request.request_id = 1;
+    request.op = BANK_IMPORT_REPLACE;
+    request.flags = BANK_CONFIRM_REPLACE;
+    request.selection[3] = 0x80000000u;
+    const auto* bytes = reinterpret_cast<const uint8_t*>(&request);
+    for (size_t size = 0; size < sizeof(request); ++size)
+        ProcessInterMcuMessage(MSG_BANK_IMPORT, 1, bytes, size);
+    EXPECT_TRUE(GetDispatchRecord().bank_imports.empty());
+    request.selection[3] = 0;  // empty selection
+    Dispatch(MSG_BANK_IMPORT, request);
+    EXPECT_TRUE(GetDispatchRecord().bank_imports.empty());
+    request.selection[3] = 0x80000000u;
+    GetDispatchRecord().bank_busy = true;  // the session owner decides, without queuing
+    Dispatch(MSG_BANK_IMPORT, request);
+    ASSERT_EQ(GetDispatchRecord().bank_imports.size(), 1u);
+    EXPECT_EQ(GetDispatchRecord().bank_imports[0].selection[3], 0x80000000u);
+}
+
 TEST_F(MessageDispatchTest, AllocationEditsReachEngineOnlyAsCompletePayloadsOutsideProjectLease) {
     AllocationOpMessage op;
     op.request_id = 1;

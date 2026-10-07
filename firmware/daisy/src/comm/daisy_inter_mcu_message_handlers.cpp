@@ -186,6 +186,17 @@ void ProcessInterMcuMessage(uint8_t msg_type,
 #endif
         return;
     }
+    if (msg_type == MSG_BANK_IMPORT) {
+#if WAVEX_AUDIO_ENGINE_ENABLED
+        BankImportMessage request;
+        if (payload && payload_size == sizeof(request)) {
+            std::memcpy(&request, payload, sizeof(request));
+            if (IsValidBankImport(request))
+                AudioEngine::OnBankImport(request);
+        }
+#endif
+        return;
+    }
     if (msg_type == MSG_BANK_MAP_OP) {
 #if WAVEX_AUDIO_ENGINE_ENABLED
         BankMapOpMessage request;

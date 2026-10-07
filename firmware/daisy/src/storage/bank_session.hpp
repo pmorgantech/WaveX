@@ -31,6 +31,10 @@ class BankSession {
     uint8_t ImportDestination(uint8_t bank_slot) const {
         return bank_slot < BankFile::kSlots ? import_destination_[bank_slot] : kNoInstrument;
     }
+    // One reply per completed import, sent after its status.
+    bool ImportResultPending() const { return import_reply_ && !reply_; }
+    void ImportResultSent() { import_reply_ = false; }
+    const Protocol::BankImportResultMessage& ImportResult() const { return import_result_; }
     // Foreground only. No queue: busy or unmatched events are ignored.
     bool ProgramChange(const Protocol::MidiProgramMessage&, bool external_busy = false);
     void SelectBank(const Protocol::MidiCcMessage&, bool external_busy = false);
@@ -105,6 +109,8 @@ class BankSession {
     uint8_t import_destination_[BankFile::kSlots]{};
     uint8_t import_retarget_slot_[AudioEngine::kNumTracks]{};
     uint16_t import_retargeted_ = 0;
+    Protocol::BankImportResultMessage import_result_;
+    bool import_reply_ = false;
     uint32_t program_id_ = 0;
     int source_slot_ = -1;
     Phase phase_ = Phase::Idle;

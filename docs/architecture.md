@@ -606,7 +606,7 @@ Sample-file audition can continue to use the existing singleton stream.
 
 **Migration status (2026-10-06):** Sample Browse Import is independent of
 Tracks. The backend now owns 128 working Instruments
-(`WAVEX_INSTRUMENT_POOL_CAPACITY`; Project Save/Load keeps each sound's slot number; the Bank import backend places selected sounds by number; Program Change and frontend import remain target), with boot-scoped IDs,
+(`WAVEX_INSTRUMENT_POOL_CAPACITY`; Project Save/Load keeps each sound's slot number; Bank import places selected sounds by number over the wire; Program Change and the Bank Manager import controls remain target), with boot-scoped IDs,
 revisions, shared Track bindings, Duplicate and guarded removal. Sound Undo
 belongs to the Instrument; Sample ownership includes unassigned Instruments.
 The fixed CPU-only SDRAM workspace (the Pool plus one sound undo point per slot)

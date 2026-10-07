@@ -2250,7 +2250,34 @@ WaveX::Protocol::BankMapStatusMessage s_bank_map_status;
 bool s_bank_map_valid = false;
 uint32_t s_bank_pool_changed = 0;
 uint8_t s_bank_pool_op = 0;
+WaveX::Protocol::BankImportResultMessage s_bank_import_result;
+bool s_bank_import_valid = false;
 }  // namespace
+esp_err_t inter_mcu_send_bank_import(const WaveX::Protocol::BankImportMessage& request) {
+    if (!WaveX::Protocol::IsValidBankImport(request))
+        return ESP_ERR_INVALID_ARG;
+    return send_link_message(WaveX::Protocol::MSG_BANK_IMPORT, &request, sizeof(request)) >= 0
+               ? ESP_OK
+               : ESP_FAIL;
+}
+void inter_mcu_store_bank_import_result(const WaveX::Protocol::BankImportResultMessage& result) {
+    if (!WaveX::Protocol::IsValidBankImportResult(result))
+        return;
+    taskENTER_CRITICAL(&s_bank_lock);
+    s_bank_import_result = result;
+    s_bank_import_valid = true;
+    taskEXIT_CRITICAL(&s_bank_lock);
+}
+bool inter_mcu_get_bank_import_result(WaveX::Protocol::BankImportResultMessage* out) {
+    if (!out)
+        return false;
+    taskENTER_CRITICAL(&s_bank_lock);
+    const bool valid = s_bank_import_valid;
+    if (valid)
+        *out = s_bank_import_result;
+    taskEXIT_CRITICAL(&s_bank_lock);
+    return valid;
+}
 esp_err_t inter_mcu_send_bank_map_op(const WaveX::Protocol::BankMapOpMessage& request) {
     if (!WaveX::Protocol::IsValidBankMapOp(request))
         return ESP_ERR_INVALID_ARG;
@@ -2299,7 +2326,8 @@ void inter_mcu_store_bank_status(const WaveX::Protocol::BankStatusMessage& statu
     s_bank_valid = true;
     const bool pool_changed =
         (status.completed_op == BANK_RECALL || status.completed_op == BANK_PRELOAD ||
-         status.completed_op == BANK_PROGRAM_RECALL) &&
+         status.completed_op == BANK_PROGRAM_RECALL || status.completed_op == BANK_IMPORT_ADD ||
+         status.completed_op == BANK_IMPORT_REPLACE) &&
         status.error == BANK_OK && status.completed_request_id &&
         (status.completed_request_id != s_bank_pool_changed ||
          status.completed_op != s_bank_pool_op);
@@ -2309,7 +2337,8 @@ void inter_mcu_store_bank_status(const WaveX::Protocol::BankStatusMessage& statu
     }
     taskEXIT_CRITICAL(&s_bank_lock);
     if (pool_changed) {
-        // Recall can retire IDs; preload adds records/pins. Discard caches before
+        // Recall and Replace import can retire IDs; preload and Add import add
+        // records/pins. Discard caches before
         // readers request the new authoritative Pool view.
         taskENTER_CRITICAL(&s_meta_lock);
         for (auto& valid: s_meta_valid)

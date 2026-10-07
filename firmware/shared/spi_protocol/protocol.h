@@ -32,7 +32,8 @@ namespace Protocol {
 // 13: map mode conversion and oscillator-addressed pads; explicit sample/range assignment.
 // Both images must agree before an oscillator-2 pad edit can be admitted safely.
 // 14: MSG_BANK_IMPORT copies selected Bank slots into the Instrument Pool;
-//     Bank status gains the import ops and BANK_POOL_FULL.
+//     Bank status gains the import ops and BANK_POOL_FULL; MSG_BANK_IMPORT_RESULT
+//     reports each selected sound's destination slot.
 static const uint32_t PROTOCOL_VERSION = 14;
 
 // Boot-local Pool IDs must never authorize work in another backend boot.
@@ -233,7 +234,8 @@ enum MessageType : uint8_t {
     MSG_SAMPLE_LOAD_REPLY = 0x96,
     MSG_BANK_MAP_OP = 0x97,  // E->D: Project-wide MIDI Bank assignments
     MSG_BANK_MAP_STATUS = 0x98,
-    MSG_BANK_IMPORT = 0x99,  // E->D: copy selected Bank slots into the Instrument Pool
+    MSG_BANK_IMPORT = 0x99,         // E->D: copy selected Bank slots into the Instrument Pool
+    MSG_BANK_IMPORT_RESULT = 0x9A,  // D->E: destination slot of every imported sound
     MSG_USB_STORAGE_OP = 0x9C,
     MSG_USB_STORAGE_STATUS = 0x9D,
     MSG_SAMPLE_PROCESS_OP = 0x9E,
@@ -2354,6 +2356,36 @@ inline bool IsValidBankImport(const BankImportMessage& m) {
     return m.request_id && (m.op == BANK_IMPORT_ADD || m.op == BANK_IMPORT_REPLACE) &&
            !(m.flags & ~BANK_CONFIRM_REPLACE) && !m.reserved[0] && !m.reserved[1] && any;
 }
+// Sent once when an accepted import completes, after its MSG_BANK_STATUS.
+// destination[n] is the Instrument Pool slot that received Bank slot n, or
+// 0xFF when slot n was not imported (not selected, or the import failed).
+// Informational: the Pool itself remains the authority after a lost reply.
+constexpr uint8_t BANK_IMPORT_NONE = 0xFF;
+struct BankImportResultMessage {
+    uint32_t request_id = 0;
+    uint8_t op = BANK_IMPORT_ADD;
+    uint8_t error = BANK_OK;
+    uint8_t moved = 0;  // imported sounds whose destination differs from their Bank slot
+    uint8_t reserved = 0;
+    uint8_t destination[128];
+    BankImportResultMessage() { std::memset(destination, BANK_IMPORT_NONE, sizeof(destination)); }
+} __attribute__((packed));
+static_assert(sizeof(BankImportResultMessage) == 136, "Bank import result wire size");
+inline bool IsValidBankImportResult(const BankImportResultMessage& m) {
+    if (!m.request_id || (m.op != BANK_IMPORT_ADD && m.op != BANK_IMPORT_REPLACE) ||
+        m.error > BANK_POOL_FULL || m.reserved)
+        return false;
+    unsigned moved = 0;
+    for (unsigned slot = 0; slot < 128; ++slot) {
+        const uint8_t d = m.destination[slot];
+        if (d == BANK_IMPORT_NONE)
+            continue;
+        if (d >= 128 || m.error != BANK_OK || (m.op == BANK_IMPORT_REPLACE && d != slot))
+            return false;
+        moved += d != slot;
+    }
+    return moved == m.moved;
+}
 struct BankStatusMessage {
     uint32_t request_id = 0;
     uint32_t active_request_id = 0;
@@ -3932,6 +3964,8 @@ inline const char* MessageTypeName(uint8_t type) {
             return "BANK_SLOT_OP";
         case MSG_BANK_IMPORT:
             return "BANK_IMPORT";
+        case MSG_BANK_IMPORT_RESULT:
+            return "BANK_IMPORT_RESULT";
         case MSG_BANK_MAP_OP:
             return "BANK_MAP_OP";
         case MSG_BANK_MAP_STATUS:

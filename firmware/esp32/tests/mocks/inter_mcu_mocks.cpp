@@ -91,6 +91,11 @@ void inter_mcu_store_bank_map_status(const WaveX::Protocol::BankMapStatusMessage
     ++cap.bank_map_status_calls;
     cap.bank_map_status = status;
 }
+void inter_mcu_store_bank_import_result(const WaveX::Protocol::BankImportResultMessage& result) {
+    auto& cap = GetInterMcuCapture();
+    ++cap.bank_import_result_calls;
+    cap.bank_import_result = result;
+}
 void inter_mcu_store_bank_status(const WaveX::Protocol::BankStatusMessage& status) {
     auto& cap = GetInterMcuCapture();
     ++cap.bank_status_calls;

@@ -226,8 +226,9 @@ versioning and release process.
   number when free, otherwise the first free slot, and never replaces a sound;
   Replace uses the same numbers, needs confirmation and retargets only the
   Tracks that used a replaced sound. The whole selection stages privately and
-  commits all or nothing. The frontend dispatch and Bank Manager controls are
-  still to come.
+  commits all or nothing. `MSG_BANK_IMPORT_RESULT` then reports each sound's
+  destination slot. The Daisy dispatches imports and the ESP32 can send them;
+  Bank Manager controls are still to come.
 
 - Instrument Sample Map opens without Shift, with visible Pads/Keys mode,
   single or ordered multiple Sample Pool assignment, keyboard spreading,

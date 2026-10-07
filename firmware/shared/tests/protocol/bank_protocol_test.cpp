@@ -215,6 +215,35 @@ TEST(BankProtocol, ImportRoundTripsAndRejectsInvalidFields) {
     EXPECT_STREQ(MessageTypeName(MSG_BANK_IMPORT), "BANK_IMPORT");
 }
 
+TEST(BankProtocol, ImportResultRoundTripsAndChecksDestinations) {
+    BankImportResultMessage result, read;
+    result.request_id = 5;
+    result.destination[0] = 1;
+    result.destination[127] = 127;
+    result.moved = 1;
+    ASSERT_TRUE(IsValidBankImportResult(result));
+    std::array<uint8_t, 256> packet{};
+    ASSERT_GT(ProtocolHandler::CreatePacket(
+                  packet.data(), packet.size(), MSG_BANK_IMPORT_RESULT, &result, sizeof(result)),
+              0u);
+    ASSERT_TRUE(
+        ProtocolHandler::ParseMessage(packet.data(), MSG_BANK_IMPORT_RESULT, &read, sizeof(read)));
+    EXPECT_EQ(std::memcmp(&read, &result, sizeof(read)), 0);
+    auto bad = result;
+    bad.destination[5] = 128;
+    EXPECT_FALSE(IsValidBankImportResult(bad));
+    bad = result;
+    bad.error = BANK_NO_MEMORY;  // a failed import places nothing
+    EXPECT_FALSE(IsValidBankImportResult(bad));
+    bad.destination[0] = bad.destination[127] = BANK_IMPORT_NONE;
+    bad.moved = 0;
+    EXPECT_TRUE(IsValidBankImportResult(bad));
+    bad = result;
+    bad.op = BANK_RECALL;
+    EXPECT_FALSE(IsValidBankImportResult(bad));
+    EXPECT_STREQ(MessageTypeName(MSG_BANK_IMPORT_RESULT), "BANK_IMPORT_RESULT");
+}
+
 TEST(BankProtocol, MapOperationsAndStatusRoundTripAndBounds) {
     std::array<uint8_t, 128> packet{};
     for (uint8_t op = BANK_MAP_GET; op <= BANK_MAP_CLEAR; ++op) {

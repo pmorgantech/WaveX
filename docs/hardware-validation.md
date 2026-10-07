@@ -5878,7 +5878,7 @@ as Project cleanup.
 5. Measure worst-case callback/control timing during shared edits, Pool saturation,
    Project transactions and Sample ownership updates. Exercise both oscillators,
    full maps and all Tracks; no deadline/capacity claim follows from host results.
-6. Bank import (once `MSG_BANK_IMPORT` is dispatched): Add a dense selection
+6. Bank import (once Bank Manager exposes it): Add a dense selection
    with some own slot numbers taken and confirm the moved sounds' slots; force a
    missing WAV and a memory refusal and verify nothing changed; Replace a slot
    shared by two Tracks while both hold notes and confirm only those Tracks stop

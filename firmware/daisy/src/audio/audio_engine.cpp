@@ -3015,6 +3015,20 @@ void OnBankSlotOp(const BankSlotOpMessage& request) {
     if (s_bank_session.Get()->RequestSlotOperation(request, BankExternalBusy()))
         BankAccepted();
 }
+void OnBankImport(const BankImportMessage& request) {
+    if (!IsValidBankImport(request))
+        return;
+    if (!s_bank_session.Get()) {
+        BankStatusMessage status;
+        status.request_id = status.completed_request_id = request.request_id;
+        status.completed_op = request.op;
+        status.error = BANK_NO_MEMORY;
+        Comm::LinkSend(MSG_BANK_STATUS, &status, sizeof(status));
+        return;
+    }
+    if (s_bank_session.Get()->RequestImport(request, BankExternalBusy()))
+        BankAccepted();
+}
 void OnBankMapOp(const BankMapOpMessage& request) {
     if (!IsValidBankMapOp(request))
         return;
@@ -3081,6 +3095,10 @@ void PumpProjectSession() {
             Comm::LinkSend(MSG_BANK_MAP_STATUS, &bank->MapStatus(), sizeof(BankMapStatusMessage)) >=
                 0)
             bank->MapReplySent();
+        if (bank->ImportResultPending() && Comm::LinkSend(MSG_BANK_IMPORT_RESULT,
+                                                          &bank->ImportResult(),
+                                                          sizeof(BankImportResultMessage)) >= 0)
+            bank->ImportResultSent();
     }
     auto& session = s_project_session.Get();
     if (!session)

@@ -2989,6 +2989,20 @@ TEST_F(SfzLoaderTest, BankImportAddKeepsFreeNumbersMovesOthersAndCommitsAllAtOnc
     ASSERT_EQ(bank.Status().error, BANK_OK);
     EXPECT_EQ(bank.Status().completed_op, BANK_IMPORT_ADD);
     EXPECT_EQ(bank_stopped_track, 0xff);
+    // The status goes first; then one result lists each destination.
+    EXPECT_FALSE(bank.ImportResultPending());
+    bank.ReplySent();
+    ASSERT_TRUE(bank.ImportResultPending());
+    const auto& result = bank.ImportResult();
+    EXPECT_TRUE(IsValidBankImportResult(result));
+    EXPECT_EQ(result.request_id, 2u);
+    EXPECT_EQ(result.moved, 1);
+    EXPECT_EQ(result.destination[0], 1);
+    EXPECT_EQ(result.destination[3], 3);
+    EXPECT_EQ(result.destination[127], 127);
+    EXPECT_EQ(result.destination[5], BANK_IMPORT_NONE);
+    bank.ImportResultSent();
+    EXPECT_FALSE(bank.ImportResultPending());
     const auto* instruments = SfzLoader::WorkingInstruments();
     EXPECT_EQ(instruments->Count(), 4);
     for (const uint8_t slot: {uint8_t{1}, uint8_t{3}, uint8_t{127}})

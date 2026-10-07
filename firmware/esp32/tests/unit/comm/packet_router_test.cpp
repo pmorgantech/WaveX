@@ -896,6 +896,29 @@ TEST_F(PacketRouterTest, BankStatusRejectsTruncationAndInvalidSlots) {
     EXPECT_EQ(GetInterMcuCapture().bank_status.slot, 127);
 }
 
+TEST_F(PacketRouterTest, BankImportResultRejectsTruncationAndInconsistentMoves) {
+    BankImportResultMessage result;
+    result.request_id = 9;
+    result.destination[0] = 1;  // moved
+    result.destination[3] = 3;  // kept its number
+    result.moved = 1;
+    auto* bytes = reinterpret_cast<uint8_t*>(&result);
+    for (size_t n = 0; n < sizeof(result); ++n)
+        router_->route_uart_message(MSG_BANK_IMPORT_RESULT, bytes, n, 0, 1);
+    EXPECT_EQ(GetInterMcuCapture().bank_import_result_calls, 0);
+    result.moved = 2;
+    router_->route_uart_message(MSG_BANK_IMPORT_RESULT, bytes, sizeof(result), 0, 1);
+    EXPECT_EQ(GetInterMcuCapture().bank_import_result_calls, 0);
+    result.moved = 1;
+    result.op = BANK_IMPORT_REPLACE;  // Replace never moves a sound
+    router_->route_uart_message(MSG_BANK_IMPORT_RESULT, bytes, sizeof(result), 0, 1);
+    EXPECT_EQ(GetInterMcuCapture().bank_import_result_calls, 0);
+    result.op = BANK_IMPORT_ADD;
+    router_->route_uart_message(MSG_BANK_IMPORT_RESULT, bytes, sizeof(result), 0, 1);
+    EXPECT_EQ(GetInterMcuCapture().bank_import_result_calls, 1);
+    EXPECT_EQ(GetInterMcuCapture().bank_import_result.destination[0], 1);
+}
+
 TEST_F(PacketRouterTest, AllocationSnapshotsRejectTruncationAndInvalidPolicies) {
     AllocationSyncMessage state;
     state.request_id = 19;
