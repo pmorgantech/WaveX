@@ -1,4 +1,5 @@
 #pragma once
+#include "audio/instrument_pool_limits.hpp"
 
 // Instrument / preset model (roadmap Phase 2.5 item 1; design:
 // docs/features/instrument-model.md §2-3). E-mu-lineage keymap: an
@@ -7,7 +8,7 @@
 // ADSR / choke. HAL-free: the resolution logic below turns an incoming note
 // into a set of VoiceTriggerParams (the voice_manager.hpp trigger struct),
 // looking up the actual sample bytes through a caller-supplied SampleResolver
-// (function pointer + context, not std::function - same C++14/no-heap
+// (function pointer + context, not std::function - same C++17/no-heap
 // reasoning as wxcf.hpp's IoContext). So zone matching, velocity
 // switch/layer/crossfade, tuning fold, and drum-vs-keyboard behavior are all
 // host-testable without SDRAM or the audio HAL.
@@ -476,8 +477,70 @@ inline uint8_t ResolveNoteOn(const Instrument& ins,
  * `midi_in` routes notes and enabled Program Changes. `poly_limit`/`priority`
  * remain inert legacy metadata; `allocation` owns the explicit policy override.
  */
+// Foreground-owned working sounds. IDs are boot-scoped and never reused during
+// a boot, including across Project replacement. Slots are only storage; neither
+// a Track nor a wire command identifies an Instrument by its slot.
+class InstrumentPool {
+   public:
+    static constexpr uint8_t kCapacity = kInstrumentPoolCapacity;
+    struct Record {
+        uint32_t id = 0;
+        uint32_t revision = 1;
+        Instrument sound;
+    };
+    Record* Find(uint32_t id) {
+        if (id)
+            for (auto& record: records_)
+                if (record.id == id)
+                    return &record;
+        return nullptr;
+    }
+    const Record* Find(uint32_t id) const { return const_cast<InstrumentPool*>(this)->Find(id); }
+    Record* Create() {
+        if (next_id_ == UINT32_MAX)
+            return nullptr;
+        for (auto& record: records_)
+            if (!record.id) {
+                record = Record{};
+                record.id = ++next_id_;
+                return &record;
+            }
+        return nullptr;
+    }
+    bool Remove(uint32_t id) {
+        auto* record = Find(id);
+        if (!record)
+            return false;
+        *record = Record{};
+        return true;
+    }
+    uint8_t Slot(uint32_t id) const {
+        for (uint8_t slot = 0; slot < kCapacity; ++slot)
+            if (id && records_[slot].id == id)
+                return slot;
+        return kCapacity;
+    }
+    Record& At(uint8_t slot) { return records_[slot]; }
+    const Record& At(uint8_t slot) const { return records_[slot]; }
+    uint8_t Count() const {
+        uint8_t count = 0;
+        for (const auto& record: records_)
+            if (record.id)
+                ++count;
+        return count;
+    }
+    static void Changed(Record& record) {
+        if (!++record.revision)
+            ++record.revision;
+    }
+
+   private:
+    inline static uint32_t next_id_ = 0;  // one foreground writer; no reset on Project New
+    Record records_[kCapacity];
+};
+
 struct Track {
-    Instrument instrument;
+    uint32_t instrument_id = 0;
     Allocation::Override allocation;
     Arp::Config arp;  // Track performance mode; independent of the bound sound.
 
@@ -493,12 +556,53 @@ struct Track {
 // reaches every Track listening on its channel. Fixed storage, no allocation.
 class Tracks {
    public:
-    Tracks() { ResetRouting(); }
+    explicit Tracks(InstrumentPool* instruments = nullptr) : instruments_(instruments) {
+        ResetRouting();
+    }
+    Tracks(const Tracks&) = delete;
+    Tracks& operator=(const Tracks&) = delete;
+    bool HasInstruments() const { return instruments_ != nullptr; }
+    void CopyStateFrom(const Tracks& source) {
+        if (this == &source)
+            return;
+        *instruments_ = *source.instruments_;
+        for (uint8_t t = 0; t < kNumTracks; ++t)
+            tracks_[t] = source.tracks_[t];
+    }
 
     /// The whole Track record. Named At() rather than Track() because a
     /// member function of that name would hide the type in this scope.
     struct Track& At(uint8_t track) { return tracks_[track < kNumTracks ? track : 0]; }
     const struct Track& At(uint8_t track) const { return tracks_[track < kNumTracks ? track : 0]; }
+
+    InstrumentPool& Instruments() { return *instruments_; }
+    const InstrumentPool& Instruments() const { return *instruments_; }
+    InstrumentPool::Record* Bound(uint8_t track) {
+        return instruments_ && track < kNumTracks ? instruments_->Find(tracks_[track].instrument_id)
+                                                  : nullptr;
+    }
+    const InstrumentPool::Record* Bound(uint8_t track) const {
+        return const_cast<Tracks*>(this)->Bound(track);
+    }
+    // Queries never create or mutate a working sound.
+    const Instrument& InstrumentAt(uint8_t track) const {
+        const auto* record = Bound(track);
+        return record ? record->sound : empty_;
+    }
+    bool Assign(uint8_t track, uint32_t id) {
+        if (track >= kNumTracks || (id && (!instruments_ || !instruments_->Find(id))))
+            return false;
+        tracks_[track].instrument_id = id;
+        return true;
+    }
+    uint16_t References(uint32_t id) const {
+        uint16_t mask = 0;
+        for (uint8_t track = 0; id && track < kNumTracks; ++track)
+            if (tracks_[track].instrument_id == id)
+                mask |= static_cast<uint16_t>(1u << track);
+        return mask;
+    }
+    bool Remove(uint32_t id) { return instruments_ && !References(id) && instruments_->Remove(id); }
 
     /// Default routing: Track t listens on MIDI channel t+1 (multi/poly
     /// mode), which is exactly the 1:1 channel-to-Track mapping the engine
@@ -536,11 +640,14 @@ class Tracks {
                         uint8_t max) const {
         if (track >= kNumTracks)
             return 0;
-        return ResolveNoteOn(tracks_[track].instrument, track, note, velocity, resolver, out, max);
+        return ResolveNoteOn(InstrumentAt(track), track, note, velocity, resolver, out, max);
     }
 
    private:
     struct Track tracks_[kNumTracks];
+    InstrumentPool* instruments_;
+    inline static const Instrument
+        empty_{};  // origin None; not a working sound and never persisted
 };
 
 }  // namespace AudioEngine

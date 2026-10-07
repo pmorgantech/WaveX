@@ -1,11 +1,13 @@
 # Track and Instrument Model — the user-facing paradigm and its end state
 
-> **2026-10-05 ownership revision:** [Architecture §5.3](../architecture.md#53-musical-ownership-hierarchy-target-design-revised-2026-10-05)
-> supersedes this document's target Track-owned Instrument hierarchy and
-> automatic sample-to-Track loading. The experimental branch now imports WAVs
-> into the Sample Pool only. Instrument Pool ownership, independent editing and
-> persistence are a staged migration, not yet as-built behavior. Legacy sections
-> below retain their historical implementation context.
+> **2026-10-06 ownership revision:** [Architecture §5.3](../architecture.md#53-musical-ownership-hierarchy-target-design-revised-2026-10-05)
+> supersedes this document's Track-owned Instrument hierarchy, release rules and
+> automatic sample-to-Track loading. The experimental branch imports WAVs into
+> the Sample Pool, owns working sounds in a separate Instrument Pool and saves
+> all sounds/references in Project 2.0. Separate selection, Pool commands/UI and
+> unassigned audition remain migration work. Earlier sections below retain
+> historical implementation context; use architecture §5.3 and
+> [Instrument model](instrument-model.md) for current ownership.
 
 > **2026-09-14 planning update:** See
 > [Project, menus, mixing and voice channels](project-menu-and-voice-model.md)
@@ -524,8 +526,9 @@ The survey's common trait: every groovebox loads a sample straight onto the curr
   Actions → Save copy exports the Instrument. Keys uses the same picker, with
   Spread keys or Keep ranges for multiple samples. See the
   [map authoring contract](../ui-architecture.md#sample-maps-as-built-2026-10-06).
-  Instrument Pool ownership remains a target migration, not this legacy editor's
-  current storage model.
+  Separate Instrument selection remains migration work. The Track-addressed
+  editor now modifies Pool-owned sounds; Track assignment no longer owns their
+  lifetime. See architecture §5.3 for the migration boundary.
 - **C. Load a soundfont.** Browse → `.sfz` → Load → asks which Track (built 2026-09-04), keeps its name (built). Two on two Tracks share the Pool (§4).
 - **D. Bank.** Bank page → Load Bank; recall slot *n* → Track (prompt if occupied); tweak; Store back; Save Bank. From a DAW: Program Change *n*.
 - **E. Sequence.** Patterns address Tracks (Phase 2); nothing here changes that.

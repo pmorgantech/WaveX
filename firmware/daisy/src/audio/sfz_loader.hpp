@@ -21,13 +21,10 @@ namespace WaveX {
 namespace AudioEngine {
 namespace SfzLoader {
 
-// Every sample an import loads is a Sample Pool entry
-// (track-and-patch-model.md §4, audio/sample_pool.hpp): shared by path with
-// other imports and with samples the user loaded, listable, editable, and
-// released per Track - a Track that holds an import can take a bare sample
-// (a deref), and two imports on two Tracks share what they have in common.
-// The engine owns the Pool and the allocator and hands both in; this file
-// owns the Tracks and the load state machine. Main-loop only.
+// Every imported sample is an ordinary Sample Pool entry, shared by path with
+// other imports. Instrument ownership retains dependencies independently of
+// Track bindings. The engine supplies the Sample Pool/allocator; this service
+// owns the foreground Instrument Pool, Track references and load state machine.
 
 // Construct foreground scratch after SDRAM bring-up; false leaves storage
 // operations unavailable without touching external memory.
@@ -35,16 +32,20 @@ void Reset(bool document_available = true);
 bool Begin(const WaveX::Protocol::InstOpMessage& request);
 void Pump(SamplePool& pool, SampleMemMgr& memory, uint8_t* io_buffer, uint32_t io_buffer_bytes);
 bool Busy();
-// Project restore: private empty Tracks plus a staged Pool with borrowed live
-// PCM retained. Busy() covers the entire lease; normal Pump/Begin cannot touch
-// it. Each Track is loaded once. Queries keep reporting the live bank.
-// The caller freezes live Pool/Track edits, owns both scratch objects and
-// drives only PumpProjectLoad until each Track finishes. No editor undo,
+// Project restore: private Instrument/Track tables plus staged Sample records
+// with borrowed live PCM retained. Busy() covers the entire lease; normal
+// Pump/Begin cannot touch it. Queries keep reporting live state. The caller
+// freezes edits, owns candidate storage and drives only PumpProjectLoad. No editor undo,
 // revision or callback modulation state changes until FinishProjectLoad(true).
 enum class SampleMetadataAuthority { ProjectSnapshot, AssetSidecar };
 bool BeginProjectLoad(Tracks& candidate,
-                      SampleMetadataAuthority metadata = SampleMetadataAuthority::ProjectSnapshot);
+                      SampleMetadataAuthority metadata = SampleMetadataAuthority::ProjectSnapshot,
+                      bool retain_instruments = false);
 bool ProjectLoadActive();
+bool BeginProjectInstrument(const char* path);
+uint32_t ProjectInstrumentId();
+void RefreshProjectOwnership(SamplePool& pool);
+bool BeginInstrumentSnapshot(uint32_t id, const char* destination);
 bool BeginProjectTrack(uint8_t track, const char* path);
 bool ProjectTrackBusy();
 uint8_t ProjectTrackError();
@@ -54,7 +55,7 @@ void CancelProjectTrack(SamplePool&, SampleMemMgr&);
 // Keep notes/transport gated until Pool commit, Track commit and publication
 // of all prepared voice maps finish. A failed/cancelled session cannot commit.
 // Abort requires CancelProjectTrack first, then caller rolls back staged PCM.
-// With only_track >= 0, copy that candidate Instrument to recall_targets
+// With only_track >= 0, assign that candidate Instrument to recall_targets
 // (zero means only_track). All other Track fields remain live-owned.
 bool FinishProjectLoad(bool commit, int only_track = -1, uint16_t recall_targets = 0);
 // Bank recall shares the private Project loader lease, but installs only the
@@ -81,7 +82,7 @@ bool ReplaceSampleEditBinding(SamplePool& pool,
                               const SampleEditBinding& expected,
                               const Zone& replacement,
                               bool edited);
-// Returns true only for a newly applied edit; caller republishes that Track.
+// Returns true only for a newly applied edit; caller republishes all LinkedTracks.
 WaveX::Protocol::InstOscSyncMessage ReadOscState(uint8_t track, uint8_t oscillator);
 WaveX::Protocol::InstEditSyncMessage ReadEditState(uint8_t track);
 Allocation::Override TrackAllocation(uint8_t track);
@@ -131,6 +132,15 @@ bool TrackLoaded(uint8_t track);
 // any sample nobody else holds is freed, which is why the CALLER must have
 // stopped the Track's voices first (the engine's per-track barrier). Keeps
 // the Track's mod slots either way; a bind is not an edit of them.
+// Foreground identity APIs. Callers stop the destination Track before Assign.
+// Removing is allowed only for an unassigned sound with the expected revision.
+const InstrumentPool* WorkingInstruments();
+uint32_t TrackInstrumentId(uint8_t track);
+uint16_t LinkedTracks(uint8_t track);
+bool AssignInstrument(SamplePool& pool, uint8_t track, uint32_t id, uint32_t revision);
+uint32_t CreateInstrument(SamplePool& pool, const char* name, InstrumentMode mode);
+uint32_t DuplicateInstrument(SamplePool& pool, uint32_t id, uint32_t revision, const char* name);
+bool RemoveInstrument(SamplePool& pool, SampleMemMgr& memory, uint32_t id, uint32_t revision);
 bool BindSample(SamplePool& pool,
                 SampleMemMgr& memory,
                 uint8_t track,
@@ -153,7 +163,7 @@ const char* TrackName(uint8_t track);
 // every Track that names it (and the Track's binding if that empties it), so
 // no note resolves to a freed block. The engine calls this before it
 // releases the memory.
-void ForgetLoadedSample(uint16_t sample_id);
+
 // The one resolver, over the Pool, registered by the engine because the
 // allocator that turns a handle into a pointer lives there.
 void SetLoadedSampleResolver(const SampleResolver& resolver);

@@ -186,14 +186,15 @@ subject to the callback checkpoint:
 7. **Project Instrument Pool migration (authorized 2026-10-05).** Follow
    [architecture §5.3](architecture.md#53-musical-ownership-hierarchy-target-design-revised-2026-10-05)
    on `feature/instrument-pool`, in independently buildable steps:
-   - Separate foreground Instrument identities/revisions from Track bindings;
-     retain unassigned Instruments and their Sample dependencies, with explicit
-     memory admission and failed-operation rollback.
    - Add centralized identity-addressed commands and round-trip coverage before
-     moving editor/loader services to the pool. Track playback consumes prepared
-     snapshots; linked editing and Duplicate retain independent Track policy.
-   - Version Project persistence for all Instruments and Track references;
-     migrate old files without inferring sharing, and preserve WXI/SFZ/WXB import.
+     exposing Pool selection and editing in the frontend. Track playback consumes
+     prepared snapshots; linked editing and Duplicate retain independent Track policy.
+   - Recover direct-SWD `-Og`/`-O2` build headroom without relaxing linked heap,
+     stack or SD/AXI constraints; keep `-Os` functional checks separate from
+     production timing acceptance.
+   - Qualify Project 2.0 save/load, unassigned/shared Instrument retention,
+     missing-dependency rollback and test-card replacement of incompatible Projects
+     in [HV-048](hardware-validation.md#hv-048--instrument-pool-and-project-20).
    - Expose Project Instruments / Files / Banks / New, separate editor selection,
      per-oscillator Sample maps, direct Pool assignment and explicit Assign/Unassign.
      Keep quick sample-to-sound creation explicit. Add multiple/folder sample import
@@ -546,7 +547,7 @@ read failures at HV-023 before claiming recovery acceptance.
 - Validate the foreground WXI SDRAM reservation through cold boot, Instrument
   save/load, Bank and Project workflows (HV-016k). Use current map files for
   headroom, not old SRAM percentages.
-- Qualify the repaired `-Og` SRAM-debug profile through cold boot, debugger
+- Restore `-Og` SRAM-debug build headroom, then qualify cold boot, debugger
   halt/resume, Instrument/Bank/Project persistence and failed SDRAM bring-up
   (HV-016k). Keep debugger timing separate from QSPI capacity/soak evidence.
 - Consider gating USB CDC logging only after field logging through the UART

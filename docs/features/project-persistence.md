@@ -22,7 +22,7 @@ open in [HV-007](../hardware-validation.md#hv-007--project-save-load-and-recover
 
 A Project owns up to 128 named Patterns, 16 Songs, one Performance (16 Track
 settings and mixer strips), the default tempo and transport input settings,
-and references to the saved Instruments and current Bank, plus up to 128
+a pool of up to 32 working Instruments and the current Bank reference, plus up to 128
 [Project-wide MIDI Bank assignments](bank-persistence.md#project-wide-midi-bank-select). A Song contains up
 to 128 ordered Pattern references with nonzero repeat counts and its own
 tempo. Pattern steps retain all 64 positions, including positions hidden by a
@@ -31,10 +31,14 @@ shorter pattern length, and all four parameter locks.
 The data types live in
 [project_data.hpp](../../firmware/shared/sequencer/project_data.hpp). Pattern
 references are stable slot numbers, not compacted array positions. An unused
-slot stays unused across save/load. Each Track stores an Instrument path,
-MIDI input, polyphony limit, priority, Program Change setting, gain, pan offset
-and mute; the Project also stores master gain. Runtime sample IDs and pointers
-are never persisted.
+slot stays unused across save/load. An independent Instrument table records
+WXI snapshot paths for every working sound, including unassigned, unsaved and
+empty Instruments. Each Track stores a table reference or the unassigned
+sentinel, plus MIDI input, allocation override, Arp, priority, Program Change,
+gain, pan offset and mute. Several Tracks can name one table entry; identical
+asset paths in different entries do not imply shared identity. Runtime Instrument
+and Sample IDs and pointers are never persisted. Load allocates fresh Instrument
+IDs and resolves Track references only after the complete table succeeds.
 
 Sample edits are Project-owned snapshots keyed by the full, case-sensitive WAV
 path, matching Pool identity. Up to 1024 unique paths retain trim/loop markers,
@@ -44,22 +48,24 @@ its runtime ID, generation and residency remain intact. These dimension checks
 do not detect replacement PCM with identical dimensions. Ordered records and
 an explicit count detect missing/duplicate entries without a large decoder
 bitmap. This is Project-scoped metadata, not a global sidecar that changes the
-same WAV in every Project. The coordinator captures every referenced sample and restores edits before
-preparing voice maps. Standalone Sample sidecar saving remains separate.
+same WAV in every Project. The coordinator captures every Instrument-referenced
+sample and restores edits before preparing voice maps. Standalone Sample sidecar saving remains separate.
 
 Pattern swing remains explicit (50–75), matching the current scheduler.
 The future Song-default swing inheritance described in the target model has
-not been added to this codec or the scheduler. Scenes, effects, melodic gate
-lanes and future settings require their own versioned chunks when implemented.
+not been added to this codec or the scheduler. Melodic gate lanes and Scenes
+are persisted; later effects/settings require explicit schema changes.
 
 ## File transaction
 
 [project_file.hpp](../../firmware/shared/wxcf/project_file.hpp) defines the
-schema: WXCF Project file type 6, version 1.8, with HEAD, Bank-reference,
-per-Track, per-Pattern, per-Song, per-sample edit and optional MIDI Bank mapping
-chunks. Pre-1.5 files load with an empty mapping. Each mapping record contains
-a 14-bit number and saved Bank name; duplicate addresses or records are invalid. Version 1.0 files
-remain readable with no saved sample edits. Float bit patterns and integer
+schema: WXCF Project file type 6, version **2.0**, with HEAD, Bank-reference,
+compact per-Track records, an Instrument table, per-Pattern, per-Song, per-sample
+edit, global LFO, Track Arp and optional MIDI Bank mapping chunks. The file header
+and known chunks must match this version. Earlier Projects are rejected; there
+is no compatibility translation. Recreate old test Projects with current
+firmware. Each MIDI mapping record contains a 14-bit number and saved Bank name;
+duplicate addresses or records are invalid. Float bit patterns and integer
 records use explicit little-endian encoders. No native C++ structure layout
 is an on-disk contract.
 
@@ -67,8 +73,8 @@ Encoder and decoder expose Advance(), returning More, Done, Invalid or
 IoError. Each advance transfers at most 280 bytes; a pattern step or song
 entry is processed independently so the foreground storage job can yield.
 Unknown chunks are skipped in bounded slices. Files are capped at 8 MiB.
-Required metadata and all 16 Track records must be present, chunks cannot
-repeat, booleans and finite numeric ranges are checked, and Song references
+Required metadata, Instrument occupancy/records and all 16 Track records must
+be present; every Track reference must resolve. Chunks cannot repeat, booleans and finite numeric ranges are checked, and Song references
 must name populated Pattern slots before the decoder returns Done.
 
 The caller must own a private transaction workspace. The complete Project
@@ -100,10 +106,11 @@ private restore staging.
 
 ## Isolated load staging
 
-The loader can stage a Project's Instruments into a separate, initially empty
-Track bank. The private Sample Pool copies metadata and stable IDs into its
+The loader stages the complete Instrument table into a private, initially empty
+Instrument Pool. Its private Track table references that pool; bindings are
+installed only after every Instrument succeeds. The private Sample Pool copies metadata and stable IDs into its
 own record storage, borrows existing PCM without changing live ownership, and
-admits new samples only into the candidate. Each candidate Track loads once.
+admits new samples only into the candidate. Each occupied Instrument table entry loads once, regardless of its Track use.
 Live names, editor revisions, Revert points and callback modulation tables
 remain unchanged during staging. Close failures, missing dependencies and
 cancellation latch failure and prevent commit.
@@ -111,8 +118,8 @@ cancellation latch failure and prevent commit.
 Abort first cancels/drains the loader, then releases only newly admitted PCM.
 Commit requires every dependency to succeed and the engine's audio stop
 acknowledgement. The transaction owner keeps notes and transport gated while
-it retires unreferenced/unpinned old PCM, installs the candidate Pool and Track
-bank, and publishes all prepared voice maps. Existing explicit user pins are
+it retires unreferenced/unpinned old PCM, installs the candidate Sample Pool, Instrument Pool and Track
+table, and publishes all prepared voice maps. Existing explicit user pins are
 retained. Ordinary loader pumping defers throughout the staging lease.
 
 The session coordinator must reserve candidate storage and freeze live edits
@@ -137,9 +144,10 @@ Load leaves the previous session intact with playback stopped.
 Save captures the callback-owned Pattern and transport settings, accepted
 mixer targets, all foreground Track settings, the selected Bank file path and
 the Bank number-to-file map. The transient MIDI Bank Select latch is not saved.
-It exports quiet WXI copies
-into a newly owned `wavex/projects/<name>/` directory and snapshots edits for
-every Track-referenced sample. WAV audio stays at its existing card path;
+It exports one version-1.1 WXI snapshot per working Instrument, named
+`instrumentNN.wxi`, into a newly owned `wavex/projects/<name>/` directory and
+snapshots edits for every Instrument-referenced sample, including unassigned
+sounds. WAV audio stays at its existing card path;
 this is not a self-contained audio collection or a PCM render. Free-space
 admission applies to directory creation, every WXI and the final Project file.
 The `.wxp` publishes last, after checked writes/closes. Existing files,
@@ -157,7 +165,7 @@ succeeds, the owner commits the Pool/Tracks and selected Bank index, publishes
 voice maps and mixer
 settings, and awaits callback installation of the active Pattern and transport
 settings before reporting completion. New uses the same stopped boundary with
-empty Tracks/Patterns/Songs and default settings. Explicitly pinned Pool
+empty Instrument Pool/Tracks/Patterns/Songs and default settings. Explicitly pinned Pool
 samples remain resident; unreferenced, unpinned old PCM is retired.
 
 Bank restoration follows the [Bank policy](bank-persistence.md#project-restoration-and-editing-policy):
@@ -211,30 +219,19 @@ See [roadmap.md](../roadmap.md), [sequencer.md](sequencer.md) and
 [track-and-patch-model.md](track-and-patch-model.md) for implementation order
 and the full target ownership model.
 
-### Melodic Pattern compatibility
+### Current Pattern and Sample records
 
-Project schema 1.3 writes four note/velocity/gate lanes in each Pattern step
-and a melodic bit in each Pattern-row flag. Older Pattern chunks decode their
-20-byte records as drum rows with empty lanes. Track allocation settings retain
-the schema 1.2 encoding. The file-size limit is 8 MiB; full-capacity Project
-round trips and per-Advance I/O bounds are host-tested. Two live transaction
-buffers can consume about 10.6 MiB of the shared SDRAM arena; allocation failure
-must preserve the current session rather than evicting its dependencies.
-
-### Sample loop crossfade (schema 1.4)
-
-Project 1.4 retains each sample's bounded playback `loop_crossfade_ms` in the
-versioned sample-edit record. Earlier sample chunks must have the former
-reserved bytes zero and restore crossfade off. Runtime IDs and PCM remain
-outside the edit record. Recall applies the captured setting before preparing
-voice snapshots and does not adopt a newer external sidecar. See
+Project 2.0 retains four note/velocity/gate lanes per Pattern step, Track
+allocation overrides and Arp settings, Scenes, global LFO settings, sample
+playback crossfade and EII preparation tags. Sample snapshots override external
+sidecars before prepared voice maps are published. They retain no runtime Pool
+ownership flags and do not enable held-DAC playback. See
 [stereo sample editing](offline-sample-editing.md#stereo-markers-seam-checks-and-playback-crossfade)
-for overlap and loop-period semantics.
+and [EII preparation](offline-sample-editing.md#eii-preparation-as-built-groundwork-2026-09-28).
 
-### Sample preparation (schema 1.8)
-
-Project 1.8 retains the sample's EII preparation tag in the versioned sample-edit
-record. It stores no Pool ownership flags and does not enable held-DAC playback.
-Earlier sample chunks require that field to be zero and restore no preparation
-tag; a Project snapshot overrides external sidecar metadata. See
-[EII preparation](offline-sample-editing.md#eii-preparation-as-built-groundwork-2026-09-28).
+Two live transaction documents can consume about 10.6 MiB of the shared SDRAM
+arena, plus candidate Sample/Instrument storage. Allocation failure must preserve
+the current session rather than evicting its dependencies. Host tests cover
+all 32 unassigned Instruments, shared Track references, missing unassigned assets
+and strict format rejection; physical validation remains open in
+[HV-048](../hardware-validation.md#hv-048--instrument-pool-and-project-20).

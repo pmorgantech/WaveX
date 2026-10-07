@@ -107,6 +107,7 @@ bool ProjectSession::Request(const ProjectOpMessage& request, bool external_busy
     status_.error = PROJECT_OK;
     owned_directory_ = paused_ = track_started_ = false;
     owned_snapshots_ = sample_ = track_ = 0;
+    std::fill_n(instrument_ids_, kInstrumentPoolCapacity, 0);
     phase_ = Phase::Allocate;
     return true;
 }
@@ -141,7 +142,7 @@ uint8_t ProjectSession::InstrumentError(uint8_t error) const {
     }
 }
 void ProjectSession::SnapshotPath(uint8_t track, char* out, size_t size) const {
-    std::snprintf(out, size, "%s/track%02u.wxi", directory_, track + 1);
+    std::snprintf(out, size, "%s/instrument%02u.wxi", directory_, track + 1);
 }
 void ProjectSession::Finish(uint8_t error) {
     result_ = error;
@@ -197,6 +198,13 @@ void ProjectSession::CaptureSession() {
     const auto& mix = mixer_.Pending();
     scratch_->master_gain = mix.master_gain;
     std::snprintf(directory_, sizeof(directory_), "0:/wavex/projects/%s", request_.name);
+    for (auto& instrument: scratch_->instruments)
+        instrument = {};
+    if (const auto* pool = SfzLoader::WorkingInstruments())
+        for (uint8_t i = 0; i < kInstrumentPoolCapacity; ++i)
+            if (pool->At(i).id)
+                SnapshotPath(
+                    i, scratch_->instruments[i].path, sizeof(scratch_->instruments[i].path));
     for (uint8_t t = 0; t < kNumTracks; ++t) {
         auto& target = scratch_->tracks[t];
         target.midi_in = SfzLoader::TrackMidiIn(t);
@@ -206,9 +214,12 @@ void ProjectSession::CaptureSession() {
         target.priority = SfzLoader::TrackPriority(t);
         target.program_change = SfzLoader::TrackProgramChange(t);
         target.mix = mix.tracks[t];
-        target.instrument_path[0] = 0;
-        if (SfzLoader::TrackLoaded(t))
-            SnapshotPath(t, target.instrument_path, sizeof(target.instrument_path));
+        target.instrument = kNoInstrument;
+        if (const auto* pool = SfzLoader::WorkingInstruments()) {
+            const auto id = SfzLoader::TrackInstrumentId(t);
+            if (id)
+                target.instrument = pool->Slot(id);
+        }
     }
     // Sample paths may be created by the Instrument snapshot jobs. Capture their
     // immutable metadata only after all resident dependencies have durable paths.
@@ -433,18 +444,17 @@ void ProjectSession::Pump() {
                     Finish(InstrumentError(SfzLoader::ProjectSnapshotError()));
                     break;
                 }
-                owned_snapshots_ |= static_cast<uint16_t>(1u << track_);
+                owned_snapshots_ |= uint32_t{1} << track_;
                 ++track_;
             }
-            while (track_ < kNumTracks && !scratch_->tracks[track_].instrument_path[0])
+            while (track_ < kInstrumentPoolCapacity && !scratch_->instruments[track_].path[0])
                 ++track_;
-            status_.progress = static_cast<uint8_t>(5 + track_ * 3);
-            if (track_ == kNumTracks) {
-                scratch_->sample_edits_present = true;
+            status_.progress = static_cast<uint8_t>(5 + track_ * 50 / kInstrumentPoolCapacity);
+            if (track_ == kInstrumentPoolCapacity) {
                 scratch_->sample_count = 0;
                 bool valid = true;
                 pool_.ForEach([&](const SamplePool::Record& record) {
-                    if (!record.used_by || !valid)
+                    if (!record.instrument_owners || !valid)
                         return;
                     if (scratch_->sample_count == Sequencer::kMaxProjectSamples ||
                         !CaptureProjectSample(record.payload,
@@ -462,8 +472,9 @@ void ProjectSession::Pump() {
                     Finish(FileError());
                 else
                     phase_ = Phase::Save;
-            } else if (!SfzLoader::BeginProjectSnapshot(track_,
-                                                        scratch_->tracks[track_].instrument_path)) {
+            } else if (!SfzLoader::BeginInstrumentSnapshot(
+                           SfzLoader::WorkingInstruments()->At(track_).id,
+                           scratch_->instruments[track_].path)) {
                 status_.failed_track = track_;
                 Finish(InstrumentError(SfzLoader::ProjectSnapshotError()));
             } else
@@ -577,16 +588,25 @@ void ProjectSession::Pump() {
                     Finish(InstrumentError(SfzLoader::ProjectTrackError()));
                     break;
                 }
+                instrument_ids_[track_] = SfzLoader::ProjectInstrumentId();
                 ++track_;
             }
-            while (track_ < kNumTracks && !scratch_->tracks[track_].instrument_path[0])
+            while (track_ < kInstrumentPoolCapacity && !scratch_->instruments[track_].path[0])
                 ++track_;
-            status_.progress = static_cast<uint8_t>(10 + track_ * 4);
-            if (track_ == kNumTracks) {
+            status_.progress = static_cast<uint8_t>(10 + track_ * 70 / kInstrumentPoolCapacity);
+            if (track_ == kInstrumentPoolCapacity) {
+                for (uint8_t t = 0; t < kNumTracks; ++t) {
+                    const auto ref = scratch_->tracks[t].instrument;
+                    const auto id = ref == kNoInstrument ? 0 : instrument_ids_[ref];
+                    if (!candidate_->tracks.Assign(t, id)) {
+                        Finish(PROJECT_DEPENDENCY);
+                        return;
+                    }
+                }
+                SfzLoader::RefreshProjectOwnership(candidate_->pool);
                 sample_ = 0;
                 phase_ = Phase::SampleEdits;
-            } else if (!SfzLoader::BeginProjectTrack(track_,
-                                                     scratch_->tracks[track_].instrument_path)) {
+            } else if (!SfzLoader::BeginProjectInstrument(scratch_->instruments[track_].path)) {
                 status_.failed_track = track_;
                 Finish(InstrumentError(SfzLoader::ProjectTrackError()));
             } else
@@ -596,33 +616,19 @@ void ProjectSession::Pump() {
             if (sample_ < scratch_->sample_count) {
                 const auto& saved = scratch_->samples[sample_++];
                 auto* record = candidate_->pool.FindByPath(saved.path);
-                if (!record || !record->used_by || !ApplyProjectSample(saved, record->payload))
+                if (!record || !record->instrument_owners ||
+                    !ApplyProjectSample(saved, record->payload))
                     Finish(PROJECT_DEPENDENCY);
                 break;
             }
             {
                 uint16_t referenced = 0;
                 candidate_->pool.ForEach([&](SamplePool::Record& r) {
-                    if (!r.used_by)
+                    if (!r.instrument_owners)
                         return;
                     ++referenced;
-                    if (!scratch_
-                             ->sample_edits_present) {  // legacy 1.0 file: default sample playback
-                        auto& m = r.payload.meta;
-                        m.start_frame = m.loop_start = 0;
-                        m.end_frame = m.loop_end = m.total_frames;
-                        m.gain_db_x10 = 0;
-                        m.fade_in_ms = m.fade_out_ms = kDefaultDeclickMs;
-                        m.loop_crossfade_ms = 0;
-                        m.flags &= ~SAMPLE_META_PERSISTENT_MASK;
-                        m.loop_enabled = 0;
-                        if (m.channel_mode != SAMPLE_CH_AS_RECORDED) {
-                            m.channel_mode = SAMPLE_CH_AS_RECORDED;
-                            ++m.generation;
-                        }
-                    }
                 });
-                if (scratch_->sample_edits_present && referenced != scratch_->sample_count)
+                if (referenced != scratch_->sample_count)
                     Finish(PROJECT_DEPENDENCY);
                 else
                     phase_ = Phase::Commit;
@@ -675,9 +681,9 @@ void ProjectSession::Pump() {
             }
             break;
         case Phase::Cleanup:
-            while (track_ < kNumTracks && !(owned_snapshots_ & (1u << track_)))
+            while (track_ < kInstrumentPoolCapacity && !(owned_snapshots_ & (1u << track_)))
                 ++track_;
-            if (track_ < kNumTracks) {
+            if (track_ < kInstrumentPoolCapacity) {
                 char path[128];
                 SnapshotPath(track_++, path, sizeof(path));
                 if (f_unlink(path) != FR_OK)

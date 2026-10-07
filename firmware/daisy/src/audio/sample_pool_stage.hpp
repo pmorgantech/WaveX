@@ -4,9 +4,9 @@
 namespace WaveX::AudioEngine {
 // Foreground-only private ownership table for a whole-Project load. The live
 // pool must remain immutable while Active(); its payloads stay allocated.
-// Candidate Tracks being replaced begin empty and load at most once.
-// A single-Track recall retains all other Tracks' ownership bits. This keeps
-// the loader's ordinary per-Track release from releasing a borrowed sample.
+// Whole-Project replacement starts with empty Instrument ownership. Bank
+// recall retains the full working Instrument table and its Sample owners;
+// borrowed PCM remains live until commit or rollback finishes.
 class SamplePoolStage {
    public:
     SamplePoolStage(SamplePool& live, SamplePool& candidate, SampleMemMgr& memory)
@@ -14,12 +14,15 @@ class SamplePoolStage {
     ~SamplePoolStage() { Rollback(); }
     SamplePoolStage(const SamplePoolStage&) = delete;
     SamplePoolStage& operator=(const SamplePoolStage&) = delete;
-    bool Begin(uint16_t retained_tracks = 0) {
+    bool Begin(uint16_t retained_tracks = 0, bool retain_instruments = false) {
         if (active_ || &live_ == &candidate_)
             return false;
         candidate_.CopyStateFrom(live_);
-        candidate_.ForEach(
-            [retained_tracks](SamplePool::Record& record) { record.used_by &= retained_tracks; });
+        candidate_.ForEach([retained_tracks, retain_instruments](SamplePool::Record& record) {
+            record.used_by &= retained_tracks;
+            if (!retain_instruments)
+                record.instrument_owners = 0;
+        });
         additions_ = false;
         active_ = true;
         return true;
@@ -27,7 +30,7 @@ class SamplePoolStage {
     // Additive preload preserves every live record, including unpinned orphans.
     // No old PCM is retired and no audio stop fence is needed at commit.
     bool BeginAdditions() {
-        if (!Begin(UINT16_MAX))
+        if (!Begin(UINT16_MAX, true))
             return false;
         additions_ = true;
         return true;
@@ -44,10 +47,10 @@ class SamplePoolStage {
         });
         active_ = false;
     }
-    // Replacement requires the audio stop fence and a COMPLETE prepared Track bank.
+    // Replacement requires the audio stop fence and a complete candidate Instrument/Track state.
     // BeginAdditions instead requires immutable live PCM/metadata throughout.
     // This metadata copy cannot fail or allocate. Only now retire old PCM
-    // that the new Tracks and explicit user pins do not retain.
+    // that candidate Instruments, explicit pins and render/voice holds do not retain.
     bool Commit() {
         if (!active_)
             return false;
@@ -63,6 +66,7 @@ class SamplePoolStage {
    private:
     void Release(SamplePool::Record& record) {
         const uint16_t id = record.sample_id;
+        record.instrument_owners = 0;  // private-only on rollback; releasable on commit
         if (record.payload.handle.len)
             memory_.release(&record.payload.handle);
         candidate_.Remove(id);

@@ -25,11 +25,11 @@
 //   turns that into a reason the UI shows. "The user unloads; the engine
 //   never guesses."
 //
-// Ownership: `used_by` is a 16-bit mask of the Tracks whose Instrument
-// references the sample; `pinned` marks a sample the user loaded explicitly
-// (Browse > Load), which only an explicit unload releases. A sample is
-// releasable when it is neither pinned nor used. The registry never frees
-// audio memory itself - it has no allocator - it tells the caller when.
+// Ownership: `instrument_owners` retains every working Instrument dependency,
+// including unassigned sounds. `used_by` derives the referencing Track mask
+// for display. Explicit user pins, render/Undo leases and retired voice holds
+// also prevent release. The registry never frees PCM itself; its caller owns
+// the allocator and must honor Releasable().
 //
 // HAL-free and host-tested (firmware/shared/tests/audio/sample_registry_test).
 // Main-loop only on the Daisy; nothing here is safe from the callback.
@@ -71,6 +71,7 @@ class SampleRegistry {
         uint16_t leases = 0;      ///< foreground render/Undo holds, independent of user pins
         bool retired = false;     ///< PCM may still be referenced by a sounding voice
         bool pinned = false;
+        uint32_t instrument_owners = 0;  ///< working Instrument storage-slot mask (not identity)
         uint32_t path_hash = 0;
         Payload payload{};
     };
@@ -173,7 +174,7 @@ class SampleRegistry {
     /// after - the registry does not touch it). False if the id is stale.
     bool Remove(uint16_t sample_id) {
         Record* r = Find(sample_id);
-        if (!r || r->leases) {
+        if (!r || r->leases || r->instrument_owners) {
             return false;
         }
         const uint16_t slot = SlotOf(sample_id);
@@ -194,6 +195,15 @@ class SampleRegistry {
         }
         const uint16_t bit = static_cast<uint16_t>(1u << track);
         r->used_by = used ? (r->used_by | bit) : (r->used_by & static_cast<uint16_t>(~bit));
+        return true;
+    }
+
+    bool SetInstrumentOwner(uint16_t id, uint8_t slot, bool owned) {
+        auto* r = Find(id);
+        if (!r || slot >= 32)
+            return false;
+        const uint32_t bit = uint32_t{1} << slot;
+        r->instrument_owners = owned ? r->instrument_owners | bit : r->instrument_owners & ~bit;
         return true;
     }
 
@@ -222,7 +232,8 @@ class SampleRegistry {
     /// Neither the user nor any Track holds it: the caller may free it.
     bool Releasable(uint16_t sample_id) const {
         const Record* r = Find(sample_id);
-        return r && !r->pinned && !r->leases && !r->retired && r->used_by == 0;
+        return r && !r->pinned && !r->leases && !r->retired && r->used_by == 0 &&
+               r->instrument_owners == 0;
     }
 
     /// Clears Track `track` from every entry and reports, through

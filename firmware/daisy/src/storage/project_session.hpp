@@ -77,7 +77,8 @@ class ProjectSession {
     struct Candidate {
         BankFile::Index bank;
         char bank_name[24]{};
-        AudioEngine::Tracks tracks;
+        AudioEngine::InstrumentPool instruments;
+        AudioEngine::Tracks tracks{&instruments};
         AudioEngine::SamplePool::Record records[AudioEngine::SamplePool::kCapacity];
         AudioEngine::SamplePool pool{records};
     };
@@ -118,7 +119,9 @@ class ProjectSession {
     Protocol::SceneStatusMessage scene_status_;
     Phase phase_ = Phase::Idle;
     uint32_t clone_offset_ = 0;
-    uint16_t sample_ = 0, owned_snapshots_ = 0;
+    uint16_t sample_ = 0;
+    uint32_t owned_snapshots_ = 0;
+    uint32_t instrument_ids_[kInstrumentPoolCapacity]{};
     uint8_t track_ = 0, result_ = Protocol::PROJECT_OK;
     bool reply_ = false, owned_directory_ = false, paused_ = false, track_started_ = false;
     bool scene_reply_ = false;

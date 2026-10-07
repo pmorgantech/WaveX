@@ -44,7 +44,8 @@ class BankSession {
     void RestoreProject(const char* name, const BankFile::Index& index);
     struct Candidate {
         Wxi::InstrumentFile document;
-        AudioEngine::Tracks tracks;
+        AudioEngine::InstrumentPool instruments;
+        AudioEngine::Tracks tracks{&instruments};
         AudioEngine::SamplePool::Record records[AudioEngine::SamplePool::kCapacity];
         AudioEngine::SamplePool pool{records};
     };

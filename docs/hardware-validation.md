@@ -5840,3 +5840,93 @@ recovery, WXI/Project recall, reboot and soak checks remain open. ESP32 flashing
 was followed by a deliberate fresh SRAM load for the known HV-034 UART restart
 issue; recovery is not fixed. Daisy persistent QSPI was unchanged. The separate
 debug Sample Save DMA issue and callback capacity findings remain open.
+
+## HV-048 — Instrument Pool and Project 2.0
+
+**Status:** Open — host/compile validation and selected two-board checks; full
+physical/listening, recovery, reboot and capacity acceptance remain pending.
+**Design:** [architecture §5.3](architecture.md#53-musical-ownership-hierarchy-target-design-revised-2026-10-05),
+[Project persistence](features/project-persistence.md),
+[Phase 2.5](roadmap.md#phase-25--sampler-instrument-layer).
+
+**Setup:** Matching protocol-13 firmware on both boards, writable test SD with
+short drum and pitched samples. Record image hashes, source commit, UART logs,
+SD failure diagnostics and audio/DWT evidence. Legacy Project files are
+incompatible: inspect and remove only old `.wxp` files and their owned Instrument
+snapshot directories, retaining source Samples, Instruments, Banks and Patterns;
+recreate a named Project using current firmware. Never use full-card formatting
+as Project cleanup.
+
+1. Create/import Instruments, replace and unassign Track bindings; verify sounds,
+   names, maps, edits and dependencies remain available for explicit reassign.
+   Share a sound between Tracks, edit it and verify both playback maps update;
+   MIDI routing, allocation override, Arp, pan/pitch trims and mixer stay independent.
+2. Duplicate the sound; verify edits to the duplicate do not change the source,
+   while Sample assets remain shared. Refuse removal of assigned or stale-ID/
+   revision objects. Unload must refuse Samples owned by unassigned Instruments,
+   render Undo or sounding/retired voices.
+3. Save shared, unassigned and empty Instruments; inspect Project format 2.0 and
+   WXI snapshot format 1.1 headers. New/Load/reboot must restore table identity,
+   Track links and Sample edits. Fill all 32 objects with fewer than 16 assigned
+   Tracks; further creation/import/recall must refuse without evicting state.
+4. Make a later unassigned snapshot/dependency unavailable and Load. Verify full
+   rollback: old sound identities, PCM, edits, names and Undo remain intact.
+   Repeat with cancellation, low memory and card interruption. Retain partial
+   results and exercise [HV-007](#hv-007--project-save-load-and-recovery) recovery.
+5. Measure worst-case callback/control timing during shared edits, Pool saturation,
+   Project transactions and Sample ownership updates. Exercise both oscillators,
+   full maps and all Tracks; no deadline/capacity claim follows from host results.
+
+**Pass criteria:** Pool lifetime is independent of Track assignment; shared sound
+edits are coherent; failed operations preserve live state; versioned persistence
+restores assigned and unassigned definitions. Audio, physical controls, recovery,
+reboot and capacity acceptance require separate recorded hardware results.
+
+**Blockers:** Identity-addressed Pool commands/UI and independent Instrument
+selection/audition are not exposed yet, so their physical procedures await that
+migration step. Legacy test-card cleanup remains pending: the card is not
+host-mounted and the current console exposes no file-delete operation. A new-format
+Project was created and recalled as recorded below; old Projects are rejected,
+not migrated. Existing HV-034 UART peer restart, SD/DMA recovery findings and
+85.3713%, 86.5040% and 121.8796% callback observations remain unresolved gates.
+
+**2026-10-06 verification — partial:** production ESP32 and Daisy images compile;
+shared 528, Daisy 1080 and ESP32 591 host tests pass (including the late-import
+failure regression). All 98 loader/Project session cases pass AddressSanitizer
+with leak detection (`logs/instrument-pool-asan.log`). Tests cover all 32
+unassigned objects, shared identities, independent Duplicate edits, dirty sound
+retention, stale IDs/revisions, missing unassigned assets and candidate rollback.
+
+Three two-board checks pass (`logs/instrument-pool-persistence-hil-final.xml`,
+`logs/hil-20261007-020304.log`): two imports retain their shared Samples after both
+Tracks are unassigned; quick assignment retains the previous Instrument's
+Samples; Project Save/New/Load restores an unassigned seven-zone Instrument and
+refuses dependency unload while all Tracks remain empty. The new saved fixture
+is `HIL Pool 38616588547994`. This does not establish separate Pool UI, shared
+held-note listening, full-capacity board operation, reboot or recovery acceptance.
+
+The first SRAM Save failed with `SDIO buf=3002c934`, exposing the Project session's
+embedded FatFs window in D2 (`logs/instrument-pool-persistence-hil.xml`). The
+linker now retains that owner in AXI (`s_project_session=2404d2cc`), and the final
+save/load checks above pass with the existing SD/AXI and heap constraints intact.
+The separate Sample Save DMA issue remains open. The `-Og` and `-O2` SRAM profiles
+exceed linked memory/heap limits; the `-Os` functional image fits. Production
+`-O2` compile/placement checks pass, without a new DWT or capacity claim.
+
+The three-check run used Daisy volatile SRAM ELF SHA-256:
+`3305fbfdaa479916740292e301324ac662dddb8e131a6470eec1cc3e4de712f9`.
+
+After formatting and clean staged hooks, the final installed pair passes two
+checks: SFZ import admits and releases a voice, and Project Save/New/Load again
+retains an unassigned seven-zone Instrument (`logs/instrument-pool-installed-pair.xml`,
+`logs/hil-20261007-021019.log`). The second fresh fixture is
+`HIL Pool 39033627457872`; voice admission is not a listening or timing result.
+Installed image SHA-256:
+
+- ESP32 persistent app:
+  `5e9e772a128fddf851ea23c01118a15c5fb9514ae120d9be5dc35317508af2a4`.
+- Daisy volatile `-Os` SRAM ELF:
+  `8255afed0fa40d24488fe397798333229930af5f8a4fb031fa19d1dc3739b62f`.
+
+Daisy persistent QSPI is unchanged. Failed debug build and initial hardware
+transcripts are retained; no memory guard was relaxed.

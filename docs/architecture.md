@@ -215,7 +215,7 @@ Key subsystems:
   [Instrument reconstruction](features/instrument-model.md#oscillator-reconstruction-2026-09-29-bench-acceptance-open).
   Hardware performance/listening acceptance remains open in HV-043.
 - **Sample streaming**: triple-buffered SD read slots with ready/consumed flags; `PumpWavIO()` refills while the callback drains; conversion (mono/stereo → output mode, resampling via the fixed-point linear interpolator in `linear_resampler.hpp`) happens in the pump path, not the callback's per-sample loop; `rb_push_frames()` batches ring-buffer writes with minimal barriers.
-- **Sample RAM**: `memory.h` slab (32 B–1 KB classes) + extent (16 KiB pages) allocator over a 60 MB arena; the final 4 MiB contains a 512 KiB Sample Registry and 3.5 MiB offline-render scratch. `sdram_layout.h` is the single ownership map. Stats report the complete reserved pool to the UI via `MSG_STATUS_RESPONSE`/`SampleMemStatusMessage`.
+- **Sample RAM**: `memory.h` slab (32 B–1 KB classes) + extent (16 KiB pages) allocator over a 60 MB arena; the final 4 MiB contains the Sample Registry, foreground WXI document, Instrument Pool and offline-render scratch. `sdram_layout.h` is the single ownership map. Stats report the complete reserved pool to the UI via `MSG_STATUS_RESPONSE`/`SampleMemStatusMessage`.
   Resident WAV loads run as foreground `SampleLoadJob` phases, with at most
   4 KiB of payload read per main-loop pass through aligned AXI SRAM scratch.
   The file and allocation remain job-owned until the complete PCM, sidecar
@@ -534,19 +534,27 @@ It must not borrow a user Track or overwrite its unsaved sound. Define release,
 replacement, link-loss and storage admission before exposing this operation.
 Sample-file audition can continue to use the existing singleton stream.
 
-**Migration status:** Sample Browse Import is independent of Tracks on this
-branch. Instrument editors, WXI/SFZ loading, Bank recall, Project persistence and
-Sample Manager's explicit quick assignment still use the legacy Track-owned
-sound model. They are not an Instrument Pool implementation. See the remaining
-steps in [roadmap](roadmap.md#phase-25--sampler-instrument-layer).
+**Migration status (2026-10-06):** Sample Browse Import is independent of
+Tracks. The backend now owns 32 working Instruments, with boot-scoped IDs,
+revisions, shared Track bindings, Duplicate and guarded removal. Sound Undo
+belongs to the Instrument; Sample ownership includes unassigned Instruments.
+The fixed CPU-only SDRAM pool uses 139,648 bytes inside a 192 KiB reservation;
+allocation refusal preserves the existing sound. Track playback still consumes
+prepared snapshots, never mutable Pool records in the callback.
 
-Keep existing WXI/SFZ/WXB readers. New Project persistence needs a versioned
-Instrument table and Track references, translating each legacy Track-owned sound
-into a distinct Instrument without guessing shared identity from names or paths.
-Reference-aware Sample retention, bounded pool memory admission, failed-import
-rollback and coherent Project publication precede pool UI adoption. Pool capacity
-must be selected from measured memory budgets, not assumed to match 16 Tracks or
-128 Bank slots.
+Project format **2.0** saves every working Instrument into a WXI snapshot table
+and stores compact Track references, preserving shared identities and unassigned
+sounds. Legacy Projects are deliberately rejected; recreate test Projects in the
+new format rather than maintaining migration code. WXI exports stamp file
+version **1.1**; WXI/SFZ/WXB import remains available. File format versions are
+independent of firmware and wire protocol versions.
+
+Editors, import/New and quick Sample assignment still address a selected Track
+through the existing wire commands. Those operations create/modify Pool-owned
+objects, but separate Instrument selection, identity-addressed commands, a Pool
+browser and unassigned Instrument audition remain migration work. See the
+remaining steps in [roadmap](roadmap.md#phase-25--sampler-instrument-layer) and
+[HV-048](hardware-validation.md#hv-048--instrument-pool-and-project-20).
 
 Patterns continue to own time and locks; changing Pattern does not replace
 Project sounds. Scenes and Songs reference their defined content and retain
@@ -684,7 +692,7 @@ These rules are mandatory for all new code. Most past instability (SPI corruptio
 |---|---|---|
 | ITCM/DTCM | 64/128 KB | measured hot code/read-only tables / stack, **not DMA-reachable**; static DTCM is link-capped at 64 KB to preserve at least 64 KB for descending stacks |
 | AXI + D2/D3 SRAM | 512 KiB AXI + 352 KiB D2/D3 | audio ring buffer, DMA slots, link buffers, foreground Track state, bss |
-| SDRAM (external) | 64 MB | 60 MiB sample arena + 512 KiB Sample Registry + 32 KiB foreground WXI document + 3552 KiB offline-render scratch (`sdram_layout.h`) |
+| SDRAM (external) | 64 MB | 60 MiB sample arena + 512 KiB Sample Registry + 32 KiB foreground WXI document + 192 KiB foreground Instrument Pool + 3360 KiB offline-render scratch (`sdram_layout.h`) |
 | QSPI flash | 8 MB | application (BOOT_QSPI via Daisy bootloader) |
 | SD card | up to SDXC | samples, projects/presets, rendered files |
 

@@ -4,6 +4,7 @@
 
 #include "audio/arp_config.hpp"
 #include "audio/bank_map.hpp"
+#include "audio/instrument_pool_limits.hpp"
 #include "audio/note_policy.hpp"
 #include "audio/track_mix.hpp"
 #include "sequencer/pattern_data.hpp"
@@ -32,10 +33,13 @@ struct ProjectSample {
     uint8_t loop_crossfade_ms = 0;
     uint8_t preparation_flags = 0;  // SampleMetaFlags persistent subset only
 };
+struct ProjectInstrument {
+    char path[Protocol::BROWSE_PATH_MAX]{};  // one snapshot per working sound, assigned or not
+};
 struct ProjectTrack {
     Allocation::Override allocation;
     Arp::Config arp;
-    char instrument_path[Protocol::BROWSE_PATH_MAX]{};
+    uint8_t instrument = kNoInstrument;  // durable table index, never a runtime ID
     uint8_t midi_in = Protocol::TRACK_MIDI_IN_OMNI;
     uint8_t poly_limit = 0, priority = 0;
     bool program_change = true;
@@ -78,7 +82,7 @@ struct Project {
     uint8_t quantize = 0;  // 0 off, 1 step, 2 half-step
     Protocol::GlobalLfoSettings global_lfo;
     float master_gain = 1;
-    bool sample_edits_present = true;  // decoder provenance; not a native-layout file field
+    ProjectInstrument instruments[kInstrumentPoolCapacity]{};
     uint16_t sample_count = 0;
     ProjectSample samples[kMaxProjectSamples]{};
     ProjectTrack tracks[kMaxTracks]{};

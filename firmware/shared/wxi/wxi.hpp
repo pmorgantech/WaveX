@@ -51,7 +51,7 @@ namespace Wxi {
 static constexpr uint16_t kFileType = 1;
 // Major 1: a reader rejects a major it does not know. Minor bumps are
 // additive field/chunk growth, which the skip rules above already absorb.
-static constexpr uint16_t kFileVersion = 0x0100;  // 1.0
+static constexpr uint16_t kFileVersion = 0x0101;  // 1.1: allocation and oscillator playback
 
 // Matches AudioEngine::kInstrumentNameBytes and TrackBindingMessage::name - a
 // name that survives a save must survive the trip to the frontend too.
@@ -95,7 +95,8 @@ enum ChunkId : uint16_t {
     kChunkAllocation = 0x0070,
 };
 
-static constexpr uint16_t kChunkVersion = 0x0100;  // every chunk is 1.0 today
+static constexpr uint16_t kChunkVersion =
+    0x0100;  // base chunks; extensions version their own layout
 
 enum class Result : uint8_t {
     Ok,

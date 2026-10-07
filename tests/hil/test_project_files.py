@@ -40,9 +40,12 @@ def empty_project(esp32, daisy):
     _files(esp32)
     _confirmed(esp32, "New", 3)
     daisy.wait_state(voices=0, streaming=0)
+    # New releases Instrument owners; explicit imports remain pinned.
+    daisy.reset_samples()
     yield
     _files(esp32)
     _confirmed(esp32, "New", 3)
+    daisy.reset_samples()
     esp32.home()
 
 

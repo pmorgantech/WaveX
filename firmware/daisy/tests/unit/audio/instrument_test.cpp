@@ -357,8 +357,12 @@ TEST(InstrumentTest, ChokeGroupAndRegionFlowThrough) {
 
 // Tracks routes a slot to its instrument and resolves through it.
 TEST(InstrumentTest, BankResolvesThroughSlot) {
-    Tracks tracks;
-    tracks.At(4).instrument.osc[0].zones[0] = MakeZone(1, 0, 127, 1, 127);
+    InstrumentPool instruments;
+    Tracks tracks{&instruments};
+    auto* sound = instruments.Create();
+    ASSERT_TRUE(sound);
+    ASSERT_TRUE(tracks.Assign(4, sound->id));
+    sound->sound.osc[0].zones[0] = MakeZone(1, 0, 127, 1, 127);
     FakeSampleBank samples;
     VoiceTriggerParams out[kMaxLayerTriggers];
 
@@ -371,7 +375,8 @@ TEST(InstrumentTest, BankResolvesThroughSlot) {
 }
 
 TEST(InstrumentTest, BankSlotOutOfRangeIsSafe) {
-    Tracks tracks;
+    InstrumentPool instruments;
+    Tracks tracks{&instruments};
     FakeSampleBank samples;
     VoiceTriggerParams out[kMaxLayerTriggers];
     EXPECT_EQ(tracks.ResolveNote(200, 60, 100, samples.Resolver(), out, kMaxLayerTriggers), 0);
@@ -395,21 +400,25 @@ TEST(InstrumentTest, FreshInstrumentHasIdentityModSlots) {
 }
 
 TEST(InstrumentTest, ModSlotsAreIndependentPerInstrumentAndPerSlotIndex) {
-    Tracks tracks;
+    InstrumentPool instruments;
+    Tracks tracks{&instruments};
     ModSlot a;
     a.source = SRC_LFO1;
     a.dest = DEST_CUTOFF;
     a.depth = 12345;
-    tracks.At(2).instrument.mod_slots[3] = a;
+    auto* sound = instruments.Create();
+    ASSERT_TRUE(sound);
+    ASSERT_TRUE(tracks.Assign(2, sound->id));
+    sound->sound.mod_slots[3] = a;
 
     // A different slot index on the same instrument is untouched.
-    EXPECT_EQ(tracks.At(2).instrument.mod_slots[4].source, SRC_NONE);
+    EXPECT_EQ(tracks.InstrumentAt(2).mod_slots[4].source, SRC_NONE);
     // A different instrument slot entirely is untouched.
-    EXPECT_EQ(tracks.At(5).instrument.mod_slots[3].source, SRC_NONE);
+    EXPECT_EQ(tracks.InstrumentAt(5).mod_slots[3].source, SRC_NONE);
     // The written entry reads back exactly.
-    EXPECT_EQ(tracks.At(2).instrument.mod_slots[3].source, SRC_LFO1);
-    EXPECT_EQ(tracks.At(2).instrument.mod_slots[3].dest, DEST_CUTOFF);
-    EXPECT_EQ(tracks.At(2).instrument.mod_slots[3].depth, 12345);
+    EXPECT_EQ(tracks.InstrumentAt(2).mod_slots[3].source, SRC_LFO1);
+    EXPECT_EQ(tracks.InstrumentAt(2).mod_slots[3].dest, DEST_CUTOFF);
+    EXPECT_EQ(tracks.InstrumentAt(2).mod_slots[3].depth, 12345);
 }
 
 // --- Sample-record inheritance and Instrument defaults vs zone overrides ---
@@ -610,9 +619,10 @@ TEST(InstrumentTest, FreshInstrumentHasNoOrigin) {
     // resolve against, rather than a guess at a registry.
     Instrument ins;
     EXPECT_EQ(ins.origin, InstrumentOrigin::None);
-    Tracks tracks;
+    InstrumentPool instruments;
+    Tracks tracks{&instruments};
     for (uint8_t s = 0; s < kNumTracks; ++s) {
-        EXPECT_EQ(tracks.At(s).instrument.origin, InstrumentOrigin::None);
+        EXPECT_EQ(tracks.InstrumentAt(s).origin, InstrumentOrigin::None);
     }
 }
 
@@ -631,7 +641,8 @@ static uint8_t OnMidiChannel(uint8_t display_channel) {
 // is precisely the 1:1 mapping the engine had before Tracks had a midi_in.
 // A user who never opens the Track page must hear no change.
 TEST(TrackRoutingTest, DefaultIsOneChannelPerTrack) {
-    Tracks tracks;
+    InstrumentPool instruments;
+    Tracks tracks{&instruments};
     // Track index t is displayed as "Track t+1" and listens on MIDI t+1:
     // Track 1 -> MIDI 1, straight down the line.
     for (uint8_t t = 0; t < kNumTracks; ++t) {
@@ -648,7 +659,8 @@ TEST(TrackRoutingTest, DefaultIsOneChannelPerTrack) {
 // Several Tracks on one channel is a layer - the point of routing on the
 // backend rather than filtering on the frontend.
 TEST(TrackRoutingTest, OmniTracksAllHearEveryChannel) {
-    Tracks tracks;
+    InstrumentPool instruments;
+    Tracks tracks{&instruments};
     tracks.At(2).midi_in = WaveX::Protocol::TRACK_MIDI_IN_OMNI;
     tracks.At(7).midi_in = WaveX::Protocol::TRACK_MIDI_IN_OMNI;
     for (uint8_t t = 0; t < kNumTracks; ++t) {
@@ -666,7 +678,8 @@ TEST(TrackRoutingTest, OmniTracksAllHearEveryChannel) {
 }
 
 TEST(TrackRoutingTest, TwoTracksOnOneChannelBothFire) {
-    Tracks tracks;
+    InstrumentPool instruments;
+    Tracks tracks{&instruments};
     tracks.At(0).midi_in = 5;
     tracks.At(9).midi_in = 5;
     // Track 4 defaults to MIDI 5 (t+1), so it is a third listener on this
@@ -686,7 +699,8 @@ TEST(TrackRoutingTest, TwoTracksOnOneChannelBothFire) {
 // layers onto it rather than stealing it - the behaviour that makes "two
 // Tracks omni" a layer, seen here with an ordinary channel.
 TEST(TrackRoutingTest, DefaultsAlsoLayerOnTheSameChannel) {
-    Tracks tracks;
+    InstrumentPool instruments;
+    Tracks tracks{&instruments};
     tracks.At(0).midi_in = 5;  // Track 4 already listens on MIDI 5 by default
 
     uint8_t out[kNumTracks];
@@ -697,7 +711,8 @@ TEST(TrackRoutingTest, DefaultsAlsoLayerOnTheSameChannel) {
 }
 
 TEST(TrackRoutingTest, OffTracksHearNothing) {
-    Tracks tracks;
+    InstrumentPool instruments;
+    Tracks tracks{&instruments};
     for (uint8_t t = 0; t < kNumTracks; ++t) {
         tracks.At(t).midi_in = WaveX::Protocol::TRACK_MIDI_IN_OFF;
     }
@@ -711,7 +726,8 @@ TEST(TrackRoutingTest, OffTracksHearNothing) {
 // note. The engine's RouteNote() handles that case; here we pin down that
 // Off really does exclude it from channel fan-out.
 TEST(TrackRoutingTest, OffTrackIsSkippedButOthersStillFire) {
-    Tracks tracks;
+    InstrumentPool instruments;
+    Tracks tracks{&instruments};
     tracks.At(3).midi_in = WaveX::Protocol::TRACK_MIDI_IN_OFF;
 
     uint8_t out[kNumTracks];
@@ -726,7 +742,8 @@ TEST(TrackRoutingTest, OffTrackIsSkippedButOthersStillFire) {
 // The fan-out writes at most `max` entries. A caller sizing its buffer at
 // fewer than 16 must not be overrun.
 TEST(TrackRoutingTest, FanOutRespectsTheCallersCapacity) {
-    Tracks tracks;
+    InstrumentPool instruments;
+    Tracks tracks{&instruments};
     for (uint8_t t = 0; t < kNumTracks; ++t) {
         tracks.At(t).midi_in = WaveX::Protocol::TRACK_MIDI_IN_OMNI;
     }
@@ -742,13 +759,16 @@ TEST(TrackRoutingTest, FanOutRespectsTheCallersCapacity) {
 // Settings survive an Instrument being replaced: they describe the Track's
 // place in the machine, not the sound bound to it (§2.1).
 TEST(TrackRoutingTest, SettingsAreIndependentOfTheInstrument) {
-    Tracks tracks;
+    InstrumentPool instruments;
+    Tracks tracks{&instruments};
     tracks.At(6).midi_in = WaveX::Protocol::TRACK_MIDI_IN_OMNI;
     tracks.At(6).poly_limit = 4;
     tracks.At(6).priority = 2;
     tracks.At(6).program_change = 1;
 
-    tracks.At(6).instrument = Instrument{};  // a new sound lands on the Track
+    auto* sound = instruments.Create();
+    ASSERT_TRUE(sound);
+    ASSERT_TRUE(tracks.Assign(6, sound->id));
 
     EXPECT_EQ(tracks.At(6).midi_in, WaveX::Protocol::TRACK_MIDI_IN_OMNI);
     EXPECT_EQ(tracks.At(6).poly_limit, 4);
@@ -757,7 +777,8 @@ TEST(TrackRoutingTest, SettingsAreIndependentOfTheInstrument) {
 }
 
 TEST(TrackRoutingTest, ResetRoutingRestoresMultiMode) {
-    Tracks tracks;
+    InstrumentPool instruments;
+    Tracks tracks{&instruments};
     for (uint8_t t = 0; t < kNumTracks; ++t) {
         tracks.At(t).midi_in = WaveX::Protocol::TRACK_MIDI_IN_OFF;
     }
@@ -765,4 +786,46 @@ TEST(TrackRoutingTest, ResetRoutingRestoresMultiMode) {
     for (uint8_t t = 0; t < kNumTracks; ++t) {
         EXPECT_EQ(tracks.At(t).midi_in, t + 1) << "track " << int(t);
     }
+}
+
+TEST(InstrumentPoolTest, TrackReferencesShareSoundAndUnassignPreservesIt) {
+    InstrumentPool pool;
+    Tracks tracks{&pool};
+    auto* sound = pool.Create();
+    ASSERT_NE(sound, nullptr);
+    sound->sound.origin = InstrumentOrigin::Built;
+    ASSERT_TRUE(tracks.Assign(0, sound->id));
+    ASSERT_TRUE(tracks.Assign(15, sound->id));
+    tracks.At(15).midi_in = 3;
+    sound->sound.filter.cutoff_hz = 1234;
+    EXPECT_FLOAT_EQ(tracks.InstrumentAt(0).filter.cutoff_hz, 1234);
+    EXPECT_FLOAT_EQ(tracks.InstrumentAt(15).filter.cutoff_hz, 1234);
+    EXPECT_EQ(tracks.References(sound->id), 0x8001);
+    EXPECT_FALSE(tracks.Remove(sound->id));
+    ASSERT_TRUE(tracks.Assign(0, 0));
+    ASSERT_TRUE(tracks.Assign(15, 0));
+    EXPECT_EQ(tracks.Bound(0), nullptr);
+    EXPECT_EQ(pool.Find(sound->id), sound);
+    EXPECT_EQ(tracks.At(15).midi_in, 3);
+    EXPECT_EQ(pool.Count(), 1);
+}
+
+TEST(InstrumentPoolTest, StorageReuseAndProjectReplacementNeverReuseAnId) {
+    InstrumentPool pool;
+    auto* first = pool.Create();
+    ASSERT_TRUE(first);
+    const uint32_t old = first->id;
+    ASSERT_TRUE(pool.Remove(old));
+    auto* replacement = pool.Create();
+    ASSERT_TRUE(replacement);
+    EXPECT_GT(replacement->id, old);
+    EXPECT_EQ(pool.Find(old), nullptr);
+    InstrumentPool next_project;
+    auto* next = next_project.Create();
+    ASSERT_TRUE(next);
+    EXPECT_GT(next->id, replacement->id);
+    std::printf("Instrument Pool: %zu bytes; Record: %zu; Tracks: %zu\n",
+                sizeof(InstrumentPool),
+                sizeof(InstrumentPool::Record),
+                sizeof(Tracks));
 }

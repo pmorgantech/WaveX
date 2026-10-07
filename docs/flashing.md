@@ -179,7 +179,13 @@ The two Daisy profiles intentionally have different memory timing:
 `DEBUG_OPT` defaults to `-Og` for stepping; the persistent build is `-O2`
 (`WAVEX_DAISY_OPT`, since 2026-09-04), so the debug profile differs from it in
 optimization level as well as in memory placement. Pass `DEBUG_OPT=-O2` to
-match the optimization level when chasing something timing-sensitive. Only WaveX's
+match the optimization level when chasing something timing-sensitive.
+On `feature/instrument-pool` (2026-10-06), the `-Og` and `-O2` SRAM images exceed
+linked memory/heap constraints; use `make daisy-debug DEBUG_OPT=-Os` for functional
+bench work until the footprint is reduced. Production `-O2` still builds; the
+size-optimized SRAM image does not establish production callback capacity. See
+[HV-048](hardware-validation.md#hv-048--instrument-pool-and-project-20).
+Only WaveX's
 own sources get `DEBUG_OPT`: the vendor archives (libDaisy, the HAL, FatFS,
 the USB stacks) are built `-Os` in this profile
 (`WAVEX_SRAM_DEBUG_VENDOR_OPT`, since 2026-09-13), because at `-O0` they were

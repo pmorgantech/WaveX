@@ -174,11 +174,10 @@ Load stages and validates the index privately. Only after every Track/sample
 dependency succeeds does the Project commit install the Bank with the Pool,
 Tracks and mixer. A missing/corrupt Bank, failed close or later Track failure
 preserves the previous selection and revision. Successful New or Load with an
-empty Bank path clears the selection, including older Projects saved without a
-Bank reference. Every successful replacement advances the Bank revision and
+empty Bank path clears the selection. Every successful replacement advances the Bank revision and
 publishes readback, invalidating stale Bank confirmations.
 
-Restoration admits only the Project's Track snapshot dependencies. It does not
+Restoration admits the Project's complete Instrument table dependencies, including unassigned sounds. It does not
 recall a Bank slot or preload Bank-only WAVs; missing Bank-only samples therefore
 do not prevent Project Load. Preload and Program Change/explicit recall retain
 their existing admission and failure rules. User pins remain session-owned and
@@ -186,7 +185,7 @@ are not reconstructed from the Bank reference. Reboot still requires explicit
 Project Load; there is no automatic startup Project recall.
 
 **V1 decision, 2026-09-18:** retain explicit immutable named-copy editing.
-Tracks already own editable sound copies, and Store/Clear/Copy/Move publish
+The Instrument Pool owns editable working sounds, and Store/Clear/Copy/Move publish
 reviewable destinations. An unsaved Bank copy would introduce another mutable
 owner, dirty state and discard/recovery lifecycle without an established workflow
 requirement. Revisit it when repeated editing demonstrates that cost is justified;
@@ -294,13 +293,13 @@ extensions, failure cleanup and source preservation.
 Host tests establish no SD durability, recall latency or MIDI behavior.
 The two-board Bank HIL case and its timing readback are described below.
 
-Session tests cover private Track copies, preserved routing/shared sample
+Session tests cover private Instrument staging and Track references, preserved routing/shared sample
 ownership, newly admitted PCM rollback, missing dependencies, full media,
 stale/busy requests and explicit replacement confirmation. Preload tests cover
 shared/new dependencies, preserved unpinned records, late-failure rollback,
 reserve-aware memory refusal, repeated/empty Banks and all 128 slots with both
 full oscillator maps. MIDI cases cover matched/Omni/Off routing, opt-out,
-all 16 targets, busy rejection, repeat events, independent copies and rollback
+all 16 targets, busy rejection, repeat events, shared sound bindings and rollback
 for missing dependencies or an unacknowledged target stop. Wire/dispatch tests
 reject malformed messages; real-LVGL tests cover confirmation, Track changes,
 stale/offline status, stable slot selection, no mutation replay and idle rendering.
@@ -383,3 +382,13 @@ tracked in [HV-037](../hardware-validation.md#hv-037--project-wide-midi-bank-sel
 - [Track, Instrument and Bank ownership](track-and-patch-model.md)
 - [Project persistence](project-persistence.md)
 - [Instrument model](instrument-model.md)
+
+### Instrument Pool recall boundary (2026-10-06)
+
+A recall imports one new working Instrument into the Project Pool. All matching
+Program Change targets reference that same sound while preserving their own MIDI,
+allocation, Arp and mixer settings. Editing the recalled sound affects all its
+bindings; Duplicate provides an independent sound. Replaced Instruments remain
+in the Pool. The 32-object capacity is independent of the 128 Bank slots, and a
+full Pool rejects recall before changing targets. WXB storage remains an immutable
+numbered collection; working edits never rewrite it implicitly.

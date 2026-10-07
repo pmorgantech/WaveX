@@ -403,9 +403,11 @@ class Daisy(Target):
         return self.msg(self.MSG_SAMPLE_UNLOAD, struct.pack("<H", sample_id))
 
     def reset_samples(self):
-        """Unbinds every sample-bound Track and unloads every resident WAV, so
-        a run leaves the Daisy the way it found it. Instrument-held Tracks
-        are left alone (only the load handshake can free an import)."""
+        """Unassign sample-bound Tracks and request unload of unowned Samples.
+
+        Working Instruments retain dependencies after unassign. Use Project New
+        first when a bench fixture needs to clear all Instrument ownership.
+        """
         for t, state in self.tracks().items():
             if state.startswith("sample:"):
                 self.unbind_track(t)

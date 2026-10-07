@@ -115,6 +115,8 @@ SECTIONS
         *(.bss._ZN5WaveX11AudioEngineL5s_wavE)
         /* SampleLoadJob owns the FIL sector window used by SDMMC. */
         *(.bss._ZN5WaveX11AudioEngineL13s_sample_loadE)
+        /* Project file adapter and Bank-reference reader embed FIL windows. */
+        *(.bss._ZN5WaveX11AudioEngineL17s_project_sessionE)
         /* Saved Sample metadata uses its own read-only FIL sector window. */
         *(.bss._ZN5WaveX7Storage12_GLOBAL__N_114reader_storageE)
         *(.bss._ZN5WaveX11AudioEngineL12s_sd_buffersE)

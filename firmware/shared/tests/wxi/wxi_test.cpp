@@ -317,6 +317,7 @@ TEST(WxiCodec, HeaderTotalLenMatchesBytesWritten) {
     ASSERT_EQ(r.ReadHeader(type, version, total_len), Wxcf::Result::Ok);
     EXPECT_EQ(type, Wxi::kFileType);
     EXPECT_EQ(version, Wxi::kFileVersion);
+    EXPECT_EQ(version, 0x0101);  // current saved Instrument format: 1.1
     EXPECT_EQ(total_len, io.buf.size());
 }
 

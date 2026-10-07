@@ -1223,7 +1223,8 @@ void PumpTrackBinding() {
 
 bool UnloadSample(uint16_t sample_id) {
     if (s_recording.Get().Owns(sample_id) ||
-        (s_pool && s_pool->Find(sample_id) && s_pool->Find(sample_id)->leases))
+        (s_pool && s_pool->Find(sample_id) &&
+         (s_pool->Find(sample_id)->leases || s_pool->Find(sample_id)->instrument_owners)))
         return false;
     if (SfzLoader::Busy()) {
         WAVEX_HOT_PATH_LOG("SAMPLE_UNLOAD: Instrument loader busy");
@@ -1250,7 +1251,6 @@ bool UnloadSample(uint16_t sample_id) {
     // A zone bound to what we are about to free must not keep resolving to
     // a sample_id that no longer exists - drop the binding first rather than
     // leave one that OnNoteOn would silently fail to resolve.
-    SfzLoader::ForgetLoadedSample(sample_id);
     // Tell the frontend the record is gone: the same message with the
     // resident flag clear, so its cache drops the entry instead of listing a
     // sample that no longer exists.
@@ -2609,6 +2609,9 @@ void OnControlChange(const ControlChangeMessage& ctrl_msg) {
     const uint8_t track = ctrl_msg.channel & 0x0Fu;
     bool para_changed = false;
     bool voice_changed = false;
+    const bool track_trim = ctrl_msg.parameter == PARAM_PAN || ctrl_msg.parameter == PARAM_PITCH;
+    if (!track_trim && (SfzLoader::Busy() || !SfzLoader::TrackInstrumentId(track)))
+        return;
 
     // Start from what this Track's Instrument already says, so a knob moves
     // one field and leaves the rest of the Instrument's sound alone.
@@ -2693,12 +2696,17 @@ void OnControlChange(const ControlChangeMessage& ctrl_msg) {
         s_para_mailbox.Publish(s_para_pending);
     }
     if (voice_changed) {
-        // The Instrument is the store; publish what it now says, for this
-        // Track only, so a knob on Track 3 cannot move Track 5's held notes.
-        SfzLoader::SetInstrumentFilter(track, filter);
-        SfzLoader::SetInstrumentEnv(track, env);
-        s_track_live_updates.Publish(ComposeTrackLive(track, filter, env));
-        PublishSequencerVoiceMap(static_cast<uint16_t>(1u << track));
+        // Instrument edits reach every binding; performance trims stay on this Track.
+        if (!track_trim) {
+            SfzLoader::SetInstrumentFilter(track, filter);
+            SfzLoader::SetInstrumentEnv(track, env);
+        }
+        const uint16_t linked =
+            track_trim ? static_cast<uint16_t>(1u << track) : SfzLoader::LinkedTracks(track);
+        for (uint8_t t = 0; t < kNumTracks; ++t)
+            if (linked & (1u << t))
+                s_track_live_updates.Publish(ComposeTrackLive(t, filter, env));
+        PublishSequencerVoiceMap(linked);
         if (!WaveX::PatternStore::BlocksEdits()) {
             WaveX::Sequencer::SequencerCommand command;
             command.type = WaveX::Sequencer::SequencerCommandType::RecordControl;
@@ -3145,9 +3153,9 @@ void PumpSampleProcess() {
     auto& session = s_sample_process.Get();
     session.Pump();
     if (session.Changed()) {
-        PublishSequencerVoiceMap(static_cast<uint16_t>(1u << session.ChangedTrack()));
+        PublishSequencerVoiceMap(SfzLoader::LinkedTracks(session.ChangedTrack()));
         PushAllSampleMeta(session.ChangedSample());
-        PushTrackBinding(session.ChangedTrack());
+        PushTrackBinding(0xff);
     }
     if (session.ReplyPending() &&
         Comm::LinkSend(MSG_SAMPLE_PROCESS_STATUS, &session.Status(), sizeof(session.Status())) >= 0)
@@ -3744,11 +3752,16 @@ void OnTrackStateRequest(const TrackStateRequest& request) {
     SfzLoader::OnTrackStateRequest(request);
 }
 static void PublishInstrumentSound(uint8_t track) {
-    PublishSequencerVoiceMap(static_cast<uint16_t>(1u << track));
-    const auto* filter = SfzLoader::GetInstrumentFilter(track);
-    const auto* env = SfzLoader::GetInstrumentEnv(track);
-    if (filter && env)
-        s_track_live_updates.Publish(ComposeTrackLive(track, *filter, *env));
+    const auto linked = SfzLoader::LinkedTracks(track);
+    PublishSequencerVoiceMap(linked);
+    for (uint8_t t = 0; t < kNumTracks; ++t) {
+        if (!(linked & (1u << t)))
+            continue;
+        const auto* filter = SfzLoader::GetInstrumentFilter(t);
+        const auto* env = SfzLoader::GetInstrumentEnv(t);
+        if (filter && env)
+            s_track_live_updates.Publish(ComposeTrackLive(t, *filter, *env));
+    }
 }
 void OnAllocationOp(const AllocationOpMessage& request) {
     if (SfzLoader::OnAllocationOp(request))
@@ -3773,18 +3786,18 @@ void OnModOp(const InstModOpMessage& request) {
 void OnOscOp(const InstOscOpMessage& request) {
     if (SfzLoader::OnOscOp(request)) {
         PublishInstrumentSound(request.track);
-        PushTrackBinding(request.track);
+        PushTrackBinding(0xff);
     }
 }
 void OnKeyMapOp(const InstKeyMapOpMessage& request) {
     if (SfzLoader::OnKeyMapOp(request)) {
-        PublishSequencerVoiceMap(static_cast<uint16_t>(1u << request.track));
-        PushTrackBinding(request.track);
+        PublishSequencerVoiceMap(SfzLoader::LinkedTracks(request.track));
+        PushTrackBinding(0xff);
     }
 }
 void OnPadSoundOp(const InstPadSoundOpMessage& request) {
     if (SfzLoader::OnPadSoundOp(request))
-        PublishSequencerVoiceMap(static_cast<uint16_t>(1u << request.track));
+        PublishSequencerVoiceMap(SfzLoader::LinkedTracks(request.track));
 }
 
 void OnInstrumentOp(const InstOpMessage& request) {
@@ -3823,7 +3836,7 @@ void OnInstrumentOp(const InstOpMessage& request) {
         CloseWav();
     }
     if (request.op == INST_OP_SET_NAME)
-        PushTrackBinding(request.slot);
+        PushTrackBinding(0xff);
 }
 
 void PumpInstrumentLoad() {
@@ -3839,9 +3852,8 @@ void PumpInstrumentLoad() {
         // Per-track barrier: only the Track being (re)loaded stops; what it
         // held is released on the callback's acknowledgement.
         if (stop_generation == 0) {
-            ClearSequencerVoiceMap(static_cast<uint16_t>(1u << stop_track));
-            stop_generation =
-                s_voice_stop_fence.RequestStop(static_cast<uint16_t>(1u << stop_track));
+            ClearSequencerVoiceMap(SfzLoader::LinkedTracks(stop_track));
+            stop_generation = s_voice_stop_fence.RequestStop(SfzLoader::LinkedTracks(stop_track));
             return;
         }
         if (s_voice_stop_fence.Complete(stop_generation)) {
@@ -4801,7 +4813,8 @@ void SetEditParams(uint16_t sample_id,
     }
 
     if (s_recording.Get().ProtectsEdits(sample_id) ||
-        (s_pool && s_pool->Find(sample_id) && s_pool->Find(sample_id)->leases)) {
+        (s_pool && s_pool->Find(sample_id) &&
+         (s_pool->Find(sample_id)->leases || s_pool->Find(sample_id)->instrument_owners))) {
         PushSampleMeta(*info);
         return;
     }

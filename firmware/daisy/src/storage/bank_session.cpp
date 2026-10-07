@@ -443,9 +443,9 @@ void BankSession::Pump() {
                 break;
             }
             stage_.emplace(pool_, candidate_->pool, memory_);
-            if (!stage_->Begin(static_cast<uint16_t>(~recall_targets_)) ||
-                !SfzLoader::BeginProjectLoad(candidate_->tracks,
-                                             SfzLoader::SampleMetadataAuthority::AssetSidecar) ||
+            if (!stage_->Begin(UINT16_MAX, true) ||
+                !SfzLoader::BeginProjectLoad(
+                    candidate_->tracks, SfzLoader::SampleMetadataAuthority::AssetSidecar, true) ||
                 !SfzLoader::BeginProjectDocument(request_.track, candidate_->document)) {
                 Finish(BANK_DEPENDENCY);
                 break;
@@ -461,11 +461,11 @@ void BankSession::Pump() {
                 break;
             }
             if (IsRecall(request_.op)) {
-                const auto source_bit = static_cast<uint16_t>(1u << request_.track);
-                candidate_->pool.ForEach([&](SamplePool::Record& record) {
-                    if (record.used_by & source_bit)
-                        record.used_by |= recall_targets_;
-                });
+                const auto id = candidate_->tracks.At(request_.track).instrument_id;
+                for (uint8_t t = 0; t < kNumTracks; ++t)
+                    if (recall_targets_ & (1u << t))
+                        candidate_->tracks.Assign(t, id);
+                SfzLoader::RefreshProjectOwnership(candidate_->pool);
             }
             phase_ = request_.op == BANK_PRELOAD ? Phase::PreloadNext : Phase::Commit;
             break;

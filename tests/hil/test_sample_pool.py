@@ -1,5 +1,5 @@
 """The Sample Pool on hardware (track-and-patch-model.md §4): an import's
-samples are Pool entries, shared by path, released per Track.
+samples are Pool entries, shared by path and retained by working Instruments.
 
 Needs an .sfz on the card (`--hil-sfz`, default the Minimoog
 Saw_Synth_Bass.sfz) whose WAVs are small enough to load twice over.
@@ -11,12 +11,14 @@ import time
 import pytest
 import test_load_to_track as load_flow
 from test_load_to_track import _free_track, _open_browser, _wait_picker
+from test_project_files import _confirmed, _files
+from test_project_files import empty_project as empty_project_fixture  # noqa: E501,F401
 
 
 @pytest.fixture(autouse=True)
-def leave_the_daisy_clean(daisy, at_home):
+def leave_the_daisy_clean(empty_project):
+    # A fresh Project releases working Instruments; unassign does not.
     yield
-    daisy.reset_samples()
 
 
 def _wait_tracks(daisy, want, timeout=30.0):
@@ -88,15 +90,18 @@ def test_two_imports_of_one_file_set_share_the_pool(esp32, daisy, sfz_path):
     daisy.unbind_track(a)
     _wait_tracks(daisy, {a: "empty"}, timeout=5.0)
     assert sorted(daisy.samples()) == first
-    # Releasing the other frees the import's samples: nobody pinned them.
+    # Unassigned Instruments retain dependencies independently of Tracks.
     daisy.unbind_track(b)
     _wait_tracks(daisy, {b: "empty"}, timeout=5.0)
-    assert daisy.samples() == []
+    assert sorted(daisy.samples()) == first
+    for sample in first:
+        daisy.unload_sample(sample)
+    assert sorted(daisy.samples()) == first
 
 
 @pytest.mark.both
 @pytest.mark.sdcard
-def test_sample_replaces_an_import_and_frees_what_only_it_held(
+def test_quick_assignment_retains_the_previous_instrument_samples(
     esp32, daisy, sfz_path, sample_path
 ):
     track = _free_track(daisy)
@@ -113,7 +118,9 @@ def test_sample_replaces_an_import_and_frees_what_only_it_held(
     assert daisy.tracks()[track] == f"sample:{sample_id}"
     remaining = set(daisy.samples())
     assert sample_id in remaining
-    assert not (import_samples & remaining), "the import's samples are freed"
+    assert (
+        import_samples <= remaining
+    ), "the old Instrument still owns its Samples"  # noqa: E501
 
 
 @pytest.mark.both
@@ -128,10 +135,11 @@ def test_sample_manager_lists_an_imports_samples(esp32, daisy, sfz_path):
     esp32.page("TAB", "Manage")
     st = esp32.wait_state(tab="Manage", rows=lambda r: int(r) >= min(n, 8))
     assert int(st["rows"]) >= 1
-    # And releasing the Track empties the Pool: nobody pinned them.
+    # The unassigned Instrument still owns these unpinned dependencies.
+    samples = sorted(daisy.samples())
     daisy.unbind_track(track)
     _wait_tracks(daisy, {track: "empty"}, timeout=5.0)
-    assert daisy.samples() == []
+    assert sorted(daisy.samples()) == samples
 
 
 @pytest.mark.both
@@ -183,3 +191,38 @@ def test_sfz_with_spaces_in_sample_paths_imports(esp32, daisy):
     state = _load_instrument(esp32, daisy, "/00 - Wavetables/2saws.sfz", track)
     assert "2saws" in state, state
     assert daisy.samples(), "the pack's WAVs resolved and loaded"
+
+
+@pytest.mark.both
+@pytest.mark.sdcard
+def test_project_round_trip_retains_an_unassigned_instrument(  # noqa: E501
+    esp32, daisy, sfz_path
+):
+    track = _free_track(daisy)
+    _load_instrument(esp32, daisy, sfz_path, track)
+    before = daisy.samples()
+    assert before
+    daisy.unbind_track(track)
+    _wait_tracks(daisy, {track: "empty"}, timeout=5.0)
+    name = "HIL Pool " + str(time.time_ns())[-14:]
+    _files(esp32)
+    esp32.page("NAME", name)
+    esp32.softkey("Save copy")
+    esp32.wait_state(
+        projectready=1,
+        projecterror=0,
+        projectname=name.replace(" ", "_"),
+        timeout=45,
+    )
+    _confirmed(esp32, "New", 3)
+    # Imported dependencies were not explicitly pinned.
+    assert daisy.samples() == []
+    esp32.page("NAME", name)
+    _confirmed(esp32, "Load", 2)
+    restored = daisy.samples()
+    assert len(restored) == len(before)
+    assert all(value == "empty" for value in daisy.tracks().values())
+    for sample in restored:
+        daisy.unload_sample(sample)
+    # Ownership survived despite no Track assignment.
+    assert daisy.samples() == restored

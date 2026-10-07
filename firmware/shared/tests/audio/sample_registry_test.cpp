@@ -349,3 +349,26 @@ TEST(SampleRegistryLeases, UndoHoldSurvivesTrackReleaseAndUserUnpin) {
     EXPECT_TRUE(pool.Releasable(id));
     EXPECT_TRUE(pool.Remove(id));
 }
+
+TEST_F(Fixture, UnassignedInstrumentOwnershipAndPlaybackLeaseBothProtectPcm) {
+    const auto sample = admit("/unassigned-kit.wav");
+    ASSERT_TRUE(reg.SetInstrumentOwner(sample, 0, true));
+    ASSERT_TRUE(reg.SetInstrumentOwner(sample, 31, true));
+    ASSERT_TRUE(reg.SetUsedBy(sample, 15, true));
+    unsigned released = 0;
+    reg.ClearTrack(15, [&](uint16_t) { ++released; });
+    EXPECT_EQ(released, 0u);
+    EXPECT_EQ(reg.Find(sample)->used_by, 0);
+    EXPECT_EQ(reg.Find(sample)->instrument_owners, 0x80000001u);
+    EXPECT_FALSE(reg.Remove(sample));
+    ASSERT_TRUE(reg.SetInstrumentOwner(sample, 0, false));
+    EXPECT_FALSE(reg.Releasable(sample));
+    ASSERT_TRUE(reg.Acquire(sample));
+    ASSERT_TRUE(reg.SetInstrumentOwner(sample, 31, false));
+    EXPECT_FALSE(reg.Remove(sample));
+    reg.ReleaseLease(sample);
+    EXPECT_FALSE(reg.Releasable(sample));
+    reg.Find(sample)->retired = false;  // callback fence has retired the last reader
+    EXPECT_TRUE(reg.Releasable(sample));
+    EXPECT_TRUE(reg.Remove(sample));
+}

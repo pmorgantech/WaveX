@@ -30,19 +30,22 @@ constexpr uint32_t kSampleRegistryBytes = 512u * 1024u;
 // Foreground loader's WXI document, constructed only after SDRAM bring-up.
 // This CPU-only reservation must never be borrowed by render jobs or samples.
 constexpr uint32_t kInstrumentDocumentBytes = 32u * 1024u;
-constexpr uint32_t kRenderScratchBytes =
-    4u * 1024u * 1024u - kSampleRegistryBytes - kInstrumentDocumentBytes - kDebugRuntimeBytes;
+constexpr uint32_t kInstrumentPoolBytes = 192u * 1024u;
+constexpr uint32_t kRenderScratchBytes = 4u * 1024u * 1024u - kSampleRegistryBytes -
+                                         kInstrumentDocumentBytes - kInstrumentPoolBytes -
+                                         kDebugRuntimeBytes;
 constexpr uint32_t kSampleArenaBytes = kTotalBytes - kSampleRegistryBytes -
-                                       kInstrumentDocumentBytes - kRenderScratchBytes -
-                                       kDebugRuntimeBytes;
+                                       kInstrumentDocumentBytes - kInstrumentPoolBytes -
+                                       kRenderScratchBytes - kDebugRuntimeBytes;
 constexpr uint32_t kSmallSamplePoolBytes = 256u * 1024u;
 constexpr uint32_t kLargeSamplePoolBytes = kSampleArenaBytes - kSmallSamplePoolBytes;
 constexpr uintptr_t kSampleRegistryBase = kBase + kSampleArenaBytes;
 constexpr uintptr_t kInstrumentDocumentBase = kSampleRegistryBase + kSampleRegistryBytes;
-constexpr uintptr_t kRenderScratchBase = kInstrumentDocumentBase + kInstrumentDocumentBytes;
+constexpr uintptr_t kInstrumentPoolBase = kInstrumentDocumentBase + kInstrumentDocumentBytes;
+constexpr uintptr_t kRenderScratchBase = kInstrumentPoolBase + kInstrumentPoolBytes;
 
 static_assert(kSampleArenaBytes + kSampleRegistryBytes + kInstrumentDocumentBytes +
-                      kRenderScratchBytes + kDebugRuntimeBytes ==
+                      kInstrumentPoolBytes + kRenderScratchBytes + kDebugRuntimeBytes ==
                   kTotalBytes,
               "SDRAM partitions must cover the complete device");
 static_assert(kRenderScratchBase + kRenderScratchBytes == kDebugRuntimeBase,

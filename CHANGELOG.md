@@ -13,12 +13,22 @@ versioning and release process.
 
 ### Changed
 
+- Working Instruments now belong to a fixed 32-object Project Pool independently
+  of the sixteen Tracks. Unassign/replacement retains sounds, Sample dependencies
+  and sound Undo; shared bindings receive sound edits while Track settings remain
+  independent. Backend Duplicate/removal use identity and revision checks.
+- Project files now use format 2.0: all working Instruments, including unassigned
+  sounds, are saved once with compact Track references. Legacy Projects are
+  rejected instead of migrated. Instrument exports stamp format 1.1 in their
+  header; firmware and wire versions are unchanged. Separate Pool editor/browser
+  commands and unassigned audition remain follow-up work.
+
 - Sample Browse imports WAVs into the resident Sample Pool without selecting,
   replacing or creating a Track Instrument. The Import destination is visible;
   completion selects the sample for editing. Explicit Sample Manage Assign
   remains available. Browse cards reserve space for the completion hint.
   The experimental Instrument Pool ownership migration is
-  defined in architecture §5.3; its editor and persistence stages remain open.
+  defined in architecture §5.3; separate editor selection and audition remain open.
 
 - Instrument shows a visible Browse button beside every editor tab, including
   Osc and Tags. The main-menu description now reads Browse / Edit sound.
@@ -28,13 +38,16 @@ versioning and release process.
 - Arpeggiator controls move from Instrument to Play as a per-Track performance
   mode, with a quick toggle from Pads/Keys. Project Save/Load retains settings;
   New disables them. Sound Apply/Revert and replacement preserve performance.
-  New WXI files omit Arp; legacy WXI is readable without enabling it. WXP 1.9
-  adds Track performance; old Projects default Off. Protocol 12 requires paired
+  New WXI files omit Arp; legacy WXI is readable without enabling it. Project
+  2.0 stores Track performance separately; legacy Projects are rejected. Protocol 12 requires paired
   frontend/backend images for the independent revision domain.
   The callback workload runner resets session performance and records confirmed
   Play Arp settings before admitting its chord.
 
 ### Fixed
+
+- Keep the Project session's embedded FatFs sector buffers in AXI SRAM in the
+  direct-SWD image, preventing SDMMC writes through inaccessible D2 memory.
 
 - Keep the resident SampleLoadJob and Sample sidecar reader in SDMMC-accessible
   AXI SRAM in the direct SWD debug image. Their FIL buffers previously landed

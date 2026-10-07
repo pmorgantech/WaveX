@@ -1,12 +1,12 @@
 # Sampler Instruments and Sample Ownership
 
-**Status:** As-built sampler model and load path, reviewed 2026-09-18.
-The Track/Instrument/Sample Pool core, SFZ import and WXI read path exist.
-New-copy Instrument saves, the on-device Pad Map, Key Map editing and Bank
-Manager selected-Track recall are built. MIDI Program Change/preload remains
-pending; see [bank-persistence.md](bank-persistence.md).
-The full two-oscillator target and persistence vocabulary are defined in
-[track-and-patch-model.md](track-and-patch-model.md).
+**Status:** Backend Instrument Pool ownership and Project 2.0 persistence are
+implemented on `feature/instrument-pool` (2026-10-06). The existing editor and
+import UI still address a selected Track; separate Pool selection, identity-based
+commands and unassigned audition remain roadmap work. See
+[architecture §5.3](../architecture.md#53-musical-ownership-hierarchy-target-design-revised-2026-10-05)
+for the target and migration boundary. Bank recall/preload and MIDI Program Change
+are described in [bank-persistence.md](bank-persistence.md).
 
 ## Contents
 
@@ -24,21 +24,23 @@ The full two-oscillator target and persistence vocabulary are defined in
 
 | Entity | Identity and owner | Relationship |
 |---|---|---|
-| Track | Index in the Daisy `Tracks` table | Holds an Instrument, MIDI routing and performance settings |
-| Instrument | Track-owned runtime sound | Ordered sampler Zones and instrument-scoped modulation slots |
+| Track | Index in the Daisy `Tracks` table | References zero or one Instrument; owns MIDI routing and performance settings |
+| Instrument | Instrument Pool-owned sound with boot-scoped identity/revision | Ordered sampler Zones and instrument-scoped modulation slots |
 | Zone | Index in an Instrument | Key/velocity range, sample reference and playback overrides |
 | Sample Pool record | Resident sample id | Shared by Zones across Tracks; owns metadata and an allocator handle |
 | Voice | Callback-owned playback slot | Copies complete trigger parameters and borrows immutable sample storage |
-| Bank | Target file of numbered Instruments | Recall copies an Instrument into a Track; not another runtime voice owner |
+| Bank | Target file of numbered Instruments | Recall imports one Pool object and assigns targets; not another runtime voice owner |
 
 All resident samples use the same Pool, whether loaded individually or through
 an import. There is no longer a separate SFZ-private sample table.
 The foreground owns registry mutations; the audio callback must not traverse
 partially constructed records.
 
-Track references are represented by the Pool's `used_by` mask. A manually
-loaded sample can also be pinned, keeping it resident after its last Track
-reference is released. A sample's data cannot be freed until every callback
+Sample dependencies are retained by the Pool's Instrument owner mask,
+including sounds with no assigned Track. `used_by` derives the Track references
+for display. A manually imported sample can also be pinned. Removing an
+Instrument requires zero Track references and a matching revision; Duplicate
+creates an independent definition that shares Sample assets. A sample's data cannot be freed until every callback
 reference, including queued triggers and sequencer maps, has been retired.
 
 ## 2. Sampler data model
@@ -95,15 +97,12 @@ references, checks memory admission, retires the replaced Track's voices,
 loads aligned SD chunks, and commits the new Instrument.
 [SFZ import](sfz-import.md) owns syntax/opcode support and file conventions.
 
-A failed preflight preserves the prior Track. Once destructive replacement has
-begun, later I/O failure is reported as failure; retaining the old Instrument
-through every late failure would require a separate transactional ownership
-model and admission policy.
-
-Samples referenced by other Tracks remain resident. Rebinding a Track to a
-sample from its own import transfers that sample's reference before discarding
-the import's other unreferenced samples. Releasing a Track must not free the
-sample selected for its replacement.
+A failed preflight or late load failure preserves the previous Track binding,
+Instrument and PCM. Commit creates a new Pool object only after all dependencies
+succeed; replacing or unassigning a Track retains its old Instrument and sound
+Undo. Explicit removal releases only that Instrument's otherwise releasable
+Sample dependencies. Pool admission is bounded at 32 Instruments; refusal never
+evicts or silently overwrites a sound.
 
 Resident format and memory admission limits come from the shared policy and
 `hardware_config.h`; the current resident renderer accepts PCM16 mono/stereo.
@@ -118,7 +117,8 @@ little-endian header/chunk I/O. The
 layout; [track-and-patch-model.md §3.3](track-and-patch-model.md#33-persistence-wxi-over-wxcf)
 explains its typed oscillator structure.
 
-WXI encoding/decoding, loader ingestion, new drum Instruments, naming and
+WXI saves stamp format **1.1** in the WXCF file header, independently of firmware
+and protocol versions. WXI encoding/decoding, loader ingestion, new drum Instruments, naming and
 new-copy saves exist. The Pad Map saves to 0:/wavex/instruments/<name>.wxi
 through a request-specific temporary file. It checks every write and close,
 then renames the closed file. Existing destinations are refused; there is no
@@ -142,7 +142,7 @@ status, preserving the current name, Track bindings, Pool ownership and sound
 undo point. This checks individual dependencies; it does not reserve memory
 for a future session or guarantee that the card files remain unchanged.
 Streaming audition stops before a save takes the shared SD path; resident
-voices continue. Bank and Project serializers remain open.
+voices continue. Bank serialization and [Project 2.0 persistence](project-persistence.md) are implemented.
 
 ## 6. Protocol
 
@@ -224,10 +224,10 @@ oscillator/envelope/LFO editors remain target work.
 
 ## 8. Kits
 
-A kit is a drum-mode Instrument. It has the same Track ownership, shared
+A kit is a drum-mode Instrument. It has the same Instrument Pool ownership, shared
 Sample Pool references, note resolver and WXI persistence as a keyboard
-Instrument. Pad assignment and replacement retire only the edited Track's
-voices and prepared sequencer triggers before dropping references. A sample
+Instrument. Pad assignment retires voices and prepared maps of all Tracks referencing the
+edited Instrument before dropping references. A sample
 used by another pad or Track remains resident. Choke groups are Track-local:
 two kits can both use group 1 without choking each other.
 
