@@ -221,6 +221,14 @@ versioning and release process.
 
 ### Added
 
+- Bank import backend: `MSG_BANK_IMPORT` (protocol 14) copies selected slots
+  of the open Bank into the Instrument Pool. Add keeps each sound's own slot
+  number when free, otherwise the first free slot, and never replaces a sound;
+  Replace uses the same numbers, needs confirmation and retargets only the
+  Tracks that used a replaced sound. The whole selection stages privately and
+  commits all or nothing. The frontend dispatch and Bank Manager controls are
+  still to come.
+
 - Instrument Sample Map opens without Shift, with visible Pads/Keys mode,
   single or ordered multiple Sample Pool assignment, keyboard spreading,
   consecutive pad filling, Stop batch and normal-key Actions. Both oscillators

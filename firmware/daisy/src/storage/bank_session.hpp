@@ -20,6 +20,17 @@ class BankSession {
     BankSession& operator=(const BankSession&) = delete;
     bool Request(const Protocol::BankOpMessage&, bool external_busy = false);
     bool RequestSlotOperation(const Protocol::BankSlotOpMessage&, bool external_busy = false);
+    // Copies selected occupied slots of the open Bank into the Instrument Pool
+    // (architecture.md §5.3). Add places each sound at its own slot number when
+    // free, else the first free slot; Replace uses the same numbers, retargets
+    // the Tracks that used a replaced sound and requires BANK_CONFIRM_REPLACE.
+    // Everything stages privately and commits all or nothing.
+    bool RequestImport(const Protocol::BankImportMessage&, bool external_busy = false);
+    // Pool slot the last accepted import placed Bank slot `bank_slot` into, or
+    // kNoInstrument when that slot was not selected.
+    uint8_t ImportDestination(uint8_t bank_slot) const {
+        return bank_slot < BankFile::kSlots ? import_destination_[bank_slot] : kNoInstrument;
+    }
     // Foreground only. No queue: busy or unmatched events are ignored.
     bool ProgramChange(const Protocol::MidiProgramMessage&, bool external_busy = false);
     void SelectBank(const Protocol::MidiCcMessage&, bool external_busy = false);
@@ -49,7 +60,21 @@ class BankSession {
         AudioEngine::SamplePool::Record records[AudioEngine::SamplePool::kCapacity];
         AudioEngine::SamplePool pool{records};
     };
-    enum class Phase { Idle, Begin, File, Snapshot, Index, Stage, Load, Commit, PreloadNext };
+    enum class Phase {
+        Idle,
+        Begin,
+        File,
+        Snapshot,
+        Index,
+        Stage,
+        Load,
+        Commit,
+        PreloadNext,
+        ImportNext,
+        ImportCommit
+    };
+    bool IsImport() const;
+    bool PlanImport(const Protocol::BankImportMessage&);
     bool BeginRequest(const Protocol::BankOpMessage&,
                       bool external_busy,
                       uint16_t targets,
@@ -76,6 +101,10 @@ class BankSession {
     Protocol::BankOpMessage request_;
     Protocol::BankStatusMessage status_;
     uint16_t preload_slot_ = 0, recall_targets_ = 0;
+    InstrumentSlotMask import_slots_;  // destination Pool slots of the active import
+    uint8_t import_destination_[BankFile::kSlots]{};
+    uint8_t import_retarget_slot_[AudioEngine::kNumTracks]{};
+    uint16_t import_retargeted_ = 0;
     uint32_t program_id_ = 0;
     int source_slot_ = -1;
     Phase phase_ = Phase::Idle;

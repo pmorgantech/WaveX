@@ -206,63 +206,48 @@ subject to the callback checkpoint:
      linked editing, unassign/reassign, Project reboot/recovery and the full
      16-pad/multisample flow. Sample-only import physical acceptance is
      [HV-046](hardware-validation.md#hv-046--sample-pool-import-without-track-assignment).
-   - **128 numbered Pool slots (decided 2026-10-06).** Implement
-     [numbered slots, Bank load and Program Change](architecture.md#numbered-pool-slots-bank-load-and-program-change-decided-2026-10-06)
-     in separately buildable steps. The 128-object capacity, its SDRAM workspace
-     and Project 2.1 are in place; Tracks still reference runtime identities.
-     The Pool/Bank overlap was settled on 2026-10-07 after the
-     [groovebox survey](research/groovebox-sound-organization.md): a Bank is a
-     saved copy of the Pool, and 128 slots stay.
-     Project Save/Load now keeps every sound at its own Pool slot number.
-     The second [sounds, sets and memory study](research/sounds-sets-memory.md)
-     (2026-10-07) refined step 1: selective import is the default and whole-set
-     replacement is deliberate.
-     1. Bank import/export. A `.wxb` is an optional collection of up to 128
-        numbered sounds; it need not be full or fit in RAM, and its names/tags
-        browse without loading audio. Three operations, each preflighting the
-        incremental audio memory and Sample Pool records after deduplication,
-        over every zone, layer, oscillator and pad, and refusing before any
-        change if the result will not fit:
-        - **Add selected** (default): chosen sounds go to the same slot number
-          when free, otherwise to the first free slot; never replaces a sound.
-          The result lists any sound that moved.
-        - **Replace selected slots:** confirmed, naming the affected Tracks and
-          any unsaved edits.
-        - **Replace complete set:** deliberate, with a preview of every Track
-          assignment change (sufficient confirmation, user 2026-10-07); stops all Tracks, releases the outgoing set and
-          loads the new one; late card failures leave the affected slots empty
-          and listed (no rollback to the released set).
-        Save as Bank and Export selected write `.wxb` files. Replaces Preload
-        and Track recall. Keep single WXI/SFZ import. Show Pool memory use.
-     2. Program Change sets matching Tracks' references with no card access;
-        ignore and report empty entries. All matching Program-Change-enabled
-        Tracks switch. Lands with or after step 1, so Program Change users
-        always have a way to fill numbered slots. Remove card recall, Bank
-        Select CC handling and the Project bank map, with their wire
-        operations; ignore CC0/CC32 consistently but keep protocol/file room for
-        a future resident bank. **Decided 2026-10-07:** program n selects Pool
-        slot n. A per-Project program map (the study's proposal) stays possible
-        later with an identity default.
-     3. Import and Duplicate into a chosen slot, through identity-addressed
+   - **Numbered Pool slots and Bank import.** Remaining steps of the
+     [slot, Bank and Program Change decisions](architecture.md#numbered-pool-slots-bank-load-and-program-change-decided-2026-10-06)
+     (rationale in the [groovebox survey](research/groovebox-sound-organization.md)
+     and the [sounds, sets and memory study](research/sounds-sets-memory.md)):
+     1. Bank import to the frontend: dispatch `MSG_BANK_IMPORT` on the Daisy,
+        add the ESP32 send/status path, and report which sounds moved.
+        Add selected and Replace selected slots exist in the backend
+        ([Bank import](features/bank-persistence.md#instrument-pool-import-2026-10-07)).
+     2. Import memory report: before staging, sum the incremental audio bytes
+        and Sample Pool records from the index and WAV headers, so a refusal
+        names the shortfall. Today refusal comes from private staging.
+     3. **Replace complete set:** deliberate, with a preview of every Track
+        assignment change (sufficient confirmation, user 2026-10-07). Stop all
+        Tracks, release the outgoing set and load the new one; late card
+        failures leave the affected slots empty and listed (no rollback).
+     4. Save as Bank and Export selected write `.wxb` files from the Pool;
+        retire Preload and Track recall; show Pool memory use.
+     5. Program Change selects Pool slot n for every matching
+        Program-Change-enabled Track, with no card access; empty slots are
+        ignored and reported. Lands with or after step 3. Remove card recall,
+        Bank Select CC handling and the Project bank map with their wire
+        operations; ignore CC0/CC32 consistently, keeping protocol/file room
+        for a future resident bank.
+     6. Import and Duplicate into a chosen slot through identity-addressed
         Pool commands.
-     4. Bank Manager becomes the Pool slot view: Load Bank, Save as Bank,
-        Import, Duplicate, Copy/Move between Pool slots and Assign to Track.
-     Open concerns, unmeasured: Project and Bank candidates now each stage a
-     full 546 KiB Pool from the sample arena, and whole-Pool copies at commit
-     move the same amount in the foreground; full-Bank load time and foreground stalls; a
-     dense Bank can exceed the 1,024 distinct-sample limit or the 60 MiB arena
-     and will be refused.
-     5. **Project Load: preflight, confirm, replace (decided 2026-10-07).**
-        Today Load stages a complete candidate set beside the live one, so at
-        128 slots it needs room for both. Instead, preflight the new Project's
-        Instruments and samples against memory as if the current set were
-        released (explicit pins and unsaved takes stay) and refuse with a size
-        report if it will not fit. After the existing unsaved-work
-        confirmation, stop all Tracks, release the current set and load the new
-        one. A late card or decode failure cannot roll back to the released
-        Project: report it, leave the failed Instruments empty and keep the
-        Project name unsaved/dirty. HV-048 step 4's full-rollback criterion
-        changes accordingly when this lands.
+     7. Bank Manager becomes the Pool slot view: Bank import, Save as Bank,
+        Duplicate, Copy/Move between Pool slots and Assign to Track.
+     8. **Project Load: preflight, confirm, replace (decided 2026-10-07).**
+        Load currently stages a complete candidate set beside the live one, so
+        at 128 slots it needs room for both. Preflight the new Project against
+        memory as if the current set were released (explicit pins and unsaved
+        takes stay) and refuse with a size report if it will not fit. After the
+        unsaved-work confirmation, stop all Tracks, release the current set and
+        load the new one. A late card or decode failure leaves the failed
+        Instruments empty and the Project dirty; HV-048 step 4's full-rollback
+        criterion changes when this lands.
+     Open concerns, unmeasured: Project and Bank candidates each stage a full
+     546 KiB Pool from the sample arena, and whole-Pool copies at commit move
+     the same amount in the foreground; Replace selected slots keeps the old
+     and new samples of those slots resident together until commit; full-Bank
+     load time and foreground stalls; a dense Bank can exceed the 1,024
+     distinct-sample limit or the 60 MiB arena and will be refused.
 
 **Gate:** import a card sample without changing any Track, create and audition
 an unassigned Instrument, then assign it explicitly and hear it on the Keys; build and

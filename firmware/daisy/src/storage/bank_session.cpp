@@ -1,5 +1,6 @@
 #include "bank_session.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <new>
 
@@ -87,6 +88,98 @@ bool BankSession::RequestSlotOperation(const BankSlotOpMessage& message, bool ex
     request.flags = message.flags;
     std::memcpy(request.name, message.name, sizeof(request.name));
     return BeginRequest(request, external_busy, 0, message.source_slot);
+}
+bool BankSession::IsImport() const {
+    return request_.op == BANK_IMPORT_ADD || request_.op == BANK_IMPORT_REPLACE;
+}
+// Destinations are decided before any card work; the Pool cannot change while
+// this owner is busy. Add reserves every free own number first, so a moved
+// sound never takes the number a later selection would have kept.
+bool BankSession::PlanImport(const BankImportMessage& request) {
+    std::fill_n(import_destination_, BankFile::kSlots, kNoInstrument);
+    import_slots_.Clear();
+    const auto* live = SfzLoader::WorkingInstruments();
+    if (!live)
+        return false;
+    const auto selected = [&](uint16_t slot) {
+        return ((request.selection[slot / 32] >> (slot % 32)) & 1u) != 0;
+    };
+    const auto place = [&](uint16_t source, uint8_t destination) {
+        import_destination_[source] = destination;
+        import_slots_.Set(destination);
+    };
+    if (request.op == BANK_IMPORT_REPLACE) {
+        for (uint16_t slot = 0; slot < BankFile::kSlots; ++slot)
+            if (selected(slot)) {
+                if (slot >= InstrumentPool::kCapacity)
+                    return false;
+                place(slot, static_cast<uint8_t>(slot));
+            }
+        return true;
+    }
+    InstrumentSlotMask taken;
+    for (uint8_t slot = 0; slot < InstrumentPool::kCapacity; ++slot)
+        taken.Set(slot, live->At(slot).id != 0);
+    for (uint16_t slot = 0; slot < BankFile::kSlots; ++slot)
+        if (selected(slot) && slot < InstrumentPool::kCapacity &&
+            !taken.Test(static_cast<uint8_t>(slot))) {
+            taken.Set(static_cast<uint8_t>(slot));
+            place(slot, static_cast<uint8_t>(slot));
+        }
+    uint8_t next = 0;
+    for (uint16_t slot = 0; slot < BankFile::kSlots; ++slot) {
+        if (!selected(slot) || import_destination_[slot] != kNoInstrument)
+            continue;
+        while (next < InstrumentPool::kCapacity && taken.Test(next))
+            ++next;
+        if (next == InstrumentPool::kCapacity)
+            return false;
+        taken.Set(next);
+        place(slot, next);
+    }
+    return true;
+}
+bool BankSession::RequestImport(const BankImportMessage& request, bool external_busy) {
+    if (!IsValidBankImport(request))
+        return false;
+    status_.request_id = request.request_id;
+    status_.blocked = external_busy;
+    RefreshSlot();
+    reply_ = true;
+    if ((request.request_id == status_.active_request_id && request.op == status_.active_op) ||
+        (request.request_id == status_.completed_request_id && request.op == status_.completed_op))
+        return false;
+    const auto reject = [&](uint8_t error) {
+        status_.completed_request_id = request.request_id;
+        status_.completed_op = request.op;
+        status_.error = error;
+        return false;
+    };
+    if (Busy() || external_busy)
+        return reject(BANK_BUSY);
+    if (request.revision != status_.revision)
+        return reject(BANK_STALE);
+    if (!status_.loaded)
+        return reject(BANK_NO_BANK);
+    for (uint16_t slot = 0; slot < BankFile::kSlots; ++slot)
+        if (((request.selection[slot / 32] >> (slot % 32)) & 1u) && !index_.slots[slot].used())
+            return reject(BANK_EMPTY_SLOT);
+    if (request.op == BANK_IMPORT_REPLACE && !(request.flags & BANK_CONFIRM_REPLACE))
+        return reject(BANK_CONFIRM_REQUIRED);
+    if (!PlanImport(request))
+        return reject(BANK_POOL_FULL);
+    request_ = BankOpMessage{};
+    request_.request_id = request.request_id;
+    request_.revision = request.revision;
+    request_.op = request.op;
+    request_.flags = request.flags;
+    preload_slot_ = 0;
+    recall_targets_ = import_retargeted_ = 0;
+    status_.busy = 1;
+    status_.active_request_id = request.request_id;
+    status_.active_op = request.op;
+    phase_ = Phase::Begin;
+    return true;
 }
 void BankSession::MapRequest(const BankMapOpMessage& request, bool external_busy) {
     if (!IsValidBankMapOp(request))
@@ -286,6 +379,10 @@ const char* BankSession::StepName() const {
             return "commit";
         case Phase::PreloadNext:
             return "preload_next";
+        case Phase::ImportNext:
+            return "import_next";
+        case Phase::ImportCommit:
+            return "import_commit";
     }
     return "unknown";
 }
@@ -300,7 +397,7 @@ void BankSession::Pump() {
                     break;
                 }
                 phase_ = Phase::Snapshot;
-            } else if (IsRecall(request_.op) || request_.op == BANK_PRELOAD) {
+            } else if (IsRecall(request_.op) || request_.op == BANK_PRELOAD || IsImport()) {
                 void* storage = nullptr;
                 if (!memory_.alloc(sizeof(Candidate), &candidate_mem_) ||
                     !memory_.ptr(candidate_mem_, &storage)) {
@@ -308,6 +405,34 @@ void BankSession::Pump() {
                     break;
                 }
                 candidate_ = new (storage) Candidate{};
+                if (IsImport()) {
+                    // Add never retires live PCM; Replace may, after the stop fence.
+                    stage_.emplace(pool_, candidate_->pool, memory_);
+                    const bool staged = request_.op == BANK_IMPORT_ADD
+                                            ? stage_->BeginAdditions()
+                                            : stage_->Begin(UINT16_MAX, true);
+                    if (!staged || !SfzLoader::BeginProjectLoad(
+                                       candidate_->tracks,
+                                       SfzLoader::SampleMetadataAuthority::AssetSidecar,
+                                       true)) {
+                        Finish(BANK_DEPENDENCY);
+                        break;
+                    }
+                    for (uint8_t slot = 0;
+                         request_.op == BANK_IMPORT_REPLACE && slot < InstrumentPool::kCapacity;
+                         ++slot) {
+                        if (!import_slots_.Test(slot))
+                            continue;
+                        const uint16_t users = SfzLoader::ReleaseProjectSlot(slot);
+                        for (uint8_t t = 0; t < kNumTracks; ++t)
+                            if (users & (1u << t))
+                                import_retarget_slot_[t] = slot;
+                        import_retargeted_ |= users;
+                    }
+                    preload_slot_ = 0;
+                    phase_ = Phase::ImportNext;
+                    break;
+                }
                 if (request_.op == BANK_PRELOAD) {
                     stage_.emplace(pool_, candidate_->pool, memory_);
                     if (!stage_->BeginAdditions() ||
@@ -434,6 +559,15 @@ void BankSession::Pump() {
             Finish(BANK_OK);
             break;
         case Phase::Stage:
+            if (IsImport()) {
+                if (!SfzLoader::BeginProjectDocumentAt(candidate_->document,
+                                                       import_destination_[preload_slot_])) {
+                    Finish(BANK_DEPENDENCY);
+                    break;
+                }
+                phase_ = Phase::Load;
+                break;
+            }
             if (request_.op == BANK_PRELOAD) {
                 if (!SfzLoader::BeginProjectPreload(candidate_->document)) {
                     Finish(BANK_DEPENDENCY);
@@ -460,6 +594,11 @@ void BankSession::Pump() {
                 Finish(InstrumentError(SfzLoader::ProjectTrackError()));
                 break;
             }
+            if (IsImport()) {
+                ++preload_slot_;
+                phase_ = Phase::ImportNext;
+                break;
+            }
             if (IsRecall(request_.op)) {
                 const auto id = candidate_->tracks.At(request_.track).instrument_id;
                 for (uint8_t t = 0; t < kNumTracks; ++t)
@@ -482,6 +621,50 @@ void BankSession::Pump() {
             else
                 phase_ = Phase::File;
             break;
+        case Phase::ImportNext:
+            // At most 128 selected slots; documents and PCM load cooperatively.
+            while (preload_slot_ < BankFile::kSlots &&
+                   import_destination_[preload_slot_] == kNoInstrument)
+                ++preload_slot_;
+            if (preload_slot_ == BankFile::kSlots)
+                phase_ = Phase::ImportCommit;
+            else if (!file_.ReadInstrument(
+                         status_.name, static_cast<uint8_t>(preload_slot_), candidate_->document))
+                Finish(FileError());
+            else
+                phase_ = Phase::File;
+            break;
+        case Phase::ImportCommit: {
+            // Tracks keep their slot numbers: each one that used a replaced
+            // sound now references the imported sound in that same slot.
+            bool assigned = true;
+            for (uint8_t t = 0; t < kNumTracks; ++t)
+                if (import_retargeted_ & (1u << t))
+                    assigned &= SfzLoader::AssignProjectTrack(t, import_retarget_slot_[t]);
+            if (!assigned) {
+                Finish(BANK_DEPENDENCY);
+                break;
+            }
+            SfzLoader::RefreshProjectOwnership(candidate_->pool);
+            if (import_retargeted_ &&
+                (!boundary_.stop_tracks || !boundary_.stop_tracks(import_retargeted_))) {
+                if (boundary_.publish)
+                    boundary_.publish();
+                Finish(BANK_AUDIO_BUSY);
+                break;
+            }
+            // No fallible I/O or allocation after the stop fence.
+            if (!SfzLoader::FinishPoolImport(true, import_slots_, import_retargeted_)) {
+                if (boundary_.publish)
+                    boundary_.publish();
+                Finish(BANK_DEPENDENCY);
+                break;
+            }
+            stage_->Commit();
+            if (boundary_.publish)
+                boundary_.publish();
+            Finish(BANK_OK);
+        } break;
         case Phase::Commit:
             if (!boundary_.stop_tracks || !boundary_.stop_tracks(recall_targets_)) {
                 if (boundary_.publish)

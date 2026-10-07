@@ -66,6 +66,17 @@ bool BeginProjectDocument(uint8_t track, const Wxi::InstrumentFile& document);
 // Track ownership. Candidate Tracks stay empty so documents can be repeated.
 // End with FinishProjectLoad(false); the caller commits the additive Pool.
 bool BeginProjectPreload(const Wxi::InstrumentFile& document);
+// Bank import (architecture.md §5.3) under the same private lease, begun with
+// BeginProjectLoad(..., retain_instruments = true). DocumentAt stages one
+// decoded sound into a chosen empty candidate Pool slot and binds no Track.
+// ReleaseProjectSlot empties a candidate slot for replacement and returns the
+// Tracks that referenced it; AssignProjectTrack points a candidate Track at a
+// candidate slot. FinishPoolImport publishes the candidate Pool and the given
+// retargeted Tracks only, after the caller has stopped those Tracks.
+bool BeginProjectDocumentAt(const Wxi::InstrumentFile& document, uint8_t slot);
+uint16_t ReleaseProjectSlot(uint8_t slot);
+bool AssignProjectTrack(uint8_t track, uint8_t slot);
+bool FinishPoolImport(bool commit, const InstrumentSlotMask& slots, uint16_t retargeted);
 // Preflight a Track snapshot without a temporary standalone WXI file. The
 // caller serializes all edits until its borrowed document is no longer used.
 bool BeginBankSnapshot(uint8_t track);

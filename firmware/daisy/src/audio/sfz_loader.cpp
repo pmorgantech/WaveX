@@ -2629,6 +2629,69 @@ bool BeginProjectPreload(const Wxi::InstrumentFile& document) {
     s_project_loaded_tracks &= static_cast<uint16_t>(~1u);
     return true;
 }
+bool BeginProjectDocumentAt(const Wxi::InstrumentFile& document, uint8_t slot) {
+    if (slot >= InstrumentPool::kCapacity || !s_project_bank || !s_project_retains_instruments ||
+        s_project_bank->Instruments().At(slot).id)
+        return false;
+    s_project_loaded_tracks &= static_cast<uint16_t>(~1u);
+    if (!BeginProjectDocument(0, document))
+        return false;
+    s_project_loaded_tracks &= static_cast<uint16_t>(~1u);
+    s_project_pool_only = true;
+    s_project_slot = slot;
+    return true;
+}
+uint16_t ReleaseProjectSlot(uint8_t slot) {
+    if (slot >= InstrumentPool::kCapacity || !s_project_bank || !s_project_retains_instruments ||
+        s_phase != Phase::Idle)
+        return 0;
+    const uint32_t id = s_project_bank->Instruments().At(slot).id;
+    if (!id)
+        return 0;
+    const uint16_t tracks = s_project_bank->References(id);
+    for (uint8_t track = 0; track < kNumTracks; ++track)
+        if (tracks & (1u << track))
+            s_project_bank->Assign(track, 0);
+    s_project_bank->Instruments().Remove(id);
+    return tracks;
+}
+bool AssignProjectTrack(uint8_t track, uint8_t slot) {
+    if (track >= kNumTracks || slot >= InstrumentPool::kCapacity || !s_project_bank ||
+        s_phase != Phase::Idle)
+        return false;
+    const uint32_t id = s_project_bank->Instruments().At(slot).id;
+    return id && s_project_bank->Assign(track, id);
+}
+bool FinishPoolImport(bool commit, const InstrumentSlotMask& slots, uint16_t retargeted) {
+    if (!s_project_bank || s_phase != Phase::Idle || !s_project_retains_instruments ||
+        (commit && s_project_failed))
+        return false;
+    if (commit) {
+        // Only the candidate's Instrument table and the retargeted bindings
+        // move; every other Track keeps its live identity, routing and mix.
+        s_bank->Instruments() = s_project_bank->Instruments();
+        for (uint8_t track = 0; track < kNumTracks; ++track)
+            if (retargeted & (1u << track))
+                s_bank->Assign(track, s_project_bank->At(track).instrument_id);
+    }
+    s_project_bank = nullptr;
+    s_metadata_authority = SampleMetadataAuthority::AssetSidecar;
+    s_project_samples_only = false;
+    if (commit) {
+        for (uint8_t slot = 0; slot < InstrumentPool::kCapacity; ++slot)
+            if (slots.Test(slot) && s_sound_undo)
+                s_sound_undo[slot].Apply();
+        for (uint8_t track = 0; track < kNumTracks; ++track) {
+            if (!(retargeted & (1u << track)))
+                continue;
+            ++s_sample_epoch[track];
+            s_pcm_dirty[track] = false;
+            BumpBindingRevision(track);
+            PublishModSlots(track);
+        }
+    }
+    return true;
+}
 void PumpProjectLoad(SamplePool& pool, SampleMemMgr& memory, uint8_t* io, uint32_t bytes) {
     if (!s_project_bank || s_phase == Phase::Idle)
         return;

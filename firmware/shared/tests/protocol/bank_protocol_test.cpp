@@ -163,6 +163,58 @@ TEST(BankProtocol, SlotTransfersRoundTripAndRejectInvalidFields) {
     EXPECT_FALSE(IsValidBankSlotOp(request));
 }
 
+TEST(BankProtocol, ImportRoundTripsAndRejectsInvalidFields) {
+    std::array<uint8_t, 128> packet{};
+    for (uint8_t op: {BANK_IMPORT_ADD, BANK_IMPORT_REPLACE}) {
+        BankImportMessage request, read;
+        request.request_id = 77;
+        request.revision = 9;
+        request.op = op;
+        request.flags = BANK_CONFIRM_REPLACE;
+        request.selection[0] = 1u;
+        request.selection[3] = 0x80000000u;  // slot 127
+        ASSERT_TRUE(IsValidBankImport(request));
+        ASSERT_GT(ProtocolHandler::CreatePacket(
+                      packet.data(), packet.size(), MSG_BANK_IMPORT, &request, sizeof(request)),
+                  0u);
+        ASSERT_TRUE(
+            ProtocolHandler::ParseMessage(packet.data(), MSG_BANK_IMPORT, &read, sizeof(read)));
+        EXPECT_EQ(std::memcmp(&read, &request, sizeof(read)), 0);
+        BankStatusMessage status;
+        status.request_id = status.completed_request_id = 1;
+        status.completed_op = op;
+        status.error = BANK_POOL_FULL;
+        EXPECT_TRUE(IsValidBankStatus(status));
+    }
+    BankImportMessage request;
+    request.request_id = 1;
+    EXPECT_FALSE(IsValidBankImport(request));  // empty selection
+    request.selection[2] = 4u;
+    EXPECT_TRUE(IsValidBankImport(request));
+    request.request_id = 0;
+    EXPECT_FALSE(IsValidBankImport(request));
+    request.request_id = 1;
+    request.flags = BANK_WITH_SAMPLES;
+    EXPECT_FALSE(IsValidBankImport(request));
+    request.flags = 0;
+    request.reserved[1] = 1;
+    EXPECT_FALSE(IsValidBankImport(request));
+    request.reserved[1] = 0;
+    for (uint8_t op:
+         {uint8_t{BANK_RECALL}, uint8_t{BANK_MOVE_SLOT}, uint8_t{BANK_IMPORT_REPLACE + 1}}) {
+        request.op = op;
+        EXPECT_FALSE(IsValidBankImport(request));
+    }
+    BankStatusMessage status;
+    status.request_id = status.completed_request_id = 1;
+    status.completed_op = BANK_IMPORT_REPLACE + 1;
+    EXPECT_FALSE(IsValidBankStatus(status));
+    status.completed_op = BANK_GET;
+    status.error = BANK_POOL_FULL + 1;
+    EXPECT_FALSE(IsValidBankStatus(status));
+    EXPECT_STREQ(MessageTypeName(MSG_BANK_IMPORT), "BANK_IMPORT");
+}
+
 TEST(BankProtocol, MapOperationsAndStatusRoundTripAndBounds) {
     std::array<uint8_t, 128> packet{};
     for (uint8_t op = BANK_MAP_GET; op <= BANK_MAP_CLEAR; ++op) {

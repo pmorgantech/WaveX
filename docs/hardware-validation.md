@@ -5878,6 +5878,12 @@ as Project cleanup.
 5. Measure worst-case callback/control timing during shared edits, Pool saturation,
    Project transactions and Sample ownership updates. Exercise both oscillators,
    full maps and all Tracks; no deadline/capacity claim follows from host results.
+6. Bank import (once `MSG_BANK_IMPORT` is dispatched): Add a dense selection
+   with some own slot numbers taken and confirm the moved sounds' slots; force a
+   missing WAV and a memory refusal and verify nothing changed; Replace a slot
+   shared by two Tracks while both hold notes and confirm only those Tracks stop
+   and then play the new sound. Record foreground service time for a full
+   128-sound import.
 
 **Pass criteria:** Pool lifetime is independent of Track assignment; shared sound
 edits are coherent; failed operations preserve live state; versioned persistence

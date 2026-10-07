@@ -31,7 +31,9 @@ namespace Protocol {
 // 11: sample metadata, edits and waveform traffic carry a backend boot identity.
 // 13: map mode conversion and oscillator-addressed pads; explicit sample/range assignment.
 // Both images must agree before an oscillator-2 pad edit can be admitted safely.
-static const uint32_t PROTOCOL_VERSION = 13;
+// 14: MSG_BANK_IMPORT copies selected Bank slots into the Instrument Pool;
+//     Bank status gains the import ops and BANK_POOL_FULL.
+static const uint32_t PROTOCOL_VERSION = 14;
 
 // Boot-local Pool IDs must never authorize work in another backend boot.
 inline bool SameBackendSession(uint64_t expected, uint64_t actual) {
@@ -231,6 +233,7 @@ enum MessageType : uint8_t {
     MSG_SAMPLE_LOAD_REPLY = 0x96,
     MSG_BANK_MAP_OP = 0x97,  // E->D: Project-wide MIDI Bank assignments
     MSG_BANK_MAP_STATUS = 0x98,
+    MSG_BANK_IMPORT = 0x99,  // E->D: copy selected Bank slots into the Instrument Pool
     MSG_USB_STORAGE_OP = 0x9C,
     MSG_USB_STORAGE_STATUS = 0x9D,
     MSG_SAMPLE_PROCESS_OP = 0x9E,
@@ -2286,7 +2289,9 @@ enum BankOpCode : uint8_t {
     BANK_PRELOAD,
     BANK_PROGRAM_RECALL,  // status only; initiated by MSG_MIDI_PROGRAM
     BANK_COPY_SLOT,       // MSG_BANK_SLOT_OP only
-    BANK_MOVE_SLOT
+    BANK_MOVE_SLOT,
+    BANK_IMPORT_ADD,     // MSG_BANK_IMPORT only: own slot number if free, else first free
+    BANK_IMPORT_REPLACE  // MSG_BANK_IMPORT only: same slot numbers; needs BANK_CONFIRM_REPLACE
 };
 enum BankError : uint8_t {
     BANK_OK = 0,
@@ -2304,7 +2309,8 @@ enum BankError : uint8_t {
     BANK_EMPTY_SLOT,
     BANK_STALE,
     BANK_CONFIRM_REQUIRED,
-    BANK_BAD_SLOT
+    BANK_BAD_SLOT,
+    BANK_POOL_FULL  // too few free Instrument Pool slots for an import
 };
 constexpr uint8_t BANK_CONFIRM_REPLACE = 1;
 constexpr uint8_t BANK_WITH_SAMPLES = 2;  // BANK_SAVE_COPY only
@@ -2330,6 +2336,23 @@ static_assert(sizeof(BankSlotOpMessage) == 36, "Bank slot operation wire size");
 inline bool IsValidBankSlotOp(const BankSlotOpMessage& m) {
     return m.request_id && (m.op == BANK_COPY_SLOT || m.op == BANK_MOVE_SLOT) &&
            m.source_slot < 128 && m.destination_slot < 128 && !(m.flags & ~BANK_CONFIRM_REPLACE);
+}
+// Selected slots of the open Bank, copied into the Project's Instrument Pool
+// (architecture.md §5.3). Bit n of selection[n / 32] selects Bank slot n.
+// The whole selection is staged privately and commits all or nothing.
+struct BankImportMessage {
+    uint32_t request_id = 0;
+    uint32_t revision = 0;  // Bank revision the selection was made against
+    uint8_t op = BANK_IMPORT_ADD;
+    uint8_t flags = 0;  // BANK_CONFIRM_REPLACE only
+    uint8_t reserved[2]{};
+    uint32_t selection[4]{};
+} __attribute__((packed));
+static_assert(sizeof(BankImportMessage) == 28, "Bank import wire size");
+inline bool IsValidBankImport(const BankImportMessage& m) {
+    const bool any = m.selection[0] | m.selection[1] | m.selection[2] | m.selection[3];
+    return m.request_id && (m.op == BANK_IMPORT_ADD || m.op == BANK_IMPORT_REPLACE) &&
+           !(m.flags & ~BANK_CONFIRM_REPLACE) && !m.reserved[0] && !m.reserved[1] && any;
 }
 struct BankStatusMessage {
     uint32_t request_id = 0;
@@ -2360,9 +2383,9 @@ inline bool IsValidBankStatus(const BankStatusMessage& m) {
     for (char c: m.instrument)
         instrument_end |= c == 0;
     return m.request_id && m.revision && m.busy <= 1 && m.blocked <= 1 && m.loaded <= 1 &&
-           m.occupied <= m.loaded && m.slot < 128 && m.error <= BANK_BAD_SLOT &&
-           m.active_op <= BANK_MOVE_SLOT && m.completed_op <= BANK_MOVE_SLOT && name_end &&
-           instrument_end &&
+           m.occupied <= m.loaded && m.slot < 128 && m.error <= BANK_POOL_FULL &&
+           m.active_op <= BANK_IMPORT_REPLACE && m.completed_op <= BANK_IMPORT_REPLACE &&
+           name_end && instrument_end &&
            (m.busy ? m.active_request_id != 0 && m.active_op != BANK_GET
                    : m.active_request_id == 0);
 }
@@ -3907,6 +3930,8 @@ inline const char* MessageTypeName(uint8_t type) {
             return "SEQ_SLOT_STATUS";
         case MSG_BANK_SLOT_OP:
             return "BANK_SLOT_OP";
+        case MSG_BANK_IMPORT:
+            return "BANK_IMPORT";
         case MSG_BANK_MAP_OP:
             return "BANK_MAP_OP";
         case MSG_BANK_MAP_STATUS:

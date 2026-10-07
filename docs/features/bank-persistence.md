@@ -26,6 +26,7 @@ The sections below describe as-built behavior until those migration steps land.
 - [MIDI Program Change recall](#midi-program-change-recall)
 - [Validation and remaining work](#validation-and-remaining-work)
 - [Project-wide MIDI Bank Select](#project-wide-midi-bank-select)
+- [Instrument Pool import (2026-10-07)](#instrument-pool-import-2026-10-07)
 - [Related](#related)
 
 ## Model and format
@@ -389,6 +390,40 @@ tracked in [HV-037](../hardware-validation.md#hv-037--project-wide-midi-bank-sel
 - [Track, Instrument and Bank ownership](track-and-patch-model.md)
 - [Project persistence](project-persistence.md)
 - [Instrument model](instrument-model.md)
+
+## Instrument Pool import (2026-10-07)
+
+**As-built backend; not yet dispatched from the frontend.**
+`BankSession::RequestImport` copies selected occupied slots of the open Bank
+into the Project's Instrument Pool, as decided in
+[architecture §5.3](../architecture.md#numbered-pool-slots-bank-load-and-program-change-decided-2026-10-06).
+The request is `BankImportMessage` (`MSG_BANK_IMPORT`, protocol 14): a request
+id, the Bank revision the selection was made against, the operation, flags and
+a 128-bit selection of Bank slots. The UART dispatch, ESP32 transport and Bank
+Manager controls are roadmap work.
+
+| Operation | Destination | Tracks | Live PCM |
+|---|---|---|---|
+| `BANK_IMPORT_ADD` | Each sound's own slot number when free, otherwise the first free slot. Own numbers are reserved before any sound moves, so a moved sound never takes a later selection's number | Unchanged; no voice stop | Never retired |
+| `BANK_IMPORT_REPLACE` | The same slot numbers; requires `BANK_CONFIRM_REPLACE` | Every Track that used a replaced sound now references the imported sound in that slot; only those Tracks are stopped | Retired at commit when no other sound, pin or voice holds it |
+
+Refusals happen before any card work: a stale revision, no open Bank, an empty
+selected slot, missing confirmation, or too few free Pool slots
+(`BANK_POOL_FULL`). The destinations are planned up front and readable through
+`ImportDestination()`; a later wire reply will report sounds that moved.
+
+The job allocates the usual private candidate (a complete Pool copy) from the
+sample allocator, then reads and stages one selected Instrument at a time into
+its planned candidate slot without binding a Track. Missing or unsupported
+dependencies, card errors and memory refusals discard all newly staged PCM and
+leave the live Pool, Tracks and samples unchanged. Only after every selected
+sound has been admitted does the commit stop the retargeted Tracks (Replace
+only), publish the candidate Instrument table and the retargeted bindings, and
+copy the staged Sample Pool metadata. The callback performs no Bank I/O. The
+memory check is the private staging itself: a refusal names no shortfall yet,
+and Replace keeps the old and new samples of the replaced slots resident until
+commit. Host tests cover placement, atomic visibility, rollback, confirmation,
+a refused stop, Track retargeting with shared samples and a full Pool.
 
 ### Instrument Pool recall boundary (2026-10-06)
 
