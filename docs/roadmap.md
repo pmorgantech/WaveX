@@ -214,18 +214,36 @@ subject to the callback checkpoint:
      [groovebox survey](research/groovebox-sound-organization.md): a Bank is a
      saved copy of the Pool, and 128 slots stay.
      Project Save/Load now keeps every sound at its own Pool slot number.
-     1. Load Bank: preflight index and WAV headers against audio memory and the
-        1,024-record Sample Pool limit, refuse with a size report, otherwise
-        confirm, stop all Tracks, replace the set and report slots that failed
-        late. Merge fills only empty slots, refusing and listing occupied or
-        oversized ones. Replace Preload and Track recall. Save as Bank writes
-        all slots. Keep single-slot/WXI/SFZ import into a chosen slot. Show
-        Pool memory use.
-     2. Program Change sets matching Tracks' slot references with no card
-        access; ignore and report empty slots. Lands with or after step 1, so
-        Program Change users always have a way to fill numbered slots. Remove
-        card recall, Bank Select CC handling and the Project bank map, with
-        their wire operations.
+     The second [sounds, sets and memory study](research/sounds-sets-memory.md)
+     (2026-10-07) refined step 1: selective import is the default and whole-set
+     replacement is deliberate.
+     1. Bank import/export. A `.wxb` is an optional collection of up to 128
+        numbered sounds; it need not be full or fit in RAM, and its names/tags
+        browse without loading audio. Three operations, each preflighting the
+        incremental audio memory and Sample Pool records after deduplication,
+        over every zone, layer, oscillator and pad, and refusing before any
+        change if the result will not fit:
+        - **Add selected** (default): chosen sounds go to the same slot number
+          when free, otherwise to a chosen empty slot; never replaces a sound.
+        - **Replace selected slots:** confirmed, naming the affected Tracks and
+          any unsaved edits.
+        - **Replace complete set:** deliberate, with a preview of every Track
+          assignment change; stops all Tracks, releases the outgoing set and
+          loads the new one; late card failures leave the affected slots empty
+          and listed (no rollback to the released set).
+        Save as Bank and Export selected write `.wxb` files. Replaces Preload
+        and Track recall. Keep single WXI/SFZ import. Show Pool memory use.
+     2. Program Change sets matching Tracks' references with no card access;
+        ignore and report empty entries. All matching Program-Change-enabled
+        Tracks switch. Lands with or after step 1, so Program Change users
+        always have a way to fill numbered slots. Remove card recall, Bank
+        Select CC handling and the Project bank map, with their wire
+        operations; ignore CC0/CC32 consistently but keep protocol/file room for
+        a future resident bank. **Open decision:** program n selects Pool slot n
+        (current plan, simplest; stable slots already prevent renumbering), or a
+        per-Project 128-entry program map to Instruments (the study's proposal;
+        any sound on any program, one sound on several). Recommendation: slot n
+        now; a map can be added later with an identity default.
      3. Import and Duplicate into a chosen slot, through identity-addressed
         Pool commands.
      4. Bank Manager becomes the Pool slot view: Load Bank, Save as Bank,
@@ -644,6 +662,20 @@ read failures at HV-023 before claiming recovery acceptance.
   locks drawn from the Pool; "Make unique" for a shared sound; pad settings
   (choke, output, note) kept separate from pad content. Purge-unused was
   recommended and declined by the user. Each needs a user decision first.
+- **Sounds, sets and memory study follow-ups (2026-10-07, undecided).** From the
+  [study](research/sounds-sets-memory.md):
+  - A named **Setup** that recalls each Track's Instrument choice (and chosen
+    MIDI/mix/arp/allocation fields), separate from mixer-only Scenes so old
+    Scenes never start changing sounds.
+  - **Sample identity:** Samples are deduplicated by card path today, so a
+    library WAV edited on the card can silently change a saved Project. Consider
+    content identity or Project-managed immutable copies.
+  - **Safe cleanup variants** distinct from removing sounds: free audition
+    cache, and remove samples no working Instrument references. Never drop
+    zones or layers because the sequencer did not play them. The user declined
+    purge on 2026-10-06; these need a fresh decision.
+  - Destructive sample edits on shared audio need an explicit "new sample"
+    versus "replace for every user" choice.
 - Reproduce non-frame-aligned WAV data artifacts with a minimal fixture; identify
   the parser/stream fault before changing offsets.
 - Define reference-aware rename/delete/reorder behavior and protocol.

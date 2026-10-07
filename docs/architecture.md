@@ -520,12 +520,16 @@ confirmed 2026-10-07 that a Bank is a saved copy of the Pool):
   or first empty slot.
 - **A Bank is a saved copy of the Pool, not a second live container.** The
   Project's Pool is the only sound set in memory. Nothing plays "from a Bank".
-- **Load Bank: Replace or Merge.** Replace loads all 128 Instrument
-  slots and every sample they reference.
-  Merge copies the Bank's occupied slots into the Pool's empty slots with the
-  same numbers, refusing each slot that is occupied or does not fit and listing
-  the refusals; it never replaces a working sound.
-  Replace first preflights the Bank
+- **Bank import: Add selected, Replace selected slots, Replace complete set**
+  (refined 2026-10-07 by the [sounds, sets and memory study](research/sounds-sets-memory.md)).
+  A `.wxb` holds up to 128 numbered sounds, need not be full and need not fit
+  in RAM. Add selected is the default: it copies chosen sounds into free slots
+  (the same number when free) and never replaces a working sound. Replace
+  selected slots is confirmed and names affected Tracks. Every operation
+  preflights the incremental audio memory and Sample Pool records and refuses
+  before any change if they will not fit.
+  Replace complete set loads all 128 slots and every sample they reference.
+  It first preflights the Bank
   index and every referenced WAV header, counting audio memory and distinct
   Sample Pool records as if the outgoing set were already released (explicit
   pins and unsaved takes stay). If the new set will not fit, it refuses with a

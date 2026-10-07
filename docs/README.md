@@ -34,6 +34,7 @@ live in `firmware/shared/config/pin_config.h` and `hardware_config.h` only.
 | Document | Contents |
 |---|---|
 | [groovebox-sound-organization.md](research/groovebox-sound-organization.md) | 2026-10-07 survey of how MPC, Roland, Elektron and other grooveboxes (and rack samplers) organize sounds, kits, pools, Program Change and memory; basis for the 128-slot Pool decision in architecture §5.3 |
+| [sounds-sets-memory.md](research/sounds-sets-memory.md) | 2026-10-07 study across Akai S/MPC, Roland S/MC/MV/SP/JV/XV/Fantom, Elektron and E-mu of stored collections versus loaded working sets, Program Change addressing, purge and memory-full behavior; refined Bank import into selective operations |
 
 ## Feature designs (`features/`)
 
