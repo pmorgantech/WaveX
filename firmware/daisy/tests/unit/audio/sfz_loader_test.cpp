@@ -3001,6 +3001,11 @@ TEST_F(SfzLoaderTest, BankImportAddKeepsFreeNumbersMovesOthersAndCommitsAllAtOnc
     EXPECT_EQ(result.destination[3], 3);
     EXPECT_EQ(result.destination[127], 127);
     EXPECT_EQ(result.destination[5], BANK_IMPORT_NONE);
+    // Preflight: /new.wav counts once for two sounds; /kits/a.wav is resident.
+    EXPECT_EQ(result.needed_bytes, 2048u);
+    EXPECT_EQ(result.new_samples, 1);
+    EXPECT_EQ(result.free_samples, SamplePool::kCapacity - 2);
+    EXPECT_GE(result.available_bytes, result.needed_bytes);
     bank.ImportResultSent();
     EXPECT_FALSE(bank.ImportResultPending());
     const auto* instruments = SfzLoader::WorkingInstruments();
@@ -3037,6 +3042,40 @@ TEST_F(SfzLoaderTest, BankImportFailureLeavesTheLivePoolAndSamplesUntouched) {
     // Unoccupied selections and missing Banks are refused before any work.
     EXPECT_FALSE(bank.RequestImport(ImportRequest(bank, 3, BANK_IMPORT_ADD, {5})));
     EXPECT_EQ(bank.Status().error, BANK_EMPTY_SLOT);
+}
+TEST_F(SfzLoaderTest, BankImportPreflightRefusesAShortfallBeforeStagingAnyAudio) {
+    ASSERT_TRUE(Load(0));
+    constexpr uint32_t kBytes = 3u * 1024u * 1024u;
+    const char* names[] = {"P0", "P1", "P2", "P3", "P4", "P5"};
+    for (uint8_t i = 0; i < 6; ++i) {
+        const std::string path = "/big" + std::to_string(i) + ".wav";
+        MockFatFS::Instance().AddFile(path, PcmWave(kBytes));
+        SaveBankDependency(names[i], i ? names[i - 1] : nullptr, i, path.c_str());
+    }
+    WaveX::Storage::BankSession bank(
+        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
+    ASSERT_TRUE(bank.Request(BankRequest(bank, 1, BANK_OPEN, "P5")));
+    ASSERT_EQ(RunBank(bank), BANK_OK);
+    wxsamp_stats_t before{}, after{};
+    memory_.stats(&before);
+    const auto records = pool_.Count();
+    ASSERT_TRUE(bank.RequestImport(ImportRequest(bank, 2, BANK_IMPORT_ADD, {0, 1, 2, 3, 4, 5})));
+    EXPECT_EQ(RunBank(bank), BANK_NO_MEMORY);
+    memory_.stats(&after);
+    EXPECT_EQ(after.in_use_bytes, before.in_use_bytes);
+    EXPECT_EQ(pool_.Count(), records);
+    EXPECT_EQ(SampleId("/big0.wav"), 0u);
+    EXPECT_EQ(SfzLoader::WorkingInstruments()->Count(), 1);
+    bank.ReplySent();
+    ASSERT_TRUE(bank.ImportResultPending());
+    const auto& result = bank.ImportResult();
+    EXPECT_TRUE(IsValidBankImportResult(result));
+    EXPECT_EQ(result.error, BANK_NO_MEMORY);
+    EXPECT_EQ(result.needed_bytes, 6 * kBytes);
+    EXPECT_EQ(result.new_samples, 6);
+    EXPECT_LT(result.available_bytes, result.needed_bytes);
+    EXPECT_GT(result.available_bytes, 0u);
+    EXPECT_EQ(result.destination[0], BANK_IMPORT_NONE);
 }
 TEST_F(SfzLoaderTest, BankImportReplaceRetargetsSharingTracksAfterTheirStop) {
     ASSERT_TRUE(Load(0));  // Pool slot 0, shared with Track 2

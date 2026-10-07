@@ -221,6 +221,10 @@ TEST(BankProtocol, ImportResultRoundTripsAndChecksDestinations) {
     result.destination[0] = 1;
     result.destination[127] = 127;
     result.moved = 1;
+    result.needed_bytes = 4096;
+    result.available_bytes = 1u << 24;
+    result.new_samples = 1;
+    result.free_samples = 1000;
     ASSERT_TRUE(IsValidBankImportResult(result));
     std::array<uint8_t, 256> packet{};
     ASSERT_GT(ProtocolHandler::CreatePacket(

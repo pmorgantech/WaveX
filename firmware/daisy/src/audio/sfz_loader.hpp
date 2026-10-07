@@ -77,6 +77,21 @@ bool BeginProjectDocumentAt(const Wxi::InstrumentFile& document, uint8_t slot);
 uint16_t ReleaseProjectSlot(uint8_t slot);
 bool AssignProjectTrack(uint8_t track, uint8_t slot);
 bool FinishPoolImport(bool commit, const InstrumentSlotMask& slots, uint16_t retargeted);
+// Import preflight under the same lease: reads one WAV header per pump for a
+// document and changes no Pool, Track or memory. When ProjectTrackBusy() ends,
+// ForEachProbedSample visits each distinct dependency with its resident bytes
+// and whether the candidate Pool already holds it; ProbedMissingOrInvalid
+// reports files that would refuse the load.
+bool BeginProjectDocumentProbe(const Wxi::InstrumentFile& document);
+using ProbedSampleVisitor = void (*)(void* context,
+                                     const char* path,
+                                     uint32_t bytes,
+                                     bool resident);
+void ForEachProbedSample(void* context, ProbedSampleVisitor visit);
+bool ProbedMissingOrInvalid();
+// Sample memory a load may use, after the shared load reserve. Same formula
+// the loader applies to each Instrument, without reclaiming any Track's PCM.
+uint32_t FreeSampleBytes(SampleMemMgr& memory);
 // Preflight a Track snapshot without a temporary standalone WXI file. The
 // caller serializes all edits until its borrowed document is no longer used.
 bool BeginBankSnapshot(uint8_t track);

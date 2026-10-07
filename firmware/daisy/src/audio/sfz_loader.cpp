@@ -2641,6 +2641,39 @@ bool BeginProjectDocumentAt(const Wxi::InstrumentFile& document, uint8_t slot) {
     s_project_slot = slot;
     return true;
 }
+bool BeginProjectDocumentProbe(const Wxi::InstrumentFile& document) {
+    if (!s_project_bank)
+        return false;
+    s_project_loaded_tracks &= static_cast<uint16_t>(~1u);
+    if (!BeginProjectDocument(0, document))
+        return false;
+    s_project_loaded_tracks &= static_cast<uint16_t>(~1u);
+    s_project_samples_only = true;     // never reclaim a Track's PCM in the estimate
+    s_request.op = INST_OP_SFZ_PROBE;  // ProbeSample ends the job without loading
+    return true;
+}
+void ForEachProbedSample(void* context, ProbedSampleVisitor visit) {
+    if (!visit || s_phase != Phase::Idle)
+        return;
+    for (uint8_t i = 0; i < s_plan.count; ++i)
+        visit(context,
+              s_mapped.sample_paths[s_plan.entries[i].path_zone],
+              s_loaded_samples[i].resident.data_size,
+              s_loaded_samples[i].hit);
+}
+bool ProbedMissingOrInvalid() {
+    return (s_status.flags & (INST_STATUS_MISSING_FILES | INST_STATUS_INVALID_FILES)) != 0;
+}
+uint32_t FreeSampleBytes(SampleMemMgr& memory) {
+    wxsamp_stats_t stats{};
+    memory.stats(&stats);
+    const uint64_t free_bytes =
+        static_cast<uint64_t>(stats.large_free_bytes) + stats.small_free_bytes;
+    if (free_bytes <= WAVEX_INST_LOAD_RESERVE_BYTES)
+        return 0;
+    const uint64_t usable = free_bytes - WAVEX_INST_LOAD_RESERVE_BYTES;
+    return usable > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(usable);
+}
 uint16_t ReleaseProjectSlot(uint8_t slot) {
     if (slot >= InstrumentPool::kCapacity || !s_project_bank || !s_project_retains_instruments ||
         s_phase != Phase::Idle)

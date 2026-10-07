@@ -89,6 +89,27 @@ bool BankSession::RequestSlotOperation(const BankSlotOpMessage& message, bool ex
     std::memcpy(request.name, message.name, sizeof(request.name));
     return BeginRequest(request, external_busy, 0, message.source_slot);
 }
+// Each new file counts once across the whole selection, keyed like the Pool.
+void BankSession::CountProbedSample(void* context,
+                                    const char* path,
+                                    uint32_t bytes,
+                                    bool resident) {
+    auto& self = *static_cast<BankSession*>(context);
+    if (resident)
+        return;
+    auto& c = *self.candidate_;
+    const uint32_t hash = Audio::HashSamplePath(path);
+    for (uint16_t i = 0; i < c.counted_count; ++i)
+        if (c.counted[i] == hash)
+            return;
+    if (c.counted_count == SamplePool::kCapacity) {
+        self.import_overflow_ = true;
+        return;
+    }
+    c.counted[c.counted_count++] = hash;
+    self.import_needed_ += bytes;
+    ++self.import_new_samples_;
+}
 bool BankSession::IsImport() const {
     return request_.op == BANK_IMPORT_ADD || request_.op == BANK_IMPORT_REPLACE;
 }
@@ -175,6 +196,7 @@ bool BankSession::RequestImport(const BankImportMessage& request, bool external_
     request_.flags = request.flags;
     preload_slot_ = 0;
     recall_targets_ = import_retargeted_ = 0;
+    import_counted_ = false;
     status_.busy = 1;
     status_.active_request_id = request.request_id;
     status_.active_op = request.op;
@@ -362,6 +384,13 @@ void BankSession::Finish(uint8_t error) {
             import_result_.destination[slot] = destination;
             import_result_.moved += destination != slot;
         }
+        if (import_counted_) {
+            import_result_.needed_bytes =
+                import_needed_ > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(import_needed_);
+            import_result_.available_bytes = import_available_;
+            import_result_.new_samples = import_new_samples_;
+            import_result_.free_samples = import_free_samples_;
+        }
         import_reply_ = true;
     }
     status_.busy = 0;
@@ -393,6 +422,8 @@ const char* BankSession::StepName() const {
             return "commit";
         case Phase::PreloadNext:
             return "preload_next";
+        case Phase::ImportProbeNext:
+            return "import_probe_next";
         case Phase::ImportNext:
             return "import_next";
         case Phase::ImportCommit:
@@ -443,8 +474,17 @@ void BankSession::Pump() {
                                 import_retarget_slot_[t] = slot;
                         import_retargeted_ |= users;
                     }
+                    // Preflight first: estimate the selection's new sample audio
+                    // against what is free now, before any PCM is staged.
+                    import_probing_ = true;
+                    import_counted_ = import_overflow_ = false;
+                    import_needed_ = 0;
+                    import_new_samples_ = 0;
+                    import_available_ = SfzLoader::FreeSampleBytes(memory_);
+                    import_free_samples_ =
+                        static_cast<uint16_t>(SamplePool::kCapacity - pool_.Count());
                     preload_slot_ = 0;
-                    phase_ = Phase::ImportNext;
+                    phase_ = Phase::ImportProbeNext;
                     break;
                 }
                 if (request_.op == BANK_PRELOAD) {
@@ -574,8 +614,10 @@ void BankSession::Pump() {
             break;
         case Phase::Stage:
             if (IsImport()) {
-                if (!SfzLoader::BeginProjectDocumentAt(candidate_->document,
-                                                       import_destination_[preload_slot_])) {
+                if (import_probing_
+                        ? !SfzLoader::BeginProjectDocumentProbe(candidate_->document)
+                        : !SfzLoader::BeginProjectDocumentAt(candidate_->document,
+                                                             import_destination_[preload_slot_])) {
                     Finish(BANK_DEPENDENCY);
                     break;
                 }
@@ -609,8 +651,15 @@ void BankSession::Pump() {
                 break;
             }
             if (IsImport()) {
+                if (import_probing_) {
+                    if (SfzLoader::ProbedMissingOrInvalid()) {
+                        Finish(BANK_DEPENDENCY);
+                        break;
+                    }
+                    SfzLoader::ForEachProbedSample(this, CountProbedSample);
+                }
                 ++preload_slot_;
-                phase_ = Phase::ImportNext;
+                phase_ = import_probing_ ? Phase::ImportProbeNext : Phase::ImportNext;
                 break;
             }
             if (IsRecall(request_.op)) {
@@ -634,6 +683,29 @@ void BankSession::Pump() {
                 Finish(FileError());
             else
                 phase_ = Phase::File;
+            break;
+        case Phase::ImportProbeNext:
+            while (preload_slot_ < BankFile::kSlots &&
+                   import_destination_[preload_slot_] == kNoInstrument)
+                ++preload_slot_;
+            if (preload_slot_ < BankFile::kSlots) {
+                if (!file_.ReadInstrument(
+                        status_.name, static_cast<uint8_t>(preload_slot_), candidate_->document))
+                    Finish(FileError());
+                else
+                    phase_ = Phase::File;
+                break;
+            }
+            import_counted_ = true;
+            // An estimate: allocator granularity can still refuse while staging.
+            if (import_overflow_ || import_needed_ > import_available_ ||
+                import_new_samples_ > import_free_samples_) {
+                Finish(BANK_NO_MEMORY);
+                break;
+            }
+            import_probing_ = false;
+            preload_slot_ = 0;
+            phase_ = Phase::ImportNext;
             break;
         case Phase::ImportNext:
             // At most 128 selected slots; documents and PCM load cooperatively.

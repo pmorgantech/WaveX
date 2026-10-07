@@ -2360,6 +2360,9 @@ inline bool IsValidBankImport(const BankImportMessage& m) {
 // destination[n] is the Instrument Pool slot that received Bank slot n, or
 // 0xFF when slot n was not imported (not selected, or the import failed).
 // Informational: the Pool itself remains the authority after a lost reply.
+// The preflight fields estimate the selection's new sample audio (bytes and
+// distinct files not already resident) against what was free when it began;
+// all four are zero if the preflight did not complete.
 constexpr uint8_t BANK_IMPORT_NONE = 0xFF;
 struct BankImportResultMessage {
     uint32_t request_id = 0;
@@ -2367,10 +2370,14 @@ struct BankImportResultMessage {
     uint8_t error = BANK_OK;
     uint8_t moved = 0;  // imported sounds whose destination differs from their Bank slot
     uint8_t reserved = 0;
+    uint32_t needed_bytes = 0;
+    uint32_t available_bytes = 0;
+    uint16_t new_samples = 0;
+    uint16_t free_samples = 0;
     uint8_t destination[128];
     BankImportResultMessage() { std::memset(destination, BANK_IMPORT_NONE, sizeof(destination)); }
 } __attribute__((packed));
-static_assert(sizeof(BankImportResultMessage) == 136, "Bank import result wire size");
+static_assert(sizeof(BankImportResultMessage) == 148, "Bank import result wire size");
 inline bool IsValidBankImportResult(const BankImportResultMessage& m) {
     if (!m.request_id || (m.op != BANK_IMPORT_ADD && m.op != BANK_IMPORT_REPLACE) ||
         m.error > BANK_POOL_FULL || m.reserved)

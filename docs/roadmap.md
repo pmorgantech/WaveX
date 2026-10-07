@@ -210,29 +210,26 @@ subject to the callback checkpoint:
      [slot, Bank and Program Change decisions](architecture.md#numbered-pool-slots-bank-load-and-program-change-decided-2026-10-06)
      (rationale in the [groovebox survey](research/groovebox-sound-organization.md)
      and the [sounds, sets and memory study](research/sounds-sets-memory.md)):
-     1. Import memory report: before staging, sum the incremental audio bytes
-        and Sample Pool records from the index and WAV headers, so a refusal
-        names the shortfall. Today refusal comes from private staging.
-     2. **Replace complete set:** deliberate, with a preview of every Track
+     1. **Replace complete set:** deliberate, with a preview of every Track
         assignment change (sufficient confirmation, user 2026-10-07). Stop all
         Tracks, release the outgoing set and load the new one; late card
         failures leave the affected slots empty and listed (no rollback).
-     3. Save as Bank and Export selected write `.wxb` files from the Pool;
+     2. Save as Bank and Export selected write `.wxb` files from the Pool;
         retire Preload and Track recall; show Pool memory use.
-     4. Program Change selects Pool slot n for every matching
+     3. Program Change selects Pool slot n for every matching
         Program-Change-enabled Track, with no card access; empty slots are
-        ignored and reported. Lands with or after step 2. Remove card recall,
+        ignored and reported. Lands with or after step 1. Remove card recall,
         Bank Select CC handling and the Project bank map with their wire
         operations; ignore CC0/CC32 consistently, keeping protocol/file room
         for a future resident bank.
-     5. Import and Duplicate into a chosen slot through identity-addressed
+     4. Import and Duplicate into a chosen slot through identity-addressed
         Pool commands.
-     6. Bank Manager becomes the Pool slot view: Add selected and Replace
+     5. Bank Manager becomes the Pool slot view: Add selected and Replace
         selected slots (backend and transport exist:
         [Bank import](features/bank-persistence.md#instrument-pool-import-2026-10-07))
         with the moved-sound list from `MSG_BANK_IMPORT_RESULT`, Save as Bank,
         Duplicate, Copy/Move between Pool slots and Assign to Track.
-     7. **Project Load: preflight, confirm, replace (decided 2026-10-07).**
+     6. **Project Load: preflight, confirm, replace (decided 2026-10-07).**
         Load currently stages a complete candidate set beside the live one, so
         at 128 slots it needs room for both. Preflight the new Project against
         memory as if the current set were released (explicit pins and unsaved

@@ -416,17 +416,28 @@ one `MSG_BANK_IMPORT_RESULT` giving each Bank slot's destination and the number
 of sounds that moved; a failed import reports no destinations.
 
 The job allocates the usual private candidate (a complete Pool copy) from the
-sample allocator, then reads and stages one selected Instrument at a time into
-its planned candidate slot without binding a Track. Missing or unsupported
+sample allocator. A preflight pass then reads each selected Instrument and one
+WAV header per main-loop pump, counting every file not already resident once
+across the whole selection, keyed by path like the Pool. It compares those
+bytes and distinct files with the free sample memory (after the shared load
+reserve) and free Sample Pool records. A missing or unsupported file refuses
+with `BANK_DEPENDENCY`; a shortfall refuses with `BANK_NO_MEMORY` before any
+PCM is staged. Otherwise the job reads and stages one selected Instrument at a
+time into its planned candidate slot without binding a Track. Missing or unsupported
 dependencies, card errors and memory refusals discard all newly staged PCM and
 leave the live Pool, Tracks and samples unchanged. Only after every selected
 sound has been admitted does the commit stop the retargeted Tracks (Replace
 only), publish the candidate Instrument table and the retargeted bindings, and
 copy the staged Sample Pool metadata. The callback performs no Bank I/O. The
-memory check is the private staging itself: a refusal names no shortfall yet,
-and Replace keeps the old and new samples of the replaced slots resident until
-commit. Host tests cover placement, atomic visibility, rollback, confirmation,
-a refused stop, Track retargeting with shared samples and a full Pool.
+result message carries the preflight's needed and available bytes and new and
+free sample records, so a refusal names the shortfall. The preflight is an
+estimate: allocator granularity can still refuse during staging, which remains
+the authority. Replace keeps the old and new samples of the replaced slots
+resident until commit, and the preflight does not credit the outgoing
+samples. Each selected document is read twice, once per pass. Host tests cover placement, atomic visibility, rollback, confirmation,
+a refused stop, Track retargeting with shared samples, a full Pool, exact
+preflight byte/sample counts with a shared and a resident file, and a
+shortfall refused before any audio is staged.
 
 ### Instrument Pool recall boundary (2026-10-06)
 

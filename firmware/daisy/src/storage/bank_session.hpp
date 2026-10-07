@@ -63,6 +63,9 @@ class BankSession {
         AudioEngine::Tracks tracks{&instruments};
         AudioEngine::SamplePool::Record records[AudioEngine::SamplePool::kCapacity];
         AudioEngine::SamplePool pool{records};
+        // Import preflight: path hashes of new samples already counted.
+        uint32_t counted[AudioEngine::SamplePool::kCapacity]{};
+        uint16_t counted_count = 0;
     };
     enum class Phase {
         Idle,
@@ -74,9 +77,11 @@ class BankSession {
         Load,
         Commit,
         PreloadNext,
+        ImportProbeNext,
         ImportNext,
         ImportCommit
     };
+    static void CountProbedSample(void*, const char*, uint32_t, bool);
     bool IsImport() const;
     bool PlanImport(const Protocol::BankImportMessage&);
     bool BeginRequest(const Protocol::BankOpMessage&,
@@ -110,6 +115,11 @@ class BankSession {
     uint8_t import_retarget_slot_[AudioEngine::kNumTracks]{};
     uint16_t import_retargeted_ = 0;
     Protocol::BankImportResultMessage import_result_;
+    bool import_probing_ = false;
+    uint64_t import_needed_ = 0;
+    uint32_t import_available_ = 0;
+    uint16_t import_new_samples_ = 0, import_free_samples_ = 0;
+    bool import_counted_ = false, import_overflow_ = false;
     bool import_reply_ = false;
     uint32_t program_id_ = 0;
     int source_slot_ = -1;
