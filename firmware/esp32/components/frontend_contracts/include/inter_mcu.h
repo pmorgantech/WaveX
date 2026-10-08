@@ -278,7 +278,8 @@ esp_err_t inter_mcu_send_sample_data(const uint8_t* data, size_t length);
 esp_err_t inter_mcu_send_inst_op(uint32_t request_id,
                                  uint8_t slot,
                                  WaveX::Protocol::InstOpCode op,
-                                 const char* path);
+                                 const char* path,
+                                 uint8_t flags = 0);
 // INST_OP_SET_MOD_SLOT (param-locks-and-modulation.md §9 stage 4). source/
 // dest/curve/flags are WaveX::AudioEngine::ModSource/ModDest/ModCurve/
 // ModSlotFlags values (mod_matrix.hpp) - that header is Daisy audio-engine

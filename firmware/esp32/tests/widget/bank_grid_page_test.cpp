@@ -299,6 +299,77 @@ TEST_F(BankGridPageTest, ABankChangeClearsTheSelectionAndEmptySlotsCannotBeSelec
     EXPECT_NE(State().find("bankselected=0"), std::string::npos);
     EXPECT_NE(State().find("bankname=Other"), std::string::npos) << State();
 }
+TEST_F(BankGridPageTest, ImportModeSendsASingleAddToTheChosenPoolSlotWithNoReplaceOrExportKeys) {
+    auto import_page = std::make_shared<wavex_ui::UIBankGridPage>(true, 4);
+    wavex_ui::UINavigator::instance().push(import_page);
+    Advance(20);
+
+    EXPECT_EQ(import_page->getSoftkeys()[3].label, "Import to slot 5");
+    EXPECT_FALSE(import_page->getSoftkeys()[3].enabled);       // nothing selected yet
+    EXPECT_TRUE(import_page->getSoftkeys()[4].label.empty());  // Replace... not offered
+    EXPECT_TRUE(import_page->getSoftkeys()[5].label.empty());  // Save as Bank... not offered
+    // The shifted row mirrors it: no New..., Replace all..., Sounds, etc.
+    EXPECT_EQ(import_page->getShiftedSoftkeys()[3].label, "Import to slot 5");
+    EXPECT_TRUE(import_page->getShiftedSoftkeys()[4].label.empty());
+
+    char reply[16];
+    ASSERT_TRUE(import_page->consoleCommand("SELECT 1", reply, sizeof(reply)));  // Kick 909
+    ASSERT_TRUE(import_page->consoleCommand("SELECT 5", reply, sizeof(reply)));  // Rhodes
+    // Selecting a second slot replaces the first: still exactly one selected.
+    char out[512];
+    size_t n = import_page->consoleState(out, sizeof(out), 0);
+    EXPECT_NE(std::string(out, n).find("bankselected=1"), std::string::npos) << std::string(out, n);
+
+    auto keys = import_page->getSoftkeys();
+    ASSERT_TRUE(keys[3].enabled) << keys[3].why;
+    keys[3].onPress();
+    Advance(1);
+    ASSERT_EQ(imports.size(), 1u);
+    EXPECT_EQ(imports[0].op, BANK_IMPORT_ADD);
+    EXPECT_EQ(imports[0].flags, 0);
+    EXPECT_EQ(imports[0].destination, 4u);
+    EXPECT_EQ(imports[0].selection[0], 1u << 4);  // Rhodes (Bank slot 5) is the survivor
+
+    // Success: the result names the Bank slot that landed in the Pool slot.
+    Complete();
+    result.request_id = imports[0].request_id;
+    result.op = BANK_IMPORT_ADD;
+    result.destination[4] = 4;
+    result_ready = true;
+    Advance(5);
+    n = import_page->consoleState(out, sizeof(out), 0);
+    EXPECT_NE(std::string(out, n).find("bankpending=0"), std::string::npos);
+    EXPECT_NE(std::string(out, n).find("bankselected=0"), std::string::npos);
+
+    wavex_ui::UINavigator::instance().pop();
+}
+
+TEST_F(BankGridPageTest, ImportModeSurfacesAStalePoolSlotWithoutReadingAResult) {
+    auto import_page = std::make_shared<wavex_ui::UIBankGridPage>(true, 4);
+    wavex_ui::UINavigator::instance().push(import_page);
+    Advance(20);
+
+    char reply[16];
+    ASSERT_TRUE(import_page->consoleCommand("SELECT 1", reply, sizeof(reply)));
+    auto keys = import_page->getSoftkeys();
+    ASSERT_TRUE(keys[3].enabled) << keys[3].why;
+    keys[3].onPress();
+    Advance(1);
+    ASSERT_EQ(imports.size(), 1u);
+
+    // The chosen Pool slot filled while the import was in flight.
+    Complete(BANK_STALE);
+    Advance(5);
+    char out[512];
+    const size_t n = import_page->consoleState(out, sizeof(out), 0);
+    const std::string state(out, n);
+    EXPECT_NE(state.find("bankerror=13"), std::string::npos) << state;  // BANK_STALE
+    EXPECT_NE(state.find("bankpending=0"), std::string::npos);
+    EXPECT_FALSE(result_ready);  // never reached describeResult()
+
+    wavex_ui::UINavigator::instance().pop();
+}
+
 TEST_F(BankGridPageTest, EncoderCrossesPagesAndSlotToolsOpenTheFilePage) {
     for (int i = 0; i < 17; ++i)
         page->onInput(wavex_ui::InputEvent{wavex_ui::InputType::EncoderRight, 0});

@@ -5878,7 +5878,9 @@ as Project cleanup.
    slot and onto an occupied one (swap; Tracks keep their sounds); Copy over an
    occupied slot after the Replace confirmation; Rename; Remove asks then
    unassigns its Tracks; New Keys/Kit; Export selected opens the new Bank on the
-   Banks page; Banks ↔ Sounds navigation keys; disconnect the link mid-command
+   Banks page; Import... into an empty slot from a WXI, an SFZ and one Bank slot
+   (no Track changes, the sound appears at that slot, and a slot filled meanwhile
+   is refused); Banks ↔ Sounds navigation keys; disconnect the link mid-command
    and confirm the result is reported unconfirmed.
 
 **2026-10-07 smoke (partial):** `35facc78` flashed with `make flash-all`; after a

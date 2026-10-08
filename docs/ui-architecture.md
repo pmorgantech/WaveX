@@ -807,7 +807,8 @@ cards fill with the accent). Cards show the slot number, the sound name or
 "empty", and SELECTED or "-> POOL n" after an Add moved that sound. The
 inspector shows the Bank name, the selected count, sample memory in use
 (polled `MSG_STATUS` sample memory) and the last result, or during a
-confirmation the Tracks that will switch sounds.
+confirmation the Tracks that will switch sounds. Opened from the Sounds page's
+Import..., it targets one empty Pool slot instead (see Sounds).
 
 | Key | Normal | Shift |
 |---|---|---|
@@ -847,7 +848,7 @@ is replaced and which Tracks will play the copy.
 | Key | Normal | Shift |
 |---|---|---|
 | 1 | Back | Back |
-| 2 | **Assign...** (primary) | New Keys... (name sheet) |
+| 2 | **Assign...** (primary); **Import...** on an empty slot | New Keys... (name sheet) |
 | 3 | Duplicate (to first free slot) | New Kit... (name sheet) |
 | 4 | Copy/Move... | Export... |
 | 5 | Rename... (name sheet) | Remove... |
@@ -858,6 +859,15 @@ the encoder or Prev/Next Track (keys 2/3) change it. Key 6 names what it does:
 **Assign to Tn** for an empty Track, **Replace on Tn** when the Track plays
 another sound (the key is the confirmation), **Unassign Tn** when it already
 plays this one. Cancel is key 1.
+
+Import... (key 2 on an empty slot) fills that slot without touching any Track:
+From file... (key 4) or **From Bank...** (key 5, primary); Cancel is key 1.
+From file... opens the Instrument browser with an IMPORT TO card naming the
+slot in place of the Track picker; its **Import to slot n** key loads the
+WXI/SFZ there (`INST_OP_FLAG_POOL_SLOT`). From Bank... opens the Banks grid for
+that slot: one Bank slot can be selected and **Import to slot n** (key 4) sends
+an Add with that `destination`; Replace, Save as Bank and the Shift keys are
+not offered. A slot filled in the meantime is refused and nothing changes.
 
 Copy/Move... marks the focused sound as the source; focus a destination, then
 Copy here (key 4) or **Move here** (key 5, primary). Move onto an occupied
@@ -884,8 +894,9 @@ Console: `FOCUS n` (Export: toggles), `TRACK n`, `NAME text`; state keys
 `poolready`, `poolpage`, `poolfocus`, `poolcount`, `poolmode`, `pooltrack`,
 `poolselected`, `poolpending`, `poolname`. Widget tests cover reading, Assign/
 Replace/Unassign, Move, Copy with Replace confirmation, Remove, Duplicate, New,
-Export, generation changes and opening Banks; panel, link and audio acceptance
-are HV-048 step 8.
+Import from both sources (not the Instrument browser's load), Export,
+generation changes and opening Banks; panel, link and audio acceptance are
+HV-048 step 8.
 
 ### Oscillator playback selection
 

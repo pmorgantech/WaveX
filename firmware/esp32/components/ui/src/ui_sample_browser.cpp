@@ -105,10 +105,12 @@ UISampleBrowser* UISampleBrowser::s_active_instance_ = nullptr;
 
 UISampleBrowser::UISampleBrowser(WaveX::Comm::ICommInterface& comm_interface,
                                  SampleBrowserState& persistent_state,
-                                 bool instruments)
+                                 bool instruments,
+                                 uint8_t pool_slot)
     : comm_interface_(&comm_interface),
       persistent_state_(persistent_state),
-      instruments_(instruments) {}
+      instruments_(instruments),
+      pool_import_slot_(pool_slot) {}
 
 UISampleBrowser::~UISampleBrowser() {
     // Cleanup is done in onExit()
@@ -262,7 +264,19 @@ void UISampleBrowser::onEnter(lv_obj_t* parent) {
     hint_ = hintCreate(root_);
     lv_label_set_text(hint_, "Ready");
 
-    if (instruments_) {
+    if (poolImportMode()) {
+        // Importing a chosen empty Pool slot has nowhere to pick a Track, so
+        // it gets the same static card the plain Sample browser uses below,
+        // naming the slot instead of "Sample Pool".
+        auto* destination = cardCreate(root_, kDetailX, kLoadY, kDetailW, kLoadH);
+        capsLabelCreate(destination, "IMPORT TO", 16, kLoadRowY);
+        auto* label = lv_label_create(destination);
+        lv_obj_set_style_text_font(label, UI_FONT_BODY, LV_PART_MAIN);
+        lv_obj_set_style_text_color(label, UI_COLOR_FG, LV_PART_MAIN);
+        lv_obj_set_pos(label, 16, kLoadWarnY);
+        lv_obj_set_width(label, kDetailW - 32);
+        lv_label_set_text_fmt(label, "Pool slot %u", pool_import_slot_ + 1u);
+    } else if (instruments_) {
         // LOAD TO card: caps label + stepper share one row; the warning line
         // (UI_COLOR_WARN, hidden when the target Track is empty) sits below it.
         // Accent border (cardSetFocus) while awaiting_track_ is set - see
@@ -652,8 +666,15 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleBrowser::getSoftkeys() {
     }
 
     // Load button - handles directory traversal
-    keys[2] = {selected && selected->is_directory ? "Open" : (selected_sfz ? "Load" : "Import"),
-               [this]() {
+    char import_slot_label[24] = "Load";
+    if (selected_sfz && poolImportMode())
+        snprintf(import_slot_label,
+                 sizeof(import_slot_label),
+                 "Import to slot %u",
+                 pool_import_slot_ + 1u);
+    keys[2] = {
+        selected && selected->is_directory ? "Open" : (selected_sfz ? import_slot_label : "Import"),
+        [this]() {
         ESP_LOGI(TAG, "Load button pressed");
         if (!file_browser_) {
             ESP_LOGW(TAG, "File browser not available");
@@ -698,11 +719,20 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleBrowser::getSoftkeys() {
             refreshSoftkeys();
         } else {
             if (isInstrumentFile(selected->name)) {
-                // Always ask which Track: the load takes that Track away from
-                // Play, Instrument and Sample Manager, and a Track holding an
-                // Instrument refuses a bare-sample bind afterwards.
-                ESP_LOGI(TAG, "Load instrument requested for: %s", selected->name);
-                askForTrack();
+                if (poolImportMode()) {
+                    // Importing into a chosen Pool slot never touches a
+                    // Track, so there is nothing to ask.
+                    ESP_LOGI(TAG, "Pool import requested for: %s", selected->name);
+                    if (!loadInstrument(selected))
+                        ESP_LOGE(TAG, "Failed to request load");
+                } else {
+                    // Always ask which Track: the load takes that Track away
+                    // from Play, Instrument and Sample Manager, and a Track
+                    // holding an Instrument refuses a bare-sample bind
+                    // afterwards.
+                    ESP_LOGI(TAG, "Load instrument requested for: %s", selected->name);
+                    askForTrack();
+                }
             } else {
                 ESP_LOGI(TAG, "Sample import requested for: %s", selected->name);
                 beginSampleLoad(selected);
@@ -1669,13 +1699,27 @@ void UISampleBrowser::applyInstrumentStatus(const WaveX::Protocol::InstStatusMes
     } else if (status.state == WaveX::Protocol::INST_STATUS_LOAD_COMPLETE) {
         BusyOverlay::requestHide();
         browser->load_request_id_.store(0, std::memory_order_release);
-        browser->updateStatus("Instrument loaded");
+        if (browser->poolImportMode()) {
+            char text[64];
+            snprintf(text, sizeof(text), "Imported into slot %u", status.slot + 1u);
+            browser->updateStatus(text);
+        } else
+            browser->updateStatus("Instrument loaded");
         browser->refreshSoftkeys();
         wavex_ui_mark_content_changed();
     } else if (status.state == WaveX::Protocol::INST_STATUS_FAILED) {
         browser->load_request_id_.store(0, std::memory_order_release);
         char message[96];
-        snprintf(message, sizeof(message), "Instrument load failed (error %u)", status.error);
+        if (browser->poolImportMode() && status.error == WaveX::Protocol::INST_ERROR_EXISTS)
+            snprintf(message,
+                     sizeof(message),
+                     "Slot %u is no longer empty. Go back and choose another.",
+                     status.slot + 1u);
+        else if (browser->poolImportMode() && status.error == WaveX::Protocol::INST_ERROR_NO_MEMORY)
+            snprintf(
+                message, sizeof(message), "The Pool is full or there is not enough sample memory.");
+        else
+            snprintf(message, sizeof(message), "Instrument load failed (error %u)", status.error);
         BusyOverlay::failure("Instrument load failed", message);
         browser->updateStatus(message);
         browser->refreshSoftkeys();
@@ -1804,27 +1848,49 @@ bool UISampleBrowser::loadInstrument(const wavex_file_entry_t* entry) {
         updateStatus("Instrument is not ready to load");
         return false;
     }
+    const bool to_pool = poolImportMode();
     const uint32_t request_id = SampleBrowserState::allocateLoadRequestId();
     instrument_replies_.Expect(request_id);
     load_request_id_.store(request_id, std::memory_order_release);
     instrument_load_started_at_ = lv_tick_get();
 
     char detail[160];
-    snprintf(detail,
-             sizeof(detail),
-             "%s  -  %u referenced WAVs  -  Track %u",
-             entry->name,
-             (unsigned)sfz_sample_count_,
-             trackDisplayNumber(getCurrentTrack()));
+    if (to_pool)
+        snprintf(detail,
+                 sizeof(detail),
+                 "%s  -  %u referenced WAVs  -  Pool slot %u",
+                 entry->name,
+                 (unsigned)sfz_sample_count_,
+                 pool_import_slot_ + 1u);
+    else
+        snprintf(detail,
+                 sizeof(detail),
+                 "%s  -  %u referenced WAVs  -  Track %u",
+                 entry->name,
+                 (unsigned)sfz_sample_count_,
+                 trackDisplayNumber(getCurrentTrack()));
     BusyOverlay::showDual("Loading instrument", detail, 120000);
     char loading[96];
-    snprintf(loading,
-             sizeof(loading),
-             "Loading instrument onto Track %u...",
-             trackDisplayNumber(getCurrentTrack()));
+    if (to_pool)
+        snprintf(loading,
+                 sizeof(loading),
+                 "Loading instrument into Pool slot %u...",
+                 pool_import_slot_ + 1u);
+    else
+        snprintf(loading,
+                 sizeof(loading),
+                 "Loading instrument onto Track %u...",
+                 trackDisplayNumber(getCurrentTrack()));
     updateStatus(loading);
-    const esp_err_t result = inter_mcu_send_inst_op(
-        request_id, getCurrentTrack(), WaveX::Protocol::INST_OP_SFZ_LOAD, entry->path);
+    const esp_err_t result =
+        to_pool
+            ? inter_mcu_send_inst_op(request_id,
+                                     pool_import_slot_,
+                                     WaveX::Protocol::INST_OP_SFZ_LOAD,
+                                     entry->path,
+                                     WaveX::Protocol::INST_OP_FLAG_POOL_SLOT)
+            : inter_mcu_send_inst_op(
+                  request_id, getCurrentTrack(), WaveX::Protocol::INST_OP_SFZ_LOAD, entry->path);
     if (result != ESP_OK) {
         load_request_id_.store(0, std::memory_order_release);
         instrument_replies_.Expect(0);
@@ -2025,10 +2091,26 @@ std::shared_ptr<UIPage> createSampleBrowserPage(WaveX::Comm::ICommInterface& com
     return std::make_shared<UISampleBrowser>(comm_interface, persistent_state_singleton());
 }
 
-std::shared_ptr<UIPage> createInstrumentBrowserPage() {
+namespace {
+// Shared by the plain Instrument browser and the Pool-import variant below,
+// so leaving and returning to either restores the same directory/selection.
+SampleBrowserState& instrument_state_singleton() {
     static SampleBrowserState state("/wavex/instruments");
+    return state;
+}
+}  // namespace
+
+std::shared_ptr<UIPage> createInstrumentBrowserPage() {
     auto comm = uiContext().comm;
-    return comm ? std::make_shared<UISampleBrowser>(*comm, state, true) : nullptr;
+    return comm ? std::make_shared<UISampleBrowser>(*comm, instrument_state_singleton(), true)
+                : nullptr;
+}
+
+std::shared_ptr<UIPage> createInstrumentImportPage(uint8_t pool_slot) {
+    auto comm = uiContext().comm;
+    return comm ? std::make_shared<UISampleBrowser>(
+                      *comm, instrument_state_singleton(), true, pool_slot)
+                : nullptr;
 }
 
 SampleBrowserState* getSampleBrowserState() {

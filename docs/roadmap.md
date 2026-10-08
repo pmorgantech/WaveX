@@ -214,10 +214,8 @@ subject to the callback checkpoint:
         [ui-architecture.md § Sounds](ui-architecture.md#sounds-ui-v3-2026-10-07);
         backend and wire commands are in
         ([`MSG_POOL_*`](features/inter-mcu-protocol.md#instrument-pool-slot-commands),
-        protocol 14). Import into a chosen slot has its backend and wire (protocol 15:
-        `INST_OP_FLAG_POOL_SLOT` for a WXI/SFZ, `BankImportMessage::destination`
-        for one Bank slot). Remaining: the Sounds page Import... action for the
-        focused empty slot.
+        protocol 14), as is Import... into an empty slot from a WXI, SFZ or
+        one Bank slot (protocol 15); panel acceptance is HV-048 step 8.
      2. **Project Load: preflight, confirm, replace (decided 2026-10-07).**
         Load currently stages a complete candidate set beside the live one, so
         at 128 slots it needs room for both. Preflight the new Project against

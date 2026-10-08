@@ -153,9 +153,14 @@ struct SampleBrowserState {
 /// display, play/stop audition, and encoder/button navigation.
 class UISampleBrowser : public UIPage {
    public:
+    // pool_slot (Instruments only): when not kNoPoolSlot, the Load action
+    // sends the Instrument straight to that Instrument Pool slot
+    // (INST_OP_FLAG_POOL_SLOT) instead of asking which Track to replace.
+    static constexpr uint8_t kNoPoolSlot = 0xFF;
     explicit UISampleBrowser(WaveX::Comm::ICommInterface& comm_interface,
                              SampleBrowserState& persistent_state,
-                             bool instruments = false);
+                             bool instruments = false,
+                             uint8_t pool_slot = kNoPoolSlot);
     ~UISampleBrowser() override;
 
     const char* name() const override {
@@ -194,6 +199,9 @@ class UISampleBrowser : public UIPage {
     // Persistent state (owned by caller, injected via constructor)
     SampleBrowserState& persistent_state_;
     const bool instruments_;
+    // See kNoPoolSlot.
+    const uint8_t pool_import_slot_;
+    bool poolImportMode() const { return instruments_ && pool_import_slot_ != kNoPoolSlot; }
 
     // Detail panel (design 2d).
     lv_obj_t* detail_name_ = nullptr;
@@ -360,5 +368,9 @@ std::shared_ptr<UIPage> createSampleBrowserPage(WaveX::Comm::ICommInterface& com
 /// Returns nullptr if the browser has not been created yet.
 SampleBrowserState* getSampleBrowserState();
 std::shared_ptr<UIPage> createInstrumentBrowserPage();
+/// Instrument browser targeting one empty Instrument Pool slot: Load sends the
+/// SFZ/WXI straight to that slot (no Track picker). Shares the same
+/// persistent directory/selection state as createInstrumentBrowserPage().
+std::shared_ptr<UIPage> createInstrumentImportPage(uint8_t pool_slot);
 
 }  // namespace wavex_ui

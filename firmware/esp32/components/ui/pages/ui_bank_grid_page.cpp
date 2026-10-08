@@ -77,6 +77,14 @@ const char* errorText(uint8_t error) {
 }
 }  // namespace
 
+const char* UIBankGridPage::contextLine() const {
+    if (!importMode())
+        return "Import Bank sounds into the Project";
+    std::snprintf(
+        context_line_, sizeof(context_line_), "Import into Pool slot %u", import_slot_ + 1u);
+    return context_line_;
+}
+
 void UIBankGridPage::onEnter(lv_obj_t* parent) {
     root_ = lv_obj_create(parent);
     ui_theme_apply_container_style(root_, false);
@@ -356,13 +364,24 @@ void UIBankGridPage::finished(const BankStatusMessage& received) {
     pending_id_ = 0;
     const uint8_t op = received.completed_op;
     if (op == BANK_IMPORT_ADD || op == BANK_IMPORT_REPLACE || op == BANK_IMPORT_ALL) {
-        // The result follows the status; until then report the plain outcome.
-        result_id_ = received.completed_request_id;
-        setMessage(received.error == BANK_OK        ? "Imported. Reading the result..."
-                   : received.error == BANK_PARTIAL ? "Some sounds failed. Reading the result..."
-                                                    : errorText(received.error));
-        if (received.error == BANK_OK)
-            std::memset(selection_, 0, sizeof(selection_));
+        if (importMode() && received.error == BANK_STALE) {
+            // The chosen Pool slot filled while the import was in flight.
+            char text[sizeof(message_)];
+            std::snprintf(text,
+                          sizeof(text),
+                          "Pool slot %u is no longer empty. Go back and choose another slot.",
+                          import_slot_ + 1u);
+            setMessage(text);
+        } else {
+            // The result follows the status; until then report the plain outcome.
+            result_id_ = received.completed_request_id;
+            setMessage(received.error == BANK_OK ? "Imported. Reading the result..."
+                       : received.error == BANK_PARTIAL
+                           ? "Some sounds failed. Reading the result..."
+                           : errorText(received.error));
+            if (received.error == BANK_OK)
+                std::memset(selection_, 0, sizeof(selection_));
+        }
     } else if (op == BANK_EXPORT)
         setMessage(received.error == BANK_OK ? "Saved every Project sound as a new Bank, now open."
                                              : errorText(received.error));
@@ -384,14 +403,23 @@ void UIBankGridPage::describeResult(const BankImportResultMessage& result) {
         }
     };
     unsigned placed = 0;
+    uint8_t imported_bank_slot = 0xFF;
     for (uint8_t slot = 0; slot < kSlots; ++slot) {
         moved_to_[slot] =
             result.destination[slot] != BANK_IMPORT_NONE && result.destination[slot] != slot
                 ? result.destination[slot]
                 : 0xFF;
-        placed += result.destination[slot] != BANK_IMPORT_NONE;
+        if (result.destination[slot] != BANK_IMPORT_NONE) {
+            ++placed;
+            if (imported_bank_slot == 0xFF)
+                imported_bank_slot = slot;
+        }
     }
-    if (result.error == BANK_OK || result.error == BANK_PARTIAL) {
+    if (importMode() && result.error == BANK_OK && imported_bank_slot != 0xFF) {
+        put("Imported Bank slot %u into Pool slot %u.", imported_bank_slot + 1u, import_slot_ + 1u);
+    } else if (importMode() && result.error == BANK_STALE) {
+        put("Pool slot %u is no longer empty. Go back and choose another slot.", import_slot_ + 1u);
+    } else if (result.error == BANK_OK || result.error == BANK_PARTIAL) {
         put("%u sound%s %s.",
             placed,
             placed == 1 ? "" : "s",
@@ -540,7 +568,14 @@ void UIBankGridPage::showPage(uint8_t page) {
 void UIBankGridPage::toggle(uint8_t slot) {
     if (!ready() || confirm_ != Confirm::None || !slots_[slot].occupied)
         return;
-    setSelected(slot, !selected(slot));
+    if (importMode()) {
+        // Single selection: picking a different slot replaces the one held,
+        // and picking the held slot again leaves none selected.
+        const bool was = selected(slot);
+        std::memset(selection_, 0, sizeof(selection_));
+        setSelected(slot, !was);
+    } else
+        setSelected(slot, !selected(slot));
     render();
     UINavigator::instance().refreshSoftkeys();
 }
@@ -577,6 +612,8 @@ void UIBankGridPage::sendImport(uint8_t op) {
         request.flags = BANK_CONFIRM_REPLACE;
     if (op != BANK_IMPORT_ALL)
         std::memcpy(request.selection, selection_, sizeof(selection_));
+    if (importMode())
+        request.destination = import_slot_;
     confirm_ = Confirm::None;
     if (inter_mcu_send_bank_import(request) != ESP_OK) {
         setMessage("Link busy. Try again.");
@@ -734,9 +771,22 @@ std::array<Softkey, NUM_SOFTKEYS> UIBankGridPage::getSoftkeys() {
                    SoftkeyRole::Primary};
         return keys;
     }
-    const bool any = selectedCount() != 0;
     keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
     keys[1] = {"Open...", [this] { browse(); }, ready(), "Reading the Bank"};
+    if (importMode()) {
+        // A single target slot: no page-wide select, Replace or export - see
+        // createBankImportPage().
+        char label[24];
+        std::snprintf(label, sizeof(label), "Import to slot %u", import_slot_ + 1u);
+        keys[3] = {label,
+                   [this] { sendImport(BANK_IMPORT_ADD); },
+                   ready() && selectedCount() == 1,
+                   "Select one sound first",
+                   false,
+                   SoftkeyRole::Primary};
+        return keys;
+    }
+    const bool any = selectedCount() != 0;
     keys[2] = {pageSelected() ? "Clear page" : "Select page",
                [this] { togglePage(); },
                ready() && status_.loaded,
@@ -757,7 +807,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIBankGridPage::getSoftkeys() {
 }
 
 std::array<Softkey, NUM_SOFTKEYS> UIBankGridPage::getShiftedSoftkeys() {
-    if (sheet_.open() || confirm_ != Confirm::None)
+    if (sheet_.open() || confirm_ != Confirm::None || importMode())
         return getSoftkeys();
     std::array<Softkey, NUM_SOFTKEYS> keys{};
     keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
@@ -824,5 +874,8 @@ std::shared_ptr<UIPage> createBankGridPage() {
 }
 std::shared_ptr<UIPage> createBankGridPage(bool from_pool) {
     return std::make_shared<UIBankGridPage>(from_pool);
+}
+std::shared_ptr<UIPage> createBankImportPage(uint8_t pool_slot) {
+    return std::make_shared<UIBankGridPage>(true, pool_slot);
 }
 }  // namespace wavex_ui

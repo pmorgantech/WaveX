@@ -15,6 +15,10 @@ using namespace WaveX::Protocol;
 namespace wavex_ui {
 void statusStripCreate(lv_obj_t*) {}
 unsigned banks_opened = 0;
+unsigned bank_imports_opened = 0;
+uint8_t bank_import_slot = 0xFF;
+unsigned instrument_imports_opened = 0;
+uint8_t instrument_import_slot = 0xFF;
 }  // namespace wavex_ui
 namespace {
 uint16_t pixels[1280 * 800];
@@ -220,6 +224,16 @@ std::shared_ptr<UIPage> createBankGridPage(bool from_pool) {
     ++banks_opened;
     return std::make_shared<Root>();
 }
+std::shared_ptr<UIPage> createBankImportPage(uint8_t pool_slot) {
+    ++bank_imports_opened;
+    bank_import_slot = pool_slot;
+    return std::make_shared<Root>();
+}
+std::shared_ptr<UIPage> createInstrumentImportPage(uint8_t pool_slot) {
+    ++instrument_imports_opened;
+    instrument_import_slot = pool_slot;
+    return std::make_shared<Root>();
+}
 }  // namespace wavex_ui
 
 TEST_F(PoolPageTest, ReadsThePageAndAssignsThroughATrackPickerThatNamesWhatItReplaces) {
@@ -367,6 +381,34 @@ TEST_F(PoolPageTest, NewSoundsAndExportOfTheSelectedSlots) {
     Advance(3);
     EXPECT_TRUE(Has("poolmode=0"));
     EXPECT_TRUE(Has("poolselected=0"));
+}
+
+TEST_F(PoolPageTest, ImportOffersFileOrBankForAnEmptyFocusedSlotAndCancelReturnsToBrowse) {
+    Command("FOCUS 3");  // slot 2 (0-based) is empty in the fixture
+    EXPECT_EQ(Label(1), "Import...");
+    Press(1);  // Import...
+    EXPECT_TRUE(Has("poolmode=6"));
+    Press(0);  // Cancel
+    EXPECT_TRUE(Has("poolmode=0"));
+
+    Command("FOCUS 1");  // occupied slot keeps the Assign label
+    EXPECT_EQ(Label(1), "Assign...");
+
+    Command("FOCUS 3");
+    Press(1);
+    Press(3);  // From file...
+    EXPECT_EQ(wavex_ui::instrument_imports_opened, 1u);
+    EXPECT_EQ(wavex_ui::instrument_import_slot, 2);
+    EXPECT_TRUE(Has("poolmode=0"));
+    wavex_ui::UINavigator::instance().pop();  // the pushed instrument browser
+
+    Command("FOCUS 3");
+    Press(1);
+    Press(4);  // From Bank...
+    EXPECT_EQ(wavex_ui::bank_imports_opened, 1u);
+    EXPECT_EQ(wavex_ui::bank_import_slot, 2);
+    EXPECT_TRUE(Has("poolmode=0"));
+    wavex_ui::UINavigator::instance().pop();  // the pushed Bank grid
 }
 
 TEST_F(PoolPageTest, AGenerationChangeRereadsBeforeCommandsAndBanksOpenFromHere) {

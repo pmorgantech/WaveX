@@ -29,7 +29,7 @@ class UIPoolPage : public UIPage {
     bool consoleCommand(const char* args, char* reply, size_t cap) override;
 
    private:
-    enum class Mode : uint8_t { Browse, Assign, Place, ConfirmRemove, ConfirmCopy, Export };
+    enum class Mode : uint8_t { Browse, Assign, Place, ConfirmRemove, ConfirmCopy, Export, Import };
     enum class Sheet : uint8_t { None, Rename, NewKeys, NewKit, Export };
     struct Cell {
         UIPoolPage* owner = nullptr;

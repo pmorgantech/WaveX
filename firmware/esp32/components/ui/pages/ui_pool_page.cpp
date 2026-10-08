@@ -15,6 +15,9 @@
 #include <cstring>
 
 namespace wavex_ui {
+// Only the browser's factory is used here; ui/ui_sample_browser.h pulls in
+// FreeRTOS types that are not buildable on the widget-test host.
+std::shared_ptr<UIPage> createInstrumentImportPage(uint8_t pool_slot);
 using namespace WaveX::Protocol;
 namespace {
 constexpr int kInspectorW = 360;
@@ -185,7 +188,9 @@ void UIPoolPage::onEnter(lv_obj_t* parent) {
     static const char* pages[] = {"1", "2", "3", "4", "5", "6", "7", "8"};
     UINavigator::instance().headerTabs().set(pages, kPages, page_, headerTab, this);
     page_generation_.fill(0);
-    setMessage("Tap a sound to focus it. Assign puts it on a Track; Shift: new, remove, export.");
+    setMessage(
+        "Tap a sound to focus it. Assign puts it on a Track, Import fills an empty slot; Shift: "
+        "new, remove, export.");
     alive_ = inter_mcu_backend_link_alive();
     if (alive_) {
         inter_mcu_request_track_binding(0xFF);
@@ -537,8 +542,13 @@ void UIPoolPage::renderInspector() {
     } else
         labelSet(memory_label_, "reading...");
     renderTracks();
-    static const char* const captions[] = {
-        "LAST RESULT", "ASSIGN TO TRACK", "COPY OR MOVE", "WILL REMOVE", "WILL REPLACE", "EXPORT"};
+    static const char* const captions[] = {"LAST RESULT",
+                                           "ASSIGN TO TRACK",
+                                           "COPY OR MOVE",
+                                           "WILL REMOVE",
+                                           "WILL REPLACE",
+                                           "EXPORT",
+                                           "IMPORT"};
     labelSet(detail_caption_, captions[static_cast<int>(mode_)]);
     detailText(text, sizeof(text));
     labelSet(detail_label_, text);
@@ -613,6 +623,12 @@ size_t UIPoolPage::detailText(char* out, size_t cap) const {
             }
             return n;
         }
+        case Mode::Import:
+            return std::snprintf(out,
+                                 cap,
+                                 "Importing into slot %u. Choose a WXI/SFZ file, or one slot "
+                                 "of a Bank.",
+                                 focus_ + 1u);
         case Mode::Export:
             return std::snprintf(out,
                                  cap,
@@ -677,7 +693,8 @@ void UIPoolPage::tapped(uint8_t slot) {
         UINavigator::instance().refreshSoftkeys();
         return;
     }
-    if (mode_ == Mode::Assign || mode_ == Mode::ConfirmRemove || mode_ == Mode::ConfirmCopy)
+    if (mode_ == Mode::Assign || mode_ == Mode::ConfirmRemove || mode_ == Mode::ConfirmCopy ||
+        mode_ == Mode::Import)
         return;  // the choice is pinned to the focused sound
     focus(slot);
 }
@@ -954,6 +971,25 @@ std::array<Softkey, NUM_SOFTKEYS> UIPoolPage::getSoftkeys() {
                        false,
                        SoftkeyRole::Primary};
             return keys;
+        case Mode::Import: {
+            keys[0] = {"Cancel", cancel};
+            keys[3] = {"From file...", [this] {
+                           const uint8_t slot = focus_;
+                           mode_ = Mode::Browse;
+                           UINavigator::instance().push(createInstrumentImportPage(slot));
+                       }};
+            keys[4] = {"From Bank...",
+                       [this] {
+                           const uint8_t slot = focus_;
+                           mode_ = Mode::Browse;
+                           UINavigator::instance().push(createBankImportPage(slot));
+                       },
+                       true,
+                       "",
+                       false,
+                       SoftkeyRole::Primary};
+            return keys;
+        }
         case Mode::Export:
             keys[0] = {"Cancel", cancel};
             keys[2] = {pageSelected() ? "Clear page" : "Select page",
@@ -979,12 +1015,21 @@ std::array<Softkey, NUM_SOFTKEYS> UIPoolPage::getSoftkeys() {
             break;
     }
     keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
-    keys[1] = {"Assign...",
-               [this] { setMode(Mode::Assign); },
-               have,
-               "Focus a sound first",
-               false,
-               SoftkeyRole::Primary};
+    const bool empty_known = known(focus_) && !occupied(focus_);
+    if (empty_known)
+        keys[1] = {"Import...",
+                   [this] { setMode(Mode::Import); },
+                   ready(),
+                   "Reading the Pool",
+                   false,
+                   SoftkeyRole::Primary};
+    else
+        keys[1] = {"Assign...",
+                   [this] { setMode(Mode::Assign); },
+                   have,
+                   "Focus a sound first",
+                   false,
+                   SoftkeyRole::Primary};
     keys[2] = {"Duplicate",
                [this] {
                    const auto& entry = slots_[focus_];

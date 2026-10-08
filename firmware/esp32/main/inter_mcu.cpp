@@ -1293,11 +1293,13 @@ esp_err_t inter_mcu_send_sample_data(const uint8_t* data, size_t length) {
 esp_err_t inter_mcu_send_inst_op(uint32_t request_id,
                                  uint8_t slot,
                                  WaveX::Protocol::InstOpCode op,
-                                 const char* path) {
+                                 const char* path,
+                                 uint8_t flags) {
     if (!s_initialized || s_suspended || !path || path[0] == '\0') {
         return ESP_ERR_INVALID_STATE;
     }
     WaveX::Protocol::InstOpMessage msg(request_id, slot, static_cast<uint8_t>(op), path);
+    msg.flags = flags;
     const int result = send_link_message(WaveX::Protocol::MSG_INST_OP, &msg, sizeof(msg));
     return result >= 0 ? ESP_OK : ESP_FAIL;
 }
