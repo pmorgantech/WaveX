@@ -210,10 +210,14 @@ subject to the callback checkpoint:
      [slot, Bank and Program Change decisions](architecture.md#numbered-pool-slots-bank-load-and-program-change-decided-2026-10-06)
      (rationale in the [groovebox survey](research/groovebox-sound-organization.md)
      and the [sounds, sets and memory study](research/sounds-sets-memory.md)):
-     1. Identity-addressed Pool commands: import and Duplicate into a chosen
-        slot, Copy/Move between Pool slots and Assign to Track, exposed in the
-        Pool slot view, with Export selected (`MSG_BANK_EXPORT` with a Pool
-        selection) and the Pool's own slot list.
+     1. **Pool slot view (UI v3).** The backend and wire commands are in
+        (`MSG_POOL_*`, [protocol](features/inter-mcu-protocol.md#instrument-pool-slot-commands)).
+        Remaining: the Pool page as a 4×4 grid of slots on eight pages like
+        Banks, with Assign (Track picker, asks before replacing), Duplicate,
+        Copy/Move here, Rename, Remove (asks, unassigns its Tracks), New,
+        Export selected (`MSG_BANK_EXPORT` with a Pool selection) and a link to
+        Banks; the root menu's Bank key becomes **Sounds** and opens it. Import
+        of a WXI, SFZ or single Bank slot into a chosen slot follows.
      2. **Project Load: preflight, confirm, replace (decided 2026-10-07).**
         Load currently stages a complete candidate set beside the live one, so
         at 128 slots it needs room for both. Preflight the new Project against
@@ -231,7 +235,8 @@ subject to the callback checkpoint:
      distinct-sample limit or the 60 MiB arena and will be refused. Every
      Bank document read rescans the whole Bank index, and Replace complete set
      reads each document twice (probe, then load), so a full Bank costs 256
-     index scans (about 5 million host pumps in the 128-slot test).
+     index scans (about 5 million host pumps in the 128-slot test); see
+     *Bank load optimization* in the backlog.
 
 **Gate:** import a card sample without changing any Track, create and audition
 an unassigned Instrument, then assign it explicitly and hear it on the Keys; build and
@@ -647,6 +652,17 @@ read failures at HV-023 before claiming recovery acceptance.
   steps are unrun on hardware (HV-016). Its cold-PCM admission step was dropped
   because imported sounds own their samples and cannot be unloaded; restore it
   once the Pool can delete a sound.
+- **Bank load optimization (2026-10-07, not started).** Every
+  `BankFileJob::ReadInstrument` reopens the `.wxb` and rescans its whole index
+  before seeking to one slot, and Bank import reads each selected document
+  twice (preflight probe, then load), so Replace complete set on a full Bank
+  costs 256 index scans plus 256 document decodes. Candidates: keep the file
+  open with its validated index for the life of one job and seek straight to
+  each slot (re-checking only size/identity); have the preflight collect only
+  zone paths (or retain the decoded documents in sample-arena scratch when they
+  fit) so the load pass does not decode again; read each distinct WAV header
+  once across both passes. Measure the current full-Bank time on hardware
+  first (HV-048 step 6) so the gain is known.
 - **Sounds, sets and memory study follow-ups (2026-10-07, undecided).** From the
   [study](research/sounds-sets-memory.md):
   - A named **Setup** that recalls each Track's Instrument choice (and chosen

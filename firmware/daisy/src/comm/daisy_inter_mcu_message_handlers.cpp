@@ -208,6 +208,28 @@ void ProcessInterMcuMessage(uint8_t msg_type,
 #endif
         return;
     }
+    if (msg_type == MSG_POOL_OP) {
+#if WAVEX_AUDIO_ENGINE_ENABLED
+        PoolOpMessage request;
+        if (payload && payload_size == sizeof(request)) {
+            std::memcpy(&request, payload, sizeof(request));
+            if (IsValidPoolOp(request))
+                AudioEngine::OnPoolOp(request);
+        }
+#endif
+        return;
+    }
+    if (msg_type == MSG_POOL_PAGE_REQ) {  // read-only; answered even while jobs run
+#if WAVEX_AUDIO_ENGINE_ENABLED
+        PoolPageReqMessage request;
+        if (payload && payload_size == sizeof(request)) {
+            std::memcpy(&request, payload, sizeof(request));
+            if (IsValidPoolPageReq(request))
+                AudioEngine::OnPoolPageReq(request);
+        }
+#endif
+        return;
+    }
     if (msg_type == MSG_BANK_OP) {
 #if WAVEX_AUDIO_ENGINE_ENABLED
         BankOpMessage request;

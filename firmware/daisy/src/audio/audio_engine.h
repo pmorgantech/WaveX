@@ -250,6 +250,8 @@ void OnBankSlotOp(const WaveX::Protocol::BankSlotOpMessage&);
 void OnBankImport(const WaveX::Protocol::BankImportMessage&);
 void OnBankExport(const WaveX::Protocol::BankExportMessage&);
 void OnBankOp(const WaveX::Protocol::BankOpMessage&);
+void OnPoolOp(const WaveX::Protocol::PoolOpMessage&);
+void OnPoolPageReq(const WaveX::Protocol::PoolPageReqMessage&);
 void OnSeqSlotEdit(const WaveX::Protocol::SeqSlotEditMessage&);
 void OnSeqNotesRequest(const WaveX::Protocol::SeqPatternRequestMessage&);
 void OnSeqSlotPageRequest(const WaveX::Protocol::SeqPatternRequestMessage&);

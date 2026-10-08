@@ -1120,6 +1120,40 @@ TEST_F(MessageDispatchTest, BankExportValidatesAndReachesBusyAdmission) {
     EXPECT_STREQ(GetDispatchRecord().bank_exports[0].name, "Gig set");
 }
 
+TEST_F(MessageDispatchTest, PoolCommandsAndPageReadsReachTheEngineEvenWhileJobsRun) {
+    PoolOpMessage op;
+    op.request_id = 1;
+    op.op = POOL_RENAME;
+    op.slot = 127;
+    op.id = 9;
+    op.revision = 2;
+    std::strcpy(op.name, "Lead");
+    const auto* bytes = reinterpret_cast<const uint8_t*>(&op);
+    for (size_t size = 0; size < sizeof(op); ++size)
+        ProcessInterMcuMessage(MSG_POOL_OP, 1, bytes, size);
+    EXPECT_TRUE(GetDispatchRecord().pool_ops.empty());
+    op.dest = 1;  // Rename takes no destination
+    Dispatch(MSG_POOL_OP, op);
+    EXPECT_TRUE(GetDispatchRecord().pool_ops.empty());
+    op.dest = 0;
+    // Busy owners answer through the Pool status, not by dropping the frame.
+    GetDispatchRecord().bank_busy = true;
+    GetDispatchRecord().project_busy = true;
+    Dispatch(MSG_POOL_OP, op);
+    ASSERT_EQ(GetDispatchRecord().pool_ops.size(), 1u);
+    EXPECT_STREQ(GetDispatchRecord().pool_ops[0].name, "Lead");
+
+    PoolPageReqMessage page;
+    page.request_id = 2;
+    page.page = POOL_PAGES;
+    Dispatch(MSG_POOL_PAGE_REQ, page);
+    EXPECT_TRUE(GetDispatchRecord().pool_pages.empty());
+    page.page = POOL_PAGES - 1;
+    Dispatch(MSG_POOL_PAGE_REQ, page);
+    ASSERT_EQ(GetDispatchRecord().pool_pages.size(), 1u);
+    EXPECT_EQ(GetDispatchRecord().pool_pages[0].page, POOL_PAGES - 1);
+}
+
 TEST_F(MessageDispatchTest, AllocationEditsReachEngineOnlyAsCompletePayloadsOutsideProjectLease) {
     AllocationOpMessage op;
     op.request_id = 1;

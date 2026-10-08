@@ -210,6 +210,12 @@ void OnBankExport(const WaveX::Protocol::BankExportMessage& m) {
 void OnBankOp(const WaveX::Protocol::BankOpMessage& m) {
     WaveX::Test::GetDispatchRecord().bank_ops.push_back(m);
 }
+void OnPoolOp(const WaveX::Protocol::PoolOpMessage& m) {
+    WaveX::Test::GetDispatchRecord().pool_ops.push_back(m);
+}
+void OnPoolPageReq(const WaveX::Protocol::PoolPageReqMessage& m) {
+    WaveX::Test::GetDispatchRecord().pool_pages.push_back(m);
+}
 bool ProjectBusy() {
     return WaveX::Test::GetDispatchRecord().project_busy;
 }

@@ -347,6 +347,7 @@ function(add_wavex_test test_source)
             ${CMAKE_CURRENT_SOURCE_DIR}/../src/storage/recording_save.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/../src/storage/bank_file_job.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/../src/storage/bank_session.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../src/storage/pool_session.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/../src/storage/project_file_job.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/../src/storage/project_session.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/../src/storage/project_patterns.cpp

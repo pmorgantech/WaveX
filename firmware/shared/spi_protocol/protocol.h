@@ -37,7 +37,9 @@ namespace Protocol {
 //     Instrument Pool slots as a new Bank; TrackBindingMessage appends pool_slot;
 //     Program Change selects resident Pool slots and the Bank Select map
 //     (MSG_BANK_MAP_OP/STATUS) is retired, as are Bank recall into a Track and
-//     Preload (BankOpMessage ops 6 and 7, values reserved).
+//     Preload (BankOpMessage ops 6 and 7, values reserved). MSG_POOL_PAGE_REQ/
+//     MSG_POOL_PAGE read Instrument Pool slots and MSG_POOL_OP/MSG_POOL_STATUS
+//     assign, duplicate, move, rename, remove and create sounds by slot.
 static const uint32_t PROTOCOL_VERSION = 14;
 
 // Boot-local Pool IDs must never authorize work in another backend boot.
@@ -244,6 +246,11 @@ enum MessageType : uint8_t {
     MSG_USB_STORAGE_STATUS = 0x9D,
     MSG_SAMPLE_PROCESS_OP = 0x9E,
     MSG_SAMPLE_PROCESS_STATUS = 0x9F,
+    // 0xA0-0xAF reserved for offline render jobs (inter-mcu-protocol.md).
+    MSG_POOL_PAGE_REQ = 0xB0,  // E->D: read 16 Instrument Pool slots
+    MSG_POOL_PAGE = 0xB1,      // D->E: those slots plus a whole-Pool generation
+    MSG_POOL_OP = 0xB2,        // E->D: identity-checked Pool slot command
+    MSG_POOL_STATUS = 0xB3,    // D->E: retained outcome of the last Pool command
     MSG_ERROR = 0xFF
 };
 
@@ -3547,6 +3554,149 @@ inline bool IsValidInstrumentName(const char* name) {
     return false;
 }
 
+// ---- Instrument Pool slots (architecture.md §5.3) ----
+// The Pool's 128 numbered slots are the user-visible address of working
+// sounds. The Pool view reads them a page of 16 at a time. Every command names
+// the sound it expects at a slot by boot-scoped id and revision, so a stale
+// view is refused instead of acting on whatever now occupies that slot.
+constexpr uint8_t POOL_PAGE_SLOTS = 16;
+constexpr uint8_t POOL_PAGES = 8;
+constexpr uint8_t POOL_FIRST_FREE = 0xFF;  // PoolOpMessage::dest: lowest empty slot
+struct PoolPageReqMessage {
+    uint32_t request_id = 0;
+    uint8_t page = 0;  // slots page*16 .. page*16+15
+    uint8_t reserved[3]{};
+} __attribute__((packed));
+static_assert(sizeof(PoolPageReqMessage) == 8, "Pool page request wire size");
+inline bool IsValidPoolPageReq(const PoolPageReqMessage& m) {
+    return m.request_id && m.page < POOL_PAGES && !m.reserved[0] && !m.reserved[1] &&
+           !m.reserved[2];
+}
+enum PoolSoundMode : uint8_t { POOL_MODE_KEYS = 0, POOL_MODE_KIT = 1 };
+// One slot. id 0 is an empty slot and every other field is then zero.
+struct PoolPageEntry {
+    uint32_t id = 0;
+    uint32_t revision = 0;
+    uint16_t tracks = 0;  // bit t: Track t plays this sound
+    uint8_t mode = 0;     // PoolSoundMode
+    uint8_t zones = 0;    // zones in use across both oscillators
+    char name[24]{};
+} __attribute__((packed));
+static_assert(sizeof(PoolPageEntry) == 36, "Pool page entry wire size");
+// `generation` digests every slot's identity and revision and every Track's
+// sound: equal generations mean cached pages are still current. `count` is
+// the number of occupied slots in the whole Pool.
+struct PoolPageMessage {
+    uint32_t request_id = 0;
+    uint32_t generation = 0;
+    uint8_t page = 0;
+    uint8_t count = 0;
+    uint8_t reserved[2]{};
+    PoolPageEntry entries[POOL_PAGE_SLOTS];
+} __attribute__((packed));
+static_assert(sizeof(PoolPageMessage) == 588, "Pool page wire size");
+inline bool IsValidPoolPage(const PoolPageMessage& m) {
+    if (!m.request_id || m.page >= POOL_PAGES || m.count > POOL_PAGES * POOL_PAGE_SLOTS ||
+        m.reserved[0] || m.reserved[1])
+        return false;
+    for (const auto& e: m.entries) {
+        if (!std::memchr(e.name, 0, sizeof(e.name)) || e.mode > POOL_MODE_KIT || e.zones > 64)
+            return false;
+        if (!e.id && (e.revision || e.tracks || e.mode || e.zones || e.name[0]))
+            return false;
+    }
+    return true;
+}
+enum PoolOpCode : uint8_t {
+    POOL_ASSIGN = 1,  // Track `track` plays the sound at `slot`; dest_id is its current sound
+    POOL_UNASSIGN,    // Track `track` stops playing the sound at `slot` and becomes empty
+    POOL_DUPLICATE,   // copy of `slot` named `name` at `dest`; replaces an occupied dest
+    POOL_MOVE,        // `slot` moves to `dest`; swaps with an occupied dest
+    POOL_RENAME,      // the sound at `slot` becomes `name`
+    POOL_REMOVE,      // removes the sound at `slot`; Tracks playing it become empty
+    POOL_NEW,         // new empty `mode` sound named `name` at an empty `dest`
+};
+enum PoolOpFlags : uint8_t {
+    // Required by Remove, by Assign over a Track playing another sound and by
+    // Duplicate over an occupied dest; the UI asks first (rule §1.3).
+    POOL_CONFIRM = 1u << 0,
+};
+enum PoolError : uint8_t {
+    POOL_OK = 0,
+    POOL_BUSY,              // a Bank, Project, card, load or edit job owns the Pool
+    POOL_STALE,             // a named sound or slot no longer matches
+    POOL_EMPTY_SLOT,        // `slot` holds no sound
+    POOL_FULL,              // no empty slot for Duplicate/New
+    POOL_CONFIRM_REQUIRED,  // the command replaces or removes something
+    POOL_AUDIO_BUSY,        // a Track did not stop; nothing changed
+    POOL_NO_MEMORY,         // no SDRAM: the Pool does not exist on this boot
+};
+// `id`/`revision` name the sound at `slot` (zero for New). `dest_id` names
+// what the command expects at its destination: the sound now at `dest`
+// (Duplicate, Move, New), or the Track's current sound (Assign); 0 = empty.
+// Fields a command does not use must be zero.
+struct PoolOpMessage {
+    uint32_t request_id = 0;
+    uint32_t id = 0;
+    uint32_t revision = 0;
+    uint32_t dest_id = 0;
+    uint8_t op = 0;     // PoolOpCode
+    uint8_t slot = 0;   // source Pool slot 0..127
+    uint8_t dest = 0;   // destination Pool slot, or POOL_FIRST_FREE
+    uint8_t track = 0;  // Assign/Unassign: Track 0..15
+    uint8_t flags = 0;  // PoolOpFlags
+    uint8_t mode = 0;   // New: PoolSoundMode
+    uint8_t reserved[2]{};
+    char name[24]{};
+} __attribute__((packed));
+static_assert(sizeof(PoolOpMessage) == 48, "Pool op wire size");
+inline bool IsValidPoolOp(const PoolOpMessage& m) {
+    if (!m.request_id || m.op < POOL_ASSIGN || m.op > POOL_NEW || (m.flags & ~POOL_CONFIRM) ||
+        m.reserved[0] || m.reserved[1] || !std::memchr(m.name, 0, sizeof(m.name)))
+        return false;
+    const bool named = IsValidInstrumentName(m.name);
+    const bool unnamed = !m.name[0];
+    const bool source = m.slot < 128 && m.id && m.revision;
+    const bool any_dest = m.dest < 128 || (m.dest == POOL_FIRST_FREE && !m.dest_id);
+    switch (m.op) {
+        case POOL_ASSIGN:
+            return source && m.track < 16 && !m.dest && !m.mode && unnamed;
+        case POOL_UNASSIGN:
+            return source && m.track < 16 && !m.dest && !m.dest_id && !m.mode && unnamed;
+        case POOL_DUPLICATE:
+            return source && any_dest && m.dest != m.slot && !m.track && !m.mode && named;
+        case POOL_MOVE:
+            return source && m.dest < 128 && m.dest != m.slot && !m.track && !m.mode && unnamed;
+        case POOL_RENAME:
+            return source && !m.dest && !m.dest_id && !m.track && !m.mode && named;
+        case POOL_REMOVE:
+            return source && !m.dest && !m.dest_id && !m.track && !m.mode && unnamed;
+        default:  // POOL_NEW
+            return !m.slot && !m.id && !m.revision && !m.dest_id && any_dest && !m.track &&
+                   m.mode <= POOL_MODE_KIT && named;
+    }
+}
+// Retained outcome of the last accepted command; a repeated request_id is
+// answered from it, never run again. `id`/`slot` locate the resulting sound
+// (the copy or the new sound for Duplicate/New; 0/0xFF after Remove).
+// `tracks` lists the Tracks whose sound changed.
+struct PoolStatusMessage {
+    uint32_t request_id = 0;
+    uint32_t id = 0;
+    uint32_t generation = 0;
+    uint8_t op = 0;
+    uint8_t error = 0;  // PoolError
+    uint8_t slot = 0xFF;
+    uint8_t reserved = 0;
+    uint16_t tracks = 0;
+    uint8_t reserved2[2]{};
+} __attribute__((packed));
+static_assert(sizeof(PoolStatusMessage) == 20, "Pool status wire size");
+inline bool IsValidPoolStatus(const PoolStatusMessage& m) {
+    return m.request_id && m.op >= POOL_ASSIGN && m.op <= POOL_NEW && m.error <= POOL_NO_MEMORY &&
+           (m.slot < 128 || m.slot == 0xFF) && !m.reserved && !m.reserved2[0] && !m.reserved2[1];
+}
+
 // MSG_INST_STATUS (D->E). Byte counts describe resident WAV audio data, not
 // the small SFZ text file. During loading current_* identifies the individual
 // WAV while loaded_bytes/total_bytes drives the overall progress bar.
@@ -3985,6 +4135,14 @@ inline const char* MessageTypeName(uint8_t type) {
             return "BANK_IMPORT_RESULT";
         case MSG_BANK_EXPORT:
             return "BANK_EXPORT";
+        case MSG_POOL_PAGE_REQ:
+            return "POOL_PAGE_REQ";
+        case MSG_POOL_PAGE:
+            return "POOL_PAGE";
+        case MSG_POOL_OP:
+            return "POOL_OP";
+        case MSG_POOL_STATUS:
+            return "POOL_STATUS";
         case MSG_BANK_OP:
             return "BANK_OP";
         case MSG_BANK_STATUS:

@@ -163,6 +163,10 @@ sequence(u16 LE) | payload[0..2048] | crc16(u16 LE) | end(0x5A)
 | MSG_BANK_IMPORT | 0x99 | E→D | `BankImportMessage` | protocol 14: copy selected open-Bank slots (128-bit selection) into the Instrument Pool; Add keeps free own slot numbers then first free, Replace needs `BANK_CONFIRM_REPLACE`, `BANK_IMPORT_ALL` (empty selection, confirmed) replaces the whole Pool with the Bank; outcome in `MSG_BANK_STATUS` with the import ops, `BANK_POOL_FULL` and `BANK_PARTIAL` ([Bank import](bank-persistence.md#instrument-pool-import-2026-10-07)) |
 | MSG_BANK_EXPORT | 0x9B | E→D | `BankExportMessage` | protocol 14: Save as Bank (empty selection) or Export selected Instrument Pool slots to the same numbers of a new named Bank; never replaces a file; outcome `BANK_EXPORT` in `MSG_BANK_STATUS`, and the new Bank opens ([Save as Bank](bank-persistence.md#save-as-bank-and-export-selected-2026-10-07)) |
 | MSG_BANK_IMPORT_RESULT | 0x9A | D→E | `BankImportResultMessage` | protocol 14: sent once after an accepted import's completion status; the destination Pool slot of each Bank slot (0xFF = not imported), the count of sounds that moved, and the preflight's needed/available sample bytes and new/free sample records (zero if the preflight did not complete). Informational; a lost reply loses only this report |
+| MSG_POOL_PAGE_REQ | 0xB0 | E→D | `PoolPageReqMessage` (8 B) | protocol 14: read Instrument Pool slots page×16 to page×16+15; answered even while jobs run ([Pool slot commands](#instrument-pool-slot-commands)) |
+| MSG_POOL_PAGE | 0xB1 | D→E | `PoolPageMessage` (588 B) | those 16 slots (id, revision, Track mask, mode, zone count, name), the occupied count and a whole-Pool generation |
+| MSG_POOL_OP | 0xB2 | E→D | `PoolOpMessage` (48 B) | identity- and revision-checked Assign, Unassign, Duplicate/Copy here, Move (swap), Rename, Remove and New by Pool slot |
+| MSG_POOL_STATUS | 0xB3 | D→E | `PoolStatusMessage` (20 B) | retained outcome of the last Pool command: resulting sound and slot, changed Tracks, generation |
 | MSG_BANK_STATUS | 0x83 | D→E | `BankStatusMessage` | revisioned stable slot, storage availability and retained completion |
 | MSG_ALLOC_OP | 0x86 | E→D | `AllocationOpMessage` (16 B) | revision-checked GET/SET/APPLY/REVERT for Instrument default or Track override |
 | MSG_ALLOC_SYNC | 0x87 | D→E | `AllocationSyncMessage` (26 B) | correlated policy pair, inheritance, dirty, loaded and retained outcome |
@@ -189,7 +193,7 @@ sequence(u16 LE) | payload[0..2048] | crc16(u16 LE) | end(0x5A)
 
 Message-ID blocks are reserved: 0x50–0x5F for sequencer/clock/arp, 0x60–0x6F
 for instruments/tuning, 0x70–0x7F for recording/mix/scenes, 0x80–0x81 for
-the retained Instrument sound edit extension, 0x82–0x85 for Bank operations and Program Change, 0x86–0x87 for allocation policy, 0x89–0x8A for standalone sample files, 0x8E–0x8F for arp, 0x90–0x91 for global LFO and 0x92 for lock eviction, and 0xA0–0xAF for render jobs.
+the retained Instrument sound edit extension, 0x82–0x85 for Bank operations and Program Change, 0x86–0x87 for allocation policy, 0x89–0x8A for standalone sample files, 0x8E–0x8F for arp, 0x90–0x91 for global LFO and 0x92 for lock eviction, 0xA0–0xAF for render jobs and 0xB0–0xB3 for Instrument Pool slots.
 Do not assign a new ID outside these blocks without updating this document and
 `protocol.h`.
 
@@ -744,6 +748,42 @@ Busy or unmatched events are not queued/replayed. An empty slot or refused stop
 preserves Track Instruments. See
 [Bank persistence](bank-persistence.md#midi-program-change-resident-pool-slots-2026-10-07) for routing,
 new-Track defaults and opt-out.
+
+### Instrument Pool slot commands
+
+Protocol 14 makes the 128 Instrument Pool slots addressable from the ESP32
+(architecture §5.3). `PoolPageReqMessage` names a page 0–7; the reply carries
+16 `PoolPageEntry` records (id 0 is an empty slot with every field zero), the
+number of occupied slots and `generation`, an FNV-1a digest of every slot's
+identity and revision and every Track's sound. Equal generations mean cached
+pages are still current; any assignment, edit, rename or slot change alters it.
+Page reads are read-only and are answered even while a Bank or Project job
+runs; a lost reply is simply asked for again.
+
+`PoolOpMessage` names the sound it expects at `slot` by boot-scoped `id` and
+`revision`, and `dest_id` names what it expects at the destination: the sound
+now at `dest` for Duplicate, Move and New, or the Track's current sound for
+Assign (0 = empty). Unused fields must be zero. A mismatch returns
+`POOL_STALE` and changes nothing.
+
+| Op | Effect | Confirmation (`POOL_CONFIRM`) |
+|---|---|---|
+| `POOL_ASSIGN` | Track `track` plays the sound; only that Track is stopped | when the Track plays another sound |
+| `POOL_UNASSIGN` | the Track becomes empty; the sound stays in the Pool | — |
+| `POOL_DUPLICATE` | copy named `name` at `dest`, or the first free slot for `POOL_FIRST_FREE`; over an occupied `dest` the old sound is removed and its Tracks play the copy (they keep their slot numbers) | when `dest` is occupied |
+| `POOL_MOVE` | the sound moves to `dest`, swapping with an occupied one; Tracks keep playing the same sounds, so none is stopped | — |
+| `POOL_RENAME` | renames the sound and bumps its revision | — |
+| `POOL_REMOVE` | removes the sound; the Tracks playing it become empty and unshared samples are freed | always |
+| `POOL_NEW` | an empty Keys or Kit sound named `name` at an empty `dest` or the first free slot | — |
+
+Commands run synchronously in the foreground with no card access, through the
+Bank owner's stop fence. While a Bank, Project, card, load or edit job owns the
+Pool the answer is `POOL_BUSY`; a refused stop is `POOL_AUDIO_BUSY` and the
+Tracks keep their sounds. Every valid request leaves one retained
+`PoolStatusMessage`; a repeated request ID with the same operation is answered
+from it and never rerun. The status names the resulting sound (`id`, `slot`;
+0/0xFF after Remove), the Tracks whose sound changed and the new generation.
+Track bindings and voice maps are republished after every executed command.
 
 ### Melodic lane editing and capture
 

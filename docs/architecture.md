@@ -556,6 +556,14 @@ confirmed 2026-10-07 that a Bank is a saved copy of the Pool):
 - No automatic purge of unused Instruments; Remove stays explicit. A
   purge-unused command was recommended by the survey and declined by the user
   (2026-10-06). Show Pool memory use where Banks and Instruments are loaded.
+- **Pool slot commands** (user 2026-10-07, protocol in
+  [inter-mcu-protocol.md](features/inter-mcu-protocol.md#instrument-pool-slot-commands)):
+  the Pool view addresses sounds by slot and names each by identity and
+  revision. Remove asks, then unassigns the Tracks playing the sound. Move onto
+  an occupied slot swaps the two; Tracks follow their sounds, so only the slot
+  numbers (and what Program Change *n* selects) change. Copy onto an occupied
+  slot asks, then the Tracks on that slot play the copy, as for a Bank Replace.
+  Assign names the Track it takes and asks before replacing its sound.
 
 Proposals from the survey, not yet decided: Program Change on a global auto
 channel selecting a Pattern (the groovebox convention) alongside per-Track slot
@@ -605,7 +613,7 @@ Sample-file audition can continue to use the existing singleton stream.
 
 **Migration status (2026-10-06):** Sample Browse Import is independent of
 Tracks. The backend now owns 128 working Instruments
-(`WAVEX_INSTRUMENT_POOL_CAPACITY`; Project Save/Load keeps each sound's slot number; Bank import, Save as Bank, the Banks page and resident Program Change are implemented; selected-Track recall and Preload are retired), with boot-scoped IDs,
+(`WAVEX_INSTRUMENT_POOL_CAPACITY`; Project Save/Load keeps each sound's slot number; Bank import, Save as Bank, the Banks page, resident Program Change and the Pool slot commands' backend are implemented; selected-Track recall and Preload are retired), with boot-scoped IDs,
 revisions, shared Track bindings, Duplicate and guarded removal. Sound Undo
 belongs to the Instrument; Sample ownership includes unassigned Instruments.
 The fixed CPU-only SDRAM workspace (the Pool plus one sound undo point per slot)

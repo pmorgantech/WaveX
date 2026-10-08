@@ -225,6 +225,17 @@ versioning and release process.
 
 ### Added
 
+- Instrument Pool slot commands (protocol 14, backend): `MSG_POOL_PAGE_REQ`/
+  `MSG_POOL_PAGE` read the Pool 16 slots at a time with each sound's identity,
+  revision, Tracks, mode, zone count and name, plus a whole-Pool generation.
+  `MSG_POOL_OP` assigns a sound to a Track or unassigns it, duplicates it to
+  the first free or a chosen slot (replacing an occupied slot, whose Tracks
+  then play the copy), moves it (swapping with an occupied slot, Tracks keep
+  their sounds), renames, removes (its Tracks become empty) or creates a new
+  empty Keys or Kit sound. Each command names the sound it expects by identity
+  and revision, replacement and removal need confirmation, and only Tracks
+  whose sound changes are stopped. The Pool page that sends them follows.
+  Daisy image: +3,288 B QSPI text and +640 B AXI SRAM; ITCM and DTCM unchanged.
 - Bank import backend: `MSG_BANK_IMPORT` (protocol 14) copies selected slots
   of the open Bank into the Instrument Pool. Add keeps each sound's own slot
   number when free, otherwise the first free slot, and never replaces a sound;

@@ -65,6 +65,7 @@ extern "C" SD_HandleTypeDef hsd1;  // libDaisy per/sdmmc.cpp
 #include "storage/bank_session.hpp"
 #include "storage/card_service.hpp"
 #include "storage/pattern_store.hpp"
+#include "storage/pool_session.hpp"
 #include "storage/project_session.hpp"
 #include "storage/sample_file_job.hpp"
 #include "storage/usb_host_storage.hpp"
@@ -803,6 +804,7 @@ static BssStatic<RecordingSession> s_recording;
 static BssStatic<SampleProcessSession> s_sample_process;
 static BssStatic<std::optional<Storage::ProjectSession>> s_project_session;
 static BssStatic<std::optional<Storage::BankSession>> s_bank_session;
+static BssStatic<std::optional<Storage::PoolSession>> s_pool_session;
 static BssStatic<Storage::SampleFileJob> s_sample_file_job;
 static BssStatic<Storage::UsbStorageJob> s_usb_storage;
 static bool s_usb_storage_lease = false;
@@ -2210,6 +2212,9 @@ void Init(DaisySeed& hw, float sample_rate, bool sdram_available) {
                                      s_sample_io,
                                      sizeof(s_sample_io),
                                      Storage::BankSession::Boundary{StopBankTrack, PublishProject});
+        s_pool_session.Get().emplace(s_sample_mem_mgr,
+                                     *s_pool,
+                                     Storage::PoolSession::Boundary{StopBankTrack, PublishProject});
         s_project_session.Get().emplace(
             s_sample_mem_mgr,
             *s_pool,
@@ -3049,6 +3054,28 @@ void OnBankExport(const BankExportMessage& request) {
     if (s_bank_session.Get()->RequestExport(request, BankExternalBusy()))
         BankAccepted();
 }
+// Pool slot commands share the Bank owner's exclusion: none runs while a
+// Bank, Project, card, load or edit job owns the Pool.
+void OnPoolOp(const PoolOpMessage& request) {
+    if (!IsValidPoolOp(request))
+        return;
+    if (!s_pool_session.Get()) {
+        PoolStatusMessage status;
+        status.request_id = request.request_id;
+        status.op = request.op;
+        status.error = POOL_NO_MEMORY;
+        Comm::LinkSend(MSG_POOL_STATUS, &status, sizeof(status));
+        return;
+    }
+    s_pool_session.Get()->Request(request, BankBusy() || BankExternalBusy());
+}
+void OnPoolPageReq(const PoolPageReqMessage& request) {
+    if (!IsValidPoolPageReq(request))
+        return;
+    static PoolPageMessage page;  // 588 B: keep off the main-loop stack
+    Storage::PoolSession::Page(request.request_id, request.page, page);
+    Comm::LinkSend(MSG_POOL_PAGE, &page, sizeof(page));  // lost: the view asks again
+}
 void OnBankOp(const BankOpMessage& request) {
     if (!IsValidBankOp(request))
         return;
@@ -3071,6 +3098,10 @@ static bool StopBankTrack(uint16_t mask) {
     return StopTracksAndWait(mask);
 }
 void PumpProjectSession() {
+    if (auto& pool = s_pool_session.Get();
+        pool && pool->ReplyPending() &&
+        Comm::LinkSend(MSG_POOL_STATUS, &pool->Status(), sizeof(PoolStatusMessage)) >= 0)
+        pool->ReplySent();
     if (auto& bank = s_bank_session.Get(); bank) {
 #if WAVEX_DEBUG_HARNESS_ENABLED
         if (bank->Busy()) {

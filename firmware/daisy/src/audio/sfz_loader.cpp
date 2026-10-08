@@ -28,6 +28,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <utility>
 
 namespace WaveX {
 namespace AudioEngine {
@@ -2981,11 +2982,15 @@ bool AssignInstrument(SamplePool& pool, uint8_t track, uint32_t id, uint32_t rev
     PublishModSlots(track);
     return true;
 }
-uint32_t CreateInstrument(SamplePool& pool, const char* name, InstrumentMode mode) {
+static InstrumentPool::Record* CreateRecord(uint8_t slot) {
+    auto& instruments = s_bank->Instruments();
+    return slot == kNoInstrument ? instruments.Create() : instruments.CreateAt(slot);
+}
+uint32_t CreateInstrument(SamplePool& pool, const char* name, InstrumentMode mode, uint8_t slot) {
     if (Busy() || !s_bank->HasInstruments() || !IsValidInstrumentName(name) ||
         (mode != InstrumentMode::Keyboard && mode != InstrumentMode::Drum))
         return 0;
-    auto* record = s_bank->Instruments().Create();
+    auto* record = CreateRecord(slot);
     if (!record)
         return 0;
     record->sound.origin = InstrumentOrigin::Built;
@@ -2995,13 +3000,14 @@ uint32_t CreateInstrument(SamplePool& pool, const char* name, InstrumentMode mod
     RefreshOwnership(pool);
     return record->id;
 }
-uint32_t DuplicateInstrument(SamplePool& pool, uint32_t id, uint32_t revision, const char* name) {
+uint32_t DuplicateInstrument(
+    SamplePool& pool, uint32_t id, uint32_t revision, const char* name, uint8_t slot) {
     if (Busy() || !s_bank->HasInstruments() || !IsValidInstrumentName(name))
         return 0;
     const auto* source = s_bank->Instruments().Find(id);
     if (!source || source->revision != revision)
         return 0;
-    auto* record = s_bank->Instruments().Create();
+    auto* record = CreateRecord(slot);
     if (!record)
         return 0;
     record->sound = source->sound;
@@ -3030,6 +3036,52 @@ bool RemoveInstrument(SamplePool& pool, SampleMemMgr& memory, uint32_t id, uint3
         if (pool.Releasable(dependencies[i]))
             FreeFromPool(pool, memory, dependencies[i]);
     return true;
+}
+bool MoveInstrument(SamplePool& pool, uint32_t id, uint32_t revision, uint8_t slot) {
+    if (Busy() || !s_bank->HasInstruments() || slot >= InstrumentPool::kCapacity)
+        return false;
+    auto& instruments = s_bank->Instruments();
+    const auto* record = instruments.Find(id);
+    const uint8_t from = instruments.Slot(id);
+    if (!record || record->revision != revision || from == slot)
+        return false;
+    // Tracks follow the sounds by id; only their shown slot numbers change.
+    const uint16_t moved = s_bank->References(id) | s_bank->References(instruments.At(slot).id);
+    instruments.Swap(from, slot);
+    std::swap(s_sound_undo[from], s_sound_undo[slot]);
+    for (uint8_t t = 0; t < kNumTracks; ++t)
+        if (moved & (1u << t))
+            BumpBindingRevision(t);
+    RefreshOwnership(pool);  // Sample owner bits are kept per slot
+    return true;
+}
+bool RenameInstrument(uint32_t id, uint32_t revision, const char* name) {
+    if (Busy() || !s_bank->HasInstruments() || !IsValidInstrumentName(name))
+        return false;
+    auto* record = s_bank->Instruments().Find(id);
+    if (!record || record->revision != revision)
+        return false;
+    Protocol::detail::CopyWireString(record->sound.name, sizeof(record->sound.name), name);
+    InstrumentPool::Changed(*record);
+    const uint16_t tracks = s_bank->References(id);
+    for (uint8_t t = 0; t < kNumTracks; ++t)
+        if (tracks & (1u << t))
+            BumpBindingRevision(t);
+    return true;
+}
+uint32_t PoolGeneration() {
+    if (!s_bank->HasInstruments())
+        return 0;
+    uint32_t hash = 2166136261u;  // FNV-1a over 32-bit words
+    const auto mix = [&hash](uint32_t word) { hash = (hash ^ word) * 16777619u; };
+    const auto& instruments = s_bank->Instruments();
+    for (uint8_t slot = 0; slot < InstrumentPool::kCapacity; ++slot) {
+        mix(instruments.At(slot).id);
+        mix(instruments.At(slot).revision);
+    }
+    for (uint8_t t = 0; t < kNumTracks; ++t)
+        mix(s_bank->At(t).instrument_id);
+    return hash ? hash : 1;
 }
 bool BindSample(
     SamplePool& pool, SampleMemMgr& memory, uint8_t slot, uint16_t sample_id, uint8_t root_note) {

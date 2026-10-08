@@ -64,6 +64,7 @@ set(WAVEX_COLD_SOURCES
     src/storage/card_service.cpp
     src/storage/bank_file_job.cpp
     src/storage/bank_session.cpp
+    src/storage/pool_session.cpp
     src/storage/usb_storage_job.cpp
     src/storage/usb_host_storage.cpp
     src/storage/usb_copy_io.cpp
@@ -107,6 +108,7 @@ set(FIRMWARE_SOURCES
     src/storage/card_service.cpp
     src/storage/bank_file_job.cpp
     src/storage/bank_session.cpp
+    src/storage/pool_session.cpp
     src/storage/usb_storage_job.cpp
     src/storage/usb_host_storage.cpp
     src/storage/usb_copy_io.cpp

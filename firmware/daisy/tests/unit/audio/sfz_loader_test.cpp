@@ -9,6 +9,7 @@
 #include "audio/sample_pool_stage.hpp"
 #include "storage/bank_session.hpp"
 #include "storage/pattern_store.hpp"
+#include "storage/pool_session.hpp"
 #include "storage/project_session.hpp"
 #include "storage/sample_file_job.hpp"
 #include "wxi/wxi.hpp"
@@ -3394,6 +3395,251 @@ TEST_F(SfzLoaderTest, MidiProgramCanSwitchAll16OmniTracks) {
     EXPECT_EQ(bank_stopped_mask, 0xffffu);
     for (uint8_t track = 0; track < 16; ++track)
         EXPECT_EQ(SfzLoader::TrackInstrumentId(track), pad);
+}
+
+namespace {
+// A Pool command naming the sound now at `slot`, as the Pool view would.
+PoolOpMessage PoolRequest(uint32_t id, uint8_t op, uint8_t slot) {
+    PoolOpMessage m;
+    m.request_id = id;
+    m.op = op;
+    m.slot = slot;
+    if (const auto* live = SfzLoader::WorkingInstruments(); live && op != POOL_NEW) {
+        m.id = live->At(slot).id;
+        m.revision = live->At(slot).revision;
+    }
+    return m;
+}
+WaveX::Storage::PoolSession MakePool(SampleMemMgr& memory, SamplePool& pool) {
+    bank_stop_ok = true;
+    bank_stopped_mask = 0;
+    bank_published = 0;
+    return WaveX::Storage::PoolSession(memory, pool, {StopBankTest, PublishBankTest});
+}
+}  // namespace
+TEST_F(SfzLoaderTest, PoolPageReportsSlotsTracksAndAGenerationThatTracksChanges) {
+    ASSERT_TRUE(Load(0));
+    ASSERT_TRUE(Load(1));
+    ASSERT_TRUE(SfzLoader::SetTrackMidiIn(3, 1));
+    auto session = MakePool(memory_, pool_);
+    auto assign = PoolRequest(1, POOL_ASSIGN, 1);
+    assign.track = 3;
+    ASSERT_TRUE(session.Request(assign));
+    PoolPageMessage page;
+    WaveX::Storage::PoolSession::Page(7, 0, page);
+    EXPECT_TRUE(IsValidPoolPage(page));
+    EXPECT_EQ(page.request_id, 7u);
+    EXPECT_EQ(page.count, 2);
+    EXPECT_EQ(page.generation, SfzLoader::PoolGeneration());
+    const auto* live = SfzLoader::WorkingInstruments();
+    EXPECT_EQ(page.entries[0].id, live->At(0).id);
+    EXPECT_EQ(page.entries[0].revision, live->At(0).revision);
+    EXPECT_EQ(page.entries[0].tracks, 0x0001);
+    EXPECT_EQ(page.entries[1].tracks, 0x000A);  // Tracks 1 and 3
+    EXPECT_GT(page.entries[0].zones, 0);
+    EXPECT_STREQ(page.entries[0].name, live->At(0).sound.name);
+    EXPECT_EQ(page.entries[0].mode,
+              live->At(0).sound.mode == InstrumentMode::Drum ? POOL_MODE_KIT : POOL_MODE_KEYS);
+    EXPECT_EQ(page.entries[2].id, 0u);
+    WaveX::Storage::PoolSession::Page(8, 7, page);
+    EXPECT_TRUE(IsValidPoolPage(page));
+    EXPECT_EQ(page.entries[15].id, 0u);
+    // Renaming a sound changes the generation; reading does not.
+    const auto before = SfzLoader::PoolGeneration();
+    EXPECT_EQ(SfzLoader::PoolGeneration(), before);
+    auto rename = PoolRequest(2, POOL_RENAME, 0);
+    std::strcpy(rename.name, "Renamed");
+    ASSERT_TRUE(session.Request(rename));
+    EXPECT_NE(SfzLoader::PoolGeneration(), before);
+    EXPECT_EQ(session.Status().generation, SfzLoader::PoolGeneration());
+    EXPECT_STREQ(live->At(0).sound.name, "Renamed");
+}
+TEST_F(SfzLoaderTest, PoolAssignAsksBeforeReplacingAndStopsOnlyThatTrack) {
+    ASSERT_TRUE(Load(0));
+    ASSERT_TRUE(Load(1));
+    auto session = MakePool(memory_, pool_);
+    const auto first = SfzLoader::TrackInstrumentId(0);
+    const auto second = SfzLoader::TrackInstrumentId(1);
+    auto request = PoolRequest(1, POOL_ASSIGN, 1);
+    request.track = 0;
+    request.dest_id = first;
+    EXPECT_FALSE(session.Request(request));
+    EXPECT_EQ(session.Status().error, POOL_CONFIRM_REQUIRED);
+    EXPECT_TRUE(session.ReplyPending());
+    EXPECT_EQ(bank_stopped_mask, 0u);
+    request.request_id = 2;
+    request.flags = POOL_CONFIRM;
+    request.dest_id = second;  // the view thinks Track 0 plays something else
+    EXPECT_FALSE(session.Request(request));
+    EXPECT_EQ(session.Status().error, POOL_STALE);
+    request.request_id = 3;
+    request.dest_id = first;
+    bank_stop_ok = false;
+    EXPECT_FALSE(session.Request(request));
+    EXPECT_EQ(session.Status().error, POOL_AUDIO_BUSY);
+    EXPECT_EQ(SfzLoader::TrackInstrumentId(0), first);
+    EXPECT_GT(bank_published, 0u);  // the refused stop's Track is republished
+    bank_stop_ok = true;
+    request.request_id = 4;
+    ASSERT_TRUE(session.Request(request));
+    EXPECT_EQ(bank_stopped_mask, 0x0001);
+    EXPECT_EQ(session.Status().tracks, 0x0001);
+    EXPECT_EQ(SfzLoader::TrackInstrumentId(0), second);
+    EXPECT_EQ(SfzLoader::WorkingInstruments()->Count(), 2);  // the old sound stays
+    // An empty Track needs no confirmation; an assigned one can be cleared.
+    auto empty = PoolRequest(5, POOL_ASSIGN, 0);
+    empty.track = 9;
+    ASSERT_TRUE(session.Request(empty));
+    EXPECT_EQ(SfzLoader::TrackInstrumentId(9), first);
+    auto clear = PoolRequest(6, POOL_UNASSIGN, 0);
+    clear.track = 9;
+    ASSERT_TRUE(session.Request(clear));
+    EXPECT_EQ(SfzLoader::TrackInstrumentId(9), 0u);
+    clear.request_id = 7;  // Track 9 no longer plays it
+    EXPECT_FALSE(session.Request(clear));
+    EXPECT_EQ(session.Status().error, POOL_STALE);
+}
+TEST_F(SfzLoaderTest, PoolDuplicateFillsAFreeSlotOrReplacesAndRetargetsTracks) {
+    ASSERT_TRUE(Load(0));
+    ASSERT_TRUE(Load(1));
+    auto session = MakePool(memory_, pool_);
+    const auto* live = SfzLoader::WorkingInstruments();
+    const auto first = live->At(0).id;
+    const auto samples = pool_.Count();
+    auto copy = PoolRequest(1, POOL_DUPLICATE, 0);
+    copy.dest = POOL_FIRST_FREE;
+    std::strcpy(copy.name, "Copy");
+    ASSERT_TRUE(session.Request(copy));
+    EXPECT_EQ(session.Status().slot, 2);
+    EXPECT_EQ(live->At(2).id, session.Status().id);
+    EXPECT_STREQ(live->At(2).sound.name, "Copy");
+    EXPECT_EQ(session.Status().tracks, 0u);
+    EXPECT_EQ(bank_stopped_mask, 0u);
+    EXPECT_EQ(pool_.Count(), samples);  // the copy shares its samples
+    // Copy here over slot 2 (played by Track 1 and Track 5) asks first, then
+    // the copy takes the slot and both Tracks play it.
+    ASSERT_TRUE(SfzLoader::SetTrackMidiIn(5, 1));
+    auto play = PoolRequest(2, POOL_ASSIGN, 1);
+    play.track = 5;
+    ASSERT_TRUE(session.Request(play));
+    auto over = PoolRequest(3, POOL_DUPLICATE, 0);
+    over.dest = 1;
+    over.dest_id = live->At(1).id;
+    std::strcpy(over.name, "Over");
+    EXPECT_FALSE(session.Request(over));
+    EXPECT_EQ(session.Status().error, POOL_CONFIRM_REQUIRED);
+    over.request_id = 4;
+    over.flags = POOL_CONFIRM;
+    bank_stopped_mask = 0;
+    ASSERT_TRUE(session.Request(over));
+    EXPECT_EQ(bank_stopped_mask, 0x0022);
+    EXPECT_EQ(session.Status().tracks, 0x0022);
+    EXPECT_EQ(session.Status().slot, 1);
+    EXPECT_STREQ(live->At(1).sound.name, "Over");
+    EXPECT_EQ(SfzLoader::TrackInstrumentId(1), live->At(1).id);
+    EXPECT_EQ(SfzLoader::TrackInstrumentId(5), live->At(1).id);
+    EXPECT_EQ(SfzLoader::TrackInstrumentId(0), first);
+    EXPECT_EQ(live->Count(), 3);
+    // A repeated request is answered from the retained status, not rerun.
+    session.ReplySent();
+    EXPECT_FALSE(session.Request(over));
+    EXPECT_TRUE(session.ReplyPending());
+    EXPECT_EQ(session.Status().error, POOL_OK);
+    EXPECT_EQ(live->Count(), 3);
+}
+TEST_F(SfzLoaderTest, PoolMoveSwapsSlotsWhileTracksKeepTheirSounds) {
+    ASSERT_TRUE(Load(0));
+    ASSERT_TRUE(Load(1));
+    auto session = MakePool(memory_, pool_);
+    const auto* live = SfzLoader::WorkingInstruments();
+    const auto first = live->At(0).id;
+    const auto second = live->At(1).id;
+    const auto sample = SampleId("/kits/a.wav");
+    auto move = PoolRequest(1, POOL_MOVE, 0);
+    move.dest = 9;
+    ASSERT_TRUE(session.Request(move));
+    EXPECT_EQ(live->Slot(first), 9);
+    EXPECT_EQ(live->At(0).id, 0u);
+    EXPECT_EQ(session.Status().slot, 9);
+    EXPECT_EQ(bank_stopped_mask, 0u);  // nobody changes sound
+    EXPECT_EQ(SfzLoader::TrackInstrumentId(0), first);
+    EXPECT_TRUE(pool_.Find(sample)->instrument_owners.Test(9));
+    EXPECT_FALSE(pool_.Find(sample)->instrument_owners.Test(0));
+    auto swap = PoolRequest(2, POOL_MOVE, 9);
+    swap.dest = 1;
+    EXPECT_FALSE(session.Request(swap));  // the view must name slot 1's sound
+    EXPECT_EQ(session.Status().error, POOL_STALE);
+    swap.request_id = 3;
+    swap.dest_id = second;
+    ASSERT_TRUE(session.Request(swap));
+    EXPECT_EQ(live->Slot(first), 1);
+    EXPECT_EQ(live->Slot(second), 9);
+    EXPECT_EQ(SfzLoader::TrackInstrumentId(0), first);
+    EXPECT_EQ(SfzLoader::TrackInstrumentId(1), second);
+    // Program Change now addresses the swapped numbers.
+    for (uint8_t track = 1; track < 16; ++track)
+        ASSERT_TRUE(SfzLoader::SetTrackProgramChange(track, false));
+    ASSERT_TRUE(SfzLoader::SetTrackMidiIn(0, TRACK_MIDI_IN_OMNI));
+    WaveX::Storage::BankSession bank(
+        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
+    ASSERT_TRUE(bank.ProgramChange(MidiProgramMessage(9, 0)));
+    EXPECT_EQ(SfzLoader::TrackInstrumentId(0), second);
+}
+TEST_F(SfzLoaderTest, PoolRemoveConfirmsUnassignsItsTracksAndFreesUnsharedSamples) {
+    ASSERT_TRUE(Load(0));
+    auto session = MakePool(memory_, pool_);
+    ASSERT_NE(SampleId("/kits/a.wav"), 0u);
+    auto remove = PoolRequest(1, POOL_REMOVE, 0);
+    EXPECT_FALSE(session.Request(remove));
+    EXPECT_EQ(session.Status().error, POOL_CONFIRM_REQUIRED);
+    remove.request_id = 2;
+    remove.flags = POOL_CONFIRM;
+    ASSERT_TRUE(session.Request(remove));
+    EXPECT_EQ(bank_stopped_mask, 0x0001);
+    EXPECT_EQ(session.Status().tracks, 0x0001);
+    EXPECT_EQ(session.Status().slot, 0xFF);
+    EXPECT_EQ(SfzLoader::TrackInstrumentId(0), 0u);
+    EXPECT_EQ(SfzLoader::WorkingInstruments()->Count(), 0);
+    EXPECT_EQ(SampleId("/kits/a.wav"), 0u);
+    EXPECT_EQ(SampleId("/kits/b.wav"), 0u);
+    remove.request_id = 3;
+    EXPECT_FALSE(session.Request(remove));
+    EXPECT_EQ(session.Status().error, POOL_EMPTY_SLOT);
+}
+TEST_F(SfzLoaderTest, PoolNewAndBusyFullAndStaleRefusalsChangeNothing) {
+    auto session = MakePool(memory_, pool_);
+    auto created = PoolRequest(1, POOL_NEW, 0);
+    created.dest = 127;
+    created.mode = POOL_MODE_KIT;
+    std::strcpy(created.name, "Drums");
+    EXPECT_FALSE(session.Request(created, true));
+    EXPECT_EQ(session.Status().error, POOL_BUSY);
+    EXPECT_EQ(bank_published, 0u);
+    created.request_id = 2;
+    ASSERT_TRUE(session.Request(created));
+    const auto* live = SfzLoader::WorkingInstruments();
+    EXPECT_EQ(session.Status().slot, 127);
+    EXPECT_EQ(live->At(127).sound.mode, InstrumentMode::Drum);
+    created.request_id = 3;  // slot 127 is no longer empty
+    EXPECT_FALSE(session.Request(created));
+    EXPECT_EQ(session.Status().error, POOL_STALE);
+    for (uint8_t i = 1; i < InstrumentPool::kCapacity; ++i)
+        ASSERT_NE(SfzLoader::CreateInstrument(pool_, "Fill", InstrumentMode::Keyboard), 0u);
+    created.request_id = 4;
+    created.dest = POOL_FIRST_FREE;
+    EXPECT_FALSE(session.Request(created));
+    EXPECT_EQ(session.Status().error, POOL_FULL);
+    auto copy = PoolRequest(5, POOL_DUPLICATE, 127);
+    copy.dest = POOL_FIRST_FREE;
+    std::strcpy(copy.name, "Copy");
+    EXPECT_FALSE(session.Request(copy));
+    EXPECT_EQ(session.Status().error, POOL_FULL);
+    auto stale = PoolRequest(6, POOL_RENAME, 127);
+    ++stale.revision;  // a later edit the view has not seen
+    std::strcpy(stale.name, "Late");
+    EXPECT_FALSE(session.Request(stale));
+    EXPECT_EQ(session.Status().error, POOL_STALE);
+    EXPECT_STREQ(live->At(127).sound.name, "Drums");
 }
 
 TEST_F(SfzLoaderTest, BankSlotTransferAdmissionAndPublicationNeverTouchTracksOrPool) {

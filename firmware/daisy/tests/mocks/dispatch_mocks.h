@@ -55,6 +55,8 @@ struct DispatchRecord {
     std::vector<WaveX::Protocol::BankSlotOpMessage> bank_slot_ops;
     std::vector<WaveX::Protocol::BankImportMessage> bank_imports;
     std::vector<WaveX::Protocol::BankExportMessage> bank_exports;
+    std::vector<WaveX::Protocol::PoolOpMessage> pool_ops;
+    std::vector<WaveX::Protocol::PoolPageReqMessage> pool_pages;
     std::vector<WaveX::Protocol::MidiProgramMessage> midi_programs;
     std::vector<WaveX::Protocol::SeqSlotEditMessage> seq_slot_edits;
     std::vector<WaveX::Protocol::SeqPatternRequestMessage> seq_notes_requests;
@@ -128,8 +130,8 @@ struct DispatchRecord {
                seq_notes_requests.size() + seq_slot_edits.size() + seq_slot_pages.size() +
                seq_slot_ops.size() + playhead_requests.size() + seq_song_ops.size() +
                scene_ops.size() + usb_storage_ops.size() + sample_seams.size() +
-               sample_file_ops.size() + project_ops.size() + bank_ops.size() +
-               midi_programs.size() + seq_file_ops.size() + card_ops.size() +
+               sample_file_ops.size() + project_ops.size() + bank_ops.size() + pool_ops.size() +
+               pool_pages.size() + midi_programs.size() + seq_file_ops.size() + card_ops.size() +
                seq_pattern_ops.size() + seq_pattern_requests.size() + midi_clock_events.size() +
                midi_ccs.size() + instrument_ops.size() + browse_requests.size() +
                play_requests.size() + stop_requests.size() + play_index_requests.size() +

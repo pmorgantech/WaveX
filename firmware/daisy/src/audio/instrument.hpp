@@ -478,8 +478,9 @@ inline uint8_t ResolveNoteOn(const Instrument& ins,
  * remain inert legacy metadata; `allocation` owns the explicit policy override.
  */
 // Foreground-owned working sounds. IDs are boot-scoped and never reused during
-// a boot, including across Project replacement. Slots are only storage; neither
-// a Track nor a wire command identifies an Instrument by its slot.
+// a boot, including across Project replacement. Slot numbers are the
+// user-visible address (architecture.md §5.3) and are saved; Tracks reference
+// a sound by id, so moving it between slots never changes what a Track plays.
 class InstrumentPool {
    public:
     static constexpr uint8_t kCapacity = kInstrumentPoolCapacity;
@@ -524,6 +525,15 @@ class InstrumentPool {
             if (id && records_[slot].id == id)
                 return slot;
         return kCapacity;
+    }
+    // Exchanges two slots' contents (either may be empty). Identities and
+    // revisions travel with their sounds.
+    void Swap(uint8_t a, uint8_t b) {
+        if (a < kCapacity && b < kCapacity && a != b) {
+            Record held = records_[a];
+            records_[a] = records_[b];
+            records_[b] = held;
+        }
     }
     Record& At(uint8_t slot) { return records_[slot]; }
     const Record& At(uint8_t slot) const { return records_[slot]; }

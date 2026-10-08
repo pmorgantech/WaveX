@@ -179,13 +179,28 @@ bool TrackLoaded(uint8_t track);
 // the Track's mod slots either way; a bind is not an edit of them.
 // Foreground identity APIs. Callers stop the destination Track before Assign.
 // Removing is allowed only for an unassigned sound with the expected revision.
+// Create and Duplicate place the sound in `slot`, which must be empty, or the
+// first free slot for kNoInstrument. Move exchanges two slots; no Track changes
+// sound, so no stop is needed. Rename bumps the sound's revision.
 const InstrumentPool* WorkingInstruments();
 uint32_t TrackInstrumentId(uint8_t track);
 uint16_t LinkedTracks(uint8_t track);
 bool AssignInstrument(SamplePool& pool, uint8_t track, uint32_t id, uint32_t revision);
-uint32_t CreateInstrument(SamplePool& pool, const char* name, InstrumentMode mode);
-uint32_t DuplicateInstrument(SamplePool& pool, uint32_t id, uint32_t revision, const char* name);
+uint32_t CreateInstrument(SamplePool& pool,
+                          const char* name,
+                          InstrumentMode mode,
+                          uint8_t slot = kNoInstrument);
+uint32_t DuplicateInstrument(SamplePool& pool,
+                             uint32_t id,
+                             uint32_t revision,
+                             const char* name,
+                             uint8_t slot = kNoInstrument);
 bool RemoveInstrument(SamplePool& pool, SampleMemMgr& memory, uint32_t id, uint32_t revision);
+bool MoveInstrument(SamplePool& pool, uint32_t id, uint32_t revision, uint8_t slot);
+bool RenameInstrument(uint32_t id, uint32_t revision, const char* name);
+// Digest of every Pool slot's identity and revision and every Track's sound;
+// the Pool view compares it to decide whether its cached pages are current.
+uint32_t PoolGeneration();
 bool BindSample(SamplePool& pool,
                 SampleMemMgr& memory,
                 uint8_t track,

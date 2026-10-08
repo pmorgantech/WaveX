@@ -2319,9 +2319,8 @@ void inter_mcu_store_bank_status(const WaveX::Protocol::BankStatusMessage& statu
     }
     taskEXIT_CRITICAL(&s_bank_lock);
     if (pool_changed) {
-        // Recall and Replace import can retire IDs; preload and Add import add
-        // records/pins. Discard caches before
-        // readers request the new authoritative Pool view.
+        // Replace import can retire Sample IDs and Add import adds records.
+        // Discard caches before readers request the new authoritative view.
         taskENTER_CRITICAL(&s_meta_lock);
         for (auto& valid: s_meta_valid)
             valid = false;
