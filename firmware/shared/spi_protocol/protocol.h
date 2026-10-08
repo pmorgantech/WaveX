@@ -34,7 +34,7 @@ namespace Protocol {
 // 14: MSG_BANK_IMPORT copies selected Bank slots into the Instrument Pool;
 //     Bank status gains the import ops and BANK_POOL_FULL; MSG_BANK_IMPORT_RESULT
 //     reports each selected sound's destination slot; MSG_BANK_EXPORT saves
-//     Instrument Pool slots as a new Bank.
+//     Instrument Pool slots as a new Bank; TrackBindingMessage appends pool_slot.
 static const uint32_t PROTOCOL_VERSION = 14;
 
 // Boot-local Pool IDs must never authorize work in another backend boot.
@@ -781,6 +781,9 @@ struct TrackBindingMessage {
     // already holds in its metadata cache, and empty while loading if the
     // backend has not stamped one yet.
     char name[WAVEX_TRACK_BINDING_NAME_BYTES] = {};
+    // Protocol 14: the Instrument Pool slot the Track references (0..127), or
+    // 0xFF for none. Lets Bank import preview which Tracks a replacement moves.
+    uint8_t pool_slot = 0xFF;
 
     TrackBindingMessage() : track(0), state(TRACK_BINDING_EMPTY), sample_id(0), name{} {}
     TrackBindingMessage(uint8_t track_, uint8_t state_, uint16_t sample_id_ = 0)

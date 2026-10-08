@@ -610,6 +610,7 @@ void inter_mcu_store_track_binding(const WaveX::Protocol::TrackBindingMessage& m
     if (s_track_binding_valid[msg.track]) {
         const WaveX::Protocol::TrackBindingMessage& was = s_track_bindings[msg.track];
         changed = was.state != msg.state || was.sample_id != msg.sample_id ||
+                  was.pool_slot != msg.pool_slot ||
                   strncmp(was.name, msg.name, sizeof(was.name)) != 0;
     }
     s_track_bindings[msg.track] = msg;

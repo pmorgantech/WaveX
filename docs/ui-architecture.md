@@ -27,7 +27,7 @@ A UI generation names a design, not a firmware release; it never changes
 |---|---|---|
 | v1 | Original page set before the redesign | none (pre-dates the scheme) |
 | v2 | The WaveX UI v2 design: Graphite theme and role palette, 64 px header with chip tabs, six-card softkey bar, root 4x2 card menu, Project/Mixer/Instrument/Sample/Settings roots, Track-addressed Instrument editors | `ui/v2-final` at `0a833125` |
-| v3 | Planned: Project Instrument Pool view (numbered slots, Bank import), Pool-addressed sound editing, revised softkey and jump-key rules | not started |
+| v3 | Project Instrument Pool workflow: the [Banks](#banks-ui-v3-2026-10-07) import grid (first page), then the Pool slot view, Pool-addressed sound editing, revised softkey and jump-key rules | `ui/v3-start` at the Banks page commit |
 
 ## Runtime owners
 
@@ -138,10 +138,11 @@ raises `LV_EVENT_VALUE_CHANGED` only when the tab actually changes;
 the strip on every page change, and a page without a tab group may populate
 it directly (`headerTabs().set()`) when its "tabs" are views of one thing.
 
-Instrument Browser loads WXI/SFZ sounds. Project → Shift → Banks opens Bank
-Manager with stable slot navigation, named file operations and confirmed recall
-into the selected Track. Its current file-copy workflow is described in
-[Bank persistence](features/bank-persistence.md#bank-manager-and-track-recall).
+Instrument Browser loads WXI/SFZ sounds. Project → Shift → Banks and the root
+menu's Bank key open [Banks](#banks-ui-v3-2026-10-07), the import grid. Its
+Shift → Slot tools opens the earlier Bank Manager with stable slot navigation,
+named file operations and confirmed recall into the selected Track, described
+in [Bank persistence](features/bank-persistence.md#bank-manager-and-track-recall).
 
 Project replaces the Performance root label and owns the existing Track/mixer setup.
 Track setup remains globally accessible; it is not nested under Sequencer.
@@ -791,6 +792,41 @@ the hold. Scoped Pattern identities reject stale edits. A callback-owned evictio
 notice crosses the frontend mailbox and is displayed in the header context for
 three seconds, then the normal page context returns. UI-task servicing owns all
 LVGL changes; transport callbacks only publish values.
+
+### Banks (UI v3, 2026-10-07)
+
+`UIBankGridPage` is the first UI v3 page: the open Bank as a 4x4 grid of slot
+cards, matching the pads, on eight pages chosen by header chips 1-8. The
+encoder moves the focus ring across all 128 slots and changes page at the
+edges; encoder push or a tap toggles an occupied slot's selection (selected
+cards fill with the accent). Cards show the slot number, the sound name or
+"empty", and SELECTED or "-> POOL n" after an Add moved that sound. The
+inspector shows the Bank name, the selected count, sample memory in use
+(polled `MSG_STATUS` sample memory) and the last result, or during a
+confirmation the Tracks that will switch sounds.
+
+| Key | Normal | Shift |
+|---|---|---|
+| 1 | Back | Back |
+| 2 | Open... (Bank file browser) | New... (name sheet) |
+| 3 | Select page / Clear page | Replace all... |
+| 4 | **Add selected** (primary, no confirmation) | (Export selected: with the Pool view) |
+| 5 | Replace... | Clear selection |
+| 6 | Save as Bank... (name sheet) | Slot tools (earlier Bank Manager) |
+
+Replace and Replace all open a confirmation: the inspector lists each Track
+whose Pool slot changes (`TrackBindingMessage.pool_slot`) with its current and
+incoming sound names, reading any Bank slot it needs first; Cancel (key 1) or
+Replace / Replace all (key 6). Names are read one slot per request, at most
+every 50 ms with one outstanding: preview slots first, then unread cards on
+the page, then the focused card every 300 ms, which keeps status fresh.
+Readback older than 1.5 s disables actions; a changed Bank revision or name
+clears the cache and the selection. Completion is matched by request id and
+operation, never replayed; the import result then lists moved sounds or the
+memory shortfall. Ten seconds without completion reports the outcome as
+unconfirmed. Widget tests cover reading, Add, Replace preview and confirm,
+Replace all, Save as Bank, Bank changes and paging; panel, link and audio
+acceptance are HV-048 step 6.
 
 ### Bank Manager MIDI mapping tab
 

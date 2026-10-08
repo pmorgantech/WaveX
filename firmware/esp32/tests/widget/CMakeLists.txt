@@ -175,7 +175,7 @@ foreach(test_source IN LISTS widget_tests)
             ${CONTROL_FONTS})
     endif()
 
-    if(test_name STREQUAL "usb_storage_page_test" OR test_name STREQUAL "scene_page_test" OR test_name STREQUAL "mixer_page_test" OR test_name STREQUAL "project_files_page_test" OR test_name STREQUAL "pattern_slots_page_test" OR test_name STREQUAL "song_page_test" OR test_name STREQUAL "sample_picker_page_test" OR test_name STREQUAL "bank_page_test" OR test_name STREQUAL "sample_file_page_test" OR test_name STREQUAL "sample_process_page_test" OR test_name STREQUAL "sample_edit_page_test" OR test_name STREQUAL "sample_record_page_test" OR test_name STREQUAL "instrument_tags_page_test" OR test_name STREQUAL "sequencer_page_test" OR test_name STREQUAL "play_page_test")
+    if(test_name STREQUAL "usb_storage_page_test" OR test_name STREQUAL "scene_page_test" OR test_name STREQUAL "mixer_page_test" OR test_name STREQUAL "project_files_page_test" OR test_name STREQUAL "pattern_slots_page_test" OR test_name STREQUAL "song_page_test" OR test_name STREQUAL "sample_picker_page_test" OR test_name STREQUAL "bank_page_test" OR test_name STREQUAL "bank_grid_page_test" OR test_name STREQUAL "sample_file_page_test" OR test_name STREQUAL "sample_process_page_test" OR test_name STREQUAL "sample_edit_page_test" OR test_name STREQUAL "sample_record_page_test" OR test_name STREQUAL "instrument_tags_page_test" OR test_name STREQUAL "sequencer_page_test" OR test_name STREQUAL "play_page_test")
         file(GLOB MIXER_FONTS
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/fonts/wavex_mono_*.c)
         if(test_name STREQUAL "mixer_page_test")
@@ -237,6 +237,8 @@ foreach(test_source IN LISTS widget_tests)
                 ${CMAKE_CURRENT_SOURCE_DIR}/../../components/frontend_contracts/include)
         elseif(test_name STREQUAL "bank_page_test")
             set(WAVEX_PAGE_SOURCE ui_bank_page.cpp)
+        elseif(test_name STREQUAL "bank_grid_page_test")
+            set(WAVEX_PAGE_SOURCE ui_bank_grid_page.cpp)
         elseif(test_name STREQUAL "sample_picker_page_test")
             set(WAVEX_PAGE_SOURCE ui_sample_manager_page.cpp)
             target_sources(${test_name} PRIVATE

@@ -24,7 +24,7 @@ std::shared_ptr<UIPage> createInstrumentBrowserPage() {
 std::shared_ptr<UIPage> createAllocationPage(uint8_t) {
     return {};
 }
-std::shared_ptr<UIPage> createBankPage() {
+std::shared_ptr<UIPage> createBankGridPage() {
     return {};
 }
 std::shared_ptr<UIPage> createProjectFilesPage() {

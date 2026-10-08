@@ -126,7 +126,8 @@ copy cleanup; physical card and loaded-audio acceptance remains HV-038.
 
 ## Bank Manager and Track recall
 
-Project → Shift → Banks opens the Manager. Previous/Next or encoder rotation
+The [Banks](../ui-architecture.md#banks-ui-v3-2026-10-07) import grid opens first;
+its Shift → Slot tools opens this Manager. Previous/Next or encoder rotation
 selects one of 128 stable slots. Recall targets the globally selected Track.
 Shift exposes Open, New, Save copy, Clear copy and Slot tools. Preload loads Bank
 samples. Open presents saved `.wxb` files in `/wavex/banks`, with page controls
@@ -393,13 +394,13 @@ tracked in [HV-037](../hardware-validation.md#hv-037--project-wide-midi-bank-sel
 
 ## Instrument Pool import (2026-10-07)
 
-**As-built backend and transport; Bank Manager controls are roadmap work.**
+**As-built backend, transport and Banks page** ([UI](../ui-architecture.md#banks-ui-v3-2026-10-07)).
 `BankSession::RequestImport` copies selected occupied slots of the open Bank
 into the Project's Instrument Pool, as decided in
 [architecture §5.3](../architecture.md#numbered-pool-slots-bank-load-and-program-change-decided-2026-10-06).
 The request is `BankImportMessage` (`MSG_BANK_IMPORT`, protocol 14): a request
 id, the Bank revision the selection was made against, the operation, flags and
-a 128-bit selection of Bank slots. The Daisy dispatches it to the Bank owner;
+a 128-bit selection of Bank slots, sent by the Banks page. The Daisy dispatches it to the Bank owner;
 the ESP32 sends it with `inter_mcu_send_bank_import()`. A completed Add or
 Replace invalidates the ESP32's cached Pool view, as recall and preload do.
 
@@ -473,7 +474,7 @@ an empty Bank and a refused stop.
 
 ## Save as Bank and Export selected (2026-10-07)
 
-**As-built backend and transport; Bank Manager controls are roadmap work.**
+**As-built; the Banks page's Save as Bank sends it. Export selected awaits the Pool view.**
 `MSG_BANK_EXPORT` (protocol 14, `BankExportMessage`) names a new Bank and
 selects Instrument Pool slots; an empty selection means every occupied slot
 (Save as Bank). Each selected sound is written to the same slot number of the

@@ -1069,6 +1069,11 @@ static void BuildTrackBinding(uint8_t track, TrackBindingMessage& out) {
     }
     out = TrackBindingMessage(track, state, sample_id);
     snprintf(out.name, sizeof(out.name), "%s", SfzLoader::TrackName(track));
+    if (const auto* pool = SfzLoader::WorkingInstruments()) {
+        const uint32_t id = SfzLoader::TrackInstrumentId(track);
+        const uint8_t slot = id ? pool->Slot(id) : InstrumentPool::kCapacity;
+        out.pool_slot = slot < InstrumentPool::kCapacity ? slot : 0xFF;
+    }
 }
 
 #if WAVEX_DEBUG_HARNESS_ENABLED

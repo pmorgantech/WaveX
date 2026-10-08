@@ -10,7 +10,7 @@
 #include "ui/current_track.h"
 #include "ui/display_manager.h"
 #include "ui/ui_api.h"
-#include "ui/ui_bank_page.h"
+#include "ui/ui_bank_grid_page.h"
 #include "ui/ui_cv_cal_page.h"
 #include "ui/ui_diagnostics_page.h"
 #include "ui/ui_global_lfo_page.h"
@@ -162,7 +162,7 @@ class RootMenuPage : public UIMenuPage {
                    []() { UINavigator::instance().push(createProjectFilesPage()); }};
         keys[3] = {"Patterns", []() { UINavigator::instance().push(createPatternSlotsPage()); }};
         keys[4] = {"Songs", []() { UINavigator::instance().push(createSongPage()); }};
-        keys[5] = {"Bank", []() { UINavigator::instance().push(createBankPage()); }};
+        keys[5] = {"Bank", []() { UINavigator::instance().push(createBankGridPage()); }};
         return keys;
     }
 };

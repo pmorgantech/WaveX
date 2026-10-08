@@ -23,6 +23,12 @@ def _banks(esp):
     esp.key("SHIFT")
     esp.wait_state(shift=1)
     esp.softkey("Banks")
+    # Banks (import grid) opens first; the file and slot tools are behind
+    # Shift > Slot tools until Preload and Track recall are retired.
+    esp.wait_state(page="Banks", bankready=1)
+    esp.key("SHIFT")
+    esp.wait_state(shift=1)
+    esp.softkey("Slot tools")
     esp.wait_state(page="Bank_Manager", bankready=1)
     if esp.state()["shift"] == "1":
         esp.key("SHIFT")

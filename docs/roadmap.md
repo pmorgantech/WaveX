@@ -210,26 +210,21 @@ subject to the callback checkpoint:
      [slot, Bank and Program Change decisions](architecture.md#numbered-pool-slots-bank-load-and-program-change-decided-2026-10-06)
      (rationale in the [groovebox survey](research/groovebox-sound-organization.md)
      and the [sounds, sets and memory study](research/sounds-sets-memory.md)):
-     1. Bank Manager becomes the Pool slot view: Add selected, Replace
-        selected slots and Replace complete set with its Track-assignment
-        preview (backend and transport exist:
-        [Bank import](features/bank-persistence.md#instrument-pool-import-2026-10-07))
-        with the moved-sound list from `MSG_BANK_IMPORT_RESULT`, Save as Bank
-        and Export selected (`MSG_BANK_EXPORT`) and Pool memory use.
-     2. Retire Bank Preload and selected-Track recall (Bank import and
+     1. Retire Bank Preload and selected-Track recall (Bank import and
         Save as Bank replace them), with their wire operations and UI.
-        Only after step 1 gives the device another way to load Bank sounds.
-     3. Program Change selects Pool slot n for every matching
+        The Banks page now provides Add, Replace and Save as Bank.
+     2. Program Change selects Pool slot n for every matching
         Program-Change-enabled Track, with no card access; empty slots are
         ignored and reported. Remove card recall,
         Bank Select CC handling and the Project bank map with their wire
         operations; ignore CC0/CC32 consistently, keeping protocol/file room
         for a future resident bank.
-        After step 1, so Program Change users can fill numbered slots.
-     4. Identity-addressed Pool commands: import and Duplicate into a chosen
+        Bank import on the Banks page fills numbered slots.
+     3. Identity-addressed Pool commands: import and Duplicate into a chosen
         slot, Copy/Move between Pool slots and Assign to Track, exposed in the
-        Pool slot view.
-     5. **Project Load: preflight, confirm, replace (decided 2026-10-07).**
+        Pool slot view, with Export selected (`MSG_BANK_EXPORT` with a Pool
+        selection) and the Pool's own slot list.
+     4. **Project Load: preflight, confirm, replace (decided 2026-10-07).**
         Load currently stages a complete candidate set beside the live one, so
         at 128 slots it needs room for both. Preflight the new Project against
         memory as if the current set were released (explicit pins and unsaved

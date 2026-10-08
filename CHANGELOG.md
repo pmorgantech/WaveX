@@ -234,6 +234,12 @@ versioning and release process.
   preflight credits the outgoing set, it stops every Track, releases the old
   sounds (keeping samples the new set uses), loads each sound separately and
   reports late failures as `BANK_PARTIAL`; Tracks keep their slot numbers.
+- Banks page (first UI v3 page): the open Bank as a 4x4 grid of slots on eight
+  pages, opened from the root Bank key and Project → Shift → Banks. Select
+  sounds and Add selected (no confirmation), Replace selected or Replace all
+  with a preview of the Tracks that switch sounds, Save as Bank, Open and New.
+  Results list moved sounds and memory shortfalls; the earlier Bank Manager is
+  under Shift → Slot tools. `TrackBindingMessage` gains `pool_slot`.
 - Save as Bank / Export selected: `MSG_BANK_EXPORT` writes all occupied (or
   selected) Instrument Pool slots to the same numbers of a new named Bank,
   which then opens. Existing files are never replaced. The Daisy dispatches imports and the ESP32 can send them;

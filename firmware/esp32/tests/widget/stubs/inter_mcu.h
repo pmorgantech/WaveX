@@ -45,6 +45,10 @@ esp_err_t inter_mcu_send_sample_unload(uint16_t);
 esp_err_t inter_mcu_send_bank_slot_op(const WaveX::Protocol::BankSlotOpMessage&);
 esp_err_t inter_mcu_send_bank_op(const WaveX::Protocol::BankOpMessage&);
 bool inter_mcu_get_bank_status(WaveX::Protocol::BankStatusMessage*);
+esp_err_t inter_mcu_send_bank_import(const WaveX::Protocol::BankImportMessage&);
+esp_err_t inter_mcu_send_bank_export(const WaveX::Protocol::BankExportMessage&);
+bool inter_mcu_get_bank_import_result(WaveX::Protocol::BankImportResultMessage*);
+void inter_mcu_get_sample_mem_status(WaveX::Protocol::SampleMemStatusMessage*);
 
 esp_err_t inter_mcu_send_sample_file_op(const WaveX::Protocol::SampleFileOpMessage&);
 bool inter_mcu_get_sample_file_status(WaveX::Protocol::SampleFileStatusMessage*);
