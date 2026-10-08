@@ -210,14 +210,12 @@ subject to the callback checkpoint:
      [slot, Bank and Program Change decisions](architecture.md#numbered-pool-slots-bank-load-and-program-change-decided-2026-10-06)
      (rationale in the [groovebox survey](research/groovebox-sound-organization.md)
      and the [sounds, sets and memory study](research/sounds-sets-memory.md)):
-     1. **Pool slot view (UI v3).** The backend and wire commands are in
-        (`MSG_POOL_*`, [protocol](features/inter-mcu-protocol.md#instrument-pool-slot-commands)).
-        Remaining: the Pool page as a 4×4 grid of slots on eight pages like
-        Banks, with Assign (Track picker, asks before replacing), Duplicate,
-        Copy/Move here, Rename, Remove (asks, unassigns its Tracks), New,
-        Export selected (`MSG_BANK_EXPORT` with a Pool selection) and a link to
-        Banks; the root menu's Bank key becomes **Sounds** and opens it. Import
-        of a WXI, SFZ or single Bank slot into a chosen slot follows.
+     1. **Pool slot view (UI v3).** The Sounds page is in, as documented in
+        [ui-architecture.md § Sounds](ui-architecture.md#sounds-ui-v3-2026-10-07);
+        backend and wire commands are in
+        ([`MSG_POOL_*`](features/inter-mcu-protocol.md#instrument-pool-slot-commands),
+        protocol 14). Remaining: import of a WXI, SFZ or single Bank slot into
+        a chosen slot.
      2. **Project Load: preflight, confirm, replace (decided 2026-10-07).**
         Load currently stages a complete candidate set beside the live one, so
         at 128 slots it needs room for both. Preflight the new Project against

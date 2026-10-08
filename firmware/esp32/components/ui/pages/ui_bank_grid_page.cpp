@@ -9,6 +9,7 @@
 #include "ui/ui_bank_browser_page.h"
 #include "ui/ui_bank_page.h"
 #include "ui/ui_navigator.h"
+#include "ui/ui_pool_page.h"
 
 #include "wxcf/bank_file.hpp"
 #include <cstdio>
@@ -765,6 +766,12 @@ std::array<Softkey, NUM_SOFTKEYS> UIBankGridPage::getShiftedSoftkeys() {
                [this] { beginConfirm(Confirm::ReplaceAll); },
                ready() && status_.loaded,
                "Open a Bank first"};
+    keys[3] = {"Sounds", [this] {
+                   if (from_pool_)
+                       UINavigator::instance().pop();
+                   else
+                       UINavigator::instance().push(createPoolPage());
+               }};
     keys[4] = {"Clear selection",
                [this] {
                    std::memset(selection_, 0, sizeof(selection_));
@@ -814,5 +821,8 @@ bool UIBankGridPage::consoleCommand(const char* args, char* reply, size_t cap) {
 
 std::shared_ptr<UIPage> createBankGridPage() {
     return std::make_shared<UIBankGridPage>();
+}
+std::shared_ptr<UIPage> createBankGridPage(bool from_pool) {
+    return std::make_shared<UIBankGridPage>(from_pool);
 }
 }  // namespace wavex_ui

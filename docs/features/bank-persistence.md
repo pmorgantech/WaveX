@@ -402,7 +402,8 @@ an empty Bank and a refused stop.
 
 ## Save as Bank and Export selected (2026-10-07)
 
-**As-built; the Banks page's Save as Bank sends it. Export selected awaits the Pool view.**
+**As-built; the Banks page's Save as Bank sends it, and the Sounds page's
+Export selected sends a Pool selection.**
 `MSG_BANK_EXPORT` (protocol 14, `BankExportMessage`) names a new Bank and
 selects Instrument Pool slots; an empty selection means every occupied slot
 (Save as Bank). Each selected sound is written to the same slot number of the

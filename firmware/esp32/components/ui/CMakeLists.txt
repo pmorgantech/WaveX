@@ -45,6 +45,7 @@ set(COMPONENT_SRCS
     "pages/ui_project_files_page.cpp"
     "pages/ui_bank_page.cpp"
     "pages/ui_bank_grid_page.cpp"
+    "pages/ui_pool_page.cpp"
     "pages/ui_bank_browser_page.cpp"
     "pages/ui_pattern_slots_page.cpp"
     "pages/ui_song_page.cpp"

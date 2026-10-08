@@ -5872,10 +5872,19 @@ as Project cleanup.
    CC0/CC32 are ignored. Measure PC-to-sound latency under load. HIL needs a
    Pool-slot console readback first (roadmap backlog).
 
+8. Sounds page (backlogged, unrun): on the panel, grid paging and focus; Assign
+   to an empty Track, Replace on a Track with confirmation and Unassign,
+   verifying the Track plays the expected sound; Duplicate; Move to an empty
+   slot and onto an occupied one (swap; Tracks keep their sounds); Copy over an
+   occupied slot after the Replace confirmation; Rename; Remove asks then
+   unassigns its Tracks; New Keys/Kit; Export selected opens the new Bank on the
+   Banks page; Banks ↔ Sounds navigation keys; disconnect the link mid-command
+   and confirm the result is reported unconfirmed.
+
 **2026-10-07 smoke (partial):** `35facc78` flashed with `make flash-all`; after a
 Daisy reset (the link did not recover from the flash sequence on its own, the
 known UART peer-restart finding) Project and the Banks page reached ready on
-the panel, read slots and enabled Open and Save as Bank. Steps 6 and 7 remain
+the panel, read slots and enabled Open and Save as Bank. Steps 6 to 8 remain
 unrun.
 
 **Pass criteria:** Pool lifetime is independent of Track assignment; shared sound

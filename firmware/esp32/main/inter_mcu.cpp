@@ -2244,6 +2244,87 @@ bool inter_mcu_get_sample_playhead(WaveX::Protocol::SamplePlayheadMessage* out) 
 }
 
 namespace {
+// Discard Sample caches before readers request the new authoritative view,
+// after a command that can free or add Sample Pool records.
+void invalidate_sample_caches() {
+    taskENTER_CRITICAL(&s_meta_lock);
+    for (auto& valid: s_meta_valid)
+        valid = false;
+    s_meta_newest_id = 0;
+    taskEXIT_CRITICAL(&s_meta_lock);
+    taskENTER_CRITICAL(&s_meta_page_lock);
+    s_meta_page_valid = false;
+    s_meta_page_n = 0;
+    taskEXIT_CRITICAL(&s_meta_page_lock);
+    s_pool_revision.fetch_add(1, std::memory_order_relaxed);
+    s_cache_revision.fetch_add(1, std::memory_order_relaxed);
+}
+portMUX_TYPE s_instrument_pool_lock = portMUX_INITIALIZER_UNLOCKED;
+WaveX::Protocol::PoolPageMessage s_instrument_pool_page;
+bool s_instrument_pool_page_valid = false;
+WaveX::Protocol::PoolStatusMessage s_instrument_pool_status;
+bool s_instrument_pool_status_valid = false;
+}  // namespace
+esp_err_t inter_mcu_request_pool_page(const WaveX::Protocol::PoolPageReqMessage& request) {
+    if (!WaveX::Protocol::IsValidPoolPageReq(request))
+        return ESP_ERR_INVALID_ARG;
+    return send_link_message(WaveX::Protocol::MSG_POOL_PAGE_REQ, &request, sizeof(request)) >= 0
+               ? ESP_OK
+               : ESP_FAIL;
+}
+void inter_mcu_store_pool_page(const WaveX::Protocol::PoolPageMessage& page) {
+    if (!WaveX::Protocol::IsValidPoolPage(page))
+        return;
+    taskENTER_CRITICAL(&s_instrument_pool_lock);
+    s_instrument_pool_page = page;
+    s_instrument_pool_page_valid = true;
+    taskEXIT_CRITICAL(&s_instrument_pool_lock);
+}
+bool inter_mcu_get_pool_page(WaveX::Protocol::PoolPageMessage* out) {
+    if (!out)
+        return false;
+    taskENTER_CRITICAL(&s_instrument_pool_lock);
+    const bool valid = s_instrument_pool_page_valid;
+    if (valid)
+        *out = s_instrument_pool_page;
+    taskEXIT_CRITICAL(&s_instrument_pool_lock);
+    return valid;
+}
+esp_err_t inter_mcu_send_pool_op(const WaveX::Protocol::PoolOpMessage& request) {
+    if (!WaveX::Protocol::IsValidPoolOp(request))
+        return ESP_ERR_INVALID_ARG;
+    return send_link_message(WaveX::Protocol::MSG_POOL_OP, &request, sizeof(request)) >= 0
+               ? ESP_OK
+               : ESP_FAIL;
+}
+void inter_mcu_store_pool_status(const WaveX::Protocol::PoolStatusMessage& status) {
+    using namespace WaveX::Protocol;
+    if (!IsValidPoolStatus(status))
+        return;
+    taskENTER_CRITICAL(&s_instrument_pool_lock);
+    const bool fresh = !s_instrument_pool_status_valid ||
+                       status.request_id != s_instrument_pool_status.request_id ||
+                       status.op != s_instrument_pool_status.op;
+    s_instrument_pool_status = status;
+    s_instrument_pool_status_valid = true;
+    taskEXIT_CRITICAL(&s_instrument_pool_lock);
+    // Remove and Copy-over free the replaced sound's unshared samples.
+    if (fresh && status.error == POOL_OK &&
+        (status.op == POOL_REMOVE || status.op == POOL_DUPLICATE))
+        invalidate_sample_caches();
+}
+bool inter_mcu_get_pool_status(WaveX::Protocol::PoolStatusMessage* out) {
+    if (!out)
+        return false;
+    taskENTER_CRITICAL(&s_instrument_pool_lock);
+    const bool valid = s_instrument_pool_status_valid;
+    if (valid)
+        *out = s_instrument_pool_status;
+    taskEXIT_CRITICAL(&s_instrument_pool_lock);
+    return valid;
+}
+
+namespace {
 portMUX_TYPE s_bank_lock = portMUX_INITIALIZER_UNLOCKED;
 WaveX::Protocol::BankStatusMessage s_bank_status;
 bool s_bank_valid = false;
@@ -2318,21 +2399,8 @@ void inter_mcu_store_bank_status(const WaveX::Protocol::BankStatusMessage& statu
         s_bank_pool_op = status.completed_op;
     }
     taskEXIT_CRITICAL(&s_bank_lock);
-    if (pool_changed) {
-        // Replace import can retire Sample IDs and Add import adds records.
-        // Discard caches before readers request the new authoritative view.
-        taskENTER_CRITICAL(&s_meta_lock);
-        for (auto& valid: s_meta_valid)
-            valid = false;
-        s_meta_newest_id = 0;
-        taskEXIT_CRITICAL(&s_meta_lock);
-        taskENTER_CRITICAL(&s_meta_page_lock);
-        s_meta_page_valid = false;
-        s_meta_page_n = 0;
-        taskEXIT_CRITICAL(&s_meta_page_lock);
-        s_pool_revision.fetch_add(1, std::memory_order_relaxed);
-        s_cache_revision.fetch_add(1, std::memory_order_relaxed);
-    }
+    if (pool_changed)
+        invalidate_sample_caches();  // Replace retires Sample IDs, Add adds records
 }
 bool inter_mcu_get_bank_status(WaveX::Protocol::BankStatusMessage* out) {
     if (!out)

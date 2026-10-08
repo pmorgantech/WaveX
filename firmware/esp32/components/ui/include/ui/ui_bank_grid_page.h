@@ -12,9 +12,11 @@ namespace wavex_ui {
 // Replace selected and Replace whole set preview the Tracks they switch.
 // Save as Bank writes every Pool sound to a new Bank. The earlier file and
 // slot tools (store/clear copies, slot copy/move) stay on the Bank Manager
-// page under Shift > Slot tools.
+// page under Shift > Slot tools. Shift > Sounds returns to (or opens) the
+// Project's sounds.
 class UIBankGridPage : public UIPage {
    public:
+    explicit UIBankGridPage(bool from_pool = false) : from_pool_(from_pool) {}
     static constexpr uint8_t kSlots = 128;
     static constexpr uint8_t kPageSlots = 16;
     static constexpr uint8_t kPages = kSlots / kPageSlots;
@@ -105,9 +107,11 @@ class UIBankGridPage : public UIPage {
     Confirm confirm_ = Confirm::None;
     Sheet sheet_mode_ = Sheet::None;
     bool open_browsed_ = false;
+    bool from_pool_ = false;  // opened from Sounds: its Sounds key goes back
     uint32_t open_browsed_at_ = 0, browser_index_ = 0;
     char open_name_[24]{};
     char message_[240]{};
 };
 std::shared_ptr<UIPage> createBankGridPage();
+std::shared_ptr<UIPage> createBankGridPage(bool from_pool);
 }  // namespace wavex_ui

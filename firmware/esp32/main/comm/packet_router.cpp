@@ -178,6 +178,20 @@ void PacketRouter::route_by_message_type(uint8_t msg_type,
                 WaveX::Protocol::IsValidBankImportResult(message))
                 inter_mcu_store_bank_import_result(message);
         } break;
+        case WaveX::Protocol::MSG_POOL_PAGE: {
+            WaveX::Protocol::PoolPageMessage message;
+            if (payload_len == sizeof(message) &&
+                CopyMessage(payload, payload_len, message, "POOL_PAGE") &&
+                WaveX::Protocol::IsValidPoolPage(message))
+                inter_mcu_store_pool_page(message);
+        } break;
+        case WaveX::Protocol::MSG_POOL_STATUS: {
+            WaveX::Protocol::PoolStatusMessage message;
+            if (payload_len == sizeof(message) &&
+                CopyMessage(payload, payload_len, message, "POOL_STATUS") &&
+                WaveX::Protocol::IsValidPoolStatus(message))
+                inter_mcu_store_pool_status(message);
+        } break;
         case WaveX::Protocol::MSG_BANK_STATUS: {
             WaveX::Protocol::BankStatusMessage message;
             if (payload_len == sizeof(message) &&

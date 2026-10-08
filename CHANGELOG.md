@@ -225,6 +225,12 @@ versioning and release process.
 
 ### Added
 
+- Sounds page (UI v3): the 128-slot Project Instrument Pool as a 4x4 grid on
+  eight pages, with Assign (Track picker, confirms before replacing), Duplicate
+  to first free slot, Copy/Move with swap and Replace confirmation, Rename,
+  Remove (confirms and unassigns Tracks), New Keys/Kit, Export selected as a new
+  Bank. Root menu Bank key renamed Sounds and opens it; Banks page gains a Shift
+  key back to Sounds.
 - Instrument Pool slot commands (protocol 14, backend): `MSG_POOL_PAGE_REQ`/
   `MSG_POOL_PAGE` read the Pool 16 slots at a time with each sound's identity,
   revision, Tracks, mode, zone count and name, plus a whole-Pool generation.

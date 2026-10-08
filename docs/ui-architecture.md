@@ -138,8 +138,10 @@ raises `LV_EVENT_VALUE_CHANGED` only when the tab actually changes;
 the strip on every page change, and a page without a tab group may populate
 it directly (`headerTabs().set()`) when its "tabs" are views of one thing.
 
-Instrument Browser loads WXI/SFZ sounds. Project → Shift → Banks and the root
-menu's Bank key open [Banks](#banks-ui-v3-2026-10-07), the import grid. Its
+Instrument Browser loads WXI/SFZ sounds. The root menu's **Sounds** key opens
+[Sounds](#sounds-ui-v3-2026-10-07), the Pool page. Its Banks key and
+Project → Shift → Banks open [Banks](#banks-ui-v3-2026-10-07), the import
+grid, whose Shift → Sounds key returns. The Banks page's
 Shift → Slot tools opens the earlier Bank Manager with stable slot navigation,
 named file operations and Bank slot copy/move, described in
 [Bank persistence](features/bank-persistence.md#bank-manager). Its Recall and
@@ -812,7 +814,7 @@ confirmation the Tracks that will switch sounds.
 | 1 | Back | Back |
 | 2 | Open... (Bank file browser) | New... (name sheet) |
 | 3 | Select page / Clear page | Replace all... |
-| 4 | **Add selected** (primary, no confirmation) | (Export selected: with the Pool view) |
+| 4 | **Add selected** (primary, no confirmation) | Sounds (back to the Pool page) |
 | 5 | Replace... | Clear selection |
 | 6 | Save as Bank... (name sheet) | Slot tools (earlier Bank Manager) |
 
@@ -829,6 +831,61 @@ memory shortfall. Ten seconds without completion reports the outcome as
 unconfirmed. Widget tests cover reading, Add, Replace preview and confirm,
 Replace all, Save as Bank, Bank changes and paging; panel, link and audio
 acceptance are HV-048 step 6.
+
+### Sounds (UI v3, 2026-10-07)
+
+`UIPoolPage` shows the Project's 128-slot Instrument Pool as a 4x4 grid of
+slot cards on eight pages chosen by header chips 1-8. Encoder moves focus
+across all slots and changes page at edges; encoder push or tap focuses a
+card. Cards show the slot number, the sound name or "empty", mode (KIT/KEYS),
+and the Tracks playing it. The inspector shows the focused sound (slot, mode,
+zone count, Tracks that play it), Pool occupancy n/128, sample memory used and
+the last result; during Assign it shows the Track picker and what that Track
+plays now and will play; before a Copy replaces a sound it shows which sound
+is replaced and which Tracks will play the copy.
+
+| Key | Normal | Shift |
+|---|---|---|
+| 1 | Back | Back |
+| 2 | **Assign...** (primary) | New Keys... (name sheet) |
+| 3 | Duplicate (to first free slot) | New Kit... (name sheet) |
+| 4 | Copy/Move... | Export... |
+| 5 | Rename... (name sheet) | Remove... |
+| 6 | Banks | (none) |
+
+Assign opens a 4x4 Track picker (T1–T16) starting at the selected Track; tap,
+the encoder or Prev/Next Track (keys 2/3) change it. Key 6 names what it does:
+**Assign to Tn** for an empty Track, **Replace on Tn** when the Track plays
+another sound (the key is the confirmation), **Unassign Tn** when it already
+plays this one. Cancel is key 1.
+
+Copy/Move... marks the focused sound as the source; focus a destination, then
+Copy here (key 4) or **Move here** (key 5, primary). Move onto an occupied
+slot swaps the two; Tracks keep their sounds. Copy onto an occupied slot asks
+first: Cancel (key 1) returns to choosing a destination, Replace (key 6)
+overwrites it. Remove... asks first; Remove (key 6) unassigns the Tracks using
+the sound. New Keys/Kit names a new sound into the focused empty slot.
+
+Export... first reads the open Bank's revision; tap or encoder push toggles a
+slot's selection, Select/Clear page (key 3) covers the shown page, and
+Export... (key 6, name sheet) sends `MSG_BANK_EXPORT` with the Pool selection.
+Completion arrives through `MSG_BANK_STATUS`; the new Bank becomes the open
+Bank.
+
+The page reads Pool pages via `MSG_POOL_PAGE_REQ`/`MSG_POOL_PAGE`, at most one
+outstanding every 50 ms: the page the Track picker needs first, then the shown
+page while stale, then a refresh every 300 ms. Readback older than 1.5 s, a
+pending command or a changed Pool generation disables actions until re-read.
+Commands go out as `MSG_POOL_OP` with request id; completion is matched by
+operation on `MSG_POOL_STATUS`. Five seconds without completion reports the
+outcome as unconfirmed.
+
+Console: `FOCUS n` (Export: toggles), `TRACK n`, `NAME text`; state keys
+`poolready`, `poolpage`, `poolfocus`, `poolcount`, `poolmode`, `pooltrack`,
+`poolselected`, `poolpending`, `poolname`. Widget tests cover reading, Assign/
+Replace/Unassign, Move, Copy with Replace confirmation, Remove, Duplicate, New,
+Export, generation changes and opening Banks; panel, link and audio acceptance
+are HV-048 step 8.
 
 ### Oscillator playback selection
 

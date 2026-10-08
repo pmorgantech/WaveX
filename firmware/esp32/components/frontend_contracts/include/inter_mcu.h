@@ -471,6 +471,14 @@ bool inter_mcu_get_bank_import_result(WaveX::Protocol::BankImportResultMessage*)
 esp_err_t inter_mcu_send_bank_op(const WaveX::Protocol::BankOpMessage&);
 void inter_mcu_store_bank_status(const WaveX::Protocol::BankStatusMessage&);
 bool inter_mcu_get_bank_status(WaveX::Protocol::BankStatusMessage*);
+// Instrument Pool slots (Pool view). The latest page and the latest command
+// status are kept as one locked value each; readers match request IDs.
+esp_err_t inter_mcu_request_pool_page(const WaveX::Protocol::PoolPageReqMessage&);
+void inter_mcu_store_pool_page(const WaveX::Protocol::PoolPageMessage&);
+bool inter_mcu_get_pool_page(WaveX::Protocol::PoolPageMessage*);
+esp_err_t inter_mcu_send_pool_op(const WaveX::Protocol::PoolOpMessage&);
+void inter_mcu_store_pool_status(const WaveX::Protocol::PoolStatusMessage&);
+bool inter_mcu_get_pool_status(WaveX::Protocol::PoolStatusMessage*);
 
 esp_err_t inter_mcu_request_seq_notes(const WaveX::Protocol::SeqPatternRequestMessage&);
 void inter_mcu_store_seq_notes(const WaveX::Protocol::SeqNotesMessage&);

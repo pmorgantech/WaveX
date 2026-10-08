@@ -215,6 +215,9 @@ std::shared_ptr<UIPage> createBankPage() {
     ++slot_tools_opened;
     return std::make_shared<Root>();
 }
+std::shared_ptr<UIPage> createPoolPage() {
+    return std::make_shared<Root>();
+}
 }  // namespace wavex_ui
 
 TEST_F(BankGridPageTest, ReadsTheVisiblePageAndAddsTheSelectionWithoutConfirmation) {

@@ -17,6 +17,7 @@
 #include "ui/ui_instrument_page.h"
 #include "ui/ui_pattern_slots_page.h"
 #include "ui/ui_play_page.h"
+#include "ui/ui_pool_page.h"
 #include "ui/ui_pot_cal_page.h"
 #include "ui/ui_project_files_page.h"
 #include "ui/ui_sample_browser.h"
@@ -162,7 +163,7 @@ class RootMenuPage : public UIMenuPage {
                    []() { UINavigator::instance().push(createProjectFilesPage()); }};
         keys[3] = {"Patterns", []() { UINavigator::instance().push(createPatternSlotsPage()); }};
         keys[4] = {"Songs", []() { UINavigator::instance().push(createSongPage()); }};
-        keys[5] = {"Bank", []() { UINavigator::instance().push(createBankGridPage()); }};
+        keys[5] = {"Sounds", []() { UINavigator::instance().push(createPoolPage()); }};
         return keys;
     }
 };
