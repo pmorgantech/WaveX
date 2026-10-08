@@ -86,11 +86,6 @@ void inter_mcu_store_seq_playhead(const WaveX::Protocol::SeqPlayheadMessage& pla
 void inter_mcu_store_seq_file_status(const WaveX::Protocol::SeqFileStatusMessage& status) {
     (void)status;
 }
-void inter_mcu_store_bank_map_status(const WaveX::Protocol::BankMapStatusMessage& status) {
-    auto& cap = WaveX::Test::GetInterMcuCapture();
-    ++cap.bank_map_status_calls;
-    cap.bank_map_status = status;
-}
 void inter_mcu_store_bank_import_result(const WaveX::Protocol::BankImportResultMessage& result) {
     auto& cap = GetInterMcuCapture();
     ++cap.bank_import_result_calls;

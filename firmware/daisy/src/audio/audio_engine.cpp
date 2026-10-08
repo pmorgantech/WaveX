@@ -3002,8 +3002,9 @@ static void BankAccepted() {
     CloseWav();
 }
 void OnMidiProgram(const MidiProgramMessage& message) {
-    if (s_bank_session.Get() && s_bank_session.Get()->ProgramChange(message, BankExternalBusy()))
-        BankAccepted();
+    // Resident slot selection: no card job to admit, so no audition close.
+    if (s_bank_session.Get())
+        s_bank_session.Get()->ProgramChange(message, BankExternalBusy());
 }
 void OnBankSlotOp(const BankSlotOpMessage& request) {
     if (!IsValidBankSlotOp(request))
@@ -3047,21 +3048,6 @@ void OnBankExport(const BankExportMessage& request) {
     }
     if (s_bank_session.Get()->RequestExport(request, BankExternalBusy()))
         BankAccepted();
-}
-void OnBankMapOp(const BankMapOpMessage& request) {
-    if (!IsValidBankMapOp(request))
-        return;
-    if (s_bank_session.Get()) {
-        s_bank_session.Get()->MapRequest(request, BankExternalBusy());
-        return;
-    }
-    BankMapStatusMessage status;
-    status.request_id = request.request_id;
-    status.completed_request_id = request.op == BANK_MAP_GET ? 0 : request.request_id;
-    status.completed_op = request.op;
-    status.number = request.number;
-    status.error = BANK_NO_MEMORY;
-    Comm::LinkSend(MSG_BANK_MAP_STATUS, &status, sizeof(status));
 }
 void OnBankOp(const BankOpMessage& request) {
     if (!IsValidBankOp(request))
@@ -3110,10 +3096,6 @@ void PumpProjectSession() {
         if (bank->ReplyPending() &&
             Comm::LinkSend(MSG_BANK_STATUS, &bank->Status(), sizeof(BankStatusMessage)) >= 0)
             bank->ReplySent();
-        if (bank->MapReplyPending() &&
-            Comm::LinkSend(MSG_BANK_MAP_STATUS, &bank->MapStatus(), sizeof(BankMapStatusMessage)) >=
-                0)
-            bank->MapReplySent();
         if (bank->ImportResultPending() && Comm::LinkSend(MSG_BANK_IMPORT_RESULT,
                                                           &bank->ImportResult(),
                                                           sizeof(BankImportResultMessage)) >= 0)
@@ -3528,9 +3510,9 @@ void OnMidiCc(const MidiCcMessage& m) {
     if (!IsValidMidiCc(m))
         return;
     ++s_midi_ccs;
-    if ((m.cc == 0 || m.cc == 32) && s_bank_session.Get())
-        s_bank_session.Get()->SelectBank(m, BankExternalBusy());
-    else if (m.cc == 1)
+    // CC0/CC32 (Bank Select) are ignored: Program Change addresses resident
+    // Pool slots (architecture.md §5.3).
+    if (m.cc == 1)
         s_midi_modulation.Wheel(MidiDestinations(m.channel), m.value);
     else if (m.cc == 121)
         s_midi_modulation.Reset(MidiDestinations(m.channel));

@@ -1,5 +1,4 @@
 #pragma once
-#include "audio/bank_map.hpp"
 #include "audio/sample_pool_stage.hpp"
 #include "audio/sfz_loader.hpp"
 #include "bank_file_job.hpp"
@@ -39,13 +38,10 @@ class BankSession {
     bool ImportResultPending() const { return import_reply_ && !reply_; }
     void ImportResultSent() { import_reply_ = false; }
     const Protocol::BankImportResultMessage& ImportResult() const { return import_result_; }
-    // Foreground only. No queue: busy or unmatched events are ignored.
+    // Foreground only. Selects resident Pool slot `program` for every matching
+    // Program-Change-enabled Track, synchronously; no card access. No queue:
+    // busy or unmatched events are ignored. True when the Tracks play that slot.
     bool ProgramChange(const Protocol::MidiProgramMessage&, bool external_busy = false);
-    void SelectBank(const Protocol::MidiCcMessage&, bool external_busy = false);
-    void MapRequest(const Protocol::BankMapOpMessage&, bool external_busy = false);
-    const Protocol::BankMapStatusMessage& MapStatus() const { return map_status_; }
-    bool MapReplyPending() const { return map_reply_; }
-    void MapReplySent() { map_reply_ = false; }
     void Pump();
     bool Busy() const { return status_.busy != 0; }
     bool ReplyPending() const { return reply_; }
@@ -112,10 +108,6 @@ class BankSession {
     Boundary boundary_;
     BankFileJob file_;
     BankFile::Index index_{};
-    BankMap map_;
-    Protocol::BankMapStatusMessage map_status_;
-    uint16_t selected_bank_ = 0;
-    bool bank_selected_ = false, map_reply_ = false;
     Candidate* candidate_ = nullptr;
     wxsamp_t candidate_mem_{};
     std::optional<AudioEngine::SamplePoolStage> stage_;

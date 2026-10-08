@@ -650,7 +650,7 @@ held voices; assignment/clear stops only the edited Track. Replacing a sample
 resets its zone's sample-specific region/loop markers, retaining key ranges,
 tuning, gain and sound settings. Save copy preserves sparse slots and ranges in
 WXI; Instrument Browser recalls the result. Bank Manager also stores and recalls
-private Instrument copies; MIDI Program Change recall remains Phase 2.5 work. No physical panel gate is implied by these touchscreen controls.
+private Instrument copies; MIDI Program Change selects resident Pool slots. No physical panel gate is implied by these touchscreen controls.
 
 The final editor regression selection passed 17 two-board HIL tests, covering
 Key Map, Pad Map overrides, Track routing, Instrument/Sample loading, shared pool
@@ -827,15 +827,6 @@ memory shortfall. Ten seconds without completion reports the outcome as
 unconfirmed. Widget tests cover reading, Add, Replace preview and confirm,
 Replace all, Save as Bank, Bank changes and paging; panel, link and audio
 acceptance are HV-048 step 6.
-
-### Bank Manager MIDI mapping tab
-
-Bank Manager provides **Slots** and **MIDI banks** header tabs. The mapping tab
-edits Project-wide number-to-file assignments using MSB/LSB controls, Assign
-and shifted Clear. It polls one correlated immutable mapping snapshot; stale
-readback disables writes and reconnection never replays an edit. Unchanged
-polls do not repaint. See [Bank persistence](features/bank-persistence.md#project-wide-midi-bank-select)
-for ownership, physical-key navigation and saved Project semantics.
 
 ### Oscillator playback selection
 

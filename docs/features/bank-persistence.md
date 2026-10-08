@@ -4,15 +4,17 @@ Bank Manager, its foreground session owner and selected-Track recall are
 implemented for Phase 2.5. The codec, SD transactions, staged recall and UI are
 host-tested and both firmware images compile. Physical SD/audio acceptance is
 still open in HV-016. A sparse two-board HIL regression passed on 2026-09-18;
-explicit Bank sample preload and channel-routed MIDI Program Change recall are
-implemented. Electrical MIDI and full-load timing remain hardware gates.
+explicit Bank sample preload is implemented. MIDI Program Change now selects
+resident Instrument Pool slots and MIDI Bank Select is retired (2026-10-07).
+Electrical MIDI and full-load timing remain hardware gates.
 
-**Target change (decided 2026-10-06):** the Instrument Pool becomes 128
-numbered slots matching a Bank. Load Bank fills the whole Pool after a memory
-preflight, Program Change selects a resident Pool slot, and Bank Select,
-selected-Track recall and Preload are retired. See
+**Target change (decided 2026-10-06):** the 128-slot Instrument Pool is the only
+live sound set and a Bank is a saved collection of it. [Bank import](#instrument-pool-import-2026-10-07),
+[Save as Bank](#save-as-bank-and-export-selected-2026-10-07) and
+[resident Program Change](#midi-program-change-resident-pool-slots-2026-10-07)
+are implemented; selected-Track recall and Preload are still as built below
+until roadmap Phase 2.5 item 7 retires them. See
 [architecture §5.3](../architecture.md#numbered-pool-slots-bank-load-and-program-change-decided-2026-10-06).
-The sections below describe as-built behavior until those migration steps land.
 
 ## Contents
 
@@ -23,9 +25,9 @@ The sections below describe as-built behavior until those migration steps land.
 - [Project restoration and editing policy](#project-restoration-and-editing-policy)
 - [Slot copy and move](#slot-copy-and-move)
 - [Sample preload](#sample-preload)
-- [MIDI Program Change recall](#midi-program-change-recall)
+- [MIDI Program Change: resident Pool slots](#midi-program-change-resident-pool-slots-2026-10-07)
 - [Validation and remaining work](#validation-and-remaining-work)
-- [Project-wide MIDI Bank Select](#project-wide-midi-bank-select)
+- [MIDI Bank Select (retired)](#midi-bank-select-retired-2026-10-07)
 - [Instrument Pool import (2026-10-07)](#instrument-pool-import-2026-10-07)
 - [Related](#related)
 
@@ -188,7 +190,7 @@ publishes readback, invalidating stale Bank confirmations.
 
 Restoration admits the Project's complete Instrument table dependencies, including unassigned sounds. It does not
 recall a Bank slot or preload Bank-only WAVs; missing Bank-only samples therefore
-do not prevent Project Load. Preload and Program Change/explicit recall retain
+do not prevent Project Load. Preload and explicit recall retain
 their existing admission and failure rules. User pins remain session-owned and
 are not reconstructed from the Bank reference. Reboot still requires explicit
 Project Load; there is no automatic startup Project recall.
@@ -255,38 +257,33 @@ slot; dense Banks therefore require separate total-time and responsiveness
 measurements. Preload removes later PCM reads, but recall still reads/validates
 the Instrument and WAV headers; it is not a guarantee of instant switching.
 
-## MIDI Program Change recall
+## MIDI Program Change: resident Pool slots (2026-10-07)
 
-DIN and USB share the MIDI parser/forwarder. Raw program 0–127 selects Bank slot
-1–128 on screen. The Daisy captures all Tracks whose MIDI input matches the
-message channel (including Omni) and whose Program Change setting is enabled.
-Project → Shift → **Program: On/Off** changes that setting for the selected
-Track. New Tracks enable it; saved Projects retain their explicit value,
-including older Projects saved with it off. MIDI Input Off never matches.
+DIN and USB share the MIDI parser/forwarder. Raw program 0–127 selects
+Instrument Pool slot 1–128 on screen, for every Track whose MIDI input matches
+the message channel (including Omni) and whose Program Change setting is
+enabled. Project → Shift → **Program: On/Off** changes that setting for the
+selected Track. New Tracks enable it; saved Projects retain their explicit
+value. MIDI Input Off never matches. No Bank needs to be open.
 
-The MIDI event itself authorizes replacement, so it needs no dialog. The job
-reads one Instrument and stages its dependencies once in private Pool state.
-All non-target ownership bits remain live. Only after successful admission does
-one audio stop fence acknowledge the complete target mask; each target receives
-an independent copy of the Instrument, retaining its routing, mix and other
-Track settings. Prepared sequencer maps are then republished. No Bank I/O,
-allocation or Instrument copying occurs in the callback.
+`BankSession::ProgramChange` applies the change synchronously in the main loop,
+with no card access and no Bank job. If the slot is empty it reports
+`BANK_EMPTY_SLOT` and every Track keeps its sound. Otherwise only the Tracks not
+already on that sound are stopped through the Bank stop fence, pointed at the
+slot's sound with `SfzLoader::AssignInstrument` and republished; a refused stop
+reports `BANK_AUDIO_BUSY` and changes nothing. The replaced sounds stay in the
+Pool, so no sample is freed or loaded and Tracks sharing a slot share its sound
+and edits. An invalid or unmatched event, or one arriving while a Bank,
+Project, Instrument, Pattern or card operation is busy, is ignored with no
+queue or retry.
 
-A missing/invalid dependency, memory refusal or refused stop keeps every target
-Instrument and live Pool unchanged. No Bank or an empty program reports the
-existing Bank error. An invalid/unmatched event or any event arriving during a
-Bank/Project/Instrument/Pattern/card operation is ignored, with **no queued
-recall or automatic retry**. Send again after the operation finishes. New notes
-remain gated during staging; note-offs, resident sequencing and clock handling
-continue. Send Program Changes ahead of the notes that need the new sound.
-Preload reduces PCM work but does not eliminate card/header reads or guarantee
-instant switching. Project-wide Bank Select is described below.
-
-Program Change outcomes use retained Bank status with the distinct
-`BANK_PROGRAM_RECALL` operation and a foreground-generated request ID. The Bank
-page displays the last observed MIDI outcome. Completion identity includes the
-operation, so MIDI results cannot acknowledge a coincident UI request ID. The
-same program sent again is a new recall, allowing stored sound restoration.
+Outcomes use retained Bank status with the `BANK_PROGRAM_RECALL` operation and
+a fresh foreground request ID per event, so a repeated program is a new event
+that changes nothing when the Tracks already play that slot. The earlier Bank
+Manager page shows the last observed MIDI outcome. Host tests cover matching,
+Omni and opt-out Tracks, shared editing after selection, empty slots, a refused
+stop, busy and invalid events and all sixteen Tracks. HIL coverage needs a
+Pool-slot console readback and is in the roadmap backlog.
 
 ## Validation and remaining work
 
@@ -317,9 +314,8 @@ stale/offline status, stable slot selection, no mutation replay and idle renderi
 path: sparse Store/Save/Clear copies, Open, cancellation, LFO recall, preserved
 Track routing/mix, shared and newly admitted samples, duplicate destinations and
 missing sources, plus preload with cold/shared dependencies and an unrelated
-held voice. It also injects Program Change through the frontend parser/forwarder,
-verifies matching and Omni targets, opt-out, empty slots and repeated recall.
-Slot tools copies slot 128 to empty slot 2 and moves it over occupied slot 1;
+held voice. Its former Program Change recall block was removed with that
+behaviour (2026-10-07). Slot tools copies slot 128 to empty slot 2 and moves it over occupied slot 1;
 cancel, preserved originals/Tracks/Pool, source clearing and moved sound recall
 are checked with another Track holding a note. This slot-transfer extension
 remains unrun on hardware because neither board was available at flash time.
@@ -343,48 +339,15 @@ remains open, including Project restoration/reboot and failure cases in HV-016j.
 Project Bank selection and the v1 named-copy decision are implemented as above;
 see the [roadmap](../roadmap.md) for the next software work.
 
-## Project-wide MIDI Bank Select
+## MIDI Bank Select (retired 2026-10-07)
 
-One active Bank belongs to the whole Project. Track MIDI routing and the
-Program Change enable setting still choose which Tracks receive a recalled
-Instrument; Bank identity is not per-channel.
-
-The Project retains up to 128 explicit assignments from a raw 14-bit MIDI
-Bank number (`MSB * 128 + LSB`, 0–16383) to a saved Bank filename. Assignments
-never depend on directory order. Open the desired Bank, choose the Manager's
-**MIDI banks** header tab, select MSB/LSB and press **Assign**. **Shift → Clear**
-removes that assignment. Encoder rotation changes the number by one. Physical
-softkeys also reach the tab through **Shift → Slot tools → Shift → MIDI banks**.
-The source Bank is shown beside the existing mapping; assigning replaces only
-that Project mapping, without changing files, Tracks or sound. Save the Project
-to retain edits. A full table refuses a new number; existing entries can still
-be replaced or cleared. Stale status or competing jobs refuse edits.
-
-CC0 and CC32 update one Project-wide transient selection. Both halves start at
-zero; either half may be sent first. Only channels currently routed to at least
-one Program-Change-enabled Track can update it. CC alone performs no file I/O
-and does not change the active Bank. The next accepted Program Change resolves
-the assignment and stages that Bank's program slot. Successful recall installs
-the Bank index/name and the matching Tracks together. Subsequent Program Changes
-use the selected address until it changes. Missing assignments/files, empty
-slots, invalid dependencies, memory refusal or a refused audio stop preserve the
-previous active Bank and Tracks. There is no fallback to a similarly named file
-or another number, and no queued retry. CC and PC arriving during a competing
-job are dropped.
-
-Before any Bank Select CC, Program Change uses the current Bank as before.
-Successful manual Open/New/named-copy operations and Project Load/New reset
-both transient halves and resume current-Bank Program Change. The transient
-selection is not saved. Project Save retains the map and active Bank separately;
-Project Load validates map data but does not open or preload every mapped Bank.
-A missing mapped file fails only when selected. Project New clears assignments;
-a failed Project Load retains the previous assignments.
-
-The optional Project 1.5 map records use explicit little-endian numbers and
-bounded safe Bank names. Older files load with an empty map. Duplicate numbers,
-duplicate records, invalid names and out-of-range numbers fail decoding before
-publication. Physical MIDI, panel, recovery and loaded timing acceptance is
-tracked in [HV-037](../hardware-validation.md#hv-037--project-wide-midi-bank-select).
+The Project-wide map from MIDI Bank numbers (CC0/CC32) to Bank files, its
+**MIDI banks** tab and `MSG_BANK_MAP_OP`/`MSG_BANK_MAP_STATUS` were removed when
+Program Change moved to resident Pool slots (architecture §5.3): loading a Bank
+file from a MIDI message would stall performance for card time. CC0 and CC32
+are now ignored. Project files no longer write map chunks (0x400–0x47F) and
+readers skip them in older files. The message IDs 0x97/0x98 and the chunk range
+stay reserved for a future resident-bank address.
 
 ## Related
 
@@ -496,12 +459,9 @@ filter settings and Track slots.
 
 ### Instrument Pool recall boundary (2026-10-06)
 
-A recall imports one new working Instrument into the Project Pool. All matching
-Program Change targets reference that same sound while preserving their own MIDI,
-allocation, Arp and mixer settings. Editing the recalled sound affects all its
-bindings; Duplicate provides an independent sound. Replaced Instruments remain
-in the Pool. The as-built 128-object capacity is not yet the Bank's slot
-numbering, and a full Pool rejects recall before changing targets; 128 distinct
-Program Change recalls can therefore fill it. Resident slot selection (the target
-above) removes that failure. WXB storage remains an immutable
+A selected-Track recall imports one new working Instrument into the Project
+Pool, preserving the Track's MIDI, allocation, Arp and mixer settings. Editing the
+recalled sound affects all its bindings; Duplicate provides an independent sound.
+Replaced Instruments remain in the Pool, and a full Pool rejects recall before
+changing the Track. Program Change no longer recalls from the card. WXB storage remains an immutable
 numbered collection; working edits never rewrite it implicitly.

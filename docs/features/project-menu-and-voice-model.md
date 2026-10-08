@@ -48,8 +48,8 @@ Track and mixer setup already owned by Project. Existing design documents use
 or a second independently managed hierarchy. The existing Project data type
 already stores Tracks directly.
 
-Project Save copy/Load owns Track routing and mix, Patterns, Songs and the
-Project-wide MIDI Bank map, Scene slots and global LFO settings.
+Project Save copy/Load owns Track routing and mix, the Instrument Pool,
+Patterns, Songs, Scene slots and global LFO settings.
 [Settings ownership](settings-ownership.md) defines defaults and reset scope. Device settings stay in ESP32 NVS: USB MIDI port
 mode, panel pot calibration and saved display brightness. Display brightness
 previews live, then Settings → Display → Save brightness commits it; leaving

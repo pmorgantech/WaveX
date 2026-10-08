@@ -19,9 +19,6 @@ namespace {
 uint16_t pixels[1280 * 720];
 uint32_t ticks = 0, flushes = 0;
 bool alive = true, respond = true;
-BankMapOpMessage map_query;
-BankMapStatusMessage map_status;
-std::vector<BankMapOpMessage> map_mutations;
 BankOpMessage query;
 BankStatusMessage status;
 std::vector<BankOpMessage> mutations;
@@ -79,11 +76,6 @@ class BankPageTest : public ::testing::Test {
         mutations.clear();
         transfers.clear();
         query = {};
-        map_query = {};
-        map_status = {};
-        map_status.loaded = 1;
-        std::strcpy(map_status.current, "Studio kit");
-        map_mutations.clear();
         wavex_ui::setCurrentTrack(3);
         page = std::make_shared<wavex_ui::UIBankPage>();
         wavex_ui::UINavigator::instance().push(page);
@@ -127,20 +119,6 @@ esp_err_t inter_mcu_send_bank_slot_op(const BankSlotOpMessage& request) {
     status.active_request_id = request.request_id;
     status.active_op = request.op;
     return ESP_OK;
-}
-esp_err_t inter_mcu_send_bank_map_op(const BankMapOpMessage& request) {
-    map_query = request;
-    if (request.op != BANK_MAP_GET)
-        map_mutations.push_back(request);
-    return ESP_OK;
-}
-bool inter_mcu_get_bank_map_status(BankMapStatusMessage* out) {
-    if (!respond)
-        return false;
-    *out = map_status;
-    out->request_id = map_query.request_id;
-    out->number = map_query.number;
-    return true;
 }
 bool inter_mcu_get_bank_status(BankStatusMessage* out) {
     if (!respond)
@@ -432,46 +410,4 @@ TEST_F(BankPageTest, NameSheetOpensOnFieldTapAndClosesOnCancel) {
     Advance(1);  // the sheet's cancel is deferred through lv_async_call
     EXPECT_EQ(FindType(page->root(), &lv_keyboard_class), nullptr);
     EXPECT_EQ(page->getSoftkeys()[0].label, "Back");
-}
-
-TEST_F(BankPageTest, ProjectMapUsesFreshNumberAndRevisionAndNeverReplaysMutation) {
-    char reply[32];
-    ASSERT_TRUE(page->consoleCommand("MAP", reply, sizeof(reply)));
-    Advance(5);
-    Press(2);  // MSB +
-    Advance(5);
-    Press(4);  // LSB +
-    Advance(5);
-    map_status.revision = 27;
-    Advance(5);
-    Press(5);
-    ASSERT_EQ(map_mutations.size(), 1u);
-    EXPECT_EQ(map_mutations[0].number, 129);
-    EXPECT_EQ(map_mutations[0].revision, 27u);
-    EXPECT_EQ(map_mutations[0].op, BANK_MAP_ASSIGN);
-    alive = false;
-    Advance(20);
-    alive = true;
-    Advance(120);
-    EXPECT_EQ(map_mutations.size(), 1u);
-    EXPECT_TRUE(mutations.empty());
-}
-TEST_F(BankPageTest, ProjectMapClearAndIdlePollingDoNotChangeTracks) {
-    char reply[32];
-    ASSERT_TRUE(page->consoleCommand("MAP", reply, sizeof(reply)));
-    std::strcpy(map_status.name, "Studio kit");
-    Advance(5);
-    Press(5, true);
-    ASSERT_EQ(map_mutations.size(), 1u);
-    EXPECT_EQ(map_mutations[0].op, BANK_MAP_CLEAR);
-    map_status.completed_request_id = map_mutations[0].request_id;
-    map_status.completed_op = BANK_MAP_CLEAR;
-    map_status.name[0] = 0;
-    Advance(10);
-    const auto before = flushes;
-    Advance(30);
-    EXPECT_EQ(flushes, before);
-    EXPECT_TRUE(mutations.empty());
-    EXPECT_TRUE(transfers.empty());
-    Preview("WAVEX_BANK_MAP_PREVIEW");
 }

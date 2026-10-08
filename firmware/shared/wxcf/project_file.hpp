@@ -180,8 +180,7 @@ class Encoder {
         uint8_t b[kSceneBytes]{};
         if (phase_ == 0) {
             if (!detail::Head(p_) || !detail::Path(p_.bank_path) || !detail::Links(p_) ||
-                !p_.bank_map.Valid() || p_.sample_count > kMaxProjectSamples ||
-                !detail::InstrumentLinks(p_))
+                p_.sample_count > kMaxProjectSamples || !detail::InstrumentLinks(p_))
                 return result_ = Result::Invalid;
             for (const auto& scene: p_.scenes)
                 if (!detail::Scene(scene))
@@ -320,18 +319,10 @@ class Encoder {
             return result_;
         }
         if (phase_ == 7) {
-            while (index_ < Protocol::BANK_MAP_CAPACITY && !p_.bank_map.entries[index_].name[0])
-                ++index_;
-            if (index_ == Protocol::BANK_MAP_CAPACITY) {
-                index_ = 0;
-                ++phase_;
-                return result_;
-            }
-            const auto& entry = p_.bank_map.entries[index_];
-            detail::WriteU16LE(b, entry.number);
-            std::memcpy(b + 2, entry.name, sizeof(entry.name));
-            if (!Chunk(static_cast<uint16_t>(0x400 + index_++), b, 26))
-                return result_ = Result::IoError;
+            // Formerly the Bank Select map (chunks 0x400-0x47F, retired in 2.1);
+            // readers skip those chunks in older files.
+            index_ = 0;
+            ++phase_;
             return result_;
         }
         if (phase_ == 8) {
@@ -430,7 +421,6 @@ class Decoder {
         }
         for (auto& instrument: p_.instruments)
             instrument = {};
-        p_.bank_map = {};
         for (auto& pattern: p_.patterns)
             pattern.used = false;
         for (auto& song: p_.songs)
@@ -499,8 +489,8 @@ class Decoder {
         if (r == Wxcf::Result::EndOfFile) {
             return result_ = head_ && bank_ && global_lfo_ && arp_ && tracks_ == 0xffff &&
                                      detail::Head(p_) && detail::Links(p_) && samples_head_ &&
-                                     samples_read_ == p_.sample_count && p_.bank_map.Valid() &&
-                                     instrument_head_ && instrument_mask_ == instruments_read_ &&
+                                     samples_read_ == p_.sample_count && instrument_head_ &&
+                                     instrument_mask_ == instruments_read_ &&
                                      detail::InstrumentLinks(p_)
                                  ? Result::Done
                                  : Result::Invalid;
@@ -588,19 +578,6 @@ class Decoder {
             if (p_.sample_count > kMaxProjectSamples)
                 return Fail(Result::Invalid);
             samples_head_ = true;
-        } else if (h.chunk_id >= 0x400 && h.chunk_id < 0x400 + Protocol::BANK_MAP_CAPACITY) {
-            auto& entry = p_.bank_map.entries[h.chunk_id - 0x400];
-            if (entry.name[0] || !current || h.payload_len != 26)
-                return Fail(Result::Invalid);
-            if (!Read(b, 26))
-                return result_;
-            const auto number = detail::ReadU16LE(b);
-            if (number >= 16384 || p_.bank_map.Find(number) || !b[2] ||
-                !std::memchr(b + 2, 0, sizeof(entry.name)) ||
-                !BankFile::ValidName(reinterpret_cast<const char*>(b + 2)))
-                return Fail(Result::Invalid);
-            entry.number = number;
-            std::memcpy(entry.name, b + 2, sizeof(entry.name));
         } else if (h.chunk_id >= 0x500 && h.chunk_id < 0x500 + kMaxScenes) {
             auto& scene = p_.scenes[h.chunk_id - 0x500];
             if (scene.used || !current || h.payload_len != kSceneBytes)

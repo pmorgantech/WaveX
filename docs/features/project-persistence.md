@@ -22,8 +22,7 @@ open in [HV-007](../hardware-validation.md#hv-007--project-save-load-and-recover
 
 A Project owns up to 128 named Patterns, 16 Songs, one Performance (16 Track
 settings and mixer strips), the default tempo and transport input settings,
-a pool of up to 128 working Instruments (`WAVEX_INSTRUMENT_POOL_CAPACITY`) and the current Bank reference, plus up to 128
-[Project-wide MIDI Bank assignments](bank-persistence.md#project-wide-midi-bank-select). A Song contains up
+a pool of up to 128 working Instruments (`WAVEX_INSTRUMENT_POOL_CAPACITY`) and the current Bank reference. A Song contains up
 to 128 ordered Pattern references with nonzero repeat counts and its own
 tempo. Pattern steps retain all 64 positions, including positions hidden by a
 shorter pattern length, and all four parameter locks.
@@ -63,7 +62,8 @@ are persisted; later effects/settings require explicit schema changes.
 [project_file.hpp](../../firmware/shared/wxcf/project_file.hpp) defines the
 schema: WXCF Project file type 6, version **2.1**, with HEAD, Bank-reference,
 compact per-Track records, an Instrument table, per-Pattern, per-Song, per-sample
-edit, global LFO, Track Arp and optional MIDI Bank mapping chunks. The file header
+edit, global LFO and Track Arp chunks; the retired Bank Select map chunks
+(0x400–0x47F) are skipped when an older file carries them. The file header
 and every known chunk must carry one version. Version 2.1 sizes the Instrument
 occupancy mask from the Pool capacity (16 bytes for 128 slots). Version 2.0 files,
 whose 4-byte mask describes 32 slots, still load: their indices are valid slots of
@@ -147,8 +147,7 @@ available. Streaming audition stops to give the file job the card. A failed
 Load leaves the previous session intact with playback stopped.
 
 Save captures the callback-owned Pattern and transport settings, accepted
-mixer targets, all foreground Track settings, the selected Bank file path and
-the Bank number-to-file map. The transient MIDI Bank Select latch is not saved.
+mixer targets, all foreground Track settings and the selected Bank file path.
 It exports one version-1.1 WXI snapshot per working Instrument, named
 `instrumentNN.wxi`, into a newly owned `wavex/projects/<name>/` directory and
 snapshots edits for every Instrument-referenced sample, including unassigned
@@ -193,7 +192,7 @@ selection captures outgoing edits before installing another Pattern.
   not establish a power-loss guarantee or a callback performance improvement.
 - Validate Song editing/playback on hardware ([HV-009](../hardware-validation.md#hv-009--song-arrangement-and-playback))
   after defining the roadmap's Daisy-clock transition and edit rules.
-- Complete selected-Bank restoration and Program Change hardware checks in
+- Complete selected-Bank restoration hardware checks in
   [HV-016](../hardware-validation.md#hv-016--bank-sd-transactions). Portable audio
   collection and missing asset repair follow their own roadmap designs.
 

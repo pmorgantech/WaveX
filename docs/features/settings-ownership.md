@@ -12,7 +12,7 @@ Settings is a navigation group; it is not a second owner of musical state.
 | Recording mode, quantization | Project / WXP | Play, off | Sequencer edits live; quantization preserves off, step and half-step |
 | Global LFO waveform, rate, division, restart mode | Project / WXP | Sine, 1 Hz, free, free-running | Global LFO edits live; Save copy retains; Load/New resets phase and revises readback |
 | Track Instrument, MIDI routing, allocation override and mixer | Project / WXP with Instrument snapshots | Empty Tracks, Omni, inherited allocation, unity gain/center/unmuted | Project Save copy/Load; New resets |
-| Bank map, Patterns, Songs, Scenes, referenced sample edits | Project / WXP | Empty map/arrangement/scenes, initial Pattern | Existing Project transaction owns save/load/reset |
+| Instrument Pool, Patterns, Songs, Scenes, referenced sample edits | Project / WXP | Empty Pool/arrangement/scenes, initial Pattern | Existing Project transaction owns save/load/reset |
 | Oscillators, envelopes, filters, modulation, per-voice LFO and arp | Instrument / WXI, embedded in Bank or Project snapshot | Instrument defaults | Apply/Revert and Instrument save; Project captures current sound |
 | Solo, held keys, expression, transport position, LFO phase, selection and audition | Transient runtime | Cleared at boot | Never serialized as musical settings; Project load stops voices/transport and clears solos |
 | MIDI clock output ports | Device / ESP32 NVS | Both available DIN/USB outputs | Settings → MIDI: Off/DIN/USB/Both; Save clock applies after successful commit, independent of Project |

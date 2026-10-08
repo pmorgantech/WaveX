@@ -120,7 +120,7 @@ Use Passed or Failed after recording the corresponding evidence.
 | HV-031 | Track performance arpeggiator | Partial | Host timing and edit/generated-voice HIL pass; physical timing, persistence and soak remain open |
 | HV-032 | Global LFO, held locks and diagnostic counts | Partial | Four console-driven board tests pass; physical controls, listening and extended checks remain open |
 | HV-033 | Instrument tags and filtering | Pending | Matched protocol-9 images; reliable card required for save/reboot |
-| HV-037 | Project-wide MIDI Bank Select | Pending | Host tests; physical MIDI, panel, recovery and loaded timing unrun |
+| HV-037 | Project-wide MIDI Bank Select | Retired | Feature removed 2026-10-07; resident Program Change is HV-048 step 7 |
 | HV-035 | USB MIDI host and port mode | Partial | Startup/readback verified; user reports adapter working; recovery, persistence and timing acceptance remain open |
 | HV-036 | Instrument save with samples | Partial | Console-driven save/copy/reload HIL passes; card-move, failure recovery and loaded timing remain open |
 | HV-038 | Bank save with samples | Pending | Host protocol/SD tests and firmware builds; card move, failure recovery and loaded timing unrun |
@@ -4916,9 +4916,10 @@ procedure above and physical/full-load checks remain open.
 
 ## HV-037 — Project-wide MIDI Bank Select
 
-**Status:** Pending. No physical acceptance claimed for this change.
-**Roadmap/design:** [Phase 5](roadmap.md#phase-5--performance-and-polish),
-[Bank Select](features/bank-persistence.md#project-wide-midi-bank-select).
+**Status:** Retired 2026-10-07 — Bank Select and the Project map were removed
+when Program Change moved to resident Pool slots ([retirement note](features/bank-persistence.md#midi-bank-select-retired-2026-10-07)).
+The procedure below is historical; resident Program Change is HV-048 step 7.
+**Roadmap/design:** [Phase 5](roadmap.md#phase-5--performance-and-polish).
 
 **Setup:** Matched frontend/backend images containing Bank mapping support,
 reliable backed-up card, two Banks with audibly distinct populated slots,
@@ -5889,6 +5890,18 @@ as Project cleanup.
    the new sound, shared samples are not reloaded, and a card pulled mid-load
    reports the failed slots. Record foreground service time for a full
    128-sound import and complete-set replacement.
+7. Resident Program Change ([design](features/bank-persistence.md#midi-program-change-resident-pool-slots-2026-10-07)): with sounds in several
+   Pool slots, send DIN and USB Program Change on routed, Omni and opted-out
+   channels; confirm matching Tracks switch to slot n with no card activity,
+   held notes on unchanged Tracks continue, an empty slot changes nothing and
+   CC0/CC32 are ignored. Measure PC-to-sound latency under load. HIL needs a
+   Pool-slot console readback first (roadmap backlog).
+
+**2026-10-07 smoke (partial):** `35facc78` flashed with `make flash-all`; after a
+Daisy reset (the link did not recover from the flash sequence on its own, the
+known UART peer-restart finding) Project and the Banks page reached ready on
+the panel, read slots and enabled Open and Save as Bank. Steps 6 and 7 remain
+unrun.
 
 **Pass criteria:** Pool lifetime is independent of Track assignment; shared sound
 edits are coherent; failed operations preserve live state; versioned persistence

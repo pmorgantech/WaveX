@@ -2712,18 +2712,10 @@ TEST_F(SfzLoaderTest, ProjectRestoresBankFileIdentityAndIndexWithoutPreloadingSa
                                            {StopProjectTestVoices, PublishProjectTest});
     ASSERT_TRUE(bank.Request(BankRequest(bank, 1, BANK_OPEN, name, 127)));
     ASSERT_EQ(RunBank(bank), BANK_OK);
-    BankMapOpMessage map;
-    map.request_id = 700;
-    map.revision = bank.Status().revision;
-    map.number = 129;
-    map.op = BANK_MAP_ASSIGN;
-    bank.MapRequest(map);
-    ASSERT_EQ(bank.MapStatus().error, BANK_OK);
     ASSERT_TRUE(session.Request(ProjectRequest(1, PROJECT_SAVE_COPY, "Bank reference")));
     RunProject(session, exchange, transport);
     ASSERT_EQ(session.Status().error, PROJECT_OK);
     EXPECT_STREQ(session.Current()->bank_path, "0:/wavex/banks/12345678901234567890123.wxb");
-    EXPECT_STREQ(session.Current()->bank_map.Find(129), name);
     auto stale = BankRequest(bank, 90, BANK_RECALL, "", 127);
     const auto revision = bank.Status().revision;
     bank.ReplySent();
@@ -2736,11 +2728,6 @@ TEST_F(SfzLoaderTest, ProjectRestoresBankFileIdentityAndIndexWithoutPreloadingSa
     EXPECT_STREQ(bank.Status().instrument, "");
     EXPECT_NE(bank.Status().revision, revision);
     EXPECT_TRUE(bank.ReplyPending());
-    map.op = BANK_MAP_GET;
-    map.request_id++;
-    bank.MapRequest(map);
-    EXPECT_EQ(bank.MapStatus().count, 0);
-    EXPECT_STREQ(bank.MapStatus().name, "");
     ASSERT_TRUE(session.Request(ProjectRequest(3, PROJECT_LOAD, "Bank reference")));
     RunProject(session, exchange, transport);
     ASSERT_EQ(session.Status().error, PROJECT_OK);
@@ -2752,10 +2739,6 @@ TEST_F(SfzLoaderTest, ProjectRestoresBankFileIdentityAndIndexWithoutPreloadingSa
     EXPECT_FALSE(SfzLoader::TrackLoaded(0));
     EXPECT_FALSE(bank.Request(stale));
     EXPECT_EQ(bank.Status().error, BANK_STALE);
-    map.request_id++;
-    bank.MapRequest(map);
-    EXPECT_EQ(bank.MapStatus().count, 1);
-    EXPECT_STREQ(bank.MapStatus().name, name);
     // A fresh recall reaches the restored file; its missing WAV fails separately.
     ASSERT_TRUE(bank.Request(BankRequest(bank, 91, BANK_RECALL, "", 127)));
     EXPECT_EQ(RunBank(bank), BANK_DEPENDENCY);
@@ -3473,97 +3456,82 @@ TEST_F(SfzLoaderTest, BankPreloadTraversesAll128SlotsAndBothFullOscillatorMaps) 
     EXPECT_FALSE(SfzLoader::TrackLoaded(0));
 }
 
-TEST_F(SfzLoaderTest, MidiProgramRecallsMatchingEnabledTracksInOneTransaction) {
-    ASSERT_TRUE(Load(0));
-    ASSERT_TRUE(Load(1));
-    ASSERT_TRUE(Load(2));
+TEST_F(SfzLoaderTest, MidiProgramSelectsAResidentPoolSlotForMatchingEnabledTracks) {
+    ASSERT_TRUE(Load(0));  // Pool slot 0
+    ASSERT_TRUE(Load(1));  // Pool slot 1
+    ASSERT_TRUE(Load(2));  // Pool slot 2
+    const auto lead = SfzLoader::CreateInstrument(pool_, "Lead", InstrumentMode::Keyboard);
+    ASSERT_EQ(SfzLoader::WorkingInstruments()->Slot(lead), 3);
     for (uint8_t track = 0; track < 16; ++track)
         ASSERT_TRUE(SfzLoader::SetTrackMidiIn(track, TRACK_MIDI_IN_OFF));
     ASSERT_TRUE(SfzLoader::SetTrackMidiIn(0, 3));
     ASSERT_TRUE(SfzLoader::SetTrackMidiIn(1, TRACK_MIDI_IN_OMNI));
     ASSERT_TRUE(SfzLoader::SetTrackMidiIn(2, 3));
     ASSERT_TRUE(SfzLoader::SetTrackProgramChange(2, false));
-    MockFatFS::Instance().AddFile("/new.wav", PcmWave(2048));
-    SaveBankDependency("Programs", nullptr, 127, "/new.wav");
+    const auto kept = SfzLoader::TrackInstrumentId(2);
     WaveX::Storage::BankSession bank(
         memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
-    ASSERT_TRUE(bank.Request(BankRequest(bank, 1, BANK_OPEN, "Programs")));
-    ASSERT_EQ(RunBank(bank), BANK_OK);
-    const auto old = SampleId("/kits/a.wav");
-    const auto revision = SfzLoader::ReadEditState(2).revision;
+    wxsamp_stats_t before{}, after{};
+    memory_.stats(&before);
     bank_stopped_mask = bank_published = 0;
-    ASSERT_TRUE(bank.ProgramChange(MidiProgramMessage(127, 2)));
-    const auto active = bank.Status().active_request_id;
-    EXPECT_EQ(bank.Status().active_op, BANK_PROGRAM_RECALL);
-    EXPECT_FALSE(bank.ProgramChange(MidiProgramMessage(0, 2)));
-    EXPECT_EQ(bank.Status().active_request_id, active);
-    ASSERT_EQ(RunBank(bank), BANK_OK);
+    // No Bank is open and no card is read: program 3 is Pool slot 3.
+    ASSERT_TRUE(bank.ProgramChange(MidiProgramMessage(3, 2)));
+    EXPECT_FALSE(bank.Busy());
     EXPECT_EQ(bank.Status().completed_op, BANK_PROGRAM_RECALL);
+    EXPECT_EQ(bank.Status().error, BANK_OK);
+    EXPECT_TRUE(bank.ReplyPending());
     EXPECT_EQ(bank_stopped_mask, 3u);
     EXPECT_EQ(bank_published, 1u);
+    EXPECT_EQ(SfzLoader::TrackInstrumentId(0), lead);
+    EXPECT_EQ(SfzLoader::TrackInstrumentId(1), lead);
+    EXPECT_EQ(SfzLoader::TrackInstrumentId(2), kept);
     EXPECT_EQ(SfzLoader::TrackMidiIn(0), 3);
-    EXPECT_EQ(SfzLoader::TrackMidiIn(1), TRACK_MIDI_IN_OMNI);
-    EXPECT_FALSE(SfzLoader::TrackProgramChange(2));
-    EXPECT_EQ(SfzLoader::ReadEditState(2).revision, revision);
-    EXPECT_STREQ(SfzLoader::TrackName(0), "Preload test");
-    EXPECT_STREQ(SfzLoader::TrackName(1), "Preload test");
-    EXPECT_STREQ(SfzLoader::TrackName(2), "kit.sfz");
-    EXPECT_FALSE(SfzLoader::TrackLoaded(3));
-    EXPECT_EQ(pool_.Find(old)->used_by, 4u);
-    EXPECT_EQ(pool_.FindByPath("/new.wav")->used_by, 3u);
+    memory_.stats(&after);
+    EXPECT_EQ(after.in_use_bytes, before.in_use_bytes);
+    // The replaced sounds stay in the Pool; nothing is freed or reloaded.
+    EXPECT_EQ(SfzLoader::WorkingInstruments()->Count(), 4);
     auto filter = *SfzLoader::GetInstrumentFilter(0);
     filter.cutoff_hz = 333.f;
     ASSERT_TRUE(SfzLoader::SetInstrumentFilter(0, filter));
-    EXPECT_FLOAT_EQ(SfzLoader::GetInstrumentFilter(1)->cutoff_hz, 333.f);  // one recalled sound
-    // Repeated PC is a new command, not a permanently deduplicated program value.
-    ASSERT_TRUE(bank.ProgramChange(MidiProgramMessage(127, 2)));
-    ASSERT_EQ(RunBank(bank), BANK_OK);
-    EXPECT_NE(bank.Status().completed_request_id, active);
-    EXPECT_NE(SfzLoader::GetInstrumentFilter(0)->cutoff_hz, 333.f);
+    EXPECT_FLOAT_EQ(SfzLoader::GetInstrumentFilter(1)->cutoff_hz, 333.f);  // one shared sound
+    // Repeating the program is a new event but nothing needs stopping.
+    const auto first = bank.Status().completed_request_id;
+    bank_stopped_mask = bank_published = 0;
+    ASSERT_TRUE(bank.ProgramChange(MidiProgramMessage(3, 2)));
+    EXPECT_NE(bank.Status().completed_request_id, first);
+    EXPECT_EQ(bank_stopped_mask, 0u);
+    EXPECT_EQ(bank_published, 0u);
+    // Back to slot 0.
+    ASSERT_TRUE(bank.ProgramChange(MidiProgramMessage(0, 2)));
+    EXPECT_EQ(SfzLoader::TrackInstrumentId(0), SfzLoader::WorkingInstruments()->At(0).id);
 }
-TEST_F(SfzLoaderTest, MidiProgramFailurePreservesEveryTargetAndRollsBackNewPcm) {
+TEST_F(SfzLoaderTest, MidiProgramEmptySlotOrRefusedStopKeepsEveryTrack) {
     ASSERT_TRUE(Load(0));
     ASSERT_TRUE(Load(1));
     ASSERT_TRUE(SfzLoader::SetTrackMidiIn(0, TRACK_MIDI_IN_OMNI));
     ASSERT_TRUE(SfzLoader::SetTrackMidiIn(1, TRACK_MIDI_IN_OMNI));
     for (uint8_t track = 2; track < 16; ++track)
         ASSERT_TRUE(SfzLoader::SetTrackProgramChange(track, false));
-    SaveBankDependency("Programs", nullptr, 0, "/new.wav");
+    const auto first = SfzLoader::TrackInstrumentId(0);
+    const auto second = SfzLoader::TrackInstrumentId(1);
     WaveX::Storage::BankSession bank(
         memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
-    ASSERT_TRUE(bank.Request(BankRequest(bank, 1, BANK_OPEN, "Programs")));
-    ASSERT_EQ(RunBank(bank), BANK_OK);
-    wxsamp_stats_t before{}, after{};
-    memory_.stats(&before);
-    const auto revision0 = SfzLoader::ReadEditState(0).revision;
-    const auto revision1 = SfzLoader::ReadEditState(1).revision;
     bank_stopped_mask = 0;
-    ASSERT_TRUE(bank.ProgramChange(MidiProgramMessage(0, 15)));
-    EXPECT_EQ(RunBank(bank), BANK_DEPENDENCY);
+    EXPECT_FALSE(bank.ProgramChange(MidiProgramMessage(40, 15)));
+    EXPECT_EQ(bank.Status().error, BANK_EMPTY_SLOT);
     EXPECT_EQ(bank_stopped_mask, 0u);
-    MockFatFS::Instance().AddFile("/new.wav", PcmWave(2048));
     bank_stop_ok = false;
-    ASSERT_TRUE(bank.ProgramChange(MidiProgramMessage(0, 15)));
-    EXPECT_EQ(RunBank(bank), BANK_AUDIO_BUSY);
+    EXPECT_FALSE(bank.ProgramChange(MidiProgramMessage(1, 15)));
     bank_stop_ok = true;
-    EXPECT_EQ(bank_stopped_mask, 3u);
-    memory_.stats(&after);
-    EXPECT_EQ(after.in_use_bytes, before.in_use_bytes);
-    EXPECT_EQ(after.objects_alive, before.objects_alive);
-    EXPECT_EQ(SampleId("/new.wav"), 0u);
-    EXPECT_EQ(pool_.FindByPath("/kits/a.wav")->used_by, 3u);
-    EXPECT_EQ(SfzLoader::ReadEditState(0).revision, revision0);
-    EXPECT_EQ(SfzLoader::ReadEditState(1).revision, revision1);
+    EXPECT_EQ(bank.Status().error, BANK_AUDIO_BUSY);
+    EXPECT_EQ(bank_stopped_mask, 1u);  // only Track 0 was changing sound
+    EXPECT_EQ(SfzLoader::TrackInstrumentId(0), first);
+    EXPECT_EQ(SfzLoader::TrackInstrumentId(1), second);
 }
-TEST_F(SfzLoaderTest, MidiProgramRejectsEmptyNoBankBusyAndUnmatchedWithoutQueue) {
+TEST_F(SfzLoaderTest, MidiProgramIgnoresBusyUnmatchedAndInvalidEventsWithoutQueue) {
+    ASSERT_TRUE(Load(0));
     WaveX::Storage::BankSession bank(
         memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
-    EXPECT_FALSE(bank.ProgramChange(MidiProgramMessage(0, 0)));
-    EXPECT_EQ(bank.Status().error, BANK_NO_BANK);
-    ASSERT_TRUE(bank.Request(BankRequest(bank, 100, BANK_NEW, "Empty")));
-    ASSERT_EQ(RunBank(bank), BANK_OK);
-    EXPECT_FALSE(bank.ProgramChange(MidiProgramMessage(127, 0)));
-    EXPECT_EQ(bank.Status().error, BANK_EMPTY_SLOT);
     const auto completed = bank.Status().completed_request_id;
     EXPECT_FALSE(bank.ProgramChange(MidiProgramMessage(0, 0), true));
     for (uint8_t track = 0; track < 16; ++track)
@@ -3572,29 +3540,22 @@ TEST_F(SfzLoaderTest, MidiProgramRejectsEmptyNoBankBusyAndUnmatchedWithoutQueue)
     EXPECT_FALSE(bank.ProgramChange(MidiProgramMessage(0, 16)));
     EXPECT_FALSE(bank.ProgramChange(MidiProgramMessage(128, 15)));
     EXPECT_EQ(bank.Status().completed_request_id, completed);
-    bank.Pump();
     EXPECT_FALSE(bank.Busy());
-    EXPECT_EQ(bank.Status().completed_request_id, completed);
 }
-
-TEST_F(SfzLoaderTest, MidiProgramCanPopulateAll16EmptyOmniTracks) {
-    SaveBankDependency("All tracks", nullptr, 0, "/kits/a.wav");
-    WaveX::Storage::BankSession bank(
-        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
-    ASSERT_TRUE(bank.Request(BankRequest(bank, 1, BANK_OPEN, "All tracks")));
-    ASSERT_EQ(RunBank(bank), BANK_OK);
+TEST_F(SfzLoaderTest, MidiProgramCanSwitchAll16OmniTracks) {
+    const auto pad = SfzLoader::CreateInstrument(pool_, "Pad", InstrumentMode::Keyboard);
+    ASSERT_NE(pad, 0u);
     for (uint8_t track = 0; track < 16; ++track) {
         EXPECT_TRUE(SfzLoader::TrackProgramChange(track));
         ASSERT_TRUE(SfzLoader::SetTrackMidiIn(track, TRACK_MIDI_IN_OMNI));
     }
+    WaveX::Storage::BankSession bank(
+        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
     bank_stopped_mask = 0;
     ASSERT_TRUE(bank.ProgramChange(MidiProgramMessage(0, 15)));
-    ASSERT_EQ(RunBank(bank), BANK_OK);
     EXPECT_EQ(bank_stopped_mask, 0xffffu);
-    ASSERT_NE(SampleId("/kits/a.wav"), 0u);
-    EXPECT_EQ(pool_.FindByPath("/kits/a.wav")->used_by, 0xffffu);
     for (uint8_t track = 0; track < 16; ++track)
-        EXPECT_STREQ(SfzLoader::TrackName(track), "Preload test");
+        EXPECT_EQ(SfzLoader::TrackInstrumentId(track), pad);
 }
 
 TEST_F(SfzLoaderTest, BankSlotTransferAdmissionAndPublicationNeverTouchTracksOrPool) {
@@ -3833,74 +3794,6 @@ TEST_F(SfzLoaderTest, TagMetadataPersistsThroughInstrumentSaveAndRecall) {
                                 io_.data(),
                                 static_cast<uint32_t>(io_.size())));
     EXPECT_EQ(Edit(INST_OP_GET_PAD_MAP, 0).tags, 0xA5);
-}
-
-TEST_F(SfzLoaderTest, ProjectBankSelectCommitsBankAndTrackTogetherAndRetainsOnFailure) {
-    ASSERT_TRUE(Load(0));
-    for (uint8_t track = 1; track < 16; ++track)
-        ASSERT_TRUE(SfzLoader::SetTrackMidiIn(track, TRACK_MIDI_IN_OFF));
-    SaveBankDependency("Mapped", nullptr, 127, "/kits/a.wav");
-    WaveX::Storage::BankSession bank(
-        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
-    ASSERT_TRUE(bank.Request(BankRequest(bank, 100, BANK_OPEN, "Mapped")));
-    ASSERT_EQ(RunBank(bank), BANK_OK);
-    BankMapOpMessage map;
-    map.request_id = 101;
-    map.revision = bank.Status().revision;
-    map.op = BANK_MAP_ASSIGN;
-    map.number = 16383;
-    bank.MapRequest(map);
-    ASSERT_EQ(bank.MapStatus().error, BANK_OK);
-    EXPECT_STREQ(bank.MapStatus().name, "Mapped");
-    const auto revision = bank.Status().revision;
-    bank.MapRequest(map);  // duplicate is not a stale failure or second edit
-    EXPECT_EQ(bank.Status().revision, revision);
-    ASSERT_TRUE(bank.Request(BankRequest(bank, 102, BANK_NEW, "Empty")));
-    ASSERT_EQ(RunBank(bank), BANK_OK);
-    bank.SelectBank(MidiCcMessage(0, 127, 0));
-    bank.SelectBank(MidiCcMessage(32, 127, 0));
-    EXPECT_FALSE(bank.Busy());
-    EXPECT_STREQ(bank.Status().name, "Empty");
-    bank_stopped_mask = 0;
-    ASSERT_TRUE(bank.ProgramChange(MidiProgramMessage(0, 0)));
-    EXPECT_EQ(RunBank(bank), BANK_EMPTY_SLOT);
-    EXPECT_STREQ(bank.Status().name, "Empty");
-    EXPECT_EQ(bank_stopped_mask, 0u);
-    ASSERT_TRUE(bank.ProgramChange(MidiProgramMessage(127, 0)));
-    EXPECT_STREQ(bank.Status().name, "Empty");
-    ASSERT_EQ(RunBank(bank), BANK_OK);
-    EXPECT_STREQ(bank.Status().name, "Mapped");
-    const auto track_revision = SfzLoader::ReadEditState(0).revision;
-    bank_stopped_mask = 0;
-    // Empty slot in mapped Bank fails before the stop fence.
-    ASSERT_TRUE(bank.ProgramChange(MidiProgramMessage(0, 0)));
-    EXPECT_EQ(RunBank(bank), BANK_EMPTY_SLOT);
-    EXPECT_STREQ(bank.Status().name, "Mapped");
-    EXPECT_EQ(bank_stopped_mask, 0u);
-    EXPECT_EQ(SfzLoader::ReadEditState(0).revision, track_revision);
-    bank.SelectBank(MidiCcMessage(32, 126, 0));
-    EXPECT_FALSE(bank.ProgramChange(MidiProgramMessage(127, 0)));
-    EXPECT_EQ(bank.Status().error, BANK_NOT_FOUND);
-    EXPECT_STREQ(bank.Status().name, "Mapped");
-    // Busy CC is dropped, so it cannot silently fix the unmapped selection.
-    bank.SelectBank(MidiCcMessage(32, 127, 0), true);
-    EXPECT_FALSE(bank.ProgramChange(MidiProgramMessage(127, 0)));
-    EXPECT_EQ(bank.Status().error, BANK_NOT_FOUND);
-    // Manual Open resets the transient selection, restoring current-bank PC.
-    ASSERT_TRUE(bank.Request(BankRequest(bank, 103, BANK_OPEN, "Mapped")));
-    ASSERT_EQ(RunBank(bank), BANK_OK);
-    ASSERT_TRUE(bank.ProgramChange(MidiProgramMessage(127, 0)));
-    EXPECT_EQ(RunBank(bank), BANK_OK);
-    map.request_id = 104;
-    bank.MapRequest(map);  // obsolete revision cannot replace mapping
-    EXPECT_EQ(bank.MapStatus().error, BANK_STALE);
-    EXPECT_STREQ(bank.MapStatus().name, "Mapped");
-    map.request_id = 105;
-    map.revision = bank.Status().revision;
-    map.op = BANK_MAP_CLEAR;
-    bank.MapRequest(map, true);
-    EXPECT_EQ(bank.MapStatus().error, BANK_BUSY);
-    EXPECT_STREQ(bank.MapStatus().name, "Mapped");
 }
 
 TEST_F(SfzLoaderTest, ProjectSaveMaterializesUnsavedResidentDependencyBeforeSampleEdits) {

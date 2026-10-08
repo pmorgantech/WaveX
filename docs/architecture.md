@@ -563,15 +563,15 @@ selection; opening a Project whose samples do not all fit with the missing
 samples flagged (MPC 3.x) instead of refusing; per-step sound locks drawn from
 the Pool (Elektron); "Make unique" for a sound shared by several Tracks.
 
-Retired by this decision: Bank recall into a selected Track, Program Change
-recall from the card, Bank sample Preload (Load Bank subsumes it) and the
-Project Bank Select map. Their as-built descriptions in
-[bank-persistence.md](features/bank-persistence.md) remain accurate until the
-corresponding migration step lands.
+Retired by this decision: Program Change recall from the card and the Project
+Bank Select map (both removed 2026-10-07), and Bank recall into a selected Track
+and Bank sample Preload (Load Bank subsumes them; still as built in
+[bank-persistence.md](features/bank-persistence.md) until roadmap Phase 2.5
+item 7 removes them).
 
 Project 2.0 Instrument indices 0–31 remain valid slots of the larger table, so
-those files load without migration (implemented as Project 2.1, below); their
-Bank-map chunks are to be ignored once Bank Select is retired.
+those files load without migration (implemented as Project 2.1, below); readers
+skip their Bank-map chunks.
 
 Several Tracks may reference one Instrument. The foreground Instrument owner is
 its only writer; Track assignment does not create another mutable definition.
@@ -606,7 +606,7 @@ Sample-file audition can continue to use the existing singleton stream.
 
 **Migration status (2026-10-06):** Sample Browse Import is independent of
 Tracks. The backend now owns 128 working Instruments
-(`WAVEX_INSTRUMENT_POOL_CAPACITY`; Project Save/Load keeps each sound's slot number; Bank import places selected sounds by number over the wire; Program Change and the Bank Manager import controls remain target), with boot-scoped IDs,
+(`WAVEX_INSTRUMENT_POOL_CAPACITY`; Project Save/Load keeps each sound's slot number; Bank import, Save as Bank, the Banks page and resident Program Change are implemented; selected-Track recall and Preload are still to be retired), with boot-scoped IDs,
 revisions, shared Track bindings, Duplicate and guarded removal. Sound Undo
 belongs to the Instrument; Sample ownership includes unassigned Instruments.
 The fixed CPU-only SDRAM workspace (the Pool plus one sound undo point per slot)

@@ -459,10 +459,6 @@ uint32_t inter_mcu_request_sample_playhead(uint16_t sample_id, uint16_t generati
 void inter_mcu_store_sample_playhead(const WaveX::Protocol::SamplePlayheadMessage& status);
 bool inter_mcu_get_sample_playhead(WaveX::Protocol::SamplePlayheadMessage* out);
 
-esp_err_t inter_mcu_send_bank_map_op(const WaveX::Protocol::BankMapOpMessage&);
-void inter_mcu_store_bank_map_status(const WaveX::Protocol::BankMapStatusMessage&);
-bool inter_mcu_get_bank_map_status(WaveX::Protocol::BankMapStatusMessage*);
-
 // Bank snapshots cross from the link task as one locked value.
 esp_err_t inter_mcu_send_bank_slot_op(const WaveX::Protocol::BankSlotOpMessage&);
 // Bank import into the Instrument Pool. The result arrives once, after the

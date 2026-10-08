@@ -6,7 +6,7 @@ namespace wavex_ui {
 class UIBankPage : public UIPage {
    public:
     const char* name() const override { return "Bank Manager"; }
-    const char* contextLine() const override { return "Bank slots / Project MIDI assignments"; }
+    const char* contextLine() const override { return "Bank file and slot tools"; }
     void onEnter(lv_obj_t* parent) override;
     void onExit() override;
     void onTrackChanged() override;
@@ -17,15 +17,6 @@ class UIBankPage : public UIPage {
     bool consoleCommand(const char* args, char* reply, size_t cap) override;
 
    private:
-    static void headerTab(void*, uint32_t);
-    void mapMode(bool);
-    void mapSend(uint8_t);
-    void mapService();
-    void mapMove(int);
-    bool maps_ = false;
-    uint16_t number_ = 0;
-    WaveX::Protocol::BankMapStatusMessage map_status_;
-    uint8_t map_pending_op_ = 0;
     static void tick(lv_timer_t*);
     static void fieldEvent(lv_event_t*);
     void service();

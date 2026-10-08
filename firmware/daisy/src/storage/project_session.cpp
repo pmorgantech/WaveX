@@ -195,7 +195,6 @@ void ProjectSession::CaptureSession() {
     exchange_.Retire();
     Protocol::detail::CopyWireString(scratch_->name, sizeof(scratch_->name), request_.name);
     bank_.CaptureProjectPath(scratch_->bank_path);
-    scratch_->bank_map = bank_.map_;
     const auto& mix = mixer_.Pending();
     scratch_->master_gain = mix.master_gain;
     std::snprintf(directory_, sizeof(directory_), "0:/wavex/projects/%s", request_.name);
@@ -652,7 +651,6 @@ void ProjectSession::Pump() {
             pool_stage_->Commit();
             SfzLoader::FinishProjectLoad(true);
             bank_.RestoreProject(candidate_->bank_name, candidate_->bank);
-            bank_.map_ = scratch_->bank_map;
             MixerControlHandoff::Controls mix;
             mix.master_gain = scratch_->master_gain;
             for (uint8_t t = 0; t < kNumTracks; ++t)

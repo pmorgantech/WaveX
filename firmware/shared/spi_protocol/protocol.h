@@ -34,7 +34,9 @@ namespace Protocol {
 // 14: MSG_BANK_IMPORT copies selected Bank slots into the Instrument Pool;
 //     Bank status gains the import ops and BANK_POOL_FULL; MSG_BANK_IMPORT_RESULT
 //     reports each selected sound's destination slot; MSG_BANK_EXPORT saves
-//     Instrument Pool slots as a new Bank; TrackBindingMessage appends pool_slot.
+//     Instrument Pool slots as a new Bank; TrackBindingMessage appends pool_slot;
+//     Program Change selects resident Pool slots and the Bank Select map
+//     (MSG_BANK_MAP_OP/STATUS) is retired.
 static const uint32_t PROTOCOL_VERSION = 14;
 
 // Boot-local Pool IDs must never authorize work in another backend boot.
@@ -233,8 +235,7 @@ enum MessageType : uint8_t {
     MSG_BROWSE_PAGE_RESP = 0x94,
     MSG_SAMPLE_LOAD_REQ = 0x95,  // Correlated resident load, payload version 1
     MSG_SAMPLE_LOAD_REPLY = 0x96,
-    MSG_BANK_MAP_OP = 0x97,  // E->D: Project-wide MIDI Bank assignments
-    MSG_BANK_MAP_STATUS = 0x98,
+    // 0x97/0x98 reserved: retired Bank Select map (protocol 14).
     MSG_BANK_IMPORT = 0x99,         // E->D: copy selected Bank slots into the Instrument Pool
     MSG_BANK_IMPORT_RESULT = 0x9A,  // D->E: destination slot of every imported sound
     MSG_BANK_EXPORT = 0x9B,         // E->D: save Instrument Pool slots as a new Bank
@@ -2461,33 +2462,9 @@ inline bool IsValidBankStatus(const BankStatusMessage& m) {
                    : m.active_request_id == 0);
 }
 
-// Project-wide Bank Select map. Mutations assign the currently open Bank or
-// clear one number; revision guards both that source and the mapping.
-constexpr uint8_t BANK_MAP_CAPACITY = 128;
-enum BankMapOp : uint8_t { BANK_MAP_GET, BANK_MAP_ASSIGN, BANK_MAP_CLEAR };
-struct BankMapOpMessage {
-    uint32_t request_id = 0, revision = 0;
-    uint16_t number = 0;  // raw (CC0 << 7) | CC32, 0..16383
-    uint8_t op = BANK_MAP_GET, reserved = 0;
-} __attribute__((packed));
-struct BankMapStatusMessage {
-    uint32_t request_id = 0, revision = 1, completed_request_id = 0;
-    uint16_t number = 0;
-    uint8_t completed_op = BANK_MAP_GET, error = BANK_OK;
-    uint8_t busy = 0, loaded = 0, count = 0, reserved = 0;
-    char name[24]{}, current[24]{};
-} __attribute__((packed));
-inline bool IsValidBankMapOp(const BankMapOpMessage& m) {
-    return m.request_id && m.number < 16384 && m.op <= BANK_MAP_CLEAR && !m.reserved;
-}
-inline bool IsValidBankMapStatus(const BankMapStatusMessage& m) {
-    return m.request_id && m.revision && m.number < 16384 && m.completed_op <= BANK_MAP_CLEAR &&
-           m.error <= BANK_BAD_SLOT && m.busy <= 1 && m.loaded <= 1 &&
-           m.count <= BANK_MAP_CAPACITY && !m.reserved && std::memchr(m.name, 0, sizeof(m.name)) &&
-           std::memchr(m.current, 0, sizeof(m.current));
-}
-static_assert(sizeof(BankMapOpMessage) == 12 && sizeof(BankMapStatusMessage) == 68,
-              "Bank map wire sizes");
+// 0x97/0x98 (MSG_BANK_MAP_OP/STATUS, the Project Bank Select map) were retired
+// in protocol 14: Program Change selects resident Pool slots and CC0/CC32 are
+// ignored. Keep the IDs reserved for a future resident-bank address.
 
 // Song arrangement commands address stable Project slots. Structural edits are
 // stopped-only; playback borrows the frozen Project until callback release.
@@ -4007,10 +3984,6 @@ inline const char* MessageTypeName(uint8_t type) {
             return "BANK_IMPORT_RESULT";
         case MSG_BANK_EXPORT:
             return "BANK_EXPORT";
-        case MSG_BANK_MAP_OP:
-            return "BANK_MAP_OP";
-        case MSG_BANK_MAP_STATUS:
-            return "BANK_MAP_STATUS";
         case MSG_BANK_OP:
             return "BANK_OP";
         case MSG_BANK_STATUS:

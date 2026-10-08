@@ -155,9 +155,8 @@ sequence(u16 LE) | payload[0..2048] | crc16(u16 LE) | end(0x5A)
 | MSG_SAMPLE_SEAM_REQ | 0x8B | E→D | `SampleSeamRequest` | correlated check/snap with expected edit and content generation; foreground-only, native stereo policy |
 | MSG_SAMPLE_SEAM_STATUS | 0x8C | D→E | `SampleSeamStatus` | applied frame, moved/error, separate native-channel raw and effective seam jumps |
 | MSG_BANK_OP | 0x82 | E→D | `BankOpMessage` | named create/open/save-copy, store/clear-copy, confirmed Track recall and explicit sample preload |
-| MSG_MIDI_PROGRAM | 0x84 | E→D | `MidiProgramMessage` | raw channel/program; Daisy resolves enabled matching Tracks against the active Bank |
-| MSG_BANK_MAP_OP | 0x97 | E→D | `BankMapOpMessage` | Project-wide Bank mapping read/assign/clear |
-| MSG_BANK_MAP_STATUS | 0x98 | D→E | `BankMapStatusMessage` | correlated mapping snapshot and retained result |
+| MSG_MIDI_PROGRAM | 0x84 | E→D | `MidiProgramMessage` | raw channel/program; protocol 14: the Daisy points enabled matching Tracks at resident Instrument Pool slot `program`, with no card access |
+| (0x97/0x98) | — | — | — | reserved: the Bank Select map messages were retired in protocol 14 |
 | MSG_USB_STORAGE_OP | 0x9C | E→D | `UsbStorageOpMessage` (175 B) | correlated GET/BROWSE/COPY/CANCEL; source path and media identity, no file payload |
 | MSG_USB_STORAGE_STATUS | 0x9D | D→E | `UsbStorageStatusMessage` (706 B) | operation identity, state/error, progress and eight browser entries |
 | MSG_BANK_SLOT_OP | 0x85 | E→D | `BankSlotOpMessage` | copy/move an explicit source slot into a destination in a new named Bank |
@@ -718,27 +717,11 @@ the source file and leaving Tracks/Pool untouched. Status identifies the
 **destination** slot and retains the operation/request pair. Existing Bank
 busy, revision, name, free-space and publication rules apply.
 
-### Project Bank mapping
+### Project Bank mapping (retired)
 
-`BankMapOpMessage` (12 bytes) carries request ID, expected Bank revision, raw
-14-bit Bank number, GET/ASSIGN/CLEAR operation and a zero reserved byte.
-ASSIGN uses the backend's current saved Bank identity, so the revision check
-prevents assigning a file that changed after the UI read. CLEAR removes only
-that number. Neither performs card I/O or recalls a Track.
-
-`BankMapStatusMessage` (68 bytes) echoes request ID/number and contains revision,
-retained completed ID/op/error, busy/loaded flags, mapping count, reserved zero,
-mapped name and current Bank name. The table supports 128 entries. Full-table
-assignment reports BANK_NO_SPACE; missing active Bank reports BANK_NO_BANK.
-Edits reject stale revisions and competing jobs. GET is read-only; mutations
-are never automatically resent after reconnect. Successful edits advance the
-Bank revision, invalidating outstanding Bank mutation drafts too.
-
-CC0/32 use the existing MIDI CC message. They stage one Project-wide Bank
-address; Program Change resolves the map and atomically publishes the new Bank
-with the Track recall. See [Bank Select ownership and failure semantics](bank-persistence.md#project-wide-midi-bank-select).
-Both images need this additive extension; existing packet layouts and protocol
-version remain unchanged. Old peers cannot provide mapping status.
+`BankMapOpMessage`/`BankMapStatusMessage` (0x97/0x98) and the Project-wide
+Bank Select map were removed in protocol 14. CC0/CC32 are ignored; the IDs stay
+reserved. See [Bank persistence](bank-persistence.md#midi-bank-select-retired-2026-10-07).
 
 ### MIDI Program Change
 
@@ -748,14 +731,13 @@ channels raw 0–15, following the [MIDI 1.0 message summary](https://midi.org/s
 The shared parser supports Program Change running status and interleaved
 real-time bytes; DIN and USB use the same forwarding path.
 
-The foreground captures all enabled matching/Omni Tracks and performs one
-staged Bank recall, with a single target-mask stop acknowledgement before
-replacement. `BANK_PROGRAM_RECALL` (operation 8) is status-only and is rejected
-in `MSG_BANK_OP`; a UI message cannot use it to skip confirmation. Outcomes
-carry foreground-generated IDs in existing `BankStatusMessage`. Consumers match
-completion by operation **and** ID and invalidate the Pool cache on successful
-recall. Both images must be upgraded for this extension; existing wire layouts
-and operation values stay unchanged.
+Protocol 14: the foreground captures all enabled matching/Omni Tracks and points
+them at resident Instrument Pool slot `program` synchronously, stopping only the
+Tracks that change sound; there is no card access or Bank job.
+`BANK_PROGRAM_RECALL` (operation 8) is status-only and is rejected in
+`MSG_BANK_OP`. Outcomes carry a fresh foreground-generated ID in
+`BankStatusMessage` (`BANK_EMPTY_SLOT` for an empty slot, `BANK_AUDIO_BUSY` for
+a refused stop). Consumers match completion by operation **and** ID.
 
 `BANK_WITH_SAMPLES` uses flag bit 1 of `BankOpMessage` for `BANK_SAVE_COPY`
 only; bit 0 remains replacement confirmation. Other operations reject the
@@ -763,10 +745,10 @@ new bit. The packed message size and protocol number are unchanged, but both
 images need the new behavior before using the flag. Save completion retains
 the usual correlated `BankStatusMessage` outcome.
 
-Busy or unmatched events are not queued/replayed. No Bank, empty slot or failed
-staging preserves Track Instruments and uses existing Bank errors. See
-[Bank persistence](bank-persistence.md#midi-program-change-recall) for routing,
-new-Track defaults, opt-out and timing limitations.
+Busy or unmatched events are not queued/replayed. An empty slot or refused stop
+preserves Track Instruments. See
+[Bank persistence](bank-persistence.md#midi-program-change-resident-pool-slots-2026-10-07) for routing,
+new-Track defaults and opt-out.
 
 ### Melodic lane editing and capture
 

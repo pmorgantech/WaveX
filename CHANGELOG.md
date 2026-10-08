@@ -13,6 +13,10 @@ versioning and release process.
 
 ### Changed
 
+- MIDI Program Change selects a resident Instrument Pool slot: program n points
+  every matching Program-Change-enabled Track at Pool slot n immediately, with
+  no card access and no Bank needed. Only Tracks that change sound are stopped;
+  an empty slot changes nothing.
 - The working Instrument Pool holds 128 sounds instead of 32, matching a Bank
   and the MIDI Program Change range. The capacity is now
   `WAVEX_INSTRUMENT_POOL_CAPACITY` in `hardware_config.h`. Its SDRAM reservation
@@ -2562,6 +2566,10 @@ versioning and release process.
   says it should.
 
 ### Removed
+
+- MIDI Bank Select: the Project-wide Bank number map, its MIDI banks tab and
+  `MSG_BANK_MAP_OP`/`MSG_BANK_MAP_STATUS` (IDs 0x97/0x98 reserved). CC0/CC32 are
+  ignored; Project files skip old map chunks.
 
 - Withdrawn the ESP32-hosted USB sample importer, Storage USB role, MSC dependency
   and bulk UART file-transfer protocol. USB import belongs on Daisy with local

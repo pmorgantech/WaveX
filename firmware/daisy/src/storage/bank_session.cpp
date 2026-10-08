@@ -13,7 +13,7 @@ bool IsSlotTransfer(uint8_t op) {
     return op == BANK_COPY_SLOT || op == BANK_MOVE_SLOT;
 }
 bool IsRecall(uint8_t op) {
-    return op == BANK_RECALL || op == BANK_PROGRAM_RECALL;
+    return op == BANK_RECALL;
 }
 }  // namespace
 BankSession::BankSession(
@@ -45,8 +45,6 @@ bool BankSession::ProjectBankName(const char* path, char (&name)[24]) {
 }
 void BankSession::RestoreProject(const char* name, const BankFile::Index& index) {
     index_ = index;
-    selected_bank_ = 0;
-    bank_selected_ = false;
     status_.loaded = name[0] != 0;
     Protocol::detail::CopyWireString(status_.name, sizeof(status_.name), name);
     if (++status_.revision == 0)
@@ -296,93 +294,53 @@ bool BankSession::RequestExport(const BankExportMessage& request, bool external_
     phase_ = Phase::Begin;
     return true;
 }
-void BankSession::MapRequest(const BankMapOpMessage& request, bool external_busy) {
-    if (!IsValidBankMapOp(request))
-        return;
-    if (request.op != BANK_MAP_GET && !(map_status_.completed_request_id == request.request_id &&
-                                        map_status_.completed_op == request.op)) {
-        uint8_t error = BANK_OK;
-        if (Busy() || external_busy)
-            error = BANK_BUSY;
-        else if (request.revision != status_.revision)
-            error = BANK_STALE;
-        else if (request.op == BANK_MAP_ASSIGN && !status_.loaded)
-            error = BANK_NO_BANK;
-        else if (!map_.Set(request.number, request.op == BANK_MAP_ASSIGN ? status_.name : ""))
-            error = BANK_NO_SPACE;
-        else {
-            if (++status_.revision == 0)
-                ++status_.revision;
-            reply_ = true;
-        }
-        map_status_.completed_request_id = request.request_id;
-        map_status_.completed_op = request.op;
-        map_status_.error = error;
-    }
-    map_status_.request_id = request.request_id;
-    map_status_.revision = status_.revision;
-    map_status_.number = request.number;
-    map_status_.busy = Busy() || external_busy;
-    map_status_.loaded = status_.loaded;
-    map_status_.count = map_.Count();
-    const auto* mapped = map_.Find(request.number);
-    Protocol::detail::CopyWireString(
-        map_status_.name, sizeof(map_status_.name), mapped ? mapped : "");
-    Protocol::detail::CopyWireString(
-        map_status_.current, sizeof(map_status_.current), status_.name);
-    map_reply_ = true;
-}
-void BankSession::SelectBank(const MidiCcMessage& message, bool external_busy) {
-    if (!IsValidMidiCc(message) || (message.cc != 0 && message.cc != 32) || Busy() || external_busy)
-        return;
-    uint8_t tracks[kNumTracks];
-    const auto count = SfzLoader::TracksForMidiChannel(message.channel, tracks, kNumTracks);
-    for (uint8_t i = 0; i < count; ++i) {
-        if (!SfzLoader::TrackProgramChange(tracks[i]))
-            continue;
-        selected_bank_ = message.cc == 0 ? (selected_bank_ & 127) | (uint16_t(message.value) << 7)
-                                         : (selected_bank_ & 0x3f80) | message.value;
-        bank_selected_ = true;
-        return;
-    }
-}
+// Program Change selects a resident Instrument Pool slot (architecture.md
+// §5.3): program n is slot n for every matching Program-Change-enabled Track.
+// There is no card access, so it applies at once or not at all; a busy owner,
+// an unmatched channel or an invalid event is ignored without a queue.
 bool BankSession::ProgramChange(const MidiProgramMessage& message, bool external_busy) {
-    if (!IsValidMidiProgram(message) || Busy() || external_busy)
+    if (!IsValidMidiProgram(message) || Busy() || external_busy || SfzLoader::Busy())
         return false;  // never defer an event across storage/routing changes
     uint8_t tracks[kNumTracks];
     const uint8_t count = SfzLoader::TracksForMidiChannel(message.channel, tracks, kNumTracks);
     uint16_t targets = 0;
-    uint8_t source = 0;
     for (uint8_t i = 0; i < count; ++i)
-        if (SfzLoader::TrackProgramChange(tracks[i])) {
-            source = tracks[i];
-            targets |= static_cast<uint16_t>(1u << source);
-        }
+        if (SfzLoader::TrackProgramChange(tracks[i]))
+            targets |= static_cast<uint16_t>(1u << tracks[i]);
     if (!targets)
         return false;
     do {
         if (++program_id_ == 0)
             ++program_id_;
-    } while (program_id_ == status_.active_request_id ||
-             program_id_ == status_.completed_request_id);
-    BankOpMessage request;
-    request.request_id = program_id_;
-    request.revision = status_.revision;
-    request.op = BANK_PROGRAM_RECALL;
-    request.slot = message.program;
-    request.track = source;
-    if (bank_selected_) {
-        const auto* mapped = map_.Find(selected_bank_);
-        if (!mapped) {
-            status_.request_id = status_.completed_request_id = request.request_id;
-            status_.completed_op = BANK_PROGRAM_RECALL;
-            status_.error = BANK_NOT_FOUND;
-            reply_ = true;
-            return false;
-        }
-        Protocol::detail::CopyWireString(request.name, sizeof(request.name), mapped);
+    } while (program_id_ == status_.completed_request_id);
+    status_.request_id = status_.completed_request_id = program_id_;
+    status_.completed_op = BANK_PROGRAM_RECALL;
+    reply_ = true;
+    const auto* live = SfzLoader::WorkingInstruments();
+    const auto* record =
+        live && message.program < InstrumentPool::kCapacity ? &live->At(message.program) : nullptr;
+    if (!record || !record->id) {
+        status_.error = BANK_EMPTY_SLOT;  // the Tracks keep their current sound
+        return false;
     }
-    return BeginRequest(request, false, targets);
+    uint16_t changing = 0;
+    for (uint8_t t = 0; t < kNumTracks; ++t)
+        if ((targets & (1u << t)) && SfzLoader::TrackInstrumentId(t) != record->id)
+            changing |= static_cast<uint16_t>(1u << t);
+    if (changing && (!boundary_.stop_tracks || !boundary_.stop_tracks(changing))) {
+        if (boundary_.publish)
+            boundary_.publish();
+        status_.error = BANK_AUDIO_BUSY;
+        return false;
+    }
+    bool assigned = true;
+    for (uint8_t t = 0; t < kNumTracks; ++t)
+        if (changing & (1u << t))
+            assigned &= SfzLoader::AssignInstrument(pool_, t, record->id, record->revision);
+    if (changing && boundary_.publish)
+        boundary_.publish();
+    status_.error = assigned ? BANK_OK : BANK_DEPENDENCY;
+    return assigned;
 }
 bool BankSession::BeginRequest(const BankOpMessage& request,
                                bool external_busy,
@@ -409,11 +367,9 @@ bool BankSession::BeginRequest(const BankOpMessage& request,
         return reject(BANK_STALE);
     if (!IsRecall(request.op) && request.op != BANK_PRELOAD && !BankFile::ValidName(request.name))
         return reject(BANK_BAD_NAME);
-    const bool mapped_recall = request.op == BANK_PROGRAM_RECALL && request.name[0];
-    if (request.op >= BANK_SAVE_COPY && !status_.loaded && !mapped_recall)
+    if (request.op >= BANK_SAVE_COPY && !status_.loaded)
         return reject(BANK_NO_BANK);
-    if ((IsRecall(request.op) || request.op == BANK_CLEAR_COPY) && !status_.occupied &&
-        !mapped_recall)
+    if ((IsRecall(request.op) || request.op == BANK_CLEAR_COPY) && !status_.occupied)
         return reject(BANK_EMPTY_SLOT);
     if (IsSlotTransfer(request.op)) {
         if (source_slot == request.slot)
@@ -605,11 +561,7 @@ void BankSession::Pump() {
                     phase_ = Phase::PreloadNext;
                     break;
                 }
-                if (!file_.ReadInstrument(request_.op == BANK_PROGRAM_RECALL && request_.name[0]
-                                              ? request_.name
-                                              : status_.name,
-                                          request_.slot,
-                                          candidate_->document)) {
+                if (!file_.ReadInstrument(status_.name, request_.slot, candidate_->document)) {
                     Finish(FileError());
                     break;
                 }
@@ -688,8 +640,6 @@ void BankSession::Pump() {
                 }
                 phase_ = Phase::Index;
             } else if (file_.Status() == R::Indexed) {
-                selected_bank_ = 0;
-                bank_selected_ = false;
                 index_ = file_.Index();
                 status_.loaded = 1;
                 Protocol::detail::CopyWireString(status_.name, sizeof(status_.name), request_.name);
@@ -711,8 +661,6 @@ void BankSession::Pump() {
                 Finish(FileError());
                 break;
             }
-            selected_bank_ = 0;
-            bank_selected_ = false;
             index_ = file_.Index();
             status_.loaded = 1;
             Protocol::detail::CopyWireString(status_.name, sizeof(status_.name), request_.name);
@@ -992,13 +940,6 @@ void BankSession::Pump() {
                 break;
             }
             stage_->Commit();
-            if (request_.op == BANK_PROGRAM_RECALL && request_.name[0]) {
-                index_ = file_.Index();
-                status_.loaded = 1;
-                Protocol::detail::CopyWireString(status_.name, sizeof(status_.name), request_.name);
-                if (++status_.revision == 0)
-                    ++status_.revision;
-            }
             if (boundary_.publish)
                 boundary_.publish();
             Finish(BANK_OK);

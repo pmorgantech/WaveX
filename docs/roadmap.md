@@ -213,18 +213,11 @@ subject to the callback checkpoint:
      1. Retire Bank Preload and selected-Track recall (Bank import and
         Save as Bank replace them), with their wire operations and UI.
         The Banks page now provides Add, Replace and Save as Bank.
-     2. Program Change selects Pool slot n for every matching
-        Program-Change-enabled Track, with no card access; empty slots are
-        ignored and reported. Remove card recall,
-        Bank Select CC handling and the Project bank map with their wire
-        operations; ignore CC0/CC32 consistently, keeping protocol/file room
-        for a future resident bank.
-        Bank import on the Banks page fills numbered slots.
-     3. Identity-addressed Pool commands: import and Duplicate into a chosen
+     2. Identity-addressed Pool commands: import and Duplicate into a chosen
         slot, Copy/Move between Pool slots and Assign to Track, exposed in the
         Pool slot view, with Export selected (`MSG_BANK_EXPORT` with a Pool
         selection) and the Pool's own slot list.
-     4. **Project Load: preflight, confirm, replace (decided 2026-10-07).**
+     3. **Project Load: preflight, confirm, replace (decided 2026-10-07).**
         Load currently stages a complete candidate set beside the live one, so
         at 128 slots it needs room for both. Preflight the new Project against
         memory as if the current set were released (explicit pins and unsaved
@@ -319,7 +312,7 @@ it owns bench procedures, blockers, image identities and results. The Phase 2
 gate above remains open until its linked checks pass. In particular, the new
 brightness, browser and portable Bank checks remain in HV-018c, HV-034 and
 HV-038; full-Bank recovery and Instrument portable saves remain in HV-016 and
-HV-036. Project-wide MIDI Bank Select remains in HV-037.
+HV-036. Resident Program Change acceptance is HV-048 step 7.
 
 ### Composition and performance workflows
 
@@ -646,6 +639,9 @@ read failures at HV-023 before claiming recovery acceptance.
   locks drawn from the Pool; "Make unique" for a shared sound; pad settings
   (choke, output, note) kept separate from pad content. Purge-unused was
   recommended and declined by the user. Each needs a user decision first.
+- **HIL coverage for resident Program Change** needs a Daisy console readback of
+  Pool slots (slot, identity, name) so tests can address slots; the earlier
+  card-recall block was removed from `test_bank_files.py` (2026-10-07).
 - **Sounds, sets and memory study follow-ups (2026-10-07, undecided).** From the
   [study](research/sounds-sets-memory.md):
   - A named **Setup** that recalls each Track's Instrument choice (and chosen

@@ -144,8 +144,6 @@ struct InterMcuCapture {
     int bank_status_calls = 0;
     int bank_import_result_calls = 0;
     WaveX::Protocol::BankImportResultMessage bank_import_result;
-    int bank_map_status_calls = 0;
-    WaveX::Protocol::BankMapStatusMessage bank_map_status;
     WaveX::Protocol::BankStatusMessage bank_status;
     int project_status_calls = 0;
     WaveX::Protocol::ProjectStatusMessage project_status;
