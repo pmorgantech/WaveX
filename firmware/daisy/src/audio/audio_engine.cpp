@@ -3880,7 +3880,9 @@ void OnInstrumentOp(const InstOpMessage& request) {
     if (SfzLoader::Begin(request) &&
         (request.op == INST_OP_NEW_KEYBOARD || request.op == INST_OP_SFZ_LOAD ||
          request.op == INST_OP_NEW || request.op == INST_OP_SET_PAD_SAMPLE)) {
-        ClearSequencerVoiceMap(static_cast<uint16_t>(1u << request.slot));
+        // A Pool-slot import creates an unassigned sound; no Track's voices change.
+        if (!(request.flags & INST_OP_FLAG_POOL_SLOT))
+            ClearSequencerVoiceMap(static_cast<uint16_t>(1u << request.slot));
         // Streaming audition and instrument import share FatFs/SD bandwidth.
         // A load owns storage until its cooperative state machine completes.
         CloseWav();

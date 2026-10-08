@@ -334,7 +334,7 @@ Replace invalidates the ESP32's cached Pool view.
 
 | Operation | Destination | Tracks | Live PCM |
 |---|---|---|---|
-| `BANK_IMPORT_ADD` | Each sound's own slot number when free, otherwise the first free slot. Own numbers are reserved before any sound moves, so a moved sound never takes a later selection's number | Unchanged; no voice stop | Never retired |
+| `BANK_IMPORT_ADD` | Each sound's own slot number when free, otherwise the first free slot. Own numbers are reserved before any sound moves, so a moved sound never takes a later selection's number. Protocol 15: with `destination` set and one Bank slot selected, that chosen empty Pool slot (`BANK_STALE` if it has filled) | Unchanged; no voice stop | Never retired |
 | `BANK_IMPORT_REPLACE` | The same slot numbers; requires `BANK_CONFIRM_REPLACE` | Every Track that used a replaced sound now references the imported sound in that slot; only those Tracks are stopped | Retired at commit when no other sound, pin or voice holds it |
 
 `BANK_IMPORT_ALL` (**Replace complete set**, also confirmed) makes the Pool the
@@ -342,7 +342,8 @@ whole Bank: every occupied Bank slot at its own number and every other Pool
 slot empty. It sends an empty selection; an empty Bank is refused.
 
 Refusals happen before any card work: a stale revision, no open Bank, an empty
-selected slot, missing confirmation, or too few free Pool slots
+selected slot, missing confirmation, a chosen destination slot that is no longer
+empty (`BANK_STALE`), or too few free Pool slots
 (`BANK_POOL_FULL`); they produce a status only. The destinations are planned up
 front. After an accepted import completes, its `MSG_BANK_STATUS` is followed by
 one `MSG_BANK_IMPORT_RESULT` giving each Bank slot's destination and the number

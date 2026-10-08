@@ -40,7 +40,10 @@ namespace Protocol {
 //     Preload (BankOpMessage ops 6 and 7, values reserved). MSG_POOL_PAGE_REQ/
 //     MSG_POOL_PAGE read Instrument Pool slots and MSG_POOL_OP/MSG_POOL_STATUS
 //     assign, duplicate, move, rename, remove and create sounds by slot.
-static const uint32_t PROTOCOL_VERSION = 14;
+// 15: INST_OP_FLAG_POOL_SLOT loads a WXI/SFZ into a chosen or first free Pool
+//     slot without a Track; BankImportMessage::destination places a single
+//     Add selection at a chosen Pool slot.
+static const uint32_t PROTOCOL_VERSION = 15;
 
 // Boot-local Pool IDs must never authorize work in another backend boot.
 inline bool SameBackendSession(uint64_t expected, uint64_t actual) {
@@ -2362,21 +2365,32 @@ inline bool IsValidBankSlotOp(const BankSlotOpMessage& m) {
 // nothing. BANK_IMPORT_ALL ignores the selection (send it empty): after a
 // preflight it releases every working sound and loads every occupied Bank
 // slot at its own number, one sound at a time; late failures are listed.
+// Add with `destination` set copies exactly one selected Bank slot into that
+// Pool slot, which must be empty (BANK_STALE otherwise); BANK_IMPORT_NONE keeps
+// the own-number-else-first-free placement.
+constexpr uint8_t BANK_IMPORT_NONE = 0xFF;
 struct BankImportMessage {
     uint32_t request_id = 0;
     uint32_t revision = 0;  // Bank revision the selection was made against
     uint8_t op = BANK_IMPORT_ADD;
-    uint8_t flags = 0;  // BANK_CONFIRM_REPLACE only
-    uint8_t reserved[2]{};
+    uint8_t flags = 0;                       // BANK_CONFIRM_REPLACE only
+    uint8_t destination = BANK_IMPORT_NONE;  // BANK_IMPORT_ADD of one slot only
+    uint8_t reserved = 0;
     uint32_t selection[4]{};
 } __attribute__((packed));
 static_assert(sizeof(BankImportMessage) == 28, "Bank import wire size");
 inline bool IsValidBankImport(const BankImportMessage& m) {
     const bool any = m.selection[0] | m.selection[1] | m.selection[2] | m.selection[3];
+    unsigned count = 0;
+    for (const uint32_t word: m.selection)
+        for (uint32_t bits = word; bits; bits &= bits - 1)
+            ++count;
     return m.request_id &&
            (m.op == BANK_IMPORT_ADD || m.op == BANK_IMPORT_REPLACE || m.op == BANK_IMPORT_ALL) &&
-           !(m.flags & ~BANK_CONFIRM_REPLACE) && !m.reserved[0] && !m.reserved[1] &&
-           (m.op == BANK_IMPORT_ALL ? !any : any);
+           !(m.flags & ~BANK_CONFIRM_REPLACE) && !m.reserved &&
+           (m.op == BANK_IMPORT_ALL ? !any : any) &&
+           (m.destination == BANK_IMPORT_NONE ||
+            (m.op == BANK_IMPORT_ADD && m.destination < 128 && count == 1));
 }
 // Save as Bank (empty selection: every occupied Pool slot) or Export selected:
 // bit n of selection[n / 32] selects Instrument Pool slot n, written to the
@@ -2402,7 +2416,6 @@ inline bool IsValidBankExport(const BankExportMessage& m) {
 // The preflight fields estimate the selection's new sample audio (bytes and
 // distinct files not already resident) against what was free when it began;
 // all four are zero if the preflight did not complete.
-constexpr uint8_t BANK_IMPORT_NONE = 0xFF;
 struct BankImportResultMessage {
     uint32_t request_id = 0;
     uint8_t op = BANK_IMPORT_ADD;
@@ -2940,12 +2953,17 @@ enum InstOpCode : uint8_t {
 
 };
 
-// InstOpMessage::flags. Only INST_OP_SAVE takes a flag; any other bit, or a
+// InstOpMessage::flags. Each flag belongs to one op; any other bit, or a
 // flag on another op, is refused as a bad request.
 enum InstOpFlags : uint8_t {
-    // Copy every referenced WAV into instruments/<name>/ and write the zones'
-    // paths relative to the .wxi, so the file and its folder move as a unit.
+    // INST_OP_SAVE: copy every referenced WAV into instruments/<name>/ and write
+    // the zones' paths relative to the .wxi, so the file and its folder move as a unit.
     INST_OP_FLAG_WITH_SAMPLES = 1u << 0,
+    // INST_OP_SFZ_LOAD: `slot` is an Instrument Pool slot (0..127, or
+    // POOL_FIRST_FREE), not a Track. The sound is created there unassigned and
+    // no Track stops; an occupied slot is refused with INST_ERROR_EXISTS.
+    // Status replies echo the requested slot; LOAD_COMPLETE carries the slot used.
+    INST_OP_FLAG_POOL_SLOT = 1u << 1,
 };
 
 enum InstStatusState : uint8_t {

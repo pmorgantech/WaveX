@@ -154,6 +154,15 @@ bool BankSession::PlanImport(const BankImportMessage& request) {
         import_destination_[source] = destination;
         import_slots_.Set(destination);
     };
+    if (request.destination != BANK_IMPORT_NONE) {
+        // One selected Bank slot into the chosen empty Pool slot.
+        if (live->At(request.destination).id)
+            return false;
+        for (uint16_t slot = 0; slot < BankFile::kSlots; ++slot)
+            if (selected(slot))
+                place(slot, request.destination);
+        return true;
+    }
     if (request.op == BANK_IMPORT_REPLACE) {
         for (uint16_t slot = 0; slot < BankFile::kSlots; ++slot)
             if (selected(slot)) {
@@ -222,6 +231,10 @@ bool BankSession::RequestImport(const BankImportMessage& request, bool external_
             return reject(BANK_EMPTY_SLOT);
     if (request.op != BANK_IMPORT_ADD && !(request.flags & BANK_CONFIRM_REPLACE))
         return reject(BANK_CONFIRM_REQUIRED);
+    // The chooser saw this slot empty; a sound there now means its view is stale.
+    if (request.destination != BANK_IMPORT_NONE && SfzLoader::WorkingInstruments() &&
+        SfzLoader::WorkingInstruments()->At(request.destination).id)
+        return reject(BANK_STALE);
     if (!PlanImport(plan))
         return reject(BANK_POOL_FULL);
     request_ = BankOpMessage{};

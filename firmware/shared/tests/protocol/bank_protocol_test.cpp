@@ -200,9 +200,24 @@ TEST(BankProtocol, ImportRoundTripsAndRejectsInvalidFields) {
     request.flags = BANK_WITH_SAMPLES;
     EXPECT_FALSE(IsValidBankImport(request));
     request.flags = 0;
-    request.reserved[1] = 1;
+    request.reserved = 1;
     EXPECT_FALSE(IsValidBankImport(request));
-    request.reserved[1] = 0;
+    request.reserved = 0;
+    // A chosen destination places exactly one Add selection.
+    request.destination = 127;
+    EXPECT_TRUE(IsValidBankImport(request));
+    request.destination = 128;
+    EXPECT_FALSE(IsValidBankImport(request));
+    request.destination = 5;
+    request.selection[0] = 1u;
+    EXPECT_FALSE(IsValidBankImport(request));  // two slots selected
+    request.selection[0] = 0;
+    request.op = BANK_IMPORT_REPLACE;
+    request.flags = BANK_CONFIRM_REPLACE;
+    EXPECT_FALSE(IsValidBankImport(request));  // Add only
+    request.op = BANK_IMPORT_ADD;
+    request.flags = 0;
+    request.destination = BANK_IMPORT_NONE;
     for (uint8_t op:
          {uint8_t{BANK_STORE_COPY}, uint8_t{BANK_MOVE_SLOT}, uint8_t{BANK_IMPORT_ALL + 1}}) {
         request.op = op;

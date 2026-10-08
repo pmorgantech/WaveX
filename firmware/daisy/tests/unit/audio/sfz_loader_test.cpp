@@ -342,6 +342,55 @@ TEST_F(SfzLoaderTest, RuntimeReplacementWaitsForExplicitStopAcknowledgement) {
     EXPECT_TRUE(SfzLoader::TrackLoaded(0));
 }
 
+TEST_F(SfzLoaderTest, PoolSlotImportCreatesAnUnassignedSoundWithoutStoppingATrack) {
+    ASSERT_TRUE(Load(0));  // Pool slot 0, played by Track 0
+    const auto kit = SfzLoader::TrackInstrumentId(0);
+    const auto* instruments = SfzLoader::WorkingInstruments();
+    const auto import = [&](uint32_t id, uint8_t slot, uint8_t op = INST_OP_SFZ_LOAD) {
+        InstOpMessage request(id, slot, op, "/kits/kit.sfz");
+        request.flags = INST_OP_FLAG_POOL_SLOT;
+        const bool accepted = SfzLoader::Begin(request);
+        for (int pass = 0; pass < 200 && SfzLoader::Busy(); ++pass) {
+            EXPECT_EQ(SfzLoader::VoiceStopTrack(), 0xFF);
+            EXPECT_FALSE(SfzLoader::TrackLoading(0));
+            SfzLoader::Pump(pool_, memory_, io_.data(), static_cast<uint32_t>(io_.size()));
+        }
+        SfzLoader::PumpEditorReply();
+        return accepted;
+    };
+    WaveX::Comm::inst_status_replies.clear();
+    ASSERT_TRUE(import(5, 9));
+    ASSERT_FALSE(WaveX::Comm::inst_status_replies.empty());
+    EXPECT_EQ(WaveX::Comm::inst_status_replies.back().state, INST_STATUS_LOAD_COMPLETE);
+    EXPECT_EQ(WaveX::Comm::inst_status_replies.back().slot, 9);
+    ASSERT_NE(instruments->At(9).id, 0u);
+    EXPECT_EQ(instruments->Count(), 2);
+    EXPECT_EQ(SfzLoader::TrackInstrumentId(0), kit);
+    for (uint8_t track = 0; track < kNumTracks; ++track)
+        EXPECT_NE(SfzLoader::TrackInstrumentId(track), instruments->At(9).id);
+    const auto* shared = pool_.FindByPath("/kits/a.wav");
+    ASSERT_NE(shared, nullptr);
+    EXPECT_EQ(shared->used_by, 1u);  // Track 0 still, through slot 0 only
+    EXPECT_TRUE(shared->instrument_owners.Test(9));
+
+    // The first free slot, then refusals that change nothing.
+    ASSERT_TRUE(import(6, POOL_FIRST_FREE));
+    EXPECT_EQ(WaveX::Comm::inst_status_replies.back().state, INST_STATUS_LOAD_COMPLETE);
+    EXPECT_EQ(WaveX::Comm::inst_status_replies.back().slot, 1);
+    EXPECT_NE(instruments->At(1).id, 0u);
+    const auto count = instruments->Count();
+    EXPECT_FALSE(import(7, 9));
+    EXPECT_EQ(WaveX::Comm::inst_status_replies.back().state, INST_STATUS_FAILED);
+    EXPECT_EQ(WaveX::Comm::inst_status_replies.back().error, INST_ERROR_EXISTS);
+    EXPECT_EQ(WaveX::Comm::inst_status_replies.back().slot, 9);
+    EXPECT_FALSE(import(8, InstrumentPool::kCapacity));
+    EXPECT_EQ(WaveX::Comm::inst_status_replies.back().error, INST_ERROR_BAD_FILE);
+    EXPECT_FALSE(import(9, 2, INST_OP_SFZ_PROBE));  // the flag is a load's only
+    EXPECT_EQ(WaveX::Comm::inst_status_replies.back().error, INST_ERROR_BAD_FILE);
+    EXPECT_EQ(instruments->Count(), count);
+    EXPECT_EQ(SfzLoader::TrackInstrumentId(0), kit);
+}
+
 TEST_F(SfzLoaderTest, DistinctCollidingPathsLoadIndependentPcmAllocations) {
     const char first[] = "0:/samples/d458dfeb4949ec65.wav";
     const char second[] = "0:/samples/06da2fcf0c771773.wav";
@@ -2914,6 +2963,36 @@ TEST_F(SfzLoaderTest, BankImportAddKeepsFreeNumbersMovesOthersAndCommitsAllAtOnc
     // A delivered request id is never replayed.
     EXPECT_FALSE(bank.RequestImport(request));
     EXPECT_EQ(instruments->Count(), 4);
+}
+TEST_F(SfzLoaderTest, BankImportAddPlacesOneSoundAtAChosenEmptySlot) {
+    ASSERT_TRUE(Load(0));  // Pool slot 0
+    SaveBankDependency("Import", nullptr, 3, "/kits/a.wav");
+    WaveX::Storage::BankSession bank(
+        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
+    ASSERT_TRUE(bank.Request(BankRequest(bank, 1, BANK_OPEN, "Import")));
+    ASSERT_EQ(RunBank(bank), BANK_OK);
+    auto request = ImportRequest(bank, 2, BANK_IMPORT_ADD, {3});
+    request.destination = 40;
+    ASSERT_TRUE(bank.RequestImport(request));
+    EXPECT_EQ(bank.ImportDestination(3), 40);
+    ASSERT_EQ(RunBank(bank), BANK_OK);
+    bank.ReplySent();
+    ASSERT_TRUE(bank.ImportResultPending());
+    const auto& result = bank.ImportResult();
+    EXPECT_TRUE(IsValidBankImportResult(result));
+    EXPECT_EQ(result.destination[3], 40);
+    EXPECT_EQ(result.moved, 1);
+    bank.ImportResultSent();
+    const auto* instruments = SfzLoader::WorkingInstruments();
+    EXPECT_EQ(instruments->Count(), 2);
+    EXPECT_STREQ(instruments->At(40).sound.name, "Preload test");
+    EXPECT_EQ(instruments->At(3).id, 0u);
+    // The chooser saw slot 40 empty; now it is stale, and nothing changes.
+    request = ImportRequest(bank, 3, BANK_IMPORT_ADD, {3});
+    request.destination = 40;
+    EXPECT_FALSE(bank.RequestImport(request));
+    EXPECT_EQ(bank.Status().error, BANK_STALE);
+    EXPECT_EQ(instruments->Count(), 2);
 }
 TEST_F(SfzLoaderTest, BankImportFailureLeavesTheLivePoolAndSamplesUntouched) {
     ASSERT_TRUE(Load(0));

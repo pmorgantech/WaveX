@@ -225,6 +225,12 @@ versioning and release process.
 
 ### Added
 
+- Import into a chosen Instrument Pool slot (protocol 15): a WXI or SFZ load
+  with `INST_OP_FLAG_POOL_SLOT` creates an unassigned sound at a chosen empty
+  slot or the first free one without touching any Track, and a Bank Add of a
+  single slot can name its destination Pool slot. An occupied target is
+  refused and nothing changes. The Sounds page action follows.
+
 - Sounds page (UI v3): the 128-slot Project Instrument Pool as a 4x4 grid on
   eight pages, with Assign (Track picker, confirms before replacing), Duplicate
   to first free slot, Copy/Move with swap and Replace confirmation, Rename,

@@ -1,6 +1,6 @@
 # Inter-MCU Protocol — As-Built Wire Specification
 
-**Status**: As-built reference for the live UART framing in `firmware/shared/uart_protocol/uart_protocol.h` and the shared payload catalog in `firmware/shared/spi_protocol/protocol.h` (PROTOCOL_VERSION 14). Historical version references below describe the version at introduction; the current contract lives in `protocol.h`.
+**Status**: As-built reference for the live UART framing in `firmware/shared/uart_protocol/uart_protocol.h` and the shared payload catalog in `firmware/shared/spi_protocol/protocol.h` (PROTOCOL_VERSION 15). Historical version references below describe the version at introduction; the current contract lives in `protocol.h`.
 **Rule**: `protocol.h` is the contract. This document explains it; if they diverge, fix one of them in the same commit that changed the other. Every message type must have a round-trip test in `firmware/shared/tests/`.
 **Supersedes**: the former `communication-protocol.md`, which described an ESP32-S3 / ESP-master / 0xAA-sync design that was never what shipped. Deleted; see git history.
 
@@ -144,7 +144,7 @@ sequence(u16 LE) | payload[0..2048] | crc16(u16 LE) | end(0x5A)
 | MSG_MIDI_CC | 0x56 | E→D | `MidiCcMessage{cc, value, channel, reserved}` (4 B) | Raw CC; channel 0–15, cc/value 0–127, reserved zero. CC1 drives Track Mod Wheel; CC121 resets supported expression. |
 | MSG_MIDI_PRESSURE | 0x8D | E→D | `MidiPressureMessage{value, channel}` (2 B) | Channel pressure 0–127, channel 0–15; drives Track Pressure. |
 | MSG_SEQ_CLOCK_OUT | 0x57 | D→E | `SeqClockOutMessage{event, tick_seq, spp_beats16}` | Daisy audio-time Clock/transport to ESP32 DIN/USB output queues; physical timing gate open |
-| MSG_INST_OP | 0x60 | E→D | InstOpMessage | SFZ/WXI probe/load, modulation slot update, new drum Instrument, name, new-copy save, pad assignment/choke, and pad-map readback request; see Instrument editor below |
+| MSG_INST_OP | 0x60 | E→D | InstOpMessage | SFZ/WXI probe/load, modulation slot update, new drum Instrument, name, new-copy save, pad assignment/choke, and pad-map readback request; see Instrument editor below; protocol 15: `INST_OP_FLAG_POOL_SLOT` loads a WXI/SFZ into a chosen or first free Instrument Pool slot without a Track |
 | MSG_INST_STATUS | 0x61 | D→E | `InstStatusMessage{request_id, slot, op, state, flags, error, zone/sample counts, byte totals/progress, current_name[48]}` | preflight result plus total/current-WAV load progress; flags report missing/invalid WAVs and insufficient resident memory |
 | MSG_INST_ZONE_SYNC | 0x62 | D→E | InstZoneSyncMessage | sixteen-pad map, Instrument identity, busy state and retained mutation result |
 | MSG_INST_PAD_SOUND_OP | 0x65 | E→D | InstPadSoundOpMessage | read one pad or edit its cutoff/amp envelope inheritance |
@@ -160,7 +160,7 @@ sequence(u16 LE) | payload[0..2048] | crc16(u16 LE) | end(0x5A)
 | MSG_USB_STORAGE_OP | 0x9C | E→D | `UsbStorageOpMessage` (175 B) | correlated GET/BROWSE/COPY/CANCEL; source path and media identity, no file payload |
 | MSG_USB_STORAGE_STATUS | 0x9D | D→E | `UsbStorageStatusMessage` (706 B) | operation identity, state/error, progress and eight browser entries |
 | MSG_BANK_SLOT_OP | 0x85 | E→D | `BankSlotOpMessage` | copy/move an explicit source slot into a destination in a new named Bank |
-| MSG_BANK_IMPORT | 0x99 | E→D | `BankImportMessage` | protocol 14: copy selected open-Bank slots (128-bit selection) into the Instrument Pool; Add keeps free own slot numbers then first free, Replace needs `BANK_CONFIRM_REPLACE`, `BANK_IMPORT_ALL` (empty selection, confirmed) replaces the whole Pool with the Bank; outcome in `MSG_BANK_STATUS` with the import ops, `BANK_POOL_FULL` and `BANK_PARTIAL` ([Bank import](bank-persistence.md#instrument-pool-import-2026-10-07)) |
+| MSG_BANK_IMPORT | 0x99 | E→D | `BankImportMessage` | protocol 14: copy selected open-Bank slots (128-bit selection) into the Instrument Pool; Add keeps free own slot numbers then first free, Replace needs `BANK_CONFIRM_REPLACE`, `BANK_IMPORT_ALL` (empty selection, confirmed) replaces the whole Pool with the Bank; outcome in `MSG_BANK_STATUS` with the import ops, `BANK_POOL_FULL` and `BANK_PARTIAL`; protocol 15: `destination` places a single Add selection at a chosen empty Pool slot (`BANK_STALE` if it has filled) ([Bank import](bank-persistence.md#instrument-pool-import-2026-10-07)) |
 | MSG_BANK_EXPORT | 0x9B | E→D | `BankExportMessage` | protocol 14: Save as Bank (empty selection) or Export selected Instrument Pool slots to the same numbers of a new named Bank; never replaces a file; outcome `BANK_EXPORT` in `MSG_BANK_STATUS`, and the new Bank opens ([Save as Bank](bank-persistence.md#save-as-bank-and-export-selected-2026-10-07)) |
 | MSG_BANK_IMPORT_RESULT | 0x9A | D→E | `BankImportResultMessage` | protocol 14: sent once after an accepted import's completion status; the destination Pool slot of each Bank slot (0xFF = not imported), the count of sounds that moved, and the preflight's needed/available sample bytes and new/free sample records (zero if the preflight did not complete). Informational; a lost reply loses only this report |
 | MSG_POOL_PAGE_REQ | 0xB0 | E→D | `PoolPageReqMessage` (8 B) | protocol 14: read Instrument Pool slots page×16 to page×16+15; answered even while jobs run ([Pool slot commands](#instrument-pool-slot-commands)) |
@@ -301,11 +301,19 @@ spaces, hyphens and underscores, without leading/trailing spaces.
 
 `flags` (`InstOpFlags`) occupies the low byte of what was a zero `reserved`
 word, so the layout and `PROTOCOL_VERSION` are unchanged and an older frontend
-still asks for a plain save. SAVE alone accepts `INST_OP_FLAG_WITH_SAMPLES`
-("Save with samples", `track-and-patch-model.md` §3.3); any other flag, or a
-flag on another op, returns BAD_FILE. A copy runs one io-buffer chunk per main
-loop pass and reports only its completed id/error, like a plain save; the
-Track keeps playing.
+still asks for a plain save. SAVE accepts `INST_OP_FLAG_WITH_SAMPLES` ("Save
+with samples", `track-and-patch-model.md` §3.3) and SFZ_LOAD accepts
+`INST_OP_FLAG_POOL_SLOT`; any other flag, or a flag on another op, returns
+BAD_FILE. A copy runs one io-buffer chunk per main loop pass and reports only
+its completed id/error, like a plain save; the Track keeps playing.
+
+Protocol 15 adds `INST_OP_FLAG_POOL_SLOT` for SFZ_LOAD: the load creates
+an unassigned sound in a chosen empty Instrument Pool slot (0–127) or
+at the lowest free slot when `POOL_FIRST_FREE` is passed, without stopping,
+binding or changing any Track. An occupied slot is refused with
+`INST_ERROR_EXISTS`, an out-of-range slot with `INST_ERROR_BAD_FILE`,
+a full Pool with `INST_ERROR_NO_MEMORY`. Status replies echo the requested
+slot; `INST_STATUS_LOAD_COMPLETE` carries the Pool slot actually used.
 
 GET_PAD_MAP returns MSG_INST_ZONE_SYNC. Each response echoes the read id and
 retains the Track's completed mutation id/error, so retrying a read cannot

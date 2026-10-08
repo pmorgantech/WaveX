@@ -100,8 +100,10 @@ static Tracks* s_project_bank = nullptr;
 static SampleMetadataAuthority s_metadata_authority = SampleMetadataAuthority::AssetSidecar;
 static bool s_in_project_step = false;
 static bool s_project_samples_only = false;
+// Pool-only loads create an unassigned sound and bind no Track: Project and
+// Bank staging, and a live INST_OP_FLAG_POOL_SLOT import.
 static bool s_project_pool_only = false;
-static uint8_t s_project_slot = kNoInstrument;  // Pool slot a Project table entry restores into
+static uint8_t s_project_slot = kNoInstrument;  // Pool slot to create at; none = first free
 static uint16_t s_project_loaded_tracks = 0;
 static bool s_project_retains_instruments = false;
 static uint32_t s_last_import_id = 0;
@@ -346,6 +348,18 @@ void AbandonLoad(SamplePool* pool, SampleMemMgr* memory) {
         ls = LoadedSample{};
     }
     s_allocated = 0;
+}
+
+// A live INST_OP_FLAG_POOL_SLOT load, outside any Project or Bank lease.
+bool LivePoolOnly() {
+    return s_project_pool_only && !s_project_bank;
+}
+
+void BeginAllocation() {
+    s_allocated = 0;
+    s_index = 0;
+    s_phase = Phase::AllocateSample;
+    SendStatus(INST_STATUS_LOAD_BEGIN);
 }
 
 void Fail(SamplePool* pool, SampleMemMgr* memory, uint8_t error) {
@@ -1463,28 +1477,34 @@ bool Begin(const InstOpMessage& request) {
             return false;
         }
     }
-    if (request.slot >= kNumTracks || request.path[0] == '\0' ||
-        (request.op != INST_OP_SFZ_PROBE && request.op != INST_OP_SFZ_LOAD)) {
+    // A Pool-slot load addresses a Pool slot, never a Track.
+    const bool to_pool = request.op == INST_OP_SFZ_LOAD && request.flags == INST_OP_FLAG_POOL_SLOT;
+    const auto refuse = [&request](uint8_t error) {
         s_request = request;
         s_status = InstStatusMessage{};
         s_status.request_id = request.request_id;
         s_status.slot = request.slot;
         s_status.op = request.op;
-        SendStatus(INST_STATUS_FAILED, INST_ERROR_BAD_FILE);
+        SendStatus(INST_STATUS_FAILED, error);
         return false;
-    }
-
+    };
+    if ((!to_pool && (request.slot >= kNumTracks || request.flags)) || request.path[0] == '\0' ||
+        (request.op != INST_OP_SFZ_PROBE && request.op != INST_OP_SFZ_LOAD) ||
+        (to_pool && request.slot != POOL_FIRST_FREE && request.slot >= InstrumentPool::kCapacity))
+        return refuse(INST_ERROR_BAD_FILE);
+    if (to_pool && request.slot != POOL_FIRST_FREE && s_bank->Instruments().At(request.slot).id)
+        return refuse(INST_ERROR_EXISTS);
     if (request.op == INST_OP_SFZ_LOAD && !s_project_samples_only &&
-        s_bank->Instruments().Count() == InstrumentPool::kCapacity) {
-        s_request = request;
-        s_status = {};
-        s_status.request_id = request.request_id;
-        s_status.op = request.op;
-        s_status.slot = request.slot;
-        SendStatus(INST_STATUS_FAILED, INST_ERROR_NO_MEMORY);
-        return false;
-    }
+        s_bank->Instruments().Count() == InstrumentPool::kCapacity)
+        return refuse(INST_ERROR_NO_MEMORY);
     s_request = request;
+    if (to_pool) {
+        s_project_pool_only = true;
+        s_project_slot = request.slot == POOL_FIRST_FREE ? kNoInstrument : request.slot;
+        // Track-addressed bookkeeping below sees Track 0; ownership is rebuilt
+        // from the Pool at commit and no Track is stopped, bound or published.
+        s_request.slot = 0;
+    }
     s_request.path[sizeof(s_request.path) - 1] = '\0';
     s_status = InstStatusMessage{};
     s_status.request_id = request.request_id;
@@ -1519,7 +1539,7 @@ bool Busy() {
 }
 
 bool TrackLoading(uint8_t slot) {
-    return Busy() && s_request.slot == slot &&
+    return Busy() && s_request.slot == slot && !LivePoolOnly() &&
            (s_key_assignment || s_request.op == INST_OP_NEW_KEYBOARD ||
             s_request.op == INST_OP_SFZ_LOAD || s_request.op == INST_OP_NEW ||
             s_request.op == INST_OP_SET_PAD_SAMPLE || s_request.op == INST_OP_SET_MAP_MODE);
@@ -1643,10 +1663,7 @@ void ConfirmVoicesStopped(SamplePool& pool, SampleMemMgr& memory) {
     // Only this Track's holdings are released; every other Track's refs, and
     // the user's pinned samples, are untouched (they may be this import's
     // hits). Mod slots survive: a load is not an edit of them.
-    s_allocated = 0;
-    s_index = 0;
-    s_phase = Phase::AllocateSample;
-    SendStatus(INST_STATUS_LOAD_BEGIN);
+    BeginAllocation();
 }
 
 Allocation::Override TrackAllocation(uint8_t track) {
@@ -2273,6 +2290,8 @@ void Pump(SamplePool& pool, SampleMemMgr& memory, uint8_t* io_buffer, uint32_t i
                 Fail(&pool, &memory, INST_ERROR_UNSUPPORTED_SAMPLE);
             } else if (s_status.flags & INST_STATUS_EXCEEDS_MEMORY) {
                 Fail(&pool, &memory, INST_ERROR_TOO_LARGE);
+            } else if (LivePoolOnly()) {
+                BeginAllocation();  // a new unassigned sound: no Track voice to stop
             } else {
                 s_phase = Phase::AwaitVoiceStop;
             }
@@ -2459,6 +2478,8 @@ void Pump(SamplePool& pool, SampleMemMgr& memory, uint8_t* io_buffer, uint32_t i
                 // The mapper numbered samples 1..N within this document; the
                 // zones now name their Pool ids, and the Track takes its refs.
                 s_last_import_id = created->id;
+                if (LivePoolOnly())
+                    s_status.slot = s_bank->Instruments().Slot(created->id);
                 if (!s_project_pool_only) {
                     ReleaseTrack(pool, memory, s_request.slot);
                     s_bank->Assign(s_request.slot, created->id);
@@ -2479,18 +2500,23 @@ void Pump(SamplePool& pool, SampleMemMgr& memory, uint8_t* io_buffer, uint32_t i
                 if (InstrumentMap::PathIsSfz(s_request.path) || !ins.name[0])
                     std::snprintf(ins.name, sizeof(ins.name), "%s", Basename(s_request.path));
                 RefreshOwnership(pool);
-                PublishModSlots(s_request.slot);
+                if (!LivePoolOnly())
+                    PublishModSlots(s_request.slot);
             }
             s_status.loaded_bytes = s_total_bytes;
             s_status.current_loaded_bytes = s_status.current_bytes;
             SendStatus(INST_STATUS_LOAD_COMPLETE);
-            WaveX::Log::PrintLine("SFZ_LOAD: %s '%s' Track %u (%u zones, %u samples, %lu B)",
-                                  s_project_samples_only ? "preloaded" : "bound",
-                                  s_request.path,
-                                  (unsigned)s_request.slot,
-                                  (unsigned)s_mapped.zone_count,
-                                  (unsigned)s_plan.count,
-                                  (unsigned long)s_total_bytes);
+            WaveX::Log::PrintLine(
+                "SFZ_LOAD: %s '%s' %s %u (%u zones, %u samples, %lu B)",
+                s_project_samples_only ? "preloaded"
+                : LivePoolOnly()       ? "imported"
+                                       : "bound",
+                s_request.path,
+                LivePoolOnly() ? "Pool slot" : "Track",
+                LivePoolOnly() ? (unsigned)s_status.slot + 1u : (unsigned)s_request.slot,
+                (unsigned)s_mapped.zone_count,
+                (unsigned)s_plan.count,
+                (unsigned long)s_total_bytes);
             s_phase = Phase::Idle;
         } break;
 
