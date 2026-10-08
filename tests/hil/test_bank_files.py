@@ -1,4 +1,4 @@
-"""HV-016: real Bank UI/SD transactions and selected-Track recall.
+"""HV-016: real Bank UI/SD transactions and Bank import into the Pool.
 
 Replaces the live bench session, creates uniquely named Bank copies, and leaves
 those files for inspection. Source WAVs and existing saved files are preserved.
@@ -15,17 +15,27 @@ from test_project_files import _track
 from test_sequencer_tracks import (  # noqa: F401
     sequence_samples as sequence_samples_fixture,
 )
+from wavex_target import TargetError
+
+BANK_IMPORT_ADD = 11
 
 
-def _banks(esp):
+def _grid(esp):
     esp.open_menu("Project")
     esp.wait_state(trackready=1)
     esp.key("SHIFT")
     esp.wait_state(shift=1)
     esp.softkey("Banks")
-    # Banks (import grid) opens first; the file and slot tools are behind
-    # Shift > Slot tools until Preload and Track recall are retired.
     esp.wait_state(page="Banks", bankready=1)
+    if esp.state()["shift"] == "1":
+        esp.key("SHIFT")
+    esp.wait_state(shift=0)
+
+
+def _banks(esp):
+    # Banks (import grid) opens first; the file and slot tools are behind
+    # Shift > Slot tools.
+    _grid(esp)
     esp.key("SHIFT")
     esp.wait_state(shift=1)
     esp.softkey("Slot tools")
@@ -39,6 +49,30 @@ def _files(esp, enabled):
     if esp.state()["shift"] != str(int(enabled)):
         esp.key("SHIFT")
     esp.wait_state(shift=int(enabled))
+
+
+def _select(esp, slot, timeout=10.0):
+    """Select one occupied grid slot once its listing has been read."""
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            esp.page("SELECT", slot)
+            break
+        except TargetError:
+            if time.monotonic() >= deadline:
+                raise
+        time.sleep(0.1)
+    esp.wait_state(bankselected=1)
+
+
+def _add(esp, daisy, slot, record_property):
+    """Banks grid: Add selected imports one Bank slot as a new Pool sound."""
+    _grid(esp)
+    _select(esp, slot)
+    label = "Add selected"
+    stats = _operation(esp, daisy, label, BANK_IMPORT_ADD, record_property)
+    esp.wait_state(bankselected=0)
+    return stats
 
 
 def _operation(esp, daisy, label, op, record_property, confirm=False):
@@ -66,7 +100,7 @@ def _operation(esp, daisy, label, op, record_property, confirm=False):
     assert stats["op"] == str(op) and stats["error"] == "0", stats
     assert int(stats["pumps"]) > 0 and int(stats["max_us"]) > 0, stats
     esp.wait_state(bankready=1, bankpending=0, bankconfirm=0, bankerror=0)
-    # Distinct request IDs let repeated recall/copy measurements coexist.
+    # Distinct request IDs let repeated import/copy measurements coexist.
     key = f"bank_{op}_{stats['request']}"
     record_property(key, repr(stats))
     elapsed_ms = round((time.monotonic() - start) * 1000)
@@ -77,7 +111,7 @@ def _operation(esp, daisy, label, op, record_property, confirm=False):
 @pytest.mark.both
 @pytest.mark.sdcard
 @pytest.mark.usefixtures("empty_project")
-def test_bank_copy_recall_failure_isolation_and_service_timing(
+def test_bank_copy_import_failure_isolation_and_service_timing(
     esp32, daisy, sequence_samples, record_property
 ):
     esp = esp32
@@ -87,7 +121,6 @@ def test_bank_copy_recall_failure_isolation_and_service_timing(
     state = daisy.cmd("LFO", 0, 0)
     values = (4, 8, 0, 1, 0.01, 0.125, 0.75)
     _lfo(daisy, 891001, int(state["revision"]), 0, values)
-    saved_lfo = daisy.cmd("LFO", 0, 0)
     _track(esp, 1, trackloaded=1)
     for field, value, readback in (
         ("MIDI", 3, "midiin"),
@@ -116,22 +149,16 @@ def test_bank_copy_recall_failure_isolation_and_service_timing(
     esp.wait_state(bankoccupied=1, bankname=stored.replace(" ", "_"))
     assert daisy.state()["voices"] == "1"
 
-    # Cancellation must leave the Track and retained job identity unchanged.
-    prior = daisy.cmd("BANKSTATS", timeout=60)
-    esp.softkey("Recall")
-    esp.wait_state(bankconfirm=6)
-    esp.softkey("Cancel")
-    esp.wait_state(bankconfirm=0, bankready=1)
-    assert daisy.cmd("BANKSTATS", timeout=60)["request"] == prior["request"]
+    # Add selected is additive: the stored copy becomes a new Pool sound and
+    # the edited working sound, both Tracks and the sounding voice are kept.
     state = daisy.cmd("LFO", 0, 0)
     values = (0, 0, 1, 0, 100.0, 0.0, 0.0)
     _lfo(daisy, 891002, int(state["revision"]), 0, values)
-    _operation(esp, daisy, "Recall", 6, record_property, confirm=True)
-    restored = daisy.cmd("LFO", 0, 0)
-    fields = ("wave", "sync", "retrigger", "follow", "rate", "delay", "fade")
-    for key in fields:
-        assert restored[key] == saved_lfo[key], (key, restored, saved_lfo)
-    assert daisy.tracks()[1] == other_track
+    edited = daisy.cmd("LFO", 0, 0)
+    before_tracks = daisy.tracks()
+    _add(esp, daisy, 128, record_property)
+    assert daisy.cmd("LFO", 0, 0) == edited
+    assert daisy.tracks() == before_tracks
     assert daisy.state()["voices"] == "1"
     _track(esp, 1, trackloaded=1, midiin=3, mixgain=3900, mixpan=12000)
 
@@ -156,50 +183,26 @@ def test_bank_copy_recall_failure_isolation_and_service_timing(
     esp.softkey("Open")
     esp.wait_state(bankready=1, bankerror=3, bankname=stored.replace(" ", "_"))
     assert daisy.tracks()[1] == other_track
-    # A fresh PCM admission must also leave an unrelated sounding Track intact.
-    daisy.note(1, 60, on=False)
-    daisy.bind_track(1, second)
-    daisy.unload_sample(sample)
-    daisy.note(1, 60)
-    daisy.wait_state(voices=1)
-    assert sample not in daisy.samples()
-    _operation(esp, daisy, "Recall", 6, record_property, confirm=True)
-    assert len(daisy.samples()) == 2
+    # A repeat import is another new Pool sound; its shared PCM deduplicates.
+    # (Imported sounds own their samples, so a cold-PCM admission cannot be
+    # staged here until the Pool can delete sounds; unit tests cover it.)
+    before_tracks = daisy.tracks()
+    before_samples = set(daisy.samples())
+    _add(esp, daisy, 128, record_property)
+    assert set(daisy.samples()) == before_samples
+    assert daisy.tracks() == before_tracks
     assert daisy.state()["voices"] == "1"
-    assert daisy.cmd("LFO", 0, 0)["rate"] == saved_lfo["rate"]
     assert int(daisy.state()["underruns"]) == underruns
-    # Add a second occupied slot, then preload with one cold dependency and
-    # one shared by the sounding Track. The selected empty slot is irrelevant.
+    # Add a second occupied slot for the copy/move checks below.
     daisy.note(1, 60, on=False)
     daisy.bind_track(0, second)
-    _files(esp, False)
+    _banks(esp)
     esp.softkey("Next")
     esp.wait_state(bankready=1, bankslot=1, bankoccupied=0)
     esp.page("NAME", prefix + "E")
     _operation(esp, daisy, "Store copy", 4, record_property, confirm=True)
-    for sid in daisy.samples():
-        if sid != second:
-            daisy.unload_sample(sid)
-    before_tracks = daisy.tracks()
-    before_edit = daisy.cmd("EDIT", 0)
-    resident = set(daisy.samples())
-    assert resident == {second}
     daisy.note(1, 60)
     daisy.wait_state(voices=1)
-    _files(esp, False)
-    esp.softkey("Next")
-    esp.wait_state(bankready=1, bankslot=2, bankoccupied=0)
-    _operation(esp, daisy, "Preload", 7, record_property)
-    assert daisy.tracks() == before_tracks
-    assert daisy.cmd("EDIT", 0)["revision"] == before_edit["revision"]
-    assert daisy.state()["voices"] == "1"
-    preloaded = set(daisy.samples())
-    assert len(preloaded) == 2 and resident < preloaded
-    _operation(esp, daisy, "Preload", 7, record_property)
-    # Shared/repeated paths deduplicate.
-    assert set(daisy.samples()) == preloaded
-    assert int(daisy.state()["underruns"]) == underruns
-    daisy.note(1, 60, on=False)
     # Program Change now selects resident Pool slots (no Bank job); its HIL
     # coverage needs a Pool-slot console readback (roadmap backlog).
     assert int(daisy.state()["underruns"]) == underruns
@@ -249,14 +252,11 @@ def test_bank_copy_recall_failure_isolation_and_service_timing(
     esp.wait_state(bankslot=2, bankoccupied=0)
     esp.page("NAME", prefix + "G")
     _operation(esp, daisy, "Open", 2, record_property)
-    _files(esp, False)
-    esp.softkey("Previous")
-    esp.wait_state(bankready=1, bankslot=1, bankoccupied=1)
-    state = daisy.cmd("LFO", 2, 0)
-    values = (0, 0, 1, 0, 100.0, 0.0, 0.0)
-    _lfo(daisy, 891003, int(state["revision"]), 2, values)
-    _operation(esp, daisy, "Recall", 6, record_property, confirm=True)
-    assert daisy.cmd("LFO", 2, 0)["rate"] == saved_lfo["rate"]
+    esp.softkey("Back")  # Bank Manager -> Banks grid, now showing Bank G
+    esp.wait_state(page="Banks", bankready=1)
+    before_tracks = daisy.tracks()
+    _add(esp, daisy, 1, record_property)
+    assert daisy.tracks() == before_tracks
     assert daisy.state()["voices"] == "1"
     assert int(daisy.state()["underruns"]) == underruns
     daisy.note(1, 60, on=False)

@@ -5,7 +5,7 @@
 
 namespace WaveX::Storage {
 // Foreground Bank owner. All competing storage/Pool/Track edits are excluded
-// while Busy(). FIL windows stay in AXI SRAM; large recall scratch uses the
+// while Busy(). FIL windows stay in AXI SRAM; large import scratch uses the
 // sample allocator. Files are immutable: edits always publish named copies.
 class BankSession {
    public:
@@ -78,8 +78,6 @@ class BankSession {
         Index,
         Stage,
         Load,
-        Commit,
-        PreloadNext,
         ImportProbeNext,
         ImportNext,
         ImportCommit,
@@ -92,10 +90,7 @@ class BankSession {
     void CompleteSetSoundFailed();
     bool IsImport() const;
     bool PlanImport(const Protocol::BankImportMessage&);
-    bool BeginRequest(const Protocol::BankOpMessage&,
-                      bool external_busy,
-                      uint16_t targets,
-                      int source_slot = -1);
+    bool BeginRequest(const Protocol::BankOpMessage&, bool external_busy, int source_slot = -1);
     void Finish(uint8_t);
     void RefreshSlot();
     void Cleanup();
@@ -113,7 +108,7 @@ class BankSession {
     std::optional<AudioEngine::SamplePoolStage> stage_;
     Protocol::BankOpMessage request_;
     Protocol::BankStatusMessage status_;
-    uint16_t preload_slot_ = 0, recall_targets_ = 0;
+    uint16_t import_cursor_ = 0;       // next Bank slot of the active import
     InstrumentSlotMask import_slots_;  // destination Pool slots of the active import
     uint8_t import_destination_[BankFile::kSlots]{};
     uint8_t import_retarget_slot_[AudioEngine::kNumTracks]{};

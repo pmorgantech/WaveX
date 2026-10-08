@@ -36,7 +36,8 @@ namespace Protocol {
 //     reports each selected sound's destination slot; MSG_BANK_EXPORT saves
 //     Instrument Pool slots as a new Bank; TrackBindingMessage appends pool_slot;
 //     Program Change selects resident Pool slots and the Bank Select map
-//     (MSG_BANK_MAP_OP/STATUS) is retired.
+//     (MSG_BANK_MAP_OP/STATUS) is retired, as are Bank recall into a Track and
+//     Preload (BankOpMessage ops 6 and 7, values reserved).
 static const uint32_t PROTOCOL_VERSION = 14;
 
 // Boot-local Pool IDs must never authorize work in another backend boot.
@@ -2293,10 +2294,10 @@ enum BankOpCode : uint8_t {
     BANK_SAVE_COPY,
     BANK_STORE_COPY,
     BANK_CLEAR_COPY,
-    BANK_RECALL,
-    BANK_PRELOAD,
-    BANK_PROGRAM_RECALL,  // status only; initiated by MSG_MIDI_PROGRAM
-    BANK_COPY_SLOT,       // MSG_BANK_SLOT_OP only
+    BANK_RETIRED_RECALL,   // 6: selected-Track recall, retired 2026-10-07; value reserved
+    BANK_RETIRED_PRELOAD,  // 7: sample preload, retired 2026-10-07; value reserved
+    BANK_PROGRAM_RECALL,   // status only; initiated by MSG_MIDI_PROGRAM
+    BANK_COPY_SLOT,        // MSG_BANK_SLOT_OP only
     BANK_MOVE_SLOT,
     BANK_IMPORT_ADD,      // MSG_BANK_IMPORT only: own slot number if free, else first free
     BANK_IMPORT_REPLACE,  // MSG_BANK_IMPORT only: same slot numbers; needs BANK_CONFIRM_REPLACE
@@ -2444,7 +2445,7 @@ struct BankStatusMessage {
 } __attribute__((packed));
 static_assert(sizeof(BankOpMessage) == 36 && sizeof(BankStatusMessage) == 72, "Bank wire sizes");
 inline bool IsValidBankOp(const BankOpMessage& m) {
-    return m.request_id && m.op <= BANK_PRELOAD && m.slot < 128 && m.track < 16 &&
+    return m.request_id && m.op <= BANK_CLEAR_COPY && m.slot < 128 && m.track < 16 &&
            !(m.flags & ~(BANK_CONFIRM_REPLACE | BANK_WITH_SAMPLES)) &&
            (!(m.flags & BANK_WITH_SAMPLES) || m.op == BANK_SAVE_COPY);
 }

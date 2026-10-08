@@ -210,14 +210,11 @@ subject to the callback checkpoint:
      [slot, Bank and Program Change decisions](architecture.md#numbered-pool-slots-bank-load-and-program-change-decided-2026-10-06)
      (rationale in the [groovebox survey](research/groovebox-sound-organization.md)
      and the [sounds, sets and memory study](research/sounds-sets-memory.md)):
-     1. Retire Bank Preload and selected-Track recall (Bank import and
-        Save as Bank replace them), with their wire operations and UI.
-        The Banks page now provides Add, Replace and Save as Bank.
-     2. Identity-addressed Pool commands: import and Duplicate into a chosen
+     1. Identity-addressed Pool commands: import and Duplicate into a chosen
         slot, Copy/Move between Pool slots and Assign to Track, exposed in the
         Pool slot view, with Export selected (`MSG_BANK_EXPORT` with a Pool
         selection) and the Pool's own slot list.
-     3. **Project Load: preflight, confirm, replace (decided 2026-10-07).**
+     2. **Project Load: preflight, confirm, replace (decided 2026-10-07).**
         Load currently stages a complete candidate set beside the live one, so
         at 128 slots it needs room for both. Preflight the new Project against
         memory as if the current set were released (explicit pins and unsaved
@@ -231,7 +228,10 @@ subject to the callback checkpoint:
      the same amount in the foreground; Replace selected slots keeps the old
      and new samples of those slots resident together until commit; full-Bank
      load time and foreground stalls; a dense Bank can exceed the 1,024
-     distinct-sample limit or the 60 MiB arena and will be refused.
+     distinct-sample limit or the 60 MiB arena and will be refused. Every
+     Bank document read rescans the whole Bank index, and Replace complete set
+     reads each document twice (probe, then load), so a full Bank costs 256
+     index scans (about 5 million host pumps in the 128-slot test).
 
 **Gate:** import a card sample without changing any Track, create and audition
 an unassigned Instrument, then assign it explicitly and hear it on the Keys; build and
@@ -642,6 +642,11 @@ read failures at HV-023 before claiming recovery acceptance.
 - **HIL coverage for resident Program Change** needs a Daisy console readback of
   Pool slots (slot, identity, name) so tests can address slots; the earlier
   card-recall block was removed from `test_bank_files.py` (2026-10-07).
+- **Bank HIL after the Recall/Preload retirement (2026-10-07).**
+  `test_bank_files.py` now imports with the Banks page's Add selected; those
+  steps are unrun on hardware (HV-016). Its cold-PCM admission step was dropped
+  because imported sounds own their samples and cannot be unloaded; restore it
+  once the Pool can delete a sound.
 - **Sounds, sets and memory study follow-ups (2026-10-07, undecided).** From the
   [study](research/sounds-sets-memory.md):
   - A named **Setup** that recalls each Track's Instrument choice (and chosen

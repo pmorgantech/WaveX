@@ -2632,13 +2632,6 @@ bool BeginProjectDocument(uint8_t track, const Wxi::InstrumentFile& document) {
     s_phase = Phase::ProbeSample;
     return true;
 }
-bool BeginProjectPreload(const Wxi::InstrumentFile& document) {
-    if (!BeginProjectDocument(0, document))
-        return false;
-    s_project_samples_only = true;
-    s_project_loaded_tracks &= static_cast<uint16_t>(~1u);
-    return true;
-}
 bool BeginProjectDocumentAt(const Wxi::InstrumentFile& document, uint8_t slot) {
     if (slot >= InstrumentPool::kCapacity || !s_project_bank || !s_project_retains_instruments ||
         s_project_bank->Instruments().At(slot).id)
@@ -2826,49 +2819,23 @@ void CancelProjectTrack(SamplePool& pool, SampleMemMgr& memory) {
     s_in_project_step = false;
     s_bank = live;
 }
-bool FinishProjectLoad(bool commit, int only_track, uint16_t recall_targets) {
-    if (only_track < -1 || only_track >= kNumTracks)
-        return false;
+bool FinishProjectLoad(bool commit) {
     if (!s_project_bank || s_phase != Phase::Idle || (commit && s_project_failed))
         return false;
-    if (only_track >= 0) {
-        if (!s_project_retains_instruments)
-            return false;
-        if (!recall_targets)
-            recall_targets = static_cast<uint16_t>(1u << only_track);
-        if (!(recall_targets & (1u << only_track)))
-            return false;
-    } else if (recall_targets)
-        return false;
-    if (commit) {
-        if (only_track < 0)
-            s_bank->CopyStateFrom(*s_project_bank);
-        else {
-            s_bank->Instruments() = s_project_bank->Instruments();
-            const auto id = s_project_bank->At(static_cast<uint8_t>(only_track)).instrument_id;
-            for (uint8_t track = 0; track < kNumTracks; ++track)
-                if (recall_targets & (1u << track))
-                    s_bank->Assign(track, id);
-        }
-    }
+    if (commit)
+        s_bank->CopyStateFrom(*s_project_bank);
     s_project_bank = nullptr;
     s_metadata_authority = SampleMetadataAuthority::AssetSidecar;
     s_project_samples_only = false;
     if (commit) {
-        if (only_track < 0)
-            ApplyAllSoundUndo();
+        ApplyAllSoundUndo();
         for (uint8_t track = 0; track < kNumTracks; ++track) {
-            if (only_track >= 0 && !(recall_targets & (1u << track)))
-                continue;
-            SoundUndo(track).Apply();
             ++s_sample_epoch[track];
             s_pcm_dirty[track] = false;
-            if (only_track < 0) {
-                s_allocation_dirty[track] = false;
-                BumpArpRevision(track);
-                s_arp_completed[track] = 0;
-                s_arp_error[track] = 0;
-            }
+            s_allocation_dirty[track] = false;
+            BumpArpRevision(track);
+            s_arp_completed[track] = 0;
+            s_arp_error[track] = 0;
             BumpBindingRevision(track);
             PublishModSlots(track);
         }

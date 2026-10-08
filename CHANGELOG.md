@@ -2571,6 +2571,11 @@ versioning and release process.
   `MSG_BANK_MAP_OP`/`MSG_BANK_MAP_STATUS` (IDs 0x97/0x98 reserved). CC0/CC32 are
   ignored; Project files skip old map chunks.
 
+- Bank Manager Recall (one Bank slot into the selected Track) and Preload (pin
+  every Bank sample): sounds now load with the Banks page's Add, Replace and
+  Replace all. `MSG_BANK_OP` rejects operations 6 and 7, whose values stay
+  reserved; Slot tools keeps the file and slot copy/move operations.
+
 - Withdrawn the ESP32-hosted USB sample importer, Storage USB role, MSC dependency
   and bulk UART file-transfer protocol. USB import belongs on Daisy with local
   USB-to-SD copies; ESP32 OTG remains dedicated to MIDI. Daisy implementation

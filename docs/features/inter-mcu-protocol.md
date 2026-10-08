@@ -154,7 +154,7 @@ sequence(u16 LE) | payload[0..2048] | crc16(u16 LE) | end(0x5A)
 | MSG_SAMPLE_FILE_STATUS | 0x8A | D→E | `SampleFileStatusMessage` (274 B) | busy/active ID, retained completed ID/op/error, progress and completed destination path |
 | MSG_SAMPLE_SEAM_REQ | 0x8B | E→D | `SampleSeamRequest` | correlated check/snap with expected edit and content generation; foreground-only, native stereo policy |
 | MSG_SAMPLE_SEAM_STATUS | 0x8C | D→E | `SampleSeamStatus` | applied frame, moved/error, separate native-channel raw and effective seam jumps |
-| MSG_BANK_OP | 0x82 | E→D | `BankOpMessage` | named create/open/save-copy, store/clear-copy, confirmed Track recall and explicit sample preload |
+| MSG_BANK_OP | 0x82 | E→D | `BankOpMessage` | named create/open/save-copy and store/clear-copy (Track recall and preload retired, values 6/7 reserved) |
 | MSG_MIDI_PROGRAM | 0x84 | E→D | `MidiProgramMessage` | raw channel/program; protocol 14: the Daisy points enabled matching Tracks at resident Instrument Pool slot `program`, with no card access |
 | (0x97/0x98) | — | — | — | reserved: the Bank Select map messages were retired in protocol 14 |
 | MSG_USB_STORAGE_OP | 0x9C | E→D | `UsbStorageOpMessage` (175 B) | correlated GET/BROWSE/COPY/CANCEL; source path and media identity, no file payload |
@@ -692,23 +692,18 @@ bounds are rejected; names use the Bank file codec's admission rules.
 
 GET is read-only and can recover a lost completion. Mutations never auto-replay;
 active/completed operation-and-ID pairs are deduplicated. Open/New/Save/Store/Clear require a fresh
-revision. Store/Clear publish a new named copy, preserving the old file. Recall
-always requires explicit replacement confirmation, stages the selected document
-and sample dependencies, and commits only after the target Track's audio stop
-fence. Read/validation/memory failures preserve the live Track and Bank.
-PRELOAD (appended operation 7) also requires the current Bank revision. It
-ignores name/selected slot/Track for loading and needs no replacement flag.
-It atomically admits/pins all Bank dependencies without changing Tracks; failure
-preserves the original Pool. Payload sizes and existing operation values stay
-unchanged. Upgrade both images to expose the new action; older backends reject
-it as an unknown operation.
+revision. Store/Clear publish a new named copy, preserving the old file.
+Operations 6 (selected-Track recall) and 7 (sample preload) were retired on
+2026-10-07 in protocol 14; `IsValidBankOp` rejects them and their values stay
+reserved (`BANK_RETIRED_RECALL`, `BANK_RETIRED_PRELOAD`). Sounds load through
+`MSG_BANK_IMPORT`.
 See [Bank persistence](bank-persistence.md) for ownership and SD semantics.
 
 ### Slot copy and move
 
 `BankSlotOpMessage` (36 bytes) carries request ID, expected revision, operation,
 source slot, destination slot, flags and a 24-byte new Bank name. Only COPY_SLOT
-(9) and MOVE_SLOT (10) are valid here; `BankOpMessage` still accepts only 0–7.
+(9) and MOVE_SLOT (10) are valid here; `BankOpMessage` accepts only 0–5.
 Both slots use stable 0–127 indices. Zero request IDs, unknown flags and invalid
 operation/slot bounds are rejected. Identical slots return BAD_SLOT (15); an
 empty source returns EMPTY_SLOT. Move always requires CONFIRM_REPLACE; copy

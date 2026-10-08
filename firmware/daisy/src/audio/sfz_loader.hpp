@@ -56,16 +56,10 @@ void CancelProjectTrack(SamplePool&, SampleMemMgr&);
 // Keep notes/transport gated until Pool commit, Track commit and publication
 // of all prepared voice maps finish. A failed/cancelled session cannot commit.
 // Abort requires CancelProjectTrack first, then caller rolls back staged PCM.
-// With only_track >= 0, assign that candidate Instrument to recall_targets
-// (zero means only_track). All other Track fields remain live-owned.
-bool FinishProjectLoad(bool commit, int only_track = -1, uint16_t recall_targets = 0);
-// Bank recall shares the private Project loader lease, but installs only the
-// selected Instrument; routing/mix and every other Track remain live.
+bool FinishProjectLoad(bool commit);
+// Stages one decoded WXI document under the private lease for `track` of the
+// candidate; Bank import uses it through BeginProjectDocumentAt/Probe below.
 bool BeginProjectDocument(uint8_t track, const Wxi::InstrumentFile& document);
-// Under the same private lease, load/pin only dependencies, preserving all
-// Track ownership. Candidate Tracks stay empty so documents can be repeated.
-// End with FinishProjectLoad(false); the caller commits the additive Pool.
-bool BeginProjectPreload(const Wxi::InstrumentFile& document);
 // Bank import (architecture.md §5.3) under the same private lease, begun with
 // BeginProjectLoad(..., retain_instruments = true). DocumentAt stages one
 // decoded sound into a chosen empty candidate Pool slot and binds no Track.

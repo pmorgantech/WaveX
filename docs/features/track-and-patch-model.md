@@ -107,7 +107,7 @@ and persistence must never use "Voice" as a synonym for Instrument.
 ### 1.3 Nothing claims a Track without asking (rule, 2026-09-03)
 
 Anything that binds, replaces or reserves a Track — loading an Instrument,
-loading a Sample onto a Track, recalling a Bank slot from the UI — names the
+loading a Sample onto a Track, replacing Pool sounds from a Bank — names the
 Track it will use and, **if that Track already holds something, asks before
 replacing it** ("Track 3 holds *Piano* — replace?"). An empty Track needs no
 prompt. The boot-time SFZ autoload that silently owned Track 1 was the
@@ -131,7 +131,7 @@ struct Track {
     uint8_t     midi_in;          // 0 = Omni, 1..16 = that channel, 0xFF = Off
     uint8_t     poly_limit;       // 1..WAVEX_NUM_VOICES; 0 = no limit (default)
     uint8_t     priority;         // steal priority, 0 = lowest (default), see §5
-    uint8_t     program_change;   // 1 = Program Change on midi_in recalls Bank slots (§3.6), 0 = ignore
+    uint8_t     program_change;   // 1 = Program Change on midi_in selects Pool slots (§3.6), 0 = ignore
     // TrackMix strip lives in TrackMixer (built); sequencer lane in Pattern (built).
 };
 ```
@@ -386,21 +386,23 @@ Project (.wxp)
 ### 3.6 Bank: 128 Instruments in one file (`.wxb`)
 
 **Implementation, 2026-09-18:** the [Bank Manager/session](bank-persistence.md)
-implements named New/Open/Save copy, Store/Clear and slot Copy/Move into new files, and confirmed
-selected-Track recall, atomic sample preload with explicit residency pins and
-channel-routed MIDI Program Change recall.
+implements named New/Open/Save copy, Store/Clear and slot Copy/Move into new files.
+Since 2026-10-07 the Banks page imports Bank slots into the Instrument Pool,
+Save as Bank writes the Pool to a new Bank and channel-routed MIDI Program
+Change selects resident Pool slots; selected-Track recall and sample preload
+are retired.
 The operation names and progress sketch below remain
 **target design**; the as-built wire contract is in
 [the protocol reference](inter-mcu-protocol.md). Projects persist and restore the
-selected Bank index; sample preload remains explicit. V1 retains named-copy
+selected Bank index. V1 retains named-copy
 editing rather than an unsaved Bank copy. Save copy optionally includes the
 referenced WAVs; physical card portability remains open in HV-038.
 
 Every machine surveyed (Digitakt's 128-Sound pool, Octatrack's 128 Flex slots, E-mu's bank image, EP-133's numbered sounds, MIDI itself) has a numbered table of ready sounds. WaveX's is the **Bank**:
 
 - **Shape**: 128 slots, each empty or one embedded Instrument — the same chunk stream as a `.wxi`, nested under a per-slot `INST` chunk, so the two readers are one reader. Samples are referenced by card path, as in `.wxi`. `file_type` is allocated in `wxcf.hpp` alongside the others.
-- **Residency**: only the Bank's *index* (128 × name/tags/offset, ~5 KB) is resident; an Instrument's chunk is read when its slot is recalled. Its Samples come from the Pool, so switching between Instruments of one Bank loads only the Samples not already resident — this is the workload the 1024-entry Pool (§4) is sized for. A "Preload Bank samples" action pulls every referenced Sample into the Pool up front, subject to the same admission rules.
-- **Recall** (`MSG_BANK_OP`): `LOAD_BANK path`, `SAVE_BANK path`, `LOAD_SLOT n → track` (UI: with the §1.3 confirmation if the Track is occupied), `STORE_TRACK track → slot n`, `CLEAR_SLOT n`, `PRELOAD`. Status via `MSG_BANK_STATUS` with the same progress shape as `MSG_INST_STATUS`.
+- **Residency**: only the Bank's *index* (128 × name/tags/offset, ~5 KB) is resident; an Instrument's chunk is read when its slot is imported into the Pool. Its Samples come from the Pool, so switching between Instruments of one Bank loads only the Samples not already resident — this is the workload the 1024-entry Pool (§4) is sized for. (A "Preload Bank samples" action existed until 2026-10-07; Replace complete set now loads a whole Bank.)
+- **Operations** (`MSG_BANK_OP`): open, new, save copy, store Track → slot *n*, clear slot *n*; slot copy/move (`MSG_BANK_SLOT_OP`); import into the Pool (`MSG_BANK_IMPORT`) and Save as Bank (`MSG_BANK_EXPORT`). Selected-Track recall and `PRELOAD` are retired. Status via `MSG_BANK_STATUS` with the same progress shape as `MSG_INST_STATUS`.
 - **Program Change** (revised 2026-10-07): MIDI PC *n* on a Track's `midi_in` channel points that Track at resident Instrument Pool slot *n* when `Track::program_change` is on (default on), with no card access. It replaces without a dialog — the message *is* the instruction, addressed by the user's own routing — and stops only the Tracks that change sound. Bank Select is retired. See [Bank persistence](bank-persistence.md#midi-program-change-resident-pool-slots-2026-10-07).
 - **Not** an owner: a Bank never plays. The 16 Tracks hold copies. Editing a Track's Instrument does not write back to the Bank until `STORE_TRACK`; that is what makes "tweak, compare, keep or discard" safe.
 - **Location**: `0:/wavex/banks/<name>.wxb`. "Save with samples" copies referenced WAVs into `banks/<name>/samples/` and rewrites each Zone path to that fixed card location. Copy the `.wxb` and its same-named folder together to the same WaveX layout on another card.
@@ -505,7 +507,7 @@ Pages reorganised around the nouns. Each page owns exactly one thing.
 | **Key Map** | Keyboard-mode oscillator: zones over key × velocity ranges | 32 stable slots, resident sample assignment/clear, staged inclusive key/velocity ranges and root note, audition, naming and WXI save copies (2026-09-11) |
 | **Pad Map** | Drum-mode oscillator: 16 pads × Sample, choke, optional per-pad filter/env | touch editor with assignment, audition, choke, naming and new-copy saves; per-pad cutoff and amp attack/decay/sustain overrides with inheritance reset |
 | **Instrument Browser** | `0:/wavex/instruments/*.wxi` and `sfz/**/*.sfz`; preflight; load into the selected Track (asks, §1.3); tag filter | Dedicated WXI/SFZ browser with Saved/Root shortcuts, preflight and confirmed Track load (2026-09-11); tag filtering awaits metadata support |
-| **Bank** | the current `.wxb`: 128 slots, Load/Save Bank, recall slot → Track, store Track → slot, preload | nothing |
+| **Bank** | the current `.wxb`: 128 slots, Open/New Bank, import slots into the Pool, Save as Bank, store Track → slot | Banks import grid (UI v3) plus the earlier Bank Manager's file and slot tools (2026-10-07) |
 | **Sample Browser** | what is on the card; audition; **Import into Sample Pool** | WAV-only listing; Import never binds a Track (2026-10-05) |
 | **Sample Manager** | the Pool: what is resident, who uses it, unload, assign to Track / to pad, **set current sample for editing** | exists; today cannot see an import's samples (§4); "Assign" with a replace confirm (stage 2, 2026-09-04); "to pad" waits for the Pad Map |
 | **Sample Edit** | the **current sample**'s markers/gain/fades | exists |
@@ -530,12 +532,12 @@ The survey's common trait: every groovebox loads a sample straight onto the curr
   editor now modifies Pool-owned sounds; Track assignment no longer owns their
   lifetime. See architecture §5.3 for the migration boundary.
 - **C. Load a soundfont.** Browse → `.sfz` → Load → asks which Track (built 2026-09-04), keeps its name (built). Two on two Tracks share the Pool (§4).
-- **D. Bank.** Bank page → Load Bank; recall slot *n* → Track (prompt if occupied); tweak; Store back; Save Bank. From a DAW: Program Change *n*.
+- **D. Bank.** Banks → Open a Bank; select slots → Add selected (or Replace / Replace all, which preview the Tracks they switch); assign Pool slots to Tracks; tweak; Save as Bank. From a DAW: Program Change *n* selects Pool slot *n*.
 - **E. Sequence.** Patterns address Tracks (Phase 2); nothing here changes that.
 
 ### 6.2 Replacing is always confirmed
 
-Per §1.3: Load (sample, `.wxi`, `.sfz`), Assign, and Bank recall from the UI show "Track *n* holds *X* — replace?" when *n* is occupied. There is no undo for a replaced Instrument (its Samples may be freed), which is why the prompt exists; "Store to Bank first" is offered on the same dialog when a Bank is loaded.
+Per §1.3: Load (sample, `.wxi`, `.sfz`) and Assign show "Track *n* holds *X* — replace?" when *n* is occupied. There is no undo for a replaced Instrument (its Samples may be freed), which is why the prompt exists; "Store to Bank first" is offered on the same dialog when a Bank is loaded.
 
 ---
 

@@ -175,27 +175,15 @@ TEST_F(BankPageTest, BrowsedBankDoesNotReplayAfterReadbackTimeout) {
     Advance(10);
     EXPECT_TRUE(mutations.empty());
 }
-TEST_F(BankPageTest, RecallRequiresConfirmationAndCapturesSelectedTrack) {
-    Press(3);
-    EXPECT_TRUE(mutations.empty());
-    Press(0);
-    EXPECT_TRUE(mutations.empty());
-    Press(3);
-    Press(1);
-    ASSERT_EQ(mutations.size(), 1u);
-    EXPECT_EQ(mutations[0].op, BANK_RECALL);
-    EXPECT_EQ(mutations[0].track, 3);
-    EXPECT_EQ(mutations[0].flags, BANK_CONFIRM_REPLACE);
-    Advance(30);
-    EXPECT_EQ(mutations.size(), 1u);
-}
 TEST_F(BankPageTest, ChangingTrackOrBankCancelsConfirmation) {
-    Press(3);
+    char reply[32];
+    ASSERT_TRUE(page->consoleCommand("NAME Night kit", reply, sizeof(reply)));
+    Press(4);  // Store copy over an occupied slot asks first
     wavex_ui::setCurrentTrack(4);
     page->onTrackChanged();
     EXPECT_EQ(page->getSoftkeys()[1].label, "Previous");
     EXPECT_TRUE(mutations.empty());
-    Press(3);
+    Press(4);
     ++status.revision;
     Advance(5);
     EXPECT_EQ(page->getSoftkeys()[1].label, "Previous");
@@ -218,20 +206,22 @@ TEST_F(BankPageTest, StoreUsesNewNameAndStableSlotAndDisconnectNeverReplays) {
     Advance(20);
     EXPECT_EQ(mutations.size(), 1u);
 }
-TEST_F(BankPageTest, StaleEmptyAndBusySnapshotsDisableRecall) {
-    status.occupied = 0;
+TEST_F(BankPageTest, StaleUnloadedAndBusySnapshotsDisableStore) {
+    status.loaded = status.occupied = 0;
     Advance(5);
-    EXPECT_FALSE(page->getSoftkeys()[3].enabled);
-    status.occupied = 1;
+    EXPECT_FALSE(page->getSoftkeys()[4].enabled);
+    status.loaded = 1;
     status.blocked = 1;
     Advance(5);
-    EXPECT_FALSE(page->getSoftkeys()[3].enabled);
+    EXPECT_FALSE(page->getSoftkeys()[4].enabled);
     status.blocked = 0;
     Advance(5);
-    EXPECT_TRUE(page->getSoftkeys()[3].enabled);
+    EXPECT_TRUE(page->getSoftkeys()[4].enabled);
+    EXPECT_TRUE(page->getSoftkeys()[3].label.empty());  // Recall retired
+    EXPECT_TRUE(page->getSoftkeys()[5].label.empty());  // Preload retired
     respond = false;
     Advance(20);
-    EXPECT_FALSE(page->getSoftkeys()[3].enabled);
+    EXPECT_FALSE(page->getSoftkeys()[4].enabled);
 }
 TEST_F(BankPageTest, RenderLayoutAndIdleRefresh) {
     lv_refr_now(nullptr);
@@ -241,38 +231,13 @@ TEST_F(BankPageTest, RenderLayoutAndIdleRefresh) {
     Advance(50);
     EXPECT_EQ(flushes, settled);
     EXPECT_TRUE(mutations.empty());
-    EXPECT_TRUE(page->getSoftkeys()[3].enabled);
-}
-
-TEST_F(BankPageTest, PreloadUsesActiveBankWithoutNameOrReplacementConfirmation) {
-    status.occupied = 0;  // selected slot need not be occupied
-    Advance(5);
-    Press(5);
-    ASSERT_EQ(mutations.size(), 1u);
-    EXPECT_EQ(mutations[0].op, BANK_PRELOAD);
-    EXPECT_EQ(mutations[0].flags, 0);
-    EXPECT_STREQ(mutations[0].name, "");
-    EXPECT_FALSE(page->getSoftkeys()[5].enabled);
-    alive = false;
-    Advance(3);
-    alive = true;
-    Advance(20);
-    EXPECT_EQ(mutations.size(), 1u);
-}
-TEST_F(BankPageTest, PreloadNeedsLoadedFreshBank) {
-    status.loaded = status.occupied = 0;
-    Advance(5);
-    EXPECT_FALSE(page->getSoftkeys()[5].enabled);
-    status.loaded = 1;
-    Advance(5);
-    EXPECT_TRUE(page->getSoftkeys()[5].enabled);
-    respond = false;
-    Advance(20);
-    EXPECT_FALSE(page->getSoftkeys()[5].enabled);
+    EXPECT_TRUE(page->getSoftkeys()[4].enabled);
 }
 
 TEST_F(BankPageTest, MidiCompletionCannotAcknowledgeAnUnrelatedUiRequest) {
-    Press(3);
+    char reply[32];
+    ASSERT_TRUE(page->consoleCommand("NAME Night kit", reply, sizeof(reply)));
+    Press(4);
     Press(1);
     ASSERT_EQ(mutations.size(), 1u);
     status.busy = 0;
@@ -281,10 +246,10 @@ TEST_F(BankPageTest, MidiCompletionCannotAcknowledgeAnUnrelatedUiRequest) {
     status.completed_request_id = mutations[0].request_id;
     status.completed_op = BANK_PROGRAM_RECALL;
     Advance(5);
-    EXPECT_FALSE(page->getSoftkeys()[3].enabled);
-    status.completed_op = BANK_RECALL;
+    EXPECT_FALSE(page->getSoftkeys()[4].enabled);
+    status.completed_op = BANK_STORE_COPY;
     Advance(5);
-    EXPECT_TRUE(page->getSoftkeys()[3].enabled);
+    EXPECT_TRUE(page->getSoftkeys()[4].enabled);
 }
 
 TEST_F(BankPageTest, SlotToolsCaptureSourceAndConfirmStableDestinationWithoutReplay) {

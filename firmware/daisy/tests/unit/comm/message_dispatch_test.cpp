@@ -1019,7 +1019,7 @@ TEST_F(MessageDispatchTest, PlayheadIsReadOnlyAndRejectsMalformedRequests) {
 TEST_F(MessageDispatchTest, BankCommandsAreExactAndStorageLeaseBlocksMutations) {
     BankOpMessage request;
     request.request_id = 1;
-    request.op = BANK_RECALL;
+    request.op = BANK_CLEAR_COPY;
     auto* bytes = reinterpret_cast<const uint8_t*>(&request);
     for (size_t n = 0; n < sizeof(request); ++n)
         ProcessInterMcuMessage(MSG_BANK_OP, 1, bytes, n);

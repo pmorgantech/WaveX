@@ -1,19 +1,19 @@
 # Bank persistence
 
-Bank Manager, its foreground session owner and selected-Track recall are
-implemented for Phase 2.5. The codec, SD transactions, staged recall and UI are
-host-tested and both firmware images compile. Physical SD/audio acceptance is
-still open in HV-016. A sparse two-board HIL regression passed on 2026-09-18;
-explicit Bank sample preload is implemented. MIDI Program Change now selects
-resident Instrument Pool slots and MIDI Bank Select is retired (2026-10-07).
-Electrical MIDI and full-load timing remain hardware gates.
+Bank files, the Banks import page, Bank Manager file and slot tools and their
+foreground session owner are implemented for Phase 2.5. The codec, SD
+transactions, staged import and UI are host-tested and both firmware images
+compile. Physical SD/audio acceptance is still open in HV-016. A sparse
+two-board HIL regression passed on 2026-09-18, before the import rework. MIDI
+Program Change selects resident Instrument Pool slots; MIDI Bank Select,
+selected-Track recall and Bank Preload are retired (2026-10-07). Electrical
+MIDI and full-load timing remain hardware gates.
 
 **Target change (decided 2026-10-06):** the 128-slot Instrument Pool is the only
 live sound set and a Bank is a saved collection of it. [Bank import](#instrument-pool-import-2026-10-07),
 [Save as Bank](#save-as-bank-and-export-selected-2026-10-07) and
 [resident Program Change](#midi-program-change-resident-pool-slots-2026-10-07)
-are implemented; selected-Track recall and Preload are still as built below
-until roadmap Phase 2.5 item 7 retires them. See
+are implemented; [selected-Track recall and Preload are retired](#retired-track-recall-and-preload-2026-10-07). See
 [architecture §5.3](../architecture.md#numbered-pool-slots-bank-load-and-program-change-decided-2026-10-06).
 
 ## Contents
@@ -21,22 +21,23 @@ until roadmap Phase 2.5 item 7 retires them. See
 - [Model and format](#model-and-format)
 - [Foreground transactions](#foreground-transactions)
 - [SD transaction adapter](#sd-transaction-adapter)
-- [Bank Manager and Track recall](#bank-manager-and-track-recall)
+- [Bank Manager](#bank-manager)
 - [Project restoration and editing policy](#project-restoration-and-editing-policy)
 - [Slot copy and move](#slot-copy-and-move)
-- [Sample preload](#sample-preload)
 - [MIDI Program Change: resident Pool slots](#midi-program-change-resident-pool-slots-2026-10-07)
 - [Validation and remaining work](#validation-and-remaining-work)
 - [MIDI Bank Select (retired)](#midi-bank-select-retired-2026-10-07)
 - [Instrument Pool import (2026-10-07)](#instrument-pool-import-2026-10-07)
+- [Retired: Track recall and Preload](#retired-track-recall-and-preload-2026-10-07)
 - [Related](#related)
 
 ## Model and format
 
 A Bank owns 128 stable numbered slots. A slot is empty or contains one embedded
 WXI Instrument, including both oscillator maps, envelopes, LFO settings and
-modulation records. Instruments reference samples by card path. A Track owns
-its own editable copy after recall; editing it does not change the Bank.
+modulation records. Instruments reference samples by card path. An imported
+sound is a working copy in the Instrument Pool; editing it does not change the
+Bank.
 
 [bank_file.hpp](../../firmware/shared/wxcf/bank_file.hpp) defines WXCF file
 type 7, version 1.0. HEAD holds the Bank name. Each populated slot has a
@@ -88,8 +89,8 @@ transfer less than a sector; unchanged slot copies and index scans advance in
 128-byte slices. New Instrument encoding and selected-slot decoding process
 one bounded WXI document per foreground pump, so their worst-case service
 latency still needs physical measurement before this integration is accepted
-for performance use. Sparse UI/preload/Program Change timings are recorded in
-HV-016; they do not bound a full Bank or the largest Instrument.
+for performance use. Sparse UI timings are recorded in HV-016; they do not
+bound a full Bank or the largest Instrument.
 
 Saves calculate the resulting sparse-file size and call the existing free-space
 admission helper before creating directories or files. They use a unique
@@ -100,7 +101,7 @@ to be closed before [rename](https://elm-chan.org/fsw/ff/doc/rename.html), and
 [read-only seeks](https://elm-chan.org/fsw/ff/doc/lseek.html) can clip at EOF;
 the adapter verifies the actual position before reading a slot.
 
-Index/read success alone never installs a Track or replaces a live Bank.
+Index/read success alone never changes the Pool or replaces a live Bank.
 The foreground session publishes completed operations and serializes this job
 with Project, Instrument, Pattern and card operations.
 
@@ -126,46 +127,37 @@ streams the original bytes and preserves those chunks. Host SD tests cover
 successful path rewrite, missing sources, preflight space refusal and partial
 copy cleanup; physical card and loaded-audio acceptance remains HV-038.
 
-## Bank Manager and Track recall
+## Bank Manager
 
 The [Banks](../ui-architecture.md#banks-ui-v3-2026-10-07) import grid opens first;
-its Shift → Slot tools opens this Manager. Previous/Next or encoder rotation
-selects one of 128 stable slots. Recall targets the globally selected Track.
-Shift exposes Open, New, Save copy, Clear copy and Slot tools. Preload loads Bank
-samples. Open presents saved `.wxb` files in `/wavex/banks`, with page controls
+its Shift → Slot tools opens this Manager, which keeps the file and slot tools
+that predate the grid. Previous/Next or encoder rotation selects one of 128
+stable slots. Store copy snapshots the globally selected Track's sound.
+Shift exposes Open, New, Save copy, Clear copy and Slot tools. Open presents
+saved `.wxb` files in `/wavex/banks`, with page controls
 and an Open name fallback using the Manager name field. Selection obtains fresh
 Bank status before opening; disconnect or expired readback cancels the choice.
 The Bank listing excludes same-named portable sample folders and the parent row,
 so all 500 Bank file slots remain available. Re-entry restores its selected
 index; Back returns to the Manager.
-Enter a new destination name to create/store/clear/save a copy. A slot-grid
-browser remains outside this implementation.
+Enter a new destination name to create/store/clear/save a copy. Sounds are
+loaded from the Banks page; the Manager no longer changes the Pool or a Track.
 
 [`BankSession`](../../firmware/daisy/src/storage/bank_session.hpp) owns one active
 index and saved Bank name. This first version uses immutable named files:
 Store copy snapshots the selected Track into a slot of a new Bank, Clear copy
 empties that slot in a new Bank, and Save copy duplicates the active file.
 Successful writes select the new Bank only after an index reload.
-There is no unsaved Bank working copy. Editing a recalled Track never updates
-the Bank; explicitly Store copy to keep those edits. Embedded Instrument labels
-may contain punctuation such as an imported `.sfz` name; the stricter safe-name
-rule applies to Bank filenames.
+There is no unsaved Bank working copy. Editing an imported sound never updates
+the Bank; explicitly Store copy or Save as Bank to keep those edits. Embedded
+Instrument labels may contain punctuation such as an imported `.sfz` name; the
+stricter safe-name rule applies to Bank filenames.
 
-Recall, Store copy and Clear copy require UI confirmation. Recall warns that
-the target Track's current Instrument and unsaved sound edits will be replaced.
-Cancellation before submission changes nothing. Changing Track or Bank revision
-cancels the draft; stale/disconnected status disables submission. Requests carry
-an identity and expected Bank revision, and reconnect never replays a mutation.
-There is no UI cancellation after a card operation starts.
-
-Recall decodes one WXI into allocator-backed SDRAM, clones the Pool ownership
-table, retains every other Track's ownership bits and loads dependencies into
-private candidate state. Missing/invalid samples or allocation failures leave
-the live Track and Pool untouched and release newly staged PCM. On success,
-the foreground stops only the target Track through the existing audio fence,
-installs its Instrument and commits Pool ownership before republishing prepared
-voices. Track mix and MIDI routing remain unchanged. A refused stop preserves
-the old Instrument. The callback performs no Bank I/O or allocation.
+Store copy and Clear copy require UI confirmation. Cancellation before
+submission changes nothing. Changing Track or Bank revision cancels the draft;
+stale/disconnected status disables submission. Requests carry an identity and
+expected Bank revision, and reconnect never replays a mutation. There is no UI
+cancellation after a card operation starts.
 
 Resident sequencing and MIDI clock continue while the foreground job runs.
 Sample audition closes and competing edits/new note requests are held off;
@@ -188,11 +180,10 @@ preserves the previous selection and revision. Successful New or Load with an
 empty Bank path clears the selection. Every successful replacement advances the Bank revision and
 publishes readback, invalidating stale Bank confirmations.
 
-Restoration admits the Project's complete Instrument table dependencies, including unassigned sounds. It does not
-recall a Bank slot or preload Bank-only WAVs; missing Bank-only samples therefore
-do not prevent Project Load. Preload and explicit recall retain
-their existing admission and failure rules. User pins remain session-owned and
-are not reconstructed from the Bank reference. Reboot still requires explicit
+Restoration admits the Project's complete Instrument table dependencies,
+including unassigned sounds. It does not import Bank slots or load Bank-only
+WAVs; missing Bank-only samples therefore do not prevent Project Load. User
+pins remain session-owned and are not reconstructed from the Bank reference. Reboot still requires explicit
 Project Load; there is no automatic startup Project recall.
 
 **V1 decision, 2026-09-18:** retain explicit immutable named-copy editing.
@@ -222,40 +213,11 @@ Only successful publication and index reload select the new Bank. Busy/stale
 requests, empty sources and identical slots are rejected. At the protocol layer,
 Move always requires confirmation; Copy requires it for an occupied destination.
 
-Bank staging selects asset-sidecar metadata independently of its private Track
-and Pool destination. Newly admitted dependencies restore saved channel, gain
+Bank import selects asset-sidecar metadata independently of its private Pool
+destination. Newly admitted dependencies restore saved channel, gain
 and region/loop edits. Already resident metadata stays authoritative. Project
 recall separately selects captured Project edits and ignores external sidecars;
 failed staging publishes neither PCM nor metadata.
-
-## Sample preload
-
-Preload loads dependencies from every occupied slot of the active Bank. It
-ignores the selected slot and name field, and needs no replacement confirmation.
-It uses the same private loader lease and admission limits as recall, with one
-WXI document at a time in allocator-backed scratch. It does not replace any
-Instrument, change editor revisions or stop Tracks.
-
-The candidate Pool retains all live records and Track ownership. Existing paths
-are reused after the loader validates their file dimensions; missing PCM is
-loaded privately. Every Bank dependency is pinned on successful completion,
-including samples already resident. Pins are explicit user residency requests,
-not Bank ownership: opening another Bank does not unpin them. Unload samples
-through the Pool when they are no longer needed. Pins retain residency for this
-session; Project Load restores the Bank reference but does not reconstruct pins.
-
-Only after all occupied slots succeed does the foreground publish the additive
-Pool metadata. No old PCM is retired, so no audio stop fence is required. A
-missing/unsupported dependency, card error or memory refusal discards all newly
-staged PCM and pin changes, preserving live Tracks and the original Pool. The
-frontend invalidates its Pool cache once for the successful completion.
-
-Competing card/edit requests remain gated for the whole operation, while resident
-sequencing and note-off/clock handling continue. There is no in-flight cancel.
-The existing selected-document reader rescans the Bank index for each occupied
-slot; dense Banks therefore require separate total-time and responsiveness
-measurements. Preload removes later PCM reads, but recall still reads/validates
-the Instrument and WAV headers; it is not a guarantee of instant switching.
 
 ## MIDI Program Change: resident Pool slots (2026-10-07)
 
@@ -296,31 +258,34 @@ publication, short writes, close/rename failures, cancellation, malformed input
 and failed reads using the byte-backed FatFs mock. Transfer cases cover both
 directions, occupied destinations, empty/identical sources, serialized future
 extensions, failure cleanup and source preservation.
-Host tests establish no SD durability, recall latency or MIDI behavior.
+Host tests establish no SD durability, import latency or MIDI behavior.
 The two-board Bank HIL case and its timing readback are described below.
 
-Session tests cover private Instrument staging and Track references, preserved routing/shared sample
-ownership, newly admitted PCM rollback, missing dependencies, full media,
-stale/busy requests and explicit replacement confirmation. Preload tests cover
-shared/new dependencies, preserved unpinned records, late-failure rollback,
-reserve-aware memory refusal, repeated/empty Banks and all 128 slots with both
-full oscillator maps. MIDI cases cover matched/Omni/Off routing, opt-out,
-all 16 targets, busy rejection, repeat events, shared sound bindings and rollback
-for missing dependencies or an unacknowledged target stop. Wire/dispatch tests
-reject malformed messages; real-LVGL tests cover confirmation, Track changes,
-stale/offline status, stable slot selection, no mutation replay and idle rendering.
+Session tests cover private staging of imported sounds, preserved routing and
+shared sample ownership, newly admitted PCM rollback, missing dependencies,
+sidecar metadata authority for cold and already resident samples, full media,
+stale/busy requests and explicit replacement confirmation; Replace complete set
+traverses all 128 slots with both full oscillator maps. MIDI cases cover
+matched/Omni/Off routing, opt-out, all 16 targets, busy rejection, repeat
+events, shared sound bindings and an unacknowledged target stop. Wire/dispatch
+tests reject malformed messages and the retired operation values;
+real-LVGL tests cover confirmation, Track changes, stale/offline status, stable
+slot selection, no mutation replay and idle rendering.
 
-`tests/hil/test_bank_files.py` exercises the Manager through the real UI/UART/SD
-path: sparse Store/Save/Clear copies, Open, cancellation, LFO recall, preserved
-Track routing/mix, shared and newly admitted samples, duplicate destinations and
-missing sources, plus preload with cold/shared dependencies and an unrelated
-held voice. Its former Program Change recall block was removed with that
-behaviour (2026-10-07). Slot tools copies slot 128 to empty slot 2 and moves it over occupied slot 1;
-cancel, preserved originals/Tracks/Pool, source clearing and moved sound recall
-are checked with another Track holding a note. This slot-transfer extension
-remains unrun on hardware because neither board was available at flash time.
-This injection does not validate DIN/USB electrical behavior. It retains per-operation `BANKSTATS` and UI wall times in JUnit.
-See [the bench command](../testing_guide.md#bank-files-and-track-recall).
+`tests/hil/test_bank_files.py` exercises the Banks page and Manager through the
+real UI/UART/SD path: sparse Store/Save/Clear copies, Open, preserved Track
+routing/mix, Add selected as an additive import that keeps the edited working
+sound, both Tracks and a held voice, deduplicated PCM on a repeat import,
+duplicate destinations and missing sources. Slot tools copies slot 128 to
+empty slot 2 and moves it over occupied slot 1; cancel, preserved
+originals/Tracks/Pool, source clearing and an import of the moved sound are
+checked with another Track holding a note. The import steps replaced Recall
+and Preload on 2026-10-07 and are unrun on hardware (HV-016). A cold-PCM
+import cannot be staged on the bench until the Pool can delete sounds, because
+imported sounds own their samples; host tests cover it. This injection does not
+validate DIN/USB electrical behavior. It retains per-operation `BANKSTATS` and
+UI wall times in JUnit.
+See [the bench command](../testing_guide.md#bank-files-and-import).
 
 `BANKSTATS` is debug-only foreground telemetry. Each accepted job resets its
 request/op, pump count, maximum pump wall time and summed pump wall time in
@@ -365,7 +330,7 @@ The request is `BankImportMessage` (`MSG_BANK_IMPORT`, protocol 14): a request
 id, the Bank revision the selection was made against, the operation, flags and
 a 128-bit selection of Bank slots, sent by the Banks page. The Daisy dispatches it to the Bank owner;
 the ESP32 sends it with `inter_mcu_send_bank_import()`. A completed Add or
-Replace invalidates the ESP32's cached Pool view, as recall and preload do.
+Replace invalidates the ESP32's cached Pool view.
 
 | Operation | Destination | Tracks | Live PCM |
 |---|---|---|---|
@@ -457,11 +422,12 @@ as the current Bank. Host tests cover Save as Bank, Export selected, refusals
 and an export/Replace-complete-set round trip that restores names, edited
 filter settings and Track slots.
 
-### Instrument Pool recall boundary (2026-10-06)
+## Retired: Track recall and Preload (2026-10-07)
 
-A selected-Track recall imports one new working Instrument into the Project
-Pool, preserving the Track's MIDI, allocation, Arp and mixer settings. Editing the
-recalled sound affects all its bindings; Duplicate provides an independent sound.
-Replaced Instruments remain in the Pool, and a full Pool rejects recall before
-changing the Track. Program Change no longer recalls from the card. WXB storage remains an immutable
-numbered collection; working edits never rewrite it implicitly.
+Bank Manager **Recall** (decode one slot into the selected Track) and
+**Preload** (pin every Bank dependency without changing a sound) were removed
+once Bank import covered loading sounds (architecture §5.3).
+`BANK_RETIRED_RECALL` (6)
+and `BANK_RETIRED_PRELOAD` (7) stay reserved in `BankOpCode`; `MSG_BANK_OP`
+rejects them. To put a Bank sound on a Track, import it from the Banks page and
+assign its Pool slot.

@@ -7,7 +7,7 @@
 using namespace WaveX::Protocol;
 TEST(BankProtocol, OperationsAndRetainedResultsRoundTrip) {
     std::array<uint8_t, 128> packet{};
-    for (uint8_t op = BANK_GET; op <= BANK_PRELOAD; ++op) {
+    for (uint8_t op = BANK_GET; op <= BANK_CLEAR_COPY; ++op) {
         BankOpMessage request;
         request.request_id = 123;
         request.revision = 456;
@@ -43,7 +43,7 @@ TEST(BankProtocol, OperationsAndRetainedResultsRoundTrip) {
         status.completed_request_id = 3;
         status.busy = 1;
         status.active_op = BANK_STORE_COPY;
-        status.completed_op = BANK_PRELOAD;
+        status.completed_op = BANK_IMPORT_ALL;
         status.error = error;
         status.loaded = status.occupied = 1;
         status.slot = 127;
@@ -75,8 +75,11 @@ TEST(BankProtocol, RejectsInvalidBoundsFlagsAndStatus) {
     op.op = BANK_SAVE_COPY;
     EXPECT_TRUE(IsValidBankOp(op));
     op.flags = 0;
-    op.op = BANK_PRELOAD + 1;
-    EXPECT_FALSE(IsValidBankOp(op));
+    // Retired selected-Track recall and Preload are no longer requests.
+    for (uint8_t retired: {uint8_t{BANK_RETIRED_RECALL}, uint8_t{BANK_RETIRED_PRELOAD}}) {
+        op.op = retired;
+        EXPECT_FALSE(IsValidBankOp(op));
+    }
     BankStatusMessage status;
     status.request_id = 1;
     EXPECT_TRUE(IsValidBankStatus(status));
@@ -86,7 +89,7 @@ TEST(BankProtocol, RejectsInvalidBoundsFlagsAndStatus) {
     status.busy = 1;
     EXPECT_FALSE(IsValidBankStatus(status));
     status.active_request_id = 2;
-    status.active_op = BANK_RECALL;
+    status.active_op = BANK_IMPORT_ADD;
     EXPECT_TRUE(IsValidBankStatus(status));
     std::memset(status.instrument, 'x', sizeof(status.instrument));
     EXPECT_FALSE(IsValidBankStatus(status));
@@ -201,7 +204,7 @@ TEST(BankProtocol, ImportRoundTripsAndRejectsInvalidFields) {
     EXPECT_FALSE(IsValidBankImport(request));
     request.reserved[1] = 0;
     for (uint8_t op:
-         {uint8_t{BANK_RECALL}, uint8_t{BANK_MOVE_SLOT}, uint8_t{BANK_IMPORT_ALL + 1}}) {
+         {uint8_t{BANK_STORE_COPY}, uint8_t{BANK_MOVE_SLOT}, uint8_t{BANK_IMPORT_ALL + 1}}) {
         request.op = op;
         EXPECT_FALSE(IsValidBankImport(request));
     }
@@ -251,7 +254,7 @@ TEST(BankProtocol, ImportResultRoundTripsAndChecksDestinations) {
     bad.moved = 0;
     EXPECT_TRUE(IsValidBankImportResult(bad));
     bad = result;
-    bad.op = BANK_RECALL;
+    bad.op = BANK_STORE_COPY;
     EXPECT_FALSE(IsValidBankImportResult(bad));
     // A partial complete-set load lists what it placed, at the same numbers.
     auto partial = result;

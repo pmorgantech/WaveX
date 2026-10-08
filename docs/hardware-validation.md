@@ -102,7 +102,7 @@ Use Passed or Failed after recording the corresponding evidence.
 | HV-013 | MCP3208 and endless pots | Blocked | Firmware/host checks; RV112FF waveform, wiring and measurements needed |
 | HV-014 | MIDI ports and clock serialization | Blocked | Clock/SPP code and host checks; wiring, enumeration, latency and DAW timing open |
 | HV-015 | LFO range and musical rate controls | Partial | WXI/Project settings and UI HIL passed; physical rates, reboot and timing remain open |
-| HV-016 | Bank SD transactions and Track recall | Partial | Sparse Bank HIL passed 2026-09-18; full-Bank, DWT, MIDI timing and failure/recovery gates remain open |
+| HV-016 | Bank SD transactions and import | Partial | Sparse Bank HIL passed 2026-09-18; full-Bank, DWT, MIDI timing and failure/recovery gates remain open |
 | HV-017 | Sample Edit selection | Pending | Real-LVGL host checks; physical selection/render/audio unrun |
 | HV-018 | 8-inch display bring-up | Partial | RGB565 restored visible UI, confirmed by user 2026-09-18; touch/brightness/load checks remain open |
 | HV-019 | Note-group allocation policy | Partial | Batched 16-Track/four-layer pressure passes; final-image mixed-channel soak, held-key behavior and saved controls remain open |
@@ -138,7 +138,7 @@ relevant numbered entry before running an item that it does not yet cover.
 |---|---|
 | Card and save recovery | Wider-bus write reliability, fallback streaming performance, write soaks, near-full media and interrupted operations (HV-001–003). |
 | Composition and mix | Project, Pattern and Song reboot/failure recovery, audio timing, Mixer/master, stereo/Mono, waveform tracking and LFO checks (HV-004, HV-006–010, HV-015). |
-| Banks | Full-Bank recall/preload, MIDI Program Change timing, media failure/recovery and remaining Project/Bank restoration and rollback cases (HV-016). |
+| Banks | Full-Bank import, MIDI Program Change timing, media failure/recovery and remaining Project/Bank restoration and rollback cases (HV-016). |
 | Kits | Listening, reboot and failure recovery for complete kits and pad-addressed Patterns (HV-020). |
 | Touch/display | Independent multi-touch release, Shift plus softkeys, two simultaneous dials/pads, navigation while held, five contacts, corner coordinates and wake from blanking; rotation/PPA corruption and tearing (HV-018). |
 | UI/input | Brightness, scrolling, MIDI filtering, encoder behavior, live Diagnostics and LVGL responsiveness during control bursts and sample loading (HV-018, HV-032, HV-034). |
@@ -1551,9 +1551,9 @@ listening and recovery acceptance remain open.
 
 **HV-016m — FA-001 metadata authority (open):** On identified paired images,
 save a stereo WAV sidecar with Right channel, nonzero gain and a trimmed loop.
-Cold-recall its Bank, then reboot and preload/recall; also load the WAV normally
-before a warm recall. Pass requires identical saved metadata/audio, retained
-live edits on another warm recall, Project snapshot precedence over a changed
+Cold-import its Bank slot from the Banks page, then reboot and import again;
+also load the WAV normally before a warm import. Pass requires identical saved
+metadata/audio, retained live edits on another warm import, Project snapshot precedence over a changed
 sidecar, and unchanged live sound/Pool after an injected dependency failure.
 Use HV-027 listening checks. Host regressions do not close this procedure.
 
@@ -1586,7 +1586,7 @@ open; these timings do not satisfy the foreground service target.
 **HV-016k — foreground WXI SDRAM reservation (open):** After the loader document
 placement change, cold-boot the QSPI and SRAM-debug images and record their
 identities and map-file headroom. Load/save a two-oscillator Instrument, store
-and recall it through a Bank, then save/reboot/load a Project while retaining
+and import it from a Bank, then save/reboot/load a Project while retaining
 an unrelated playing Track. Verify zone paths, sound settings and sample data
 survive, with no corruption, fault, new underruns or callback-headroom regression.
 The document must stay in its owned `sdram_layout.h` partition; exercise failed
@@ -1677,56 +1677,31 @@ preserve the source Bank. Capture both image identities before starting.
   **Pass:** No underruns, acceptable control responsiveness under the performance
   policy, and the saved Bank reopens with the same slot contents. Record image
   hashes, card identity, timings and evidence before closing this entry.
-- [ ] **016d — Track recall and confirmation:** Load two Tracks sharing samples,
-  give them different MIDI/mix settings, and store a kit and keyboard Instrument.
-  Cancel Recall; change Track while confirmation is open; then confirm Recall
-  into one Track. Edit it and recall again. **Pass:** Cancellation is inert;
-  confirmed recall restores the stored sound only on its captured target, keeps
-  Track MIDI/mix settings and the other Track's sound/sample ownership, and
-  preserves the Bank file. Repeat with newly loaded sample dependencies.
-- [ ] **016e — Recall failure and link recovery:** Remove a required sample or
-  fill sample memory before Recall. Disconnect the frontend during a Bank job,
-  reconnect and inspect status/files before retrying. **Pass:** Failed recall
-  retains the old Instrument, other Tracks remain playable, and reconnect does
-  not repeat Store/Clear/Recall. Record memory before/after failures.
-- [ ] **016f — Playback during recall:** Run resident sequencing with MIDI clock
-  input/output while opening/storing/recalling Banks. Measure foreground service
+- **016d — Track recall and confirmation: retired 2026-10-07** with Bank
+  Manager Recall; Bank import is HV-048 step 6.
+- [ ] **016e — Import failure and link recovery:** Remove a required sample or
+  fill sample memory before Replace selected. Disconnect the frontend during a
+  Bank job, reconnect and inspect status/files before retrying. **Pass:** A
+  failed import retains the old Pool sounds, other Tracks remain playable, and
+  reconnect does not repeat Store/Clear/import. Record memory before/after failures.
+- [ ] **016f — Playback during import:** Run resident sequencing with MIDI clock
+  input/output while opening/storing Banks and importing from them. Measure foreground service
   time, callback DWT, clock jitter and underruns. **Pass:** No underruns or lost
   transport state; non-target Tracks remain continuous, the target changes only
   after successful staging, and response/timing meet the performance policy.
-  Include Program Change recall; its additional cases are 016h below.
-- [ ] **016g — Bank sample preload:** Create a Bank containing shared and unique
-  dependencies across both oscillator maps. Unload one dependency, keep another
-  Track sounding, select an empty slot and press Preload. Repeat; switch Banks;
-  explicitly unload unneeded samples. Repeat with a late missing file, full
-  sample memory and removed media. **Pass:** Success pins every dependency once,
-  leaves all Track sound/routing/mix/editor state unchanged and stops no Track;
-  failures restore the entire original Pool and release all new PCM/pin changes.
-  Bank changes do not silently unpin samples. Repeat with all 128 slots and
-  maximum maps; collect service timing, callback DWT, audio continuity and
-  underruns. No in-flight UI cancellation is available.
+  Include Program Change; its cases are HV-048 step 7.
+- **016g — Bank sample preload: retired 2026-10-07** with Preload; full-Bank
+  loading is Replace complete set in HV-048 step 6.
 
-- [ ] **016h — MIDI Program Change recall:** With both current images, route
-  one Track to a MIDI channel, a second to Omni, a third to the same channel
-  with Program disabled, and a fourth to Off. Use Project → Shift → Program
-  On/Off; save/reload a Project to check retention. Open a Bank with distinct
-  programs at raw 0/127. Send Program Changes from DIN and USB while the
-  non-target Track sounds and sequencing/clock runs. Repeat the same program;
-  try an empty slot, missing dependencies, exhausted RAM, bursts during busy
-  storage, and MIDI disconnect/reconnect. **Pass:** Only enabled matching/Omni
-  Tracks receive private Instrument copies, routing/mix remain unchanged, and
-  failure preserves all target Instruments/Pool ownership. Busy events never
-  replay later or against a different Bank. No confirmation dialog is required
-  for MIDI; UI Recall still requires one. Record source/target identity, service
-  time, callback DWT, physical MIDI timing, audible continuity and underruns;
-  repeat with all 16 targets and the largest Instrument. Full-load/electrical
-  tests and Project-setting persistence remain unrun for this entry.
+- **016h — MIDI Program Change recall: superseded 2026-10-07.** Program Change
+  selects resident Pool slots with no card access; HV-048 step 7 replaces this
+  procedure.
 
 - [ ] **016i — Slot copy/move:** Use a Bank with distinct Instruments in slots
   1/128 and empty slot 2. Shift → Slot tools marks an occupied source; choose
   another destination and a new Bank name. Cancel and confirm Copy/Move into
   both empty and occupied slots, in both directions. Reopen the original and
-  each new Bank; recall the transferred sound. Repeat with stale/disconnected
+  each new Bank; import the transferred sound. Repeat with stale/disconnected
   status, duplicate names, nearly-full/removed media and a full Bank while
   resident sequencing/clock runs. Reboot and reopen successful copies.
   **Pass:** Source/destination and replacement/source-clear warnings are clear;
@@ -1739,7 +1714,7 @@ preserve the source Bank. Capture both image identities before starting.
 
 - [ ] **016j — Project Bank restoration:** Save a Project with a populated
   Bank selected; switch Banks and save a second Project. Load each and inspect
-  slots 1/128, then recall a sound or send an enabled Program Change. Repeat
+  slots 1/128, then import a sound or send an enabled Program Change. Repeat
   after reboot. Load a Project with no Bank reference and confirm New; cancel
   both operations before confirming. Remove/corrupt the referenced Bank, fail
   a later Track dependency and exhaust staging RAM before another Load.
@@ -1747,7 +1722,7 @@ preserve the source Bank. Capture both image identities before starting.
   New/empty references clear selection. Failure preserves the old Bank revision,
   Tracks and Pool; stale confirmations cannot act on the replacement Bank.
   Missing Bank-only WAVs do not prevent Project Load or admit/pin extra samples;
-  subsequent explicit Preload/recall fails without partial publication. Existing
+  a subsequent import fails without partial publication. Existing
   user pins survive. Record image identities, RAM, DWT/underruns and evidence.
   `tests/hil/test_project_bank.py` covers empty-Bank selection/clearing through
   both boards without WAV prerequisites; populated/recovery/timing checks remain
@@ -5870,7 +5845,7 @@ as Project cleanup.
    WXI snapshot format 1.1 headers. New/Load/reboot must restore table identity,
    Track links and Sample edits, including Instruments in table slots above 32.
    Load a Project saved as 2.0 by the previous image. Fill all 128 objects with
-   fewer than 16 assigned Tracks; further creation/import/recall must refuse
+   fewer than 16 assigned Tracks; further creation/import must refuse
    without evicting state. Record Project Load/Save time with a full table.
 4. Make a later unassigned snapshot/dependency unavailable and Load. Verify full
    rollback: old sound identities, PCM, edits, names and Undo remain intact.

@@ -141,8 +141,9 @@ it directly (`headerTabs().set()`) when its "tabs" are views of one thing.
 Instrument Browser loads WXI/SFZ sounds. Project → Shift → Banks and the root
 menu's Bank key open [Banks](#banks-ui-v3-2026-10-07), the import grid. Its
 Shift → Slot tools opens the earlier Bank Manager with stable slot navigation,
-named file operations and confirmed recall into the selected Track, described
-in [Bank persistence](features/bank-persistence.md#bank-manager-and-track-recall).
+named file operations and Bank slot copy/move, described in
+[Bank persistence](features/bank-persistence.md#bank-manager). Its Recall and
+Preload keys were retired on 2026-10-07; sounds load from the Banks grid.
 
 Project replaces the Performance root label and owns the existing Track/mixer setup.
 Track setup remains globally accessible; it is not nested under Sequencer.
@@ -649,8 +650,9 @@ Actions provides Clear zone and Rename; a populated zone tap auditions. Range ed
 held voices; assignment/clear stops only the edited Track. Replacing a sample
 resets its zone's sample-specific region/loop markers, retaining key ranges,
 tuning, gain and sound settings. Save copy preserves sparse slots and ranges in
-WXI; Instrument Browser recalls the result. Bank Manager also stores and recalls
-private Instrument copies; MIDI Program Change selects resident Pool slots. No physical panel gate is implied by these touchscreen controls.
+WXI; Instrument Browser recalls the result. Bank Manager also stores private
+Instrument copies, the Banks page imports them; MIDI Program Change selects
+resident Pool slots. No physical panel gate is implied by these touchscreen controls.
 
 The final editor regression selection passed 17 two-board HIL tests, covering
 Key Map, Pad Map overrides, Track routing, Instrument/Sample loading, shared pool

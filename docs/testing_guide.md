@@ -231,7 +231,7 @@ cover subsets of HV-003, HV-007 and HV-015; reboot, power interruption, nearly
 full cards, analog sound quality and callback/soak measurements remain open.
 No card formatting occurs in this suite.
 
-### Bank files and Track recall
+### Bank files and import
 
 With both current debug firmware images and serial loggers running, execute:
 
@@ -242,15 +242,17 @@ With both current debug firmware images and serial loggers running, execute:
 
 This replaces the live bench session and leaves uniquely named `.wxb` copies on
 the card. It uses the same `--hil-sample`/`--hil-sample2` WAV fixtures as the
-save/load suite above. The test exercises New, Store, Save, Clear, Open and
-confirmed/cancelled Recall, preserves another Track while recalling shared or
-unloaded sample data, and checks duplicate-name/missing-file isolation. It then
-stores a second occupied slot and preloads with cold/shared dependencies while
-another Track holds a note. Repeated preload must reuse resident IDs and leave
-Track state/editor revision unchanged. (Program Change now selects resident
-Pool slots; its HIL coverage awaits a Pool-slot console readback.) Slot tools copies slot 128 into empty slot 2, then moves
-that copy over occupied slot 1, checking cancellation, unchanged Tracks/Pool,
-preserved source files, source clearing and moved sound recall with a held voice.
+save/load suite above. The test exercises New, Store, Save, Clear and Open,
+then imports the stored slot with the Banks page's Add selected: the edited
+working sound, both Tracks and a held voice must be unchanged, and a repeat
+import must reuse resident samples. It checks duplicate-name/missing-file
+isolation, then stores a second occupied slot. (Program Change now selects
+resident Pool slots; its HIL coverage awaits a Pool-slot console readback.)
+Slot tools copies slot 128 into empty slot 2, then moves that copy over occupied
+slot 1, checking cancellation, unchanged Tracks/Pool, preserved source files,
+source clearing and an import of the moved sound with a held voice. The import
+steps replaced Recall and Preload on 2026-10-07 and have not yet run on
+hardware.
 This does not replace DIN/USB cable, DAW or jitter checks.
 
 JUnit properties retain each accepted job's `BANKSTATS` counters and UI wall

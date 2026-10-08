@@ -34,8 +34,7 @@ void label(lv_obj_t* object, const char* text) {
 const char* errorText(uint8_t error) {
     switch (error) {
         case BANK_OK:
-            return "Done. Bank copies preserve earlier files; recalled sounds are private Track "
-                   "copies.";
+            return "Done. Bank copies preserve earlier files.";
         case BANK_BUSY:
             return "Another storage operation is busy. Try again when it finishes.";
         case BANK_BAD_NAME:
@@ -63,7 +62,7 @@ const char* errorText(uint8_t error) {
         case BANK_STALE:
             return "The Bank changed. Review the current slot and try again.";
         case BANK_CONFIRM_REQUIRED:
-            return "Confirm replacement before recalling or changing an occupied slot.";
+            return "Confirm replacement before changing an occupied slot.";
         default:
             return "Card operation failed. Check the saved destination before retrying; source "
                    "retained.";
@@ -107,7 +106,7 @@ void UIBankPage::onEnter(lv_obj_t* parent) {
         message_,
         sizeof(message_),
         "Shift: Open / New / Save copy / Clear copy / Slot tools. Store copy saves the Track "
-        "in a new named Bank. Preload pins Bank samples until unloaded.");
+        "in a new named Bank. Load sounds from the Banks page.");
     alive_ = inter_mcu_backend_link_alive();
     read();
     timer_ = lv_timer_create(tick, 100, this);
@@ -186,9 +185,7 @@ void UIBankPage::service() {
                 message_,
                 sizeof(message_),
                 "%s",
-                received.error == BANK_OK && received.completed_op == BANK_PRELOAD
-                    ? "Bank samples preloaded and pinned until unloaded. Tracks unchanged."
-                : received.error == BANK_OK && received.completed_op == BANK_SAVE_COPY &&
+                received.error == BANK_OK && received.completed_op == BANK_SAVE_COPY &&
                         (draft_.flags & BANK_WITH_SAMPLES)
                     ? "Bank copied with WAVs. Copy the .wxb and its sample folder together."
                     : errorText(received.error));
@@ -267,7 +264,7 @@ void UIBankPage::choose(uint8_t op) {
         return;
     if (op >= BANK_SAVE_COPY && !status_.loaded)
         return;
-    if ((op == BANK_RECALL || op == BANK_CLEAR_COPY) && !status_.occupied)
+    if (op == BANK_CLEAR_COPY && !status_.occupied)
         return;
     if (isTransfer(op) && !canTransfer())
         return;
@@ -277,7 +274,7 @@ void UIBankPage::choose(uint8_t op) {
     draft_.op = op;
     draft_.slot = slot_;
     draft_.track = getCurrentTrack();
-    if (op != BANK_RECALL && op != BANK_PRELOAD) {
+    {
         const auto* name = field_text_;
         if (!WaveX::BankFile::ValidName(name)) {
             std::snprintf(message_, sizeof(message_), "%s", errorText(BANK_BAD_NAME));
@@ -297,8 +294,7 @@ void UIBankPage::choose(uint8_t op) {
     }
     if (op == BANK_SAVE_COPY)
         save_with_samples_ = false;
-    if (isTransfer(op) || op == BANK_RECALL || op == BANK_STORE_COPY || op == BANK_CLEAR_COPY ||
-        op == BANK_SAVE_COPY) {
+    if (isTransfer(op) || op == BANK_STORE_COPY || op == BANK_CLEAR_COPY || op == BANK_SAVE_COPY) {
         confirm_ = op;
         if (isTransfer(op))
             std::snprintf(message_,
@@ -316,13 +312,6 @@ void UIBankPage::choose(uint8_t op) {
                           "Save Bank copy '%s'? WAVs: %s. The current Bank file is preserved.",
                           draft_.name,
                           save_with_samples_ ? "On" : "Off");
-        else if (op == BANK_RECALL)
-            std::snprintf(message_,
-                          sizeof(message_),
-                          "Recall slot %u to Track %u? Its current Instrument and unsaved sound "
-                          "edits will be replaced. Track mix and MIDI stay unchanged.",
-                          slot_ + 1,
-                          trackDisplayNumber(draft_.track));
         else
             std::snprintf(message_,
                           sizeof(message_),
@@ -449,9 +438,8 @@ void UIBankPage::slotTools(bool enabled) {
 }
 void UIBankPage::onTrackChanged() {
     confirm_ = 0;
-    std::snprintf(message_,
-                  sizeof(message_),
-                  "Selected Track changed. Review the target before recalling or storing.");
+    std::snprintf(
+        message_, sizeof(message_), "Selected Track changed. Review the target before storing.");
     render();
     UINavigator::instance().refreshSoftkeys();
 }
@@ -460,8 +448,9 @@ void UIBankPage::onInput(const InputEvent& event) {
         return;
     if (event.steps())
         move(event.steps() > 0 ? 1 : -1);
-    else if (event.type == InputType::EncoderClick)
-        choose(slot_tools_ ? BANK_COPY_SLOT : BANK_RECALL);
+    else if (slot_tools_ &&
+             (event.type == InputType::EncoderClick || event.type == InputType::ButtonPress))
+        choose(BANK_COPY_SLOT);
 }
 std::array<Softkey, NUM_SOFTKEYS> UIBankPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
@@ -518,16 +507,8 @@ std::array<Softkey, NUM_SOFTKEYS> UIBankPage::getSoftkeys() {
     keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
     keys[1] = {"Previous", [this] { move(-1); }, ready(), "Reading Bank"};
     keys[2] = {"Next", [this] { move(1); }, ready(), "Reading Bank"};
-    keys[3] = {"Recall",
-               [this] { choose(BANK_RECALL); },
-               ready() && status_.occupied,
-               "Select an occupied slot"};
     keys[4] = {"Store copy",
                [this] { choose(BANK_STORE_COPY); },
-               ready() && status_.loaded,
-               "Open a Bank first"};
-    keys[5] = {"Preload",
-               [this] { choose(BANK_PRELOAD); },
                ready() && status_.loaded,
                "Open a Bank first"};
     return keys;

@@ -11,8 +11,8 @@ namespace wavex_ui {
 // (architecture.md §5.3). Add selected never replaces a working sound;
 // Replace selected and Replace whole set preview the Tracks they switch.
 // Save as Bank writes every Pool sound to a new Bank. The earlier file and
-// slot tools (recall, preload, store/clear copies, MIDI banks) stay on the
-// Bank Manager page under Shift > Slot tools until they are retired.
+// slot tools (store/clear copies, slot copy/move) stay on the Bank Manager
+// page under Shift > Slot tools.
 class UIBankGridPage : public UIPage {
    public:
     static constexpr uint8_t kSlots = 128;
