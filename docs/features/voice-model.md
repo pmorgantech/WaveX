@@ -1,7 +1,7 @@
-# Sampler Instruments and Sample Ownership
+# Sampler Voices and Sample Ownership
 
-**Status:** Backend Instrument Pool ownership and Project 2.0 persistence are
-implemented on `feature/instrument-pool` (2026-10-06). The existing editor and
+**Status:** Backend Voice Pool ownership and Project 2.0 persistence are
+implemented on `feature/voice-pool` (2026-10-06). The existing editor and
 import UI still address a selected Track; separate Pool selection, identity-based
 commands and unassigned audition remain roadmap work. See
 [architecture §5.3](../architecture.md#53-musical-ownership-hierarchy-target-design-revised-2026-10-08)
@@ -24,32 +24,32 @@ are described in [bank-persistence.md](bank-persistence.md).
 
 | Entity | Identity and owner | Relationship |
 |---|---|---|
-| Track | Index in the Daisy `Tracks` table | References zero or one Instrument; owns MIDI routing and performance settings |
-| Instrument | Instrument Pool-owned sound with boot-scoped identity/revision | Ordered sampler Zones and instrument-scoped modulation slots |
-| Zone | Index in an Instrument | Key/velocity range, sample reference and playback overrides |
+| Track | Index in the Daisy `Tracks` table | References zero or one Voice; owns MIDI routing and performance settings |
+| Voice | Voice Pool-owned sound with boot-scoped identity/revision | Ordered sampler Zones and voice-scoped modulation slots |
+| Zone | Index in a Voice | Key/velocity range, sample reference and playback overrides |
 | Sample Pool record | Resident sample id | Shared by Zones across Tracks; owns metadata and an allocator handle |
-| Voice | Callback-owned playback slot | Copies complete trigger parameters and borrows immutable sample storage |
-| Bank | `.wxb` file of 128 numbered Instruments | Target: Load Bank fills the 128-slot Pool ([decision](../architecture.md#numbered-pool-slots-bank-load-and-program-change-decided-2026-10-06)); as built, recall imports one Pool object and assigns targets |
+| Voice instance | Callback-owned playback slot | Copies complete trigger parameters and borrows immutable sample storage |
+| Bank | `.wxb` file of 128 numbered Voices | Target: Load Bank fills the 128-slot Pool ([decision](../architecture.md#numbered-pool-slots-bank-load-and-program-change-decided-2026-10-06)); as built, recall imports one Pool object and assigns targets |
 
 All resident samples use the same Pool, whether loaded individually or through
 an import. There is no longer a separate SFZ-private sample table.
 The foreground owns registry mutations; the audio callback must not traverse
 partially constructed records.
 
-Sample dependencies are retained by the Pool's Instrument owner mask,
+Sample dependencies are retained by the Pool's Voice owner mask,
 including sounds with no assigned Track. `used_by` derives the Track references
-for display. A manually imported sample can also be pinned. Removing an
-Instrument requires zero Track references and a matching revision; Duplicate
+for display. A manually imported sample can also be pinned. Removing a
+Voice requires zero Track references and a matching revision; Duplicate
 creates an independent definition that shares Sample assets. A sample's data cannot be freed until every callback
 reference, including queued triggers and sequencer maps, has been retired.
 
 ## 2. Sampler data model
 
 The authoritative engine types are
-[`instrument.hpp`](../../firmware/daisy/src/audio/instrument.hpp),
+[`voice.hpp`](../../firmware/daisy/src/audio/voice.hpp),
 [`sample_pool.hpp`](../../firmware/daisy/src/audio/sample_pool.hpp), and
 [`sample_registry.hpp`](../../firmware/shared/audio/sample_registry.hpp).
-The current Instrument has a bounded Zone array. A Zone contains:
+The current Voice has a bounded Zone array. A Zone contains:
 
 - A Pool sample id, inclusive key/velocity ranges and root note.
 - Coarse/fine tuning, gain/pan, region and loop overrides.
@@ -59,15 +59,15 @@ A zero region/loop override inherits the resolved sample record where the
 resolver specifies it. Do not duplicate sentinel handling in a UI or a second
 resolver. Source positions are frames at the source sample rate.
 
-The current engine is sampler-based. The target Instrument's single sample-player
+The current engine is sampler-based. The target Voice's single sample-player
 oscillator, additional envelopes/LFOs and Bank format are described in the
-Track/Instrument model; the presence of corresponding WXI fields does not
+Track/Voice model; the presence of corresponding WXV fields does not
 mean the audio renderer consumes every field.
 
 ## 3. Note resolution
 
 The main-loop note handler resolves the addressed Track through
-`SfzLoader::ResolveNote()` and the Instrument's bounded Zone scan:
+`SfzLoader::ResolveNote()` and the Voice's bounded Zone scan:
 
 1. Match key and velocity ranges, respecting the fixed layer-trigger limit.
 2. Resolve each sample id through the common Pool into resident PCM and
@@ -79,7 +79,7 @@ The main-loop note handler resolves the addressed Track through
 Drum mode disables note-relative pitch tracking. Layering and velocity
 crossfade are bounded by the model's trigger capacity. Choke groups use
 a short release; note-off releases the addressed Track/key except one-shot
-voices. Root note comes from the Zone rather than a hard-coded C4 fallback.
+voice instances. Root note comes from the Zone rather than a hard-coded C4 fallback.
 
 The note wire byte distinguishes explicit Track addressing from incoming MIDI
 channel addressing. MIDI channels can fan out to matching Tracks according to
@@ -87,21 +87,21 @@ their configured `midi_in`; they are not unconditional Track indices.
 See [inter-mcu-protocol.md](inter-mcu-protocol.md) for that contract.
 
 Sequencer preview triggers use foreground-resolved snapshots instead of
-reading the mutable Instrument table in the callback; see
+reading the mutable Voice table in the callback; see
 [sequencer.md](sequencer.md).
 
 ## 4. Loading and lifetime
 
 `SfzLoader` is a cooperative main-loop state machine. It parses/probes
-references, checks memory admission, retires the replaced Track's voices,
-loads aligned SD chunks, and commits the new Instrument.
+references, checks memory admission, retires the replaced Track's voice instances,
+loads aligned SD chunks, and commits the new Voice.
 [SFZ import](sfz-import.md) owns syntax/opcode support and file conventions.
 
 A failed preflight or late load failure preserves the previous Track binding,
-Instrument and PCM. Commit creates a new Pool object only after all dependencies
-succeed; replacing or unassigning a Track retains its old Instrument and sound
-Undo. Explicit removal releases only that Instrument's otherwise releasable
-Sample dependencies. Pool admission is bounded at 128 Instruments; refusal never
+Voice and PCM. Commit creates a new Pool object only after all dependencies
+succeed; replacing or unassigning a Track retains its old Voice and sound
+Undo. Explicit removal releases only that Voice's otherwise releasable
+Sample dependencies. Pool admission is bounded at 128 Voices; refusal never
 evicts or silently overwrites a sound.
 
 Resident format and memory admission limits come from the shared policy and
@@ -113,49 +113,49 @@ audition is a separate path and does not imply a resident Pool entry.
 
 The shared [WXCF container](../../firmware/shared/wxcf/wxcf.hpp) supplies
 little-endian header/chunk I/O. The
-[WXI codec](../../firmware/shared/wxi/wxi.hpp) defines the instrument chunk
-layout; [track-and-patch-model.md §3.3](track-and-patch-model.md#33-persistence-wxi-over-wxcf)
+[WXV codec](../../firmware/shared/wxv/wxv.hpp) defines the voice chunk
+layout; [track-and-patch-model.md §3.3](track-and-patch-model.md#33-persistence-wxv-over-wxcf)
 explains its typed oscillator structure.
 
-WXI saves stamp format **1.2** in the WXCF file header, independently of firmware
+WXV saves stamp format **1.2** in the WXCF file header, independently of firmware
 and protocol versions. Format 1.2 writes one oscillator: the OSC2 chunk is no
 longer written (a reader skips it in older files) and the former oscillator-mix
-bytes in HEAD are reserved zero. 1.1 files still load. WXI encoding/decoding, loader ingestion, new drum Instruments, naming and
-new-copy saves exist. The Pad Map saves to 0:/wavex/instruments/<name>.wxi
+bytes in HEAD are reserved zero. 1.1 files still load. WXV encoding/decoding, loader ingestion, new drum Voices, naming and
+new-copy saves exist. The Pad Map saves to 0:/wavex/voices/<name>.wxv
 through a request-specific temporary file. It checks every write and close,
 then renames the closed file. Existing destinations are refused; there is no
 unlink-and-replace window. Failed writes/close/rename never replace a saved copy.
 Power-loss recovery remains a hardware gate; FAT directory updates alone
 are not a proof of crash consistency.
 
-Save snapshots the Instrument into the existing document mapper in the main
+Save snapshots the Voice into the existing document mapper in the main
 loop. Stored zones use card paths, preserve sparse pad indices, and include
-the current Instrument filter, amp envelope, modulation slots and zone
+the current Voice filter, amp envelope, modulation slots and zone
 overrides. Unsupported future oscillator/envelope fields normalize to current
 defaults in the new copy; the original file stays untouched. Sample PCM and
-Sample Pool marker edits are separate from this Instrument save.
+Sample Pool marker edits are separate from this Voice save.
 Before creating the temporary file, save checks each stored zone's on-card WAV
-using the same resident format and `WAVEX_INST_MAX_RAM_SAMPLE_BYTES` admission
+using the same resident format and `WAVEX_VOICE_MAX_RAM_SAMPLE_BYTES` admission
 policy as recall. It checks one dependency per foreground pass across the
 zone map. Pool residency does not bypass this check: a directly loaded
-sample can be playable but too large for Instrument recall. Missing files and
-unsupported payloads reject the save through the existing Instrument error
+sample can be playable but too large for Voice recall. Missing files and
+unsupported payloads reject the save through the existing Voice error
 status, preserving the current name, Track bindings, Pool ownership and sound
 undo point. This checks individual dependencies; it does not reserve memory
 for a future session or guarantee that the card files remain unchanged.
 Streaming audition stops before a save takes the shared SD path; resident
-voices continue. Bank serialization and [Project 2.0 persistence](project-persistence.md) are implemented.
+voice instances continue. Bank serialization and [Project 2.0 persistence](project-persistence.md) are implemented.
 
 ## 6. Protocol
 
 Use the current catalog in [inter-mcu-protocol.md](inter-mcu-protocol.md)
 and the definitions in `protocol.h`.
-`INST_OP_SFZ_PROBE`, `INST_OP_SFZ_LOAD` and
-`INST_OP_SET_MOD_SLOT` are implemented. The loader also recognizes WXI input;
+`VOICE_OP_SFZ_PROBE`, `VOICE_OP_SFZ_LOAD` and
+`VOICE_OP_SET_MOD_SLOT` are implemented. The loader also recognizes WXV input;
 the historical SFZ op names do not restrict its accepted extension.
 
 Kit creation, naming, pad assignment/clear/choke and new-copy saves use
-the shared Instrument operations and sixteen-pad synchronization snapshot.
+the shared Voice operations and sixteen-pad synchronization snapshot.
 Per-pad sound edits use the dedicated operation/readback contract in the
 [protocol catalog](inter-mcu-protocol.md#per-pad-sound-editing-additive-to-protocol-6).
 Key Map editing and confirmed selected-Track Bank recall are implemented; MIDI
@@ -164,36 +164,36 @@ definitions and round-trip tests before consumers.
 
 ## 7. UI and remaining work
 
-Instrument's Sample tab opens Pad Map. Its sixteen pads select and audition
+Voice's Sample tab opens Pad Map. Its sixteen pads select and audition
 notes 60-75 on the selected Track. Assign opens a paged resident-sample picker;
-load WAVs through Sample → Browse and WXI/SFZ through Instrument Browser.
+load WAVs through Sample → Browse and WXV/SFZ through Voice Browser.
 Choke controls edit the selected pad. Shift exposes Rename, Clear pad,
 Sound and Track navigation. New kit confirms replacement before showing
 the name keyboard. Save copy requires a new filename.
 
 Sound edits cutoff and amp attack/decay/sustain for the selected populated pad.
-The first edit copies the Instrument defaults into the zone, then changes
+The first edit copies the Voice defaults into the zone, then changes
 the selected field. Inherit clears that shared filter/envelope override.
-Edits affect subsequent hits; sounding overridden voices keep their copied
-cutoff and amp envelope when Instrument controls move. Resonance remains
-Instrument-owned. One-shot pads ignore note-off, so release is not exposed.
-Save copy preserves the overrides through the existing WXI fields.
+Edits affect subsequent hits; sounding overridden voice instances keep their copied
+cutoff and amp envelope when Voice controls move. Resonance remains
+Voice-owned. One-shot pads ignore note-off, so release is not exposed.
+Save copy preserves the overrides through the existing WXV fields.
 
-Instrument sound controls on Osc, Env, Mod, Filter and Amp preview
+Voice sound controls on Osc, Env, Mod, Filter and Amp preview
 automatically. The backend keeps one per-Track undo point for filter cutoff /
-resonance and Instrument amp trim gain / pan; it does not snapshot PCM
+resonance and Voice amp trim gain / pan; it does not snapshot PCM
 references, key maps, zones or names. The first edit establishes the baseline,
 and the shared Apply/Revert actions commit or restore that sound baseline.
-Successful WXI saves commit the audible working values; a failed save keeps the
+Successful WXV saves commit the audible working values; a failed save keeps the
 undo point. Changing pages or Tracks retains it, while replacing the
-Instrument clears it. Amp edits address Instrument trim gain and pan rather
+Voice clears it. Amp edits address Voice trim gain and pan rather
 than the master volume.
 
-The Instrument Filter editor selects one of four per-voice modes: low-pass,
+The Voice Filter editor selects one of four per-voice-instance modes: low-pass,
 high-pass, band-pass or notch, and which topology renders it: the WaveX
 state-variable filter (`SVF`) or the zero-delay-feedback four-pole ladder
-(`Ladder`). Both are Instrument-owned, travel with the Instrument between
-Tracks and Banks, persist in WXI and are restored by Revert; zones never
+(`Ladder`). Both are Voice-owned, travel with the Voice between
+Tracks and Banks, persist in WXV and are restored by Revert; zones never
 override either. Cutoff and resonance retain their existing float ranges. The
 WaveX state-variable path returns LP, HP, BP or Notch from the shared filter
 state; the ladder renders LP, HP and BP as its weighted stage sums at the
@@ -201,12 +201,12 @@ slope and Notch as input minus its 12 dB band-pass tap, an approximation
 that nulls at the cutoff. Under the one RES control the ladder
 self-oscillates from about 74% and the SVF, which cannot, rises to Q 16;
 both sit near +13 to +15 dB at 70%. Slope (12 or 24 dB) and drive are
-Instrument-owned as well: on the SVF the slope adds a second TPT stage and
+Voice-owned as well: on the SVF the slope adds a second TPT stage and
 drive raises and soft-saturates the input with the same gain law as the
 ladders while soft-limiting the resonance path; on the ladders the slope
 picks the 12 or 24 dB tap and drive pushes their input stage. On every
 topology drive 0 is the clean filter and more drive is louder and dirtier. All four filter settings preview
-on held notes, undo with Revert and persist in WXI. At zero
+on held notes, undo with Revert and persist in WXV. At zero
 cutoff, high-pass and notch pass the input while low-pass and band-pass are
 silent. At or above Nyquist, low-pass and notch pass while high-pass and
 band-pass are silent, on both topologies. Changing mode preserves the
@@ -214,22 +214,22 @@ first-stage state and clears only the second stage whose input changed;
 changing topology retunes the incoming filter and starts it from cleared
 state; source cursors are unaffected either way.
 
-The current handoff updates sounding voices for Instrument gain/pan, oscillator
+The current handoff updates sounding voice instances for Voice gain/pan, oscillator
 level/mix/coarse/fine/key tracking, Env 2/3 and LFO settings while preserving
-each voice's source cursor, loop/sample references, zone gain/tuning, envelope
+each voice instance's source cursor, loop/sample references, zone gain/tuning, envelope
 phase and LFO phase/note age. Gate/free admission policy applies to the next
-note. Map/sample assignment and Instrument replacement still use their
+note. Map/sample assignment and Voice replacement still use their
 voice-stop/next-note boundaries.
 
-Key Map, dedicated Instrument Browser, Bank/Track pages, and expanded
+Key Map, dedicated Voice Browser, Bank/Track pages, and expanded
 oscillator/envelope/LFO editors remain target work.
 
 ## 8. Kits
 
-A kit is a drum-mode Instrument. It has the same Instrument Pool ownership, shared
-Sample Pool references, note resolver and WXI persistence as a keyboard
-Instrument. Pad assignment retires voices and prepared maps of all Tracks referencing the
-edited Instrument before dropping references. A sample
+A kit is a drum-mode Voice. It has the same Voice Pool ownership, shared
+Sample Pool references, note resolver and WXV persistence as a keyboard
+Voice. Pad assignment retires voice instances and prepared maps of all Tracks referencing the
+edited Voice before dropping references. A sample
 used by another pad or Track remains resident. Choke groups are Track-local:
 two kits can both use group 1 without choking each other.
 
@@ -240,13 +240,13 @@ independently.
 
 ## 9. Validation
 
-Host tests cover Instrument resolution, tuning/layer bounds, rendering,
+Host tests cover Voice resolution, tuning/layer bounds, rendering,
 format codecs and cooperative loader ownership/failure transitions.
 Packet dispatch tests prove routing separately from real loader tests.
 
 Selected two-board HIL covers sparse kit creation, pad assignment and sound
-editing, WXI save/reload, inheritance reset, step-note selection and preservation
-of another Track's resident voice. Callback workload measurements and saved-file
+editing, WXV save/reload, inheritance reset, step-note selection and preservation
+of another Track's resident voice instance. Callback workload measurements and saved-file
 restart checks are recorded in
 [callback-performance-log.md](../callback-performance-log.md).
 
@@ -257,21 +257,21 @@ See [testing_guide.md](../testing_guide.md) and the roadmap's hardware gates.
 
 ## Related
 
-- [Track/Instrument target](track-and-patch-model.md)
+- [Track/Voice target](track-and-patch-model.md)
 - [Oscillator source boundary](oscillator-sources.md)
 - [Modulation](param-locks-and-modulation.md)
 - [Architecture](../architecture.md)
 
 
-## Expanded Instrument storage foundation (2026-09-12)
+## Expanded Voice storage foundation (2026-09-12)
 
-> Stage 1 of the Voice/Preset re-architecture (protocol 16, WXI 1.2) removed
+> Stage 1 of the Voice/Preset re-architecture (protocol 16, WXV 1.2) removed
 > the second oscillator, the oscillator mix and the Wavetable placeholder:
-> an Instrument has one sample-player oscillator with up to 32 zones. This
-> section and "Two sample sources per voice" are corrected below; the
+> a Voice has one sample-player oscillator with up to 32 zones. This
+> section and "Two sample sources per voice instance" are corrected below; the
 > two-oscillator behavior no longer exists.
 
-The engine model and WXI mapper retain one oscillator map, three
+The engine model and WXV mapper retain one oscillator map, three
 envelopes, two LFO parameter sets, trim/tuning, filter tracking
 and modulation amount, velocity curve, tags, output and poly mode. A cutoff
 edit followed by Save preserves these stored settings. The loader plans up
@@ -279,9 +279,9 @@ to 32 zone references and deduplicates paths across the map. Removing a zone
 releases a sample only when no other zone still uses it.
 
 Output/poly mode are retained
-legacy settings, not a claim that their routing/voice policy is active.
-Saved allocation now has its own optional WXI chunk and explicit legacy defaults;
-see [allocation ownership](project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).
+legacy settings, not a claim that their routing/voice-instance policy is active.
+Saved allocation now has its own optional WXV chunk and explicit legacy defaults;
+see [allocation ownership](project-menu-and-voice-model.md#voice-and-kit-allocation-policy).
 
 Normal firmware stores the foreground Track records in cacheable D2 RAM,
 constructed explicitly after System initialization. DMA buffers remain in
@@ -290,50 +290,50 @@ spare AXI range and moves document scratch within its guarded budgets.
 Both layouts compile; the host tests cover field preservation, sample
 deduplication and sample retention when one of several zones sharing it is cleared.
 
-## One sample source per voice
+## One sample source per voice instance
 
-The oscillator resolves its key/velocity map: each valid match becomes one voice
+The oscillator resolves its key/velocity map: each valid match becomes one voice instance
 layer, in stable zone order, and the existing four-layer limit remains.
-Oscillator level applies before the shared filter. Instrument trim gain and
+Oscillator level applies before the shared filter. Voice trim gain and
 tuning compose with each zone's settings. A zone's filter, amp, pan, choke and
 note-off overrides apply to its own layer.
 
 Each source keeps its own native-rate compensation, tuning, region, loop
 and fade; region fades apply before the filter. Reaching the source end
-releases the envelope. MIDI note-off and Track stop retain their shared-voice
+releases the envelope. MIDI note-off and Track stop retain their shared-voice-instance
 behavior. Pitch and normalized position locks affect the source using its own
 region and tuning.
 
-The voice is stereo if its resolved sample requires it; otherwise it is mono.
+The voice instance is stereo if its resolved sample requires it; otherwise it is mono.
 Each stereo side has independent filter state with one shared envelope and
-Instrument/zone placement. Mono panning retains its linear law; stereo uses
+Voice/zone placement. Mono panning retains its linear law; stereo uses
 balance, preserving both channels at center.
 Stored oscillator pan fields remain reserved; independent stereo oscillator
 panning is not exposed. The transport can read/edit oscillator level,
 coarse/fine tune, key tracking and Mono.
-Except for Mono and reconstruction mode (next-note settings), those edits update sounding voices through the bounded prepared handoff while
-preserving the source cursor and zone-specific gain/tuning. Instrument > Osc
+Except for Mono and reconstruction mode (next-note settings), those edits update sounding voice instances through the bounded prepared handoff while
+preserving the source cursor and zone-specific gain/tuning. Voice > Osc
 exposes level, coarse/fine tuning and key tracking plus a Mono toggle with
 authoritative readback. Drag or step values, then use Shift >
-Apply or Revert. Opening Instrument only reads the
+Apply or Revert. Opening Voice only reads the
 selected Track and never binds the Browser's last loaded sample.
 
 The editor preserves untouched floating-point settings exactly and accepts the
-complete saved WXI level/tuning ranges. A changed Instrument revision discards
+complete saved WXV level/tuning ranges. A changed Voice revision discards
 a stale draft; pending operations are polled for their retained result. A
 timeout refreshes the authoritative state without blindly retrying a mutation.
-The map saves through existing WXI copies. Key Map edits the 32 keyboard zones.
+The map saves through existing WXV copies. Key Map edits the 32 keyboard zones.
 Assignment, clear and key/velocity ranges share one Track revision.
 The voice-stop barrier protects replacement,
 and clearing a zone retains samples used elsewhere in the map.
 Pad Map edits the fixed drum pads. Envelope/matrix
-editing is described below. The backend now owns two per-voice LFO parameter
-sets on the Instrument, and the LFO touch page plus four-mode filter editor
+editing is described below. The backend now owns two per-voice-instance LFO parameter
+sets on the Voice, and the LFO touch page plus four-mode filter editor
 are built. Additional modulation destinations remain open.
 
 The oscillator UI milestone historically passed 258 ESP32 host tests, 379
 shared tests and both device builds. Two-board tests verify staged apply/revert,
-copying, Track-entry preservation and WXI recall. The historical pre-LFO,
+copying, Track-entry preservation and WXV recall. The historical pre-LFO,
 pre-filter-mode two-source callback gate is recorded at 65.6921% peak over
 605.2 seconds with zero underruns in
 [the performance log](../callback-performance-log.md). These checks do not
@@ -346,14 +346,14 @@ coverage remains in the protocol, UI-model and loader tests.
 ## Three runtime envelopes and matrix editor
 
 Env 1 remains the per-sample amp envelope. Env 2 and Env 3 are independently
-configured from the Instrument and advance once per block over the voice's
+configured from the Voice and advance once per block over the voice instance's
 active frames, including its sequencer trigger offset. All three are matrix
 sources: the original Env 2 id is unchanged, with Env 1/3 appended. Env 1
 is sampled without a second advance. Note-off and choke release the auxiliary
-envelopes; they cannot keep a finished sample voice alive.
+envelopes; they cannot keep a finished sample voice instance alive.
 
 The revisioned modulator messages edit one envelope or matrix slot and return
-all three envelopes/eight slots. The existing WXI mapper preserves them.
+all three envelopes/eight slots. The existing WXV mapper preserves them.
 Env 1 edits also use the existing live Track handoff, respecting pad overrides
 and parameter locks; Env 2/3 settings use the bounded held-note handoff while
 preserving envelope phase and note age.
@@ -364,83 +364,83 @@ The Env and Mod touch editors now use those same revisioned snapshots.
 Env selects one of three envelopes and edits attack/decay/release in milliseconds
 and sustain in percent. Mod selects one of eight slots and edits source,
 destination, signed depth, curve and the optional unipolar-to-bipolar remap.
-Edits preview automatically in the backend working Instrument. Apply accepts
+Edits preview automatically in the backend working Voice. Apply accepts
 the common undo baseline, Revert restores the common snapshot, and a changed
 backend revision discards only a stale delivery. Tab changes and Track changes
 wait only for an outstanding delivery; they do not require Apply/Revert. A lost
 acknowledgement causes readback without a blind mutation retry. Unknown saved
 matrix fields
 remain readable and can be explicitly cleared; unavailable sources are not
-presented as working choices. Envelope and matrix edits save with WXI copies
+presented as working choices. Envelope and matrix edits save with WXV copies
 from Pad Map. Additional modulation destinations remain open.
 The historical clean db6f180 envelope gate measured 66.9571% peak over 605.2
-seconds, with eight voices, both maps, 64 live routes, four locks per hit,
+seconds, with eight voice instances, both maps, 64 live routes, four locks per hit,
 full filter and drive, SD streaming, grid traffic and six file cycles, with
 zero underruns. Capture/image attribution is in
 [the performance log](../callback-performance-log.md).
 
 The runtime-envelope milestone passes the Daisy host suite plus the prepared
 envelope handoff regression, normal and SRAM debug builds. A device test
-checks revision rejection, duplicate delivery, Env 3/matrix edits and WXI
+checks revision rejection, duplicate delivery, Env 3/matrix edits and WXV
 save/reload (1.17 seconds). That verifies control/persistence behavior, not
 the pending capacity gate or an audio listening test.
 
 
 The touch milestone passes all 264 ESP32 host tests and the ESP32 device
 build. A two-board test (12.07 seconds) verifies Env 3 and slot 8 draft
-isolation, Apply/Revert, guarded tab navigation, clear/revert, WXI save/reload
+isolation, Apply/Revert, guarded tab navigation, clear/revert, WXV save/reload
 and independent navigation/modulation-depth console fields. Device captures
 are `logs/envelope-editor-20260912.png` and
 `logs/modulation-editor-20260912.png`. These checks do not establish audible
 modulation quality, physical controls or the one-hour phase soak.
 
-## Two per-voice LFOs (backend)
+## Two per-voice-instance LFOs (backend)
 
-Each Instrument now retains two per-voice LFO settings. The backend evaluates
+Each Voice now retains two per-voice-instance LFO settings. The backend evaluates
 the LFOs with a Q32 free-running frame/beat epoch and supports waveform, Hz or
 tempo-division rate, sync, retrigger, pitch-follow, delay and fade. Hz rates
 are clamped to 0.01–100 Hz; tempo divisions cover 1/16 through 4 bars,
 including 3/16, and
-pitch-follow applies only in Hz mode. The first per-voice source remains the
+pitch-follow applies only in Hz mode. The first per-voice-instance source remains the
 existing source id; the second is appended, while the retired global source id
 continues to read zero for wire compatibility.
 
-Typed revisioned GET/SET snapshots carry these settings and WXI retention
+Typed revisioned GET/SET snapshots carry these settings and WXV retention
 accepts legacy 15-byte LFO records by defaulting the missing pitch-follow field
 to zero; new records use 16 bytes. The ESP32 LFO page presents eight tiles in
 two rows of four for the selector and seven settings, and shares the common
 sound Apply/Revert transport. Edits preview automatically, and a successful
-WXI save persists the audible working copy. Held LFO, oscillator, gain and Env
-2/3 voices retain their phase and continue through held-note edits; map/sample
-assignment and Instrument replacement remain the explicit stop/next-note
+WXV save persists the audible working copy. Held LFO, oscillator, gain and Env
+2/3 voice instances retain their phase and continue through held-note edits; map/sample
+assignment and Voice replacement remain the explicit stop/next-note
 boundaries.
 The frontend suite passes 274 tests, and the two-board LFO HIL verifies the
-transport, automatic preview and WXI readback (11.70 seconds). The inspected
-pre-migration capture is `logs/instrument-lfo-20260912.png`; all eight tiles fit
+transport, automatic preview and WXV readback (11.70 seconds). The inspected
+pre-migration capture is `logs/voice-lfo-20260912.png`; all eight tiles fit
 without clipping.
 
 ### Render-channel reservation and Mono persistence
 
 `WAVEX_AUDIO_CHANNEL_BUDGET` in `hardware_config.h` bounds active render lanes.
-A resolved voice reserves one mono or two stereo channels, regardless of its
+A resolved voice instance reserves one mono or two stereo channels, regardless of its
 source. Release tails
 count until finished or stolen. Stealing remains release-first then oldest,
 and may retire two mono notes for one stereo note. No allocation occurs in the
 callback. Raising capacity requires target DWT and linker-memory validation.
 
 Mono belongs to the oscillator, defaults Off and downmixes `(L+R)/2` when On.
-It changes the next prepared trigger, never a held voice's channel cost.
-Apply/Revert and WXI retain the setting. The OSC header appends one byte;
+It changes the next prepared trigger, never a held voice instance's channel cost.
+Apply/Revert and WXV retain the setting. The OSC header appends one byte;
 legacy 17-byte headers default Mono Off, and older readers skip the extension.
 Sample metadata channel modes and streaming audition are separate Sample Edit
 concerns, not an additional saved owner of oscillator Mono.
 
 ### Oscillator reconstruction (2026-09-29, bench acceptance open)
 
-Instrument → Osc → Shift cycles Interpolated → Held → Mirage DOC32 → Interpolated for
+Voice → Osc → Shift cycles Interpolated → Held → Mirage DOC32 → Interpolated for
 new notes in that oscillator. Preparation tags do not change this setting.
-It travels through immutable prepared triggers, sound Revert, WXI and embedded
-Instrument snapshots. Existing voices keep their captured mode. The OSC header
+It travels through immutable prepared triggers, sound Revert, WXV and embedded
+Voice snapshots. Existing voice instances keep their captured mode. The OSC header
 has 19 bytes: byte 18 is `playback` (0 Interpolated, 1 Held, 2 Mirage DOC32),
 with absent bytes defaulting to 0 in 17/18-byte files. Invalid choices are
 rejected on read/write. Firmware supporting only 0/1 rejects a DOC32 file;
@@ -451,7 +451,7 @@ linear interpolation, reading only `floor(phase)`. Stereo,
 channel selection/downmix, region fades and explicit loop crossfade work with
 it. A configured loop crossfade still mixes loop head/tail; turn it off for an
 unblended seam. Sample Edit's file-stream audition remains interpolated; use the
-Instrument keyboard for mode comparison. No per-frame companding, random jitter,
+Voice keyboard for mode comparison. No per-frame companding, random jitter,
 DAC-edge oversampling or reconstruction filter is added. This is a host-grid
 approximation, not exact EII variable-clock hardware.
 
@@ -464,5 +464,5 @@ matched DWT and output-continuity acceptance at the user's 85% task limit.
 
 Mirage DOC32 is opt-in and captures its mode on each new note. It uses the
 [selected digital profile](vintage-sampler-math.md#mirage-doc32-as-built-2026-09-30),
-not the Held mode's host-grid cursor. WXI, embedded Project/Bank sounds and
+not the Held mode's host-grid cursor. WXV, embedded Project/Bank sounds and
 Revert retain all three values. Streamed Sample Edit audition stays interpolated.

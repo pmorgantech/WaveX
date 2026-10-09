@@ -22,7 +22,7 @@ open in [HV-007](../hardware-validation.md#hv-007--project-save-load-and-recover
 
 A Project owns up to 128 named Patterns, 16 Songs, one Performance (16 Track
 settings and mixer strips), the default tempo and transport input settings,
-a pool of up to 128 working Instruments (`WAVEX_INSTRUMENT_POOL_CAPACITY`) and the current Bank reference. A Song contains up
+a pool of up to 128 working Voices (`WAVEX_INSTRUMENT_POOL_CAPACITY`) and the current Bank reference. A Song contains up
 to 128 ordered Pattern references with nonzero repeat counts and its own
 tempo. Pattern steps retain all 64 positions, including positions hidden by a
 shorter pattern length, and all four parameter locks.
@@ -30,15 +30,15 @@ shorter pattern length, and all four parameter locks.
 The data types live in
 [project_data.hpp](../../firmware/shared/sequencer/project_data.hpp). Pattern
 references are stable slot numbers, not compacted array positions. An unused
-slot stays unused across save/load. An independent Instrument table records
-WXI snapshot paths for every working sound, including unassigned, unsaved and
-empty Instruments. Each Track stores a table reference or the unassigned
+slot stays unused across save/load. An independent Voice table records
+WXV snapshot paths for every working sound, including unassigned, unsaved and
+empty Voices. Each Track stores a table reference or the unassigned
 sentinel, plus MIDI input, allocation override, Arp, priority, Program Change,
 gain, pan offset and mute. Several Tracks can name one table entry; identical
-asset paths in different entries do not imply shared identity. Runtime Instrument
-and Sample IDs and pointers are never persisted. Load allocates fresh Instrument
+asset paths in different entries do not imply shared identity. Runtime Voice
+and Sample IDs and pointers are never persisted. Load allocates fresh Voice
 IDs and resolves Track references only after the complete table succeeds. Each
-table index is the sound's Instrument Pool slot number, and Load restores every
+table index is the sound's Voice Pool slot number, and Load restores every
 sound into that same slot, so sparse numbering survives a save/load cycle.
 
 Sample edits are Project-owned snapshots keyed by the full, case-sensitive WAV
@@ -49,7 +49,7 @@ its runtime ID, generation and residency remain intact. These dimension checks
 do not detect replacement PCM with identical dimensions. Ordered records and
 an explicit count detect missing/duplicate entries without a large decoder
 bitmap. This is Project-scoped metadata, not a global sidecar that changes the
-same WAV in every Project. The coordinator captures every Instrument-referenced
+same WAV in every Project. The coordinator captures every Voice-referenced
 sample and restores edits before preparing voice maps. Standalone Sample sidecar saving remains separate.
 
 Pattern swing remains explicit (50–75), matching the current scheduler.
@@ -61,10 +61,10 @@ are persisted; later effects/settings require explicit schema changes.
 
 [project_file.hpp](../../firmware/shared/wxcf/project_file.hpp) defines the
 schema: WXCF Project file type 6, version **2.1**, with HEAD, Bank-reference,
-compact per-Track records, an Instrument table, per-Pattern, per-Song, per-sample
+compact per-Track records, a Voice table, per-Pattern, per-Song, per-sample
 edit, global LFO and Track Arp chunks; the retired Bank Select map chunks
 (0x400–0x47F) are skipped when an older file carries them. The file header
-and every known chunk must carry one version. Version 2.1 sizes the Instrument
+and every known chunk must carry one version. Version 2.1 sizes the Voice
 occupancy mask from the Pool capacity (16 bytes for 128 slots). Version 2.0 files,
 whose 4-byte mask describes 32 slots, still load: their indices are valid slots of
 the larger table, and a 2.0 table naming slot 32 or above is rejected. Projects
@@ -78,7 +78,7 @@ Encoder and decoder expose Advance(), returning More, Done, Invalid or
 IoError. Each advance transfers at most 280 bytes; a pattern step or song
 entry is processed independently so the foreground storage job can yield.
 Unknown chunks are skipped in bounded slices. Files are capped at 8 MiB.
-Required metadata, Instrument occupancy/records and all 16 Track records must
+Required metadata, Voice occupancy/records and all 16 Track records must
 be present; every Track reference must resolve. Chunks cannot repeat, booleans and finite numeric ranges are checked, and Song references
 must name populated Pattern slots before the decoder returns Done.
 
@@ -106,16 +106,16 @@ caller-owned private scratch and report success only after a checked close;
 they never install runtime state. Each pump advances at most eight codec
 records, and FatFs adapters use sub-sector transfers through an AXI SRAM FIL.
 The session owner must keep save input immutable for both encoding passes and
-must retain its scratch until completion. The session owner composes this adapter with quiet Instrument snapshots and
+must retain its scratch until completion. The session owner composes this adapter with quiet Voice snapshots and
 private restore staging.
 
 ## Isolated load staging
 
-The loader stages the complete Instrument table into a private, initially empty
-Instrument Pool. Its private Track table references that pool; bindings are
-installed only after every Instrument succeeds. The private Sample Pool copies metadata and stable IDs into its
+The loader stages the complete Voice table into a private, initially empty
+Voice Pool. Its private Track table references that pool; bindings are
+installed only after every Voice succeeds. The private Sample Pool copies metadata and stable IDs into its
 own record storage, borrows existing PCM without changing live ownership, and
-admits new samples only into the candidate. Each occupied Instrument table entry loads once, regardless of its Track use.
+admits new samples only into the candidate. Each occupied Voice table entry loads once, regardless of its Track use.
 Live names, editor revisions, Revert points and callback modulation tables
 remain unchanged during staging. Close failures, missing dependencies and
 cancellation latch failure and prevent commit.
@@ -123,7 +123,7 @@ cancellation latch failure and prevent commit.
 Abort first cancels/drains the loader, then releases only newly admitted PCM.
 Commit requires every dependency to succeed and the engine's audio stop
 acknowledgement. The transaction owner keeps notes and transport gated while
-it retires unreferenced/unpinned old PCM, installs the candidate Sample Pool, Instrument Pool and Track
+it retires unreferenced/unpinned old PCM, installs the candidate Sample Pool, Voice Pool and Track
 table, and publishes all prepared voice maps. Existing explicit user pins are
 retained. Ordinary loader pumping defers throughout the staging lease.
 
@@ -148,19 +148,19 @@ Load leaves the previous session intact with playback stopped.
 
 Save captures the callback-owned Pattern and transport settings, accepted
 mixer targets, all foreground Track settings and the selected Bank file path.
-It exports one version-1.1 WXI snapshot per working Instrument, named
-`instrumentNN.wxi`, into a newly owned `wavex/projects/<name>/` directory and
-snapshots edits for every Instrument-referenced sample, including unassigned
+It exports one version-1.1 WXV snapshot per working Voice, named
+`instrumentNN.wxv`, into a newly owned `wavex/projects/<name>/` directory and
+snapshots edits for every Voice-referenced sample, including unassigned
 sounds. WAV audio stays at its existing card path;
 this is not a self-contained audio collection or a PCM render. Free-space
-admission applies to directory creation, every WXI and the final Project file.
+admission applies to directory creation, every WXV and the final Project file.
 The `.wxp` publishes last, after checked writes/closes. Existing files,
 directories and abandoned temporaries are never overwritten. A failed save
 removes only its owned assets; a failed cleanup reports I/O failure and may
 leave an orphan directory, which a later save must not overwrite.
 
 Load decodes a private document, validates a referenced Bank's index, then
-stages Instruments and PCM while retaining the live Pool and Revert points.
+stages Voices and PCM while retaining the live Pool and Revert points.
 File dimensions must match borrowed PCM as well as saved sample edits.
 Missing dependencies, malformed metadata, insufficient memory or a failed
 voice-stop acknowledgement abort before live replacement. The callback first
@@ -169,7 +169,7 @@ succeeds, the owner commits the Pool/Tracks and selected Bank index, publishes
 voice maps and mixer
 settings, and awaits callback installation of the active Pattern and transport
 settings before reporting completion. New uses the same stopped boundary with
-empty Instrument Pool/Tracks/Patterns/Songs and default settings. Explicitly pinned Pool
+empty Voice Pool/Tracks/Patterns/Songs and default settings. Explicitly pinned Pool
 samples remain resident; unreferenced, unpinned old PCM is retired.
 
 Bank restoration follows the [Bank policy](bank-persistence.md#project-restoration-and-editing-policy):
@@ -203,7 +203,7 @@ Track mix/routing, Song references, bounded I/O, malformed/truncated files,
 unknown chunks, duplicate chunks, future major versions and write failures.
 They do not establish physical SD durability, audible continuity or power-loss
 recovery. Host session tests cover commit/rollback ordering, mixer/settings and
-hidden-step recall, missing later Instruments, full cards, write failure and
+hidden-step recall, missing later Voices, full cards, write failure and
 missing voice-stop acknowledgement. Real LVGL tests cover confirmation,
 long-running jobs, reconnects, stale state and timer retirement.
 
@@ -211,7 +211,7 @@ Loader host tests also verify Project snapshots retain the live name, undo,
 revision and Sample Pool ownership, restore the edited sound into another
 Track, and reject full cards and samples outside recall admission.
 
-Staging tests cover a later missing Instrument after an earlier one loaded,
+Staging tests cover a later missing Voice after an earlier one loaded,
 close failure, cancellation during sample admission, retained live PCM/undo/
 modulation state, and commit of shared/pinned samples. The registry snapshot
 has independent records with preserved IDs/generations. No hardware session
@@ -234,7 +234,7 @@ ownership flags and do not enable held-DAC playback. See
 and [EII preparation](offline-sample-editing.md#eii-preparation-as-built-groundwork-2026-09-28).
 
 Two live transaction documents can consume about 10.6 MiB of the shared SDRAM
-arena, plus candidate Sample/Instrument storage. Allocation failure must preserve
+arena, plus candidate Sample/Voice storage. Allocation failure must preserve
 the current session rather than evicting its dependencies. Host tests cover
 every unassigned Pool slot, shared Track references, missing unassigned assets
 and strict format rejection; physical validation remains open in

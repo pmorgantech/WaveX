@@ -1092,7 +1092,7 @@ ESP32 from that revision plus the LFO tile-description fix,
 SHA-256 `9c52b3d91de0af08ebd851b47cd6372ed5e482d22343407746ee657f2d934ab7`.
 **Evidence:** local `logs/save-load-hil.xml`, `logs/save-load-hil-result.txt`
 and `logs/hil-20260918-030346.log`. Reproduce with the
-[save/load HIL command](testing_guide.md#project-pattern-and-instrument-saveload).
+[save/load HIL command](testing_guide.md#project-pattern-and-voice-saveload).
 
 ## HV-008 — Project Pattern management
 
@@ -3200,7 +3200,7 @@ remain open in HV-019.
 
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
-[allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).
+[allocation model](features/project-menu-and-voice-model.md#voice-and-kit-allocation-policy).
 **Setup:** Matched persistent QSPI `-O2` profiling images, both boards, mono and
 stereo resident WAVs, an Instrument with overlapping layers, audio capture and
 the existing DWT logger. Preserve source fixtures and record exact image hashes.
@@ -5080,8 +5080,8 @@ Host boundary and request-correlation checks do not close panel/audio acceptance
 
 ## HV-036 — Instrument save with samples
 
-**Status:** Partial. **Design:** [Instrument file](features/track-and-patch-model.md#33-persistence-wxi-over-wxcf),
-[wire flag](features/inter-mcu-protocol.md#instrument-editor-introduced-in-protocol-5-extended-in-protocol-9).
+**Status:** Partial. **Design:** [Instrument file](features/track-and-patch-model.md#33-persistence-wxv-over-wxcf),
+[wire flag](features/inter-mcu-protocol.md#voice-editor-introduced-in-protocol-5-extended-in-protocol-9).
 **Setup:** Record the Daisy image identity and card. Use an Instrument whose
 samples span two source folders, two sources sharing a file name and one
 sample on several zones, plus the `--hil-sfz` set. Use Pad Map or Key Map

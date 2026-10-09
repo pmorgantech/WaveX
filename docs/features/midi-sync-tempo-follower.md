@@ -136,7 +136,7 @@ owns DIN output. The complete Phase 2 gate remains open.
 
 ## LFO sync controls
 
-Instrument per-voice LFO Rate switches between 0.01–100 Hz and musical durations
+Voice per-voice LFO Rate switches between 0.01–100 Hz and musical durations
 when Sync is toggled. 3/16 joins the existing divisions without changing saved
 IDs, and Hz is retained independently. This follows transport tempo while
 preserving held-note phase across Start/SPP and edits. See

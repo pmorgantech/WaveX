@@ -23,7 +23,7 @@ DMA copy. Browsing, preparation and final publication/cleanup require idle audio
    preallocates the temporary output and maps both files' sectors.
 3. When the page reports **resident playback available**, notes and sequencer
    transport may run. Streamed audition, recording and competing storage jobs
-   remain excluded. Instruments and Track assignments are retained.
+   remain excluded. Voices and Track assignments are retained.
 4. When **Stop transport, release notes and clear arp latch to finish** appears,
    do so. Final validation and no-overwrite publication then run. Full byte
    progress is not yet a published-file success.

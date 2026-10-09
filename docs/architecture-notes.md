@@ -3,7 +3,7 @@
 These notes collect reference-instrument ideas worth considering for WaveX.
 They are exploratory comparisons, not accepted designs or implementation tasks;
 the [roadmap backlog](roadmap.md#sampler-and-synth-architecture-references) owns
-promotion and scheduling. Use them when revisiting navigation, Instrument
+promotion and scheduling. Use them when revisiting navigation, Voice
 expression and performance recall.
 
 ## Contents
@@ -67,11 +67,11 @@ ASR names cannot be transferred literally. Use WaveX's existing entities:
 
 | ASR concept in the supplied summary | Closest WaveX concept and boundary |
 |---|---|
-| Bank restores the machine's setup and sequencer | **Project** owns session persistence; WaveX **Bank** stores numbered Instruments |
-| Instrument selected by a Track button | **Track** owns an editable Instrument binding and independent mixer/MIDI state |
-| WaveSample | Responsibilities split between **Sample asset**, **Zone** mapping/playback settings, Instrument synthesis and temporary **voice instance** state |
+| Bank restores the machine's setup and sequencer | **Project** owns session persistence; WaveX **Bank** stores numbered Voices |
+| Voice selected by a Track button | **Track** owns an editable Voice binding and independent mixer/MIDI state |
+| WaveSample | Responsibilities split between **Sample asset**, **Zone** mapping/playback settings, Voice synthesis and temporary **voice instance** state |
 | Layer | No direct container equivalent; oscillator Zone maps already express key/velocity selection and bounded layering |
-| Patch Select layer mask | Possible Instrument-local variation; not a new name for an Instrument or Project Scene |
+| Patch Select layer mask | Possible Voice-local variation; not a new name for a Voice or Project Scene |
 | Performance Preset | Related to Project/Scene recall, but ASR contents exceed the proposed initial level/pan/mute Scene scope |
 
 Do not insert an eight-Layer hierarchy without a musical requirement the
@@ -91,9 +91,9 @@ render-channel budget.
 the value of changing a resident sound without navigating or loading files.
 For example, “body only” and “body + attack” could use existing oscillator
 controls. First determine whether macros can express the desired gesture;
-only introduce stored Instrument variations if they add something distinct.
+only introduce stored Voice variations if they add something distinct.
 Project mix changes remain Scenes. Neither operation should silently rewrite
-the saved Instrument or Scene.
+the saved Voice or Scene.
 
 Before adopting variations, decide what is captured, whether recall affects
 held notes or only new notes, interaction with locks/modulation, and how the
@@ -146,11 +146,11 @@ settings and runtime note instances**.
 ### Multisample maps share a sound definition
 
 EOS's multisample Voice is a useful editing concept: one set of synth settings
-can shape a whole keyboard map. In WaveX, Instrument-owned synthesis and the
+can shape a whole keyboard map. In WaveX, Voice-owned synthesis and the
 oscillators' Zone maps already provide much of this separation. A proposed
-workflow such as `Instrument → Key Map → Sound` should preserve the Track and
+workflow such as `Voice → Key Map → Sound` should preserve the Track and
 oscillator selection and clearly label whether a control changes the whole
-Instrument or a Zone override.
+Voice or a Zone override.
 
 “One synth engine over the map” describes a shared sound definition. It must
 not be interpreted as sharing mutable filter/envelope state across sounding
@@ -161,18 +161,18 @@ definition is therefore not the same entity as a WaveX runtime Voice.
 **Group editing is a strong candidate.** Selecting several Zones could support
 “tune these samples together” without introducing a new synthesis layer. An
 edit selection is a set of stable oscillator/Zone identities tied to an
-Instrument revision. Show mixed values and distinguish setting an absolute
+Voice revision. Show mixed values and distinguish setting an absolute
 value from applying a relative offset. Define all-or-nothing validation,
 inheritance/reset, undo and behavior when a selected Zone disappears. Persistent
 groups would be a separate decision; temporary selection need not add file
 format or runtime complexity.
 
 EOS Preset Links are less directly transferable. WaveX already has Track
-layering and two oscillator maps. Linked Instruments would introduce dependency
+layering and two oscillator maps. Linked Voices would introduce dependency
 ownership, missing references, recursive cycles, gain accumulation and voice
 admission questions. Prefer the existing structures until a concrete sound
 requires another level; a shared sample reference does not imply shared mutable
-Instrument settings.
+Voice settings.
 
 ### Modulation as a small control-processing system
 
@@ -214,7 +214,7 @@ Keep unrelated Tracks playing and make the edited Track's replacement policy
 explicit. Reserved preset numbers and hidden temporary Tracks are unnecessary.
 
 Browsing inside a saved Bank/Project is also useful inspiration. Preserve typed
-actions such as “recall Instrument into Track” versus “open Project”; EOS's
+actions such as “recall Voice into Track” versus “open Project”; EOS's
 whole-RAM Bank corresponds more closely to WaveX Project than WaveX Bank.
 Container inspection or selective Project import would need its own supported
 codec/index and dependency admission, not an assumption that the file is a
@@ -305,7 +305,7 @@ headroom; independent destination depths must remain adjustable.
 Convenience controls such as Filter Env Amount should edit the authoritative
 route rather than add a hidden parallel connection. Preserve WaveX's amp
 envelope ownership and existing matrix semantics; useful default routes can
-be explicit preset data without making every new Instrument silent or inert.
+be explicit preset data without making every new Voice silent or inert.
 
 ### Evaluation and trigger boundaries
 
@@ -336,9 +336,9 @@ are additions to a destination menu.
 | Question | ASR-10 lesson | E4 / EOS lesson | WaveX direction |
 |---|---|---|---|
 | Reach the right control | Stable mode/page addresses | Mapping and dynamic processing are separate views | Shallow navigation with visible object and edit scope |
-| Shape a multisample sound | Layers and per-WaveSample synthesis | Shared synthesis definition across a sample map | Instrument defaults with explicit Zone overrides; consider batch edits |
+| Shape a multisample sound | Layers and per-WaveSample synthesis | Shared synthesis definition across a sample map | Voice defaults with explicit Zone overrides; consider batch edits |
 | Perform variations | Immediate Patch Select masks | Controller windows, Cords and clock-derived modulation | Resident variation and bounded modulation proposals, with distinct ownership |
-| Reuse content | Instruments collected in a machine Bank | Preset links and selective object loading | Shared Sample Pool, Track-owned sounds, typed Bank/Project actions |
+| Reuse content | Voices collected in a machine Bank | Preset links and selective object loading | Shared Sample Pool, Track-owned sounds, typed Bank/Project actions |
 | Stay predictable | Playback versus structural commands | Separate assets, preset metadata and costly processing | Explicit admission, coherent handoffs and offline render transactions |
 
 The strongest E4 additions to the ASR comparison are **group edit scope,
@@ -360,7 +360,7 @@ establish a finished workflow. This is design rationale, not another task list.
 | System settings | Settings has Display/Storage/MIDI/System/Calibrate surfaces; settings persistence is Phase 5 | One settings inventory stating owner, default, persistence location, reset scope and whether a change is live or requires restart. Distinguish device preferences from Project musical settings and transient state. |
 | Wave editing | Marker/fade/waveform foundations; Phase 1.5 sidecar persistence, stereo snap and loop work; Phase 4 render pipeline and DSP catalog | A complete select-region → audition → edit → compare → undo → save workflow, with clear sample-wide versus Zone-only scope. Define clipboard/cut/copy/paste behavior if adopted, rather than assuming a waveform view implies it. |
 | Sample management | Shared Pool, resident assignment and bounded maps; unload/rename/delete/reorder are already backlogged | Show file versus resident asset, users of the sample, edited state and resource cost. Separate unassign, unload RAM and delete file; settle duplicate/replace/rename effects on references. |
-| Storage and Projects | Pattern/Instrument saves, Project codec/file-job foundations, planned session capture/restore, Bank Manager, later save-with-samples and USB import | Define portable collection, missing-asset repair, Save versus Save As, dirty-state handling, recovery and backup scope. Show which dependencies must succeed before a Project save is complete. |
+| Storage and Projects | Pattern/Voice saves, Project codec/file-job foundations, planned session capture/restore, Bank Manager, later save-with-samples and USB import | Define portable collection, missing-asset repair, Save versus Save As, dirty-state handling, recovery and backup scope. Show which dependencies must succeed before a Project save is complete. |
 | Sequencer and Song | Step grid, notes/velocity/locks and Pattern saves; planned Pattern management, Song arrangement, melodic lanes, live record and clock output | Specify count-in/metronome, replace/overdub/erase, bounded take undo, copy/duplicate/clear scope, and audible transition rules. Settle gates/ties before relying on recording or Song playback. |
 | Recording and resampling | Phase 2.5 draft already describes threshold/pre-roll, meters, audition/save/discard, assign and master resampling | Complete the take lifecycle: failed-save retry, naming, admission, monitor/resample tap behavior and optional bar-aligned capture. Revise older draft details against current Pool, mixer and persistence ownership before implementation. |
 
@@ -435,7 +435,7 @@ metadata or rendering new PCM. Prefer a new asset for destructive edits and
 explicit reassignment, with audition and undo retaining the source. Define
 whether Duplicate copies metadata, PCM or both.
 
-A portable Project should collect the required Instrument snapshots and sample
+A portable Project should collect the required Voice snapshots and sample
 dependencies, deduplicate them under a defined identity policy, and write
 references relative to the collected set. Missing-file repair should validate
 the replacement's format and musical metadata, not accept a matching basename
@@ -477,7 +477,7 @@ requests resampled preparation as an immediate resident edit with Undo, shared
 by all offline PCM processes, and a separate Interpolated/Held oscillator choice.
 Those changes remain pending; this section describes
 the remaining sound direction. The goal is
-early-sampler character on one-shots that can be layered into Instruments.
+early-sampler character on one-shots that can be layered into Voices.
 Offline asset preparation belongs with Phase 4, after the basic render,
 audition and save pipeline. The engine remains at **48 kHz**; the requested live
 playback mode simulates a separate sample clock for each voice. It is a musical approximation, not a claim to
@@ -633,7 +633,7 @@ asset stays unchanged. A completed result becomes a new Sample Pool asset,
 assigned explicitly to an existing Zone or oscillator for layering. Use the
 shared offline job lifecycle, admission, cancel, A/B audition and new-copy save
 behavior. Keep stereo timing coherent and rescale sample/loop markers when
-rate or duration changes. Do not introduce another saved Instrument hierarchy
+rate or duration changes. Do not introduce another saved Voice hierarchy
 or a runtime μ-law decoder solely for this effect.
 
 Acceptance should compare transient one-shots and quiet decays at matched
@@ -650,10 +650,10 @@ separately.
 
 ## Fit with WaveX's roadmap
 
-Navigation/context ideas can inform the already scheduled Instrument and
+Navigation/context ideas can inform the already scheduled Voice and
 Project work in Phases 2/2.5. Offline command presentation belongs with Phase 4;
 performance recall belongs with Phase 5 Scenes/macros. New articulation groups,
-Instrument variations, envelope models, control processors and source modulation remain
+Voice variations, envelope models, control processors and source modulation remain
 unscheduled until promoted through a focused feature design.
 
 The E4 recording/placement and load-admission lessons can inform existing
@@ -672,8 +672,8 @@ accepted. The roadmap remains the sole task list.
 - [Project principles](project-principles.md)
 - [System architecture](architecture.md)
 - [Project, menus, mixing and voice channels](features/project-menu-and-voice-model.md)
-- [Track and Instrument model](features/track-and-patch-model.md)
-- [As-built Instrument model](features/instrument-model.md)
+- [Track and Voice model](features/track-and-patch-model.md)
+- [As-built Voice model](features/voice-model.md)
 - [UI navigation and context](ui-architecture.md)
 - [Modulation and parameter locks](features/param-locks-and-modulation.md)
 - [Offline sample editing](features/offline-sample-editing.md)

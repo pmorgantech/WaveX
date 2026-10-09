@@ -33,7 +33,7 @@ The [SPI findings](../spi-notes.md#measured-cutover-comparison) are the durable
 measurement record, including failed trials and image hashes. The final
 nominal 32 MHz control trial measured 2.282 ms mean / 2.982 ms p95 / 4.011 ms
 maximum during playback, versus UART's 0.907 / 1.038 / 1.450 ms reference.
-These are acknowledged Instrument AMP round trips, not audible latency.
+These are acknowledged Voice AMP round trips, not audible latency.
 No completed heavy-load comparison exists for that final SPI configuration.
 Earlier completed runs do not show a repeatable reduction in callback peaks.
 
@@ -62,7 +62,7 @@ not choose a UART or SPI driver.
 
 | Entity | Identity and lifetime | Sole owner / invariant |
 |---|---|---|
-| Control transaction | Existing application request ID, Track/Instrument identity and revision where provided; pending until an authoritative completion or timeout | Daisy application owns mutation; ESP owns pending presentation. Sending or finishing DMA does not acknowledge application success. |
+| Control transaction | Existing application request ID, Track/Voice identity and revision where provided; pending until an authoritative completion or timeout | Daisy application owns mutation; ESP owns pending presentation. Sending or finishing DMA does not acknowledge application success. |
 | Waveform run | Sample ID, content generation, frame window, column count, channels and encoding; superseded by a newer requested view | Existing Daisy `EnvelopeScan` owns one cursor and retained packet. ESP stages a complete matching run before publishing to its cache. |
 | Meter snapshot | One latest pending value per supported meter type; independent of control requests | Daisy foreground publishes an immutable copy. Only a pending, unowned copy may be replaced; an active DMA frame never changes. |
 | Diagnostic interval | Interval duration plus deltas, extrema and current levels | One foreground collector owns destructive counter reads. An interval is not a replaceable meter value. |

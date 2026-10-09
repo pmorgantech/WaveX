@@ -35,7 +35,7 @@ producer never advances the consumer index or silently removes audio.
 
 Stop detaches the callback and drains remaining frames before publishing a
 normal generation-tagged Sample Pool identity. The unsaved take has no file
-path, is pinned, and cannot become a persisted Instrument/Project reference.
+path, is pinned, and cannot become a persisted Voice/Project reference.
 Audition uses existing voice admission. Discard waits for audition release
 before freeing unsaved PCM. Navigation away from Record does not stop capture.
 
@@ -52,7 +52,7 @@ A card operation can still block longer than its normal duration; no fixed
 Auto-trim is nondestructive: first/last samples of magnitude at least 33 are
 padded by 480 frames, with silent takes retaining their full span. Save binds
 the final path to the same Pool identity. Done releases session ownership and
-selects the saved sample for the existing Sample Edit/Pool and Instrument
+selects the saved sample for the existing Sample Edit/Pool and Voice
 assignment workflows. Shift → To pad / To keys performs the same acknowledged
 Done operation, then opens the existing map with the saved sample carried by
 identity. Choose a destination and press Assign sample; entering the map never
@@ -86,5 +86,5 @@ operation under the full voice/modulation workload. See HV-030 for procedures.
 
 - [Roadmap](../roadmap.md)
 - [Offline sample editing](offline-sample-editing.md)
-- [Instrument model](instrument-model.md)
+- [Voice model](voice-model.md)
 - [Callback measurements](../callback-performance-log.md)

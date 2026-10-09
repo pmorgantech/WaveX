@@ -2,7 +2,7 @@
 
 **Status:** The scheduler, transport, command queue, callback trigger path and
 playhead publication are implemented. Each of the 16 pattern rows addresses
-the matching Track's Instrument at the step's selected MIDI note. Velocity
+the matching Track's Voice at the step's selected MIDI note. Velocity
 layers and crossfades use each note's velocity. Four-lane melodic rows, gates
 and note recording are implemented in the [melodic contract](melodic-sequencing.md).
 Voice-scoped parameter locks and their touch editor are implemented.
@@ -74,7 +74,7 @@ The shared `sequencer/pattern_data.hpp` model contains 16 rows, up to 64 steps
 per row and four parameter locks per step. The default length is 16 steps.
 Row r addresses Track r; each step owns a MIDI note (default 60), velocity
 and trigger data. Notes 60-75 select the sixteen default kit pads. Empty or
-loading Tracks are silent and never borrow another Track's Instrument.
+loading Tracks are silent and never borrow another Track's Voice.
 Retriggers retain the primary hit's note, velocity and step identity even when
 the pending pattern is edited.
 
@@ -96,7 +96,7 @@ later event steals a group. Drum rows retain their single-note behavior.
 
 The target hierarchy is defined once in
 [track-and-patch-model.md](track-and-patch-model.md): Patterns address Tracks;
-Tracks hold Instruments; a Kit is a drum-mode Instrument; Songs own their
+Tracks hold Voices; a Kit is a drum-mode Voice; Songs own their
 arrangement and tempo. The target default is 32 steps. Bank/Project/Song
 storage have their own implementations and recovery gates. Melodic row data
 shares the same Pattern owner and persistence path.
@@ -110,7 +110,7 @@ requirements live in [logging.md](../logging.md) and
 [performance_monitoring.md](../performance_monitoring.md).
 
 Browser audition streams a file without making it resident. Loading and
-binding create the Instrument used by Play. Binding state is reported by the
+binding create the Voice used by Play. Binding state is reported by the
 Daisy, not inferred from the frontend metadata cache.
 
 ## 4. Edits and protocol
@@ -141,7 +141,7 @@ output acceptance still belong to HV-005/HV-019.
 Use the existing transport, pattern-op, playhead and MIDI messages in
 [inter-mcu-protocol.md](inter-mcu-protocol.md).
 MSG_SEQ_PATTERN_SYNC provides the pending-pattern page readback below.
-KIT_OP is not a live competing Instrument format.
+KIT_OP is not a live competing Voice format.
 
 Locks are stored by the pattern model and carried in `TriggerEvent`.
 `drain_sequencer()` applies voice-scoped overrides to prepared layers before
@@ -252,7 +252,7 @@ No performance improvement is claimed without the corresponding DWT result.
 
 ## Related
 
-- [Instrument and sample ownership](instrument-model.md)
+- [Voice and sample ownership](voice-model.md)
 - [Melodic sequencing target](melodic-sequencing.md)
 - [Testing guide](../testing_guide.md)
 

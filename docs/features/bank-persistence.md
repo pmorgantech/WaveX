@@ -5,12 +5,12 @@ foreground session owner are implemented for Phase 2.5. The codec, SD
 transactions, staged import and UI are host-tested and both firmware images
 compile. Physical SD/audio acceptance is still open in HV-016. A sparse
 two-board HIL regression passed on 2026-09-18, before the import rework. MIDI
-Program Change selects resident Instrument Pool slots; MIDI Bank Select,
+Program Change selects resident Voice Pool slots; MIDI Bank Select,
 selected-Track recall and Bank Preload are retired (2026-10-07). Electrical
 MIDI and full-load timing remain hardware gates.
 
-**Target change (decided 2026-10-06):** the 128-slot Instrument Pool is the only
-live sound set and a Bank is a saved collection of it. [Bank import](#instrument-pool-import-2026-10-07),
+**Target change (decided 2026-10-06):** the 128-slot Voice Pool is the only
+live sound set and a Bank is a saved collection of it. [Bank import](#voice-pool-import-2026-10-07),
 [Save as Bank](#save-as-bank-and-export-selected-2026-10-07) and
 [resident Program Change](#midi-program-change-resident-pool-slots-2026-10-07)
 are implemented; [selected-Track recall and Preload are retired](#retired-track-recall-and-preload-2026-10-07). See
@@ -27,31 +27,31 @@ are implemented; [selected-Track recall and Preload are retired](#retired-track-
 - [MIDI Program Change: resident Pool slots](#midi-program-change-resident-pool-slots-2026-10-07)
 - [Validation and remaining work](#validation-and-remaining-work)
 - [MIDI Bank Select (retired)](#midi-bank-select-retired-2026-10-07)
-- [Instrument Pool import (2026-10-07)](#instrument-pool-import-2026-10-07)
+- [Voice Pool import (2026-10-07)](#voice-pool-import-2026-10-07)
 - [Retired: Track recall and Preload](#retired-track-recall-and-preload-2026-10-07)
 - [Related](#related)
 
 ## Model and format
 
 A Bank owns 128 stable numbered slots. A slot is empty or contains one embedded
-WXI Instrument, including both oscillator maps, envelopes, LFO settings and
-modulation records. Instruments reference samples by card path. An imported
-sound is a working copy in the Instrument Pool; editing it does not change the
+WXV Voice, including both oscillator maps, envelopes, LFO settings and
+modulation records. Voices reference samples by card path. An imported
+sound is a working copy in the Voice Pool; editing it does not change the
 Bank.
 
 [bank_file.hpp](../../firmware/shared/wxcf/bank_file.hpp) defines WXCF file
 type 7, version 1.0. HEAD holds the Bank name. Each populated slot has a
-versioned chunk containing name/tags metadata followed by the complete WXI
-stream. The codec reuses the WXI writer and reader rather than defining
-another Instrument encoding.
+versioned chunk containing name/tags metadata followed by the complete WXV
+stream. The codec reuses the WXV writer and reader rather than defining
+another Voice encoding.
 
 The resident index contains names, tags, offsets and lengths and occupies
 4,632 bytes. Empty slots remain empty; slot numbers never compact on save.
-A full Bank of 128 Instruments with 32 zones on each of two oscillators and
+A full Bank of 128 Voices with 32 zones on each of two oscillators and
 the current 16-byte LFO records encoded to 2,602,028 bytes (measured before
 Stage 1 of the Voice/Preset roadmap removed the second oscillator; the
 single-oscillator figure is smaller and not yet re-measured). Files are capped
-at 4 MiB and each embedded Instrument at 64 KiB. WXI readers retain backward
+at 4 MiB and each embedded Voice at 64 KiB. WXV readers retain backward
 compatibility with legacy 15-byte LFO records by defaulting the appended
 pitch-follow field to zero.
 
@@ -62,15 +62,15 @@ slots, invalid framing, truncated payloads, metadata errors and unsupported
 major versions. Unknown chunks are skipped in bounded slices. Only publish
 the private index after Done.
 
-Index loading validates framing and embedded WXI headers, not every
-Instrument body. ReadSlot validates the selected WXI through a bounded stream
-that ends at that slot's boundary; it cannot read into another Instrument.
+Index loading validates framing and embedded WXV headers, not every
+Voice body. ReadSlot validates the selected WXV through a bounded stream
+that ends at that slot's boundary; it cannot read into another Voice.
 Names and tags must match the index metadata. Decode into private scratch
 and validate sample admission before changing a Track.
 
-Encoder writes one complete Instrument per Append and reports success only
+Encoder writes one complete Voice per Append and reports success only
 after Finish. Unlike the cooperative index scan, Append is not a per-record
-yielding operation. BeginCopy/CopyNext preserve the serialized WXI bytes of
+yielding operation. BeginCopy/CopyNext preserve the serialized WXV bytes of
 unchanged slots, including embedded extensions, in at most 128-byte slices.
 Incomplete copies cannot finish successfully. The SD adapter owns temporary
 files, checked close/rename, serialized slot copies and failure cleanup. All of this runs in the foreground; no Bank I/O
@@ -81,18 +81,18 @@ belongs in the callback.
 [`BankFileJob`](../../firmware/daisy/src/storage/bank_file_job.hpp) supports
 creating an empty named `.wxb`, copying an existing Bank to a new name with
 an optional stored/cleared or copied/moved slot, scanning its index, and decoding a selected
-Instrument into private scratch. Slot numbers remain stable. It holds one
-index and two FatFs handles; it never allocates 128 Instrument documents.
+Voice into private scratch. Slot numbers remain stable. It holds one
+index and two FatFs handles; it never allocates 128 Voice documents.
 
 The caller owns card-job serialization and keeps the source file and borrowed,
-validated WXI document immutable until completion. Put the job in AXI SRAM
+validated WXV document immutable until completion. Put the job in AXI SRAM
 because its FatFs sector windows must be DMA accessible. Read/write adapters
 transfer less than a sector; unchanged slot copies and index scans advance in
-128-byte slices. New Instrument encoding and selected-slot decoding process
-one bounded WXI document per foreground pump, so their worst-case service
+128-byte slices. New Voice encoding and selected-slot decoding process
+one bounded WXV document per foreground pump, so their worst-case service
 latency still needs physical measurement before this integration is accepted
 for performance use. Sparse UI timings are recorded in HV-016; they do not
-bound a full Bank or the largest Instrument.
+bound a full Bank or the largest Voice.
 
 Saves calculate the resulting sparse-file size and call the existing free-space
 admission helper before creating directories or files. They use a unique
@@ -105,7 +105,7 @@ the adapter verifies the actual position before reading a slot.
 
 Index/read success alone never changes the Pool or replaces a live Bank.
 The foreground session publishes completed operations and serializes this job
-with Project, Instrument, Pattern and card operations.
+with Project, Voice, Pattern and card operations.
 
 ### Save copy with samples
 
@@ -114,7 +114,7 @@ Bank Manager → Shift → Save copy now asks for confirmation and offers
 `BANK_SAVE_COPY`. A separate new Bank name is required; the active Bank and
 Tracks stay unchanged until the new file is published and its index reloads.
 
-The foreground adapter scans every occupied WXI document and stats every Zone
+The foreground adapter scans every occupied WXV document and stats every Zone
 source before creating the destination folder. It reserves space for the new
 Bank and all WAV copies. It then copies each Zone's WAV in 4 KiB main-loop
 chunks to `banks/<name>/samples/<slot>-<zone>.wav`, rewrites that Zone's path
@@ -123,8 +123,8 @@ Zones currently gets one copy per Zone; a full Bank needs capacity and timing
 measurement before physical acceptance. A failed copy deletes its partial WAV
 and temporary Bank file; completed WAVs from an earlier stage of that attempt
 may remain for a retry. No Track, Pool record or source Bank is edited. The
-serialized WXI is decoded and re-encoded for this option, so unknown future
-WXI chunks are not retained in the portable copy. Plain Save copy still
+serialized WXV is decoded and re-encoded for this option, so unknown future
+WXV chunks are not retained in the portable copy. Plain Save copy still
 streams the original bytes and preserves those chunks. Host SD tests cover
 successful path rewrite, missing sources, preflight space refusal and partial
 copy cleanup; physical card and loaded-audio acceptance remains HV-038.
@@ -152,7 +152,7 @@ empties that slot in a new Bank, and Save copy duplicates the active file.
 Successful writes select the new Bank only after an index reload.
 There is no unsaved Bank working copy. Editing an imported sound never updates
 the Bank; explicitly Store copy or Save as Bank to keep those edits. Embedded
-Instrument labels may contain punctuation such as an imported `.sfz` name; the
+Voice labels may contain punctuation such as an imported `.sfz` name; the
 stricter safe-name rule applies to Bank filenames.
 
 Store copy and Clear copy require UI confirmation. Cancellation before
@@ -182,14 +182,14 @@ preserves the previous selection and revision. Successful New or Load with an
 empty Bank path clears the selection. Every successful replacement advances the Bank revision and
 publishes readback, invalidating stale Bank confirmations.
 
-Restoration admits the Project's complete Instrument table dependencies,
+Restoration admits the Project's complete Voice table dependencies,
 including unassigned sounds. It does not import Bank slots or load Bank-only
 WAVs; missing Bank-only samples therefore do not prevent Project Load. User
 pins remain session-owned and are not reconstructed from the Bank reference. Reboot still requires explicit
 Project Load; there is no automatic startup Project recall.
 
 **V1 decision, 2026-09-18:** retain explicit immutable named-copy editing.
-The Instrument Pool owns editable working sounds, and Store/Clear/Copy/Move publish
+The Voice Pool owns editable working sounds, and Store/Clear/Copy/Move publish
 reviewable destinations. An unsaved Bank copy would introduce another mutable
 owner, dirty state and discard/recovery lifecycle without an established workflow
 requirement. Revisit it when repeated editing demonstrates that cost is justified;
@@ -209,8 +209,8 @@ source and any confirmation.
 Copy retains the source slot; Move clears it, only in the new named Bank. Both
 preserve the original file. The foreground writer maps each output slot to its
 source metadata, calculates the resulting size, checks free space and streams
-the embedded WXI bytes in 128-byte slices. Unknown embedded extensions survive;
-no Instrument decoding, sample admission, Track mutation or audio fence occurs.
+the embedded WXV bytes in 128-byte slices. Unknown embedded extensions survive;
+no Voice decoding, sample admission, Track mutation or audio fence occurs.
 Only successful publication and index reload select the new Bank. Busy/stale
 requests, empty sources and identical slots are rejected. At the protocol layer,
 Move always requires confirmation; Copy requires it for an occupied destination.
@@ -224,7 +224,7 @@ failed staging publishes neither PCM nor metadata.
 ## MIDI Program Change: resident Pool slots (2026-10-07)
 
 DIN and USB share the MIDI parser/forwarder. Raw program 0–127 selects
-Instrument Pool slot 1–128 on screen, for every Track whose MIDI input matches
+Voice Pool slot 1–128 on screen, for every Track whose MIDI input matches
 the message channel (including Omni) and whose Program Change setting is
 enabled. Project → Shift → **Program: On/Off** changes that setting for the
 selected Track. New Tracks enable it; saved Projects retain their explicit
@@ -238,7 +238,7 @@ slot's sound with `SfzLoader::AssignInstrument` and republished; a refused stop
 reports `BANK_AUDIO_BUSY` and changes nothing. The replaced sounds stay in the
 Pool, so no sample is freed or loaded and Tracks sharing a slot share its sound
 and edits. An invalid or unmatched event, or one arriving while a Bank,
-Project, Instrument, Pattern or card operation is busy, is ignored with no
+Project, Voice, Pattern or card operation is busy, is ignored with no
 queue or retry.
 
 Outcomes use retained Bank status with the `BANK_PROGRAM_RECALL` operation and
@@ -318,15 +318,15 @@ stay reserved for a future resident-bank address.
 
 ## Related
 
-- [Track, Instrument and Bank ownership](track-and-patch-model.md)
+- [Track, Voice and Bank ownership](track-and-patch-model.md)
 - [Project persistence](project-persistence.md)
-- [Instrument model](instrument-model.md)
+- [Voice model](voice-model.md)
 
-## Instrument Pool import (2026-10-07)
+## Voice Pool import (2026-10-07)
 
 **As-built backend, transport and Banks page** ([UI](../ui-architecture.md#banks-ui-v3-2026-10-07)).
 `BankSession::RequestImport` copies selected occupied slots of the open Bank
-into the Project's Instrument Pool, as decided in
+into the Project's Voice Pool, as decided in
 [architecture §5.3](../architecture.md#numbered-pool-slots-bank-load-and-program-change-decided-2026-10-06).
 The request is `BankImportMessage` (`MSG_BANK_IMPORT`, protocol 14): a request
 id, the Bank revision the selection was made against, the operation, flags and
@@ -352,18 +352,18 @@ one `MSG_BANK_IMPORT_RESULT` giving each Bank slot's destination and the number
 of sounds that moved; a failed import reports no destinations.
 
 The job allocates the usual private candidate (a complete Pool copy) from the
-sample allocator. A preflight pass then reads each selected Instrument and one
+sample allocator. A preflight pass then reads each selected Voice and one
 WAV header per main-loop pump, counting every file not already resident once
 across the whole selection, keyed by path like the Pool. It compares those
 bytes and distinct files with the free sample memory (after the shared load
 reserve) and free Sample Pool records. A missing or unsupported file refuses
 with `BANK_DEPENDENCY`; a shortfall refuses with `BANK_NO_MEMORY` before any
-PCM is staged. Otherwise the job reads and stages one selected Instrument at a
+PCM is staged. Otherwise the job reads and stages one selected Voice at a
 time into its planned candidate slot without binding a Track. Missing or unsupported
 dependencies, card errors and memory refusals discard all newly staged PCM and
 leave the live Pool, Tracks and samples unchanged. Only after every selected
 sound has been admitted does the commit stop the retargeted Tracks (Replace
-only), publish the candidate Instrument table and the retargeted bindings, and
+only), publish the candidate Voice table and the retargeted bindings, and
 copy the staged Sample Pool metadata. The callback performs no Bank I/O. The
 result message carries the preflight's needed and available bytes and new and
 free sample records, so a refusal names the shortfall. The preflight is an
@@ -386,7 +386,7 @@ Old and new sets cannot both be resident, so this path is not all-or-nothing:
    shortfall or a missing file refuses before anything changes.
 2. **Release.** Every Track is stopped through the Bank stop fence; a refused
    stop changes nothing (`BANK_AUDIO_BUSY`). The Pool slot each Track used is
-   recorded, every working Instrument is removed, every Track is unassigned
+   recorded, every working Voice is removed, every Track is unassigned
    and samples nothing else retains are freed. Samples the incoming set uses
    stay resident.
 3. **Load sound by sound.** Each occupied slot is read and staged as its own
@@ -408,7 +408,7 @@ an empty Bank and a refused stop.
 **As-built; the Banks page's Save as Bank sends it, and the Sounds page's
 Export selected sends a Pool selection.**
 `MSG_BANK_EXPORT` (protocol 14, `BankExportMessage`) names a new Bank and
-selects Instrument Pool slots; an empty selection means every occupied slot
+selects Voice Pool slots; an empty selection means every occupied slot
 (Save as Bank). Each selected sound is written to the same slot number of the
 new Bank, so exporting and later replacing the complete set restores the same
 numbers. A selected empty slot, an invalid name or a stale revision is refused

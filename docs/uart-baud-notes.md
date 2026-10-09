@@ -51,9 +51,9 @@ logging was added to the audio callback or interrupt handlers.
 
 Keep these scenarios separate when comparing numbers:
 
-1. **Legacy control benchmark:** 100 idle and 100 playing Instrument AMP edits;
+1. **Legacy control benchmark:** 100 idle and 100 playing Voice AMP edits;
    eight looped sample voices, sequencing and SD preview during playback.
-2. **Legacy heavy stress:** eight separate drum Instruments, two sources each,
+2. **Legacy heavy stress:** eight separate drum Voices, two sources each,
    sixteen pad zones per source, sixty-four modulation routes, sixteen voice
    LFOs, three envelopes, four locks per enabled step, 24 dB full-drive filtering,
    live edits, SD preview and periodic pattern save/load. Backend setup and
@@ -62,7 +62,7 @@ Keep these scenarios separate when comparing numbers:
 3. **Sustained synth comparison:** eight independent imports of
    `Saw_Synth_Bass.sfz`, sharing its seven resident PCM assets. Each Track has
    one active oscillator, the same note and ADSR, no modulation or locks, a
-   fixed Instrument gain of 0.12, and straight eighth-note retriggers at
+   fixed Voice gain of 0.12, and straight eighth-note retriggers at
    120 BPM. No independent preview stream is mixed in. Before measurement,
    note-on/off checks require one voice per Track: 0 through 8 active voices,
    then 8 through 0 as Tracks release individually.
@@ -73,7 +73,7 @@ Keep these scenarios separate when comparing numbers:
    voices plus four extra chord voices. No independent SD preview is active.
 
 Control timing uses the ESP clock from request admission to matching completed
-Instrument state. It excludes UI dispatch and is neither one-way nor audible
+Voice state. It excludes UI dispatch and is neither one-way nor audible
 latency. Callback load uses DWT windows, weighted by callback count; the peak
 is the largest observed callback, not a percentile. The measured audio budget
 is 480,000 cycles per 48-frame block at 48 kHz on the 480 MHz Daisy.
@@ -142,7 +142,7 @@ than the musical 2 Mbaud reference. The fallback condition did not occur:
 further control improvement. Waveform throughput was not timed, so this
 comparison does not settle the bulk-traffic transport decision.
 
-An initial synth control trial before normalizing the Instrument gains is
+An initial synth control trial before normalizing the Voice gains is
 retained as `control-uart-baud-2m-synth.json`; it is not the matched comparison.
 
 ## Audible timing investigation
@@ -171,7 +171,7 @@ round trip for each Track. Equal musical positions produce equal absolute
 sample frames, passed to each prepared voice as a within-block offset. A new
 host regression in
 [`sequencer_voice_map_test.cpp`](../firmware/daisy/tests/unit/audio/sequencer_voice_map_test.cpp)
-checks eight Instruments through the scheduler, prepared map and VoiceManager
+checks eight Voices through the scheduler, prepared map and VoiceManager
 at 120 and 123 BPM. It checks exact event frames, one surviving voice per Track,
 and identical integer/fractional sample positions after every block across
 repeated voice stealing. The 123 BPM case exercises nonzero block offsets.
@@ -210,7 +210,7 @@ The script replaces the current session's Track bindings and pattern, verifies
 the applied sample regions and key maps, and leaves the arrangement playing.
 Its JSON records the twelve source paths, notes, regions, velocities and hit
 positions. Source WAV data is unchanged. The arrangement is a reproducible
-session setup; saving only a pattern would not persist the Track Instruments.
+session setup; saving only a pattern would not persist the Track Voices.
 Changing tempo would also require recomputing the chord regions.
 
 The local archive includes compiler flags, source SHA-256 values, a source

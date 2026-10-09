@@ -234,7 +234,7 @@ unchanged text does not invalidate widgets. No worker retains page pointers.
 | `PLAY_STOP`, `REC`, `PAD1..16` | Forwarded to the page until Phase 2 gives them global sequencer semantics (`sequencer.md` §5). Until then a page that does not handle them drops them; the Diagnostics Panel tab shows them so wiring can be verified before they mean anything. |
 
 Pot deltas invoke the active page's binding. The dispatcher applies its coarse
-multiplier normally and one fine unit with Shift. Continuous Play and Instrument
+multiplier normally and one fine unit with Shift. Continuous Play and Voice
 controls use four fine units per coarse step; enum controls remain one choice
 per step. Turning does not consume sticky Shift.
 
@@ -310,10 +310,10 @@ Driven entirely from navigator/page state — no page sets an LED directly:
 | 1 | **`PanelKey` / `PanelLed` model + key map** — enum, table in `hardware_config.h`, `InputEvent` extensions, `KEY <name>` console verb, dispatcher handling for `SOFTn`, jumps, `TRACK±`; `SoftkeyBar::press(n)`; `UINavigator::jumpToRoot()`. The dead `focusNext/pressFocused` deleted. *Done 2026-09-05.* | HIL: jumps, softkeys via key, Shift row (`test_panel_keys.py`) | keycode → key on the Diagnostics ▸ Panel tab |
 | 2 | **Keypad INT** — implemented 2026-09-17: CFG, ISR notification, fallback, error recovery. | FIFO/configuration/race/backpressure tests | HV-011: latency, key rolls, shared-bus recovery |
 | 3 | **LED output** — implemented 2026-09-17: temporary TLC5947 backend, PCNT service, replaceable output interface, blanking, policy and diagnostics. | Policy/packing tests and firmware compile; HIL still open | HV-012: mapping, startup, sleep, timing; shared-pot traffic covered by HV-013 |
-| 4 | **MCP3208 + RV112FF 20 kΩ pots** — implemented 2026-09-17: decoder, NVS calibration, Settings → Pots, page bindings, strip, Shift fine mode. Play and Instrument Filter/Amp are first consumers. | Decoder/service/binding/widget tests and firmware compile | HV-013: waveform, acquisition settling, calibration, feel, latency and rendering |
+| 4 | **MCP3208 + RV112FF 20 kΩ pots** — implemented 2026-09-17: decoder, NVS calibration, Settings → Pots, page bindings, strip, Shift fine mode. Play and Voice Filter/Amp are first consumers. | Decoder/service/binding/widget tests and firmware compile | HV-013: waveform, acquisition settling, calibration, feel, latency and rendering |
 | 5 | **MIDI ports** — output queues, UART TX ring, USB output and clock-out route implemented 2026-09-17. DIN enable awaits wiring. | Packet/queue/routing tests; enabled DIN and USB flag variants compile | HV-014: enumeration, I/O, lifecycle and latency; timing gate remains open |
 
-**Gate**: from the panel alone (no touch), jump to Instrument, change the
+**Gate**: from the panel alone (no touch), jump to Voice, change the
 filter cutoff on a pot and hear it, latch Shift and fire a shifted softkey,
 return with BACK; all corresponding LEDs correct throughout; DIN and USB MIDI
 notes sound; `make test` and `make test-hil` green.
@@ -448,8 +448,8 @@ successful commit. A failed Save leaves the verified candidate available for a
 retry; Cancel leaves active settings intact. During calibration all pot edits
 are suppressed. Missing or malformed stored data leaves the pots disabled.
 
-Play binds Cutoff, Resonance, Attack and Decay. Instrument binds Cutoff,
-Resonance, Type and Model on Filter, and Level/Pan on Amp. Other Instrument
+Play binds Cutoff, Resonance, Attack and Decay. Voice binds Cutoff,
+Resonance, Type and Model on Filter, and Level/Pan on Amp. Other Voice
 sections leave their four slots empty. Each page reserves a 60-pixel strip inside
 its existing content bounds. Hardware rendering and feel remain unverified.
 

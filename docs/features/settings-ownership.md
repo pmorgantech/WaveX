@@ -11,9 +11,9 @@ Settings is a navigation group; it is not a second owner of musical state.
 | Tempo, clock source | Project / WXP | 120 BPM, internal | Sequencer edits live; Project Save copy retains; New resets |
 | Recording mode, quantization | Project / WXP | Play, off | Sequencer edits live; quantization preserves off, step and half-step |
 | Global LFO waveform, rate, division, restart mode | Project / WXP | Sine, 1 Hz, free, free-running | Global LFO edits live; Save copy retains; Load/New resets phase and revises readback |
-| Track Instrument, MIDI routing, allocation override and mixer | Project / WXP with Instrument snapshots | Empty Tracks, Omni, inherited allocation, unity gain/center/unmuted | Project Save copy/Load; New resets |
-| Instrument Pool, Patterns, Songs, Scenes, referenced sample edits | Project / WXP | Empty Pool/arrangement/scenes, initial Pattern | Existing Project transaction owns save/load/reset |
-| Oscillators, envelopes, filters, modulation, per-voice LFO and arp | Instrument / WXI, embedded in Bank or Project snapshot | Instrument defaults | Apply/Revert and Instrument save; Project captures current sound |
+| Track Voice, MIDI routing, allocation override and mixer | Project / WXP with Voice snapshots | Empty Tracks, Omni, inherited allocation, unity gain/center/unmuted | Project Save copy/Load; New resets |
+| Voice Pool, Patterns, Songs, Scenes, referenced sample edits | Project / WXP | Empty Pool/arrangement/scenes, initial Pattern | Existing Project transaction owns save/load/reset |
+| Oscillators, envelopes, filters, modulation, per-voice LFO and arp | Voice / WXV, embedded in Bank or Project snapshot | Voice defaults | Apply/Revert and Voice save; Project captures current sound |
 | Solo, held keys, expression, transport position, LFO phase, selection and audition | Transient runtime | Cleared at boot | Never serialized as musical settings; Project load stops voices/transport and clears solos |
 | MIDI clock output ports | Device / ESP32 NVS | Both available DIN/USB outputs | Settings → MIDI: Off/DIN/USB/Both; Save clock applies after successful commit, independent of Project |
 | MIDI input velocity curve | Device / ESP32 NVS | Linear | Settings → MIDI: Linear/Soft/Hard/Fixed 100; Save curve applies to future DIN/USB presses after successful commit |
@@ -26,7 +26,7 @@ Project file 1.7 adds an optional global-LFO chunk and preserves the full
 quantization value. Older files without that chunk load the default LFO even
 when decoder scratch was reused. Old boolean quantization records retain
 strict 0/1 validation. Invalid/duplicate LFO records reject the candidate.
-Instrument and Bank saves do not own global LFO settings.
+Voice and Bank saves do not own global LFO settings.
 
 The foreground captures accepted LFO settings while Project edits are gated.
 Load/New restores them only at the successful Project commit, through the

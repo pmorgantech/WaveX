@@ -33,7 +33,7 @@ Pattern WXCF schema 1.1 uses 36-byte step records and a row melodic flag.
 Schema 1.0 still loads as drum rows with empty lanes, including into reused
 scratch storage. Project schema 1.3 embeds the same lanes; earlier Project
 Pattern chunks retain their 20-byte decoding. Hidden steps are saved too.
-Instrument/Track polyphony remains separate from Pattern data.
+Voice/Track polyphony remains separate from Pattern data.
 
 A native Pattern is approximately 40 KiB. The foreground exchange buffer lives
 in CPU-only D2 SRAM; the transport's active and pending buffers remain internal.

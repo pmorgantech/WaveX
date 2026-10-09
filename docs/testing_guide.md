@@ -186,7 +186,7 @@ The six cases cover EII/Emax/DSS-1/Mirage publication, three injected keyboard
 pitches while another Track holds the unchanged looping source, separate
 Save/reload and Undo, independent oscillator reconstruction, sound Revert and
 Held Instrument recall. Tests replace the bench's resident bindings and loop
-metadata, leave uniquely named sample/Instrument copies, and preserve source
+metadata, leave uniquely named sample/Voice copies, and preserve source
 WAVs/sidecars. They do not establish physical controls, listening, reboot/SD
 recovery or a complete performance gate; retain [HV-043](hardware-validation.md#hv-043--eii-offline-preparation-and-tagging).
 
@@ -203,7 +203,7 @@ after completion. This screens resident playback contention, not uninterrupted
 streaming through a render. Preserve image hashes, raw captures and partial
 results; short screens cannot replace ten-minute/soak acceptance.
 
-### Project, Pattern and Instrument save/load
+### Project, Pattern and Voice save/load
 
 With both current firmware images loaded, the serial loggers running, and a
 backed-up card containing the two short default WAV fixtures, run inside the
@@ -218,14 +218,14 @@ devcontainer:
 The Project test replaces the live bench session and leaves a new empty
 session. All saves use unique names; earlier files and source WAVs remain
 untouched. Override fixture paths with `--hil-sample` and `--hil-sample2`.
-The tests leave their Project/Instrument/Pattern copies on the card for
+The tests leave their Project/Voice/Pattern copies on the card for
 inspection. Keep the JUnit report and `logs/hil-*.log` transcript with the
 flashed image hashes.
 
 Coverage includes Project Save/New/Load, cancelled confirmation, duplicate
 names, missing-file preservation, Track MIDI/mix/master settings, hidden
 Pattern steps and groove, session-owned tempo for standalone Pattern loads,
-and both Instrument LFOs including 0.01/100 Hz and 3/16. The UI case also
+and both Voice LFOs including 0.01/100 Hz and 3/16. The UI case also
 exercises LFO tab entry, preview, Apply/Revert and WXI recall. These checks
 cover subsets of HV-003, HV-007 and HV-015; reboot, power interruption, nearly
 full cards, analog sound quality and callback/soak measurements remain open.
@@ -278,7 +278,7 @@ mono/stereo combinations, whole-note stealing (including two Mono notes
 evicted by one stereo note), next-note Mono changes,
 Apply/Revert, WXI recall, Track level/pan/mute and manual mutes across Solo.
 Output assertions use the codec-bound digital meters, not a recording of the
-analog output. Use a stereo file within the Instrument import size limit
+analog output. Use a stereo file within the Voice import size limit
 (`WAVEX_INST_MAX_RAM_SAMPLE_BYTES`). The tests loop a one-second region
 at ten seconds, or the final second for shorter files.
 

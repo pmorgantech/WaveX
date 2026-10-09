@@ -60,7 +60,7 @@ metadata and metadata-page headers, correlated load replies, edit commands,
 envelope requests/chunks and seam replies. Seam requests carry it in their
 expected edit. Deploy matching firmware on both MCUs; the firmware release
 number and saved WXCF formats are unchanged. The nonce is never saved in WXS,
-Project, Instrument or Kit files.
+Project, Voice or Kit files.
 
 Frontend metadata records also carry a local lease epoch under SMP locks. A
 boot change or expired heartbeat retires that epoch; old records cannot become
@@ -91,7 +91,7 @@ sequence(u16 LE) | payload[0..2048] | crc16(u16 LE) | end(0x5A)
 | Type | Value | Direction | Payload | Purpose |
 |---|---|---|---|---|
 | MSG_SYNC | 0x00 | both | `SyncMessage{timestamp_ms}` | keepalive/resync |
-| MSG_CONTROL_CHANGE | 0x01 | E→D | `ControlChangeMessage{param, channel, value}` | parameter set (see `ControlParameter` enum); supported voice controls also capture step locks while that Track is armed in playing Live rec mode. **`channel` is the Track index** — filter and envelope belong to that Track's Instrument (`track-and-patch-model.md` §3.2), and the sounding-voice push is limited to it, so a knob on one Track cannot move another's held notes. Live ids are 0x01–0x0A; 0x0B–0x15 are reserved for `param-locks-and-modulation.md` §1. `PARAM_LFO_RATE`/`PARAM_LFO_DEPTH` sit at 0x16/0x17 — they used to duplicate `PARAM_PAN`/`PARAM_PITCH` at 0x08/0x09 in the same enum, dead but one wiring-up away from a mis-route. |
+| MSG_CONTROL_CHANGE | 0x01 | E→D | `ControlChangeMessage{param, channel, value}` | parameter set (see `ControlParameter` enum); supported voice controls also capture step locks while that Track is armed in playing Live rec mode. **`channel` is the Track index** — filter and envelope belong to that Track's Voice (`track-and-patch-model.md` §3.2), and the sounding-voice push is limited to it, so a knob on one Track cannot move another's held notes. Live ids are 0x01–0x0A; 0x0B–0x15 are reserved for `param-locks-and-modulation.md` §1. `PARAM_LFO_RATE`/`PARAM_LFO_DEPTH` sit at 0x16/0x17 — they used to duplicate `PARAM_PAN`/`PARAM_PITCH` at 0x08/0x09 in the same enum, dead but one wiring-up away from a mis-route. |
 | MSG_NOTE_ON / OFF | 0x02/0x03 | E→D | `NoteMessage{note, velocity, channel}` | note events; note and velocity must be 0–127 and reserved address bits 4–6 must be zero. `channel` is an **addressing byte** (`track-and-patch-model.md` §2.2): bit 7 `NOTE_ADDR_TRACK` set → bits 0–3 are a Track index (Play grid, sequencer, arpeggiator — `inter_mcu_send_note_{on,off}_track()`); clear → bits 0–3 are the 0-based MIDI channel the event arrived on and the backend fans the note out to **every** Track whose `midi_in` matches (`inter_mcu_send_note_{on,off}_midi()`). Backward compatible: a build predating the flag masks `& 0x0F` and behaves as before, so `PROTOCOL_VERSION` does not move |
 | MSG_SAMPLE_LOAD | 0x04 | E→D | `SampleLoadMessage{sample_id, hints, path[BROWSE_PATH_MAX]}` | load sample from Daisy SD into the Sample Pool (path-based; metadata fields are hints, Daisy re-reads). `sample_id` is a request tag: the Pool assigns the resident id and reports it in `MSG_SAMPLE_STATUS` LOAD_COMPLETE/PROGRESS. An exact path already resident is a hit (no SD read, the id it had). Nothing is evicted: a full Pool or arena fails with `SampleLoadFailReason`; a concurrent instrument import returns `SAMPLE_LOAD_FAIL_BUSY` |
 | MSG_SAMPLE_DATA | 0x05 | E→D | raw chunk | sample bytes pushed from ESP32 (rare path; SD-local loads preferred) |
@@ -144,9 +144,9 @@ sequence(u16 LE) | payload[0..2048] | crc16(u16 LE) | end(0x5A)
 | MSG_MIDI_CC | 0x56 | E→D | `MidiCcMessage{cc, value, channel, reserved}` (4 B) | Raw CC; channel 0–15, cc/value 0–127, reserved zero. CC1 drives Track Mod Wheel; CC121 resets supported expression. |
 | MSG_MIDI_PRESSURE | 0x8D | E→D | `MidiPressureMessage{value, channel}` (2 B) | Channel pressure 0–127, channel 0–15; drives Track Pressure. |
 | MSG_SEQ_CLOCK_OUT | 0x57 | D→E | `SeqClockOutMessage{event, tick_seq, spp_beats16}` | Daisy audio-time Clock/transport to ESP32 DIN/USB output queues; physical timing gate open |
-| MSG_INST_OP | 0x60 | E→D | InstOpMessage | SFZ/WXI probe/load, modulation slot update, new drum Instrument, name, new-copy save, pad assignment/choke, and pad-map readback request; see Instrument editor below; protocol 15: `INST_OP_FLAG_POOL_SLOT` loads a WXI/SFZ into a chosen or first free Instrument Pool slot without a Track |
+| MSG_INST_OP | 0x60 | E→D | InstOpMessage | SFZ/WXV probe/load, modulation slot update, new drum Voice, name, new-copy save, pad assignment/choke, and pad-map readback request; see Voice editor below; protocol 15: `INST_OP_FLAG_POOL_SLOT` loads a WXV/SFZ into a chosen or first free Voice Pool slot without a Track |
 | MSG_INST_STATUS | 0x61 | D→E | `InstStatusMessage{request_id, slot, op, state, flags, error, zone/sample counts, byte totals/progress, current_name[48]}` | preflight result plus total/current-WAV load progress; flags report missing/invalid WAVs and insufficient resident memory |
-| MSG_INST_ZONE_SYNC | 0x62 | D→E | InstZoneSyncMessage | sixteen-pad map, Instrument identity, busy state and retained mutation result |
+| MSG_INST_ZONE_SYNC | 0x62 | D→E | InstZoneSyncMessage | sixteen-pad map, Voice identity, busy state and retained mutation result |
 | MSG_INST_PAD_SOUND_OP | 0x65 | E→D | InstPadSoundOpMessage | read one pad or edit its cutoff/amp envelope inheritance |
 | MSG_INST_PAD_SOUND_SYNC | 0x66 | D→E | InstPadSoundSyncMessage | effective pad settings, sample identity and retained edit result |
 | MSG_MIX_OP (Solo) | 0x78 | E→D | `MixOpMessage` | since 2026-09-14 the Sequencer page's Solo sends `MIX_OP_SET_SOLO_MASK` selecting the audible Track; un-solo sends 0 and preserves user mutes |
@@ -155,22 +155,22 @@ sequence(u16 LE) | payload[0..2048] | crc16(u16 LE) | end(0x5A)
 | MSG_SAMPLE_SEAM_REQ | 0x8B | E→D | `SampleSeamRequest` | correlated check/snap with expected edit and content generation; foreground-only, native stereo policy |
 | MSG_SAMPLE_SEAM_STATUS | 0x8C | D→E | `SampleSeamStatus` | applied frame, moved/error, separate native-channel raw and effective seam jumps |
 | MSG_BANK_OP | 0x82 | E→D | `BankOpMessage` | named create/open/save-copy and store/clear-copy (Track recall and preload retired, values 6/7 reserved) |
-| MSG_MIDI_PROGRAM | 0x84 | E→D | `MidiProgramMessage` | raw channel/program; protocol 14: the Daisy points enabled matching Tracks at resident Instrument Pool slot `program`, with no card access |
+| MSG_MIDI_PROGRAM | 0x84 | E→D | `MidiProgramMessage` | raw channel/program; protocol 14: the Daisy points enabled matching Tracks at resident Voice Pool slot `program`, with no card access |
 | (0x97/0x98) | — | — | — | reserved: the Bank Select map messages were retired in protocol 14 |
 | MSG_USB_STORAGE_OP | 0x9C | E→D | `UsbStorageOpMessage` (175 B) | correlated GET/BROWSE/COPY/CANCEL; source path and media identity, no file payload |
 | MSG_USB_STORAGE_STATUS | 0x9D | D→E | `UsbStorageStatusMessage` (706 B) | operation identity, state/error, progress and eight browser entries |
 | MSG_BANK_SLOT_OP | 0x85 | E→D | `BankSlotOpMessage` | copy/move an explicit source slot into a destination in a new named Bank |
-| MSG_BANK_IMPORT | 0x99 | E→D | `BankImportMessage` | protocol 14: copy selected open-Bank slots (128-bit selection) into the Instrument Pool; Add keeps free own slot numbers then first free, Replace needs `BANK_CONFIRM_REPLACE`, `BANK_IMPORT_ALL` (empty selection, confirmed) replaces the whole Pool with the Bank; outcome in `MSG_BANK_STATUS` with the import ops, `BANK_POOL_FULL` and `BANK_PARTIAL`; protocol 15: `destination` places a single Add selection at a chosen empty Pool slot (`BANK_STALE` if it has filled) ([Bank import](bank-persistence.md#instrument-pool-import-2026-10-07)) |
+| MSG_BANK_IMPORT | 0x99 | E→D | `BankImportMessage` | protocol 14: copy selected open-Bank slots (128-bit selection) into the Instrument Pool; Add keeps free own slot numbers then first free, Replace needs `BANK_CONFIRM_REPLACE`, `BANK_IMPORT_ALL` (empty selection, confirmed) replaces the whole Pool with the Bank; outcome in `MSG_BANK_STATUS` with the import ops, `BANK_POOL_FULL` and `BANK_PARTIAL`; protocol 15: `destination` places a single Add selection at a chosen empty Pool slot (`BANK_STALE` if it has filled) ([Bank import](bank-persistence.md#voice-pool-import-2026-10-07)) |
 | MSG_BANK_EXPORT | 0x9B | E→D | `BankExportMessage` | protocol 14: Save as Bank (empty selection) or Export selected Instrument Pool slots to the same numbers of a new named Bank; never replaces a file; outcome `BANK_EXPORT` in `MSG_BANK_STATUS`, and the new Bank opens ([Save as Bank](bank-persistence.md#save-as-bank-and-export-selected-2026-10-07)) |
 | MSG_BANK_IMPORT_RESULT | 0x9A | D→E | `BankImportResultMessage` | protocol 14: sent once after an accepted import's completion status; the destination Pool slot of each Bank slot (0xFF = not imported), the count of sounds that moved, and the preflight's needed/available sample bytes and new/free sample records (zero if the preflight did not complete). Informational; a lost reply loses only this report |
-| MSG_POOL_PAGE_REQ | 0xB0 | E→D | `PoolPageReqMessage` (8 B) | protocol 14: read Instrument Pool slots page×16 to page×16+15; answered even while jobs run ([Pool slot commands](#instrument-pool-slot-commands)) |
+| MSG_POOL_PAGE_REQ | 0xB0 | E→D | `PoolPageReqMessage` (8 B) | protocol 14: read Instrument Pool slots page×16 to page×16+15; answered even while jobs run ([Pool slot commands](#voice-pool-slot-commands)) |
 | MSG_POOL_PAGE | 0xB1 | D→E | `PoolPageMessage` (588 B) | those 16 slots (id, revision, Track mask, mode, zone count, name), the occupied count and a whole-Pool generation |
 | MSG_POOL_OP | 0xB2 | E→D | `PoolOpMessage` (48 B) | identity- and revision-checked Assign, Unassign, Duplicate/Copy here, Move (swap), Rename, Remove and New by Pool slot |
 | MSG_POOL_STATUS | 0xB3 | D→E | `PoolStatusMessage` (20 B) | retained outcome of the last Pool command: resulting sound and slot, changed Tracks, generation |
 | MSG_BANK_STATUS | 0x83 | D→E | `BankStatusMessage` | revisioned stable slot, storage availability and retained completion |
-| MSG_ALLOC_OP | 0x86 | E→D | `AllocationOpMessage` (16 B) | revision-checked GET/SET/APPLY/REVERT for Instrument default or Track override |
+| MSG_ALLOC_OP | 0x86 | E→D | `AllocationOpMessage` (16 B) | revision-checked GET/SET/APPLY/REVERT for Voice default or Track override |
 | MSG_ALLOC_SYNC | 0x87 | D→E | `AllocationSyncMessage` (26 B) | correlated policy pair, inheritance, dirty, loaded and retained outcome |
-| MSG_INST_EDIT_OP | 0x80 | E→D | `InstEditOpMessage` | Track Instrument sound snapshot, filter/amp edit, Apply or Revert; retains one backend undo point |
+| MSG_INST_EDIT_OP | 0x80 | E→D | `InstEditOpMessage` | Track Voice sound snapshot, filter/amp edit, Apply or Revert; retains one backend undo point |
 | MSG_INST_EDIT_SYNC | 0x81 | D→E | `InstEditSyncMessage` | authoritative audible sound values, revision, busy/error, completion and undo-dirty state |
 | MSG_TRACK_OP | 0x63 | E→D | `TrackOpMessage{op, track, value}` | one Track setting (`track-and-patch-model.md` §2.1), idempotent like `MSG_MIX_OP`. `TRACK_OP_SET_MIDI_IN` (`value` = `TrackMidiIn`: 0 Omni, 1..16 that channel **as displayed**, 0xFF Off), `TRACK_OP_SET_POLY_LIMIT` (0 = none, else ≤ `WAVEX_NUM_VOICE_INSTANCES`), `TRACK_OP_SET_PRIORITY`, `TRACK_OP_SET_PROGRAM_CHANGE` (0/1). `midi_in` routes notes and enabled Program Changes; polyphony/priority remain inert legacy metadata; `MSG_ALLOC_OP` owns runtime allocation settings. An out-of-range track or value is rejected and logged, not clamped |
 | MSG_MIX_OP | 0x78 | E→D | `MixOpMessage{op, track, value}` | one mixer control change. `value` is op-dependent: gain/master are **centi-dB above the −60 dB floor** (0 = silence, 6000 = 0 dB, 6600 = +6 dB); pan reuses PARAM_PAN's convention (0 left, 32768 centre, 65535 right); `SET_MUTE_MASK` changes user mutes; `SET_SOLO_MASK` (op 0x08) selects audible Tracks without changing those mutes, with zero disabling Solo. Conversions live in `WaveX::Mix` (`shared/audio/track_mix.hpp`) so both ends use one implementation |
@@ -193,12 +193,12 @@ sequence(u16 LE) | payload[0..2048] | crc16(u16 LE) | end(0x5A)
 
 Message-ID blocks are reserved: 0x50–0x5F for sequencer/clock/arp, 0x60–0x6F
 for instruments/tuning, 0x70–0x7F for recording/mix/scenes, 0x80–0x81 for
-the retained Instrument sound edit extension, 0x82–0x85 for Bank operations and Program Change, 0x86–0x87 for allocation policy, 0x89–0x8A for standalone sample files, 0x8E–0x8F for arp, 0x90–0x91 for global LFO and 0x92 for lock eviction, 0xA0–0xAF for render jobs and 0xB0–0xB3 for Instrument Pool slots.
+the retained Voice sound edit extension, 0x82–0x85 for Bank operations and Program Change, 0x86–0x87 for allocation policy, 0x89–0x8A for standalone sample files, 0x8E–0x8F for arp, 0x90–0x91 for global LFO and 0x92 for lock eviction, 0xA0–0xAF for render jobs and 0xB0–0xB3 for Voice Pool slots.
 Do not assign a new ID outside these blocks without updating this document and
 `protocol.h`.
 
-- **Phase 2 (sequencer)**: pattern-edit ops, transport control, playhead/step feedback (coalesced), MIDI clock in/out (`midi-sync-tempo-follower.md`). Kit management is subsumed by instrument ops (`instrument-model.md` §8; 0x54 stays reserved-unused).
-- **Phase 2.5:** recording, arp and global LFO are implemented below. Zone, mixer and Instrument matrix editing are live. `SRC_MODWHEEL`/`SRC_AFTERTOUCH` receive Track-routed CC1/channel pressure through foreground-to-callback snapshots.
+- **Phase 2 (sequencer)**: pattern-edit ops, transport control, playhead/step feedback (coalesced), MIDI clock in/out (`midi-sync-tempo-follower.md`). Kit management is subsumed by instrument ops (`voice-model.md` §8; 0x54 stays reserved-unused).
+- **Phase 2.5:** recording, arp and global LFO are implemented below. Zone, mixer and Voice matrix editing are live. `SRC_MODWHEEL`/`SRC_AFTERTOUCH` receive Track-routed CC1/channel pressure through foreground-to-callback snapshots.
 - **Phase 4 (offline editing)**: render-job submit/progress/cancel (0xA0–0xA3), sidecar marker sync.
 - **Phase 5**: Scene Song references/macros and tuning protocol allocation.
 - Consider a generational "capabilities" handshake at boot (versions on both sides) before the first extension ships.
@@ -269,8 +269,8 @@ MSG_SEQ_PATTERN_SYNC now has directional payloads defined in protocol.h:
 the frontend requests one Track and one aligned 16-step window with a nonzero
 request id; the backend echoes that id with the complete pending-pattern page,
 global groove/transport settings and all four locks per step. Invalid windows
-return valid = 0. Runtime sample ids and Instrument bindings are absent:
-Patterns own steps, and Tracks retain their Instruments.
+return valid = 0. Runtime sample ids and Voice bindings are absent:
+Patterns own steps, and Tracks retain their Voices.
 
 Clients keep one page request outstanding, reject stale request ids and retry
 a timed-out read rather than replaying non-idempotent edits. Callback-owned
@@ -284,18 +284,18 @@ mute setting. The wire shapes, sizes and bounds are centralized in
 firmware/shared/spi_protocol/protocol.h.
 
 
-## Instrument editor (introduced in protocol 5, extended in protocol 9)
+## Voice editor (introduced in protocol 5, extended in protocol 9)
 
 InstOpMessage appends explicit pad_index, pad_choke and pad_sample_id fields.
 Both images must use the current `PROTOCOL_VERSION` in `protocol.h`. Existing probe/load/modulation fields retain
 their meanings. The central enums and packed structs in protocol.h define
 the wire layout.
 
-NEW creates an empty drum Instrument after its Track's stop acknowledgement;
+NEW creates an empty drum Voice after its Track's stop acknowledgement;
 SET_PAD_SAMPLE assigns a resident Pool id to a fixed pad, sets its choke group
 (0 off, 1-15), or clears it when the id is zero. Pad indices 0-15 map to notes
 60-75. Imported key/velocity maps outside that shape are read-only here.
-SET_NAME changes the in-memory name. SAVE writes a new WXI copy using path as
+SET_NAME changes the in-memory name. SAVE writes a new WXV copy using path as
 the filename stem. NEW, SET_NAME and SAVE accept 1-23 ASCII letters, digits,
 spaces, hyphens and underscores, without leading/trailing spaces.
 
@@ -308,7 +308,7 @@ BAD_FILE. A copy runs one io-buffer chunk per main loop pass and reports only
 its completed id/error, like a plain save; the Track keeps playing.
 
 Protocol 15 adds `INST_OP_FLAG_POOL_SLOT` for SFZ_LOAD: the load creates
-an unassigned sound in a chosen empty Instrument Pool slot (0–127) or
+an unassigned sound in a chosen empty Voice Pool slot (0–127) or
 at the lowest free slot when `POOL_FIRST_FREE` is passed, without stopping,
 binding or changing any Track. An occupied slot is refused with
 `INST_ERROR_EXISTS`, an out-of-range slot with `INST_ERROR_BAD_FILE`,
@@ -322,10 +322,10 @@ ids return their outcome without repeating the mutation. Main-loop replies
 are retained on a full UART queue. The UI never changes LVGL objects on RX.
 
 Protocol 9 appends `tags` and `revision` to InstOpMessage and InstZoneSyncMessage.
-SET_TAGS requires a loaded Instrument and matching nonzero revision. Success
+SET_TAGS requires a loaded Voice and matching nonzero revision. Success
 updates only metadata and increments the shared map revision; stale requests
 return BAD_FILE. GET_PAD_MAP supplies authoritative tags/revision and the retained
-mutation result. Both images must be updated together. WXI HEAD is unchanged.
+mutation result. Both images must be updated together. WXV HEAD is unchanged.
 
 The bounded debug MSG payload now accommodates the 512-byte packet class's
 payload, including these extended requests.
@@ -334,30 +334,30 @@ payload, including these extended requests.
 
 MSG_INST_PAD_SOUND_OP and MSG_INST_PAD_SOUND_SYNC carry the types and bounds
 defined in `firmware/shared/spi_protocol/protocol.h`. No existing payload or
-WXI layout changes. GET returns effective cutoff, amp attack/decay/sustain,
+WXV layout changes. GET returns effective cutoff, amp attack/decay/sustain,
 inheritance state and sample identity. Mutations require a populated fixed
 drum pad and its current sample id; invalid, stale and busy edits return a
-retained error without changing the Instrument. INHERIT clears the zone's
+retained error without changing the Voice. INHERIT clears the zone's
 shared filter/envelope override flag. Editing the first field copies the
-Instrument defaults into the zone before changing that field, preserving
+Voice defaults into the zone before changing that field, preserving
 untouched floating-point values.
 
 The Daisy foreground owns these edits and republishes only the affected
 Track's prepared voice map. No sample allocation, retirement or voice-stop
 barrier is needed. Edits apply to subsequent hits. Sounding overridden voices
-keep their cutoff and amp envelope when Instrument controls move; resonance
-continues to follow the Instrument. Release is not exposed for one-shot pads,
+keep their cutoff and amp envelope when Voice controls move; resonance
+continues to follow the Voice. Release is not exposed for one-shot pads,
 which ignore note-off.
 
 The UI consumes synchronized snapshots under its normal LVGL lock, retains
 coalesced desired values while one mutation is pending, and retries GET to
 recover a dropped completion. Timed-out edits return to authoritative
 readback. The Pad Sound page is reached from Pad Map's shifted Sound key;
-Save copy on Pad Map persists the existing zone fields in WXI.
+Save copy on Pad Map persists the existing zone fields in WXV.
 
-## Track Instrument sound preview and undo
+## Track Voice sound preview and undo
 
-Allocation operations share the Instrument edit revision. Scope 0 edits the
+Allocation operations share the Voice edit revision. Scope 0 edits the
 sound default and its common sound undo point; scope 1 edits the independent
 Track override/undo point. Both validate mode 0/1, limit 0–8 and stealing 0–2;
 inheritance is allowed only at Track scope. GET is read-only. Completed IDs
@@ -365,16 +365,16 @@ are retained per Track/scope; stale revisions cannot consume later undo state.
 Successful edits publish an immutable prepared map at the callback boundary.
 Legacy `TRACK_OP_SET_POLY_LIMIT`/priority values remain metadata and do not
 compete with the explicit allocation contract. See
-[allocation ownership and legacy rules](project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).
+[allocation ownership and legacy rules](project-menu-and-voice-model.md#voice-and-kit-allocation-policy).
 
 `MSG_INST_EDIT_OP` (0x80) and `MSG_INST_EDIT_SYNC` (0x81) extend the exhausted
-Instrument message range with typed filter and amp edits plus GET, Apply and
+Voice message range with typed filter and amp edits plus GET, Apply and
 Revert. The backend keeps one `InstrumentSoundUndo` point per Track for sound
-controls only: filter cutoff/resonance and Instrument amp trim gain/pan. It
+controls only: filter cutoff/resonance and Voice amp trim gain/pan. It
 does not include PCM references, key maps, zones or names. The first edit
 captures the baseline; subsequent edits preview automatically, while Apply
 commits the current audible values and Revert restores the baseline. A
-successful WXI save also commits the audible working values; a failed save
+successful WXV save also commits the audible working values; a failed save
 leaves the undo point intact. Switching pages or Tracks retains it, while
 replacing the Instrument clears it.
 
@@ -382,7 +382,7 @@ The frontend coalesces edits and uses the common Edited marker/actions. Page
 navigation waits for an outstanding delivery, not for Apply/Revert, so the
 working sound remains audible while the user moves among Osc, Env, Mod, Filter
 and Amp. Held-note updates use the bounded live handoff described in
-`instrument-model.md`; map/sample assignment and Instrument replacement retain
+`voice-model.md`; map/sample assignment and Instrument replacement retain
 their stop/next-note boundaries.
 
 The matrix destination id `INST_MOD_RESONANCE` is 5; ids 0–4 remain unchanged
@@ -390,17 +390,17 @@ and the oscillator pitch destination uses id 6 (`OSC1_PITCH`). Protocol 16
 retires ids 7 (Osc 2 pitch) and 8 (Osc mix): they are never renumbered, and
 `IsValidInstModSlot` rejects them. IDs 9–10 are `LFO1_RATE` and `LFO2_RATE`;
 the destination count is 11 and higher IDs remain unsupported. The existing revisioned
-Instrument matrix snapshot and 34-byte request/112-byte sync payloads are
+Voice matrix snapshot and 34-byte request/112-byte sync payloads are
 unchanged. Resonance routes use a signed normalized offset, sum before
 clamping to `[-1, 1]`, and apply to the base value before the filter's
-`[0, 1]` clamp. This reuses the existing matrix preview, Apply/Revert and WXI
+`[0, 1]` clamp. This reuses the existing matrix preview, Apply/Revert and WXV
 save path. The oscillator pitch route composes with the common pitch scale
-and applies only to a voice playing the Instrument's oscillator; full-depth
+and applies only to a voice playing the Voice's oscillator; full-depth
 source 1 spans ±2 semitones. LFO rates span ±4 octaves with a
 one-block causal delay, as specified in [the modulation design](param-locks-and-modulation.md).
 Sync/FM remain separate work.
 
-The filter edit group supports four Instrument-owned modes: `LP` (0), `HP`
+The filter edit group supports four Voice-owned modes: `LP` (0), `HP`
 (1), `BP` (2) and `Notch` (3). `INST_EDIT_FILTER_SETTINGS` (op 5) carries
 cutoff, resonance and the mode in the former reserved byte at offset 10;
 that byte is zero for every other edit op. The sync message returns the mode
@@ -409,7 +409,7 @@ zero. The packed payload sizes were 28 bytes for the edit request and 36
 bytes for sync until the slope/drive growth described below. Modes outside 0–3 and nonzero reserved fields are rejected;
 legacy filter edits preserve the current mode.
 
-The same op also carries the Instrument's filter **topology**, which
+The same op also carries the Voice's filter **topology**, which
 implementation renders that mode: `SVF` (0, the first-party 12/24 dB
 state-variable filter) or `LADDER` (1, the first-party zero-delay-feedback
 four-pole ladder). Values 2 and 3 carried two Huovilainen ladders for one
@@ -421,16 +421,16 @@ stays reserved and zero. Topologies at or above
 be zero for every op other than 5, so a legacy filter edit preserves the
 current topology. Zones never override it.
 
-Since 2026-09-14 op 5 also carries the Instrument's filter **slope**
+Since 2026-09-14 op 5 also carries the Voice's filter **slope**
 (`INST_FILTER_SLOPE_12` = 0 or `INST_FILTER_SLOPE_24` = 1) and **drive**
 (float 0..1: the SVF's soft-clip amount, the ladder's input drive). They
 follow the 16-byte sound block: the edit request grew from 28 to 36 bytes
 (slope at offset 28, three reserved zero bytes, drive at 32) and the sync
 message from 36 to 44 bytes (slope at 36, three reserved bytes, drive at
 40). Like mode and topology they must be zero for every op other than 5.
-Both are Instrument-owned and applied by whichever topology renders the
+Both are Voice-owned and applied by whichever topology renders the
 voice; the former engine-wide `WAVEX-FILTER` bench switch is gone. The
-`.wxi` FILT chunk is 23 bytes (topology at 17, slope at 18, drive at 19);
+`.wxv` FILT chunk is 23 bytes (topology at 17, slope at 18, drive at 19);
 17- and 18-byte chunks from earlier files load with the defaults `SVF`,
 12 dB and no drive.
 
@@ -525,11 +525,11 @@ stage.
 
 MSG_BROWSE_REQ retains its legacy start-index byte and NUL-terminated directory
 path. An optional final BrowseFilter byte selects samples, instruments or an
-Instrument tag category;
+Voice tag category;
 omitting it lists all supported files. The values and bounded encoder/decoder
 live in protocol.h. Directories remain visible, and the Daisy applies filtering
-before counting and pagination. Sample listings contain WAV; Instrument listings
-contain WXI and SFZ, case-insensitively. Empty, unterminated, overlong or malformed
+before counting and pagination. Sample listings contain WAV; Voice listings
+contain WXV and SFZ, case-insensitively. Empty, unterminated, overlong or malformed
 requests are rejected without accessing a silently shortened path.
 Protocol 10 raises the listing limit to 500 entries, including the parent entry.
 The correlated payload version 2 uses 16-bit start cursors in both directions.
@@ -537,9 +537,9 @@ The frontend retains one 20-entry page; the Daisy index cache retains the bounde
 listing so index-based audition resolves the same entries. The Banks filter
 selects `.wxb` files while retaining directories. Legacy requests retain their
 8-bit cursor and cannot address starts above 255. Both MCUs must be updated.
-Protocol 9 adds the eight Instrument category filters. Metadata scanning keeps
-folders and matching WXI entries from the bounded cache, then paginates the
-compacted snapshot. SFZ and unreadable/malformed WXI are excluded from tagged
+Protocol 9 adds the eight Voice category filters. Metadata scanning keeps
+folders and matching WXV entries from the bounded cache, then paginates the
+compacted snapshot. SFZ and unreadable/malformed WXV are excluded from tagged
 listings. Small foreground reads yield between steps and pause during streaming
 or other storage jobs; the UI keeps filter changes disabled while awaiting a list.
 The live frontend uses correlated `MSG_BROWSE_PAGE_REQ` requests. Each page has
@@ -547,7 +547,7 @@ at most three attempts, spaced by a 1.5-second deadline, including failed queue
 admissions. Retries use fresh IDs; late replies cannot satisfy them. Exhaustion
 invalidates the partial listing and offers explicit Retry. Navigation and storage
 loss cancel retry state. This read-only recovery does not replay mutations.
-Shifted Previous 20 / Next 20 controls navigate Sample and Instrument listings.
+Shifted Previous 20 / Next 20 controls navigate Sample and Voice listings.
 Bank Manager Open presents saved Banks, with an Open name fallback. A selected
 Bank waits for fresh Manager status; a failed or expired read does not replay it.
 
@@ -562,10 +562,10 @@ or clearing waits for the target Track's voice-stop acknowledgement, rechecks
 the revision, then updates pool references. Other Tracks keep their references.
 
 Read requests retain the last completed editor request id and error, so a lost
-reply cannot turn an unconfirmed mutation into success. New keyboard Instruments
-use the additive INST_OP_NEW_KEYBOARD operation; naming and WXI save copies use
-the existing Instrument operations. Host round-trip, dispatch, stale revision,
-pool ownership and sparse WXI tests cover the contract.
+reply cannot turn an unconfirmed mutation into success. New keyboard Voices
+use the additive INST_OP_NEW_KEYBOARD operation; naming and WXV save copies use
+the existing Voice operations. Host round-trip, dispatch, stale revision,
+pool ownership and sparse WXV tests cover the contract.
 
 ### Parameter-lock editing
 
@@ -579,7 +579,7 @@ acknowledges accepted edits; no optimistic UI value becomes the pattern authorit
 
 ## Oscillator settings and readback
 
-Protocol 16: an Instrument has one oscillator, so the oscillator index is gone
+Protocol 16: a Voice has one oscillator, so the oscillator index is gone
 from `InstOscOpMessage` / `InstOscSyncMessage`, along with `InstOscSettings::mix`,
 the sync `type` byte and `INST_OSC_COPY_EMPTY`. The request is now 19 B and the
 snapshot 26 B (`protocol.h` holds the exact layouts). Operations are GET, SET and
@@ -591,39 +591,39 @@ Requests use the same revision, duplicate detection and sound Revert lifecycle.
 SET updates level, coarse/fine tuning, key tracking and Mono (validated 0/1,
 default 0). Mono applies to new notes only so held voices retain their channel
 reservation. Reads return the authoritative values, map occupancy,
-Instrument revision and retained mutation outcome. Mutations require that
+Voice revision and retained mutation outcome. Mutations require that
 revision; a stale edit or busy loader is rejected. These operations change
 future triggers through the immutable prepared-map handoff.
 The ESP32 consumes complete synchronized snapshots for the Osc editor.
-SET accepts the same level and signed tuning ranges as saved WXI settings;
+SET accepts the same level and signed tuning ranges as saved WXV settings;
 unrelated edits preserve untouched fields exactly. These operations do not
 implement per-oscillator stereo pan or Bank recall.
 
 ## Key Map addressing
 
 Protocol 16 removes the oscillator byte from InstKeyMapOpMessage (now 20 B); every
-request addresses the Instrument's single map. Each read request ID is scoped to
+request addresses the Voice's single map. Each read request ID is scoped to
 the Track. A page change creates a new request identity, so an old map cannot
 replace the current selection. Mutations use the Instrument revision and keep
 the existing expected-sample and voice-stop checks.
 
-## Instrument envelopes and modulation matrix
+## Voice envelopes and modulation matrix
 
 InstModOpMessage / InstModSyncMessage provide GET, SET_ENV and SET_SLOT.
 The centralized schema in protocol.h defines the complete envelope and
-eight-slot snapshot. Every mutation carries the Instrument revision and
+eight-slot snapshot. Every mutation carries the Voice revision and
 retains its completion id/error for polling and duplicate delivery.
 Envelope values use seconds and linear sustain; matrix depth is signed,
 with existing source/destination/curve numbering retained. Env 1 and Env 3
 append source ids without changing the original Env 2 source. GET never
 changes a Track; malformed, busy or stale edits are rejected.
 
-## Instrument LFO snapshots
+## Voice LFO snapshots
 
 `MSG_INST_LFO_OP` (0x6E) and `MSG_INST_LFO_SYNC` (0x6F) provide typed,
-revisioned GET/SET snapshots for the two Instrument-owned per-voice LFOs.
+revisioned GET/SET snapshots for the two Voice-owned per-voice LFOs.
 The request identifies the Track and LFO index and carries the expected
-Instrument revision for mutations; the retained completion id and error status
+Voice revision for mutations; the retained completion id and error status
 make duplicate delivery and timeout recovery observable without retrying a
 blind edit. Snapshots carry waveform, rate mode/value, sync division,
 retrigger, pitch-follow, delay and fade. Runtime Hz values clamp to 0.01–100
@@ -634,7 +634,7 @@ Hz mode. Source id 5 remains retired and reads zero, while source ids 6 and 17
 identify voice LFO 1 and 2.
 
 The Daisy backend evaluates both LFOs from a Q32 free-running frame/beat epoch
-and retains them in WXI. This transport is host-tested and covered by a
+and retains them in WXV. This transport is host-tested and covered by a
 two-board save/reload check. The ESP32 LFO touch tab and live audition
 Apply/Revert flow are not yet connected; the typed messages therefore expose
 the backend foundation rather than a completed panel workflow.
@@ -692,7 +692,7 @@ must be updated together for the extended scoped-page payload.
 
 `BankOpMessage` (36 bytes) carries request ID, expected Bank revision, operation,
 stable slot (0–127), Track (0–15), confirmation flag and a 24-byte name.
-`BankStatusMessage` (72 bytes) returns the selected slot, Bank/Instrument names,
+`BankStatusMessage` (72 bytes) returns the selected slot, Bank/Voice names,
 revision, occupied/loaded flags, own busy/external blocked state and retained
 active/completed request IDs, operations and error. Unknown flags and invalid
 bounds are rejected; names use the Bank file codec's admission rules.
@@ -734,7 +734,7 @@ The shared parser supports Program Change running status and interleaved
 real-time bytes; DIN and USB use the same forwarding path.
 
 Protocol 14: the foreground captures all enabled matching/Omni Tracks and points
-them at resident Instrument Pool slot `program` synchronously, stopping only the
+them at resident Voice Pool slot `program` synchronously, stopping only the
 Tracks that change sound; there is no card access or Bank job.
 `BANK_PROGRAM_RECALL` (operation 8) is status-only and is rejected in
 `MSG_BANK_OP`. Outcomes carry a fresh foreground-generated ID in
@@ -748,13 +748,13 @@ images need the new behavior before using the flag. Save completion retains
 the usual correlated `BankStatusMessage` outcome.
 
 Busy or unmatched events are not queued/replayed. An empty slot or refused stop
-preserves Track Instruments. See
+preserves Track Voices. See
 [Bank persistence](bank-persistence.md#midi-program-change-resident-pool-slots-2026-10-07) for routing,
 new-Track defaults and opt-out.
 
-### Instrument Pool slot commands
+### Voice Pool slot commands
 
-Protocol 14 makes the 128 Instrument Pool slots addressable from the ESP32
+Protocol 14 makes the 128 Voice Pool slots addressable from the ESP32
 (architecture §5.3). `PoolPageReqMessage` names a page 0–7; the reply carries
 16 `PoolPageEntry` records (id 0 is an empty slot with every field zero), the
 number of occupied slots and `generation`, an FNV-1a digest of every slot's
@@ -914,8 +914,8 @@ transport. Payload definitions and validation live in `protocol.h`.
 
 Record status preserves the RAM take after a failed save. Done is DISCARD on a
 saved take and releases only recorder ownership. Arp uses an independent
-Track-performance revision and Project chunk (WXP 1.9), with no Instrument
-Apply/Revert or WXI persistence. Protocol 12 requires paired firmware; legacy
+Track-performance revision and Project chunk (WXP 1.9), with no Voice
+Apply/Revert or WXV persistence. Protocol 12 requires paired firmware; legacy
 INST Arp message names and payload sizes are retained. GET remains readable
 during Project/Bank transactions; SET returns busy without changing state.
 Global LFO settings are Project-owned (WXP 1.7). Global LFO sync errors are
@@ -1017,9 +1017,9 @@ for ownership and retirement. The round-trip tests precede engine/UI integration
 
 The canonical opcodes/field meanings remain in
 [protocol.h](../../firmware/shared/spi_protocol/protocol.h). Protocol 16 uses the
-Instrument-op `reserved` byte only for SET_MAP_MODE, where it is the requested
-Instrument mode; Pad GET/assignment require it to be zero. Pad assignment accepts
-a nonzero expected Instrument revision; zero retains legacy behavior. New UI
+Voice-op `reserved` byte only for SET_MAP_MODE, where it is the requested
+Voice mode; Pad GET/assignment require it to be zero. Pad assignment accepts
+a nonzero expected Voice revision; zero retains legacy behavior. New UI
 writes always carry a revision, checked again after the Track voice-stop barrier.
 Replies are scoped by request identity.
 

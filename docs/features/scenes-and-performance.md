@@ -18,7 +18,7 @@
 
 A macro is a **named 0..1 value** broadcast as `MSG_CONTROL_CHANGE{param = PARAM_MACRO_n}` (ids reserved in `param-locks-and-modulation.md` §1). The Daisy holds the live value; routing happens through mod-matrix slots (`SRC_MACRO_n → dest, depth, curve`) — macros get the matrix's curves and scaling for free, no second routing system.
 
-- **Assignment UX** (ESP32): "learn" flow — touch a macro, wiggle a destination knob, set depth/range; under the hood this writes a mod slot via `INST_OP_SET_MOD_SLOT`. Macro→destination maps are instrument-scoped (stored in `.wxi`), matching E-mu semantics (a preset carries its realtime-control routing).
+- **Assignment UX** (ESP32): "learn" flow — touch a macro, wiggle a destination knob, set depth/range; under the hood this writes a mod slot via `INST_OP_SET_MOD_SLOT`. Macro→destination maps are instrument-scoped (stored in `.wxv`), matching E-mu semantics (a preset carries its realtime-control routing).
 - **Physical control**: one encoder bank page maps encoders 1–4 to macros; MIDI CC in (via `MSG_MIDI_CC`, 0x56) can be bound to a macro (CC-learn table, ESP-side, persisted in project settings).
 
 ## 2. Scenes (8 slots, performance snapshots)
@@ -35,7 +35,7 @@ Scene := { pattern_id,                       // optional: 0xFF = leave playing p
 
 Not captured: instruments, zones, patterns' contents, samples — scenes reference, never contain (recalling a scene can't trigger SD I/O beyond nothing; everything applied is RAM-resident engine state).
 
-- **Storage**: ESP32 owns scene definitions (project-scoped, WXCF chunk in the project file per `instrument-model.md` §5 container; file writes on explicit save, not on every tweak). The Daisy is stateless about scenes — recall is a burst of ordinary messages plus §3's ramp header, so link-loss recovery rules stay simple.
+- **Storage**: ESP32 owns scene definitions (project-scoped, WXCF chunk in the project file per `voice-model.md` §5 container; file writes on explicit save, not on every tweak). The Daisy is stateless about scenes — recall is a burst of ordinary messages plus §3's ramp header, so link-loss recovery rules stay simple.
 - **Recall path**: ESP32 sends `MSG_SCENE_APPLY` (0x7A, E→D): `{morph_ms; count; entries[≤24]{param_id, slot, value}}` (fits the 128 B class) — one message, atomically applied at a control-tick boundary, each param ramped per §3. Pattern change (if any) goes separately through the normal `SEQ_PATTERN_OP` quantized-to-bar switch (sequencer's rule, unchanged).
 - **Gestures**: tap = recall (with morph), hold = save-current-into-slot, hold+turn = adjust morph time. Row of 8 chips on the perform page; TCA8418 top row mirrors when available.
 

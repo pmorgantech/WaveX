@@ -17,7 +17,7 @@ Create initializes an empty destination without selecting it. Copy snapshots the
 active working Pattern into an unused destination. Rename changes an occupied
 slot's label. Select captures all outgoing edits before installing an occupied
 slot. Create/Copy never overwrite an occupied slot; selection preserves tempo,
-clock/input settings, Instruments, mixer state, Solo and existing voice lifetimes.
+clock/input settings, Voices, mixer state, Solo and existing voice lifetimes.
 The UI displays slots 1–128; storage and protocol use 0–127.
 
 ## Operation boundary

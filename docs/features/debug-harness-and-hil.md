@@ -2,7 +2,7 @@
 
 **Status**: **Built 2026-09-04** — §8 stages 1–6 landed in one pass and
 `make test-hil` runs 19 tests against both boards (the harness itself, page
-routing by injected input, and the Track/Instrument model's stage-2 Load-to-Track
+routing by injected input, and the Track/Voice model's stage-2 Load-to-Track
 workflow end to end). §10 records what was built as against what was proposed,
 and what the first bench run found. The console channel it extends is the
 model for everything here — see [`logging.md`](../logging.md).
@@ -416,7 +416,7 @@ Daisy PING of the bench run was lost to exactly that before the change.
 The legacy seq-less lines (`WAVEX-LOG`, `WAVEX-SCREENSHOT`) still work and
 still answer in their legacy form, so `scripts/wavex_log.py` and
 `esp32_screenshot.py` use the same grammar (`WAVEX-FILTER` was retired on 2026-09-14
-when slope and drive became Instrument parameters). `WAVEX-ENTER-DFU`
+when slope and drive became Voice parameters). `WAVEX-ENTER-DFU`
 keeps its own substring matcher, as §3 required.
 
 **ESP32** (`main/ui_console.cpp`, `ui_console.h`; the console
@@ -539,7 +539,7 @@ Mutations use `MSG_ALLOC_OP` through the normal revision-checked dispatcher.
 Track caps, inheritance, independent undo and a uniquely named Project save/load.
 The channel benchmark's `--mono-keys --midi-bursts` option keeps one base key held
 and presses/releases two later pitches each pass to exercise fallback. It resets
-Track inheritance explicitly because loading a new Instrument preserves overrides.
+Track inheritance explicitly because loading a new Voice preserves overrides.
 These console injections do not validate physical DIN/USB MIDI latency.
 
 
@@ -609,11 +609,11 @@ is the caller address, while `SDIO REGS`'s `base` is the actual IDMA address,
 so a failed staged transfer can be distinguished from an untested direct one.
 Do not interpret a short pass as proof of card/wiring integrity or a driver fix.
 
-### Instrument tags and browser filters
+### Voice tags and browser filters
 
-On Instrument → Tags, `PAGE TAG <0..7>` stages a category toggle; the ordinary
+On Voice → Tags, `PAGE TAG <0..7>` stages a category toggle; the ordinary
 Apply/Revert softkeys commit or discard it. STATE exposes `tags`, `tagsready` and
-`tagsdirty`. Instrument Browser accepts `PAGE TAGFILTER <0..8>` (All, then the
+`tagsdirty`. Voice Browser accepts `PAGE TAGFILTER <0..8>` (All, then the
 canonical category order) and exposes `tagfilter`. Filter changes are rejected
 while a directory listing or target-Track picker is active. These commands use
 the same guarded handlers as touch/encoder controls.

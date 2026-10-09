@@ -26,8 +26,8 @@ A UI generation names a design, not a firmware release; it never changes
 | Generation | Defined by | Marker |
 |---|---|---|
 | v1 | Original page set before the redesign | none (pre-dates the scheme) |
-| v2 | The WaveX UI v2 design: Graphite theme and role palette, 64 px header with chip tabs, six-card softkey bar, root 4x2 card menu, Project/Mixer/Instrument/Sample/Settings roots, Track-addressed Instrument editors | `ui/v2-final` at `0a833125` |
-| v3 | Project Instrument Pool workflow: the [Banks](#banks-ui-v3-2026-10-07) import grid (first page), then the Pool slot view, Pool-addressed sound editing, revised softkey and jump-key rules | `ui/v3-start` at the Banks page commit |
+| v2 | The WaveX UI v2 design: Graphite theme and role palette, 64 px header with chip tabs, six-card softkey bar, root 4x2 card menu, Project/Mixer/Voice/Sample/Settings roots, Track-addressed Voice editors | `ui/v2-final` at `0a833125` |
+| v3 | Project Voice Pool workflow: the [Banks](#banks-ui-v3-2026-10-07) import grid (first page), then the Pool slot view, Pool-addressed sound editing, revised softkey and jump-key rules | `ui/v3-start` at the Banks page commit |
 
 ## Runtime owners
 
@@ -73,8 +73,8 @@ offline backend. Context refresh requests run only while the menu is visible.
 - **Sample:** Browse, Edit, Manage, Record.
 - **Play:** Pads and Keys share note lifecycle and live parameters; Arp edits
   the selected Track's performance mode.
-- **Instrument:** Sample, Env, Amp, Filter, Mod, LFO, Tags.
-- **Project:** all sixteen Tracks as a 4x4 card grid, Instrument assignment, MIDI input, Track level, pan/balance and mute for the selected Track.
+- **Voice:** Sample, Env, Amp, Filter, Mod, LFO, Tags.
+- **Project:** all sixteen Tracks as a 4x4 card grid, Voice assignment, MIDI input, Track level, pan/balance and mute for the selected Track.
 - **Settings:** Display, Storage, MIDI, System, Calibrate, Pots, Global LFO.
   Settings rows are two-column row cards whose control follows the row's kind
   and range (toggle, segmented, stepper, text or chip; unimplemented rows are
@@ -123,14 +123,14 @@ Settings. It lazily enters the selected child and exits it when switching
 away. A hidden child must release its timers, listeners and widget pointers.
 
 Use `tabGroupCreate()` / `tabGroupAddTab()` for a page whose stages share
-state across tab changes, such as Instrument and Diagnostics. Reuse the
+state across tab changes, such as Voice and Diagnostics. Reuse the
 shared chrome rather than duplicating styles. Diagnostics builds tab bodies
 lazily to bound entry work.
 
 `tabGroupCreate(parent, TabBar::Header)` draws the tabs as chips in the
 navigation header (`HeaderTabs`, owned by `UINavigator`) and hides the
 tabview's own bar, so the page keeps the whole content area. Sample,
-Settings and Diagnostics use it; Instrument and Play keep the in-content
+Settings and Diagnostics use it; Voice and Play keep the in-content
 bar until the header can carry eight stage chips beside their context line.
 Change tabs from code with `tabGroupSetActive()`, which syncs the chips and
 raises `LV_EVENT_VALUE_CHANGED` only when the tab actually changes;
@@ -138,7 +138,7 @@ raises `LV_EVENT_VALUE_CHANGED` only when the tab actually changes;
 the strip on every page change, and a page without a tab group may populate
 it directly (`headerTabs().set()`) when its "tabs" are views of one thing.
 
-Instrument Browser loads WXI/SFZ sounds. The root menu's **Sounds** key opens
+Voice Browser loads WXI/SFZ sounds. The root menu's **Sounds** key opens
 [Sounds](#sounds-ui-v3-2026-10-07), the Pool page. Its Banks key and
 Project → Shift → Banks open [Banks](#banks-ui-v3-2026-10-07), the import
 grid, whose Shift → Sounds key returns. The Banks page's
@@ -168,7 +168,7 @@ Bank, Scene and Song work is tracked in the
 - Tear down timers and listeners before destroying their target state.
   Clear listener registrations through their owning API so an in-flight
   callback cannot outlive the page.
-- `contextLine()` identifies the Track, Instrument or sample being edited.
+- `contextLine()` identifies the Track, Voice or sample being edited.
   The navigator copies its text; call `refreshContext()` when it changes.
 - `headerStatus()` supplies the header's one status pill (text and tone).
   Read with the context line; the navigator caches text and tone and
@@ -193,7 +193,7 @@ a full-screen refresh. See [rendering evidence](ui-latency-notes.md#menu-entry-a
 The selected Track (`ui/current_track.h`) and selected sample
 (`ui/current_sample.h`) are explicit shared UI state. Pages must not infer
 them from the previous page. Replacing an occupied Track follows the
-confirmation policy in the Track/Instrument model.
+confirmation policy in the Track/Voice model.
 
 Sample Edit → Shift → Select opens a resident-sample picker using the Sample
 Manager’s bounded Pool pages. Touch a card or use Previous/Next/the encoder,
@@ -300,8 +300,8 @@ status snapshot; it never performs flash writes or LVGL updates from the
 application loop. USB mode and pot calibration have separate device NVS keys;
 Project settings remain with Project Save/Load.
 
-Sample and Instrument browsers publish a directory change only when the
-correlated first page arrives. Re-entering the Instrument browser restores its
+Sample and Voice browsers publish a directory change only when the
+correlated first page arrives. Re-entering the Voice browser restores its
 confirmed index, including a selection beyond the first 20-entry window;
 leaving during a pending or failed listing keeps the prior confirmed state.
 
@@ -343,7 +343,7 @@ Shared value-tile and dial setters compare their current LVGL properties
 before invalidating widgets. Widget properties remain the visual source of
 truth because page-owned handles can be copied. Play keys separately cache
 applied base colours: the temporary pressed-state colour is not the latched
-base colour. Instrument curves keep page-owned point arrays and only reset
+base colour. Voice curves keep page-owned point arrays and only reset
 LVGL's points when geometry changes or a new line widget needs its array.
 
 Pads and Keys must release notes on release, `PRESS_LOST`, exit and changes
@@ -372,12 +372,12 @@ Play uses MIDI note 60 = C4 consistently in key names and the octave tile.
 Its header shows the active surface's range: sixteen chromatic Pads or the
 25-note Keys surface. This is presentation only; note numbers are unchanged.
 
-Play reads the selected Instrument's filter and Env 1 through the existing
+Play reads the selected Voice's filter and Env 1 through the existing
 correlated edit/modulator snapshots. Entry, Track changes and link transitions
 invalidate edit readiness. A successful CC enqueue waits for fresh readback
 before another edit in that family. Read-only polls are paced, stale/failed
 replies cannot authorize edits, and values outside the existing Play CC range
-remain unavailable (edit those through Instrument). Panel tiles and softkeys
+remain unavailable (edit those through Voice). Panel tiles and softkeys
 show unavailable values as `--`, rather than fabricated defaults.
 
 ## Cross-task updates
@@ -389,8 +389,8 @@ then changes widgets in the LVGL context.
 File Browser receives bounded complete packet copies and storage values; its
 UI service drains these queues before changing directory entries or selection.
 Directory overflow invalidates the listing and requires refresh.
-Sample/Instrument Browser instead keeps four synchronized latest-value mailboxes:
-audition, sample load, Instrument inspection and Instrument load. Each correlated
+Sample/Voice Browser instead keeps four synchronized latest-value mailboxes:
+audition, sample load, Voice inspection and Voice load. Each correlated
 mailbox admits only its current request, replaces progress and retains the first
 terminal result even after consumption. Audition updates cannot displace a load
 completion. The UI consumes at most one value per mailbox per pass before
@@ -492,7 +492,7 @@ Do not copy those task lists into this reference.
 - [UI design constraints](ui-design-constraints.md)
 - [ESP32-P4 coding guide](esp32p4_coding_guide.md)
 - [System architecture](architecture.md)
-- [Track/Instrument model](features/track-and-patch-model.md)
+- [Track/Voice model](features/track-and-patch-model.md)
 
 
 ## Touch sequencing and kits
@@ -503,7 +503,7 @@ above row-label cards and flat step cells whose fill, lock dot and
 playhead/held/cursor borders each repaint only the cells that change. The
 step window (1-16, 17-32, ...) is a set of header tab chips; Notes and the
 clock-source toggle are softkeys; the PLAYING pill is the header status.
-Instrument > Sample > Pad Map opens the selected Track's kit editor as a 4x4
+Voice > Sample > Pad Map opens the selected Track's kit editor as a 4x4
 pad grid beside an inspector card (sample, choke stepper) with the shared name
 sheet for naming and new-copy saves; Key Map shows eight zone rows beside a
 zone map drawn from the draft key and velocity ranges. Both pages consume
@@ -515,10 +515,10 @@ require physical panel wiring.
 Mixer is available from the main menu and the logical Mixer jump key. It shows
 eight Track strips plus master; the two halves (Tracks 1-8 / 9-16) are header
 tab chips. Each strip is a card with a colour rail (accent on the selected
-Track), the bound Instrument name, a pan marker, the fader beside its peak
+Track), the bound Voice name, a pan marker, the fader beside its peak
 meter, the level readout and lit Mute / Solo buttons; "Clear solos" is a
 softkey while a solo is active and Master is the primary key.
-Track selection shares Project/Instrument/Sequencer's current Track; selecting
+Track selection shares Project/Voice/Sequencer's current Track; selecting
 master leaves that Track intact. Faders commit on release, encoder rotation
 and +/- softkeys adjust level by 0.5 dB or pan by 1%, and encoder click switches
 level/pan focus. Mute and Solo have separate buttons. Master affects the final
@@ -540,7 +540,7 @@ data clears, and unchanged levels do not redraw. Rendering/touch and callback ti
 ## Project page
 
 Project (formerly Performance/Track) shows all sixteen Tracks as cards (number,
-bound Instrument, channel, mute chip and a peak meter from the same meter lease
+bound Voice, channel, mute chip and a peak meter from the same meter lease
 the Mixer renews) and reads the selected Track's binding and MIDI input from the
 Daisy; bindings for the other cards refresh round-robin, one request per tick.
 Level and mute are read for the selected Track only. The selected Track's row of
@@ -562,48 +562,48 @@ readback. Track switches and link loss invalidate the old snapshot.
 Tap or drag a control to focus it; encoder click cycles MIDI, level, pan/balance and mute,
 with encoder rotation and the minus/plus softkeys adjusting the focus.
 Assign opens Instrument Browser with the existing target/replacement flow;
-Edit sound opens the selected Track's Instrument editor. Scene recall is
+Edit sound opens the selected Track's Voice editor. Scene recall is
 still Phase 5; Project device save/load remains a separate persistence task.
 This change is compile/host verified; panel rendering and audio checks remain
 open in the roadmap.
 
-### Instrument Browser (as built, 2026-09-11)
+### Voice Browser (as built, 2026-09-11)
 
-Instrument exposes a visible **Browse** button beside its editor tabs, including
+Voice exposes a visible **Browse** button beside its editor tabs, including
 Osc and Tags; the main-menu card reads **Browse / Edit sound**. The button is a
 navigation action, not an editor stage, and retains the editor's pending-update
-leave guard. Its 128×64 touch target uses a 64 px Instrument tab strip; editor
-content is reduced by 8 px. Project → Assign and the existing Instrument shifted
-Browse shortcut also open the dedicated Instrument Browser (Osc's shifted key
+leave guard. Its 128×64 touch target uses a 64 px Voice tab strip; editor
+content is reduced by 8 px. Project → Assign and the existing Voice shifted
+Browse shortcut also open the dedicated Voice Browser (Osc's shifted key
 remains playback selection). It reuses the existing browser lifecycle with
 independent directory and selection state, initially `/wavex/instruments`.
 Later visits restore the last confirmed folder and selection.
 The Daisy filters WXI/SFZ before pagination; Sample → Browse
 lists WAV files. Saved opens /wavex/instruments, Root opens /. Selecting an
-Instrument inspects its referenced samples; Load asks for the target Track and
+Voice inspects its referenced samples; Load asks for the target Track and
 confirmation before replacement. The kit HIL test recalls its saved WXI through
 this flow and checks cancellation and preserved pad overrides.
 
 The Daisy retains terminal load/probe results until the transport queue accepts
 them; new cursor probes cannot displace a completed load. The browser admits
-one Instrument load at a time. After 120 seconds without a matching result it
+one Voice load at a time. After 120 seconds without a matching result it
 reports **Load result unconfirmed; check the destination Track** and releases
 its pending request. This does not cancel the backend job, infer success from a
 Track name, or replay a load. A reply already admitted to UART can still be
 lost on the link; acknowledged readback remains separate recovery work.
 
-Instrument audition remains unavailable in this browser: selection inspects,
+Voice audition remains unavailable in this browser: selection inspects,
 and Load performs confirmed Track replacement. Reversible scroll-and-try
 preview is separate remaining work, not implied by the visible Browse action.
 
-Instrument → Tags stages the eight category bits with explicit Apply/Revert;
-Instrument Save persists them. Browser Shift selects All or one category using
+Voice → Tags stages the eight category bits with explicit Apply/Revert;
+Voice Save persists them. Browser Shift selects All or one category using
 All tags / Tag < / Tag >. Folders stay visible, and SFZ imports appear under All.
 See [tag ownership and filtering bounds](features/track-and-patch-model.md#34-tags).
 
 ### Sample maps (as built, 2026-10-06)
 
-Instrument → Osc → **Sample Map** opens the Instrument's current
+Voice → Osc → **Sample Map** opens the Voice's current
 Pad Map or Key Map. The header exposes **Pads / Keys** and the normal softkey
 row exposes Choose sample, Previous, Next, Actions and Use Pads/Use Keys.
 Eight of 32 stable keyboard slots appear per view; Previous/Next walks destinations
@@ -623,8 +623,8 @@ values instead. Cancel leaves the map unchanged before Apply. Stop batch waits
 for the admitted edit, then leaves the confirmed prefix in place. Errors,
 unconfirmed edits, Track switches and link loss never replay the batch.
 
-Per-pad Sound edits the pad's overrides; the Instrument sound editor controls the
-Instrument. Mode belongs to the Instrument. Keys retains the current map ranges and
+Per-pad Sound edits the pad's overrides; the Voice sound editor controls the
+Voice. Mode belongs to the Voice. Keys retains the current map ranges and
 enables pitch tracking/held notes. Pads explicitly confirms remapping slots 1-16
 to C4-D#5, full velocity and one-shot playback. Any occupied later slot rejects Pads
 conversion without changing the map. Converting
@@ -640,7 +640,7 @@ and range together in each publication. See the centralized
 [HV-047](hardware-validation.md#hv-047--sample-map-authoring-without-shift).
 
 The Instrument Pool migration remains separate: these editors still address the
-selected Track's legacy-owned Instrument. Sample import does not assign a Track.
+selected Track's legacy-owned Voice. Sample import does not assign a Track.
 
 Five draggable controls stage key low/high, velocity low/high and root note;
 Apply publishes the ranges and Revert discards them. Inclusive limits stay
@@ -651,19 +651,19 @@ Actions provides Clear zone and Rename; a populated zone tap auditions. Range ed
 held voices; assignment/clear stops only the edited Track. Replacing a sample
 resets its zone's sample-specific region/loop markers, retaining key ranges,
 tuning, gain and sound settings. Save copy preserves sparse slots and ranges in
-WXI; Instrument Browser recalls the result. Bank Manager also stores private
-Instrument copies, the Banks page imports them; MIDI Program Change selects
+WXI; Voice Browser recalls the result. Bank Manager also stores private
+Voice copies, the Banks page imports them; MIDI Program Change selects
 resident Pool slots. No physical panel gate is implied by these touchscreen controls.
 
 The final editor regression selection passed 17 two-board HIL tests, covering
-Key Map, Pad Map overrides, Track routing, Instrument/Sample loading, shared pool
+Key Map, Pad Map overrides, Track routing, Voice/Sample loading, shared pool
 ownership and the sequencer grid. The historical pre-migration Key Map capture was inspected on
 2026-09-11 after adjusting control heights to separate values from their fill
 bars. The capture is local at logs/key-map-20260911.png (gitignored).
 
-### Instrument LFO (as built, 2026-09-12)
+### Voice LFO (as built, 2026-09-12)
 
-Instrument → LFO presents two selectable per-voice LFOs. Each selection uses
+Voice → LFO presents two selectable per-voice LFOs. Each selection uses
 eight value tiles arranged in two rows of four: the LFO selector plus waveform,
 rate (0.01–100 Hz or musical duration), Sync Off/On, retrigger, delay, fade and
 pitch-follow. Rate adjustment is logarithmic in Hz; synchronized durations
@@ -676,16 +676,16 @@ before leaving the tab. Held LFO, oscillator, gain and Env 2/3 edits use the
 bounded live handoff, preserving source cursors, loop state and envelope/LFO
 phase. Map/sample assignment and Instrument replacement retain their
 stop/next-note boundary.
-The Filter tab's third control selects the Instrument-owned response mode:
+The Filter tab's third control selects the Voice-owned response mode:
 LP, HP, BP or Notch. It replaces the former inert Env Amount placeholder and
 coalesces mode, cutoff and resonance into the typed filter-settings edit;
 Apply/Revert and WXI save use the same audible working-copy path. The fourth
 control, MODEL, selects which filter renders that mode - SVF or Ladder (the
-zero-delay-feedback ladder; see instrument-model.md) - and travels
+zero-delay-feedback ladder; see voice-model.md) - and travels
 in the same edit, so it previews on held notes, undoes with Revert and
-persists with the Instrument. The console exposes it as `filtertopology` and
+persists with the Voice. The console exposes it as `filtertopology` and
 `MODEL <0|1>` on the Filter tab. The fifth and sixth controls, SLOPE (12 or
-24 dB) and DRIVE (0-100%), complete the Instrument-owned filter: same edit,
+24 dB) and DRIVE (0-100%), complete the Voice-owned filter: same edit,
 same preview/undo/save path, `filterslope` / `filterdrive` in the console
 state and `SLOPE <0|1>` / `DRIVE <0-1000>` on the tab. The Filter tab row is
 six tiles wide; the three word-valued tiles use the smaller mono value font
@@ -722,7 +722,7 @@ editing, individual clearing, navigation and pattern save/load.
 
 ### Stereo Mono setting
 
-Instrument > Osc exposes Mono (Off/On) beside Keytrack. Off preserves native
+Voice > Osc exposes Mono (Off/On) beside Keytrack. Off preserves native
 stereo; On downmixes stereo. This setting uses authoritative oscillator
 readback and the existing Apply/Revert baseline, but affects new notes only.
 Console `MONO 0|1` and `oscmono` use the same path. Project pan is labelled
@@ -751,7 +751,7 @@ Sequencer → Shift → Patterns opens 128 stable Project slots. Previous/Next a
 the encoder choose a destination; Create and Copy active require an empty slot,
 while Rename and Launch require an occupied one. Create/Copy/Rename require
 stopped, unarmed playback. Launch selects while stopped or queues at the next
-loop while playing; Stop cancels the queue. Launch retains outgoing edits without changing Instruments,
+loop while playing; Stop cancels the queue. Launch retains outgoing edits without changing Voices,
 mixer or tempo. Files opens standalone import/export for the active slot.
 The page uses correlated status snapshots and retained completion, disables
 stale actions, never replays a mutation on reconnect, and deletes its timer on
@@ -785,8 +785,8 @@ for existing editing and assignment. See [recording](features/sampling-and-recor
 Play → Arp edits Track performance with independent revisions and automatic
 application. Shift → Arp toggles it on Pads/Keys. Project save/load owns the
 settings; sound Apply/Revert and replacement preserve them. Global LFO opens
-from Instrument → LFO and Settings, with independent
-session settings and reset; Instrument saves do not own it. Unchanged polling
+from Voice → LFO and Settings, with independent
+session settings and reset; Voice saves do not own it. Unchanged polling
 replies reuse tile values and do not rewrite status labels.
 
 Sequencer short taps toggle on release; long presses enter held-step lock mode
@@ -834,7 +834,7 @@ acceptance are HV-048 step 6.
 
 ### Sounds (UI v3, 2026-10-07)
 
-`UIPoolPage` shows the Project's 128-slot Instrument Pool as a 4x4 grid of
+`UIPoolPage` shows the Project's 128-slot Voice Pool as a 4x4 grid of
 slot cards on eight pages chosen by header chips 1-8. Encoder moves focus
 across all slots and changes page at edges; encoder push or tap focuses a
 card. Cards show the slot number, the sound name or "empty", mode (KIT/KEYS),
@@ -861,7 +861,7 @@ plays this one. Cancel is key 1.
 
 Import... (key 2 on an empty slot) fills that slot without touching any Track:
 From file... (key 4) or **From Bank...** (key 5, primary); Cancel is key 1.
-From file... opens the Instrument browser with an IMPORT TO card naming the
+From file... opens the Voice browser with an IMPORT TO card naming the
 slot in place of the Track picker; its **Import to slot n** key loads the
 WXI/SFZ there (`INST_OP_FLAG_POOL_SLOT`). From Bank... opens the Banks grid for
 that slot: one Bank slot can be selected and **Import to slot n** (key 4) sends
@@ -893,18 +893,18 @@ Console: `FOCUS n` (Export: toggles), `TRACK n`, `NAME text`; state keys
 `poolready`, `poolpage`, `poolfocus`, `poolcount`, `poolmode`, `pooltrack`,
 `poolselected`, `poolpending`, `poolname`. Widget tests cover reading, Assign/
 Replace/Unassign, Move, Copy with Replace confirmation, Remove, Duplicate, New,
-Import from both sources (not the Instrument browser's load), Export,
+Import from both sources (not the Voice browser's load), Export,
 generation changes and opening Banks; panel, link and audio acceptance are
 HV-048 step 8.
 
 ### Oscillator playback selection
 
-Instrument → Osc → Shift offers **Use Held / Use Interp**; the status displays
+Voice → Osc → Shift offers **Use Held / Use Interp**; the status displays
 current reconstruction and “next note”. Selection is independent of EII prep
 and sample ownership. It follows authoritative oscillator readback, revision,
 pending/reconnect handling and sound Revert. Console `PLAYBACK 0|1` and
 `oscplayback` permit repeatable keyboard/sequence comparisons. Streamed Sample
-Edit audition retains interpolation; mode comparison uses Instrument notes.
+Edit audition retains interpolation; mode comparison uses Voice notes.
 
 ### Note release ownership
 

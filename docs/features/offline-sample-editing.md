@@ -6,7 +6,7 @@ EII preparation at 27,700 Hz and Emax/DSS-1/Mirage capture recipes) are implemen
 operations below remain target design in `roadmap.md`.
 **Resident workflow, 2026-09-29:** basic PCM processes now render a separate
 resident version, publish it to the selected zone and retain one Undo point.
-Keyboard audition uses the Instrument immediately; saving is separate. EII preparation uses 27,700 Hz; independent Interpolated/Held selection is available on Instrument → Osc → Shift (bench acceptance open). Compression/excitation remain planned processors.
+Keyboard audition uses the Voice immediately; saving is separate. EII preparation uses 27,700 Hz; independent Interpolated/Held selection is available on Voice → Osc → Shift (bench acceptance open). Compression/excitation remain planned processors.
 **Core rule** (from `architecture.md` §1/§6): destructive sample editing and DSP mangling are **offline render jobs**. They never run in the audio callback, and playback must continue glitch-free while a render is in progress.
 
 Sample Edit's non-destructive audition uses `MSG_SAMPLE_AUDITION` (see the
@@ -57,7 +57,7 @@ unedited defaults. Invalid or unreadable sidecars fail loading instead of
 silently playing a different region. A valid `.wxs.bak` can recover a missing
 or invalid final sidecar; I/O errors are surfaced.
 
-Fresh standalone WAV loads, newly imported Instrument dependencies and
+Fresh standalone WAV loads, newly imported Voice dependencies and
 nonresident stream opens restore the sidecar. An already resident Pool record
 keeps its session edits. Project recall uses its captured sample edits and
 ignores external sidecars, preserving the Project snapshot's authority.
@@ -136,7 +136,7 @@ A subsequent successful edit replaces Undo; cancellation/failure preserves it.
 A replaced Instrument or changed sample binding invalidates that history.
 Other zones and Tracks keep their original samples, including shared imports.
 Already sounding notes keep their PCM; new notes use the published result.
-Edits and Undo mark the Instrument edited; saving clears its saved sound state.
+Edits and Undo mark the Voice edited; saving clears its saved sound state.
 
 The Pool now tracks internal leases independently of user pins and Track use.
 Replaced versions are retired, not freed at publication. Foreground collection
@@ -146,7 +146,7 @@ can therefore retain multiple retired versions; no-space errors preserve the
 current sound and Undo. This adds no DSP or new work inside the callback.
 
 Save sample writes the current PCM and sidecar into `/wavex/edits` under a new
-name. Instrument, Bank snapshot and Project saves first materialize pathless
+name. Voice, Bank snapshot and Project saves first materialize pathless
 sample dependencies through the same foreground writer. Project sample metadata
 is captured after those paths exist. A failed save retains the resident sound
 and Undo; already published dependencies may remain on the card for reuse.
@@ -213,7 +213,7 @@ This is the common workflow for **all operations that produce PCM**: EII
 preparation, normalize, compression, excitation, trim, gain/fade printing,
 reverse, resampling and later mangling. Processing is an edit, not Save As.
 There is no separate Accept step or compulsory preview mode. After a successful
-render, play the edited sound from the keyboard through the current Instrument;
+render, play the edited sound from the keyboard through the current Voice;
 **Undo** restores the previous sound. Save/Save As persists the current result.
 Compression and excitation are requested operations, not implemented processors.
 
@@ -232,7 +232,7 @@ The initial scope is a selected zone/sample within the current oscillator.
 Processing a whole multisampled oscillator is a later explicit batch operation,
 with complete admission and publication for the batch. Standalone Sample Edit
 can update its selected Pool version without assigning an arbitrary Track;
-keyboard audition requires an explicit Instrument/zone editing context.
+keyboard audition requires an explicit Voice/zone editing context.
 
 Use a bounded, initially one-operation Undo record for the active edit context.
 A subsequent successful process replaces that record; a failed or cancelled
@@ -260,16 +260,16 @@ map can still reference it. Never free it merely because a new map was published
    of the target are rejected or invalidate the job by revision; never attach a
    late result to a replacement Instrument or a newly selected Track.
 3. Validate the complete output, prepare the replacement binding, then publish
-   it through the immutable handoff. The new sample is current and the Instrument
+   it through the immutable handoff. The new sample is current and the Voice
    is dirty; refresh the waveform/rate/markers. Subsequent keyboard notes use
    it without a Save, Assign or Accept action. Already sounding notes retain
    their existing snapshot; do not exchange their PCM pointer mid-note.
 4. Undo restores the preceding binding, markers/overrides, preparation and
    playback settings through the same handoff. It restores only this edit's
    state, preserving unrelated sound edits made since. Dirty-state bookkeeping
-   must compare revisions, not blindly clear an Instrument-wide flag.
+   must compare revisions, not blindly clear a Voice-wide flag.
 5. Saving an unsaved result writes its PCM and metadata, then publishes its
-   durable path. Instrument/Project saving must materialize those dependencies
+   durable path. Voice/Project saving must materialize those dependencies
    before persisting references. A failed save preserves the playable edit and
    Undo. Save does not re-run processing or silently discard Undo. Never overwrite
    a shared source asset as an incidental consequence of saving the edited sound.
@@ -294,7 +294,7 @@ quiet material uses its full range. Silence remains zero. Keep the real output
 rate in the asset; do not convert it back to 48 kHz before playback.
 
 **Interpolated / Held** is a separate oscillator playback setting, carried into
-each source's prepared state and persisted with the Instrument. The asset's
+each source's prepared state and persisted with the Voice. The asset's
 preparation provenance does not secretly select playback. EII conversion
 preserves the current playback choice; selecting a mode does not re-render PCM.
 An oscillator's mode applies to all its zones. Held initially means the explicit
@@ -321,7 +321,7 @@ The **CHANNEL** tile selects Recorded, Left, Right or Mono Sum `(L+R)/2`.
 Recorded preserves stereo; the other modes select one mono signal. A mono
 source remains mono in every mode. Streamed audition sends mono to both
 stereo outputs. Resident notes apply the sample selection before the
-Instrument oscillator's Mono setting and reserve one render channel for a
+Voice oscillator's Mono setting and reserve one render channel for a
 mono result, two for stereo. Held notes retain their trigger snapshot;
 subsequent notes use the edited selection. The current audition restarts
 with the confirmed edit, matching other sample edits.
@@ -364,7 +364,7 @@ Focus CROSSFADE or either fade control, then use **Shift → Check Seam**.
 The two waveform halves display **raw** audio using the selected channel mode at exclusive loop end
 and loop start. The numeric check reports the crossfaded source jump separately
 for each channel as a percentage of full-scale PCM amplitude, before gain,
-region fades and Instrument processing. It does not certify an inaudible splice:
+region fades and Voice processing. It does not certify an inaudible splice:
 slope, phase, transients and listening still matter.
 Crossfade does not rewrite the displayed waveform or its content generation.
 
@@ -501,7 +501,7 @@ load retry or Track replacement follows a save, timeout or reconnect.
 
 **To pad** and **To keys** open the existing assignment editor with the result
 selected; choose a pad/key zone and press **Assign sample** there. Its normal
-Instrument readback and edit checks still apply. Loading for review and switching
+Voice readback and edit checks still apply. Loading for review and switching
 A/B never change Track assignments. Lost connections expire the retained Pool
 identities, and leaving the review page requires an explicit result reload on
 re-entry. The source must be reopened from Sample Edit after its identity expires.
@@ -534,14 +534,14 @@ hardware and storage scheduling is redesigned.
 
 **Priority rule**: if streaming playback is active, `PumpWavIO` runs first each loop; render steps are skipped whenever any stream's prebuffer is below its high-water mark. Renders are throughput-elastic; playback is not.
 
-**Memory**: render scratch is the dedicated partition defined by `kRenderScratchBase` / `kRenderScratchBytes` in `firmware/daisy/src/sdram_layout.h`. The final 4 MiB also contains the Sample Registry and foreground WXI document; those reservations are never render scratch. The 60 MiB sample arena remains available to playback. No heap allocation mid-job.
+**Memory**: render scratch is the dedicated partition defined by `kRenderScratchBase` / `kRenderScratchBytes` in `firmware/daisy/src/sdram_layout.h`. The final 4 MiB also contains the Sample Registry and foreground WXV document; those reservations are never render scratch. The 60 MiB sample arena remains available to playback. No heap allocation mid-job.
 
 ## 4. Operation catalog (implementation order)
 
 | Tier | Operations | Notes |
 |---|---|---|
 | 1 — trivial, ship first | trim/crop, gain, normalize, fade in/out, reverse, mono↔stereo, DC removal | single-pass or two-pass (peak scan + apply); validates the whole pipeline |
-| 2 — resampling | sample-rate convert, pitch-shift-by-resample (speed change), **crossfade loop** (`xfade_loop(loop_start, loop_end, xfade_ms)` — renders a crossfaded loop seam to a new file + sidecar loop markers; requested by `instrument-model.md` §11 for zone loops) | windowed-sinc polyphase; CMSIS-DSP FIR interpolate/decimate kernels (`arm_fir_interpolate_q15` etc. — one motivation for the CMSIS-DSP 1.17 upgrade, which fixes an OOB coefficient access in FIR interpolation) |
+| 2 — resampling | sample-rate convert, pitch-shift-by-resample (speed change), **crossfade loop** (`xfade_loop(loop_start, loop_end, xfade_ms)` — renders a crossfaded loop seam to a new file + sidecar loop markers; requested by `voice-model.md` §11 for zone loops) | windowed-sinc polyphase; CMSIS-DSP FIR interpolate/decimate kernels (`arm_fir_interpolate_q15` etc. — one motivation for the CMSIS-DSP 1.17 upgrade, which fixes an OOB coefficient access in FIR interpolation) |
 | 3 — character/mangle | bit-crush, compression, excitation, drive/saturation, ring-mod against an oscillator, comb/flanger print, filter print | preserve envelope/filter state across chunks; use the common resident edit/Undo lifecycle |
 | 4 — heavy DSP | time-stretch & pitch-shift (phase vocoder or WSOLA — recommend **WSOLA** first: integer math friendly, no FFT memory pressure), granular freeze/scatter, spectral gate | needs overlap state carried across chunks; design each as a streaming processor with explicit carry buffer |
 | 5 — analysis | transient detection for auto-slice, loudness scan, silence trim | feeds the slicer UI; runs as a render job that outputs markers (sidecar), not audio |
@@ -571,8 +571,8 @@ no recording-duration limit; native-rate mono/stereo resident results above
 5,760,000 frames can be saved and cold-loaded with their metadata. Capture
 admission and the recording writer retain the 120-second limit. Save borrows
 immutable PCM and failures preserve the playable result and Undo. The separate
-4 MiB Instrument dependency admission remains deliberate and unchanged; this
-does not make large edited samples recallable through Instrument/Project loading.
+4 MiB Voice dependency admission remains deliberate and unchanged; this
+does not make large edited samples recallable through Voice/Project loading.
 Physical acceptance remains HV-025, HV-030 and HV-043f.
 
 ### Resident render plan (FA-006)
