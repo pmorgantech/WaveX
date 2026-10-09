@@ -146,7 +146,7 @@ struct ModSources {
     }
 };
 
-// Voice-owned memoization of the exponential destination mappings.
+// VoiceInstance-owned memoization of the exponential destination mappings.
 // Keys are the final base-2 exponents, so changed routes/curves need no
 // separate invalidation and identical sums produce identical sound.
 // libm exp2 uses its existing table for changing inputs; no per-voice LUT is needed.

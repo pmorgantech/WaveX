@@ -21,7 +21,7 @@ class UIAllocationPage : public UIPage {
    private:
     AllocationModel model_;
     // Four cards, in the mock's 2x2 reading order: SETTINGS FROM, PLAY MODE,
-    // VOICE LIMIT, STEAL FROM - matching the existing field numbering (0..3)
+    // NOTE LIMIT, STEAL FROM - matching the existing field numbering (0..3)
     // that adjust()/onInput()/consoleCommand() already use.
     lv_obj_t* card_[4]{};
     lv_obj_t* badge_[4]{};

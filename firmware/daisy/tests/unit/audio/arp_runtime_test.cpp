@@ -77,8 +77,8 @@ TEST_F(ArpRuntimeTest, ReleaseDisableAndRebindRetireOnlyArpOwnedGroups) {
     runtime.Admit(e, own, voices, record);
     runtime.Stop(1, voices, record);
     EXPECT_EQ(releases, 1u);
-    EXPECT_EQ(voices.GetVoice(0).sequence_release_offset, UINT16_MAX);
-    EXPECT_EQ(voices.GetVoice(1).sequence_release_offset, 0);
+    EXPECT_EQ(voices.GetVoiceInstance(0).sequence_release_offset, UINT16_MAX);
+    EXPECT_EQ(voices.GetVoiceInstance(1).sequence_release_offset, 0);
 }
 TEST_F(ArpRuntimeTest, IdleAdmissionIncludesLatchedNotesBetweenTriggers) {
     EXPECT_TRUE(runtime.HasNotes());

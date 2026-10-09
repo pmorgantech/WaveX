@@ -53,12 +53,12 @@ class VoiceParameterIsolationTest : public ::testing::Test {
 TEST_F(VoiceParameterIsolationTest, NewNotesUseTheirOwnTracksPitch) {
     Pitch(0, 12);
     Trigger(1);
-    EXPECT_FLOAT_EQ(voices_.GetVoice(0).increment, 1.0f);
+    EXPECT_FLOAT_EQ(voices_.GetVoiceInstance(0).increment, 1.0f);
     Trigger(0);
-    EXPECT_FLOAT_EQ(voices_.GetVoice(1).increment, 2.0f);
+    EXPECT_FLOAT_EQ(voices_.GetVoiceInstance(1).increment, 2.0f);
     Pitch(1, -12);
     Trigger(0);
-    EXPECT_FLOAT_EQ(voices_.GetVoice(2).increment, 2.0f);
+    EXPECT_FLOAT_EQ(voices_.GetVoiceInstance(2).increment, 2.0f);
 }
 
 TEST_F(VoiceParameterIsolationTest, PendingEditsForDifferentTracksBothReachSoundingVoices) {
@@ -76,12 +76,12 @@ TEST_F(VoiceParameterIsolationTest, PendingEditsForDifferentTracksBothReachSound
     params.pitch_semitones = -12;
     updates.Publish(params);
     updates.ApplyTo(voices_);
-    EXPECT_FLOAT_EQ(voices_.GetVoice(0).increment, 2.0f);
-    EXPECT_FLOAT_EQ(voices_.GetVoice(1).increment, 0.5f);
+    EXPECT_FLOAT_EQ(voices_.GetVoiceInstance(0).increment, 2.0f);
+    EXPECT_FLOAT_EQ(voices_.GetVoiceInstance(1).increment, 0.5f);
     // An unchanged block must not reapply old values over callback state.
     Pitch(0, 0);
     updates.ApplyTo(voices_);
-    EXPECT_FLOAT_EQ(voices_.GetVoice(0).increment, 1.0f);
+    EXPECT_FLOAT_EQ(voices_.GetVoiceInstance(0).increment, 1.0f);
 }
 
 TEST_F(VoiceParameterIsolationTest, PreparedUpdateOwnsMatchingSettingsAndPitch) {
@@ -96,10 +96,10 @@ TEST_F(VoiceParameterIsolationTest, PreparedUpdateOwnsMatchingSettingsAndPitch) 
     params.pitch_semitones = -12;
     params.pan = .75f;
     voices_.ApplyLiveParams(prepared);
-    EXPECT_FLOAT_EQ(voices_.GetVoice(0).increment, 2.f);
-    EXPECT_FLOAT_EQ(voices_.GetVoice(0).pan, .25f);
-    EXPECT_FLOAT_EQ(voices_.GetVoice(1).increment, 1.f);
-    EXPECT_FLOAT_EQ(voices_.GetVoice(1).pan, .5f);
+    EXPECT_FLOAT_EQ(voices_.GetVoiceInstance(0).increment, 2.f);
+    EXPECT_FLOAT_EQ(voices_.GetVoiceInstance(0).pan, .25f);
+    EXPECT_FLOAT_EQ(voices_.GetVoiceInstance(1).increment, 1.f);
+    EXPECT_FLOAT_EQ(voices_.GetVoiceInstance(1).pan, .5f);
 }
 
 TEST_F(VoiceParameterIsolationTest, MailboxResetDiscardsStalePreparedPitch) {
@@ -112,10 +112,10 @@ TEST_F(VoiceParameterIsolationTest, MailboxResetDiscardsStalePreparedPitch) {
     updates.Init();
     updates.ApplyTo(voices_);
     Trigger(0);
-    EXPECT_FLOAT_EQ(voices_.GetVoice(0).increment, 1.f);
+    EXPECT_FLOAT_EQ(voices_.GetVoiceInstance(0).increment, 1.f);
     // Default preparation must preserve unity and the broadcast convention.
     voices_.ApplyLiveParams(PreparedVoiceLiveParams{});
-    EXPECT_FLOAT_EQ(voices_.GetVoice(0).increment, 1.f);
+    EXPECT_FLOAT_EQ(voices_.GetVoiceInstance(0).increment, 1.f);
 }
 
 TEST_F(VoiceParameterIsolationTest, ReturningPitchModulationToZeroRestoresTheBaseRate) {
@@ -129,11 +129,11 @@ TEST_F(VoiceParameterIsolationTest, ReturningPitchModulationToZeroRestoresTheBas
     global.macro[0] = 1;
     voices_.TickModulation(resolver, global, 64);
     RenderPeak();
-    ASSERT_GT(voices_.GetVoice(0).increment, 1.0f);
+    ASSERT_GT(voices_.GetVoiceInstance(0).increment, 1.0f);
     global.macro[0] = 0;
     voices_.TickModulation(resolver, global, 64);
     RenderPeak();
-    EXPECT_FLOAT_EQ(voices_.GetVoice(0).increment, 1.0f);
+    EXPECT_FLOAT_EQ(voices_.GetVoiceInstance(0).increment, 1.0f);
 }
 
 TEST_F(VoiceParameterIsolationTest, RemovingCutoffModulationReopensTheFilter) {

@@ -143,7 +143,7 @@ bool inter_mcu_get_allocation(AllocationSyncMessage* out) {
 }
 
 // Pins the new layout: three segmented fields (SETTINGS FROM, PLAY MODE,
-// STEAL FROM) plus one Cycle (VOICE LIMIT: Auto, 1..8 is nine values, too
+// STEAL FROM) plus one Cycle (NOTE LIMIT: Auto, 1..8 is nine values, too
 // many for a segmented well), each meeting the >=64px touch target rule, and
 // the badge on the focused field (PLAY MODE, focus_ defaults to 1) lit.
 TEST_F(AllocationPageTest, FourCardsUseSegmentedOrCycleControlsWithFullTouchTargets) {
@@ -181,7 +181,7 @@ TEST_F(AllocationPageTest, PlayModeSegmentPressSendsAllocSetWithRequestedMode) {
     std::vector<lv_obj_t*> matrices;
     Collect(page_->root(), &lv_buttonmatrix_class, matrices);
     ASSERT_EQ(matrices.size(), 3u);
-    // Card order is SETTINGS FROM, PLAY MODE, VOICE LIMIT (Cycle), STEAL
+    // Card order is SETTINGS FROM, PLAY MODE, NOTE LIMIT (Cycle), STEAL
     // FROM, so the second matrix belongs to PLAY MODE.
     lv_obj_t* mode_matrix = matrices[1];
     lv_obj_update_layout(mode_matrix);

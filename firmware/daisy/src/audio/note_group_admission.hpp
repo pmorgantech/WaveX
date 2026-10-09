@@ -45,7 +45,7 @@ struct Plan {
 // Pure bounded planning used by the callback-owned VoiceManager. The caller
 // must plan/commit without changing this snapshot
 // in between. Rejection publishes no victims, slot assignments or choke effects.
-template <size_t Slots = WAVEX_NUM_VOICES, size_t Channels = WAVEX_AUDIO_CHANNEL_BUDGET>
+template <size_t Slots = WAVEX_NUM_VOICE_INSTANCES, size_t Channels = WAVEX_AUDIO_CHANNEL_BUDGET>
 class Admission {
    public:
     static_assert(Slots > 0 && Slots <= 64 && Channels > 0 && Channels <= 64);

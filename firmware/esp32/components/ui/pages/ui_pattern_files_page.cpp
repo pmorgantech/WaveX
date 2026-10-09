@@ -84,7 +84,7 @@ void UIPatternFilesPage::onEnter(lv_obj_t* parent) {
     std::snprintf(message_,
                   sizeof(message_),
                   "Save/load in wavex/patterns. File operations stop the streaming preview; Track "
-                  "voices continue.");
+                  "notes continue.");
     alive_ = inter_mcu_backend_link_alive();
     read();
     timer_ = lv_timer_create(tick, 100, this);

@@ -2907,7 +2907,7 @@ uint8_t TrackMidiIn(uint8_t track) {
 }
 
 bool SetTrackPolyLimit(uint8_t track, uint8_t limit) {
-    if (track >= kNumTracks || limit > WAVEX_NUM_VOICES)
+    if (track >= kNumTracks || limit > WAVEX_NUM_VOICE_INSTANCES)
         return false;
     s_bank->At(track).poly_limit = limit;
     return true;

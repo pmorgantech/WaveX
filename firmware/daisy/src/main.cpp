@@ -991,7 +991,7 @@ int main(void) {
     // blocks). Decision recorded 2026-07-03 - see timebase.hpp and
     // docs/dma-timing-review-2026-07-03.md Finding 1. 44.1 kHz WAV content
     // is rate-converted at playback (PumpWavIO resampler for streaming/
-    // audition; Voice::increment scaling for RAM-resident samples).
+    // audition; VoiceInstance::increment scaling for RAM-resident samples).
     hw.SetAudioSampleRate(SaiHandle::Config::SampleRate::SAI_48KHZ);
 
     // Initialize DSP objects

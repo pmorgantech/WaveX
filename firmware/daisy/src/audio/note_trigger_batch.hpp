@@ -13,7 +13,7 @@ struct TriggerDescription {
     struct Layer {
         uint8_t channels = 1, choke = 0;
     };
-    std::array<Layer, WAVEX_NUM_VOICES> layers{};
+    std::array<Layer, WAVEX_NUM_VOICE_INSTANCES> layers{};
     Allocation::Policy policy;
 };
 
@@ -125,9 +125,9 @@ class NoteTriggerBatch {
         grouped_ = true;
     }
 
-    std::array<Slot, WAVEX_NUM_VOICES> slots_{};
+    std::array<Slot, WAVEX_NUM_VOICE_INSTANCES> slots_{};
     Allocation::Admission<>::Snapshot groups_{};
-    std::array<uint8_t, WAVEX_NUM_VOICES> slot_groups_{};
+    std::array<uint8_t, WAVEX_NUM_VOICE_INSTANCES> slot_groups_{};
     bool grouped_ = false;
 };
 }  // namespace WaveX::AudioEngine

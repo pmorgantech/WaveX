@@ -29,7 +29,7 @@ constexpr uint32_t kColDim = palette::kColDim;
 constexpr uint32_t kColGreen = palette::kColGreen;
 constexpr uint32_t kColWarn = palette::kColOrange;
 
-// The voice path takes 16-bit mono/stereo only (find_playable_sample on the
+// The playback path takes 16-bit mono/stereo only (find_playable_sample on the
 // backend). The browser will load 8 and 24-bit files quite happily, so a
 // sample can be resident and still unplayable - worth saying on the row rather
 // than leaving the user to discover it as silence.
@@ -652,7 +652,7 @@ void UISampleManagerPage::assignFocused() {
         // which is the failure mode this page exists to make visible.
         if (status_label_) {
             lv_label_set_text(status_label_,
-                              "Not playable: the voice path takes 16-bit mono/stereo only");
+                              "Not playable: the playback path takes 16-bit mono/stereo only");
         }
         return;
     }

@@ -3775,7 +3775,7 @@ static_assert(sizeof(InstStatusMessage) <= 122, "instrument status must fit a 12
  */
 enum TrackOp : uint8_t {
     TRACK_OP_SET_MIDI_IN = 0x01,         // value: see TrackMidiIn below
-    TRACK_OP_SET_POLY_LIMIT = 0x02,      // value: 0 = no limit, else 1..WAVEX_NUM_VOICES
+    TRACK_OP_SET_POLY_LIMIT = 0x02,      // value: 0 = no limit, else 1..WAVEX_NUM_VOICE_INSTANCES
     TRACK_OP_SET_PRIORITY = 0x03,        // value: steal priority, 0 = lowest
     TRACK_OP_SET_PROGRAM_CHANGE = 0x04,  // value: 0 or 1
 };

@@ -51,7 +51,7 @@
 // per block. A switch clears the incoming filter's state so the previous
 // topology cannot leak through as a click.
 //
-// Both live inside Voice, so they inherit VoiceManager's DTCM placement
+// Both live inside VoiceInstance, so they inherit VoiceManager's DTCM placement
 // (see svf_filter.hpp on why that matters).
 //
 // HAL-free: plain float arithmetic, host-testable.

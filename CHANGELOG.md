@@ -13,6 +13,9 @@ versioning and release process.
 
 ### Changed
 
+- Engine voice renamed to voice instance (`VoiceInstance`,
+  `WAVEX_NUM_VOICE_INSTANCES`), with matching UI wording ("note" for the
+  limit). No behaviour change. Stage 2a of the Voice/Preset roadmap.
 - Voice/Preset re-architecture, Stage 1: an Instrument has one sample-player
   oscillator. Wire protocol is 16: the oscillator index leaves the sample
   process, pad map, oscillator and Key Map messages, `InstOscSettings` loses its

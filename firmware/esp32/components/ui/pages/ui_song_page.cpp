@@ -377,7 +377,7 @@ void UISongPage::render() {
     else if (confirmed() && status_.playing_song != 0xff) {
         std::snprintf(value,
                       sizeof(value),
-                      "Playing Song %u / section %u / repeat %u. %s. Stop to edit. Voice tails "
+                      "Playing Song %u / section %u / repeat %u. %s. Stop to edit. Note tails "
                       "continue after Song end.",
                       status_.playing_song + 1,
                       status_.playing_entry + 1,

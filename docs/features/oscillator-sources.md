@@ -52,7 +52,7 @@ leaking into sample Zones.
 | **Asset** | A file or generated data on storage. WAV is one possible container for both recordings and tables; the importing context and validated metadata establish its type. |
 | **Oscillator** | An Instrument's single sample-player oscillator (`Instrument::osc`, `track-and-patch-model.md` §3.1): a recipe for turning an asset into a signal. It holds source configuration but no active playback cursor. |
 | **Instrument** | The saved playable sound (`.wxi`): one oscillator, filter, amp, three envelopes, two per-voice LFOs, mod matrix, and later effects. |
-| **Voice** | A runtime render allocation created by a note or trigger. It carries one active sample cursor plus modulation state and is never a saved user object. |
+| **Voice instance** | A runtime render allocation created by a note or trigger. It carries one active sample cursor plus modulation state and is never a saved user object. |
 | **Zone** | A Sample-oscillator mapping from key and velocity ranges to one sample asset. It is not the generic base class for every source type. |
 | **Kit** | A drum-mode Instrument whose Sample-oscillator Zones form a pad map. It is not a separate layer above Instrument. |
 

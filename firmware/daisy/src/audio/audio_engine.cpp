@@ -989,7 +989,7 @@ void PushAllSampleMeta(uint16_t sample_id) {
 
 // Frees the audio memory and forgets the record. Callers MUST have passed
 // the voice-stop barrier first: this releases SDRAM that a playing voice
-// would otherwise still be reading through its non-owning Voice::sample.
+// would otherwise still be reading through its non-owning VoiceInstance::sample.
 static void remove_loaded_sample(uint16_t sample_id) {
     LoadedSampleInfo* info = find_loaded_sample(sample_id);
     if (!info) {
@@ -2646,7 +2646,7 @@ void OnControlChange(const ControlChangeMessage& ctrl_msg) {
             voice_changed = true;
             break;
         case PARAM_PAN:
-            // Linear 0..1 across the wire's full range. Voice::pan is applied
+            // Linear 0..1 across the wire's full range. VoiceInstance::pan is applied
             // as a gain pair per block, so this is click-free without smoothing.
             s_track_live[track].pan = norm;
             voice_changed = true;
@@ -2892,7 +2892,7 @@ void OnSeqFileOp(const SeqFileOpMessage& request) {
                                      ProjectBusy() || s_mixer_controls.RecallBusy() ||
                                          s_recording.Get().Busy() || SampleLoadBusy());
     if (accepted && (request.op == SEQ_FILE_SAVE_COPY || request.op == SEQ_FILE_LOAD))
-        CloseWav();  // file jobs own SD bandwidth; resident Track voices continue
+        CloseWav();  // file jobs own SD bandwidth; resident Track voice instances continue
 }
 
 bool ProjectBusy() {

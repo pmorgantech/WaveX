@@ -389,7 +389,7 @@ not change the as-built selection above.
 | Control tick work | envelopes, LFOs, mod matrix, CV staging, meter accumulation |
 | CPU load target | < 70% worst observed callback for normal continuation; ≥ 80% with callback features remaining activates the backend chip-upgrade path. Measured from raw DWT cycles at the target block size; see `performance_monitoring.md` |
 
-The 1-block = 1-ms identity is a deliberate design invariant: the control tick is derived from the audio callback, so CV, modulation, and sequencer events are inherently phase-locked to the audio stream. Any change to block size must preserve an integer-ms tick or introduce a proper tick divider — `timebase.hpp` now enforces this with a `static_assert`. Because the tick is derived from the audio DMA clock rather than a software scheduler, no RTOS is used or needed on the Daisy — see §4.2 "Why bare-metal, not an RTOS" for the full rationale. (The engine briefly ran at 44.1 kHz, silently making the "1 kHz" tick 918.75 Hz; found and reverted 2026-07-03 — `dma-timing-review-2026-07-03.md` Finding 1.) Non-48 kHz WAV content is rate-converted at playback: the streaming/audition path resamples in `PumpWavIO`, and RAM-resident samples use playback-rate compensation (`VoiceTriggerParams::sample_rate_hz` scales `Voice::increment` by native/engine rate).
+The 1-block = 1-ms identity is a deliberate design invariant: the control tick is derived from the audio callback, so CV, modulation, and sequencer events are inherently phase-locked to the audio stream. Any change to block size must preserve an integer-ms tick or introduce a proper tick divider — `timebase.hpp` now enforces this with a `static_assert`. Because the tick is derived from the audio DMA clock rather than a software scheduler, no RTOS is used or needed on the Daisy — see §4.2 "Why bare-metal, not an RTOS" for the full rationale. (The engine briefly ran at 44.1 kHz, silently making the "1 kHz" tick 918.75 Hz; found and reverted 2026-07-03 — `dma-timing-review-2026-07-03.md` Finding 1.) Non-48 kHz WAV content is rate-converted at playback: the streaming/audition path resamples in `PumpWavIO`, and RAM-resident samples use playback-rate compensation (`VoiceTriggerParams::sample_rate_hz` scales `VoiceInstance::increment` by native/engine rate).
 
 Pattern persistence uses a separate foreground FatFs job and one fixed
 callback-exchange buffer in AXI SRAM. The shared pattern model owns steps
@@ -399,16 +399,16 @@ Capture/load ownership and the WXCF format are specified in
 
 ### 5.2 Voice architecture (target — partially implemented)
 
-The target has `WAVEX_NUM_VOICES` runtime voices (8 today, measured; one
+The target has `WAVEX_NUM_VOICE_INSTANCES` runtime voice instances (8 today, measured; one
 constant in `hardware_config.h`, independent of the analog board's fixed 8). A
-**Voice** is an allocated renderer, not a saved sound or UI entity. A note or
+**voice instance** (`VoiceInstance`) is an allocated renderer, not a saved sound or UI entity. A note or
 sequencer event is addressed to a Track, resolved through that Track's
 Instrument — one sample-player oscillator feeding one filter and an amp,
 with three envelopes, two per-voice LFOs and a mod matrix
-(`features/track-and-patch-model.md` §3) — and only then allocated a Voice:
+(`features/track-and-patch-model.md` §3) — and only then allocated a voice instance:
 
 ```text
-note / step -> Track -> Instrument -> oscillator -> filter -> amp/pan -> Voice buffer -> output sink
+note / step -> Track -> Instrument -> oscillator -> filter -> amp/pan -> voice instance buffer -> output sink
 ```
 
 An asset's PCM encoding does not determine its oscillator behavior. Sampler and
@@ -529,7 +529,7 @@ Bank (.wxb): a saved 128-slot Instrument set; Load Bank fills the Instrument Poo
 | Instrument | Instrument Pool owns one named sound definition in a numbered slot (1–128 on screen, 0–127 in files and on the wire), including its oscillator and sound controls. A Kit is a drum-mode Instrument with a pad view of the maps. It survives zero Track references. Every occupied slot is fully resident and playable. |
 | Track | Sixteen musical destinations; each references zero or one Instrument slot by number. Unassign clears the reference and retires that Track's notes, retaining the Instrument and its edits. |
 | Bank | A saved Instrument set: one `.wxb` file of 128 slots that maps one-to-one onto the Instrument Pool. It is a file only; there is no separately open or resident Bank. |
-| Voice | Temporary callback-owned playback state admitted for a note, with its originating Track or audition owner. Never a saved user object or an editor target. |
+| Voice instance | Temporary callback-owned playback state admitted for a note, with its originating Track or audition owner. Never a saved user object or an editor target. |
 
 #### Numbered Pool slots, Bank load and Program Change (decided 2026-10-06)
 

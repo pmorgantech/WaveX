@@ -39,7 +39,7 @@ proposals; the [roadmap](../roadmap.md#next-steps-and-backlog) owns task order.
 | Song | An ordered arrangement of Pattern references and repeats | Project codec supports 16 Songs, each with up to 128 entries |
 | Scene | A named snapshot of the 16 Track gain, pan and mute settings | Project-owned; eight file slots; Store/Recall/Clear implemented |
 | Bank | A saved 128-slot Instrument set | Target: Load Bank fills the Project's 128-slot Instrument Pool ([decision](../architecture.md#numbered-pool-slots-bank-load-and-program-change-decided-2026-10-06)) |
-| Voice | One resolved note/layer instance with sample cursors, envelopes and modulation | Temporary engine allocation; a stereo voice uses two render channels |
+| Voice instance | One resolved note/layer with sample cursors, envelopes and modulation | Temporary engine allocation; a stereo voice uses two render channels |
 | Render channel | One mono lane of a voice's audio processing | Allocated from a configurable global budget; distinct from Tracks, MIDI channels and hardware outputs |
 
 **Performance needs no separate saved object.** Its current meaning is the live
@@ -214,7 +214,7 @@ note into several voices; each voice consumes its own channel allocation.
 The global render budget is `WAVEX_AUDIO_CHANNEL_BUDGET` in
 [hardware_config.h](../../firmware/shared/config/hardware_config.h), with a
 default of eight. Allocation and fixed storage derive from configuration,
-so a future MCU can support more without finding hard-coded limits. `WAVEX_NUM_VOICES` counts note slots and defaults to the channel budget,
+so a future MCU can support more without finding hard-coded limits. `WAVEX_NUM_VOICE_INSTANCES` counts note slots and defaults to the channel budget,
 so increasing the budget also increases all-mono capacity. A separate note-slot
 override may impose a lower capacity.
 

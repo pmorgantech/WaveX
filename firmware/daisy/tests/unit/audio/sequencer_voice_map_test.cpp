@@ -370,9 +370,9 @@ TEST(SequencerVoiceAlignment, EightTracksKeepIdenticalSamplePhaseAcrossRepeatedS
             voices.Render(left, right, block_size);
             ASSERT_EQ(voices.ActiveVoiceCount(), 8);
             uint16_t tracks = 0;
-            const auto& first = voices.GetVoice(0);
+            const auto& first = voices.GetVoiceInstance(0);
             for (uint8_t index = 0; index < 8; ++index) {
-                const auto& voice = voices.GetVoice(index);
+                const auto& voice = voices.GetVoiceInstance(index);
                 tracks |= 1u << voice.track;
                 ASSERT_EQ(voice.phase.Frame(), first.phase.Frame());
                 ASSERT_FLOAT_EQ(voice.phase.Fraction(), first.phase.Fraction());

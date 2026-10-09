@@ -69,7 +69,7 @@ ASR names cannot be transferred literally. Use WaveX's existing entities:
 |---|---|
 | Bank restores the machine's setup and sequencer | **Project** owns session persistence; WaveX **Bank** stores numbered Instruments |
 | Instrument selected by a Track button | **Track** owns an editable Instrument binding and independent mixer/MIDI state |
-| WaveSample | Responsibilities split between **Sample asset**, **Zone** mapping/playback settings, Instrument synthesis and temporary **Voice** state |
+| WaveSample | Responsibilities split between **Sample asset**, **Zone** mapping/playback settings, Instrument synthesis and temporary **voice instance** state |
 | Layer | No direct container equivalent; oscillator Zone maps already express key/velocity selection and bounded layering |
 | Patch Select layer mask | Possible Instrument-local variation; not a new name for an Instrument or Project Scene |
 | Performance Preset | Related to Project/Scene recall, but ASR contents exceed the proposed initial level/pan/mute Scene scope |

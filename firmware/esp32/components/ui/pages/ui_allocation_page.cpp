@@ -23,7 +23,7 @@ uint32_t nextId() {
 }
 // Card order/field numbering (0..3) matches the mock's 2x2 reading order and
 // the pre-existing adjust()/onInput()/consoleCommand() field indices.
-constexpr const char* kCardNames[] = {"SETTINGS FROM", "PLAY MODE", "VOICE LIMIT", "STEAL FROM"};
+constexpr const char* kCardNames[] = {"SETTINGS FROM", "PLAY MODE", "NOTE LIMIT", "STEAL FROM"};
 constexpr const char* kBadgeNames[] = {"E1", "E2", "E3", "E4"};
 constexpr const char* kSettingsLabels[] = {"Instrument", "Track override"};
 constexpr const char* kModeLabels[] = {"Poly", "Mono"};
@@ -81,7 +81,7 @@ void UIAllocationPage::onEnter(lv_obj_t* parent) {
                                 kControlHeight,
                                 kModeLabels,
                                 2);
-    // Voice limit is 0..8 (Auto, 1..8 - nine values), too many for a
+    // Note limit is 0..8 (Auto, 1..8 - nine values), too many for a
     // segmented well (kSegmentMax = 6), so it uses the Cycle control instead,
     // per ui_controls.h's own "six to sixteen values" guidance.
     cycle_limit_ = cycleCreate(card_[2],
@@ -289,7 +289,7 @@ void UIAllocationPage::render() {
             : "Only Track Polyphony has a Settings From override.");
     labelSet(desc_[1], "Mono: releasing a key retriggers the previous held key.");
     labelSet(desc_[2], "Includes release tails. Changes affect new notes.");
-    labelSet(desc_[3], "Which voice is replaced when the limit is reached.");
+    labelSet(desc_[3], "Which note is replaced when the limit is reached.");
 
     const uint32_t state =
         static_cast<uint32_t>(alive_) | (static_cast<uint32_t>(model_.Ready()) << 1) |

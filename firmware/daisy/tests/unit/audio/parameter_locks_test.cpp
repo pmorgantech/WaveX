@@ -93,8 +93,8 @@ TEST(ParameterLocks, LiveEditsPreserveOnlyLockedFieldsAndModulationComposes) {
     edit.pan = .25f;
     edit.pitch_semitones = -12;
     voices.ApplyLiveParams(PreparedVoiceLiveParams{edit});
-    const auto& a = voices.GetVoice(0);
-    const auto& b = voices.GetVoice(1);
+    const auto& a = voices.GetVoiceInstance(0);
+    const auto& b = voices.GetVoiceInstance(1);
     EXPECT_FLOAT_EQ(a.base_cutoff_hz, 20);
     EXPECT_FLOAT_EQ(a.base_resonance, .7f);
     EXPECT_FLOAT_EQ(a.amp_params.attack, 2.001f);
@@ -107,7 +107,7 @@ TEST(ParameterLocks, LiveEditsPreserveOnlyLockedFieldsAndModulationComposes) {
     EXPECT_FLOAT_EQ(b.amp_params.attack, .1f);
     std::array<float, 48> left{}, right{};
     voices.Render(left.data(), right.data(), left.size());
-    EXPECT_FLOAT_EQ(voices.GetVoice(0).increment, 4);
+    EXPECT_FLOAT_EQ(voices.GetVoiceInstance(0).increment, 4);
     ModSlot slots[kMaxModSlots]{};
     slots[0] = {SRC_MACRO_1, DEST_PITCH, 16384, CURVE_LINEAR, 0};
     const ModSlotResolver resolver{
@@ -116,15 +116,15 @@ TEST(ParameterLocks, LiveEditsPreserveOnlyLockedFieldsAndModulationComposes) {
     sources.macro[0] = 1;
     voices.TickModulation(resolver, sources, 48);
     voices.Render(left.data(), right.data(), left.size());
-    EXPECT_GT(voices.GetVoice(0).increment, 4);
+    EXPECT_GT(voices.GetVoiceInstance(0).increment, 4);
     sources.macro[0] = 0;
     voices.TickModulation(resolver, sources, 48);
     voices.Render(left.data(), right.data(), left.size());
-    EXPECT_FLOAT_EQ(voices.GetVoice(0).increment, 4);
+    EXPECT_FLOAT_EQ(voices.GetVoiceInstance(0).increment, 4);
     voices.StopAll();
     voices.Trigger(base);
-    EXPECT_EQ(voices.GetVoice(0).param_lock_mask, 0);
-    EXPECT_FLOAT_EQ(voices.GetVoice(0).increment, .5f);
+    EXPECT_EQ(voices.GetVoiceInstance(0).param_lock_mask, 0);
+    EXPECT_FLOAT_EQ(voices.GetVoiceInstance(0).increment, .5f);
 }
 
 TEST(ParameterLocks, ResonanceSustainReleaseAndGainMappings) {

@@ -135,8 +135,8 @@
 // callback-cycle measurement at the new count and a look at the linker
 // report. Independent of the analog Stage B voice count (8 PCM1690 TDM
 // slots, 8 CV calibration groups) and of the mixer's kMaxMixChannels.
-#ifndef WAVEX_NUM_VOICES
-#define WAVEX_NUM_VOICES WAVEX_AUDIO_CHANNEL_BUDGET
+#ifndef WAVEX_NUM_VOICE_INSTANCES
+#define WAVEX_NUM_VOICE_INSTANCES WAVEX_AUDIO_CHANNEL_BUDGET
 #endif
 
 // Sample Pool capacity (Daisy only): how many samples can be resident at

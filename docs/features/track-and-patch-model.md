@@ -37,7 +37,7 @@ The words the UI, the docs and the code use. Engine identifiers were renamed to 
 | **Instrument** | **Confirmed 2026-09-03 (replacing "Patch"):** one playable, named, tagged, saveable sound: one Oscillator → Filter → Amp/Pan, with three envelopes, two LFOs and a mod matrix (§3). Saved as `.wxi`. Gets loaded *into* a Track. A drum **Kit** is a drum-mode Instrument, not another kind of thing. | Voice, Patch, Preset, Program, Sound | `Instrument` (`instrument.hpp` — the name was already right) |
 | **Track** | **Confirmed 2026-09-02:** one sequencer track (formerly "slot") *and* one space in which an active Instrument can be loaded, responding to MIDI messages on its designated channel. Sixteen of them. Also owns a mixer strip and a polyphony limit. What a note is *addressed to*. | slot, instrument slot, channel | `kNumTracks`, `Tracks::Track()`, `Voice::track`, `NoteMessage::channel` (was `kNumInstrumentSlots`, `InstrumentBank::Slot()`, `Voice::slot`); `pattern.hpp`'s per-track step row is `TrackSteps` (was `Track`) so the word means one thing |
 | **Bank** | **Confirmed 2026-09-04:** a numbered table of **128 Instrument slots** (0–127) saved as one self-contained file, `.wxb`, addressable by MIDI Program Change (§3.6). A Bank is *storage* — target (2026-10-06): Load Bank fills the Project's 128-slot Instrument Pool and Program Change selects a Pool slot ([decision](../architecture.md#numbered-pool-slots-bank-load-and-program-change-decided-2026-10-06)); a Bank never owns runtime sound. | bank, sound pool, program bank | none; the 16 runtime Tracks are `Tracks` (was `InstrumentBank`) so "Bank" means only this |
-| **Voice** | One temporary note/layer using one mono or two stereo render channels from the configured budget, through an Instrument's signal path. An *engine* term; it never names a page or a user entity again. Track → Instrument → Voice is a dynamic allocation from one shared pool, never a static Track↔Voice mapping (§5). | voice | `Voice`, `WAVEX_NUM_VOICES` (`hardware_config.h`; was `kNumVoices`) |
+| **Voice instance** | One temporary note/layer using one mono or two stereo render channels from the configured budget, through an Instrument's signal path. An *engine* term; it never names a page or a user entity again. Track → Instrument → voice instance is a dynamic allocation from one shared pool, never a static Track↔voice-instance mapping (§5). | voice instance | `VoiceInstance`, `WAVEX_NUM_VOICE_INSTANCES` (`hardware_config.h`; were `Voice`, `WAVEX_NUM_VOICES`, `kNumVoices`) |
 | **Performance** | Former page name for the live Track/mixer setup now accessed through Project. No separate saved entity or file; Project directly owns the setup. | multi, part, performance | Project's target `Tracks[16]` plus mixer state |
 | **Pattern** | A group of notes/velocities over a fixed span — default **2 bars of 16ths = 32 steps** — with one step row per Track. The sequencer's unit of composition. | pattern | `Pattern` (`pattern.hpp`, built: 1–64 steps, default 16 → 32) |
 | **Song** | An ordered arrangement of Patterns over time, at a tempo and swing setting. | song, chain | target Song arrangement — not yet in code |
@@ -129,7 +129,7 @@ differences from the original sketch are named where they occur.
 struct Track {
     Instrument  instrument;       // the resident Instrument (instrument.hpp), by value as today
     uint8_t     midi_in;          // 0 = Omni, 1..16 = that channel, 0xFF = Off
-    uint8_t     poly_limit;       // 1..WAVEX_NUM_VOICES; 0 = no limit (default)
+    uint8_t     poly_limit;       // 1..WAVEX_NUM_VOICE_INSTANCES; 0 = no limit (default)
     uint8_t     priority;         // steal priority, 0 = lowest (default), see §5
     uint8_t     program_change;   // 1 = Program Change on midi_in selects Pool slots (§3.6), 0 = ignore
     // TrackMix strip lives in TrackMixer (built); sequencer lane in Pattern (built).
@@ -462,7 +462,7 @@ This is what makes **two soundfonts at once** ordinary: an Instrument on track 1
 ## 5. Polyphony
 
 `WAVEX_AUDIO_CHANNEL_BUDGET` in `hardware_config.h` limits active mono render
-lanes. One stereo voice costs two; a mono voice costs one. `WAVEX_NUM_VOICES`
+lanes. One stereo voice instance costs two; a mono one costs one. `WAVEX_NUM_VOICE_INSTANCES`
 counts note slots and defaults to that budget, so a future MCU can increase
 capacity centrally. Configured capacity still requires a DWT workload and
 linker-memory check. Physical output/CV groups are separate hardware limits.
@@ -561,7 +561,7 @@ Listed by dependency. Stages 1–3 and 7 are done. **Order for the rest, decided
 
 - ~~**7 first**~~ **(done)** (Track model + MIDI routing). Smallest and independent of everything; it unblocks the *current* phase (the Phase 2 sequencer addresses Tracks with `NOTE_ADDR_TRACK`) and stage 4's Track page cannot exist without the `Track` fields it adds (`midi_in`, `poly_limit`, `program_change`). Removing the ESP32's global channel filter at the same time takes away a second, conflicting filter before the Track page would have to explain it.
 - **4 second** (`.wxi` + editors), Pad Map piece first: persistence is what makes every editor's work survive a reboot, the Pad Map is the workflow the 2026-09-02 bench session asked for by name, and the Bank (6) nests 4's chunks. `ENV3`/`LFO*` chunks are written empty until 5.
-- **5 third** (voice architecture): immediately after 4 so files never carry empty chunks for long (readers skip unknown chunks, so `.wxi` files written between 4 and 5 still load after it). Its DWT measurement at `WAVEX_NUM_VOICES` is the input stage 8 needs.
+- **5 third** (voice architecture): immediately after 4 so files never carry empty chunks for long (readers skip unknown chunks, so `.wxi` files written between 4 and 5 still load after it). Its DWT measurement at `WAVEX_NUM_VOICE_INSTANCES` is the input stage 8 needs.
 - **6 fourth** (Bank): last of the file formats, so `.wxb` nests 4's *and* 5's chunks from its first version and never migrates. Program Change recall needs 7's `program_change` field, which is why it is not earlier.
 - **8 last** (polyphony policy): "measure first" - 5 measures; `poly_limit`/`priority` live on 7's `Track`.
 
@@ -574,7 +574,7 @@ Rejected: 4 before 7 (the Track page would have needed a second visit); 6 straig
 4. **Instrument file and editors** — requested core editors built 2026-09-11. Done: Instrument-level defaults + zone overrides (§3.2) with parameter changes addressed to a Track; the `.wxi` codec (§3.3); the document↔engine mapper (`instrument_map.hpp`); the loader accepting `.wxi` through the same phases as `.sfz`. Done: new drum Instruments, naming, new-copy saves and the sixteen-pad editor with resident-sample assignment and Track-local choke groups. Done: the Track page with authoritative MIDI routing, and a dedicated Instrument Browser for WXI/SFZ with preflight and Track confirmation. Done: general keyboard Key Map with 32 stable slots, staged key/velocity/root edits, assignment/clear and WXI copies. Tag metadata/filtering and the larger voice architecture remain later work. The Pad Map piece does not depend on stage 3 and may go first.
 
    **A load-then-save through a build normalises an Instrument to what that build understands.** The codec and engine now model the oscillator map, Env 1–3, LFOs, trim, transpose, poly mode and modulation fields listed above. Unknown future chunks still follow the container's skip rule; Additional destinations remain reserved until implemented.
-5. **Voice architecture** (§3.1) — typed `Oscillator` wrapper, `FilterType`, Env 3, two per-voice LFOs (global LFO 2 retired), new mod destinations, `output`/`poly_mode` on the Instrument, `INST_OP_SET_OSC/FILTER/ENV/LFO`, Instrument page tabs. **DWT-measured** with the oscillator at `WAVEX_NUM_VOICES` before the count is changed. Can be split per sub-item; each is host-testable in `VoiceManagerTest`.
+5. **Voice architecture** (§3.1) — typed `Oscillator` wrapper, `FilterType`, Env 3, two per-voice LFOs (global LFO 2 retired), new mod destinations, `output`/`poly_mode` on the Instrument, `INST_OP_SET_OSC/FILTER/ENV/LFO`, Instrument page tabs. **DWT-measured** with the oscillator at `WAVEX_NUM_VOICE_INSTANCES` before the count is changed. Can be split per sub-item; each is host-testable in `VoiceManagerTest`.
 6. **Bank** (§3.6) — `.wxb` reader/writer (nests the stage-4 Instrument chunks), `MSG_BANK_OP/STATUS`, Bank page, Program Change recall, "save with samples".
 7. ~~**Track model + MIDI routing**~~ (§2) — **done 2026-09-05**: `Track` struct (Instrument + `midi_in`/`poly_limit`/`priority`/`program_change`) behind `Tracks::At()`, `NOTE_ADDR_TRACK` addressing with split `_track`/`_midi` senders on the frontend, Daisy-side fan-out in the note handler (main loop), `MSG_TRACK_OP` 0x63, and the ESP32 global channel filter removed. `midi_in` is the only field with behaviour; the other three are stored and on the wire for stages 8 and 6. The sequencer (Goal B) can now address Tracks with `NOTE_ADDR_TRACK`.
 8. **Polyphony policy** (§5) — implemented through the explicit saved allocation
@@ -596,7 +596,7 @@ Recorded with the date each was taken. "Open" items need a yes/no before the sta
 | 3 | Trim on the Instrument, fader on the Track (§3.1) — loading an Instrument never moves the mixer. | accepted by default |
 | 4 | Selected Track shown as a header chip on every page and changed from anywhere, plus a Track page for MIDI-in/poly/mixer (§2.4). The alternative — a Track page only, other pages following it silently — was rejected: the bench finding was precisely that the user could not tell which Track a page was acting on. | **2026-09-04** |
 | 5 | Sample Pool capacity **1024**, indexed not scanned, records in SDRAM, **fail with reason instead of evicting** (§4). | **2026-09-04** |
-| 6 | Measure before choosing the voice count (§5); `WAVEX_NUM_VOICES` is the single constant, separate from the analog 8. | **2026-09-04** |
+| 6 | Measure before choosing the voice count (§5); `WAVEX_NUM_VOICE_INSTANCES` is the single constant, separate from the analog 8. | **2026-09-04** |
 | 7 | Tempo on the Song, project-level default for pattern mode (§3.5). | accepted by default |
 | 8 | One Instrument type, two editors (§3.2) — no separate Drum/Keygroup program types; `mode` picks Pad Map or Key Map; per-pad parameters are zone overrides. The alternative, two Instrument types with different files and pages as Akai does, was rejected: one type means a kit and a multisample are the same file, load the same way (the former idea of drum pads on one oscillator and a chromatic layer on another went with the second oscillator). | **2026-09-04** |
 | 9 | Swing: Song default, Pattern override (§3.5). | accepted by default |

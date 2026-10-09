@@ -248,7 +248,7 @@ an unassigned Instrument, then assign it explicitly and hear it on the Keys; bui
 save a 16-pad kit and a multisampled keyboard Instrument; load a full Bank into
 the Pool and switch a Track's slot with MIDI Program Change; record a chord progression and arp over a
 p-locked drum pattern; complete a one-hour zero-underrun soak with both
-oscillators active at `WAVEX_NUM_VOICES`.
+oscillators active at `WAVEX_NUM_VOICE_INSTANCES`.
 
 ## Phase 4 — Offline editing and mangling
 

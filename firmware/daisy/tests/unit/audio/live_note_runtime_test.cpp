@@ -40,8 +40,8 @@ class LiveNotes : public ::testing::Test {
     }
     unsigned Held(uint8_t source, uint32_t serial = 0) const {
         unsigned count = 0;
-        for (uint8_t i = 0; i < WAVEX_NUM_VOICES; ++i) {
-            const auto& voice = voices.GetVoice(i);
+        for (uint8_t i = 0; i < WAVEX_NUM_VOICE_INSTANCES; ++i) {
+            const auto& voice = voices.GetVoiceInstance(i);
             if (!voice.IsFree() && !voice.envelope.IsReleasing() && voice.live_note.Valid() &&
                 voice.live_note.source == source && (!serial || voice.live_note.serial == serial))
                 ++count;
@@ -59,7 +59,7 @@ TEST_F(LiveNotes, FourLayerSixteenTrackFanoutUsesOneQueueEntry) {
     EXPECT_EQ(voices.ActiveChannelCount(), 8);
     EXPECT_EQ(Held(0), 8u);
     for (uint8_t i = 0; i < 8; ++i)
-        EXPECT_GE(voices.GetVoice(i).track, 14);
+        EXPECT_GE(voices.GetVoiceInstance(i).track, 14);
     notes.Release(0, 60);
     notes.Drain(&map, voices);
     EXPECT_EQ(Held(0), 0u);
@@ -108,8 +108,8 @@ TEST_F(LiveNotes, RepeatedKeysReleaseFifoAndDoNotReleaseSequencerOrOtherSource) 
     EXPECT_EQ(Held(16), 1u);
     bool sequence_held = false;
     for (uint8_t i = 0; i < 8; ++i)
-        if (voices.GetVoice(i).group_id == group)
-            sequence_held = !voices.GetVoice(i).envelope.IsReleasing();
+        if (voices.GetVoiceInstance(i).group_id == group)
+            sequence_held = !voices.GetVoiceInstance(i).envelope.IsReleasing();
     EXPECT_TRUE(sequence_held);
 }
 
@@ -205,8 +205,9 @@ TEST_F(LiveNotes, MonoFallbackRetriggersLastHeldPitchAndIgnoresOlderRelease) {
     notes.Drain(&map, voices);
     ASSERT_EQ(Held(0), 1u);
     for (uint8_t i = 0; i < 8; ++i)
-        if (!voices.GetVoice(i).IsFree() && !voices.GetVoice(i).envelope.IsReleasing())
-            EXPECT_EQ(voices.GetVoice(i).live_note.note, 60);
+        if (!voices.GetVoiceInstance(i).IsFree() &&
+            !voices.GetVoiceInstance(i).envelope.IsReleasing())
+            EXPECT_EQ(voices.GetVoiceInstance(i).live_note.note, 60);
     notes.Release(0, 60);
     notes.Drain(&map, voices);
     EXPECT_EQ(Held(0), 0u);
@@ -265,8 +266,8 @@ TEST_F(LiveNotes, MonoOneShotsDoNotReturnToOlderHeldKeys) {
     notes.Drain(&map, voices);
     EXPECT_EQ(Held(0), 1u);
     for (uint8_t i = 0; i < 8; ++i)
-        if (!voices.GetVoice(i).IsFree())
-            EXPECT_EQ(voices.GetVoice(i).live_note.note, 62);
+        if (!voices.GetVoiceInstance(i).IsFree())
+            EXPECT_EQ(voices.GetVoiceInstance(i).live_note.note, 62);
 }
 TEST_F(LiveNotes, MonoLedgerFullRefusesWholePressWithoutLosingReleaseIdentity) {
     map.tracks[0].policy.mode = Allocation::PlayMode::Mono;
@@ -282,8 +283,9 @@ TEST_F(LiveNotes, MonoLedgerFullRefusesWholePressWithoutLosingReleaseIdentity) {
     notes.Release(0, 63);
     notes.Drain(&map, voices);
     for (uint8_t i = 0; i < 8; ++i)
-        if (!voices.GetVoice(i).IsFree() && !voices.GetVoice(i).envelope.IsReleasing())
-            EXPECT_EQ(voices.GetVoice(i).live_note.note, 62);
+        if (!voices.GetVoiceInstance(i).IsFree() &&
+            !voices.GetVoiceInstance(i).envelope.IsReleasing())
+            EXPECT_EQ(voices.GetVoiceInstance(i).live_note.note, 62);
 }
 TEST_F(LiveNotes, OwnOnlyAdmissionRefusalDoesNotDisplaceHeldFallback) {
     map.tracks[0].policy.mode = Allocation::PlayMode::Mono;
@@ -317,8 +319,9 @@ TEST_F(LiveNotes, MonoOverflowOffFallsBackOnceAndDoesNotResurrectReleasedKeys) {
     notes.Drain(&map, voices);
     ASSERT_EQ(Held(0), 1u);
     for (uint8_t i = 0; i < 8; ++i)
-        if (!voices.GetVoice(i).IsFree() && !voices.GetVoice(i).envelope.IsReleasing())
-            EXPECT_EQ(voices.GetVoice(i).live_note.note, 60);
+        if (!voices.GetVoiceInstance(i).IsFree() &&
+            !voices.GetVoiceInstance(i).envelope.IsReleasing())
+            EXPECT_EQ(voices.GetVoiceInstance(i).live_note.note, 60);
     notes.Release(0, 60);
     notes.Drain(&map, voices);
     notes.Drain(&map, voices);
@@ -350,9 +353,10 @@ TEST_F(LiveNotes, UnchangedMapRetainsMonoFallbackAndModeRefreshForgetsOldKeys) {
     notes.Release(0, 64);
     notes.Drain(&map, voices, nullptr, nullptr, false);
     ASSERT_EQ(Held(0), 1u);
-    for (uint8_t i = 0; i < WAVEX_NUM_VOICES; ++i)
-        if (!voices.GetVoice(i).IsFree() && !voices.GetVoice(i).envelope.IsReleasing())
-            EXPECT_EQ(voices.GetVoice(i).live_note.note, 60);
+    for (uint8_t i = 0; i < WAVEX_NUM_VOICE_INSTANCES; ++i)
+        if (!voices.GetVoiceInstance(i).IsFree() &&
+            !voices.GetVoiceInstance(i).envelope.IsReleasing())
+            EXPECT_EQ(voices.GetVoiceInstance(i).live_note.note, 60);
 
     // A publication may reuse an address; identity is the acquisition, not
     // pointer equality. Each mode transition must invalidate its held ledger.
@@ -391,7 +395,8 @@ TEST_F(LiveNotes, NullMapRefreshAndRuntimeResetInvalidateCachedMonoPolicy) {
     notes.Release(0, 72);
     notes.Drain(&map, voices, nullptr, nullptr, false);
     ASSERT_EQ(Held(0), 1u);
-    for (uint8_t i = 0; i < WAVEX_NUM_VOICES; ++i)
-        if (!voices.GetVoice(i).IsFree() && !voices.GetVoice(i).envelope.IsReleasing())
-            EXPECT_EQ(voices.GetVoice(i).live_note.note, 70);
+    for (uint8_t i = 0; i < WAVEX_NUM_VOICE_INSTANCES; ++i)
+        if (!voices.GetVoiceInstance(i).IsFree() &&
+            !voices.GetVoiceInstance(i).envelope.IsReleasing())
+            EXPECT_EQ(voices.GetVoiceInstance(i).live_note.note, 70);
 }

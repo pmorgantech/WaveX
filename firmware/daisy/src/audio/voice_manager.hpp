@@ -40,8 +40,8 @@
 namespace WaveX {
 namespace AudioEngine {
 
-static_assert(WAVEX_NUM_VOICES >= 1 && WAVEX_NUM_VOICES <= 64,
-              "WAVEX_NUM_VOICES (hardware_config.h) sizes every per-voice array here");
+static_assert(WAVEX_NUM_VOICE_INSTANCES >= 1 && WAVEX_NUM_VOICE_INSTANCES <= 64,
+              "WAVEX_NUM_VOICE_INSTANCES (hardware_config.h) sizes every per-voice array here");
 
 enum class VoiceState : uint8_t { Idle, Playing };
 
@@ -107,7 +107,7 @@ struct VoiceAmpParams {
 };
 
 struct VoiceSampleState {
-    const int16_t* sample = nullptr;  // RAM-resident, interleaved; not owned by Voice
+    const int16_t* sample = nullptr;  // RAM-resident, interleaved; not owned by VoiceInstance
     uint32_t sample_frames = 0;
     uint8_t channel_mode = Protocol::SAMPLE_CH_AS_RECORDED;
     uint8_t src_channels = 1;  // native PCM interleave stride
@@ -169,7 +169,7 @@ struct VoiceSampleState {
 };
 
 // The base is the sample cursor feeding this voice's DSP chain.
-struct Voice : VoiceSampleState {
+struct VoiceInstance : VoiceSampleState {
     VoiceState state = VoiceState::Idle;
     float gain = 0.0f;  // 0..1, derived from velocity (× gain_mul)
     float dry_gain = 0, zone_pan = .5f;
@@ -310,7 +310,7 @@ struct VoiceTriggerParams : VoiceSampleParams {
     Protocol::InstLfoSettings lfo[Protocol::INST_LFO_COUNT];
 };
 
-// Resolves a voice's owning Track (Voice::track) to that
+// Resolves a voice's owning Track (VoiceInstance::track) to that
 // instrument's fixed 8-entry ModSlot array (param-locks-and-modulation.md
 // §3/§9 stage 4). Function pointer + context, not std::function - the same
 // reasoning as instrument.hpp's SampleResolver: this keeps VoiceManager
@@ -433,7 +433,7 @@ class VoiceManager {
         // DSP initialization belongs to startup, not every note-on. Trigger
         // only installs tuning and resets the active filter's integrators.
         for (auto& voice: voices_) {
-            voice = Voice{};
+            voice = VoiceInstance{};
             voice.filter.Init(sample_rate_);
             voice.right_filter.Init(sample_rate_);
             voice.envelope.Init(sample_rate_);
@@ -643,7 +643,7 @@ class VoiceManager {
         if (count > 64)
             return 0;
         NoteTriggerBatch batch;
-        uint32_t ages[WAVEX_NUM_VOICES]{}, random[WAVEX_NUM_VOICES]{};
+        uint32_t ages[WAVEX_NUM_VOICE_INSTANCES]{}, random[WAVEX_NUM_VOICE_INSTANCES]{};
         for (size_t i = 0; i < voices_.size(); ++i) {
             const auto& v = voices_[i];
             if (!v.IsFree())
@@ -724,7 +724,10 @@ class VoiceManager {
 
    private:
     WAVEX_ITCM_CODE_NAMED("voice.StartVoice")
-    void StartVoice(Voice& v, const VoiceTriggerParams& params, uint32_t age, uint32_t random) {
+    void StartVoice(VoiceInstance& v,
+                    const VoiceTriggerParams& params,
+                    uint32_t age,
+                    uint32_t random) {
         CALLBACK_DETAIL_SCOPE(VoiceStart);
         v.state = VoiceState::Playing;
         v.render_channels = TriggerChannels(params);
@@ -815,7 +818,7 @@ class VoiceManager {
     }
 
     WAVEX_ITCM_CODE_NAMED("voice.CompleteDsp")
-    void CompleteVoiceDsp(Voice& v,
+    void CompleteVoiceDsp(VoiceInstance& v,
                           const VoiceTriggerParams& params,
                           uint32_t random,
                           float pitch_scale,
@@ -873,7 +876,7 @@ class VoiceManager {
         return rng_;
     }
 
-    static void ChokeVoice(Voice& v, float seconds) {
+    static void ChokeVoice(VoiceInstance& v, float seconds) {
         v.envelope.SetReleaseTime(seconds);
         v.envelope.Release();
         v.env2.SetReleaseTime(seconds);
@@ -936,7 +939,7 @@ class VoiceManager {
     void Release(uint8_t note) {
         int found = -1;
         uint32_t newest_age = 0;
-        for (uint8_t i = 0; i < WAVEX_NUM_VOICES; ++i) {
+        for (uint8_t i = 0; i < WAVEX_NUM_VOICE_INSTANCES; ++i) {
             if (voices_[i].state == VoiceState::Playing && voices_[i].note == note &&
                 !voices_[i].one_shot && !voices_[i].envelope.IsReleasing()) {
                 if (found < 0 || voices_[i].age >= newest_age) {
@@ -997,8 +1000,8 @@ class VoiceManager {
     WAVEX_ITCM_CODE_NAMED("voice.RenderAdd")
     void RenderAdd(float* out_l, float* out_r, size_t block_size, float* track_peaks = nullptr) {
         FlushPendingDsp();
-        for (uint8_t vi = 0; vi < WAVEX_NUM_VOICES; ++vi) {
-            Voice& v = voices_[vi];
+        for (uint8_t vi = 0; vi < WAVEX_NUM_VOICE_INSTANCES; ++vi) {
+            VoiceInstance& v = voices_[vi];
             if (v.state != VoiceState::Playing)
                 continue;
 
@@ -1138,8 +1141,8 @@ class VoiceManager {
                             float* out_r,
                             size_t block_size,
                             float* track_peaks = nullptr) {
-        for (uint8_t vi = 0; vi < WAVEX_NUM_VOICES; ++vi) {
-            Voice& v = voices_[vi];
+        for (uint8_t vi = 0; vi < WAVEX_NUM_VOICE_INSTANCES; ++vi) {
+            VoiceInstance& v = voices_[vi];
             if (v.state != VoiceState::Playing)
                 continue;
 
@@ -1345,7 +1348,7 @@ class VoiceManager {
         return count;
     }
 
-    const Voice& GetVoice(uint8_t i) const {
+    const VoiceInstance& GetVoiceInstance(uint8_t i) const {
         FlushPendingDsp();
         return voices_[i];
     }
@@ -1363,12 +1366,12 @@ class VoiceManager {
 
     /**
      * @brief Evaluates the modulation matrix for every sounding voice and
-     * writes the result via Voice::SetBlockModulation() (§3).
+     * writes the result via VoiceInstance::SetBlockModulation() (§3).
      *
      * Intended to run once per control tick from the audio callback - on
      * this engine one callback IS one 1kHz tick (timebase.hpp), so this is
      * called once per block, not once per sample. `resolver` looks up each
-     * voice's OWN Track's Instrument matrix (Voice::track, set at Trigger()
+     * voice's OWN Track's Instrument matrix (VoiceInstance::track, set at Trigger()
      * from VoiceTriggerParams::track) - the mod matrix is instrument-scoped
      * (§3), so two voices from different slots can be modulated completely
      * differently in the same tick.
@@ -1747,8 +1750,8 @@ class VoiceManager {
         }
     }
     // Const observation resolves only lazy, callback-owned DSP initialization.
-    mutable std::array<Voice, WAVEX_NUM_VOICES> voices_{};
-    std::array<PendingDsp, WAVEX_NUM_VOICES> pending_dsp_{};
+    mutable std::array<VoiceInstance, WAVEX_NUM_VOICE_INSTANCES> voices_{};
+    std::array<PendingDsp, WAVEX_NUM_VOICE_INSTANCES> pending_dsp_{};
     mutable uint64_t pending_dsp_mask_ = 0;
     bool defer_dsp_ = false;
     NotePitchTable note_pitch_;
@@ -1761,7 +1764,7 @@ class VoiceManager {
     float tempo_bpm_ = 120;
     // Live transpose as a rate multiplier. 1.0 until something moves PARAM_PITCH,
     // so a voice triggered before any edit sounds exactly as it did before.
-    float VoicePitchScale(const Voice& voice) const {
+    float VoicePitchScale(const VoiceInstance& voice) const {
         if (voice.preview)
             return 1.f;
         return (voice.param_lock_mask & VoiceLockBit(Protocol::PARAM_PITCH))
