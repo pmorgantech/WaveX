@@ -62,12 +62,7 @@ class LiveNoteRuntime {
             if (!(mono_ & (1u << s.track)) || !map->tracks[s.track].keyboard)
                 return false;
             for (uint8_t layer = 0; layer < s.count; ++layer) {
-                const bool primary = s.zones[0][layer] != SequencerVoiceMap::kNoZone;
-                const auto& osc = primary
-                                      ? static_cast<const SequencerVoiceMap::PreparedOscillator&>(
-                                            map->tracks[s.track])
-                                      : map->tracks[s.track].secondary;
-                if (!osc.zones[s.zones[primary ? 0 : 1][layer]].one_shot)
+                if (!map->tracks[s.track].zones[s.zones[layer]].one_shot)
                     return true;
             }
             return false;

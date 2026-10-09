@@ -603,13 +603,13 @@ See [tag ownership and filtering bounds](features/track-and-patch-model.md#34-ta
 
 ### Sample maps (as built, 2026-10-06)
 
-Instrument → Osc → **Sample Map** opens the selected oscillator's current
+Instrument → Osc → **Sample Map** opens the Instrument's current
 Pad Map or Key Map. The header exposes **Pads / Keys** and the normal softkey
 row exposes Choose sample, Previous, Next, Actions and Use Pads/Use Keys.
 Eight of 32 stable keyboard slots appear per view; Previous/Next walks destinations
 and crosses pages without Shift. A populated pad or zone tap selects and auditions.
 The Pad Map's Choke stepper stays visible; Actions provides New, Save copy,
-Clear and Process, plus Rename for Keys or Sound for Osc 1 pads.
+Clear and Process, plus Rename for Keys or Sound for pads.
 Shift shortcuts remain available but are not required for these workflows.
 
 Choose sample opens the resident Sample Pool picker. A single tap assigns and
@@ -623,12 +623,11 @@ values instead. Cancel leaves the map unchanged before Apply. Stop batch waits
 for the admitted edit, then leaves the confirmed prefix in place. Errors,
 unconfirmed edits, Track switches and link loss never replay the batch.
 
-Both oscillators support Pad Map assignment. Per-pad Sound remains Osc 1 only;
-the Instrument sound editor still controls both. Mode belongs to the Instrument,
-so conversion affects both oscillators. Keys retains the current map ranges and
+Per-pad Sound edits the pad's overrides; the Instrument sound editor controls the
+Instrument. Mode belongs to the Instrument. Keys retains the current map ranges and
 enables pitch tracking/held notes. Pads explicitly confirms remapping slots 1-16
-to C4-D#5, full velocity and one-shot playback. Any occupied later slot or reserved
-Wavetable source rejects Pads conversion without changing either map. Converting
+to C4-D#5, full velocity and one-shot playback. Any occupied later slot rejects Pads
+conversion without changing the map. Converting
 back to Keys retains the pad ranges, rather than restoring the previous splits.
 Save a copy before conversion to retain the original mapping.
 

@@ -3,5 +3,5 @@
 
 #include <memory>
 namespace wavex_ui {
-std::shared_ptr<UIPage> createSampleProcessPage(uint8_t track, uint8_t oscillator, uint8_t zone);
+std::shared_ptr<UIPage> createSampleProcessPage(uint8_t track, uint8_t zone);
 }

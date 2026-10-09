@@ -55,6 +55,14 @@ Sample -> Voice -> Preset -> Track (Pattern rows, Songs, Scenes unchanged)
    `feature/instrument-pool`. The Pool's slot identity, revision, link commands,
    Bank and Program Change infrastructure become the Voice Pool and Preset Pool
    foundations instead of being rebuilt from `develop`.
+9. **Pool sizes.** The Voice Pool and the Preset Pool each have 128 numbered
+   slots. Program Change 0–127 selects Preset slots 1–128.
+10. **Voice file extension: `.wxv`.** It replaces `.wxi` with the Stage 2 rename.
+    Under decision 5, `.wxi` files are not read.
+11. **A Bank saves Presets plus the Voices they reference.** Voices that no
+    saved Preset references are not written to a Bank.
+12. **Tracks always use Presets.** A Track binds a Preset slot or nothing; it
+    never binds a Voice directly.
 
 ## What exists today
 
@@ -106,8 +114,8 @@ Mechanical renames only, with no behaviour change. Two commits:
 
 - **2a** Engine `Voice` → `VoiceInstance`. `WAVEX_NUM_VOICES` gets a matching
   name in `hardware_config.h`.
-- **2b** `Instrument` → `Voice` across the engine, files (`.wxi` keeps its
-  extension or becomes `.wxv`; see open decisions), protocol (`MSG_INST_*` →
+- **2b** `Instrument` → `Voice` across the engine, files (`.wxi` becomes
+  `.wxv`, decision 10), protocol (`MSG_INST_*` →
   `MSG_VOICE_*`), UI strings and pages, and docs. "Instrument Pool" becomes
   "Voice Pool".
 
@@ -161,14 +169,7 @@ Mechanical renames only, with no behaviour change. Two commits:
 
 ## Open decisions
 
-1. **Voice Pool and Preset Pool sizes.** Today's Instrument Pool has 128 slots.
-   With Program Change on Presets, the Preset Pool is naturally 128. Could the
-   Voice Pool be smaller?
-2. **What a Bank saves.** Presets plus the Voices they reference, or both whole
-   pools?
-3. **Direct Voice binding.** May a Track bind a Voice without a Preset (an
-   implicit one-entry Preset), or must every Track reference a Preset?
-4. **File extension for Voice files.** Keep `.wxi`, or move to `.wxv`?
+None outstanding as of 2026-10-08.
 
 ## Recorded concerns
 

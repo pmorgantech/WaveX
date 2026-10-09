@@ -17,7 +17,7 @@
 > implementation still follows the canonical roadmap.
 
 
-**Status**: **Proposed 2026-09-02; all decisions taken 2026-09-03/04** (see §9). Written in response to direct requests for an end-state design so that the Phase 2/2.5 UI and voice work converges on one paradigm rather than accreting. Track/Instrument/Pattern/Song/Bank vocabulary is confirmed; the ownership hierarchy is accepted architecture; the two-oscillator Instrument (§3) is *designed now, implementation order to be decided* (§8). Nothing here is built as one unit; the pieces that already are, are marked. The file keeps its historical name so links from code comments, commits and other docs stay valid.
+**Status**: **Proposed 2026-09-02; all decisions taken 2026-09-03/04** (see §9). Written in response to direct requests for an end-state design so that the Phase 2/2.5 UI and voice work converges on one paradigm rather than accreting. Track/Instrument/Pattern/Song/Bank vocabulary is confirmed; the ownership hierarchy is accepted architecture; the Instrument (§3), reduced to a single sample oscillator by Stage 1 of [the Voice/Preset roadmap](../voice-preset-roadmap.md), is *designed now, implementation order to be decided* (§8). Nothing here is built as one unit; the pieces that already are, are marked. The file keeps its historical name so links from code comments, commits and other docs stay valid.
 **Supersedes, in vocabulary only**: "slot" (`instrument-model.md` §1), "Voice" as a page/entity name, and **"Patch"** (used 2026-09-02 to 2026-09-03 for what is now called an Instrument — the user chose Instrument on 2026-09-03 because it is the natural noun for a sampler and matches the `.wxi` extension). The engine-side data model in `instrument-model.md` stands; this document says what it is *called*, what it grows into, and how Tracks, MIDI and memory are arranged around it.
 **Dependencies**: `instrument-model.md` (the sampler `Instrument`/`Zone` model, built), `oscillator-sources.md` (typed sampler/wavetable boundary), `param-locks-and-modulation.md` (mod matrix, envelopes, LFOs — partly built), `output-routing-and-mixer.md` (`TrackMix`, built), `sequencer.md` (tracks, built core), `wxcf.hpp` (built).
 
@@ -32,9 +32,9 @@ The words the UI, the docs and the code use. Engine identifiers were renamed to 
 | **Sample** | A resident PCM buffer with its own record (markers, gain, name), loaded from an SD asset. Referenced by Instruments; owned by nobody but the Sample Pool. | sample, WAV | `LoadedSampleInfo` / `s_loaded_samples` (bare) and `Sfz::SampleTable` (import) |
 | **Sample Pool** | The single registry of resident Samples (§4): every Sample the Daisy holds, whoever loaded it, refcounted by path. What the Sample Manager lists. | registry, loaded samples | two registries today; `SampleRegistry` target |
 | **Asset** | A stored audio file on the SD card: a recording, a wavetable, an `.sfz` set. Becomes a Sample when loaded into the Pool. | file | SD path + sidecar metadata |
-| **Oscillator** | One of an Instrument's **two** typed sound sources (§3.1): a *Sample* oscillator (a Zone map over Samples — a multisample or a pad map) or, later, a *Wavetable* oscillator. Type determines playback semantics (`oscillator-sources.md`). | oscillator source, layer | sampler `Zone[]` today; no typed `Oscillator` yet |
+| **Oscillator** | An Instrument's **single** sound source (§3.1): a *Sample* oscillator (a Zone map over Samples — a multisample or a pad map). There is no oscillator type field; a wavetable source is a deferred design (`oscillator-sources.md`). | oscillator source, layer | sampler `Zone[]` today; no typed `Oscillator` yet |
 | **Zone** | One Sample mapped to a key × velocity range inside a Sample oscillator. Unchanged. | zone | `Zone` |
-| **Instrument** | **Confirmed 2026-09-03 (replacing "Patch"):** one playable, named, tagged, saveable sound: two Oscillators → submix → Filter → Amp/Pan, with three envelopes, two LFOs and a mod matrix (§3). Saved as `.wxi`. Gets loaded *into* a Track. A drum **Kit** is a drum-mode Instrument, not another kind of thing. | Voice, Patch, Preset, Program, Sound | `Instrument` (`instrument.hpp` — the name was already right) |
+| **Instrument** | **Confirmed 2026-09-03 (replacing "Patch"):** one playable, named, tagged, saveable sound: one Oscillator → Filter → Amp/Pan, with three envelopes, two LFOs and a mod matrix (§3). Saved as `.wxi`. Gets loaded *into* a Track. A drum **Kit** is a drum-mode Instrument, not another kind of thing. | Voice, Patch, Preset, Program, Sound | `Instrument` (`instrument.hpp` — the name was already right) |
 | **Track** | **Confirmed 2026-09-02:** one sequencer track (formerly "slot") *and* one space in which an active Instrument can be loaded, responding to MIDI messages on its designated channel. Sixteen of them. Also owns a mixer strip and a polyphony limit. What a note is *addressed to*. | slot, instrument slot, channel | `kNumTracks`, `Tracks::Track()`, `Voice::track`, `NoteMessage::channel` (was `kNumInstrumentSlots`, `InstrumentBank::Slot()`, `Voice::slot`); `pattern.hpp`'s per-track step row is `TrackSteps` (was `Track`) so the word means one thing |
 | **Bank** | **Confirmed 2026-09-04:** a numbered table of **128 Instrument slots** (0–127) saved as one self-contained file, `.wxb`, addressable by MIDI Program Change (§3.6). A Bank is *storage* — target (2026-10-06): Load Bank fills the Project's 128-slot Instrument Pool and Program Change selects a Pool slot ([decision](../architecture.md#numbered-pool-slots-bank-load-and-program-change-decided-2026-10-06)); a Bank never owns runtime sound. | bank, sound pool, program bank | none; the 16 runtime Tracks are `Tracks` (was `InstrumentBank`) so "Bank" means only this |
 | **Voice** | One temporary note/layer using one mono or two stereo render channels from the configured budget, through an Instrument's signal path. An *engine* term; it never names a page or a user entity again. Track → Instrument → Voice is a dynamic allocation from one shared pool, never a static Track↔Voice mapping (§5). | voice | `Voice`, `WAVEX_NUM_VOICES` (`hardware_config.h`; was `kNumVoices`) |
@@ -96,7 +96,7 @@ action. Pattern ownership does not change when menus are regrouped.
 
 Sampler and wavetable data may both be PCM, but they are different oscillator
 contracts. A Sample oscillator maps arbitrary recordings through Zones; a
-future Wavetable oscillator scans fixed-length single-cycle frames. They share
+wavetable oscillator (deferred design, not in the Instrument today) would scan fixed-length single-cycle frames. They share
 the Instrument, Track, Pattern, and Song hierarchy, not source-specific
 assumptions. See `oscillator-sources.md`.
 
@@ -193,34 +193,30 @@ Every page acts on **one** selected Track (`ui/current_track.h`): Play sends not
 
 ### 3.1 What it is — the signal path (target, decided 2026-09-04)
 
-An Instrument is a small synthesizer whose oscillators happen to play samples:
+An Instrument is a small synthesizer whose oscillator happens to play samples:
 
 ```text
-Osc 1 (Sample | Wavetable) ─┐
-                            ├─ submix (osc mix, osc2 level) ─▶ Filter ─▶ Amp / Pan ─▶ Track mix bus
-Osc 2 (Sample)             ─┘                                                       (Stage B: per-voice DAC / TDM slot)
+Osc (Sample) ─▶ Filter ─▶ Amp / Pan ─▶ Track mix bus
+                                        (Stage B: per-voice DAC / TDM slot)
 
 Env 1 → Amp (hard-wired)      LFO 1 (per voice)      Mod matrix: 8 rows
 Env 2 → Filter (default)      LFO 2 (per voice)      source → destination × depth × curve
 Env 3 → Pitch (default)       + 1 global LFO (engine)
 ```
 
-Why **submix, then one filter**, rather than a filter per oscillator: Stage B has exactly one analog VCF/VCA per voice (`analog-voice-board.md`), so the digital voice takes the same shape and the analog build is a routing change, not a different instrument; it is also half the filter cost. Both oscillators are resolved from the note at trigger time — each from its **own** Zone map — so a Keyboard Instrument can layer two multisamples and a drum pad can be "body + click". An oscillator whose map has no Zone for the note is silent and costs nothing.
+Stage B has exactly one analog VCF/VCA per voice (`analog-voice-board.md`), so the digital voice takes the same shape (one oscillator into one filter) and the analog build is a routing change, not a different instrument. The oscillator is resolved from the note at trigger time from its Zone map. A map with no Zone for the note is silent and costs nothing. (Stage 1 of the Voice/Preset roadmap removed the former second oscillator, the oscillator mix and the oscillator type; the design below is the single-oscillator shape.)
 
 ```cpp
 // Target shape. Everything below the first line is additive to today's Instrument.
-enum class OscType : uint8_t { Off = 0, Sample = 1, Wavetable = 2 /* reserved; 8 values total */ };
 enum class FilterType : uint8_t { SvfLp = 0, SvfHp, SvfBp, SvfNotch /* 4 defined; 8 values reserved */ };
 enum class FilterTopology : uint8_t { Svf = 0, Ladder /* which implementation renders the type; 2 and 3 retired */ };
 
 struct Oscillator {
-    OscType  type;                    // Off / Sample / Wavetable
-    float    level;                   // into the submix
+    float    level;                   // into the filter
     float    pan;
     int8_t   coarse_tune, fine_tune;  // composes with each Zone's own tune
     uint8_t  keytrack;                // 1 = pitch follows the note (Keyboard); 0 = fixed (pads)
     Zone     zones[kMaxZonesPerOsc];  // Sample: the key × velocity map (kMaxZonesPerOsc = 32, as kMaxZones today)
-    // Wavetable: table asset + position params, when built — its own chunk, never Zone fields (oscillator-sources.md)
 };
 
 struct Instrument {
@@ -230,8 +226,7 @@ struct Instrument {
     InstrumentOrigin origin;             // built 2026-09-02; "imported vs built on-device" only, once §4 lands
     int8_t          transpose, fine_tune;
     float           trim_gain, trim_pan; // the Instrument's own level/centre, NOT the Track fader
-    Oscillator      osc[kNumOscillators];// 2
-    float           osc_mix;             // 0 = osc 1 only … 1 = osc 2 only; mod destination
+    Oscillator      osc;                 // the single sample oscillator
     struct { FilterType type; float cutoff_hz, resonance, keytrack, env2_amount; } filter;
     struct { uint8_t velocity_curve; }                                              amp;
     Adsr            env[3];              // env[0] amp (hard-wired), env[1] filter, env[2] pitch by default
@@ -244,10 +239,10 @@ struct Instrument {
 };
 ```
 
-**What exists today**: two typed Sample oscillators with separate zone maps
-feed one mono/stereo submix with independent filter state per channel and one amp envelope per voice. Env 1 runs per sample; Env 2
+**What exists today**: one Sample oscillator with a single zone map
+feeds one mono/stereo filter path with independent filter state per channel and one amp envelope per voice. Env 1 runs per sample; Env 2
 and Env 3 run at block rate. The eight-row matrix supports cutoff/gain/pitch/pan
-and the three envelope sources. Oscillator settings, both Key Maps, Env 1–3,
+and the three envelope sources. Oscillator settings, the Key Map, Env 1–3,
 matrix rows and two per-voice LFOs have revisioned touch editors; the live
 handoff preserves held-note state for their supported controls. Expanded WXI
 fields have an Instrument-owned storage home. Selectable filter modes,
@@ -265,7 +260,7 @@ before expanding the callback.
 
 **LFOs.** Two per-voice LFOs owned by the Instrument (rate, wave, delay/fade, retrigger — the E-mu delayed-vibrato shape) plus **one** engine-global LFO (free-running or tempo-synced; the "modular's LFO bank" case, `param-locks-and-modulation.md` §5). An Instrument must sound the same on any Track, which is why its vibrato and wobble are its own; the global one is for performance-wide movement. Today's `SRC_LFO1` becomes the global LFO, `SRC_LFO2` is retired-but-reserved (reads 0, like `SRC_PARA_ENV`), `SRC_LFO_VOICE` is voice LFO 1, and `SRC_LFO_VOICE2` is appended.
 
-**Mod matrix destinations** grow, append-only, from today's `CUTOFF / GAIN / PITCH / PAN` to add `RESONANCE`, `OSC1_PITCH`, `OSC2_PITCH`, `OSC_MIX`, `OSC2_LEVEL`, `WT_POS1`, `WT_POS2` (wavetable position — the accumulator the wavetable design scrubs), `LFO1_RATE`, `LFO2_RATE`. Evaluation stays control-rate, per voice, per `param-locks-and-modulation.md` §3.
+**Mod matrix destinations** grow, append-only, from today's `CUTOFF / GAIN / PITCH / PAN` to add `RESONANCE`, `OSC1_PITCH` (the oscillator pitch route), `LFO1_RATE`, `LFO2_RATE`. Ids 7 (`OSC2_PITCH`) and 8 (`OSC_MIX`) are retired and never reused; wavetable-position destinations are not allocated. Evaluation stays control-rate, per voice, per `param-locks-and-modulation.md` §3.
 
 ### 3.2 One Instrument type, two editors (drum pads vs. keyboard ranges)
 
@@ -296,8 +291,8 @@ complete Phase 2 gate remain separate checks.
 
 | chunk | payload | status |
 |---|---|---|
-| `HEAD` | name, tags, mode, transpose/fine, trim gain/pan, output, poly mode, osc mix | built |
-| `OSC1`, `OSC2` | `{type, level, pan, tune, keytrack, mono}` then a type-specific body: **Sample** = Zone array, each Zone **plus its Sample's card path** (never a runtime id) and per-zone overrides; **Wavetable** = its own versioned body (`oscillator-sources.md`) | Sample body built; Wavetable body reserved |
+| `HEAD` | name, tags, mode, transpose/fine, trim gain/pan, output, poly mode (the former osc-mix bytes are reserved zero from WXI 1.2) | built |
+| `OSC1` | `{level, pan, tune, keytrack, mono}` then the Zone array, each Zone **plus its Sample's card path** (never a runtime id) and per-zone overrides. `OSC2` is no longer written from WXI 1.2 (readers skip it in older files); a Wavetable body is a deferred design (`oscillator-sources.md`) | built |
 | `FILT` | type, cutoff, resonance, keytrack, env2 amount | built |
 | `AMP` | velocity curve | built |
 | `ENV1`, `ENV2`, `ENV3` | ADSR each | built |
@@ -305,11 +300,11 @@ complete Phase 2 gate remain separate checks.
 | `MODM` | the mod rows | built |
 | `FXCH` | *reserved*, empty — readers skip it today | reserved |
 
-The codec now retains the implemented two-source oscillator maps, filter,
+The codec now retains the oscillator map, filter,
 Env 1–3, matrix and per-voice LFO settings. The live sound handoff updates
 supported held-note controls while preserving source cursors, loop state and
 envelope/LFO phase. Map or sample assignment and Instrument replacement keep
-their stop/next-note boundaries. Wavetable bodies and additional destinations
+their stop/next-note boundaries. Additional destinations
 remain reserved for later stages.
 
 Three things the format does that the container alone does not. A known chunk
@@ -503,7 +498,7 @@ Pages reorganised around the nouns. Each page owns exactly one thing.
 | Page | Owns | Exists today as |
 |---|---|---|
 | **Project** | the live Track setup: selection (8 per page, §2.4), Instrument assignment, MIDI routing and Track mix | renamed from Track, with the current binding, Assign/Instrument Browser, Edit sound, MIDI input, Track level and pan; polyphony, Program Change, full Mixer and Scene recall follow their engine stages |
-| **Instrument** | the selected Track's Instrument. Tabs: **Osc** (1/2, type, level/pan/tune, → Key Map or Pad Map by mode), **Filter**, **Amp**, **Env** (1/2/3), **LFO** (1/2), **Mod**; Name/Tags on the Track page's Save | Instrument page (renamed from "Voice" in stage 1, 2026-09-04; Sample/Env/Amp/Filter/Mod/LFO tabs exist; its TRACK param follows the selected Track — done 2026-09-12) |
+| **Instrument** | the selected Track's Instrument. Tabs: **Osc** (level, coarse/fine tune, key track, Mono, → Key Map or Pad Map by mode), **Filter**, **Amp**, **Env** (1/2/3), **LFO** (1/2), **Mod**; Name/Tags on the Track page's Save | Instrument page (renamed from "Voice" in stage 1, 2026-09-04; Sample/Env/Amp/Filter/Mod/LFO tabs exist; its TRACK param follows the selected Track — done 2026-09-12) |
 | **Key Map** | Keyboard-mode oscillator: zones over key × velocity ranges | 32 stable slots, resident sample assignment/clear, staged inclusive key/velocity ranges and root note, audition, naming and WXI save copies (2026-09-11) |
 | **Pad Map** | Drum-mode oscillator: 16 pads × Sample, choke, optional per-pad filter/env | touch editor with assignment, audition, choke, naming and new-copy saves; per-pad cutoff and amp attack/decay/sustain overrides with inheritance reset |
 | **Instrument Browser** | `0:/wavex/instruments/*.wxi` and `sfz/**/*.sfz`; preflight; load into the selected Track (asks, §1.3); tag filter | Dedicated WXI/SFZ browser with Saved/Root shortcuts, preflight and confirmed Track load (2026-09-11); tag filtering awaits metadata support |
@@ -520,7 +515,7 @@ Pages reorganised around the nouns. Each page owns exactly one thing.
 
 The survey's common trait: every groovebox loads a sample straight onto the current pad/track and it plays, creating the sound object implicitly. WaveX's equivalents, counted from the main menu:
 
-- **A. Hear a card sample on the keys (4 taps).** Play → pick Track → Browse → **Load**. Load with a Track selected builds a **Quick Instrument** on the Daisy — Init + one Zone at root C4 on Osc 1, Env/Filter at defaults — and binds it to that Track (today: `MSG_SAMPLE_LOAD` + `MSG_SAMPLE_SELECT`, which already does exactly this via `SfzLoader::BindSample`). Keys play it immediately. If the Track is occupied, the §1.3 prompt names what it would replace. Audition remains the non-destructive preview.
+- **A. Hear a card sample on the keys (4 taps).** Play → pick Track → Browse → **Load**. Load with a Track selected builds a **Quick Instrument** on the Daisy — Init + one Zone at root C4 on the oscillator, Env/Filter at defaults — and binds it to that Track (today: `MSG_SAMPLE_LOAD` + `MSG_SAMPLE_SELECT`, which already does exactly this via `SfzLoader::BindSample`). Keys play it immediately. If the Track is occupied, the §1.3 prompt names what it would replace. Audition remains the non-destructive preview.
 - **B. Build a kit.** Sample → Browse → Import collects WAVs in the Sample Pool.
   Instrument → Osc → Sample Map → Pads → Actions → New kit creates the sound
   on the selected Track. Choose a pad → Choose sample; Single assigns one hit,
@@ -565,7 +560,7 @@ Per §1.3: Load (sample, `.wxi`, `.sfz`) and Assign show "Track *n* holds *X* �
 Listed by dependency. Stages 1–3 and 7 are done. **Order for the rest, decided 2026-09-05 (§9 item 19): 7 → 4 → 5 → 6 → 8** — 7 is closed, so 4 is next.
 
 - ~~**7 first**~~ **(done)** (Track model + MIDI routing). Smallest and independent of everything; it unblocks the *current* phase (the Phase 2 sequencer addresses Tracks with `NOTE_ADDR_TRACK`) and stage 4's Track page cannot exist without the `Track` fields it adds (`midi_in`, `poly_limit`, `program_change`). Removing the ESP32's global channel filter at the same time takes away a second, conflicting filter before the Track page would have to explain it.
-- **4 second** (`.wxi` + editors), Pad Map piece first: persistence is what makes every editor's work survive a reboot, the Pad Map is the workflow the 2026-09-02 bench session asked for by name, and the Bank (6) nests 4's chunks. `OSC2`/`ENV3`/`LFO*` chunks are written empty until 5.
+- **4 second** (`.wxi` + editors), Pad Map piece first: persistence is what makes every editor's work survive a reboot, the Pad Map is the workflow the 2026-09-02 bench session asked for by name, and the Bank (6) nests 4's chunks. `ENV3`/`LFO*` chunks are written empty until 5.
 - **5 third** (voice architecture): immediately after 4 so files never carry empty chunks for long (readers skip unknown chunks, so `.wxi` files written between 4 and 5 still load after it). Its DWT measurement at `WAVEX_NUM_VOICES` is the input stage 8 needs.
 - **6 fourth** (Bank): last of the file formats, so `.wxb` nests 4's *and* 5's chunks from its first version and never migrates. Program Change recall needs 7's `program_change` field, which is why it is not earlier.
 - **8 last** (polyphony policy): "measure first" - 5 measures; `poly_limit`/`priority` live on 7's `Track`.
@@ -578,8 +573,8 @@ Rejected: 4 before 7 (the Track page would have needed a second visit); 6 straig
 3. ~~**Sample Pool**~~ (§4) — **done 2026-09-05** (`1622b9b` and the commit after it): `WaveX::Audio::SampleRegistry` (shared, host-tested; ids name their slot with a generation, 2 KB SRAM index, records in a 192 KB SDRAM partition, `WAVEX_SAMPLE_POOL_CAPACITY` = 1024, admission fails rather than evicts); the engine's WAV list and the loader's private table both replaced by it; an import's samples are Pool entries (hits by path cost nothing), released per Track behind a per-track voice stop (`s_voice_stop_tracks`), so two imports share files and a sample replaces an import; `MSG_SAMPLE_META_PAGE_REQ/PAGE` page the Pool in one frame per window with `used_by`/pinned on each record; the Sample Manager pages and shows "used by". Verified on the bench by `tests/hil/test_sample_pool.py`. Not renamed: `SfzLoader` keeps its name (it still only reads `.sfz`; the `.wxi` reader of stage 4 is where `InstrumentLoader` earns the rename).
 4. **Instrument file and editors** — requested core editors built 2026-09-11. Done: Instrument-level defaults + zone overrides (§3.2) with parameter changes addressed to a Track; the `.wxi` codec (§3.3); the document↔engine mapper (`instrument_map.hpp`); the loader accepting `.wxi` through the same phases as `.sfz`. Done: new drum Instruments, naming, new-copy saves and the sixteen-pad editor with resident-sample assignment and Track-local choke groups. Done: the Track page with authoritative MIDI routing, and a dedicated Instrument Browser for WXI/SFZ with preflight and Track confirmation. Done: general keyboard Key Map with 32 stable slots, staged key/velocity/root edits, assignment/clear and WXI copies. Tag metadata/filtering and the larger voice architecture remain later work. The Pad Map piece does not depend on stage 3 and may go first.
 
-   **A load-then-save through a build normalises an Instrument to what that build understands.** The codec and engine now model the two oscillator maps, Env 1–3, LFOs, trim, transpose, poly mode and modulation fields listed above. Unknown future chunks still follow the container's skip rule; Wavetable bodies and additional destinations remain reserved until implemented.
-5. **Voice architecture** (§3.1) — typed `Oscillator` wrapper, Osc 2 + submix, `FilterType`, Env 3, two per-voice LFOs (global LFO 2 retired), new mod destinations, `output`/`poly_mode` on the Instrument, `INST_OP_SET_OSC/FILTER/ENV/LFO`, Instrument page tabs. **DWT-measured** with both oscillators at `WAVEX_NUM_VOICES` before the count is changed. Can be split per sub-item; each is host-testable in `VoiceManagerTest`.
+   **A load-then-save through a build normalises an Instrument to what that build understands.** The codec and engine now model the oscillator map, Env 1–3, LFOs, trim, transpose, poly mode and modulation fields listed above. Unknown future chunks still follow the container's skip rule; Additional destinations remain reserved until implemented.
+5. **Voice architecture** (§3.1) — typed `Oscillator` wrapper, `FilterType`, Env 3, two per-voice LFOs (global LFO 2 retired), new mod destinations, `output`/`poly_mode` on the Instrument, `INST_OP_SET_OSC/FILTER/ENV/LFO`, Instrument page tabs. **DWT-measured** with the oscillator at `WAVEX_NUM_VOICES` before the count is changed. Can be split per sub-item; each is host-testable in `VoiceManagerTest`.
 6. **Bank** (§3.6) — `.wxb` reader/writer (nests the stage-4 Instrument chunks), `MSG_BANK_OP/STATUS`, Bank page, Program Change recall, "save with samples".
 7. ~~**Track model + MIDI routing**~~ (§2) — **done 2026-09-05**: `Track` struct (Instrument + `midi_in`/`poly_limit`/`priority`/`program_change`) behind `Tracks::At()`, `NOTE_ADDR_TRACK` addressing with split `_track`/`_midi` senders on the frontend, Daisy-side fan-out in the note handler (main loop), `MSG_TRACK_OP` 0x63, and the ESP32 global channel filter removed. `midi_in` is the only field with behaviour; the other three are stored and on the wire for stages 8 and 6. The sequencer (Goal B) can now address Tracks with `NOTE_ADDR_TRACK`.
 8. **Polyphony policy** (§5) — implemented through the explicit saved allocation
@@ -603,14 +598,14 @@ Recorded with the date each was taken. "Open" items need a yes/no before the sta
 | 5 | Sample Pool capacity **1024**, indexed not scanned, records in SDRAM, **fail with reason instead of evicting** (§4). | **2026-09-04** |
 | 6 | Measure before choosing the voice count (§5); `WAVEX_NUM_VOICES` is the single constant, separate from the analog 8. | **2026-09-04** |
 | 7 | Tempo on the Song, project-level default for pattern mode (§3.5). | accepted by default |
-| 8 | One Instrument type, two editors (§3.2) — no separate Drum/Keygroup program types; `mode` picks Pad Map or Key Map; per-pad parameters are zone overrides. The alternative, two Instrument types with different files and pages as Akai does, was rejected: one type means a kit and a multisample are the same file, load the same way and can even be both (drum pads on Osc 1, a chromatic layer on Osc 2). | **2026-09-04** |
+| 8 | One Instrument type, two editors (§3.2) — no separate Drum/Keygroup program types; `mode` picks Pad Map or Key Map; per-pad parameters are zone overrides. The alternative, two Instrument types with different files and pages as Akai does, was rejected: one type means a kit and a multisample are the same file, load the same way (the former idea of drum pads on one oscillator and a chromatic layer on another went with the second oscillator). | **2026-09-04** |
 | 9 | Swing: Song default, Pattern override (§3.5). | accepted by default |
 | 10 | Default pattern length 32 (§3.5). | accepted by default |
 | 11 | Bank = 128 embedded Instruments in one `.wxb`, index-resident, Program-Change addressable (§3.6). | **2026-09-04** |
 | 12 | Replacing an occupied Track is always confirmed from the UI (§1.3, §6.2); Program Change replaces without a dialog. | **2026-09-04** (PC exception to confirm) |
 | 13 | Tracks 1–16 on screen, eight per page (§2.4). | **2026-09-04** |
 | 14 | Voice page → Instrument page rename lands in stage 1. | **2026-09-04**, done |
-| 15 | Two oscillators per Instrument; Osc 2 Sample-only for v1; Wavetable is a reserved `OscType` (§3.1). | **2026-09-04** |
+| 15 | ~~Two oscillators per Instrument; Osc 2 Sample-only for v1; Wavetable is a reserved `OscType`~~ — **superseded**: Stage 1 of [the Voice/Preset roadmap](../voice-preset-roadmap.md) reduced the Instrument to one sample oscillator with no oscillator type (§3.1). | **2026-09-04** |
 | 16 | Two per-voice LFOs owned by the Instrument plus one engine-global LFO; global LFO 2 retired (§3.1). | **2026-09-04** |
 | 17 | Env 1 hard-wired to amp; Env 2/3 routed through the matrix with shortcut knobs (§3.1). | **2026-09-04** |
 | 18 | SVF as the v1 filter; `FilterType` reserves 8 values (§3.1). | **2026-09-04** |

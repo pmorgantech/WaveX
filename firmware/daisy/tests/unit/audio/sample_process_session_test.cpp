@@ -9,12 +9,11 @@ using namespace WaveX::AudioEngine;
 using namespace WaveX::Protocol;
 namespace {
 SampleEditBinding binding;
-bool Read(uint8_t, uint8_t, uint8_t, SampleEditBinding& out) {
+bool Read(uint8_t, uint8_t, SampleEditBinding& out) {
     out = binding;
     return true;
 }
 bool Replace(SamplePool& pool,
-             uint8_t,
              uint8_t,
              uint8_t,
              const SampleEditBinding& expected,

@@ -53,7 +53,7 @@ class SampleProcessPageTest : public ::testing::Test {
         status.sample_id = 1234;
         status.revision = 5;
         mutations.clear();
-        page = wavex_ui::createSampleProcessPage(0, 0, 0);
+        page = wavex_ui::createSampleProcessPage(0, 0);
         wavex_ui::UINavigator::instance().push(page);
         Advance(5);
     }

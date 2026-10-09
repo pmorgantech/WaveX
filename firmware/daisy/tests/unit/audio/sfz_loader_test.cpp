@@ -956,11 +956,10 @@ TEST_F(SfzLoaderTest, TrackReadbackReportsAuthoritativeRoutingAndCurrentBinding)
 }  // namespace
 
 namespace {
-InstKeyMapSyncMessage KeyRead(uint8_t track, uint32_t id = 998, uint8_t oscillator = 0) {
+InstKeyMapSyncMessage KeyRead(uint8_t track, uint32_t id = 998) {
     InstKeyMapOpMessage m;
     m.request_id = id;
     m.track = track;
-    m.oscillator = oscillator;
     SfzLoader::OnKeyMapOp(m);
     SfzLoader::PumpEditorReply();
     return WaveX::Comm::last_key_map;
@@ -986,7 +985,7 @@ TEST_F(SfzLoaderTest, AssignRangePublishesSampleAndRangeTogetherAndRejectsStaleR
     EXPECT_EQ(KeyRead(0).error, INST_ERROR_BAD_FILE);
     EXPECT_EQ(KeyRead(0).zones[3].sample_id, 0);
 }
-TEST_F(SfzLoaderTest, MapConversionPreservesSamplesAndSupportsIndependentSecondOscillatorPads) {
+TEST_F(SfzLoaderTest, MapConversionPreservesSamplesAndSupportsPadAssignment) {
     ASSERT_TRUE(Load(0));
     ASSERT_TRUE(Load(1));
     auto before = KeyRead(0);
@@ -1005,23 +1004,21 @@ TEST_F(SfzLoaderTest, MapConversionPreservesSamplesAndSupportsIndependentSecondO
     EXPECT_EQ(KeyRead(1).mode, 0);
     const auto used = pool_.Find(sample)->used_by;
     InstOpMessage assign(92002, 0, INST_OP_SET_PAD_SAMPLE, "");
-    assign.reserved = 1;
     assign.revision = pads.revision;
     assign.pad_index = 15;
     assign.pad_sample_id = sample;
     ASSERT_TRUE(SfzLoader::Begin(assign));
     SfzLoader::ConfirmVoicesStopped(pool_, memory_);
-    const auto second = KeyRead(0, 92003, 1);
+    const auto second = KeyRead(0, 92003);
     EXPECT_EQ(second.zones[15].sample_id, sample);
     EXPECT_EQ(second.zones[15].key_lo, INST_PAD_FIRST_NOTE + 15);
-    EXPECT_EQ(KeyRead(0).zones[15].sample_id, 0);
     EXPECT_EQ(pool_.Find(sample)->used_by, used);
     mode.request_id = 92004;
     mode.revision = second.revision;
     mode.reserved = 0;
     ASSERT_TRUE(SfzLoader::Begin(mode));
     SfzLoader::ConfirmVoicesStopped(pool_, memory_);
-    auto keys = KeyRead(0, 92005, 1);
+    auto keys = KeyRead(0, 92005);
     EXPECT_EQ(keys.mode, 0);
     EXPECT_EQ(keys.zones[15].sample_id, sample);
     EXPECT_EQ(keys.zones[15].key_lo, INST_PAD_FIRST_NOTE + 15);
@@ -1030,112 +1027,62 @@ TEST_F(SfzLoaderTest, MapConversionPreservesSamplesAndSupportsIndependentSecondO
     EXPECT_FALSE(SfzLoader::Begin(mode));
     EXPECT_EQ(KeyRead(0).mode, 0);
 }
-TEST_F(SfzLoaderTest, MapConversionRejectsHiddenZonesBeforeChangingEitherOscillator) {
+TEST_F(SfzLoaderTest, MapConversionRejectsHiddenZonesBeforeChangingAnything) {
     ASSERT_TRUE(Load(0));
     auto state = KeyRead(0);
     InstKeyMapOpMessage m;
     m.request_id = 93001;
     m.revision = state.revision;
     m.op = KEY_MAP_ASSIGN;
-    m.oscillator = 1;
     m.zone = 31;
     m.value.sample_id = state.zones[0].sample_id;
     SfzLoader::OnKeyMapOp(m);
     SfzLoader::ConfirmVoicesStopped(pool_, memory_);
-    state = KeyRead(0, 93002, 1);
+    state = KeyRead(0, 93002);
     InstOpMessage mode(93003, 0, INST_OP_SET_MAP_MODE, "");
     mode.reserved = 1;
     mode.revision = state.revision;
     ASSERT_TRUE(SfzLoader::Begin(mode));
     SfzLoader::ConfirmVoicesStopped(pool_, memory_);
-    const auto after = KeyRead(0, 93004, 1);
+    const auto after = KeyRead(0, 93004);
     EXPECT_EQ(after.error, INST_ERROR_TOO_MANY_REGIONS);
     EXPECT_EQ(after.mode, 0);
     EXPECT_EQ(after.revision, state.revision);
     EXPECT_EQ(std::memcmp(after.zones, state.zones, sizeof(state.zones)), 0);
     EXPECT_EQ(KeyRead(0).zones[1].key_lo, 61);
 }
-TEST_F(SfzLoaderTest, PadRequestsRejectOutOfRangeOscillatorsBeforeReadingOrWriting) {
+TEST_F(SfzLoaderTest, PadRequestsRejectANonzeroReservedByteBeforeReadingOrWriting) {
     ASSERT_EQ(Edit(INST_OP_NEW, 0, "Pads").error, INST_ERROR_NONE);
     const auto before = KeyRead(0);
-    for (const uint8_t oscillator: {uint8_t{2}, uint8_t{255}}) {
+    for (const uint8_t reserved: {uint8_t{1}, uint8_t{2}, uint8_t{255}}) {
         InstOpMessage read(++next_request_, 0, INST_OP_GET_PAD_MAP, "");
-        read.reserved = oscillator;
+        read.reserved = reserved;
         SfzLoader::Begin(read);
         SfzLoader::PumpEditorReply();
         EXPECT_EQ(WaveX::Comm::last_pad_map.error, INST_ERROR_BAD_FILE);
         InstOpMessage write(++next_request_, 0, INST_OP_SET_PAD_SAMPLE, "");
-        write.reserved = oscillator;
+        write.reserved = reserved;
         write.revision = before.revision;
         EXPECT_FALSE(SfzLoader::Begin(write));
         EXPECT_EQ(SfzLoader::VoiceStopTrack(), 255);
         EXPECT_EQ(KeyRead(0).revision, before.revision);
     }
 }
-TEST_F(SfzLoaderTest, SecondMapEditsAreIndependentAndRetainCrossMapOwnership) {
-    ASSERT_TRUE(Load(0));
-    const auto first = KeyRead(0);
-    const auto sample = first.zones[0].sample_id;
-    InstKeyMapOpMessage m;
-    m.request_id = 90001;
-    m.revision = first.revision;
-    m.oscillator = 1;
-    m.zone = 31;
-    m.op = KEY_MAP_ASSIGN;
-    m.value.sample_id = sample;
-    EXPECT_FALSE(SfzLoader::OnKeyMapOp(m));
-    EXPECT_EQ(SfzLoader::VoiceStopTrack(), 0);
-    SfzLoader::ConfirmVoicesStopped(pool_, memory_);
-    auto second = KeyRead(0, 90002, 1);
-    EXPECT_EQ(second.zones[31].sample_id, sample);
-    EXPECT_EQ(KeyRead(0).zones[31].sample_id, 0);
-    EXPECT_EQ(KeyRead(0).zones[0].sample_id, sample);
-    EXPECT_EQ(SfzLoader::ReadOscState(0, 1).type, static_cast<uint8_t>(OscType::Sample));
-    m.request_id = 90003;
-    m.revision = second.revision;
-    m.op = KEY_MAP_SET_RANGE;
-    m.expected_sample = sample;
-    m.value = {sample, 40, 80, 64, 127, 60};
-    ASSERT_TRUE(SfzLoader::OnKeyMapOp(m));
-    second = KeyRead(0, 90004, 1);
-    EXPECT_EQ(second.zones[31].vel_lo, 64);
-    EXPECT_EQ(KeyRead(0).zones[0].vel_lo, first.zones[0].vel_lo);
-    // Replacing one map invalidates an outstanding edit to the other.
-    m.request_id = 90005;
-    m.oscillator = 0;
-    m.zone = 0;
-    m.value = first.zones[0];
-    EXPECT_FALSE(SfzLoader::OnKeyMapOp(m));
-    m.request_id = 90006;
-    m.oscillator = 1;
-    m.zone = 31;
-    m.revision = second.revision;
-    m.op = KEY_MAP_ASSIGN;
-    m.value.sample_id = 0;
-    SfzLoader::OnKeyMapOp(m);
-    SfzLoader::ConfirmVoicesStopped(pool_, memory_);
-    EXPECT_EQ(KeyRead(0, 90007, 1).zones[31].sample_id, 0);
-    ASSERT_NE(pool_.Find(sample), nullptr);
-    EXPECT_TRUE(pool_.Find(sample)->used_by & 1);
-    EXPECT_EQ(KeyRead(0).zones[0].sample_id, sample);
-}
-
-TEST_F(SfzLoaderTest, SavePreflightIncludesSparseSecondOscillatorWithoutStoppingVoices) {
+TEST_F(SfzLoaderTest, SavePreflightIncludesSparseHighZoneWithoutStoppingVoices) {
     ASSERT_TRUE(Load(0));
     AddResidentWave("/kits/large.wav", WAVEX_INST_MAX_RAM_SAMPLE_BYTES + 4, 2);
     const auto sample = SampleId("/kits/large.wav");
     InstKeyMapOpMessage assign;
     assign.request_id = 91000;
     assign.revision = KeyRead(0).revision;
-    assign.oscillator = 1;
     assign.zone = 31;
     assign.op = KEY_MAP_ASSIGN;
     assign.value.sample_id = sample;
     EXPECT_FALSE(SfzLoader::OnKeyMapOp(assign));
     SfzLoader::ConfirmVoicesStopped(pool_, memory_);
-    ASSERT_EQ(KeyRead(0, 91001, 1).zones[31].sample_id, sample);
+    ASSERT_EQ(KeyRead(0, 91001).zones[31].sample_id, sample);
 
-    ASSERT_TRUE(SfzLoader::Begin({91002, 0, INST_OP_SAVE, "Second source"}));
+    ASSERT_TRUE(SfzLoader::Begin({91002, 0, INST_OP_SAVE, "Sparse zone"}));
     unsigned passes = 0;
     while (SfzLoader::Busy() && passes < 100) {
         EXPECT_EQ(SfzLoader::VoiceStopTrack(), 0xFF);
@@ -1149,7 +1096,7 @@ TEST_F(SfzLoaderTest, SavePreflightIncludesSparseSecondOscillatorWithoutStopping
     SfzLoader::PumpEditorReply();
     EXPECT_EQ(WaveX::Comm::last_pad_map.error, INST_ERROR_UNSUPPORTED_SAMPLE);
     EXPECT_EQ(WaveX::Comm::last_pad_map.completed_request_id, 91002u);
-    EXPECT_EQ(MockFatFS::Instance().GetFile("0:/wavex/instruments/Second source.wxi"), nullptr);
+    EXPECT_EQ(MockFatFS::Instance().GetFile("0:/wavex/instruments/Sparse zone.wxi"), nullptr);
     ASSERT_NE(pool_.Find(sample), nullptr);
     EXPECT_EQ(pool_.Find(sample)->used_by, 1);
     EXPECT_EQ(pool_.Count(), 3u);
@@ -1354,17 +1301,15 @@ TEST_F(SfzLoaderTest, NamedAndSplitKeyboardMapsAreInstrumentBindings) {
 }
 }  // namespace
 
-TEST_F(SfzLoaderTest, ClearingOscillatorOneRetainsSamplesStillOwnedByOscillatorTwo) {
+TEST_F(SfzLoaderTest, ClearingOneZoneRetainsSamplesStillOwnedByAnotherZone) {
     WaveX::Wxi::InstrumentFile doc;
-    std::strcpy(doc.name, "Dual map");
-    doc.osc[0].type = WaveX::Wxi::OscType::Sample;
-    doc.osc[1].type = WaveX::Wxi::OscType::Sample;
-    doc.osc[0].zone_count = 1;
-    doc.osc[1].zone_count = 2;
-    std::strcpy(doc.osc[0].zones[0].path, "/kits/a.wav");
-    std::strcpy(doc.osc[1].zones[0].path, "/kits/a.wav");
-    doc.osc[1].zones[1].index = 31;
-    std::strcpy(doc.osc[1].zones[1].path, "/kits/b.wav");
+    std::strcpy(doc.name, "Shared map");
+    doc.osc.zone_count = 3;
+    std::strcpy(doc.osc.zones[0].path, "/kits/a.wav");
+    doc.osc.zones[1].index = 1;
+    std::strcpy(doc.osc.zones[1].path, "/kits/a.wav");
+    doc.osc.zones[2].index = 31;
+    std::strcpy(doc.osc.zones[2].path, "/kits/b.wav");
     std::vector<uint8_t> bytes;
     WaveX::Wxcf::IoContext io{&bytes,
                               nullptr,
@@ -1403,56 +1348,43 @@ TEST_F(SfzLoaderTest, ClearingOscillatorOneRetainsSamplesStillOwnedByOscillatorT
     EXPECT_EQ(pool_.Count(), 0u);
 }
 
-TEST_F(SfzLoaderTest, OscillatorCopyAndSettingsPreserveOwnershipAndRejectStaleEdits) {
+TEST_F(SfzLoaderTest, OscillatorSettingsPreserveOwnershipAndRejectStaleEdits) {
     ASSERT_TRUE(Load(0));
     InstOscOpMessage request;
     request.request_id = 4000;
-    request.oscillator = 1;
     EXPECT_FALSE(SfzLoader::OnOscOp(request));
     SfzLoader::PumpEditorReply();
     auto reply = WaveX::Comm::last_osc;
     ASSERT_EQ(reply.valid, 1);
-    ASSERT_EQ(reply.zones, 0);
-    request.request_id++;
-    request.revision = reply.revision;
-    request.op = INST_OSC_COPY_EMPTY;
-    ASSERT_TRUE(SfzLoader::OnOscOp(request));
-    SfzLoader::PumpEditorReply();
-    reply = WaveX::Comm::last_osc;
-    EXPECT_EQ(reply.zones, 2);
-    EXPECT_EQ(reply.type, 1);
+    ASSERT_EQ(reply.zones, 2);
     EXPECT_EQ(pool_.Count(), 2u);
-    EXPECT_EQ(SfzLoader::VoiceStopTrack(), 0xFF);  // no old source was invalidated
-    ASSERT_NE(reply.revision, request.revision);
-    EXPECT_FALSE(SfzLoader::OnOscOp(request));  // duplicate delivery is idempotent
-    request.request_id++;
-    request.op = INST_OSC_SET;
-    request.value = {0.75f, 0.5f, 12, -25, 0, 0};
-    EXPECT_FALSE(SfzLoader::OnOscOp(request));  // stale revision
-    SfzLoader::PumpEditorReply();
-    EXPECT_EQ(WaveX::Comm::last_osc.error, INST_ERROR_BAD_FILE);
     request.request_id++;
     request.revision = reply.revision;
+    request.op = INST_OSC_SET;
+    request.value = {0.75f, 12, -25, 0, 0};
     ASSERT_TRUE(SfzLoader::OnOscOp(request));
     SfzLoader::PumpEditorReply();
     reply = WaveX::Comm::last_osc;
-    EXPECT_FLOAT_EQ(reply.value.mix, 0.5f);
     EXPECT_FLOAT_EQ(reply.value.level, 0.75f);
     EXPECT_EQ(reply.value.coarse, 12);
     EXPECT_EQ(reply.value.keytrack, 0);
+    EXPECT_EQ(reply.zones, 2);
+    EXPECT_EQ(SfzLoader::VoiceStopTrack(), 0xFF);  // no source was invalidated
+    ASSERT_NE(reply.revision, request.revision);
+    EXPECT_FALSE(SfzLoader::OnOscOp(request));  // duplicate delivery is idempotent
     request.request_id++;
-    request.revision = reply.revision;
-    request.op = INST_OSC_COPY_EMPTY;
-    EXPECT_FALSE(SfzLoader::OnOscOp(request));  // populated destination is preserved
+    request.value.level = 0.5f;
+    EXPECT_FALSE(SfzLoader::OnOscOp(request));  // stale revision
     SfzLoader::PumpEditorReply();
-    EXPECT_EQ(WaveX::Comm::last_osc.error, INST_ERROR_EXISTS);
+    EXPECT_EQ(WaveX::Comm::last_osc.error, INST_ERROR_BAD_FILE);
+    EXPECT_FLOAT_EQ(WaveX::Comm::last_osc.value.level, 0.75f);
     ASSERT_NE(pool_.Find(SampleId("/kits/a.wav")), nullptr);
     EXPECT_EQ(pool_.Find(SampleId("/kits/a.wav"))->used_by, 1);
-    EXPECT_EQ(Edit(INST_OP_SAVE, 0, "Dual settings").error, INST_ERROR_NONE);
+    EXPECT_EQ(Edit(INST_OP_SAVE, 0, "Osc settings").error, INST_ERROR_NONE);
     ASSERT_TRUE(SfzLoader::BindSample(pool_, memory_, 0, 0));
     RemoveUnassignedInstruments();
     EXPECT_EQ(pool_.Count(), 0u);
-    ASSERT_TRUE(SfzLoader::Load("0:/wavex/instruments/Dual settings.wxi",
+    ASSERT_TRUE(SfzLoader::Load("0:/wavex/instruments/Osc settings.wxi",
                                 0,
                                 pool_,
                                 memory_,
@@ -1463,7 +1395,7 @@ TEST_F(SfzLoaderTest, OscillatorCopyAndSettingsPreserveOwnershipAndRejectStaleEd
     SfzLoader::OnOscOp(request);
     SfzLoader::PumpEditorReply();
     EXPECT_EQ(WaveX::Comm::last_osc.zones, 2);
-    EXPECT_FLOAT_EQ(WaveX::Comm::last_osc.value.mix, 0.5f);
+    EXPECT_FLOAT_EQ(WaveX::Comm::last_osc.value.level, 0.75f);
     EXPECT_EQ(WaveX::Comm::last_osc.value.fine, -25);
 }
 
@@ -1507,7 +1439,7 @@ TEST_F(SfzLoaderTest, TwoLfoSettingsUseTrackRevisionsAndSurviveWxiRecall) {
 
 TEST_F(SfzLoaderTest, SoundEditsAuditionAndRevertAcrossControlsWithoutChangingZones) {
     ASSERT_TRUE(Load(0));
-    const auto baseline = SfzLoader::ReadOscState(0, 0);
+    const auto baseline = SfzLoader::ReadOscState(0);
     const auto env_before = SfzLoader::ReadModState(0);
     InstOscOpMessage osc;
     osc.request_id = 920001;
@@ -1516,7 +1448,7 @@ TEST_F(SfzLoaderTest, SoundEditsAuditionAndRevertAcrossControlsWithoutChangingZo
     osc.value = baseline.value;
     osc.value.level = .25f;
     ASSERT_TRUE(SfzLoader::OnOscOp(osc));
-    EXPECT_FLOAT_EQ(SfzLoader::ReadOscState(0, 0).value.level, .25f);
+    EXPECT_FLOAT_EQ(SfzLoader::ReadOscState(0).value.level, .25f);
     EXPECT_TRUE(SfzLoader::ReadEditState(0).dirty);
     InstModOpMessage env;
     env.request_id = 920002;
@@ -1531,10 +1463,10 @@ TEST_F(SfzLoaderTest, SoundEditsAuditionAndRevertAcrossControlsWithoutChangingZo
     revert.op = INST_EDIT_REVERT;
     ASSERT_TRUE(SfzLoader::OnEditOp(revert));
     EXPECT_FALSE(SfzLoader::ReadEditState(0).dirty);
-    EXPECT_FLOAT_EQ(SfzLoader::ReadOscState(0, 0).value.level, baseline.value.level);
+    EXPECT_FLOAT_EQ(SfzLoader::ReadOscState(0).value.level, baseline.value.level);
     EXPECT_FLOAT_EQ(SfzLoader::ReadModState(0).envelopes[2].attack_s,
                     env_before.envelopes[2].attack_s);
-    EXPECT_EQ(SfzLoader::ReadOscState(0, 0).zones, baseline.zones);
+    EXPECT_EQ(SfzLoader::ReadOscState(0).zones, baseline.zones);
     const auto revision = SfzLoader::ReadEditState(0).revision;
     EXPECT_FALSE(SfzLoader::OnEditOp(revert));
     EXPECT_EQ(SfzLoader::ReadEditState(0).revision, revision);
@@ -2708,9 +2640,8 @@ namespace {
 void SaveBankDependency(const char* name, const char* source, uint8_t slot, const char* path) {
     auto doc = std::make_unique<WaveX::Wxi::InstrumentFile>();
     std::strcpy(doc->name, "Preload test");
-    doc->osc[0].type = WaveX::Wxi::OscType::Sample;
-    doc->osc[0].zone_count = 1;
-    std::strcpy(doc->osc[0].zones[0].path, path);
+    doc->osc.zone_count = 1;
+    std::strcpy(doc->osc.zones[0].path, path);
     WaveX::Storage::BankFileJob file;
     ASSERT_TRUE(file.SaveCopy(name, slot + 100, source, slot, doc.get()));
     for (unsigned i = 0; i < 70000 && file.Busy(); ++i)
@@ -3328,16 +3259,13 @@ TEST_F(SfzLoaderTest, BankMetadataAuthorityIsIndependentOfPrivateStaging) {
     }
 }
 
-TEST_F(SfzLoaderTest, BankImportAllTraverses128SlotsAndBothFullOscillatorMaps) {
+TEST_F(SfzLoaderTest, BankImportAllTraverses128SlotsAndFullZoneMaps) {
     auto doc = std::make_unique<WaveX::Wxi::InstrumentFile>();
     std::strcpy(doc->name, "Full maps");
-    for (auto& osc: doc->osc) {
-        osc.type = WaveX::Wxi::OscType::Sample;
-        osc.zone_count = 32;
-        for (uint8_t i = 0; i < 32; ++i) {
-            osc.zones[i].index = i;
-            std::strcpy(osc.zones[i].path, "/kits/a.wav");
-        }
+    doc->osc.zone_count = 32;
+    for (uint8_t i = 0; i < 32; ++i) {
+        doc->osc.zones[i].index = i;
+        std::strcpy(doc->osc.zones[i].path, "/kits/a.wav");
     }
     std::vector<uint8_t> bytes;
     const auto write = [](void* context, const void* source, size_t size) {
@@ -3351,7 +3279,7 @@ TEST_F(SfzLoaderTest, BankImportAllTraverses128SlotsAndBothFullOscillatorMaps) {
     ASSERT_EQ(encoder.Begin("Full"), Result::More);
     for (uint16_t slot = 0; slot < 128; ++slot) {
         if (slot == 127)
-            std::strcpy(doc->osc[1].zones[31].path, "/kits/b.wav");
+            std::strcpy(doc->osc.zones[31].path, "/kits/b.wav");
         ASSERT_EQ(encoder.Append(slot, *doc), Result::More);
     }
     ASSERT_EQ(encoder.Finish(), Result::Done);
@@ -4002,12 +3930,11 @@ TEST_F(SfzLoaderTest, PlaybackModeRevertsAndPersistsWithoutChangingSampleOwnersh
     const auto count = pool_.Count();
     InstOscOpMessage op;
     op.request_id = 940001;
-    op.revision = SfzLoader::ReadOscState(0, 0).revision;
+    op.revision = SfzLoader::ReadOscState(0).revision;
     op.op = INST_OSC_SET_PLAYBACK;
-    op.source = 2;
+    op.playback = 2;
     ASSERT_TRUE(SfzLoader::OnOscOp(op));
-    EXPECT_EQ(SfzLoader::ReadOscState(0, 0).playback, 2);
-    EXPECT_EQ(SfzLoader::ReadOscState(0, 1).playback, 0);
+    EXPECT_EQ(SfzLoader::ReadOscState(0).playback, 2);
     EXPECT_EQ(pool_.Count(), count);
     EXPECT_FALSE(SfzLoader::OnOscOp(op));
     InstEditOpMessage undo;
@@ -4015,15 +3942,15 @@ TEST_F(SfzLoaderTest, PlaybackModeRevertsAndPersistsWithoutChangingSampleOwnersh
     undo.revision = SfzLoader::ReadEditState(0).revision;
     undo.op = INST_EDIT_REVERT;
     ASSERT_TRUE(SfzLoader::OnEditOp(undo));
-    EXPECT_EQ(SfzLoader::ReadOscState(0, 0).playback, 0);
+    EXPECT_EQ(SfzLoader::ReadOscState(0).playback, 0);
     op.request_id = 940003;
-    op.revision = SfzLoader::ReadOscState(0, 0).revision;
+    op.revision = SfzLoader::ReadOscState(0).revision;
     ASSERT_TRUE(SfzLoader::OnOscOp(op));
     EXPECT_EQ(Edit(INST_OP_SAVE, 0, "Held sound").error, INST_ERROR_NONE);
     ASSERT_TRUE(SfzLoader::BindSample(pool_, memory_, 0, 0));
     ASSERT_TRUE(SfzLoader::Load(
         "0:/wavex/instruments/Held sound.wxi", 0, pool_, memory_, io_.data(), io_.size()));
-    EXPECT_EQ(SfzLoader::ReadOscState(0, 0).playback, 2);
+    EXPECT_EQ(SfzLoader::ReadOscState(0).playback, 2);
 }
 
 TEST_F(SfzLoaderTest, ArpRefusesBusyMutationWithoutChangingSoundOrPerformance) {

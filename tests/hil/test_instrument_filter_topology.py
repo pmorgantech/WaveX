@@ -18,9 +18,9 @@ def test_filter_topology_preview_revert_apply_and_save(
 ):  # noqa: E501
     esp = esp32
     _instrument(daisy, 896001, 9, "HIL filter topology")
-    _wait_osc(daisy, 0, 0, completed=896001, error=0)
+    _wait_osc(daisy, 0, completed=896001, error=0)
     daisy.bind_track(0, sequence_samples[0])
-    _wait_osc(daisy, 0, 0, busy=0, valid=1, zones=1)
+    _wait_osc(daisy, 0, busy=0, valid=1, zones=1)
     before = daisy.cmd("EDIT", 0)
     assert before["topology"] == "0"
     # A cutoff above Nyquist is an exact bypass on both topologies, so the
@@ -87,12 +87,12 @@ def test_filter_topology_preview_revert_apply_and_save(
     esp.wait_state(editdirty=0, editpending=0)
     name = "HIL topology " + str(int(time.time()))
     _instrument(daisy, 896003, 5, name)
-    _wait_osc(daisy, 0, 0, completed=896003, busy=0, error=0)
+    _wait_osc(daisy, 0, completed=896003, busy=0, error=0)
     assert daisy.cmd("EDIT", 0)["dirty"] == "0"
     esp.home()
     daisy.bind_track(0, 0)
     _instrument(daisy, 896004, 2, "0:/wavex/instruments/" + name + ".wxi")
-    _wait_osc(daisy, 0, 0, busy=0, valid=1, zones=1)
+    _wait_osc(daisy, 0, busy=0, valid=1, zones=1)
     state = daisy.cmd("EDIT", 0)
     assert state["topology"] == "1" and state["mode"] == "2", state
     assert state["slope"] == "1" and state["drive"] == "500", state

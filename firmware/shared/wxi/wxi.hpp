@@ -14,7 +14,7 @@
 // needs to show what is in one without loading it.
 //
 // The file model is also *ahead* of the engine model, on purpose: it holds
-// the two typed oscillators, the instrument-level filter/amp/envelopes and
+// the oscillator, the instrument-level filter/amp/envelopes and
 // the per-voice LFOs that track-and-patch-model.md §3.1 specifies but Phase
 // 2.5 stage 5 has not built yet. Files written today therefore already have a
 // place for those values, which is the whole point of settling the chunk
@@ -51,7 +51,10 @@ namespace Wxi {
 static constexpr uint16_t kFileType = 1;
 // Major 1: a reader rejects a major it does not know. Minor bumps are
 // additive field/chunk growth, which the skip rules above already absorb.
-static constexpr uint16_t kFileVersion = 0x0101;  // 1.1: allocation and oscillator playback
+// 1.1: allocation and oscillator playback.
+// 1.2: one oscillator. The OSC2 chunk is no longer written and a reader skips
+// it; the former oscillator-mix HEAD bytes are reserved (written zero, ignored).
+static constexpr uint16_t kFileVersion = 0x0102;
 
 // Matches AudioEngine::kInstrumentNameBytes and TrackBindingMessage::name - a
 // name that survives a save must survive the trip to the frontend too.
@@ -68,7 +71,6 @@ static constexpr size_t kNameBytes = 24;
 static constexpr size_t kPathBytes = 256;
 
 static constexpr uint8_t kMaxZonesPerOsc = 32;  // == AudioEngine::kMaxZones
-static constexpr uint8_t kNumOscillators = 2;
 static constexpr uint8_t kNumEnvelopes = 3;
 static constexpr uint8_t kNumVoiceLfos = 2;
 static constexpr uint8_t kMaxModSlots = 8;  // == AudioEngine::kMaxModSlots
@@ -78,7 +80,7 @@ static constexpr uint8_t kMaxModSlots = 8;  // == AudioEngine::kMaxModSlots
 enum ChunkId : uint16_t {
     kChunkHead = 0x0001,
     kChunkOsc1 = 0x0010,
-    kChunkOsc2 = 0x0011,
+    kChunkOsc2Retired = 0x0011,  // 1.1 second oscillator; skipped on read
     kChunkFilt = 0x0020,
     kChunkAmp = 0x0021,
     kChunkEnv1 = 0x0030,
@@ -110,12 +112,6 @@ enum class Result : uint8_t {
 
 // Mirrors AudioEngine::InstrumentMode.
 enum class Mode : uint8_t { Keyboard = 0, Drum = 1 };
-
-// track-and-patch-model.md §3.1. `Wavetable` is reserved (oscillator-sources.md
-// defines its body); an oscillator whose type this build cannot render loads
-// as Off rather than failing, so one unknown oscillator never costs the user
-// the rest of the Instrument.
-enum class OscType : uint8_t { Off = 0, Sample = 1, Wavetable = 2 };
 
 // track-and-patch-model.md §3.1: a 3-bit field, 8 values reserved, 4 defined.
 enum class FilterType : uint8_t { SvfLp = 0, SvfHp = 1, SvfBp = 2, SvfNotch = 3 };
@@ -155,7 +151,6 @@ struct Zone {
 };
 
 struct Oscillator {
-    OscType type = OscType::Off;
     float level = 1.0f;
     float pan = 0.5f;
     int8_t coarse_tune = 0;
@@ -205,8 +200,8 @@ struct ModSlot {
     uint8_t flags = 0;
 };
 
-// A whole Instrument as it exists on the card. ~10 KB, dominated by the two
-// oscillators' 32 zone paths each, so it is a resident buffer on the Daisy -
+// A whole Instrument as it exists on the card. ~10 KB, dominated by the
+// oscillator's 32 zone paths, so it is a resident buffer on the Daisy -
 // the InstrumentLoader's working document - never a stack local.
 struct InstrumentFile {
     Allocation::Policy allocation;
@@ -219,9 +214,8 @@ struct InstrumentFile {
     float trim_pan = 0.5f;
     uint8_t output = 0;     // 0 = the Track's stereo bus
     uint8_t poly_mode = 0;  // 0 = poly, 1 = mono, 2 = legato
-    float osc_mix = 0.0f;   // 0 = osc 1 only ... 1 = osc 2 only
 
-    Oscillator osc[kNumOscillators];
+    Oscillator osc;
     Filter filter;
     Amp amp;
     Adsr env[kNumEnvelopes];  // 0 = amp (hard-wired), 1 = filter, 2 = pitch
@@ -236,6 +230,8 @@ struct InstrumentFile {
 
 static constexpr uint32_t kHeadWireSize = 42;
 static constexpr uint32_t kOscHeaderWireSize = 19;
+// Written to the reserved type byte so a 1.1 reader still plays the file.
+static constexpr uint8_t kOscLegacySampleTag = 1;
 // Derived from the fields, not typed as a literal: the path is the only
 // variable-length part of it, and a literal here silently disagreed with the
 // encoder the moment kPathBytes moved.
@@ -371,7 +367,7 @@ inline void EncodeHead(const InstrumentFile& doc, uint8_t* b) {
     WriteF32LE(b + 32, doc.trim_pan);
     b[36] = doc.output;
     b[37] = doc.poly_mode;
-    WriteF32LE(b + 38, doc.osc_mix);
+    WriteF32LE(b + 38, 0.0f);  // reserved: formerly the oscillator mix
 }
 
 inline void DecodeHead(const uint8_t* b, InstrumentFile& doc) {
@@ -384,7 +380,7 @@ inline void DecodeHead(const uint8_t* b, InstrumentFile& doc) {
     doc.trim_pan = ReadF32LE(b + 32, 0.0f, 1.0f, 0.5f);
     doc.output = b[36];
     doc.poly_mode = b[37];
-    doc.osc_mix = ReadF32LE(b + 38, 0.0f, 1.0f, 0.0f);
+    // b + 38 is reserved (formerly the oscillator mix) and ignored.
 }
 
 // Encode/decode walk a running offset rather than hard-coded indices. The
@@ -479,7 +475,7 @@ inline void EncodeOscHeader(const Oscillator& osc, uint8_t* b) {
     WriteU16LE(b + 0, static_cast<uint16_t>(kOscHeaderWireSize));
     WriteU16LE(b + 2, static_cast<uint16_t>(kZoneWireSize));
     b[4] = osc.zone_count;
-    b[5] = static_cast<uint8_t>(osc.type);
+    b[5] = kOscLegacySampleTag;  // reserved: formerly the oscillator type
     WriteF32LE(b + 6, osc.level);
     WriteF32LE(b + 10, osc.pan);
     WriteI8(b + 14, osc.coarse_tune);
@@ -490,9 +486,7 @@ inline void EncodeOscHeader(const Oscillator& osc, uint8_t* b) {
 }
 
 inline void DecodeOscHeader(const uint8_t* b, Oscillator& osc) {
-    const uint8_t type = b[5];
-    osc.type = (type <= static_cast<uint8_t>(OscType::Wavetable)) ? static_cast<OscType>(type)
-                                                                  : OscType::Off;
+    // b[5] is reserved (formerly the oscillator type) and ignored.
     osc.level = ReadF32LE(b + 6, 0.0f, kGainMax, 1.0f);
     osc.pan = ReadF32LE(b + 10, 0.0f, 1.0f, 0.5f);
     osc.coarse_tune = ReadI8(b + 14);
@@ -593,8 +587,7 @@ inline uint32_t TotalFileSize(const InstrumentFile& doc) {
     uint32_t n = static_cast<uint32_t>(Wxcf::kHeaderSize);
     n += chunk_hdr + kHeadWireSize;
     n += chunk_hdr + 4;
-    for (uint8_t i = 0; i < kNumOscillators; ++i)
-        n += chunk_hdr + OscChunkSize(doc.osc[i]);
+    n += chunk_hdr + OscChunkSize(doc.osc);
     n += chunk_hdr + kFiltWireSize;
     n += chunk_hdr + kAmpWireSize;
     n += (chunk_hdr + kEnvWireSize) * kNumEnvelopes;
@@ -620,9 +613,8 @@ inline uint32_t TotalFileSize(const InstrumentFile& doc) {
 inline Result Write(Wxcf::IoContext io, const InstrumentFile& doc) {
     if (!Allocation::Valid(doc.allocation))
         return Result::BadChunk;
-    for (const auto& osc: doc.osc)
-        if (!Audio::Playback::Valid(osc.playback))
-            return Result::BadChunk;
+    if (!Audio::Playback::Valid(doc.osc.playback))
+        return Result::BadChunk;
     Wxcf::Writer w(io);
     uint8_t buf[kScratchBytes];
 
@@ -640,26 +632,23 @@ inline Result Write(Wxcf::IoContext io, const InstrumentFile& doc) {
     if (w.WriteChunk(kChunkAllocation, kChunkVersion, buf, 4) != Wxcf::Result::Ok)
         return Result::IoError;
 
-    for (uint8_t i = 0; i < kNumOscillators; ++i) {
-        const Oscillator& osc = doc.osc[i];
-        const uint8_t count = osc.zone_count < kMaxZonesPerOsc ? osc.zone_count : kMaxZonesPerOsc;
-        const uint16_t id = static_cast<uint16_t>(i == 0 ? kChunkOsc1 : kChunkOsc2);
-        // Streamed rather than buffered: 32 zone records is ~5 KB, far past
-        // what belongs on the Daisy's stack (wxcf.hpp's BeginChunk/WriteData).
-        if (w.BeginChunk(id,
-                         kChunkVersion,
-                         kOscHeaderWireSize + static_cast<uint32_t>(count) * kZoneWireSize) !=
-            Wxcf::Result::Ok)
+    const Oscillator& osc = doc.osc;
+    const uint8_t count = osc.zone_count < kMaxZonesPerOsc ? osc.zone_count : kMaxZonesPerOsc;
+    // Streamed rather than buffered: 32 zone records is ~5 KB, far past
+    // what belongs on the Daisy's stack (wxcf.hpp's BeginChunk/WriteData).
+    if (w.BeginChunk(kChunkOsc1,
+                     kChunkVersion,
+                     kOscHeaderWireSize + static_cast<uint32_t>(count) * kZoneWireSize) !=
+        Wxcf::Result::Ok)
+        return Result::IoError;
+    detail::EncodeOscHeader(osc, buf);
+    buf[4] = count;
+    if (w.WriteData(buf, kOscHeaderWireSize) != Wxcf::Result::Ok)
+        return Result::IoError;
+    for (uint8_t z = 0; z < count; ++z) {
+        detail::EncodeZone(osc.zones[z], buf);
+        if (w.WriteData(buf, kZoneWireSize) != Wxcf::Result::Ok)
             return Result::IoError;
-        detail::EncodeOscHeader(osc, buf);
-        buf[4] = count;
-        if (w.WriteData(buf, kOscHeaderWireSize) != Wxcf::Result::Ok)
-            return Result::IoError;
-        for (uint8_t z = 0; z < count; ++z) {
-            detail::EncodeZone(osc.zones[z], buf);
-            if (w.WriteData(buf, kZoneWireSize) != Wxcf::Result::Ok)
-                return Result::IoError;
-        }
     }
 
     detail::EncodeFilt(doc.filter, buf);
@@ -881,10 +870,11 @@ inline Result Read(Wxcf::IoContext io, InstrumentFile& out) {
                 }
                 break;
             case kChunkOsc1:
-                res = detail::ReadOscChunk(r, ch.payload_len, out.osc[0]);
+                res = detail::ReadOscChunk(r, ch.payload_len, out.osc);
                 break;
-            case kChunkOsc2:
-                res = detail::ReadOscChunk(r, ch.payload_len, out.osc[1]);
+            case kChunkOsc2Retired:
+                if (r.SkipPayload(ch.payload_len) != Wxcf::Result::Ok)
+                    return Result::IoError;
                 break;
             case kChunkFilt:
                 res = detail::ReadGrownPayload(

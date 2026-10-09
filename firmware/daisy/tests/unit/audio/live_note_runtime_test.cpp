@@ -20,7 +20,7 @@ class LiveNotes : public ::testing::Test {
         Instrument instrument;
         instrument.origin = InstrumentOrigin::Built;
         for (uint8_t i = 0; i < layers; ++i) {
-            auto& zone = instrument.osc[0].zones[i];
+            auto& zone = instrument.osc.zones[i];
             zone.in_use = true;
             zone.sample_id = 1;
             zone.key_lo = 0;

@@ -11,13 +11,9 @@ namespace wavex_ui {
 class UIPadMapPage : public UIPage {
    public:
     explicit UIPadMapPage(bool keyboard = false,
-                          uint8_t oscillator = 0,
                           uint16_t assign_sample = 0,
                           bool follow_mode = false)
-        : keyboard_(keyboard),
-          oscillator_(oscillator < 2 ? oscillator : 0),
-          assign_sample_(assign_sample),
-          follow_mode_(follow_mode) {}
+        : keyboard_(keyboard), assign_sample_(assign_sample), follow_mode_(follow_mode) {}
     const char* name() const override { return keyboard_ ? "Key Map" : "Pad Map"; }
     const char* contextLine() const override { return context_; }
     void onEnter(lv_obj_t* parent) override;
@@ -43,7 +39,6 @@ class UIPadMapPage : public UIPage {
         return keyboard_ ? key_model_.Draft().sample_id : map_.pads[selected_].sample_id;
     }
     bool keyboard_;
-    const uint8_t oscillator_;
     const uint16_t assign_sample_;
     KeyMapModel key_model_;
     ValueTile key_tiles_[5]{};
@@ -119,6 +114,6 @@ class UIPadMapPage : public UIPage {
 };
 std::shared_ptr<UIPage> createRecordedSampleMap(bool keyboard, uint16_t sample);
 std::shared_ptr<UIPage> createPadMapPage();
-std::shared_ptr<UIPage> createSampleMapPage(uint8_t oscillator = 0);
-std::shared_ptr<UIPage> createKeyMapPage(uint8_t oscillator = 0);
+std::shared_ptr<UIPage> createSampleMapPage();
+std::shared_ptr<UIPage> createKeyMapPage();
 }  // namespace wavex_ui

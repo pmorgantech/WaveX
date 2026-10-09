@@ -49,11 +49,10 @@ std::unique_ptr<Wxi::InstrumentFile> Document() {
     auto doc = std::make_unique<Wxi::InstrumentFile>();
     std::strcpy(doc->name, "Layered keys");
     doc->tags = 3;
-    doc->osc[0].zone_count = 1;
-    std::strcpy(doc->osc[0].zones[0].path, "/keys.wav");
-    doc->osc[1].type = Wxi::OscType::Sample;
-    doc->osc[1].zone_count = 1;
-    std::strcpy(doc->osc[1].zones[0].path, "/click.wav");
+    doc->osc.zone_count = 2;
+    std::strcpy(doc->osc.zones[0].path, "/keys.wav");
+    doc->osc.zones[1].index = 1;
+    std::strcpy(doc->osc.zones[1].path, "/click.wav");
     doc->env[2].attack_s = .4f;
     doc->lfo[1].rate_hz = 3.0f;
     return doc;
@@ -68,7 +67,7 @@ Memory Sparse() {
     EXPECT_EQ(w.Finish(), R::Done);
     return m;
 }
-TEST(BankFile, SparseSlotsReuseWxiAndKeepBothOscillatorsAndModulators) {
+TEST(BankFile, SparseSlotsReuseWxiAndKeepAllZonesAndModulators) {
     auto m = Sparse();
     BankFile::Index idx;
     ASSERT_EQ(Scan(m, idx), R::Done);
@@ -81,7 +80,7 @@ TEST(BankFile, SparseSlotsReuseWxiAndKeepBothOscillatorsAndModulators) {
         m.pos = idx.slots[slot].offset;
         ASSERT_EQ(BankFile::ReadSlot(m.Io(), idx.slots[slot], *recalled), R::Done);
         EXPECT_EQ(m.pos, idx.slots[slot].offset + idx.slots[slot].bytes);
-        EXPECT_STREQ(recalled->osc[1].zones[0].path, "/click.wav");
+        EXPECT_STREQ(recalled->osc.zones[1].path, "/click.wav");
         EXPECT_FLOAT_EQ(recalled->env[2].attack_s, .4f);
         EXPECT_FLOAT_EQ(recalled->lfo[1].rate_hz, 3);
     }
@@ -149,12 +148,10 @@ TEST(BankFile, FullCapacityRemainsSmallAndIndexReadsAreBounded) {
     Memory full;
     BankFile::Encoder writer(full.Io());
     ASSERT_EQ(writer.Begin("Full bank"), R::More);
-    for (auto& osc: doc->osc) {
-        osc.zone_count = 32;
-        for (unsigned i = 0; i < 32; ++i) {
-            osc.zones[i].index = i;
-            std::strcpy(osc.zones[i].path, "/keys.wav");
-        }
+    doc->osc.zone_count = 32;
+    for (unsigned i = 0; i < 32; ++i) {
+        doc->osc.zones[i].index = i;
+        std::strcpy(doc->osc.zones[i].path, "/keys.wav");
     }
     for (unsigned i = 0; i < 128; ++i)
         ASSERT_EQ(writer.Append(i, *doc), R::More);

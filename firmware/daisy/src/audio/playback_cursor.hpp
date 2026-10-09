@@ -38,9 +38,7 @@ inline bool FindVoicePlayhead(const VoiceManager& manager, const int16_t* pcm, u
         const auto& voice = manager.GetVoice(i);
         if (voice.IsFree() || (found && static_cast<int32_t>(voice.age - newest) <= 0))
             continue;
-        const VoiceSampleState* source = voice.sample == pcm             ? &voice
-                                         : voice.secondary.sample == pcm ? &voice.secondary
-                                                                         : nullptr;
+        const VoiceSampleState* source = voice.sample == pcm ? &voice : nullptr;
         if (!source || !source->sample_frames || !source->end_frame)
             continue;
         uint32_t position = source->phase.Frame();

@@ -22,27 +22,25 @@ STEREO = os.environ.get("WAVEX_HIL_STEREO", "/Drums/Loops/loop15_3.wav.wav")
 
 
 def _mono(daisy, track, enabled):
-    state = daisy.cmd("OSC", track, 0)
+    state = daisy.cmd("OSC", track)
     request = next(REQUESTS)
     daisy.msg(
         0x6A,
         struct.pack(
-            "<IIBBBBffbbBB",
+            "<IIBBBfbbBB",
             request,
             int(state["revision"]),
             track,
-            0,
             1,
             0,
             1.0,
-            0.0,
             0,
             0,
             1,
             int(enabled),
         ),
     )
-    state = daisy.cmd("OSC", track, 0)
+    state = daisy.cmd("OSC", track)
     assert state["completed"] == str(request) and state["error"] == "0", state
 
 
@@ -96,7 +94,7 @@ def stereo_sample(esp32, daisy):
         )
         deadline = time.monotonic() + 15
         while True:
-            state = daisy.cmd("OSC", track, 0)
+            state = daisy.cmd("OSC", track)
             if state["completed"] == str(request) and state["busy"] == "0":
                 assert state["error"] == "0", state
                 break
@@ -316,7 +314,7 @@ def test_project_pan_gain_mute_and_mono_revert_reach_held_audio(
 
 @pytest.mark.both
 @pytest.mark.sdcard
-def test_mono_wxi_copy_restores_each_oscillator_setting(
+def test_mono_wxi_copy_restores_oscillator_setting(
     esp32,
     daisy,
     stereo_sample,
@@ -329,7 +327,6 @@ def test_mono_wxi_copy_restores_each_oscillator_setting(
     esp.track(0)
     esp.open_menu("Instrument")
     esp.page("TAB", "Osc")
-    esp.page("OSC", 1)
     esp.wait_state(oscready=1, oscmono=0)
     esp.page("MONO", 1)
     esp.wait_state(oscmono=1, editpending=0)
@@ -339,7 +336,7 @@ def test_mono_wxi_copy_restores_each_oscillator_setting(
     name = "HIL mono " + str(int(time.time()))
     request = next(REQUESTS)
     _instrument(daisy, request, 5, name)
-    _wait_osc(daisy, 0, 0, completed=request, busy=0, error=0)
+    _wait_osc(daisy, 0, completed=request, busy=0, error=0)
     # Console export advances the revision outside the page action path.
     esp.home()
     esp.open_menu("Instrument")
@@ -354,14 +351,10 @@ def test_mono_wxi_copy_restores_each_oscillator_setting(
     try:
         request = next(REQUESTS)
         _instrument(daisy, request, 2, "0:/wavex/instruments/" + name + ".wxi")
-        _wait_osc(daisy, 0, 0, valid=1, busy=0, zones=1, error=0)
+        _wait_osc(daisy, 0, valid=1, busy=0, zones=1, error=0)
         esp.open_menu("Instrument")
         esp.page("TAB", "Osc")
         esp.wait_state(oscmono=1, editdirty=0)
-        esp.page("OSC", 2)
-        esp.wait_state(osc=2, oscready=1, oscmono=0)
-        esp.page("OSC", 1)
-        esp.wait_state(osc=1, oscmono=1)
         daisy.note(0, 60)
         daisy.wait_state(voices=1)
         left, right = _peak(daisy)
@@ -374,7 +367,7 @@ def test_mono_wxi_copy_restores_each_oscillator_setting(
         # module fixture tries to unload the PCM.
         request = next(REQUESTS)
         _instrument(daisy, request, 9, "HIL empty")
-        _wait_osc(daisy, 0, 0, completed=request, busy=0, error=0)
+        _wait_osc(daisy, 0, completed=request, busy=0, error=0)
 
 
 @pytest.mark.both

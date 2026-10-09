@@ -35,9 +35,8 @@ void PoolSession::Page(uint32_t request_id, uint8_t page, PoolPageMessage& out) 
         entry.revision = record.revision;
         entry.tracks = TracksPlaying(record.id);
         entry.mode = record.sound.mode == InstrumentMode::Drum ? POOL_MODE_KIT : POOL_MODE_KEYS;
-        for (const auto& osc: record.sound.osc)
-            for (const auto& zone: osc.zones)
-                entry.zones = static_cast<uint8_t>(entry.zones + zone.in_use);
+        for (const auto& zone: record.sound.osc.zones)
+            entry.zones = static_cast<uint8_t>(entry.zones + zone.in_use);
         Protocol::detail::CopyWireString(entry.name, sizeof(entry.name), record.sound.name);
     }
 }

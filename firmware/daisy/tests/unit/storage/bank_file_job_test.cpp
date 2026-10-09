@@ -19,8 +19,8 @@ class BankFileJobTest : public ::testing::Test {
         doc = std::make_unique<Wxi::InstrumentFile>();
         std::strcpy(doc->name, "Keys");
         doc->tags = 2;
-        doc->osc[0].zone_count = 1;
-        std::strcpy(doc->osc[0].zones[0].path, "/keys.wav");
+        doc->osc.zone_count = 1;
+        std::strcpy(doc->osc.zones[0].path, "/keys.wav");
         doc->lfo[0].rate_hz = .01f;
         doc->lfo[1].rate_hz = 100.f;
     }
@@ -76,9 +76,9 @@ TEST_F(BankFileJobTest, EmptyCreateSparseStoreCopyAndClearPreserveSlotIdentity) 
 }
 TEST_F(BankFileJobTest, PortableCopyEmbedsPrivateWavPathsAndPreservesSource) {
     auto& fs = MockFatFS::Instance();
-    doc->osc[0].zone_count = 2;
-    doc->osc[0].zones[1].index = 1;
-    std::strcpy(doc->osc[0].zones[1].path, "/snare.wav");
+    doc->osc.zone_count = 2;
+    doc->osc.zones[1].index = 1;
+    std::strcpy(doc->osc.zones[1].path, "/snare.wav");
     const std::vector<uint8_t> kick{1, 2, 3, 4};
     const std::vector<uint8_t> snare{5, 6, 7};
     fs.AddFile("/keys.wav", kick);
@@ -94,8 +94,8 @@ TEST_F(BankFileJobTest, PortableCopyEmbedsPrivateWavPathsAndPreservesSource) {
     EXPECT_EQ(*fs.GetFile("0:/wavex/banks/Road/samples/127-01.wav"), snare);
     ASSERT_TRUE(job.ReadInstrument("Road", 127, *scratch));
     ASSERT_EQ(Complete(), R::InstrumentRead);
-    EXPECT_STREQ(scratch->osc[0].zones[0].path, "0:/wavex/banks/Road/samples/127-00.wav");
-    EXPECT_STREQ(scratch->osc[0].zones[1].path, "0:/wavex/banks/Road/samples/127-01.wav");
+    EXPECT_STREQ(scratch->osc.zones[0].path, "0:/wavex/banks/Road/samples/127-00.wav");
+    EXPECT_STREQ(scratch->osc.zones[1].path, "0:/wavex/banks/Road/samples/127-01.wav");
 }
 TEST_F(BankFileJobTest, PortableCopyChecksDependenciesBeforeCreatingFolder) {
     Save();

@@ -13,7 +13,6 @@ TEST(SampleProcessProtocol, RoundTripEveryOperationAndStatus) {
         in.revision = 456;
         in.sample_id = 789;
         in.track = 15;
-        in.oscillator = 1;
         in.zone = 31;
         in.op = op;
         ASSERT_TRUE(IsValidSampleProcessOp(in));
@@ -55,9 +54,6 @@ TEST(SampleProcessProtocol, RejectsUnaddressedMutationAndInvalidBounds) {
     r.zone = 32;
     EXPECT_FALSE(IsValidSampleProcessOp(r));
     r.zone = 0;
-    r.oscillator = 2;
-    EXPECT_FALSE(IsValidSampleProcessOp(r));
-    r.oscillator = 0;
     r.track = 16;
     EXPECT_FALSE(IsValidSampleProcessOp(r));
     r.track = 0;

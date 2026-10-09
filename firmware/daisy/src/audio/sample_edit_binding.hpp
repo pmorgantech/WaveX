@@ -9,13 +9,8 @@ struct SampleEditBinding {
     bool edited = false;
 };
 struct SampleEditBindings {
-    bool (*read)(uint8_t, uint8_t, uint8_t, SampleEditBinding&) = nullptr;
-    bool (*replace)(SamplePool&,
-                    uint8_t,
-                    uint8_t,
-                    uint8_t,
-                    const SampleEditBinding&,
-                    const Zone&,
-                    bool) = nullptr;
+    bool (*read)(uint8_t, uint8_t, SampleEditBinding&) = nullptr;
+    bool (*replace)(SamplePool&, uint8_t, uint8_t, const SampleEditBinding&, const Zone&, bool) =
+        nullptr;
 };
 }  // namespace WaveX::AudioEngine

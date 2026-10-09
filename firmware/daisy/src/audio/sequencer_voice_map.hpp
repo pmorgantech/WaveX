@@ -28,10 +28,9 @@ struct SequencerVoiceMap {
         Key keys[kMaxZones]{};
         VoiceTriggerParams zones[kMaxZones]{};
     };
-    // The base holds Oscillator 1's prepared map; Oscillator 2 is independent.
+    // The base holds the oscillator's prepared map.
     struct PreparedTrack : PreparedOscillator {
         uint64_t revision = 0;  // foreground cache identity, not callback state
-        PreparedOscillator secondary;
         Allocation::Policy policy;
         Arp::Config arp;
         bool keyboard = true;
@@ -49,21 +48,18 @@ struct SequencerVoiceMap {
         dest.policy = instrument.allocation;
         dest.arp = arp;
         dest.keyboard = instrument.mode == InstrumentMode::Keyboard;
-        PrepareOscillator(dest, instrument, resolver, track, 0);
-        PrepareOscillator(dest.secondary, instrument, resolver, track, 1);
+        PrepareOscillator(dest, instrument, resolver, track);
     }
 
     static void PrepareOscillator(PreparedOscillator& dest,
                                   const Instrument& instrument,
                                   const SampleResolver& resolver,
-                                  uint8_t track,
-                                  uint8_t osc) {
+                                  uint8_t track) {
         dest.count = 0;
         dest.direct_drum = false;
-        if (instrument.origin == InstrumentOrigin::None ||
-            instrument.osc[osc].type != OscType::Sample)
+        if (instrument.origin == InstrumentOrigin::None)
             return;
-        for (const auto& zone: instrument.osc[osc].zones) {
+        for (const auto& zone: instrument.osc.zones) {
             if (!zone.in_use)
                 continue;
             const auto sample = resolver.Get(zone.sample_id);
@@ -76,9 +72,9 @@ struct SequencerVoiceMap {
                 zone.vel_lo,
                 zone.vel_hi,
                 zone.flags,
-                instrument.mode == InstrumentMode::Drum || !instrument.osc[osc].keytrack};
+                instrument.mode == InstrumentMode::Drum || !instrument.osc.keytrack};
             dest.zones[index] =
-                PrepareZoneTrigger(instrument, zone, sample, track, zone.root_note, 127, osc);
+                PrepareZoneTrigger(instrument, zone, sample, track, zone.root_note, 127);
             const auto& trigger = dest.zones[index];
             dest.keys[index].channels =
                 trigger.channels == 2 && !trigger.mono &&
@@ -117,7 +113,7 @@ struct SequencerVoiceMap {
     // sample/DSP copies or velocity-fade arithmetic are needed for admission.
     struct Selection {
         uint8_t track = 0, note = 0, velocity = 0, count = 0;
-        uint8_t zones[2][kMaxLayerTriggers]{};
+        uint8_t zones[kMaxLayerTriggers]{};
     };
 
     WAVEX_ITCM_CODE_NAMED("resolve.Select")
@@ -132,29 +128,26 @@ struct SequencerVoiceMap {
         selected.note = note;
         selected.velocity = velocity;
         max = std::min(max, kMaxLayerTriggers);
-        for (auto& oscillator: selected.zones)
-            for (auto& index: oscillator)
-                index = kNoZone;
-        for (uint8_t osc = 0; osc < 2; ++osc) {
-            const auto& source = Oscillator(track, osc);
-            uint8_t begin = 0, end = std::min(source.count, kMaxZones);
-            if (source.direct_drum) {
-                if (note < source.drum_base || note - source.drum_base >= kDirectDrumKeys)
-                    continue;
-                begin = source.drum_zones[note - source.drum_base];
-                if (begin >= end)
-                    continue;
-                end = begin + 1;
-            }
-            uint8_t count = 0;
-            for (uint8_t i = begin; i < end && count < max; ++i) {
-                const auto& key = source.keys[i];
-                if (note >= key.key_lo && note <= key.key_hi && velocity >= key.vel_lo &&
-                    velocity <= key.vel_hi)
-                    selected.zones[osc][count++] = i;
-            }
-            selected.count = std::max(selected.count, count);
+        for (auto& index: selected.zones)
+            index = kNoZone;
+        const PreparedOscillator& source = tracks[track];
+        uint8_t begin = 0, end = std::min(source.count, kMaxZones);
+        if (source.direct_drum) {
+            if (note < source.drum_base || note - source.drum_base >= kDirectDrumKeys)
+                return selected;
+            begin = source.drum_zones[note - source.drum_base];
+            if (begin >= end)
+                return selected;
+            end = begin + 1;
         }
+        uint8_t count = 0;
+        for (uint8_t i = begin; i < end && count < max; ++i) {
+            const auto& key = source.keys[i];
+            if (note >= key.key_lo && note <= key.key_hi && velocity >= key.vel_lo &&
+                velocity <= key.vel_hi)
+                selected.zones[count++] = i;
+        }
+        selected.count = count;
         return selected;
     }
 
@@ -164,16 +157,10 @@ struct SequencerVoiceMap {
         result.policy = tracks[selected.track].policy;
         result.count = selected.count;
         for (uint8_t i = 0; i < selected.count; ++i) {
-            const bool primary = selected.zones[0][i] != kNoZone;
-            const auto& key = Oscillator(selected.track, primary ? 0 : 1)
-                                  .keys[selected.zones[primary ? 0 : 1][i]];
+            const auto& key = tracks[selected.track].keys[selected.zones[i]];
             auto& layer = result.layers[i];
             layer.channels = key.channels;
             layer.choke = key.choke;
-            if (primary && selected.zones[1][i] != kNoZone)
-                layer.channels =
-                    std::max(layer.channels,
-                             tracks[selected.track].secondary.keys[selected.zones[1][i]].channels);
         }
         return result;
     }
@@ -181,30 +168,14 @@ struct SequencerVoiceMap {
     WAVEX_ITCM_CODE_NAMED("resolve.Materialize")
     void Materialize(const Selection& selected, uint8_t layer, VoiceTriggerParams& out) const {
         CALLBACK_DETAIL_SCOPE(Materialize);
-        const bool primary = selected.zones[0][layer] != kNoZone;
-        const uint8_t osc = primary ? 0 : 1;
-        const auto& source = Oscillator(selected.track, osc);
-        const auto index = selected.zones[osc][layer];
+        const PreparedOscillator& source = tracks[selected.track];
+        const auto index = selected.zones[layer];
         const auto& key = source.keys[index];
         out = source.zones[index];
         ApplyNote(out, key, selected.note);
         out.trigger_note = selected.note;
         out.velocity = selected.velocity;
         out.gain_mul *= FadeGain(key, selected.velocity);
-        if (primary && selected.zones[1][layer] != kNoZone) {
-            const auto& second = tracks[selected.track].secondary;
-            const auto second_index = selected.zones[1][layer];
-            const auto& p = second.zones[second_index];
-            // Copy only oscillator fields; the first layer owns shared DSP.
-            out.secondary = static_cast<const VoiceSampleParams&>(p);
-            ApplyNote(out.secondary, second.keys[second_index], selected.note);
-            const float gain = p.gain_mul * FadeGain(second.keys[second_index], selected.velocity);
-            out.dry_level *= out.gain_mul;
-            out.source_level *= out.gain_mul;
-            out.secondary.dry_level *= gain;
-            out.secondary.source_level *= gain;
-            out.gain_mul = 1.f;
-        }
     }
 
     uint8_t Resolve(uint8_t track,
@@ -221,10 +192,6 @@ struct SequencerVoiceMap {
     }
 
    private:
-    const PreparedOscillator& Oscillator(uint8_t track, uint8_t osc) const {
-        return osc == 0 ? static_cast<const PreparedOscillator&>(tracks[track])
-                        : tracks[track].secondary;
-    }
     static void ApplyNote(VoiceSampleParams& p, const Key& key, uint8_t note) {
         p.note = key.drum ? p.root_note : note;
         p.key_note = p.drum ? p.root_note : note;
@@ -254,7 +221,6 @@ struct SequencerVoiceMap {
             dest.arp = src.arp;
             dest.keyboard = src.keyboard;
             CopyOscillator(dest, src);
-            CopyOscillator(dest.secondary, src.secondary);
         }
     }
 
@@ -273,11 +239,9 @@ struct SequencerVoiceMap {
 
     void Revoke(uint16_t mask) {
         for (uint8_t track = 0; track < kNumTracks; ++track)
-            if ((mask & (1u << track)) &&
-                (tracks[track].count != 0 || tracks[track].secondary.count != 0)) {
+            if ((mask & (1u << track)) && tracks[track].count != 0) {
                 ++tracks[track].revision;
                 tracks[track].count = 0;
-                tracks[track].secondary.count = 0;
             }
     }
 };

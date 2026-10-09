@@ -1,6 +1,6 @@
 # Inter-MCU Protocol — As-Built Wire Specification
 
-**Status**: As-built reference for the live UART framing in `firmware/shared/uart_protocol/uart_protocol.h` and the shared payload catalog in `firmware/shared/spi_protocol/protocol.h` (PROTOCOL_VERSION 15). Historical version references below describe the version at introduction; the current contract lives in `protocol.h`.
+**Status**: As-built reference for the live UART framing in `firmware/shared/uart_protocol/uart_protocol.h` and the shared payload catalog in `firmware/shared/spi_protocol/protocol.h` (PROTOCOL_VERSION 16). Historical version references below describe the version at introduction; the current contract lives in `protocol.h`.
 **Rule**: `protocol.h` is the contract. This document explains it; if they diverge, fix one of them in the same commit that changed the other. Every message type must have a round-trip test in `firmware/shared/tests/`.
 **Supersedes**: the former `communication-protocol.md`, which described an ESP32-S3 / ESP-master / 0xAA-sync design that was never what shipped. Deleted; see git history.
 
@@ -386,17 +386,17 @@ and Amp. Held-note updates use the bounded live handoff described in
 their stop/next-note boundaries.
 
 The matrix destination id `INST_MOD_RESONANCE` is 5; ids 0–4 remain unchanged
-and the oscillator pitch destinations use ids 6 (`OSC1_PITCH`) and 7
-(`OSC2_PITCH`). IDs 8–10 append `OSC_MIX`, `LFO1_RATE` and `LFO2_RATE`;
+and the oscillator pitch destination uses id 6 (`OSC1_PITCH`). Protocol 16
+retires ids 7 (Osc 2 pitch) and 8 (Osc mix): they are never renumbered, and
+`IsValidInstModSlot` rejects them. IDs 9–10 are `LFO1_RATE` and `LFO2_RATE`;
 the destination count is 11 and higher IDs remain unsupported. The existing revisioned
 Instrument matrix snapshot and 34-byte request/112-byte sync payloads are
 unchanged. Resonance routes use a signed normalized offset, sum before
 clamping to `[-1, 1]`, and apply to the base value before the filter's
 `[0, 1]` clamp. This reuses the existing matrix preview, Apply/Revert and WXI
-save path. Pitch routes use the source oscillator identity and compose with
-the common pitch scale; full-depth source 1 spans ±2 semitones. This pitch
-path also carries the mix and LFO-rate routes without changing payload shape.
-Mix uses an additive normalized offset; LFO rates span ±4 octaves with a
+save path. The oscillator pitch route composes with the common pitch scale
+and applies only to a voice playing the Instrument's oscillator; full-depth
+source 1 spans ±2 semitones. LFO rates span ±4 octaves with a
 one-block causal delay, as specified in [the modulation design](param-locks-and-modulation.md).
 Sync/FM remain separate work.
 
@@ -579,38 +579,33 @@ acknowledges accepted edits; no optimistic UI value becomes the pattern authorit
 
 ## Oscillator settings and readback
 
-The centralized `InstOscOpMessage` / `InstOscSyncMessage` contract in
-`protocol.h` adds oscillator GET, SET and copy-into-empty-map operations.
+Protocol 16: an Instrument has one oscillator, so the oscillator index is gone
+from `InstOscOpMessage` / `InstOscSyncMessage`, along with `InstOscSettings::mix`,
+the sync `type` byte and `INST_OSC_COPY_EMPTY`. The request is now 19 B and the
+snapshot 26 B (`protocol.h` holds the exact layouts). Operations are GET, SET and
+`INST_OSC_SET_PLAYBACK`; the playback choice rides in the request's `playback`
+byte, which must be zero for the other operations.
 `INST_OSC_SET_PLAYBACK` selects an `Audio::Playback` choice, including Mirage DOC32,
-independently of sample preparation. The formerly reserved snapshot byte is
-`playback`; sizes are unchanged. This is a next-note setting and requires paired
-firmware: pre-Held backends reject the opcode; 0/1-only peers reject DOC32.
+independently of sample preparation. It is a next-note setting.
 Requests use the same revision, duplicate detection and sound Revert lifecycle.
-SET updates level, coarse/fine tuning, key tracking, Mono and the Instrument's
-oscillator mix. `InstOscSettings::mono` uses its formerly reserved final byte,
-validated as 0/1 with default 0; request/snapshot sizes remain unchanged.
-Mono applies to new notes only so held voices retain their channel reservation.
-Paired firmware is needed for the Mono control; older receivers reject a
-nonzero formerly reserved byte rather than silently applying it. Reads return the authoritative values, map occupancy,
+SET updates level, coarse/fine tuning, key tracking and Mono (validated 0/1,
+default 0). Mono applies to new notes only so held voices retain their channel
+reservation. Reads return the authoritative values, map occupancy,
 Instrument revision and retained mutation outcome. Mutations require that
-revision; a stale edit, busy loader or occupied copy destination is rejected.
-Copying a map reuses this Track's existing Sample Pool references. These
-operations change future triggers through the immutable prepared-map handoff.
+revision; a stale edit or busy loader is rejected. These operations change
+future triggers through the immutable prepared-map handoff.
 The ESP32 consumes complete synchronized snapshots for the Osc editor.
 SET accepts the same level and signed tuning ranges as saved WXI settings;
 unrelated edits preserve untouched fields exactly. These operations do not
-implement per-oscillator stereo pan, wavetable playback or Bank recall.
+implement per-oscillator stereo pan or Bank recall.
 
-## Oscillator selection in Key Map
+## Key Map addressing
 
-The former reserved byte in InstKeyMapOpMessage now selects oscillator 0 or
-1. Default zero retains the first-map behavior and the request/reply sizes
-are unchanged. Each read request ID is scoped to the selected oscillator;
-the reply carries the requested map under that ID. A page change creates a
-new request identity, so an old map cannot replace the current selection.
-Mutations share the Instrument revision across both maps and keep the
-existing expected-sample and voice-stop checks. Assignment enables a Sample
-source; it cannot replace a reserved Wavetable source.
+Protocol 16 removes the oscillator byte from InstKeyMapOpMessage (now 20 B); every
+request addresses the Instrument's single map. Each read request ID is scoped to
+the Track. A page change creates a new request identity, so an old map cannot
+replace the current selection. Mutations use the Instrument revision and keep
+the existing expected-sample and voice-stop checks.
 
 ## Instrument envelopes and modulation matrix
 
@@ -1003,7 +998,7 @@ means unconfirmed. Leaving/reopening observes without resubmitting work.
 ### Resident sample processing (2026-09-29)
 
 `MSG_SAMPLE_PROCESS_OP` / `MSG_SAMPLE_PROCESS_STATUS` use the packed definitions
-and validators in `protocol.h`. The command names a Track/oscillator/zone plus
+and validators in `protocol.h`. The command names a Track and zone plus
 expected revision and Pool sample identity. Operations are GET, Normalize,
 Reverse, Trim, Print gain, Print fades, EII prep, Undo, Cancel, Save and the
 Emax/DSS-1/Mirage capture recipes. Names are
@@ -1018,20 +1013,19 @@ See the [resident lifecycle](offline-sample-editing.md#resident-process-workflow
 for ownership and retirement. The round-trip tests precede engine/UI integration.
 
 
-### Sample map authoring (protocol 13)
+### Sample map authoring (protocol 13, oscillator index removed in 16)
 
 The canonical opcodes/field meanings remain in
-[protocol.h](../../firmware/shared/spi_protocol/protocol.h). Protocol 13 requires
-paired firmware before the formerly reserved Instrument-op byte can target
-oscillator 2 pads. Pad GET/assignment use that byte as oscillator selection;
-mode conversion uses it as the requested Instrument mode. Pad assignment accepts
+[protocol.h](../../firmware/shared/spi_protocol/protocol.h). Protocol 16 uses the
+Instrument-op `reserved` byte only for SET_MAP_MODE, where it is the requested
+Instrument mode; Pad GET/assignment require it to be zero. Pad assignment accepts
 a nonzero expected Instrument revision; zero retains legacy behavior. New UI
 writes always carry a revision, checked again after the Track voice-stop barrier.
-Replies are scoped by request identity to the selected oscillator.
+Replies are scoped by request identity.
 
-SET_MAP_MODE checks a nonzero revision and changes both oscillator maps only
+SET_MAP_MODE checks a nonzero revision and changes the map only
 following voice retirement. Pads conversion refuses occupied slots beyond the
-16-pad view and reserved Wavetable sources before changing anything; otherwise
+16-pad view before changing anything; otherwise
 it remaps occupied slots to fixed pad notes/full velocity and sets one-shot.
 Keys retains current ranges and removes pad one-shot flags. Pool references,
 root notes and sound settings are preserved. Retained completion prevents

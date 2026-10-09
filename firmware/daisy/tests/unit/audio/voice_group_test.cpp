@@ -438,8 +438,6 @@ TEST(VoiceGroup, DeferredDspMatchesEagerAcrossOrderedEventsAndObservations) {
                 p.loop_end = 64;
                 p.loop_crossfade_ms = 1;
                 p.sample_rate_hz = 44100;
-                p.secondary = static_cast<const VoiceSampleParams&>(p);
-                p.secondary.pitch_ratio_mul = 1.017f;
                 for (uint8_t i = 0; i < 2; ++i) {
                     p.lfo[i].wave = static_cast<uint8_t>((round + i) % 5);
                     p.lfo[i].retrigger = event % 2;

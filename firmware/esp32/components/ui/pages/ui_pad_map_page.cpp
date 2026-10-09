@@ -96,7 +96,7 @@ const char* errorText(uint8_t error) {
         case INST_ERROR_UNSUPPORTED_SAMPLE:
             return "A sample exceeds Instrument recall limits or has an unsupported format.";
         case INST_ERROR_TOO_MANY_REGIONS:
-            return "Pads needs zones 1-16 only in both oscillators; move later zones first.";
+            return "Pads needs zones 1-16 only; move later zones first.";
         case INST_ERROR_NO_SPACE:
             return "Not enough free space on the card. Free space and try again.";
         case INST_ERROR_IO:
@@ -398,7 +398,7 @@ void UIPadMapPage::onTrackChanged() {
     assignments_ = MapAssignmentModel{};
     mode_pending_ = false;
     inter_mcu_retire_notes(WaveX::Comm::NoteSource::PadMap);
-    key_model_.Reset(getCurrentTrack(), oscillator_);
+    key_model_.Reset(getCurrentTrack());
     if (keyboard_)
         selected_ = 0;
     closeOverlay();
@@ -422,12 +422,10 @@ void UIPadMapPage::read() {
         InstKeyMapOpMessage request;
         request.request_id = read_id_;
         request.track = getCurrentTrack();
-        request.oscillator = oscillator_;
         if (inter_mcu_send_key_map(request) == ESP_OK)
             key_model_.Expect(read_id_);
     } else {
         InstOpMessage request(read_id_, getCurrentTrack(), INST_OP_GET_PAD_MAP, "");
-        request.reserved = oscillator_;
         inter_mcu_send_instrument_edit(request);
     }
     if (view_ == View::Samples)
@@ -464,7 +462,7 @@ void UIPadMapPage::service() {
     const bool alive = inter_mcu_backend_link_alive();
     if (alive != alive_) {
         alive_ = alive;
-        key_model_.Reset(getCurrentTrack(), oscillator_);
+        key_model_.Reset(getCurrentTrack());
         key_model_.Select(selected_);
         valid_ = false;
         pending_id_ = 0;
@@ -586,7 +584,7 @@ void UIPadMapPage::service() {
         mode_pending_ = false;
         assignments_.Fail();
         if (keyboard_) {
-            key_model_.Reset(getCurrentTrack(), oscillator_);
+            key_model_.Reset(getCurrentTrack());
             key_model_.Select(selected_);
             valid_ = false;
         }
@@ -616,10 +614,6 @@ void UIPadMapPage::render() {
         "Track %u / %s",
         trackDisplayNumber(getCurrentTrack()),
         valid_ && map_.loaded ? (map_.name[0] ? map_.name : "Quick Instrument") : "Empty");
-    {
-        const size_t len = std::strlen(text);
-        std::snprintf(text + len, sizeof(text) - len, " / Osc %u", oscillator_ + 1);
-    }
     if (std::strcmp(context_, text)) {
         std::snprintf(
             context_, sizeof(context_), "%.*s", static_cast<int>(sizeof(context_) - 1), text);
@@ -771,7 +765,6 @@ void UIPadMapPage::setPad(uint16_t sample, uint8_t choke) {
     request.pad_index = selected_;
     request.pad_sample_id = sample;
     request.pad_choke = choke;
-    request.reserved = oscillator_;
     request.revision = map_.revision;
     send(request);
 }
@@ -815,10 +808,10 @@ void UIPadMapPage::requestMode(bool keyboard) {
     lv_obj_set_width(label, UI_CONTENT_WIDTH - 2 * UI_PAGE_PAD - 2 * UI_PADDING_LARGE);
     lv_label_set_text(
         label,
-        keyboard ? "Switch this Instrument to Keys?\n\nBoth oscillators keep their samples, "
+        keyboard ? "Switch this Instrument to Keys?\n\nThis Instrument keeps its samples, "
                    "current key/velocity ranges, root notes and sound settings.\nPitch tracking "
                    "and held notes replace pad one-shot behavior. You can widen ranges in Key Map."
-                 : "Switch this Instrument to Pads?\n\nBoth oscillators keep their samples, root "
+                 : "Switch this Instrument to Pads?\n\nThis Instrument keeps its samples, root "
                    "notes and sound settings.\nZones 1-16 become pads C4-D#5, with full velocity "
                    "ranges and one-shot playback.\nExisting key/velocity splits are replaced. Any "
                    "occupied zone after slot 16 prevents conversion.\nSave a copy first if you "
@@ -874,7 +867,6 @@ void UIPadMapPage::serviceAssignments() {
     } else {
         InstOpMessage request;
         request.op = INST_OP_SET_PAD_SAMPLE;
-        request.reserved = oscillator_;
         request.revision = map_.revision;
         request.pad_index = selected_;
         request.pad_sample_id = assignments_.Sample();
@@ -1060,16 +1052,15 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getSoftkeys() {
                        idle,
                        "Waiting for the audio engine"};
             keys[1].role = SoftkeyRole::Destructive;
-            keys[2] = {
-                keyboard_ ? "Rename" : "Sound",
-                [this] {
-                    if (keyboard_)
-                        showNames(INST_OP_SET_NAME);
-                    else
-                        UINavigator::instance().push(createPadSoundPage(selected_));
-                },
-                keyboard_ ? idle && map_.loaded : ready && selectedSample() && oscillator_ == 0,
-                "Choose a populated Osc 1 pad"};
+            keys[2] = {keyboard_ ? "Rename" : "Sound",
+                       [this] {
+                           if (keyboard_)
+                               showNames(INST_OP_SET_NAME);
+                           else
+                               UINavigator::instance().push(createPadSoundPage(selected_));
+                       },
+                       keyboard_ ? idle && map_.loaded : ready && selectedSample(),
+                       "Choose a populated pad"};
             keys[3] = {"Save copy",
                        [this] { showNames(INST_OP_SAVE); },
                        idle && map_.loaded,
@@ -1085,7 +1076,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getSoftkeys() {
             keys[5] = {"Process",
                        [this] {
                            UINavigator::instance().push(
-                               createSampleProcessPage(getCurrentTrack(), oscillator_, selected_));
+                               createSampleProcessPage(getCurrentTrack(), selected_));
                        },
                        ready && selectedSample(),
                        "Choose a populated destination"};
@@ -1192,13 +1183,13 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getShiftedSoftkeys() {
                    ready && selectedSample(),
                    "Empty zone / Apply edits"};
         keys[3].role = SoftkeyRole::Destructive;
-        keys[4] = {"Process",
-                   [this] {
-                       UINavigator::instance().push(
-                           createSampleProcessPage(getCurrentTrack(), oscillator_, selected_));
-                   },
-                   ready && selectedSample(),
-                   "Assign a sample / Apply map edits"};
+        keys[4] = {
+            "Process",
+            [this] {
+                UINavigator::instance().push(createSampleProcessPage(getCurrentTrack(), selected_));
+            },
+            ready && selectedSample(),
+            "Assign a sample / Apply map edits"};
         keys[5] = {"Audition",
                    [this] {
                        const auto& z = key_model_.Draft();
@@ -1221,15 +1212,15 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getShiftedSoftkeys() {
     keys[2].role = SoftkeyRole::Destructive;
     keys[3] = {"Sound",
                [this] { UINavigator::instance().push(createPadSoundPage(selected_)); },
-               editable() && selectedSample() && oscillator_ == 0,
-               "Choose a populated Osc 1 pad"};
-    keys[4] = {"Process",
-               [this] {
-                   UINavigator::instance().push(
-                       createSampleProcessPage(getCurrentTrack(), oscillator_, selected_));
-               },
                editable() && selectedSample(),
-               "Assign a sample first"};
+               "Choose a populated pad"};
+    keys[4] = {
+        "Process",
+        [this] {
+            UINavigator::instance().push(createSampleProcessPage(getCurrentTrack(), selected_));
+        },
+        editable() && selectedSample(),
+        "Assign a sample first"};
     keys[5] = {"Track +",
                [this] {
                    setCurrentTrack(getCurrentTrack() + 1);
@@ -1242,13 +1233,11 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getShiftedSoftkeys() {
 size_t UIPadMapPage::consoleState(char* out, size_t cap, size_t len) {
     using namespace WaveX::Debug;
     len = AppendKvInt(out, cap, len, "assigntake", assign_sample_);
-    len = AppendKvInt(out, cap, len, "maposc", oscillator_ + 1);
     len = AppendKvInt(out, cap, len, "mapmultiple", multiple_);
     len = AppendKvInt(out, cap, len, "mapselected", assignments_.Count());
     len = AppendKvInt(out, cap, len, "mapassigned", assignments_.Done());
     len = AppendKvInt(out, cap, len, "mapbatch", static_cast<int>(assignments_.Status()));
     if (keyboard_) {
-        len = AppendKvInt(out, cap, len, "keyosc", oscillator_ + 1);
         len = AppendKvInt(
             out, cap, len, "keyready", valid_ && alive_ && key_model_.Ready() && !pending_id_);
         len = AppendKvInt(out, cap, len, "keyeditable", valid_ && map_.editable);
@@ -1443,14 +1432,14 @@ void UIPadMapPage::renderZoneMap() {
     const auto labelX = std::clamp(lineX + 8, int32_t{0}, static_cast<int32_t>(kZoneMapAreaW - 60));
     setPosIfChanged(zone_root_label_, labelX, 8);
 }
-std::shared_ptr<UIPage> createSampleMapPage(uint8_t oscillator) {
-    return std::make_shared<UIPadMapPage>(true, oscillator, 0, true);
+std::shared_ptr<UIPage> createSampleMapPage() {
+    return std::make_shared<UIPadMapPage>(true, 0, true);
 }
-std::shared_ptr<UIPage> createKeyMapPage(uint8_t oscillator) {
-    return std::make_shared<UIPadMapPage>(true, oscillator);
+std::shared_ptr<UIPage> createKeyMapPage() {
+    return std::make_shared<UIPadMapPage>(true);
 }
 std::shared_ptr<UIPage> createRecordedSampleMap(bool keyboard, uint16_t sample) {
-    return std::make_shared<UIPadMapPage>(keyboard, 0, sample);
+    return std::make_shared<UIPadMapPage>(keyboard, sample);
 }
 std::shared_ptr<UIPage> createPadMapPage() {
     return std::make_shared<UIPadMapPage>();

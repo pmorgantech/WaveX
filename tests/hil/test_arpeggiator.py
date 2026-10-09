@@ -21,9 +21,9 @@ def test_arp_edits_and_generated_voices(
 ):
     esp = esp32
     _instrument(daisy, 854001, 4, "HIL Arp")
-    _wait_osc(daisy, 0, 0, completed=854001, error=0)
+    _wait_osc(daisy, 0, completed=854001, error=0)
     _instrument(daisy, 854002, 7, sample=sequence_samples[0])
-    _wait_osc(daisy, 0, 0, completed=854002, error=0, zones=1)
+    _wait_osc(daisy, 0, completed=854002, error=0, zones=1)
     esp.home()
     esp.track(0)
     esp.open_menu("Play")

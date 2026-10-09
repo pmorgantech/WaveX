@@ -30,7 +30,6 @@ inline void ApplyParamLocks(VoiceTriggerParams& p, const Sequencer::ParamLock* l
     if (!locks || !n)
         return;
     const auto original = static_cast<const VoiceSampleParams&>(p);
-    const auto original_secondary = p.secondary;
     for (uint8_t i = 0; i < n && i < Sequencer::kMaxParamLocks; ++i) {
         const auto& lock = locks[i];
         if (!Sequencer::IsVoiceLockParameter(lock.param_id))
@@ -68,16 +67,11 @@ inline void ApplyParamLocks(VoiceTriggerParams& p, const Sequencer::ParamLock* l
             case PARAM_SAMPLE_START:
             case PARAM_LOOP_START: {
                 auto primary = original;
-                auto secondary = original_secondary;
                 ApplySourcePositionLock(primary, lock);
-                ApplySourcePositionLock(secondary, lock);
-                if (lock.param_id == PARAM_SAMPLE_START) {
+                if (lock.param_id == PARAM_SAMPLE_START)
                     p.start_frame = primary.start_frame;
-                    p.secondary.start_frame = secondary.start_frame;
-                } else {
+                else
                     p.loop_start = primary.loop_start;
-                    p.secondary.loop_start = secondary.loop_start;
-                }
             } break;
             default:
                 break;

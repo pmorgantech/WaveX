@@ -9,23 +9,17 @@ from test_sequencer_tracks import (  # noqa: F401
 )
 
 
-def open_map(esp, track, keyboard=True, oscillator=1):
+def open_map(esp, track, keyboard=True):
     esp.home()
     esp.track(track)
     esp.open_menu("Instrument")
     esp.wait_state(oscready=1)
-    if oscillator != 1:
-        esp.page("OSC", oscillator)
-        esp.wait_state(oscready=1, osc=oscillator)
     esp.softkey("Sample Map")
     deadline = time.monotonic() + 5
     while True:
         state = esp.state()
         prefix = "key" if state["page"] == "Key_Map" else "kit"
-        if (
-            state.get("maposc") == str(oscillator)
-            and state.get(prefix + "ready") == "1"
-        ):
+        if state.get(prefix + "ready") == "1":
             break
         assert time.monotonic() < deadline, state
         time.sleep(0.05)
@@ -46,8 +40,8 @@ def open_map(esp, track, keyboard=True, oscillator=1):
     return esp.wait_state(page=desired, **{prefix + "ready": 1})
 
 
-def open_keys(esp, track, oscillator=1):
-    return open_map(esp, track, True, oscillator)
+def open_keys(esp, track):
+    return open_map(esp, track, True)
 
 
 def map_action(esp, label):
@@ -195,31 +189,26 @@ def test_key_map_velocity_split_staging_and_saved_recall(
 
 @pytest.mark.both
 @pytest.mark.sdcard
-def test_second_oscillator_key_map_assignment_ranges_and_wxi_recall(
-    esp32, daisy, sequence_samples
-):
+def test_key_map_ranges_and_wxi_recall(esp32, daisy, sequence_samples):
     from test_oscillators import _instrument, _wait_osc
 
     esp = esp32
-    a, b = sequence_samples
+    a, _ = sequence_samples
     open_keys(esp, 0)
     map_action(esp, "New keys")
     esp.wait_state(keyview=3)
     esp.softkey("Confirm")
     esp.wait_state(keyview=1)
-    name = "HIL 2keys " + str(int(time.time()))
+    name = "HIL keys " + str(int(time.time()))
     esp.page("NAME", name)
     esp.softkey("Confirm")
     esp.wait_state(keyready=1, keyeditable=1)
-    for oscillator, choice, lo, hi in [(1, 1, 48, 60), (2, 2, 61, 72)]:
-        if oscillator == 2:
-            open_keys(esp, 0, oscillator)
-        esp.wait_state(keyready=1, keyosc=oscillator, keysample=0)
-        esp.softkey("Choose sample")
-        esp.wait_state(keyview=2, keypick0=a)
-        esp.page("CHOOSE", choice)
-        esp.wait_state(keyready=1, keysample=a if oscillator == 1 else b)
-        stage(esp, KEYLO=lo, KEYHI=hi, VELLO=1, VELHI=127, ROOT=60)
+    esp.wait_state(keyready=1, keysample=0)
+    esp.softkey("Choose sample")
+    esp.wait_state(keyview=2, keypick0=a)
+    esp.page("CHOOSE", 1)
+    esp.wait_state(keyready=1, keysample=a)
+    stage(esp, KEYLO=48, KEYHI=60, VELLO=1, VELHI=127, ROOT=60)
     map_action(esp, "Save copy")
     esp.wait_state(keyview=1)
     esp.softkey("Confirm")
@@ -227,26 +216,15 @@ def test_second_oscillator_key_map_assignment_ranges_and_wxi_recall(
     esp.home()
     daisy.bind_track(0, 0)
     _instrument(daisy, 840001, 2, "0:/wavex/instruments/" + name + ".wxi")
-    _wait_osc(daisy, 0, 1, valid=1, busy=0, zones=1, type=1)
+    _wait_osc(daisy, 0, valid=1, busy=0, zones=1)
     open_keys(esp, 0)
-    esp.wait_state(keyready=1, keyosc=1, keysample=a, keylo=48, keyhi=60)
-    open_keys(esp, 0, 2)
-    esp.wait_state(keyready=1, keyosc=2, keysample=b, keylo=61, keyhi=72)
-    # Mix remains independent of zone assignment/save.
-    esp.home()
-    esp.open_menu("Instrument")
-    esp.wait_state(oscready=1)
-    esp.page("MIX", 500)
-    esp.key("SHIFT")
-    esp.wait_state(shift=1)
-    esp.softkey("Apply")
-    esp.wait_state(oscready=1, oscdirty=0, oscmix=500)
-    for note in (48, 60, 61, 72):
+    esp.wait_state(keyready=1, keysample=a, keylo=48, keyhi=60)
+    for note in (48, 60):
         daisy.note(0, note, 100)
         daisy.wait_state(voices=1)
         daisy.note(0, note, on=False)
         daisy.wait_state(voices=0)
-    for note in (47, 73):
+    for note in (47, 61):
         daisy.note(0, note, 100)
         time.sleep(0.12)
         assert daisy.state()["voices"] == "0"

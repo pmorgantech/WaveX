@@ -847,6 +847,8 @@ in [architecture.md](architecture.md#card-saves-and-formatting-as-built).
 
 ## HV-003 — Instrument save and recall admission
 
+*Note (2026-10-08): the oscillator-2, oscillator-mix and Wavetable steps in this entry are retired by Stage 1 of [the Voice/Preset roadmap](voice-preset-roadmap.md) (single-oscillator Instrument); the original acceptance history is kept below.*
+
 **Introduced:** `8fbb712`. **Gate:** [Instrument save admission](roadmap.md#composition-and-performance-workflows).
 **Setup:** the bench's 49,250,304-byte direct-loaded PCM fixture, an admitted
 smaller WAV, and sufficient card space so capacity does not mask admission.
@@ -2102,6 +2104,8 @@ data was retried. These captures establish framebuffer layout, not physical
 contrast, touch feel or rendering/audio behavior under load.
 
 ## HV-019 — Note-group allocation policy
+
+*Note (2026-10-08): the oscillator-2, oscillator-mix and Wavetable steps in this entry are retired by Stage 1 of [the Voice/Preset roadmap](voice-preset-roadmap.md) (single-oscillator Instrument); the original acceptance history is kept below.*
 
 **DP-007 stereo-tuning follow-up (2026-10-01, open):** stereo voices reuse one
 coefficient preparation with independent per-channel state and unchanged
@@ -4019,6 +4023,8 @@ a bus fault. Physical power-loss/listening and whole-phase acceptance remain ope
 
 ## HV-026 — Stereo snap, seams and crossfade
 
+*Note (2026-10-08): the oscillator-2, oscillator-mix and Wavetable steps in this entry are retired by Stage 1 of [the Voice/Preset roadmap](voice-preset-roadmap.md) (single-oscillator Instrument); the original acceptance history is kept below.*
+
 **Status:** Partial; software checks pass, physical acceptance remains open. **Source:**
 [Phase 1.5](roadmap.md#phase-15--sample-editing),
 [stereo edit semantics](features/offline-sample-editing.md#stereo-markers-seam-checks-and-playback-crossfade).
@@ -4166,6 +4172,8 @@ was interrupted, corrected to use an empty Track, and excluded from timings.
 
 ## HV-027 — Sample playback channel selection
 
+*Note (2026-10-08): the oscillator-2, oscillator-mix and Wavetable steps in this entry are retired by Stage 1 of [the Voice/Preset roadmap](voice-preset-roadmap.md) (single-oscillator Instrument); the original acceptance history is kept below.*
+
 - [ ] **Gain parity regression (2026-09-22):** Use a quiet reference tone,
   compare streamed audition with unity-velocity resident playback at -24,
   -12, 0, +6 and +12 dB, then repeat with a full-scale signal. Expect matching
@@ -4288,6 +4296,8 @@ they do not establish physical MIDI timing or listening acceptance.
 
 ## HV-029 — Expanded modulation and live locks
 
+*Note (2026-10-08): the oscillator-2, oscillator-mix and Wavetable steps in this entry are retired by Stage 1 of [the Voice/Preset roadmap](voice-preset-roadmap.md) (single-oscillator Instrument); the original acceptance history is kept below.*
+
 **Introduced:** working changes after `90b7329`, 2026-09-21.
 **Gate:** [Phase 2.5](roadmap.md#phase-25--sampler-instrument-layer).
 **Behavior:** [modulation and live lock capture](features/param-locks-and-modulation.md).
@@ -4341,6 +4351,8 @@ DWT images, workload details and the over-threshold live-lock result are in
 controls, listening and save/reboot acceptance remain open.
 
 ## HV-030 — Codec and internal-mix recording
+
+*Note (2026-10-08): the oscillator-2, oscillator-mix and Wavetable steps in this entry are retired by Stage 1 of [the Voice/Preset roadmap](voice-preset-roadmap.md) (single-oscillator Instrument); the original acceptance history is kept below.*
 
 - [ ] **030a — Direct assignment:** after a successful codec/internal Save,
   use Shift → To pad / To keys, select an empty and an occupied destination,
@@ -5384,6 +5396,8 @@ deferred. Preserve the 85.3713%/86.5040% capacity findings and Phase 2 gate.
 
 ## HV-043 — EII offline preparation and tagging
 
+*Note (2026-10-08): the oscillator-2, oscillator-mix and Wavetable steps in this entry are retired by Stage 1 of [the Voice/Preset roadmap](voice-preset-roadmap.md) (single-oscillator Instrument); the original acceptance history is kept below.*
+
 **FA-006 / HV-043f Trim admission (open):** On identified paired images, share a
 resident source across two Zones, set a short Zone region/loop override and fill
 RAM so the trimmed result fits but a second full source cannot. Trim must publish
@@ -5734,6 +5748,8 @@ recovery, persistence or soak acceptance, and persistent Daisy QSPI was unchange
 
 ## HV-047 — Sample map authoring without Shift
 
+*Note (2026-10-08): the oscillator-2, oscillator-mix and Wavetable steps in this entry are retired by Stage 1 of [the Voice/Preset roadmap](voice-preset-roadmap.md) (single-oscillator Instrument); the original acceptance history is kept below.*
+
 **Status:** Open — physical controls, listening, persistence and recovery unrun.
 **Design:** [Sample maps](ui-architecture.md#sample-maps-as-built-2026-10-06),
 [protocol 13](features/inter-mcu-protocol.md#sample-map-authoring-protocol-13),
@@ -5818,6 +5834,8 @@ issue; recovery is not fixed. Daisy persistent QSPI was unchanged. The separate
 debug Sample Save DMA issue and callback capacity findings remain open.
 
 ## HV-048 — Instrument Pool and Project 2.0
+
+*Note (2026-10-08): the oscillator-2, oscillator-mix and Wavetable steps in this entry are retired by Stage 1 of [the Voice/Preset roadmap](voice-preset-roadmap.md) (single-oscillator Instrument); the original acceptance history is kept below.*
 
 **Status:** Open — host/compile validation and selected two-board checks; full
 physical/listening, recovery, reboot and capacity acceptance remain pending.

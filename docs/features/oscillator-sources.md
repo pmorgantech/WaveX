@@ -9,6 +9,12 @@ rendering, asset management, or modulation.
 wavetable source deferred and unscheduled. This document does not promote
 wavetable work into the current roadmap phase.
 
+**Stage 1 (protocol 16, WXI 1.2):** an Instrument now has exactly one
+oscillator, and it is a sample player. The second oscillator, the oscillator
+type field and the `Wavetable` placeholder were removed from the engine, wire
+protocol and WXI; the wavetable material below is a future design, not
+current code. An oscillator with no zones is silent.
+
 ## Contents
 
 - [Decision](#decision)
@@ -44,9 +50,9 @@ leaking into sample Zones.
 | Term | Meaning |
 |---|---|
 | **Asset** | A file or generated data on storage. WAV is one possible container for both recordings and tables; the importing context and validated metadata establish its type. |
-| **Oscillator** | One of an Instrument's two typed slots (`Instrument::osc[2]`, `track-and-patch-model.md` §3.1): a recipe for turning an asset into a signal. It holds source-specific configuration but no active playback cursor. `OscType` reserves 8 values; `Off`, `Sample` and `Wavetable` are defined. |
-| **Instrument** | The saved playable sound (`.wxi`): two oscillators, submix, filter, amp, three envelopes, two per-voice LFOs, mod matrix, and later effects. |
-| **Voice** | A runtime render allocation created by a note or trigger. It carries one active cursor per oscillator plus modulation state and is never a saved user object. |
+| **Oscillator** | An Instrument's single sample-player oscillator (`Instrument::osc`, `track-and-patch-model.md` §3.1): a recipe for turning an asset into a signal. It holds source configuration but no active playback cursor. |
+| **Instrument** | The saved playable sound (`.wxi`): one oscillator, filter, amp, three envelopes, two per-voice LFOs, mod matrix, and later effects. |
+| **Voice** | A runtime render allocation created by a note or trigger. It carries one active sample cursor plus modulation state and is never a saved user object. |
 | **Zone** | A Sample-oscillator mapping from key and velocity ranges to one sample asset. It is not the generic base class for every source type. |
 | **Kit** | A drum-mode Instrument whose Sample-oscillator Zones form a pad map. It is not a separate layer above Instrument. |
 

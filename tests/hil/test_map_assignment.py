@@ -86,9 +86,7 @@ def test_ordered_pad_assignment_cancel_bounds_and_mode_flip(
 
 @pytest.mark.both
 @pytest.mark.sdcard
-def test_keymap_spread_and_second_oscillator_pad_assignment(
-    esp32, daisy, sequence_samples
-):
+def test_keymap_spread_and_pad_assignment(esp32, daisy, sequence_samples):
     esp = esp32
     a, b = sequence_samples
     open_map(esp, 0)
@@ -98,16 +96,11 @@ def test_keymap_spread_and_second_oscillator_pad_assignment(
     esp.wait_state(keysample=b, keylo=0, keyhi=63, rootnote=31)
     esp.page("ZONE", 2)
     esp.wait_state(keysample=a, keylo=64, keyhi=127, rootnote=95)
-    # The first map survives second-oscillator assignment and conversion.
-    open_map(esp, 0, False, oscillator=2)
+    # Converting to pads keeps assignment working.
+    open_map(esp, 0, False)
     _multiple(esp, "kit", a)
     esp.page("PAD", 1)
-    esp.wait_state(kitsample=b, maposc=2)
-    esp.page("PAD", 2)
-    esp.wait_state(kitsample=a)
-    open_map(esp, 0, False, oscillator=1)
-    esp.page("PAD", 1)
-    esp.wait_state(kitsample=b, maposc=1)
+    esp.wait_state(kitsample=b)
     esp.page("PAD", 2)
     esp.wait_state(kitsample=a)
     assert set(daisy.samples()) == {a, b}

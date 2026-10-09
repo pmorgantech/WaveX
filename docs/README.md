@@ -49,7 +49,7 @@ implementation.
 | [panel-controls.md](features/panel-controls.md) | Logical keys built; drivers partial | Panel key/LED model, input stages and MIDI hardware gates |
 | [sequencer.md](features/sequencer.md) | Callback preview built; panel and Track integration open | Sequencer timing, digital audition, ownership and Phase 2 gaps |
 | [track-and-patch-model.md](features/track-and-patch-model.md) | Confirmed vocabulary; decisions taken 2026-09-04 | Sample Pool → Oscillator → Instrument → Track → Pattern/Scene/Song hierarchy, the Bank, the two-oscillator Instrument, workflows, and save boundaries |
-| [oscillator-sources.md](features/oscillator-sources.md) | Sampler boundary accepted; wavetable deferred | Typed Sample and Wavetable oscillator contracts behind the shared Instrument/Voice path |
+| [oscillator-sources.md](features/oscillator-sources.md) | Sampler boundary accepted; wavetable deferred | Sample oscillator (the Instrument has one) and deferred Wavetable contracts behind the shared Instrument/Voice path |
 | [instrument-model.md](features/instrument-model.md) | Sampler core and WXI read path built | Zones, note resolution, common Sample Pool ownership and persistence boundaries |
 | [sfz-import.md](features/sfz-import.md) | Import path built; bench gate open | Loading third-party `.sfz` multisamples into the instrument model |
 | [debug-harness-and-hil.md](features/debug-harness-and-hil.md) | Built (2026-09-04) | The acknowledged `WAVEX-DBG` console on both boards - input injection, synthetic touch, `STATE` queries, Daisy message injection - and the `make test-hil` suite in `tests/hil/` |

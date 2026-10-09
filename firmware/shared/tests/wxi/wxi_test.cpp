@@ -10,7 +10,6 @@
 using WaveX::Wxi::FilterType;
 using WaveX::Wxi::InstrumentFile;
 using WaveX::Wxi::Mode;
-using WaveX::Wxi::OscType;
 using WaveX::Wxi::Result;
 using WaveX::Wxi::Zone;
 namespace Wxcf = WaveX::Wxcf;
@@ -74,48 +73,43 @@ InstrumentFile MakeFullDoc() {
     d.trim_pan = 0.25f;
     d.output = 3;
     d.poly_mode = 2;
-    d.osc_mix = 0.4f;
 
-    for (uint8_t o = 0; o < Wxi::kNumOscillators; ++o) {
-        Wxi::Oscillator& osc = d.osc[o];
-        osc.type = OscType::Sample;
-        osc.level = 0.8f - 0.1f * static_cast<float>(o);
-        osc.pan = 0.3f + 0.2f * static_cast<float>(o);
-        osc.coarse_tune = static_cast<int8_t>(-5 + o);
-        osc.fine_tune = static_cast<int8_t>(11 + o);
-        osc.keytrack = static_cast<uint8_t>(o == 0 ? 1 : 0);
-        osc.mono = o == 1;
-        osc.playback = static_cast<uint8_t>(o + 1);
-        osc.zone_count = 3;
-        for (uint8_t z = 0; z < osc.zone_count; ++z) {
-            Zone& zn = osc.zones[z];
-            zn.index = static_cast<uint8_t>(z * 4 + o);
-            const std::string p =
-                "0:/wavex/samples/kit/hit_" + std::to_string(o) + std::to_string(z) + ".wav";
-            std::strncpy(zn.path, p.c_str(), sizeof(zn.path) - 1);
-            zn.key_lo = static_cast<uint8_t>(36 + z * 8);
-            zn.key_hi = static_cast<uint8_t>(43 + z * 8);
-            zn.vel_lo = static_cast<uint8_t>(1 + z * 40);
-            zn.vel_hi = static_cast<uint8_t>(40 + z * 40);
-            zn.root_note = static_cast<uint8_t>(60 + z);
-            zn.coarse_tune = static_cast<int8_t>(-3 + z);
-            zn.fine_tune = static_cast<int8_t>(20 - z);
-            zn.gain = 0.6f + 0.05f * static_cast<float>(z);
-            zn.pan = 0.1f * static_cast<float>(z + 1);
-            zn.start_frame = 100u + z;
-            zn.end_frame = 200000u + z;
-            zn.loop_start = 500u + z;
-            zn.loop_end = 9000u + z;
-            zn.loop_mode = static_cast<uint8_t>(z % 3);
-            zn.choke_group = static_cast<uint8_t>(z + 1);
-            zn.output_bus = static_cast<uint8_t>(z);
-            zn.flags = static_cast<uint8_t>(1u << z);
-            zn.cutoff_hz = 800.0f * static_cast<float>(z + 1);
-            zn.attack_s = 0.01f * static_cast<float>(z + 1);
-            zn.decay_s = 0.2f;
-            zn.sustain = 0.5f;
-            zn.release_s = 1.5f;
-        }
+    Wxi::Oscillator& osc = d.osc;
+    osc.level = 0.8f;
+    osc.pan = 0.3f;
+    osc.coarse_tune = -5;
+    osc.fine_tune = 11;
+    osc.keytrack = 1;
+    osc.mono = true;
+    osc.playback = 1;
+    osc.zone_count = 3;
+    for (uint8_t z = 0; z < osc.zone_count; ++z) {
+        Zone& zn = osc.zones[z];
+        zn.index = static_cast<uint8_t>(z * 4);
+        const std::string p = "0:/wavex/samples/kit/hit_" + std::to_string(z) + ".wav";
+        std::strncpy(zn.path, p.c_str(), sizeof(zn.path) - 1);
+        zn.key_lo = static_cast<uint8_t>(36 + z * 8);
+        zn.key_hi = static_cast<uint8_t>(43 + z * 8);
+        zn.vel_lo = static_cast<uint8_t>(1 + z * 40);
+        zn.vel_hi = static_cast<uint8_t>(40 + z * 40);
+        zn.root_note = static_cast<uint8_t>(60 + z);
+        zn.coarse_tune = static_cast<int8_t>(-3 + z);
+        zn.fine_tune = static_cast<int8_t>(20 - z);
+        zn.gain = 0.6f + 0.05f * static_cast<float>(z);
+        zn.pan = 0.1f * static_cast<float>(z + 1);
+        zn.start_frame = 100u + z;
+        zn.end_frame = 200000u + z;
+        zn.loop_start = 500u + z;
+        zn.loop_end = 9000u + z;
+        zn.loop_mode = static_cast<uint8_t>(z % 3);
+        zn.choke_group = static_cast<uint8_t>(z + 1);
+        zn.output_bus = static_cast<uint8_t>(z);
+        zn.flags = static_cast<uint8_t>(1u << z);
+        zn.cutoff_hz = 800.0f * static_cast<float>(z + 1);
+        zn.attack_s = 0.01f * static_cast<float>(z + 1);
+        zn.decay_s = 0.2f;
+        zn.sustain = 0.5f;
+        zn.release_s = 1.5f;
     }
 
     d.filter.type = FilterType::SvfBp;
@@ -190,23 +184,18 @@ void ExpectDocEq(const InstrumentFile& a, const InstrumentFile& b) {
     EXPECT_FLOAT_EQ(a.trim_pan, b.trim_pan);
     EXPECT_EQ(a.output, b.output);
     EXPECT_EQ(a.poly_mode, b.poly_mode);
-    EXPECT_FLOAT_EQ(a.osc_mix, b.osc_mix);
 
-    for (uint8_t o = 0; o < Wxi::kNumOscillators; ++o) {
-        SCOPED_TRACE("osc " + std::to_string(o));
-        EXPECT_EQ(a.osc[o].type, b.osc[o].type);
-        EXPECT_FLOAT_EQ(a.osc[o].level, b.osc[o].level);
-        EXPECT_FLOAT_EQ(a.osc[o].pan, b.osc[o].pan);
-        EXPECT_EQ(a.osc[o].coarse_tune, b.osc[o].coarse_tune);
-        EXPECT_EQ(a.osc[o].fine_tune, b.osc[o].fine_tune);
-        EXPECT_EQ(a.osc[o].keytrack, b.osc[o].keytrack);
-        EXPECT_EQ(a.osc[o].mono, b.osc[o].mono);
-        EXPECT_EQ(a.osc[o].playback, b.osc[o].playback);
-        ASSERT_EQ(a.osc[o].zone_count, b.osc[o].zone_count);
-        for (uint8_t z = 0; z < a.osc[o].zone_count; ++z) {
-            SCOPED_TRACE("zone " + std::to_string(z));
-            ExpectZoneEq(a.osc[o].zones[z], b.osc[o].zones[z]);
-        }
+    EXPECT_FLOAT_EQ(a.osc.level, b.osc.level);
+    EXPECT_FLOAT_EQ(a.osc.pan, b.osc.pan);
+    EXPECT_EQ(a.osc.coarse_tune, b.osc.coarse_tune);
+    EXPECT_EQ(a.osc.fine_tune, b.osc.fine_tune);
+    EXPECT_EQ(a.osc.keytrack, b.osc.keytrack);
+    EXPECT_EQ(a.osc.mono, b.osc.mono);
+    EXPECT_EQ(a.osc.playback, b.osc.playback);
+    ASSERT_EQ(a.osc.zone_count, b.osc.zone_count);
+    for (uint8_t z = 0; z < a.osc.zone_count; ++z) {
+        SCOPED_TRACE("zone " + std::to_string(z));
+        ExpectZoneEq(a.osc.zones[z], b.osc.zones[z]);
     }
 
     EXPECT_EQ(a.filter.type, b.filter.type);
@@ -317,29 +306,27 @@ TEST(WxiCodec, HeaderTotalLenMatchesBytesWritten) {
     ASSERT_EQ(r.ReadHeader(type, version, total_len), Wxcf::Result::Ok);
     EXPECT_EQ(type, Wxi::kFileType);
     EXPECT_EQ(version, Wxi::kFileVersion);
-    EXPECT_EQ(version, 0x0101);  // current saved Instrument format: 1.1
+    EXPECT_EQ(version, 0x0102);  // current saved Instrument format: 1.2
     EXPECT_EQ(total_len, io.buf.size());
 }
 
 TEST(WxiCodec, RoundTripsAnEmptyInstrument) {
-    const InstrumentFile src;  // all defaults, both oscillators Off with no zones
+    const InstrumentFile src;  // all defaults, no zones
     MemoryIo io;
     ASSERT_EQ(Wxi::Write(io.AsWriter(), src), Result::Ok);
 
     InstrumentFile dst;
     ASSERT_EQ(Wxi::Read(io.AsReader(), dst), Result::Ok);
     ExpectDocEq(src, dst);
-    EXPECT_EQ(dst.osc[0].zone_count, 0);
-    EXPECT_EQ(dst.osc[1].zone_count, 0);
+    EXPECT_EQ(dst.osc.zone_count, 0);
 }
 
 TEST(WxiCodec, RoundTripsAFullZoneArray) {
     InstrumentFile src;
-    src.osc[0].type = OscType::Sample;
-    src.osc[0].zone_count = Wxi::kMaxZonesPerOsc;
+    src.osc.zone_count = Wxi::kMaxZonesPerOsc;
     for (uint8_t z = 0; z < Wxi::kMaxZonesPerOsc; ++z) {
-        src.osc[0].zones[z].index = z;
-        src.osc[0].zones[z].root_note = static_cast<uint8_t>(z);
+        src.osc.zones[z].index = z;
+        src.osc.zones[z].root_note = static_cast<uint8_t>(z);
     }
     MemoryIo io;
     ASSERT_EQ(Wxi::Write(io.AsWriter(), src), Result::Ok);
@@ -353,17 +340,16 @@ TEST(WxiCodec, RoundTripsAFullZoneArray) {
 // must still find it at 5 after a save that wrote only three zones.
 TEST(WxiCodec, PreservesSparseZoneIndices) {
     InstrumentFile src;
-    src.osc[0].type = OscType::Sample;
-    src.osc[0].zone_count = 2;
-    src.osc[0].zones[0].index = 5;
-    src.osc[0].zones[1].index = 31;
+    src.osc.zone_count = 2;
+    src.osc.zones[0].index = 5;
+    src.osc.zones[1].index = 31;
     MemoryIo io;
     ASSERT_EQ(Wxi::Write(io.AsWriter(), src), Result::Ok);
 
     InstrumentFile dst;
     ASSERT_EQ(Wxi::Read(io.AsReader(), dst), Result::Ok);
-    EXPECT_EQ(dst.osc[0].zones[0].index, 5);
-    EXPECT_EQ(dst.osc[0].zones[1].index, 31);
+    EXPECT_EQ(dst.osc.zones[0].index, 5);
+    EXPECT_EQ(dst.osc.zones[1].index, 31);
 }
 
 TEST(WxiCodec, TruncatesAnOverlongNameAndStillTerminates) {
@@ -382,16 +368,15 @@ TEST(WxiCodec, TruncatesAnOverlongNameAndStillTerminates) {
 
 TEST(WxiCodec, WriteClampsAnOverlargeZoneCount) {
     InstrumentFile src;
-    src.osc[0].type = OscType::Sample;
-    src.osc[0].zone_count = 200;  // past kMaxZonesPerOsc; would read past the array
+    src.osc.zone_count = 200;  // past kMaxZonesPerOsc; would read past the array
     for (uint8_t i = 0; i < Wxi::kMaxZonesPerOsc; ++i)
-        src.osc[0].zones[i].index = i;
+        src.osc.zones[i].index = i;
     MemoryIo io;
     ASSERT_EQ(Wxi::Write(io.AsWriter(), src), Result::Ok);
 
     InstrumentFile dst;
     ASSERT_EQ(Wxi::Read(io.AsReader(), dst), Result::Ok);
-    EXPECT_EQ(dst.osc[0].zone_count, Wxi::kMaxZonesPerOsc);
+    EXPECT_EQ(dst.osc.zone_count, Wxi::kMaxZonesPerOsc);
 }
 
 // --- container-level rejection ----------------------------------------------
@@ -546,8 +531,8 @@ TEST(WxiCodec, WalksAWiderZoneStride) {
     std::vector<uint8_t> osc;
     PutU16(osc, static_cast<uint16_t>(future_header));
     PutU16(osc, static_cast<uint16_t>(future_stride));
-    osc.push_back(2);  // zone_count
-    osc.push_back(static_cast<uint8_t>(OscType::Sample));
+    osc.push_back(2);                                              // zone_count
+    osc.push_back(1);                                              // reserved (formerly the type)
     PutU32(osc, 0x3F800000u);                                      // level = 1.0f
     PutU32(osc, 0x3F000000u);                                      // pan = 0.5f
     osc.push_back(static_cast<uint8_t>(static_cast<int8_t>(-2)));  // coarse
@@ -577,28 +562,66 @@ TEST(WxiCodec, WalksAWiderZoneStride) {
 
     InstrumentFile dst;
     ASSERT_EQ(ReadBytes(bytes, dst), Result::Ok);
-    EXPECT_EQ(dst.osc[0].type, OscType::Sample);
-    EXPECT_EQ(dst.osc[0].coarse_tune, -2);
-    ASSERT_EQ(dst.osc[0].zone_count, 2);
-    EXPECT_STREQ(dst.osc[0].zones[0].path, "0:/wavex/samples/a.wav");
-    EXPECT_EQ(dst.osc[0].zones[0].root_note, 48);
-    EXPECT_EQ(dst.osc[0].zones[1].root_note, 49);
+    EXPECT_EQ(dst.osc.coarse_tune, -2);
+    ASSERT_EQ(dst.osc.zone_count, 2);
+    EXPECT_STREQ(dst.osc.zones[0].path, "0:/wavex/samples/a.wav");
+    EXPECT_EQ(dst.osc.zones[0].root_note, 48);
+    EXPECT_EQ(dst.osc.zones[1].root_note, 49);
 }
 
-TEST(WxiCodec, LoadsAnUnrenderableOscillatorTypeAsOff) {
+TEST(WxiCodec, IgnoresTheReservedOscillatorTypeByte) {
     InstrumentFile src;
-    src.osc[0].type = OscType::Sample;
+    src.osc.zone_count = 1;
+    src.osc.zones[0].index = 2;
     MemoryIo io;
     ASSERT_EQ(Wxi::Write(io.AsWriter(), src), Result::Ok);
-    // Patch the OSC1 chunk's type byte to a value no build defines. Layout:
-    // 12 B file header + 8 B chunk header + kHeadWireSize + 8 B chunk header,
-    // then the oscillator payload, whose type sits at offset 5.
-    const size_t osc1_payload = 12 + 8 + Wxi::kHeadWireSize + 8;
-    io.buf[osc1_payload + 5] = 9;
+    // Layout: 12 B file header, the HEAD chunk (8 B header + kHeadWireSize), the
+    // ALLOC chunk (8 B header + 4 B), then the OSC1 chunk header and its payload,
+    // whose reserved type sits at offset 5.
+    const size_t osc1_payload = 12 + 8 + Wxi::kHeadWireSize + 8 + 4 + 8;
+    EXPECT_EQ(io.buf[osc1_payload + 5], 1);  // a 1.1 reader still sees a Sample oscillator
+    for (const uint8_t reserved: {0, 2, 9}) {
+        io.buf[osc1_payload + 5] = reserved;
+        io.read_pos = 0;
+        InstrumentFile dst;
+        ASSERT_EQ(Wxi::Read(io.AsReader(), dst), Result::Ok);
+        ASSERT_EQ(dst.osc.zone_count, 1);
+        EXPECT_EQ(dst.osc.zones[0].index, 2);
+    }
+}
 
+TEST(WxiCodec, WritesZeroInTheReservedMixBytesAndIgnoresThemOnRead) {
+    InstrumentFile src;
+    std::strncpy(src.name, "Pad", sizeof(src.name) - 1);
+    MemoryIo io;
+    ASSERT_EQ(Wxi::Write(io.AsWriter(), src), Result::Ok);
+    // HEAD payload starts after the file header and chunk header; the former
+    // oscillator-mix float sits at offset 38.
+    const size_t head_payload = 12 + 8;
+    for (size_t i = 38; i < 42; ++i)
+        EXPECT_EQ(io.buf[head_payload + i], 0) << i;
+    for (size_t i = 38; i < 42; ++i)
+        io.buf[head_payload + i] = 0x7F;
     InstrumentFile dst;
     ASSERT_EQ(Wxi::Read(io.AsReader(), dst), Result::Ok);
-    EXPECT_EQ(dst.osc[0].type, OscType::Off);
+    EXPECT_STREQ(dst.name, "Pad");
+}
+
+TEST(WxiCodec, SkipsAnOsc2ChunkFromAVersion1_1File) {
+    std::vector<uint8_t> second;
+    PutU16(second, static_cast<uint16_t>(Wxi::kOscHeaderWireSize));
+    PutU16(second, static_cast<uint16_t>(Wxi::kZoneWireSize));
+    second.push_back(0);  // zone_count
+    second.insert(second.end(), Wxi::kOscHeaderWireSize - 5, 0);
+
+    std::vector<uint8_t> bytes;
+    PutFileHeader(bytes, Wxi::kFileType, Wxcf::MakeVersion(1, 1));
+    PutChunk(bytes, Wxi::kChunkHead, MinimalHead());
+    PutChunk(bytes, Wxi::kChunkOsc2Retired, second);
+
+    InstrumentFile dst;
+    ASSERT_EQ(ReadBytes(bytes, dst), Result::Ok);
+    EXPECT_EQ(dst.osc.zone_count, 0);
 }
 
 // --- malformed bodies --------------------------------------------------------
@@ -707,8 +730,7 @@ TEST(WxiCodec, ReplacesNonFiniteAndOutOfRangeFloatsWithDefaults) {
 
 TEST(WxiCodec, ReplacesAnInfiniteZoneGainWithUnity) {
     InstrumentFile src;
-    src.osc[0].type = OscType::Sample;
-    src.osc[0].zone_count = 1;
+    src.osc.zone_count = 1;
     MemoryIo io;
     ASSERT_EQ(Wxi::Write(io.AsWriter(), src), Result::Ok);
     // Zone gain sits at offset 104 of the first zone record.
@@ -720,7 +742,7 @@ TEST(WxiCodec, ReplacesAnInfiniteZoneGainWithUnity) {
 
     InstrumentFile dst;
     ASSERT_EQ(Wxi::Read(io.AsReader(), dst), Result::Ok);
-    EXPECT_FLOAT_EQ(dst.osc[0].zones[0].gain, 1.0f);
+    EXPECT_FLOAT_EQ(dst.osc.zones[0].gain, 1.0f);
 }
 
 // --- I/O failure -------------------------------------------------------------
@@ -790,12 +812,11 @@ TEST(WxiCodec, UnknownLengthStreamRejectsAPartialFinalChunkHeader) {
 
 TEST(WxiCodec, RejectsDuplicateZoneIdentitiesWithinAnOscillator) {
     InstrumentFile doc;
-    doc.osc[0].type = OscType::Sample;
-    doc.osc[0].zone_count = 2;
-    doc.osc[0].zones[0].index = 7;
-    doc.osc[0].zones[1].index = 7;
-    std::strcpy(doc.osc[0].zones[0].path, "/kick.wav");
-    std::strcpy(doc.osc[0].zones[1].path, "/snare.wav");
+    doc.osc.zone_count = 2;
+    doc.osc.zones[0].index = 7;
+    doc.osc.zones[1].index = 7;
+    std::strcpy(doc.osc.zones[0].path, "/kick.wav");
+    std::strcpy(doc.osc.zones[1].path, "/snare.wav");
     MemoryIo io;
     ASSERT_EQ(Wxi::Write(io.AsWriter(), doc), Result::Ok);
     InstrumentFile parsed;
@@ -815,7 +836,7 @@ TEST(WxiCodec, DeclaredFileLengthCannotEndInsideAChunkOrBeforeTheHeader) {
 
 TEST(WxiCodec, ClampedZoneCountStillWritesAnExactFileLength) {
     InstrumentFile doc;
-    doc.osc[0].zone_count = 200;
+    doc.osc.zone_count = 200;
     MemoryIo io;
     ASSERT_EQ(Wxi::Write(io.AsWriter(), doc), Result::Ok);
     EXPECT_EQ(Wxcf::detail::ReadU32LE(io.buf.data() + 8), io.buf.size());
@@ -848,18 +869,18 @@ TEST(WxiCodec, OriginalOscillatorHeaderDefaultsMonoOff) {
     std::vector<uint8_t> bytes, osc(17, 0);
     Wxcf::detail::WriteU16LE(osc.data(), 17);
     Wxcf::detail::WriteU16LE(osc.data() + 2, Wxi::kZoneWireSize);
-    osc[5] = static_cast<uint8_t>(OscType::Sample);
+    osc[5] = 1;  // reserved (formerly the type)
     osc[16] = 1;
     PutFileHeader(bytes, Wxi::kFileType, Wxi::kFileVersion);
     PutChunk(bytes, Wxi::kChunkHead, MinimalHead());
     PutChunk(bytes, Wxi::kChunkOsc1, osc);
     InstrumentFile dst;
-    dst.osc[0].mono = true;
-    dst.osc[0].playback = true;
+    dst.osc.mono = true;
+    dst.osc.playback = true;
     ASSERT_EQ(ReadBytes(bytes, dst), Result::Ok);
-    EXPECT_FALSE(dst.osc[0].mono);
-    EXPECT_FALSE(dst.osc[0].playback);
-    EXPECT_EQ(dst.osc[0].keytrack, 1);
+    EXPECT_FALSE(dst.osc.mono);
+    EXPECT_FALSE(dst.osc.playback);
+    EXPECT_EQ(dst.osc.keytrack, 1);
 }
 
 TEST(WxiCodec, LfoExtendedRatesAndAppendOnlyDivisionSurviveSave) {
@@ -1004,8 +1025,8 @@ TEST(WxiCodec, LegacyMonoHeaderDefaultsInterpolatedAndRejectsUnknownPlayback) {
             EXPECT_EQ(ReadBytes(bytes, out), Result::BadChunk);
         else {
             ASSERT_EQ(ReadBytes(bytes, out), Result::Ok);
-            EXPECT_TRUE(out.osc[0].mono);
-            EXPECT_EQ(out.osc[0].playback, mode);
+            EXPECT_TRUE(out.osc.mono);
+            EXPECT_EQ(out.osc.playback, mode);
         }
     }
 }
@@ -1013,7 +1034,7 @@ TEST(WxiCodec, LegacyMonoHeaderDefaultsInterpolatedAndRejectsUnknownPlayback) {
 TEST(WxiCodec, InvalidPlaybackCannotEmitPartialFile) {
     MemoryIo io;
     InstrumentFile doc;
-    doc.osc[1].playback = 3;
+    doc.osc.playback = 3;
     EXPECT_EQ(Wxi::Write(io.AsWriter(), doc), Result::BadChunk);
     EXPECT_TRUE(io.buf.empty());
 }

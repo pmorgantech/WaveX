@@ -211,14 +211,12 @@ bool BankFileJob::ReadSourceDocument(uint8_t slot) {
     return BankFile::ReadSlot({this, Read, nullptr, Eof}, metadata, *portable_doc_) == Codec::Done;
 }
 bool BankFileJob::SamplePath(uint8_t flat, char* path, size_t bytes) const {
-    const unsigned osc = flat / Wxi::kMaxZonesPerOsc;
-    const unsigned zone = flat % Wxi::kMaxZonesPerOsc;
     const int written = std::snprintf(path,
                                       bytes,
                                       "0:/wavex/banks/%s/samples/%03u-%02u.wav",
                                       name_,
                                       static_cast<unsigned>(scan_slot_),
-                                      osc * 32u + zone);
+                                      static_cast<unsigned>(flat));
     return written > 0 && static_cast<size_t>(written) < bytes;
 }
 void BankFileJob::CloseSampleFiles(bool discard_partial) {
@@ -380,10 +378,9 @@ void BankFileJob::Pump() {
                 Finish(io_failed_ ? Result::IoError : Result::Invalid);
                 break;
             }
-            const unsigned osc = flat_zone_ / Wxi::kMaxZonesPerOsc;
-            const unsigned zone = flat_zone_ % Wxi::kMaxZonesPerOsc;
-            if (zone < portable_doc_->osc[osc].zone_count) {
-                const char* path = portable_doc_->osc[osc].zones[zone].path;
+            const unsigned zone = flat_zone_;
+            if (zone < portable_doc_->osc.zone_count) {
+                const char* path = portable_doc_->osc.zones[zone].path;
                 FILINFO info{};
                 const FRESULT found = f_stat(path, &info);
                 if (found != FR_OK || info.fattrib & AM_DIR) {
@@ -395,7 +392,7 @@ void BankFileJob::Pump() {
                 sample_bytes_ += static_cast<uint64_t>(info.fsize);
                 ++sample_files_;
             }
-            if (++flat_zone_ == Wxi::kNumOscillators * Wxi::kMaxZonesPerOsc) {
+            if (++flat_zone_ == Wxi::kMaxZonesPerOsc) {
                 flat_zone_ = 0;
                 ++scan_slot_;
             }
@@ -509,7 +506,7 @@ void BankFileJob::Pump() {
                 phase_ = Phase::Write;
             break;
         case Phase::CopySampleOpen: {
-            if (flat_zone_ == Wxi::kNumOscillators * Wxi::kMaxZonesPerOsc) {
+            if (flat_zone_ == Wxi::kMaxZonesPerOsc) {
                 if (encoder_->Append(static_cast<uint8_t>(scan_slot_), *portable_doc_) !=
                     Codec::More)
                     Finish(Result::IoError);
@@ -517,13 +514,12 @@ void BankFileJob::Pump() {
                     phase_ = Phase::Write;
                 break;
             }
-            const unsigned osc = flat_zone_ / Wxi::kMaxZonesPerOsc;
-            const unsigned zone = flat_zone_ % Wxi::kMaxZonesPerOsc;
-            if (zone >= portable_doc_->osc[osc].zone_count) {
+            const unsigned zone = flat_zone_;
+            if (zone >= portable_doc_->osc.zone_count) {
                 ++flat_zone_;
                 break;
             }
-            auto& path = portable_doc_->osc[osc].zones[zone].path;
+            auto& path = portable_doc_->osc.zones[zone].path;
             if (!SamplePath(flat_zone_, sample_destination_, sizeof(sample_destination_))) {
                 Finish(Result::Invalid);
                 break;
@@ -569,12 +565,9 @@ void BankFileJob::Pump() {
                 Finish(Result::IoError);
                 break;
             }
-            const unsigned osc = flat_zone_ / Wxi::kMaxZonesPerOsc;
-            const unsigned zone = flat_zone_ % Wxi::kMaxZonesPerOsc;
-            std::snprintf(portable_doc_->osc[osc].zones[zone].path,
-                          Wxi::kPathBytes,
-                          "%s",
-                          sample_destination_);
+            const unsigned zone = flat_zone_;
+            std::snprintf(
+                portable_doc_->osc.zones[zone].path, Wxi::kPathBytes, "%s", sample_destination_);
             ++flat_zone_;
             phase_ = Phase::CopySampleOpen;
             break;

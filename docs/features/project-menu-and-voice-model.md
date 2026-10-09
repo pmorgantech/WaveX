@@ -32,8 +32,8 @@ proposals; the [roadmap](../roadmap.md#next-steps-and-backlog) owns task order.
 |---|---|---|
 | Project | The working session: Track setup, mixer, Patterns, Songs, settings, asset references and Scenes | Top-level save/load unit |
 | Track | Instrument assignment, MIDI routing, mix strip and allocation-policy overrides | 16 per Project; shared selection across pages |
-| Instrument | A reusable sound: two oscillators, their maps, filter, amp, envelopes, LFOs and modulation; saved allocation defaults | Loaded into a Track; saved as WXI; a Kit is a drum-mode Instrument |
-| Oscillator | One sound source and its source settings | Two per Instrument; sampled stereo can use one oscillator |
+| Instrument | A reusable sound: one oscillator, its map, filter, amp, envelopes, LFOs and modulation; saved allocation defaults | Loaded into a Track; saved as WXI; a Kit is a drum-mode Instrument |
+| Oscillator | One sound source and its source settings | One per Instrument; a stereo sample uses two render channels |
 | Sample / Zone | Sample is PCM plus metadata; Zone maps a Sample to key/velocity ranges | Zones reference Sample Pool entries; files persist asset references |
 | Pattern | Musical events and parameter locks addressing Tracks | Project codec supports 128 named slots; Pattern changes preserve Track assignments |
 | Song | An ordered arrangement of Pattern references and repeats | Project codec supports 16 Songs, each with up to 128 entries |
@@ -189,7 +189,7 @@ processors already exist.
 
 ## Stereo, Mono and channel capacity
 
-**Implemented:** Stereo samples preserve both channels by default. Each
+**Implemented:** Stereo samples preserve both channels by default. The
 oscillator exposes a **Mono** boolean, saved with the Instrument, default Off. On explicitly
 combines stereo to `(L + R) / 2`; a native mono sample remains mono in either
 setting. PCM on disk is unchanged. This is independent of mono/legato keyboard
@@ -197,15 +197,15 @@ polyphony modes.
 
 One oscillator can read a stereo waveform: its left and right samples share
 one playback cursor, rate, loop and envelope timing. Stereo requires independent
-left/right filter state. Two oscillator sources feed the note's submix; they do
-not automatically mean two voices.
+left/right filter state. The oscillator's source does not by
+itself mean more than one voice.
 
 Reserve channels for the lifetime of the note, including release:
 
 | Resolved sources in a note | Channel cost |
 |---|---:|
-| Native mono and/or stereo sources with Mono enabled | 1 |
-| Either oscillator preserves a stereo source | 2 |
+| Native mono source, or stereo with Mono enabled | 1 |
+| The oscillator preserves a stereo source | 2 |
 
 A zero-level oscillator can become audible through live edits, so level zero
 alone must not release its reservation. A layered Instrument can resolve one
@@ -297,8 +297,8 @@ implicit consequences of a cap.
 ### Note identity and mono behavior
 
 Use a stable trigger-group identity for every admitted musical note/hit. One
-group contains all resolved layer voices and their channel costs. Two
-oscillators already submix inside one voice; stereo L/R remain inseparable.
+group contains all resolved layer voices and their channel costs. Stereo L/R
+remain inseparable inside one voice.
 Count the musical group once for the user-facing polyphony limit, while
 accounting for every layer slot and render channel against global capacity.
 The live sampler and sequencer now submit each resolved note as one group.
@@ -465,7 +465,7 @@ from the host and console-injected checks.
 ## Oscillator drift backlog
 
 **Backlog only, requested 2026-09-14.** Emulate small pitch differences between
-voices and between an Instrument's oscillators. Default amount should be zero,
+voices. Default amount should be zero,
 so existing sounds retain their tuning.
 
 Candidate behaviors:
@@ -476,8 +476,7 @@ Candidate behaviors:
   voice/oscillator, using a low-frequency oscillator or smoothed random targets.
 - Allow either behavior or a controlled blend, bounded by an amount in cents.
 
-A single Instrument-level amount could scale independent variation for both
-oscillators; optional per-oscillator amounts would offer finer control. A
+A single Instrument-level amount could scale the variation. A
 global device control could be a master scale, but must not silently become
 another owner of saved Instrument tuning. Scope, rate, distribution, retrigger,
 seed/reproducibility and whether combined modes share one total pitch limit
@@ -498,7 +497,7 @@ Stereo acceptance includes independent L/R interpolation/filtering, explicit
 Mono downmix, mixed-cost stealing and release accounting, alternate macro
 capacity builds, Instrument save/load and Apply/Revert, and audible pan/balance.
 Measure before/after DWT callback load at the same workload, then test the full
-budget with both oscillators, streaming audition and active modulation. Host
+budget with stereo oscillators, streaming audition and active modulation. Host
 checks and compile success do not close the hardware or one-hour soak gates.
 
 ## Related

@@ -13,7 +13,6 @@ TEST(KeyMapProtocol, OperationsAndSparseSnapshotRoundTrip) {
         in.revision = 789;
         in.track = 15;
         in.zone = 31;
-        in.oscillator = 1;
         in.op = op;
         in.expected_sample = 65000;
         in.value = {65000, 24, 72, 20, 99, 48};
@@ -97,17 +96,13 @@ TEST(KeyMapProtocol, RejectsInvalidRangesAndIdentity) {
     bad = m;
     bad.track = 16;
     EXPECT_FALSE(IsValidKeyMapOp(bad));
-    bad = m;
-    bad.oscillator = 2;
-    EXPECT_FALSE(IsValidKeyMapOp(bad));
-    m.oscillator = 1;
     EXPECT_TRUE(IsValidKeyMapOp(m));
 }
 
-TEST(KeyMapProtocol, MapModeAndOscillatorPadOperationsRoundTrip) {
+TEST(KeyMapProtocol, MapModeAndPadOperationsRoundTrip) {
     for (const uint8_t op: {INST_OP_GET_PAD_MAP, INST_OP_SET_PAD_SAMPLE, INST_OP_SET_MAP_MODE}) {
         InstOpMessage in(91, 15, op, "");
-        in.reserved = 1;
+        in.reserved = op == INST_OP_SET_MAP_MODE ? 1 : 0;
         in.revision = 876;
         in.pad_index = 14;
         in.pad_sample_id = 65000;

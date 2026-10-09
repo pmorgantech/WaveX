@@ -12,7 +12,7 @@
 // - A stored Zone carries an explicit `index`; the engine's zone array is
 //   sparse. Preserving the index is what keeps "pad 5" pad 5 across a save
 //   that wrote only three zones.
-// - Both maps and all defined Instrument parameter fields have an engine
+// - The map and all defined Instrument parameter fields have an engine
 //   home, even while their render/edit adapters are being completed. Editing
 //   one supported field must not discard another field on save.
 
@@ -36,10 +36,6 @@ static_assert(Sfz::kMaxPath == Protocol::BROWSE_PATH_MAX,
               "the SFZ importer's resolved-path bound must agree too");
 
 namespace InstrumentMap {
-
-// Primary oscillator used by the existing single-map editor/test fixtures.
-// The mapper and loader handle both oscillator maps.
-static constexpr uint8_t kSampleOsc = 0;
 
 /**
  * Which parser a path gets.
@@ -115,7 +111,6 @@ inline void FromFile(const Wxi::InstrumentFile& doc,
     out.instrument.output = doc.output;
     out.instrument.poly_mode = doc.poly_mode;
     out.instrument.allocation = doc.allocation;
-    out.instrument.osc_mix = doc.osc_mix;
     out.instrument.velocity_curve = doc.amp.velocity_curve;
     for (uint8_t e = 0; e < 3; ++e) {
         out.instrument.env[e].attack_s = doc.env[e].attack_s;
@@ -143,66 +138,58 @@ inline void FromFile(const Wxi::InstrumentFile& doc,
     }
 
     uint8_t highest = 0;
-    for (uint8_t o = 0; o < kNumOscillators; ++o) {
-        const Wxi::Oscillator& osc = doc.osc[o];
-        auto& target = out.instrument.osc[o];
-        target.type = static_cast<OscType>(osc.type);
-        target.level = osc.level;
-        target.pan = osc.pan;
-        target.coarse_tune = osc.coarse_tune;
-        target.fine_tune = osc.fine_tune;
-        target.keytrack = osc.keytrack;
-        target.mono = osc.mono;
-        target.playback = osc.playback;
+    const Wxi::Oscillator& osc = doc.osc;
+    auto& target = out.instrument.osc;
+    target.level = osc.level;
+    target.pan = osc.pan;
+    target.coarse_tune = osc.coarse_tune;
+    target.fine_tune = osc.fine_tune;
+    target.keytrack = osc.keytrack;
+    target.mono = osc.mono;
+    target.playback = osc.playback;
 
-        if (target.type != OscType::Sample)
+    for (uint8_t i = 0; i < osc.zone_count && i < Wxi::kMaxZonesPerOsc; ++i) {
+        const Wxi::Zone& src = osc.zones[i];
+        // A stored index this build cannot hold is dropped rather than
+        // wrapped onto another zone, which would overwrite a good one.
+        if (src.index >= kMaxZones)
             continue;
-        for (uint8_t i = 0; i < osc.zone_count && i < Wxi::kMaxZonesPerOsc; ++i) {
-            const Wxi::Zone& src = osc.zones[i];
-            // A stored index this build cannot hold is dropped rather than
-            // wrapped onto another zone, which would overwrite a good one.
-            if (src.index >= kMaxZones)
-                continue;
-            Zone& dst = target.zones[src.index];
-            const uint8_t flat = o * kMaxZones + src.index;
-            dst.sample_id = 0;
-            dst.key_lo = src.key_lo;
-            dst.key_hi = src.key_hi;
-            dst.vel_lo = src.vel_lo;
-            dst.vel_hi = src.vel_hi;
-            dst.root_note = src.root_note;
-            dst.coarse_tune = src.coarse_tune;
-            dst.fine_tune = src.fine_tune;
-            dst.gain = src.gain;
-            dst.pan = src.pan;
-            dst.start_frame = src.start_frame;
-            dst.end_frame = src.end_frame;
-            dst.loop_start = src.loop_start;
-            dst.loop_end = src.loop_end;
-            dst.loop_mode = src.loop_mode;
-            dst.choke_group = src.choke_group;
-            dst.output_bus = src.output_bus;
-            dst.flags = src.flags;
-            dst.cutoff_hz = src.cutoff_hz;
-            dst.attack_s = src.attack_s;
-            dst.decay_s = src.decay_s;
-            dst.sustain = src.sustain;
-            dst.release_s = src.release_s;
-            dst.in_use = true;
+        Zone& dst = target.zones[src.index];
+        const uint8_t flat = src.index;
+        dst.sample_id = 0;
+        dst.key_lo = src.key_lo;
+        dst.key_hi = src.key_hi;
+        dst.vel_lo = src.vel_lo;
+        dst.vel_hi = src.vel_hi;
+        dst.root_note = src.root_note;
+        dst.coarse_tune = src.coarse_tune;
+        dst.fine_tune = src.fine_tune;
+        dst.gain = src.gain;
+        dst.pan = src.pan;
+        dst.start_frame = src.start_frame;
+        dst.end_frame = src.end_frame;
+        dst.loop_start = src.loop_start;
+        dst.loop_end = src.loop_end;
+        dst.loop_mode = src.loop_mode;
+        dst.choke_group = src.choke_group;
+        dst.output_bus = src.output_bus;
+        dst.flags = src.flags;
+        dst.cutoff_hz = src.cutoff_hz;
+        dst.attack_s = src.attack_s;
+        dst.decay_s = src.decay_s;
+        dst.sustain = src.sustain;
+        dst.release_s = src.release_s;
+        dst.in_use = true;
 
-            if (!document_path) {
-                std::strncpy(out.sample_paths[flat], src.path, Sfz::kMaxPath - 1);
-                out.sample_paths[flat][Sfz::kMaxPath - 1] = '\0';
-            } else if (!Sfz::detail::ResolvePath(document_path,
-                                                 nullptr,
-                                                 src.path,
-                                                 out.sample_paths[flat],
-                                                 Sfz::kMaxPath)) {
-                out.sample_paths[flat][0] = '\0';
-            }
-            if (flat >= highest)
-                highest = static_cast<uint8_t>(flat + 1);
+        if (!document_path) {
+            std::strncpy(out.sample_paths[flat], src.path, Sfz::kMaxPath - 1);
+            out.sample_paths[flat][Sfz::kMaxPath - 1] = '\0';
+        } else if (!Sfz::detail::ResolvePath(
+                       document_path, nullptr, src.path, out.sample_paths[flat], Sfz::kMaxPath)) {
+            out.sample_paths[flat][0] = '\0';
         }
+        if (flat >= highest)
+            highest = static_cast<uint8_t>(flat + 1);
     }
     // zone_count is "how far into the sparse array the live zones reach", the
     // same meaning the SFZ importer gives it, not "how many are in use".
@@ -246,7 +233,6 @@ inline bool ToFile(const Instrument& instrument,
     doc.output = instrument.output;
     doc.poly_mode = instrument.poly_mode;
     doc.allocation = instrument.allocation;
-    doc.osc_mix = instrument.osc_mix;
     doc.amp.velocity_curve = instrument.velocity_curve;
     for (uint8_t e = 0; e < 3; ++e) {
         doc.env[e].attack_s = instrument.env[e].attack_s;
@@ -272,55 +258,52 @@ inline bool ToFile(const Instrument& instrument,
         doc.mod_slots[i].flags = instrument.mod_slots[i].flags;
     }
 
-    for (uint8_t o = 0; o < kNumOscillators; ++o) {
-        Wxi::Oscillator& osc = doc.osc[o];
-        const auto& source = instrument.osc[o];
-        osc.type = static_cast<Wxi::OscType>(source.type);
-        osc.level = source.level;
-        osc.pan = source.pan;
-        osc.coarse_tune = source.coarse_tune;
-        osc.fine_tune = source.fine_tune;
-        osc.keytrack = source.keytrack;
-        osc.mono = source.mono;
-        osc.playback = source.playback;
+    Wxi::Oscillator& osc = doc.osc;
+    const auto& source = instrument.osc;
+    osc.level = source.level;
+    osc.pan = source.pan;
+    osc.coarse_tune = source.coarse_tune;
+    osc.fine_tune = source.fine_tune;
+    osc.keytrack = source.keytrack;
+    osc.mono = source.mono;
+    osc.playback = source.playback;
 
-        osc.zone_count = 0;
-        for (uint8_t z = 0; z < kMaxZones; ++z) {
-            const Zone& src = source.zones[z];
-            if (!src.in_use)
-                continue;
-            if (osc.zone_count >= Wxi::kMaxZonesPerOsc)
-                break;
-            Wxi::Zone& dst = osc.zones[osc.zone_count];
-            dst = Wxi::Zone{};
-            dst.index = z;  // the whole point: pad 5 stays pad 5
-            if (!resolver.resolve ||
-                !resolver.resolve(resolver.ctx, src.sample_id, dst.path, sizeof(dst.path)))
-                return false;
-            dst.key_lo = src.key_lo;
-            dst.key_hi = src.key_hi;
-            dst.vel_lo = src.vel_lo;
-            dst.vel_hi = src.vel_hi;
-            dst.root_note = src.root_note;
-            dst.coarse_tune = src.coarse_tune;
-            dst.fine_tune = src.fine_tune;
-            dst.gain = src.gain;
-            dst.pan = src.pan;
-            dst.start_frame = src.start_frame;
-            dst.end_frame = src.end_frame;
-            dst.loop_start = src.loop_start;
-            dst.loop_end = src.loop_end;
-            dst.loop_mode = src.loop_mode;
-            dst.choke_group = src.choke_group;
-            dst.output_bus = src.output_bus;
-            dst.flags = src.flags;
-            dst.cutoff_hz = src.cutoff_hz;
-            dst.attack_s = src.attack_s;
-            dst.decay_s = src.decay_s;
-            dst.sustain = src.sustain;
-            dst.release_s = src.release_s;
-            ++osc.zone_count;
-        }
+    osc.zone_count = 0;
+    for (uint8_t z = 0; z < kMaxZones; ++z) {
+        const Zone& src = source.zones[z];
+        if (!src.in_use)
+            continue;
+        if (osc.zone_count >= Wxi::kMaxZonesPerOsc)
+            break;
+        Wxi::Zone& dst = osc.zones[osc.zone_count];
+        dst = Wxi::Zone{};
+        dst.index = z;  // the whole point: pad 5 stays pad 5
+        if (!resolver.resolve ||
+            !resolver.resolve(resolver.ctx, src.sample_id, dst.path, sizeof(dst.path)))
+            return false;
+        dst.key_lo = src.key_lo;
+        dst.key_hi = src.key_hi;
+        dst.vel_lo = src.vel_lo;
+        dst.vel_hi = src.vel_hi;
+        dst.root_note = src.root_note;
+        dst.coarse_tune = src.coarse_tune;
+        dst.fine_tune = src.fine_tune;
+        dst.gain = src.gain;
+        dst.pan = src.pan;
+        dst.start_frame = src.start_frame;
+        dst.end_frame = src.end_frame;
+        dst.loop_start = src.loop_start;
+        dst.loop_end = src.loop_end;
+        dst.loop_mode = src.loop_mode;
+        dst.choke_group = src.choke_group;
+        dst.output_bus = src.output_bus;
+        dst.flags = src.flags;
+        dst.cutoff_hz = src.cutoff_hz;
+        dst.attack_s = src.attack_s;
+        dst.decay_s = src.decay_s;
+        dst.sustain = src.sustain;
+        dst.release_s = src.release_s;
+        ++osc.zone_count;
     }
     return true;
 }

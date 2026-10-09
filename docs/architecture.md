@@ -403,12 +403,12 @@ The target has `WAVEX_NUM_VOICES` runtime voices (8 today, measured; one
 constant in `hardware_config.h`, independent of the analog board's fixed 8). A
 **Voice** is an allocated renderer, not a saved sound or UI entity. A note or
 sequencer event is addressed to a Track, resolved through that Track's
-Instrument — two typed oscillators feeding a submix, one filter, and an amp,
+Instrument — one sample-player oscillator feeding one filter and an amp,
 with three envelopes, two per-voice LFOs and a mod matrix
 (`features/track-and-patch-model.md` §3) — and only then allocated a Voice:
 
 ```text
-note / step -> Track -> Instrument -> osc 1 + osc 2 -> submix -> filter -> amp/pan -> Voice buffer -> output sink
+note / step -> Track -> Instrument -> oscillator -> filter -> amp/pan -> Voice buffer -> output sink
 ```
 
 An asset's PCM encoding does not determine its oscillator behavior. Sampler and
@@ -427,14 +427,13 @@ sample Zone with a very short loop, and arbitrary sample loop markers do not
 become wavetable frame metadata. The complete boundary and its real-time rules
 are in `features/oscillator-sources.md`.
 
-The sampler implementation targets a Sample oscillator (streamed or
-RAM-resident) in each of an Instrument's two oscillator slots, plus the common
-filter/envelope/modulation path. Optional VA, noise, and wavetable sources
-remain deferred; the wavetable's slot, type value and mod destination are
-reserved, and none is part of the current roadmap phase.
+The sampler implementation targets a single Sample oscillator (streamed or
+RAM-resident) per Instrument, plus the common filter/envelope/modulation path.
+The Instrument has no oscillator type field. Optional VA, noise, and wavetable
+sources remain deferred and none is part of the current roadmap phase.
 
 **Implementation status (as-built sampler path):** the RAM sampler admits
-whole musical notes, including up to four layers with paired sample oscillators,
+whole musical notes, including up to four layers,
 against the configured eight-channel budget. Native stereo consumes two channels;
 explicit Mono consumes one. Stable group identities scope stealing and release.
 Same-frame sequencer events plan from immutable zone metadata first, then copy
@@ -513,7 +512,7 @@ not require an available Track.
 ```text
 Project
 ├── Sample Pool       <- Sample-oscillator maps reference resident Samples
-├── Instrument Pool   -> 128 numbered slots -> Instruments -> two typed Oscillators -> Sample maps
+├── Instrument Pool   -> 128 numbered slots -> Instruments -> one sample Oscillator -> Sample maps
 ├── Tracks[16]        -> Instrument slot references + MIDI/performance/mix
 ├── Patterns          -> note/trigger/lock rows addressed to Tracks
 ├── Scenes            -> performance-state snapshots; no duplicated content
@@ -527,7 +526,7 @@ Bank (.wxb): a saved 128-slot Instrument set; Load Bank fills the Instrument Poo
 |---|---|
 | Sample | Sample Pool owns PCM and metadata. Runtime IDs are boot-scoped; files use asset paths. Explicit imports remain resident until an explicit unload or Project replacement. |
 | Sample map / Multisample | Each Sample oscillator initially owns its key/velocity Zones, root notes and playback overrides. Zones reference Samples; they do not own PCM. Reusable standalone maps are deferred. |
-| Instrument | Instrument Pool owns one named sound definition in a numbered slot (1–128 on screen, 0–127 in files and on the wire), including both oscillators and sound controls. A Kit is a drum-mode Instrument with a pad view of the maps. It survives zero Track references. Every occupied slot is fully resident and playable. |
+| Instrument | Instrument Pool owns one named sound definition in a numbered slot (1–128 on screen, 0–127 in files and on the wire), including its oscillator and sound controls. A Kit is a drum-mode Instrument with a pad view of the maps. It survives zero Track references. Every occupied slot is fully resident and playable. |
 | Track | Sixteen musical destinations; each references zero or one Instrument slot by number. Unassign clears the reference and retires that Track's notes, retaining the Instrument and its edits. |
 | Bank | A saved Instrument set: one `.wxb` file of 128 slots that maps one-to-one onto the Instrument Pool. It is a file only; there is no separately open or resident Bank. |
 | Voice | Temporary callback-owned playback state admitted for a note, with its originating Track or audition owner. Never a saved user object or an editor target. |
@@ -885,9 +884,9 @@ reducing source/note coverage or the separate 64 KiB stack reservation.
 3. **Sampler Instrument workflow**: the Zone model, SFZ import, the shared
    selected Track and the Sample Pool (one indexed, refcounted registry;
    imports on any number of Tracks share samples by path), pad mapping, WXI
-   save/load, Banks, two oscillators, saved polyphony controls and Mono held-key
+   save/load, Banks, a single oscillator, saved polyphony controls and Mono held-key
    fallback exist. Melodic lanes, gates and note recording are implemented;
-   hardware acceptance remains open. Oscillator-mix and LFO-rate modulation
+   hardware acceptance remains open. LFO-rate modulation
    destinations and live Play-control lock capture are implemented, with
    selected two-board checks recorded in HV-029. Codec-input and internal
    post-master recording, Track-performance arpeggiator, session-global LFO editing,
@@ -917,8 +916,9 @@ reducing source/note coverage or the separate 64 KiB stack reservation.
    results do not close reboot, interrupted-save, SD recovery or loaded-audio
    gates. See [Project persistence](features/project-persistence.md),
    [Bank persistence](features/bank-persistence.md) and the roadmap.
-10. **Wavetable source**: the typed boundary and its oscillator slot are
-    defined, but the renderer is intentionally unscheduled until promoted from
+10. **Wavetable source**: the typed boundary is
+    defined as a design only (the Instrument has no wavetable slot or type
+    field), and the renderer is intentionally unscheduled until promoted from
     `roadmap.md` after the sampler/Instrument/sequencer gates.
 
 ## Debug console transport (as-built, 2026-09-19)

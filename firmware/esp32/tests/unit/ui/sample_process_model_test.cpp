@@ -8,7 +8,6 @@ SampleProcessOpMessage Mutation() {
     SampleProcessOpMessage r;
     r.request_id = 77;
     r.track = 3;
-    r.oscillator = 1;
     r.zone = 5;
     r.sample_id = 123;
     r.revision = 4;
@@ -18,7 +17,6 @@ SampleProcessOpMessage Mutation() {
 SampleProcessStatusMessage Status() {
     SampleProcessStatusMessage s;
     s.track = 3;
-    s.oscillator = 1;
     s.zone = 5;
     s.sample_id = 123;
     s.revision = 4;

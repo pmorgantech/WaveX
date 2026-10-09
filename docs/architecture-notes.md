@@ -39,7 +39,7 @@ stereo handling and bounded audio work (principles 1, 5, 6, 12 and 14).
 The ASR's Mode + Page + parameter address makes expert navigation repeatable.
 For WaveX, favor stable root jumps and visible tabs/softkeys, retaining the
 selected Track and sound context across them. A proposed context such as
-`T3 · Piano / Osc 2 / Zone 7` would make the target and scope of an edit clear.
+`T3 · Piano / Zone 7` would make the target and scope of an edit clear.
 It describes UI selection, never an allocated runtime Voice.
 
 Keep three kinds of action distinguishable within the existing navigation:
@@ -57,7 +57,7 @@ from resident sounds. Direct shortcuts should supplement visible navigation.
 
 **Candidate: select-by-playing.** An explicit selection mode could locate a
 Zone from a key/pad and velocity, then pin it for editing. Ordinary playing
-must not silently move the edit target. Overlapping Zones and two oscillators
+must not silently move the edit target. Overlapping Zones
 require a visible choice among matches; display the stable Zone slot, not a
 transient voice number. This remains a proposal.
 

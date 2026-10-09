@@ -125,7 +125,9 @@ class ModulatorModel {
                              : field == 2 ? 32767
                              : field == 3 ? 2
                                           : 1;
-            if (field >= 5 || value < low || value > high)
+            if (field >= 5 || value < low || value > high ||
+                (field == 1 &&
+                 !WaveX::Protocol::IsValidInstModDestination(static_cast<uint8_t>(value))))
                 return false;
             switch (field) {
                 case 0:

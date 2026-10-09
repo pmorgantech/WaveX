@@ -9,12 +9,11 @@ namespace KitEdit {
 // File-safe, nonempty ASCII names; one source for UI/wire validation is in
 // protocol.h. This helper tests whether a map can be edited without hiding
 // imported ranges/layers outside the sixteen fixed pads.
-inline bool Editable(const Instrument& ins, uint8_t oscillator = 0) {
-    if (oscillator >= kNumOscillators || ins.origin == InstrumentOrigin::None ||
-        ins.mode != InstrumentMode::Drum || ins.osc[oscillator].type == OscType::Wavetable)
+inline bool Editable(const Instrument& ins) {
+    if (ins.origin == InstrumentOrigin::None || ins.mode != InstrumentMode::Drum)
         return false;
     for (uint8_t i = 0; i < kMaxZones; ++i) {
-        const auto& z = ins.osc[oscillator].zones[i];
+        const auto& z = ins.osc.zones[i];
         if (!z.in_use)
             continue;
         if (i >= Protocol::INST_PAD_COUNT || z.key_lo != Protocol::INST_PAD_FIRST_NOTE + i ||
@@ -31,32 +30,26 @@ inline bool SetMode(Instrument& ins, uint8_t mode) {
     if (mode == static_cast<uint8_t>(ins.mode))
         return true;
     if (mode == 1)
-        for (const auto& osc: ins.osc) {
-            if (osc.type == OscType::Wavetable)
+        for (uint8_t i = Protocol::INST_PAD_COUNT; i < kMaxZones; ++i)
+            if (ins.osc.zones[i].in_use)
                 return false;
-            for (uint8_t i = Protocol::INST_PAD_COUNT; i < kMaxZones; ++i)
-                if (osc.zones[i].in_use)
-                    return false;
-        }
-    for (auto& osc: ins.osc)
-        for (uint8_t i = 0; i < kMaxZones; ++i) {
-            auto& z = osc.zones[i];
-            if (!z.in_use)
-                continue;
-            if (mode == 1) {
-                z.key_lo = z.key_hi = static_cast<uint8_t>(Protocol::INST_PAD_FIRST_NOTE + i);
-                z.vel_lo = 1;
-                z.vel_hi = 127;
-                z.flags |= ZONE_FLAG_ONE_SHOT;
-            } else
-                z.flags &= static_cast<uint8_t>(~ZONE_FLAG_ONE_SHOT);
-        }
+    for (uint8_t i = 0; i < kMaxZones; ++i) {
+        auto& z = ins.osc.zones[i];
+        if (!z.in_use)
+            continue;
+        if (mode == 1) {
+            z.key_lo = z.key_hi = static_cast<uint8_t>(Protocol::INST_PAD_FIRST_NOTE + i);
+            z.vel_lo = 1;
+            z.vel_hi = 127;
+            z.flags |= ZONE_FLAG_ONE_SHOT;
+        } else
+            z.flags &= static_cast<uint8_t>(~ZONE_FLAG_ONE_SHOT);
+    }
     ins.mode = static_cast<InstrumentMode>(mode);
     return true;
 }
-inline void Assign(
-    Instrument& ins, uint8_t pad, uint16_t sample, uint8_t choke, uint8_t oscillator = 0) {
-    auto& z = ins.osc[oscillator].zones[pad];
+inline void Assign(Instrument& ins, uint8_t pad, uint16_t sample, uint8_t choke) {
+    auto& z = ins.osc.zones[pad];
     // Sample assignment preserves that pad's edits; removal resets its zone.
     if (!sample) {
         z = Zone{};
@@ -65,7 +58,6 @@ inline void Assign(
     if (!z.in_use)
         z.loop_mode = ZONE_LOOP_OFF;
     z.in_use = true;
-    ins.osc[oscillator].type = OscType::Sample;
     z.sample_id = sample;
     z.key_lo = z.key_hi = static_cast<uint8_t>(Protocol::INST_PAD_FIRST_NOTE + pad);
     z.root_note = 60;
@@ -83,9 +75,9 @@ inline uint16_t SoundWire(float value, float scale, uint16_t maximum) {
     return scaled >= maximum ? maximum : static_cast<uint16_t>(scaled + 0.5f);
 }
 inline void ReadSound(const Instrument& ins, uint8_t pad, Protocol::InstPadSoundSyncMessage& out) {
-    if (pad >= Protocol::INST_PAD_COUNT || !Editable(ins) || !ins.osc[0].zones[pad].in_use)
+    if (pad >= Protocol::INST_PAD_COUNT || !Editable(ins) || !ins.osc.zones[pad].in_use)
         return;
-    const auto& z = ins.osc[0].zones[pad];
+    const auto& z = ins.osc.zones[pad];
     out.valid = 1;
     out.sample_id = z.sample_id;
     out.own = (z.flags & ZONE_FLAG_OWN_FILTER_ENV) != 0;
@@ -98,7 +90,7 @@ inline bool SetSound(Instrument& ins, const Protocol::InstPadSoundOpMessage& m) 
     using namespace Protocol;
     if (!IsValidPadSoundOp(m) || m.op == PAD_SOUND_GET || !Editable(ins))
         return false;
-    auto& z = ins.osc[0].zones[m.pad];
+    auto& z = ins.osc.zones[m.pad];
     if (!z.in_use || z.sample_id != m.sample_id)
         return false;
     if (m.op == PAD_SOUND_INHERIT) {
@@ -132,10 +124,9 @@ inline bool SetSound(Instrument& ins, const Protocol::InstPadSoundOpMessage& m) 
     return true;
 }
 inline bool Uses(const Instrument& ins, uint16_t sample) {
-    for (const auto& oscillator: ins.osc)
-        for (const auto& z: oscillator.zones)
-            if (z.in_use && z.sample_id == sample)
-                return true;
+    for (const auto& z: ins.osc.zones)
+        if (z.in_use && z.sample_id == sample)
+            return true;
     return false;
 }
 }  // namespace KitEdit

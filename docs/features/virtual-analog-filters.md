@@ -339,8 +339,8 @@ under the already failing full workload.
 | 2 expensive stereo | 8 | 4 |
 
 Stereo weights need measurement too; this example conservatively charges twice
-the mono cost. Two oscillators submix ahead of the filter, so they do not imply
-two filters per channel. Multilayer notes can consume several rows' worth of
+the mono cost. An Instrument has one oscillator ahead of the filter (it formerly had two
+submixed), so it never implies two filters per channel. Multilayer notes can consume several rows' worth of
 resources; eight channels never guaranteed eight musical notes.
 
 Calibrate units against **total callback peaks**, allowing separately for

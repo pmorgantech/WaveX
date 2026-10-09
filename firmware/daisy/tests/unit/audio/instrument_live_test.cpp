@@ -27,8 +27,8 @@ class InstrumentLiveTest : public ::testing::Test {
         zone.in_use = true;
         zone.sample_id = 1;
     }
-    VoiceTriggerParams TriggerParams(uint8_t note = 60, uint8_t osc = 0) {
-        return PrepareZoneTrigger(ins, zone, ref, 0, note, 127, osc);
+    VoiceTriggerParams TriggerParams(uint8_t note = 60) {
+        return PrepareZoneTrigger(ins, zone, ref, 0, note, 127);
     }
     void Live(uint8_t track = 0) {
         VoiceLiveParams p;
@@ -45,70 +45,51 @@ class InstrumentLiveTest : public ::testing::Test {
         return peak;
     }
 };
-TEST_F(InstrumentLiveTest, SilentSourcesAndInstrumentGainCanBeRaisedWithoutRetrigger) {
-    ins.osc[1].type = OscType::Sample;
-    ins.osc[1].level = 0;
-    ins.osc_mix = 1;
+TEST_F(InstrumentLiveTest, SilentSourceAndInstrumentGainCanBeRaisedWithoutRetrigger) {
+    ins.osc.level = 0;
     ins.trim_gain = 0;
     ref.gain_mul = .8f;
     zone.gain = .25f;
     auto p = TriggerParams();
-    zone.gain = .5f;
-    auto secondary = TriggerParams(60, 1);
-    PairOscillatorTrigger(p, secondary);
     WaveX::Sequencer::ParamLock gain{WaveX::Protocol::PARAM_GAIN, 16384};
     ApplyParamLocks(p, &gain, 1);
     vm.Trigger(p);
     EXPECT_FLOAT_EQ(Render(), 0);
     const auto frame = vm.GetVoice(0).phase.Frame();
-    const auto second_frame = vm.GetVoice(0).secondary.phase.Frame();
     const auto age = vm.GetVoice(0).age;
     ins.trim_gain = .5f;
-    ins.osc_mix = .25f;
-    ins.osc[0].level = .8f;
-    ins.osc[1].level = .6f;
+    ins.osc.level = .8f;
     Live();
     const auto& v = vm.GetVoice(0);
     EXPECT_EQ(v.phase.Frame(), frame);
-    EXPECT_EQ(v.secondary.phase.Frame(), second_frame);
     EXPECT_EQ(v.age, age);
-    EXPECT_NEAR(v.gain, .25f, 1e-6);
-    EXPECT_NEAR(v.source_level, .12f, 1e-6);
-    EXPECT_NEAR(v.secondary.source_level, .06f, 1e-6);
-    EXPECT_GT(Render(), .005f);
+    EXPECT_NEAR(v.gain, .05f, 1e-6);
+    EXPECT_NEAR(v.source_level, .8f, 1e-6);
+    EXPECT_GT(Render(), .001f);
     ins.trim_gain = 0;
     Live();
     EXPECT_FLOAT_EQ(Render(), 0);
     ins.trim_gain = .5f;
     Live();
-    EXPECT_GT(Render(), .005f);
+    EXPECT_GT(Render(), .001f);
     EXPECT_EQ(v.age, age);
 }
-TEST_F(InstrumentLiveTest, KeyTrackingAndIndependentTuningKeepThePlayedNoteAndCursor) {
-    ins.osc[0].keytrack = 0;
-    ins.osc[0].coarse_tune = 12;
+TEST_F(InstrumentLiveTest, KeyTrackingAndTuningKeepThePlayedNoteAndCursor) {
+    ins.osc.keytrack = 0;
+    ins.osc.coarse_tune = 12;
     zone.coarse_tune = 12;
     auto p = TriggerParams(72);
-    ins.osc[1].type = OscType::Sample;
-    zone.root_note = 48;
-    zone.coarse_tune = -12;
-    auto second = TriggerParams(72, 1);
-    PairOscillatorTrigger(p, second);
     vm.Trigger(p);
     Render();
     const auto frame = vm.GetVoice(0).phase.Frame();
     EXPECT_FLOAT_EQ(vm.GetVoice(0).base_increment, 4);
-    EXPECT_FLOAT_EQ(vm.GetVoice(0).secondary.base_increment, 2);
-    ins.osc[0].keytrack = 1;
-    ins.osc[1].coarse_tune = -12;
+    ins.osc.keytrack = 1;
     Live();
     EXPECT_FLOAT_EQ(vm.GetVoice(0).base_increment, 8);
-    EXPECT_FLOAT_EQ(vm.GetVoice(0).secondary.base_increment, 1);
     EXPECT_EQ(vm.GetVoice(0).phase.Frame(), frame);
     ins.mode = InstrumentMode::Drum;
     Live();
     EXPECT_FLOAT_EQ(vm.GetVoice(0).base_increment, 4);
-    EXPECT_FLOAT_EQ(vm.GetVoice(0).secondary.base_increment, .25f);
 }
 TEST_F(InstrumentLiveTest, ZonePanAndLocksSurviveOtherControlsAndOtherTracks) {
     zone.pan = .2f;
@@ -191,8 +172,8 @@ TEST_F(InstrumentLiveTest, ModulatorUpdatesPreserveEnvelopeAndLfoPhases) {
     EXPECT_NEAR(v.env2.Level(), releasing - .01f, 1e-5);
 }
 TEST_F(InstrumentLiveTest, PreparedMapRetainsActualNoteWhenKeyTrackingStartsDisabled) {
-    ins.osc[0].keytrack = 0;
-    ins.osc[0].zones[0] = zone;
+    ins.osc.keytrack = 0;
+    ins.osc.zones[0] = zone;
     SampleResolver resolver{
         &ref, [](const void* c, uint16_t) { return *static_cast<const SampleRef*>(c); }};
     SequencerVoiceMap map;
@@ -201,7 +182,7 @@ TEST_F(InstrumentLiveTest, PreparedMapRetainsActualNoteWhenKeyTrackingStartsDisa
     ASSERT_EQ(map.Resolve(0, 72, 127, p), 1);
     vm.Trigger(p[0]);
     EXPECT_FLOAT_EQ(vm.GetVoice(0).increment, 1);
-    ins.osc[0].keytrack = 1;
+    ins.osc.keytrack = 1;
     Live();
     EXPECT_FLOAT_EQ(vm.GetVoice(0).increment, 2);
 }
@@ -214,7 +195,7 @@ TEST_F(InstrumentLiveTest, MonoChangesNextNotesAndRevertsWithoutReallocatingHeld
     ASSERT_EQ(vm.ActiveChannelCount(), 2);
     InstrumentSoundUndo undo;
     undo.Capture(ins);
-    ins.osc[0].mono = true;
+    ins.osc.mono = true;
     Live();
     EXPECT_EQ(vm.ActiveChannelCount(), 2);
     auto second = TriggerParams(62);
@@ -222,7 +203,7 @@ TEST_F(InstrumentLiveTest, MonoChangesNextNotesAndRevertsWithoutReallocatingHeld
     vm.Trigger(second);
     EXPECT_EQ(vm.ActiveChannelCount(), 3);
     ASSERT_TRUE(undo.Revert(ins));
-    EXPECT_FALSE(ins.osc[0].mono);
+    EXPECT_FALSE(ins.osc.mono);
     Live();
     EXPECT_EQ(vm.ActiveChannelCount(), 3);
     EXPECT_FALSE(TriggerParams().mono);
@@ -360,16 +341,12 @@ TEST_F(InstrumentLiveTest, ResonanceLockAndStolenVoiceKeepIndependentBaseAndModu
     EXPECT_FLOAT_EQ(vm.GetVoice(0).filter.Resonance(), .9f);
 }
 
-TEST_F(InstrumentLiveTest, IndependentPitchRoutesKeepTuningCursorsAndTrackOwnership) {
-    ins.osc[1].type = OscType::Sample;
-    ins.osc[1].coarse_tune = 12;
+TEST_F(InstrumentLiveTest, OscillatorPitchRouteKeepsTuningCursorAndTrackOwnership) {
     auto p = TriggerParams();
-    PairOscillatorTrigger(p, TriggerParams(60, 1));
     vm.Trigger(p);
     p.track = 1;
     vm.Trigger(p);
     ins.mod_slots[0] = {SRC_VELOCITY, DEST_OSC1_PITCH, 32767, CURVE_LINEAR, 0};
-    ins.mod_slots[1] = {SRC_VELOCITY, DEST_OSC2_PITCH, -32767, CURVE_LINEAR, 0};
     ModSlotResolver routes{&ins, [](const void* c, uint8_t track) -> const ModSlot* {
                                return track == 0 ? static_cast<const Instrument*>(c)->mod_slots
                                                  : nullptr;
@@ -380,45 +357,35 @@ TEST_F(InstrumentLiveTest, IndependentPitchRoutesKeepTuningCursorsAndTrackOwners
     Render();
     const float up = std::pow(2.f, 2.f / 12);
     EXPECT_NEAR(v.increment, up, 1e-6);
-    EXPECT_NEAR(v.secondary.increment, 2.f / up, 1e-6);
     EXPECT_FLOAT_EQ(vm.GetVoice(1).increment, 1);
-    EXPECT_FLOAT_EQ(vm.GetVoice(1).secondary.increment, 2);
     const auto frame = v.phase.Frame();
-    const auto second = v.secondary.phase.Frame();
     const auto age = v.age;
-    ins.osc[0].coarse_tune = 12;
+    ins.osc.coarse_tune = 12;
     Live();
     EXPECT_EQ(v.phase.Frame(), frame);
-    EXPECT_EQ(v.secondary.phase.Frame(), second);
     Render();
     EXPECT_NEAR(v.increment, 2 * up, 1e-6);
-    EXPECT_NEAR(v.secondary.increment, 2 / up, 1e-6);
     ins.mod_slots[0] = {};
-    ins.mod_slots[1] = {};
     vm.TickModulation(routes, {}, 48);
     Render();
     EXPECT_FLOAT_EQ(v.increment, 2);
-    EXPECT_FLOAT_EQ(v.secondary.increment, 2);
     EXPECT_GT(v.phase.Frame(), frame);
-    EXPECT_GT(v.secondary.phase.Frame(), second);
     EXPECT_EQ(v.age, age);
 }
-TEST_F(InstrumentLiveTest, OscillatorTwoOnlyAndPreviewSourcesUseTheirActualIdentity) {
-    ins.osc[1].type = OscType::Sample;
-    vm.Trigger(TriggerParams(60, 1));
+TEST_F(InstrumentLiveTest, PreviewSourcesStayCommonOnly) {
+    vm.Trigger(TriggerParams());
     auto p = TriggerParams();
-    p.oscillator = 0xFF;
+    p.instrument_source = false;
     vm.Trigger(p);
     ins.mod_slots[0] = {SRC_VELOCITY, DEST_OSC1_PITCH, 32767, CURVE_LINEAR, 0};
-    ins.mod_slots[1] = {SRC_VELOCITY, DEST_OSC2_PITCH, -32767, CURVE_LINEAR, 0};
-    ins.mod_slots[2] = {SRC_VELOCITY, DEST_PITCH, 32767, CURVE_LINEAR, 0};
+    ins.mod_slots[1] = {SRC_VELOCITY, DEST_PITCH, 32767, CURVE_LINEAR, 0};
     ModSlotResolver routes{
         &ins, [](const void* c, uint8_t) { return static_cast<const Instrument*>(c)->mod_slots; }};
     vm.TickModulation(routes, {}, 48);
     Render();
-    EXPECT_EQ(vm.GetVoice(0).oscillator, 1);
-    EXPECT_EQ(vm.GetVoice(0).secondary.sample, nullptr);
-    EXPECT_NEAR(vm.GetVoice(0).increment, 1, 1e-6);
+    EXPECT_TRUE(vm.GetVoice(0).instrument_source);
+    EXPECT_FALSE(vm.GetVoice(1).instrument_source);
+    EXPECT_NEAR(vm.GetVoice(0).increment, std::pow(2.f, 4.f / 12), 1e-6);
     EXPECT_NEAR(vm.GetVoice(1).increment, std::pow(2.f, 2.f / 12), 1e-6);
 }
 TEST_F(InstrumentLiveTest, PitchLockAndStolenVoiceDoNotInheritOscillatorModulation) {
@@ -449,43 +416,8 @@ TEST_F(InstrumentLiveTest, PitchLockAndStolenVoiceDoNotInheritOscillatorModulati
     vm.TickModulation(routes, {}, 48);
     Render();
     vm.Trigger(TriggerParams());
-    EXPECT_FLOAT_EQ(vm.GetVoice(0).mod_oscillator_pitch_mul[0], 1);
-    EXPECT_FLOAT_EQ(vm.GetVoice(0).mod_oscillator_pitch_mul[1], 1);
+    EXPECT_FLOAT_EQ(vm.GetVoice(0).mod_oscillator_pitch_mul, 1);
     EXPECT_FLOAT_EQ(vm.GetVoice(0).increment, .5f);
-}
-
-TEST_F(InstrumentLiveTest, MixModulationRecoversSilentOscillatorAndHonorsLiveBase) {
-    ins.osc[1].type = OscType::Sample;
-    ins.osc[0].level = .8f;
-    ins.osc[1].level = .6f;
-    ins.osc_mix = 0;
-    zone.gain = .5f;
-    auto params = TriggerParams();
-    auto second = TriggerParams(60, 1);
-    PairOscillatorTrigger(params, second);
-    vm.Trigger(params);
-    ModSlot slots[kMaxModSlots]{};
-    slots[0] = {SRC_MODWHEEL, DEST_OSC_MIX, 32767, 0, 0};
-    ModSlotResolver resolver{slots,
-                             [](const void* p, uint8_t) { return static_cast<const ModSlot*>(p); }};
-    ModSources sources;
-    sources.modwheel = 1;
-    vm.TickModulation(resolver, sources, 48);
-    const auto& voice = vm.GetVoice(0);
-    EXPECT_FLOAT_EQ(voice.SourceLevel(voice), 0);
-    EXPECT_NEAR(voice.SourceLevel(voice.secondary), .3f, 1e-6);
-    ins.osc_mix = .25f;
-    ins.osc[1].level = .2f;
-    Live();
-    sources.modwheel = .25f;
-    vm.TickModulation(resolver, sources, 48);
-    EXPECT_NEAR(voice.SourceLevel(voice), .2f, 1e-6);
-    EXPECT_NEAR(voice.SourceLevel(voice.secondary), .05f, 1e-6);
-    slots[0] = {};
-    vm.TickModulation(resolver, sources, 48);
-    EXPECT_NEAR(voice.SourceLevel(voice), .3f, 1e-6);
-    EXPECT_NEAR(voice.SourceLevel(voice.secondary), .025f, 1e-6);
-    EXPECT_GT(Render(), 0);
 }
 
 TEST_F(InstrumentLiveTest, RateRoutesHaveOneBlockDelayAndClearingPreservesPhase) {
@@ -511,39 +443,14 @@ TEST_F(InstrumentLiveTest, RateRoutesHaveOneBlockDelayAndClearingPreservesPhase)
     vm.TickModulation(resolver, {}, 48);
     EXPECT_NEAR(voice.lfo[0].Phase(), phase + .001f, .00001f);
 }
-TEST_F(InstrumentLiveTest, MixRouteUsesLoneOscillatorTwoIdentityAndPreservesZeroLevel) {
-    ins.osc[1].type = OscType::Sample;
-    ins.osc[1].level = .6f;
-    ins.osc_mix = 0;
-    zone.gain = .5f;
-    vm.Trigger(TriggerParams(60, 1));
-    ModDestinations mod;
-    mod.oscillator_mix_offset = 1;
-    auto& voice = const_cast<Voice&>(vm.GetVoice(0));
-    voice.SetBlockModulation(mod);
-    EXPECT_NEAR(voice.SourceLevel(voice), .6f, 1e-6);
-    EXPECT_NEAR(voice.gain, .5f, 1e-6);
-    ins.osc[1].level = 0;
+TEST_F(InstrumentLiveTest, PlaybackIsPreparedAtTriggerAndDoesNotMutateHeldNotes) {
+    ins.osc.playback = 2;
+    auto params = TriggerParams();
+    EXPECT_EQ(params.playback, 2);
+    vm.Trigger(params);
+    EXPECT_EQ(vm.GetVoice(0).playback, 2);
+    ins.osc.playback = 0;
     Live();
-    EXPECT_EQ(voice.SourceLevel(voice), 0);
-}
-
-TEST_F(InstrumentLiveTest, ReconstructionIsPreparedPerOscillatorAndDoesNotMutateHeldNotes) {
-    ins.osc[1].type = OscType::Sample;
-    ins.osc[1].playback = 2;
-    auto first = TriggerParams();
-    auto second = TriggerParams(60, 1);
-    EXPECT_FALSE(first.playback);
-    EXPECT_EQ(second.playback, 2);
-    PairOscillatorTrigger(first, second);
-    vm.Trigger(first);
-    EXPECT_FALSE(vm.GetVoice(0).playback);
-    EXPECT_EQ(vm.GetVoice(0).secondary.playback, 2);
-    ins.osc[0].playback = true;
-    ins.osc[1].playback = false;
-    Live();
-    EXPECT_FALSE(vm.GetVoice(0).playback);
-    EXPECT_EQ(vm.GetVoice(0).secondary.playback, 2);
-    EXPECT_TRUE(TriggerParams().playback);
-    EXPECT_FALSE(TriggerParams(60, 1).playback);
+    EXPECT_EQ(vm.GetVoice(0).playback, 2);
+    EXPECT_FALSE(TriggerParams().playback);
 }

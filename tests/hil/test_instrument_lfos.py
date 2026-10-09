@@ -49,10 +49,10 @@ def test_two_voice_lfos_survive_wxi_recall(daisy, sequence_samples):
     assert daisy.cmd("LFO", 0, 0)["rate"] == "10"
     name = "HIL LFO " + str(int(time.time()))
     _instrument(daisy, 880004, 5, name)
-    _wait_osc(daisy, 0, 0, busy=0, completed=880004, error=0)
+    _wait_osc(daisy, 0, busy=0, completed=880004, error=0)
     daisy.bind_track(0, 0)
     _instrument(daisy, 880005, 2, "0:/wavex/instruments/" + name + ".wxi")
-    _wait_osc(daisy, 0, 0, busy=0, valid=1, zones=1)
+    _wait_osc(daisy, 0, busy=0, valid=1, zones=1)
     restored = daisy.cmd("LFO", 0, 1)
     for key in (
         "wave",
@@ -75,9 +75,9 @@ def test_touch_lfo_preview_apply_revert_and_save(  # noqa: E501
 ):
     esp = esp32
     _instrument(daisy, 881001, 4, "HIL LFO UI")
-    _wait_osc(daisy, 0, 0, completed=881001, error=0)
+    _wait_osc(daisy, 0, completed=881001, error=0)
     _instrument(daisy, 881002, 7, sample=sequence_samples[0])
-    _wait_osc(daisy, 0, 0, completed=881002, error=0, zones=1)
+    _wait_osc(daisy, 0, completed=881002, error=0, zones=1)
     esp.home()
     esp.track(0)
     esp.open_menu("Instrument")
@@ -135,12 +135,12 @@ def test_touch_lfo_preview_apply_revert_and_save(  # noqa: E501
     )
     name = "HIL LFO UI " + str(int(time.time()))
     _instrument(daisy, 881003, 5, name)
-    _wait_osc(daisy, 0, 0, completed=881003, busy=0, error=0)
+    _wait_osc(daisy, 0, completed=881003, busy=0, error=0)
     assert daisy.cmd("EDIT", 0)["dirty"] == "0"
     esp.home()
     daisy.bind_track(0, 0)
     _instrument(daisy, 881004, 2, "0:/wavex/instruments/" + name + ".wxi")
-    _wait_osc(daisy, 0, 0, busy=0, valid=1, zones=1)
+    _wait_osc(daisy, 0, busy=0, valid=1, zones=1)
     esp.open_menu("Instrument")
     esp.wait_state(oscready=1, oscvalid=1)
     esp.page("TAB", "LFO")

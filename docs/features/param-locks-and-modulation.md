@@ -1,14 +1,14 @@
 # Parameter Locks & Modulation Matrix — Design
 
 **Status**: Voice-scoped parameter locks, touch editing and live Play-control
-capture are implemented. The saved Instrument matrix offers oscillator mix,
-OSC1/OSC2 pitch, cutoff, resonance, gain, pan and both per-voice LFO rates.
+capture are implemented. The saved Instrument matrix offers oscillator
+pitch, cutoff, resonance, gain, pan and both per-voice LFO rates.
 CC1/channel pressure, three envelopes and two per-voice LFOs are available as
 sources. Callback capacity and physical acceptance remain open; see
 [the hardware checklist](../hardware-validation.md). Session-global LFO editing,
 held-step encoder locks and eviction notices are implemented. Wavetable positions
 and analog/group locks remain targets.
-**Dependencies**: sequencer step scheduler (Phase 2), `instrument-model.md` (matrix slots are instrument-scoped), voice manager (done). **Revised 2026-09-04**: the two-oscillator Instrument (`track-and-patch-model.md` §3.1) fixes the source/destination set this matrix serves — three envelopes, two per-voice LFOs, one global LFO, oscillator and wavetable-position destinations — appended to the enums below, never renumbered.
+**Dependencies**: sequencer step scheduler (Phase 2), `instrument-model.md` (matrix slots are instrument-scoped), voice manager (done). **Revised 2026-09-04**: the Instrument (`track-and-patch-model.md` §3.1; reduced to one oscillator by Stage 1 of the Voice/Preset roadmap, which retired destination ids 7 and 8) fixes the source/destination set this matrix serves — three envelopes, two per-voice LFOs, one global LFO and the oscillator pitch destination — appended to the enums below, never renumbered.
 **Lineage**: two ancestries deliberately fused — Elektron parameter locks (per-step sound design) and the E-mu EIII **realtime controls matrix** (velocity/wheel/pedal → pitch, filter, level, LFO amount, attack — routed, not hardwired).
 
 ---
@@ -99,8 +99,9 @@ struct ModSlot {
 `firmware/daisy/src/audio/mod_matrix.hpp`, mirrored as raw bytes in
 `firmware/shared/spi_protocol/protocol.h`. The five fields are source,
 destination, signed depth, curve and flags. Current destinations include
-cutoff, gain, pitch, pan, resonance, OSC1_PITCH, OSC2_PITCH, OSC_MIX,
-LFO1_RATE and LFO2_RATE. Wavetable-position destinations remain planned.
+cutoff, gain, pitch, pan, resonance, OSC1_PITCH,
+LFO1_RATE and LFO2_RATE. Ids 7 (OSC2_PITCH) and 8 (OSC_MIX) are retired
+and rejected. Wavetable-position destinations are not allocated.
 
 **Evaluation model — control-rate, never per-sample:** each active voice sums
 its Instrument routes before applying destination clamps. The normal control
@@ -130,19 +131,11 @@ The control tick writes the bounded `SetBlockModulation(const
 ModDestinations&)` prepared snapshot, including the resonance offset; the
 render path consumes it for voice-block tuning.
 
-Oscillator pitch routes use the source oscillator identity: OSC1_PITCH and
-OSC2_PITCH address their corresponding oscillator, including an Oscillator 2
-primary cursor when that source owns the voice. A full-depth source 1 raises
+The oscillator pitch route (OSC1_PITCH) addresses the Instrument's single
+oscillator. A full-depth source 1 raises
 pitch by 2 semitones at +100% depth and lowers it by 2 semitones at -100%;
 routes sum before the pitch scale is exponentiated and composed
 with common pitch, note/zone/live tuning and pitch locks. Sync and FM remain separate future work.
-
-Oscillator mix is a signed normalized offset: routes sum, clamp to `[-1, 1]`,
-then add to the Instrument's base mix and clamp to `[0, 1]`. Source oscillator
-identity also applies when OSC2 is the primary cursor. Separate unmixed levels
-preserve zone/sample gain and let a source muted by the base crossfade become
-audible without a retrigger or division by zero. An oscillator level of zero
-stays silent. Clearing the route restores the current base mix.
 
 LFO1_RATE/LFO2_RATE address the two Instrument LFOs, with full depth spanning
 ±4 octaves (1/16–16 times base rate). Routes sum and clamp before conversion;

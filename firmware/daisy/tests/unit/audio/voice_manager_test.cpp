@@ -2075,130 +2075,6 @@ TEST(VoiceManagerLiveParamsTest, InstrumentEditsPreserveSoundingZoneOverrides) {
     EXPECT_FLOAT_EQ(vm.GetVoice(1).envelope.Level(), .8f);
 }
 
-TEST(VoiceManagerDualSource, SubmixPassesThroughOneSharedFilterAndEnvelope) {
-    std::vector<int16_t> first(256, 16384), second(256, 8192), mixed(256, 12288);
-    VoiceManager dual, reference;
-    dual.Init(48000);
-    reference.Init(48000);
-    auto p = FlatParams(first.data(), first.size(), 60, 127, 0.3f);
-    p.source_level = 0.5f;
-    p.secondary = static_cast<const WaveX::AudioEngine::VoiceSampleParams&>(p);
-    p.secondary.sample = second.data();
-    p.filter_cutoff_hz = 1500;
-    p.filter_resonance = 0.8f;
-    auto expected = p;
-    expected.sample = mixed.data();
-    expected.source_level = 1;
-    expected.secondary = {};
-    dual.Trigger(p);
-    reference.Trigger(expected);
-    float l[64], r[64], el[64], er[64];
-    dual.Render(l, r, 64);
-    reference.Render(el, er, 64);
-    EXPECT_EQ(dual.ActiveVoiceCount(), 1);
-    for (size_t i = 0; i < 64; ++i) {
-        EXPECT_FLOAT_EQ(l[i], el[i]);
-        EXPECT_FLOAT_EQ(r[i], er[i]);
-    }
-}
-
-TEST(VoiceManagerDualSource, ShortSourceFallsSilentWhileLoopedPartnerContinues) {
-    std::vector<int16_t> first(4, 16384), second(64, 8192);
-    VoiceManager vm;
-    vm.Init(48000);
-    auto p = FlatParams(first.data(), first.size(), 60, 127, 0);
-    p.secondary = static_cast<const WaveX::AudioEngine::VoiceSampleParams&>(p);
-    p.secondary.sample = second.data();
-    p.secondary.sample_frames = static_cast<uint32_t>(second.size());
-    p.secondary.loop = true;
-    vm.Trigger(p);
-    float l[32], r[32];
-    vm.Render(l, r, 32);
-    EXPECT_EQ(vm.ActiveVoiceCount(), 1);
-    EXPECT_FALSE(vm.GetVoice(0).envelope.IsReleasing());
-    EXPECT_FLOAT_EQ(l[0], 0.75f);
-    EXPECT_FLOAT_EQ(l[20], 0.25f);
-    vm.Release(60);
-    vm.Render(l, r, 32);
-    EXPECT_EQ(vm.ActiveVoiceCount(), 0);
-}
-
-TEST(VoiceManagerDualSource, LastSourceEndReleasesVoiceAndStealClearsSecondary) {
-    std::vector<int16_t> first(4, 16384), second(12, 8192);
-    VoiceManager vm;
-    vm.Init(48000);
-    auto p = FlatParams(first.data(), first.size(), 60, 127, 0);
-    p.secondary = static_cast<const WaveX::AudioEngine::VoiceSampleParams&>(p);
-    p.secondary.sample = second.data();
-    p.secondary.sample_frames = static_cast<uint32_t>(second.size());
-    vm.Trigger(p);
-    float l[32], r[32];
-    vm.Render(l, r, 32);
-    EXPECT_EQ(vm.ActiveVoiceCount(), 0);
-    p.secondary = {};
-    vm.Trigger(p);
-    EXPECT_EQ(vm.GetVoice(0).secondary.sample, nullptr);
-    vm.Render(l, r, 32);
-    EXPECT_FLOAT_EQ(l[0], 0.5f);
-}
-
-TEST(VoiceManagerDualSource, IndependentNativeRateTuningAndLivePitch) {
-    std::vector<int16_t> data(512, 12000);
-    VoiceManager vm;
-    vm.Init(48000);
-    auto p = FlatParams(data.data(), data.size(), 60, 127, 0);
-    p.secondary = static_cast<const WaveX::AudioEngine::VoiceSampleParams&>(p);
-    p.secondary.sample_rate_hz = 24000;
-    p.secondary.pitch_ratio_mul = 4;
-    p.secondary.start_frame = 10;
-    vm.Trigger(p);
-    float l[16], r[16];
-    vm.Render(l, r, 16);
-    EXPECT_EQ(vm.GetVoice(0).phase.Frame(), 16u);
-    EXPECT_EQ(vm.GetVoice(0).secondary.phase.Frame(), 42u);
-    WaveX::AudioEngine::VoiceLiveParams edit;
-    edit.pitch_semitones = 12;
-    vm.ApplyLiveParams(PreparedVoiceLiveParams{edit});
-    vm.Render(l, r, 16);
-    EXPECT_EQ(vm.GetVoice(0).phase.Frame(), 48u);
-    EXPECT_EQ(vm.GetVoice(0).secondary.phase.Frame(), 106u);
-}
-
-TEST(VoiceManagerDualSource, SecondaryStereoLoopAndFadeDoNotAlterPrimaryCursor) {
-    std::vector<int16_t> silent(256, 0);
-    std::vector<int16_t> stereo(32);
-    for (size_t i = 0; i < stereo.size(); i += 2) {
-        stereo[i] = static_cast<int16_t>(1000 + i * 100);
-        stereo[i + 1] = static_cast<int16_t>(3000 + i * 100);
-    }
-    VoiceManager dual, reference;
-    dual.Init(48000);
-    reference.Init(48000);
-    auto p = FlatParams(silent.data(), silent.size(), 60, 127, 0);
-    p.loop = true;
-    p.loop_end = 128;
-    p.secondary = static_cast<const WaveX::AudioEngine::VoiceSampleParams&>(p);
-    p.secondary.sample = stereo.data();
-    p.secondary.sample_frames = 16;
-    p.secondary.channels = 2;
-    p.secondary.loop_start = 2;
-    p.secondary.loop_end = 8;
-    p.secondary.pitch_ratio_mul = 1.25f;
-    p.secondary.fade_in_ms = 1;
-    auto expected = p;
-    static_cast<WaveX::AudioEngine::VoiceSampleParams&>(expected) = p.secondary;
-    expected.secondary = {};
-    dual.Trigger(p);
-    reference.Trigger(expected);
-    float l[64], r[64], expected_l[64], expected_r[64];
-    dual.Render(l, r, 64);
-    reference.Render(expected_l, expected_r, 64);
-    EXPECT_EQ(dual.GetVoice(0).phase.Frame(), 64u);
-    EXPECT_EQ(dual.GetVoice(0).secondary.phase.Frame(), reference.GetVoice(0).phase.Frame());
-    for (size_t i = 0; i < 64; ++i)
-        EXPECT_FLOAT_EQ(l[i], expected_l[i]);
-}
-
 TEST(VoiceManagerModulationTest, ThirdEnvelopeRespectsTriggerOffsetAndReleasesWithItsTrack) {
     using namespace WaveX::AudioEngine;
     VoiceManager vm;
@@ -2347,7 +2223,7 @@ TEST(VoiceChannels, StereoFiltersHaveIndependentStateAndFollowLiveSettings) {
         vm.Init(48000);
         auto p = FlatParams(pcm.data(), 256, 60, 127, .5f);
         p.channels = 2;
-        p.oscillator = 0;
+        p.instrument_source = true;
         p.filter_cutoff_hz = 2000;
         p.filter_topology = topology;
         vm.Trigger(p);
@@ -2408,7 +2284,7 @@ TEST(VoiceChannels, FullStereoBudgetAndReleaseReservations) {
     vm.Render(l, r, 1024);
     EXPECT_EQ(vm.ActiveChannelCount(), 2 * (WAVEX_AUDIO_CHANNEL_BUDGET / 2) - 2);
 }
-TEST(VoiceChannels, TwoOscillatorsShareOneStereoReservationAndMonoKeepsOne) {
+TEST(VoiceChannels, StereoSourceReservesTwoChannelsAndMonoKeepsOne) {
     std::vector<int16_t> pcm(256);
     for (size_t i = 0; i < pcm.size(); i += 2) {
         pcm[i] = 8192;
@@ -2420,14 +2296,13 @@ TEST(VoiceChannels, TwoOscillatorsShareOneStereoReservationAndMonoKeepsOne) {
         auto p = FlatParams(pcm.data(), 128, 60, 127, .5f);
         p.channels = 2;
         p.mono = mono;
-        p.secondary = static_cast<const WaveX::AudioEngine::VoiceSampleParams&>(p);
         vm.Trigger(p);
         EXPECT_EQ(vm.ActiveVoiceCount(), 1);
         EXPECT_EQ(vm.ActiveChannelCount(), mono ? 1 : 2);
         float l[8], r[8];
         vm.Render(l, r, 8);
-        EXPECT_FLOAT_EQ(l[0], mono ? 0.f : .5f);
-        EXPECT_FLOAT_EQ(r[0], mono ? 0.f : -.5f);
+        EXPECT_FLOAT_EQ(l[0], mono ? 0.f : .25f);
+        EXPECT_FLOAT_EQ(r[0], mono ? 0.f : -.25f);
     }
 }
 
@@ -2765,12 +2640,6 @@ TEST(VoiceManagerTest, SpecializedRenderMatchesRuntimeBranchAcrossChannelReserva
                 p.start_offset_frames = static_cast<uint16_t>(block % 13);
                 p.sequence_release_offset = block % 2 ? 17 : UINT16_MAX;
                 p.release_s = .002f;
-                if (block % 4) {
-                    p.secondary = static_cast<const WaveX::AudioEngine::VoiceSampleParams&>(p);
-                    p.secondary.pitch_ratio_mul = .79f;
-                    p.secondary.mono = block % 2;
-                    p.secondary.playback = static_cast<uint8_t>((p.playback + 1) % 3);
-                }
                 ASSERT_EQ(reference.TriggerGroup(&p, 1), candidate.TriggerGroup(&p, 1));
                 for (unsigned count: {13u, 7u, 28u}) {
                     reference.TickModulation({}, {}, count);
@@ -2857,24 +2726,24 @@ TEST(VoiceHeld, StereoSelectionDownmixAndCircularLoopReadOnlyCurrentFrame) {
             }
         }
 }
-TEST(VoiceHeld, IndependentOscillatorsAndReleaseTailStayInsideRegion) {
+TEST(VoiceHeld, HeldAndInterpolatedReadsAndReleaseTailStayInsideRegion) {
     const int16_t pcm[] = {1000, 3000, 5000, 30000};
-    VoiceManager vm;
-    vm.Init(48000);
-    auto p = FlatParams(pcm, 4, 60, 127, .5f);
-    p.end_frame = 3;
-    p.pitch_ratio_mul = .5f;
-    p.release_s = .1f;
-    p.secondary = static_cast<WaveX::AudioEngine::VoiceSampleParams&>(p);
-    p.secondary.playback = true;
-    vm.Trigger(p);
-    EXPECT_FALSE(vm.GetVoice(0).playback);
-    EXPECT_TRUE(vm.GetVoice(0).secondary.playback);
-    float l[8], r[8];
-    vm.Render(l, r, 8);
-    EXPECT_NEAR(l[1], (2000 + 1000) * (.5f / 32768.f), 1e-6f);
-    for (unsigned i = 4; i < 8; ++i)
-        EXPECT_LE(l[i], 5000.f / 32768.f);
+    for (const bool held: {false, true}) {
+        VoiceManager vm;
+        vm.Init(48000);
+        auto p = FlatParams(pcm, 4, 60, 127, .5f);
+        p.end_frame = 3;
+        p.pitch_ratio_mul = .5f;
+        p.release_s = .1f;
+        p.playback = held;
+        vm.Trigger(p);
+        EXPECT_EQ(vm.GetVoice(0).playback, held);
+        float l[8], r[8];
+        vm.Render(l, r, 8);
+        EXPECT_NEAR(l[1], (held ? 1000 : 2000) * (.5f / 32768.f), 1e-6f);
+        for (unsigned i = 4; i < 8; ++i)
+            EXPECT_LE(l[i], 5000.f / 32768.f);
+    }
 }
 
 TEST(VoiceHeld, CrossfadeMatchesBakedLoopAndLargeIncrementsStayBounded) {

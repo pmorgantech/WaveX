@@ -44,7 +44,7 @@ class UIInstrumentPage : public UIPage {
     bool tagsStage() const { return stage_ == static_cast<int>(Stage::Tags); }
     EncoderStrip encoder_strip_;
     static constexpr int kStageCount = static_cast<int>(Stage::kCount);
-    // Oscillator selection plus five settings.
+    // The widest stage; Oscillator has five settings.
     static constexpr int kMaxParams = 8;
 
     // CC-backed controls and a sentinel for the revisioned oscillator editor.
@@ -137,7 +137,6 @@ class UIInstrumentPage : public UIPage {
     bool alive_ = false, timed_out_ = false;
     void readOscillator();
     void serviceOscillator();
-    void selectOscillator(uint8_t oscillator);
     void applyOscillator(uint8_t operation, uint8_t playback = 0xFF);
     void refreshOscillator();
     static void tick(lv_timer_t* timer);

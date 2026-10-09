@@ -152,7 +152,7 @@ static void PublishModSlots(uint8_t track) {
 // default-constructed one resolves nothing, so an unregistered engine drops
 // rather than crashes.
 static SampleResolver s_loaded_resolver;
-static LoadedSample s_loaded_samples[kMaxInstrumentZones];
+static LoadedSample s_loaded_samples[kMaxZones];
 
 // One foreground writer; BankSnapshot borrows until its serialized job ends.
 // No constructor may touch SDRAM before hardware initialization. Host tests
@@ -199,7 +199,7 @@ static Sfz::Parser s_parser;
 static WaveX::BssStatic<Sfz::MappedInstrument> s_mapped_storage;
 static Sfz::MappedInstrument& s_mapped = s_mapped_storage.Get();
 static Sfz::SamplePlan s_plan;
-static Sfz::SampleProbe s_probes[kMaxInstrumentZones];
+static Sfz::SampleProbe s_probes[kMaxZones];
 static char s_line[Sfz::kMaxLine];
 static FIL s_file;
 static bool s_file_open = false;
@@ -208,9 +208,9 @@ static bool s_file_open = false;
 static FIL s_out_file;
 static bool s_out_file_open = false;
 static char s_out_path[Protocol::BROWSE_PATH_MAX]{};
-// Per flat document zone (oscillator * kMaxZones + zone): the zone whose
+// Per document zone: the zone whose
 // sample this save copies. Zones sharing a sample share the first one's copy.
-static bool s_copy_owner[kMaxInstrumentZones]{};
+static bool s_copy_owner[kMaxZones]{};
 static uint8_t s_copied = 0;
 static bool s_project_snapshot = false;
 static bool s_bank_snapshot = false;
@@ -337,7 +337,7 @@ void ReleaseTrack(SamplePool& pool, SampleMemMgr&, uint8_t track, uint16_t = 0) 
 
 // Undo everything this load admitted or allocated but did not commit.
 void AbandonLoad(SamplePool* pool, SampleMemMgr* memory) {
-    for (uint8_t i = 0; i < s_plan.count && i < kMaxInstrumentZones; ++i) {
+    for (uint8_t i = 0; i < s_plan.count && i < kMaxZones; ++i) {
         LoadedSample& ls = s_loaded_samples[i];
         if (ls.admitted && pool && memory) {
             if (ls.handle.len) {
@@ -624,14 +624,11 @@ static bool s_track_pending = false;
 static uint32_t s_sound_completed[kNumTracks] = {};
 static uint8_t s_sound_error[kNumTracks] = {};
 
-void QueueZoneReply(uint32_t id,
-                    uint8_t track,
-                    uint8_t immediate_error = 0,
-                    uint8_t oscillator = 0) {
+void QueueZoneReply(uint32_t id, uint8_t track, uint8_t immediate_error = 0) {
     s_zone_reply = InstZoneSyncMessage{};
     s_zone_reply.request_id = id;
     s_zone_reply.track = track;
-    if (track >= kNumTracks || oscillator >= kNumOscillators) {
+    if (track >= kNumTracks) {
         s_zone_reply.error = INST_ERROR_BAD_FILE;
     } else {
         const auto& ins = s_bank->InstrumentAt(track);
@@ -641,11 +638,11 @@ void QueueZoneReply(uint32_t id,
         s_zone_reply.mode = static_cast<uint8_t>(ins.mode);
         s_zone_reply.tags = ins.tags;
         s_zone_reply.revision = s_key_revision[track];
-        s_zone_reply.editable = KitEdit::Editable(ins, oscillator);
+        s_zone_reply.editable = KitEdit::Editable(ins);
         s_zone_reply.busy = s_phase != Phase::Idle;
         std::memcpy(s_zone_reply.name, ins.name, sizeof(ins.name));
         for (uint8_t i = 0; i < INST_PAD_COUNT; ++i) {
-            const auto& z = ins.osc[oscillator].zones[i];
+            const auto& z = ins.osc.zones[i];
             s_zone_reply.pads[i].sample_id = z.in_use ? z.sample_id : 0;
             s_zone_reply.pads[i].choke_group = z.choke_group;
             s_zone_reply.pads[i].note = static_cast<uint8_t>(INST_PAD_FIRST_NOTE + i);
@@ -663,29 +660,23 @@ void FillOscReply(const InstOscOpMessage& request,
     out = InstOscSyncMessage{};
     out.request_id = request.request_id;
     out.track = request.track;
-    out.oscillator = request.oscillator;
-    if (request.track >= kNumTracks || request.oscillator >= kNumOscillators) {
+    if (request.track >= kNumTracks) {
         out.error = INST_ERROR_BAD_FILE;
         return;
     }
     const auto& ins = s_bank->InstrumentAt(request.track);
-    const auto& osc = ins.osc[request.oscillator];
+    const auto& osc = ins.osc;
     out.valid = ins.origin != InstrumentOrigin::None;
     out.busy = s_phase != Phase::Idle;
     out.revision = s_key_revision[request.track];
     out.completed_request_id = s_edit_completed[request.track];
     out.error = s_edit_error[request.track];
-    out.type = static_cast<uint8_t>(osc.type);
     out.playback = osc.playback;
     for (const auto& zone: osc.zones)
         if (zone.in_use)
             ++out.zones;
-    out.value = {osc.level,
-                 ins.osc_mix,
-                 osc.coarse_tune,
-                 osc.fine_tune,
-                 osc.keytrack,
-                 static_cast<uint8_t>(osc.mono)};
+    out.value = {
+        osc.level, osc.coarse_tune, osc.fine_tune, osc.keytrack, static_cast<uint8_t>(osc.mono)};
     if (immediate_error) {
         out.completed_request_id = request.request_id;
         out.error = immediate_error;
@@ -789,16 +780,13 @@ void QueueOscReply(const InstOscOpMessage& request, uint8_t immediate_error = 0)
     FillOscReply(request, s_osc_reply, immediate_error);
     s_osc_pending = true;
 }
-void QueueKeyReply(uint32_t id,
-                   uint8_t track,
-                   uint8_t immediate_error = 0,
-                   uint8_t oscillator = 0) {
+void QueueKeyReply(uint32_t id, uint8_t track, uint8_t immediate_error = 0) {
     s_key_reply = InstKeyMapSyncMessage{};
     auto& out = s_key_reply;
     out.request_id = id;
     out.track = track;
     s_key_pending = true;
-    if (track >= kNumTracks || oscillator >= kNumOscillators) {
+    if (track >= kNumTracks) {
         out.error = INST_ERROR_BAD_FILE;
         return;
     }
@@ -811,7 +799,7 @@ void QueueKeyReply(uint32_t id,
     out.busy = s_phase != Phase::Idle;
     Protocol::detail::CopyWireString(out.name, sizeof(out.name), ins.name);
     for (uint8_t i = 0; i < INST_KEY_ZONE_COUNT; ++i) {
-        const auto& z = ins.osc[oscillator].zones[i];
+        const auto& z = ins.osc.zones[i];
         out.zones[i] = {static_cast<uint16_t>(z.in_use ? z.sample_id : 0),
                         z.key_lo,
                         z.key_hi,
@@ -829,7 +817,7 @@ void FinishKey(uint8_t error = INST_ERROR_NONE) {
     s_edit_error[s_key_request.track] = error;
     s_key_assignment = false;
     s_phase = Phase::Idle;
-    QueueKeyReply(s_key_request.request_id, s_key_request.track, 0, s_key_request.oscillator);
+    QueueKeyReply(s_key_request.request_id, s_key_request.track);
 }
 void FinishEdit(uint8_t error = INST_ERROR_NONE) {
     if (s_project_snapshot) {
@@ -841,10 +829,7 @@ void FinishEdit(uint8_t error = INST_ERROR_NONE) {
     s_edit_completed[s_request.slot] = s_request.request_id;
     s_edit_error[s_request.slot] = error;
     s_phase = Phase::Idle;
-    QueueZoneReply(s_request.request_id,
-                   s_request.slot,
-                   0,
-                   s_request.op == INST_OP_SET_PAD_SAMPLE ? s_request.reserved : 0);
+    QueueZoneReply(s_request.request_id, s_request.slot);
 }
 bool SaveSamplePath(const void* context, uint16_t id, char* out, size_t size) {
     const auto* pool = static_cast<const SamplePool*>(context);
@@ -882,35 +867,32 @@ uint8_t MaterializeResidentSamples(SamplePool& pool, SampleMemMgr& memory, bool&
         return INST_ERROR_NONE;
     }
     const auto& ins = RequestSound();
-    for (const auto& osc: ins.osc)
-        for (const auto& z: osc.zones) {
-            if (!z.in_use)
-                continue;
-            auto* record = pool.Find(z.sample_id);
-            if (!record)
-                return INST_ERROR_MISSING_SAMPLES;
-            if (record->payload.path[0])
-                continue;
-            void* pcm = nullptr;
-            if (!SampleIsPlayable(record->payload) || !memory.ptr(record->payload.handle, &pcm))
-                return INST_ERROR_MISSING_SAMPLES;
-            char name[FILE_NAME_MAX];
-            if (!++s_resident_serial)
-                ++s_resident_serial;
-            std::snprintf(name,
-                          sizeof(name),
-                          "Edit %08lx %04x %08lx",
-                          static_cast<unsigned long>(s_request.request_id),
-                          z.sample_id,
-                          static_cast<unsigned long>(s_resident_serial));
-            if (!Storage::EditedSampleWriter().BeginSample(s_resident_serial,
-                                                           name,
-                                                           static_cast<const int16_t*>(pcm),
-                                                           record->payload.meta))
-                return INST_ERROR_BAD_FILE;
-            s_resident_saving = z.sample_id;
-            return INST_ERROR_NONE;
-        }
+    for (const auto& z: ins.osc.zones) {
+        if (!z.in_use)
+            continue;
+        auto* record = pool.Find(z.sample_id);
+        if (!record)
+            return INST_ERROR_MISSING_SAMPLES;
+        if (record->payload.path[0])
+            continue;
+        void* pcm = nullptr;
+        if (!SampleIsPlayable(record->payload) || !memory.ptr(record->payload.handle, &pcm))
+            return INST_ERROR_MISSING_SAMPLES;
+        char name[FILE_NAME_MAX];
+        if (!++s_resident_serial)
+            ++s_resident_serial;
+        std::snprintf(name,
+                      sizeof(name),
+                      "Edit %08lx %04x %08lx",
+                      static_cast<unsigned long>(s_request.request_id),
+                      z.sample_id,
+                      static_cast<unsigned long>(s_resident_serial));
+        if (!Storage::EditedSampleWriter().BeginSample(
+                s_resident_serial, name, static_cast<const int16_t*>(pcm), record->payload.meta))
+            return INST_ERROR_BAD_FILE;
+        s_resident_saving = z.sample_id;
+        return INST_ERROR_NONE;
+    }
     ready = true;
     return INST_ERROR_NONE;
 }
@@ -935,9 +917,9 @@ uint8_t PrepareSave(SamplePool& pool) {
 
 void ProbeSaveSample(SamplePool& pool) {
     const auto& doc = *s_doc;
-    while (s_index < kMaxInstrumentZones) {
-        const auto& osc = doc.osc[s_index / kMaxZones];
-        const uint8_t zone = s_index++ % kMaxZones;
+    while (s_index < kMaxZones) {
+        const auto& osc = doc.osc;
+        const uint8_t zone = s_index++;
         if (zone >= osc.zone_count)
             continue;
         const char* path = osc.zones[zone].path;
@@ -1008,18 +990,17 @@ uint8_t MakeInstrumentsDirectory() {
     return dir == FR_OK || dir == FR_EXIST ? INST_ERROR_NONE : INST_ERROR_IO;
 }
 
-// The engine zone a flat document zone came from, and so its Pool sample.
+// The engine zone a document zone came from, and so its Pool sample.
 uint16_t DocZoneSample(const Instrument& ins, uint8_t flat) {
-    const auto& zone = s_doc->osc[flat / kMaxZones].zones[flat % kMaxZones];
-    return ins.osc[flat / kMaxZones].zones[zone.index].sample_id;
+    return ins.osc.zones[s_doc->osc.zones[flat].index].sample_id;
 }
 
 bool DocZoneLive(uint8_t flat) {
-    return flat % kMaxZones < s_doc->osc[flat / kMaxZones].zone_count;
+    return flat < s_doc->osc.zone_count;
 }
 
 char* DocZonePath(uint8_t flat) {
-    return s_doc->osc[flat / kMaxZones].zones[flat % kMaxZones].path;
+    return s_doc->osc.zones[flat].path;
 }
 
 // Whether a zone planned before `flat` already copies to `relative`.
@@ -1059,7 +1040,7 @@ uint8_t PlanSampleCopy(const SamplePool& pool) {
     s_total_bytes = s_loaded_bytes = 0;
     s_copied = 0;
     uint32_t files = 0;
-    for (uint8_t flat = 0; flat < kMaxInstrumentZones; ++flat) {
+    for (uint8_t flat = 0; flat < kMaxZones; ++flat) {
         s_copy_owner[flat] = false;
         if (!DocZoneLive(flat))
             continue;
@@ -1121,9 +1102,9 @@ uint8_t PlanSampleCopy(const SamplePool& pool) {
 }
 
 uint8_t CopyOpen(const SamplePool& pool) {
-    while (s_index < kMaxInstrumentZones && !s_copy_owner[s_index])
+    while (s_index < kMaxZones && !s_copy_owner[s_index])
         ++s_index;
-    if (s_index >= kMaxInstrumentZones) {
+    if (s_index >= kMaxZones) {
         s_phase = Phase::SaveCopy;
         return INST_ERROR_NONE;
     }
@@ -1389,7 +1370,8 @@ bool Begin(const InstOpMessage& request) {
             return false;
         }
         if (request.op == INST_OP_GET_PAD_MAP) {
-            QueueZoneReply(request.request_id, request.slot, 0, request.reserved);
+            QueueZoneReply(
+                request.request_id, request.slot, request.reserved ? INST_ERROR_BAD_FILE : 0);
             return true;
         }
         if (s_edit_completed[request.slot] == request.request_id) {
@@ -1417,8 +1399,8 @@ bool Begin(const InstOpMessage& request) {
         const uint8_t flags = request.op == INST_OP_SAVE ? INST_OP_FLAG_WITH_SAMPLES : 0;
         if ((named && !IsValidInstrumentName(request.path)) || (request.flags & ~flags) ||
             (request.op == INST_OP_SET_PAD_SAMPLE &&
-             (request.pad_index >= INST_PAD_COUNT || request.pad_choke > 15 ||
-              !KitEdit::Editable(s_bank->InstrumentAt(request.slot), request.reserved) ||
+             (request.pad_index >= INST_PAD_COUNT || request.pad_choke > 15 || request.reserved ||
+              !KitEdit::Editable(s_bank->InstrumentAt(request.slot)) ||
               (request.revision && request.revision != s_key_revision[request.slot])))) {
             FinishEdit(INST_ERROR_BAD_FILE);
             return false;
@@ -1557,7 +1539,7 @@ void ConfirmVoicesStopped(SamplePool& pool, SampleMemMgr& memory) {
 
     if (s_key_assignment) {
         auto& ins = s_bank->Bound(s_key_request.track)->sound;
-        const auto& current = ins.osc[s_key_request.oscillator].zones[s_key_request.zone];
+        const auto& current = ins.osc.zones[s_key_request.zone];
         if (s_key_revision[s_key_request.track] != s_key_request.revision ||
             (current.in_use ? current.sample_id : 0) != s_key_request.expected_sample) {
             FinishKey(INST_ERROR_BAD_FILE);
@@ -1569,7 +1551,7 @@ void ConfirmVoicesStopped(SamplePool& pool, SampleMemMgr& memory) {
             FinishKey(INST_ERROR_MISSING_SAMPLES);
             return;
         }
-        auto& zone = ins.osc[s_key_request.oscillator].zones[s_key_request.zone];
+        auto& zone = ins.osc.zones[s_key_request.zone];
         const auto old = zone.in_use ? zone.sample_id : uint16_t{0};
         if (!sample)
             zone = Zone{};
@@ -1578,7 +1560,6 @@ void ConfirmVoicesStopped(SamplePool& pool, SampleMemMgr& memory) {
                 zone.start_frame = zone.end_frame = zone.loop_start = zone.loop_end = 0;
                 zone.loop_mode = ZONE_LOOP_INHERIT;
             }
-            ins.osc[s_key_request.oscillator].type = OscType::Sample;
             zone.sample_id = sample;
             zone.in_use = true;
             if (s_key_request.op == KEY_MAP_ASSIGN_RANGE) {
@@ -1644,9 +1625,9 @@ void ConfirmVoicesStopped(SamplePool& pool, SampleMemMgr& memory) {
             FinishEdit(INST_ERROR_MISSING_SAMPLES);
             return;
         }
-        const auto old = ins.osc[s_request.reserved].zones[s_request.pad_index].sample_id;
+        const auto old = ins.osc.zones[s_request.pad_index].sample_id;
         BumpKeyRevision(s_request.slot);
-        KitEdit::Assign(ins, s_request.pad_index, sample, s_request.pad_choke, s_request.reserved);
+        KitEdit::Assign(ins, s_request.pad_index, sample, s_request.pad_choke);
         if (sample)
             pool.SetUsedBy(sample, s_request.slot, true);
         RefreshOwnership(pool);
@@ -1966,10 +1947,9 @@ bool OnModOp(const InstModOpMessage& request) {
     QueueModReply(request);
     return error == INST_ERROR_NONE;
 }
-InstOscSyncMessage ReadOscState(uint8_t track, uint8_t oscillator) {
+InstOscSyncMessage ReadOscState(uint8_t track) {
     InstOscOpMessage request;
     request.track = track;
-    request.oscillator = oscillator;
     InstOscSyncMessage out;
     FillOscReply(request, out);
     return out;
@@ -1992,24 +1972,13 @@ bool OnOscOp(const InstOscOpMessage& request) {
         return false;
     }
     auto& ins = s_bank->Bound(request.track)->sound;
-    auto& osc = ins.osc[request.oscillator];
+    auto& osc = ins.osc;
     uint8_t error = INST_ERROR_NONE;
     if (ins.origin == InstrumentOrigin::None || request.revision != s_key_revision[request.track]) {
         error = INST_ERROR_BAD_FILE;
     } else if (request.op == INST_OSC_SET_PLAYBACK) {
         SoundUndo(request.track).Capture(ins);
-        osc.playback = request.source;
-    } else if (request.op == INST_OSC_COPY_EMPTY) {
-        const auto& source = ins.osc[request.source];
-        if (source.type != OscType::Sample)
-            error = INST_ERROR_BAD_FILE;
-        for (const auto& zone: osc.zones)
-            if (zone.in_use)
-                error = INST_ERROR_EXISTS;
-        // No ownership transfer: every copied sample already has this Track's
-        // Pool reference. No old zone or sounding voice is removed.
-        if (!error)
-            osc = source;
+        osc.playback = request.playback;
     } else {
         SoundUndo(request.track).Capture(ins);
         osc.level = request.value.level;
@@ -2017,7 +1986,6 @@ bool OnOscOp(const InstOscOpMessage& request) {
         osc.fine_tune = request.value.fine;
         osc.keytrack = request.value.keytrack;
         osc.mono = request.value.mono != 0;
-        ins.osc_mix = request.value.mix;
     }
     s_edit_completed[request.track] = request.request_id;
     s_edit_error[request.track] = error;
@@ -2029,15 +1997,15 @@ bool OnOscOp(const InstOscOpMessage& request) {
 
 bool OnKeyMapOp(const InstKeyMapOpMessage& request) {
     if (!IsValidKeyMapOp(request)) {
-        QueueKeyReply(request.request_id, request.track, INST_ERROR_BAD_FILE, request.oscillator);
+        QueueKeyReply(request.request_id, request.track, INST_ERROR_BAD_FILE);
         return false;
     }
     if (request.op == KEY_MAP_GET || s_edit_completed[request.track] == request.request_id) {
-        QueueKeyReply(request.request_id, request.track, 0, request.oscillator);
+        QueueKeyReply(request.request_id, request.track);
         return false;
     }
     if (Busy()) {
-        QueueKeyReply(request.request_id, request.track, INST_ERROR_BUSY, request.oscillator);
+        QueueKeyReply(request.request_id, request.track, INST_ERROR_BUSY);
         return false;
     }
     s_key_request = request;
@@ -2046,10 +2014,9 @@ bool OnKeyMapOp(const InstKeyMapOpMessage& request) {
         return false;
     }
     auto& ins = s_bank->Bound(request.track)->sound;
-    auto& z = ins.osc[request.oscillator].zones[request.zone];
+    auto& z = ins.osc.zones[request.zone];
     const auto sample = z.in_use ? z.sample_id : uint16_t{0};
     if (ins.origin == InstrumentOrigin::None || ins.mode != InstrumentMode::Keyboard ||
-        ins.osc[request.oscillator].type == OscType::Wavetable ||
         request.revision != s_key_revision[request.track] || sample != request.expected_sample) {
         FinishKey(INST_ERROR_BAD_FILE);
         return false;
@@ -2058,7 +2025,7 @@ bool OnKeyMapOp(const InstKeyMapOpMessage& request) {
         s_key_assignment = true;
         s_request = InstOpMessage(request.request_id, request.track, 0, "");
         s_phase = Phase::AwaitVoiceStop;
-        QueueKeyReply(request.request_id, request.track, 0, request.oscillator);
+        QueueKeyReply(request.request_id, request.track);
         return false;
     }
     z.key_lo = request.value.key_lo;
@@ -2486,14 +2453,13 @@ void Pump(SamplePool& pool, SampleMemMgr& memory, uint8_t* io_buffer, uint32_t i
                 }
                 Instrument& ins = created->sound;
                 ins = s_mapped.instrument;
-                for (auto& oscillator: ins.osc)
-                    for (auto& zone: oscillator.zones) {
-                        if (!zone.in_use || zone.sample_id == 0 || zone.sample_id > s_plan.count) {
-                            continue;
-                        }
-                        zone.sample_id = s_loaded_samples[zone.sample_id - 1].pool_id;
-                        pool.SetUsedBy(zone.sample_id, s_request.slot, true);
+                for (auto& zone: ins.osc.zones) {
+                    if (!zone.in_use || zone.sample_id == 0 || zone.sample_id > s_plan.count) {
+                        continue;
                     }
+                    zone.sample_id = s_loaded_samples[zone.sample_id - 1].pool_id;
+                    pool.SetUsedBy(zone.sample_id, s_request.slot, true);
+                }
                 // The mapper knows zones, not where the document came from, so the
                 // display name is stamped here - the one place still holding the
                 // .sfz path. Truncation is fine; it is a label, not an identifier.
@@ -2870,13 +2836,13 @@ bool FinishProjectLoad(bool commit) {
     return true;
 }
 
-bool ReadSampleEditBinding(uint8_t track, uint8_t osc, uint8_t zone, SampleEditBinding& out) {
-    if (track >= kNumTracks || osc >= 2 || zone >= kMaxZones || !TrackLoaded(track))
+bool ReadSampleEditBinding(uint8_t track, uint8_t zone, SampleEditBinding& out) {
+    if (track >= kNumTracks || zone >= kMaxZones || !TrackLoaded(track))
         return false;
     const auto& ins = s_bank->InstrumentAt(track);
-    if (ins.osc[osc].type != OscType::Sample || !ins.osc[osc].zones[zone].in_use)
+    if (!ins.osc.zones[zone].in_use)
         return false;
-    out.zone = ins.osc[osc].zones[zone];
+    out.zone = ins.osc.zones[zone];
     out.revision = s_key_revision[track];
     out.epoch = s_sample_epoch[track];
     out.edited = s_pcm_dirty[track];
@@ -2884,18 +2850,17 @@ bool ReadSampleEditBinding(uint8_t track, uint8_t osc, uint8_t zone, SampleEditB
 }
 bool ReplaceSampleEditBinding(SamplePool& pool,
                               uint8_t track,
-                              uint8_t osc,
                               uint8_t index,
                               const SampleEditBinding& expected,
                               const Zone& replacement,
                               bool edited) {
     SampleEditBinding current;
-    if (Busy() || !ReadSampleEditBinding(track, osc, index, current) ||
+    if (Busy() || !ReadSampleEditBinding(track, index, current) ||
         current.revision != expected.revision || current.epoch != expected.epoch ||
         current.zone.sample_id != expected.zone.sample_id || !pool.Find(replacement.sample_id))
         return false;
     auto& ins = s_bank->Bound(track)->sound;
-    auto& zone = ins.osc[osc].zones[index];
+    auto& zone = ins.osc.zones[index];
     const uint16_t old = zone.sample_id;
     // Only fields owned by PCM replacement: preserve later tuning/filter/key edits on Undo.
     zone.sample_id = replacement.sample_id;
@@ -3048,12 +3013,11 @@ bool RemoveInstrument(SamplePool& pool, SampleMemMgr& memory, uint32_t id, uint3
     const auto* record = s_bank->Instruments().Find(id);
     if (!record || record->revision != revision || s_bank->References(id))
         return false;
-    uint16_t dependencies[kMaxInstrumentZones]{};
+    uint16_t dependencies[kMaxZones]{};
     uint8_t count = 0;
-    for (const auto& osc: record->sound.osc)
-        for (const auto& zone: osc.zones)
-            if (zone.in_use)
-                dependencies[count++] = zone.sample_id;
+    for (const auto& zone: record->sound.osc.zones)
+        if (zone.in_use)
+            dependencies[count++] = zone.sample_id;
     const auto slot = s_bank->Instruments().Slot(id);
     s_bank->Remove(id);
     s_sound_undo[slot].Apply();
@@ -3128,8 +3092,7 @@ bool BindSample(
     ReleaseTrack(pool, memory, slot);
     s_bank->Assign(slot, created->id);
     auto& ins = created->sound;
-    ins.osc[0].type = OscType::Sample;
-    auto& zone = ins.osc[0].zones[0];
+    auto& zone = ins.osc.zones[0];
     zone.sample_id = sample_id;
     zone.root_note = root_note;
     zone.flags = 0;
@@ -3163,14 +3126,11 @@ uint16_t BoundSample(uint8_t slot) {
     if (ins.origin != InstrumentOrigin::Built || ins.mode != InstrumentMode::Keyboard ||
         ins.name[0])
         return 0;
-    for (const auto& extra: ins.osc[1].zones)
-        if (extra.in_use)
-            return 0;
-    const auto& z = ins.osc[0].zones[0];
+    const auto& z = ins.osc.zones[0];
     if (!z.in_use || z.key_lo != 0 || z.key_hi != 127 || z.vel_lo != 1 || z.vel_hi != 127)
         return 0;
     for (uint8_t i = 1; i < kMaxZones; ++i)
-        if (ins.osc[0].zones[i].in_use)
+        if (ins.osc.zones[i].in_use)
             return 0;
     return z.sample_id;
 }

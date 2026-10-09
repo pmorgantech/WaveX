@@ -24,7 +24,7 @@ from test_project_files import _files as project_files  # noqa: E402
 from wavex_target import Daisy, Esp32  # noqa: E402
 
 REQUESTS = itertools.count(int(time.time() * 1000) & 0x7FFFFFFF)
-ROUTES = [(4, 1), (6, 6), (17, 7), (16, 4), (3, 1), (1, 2), (7, 3), (17, 5)]
+ROUTES = [(4, 1), (6, 6), (17, 6), (16, 4), (3, 1), (1, 2), (7, 3), (17, 5)]
 
 
 def send(daisy, kind, fmt, *values):
@@ -92,34 +92,32 @@ def prepare_capture(esp, sample_id, operation):
     return result
 
 
-def playback(daisy, track, index, mode):
-    state = daisy.cmd("OSC", track, index)
+def playback(daisy, track, mode):
+    state = daisy.cmd("OSC", track)
     request = next(REQUESTS)
     send(
         daisy,
         0x6A,
-        "<IIBBBBffbbBB",
+        "<IIBBBfbbBB",
         request,
         int(state["revision"]),
         track,
-        index,
-        3,
+        2,
         mode,
         1.0,
-        0.5,
         0,
         0,
         1,
         0,
     )
-    state = daisy.cmd("OSC", track, index)
+    state = daisy.cmd("OSC", track)
     accepted(state, request)
     return state
 
 
 def add_layers(daisy, track, sample_id, count):
     for zone in range(1, count):
-        state = daisy.cmd("OSC", track, 0)
+        state = daisy.cmd("OSC", track)
         request = next(REQUESTS)
         send(
             daisy,
@@ -141,7 +139,7 @@ def add_layers(daisy, track, sample_id, count):
         )
         deadline = time.monotonic() + 10
         while True:
-            state = daisy.cmd("OSC", track, 0)
+            state = daisy.cmd("OSC", track)
             if state["completed"] == str(request) and state["busy"] == "0":
                 accepted(state, request)
                 assert state["zones"] == str(zone + 1), state
@@ -150,27 +148,25 @@ def add_layers(daisy, track, sample_id, count):
             time.sleep(0.05)
 
 
-def osc(daisy, track, index, mono, op=1):
-    state = daisy.cmd("OSC", track, index)
+def osc(daisy, track, mono, op=1):
+    state = daisy.cmd("OSC", track)
     request = next(REQUESTS)
     send(
         daisy,
         0x6A,
-        "<IIBBBBffbbBB",
+        "<IIBBBfbbBB",
         request,
         int(state["revision"]),
         track,
-        index,
         op,
         0,
         1.0,
-        0.5,
         0,
-        17 if index else 0,
+        0,
         1,
         int(mono),
     )
-    state = daisy.cmd("OSC", track, index)
+    state = daisy.cmd("OSC", track)
     accepted(state, request)
     return state
 
@@ -204,9 +200,7 @@ def filter_edit(daisy, track, topology, high):
 
 def configure(daisy, track, mono, topology, lfo_pitch_follow=False):
     states = {"osc": [], "env": [], "lfo": [], "routes": []}
-    states["osc"].append(osc(daisy, track, 0, mono))
-    osc(daisy, track, 1, mono, op=2)
-    states["osc"].append(osc(daisy, track, 1, mono))
+    states["osc"].append(osc(daisy, track, mono))
     states["filter"] = filter_edit(daisy, track, topology, False)
     send(daisy, 0x78, "<BBH", 1, track, 4200)  # -18 dB per Track.
     send(daisy, 0x78, "<BBH", 2, track, 32768)
@@ -328,7 +322,7 @@ def main():
     parser.add_argument(
         "--extended-modulation",
         action="store_true",
-        help="Exercise oscillator mix and both LFO rate destinations",
+        help="Exercise oscillator pitch and both LFO rate destinations",
     )
     parser.add_argument("--layers", type=int, choices=(1, 2, 4), default=1)
     parser.add_argument(
@@ -407,7 +401,7 @@ def main():
     if args.midi_expression:
         ROUTES[0:2] = [(12, 1), (13, 6)]
     if args.extended_modulation:
-        ROUTES[0:4] = [(12, 8), (6, 9), (17, 10), (13, 8)]
+        ROUTES[0:4] = [(12, 6), (6, 9), (17, 10), (13, 6)]
     has_bursts = args.layers > 1 or args.burst_tracks or args.midi_bursts
     if has_bursts and args.cycle_mixes:
         parser.error("layer/trigger bursts run separately from --cycle-mixes")
@@ -460,8 +454,8 @@ def main():
         "mixes": [],
         "scenario": (
             f"{active_tracks} active Tracks, {args.layers} layers per note; "
-            "two oscillators per voice from the same stereo PCM, "
-            "Osc2 +17 cents; full-drive 24 dB filter; three envelopes; "
+            "one oscillator per voice from the stereo PCM; "
+            "full-drive 24 dB filter; three envelopes; "
             "two sine LFOs (20 Hz base); "
             f"pitch-follow {'on' if args.lfo_pitch_follow else 'off'}; "
             "eight routes per Instrument; "
@@ -529,7 +523,7 @@ def main():
             )
             deadline = time.monotonic() + 15
             while True:
-                state = d.cmd("OSC", track, 0)
+                state = d.cmd("OSC", track)
                 if state["completed"] == str(request) and state["busy"] == "0":
                     accepted(state, request)
                     break
@@ -597,9 +591,8 @@ def main():
             )
             if args.playback is not None:
                 mode = args.playback
-                data["instruments"][-1]["playback"] = [
-                    playback(d, track, index, mode) for index in (0, 1)
-                ]
+                state = playback(d, track, mode)
+                data["instruments"][-1]["playback"] = [state]
         if args.playback is not None:
             data["playback_readback"] = []
             e.home()
@@ -607,12 +600,8 @@ def main():
                 e.track(track)
                 e.open_menu("Instrument")
                 e.wait_state(oscready=1)
-                for index in (1, 2):
-                    e.page("OSC", index)
-                    oscillator_state = e.wait_state(
-                        oscready=1, osc=index, oscplayback=mode
-                    )
-                    data["playback_readback"].append(oscillator_state)
+                oscillator_state = e.wait_state(oscready=1, oscplayback=mode)
+                data["playback_readback"].append(oscillator_state)
                 e.home()
             e.track(0)
         if args.arpeggiator:
@@ -755,8 +744,7 @@ def main():
                     pattern_op(4, track, value8=int(track < voices))
                     if track >= voices:
                         d.note(track, 60, on=False)
-                    for index in (0, 1):
-                        osc(d, track, index, track >= stereo)
+                    osc(d, track, track >= stereo)
                 d.wait_state(voices=voices, streaming=1, timeout=8)
                 data["mixes"].append(
                     {

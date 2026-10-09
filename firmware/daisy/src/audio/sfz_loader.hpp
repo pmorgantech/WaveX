@@ -119,16 +119,15 @@ const Wxi::InstrumentFile& BankSnapshot();
 // Parent directory must already exist; destination is never overwritten.
 bool BeginProjectSnapshot(uint8_t track, const char* destination);
 uint8_t ProjectSnapshotError();  // meaningful after Busy() becomes false
-bool ReadSampleEditBinding(uint8_t track, uint8_t osc, uint8_t zone, SampleEditBinding& out);
+bool ReadSampleEditBinding(uint8_t track, uint8_t zone, SampleEditBinding& out);
 bool ReplaceSampleEditBinding(SamplePool& pool,
                               uint8_t track,
-                              uint8_t osc,
                               uint8_t zone,
                               const SampleEditBinding& expected,
                               const Zone& replacement,
                               bool edited);
 // Returns true only for a newly applied edit; caller republishes all LinkedTracks.
-WaveX::Protocol::InstOscSyncMessage ReadOscState(uint8_t track, uint8_t oscillator);
+WaveX::Protocol::InstOscSyncMessage ReadOscState(uint8_t track);
 WaveX::Protocol::InstEditSyncMessage ReadEditState(uint8_t track);
 Allocation::Override TrackAllocation(uint8_t track);
 WaveX::Protocol::AllocationSyncMessage ReadAllocationState(uint8_t track, uint8_t scope);

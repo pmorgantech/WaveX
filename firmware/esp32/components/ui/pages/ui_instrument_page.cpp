@@ -95,7 +95,7 @@ bool liveSource(int source) {
             return true;
     return false;
 }
-constexpr const char* oscillatorFields[] = {"LEVEL", "MIX", "COARSE", "FINE", "KEYTRACK", "MONO"};
+constexpr const char* oscillatorFields[] = {"LEVEL", "COARSE", "FINE", "KEYTRACK", "MONO"};
 
 // Not in the shared palette: "this control cannot be driven yet" is a state
 // only this page and the softkey bar have, and it is not part of the card /
@@ -142,7 +142,7 @@ constexpr int kFilterTileY = kBodyPadTop + kFilterCurveH + 12;
 constexpr int kFilterTileH = kPaneH - kFilterCurveH - 12;  // 184
 
 // Other stages use one row of tiles, centred in the body. Osc has
-// six controls and Amp two, so the row cannot fill 501px without stretching
+// five controls and Amp two, so the row cannot fill 501px without stretching
 // tiles into panels; centring reads as deliberate where top-alignment leaves
 // the page looking truncated.
 constexpr int kRowTileH = 260;
@@ -165,9 +165,7 @@ int UIInstrumentPage::paramsForStage(Stage s, Param* out, int max) const {
 
     switch (s) {
         case Stage::Oscillator:
-            add("OSC", kParamOscillator, 0, "");
             add("LEVEL", kParamOscillator, 0, "%");
-            add("MIX", kParamOscillator, 0, "% Osc 2");
             add("COARSE", kParamOscillator, 0, "semitones");
             add("FINE", kParamOscillator, 0, "cents");
             add("KEYTRACK", kParamOscillator, 0, "");
@@ -312,7 +310,7 @@ void UIInstrumentPage::onEnter(lv_obj_t* parent) {
     seedValues();
 
     lfo_.Reset(currentTrack());
-    oscillator_.Reset(currentTrack(), 0);
+    oscillator_.Reset(currentTrack());
     modulator_.Reset(currentTrack());
     selected_env_ = selected_slot_ = 0;
     mod_pending_at_ = 0;
@@ -534,7 +532,7 @@ void UIInstrumentPage::buildStageRows(int stage) {
             }
         }
     } else {
-        // One row of tiles, divided evenly. Osc has six, Amp two, Mod
+        // One row of tiles, divided evenly. Osc has five, Amp two, Mod
         // three; an even division keeps every stage on the same baseline
         // rather than giving each its own bespoke grid.
         const bool lfo = stage == static_cast<int>(Stage::Lfo);
@@ -916,12 +914,9 @@ void UIInstrumentPage::stepParam(int steps, int divisor) {
         return;
     }
     if (stage_ == static_cast<int>(Stage::Oscillator)) {
-        if (param_ == 0) {
-            selectOscillator(static_cast<uint8_t>(
-                std::clamp(static_cast<int>(oscillator_.Snapshot().oscillator) + steps, 0, 1)));
-        } else if (alive_) {
-            const auto field = static_cast<uint8_t>(param_ - 1);
-            const int step = field < 2 ? 10 : 1;
+        if (alive_) {
+            const auto field = static_cast<uint8_t>(param_);
+            const int step = field < 1 ? 10 : 1;
             const int value = static_cast<int>(std::clamp(
                 static_cast<int64_t>(oscillator_.Value(field)) + static_cast<int64_t>(steps) * step,
                 int64_t{-128},
@@ -993,6 +988,10 @@ void UIInstrumentPage::stepParam(int steps, int divisor) {
                                                    : 1;
             value = static_cast<int>(std::clamp<int64_t>(
                 static_cast<int64_t>(value) + static_cast<int64_t>(steps) * step, low, high));
+            // Destination ids 7 and 8 are retired; stepping crosses them.
+            if (!modulator_.Envelope() && field == 1 &&
+                !WaveX::Protocol::IsValidInstModDestination(static_cast<uint8_t>(value)))
+                value = steps < 0 ? 6 : 9;
         }
         modulator_.Set(field, value);
         mod_timed_out_ = false;
@@ -1109,10 +1108,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIInstrumentPage::getSoftkeys() {
                }};
     if (stage_ == static_cast<int>(Stage::Oscillator))
         keys[5] = {"Sample Map",
-                   [this] {
-                       UINavigator::instance().push(
-                           createSampleMapPage(oscillator_.Snapshot().oscillator));
-                   },
+                   [this] { UINavigator::instance().push(createSampleMapPage()); },
                    !oscillator_.Dirty() && !oscillator_.Pending(),
                    "Updating sound..."};
     if (modStage()) {
@@ -1184,10 +1180,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIInstrumentPage::getShiftedSoftkeys() {
     // equivalent at all.
     keys[1] = {"< Stage", [this]() { moveStage(-1); }};
     keys[2] = {"Stage >", [this]() { moveStage(+1); }};
-    keys[3] = {
-        "Key Map", [this] {
-            UINavigator::instance().push(createKeyMapPage(oscillator_.Snapshot().oscillator));
-        }};
+    keys[3] = {"Key Map", [this] { UINavigator::instance().push(createKeyMapPage()); }};
     keys[4] = {"Browse", [this] { openBrowser(); }};
     keys[3].enabled = keys[4].enabled = !draftActive();
     keys[3].why = keys[4].why = "Updating sound...";
@@ -1202,10 +1195,6 @@ std::array<Softkey, NUM_SOFTKEYS> UIInstrumentPage::getShiftedSoftkeys() {
                    [this] { applyOscillator(WaveX::Protocol::INST_OSC_SET_PLAYBACK); },
                    ready && navigating,
                    "Updating sound..."};
-        keys[5] = {"Copy Other",
-                   [this] { applyOscillator(WaveX::Protocol::INST_OSC_COPY_EMPTY); },
-                   ready && navigating && oscillator_.Snapshot().zones == 0,
-                   "Select an empty oscillator"};
     }
     keys[1] = {"Apply",
                [this] { soundAction(WaveX::Protocol::INST_EDIT_APPLY); },
@@ -1215,14 +1204,11 @@ std::array<Softkey, NUM_SOFTKEYS> UIInstrumentPage::getShiftedSoftkeys() {
                [this] { soundAction(WaveX::Protocol::INST_EDIT_REVERT); },
                alive_ && sound_.Dirty() && !draftActive(),
                "No edits"};
-    if (stage_ != static_cast<int>(Stage::Oscillator))
-        keys[5] = {
-            "Polyphony",
-            [] {
-                UINavigator::instance().push(createAllocationPage(WaveX::Protocol::ALLOC_SOUND));
-            },
-            !draftActive(),
-            "Updating sound..."};
+    keys[5] = {
+        "Polyphony",
+        [] { UINavigator::instance().push(createAllocationPage(WaveX::Protocol::ALLOC_SOUND)); },
+        !draftActive(),
+        "Updating sound..."};
     return keys;
 }
 
@@ -1249,7 +1235,7 @@ void UIInstrumentPage::onTrackChanged() {
     mod_timed_out_ = false;
     if (modStage())
         readModulator();
-    oscillator_.Reset(currentTrack(), oscillator_.Snapshot().oscillator);
+    oscillator_.Reset(currentTrack());
     timed_out_ = false;
     pending_at_ = 0;
     readOscillator();
@@ -1283,7 +1269,7 @@ void UIInstrumentPage::serviceOscillator() {
         lfo_.Reset(currentTrack());
         if (alive_ && lfoStage())
             readLfo();
-        oscillator_.Reset(currentTrack(), oscillator_.Snapshot().oscillator);
+        oscillator_.Reset(currentTrack());
         sound_.Reset(currentTrack());
         requested_action_ = 0;
         action_read_id_ = 0;
@@ -1317,7 +1303,7 @@ void UIInstrumentPage::serviceOscillator() {
         // The reply may be lost after a successful edit. Refresh, never retry
         // a mutation blindly or claim it failed.
         timed_out_ = true;
-        oscillator_.Reset(currentTrack(), oscillator_.Snapshot().oscillator);
+        oscillator_.Reset(currentTrack());
         pending_at_ = 0;
         changed = true;
         readOscillator();
@@ -1334,21 +1320,10 @@ void UIInstrumentPage::serviceOscillator() {
         UINavigator::instance().refreshSoftkeys();
     }
 }
-void UIInstrumentPage::selectOscillator(uint8_t oscillator) {
-    if (oscillator >= 2 || oscillator_.Dirty() || oscillator_.Pending())
-        return;
-    oscillator_.Reset(currentTrack(), oscillator);
-    timed_out_ = false;
-    readOscillator();
-    refreshParams();
-    UINavigator::instance().refreshSoftkeys();
-}
 void UIInstrumentPage::applyOscillator(uint8_t operation, uint8_t playback) {
     if (!alive_ || !oscillator_.Ready() || !oscillator_.Editable() ||
         (operation == WaveX::Protocol::INST_OSC_SET && !oscillator_.Dirty()) ||
-        (operation == WaveX::Protocol::INST_OSC_SET_PLAYBACK && draftActive()) ||
-        (operation == WaveX::Protocol::INST_OSC_COPY_EMPTY &&
-         (oscillator_.Dirty() || oscillator_.Snapshot().zones)))
+        (operation == WaveX::Protocol::INST_OSC_SET_PLAYBACK && draftActive()))
         return;
     auto request = oscillator_.Request(nextId(), operation, playback);
     if (inter_mcu_send_oscillator(request) != ESP_OK) {
@@ -1363,23 +1338,20 @@ void UIInstrumentPage::applyOscillator(uint8_t operation, uint8_t playback) {
 }
 void UIInstrumentPage::refreshOscillator() {
     const auto& state = oscillator_.Snapshot();
-    for (uint8_t i = 0; i < 7; ++i) {
+    for (uint8_t i = 0; i < 5; ++i) {
         auto& tile = tiles_[0][i];
         if (!tile.card)
             continue;
         char value[24];
         float fill = 0;
-        if (i == 0) {
-            snprintf(value, sizeof(value), "%u", state.oscillator + 1);
-            fill = state.oscillator;
-        } else if (!oscillator_.Valid())
+        if (!oscillator_.Valid())
             snprintf(value, sizeof(value), "--");
         else {
-            const int v = oscillator_.Value(i - 1);
-            if (i <= 2) {
+            const int v = oscillator_.Value(i);
+            if (i == 0) {
                 snprintf(value, sizeof(value), "%d.%d", v / 10, v % 10);
                 fill = std::min(static_cast<float>(v) / 1000.0f, 1.0f);
-            } else if (i >= 5) {
+            } else if (i >= 3) {
                 snprintf(value, sizeof(value), "%s", v ? "On" : "Off");
                 fill = static_cast<float>(v);
             } else {
@@ -1400,18 +1372,13 @@ void UIInstrumentPage::refreshOscillator() {
                           : oscillator_.Conflict() ? "Instrument changed; draft discarded"
                           : oscillator_.Dirty()    ? "Updating sound..."
                           : state.error            ? "Edit rejected; showing current settings"
-                          : state.type == 2        ? "Wavetable playback is not available yet"
                           : state.zones == 0
-                              ? "Empty map: Shift > Copy Other to copy the other oscillator"
+                              ? "Empty map: assign samples in Sample Map"
                               : "Sound controls update held notes. Save a WXI copy from Pad Map.";
     char status[256];
     snprintf(status,
              sizeof(status),
-             "Osc %u / %s / %u zone%s / %s (next note)\n\n%s",
-             state.oscillator + 1,
-             state.type == 1   ? "Sample"
-             : state.type == 2 ? "Wavetable"
-                               : "Off",
+             "%u zone%s / %s (next note)\n\n%s",
              state.zones,
              state.zones == 1 ? "" : "s",
              WaveX::Audio::Playback::Name(state.playback),
@@ -1474,7 +1441,7 @@ void UIInstrumentPage::serviceSound() {
                 if (lfoStage())
                     readLfo();
                 status_[0] = 0;
-                oscillator_.Reset(currentTrack(), oscillator_.Snapshot().oscillator);
+                oscillator_.Reset(currentTrack());
                 const bool envelope = modulator_.Envelope();
                 const uint8_t index = modulator_.Index();
                 modulator_.Reset(currentTrack());
@@ -1729,9 +1696,9 @@ void UIInstrumentPage::refreshModulator() {
                                           "Pitch",
                                           "Pan",
                                           "Resonance",
-                                          "Osc 1 pitch",
-                                          "Osc 2 pitch",
-                                          "Osc mix",
+                                          "Osc pitch",
+                                          "Retired",
+                                          "Retired",
                                           "LFO 1 rate",
                                           "LFO 2 rate"};
             const char* curves[] = {"Linear", "Exp", "S"};
@@ -1851,13 +1818,12 @@ size_t UIInstrumentPage::consoleState(char* out, size_t cap, size_t len) {
     len = AppendKvInt(out, cap, len, "oscready", alive_ && oscillator_.Ready());
     len =
         AppendKvInt(out, cap, len, "oscvalid", oscillator_.Valid() && oscillator_.Snapshot().valid);
-    len = AppendKvInt(out, cap, len, "osc", oscillator_.Snapshot().oscillator + 1);
     len = AppendKvInt(out, cap, len, "osczones", oscillator_.Snapshot().zones);
     len = AppendKvInt(out, cap, len, "oscplayback", oscillator_.Snapshot().playback);
     len = AppendKvInt(out, cap, len, "oscdirty", oscillator_.Dirty());
     len = AppendKvInt(out, cap, len, "oscerror", oscillator_.Snapshot().error);
-    const char* fields[] = {"osclevel", "oscmix", "osccoarse", "oscfine", "osckeytrack", "oscmono"};
-    for (uint8_t i = 0; i < 6; ++i)
+    const char* fields[] = {"osclevel", "osccoarse", "oscfine", "osckeytrack", "oscmono"};
+    for (uint8_t i = 0; i < 5; ++i)
         len = AppendKvInt(out, cap, len, fields[i], oscillator_.Value(i));
     return len;
 }
@@ -1950,15 +1916,12 @@ bool UIInstrumentPage::consoleCommand(const char* args, char* reply, size_t cap)
         snprintf(reply, cap, "ok");
         return true;
     }
-    if (!strcmp(name, "OSC") && value >= 1 && value <= 2 && !oscillator_.Dirty() &&
-        !oscillator_.Pending()) {
-        selectOscillator(static_cast<uint8_t>(value - 1));
-    } else {
+    {
         bool matched = false;
-        for (uint8_t i = 0; i < 6; ++i)
+        for (uint8_t i = 0; i < 5; ++i)
             if (!strcmp(name, oscillatorFields[i]) && alive_) {
-                const int low = i == 2 || i == 3 ? -128 : 0;
-                const int high = i == 0 ? 64000 : i == 1 ? 1000 : i >= 4 ? 1 : 127;
+                const int low = i == 1 || i == 2 ? -128 : 0;
+                const int high = i == 0 ? 64000 : i >= 3 ? 1 : 127;
                 if (value < low || value > high || !oscillator_.Set(i, value))
                     return false;
                 matched = true;

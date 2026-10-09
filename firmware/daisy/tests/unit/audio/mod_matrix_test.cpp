@@ -267,52 +267,48 @@ TEST(ModMatrix, ResonanceUsesCurveAndPolarityWithoutAffectingOtherDestinations) 
     EXPECT_FLOAT_EQ(result.pan_offset, 0);
 }
 
-TEST(ModMatrix, OscillatorPitchRoutesSumIndependentlyAndComposeWithCommonPitch) {
+TEST(ModMatrix, OscillatorPitchRoutesSumAndComposeWithCommonPitch) {
     ModSources s;
     s.velocity = 1;
     s.lfo_voice = -.5f;
     ModSlot slots[] = {
         Slot(SRC_VELOCITY, DEST_OSC1_PITCH, 32767),
         Slot(SRC_LFO_VOICE, DEST_OSC1_PITCH, 32767),
-        Slot(SRC_VELOCITY, DEST_OSC2_PITCH, -32767),
         Slot(SRC_VELOCITY, DEST_PITCH, 32767),
     };
-    auto out = EvaluateModMatrix(slots, 4, s);
-    EXPECT_NEAR(out.oscillator_pitch_mul[0], std::pow(2.f, 1.f / 12), 1e-6);
-    EXPECT_NEAR(out.oscillator_pitch_mul[1], std::pow(2.f, -2.f / 12), 1e-6);
+    auto out = EvaluateModMatrix(slots, 3, s);
+    EXPECT_NEAR(out.oscillator_pitch_mul, std::pow(2.f, 1.f / 12), 1e-6);
     EXPECT_NEAR(out.pitch_mul, std::pow(2.f, 2.f / 12), 1e-6);
     EXPECT_FLOAT_EQ(out.cutoff_mul, 1);
     EXPECT_FLOAT_EQ(out.gain_mul, 1);
     EXPECT_FLOAT_EQ(out.resonance_offset, 0);
     slots[1].depth = 0;
     slots[0].depth = 0;
-    out = EvaluateModMatrix(slots, 4, s);
-    EXPECT_FLOAT_EQ(out.oscillator_pitch_mul[0], 1);
+    out = EvaluateModMatrix(slots, 3, s);
+    EXPECT_FLOAT_EQ(out.oscillator_pitch_mul, 1);
 }
 TEST(ModMatrix, OscillatorPitchCurvesPolarityAndCancelledRoutesReturnIdentity) {
     ModSources s;
     s.velocity = .75f;
     ModSlot slots[] = {
-        Slot(SRC_VELOCITY, DEST_OSC2_PITCH, 32767, CURVE_EXPONENTIAL, MOD_FLAG_UNIPOLAR_TO_BIPOLAR),
+        Slot(SRC_VELOCITY, DEST_OSC1_PITCH, 32767, CURVE_EXPONENTIAL, MOD_FLAG_UNIPOLAR_TO_BIPOLAR),
         Slot(
-            SRC_VELOCITY, DEST_OSC2_PITCH, -32767, CURVE_EXPONENTIAL, MOD_FLAG_UNIPOLAR_TO_BIPOLAR),
+            SRC_VELOCITY, DEST_OSC1_PITCH, -32767, CURVE_EXPONENTIAL, MOD_FLAG_UNIPOLAR_TO_BIPOLAR),
     };
     auto out = EvaluateModMatrix(slots, 1, s);
-    EXPECT_NEAR(out.oscillator_pitch_mul[1], std::pow(2.f, .5f / 12), 1e-6);
-    EXPECT_FLOAT_EQ(out.oscillator_pitch_mul[0], 1);
+    EXPECT_NEAR(out.oscillator_pitch_mul, std::pow(2.f, .5f / 12), 1e-6);
     EXPECT_FLOAT_EQ(out.pitch_mul, 1);
     out = EvaluateModMatrix(slots, 2, s);
-    EXPECT_FLOAT_EQ(out.oscillator_pitch_mul[1], 1);
+    EXPECT_FLOAT_EQ(out.oscillator_pitch_mul, 1);
     out = EvaluateModMatrix(nullptr, 0, s);
-    EXPECT_FLOAT_EQ(out.oscillator_pitch_mul[0], 1);
-    EXPECT_FLOAT_EQ(out.oscillator_pitch_mul[1], 1);
+    EXPECT_FLOAT_EQ(out.oscillator_pitch_mul, 1);
 }
 
 TEST(ModMatrix, CachedMappingsMatchFreshEvaluationAcrossSourceAndRouteEdits) {
     ModScaleCache cache;
     ModSources sources;
     ModSlot slots[kMaxModSlots] = {};
-    const uint8_t destinations[] = {DEST_CUTOFF, DEST_PITCH, DEST_OSC1_PITCH, DEST_OSC2_PITCH};
+    const uint8_t destinations[] = {DEST_CUTOFF, DEST_PITCH, DEST_OSC1_PITCH, DEST_LFO1_RATE};
     for (int tick = 0; tick < 120; ++tick) {
         sources.velocity = float((tick / 3) % 11) / 10.f;
         for (uint8_t i = 0; i < 4; ++i) {
@@ -329,34 +325,30 @@ TEST(ModMatrix, CachedMappingsMatchFreshEvaluationAcrossSourceAndRouteEdits) {
         const auto actual = EvaluateModMatrix(active, kMaxModSlots, sources, &cache);
         EXPECT_EQ(actual.cutoff_mul, expected.cutoff_mul) << tick;
         EXPECT_EQ(actual.pitch_mul, expected.pitch_mul) << tick;
-        EXPECT_EQ(actual.oscillator_pitch_mul[0], expected.oscillator_pitch_mul[0]) << tick;
-        EXPECT_EQ(actual.oscillator_pitch_mul[1], expected.oscillator_pitch_mul[1]) << tick;
+        EXPECT_EQ(actual.oscillator_pitch_mul, expected.oscillator_pitch_mul) << tick;
+        EXPECT_EQ(actual.lfo_rate_mul[0], expected.lfo_rate_mul[0]) << tick;
         EXPECT_EQ(actual.gain_mul, expected.gain_mul);
         EXPECT_EQ(actual.pan_offset, expected.pan_offset);
         EXPECT_EQ(actual.resonance_offset, expected.resonance_offset);
     }
 }
 
-TEST(ModMatrix, MixAndLfoRatesSumClampAndClearIndependently) {
+TEST(ModMatrix, LfoRatesSumClampAndClearIndependently) {
     ModSources sources;
     sources.velocity = 1;
     ModSlot slots[] = {
-        Slot(SRC_VELOCITY, DEST_OSC_MIX, 32767),
-        Slot(SRC_VELOCITY, DEST_OSC_MIX, -16384),
         Slot(SRC_VELOCITY, DEST_LFO1_RATE, 32767),
         Slot(SRC_VELOCITY, DEST_LFO1_RATE, 32767),
         Slot(SRC_VELOCITY, DEST_LFO2_RATE, -32767),
     };
     ModScaleCache cache;
-    auto value = EvaluateModMatrix(slots, 5, sources, &cache);
-    EXPECT_NEAR(value.oscillator_mix_offset, .5f, .0001f);
+    auto value = EvaluateModMatrix(slots, 3, sources, &cache);
     EXPECT_FLOAT_EQ(value.lfo_rate_mul[0], 16.f);
     EXPECT_FLOAT_EQ(value.lfo_rate_mul[1], .0625f);
-    slots[3].depth = -32767;
-    value = EvaluateModMatrix(slots, 5, sources, &cache);
+    slots[1].depth = -32767;
+    value = EvaluateModMatrix(slots, 3, sources, &cache);
     EXPECT_FLOAT_EQ(value.lfo_rate_mul[0], 1.f);
     value = EvaluateModMatrix(nullptr, 0, sources, &cache);
-    EXPECT_FLOAT_EQ(value.oscillator_mix_offset, 0.f);
     EXPECT_FLOAT_EQ(value.lfo_rate_mul[0], 1.f);
     EXPECT_FLOAT_EQ(value.lfo_rate_mul[1], 1.f);
 }
@@ -368,14 +360,14 @@ TEST(ModMatrix, ExponentialMappingsStayAccurateAcrossMovingSources) {
     double worst_relative = 0;
     for (int i = -32768; i <= 32768; ++i) {
         const float power = static_cast<float>(i) / 1023.f;
-        const auto index = static_cast<uint8_t>((i + 32768) % 6);
+        const auto index = static_cast<uint8_t>((i + 32768) % 5);
         const float actual = cache.Scale(index, power);
         const double expected = std::pow(2.0, static_cast<double>(power));
         worst_relative = std::fmax(worst_relative, std::fabs(actual / expected - 1.0));
         ASSERT_EQ(cache.Scale(index, power), actual);
     }
     EXPECT_LE(worst_relative, 1.2e-7);
-    for (uint8_t i = 0; i < 6; ++i)
+    for (uint8_t i = 0; i < 5; ++i)
         EXPECT_EQ(cache.Scale(i, 0.f), 1.f);
 }
 

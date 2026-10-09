@@ -702,7 +702,6 @@ TEST_F(PacketRouterTest, OscillatorSnapshotsAcceptPaddedFramesAndRejectTruncated
     state.request_id = 19;
     state.revision = 27;
     state.track = 3;
-    state.oscillator = 1;
     state.value.fine = -25;
     auto packet = ProtocolTestHelper::CreateWaveXPacket(MSG_INST_OSC_SYNC, &state, sizeof(state));
     router_->route_packet(packet.data(), packet.size());

@@ -72,7 +72,7 @@ def test_capture_publish_audition_save_and_undo_preserve_shared_source(
     mode = 2 if operation == 12 else 1
     original = daisy.cmd("SAMPLE", source)
     esp.open_menu("Instrument")
-    esp.wait_state(oscready=1, osc=1, oscplayback=0)
+    esp.wait_state(oscready=1, oscplayback=0)
     esp.page("PLAYBACK", mode)
     esp.wait_state(oscready=1, oscplayback=mode, editpending=0)
     esp.home()
@@ -123,29 +123,21 @@ def test_capture_publish_audition_save_and_undo_preserve_shared_source(
     restored = daisy.cmd("SAMPLE", loaded.pop())
     for key in ("rate", "frames", "start", "end", "ls", "le"):
         assert restored[key] == meta[key]
-    # Processing and Undo preserve the independent reconstruction choices.
+    # Processing and Undo preserve the reconstruction choice.
     esp.home()
     esp.open_menu("Instrument")
-    esp.wait_state(oscready=1, osc=1, oscplayback=mode)
-    esp.page("OSC", 2)
-    esp.wait_state(oscready=1, osc=2, oscplayback=0)
+    esp.wait_state(oscready=1, oscplayback=mode)
 
 
 @pytest.mark.both
 @pytest.mark.sdcard
 @pytest.mark.parametrize("mode", [1, 2])
-def test_reconstruction_is_per_oscillator_and_sound_revert_restores_it(
-    process_source, daisy, mode
-):
+def test_reconstruction_sound_revert_restores_it(process_source, daisy, mode):
     esp, _ = process_source
     esp.open_menu("Instrument")
     esp.wait_state(oscready=1, oscplayback=0)
     esp.page("PLAYBACK", mode)
     esp.wait_state(oscready=1, oscplayback=mode, editpending=0)
-    esp.page("OSC", 2)
-    esp.wait_state(oscready=1, osc=2, oscplayback=0)
-    esp.page("OSC", 1)
-    esp.wait_state(oscready=1, osc=1, oscplayback=mode)
     esp.key("SHIFT")
     esp.softkey("Revert", esp.wait_state(shift=1, editdirty=1))
     esp.wait_state(oscready=1, oscplayback=0, editdirty=0, editpending=0)
@@ -173,9 +165,7 @@ def test_playback_mode_survives_instrument_save_load(
         esp.home()
         esp.track(2)
         esp.open_menu("Instrument")
-        esp.wait_state(oscready=1, osc=1, oscplayback=mode)
-        esp.page("OSC", 2)
-        esp.wait_state(oscready=1, osc=2, oscplayback=0)
+        esp.wait_state(oscready=1, oscplayback=mode)
         daisy.note(2, 60)
         daisy.wait_state(voices=lambda value: int(value) >= 1)
     finally:

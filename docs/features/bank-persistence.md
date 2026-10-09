@@ -48,7 +48,9 @@ another Instrument encoding.
 The resident index contains names, tags, offsets and lengths and occupies
 4,632 bytes. Empty slots remain empty; slot numbers never compact on save.
 A full Bank of 128 Instruments with 32 zones on each of two oscillators and
-the current 16-byte LFO records encodes to 2,602,028 bytes. Files are capped
+the current 16-byte LFO records encoded to 2,602,028 bytes (measured before
+Stage 1 of the Voice/Preset roadmap removed the second oscillator; the
+single-oscillator figure is smaller and not yet re-measured). Files are capped
 at 4 MiB and each embedded Instrument at 64 KiB. WXI readers retain backward
 compatibility with legacy 15-byte LFO records by defaulting the appended
 pitch-follow field to zero.

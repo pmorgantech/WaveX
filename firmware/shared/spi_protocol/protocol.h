@@ -30,7 +30,6 @@ namespace Protocol {
 // 9: Instrument tag edits/readback and tagged Instrument browse filters.
 // 11: sample metadata, edits and waveform traffic carry a backend boot identity.
 // 13: map mode conversion and oscillator-addressed pads; explicit sample/range assignment.
-// Both images must agree before an oscillator-2 pad edit can be admitted safely.
 // 14: MSG_BANK_IMPORT copies selected Bank slots into the Instrument Pool;
 //     Bank status gains the import ops and BANK_POOL_FULL; MSG_BANK_IMPORT_RESULT
 //     reports each selected sound's destination slot; MSG_BANK_EXPORT saves
@@ -43,7 +42,11 @@ namespace Protocol {
 // 15: INST_OP_FLAG_POOL_SLOT loads a WXI/SFZ into a chosen or first free Pool
 //     slot without a Track; BankImportMessage::destination places a single
 //     Add selection at a chosen Pool slot.
-static const uint32_t PROTOCOL_VERSION = 15;
+// 16: one oscillator per Instrument. Sample process, pad map, oscillator and key
+//     map messages lose their oscillator index; InstOscSettings loses `mix`;
+//     INST_OSC_COPY_EMPTY and the Osc 2 pitch / Osc mix modulation destinations
+//     are retired (ids 7 and 8 stay reserved).
+static const uint32_t PROTOCOL_VERSION = 16;
 
 // Boot-local Pool IDs must never authorize work in another backend boot.
 inline bool SameBackendSession(uint64_t expected, uint64_t actual) {
@@ -200,7 +203,7 @@ enum MessageType : uint8_t {
     MSG_INST_PAD_SOUND_SYNC = 0x66,  // D->E: effective values and retained completion
     MSG_TRACK_STATE_REQ = 0x64,      // E->D: request selected Track settings
     MSG_INST_KEY_MAP_OP = 0x68,      // E->D: read/edit keyboard zone map
-    MSG_INST_OSC_OP = 0x6A,          // E->D: oscillator read/settings/copy into empty map
+    MSG_INST_OSC_OP = 0x6A,          // E->D: oscillator read/settings
     MSG_INST_OSC_SYNC = 0x6B,        // D->E: authoritative oscillator settings
     MSG_INST_MOD_OP = 0x6C,          // E->D: envelope and matrix edits
     MSG_INST_LFO_OP = 0x6E,          // E->D: Instrument LFO edit/read
@@ -1343,27 +1346,26 @@ enum SampleProcessError : uint8_t {
 struct __attribute__((packed)) SampleProcessOpMessage {
     uint32_t request_id = 0, revision = 0;
     uint16_t sample_id = 0;
-    uint8_t track = 0, oscillator = 0, zone = 0, op = SAMPLE_PROCESS_GET;
+    uint8_t track = 0, zone = 0, op = SAMPLE_PROCESS_GET;
     char name[FILE_NAME_MAX]{};
 };
 struct __attribute__((packed)) SampleProcessStatusMessage {
     uint32_t request_id = 0, active_request_id = 0, completed_request_id = 0, revision = 0;
     uint16_t sample_id = 0;
-    uint8_t track = 0, oscillator = 0, zone = 0;
+    uint8_t track = 0, zone = 0;
     uint8_t busy = 0, progress = 0, undo = 0, unsaved = 0;
     uint8_t completed_op = SAMPLE_PROCESS_GET, error = SAMPLE_PROCESS_OK;
 };
 inline bool IsValidSampleProcessOp(const SampleProcessOpMessage& m) {
-    return m.request_id && m.track < 16 && m.oscillator < 2 && m.zone < 32 &&
-           m.op <= SAMPLE_PROCESS_MIRAGE &&
+    return m.request_id && m.track < 16 && m.zone < 32 && m.op <= SAMPLE_PROCESS_MIRAGE &&
            (m.op == SAMPLE_PROCESS_GET || m.op == SAMPLE_PROCESS_CANCEL ||
             (m.revision && m.sample_id)) &&
            std::memchr(m.name, 0, sizeof(m.name));
 }
 inline bool IsValidSampleProcessStatus(const SampleProcessStatusMessage& m) {
-    return m.request_id && m.track < 16 && m.oscillator < 2 && m.zone < 32 && m.busy <= 1 &&
-           m.progress <= 100 && m.undo <= 1 && m.unsaved <= 1 &&
-           m.completed_op <= SAMPLE_PROCESS_MIRAGE && m.error <= SAMPLE_PROCESS_EXISTS;
+    return m.request_id && m.track < 16 && m.zone < 32 && m.busy <= 1 && m.progress <= 100 &&
+           m.undo <= 1 && m.unsaved <= 1 && m.completed_op <= SAMPLE_PROCESS_MIRAGE &&
+           m.error <= SAMPLE_PROCESS_EXISTS;
 }
 
 enum SampleFileOp : uint8_t {
@@ -3011,8 +3013,7 @@ struct InstOpMessage {
     uint8_t slot;
     uint8_t op;     // InstOpCode
     uint8_t flags;  // InstOpFlags; zero from every frontend that predates them
-    // GET_PAD_MAP / SET_PAD_SAMPLE: oscillator 0/1. SET_MAP_MODE: mode 0/1.
-    // Zero retains the legacy oscillator-1 behavior; other operations leave zero.
+    // SET_MAP_MODE: mode 0/1; every other operation leaves zero.
     uint8_t reserved;
     char path[BROWSE_PATH_MAX] = {};
     uint8_t mod_slot_index;  // 0..kMaxModSlots-1 (mod_matrix.hpp)
@@ -3107,46 +3108,39 @@ struct InstZoneSyncMessage {
 } __attribute__((packed));
 static_assert(sizeof(InstZoneSyncMessage) <= 122, "pad map fits a 128-byte packet");
 
-enum InstOscOp : uint8_t {
-    INST_OSC_GET = 0,
-    INST_OSC_SET = 1,
-    INST_OSC_COPY_EMPTY = 2,
-    INST_OSC_SET_PLAYBACK = 3
-};
+enum InstOscOp : uint8_t { INST_OSC_GET = 0, INST_OSC_SET = 1, INST_OSC_SET_PLAYBACK = 2 };
 struct InstOscSettings {
-    float level = 1.0f, mix = 0.0f;
+    float level = 1.0f;
     int8_t coarse = 0, fine = 0;
     uint8_t keytrack = 1, mono = 0;  // mono: explicit stereo downmix; next-note setting
 } __attribute__((packed));
 struct InstOscOpMessage {
     uint32_t request_id = 0, revision = 0;
-    uint8_t track = 0, oscillator = 0, op = INST_OSC_GET, source = 0;
+    uint8_t track = 0, op = INST_OSC_GET;
+    uint8_t playback = 0;  // INST_OSC_SET_PLAYBACK only; zero otherwise
     InstOscSettings value{};
 } __attribute__((packed));
 struct InstOscSyncMessage {
     uint32_t request_id = 0, completed_request_id = 0, revision = 0;
-    uint8_t track = 0, oscillator = 0, valid = 0, busy = 0;
-    uint8_t error = 0, type = 0, zones = 0, playback = 0;  // Audio::Playback choice (next note)
+    uint8_t track = 0, valid = 0, busy = 0;
+    uint8_t error = 0, zones = 0, playback = 0;  // Audio::Playback choice (next note)
     InstOscSettings value{};
 } __attribute__((packed));
-static_assert(sizeof(InstOscOpMessage) == 24, "oscillator request wire size");
-static_assert(sizeof(InstOscSyncMessage) == 32, "oscillator snapshot wire size");
+static_assert(sizeof(InstOscOpMessage) == 19, "oscillator request wire size");
+static_assert(sizeof(InstOscSyncMessage) == 26, "oscillator snapshot wire size");
 inline bool IsValidInstOscOp(const InstOscOpMessage& m) {
-    if (!m.request_id || m.track >= 16 || m.oscillator >= 2 ||
-        (m.op == INST_OSC_SET_PLAYBACK ? !Audio::Playback::Valid(m.source) : m.source >= 2) ||
+    if (!m.request_id || m.track >= 16 ||
+        (m.op == INST_OSC_SET_PLAYBACK ? !Audio::Playback::Valid(m.playback) : m.playback != 0) ||
         m.op > INST_OSC_SET_PLAYBACK || m.value.mono > 1)
         return false;
     if (m.op == INST_OSC_GET)
         return true;
     if (!m.revision)
         return false;
-    if (m.op == INST_OSC_COPY_EMPTY)
-        return m.source != m.oscillator;
     if (m.op == INST_OSC_SET_PLAYBACK)
-        return true;  // source carries a validated Audio::Playback choice
+        return true;  // playback carries a validated Audio::Playback choice
     // Inclusive comparisons reject infinities and NaNs without a libm dependency.
-    return m.value.level >= 0 && m.value.level <= 64 && m.value.mix >= 0 && m.value.mix <= 1 &&
-           m.value.keytrack <= 1;
+    return m.value.level >= 0 && m.value.level <= 64 && m.value.keytrack <= 1;
 }
 
 // Latest lock eviction, with a cumulative count so a burst is not hidden.
@@ -3247,8 +3241,7 @@ static constexpr uint8_t INST_MOD_SLOT_COUNT = 8;
 static constexpr uint8_t INST_MOD_SOURCE_COUNT = 18;
 static constexpr uint8_t INST_MOD_RESONANCE = 5;
 static constexpr uint8_t INST_MOD_OSC1_PITCH = 6;
-static constexpr uint8_t INST_MOD_OSC2_PITCH = 7;
-static constexpr uint8_t INST_MOD_OSC_MIX = 8;
+// Ids 7 and 8 (Osc 2 pitch, Osc mix) are retired; the ids below keep their values.
 static constexpr uint8_t INST_MOD_LFO1_RATE = 9;
 static constexpr uint8_t INST_MOD_LFO2_RATE = 10;
 static constexpr uint8_t INST_MOD_DEST_COUNT = 11;
@@ -3279,8 +3272,11 @@ inline bool IsValidInstEnvelope(const InstEnvelopeSettings& e) {
     return e.attack_s >= 0 && e.attack_s <= 600 && e.decay_s >= 0 && e.decay_s <= 600 &&
            e.sustain >= 0 && e.sustain <= 1 && e.release_s >= 0 && e.release_s <= 600;
 }
+inline bool IsValidInstModDestination(uint8_t destination) {
+    return destination < INST_MOD_DEST_COUNT && destination != 7 && destination != 8;
+}
 inline bool IsValidInstModSlot(const InstModSlotSettings& s) {
-    return s.source < INST_MOD_SOURCE_COUNT && s.destination < INST_MOD_DEST_COUNT &&
+    return s.source < INST_MOD_SOURCE_COUNT && IsValidInstModDestination(s.destination) &&
            s.depth >= -32767 && s.curve <= 2 && !(s.flags & ~uint8_t{1});
 }
 inline bool IsValidInstModOp(const InstModOpMessage& m) {
@@ -3444,8 +3440,7 @@ struct InstKeyZone {
 } __attribute__((packed));
 struct InstKeyMapOpMessage {
     uint32_t request_id = 0, revision = 0;
-    // Formerly reserved; zero retains the original first-map behavior.
-    uint8_t track = 0, zone = 0, op = KEY_MAP_GET, oscillator = 0;
+    uint8_t track = 0, zone = 0, op = KEY_MAP_GET;
     uint16_t expected_sample = 0;
     InstKeyZone value{};
 } __attribute__((packed));
@@ -3456,14 +3451,14 @@ struct InstKeyMapSyncMessage {
     InstKeyZone zones[INST_KEY_ZONE_COUNT]{};
 } __attribute__((packed));
 static_assert(sizeof(InstKeyZone) == 7, "key zone wire size");
-static_assert(sizeof(InstKeyMapOpMessage) == 21, "key map request wire size");
+static_assert(sizeof(InstKeyMapOpMessage) == 20, "key map request wire size");
 static_assert(sizeof(InstKeyMapSyncMessage) == 265, "key map snapshot wire size");
 inline bool IsValidKeyZoneRange(const InstKeyZone& z) {
     return z.key_lo <= z.key_hi && z.key_hi <= 127 && z.vel_lo >= 1 && z.vel_lo <= z.vel_hi &&
            z.vel_hi <= 127 && z.root_note <= 127;
 }
 inline bool IsValidKeyMapOp(const InstKeyMapOpMessage& m) {
-    if (!m.request_id || m.track >= 16 || m.zone >= INST_KEY_ZONE_COUNT || m.oscillator >= 2 ||
+    if (!m.request_id || m.track >= 16 || m.zone >= INST_KEY_ZONE_COUNT ||
         m.op > KEY_MAP_ASSIGN_RANGE)
         return false;
     if (m.op == KEY_MAP_GET)
@@ -3597,7 +3592,7 @@ struct PoolPageEntry {
     uint32_t revision = 0;
     uint16_t tracks = 0;  // bit t: Track t plays this sound
     uint8_t mode = 0;     // PoolSoundMode
-    uint8_t zones = 0;    // zones in use across both oscillators
+    uint8_t zones = 0;    // zones in use
     char name[24]{};
 } __attribute__((packed));
 static_assert(sizeof(PoolPageEntry) == 36, "Pool page entry wire size");

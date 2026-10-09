@@ -44,7 +44,7 @@ TEST(PlaybackCursor, TagsFollowResamplerPhaseAcrossChunksAtBothRates) {
     }
 }
 
-TEST(PlaybackCursor, NewestVoiceSecondaryLoopAndStop) {
+TEST(PlaybackCursor, NewestVoiceLoopAndStop) {
     std::array<int16_t, 256> pcm{}, other{};
     VoiceManager manager;
     manager.Init(48000);
@@ -76,12 +76,10 @@ TEST(PlaybackCursor, NewestVoiceSecondaryLoopAndStop) {
     ASSERT_TRUE(FindVoicePlayhead(manager, pcm.data(), frame));
     EXPECT_EQ(frame, 5u);
     params.sample = other.data();
-    params.secondary.sample = pcm.data();
-    params.secondary.sample_frames = 256;
-    params.secondary.start_frame = 75;
+    params.start_frame = 75;
     params.note = 62;
     manager.Trigger(params);
-    ASSERT_TRUE(FindVoicePlayhead(manager, pcm.data(), frame));
+    ASSERT_TRUE(FindVoicePlayhead(manager, other.data(), frame));
     EXPECT_EQ(frame, 75u);
     EXPECT_FALSE(FindVoicePlayhead(manager, nullptr, frame));
     manager.Release(62);

@@ -59,8 +59,8 @@ A zero region/loop override inherits the resolved sample record where the
 resolver specifies it. Do not duplicate sentinel handling in a UI or a second
 resolver. Source positions are frames at the source sample rate.
 
-The current engine is sampler-based. The target Instrument's two typed
-oscillators, additional envelopes/LFOs and Bank format are described in the
+The current engine is sampler-based. The target Instrument's single sample-player
+oscillator, additional envelopes/LFOs and Bank format are described in the
 Track/Instrument model; the presence of corresponding WXI fields does not
 mean the audio renderer consumes every field.
 
@@ -117,8 +117,10 @@ little-endian header/chunk I/O. The
 layout; [track-and-patch-model.md §3.3](track-and-patch-model.md#33-persistence-wxi-over-wxcf)
 explains its typed oscillator structure.
 
-WXI saves stamp format **1.1** in the WXCF file header, independently of firmware
-and protocol versions. WXI encoding/decoding, loader ingestion, new drum Instruments, naming and
+WXI saves stamp format **1.2** in the WXCF file header, independently of firmware
+and protocol versions. Format 1.2 writes one oscillator: the OSC2 chunk is no
+longer written (a reader skips it in older files) and the former oscillator-mix
+bytes in HEAD are reserved zero. 1.1 files still load. WXI encoding/decoding, loader ingestion, new drum Instruments, naming and
 new-copy saves exist. The Pad Map saves to 0:/wavex/instruments/<name>.wxi
 through a request-specific temporary file. It checks every write and close,
 then renames the closed file. Existing destinations are refused; there is no
@@ -134,8 +136,8 @@ defaults in the new copy; the original file stays untouched. Sample PCM and
 Sample Pool marker edits are separate from this Instrument save.
 Before creating the temporary file, save checks each stored zone's on-card WAV
 using the same resident format and `WAVEX_INST_MAX_RAM_SAMPLE_BYTES` admission
-policy as recall. It checks one dependency per foreground pass across both
-oscillator maps. Pool residency does not bypass this check: a directly loaded
+policy as recall. It checks one dependency per foreground pass across the
+zone map. Pool residency does not bypass this check: a directly loaded
 sample can be playable but too large for Instrument recall. Missing files and
 unsupported payloads reject the save through the existing Instrument error
 status, preserving the current name, Track bindings, Pool ownership and sound
@@ -263,17 +265,20 @@ See [testing_guide.md](../testing_guide.md) and the roadmap's hardware gates.
 
 ## Expanded Instrument storage foundation (2026-09-12)
 
-The engine model and WXI mapper now retain two typed oscillator maps, three
-envelopes, two LFO parameter sets, trim/tuning, oscillator mix, filter tracking
+> Stage 1 of the Voice/Preset re-architecture (protocol 16, WXI 1.2) removed
+> the second oscillator, the oscillator mix and the Wavetable placeholder:
+> an Instrument has one sample-player oscillator with up to 32 zones. This
+> section and "Two sample sources per voice" are corrected below; the
+> two-oscillator behavior no longer exists.
+
+The engine model and WXI mapper retain one oscillator map, three
+envelopes, two LFO parameter sets, trim/tuning, filter tracking
 and modulation amount, velocity curve, tags, output and poly mode. A cutoff
 edit followed by Save preserves these stored settings. The loader plans up
-to 64 zone references and deduplicates paths across both maps. Removing a zone
-releases a sample only when neither oscillator still uses it.
+to 32 zone references and deduplicates paths across the map. Removing a zone
+releases a sample only when no other zone still uses it.
 
-This milestone establishes storage and ownership. The existing Key Map/Pad Map controls still address Oscillator 1.
-The following renderer milestone adds Oscillator 2; additional modulators
-and touch controls remain open.
-Reserved wavetable sources remain unimplemented. Output/poly mode are retained
+Output/poly mode are retained
 legacy settings, not a claim that their routing/voice policy is active.
 Saved allocation now has its own optional WXI chunk and explicit legacy defaults;
 see [allocation ownership](project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).
@@ -282,51 +287,46 @@ Normal firmware stores the foreground Track records in cacheable D2 RAM,
 constructed explicitly after System initialization. DMA buffers remain in
 their existing regions. The SRAM-debug layout places those records in its
 spare AXI range and moves document scratch within its guarded budgets.
-Both layouts compile; the host tests cover field preservation, cross-map
-sample deduplication and sample retention when Oscillator 1 is cleared.
+Both layouts compile; the host tests cover field preservation, sample
+deduplication and sample retention when one of several zones sharing it is cleared.
 
-## Two sample sources per voice
+## One sample source per voice
 
-Each oscillator resolves its own key/velocity map. The nth valid match from
-each map forms one voice, in stable zone order; each zone is used once and
-the existing four-layer limit remains. A missing partner is silent.
-The Oscillator 1 match owns shared filter, amp, pan, choke and note-off
-overrides; Oscillator 2 supplies them when no Oscillator 1 match exists.
-Oscillator levels and the linear mix apply before the shared filter.
-Instrument trim gain and tuning compose with each zone's settings.
+The oscillator resolves its key/velocity map: each valid match becomes one voice
+layer, in stable zone order, and the existing four-layer limit remains.
+Oscillator level applies before the shared filter. Instrument trim gain and
+tuning compose with each zone's settings. A zone's filter, amp, pan, choke and
+note-off overrides apply to its own layer.
 
 Each source keeps its own native-rate compensation, tuning, region, loop
-and fade. With two sources, region fades apply before the submix.
-A shorter source becomes silent while its partner plays; reaching both
-source ends releases the shared envelope. MIDI note-off and Track stop
-retain their shared-voice behavior. Pitch and normalized position locks
-affect both sources using each source's own region and tuning.
+and fade; region fades apply before the filter. Reaching the source end
+releases the envelope. MIDI note-off and Track stop retain their shared-voice
+behavior. Pitch and normalized position locks affect the source using its own
+region and tuning.
 
-The output submix preserves stereo if either resolved oscillator requires it;
-otherwise it is mono. Each stereo side has independent filter state with one
-shared envelope and Instrument/zone placement. Mono panning retains its linear
-law; stereo uses balance, preserving both channels at center.
+The voice is stereo if its resolved sample requires it; otherwise it is mono.
+Each stereo side has independent filter state with one shared envelope and
+Instrument/zone placement. Mono panning retains its linear law; stereo uses
+balance, preserving both channels at center.
 Stored oscillator pan fields remain reserved; independent stereo oscillator
-panning is not exposed. The transport can read/edit oscillator level, mix,
-coarse/fine tune, key tracking and Mono, and copy a map into an empty oscillator.
+panning is not exposed. The transport can read/edit oscillator level,
+coarse/fine tune, key tracking and Mono.
 Except for Mono and reconstruction mode (next-note settings), those edits update sounding voices through the bounded prepared handoff while
-preserving source cursors and zone-specific gain/tuning. Instrument > Osc now
-exposes both source selectors, level, submix, coarse/fine tuning and key
-tracking plus a Mono toggle with authoritative readback. Drag or step values, then use Shift >
-Apply or Revert. Copy Other
-clones the other source into an empty map. Opening Instrument only reads the
+preserving the source cursor and zone-specific gain/tuning. Instrument > Osc
+exposes level, coarse/fine tuning and key tracking plus a Mono toggle with
+authoritative readback. Drag or step values, then use Shift >
+Apply or Revert. Opening Instrument only reads the
 selected Track and never binds the Browser's last loaded sample.
 
 The editor preserves untouched floating-point settings exactly and accepts the
 complete saved WXI level/tuning ranges. A changed Instrument revision discards
 a stale draft; pending operations are polled for their retained result. A
 timeout refreshes the authoritative state without blindly retrying a mutation.
-Both maps save through existing WXI copies. Key Map opens the oscillator
-selected in Osc and edits its 32 keyboard zones independently; its header
-names the oscillator. Assignment, clear and key/velocity ranges share one
-Track revision across both maps. The voice-stop barrier protects replacement,
-and clearing a zone retains samples used elsewhere in either map.
-Pad Map still edits the first oscillator's fixed drum pads. Envelope/matrix
+The map saves through existing WXI copies. Key Map edits the 32 keyboard zones.
+Assignment, clear and key/velocity ranges share one Track revision.
+The voice-stop barrier protects replacement,
+and clearing a zone retains samples used elsewhere in the map.
+Pad Map edits the fixed drum pads. Envelope/matrix
 editing is described below. The backend now owns two per-voice LFO parameter
 sets on the Instrument, and the LFO touch page plus four-mode filter editor
 are built. Additional modulation destinations remain open.
@@ -339,12 +339,9 @@ pre-filter-mode two-source callback gate is recorded at 65.6921% peak over
 [the performance log](../callback-performance-log.md). These checks do not
 close the one-hour phase soak or physical-panel gate.
 
-Second-map Key Map validation covers both protocol operations, four UI-model
-tests and 26 loader tests. The two-board test assigns separate samples and
-key ranges to both maps, saves/reloads one WXI, reads both maps back, and
-checks note admission at every range edge (26.41 seconds). Both device
-images compile. This foreground editor patch does not change the measured
-voice renderer.
+Historical: the second-map Key Map validation (separate samples and ranges in
+two maps) was retired with the second oscillator in Stage 1; single-map Key Map
+coverage remains in the protocol, UI-model and loader tests.
 
 ## Three runtime envelopes and matrix editor
 
@@ -426,12 +423,12 @@ without clipping.
 
 `WAVEX_AUDIO_CHANNEL_BUDGET` in `hardware_config.h` bounds active render lanes.
 A resolved voice reserves one mono or two stereo channels, regardless of its
-one/two source cursors; both oscillators share that reservation. Release tails
+source. Release tails
 count until finished or stolen. Stealing remains release-first then oldest,
 and may retire two mono notes for one stereo note. No allocation occurs in the
 callback. Raising capacity requires target DWT and linker-memory validation.
 
-Mono belongs to each oscillator, defaults Off and downmixes `(L+R)/2` when On.
+Mono belongs to the oscillator, defaults Off and downmixes `(L+R)/2` when On.
 It changes the next prepared trigger, never a held voice's channel cost.
 Apply/Revert and WXI retain the setting. The OSC header appends one byte;
 legacy 17-byte headers default Mono Off, and older readers skip the extension.
@@ -450,7 +447,7 @@ rejected on read/write. Firmware supporting only 0/1 rejects a DOC32 file;
 earlier 17/18-byte readers skip the extension. Use matching firmware for DOC32.
 
 Held uses the same Q24 source-rate/pitch accumulator and loop/tail handling as
-linear interpolation, reading only `floor(phase)`. Both oscillators, stereo,
+linear interpolation, reading only `floor(phase)`. Stereo,
 channel selection/downmix, region fades and explicit loop crossfade work with
 it. A configured loop crossfade still mixes loop head/tail; turn it off for an
 unblended seam. Sample Edit's file-stream audition remains interpolated; use the

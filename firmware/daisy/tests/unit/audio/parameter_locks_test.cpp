@@ -158,26 +158,19 @@ TEST(ParameterLockEditing, SlotReplacementIsAtomicUniqueAndBounded) {
 }
 }  // namespace
 
-TEST(ParameterLocks, SourcePositionsUseEachOscillatorsOriginalRegion) {
+TEST(ParameterLocks, SourcePositionsUseTheOriginalRegion) {
     VoiceTriggerParams p;
     p.sample_frames = 100;
     p.start_frame = 10;
     p.loop = true;
     p.loop_start = 20;
     p.loop_end = 80;
-    p.secondary.sample_frames = 300;
-    p.secondary.start_frame = 50;
-    p.secondary.loop = true;
-    p.secondary.loop_start = 60;
-    p.secondary.loop_end = 250;
     WaveX::Sequencer::ParamLock locks[] = {{WaveX::Protocol::PARAM_SAMPLE_START, 65535},
                                            {WaveX::Protocol::PARAM_LOOP_START, 65535},
                                            {WaveX::Protocol::PARAM_PITCH, 65535}};
     ApplyParamLocks(p, locks, 3);
     EXPECT_EQ(p.start_frame, 98u);
-    EXPECT_EQ(p.secondary.start_frame, 298u);
     EXPECT_EQ(p.loop_start, 78u);
-    EXPECT_EQ(p.secondary.loop_start, 248u);
     EXPECT_FLOAT_EQ(p.locked_pitch_scale, 4.0f);
 }
 
@@ -190,11 +183,6 @@ TEST(ParameterLocks, PositionLocksUseOriginalBoundsRegardlessOfOrderOrRepetition
         p.loop = true;
         p.loop_start = 950;  // Invalid start falls back to ORIGINAL region start.
         p.loop_end = 800;
-        p.secondary.sample_frames = 600;
-        p.secondary.start_frame = 40;
-        p.secondary.loop = true;
-        p.secondary.loop_start = 70;
-        p.secondary.loop_end = 400;
         return p;
     };
     using namespace WaveX::Protocol;
@@ -210,15 +198,10 @@ TEST(ParameterLocks, PositionLocksUseOriginalBoundsRegardlessOfOrderOrRepetition
     ApplyParamLocks(a, forward, 4);
     ApplyParamLocks(b, reverse, 4);
     EXPECT_EQ(a.start_frame, 374u);
-    EXPECT_EQ(a.secondary.start_frame, 179u);
     EXPECT_EQ(a.loop_start, 798u);
-    EXPECT_EQ(a.secondary.loop_start, 398u);
     EXPECT_EQ(a.start_frame, b.start_frame);
     EXPECT_EQ(a.loop_start, b.loop_start);
-    EXPECT_EQ(a.secondary.start_frame, b.secondary.start_frame);
-    EXPECT_EQ(a.secondary.loop_start, b.secondary.loop_start);
     EXPECT_EQ(a.end_frame, 900u);
-    EXPECT_EQ(a.secondary.sample_frames, 600u);
 }
 
 TEST(ParameterLocks, PositionLocksPreserveDisabledAndTooShortRegions) {
@@ -227,10 +210,6 @@ TEST(ParameterLocks, PositionLocksPreserveDisabledAndTooShortRegions) {
     p.start_frame = 17;
     p.loop = true;
     p.loop_start = 19;
-    p.secondary.sample_frames = 100;
-    p.secondary.start_frame = 99;
-    p.secondary.loop = false;
-    p.secondary.loop_start = 12;
     const WaveX::Sequencer::ParamLock locks[] = {{WaveX::Protocol::PARAM_SAMPLE_START, 0},
                                                  {WaveX::Protocol::PARAM_LOOP_START, 65535},
                                                  {WaveX::Protocol::PARAM_SAMPLE_START, 65535},
@@ -238,19 +217,17 @@ TEST(ParameterLocks, PositionLocksPreserveDisabledAndTooShortRegions) {
     ApplyParamLocks(p, locks, 4);
     EXPECT_EQ(p.start_frame, 17u);
     EXPECT_EQ(p.loop_start, 19u);
-    EXPECT_EQ(p.secondary.start_frame, 99u);
-    EXPECT_EQ(p.secondary.loop_start, 12u);
 }
 
 TEST(ParameterLocks, ZeroCountLeavesResolvedTriggerUnchanged) {
     VoiceTriggerParams p;
     p.start_frame = 123;
-    p.secondary.loop_start = 456;
+    p.loop_start = 456;
     p.param_lock_mask = 77;
     const WaveX::Sequencer::ParamLock lock{WaveX::Protocol::PARAM_PAN, 65535};
     ApplyParamLocks(p, &lock, 0);
     EXPECT_EQ(p.start_frame, 123u);
-    EXPECT_EQ(p.secondary.loop_start, 456u);
+    EXPECT_EQ(p.loop_start, 456u);
     EXPECT_EQ(p.param_lock_mask, 77);
     EXPECT_FLOAT_EQ(p.pan, .5f);
 }

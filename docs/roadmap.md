@@ -183,7 +183,7 @@ subject to the callback checkpoint:
    ordered selection across Pool pages, stopped/failed batch feedback, map-mode
    conversion, WXI/Project recall and listening checks in
    [HV-047](hardware-validation.md#hv-047--sample-map-authoring-without-shift).
-   Extend per-pad Sound to oscillator 2; add card/folder selection and useful
+   (The oscillator-2 part of this item is void: Stage 1 of the Voice/Preset roadmap removed the second oscillator.) Add card/folder selection and useful
    pitch/root suggestions without conflating import with assignment.
 
 7. **Project Instrument Pool migration (authorized 2026-10-05) — superseded
@@ -206,7 +206,7 @@ subject to the callback checkpoint:
      missing-dependency rollback and test-card replacement of incompatible Projects
      in [HV-048](hardware-validation.md#hv-048--instrument-pool-and-project-20).
    - Expose Project Instruments / Files / Banks / New, separate editor selection,
-     per-oscillator Sample maps, direct Pool assignment and explicit Assign/Unassign.
+     the Instrument's Sample map, direct Pool assignment and explicit Assign/Unassign.
      Keep quick sample-to-sound creation explicit. Add multiple/folder sample import
      and ordered assignment to pads without a scratch Track.
    - Add bounded Instrument audition without borrowing a Track, then qualify

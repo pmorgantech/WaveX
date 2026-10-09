@@ -193,7 +193,7 @@ recovery or a complete performance gate; retain [HV-043](hardware-validation.md#
 For matched timing, `bench_stereo_channels.py --prepare-eii` converts and saves
 the selected source during setup. It must fit source, destination and Undo in
 sample RAM, and have more than eleven seconds after conversion. `--playback 0`
-selects Interpolated and `--playback 1` Held on both oscillators of every active
+selects Interpolated and `--playback 1` Held on the oscillator of every active
 Track, with frontend readbacks. Omit this option on a pre-Held baseline image.
 Keep all other parameters and material matched. `--render-under-load` accepts
 a capture operation from [`protocol.h`](../firmware/shared/spi_protocol/protocol.h)
@@ -290,13 +290,13 @@ python3 scripts/bench_stereo_channels.py --stereo 4 --seconds 605 \
   --topology ladder --sample '/03 Lips of Ashes.wav' \
   --image path/to/flashed-daisy.bin --commit SOURCE_COMMIT
 python3 scripts/callback_performance.py logs/stereo-4-ladder-TIMESTAMP.log \
-  --scenario '4 stereo voices, two oscillators, locks, stream, file cycles' \
+  --scenario '4 stereo voices, one oscillator, locks, stream, file cycles' \
   --voices 4 --features-remaining yes
 ```
 
 `--stereo 0` exercises eight downmixed voices; `--stereo 2` exercises two
 stereo plus four downmixed voices. The harness assumes the default channel
-budget. Each scenario uses two oscillators, modulation, sequencing, locks,
+budget. Each scenario uses one oscillator, modulation, sequencing, locks,
 streaming and periodic new-copy Pattern save/load. It saves device readback,
 source-commit attribution, image SHA256 and a separate serial capture in
 `logs/`. Supply the exact binary flashed and its source commit; the script

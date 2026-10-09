@@ -37,9 +37,7 @@
 namespace WaveX {
 namespace AudioEngine {
 
-static constexpr uint8_t kMaxZones = 32;  // per Sample oscillator
-static constexpr uint8_t kNumOscillators = 2;
-static constexpr uint8_t kMaxInstrumentZones = kNumOscillators * kMaxZones;
+static constexpr uint8_t kMaxZones = 32;         // zones in the Instrument's one oscillator
 static constexpr uint8_t kMaxLayerTriggers = 4;  // zones fired per note-on, cap
 static constexpr uint8_t kNumTracks = 16;
 
@@ -154,9 +152,8 @@ struct InstrumentEnv {
     float release_s = 0.1f;
 };
 
-enum class OscType : uint8_t { Off = 0, Sample = 1, Wavetable = 2 };
+// The Instrument's sample player. An oscillator with no zones in use is silent.
 struct Oscillator {
-    OscType type = OscType::Off;
     float level = 1.0f, pan = 0.5f;
     int8_t coarse_tune = 0, fine_tune = 0;
     uint8_t keytrack = 1;
@@ -191,8 +188,8 @@ struct Instrument {
     char name[kInstrumentNameBytes] = {};
     uint8_t tags = 0, output = 0, poly_mode = 0, velocity_curve = 0;
     int8_t transpose = 0, fine_tune = 0;
-    float trim_gain = 1.0f, trim_pan = 0.5f, osc_mix = 0.0f;
-    Oscillator osc[kNumOscillators]{{OscType::Sample}, {OscType::Off}};
+    float trim_gain = 1.0f, trim_pan = 0.5f;
+    Oscillator osc;
     InstrumentLfo lfo[2];
     // Modulation matrix (param-locks-and-modulation.md §3/§9 stage 4).
     // Always kMaxModSlots (8) entries - there is no separate "how many are
@@ -270,14 +267,13 @@ inline VoiceTriggerParams PrepareZoneTrigger(const Instrument& ins,
                                              const SampleRef& ref,
                                              uint8_t track,
                                              uint8_t note,
-                                             uint8_t velocity,
-                                             uint8_t oscillator = 0) {
+                                             uint8_t velocity) {
     VoiceTriggerParams p;
     p.sample = ref.data;
     p.sample_frames = ref.frames;
     p.channels = ref.channels;
     p.sample_rate_hz = ref.sample_rate_hz;
-    const auto& osc = ins.osc[oscillator];
+    const auto& osc = ins.osc;
     p.mono = osc.mono;
     p.playback = osc.playback;
     p.note = (ins.mode == InstrumentMode::Drum || !osc.keytrack) ? zone.root_note : note;
@@ -293,14 +289,11 @@ inline VoiceTriggerParams PrepareZoneTrigger(const Instrument& ins,
     p.own_filter_env = (zone.flags & ZONE_FLAG_OWN_FILTER_ENV) != 0;
 
     p.gain_mul = zone.gain * ref.gain_mul;
-    p.oscillator = oscillator;
+    p.instrument_source = true;
     p.drum = ins.mode == InstrumentMode::Drum;
     p.key_note = p.drum ? zone.root_note : note;
     p.keytrack = !p.drum && osc.keytrack;
-    const float mix = ins.osc_mix < 0 ? 0 : (ins.osc_mix > 1 ? 1 : ins.osc_mix);
-    p.source_level = osc.level * (oscillator == 0 ? 1.0f - mix : mix);
-    p.unmixed_level = osc.level;
-    p.oscillator_mix = mix;
+    p.source_level = osc.level;
     p.dry_pitch_ratio = TuneRatio(zone.coarse_tune, zone.fine_tune);
     p.pitch_ratio_mul = p.dry_pitch_ratio * TuneRatio(osc.coarse_tune, osc.fine_tune) *
                         TuneRatio(ins.transpose, ins.fine_tune);
@@ -379,14 +372,11 @@ inline void PrepareInstrumentLive(const Instrument& ins, VoiceLiveParams& live) 
     p.filter_config = FilterConfigOf(ins.filter);
     p.gain = ins.trim_gain;
     p.pan = ins.trim_pan;
-    const float mix = std::clamp(ins.osc_mix, 0.f, 1.f);
-    p.oscillator_mix = mix;
     const float tune = TuneRatio(ins.transpose, ins.fine_tune);
+    p.osc.level = ins.osc.level;
+    p.osc.tune_ratio = TuneRatio(ins.osc.coarse_tune, ins.osc.fine_tune) * tune;
+    p.osc.keytrack = ins.mode != InstrumentMode::Drum && ins.osc.keytrack;
     for (uint8_t i = 0; i < 2; ++i) {
-        p.osc[i].level = ins.osc[i].level * (i ? mix : 1.f - mix);
-        p.osc[i].unmixed_level = ins.osc[i].level;
-        p.osc[i].tune_ratio = TuneRatio(ins.osc[i].coarse_tune, ins.osc[i].fine_tune) * tune;
-        p.osc[i].keytrack = ins.mode != InstrumentMode::Drum && ins.osc[i].keytrack;
         const auto& env = ins.env[i + 1];
         p.env[i] = {env.attack_s, env.decay_s, env.sustain, env.release_s};
         const auto& lfo = ins.lfo[i];
@@ -411,19 +401,6 @@ inline void PrepareInstrumentLive(const Instrument& ins, VoiceLiveParams& live) 
 // Filter and envelope come from the Instrument unless the zone overrides
 // them (ZONE_FLAG_OWN_FILTER_ENV) - so this needs no engine state at all,
 // which is why the live-params argument it used to take is gone.
-// Pair the nth valid match from each map. Each zone is used at most once;
-// there is no Cartesian product and the four-voice layer bound is unchanged.
-// Primary matching zone owns shared filter/ADSR/pan/choke/note-off policy.
-inline void PairOscillatorTrigger(VoiceTriggerParams& primary,
-                                  const VoiceTriggerParams& secondary) {
-    primary.secondary = static_cast<const VoiceSampleParams&>(secondary);
-    primary.dry_level *= primary.gain_mul;
-    primary.secondary.dry_level *= secondary.gain_mul;
-    primary.source_level *= primary.gain_mul;
-    primary.secondary.source_level *= secondary.gain_mul;
-    primary.gain_mul = 1.0f;
-}
-
 inline uint8_t ResolveNoteOn(const Instrument& ins,
                              uint8_t track,
                              uint8_t note,
@@ -436,32 +413,19 @@ inline uint8_t ResolveNoteOn(const Instrument& ins,
     if (max > kMaxLayerTriggers)
         max = kMaxLayerTriggers;
 
-    uint8_t counts[2]{};
-    VoiceTriggerParams secondary[kMaxLayerTriggers];
-    for (uint8_t osc = 0; osc < kNumOscillators; ++osc) {
-        if (ins.osc[osc].type != OscType::Sample)
+    uint8_t count = 0;
+    for (uint8_t z = 0; z < kMaxZones && count < max; ++z) {
+        const Zone& zone = ins.osc.zones[z];
+        if (!zone.in_use || note < zone.key_lo || note > zone.key_hi || velocity < zone.vel_lo ||
+            velocity > zone.vel_hi)
             continue;
-        auto* dest = osc == 0 ? out : secondary;
-        for (uint8_t z = 0; z < kMaxZones && counts[osc] < max; ++z) {
-            const Zone& zone = ins.osc[osc].zones[z];
-            if (!zone.in_use || note < zone.key_lo || note > zone.key_hi ||
-                velocity < zone.vel_lo || velocity > zone.vel_hi)
-                continue;
-            const auto ref = resolver.Get(zone.sample_id);
-            if (!ref.valid())
-                continue;
-            auto p = PrepareZoneTrigger(ins, zone, ref, track, note, velocity, osc);
-            p.gain_mul *= VelocityXfadeGain(zone, velocity);
-            dest[counts[osc]++] = p;
-        }
+        const auto ref = resolver.Get(zone.sample_id);
+        if (!ref.valid())
+            continue;
+        auto p = PrepareZoneTrigger(ins, zone, ref, track, note, velocity);
+        p.gain_mul *= VelocityXfadeGain(zone, velocity);
+        out[count++] = p;
     }
-    for (uint8_t i = 0; i < counts[1]; ++i) {
-        if (i < counts[0])
-            PairOscillatorTrigger(out[i], secondary[i]);
-        else
-            out[i] = secondary[i];
-    }
-    const uint8_t count = counts[0] > counts[1] ? counts[0] : counts[1];
     return count;
 }
 

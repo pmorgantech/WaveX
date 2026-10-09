@@ -173,7 +173,7 @@ def setup(daisy, esp):
         instrument_op(track, 9 if chord else 4, name)
         time.sleep(0.15)
         if chord:
-            state = daisy.cmd("OSC", track, 0)
+            state = daisy.cmd("OSC", track)
             msg(
                 0x68,
                 "<IIBBBBHHBBBBB",
@@ -193,7 +193,7 @@ def setup(daisy, esp):
             )
         else:
             instrument_op(track, 7, sample=sid)
-        state = daisy.cmd("OSC", track, 0)
+        state = daisy.cmd("OSC", track)
         assert state["zones"] == "1" and state["error"] == "0", state
         sound(track, 0.16 if chord else 0.30)
         for step in steps:

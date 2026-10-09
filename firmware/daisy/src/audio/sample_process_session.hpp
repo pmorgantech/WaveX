@@ -51,8 +51,8 @@ class SampleProcessSession {
             return;
         }
         SampleEditBinding before;
-        if (!bindings_.read(r.track, r.oscillator, r.zone, before) ||
-            before.revision != r.revision || before.zone.sample_id != r.sample_id) {
+        if (!bindings_.read(r.track, r.zone, before) || before.revision != r.revision ||
+            before.zone.sample_id != r.sample_id) {
             Complete(r, SAMPLE_PROCESS_STALE);
             Refresh();
             return;
@@ -65,8 +65,7 @@ class SampleProcessSession {
         }
         if (r.op == SAMPLE_PROCESS_UNDO) {
             if (!CanUndo(r, before) ||
-                !bindings_.replace(
-                    *pool_, r.track, r.oscillator, r.zone, before, undo_before_.zone, true)) {
+                !bindings_.replace(*pool_, r.track, r.zone, before, undo_before_.zone, true)) {
                 Complete(r, SAMPLE_PROCESS_STALE);
             } else {
                 MarkChanged(r, undo_before_.zone.sample_id);
@@ -162,8 +161,7 @@ class SampleProcessSession {
         if (!Busy()) {
             if (undo_source_) {
                 SampleEditBinding current;
-                if (!bindings_.read(
-                        undo_target_.track, undo_target_.oscillator, undo_target_.zone, current) ||
+                if (!bindings_.read(undo_target_.track, undo_target_.zone, current) ||
                     current.epoch != undo_before_.epoch || current.zone.sample_id != undo_result_)
                     ClearUndo();
             }
@@ -214,13 +212,7 @@ class SampleProcessSession {
         replacement.start_frame = replacement.end_frame = replacement.loop_start =
             replacement.loop_end = 0;
         replacement.loop_mode = ZONE_LOOP_INHERIT;
-        if (!bindings_.replace(*pool_,
-                               request_.track,
-                               request_.oscillator,
-                               request_.zone,
-                               before_,
-                               replacement,
-                               true)) {
+        if (!bindings_.replace(*pool_, request_.track, request_.zone, before_, replacement, true)) {
             CancelCandidate();
             Finish(SAMPLE_PROCESS_STALE);
             return;
@@ -240,7 +232,7 @@ class SampleProcessSession {
    private:
     static bool SameTarget(const Protocol::SampleProcessOpMessage& a,
                            const Protocol::SampleProcessOpMessage& b) {
-        return a.track == b.track && a.oscillator == b.oscillator && a.zone == b.zone;
+        return a.track == b.track && a.zone == b.zone;
     }
     bool CanUndo(const Protocol::SampleProcessOpMessage& r,
                  const SampleEditBinding& current) const {
@@ -291,7 +283,6 @@ class SampleProcessSession {
     void Refresh() {
         status_.request_id = query_.request_id;
         status_.track = query_.track;
-        status_.oscillator = query_.oscillator;
         status_.zone = query_.zone;
         status_.active_request_id = active_;
         status_.busy = Busy();
@@ -299,7 +290,7 @@ class SampleProcessSession {
             Busy() ? (Saving() ? Storage::EditedSampleWriter().Progress() : render_.Progress())
                    : 100;
         SampleEditBinding current;
-        const bool valid = bindings_.read(query_.track, query_.oscillator, query_.zone, current);
+        const bool valid = bindings_.read(query_.track, query_.zone, current);
         status_.sample_id = valid ? current.zone.sample_id : 0;
         status_.revision = valid ? current.revision : 0;
         status_.undo = valid && CanUndo(query_, current);

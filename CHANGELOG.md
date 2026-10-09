@@ -13,6 +13,16 @@ versioning and release process.
 
 ### Changed
 
+- Voice/Preset re-architecture, Stage 1: an Instrument has one sample-player
+  oscillator. Wire protocol is 16: the oscillator index leaves the sample
+  process, pad map, oscillator and Key Map messages, `InstOscSettings` loses its
+  mix field, and the Osc 2 pitch and Osc mix modulation destinations (ids 7 and
+  8, never renumbered) are rejected. Both MCUs must run the same build. WXI
+  files are written as format 1.2 with one oscillator; 1.1 files still load, with
+  the second oscillator chunk skipped. The Instrument page Osc tab, Sample Map
+  and Pad Map pages show a single oscillator. Daisy memory change: ITCM
+  63,688 to 57,168 bytes, SRAM 485,192 to 471,560, QSPI 423,436 to 407,392.
+
 - MIDI Program Change selects a resident Instrument Pool slot: program n points
   every matching Program-Change-enabled Track at Pool slot n immediately, with
   no card access and no Bank needed. Only Tracks that change sound are stopped;
@@ -56,6 +66,12 @@ versioning and release process.
   frontend/backend images for the independent revision domain.
   The callback workload runner resets session performance and records confirmed
   Play Arp settings before admitting its chord.
+
+### Removed
+
+- The second oscillator, the oscillator mix, the Wavetable oscillator
+  placeholder, oscillator pairing in the voice, the Copy Other action, and the
+  Osc 2 pitch and Osc mix modulation destinations.
 
 ### Fixed
 

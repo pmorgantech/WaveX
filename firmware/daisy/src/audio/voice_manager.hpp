@@ -161,17 +161,15 @@ struct VoiceSampleState {
     }
 
     float source_level = 1.0f;
-    float unmixed_level = 1.0f, oscillator_mix = 0.0f;
-    // Dry source properties survive a zero level/mix and repeated live edits.
+    // Dry source properties survive a zero level and repeated live edits.
     float dry_level = 1.0f, dry_increment = 1.0f, key_ratio = 1.0f;
-    uint8_t oscillator = 0xFF;
+    // Set when the source plays the Instrument's oscillator (as opposed to a
+    // preview or other unassigned source), so Instrument live edits apply.
+    bool instrument_source = false;
 };
 
-// The base is the primary sample cursor; the second cursor has independent
-// region, rate and lifetime. Both feed this voice's shared DSP chain.
+// The base is the sample cursor feeding this voice's DSP chain.
 struct Voice : VoiceSampleState {
-    VoiceSampleState secondary;
-
     VoiceState state = VoiceState::Idle;
     float gain = 0.0f;  // 0..1, derived from velocity (× gain_mul)
     float dry_gain = 0, zone_pan = .5f;
@@ -226,10 +224,9 @@ struct Voice : VoiceSampleState {
     bool modulation_cutoff_dirty = false;
     float mod_gain_mul = 1.0f;
     float mod_pitch_mul = 1.0f;
-    float mod_oscillator_pitch_mul[2] = {1.0f, 1.0f};
+    float mod_oscillator_pitch_mul = 1.0f;
     float mod_pan_offset = 0.0f;
     float mod_resonance_offset = 0.0f;
-    float mod_oscillator_mix_offset = 0.0f;
 
     // Per-trigger modulation sources (SRC_VELOCITY/SRC_NOTE/SRC_RANDOM),
     // sampled once at Trigger() and held constant for the voice's lifetime -
@@ -249,27 +246,18 @@ struct Voice : VoiceSampleState {
         mod_cutoff_mul = mods.cutoff_mul;
         mod_gain_mul = mods.gain_mul;
         mod_pitch_mul = mods.pitch_mul;
-        mod_oscillator_pitch_mul[0] = mods.oscillator_pitch_mul[0];
-        mod_oscillator_pitch_mul[1] = mods.oscillator_pitch_mul[1];
+        mod_oscillator_pitch_mul = mods.oscillator_pitch_mul;
         mod_pan_offset = mods.pan_offset;
         mod_resonance_offset = mods.resonance_offset;
-        mod_oscillator_mix_offset = mods.oscillator_mix_offset;
         lfo[0].SetRateMultiplier(mods.lfo_rate_mul[0]);
         lfo[1].SetRateMultiplier(mods.lfo_rate_mul[1]);
     }
 
     float SourcePitchModulation(const VoiceSampleState& source) const {
-        // A lone Osc 2 occupies the primary cursor; cursor position is not
-        // oscillator identity. Unassigned/sample-preview sources stay common-only.
-        return mod_pitch_mul *
-               (source.oscillator < 2 ? mod_oscillator_pitch_mul[source.oscillator] : 1.f);
+        // Unassigned/sample-preview sources stay common-only.
+        return mod_pitch_mul * (source.instrument_source ? mod_oscillator_pitch_mul : 1.f);
     }
-    float SourceLevel(const VoiceSampleState& source) const {
-        if (source.oscillator >= 2 || mod_oscillator_mix_offset == 0.f)
-            return source.source_level;
-        const float mix = std::clamp(source.oscillator_mix + mod_oscillator_mix_offset, 0.f, 1.f);
-        return source.dry_level * source.unmixed_level * (source.oscillator ? mix : 1.f - mix);
-    }
+    float SourceLevel(const VoiceSampleState& source) const { return source.source_level; }
 };
 
 // Named-argument trigger parameters (roadmap-item-4-sized Trigger() calls
@@ -277,16 +265,14 @@ struct Voice : VoiceSampleState {
 // precedent elsewhere in this codebase for why named fields over positional
 // sprawl). Only `sample`/`sample_frames` are required; everything else has
 // a sensible default for a plain one-shot voice.
-// Primary-source fields remain directly addressable for single-sample callers.
-// A second source carries no duplicate filter, envelope or Track authority.
 struct VoiceSampleParams {
     const int16_t* sample = nullptr;
     uint32_t sample_frames = 0, sample_rate_hz = 0;
     uint8_t channels = 1, note = 60, root_note = 60;
     float pitch_ratio_mul = 1.0f, source_level = 1.0f;
-    float unmixed_level = 1.0f, oscillator_mix = 0.0f;
     float dry_pitch_ratio = 1.0f, dry_level = 1.0f;
-    uint8_t oscillator = 0xFF, key_note = 60;
+    bool instrument_source = false;
+    uint8_t key_note = 60;
     bool keytrack = true, drum = false;
     bool mono = false;  // downmix after the sample channel selection
     uint8_t playback = 0;
@@ -303,7 +289,6 @@ struct VoiceTriggerParams : VoiceSampleParams {
     uint8_t sequence_lane = 0xff;
     uint16_t sequence_release_offset = UINT16_MAX;
     LiveNoteId live_note;
-    VoiceSampleParams secondary;
     uint8_t trigger_note = 0xFF, velocity = 127;
     uint16_t start_offset_frames = 0;
     float pan = 0.5f;
@@ -354,7 +339,6 @@ struct ModSlotResolver {
 struct VoiceInstrumentParams {
     struct Oscillator {
         float level = 1, tune_ratio = 1;
-        float unmixed_level = 1;
         bool keytrack = true;
     };
     bool enabled = false;
@@ -362,8 +346,7 @@ struct VoiceInstrumentParams {
     FilterTopology filter_topology = FilterTopology::WaveXSvf;
     FilterConfig filter_config;
     float gain = 1, pan = .5f;
-    float oscillator_mix = 0;
-    Oscillator osc[2];
+    Oscillator osc;
     VoiceAmpParams env[2];
     Protocol::InstLfoSettings lfo[Protocol::INST_LFO_COUNT];
 };
@@ -529,7 +512,7 @@ class VoiceManager {
                     amp.release = p.release_s;
                 v.envelope.SetParams(amp.attack, amp.decay, amp.sustain, amp.release);
             }
-            if (p.instrument.enabled && v.oscillator < 2) {
+            if (p.instrument.enabled && v.instrument_source) {
                 // SetConfig is a no-op unless slope or drive changed, so an
                 // unrelated live edit neither retunes nor resets the filter.
                 v.filter.SetConfig(p.instrument.filter_config);
@@ -543,8 +526,6 @@ class VoiceManager {
                     v.right_filter.SetMode(p.instrument.filter_mode);
                 v.gain = v.dry_gain * p.instrument.gain;
                 ApplySourceLive(v, p.instrument);
-                if (v.secondary.sample)
-                    ApplySourceLive(v.secondary, p.instrument);
                 const auto& e2 = p.instrument.env[0];
                 const auto& e3 = p.instrument.env[1];
                 if (!v.env2.IsReleasing())
@@ -562,7 +543,7 @@ class VoiceManager {
                     v.lfo[i].UpdateSettings(p.instrument.lfo[i], sample_rate_, v.lfo_pitch_ratio);
             }
             if (unlocked(Protocol::PARAM_PAN)) {
-                if (p.instrument.enabled && v.oscillator < 2)
+                if (p.instrument.enabled && v.instrument_source)
                     v.base_pan = v.zone_pan + p.instrument.pan - .5f;
                 v.pan = std::clamp(v.base_pan + p.pan - .5f, 0.f, 1.f);
             }
@@ -570,8 +551,6 @@ class VoiceManager {
             // live transpose stacks on key tracking instead of flattening every
             // voice to the same rate.
             v.SetIncrement(v.base_increment * VoicePitchScale(v));
-            if (v.secondary.sample)
-                v.secondary.SetIncrement(v.secondary.base_increment * VoicePitchScale(v));
         }
     }
 
@@ -786,10 +765,9 @@ class VoiceManager {
         v.modulation_cutoff_dirty = false;
         v.mod_gain_mul = 1.0f;
         v.mod_pitch_mul = 1.0f;
-        v.mod_oscillator_pitch_mul[0] = v.mod_oscillator_pitch_mul[1] = 1.f;
+        v.mod_oscillator_pitch_mul = 1.f;
         v.mod_pan_offset = 0.0f;
         v.mod_resonance_offset = 0.0f;
-        v.mod_oscillator_mix_offset = 0.0f;
 
         // Per-trigger modulation sources (§3): sampled once, held constant
         // for the voice's life. SRC_RANDOM reuses the sample-and-hold xorshift
@@ -847,9 +825,6 @@ class VoiceManager {
         {
             CALLBACK_DETAIL_SCOPE(SourceInit);
             InitSource(v, params, pitch_scale);
-            v.secondary = VoiceSampleState{};
-            if (params.secondary.sample && params.secondary.sample_frames >= 2)
-                InitSource(v.secondary, params.secondary, pitch_scale);
         }
         {
             CALLBACK_DETAIL_SCOPE(FilterInit);
@@ -1078,15 +1053,7 @@ class VoiceManager {
             // Mono retains linear pan; stereo uses balance (unity at center).
             const float left_gain = gain * (stereo ? std::min(1.f, 2.f * (1.f - pan)) : 1.f - pan);
             const float right_gain = gain * (stereo ? std::min(1.f, 2.f * pan) : pan);
-            const bool dual = v.secondary.sample != nullptr;
             const float source_level = v.SourceLevel(v);
-            const float second_level = dual ? v.SourceLevel(v.secondary) : 0.f;
-            if (dual) {
-                const float rate = v.secondary.base_increment * VoicePitchScale(v) *
-                                   v.SourcePitchModulation(v.secondary);
-                if (rate != v.secondary.increment)
-                    v.secondary.SetIncrement(rate);
-            }
 
             // Region fades, prepared once per voice per block: Prepare() holds
             // the only divides, so the per-sample Gain() below is a multiply
@@ -1098,13 +1065,6 @@ class VoiceManager {
                           v.start_frame, v.end_frame, v.fade_in_frames, v.fade_out_frames)
                     : RegionFade{};
             const bool apply_region_fade = region_fade.Active();
-            const RegionFade fade2 =
-                dual && (v.secondary.fade_in_frames || v.secondary.fade_out_frames)
-                    ? RegionFade::Prepare(v.secondary.start_frame,
-                                          v.secondary.end_frame,
-                                          v.secondary.fade_in_frames,
-                                          v.secondary.fade_out_frames)
-                    : RegionFade{};
 
             float* peak =
                 track_peaks && v.track < WaveX::Mix::kNumTracks ? &track_peaks[v.track] : nullptr;
@@ -1126,41 +1086,18 @@ class VoiceManager {
                     StereoFrame s = ReadSource(v, frame, ended);
                     if (stereo && !v.stereo)
                         s *= .5f;  // mono source centered inside a stereo submix
-                    if (dual) {
-                        uint32_t frame2 = 0;
-                        bool ended2 = false;
-                        StereoFrame s2 = ReadSource(v.secondary, frame2, ended2);
-                        if (stereo && !v.secondary.stereo)
-                            s2 *= .5f;
-                        // A shorter source falls silent while its partner continues.
-                        // Only both source ends release the shared amplitude envelope.
-                        if (ended && !ended2)
-                            s = {};
-                        if (ended2 && !ended)
-                            s2 = {};
-                        if (ended && ended2)
-                            v.envelope.Release();
-                        if (apply_region_fade)
-                            s *= region_fade.Gain(frame);
-                        if (fade2.Active())
-                            s2 *= fade2.Gain(frame2);
-                        s = s * source_level + s2 * second_level;
-                        if (!ended2)
-                            v.secondary.AdvancePhase();
-                    } else {
-                        if (ended)
-                            v.envelope.Release();
-                        s *= source_level;
-                        // The region fade shapes the SOURCE, before the filter,
-                        // exactly as the dual path applies it. It used to sit
-                        // after the filter and envelope, where a sample's
-                        // fade-out multiplied the whole voice by zero past the
-                        // end frame - so a resonant filter's ring through the
-                        // release, and the release itself, were silenced
-                        // (found 2026-09-14 chasing a ladder that would not sing).
-                        if (apply_region_fade)
-                            s *= region_fade.Gain(frame);
-                    }
+                    if (ended)
+                        v.envelope.Release();
+                    s *= source_level;
+                    // The region fade shapes the SOURCE, before the filter,
+                    // as every source stage does. It used to sit
+                    // after the filter and envelope, where a sample's
+                    // fade-out multiplied the whole voice by zero past the
+                    // end frame - so a resonant filter's ring through the
+                    // release, and the release itself, were silenced
+                    // (found 2026-09-14 chasing a ladder that would not sing).
+                    if (apply_region_fade)
+                        s *= region_fade.Gain(frame);
 
                     const float left = v.filter.Process(s.left);
                     const float right = stereo ? v.right_filter.Process(s.right) : left;
@@ -1257,15 +1194,7 @@ class VoiceManager {
             // Mono retains linear pan; stereo uses balance (unity at center).
             const float left_gain = gain * (stereo ? std::min(1.f, 2.f * (1.f - pan)) : 1.f - pan);
             const float right_gain = gain * (stereo ? std::min(1.f, 2.f * pan) : pan);
-            const bool dual = v.secondary.sample != nullptr;
             const float source_level = v.SourceLevel(v);
-            const float second_level = dual ? v.SourceLevel(v.secondary) : 0.f;
-            if (dual) {
-                const float rate = v.secondary.base_increment * VoicePitchScale(v) *
-                                   v.SourcePitchModulation(v.secondary);
-                if (rate != v.secondary.increment)
-                    v.secondary.SetIncrement(rate);
-            }
 
             // Region fades, prepared once per voice per block: Prepare() holds
             // the only divides, so the per-sample Gain() below is a multiply
@@ -1277,13 +1206,6 @@ class VoiceManager {
                           v.start_frame, v.end_frame, v.fade_in_frames, v.fade_out_frames)
                     : RegionFade{};
             const bool apply_region_fade = region_fade.Active();
-            const RegionFade fade2 =
-                dual && (v.secondary.fade_in_frames || v.secondary.fade_out_frames)
-                    ? RegionFade::Prepare(v.secondary.start_frame,
-                                          v.secondary.end_frame,
-                                          v.secondary.fade_in_frames,
-                                          v.secondary.fade_out_frames)
-                    : RegionFade{};
 
             float* peak =
                 track_peaks && v.track < WaveX::Mix::kNumTracks ? &track_peaks[v.track] : nullptr;
@@ -1304,41 +1226,18 @@ class VoiceManager {
                     StereoFrame s = ReadSource(v, frame, ended);
                     if (stereo && !v.stereo)
                         s *= .5f;  // mono source centered inside a stereo submix
-                    if (dual) {
-                        uint32_t frame2 = 0;
-                        bool ended2 = false;
-                        StereoFrame s2 = ReadSource(v.secondary, frame2, ended2);
-                        if (stereo && !v.secondary.stereo)
-                            s2 *= .5f;
-                        // A shorter source falls silent while its partner continues.
-                        // Only both source ends release the shared amplitude envelope.
-                        if (ended && !ended2)
-                            s = {};
-                        if (ended2 && !ended)
-                            s2 = {};
-                        if (ended && ended2)
-                            v.envelope.Release();
-                        if (apply_region_fade)
-                            s *= region_fade.Gain(frame);
-                        if (fade2.Active())
-                            s2 *= fade2.Gain(frame2);
-                        s = s * source_level + s2 * second_level;
-                        if (!ended2)
-                            v.secondary.AdvancePhase();
-                    } else {
-                        if (ended)
-                            v.envelope.Release();
-                        s *= source_level;
-                        // The region fade shapes the SOURCE, before the filter,
-                        // exactly as the dual path applies it. It used to sit
-                        // after the filter and envelope, where a sample's
-                        // fade-out multiplied the whole voice by zero past the
-                        // end frame - so a resonant filter's ring through the
-                        // release, and the release itself, were silenced
-                        // (found 2026-09-14 chasing a ladder that would not sing).
-                        if (apply_region_fade)
-                            s *= region_fade.Gain(frame);
-                    }
+                    if (ended)
+                        v.envelope.Release();
+                    s *= source_level;
+                    // The region fade shapes the SOURCE, before the filter,
+                    // as every source stage does. It used to sit
+                    // after the filter and envelope, where a sample's
+                    // fade-out multiplied the whole voice by zero past the
+                    // end frame - so a resonant filter's ring through the
+                    // release, and the release itself, were silenced
+                    // (found 2026-09-14 chasing a ladder that would not sing).
+                    if (apply_region_fade)
+                        s *= region_fade.Gain(frame);
 
                     const float left = v.filter.Process(s.left);
                     const float right = stereo ? v.right_filter.Process(s.right) : left;
@@ -1526,12 +1425,10 @@ class VoiceManager {
 
    private:
     static void ApplySourceLive(VoiceSampleState& source, const VoiceInstrumentParams& p) {
-        if (source.oscillator >= 2)
+        if (!source.instrument_source)
             return;
-        const auto& osc = p.osc[source.oscillator];
+        const auto& osc = p.osc;
         source.source_level = source.dry_level * osc.level;
-        source.unmixed_level = osc.unmixed_level;
-        source.oscillator_mix = p.oscillator_mix;
         source.base_increment =
             source.dry_increment * osc.tune_ratio * (osc.keytrack ? source.key_ratio : 1.f);
     }
@@ -1553,10 +1450,8 @@ class VoiceManager {
         v.channel_mode =
             params.channels == 2 ? params.channel_mode : Protocol::SAMPLE_CH_AS_RECORDED;
         v.source_level = params.source_level;
-        v.unmixed_level = params.unmixed_level;
-        v.oscillator_mix = params.oscillator_mix;
         v.dry_level = params.dry_level;
-        v.oscillator = params.oscillator;
+        v.instrument_source = params.instrument_source;
         v.start_frame = params.start_frame < params.sample_frames ? params.start_frame : 0;
         v.end_frame = (params.end_frame == 0 || params.end_frame > params.sample_frames)
                           ? params.sample_frames
@@ -1602,11 +1497,11 @@ class VoiceManager {
             (params.sample_rate_hz > 0)
                 ? static_cast<float>(params.sample_rate_hz) / static_cast<float>(sample_rate_)
                 : 1.0f;
-        const uint8_t key = params.oscillator < 2 ? params.key_note : params.note;
+        const uint8_t key = params.instrument_source ? params.key_note : params.note;
         v.key_ratio = note_pitch_.Ratio(key, params.root_note);
         v.dry_increment = rate_ratio * params.dry_pitch_ratio;
         v.base_increment = rate_ratio * params.pitch_ratio_mul *
-                           (params.oscillator < 2 && !params.keytrack ? 1.f : v.key_ratio);
+                           (params.instrument_source && !params.keytrack ? 1.f : v.key_ratio);
         v.SetIncrement(v.base_increment * pitch_scale);
     }
     // Keep the optional seam mixer in one ITCM body. Inlining it for every
@@ -1675,7 +1570,7 @@ class VoiceManager {
                    : ReadLinearOrHeld(v, frame, ended, v.playback == Audio::Playback::Held);
     }
 
-    // This runs once per sample per oscillator. Keep cursor state and the
+    // This runs once per sample. Keep cursor state and the
     // returned frame/end flags in the caller's registers instead of spilling
     // them through an out-of-line call at audio rate.
     [[gnu::always_inline]] static inline StereoFrame ReadLinearOrHeld(VoiceSampleState& v,
@@ -1817,7 +1712,7 @@ class VoiceManager {
     /// Not owned - see SetTrackMixer().
     const WaveX::Mix::TrackMixer* track_mixer_ = nullptr;
     static uint8_t TriggerChannels(const VoiceTriggerParams& params) {
-        return SourceChannels(params) == 2 || SourceChannels(params.secondary) == 2 ? 2 : 1;
+        return SourceChannels(params) == 2 ? 2 : 1;
     }
     static uint8_t SourceChannels(const VoiceSampleParams& source) {
         return source.sample && source.sample_frames >= 2 && source.channels == 2 && !source.mono &&

@@ -68,7 +68,7 @@ TEST(InstrumentTest, UnusedZonesNeverMatch) {
 
 TEST(InstrumentTest, SingleZoneInRangeMatches) {
     Instrument ins;
-    ins.osc[0].zones[0] = MakeZone(1, 48, 72, 1, 127);
+    ins.osc.zones[0] = MakeZone(1, 48, 72, 1, 127);
     FakeSampleBank tracks;
     VoiceTriggerParams out[kMaxLayerTriggers];
 
@@ -86,7 +86,7 @@ TEST(InstrumentTest, SingleZoneInRangeMatches) {
 // off-by-one on either boundary silences (or doubles) real notes.
 TEST(InstrumentTest, KeyAndVelocityBoundariesAreInclusive) {
     Instrument ins;
-    ins.osc[0].zones[0] = MakeZone(1, 48, 72, 10, 90);
+    ins.osc.zones[0] = MakeZone(1, 48, 72, 10, 90);
     FakeSampleBank tracks;
     VoiceTriggerParams out[kMaxLayerTriggers];
 
@@ -107,7 +107,7 @@ TEST(InstrumentTest, KeyAndVelocityBoundariesAreInclusive) {
 // never fires on it (velocity-0 note-ons are note-offs in MIDI).
 TEST(InstrumentTest, VelocityZeroDoesNotMatchDefaultZone) {
     Instrument ins;
-    ins.osc[0].zones[0] = MakeZone(1, 0, 127, 1, 127);
+    ins.osc.zones[0] = MakeZone(1, 0, 127, 1, 127);
     FakeSampleBank tracks;
     VoiceTriggerParams out[kMaxLayerTriggers];
     EXPECT_EQ(ResolveNoteOn(ins, 0, 60, 0, tracks.Resolver(), out, kMaxLayerTriggers), 0);
@@ -115,19 +115,19 @@ TEST(InstrumentTest, VelocityZeroDoesNotMatchDefaultZone) {
 
 TEST(InstrumentTest, NoteOutOfKeyRangeDoesNotMatch) {
     Instrument ins;
-    ins.osc[0].zones[0] = MakeZone(1, 48, 72, 1, 127);
+    ins.osc.zones[0] = MakeZone(1, 48, 72, 1, 127);
     FakeSampleBank tracks;
     VoiceTriggerParams out[kMaxLayerTriggers];
     EXPECT_EQ(ResolveNoteOn(ins, 0, 40, 100, tracks.Resolver(), out, kMaxLayerTriggers), 0);
     EXPECT_EQ(ResolveNoteOn(ins, 0, 80, 100, tracks.Resolver(), out, kMaxLayerTriggers), 0);
 }
 
-// Non-overlapping velocity ranges = hard velocity switching (E-mu primary/
-// secondary). Only the matching layer fires.
+// Non-overlapping velocity ranges = hard velocity switching (E-mu style).
+// Only the matching layer fires.
 TEST(InstrumentTest, VelocitySwitchSelectsOneZone) {
     Instrument ins;
-    ins.osc[0].zones[0] = MakeZone(1, 0, 127, 1, 63);    // soft
-    ins.osc[0].zones[1] = MakeZone(2, 0, 127, 64, 127);  // hard
+    ins.osc.zones[0] = MakeZone(1, 0, 127, 1, 63);    // soft
+    ins.osc.zones[1] = MakeZone(2, 0, 127, 64, 127);  // hard
     FakeSampleBank tracks;
     VoiceTriggerParams out[kMaxLayerTriggers];
 
@@ -149,8 +149,8 @@ TEST(InstrumentTest, VelocitySwitchSelectsOneZone) {
 // Overlapping ranges layer: both fire (bounded by kMaxLayerTriggers).
 TEST(InstrumentTest, OverlappingZonesLayer) {
     Instrument ins;
-    ins.osc[0].zones[0] = MakeZone(1, 0, 127, 1, 127);
-    ins.osc[0].zones[1] = MakeZone(2, 0, 127, 1, 127);
+    ins.osc.zones[0] = MakeZone(1, 0, 127, 1, 127);
+    ins.osc.zones[1] = MakeZone(2, 0, 127, 1, 127);
     FakeSampleBank tracks;
     VoiceTriggerParams out[kMaxLayerTriggers];
 
@@ -164,7 +164,7 @@ TEST(InstrumentTest, OverlappingZonesLayer) {
 TEST(InstrumentTest, LayerCountIsCappedByMax) {
     Instrument ins;
     for (uint8_t z = 0; z < 6; ++z)
-        ins.osc[0].zones[z] = MakeZone(1, 0, 127, 1, 127);
+        ins.osc.zones[z] = MakeZone(1, 0, 127, 1, 127);
     FakeSampleBank tracks;
     VoiceTriggerParams out[kMaxLayerTriggers];
 
@@ -179,8 +179,8 @@ TEST(InstrumentTest, LayerCountIsCappedByMax) {
 
 TEST(InstrumentTest, ZoneWithUnresolvableSampleIsSkipped) {
     Instrument ins;
-    ins.osc[0].zones[0] = MakeZone(0, 0, 127, 1, 127);  // sample_id 0 => resolver returns invalid
-    ins.osc[0].zones[1] = MakeZone(1, 0, 127, 1, 127);  // valid
+    ins.osc.zones[0] = MakeZone(0, 0, 127, 1, 127);  // sample_id 0 => resolver returns invalid
+    ins.osc.zones[1] = MakeZone(1, 0, 127, 1, 127);  // valid
     FakeSampleBank tracks;
     VoiceTriggerParams out[kMaxLayerTriggers];
 
@@ -193,7 +193,7 @@ TEST(InstrumentTest, ZoneWithUnresolvableSampleIsSkipped) {
 
 TEST(InstrumentTest, NullOutputOrZeroMaxIsRejected) {
     Instrument ins;
-    ins.osc[0].zones[0] = MakeZone(1, 0, 127, 1, 127);
+    ins.osc.zones[0] = MakeZone(1, 0, 127, 1, 127);
     FakeSampleBank tracks;
     VoiceTriggerParams out[kMaxLayerTriggers];
 
@@ -206,7 +206,7 @@ TEST(InstrumentTest, NullOutputOrZeroMaxIsRejected) {
 TEST(InstrumentTest, DrumModeForcesRootNote) {
     Instrument ins;
     ins.mode = InstrumentMode::Drum;
-    ins.osc[0].zones[0] = MakeZone(1, 36, 36, 1, 127, /*root=*/60);  // pad at key 36
+    ins.osc.zones[0] = MakeZone(1, 36, 36, 1, 127, /*root=*/60);  // pad at key 36
     FakeSampleBank tracks;
     VoiceTriggerParams out[kMaxLayerTriggers];
 
@@ -222,7 +222,7 @@ TEST(InstrumentTest, OneShotFlagFlowsIntoTriggerParams) {
     Instrument ins;
     Zone z = MakeZone(1, 0, 127, 1, 127);
     z.flags = ZONE_FLAG_ONE_SHOT;
-    ins.osc[0].zones[0] = z;
+    ins.osc.zones[0] = z;
     FakeSampleBank tracks;
     VoiceTriggerParams out[kMaxLayerTriggers];
 
@@ -234,7 +234,7 @@ TEST(InstrumentTest, OneShotFlagFlowsIntoTriggerParams) {
 TEST(InstrumentTest, KeyboardModeKeepsIncomingNote) {
     Instrument ins;
     ins.mode = InstrumentMode::Keyboard;
-    ins.osc[0].zones[0] = MakeZone(1, 0, 127, 1, 127, /*root=*/60);
+    ins.osc.zones[0] = MakeZone(1, 0, 127, 1, 127, /*root=*/60);
     FakeSampleBank tracks;
     VoiceTriggerParams out[kMaxLayerTriggers];
 
@@ -259,7 +259,7 @@ TEST(InstrumentTest, ZoneTuneFlowsIntoPitchRatioMul) {
     Instrument ins;
     Zone z = MakeZone(1, 0, 127, 1, 127);
     z.coarse_tune = 12;  // +1 octave
-    ins.osc[0].zones[0] = z;
+    ins.osc.zones[0] = z;
     FakeSampleBank tracks;
     VoiceTriggerParams out[kMaxLayerTriggers];
 
@@ -272,7 +272,7 @@ TEST(InstrumentTest, ZoneGainFlowsIntoGainMul) {
     Instrument ins;
     Zone z = MakeZone(1, 0, 127, 1, 127);
     z.gain = 0.25f;
-    ins.osc[0].zones[0] = z;
+    ins.osc.zones[0] = z;
     FakeSampleBank tracks;
     VoiceTriggerParams out[kMaxLayerTriggers];
 
@@ -306,8 +306,8 @@ TEST(InstrumentTest, OppositeCrossfadeZonesBlend) {
     up.flags = ZONE_FLAG_VEL_XFADE;
     Zone down = MakeZone(2, 0, 127, 1, 127);
     down.flags = ZONE_FLAG_VEL_XFADE_DOWN;
-    ins.osc[0].zones[0] = up;
-    ins.osc[0].zones[1] = down;
+    ins.osc.zones[0] = up;
+    ins.osc.zones[1] = down;
     FakeSampleBank tracks;
     VoiceTriggerParams out[kMaxLayerTriggers];
 
@@ -342,7 +342,7 @@ TEST(InstrumentTest, ChokeGroupAndRegionFlowThrough) {
     // is about a zone's OWN fields reaching the trigger, so it claims it.
     z.flags = ZONE_FLAG_OWN_FILTER_ENV;
     z.pan = 0.25f;
-    ins.osc[0].zones[0] = z;
+    ins.osc.zones[0] = z;
     FakeSampleBank tracks;
     VoiceTriggerParams out[kMaxLayerTriggers];
 
@@ -363,7 +363,7 @@ TEST(InstrumentTest, BankResolvesThroughSlot) {
     auto* sound = instruments.Create();
     ASSERT_TRUE(sound);
     ASSERT_TRUE(tracks.Assign(4, sound->id));
-    sound->sound.osc[0].zones[0] = MakeZone(1, 0, 127, 1, 127);
+    sound->sound.osc.zones[0] = MakeZone(1, 0, 127, 1, 127);
     FakeSampleBank samples;
     VoiceTriggerParams out[kMaxLayerTriggers];
 
@@ -465,7 +465,7 @@ struct MarkedSampleBank {
 
 TEST(InstrumentTest, ZoneInheritsSampleRecordWhereItLeavesZero) {
     Instrument ins;
-    ins.osc[0].zones[0] = MakeZone(1, 0, 127, 1, 127);  // region/loop/gain untouched
+    ins.osc.zones[0] = MakeZone(1, 0, 127, 1, 127);  // region/loop/gain untouched
     MarkedSampleBank samples;
     VoiceTriggerParams out[kMaxLayerTriggers];
 
@@ -490,7 +490,7 @@ TEST(InstrumentTest, ZoneOverridesSampleRecordWhereItSetsAValue) {
     z.loop_end = 70;
     z.loop_mode = ZONE_LOOP_OFF;  // explicit off beats the record's loop
     z.gain = 2.0f;
-    ins.osc[0].zones[0] = z;
+    ins.osc.zones[0] = z;
     MarkedSampleBank samples;
     VoiceTriggerParams out[kMaxLayerTriggers];
 
@@ -503,7 +503,7 @@ TEST(InstrumentTest, ZoneOverridesSampleRecordWhereItSetsAValue) {
     EXPECT_FLOAT_EQ(out[0].gain_mul, 1.0f);  // 2.0 x 0.5
 
     // Forward loops regardless of what the record says.
-    ins.osc[0].zones[0].loop_mode = ZONE_LOOP_FORWARD;
+    ins.osc.zones[0].loop_mode = ZONE_LOOP_FORWARD;
     FakeSampleBank plain;  // no loop in its record
     ASSERT_EQ(ResolveNoteOn(ins, 0, 60, 100, plain.Resolver(), out, kMaxLayerTriggers), 1);
     EXPECT_TRUE(out[0].loop);
@@ -513,7 +513,7 @@ TEST(InstrumentTest, ResolverWithoutRecordLeavesWholeSampleNoLoopUnity) {
     // A resolver that carries no record (0 => whole sample, no loop, unity):
     // the previous behaviour must be exactly preserved.
     Instrument ins;
-    ins.osc[0].zones[0] = MakeZone(1, 0, 127, 1, 127);
+    ins.osc.zones[0] = MakeZone(1, 0, 127, 1, 127);
     FakeSampleBank samples;
     VoiceTriggerParams out[kMaxLayerTriggers];
 
@@ -541,7 +541,7 @@ TEST(InstrumentTest, ZoneWithoutOverrideFollowsTheInstrument) {
     z.cutoff_hz = 3000.0f;  // present, but not the zone's to use
     z.attack_s = 0.9f;
     z.flags = 0;
-    ins.osc[0].zones[0] = z;
+    ins.osc.zones[0] = z;
 
     FakeSampleBank samples;
     VoiceTriggerParams out[kMaxLayerTriggers];
@@ -568,7 +568,7 @@ TEST(InstrumentTest, ZoneWithOverrideKeepsItsOwnFilterAndEnvelope) {
     z.sustain = 0.7f;
     z.release_s = 0.6f;
     z.flags = ZONE_FLAG_OWN_FILTER_ENV;
-    ins.osc[0].zones[0] = z;
+    ins.osc.zones[0] = z;
 
     FakeSampleBank samples;
     VoiceTriggerParams out[kMaxLayerTriggers];
@@ -592,7 +592,7 @@ TEST(InstrumentTest, ResonanceAlwaysComesFromTheInstrument) {
     for (uint8_t flags: {uint8_t(0), uint8_t(ZONE_FLAG_OWN_FILTER_ENV)}) {
         Zone z = MakeZone(1, 0, 127, 1, 127);
         z.flags = flags;
-        ins.osc[0].zones[0] = z;
+        ins.osc.zones[0] = z;
         ASSERT_EQ(ResolveNoteOn(ins, 0, 60, 100, samples.Resolver(), out, kMaxLayerTriggers), 1);
         EXPECT_FLOAT_EQ(out[0].filter_resonance, 0.42f) << "flags " << int(flags);
     }
@@ -602,7 +602,7 @@ TEST(InstrumentTest, ResonanceAlwaysComesFromTheInstrument) {
 // before it owned any: an untouched Track sounds the same as it always did.
 TEST(InstrumentTest, DefaultInstrumentMatchesTheOldEngineDefaults) {
     Instrument ins;
-    ins.osc[0].zones[0] = MakeZone(1, 0, 127, 1, 127);
+    ins.osc.zones[0] = MakeZone(1, 0, 127, 1, 127);
     FakeSampleBank samples;
     VoiceTriggerParams out[kMaxLayerTriggers];
 

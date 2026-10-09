@@ -57,7 +57,7 @@ def _outcome(daisy, track, request, timeout=60.0):
     completed/error pair, which every Instrument edit reports through)."""
     deadline = time.monotonic() + timeout
     while True:
-        state = daisy.cmd("OSC", track, 0)
+        state = daisy.cmd("OSC", track)
         if state.get("completed") == str(request) and state["busy"] == "0":
             return int(state["error"])
         assert time.monotonic() < deadline, state

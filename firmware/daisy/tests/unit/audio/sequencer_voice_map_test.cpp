@@ -29,7 +29,7 @@ class SequencerVoiceMapTest : public ::testing::Test {
     void SetUp() override {
         instrument.origin = InstrumentOrigin::Built;
         for (uint8_t i = 0; i < kMaxZones; ++i) {
-            auto& z = instrument.osc[0].zones[i];
+            auto& z = instrument.osc.zones[i];
             z.in_use = true;
             z.sample_id = i + 1;
             z.key_lo = i * 4;
@@ -93,13 +93,13 @@ TEST_F(SequencerVoiceMapTest, PreparedResolutionMatchesLiveNotesAndVelocityLayer
     }
 }
 TEST_F(SequencerVoiceMapTest, MissingSamplesAndLayerLimitsPreserveZoneOrder) {
-    for (auto& z: instrument.osc[0].zones) {
+    for (auto& z: instrument.osc.zones) {
         z.key_lo = 0;
         z.key_hi = 127;
         z.vel_lo = 1;
         z.vel_hi = 127;
     }
-    instrument.osc[0].zones[0].sample_id = 0;
+    instrument.osc.zones[0].sample_id = 0;
     map.PrepareTrack(0, instrument, resolver);
     VoiceTriggerParams out[4];
     EXPECT_EQ(map.Resolve(0, 60, 100, out), 4);
@@ -199,11 +199,11 @@ TEST_F(SequencerVoiceMapTest, SparseTrackEditsAndRevocationsSurviveMailboxReuse)
 }
 
 TEST_F(SequencerVoiceMapTest, IndexedDrumPadsMatchLiveResolutionAndRetireAcrossMailboxCopies) {
-    for (auto& zone: instrument.osc[0].zones)
+    for (auto& zone: instrument.osc.zones)
         zone = {};
     instrument.mode = InstrumentMode::Drum;
     for (uint8_t i = 0; i < 16; ++i) {
-        auto& zone = instrument.osc[0].zones[i];
+        auto& zone = instrument.osc.zones[i];
         zone.in_use = i != 3 && i != 7;
         zone.sample_id = i + 1;
         zone.key_lo = zone.key_hi = 60 + (i * 7) % 16;
@@ -237,28 +237,20 @@ TEST_F(SequencerVoiceMapTest, IndexedDrumPadsMatchLiveResolutionAndRetireAcrossM
     ASSERT_TRUE(map.tracks[15].direct_drum);
     compare();
     // Overlapping velocity layers must fall back and preserve their order.
-    instrument.osc[0].zones[1].key_lo = instrument.osc[0].zones[1].key_hi = 60;
+    instrument.osc.zones[1].key_lo = instrument.osc.zones[1].key_hi = 60;
     map.PrepareTrack(15, instrument, resolver);
     ASSERT_FALSE(map.tracks[15].direct_drum);
     compare();
-    instrument.osc[0].zones[1].key_lo = 59;
+    instrument.osc.zones[1].key_lo = 59;
     map.PrepareTrack(15, instrument, resolver);
     ASSERT_FALSE(map.tracks[15].direct_drum);
     compare();
 }
 
-TEST_F(SequencerVoiceMapTest, DualMapsPairInOrderWithIndependentTuningAndGain) {
-    instrument.osc[1].type = OscType::Sample;
-    instrument.osc[1].keytrack = 0;
-    instrument.osc[1].coarse_tune = 12;
-    instrument.osc_mix = 0.25f;
+TEST_F(SequencerVoiceMapTest, PreparedMapMatchesLiveResolutionWithTuningAndGain) {
+    instrument.osc.keytrack = 0;
+    instrument.osc.coarse_tune = 12;
     instrument.trim_gain = 0.8f;
-    for (uint8_t i = 0; i < 5; ++i) {
-        instrument.osc[1].zones[i] = instrument.osc[0].zones[i];
-        instrument.osc[1].zones[i].key_lo = 0;
-        instrument.osc[1].zones[i].key_hi = 127;
-        instrument.osc[1].zones[i].sample_id = 32 - i;
-    }
     map.PrepareTrack(0, instrument, resolver);
     for (uint8_t note = 0; note < 128; ++note) {
         for (uint8_t vel: {uint8_t{1}, uint8_t{60}, uint8_t{127}}) {
@@ -268,22 +260,14 @@ TEST_F(SequencerVoiceMapTest, DualMapsPairInOrderWithIndependentTuningAndGain) {
             for (uint8_t i = 0; i < count; ++i) {
                 EXPECT_EQ(live[i].sample, prepared[i].sample);
                 EXPECT_EQ(live[i].note, prepared[i].note);
+                EXPECT_FLOAT_EQ(live[i].pitch_ratio_mul, prepared[i].pitch_ratio_mul);
                 EXPECT_FLOAT_EQ(live[i].source_level, prepared[i].source_level);
                 EXPECT_FLOAT_EQ(live[i].gain_mul, prepared[i].gain_mul);
-                EXPECT_EQ(live[i].secondary.sample, prepared[i].secondary.sample);
-                EXPECT_EQ(live[i].secondary.note, prepared[i].secondary.note);
-                EXPECT_FLOAT_EQ(live[i].secondary.pitch_ratio_mul,
-                                prepared[i].secondary.pitch_ratio_mul);
-                EXPECT_FLOAT_EQ(live[i].secondary.source_level, prepared[i].secondary.source_level);
             }
         }
     }
     VoiceTriggerParams out[4];
-    ASSERT_EQ(map.Resolve(0, 0, 60, out), 4);
-    EXPECT_EQ(out[0].sample, samples[0]);
-    EXPECT_EQ(out[0].secondary.sample, samples[31]);
-    EXPECT_EQ(out[1].sample, samples[30]);  // no second primary match: secondary alone
-    EXPECT_EQ(out[1].secondary.sample, nullptr);
+    ASSERT_GT(map.Resolve(0, 0, 60, out), 0);
     SequencerVoiceMap copy;
     copy.CopyLiveFrom(map);
     map.Revoke(1);
@@ -291,16 +275,18 @@ TEST_F(SequencerVoiceMapTest, DualMapsPairInOrderWithIndependentTuningAndGain) {
     EXPECT_EQ(copy.Resolve(0, 0, 60, out), 0);
 }
 
-TEST_F(SequencerVoiceMapTest, DisabledSourcesDoNotResolveStaleZones) {
-    instrument.osc[1] = instrument.osc[0];
-    instrument.osc[0].type = OscType::Off;
-    instrument.osc_mix = 1;
-    map.PrepareTrack(0, instrument, resolver);
+TEST_F(SequencerVoiceMapTest, UnboundInstrumentAndEmptyOscillatorDoNotResolveStaleZones) {
     VoiceTriggerParams out[4];
-    ASSERT_GT(map.Resolve(0, 0, 70, out), 0);
-    EXPECT_EQ(out[0].secondary.sample, nullptr);
-    instrument.osc[1].type = OscType::Wavetable;
     map.PrepareTrack(0, instrument, resolver);
+    ASSERT_GT(map.Resolve(0, 0, 70, out), 0);
+    auto unbound = instrument;
+    unbound.origin = InstrumentOrigin::None;
+    map.PrepareTrack(0, unbound, resolver);
+    EXPECT_EQ(map.Resolve(0, 0, 70, out), 0);
+    auto empty = instrument;
+    for (auto& zone: empty.osc.zones)
+        zone.in_use = false;
+    map.PrepareTrack(0, empty, resolver);
     EXPECT_EQ(map.Resolve(0, 0, 70, out), 0);
 }
 
@@ -324,7 +310,7 @@ TEST(SequencerVoiceAlignment, EightTracksKeepIdenticalSamplePhaseAcrossRepeatedS
                                 }};
         Instrument instrument;
         instrument.origin = InstrumentOrigin::Built;
-        auto& zone = instrument.osc[0].zones[0];
+        auto& zone = instrument.osc.zones[0];
         zone.in_use = true;
         zone.sample_id = 1;
         zone.key_lo = zone.key_hi = zone.root_note = 60;
@@ -400,20 +386,15 @@ TEST(SequencerVoiceAlignment, EightTracksKeepIdenticalSamplePhaseAcrossRepeatedS
     }
 }
 
-TEST_F(SequencerVoiceMapTest, AdmissionMetadataMatchesDualSourceChannelCostAndPrimaryChoke) {
+TEST_F(SequencerVoiceMapTest, AdmissionMetadataMatchesChannelCostAndChoke) {
     SampleResolver stereo{&resolver, [](const void* context, uint16_t id) {
                               auto sample = static_cast<const SampleResolver*>(context)->Get(id);
                               sample.channels = id % 2 ? 1 : 2;
                               sample.channel_mode = id % 4;
                               return sample;
                           }};
-    instrument.osc[1] = instrument.osc[0];
-    for (auto& zone: instrument.osc[1].zones)
-        zone.sample_id = zone.sample_id == 32 ? 1 : zone.sample_id + 1;
-    for (auto& zone: instrument.osc[0].zones)
+    for (auto& zone: instrument.osc.zones)
         zone.choke_group = 3;
-    for (auto& zone: instrument.osc[1].zones)
-        zone.choke_group = 7;
     map.PrepareTrack(2, instrument, stereo);
     for (uint8_t note = 0; note < 128; ++note) {
         const auto selected = map.Select(2, note, 70);
@@ -422,10 +403,8 @@ TEST_F(SequencerVoiceMapTest, AdmissionMetadataMatchesDualSourceChannelCostAndPr
         ASSERT_EQ(description.count, ResolveNoteOn(instrument, 2, note, 70, stereo, expected, 4));
         for (uint8_t i = 0; i < description.count; ++i) {
             const auto& p = expected[i];
-            const bool primary_stereo = p.channels == 2 && !p.mono && p.channel_mode == 0;
-            const bool secondary_stereo = p.secondary.sample && p.secondary.channels == 2 &&
-                                          !p.secondary.mono && p.secondary.channel_mode == 0;
-            EXPECT_EQ(description.layers[i].channels, primary_stereo || secondary_stereo ? 2 : 1);
+            const bool stereo_source = p.channels == 2 && !p.mono && p.channel_mode == 0;
+            EXPECT_EQ(description.layers[i].channels, stereo_source ? 2 : 1);
             EXPECT_EQ(description.layers[i].choke, p.choke_group);
         }
     }

@@ -71,27 +71,27 @@ TEST(InstrumentMapTest, NameModeFilterAndEnvelopeReachTheDocument) {
 // otherwise renumber the user's kit on every save.
 TEST(InstrumentMapTest, SparseZoneIndicesSurviveTheRoundTrip) {
     Instrument ins;
-    ins.osc[0].zones[3] = MakeZone(11, 0, 40);
-    ins.osc[0].zones[9] = MakeZone(22, 41, 80);
-    ins.osc[0].zones[30] = MakeZone(33, 81, 127);
+    ins.osc.zones[3] = MakeZone(11, 0, 40);
+    ins.osc.zones[9] = MakeZone(22, 41, 80);
+    ins.osc.zones[30] = MakeZone(33, 81, 127);
 
     Wxi::InstrumentFile doc;
     ASSERT_TRUE(IM::ToFile(ins, Resolver(), doc));
-    ASSERT_EQ(doc.osc[IM::kSampleOsc].zone_count, 3);
-    EXPECT_EQ(doc.osc[IM::kSampleOsc].zones[0].index, 3);
-    EXPECT_EQ(doc.osc[IM::kSampleOsc].zones[1].index, 9);
-    EXPECT_EQ(doc.osc[IM::kSampleOsc].zones[2].index, 30);
+    ASSERT_EQ(doc.osc.zone_count, 3);
+    EXPECT_EQ(doc.osc.zones[0].index, 3);
+    EXPECT_EQ(doc.osc.zones[1].index, 9);
+    EXPECT_EQ(doc.osc.zones[2].index, 30);
 
     Sfz::MappedInstrument back;
     IM::FromFile(doc, back);
-    EXPECT_TRUE(back.instrument.osc[0].zones[3].in_use);
-    EXPECT_TRUE(back.instrument.osc[0].zones[9].in_use);
-    EXPECT_TRUE(back.instrument.osc[0].zones[30].in_use);
-    EXPECT_FALSE(back.instrument.osc[0].zones[0].in_use);
-    EXPECT_FALSE(back.instrument.osc[0].zones[4].in_use);
-    EXPECT_EQ(back.instrument.osc[0].zones[3].key_hi, 40);
-    EXPECT_EQ(back.instrument.osc[0].zones[9].key_hi, 80);
-    EXPECT_EQ(back.instrument.osc[0].zones[30].key_hi, 127);
+    EXPECT_TRUE(back.instrument.osc.zones[3].in_use);
+    EXPECT_TRUE(back.instrument.osc.zones[9].in_use);
+    EXPECT_TRUE(back.instrument.osc.zones[30].in_use);
+    EXPECT_FALSE(back.instrument.osc.zones[0].in_use);
+    EXPECT_FALSE(back.instrument.osc.zones[4].in_use);
+    EXPECT_EQ(back.instrument.osc.zones[3].key_hi, 40);
+    EXPECT_EQ(back.instrument.osc.zones[9].key_hi, 80);
+    EXPECT_EQ(back.instrument.osc.zones[30].key_hi, 127);
     EXPECT_STREQ(back.sample_paths[3], "/samples/11.wav");
     EXPECT_STREQ(back.sample_paths[9], "/samples/22.wav");
     EXPECT_STREQ(back.sample_paths[30], "/samples/33.wav");
@@ -122,14 +122,14 @@ TEST(InstrumentMapTest, EveryZoneFieldSurvivesBothDirections) {
     z.decay_s = 0.15f;
     z.sustain = 0.6f;
     z.release_s = 0.25f;
-    ins.osc[0].zones[5] = z;
+    ins.osc.zones[5] = z;
 
     Wxi::InstrumentFile doc;
     ASSERT_TRUE(IM::ToFile(ins, Resolver(), doc));
     Sfz::MappedInstrument back;
     IM::FromFile(doc, back);
 
-    const Zone& r = back.instrument.osc[0].zones[5];
+    const Zone& r = back.instrument.osc.zones[5];
     EXPECT_EQ(r.key_lo, 36);
     EXPECT_EQ(r.key_hi, 48);
     EXPECT_EQ(r.vel_lo, 20);
@@ -160,14 +160,14 @@ TEST(InstrumentMapTest, EveryZoneFieldSurvivesBothDirections) {
 // guessed id would resolve to whatever happens to occupy that slot.
 TEST(InstrumentMapTest, LoadLeavesSampleIdForTheLoaderToAssign) {
     Instrument ins;
-    ins.osc[0].zones[0] = MakeZone(4242, 0, 127);
+    ins.osc.zones[0] = MakeZone(4242, 0, 127);
     Wxi::InstrumentFile doc;
     ASSERT_TRUE(IM::ToFile(ins, Resolver(), doc));
-    EXPECT_STREQ(doc.osc[IM::kSampleOsc].zones[0].path, "/samples/4242.wav");
+    EXPECT_STREQ(doc.osc.zones[0].path, "/samples/4242.wav");
 
     Sfz::MappedInstrument back;
     IM::FromFile(doc, back);
-    EXPECT_EQ(back.instrument.osc[0].zones[0].sample_id, 0);
+    EXPECT_EQ(back.instrument.osc.zones[0].sample_id, 0);
     EXPECT_STREQ(back.sample_paths[0], "/samples/4242.wav");
 }
 
@@ -197,41 +197,39 @@ TEST(InstrumentMapTest, ModMatrixSurvivesBothDirections) {
 TEST(InstrumentMapTest, FullZoneComplementSurvives) {
     Instrument ins;
     for (uint8_t z = 0; z < kMaxZones; ++z) {
-        ins.osc[0].zones[z] = MakeZone(static_cast<uint16_t>(z + 1), z, z);
+        ins.osc.zones[z] = MakeZone(static_cast<uint16_t>(z + 1), z, z);
     }
     Wxi::InstrumentFile doc;
     ASSERT_TRUE(IM::ToFile(ins, Resolver(), doc));
-    EXPECT_EQ(doc.osc[IM::kSampleOsc].zone_count, kMaxZones);
+    EXPECT_EQ(doc.osc.zone_count, kMaxZones);
 
     Sfz::MappedInstrument back;
     IM::FromFile(doc, back);
     for (uint8_t z = 0; z < kMaxZones; ++z) {
-        EXPECT_TRUE(back.instrument.osc[0].zones[z].in_use) << "zone " << int(z);
-        EXPECT_EQ(back.instrument.osc[0].zones[z].key_lo, z);
+        EXPECT_TRUE(back.instrument.osc.zones[z].in_use) << "zone " << int(z);
+        EXPECT_EQ(back.instrument.osc.zones[z].key_lo, z);
         EXPECT_EQ(back.sample_paths[z], "/samples/" + std::to_string(z + 1) + ".wav");
     }
 }
 
-// An empty Instrument is still a Sample Instrument - an empty pad map the
-// user is about to fill, not an oscillator that has been switched off.
-TEST(InstrumentMapTest, EmptyInstrumentIsAnEmptySampleOscillator) {
+// An empty Instrument is an empty pad map the user is about to fill.
+TEST(InstrumentMapTest, EmptyInstrumentIsAnEmptyOscillator) {
     Instrument ins;
     Wxi::InstrumentFile doc;
     ASSERT_TRUE(IM::ToFile(ins, Resolver(), doc));
-    EXPECT_EQ(doc.osc[IM::kSampleOsc].zone_count, 0);
-    EXPECT_EQ(doc.osc[IM::kSampleOsc].type, Wxi::OscType::Sample);
+    EXPECT_EQ(doc.osc.zone_count, 0);
 
     Sfz::MappedInstrument back;
     IM::FromFile(doc, back);
     EXPECT_EQ(back.zone_count, 0);
-    EXPECT_FALSE(back.instrument.osc[0].zones[0].in_use);
+    EXPECT_FALSE(back.instrument.osc.zones[0].in_use);
 }
 
 // A save whose Sample cannot be named must fail rather than write a document
 // with an unloadable zone.
 TEST(InstrumentMapTest, UnnameableSampleFailsTheSave) {
     Instrument ins;
-    ins.osc[0].zones[0] = MakeZone(5, 0, 127);
+    ins.osc.zones[0] = MakeZone(5, 0, 127);
     Wxi::InstrumentFile doc;
     IM::SamplePathResolver refuses{nullptr,
                                    [](const void*, uint16_t, char*, size_t) { return false; }};
@@ -242,8 +240,7 @@ TEST(InstrumentMapTest, UnnameableSampleFailsTheSave) {
 // stored index onto a good zone.
 TEST(InstrumentMapTest, OutOfRangeStoredIndexIsDroppedNotWrapped) {
     Wxi::InstrumentFile doc;
-    Wxi::Oscillator& osc = doc.osc[IM::kSampleOsc];
-    osc.type = Wxi::OscType::Sample;
+    Wxi::Oscillator& osc = doc.osc;
     osc.zone_count = 2;
     osc.zones[0].index = 1;
     osc.zones[0].key_hi = 60;
@@ -254,15 +251,15 @@ TEST(InstrumentMapTest, OutOfRangeStoredIndexIsDroppedNotWrapped) {
 
     Sfz::MappedInstrument back;
     IM::FromFile(doc, back);
-    EXPECT_TRUE(back.instrument.osc[0].zones[1].in_use);
-    EXPECT_EQ(back.instrument.osc[0].zones[1].key_hi, 60);
+    EXPECT_TRUE(back.instrument.osc.zones[1].in_use);
+    EXPECT_EQ(back.instrument.osc.zones[1].key_hi, 60);
     EXPECT_STREQ(back.sample_paths[1], "/keep.wav");
     // Nothing else was written - in particular the out-of-range zone did not
     // land on zone (index % kMaxZones).
     for (uint8_t z = 0; z < kMaxZones; ++z) {
         if (z == 1)
             continue;
-        EXPECT_FALSE(back.instrument.osc[0].zones[z].in_use) << "zone " << int(z);
+        EXPECT_FALSE(back.instrument.osc.zones[z].in_use) << "zone " << int(z);
     }
 }
 
@@ -271,14 +268,14 @@ TEST(InstrumentMapTest, OutOfRangeStoredIndexIsDroppedNotWrapped) {
 TEST(InstrumentMapTest, LoadFullyResetsItsOutput) {
     Instrument first;
     std::strncpy(first.name, "First", sizeof(first.name) - 1);
-    first.osc[0].zones[0] = MakeZone(1, 0, 127);
-    first.osc[0].zones[7] = MakeZone(2, 0, 127);
+    first.osc.zones[0] = MakeZone(1, 0, 127);
+    first.osc.zones[7] = MakeZone(2, 0, 127);
 
     Wxi::InstrumentFile doc;
     ASSERT_TRUE(IM::ToFile(first, Resolver(), doc));
     Sfz::MappedInstrument out;
     IM::FromFile(doc, out);
-    ASSERT_TRUE(out.instrument.osc[0].zones[7].in_use);
+    ASSERT_TRUE(out.instrument.osc.zones[7].in_use);
 
     Instrument second;
     std::strncpy(second.name, "Second", sizeof(second.name) - 1);
@@ -288,8 +285,8 @@ TEST(InstrumentMapTest, LoadFullyResetsItsOutput) {
 
     EXPECT_STREQ(out.instrument.name, "Second");
     EXPECT_EQ(out.zone_count, 0);
-    EXPECT_FALSE(out.instrument.osc[0].zones[0].in_use);
-    EXPECT_FALSE(out.instrument.osc[0].zones[7].in_use);
+    EXPECT_FALSE(out.instrument.osc.zones[0].in_use);
+    EXPECT_FALSE(out.instrument.osc.zones[7].in_use);
     EXPECT_STREQ(out.sample_paths[7], "");
 }
 
@@ -316,13 +313,12 @@ TEST(InstrumentMapTest, EverythingElseGoesToTheWxiReader) {
 
 TEST(InstrumentMapTest, EditingCutoffKeepsExpandedInstrumentSettingsOnSave) {
     Wxi::InstrumentFile saved;
-    std::strcpy(saved.name, "Two sources");
+    std::strcpy(saved.name, "Expanded settings");
     saved.tags = 7;
     saved.transpose = -12;
     saved.fine_tune = 25;
     saved.trim_gain = .75f;
     saved.trim_pan = .25f;
-    saved.osc_mix = .4f;
     saved.output = 2;
     saved.poly_mode = 1;
     saved.amp.velocity_curve = 2;
@@ -331,13 +327,11 @@ TEST(InstrumentMapTest, EditingCutoffKeepsExpandedInstrumentSettingsOnSave) {
     saved.filter.topology = Wxi::FilterTopology::Ladder;
     saved.filter.slope = Wxi::FilterSlope::Db24;
     saved.filter.drive = .25f;
-    saved.osc[0].type = Wxi::OscType::Sample;
-    saved.osc[1].type = Wxi::OscType::Sample;
-    saved.osc[1].level = .6f;
-    saved.osc[1].coarse_tune = 7;
-    saved.osc[1].fine_tune = -30;
-    saved.osc[1].keytrack = 0;
-    saved.osc[1].mono = true;
+    saved.osc.level = .6f;
+    saved.osc.coarse_tune = 7;
+    saved.osc.fine_tune = -30;
+    saved.osc.keytrack = 0;
+    saved.osc.mono = true;
     saved.env[1].decay_s = .9f;
     saved.env[2].attack_s = .8f;
     saved.lfo[1].rate_hz = 5.5f;
@@ -360,18 +354,16 @@ TEST(InstrumentMapTest, EditingCutoffKeepsExpandedInstrumentSettingsOnSave) {
     EXPECT_EQ(next.fine_tune, 25);
     EXPECT_FLOAT_EQ(next.trim_gain, .75f);
     EXPECT_FLOAT_EQ(next.trim_pan, .25f);
-    EXPECT_FLOAT_EQ(next.osc_mix, .4f);
     EXPECT_EQ(next.output, 2);
     EXPECT_EQ(next.poly_mode, 1);
     EXPECT_EQ(next.amp.velocity_curve, 2);
     EXPECT_FLOAT_EQ(next.filter.keytrack, .5f);
     EXPECT_FLOAT_EQ(next.filter.env2_amount, .3f);
-    EXPECT_EQ(next.osc[1].type, Wxi::OscType::Sample);
-    EXPECT_FLOAT_EQ(next.osc[1].level, .6f);
-    EXPECT_EQ(next.osc[1].coarse_tune, 7);
-    EXPECT_EQ(next.osc[1].fine_tune, -30);
-    EXPECT_EQ(next.osc[1].keytrack, 0);
-    EXPECT_TRUE(next.osc[1].mono);
+    EXPECT_FLOAT_EQ(next.osc.level, .6f);
+    EXPECT_EQ(next.osc.coarse_tune, 7);
+    EXPECT_EQ(next.osc.fine_tune, -30);
+    EXPECT_EQ(next.osc.keytrack, 0);
+    EXPECT_TRUE(next.osc.mono);
     EXPECT_FLOAT_EQ(next.env[1].decay_s, .9f);
     EXPECT_FLOAT_EQ(next.env[2].attack_s, .8f);
     EXPECT_FLOAT_EQ(next.lfo[1].rate_hz, 5.5f);
@@ -381,25 +373,24 @@ TEST(InstrumentMapTest, EditingCutoffKeepsExpandedInstrumentSettingsOnSave) {
     EXPECT_EQ(next.lfo[1].sync_div, 4);
     EXPECT_EQ(next.lfo[1].retrigger, 0);
 }
-TEST(InstrumentMapTest, SamplePlanDeduplicatesPathsAcrossSparseOscillatorMaps) {
+TEST(InstrumentMapTest, SamplePlanDeduplicatesPathsAcrossSparseZones) {
     Wxi::InstrumentFile saved;
-    for (auto& osc: saved.osc) {
-        osc.type = Wxi::OscType::Sample;
-        osc.zone_count = 1;
-        osc.zones[0].index = 31;
-        std::strcpy(osc.zones[0].path, "/shared.wav");
-    }
+    saved.osc.zone_count = 2;
+    saved.osc.zones[0].index = 3;
+    saved.osc.zones[1].index = 31;
+    std::strcpy(saved.osc.zones[0].path, "/shared.wav");
+    std::strcpy(saved.osc.zones[1].path, "/shared.wav");
     Sfz::MappedInstrument mapped;
     IM::FromFile(saved, mapped);
-    EXPECT_EQ(mapped.zone_count, 64);
+    EXPECT_EQ(mapped.zone_count, 32);
+    EXPECT_STREQ(mapped.sample_paths[3], "/shared.wav");
     EXPECT_STREQ(mapped.sample_paths[31], "/shared.wav");
-    EXPECT_STREQ(mapped.sample_paths[63], "/shared.wav");
     Sfz::SamplePlan plan;
     Sfz::Status status;
     ASSERT_TRUE(Sfz::BuildSamplePlan(mapped, plan, status));
     EXPECT_EQ(plan.count, 1);
-    EXPECT_EQ(mapped.instrument.osc[0].zones[31].sample_id, 1);
-    EXPECT_EQ(mapped.instrument.osc[1].zones[31].sample_id, 1);
+    EXPECT_EQ(mapped.instrument.osc.zones[3].sample_id, 1);
+    EXPECT_EQ(mapped.instrument.osc.zones[31].sample_id, 1);
 }
 
 // "Save with samples" writes zone paths relative to the .wxi; a library
@@ -407,11 +398,11 @@ TEST(InstrumentMapTest, SamplePlanDeduplicatesPathsAcrossSparseOscillatorMaps) {
 // (nested in a Bank) keeps its paths as written.
 TEST(InstrumentMapTest, RelativeZonePathsResolveAgainstTheDocument) {
     Instrument ins;
-    ins.osc[0].zones[0] = MakeZone(1, 36, 36);
-    ins.osc[0].zones[1] = MakeZone(2, 37, 37);
+    ins.osc.zones[0] = MakeZone(1, 36, 36);
+    ins.osc.zones[1] = MakeZone(2, 37, 37);
     Wxi::InstrumentFile doc;
     ASSERT_TRUE(IM::ToFile(ins, Resolver(), doc));
-    std::strcpy(doc.osc[0].zones[0].path, "Kit/kick.wav");
+    std::strcpy(doc.osc.zones[0].path, "Kit/kick.wav");
 
     Sfz::MappedInstrument back;
     IM::FromFile(doc, back, "0:/wavex/instruments/Kit.wxi");
@@ -422,15 +413,13 @@ TEST(InstrumentMapTest, RelativeZonePathsResolveAgainstTheDocument) {
     EXPECT_STREQ(back.sample_paths[0], "Kit/kick.wav");
 }
 
-TEST(InstrumentMapTest, PlaybackModeIsIndependentPerOscillatorAndRoundTrips) {
+TEST(InstrumentMapTest, PlaybackModeRoundTrips) {
     Instrument source;
     Sfz::MappedInstrument restored;
-    source.osc[1].playback = 2;
+    source.osc.playback = 2;
     Wxi::InstrumentFile doc;
     ASSERT_TRUE(IM::ToFile(source, Resolver(), doc));
-    EXPECT_FALSE(doc.osc[0].playback);
-    EXPECT_EQ(doc.osc[1].playback, 2);
+    EXPECT_EQ(doc.osc.playback, 2);
     IM::FromFile(doc, restored);
-    EXPECT_FALSE(restored.instrument.osc[0].playback);
-    EXPECT_EQ(restored.instrument.osc[1].playback, 2);
+    EXPECT_EQ(restored.instrument.osc.playback, 2);
 }
