@@ -5,6 +5,7 @@
 #include "ui_page.h"
 
 #include <array>
+#include <functional>
 
 namespace wavex_ui {
 // Voices (UI v3): the Project's Voice Pool as a 4x4 grid of numbered
@@ -13,14 +14,23 @@ namespace wavex_ui {
 // refused rather than acting on whatever now occupies a slot. Assign picks a
 // Track and says what it replaces (it makes a one-ref Preset named after the
 // sound and binds it; Stage 6a bridge); Remove and Copy over a sound ask first.
+//
+// Pick mode (Stage 6b): the Preset pages reuse this grid to choose a Voice. The
+// page then offers only Cancel and Choose; Choose pops it and calls back with
+// the Voice Pool slot.
 class UIPoolPage : public UIPage {
    public:
+    using PickCallback = std::function<void(uint8_t voice_slot)>;
+    UIPoolPage() = default;
+    UIPoolPage(PickCallback pick, const char* prompt);
     static constexpr uint8_t kSlots = 128;
     static constexpr uint8_t kPageSlots = WaveX::Protocol::POOL_PAGE_SLOTS;
     static constexpr uint8_t kPages = WaveX::Protocol::POOL_PAGES;
 
     const char* name() const override { return "Voices"; }
-    const char* contextLine() const override { return "The Project's 128 sounds"; }
+    const char* contextLine() const override {
+        return mode_ == Mode::Pick && prompt_[0] ? prompt_ : "The Project's 128 sounds";
+    }
     void onEnter(lv_obj_t* parent) override;
     void onExit() override;
     void onInput(const InputEvent& event) override;
@@ -30,7 +40,16 @@ class UIPoolPage : public UIPage {
     bool consoleCommand(const char* args, char* reply, size_t cap) override;
 
    private:
-    enum class Mode : uint8_t { Browse, Assign, Place, ConfirmRemove, ConfirmCopy, Export, Import };
+    enum class Mode : uint8_t {
+        Browse,
+        Assign,
+        Place,
+        ConfirmRemove,
+        ConfirmCopy,
+        Export,
+        Import,
+        Pick
+    };
     enum class Sheet : uint8_t { None, Rename, NewKeys, NewKit, Export };
     struct Cell {
         UIPoolPage* owner = nullptr;
@@ -112,8 +131,12 @@ class UIPoolPage : public UIPage {
     bool alive_ = false;
     uint8_t focus_ = 0, page_ = 0, source_ = 0, track_ = 0;
     Mode mode_ = Mode::Browse;
+    PickCallback pick_;
+    char prompt_[64]{};
     Sheet sheet_mode_ = Sheet::None;
     char message_[240]{};
 };
 std::shared_ptr<UIPage> createPoolPage();
+// A Voice chooser over the Pool grid; `chosen` runs after the page has closed.
+std::shared_ptr<UIPage> createVoicePickerPage(UIPoolPage::PickCallback chosen, const char* prompt);
 }  // namespace wavex_ui

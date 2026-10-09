@@ -1,6 +1,6 @@
 # Inter-MCU Protocol — As-Built Wire Specification
 
-**Status**: As-built reference for the live UART framing in `firmware/shared/uart_protocol/uart_protocol.h` and the shared payload catalog in `firmware/shared/spi_protocol/protocol.h` (PROTOCOL_VERSION 21). Historical version references below describe the version at introduction; the current contract lives in `protocol.h`.
+**Status**: As-built reference for the live UART framing in `firmware/shared/uart_protocol/uart_protocol.h` and the shared payload catalog in `firmware/shared/spi_protocol/protocol.h` (PROTOCOL_VERSION 22). Historical version references below describe the version at introduction; the current contract lives in `protocol.h`.
 **Rule**: `protocol.h` is the contract. This document explains it; if they diverge, fix one of them in the same commit that changed the other. Every message type must have a round-trip test in `firmware/shared/tests/`.
 **Supersedes**: the former `communication-protocol.md`, which described an ESP32-S3 / ESP-master / 0xAA-sync design that was never what shipped. Deleted; see git history.
 
@@ -175,7 +175,7 @@ sequence(u16 LE) | payload[0..2048] | crc16(u16 LE) | end(0x5A)
 | MSG_PRESET_EDIT_SYNC | 0xB9 | D→E | `PresetEditSyncMessage` (180 B) | the whole Preset after the edit (name, type, globals, up to eight ref rows) with the outcome |
 | MSG_BANK_STATUS | 0x83 | D→E | `BankStatusMessage` | revisioned stable slot, storage availability and retained completion |
 | MSG_ALLOC_OP | 0x86 | E→D | `AllocationOpMessage` (16 B) | revision-checked GET/SET/APPLY/REVERT for Voice default or Track override |
-| MSG_ALLOC_SYNC | 0x87 | D→E | `AllocationSyncMessage` (26 B) | correlated policy pair, inheritance, dirty, loaded and retained outcome |
+| MSG_ALLOC_SYNC | 0x87 | D→E | `AllocationSyncMessage` (27 B) | correlated policy pair, inheritance, dirty, loaded and retained outcome |
 | MSG_VOICE_EDIT_OP | 0x80 | E→D | `InstEditOpMessage` | Track Voice sound snapshot, filter/amp edit, Apply or Revert; retains one backend undo point |
 | MSG_VOICE_EDIT_SYNC | 0x81 | D→E | `InstEditSyncMessage` | authoritative audible sound values, revision, busy/error, completion and undo-dirty state |
 | MSG_TRACK_OP | 0x63 | E→D | `TrackOpMessage{op, track, value}` | one Track setting (`track-and-patch-model.md` §2.1), idempotent like `MSG_MIX_OP`. `TRACK_OP_SET_MIDI_IN` (`value` = `TrackMidiIn`: 0 Omni, 1..16 that channel **as displayed**, 0xFF Off), `TRACK_OP_SET_POLY_LIMIT` (0 = none, else ≤ `WAVEX_NUM_VOICE_INSTANCES`), `TRACK_OP_SET_PRIORITY`, `TRACK_OP_SET_PROGRAM_CHANGE` (0/1). `midi_in` routes notes and enabled Program Changes; polyphony/priority remain inert legacy metadata; `MSG_ALLOC_OP` owns runtime allocation settings. An out-of-range track or value is rejected and logged, not clamped |
@@ -845,6 +845,59 @@ confirmed) clears its refs from every Preset first; refs name Voice slots, so
 prepared keys of the Tracks that play the Preset. Busy, stale and refused-stop
 answers are as for the Voice Pool (`PRESET_BUSY`, `PRESET_STALE`,
 `PRESET_AUDIO_BUSY`). Tests: `firmware/shared/tests/protocol/preset_protocol_test.cpp`.
+
+### Preset editing and Voice layers (22)
+
+Stage 6b of the Voice/Preset roadmap gives the Preset UI two things on the wire.
+
+**Preset edits.** The ESP32 Preset editor uses the 6a `MSG_PRESET_EDIT_OP` /
+`MSG_PRESET_EDIT_SYNC` pair unchanged: `PRESET_EDIT_GET` (identity fields zero),
+`SET_REF`, `REMOVE_REF`, `SET_GLOBALS` and `SET_TYPE`, each carrying the
+Preset's `id` and `revision`, answered by the whole Preset with `error` set to
+a `PresetError` and the unchanged Preset on a refusal. The editor sends one
+request at a time, only the final value of a coalesced field, and re-reads after
+a lost reply instead of replaying; a GET of an empty slot answers
+`PRESET_EMPTY_SLOT` with an empty body.
+
+**Layers.** Protocol 22 adds `layer` (0..7, the Preset ref index) beside `track`
+in the Voice edit messages the Voice editor uses, so a stacked Preset's other
+Voices can be edited. The Daisy resolves (Track, layer) to the Voice Pool slot
+that Track's Preset names at that ref (`Tracks::Bound(track, layer)`); layer 0 is
+the earlier behaviour, the Track's first Voice.
+
+| Message | Where `layer` lives | Size |
+|---|---|---|
+| `VoiceEditOpMessage` / `VoiceEditSyncMessage` | the first reserved byte after `filter_slope` | 36 / 44 B (unchanged) |
+| `VoiceOscOpMessage` / `VoiceOscSyncMessage` | appended | 20 / 27 B |
+| `VoiceLfoOpMessage` | replaces the reserved byte | 28 B (unchanged) |
+| `VoiceLfoSyncMessage` | appended | 49 B |
+| `VoiceModOpMessage` | replaces the reserved byte | 34 B (unchanged) |
+| `VoiceModSyncMessage` | appended | 113 B |
+| `AllocationOpMessage` | replaces the reserved byte | 16 B (unchanged) |
+| `AllocationSyncMessage` | appended | 27 B |
+| `TrackStateRequest` / `TrackStateMessage` | appended | 6 / 40 B |
+
+A layer of 8 or more is not a valid message (`IsValid*Op` rejects it and the
+Daisy answers `VOICE_ERROR_BAD_FILE` without changing anything). A layer below
+8 that the Track's Preset does not have, or that names an empty Voice slot,
+resolves to no Voice: the reply reads `valid = 0` and an edit is refused with
+`VOICE_ERROR_BAD_FILE`. The Allocation message's `layer` applies to the Sound
+scope; the Track-override scope has no layer and requires 0. Every sync echoes
+the layer of the request it answers, and the ESP32 models ignore a snapshot for
+another layer. `TrackStateRequest.layer` makes the reply's name, mode and
+loaded flag describe that ref's Voice, which is how the Voice editor header names
+the Voice a non-first layer plays. A Voice edit republishes the prepared keys
+and live parameters of every Track whose Preset references the edited Voice, on
+exactly the layers that reference it.
+
+Not layered in 22: Key Map, Pad Sound, pad map, sample process, Voice tags and
+the Voice operations (`MSG_VOICE_OP`, `MSG_VOICE_KEY_MAP_OP`,
+`MSG_VOICE_PAD_SOUND_OP`) still address the Track's first Voice. The Voice
+editor disables the controls that reach them while a later layer is shown. A
+global Voice cursor that replaces (Track, layer) addressing is Stage 7. Tests:
+`firmware/shared/tests/protocol/voice_edit_test.cpp` and the other Voice editor
+protocol tests, and `SfzLoaderTest.VoiceEditsResolveTrackAndLayerThroughThePreset`
+and `VoiceEditsRefuseALayerTheTrackDoesNotHave` on the Daisy.
 
 ### Kit steps (protocol 20)
 

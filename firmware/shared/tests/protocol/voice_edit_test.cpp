@@ -232,10 +232,73 @@ TEST(VoiceEditProtocol, SlopeAndDriveTravelWithTheSettingsOpOnly) {
     bad.reserved[1] = 1;
     EXPECT_FALSE(IsValidVoiceEditOp(bad));
     bad.reserved[1] = 0;
+    bad.layer = 8;
+    EXPECT_FALSE(IsValidVoiceEditOp(bad));
+    bad.layer = 7;
+    EXPECT_TRUE(IsValidVoiceEditOp(bad));
+    bad.layer = 0;
     bad.op = VOICE_EDIT_FILTER;  // legacy op: both must be zero
     EXPECT_FALSE(IsValidVoiceEditOp(bad));
     bad.filter_slope = 0;
     EXPECT_FALSE(IsValidVoiceEditOp(bad));
     bad.filter_drive = 0;
     EXPECT_TRUE(IsValidVoiceEditOp(bad));
+}
+
+// Protocol 22: every Voice edit message names the Preset ref (layer) it edits.
+TEST(VoiceEditProtocol, LayerRoundTripsOnEveryEditMessage) {
+    std::array<uint8_t, 256> packet{};
+    const auto send = [&](MessageType type, const void* in, void* out, size_t size) {
+        ASSERT_GT(ProtocolHandler::CreatePacket(packet.data(), packet.size(), type, in, size), 0);
+        ASSERT_TRUE(ProtocolHandler::ParseMessage(packet.data(), type, out, size));
+        EXPECT_EQ(std::memcmp(in, out, size), 0);
+    };
+    VoiceEditOpMessage edit, edit_out;
+    edit.request_id = edit.revision = 1;
+    edit.layer = 7;
+    ASSERT_TRUE(IsValidVoiceEditOp(edit));
+    send(MSG_VOICE_EDIT_OP, &edit, &edit_out, sizeof(edit));
+    EXPECT_EQ(edit_out.layer, 7);
+    VoiceEditSyncMessage edit_sync, edit_sync_out;
+    edit_sync.layer = 3;
+    send(MSG_VOICE_EDIT_SYNC, &edit_sync, &edit_sync_out, sizeof(edit_sync));
+    EXPECT_EQ(edit_sync_out.layer, 3);
+    VoiceOscOpMessage osc, osc_out;
+    osc.request_id = osc.revision = 1;
+    osc.layer = 2;
+    ASSERT_TRUE(IsValidVoiceOscOp(osc));
+    send(MSG_VOICE_OSC_OP, &osc, &osc_out, sizeof(osc));
+    EXPECT_EQ(osc_out.layer, 2);
+    osc.layer = WaveX::kMaxPresetRefs;
+    EXPECT_FALSE(IsValidVoiceOscOp(osc));
+    VoiceOscSyncMessage osc_sync, osc_sync_out;
+    osc_sync.layer = 5;
+    send(MSG_VOICE_OSC_SYNC, &osc_sync, &osc_sync_out, sizeof(osc_sync));
+    EXPECT_EQ(osc_sync_out.layer, 5);
+    VoiceLfoOpMessage lfo, lfo_out;
+    lfo.request_id = lfo.revision = 1;
+    lfo.layer = 4;
+    ASSERT_TRUE(IsValidVoiceLfoOp(lfo));
+    send(MSG_VOICE_LFO_OP, &lfo, &lfo_out, sizeof(lfo));
+    EXPECT_EQ(lfo_out.layer, 4);
+    VoiceLfoSyncMessage lfo_sync, lfo_sync_out;
+    lfo_sync.layer = 6;
+    send(MSG_VOICE_LFO_SYNC, &lfo_sync, &lfo_sync_out, sizeof(lfo_sync));
+    EXPECT_EQ(lfo_sync_out.layer, 6);
+    VoiceModOpMessage mod, mod_out;
+    mod.request_id = mod.revision = 1;
+    mod.layer = 1;
+    ASSERT_TRUE(IsValidVoiceModOp(mod));
+    send(MSG_VOICE_MOD_OP, &mod, &mod_out, sizeof(mod));
+    EXPECT_EQ(mod_out.layer, 1);
+    VoiceModSyncMessage mod_sync, mod_sync_out;
+    mod_sync.layer = 7;
+    send(MSG_VOICE_MOD_SYNC, &mod_sync, &mod_sync_out, sizeof(mod_sync));
+    EXPECT_EQ(mod_sync_out.layer, 7);
+    AllocationSyncMessage alloc_sync;
+    alloc_sync.request_id = 1;
+    alloc_sync.layer = 2;
+    EXPECT_TRUE(IsValidAllocationSync(alloc_sync));
+    alloc_sync.layer = WaveX::kMaxPresetRefs;
+    EXPECT_FALSE(IsValidAllocationSync(alloc_sync));
 }

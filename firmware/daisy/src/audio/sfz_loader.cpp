@@ -123,8 +123,8 @@ static bool s_project_close_failed = false;
 static bool s_project_failed = false;
 static VoiceSoundUndo* s_sound_undo = nullptr;  // per Pool slot; null without SDRAM
 static VoiceSoundUndo s_empty_undo;             // read-only empty binding query
-static VoiceSoundUndo& SoundUndo(uint8_t track) {
-    const auto* bound = s_bank->Bound(track);
+static VoiceSoundUndo& SoundUndo(uint8_t track, uint8_t layer = 0) {
+    const auto* bound = s_bank->Bound(track, layer);
     return bound ? s_sound_undo[s_bank->Voices().Slot(bound->id)] : s_empty_undo;
 }
 static void ApplyAllSoundUndo() {
@@ -179,10 +179,10 @@ static void PublishTrackMods(uint8_t t) {
 // A Voice's mod slots changed (or a Track's binding did): republish every Track
 // that plays the Voice - all its layers, each from its own ref's Voice, so a
 // layer naming another Voice keeps that Voice's table - plus `track` itself.
-static void PublishModSlots(uint8_t track) {
+static void PublishModSlots(uint8_t track, uint8_t layer = 0) {
     if (s_in_project_step)
         return;
-    const auto* bound = s_bank->Bound(track);
+    const auto* bound = s_bank->Bound(track, layer);
     const auto mask = bound ? s_bank->References(bound->id) : uint16_t(1u << track);
     for (uint8_t t = 0; t < kNumTracks; ++t)
         if ((mask | (1u << track)) & (1u << t))
@@ -339,10 +339,10 @@ void BumpBindingRevision(uint8_t track) {
     if (!s_in_project_step && !++s_key_revision[track])
         ++s_key_revision[track];
 }
-void BumpKeyRevision(uint8_t track) {
+void BumpKeyRevision(uint8_t track, uint8_t layer = 0) {
     if (s_in_project_step)
         return;
-    auto* bound = s_bank->Bound(track);
+    auto* bound = s_bank->Bound(track, layer);
     if (!bound) {
         BumpBindingRevision(track);
         return;
@@ -720,11 +720,12 @@ void FillOscReply(const VoiceOscOpMessage& request,
     out = VoiceOscSyncMessage{};
     out.request_id = request.request_id;
     out.track = request.track;
+    out.layer = request.layer;
     if (request.track >= kNumTracks) {
         out.error = VOICE_ERROR_BAD_FILE;
         return;
     }
-    const auto& ins = s_bank->VoiceSoundAt(request.track);
+    const auto& ins = s_bank->VoiceSoundAt(request.track, request.layer);
     const auto& osc = ins.osc;
     out.valid = ins.origin != VoiceOrigin::None;
     out.busy = s_phase != Phase::Idle;
@@ -774,11 +775,12 @@ void FillLfoReply(const VoiceLfoOpMessage& request,
     out = {};
     out.request_id = request.request_id;
     out.track = request.track;
+    out.layer = request.layer;
     if (request.track >= kNumTracks) {
         out.error = VOICE_ERROR_BAD_FILE;
         return;
     }
-    const auto& ins = s_bank->VoiceSoundAt(request.track);
+    const auto& ins = s_bank->VoiceSoundAt(request.track, request.layer);
     out.valid = ins.origin != VoiceOrigin::None;
     out.busy = Busy();
     out.revision = s_key_revision[request.track];
@@ -809,11 +811,12 @@ void FillModReply(const VoiceModOpMessage& request,
     out = VoiceModSyncMessage{};
     out.request_id = request.request_id;
     out.track = request.track;
+    out.layer = request.layer;
     if (request.track >= kNumTracks) {
         out.error = VOICE_ERROR_BAD_FILE;
         return;
     }
-    const auto& ins = s_bank->VoiceSoundAt(request.track);
+    const auto& ins = s_bank->VoiceSoundAt(request.track, request.layer);
     out.valid = ins.origin != VoiceOrigin::None;
     out.busy = Busy();
     out.revision = s_key_revision[request.track];
@@ -1741,27 +1744,28 @@ void ConfirmVoicesStopped(SamplePool& pool, SampleMemMgr& memory) {
 Allocation::Override TrackAllocation(uint8_t track) {
     return track < kNumTracks ? s_bank->At(track).allocation : Allocation::Override{};
 }
-AllocationSyncMessage ReadAllocationState(uint8_t track, uint8_t scope) {
+AllocationSyncMessage ReadAllocationState(uint8_t track, uint8_t scope, uint8_t layer) {
     AllocationSyncMessage out;
     out.track = track;
     out.scope = scope;
+    out.layer = layer;
     out.busy = Busy();
-    if (track >= kNumTracks || scope > ALLOC_TRACK)
+    if (track >= kNumTracks || scope > ALLOC_TRACK || layer >= kMaxPresetRefs)
         return out;
     const auto& t = s_bank->At(track);
-    out.loaded = s_bank->VoiceSoundAt(track).origin != VoiceOrigin::None;
+    out.loaded = s_bank->VoiceSoundAt(track, layer).origin != VoiceOrigin::None;
     out.valid = scope == ALLOC_TRACK || out.loaded;
     out.revision = s_key_revision[track];
     out.completed_request_id = s_allocation_completed[scope][track];
     out.error = s_allocation_error[scope][track];
-    out.dirty = scope == ALLOC_SOUND ? SoundUndo(track).Active() : s_allocation_dirty[track];
+    out.dirty = scope == ALLOC_SOUND ? SoundUndo(track, layer).Active() : s_allocation_dirty[track];
     out.inherited = t.allocation.inherit;
-    out.sound = s_bank->VoiceSoundAt(track).allocation;
+    out.sound = s_bank->VoiceSoundAt(track, layer).allocation;
     out.track_policy = t.allocation.policy;
     return out;
 }
 bool OnAllocationOp(const AllocationOpMessage& request) {
-    s_allocation_reply = ReadAllocationState(request.track, request.scope);
+    s_allocation_reply = ReadAllocationState(request.track, request.scope, request.layer);
     s_allocation_reply.request_id = request.request_id;
     s_allocation_pending = true;
     if (!IsValidAllocationOp(request)) {
@@ -1769,7 +1773,7 @@ bool OnAllocationOp(const AllocationOpMessage& request) {
         s_allocation_reply.error = VOICE_ERROR_BAD_FILE;
         return false;
     }
-    const auto track = request.track, scope = request.scope;
+    const auto track = request.track, scope = request.scope, layer = request.layer;
     if (request.op == ALLOC_GET || s_allocation_completed[scope][track] == request.request_id)
         return false;
     if (Busy()) {
@@ -1781,18 +1785,18 @@ bool OnAllocationOp(const AllocationOpMessage& request) {
     uint8_t error = VOICE_ERROR_NONE;
     bool changed = false;
     if (request.revision != s_key_revision[track] ||
-        (scope == ALLOC_SOUND && s_bank->VoiceSoundAt(track).origin == VoiceOrigin::None))
+        (scope == ALLOC_SOUND && s_bank->VoiceSoundAt(track, layer).origin == VoiceOrigin::None))
         error = VOICE_ERROR_BAD_FILE;
     else if (scope == ALLOC_SOUND) {
         if (request.op == ALLOC_APPLY)
-            SoundUndo(track).Apply();
+            SoundUndo(track, layer).Apply();
         else if (request.op == ALLOC_REVERT) {
-            changed = SoundUndo(track).Revert(s_bank->Bound(track)->sound);
+            changed = SoundUndo(track, layer).Revert(s_bank->Bound(track, layer)->sound);
             if (changed)
-                PublishModSlots(track);
-        } else if (s_bank->VoiceSoundAt(track).allocation != request.policy) {
-            SoundUndo(track).Capture(s_bank->VoiceSoundAt(track));
-            s_bank->Bound(track)->sound.allocation = request.policy;
+                PublishModSlots(track, layer);
+        } else if (s_bank->VoiceSoundAt(track, layer).allocation != request.policy) {
+            SoundUndo(track, layer).Capture(s_bank->VoiceSoundAt(track, layer));
+            s_bank->Bound(track, layer)->sound.allocation = request.policy;
             changed = true;
         }
     } else {
@@ -1816,26 +1820,27 @@ bool OnAllocationOp(const AllocationOpMessage& request) {
         }
     }
     if (!error)
-        BumpKeyRevision(track);
+        BumpKeyRevision(track, scope == ALLOC_SOUND ? layer : uint8_t{0});
     s_allocation_completed[scope][track] = request.request_id;
     s_allocation_error[scope][track] = error;
-    s_allocation_reply = ReadAllocationState(track, scope);
+    s_allocation_reply = ReadAllocationState(track, scope, layer);
     s_allocation_reply.request_id = request.request_id;
     return changed;
 }
 
-VoiceEditSyncMessage ReadEditState(uint8_t track) {
+VoiceEditSyncMessage ReadEditState(uint8_t track, uint8_t layer) {
     VoiceEditSyncMessage out;
     out.track = track;
+    out.layer = layer;
     out.busy = Busy();
-    if (track >= kNumTracks)
+    if (track >= kNumTracks || layer >= kMaxPresetRefs)
         return out;
-    const auto& ins = s_bank->VoiceSoundAt(track);
+    const auto& ins = s_bank->VoiceSoundAt(track, layer);
     out.valid = ins.origin != VoiceOrigin::None;
     out.revision = s_key_revision[track];
     out.completed_request_id = s_action_completed[track];
     out.error = s_action_error[track];
-    out.dirty = SoundUndo(track).Active() || s_pcm_dirty[track];
+    out.dirty = SoundUndo(track, layer).Active() || s_pcm_dirty[track];
     out.filter_type = ins.filter.type;
     out.filter_topology = ins.filter.topology;
     out.filter_slope = ins.filter.slope;
@@ -1844,7 +1849,7 @@ VoiceEditSyncMessage ReadEditState(uint8_t track) {
     return out;
 }
 bool OnEditOp(const VoiceEditOpMessage& request) {
-    s_action_reply = ReadEditState(request.track);
+    s_action_reply = ReadEditState(request.track, request.layer);
     s_action_reply.request_id = request.request_id;
     s_action_pending = true;
     if (!IsValidVoiceEditOp(request)) {
@@ -1859,22 +1864,22 @@ bool OnEditOp(const VoiceEditOpMessage& request) {
         s_action_reply.error = VOICE_ERROR_BUSY;
         return false;
     }
-    if (!s_bank->Bound(request.track)) {
+    if (!s_bank->Bound(request.track, request.layer)) {
         s_action_reply.completed_request_id = request.request_id;
         s_action_reply.error = VOICE_ERROR_BAD_FILE;
         return false;
     }
-    auto& ins = s_bank->Bound(request.track)->sound;
+    auto& ins = s_bank->Bound(request.track, request.layer)->sound;
     uint8_t error = VOICE_ERROR_NONE;
     bool changed = false;
     if (ins.origin == VoiceOrigin::None || request.revision != s_key_revision[request.track])
         error = VOICE_ERROR_BAD_FILE;
     else if (request.op == VOICE_EDIT_APPLY) {
-        SoundUndo(request.track).Apply();
+        SoundUndo(request.track, request.layer).Apply();
     } else if (request.op == VOICE_EDIT_REVERT) {
-        changed = SoundUndo(request.track).Revert(ins);
+        changed = SoundUndo(request.track, request.layer).Revert(ins);
         if (changed)
-            PublishModSlots(request.track);
+            PublishModSlots(request.track, request.layer);
     } else if (request.op == VOICE_EDIT_FILTER || request.op == VOICE_EDIT_FILTER_SETTINGS) {
         const bool settings = request.op == VOICE_EDIT_FILTER_SETTINGS;
         const uint8_t mode = settings ? request.filter_type : ins.filter.type;
@@ -1886,7 +1891,7 @@ bool OnEditOp(const VoiceEditOpMessage& request) {
                   ins.filter.cutoff_hz != request.sound.cutoff_hz ||
                   ins.filter.resonance != request.sound.resonance;
         if (changed) {
-            SoundUndo(request.track).Capture(ins);
+            SoundUndo(request.track, request.layer).Capture(ins);
             ins.filter.type = mode;
             ins.filter.topology = topology;
             ins.filter.slope = slope;
@@ -1897,7 +1902,7 @@ bool OnEditOp(const VoiceEditOpMessage& request) {
     } else {
         changed = ins.trim_gain != request.sound.gain || ins.trim_pan != request.sound.pan;
         if (changed) {
-            SoundUndo(request.track).Capture(ins);
+            SoundUndo(request.track, request.layer).Capture(ins);
             ins.trim_gain = request.sound.gain;
             ins.trim_pan = request.sound.pan;
         }
@@ -1905,10 +1910,10 @@ bool OnEditOp(const VoiceEditOpMessage& request) {
     // Apply advances identity too: stale pre-Apply actions cannot consume the
     // next edit's undo point.
     if (!error)
-        BumpKeyRevision(request.track);
+        BumpKeyRevision(request.track, request.layer);
     s_action_completed[request.track] = request.request_id;
     s_action_error[request.track] = error;
-    s_action_reply = ReadEditState(request.track);
+    s_action_reply = ReadEditState(request.track, request.layer);
     s_action_reply.request_id = request.request_id;
     return changed;
 }
@@ -1951,9 +1956,10 @@ bool OnArpOp(const VoiceArpOpMessage& request, bool external_busy) {
     QueueArpReply(request);
     return error == VOICE_ERROR_NONE;
 }
-VoiceLfoSyncMessage ReadLfoState(uint8_t track) {
+VoiceLfoSyncMessage ReadLfoState(uint8_t track, uint8_t layer) {
     VoiceLfoOpMessage request;
     request.track = track;
+    request.layer = layer;
     VoiceLfoSyncMessage out;
     FillLfoReply(request, out);
     return out;
@@ -1971,16 +1977,16 @@ bool OnLfoOp(const VoiceLfoOpMessage& request) {
         QueueLfoReply(request, VOICE_ERROR_BUSY);
         return false;
     }
-    if (!s_bank->Bound(request.track)) {
+    if (!s_bank->Bound(request.track, request.layer)) {
         QueueLfoReply(request, VOICE_ERROR_BAD_FILE);
         return false;
     }
-    auto& ins = s_bank->Bound(request.track)->sound;
+    auto& ins = s_bank->Bound(request.track, request.layer)->sound;
     uint8_t error = VOICE_ERROR_NONE;
     if (ins.origin == VoiceOrigin::None || request.revision != s_key_revision[request.track])
         error = VOICE_ERROR_BAD_FILE;
     else {
-        SoundUndo(request.track).Capture(ins);
+        SoundUndo(request.track, request.layer).Capture(ins);
         const auto& v = request.value;
         ins.lfo[request.index] = {
             v.wave, v.rate_hz, v.sync_div, v.delay_s, v.fade_s, v.retrigger, v.pitch_follow};
@@ -1988,13 +1994,14 @@ bool OnLfoOp(const VoiceLfoOpMessage& request) {
     s_edit_completed[request.track] = request.request_id;
     s_edit_error[request.track] = error;
     if (!error)
-        BumpKeyRevision(request.track);
+        BumpKeyRevision(request.track, request.layer);
     QueueLfoReply(request);
     return error == VOICE_ERROR_NONE;
 }
-VoiceModSyncMessage ReadModState(uint8_t track) {
+VoiceModSyncMessage ReadModState(uint8_t track, uint8_t layer) {
     VoiceModOpMessage request;
     request.track = track;
+    request.layer = layer;
     VoiceModSyncMessage out;
     FillModReply(request, out);
     return out;
@@ -2012,35 +2019,36 @@ bool OnModOp(const VoiceModOpMessage& request) {
         QueueModReply(request, VOICE_ERROR_BUSY);
         return false;
     }
-    if (!s_bank->Bound(request.track)) {
+    if (!s_bank->Bound(request.track, request.layer)) {
         QueueModReply(request, VOICE_ERROR_BAD_FILE);
         return false;
     }
-    auto& ins = s_bank->Bound(request.track)->sound;
+    auto& ins = s_bank->Bound(request.track, request.layer)->sound;
     uint8_t error = VOICE_ERROR_NONE;
     if (ins.origin == VoiceOrigin::None || request.revision != s_key_revision[request.track])
         error = VOICE_ERROR_BAD_FILE;
     else if (request.op == VOICE_MOD_SET_ENV) {
-        SoundUndo(request.track).Capture(ins);
+        SoundUndo(request.track, request.layer).Capture(ins);
         const auto& e = request.envelope;
         ins.env[request.index] = {e.attack_s, e.decay_s, e.sustain, e.release_s};
     } else {
-        SoundUndo(request.track).Capture(ins);
+        SoundUndo(request.track, request.layer).Capture(ins);
         const auto& slot = request.slot;
         ins.mod_slots[request.index] = {
             slot.source, slot.destination, slot.depth, slot.curve, slot.flags};
-        PublishModSlots(request.track);
+        PublishModSlots(request.track, request.layer);
     }
     s_edit_completed[request.track] = request.request_id;
     s_edit_error[request.track] = error;
     if (!error)
-        BumpKeyRevision(request.track);
+        BumpKeyRevision(request.track, request.layer);
     QueueModReply(request);
     return error == VOICE_ERROR_NONE;
 }
-VoiceOscSyncMessage ReadOscState(uint8_t track) {
+VoiceOscSyncMessage ReadOscState(uint8_t track, uint8_t layer) {
     VoiceOscOpMessage request;
     request.track = track;
+    request.layer = layer;
     VoiceOscSyncMessage out;
     FillOscReply(request, out);
     return out;
@@ -2058,20 +2066,20 @@ bool OnOscOp(const VoiceOscOpMessage& request) {
         QueueOscReply(request, VOICE_ERROR_BUSY);
         return false;
     }
-    if (!s_bank->Bound(request.track)) {
+    if (!s_bank->Bound(request.track, request.layer)) {
         QueueOscReply(request, VOICE_ERROR_BAD_FILE);
         return false;
     }
-    auto& ins = s_bank->Bound(request.track)->sound;
+    auto& ins = s_bank->Bound(request.track, request.layer)->sound;
     auto& osc = ins.osc;
     uint8_t error = VOICE_ERROR_NONE;
     if (ins.origin == VoiceOrigin::None || request.revision != s_key_revision[request.track]) {
         error = VOICE_ERROR_BAD_FILE;
     } else if (request.op == VOICE_OSC_SET_PLAYBACK) {
-        SoundUndo(request.track).Capture(ins);
+        SoundUndo(request.track, request.layer).Capture(ins);
         osc.playback = request.playback;
     } else {
-        SoundUndo(request.track).Capture(ins);
+        SoundUndo(request.track, request.layer).Capture(ins);
         osc.level = request.value.level;
         osc.coarse_tune = request.value.coarse;
         osc.fine_tune = request.value.fine;
@@ -2081,7 +2089,7 @@ bool OnOscOp(const VoiceOscOpMessage& request) {
     s_edit_completed[request.track] = request.request_id;
     s_edit_error[request.track] = error;
     if (!error)
-        BumpKeyRevision(request.track);
+        BumpKeyRevision(request.track, request.layer);
     QueueOscReply(request);
     return error == VOICE_ERROR_NONE;
 }
@@ -2179,11 +2187,12 @@ void OnTrackStateRequest(const TrackStateRequest& request) {
     auto& out = s_track_reply;
     out.request_id = request.request_id;
     out.track = request.track;
+    out.layer = request.layer;
     s_track_pending = true;
-    if (!request.request_id || request.track >= kNumTracks)
+    if (!request.request_id || request.track >= kNumTracks || request.layer >= kMaxPresetRefs)
         return;
     const auto& track = s_bank->At(request.track);
-    const auto& ins = s_bank->VoiceSoundAt(request.track);
+    const auto& ins = s_bank->VoiceSoundAt(request.track, request.layer);
     out.valid = 1;
     out.busy = Busy();
     out.loaded = ins.origin != VoiceOrigin::None;
@@ -2192,7 +2201,7 @@ void OnTrackStateRequest(const TrackStateRequest& request) {
     out.poly_limit = track.poly_limit;
     out.priority = track.priority;
     out.program_change = track.program_change;
-    out.sample_id = BoundSample(request.track);
+    out.sample_id = request.layer ? uint16_t{0} : BoundSample(request.track);
     Protocol::detail::CopyWireString(out.name, sizeof(out.name), ins.name);
 }
 void PumpEditorReply() {
@@ -3049,24 +3058,25 @@ void SetLoadedSampleResolver(const SampleResolver& resolver) {
 const VoicePool* WorkingVoices() {
     return s_bank->HasVoices() ? &s_bank->Voices() : nullptr;
 }
-uint32_t TrackVoiceId(uint8_t track) {
-    const auto* bound = s_bank->Bound(track);
+uint32_t TrackVoiceId(uint8_t track, uint8_t layer) {
+    const auto* bound = s_bank->Bound(track, layer);
     return bound ? bound->id : 0;
 }
-uint16_t LinkedTracks(uint8_t track) {
-    const auto* bound = s_bank->Bound(track);
+uint16_t LinkedTracks(uint8_t track, uint8_t layer) {
+    const auto* bound = s_bank->Bound(track, layer);
     return bound ? s_bank->References(bound->id) : uint16_t(track < kNumTracks ? 1u << track : 0);
 }
 // Preset refs (layers) of linked Track `track` that play the Voice the edited
 // Track `edited` addresses. Always at least layer 0 for the edited Track itself,
 // so a Preset-less Track still publishes one live update.
-uint8_t LinkedLayers(uint8_t edited, uint8_t track) {
+uint8_t LinkedLayers(uint8_t edited, uint8_t track, uint8_t edited_layer) {
     if (edited >= kNumTracks || track >= kNumTracks)
         return 0;
-    const auto* bound = s_bank->Bound(edited);
+    const auto* bound = s_bank->Bound(edited, edited_layer);
     const uint8_t layers =
         bound ? s_bank->Layers(track, s_bank->Voices().Slot(bound->id)) : uint8_t{0};
-    return layers ? layers : (track == edited ? uint8_t{1} : uint8_t{0});
+    return layers ? layers
+                  : (track == edited ? static_cast<uint8_t>(1u << (edited_layer & 7)) : uint8_t{0});
 }
 // Every layer (Preset ref) of the Track's Preset; layer 0 for a Preset-less Track.
 uint8_t TrackLayers(uint8_t track) {
@@ -3360,12 +3370,12 @@ void PrepareLiveParams(uint8_t track, uint8_t layer, VoiceLiveParams& live) {
     PrepareVoiceLive(record ? record->sound : s_bank->VoiceSoundAt(track), live);
 }
 
-const VoiceSoundFilter* GetVoiceSoundFilter(uint8_t track) {
-    return track < kNumTracks ? &s_bank->VoiceSoundAt(track).filter : nullptr;
+const VoiceSoundFilter* GetVoiceSoundFilter(uint8_t track, uint8_t layer) {
+    return track < kNumTracks ? &s_bank->VoiceSoundAt(track, layer).filter : nullptr;
 }
 
-const VoiceEnv* GetVoiceEnv(uint8_t track) {
-    return track < kNumTracks ? &s_bank->VoiceSoundAt(track).env[0] : nullptr;
+const VoiceEnv* GetVoiceEnv(uint8_t track, uint8_t layer) {
+    return track < kNumTracks ? &s_bank->VoiceSoundAt(track, layer).env[0] : nullptr;
 }
 
 bool SetModSlot(uint8_t slot, uint8_t mod_slot_index, const ModSlot& value) {

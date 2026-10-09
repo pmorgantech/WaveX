@@ -62,9 +62,7 @@ def test_full_kit_and_pad_pattern_round_trip(
     esp.wait_state(kitready=1, kitview=0, kiterror=0, timeout=20)
 
     esp.track(2)
-    esp.open_menu("Project")
-    esp.softkey("Assign")
-    browser = esp.wait_state(page="Voice_Browser")
+    browser = esp.open_voice_browser()
     # Re-entry can already restore Saved. A redundant touch is asynchronous:
     # its later refresh would invalidate a selection made from the old list.
     if browser.get("dir") != "/wavex/voices":

@@ -466,3 +466,37 @@ TEST_F(PoolPageTest, AGenerationChangeRereadsBeforeCommandsAndBanksOpenFromHere)
     EXPECT_EQ(wavex_ui::banks_opened, 1u);
     wavex_ui::UINavigator::instance().pop();
 }
+
+// The Preset pages reuse the grid to pick a Voice (Voice/Preset roadmap Stage 6b).
+TEST_F(PoolPageTest, PickModeOffersOnlyCancelAndChooseAndCallsBackAfterClosing) {
+    wavex_ui::UINavigator::instance().pop();  // the plain page from SetUp
+    int chosen = -1;
+    bool closed_first = false;
+    page = std::make_shared<wavex_ui::UIPoolPage>(
+        [&](uint8_t slot) {
+            chosen = slot;
+            closed_first = wavex_ui::UINavigator::instance().active() != page;
+        },
+        "Pick a Voice for the layer");
+    wavex_ui::UINavigator::instance().push(page);
+    Advance(10);
+    EXPECT_TRUE(Has("poolmode=7")) << State();  // Pick
+    EXPECT_STREQ(page->contextLine(), "Pick a Voice for the layer");
+    auto keys = page->getSoftkeys();
+    EXPECT_EQ(Label(0), "Cancel");
+    EXPECT_EQ(Label(5), "Choose");
+    for (unsigned i = 1; i < 5; ++i)
+        EXPECT_TRUE(keys[i].label.empty()) << i;
+    EXPECT_EQ(page->getShiftedSoftkeys()[5].label, "Choose");
+    Command("FOCUS 3");  // an empty slot is not a Voice
+    EXPECT_FALSE(page->getSoftkeys()[5].enabled);
+    Command("FOCUS 5");
+    EXPECT_TRUE(Has("poolmode=7"));  // tapping only focuses
+    ASSERT_TRUE(page->getSoftkeys()[5].enabled);
+    page->getSoftkeys()[5].onPress();
+    EXPECT_EQ(chosen, 4);       // Rhodes, Pool slot 5
+    EXPECT_TRUE(closed_first);  // the page that asked is back before it is told
+    EXPECT_TRUE(ops.empty());
+    EXPECT_TRUE(preset_ops.empty());
+    wavex_ui::UINavigator::instance().push(std::make_shared<Root>());  // for TearDown's pop
+}

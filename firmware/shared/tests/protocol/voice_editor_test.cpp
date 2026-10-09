@@ -96,7 +96,7 @@ TEST(VoiceEditorProtocol, PadSoundOperationsAndEffectiveReplyRoundTrip) {
     EXPECT_EQ(std::memcmp(&in, &out, sizeof(in)), 0);
 }
 TEST(VoiceEditorProtocol, PadAllocationOperationsValidateRangesAndSyncRoundTrips) {
-    EXPECT_EQ(PROTOCOL_VERSION, 21u);
+    EXPECT_EQ(PROTOCOL_VERSION, 22u);
     const auto op = [](uint8_t kind, uint16_t value) {
         return VoicePadSoundOpMessage{7, 3, 15, kind, 12, value};
     };
@@ -165,7 +165,7 @@ TEST(VoiceEditorProtocol, PadSoundRejectsMalformedIdentityAndRanges) {
 }
 
 TEST(VoiceEditorProtocol, TrackSettingsAndRequestIdentityRoundTrip) {
-    TrackStateRequest request{0x12345678, 15}, decoded_request{};
+    TrackStateRequest request{0x12345678, 15, 7}, decoded_request{};
     std::array<uint8_t, 128> wire{};
     ASSERT_GT(ProtocolHandler::CreatePacket(
                   wire.data(), wire.size(), MSG_TRACK_STATE_REQ, &request, sizeof(request)),
@@ -176,6 +176,7 @@ TEST(VoiceEditorProtocol, TrackSettingsAndRequestIdentityRoundTrip) {
     TrackStateMessage state{}, decoded{};
     state.request_id = request.request_id;
     state.track = 15;
+    state.layer = 7;
     state.valid = state.loaded = 1;
     state.mode = 1;
     state.midi_in = TRACK_MIDI_IN_OMNI;

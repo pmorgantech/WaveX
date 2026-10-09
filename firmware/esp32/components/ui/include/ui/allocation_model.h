@@ -3,16 +3,18 @@
 namespace wavex_ui {
 class AllocationModel {
    public:
-    void Reset(uint8_t track, uint8_t scope) {
+    // `layer` is the Preset ref a Sound-scope edit addresses (Track scope: 0).
+    void Reset(uint8_t track, uint8_t scope, uint8_t layer = 0) {
         state_ = {};
         state_.track = track;
         state_.scope = scope;
+        state_.layer = layer;
         expected_ = pending_ = 0;
         valid_ = false;
     }
     void Expect(uint32_t id) { expected_ = id; }
     bool Accept(const WaveX::Protocol::AllocationSyncMessage& s) {
-        if (s.track != state_.track || s.scope != state_.scope ||
+        if (s.track != state_.track || s.scope != state_.scope || s.layer != state_.layer ||
             !WaveX::Protocol::IsValidAllocationSync(s) || (!expected_ && !pending_) ||
             (s.request_id != expected_ && s.request_id != pending_))
             return false;
@@ -39,6 +41,7 @@ class AllocationModel {
         out.request_id = id;
         out.revision = state_.revision;
         out.track = state_.track;
+        out.layer = state_.layer;
         out.scope = state_.scope;
         out.op = op;
         out.policy = value;

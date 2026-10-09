@@ -45,7 +45,7 @@ PresetOpMessage Op(uint8_t op) {
 }  // namespace
 
 TEST(PresetProtocol, VersionAndMessageIdsAreStable) {
-    EXPECT_EQ(PROTOCOL_VERSION, 21u);
+    EXPECT_EQ(PROTOCOL_VERSION, 22u);
     EXPECT_EQ(MSG_PRESET_PAGE_REQ, 0xB4);
     EXPECT_EQ(MSG_PRESET_PAGE, 0xB5);
     EXPECT_EQ(MSG_PRESET_OP, 0xB6);

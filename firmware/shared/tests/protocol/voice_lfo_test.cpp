@@ -54,8 +54,10 @@ TEST(VoiceLfoProtocol, RejectsInvalidIdentityAndSettings) {
     bad.revision = 0;
     EXPECT_FALSE(IsValidVoiceLfoOp(bad));
     bad = m;
-    bad.reserved = 1;
+    bad.layer = 8;  // a Preset has at most eight refs
     EXPECT_FALSE(IsValidVoiceLfoOp(bad));
+    bad.layer = 7;
+    EXPECT_TRUE(IsValidVoiceLfoOp(bad));
     bad = m;
     bad.value.wave = 5;
     EXPECT_FALSE(IsValidVoiceLfoOp(bad));

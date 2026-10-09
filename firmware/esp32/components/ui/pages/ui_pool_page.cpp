@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 
 namespace wavex_ui {
 // Only the browser's factory is used here; ui/ui_sample_browser.h pulls in
@@ -106,6 +107,11 @@ void copyName(const char* source, char (&out)[24]) {
         std::snprintf(out, sizeof(out), "%s", "Copy");
 }
 }  // namespace
+
+UIPoolPage::UIPoolPage(PickCallback pick, const char* prompt) : pick_(std::move(pick)) {
+    std::snprintf(prompt_, sizeof(prompt_), "%s", prompt ? prompt : "");
+    mode_ = Mode::Pick;
+}
 
 void UIPoolPage::onEnter(lv_obj_t* parent) {
     root_ = lv_obj_create(parent);
@@ -240,7 +246,7 @@ void UIPoolPage::onExit() {
         row = Segmented{};
     for (auto& c: cells_)
         c.card = c.number = c.name = c.state = nullptr;
-    mode_ = Mode::Browse;
+    mode_ = pick_ ? Mode::Pick : Mode::Browse;
     sheet_mode_ = Sheet::None;
 }
 
@@ -347,7 +353,7 @@ void UIPoolPage::service() {
     if (alive != alive_) {
         alive_ = alive;
         page_generation_.fill(0);
-        if (mode_ != Mode::Browse && mode_ != Mode::Export)
+        if (mode_ != Mode::Browse && mode_ != Mode::Export && mode_ != Mode::Pick)
             mode_ = Mode::Browse;
         setMessage(alive ? "Reading the sounds. Check the last result if a command was "
                            "unconfirmed."
@@ -523,6 +529,7 @@ void UIPoolPage::render() {
              : mode_ == Mode::Place  ? "Choose where it goes: encoder or tap, then Copy or Move."
              : mode_ == Mode::Assign ? "Choose a Track: tap it or turn the encoder."
              : mode_ == Mode::Export ? "Tap sounds to export, then Export."
+             : mode_ == Mode::Pick   ? "Encoder moves, tap focuses. Header chips change page."
                                      : "Encoder moves, tap focuses. Header chips change page.");
 }
 
@@ -588,7 +595,8 @@ void UIPoolPage::renderInspector() {
                                            "WILL REMOVE",
                                            "WILL REPLACE",
                                            "EXPORT",
-                                           "IMPORT"};
+                                           "IMPORT",
+                                           "CHOOSE A VOICE"};
     labelSet(detail_caption_, captions[static_cast<int>(mode_)]);
     detailText(text, sizeof(text));
     labelSet(detail_label_, text);
@@ -666,6 +674,12 @@ size_t UIPoolPage::detailText(char* out, size_t cap) const {
             }
             return n;
         }
+        case Mode::Pick:
+            return std::snprintf(out,
+                                 cap,
+                                 "%s\n%s",
+                                 prompt_,
+                                 occupied(focus_) ? entry.name : "Focus a Voice, then Choose.");
         case Mode::Import:
             return std::snprintf(out,
                                  cap,
@@ -945,7 +959,8 @@ void UIPoolPage::cellClicked(lv_event_t* event) {
 }
 void UIPoolPage::headerTab(void* user, uint32_t index) {
     auto& self = *static_cast<UIPoolPage*>(user);
-    if (self.mode_ == Mode::Browse || self.mode_ == Mode::Place || self.mode_ == Mode::Export)
+    if (self.mode_ == Mode::Browse || self.mode_ == Mode::Place || self.mode_ == Mode::Export ||
+        self.mode_ == Mode::Pick)
         self.showPage(static_cast<uint8_t>(index));
     else
         UINavigator::instance().headerTabs().setActive(self.page_);
@@ -957,7 +972,8 @@ void UIPoolPage::onInput(const InputEvent& event) {
     if (event.steps()) {
         if (mode_ == Mode::Assign)
             pickTrack(static_cast<uint8_t>((track_ + event.steps() % 16 + 16) % 16));
-        else if (mode_ == Mode::Browse || mode_ == Mode::Place || mode_ == Mode::Export)
+        else if (mode_ == Mode::Browse || mode_ == Mode::Place || mode_ == Mode::Export ||
+                 mode_ == Mode::Pick)
             focus(focus_ + event.steps());
     } else if ((event.type == InputType::ButtonPress || event.type == InputType::EncoderClick) &&
                mode_ == Mode::Export)
@@ -1036,6 +1052,26 @@ std::array<Softkey, NUM_SOFTKEYS> UIPoolPage::getSoftkeys() {
                        false,
                        SoftkeyRole::Primary};
             return keys;
+        case Mode::Pick: {
+            keys[0] = {"Cancel", [] { UINavigator::instance().pop(); }};
+            keys[5] = {"Choose",
+                       [this] {
+                           if (!ready() || !occupied(focus_))
+                               return;
+                           // Leave first: the page that asked is re-entered by the
+                           // pop and then receives the slot.
+                           const auto chosen = pick_;
+                           const uint8_t slot = focus_;
+                           UINavigator::instance().pop();
+                           if (chosen)
+                               chosen(slot);
+                       },
+                       have,
+                       "Focus a Voice first",
+                       false,
+                       SoftkeyRole::Primary};
+            return keys;
+        }
         case Mode::Import: {
             keys[0] = {"Cancel", cancel};
             keys[3] = {"From file...", [this] {
@@ -1180,5 +1216,8 @@ bool UIPoolPage::consoleCommand(const char* args, char* reply, size_t cap) {
 
 std::shared_ptr<UIPage> createPoolPage() {
     return std::make_shared<UIPoolPage>();
+}
+std::shared_ptr<UIPage> createVoicePickerPage(UIPoolPage::PickCallback chosen, const char* prompt) {
+    return std::make_shared<UIPoolPage>(std::move(chosen), prompt);
 }
 }  // namespace wavex_ui

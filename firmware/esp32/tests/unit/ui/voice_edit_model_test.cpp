@@ -211,13 +211,28 @@ TEST(VoiceEditModel, SlopeAndDriveAreFilterSettingsFieldsInThousandths) {
     s.filter_drive = 1.5f;
     EXPECT_FALSE(m.Accept(s));
     s.filter_drive = 1.0f;
-    s.reserved_tail[2] = 1;
+    s.reserved_tail[1] = 1;
     EXPECT_FALSE(m.Accept(s));
-    s.reserved_tail[2] = 0;
+    s.reserved_tail[1] = 0;
     s.filter_slope = 2;
     EXPECT_FALSE(m.Accept(s));
     s.filter_slope = VOICE_FILTER_SLOPE_12;
     ASSERT_TRUE(m.Accept(s));
     EXPECT_EQ(m.Value(6), VOICE_FILTER_SLOPE_12);
     EXPECT_EQ(m.Value(7), 1000);
+}
+TEST(VoiceEditModel, AddressesItsLayerAndRejectsAnotherLayersSnapshot) {
+    VoiceEditModel m;
+    m.Reset(3, 2);
+    m.Expect(10);
+    VoiceEditSyncMessage s;
+    s.request_id = 10;
+    s.revision = 7;
+    s.track = 3;
+    s.valid = 1;
+    s.layer = 0;
+    EXPECT_FALSE(m.Accept(s));
+    s.layer = 2;
+    ASSERT_TRUE(m.Accept(s));
+    EXPECT_EQ(m.Request(11, VOICE_EDIT_GET).layer, 2);
 }

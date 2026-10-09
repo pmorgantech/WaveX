@@ -105,9 +105,13 @@ class UIVoicePage : public UIPage {
     void selectLfo(int index);
     void refreshLfo();
     VoiceEditModel sound_;
-    uint8_t display_track_ = 0, requested_action_ = 0;
+    uint8_t display_track_ = 0, display_layer_ = 0, requested_action_ = 0;
     uint32_t sound_read_at_ = 0, sound_pending_at_ = 0, action_read_id_ = 0;
     bool track_change_pending_ = false;
+    // The Voice name of a non-zero layer, read from the Daisy for the header.
+    char layer_name_[24] = "";
+    uint32_t layer_name_id_ = 0, layer_name_at_ = 0;
+    void serviceLayerName();
     void readSound();
     void serviceSound();
     void soundAction(uint8_t op);

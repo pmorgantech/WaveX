@@ -82,9 +82,7 @@ def test_touch_kit_save_reload_preserves_samples_and_other_tracks(
     # Recall the saved copy through the actual Instrument Browser.
     esp.track(2)
     esp.home()
-    esp.open_menu("Project")
-    esp.softkey("Assign")
-    esp.wait_state(page="Voice_Browser")
+    esp.open_voice_browser()
     esp.softkey("Saved")
     esp.wait_state(dir="/wavex/voices", entries=lambda n: int(n) > 1)
     esp.select_file(name + ".wxv")

@@ -9,6 +9,7 @@
 #include "ui/ui_allocation_page.h"
 #include "ui/ui_bank_grid_page.h"
 #include "ui/ui_navigator.h"
+#include "ui/ui_presets_page.h"
 #include "ui/ui_project_files_page.h"
 
 #include "audio/track_mix.hpp"
@@ -17,11 +18,6 @@
 #include <cstring>
 
 namespace wavex_ui {
-// Only the browser's factory is used here; its full page header
-// (ui/ui_sample_browser.h) pulls in FreeRTOS types that are not buildable on
-// the widget-test host (see tests/widget/track_page_test.cpp), and nothing
-// else from it is needed.
-std::shared_ptr<UIPage> createVoiceBrowserPage();
 using namespace WaveX::Protocol;
 namespace {
 // WaveX UI v2 project.html mock: a fixed 200px detail row below the 4x4
@@ -527,11 +523,10 @@ void UITrackPage::render() {
 std::array<Softkey, NUM_SOFTKEYS> UITrackPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> k{};
     k[0] = {"Back", [] { UINavigator::instance().pop(); }};
+    // A Track plays a Preset (Voice/Preset roadmap Stage 6b): Assign opens Preset
+    // selection, which names what the Track plays now and asks before replacing it.
     k[1] = Softkey{"Assign",
-                   [] {
-                       if (auto page = createVoiceBrowserPage())
-                           UINavigator::instance().push(page);
-                   },
+                   [] { UINavigator::instance().push(createPresetsPage(true)); },
                    true,
                    "",
                    false,
@@ -548,7 +543,7 @@ std::array<Softkey, NUM_SOFTKEYS> UITrackPage::getShiftedSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
     keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
     keys[1] = {"Banks", [] { UINavigator::instance().push(createBankGridPage()); }};
-    keys[2] = {"Project files", [] { UINavigator::instance().push(createProjectFilesPage()); }};
+    keys[2] = {"Presets", [] { UINavigator::instance().push(createPresetsPage()); }};
     keys[4] = {"Track poly", [] {
                    UINavigator::instance().push(createAllocationPage(WaveX::Protocol::ALLOC_TRACK));
                }};

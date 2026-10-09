@@ -17,6 +17,7 @@ constexpr uint8_t kTrackCount = WAVEX_MIX_TRACKS;
 // here (esp32p4_coding_guide.md §14, "shared dual-core state"). Anything
 // reading this from another task must add synchronisation.
 uint8_t s_current_track = 0;
+uint8_t s_current_layer = 0;  // same ownership; reset by a Track change
 }  // namespace
 
 uint8_t getCurrentTrack() {
@@ -25,7 +26,20 @@ uint8_t getCurrentTrack() {
 
 void setCurrentTrack(uint8_t track) {
     if (track < kTrackCount) {
+        if (track != s_current_track) {
+            s_current_layer = 0;
+        }
         s_current_track = track;
+    }
+}
+
+uint8_t getCurrentLayer() {
+    return s_current_layer;
+}
+
+void setCurrentLayer(uint8_t layer) {
+    if (layer < WaveX::kMaxPresetRefs) {
+        s_current_layer = layer;
     }
 }
 

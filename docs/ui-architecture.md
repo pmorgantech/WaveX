@@ -113,9 +113,9 @@ offline backend. Context refresh requests run only while the menu is visible.
 `ui_main_menu.cpp` registers root groups and their factories, and draws the
 root menu as a 4x2 grid of cards (number chip, title, purpose, live context
 line with a health dot; the selected card carries the accent border). The
-root row's softkeys are Open (primary) plus Project files, Patterns, Songs and
-Bank shortcuts; a menu pushed below the root keeps the generic Back/Select
-row. `ui_navigation_integration.cpp` bootstraps the root and active input
+root row's softkeys are Open (primary) plus Patterns, Songs, Voices and
+Presets shortcuts; Shift swaps Open for Scenes and adds Project files. A menu
+pushed below the root keeps the generic Back/Select row. `ui_navigation_integration.cpp` bootstraps the root and active input
 context.
 
 Use `UITabHostPage` for independent existing pages, such as Sample and
@@ -138,8 +138,9 @@ raises `LV_EVENT_VALUE_CHANGED` only when the tab actually changes;
 the strip on every page change, and a page without a tab group may populate
 it directly (`headerTabs().set()`) when its "tabs" are views of one thing.
 
-Voice Browser loads WXI/SFZ sounds. The root menu's **Sounds** key opens
-[Sounds](#sounds-ui-v3-2026-10-07), the Pool page. Its Banks key and
+Voice Browser loads WXI/SFZ sounds. The root menu's **Voices** key opens
+[Sounds](#sounds-ui-v3-2026-10-07), the Pool page; its **Presets** key opens
+[Presets](#presets-voicepreset-stage-6b-2026-10-09), the Preset Pool page. Its Banks key and
 Project → Shift → Banks open [Banks](#banks-ui-v3-2026-10-07), the import
 grid, whose Shift → Sounds key returns. The Banks page's
 Shift → Slot tools opens the earlier Bank Manager with stable slot navigation,
@@ -561,8 +562,11 @@ An edit retains the last confirmed display while blocking another edit until
 readback. Track switches and link loss invalidate the old snapshot.
 Tap or drag a control to focus it; encoder click cycles MIDI, level, pan/balance and mute,
 with encoder rotation and the minus/plus softkeys adjusting the focus.
-Assign opens Instrument Browser with the existing target/replacement flow;
-Edit sound opens the selected Track's Voice editor. Scene recall is
+Assign opens [Presets](#presets-voicepreset-stage-6b-2026-10-09) for the
+selected Track (a Track plays a Preset, not a Voice), where the Assign picker
+names what the Track plays now and asks before replacing it; Shift → Presets
+opens the same page for browsing. Edit sound opens the selected Track's Voice
+editor on its first Voice. Scene recall is
 still Phase 5; Project device save/load remains a separate persistence task.
 This change is compile/host verified; panel rendering and audio checks remain
 open in the roadmap.
@@ -896,6 +900,108 @@ Replace/Unassign, Move, Copy with Replace confirmation, Remove, Duplicate, New,
 Import from both sources (not the Voice browser's load), Export,
 generation changes and opening Banks; panel, link and audio acceptance are
 HV-048 step 8.
+
+### Presets (Voice/Preset Stage 6b, 2026-10-09)
+
+`UIPresetsPage` shows the Project's 128-slot Preset Pool exactly as the
+Voices page shows the Voice Pool: a 4x4 grid on eight pages chosen by header
+chips 1-8, encoder and tap to focus, the same Track picker. A Preset stacks up
+to eight Voice references and carries a drum/melodic type; Tracks play Presets
+(see [roadmap](voice-preset-roadmap.md)). Cards show the slot number, the
+Preset name or "empty", its type (DRUM/KEYS), its Voice count and the Tracks
+playing it. The inspector shows the focused Preset's name, slot, type, Voice
+count, the Voices it uses (one line per ref, named from the Voice Pool; the refs
+come from a `PRESET_EDIT_GET` for the focused slot) and the Tracks that play it,
+the Pool count n/128 and the last result. During Assign it shows the Track
+picker and what the Track plays now and will play; during Remove it names the
+Tracks that go silent and says the Voices stay in the Voice Pool.
+
+| Key | Normal | Shift |
+|---|---|---|
+| 1 | Back | Back |
+| 2 | **Assign...** (primary) | New from Voice... (Voice picker) |
+| 3 | Edit (opens the Preset editor) | Remove... |
+| 4 | Duplicate (to first free slot) | Voices |
+| 5 | Rename... (name sheet) | (none) |
+| 6 | New... (empty Preset; name sheet) | (none) |
+
+Assign works as on the Voices page: **Assign to Tn** for an empty Track,
+**Replace on Tn** when the Track plays another Preset (the key is the
+confirmation and carries `PRESET_CONFIRM` with the Preset the Track must still
+be playing), **Unassign Tn** when it already plays this one; Cancel is key 1.
+New from Voice... opens the Voice picker (the Voices page in pick mode, which
+offers only Cancel and Choose); the chosen Voice makes a one-ref Preset named
+after it, bound to no Track, in the focused slot when empty, otherwise the first
+free one. The Track page's **Assign** key opens this page already focused on the
+Preset the current Track plays, with Assign aimed at that Track.
+
+Reads, pending commands and timeouts follow the Voices page (`MSG_PRESET_PAGE_REQ`
+/ `MSG_PRESET_PAGE`, `MSG_PRESET_OP` matched by operation on `MSG_PRESET_STATUS`).
+The Daisy's refusal reasons are shown in the last result. Console: `FOCUS n`,
+`TRACK n`, `NAME text`; state keys `presetready`, `presetpage`, `presetfocus`,
+`presetcount`, `presetmode`, `presettrack`, `presetpending`, `presetname`. Widget
+tests cover reading, Assign/Replace/Unassign, New, New from Voice, Duplicate,
+Rename, Remove, Edit, the full-pool limit and the Track-page entry; panel, link
+and audio acceptance are HV-050 step 4.
+
+### Preset editor (Voice/Preset Stage 6b, 2026-10-09)
+
+`UIPresetEditPage` edits one Preset and does nothing else: it does not browse
+Voices beyond the ref picker and does not play notes. From the top: a list of up
+to eight ref rows (number, Voice name and Pool slot, key range as note names,
+velocity range, volume, pan, tune), the focused ref's eight value tiles (KEY LO,
+KEY HI, VEL LO, VEL HI, VOLUME, PAN, TUNE, FINE), the Preset's four tiles
+(MASTER, TRANSPOSE, EFFECT SEND, TYPE) and the E1-E4 encoder strip. The empty
+row after the last ref is a tap target that opens the Voice picker. EFFECT SEND
+is stored but inert and says so on the tile (no effect engine yet).
+
+| Key | Normal | Shift |
+|---|---|---|
+| 1 | Back (held while an edit is outstanding) | Back |
+| 2 | < Ref | < Field |
+| 3 | Ref > | Field > |
+| 4 | Add Voice... (Voice picker) | Value - |
+| 5 | Remove ref | Value + |
+| 6 | **Edit Voice** (primary) | Change Voice... (picker replaces the focused ref's Voice) |
+
+The main encoder edits the focused tile; push moves to the next tile. E1-E4 (the
+pots) edit the four tiles of the focused group: key and velocity range, then
+volume/pan/tune/fine, then the Preset's four. Touch: tap a row or a tile to
+focus it, drag a tile to edit it. Values are percent for volume, pan, master and
+send; semitones and cents for tune and transpose; a range's low end never
+passes its high end.
+
+Edits follow the revisioned-editor pattern: the page keeps a desired copy,
+sends the first field that differs through `MSG_PRESET_EDIT_OP` (set ref, set
+globals, set type) carrying the Preset's identity and revision, and replaces its
+copy with the whole Preset in `MSG_PRESET_EDIT_SYNC`. Rapid turns of one field
+send only the last value; only one request is outstanding; a lost reply is
+recovered by reading again, never by replaying the edit. Add, replace and remove
+of a ref wait until nothing else is outstanding. A refusal (the 128-key limit,
+an empty Voice slot, a stale revision, a busy Daisy) is shown on the hint line
+and as a REFUSED header pill for six seconds, and the values fall back to the
+Daisy's. A Preset replaced or removed under the editor stops it editing.
+
+**Edit Voice** opens the Voice editor on the focused ref: the page sets the
+current Track to a Track that plays this Preset (the current one when it does,
+otherwise the lowest) and the current layer to the ref index, then pushes the
+Voice page. It is disabled with the reason when no Track plays the Preset. The
+ESP32 keeps the current layer beside the current Track (`ui/current_track.h`);
+changing the Track resets it to layer 0, and every other route into the Voice
+editor leaves it at layer 0. The Voice editor's Oscillator, Envelopes, Amp,
+Filter, Mod and LFO stages, Apply/Revert and Polyphony (Sound scope) send the
+layer in their messages, and the Daisy resolves (Track, layer) to the Voice slot
+the Track's Preset names at that ref; the header reads "Track n / Layer m:
+<Voice name>" when the layer is not the first (layers show 1-based). Sample Map, Key Map, Tags
+and Browse still address the Track's first Voice and are disabled with the
+reason on another layer; a global Voice cursor is Stage 7.
+
+Console: `ROW n`, `FIELD n`, `ADJUST field steps`, `ADD voice-slot`, `REMOVE`;
+state keys `editready`, `editslot`, `editcount`, `editrow`, `editfield`,
+`editdirty`, `editerror`, `edittype`, `editmaster`, `edittranspose`, `editsend`,
+`editkeylo`, `editkeyhi`, `editvol`, `editlayer`. Unit tests cover the delivery
+model and command builders; widget tests cover the page. Panel, link and audio
+acceptance are HV-050 step 4.
 
 ### Oscillator playback selection
 

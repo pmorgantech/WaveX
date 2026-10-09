@@ -590,7 +590,8 @@ struct Track {
 // reaches every Track listening on its channel. Fixed storage, no allocation.
 // A Track binds a Preset (or nothing); the Preset names Voices by Voice Pool
 // slot. "The Track's Voice" below is the bound Preset's first ref's Voice: it
-// is what the Voice editors address until the Preset editor (6b).
+// is what the Voice editors address by default; Bound(track, layer) reaches any
+// other ref (Stage 6b).
 class Tracks {
    public:
     explicit Tracks(VoicePool* voices = nullptr, PresetPool* presets = nullptr)
@@ -635,16 +636,21 @@ class Tracks {
     }
     /// The Track's Voice: the bound Preset's first ref's Voice (null when the
     /// Track has no Preset, the Preset has no refs, or that slot is empty).
-    VoicePool::Record* Bound(uint8_t track) {
+    /// `layer` is the Preset ref (0-7) the Voice editors address (Stage 6b);
+    /// a layer past the Preset's last ref, or one naming an empty slot, has no
+    /// Voice.
+    VoicePool::Record* Bound(uint8_t track, uint8_t layer = 0) {
         const auto* preset = BoundPreset(track);
-        return preset && preset->preset.count ? VoiceAtSlot(preset->preset.refs[0].voice) : nullptr;
+        return preset && layer < preset->preset.count
+                   ? VoiceAtSlot(preset->preset.refs[layer].voice)
+                   : nullptr;
     }
-    const VoicePool::Record* Bound(uint8_t track) const {
-        return const_cast<Tracks*>(this)->Bound(track);
+    const VoicePool::Record* Bound(uint8_t track, uint8_t layer = 0) const {
+        return const_cast<Tracks*>(this)->Bound(track, layer);
     }
     // Queries never create or mutate a working sound.
-    const Voice& VoiceSoundAt(uint8_t track) const {
-        const auto* record = Bound(track);
+    const Voice& VoiceSoundAt(uint8_t track, uint8_t layer = 0) const {
+        const auto* record = Bound(track, layer);
         return record ? record->sound : empty_;
     }
 

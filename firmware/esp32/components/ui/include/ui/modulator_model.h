@@ -10,9 +10,10 @@ class ModulatorModel {
     using State = WaveX::Protocol::VoiceModSyncMessage;
 
    public:
-    void Reset(uint8_t track) {
+    void Reset(uint8_t track, uint8_t layer = 0) {
         *this = ModulatorModel{};
         state_.track = track;
+        state_.layer = layer;
     }
     void AdoptRevision(uint32_t revision) {
         if (valid_)
@@ -27,8 +28,8 @@ class ModulatorModel {
     bool Accept(const State& s) {
         if (valid_ && static_cast<int32_t>(s.revision - state_.revision) < 0)
             return false;
-        if (!expected_ || s.request_id != expected_ || s.track != state_.track || !s.revision ||
-            s.valid > 1 || s.busy > 1)
+        if (!expected_ || s.request_id != expected_ || s.track != state_.track ||
+            s.layer != state_.layer || !s.revision || s.valid > 1 || s.busy > 1)
             return false;
         for (const auto& e: s.envelopes)
             if (!WaveX::Protocol::IsValidVoiceEnvelope(e))
@@ -162,6 +163,7 @@ class ModulatorModel {
         r.request_id = id;
         r.revision = state_.revision;
         r.track = state_.track;
+        r.layer = state_.layer;
         r.index = index_;
         r.op = get         ? WaveX::Protocol::VOICE_MOD_GET
                : envelope_ ? WaveX::Protocol::VOICE_MOD_SET_ENV

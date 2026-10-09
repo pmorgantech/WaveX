@@ -321,6 +321,20 @@ class Esp32(Target):
             )
         return st
 
+    def open_voice_browser(self):
+        """Voice > Amp > Shift > Browse: the Voice browser for the Track.
+
+        The Track page's Assign opens the Presets page (a Track plays a
+        Preset); the browser that loads a WXV/SFZ is reached from the Voice
+        editor. Amp is a stage whose Shift row has Browse.
+        """
+        self.open_menu("Voice")
+        self.page("TAB", "Amp")
+        self.key("SHIFT")
+        self.wait_state(shift=1)
+        self.softkey("Browse")
+        return self.wait_state(page="Voice_Browser")
+
 
 class Daisy(Target):
     def __init__(self, run_log=None):

@@ -33,6 +33,8 @@ class UIAllocationPage : public UIPage {
     uint32_t read_at_ = 0, pending_at_ = 0, keys_ = UINT32_MAX;
     uint8_t scope_ = 0, focus_ = 1, header_state_ = 0xFF;
     bool alive_ = false, timed_out_ = false;
+    // Sound scope edits the Voice of the current layer; the Track override has none.
+    uint8_t layer() const;
     void read();
     void service();
     void render();

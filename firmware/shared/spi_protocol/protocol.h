@@ -76,7 +76,16 @@ namespace Protocol {
 //     ref. MSG_POOL_OP Assign and Unassign are retired (a Voice reaches a Track
 //     only through a Preset). MSG_MIDI_PROGRAM selects Preset slot n+1. The
 //     Project file moves to 3.2.
-static const uint32_t PROTOCOL_VERSION = 21;
+// 22: Stage 6b of the Voice/Preset roadmap. The Voice edit messages carry a
+//     `layer` (0..7, the Preset ref) beside `track`: the Daisy resolves
+//     (Track, layer) to the Voice slot the Track's Preset names at that ref.
+//     VoiceEditOp/Sync reuse a reserved byte (sizes unchanged); VoiceOscOp/Sync
+//     (19/26 -> 20/27 B) and VoiceLfoSync (48 -> 49 B) and VoiceModSync
+//     (112 -> 113 B) append it; VoiceLfoOp, VoiceModOp and AllocationOp turn
+//     their reserved byte into it. Layer 0 is the earlier behaviour.
+//     TrackStateRequest/Message (5/39 -> 6/40 B) append it too, so the Voice
+//     editor can name the Voice a layer plays.
+static const uint32_t PROTOCOL_VERSION = 22;
 
 // Boot-local Pool IDs must never authorize work in another backend boot.
 inline bool SameBackendSession(uint64_t expected, uint64_t actual) {
@@ -3185,18 +3194,20 @@ struct VoiceOscOpMessage {
     uint32_t request_id = 0, revision = 0;
     uint8_t track = 0, op = VOICE_OSC_GET;
     uint8_t playback = 0;  // VOICE_OSC_SET_PLAYBACK only; zero otherwise
+    uint8_t layer = 0;     // Preset ref (0..7) whose Voice is edited
     VoiceOscSettings value{};
 } __attribute__((packed));
 struct VoiceOscSyncMessage {
     uint32_t request_id = 0, completed_request_id = 0, revision = 0;
     uint8_t track = 0, valid = 0, busy = 0;
     uint8_t error = 0, zones = 0, playback = 0;  // Audio::Playback choice (next note)
+    uint8_t layer = 0;
     VoiceOscSettings value{};
 } __attribute__((packed));
-static_assert(sizeof(VoiceOscOpMessage) == 19, "oscillator request wire size");
-static_assert(sizeof(VoiceOscSyncMessage) == 26, "oscillator snapshot wire size");
+static_assert(sizeof(VoiceOscOpMessage) == 20, "oscillator request wire size");
+static_assert(sizeof(VoiceOscSyncMessage) == 27, "oscillator snapshot wire size");
 inline bool IsValidVoiceOscOp(const VoiceOscOpMessage& m) {
-    if (!m.request_id || m.track >= 16 ||
+    if (!m.request_id || m.track >= 16 || m.layer >= kMaxPresetRefs ||
         (m.op == VOICE_OSC_SET_PLAYBACK ? !Audio::Playback::Valid(m.playback) : m.playback != 0) ||
         m.op > VOICE_OSC_SET_PLAYBACK || m.value.mono > 1)
         return false;
@@ -3279,17 +3290,17 @@ struct VoiceLfoSettings {
 enum VoiceLfoOp : uint8_t { VOICE_LFO_GET = 0, VOICE_LFO_SET = 1 };
 struct VoiceLfoOpMessage {
     uint32_t request_id = 0, revision = 0;
-    uint8_t track = 0, index = 0, op = VOICE_LFO_GET, reserved = 0;
+    uint8_t track = 0, index = 0, op = VOICE_LFO_GET, layer = 0;
     VoiceLfoSettings value;
 } __attribute__((packed));
 struct VoiceLfoSyncMessage {
     uint32_t request_id = 0, completed_request_id = 0, revision = 0;
-    uint8_t track = 0, valid = 0, busy = 0, error = 0;
+    uint8_t track = 0, valid = 0, busy = 0, error = 0, layer = 0;
     VoiceLfoSettings values[VOICE_LFO_COUNT];
 } __attribute__((packed));
 static_assert(sizeof(VoiceLfoSettings) == 16, "LFO settings wire size");
 static_assert(sizeof(VoiceLfoOpMessage) == 28, "LFO operation wire size");
-static_assert(sizeof(VoiceLfoSyncMessage) == 48, "LFO snapshot wire size");
+static_assert(sizeof(VoiceLfoSyncMessage) == 49, "LFO snapshot wire size");
 inline bool IsValidVoiceLfoSettings(const VoiceLfoSettings& s) {
     return s.wave <= 4 && LfoControl::ValidDivision(s.sync_div) && s.retrigger <= 1 &&
            s.pitch_follow <= 1 && s.rate_hz >= 0 && s.rate_hz <= 1000 && s.delay_s >= 0 &&
@@ -3297,7 +3308,7 @@ inline bool IsValidVoiceLfoSettings(const VoiceLfoSettings& s) {
 }
 inline bool IsValidVoiceLfoOp(const VoiceLfoOpMessage& m) {
     return m.request_id && m.track < 16 && m.index < VOICE_LFO_COUNT && m.op <= VOICE_LFO_SET &&
-           !m.reserved &&
+           m.layer < kMaxPresetRefs &&
            (m.op == VOICE_LFO_GET || (m.revision && IsValidVoiceLfoSettings(m.value)));
 }
 
@@ -3324,18 +3335,18 @@ struct VoiceModSlotSettings {
 enum VoiceModOp : uint8_t { VOICE_MOD_GET = 0, VOICE_MOD_SET_ENV = 1, VOICE_MOD_SET_SLOT = 2 };
 struct VoiceModOpMessage {
     uint32_t request_id = 0, revision = 0;
-    uint8_t track = 0, index = 0, op = VOICE_MOD_GET, reserved = 0;
+    uint8_t track = 0, index = 0, op = VOICE_MOD_GET, layer = 0;
     VoiceEnvelopeSettings envelope;
     VoiceModSlotSettings slot;
 } __attribute__((packed));
 struct VoiceModSyncMessage {
     uint32_t request_id = 0, completed_request_id = 0, revision = 0;
-    uint8_t track = 0, valid = 0, busy = 0, error = 0;
+    uint8_t track = 0, valid = 0, busy = 0, error = 0, layer = 0;
     VoiceEnvelopeSettings envelopes[VOICE_ENV_COUNT];
     VoiceModSlotSettings slots[VOICE_MOD_SLOT_COUNT];
 } __attribute__((packed));
 static_assert(sizeof(VoiceModOpMessage) == 34, "modulator request wire size");
-static_assert(sizeof(VoiceModSyncMessage) == 112, "modulator snapshot wire size");
+static_assert(sizeof(VoiceModSyncMessage) == 113, "modulator snapshot wire size");
 inline bool IsValidVoiceEnvelope(const VoiceEnvelopeSettings& e) {
     return e.attack_s >= 0 && e.attack_s <= 600 && e.decay_s >= 0 && e.decay_s <= 600 &&
            e.sustain >= 0 && e.sustain <= 1 && e.release_s >= 0 && e.release_s <= 600;
@@ -3348,7 +3359,7 @@ inline bool IsValidVoiceModSlot(const VoiceModSlotSettings& s) {
            s.depth >= -32767 && s.curve <= 2 && !(s.flags & ~uint8_t{1});
 }
 inline bool IsValidVoiceModOp(const VoiceModOpMessage& m) {
-    if (!m.request_id || m.track >= 16 || m.op > VOICE_MOD_SET_SLOT || m.reserved)
+    if (!m.request_id || m.track >= 16 || m.op > VOICE_MOD_SET_SLOT || m.layer >= kMaxPresetRefs)
         return false;
     if (m.op == VOICE_MOD_GET)
         return true;
@@ -3367,25 +3378,27 @@ struct AllocationOpMessage {
     uint32_t request_id = 0, revision = 0;
     uint8_t track = 0, op = ALLOC_GET, scope = ALLOC_SOUND, inherit = 0;
     Allocation::Policy policy;
-    uint8_t reserved = 0;
+    uint8_t layer = 0;  // Preset ref whose Voice the Sound scope edits; 0 for Track scope
 } __attribute__((packed));
 struct AllocationSyncMessage {
     uint32_t request_id = 0, completed_request_id = 0, revision = 0;
     uint8_t track = 0, valid = 0, busy = 0, error = 0;
     uint8_t scope = ALLOC_SOUND, dirty = 0, inherited = 1, loaded = 0;
     Allocation::Policy sound, track_policy;
+    uint8_t layer = 0;
 } __attribute__((packed));
 static_assert(sizeof(AllocationOpMessage) == 16, "Allocation operation wire size");
-static_assert(sizeof(AllocationSyncMessage) == 26, "Allocation snapshot wire size");
+static_assert(sizeof(AllocationSyncMessage) == 27, "Allocation snapshot wire size");
 inline bool IsValidAllocationOp(const AllocationOpMessage& m) {
     return m.request_id && m.track < 16 && m.op <= ALLOC_REVERT && m.scope <= ALLOC_TRACK &&
-           m.inherit <= 1 && (m.scope == ALLOC_TRACK || !m.inherit) && !m.reserved &&
-           Allocation::Valid(m.policy) && (m.op == ALLOC_GET || m.revision);
+           m.inherit <= 1 && (m.scope == ALLOC_TRACK || !m.inherit) && m.layer < kMaxPresetRefs &&
+           (m.scope == ALLOC_SOUND || !m.layer) && Allocation::Valid(m.policy) &&
+           (m.op == ALLOC_GET || m.revision);
 }
 inline bool IsValidAllocationSync(const AllocationSyncMessage& m) {
     return m.request_id && m.track < 16 && m.scope <= ALLOC_TRACK && m.valid <= 1 && m.busy <= 1 &&
-           m.dirty <= 1 && m.inherited <= 1 && m.loaded <= 1 && Allocation::Valid(m.sound) &&
-           Allocation::Valid(m.track_policy);
+           m.dirty <= 1 && m.inherited <= 1 && m.loaded <= 1 && m.layer < kMaxPresetRefs &&
+           Allocation::Valid(m.sound) && Allocation::Valid(m.track_policy);
 }
 
 // Voice sound edits retain a backend undo point. 0x80/81 extend the
@@ -3428,7 +3441,9 @@ struct VoiceEditOpMessage {
     // every other op, so a legacy filter edit preserves them.
     uint8_t filter_type = VOICE_FILTER_LP, filter_topology = VOICE_FILTER_TOPOLOGY_SVF;
     VoiceSoundSettings sound;
-    uint8_t filter_slope = VOICE_FILTER_SLOPE_12, reserved[3] = {};
+    uint8_t filter_slope = VOICE_FILTER_SLOPE_12;
+    uint8_t layer = 0;  // Preset ref (0..7) whose Voice is edited
+    uint8_t reserved[2] = {};
     float filter_drive = 0;  // 0..1: SVF soft-clip amount, ladder input drive
     VoiceEditOpMessage() {}
     VoiceEditOpMessage(uint32_t id,
@@ -3444,7 +3459,9 @@ struct VoiceEditSyncMessage {
     uint8_t dirty = 0, filter_type = VOICE_FILTER_LP;
     uint8_t filter_topology = VOICE_FILTER_TOPOLOGY_SVF, reserved = 0;
     VoiceSoundSettings sound;
-    uint8_t filter_slope = VOICE_FILTER_SLOPE_12, reserved_tail[3] = {};
+    uint8_t filter_slope = VOICE_FILTER_SLOPE_12;
+    uint8_t layer = 0;
+    uint8_t reserved_tail[2] = {};
     float filter_drive = 0;
     VoiceEditSyncMessage() {}
     VoiceEditSyncMessage(uint32_t id,
@@ -3476,8 +3493,8 @@ inline bool IsValidVoiceSound(const VoiceSoundSettings& s) {
            s.gain >= 0 && s.gain <= 64 && s.pan >= 0 && s.pan <= 1;
 }
 inline bool IsValidVoiceEditOp(const VoiceEditOpMessage& m) {
-    if (!m.request_id || m.track >= 16 || m.op > VOICE_EDIT_FILTER_SETTINGS || m.reserved[0] ||
-        m.reserved[1] || m.reserved[2] ||
+    if (!m.request_id || m.track >= 16 || m.op > VOICE_EDIT_FILTER_SETTINGS ||
+        m.layer >= kMaxPresetRefs || m.reserved[0] || m.reserved[1] ||
         (m.op == VOICE_EDIT_FILTER_SETTINGS
              ? m.filter_type > VOICE_FILTER_NOTCH ||
                    m.filter_topology >= VOICE_FILTER_TOPOLOGY_COUNT ||
@@ -4239,6 +4256,7 @@ struct TrackOpMessage {
 struct TrackStateRequest {
     uint32_t request_id = 0;
     uint8_t track = 0;
+    uint8_t layer = 0;  // Preset ref (0..7) whose Voice name/mode/loaded the reply describes
 } __attribute__((packed));
 
 struct TrackStateMessage {
@@ -4254,9 +4272,10 @@ struct TrackStateMessage {
     uint8_t program_change = 0;
     uint16_t sample_id = 0;
     char name[VOICE_NAME_BYTES] = {};
+    uint8_t layer = 0;  // echoes the request; `name`/`mode`/`loaded` are that ref's Voice
 } __attribute__((packed));
-static_assert(sizeof(TrackStateRequest) == 5, "Track read request wire layout");
-static_assert(sizeof(TrackStateMessage) == 39, "Track state wire layout");
+static_assert(sizeof(TrackStateRequest) == 6, "Track read request wire layout");
+static_assert(sizeof(TrackStateMessage) == 40, "Track state wire layout");
 
 inline bool IsValidTrackOp(const TrackOpMessage& m) {
     if (m.track >= 16 || m.value > 255)

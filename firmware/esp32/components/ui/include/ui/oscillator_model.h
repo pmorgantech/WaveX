@@ -12,9 +12,10 @@ class OscillatorModel {
     using Settings = WaveX::Protocol::VoiceOscSettings;
 
    public:
-    void Reset(uint8_t track) {
+    void Reset(uint8_t track, uint8_t layer = 0) {
         *this = OscillatorModel{};
         state_.track = track;
+        state_.layer = layer;
     }
     void AdoptRevision(uint32_t revision) {
         if (valid_)
@@ -28,8 +29,8 @@ class OscillatorModel {
     bool Accept(const State& s) {
         if (valid_ && static_cast<int32_t>(s.revision - state_.revision) < 0)
             return false;
-        if (!expected_ || s.request_id != expected_ || s.track != state_.track || !s.revision ||
-            s.valid > 1 || s.busy > 1 || s.zones > 32 ||
+        if (!expected_ || s.request_id != expected_ || s.track != state_.track ||
+            s.layer != state_.layer || !s.revision || s.valid > 1 || s.busy > 1 || s.zones > 32 ||
             !WaveX::Audio::Playback::Valid(s.playback) || s.value.mono > 1 ||
             !(s.value.level >= 0 && s.value.level <= 64) || s.value.keytrack > 1)
             return false;
@@ -112,6 +113,7 @@ class OscillatorModel {
         request.request_id = id;
         request.revision = state_.revision;
         request.track = state_.track;
+        request.layer = state_.layer;
         request.playback = op == WaveX::Protocol::VOICE_OSC_SET_PLAYBACK
                                ? (WaveX::Audio::Playback::Valid(playback)
                                       ? playback

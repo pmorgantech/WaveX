@@ -12,9 +12,10 @@ class LfoModel {
     using Settings = WaveX::Protocol::VoiceLfoSettings;
 
    public:
-    void Reset(uint8_t track) {
+    void Reset(uint8_t track, uint8_t layer = 0) {
         *this = LfoModel{};
         state_.track = track;
+        state_.layer = layer;
     }
     void AdoptRevision(uint32_t revision) {
         if (valid_)
@@ -26,8 +27,8 @@ class LfoModel {
         sent_ = desired_;
     }
     bool Accept(const State& s) {
-        if (!expected_ || s.request_id != expected_ || s.track != state_.track || !s.revision ||
-            s.valid > 1 || s.busy > 1 ||
+        if (!expected_ || s.request_id != expected_ || s.track != state_.track ||
+            s.layer != state_.layer || !s.revision || s.valid > 1 || s.busy > 1 ||
             (valid_ && static_cast<int32_t>(s.revision - state_.revision) < 0))
             return false;
         for (const auto& v: s.values) {
@@ -175,6 +176,7 @@ class LfoModel {
         r.request_id = id;
         r.revision = state_.revision;
         r.track = state_.track;
+        r.layer = state_.layer;
         r.index = index_;
         r.op = get ? WaveX::Protocol::VOICE_LFO_GET : WaveX::Protocol::VOICE_LFO_SET;
         r.value = desired_;

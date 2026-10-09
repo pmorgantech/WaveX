@@ -268,7 +268,7 @@ As built 2026-10-09:
   user. This keeps 128 slots from filling before 6b has a Preset page.
 - Tests are host only. Audible and callback-cost checks are open under HV-050.
 
-**Stage 6b — Preset UI.**
+**Stage 6b — Preset UI (built 2026-10-09).**
 
 - A Presets page: the 128-slot view, with New, New from Voice, Duplicate,
   Rename, Remove and Assign to Track.
@@ -278,6 +278,24 @@ As built 2026-10-09:
   - Preset-wide settings: master, transpose, send and type.
 - Opening a ref's Voice from the editor makes it the Voice the editors
   address. The full global cursor is Stage 7.
+
+As built 2026-10-09:
+
+- The Presets page (root softkey beside Voices) and the Preset editor follow
+  the Voices page and the revisioned-editor pattern; the layout, keys and
+  console are in [ui-architecture.md](ui-architecture.md#presets-voicepreset-stage-6b-2026-10-09).
+  The Track page's Assign opens Preset selection. The Voices page gained a pick
+  mode that serves as the Voice picker for New from Voice and for adding or
+  changing a ref.
+- The Voice edit messages carry a `layer` (protocol 22): sound, filter and amp,
+  oscillator, envelopes and modulation, LFO, Sound polyphony and the Track
+  readback. The Daisy resolves (Track, layer) through the Track's Preset. The
+  ESP32 current layer resets with the Track. Key Map, Sample Map, Pad Sound, Tags
+  and Browse are not layered and are disabled on later layers; Stage 7's global
+  cursor removes the need.
+- Edit Voice needs a Track that plays the Preset (the editors address a Track).
+  A Preset no Track plays can be edited but its Voices open only from the
+  Voices page. Panel checks are open under HV-050 (050g).
 
 **Stage 6c — Bank.**
 

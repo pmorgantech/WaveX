@@ -132,18 +132,20 @@ bool ReplaceSampleEditBinding(SamplePool& pool,
                               const Zone& replacement,
                               bool edited);
 // Returns true only for a newly applied edit; caller republishes all LinkedTracks.
-WaveX::Protocol::VoiceOscSyncMessage ReadOscState(uint8_t track);
-WaveX::Protocol::VoiceEditSyncMessage ReadEditState(uint8_t track);
+WaveX::Protocol::VoiceOscSyncMessage ReadOscState(uint8_t track, uint8_t layer = 0);
+WaveX::Protocol::VoiceEditSyncMessage ReadEditState(uint8_t track, uint8_t layer = 0);
 Allocation::Override TrackAllocation(uint8_t track);
-WaveX::Protocol::AllocationSyncMessage ReadAllocationState(uint8_t track, uint8_t scope);
+WaveX::Protocol::AllocationSyncMessage ReadAllocationState(uint8_t track,
+                                                           uint8_t scope,
+                                                           uint8_t layer = 0);
 bool OnAllocationOp(const WaveX::Protocol::AllocationOpMessage& request);
 bool OnEditOp(const WaveX::Protocol::VoiceEditOpMessage& request);
 WaveX::Protocol::VoiceArpSyncMessage ReadArpState(uint8_t track);
 bool OnArpOp(const WaveX::Protocol::VoiceArpOpMessage& request, bool external_busy = false);
 bool OnLfoOp(const WaveX::Protocol::VoiceLfoOpMessage& request);
-WaveX::Protocol::VoiceLfoSyncMessage ReadLfoState(uint8_t track);
+WaveX::Protocol::VoiceLfoSyncMessage ReadLfoState(uint8_t track, uint8_t layer = 0);
 bool OnModOp(const WaveX::Protocol::VoiceModOpMessage& request);
-WaveX::Protocol::VoiceModSyncMessage ReadModState(uint8_t track);
+WaveX::Protocol::VoiceModSyncMessage ReadModState(uint8_t track, uint8_t layer = 0);
 bool OnOscOp(const WaveX::Protocol::VoiceOscOpMessage& request);
 bool OnKeyMapOp(const WaveX::Protocol::VoiceKeyMapOpMessage& request);
 bool OnPadSoundOp(const WaveX::Protocol::VoicePadSoundOpMessage& request);
@@ -187,11 +189,12 @@ bool TrackLoaded(uint8_t track);
 // first free slot for kNoVoice. Move exchanges two slots; no Track changes
 // sound, so no stop is needed. Rename bumps the sound's revision.
 const VoicePool* WorkingVoices();
-uint32_t TrackVoiceId(uint8_t track);
-uint16_t LinkedTracks(uint8_t track);
+uint32_t TrackVoiceId(uint8_t track, uint8_t layer = 0);
+// `layer` is the Preset ref (0-7) of `track` whose Voice is meant.
+uint16_t LinkedTracks(uint8_t track, uint8_t layer = 0);
 // Preset refs (layers) of linked Track `track` that play the Voice Track `edited`
 // addresses; bit i = ref i. At least layer 0 for the edited Track itself.
-uint8_t LinkedLayers(uint8_t edited, uint8_t track);
+uint8_t LinkedLayers(uint8_t edited, uint8_t track, uint8_t edited_layer = 0);
 uint8_t TrackLayers(uint8_t track);  // every ref of the Track's Preset (bit i = ref i)
 // A Track binds a Preset, never a Voice: AssignVoice (id 0 unbinds) gives the
 // Track a one-ref Preset named after the Voice (Tracks::BindVoice, the Stage 6a
@@ -254,8 +257,8 @@ void PrepareSequencerVoices(SequencerVoiceMap& map, uint16_t tracks = 0xFFFFu);
 // take a track rather than writing one engine-wide value.
 bool SetVoiceSoundFilter(uint8_t track, const VoiceSoundFilter& filter);
 bool SetVoiceEnv(uint8_t track, const VoiceEnv& env);
-const VoiceSoundFilter* GetVoiceSoundFilter(uint8_t track);
-const VoiceEnv* GetVoiceEnv(uint8_t track);
+const VoiceSoundFilter* GetVoiceSoundFilter(uint8_t track, uint8_t layer = 0);
+const VoiceEnv* GetVoiceEnv(uint8_t track, uint8_t layer = 0);
 // `layer` is the Preset ref (0-7) whose Voice the values describe.
 void PrepareLiveParams(uint8_t track, uint8_t layer, VoiceLiveParams& live);
 

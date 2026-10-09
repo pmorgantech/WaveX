@@ -4508,6 +4508,190 @@ TEST_F(SfzLoaderTest, RemovingAPresetUnbindsEveryTrackThatPlaysItAndKeepsTheVoic
     EXPECT_EQ(session.Status().error, PRESET_EMPTY_SLOT);
 }
 
+// Protocol 22: Voice edit messages name the Preset ref (layer) they edit. The
+// Daisy resolves (Track, layer) to the Voice the Track's Preset names there.
+TEST_F(SfzLoaderTest, VoiceEditsResolveTrackAndLayerThroughThePreset) {
+    ASSERT_NE(SfzLoader::CreateVoice(pool_, "Low", VoiceMode::Keyboard), 0u);   // slot 0
+    ASSERT_NE(SfzLoader::CreateVoice(pool_, "High", VoiceMode::Keyboard), 0u);  // slot 1
+    auto presets = MakePresets(memory_, pool_);
+    PresetOpMessage stack;
+    stack.request_id = 1;
+    stack.op = PRESET_NEW;
+    stack.dest = PRESET_FIRST_FREE;
+    stack.voice = PRESET_NONE;
+    stack.track = 4;
+    std::strcpy(stack.name, "Stack");
+    ASSERT_TRUE(presets.Request(stack));
+    const auto* live = SfzLoader::WorkingPresets();
+    uint16_t moved = 0;
+    // Layer 0 names the second Voice and layer 1 the first, so a mix-up between
+    // "layer" and "Voice slot" cannot pass.
+    for (uint8_t i = 0; i < 2; ++i) {
+        WaveX::VoiceRef ref;
+        ref.voice = static_cast<uint8_t>(1 - i);
+        ASSERT_EQ(
+            SfzLoader::SetPresetRef(pool_, live->At(0).id, live->At(0).revision, i, ref, moved),
+            PRESET_OK);
+    }
+    const auto& voices = *SfzLoader::WorkingVoices();
+    const auto cutoff = [&](uint8_t slot) { return voices.At(slot).sound.filter.cutoff_hz; };
+    const float low_before = cutoff(0), high_before = cutoff(1);
+
+    EXPECT_EQ(SfzLoader::TrackVoiceId(4, 0), voices.At(1).id);
+    EXPECT_EQ(SfzLoader::TrackVoiceId(4, 1), voices.At(0).id);
+    EXPECT_EQ(SfzLoader::TrackVoiceId(4, 2), 0u);  // past the Preset's last ref
+    EXPECT_EQ(SfzLoader::LinkedTracks(4, 1), 1u << 4);
+    EXPECT_EQ(SfzLoader::LinkedLayers(4, 4, 1), 1u << 1);  // layer 1 only, not layer 0
+
+    // Layer 1 edits the first Voice, and only it.
+    VoiceEditOpMessage edit;
+    edit.request_id = 8100;
+    edit.track = 4;
+    edit.layer = 1;
+    edit.op = VOICE_EDIT_FILTER;
+    edit.sound.cutoff_hz = 1234;
+    const auto before = SfzLoader::ReadEditState(4, 1);
+    ASSERT_TRUE(before.valid);
+    EXPECT_EQ(before.layer, 1);
+    edit.revision = before.revision;
+    ASSERT_TRUE(SfzLoader::OnEditOp(edit));
+    EXPECT_FLOAT_EQ(cutoff(0), 1234.0f);
+    EXPECT_FLOAT_EQ(cutoff(1), high_before);
+    const auto after = SfzLoader::ReadEditState(4, 1);
+    EXPECT_FLOAT_EQ(after.sound.cutoff_hz, 1234.0f);
+    EXPECT_TRUE(after.dirty);
+    EXPECT_EQ(after.completed_request_id, 8100u);
+    EXPECT_FALSE(SfzLoader::ReadEditState(4, 0).dirty);  // layer 0's Voice has no undo point
+    EXPECT_FLOAT_EQ(SfzLoader::ReadEditState(4, 0).sound.cutoff_hz, high_before);
+    const float* live_filter = &SfzLoader::GetVoiceSoundFilter(4, 1)->cutoff_hz;
+    EXPECT_FLOAT_EQ(*live_filter, 1234.0f);
+
+    // Revert undoes the layer's own Voice.
+    edit.request_id++;
+    edit.revision = after.revision;
+    edit.op = VOICE_EDIT_REVERT;
+    edit.sound = {};
+    ASSERT_TRUE(SfzLoader::OnEditOp(edit));
+    EXPECT_FLOAT_EQ(cutoff(0), low_before);
+
+    // Layer 0 reaches the second Voice; the other editors resolve the same way.
+    VoiceOscOpMessage osc;
+    osc.request_id = 8200;
+    osc.track = 4;
+    osc.layer = 0;
+    osc.op = VOICE_OSC_SET;
+    osc.revision = SfzLoader::ReadOscState(4, 0).revision;
+    osc.value.level = 0.25f;
+    ASSERT_TRUE(SfzLoader::OnOscOp(osc));
+    EXPECT_FLOAT_EQ(voices.At(1).sound.osc.level, 0.25f);
+    EXPECT_NE(voices.At(0).sound.osc.level, 0.25f);
+    VoiceModOpMessage mod;
+    mod.request_id = 8300;
+    mod.track = 4;
+    mod.layer = 1;
+    mod.index = 0;
+    mod.op = VOICE_MOD_SET_ENV;
+    mod.revision = SfzLoader::ReadModState(4, 1).revision;
+    mod.envelope.attack_s = 0.5f;
+    ASSERT_TRUE(SfzLoader::OnModOp(mod));
+    EXPECT_FLOAT_EQ(voices.At(0).sound.env[0].attack_s, 0.5f);
+    EXPECT_NE(voices.At(1).sound.env[0].attack_s, 0.5f);
+    VoiceLfoOpMessage lfo;
+    lfo.request_id = 8400;
+    lfo.track = 4;
+    lfo.layer = 1;
+    lfo.index = 0;
+    lfo.op = VOICE_LFO_SET;
+    lfo.revision = SfzLoader::ReadLfoState(4, 1).revision;
+    lfo.value.rate_hz = 3.0f;
+    ASSERT_TRUE(SfzLoader::OnLfoOp(lfo));
+    EXPECT_FLOAT_EQ(voices.At(0).sound.lfo[0].rate_hz, 3.0f);
+    EXPECT_NE(voices.At(1).sound.lfo[0].rate_hz, 3.0f);
+    AllocationOpMessage alloc;
+    alloc.request_id = 8500;
+    alloc.track = 4;
+    alloc.layer = 1;
+    alloc.scope = ALLOC_SOUND;
+    alloc.op = ALLOC_SET;
+    alloc.revision = SfzLoader::ReadAllocationState(4, ALLOC_SOUND, 1).revision;
+    alloc.policy = {WaveX::Allocation::PlayMode::Mono, 3, WaveX::Allocation::StealFrom::OwnFirst};
+    ASSERT_TRUE(SfzLoader::OnAllocationOp(alloc));
+    EXPECT_EQ(voices.At(0).sound.allocation.limit, 3);
+    EXPECT_NE(voices.At(1).sound.allocation.limit, 3);
+    // The Track readback names the Voice at the asked layer.
+    SfzLoader::OnTrackStateRequest({8600, 4, 1});
+    SfzLoader::PumpEditorReply();
+    EXPECT_EQ(WaveX::Comm::last_track_state.layer, 1);
+    EXPECT_EQ(WaveX::Comm::last_track_state.loaded, 1);
+    EXPECT_STREQ(WaveX::Comm::last_track_state.name, "Low");
+    SfzLoader::OnTrackStateRequest({8601, 4, 0});
+    SfzLoader::PumpEditorReply();
+    EXPECT_STREQ(WaveX::Comm::last_track_state.name, "High");
+    SfzLoader::OnTrackStateRequest({8602, 4, 2});
+    SfzLoader::PumpEditorReply();
+    EXPECT_EQ(WaveX::Comm::last_track_state.loaded, 0);
+    SfzLoader::OnTrackStateRequest({8603, 4, WaveX::kMaxPresetRefs});
+    SfzLoader::PumpEditorReply();
+    EXPECT_EQ(WaveX::Comm::last_track_state.valid, 0);
+}
+
+// A layer the Preset does not have has no Voice: the edit is refused and
+// nothing changes. A layer beyond the eight refs a Preset can hold is not a
+// valid message at all.
+TEST_F(SfzLoaderTest, VoiceEditsRefuseALayerTheTrackDoesNotHave) {
+    ASSERT_NE(SfzLoader::CreateVoice(pool_, "Only", VoiceMode::Keyboard), 0u);
+    auto presets = MakePresets(memory_, pool_);
+    PresetOpMessage one;
+    one.request_id = 1;
+    one.op = PRESET_NEW;
+    one.dest = PRESET_FIRST_FREE;
+    one.voice = 0;
+    one.track = 2;
+    ASSERT_TRUE(presets.Request(one));
+    const auto& voice = SfzLoader::WorkingVoices()->At(0);
+    const float cutoff = voice.sound.filter.cutoff_hz;
+    const auto revision = SfzLoader::ReadEditState(2, 0).revision;
+
+    const auto missing = SfzLoader::ReadEditState(2, 1);
+    EXPECT_FALSE(missing.valid);
+    EXPECT_EQ(missing.layer, 1);
+    VoiceEditOpMessage edit;
+    edit.request_id = 9100;
+    edit.track = 2;
+    edit.layer = 1;  // the Preset has one ref
+    edit.revision = revision;
+    edit.op = VOICE_EDIT_FILTER;
+    edit.sound.cutoff_hz = 777;
+    EXPECT_FALSE(SfzLoader::OnEditOp(edit));
+    EXPECT_FLOAT_EQ(voice.sound.filter.cutoff_hz, cutoff);
+    EXPECT_EQ(SfzLoader::ReadEditState(2, 0).revision, revision);
+
+    edit.request_id++;
+    edit.layer = WaveX::kMaxPresetRefs;  // not a valid layer on the wire
+    EXPECT_FALSE(IsValidVoiceEditOp(edit));
+    EXPECT_FALSE(SfzLoader::OnEditOp(edit));
+    EXPECT_FLOAT_EQ(voice.sound.filter.cutoff_hz, cutoff);
+    EXPECT_FALSE(SfzLoader::ReadEditState(2, WaveX::kMaxPresetRefs).valid);
+
+    VoiceModOpMessage mod;
+    mod.request_id = 9200;
+    mod.track = 2;
+    mod.layer = 3;
+    mod.op = VOICE_MOD_SET_ENV;
+    mod.revision = revision;
+    mod.envelope.attack_s = 0.75f;
+    EXPECT_FALSE(SfzLoader::OnModOp(mod));
+    EXPECT_NE(voice.sound.env[0].attack_s, 0.75f);
+    mod.layer = WaveX::kMaxPresetRefs;
+    EXPECT_FALSE(SfzLoader::OnModOp(mod));
+    // The same Voice is still editable through its own layer.
+    edit.request_id++;
+    edit.layer = 0;
+    edit.revision = revision;
+    ASSERT_TRUE(SfzLoader::OnEditOp(edit));
+    EXPECT_FLOAT_EQ(voice.sound.filter.cutoff_hz, 777.0f);
+}
+
 TEST_F(SfzLoaderTest, RemovingAVoiceClearsItsRefsFromEveryPresetOnConfirmation) {
     ASSERT_NE(SfzLoader::CreateVoice(pool_, "Low", VoiceMode::Keyboard), 0u);
     ASSERT_NE(SfzLoader::CreateVoice(pool_, "High", VoiceMode::Keyboard), 0u);

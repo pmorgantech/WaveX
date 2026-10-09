@@ -70,7 +70,11 @@ TEST(AllocationProtocol, RejectsMalformedEditsBeforeMutation) {
     bad.inherit = 1;
     EXPECT_FALSE(IsValidAllocationOp(bad));
     bad = good;
-    bad.reserved = 1;
+    bad.layer = 8;
+    EXPECT_FALSE(IsValidAllocationOp(bad));
+    bad.layer = 7;  // a Sound edit may address any Preset ref
+    EXPECT_TRUE(IsValidAllocationOp(bad));
+    bad.scope = ALLOC_TRACK;  // the Track override is not per layer
     EXPECT_FALSE(IsValidAllocationOp(bad));
     bad = good;
     bad.scope = 2;

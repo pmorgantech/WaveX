@@ -1,0 +1,438 @@
+#include <gtest/gtest.h>
+
+#include "inter_mcu.h"
+#include "ui/current_track.h"
+#include "ui/ui_navigator.h"
+#include "ui/ui_pool_page.h"
+#include "ui/ui_preset_edit_page.h"
+#include "ui/ui_voice_page.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <functional>
+#include <string>
+#include <utility>
+#include <vector>
+using namespace WaveX::Protocol;
+namespace wavex_ui {
+void statusStripCreate(lv_obj_t*) {}
+unsigned voice_pages = 0, pickers = 0;
+uint8_t voice_page_track = 0xFF, voice_page_layer = 0xFF;
+std::function<void(uint8_t)> picker_chosen;
+}  // namespace wavex_ui
+namespace {
+uint16_t pixels[1280 * 800];
+uint32_t ticks = 0;
+bool alive = true;
+// The Daisy's copy of the Preset being edited, and what it was asked.
+PresetEditSyncMessage daisy;
+PresetEditSyncMessage reply;
+std::vector<PresetEditOpMessage> ops;
+uint8_t force_error = 0;
+bool answer = true;
+PoolPageReqMessage pool_query;
+PoolPageEntry voices[128];
+TrackBindingMessage bindings[16];
+uint32_t Tick() {
+    return ticks;
+}
+void Flush(lv_display_t* d, const lv_area_t*, uint8_t*) {
+    lv_display_flush_ready(d);
+}
+void Preview(const char* variable) {
+    lv_refr_now(nullptr);
+    if (const char* path = std::getenv(variable)) {
+        FILE* out = std::fopen(path, "wb");
+        ASSERT_NE(out, nullptr);
+        std::fprintf(out, "P6\n1280 800\n255\n");
+        for (uint16_t p: pixels) {
+            unsigned char rgb[] = {static_cast<unsigned char>(((p >> 11) & 31) * 255 / 31),
+                                   static_cast<unsigned char>(((p >> 5) & 63) * 255 / 63),
+                                   static_cast<unsigned char>((p & 31) * 255 / 31)};
+            std::fwrite(rgb, 1, 3, out);
+        }
+        std::fclose(out);
+    }
+}
+void Voice(uint8_t slot, const char* name) {
+    voices[slot] = PoolPageEntry{};
+    voices[slot].id = 1000u + slot;
+    std::snprintf(voices[slot].name, sizeof(voices[slot].name), "%s", name);
+}
+class Root : public wavex_ui::UIPage {
+   public:
+    const char* name() const override { return "Root"; }
+    void onEnter(lv_obj_t* parent) override { root_ = lv_obj_create(parent); }
+    void onExit() override {
+        lv_obj_delete(root_);
+        root_ = nullptr;
+    }
+};
+class PresetEditPageTest : public ::testing::Test {
+   protected:
+    void SetUp() override {
+        static bool initialized = false;
+        if (!initialized) {
+            lv_init();
+            lv_tick_set_cb(Tick);
+            auto* d = lv_display_create(1280, 800);
+            lv_display_set_buffers(
+                d, pixels, nullptr, sizeof(pixels), LV_DISPLAY_RENDER_MODE_DIRECT);
+            lv_display_set_flush_cb(d, Flush);
+            wavex_ui::UINavigator::instance().push(std::make_shared<Root>());
+            initialized = true;
+        }
+        alive = true;
+        answer = true;
+        force_error = 0;
+        for (auto& voice: voices)
+            voice = PoolPageEntry{};
+        Voice(2, "Kick 909");
+        Voice(4, "Rhodes");
+        Voice(9, "Strings");
+        for (uint8_t t = 0; t < 16; ++t)
+            bindings[t] = TrackBindingMessage(t, TRACK_BINDING_EMPTY);
+        daisy = PresetEditSyncMessage{};
+        daisy.id = 0x518;
+        daisy.revision = 4;
+        daisy.slot = 17;
+        daisy.count = 2;
+        std::strcpy(daisy.name, "Pad stack");
+        daisy.refs[0].voice = 9;
+        daisy.refs[1].voice = 4;
+        daisy.refs[1].key_lo = 60;
+        reply = PresetEditSyncMessage{};
+        ops.clear();
+        wavex_ui::voice_pages = wavex_ui::pickers = 0;
+        wavex_ui::voice_page_track = wavex_ui::voice_page_layer = 0xFF;
+        wavex_ui::picker_chosen = nullptr;
+        wavex_ui::setCurrentTrack(0);
+        Play(5);  // Track 6 plays this Preset
+        Open();
+    }
+    void TearDown() override { wavex_ui::UINavigator::instance().pop(); }
+    void Play(uint8_t track) {
+        bindings[track] = TrackBindingMessage(track, TRACK_BINDING_PATCH);
+        bindings[track].preset_slot = 17;
+        bindings[track].preset_id = daisy.id;
+    }
+    void Open() {
+        page = std::make_shared<wavex_ui::UIPresetEditPage>(17, 0x518);
+        wavex_ui::UINavigator::instance().push(page);
+        Advance(6);
+    }
+    void Advance(unsigned n) {
+        for (unsigned i = 0; i < n; ++i) {
+            ticks += 100;
+            lv_timer_handler();
+        }
+    }
+    void Press(unsigned i, bool shifted = false) {
+        auto keys = shifted ? page->getShiftedSoftkeys() : page->getSoftkeys();
+        ASSERT_TRUE(keys[i].enabled) << keys[i].label << ": " << keys[i].why;
+        ASSERT_TRUE(keys[i].onPress);
+        keys[i].onPress();
+        Advance(1);
+    }
+    void Command(const char* command) {
+        char out[16];
+        ASSERT_TRUE(page->consoleCommand(command, out, sizeof(out))) << command;
+        Advance(1);
+    }
+    std::string Label(unsigned i, bool shifted = false) {
+        return (shifted ? page->getShiftedSoftkeys() : page->getSoftkeys())[i].label;
+    }
+    std::string State() {
+        char out[640];
+        const size_t n = page->consoleState(out, sizeof(out), 0);
+        return std::string(out, n);
+    }
+    bool Has(const char* kv) { return State().find(kv) != std::string::npos; }
+    // The edit ops, without the periodic reads.
+    std::vector<PresetEditOpMessage> Edits() {
+        std::vector<PresetEditOpMessage> edits;
+        for (const auto& op: ops)
+            if (op.op != PRESET_EDIT_GET)
+                edits.push_back(op);
+        return edits;
+    }
+    std::shared_ptr<wavex_ui::UIPresetEditPage> page;
+};
+// The Daisy applying one edit to its Preset, or refusing it.
+void Handle(const PresetEditOpMessage& op) {
+    uint8_t error = 0;
+    if (op.op != PRESET_EDIT_GET) {
+        if (op.id != daisy.id || op.revision != daisy.revision)
+            error = PRESET_STALE;
+        else if (force_error)
+            error = force_error;
+        else {
+            switch (op.op) {
+                case PRESET_EDIT_SET_REF:
+                    if (op.index > daisy.count || op.index >= 8)
+                        error = PRESET_BAD_REF;
+                    else {
+                        daisy.refs[op.index] = op.ref;
+                        daisy.count = std::max<uint8_t>(daisy.count, op.index + 1);
+                    }
+                    break;
+                case PRESET_EDIT_REMOVE_REF:
+                    for (uint8_t i = op.index; i + 1 < daisy.count; ++i)
+                        daisy.refs[i] = daisy.refs[i + 1];
+                    --daisy.count;
+                    break;
+                case PRESET_EDIT_SET_GLOBALS:
+                    daisy.master_volume = op.master_volume;
+                    daisy.effect_send = op.effect_send;
+                    daisy.transpose = op.transpose;
+                    break;
+                default:
+                    daisy.type = op.type;
+            }
+        }
+        if (!error)
+            ++daisy.revision;
+    }
+    reply = daisy;
+    reply.request_id = op.request_id;
+    reply.error = error;
+}
+}  // namespace
+bool inter_mcu_backend_link_alive() {
+    return alive;
+}
+esp_err_t inter_mcu_send_preset_edit(const PresetEditOpMessage& request) {
+    if (!IsValidPresetEditOp(request))
+        return -1;
+    ops.push_back(request);
+    if (answer)
+        Handle(request);
+    return ESP_OK;
+}
+bool inter_mcu_get_preset_edit_sync(PresetEditSyncMessage* out) {
+    *out = reply;
+    return reply.request_id != 0;
+}
+esp_err_t inter_mcu_request_pool_page(const PoolPageReqMessage& request) {
+    pool_query = request;
+    return ESP_OK;
+}
+bool inter_mcu_get_pool_page(PoolPageMessage* out) {
+    *out = PoolPageMessage{};
+    out->request_id = pool_query.request_id;
+    out->page = pool_query.page;
+    out->generation = 1;
+    for (uint8_t i = 0; i < POOL_PAGE_SLOTS; ++i)
+        out->entries[i] = voices[pool_query.page * POOL_PAGE_SLOTS + i];
+    return pool_query.request_id != 0;
+}
+esp_err_t inter_mcu_request_track_binding(uint8_t) {
+    return ESP_OK;
+}
+bool inter_mcu_get_track_binding(uint8_t track, TrackBindingMessage* out) {
+    if (track >= 16)
+        return false;
+    *out = bindings[track];
+    return true;
+}
+namespace wavex_ui {
+std::shared_ptr<UIPage> createVoicePage() {
+    ++voice_pages;
+    voice_page_track = getCurrentTrack();
+    voice_page_layer = getCurrentLayer();
+    return std::make_shared<Root>();
+}
+std::shared_ptr<UIPage> createVoicePickerPage(UIPoolPage::PickCallback chosen, const char*) {
+    ++pickers;
+    picker_chosen = std::move(chosen);
+    return std::make_shared<Root>();
+}
+}  // namespace wavex_ui
+
+TEST_F(PresetEditPageTest, ReadsThePresetAndShowsItsRefs) {
+    EXPECT_TRUE(Has("editready=1")) << State();
+    EXPECT_TRUE(Has("editcount=2"));
+    EXPECT_TRUE(Has("editrow=1"));
+    EXPECT_TRUE(Has("editkeylo=0"));
+    EXPECT_TRUE(Has("editvol=100"));
+    EXPECT_NE(std::string(page->contextLine()).find("Pad stack"), std::string::npos);
+    ASSERT_FALSE(ops.empty());
+    EXPECT_EQ(ops[0].op, PRESET_EDIT_GET);
+    EXPECT_EQ(ops[0].slot, 17);
+    Preview("WAVEX_PRESET_EDIT_PREVIEW");
+    Press(2);  // Ref >
+    EXPECT_TRUE(Has("editrow=2"));
+    EXPECT_TRUE(Has("editkeylo=60"));
+    EXPECT_FALSE(page->getSoftkeys()[2].enabled);  // the last ref
+}
+
+TEST_F(PresetEditPageTest, FieldEditsGoToTheDaisyWithTheRevisionAndComeBack) {
+    Command("ROW 2");
+    Command("ADJUST 4 -30");  // VOLUME
+    Command("ADJUST 4 -20");
+    Advance(6);
+    const auto edits = Edits();
+    ASSERT_FALSE(edits.empty());
+    EXPECT_EQ(edits[0].op, PRESET_EDIT_SET_REF);
+    EXPECT_EQ(edits[0].index, 1);
+    EXPECT_EQ(edits[0].id, 0x518u);
+    EXPECT_EQ(edits[0].revision, 4u);
+    EXPECT_EQ(edits.back().ref.voice, 4);
+    EXPECT_FLOAT_EQ(daisy.refs[1].volume, 0.5f);
+    EXPECT_EQ(daisy.refs[1].key_lo, 60);
+    EXPECT_TRUE(Has("editvol=50")) << State();
+    EXPECT_TRUE(Has("editdirty=0"));
+    EXPECT_TRUE(Has("editerror=0"));
+}
+
+TEST_F(PresetEditPageTest, PresetWideFieldsEditMasterTransposeSendAndType) {
+    Command("ADJUST 9 -7");   // TRANSPOSE
+    Command("ADJUST 10 25");  // EFFECT SEND (stored, inert)
+    Command("ADJUST 8 -50");  // MASTER
+    Command("ADJUST 11 1");   // TYPE
+    Advance(10);
+    EXPECT_EQ(daisy.transpose, -7);
+    EXPECT_FLOAT_EQ(daisy.effect_send, 0.25f);
+    EXPECT_FLOAT_EQ(daisy.master_volume, 0.5f);
+    EXPECT_EQ(daisy.type, PRESET_TYPE_DRUM);
+    EXPECT_TRUE(Has("edittype=1"));
+    EXPECT_TRUE(Has("edittranspose=-7"));
+    EXPECT_TRUE(Has("editsend=25"));
+}
+
+TEST_F(PresetEditPageTest, ARefusalIsShownAndTheValuesFallBackToTheDaisys) {
+    force_error = PRESET_TOO_MANY_KEYS;
+    Command("ADJUST 0 10");  // KEY LO
+    Advance(6);
+    EXPECT_TRUE(Has("editerror=8")) << State();
+    EXPECT_TRUE(Has("editkeylo=0"));  // back to what the Daisy holds
+    EXPECT_TRUE(Has("editdirty=0"));
+    const auto status = page->headerStatus();
+    ASSERT_NE(status.text, nullptr);
+    EXPECT_STREQ(status.text, "REFUSED");
+    EXPECT_EQ(status.tone, wavex_ui::HeaderTone::Err);
+    Preview("WAVEX_PRESET_EDIT_REFUSED_PREVIEW");
+    force_error = 0;
+    Advance(80);  // the notice clears itself
+    EXPECT_TRUE(Has("editerror=0"));
+    EXPECT_EQ(page->headerStatus().text, nullptr);
+    Command("ADJUST 0 10");
+    Advance(6);
+    EXPECT_TRUE(Has("editkeylo=10"));
+}
+
+TEST_F(PresetEditPageTest, AddVoiceUsesThePickerAndFocusesTheNewRow) {
+    Press(3);  // Add Voice...
+    EXPECT_EQ(wavex_ui::pickers, 1u);
+    ASSERT_TRUE(wavex_ui::picker_chosen);
+    wavex_ui::UINavigator::instance().pop();  // the picker closes first
+    wavex_ui::picker_chosen(2);
+    Advance(8);
+    const auto edits = Edits();
+    ASSERT_EQ(edits.size(), 1u);
+    EXPECT_EQ(edits[0].op, PRESET_EDIT_SET_REF);
+    EXPECT_EQ(edits[0].index, 2);  // appended
+    EXPECT_EQ(edits[0].ref.voice, 2);
+    EXPECT_TRUE(Has("editcount=3")) << State();
+    EXPECT_TRUE(Has("editrow=3"));
+}
+
+TEST_F(PresetEditPageTest, RemoveRefAndTheEightVoiceLimit) {
+    Command("ROW 1");
+    Press(4);  // Remove ref
+    Advance(6);
+    const auto edits = Edits();
+    ASSERT_EQ(edits.size(), 1u);
+    EXPECT_EQ(edits[0].op, PRESET_EDIT_REMOVE_REF);
+    EXPECT_EQ(edits[0].index, 0);
+    EXPECT_TRUE(Has("editcount=1"));
+    // Fill the stack: Add Voice is then refused up front.
+    daisy.count = 8;
+    for (uint8_t i = 0; i < 8; ++i)
+        daisy.refs[i].voice = i;
+    ++daisy.revision;
+    Advance(8);  // the idle read picks the change up
+    EXPECT_TRUE(Has("editcount=8")) << State();
+    EXPECT_FALSE(page->getSoftkeys()[3].enabled);
+    EXPECT_NE(std::string(page->getSoftkeys()[3].why).find("8"), std::string::npos);
+}
+
+TEST_F(PresetEditPageTest, EditVoiceOpensTheVoiceEditorOnTheFocusedLayer) {
+    Command("ROW 2");
+    wavex_ui::setCurrentTrack(3);
+    Press(5);  // Edit Voice
+    EXPECT_EQ(wavex_ui::voice_pages, 1u);
+    EXPECT_EQ(wavex_ui::voice_page_track, 5);  // the Track that plays this Preset
+    EXPECT_EQ(wavex_ui::voice_page_layer, 1);  // ref 2 is layer 1
+    EXPECT_EQ(wavex_ui::getCurrentLayer(), 1);
+    wavex_ui::UINavigator::instance().pop();
+    // Changing the Track resets the layer to the Track's first Voice.
+    wavex_ui::setCurrentTrack(2);
+    EXPECT_EQ(wavex_ui::getCurrentLayer(), 0);
+}
+
+TEST_F(PresetEditPageTest, TheCurrentTrackIsPreferredWhenSeveralPlayThePreset) {
+    Play(9);
+    wavex_ui::setCurrentTrack(9);
+    Command("ROW 1");
+    Press(5);
+    EXPECT_EQ(wavex_ui::voice_page_track, 9);
+    EXPECT_EQ(wavex_ui::voice_page_layer, 0);
+    wavex_ui::UINavigator::instance().pop();
+}
+
+TEST_F(PresetEditPageTest, EditVoiceNeedsATrackThatPlaysThePreset) {
+    bindings[5] = TrackBindingMessage(5, TRACK_BINDING_EMPTY);
+    Advance(2);
+    const auto key = page->getSoftkeys()[5];
+    EXPECT_FALSE(key.enabled);
+    EXPECT_NE(std::string(key.why).find("Track"), std::string::npos);
+    EXPECT_EQ(wavex_ui::voice_pages, 0u);
+}
+
+TEST_F(PresetEditPageTest, PotsEditTheFocusedGroupAndShowItsValues) {
+    Command("FIELD 5");  // PAN: the MIX group, E1 VOLUME .. E4 FINE
+    auto bindings_now = page->encoderBindings();
+    EXPECT_STREQ(bindings_now[0].label, "VOLUME");
+    EXPECT_STREQ(bindings_now[3].label, "FINE");
+    EXPECT_TRUE(bindings_now[1].enabled);
+    EXPECT_STREQ(bindings_now[1].value.data(), "C");
+    EXPECT_TRUE(wavex_ui::InvokeEncoder(bindings_now, 1, 5, false));  // PAN right
+    Advance(6);
+    EXPECT_GT(daisy.refs[0].pan, 0.0f);
+    Command("FIELD 8");  // the Preset group
+    bindings_now = page->encoderBindings();
+    EXPECT_STREQ(bindings_now[0].label, "MASTER");
+    EXPECT_STREQ(bindings_now[3].label, "TYPE");
+    EXPECT_STREQ(bindings_now[3].value.data(), "Melodic");
+    EXPECT_TRUE(wavex_ui::InvokeEncoder(bindings_now, 3, 1, false));
+    Advance(6);
+    EXPECT_EQ(daisy.type, PRESET_TYPE_DRUM);
+}
+
+TEST_F(PresetEditPageTest, ASlotReusedUnderTheEditorIsNotEdited) {
+    daisy.id = 0x999;  // another Preset now occupies the slot
+    daisy.revision = 1;
+    Advance(8);
+    Command("ADJUST 4 -10");
+    Advance(6);
+    EXPECT_TRUE(Edits().empty());
+    EXPECT_FALSE(Has("editready=1"));
+}
+
+TEST_F(PresetEditPageTest, NoRefsMeansTheRefFieldsAreInertButThePresetFieldsEdit) {
+    daisy.count = 0;
+    ++daisy.revision;
+    Advance(8);
+    EXPECT_TRUE(Has("editcount=0")) << State();
+    EXPECT_FALSE(page->getSoftkeys()[5].enabled);  // Edit Voice
+    EXPECT_FALSE(page->getSoftkeys()[4].enabled);  // Remove ref
+    Command("ADJUST 4 -10");
+    Advance(4);
+    EXPECT_TRUE(Edits().empty());
+    Command("ADJUST 9 3");
+    Advance(6);
+    EXPECT_EQ(daisy.transpose, 3);
+}

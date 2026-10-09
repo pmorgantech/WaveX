@@ -3884,27 +3884,27 @@ bool LoadSfzVoice(const char* path, uint8_t slot) {
 void OnTrackStateRequest(const TrackStateRequest& request) {
     SfzLoader::OnTrackStateRequest(request);
 }
-static void PublishVoiceSound(uint8_t track) {
-    const auto linked = SfzLoader::LinkedTracks(track);
+static void PublishVoiceSound(uint8_t track, uint8_t layer = 0) {
+    const auto linked = SfzLoader::LinkedTracks(track, layer);
     PublishSequencerVoiceMap(linked);
     for (uint8_t t = 0; t < kNumTracks; ++t) {
         if (!(linked & (1u << t)))
             continue;
-        // The edited Track's Voice is what changed; republish every layer of each
-        // linked Track whose Preset references it, and no other layer.
-        const auto* filter = SfzLoader::GetVoiceSoundFilter(track);
-        const auto* env = SfzLoader::GetVoiceEnv(track);
+        // The edited (Track, layer) Voice is what changed; republish every layer of
+        // each linked Track whose Preset references it, and no other layer.
+        const auto* filter = SfzLoader::GetVoiceSoundFilter(track, layer);
+        const auto* env = SfzLoader::GetVoiceEnv(track, layer);
         if (filter && env)
-            PublishLayerLive(t, SfzLoader::LinkedLayers(track, t), *filter, *env);
+            PublishLayerLive(t, SfzLoader::LinkedLayers(track, t, layer), *filter, *env);
     }
 }
 void OnAllocationOp(const AllocationOpMessage& request) {
     if (SfzLoader::OnAllocationOp(request))
-        PublishVoiceSound(request.track);
+        PublishVoiceSound(request.track, request.layer);
 }
 void OnEditOp(const VoiceEditOpMessage& request) {
     if (SfzLoader::OnEditOp(request))
-        PublishVoiceSound(request.track);
+        PublishVoiceSound(request.track, request.layer);
 }
 void OnArpOp(const VoiceArpOpMessage& request) {
     if (SfzLoader::OnArpOp(request, ProjectBusy() || BankBusy() || SampleFileBusy()))
@@ -3912,15 +3912,15 @@ void OnArpOp(const VoiceArpOpMessage& request) {
 }
 void OnLfoOp(const VoiceLfoOpMessage& request) {
     if (SfzLoader::OnLfoOp(request))
-        PublishVoiceSound(request.track);
+        PublishVoiceSound(request.track, request.layer);
 }
 void OnModOp(const VoiceModOpMessage& request) {
     if (SfzLoader::OnModOp(request))
-        PublishVoiceSound(request.track);
+        PublishVoiceSound(request.track, request.layer);
 }
 void OnOscOp(const VoiceOscOpMessage& request) {
     if (SfzLoader::OnOscOp(request)) {
-        PublishVoiceSound(request.track);
+        PublishVoiceSound(request.track, request.layer);
         PushTrackBinding(0xff);
     }
 }

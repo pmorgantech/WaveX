@@ -163,3 +163,17 @@ TEST(OscillatorModel, PlaybackHasIndependentNextNoteRequestAndValidatedReadback)
     EXPECT_FALSE(m.Accept(s));
     EXPECT_EQ(m.Snapshot().playback, 2);
 }
+// Protocol 22: the model edits one Preset ref's Voice and refuses another's snapshot.
+TEST(OscillatorModel, AddressesItsLayerAndRejectsAnotherLayersSnapshot) {
+    OscillatorModel m;
+    m.Reset(2, 3);
+    m.Expect(10);
+    auto s = snapshot();
+    s.layer = 2;
+    EXPECT_FALSE(m.Accept(s));
+    s.layer = 3;
+    ASSERT_TRUE(m.Accept(s));
+    EXPECT_EQ(m.Request(11, VOICE_OSC_GET).layer, 3);
+    m.Reset(2);
+    EXPECT_EQ(m.Request(12, VOICE_OSC_GET).layer, 0);  // layer 0 is the default
+}

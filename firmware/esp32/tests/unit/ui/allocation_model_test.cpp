@@ -87,3 +87,21 @@ TEST(AllocationModel, EffectivePolicyRespectsInheritanceAndCannotInheritAtSoundS
     AllocationOpMessage out;
     EXPECT_FALSE(m.Begin(4, ALLOC_SET, {}, true, out));
 }
+TEST(AllocationModel, SoundScopeAddressesItsLayer) {
+    AllocationModel m;
+    m.Reset(1, ALLOC_SOUND, 4);
+    m.Expect(8);
+    AllocationSyncMessage state;
+    state.request_id = 8;
+    state.track = 1;
+    state.scope = ALLOC_SOUND;
+    state.valid = 1;
+    state.revision = 2;
+    state.layer = 3;
+    EXPECT_FALSE(m.Accept(state));
+    state.layer = 4;
+    ASSERT_TRUE(m.Accept(state));
+    AllocationOpMessage request;
+    ASSERT_TRUE(m.Begin(9, ALLOC_SET, {}, false, request));
+    EXPECT_EQ(request.layer, 4);
+}

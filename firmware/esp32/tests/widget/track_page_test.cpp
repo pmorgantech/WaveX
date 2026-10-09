@@ -14,11 +14,15 @@
 using namespace WaveX::Protocol;
 namespace wavex_ui {
 void statusStripCreate(lv_obj_t*) {}
-// The page pushes these through factory functions on softkey press; none of
-// the tests below actually press Assign/Polyphony/Files, so a stub that
-// links is enough (brief: stub inter_mcu_*/factory functions in the test TU,
-// as mixer_page_test.cpp does for inter_mcu_*).
-std::shared_ptr<UIPage> createVoiceBrowserPage() {
+// The page pushes these through factory functions on softkey press; the tests
+// below only press Assign and Presets (to see which page they ask for), so a
+// stub that links is enough for the rest (brief: stub inter_mcu_*/factory
+// functions in the test TU, as mixer_page_test.cpp does for inter_mcu_*).
+unsigned presets_opened = 0;
+bool presets_for_track = false;
+std::shared_ptr<UIPage> createPresetsPage(bool from_track) {
+    ++presets_opened;
+    presets_for_track = from_track;
     return {};
 }
 std::shared_ptr<UIPage> createAllocationPage(uint8_t) {
@@ -269,6 +273,18 @@ TEST_F(TrackPageTest, SoftkeysMatchTheV2MockAndConsoleStateKeysArePreserved) {
     EXPECT_EQ(keys[3].label, "Polyphony");
     EXPECT_EQ(keys[4].label, "Mixer");
     EXPECT_EQ(keys[5].label, "Files");
+    // A Track plays a Preset: Assign opens Preset selection, not the Voice browser.
+    wavex_ui::presets_opened = 0;
+    ASSERT_TRUE(keys[1].enabled);
+    keys[1].onPress();
+    EXPECT_EQ(wavex_ui::presets_opened, 1u);
+    EXPECT_TRUE(wavex_ui::presets_for_track);
+    // The Presets page is also one Shift away, for browsing without a Track.
+    const auto shifted = page_->getShiftedSoftkeys();
+    EXPECT_EQ(shifted[2].label, "Presets");
+    shifted[2].onPress();
+    EXPECT_EQ(wavex_ui::presets_opened, 2u);
+    EXPECT_FALSE(wavex_ui::presets_for_track);
     for (const auto& k: keys)
         EXPECT_NE(k.role, wavex_ui::SoftkeyRole::Destructive);
 

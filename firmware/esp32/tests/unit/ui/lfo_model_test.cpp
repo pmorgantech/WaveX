@@ -133,3 +133,18 @@ TEST(LfoModel, LogarithmicRateAdjustmentSpansFourDecadesAndDoesNotStickAtMinimum
     ASSERT_TRUE(m.AdjustRate(INT32_MAX));
     EXPECT_FLOAT_EQ(m.RateHz(), 100.f);
 }
+TEST(LfoModel, AddressesItsLayerAndRejectsAnotherLayersSnapshot) {
+    LfoModel m;
+    m.Reset(3, 5);
+    m.Expect(10);
+    VoiceLfoSyncMessage s;
+    s.request_id = 10;
+    s.track = 3;
+    s.revision = 7;
+    s.valid = 1;
+    s.layer = 4;
+    EXPECT_FALSE(m.Accept(s));
+    s.layer = 5;
+    ASSERT_TRUE(m.Accept(s));
+    EXPECT_EQ(m.Request(11, true).layer, 5);
+}

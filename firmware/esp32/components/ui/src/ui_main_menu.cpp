@@ -18,6 +18,7 @@
 #include "ui/ui_play_page.h"
 #include "ui/ui_pool_page.h"
 #include "ui/ui_pot_cal_page.h"
+#include "ui/ui_presets_page.h"
 #include "ui/ui_project_files_page.h"
 #include "ui/ui_sample_browser.h"
 #include "ui/ui_sample_edit_page.h"
@@ -140,10 +141,10 @@ class DisplaySettingsPage : public UISettingsPage {
     lv_timer_t* timer_ = nullptr;
 };
 
-// The root menu gets four fast-path softkeys (Project files / Patterns /
-// Songs / Bank) beside Open, so a common destination is one press instead of
-// two through its group. These belong to the root page only - a page pushed
-// from a card keeps UIMenuPage's own Back/Select row, not this one.
+// The root menu gets four fast-path softkeys (Patterns / Songs / Voices /
+// Presets) beside Open, so a common destination is one press instead of two
+// through its group; Shift swaps Open for Scenes and adds Project files. These belong to the root
+// page only - a page pushed from a card keeps UIMenuPage's own Back/Select row, not this one.
 class RootMenuPage : public UIMenuPage {
    public:
     using UIMenuPage::UIMenuPage;
@@ -151,6 +152,8 @@ class RootMenuPage : public UIMenuPage {
     std::array<Softkey, NUM_SOFTKEYS> getShiftedSoftkeys() override {
         auto keys = getSoftkeys();
         keys[1] = {"Scenes", [] { UINavigator::instance().push(createScenePage()); }};
+        keys[2] = {"Project files",
+                   []() { UINavigator::instance().push(createProjectFilesPage()); }};
         return keys;
     }
 
@@ -159,11 +162,10 @@ class RootMenuPage : public UIMenuPage {
         // Slot 0 stays empty: the root has nothing to pop to.
         keys[1] = {"Open", [this]() { activateSelection(); }};
         keys[1].role = SoftkeyRole::Primary;
-        keys[2] = {"Project files",
-                   []() { UINavigator::instance().push(createProjectFilesPage()); }};
-        keys[3] = {"Patterns", []() { UINavigator::instance().push(createPatternSlotsPage()); }};
-        keys[4] = {"Songs", []() { UINavigator::instance().push(createSongPage()); }};
-        keys[5] = {"Voices", []() { UINavigator::instance().push(createPoolPage()); }};
+        keys[2] = {"Patterns", []() { UINavigator::instance().push(createPatternSlotsPage()); }};
+        keys[3] = {"Songs", []() { UINavigator::instance().push(createSongPage()); }};
+        keys[4] = {"Voices", []() { UINavigator::instance().push(createPoolPage()); }};
+        keys[5] = {"Presets", []() { UINavigator::instance().push(createPresetsPage()); }};
         return keys;
     }
 };

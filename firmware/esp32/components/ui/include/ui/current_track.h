@@ -16,7 +16,16 @@ namespace wavex_ui {
 /// format it through trackDisplayNumber() rather than adding 1 by hand, so
 /// the convention lives in one place.
 uint8_t getCurrentTrack();
+/// Changing to a different Track resets the current layer to 0.
 void setCurrentTrack(uint8_t track);
+
+/// Which Preset ref (0-7, "layer") of the current Track's Preset the Voice
+/// editors address (Voice/Preset roadmap Stage 6b). The Preset editor's "Edit
+/// Voice" sets it; every other way of reaching the Voice editors leaves it at
+/// 0, the Track's first Voice. A layer the Preset does not have is not
+/// rejected here: the Daisy answers that edit as "no Voice loaded".
+uint8_t getCurrentLayer();
+void setCurrentLayer(uint8_t layer);
 
 /// 1-based number to print for a 0-based Track index.
 inline unsigned trackDisplayNumber(uint8_t track) {

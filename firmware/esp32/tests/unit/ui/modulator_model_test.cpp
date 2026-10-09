@@ -176,3 +176,13 @@ TEST(ModulatorModel, RetiredDestinationIdsCannotBeSelected) {
     EXPECT_FALSE(m.Set(1, 8));
     EXPECT_TRUE(m.Set(1, VOICE_MOD_LFO1_RATE));
 }
+TEST(ModulatorModel, AddressesItsLayerAndRejectsAnotherLayersSnapshot) {
+    ModulatorModel m;
+    m.Reset(3, 1);
+    m.Expect(10);
+    auto s = snapshot();
+    EXPECT_FALSE(m.Accept(s));  // layer 0 snapshot for a layer 1 model
+    s.layer = 1;
+    ASSERT_TRUE(m.Accept(s));
+    EXPECT_EQ(m.Request(11, true).layer, 1);
+}

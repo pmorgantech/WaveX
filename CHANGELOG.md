@@ -13,6 +13,27 @@ versioning and release process.
 
 ### Added
 
+- Preset UI (Voice/Preset Stage 6b): a **Presets** page (root softkey beside
+  Voices, Project Shift) shows the 128 Preset slots like the Voices page, with an
+  inspector listing the focused Preset's type, Voices and Tracks, and actions
+  New (empty), New from Voice (Voice picker), Duplicate, Rename, Remove (names
+  the Tracks that go silent), Assign to Track (T1 to T16 picker that names and
+  confirms a replaced Preset, or unassigns) and Edit. The **Preset editor**
+  edits one Preset: up to eight ref rows (Voice, key range, velocity range,
+  volume, pan, tune) with value tiles, encoder and pots (E1 to E4) editing the
+  focused ref and the Preset's master, transpose, effect send (marked "no FX
+  yet") and drum/melodic type; Add Voice, Change Voice and Remove ref; edits go
+  out as revision-checked Preset edits and the Daisy's refusals, such as the
+  128-key limit, are shown. **Edit Voice** opens the Voice editor on that
+  layer. The Voices page gains a pick mode (Cancel and Choose) for the pickers.
+- Voice layers (Voice/Preset Stage 6b): the Voice edit messages (sound, filter
+  and amp, oscillator, envelopes and modulation, LFO, Sound polyphony and the
+  Track readback) carry a `layer` (0 to 7, the Preset ref) and the Daisy
+  resolves (Track, layer) to the Voice the Track's Preset names there. The ESP32
+  keeps a current layer beside the current Track, reset to 0 when the Track
+  changes, and the Voice editor header reads "Layer n: <Voice name>" on a later
+  layer. Sample Map, Key Map, Tags and Browse stay on the first Voice and are
+  disabled on other layers.
 - Presets (Voice/Preset Stage 6a): a Preset is the playable patch, a stack of up
   to eight Voice references (each with a key range, velocity range, volume, pan
   offset and coarse/fine tune) plus master volume, transpose, effect send, a
@@ -53,6 +74,13 @@ versioning and release process.
 
 ### Changed
 
+- Stage 6b wire and UI change: `PROTOCOL_VERSION` is 22 (the `layer` field in
+  the Voice edit messages; sizes in `inter-mcu-protocol.md`; both MCUs must be
+  built together). The Track page's Assign opens Preset selection instead of the
+  Voice browser (the Voices page's Assign still makes a one-ref Preset), its
+  Shift key 3 is Presets in place of the duplicate Project files key, and the
+  root menu's softkeys are Patterns, Songs, Voices and Presets (Project files
+  moved to Shift).
 - Stage 6a stored-format and wire change: Projects are written as 3.2 (Tracks
   hold a Preset slot and the Preset Pool is stored in new chunks); 3.1 and older
   Projects are refused (no read compatibility). `PROTOCOL_VERSION` is 21 and

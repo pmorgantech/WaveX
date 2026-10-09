@@ -6026,8 +6026,9 @@ is host-tested and builds for both MCUs; none of it has run on the boards.
 [Project persistence](features/project-persistence.md).
 **Setup:** Matching protocol-21 images, a keyboard Voice and a kit Voice in the
 Voice Pool, audio capture and a MIDI controller. Existing Projects (3.1 and
-older) are refused; recreate them. Multi-ref Presets have no editor until Stage
-6b, so steps b-e send `MSG_PRESET_OP` / `MSG_PRESET_EDIT_OP` from the console.
+older) are refused; recreate them. Stage 6b adds the Presets page and the Preset
+editor (host-tested, see 050g); steps b-e can use them or send `MSG_PRESET_OP` /
+`MSG_PRESET_EDIT_OP` from the console.
 
 - [ ] **050a — Bridge Assign:** on the Voices page assign a keyboard Voice and
   a kit Voice to two Tracks. **Pass:** each Track's chip shows the Voice's name,
@@ -6050,3 +6051,17 @@ older) are refused; recreate them. Multi-ref Presets have no editor until Stage
 - [ ] **050f — Persistence:** save and reload a Project holding multi-ref
   Presets and Program Change Tracks; try a 3.1 Project. **Pass:** Presets,
   refs and Track bindings round trip; the 3.1 file is refused with a message.
+- [ ] **050g — Preset pages on the panel (Stage 6b):** open Presets from the
+  root softkey (Voices beside it; Project files on Shift) and from the Track
+  page's Assign. On the Presets page create an empty Preset, one from a Voice,
+  duplicate, rename, assign it to a Track that plays another Preset (the key
+  reads Replace on Tn and the detail names what is replaced), unassign, and
+  remove one a Track plays (the detail names the Track). Open Edit: add up to
+  eight Voices through the picker, turn the encoder and E1-E4 on every tile,
+  drag a tile, change type, try to add a ninth Voice and to push a stack past
+  128 keys. Use Edit Voice on layer 2 and edit its filter. **Pass:** nothing is
+  clipped or overlapped at 1280x800 (grid cards, the eight ref rows, the twelve
+  tiles, the encoder strip, the header pill); every refusal is readable on the
+  hint line and the values fall back; the Voice editor header reads "Layer 2:
+  <Voice name>" and the edit moves only that layer's notes; changing the Track
+  returns to the first Voice; EFFECT SEND shows "no FX yet".

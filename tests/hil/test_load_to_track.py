@@ -34,9 +34,7 @@ def _split(path):
 def _open_browser(esp, path):
     """Sample > Browse, listing `path`'s directory with its file selected."""
     if path.lower().endswith((".sfz", ".wxv")):
-        esp.open_menu("Project")
-        esp.softkey("Assign")
-        esp.wait_state(page="Voice_Browser")
+        esp.open_voice_browser()
     else:
         esp.open_menu("Sample")
         esp.page("TAB", "Browse")

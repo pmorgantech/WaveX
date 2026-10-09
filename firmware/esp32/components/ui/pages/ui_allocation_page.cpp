@@ -36,6 +36,9 @@ constexpr int kLabelToControl = 34;
 // a taller local control height instead (see report: shared-file follow-up).
 constexpr int kControlHeight = UI_CONTROL_HEIGHT_LARGE;
 }  // namespace
+uint8_t UIAllocationPage::layer() const {
+    return scope_ == ALLOC_SOUND ? getCurrentLayer() : uint8_t{0};
+}
 void UIAllocationPage::onEnter(lv_obj_t* parent) {
     root_ = lv_obj_create(parent);
     ui_theme_apply_container_style(root_, false);
@@ -131,10 +134,10 @@ void UIAllocationPage::onExit() {
     seg_mode_ = Segmented{};
     seg_steal_ = Segmented{};
     cycle_limit_ = Cycle{};
-    model_.Reset(getCurrentTrack(), scope_);
+    model_.Reset(getCurrentTrack(), scope_, layer());
 }
 void UIAllocationPage::onTrackChanged() {
-    model_.Reset(getCurrentTrack(), scope_);
+    model_.Reset(getCurrentTrack(), scope_, layer());
     pending_at_ = 0;
     timed_out_ = false;
     keys_ = UINT32_MAX;
@@ -149,6 +152,7 @@ void UIAllocationPage::read() {
     AllocationOpMessage request;
     request.request_id = nextId();
     request.track = getCurrentTrack();
+    request.layer = layer();
     request.scope = scope_;
     if (inter_mcu_send_allocation(request) == ESP_OK)
         model_.Expect(request.request_id);
@@ -158,7 +162,7 @@ void UIAllocationPage::service() {
     const bool alive = inter_mcu_backend_link_alive();
     if (alive != alive_) {
         alive_ = alive;
-        model_.Reset(getCurrentTrack(), scope_);
+        model_.Reset(getCurrentTrack(), scope_, layer());
         pending_at_ = 0;
         if (alive)
             read();
@@ -170,7 +174,7 @@ void UIAllocationPage::service() {
     if (!model_.Pending())
         pending_at_ = 0;
     if (model_.Pending() && static_cast<uint32_t>(now - pending_at_) > 5000) {
-        model_.Reset(getCurrentTrack(), scope_);
+        model_.Reset(getCurrentTrack(), scope_, layer());
         pending_at_ = 0;
         timed_out_ = true;
         read();

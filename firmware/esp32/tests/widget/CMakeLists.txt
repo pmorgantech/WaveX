@@ -175,7 +175,7 @@ foreach(test_source IN LISTS widget_tests)
             ${CONTROL_FONTS})
     endif()
 
-    if(test_name STREQUAL "usb_storage_page_test" OR test_name STREQUAL "scene_page_test" OR test_name STREQUAL "mixer_page_test" OR test_name STREQUAL "project_files_page_test" OR test_name STREQUAL "pattern_slots_page_test" OR test_name STREQUAL "song_page_test" OR test_name STREQUAL "sample_picker_page_test" OR test_name STREQUAL "bank_page_test" OR test_name STREQUAL "bank_grid_page_test" OR test_name STREQUAL "pool_page_test" OR test_name STREQUAL "sample_file_page_test" OR test_name STREQUAL "sample_process_page_test" OR test_name STREQUAL "sample_edit_page_test" OR test_name STREQUAL "sample_record_page_test" OR test_name STREQUAL "voice_tags_page_test" OR test_name STREQUAL "sequencer_page_test" OR test_name STREQUAL "play_page_test")
+    if(test_name STREQUAL "usb_storage_page_test" OR test_name STREQUAL "scene_page_test" OR test_name STREQUAL "mixer_page_test" OR test_name STREQUAL "project_files_page_test" OR test_name STREQUAL "pattern_slots_page_test" OR test_name STREQUAL "song_page_test" OR test_name STREQUAL "sample_picker_page_test" OR test_name STREQUAL "bank_page_test" OR test_name STREQUAL "bank_grid_page_test" OR test_name STREQUAL "pool_page_test" OR test_name STREQUAL "presets_page_test" OR test_name STREQUAL "preset_edit_page_test" OR test_name STREQUAL "sample_file_page_test" OR test_name STREQUAL "sample_process_page_test" OR test_name STREQUAL "sample_edit_page_test" OR test_name STREQUAL "sample_record_page_test" OR test_name STREQUAL "voice_tags_page_test" OR test_name STREQUAL "sequencer_page_test" OR test_name STREQUAL "play_page_test")
         file(GLOB MIXER_FONTS
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/fonts/wavex_mono_*.c)
         if(test_name STREQUAL "mixer_page_test")
@@ -241,6 +241,17 @@ foreach(test_source IN LISTS widget_tests)
             set(WAVEX_PAGE_SOURCE ui_bank_grid_page.cpp)
         elseif(test_name STREQUAL "pool_page_test")
             set(WAVEX_PAGE_SOURCE ui_pool_page.cpp)
+        elseif(test_name STREQUAL "presets_page_test")
+            set(WAVEX_PAGE_SOURCE ui_presets_page.cpp)
+        elseif(test_name STREQUAL "preset_edit_page_test")
+            set(WAVEX_PAGE_SOURCE ui_preset_edit_page.cpp)
+            target_include_directories(${test_name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui)
+            # valueTileCreate and the E1-E4 strip: the tiles and encoder strip the
+            # editor's fields are built from.
+            target_sources(${test_name} PRIVATE
+                ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/ui_value_tile.cpp
+                ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/encoder_strip.cpp
+                ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/multi_touch_input.cpp)
         elseif(test_name STREQUAL "sample_picker_page_test")
             set(WAVEX_PAGE_SOURCE ui_sample_manager_page.cpp)
             target_sources(${test_name} PRIVATE
