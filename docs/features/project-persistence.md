@@ -60,7 +60,7 @@ are persisted; later effects/settings require explicit schema changes.
 ## File transaction
 
 [project_file.hpp](../../firmware/shared/wxcf/project_file.hpp) defines the
-schema: WXCF Project file type 6, version **3.0**, with HEAD, Bank-reference,
+schema: WXCF Project file type 6, version **3.1**, with HEAD, Bank-reference,
 compact per-Track records, a Voice table, per-Pattern, per-Song, per-sample
 edit, global LFO and Track Arp chunks. The file header and every known chunk
 must carry exactly that version. The Voice occupancy mask is sized from the
@@ -68,10 +68,13 @@ Pool capacity (16 bytes for 128 slots).
 
 | WXCF file type | Version written | Readers accept |
 |---|---|---|
-| 6 (Project) | 3.0 | 3.0 only |
+| 6 (Project) | 3.1 | 3.1 only |
 
-**Stored-format reset (Stage 3 of the Voice/Preset roadmap).** Projects
-written before 3.0 (versions 2.0 and 2.1) are refused: the decoder reports
+**Stored-format resets (Stages 3 and 4 of the Voice/Preset roadmap).**
+Projects written before 3.1 (2.0, 2.1 and 3.0) are refused. Version 3.1
+embeds Patterns in the Pattern 2.0 step record (51 bytes: a 16-bit pad mask
+plus 16 per-pad velocities packed 7 bits each, no per-row melodic flag; see
+[Pattern management](pattern-management.md#pattern-file-format)). The decoder reports
 Invalid, the Daisy answers `PROJECT_BAD_FILE`, and the Project Files page says
 the file is invalid or from an older WaveX version and must be recreated. The
 2.0 four-byte occupancy-mask read path and the skipping of the retired Bank
@@ -208,7 +211,7 @@ selection captures outgoing edits before installing another Pattern.
 Host tests cover sparse and full-capacity round trips, hidden steps and locks,
 Track mix/routing, Song references, bounded I/O, malformed/truncated files,
 unknown chunks, duplicate chunks, future major versions, refusal of every
-older (2.0 and 2.1) version and write failures.
+older (2.0, 2.1 and 3.0) version, non-canonical pad data and write failures.
 They do not establish physical SD durability, audible continuity or power-loss
 recovery. Host session tests cover commit/rollback ordering, mixer/settings and
 hidden-step recall, missing later Voices, full cards, write failure and
@@ -241,7 +244,8 @@ ownership flags and do not enable held-DAC playback. See
 [stereo sample editing](offline-sample-editing.md#stereo-markers-seam-checks-and-playback-crossfade)
 and [EII preparation](offline-sample-editing.md#eii-preparation-as-built-groundwork-2026-09-28).
 
-Two live transaction documents can consume about 10.6 MiB of the shared SDRAM
+Two live transaction documents can consume about 14.7 MiB (7.33 MiB each since
+Stage 4) of the shared SDRAM
 arena, plus candidate Sample/Voice storage. Allocation failure must preserve
 the current session rather than evicting its dependencies. Host tests cover
 every unassigned Pool slot, shared Track references, missing unassigned assets

@@ -114,7 +114,6 @@ def test_project_round_trip_and_failed_load_preserves_session(
     _pattern(esp, seqbits=0)
     for field, value, readback in (
         ("TOGGLE", None, "seqbits"),
-        ("NOTE", 75, "seqnote"),
         ("VELOCITY", 77, "seqvel"),
         ("PROBABILITY", 63, "seqprob"),
         ("SWING", 63, "seqswing"),
@@ -171,7 +170,7 @@ def test_project_round_trip_and_failed_load_preserves_session(
     esp.wait_state(
         seqready=1, seqlen=16, seqswing=63, seqtempo=13700, seqplaying=0
     )  # noqa: E501
-    _pattern(esp, seqbits=32768, seqnote=75, seqvel=77, seqprob=63)
+    _pattern(esp, seqbits=32768, seqvel=77, seqprob=63)
 
     bindings = daisy.tracks()
     _files(esp)
@@ -181,4 +180,4 @@ def test_project_round_trip_and_failed_load_preserves_session(
     _track(
         esp, 1, trackloaded=1, midiin=3, mixgain=3900, mixpan=12000, mixmute=1
     )  # noqa: E501
-    _pattern(esp, seqbits=32768, seqnote=75, seqvel=77, seqprob=63)
+    _pattern(esp, seqbits=32768, seqvel=77, seqprob=63)

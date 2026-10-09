@@ -292,12 +292,6 @@ class SequencerTransport {
                 if (StepValid(m.track, m.step))
                     recorder_.Target(m.track, m.step);
                 return;
-            case SEQ_OP_SET_MELODIC:
-                if (m.track >= kMaxTracks || m.arg_u8 > 1)
-                    return;
-                pending_pattern_->tracks[m.track].melodic = m.arg_u8 != 0;
-                row_dirty_tracks_ |= static_cast<uint16_t>(1u << m.track);
-                break;
             case SEQ_OP_SET_NOTE_LANE: {
                 if (!StepValid(m.track, m.step) || m.arg_u8 >= kNoteLanes ||
                     (m.arg_u16 & 0xff) > 127 || (m.arg_u16 >> 8) > 127 || m.arg_s16 < 0)
@@ -319,11 +313,16 @@ class SequencerTransport {
                 step.velocity = ClampVelocity(m.arg_u16);
                 break;
             }
-            case SEQ_OP_SET_STEP_NOTE:
-                if (!StepValid(m.track, m.step) || m.arg_u8 > 127)
+            case SEQ_OP_SET_PAD: {
+                if (!StepValid(m.track, m.step) || m.arg_u8 >= kPadCount || m.arg_u16 > 127)
                     return;
-                EditStep(m.track, m.step).note = m.arg_u8;
+                auto& step = EditStep(m.track, m.step);
+                step.SetPad(m.arg_u8, static_cast<uint8_t>(m.arg_u16));
+                // `on` gates both representations: it stays set while either
+                // a pad or a note lane still sounds.
+                step.on = step.pad_mask != 0 || step.HasNoteLanes() || (step.on && m.arg_u16 != 0);
                 break;
+            }
             case SEQ_OP_TOGGLE_STEP: {
                 if (!StepValid(m.track, m.step))
                     return;
@@ -427,6 +426,14 @@ class SequencerTransport {
         BuildPatternPage(request, page.page);
     }
 
+    // Prepared by the foreground with the Voice map (one decision, see
+    // RowIsDrum); the callback hands it in whenever the map is refreshed.
+    void SetDrumTracks(uint16_t mask) {
+        drum_tracks_ = mask;
+        scheduler_.SetDrumTracks(mask);
+    }
+    uint16_t DrumTracks() const { return drum_tracks_; }
+
     void RecordInput(
         uint8_t source, uint8_t note, uint32_t serial, uint8_t velocity, uint16_t tracks) {
         SyncRecorderEpoch();
@@ -439,7 +446,8 @@ class SequencerTransport {
                                               note,
                                               serial,
                                               velocity,
-                                              tracks)) {
+                                              tracks,
+                                              drum_tracks_)) {
             row_dirty_tracks_ |= static_cast<uint16_t>(1u << recorder_.Track());
             ++pattern_revision_;
         }
@@ -487,7 +495,6 @@ class SequencerTransport {
         reply.input_mode = input_mode_;
         reply.quantize = quantize_;
         const auto& row = pattern().tracks[request.track];
-        reply.melodic = row.melodic;
         reply.clock_source = using_midi_ ? 1 : 0;
         reply.playing = IsPlaying();
         reply.tempo_bpm_x100 = SessionSettings().tempo_bpm_x100;
@@ -496,6 +503,10 @@ class SequencerTransport {
             const auto& n = row.steps[request.first_step].notes[i];
             reply.notes[i] = {n.note, n.velocity, n.gate_ticks};
         }
+        const auto& step = row.steps[request.first_step];
+        reply.pad_mask = step.pad_mask;
+        for (uint8_t p = 0; p < kPadCount; ++p)
+            reply.pad_velocity[p] = step.PadOn(p) ? step.PadVelocity(p) : 0;
     }
 
     // ---- MIDI clock (MSG_MIDI_CLOCK_EVENT) ----
@@ -598,7 +609,8 @@ class SequencerTransport {
                                        scheduler_.BlockEndTick() - scheduler_.PositionTicks()) /
                                       interval) %
                 pending_pattern_->length);
-            if (recorder_.Erase(*pending_pattern_, step)) {
+            if (recorder_.Erase(
+                    *pending_pattern_, step, RowIsDrum(drum_tracks_, recorder_.Track()))) {
                 active_pattern_.tracks[recorder_.Track()].steps[step] =
                     pending_pattern_->tracks[recorder_.Track()].steps[step];
                 row_dirty_tracks_ |= static_cast<uint16_t>(1u << recorder_.Track());
@@ -737,7 +749,7 @@ class SequencerTransport {
             auto& wire = out.steps[i];
             wire.on = step.on;
             wire.velocity = step.velocity;
-            wire.note = step.note;
+            wire.pad_mask = step.pad_mask;
             wire.probability = step.probability;
             wire.micro_offset = step.micro_offset;
             wire.retrig_count = step.retrig_count;
@@ -990,6 +1002,7 @@ class SequencerTransport {
         }
     }
     uint32_t recorder_run_epoch_ = 0;
+    uint16_t drum_tracks_ = 0;
     NoteRecorder recorder_;
     Pattern pending_storage_;
     Pattern* pending_pattern_ = &pending_storage_;

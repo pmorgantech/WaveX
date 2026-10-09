@@ -6,6 +6,7 @@
 #include "debug/console_command.h"
 #include "inter_mcu.h"
 #include "ui/current_track.h"
+#include "ui/track_kind.h"
 #include "ui/ui_navigator.h"
 
 #include <algorithm>
@@ -195,25 +196,24 @@ void UINotesPage::render() {
         text(tiles_[i].value, state_.epoch ? values[i] : "--");
         valueTileSetFocus(tiles_[i], focus_ == i && ready_);
     }
-    char status[600];
-    std::snprintf(status,
-                  sizeof(status),
-                  "Track %u / Step %u / %s / %s / Quantize %s%s%s\n"
-                  "Lanes: %u (%u)   %u (%u)   %u (%u)   %u (%u)\n"
-                  "Velocity 0 clears a lane. 96 ticks = one quarter note; gate 0 holds until "
-                  "retrigger or Stop.\n"
-                  "Record target: Track %u, Step %u. Step record advances after all keys lift.\n"
-                  "Live rec: Play-page controls capture four locks per step on this Track.\n"
-                  "Shift: drum/melodic, quantize, clear lane. Save with Pattern or Project.",
-                  getCurrentTrack() + 1,
-                  step_ + 1,
-                  state_.melodic ? "Melodic" : "Drum",
-                  modes[state_.input_mode],
-                  quantize_names[state_.quantize],
-                  state_.read_only ? " / Song read-only"
-                  : ready_         ? ""
-                                   : " / Reading...",
-                  feedback_ ? " / Pattern updated" : "",
+    const bool kit = trackIsKit(getCurrentTrack());
+    // Kit Tracks record and play pad hits; show which pads this step holds.
+    char pads[96] = "none";
+    if (state_.pad_mask) {
+        size_t used = 0;
+        for (uint8_t p = 0; p < VOICE_PAD_COUNT && used + 8 < sizeof(pads); ++p)
+            if ((state_.pad_mask >> p) & 1u)
+                used += static_cast<size_t>(std::snprintf(pads + used,
+                                                          sizeof(pads) - used,
+                                                          "%s%u (%u)",
+                                                          used ? "  " : "",
+                                                          p + 1,
+                                                          state_.pad_velocity[p]));
+    }
+    char lanes[96];
+    std::snprintf(lanes,
+                  sizeof(lanes),
+                  "%u (%u)   %u (%u)   %u (%u)   %u (%u)",
                   state_.notes[0].note,
                   state_.notes[0].velocity,
                   state_.notes[1].note,
@@ -221,13 +221,35 @@ void UINotesPage::render() {
                   state_.notes[2].note,
                   state_.notes[2].velocity,
                   state_.notes[3].note,
-                  state_.notes[3].velocity,
+                  state_.notes[3].velocity);
+    char status[700];
+    std::snprintf(status,
+                  sizeof(status),
+                  "Track %u / Step %u / %s / %s / Quantize %s%s%s\n"
+                  "%s: %s\n"
+                  "Velocity 0 clears a lane. 96 ticks = one quarter note; gate 0 holds until "
+                  "retrigger or Stop.\n"
+                  "Record target: Track %u, Step %u. Step record advances after all keys lift.\n"
+                  "Live rec: Play-page controls capture four locks per step on this Track.\n"
+                  "Shift: quantize, clear lane. A kit Track records pad hits; edit them on the "
+                  "Sequencer grid. Save with Pattern or Project.",
+                  getCurrentTrack() + 1,
+                  step_ + 1,
+                  kit ? "Kit" : "Keys",
+                  modes[state_.input_mode],
+                  quantize_names[state_.quantize],
+                  state_.read_only ? " / Song read-only"
+                  : ready_         ? ""
+                                   : " / Reading...",
+                  feedback_ ? " / Pattern updated" : "",
+                  kit ? "Pads (velocity)" : "Lanes",
+                  kit ? pads : lanes,
                   getCurrentTrack() + 1,
                   state_.record_step + 1);
     text(status_, status);
-    const uint32_t keys = ready_ | (state_.read_only << 1) | (state_.melodic << 2) |
-                          (state_.playing << 3) | (state_.quantize << 4) |
-                          (state_.input_mode << 6) | (step_ << 8) | (lane_ << 16) | (focus_ << 20);
+    const uint32_t keys = ready_ | (state_.read_only << 1) | (kit << 2) | (state_.playing << 3) |
+                          (state_.quantize << 4) | (state_.input_mode << 6) | (step_ << 8) |
+                          (lane_ << 16) | (focus_ << 20);
     if (keys != keys_) {
         keys_ = keys;
         UINavigator::instance().refreshSoftkeys();
@@ -264,17 +286,6 @@ std::array<Softkey, NUM_SOFTKEYS> UINotesPage::getSoftkeys() {
 std::array<Softkey, NUM_SOFTKEYS> UINotesPage::getShiftedSoftkeys() {
     auto k = getSoftkeys();
     const bool enabled = ready_ && !state_.read_only;
-    k[1] = {state_.melodic ? "To drum" : "To melody",
-            [this] {
-                edit({SEQ_OP_SET_MELODIC,
-                      getCurrentTrack(),
-                      step_,
-                      static_cast<uint8_t>(!state_.melodic),
-                      0,
-                      0});
-            },
-            enabled,
-            "Reading step"};
     k[2] = {quantize_keys[state_.quantize],
             [this] {
                 transport(SEQ_TRANSPORT_CONFIGURE,
@@ -306,7 +317,8 @@ void UINotesPage::onInput(const InputEvent& e) {
 size_t UINotesPage::consoleState(char* out, size_t cap, size_t len) {
     using namespace WaveX::Debug;
     len = AppendKvInt(out, cap, len, "notesready", ready_);
-    len = AppendKvInt(out, cap, len, "melodic", state_.melodic);
+    len = AppendKvInt(out, cap, len, "kit", trackIsKit(getCurrentTrack()));
+    len = AppendKvInt(out, cap, len, "padmask", state_.pad_mask);
     len = AppendKvInt(out, cap, len, "step", step_);
     len = AppendKvInt(out, cap, len, "lane", lane_);
     len = AppendKvInt(out, cap, len, "note", state_.notes[lane_].note);
@@ -338,11 +350,7 @@ bool UINotesPage::consoleCommand(const char* args, char* reply, size_t cap) {
             transport(SEQ_TRANSPORT_CONFIGURE, static_cast<uint8_t>(a), state_.quantize);
         else if (!std::strcmp(verb, "QUANTIZE") && a >= 0 && a < 3)
             transport(SEQ_TRANSPORT_CONFIGURE, state_.input_mode, static_cast<uint8_t>(a));
-        else if (!std::strcmp(verb, "MELODIC") && a >= 0 && a < 2) {
-            if (!edit(
-                    {SEQ_OP_SET_MELODIC, getCurrentTrack(), step_, static_cast<uint8_t>(a), 0, 0}))
-                return false;
-        } else
+        else
             return false;
     } else
         return false;

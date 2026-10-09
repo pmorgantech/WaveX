@@ -74,7 +74,7 @@ Audit of `5e854776`:
 | Voice | `Instrument` (`daisy/src/audio/instrument.hpp`): two `Oscillator`s, each with 32 `Zone`s; filter; 3 envelopes; 2 LFOs; 8 mod slots; `Allocation::Policy`; Keyboard/Drum `mode`. Lives in a 128-slot `InstrumentPool`. | Rename; collapse to one oscillator |
 | Voice instance | Engine `Voice` (`voice_manager.hpp`): 8 mono render lanes, each with its own filter and envelopes | Rename only |
 | Preset | Absent. A Track binds one Instrument. Layering works only by routing several Tracks to one MIDI channel. | New object |
-| Multi-hit drum step | Drum rows emit one `step.note`. Melodic rows already carry 4 `NoteLane`s. | Missing |
+| Multi-hit drum step | Built in Stage 4: a 16-bit pad mask with per-pad velocities. Melodic rows carry 4 `NoteLane`s. | Done |
 | Drum/melodic type on the Preset | Stored on `Instrument::mode` and also on `TrackSteps.melodic` in every Pattern row | Two sources that drift |
 | Per-pad caps and steal groups | Per-Track cap and steal scope only; per-zone choke groups | Missing |
 | GM pads | Pads fixed at notes 60–75 | Change |
@@ -142,6 +142,24 @@ each at its own velocity.
   pads, columns are steps) and toggle individual pads within a step.
 - Bump the Pattern file version and refuse older files (decision 5).
 
+As built 2026-10-09:
+
+- A `Step` carries `pad_mask` plus sixteen 7-bit pad velocities packed into 14
+  bytes (a `Step` is 56 B, was 40 B). The note lanes stay beside them and both
+  persist; `Step.note` and `TrackSteps.melodic` are gone.
+- The scheduler plays pads or lanes from a 16-bit drum-row mask that the
+  callback copies out of `SequencerVoiceMap::DrumTracks()` (the bound Voice's
+  mode; Stage 6 swaps the source for the Preset type). Each pad is its own hit,
+  so Stage 5's per-pad limit, steal group and protect apply per pad. The
+  64-event tick bound is unchanged and documented in `sequencer.md`.
+- Recording on a kit Track sets pad bits and velocities. Protocol 20
+  (`SEQ_OP_SET_PAD`, pad mask on the page, pad velocities on `MSG_SEQ_NOTES`,
+  `TrackBindingMessage::mode`), Pattern 2.0, Project 3.1.
+- The Sequencer page shows a pads x steps grid for a kit Track.
+- Cost: a native Pattern is about 56 KiB (was 40 KiB), so AXI SRAM grows by
+  32.8 KB for the two transport buffers; a Project is 7.33 MiB (was 5.33 MiB) in
+  SDRAM. Audible checks are open under HV-049.
+
 ### Stage 5 — Per-pad allocation
 
 As built 2026-10-08:
@@ -190,6 +208,18 @@ None outstanding as of 2026-10-08.
 
 ## Recorded concerns
 
+- **Pattern swap copy grew.** `SequencerTransport` copies a whole pending
+  Pattern into the active one inside the callback at a swap. Since Stage 4 a
+  Pattern is 56 KiB (was 40 KiB), so that copy is about 40% longer. The cost
+  is unmeasured; it belongs with the roadmap 2.C capacity work.
+- **Drum hits per tick.** The scheduler emits at most 64 events per tick
+  across all Tracks (`kMaxEventsPerTick`). For example, four kit Tracks all
+  firing 16 pads on the same tick drop the later hits. This is documented and
+  tested, not raised.
+- **Thin AXI SRAM margin.** After Stage 4, AXI SRAM is 3,064 B above the
+  linker's 16 KiB heap reserve. Stage 6 must not add AXI statics without
+  freeing space first. The SDRAM Project grew from 5.33 MiB to 7.33 MiB per
+  resident copy, which comes out of the sample arena.
 - **Trigger fan-out.** A Preset of 8 refs × up to 4 matched zones gives up to
   32 triggers per note against 8 render lanes. Admission rejects whole groups
   rather than partially stealing, so a dense Preset can refuse notes. The

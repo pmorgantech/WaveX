@@ -127,6 +127,7 @@ Use Passed or Failed after recording the corresponding evidence.
 | HV-039 | Trim-rendered sample | Pending | Host PCM/sidecar tests and firmware builds; card, playback and loaded timing unrun |
 | HV-040 | Scene storage and menu | Partial | Recall/cancel HIL and short four-stereo DWT pass; listening, physical controls, persistence and full-load gates open |
 | HV-043 | Resident sampler capture and Held playback | Partial | Selected EII HIL and matched DWT recorded; physical/listening, recovery and complete loaded acceptance open |
+| HV-049 | Kit steps and the pads x steps grid | Pending | Stage 4 host tests and firmware builds only; two-board HIL not run |
 
 ### Cross-cutting validation inventory
 
@@ -5978,3 +5979,39 @@ Installed image SHA-256:
 
 Daisy persistent QSPI is unchanged. Failed debug build and initial hardware
 transcripts are retained; no memory guard was relaxed.
+
+## HV-049 — Kit steps and the pads × steps grid
+
+**Status:** Pending — Stage 4 of the [Voice/Preset roadmap](voice-preset-roadmap.md)
+is host-tested and builds for both MCUs; none of it has run on the boards.
+**Design:** [sequencer](features/sequencer.md),
+[Pattern management](features/pattern-management.md),
+[inter-MCU protocol](features/inter-mcu-protocol.md#kit-steps-protocol-20).
+**Setup:** Matching protocol-20 images, a kit Voice on one Track and a keyboard
+Voice on another, short distinct samples per pad, audio capture. Existing
+Pattern and Project files are refused; recreate them.
+
+- [ ] **049a — Pads × steps grid:** focus the kit Track on the Sequencer page.
+  The rows read Pad 1-4 with Pads -/+ paging to Pad 16. Touch cells to add
+  and remove kick, snare and hat on one step; they sound together at their
+  own velocities (change one pad's velocity on the VELOCITY tile and hear it
+  alone change). **Pass:** the grid, tiles and sound agree; a keyboard Track
+  keeps the Track rows and Notes page; rebinding a Track between a kit and a
+  keyboard Voice switches the view within about two seconds and loses neither
+  the pads nor the lanes.
+- [ ] **049b — Whole-step retrig and probability:** set retrig and probability
+  on a three-pad step. **Pass:** all pads repeat and drop out together.
+- [ ] **049c — Sixteen pads and the event bound:** fill all sixteen pads of one
+  step, then of several Tracks. **Pass:** no underruns or drops; record how many
+  voices sound (eight render lanes) and which pads are refused.
+- [ ] **049d — Recording:** with a kit Track armed, Step rec and Live rec from
+  the Play-page pads and a MIDI controller (quantize off, step and half-step).
+  **Pass:** the pad bits and velocities land on the played step; Erase clears
+  only the held pads.
+- [ ] **049e — Persistence and refusal:** save and reload a Pattern and a
+  Project with pad steps; try an older Pattern and Project file. **Pass:** pads
+  and velocities round trip; the older files are refused with a clear message.
+- [ ] **049f — Memory:** note Daisy SRAM headroom (about 3 KB above the 16 KiB
+  heap reserve after Stage 4), and load a full 128-Pattern Project with
+  sample memory in use. **Pass:** loading succeeds or fails cleanly with the
+  current session intact.

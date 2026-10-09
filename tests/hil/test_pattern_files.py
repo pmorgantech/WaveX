@@ -53,8 +53,6 @@ def test_pattern_files_preserve_hidden_steps_tempo_and_track_instruments(
     esp.wait_state(seqtrack=16, seqpage=49, seqready=1, seqbits=0)
     esp.page("TOGGLE")
     esp.wait_state(seqbits=32768, seqready=1)
-    esp.page("NOTE", 75)
-    esp.wait_state(seqnote=75, seqready=1)
     esp.page("VELOCITY", 77)
     esp.wait_state(seqvel=77, seqready=1)
     esp.page("PROBABILITY", 63)
@@ -124,7 +122,6 @@ def test_pattern_files_preserve_hidden_steps_tempo_and_track_instruments(
     esp.page("FOCUS", 16, 64)
     esp.wait_state(
         seqready=1,
-        seqnote=75,
         seqvel=77,
         seqprob=63,
         seqmuted=1,

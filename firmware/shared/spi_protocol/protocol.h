@@ -58,7 +58,15 @@ namespace Protocol {
 //     gains PAD_SOUND_LIMIT / STEAL / PROTECT and VoicePadSoundSyncMessage
 //     appends pad_limit, steal_group and protect (24 -> 27 B). The stored WXV
 //     version moves to 2.1 with the same three zone fields.
-static const uint32_t PROTOCOL_VERSION = 19;
+// 20: Stage 4 of the Voice/Preset roadmap. A drum step is a 16-bit pad mask
+//     plus one velocity per pad. SEQ_OP_SET_PAD replaces SEQ_OP_SET_STEP_NOTE
+//     (11); SEQ_OP_SET_MELODIC (15) is retired and rejected. SeqStepState
+//     loses `note` and gains `pad_mask` (20 -> 21 B; the page grows 336 ->
+//     352 B). SeqNotesMessage loses `melodic` and appends pad_mask plus 16
+//     per-pad velocities (40 -> 57 B). TrackBindingMessage appends `mode`
+//     (PoolSoundMode of the bound Voice) so the sequencer page can show a pad
+//     grid for a kit. The Pattern file moves to 2.0 and the Project file to 3.1.
+static const uint32_t PROTOCOL_VERSION = 20;
 
 // Boot-local Pool IDs must never authorize work in another backend boot.
 inline bool SameBackendSession(uint64_t expected, uint64_t actual) {
@@ -811,6 +819,9 @@ struct TrackBindingMessage {
     // Protocol 14: the Voice Pool slot the Track references (0..127), or
     // 0xFF for none. Lets Bank import preview which Tracks a replacement moves.
     uint8_t pool_slot = 0xFF;
+    // Protocol 20: PoolSoundMode of the bound Voice (0 keys, 1 kit); 0 when
+    // nothing is bound. The sequencer page chooses its row view from this.
+    uint8_t mode = 0;
 
     TrackBindingMessage() : track(0), state(TRACK_BINDING_EMPTY), sample_id(0), name{} {}
     TrackBindingMessage(uint8_t track_, uint8_t state_, uint16_t sample_id_ = 0)
@@ -2675,14 +2686,16 @@ enum SeqPatternOpCode : uint8_t {
     SEQ_OP_PATTERN_SWING = 7,
     SEQ_OP_SET_PARAM_LOCK = 8,
     SEQ_OP_CLEAR_PARAM_LOCKS = 9,
-    SEQ_OP_CLEAR_TRACK = 10,       // clear all steps and their locks; retain track mute
-    SEQ_OP_SET_STEP_NOTE = 11,     // arg_u8: MIDI note 0..127
+    SEQ_OP_CLEAR_TRACK = 10,  // clear all steps and their locks; retain track mute
+    // Kit step: arg_u8 pad 0..15, arg_u16 velocity 1..127 sets the pad at that
+    // velocity, 0 clears it. Other pads are untouched.
+    SEQ_OP_SET_PAD = 11,
     SEQ_OP_CLEAR_PARAM_LOCK = 12,  // arg_u8: ControlParameter to remove
     // Atomic replacement: arg_s16 slot 0..3, arg_u8 parameter (0 clears),
     // arg_u16 value. Duplicate parameters in another slot are rejected.
     SEQ_OP_SET_PARAM_LOCK_SLOT = 13,
     SEQ_OP_SET_NOTE_LANE = 14,  // arg_u8 lane; arg_u16 note | velocity<<8; arg_s16 gate ticks
-    SEQ_OP_SET_MELODIC = 15,    // arg_u8 0 drum / 1 melodic; preserves both representations
+    // 15 was SEQ_OP_SET_MELODIC (retired in protocol 20; the bound Voice decides).
     SEQ_OP_RECORD_TARGET = 16,  // arm the selected track and step; not Pattern data
 };
 struct SeqPatternOpMessage {
@@ -2746,11 +2759,8 @@ struct SeqStepState {
     uint8_t probability = 100;
     uint8_t retrig_count = 0;
     uint8_t retrig_rate_ticks = 0;
-    // The first GM kit pad. A literal because GCC rejects `= {}` on a packed
-    // struct whose member initializer names a constant; the static_assert below
-    // keeps it equal to VOICE_PAD_FIRST_NOTE.
-    uint8_t note = 36;
     int16_t micro_offset = 0;
+    uint16_t pad_mask = 0;  // kit pads that fire on this step (bit p = pad p)
     SeqLockState locks[SEQ_STEP_LOCKS]{};
 } __attribute__((packed));
 
@@ -2771,10 +2781,8 @@ struct SeqPatternSyncMessage {
 } __attribute__((packed));
 
 static_assert(sizeof(SeqPatternRequestMessage) == 8, "sequencer request wire size");
-static_assert(sizeof(SeqStepState) == 20, "sequencer step wire size");
-static_assert(SeqStepState{}.note == VOICE_PAD_FIRST_NOTE,
-              "a default Step addresses the first kit pad");
-static_assert(sizeof(SeqPatternSyncMessage) == 336, "sequencer page wire size");
+static_assert(sizeof(SeqStepState) == 21, "sequencer step wire size");
+static_assert(sizeof(SeqPatternSyncMessage) == 352, "sequencer page wire size");
 static_assert(sizeof(SeqPatternSyncMessage) <= 506, "page fits a 512-byte packet");
 
 // Scoped UI commands cannot edit a new Pattern using an outgoing grid image.
@@ -2790,16 +2798,22 @@ struct SeqSlotPageMessage {
     SeqPatternSyncMessage page;
     uint8_t read_only = 0;  // frozen Song playback
 } __attribute__((packed));
+// Op 15 is retired (protocol 20) and SET_PAD carries a pad and a velocity.
+inline bool IsValidSeqPatternOp(const SeqPatternOpMessage& m) {
+    if (m.op > SEQ_OP_RECORD_TARGET || m.op == 15 || m.track >= SEQ_TRACK_COUNT ||
+        m.step >= SEQ_MAX_STEPS)
+        return false;
+    return m.op != SEQ_OP_SET_PAD || (m.arg_u8 < VOICE_PAD_COUNT && m.arg_u16 <= 127);
+}
 inline bool IsValidSeqSlotEdit(const SeqSlotEditMessage& m) {
-    return m.epoch && m.pattern < 128 && m.edit.op <= SEQ_OP_RECORD_TARGET && m.edit.track < 16 &&
-           m.edit.step < 64;
+    return m.epoch && m.pattern < 128 && IsValidSeqPatternOp(m.edit);
 }
 inline bool IsValidSeqSlotPage(const SeqSlotPageMessage& m) {
     return m.read_only <= 1 && m.epoch && m.pattern < 128 && m.page.request_id &&
            m.page.valid <= 1 && m.page.track < SEQ_TRACK_COUNT &&
            m.page.first_step < SEQ_MAX_STEPS && m.page.first_step % SEQ_PAGE_STEPS == 0;
 }
-static_assert(sizeof(SeqSlotEditMessage) == 13 && sizeof(SeqSlotPageMessage) == 342,
+static_assert(sizeof(SeqSlotEditMessage) == 13 && sizeof(SeqSlotPageMessage) == 358,
               "Scoped Pattern wire sizes");
 
 // Single-step read avoids enlarging the 342-byte grid page beyond UART capacity.
@@ -2811,26 +2825,32 @@ struct SeqNoteLaneState {
 struct SeqNotesMessage {
     uint32_t request_id = 0, epoch = 0, revision = 0;
     uint8_t pattern = 0, track = 0, step = 0;
-    uint8_t melodic = 0, read_only = 0, input_mode = 0, quantize = 0;
+    uint8_t read_only = 0, input_mode = 0, quantize = 0;
     uint8_t clock_source = 0, playing = 0, record_step = 0;
     uint16_t tempo_bpm_x100 = 12000;
     SeqNoteLaneState notes[4]{};
+    // Kit pads of this step: bit p set exactly when pad_velocity[p] is 1..127.
+    uint16_t pad_mask = 0;
+    uint8_t pad_velocity[VOICE_PAD_COUNT]{};
 } __attribute__((packed));
 inline bool IsValidSeqNotesRequest(const SeqPatternRequestMessage& m) {
     return m.request_id && m.track < 16 && m.first_step < 64 && !m.reserved;
 }
 inline bool IsValidSeqNotes(const SeqNotesMessage& m) {
     if (!m.request_id || !m.epoch || m.pattern >= 128 || m.track >= 16 || m.step >= 64 ||
-        m.melodic > 1 || m.read_only > 1 || m.input_mode > SEQ_INPUT_LIVE_ERASE || m.quantize > 2 ||
+        m.read_only > 1 || m.input_mode > SEQ_INPUT_LIVE_ERASE || m.quantize > 2 ||
         m.clock_source > 1 || m.playing > 1 || m.record_step >= 64 || m.tempo_bpm_x100 < 2000 ||
         m.tempo_bpm_x100 > 30000)
         return false;
     for (const auto& n: m.notes)
         if (n.note > 127 || n.velocity > 127 || n.gate_ticks > 32767)
             return false;
+    for (uint8_t p = 0; p < VOICE_PAD_COUNT; ++p)
+        if (m.pad_velocity[p] > 127 || ((m.pad_mask >> p) & 1u) != (m.pad_velocity[p] != 0))
+            return false;
     return true;
 }
-static_assert(sizeof(SeqNotesMessage) == 40, "melodic step wire size");
+static_assert(sizeof(SeqNotesMessage) == 57, "single step wire size");
 
 // MSG_SEQ_PLAYHEAD (D->E): coalesced playhead + sync feedback for the UI.
 // measured_bpm_x100 mirrors SeqTransportMessage's tempo encoding.

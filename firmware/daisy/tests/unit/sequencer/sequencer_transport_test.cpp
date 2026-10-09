@@ -42,8 +42,13 @@ void FeedMidiClocks(SequencerTransport& t, int count, double bpm) {
     }
 }
 
+// Every Track row is a kit unless a test says otherwise (the engine sets this
+// mask from the bound Voices).
 struct TestTransport : SequencerTransport {
-    TestTransport() { Init(48000, 48); }
+    TestTransport() {
+        Init(48000, 48);
+        SetDrumTracks(0xffff);
+    }
 };
 TestTransport MakeTransport() {
     return TestTransport{};
@@ -55,32 +60,32 @@ TestTransport MakeTransport() {
 
 TEST(SequencerTransportTest, StepRowHeaderAndRecordedEditsComposeAtOneBoundary) {
     auto t = MakeTransport();
-    t.pattern().tracks[15].steps[63].note = 99;
+    t.pattern().tracks[15].steps[63].SetPad(5, 99);
+    t.SetDrumTracks(0xfffe);  // Track 1 records note lanes, the others are kits
     t.ApplyTransport({SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, SEQ_INPUT_LIVE_RECORD, 1, 12000, 0});
     RunTicks(t, 10);
     t.RecordInput(0, 65, 1, 101, 1);
     ASSERT_TRUE(t.RecordControl({PARAM_PAN, 0, 12345}, t.PatternEpoch()));
     // One recorded row, several individual steps (both mask halves), another
     // row and the global timing header all publish together after this step.
-    t.ApplyPatternOp({SEQ_OP_SET_STEP_NOTE, 2, 3, 71, 0, 0});
+    t.ApplyPatternOp({SEQ_OP_SET_PAD, 2, 3, 9, 71, 0});
     t.ApplyPatternOp({SEQ_OP_SET_PARAM_LOCK, 2, 3, PARAM_PAN, 23456, 0});
     t.ApplyPatternOp({SEQ_OP_SET_NOTE_LANE, 2, 63, 2, uint16_t(75 | (90 << 8)), 48});
     t.ApplyPatternOp({SEQ_OP_TRACK_MUTE, 5, 0, 0, 0, 0});
     t.ApplyPatternOp({SEQ_OP_PATTERN_LENGTH, 0, 0, 0, 64, 0});
-    EXPECT_EQ(t.PlaybackPattern().tracks[2].steps[3].note, VOICE_PAD_FIRST_NOTE);
+    EXPECT_EQ(t.PlaybackPattern().tracks[2].steps[3].pad_mask, 0);
     EXPECT_TRUE(t.PlaybackPattern().tracks[5].enabled);
     EXPECT_EQ(t.PlaybackPattern().length, 16);
     RunTicks(t, 116);
     const auto& playing = t.PlaybackPattern();
     EXPECT_EQ(playing.length, 64);
-    EXPECT_TRUE(playing.tracks[0].melodic);
     EXPECT_EQ(playing.tracks[0].steps[0].notes[0].note, 65);
     EXPECT_EQ(playing.tracks[0].steps[0].param_locks[0].value, 12345);
-    EXPECT_EQ(playing.tracks[2].steps[3].note, 71);
+    EXPECT_EQ(playing.tracks[2].steps[3].PadVelocity(9), 71);
     EXPECT_EQ(playing.tracks[2].steps[3].param_locks[0].value, 23456);
     EXPECT_EQ(playing.tracks[2].steps[63].notes[2].gate_ticks, 48);
     EXPECT_FALSE(playing.tracks[5].enabled);
-    EXPECT_EQ(playing.tracks[15].steps[63].note, 99);
+    EXPECT_EQ(playing.tracks[15].steps[63].PadVelocity(5), 99);
     // The held recording's later release still patches the committed row.
     t.RecordInput(0, 65, 1, 0, 0);
     const auto& pending = static_cast<const SequencerTransport&>(t).pattern();
@@ -97,14 +102,16 @@ TEST(SequencerTransportTest, RepeatedTransportBarriersRetainEditsAndRestartOrder
     const auto epoch = t.scheduler().RunEpoch();
     // Model the bounded command drain: each Play remains a musical restart.
     for (uint8_t i = 0; i < 16; ++i) {
-        t.ApplyPatternOp({SEQ_OP_SET_STEP_NOTE, 0, 0, uint8_t(60 + i), 0, 0});
+        t.ApplyPatternOp({SEQ_OP_SET_PAD, 0, 0, i, 100, 0});
         t.ApplyTransport(play);
     }
     EXPECT_EQ(t.scheduler().RunEpoch(), epoch + 16);
     const auto events = RunTicks(t, 1);
-    ASSERT_EQ(events.size(), 1u);
-    EXPECT_EQ(events[0].note, 75);
-    EXPECT_EQ(events[0].frame, 0u);
+    ASSERT_EQ(events.size(), 16u);
+    for (uint8_t pad = 0; pad < 16; ++pad) {
+        EXPECT_EQ(events[pad].note, VOICE_PAD_FIRST_NOTE + pad);
+        EXPECT_EQ(events[pad].frame, 0u);
+    }
     t.ApplyTransport({SEQ_TRANSPORT_STOP, SEQ_CLOCK_INTERNAL, 0, 0, 12000, 0});
     EXPECT_TRUE(RunTicks(t, 1).empty());
 }
@@ -114,7 +121,10 @@ TEST(SequencerTransportTest, InvalidEditorCommandsDoNotInvalidateSnapshots) {
     const auto revision = t.PatternRevision();
     for (const auto& invalid: {
              SeqPatternOpMessage{SEQ_OP_SET_STEP, 16, 0, 1, 100, 0},
-             SeqPatternOpMessage{SEQ_OP_SET_STEP_NOTE, 0, 64, 60, 0, 0},
+             SeqPatternOpMessage{SEQ_OP_SET_PAD, 0, 64, 1, 60, 0},
+             SeqPatternOpMessage{SEQ_OP_SET_PAD, 0, 0, 16, 60, 0},
+             SeqPatternOpMessage{SEQ_OP_SET_PAD, 0, 0, 1, 128, 0},
+             SeqPatternOpMessage{15, 0, 0, 1, 0, 0},  // SET_MELODIC is retired
              SeqPatternOpMessage{SEQ_OP_PATTERN_SCALE, 0, 0, 255, 0, 0},
              SeqPatternOpMessage{255, 0, 0, 0, 0, 0},
          })
@@ -131,7 +141,7 @@ TEST(SequencerTransportTest, NarrowPublicationMatchesFullCopyEventStream) {
             for (uint8_t step = 0; step < 16; ++step) {
                 auto& s = pattern.tracks[track].steps[step];
                 s.on = step % 2 == 0;
-                s.note = static_cast<uint8_t>(60 + track);
+                s.SetPad(track, 100);
                 s.probability = 75;
                 s.micro_offset = static_cast<int16_t>(step % 3 - 1);
                 s.retrig_count = 2;
@@ -149,7 +159,12 @@ TEST(SequencerTransportTest, NarrowPublicationMatchesFullCopyEventStream) {
             SeqPatternOpMessage edit;
             switch ((block / 37) % 7) {
                 case 0:
-                    edit = {SEQ_OP_SET_STEP_NOTE, track, step, uint8_t(60 + random % 12), 0, 0};
+                    edit = {SEQ_OP_SET_PAD,
+                            track,
+                            step,
+                            uint8_t(random % 16),
+                            uint16_t(1 + random % 127),
+                            0};
                     break;
                 case 1:
                     edit = {SEQ_OP_SET_STEP_MICRO, track, step, 2, 4, int16_t(int(random % 7) - 3)};
@@ -207,17 +222,18 @@ TEST(SequencerTransportTest, EditsPreserveFiredRetriggersAndRespectNewBoundaries
         auto t = MakeTransport();
         auto& step = t.pattern().tracks[0].steps[0];
         step.on = true;
+        step.SetPad(0, 100);
         step.retrig_count = 2;
         step.retrig_rate_ticks = 4;
         t.ApplyTransport({SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, 0, 0, 12000, 0});
         if (edit == 0)
-            t.ApplyPatternOp({SEQ_OP_SET_STEP_NOTE, 1, 4, 65, 0, 0});
+            t.ApplyPatternOp({SEQ_OP_SET_PAD, 1, 4, 3, 65, 0});
         else if (edit == 1)
             t.ApplyPatternOp({SEQ_OP_SET_STEP_MICRO, 0, 1, 0, 0, -18});
         else if (edit == 2)
             t.ApplyPatternOp({SEQ_OP_TRACK_MUTE, 0, 0, 0, 0, 0});
         else
-            t.ApplyPatternOp({SEQ_OP_SET_MELODIC, 0, 0, 1, 0, 0});
+            t.SetDrumTracks(0xfffe);  // the Track is rebound to a keyboard Voice
         const auto events = RunTicks(t, 60);
         std::vector<uint64_t> retrigger_frames;
         for (const auto& event: events)
@@ -232,13 +248,12 @@ TEST(SequencerTransportTest, EditsPreserveFiredRetriggersAndRespectNewBoundaries
 
 TEST(SequencerTransportTest, PlaybackRowsIgnoreUncommittedEditorChanges) {
     auto t = MakeTransport();
-    t.pattern().tracks[0].melodic = true;
     t.ApplyTransport({SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, 0, 0, 12000, 0});
-    t.ApplyPatternOp({SEQ_OP_SET_MELODIC, 0, 0, 0, 0, 0});
-    EXPECT_FALSE(t.pattern().tracks[0].melodic);
-    EXPECT_TRUE(t.PlaybackPattern().tracks[0].melodic);
+    t.ApplyPatternOp({SEQ_OP_TRACK_MUTE, 0, 0, 0, 0, 0});
+    EXPECT_FALSE(t.pattern().tracks[0].enabled);
+    EXPECT_TRUE(t.PlaybackPattern().tracks[0].enabled);
     RunTicks(t, 1);
-    EXPECT_FALSE(t.PlaybackPattern().tracks[0].melodic);
+    EXPECT_FALSE(t.PlaybackPattern().tracks[0].enabled);
 }
 
 TEST(SequencerTransportTest, SetStepOpEnablesStepWithVelocity) {
@@ -374,6 +389,7 @@ TEST(SequencerTransportTest, InternalPlayStartsSchedulerImmediately) {
     t.pattern().length = 1;
     t.pattern().scale = StepScale::Quarter;
     t.pattern().tracks[0].steps[0].on = true;
+    t.pattern().tracks[0].steps[0].SetPad(0, 100);
 
     // 120 BPM, internal.
     t.ApplyTransport(
@@ -392,6 +408,7 @@ TEST(SequencerTransportTest, RuntimePatternEditTakesEffectAfterTheCurrentStepBou
     auto t = MakeTransport();
     t.pattern().length = 2;
     t.pattern().tracks[0].steps[0].on = true;
+    t.pattern().tracks[0].steps[0].SetPad(0, 100);
 
     t.ApplyTransport(
         SeqTransportMessage(SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, SEQ_INPUT_PLAY, 0, 12000, 0));
@@ -399,7 +416,7 @@ TEST(SequencerTransportTest, RuntimePatternEditTakesEffectAfterTheCurrentStepBou
 
     // This edit arrives during step 0. Its step-1 hit must not appear at the
     // boundary that completes the step currently being scheduled.
-    t.ApplyPatternOp(SeqPatternOpMessage(SEQ_OP_SET_STEP, 0, 1, 1, 100, 0));
+    t.ApplyPatternOp(SeqPatternOpMessage(SEQ_OP_SET_PAD, 0, 1, 0, 100, 0));
     EXPECT_TRUE(RunTicks(t, 124).empty());
     EXPECT_TRUE(RunTicks(t, 1).empty()) << "the just-crossed step uses active Pattern";
 
@@ -416,6 +433,7 @@ TEST(SequencerTransportTest, StopHaltsPlayback) {
     t.pattern().length = 1;
     t.pattern().scale = StepScale::Quarter;
     t.pattern().tracks[0].steps[0].on = true;
+    t.pattern().tracks[0].steps[0].SetPad(0, 100);
 
     t.ApplyTransport(
         SeqTransportMessage(SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, SEQ_INPUT_PLAY, 0, 12000, 0));
@@ -446,6 +464,7 @@ TEST(SequencerTransportTest, TempoFromTransportMessageDrivesTiming) {
     t.pattern().length = 1;
     t.pattern().scale = StepScale::Quarter;
     t.pattern().tracks[0].steps[0].on = true;
+    t.pattern().tracks[0].steps[0].SetPad(0, 100);
 
     // 60 BPM => one beat = 48000 frames.
     t.ApplyTransport(
@@ -470,7 +489,9 @@ TEST(SequencerTransportTest, InternalContinueLocatesRequestedPosition) {
     t.pattern().length = 4;
     t.pattern().scale = StepScale::Quarter;
     t.pattern().tracks[0].steps[0].on = true;
+    t.pattern().tracks[0].steps[0].SetPad(0, 100);
     t.pattern().tracks[0].steps[2].on = true;
+    t.pattern().tracks[0].steps[2].SetPad(0, 100);
 
     t.ApplyTransport(
         SeqTransportMessage(SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, SEQ_INPUT_PLAY, 0, 12000, 0));
@@ -495,6 +516,7 @@ TEST(SequencerTransportTest, MidiContinueWaitsForFirstClockAtSpp) {
     t.pattern().length = 1;
     t.pattern().scale = StepScale::Quarter;
     t.pattern().tracks[0].steps[0].on = true;
+    t.pattern().tracks[0].steps[0].SetPad(0, 100);
 
     t.ApplyTransport(
         SeqTransportMessage(SEQ_TRANSPORT_CONTINUE, SEQ_CLOCK_MIDI, SEQ_INPUT_PLAY, 0, 12000, 0));
@@ -529,6 +551,7 @@ TEST(SequencerTransportTest, SppRepositionsFollowerPhase) {
 TEST(SequencerTransportTest, UnarmedMidiStartDoesNotStartScheduler) {
     auto t = MakeTransport();
     t.pattern().tracks[0].steps[0].on = true;
+    t.pattern().tracks[0].steps[0].SetPad(0, 100);
     t.ApplyTransport(
         SeqTransportMessage(SEQ_TRANSPORT_STOP, SEQ_CLOCK_MIDI, SEQ_INPUT_PLAY, 0, 12000, 0));
 
@@ -542,8 +565,10 @@ TEST(SequencerTransportTest, PlayheadReportsStepAndBpm) {
     auto t = MakeTransport();
     t.pattern().length = 4;
     t.pattern().scale = StepScale::Sixteenth;
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < 4; ++i) {
         t.pattern().tracks[0].steps[i].on = true;
+        t.pattern().tracks[0].steps[i].SetPad(0, 100);
+    }
 
     t.ApplyTransport(
         SeqTransportMessage(SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, SEQ_INPUT_PLAY, 0, 12000, 0));
@@ -568,6 +593,7 @@ TEST(SequencerTransportTest, MidiPlayWaitsForClockAfterStart) {
     t.pattern().length = 1;
     t.pattern().scale = StepScale::Quarter;
     t.pattern().tracks[0].steps[0].on = true;
+    t.pattern().tracks[0].steps[0].SetPad(0, 100);
 
     t.ApplyTransport(
         SeqTransportMessage(SEQ_TRANSPORT_PLAY, SEQ_CLOCK_MIDI, SEQ_INPUT_PLAY, 0, 12000, 0));
@@ -592,6 +618,7 @@ TEST(SequencerTransportTest, MidiClockLocksAndTracksTempo) {
     t.pattern().length = 1;
     t.pattern().scale = StepScale::Sixteenth;
     t.pattern().tracks[0].steps[0].on = true;
+    t.pattern().tracks[0].steps[0].SetPad(0, 100);
 
     t.ApplyTransport(
         SeqTransportMessage(SEQ_TRANSPORT_PLAY, SEQ_CLOCK_MIDI, SEQ_INPUT_PLAY, 0, 12000, 0));
@@ -611,6 +638,7 @@ TEST(SequencerTransportTest, MidiStopHaltsScheduler) {
     t.pattern().length = 1;
     t.pattern().scale = StepScale::Sixteenth;
     t.pattern().tracks[0].steps[0].on = true;
+    t.pattern().tracks[0].steps[0].SetPad(0, 100);
 
     t.ApplyTransport(
         SeqTransportMessage(SEQ_TRANSPORT_PLAY, SEQ_CLOCK_MIDI, SEQ_INPUT_PLAY, 0, 12000, 0));
@@ -694,8 +722,10 @@ TEST(SequencerTransportTest, MidiSourceIsPinnedAndProjectStopDisarms) {
 TEST(SequencerTransportTest, SppContinueSkipsHistoryAndPreservesLocateAcrossDuplicateStop) {
     auto t = MakeTransport();
     t.pattern().length = 16;
-    for (auto& step: t.pattern().tracks[0].steps)
+    for (auto& step: t.pattern().tracks[0].steps) {
         step.on = true;
+        step.SetPad(0, 100);
+    }
     t.ApplyTransport({SEQ_TRANSPORT_PLAY, SEQ_CLOCK_MIDI, 0, 0, 12000, 0});
     t.OnMidiClock({MIDI_CLK_SPP, 0, 0, 0, 16383});
     t.OnMidiClock({MIDI_CLK_STOP, 0, 0, 0, 0});
@@ -749,6 +779,7 @@ TEST(SequencerTransportTest, FailedTransportRetriesLatestStateAndContinuePair) {
 TEST(SequencerTransportTest, MidiStartPreservesEarlyFirstStepAtDownbeat) {
     auto t = MakeTransport();
     t.pattern().tracks[0].steps[0].on = true;
+    t.pattern().tracks[0].steps[0].SetPad(0, 100);
     t.pattern().tracks[0].steps[0].micro_offset = -6;
     t.ApplyTransport({SEQ_TRANSPORT_PLAY, SEQ_CLOCK_MIDI, 0, 0, 12000, 0});
     t.OnMidiClock({MIDI_CLK_START, 0, 0, 0, 0});
@@ -772,11 +803,11 @@ TEST(SequencerTransportTest, ExtremeInputTempoSaturatesWireReadback) {
 
 TEST(SequencerTransportTest, StepRecordAdvancesAfterChordAndReplacementKeepsReleaseIdentity) {
     auto t = MakeTransport();
+    t.SetDrumTracks(0);  // keyboard Voices: record note lanes
     t.ApplyTransport(
         {SEQ_TRANSPORT_CONFIGURE, SEQ_CLOCK_INTERNAL, SEQ_INPUT_STEP_RECORD, 1, 12000, 0});
     for (uint8_t i = 0; i < 5; ++i)
         t.RecordInput(0, static_cast<uint8_t>(60 + i), 1, 100, 1);
-    EXPECT_TRUE(t.pattern().tracks[0].melodic);
     EXPECT_EQ(t.pattern().tracks[0].steps[0].notes[0].note, 64);
     for (uint8_t i = 0; i < 5; ++i)
         t.RecordInput(0, static_cast<uint8_t>(60 + i), 1, 0, 0);
@@ -789,6 +820,7 @@ TEST(SequencerTransportTest, StepRecordAdvancesAfterChordAndReplacementKeepsRele
 }
 TEST(SequencerTransportTest, LiveRecordQuantizationDurationAndSongSafeEpochs) {
     auto t = MakeTransport();
+    t.SetDrumTracks(0);  // keyboard Voices: record note lanes
     t.ApplyTransport({SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, SEQ_INPUT_LIVE_RECORD, 1, 12000, 0});
     RunTicks(t, 100);  // 19.2 ticks -> step 1 on nearest-step capture
     t.RecordInput(0, 0, 1, 127, 1);
@@ -810,9 +842,9 @@ TEST(SequencerTransportTest, LiveRecordQuantizationDurationAndSongSafeEpochs) {
 }
 TEST(SequencerTransportTest, LiveEraseOnlyMatchingPitchOnArmedTrack) {
     auto t = MakeTransport();
+    t.SetDrumTracks(0);  // keyboard Voices: record note lanes
     for (uint8_t track = 0; track < 2; ++track) {
         auto& row = t.pattern().tracks[track];
-        row.melodic = true;
         row.steps[0].on = true;
         row.steps[0].notes[0] = {60, 100, 24};
         row.steps[0].notes[1] = {64, 100, 24};
@@ -828,6 +860,7 @@ TEST(SequencerTransportTest, LiveEraseOnlyMatchingPitchOnArmedTrack) {
 
 TEST(SequencerTransportTest, ManualLaneReplacementInvalidatesHeldCaptureGate) {
     auto t = MakeTransport();
+    t.SetDrumTracks(0);  // keyboard Voices: record note lanes
     t.ApplyTransport({SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, SEQ_INPUT_LIVE_RECORD, 1, 12000, 0});
     t.RecordInput(0, 60, 1, 100, 1);
     RunTicks(t, 250);
@@ -841,6 +874,7 @@ TEST(SequencerTransportTest, ManualLaneReplacementInvalidatesHeldCaptureGate) {
 
 TEST(SequencerTransportTest, HalfStepRecordUsesSharedOffsetAndPreservesReleaseDuration) {
     auto t = MakeTransport();
+    t.SetDrumTracks(0);  // keyboard Voices: record note lanes
     t.ApplyTransport({SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, SEQ_INPUT_LIVE_RECORD, 2, 12000, 0});
     RunTicks(t, 62);  // 11.904 ticks -> half of a 24-tick step
     t.RecordInput(0, 60, 1, 100, 1);
@@ -864,8 +898,8 @@ TEST(SequencerTransportTest, LiveLocksCaptureContainingStepWithoutChangingNotes)
     const auto& step = t.pattern().tracks[2].steps[0];
     EXPECT_EQ(step.param_locks[0].param_id, PARAM_FILTER_CUTOFF);
     EXPECT_EQ(step.param_locks[0].value, 12000);
-    EXPECT_FALSE(step.on);  // motion alone never creates notes or changes row mode
-    EXPECT_FALSE(t.pattern().tracks[2].melodic);
+    EXPECT_FALSE(step.on);  // motion alone never creates notes or pad hits
+    EXPECT_EQ(step.pad_mask, 0);
     const auto revision = t.PatternRevision();
     EXPECT_FALSE(t.RecordControl({PARAM_FILTER_CUTOFF, 2, 12000}, epoch));
     EXPECT_EQ(t.PatternRevision(), revision);
@@ -941,7 +975,7 @@ TEST(SequencerTransportTest, EvictionNoticeIdentifiesOldestAndIgnoresUpdates) {
 TEST(SequencerTransportTest, LiveLockPublicationReachesPlaybackAndComposesWithOtherEdits) {
     auto t = MakeTransport();
     t.ApplyPatternOp({SEQ_OP_PATTERN_LENGTH, 0, 0, 0, 2, 0});
-    t.ApplyPatternOp({SEQ_OP_SET_STEP, 0, 0, 1, 100, 0});
+    t.ApplyPatternOp({SEQ_OP_SET_PAD, 0, 0, 0, 100, 0});
     t.ApplyTransport({SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, SEQ_INPUT_LIVE_RECORD, 0, 12000, 0});
     RunTicks(t, 10);
     ASSERT_TRUE(t.RecordControl({PARAM_PAN, 0, 12345}, t.PatternEpoch()));
@@ -950,24 +984,24 @@ TEST(SequencerTransportTest, LiveLockPublicationReachesPlaybackAndComposesWithOt
     ASSERT_EQ(events[0].param_lock_count, 1);
     EXPECT_EQ(events[0].param_locks[0].value, 12345);
     ASSERT_TRUE(t.RecordControl({PARAM_PAN, 0, 23456}, t.PatternEpoch()));
-    t.ApplyPatternOp({SEQ_OP_SET_STEP_NOTE, 0, 0, 70, 0, 0});
+    t.ApplyPatternOp({SEQ_OP_SET_PAD, 0, 0, 0, 70, 0});
     events = RunTicks(t, 250);
     ASSERT_EQ(events.size(), 1u);
-    EXPECT_EQ(events[0].note, 70);
+    EXPECT_EQ(events[0].note, VOICE_PAD_FIRST_NOTE);
+    EXPECT_EQ(events[0].velocity, 70);
     EXPECT_EQ(events[0].param_locks[0].value, 23456);
 }
 
 TEST(SequencerTransportTest, RecordedTrackPublishesAtBoundaryIncludingLaterGateRelease) {
     auto t = MakeTransport();
+    t.SetDrumTracks(0);  // keyboard Voices: record note lanes
     t.ApplyTransport({SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, SEQ_INPUT_LIVE_RECORD, 1, 12000, 0});
     RunTicks(t, 10);
     t.RecordInput(0, 65, 1, 101, 1);
-    EXPECT_FALSE(t.PlaybackPattern().tracks[0].melodic);
     EXPECT_EQ(t.PlaybackPattern().tracks[0].steps[0].notes[0].velocity, 0);
     RunTicks(t, 114);
-    EXPECT_FALSE(t.PlaybackPattern().tracks[0].melodic);
+    EXPECT_EQ(t.PlaybackPattern().tracks[0].steps[0].notes[0].velocity, 0);
     RunTicks(t, 2);
-    EXPECT_TRUE(t.PlaybackPattern().tracks[0].melodic);
     EXPECT_EQ(t.PlaybackPattern().tracks[0].steps[0].notes[0].note, 65);
     EXPECT_EQ(t.PlaybackPattern().tracks[0].steps[0].notes[0].velocity, 101);
     const auto initial_gate = t.PlaybackPattern().tracks[0].steps[0].notes[0].gate_ticks;
@@ -981,29 +1015,30 @@ TEST(SequencerTransportTest, RecordedTrackPublishesAtBoundaryIncludingLaterGateR
 
 TEST(SequencerTransportTest, RecordingTargetChangesComposeDirtyTracksAndMotionAtOneBoundary) {
     auto t = MakeTransport();
+    t.SetDrumTracks(0);  // keyboard Voices: record note lanes
     t.pattern().tracks[15].enabled = false;
-    t.pattern().tracks[15].steps[63].note = 99;
+    t.pattern().tracks[15].steps[63].SetPad(5, 99);
     t.ApplyTransport({SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, SEQ_INPUT_LIVE_RECORD, 1, 12000, 0});
     RunTicks(t, 10);
     for (uint8_t track: {1, 3}) {
         t.ApplyPatternOp({SEQ_OP_RECORD_TARGET, track, 0, 0, 0, 0});
         t.RecordInput(0, static_cast<uint8_t>(60 + track), track, 100, 1u << track);
         ASSERT_TRUE(t.RecordControl({PARAM_PAN, track, uint16_t(10000 + track)}, t.PatternEpoch()));
-        EXPECT_FALSE(t.PlaybackPattern().tracks[track].melodic);
+        EXPECT_EQ(t.PlaybackPattern().tracks[track].steps[0].notes[0].velocity, 0);
     }
     RunTicks(t, 116);
     for (uint8_t track: {1, 3}) {
         const auto& row = t.PlaybackPattern().tracks[track];
-        EXPECT_TRUE(row.melodic);
         EXPECT_EQ(row.steps[0].notes[0].note, 60 + track);
         EXPECT_EQ(row.steps[0].param_locks[0].value, 10000 + track);
     }
     EXPECT_FALSE(t.PlaybackPattern().tracks[15].enabled);
-    EXPECT_EQ(t.PlaybackPattern().tracks[15].steps[63].note, 99);
+    EXPECT_EQ(t.PlaybackPattern().tracks[15].steps[63].PadVelocity(5), 99);
 }
 
 TEST(SequencerTransportTest, RecordedTracksComposeWithFullEditsAndReplacement) {
     auto t = MakeTransport();
+    t.SetDrumTracks(0);  // keyboard Voices: record note lanes
     t.ApplyTransport({SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, SEQ_INPUT_LIVE_RECORD, 1, 12000, 0});
     RunTicks(t, 10);
     t.RecordInput(0, 65, 1, 100, 1);
@@ -1014,14 +1049,81 @@ TEST(SequencerTransportTest, RecordedTracksComposeWithFullEditsAndReplacement) {
     t.RecordInput(0, 67, 2, 90, 1);
     auto replacement = std::make_unique<WaveX::Sequencer::Pattern>();
     replacement->length = 4;
-    replacement->tracks[0].steps[0].note = 77;
+    replacement->tracks[0].steps[0].SetPad(1, 77);
     t.ReplacePattern(*replacement);
     RunTicks(t, 1);
     EXPECT_EQ(t.PlaybackPattern().length, 4);
-    EXPECT_FALSE(t.PlaybackPattern().tracks[0].melodic);
     EXPECT_EQ(t.PlaybackPattern().tracks[0].steps[0].notes[0].velocity, 0);
-    EXPECT_EQ(t.PlaybackPattern().tracks[0].steps[0].note, 77);
+    EXPECT_EQ(t.PlaybackPattern().tracks[0].steps[0].PadVelocity(1), 77);
     t.RecordInput(0, 67, 2, 0, 0);
     RunTicks(t, 1);
     EXPECT_EQ(t.PlaybackPattern().tracks[0].steps[0].notes[0].velocity, 0);
+}
+
+// ---- Kit recording (Voice/Preset roadmap Stage 4) ----
+
+TEST(SequencerTransportTest, LiveRecordOnAKitSetsPadBitsAndVelocitiesOnTheQuantizedStep) {
+    auto t = MakeTransport();  // every Track is a kit
+    t.ApplyTransport({SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, SEQ_INPUT_LIVE_RECORD, 1, 12000, 0});
+    RunTicks(t, 100);  // 19.2 ticks -> step 1 on nearest-step capture
+    t.RecordInput(0, VOICE_PAD_FIRST_NOTE + 2, 1, 90, 1);  // snare
+    t.RecordInput(0, VOICE_PAD_FIRST_NOTE, 2, 50, 1);      // kick, softer
+    t.RecordInput(0, 90, 3, 100, 1);                       // not a kit pad: nothing recorded
+    const auto& step = t.pattern().tracks[0].steps[1];
+    EXPECT_TRUE(step.on);
+    EXPECT_EQ(step.pad_mask, 5);
+    EXPECT_EQ(step.PadVelocity(2), 90);
+    EXPECT_EQ(step.PadVelocity(0), 50);
+    EXPECT_FALSE(step.HasNoteLanes());  // never writes the melodic representation
+    // Releasing a kit hit leaves the step alone: there is no gate.
+    t.RecordInput(0, VOICE_PAD_FIRST_NOTE + 2, 1, 0, 0);
+    EXPECT_EQ(t.pattern().tracks[0].steps[1].pad_mask, 5);
+    // A harder second hit of the same pad on the same step replaces its velocity.
+    t.RecordInput(0, VOICE_PAD_FIRST_NOTE, 4, 120, 1);
+    EXPECT_EQ(t.pattern().tracks[0].steps[1].PadVelocity(0), 120);
+    EXPECT_EQ(t.pattern().tracks[0].steps[1].pad_mask, 5);
+}
+
+TEST(SequencerTransportTest, KitRecordingLeavesKeyboardTracksOnNoteLanes) {
+    auto t = MakeTransport();
+    t.SetDrumTracks(0xfffd);  // Track 2 is a keyboard Voice
+    t.ApplyPatternOp({SEQ_OP_RECORD_TARGET, 1, 0, 0, 0, 0});
+    t.ApplyTransport({SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, SEQ_INPUT_LIVE_RECORD, 1, 12000, 0});
+    t.RecordInput(0, 60, 1, 100, 1u << 1);
+    const auto& step = t.pattern().tracks[1].steps[0];
+    EXPECT_EQ(step.notes[0].note, 60);
+    EXPECT_EQ(step.pad_mask, 0);
+}
+
+TEST(SequencerTransportTest, StepRecordOnAKitAdvancesAfterAllPadsLift) {
+    auto t = MakeTransport();
+    t.ApplyTransport(
+        {SEQ_TRANSPORT_CONFIGURE, SEQ_CLOCK_INTERNAL, SEQ_INPUT_STEP_RECORD, 1, 12000, 0});
+    t.RecordInput(0, VOICE_PAD_FIRST_NOTE + 1, 1, 70, 1);
+    t.RecordInput(0, VOICE_PAD_FIRST_NOTE + 6, 2, 100, 1);
+    EXPECT_EQ(t.pattern().tracks[0].steps[0].pad_mask, (1u << 1) | (1u << 6));
+    t.RecordInput(0, VOICE_PAD_FIRST_NOTE + 1, 1, 0, 0);
+    t.RecordInput(0, VOICE_PAD_FIRST_NOTE + 6, 2, 0, 0);
+    t.RecordInput(0, VOICE_PAD_FIRST_NOTE + 15, 3, 33, 1);
+    EXPECT_EQ(t.pattern().tracks[0].steps[1].PadVelocity(15), 33);
+    EXPECT_EQ(t.pattern().tracks[0].steps[1].pad_mask, 1u << 15);
+    SeqNotesMessage reply;
+    t.BuildNotes({1, 0, 0, 0}, reply);
+    EXPECT_EQ(reply.pad_mask, (1u << 1) | (1u << 6));
+    EXPECT_EQ(reply.pad_velocity[6], 100);
+    EXPECT_TRUE(IsValidSeqNotes(reply));
+}
+
+TEST(SequencerTransportTest, LiveEraseOnAKitClearsOnlyTheHeldPad) {
+    auto t = MakeTransport();
+    auto& step = t.pattern().tracks[0].steps[0];
+    step.on = true;
+    step.SetPad(0, 100);
+    step.SetPad(2, 100);
+    t.ApplyPatternOp({SEQ_OP_PATTERN_LENGTH, 0, 0, 0, 16, 0});
+    t.ApplyTransport({SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, SEQ_INPUT_LIVE_ERASE, 1, 12000, 0});
+    t.RecordInput(0, VOICE_PAD_FIRST_NOTE + 2, 1, 100, 1);
+    RunTicks(t, 1);
+    EXPECT_EQ(t.pattern().tracks[0].steps[0].pad_mask, 1);
+    EXPECT_TRUE(t.pattern().tracks[0].steps[0].on);
 }

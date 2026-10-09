@@ -47,7 +47,7 @@ std::unique_ptr<Sequencer::Project> Example() {
     std::strcpy(p->patterns[127].name, "Hidden");
     p->patterns[127].pattern.length = 1;
     p->patterns[127].pattern.tracks[15].steps[63].param_locks[3] = {8, 65535};
-    p->patterns[127].pattern.tracks[15].steps[63].note = 127;
+    p->patterns[127].pattern.tracks[15].steps[63].SetPad(15, 127);
     auto& song = p->songs[15];
     song.used = true;
     std::strcpy(song.name, "Set finale");
@@ -144,12 +144,15 @@ TEST(ProjectFile, RoundTripSparsePatternsSongsAndSessionSettings) {
     EXPECT_TRUE(restored->quantize);
     EXPECT_FALSE(restored->patterns[0].used);
     EXPECT_EQ(restored->patterns[127].pattern.length, 1);
-    EXPECT_EQ(restored->patterns[127].pattern.tracks[15].steps[63].note, 127);
+    EXPECT_EQ(restored->patterns[127].pattern.tracks[15].steps[63].PadVelocity(15), 127);
+    EXPECT_EQ(restored->patterns[127].pattern.tracks[15].steps[63].pad_mask, 1u << 15);
     EXPECT_EQ(restored->patterns[127].pattern.tracks[15].steps[63].param_locks[3].value, 65535);
     EXPECT_EQ(restored->songs[15].tempo_bpm_x100, 14325);
     EXPECT_EQ(restored->songs[15].entries[127].pattern, 127);
     EXPECT_EQ(restored->songs[15].entries[127].repeats, 255);
-    EXPECT_LT(sizeof(Sequencer::Project), 6u * 1024u * 1024u);
+    // 128 Patterns of 52 KB each: 7.33 MiB resident in SDRAM (5.33 MiB before the
+    // Stage 4 pad data). The file bound below must stay above the full image.
+    EXPECT_LT(sizeof(Sequencer::Project), 8u * 1024u * 1024u);
 }
 TEST(ProjectFile, SceneSnapshotsRoundTripAndRemovedScenesClearReusedSlots) {
     auto p = Example();
@@ -218,7 +221,8 @@ TEST(ProjectFile, FullCapacityRoundTripStaysWithinFileAndPerAdvanceBudgets) {
         auto& slot = p->patterns[i];
         slot.used = true;
         std::strcpy(slot.name, "Pattern");
-        slot.pattern.tracks[15].steps[63].note = static_cast<uint8_t>(i);
+        slot.pattern.tracks[15].steps[63].SetPad(static_cast<uint8_t>(i % 16),
+                                                 static_cast<uint8_t>(1 + i % 127));
     }
     for (auto& song: p->songs) {
         song.used = true;
@@ -242,7 +246,8 @@ TEST(ProjectFile, FullCapacityRoundTripStaysWithinFileAndPerAdvanceBudgets) {
     ASSERT_EQ(Decode(m, *restored), Result::Done);
     for (unsigned i = 0; i < Sequencer::kMaxPatterns; ++i) {
         EXPECT_TRUE(restored->patterns[i].used);
-        EXPECT_EQ(restored->patterns[i].pattern.tracks[15].steps[63].note, i);
+        EXPECT_EQ(restored->patterns[i].pattern.tracks[15].steps[63].PadVelocity(i % 16),
+                  1 + i % 127);
     }
     EXPECT_EQ(restored->songs[15].entries[127].pattern, 127);
 }
@@ -387,7 +392,8 @@ TEST(ProjectFile, MissingMandatoryTablesAndIncompatibleFileVersionsAreRejected) 
                               uint16_t{0x0200},
                               uint16_t{0x0201},
                               uint16_t{0x02ff},
-                              uint16_t{0x0301},
+                              uint16_t{0x0300},
+                              uint16_t{0x0302},
                               uint16_t{0x0400}}) {
         auto m = valid;
         Wxcf::detail::WriteU16LE(m.bytes.data() + 6, version);
@@ -403,16 +409,27 @@ TEST(ProjectFile, MissingMandatoryTablesAndIncompatibleFileVersionsAreRejected) 
 }
 }  // namespace
 
-TEST(ProjectFile, MelodicLanesRoundTrip) {
+TEST(ProjectFile, MelodicLanesAndKitPadsRoundTripIndependently) {
     auto p = Example();
-    auto& row = p->patterns[127].pattern.tracks[15];
-    row.melodic = true;
-    row.steps[63].notes[3] = {0, 127, 32767};
+    auto& step = p->patterns[127].pattern.tracks[15].steps[63];
+    step.notes[3] = {0, 127, 32767};
+    for (uint8_t pad = 0; pad < 16; ++pad)
+        step.SetPad(pad, static_cast<uint8_t>(8 * pad + 1));
     auto m = Encode(*p);
     auto restored = std::make_unique<Sequencer::Project>();
     ASSERT_EQ(Decode(m, *restored), Result::Done);
-    EXPECT_TRUE(restored->patterns[127].pattern.tracks[15].melodic);
-    EXPECT_EQ(restored->patterns[127].pattern.tracks[15].steps[63].notes[3].gate_ticks, 32767);
+    const auto& got = restored->patterns[127].pattern.tracks[15].steps[63];
+    EXPECT_EQ(got.notes[3].gate_ticks, 32767);
+    EXPECT_EQ(got.pad_mask, 0xffffu);
+    for (uint8_t pad = 0; pad < 16; ++pad)
+        EXPECT_EQ(got.PadVelocity(pad), 8 * pad + 1);
+}
+TEST(ProjectFile, NonCanonicalPadDataIsRejected) {
+    auto p = Example();
+    p->patterns[127].pattern.tracks[15].steps[0].pad_mask = 1;  // bit without a velocity
+    Memory out;
+    ProjectFile::Encoder encoder(out.Io(), *p);
+    EXPECT_EQ(AdvanceAll(encoder, out), Result::Invalid);
 }
 
 TEST(ProjectFile, EiiPreparationRoundTripAndUnknownFlagsAreRejected) {
@@ -572,10 +589,10 @@ TEST(ProjectFile, FullPoolTableRoundTripsEveryCapacitySlot) {
 }
 // Stage 3 reset: Project 2.0 and 2.1 files are refused outright, whatever
 // their chunks hold, and the decoder is left without a complete document.
-TEST(ProjectFile, FilesOlderThanThreeZeroAreRefusedWithNoReadCompatibility) {
-    EXPECT_EQ(ProjectFile::kVersion, 0x0300);
+TEST(ProjectFile, FilesOlderThanThreeOneAreRefusedWithNoReadCompatibility) {
+    EXPECT_EQ(ProjectFile::kVersion, 0x0301);
     auto p = Example();
-    for (const uint16_t older: {uint16_t{0x0200}, uint16_t{0x0201}}) {
+    for (const uint16_t older: {uint16_t{0x0200}, uint16_t{0x0201}, uint16_t{0x0300}}) {
         auto m = Encode(*p);
         Wxcf::detail::WriteU16LE(m.bytes.data() + 6, older);
         for (size_t offset = Wxcf::kHeaderSize; offset + 8 <= m.bytes.size();) {

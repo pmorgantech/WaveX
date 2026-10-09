@@ -65,7 +65,12 @@ TEST(PatternFileTest, RoundTripsEveryFieldAndHiddenSteps) {
         for (uint8_t i = 0; i < 64; ++i) {
             auto& s = p.tracks[t].steps[i];
             s.on = i % 2;
-            s.note = (t + i) % 128;
+            for (uint8_t pad = 0; pad < 16; ++pad)
+                if ((t + i + pad) % 3 == 0)
+                    s.SetPad(pad, static_cast<uint8_t>(1 + (t * 7 + i * 3 + pad * 5) % 127));
+            s.notes[i % 4] = {static_cast<uint8_t>((t + i) % 128),
+                              static_cast<uint8_t>(1 + i % 127),
+                              static_cast<uint16_t>(i * 7)};
             s.velocity = (t * 9 + i) % 128;
             s.probability = i;
             s.micro_offset = static_cast<int16_t>(i % 2 ? -32768 : 32767);
@@ -76,7 +81,7 @@ TEST(PatternFileTest, RoundTripsEveryFieldAndHiddenSteps) {
                                     static_cast<uint16_t>(t * 4000 + i + k)};
         }
     }
-    p.tracks[15].steps[63].note = 127;
+    p.tracks[15].steps[63].SetPad(15, 127);
     auto m = encoded(p);
     EXPECT_EQ(m.bytes.size(), PatternFile::kFileBytes);
     Sequencer::Pattern copy;
@@ -89,6 +94,10 @@ TEST(PatternFileTest, RoundTripsEveryFieldAndHiddenSteps) {
     for (int t = 0; t < 16; ++t) {
         EXPECT_EQ(copy.tracks[t].enabled, p.tracks[t].enabled);
         for (int s = 0; s < 64; ++s) {
+            EXPECT_EQ(copy.tracks[t].steps[s].pad_mask, p.tracks[t].steps[s].pad_mask);
+            for (uint8_t pad = 0; pad < 16; ++pad)
+                EXPECT_EQ(copy.tracks[t].steps[s].PadVelocity(pad),
+                          p.tracks[t].steps[s].PadVelocity(pad));
             uint8_t a[PatternFile::kStepBytes], b[PatternFile::kStepBytes];
             PatternFile::EncodeStep(p.tracks[t].steps[s], a);
             PatternFile::EncodeStep(copy.tracks[t].steps[s], b);
@@ -120,17 +129,18 @@ TEST(PatternFileTest, RejectsEveryTruncatedPrefixAndIoFailure) {
 TEST(PatternFileTest, RejectsInvalidMetadataStepsAndDuplicateChunks) {
     auto full = encoded(Sequencer::Pattern{});
     const std::pair<size_t, uint8_t> bad[] = {{4, 1},
-                                              {7, 2},
+                                              {7, 1},  // older major version
                                               {44, 0},
                                               {45, 6},
                                               {46, 49},
                                               {47, 1},
                                               {56, 4},
                                               {57, 2},
-                                              {58, 128},
-                                              {59, 128},
-                                              {60, 101},
-                                              {63, 9}};
+                                              {58, 128},  // velocity
+                                              {59, 101},  // probability
+                                              {62, 9},    // retrig count
+                                              {92, 1},    // pad bit with no velocity
+                                              {94, 1}};   // pad velocity with no pad bit
     for (auto mutation: bad) {
         auto m = full;
         m.bytes[mutation.first] = mutation.second;
@@ -177,36 +187,52 @@ TEST(PatternFileTest, NamesAndDuplicateLocksCannotEnterAFile) {
 }
 }  // namespace
 
-TEST(PatternFileTest, FourLanesAndLegacyRecordsClearReusedScratch) {
+TEST(PatternFileTest, FourLanesAndBothRepresentationsPersistIndependently) {
     Sequencer::Pattern p;
-    p.tracks[15].melodic = true;
-    auto& notes = p.tracks[15].steps[63].notes;
+    auto& step = p.tracks[15].steps[63];
     for (uint8_t i = 0; i < 4; ++i)
-        notes[i] = {static_cast<uint8_t>(i * 40), 127, static_cast<uint16_t>(i * 100)};
+        step.notes[i] = {static_cast<uint8_t>(i * 40), 127, static_cast<uint16_t>(i * 100)};
+    step.SetPad(0, 1);
+    step.SetPad(9, 100);
+    step.SetPad(15, 127);
     auto m = encoded(p);
     char name[24]{};
     Sequencer::Pattern copy;
     ASSERT_EQ(decode(m, copy, name), Result::Done);
-    EXPECT_TRUE(copy.tracks[15].melodic);
-    EXPECT_EQ(copy.tracks[15].steps[63].notes[3].gate_ticks, 300);
-    // Construct an actual 1.0 file by stripping each new lane payload.
-    Memory old;
-    old.bytes.insert(old.bytes.end(), m.bytes.begin(), m.bytes.begin() + 48);
-    for (unsigned t = 0; t < 16; ++t) {
-        const size_t offset = 48 + t * (8 + PatternFile::kTrackBytes);
-        old.bytes.insert(old.bytes.end(), m.bytes.begin() + offset, m.bytes.begin() + offset + 9);
-        auto* header = old.bytes.data() + old.bytes.size() - 9;
-        Wxcf::detail::WriteU16LE(header + 2, 0x0100);
-        Wxcf::detail::WriteU32LE(header + 4, 1281);
-        header[8] &= 1;
-        for (unsigned step = 0; step < 64; ++step) {
-            const auto begin = m.bytes.begin() + offset + 9 + step * PatternFile::kStepBytes;
-            old.bytes.insert(old.bytes.end(), begin, begin + 20);
-        }
+    const auto& got = copy.tracks[15].steps[63];
+    EXPECT_EQ(got.notes[3].gate_ticks, 300);
+    EXPECT_EQ(got.pad_mask, 1u | (1u << 9) | (1u << 15));
+    EXPECT_EQ(got.PadVelocity(0), 1);
+    EXPECT_EQ(got.PadVelocity(9), 100);
+    EXPECT_EQ(got.PadVelocity(15), 127);
+    EXPECT_EQ(got.PadVelocity(8), 0);
+}
+TEST(PatternFileTest, PackedPadVelocitiesAreLosslessAndIndependent) {
+    Sequencer::Step s;
+    for (uint8_t pad = 0; pad < 16; ++pad)
+        s.SetPad(pad, static_cast<uint8_t>(127 - pad * 8));
+    for (uint8_t pad = 0; pad < 16; ++pad)
+        EXPECT_EQ(s.PadVelocity(pad), 127 - pad * 8) << int(pad);
+    s.SetPad(7, 0);
+    EXPECT_FALSE(s.PadOn(7));
+    EXPECT_EQ(s.PadVelocity(7), 0);
+    EXPECT_EQ(s.PadVelocity(6), 127 - 6 * 8);
+    EXPECT_EQ(s.PadVelocity(8), 127 - 8 * 8);
+    EXPECT_TRUE(s.PadsCanonical());
+    s.SetPad(3, 128);  // out of range: ignored
+    EXPECT_EQ(s.PadVelocity(3), 127 - 3 * 8);
+    EXPECT_EQ(sizeof(Sequencer::Step::pad_velocity_packed), 14u);
+}
+TEST(PatternFileTest, OlderVersionsAreRefused) {
+    for (const uint16_t old_version: {uint16_t{0x0100}, uint16_t{0x0101}}) {
+        auto m = encoded(Sequencer::Pattern{});
+        Wxcf::detail::WriteU16LE(m.bytes.data() + 6, old_version);  // file header
+        Sequencer::Pattern p;
+        char name[24]{};
+        EXPECT_EQ(decode(m, p, name), Result::Invalid) << old_version;
+        // A current file header with an old Track chunk is refused too.
+        auto chunk = encoded(Sequencer::Pattern{});
+        Wxcf::detail::WriteU16LE(chunk.bytes.data() + 48 + 2, old_version);
+        EXPECT_EQ(decode(chunk, p, name), Result::Invalid) << old_version;
     }
-    Wxcf::detail::WriteU32LE(old.bytes.data() + 8, static_cast<uint32_t>(old.bytes.size()));
-    ASSERT_EQ(decode(old, copy, name), Result::Done);
-    EXPECT_FALSE(copy.tracks[15].melodic);
-    for (const auto& n: copy.tracks[15].steps[63].notes)
-        EXPECT_EQ(n.velocity, 0);
 }

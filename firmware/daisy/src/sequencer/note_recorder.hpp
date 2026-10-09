@@ -39,7 +39,8 @@ class NoteRecorder {
                uint8_t note,
                uint32_t serial,
                uint8_t velocity,
-               uint16_t tracks) {
+               uint16_t tracks,
+               uint16_t drum_tracks = 0) {
         if (!mode || track_ >= kMaxTracks)
             return false;
         if (!velocity) {
@@ -77,7 +78,12 @@ class NoteRecorder {
         if (mode == 3)
             return false;
         auto& row = pattern.tracks[track_];
-        row.melodic = true;
+        const bool drum = RowIsDrum(drum_tracks, track_);
+        const uint8_t pad = static_cast<uint8_t>(note - Protocol::VOICE_PAD_FIRST_NOTE);
+        if (drum && (note < Protocol::VOICE_PAD_FIRST_NOTE || pad >= kPadCount)) {
+            key->active = false;  // not a kit pad: nothing to record, key stays monitor-only
+            return false;
+        }
         const auto interval = StepIntervalTicks(pattern.scale);
         double capture_tick = std::max(0.0, tick);
         if (mode == 2) {
@@ -89,6 +95,20 @@ class NoteRecorder {
             step_ = static_cast<uint8_t>(static_cast<uint64_t>(grid) % pattern.length);
         }
         auto& step = row.steps[step_];
+        if (drum) {
+            // A kit hit sets its pad bit and that pad's velocity on the
+            // quantized step; there is no gate, so nothing is left to capture
+            // on release.
+            const bool empty_step = step.pad_mask == 0;
+            if (empty_step && mode == 2)
+                step.micro_offset = static_cast<int16_t>(std::lround(
+                    std::fmod(capture_tick, interval) -
+                    (!quantize && step_ % 2 ? interval * (pattern.swing - 50) / 50.0 : 0.0)));
+            step.SetPad(pad, velocity);
+            step.on = true;
+            key->step = step_;
+            return true;
+        }
         uint8_t lane = kNoteLanes;
         bool empty = true;
         for (uint8_t i = 0; i < kNoteLanes; ++i) {
@@ -123,9 +143,22 @@ class NoteRecorder {
             if (k.active && released(k.source, k.note, k.serial))
                 k.active = false;
     }
-    bool Erase(Pattern& pattern, uint8_t step) {
+    bool Erase(Pattern& pattern, uint8_t step_index, bool drum = false) {
         bool changed = false;
-        for (auto& n: pattern.tracks[track_].steps[step].notes)
+        auto& step = pattern.tracks[track_].steps[step_index];
+        if (drum) {
+            for (const auto& k: keys_) {
+                const uint8_t pad = static_cast<uint8_t>(k.note - Protocol::VOICE_PAD_FIRST_NOTE);
+                if (k.active && k.note >= Protocol::VOICE_PAD_FIRST_NOTE && step.PadOn(pad)) {
+                    step.SetPad(pad, 0);
+                    changed = true;
+                }
+            }
+            if (changed && !step.pad_mask && !step.HasNoteLanes())
+                step.on = false;
+            return changed;
+        }
+        for (auto& n: step.notes)
             for (const auto& k: keys_)
                 if (k.active && n.velocity && n.note == k.note) {
                     n.velocity = 0;

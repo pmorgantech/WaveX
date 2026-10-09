@@ -212,6 +212,8 @@ uint16_t BoundSample(uint8_t track);
 // the Track holds nothing, or holds a Built voice whose name is the
 // bound sample's own metadata and already known to the frontend.
 const char* TrackName(uint8_t track);
+// True when the Voice bound to the Track is a kit (VoiceMode::Drum). Main loop only.
+bool TrackIsKit(uint8_t track);
 // A Pool sample is going away (the user unloaded it): drop every zone on
 // every Track that names it (and the Track's binding if that empties it), so
 // no note resolves to a freed block. The engine calls this before it

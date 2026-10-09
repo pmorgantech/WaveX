@@ -15,7 +15,10 @@ constexpr uint16_t kFileType = 6;
 // 3.0: the stored-format reset (Voice/Preset roadmap Stage 3). Projects written
 // before it (2.0 and 2.1, with their retired Bank Select map and 32-slot Voice
 // table) are refused, never converted, and the user recreates them.
-constexpr uint16_t kVersion = 0x0300;
+// 3.1: embedded Patterns use the 2.0 step record (pad masks and per-pad
+// velocities, no per-row melodic flag; Voice/Preset roadmap Stage 4). 3.0
+// Projects are refused, never converted.
+constexpr uint16_t kVersion = 0x0301;
 constexpr uint32_t kVoiceMaskBytes = VoiceSlotMask::kWords * 4;
 constexpr uint32_t kMaxFileBytes = 8 * 1024 * 1024;
 constexpr uint32_t kHeadBytes = 36, kTrackBytes = 20, kPatternPrefixBytes = 44;
@@ -265,7 +268,7 @@ class Encoder {
                 b[25] = static_cast<uint8_t>(pattern.scale);
                 b[26] = pattern.swing;
                 for (uint8_t t = 0; t < kMaxTracks; ++t)
-                    b[28 + t] = pattern.tracks[t].enabled | (pattern.tracks[t].melodic ? 2 : 0);
+                    b[28 + t] = pattern.tracks[t].enabled;
                 if (writer_.BeginChunk(static_cast<uint16_t>(0x200 + index_),
                                        kVersion,
                                        kPatternBytes) != Wxcf::Result::Ok ||
@@ -470,7 +473,7 @@ class Decoder {
                 auto& step = p_.patterns[index_]
                                  .pattern.tracks[(record_ - 1) / kMaxSteps]
                                  .steps[(record_ - 1) % kMaxSteps];
-                if (!PatternFile::DecodeStep(b, step, true))
+                if (!PatternFile::DecodeStep(b, step))
                     return Fail(Result::Invalid);
                 if (++record_ > kMaxTracks * kMaxSteps)
                     record_ = 0;
@@ -636,10 +639,9 @@ class Decoder {
                 pattern.length > kMaxSteps || b[25] > 5 || b[26] < 50 || b[26] > 75 || b[27])
                 return Fail(Result::Invalid);
             for (uint8_t t = 0; t < kMaxTracks; ++t) {
-                if (b[28 + t] > 3)
+                if (b[28 + t] > 1)
                     return Fail(Result::Invalid);
-                pattern.tracks[t].enabled = (b[28 + t] & 1) != 0;
-                pattern.tracks[t].melodic = (b[28 + t] & 2) != 0;
+                pattern.tracks[t].enabled = b[28 + t] != 0;
             }
             slot.used = true;
             song_ = false;

@@ -1818,7 +1818,7 @@ TEST_F(SfzLoaderTest, ProjectSessionSaveNewRecallPreservesEditsMixAndHiddenSteps
     transport.Init(48000, 48);
     transport.ApplyTransport(
         {SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, SEQ_INPUT_STEP_RECORD, 2, 14325, 0});
-    transport.ApplyPatternOp({SEQ_OP_SET_STEP_NOTE, 15, 63, 120, 0, 0});
+    transport.ApplyPatternOp({SEQ_OP_SET_PAD, 15, 63, 7, 120, 0});
     MixerControlHandoff mixer;
     mixer.Init();
     mixer.Update({MIX_OP_SET_GAIN, 0, 5300});
@@ -1855,7 +1855,7 @@ TEST_F(SfzLoaderTest, ProjectSessionSaveNewRecallPreservesEditsMixAndHiddenSteps
     EXPECT_STREQ(SfzLoader::TrackName(0), "kit.sfz");
     ASSERT_NE(MockFatFS::Instance().GetFile("0:/wavex/projects/Night.wxp"), nullptr);
     ASSERT_NE(MockFatFS::Instance().GetFile("0:/wavex/projects/Night/voice01.wxv"), nullptr);
-    EXPECT_EQ(session.Current()->patterns[0].pattern.tracks[15].steps[63].note, 120);
+    EXPECT_EQ(session.Current()->patterns[0].pattern.tracks[15].steps[63].PadVelocity(7), 120);
     ASSERT_TRUE(session.Request(ProjectRequest(1002, PROJECT_NEW)));
     RunProject(session, exchange, transport);
     ASSERT_EQ(session.Status().error, PROJECT_OK);
@@ -1880,12 +1880,23 @@ TEST_F(SfzLoaderTest, ProjectSessionSaveNewRecallPreservesEditsMixAndHiddenSteps
     EXPECT_EQ(transport.SessionSettings().quantize, 2);
     EXPECT_DOUBLE_EQ(transport.TempoBpm(), 143.25);
     EXPECT_EQ(transport.InputMode(), SEQ_INPUT_STEP_RECORD);
-    EXPECT_EQ(transport.pattern().tracks[15].steps[63].note, 120);
+    EXPECT_EQ(transport.pattern().tracks[15].steps[63].PadVelocity(7), 120);
     EXPECT_FALSE(transport.IsPlaying());
     EXPECT_EQ(mixer.Read({777, 0}).gain, 5300);
     EXPECT_EQ(mixer.Read({778, MIX_MASTER_TRACK}).gain, 5700);
     EXPECT_TRUE(mixer.Pending().tracks[15].mute);
     EXPECT_FLOAT_EQ(mixer.Pending().tracks[15].pan_offset, 1);
+}
+TEST_F(SfzLoaderTest, TrackIsKitReportsTheBoundVoiceMode) {
+    ASSERT_TRUE(Load(0));
+    EXPECT_FALSE(SfzLoader::TrackIsKit(3));  // nothing bound
+    EXPECT_FALSE(SfzLoader::TrackIsKit(16));
+    const auto kit = SfzLoader::CreateVoice(pool_, "Kit mode", VoiceMode::Drum);
+    ASSERT_NE(kit, 0u);
+    const auto* voices = SfzLoader::WorkingVoices();
+    ASSERT_TRUE(SfzLoader::AssignVoice(pool_, 4, kit, voices->Find(kit)->revision));
+    EXPECT_TRUE(SfzLoader::TrackIsKit(4));
+    EXPECT_FALSE(SfzLoader::TrackIsKit(3));
 }
 TEST_F(SfzLoaderTest, ProjectSessionFailuresKeepTheLiveSessionAndCleanOwnedFiles) {
     project_stop_allowed = true;
@@ -1998,7 +2009,7 @@ TEST_F(SfzLoaderTest, ProjectSessionRetainsInactiveSlotsAndRefusesNoMemoryOrRepl
     std::strcpy(expanded->name, "With songs");
     expanded->patterns[127].used = true;
     std::strcpy(expanded->patterns[127].name, "Ending");
-    expanded->patterns[127].pattern.tracks[15].steps[63].note = 101;
+    expanded->patterns[127].pattern.tracks[15].steps[63].SetPad(7, 101);
     expanded->songs[15].used = true;
     std::strcpy(expanded->songs[15].name, "Set");
     expanded->songs[15].length = 1;
@@ -2015,7 +2026,7 @@ TEST_F(SfzLoaderTest, ProjectSessionRetainsInactiveSlotsAndRefusesNoMemoryOrRepl
     RunProject(session, exchange, transport);
     ASSERT_EQ(session.Status().error, PROJECT_OK);
     EXPECT_TRUE(session.Current()->patterns[127].used);
-    EXPECT_EQ(session.Current()->patterns[127].pattern.tracks[15].steps[63].note, 101);
+    EXPECT_EQ(session.Current()->patterns[127].pattern.tracks[15].steps[63].PadVelocity(7), 101);
     EXPECT_EQ(session.Current()->songs[15].entries[0].pattern, 127);
     EXPECT_EQ(session.Current()->songs[15].entries[0].repeats, 8);
     wxsamp_stats_t stats;
@@ -2064,13 +2075,13 @@ TEST_F(SfzLoaderTest, ProjectPatternSlotsPreserveEditsAndSurviveProjectRecall) {
                                            {StopProjectTestVoices, PublishProjectTest});
     transport.ApplyTransport(
         {SEQ_TRANSPORT_CONFIGURE, SEQ_CLOCK_MIDI, SEQ_INPUT_STEP_RECORD, 1, 14750, 0});
-    transport.ApplyPatternOp({SEQ_OP_SET_STEP_NOTE, 15, 63, 101, 0, 0});
+    transport.ApplyPatternOp({SEQ_OP_SET_PAD, 15, 63, 7, 101, 0});
     transport.ApplyPatternOp({SEQ_OP_SET_PARAM_LOCK_SLOT, 15, 63, PARAM_FILTER_CUTOFF, 333, 3});
     ASSERT_TRUE(session.RequestPattern(SlotRequest(5000, SEQ_SLOT_COPY, 127, "Variation")));
     EXPECT_FALSE(session.Request(ProjectRequest(5001, PROJECT_NEW)));
     RunProject(session, exchange, transport);
     ASSERT_EQ(session.Patterns().Status().error, SEQ_SLOT_OK);
-    EXPECT_EQ(session.Current()->patterns[127].pattern.tracks[15].steps[63].note, 101);
+    EXPECT_EQ(session.Current()->patterns[127].pattern.tracks[15].steps[63].PadVelocity(7), 101);
     EXPECT_EQ(session.Current()->patterns[127].pattern.tracks[15].steps[63].param_locks[3].value,
               333);
     EXPECT_EQ(session.Current()->active_pattern, 0);
@@ -2079,18 +2090,18 @@ TEST_F(SfzLoaderTest, ProjectPatternSlotsPreserveEditsAndSurviveProjectRecall) {
     ASSERT_TRUE(session.RequestPattern(SlotRequest(5003, SEQ_SLOT_SELECT, 1)));
     RunProject(session, exchange, transport);
     EXPECT_EQ(session.Current()->active_pattern, 1);
-    EXPECT_EQ(transport.pattern().tracks[15].steps[63].note, VOICE_PAD_FIRST_NOTE);
+    EXPECT_EQ(transport.pattern().tracks[15].steps[63].pad_mask, 0);
     EXPECT_DOUBLE_EQ(transport.TempoBpm(), 147.5);
     EXPECT_TRUE(transport.UsingMidiSync());
     EXPECT_EQ(transport.InputMode(), SEQ_INPUT_STEP_RECORD);
-    transport.ApplyPatternOp({SEQ_OP_SET_STEP_NOTE, 15, 63, 99, 0, 0});
+    transport.ApplyPatternOp({SEQ_OP_SET_PAD, 15, 63, 7, 99, 0});
     ASSERT_TRUE(session.RequestPattern(SlotRequest(5004, SEQ_SLOT_RENAME, 1, "Bridge")));
     RunProject(session, exchange, transport);
     EXPECT_STREQ(WaveX::PatternStore::CurrentName(), "Bridge");
     ASSERT_TRUE(session.RequestPattern(SlotRequest(5005, SEQ_SLOT_SELECT, 127)));
     RunProject(session, exchange, transport);
-    EXPECT_EQ(transport.pattern().tracks[15].steps[63].note, 101);
-    EXPECT_EQ(session.Current()->patterns[1].pattern.tracks[15].steps[63].note, 99);
+    EXPECT_EQ(transport.pattern().tracks[15].steps[63].PadVelocity(7), 101);
+    EXPECT_EQ(session.Current()->patterns[1].pattern.tracks[15].steps[63].PadVelocity(7), 99);
     VoiceArpOpMessage arp;
     arp.request_id = 5090;
     arp.track = 15;
@@ -2115,7 +2126,7 @@ TEST_F(SfzLoaderTest, ProjectPatternSlotsPreserveEditsAndSurviveProjectRecall) {
     EXPECT_FALSE(SfzLoader::OnArpOp(arp));  // pre-recall edit revision is fenced
     ASSERT_TRUE(session.RequestPattern(SlotRequest(5009, SEQ_SLOT_SELECT, 1)));
     RunProject(session, exchange, transport);
-    EXPECT_EQ(transport.pattern().tracks[15].steps[63].note, 99);
+    EXPECT_EQ(transport.pattern().tracks[15].steps[63].PadVelocity(7), 99);
     EXPECT_STREQ(WaveX::PatternStore::CurrentName(), "Bridge");
     EXPECT_FALSE(transport.IsPlaying());
 }
@@ -2288,7 +2299,7 @@ TEST_F(SfzLoaderTest, ProjectPatternMemoryRefusalReturnsExchangeAndKeepsWorkingD
     WaveX::Sequencer::PatternExchange exchange;
     WaveX::Sequencer::SequencerTransport transport;
     transport.Init(48000, 48);
-    transport.ApplyPatternOp({SEQ_OP_SET_STEP_NOTE, 15, 63, 119, 0, 0});
+    transport.ApplyPatternOp({SEQ_OP_SET_PAD, 15, 63, 7, 119, 0});
     MixerControlHandoff mixer;
     WaveX::Storage::BankSession bank(memory_, pool_, io_.data(), io_.size(), {nullptr, nullptr});
     WaveX::Storage::ProjectSession session(memory_,
@@ -2308,7 +2319,7 @@ TEST_F(SfzLoaderTest, ProjectPatternMemoryRefusalReturnsExchangeAndKeepsWorkingD
     EXPECT_EQ(session.Patterns().Status().error, SEQ_SLOT_NO_MEMORY);
     EXPECT_EQ(session.Current(), nullptr);
     EXPECT_EQ(exchange.state(), WaveX::Sequencer::PatternExchange::State::Idle);
-    EXPECT_EQ(transport.pattern().tracks[15].steps[63].note, 119);
+    EXPECT_EQ(transport.pattern().tracks[15].steps[63].PadVelocity(7), 119);
     memory_.release(&occupied);
     ASSERT_TRUE(session.RequestPattern(SlotRequest(5201, SEQ_SLOT_COPY, 127, "Copy")));
     RunProject(session, exchange, transport);
@@ -2343,7 +2354,7 @@ TEST_F(SfzLoaderTest, ProjectPatternQueueAllowsEditsAndReturnsOutgoingSnapshot) 
     file.request_id = 5399;
     file.op = SEQ_FILE_NEW;
     EXPECT_FALSE(WaveX::PatternStore::Request(file, exchange));
-    transport.ApplyPatternOp({SEQ_OP_SET_STEP_NOTE, 15, 63, 110, 0, 0});
+    transport.ApplyPatternOp({SEQ_OP_SET_PAD, 15, 63, 7, 110, 0});
     TriggerEvent events[32];
     for (int i = 0; i < 200 && session.Busy(); ++i) {
         transport.Tick(events, 32);
@@ -2352,8 +2363,8 @@ TEST_F(SfzLoaderTest, ProjectPatternQueueAllowsEditsAndReturnsOutgoingSnapshot) 
     }
     ASSERT_FALSE(session.Busy());
     EXPECT_EQ(session.Current()->active_pattern, 1);
-    EXPECT_EQ(session.Current()->patterns[0].pattern.tracks[15].steps[63].note, 110);
-    EXPECT_EQ(transport.pattern().tracks[15].steps[63].note, VOICE_PAD_FIRST_NOTE);
+    EXPECT_EQ(session.Current()->patterns[0].pattern.tracks[15].steps[63].PadVelocity(7), 110);
+    EXPECT_EQ(transport.pattern().tracks[15].steps[63].pad_mask, 0);
     EXPECT_TRUE(transport.IsPlaying());
     EXPECT_EQ(session.Patterns().Status().queued_pattern, 0xff);
     ASSERT_TRUE(session.RequestPattern(SlotRequest(5302, SEQ_SLOT_LAUNCH, 0)));

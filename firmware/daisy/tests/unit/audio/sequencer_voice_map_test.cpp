@@ -357,11 +357,14 @@ TEST(SequencerVoiceAlignment, EightTracksKeepIdenticalSamplePhaseAcrossRepeatedS
             if (track >= 8)
                 continue;
             map.PrepareTrack(track, voice, resolver);
-            for (uint8_t step = 0; step < 16; step += 2)
+            for (uint8_t step = 0; step < 16; step += 2) {
                 pattern.tracks[track].steps[step].on = true;
+                pattern.tracks[track].steps[step].SetPad(0, 100);
+            }
         }
         WaveX::Sequencer::SequencerScheduler scheduler;
         scheduler.Init(48000, block_size);
+        scheduler.SetDrumTracks(0xffff);
         scheduler.SetTempo(bpm);
         scheduler.SetPattern(&pattern);
         scheduler.Start();
@@ -439,4 +442,53 @@ TEST_F(SequencerVoiceMapTest, AdmissionMetadataMatchesChannelCostAndChoke) {
             EXPECT_EQ(description.layers[i].choke, p.choke_group);
         }
     }
+}
+
+// Stage 4: the bound Voice's mode alone decides how a Track row plays; the
+// Pattern keeps both representations and switching the Voice loses neither.
+TEST_F(SequencerVoiceMapTest, DrumTracksFollowTheBoundVoiceModeAndSelectTheRowRepresentation) {
+    EXPECT_EQ(map.DrumTracks(), 0);  // nothing prepared: every row is a note row
+    auto kit = voice;
+    kit.mode = VoiceMode::Drum;
+    auto keys = voice;
+    keys.mode = VoiceMode::Keyboard;
+    map.PrepareTrack(1, kit, resolver);
+    map.PrepareTrack(2, keys, resolver);
+    EXPECT_EQ(map.DrumTracks(), 1u << 1);
+
+    WaveX::Sequencer::Pattern pattern;
+    pattern.length = 1;
+    for (uint8_t track: {1, 2}) {
+        auto& step = pattern.tracks[track].steps[0];
+        step.on = true;
+        step.SetPad(4, 80);
+        step.notes[0] = {64, 90, 24};
+    }
+    WaveX::Sequencer::SequencerScheduler scheduler;
+    scheduler.Init(48000, 48);
+    scheduler.SetPattern(&pattern);
+    scheduler.SetDrumTracks(map.DrumTracks());
+    scheduler.Start();
+    WaveX::Sequencer::TriggerEvent events[16];
+    ASSERT_EQ(scheduler.Process(events, 16), 2u);
+    EXPECT_EQ(events[0].track, 1);
+    EXPECT_EQ(events[0].note, WaveX::Protocol::VOICE_PAD_FIRST_NOTE + 4);
+    EXPECT_EQ(events[0].velocity, 80);
+    EXPECT_EQ(events[1].track, 2);
+    EXPECT_EQ(events[1].note, 64);
+    EXPECT_EQ(events[1].lane, 0);
+
+    // Track 2 is rebound to the kit and Track 1 to a keyboard Voice.
+    map.PrepareTrack(1, keys, resolver);
+    map.PrepareTrack(2, kit, resolver);
+    EXPECT_EQ(map.DrumTracks(), 1u << 2);
+    scheduler.SetDrumTracks(map.DrumTracks());
+    scheduler.Start();
+    ASSERT_EQ(scheduler.Process(events, 16), 2u);
+    EXPECT_EQ(events[0].track, 1);
+    EXPECT_EQ(events[0].note, 64);
+    EXPECT_EQ(events[1].track, 2);
+    EXPECT_EQ(events[1].note, WaveX::Protocol::VOICE_PAD_FIRST_NOTE + 4);
+    EXPECT_EQ(pattern.tracks[1].steps[0].PadVelocity(4), 80);
+    EXPECT_EQ(pattern.tracks[2].steps[0].notes[0].note, 64);
 }

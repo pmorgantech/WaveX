@@ -20,6 +20,20 @@ slot. Create/Copy never overwrite an occupied slot; selection preserves tempo,
 clock/input settings, Voices, mixer state, Solo and existing voice lifetimes.
 The UI displays slots 1–128; storage and protocol use 0–127.
 
+## Pattern file format
+
+The standalone Pattern file is WXCF type 5, version **2.0**
+([pattern_file.hpp](../../firmware/shared/wxcf/pattern_file.hpp)); the same
+51-byte step record is embedded in Project 3.1. Older Pattern versions are
+refused, never converted. A step record holds on, default velocity,
+probability, micro offset, retrigs, four locks, four note lanes, a 16-bit pad
+mask and sixteen pad velocities packed 7 bits each into 14 bytes (lossless for
+MIDI velocity). Equal content has an equal byte image: a pad bit is set exactly
+when its velocity is 1-127, and a record that disagrees is invalid. There is no
+per-row melodic flag; the note-lane and pad representations both persist, and
+the Voice bound to the Track decides which one plays and is shown. A native
+Pattern is about 56 KiB and a full Project 7.33 MiB.
+
 ## Operation boundary
 
 Create, Copy, Rename and the explicit stopped Select operation require a

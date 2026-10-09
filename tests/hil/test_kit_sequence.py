@@ -13,7 +13,6 @@ from test_project_files import empty_project  # noqa: F401
 from test_sequencer_tracks import (  # noqa: F401
     sequence_samples as sequence_samples_fixture,
 )
-from wavex_target import GM_PAD_FIRST_NOTE
 
 
 @pytest.mark.both
@@ -107,11 +106,11 @@ def test_full_kit_and_pad_pattern_round_trip(
     esp.wait_state(seqready=1, seqtempo=12000)
     for step in range(1, 17):
         esp.page("FOCUS", 3, step)
-        esp.wait_state(seqready=1, seqtrack=3)
-        esp.page("NOTE", GM_PAD_FIRST_NOTE - 1 + step)
-        esp.wait_state(seqready=1, seqnote=GM_PAD_FIRST_NOTE - 1 + step)
-        esp.page("TOGGLE")
-        esp.wait_state(seqready=1, seqbits=(1 << step) - 1)
+        esp.wait_state(seqready=1, seqtrack=3, seqkit=1)
+        esp.page("PAD", step)
+        esp.wait_state(seqready=1, seqpad=step)
+        esp.page("TOGGLE")  # step N holds pad N
+        esp.wait_state(seqready=1, seqpads=1 << (step - 1))
     _files(esp)
     esp.page("NAME", name)
     esp.softkey("Save copy")
@@ -127,11 +126,7 @@ def test_full_kit_and_pad_pattern_round_trip(
     _back(esp)
     for step in range(1, 17):
         esp.page("FOCUS", 3, step)
-        esp.wait_state(
-            seqready=1,
-            seqbits=65535,
-            seqnote=GM_PAD_FIRST_NOTE - 1 + step,
-        )
+        esp.wait_state(seqready=1, seqkit=1, seqpads=1 << (step - 1))
     assert daisy.tracks() == bindings
     esp.softkey("Play")
     esp.wait_state(seqplaying=1)

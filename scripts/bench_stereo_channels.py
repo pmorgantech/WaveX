@@ -637,12 +637,15 @@ def main():
         pattern_op(5, value16=16)
         pattern_op(7, value8=60)
         for track in range(16):
-            pattern_op(15, track, value8=int(args.melodic))
+            # The bound Voice decides whether a row plays kit pads or note
+            # lanes (protocol 20 has no per-row melodic flag).
             pattern_op(4, track, value8=int(track < active_tracks))
             for step in range(16):
                 enabled = int(track < active_tracks and step % 2 == 0)
                 pattern_op(0, track, step, enabled, 100)
-                pattern_op(11, track, step, 60)
+                if not args.melodic:
+                    # SET_PAD: pad 1 at velocity 100.
+                    pattern_op(11, track, step, 0, 100)
                 if args.melodic and enabled:
                     for lane, note in enumerate((60, 64, 67, 72)):
                         send(

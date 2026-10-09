@@ -2,9 +2,11 @@
 
 **Status:** The scheduler, transport, command queue, callback trigger path and
 playhead publication are implemented. Each of the 16 pattern rows addresses
-the matching Track's Voice at the step's selected MIDI note. Velocity
-layers and crossfades use each note's velocity. Four-lane melodic rows, gates
-and note recording are implemented in the [melodic contract](melodic-sequencing.md).
+the matching Track's Voice. A row bound to a kit Voice fires the step's pads
+(a 16-bit mask with one velocity per pad); any other row fires its four note
+lanes. Velocity layers and crossfades use each note's velocity. Four-lane
+melodic rows, gates and note recording are implemented in the
+[melodic contract](melodic-sequencing.md).
 Voice-scoped parameter locks and their touch editor are implemented.
 Physical panel integration, MIDI clock hardware validation and
 song/project recovery checks remain open Phase 2 work in [roadmap.md](../roadmap.md).
@@ -72,12 +74,33 @@ remains separate work.
 
 The shared `sequencer/pattern_data.hpp` model contains 16 rows, up to 64 steps
 per row and four parameter locks per step. The default length is 16 steps.
-Row r addresses Track r; each step owns a MIDI note (default 60), velocity
-and trigger data. Notes `VOICE_PAD_FIRST_NOTE` through `VOICE_PAD_FIRST_NOTE` + 15 select the sixteen
-kit pads (General MIDI drum range); a new step defaults to the first pad. Empty or
-loading Tracks are silent and never borrow another Track's Voice.
-Retriggers retain the primary hit's note, velocity and step identity even when
-the pending pattern is edited.
+Row r addresses Track r. A step owns velocity (the default a new pad hit
+starts with), probability, micro offset, retrigs and locks, plus two
+independent representations that always persist together: four note lanes
+(melodic rows) and a kit pad mask with sixteen per-pad velocities (drum rows).
+Pad p is MIDI note `VOICE_PAD_FIRST_NOTE` + p (General MIDI drum range). The
+bound Voice's mode decides which one plays: the engine derives a 16-bit
+drum-row mask from the prepared Voice map (`SequencerVoiceMap::DrumTracks`)
+and hands it to the scheduler, which never looks at a Voice. There is no row
+flag in the Pattern, so rebinding a Track to a kit or keyboard Voice changes
+how the row plays and is shown without losing the other representation. Stage 6
+moves the decision onto the Preset type. Empty or loading Tracks are silent and
+never borrow another Track's Voice.
+Retriggers repeat the primary hit's whole pad set at the original velocities and
+step identity even when the pending pattern is edited.
+
+**Kit steps.** Every set pad of a drum-row step fires at the same frame, in
+ascending pad order, as its own hit (`lane` 0xFF, no gate) at that pad's
+velocity. Probability, micro offset and retrig apply to the whole step. Each hit
+is admitted separately like any single drum hit, so the per-pad limit, steal
+group and protect fields (Stage 5) apply per pad. At most 16 hits come from one
+step. The scheduler's per-tick bound is unchanged at 64 events
+(`kMaxEventsPerTick`); a step that would pass it keeps the hits already queued
+and drops the rest, lowest pads first, then later Tracks, exactly as melodic
+lanes do (four Tracks of sixteen pads fill it exactly). The batch admitter
+accepts at most 64 requests per frame and the engine has eight render lanes, so
+a full 16-pad step can sound at most what admission and steal rules leave room
+for; rejected hits are silent, never partial.
 
 The foreground prepares immutable zone data and derives a compact lookup
 when drum zones each own a distinct note within a sixteen-note window.
@@ -93,7 +116,7 @@ a refused hit neither steals partially nor applies a choke. Group IDs provide a
 release target independent of pitch or render-slot reuse. Melodic gates belong
 to sounding group members and release at their sample deadline. Rendering
 advances to each event frame before admission, preserving earlier audio when a
-later event steals a group. Drum rows retain their single-note behavior.
+later event steals a group. Kit hits have no gate and run to their own end.
 
 The target hierarchy is defined once in
 [track-and-patch-model.md](track-and-patch-model.md): Patterns address Tracks;
@@ -182,12 +205,14 @@ mute, length, scale, swing, notes, velocity, probability, microtiming,
 retriggers and stored locks. It contains no tempo, Track instruments or
 runtime sample IDs. Loading stops sequencing after validation; current
 melodic voices release while drum/live voices retain their own lifecycle.
-Tempo, clock settings and Track bindings stay in the session. Row type, all
-four chord lanes and gate lengths are included; Song arrangement is Project-owned.
+Tempo, clock settings and Track bindings stay in the session. All four chord
+lanes, gate lengths, pad masks and pad velocities are included; Song arrangement
+is Project-owned.
 
 The codec is [pattern_file.hpp](../../firmware/shared/wxcf/pattern_file.hpp):
-WXCF file type 5, schema 1.1, one metadata chunk and sixteen row chunks.
-Schema 1.0 loads as drum rows with empty melodic lanes.
+WXCF file type 5, schema 2.0, one metadata chunk and sixteen row chunks
+([format](pattern-management.md#pattern-file-format)). Older schemas are
+refused and must be recreated.
 Fields are explicitly little-endian; native C++ struct layout is never a
 file format. Duplicate/missing required chunks, invalid field values, newer
 major versions and truncation fail the load. Unknown chunks are skipped
@@ -272,9 +297,19 @@ from the callback through a snapshot mailbox. Request IDs reject stale
 responses after a page/Track change. The UI disables unread cells and retries
 lost readback; link loss invalidates its editable cache. Main-loop UART
 publication retains unsent state, including a coalesced 25 Hz playhead.
-Tempo configuration preserves transport position. The Note tile selects MIDI
-0-127; kit-pad notes also display their pad number. Melodic gate/chord
-lanes remain separate work.
+Tempo configuration preserves transport position.
+
+**Kit view.** When the focused Track's bound Voice is a kit (the mode rides
+`MSG_TRACK_BINDING`; `trackIsKit()` is the one place the page decides) the four
+grid rows are four of the kit's sixteen pads instead of four Tracks, and the
+columns are the same sixteen-step window. Row labels read `Pad n` / `Note m`;
+the Pads -/+ softkeys page the sixteen pads in fours as Tracks -/+ page Tracks.
+Touching a cell toggles that pad on that step; a new hit takes the step's
+default velocity. The VELOCITY tile shows the selected cell's pad velocity
+(read with the single-step `MSG_SEQ_NOTES`, which carries all sixteen) and the
+encoder or tile edits it; on a dark pad it edits the step default instead. The
+seventh tile (PAD, which replaces NOTE) moves the cursor pad. Melodic Tracks keep the Track-row view
+and the Notes page.
 
 The connected-board regression test covers edits at Track 16/step 64, tempo
 and swing changes, navigation while playing, and confirmed row clearing

@@ -14,7 +14,6 @@ TEST(VoiceEditorProtocol, KitPadsOccupyTheGeneralMidiDrumRange) {
     EXPECT_EQ(VOICE_PAD_FIRST_NOTE + 2, 38);  // snare
     EXPECT_EQ(VOICE_PAD_FIRST_NOTE + 6, 42);  // closed hi-hat
     EXPECT_EQ(VOICE_PAD_FIRST_NOTE + VOICE_PAD_COUNT - 1, 51);
-    EXPECT_EQ(SeqStepState{}.note, VOICE_PAD_FIRST_NOTE);
 }
 TEST(VoiceEditorProtocol, NewPadSaveAndReadRequestsRoundTrip) {
     for (uint8_t op = VOICE_OP_NEW; op <= VOICE_OP_SET_TAGS; ++op) {
@@ -97,7 +96,7 @@ TEST(VoiceEditorProtocol, PadSoundOperationsAndEffectiveReplyRoundTrip) {
     EXPECT_EQ(std::memcmp(&in, &out, sizeof(in)), 0);
 }
 TEST(VoiceEditorProtocol, PadAllocationOperationsValidateRangesAndSyncRoundTrips) {
-    EXPECT_EQ(PROTOCOL_VERSION, 19u);
+    EXPECT_EQ(PROTOCOL_VERSION, 20u);
     const auto op = [](uint8_t kind, uint16_t value) {
         return VoicePadSoundOpMessage{7, 3, 15, kind, 12, value};
     };

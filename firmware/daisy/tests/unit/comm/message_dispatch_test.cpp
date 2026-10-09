@@ -968,7 +968,7 @@ TEST_F(MessageDispatchTest, ScopedPatternEditsRejectMalformedAndProjectLeaseButR
     SeqSlotEditMessage edit;
     edit.epoch = 8;
     edit.pattern = 127;
-    edit.edit = {SEQ_OP_SET_STEP_NOTE, 15, 63, 99, 0, 0};
+    edit.edit = {SEQ_OP_SET_PAD, 15, 63, 2, 99, 0};
     for (size_t n = 0; n < sizeof(edit); ++n)
         ProcessInterMcuMessage(MSG_SEQ_SLOT_EDIT, 1, reinterpret_cast<uint8_t*>(&edit), n);
     EXPECT_TRUE(GetDispatchRecord().seq_slot_edits.empty());

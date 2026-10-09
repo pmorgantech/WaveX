@@ -31,6 +31,7 @@ std::vector<TriggerEvent> RunAll(SequencerScheduler& sched, int ticks) {
 TEST(SequencerSchedulerTest, NoPatternProducesNoEvents) {
     SequencerScheduler sched;
     sched.Init(48000, 48);
+    sched.SetDrumTracks(0xffff);
     sched.SetTempo(120.0f);
     sched.Start();
 
@@ -43,9 +44,11 @@ TEST(SequencerSchedulerTest, StoppedProducesNoEvents) {
     p.length = 1;
     p.scale = StepScale::Quarter;
     p.tracks[0].steps[0].on = true;
+    p.tracks[0].steps[0].SetPad(0, 100);
 
     SequencerScheduler sched;
     sched.Init(48000, 48);
+    sched.SetDrumTracks(0xffff);
     sched.SetTempo(120.0f);
     sched.SetPattern(&p);
     // Never Start()ed.
@@ -60,9 +63,11 @@ TEST(SequencerSchedulerTest, DisabledTrackProducesNoEvents) {
     p.scale = StepScale::Quarter;
     p.tracks[0].enabled = false;
     p.tracks[0].steps[0].on = true;
+    p.tracks[0].steps[0].SetPad(0, 100);
 
     SequencerScheduler sched;
     sched.Init(48000, 48);
+    sched.SetDrumTracks(0xffff);
     sched.SetTempo(120.0f);
     sched.SetPattern(&p);
     sched.Start();
@@ -79,6 +84,7 @@ TEST(SequencerSchedulerTest, StepOffProducesNoEvents) {
 
     SequencerScheduler sched;
     sched.Init(48000, 48);
+    sched.SetDrumTracks(0xffff);
     sched.SetTempo(120.0f);
     sched.SetPattern(&p);
     sched.Start();
@@ -97,11 +103,13 @@ TEST(SequencerSchedulerTest, QuarterNoteAt120BpmFiresEveryHalfSecond) {
     p.scale = StepScale::Quarter;
     p.swing = 50;
     p.tracks[0].steps[0].on = true;
+    p.tracks[0].steps[0].SetPad(0, 100);
     p.tracks[0].steps[0].velocity = 100;
     p.tracks[0].steps[0].probability = 100;
 
     SequencerScheduler sched;
     sched.Init(48000, 48);
+    sched.SetDrumTracks(0xffff);
     sched.SetTempo(120.0f);
     sched.SetPattern(&p);
     sched.Start();
@@ -132,10 +140,12 @@ TEST(SequencerSchedulerTest, TenMinuteDriftTestAt120Bpm) {
     p.scale = StepScale::Quarter;
     p.swing = 50;
     p.tracks[0].steps[0].on = true;
+    p.tracks[0].steps[0].SetPad(0, 100);
     p.tracks[0].steps[0].probability = 100;
 
     SequencerScheduler sched;
     sched.Init(48000, 48);
+    sched.SetDrumTracks(0xffff);
     sched.SetTempo(120.0f);
     sched.SetPattern(&p);
     sched.Start();
@@ -169,7 +179,9 @@ TEST(SequencerSchedulerTest, SwingDelaysOddStepsOnly) {
         p.scale = StepScale::Sixteenth;
         p.swing = swing;
         p.tracks[0].steps[0].on = true;
+        p.tracks[0].steps[0].SetPad(0, 100);
         p.tracks[0].steps[1].on = true;
+        p.tracks[0].steps[1].SetPad(0, 100);
         return p;
     };
 
@@ -178,6 +190,7 @@ TEST(SequencerSchedulerTest, SwingDelaysOddStepsOnly) {
 
     SequencerScheduler s1;
     s1.Init(48000, 48);
+    s1.SetDrumTracks(0xffff);
     s1.SetTempo(120.0f);
     s1.SetPattern(&straight);
     s1.Start();
@@ -185,6 +198,7 @@ TEST(SequencerSchedulerTest, SwingDelaysOddStepsOnly) {
 
     SequencerScheduler s2;
     s2.Init(48000, 48);
+    s2.SetDrumTracks(0xffff);
     s2.SetTempo(120.0f);
     s2.SetPattern(&swung);
     s2.Start();
@@ -210,6 +224,7 @@ TEST(SequencerSchedulerTest, MicroOffsetShiftsTriggerTime) {
         p.length = 1;
         p.scale = StepScale::Quarter;
         p.tracks[0].steps[0].on = true;
+        p.tracks[0].steps[0].SetPad(0, 100);
         p.tracks[0].steps[0].micro_offset = micro_offset;
         return p;
     };
@@ -219,6 +234,7 @@ TEST(SequencerSchedulerTest, MicroOffsetShiftsTriggerTime) {
 
     SequencerScheduler s1;
     s1.Init(48000, 48);
+    s1.SetDrumTracks(0xffff);
     s1.SetTempo(120.0f);
     s1.SetPattern(&flat);
     s1.Start();
@@ -226,6 +242,7 @@ TEST(SequencerSchedulerTest, MicroOffsetShiftsTriggerTime) {
 
     SequencerScheduler s2;
     s2.Init(48000, 48);
+    s2.SetDrumTracks(0xffff);
     s2.SetTempo(120.0f);
     s2.SetPattern(&shifted);
     s2.Start();
@@ -242,10 +259,12 @@ TEST(SequencerSchedulerTest, ProbabilityHundredAlwaysFires) {
     p.length = 1;
     p.scale = StepScale::Sixteenth;
     p.tracks[0].steps[0].on = true;
+    p.tracks[0].steps[0].SetPad(0, 100);
     p.tracks[0].steps[0].probability = 100;
 
     SequencerScheduler sched;
     sched.Init(48000, 48);
+    sched.SetDrumTracks(0xffff);
     sched.SetTempo(140.0f);
     sched.SetPattern(&p);
     sched.SetSeed(12345);
@@ -265,10 +284,12 @@ TEST(SequencerSchedulerTest, ProbabilityZeroNeverFires) {
     p.length = 1;
     p.scale = StepScale::Sixteenth;
     p.tracks[0].steps[0].on = true;
+    p.tracks[0].steps[0].SetPad(0, 100);
     p.tracks[0].steps[0].probability = 0;
 
     SequencerScheduler sched;
     sched.Init(48000, 48);
+    sched.SetDrumTracks(0xffff);
     sched.SetTempo(140.0f);
     sched.SetPattern(&p);
     sched.SetSeed(12345);
@@ -285,11 +306,13 @@ TEST(SequencerSchedulerTest, SeededProbabilityIsDeterministic) {
     p.length = 1;
     p.scale = StepScale::Sixteenth;
     p.tracks[0].steps[0].on = true;
+    p.tracks[0].steps[0].SetPad(0, 100);
     p.tracks[0].steps[0].probability = 50;
 
     auto run = [&]() {
         SequencerScheduler sched;
         sched.Init(48000, 48);
+        sched.SetDrumTracks(0xffff);
         sched.SetTempo(140.0f);
         sched.SetPattern(&p);
         sched.SetSeed(777);
@@ -314,9 +337,11 @@ TEST(SequencerSchedulerTest, ProbabilityTracksPercentAcrossTheWholeRange) {
         Pattern pattern;
         pattern.length = 1;
         pattern.tracks[0].steps[0].on = true;
+        pattern.tracks[0].steps[0].SetPad(0, 100);
         pattern.tracks[0].steps[0].probability = probability;
         SequencerScheduler scheduler;
         scheduler.Init(48000, 6000);
+        scheduler.SetDrumTracks(0xffff);
         scheduler.SetPattern(&pattern);
         scheduler.SetTempo(120);
         scheduler.Start();
@@ -336,11 +361,13 @@ TEST(SequencerSchedulerTest, DifferentSeedsProduceDifferentSequences) {
     p.length = 1;
     p.scale = StepScale::Sixteenth;
     p.tracks[0].steps[0].on = true;
+    p.tracks[0].steps[0].SetPad(0, 100);
     p.tracks[0].steps[0].probability = 50;
 
     auto run = [&](uint64_t seed) {
         SequencerScheduler sched;
         sched.Init(48000, 48);
+        sched.SetDrumTracks(0xffff);
         sched.SetTempo(140.0f);
         sched.SetPattern(&p);
         sched.SetSeed(seed);
@@ -373,12 +400,14 @@ TEST(SequencerSchedulerTest, RetrigFiresAdditionalHitsWithinTheStep) {
     p.length = 1;
     p.scale = StepScale::Sixteenth;  // 24 ticks/step
     p.tracks[0].steps[0].on = true;
+    p.tracks[0].steps[0].SetPad(0, 100);
     p.tracks[0].steps[0].probability = 100;
     p.tracks[0].steps[0].retrig_count = 2;
     p.tracks[0].steps[0].retrig_rate_ticks = 8;
 
     SequencerScheduler sched;
     sched.Init(48000, 48);
+    sched.SetDrumTracks(0xffff);
     sched.SetTempo(120.0f);
     sched.SetPattern(&p);
     sched.Start();
@@ -403,14 +432,17 @@ TEST(SequencerSchedulerTest, RetrigWiderThanStepProducesNoRetrigs) {
     p.length = 2;
     p.scale = StepScale::Sixteenth;  // 24 ticks/step
     p.tracks[0].steps[0].on = true;
+    p.tracks[0].steps[0].SetPad(0, 100);
     p.tracks[0].steps[0].probability = 100;
     p.tracks[0].steps[0].retrig_count = 2;
     p.tracks[0].steps[0].retrig_rate_ticks = 30;  // wider than the 24-tick step
     p.tracks[0].steps[1].on = true;
+    p.tracks[0].steps[1].SetPad(0, 100);
     p.tracks[0].steps[1].probability = 100;
 
     SequencerScheduler sched;
     sched.Init(48000, 48);
+    sched.SetDrumTracks(0xffff);
     sched.SetTempo(120.0f);
     sched.SetPattern(&p);
     sched.Start();
@@ -434,11 +466,13 @@ TEST(SequencerSchedulerTest, ParamLocksCarryThroughToEvent) {
     p.length = 1;
     p.scale = StepScale::Quarter;
     p.tracks[0].steps[0].on = true;
+    p.tracks[0].steps[0].SetPad(0, 100);
     p.tracks[0].steps[0].param_locks[0] = {5, 200};
     p.tracks[0].steps[0].param_locks[1] = {7, 900};
 
     SequencerScheduler sched;
     sched.Init(48000, 48);
+    sched.SetDrumTracks(0xffff);
     sched.SetTempo(120.0f);
     sched.SetPattern(&p);
     sched.Start();
@@ -464,10 +498,13 @@ TEST(SequencerSchedulerTest, EventsAreSortedByFrame) {
     // fire within the same control tick, in the same block - track order
     // should come out ascending (tie-break rule).
     p.tracks[3].steps[0].on = true;
+    p.tracks[3].steps[0].SetPad(0, 100);
     p.tracks[1].steps[0].on = true;
+    p.tracks[1].steps[0].SetPad(0, 100);
 
     SequencerScheduler sched;
     sched.Init(48000, 48);
+    sched.SetDrumTracks(0xffff);
     sched.SetTempo(120.0f);
     sched.SetPattern(&p);
     sched.Start();
@@ -491,9 +528,11 @@ TEST(SequencerSchedulerTest, TempoIsClampedToOneBpmMinimum) {
     p.length = 1;
     p.scale = StepScale::Quarter;
     p.tracks[0].steps[0].on = true;
+    p.tracks[0].steps[0].SetPad(0, 100);
 
     SequencerScheduler sched;
     sched.Init(48000, 48);
+    sched.SetDrumTracks(0xffff);
     sched.SetTempo(0.0f);
     EXPECT_FLOAT_EQ(sched.Tempo(), 1.0f);
     sched.SetTempo(-30.0f);
@@ -516,9 +555,11 @@ TEST(SequencerSchedulerTest, HighTempoStaysExactOnTickBoundaries) {
     p.length = 1;
     p.scale = StepScale::Quarter;
     p.tracks[0].steps[0].on = true;
+    p.tracks[0].steps[0].SetPad(0, 100);
 
     SequencerScheduler sched;
     sched.Init(48000, 48);
+    sched.SetDrumTracks(0xffff);
     sched.SetTempo(960.0f);
     sched.SetPattern(&p);
     sched.Start();
@@ -538,9 +579,11 @@ TEST(SequencerSchedulerTest, ZeroLengthPatternProducesNoEvents) {
     Pattern p;
     p.length = 0;
     p.tracks[0].steps[0].on = true;
+    p.tracks[0].steps[0].SetPad(0, 100);
 
     SequencerScheduler sched;
     sched.Init(48000, 48);
+    sched.SetDrumTracks(0xffff);
     sched.SetPattern(&p);
     sched.Start();
 
@@ -555,9 +598,11 @@ TEST(SequencerSchedulerTest, NullPatternMidRunStopsScheduling) {
     p.length = 1;
     p.scale = StepScale::Sixteenth;
     p.tracks[0].steps[0].on = true;
+    p.tracks[0].steps[0].SetPad(0, 100);
 
     SequencerScheduler sched;
     sched.Init(48000, 48);
+    sched.SetDrumTracks(0xffff);
     sched.SetTempo(120.0f);
     sched.SetPattern(&p);
     sched.Start();
@@ -574,11 +619,14 @@ TEST(SequencerSchedulerTest, MaxEventsCapKeepsEarliestSortedEvents) {
     Pattern p;
     p.length = 1;
     p.scale = StepScale::Quarter;
-    for (uint8_t t = 0; t < 8; ++t)
+    for (uint8_t t = 0; t < 8; ++t) {
         p.tracks[t].steps[0].on = true;
+        p.tracks[t].steps[0].SetPad(0, 100);
+    }
 
     SequencerScheduler sched;
     sched.Init(48000, 48);
+    sched.SetDrumTracks(0xffff);
     sched.SetTempo(120.0f);
     sched.SetPattern(&p);
     sched.Start();
@@ -602,9 +650,11 @@ TEST(SequencerSchedulerTest, PlayheadTracksStepAndLoop) {
     p.length = 4;
     p.scale = StepScale::Sixteenth;
     p.tracks[0].steps[0].on = true;
+    p.tracks[0].steps[0].SetPad(0, 100);
 
     SequencerScheduler sched;
     sched.Init(48000, 48);
+    sched.SetDrumTracks(0xffff);
     sched.SetTempo(120.0f);
     sched.SetPattern(&p);
     sched.Start();
@@ -628,10 +678,13 @@ TEST(SequencerSchedulerTest, PatternLoopsCorrectly) {
     p.length = 4;
     p.scale = StepScale::Sixteenth;
     p.tracks[0].steps[0].on = true;
-    p.tracks[0].steps[2].on = true;  // classic four-on-the-floor-ish subset
+    p.tracks[0].steps[0].SetPad(0, 100);
+    p.tracks[0].steps[2].on = true;
+    p.tracks[0].steps[2].SetPad(0, 100);  // classic four-on-the-floor-ish subset
 
     SequencerScheduler sched;
     sched.Init(48000, 48);
+    sched.SetDrumTracks(0xffff);
     sched.SetTempo(120.0f);
     sched.SetPattern(&p);
     sched.Start();
@@ -649,31 +702,32 @@ TEST(SequencerSchedulerTest, PatternLoopsCorrectly) {
     }
 }
 
-TEST(SequencerSchedulerTest, RetriggersKeepOriginalNoteAfterPatternEdits) {
+TEST(SequencerSchedulerTest, RetriggersKeepOriginalPadsAfterPatternEdits) {
     Pattern p;
     p.length = 2;
     auto& step = p.tracks[0].steps[0];
     step.on = true;
-    step.note = 75;
-    step.velocity = 73;
+    step.SetPad(3, 73);  // note 39
     step.retrig_count = 2;
     step.retrig_rate_ticks = 6;
     SequencerScheduler scheduler;
     scheduler.Init(48000, 48);
+    scheduler.SetDrumTracks(0xffff);
     scheduler.SetPattern(&p);
     scheduler.SetTempo(120);
     scheduler.Start();
     auto first = RunAll(scheduler, 1);
     ASSERT_EQ(first.size(), 1u);
-    EXPECT_EQ(first[0].note, 75);
-    step.note = 60;
+    EXPECT_EQ(first[0].note, 39);
+    step.SetPad(3, 1);
+    step.SetPad(0, 50);
     step.velocity = 1;
     auto repeats = RunAll(scheduler, 100);
     ASSERT_EQ(repeats.size(), 2u);
     for (const auto& event: repeats) {
         EXPECT_TRUE(event.is_retrig);
         EXPECT_EQ(event.step, 0);
-        EXPECT_EQ(event.note, 75);
+        EXPECT_EQ(event.note, 39);
         EXPECT_EQ(event.velocity, 73);
     }
 }
@@ -683,17 +737,18 @@ TEST(SequencerSchedulerQueueTest, MicroOffsetsAndRetriggersCannotCrossLaunchBoun
     old.length = 1;
     auto& hit = old.tracks[0].steps[0];
     hit.on = true;
-    hit.note = 60;
+    hit.SetPad(4, 100);  // note 40
     hit.micro_offset = -2;
     hit.retrig_count = 8;
     hit.retrig_rate_ticks = 3;
     next.length = 1;
     next.scale = StepScale::ThirtySecond;
     next.tracks[0].steps[0].on = true;
-    next.tracks[0].steps[0].note = 70;
+    next.tracks[0].steps[0].SetPad(10, 100);  // note 46
     next.tracks[0].steps[0].micro_offset = -3;
     SequencerScheduler scheduler;
     scheduler.Init(48000, 48);
+    scheduler.SetDrumTracks(0xffff);
     scheduler.SetPattern(&old);
     scheduler.Start();
     TriggerEvent events[32];
@@ -703,7 +758,7 @@ TEST(SequencerSchedulerQueueTest, MicroOffsetsAndRetriggersCannotCrossLaunchBoun
     for (int i = 0; i < 130; ++i) {
         auto n = scheduler.Process(events, 32);
         for (size_t j = 0; j < n; ++j) {
-            if (events[j].note == 60) {
+            if (events[j].note == 40) {
                 EXPECT_LT(events[j].frame, 6000u);
                 if (!events[j].is_retrig)
                     ++old_primary;
@@ -721,8 +776,10 @@ TEST(SequencerSchedulerQueueTest, TempoChangesPreservePhaseAndMoveQueuedBoundary
     Pattern old, next;
     old.length = 4;
     next.tracks[0].steps[0].on = true;
+    next.tracks[0].steps[0].SetPad(0, 100);
     SequencerScheduler scheduler;
     scheduler.Init(48000, 48);
+    scheduler.SetDrumTracks(0xffff);
     scheduler.SetPattern(&old);
     scheduler.Start();
     TriggerEvent events[32];
@@ -744,7 +801,6 @@ TEST(SequencerSchedulerTest, MelodicChordKeepsAllLanesTimingLocksAndProbabilityT
     Pattern p;
     p.length = 1;
     auto& row = p.tracks[15];
-    row.melodic = true;
     auto& step = row.steps[0];
     step.on = true;
     step.micro_offset = 1;
@@ -757,6 +813,7 @@ TEST(SequencerSchedulerTest, MelodicChordKeepsAllLanesTimingLocksAndProbabilityT
                          static_cast<uint16_t>(i * 24)};
     SequencerScheduler sched;
     sched.Init(48000, 48);
+    sched.SetDrumTracks(0x7fff);  // Track 16 is melodic
     sched.SetPattern(&p);
     sched.Start();
     auto events = RunAll(sched, 120);
@@ -776,13 +833,13 @@ TEST(SequencerSchedulerTest, MelodicChordKeepsAllLanesTimingLocksAndProbabilityT
 TEST(SequencerSchedulerTest, SixteenFullChordsFitOneBoundedEventBatch) {
     Pattern p;
     for (auto& row: p.tracks) {
-        row.melodic = true;
         row.steps[0].on = true;
         for (auto& n: row.steps[0].notes)
             n.velocity = 100;
     }
     SequencerScheduler sched;
     sched.Init(48000, 48);
+    sched.SetDrumTracks(0);
     sched.SetPattern(&p);
     sched.Start();
     TriggerEvent events[64];
@@ -796,10 +853,11 @@ TEST(SequencerSchedulerTest, DirectBatchMatchesTruncationAcrossTransportTransiti
     first.length = 4;
     for (uint8_t track = 0; track < WaveX::Sequencer::kMaxTracks; ++track) {
         auto& row = first.tracks[track];
-        row.melodic = true;
         for (uint8_t step = 0; step < first.length; ++step) {
             auto& hit = row.steps[step];
             hit.on = true;
+            for (uint8_t pad = 0; pad < 4; ++pad)  // drum rows fire four pads, melodic four lanes
+                hit.SetPad(pad, static_cast<uint8_t>(90 + pad));
             hit.micro_offset = step ? static_cast<int8_t>((track + step) % 5 - 2) : 0;
             hit.param_locks[0] = {1, static_cast<uint16_t>(100 + track)};
             for (uint8_t lane = 0; lane < 4; ++lane)
@@ -810,13 +868,13 @@ TEST(SequencerSchedulerTest, DirectBatchMatchesTruncationAcrossTransportTransiti
     next.length = 1;
     for (uint8_t track = 0; track < WaveX::Sequencer::kMaxTracks; track += 2) {
         auto& row = next.tracks[track];
-        row.melodic = false;
         row.steps[0].retrig_count = 2;
         row.steps[0].retrig_rate_ticks = 2;
     }
     SequencerScheduler direct, truncated;
     for (auto* scheduler: {&direct, &truncated}) {
         scheduler->Init(48000, 48);
+        scheduler->SetDrumTracks(0x5555);  // even Tracks are kits, odd Tracks melodic
         scheduler->SetPattern(&first);
         scheduler->Start();
     }
@@ -892,8 +950,10 @@ TEST(SequencerSchedulerTest, DirectBatchMatchesTruncationAcrossTransportTransiti
 TEST(SequencerSchedulerTest, ZeroCapacityStillAdvancesClockAndConsumesDueEvents) {
     Pattern pattern;
     pattern.tracks[0].steps[0].on = true;
+    pattern.tracks[0].steps[0].SetPad(0, 100);
     SequencerScheduler scheduler;
     scheduler.Init(48000, 48);
+    scheduler.SetDrumTracks(0xffff);
     scheduler.SetPattern(&pattern);
     scheduler.Start();
     EXPECT_EQ(scheduler.Process(nullptr, 0), 0u);
@@ -913,7 +973,7 @@ TEST(SequencerSchedulerTest, TrackRefreshMatchesWholePatternRefreshAcrossBoundar
         for (uint8_t step = 0; step < pattern.length; ++step) {
             auto& value = pattern.tracks[t].steps[step];
             value.on = true;
-            value.note = 48 + t;
+            value.SetPad(t % 16, static_cast<uint8_t>(60 + t));
             value.probability = 73;
             value.micro_offset = (t % 3) - 1;
             value.retrig_count = 3;
@@ -922,8 +982,10 @@ TEST(SequencerSchedulerTest, TrackRefreshMatchesWholePatternRefreshAcrossBoundar
             value.param_locks[0] = {1, uint16_t(1000 + t)};
         }
     SequencerScheduler full, partial;
+    uint16_t drum_rows = 0xffff;
     for (auto* scheduler: {&full, &partial}) {
         scheduler->Init(48000, 48);
+        scheduler->SetDrumTracks(drum_rows);
         scheduler->SetTempo(137.5f);
         scheduler->SetPattern(&pattern);
         scheduler->Start();
@@ -955,7 +1017,10 @@ TEST(SequencerSchedulerTest, TrackRefreshMatchesWholePatternRefreshAcrossBoundar
         ++boundaries;
         const auto track = uint8_t(boundaries % 16);
         auto& row = pattern.tracks[track];
-        row.melodic = boundaries % 3 == 0;
+        drum_rows = boundaries % 3 == 0 ? uint16_t(drum_rows & ~(1u << track))
+                                        : uint16_t(drum_rows | (1u << track));
+        full.SetDrumTracks(drum_rows);
+        partial.SetDrumTracks(drum_rows);
         row.enabled = boundaries % 5 != 0;
         auto& step = row.steps[boundaries % pattern.length];
         step.micro_offset = int16_t(boundaries % 9) - 4;
@@ -968,4 +1033,196 @@ TEST(SequencerSchedulerTest, TrackRefreshMatchesWholePatternRefreshAcrossBoundar
         }
     }
     EXPECT_GT(boundaries, 80u);
+}
+
+// ---- Kit steps (Voice/Preset roadmap Stage 4) ----
+
+namespace {
+using WaveX::Protocol::VOICE_PAD_FIRST_NOTE;
+Pattern OneStepPattern() {
+    Pattern p;
+    p.length = 1;
+    p.scale = StepScale::Quarter;
+    return p;
+}
+SequencerScheduler Started(const Pattern& p, uint16_t drum_rows) {
+    SequencerScheduler s;
+    s.Init(48000, 48);
+    s.SetDrumTracks(drum_rows);
+    s.SetTempo(120.0f);
+    s.SetPattern(&p);
+    s.Start();
+    return s;
+}
+}  // namespace
+
+TEST(KitStepTest, KickSnareAndHatFireTogetherAtTheirOwnVelocities) {
+    auto p = OneStepPattern();
+    auto& step = p.tracks[2].steps[0];
+    step.on = true;
+    step.SetPad(0, 120);  // kick
+    step.SetPad(2, 90);   // snare
+    step.SetPad(6, 45);   // closed hat
+    auto sched = Started(p, 1u << 2);
+    auto events = RunAll(sched, 1);
+    ASSERT_EQ(events.size(), 3u);
+    const uint8_t notes[3] = {36, 38, 42}, velocities[3] = {120, 90, 45};
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_EQ(events[i].frame, events[0].frame);
+        EXPECT_EQ(events[i].track, 2);
+        EXPECT_EQ(events[i].lane, 0xff);  // a kit hit has no gate
+        EXPECT_EQ(events[i].note, notes[i]);
+        EXPECT_EQ(events[i].velocity, velocities[i]);
+        EXPECT_FALSE(events[i].is_retrig);
+    }
+}
+
+TEST(KitStepTest, AllSixteenPadsFireOnOneStepInPadOrder) {
+    auto p = OneStepPattern();
+    auto& step = p.tracks[0].steps[0];
+    step.on = true;
+    for (uint8_t pad = 0; pad < 16; ++pad)
+        step.SetPad(pad, static_cast<uint8_t>(10 + pad * 7));
+    auto sched = Started(p, 1);
+    auto events = RunAll(sched, 1);
+    ASSERT_EQ(events.size(), 16u);
+    for (uint8_t pad = 0; pad < 16; ++pad) {
+        EXPECT_EQ(events[pad].note, VOICE_PAD_FIRST_NOTE + pad);
+        EXPECT_EQ(events[pad].velocity, 10 + pad * 7);
+        EXPECT_EQ(events[pad].frame, events[0].frame);
+    }
+}
+
+TEST(KitStepTest, RetrigRepeatsTheWholeSetWithEachPadsVelocity) {
+    auto p = OneStepPattern();
+    p.scale = StepScale::Sixteenth;
+    auto& step = p.tracks[0].steps[0];
+    step.on = true;
+    step.SetPad(1, 111);
+    step.SetPad(5, 22);
+    step.retrig_count = 2;
+    step.retrig_rate_ticks = 8;
+    auto sched = Started(p, 1);
+    auto events = RunAll(sched, 125);  // one 24-tick step
+    ASSERT_EQ(events.size(), 6u);
+    for (size_t i = 0; i < 6; ++i) {
+        const bool second = (i % 2) == 1;
+        EXPECT_EQ(events[i].is_retrig, i >= 2);
+        EXPECT_EQ(events[i].note, second ? 41 : 37);
+        EXPECT_EQ(events[i].velocity, second ? 22 : 111);
+        EXPECT_EQ(events[i].frame, events[i - i % 2].frame);
+    }
+    EXPECT_EQ(events[2].frame - events[0].frame, 2000u);
+    EXPECT_EQ(events[4].frame - events[2].frame, 2000u);
+}
+
+TEST(KitStepTest, ProbabilityGatesTheWholeStepNeverIndividualPads) {
+    auto p = OneStepPattern();
+    p.scale = StepScale::ThirtySecond;
+    auto& step = p.tracks[0].steps[0];
+    step.on = true;
+    step.probability = 50;
+    step.SetPad(0, 100);
+    step.SetPad(4, 80);
+    step.SetPad(9, 60);
+    auto sched = Started(p, 1);
+    sched.SetSeed(7);
+    sched.Start();
+    auto events = RunAll(sched, 5000);
+    ASSERT_FALSE(events.empty());
+    ASSERT_EQ(events.size() % 3, 0u);
+    for (size_t i = 0; i < events.size(); i += 3) {
+        EXPECT_EQ(events[i + 1].frame, events[i].frame);
+        EXPECT_EQ(events[i + 2].frame, events[i].frame);
+    }
+    p.tracks[0].steps[0].probability = 0;
+    sched.Start();
+    EXPECT_TRUE(RunAll(sched, 500).empty());
+}
+
+TEST(KitStepTest, MicroOffsetMovesEveryPadOfTheStep) {
+    auto p = OneStepPattern();
+    auto& step = p.tracks[0].steps[0];
+    step.on = true;
+    step.micro_offset = 3;
+    step.SetPad(0, 100);
+    step.SetPad(1, 100);
+    auto sched = Started(p, 1);
+    auto events = RunAll(sched, 20);
+    ASSERT_EQ(events.size(), 2u);
+    EXPECT_EQ(events[0].frame, 750u);
+    EXPECT_EQ(events[1].frame, 750u);
+}
+
+TEST(KitStepTest, TheBoundVoiceDecidesWhichRepresentationPlaysAndNeitherIsLost) {
+    auto p = OneStepPattern();
+    auto& step = p.tracks[4].steps[0];
+    step.on = true;
+    step.SetPad(3, 77);
+    step.notes[0] = {64, 88, 12};
+    step.notes[1] = {67, 66, 12};
+    auto sched = Started(p, 1u << 4);  // Track 5 is a kit
+    auto kit = RunAll(sched, 1);
+    ASSERT_EQ(kit.size(), 1u);
+    EXPECT_EQ(kit[0].note, VOICE_PAD_FIRST_NOTE + 3);
+    EXPECT_EQ(kit[0].velocity, 77);
+    // The Track is rebound to a keyboard Voice: the lanes play, the pads stay.
+    sched.SetDrumTracks(0);
+    sched.Start();
+    auto keys = RunAll(sched, 1);
+    ASSERT_EQ(keys.size(), 2u);
+    EXPECT_EQ(keys[0].note, 64);
+    EXPECT_EQ(keys[0].lane, 0);
+    EXPECT_EQ(keys[1].note, 67);
+    EXPECT_EQ(keys[1].velocity, 66);
+    EXPECT_EQ(p.tracks[4].steps[0].pad_mask, 1u << 3);
+    EXPECT_EQ(p.tracks[4].steps[0].PadVelocity(3), 77);
+    EXPECT_EQ(p.tracks[4].steps[0].notes[0].note, 64);
+    // And back again.
+    sched.SetDrumTracks(1u << 4);
+    sched.Start();
+    EXPECT_EQ(RunAll(sched, 1).size(), 1u);
+}
+
+TEST(KitStepTest, ChangingARowsKindDropsItsPendingRetrigs) {
+    auto p = OneStepPattern();
+    p.scale = StepScale::Sixteenth;
+    auto& step = p.tracks[0].steps[0];
+    step.on = true;
+    step.SetPad(0, 100);
+    step.retrig_count = 2;
+    step.retrig_rate_ticks = 8;
+    auto sched = Started(p, 1);
+    ASSERT_EQ(RunAll(sched, 1).size(), 1u);  // primary; retrigs pending
+    sched.SetDrumTracks(0);
+    EXPECT_TRUE(RunAll(sched, 100).empty());
+}
+
+TEST(KitStepTest, FullStepsOnFourTracksFillTheEventBoundExactly) {
+    auto p = OneStepPattern();
+    for (uint8_t t = 0; t < 5; ++t) {
+        auto& step = p.tracks[t].steps[0];
+        step.on = true;
+        for (uint8_t pad = 0; pad < 16; ++pad)
+            step.SetPad(pad, 100);
+    }
+    auto sched = Started(p, 0x1f);
+    auto events = RunAll(sched, 1);
+    // 64 hits is the per-tick bound (kMaxEventsPerTick). Four whole steps fit; the
+    // fifth Track's hits are dropped, never a partial earlier Track.
+    ASSERT_EQ(events.size(), WaveX::Sequencer::kMaxEventsPerTick);
+    for (const auto& e: events)
+        EXPECT_LT(e.track, 4);
+    // One short on the first Track pushes the last Track's lowest pads into the bound.
+    p.tracks[0].steps[0].SetPad(15, 0);
+    sched.Start();
+    events = RunAll(sched, 1);
+    ASSERT_EQ(events.size(), WaveX::Sequencer::kMaxEventsPerTick);
+    unsigned fifth = 0;
+    for (const auto& e: events)
+        if (e.track == 4) {
+            EXPECT_EQ(e.note, VOICE_PAD_FIRST_NOTE + fifth);  // lowest pads survive
+            ++fifth;
+        }
+    EXPECT_EQ(fifth, 1u);
 }

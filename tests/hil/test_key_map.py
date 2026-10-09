@@ -3,7 +3,7 @@
 import time
 
 import pytest
-from test_sequencer_tracks import _pattern
+from test_sequencer_tracks import _op, _pattern
 from test_sequencer_tracks import (  # noqa: F401
     sequence_samples as sequence_samples_fixture,
 )
@@ -166,19 +166,15 @@ def test_key_map_velocity_split_staging_and_saved_recall(
     daisy.wait_state(voices=1)
     # The touch grid resolves the saved low-velocity zone on the backend.
     _pattern(daisy, (2,), length=4)
+    _op(daisy, 14, 2, 0, 0, 60 | (64 << 8), 24)  # lane 0: note 60, vel 64
     esp.open_menu("Sequencer")
     esp.page("FOCUS", 3, 1)
     esp.wait_state(seqready=1)
-    esp.page("NOTE", 60)
-    esp.wait_state(seqready=1, seqnote=60)
-    esp.page("VELOCITY", 64)
-    esp.wait_state(seqready=1, seqvel=64)
     esp.softkey("Play")
     esp.wait_state(seqplaying=1)
     time.sleep(0.7)
     assert daisy.state()["voices"] == "1"
-    esp.page("VELOCITY", 63)
-    esp.wait_state(seqready=1, seqvel=63)
+    _op(daisy, 14, 2, 0, 0, 60 | (63 << 8), 24)  # lane 0: note 60, vel 63
     daisy.wait_state(voices=2)
     esp.softkey("Stop")
     esp.wait_state(seqplaying=0)

@@ -12,16 +12,16 @@ TEST(PatternExchangeTest, RevisionChangeRestartsCaptureBeforePublishing) {
         exchange.Process(transport);
     EXPECT_EQ(exchange.state(), PatternExchange::State::Capture);
     transport.ApplyPatternOp({SEQ_OP_PATTERN_SWING, 0, 0, 75, 0, 0});
-    transport.ApplyPatternOp({SEQ_OP_SET_STEP_NOTE, 0, 0, 75, 0, 0});
+    transport.ApplyPatternOp({SEQ_OP_SET_PAD, 0, 0, 3, 75, 0});
     for (int i = 0; i < 15; ++i)
         exchange.Process(transport);
     EXPECT_EQ(exchange.state(), PatternExchange::State::Capture);
     exchange.Process(transport);
     ASSERT_EQ(exchange.state(), PatternExchange::State::Captured);
     EXPECT_EQ(exchange.foreground().swing, 75);
-    EXPECT_EQ(exchange.foreground().tracks[0].steps[0].note, 75);
-    transport.ApplyPatternOp({SEQ_OP_SET_STEP_NOTE, 0, 0, 90, 0, 0});
-    EXPECT_EQ(exchange.foreground().tracks[0].steps[0].note, 75);
+    EXPECT_EQ(exchange.foreground().tracks[0].steps[0].PadVelocity(3), 75);
+    transport.ApplyPatternOp({SEQ_OP_SET_PAD, 0, 0, 3, 90, 0});
+    EXPECT_EQ(exchange.foreground().tracks[0].steps[0].PadVelocity(3), 75);
     exchange.Retire();
     EXPECT_EQ(exchange.state(), PatternExchange::State::Idle);
 }
@@ -45,7 +45,7 @@ TEST(PatternExchangeTest, InstallStopsWithoutChangingTempoAndRequiresOwnershipRe
     ASSERT_TRUE(transport.IsPlaying());
     PatternExchange exchange;
     exchange.foreground().length = 64;
-    exchange.foreground().tracks[15].steps[63].note = 127;
+    exchange.foreground().tracks[15].steps[63].SetPad(15, 127);
     exchange.foreground().tracks[15].steps[63].on = true;
     ASSERT_TRUE(exchange.Install());
     EXPECT_FALSE(exchange.Capture());
@@ -59,7 +59,7 @@ TEST(PatternExchangeTest, InstallStopsWithoutChangingTempoAndRequiresOwnershipRe
     TriggerEvent events[128];
     EXPECT_EQ(transport.Tick(events, 128), 0u);
     EXPECT_EQ(transport.pattern().length, 64);
-    EXPECT_EQ(transport.pattern().tracks[15].steps[63].note, 127);
+    EXPECT_EQ(transport.pattern().tracks[15].steps[63].PadVelocity(15), 127);
     exchange.Retire();
     EXPECT_TRUE(exchange.Capture());
 }
@@ -140,13 +140,14 @@ TEST(PatternExchangeTest, QueuedLaunchReturnsLatestOutgoingEditsAtExactGridBound
     transport.Init(48000, 48);
     transport.pattern().length = 1;
     transport.pattern().tracks[0].steps[0].on = true;
-    transport.pattern().tracks[0].steps[0].note = 60;
+    transport.pattern().tracks[0].steps[0].SetPad(4, 100);  // note 40
+    transport.SetDrumTracks(1);
     transport.ApplyTransport({SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, SEQ_INPUT_PLAY, 0, 12300, 0});
     PatternExchange exchange;
     exchange.foreground().length = 3;
     exchange.foreground().scale = StepScale::Eighth;
     exchange.foreground().tracks[0].steps[0].on = true;
-    exchange.foreground().tracks[0].steps[0].note = 72;
+    exchange.foreground().tracks[0].steps[0].SetPad(12, 100);  // note 48
     ASSERT_TRUE(exchange.Launch(127));
     TriggerEvent events[32];
     transport.Tick(events, 32);
@@ -154,22 +155,22 @@ TEST(PatternExchangeTest, QueuedLaunchReturnsLatestOutgoingEditsAtExactGridBound
     ASSERT_EQ(exchange.state(), PatternExchange::State::Launching);
     const auto boundary = transport.scheduler().QueuedBoundaryFrame();
     EXPECT_EQ(boundary, 5854u);  // non-block-aligned sixteenth at 123 BPM
-    transport.ApplyPatternOp({SEQ_OP_SET_STEP_NOTE, 15, 63, 117, 0, 0});
+    transport.ApplyPatternOp({SEQ_OP_SET_PAD, 15, 63, 5, 117, 0});
     bool destination = false;
     for (int i = 0; i < 200 && exchange.state() == PatternExchange::State::Launching; ++i) {
         const auto n = transport.Tick(events, 32);
         for (size_t j = 0; j < n; ++j) {
-            if (events[j].note == 72) {
+            if (events[j].note == 48) {
                 destination = true;
                 EXPECT_EQ(events[j].frame, boundary);
             }
-            EXPECT_FALSE(events[j].note == 60 && events[j].frame >= boundary);
+            EXPECT_FALSE(events[j].note == 40 && events[j].frame >= boundary);
         }
         exchange.Process(transport);
     }
     ASSERT_TRUE(destination);
     ASSERT_EQ(exchange.state(), PatternExchange::State::Launched);
-    EXPECT_EQ(exchange.foreground().tracks[15].steps[63].note, 117);
+    EXPECT_EQ(exchange.foreground().tracks[15].steps[63].PadVelocity(5), 117);
     EXPECT_EQ(transport.pattern().length, 3);
     EXPECT_EQ(transport.BuildPlayhead().pattern, 127);
     EXPECT_TRUE(transport.IsPlaying());
@@ -177,14 +178,14 @@ TEST(PatternExchangeTest, QueuedLaunchReturnsLatestOutgoingEditsAtExactGridBound
     ASSERT_TRUE(exchange.Capture());
     for (int i = 0; i < 16; ++i)
         exchange.Process(transport);
-    EXPECT_EQ(exchange.foreground().tracks[0].steps[0].note, 72);
+    EXPECT_EQ(exchange.foreground().tracks[0].steps[0].PadVelocity(12), 100);
 }
 TEST(PatternExchangeTest, StopCancelsQueuedBufferWithoutInstallingItAndStoppedLaunchSwaps) {
     SequencerTransport transport;
     transport.Init(48000, 48);
     transport.ApplyTransport({SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, SEQ_INPUT_PLAY, 0, 12000, 0});
     PatternExchange exchange;
-    exchange.foreground().tracks[0].steps[0].note = 99;
+    exchange.foreground().tracks[0].steps[0].SetPad(2, 99);
     ASSERT_TRUE(exchange.Launch(4));
     exchange.Process(transport);
     transport.StopForProject();
@@ -192,13 +193,13 @@ TEST(PatternExchangeTest, StopCancelsQueuedBufferWithoutInstallingItAndStoppedLa
     transport.Tick(events, 32);
     exchange.Process(transport);
     EXPECT_EQ(exchange.state(), PatternExchange::State::Cancelled);
-    EXPECT_EQ(transport.pattern().tracks[0].steps[0].note, VOICE_PAD_FIRST_NOTE);
+    EXPECT_EQ(transport.pattern().tracks[0].steps[0].pad_mask, 0);
     exchange.Retire();
     ASSERT_TRUE(exchange.Launch(4));
     exchange.Process(transport);
     EXPECT_EQ(exchange.state(), PatternExchange::State::Launched);
-    EXPECT_EQ(transport.pattern().tracks[0].steps[0].note, 99);
-    EXPECT_EQ(exchange.foreground().tracks[0].steps[0].note, VOICE_PAD_FIRST_NOTE);
+    EXPECT_EQ(transport.pattern().tracks[0].steps[0].PadVelocity(2), 99);
+    EXPECT_EQ(exchange.foreground().tracks[0].steps[0].pad_mask, 0);
     EXPECT_FALSE(transport.IsPlaying());
 }
 
@@ -212,7 +213,7 @@ TEST(PatternExchangeTest, ScopedEditsRejectOutgoingEpochIncludingReturnToSameSlo
     SeqSlotEditMessage edit;
     edit.pattern = before.pattern;
     edit.epoch = before.epoch;
-    edit.edit = {SEQ_OP_SET_STEP_NOTE, 0, 0, 99, 0, 0};
+    edit.edit = {SEQ_OP_SET_PAD, 0, 0, 2, 99, 0};
     EXPECT_TRUE(transport.ApplySlotEdit(edit));
     PatternExchange exchange;
     ASSERT_TRUE(exchange.Launch(1));

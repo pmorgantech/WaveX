@@ -13,6 +13,16 @@ versioning and release process.
 
 ### Added
 
+- Multi-pad drum steps (Voice/Preset Stage 4): a kit step stores a 16-bit pad
+  mask plus one velocity per pad (16 x 7 bits packed into 14 bytes), so any
+  combination of the sixteen pads fires together on one step, each at its own
+  velocity, as separate admitted hits (the Stage 5 pad limit, steal group and
+  protect apply per pad). Probability, micro offset and retrig apply to the
+  whole step. Live and step recording on a kit Track set the pad bit and that
+  pad's velocity. The Sequencer page shows a pads x steps grid for a kit
+  Track: rows are pads (Pads -/+ page them in fours), touching a cell toggles
+  that pad with the step's default velocity, and the VELOCITY tile edits the
+  selected pad's velocity. Melodic Tracks keep the Track rows.
 - Per-pad allocation for kit Voices (Voice/Preset Stage 5): each pad has a
   pad limit (Auto or 1 to 8 note groups, replacing that pad's own oldest group
   even with spare capacity), a steal group (Off or 1 to 8; pads in one group
@@ -22,6 +32,19 @@ versioning and release process.
   Off, Off) reproduce the previous behaviour; non-kit Voices ignore the fields.
 
 ### Changed
+
+- Stage 4 stored-format and wire change: Pattern files are written as 2.0 and
+  Projects as 3.1; older Pattern and Project files are refused (no read
+  compatibility). `PROTOCOL_VERSION` is 20: `SEQ_OP_SET_PAD` replaces
+  `SEQ_OP_SET_STEP_NOTE`, `SeqStepState` carries `pad_mask` instead of a note
+  (page 336 to 352 B), `SeqNotesMessage` carries the pad mask and sixteen pad
+  velocities (40 to 57 B) and `TrackBindingMessage` carries the bound Voice's
+  mode. Whether a Track row plays kit pads or note lanes, and which view the
+  page shows, now comes from the bound Voice's mode instead of a per-row flag
+  in the Pattern. A native Pattern is 56 KiB (was 40 KiB) and a Project 7.33 MiB
+  (was 5.33 MiB). Daisy memory: ITCM 57,584 to 58,192, SRAM 471,688 to 504,840
+  (3,064 bytes above the 16 KiB AXI heap reserve), DTCM 30,600 unchanged, QSPI
+  408,524 to 412,132 bytes; 76 veneers (was 74).
 
 - Stage 5 stored-format and wire change: Voice files are written as WXV 2.1
   (the zone record gains the three pad fields; WXV 2.0 files and Banks that
@@ -107,6 +130,9 @@ versioning and release process.
 
 ### Removed
 
+- The per-row melodic flag (`TrackSteps.melodic`), `Step.note`,
+  `SEQ_OP_SET_STEP_NOTE`, `SEQ_OP_SET_MELODIC` and the Notes page drum/melody
+  toggle; the bound Voice decides the row type.
 - Reading older stored files (Stage 3 of the Voice/Preset roadmap): WXV 1.x,
   Bank 1.x and Project 2.0 and 2.1 files are refused and must be recreated.
   The OSC2 chunk skip, the legacy arpeggiator chunk read, the short FILT, LFO

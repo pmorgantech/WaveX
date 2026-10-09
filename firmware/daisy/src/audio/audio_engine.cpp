@@ -292,7 +292,9 @@ struct SequencerVoiceState {
 static SequencerVoiceState* s_seq_voices = nullptr;
 // Callback-owned derived summaries; reset before the callback starts again.
 static bool s_seq_map_synced = false;
-// One AXI SRAM buffer whose ownership crosses only on release/acquire handoff.
+// One Pattern buffer in RAM_D2 (WAVEX_ENGINE_BACKGROUND_DATA is section
+// .wavex_background, not AXI SRAM) whose ownership crosses only on
+// release/acquire handoff.
 static WaveX::BssStatic<WaveX::Sequencer::PatternExchange, !WAVEX_SRAM_DEBUG>
     s_pattern_exchange_storage WAVEX_ENGINE_BACKGROUND_DATA;
 
@@ -392,6 +394,8 @@ static bool drain_note_queue() {
     if (refresh_map) {
         CALLBACK_DETAIL_SCOPE(MapRefresh);
         s_arps.Get().Sync(map, s_voice_manager, RecordArp);
+        if (map)
+            SeqTransport().SetDrumTracks(map->DrumTracks());
         s_seq_map_synced = true;
     }
     const bool triggered =
@@ -527,8 +531,9 @@ static WAVEX_ITCM_CODE_NAMED("sequencer.RenderSlice") void RenderSequenceSlice(
     }
     uint16_t muted = 0;
     const auto& playing_pattern = SeqTransport().PlaybackPattern();
+    const uint16_t drum_rows = SeqTransport().DrumTracks();
     for (uint8_t t = 0; t < 16; ++t)
-        if (!playing_pattern.tracks[t].enabled || !playing_pattern.tracks[t].melodic)
+        if (!playing_pattern.tracks[t].enabled || WaveX::Sequencer::RowIsDrum(drum_rows, t))
             muted |= static_cast<uint16_t>(1u << t);
     s_voice_manager.EndSequence(muted);
 
@@ -1071,6 +1076,8 @@ static void BuildTrackBinding(uint8_t track, TrackBindingMessage& out) {
     }
     out = TrackBindingMessage(track, state, sample_id);
     snprintf(out.name, sizeof(out.name), "%s", SfzLoader::TrackName(track));
+    out.mode = state == TRACK_BINDING_PATCH && SfzLoader::TrackIsKit(track) ? POOL_MODE_KIT
+                                                                            : POOL_MODE_KEYS;
     if (const auto* pool = SfzLoader::WorkingVoices()) {
         const uint32_t id = SfzLoader::TrackVoiceId(track);
         const uint8_t slot = id ? pool->Slot(id) : VoicePool::kCapacity;

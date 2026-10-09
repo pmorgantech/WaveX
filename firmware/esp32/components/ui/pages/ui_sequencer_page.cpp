@@ -7,6 +7,7 @@
 #include "ui/current_track.h"
 #include "ui/mixer_solo.h"
 #include "ui/parameter_lock_model.h"
+#include "ui/track_kind.h"
 #include "ui/ui_navigator.h"
 #include "ui/ui_notes_page.h"
 #include "ui/ui_pattern_slots_page.h"
@@ -27,6 +28,7 @@ constexpr const char* kBadges[4] = {"E1", "E2", "E3", "E4"};
 constexpr const char* kStepChips[4] = {"1-16", "17-32", "33-48", "49-64"};
 // Owned by the serialized UI domain; survives page recreation.
 uint32_t s_read_id = 0;
+uint32_t s_pad_read_id = 0;
 
 // Layout: a 100-110 px row of seven parameter cards, a 4x16 step grid filling
 // the rest of the content area, and a one-line hint - see docs/roadmap.md's
@@ -242,10 +244,15 @@ void UISequencerPage::onEnter(lv_obj_t* parent) {
 
     drawn_lock_slot_ = 0xff;
     settings_.valid = 0;
+    kit_view_ = false;
+    pad_velocity_valid_ = false;
+    pad_request_id_ = 0;
     link_alive_ = inter_mcu_backend_link_alive();
     window(static_cast<uint8_t>((getCurrentTrack() / 4) * 4),
            static_cast<uint8_t>((selected_step_ / 16) * 16));
     inter_mcu_request_track_binding(0xFF);
+    binding_read_at_ = lv_tick_get();
+    refreshKind();
 #if WAVEX_UI_LATENCY_PROFILE_ENABLED
     lv_display_add_event_cb(lv_obj_get_display(root_), refreshEvent, LV_EVENT_ALL, this);
 #endif
@@ -318,12 +325,17 @@ void UISequencerPage::window(uint8_t track, uint8_t step) {
 void UISequencerPage::focus(uint8_t track, uint8_t step) {
     if (track >= SEQ_TRACK_COUNT || step >= SEQ_MAX_STEPS)
         return;
-    if (getCurrentTrack() != track || selected_step_ != step) {
+    const bool moved = getCurrentTrack() != track || selected_step_ != step;
+    if (moved) {
         held_cell_ = nullptr;
         model_.DiscardPreview();
+        pad_velocity_valid_ = false;
     }
     setCurrentTrack(track);
     selected_step_ = step;
+    refreshKind();
+    if (moved && kit_view_)
+        requestPadVelocities();
     const uint8_t first_track = static_cast<uint8_t>((track / 4) * 4);
     const uint8_t first_step = static_cast<uint8_t>((step / 16) * 16);
     if (model_.FirstTrack() != first_track || model_.FirstStep() != first_step)
@@ -391,8 +403,80 @@ void UISequencerPage::service() {
         const auto elapsed = static_cast<uint32_t>(lv_tick_get() - requested_at_);
         if ((!model_.Waiting() && elapsed >= 80) || elapsed >= 600)
             requestRow(next_row_);
+        // A Voice change on the Track is not pushed to the page, so ask again.
+        if (static_cast<uint32_t>(lv_tick_get() - binding_read_at_) >= 1500) {
+            binding_read_at_ = lv_tick_get();
+            inter_mcu_request_track_binding(getCurrentTrack());
+        }
+        servicePadVelocities();
     }
     render();
+}
+
+bool UISequencerPage::refreshKind() {
+    const bool kit = trackIsKit(getCurrentTrack());
+    if (kit == kit_view_)
+        return false;
+    kit_view_ = kit;
+    held_cell_ = nullptr;
+    pad_velocity_valid_ = false;
+    for (auto& row: cells_)
+        for (auto& cell: row)
+            cell.drawn = UINT32_MAX;
+    for (auto& flags: drawn_rows_)
+        flags = 0xff;
+    if (kit)
+        requestPadVelocities();
+    UINavigator::instance().refreshSoftkeys();
+    return true;
+}
+uint8_t UISequencerPage::cursorRow() const {
+    return kit_view_ ? static_cast<uint8_t>(selected_pad_ % 4) : selectedRow();
+}
+uint8_t UISequencerPage::rowTrack(uint8_t row) const {
+    return kit_view_ ? getCurrentTrack() : static_cast<uint8_t>(model_.FirstTrack() + row);
+}
+uint8_t UISequencerPage::rowData(uint8_t row) const {
+    return kit_view_ ? selectedRow() : row;
+}
+bool UISequencerPage::cellOn(uint8_t row, uint8_t column) const {
+    const uint8_t data = rowData(row);
+    if (data >= 4 || !link_alive_ || !model_.HasSnapshot(data))
+        return false;
+    const auto& step = model_.Row(data).steps[column];
+    return kit_view_ ? ((step.pad_mask >> padOf(row)) & 1u) != 0 : step.on != 0;
+}
+void UISequencerPage::requestPadVelocities() {
+    if (!link_alive_ || !kit_view_)
+        return;
+    if (++s_pad_read_id == 0)
+        ++s_pad_read_id;
+    if (inter_mcu_request_seq_notes({s_pad_read_id, getCurrentTrack(), selected_step_, 0}) ==
+        ESP_OK)
+        pad_request_id_ = s_pad_read_id;
+    pad_read_at_ = lv_tick_get();
+}
+void UISequencerPage::servicePadVelocities() {
+    if (!kit_view_)
+        return;
+    SeqNotesMessage reply;
+    if (pad_request_id_ && inter_mcu_get_seq_notes(&reply) && IsValidSeqNotes(reply) &&
+        reply.request_id == pad_request_id_ && reply.track == getCurrentTrack() &&
+        reply.step == selected_step_ && (!model_.Epoch() || reply.epoch == model_.Epoch())) {
+        std::memcpy(pad_velocity_, reply.pad_velocity, sizeof(pad_velocity_));
+        pad_velocity_mask_ = reply.pad_mask;
+        pad_velocity_valid_ = true;
+        pad_request_id_ = 0;
+    }
+    // The step can change under a recording Track, so keep the cache fresh.
+    if (static_cast<uint32_t>(lv_tick_get() - pad_read_at_) >= 500)
+        requestPadVelocities();
+}
+bool UISequencerPage::padVelocity(uint8_t pad, uint8_t& velocity) const {
+    if (!pad_velocity_valid_ || pad >= 16 || !((pad_velocity_mask_ >> pad) & 1u))
+        return false;
+    velocity = pad_velocity_[pad];
+    return velocity != 0;
 }
 
 // kind: 0 = base only (inactive, even group), 1 = fill_alt (inactive, odd
@@ -443,19 +527,33 @@ void UISequencerPage::render() {
             for (uint8_t i = 0; i < 4; ++i)
                 tileText(tiles_[i], "--");
     }
+    refreshKind();
+    const bool kit = kit_view_;
     for (uint8_t row = 0; row < 4; ++row) {
-        const uint8_t track = model_.FirstTrack() + row;
-        TrackBindingMessage binding;
-        const bool bound = inter_mcu_get_track_binding(track, &binding);
-        std::snprintf(value,
-                      sizeof(value),
-                      "Track %u%s",
-                      trackDisplayNumber(track),
-                      soloed(track)                                         ? " / SOLO"
-                      : model_.HasSnapshot(row) && !model_.Row(row).enabled ? " / MUTE"
-                                                                            : "");
-        text(row_labels_[row], value);
-        text(row_details_[row], bound && binding.name[0] ? binding.name : "Empty");
+        // Melodic view: one Track per row. Kit view: one pad per row, all of
+        // them steps of the focused Track (the model row it was read into).
+        const uint8_t track = rowTrack(row);
+        const uint8_t data = rowData(row);
+        const uint8_t pad = padOf(row);
+        const bool data_ok = data < 4;
+        if (kit) {
+            std::snprintf(value, sizeof(value), "Pad %u", pad + 1);
+            text(row_labels_[row], value);
+            std::snprintf(value, sizeof(value), "Note %u", VOICE_PAD_FIRST_NOTE + pad);
+            text(row_details_[row], value);
+        } else {
+            TrackBindingMessage binding;
+            const bool bound = inter_mcu_get_track_binding(track, &binding);
+            std::snprintf(value,
+                          sizeof(value),
+                          "Track %u%s",
+                          trackDisplayNumber(track),
+                          soloed(track)                                         ? " / SOLO"
+                          : model_.HasSnapshot(row) && !model_.Row(row).enabled ? " / MUTE"
+                                                                                : "");
+            text(row_labels_[row], value);
+            text(row_details_[row], bound && binding.name[0] ? binding.name : "Empty");
+        }
         // Row state: the label rail lights accent when this row is selected;
         // the name is UI_COLOR_FG and the voice line UI_COLOR_DIM on the
         // shared card fill, always fully opaque, so both stay legible on the
@@ -463,12 +561,13 @@ void UISequencerPage::render() {
         // only the two labels to LV_OPA_50 rather than the whole card, so the
         // card fill and rail keep reading at full strength. Solo/mute
         // themselves stay legible via the " / SOLO"/" / MUTE" text above, not
-        // a second accent colour, per the restrained-colour rule.
-        const bool selected_row = getCurrentTrack() == track;
+        // a second accent colour, per the restrained-colour rule. In kit view
+        // the rail marks the cursor pad and mute/solo dim the whole Track.
+        const bool selected_row = kit ? pad == selected_pad_ : getCurrentTrack() == track;
         const bool solo_here = soloed(track);
-        const bool row_muted = model_.HasSnapshot(row) && !model_.Row(row).enabled;
+        const bool row_muted = data_ok && model_.HasSnapshot(data) && !model_.Row(data).enabled;
         const bool dim = row_muted || (soloActive() && !solo_here);
-        const uint8_t row_flags = (selected_row ? 1u : 0u) | (dim ? 2u : 0u);
+        const uint8_t row_flags = (selected_row ? 1u : 0u) | (dim ? 2u : 0u) | (kit ? 4u : 0u);
         if (drawn_rows_[row] != row_flags) {
             lv_obj_set_style_border_color(
                 row_buttons_[row], selected_row ? UI_COLOR_ACCENT : UI_COLOR_DIMMER, 0);
@@ -480,9 +579,9 @@ void UISequencerPage::render() {
         for (uint8_t col = 0; col < 16; ++col) {
             auto& cell = cells_[row][col];
             const uint8_t step = model_.FirstStep() + col;
-            const bool ready = link_alive_ && model_.HasSnapshot(row);
-            const bool enabled = ready && step < model_.Row(row).length;
-            const bool on = ready && model_.Row(row).steps[col].on;
+            const bool ready = link_alive_ && data_ok && model_.HasSnapshot(data);
+            const bool enabled = ready && step < model_.Row(data).length;
+            const bool on = ready && cellOn(row, col);
             const bool head = link_alive_ && playhead_.playing && playhead_.step == step;
             const bool held = held_cell_ == &cell;
             // The cursor: the step velocity/probability/note edits apply to
@@ -491,8 +590,8 @@ void UISequencerPage::render() {
             // FG playhead/held border, so the two never look the same.
             const bool selected = selected_row && step == selected_step_;
             bool locked = false;
-            if (ready)
-                for (const auto& lock: model_.Row(row).steps[col].locks)
+            if (ready && (!kit || selected_row))  // locks belong to the step, not a pad
+                for (const auto& lock: model_.Row(data).steps[col].locks)
                     locked |= lock.parameter != 0;
             const uint32_t flags = (enabled ? 1u : 0u) | (on ? 2u : 0u) | (selected_row ? 4u : 0u) |
                                    (head ? 8u : 0u) | (held ? 16u : 0u) | (locked ? 32u : 0u) |
@@ -523,7 +622,7 @@ void UISequencerPage::render() {
         renderLocks();
     else {
         const char* labels[] = {
-            "TEMPO", "SWING", "LENGTH", "SCALE", "VELOCITY", "PROBABILITY", "NOTE"};
+            "TEMPO", "SWING", "LENGTH", "SCALE", "VELOCITY", "PROBABILITY", kit ? "PAD" : "NOTE"};
         const char* units[] = {"BPM", "%", "steps", "", "", "%"};
         for (uint8_t i = 0; i < 7; ++i) {
             text(tiles_[i].label, labels[i]);
@@ -547,26 +646,50 @@ void UISequencerPage::render() {
             have_step = true;
         }
         if (have_step) {
-            std::snprintf(value, sizeof(value), "%u", step.velocity);
-            tileText(tiles_[4], value);
+            // VELOCITY: in kit view the selected cell's pad velocity when the
+            // pad is on, otherwise the velocity a newly added pad starts with.
+            uint8_t shown = step.velocity;
+            bool known = true;
+            const char* velocity_unit = "";
+            char pad_unit[16];
+            if (kit) {
+                if ((step.pad_mask >> selected_pad_) & 1u) {
+                    known = padVelocity(selected_pad_, shown);
+                    std::snprintf(pad_unit, sizeof(pad_unit), "Pad %u", selected_pad_ + 1);
+                    velocity_unit = pad_unit;
+                } else
+                    velocity_unit = "new hits";
+            }
+            char velocity_text[16];
+            if (known)
+                std::snprintf(velocity_text, sizeof(velocity_text), "%u", shown);
+            else
+                std::snprintf(velocity_text, sizeof(velocity_text), "--");
+            tileText(tiles_[4], velocity_text);
+            text(tiles_[4].unit, velocity_unit);
+            valueTileSetFill(tiles_[4], known ? static_cast<float>(shown - 1) / 126.0f : 0.0f);
             std::snprintf(value, sizeof(value), "%u", step.probability);
             tileText(tiles_[5], value);
-            std::snprintf(value, sizeof(value), "%u", step.note);
-            tileText(tiles_[6], value);
-            if (step.note >= VOICE_PAD_FIRST_NOTE &&
-                step.note < VOICE_PAD_FIRST_NOTE + VOICE_PAD_COUNT)
-                std::snprintf(value, sizeof(value), "Pad %u", step.note - VOICE_PAD_FIRST_NOTE + 1);
-            else
-                std::snprintf(value, sizeof(value), "MIDI");
-            text(tiles_[6].unit, value);
-            valueTileSetFill(tiles_[4], static_cast<float>(step.velocity - 1) / 126.0f);
             valueTileSetFill(tiles_[5], static_cast<float>(step.probability) / 100.0f);
-            valueTileSetFill(tiles_[6], static_cast<float>(step.note) / 127.0f);
+            if (kit) {
+                std::snprintf(value, sizeof(value), "%u", selected_pad_ + 1);
+                tileText(tiles_[6], value);
+                std::snprintf(
+                    value, sizeof(value), "Note %u", VOICE_PAD_FIRST_NOTE + selected_pad_);
+                text(tiles_[6].unit, value);
+                valueTileSetFill(tiles_[6], static_cast<float>(selected_pad_) / 15.0f);
+            } else {
+                // A melodic step has no single note: its lanes live on the Notes page.
+                tileText(tiles_[6], "--");
+                text(tiles_[6].unit, "Notes");
+                valueTileSetFill(tiles_[6], 0.0f);
+            }
         } else {
             tileText(tiles_[4], "--");
             tileText(tiles_[5], "--");
             tileText(tiles_[6], "--");
-            text(tiles_[6].unit, "MIDI");
+            text(tiles_[4].unit, "");
+            text(tiles_[6].unit, kit ? "" : "Notes");
             valueTileSetFill(tiles_[4], 0.0f);
             valueTileSetFill(tiles_[5], 0.0f);
             valueTileSetFill(tiles_[6], 0.0f);
@@ -581,12 +704,21 @@ void UISequencerPage::render() {
                                                      : playhead_.sync_state == 1 ? "Acquiring clock"
                                                                                  : "Waiting for clock")
                                                   : "Internal clock";
-        std::snprintf(hint,
-                      sizeof(hint),
-                      "Track %u / Step %02u - %s",
-                      trackDisplayNumber(getCurrentTrack()),
-                      selected_step_ + 1,
-                      detail);
+        if (kit)
+            std::snprintf(hint,
+                          sizeof(hint),
+                          "Track %u / Pad %u / Step %02u - %s",
+                          trackDisplayNumber(getCurrentTrack()),
+                          selected_pad_ + 1,
+                          selected_step_ + 1,
+                          detail);
+        else
+            std::snprintf(hint,
+                          sizeof(hint),
+                          "Track %u / Step %02u - %s",
+                          trackDisplayNumber(getCurrentTrack()),
+                          selected_step_ + 1,
+                          detail);
         text(hint_, hint);
     }
     syncStepChips();
@@ -668,7 +800,40 @@ bool UISequencerPage::edit(const SeqPatternOpMessage& message) {
     return true;
 }
 
+// Kit view: the cell is (pad, step) of the focused Track. A new hit takes the
+// step's default velocity; touching a lit cell removes just that pad.
+void UISequencerPage::togglePad(uint8_t row, uint8_t column) {
+    const uint8_t data = rowData(row);
+    if (row >= 4 || column >= 16 || data >= 4 || !model_.Ready(data) || !link_alive_)
+        return;
+    const uint8_t step = model_.FirstStep() + column;
+    if (step >= model_.Row(data).length)
+        return;
+    const auto saved = model_.Row(data).steps[column];
+    const uint8_t pad = padOf(row);
+    selected_pad_ = pad;
+    focus(getCurrentTrack(), step);
+    if (locks_mode_)
+        return;
+    const bool on = (saved.pad_mask >> pad) & 1u;
+    const uint8_t velocity = static_cast<uint8_t>(std::clamp<int>(saved.velocity, 1, 127));
+    const uint16_t pad_velocity = on ? uint16_t{0} : static_cast<uint16_t>(velocity);
+    if (edit({SEQ_OP_SET_PAD, getCurrentTrack(), step, pad, pad_velocity, 0})) {
+        pad_velocity_valid_ = false;
+        requestPadVelocities();
+    }
+}
+void UISequencerPage::movePad(int delta) {
+    selected_pad_ = static_cast<uint8_t>(std::clamp(selected_pad_ + delta, 0, 15));
+    render();
+    UINavigator::instance().refreshSoftkeys();
+}
+
 void UISequencerPage::toggle(uint8_t row, uint8_t column) {
+    if (kit_view_) {
+        togglePad(row, column);
+        return;
+    }
     if (row >= 4 || column >= 16 || !model_.Ready(row) || !link_alive_)
         return;
     const uint8_t step = model_.FirstStep() + column;
@@ -737,11 +902,35 @@ void UISequencerPage::adjust(uint8_t parameter, int delta) {
                 settings_.scale = static_cast<uint8_t>(next);
         }
     } else {
+        if (parameter == 6 && kit_view_) {
+            movePad(delta);  // the PAD tile moves the cursor pad
+            return;
+        }
         SequencerGridModel::Step saved;
-        if (!valueStep(saved))
+        if (!valueStep(saved) || (parameter == 6 && !kit_view_))
             return;
         bool sent = false;
         if (parameter == 4) {
+            uint8_t pad_velocity = 0;
+            if (kit_view_ && ((saved.pad_mask >> selected_pad_) & 1u)) {
+                // A lit pad: the tile edits that pad's own velocity.
+                if (!padVelocity(selected_pad_, pad_velocity))
+                    return;
+                const uint8_t next =
+                    static_cast<uint8_t>(std::clamp<int>(pad_velocity + delta, 1, 127));
+                if (edit({SEQ_OP_SET_PAD,
+                          getCurrentTrack(),
+                          selected_step_,
+                          selected_pad_,
+                          static_cast<uint16_t>(next),
+                          0})) {
+                    pad_velocity_[selected_pad_] = next;
+                    model_.PreviewStep(selectedRow(), selected_step_ % 16, saved);
+                    requestPadVelocities();
+                    render();
+                }
+                return;
+            }
             saved.velocity = static_cast<uint8_t>(std::clamp(saved.velocity + delta, 1, 127));
             sent = edit(
                 {SEQ_OP_SET_STEP, getCurrentTrack(), selected_step_, saved.on, saved.velocity, 0});
@@ -749,11 +938,6 @@ void UISequencerPage::adjust(uint8_t parameter, int delta) {
             saved.probability = static_cast<uint8_t>(std::clamp(saved.probability + delta, 0, 100));
             sent = edit(
                 {SEQ_OP_SET_STEP_PROB, getCurrentTrack(), selected_step_, saved.probability, 0, 0});
-        }
-        if (parameter == 6) {
-            saved.note = static_cast<uint8_t>(std::clamp(saved.note + delta, 0, 127));
-            sent =
-                edit({SEQ_OP_SET_STEP_NOTE, getCurrentTrack(), selected_step_, saved.note, 0, 0});
         }
         if (sent) {
             model_.PreviewStep(selectedRow(), selected_step_ % 16, saved);
@@ -922,9 +1106,11 @@ void UISequencerPage::cellEvent(lv_event_t* event) {
     }
 #endif
     auto& page = *cell->owner;
-    if (code == LV_EVENT_LONG_PRESSED && page.link_alive_ && page.model_.Ready(cell->row) &&
-        !page.model_.ReadOnly()) {
-        page.focus(page.model_.FirstTrack() + cell->row, page.model_.FirstStep() + cell->column);
+    if (code == LV_EVENT_LONG_PRESSED && page.link_alive_ &&
+        page.model_.Ready(page.rowData(cell->row)) && !page.model_.ReadOnly()) {
+        if (page.kit_view_)
+            page.selected_pad_ = page.padOf(cell->row);
+        page.focus(page.rowTrack(cell->row), page.model_.FirstStep() + cell->column);
         page.held_cell_ = cell;
         page.held_track_ = getCurrentTrack();
         page.held_step_ = page.selected_step_;
@@ -966,6 +1152,12 @@ void UISequencerPage::refreshEvent(lv_event_t* event) {
 #endif
 void UISequencerPage::rowEvent(lv_event_t* event) {
     auto* row = static_cast<Cell*>(lv_event_get_user_data(event));
+    if (row->owner->kit_view_) {  // a pad row: move the cursor pad, stay on the Track
+        row->owner->selected_pad_ = row->owner->padOf(row->row);
+        row->owner->render();
+        UINavigator::instance().refreshSoftkeys();
+        return;
+    }
     row->owner->focus(row->owner->model_.FirstTrack() + row->row, row->owner->selected_step_);
 }
 void UISequencerPage::timerEvent(lv_timer_t* timer) {
@@ -1011,7 +1203,7 @@ void UISequencerPage::onInput(const InputEvent& event) {
         focus(getCurrentTrack(),
               static_cast<uint8_t>(std::clamp(selected_step_ + event.steps(), 0, 63)));
     else if (event.type == InputType::ButtonPress || event.type == InputType::EncoderClick)
-        toggle(selectedRow(), selected_step_ % 16);
+        toggle(cursorRow(), selected_step_ % 16);
 }
 PanelPageLeds UISequencerPage::panelLeds() const {
     PanelPageLeds result;
@@ -1023,7 +1215,7 @@ PanelPageLeds UISequencerPage::panelLeds() const {
         const auto step = model_.FirstStep() + i;
         if (step >= page.length)
             continue;
-        if (page.steps[i].on)
+        if (kit_view_ ? ((page.steps[i].pad_mask >> selected_pad_) & 1u) != 0 : page.steps[i].on)
             result.defined |= static_cast<uint16_t>(1u << i);
         if (playhead_.playing && playhead_.pattern == model_.PatternSlot() &&
             playhead_.step == step)
@@ -1078,14 +1270,20 @@ std::array<Softkey, NUM_SOFTKEYS> UISequencerPage::getSoftkeys() {
                "Waiting for the audio engine"};
     keys[1].active = link_alive_ && playhead_.playing;
     keys[1].role = SoftkeyRole::Primary;
-    keys[2] = {"Tracks -",
-               [this] { focus(getCurrentTrack() - 4, selected_step_); },
-               model_.FirstTrack() > 0,
-               "First four Tracks"};
-    keys[3] = {"Tracks +",
-               [this] { focus(getCurrentTrack() + 4, selected_step_); },
-               model_.FirstTrack() < 12,
-               "Last four Tracks"};
+    if (kit_view_) {
+        // The same paging as the Tracks keys below, over the kit's sixteen pads.
+        keys[2] = {"Pads -", [this] { movePad(-4); }, selected_pad_ >= 4, "First four pads"};
+        keys[3] = {"Pads +", [this] { movePad(4); }, selected_pad_ < 12, "Last four pads"};
+    } else {
+        keys[2] = {"Tracks -",
+                   [this] { focus(getCurrentTrack() - 4, selected_step_); },
+                   model_.FirstTrack() > 0,
+                   "First four Tracks"};
+        keys[3] = {"Tracks +",
+                   [this] { focus(getCurrentTrack() + 4, selected_step_); },
+                   model_.FirstTrack() < 12,
+                   "Last four Tracks"};
+    }
     // Steps -/Steps + moved to the header's step-window chips (syncStepChips()),
     // which freed these two slots for the controls that used to live as
     // content-area buttons: Notes and the clock-source toggle.
@@ -1183,9 +1381,15 @@ size_t UISequencerPage::consoleState(char* out, size_t cap, size_t len) {
     if (model_.Ready(selectedRow())) {
         const auto& page = model_.Row(selectedRow());
         for (uint8_t i = 0; i < 16; ++i)
-            if (page.steps[i].on)
+            if (kit_view_ ? ((page.steps[i].pad_mask >> selected_pad_) & 1u) != 0
+                          : page.steps[i].on != 0)
                 bits |= static_cast<uint16_t>(1u << i);
-        len = AppendKvInt(out, cap, len, "seqnote", page.steps[selected_step_ % 16].note);
+        len = AppendKvInt(out, cap, len, "seqkit", kit_view_);
+        len = AppendKvInt(out, cap, len, "seqpad", selected_pad_ + 1);
+        len = AppendKvInt(out, cap, len, "seqpads", page.steps[selected_step_ % 16].pad_mask);
+        uint8_t pad_velocity = 0;
+        padVelocity(selected_pad_, pad_velocity);
+        len = AppendKvInt(out, cap, len, "seqpadvel", pad_velocity);
         len = AppendKvInt(out, cap, len, "seqvel", page.steps[selected_step_ % 16].velocity);
         len = AppendKvInt(out, cap, len, "seqprob", page.steps[selected_step_ % 16].probability);
         len = AppendKvInt(out, cap, len, "seqmuted", !page.enabled);
@@ -1232,7 +1436,7 @@ bool UISequencerPage::consoleCommand(const char* args, char* reply, size_t cap) 
         return true;
     }
     if (count == 2 && std::strcmp(verb, "HOLD") == 0 && (a == 0 || a == 1)) {
-        lv_obj_send_event(cells_[selectedRow()][selected_step_ % 16].button,
+        lv_obj_send_event(cells_[cursorRow()][selected_step_ % 16].button,
                           a ? LV_EVENT_LONG_PRESSED : LV_EVENT_RELEASED,
                           nullptr);
     } else if (count == 3 && std::strcmp(verb, "HELDLOCK") == 0 && a >= 0 && a < 4 && held_cell_) {
@@ -1255,7 +1459,7 @@ bool UISequencerPage::consoleCommand(const char* args, char* reply, size_t cap) 
         focus(static_cast<uint8_t>(a - 1), static_cast<uint8_t>(b - 1));
     else if (count == 1 && std::strcmp(verb, "TOGGLE") == 0 && editable())
         lv_obj_send_event(
-            cells_[selectedRow()][selected_step_ % 16].button, LV_EVENT_SHORT_CLICKED, nullptr);
+            cells_[cursorRow()][selected_step_ % 16].button, LV_EVENT_SHORT_CLICKED, nullptr);
     else if (count == 2 && link_alive_ && std::strcmp(verb, "SOLO") == 0 && a >= 0 && a <= 16)
         solo(a == 0 ? 0xFF : static_cast<uint8_t>(a - 1));
     else if (count == 2 && link_alive_ && settings_.valid) {
@@ -1265,11 +1469,18 @@ bool UISequencerPage::consoleCommand(const char* args, char* reply, size_t cap) 
             adjust(1, a - settings_.swing);
         else if (std::strcmp(verb, "LENGTH") == 0 && a >= 1 && a <= 64)
             adjust(2, a - settings_.length);
-        else if (std::strcmp(verb, "NOTE") == 0 && a >= 0 && a <= 127 && valueStep(step))
-            adjust(6, a - step.note);
-        else if (std::strcmp(verb, "VELOCITY") == 0 && a >= 1 && a <= 127 && valueStep(step))
-            adjust(4, a - step.velocity);
-        else if (std::strcmp(verb, "PROBABILITY") == 0 && a >= 0 && a <= 100 && valueStep(step))
+        else if (std::strcmp(verb, "PAD") == 0 && kit_view_ && a >= 1 && a <= 16) {
+            selected_pad_ = static_cast<uint8_t>(a - 1);
+            requestPadVelocities();
+            render();
+            UINavigator::instance().refreshSoftkeys();
+        } else if (std::strcmp(verb, "VELOCITY") == 0 && a >= 1 && a <= 127 && valueStep(step)) {
+            uint8_t current = step.velocity;
+            if (kit_view_ && ((step.pad_mask >> selected_pad_) & 1u) &&
+                !padVelocity(selected_pad_, current))
+                return false;
+            adjust(4, a - current);
+        } else if (std::strcmp(verb, "PROBABILITY") == 0 && a >= 0 && a <= 100 && valueStep(step))
             adjust(5, a - step.probability);
         else
             return false;

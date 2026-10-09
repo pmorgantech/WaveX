@@ -10,10 +10,11 @@ def _transport(daisy, play):
     daisy.msg(0x50, struct.pack("<BBBBHH", int(play), 0, 0, 0, 12000, 0))
 
 
-def _op(daisy, op, track=0, step=0, value8=0, value16=0):
+def _op(daisy, op, track=0, step=0, value8=0, value16=0, value_s16=0):
     daisy.msg(
-        0x51, struct.pack("<BBBBHh", op, track, step, value8, value16, 0)
-    )  # noqa: E501
+        0x51,
+        struct.pack("<BBBBHh", op, track, step, value8, value16, value_s16),
+    )
 
 
 def _loop(daisy, sample_id, enabled=True, end=0):
@@ -32,10 +33,15 @@ def _pattern(daisy, tracks, length=4):
     # Mute rows outside the fixture; reset all visible steps so previous
     # tests or bench patterns cannot add a trigger behind our assertions.
     for track in range(16):
-        _op(daisy, 15, track, value8=0)
         _op(daisy, 4, track, value8=int(track in tracks))
         for step in range(length):
-            _op(daisy, 0, track, step, int(track in tracks and step == 0), 100)
+            on = int(track in tracks and step == 0)
+            _op(daisy, 0, track, step, on, 100)
+            # Sample-bound Tracks hold keyboard Voices, so the row plays
+            # note lane 0 (note 60, velocity 100, one 16th gate). Velocity 0
+            # clears the lane on every other step. Protocol 20 has no
+            # per-row melodic flag: the bound Voice decides.
+            _op(daisy, 14, track, step, 0, (60 | 100 << 8) if on else 60, 24)
 
 
 # Keep the public fixture name when other test modules import it under an

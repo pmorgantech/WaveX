@@ -9,11 +9,13 @@
 namespace WaveX {
 namespace PatternFile {
 constexpr uint16_t kFileType = 5;
-constexpr uint16_t kVersion = 0x0101;
+// 2.0: drum steps carry a pad mask and per-pad velocities (Voice/Preset
+// roadmap Stage 4) and the per-row melodic flag is gone. Older files are
+// refused, never converted; the user recreates them.
+constexpr uint16_t kVersion = 0x0200;
 constexpr uint32_t kMaxFileBytes = 65536;
 constexpr size_t kNameBytes = 24;
-constexpr uint32_t kLegacyStepBytes = 20;
-constexpr uint32_t kStepBytes = 36;
+constexpr uint32_t kStepBytes = 51;
 constexpr uint32_t kTrackBytes = 1 + Sequencer::kMaxSteps * kStepBytes;
 constexpr uint32_t kFileBytes = 12 + 8 + 28 + Sequencer::kMaxTracks * (8 + kTrackBytes);
 enum class Result { More, Done, Invalid, IoError };
@@ -32,8 +34,8 @@ inline bool ValidName(const char* name) {
     return false;
 }
 inline bool ValidStep(const Sequencer::Step& s) {
-    if (s.note > 127 || s.velocity > 127 || s.probability > 100 ||
-        s.retrig_count > Sequencer::kMaxRetrigCount)
+    if (s.velocity > 127 || s.probability > 100 || s.retrig_count > Sequencer::kMaxRetrigCount ||
+        !s.PadsCanonical())
         return false;
     for (const auto& n: s.notes)
         if (n.note > 127 || n.velocity > 127 || n.gate_ticks > 32767)
@@ -58,48 +60,50 @@ inline bool ValidPattern(const Sequencer::Pattern& p) {
                 return false;
     return true;
 }
+// Step record: on, velocity, probability, micro offset (u16), retrig count,
+// retrig rate, 4 locks x 3, 4 note lanes x 4, pad mask (u16), 14 packed pad
+// velocities.
 inline void EncodeStep(const Sequencer::Step& s, uint8_t* b) {
     b[0] = s.on;
-    b[1] = s.note;
-    b[2] = s.velocity;
-    b[3] = s.probability;
-    Wxcf::detail::WriteU16LE(b + 4, static_cast<uint16_t>(s.micro_offset));
-    b[6] = s.retrig_count;
-    b[7] = s.retrig_rate_ticks;
+    b[1] = s.velocity;
+    b[2] = s.probability;
+    Wxcf::detail::WriteU16LE(b + 3, static_cast<uint16_t>(s.micro_offset));
+    b[5] = s.retrig_count;
+    b[6] = s.retrig_rate_ticks;
     for (uint8_t i = 0; i < 4; ++i) {
-        b[8 + 3 * i] = s.param_locks[i].param_id;
-        Wxcf::detail::WriteU16LE(b + 9 + 3 * i, s.param_locks[i].value);
+        b[7 + 3 * i] = s.param_locks[i].param_id;
+        Wxcf::detail::WriteU16LE(b + 8 + 3 * i, s.param_locks[i].value);
     }
     for (uint8_t i = 0; i < 4; ++i) {
-        b[20 + 4 * i] = s.notes[i].note;
-        b[21 + 4 * i] = s.notes[i].velocity;
-        Wxcf::detail::WriteU16LE(b + 22 + 4 * i, s.notes[i].gate_ticks);
+        b[19 + 4 * i] = s.notes[i].note;
+        b[20 + 4 * i] = s.notes[i].velocity;
+        Wxcf::detail::WriteU16LE(b + 21 + 4 * i, s.notes[i].gate_ticks);
     }
+    Wxcf::detail::WriteU16LE(b + 35, s.pad_mask);
+    std::memcpy(b + 37, s.pad_velocity_packed, Sequencer::kPadVelocityBytes);
 }
-inline bool DecodeStep(const uint8_t* b, Sequencer::Step& s, bool melodic_format = true) {
-    for (uint8_t i = 0; i < 4; ++i) {
-        s.notes[i] = Sequencer::NoteLane{};
-        if (melodic_format) {
-            s.notes[i].note = b[20 + 4 * i];
-            s.notes[i].velocity = b[21 + 4 * i];
-            s.notes[i].gate_ticks = Wxcf::detail::ReadU16LE(b + 22 + 4 * i);
-        }
-    }
+inline bool DecodeStep(const uint8_t* b, Sequencer::Step& s) {
     if (b[0] > 1)
         return false;
     s.on = b[0];
-    s.note = b[1];
-    s.velocity = b[2];
-    s.probability = b[3];
-    const uint16_t micro = Wxcf::detail::ReadU16LE(b + 4);
+    s.velocity = b[1];
+    s.probability = b[2];
+    const uint16_t micro = Wxcf::detail::ReadU16LE(b + 3);
     s.micro_offset = static_cast<int16_t>(micro < 32768 ? static_cast<int32_t>(micro)
                                                         : static_cast<int32_t>(micro) - 65536);
-    s.retrig_count = b[6];
-    s.retrig_rate_ticks = b[7];
+    s.retrig_count = b[5];
+    s.retrig_rate_ticks = b[6];
     for (uint8_t i = 0; i < 4; ++i) {
-        s.param_locks[i].param_id = b[8 + 3 * i];
-        s.param_locks[i].value = Wxcf::detail::ReadU16LE(b + 9 + 3 * i);
+        s.param_locks[i].param_id = b[7 + 3 * i];
+        s.param_locks[i].value = Wxcf::detail::ReadU16LE(b + 8 + 3 * i);
     }
+    for (uint8_t i = 0; i < 4; ++i) {
+        s.notes[i].note = b[19 + 4 * i];
+        s.notes[i].velocity = b[20 + 4 * i];
+        s.notes[i].gate_ticks = Wxcf::detail::ReadU16LE(b + 21 + 4 * i);
+    }
+    s.pad_mask = Wxcf::detail::ReadU16LE(b + 35);
+    std::memcpy(s.pad_velocity_packed, b + 37, Sequencer::kPadVelocityBytes);
     return ValidStep(s);
 }
 class Encoder {
@@ -125,7 +129,7 @@ class Encoder {
         }
         const auto& t = pattern_.tracks[track_];
         if (!step_) {
-            uint8_t enabled = t.enabled | (t.melodic ? 2 : 0);
+            uint8_t enabled = t.enabled;
             if (writer_.BeginChunk(0x100 + track_, kVersion, kTrackBytes) != Wxcf::Result::Ok ||
                 writer_.WriteData(&enabled, 1) != Wxcf::Result::Ok)
                 return result_ = Result::IoError;
@@ -164,7 +168,7 @@ class Decoder {
             uint32_t length = 0;
             if (reader_.ReadHeader(type, version, length) != Wxcf::Result::Ok)
                 return Fail(Result::Invalid);
-            if (type != kFileType || Wxcf::VersionMajor(version) != 1 || length > kMaxFileBytes)
+            if (type != kFileType || version != kVersion || length > kMaxFileBytes)
                 return Fail(Result::Invalid);
             started_ = true;
             return Result::More;
@@ -178,10 +182,9 @@ class Decoder {
         }
         if (track_ < Sequencer::kMaxTracks) {
             uint8_t data[kStepBytes];
-            if (reader_.ReadPayload(data, melodic_format_ ? kStepBytes : kLegacyStepBytes) !=
-                Wxcf::Result::Ok)
+            if (reader_.ReadPayload(data, kStepBytes) != Wxcf::Result::Ok)
                 return Fail(Result::IoError);
-            if (!DecodeStep(data, pattern_.tracks[track_].steps[step_], melodic_format_))
+            if (!DecodeStep(data, pattern_.tracks[track_].steps[step_]))
                 return Fail(Result::Invalid);
             if (++step_ == Sequencer::kMaxSteps) {
                 step_ = 0;
@@ -200,7 +203,7 @@ class Decoder {
         consumed_ += 8 + h.payload_len;
         if (h.chunk_id == 1) {
             uint8_t b[28];
-            if (meta_ || h.payload_len != sizeof(b) || Wxcf::VersionMajor(h.chunk_version) != 1)
+            if (meta_ || h.payload_len != sizeof(b) || h.chunk_version != kVersion)
                 return Fail(Result::Invalid);
             if (reader_.ReadPayload(b, sizeof(b)) != Wxcf::Result::Ok)
                 return Fail(Result::IoError);
@@ -214,21 +217,17 @@ class Decoder {
             meta_ = true;
         } else if (h.chunk_id >= 0x100 && h.chunk_id < 0x100 + Sequencer::kMaxTracks) {
             const uint8_t track = static_cast<uint8_t>(h.chunk_id - 0x100);
-            melodic_format_ = h.chunk_version >= kVersion;
-            const auto track_bytes =
-                1 + Sequencer::kMaxSteps * (melodic_format_ ? kStepBytes : kLegacyStepBytes);
-            if ((tracks_ & (1u << track)) || h.payload_len != track_bytes ||
-                Wxcf::VersionMajor(h.chunk_version) != 1)
+            if ((tracks_ & (1u << track)) || h.payload_len != kTrackBytes ||
+                h.chunk_version != kVersion)
                 return Fail(Result::Invalid);
             uint8_t enabled = 0;
             if (reader_.ReadPayload(&enabled, 1) != Wxcf::Result::Ok)
                 return Fail(Result::IoError);
-            if (enabled > (melodic_format_ ? 3 : 1))
+            if (enabled > 1)
                 return Fail(Result::Invalid);
             tracks_ |= 1u << track;
             track_ = track;
-            pattern_.tracks[track].enabled = (enabled & 1) != 0;
-            pattern_.tracks[track].melodic = (enabled & 2) != 0;
+            pattern_.tracks[track].enabled = enabled != 0;
         } else
             skip_ = h.payload_len;
         return Result::More;
@@ -242,7 +241,7 @@ class Decoder {
     uint32_t consumed_ = 12, skip_ = 0;
     uint16_t tracks_ = 0;
     uint8_t track_ = Sequencer::kMaxTracks, step_ = 0;
-    bool started_ = false, meta_ = false, melodic_format_ = false;
+    bool started_ = false, meta_ = false;
     Result result_ = Result::More;
 };
 }  // namespace PatternFile

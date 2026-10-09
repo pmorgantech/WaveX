@@ -8,7 +8,6 @@ from test_key_map import map_action, open_map
 from test_sequencer_tracks import (  # noqa: F401
     sequence_samples as sequence_samples_fixture,
 )
-from wavex_target import GM_PAD_FIRST_NOTE
 
 
 @pytest.mark.both
@@ -139,10 +138,8 @@ def test_touch_kit_save_reload_preserves_samples_and_other_tracks(
     daisy.wait_state(voices=1)
     esp.home()
 
-    # A kit with only Pad 16 populated must be silent on the default step
-    # note (Pad 1), then sequence Pad 16 when the touch grid changes the
-    # note to the last GM pad.
-    pad16 = GM_PAD_FIRST_NOTE + 15
+    # A kit with only Pad 16 populated must be silent on a Pad 1 step, then
+    # sequence Pad 16 when the pads x steps grid adds that pad to the step.
     for track in range(16):
         daisy.msg(
             0x51,
@@ -151,20 +148,21 @@ def test_touch_kit_save_reload_preserves_samples_and_other_tracks(
     daisy.msg(0x51, struct.pack("<BBBBHh", 10, 2, 0, 0, 0, 0))
     esp.open_menu("Sequencer")
     esp.page("FOCUS", 3, 1)
-    esp.wait_state(seqready=1, seqbits=0, seqnote=GM_PAD_FIRST_NOTE)
+    esp.wait_state(seqready=1, seqkit=1, seqpads=0)
     esp.page("LENGTH", 4)
     esp.wait_state(seqready=1, seqlen=4)
-    esp.page("TOGGLE")
-    esp.wait_state(seqready=1, seqbits=1)
+    esp.page("TOGGLE")  # Pad 1 on step 1
+    esp.wait_state(seqready=1, seqpads=1)
     esp.softkey("Play")
     esp.wait_state(seqplaying=1)
     time.sleep(0.7)
     assert daisy.state()["voices"] == "1"
-    esp.page("NOTE", pad16)
-    esp.wait_state(seqready=1, seqnote=pad16)
+    esp.page("PAD", 16)
+    esp.page("TOGGLE")  # adds Pad 16 to the step
+    esp.wait_state(seqready=1, seqpads=1 | (1 << 15))
     daisy.wait_state(voices=lambda n: int(n) >= 2)
-    esp.page("NOTE", GM_PAD_FIRST_NOTE)
-    esp.wait_state(seqready=1, seqnote=GM_PAD_FIRST_NOTE)
+    esp.page("TOGGLE")  # removes it again
+    esp.wait_state(seqready=1, seqpads=1)
     daisy.wait_state(voices=1)
     esp.softkey("Stop")
     esp.wait_state(seqplaying=0)

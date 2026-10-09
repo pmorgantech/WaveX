@@ -3109,6 +3109,11 @@ const char* TrackName(uint8_t slot) {
     return s_bank->VoiceSoundAt(slot).name;
 }
 
+bool TrackIsKit(uint8_t slot) {
+    return slot < kNumTracks && s_bank->VoiceSoundAt(slot).origin != VoiceOrigin::None &&
+           s_bank->VoiceSoundAt(slot).mode == VoiceMode::Drum;
+}
+
 uint16_t BoundSample(uint8_t slot) {
     if (slot >= kNumTracks)
         return 0;

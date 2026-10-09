@@ -294,10 +294,10 @@ complete Phase 2 gate remain separate checks.
 | WXCF file type | Format | Version written | Readers accept |
 |---|---|---|---|
 | 1 | Voice (`.wxv`) | 2.0 | 2.0 and later 2.x |
-| 6 | Project | 3.0 | 3.0 only |
+| 6 | Project | 3.1 | 3.1 only |
 | 7 | Bank (`.wxb`) | 2.0 | 2.0 and later 2.x |
 
-Pattern files and the WAV sample sidecar keep their versions (reset deferred to the sequencer stage). The 1.x read-compatibility code is deleted: the retired OSC2 chunk, the legacy ARP chunk, the ignored oscillator type and mix bytes, and the short FILT/LFO/oscillator-header forms. Chunk ids 0x11 and 0x42 stay retired and are skipped like any unknown chunk. The chunk table:
+Stage 4 reset the Pattern file (type 5) to 2.0 and the Project to 3.1: drum steps carry a pad mask with per-pad velocities and the per-row melodic flag is gone. Pattern 2.0 is the only Pattern version read. The WAV sample sidecar keeps its version. The 1.x read-compatibility code is deleted: the retired OSC2 chunk, the legacy ARP chunk, the ignored oscillator type and mix bytes, and the short FILT/LFO/oscillator-header forms. Chunk ids 0x11 and 0x42 stay retired and are skipped like any unknown chunk. The chunk table:
 
 | chunk | payload | status |
 |---|---|---|

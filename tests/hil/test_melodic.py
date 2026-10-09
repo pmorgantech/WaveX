@@ -64,8 +64,8 @@ def test_chords_gates_recording_and_pattern_recall(
     esp.softkey("Quant: Half")
     esp.wait_state(notesready=1, quantize=0)
     esp.wait_state(shift=0)
-    esp.page("MELODIC", 1)
-    esp.wait_state(notesready=1, melodic=1)
+    # The Tracks are bound to keyboard Voices, so their rows play note lanes.
+    esp.wait_state(notesready=1, kit=0)
     for lane, note in enumerate((60, 64, 67, 72)):
         _lane(esp, lane, note, gate=0)
     daisy.note(1, 55)
@@ -146,7 +146,7 @@ def test_chords_gates_recording_and_pattern_recall(
     for lane, note in enumerate((61, 65, 68, 73)):
         esp.page("LANE", lane)
         esp.wait_state(
-            notesready=1, melodic=1, note=note, velocity=100, gate=24
+            notesready=1, kit=0, note=note, velocity=100, gate=24
         )  # noqa: E501
     daisy.wait_state(underruns=0, dropped=0)
 
@@ -164,7 +164,6 @@ def test_four_note_progression_and_drum_ten_minute_soak(
     daisy.bind_track(0, melody)
     daisy.bind_track(1, drum)
     _op(daisy, 5, value16=32)
-    _op(daisy, 15, 0, value8=1)
     for step, chord in zip(
         (0, 8, 16, 24),
         (

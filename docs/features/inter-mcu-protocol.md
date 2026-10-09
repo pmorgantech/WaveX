@@ -1,6 +1,6 @@
 # Inter-MCU Protocol — As-Built Wire Specification
 
-**Status**: As-built reference for the live UART framing in `firmware/shared/uart_protocol/uart_protocol.h` and the shared payload catalog in `firmware/shared/spi_protocol/protocol.h` (PROTOCOL_VERSION 19). Historical version references below describe the version at introduction; the current contract lives in `protocol.h`.
+**Status**: As-built reference for the live UART framing in `firmware/shared/uart_protocol/uart_protocol.h` and the shared payload catalog in `firmware/shared/spi_protocol/protocol.h` (PROTOCOL_VERSION 20). Historical version references below describe the version at introduction; the current contract lives in `protocol.h`.
 **Rule**: `protocol.h` is the contract. This document explains it; if they diverge, fix one of them in the same commit that changed the other. Every message type must have a round-trip test in `firmware/shared/tests/`.
 **Supersedes**: the former `communication-protocol.md`, which described an ESP32-S3 / ESP-master / 0xAA-sync design that was never what shipped. Deleted; see git history.
 
@@ -133,7 +133,7 @@ sequence(u16 LE) | payload[0..2048] | crc16(u16 LE) | end(0x5A)
 | MSG_SEQ_TRANSPORT | 0x50 | E→D | `SeqTransportMessage{command, clock_source, input_mode, quantize, tempo_bpm_x100, song_position}` | play/stop/continue; Stop ignores bundled settings and preserves backend tempo, clock source and recording mode. Other commands configure tempo, clock source (internal/MIDI), input mode (play/step-rec/live-rec/erase) — `sequencer.md` §4, `midi-sync-tempo-follower.md` §3 |
 | MSG_SEQ_PATTERN_OP | 0x51 | E→D | `SeqPatternOpMessage{op, track, step, arg_u8, arg_u16, arg_s16}` | one small idempotent pattern edit; `op` (`SeqPatternOpCode`) selects which fields apply — see the table in `protocol.h` above the struct |
 | MSG_SEQ_PATTERN_SYNC | 0x52 | both | SeqPatternRequestMessage / SeqPatternSyncMessage | sixteen-step readback window from the callback-owned pending pattern; see Sequencer page readback below |
-| MSG_SEQ_NOTES | 0x88 | E→D / D→E | `SeqPatternRequestMessage` / `SeqNotesMessage` | single-step melodic readback: request/Pattern epoch/revision, row type, four note/velocity/gate lanes, record cursor and transport settings; unaligned `first_step` allowed only for this request |
+| MSG_SEQ_NOTES | 0x88 | E→D / D→E | `SeqPatternRequestMessage` / `SeqNotesMessage` | single-step readback: request/Pattern epoch/revision, four note/velocity/gate lanes, the step's kit pad mask and sixteen per-pad velocities, record cursor and transport settings; unaligned `first_step` allowed only for this request |
 | MSG_SEQ_PLAYHEAD | 0x53 | D→E | `SeqPlayheadMessage{pattern, step, playing, sync_state, measured_bpm_x100, loop_count}` | coalesced playhead + sync-lock feedback for the UI (≤ 30 Hz) |
 | MSG_SAMPLE_PLAYHEAD | 0x54 | both | SamplePlayheadRequest / SamplePlayheadMessage | identity-scoped, display-only source-frame position; see [Waveform playback head](waveform-playback-head.md) |
 | MSG_SEQ_SONG_OP | 0x58 | E→D | SeqSongOpMessage | inspect/edit a Project Song or start/stop selected-section playback; see [Song sequencing](song-sequencing.md) |
@@ -447,10 +447,12 @@ op 5 or the returned mode and topology bytes is not a compatible
 mixed-version endpoint; the reserved byte remains zero for all other
 operations.
 
-## Per-step notes (protocol 6)
+## Per-step notes (protocol 6, replaced in protocol 20)
 
+Protocol 20 removed `SEQ_OP_SET_STEP_NOTE` and the `SeqStepState` note byte
+(see [Kit steps](#kit-steps-protocol-20)). The historical text follows:
 SEQ_OP_SET_STEP_NOTE sets arg_u8 to a MIDI note 0-127, independently of
-step on/off and velocity. Out-of-range notes are rejected. SeqStepState uses
+step on/off and velocity. Out-of-range notes are rejected. SeqStepState used
 its former reserved byte for note (default `VOICE_PAD_FIRST_NOTE`, the first
 kit pad), preserving the page's byte
 size. Both MCUs must use protocol 6: a protocol-5 page's reserved zero is
@@ -796,17 +798,33 @@ from it and never rerun. The status names the resulting sound (`id`, `slot`;
 0/0xFF after Remove), the Tracks whose sound changed and the new generation.
 Track bindings and voice maps are republished after every executed command.
 
+### Kit steps (protocol 20)
+
+A drum step is a 16-bit pad mask plus one velocity per pad (Voice/Preset
+roadmap Stage 4). `SEQ_OP_SET_PAD` (id 11, replacing `SEQ_OP_SET_STEP_NOTE`)
+takes `arg_u8` = pad 0-15 and `arg_u16` = velocity: 1-127 sets the pad at that
+velocity, 0 clears it, other pads are untouched, and the step stays on while a
+pad or a note lane remains. `SeqStepState` loses `note` and gains `pad_mask`
+(21 bytes; the 16-step page is 352 bytes, the scoped page 358);
+`SeqNotesMessage` loses `melodic` and appends the mask and sixteen velocity
+bytes (57 bytes). `SEQ_OP_SET_MELODIC` (id 15) is retired and rejected by
+`IsValidSeqPatternOp`: the bound Voice decides whether a row plays lanes or
+pads, so `TrackBindingMessage` appends `mode` (`PoolSoundMode`, kit = 1). The
+sequencer page asks for the binding again about every 1.5 s because a Voice
+change is not pushed. Both MCUs flash from one build; no older layout is read.
+
 ### Melodic lane editing and capture
 
 `SEQ_OP_SET_NOTE_LANE` atomically replaces one lane (note, velocity, gate ticks)
-and enables the step when velocity is nonzero. `SEQ_OP_SET_MELODIC` changes row
-type while retaining both representations. `SEQ_OP_RECORD_TARGET` selects the
+and enables the step when velocity is nonzero. `SEQ_OP_RECORD_TARGET` selects the
 capture Track/step without changing Pattern data. The UI sends these through
 `MSG_SEQ_SLOT_EDIT` with the confirmed Pattern slot and epoch; Song playback
 rejects edits. The existing grid payload is unchanged.
 
 `MSG_SEQ_NOTES` uses a request ID and one unaligned step address. Its fixed
-snapshot carries all four lanes plus Pattern identity, revision, row type,
+snapshot carries all four lanes, the step's kit pad mask and sixteen pad
+velocities (a bit is set exactly when that pad's velocity is 1-127, otherwise
+the reply is invalid), plus Pattern identity, revision,
 read-only status, input mode, quantize (0 off / 1 step / 2 half-step), clock source, tempo, playing state and
 record cursor. Request/reply validators reject invalid addresses, notes,
 velocities and gates before use. The editor reads after a mutation rather than

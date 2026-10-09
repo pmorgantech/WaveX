@@ -40,6 +40,18 @@ struct SequencerVoiceMap {
     };
     PreparedTrack tracks[kNumTracks]{};
 
+    // Tracks whose bound Voice is a kit (VoiceMode::Drum). The sequencer plays,
+    // records and shows these rows as pad hits; every other row plays note
+    // lanes. This is the one place the row kind is decided in the engine;
+    // Stage 6 changes the source to the Preset type and nothing else moves.
+    uint16_t DrumTracks() const {
+        uint16_t mask = 0;
+        for (uint8_t t = 0; t < kNumTracks; ++t)
+            if (!tracks[t].keyboard)
+                mask |= static_cast<uint16_t>(1u << t);
+        return mask;
+    }
+
     void PrepareTrack(uint8_t track,
                       const Voice& voice,
                       const SampleResolver& resolver,
