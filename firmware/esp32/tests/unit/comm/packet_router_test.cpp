@@ -636,7 +636,7 @@ TEST_F(PacketRouterTest, SequencerPlayheadRoutesToSnapshotBoundary) {
 TEST_F(PacketRouterTest, VoiceMapReadbackRejectsEveryTruncation) {
     VoiceZoneSyncMessage message;
     message.request_id = 123;
-    message.track = 15;
+    message.voice = 15;
     message.pads[15] = {65530, 7, 75};
     for (size_t size = 0; size < sizeof(message); ++size)
         router_->route_uart_message(
@@ -650,7 +650,7 @@ TEST_F(PacketRouterTest, VoiceMapReadbackRejectsEveryTruncation) {
 }
 
 TEST_F(PacketRouterTest, PadSoundReadbackRejectsTruncationAndRoutesIdentity) {
-    VoicePadSoundSyncMessage message{123, 122, 15, 15, 1, 0, 0, 1, 25, 1200, 2, 75, 450};
+    VoicePadSoundSyncMessage message{123, 122, 15, 99, 5, 15, 1, 0, 0, 1, 25, 1200, 2, 75, 450};
     for (size_t size = 0; size < sizeof(message); ++size)
         router_->route_uart_message(
             MSG_VOICE_PAD_SOUND_SYNC, reinterpret_cast<const uint8_t*>(&message), size, 0, 1);
@@ -704,7 +704,7 @@ TEST_F(PacketRouterTest, OscillatorSnapshotsAcceptPaddedFramesAndRejectTruncated
     VoiceOscSyncMessage state;
     state.request_id = 19;
     state.revision = 27;
-    state.track = 3;
+    state.voice = 3;
     state.value.fine = -25;
     auto packet = ProtocolTestHelper::CreateWaveXPacket(MSG_VOICE_OSC_SYNC, &state, sizeof(state));
     router_->route_packet(packet.data(), packet.size());
@@ -723,7 +723,7 @@ TEST_F(PacketRouterTest, ModulatorSnapshotsAcceptPaddedFramesAndRejectTruncatedU
     VoiceModSyncMessage state;
     state.request_id = 19;
     state.revision = 27;
-    state.track = 3;
+    state.voice = 3;
     state.slots[7].depth = -25;
     auto packet = ProtocolTestHelper::CreateWaveXPacket(MSG_VOICE_MOD_SYNC, &state, sizeof(state));
     router_->route_packet(packet.data(), packet.size());
@@ -742,7 +742,7 @@ TEST_F(PacketRouterTest, VoiceEditSnapshotsAcceptPaddedFramesAndRejectTruncatedU
     VoiceEditSyncMessage state;
     state.request_id = 19;
     state.revision = 27;
-    state.track = 3;
+    state.voice = 3;
     state.dirty = 1;
     auto packet = ProtocolTestHelper::CreateWaveXPacket(MSG_VOICE_EDIT_SYNC, &state, sizeof(state));
     router_->route_packet(packet.data(), packet.size());
@@ -761,7 +761,7 @@ TEST_F(PacketRouterTest, LfoSnapshotsAcceptPaddedFramesAndRejectTruncatedUart) {
     VoiceLfoSyncMessage state;
     state.request_id = 19;
     state.revision = 27;
-    state.track = 3;
+    state.voice = 3;
     state.values[1].rate_hz = 2.5f;
     auto packet = ProtocolTestHelper::CreateWaveXPacket(MSG_VOICE_LFO_SYNC, &state, sizeof(state));
     router_->route_packet(packet.data(), packet.size());
@@ -925,7 +925,8 @@ TEST_F(PacketRouterTest, AllocationSnapshotsRejectTruncationAndInvalidPolicies) 
     AllocationSyncMessage state;
     state.request_id = 19;
     state.revision = 27;
-    state.track = 3;
+    state.voice = 3;
+    state.voice_id = 77;
     auto packet = ProtocolTestHelper::CreateWaveXPacket(MSG_ALLOC_SYNC, &state, sizeof(state));
     router_->route_packet(packet.data(), packet.size());
     ASSERT_EQ(GetInterMcuCapture().allocation_calls, 1);

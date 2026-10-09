@@ -921,7 +921,7 @@ static SampleRef ResolveLoadedSample(const void*, uint16_t sample_id) {
 
 // Foreground-owned pending map and mailbox storage have engine lifetime.
 static void PublishSequencerVoiceMap(uint16_t tracks = 0xFFFFu) {
-    if (!s_seq_voices)
+    if (!s_seq_voices || !tracks)  // no Track affected (an unassigned Voice): publish nothing
         return;
     SfzLoader::PrepareSequencerVoices(s_seq_voices->pending, tracks);
     s_seq_voices->mailbox.ProducerValue().CopyLiveFrom(s_seq_voices->pending);
@@ -929,7 +929,7 @@ static void PublishSequencerVoiceMap(uint16_t tracks = 0xFFFFu) {
 }
 
 static void ClearSequencerVoiceMap(uint16_t tracks = 0xFFFFu) {
-    if (!s_seq_voices)
+    if (!s_seq_voices || !tracks)
         return;
     s_seq_voices->pending.Revoke(tracks);
     s_seq_voices->mailbox.ProducerValue().CopyLiveFrom(s_seq_voices->pending);
@@ -1101,10 +1101,17 @@ static void BuildTrackBinding(uint8_t track, TrackBindingMessage& out) {
     snprintf(out.name, sizeof(out.name), "%s", SfzLoader::TrackName(track));
     out.mode = SfzLoader::PresetTypeOf(track) == PRESET_TYPE_DRUM ? POOL_MODE_KIT : POOL_MODE_KEYS;
     out.preset_slot = SfzLoader::TrackPresetSlot(track);
+    uint8_t refs[kMaxPresetRefs]{};
+    out.ref_count = SfzLoader::TrackRefVoices(track, refs);
+    for (uint8_t i = 0; i < out.ref_count; ++i)
+        out.ref_voices[i] = refs[i];
     if (const auto* pool = SfzLoader::WorkingVoices()) {
         const uint32_t id = SfzLoader::TrackVoiceId(track);
         const uint8_t slot = id ? pool->Slot(id) : VoicePool::kCapacity;
         out.pool_slot = slot < VoicePool::kCapacity ? slot : 0xFF;
+        out.voice_id = slot < VoicePool::kCapacity ? id : 0;
+        if (slot < VoicePool::kCapacity)
+            snprintf(out.voice_name, sizeof(out.voice_name), "%s", pool->At(slot).sound.name);
     }
 }
 
@@ -3271,7 +3278,7 @@ void PumpSampleProcess() {
     auto& session = s_sample_process.Get();
     session.Pump();
     if (session.Changed()) {
-        PublishSequencerVoiceMap(SfzLoader::LinkedTracks(session.ChangedTrack()));
+        PublishSequencerVoiceMap(SfzLoader::VoiceTracks(session.ChangedVoice()));
         PushAllSampleMeta(session.ChangedSample());
         PushTrackBinding(0xff);
     }
@@ -3869,27 +3876,33 @@ bool LoadSfzVoice(const char* path, uint8_t slot) {
 void OnTrackStateRequest(const TrackStateRequest& request) {
     SfzLoader::OnTrackStateRequest(request);
 }
-static void PublishVoiceSound(uint8_t track, uint8_t layer = 0) {
-    const auto linked = SfzLoader::LinkedTracks(track, layer);
+// A Voice's sound changed: republish every Track that plays it, once per Preset
+// layer (ref) that names it. An unassigned Voice is played by nobody, so its edits
+// republish nothing.
+static void PublishVoiceSound(uint8_t voice_slot) {
+    const auto linked = SfzLoader::VoiceTracks(voice_slot);
+    if (!linked)
+        return;
     PublishSequencerVoiceMap(linked);
-    for (uint8_t t = 0; t < kNumTracks; ++t) {
-        if (!(linked & (1u << t)))
-            continue;
-        // The edited (Track, layer) Voice is what changed; republish every layer of
-        // each linked Track whose Preset references it, and no other layer.
-        const auto* filter = SfzLoader::GetVoiceSoundFilter(track, layer);
-        const auto* env = SfzLoader::GetVoiceEnv(track, layer);
-        if (filter && env)
-            PublishLayerLive(t, SfzLoader::LinkedLayers(track, t, layer), *filter, *env);
-    }
+    const auto* filter = SfzLoader::VoiceFilterAt(voice_slot);
+    const auto* env = SfzLoader::VoiceEnvAt(voice_slot);
+    if (!filter || !env)
+        return;
+    for (uint8_t t = 0; t < kNumTracks; ++t)
+        if (linked & (1u << t))
+            PublishLayerLive(t, SfzLoader::VoiceLayers(voice_slot, t), *filter, *env);
 }
 void OnAllocationOp(const AllocationOpMessage& request) {
-    if (SfzLoader::OnAllocationOp(request))
-        PublishVoiceSound(request.track, request.layer);
+    if (!SfzLoader::OnAllocationOp(request))
+        return;
+    if (request.scope == ALLOC_TRACK)  // the Track's override is part of its prepared map
+        PublishSequencerVoiceMap(static_cast<uint16_t>(1u << request.track));
+    else
+        PublishVoiceSound(request.voice);
 }
 void OnEditOp(const VoiceEditOpMessage& request) {
     if (SfzLoader::OnEditOp(request))
-        PublishVoiceSound(request.track, request.layer);
+        PublishVoiceSound(request.voice);
 }
 void OnArpOp(const VoiceArpOpMessage& request) {
     if (SfzLoader::OnArpOp(request, ProjectBusy() || BankBusy() || SampleFileBusy()))
@@ -3897,27 +3910,27 @@ void OnArpOp(const VoiceArpOpMessage& request) {
 }
 void OnLfoOp(const VoiceLfoOpMessage& request) {
     if (SfzLoader::OnLfoOp(request))
-        PublishVoiceSound(request.track, request.layer);
+        PublishVoiceSound(request.voice);
 }
 void OnModOp(const VoiceModOpMessage& request) {
     if (SfzLoader::OnModOp(request))
-        PublishVoiceSound(request.track, request.layer);
+        PublishVoiceSound(request.voice);
 }
 void OnOscOp(const VoiceOscOpMessage& request) {
     if (SfzLoader::OnOscOp(request)) {
-        PublishVoiceSound(request.track, request.layer);
+        PublishVoiceSound(request.voice);
         PushTrackBinding(0xff);
     }
 }
 void OnKeyMapOp(const VoiceKeyMapOpMessage& request) {
     if (SfzLoader::OnKeyMapOp(request)) {
-        PublishSequencerVoiceMap(SfzLoader::LinkedTracks(request.track));
+        PublishSequencerVoiceMap(SfzLoader::VoiceTracks(request.voice));
         PushTrackBinding(0xff);
     }
 }
 void OnPadSoundOp(const VoicePadSoundOpMessage& request) {
     if (SfzLoader::OnPadSoundOp(request))
-        PublishSequencerVoiceMap(SfzLoader::LinkedTracks(request.track));
+        PublishSequencerVoiceMap(SfzLoader::VoiceTracks(request.voice));
 }
 
 void OnVoiceOp(const VoiceOpMessage& request) {
@@ -3944,7 +3957,9 @@ void OnVoiceOp(const VoiceOpMessage& request) {
         slot.depth = request.mod_depth;
         slot.curve = request.mod_curve;
         slot.flags = request.mod_flags;
-        SfzLoader::SetModSlot(request.slot, request.mod_slot_index, slot);
+        // Voice-addressed (protocol 24): slot + id + expected revision.
+        SfzLoader::SetModSlot(
+            request.slot, request.voice_id, request.revision, request.mod_slot_index, slot);
         return;
     }
     if (SfzLoader::Begin(request) &&
@@ -3952,7 +3967,9 @@ void OnVoiceOp(const VoiceOpMessage& request) {
          request.op == VOICE_OP_NEW || request.op == VOICE_OP_SET_PAD_SAMPLE)) {
         // A Pool-slot import creates an unassigned sound; no Track's voices change.
         if (!(request.flags & VOICE_OP_FLAG_POOL_SLOT))
-            ClearSequencerVoiceMap(static_cast<uint16_t>(1u << request.slot));
+            ClearSequencerVoiceMap(request.op == VOICE_OP_SET_PAD_SAMPLE
+                                       ? SfzLoader::VoiceTracks(request.slot)
+                                       : static_cast<uint16_t>(1u << request.slot));
         // Streaming audition and voice import share FatFs/SD bandwidth.
         // A load owns storage until its cooperative state machine completes.
         CloseWav();
@@ -3969,20 +3986,26 @@ void PumpVoiceLoad() {
         return;
     }
     static uint32_t stop_generation = 0;
-    const uint8_t stop_track = SfzLoader::VoiceStopTrack();
-    if (stop_track != 0xFF) {
-        // Per-track barrier: only the Track being (re)loaded stops; what it
-        // held is released on the callback's acknowledgement.
+    if (SfzLoader::VoiceStopPending()) {
+        // Per-track barrier: only the Tracks that play what is being replaced
+        // stop; what it held is released on the callback's acknowledgement. An
+        // unassigned Voice is played by no Track, so there is nothing to stop.
+        const uint16_t stop_tracks = SfzLoader::VoiceStopMask();
+        if (!stop_tracks) {
+            SfzLoader::ConfirmVoicesStopped(*s_pool, s_sample_mem_mgr);
+            stop_generation = 0;
+            return;
+        }
         if (stop_generation == 0) {
-            ClearSequencerVoiceMap(SfzLoader::LinkedTracks(stop_track));
-            stop_generation = s_voice_stop_fence.RequestStop(SfzLoader::LinkedTracks(stop_track));
+            ClearSequencerVoiceMap(stop_tracks);
+            stop_generation = s_voice_stop_fence.RequestStop(stop_tracks);
             return;
         }
         if (s_voice_stop_fence.Complete(stop_generation)) {
             SfzLoader::ConfirmVoicesStopped(*s_pool, s_sample_mem_mgr);
             if (!SfzLoader::Busy()) {
                 PublishSequencerVoiceMap();
-                PushTrackBinding(stop_track);
+                PushTrackBinding(0xFF);
             }
             stop_generation = 0;
         }

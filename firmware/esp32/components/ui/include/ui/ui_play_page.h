@@ -142,6 +142,7 @@ class UIPlayPage : public UIPage {
     void serviceParameters();
     bool parameterReady() const;
     PlayControlsModel controls_;
+    void resetControls(uint8_t track);
     bool controls_alive_ = false;
     uint32_t binding_requested_at_ = 0;
     void refreshParamLabel();

@@ -139,7 +139,7 @@ maximum — `WAVEX_TCA8418_ROWS/COLUMNS` follow the panel PCB, not this table):
 | Menu jumps | `SAMPLE`, `PLAY`, `INSTRUMENT`, `TRACK`, `MIXER`, `SETTINGS` — the root groups of `ui-architecture.md` "Navigation structure" | one each (lit = the active root group) |
 | Navigation | `BACK`, `NAV_A_PUSH` (Select), `NAV_B_PUSH` | — |
 | Track | `TRACK_PREV`, `TRACK_NEXT` | — |
-| Transport | `PLAY_STOP`, `REC` | one each (Phase 2 semantics) |
+| Transport | `PLAY_STOP`, `REC` | one each (`PLAY_STOP` lit while playing; `REC` per page) |
 | Pads | `PAD1`…`PAD16` (Phase 2 pad grid; wire now, semantics later) | one each |
 
 That is 37 keys and 31 LEDs, inside `WAVEX_LED_CHANNELS` with room spare.
@@ -231,7 +231,8 @@ unchanged text does not invalidate widgets. No worker retains page pointers.
 | Menu jumps | `UINavigator::jumpToRoot(group)`: pop to the main menu, push the group. No state is preserved across a jump — that is what makes it predictable. The lit jump LED is the group at the bottom of the stack. |
 | `NAV_A_PUSH` | `BUTTON_SELECT` semantics (page-handled, as today). |
 | `TRACK_PREV/NEXT` | Change the shared selected Track (`ui/current_track.h`); the header chip updates on every page. |
-| `PLAY_STOP`, `REC`, `PAD1..16` | Forwarded to the page until Phase 2 gives them global sequencer semantics (`sequencer.md` §5). Until then a page that does not handle them drops them; the Diagnostics Panel tab shows them so wiring can be verified before they mean anything. |
+| `PLAY_STOP` | Global transport (Stage 7a): starts the sequencer (MSG_SEQ_TRANSPORT PLAY, with the session settings of the newest sequencer page the Daisy sent; it asks for one and starts when it lands if none is fresh) when stopped, and stops it when the Daisy reports it playing, from any page. Never forwarded to a page. Does nothing while the backend link is down. Its LED shows the transport state (lit while playing). |
+| `REC`, `PAD1..16` | Forwarded to the page. A page that does not handle them drops them; the Diagnostics Panel tab shows them so wiring can be verified. `REC` has no global meaning yet (open decision in `voice-preset-roadmap.md`). |
 
 Pot deltas invoke the active page's binding. The dispatcher applies its coarse
 multiplier normally and one fine unit with Shift. Continuous Play and Voice

@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "inter_mcu.h"
+#include "ui/current_cursor.h"
 #include "ui/current_track.h"
 #include "ui/ui_navigator.h"
 #include "ui/ui_track_page.h"
@@ -97,6 +98,7 @@ class TrackPageTest : public ::testing::Test {
         mix_request = {};
         meters = {};
         wavex_ui::setCurrentTrack(0);
+        wavex_ui::followCurrentTrack();
         page_ = std::make_shared<wavex_ui::UITrackPage>();
         wavex_ui::UINavigator::instance().push(page_);
     }
@@ -301,4 +303,26 @@ TEST_F(TrackPageTest, SoftkeysMatchTheV2MockAndConsoleStateKeysArePreserved) {
                            "program=",
                            "midiin="})
         EXPECT_NE(std::strstr(out, key), nullptr) << key;
+}
+
+// Selecting the Track that is already current points the cursor back at it (Stage 7a).
+TEST_F(TrackPageTest, SelectingTheSameTrackAgainFollowsItsPresetAndFirstVoice) {
+    bindings[0] = TrackBindingMessage(0, TRACK_BINDING_PATCH);
+    bindings[0].preset_slot = 3;
+    bindings[0].preset_id = 33;
+    bindings[0].pool_slot = 4;
+    bindings[0].voice_id = 44;
+    bindings_known[0] = true;
+    Advance();
+    wavex_ui::CursorObject elsewhere;
+    elsewhere.slot = 9;
+    elsewhere.id = 77;
+    wavex_ui::setCurrentVoice(elsewhere);
+    ASSERT_EQ(wavex_ui::getCurrentVoice().slot, 9);
+    ASSERT_TRUE(Command("SELECT 1"));  // the current Track
+    Advance();
+    EXPECT_EQ(wavex_ui::getCurrentTrack(), 0);
+    EXPECT_EQ(wavex_ui::getCurrentVoice().slot, 4);
+    EXPECT_EQ(wavex_ui::getCurrentVoice().id, 44u);
+    EXPECT_EQ(wavex_ui::getCurrentPreset().slot, 3);
 }

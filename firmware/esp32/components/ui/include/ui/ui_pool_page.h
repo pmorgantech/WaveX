@@ -62,6 +62,7 @@ class UIPoolPage : public UIPage {
     void sendRead(uint8_t page);
     void absorb(const WaveX::Protocol::PoolPageMessage&);
     void finished(const WaveX::Protocol::PoolStatusMessage&);
+    void syncCursor();
     void render();
     void renderInspector();
     void renderTracks();
@@ -114,6 +115,8 @@ class UIPoolPage : public UIPage {
     uint8_t pending_op_ = 0;
     bool pending_preset_ = false;  // the pending command is a PresetOp
     bool alive_ = false;
+    bool cursor_pending_ = false;   // a Browse focus waits to move the cursor Voice
+    bool removing_cursor_ = false;  // the pending Remove is of the cursor Voice
     uint8_t focus_ = 0, page_ = 0, source_ = 0, track_ = 0;
     Mode mode_ = Mode::Browse;
     PickCallback pick_;

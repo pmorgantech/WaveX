@@ -5,6 +5,7 @@
 #include "../styles/ui_theme.h"
 #include "debug/console_command.h"
 #include "inter_mcu.h"
+#include "ui/current_cursor.h"
 #include "ui/current_track.h"
 #include "ui/ui_allocation_page.h"
 #include "ui/ui_bank_grid_page.h"
@@ -284,6 +285,8 @@ void UITrackPage::service() {
 void UITrackPage::select(uint8_t track) {
     if (track >= 16)
         return;
+    if (track == getCurrentTrack())
+        followCurrentTrack();  // selecting the same Track again re-points the cursor at it
     setCurrentTrack(track);
     inter_mcu_request_track_binding(track);
     onTrackChanged();

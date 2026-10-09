@@ -5,6 +5,7 @@
 #include "../styles/ui_theme.h"
 #include "debug/console_command.h"
 #include "inter_mcu.h"
+#include "ui/current_cursor.h"
 #include "ui/current_track.h"
 #include "ui/preset_commands.h"
 #include "ui/ui_bank_grid_page.h"
@@ -285,6 +286,63 @@ void UIPresetsPage::serviceDetail() {
     detail_at_ = lv_tick_get();
 }
 
+// Focusing a Preset makes it the cursor Preset and its first ref's Voice the cursor
+// Voice. The Preset's refs come from the detail read and the Voice's id from the
+// Voice Pool names; when the id is not known yet the Preset is set at once and the
+// Voice filled in later, unless the user has picked a Voice in the meantime.
+void UIPresetsPage::syncCursor() {
+    if (voice_fill_) {
+        const auto& preset = getCurrentPreset();
+        const auto& voice = getCurrentVoice();
+        if (!preset.valid() || preset.slot != fill_preset_.slot || preset.id != fill_preset_.id ||
+            voice.valid()) {
+            voice_fill_ = false;  // the cursor moved on, or a Voice was selected
+        } else {
+            const char* name = voice_names_.Name(fill_slot_);
+            if (name && !voice_names_.Id(fill_slot_)) {
+                voice_fill_ = false;  // the ref names an empty slot: nothing to select
+            } else if (name) {
+                CursorObject first;
+                first.slot = fill_slot_;
+                first.id = voice_names_.Id(fill_slot_);
+                std::snprintf(first.name, sizeof(first.name), "%s", name);
+                setCurrentVoice(first);
+                voice_fill_ = false;
+            }
+        }
+    }
+    if (!cursor_pending_ || !known(focus_))
+        return;
+    if (!slots_[focus_].id) {
+        cursor_pending_ = false;  // an empty slot leaves the cursor alone
+        return;
+    }
+    const auto& entry = slots_[focus_];
+    if (detail_.id != entry.id || detail_.slot != focus_)
+        return;  // refs not read yet
+    cursor_pending_ = false;
+    CursorObject preset;
+    preset.slot = focus_;
+    preset.id = entry.id;
+    std::snprintf(preset.name, sizeof(preset.name), "%s", entry.name);
+    CursorObject first;
+    voice_fill_ = false;
+    if (detail_.count) {
+        const uint8_t slot = detail_.refs[0].voice;
+        const char* name = voice_names_.Name(slot);  // queues the Voice Pool page
+        if (name && voice_names_.Id(slot)) {
+            first.slot = slot;
+            first.id = voice_names_.Id(slot);
+            std::snprintf(first.name, sizeof(first.name), "%s", name);
+        } else if (!name) {
+            voice_fill_ = true;
+            fill_slot_ = slot;
+        }
+    }
+    setCurrentPreset(preset, first);
+    fill_preset_ = preset;
+}
+
 void UIPresetsPage::service() {
     const bool alive = inter_mcu_backend_link_alive();
     if (alive != alive_) {
@@ -331,6 +389,7 @@ void UIPresetsPage::service() {
     }
     voice_names_.Service(alive_, lv_tick_get());
     serviceDetail();
+    syncCursor();
     serviceBank();
     if (deferred_voice_ >= 0 && ready()) {
         const auto voice = static_cast<uint8_t>(deferred_voice_);
@@ -561,6 +620,8 @@ size_t UIPresetsPage::detailText(char* out, size_t cap) const {
 
 void UIPresetsPage::focus(int slot) {
     focus_ = static_cast<uint8_t>((slot % kSlots + kSlots) % kSlots);
+    cursor_pending_ = true;
+    voice_fill_ = false;
     if (focus_ / kPageSlots != page_)
         showPage(static_cast<uint8_t>(focus_ / kPageSlots));
     render();

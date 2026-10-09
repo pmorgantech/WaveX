@@ -1,12 +1,15 @@
 #include <gtest/gtest.h>
 
 #include "inter_mcu.h"
+#include "ui/current_cursor.h"
+#include "ui/current_track.h"
 #include "ui/ui_navigator.h"
 #include "ui/ui_voice_tags_page.h"
 
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <vector>
 using namespace WaveX::Protocol;
 namespace wavex_ui {
@@ -14,7 +17,7 @@ void statusStripCreate(lv_obj_t*) {}
 }  // namespace wavex_ui
 namespace {
 uint16_t pixels[1280 * 800];
-uint32_t ticks = 0, read_id = 0;
+uint32_t ticks = 0, read_id = 0, gets = 0;
 bool alive = true, respond = true;
 VoiceZoneSyncMessage status;
 std::vector<VoiceOpMessage> mutations;
@@ -52,11 +55,23 @@ class VoiceTagsPageTest : public ::testing::Test {
         status.loaded = 1;
         status.revision = 7;
         mutations.clear();
+        gets = 0;
+        wavex_ui::setCurrentTrack(0);
+        wavex_ui::followCurrentTrack();
+        SelectVoice(9, 77);  // unassigned: the Track plays nothing (no binding in this test)
         page = wavex_ui::createVoiceTagsPage();
         wavex_ui::UINavigator::instance().push(page);
         Advance(5);
     }
     void TearDown() override { wavex_ui::UINavigator::instance().pop(); }
+    static void SelectVoice(uint8_t slot, uint32_t id) {
+        wavex_ui::CursorObject voice;
+        voice.slot = slot;
+        voice.id = id;
+        std::snprintf(voice.name, sizeof(voice.name), "Orphan");
+        wavex_ui::setCurrentVoice(voice);
+    }
+    std::string Label() { return lv_label_get_text(lv_obj_get_child(page->root(), -1)); }
     void Advance(unsigned count) {
         for (unsigned i = 0; i < count; ++i) {
             ticks += 100;
@@ -76,12 +91,22 @@ class VoiceTagsPageTest : public ::testing::Test {
 bool inter_mcu_backend_link_alive() {
     return alive;
 }
+// Track 1 plays the Voice in slot 4 only, so the cursor Voice (slot 9) is unassigned.
+bool inter_mcu_get_track_binding(uint8_t track, TrackBindingMessage* out) {
+    *out = TrackBindingMessage(track, TRACK_BINDING_PATCH);
+    out->ref_count = 1;
+    out->ref_voices[0] = 4;
+    return true;
+}
 esp_err_t inter_mcu_send_voice_edit(const VoiceOpMessage& request) {
     read_id = request.request_id;
+    status.voice = request.slot;
+    status.voice_id = request.voice_id;
     if (request.op != VOICE_OP_GET_PAD_MAP) {
         mutations.push_back(request);
         status.busy = 1;
-    }
+    } else
+        ++gets;
     return ESP_OK;
 }
 bool inter_mcu_get_voice_map(VoiceZoneSyncMessage* out) {
@@ -101,6 +126,10 @@ TEST_F(VoiceTagsPageTest, MultipleCategoriesWaitForExplicitApplyAndConfirmedRead
     ASSERT_EQ(mutations.size(), 1u);
     EXPECT_EQ(mutations[0].tags, 0x81);
     EXPECT_EQ(mutations[0].revision, 7u);
+    EXPECT_EQ(mutations[0].slot, 9);  // the cursor Voice, not a Track
+    EXPECT_EQ(mutations[0].voice_id, 77u);
+    EXPECT_EQ(mutations[0].op, VOICE_OP_SET_TAGS);
+    EXPECT_NE(Label().find("Not on Track 1 - notes play Track 1's Preset"), std::string::npos);
     EXPECT_FALSE(page->getSoftkeys()[1].enabled);
     status.busy = 0;
     status.tags = 0x81;
@@ -122,4 +151,28 @@ TEST_F(VoiceTagsPageTest, StaleAndDisconnectedStateCannotAuthorizeEdits) {
     Advance(3);
     EXPECT_FALSE(page->getSoftkeys()[5].enabled);
     EXPECT_TRUE(mutations.empty());
+}
+
+TEST_F(VoiceTagsPageTest, NoCursorVoiceSendsNothingAndSaysSo) {
+    wavex_ui::clearCurrentVoice();
+    Advance(5);  // the page notices the cursor change
+    gets = 0;
+    Advance(20);
+    EXPECT_EQ(gets, 0u);
+    EXPECT_TRUE(mutations.empty());
+    EXPECT_EQ(Label(), "No Voice selected");
+    EXPECT_FALSE(page->getSoftkeys()[5].enabled);
+}
+TEST_F(VoiceTagsPageTest, CursorMoveReReadsTheNewVoiceAndStaleEchoIsRejected) {
+    char reply[32];
+    ASSERT_TRUE(page->consoleCommand("TAG 0", reply, sizeof(reply)));
+    SelectVoice(11, 111);
+    Advance(5);
+    EXPECT_FALSE(page->getSoftkeys()[1].enabled);  // staged tags belong to the old Voice
+    ASSERT_TRUE(page->consoleCommand("TAG 1", reply, sizeof(reply)));
+    Press(1);
+    ASSERT_EQ(mutations.size(), 1u);
+    EXPECT_EQ(mutations[0].slot, 11);
+    EXPECT_EQ(mutations[0].voice_id, 111u);
+    EXPECT_EQ(mutations[0].tags, 0x02);
 }

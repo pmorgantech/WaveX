@@ -12,7 +12,8 @@ TEST(VoiceEditProtocol, OperationsAndDirtyReadbackRoundTrip) {
         VoiceEditOpMessage in;
         in.request_id = 93;
         in.revision = 12;
-        in.track = 15;
+        in.voice = 127;
+        in.voice_id = 4000000000u;
         in.op = op;
         in.filter_type = op == VOICE_EDIT_FILTER_SETTINGS ? VOICE_FILTER_NOTCH : 0;
         in.sound = {1234.5f, .42f, 1.25f, .35f};
@@ -29,7 +30,8 @@ TEST(VoiceEditProtocol, OperationsAndDirtyReadbackRoundTrip) {
     state.request_id = 44;
     state.completed_request_id = 43;
     state.revision = 19;
-    state.track = 15;
+    state.voice = 127;
+    state.voice_id = 4000000000u;
     state.valid = 1;
     state.dirty = 1;
     state.filter_type = VOICE_FILTER_BP;
@@ -45,11 +47,15 @@ TEST(VoiceEditProtocol, OperationsAndDirtyReadbackRoundTrip) {
 TEST(VoiceEditProtocol, RejectsInvalidIdentityAndNonfiniteValues) {
     VoiceEditOpMessage m;
     m.request_id = 1;
+    m.voice_id = 1;
     m.revision = 1;
     m.op = VOICE_EDIT_FILTER;
     ASSERT_TRUE(IsValidVoiceEditOp(m));
     auto bad = m;
-    bad.track = 16;
+    bad.voice = WaveX::kVoicePoolCapacity;
+    EXPECT_FALSE(IsValidVoiceEditOp(bad));
+    bad = m;
+    bad.voice_id = 0;
     EXPECT_FALSE(IsValidVoiceEditOp(bad));
     bad = m;
     bad.op = VOICE_EDIT_FILTER_SETTINGS + 1;
@@ -87,7 +93,8 @@ TEST(VoiceEditProtocol, FilterModesUseReservedBytesWithoutChangingMessageSizes) 
         VoiceEditOpMessage in;
         in.request_id = 47;
         in.revision = 23;
-        in.track = 5;
+        in.voice = 5;
+        in.voice_id = 100 + 5;
         in.op = VOICE_EDIT_FILTER_SETTINGS;
         in.filter_type = mode;
         in.sound.cutoff_hz = 1250;
@@ -95,8 +102,8 @@ TEST(VoiceEditProtocol, FilterModesUseReservedBytesWithoutChangingMessageSizes) 
         ASSERT_TRUE(IsValidVoiceEditOp(in));
         uint8_t bytes[sizeof(in)];
         std::memcpy(bytes, &in, sizeof(in));
-        EXPECT_EQ(bytes[10], mode);
-        EXPECT_EQ(bytes[11], 0);
+        EXPECT_EQ(bytes[14], mode);
+        EXPECT_EQ(bytes[15], 0);
         VoiceEditOpMessage out;
         std::memcpy(&out, bytes, sizeof(out));
         EXPECT_EQ(out.filter_type, mode);
@@ -105,9 +112,9 @@ TEST(VoiceEditProtocol, FilterModesUseReservedBytesWithoutChangingMessageSizes) 
         state.filter_type = mode;
         uint8_t snapshot[sizeof(state)];
         std::memcpy(snapshot, &state, sizeof(state));
-        EXPECT_EQ(snapshot[17], mode);
-        EXPECT_EQ(snapshot[18], 0);
-        EXPECT_EQ(snapshot[19], 0);
+        EXPECT_EQ(snapshot[21], mode);
+        EXPECT_EQ(snapshot[22], 0);
+        EXPECT_EQ(snapshot[23], 0);
         in.filter_type = 4;
         EXPECT_FALSE(IsValidVoiceEditOp(in));
         in.filter_type = 1;
@@ -122,7 +129,8 @@ TEST(VoiceEditProtocol, FilterTopologyUsesTheRemainingReservedBytes) {
         VoiceEditOpMessage in;
         in.request_id = 48;
         in.revision = 24;
-        in.track = 6;
+        in.voice = 6;
+        in.voice_id = 100 + 6;
         in.op = VOICE_EDIT_FILTER_SETTINGS;
         in.filter_type = VOICE_FILTER_BP;
         in.filter_topology = topology;
@@ -131,8 +139,8 @@ TEST(VoiceEditProtocol, FilterTopologyUsesTheRemainingReservedBytes) {
         ASSERT_TRUE(IsValidVoiceEditOp(in));
         uint8_t bytes[sizeof(in)];
         std::memcpy(bytes, &in, sizeof(in));
-        EXPECT_EQ(bytes[10], VOICE_FILTER_BP);
-        EXPECT_EQ(bytes[11], topology);
+        EXPECT_EQ(bytes[14], VOICE_FILTER_BP);
+        EXPECT_EQ(bytes[15], topology);
         ASSERT_GT(ProtocolHandler::CreatePacket(
                       packet.data(), packet.size(), MSG_VOICE_EDIT_OP, &in, sizeof(in)),
                   0);
@@ -147,9 +155,9 @@ TEST(VoiceEditProtocol, FilterTopologyUsesTheRemainingReservedBytes) {
         state.filter_topology = topology;
         uint8_t snapshot[sizeof(state)];
         std::memcpy(snapshot, &state, sizeof(state));
-        EXPECT_EQ(snapshot[17], VOICE_FILTER_HP);
-        EXPECT_EQ(snapshot[18], topology);
-        EXPECT_EQ(snapshot[19], 0);
+        EXPECT_EQ(snapshot[21], VOICE_FILTER_HP);
+        EXPECT_EQ(snapshot[22], topology);
+        EXPECT_EQ(snapshot[23], 0);
         ASSERT_GT(ProtocolHandler::CreatePacket(
                       packet.data(), packet.size(), MSG_VOICE_EDIT_SYNC, &state, sizeof(state)),
                   0);
@@ -160,6 +168,7 @@ TEST(VoiceEditProtocol, FilterTopologyUsesTheRemainingReservedBytes) {
     }
     VoiceEditOpMessage bad;
     bad.request_id = 1;
+    bad.voice_id = 1;
     bad.revision = 1;
     bad.op = VOICE_EDIT_FILTER_SETTINGS;
     bad.filter_topology = VOICE_FILTER_TOPOLOGY_COUNT;
@@ -176,7 +185,8 @@ TEST(VoiceEditProtocol, SlopeAndDriveTravelWithTheSettingsOpOnly) {
         VoiceEditOpMessage in;
         in.request_id = 49;
         in.revision = 25;
-        in.track = 7;
+        in.voice = 7;
+        in.voice_id = 100 + 7;
         in.op = VOICE_EDIT_FILTER_SETTINGS;
         in.filter_type = VOICE_FILTER_LP;
         in.filter_topology = VOICE_FILTER_TOPOLOGY_LADDER;
@@ -186,10 +196,10 @@ TEST(VoiceEditProtocol, SlopeAndDriveTravelWithTheSettingsOpOnly) {
         ASSERT_TRUE(IsValidVoiceEditOp(in));
         uint8_t bytes[sizeof(in)];
         std::memcpy(bytes, &in, sizeof(in));
-        EXPECT_EQ(bytes[28], slope);  // right after the 16-byte sound block
-        EXPECT_EQ(bytes[29], 0);
-        EXPECT_EQ(bytes[30], 0);
-        EXPECT_EQ(bytes[31], 0);
+        EXPECT_EQ(bytes[32], slope);  // right after the 16-byte sound block
+        EXPECT_EQ(bytes[33], 0);
+        EXPECT_EQ(bytes[34], 0);
+        EXPECT_EQ(bytes[35], 0);
         ASSERT_GT(ProtocolHandler::CreatePacket(
                       packet.data(), packet.size(), MSG_VOICE_EDIT_OP, &in, sizeof(in)),
                   0);
@@ -204,8 +214,8 @@ TEST(VoiceEditProtocol, SlopeAndDriveTravelWithTheSettingsOpOnly) {
         state.filter_drive = .6f;
         uint8_t snapshot[sizeof(state)];
         std::memcpy(snapshot, &state, sizeof(state));
-        EXPECT_EQ(snapshot[36], slope);
-        EXPECT_EQ(snapshot[37], 0);
+        EXPECT_EQ(snapshot[40], slope);
+        EXPECT_EQ(snapshot[41], 0);
         ASSERT_GT(ProtocolHandler::CreatePacket(
                       packet.data(), packet.size(), MSG_VOICE_EDIT_SYNC, &state, sizeof(state)),
                   0);
@@ -214,10 +224,11 @@ TEST(VoiceEditProtocol, SlopeAndDriveTravelWithTheSettingsOpOnly) {
             ProtocolHandler::ParseMessage(packet.data(), MSG_VOICE_EDIT_SYNC, &back, sizeof(back)));
         EXPECT_EQ(std::memcmp(&state, &back, sizeof(back)), 0);
     }
-    static_assert(sizeof(VoiceEditOpMessage) == 36, "slope/drive grew the edit request");
-    static_assert(sizeof(VoiceEditSyncMessage) == 44, "slope/drive grew the sync");
+    static_assert(sizeof(VoiceEditOpMessage) == 40, "slope/drive grew the edit request");
+    static_assert(sizeof(VoiceEditSyncMessage) == 48, "slope/drive grew the sync");
     VoiceEditOpMessage bad;
     bad.request_id = 1;
+    bad.voice_id = 1;
     bad.revision = 1;
     bad.op = VOICE_EDIT_FILTER_SETTINGS;
     bad.filter_slope = VOICE_FILTER_SLOPE_24 + 1;
@@ -232,11 +243,10 @@ TEST(VoiceEditProtocol, SlopeAndDriveTravelWithTheSettingsOpOnly) {
     bad.reserved[1] = 1;
     EXPECT_FALSE(IsValidVoiceEditOp(bad));
     bad.reserved[1] = 0;
-    bad.layer = 8;
+    bad.reserved[2] = 1;
     EXPECT_FALSE(IsValidVoiceEditOp(bad));
-    bad.layer = 7;
+    bad.reserved[2] = 0;
     EXPECT_TRUE(IsValidVoiceEditOp(bad));
-    bad.layer = 0;
     bad.op = VOICE_EDIT_FILTER;  // legacy op: both must be zero
     EXPECT_FALSE(IsValidVoiceEditOp(bad));
     bad.filter_slope = 0;
@@ -245,8 +255,8 @@ TEST(VoiceEditProtocol, SlopeAndDriveTravelWithTheSettingsOpOnly) {
     EXPECT_TRUE(IsValidVoiceEditOp(bad));
 }
 
-// Protocol 22: every Voice edit message names the Preset ref (layer) it edits.
-TEST(VoiceEditProtocol, LayerRoundTripsOnEveryEditMessage) {
+// Protocol 24: every Voice edit message names a Voice Pool slot plus the Voice id.
+TEST(VoiceEditProtocol, VoiceAddressRoundTripsOnEveryEditMessage) {
     std::array<uint8_t, 256> packet{};
     const auto send = [&](MessageType type, const void* in, void* out, size_t size) {
         ASSERT_GT(ProtocolHandler::CreatePacket(packet.data(), packet.size(), type, in, size), 0);
@@ -255,50 +265,78 @@ TEST(VoiceEditProtocol, LayerRoundTripsOnEveryEditMessage) {
     };
     VoiceEditOpMessage edit, edit_out;
     edit.request_id = edit.revision = 1;
-    edit.layer = 7;
+    edit.voice = 127;
+    edit.voice_id = 0xDEADBEEFu;
     ASSERT_TRUE(IsValidVoiceEditOp(edit));
     send(MSG_VOICE_EDIT_OP, &edit, &edit_out, sizeof(edit));
-    EXPECT_EQ(edit_out.layer, 7);
+    EXPECT_EQ(edit_out.voice, 127);
+    EXPECT_EQ(edit_out.voice_id, 0xDEADBEEFu);
     VoiceEditSyncMessage edit_sync, edit_sync_out;
-    edit_sync.layer = 3;
+    edit_sync.voice = 3;
+    edit_sync.voice_id = 33;
     send(MSG_VOICE_EDIT_SYNC, &edit_sync, &edit_sync_out, sizeof(edit_sync));
-    EXPECT_EQ(edit_sync_out.layer, 3);
+    EXPECT_EQ(edit_sync_out.voice, 3);
+    EXPECT_EQ(edit_sync_out.voice_id, 33u);
     VoiceOscOpMessage osc, osc_out;
     osc.request_id = osc.revision = 1;
-    osc.layer = 2;
+    osc.voice = 2;
+    osc.voice_id = 22;
     ASSERT_TRUE(IsValidVoiceOscOp(osc));
     send(MSG_VOICE_OSC_OP, &osc, &osc_out, sizeof(osc));
-    EXPECT_EQ(osc_out.layer, 2);
-    osc.layer = WaveX::kMaxPresetRefs;
+    EXPECT_EQ(osc_out.voice, 2);
+    EXPECT_EQ(osc_out.voice_id, 22u);
+    osc.voice = WaveX::kVoicePoolCapacity;
+    EXPECT_FALSE(IsValidVoiceOscOp(osc));
+    osc.voice = 2;
+    osc.voice_id = 0;
     EXPECT_FALSE(IsValidVoiceOscOp(osc));
     VoiceOscSyncMessage osc_sync, osc_sync_out;
-    osc_sync.layer = 5;
+    osc_sync.voice = 5;
+    osc_sync.voice_id = 55;
     send(MSG_VOICE_OSC_SYNC, &osc_sync, &osc_sync_out, sizeof(osc_sync));
-    EXPECT_EQ(osc_sync_out.layer, 5);
+    EXPECT_EQ(osc_sync_out.voice, 5);
+    EXPECT_EQ(osc_sync_out.voice_id, 55u);
     VoiceLfoOpMessage lfo, lfo_out;
     lfo.request_id = lfo.revision = 1;
-    lfo.layer = 4;
+    lfo.voice = 4;
+    lfo.voice_id = 44;
     ASSERT_TRUE(IsValidVoiceLfoOp(lfo));
     send(MSG_VOICE_LFO_OP, &lfo, &lfo_out, sizeof(lfo));
-    EXPECT_EQ(lfo_out.layer, 4);
+    EXPECT_EQ(lfo_out.voice, 4);
+    EXPECT_EQ(lfo_out.voice_id, 44u);
     VoiceLfoSyncMessage lfo_sync, lfo_sync_out;
-    lfo_sync.layer = 6;
+    lfo_sync.voice = 6;
+    lfo_sync.voice_id = 66;
     send(MSG_VOICE_LFO_SYNC, &lfo_sync, &lfo_sync_out, sizeof(lfo_sync));
-    EXPECT_EQ(lfo_sync_out.layer, 6);
+    EXPECT_EQ(lfo_sync_out.voice, 6);
+    EXPECT_EQ(lfo_sync_out.voice_id, 66u);
     VoiceModOpMessage mod, mod_out;
     mod.request_id = mod.revision = 1;
-    mod.layer = 1;
+    mod.voice = 1;
+    mod.voice_id = 11;
     ASSERT_TRUE(IsValidVoiceModOp(mod));
     send(MSG_VOICE_MOD_OP, &mod, &mod_out, sizeof(mod));
-    EXPECT_EQ(mod_out.layer, 1);
+    EXPECT_EQ(mod_out.voice, 1);
+    EXPECT_EQ(mod_out.voice_id, 11u);
     VoiceModSyncMessage mod_sync, mod_sync_out;
-    mod_sync.layer = 7;
+    mod_sync.voice = 7;
+    mod_sync.voice_id = 77;
     send(MSG_VOICE_MOD_SYNC, &mod_sync, &mod_sync_out, sizeof(mod_sync));
-    EXPECT_EQ(mod_sync_out.layer, 7);
+    EXPECT_EQ(mod_sync_out.voice, 7);
+    EXPECT_EQ(mod_sync_out.voice_id, 77u);
     AllocationSyncMessage alloc_sync;
     alloc_sync.request_id = 1;
-    alloc_sync.layer = 2;
+    alloc_sync.voice = 2;
+    alloc_sync.voice_id = 22;
     EXPECT_TRUE(IsValidAllocationSync(alloc_sync));
-    alloc_sync.layer = WaveX::kMaxPresetRefs;
+    alloc_sync.voice = WaveX::kVoicePoolCapacity;
     EXPECT_FALSE(IsValidAllocationSync(alloc_sync));
+}
+
+TEST(VoiceEditProtocol, VoiceAddressRule) {
+    EXPECT_TRUE(IsValidVoiceAddress(0, 1));
+    EXPECT_TRUE(IsValidVoiceAddress(WaveX::kVoicePoolCapacity - 1, 0xFFFFFFFFu));
+    EXPECT_FALSE(IsValidVoiceAddress(WaveX::kVoicePoolCapacity, 1));
+    EXPECT_FALSE(IsValidVoiceAddress(255, 1));
+    EXPECT_FALSE(IsValidVoiceAddress(0, 0));
 }

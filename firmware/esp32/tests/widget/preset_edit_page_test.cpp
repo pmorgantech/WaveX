@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "inter_mcu.h"
+#include "ui/current_cursor.h"
 #include "ui/current_track.h"
 #include "ui/ui_navigator.h"
 #include "ui/ui_pool_page.h"
@@ -19,7 +20,8 @@ using namespace WaveX::Protocol;
 namespace wavex_ui {
 void statusStripCreate(lv_obj_t*) {}
 unsigned voice_pages = 0, pickers = 0;
-uint8_t voice_page_track = 0xFF, voice_page_layer = 0xFF;
+uint8_t voice_page_slot = 0xFF;
+uint32_t voice_page_id = 0;
 std::function<void(uint8_t)> picker_chosen;
 }  // namespace wavex_ui
 namespace {
@@ -106,9 +108,13 @@ class PresetEditPageTest : public ::testing::Test {
         reply = PresetEditSyncMessage{};
         ops.clear();
         wavex_ui::voice_pages = wavex_ui::pickers = 0;
-        wavex_ui::voice_page_track = wavex_ui::voice_page_layer = 0xFF;
+        wavex_ui::voice_page_slot = 0xFF;
+        wavex_ui::voice_page_id = 0;
         wavex_ui::picker_chosen = nullptr;
         wavex_ui::setCurrentTrack(0);
+        wavex_ui::followCurrentTrack();
+        wavex_ui::clearCurrentVoice();
+        wavex_ui::clearCurrentPreset();
         Play(5);  // Track 6 plays this Preset
         Open();
     }
@@ -240,8 +246,8 @@ bool inter_mcu_get_track_binding(uint8_t track, TrackBindingMessage* out) {
 namespace wavex_ui {
 std::shared_ptr<UIPage> createVoicePage() {
     ++voice_pages;
-    voice_page_track = getCurrentTrack();
-    voice_page_layer = getCurrentLayer();
+    voice_page_slot = getCurrentVoice().slot;  // the Voice editor opens on the cursor Voice
+    voice_page_id = getCurrentVoice().id;
     return std::make_shared<Root>();
 }
 std::shared_ptr<UIPage> createVoicePickerPage(UIPoolPage::PickCallback chosen, const char*) {
@@ -359,37 +365,45 @@ TEST_F(PresetEditPageTest, RemoveRefAndTheEightVoiceLimit) {
     EXPECT_NE(std::string(page->getSoftkeys()[3].why).find("8"), std::string::npos);
 }
 
-TEST_F(PresetEditPageTest, EditVoiceOpensTheVoiceEditorOnTheFocusedLayer) {
+TEST_F(PresetEditPageTest, EditVoiceOpensTheVoiceEditorOnTheFocusedRefsVoice) {
     Command("ROW 2");
-    wavex_ui::setCurrentTrack(3);
     Press(5);  // Edit Voice
     EXPECT_EQ(wavex_ui::voice_pages, 1u);
-    EXPECT_EQ(wavex_ui::voice_page_track, 5);  // the Track that plays this Preset
-    EXPECT_EQ(wavex_ui::voice_page_layer, 1);  // ref 2 is layer 1
-    EXPECT_EQ(wavex_ui::getCurrentLayer(), 1);
+    EXPECT_EQ(wavex_ui::voice_page_slot, 4);  // ref 2 plays the Voice in slot 4
+    EXPECT_EQ(wavex_ui::voice_page_id, 1004u);
     wavex_ui::UINavigator::instance().pop();
-    // Changing the Track resets the layer to the Track's first Voice.
-    wavex_ui::setCurrentTrack(2);
-    EXPECT_EQ(wavex_ui::getCurrentLayer(), 0);
 }
 
-TEST_F(PresetEditPageTest, TheCurrentTrackIsPreferredWhenSeveralPlayThePreset) {
-    Play(9);
-    wavex_ui::setCurrentTrack(9);
+TEST_F(PresetEditPageTest, RefRowSelectionSetsTheCursorVoiceAndLeavesThePreset) {
+    wavex_ui::CursorObject preset;
+    preset.slot = 17;
+    preset.id = 0x518;
+    std::snprintf(preset.name, sizeof(preset.name), "Pad stack");
+    wavex_ui::setCurrentPreset(preset, wavex_ui::CursorObject{});
+    Command("ROW 2");
+    Advance(3);
+    EXPECT_EQ(wavex_ui::getCurrentVoice().slot, 4);
+    EXPECT_EQ(wavex_ui::getCurrentVoice().id, 1004u);
+    EXPECT_STREQ(wavex_ui::getCurrentVoice().name, "Rhodes");
+    EXPECT_EQ(wavex_ui::getCurrentPreset().slot, 17);
+    EXPECT_EQ(wavex_ui::getCurrentPreset().id, 0x518u);
     Command("ROW 1");
-    Press(5);
-    EXPECT_EQ(wavex_ui::voice_page_track, 9);
-    EXPECT_EQ(wavex_ui::voice_page_layer, 0);
-    wavex_ui::UINavigator::instance().pop();
+    Advance(3);
+    EXPECT_EQ(wavex_ui::getCurrentVoice().slot, 9);
+    EXPECT_EQ(wavex_ui::getCurrentVoice().id, 1009u);
+    EXPECT_EQ(wavex_ui::getCurrentPreset().slot, 17);
 }
 
-TEST_F(PresetEditPageTest, EditVoiceNeedsATrackThatPlaysThePreset) {
+TEST_F(PresetEditPageTest, EditVoiceWorksForAPresetNoTrackPlays) {
     bindings[5] = TrackBindingMessage(5, TRACK_BINDING_EMPTY);
     Advance(2);
     const auto key = page->getSoftkeys()[5];
-    EXPECT_FALSE(key.enabled);
-    EXPECT_NE(std::string(key.why).find("Track"), std::string::npos);
-    EXPECT_EQ(wavex_ui::voice_pages, 0u);
+    EXPECT_TRUE(key.enabled) << key.why;
+    Press(5);
+    EXPECT_EQ(wavex_ui::voice_pages, 1u);
+    EXPECT_EQ(wavex_ui::voice_page_slot, 9);  // the first ref's Voice
+    EXPECT_EQ(wavex_ui::voice_page_id, 1009u);
+    wavex_ui::UINavigator::instance().pop();
 }
 
 TEST_F(PresetEditPageTest, PotsEditTheFocusedGroupAndShowItsValues) {

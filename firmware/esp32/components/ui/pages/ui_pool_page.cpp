@@ -5,6 +5,7 @@
 #include "../styles/ui_theme.h"
 #include "debug/console_command.h"
 #include "inter_mcu.h"
+#include "ui/current_cursor.h"
 #include "ui/current_track.h"
 #include "ui/preset_bridge.h"
 #include "ui/ui_navigator.h"
@@ -215,6 +216,14 @@ void UIPoolPage::onEnter(lv_obj_t* parent) {
     lv_obj_set_pos(detail_label_, UI_PADDING_MEDIUM, y + 24);
     hint_ = hintCreate(root_);
 
+    if (mode_ != Mode::Pick) {
+        // Open on the cursor Voice's slot; entering never moves the cursor itself.
+        const auto& voice = getCurrentVoice();
+        if (voice.valid() && voice.slot < kSlots) {
+            focus_ = voice.slot;
+            page_ = static_cast<uint8_t>(voice.slot / kPageSlots);
+        }
+    }
     static const char* pages[] = {"1", "2", "3", "4", "5", "6", "7", "8"};
     UINavigator::instance().headerTabs().set(pages, kPages, page_, headerTab, this);
     page_generation_.fill(0);
@@ -361,7 +370,24 @@ void UIPoolPage::service() {
     inter_mcu_get_sample_mem_status(&memory_);
     memory_valid_ = memory_.small_total_bytes + memory_.large_total_bytes > 0;
     readNext();
+    syncCursor();
     render();
+}
+
+// Selecting a slot with a Voice makes it the cursor Voice (Browse only: Pick mode
+// browses without moving the cursor, the Preset editor applies the confirmed choice).
+// The entry's id is only known once its page is read, so the move waits for it.
+void UIPoolPage::syncCursor() {
+    if (!cursor_pending_ || mode_ != Mode::Browse || !known(focus_))
+        return;
+    cursor_pending_ = false;
+    if (!occupied(focus_))
+        return;
+    CursorObject voice;
+    voice.slot = focus_;
+    voice.id = slots_[focus_].id;
+    std::snprintf(voice.name, sizeof(voice.name), "%s", slots_[focus_].name);
+    setCurrentVoice(voice);
 }
 
 void UIPoolPage::finishedPreset(const PresetStatusMessage& status) {
@@ -388,6 +414,8 @@ void UIPoolPage::finished(const PoolStatusMessage& status) {
     pending_preset_ = false;
     const bool ok = status.error == POOL_OK;
     page_generation_.fill(0);  // re-read; the generation moved
+    const bool removing_cursor = removing_cursor_;
+    removing_cursor_ = false;
     char text[sizeof(message_)];
     switch (status.op) {
         case POOL_DUPLICATE:
@@ -406,6 +434,8 @@ void UIPoolPage::finished(const PoolStatusMessage& status) {
                 std::snprintf(text, sizeof(text), "%s", errorText(status.error));
             break;
         case POOL_REMOVE:
+            if (ok && removing_cursor)
+                clearCurrentVoice();
             std::snprintf(text, sizeof(text), "%s", ok ? "Removed." : errorText(status.error));
             break;
         default:
@@ -580,7 +610,7 @@ size_t UIPoolPage::detailText(char* out, size_t cap) const {
                                      entry.name,
                                      focus_ + 1u);
             if (entry.tracks) {
-                // Presets that name the sound lose it (their other layers stay); a
+                // Presets that name the sound lose that ref (their other refs stay); a
                 // Track whose Preset has nothing else to play falls silent.
                 n += std::snprintf(
                     out + n, cap - n, "\nTheir Presets lose this sound; may fall silent:");
@@ -620,6 +650,7 @@ size_t UIPoolPage::detailText(char* out, size_t cap) const {
 
 void UIPoolPage::focus(int slot) {
     focus_ = static_cast<uint8_t>((slot % kSlots + kSlots) % kSlots);
+    cursor_pending_ = mode_ == Mode::Browse;
     if (focus_ / kPageSlots != page_)
         showPage(static_cast<uint8_t>(focus_ / kPageSlots));
     render();
@@ -765,6 +796,8 @@ void UIPoolPage::sendRemove() {
     const auto& entry = slots_[focus_];
     PoolOpMessage request;
     request.op = POOL_REMOVE;
+    removing_cursor_ = getCurrentVoice().valid() && getCurrentVoice().slot == focus_ &&
+                       getCurrentVoice().id == entry.id;
     request.slot = focus_;
     request.id = entry.id;
     request.revision = entry.revision;

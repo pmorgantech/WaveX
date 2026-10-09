@@ -97,7 +97,33 @@ namespace Protocol {
 //     appends the Preset's type and ref count, the open Bank's Preset and Voice
 //     counts and the Voices the last Save as Bank left out (72 -> 80 B).
 //     BANK_PRESET_FULL (18) is added.
-static const uint32_t PROTOCOL_VERSION = 23;
+// 24: Stage 7a of the Voice/Preset roadmap. The Voice editors address the
+//     *current Voice*, not a (Track, layer): every Voice edit, oscillator, LFO,
+//     modulation/envelope, Sound-scope allocation, key map, pad map, pad sound
+//     and sample-process message names a Voice Pool slot, the Voice's boot-scoped
+//     id and the expected revision (the Pool record's revision, the same one the
+//     Pool view shows). The Daisy refuses a stale id or revision with the
+//     existing stale error and never edits a newly allocated Voice. The 6b
+//     `layer` byte is removed everywhere (TrackStateRequest/Message return to
+//     5/39 B). Unassigned Voices are editable; their edits republish nothing to
+//     Tracks. VoiceOpMessage appends `voice_id` (slot is a Voice slot for
+//     SET_MOD_SLOT, SAVE, SET_NAME, SET_PAD_SAMPLE, GET_PAD_MAP, SET_TAGS and
+//     SET_MAP_MODE; a Track for probe/load/new). Track allocation override, Arp,
+//     MIDI and mix stay Track-addressed. TrackBindingMessage appends
+//     `voice_id` and `voice_name` (its first ref's Voice) plus the Voice slot of
+//     every ref (`ref_count`, `ref_voices`).
+static const uint32_t PROTOCOL_VERSION = 24;
+
+// A Voice address (Stage 7a): the Voice Pool slot and the boot-scoped id of the
+// Voice the sender last saw there. Mutations also carry the expected revision.
+// The backend refuses an address whose id is not the one now at the slot, or a
+// revision that is out of date, with the existing stale error (VOICE_ERROR_BAD_FILE
+// for the Voice editors, SAMPLE_PROCESS_STALE for sample processing; a read
+// answers `valid` = 0), so a command never edits a newly allocated Voice that
+// took over the slot.
+inline bool IsValidVoiceAddress(uint8_t slot, uint32_t id) {
+    return slot < kVoicePoolCapacity && id != 0;
+}
 
 // Boot-local Pool IDs must never authorize work in another backend boot.
 inline bool SameBackendSession(uint64_t expected, uint64_t actual) {
@@ -867,6 +893,16 @@ struct TrackBindingMessage {
     // Both are zero when no Preset is bound.
     uint32_t preset_id = 0;
     uint32_t preset_revision = 0;
+    // Protocol 24: the boot-scoped identity and name of the Voice at `pool_slot`
+    // (the Preset's first ref), so the frontend's Voice cursor can address and
+    // label it without mirroring the Voice Pool. Zero / empty when no Voice is bound.
+    uint32_t voice_id = 0;
+    char voice_name[WAVEX_TRACK_BINDING_NAME_BYTES] = {};
+    // Every ref of the bound Preset, in order: the Voice Pool slot each names (the
+    // first is `pool_slot`). Tells a Voice editor whether the Voice it edits is one
+    // this Track plays. `ref_count` is 0 when no Preset is bound.
+    uint8_t ref_count = 0;
+    uint8_t ref_voices[kMaxPresetRefs] = {};
 
     TrackBindingMessage() : track(0), state(TRACK_BINDING_EMPTY), sample_id(0), name{} {}
     TrackBindingMessage(uint8_t track_, uint8_t state_, uint16_t sample_id_ = 0)
@@ -1411,29 +1447,32 @@ enum SampleProcessError : uint8_t {
     SAMPLE_PROCESS_IO,
     SAMPLE_PROCESS_EXISTS
 };
+// The zone is addressed by Voice slot + boot-scoped Voice id (protocol 24).
 struct __attribute__((packed)) SampleProcessOpMessage {
-    uint32_t request_id = 0, revision = 0;
+    uint32_t request_id = 0, revision = 0, voice_id = 0;
     uint16_t sample_id = 0;
-    uint8_t track = 0, zone = 0, op = SAMPLE_PROCESS_GET;
+    uint8_t voice = 0, zone = 0, op = SAMPLE_PROCESS_GET;
     char name[FILE_NAME_MAX]{};
 };
 struct __attribute__((packed)) SampleProcessStatusMessage {
     uint32_t request_id = 0, active_request_id = 0, completed_request_id = 0, revision = 0;
+    uint32_t voice_id = 0;
     uint16_t sample_id = 0;
-    uint8_t track = 0, zone = 0;
+    uint8_t voice = 0, zone = 0;
     uint8_t busy = 0, progress = 0, undo = 0, unsaved = 0;
     uint8_t completed_op = SAMPLE_PROCESS_GET, error = SAMPLE_PROCESS_OK;
 };
 inline bool IsValidSampleProcessOp(const SampleProcessOpMessage& m) {
-    return m.request_id && m.track < 16 && m.zone < 32 && m.op <= SAMPLE_PROCESS_MIRAGE &&
+    return m.request_id && IsValidVoiceAddress(m.voice, m.voice_id) && m.zone < 32 &&
+           m.op <= SAMPLE_PROCESS_MIRAGE &&
            (m.op == SAMPLE_PROCESS_GET || m.op == SAMPLE_PROCESS_CANCEL ||
             (m.revision && m.sample_id)) &&
            std::memchr(m.name, 0, sizeof(m.name));
 }
 inline bool IsValidSampleProcessStatus(const SampleProcessStatusMessage& m) {
-    return m.request_id && m.track < 16 && m.zone < 32 && m.busy <= 1 && m.progress <= 100 &&
-           m.undo <= 1 && m.unsaved <= 1 && m.completed_op <= SAMPLE_PROCESS_MIRAGE &&
-           m.error <= SAMPLE_PROCESS_EXISTS;
+    return m.request_id && m.voice < kVoicePoolCapacity && m.zone < 32 && m.busy <= 1 &&
+           m.progress <= 100 && m.undo <= 1 && m.unsaved <= 1 &&
+           m.completed_op <= SAMPLE_PROCESS_MIRAGE && m.error <= SAMPLE_PROCESS_EXISTS;
 }
 
 enum SampleFileOp : uint8_t {
@@ -3128,7 +3167,12 @@ struct VoiceOpMessage {
     uint8_t pad_choke = 0;
     uint16_t pad_sample_id = 0;
     uint8_t tags = 0;
-    uint32_t revision = 0;  // SET_TAGS expected Voice revision
+    uint32_t revision = 0;  // expected Voice revision (Voice-addressed mutations)
+    // Protocol 24: the boot-scoped id of the Voice at `slot` for the
+    // Voice-addressed ops (SET_MOD_SLOT, SAVE, SET_NAME, SET_PAD_SAMPLE,
+    // GET_PAD_MAP, SET_TAGS, SET_MAP_MODE). Zero for probe/load/new, whose
+    // `slot` is a Track (or a Pool slot with VOICE_OP_FLAG_POOL_SLOT).
+    uint32_t voice_id = 0;
 
     VoiceOpMessage()
         : request_id(0),
@@ -3195,7 +3239,7 @@ struct VoicePadState {
 struct VoiceZoneSyncMessage {
     uint32_t request_id = 0;
     uint32_t completed_request_id = 0;
-    uint8_t track = 0;
+    uint8_t voice = 0;  // Voice Pool slot (protocol 24; was the Track)
     uint8_t loaded = 0;
     uint8_t mode = 0;
     uint8_t editable = 0;
@@ -3205,6 +3249,7 @@ struct VoiceZoneSyncMessage {
     VoicePadState pads[VOICE_PAD_COUNT] = {};
     uint8_t tags = 0;
     uint32_t revision = 0;
+    uint32_t voice_id = 0;  // boot-scoped id of the Voice at `voice`; a New reply names the new one
 } __attribute__((packed));
 static_assert(sizeof(VoiceZoneSyncMessage) <= 122, "pad map fits a 128-byte packet");
 
@@ -3215,23 +3260,21 @@ struct VoiceOscSettings {
     uint8_t keytrack = 1, mono = 0;  // mono: explicit stereo downmix; next-note setting
 } __attribute__((packed));
 struct VoiceOscOpMessage {
-    uint32_t request_id = 0, revision = 0;
-    uint8_t track = 0, op = VOICE_OSC_GET;
-    uint8_t playback = 0;  // VOICE_OSC_SET_PLAYBACK only; zero otherwise
-    uint8_t layer = 0;     // Preset ref (0..7) whose Voice is edited
+    uint32_t request_id = 0, revision = 0, voice_id = 0;
+    uint8_t voice = 0, op = VOICE_OSC_GET;  // `voice`: Voice Pool slot
+    uint8_t playback = 0;                   // VOICE_OSC_SET_PLAYBACK only; zero otherwise
     VoiceOscSettings value{};
 } __attribute__((packed));
 struct VoiceOscSyncMessage {
-    uint32_t request_id = 0, completed_request_id = 0, revision = 0;
-    uint8_t track = 0, valid = 0, busy = 0;
+    uint32_t request_id = 0, completed_request_id = 0, revision = 0, voice_id = 0;
+    uint8_t voice = 0, valid = 0, busy = 0;
     uint8_t error = 0, zones = 0, playback = 0;  // Audio::Playback choice (next note)
-    uint8_t layer = 0;
     VoiceOscSettings value{};
 } __attribute__((packed));
-static_assert(sizeof(VoiceOscOpMessage) == 20, "oscillator request wire size");
-static_assert(sizeof(VoiceOscSyncMessage) == 27, "oscillator snapshot wire size");
+static_assert(sizeof(VoiceOscOpMessage) == 23, "oscillator request wire size");
+static_assert(sizeof(VoiceOscSyncMessage) == 30, "oscillator snapshot wire size");
 inline bool IsValidVoiceOscOp(const VoiceOscOpMessage& m) {
-    if (!m.request_id || m.track >= 16 || m.layer >= kMaxPresetRefs ||
+    if (!m.request_id || !IsValidVoiceAddress(m.voice, m.voice_id) ||
         (m.op == VOICE_OSC_SET_PLAYBACK ? !Audio::Playback::Valid(m.playback) : m.playback != 0) ||
         m.op > VOICE_OSC_SET_PLAYBACK || m.value.mono > 1)
         return false;
@@ -3313,26 +3356,26 @@ struct VoiceLfoSettings {
 } __attribute__((packed));
 enum VoiceLfoOp : uint8_t { VOICE_LFO_GET = 0, VOICE_LFO_SET = 1 };
 struct VoiceLfoOpMessage {
-    uint32_t request_id = 0, revision = 0;
-    uint8_t track = 0, index = 0, op = VOICE_LFO_GET, layer = 0;
+    uint32_t request_id = 0, revision = 0, voice_id = 0;
+    uint8_t voice = 0, index = 0, op = VOICE_LFO_GET;
     VoiceLfoSettings value;
 } __attribute__((packed));
 struct VoiceLfoSyncMessage {
-    uint32_t request_id = 0, completed_request_id = 0, revision = 0;
-    uint8_t track = 0, valid = 0, busy = 0, error = 0, layer = 0;
+    uint32_t request_id = 0, completed_request_id = 0, revision = 0, voice_id = 0;
+    uint8_t voice = 0, valid = 0, busy = 0, error = 0;
     VoiceLfoSettings values[VOICE_LFO_COUNT];
 } __attribute__((packed));
 static_assert(sizeof(VoiceLfoSettings) == 16, "LFO settings wire size");
-static_assert(sizeof(VoiceLfoOpMessage) == 28, "LFO operation wire size");
-static_assert(sizeof(VoiceLfoSyncMessage) == 49, "LFO snapshot wire size");
+static_assert(sizeof(VoiceLfoOpMessage) == 31, "LFO operation wire size");
+static_assert(sizeof(VoiceLfoSyncMessage) == 52, "LFO snapshot wire size");
 inline bool IsValidVoiceLfoSettings(const VoiceLfoSettings& s) {
     return s.wave <= 4 && LfoControl::ValidDivision(s.sync_div) && s.retrigger <= 1 &&
            s.pitch_follow <= 1 && s.rate_hz >= 0 && s.rate_hz <= 1000 && s.delay_s >= 0 &&
            s.delay_s <= 600 && s.fade_s >= 0 && s.fade_s <= 600;
 }
 inline bool IsValidVoiceLfoOp(const VoiceLfoOpMessage& m) {
-    return m.request_id && m.track < 16 && m.index < VOICE_LFO_COUNT && m.op <= VOICE_LFO_SET &&
-           m.layer < kMaxPresetRefs &&
+    return m.request_id && IsValidVoiceAddress(m.voice, m.voice_id) && m.index < VOICE_LFO_COUNT &&
+           m.op <= VOICE_LFO_SET &&
            (m.op == VOICE_LFO_GET || (m.revision && IsValidVoiceLfoSettings(m.value)));
 }
 
@@ -3358,19 +3401,19 @@ struct VoiceModSlotSettings {
 } __attribute__((packed));
 enum VoiceModOp : uint8_t { VOICE_MOD_GET = 0, VOICE_MOD_SET_ENV = 1, VOICE_MOD_SET_SLOT = 2 };
 struct VoiceModOpMessage {
-    uint32_t request_id = 0, revision = 0;
-    uint8_t track = 0, index = 0, op = VOICE_MOD_GET, layer = 0;
+    uint32_t request_id = 0, revision = 0, voice_id = 0;
+    uint8_t voice = 0, index = 0, op = VOICE_MOD_GET;
     VoiceEnvelopeSettings envelope;
     VoiceModSlotSettings slot;
 } __attribute__((packed));
 struct VoiceModSyncMessage {
-    uint32_t request_id = 0, completed_request_id = 0, revision = 0;
-    uint8_t track = 0, valid = 0, busy = 0, error = 0, layer = 0;
+    uint32_t request_id = 0, completed_request_id = 0, revision = 0, voice_id = 0;
+    uint8_t voice = 0, valid = 0, busy = 0, error = 0;
     VoiceEnvelopeSettings envelopes[VOICE_ENV_COUNT];
     VoiceModSlotSettings slots[VOICE_MOD_SLOT_COUNT];
 } __attribute__((packed));
-static_assert(sizeof(VoiceModOpMessage) == 34, "modulator request wire size");
-static_assert(sizeof(VoiceModSyncMessage) == 113, "modulator snapshot wire size");
+static_assert(sizeof(VoiceModOpMessage) == 37, "modulator request wire size");
+static_assert(sizeof(VoiceModSyncMessage) == 116, "modulator snapshot wire size");
 inline bool IsValidVoiceEnvelope(const VoiceEnvelopeSettings& e) {
     return e.attack_s >= 0 && e.attack_s <= 600 && e.decay_s >= 0 && e.decay_s <= 600 &&
            e.sustain >= 0 && e.sustain <= 1 && e.release_s >= 0 && e.release_s <= 600;
@@ -3383,7 +3426,7 @@ inline bool IsValidVoiceModSlot(const VoiceModSlotSettings& s) {
            s.depth >= -32767 && s.curve <= 2 && !(s.flags & ~uint8_t{1});
 }
 inline bool IsValidVoiceModOp(const VoiceModOpMessage& m) {
-    if (!m.request_id || m.track >= 16 || m.op > VOICE_MOD_SET_SLOT || m.layer >= kMaxPresetRefs)
+    if (!m.request_id || !IsValidVoiceAddress(m.voice, m.voice_id) || m.op > VOICE_MOD_SET_SLOT)
         return false;
     if (m.op == VOICE_MOD_GET)
         return true;
@@ -3396,32 +3439,40 @@ inline bool IsValidVoiceModOp(const VoiceModOpMessage& m) {
 
 // Policy settings use the Voice edit revision and sound undo point.
 // Track overrides have an independent undo point; GET never mutates either.
+// ALLOC_SOUND addresses a Voice (voice slot + voice_id; track must be 0);
+// ALLOC_TRACK addresses a Track (voice and voice_id must be 0).
 enum AllocationOp : uint8_t { ALLOC_GET, ALLOC_SET, ALLOC_APPLY, ALLOC_REVERT };
 enum AllocationScope : uint8_t { ALLOC_SOUND, ALLOC_TRACK };
 struct AllocationOpMessage {
-    uint32_t request_id = 0, revision = 0;
+    uint32_t request_id = 0, revision = 0, voice_id = 0;
     uint8_t track = 0, op = ALLOC_GET, scope = ALLOC_SOUND, inherit = 0;
     Allocation::Policy policy;
-    uint8_t layer = 0;  // Preset ref whose Voice the Sound scope edits; 0 for Track scope
+    uint8_t voice = 0;  // Sound scope: Voice Pool slot; 0 for Track scope
 } __attribute__((packed));
 struct AllocationSyncMessage {
-    uint32_t request_id = 0, completed_request_id = 0, revision = 0;
+    uint32_t request_id = 0, completed_request_id = 0, revision = 0, voice_id = 0;
     uint8_t track = 0, valid = 0, busy = 0, error = 0;
     uint8_t scope = ALLOC_SOUND, dirty = 0, inherited = 1, loaded = 0;
     Allocation::Policy sound, track_policy;
-    uint8_t layer = 0;
+    uint8_t voice = 0;
 } __attribute__((packed));
-static_assert(sizeof(AllocationOpMessage) == 16, "Allocation operation wire size");
-static_assert(sizeof(AllocationSyncMessage) == 27, "Allocation snapshot wire size");
+static_assert(sizeof(AllocationOpMessage) == 20, "Allocation operation wire size");
+static_assert(sizeof(AllocationSyncMessage) == 31, "Allocation snapshot wire size");
+// The address half of both messages: a Voice for the Sound scope, a Track for the Track scope.
+inline bool IsValidAllocationAddress(uint8_t scope, uint8_t track, uint8_t voice, uint32_t id) {
+    return scope == ALLOC_SOUND ? !track && IsValidVoiceAddress(voice, id)
+                                : track < 16 && !voice && !id;
+}
 inline bool IsValidAllocationOp(const AllocationOpMessage& m) {
-    return m.request_id && m.track < 16 && m.op <= ALLOC_REVERT && m.scope <= ALLOC_TRACK &&
-           m.inherit <= 1 && (m.scope == ALLOC_TRACK || !m.inherit) && m.layer < kMaxPresetRefs &&
-           (m.scope == ALLOC_SOUND || !m.layer) && Allocation::Valid(m.policy) &&
-           (m.op == ALLOC_GET || m.revision);
+    return m.request_id && m.op <= ALLOC_REVERT && m.scope <= ALLOC_TRACK && m.inherit <= 1 &&
+           (m.scope == ALLOC_TRACK || !m.inherit) &&
+           IsValidAllocationAddress(m.scope, m.track, m.voice, m.voice_id) &&
+           Allocation::Valid(m.policy) && (m.op == ALLOC_GET || m.revision);
 }
 inline bool IsValidAllocationSync(const AllocationSyncMessage& m) {
-    return m.request_id && m.track < 16 && m.scope <= ALLOC_TRACK && m.valid <= 1 && m.busy <= 1 &&
-           m.dirty <= 1 && m.inherited <= 1 && m.loaded <= 1 && m.layer < kMaxPresetRefs &&
+    return m.request_id && m.scope <= ALLOC_TRACK && m.valid <= 1 && m.busy <= 1 && m.dirty <= 1 &&
+           m.inherited <= 1 && m.loaded <= 1 &&
+           IsValidAllocationAddress(m.scope, m.track, m.voice, m.voice_id) &&
            Allocation::Valid(m.sound) && Allocation::Valid(m.track_policy);
 }
 
@@ -3459,15 +3510,14 @@ struct VoiceSoundSettings {
     float cutoff_hz = 20000, resonance = 0, gain = 1, pan = .5f;
 } __attribute__((packed));
 struct VoiceEditOpMessage {
-    uint32_t request_id = 0, revision = 0;
-    uint8_t track = 0, op = VOICE_EDIT_GET;
+    uint32_t request_id = 0, revision = 0, voice_id = 0;
+    uint8_t voice = 0, op = VOICE_EDIT_GET;  // `voice`: Voice Pool slot
     // These four are carried only by VOICE_EDIT_FILTER_SETTINGS; zero for
     // every other op, so a legacy filter edit preserves them.
     uint8_t filter_type = VOICE_FILTER_LP, filter_topology = VOICE_FILTER_TOPOLOGY_SVF;
     VoiceSoundSettings sound;
     uint8_t filter_slope = VOICE_FILTER_SLOPE_12;
-    uint8_t layer = 0;  // Preset ref (0..7) whose Voice is edited
-    uint8_t reserved[2] = {};
+    uint8_t reserved[3] = {};
     float filter_drive = 0;  // 0..1: SVF soft-clip amount, ladder input drive
     VoiceEditOpMessage() {}
     VoiceEditOpMessage(uint32_t id,
@@ -3475,17 +3525,16 @@ struct VoiceEditOpMessage {
                        uint8_t target,
                        uint8_t operation,
                        const VoiceSoundSettings& value)
-        : request_id(id), revision(rev), track(target), op(operation), sound(value) {}
+        : request_id(id), revision(rev), voice(target), op(operation), sound(value) {}
 } __attribute__((packed));
 struct VoiceEditSyncMessage {
-    uint32_t request_id = 0, completed_request_id = 0, revision = 0;
-    uint8_t track = 0, valid = 0, busy = 0, error = 0;
+    uint32_t request_id = 0, completed_request_id = 0, revision = 0, voice_id = 0;
+    uint8_t voice = 0, valid = 0, busy = 0, error = 0;
     uint8_t dirty = 0, filter_type = VOICE_FILTER_LP;
     uint8_t filter_topology = VOICE_FILTER_TOPOLOGY_SVF, reserved = 0;
     VoiceSoundSettings sound;
     uint8_t filter_slope = VOICE_FILTER_SLOPE_12;
-    uint8_t layer = 0;
-    uint8_t reserved_tail[2] = {};
+    uint8_t reserved_tail[3] = {};
     float filter_drive = 0;
     VoiceEditSyncMessage() {}
     VoiceEditSyncMessage(uint32_t id,
@@ -3500,15 +3549,15 @@ struct VoiceEditSyncMessage {
         : request_id(id),
           completed_request_id(completed),
           revision(rev),
-          track(target),
+          voice(target),
           valid(loaded),
           busy(loading),
           error(failure),
           dirty(edited),
           sound(value) {}
 } __attribute__((packed));
-static_assert(sizeof(VoiceEditOpMessage) == 36, "Voice edit operation wire size");
-static_assert(sizeof(VoiceEditSyncMessage) == 44, "Voice edit snapshot wire size");
+static_assert(sizeof(VoiceEditOpMessage) == 40, "Voice edit operation wire size");
+static_assert(sizeof(VoiceEditSyncMessage) == 48, "Voice edit snapshot wire size");
 inline bool IsValidVoiceFilterDrive(float drive) {
     return drive >= 0 && drive <= 1;  // rejects NaN by comparison
 }
@@ -3517,8 +3566,8 @@ inline bool IsValidVoiceSound(const VoiceSoundSettings& s) {
            s.gain >= 0 && s.gain <= 64 && s.pan >= 0 && s.pan <= 1;
 }
 inline bool IsValidVoiceEditOp(const VoiceEditOpMessage& m) {
-    if (!m.request_id || m.track >= 16 || m.op > VOICE_EDIT_FILTER_SETTINGS ||
-        m.layer >= kMaxPresetRefs || m.reserved[0] || m.reserved[1] ||
+    if (!m.request_id || !IsValidVoiceAddress(m.voice, m.voice_id) ||
+        m.op > VOICE_EDIT_FILTER_SETTINGS || m.reserved[0] || m.reserved[1] || m.reserved[2] ||
         (m.op == VOICE_EDIT_FILTER_SETTINGS
              ? m.filter_type > VOICE_FILTER_NOTCH ||
                    m.filter_topology >= VOICE_FILTER_TOPOLOGY_COUNT ||
@@ -3553,27 +3602,27 @@ struct VoiceKeyZone {
     uint8_t key_lo = 0, key_hi = 127, vel_lo = 1, vel_hi = 127, root_note = 60;
 } __attribute__((packed));
 struct VoiceKeyMapOpMessage {
-    uint32_t request_id = 0, revision = 0;
-    uint8_t track = 0, zone = 0, op = KEY_MAP_GET;
+    uint32_t request_id = 0, revision = 0, voice_id = 0;
+    uint8_t voice = 0, zone = 0, op = KEY_MAP_GET;  // `voice`: Voice Pool slot
     uint16_t expected_sample = 0;
     VoiceKeyZone value{};
 } __attribute__((packed));
 struct VoiceKeyMapSyncMessage {
-    uint32_t request_id = 0, completed_request_id = 0, revision = 0;
-    uint8_t track = 0, loaded = 0, mode = 0, busy = 0, error = 0;
+    uint32_t request_id = 0, completed_request_id = 0, revision = 0, voice_id = 0;
+    uint8_t voice = 0, loaded = 0, mode = 0, busy = 0, error = 0;
     char name[VOICE_NAME_BYTES]{};
     VoiceKeyZone zones[VOICE_KEY_ZONE_COUNT]{};
 } __attribute__((packed));
 static_assert(sizeof(VoiceKeyZone) == 7, "key zone wire size");
-static_assert(sizeof(VoiceKeyMapOpMessage) == 20, "key map request wire size");
-static_assert(sizeof(VoiceKeyMapSyncMessage) == 265, "key map snapshot wire size");
+static_assert(sizeof(VoiceKeyMapOpMessage) == 24, "key map request wire size");
+static_assert(sizeof(VoiceKeyMapSyncMessage) == 269, "key map snapshot wire size");
 inline bool IsValidKeyZoneRange(const VoiceKeyZone& z) {
     return z.key_lo <= z.key_hi && z.key_hi <= 127 && z.vel_lo >= 1 && z.vel_lo <= z.vel_hi &&
            z.vel_hi <= 127 && z.root_note <= 127;
 }
 inline bool IsValidKeyMapOp(const VoiceKeyMapOpMessage& m) {
-    if (!m.request_id || m.track >= 16 || m.zone >= VOICE_KEY_ZONE_COUNT ||
-        m.op > KEY_MAP_ASSIGN_RANGE)
+    if (!m.request_id || !IsValidVoiceAddress(m.voice, m.voice_id) ||
+        m.zone >= VOICE_KEY_ZONE_COUNT || m.op > KEY_MAP_ASSIGN_RANGE)
         return false;
     if (m.op == KEY_MAP_GET)
         return true;
@@ -3601,23 +3650,42 @@ enum VoicePadSoundOp : uint8_t {
     PAD_SOUND_PROTECT = 8,  // 0 or 1: never a victim of other pads or Tracks
 };
 static constexpr uint8_t PAD_ALLOC_GROUP_MAX = 8;  // limit and steal group ceiling
+// `voice` is the Voice Pool slot and `voice_id` its boot-scoped id (protocol 24);
+// `revision` is the expected Voice revision for every mutation (GET ignores it).
 struct VoicePadSoundOpMessage {
     uint32_t request_id = 0;
-    uint8_t track = 0;
+    uint32_t revision = 0;
+    uint32_t voice_id = 0;
+    uint8_t voice = 0;
     uint8_t pad = 0;
     uint8_t op = PAD_SOUND_GET;
     uint8_t reserved = 0;
     uint16_t sample_id = 0;
     uint16_t value = 0;
     VoicePadSoundOpMessage() = default;
-    VoicePadSoundOpMessage(
-        uint32_t id, uint8_t track_, uint8_t pad_, uint8_t op_, uint16_t sample, uint16_t value_)
-        : request_id(id), track(track_), pad(pad_), op(op_), sample_id(sample), value(value_) {}
+    VoicePadSoundOpMessage(uint32_t id,
+                           uint8_t voice_,
+                           uint32_t voice_id_,
+                           uint32_t revision_,
+                           uint8_t pad_,
+                           uint8_t op_,
+                           uint16_t sample,
+                           uint16_t value_)
+        : request_id(id),
+          revision(revision_),
+          voice_id(voice_id_),
+          voice(voice_),
+          pad(pad_),
+          op(op_),
+          sample_id(sample),
+          value(value_) {}
 } __attribute__((packed));
 struct VoicePadSoundSyncMessage {
     uint32_t request_id = 0;
     uint32_t completed_request_id = 0;
-    uint8_t track = 0;
+    uint32_t revision = 0;
+    uint32_t voice_id = 0;
+    uint8_t voice = 0;
     uint8_t pad = 0;
     uint8_t valid = 0;  // populated, editable drum pad
     uint8_t busy = 0;
@@ -3634,7 +3702,9 @@ struct VoicePadSoundSyncMessage {
     VoicePadSoundSyncMessage() = default;
     VoicePadSoundSyncMessage(uint32_t id,
                              uint32_t completed,
-                             uint8_t track_,
+                             uint8_t voice_,
+                             uint32_t voice_id_,
+                             uint32_t revision_,
                              uint8_t pad_,
                              uint8_t valid_,
                              uint8_t busy_,
@@ -3650,7 +3720,9 @@ struct VoicePadSoundSyncMessage {
                              uint8_t protect_ = 0)
         : request_id(id),
           completed_request_id(completed),
-          track(track_),
+          revision(revision_),
+          voice_id(voice_id_),
+          voice(voice_),
           pad(pad_),
           valid(valid_),
           busy(busy_),
@@ -3665,15 +3737,15 @@ struct VoicePadSoundSyncMessage {
           steal_group(steal),
           protect(protect_) {}
 } __attribute__((packed));
-static_assert(sizeof(VoicePadSoundOpMessage) == 12, "pad sound request wire size");
-static_assert(sizeof(VoicePadSoundSyncMessage) == 27, "pad sound reply wire size");
+static_assert(sizeof(VoicePadSoundOpMessage) == 20, "pad sound request wire size");
+static_assert(sizeof(VoicePadSoundSyncMessage) == 35, "pad sound reply wire size");
 inline bool IsValidPadSoundOp(const VoicePadSoundOpMessage& m) {
-    if (!m.request_id || m.track >= 16 || m.pad >= VOICE_PAD_COUNT || m.reserved ||
-        m.op > PAD_SOUND_PROTECT)
+    if (!m.request_id || !IsValidVoiceAddress(m.voice, m.voice_id) || m.pad >= VOICE_PAD_COUNT ||
+        m.reserved || m.op > PAD_SOUND_PROTECT)
         return false;
     if (m.op == PAD_SOUND_GET)
         return true;
-    if (!m.sample_id)
+    if (!m.revision || !m.sample_id)
         return false;
     if (m.op == PAD_SOUND_INHERIT)
         return m.value == 0;
@@ -4280,7 +4352,6 @@ struct TrackOpMessage {
 struct TrackStateRequest {
     uint32_t request_id = 0;
     uint8_t track = 0;
-    uint8_t layer = 0;  // Preset ref (0..7) whose Voice name/mode/loaded the reply describes
 } __attribute__((packed));
 
 struct TrackStateMessage {
@@ -4295,11 +4366,10 @@ struct TrackStateMessage {
     uint8_t priority = 0;
     uint8_t program_change = 0;
     uint16_t sample_id = 0;
-    char name[VOICE_NAME_BYTES] = {};
-    uint8_t layer = 0;  // echoes the request; `name`/`mode`/`loaded` are that ref's Voice
+    char name[VOICE_NAME_BYTES] = {};  // `name`/`mode`/`loaded` describe the Track's first Voice
 } __attribute__((packed));
-static_assert(sizeof(TrackStateRequest) == 6, "Track read request wire layout");
-static_assert(sizeof(TrackStateMessage) == 40, "Track state wire layout");
+static_assert(sizeof(TrackStateRequest) == 5, "Track read request wire layout");
+static_assert(sizeof(TrackStateMessage) == 39, "Track state wire layout");
 
 inline bool IsValidTrackOp(const TrackOpMessage& m) {
     if (m.track >= 16 || m.value > 255)

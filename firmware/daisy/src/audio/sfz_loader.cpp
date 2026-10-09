@@ -84,9 +84,24 @@ alignas(Tracks) static uint8_t s_bank_storage[sizeof(Tracks)] WAVEX_ENGINE_BACKG
 // The working Voice Pool and each slot's sound undo point share one
 // CPU-only SDRAM reservation; both scale with the Pool capacity, which would
 // otherwise overflow internal SRAM.
+// Per-Voice editor bookkeeping (Stage 7a): the Voice editors address a Voice slot,
+// so the retained mutation outcomes (a repeated request id is answered from them,
+// never run again) live here, in the same SDRAM reservation, keyed by slot.
+// `id` is the Voice the entry belongs to; an entry for another Voice is reset on
+// first touch (Editor()).
+struct VoiceEditorState {
+    uint32_t id = 0;
+    uint32_t edit_completed = 0;    // zone/pad-map ops, oscillator, LFO, modulation, key map
+    uint32_t action_completed = 0;  // MSG_VOICE_EDIT_OP
+    uint32_t alloc_completed = 0;   // Sound-scope allocation
+    uint32_t sound_completed = 0;   // pad sound
+    uint8_t edit_error = 0, action_error = 0, alloc_error = 0, sound_error = 0;
+    bool pcm_dirty = false;  // resident PCM edited and not yet saved
+};
 struct VoiceWorkspace {
     VoicePool pool;
     VoiceSoundUndo undo[VoicePool::kCapacity];
+    VoiceEditorState editor[VoicePool::kCapacity];
 };
 #ifdef UNIT_TEST
 alignas(32) static uint8_t s_voice_storage[sizeof(VoiceWorkspace)];
@@ -123,9 +138,35 @@ static bool s_project_close_failed = false;
 static bool s_project_failed = false;
 static VoiceSoundUndo* s_sound_undo = nullptr;  // per Pool slot; null without SDRAM
 static VoiceSoundUndo s_empty_undo;             // read-only empty binding query
-static VoiceSoundUndo& SoundUndo(uint8_t track, uint8_t layer = 0) {
-    const auto* bound = s_bank->Bound(track, layer);
-    return bound ? s_sound_undo[s_bank->Voices().Slot(bound->id)] : s_empty_undo;
+static VoiceEditorState* s_editor = nullptr;    // per Pool slot; null without SDRAM
+static VoiceEditorState s_dummy_editor;         // scratch for a missing Voice or a Project step
+// The Voice at `slot` when `id` is the one there now (Stage 7a addressing), else null.
+static VoicePool::Record* FindVoice(uint8_t slot, uint32_t id) {
+    if (!s_bank->HasVoices() || !IsValidVoiceAddress(slot, id))
+        return nullptr;
+    auto& record = s_bank->Voices().At(slot);
+    return record.id == id ? &record : nullptr;
+}
+// The retained editor state of the Voice at `slot`. A candidate Project bank
+// never touches it (its slots are not the live Voices).
+static VoiceEditorState& Editor(uint8_t slot) {
+    if (!s_editor || s_in_project_step || slot >= VoicePool::kCapacity ||
+        !s_bank->Voices().At(slot).id) {
+        s_dummy_editor = VoiceEditorState{};
+        return s_dummy_editor;
+    }
+    auto& entry = s_editor[slot];
+    const uint32_t id = s_bank->Voices().At(slot).id;
+    if (entry.id != id) {
+        entry = VoiceEditorState{};
+        entry.id = id;
+    }
+    return entry;
+}
+static VoiceSoundUndo& SoundUndo(uint8_t slot) {
+    return s_sound_undo && slot < VoicePool::kCapacity && s_bank->Voices().At(slot).id
+               ? s_sound_undo[slot]
+               : s_empty_undo;
 }
 static void ApplyAllSoundUndo() {
     if (s_sound_undo)
@@ -133,13 +174,12 @@ static void ApplyAllSoundUndo() {
             s_sound_undo[slot].Apply();
 }
 static VoiceEditSyncMessage s_action_reply;
-static uint32_t s_action_completed[kNumTracks]{};
-static uint8_t s_action_error[kNumTracks]{};
 static bool s_action_pending = false;
 static AllocationSyncMessage s_allocation_reply;
 static bool s_allocation_pending = false;
-static uint32_t s_allocation_completed[2][kNumTracks]{};
-static uint8_t s_allocation_error[2][kNumTracks]{};
+static uint32_t s_track_allocation_revision[kNumTracks]{};   // reported +1 (never zero)
+static uint32_t s_track_allocation_completed[kNumTracks]{};  // Track-scope override edits
+static uint8_t s_track_allocation_error[kNumTracks]{};
 static Allocation::Override s_allocation_undo[kNumTracks];
 static bool s_allocation_dirty[kNumTracks]{};
 #ifdef UNIT_TEST
@@ -179,13 +219,24 @@ static void PublishTrackMods(uint8_t t) {
 // A Voice's mod slots changed (or a Track's binding did): republish every Track
 // that plays the Voice - all its layers, each from its own ref's Voice, so a
 // layer naming another Voice keeps that Voice's table - plus `track` itself.
-static void PublishModSlots(uint8_t track, uint8_t layer = 0) {
+static void PublishModSlots(uint8_t track) {
     if (s_in_project_step)
         return;
-    const auto* bound = s_bank->Bound(track, layer);
+    const auto* bound = s_bank->Bound(track);
     const auto mask = bound ? s_bank->References(bound->id) : uint16_t(1u << track);
     for (uint8_t t = 0; t < kNumTracks; ++t)
         if ((mask | (1u << track)) & (1u << t))
+            PublishTrackMods(t);
+}
+// The same for an edit that names a Voice slot: every Track whose Preset plays it
+// (none for an unassigned Voice, which republishes nothing).
+static void PublishVoiceMods(uint8_t voice_slot) {
+    if (s_in_project_step)
+        return;
+    const auto* record = s_bank->VoiceAtSlot(voice_slot);
+    const auto mask = record ? s_bank->References(record->id) : uint16_t{0};
+    for (uint8_t t = 0; t < kNumTracks; ++t)
+        if (mask & (1u << t))
             PublishTrackMods(t);
 }
 // The one resolver, over the Pool. Registered by the engine because the
@@ -223,10 +274,12 @@ static bool WxvEofCb(void* user) {
 
 static VoiceOpMessage s_request;
 static const Voice& RequestSound() {
+    // A Project/Bank snapshot names its Voice by id; a Save names it by slot (the
+    // id was checked when the request was accepted).
     const auto* record = s_snapshot_voice_id && s_bank->HasVoices()
                              ? s_bank->Voices().Find(s_snapshot_voice_id)
-                             : nullptr;
-    return record ? record->sound : s_bank->VoiceSoundAt(s_request.slot);
+                             : s_bank->VoiceAtSlot(s_request.slot);
+    return record ? record->sound : s_bank->VoiceSoundAt(kNumTracks);
 }
 static VoiceStatusMessage s_status;
 // Terminal results outlive the storage job. The main loop retries queue
@@ -332,26 +385,21 @@ void FreeFromPool(SamplePool& pool, SampleMemMgr& memory, uint16_t sample_id) {
 
 static_assert(kMaxZones == VOICE_KEY_ZONE_COUNT, "Key Map covers every Voice zone");
 // Main-loop identity: every map mutation/replacement invalidates stale editors.
-static uint32_t s_key_revision[kNumTracks]{};
-static uint32_t s_sample_epoch[kNumTracks]{};
-static bool s_pcm_dirty[kNumTracks]{};
-void BumpBindingRevision(uint8_t track) {
-    if (!s_in_project_step && !++s_key_revision[track])
-        ++s_key_revision[track];
+// The Voice's revision is the Voice Pool record's (the one the Pool view shows
+// and Pool commands check): every editor-visible change advances it.
+void BumpVoiceRevision(uint8_t slot) {
+    if (s_in_project_step || slot >= VoicePool::kCapacity)
+        return;
+    if (auto* record = s_bank->VoiceAtSlot(slot))
+        VoicePool::Changed(*record);
 }
-void BumpKeyRevision(uint8_t track, uint8_t layer = 0) {
-    if (s_in_project_step)
+// The Voice a Track-addressed operation (load, New, Quick Voice) concerns: the
+// Track's first Voice, which a Track-level edit bumps like a Voice edit.
+void BumpKeyRevision(uint8_t track) {
+    if (track >= kNumTracks)
         return;
-    auto* bound = s_bank->Bound(track, layer);
-    if (!bound) {
-        BumpBindingRevision(track);
-        return;
-    }
-    VoicePool::Changed(*bound);
-    const auto mask = s_bank->References(bound->id);
-    for (uint8_t t = 0; t < kNumTracks; ++t)
-        if (mask & (1u << t))
-            BumpBindingRevision(t);
+    if (const auto* bound = s_bank->Bound(track))
+        BumpVoiceRevision(s_bank->Voices().Slot(bound->id));
 }
 // A Voice edit that adds or widens zones must not push a Preset that references
 // the Voice past kMaxPresetKeys flattened keys (the same check Preset edit and
@@ -391,9 +439,6 @@ void RefreshOwnership(SamplePool& pool) {
 }
 void ReleaseTrack(SamplePool& pool, SampleMemMgr&, uint8_t track, uint16_t = 0) {
     s_bank->BindVoice(track, 0);
-    ++s_sample_epoch[track];
-    s_pcm_dirty[track] = false;
-    BumpBindingRevision(track);
     RefreshOwnership(pool);
 }
 
@@ -654,9 +699,12 @@ void FillCurrentStatus() {
 }
 
 // Main-loop editor state. A read is disposable, a mutation result is retained
-// per Track so a dropped UART reply cannot turn a failed save into success.
-static uint32_t s_edit_completed[kNumTracks] = {};
-static uint8_t s_edit_error[kNumTracks] = {};
+// per Voice (Editor()) so a dropped UART reply cannot turn a failed save into
+// success. Track-addressed New is retained per Track, with the Voice it made.
+static uint32_t s_new_completed[kNumTracks] = {};
+static uint8_t s_new_error[kNumTracks] = {};
+static uint8_t s_new_slot[kNumTracks] = {};
+static uint32_t s_new_id[kNumTracks] = {};
 static VoiceZoneSyncMessage s_zone_reply;
 static bool s_zone_pending = false;
 static VoicePadSoundSyncMessage s_sound_reply;
@@ -681,25 +729,32 @@ static VoiceKeyMapOpMessage s_key_request;
 static bool s_key_pending = false, s_key_assignment = false;
 static TrackStateMessage s_track_reply;
 static bool s_track_pending = false;
-static uint32_t s_sound_completed[kNumTracks] = {};
-static uint8_t s_sound_error[kNumTracks] = {};
 
-void QueueZoneReply(uint32_t id, uint8_t track, uint8_t immediate_error = 0) {
+// A reply for a Voice the address no longer names (removed, replaced by another
+// Voice, or never existed) answers `valid` = 0 with a non-zero revision.
+constexpr uint32_t kNoVoiceRevision = 1;
+void QueueZoneReply(uint32_t id,
+                    uint8_t voice,
+                    uint32_t voice_id,
+                    uint8_t immediate_error = 0,
+                    uint32_t completed = 0,
+                    uint8_t completed_error = 0) {
     s_zone_reply = VoiceZoneSyncMessage{};
     s_zone_reply.request_id = id;
-    s_zone_reply.track = track;
-    if (track >= kNumTracks) {
-        s_zone_reply.error = VOICE_ERROR_BAD_FILE;
-    } else {
-        const auto& ins = s_bank->VoiceSoundAt(track);
-        s_zone_reply.completed_request_id = s_edit_completed[track];
-        s_zone_reply.error = s_edit_error[track];
+    s_zone_reply.voice = voice;
+    s_zone_reply.voice_id = voice_id;
+    s_zone_reply.revision = kNoVoiceRevision;
+    s_zone_reply.busy = s_phase != Phase::Idle;
+    if (const auto* record = FindVoice(voice, voice_id)) {
+        const auto& ins = record->sound;
+        const auto& editor = Editor(voice);
+        s_zone_reply.completed_request_id = completed ? completed : editor.edit_completed;
+        s_zone_reply.error = completed ? completed_error : editor.edit_error;
         s_zone_reply.loaded = ins.origin != VoiceOrigin::None;
         s_zone_reply.mode = static_cast<uint8_t>(ins.mode);
         s_zone_reply.tags = ins.tags;
-        s_zone_reply.revision = s_key_revision[track];
+        s_zone_reply.revision = record->revision;
         s_zone_reply.editable = KitEdit::Editable(ins);
-        s_zone_reply.busy = s_phase != Phase::Idle;
         std::memcpy(s_zone_reply.name, ins.name, sizeof(ins.name));
         for (uint8_t i = 0; i < VOICE_PAD_COUNT; ++i) {
             const auto& z = ins.osc.zones[i];
@@ -707,6 +762,9 @@ void QueueZoneReply(uint32_t id, uint8_t track, uint8_t immediate_error = 0) {
             s_zone_reply.pads[i].choke_group = z.choke_group;
             s_zone_reply.pads[i].note = static_cast<uint8_t>(VOICE_PAD_FIRST_NOTE + i);
         }
+    } else if (completed) {
+        s_zone_reply.completed_request_id = completed;
+        s_zone_reply.error = completed_error;
     }
     if (immediate_error) {
         s_zone_reply.completed_request_id = id;
@@ -719,25 +777,28 @@ void FillOscReply(const VoiceOscOpMessage& request,
                   uint8_t immediate_error = 0) {
     out = VoiceOscSyncMessage{};
     out.request_id = request.request_id;
-    out.track = request.track;
-    out.layer = request.layer;
-    if (request.track >= kNumTracks) {
-        out.error = VOICE_ERROR_BAD_FILE;
-        return;
-    }
-    const auto& ins = s_bank->VoiceSoundAt(request.track, request.layer);
-    const auto& osc = ins.osc;
-    out.valid = ins.origin != VoiceOrigin::None;
+    out.voice = request.voice;
+    out.voice_id = request.voice_id;
+    out.revision = kNoVoiceRevision;
     out.busy = s_phase != Phase::Idle;
-    out.revision = s_key_revision[request.track];
-    out.completed_request_id = s_edit_completed[request.track];
-    out.error = s_edit_error[request.track];
-    out.playback = osc.playback;
-    for (const auto& zone: osc.zones)
-        if (zone.in_use)
-            ++out.zones;
-    out.value = {
-        osc.level, osc.coarse_tune, osc.fine_tune, osc.keytrack, static_cast<uint8_t>(osc.mono)};
+    if (const auto* record = FindVoice(request.voice, request.voice_id)) {
+        const auto& ins = record->sound;
+        const auto& osc = ins.osc;
+        const auto& editor = Editor(request.voice);
+        out.valid = ins.origin != VoiceOrigin::None;
+        out.revision = record->revision;
+        out.completed_request_id = editor.edit_completed;
+        out.error = editor.edit_error;
+        out.playback = osc.playback;
+        for (const auto& zone: osc.zones)
+            if (zone.in_use)
+                ++out.zones;
+        out.value = {osc.level,
+                     osc.coarse_tune,
+                     osc.fine_tune,
+                     osc.keytrack,
+                     static_cast<uint8_t>(osc.mono)};
+    }
     if (immediate_error) {
         out.completed_request_id = request.request_id;
         out.error = immediate_error;
@@ -774,27 +835,27 @@ void FillLfoReply(const VoiceLfoOpMessage& request,
                   uint8_t immediate_error = 0) {
     out = {};
     out.request_id = request.request_id;
-    out.track = request.track;
-    out.layer = request.layer;
-    if (request.track >= kNumTracks) {
-        out.error = VOICE_ERROR_BAD_FILE;
-        return;
-    }
-    const auto& ins = s_bank->VoiceSoundAt(request.track, request.layer);
-    out.valid = ins.origin != VoiceOrigin::None;
+    out.voice = request.voice;
+    out.voice_id = request.voice_id;
+    out.revision = kNoVoiceRevision;
     out.busy = Busy();
-    out.revision = s_key_revision[request.track];
-    out.completed_request_id = s_edit_completed[request.track];
-    out.error = s_edit_error[request.track];
-    for (uint8_t i = 0; i < VOICE_LFO_COUNT; ++i) {
-        const auto& lfo = ins.lfo[i];
-        out.values[i] = {lfo.wave,
-                         lfo.sync_div,
-                         lfo.retrigger,
-                         lfo.pitch_follow,
-                         lfo.rate_hz,
-                         lfo.delay_s,
-                         lfo.fade_s};
+    if (const auto* record = FindVoice(request.voice, request.voice_id)) {
+        const auto& ins = record->sound;
+        const auto& editor = Editor(request.voice);
+        out.valid = ins.origin != VoiceOrigin::None;
+        out.revision = record->revision;
+        out.completed_request_id = editor.edit_completed;
+        out.error = editor.edit_error;
+        for (uint8_t i = 0; i < VOICE_LFO_COUNT; ++i) {
+            const auto& lfo = ins.lfo[i];
+            out.values[i] = {lfo.wave,
+                             lfo.sync_div,
+                             lfo.retrigger,
+                             lfo.pitch_follow,
+                             lfo.rate_hz,
+                             lfo.delay_s,
+                             lfo.fade_s};
+        }
     }
     if (immediate_error) {
         out.completed_request_id = request.request_id;
@@ -810,25 +871,25 @@ void FillModReply(const VoiceModOpMessage& request,
                   uint8_t immediate_error = 0) {
     out = VoiceModSyncMessage{};
     out.request_id = request.request_id;
-    out.track = request.track;
-    out.layer = request.layer;
-    if (request.track >= kNumTracks) {
-        out.error = VOICE_ERROR_BAD_FILE;
-        return;
-    }
-    const auto& ins = s_bank->VoiceSoundAt(request.track, request.layer);
-    out.valid = ins.origin != VoiceOrigin::None;
+    out.voice = request.voice;
+    out.voice_id = request.voice_id;
+    out.revision = kNoVoiceRevision;
     out.busy = Busy();
-    out.revision = s_key_revision[request.track];
-    out.completed_request_id = s_edit_completed[request.track];
-    out.error = s_edit_error[request.track];
-    for (uint8_t i = 0; i < VOICE_ENV_COUNT; ++i) {
-        const auto& e = ins.env[i];
-        out.envelopes[i] = {e.attack_s, e.decay_s, e.sustain, e.release_s};
-    }
-    for (uint8_t i = 0; i < VOICE_MOD_SLOT_COUNT; ++i) {
-        const auto& slot = ins.mod_slots[i];
-        out.slots[i] = {slot.source, slot.dest, slot.depth, slot.curve, slot.flags};
+    if (const auto* record = FindVoice(request.voice, request.voice_id)) {
+        const auto& ins = record->sound;
+        const auto& editor = Editor(request.voice);
+        out.valid = ins.origin != VoiceOrigin::None;
+        out.revision = record->revision;
+        out.completed_request_id = editor.edit_completed;
+        out.error = editor.edit_error;
+        for (uint8_t i = 0; i < VOICE_ENV_COUNT; ++i) {
+            const auto& e = ins.env[i];
+            out.envelopes[i] = {e.attack_s, e.decay_s, e.sustain, e.release_s};
+        }
+        for (uint8_t i = 0; i < VOICE_MOD_SLOT_COUNT; ++i) {
+            const auto& slot = ins.mod_slots[i];
+            out.slots[i] = {slot.source, slot.dest, slot.depth, slot.curve, slot.flags};
+        }
     }
     if (immediate_error) {
         out.completed_request_id = request.request_id;
@@ -843,32 +904,33 @@ void QueueOscReply(const VoiceOscOpMessage& request, uint8_t immediate_error = 0
     FillOscReply(request, s_osc_reply, immediate_error);
     s_osc_pending = true;
 }
-void QueueKeyReply(uint32_t id, uint8_t track, uint8_t immediate_error = 0) {
+void QueueKeyReply(uint32_t id, uint8_t voice, uint32_t voice_id, uint8_t immediate_error = 0) {
     s_key_reply = VoiceKeyMapSyncMessage{};
     auto& out = s_key_reply;
     out.request_id = id;
-    out.track = track;
+    out.voice = voice;
+    out.voice_id = voice_id;
+    out.revision = kNoVoiceRevision;
     s_key_pending = true;
-    if (track >= kNumTracks) {
-        out.error = VOICE_ERROR_BAD_FILE;
-        return;
-    }
-    const auto& ins = s_bank->VoiceSoundAt(track);
-    out.revision = s_key_revision[track];
-    out.completed_request_id = s_edit_completed[track];
-    out.error = s_edit_error[track];
-    out.loaded = ins.origin != VoiceOrigin::None;
-    out.mode = static_cast<uint8_t>(ins.mode);
-    out.busy = s_phase != Phase::Idle;
-    Protocol::detail::CopyWireString(out.name, sizeof(out.name), ins.name);
-    for (uint8_t i = 0; i < VOICE_KEY_ZONE_COUNT; ++i) {
-        const auto& z = ins.osc.zones[i];
-        out.zones[i] = {static_cast<uint16_t>(z.in_use ? z.sample_id : 0),
-                        z.key_lo,
-                        z.key_hi,
-                        z.vel_lo,
-                        z.vel_hi,
-                        z.root_note};
+    if (const auto* record = FindVoice(voice, voice_id)) {
+        const auto& ins = record->sound;
+        const auto& editor = Editor(voice);
+        out.revision = record->revision;
+        out.completed_request_id = editor.edit_completed;
+        out.error = editor.edit_error;
+        out.loaded = ins.origin != VoiceOrigin::None;
+        out.mode = static_cast<uint8_t>(ins.mode);
+        out.busy = s_phase != Phase::Idle;
+        Protocol::detail::CopyWireString(out.name, sizeof(out.name), ins.name);
+        for (uint8_t i = 0; i < VOICE_KEY_ZONE_COUNT; ++i) {
+            const auto& z = ins.osc.zones[i];
+            out.zones[i] = {static_cast<uint16_t>(z.in_use ? z.sample_id : 0),
+                            z.key_lo,
+                            z.key_hi,
+                            z.vel_lo,
+                            z.vel_hi,
+                            z.root_note};
+        }
     }
     if (immediate_error) {
         out.completed_request_id = id;
@@ -876,23 +938,45 @@ void QueueKeyReply(uint32_t id, uint8_t track, uint8_t immediate_error = 0) {
     }
 }
 void FinishKey(uint8_t error = VOICE_ERROR_NONE) {
-    s_edit_completed[s_key_request.track] = s_key_request.request_id;
-    s_edit_error[s_key_request.track] = error;
+    auto& editor = Editor(s_key_request.voice);
+    editor.edit_completed = s_key_request.request_id;
+    editor.edit_error = error;
     s_key_assignment = false;
     s_phase = Phase::Idle;
-    QueueKeyReply(s_key_request.request_id, s_key_request.track);
+    QueueKeyReply(s_key_request.request_id, s_key_request.voice, s_key_request.voice_id);
 }
-void FinishEdit(uint8_t error = VOICE_ERROR_NONE) {
+// Whether the running VoiceOp names a Voice (slot + id) rather than a Track.
+bool VoiceAddressedOp(uint8_t op) {
+    return op == VOICE_OP_SET_MOD_SLOT || op == VOICE_OP_SAVE || op == VOICE_OP_SET_NAME ||
+           op == VOICE_OP_SET_PAD_SAMPLE || op == VOICE_OP_GET_PAD_MAP || op == VOICE_OP_SET_TAGS ||
+           op == VOICE_OP_SET_MAP_MODE;
+}
+// `created_slot`/`created_id` name the Voice a Track-addressed New made.
+void FinishEdit(uint8_t error = VOICE_ERROR_NONE,
+                uint8_t created_slot = 0xFF,
+                uint32_t created_id = 0) {
     if (s_project_snapshot) {
         s_snapshot_error = error;
         s_project_snapshot = false;
         s_phase = Phase::Idle;
         return;
     }
-    s_edit_completed[s_request.slot] = s_request.request_id;
-    s_edit_error[s_request.slot] = error;
     s_phase = Phase::Idle;
-    QueueZoneReply(s_request.request_id, s_request.slot);
+    if (!VoiceAddressedOp(s_request.op)) {
+        // New / New Keyboard: retained per Track, replying with the Voice it made.
+        const uint8_t track = s_request.slot < kNumTracks ? s_request.slot : uint8_t{0};
+        s_new_completed[track] = s_request.request_id;
+        s_new_error[track] = error;
+        s_new_slot[track] = created_slot;
+        s_new_id[track] = created_id;
+        QueueZoneReply(
+            s_request.request_id, created_slot, created_id, 0, s_request.request_id, error);
+        return;
+    }
+    auto& editor = Editor(s_request.slot);
+    editor.edit_completed = s_request.request_id;
+    editor.edit_error = error;
+    QueueZoneReply(s_request.request_id, s_request.slot, s_request.voice_id);
 }
 bool SaveSamplePath(const void* context, uint16_t id, char* out, size_t size) {
     const auto* pool = static_cast<const SamplePool*>(context);
@@ -1259,12 +1343,15 @@ uint8_t SaveCopy() {
         return renamed == FR_EXIST ? VOICE_ERROR_EXISTS : VOICE_ERROR_IO;
     }
     if (!s_project_snapshot) {
-        Protocol::detail::CopyWireString(
-            s_bank->Bound(s_request.slot)->sound.name, sizeof(Voice::name), doc.name);
-        SoundUndo(s_request.slot).Apply();
-        s_pcm_dirty[s_request.slot] = false;
-        BumpKeyRevision(s_request.slot);
-        WaveX::Log::PrintLine("WXV_SAVE: wrote '%s' from Track %u (%u samples copied)",
+        // The Voice was resolved by slot and id when the request was accepted and
+        // nothing edits during a save (Busy), so it is still the one saved.
+        if (auto* saved = s_bank->VoiceAtSlot(s_request.slot)) {
+            Protocol::detail::CopyWireString(saved->sound.name, sizeof(Voice::name), doc.name);
+            SoundUndo(s_request.slot).Apply();
+            Editor(s_request.slot).pcm_dirty = false;
+            BumpVoiceRevision(s_request.slot);
+        }
+        WaveX::Log::PrintLine("WXV_SAVE: wrote '%s' from Voice slot %u (%u samples copied)",
                               destination,
                               static_cast<unsigned>(s_request.slot),
                               static_cast<unsigned>(s_copied));
@@ -1315,6 +1402,7 @@ void Reset(bool document_available) {
     VoicePool* voices = nullptr;
     PresetPool* presets = nullptr;
     s_sound_undo = nullptr;
+    s_editor = nullptr;
     if (document_available) {
 #ifdef UNIT_TEST
         auto* workspace = new (s_voice_storage) VoiceWorkspace();
@@ -1328,27 +1416,22 @@ void Reset(bool document_available) {
         voices = &workspace->pool;
         presets = &preset_workspace->pool;
         s_sound_undo = workspace->undo;
+        s_editor = workspace->editor;
     }
     s_bank = new (s_bank_storage) Tracks(voices, presets);
     ApplyAllSoundUndo();
     s_empty_undo.Apply();
     for (uint8_t track = 0; track < kNumTracks; ++track) {
-        BumpKeyRevision(track);
-        SoundUndo(track).Apply();
         s_allocation_dirty[track] = false;
-        for (uint8_t scope = 0; scope < 2; ++scope) {
-            s_allocation_completed[scope][track] = 0;
-            s_allocation_error[scope][track] = 0;
-        }
-        s_action_completed[track] = 0;
-        s_action_error[track] = 0;
-        s_sound_completed[track] = 0;
-        s_sound_error[track] = 0;
+        s_track_allocation_completed[track] = 0;
+        s_track_allocation_error[track] = 0;
         BumpArpRevision(track);
         s_arp_completed[track] = 0;
         s_arp_error[track] = 0;
-        s_edit_completed[track] = 0;
-        s_edit_error[track] = 0;
+        s_new_completed[track] = 0;
+        s_new_error[track] = 0;
+        s_new_slot[track] = 0xFF;
+        s_new_id[track] = 0;
     }
     InitModStorage();
     for (auto& ls: s_loaded_samples) {
@@ -1425,27 +1508,48 @@ bool Begin(const VoiceOpMessage& request) {
         s_load_result_pending = false;
     }
     if (request.op >= VOICE_OP_NEW && request.op <= VOICE_OP_SET_MAP_MODE) {
-        if (request.slot >= kNumTracks || request.request_id == 0) {
-            QueueZoneReply(request.request_id, request.slot, VOICE_ERROR_BAD_FILE);
+        // Protocol 24: SAVE, SET_NAME, SET_PAD_SAMPLE, GET_PAD_MAP, SET_TAGS and
+        // SET_MAP_MODE name a Voice (slot + id + expected revision); NEW and
+        // NEW_KEYBOARD still make a Voice for a Track.
+        const bool voice_op = VoiceAddressedOp(request.op);
+        const uint8_t echo_slot = voice_op ? request.slot : uint8_t{0xFF};
+        const uint32_t echo_id = voice_op ? request.voice_id : 0;
+        if (request.request_id == 0 ||
+            (voice_op ? !IsValidVoiceAddress(request.slot, request.voice_id)
+                      : request.slot >= kNumTracks)) {
+            QueueZoneReply(request.request_id, echo_slot, echo_id, VOICE_ERROR_BAD_FILE);
             return false;
         }
+        auto* record = voice_op ? FindVoice(request.slot, request.voice_id) : nullptr;
         if (request.op == VOICE_OP_GET_PAD_MAP) {
-            QueueZoneReply(
-                request.request_id, request.slot, request.reserved ? VOICE_ERROR_BAD_FILE : 0);
+            QueueZoneReply(request.request_id,
+                           echo_slot,
+                           echo_id,
+                           request.reserved ? VOICE_ERROR_BAD_FILE : 0);
             return true;
         }
-        if (s_edit_completed[request.slot] == request.request_id) {
-            QueueZoneReply(request.request_id, request.slot);
-            return false;  // duplicate mutation: replay its outcome, never its side effects
+        if (voice_op ? record && Editor(request.slot).edit_completed == request.request_id
+                     : s_new_completed[request.slot] == request.request_id) {
+            // duplicate mutation: replay its outcome, never its side effects
+            if (voice_op)
+                QueueZoneReply(request.request_id, echo_slot, echo_id);
+            else
+                QueueZoneReply(request.request_id,
+                               s_new_slot[request.slot],
+                               s_new_id[request.slot],
+                               0,
+                               request.request_id,
+                               s_new_error[request.slot]);
+            return false;
         }
         if (Busy()) {
-            QueueZoneReply(request.request_id, request.slot, VOICE_ERROR_BUSY);
+            QueueZoneReply(request.request_id, echo_slot, echo_id, VOICE_ERROR_BUSY);
             return false;
         }
         s_request = request;
-        if (request.op != VOICE_OP_NEW && request.op != VOICE_OP_NEW_KEYBOARD &&
-            !s_bank->Bound(request.slot)) {
-            FinishEdit(VOICE_ERROR_BAD_FILE);
+        if (voice_op && !record) {
+            // The slot now holds another Voice, or none: a stale address.
+            QueueZoneReply(request.request_id, echo_slot, echo_id, VOICE_ERROR_BAD_FILE);
             return false;
         }
         if ((request.op == VOICE_OP_NEW || request.op == VOICE_OP_NEW_KEYBOARD) &&
@@ -1457,41 +1561,40 @@ bool Begin(const VoiceOpMessage& request) {
         const bool named = request.op == VOICE_OP_NEW_KEYBOARD || request.op == VOICE_OP_NEW ||
                            request.op == VOICE_OP_SAVE || request.op == VOICE_OP_SET_NAME;
         const uint8_t flags = request.op == VOICE_OP_SAVE ? VOICE_OP_FLAG_WITH_SAMPLES : 0;
-        if ((named && !IsValidVoiceName(request.path)) || (request.flags & ~flags) ||
+        // Every Voice-addressed mutation carries the revision the sender last saw.
+        const bool stale = voice_op && request.op != VOICE_OP_GET_PAD_MAP &&
+                           (!request.revision || request.revision != record->revision);
+        if ((named && !IsValidVoiceName(request.path)) || (request.flags & ~flags) || stale ||
             (request.op == VOICE_OP_SET_PAD_SAMPLE &&
              (request.pad_index >= VOICE_PAD_COUNT || request.pad_choke > 15 || request.reserved ||
-              !KitEdit::Editable(s_bank->VoiceSoundAt(request.slot)) ||
-              (request.revision && request.revision != s_key_revision[request.slot])))) {
+              !KitEdit::Editable(record->sound)))) {
             FinishEdit(VOICE_ERROR_BAD_FILE);
             return false;
         }
         if (request.op == VOICE_OP_SET_MAP_MODE &&
-            (request.reserved > 1 || !request.revision ||
-             request.revision != s_key_revision[request.slot] ||
-             s_bank->VoiceSoundAt(request.slot).origin == VoiceOrigin::None)) {
+            (request.reserved > 1 || record->sound.origin == VoiceOrigin::None)) {
             FinishEdit(VOICE_ERROR_BAD_FILE);
             return false;
         }
         if (request.op == VOICE_OP_SET_TAGS) {
-            auto& ins = s_bank->Bound(request.slot)->sound;
-            if (ins.origin == VoiceOrigin::None || !request.revision ||
-                request.revision != s_key_revision[request.slot]) {
+            auto& ins = record->sound;
+            if (ins.origin == VoiceOrigin::None) {
                 FinishEdit(VOICE_ERROR_BAD_FILE);
                 return false;
             }
             ins.tags = request.tags;
-            BumpKeyRevision(request.slot);
+            BumpVoiceRevision(request.slot);
             FinishEdit();
             return true;
         }
         if (request.op == VOICE_OP_SET_NAME) {
-            auto& ins = s_bank->Bound(request.slot)->sound;
+            auto& ins = record->sound;
             if (ins.origin == VoiceOrigin::None) {
                 FinishEdit(VOICE_ERROR_BAD_FILE);
                 return false;
             }
             Protocol::detail::CopyWireString(ins.name, sizeof(ins.name), request.path);
-            BumpKeyRevision(request.slot);
+            BumpVoiceRevision(request.slot);
             FinishEdit();
             return true;
         }
@@ -1581,15 +1684,37 @@ bool Busy() {
     return s_phase != Phase::Idle || (s_project_bank && !s_in_project_step);
 }
 
-bool TrackLoading(uint8_t slot) {
-    return Busy() && s_request.slot == slot && !LivePoolOnly() &&
-           (s_key_assignment || s_request.op == VOICE_OP_NEW_KEYBOARD ||
-            s_request.op == VOICE_OP_SFZ_LOAD || s_request.op == VOICE_OP_NEW ||
-            s_request.op == VOICE_OP_SET_PAD_SAMPLE || s_request.op == VOICE_OP_SET_MAP_MODE);
+// Tracks whose Preset plays the Voice at Voice Pool slot `slot` (none for an
+// unassigned Voice).
+static uint16_t TracksPlayingSlot(uint8_t slot) {
+    const auto* record = s_bank->VoiceAtSlot(slot);
+    return record ? s_bank->References(record->id) : uint16_t{0};
+}
+// A running edit that replaces a Voice's PCM names the Voice (key assignment, pad
+// sample, map mode); a load or New names the Track it binds.
+static bool VoiceEditRunning() {
+    return s_key_assignment || s_request.op == VOICE_OP_SET_PAD_SAMPLE ||
+           s_request.op == VOICE_OP_SET_MAP_MODE;
 }
 
-uint8_t VoiceStopTrack() {
-    return s_phase == Phase::AwaitVoiceStop ? s_request.slot : 0xFF;
+bool TrackLoading(uint8_t slot) {
+    if (!Busy() || LivePoolOnly() || slot >= kNumTracks)
+        return false;
+    if (VoiceEditRunning())
+        return (TracksPlayingSlot(s_request.slot) & (1u << slot)) != 0;
+    return s_request.slot == slot &&
+           (s_request.op == VOICE_OP_NEW_KEYBOARD || s_request.op == VOICE_OP_SFZ_LOAD ||
+            s_request.op == VOICE_OP_NEW);
+}
+
+bool VoiceStopPending() {
+    return s_phase == Phase::AwaitVoiceStop;
+}
+
+uint16_t VoiceStopMask() {
+    if (s_phase != Phase::AwaitVoiceStop)
+        return 0;
+    return VoiceEditRunning() ? TracksPlayingSlot(s_request.slot) : LinkedTracks(s_request.slot);
 }
 
 void ConfirmVoicesStopped(SamplePool& pool, SampleMemMgr& memory) {
@@ -1599,9 +1724,14 @@ void ConfirmVoicesStopped(SamplePool& pool, SampleMemMgr& memory) {
         return;
 
     if (s_key_assignment) {
-        auto& ins = s_bank->Bound(s_key_request.track)->sound;
+        auto* voice = FindVoice(s_key_request.voice, s_key_request.voice_id);
+        if (!voice) {
+            FinishKey(VOICE_ERROR_BAD_FILE);
+            return;
+        }
+        auto& ins = voice->sound;
         const auto& current = ins.osc.zones[s_key_request.zone];
-        if (s_key_revision[s_key_request.track] != s_key_request.revision ||
+        if (voice->revision != s_key_request.revision ||
             (current.in_use ? current.sample_id : 0) != s_key_request.expected_sample) {
             FinishKey(VOICE_ERROR_BAD_FILE);
             return;
@@ -1631,21 +1761,21 @@ void ConfirmVoicesStopped(SamplePool& pool, SampleMemMgr& memory) {
                 zone.vel_hi = s_key_request.value.vel_hi;
                 zone.root_note = s_key_request.value.root_note;
             }
-            if (!PresetsFitVoice(s_bank->Bound(s_key_request.track)->id)) {
+            if (!PresetsFitVoice(voice->id)) {
                 zone = saved;
                 FinishKey(VOICE_ERROR_PRESET_TOO_MANY_KEYS);
                 return;
             }
-            pool.SetUsedBy(sample, s_key_request.track, true);
         }
+        // Sample ownership is rebuilt from the Voice Pool: an unassigned Voice
+        // owns its samples by slot just as a played one does.
         RefreshOwnership(pool);
         if (old && old != sample && !KitEdit::Uses(ins, old)) {
-            pool.SetUsedBy(old, s_key_request.track, false);
             const auto* unused = pool.Find(old);
             if (unused && !unused->pinned && !unused->used_by)
                 FreeFromPool(pool, memory, old);
         }
-        BumpKeyRevision(s_key_request.track);
+        BumpVoiceRevision(s_key_request.voice);
         FinishKey();
         return;
     }
@@ -1666,37 +1796,39 @@ void ConfirmVoicesStopped(SamplePool& pool, SampleMemMgr& memory) {
         Protocol::detail::CopyWireString(ins.name, sizeof(ins.name), s_request.path);
         s_bank->BindVoice(s_request.slot, created->id);  // one-ref Preset named after the Voice
         PublishModSlots(s_request.slot);
-        FinishEdit();
+        FinishEdit(VOICE_ERROR_NONE, s_bank->Voices().Slot(created->id), created->id);
         return;
     }
     if (s_request.op == VOICE_OP_SET_MAP_MODE) {
-        auto& ins = s_bank->Bound(s_request.slot)->sound;
-        if (s_request.revision != s_key_revision[s_request.slot]) {
+        auto* voice = FindVoice(s_request.slot, s_request.voice_id);
+        if (!voice || s_request.revision != voice->revision) {
             FinishEdit(VOICE_ERROR_BAD_FILE);
             return;
         }
+        auto& ins = voice->sound;
         const VoiceMode saved_mode = ins.mode;
         const auto saved_zones = ins.osc;  // remapped keys can widen a ref's match
         if (!KitEdit::SetMode(ins, s_request.reserved)) {
             FinishEdit(VOICE_ERROR_TOO_MANY_REGIONS);
             return;
         }
-        if (!PresetsFitVoice(s_bank->Bound(s_request.slot)->id)) {
+        if (!PresetsFitVoice(voice->id)) {
             ins.osc = saved_zones;
             ins.mode = saved_mode;
             FinishEdit(VOICE_ERROR_PRESET_TOO_MANY_KEYS);
             return;
         }
-        BumpKeyRevision(s_request.slot);
+        BumpVoiceRevision(s_request.slot);
         FinishEdit();
         return;
     }
     if (s_request.op == VOICE_OP_SET_PAD_SAMPLE) {
-        auto& ins = s_bank->Bound(s_request.slot)->sound;
-        if (s_request.revision && s_request.revision != s_key_revision[s_request.slot]) {
+        auto* voice = FindVoice(s_request.slot, s_request.voice_id);
+        if (!voice || s_request.revision != voice->revision) {
             FinishEdit(VOICE_ERROR_BAD_FILE);
             return;
         }
+        auto& ins = voice->sound;
         const auto sample = s_request.pad_sample_id;
         const auto* record = pool.Find(sample);
         if (sample && (!record || !SampleIsPlayable(record->payload))) {
@@ -1706,17 +1838,14 @@ void ConfirmVoicesStopped(SamplePool& pool, SampleMemMgr& memory) {
         const auto old = ins.osc.zones[s_request.pad_index].sample_id;
         const Zone saved = ins.osc.zones[s_request.pad_index];
         KitEdit::Assign(ins, s_request.pad_index, sample, s_request.pad_choke);
-        if (sample && !PresetsFitVoice(s_bank->Bound(s_request.slot)->id)) {
+        if (sample && !PresetsFitVoice(voice->id)) {
             ins.osc.zones[s_request.pad_index] = saved;
             FinishEdit(VOICE_ERROR_PRESET_TOO_MANY_KEYS);
             return;
         }
-        BumpKeyRevision(s_request.slot);
-        if (sample)
-            pool.SetUsedBy(sample, s_request.slot, true);
+        BumpVoiceRevision(s_request.slot);
         RefreshOwnership(pool);
         if (old && old != sample && !KitEdit::Uses(ins, old)) {
-            pool.SetUsedBy(old, s_request.slot, false);
             const auto* unused = pool.Find(old);
             if (unused && !unused->pinned && !unused->used_by)
                 FreeFromPool(pool, memory, old);
@@ -1734,28 +1863,57 @@ void ConfirmVoicesStopped(SamplePool& pool, SampleMemMgr& memory) {
 Allocation::Override TrackAllocation(uint8_t track) {
     return track < kNumTracks ? s_bank->At(track).allocation : Allocation::Override{};
 }
-AllocationSyncMessage ReadAllocationState(uint8_t track, uint8_t scope, uint8_t layer) {
+// The Track override's own revision (it is not part of any Voice).
+static uint32_t TrackAllocationRevision(uint8_t track) {
+    return s_track_allocation_revision[track] + 1;
+}
+AllocationSyncMessage ReadAllocationState(uint8_t scope,
+                                          uint8_t track,
+                                          uint8_t voice,
+                                          uint32_t voice_id) {
     AllocationSyncMessage out;
-    out.track = track;
     out.scope = scope;
-    out.layer = layer;
+    out.track = track;
+    out.voice = voice;
+    out.voice_id = voice_id;
     out.busy = Busy();
-    if (track >= kNumTracks || scope > ALLOC_TRACK || layer >= kMaxPresetRefs)
+    out.revision = kNoVoiceRevision;
+    if (scope == ALLOC_TRACK) {
+        if (track >= kNumTracks)
+            return out;
+        const auto& t = s_bank->At(track);
+        // The Track scope shows the Track's first Voice's policy beside the
+        // override, for the inherited case.
+        const auto& first = s_bank->VoiceSoundAt(track);
+        out.loaded = first.origin != VoiceOrigin::None;
+        out.valid = 1;
+        out.revision = TrackAllocationRevision(track);
+        out.completed_request_id = s_track_allocation_completed[track];
+        out.error = s_track_allocation_error[track];
+        out.dirty = s_allocation_dirty[track];
+        out.inherited = t.allocation.inherit;
+        out.sound = first.allocation;
+        out.track_policy = t.allocation.policy;
         return out;
-    const auto& t = s_bank->At(track);
-    out.loaded = s_bank->VoiceSoundAt(track, layer).origin != VoiceOrigin::None;
-    out.valid = scope == ALLOC_TRACK || out.loaded;
-    out.revision = s_key_revision[track];
-    out.completed_request_id = s_allocation_completed[scope][track];
-    out.error = s_allocation_error[scope][track];
-    out.dirty = scope == ALLOC_SOUND ? SoundUndo(track, layer).Active() : s_allocation_dirty[track];
-    out.inherited = t.allocation.inherit;
-    out.sound = s_bank->VoiceSoundAt(track, layer).allocation;
-    out.track_policy = t.allocation.policy;
+    }
+    if (scope != ALLOC_SOUND)
+        return out;
+    if (const auto* record = FindVoice(voice, voice_id)) {
+        const auto& editor = Editor(voice);
+        out.loaded = record->sound.origin != VoiceOrigin::None;
+        out.valid = out.loaded;
+        out.revision = record->revision;
+        out.completed_request_id = editor.alloc_completed;
+        out.error = editor.alloc_error;
+        out.dirty = SoundUndo(voice).Active();
+        out.inherited = 1;
+        out.sound = record->sound.allocation;
+    }
     return out;
 }
 bool OnAllocationOp(const AllocationOpMessage& request) {
-    s_allocation_reply = ReadAllocationState(request.track, request.scope, request.layer);
+    s_allocation_reply =
+        ReadAllocationState(request.scope, request.track, request.voice, request.voice_id);
     s_allocation_reply.request_id = request.request_id;
     s_allocation_pending = true;
     if (!IsValidAllocationOp(request)) {
@@ -1763,33 +1921,47 @@ bool OnAllocationOp(const AllocationOpMessage& request) {
         s_allocation_reply.error = VOICE_ERROR_BAD_FILE;
         return false;
     }
-    const auto track = request.track, scope = request.scope, layer = request.layer;
-    if (request.op == ALLOC_GET || s_allocation_completed[scope][track] == request.request_id)
+    const bool track_scope = request.scope == ALLOC_TRACK;
+    const auto track = request.track, voice = request.voice;
+    auto* record = track_scope ? nullptr : FindVoice(voice, request.voice_id);
+    if (!track_scope && !record) {  // a stale address: nothing at that slot is edited
+        if (request.op != ALLOC_GET) {
+            s_allocation_reply.completed_request_id = request.request_id;
+            s_allocation_reply.error = VOICE_ERROR_BAD_FILE;
+        }
+        return false;
+    }
+    uint32_t& completed =
+        track_scope ? s_track_allocation_completed[track] : Editor(voice).alloc_completed;
+    uint8_t& retained_error =
+        track_scope ? s_track_allocation_error[track] : Editor(voice).alloc_error;
+    if (request.op == ALLOC_GET || completed == request.request_id)
         return false;
     if (Busy()) {
         s_allocation_reply.completed_request_id = request.request_id;
         s_allocation_reply.error = VOICE_ERROR_BUSY;
         return false;
     }
-    auto& t = s_bank->At(track);
     uint8_t error = VOICE_ERROR_NONE;
     bool changed = false;
-    if (request.revision != s_key_revision[track] ||
-        (scope == ALLOC_SOUND && s_bank->VoiceSoundAt(track, layer).origin == VoiceOrigin::None))
+    const uint32_t revision = track_scope ? TrackAllocationRevision(track) : record->revision;
+    if (request.revision != revision || (!track_scope && record->sound.origin == VoiceOrigin::None))
         error = VOICE_ERROR_BAD_FILE;
-    else if (scope == ALLOC_SOUND) {
+    else if (!track_scope) {
+        auto& ins = record->sound;
         if (request.op == ALLOC_APPLY)
-            SoundUndo(track, layer).Apply();
+            SoundUndo(voice).Apply();
         else if (request.op == ALLOC_REVERT) {
-            changed = SoundUndo(track, layer).Revert(s_bank->Bound(track, layer)->sound);
+            changed = SoundUndo(voice).Revert(ins);
             if (changed)
-                PublishModSlots(track, layer);
-        } else if (s_bank->VoiceSoundAt(track, layer).allocation != request.policy) {
-            SoundUndo(track, layer).Capture(s_bank->VoiceSoundAt(track, layer));
-            s_bank->Bound(track, layer)->sound.allocation = request.policy;
+                PublishVoiceMods(voice);
+        } else if (ins.allocation != request.policy) {
+            SoundUndo(voice).Capture(ins);
+            ins.allocation = request.policy;
             changed = true;
         }
     } else {
+        auto& t = s_bank->At(track);
         if (request.op == ALLOC_APPLY)
             s_allocation_dirty[track] = false;
         else if (request.op == ALLOC_REVERT) {
@@ -1809,28 +1981,36 @@ bool OnAllocationOp(const AllocationOpMessage& request) {
             }
         }
     }
-    if (!error)
-        BumpKeyRevision(track, scope == ALLOC_SOUND ? layer : uint8_t{0});
-    s_allocation_completed[scope][track] = request.request_id;
-    s_allocation_error[scope][track] = error;
-    s_allocation_reply = ReadAllocationState(track, scope, layer);
+    if (!error) {
+        if (track_scope)
+            ++s_track_allocation_revision[track];
+        else
+            BumpVoiceRevision(voice);
+    }
+    completed = request.request_id;
+    retained_error = error;
+    s_allocation_reply =
+        ReadAllocationState(request.scope, request.track, request.voice, request.voice_id);
     s_allocation_reply.request_id = request.request_id;
     return changed;
 }
 
-VoiceEditSyncMessage ReadEditState(uint8_t track, uint8_t layer) {
+VoiceEditSyncMessage ReadEditState(uint8_t voice, uint32_t voice_id) {
     VoiceEditSyncMessage out;
-    out.track = track;
-    out.layer = layer;
+    out.voice = voice;
+    out.voice_id = voice_id;
     out.busy = Busy();
-    if (track >= kNumTracks || layer >= kMaxPresetRefs)
+    out.revision = kNoVoiceRevision;
+    const auto* record = FindVoice(voice, voice_id);
+    if (!record)
         return out;
-    const auto& ins = s_bank->VoiceSoundAt(track, layer);
+    const auto& ins = record->sound;
+    const auto& editor = Editor(voice);
     out.valid = ins.origin != VoiceOrigin::None;
-    out.revision = s_key_revision[track];
-    out.completed_request_id = s_action_completed[track];
-    out.error = s_action_error[track];
-    out.dirty = SoundUndo(track, layer).Active() || s_pcm_dirty[track];
+    out.revision = record->revision;
+    out.completed_request_id = editor.action_completed;
+    out.error = editor.action_error;
+    out.dirty = SoundUndo(voice).Active() || editor.pcm_dirty;
     out.filter_type = ins.filter.type;
     out.filter_topology = ins.filter.topology;
     out.filter_slope = ins.filter.slope;
@@ -1839,7 +2019,7 @@ VoiceEditSyncMessage ReadEditState(uint8_t track, uint8_t layer) {
     return out;
 }
 bool OnEditOp(const VoiceEditOpMessage& request) {
-    s_action_reply = ReadEditState(request.track, request.layer);
+    s_action_reply = ReadEditState(request.voice, request.voice_id);
     s_action_reply.request_id = request.request_id;
     s_action_pending = true;
     if (!IsValidVoiceEditOp(request)) {
@@ -1847,29 +2027,33 @@ bool OnEditOp(const VoiceEditOpMessage& request) {
         s_action_reply.error = VOICE_ERROR_BAD_FILE;
         return false;
     }
-    if (request.op == VOICE_EDIT_GET || s_action_completed[request.track] == request.request_id)
+    auto* record = FindVoice(request.voice, request.voice_id);
+    if (request.op == VOICE_EDIT_GET)
+        return false;
+    if (record && Editor(request.voice).action_completed == request.request_id)
         return false;
     if (Busy()) {
         s_action_reply.completed_request_id = request.request_id;
         s_action_reply.error = VOICE_ERROR_BUSY;
         return false;
     }
-    if (!s_bank->Bound(request.track, request.layer)) {
+    if (!record) {  // a stale address: the slot holds another Voice, or none
         s_action_reply.completed_request_id = request.request_id;
         s_action_reply.error = VOICE_ERROR_BAD_FILE;
         return false;
     }
-    auto& ins = s_bank->Bound(request.track, request.layer)->sound;
+    const uint8_t slot = request.voice;
+    auto& ins = record->sound;
     uint8_t error = VOICE_ERROR_NONE;
     bool changed = false;
-    if (ins.origin == VoiceOrigin::None || request.revision != s_key_revision[request.track])
+    if (ins.origin == VoiceOrigin::None || request.revision != record->revision)
         error = VOICE_ERROR_BAD_FILE;
     else if (request.op == VOICE_EDIT_APPLY) {
-        SoundUndo(request.track, request.layer).Apply();
+        SoundUndo(slot).Apply();
     } else if (request.op == VOICE_EDIT_REVERT) {
-        changed = SoundUndo(request.track, request.layer).Revert(ins);
+        changed = SoundUndo(slot).Revert(ins);
         if (changed)
-            PublishModSlots(request.track, request.layer);
+            PublishVoiceMods(slot);
     } else if (request.op == VOICE_EDIT_FILTER || request.op == VOICE_EDIT_FILTER_SETTINGS) {
         const bool settings = request.op == VOICE_EDIT_FILTER_SETTINGS;
         const uint8_t mode = settings ? request.filter_type : ins.filter.type;
@@ -1881,7 +2065,7 @@ bool OnEditOp(const VoiceEditOpMessage& request) {
                   ins.filter.cutoff_hz != request.sound.cutoff_hz ||
                   ins.filter.resonance != request.sound.resonance;
         if (changed) {
-            SoundUndo(request.track, request.layer).Capture(ins);
+            SoundUndo(slot).Capture(ins);
             ins.filter.type = mode;
             ins.filter.topology = topology;
             ins.filter.slope = slope;
@@ -1892,7 +2076,7 @@ bool OnEditOp(const VoiceEditOpMessage& request) {
     } else {
         changed = ins.trim_gain != request.sound.gain || ins.trim_pan != request.sound.pan;
         if (changed) {
-            SoundUndo(request.track, request.layer).Capture(ins);
+            SoundUndo(slot).Capture(ins);
             ins.trim_gain = request.sound.gain;
             ins.trim_pan = request.sound.pan;
         }
@@ -1900,10 +2084,11 @@ bool OnEditOp(const VoiceEditOpMessage& request) {
     // Apply advances identity too: stale pre-Apply actions cannot consume the
     // next edit's undo point.
     if (!error)
-        BumpKeyRevision(request.track, request.layer);
-    s_action_completed[request.track] = request.request_id;
-    s_action_error[request.track] = error;
-    s_action_reply = ReadEditState(request.track, request.layer);
+        BumpVoiceRevision(slot);
+    auto& editor = Editor(slot);
+    editor.action_completed = request.request_id;
+    editor.action_error = error;
+    s_action_reply = ReadEditState(request.voice, request.voice_id);
     s_action_reply.request_id = request.request_id;
     return changed;
 }
@@ -1946,52 +2131,66 @@ bool OnArpOp(const VoiceArpOpMessage& request, bool external_busy) {
     QueueArpReply(request);
     return error == VOICE_ERROR_NONE;
 }
-VoiceLfoSyncMessage ReadLfoState(uint8_t track, uint8_t layer) {
+VoiceLfoSyncMessage ReadLfoState(uint8_t voice, uint32_t voice_id) {
     VoiceLfoOpMessage request;
-    request.track = track;
-    request.layer = layer;
+    request.voice = voice;
+    request.voice_id = voice_id;
     VoiceLfoSyncMessage out;
     FillLfoReply(request, out);
     return out;
+}
+// The shared prologue of the oscillator, LFO and modulation edits: replays a
+// retained outcome, refuses while busy or for a stale address, and returns the
+// Voice to edit (null when the reply has already been queued).
+template <class Request, class Queue>
+static VoicePool::Record* BeginSoundEdit(const Request& request, uint8_t get_op, Queue&& queue) {
+    auto* record = FindVoice(request.voice, request.voice_id);
+    if (request.op == get_op ||
+        (record && Editor(request.voice).edit_completed == request.request_id)) {
+        queue(request, uint8_t{0});
+        return nullptr;
+    }
+    if (Busy()) {
+        queue(request, VOICE_ERROR_BUSY);
+        return nullptr;
+    }
+    if (!record) {
+        queue(request, VOICE_ERROR_BAD_FILE);
+        return nullptr;
+    }
+    return record;
 }
 bool OnLfoOp(const VoiceLfoOpMessage& request) {
     if (!IsValidVoiceLfoOp(request)) {
         QueueLfoReply(request, VOICE_ERROR_BAD_FILE);
         return false;
     }
-    if (request.op == VOICE_LFO_GET || s_edit_completed[request.track] == request.request_id) {
-        QueueLfoReply(request);
+    auto* record = BeginSoundEdit(
+        request, VOICE_LFO_GET, [](const auto& r, uint8_t error) { QueueLfoReply(r, error); });
+    if (!record)
         return false;
-    }
-    if (Busy()) {
-        QueueLfoReply(request, VOICE_ERROR_BUSY);
-        return false;
-    }
-    if (!s_bank->Bound(request.track, request.layer)) {
-        QueueLfoReply(request, VOICE_ERROR_BAD_FILE);
-        return false;
-    }
-    auto& ins = s_bank->Bound(request.track, request.layer)->sound;
+    auto& ins = record->sound;
     uint8_t error = VOICE_ERROR_NONE;
-    if (ins.origin == VoiceOrigin::None || request.revision != s_key_revision[request.track])
+    if (ins.origin == VoiceOrigin::None || request.revision != record->revision)
         error = VOICE_ERROR_BAD_FILE;
     else {
-        SoundUndo(request.track, request.layer).Capture(ins);
+        SoundUndo(request.voice).Capture(ins);
         const auto& v = request.value;
         ins.lfo[request.index] = {
             v.wave, v.rate_hz, v.sync_div, v.delay_s, v.fade_s, v.retrigger, v.pitch_follow};
     }
-    s_edit_completed[request.track] = request.request_id;
-    s_edit_error[request.track] = error;
+    auto& editor = Editor(request.voice);
+    editor.edit_completed = request.request_id;
+    editor.edit_error = error;
     if (!error)
-        BumpKeyRevision(request.track, request.layer);
+        BumpVoiceRevision(request.voice);
     QueueLfoReply(request);
     return error == VOICE_ERROR_NONE;
 }
-VoiceModSyncMessage ReadModState(uint8_t track, uint8_t layer) {
+VoiceModSyncMessage ReadModState(uint8_t voice, uint32_t voice_id) {
     VoiceModOpMessage request;
-    request.track = track;
-    request.layer = layer;
+    request.voice = voice;
+    request.voice_id = voice_id;
     VoiceModSyncMessage out;
     FillModReply(request, out);
     return out;
@@ -2001,44 +2200,37 @@ bool OnModOp(const VoiceModOpMessage& request) {
         QueueModReply(request, VOICE_ERROR_BAD_FILE);
         return false;
     }
-    if (request.op == VOICE_MOD_GET || s_edit_completed[request.track] == request.request_id) {
-        QueueModReply(request);
+    auto* record = BeginSoundEdit(
+        request, VOICE_MOD_GET, [](const auto& r, uint8_t error) { QueueModReply(r, error); });
+    if (!record)
         return false;
-    }
-    if (Busy()) {
-        QueueModReply(request, VOICE_ERROR_BUSY);
-        return false;
-    }
-    if (!s_bank->Bound(request.track, request.layer)) {
-        QueueModReply(request, VOICE_ERROR_BAD_FILE);
-        return false;
-    }
-    auto& ins = s_bank->Bound(request.track, request.layer)->sound;
+    auto& ins = record->sound;
     uint8_t error = VOICE_ERROR_NONE;
-    if (ins.origin == VoiceOrigin::None || request.revision != s_key_revision[request.track])
+    if (ins.origin == VoiceOrigin::None || request.revision != record->revision)
         error = VOICE_ERROR_BAD_FILE;
     else if (request.op == VOICE_MOD_SET_ENV) {
-        SoundUndo(request.track, request.layer).Capture(ins);
+        SoundUndo(request.voice).Capture(ins);
         const auto& e = request.envelope;
         ins.env[request.index] = {e.attack_s, e.decay_s, e.sustain, e.release_s};
     } else {
-        SoundUndo(request.track, request.layer).Capture(ins);
+        SoundUndo(request.voice).Capture(ins);
         const auto& slot = request.slot;
         ins.mod_slots[request.index] = {
             slot.source, slot.destination, slot.depth, slot.curve, slot.flags};
-        PublishModSlots(request.track, request.layer);
+        PublishVoiceMods(request.voice);
     }
-    s_edit_completed[request.track] = request.request_id;
-    s_edit_error[request.track] = error;
+    auto& editor = Editor(request.voice);
+    editor.edit_completed = request.request_id;
+    editor.edit_error = error;
     if (!error)
-        BumpKeyRevision(request.track, request.layer);
+        BumpVoiceRevision(request.voice);
     QueueModReply(request);
     return error == VOICE_ERROR_NONE;
 }
-VoiceOscSyncMessage ReadOscState(uint8_t track, uint8_t layer) {
+VoiceOscSyncMessage ReadOscState(uint8_t voice, uint32_t voice_id) {
     VoiceOscOpMessage request;
-    request.track = track;
-    request.layer = layer;
+    request.voice = voice;
+    request.voice_id = voice_id;
     VoiceOscSyncMessage out;
     FillOscReply(request, out);
     return out;
@@ -2048,73 +2240,69 @@ bool OnOscOp(const VoiceOscOpMessage& request) {
         QueueOscReply(request, VOICE_ERROR_BAD_FILE);
         return false;
     }
-    if (request.op == VOICE_OSC_GET || s_edit_completed[request.track] == request.request_id) {
-        QueueOscReply(request);
+    auto* record = BeginSoundEdit(
+        request, VOICE_OSC_GET, [](const auto& r, uint8_t error) { QueueOscReply(r, error); });
+    if (!record)
         return false;
-    }
-    if (Busy()) {
-        QueueOscReply(request, VOICE_ERROR_BUSY);
-        return false;
-    }
-    if (!s_bank->Bound(request.track, request.layer)) {
-        QueueOscReply(request, VOICE_ERROR_BAD_FILE);
-        return false;
-    }
-    auto& ins = s_bank->Bound(request.track, request.layer)->sound;
+    auto& ins = record->sound;
     auto& osc = ins.osc;
     uint8_t error = VOICE_ERROR_NONE;
-    if (ins.origin == VoiceOrigin::None || request.revision != s_key_revision[request.track]) {
+    if (ins.origin == VoiceOrigin::None || request.revision != record->revision) {
         error = VOICE_ERROR_BAD_FILE;
     } else if (request.op == VOICE_OSC_SET_PLAYBACK) {
-        SoundUndo(request.track, request.layer).Capture(ins);
+        SoundUndo(request.voice).Capture(ins);
         osc.playback = request.playback;
     } else {
-        SoundUndo(request.track, request.layer).Capture(ins);
+        SoundUndo(request.voice).Capture(ins);
         osc.level = request.value.level;
         osc.coarse_tune = request.value.coarse;
         osc.fine_tune = request.value.fine;
         osc.keytrack = request.value.keytrack;
         osc.mono = request.value.mono != 0;
     }
-    s_edit_completed[request.track] = request.request_id;
-    s_edit_error[request.track] = error;
+    auto& editor = Editor(request.voice);
+    editor.edit_completed = request.request_id;
+    editor.edit_error = error;
     if (!error)
-        BumpKeyRevision(request.track, request.layer);
+        BumpVoiceRevision(request.voice);
     QueueOscReply(request);
     return error == VOICE_ERROR_NONE;
 }
 
 bool OnKeyMapOp(const VoiceKeyMapOpMessage& request) {
     if (!IsValidKeyMapOp(request)) {
-        QueueKeyReply(request.request_id, request.track, VOICE_ERROR_BAD_FILE);
+        QueueKeyReply(request.request_id, request.voice, request.voice_id, VOICE_ERROR_BAD_FILE);
         return false;
     }
-    if (request.op == KEY_MAP_GET || s_edit_completed[request.track] == request.request_id) {
-        QueueKeyReply(request.request_id, request.track);
+    auto* record = FindVoice(request.voice, request.voice_id);
+    if (request.op == KEY_MAP_GET ||
+        (record && Editor(request.voice).edit_completed == request.request_id)) {
+        QueueKeyReply(request.request_id, request.voice, request.voice_id);
         return false;
     }
     if (Busy()) {
-        QueueKeyReply(request.request_id, request.track, VOICE_ERROR_BUSY);
+        QueueKeyReply(request.request_id, request.voice, request.voice_id, VOICE_ERROR_BUSY);
+        return false;
+    }
+    if (!record) {  // a stale address: nothing at that slot is edited
+        QueueKeyReply(request.request_id, request.voice, request.voice_id, VOICE_ERROR_BAD_FILE);
         return false;
     }
     s_key_request = request;
-    if (!s_bank->Bound(request.track)) {
-        FinishKey(VOICE_ERROR_BAD_FILE);
-        return false;
-    }
-    auto& ins = s_bank->Bound(request.track)->sound;
+    auto& ins = record->sound;
     auto& z = ins.osc.zones[request.zone];
     const auto sample = z.in_use ? z.sample_id : uint16_t{0};
     if (ins.origin == VoiceOrigin::None || ins.mode != VoiceMode::Keyboard ||
-        request.revision != s_key_revision[request.track] || sample != request.expected_sample) {
+        request.revision != record->revision || sample != request.expected_sample) {
         FinishKey(VOICE_ERROR_BAD_FILE);
         return false;
     }
     if (request.op == KEY_MAP_ASSIGN || request.op == KEY_MAP_ASSIGN_RANGE) {
         s_key_assignment = true;
-        s_request = VoiceOpMessage(request.request_id, request.track, 0, "");
+        s_request = VoiceOpMessage(request.request_id, request.voice, 0, "");
+        s_request.voice_id = request.voice_id;
         s_phase = Phase::AwaitVoiceStop;
-        QueueKeyReply(request.request_id, request.track);
+        QueueKeyReply(request.request_id, request.voice, request.voice_id);
         return false;
     }
     const Zone saved = z;
@@ -2123,12 +2311,12 @@ bool OnKeyMapOp(const VoiceKeyMapOpMessage& request) {
     z.vel_lo = request.value.vel_lo;
     z.vel_hi = request.value.vel_hi;
     z.root_note = request.value.root_note;
-    if (!PresetsFitVoice(s_bank->Bound(request.track)->id)) {
+    if (!PresetsFitVoice(record->id)) {
         z = saved;
         FinishKey(VOICE_ERROR_PRESET_TOO_MANY_KEYS);
         return false;
     }
-    BumpKeyRevision(request.track);
+    BumpVoiceRevision(request.voice);
     FinishKey();
     return true;
 }
@@ -2136,40 +2324,51 @@ bool OnPadSoundOp(const VoicePadSoundOpMessage& request) {
     s_sound_reply = VoicePadSoundSyncMessage{};
     auto& reply = s_sound_reply;
     reply.request_id = request.request_id;
-    reply.track = request.track;
+    reply.voice = request.voice;
+    reply.voice_id = request.voice_id;
     reply.pad = request.pad;
+    reply.revision = kNoVoiceRevision;
     reply.busy = Busy();
     s_sound_pending = true;
-    if (request.track >= kNumTracks || request.pad >= VOICE_PAD_COUNT || !request.request_id) {
+    if (!IsValidVoiceAddress(request.voice, request.voice_id) || request.pad >= VOICE_PAD_COUNT ||
+        !request.request_id) {
         reply.completed_request_id = request.request_id;
         reply.error = VOICE_ERROR_BAD_FILE;
         return false;
     }
-    const auto& ins = s_bank->VoiceSoundAt(request.track);
+    auto* record = FindVoice(request.voice, request.voice_id);
+    if (!record) {  // a stale address: reads answer `valid` = 0, mutations are refused
+        if (request.op != PAD_SOUND_GET) {
+            reply.completed_request_id = request.request_id;
+            reply.error = VOICE_ERROR_BAD_FILE;
+        }
+        return false;
+    }
+    auto& editor = Editor(request.voice);
     bool changed = false;
-    if (request.op != PAD_SOUND_GET && s_sound_completed[request.track] != request.request_id) {
+    if (request.op != PAD_SOUND_GET && editor.sound_completed != request.request_id) {
         uint8_t error = VOICE_ERROR_NONE;
-        if (!IsValidPadSoundOp(request))
+        if (!IsValidPadSoundOp(request) || request.revision != record->revision)
             error = VOICE_ERROR_BAD_FILE;
         else if (Busy())
             error = VOICE_ERROR_BUSY;
-        else if (!s_bank->Bound(request.track) ||
-                 !KitEdit::SetSound(s_bank->Bound(request.track)->sound, request))
+        else if (!KitEdit::SetSound(record->sound, request))
             error = VOICE_ERROR_BAD_FILE;
         else
             changed = true;
-        s_sound_completed[request.track] = request.request_id;
-        s_sound_error[request.track] = error;
+        editor.sound_completed = request.request_id;
+        editor.sound_error = error;
     }
-    reply.completed_request_id = s_sound_completed[request.track];
-    reply.error = s_sound_error[request.track];
+    reply.completed_request_id = editor.sound_completed;
+    reply.error = editor.sound_error;
     if (!IsValidPadSoundOp(request)) {
         reply.completed_request_id = request.request_id;
         reply.error = VOICE_ERROR_BAD_FILE;
     }
-    KitEdit::ReadSound(ins, request.pad, reply);
     if (changed)
-        BumpKeyRevision(request.track);
+        BumpVoiceRevision(request.voice);
+    reply.revision = record->revision;
+    KitEdit::ReadSound(record->sound, request.pad, reply);
     return changed;
 }
 void OnTrackStateRequest(const TrackStateRequest& request) {
@@ -2177,12 +2376,11 @@ void OnTrackStateRequest(const TrackStateRequest& request) {
     auto& out = s_track_reply;
     out.request_id = request.request_id;
     out.track = request.track;
-    out.layer = request.layer;
     s_track_pending = true;
-    if (!request.request_id || request.track >= kNumTracks || request.layer >= kMaxPresetRefs)
+    if (!request.request_id || request.track >= kNumTracks)
         return;
     const auto& track = s_bank->At(request.track);
-    const auto& ins = s_bank->VoiceSoundAt(request.track, request.layer);
+    const auto& ins = s_bank->VoiceSoundAt(request.track);
     out.valid = 1;
     out.busy = Busy();
     out.loaded = ins.origin != VoiceOrigin::None;
@@ -2191,7 +2389,7 @@ void OnTrackStateRequest(const TrackStateRequest& request) {
     out.poly_limit = track.poly_limit;
     out.priority = track.priority;
     out.program_change = track.program_change;
-    out.sample_id = request.layer ? uint16_t{0} : BoundSample(request.track);
+    out.sample_id = BoundSample(request.track);
     Protocol::detail::CopyWireString(out.name, sizeof(out.name), ins.name);
 }
 void PumpEditorReply() {
@@ -2628,7 +2826,7 @@ bool Load(const char* path,
         return false;
     while (Busy()) {
         Pump(pool, memory, io_buffer, io_buffer_bytes);
-        if (VoiceStopTrack() != 0xFF) {
+        if (VoiceStopPending()) {
             ConfirmVoicesStopped(pool, memory);  // audio has not started at boot
         }
     }
@@ -2814,12 +3012,8 @@ bool ClearWorkingSet(SamplePool& pool,
         if (pool.Releasable(r.sample_id) && !Kept(r.path_hash, keep, keep_count))
             FreeFromPool(pool, memory, r.sample_id);
     });
-    for (uint8_t track = 0; track < kNumTracks; ++track) {
-        ++s_sample_epoch[track];
-        s_pcm_dirty[track] = false;
-        BumpBindingRevision(track);
+    for (uint8_t track = 0; track < kNumTracks; ++track)
         PublishModSlots(track);
-    }
     return true;
 }
 void ReleaseUnownedSamples(SamplePool& pool,
@@ -2860,9 +3054,6 @@ bool FinishPoolImport(bool commit, const VoiceSlotMask& slots, uint16_t retarget
         for (uint8_t track = 0; track < kNumTracks; ++track) {
             if (!(retargeted & (1u << track)))
                 continue;
-            ++s_sample_epoch[track];
-            s_pcm_dirty[track] = false;
-            BumpBindingRevision(track);
             PublishModSlots(track);
         }
     }
@@ -2876,7 +3067,7 @@ void PumpProjectLoad(SamplePool& pool, SampleMemMgr& memory, uint8_t* io, uint32
     s_in_project_step = true;
     // Candidate Tracks have never sounded; their stop acknowledgement is
     // immediate. The live bank and its callback publications are untouched.
-    if (VoiceStopTrack() != 0xff)
+    if (VoiceStopPending())
         ConfirmVoicesStopped(pool, memory);
     else
         Pump(pool, memory, io, bytes);
@@ -2906,43 +3097,43 @@ bool FinishProjectLoad(bool commit) {
     if (commit) {
         ApplyAllSoundUndo();
         for (uint8_t track = 0; track < kNumTracks; ++track) {
-            ++s_sample_epoch[track];
-            s_pcm_dirty[track] = false;
             s_allocation_dirty[track] = false;
+            ++s_track_allocation_revision[track];
             BumpArpRevision(track);
             s_arp_completed[track] = 0;
             s_arp_error[track] = 0;
-            BumpBindingRevision(track);
             PublishModSlots(track);
         }
     }
     return true;
 }
 
-bool ReadSampleEditBinding(uint8_t track, uint8_t zone, SampleEditBinding& out) {
-    if (track >= kNumTracks || zone >= kMaxZones || !TrackLoaded(track))
+bool ReadSampleEditBinding(uint8_t voice, uint32_t voice_id, uint8_t zone, SampleEditBinding& out) {
+    const auto* record = FindVoice(voice, voice_id);
+    if (!record || zone >= kMaxZones || record->sound.origin == VoiceOrigin::None)
         return false;
-    const auto& ins = s_bank->VoiceSoundAt(track);
+    const auto& ins = record->sound;
     if (!ins.osc.zones[zone].in_use)
         return false;
     out.zone = ins.osc.zones[zone];
-    out.revision = s_key_revision[track];
-    out.epoch = s_sample_epoch[track];
-    out.edited = s_pcm_dirty[track];
+    out.revision = record->revision;
+    out.epoch = record->id;  // the Voice's identity: a replacement Voice is a new epoch
+    out.edited = Editor(voice).pcm_dirty;
     return out.zone.sample_id != 0;
 }
 bool ReplaceSampleEditBinding(SamplePool& pool,
-                              uint8_t track,
+                              uint8_t voice,
+                              uint32_t voice_id,
                               uint8_t index,
                               const SampleEditBinding& expected,
                               const Zone& replacement,
                               bool edited) {
     SampleEditBinding current;
-    if (Busy() || !ReadSampleEditBinding(track, index, current) ||
+    if (Busy() || !ReadSampleEditBinding(voice, voice_id, index, current) ||
         current.revision != expected.revision || current.epoch != expected.epoch ||
         current.zone.sample_id != expected.zone.sample_id || !pool.Find(replacement.sample_id))
         return false;
-    auto& ins = s_bank->Bound(track)->sound;
+    auto& ins = s_bank->VoiceAtSlot(voice)->sound;
     auto& zone = ins.osc.zones[index];
     const uint16_t old = zone.sample_id;
     // Only fields owned by PCM replacement: preserve later tuning/filter/key edits on Undo.
@@ -2952,19 +3143,13 @@ bool ReplaceSampleEditBinding(SamplePool& pool,
     zone.loop_start = replacement.loop_start;
     zone.loop_end = replacement.loop_end;
     zone.loop_mode = replacement.loop_mode;
-    pool.SetUsedBy(zone.sample_id, track, true);
     if (old != zone.sample_id) {
         if (auto* r = pool.Find(old))
             r->retired = true;
-        if (!KitEdit::Uses(ins, old))
-            pool.SetUsedBy(old, track, false);
     }
     RefreshOwnership(pool);
-    const auto mask = LinkedTracks(track);
-    for (uint8_t t = 0; t < kNumTracks; ++t)
-        if (mask & (1u << t))
-            s_pcm_dirty[t] = edited;
-    BumpKeyRevision(track);
+    Editor(voice).pcm_dirty = edited;
+    BumpVoiceRevision(voice);
     return true;
 }
 
@@ -3033,25 +3218,43 @@ void SetLoadedSampleResolver(const SampleResolver& resolver) {
 const VoicePool* WorkingVoices() {
     return s_bank->HasVoices() ? &s_bank->Voices() : nullptr;
 }
-uint32_t TrackVoiceId(uint8_t track, uint8_t layer) {
-    const auto* bound = s_bank->Bound(track, layer);
+uint32_t TrackVoiceId(uint8_t track) {
+    const auto* bound = s_bank->Bound(track);
     return bound ? bound->id : 0;
 }
-uint16_t LinkedTracks(uint8_t track, uint8_t layer) {
-    const auto* bound = s_bank->Bound(track, layer);
+uint8_t TrackVoiceSlot(uint8_t track) {
+    const auto* bound = s_bank->Bound(track);
+    return bound ? s_bank->Voices().Slot(bound->id) : uint8_t{0xFF};
+}
+uint16_t LinkedTracks(uint8_t track) {
+    const auto* bound = s_bank->Bound(track);
     return bound ? s_bank->References(bound->id) : uint16_t(track < kNumTracks ? 1u << track : 0);
 }
-// Preset refs (layers) of linked Track `track` that play the Voice the edited
-// Track `edited` addresses. Always at least layer 0 for the edited Track itself,
-// so a Preset-less Track still publishes one live update.
-uint8_t LinkedLayers(uint8_t edited, uint8_t track, uint8_t edited_layer) {
+// Tracks and Preset refs (layers) that play the Voice at Voice Pool slot `slot`; none
+// for an unassigned Voice, so editing one republishes nothing to a Track.
+uint16_t VoiceTracks(uint8_t slot) {
+    return TracksPlayingSlot(slot);
+}
+uint8_t TrackRefVoices(uint8_t track, uint8_t (&slots)[kMaxPresetRefs]) {
+    const auto* preset = track < kNumTracks ? s_bank->BoundPreset(track) : nullptr;
+    const uint8_t count = preset ? std::min<uint8_t>(preset->preset.count, kMaxPresetRefs) : 0;
+    for (uint8_t i = 0; i < count; ++i)
+        slots[i] = preset->preset.refs[i].voice;
+    return count;
+}
+uint8_t VoiceLayers(uint8_t slot, uint8_t track) {
+    return track < kNumTracks && slot < VoicePool::kCapacity ? s_bank->Layers(track, slot)
+                                                             : uint8_t{0};
+}
+// Preset refs (layers) of linked Track `track` that play the first Voice of the
+// Track-level control's Track `edited`. At least layer 0 for the edited Track
+// itself, so a Preset-less Track still publishes one live update.
+uint8_t LinkedLayers(uint8_t edited, uint8_t track) {
     if (edited >= kNumTracks || track >= kNumTracks)
         return 0;
-    const auto* bound = s_bank->Bound(edited, edited_layer);
-    const uint8_t layers =
-        bound ? s_bank->Layers(track, s_bank->Voices().Slot(bound->id)) : uint8_t{0};
-    return layers ? layers
-                  : (track == edited ? static_cast<uint8_t>(1u << (edited_layer & 7)) : uint8_t{0});
+    const uint8_t slot = TrackVoiceSlot(edited);
+    const uint8_t layers = slot < VoicePool::kCapacity ? s_bank->Layers(track, slot) : uint8_t{0};
+    return layers ? layers : (track == edited ? uint8_t{1} : uint8_t{0});
 }
 // Every layer (Preset ref) of the Track's Preset; layer 0 for a Preset-less Track.
 uint8_t TrackLayers(uint8_t track) {
@@ -3067,9 +3270,6 @@ bool AssignVoice(SamplePool& pool, uint8_t track, uint32_t id, uint32_t revision
         return false;
     if (!s_bank->BindVoice(track, id))  // through a one-ref Preset named after the Voice
         return false;
-    ++s_sample_epoch[track];
-    s_pcm_dirty[track] = false;
-    BumpBindingRevision(track);
     RefreshOwnership(pool);
     PublishModSlots(track);
     return true;
@@ -3143,13 +3343,10 @@ bool MoveVoice(SamplePool& pool, uint32_t id, uint32_t revision, uint8_t slot) {
     if (!record || record->revision != revision || from == slot)
         return false;
     // Tracks follow the sounds by id; only their shown slot numbers change.
-    const uint16_t moved = s_bank->References(id) | s_bank->References(voices.At(slot).id);
     s_bank->SwapVoiceSlots(from, slot);  // Presets follow the sounds
     std::swap(s_sound_undo[from], s_sound_undo[slot]);
-    for (uint8_t t = 0; t < kNumTracks; ++t)
-        if (moved & (1u << t))
-            BumpBindingRevision(t);
-    RefreshOwnership(pool);  // Sample owner bits are kept per slot
+    std::swap(s_editor[from], s_editor[slot]);  // retained outcomes follow their Voice
+    RefreshOwnership(pool);                     // Sample owner bits are kept per slot
     return true;
 }
 bool RenameVoice(uint32_t id, uint32_t revision, const char* name) {
@@ -3170,10 +3367,6 @@ bool RenameVoice(uint32_t id, uint32_t revision, const char* name) {
     }
     Protocol::detail::CopyWireString(record->sound.name, sizeof(record->sound.name), name);
     VoicePool::Changed(*record);
-    const uint16_t tracks = s_bank->References(id);
-    for (uint8_t t = 0; t < kNumTracks; ++t)
-        if (tracks & (1u << t))
-            BumpBindingRevision(t);
     return true;
 }
 uint32_t PoolGeneration() {
@@ -3311,7 +3504,7 @@ bool SetVoiceSoundFilter(uint8_t track, const VoiceSoundFilter& filter) {
         old.resonance != filter.resonance || old.keytrack != filter.keytrack ||
         old.env2_amount != filter.env2_amount) {
         if (ins.origin != VoiceOrigin::None)
-            SoundUndo(track).Capture(ins);
+            SoundUndo(TrackVoiceSlot(track)).Capture(ins);
         BumpKeyRevision(track);
     }
     ins.filter = filter;
@@ -3325,7 +3518,7 @@ bool SetVoiceEnv(uint8_t track, const VoiceEnv& env) {
     if (old.attack_s != env.attack_s || old.decay_s != env.decay_s || old.sustain != env.sustain ||
         old.release_s != env.release_s) {
         if (s_bank->VoiceSoundAt(track).origin != VoiceOrigin::None)
-            SoundUndo(track).Capture(s_bank->VoiceSoundAt(track));
+            SoundUndo(TrackVoiceSlot(track)).Capture(s_bank->VoiceSoundAt(track));
         BumpKeyRevision(track);
     }
     s_bank->Bound(track)->sound.env[0] = env;
@@ -3345,24 +3538,40 @@ void PrepareLiveParams(uint8_t track, uint8_t layer, VoiceLiveParams& live) {
     PrepareVoiceLive(record ? record->sound : s_bank->VoiceSoundAt(track), live);
 }
 
-const VoiceSoundFilter* GetVoiceSoundFilter(uint8_t track, uint8_t layer) {
-    return track < kNumTracks ? &s_bank->VoiceSoundAt(track, layer).filter : nullptr;
+const VoiceSoundFilter* GetVoiceSoundFilter(uint8_t track) {
+    return track < kNumTracks ? &s_bank->VoiceSoundAt(track).filter : nullptr;
 }
 
-const VoiceEnv* GetVoiceEnv(uint8_t track, uint8_t layer) {
-    return track < kNumTracks ? &s_bank->VoiceSoundAt(track, layer).env[0] : nullptr;
+const VoiceEnv* GetVoiceEnv(uint8_t track) {
+    return track < kNumTracks ? &s_bank->VoiceSoundAt(track).env[0] : nullptr;
 }
 
-bool SetModSlot(uint8_t slot, uint8_t mod_slot_index, const ModSlot& value) {
-    if (slot >= kNumTracks || Busy() || !s_bank->Bound(slot) || mod_slot_index >= kMaxModSlots)
+const VoiceSoundFilter* VoiceFilterAt(uint8_t voice_slot) {
+    const auto* record = s_bank->VoiceAtSlot(voice_slot);
+    return record ? &record->sound.filter : nullptr;
+}
+
+const VoiceEnv* VoiceEnvAt(uint8_t voice_slot) {
+    const auto* record = s_bank->VoiceAtSlot(voice_slot);
+    return record ? &record->sound.env[0] : nullptr;
+}
+
+bool SetModSlot(uint8_t voice,
+                uint32_t voice_id,
+                uint32_t revision,
+                uint8_t mod_slot_index,
+                const ModSlot& value) {
+    auto* record = FindVoice(voice, voice_id);
+    if (!record || Busy() || mod_slot_index >= kMaxModSlots || !revision ||
+        revision != record->revision)
         return false;
     if (!IsValidVoiceModSlot({value.source, value.dest, value.depth, value.curve, value.flags}))
         return false;
-    if (s_bank->VoiceSoundAt(slot).origin != VoiceOrigin::None)
-        SoundUndo(slot).Capture(s_bank->VoiceSoundAt(slot));
-    s_bank->Bound(slot)->sound.mod_slots[mod_slot_index] = value;
-    BumpKeyRevision(slot);
-    PublishModSlots(slot);
+    if (record->sound.origin != VoiceOrigin::None)
+        SoundUndo(voice).Capture(record->sound);
+    record->sound.mod_slots[mod_slot_index] = value;
+    BumpVoiceRevision(voice);
+    PublishVoiceMods(voice);
     return true;
 }
 
@@ -3408,9 +3617,6 @@ void PresetMoved(SamplePool& pool, uint16_t tracks) {
     for (uint8_t t = 0; t < kNumTracks; ++t) {
         if (!(tracks & (1u << t)))
             continue;
-        ++s_sample_epoch[t];
-        s_pcm_dirty[t] = false;
-        BumpBindingRevision(t);
         PublishModSlots(t);
     }
     RefreshOwnership(pool);
@@ -3498,9 +3704,6 @@ uint8_t RenamePreset(uint32_t id, uint32_t revision, const char* name) {
     Protocol::detail::CopyWireString(record->preset.name, sizeof(record->preset.name), name);
     record->preset.flags &= static_cast<uint8_t>(~kPresetFlagBridge);  // the user named it
     PresetPool::Changed(*record);
-    for (uint8_t t = 0; t < kNumTracks; ++t)
-        if (s_bank->At(t).preset_id == id)
-            BumpBindingRevision(t);
     return Protocol::PRESET_OK;
 }
 // Removes the Preset; the Tracks that played it become empty (reported through

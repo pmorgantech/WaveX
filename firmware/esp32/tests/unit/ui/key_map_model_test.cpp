@@ -6,12 +6,13 @@ using namespace WaveX::Protocol;
 using wavex_ui::KeyMapModel;
 TEST(KeyMapModel, StagesInclusiveRangesAndRequiresApplyOrRevertBeforeSelection) {
     KeyMapModel m;
-    m.Reset(15);
+    m.Reset(15, 150);
     m.Expect(1);
     VoiceKeyMapSyncMessage s;
     s.request_id = 1;
     s.revision = 4;
-    s.track = 15;
+    s.voice = 15;
+    s.voice_id = 150;
     s.loaded = 1;
     s.zones[31] = {99, 20, 70, 1, 80, 60};
     ASSERT_TRUE(m.Accept(s));
@@ -40,10 +41,11 @@ TEST(KeyMapModel, StagesInclusiveRangesAndRequiresApplyOrRevertBeforeSelection) 
 }
 TEST(KeyMapModel, ReplacementRevisionDropsStaleDraftEvenWithSameSample) {
     KeyMapModel m;
-    m.Reset(0);
+    m.Reset(0, 5);
     m.Expect(1);
     VoiceKeyMapSyncMessage s;
     s.request_id = 1;
+    s.voice_id = 5;
     s.revision = 1;
     s.loaded = 1;
     s.zones[0].sample_id = 9;
@@ -55,18 +57,22 @@ TEST(KeyMapModel, ReplacementRevisionDropsStaleDraftEvenWithSameSample) {
     EXPECT_FALSE(m.Dirty());
     EXPECT_TRUE(m.Conflict());
     EXPECT_EQ(m.Value(4), 72);
-    s.track = 1;
+    s.voice = 1;  // another slot
     EXPECT_FALSE(m.Accept(s));
-    s.track = 0;
+    s.voice = 0;
+    s.voice_id = 6;  // the slot was reused by another Voice
+    EXPECT_FALSE(m.Accept(s));
+    s.voice_id = 5;
     s.zones[31].vel_lo = 0;
     EXPECT_FALSE(m.Accept(s));
 }
 TEST(KeyMapModel, EmptyAndDrumMapsCannotStageKeyboardEdits) {
     KeyMapModel m;
-    m.Reset(0);
+    m.Reset(0, 5);
     m.Expect(1);
     VoiceKeyMapSyncMessage s;
     s.request_id = 1;
+    s.voice_id = 5;
     s.revision = 1;
     ASSERT_TRUE(m.Accept(s));
     EXPECT_FALSE(m.Set(0, 10));
@@ -77,23 +83,27 @@ TEST(KeyMapModel, EmptyAndDrumMapsCannotStageKeyboardEdits) {
     EXPECT_FALSE(m.Set(0, 10));
 }
 
-TEST(KeyMapModel, RequestIdentityScopesTheSelectedTrack) {
+TEST(KeyMapModel, RequestIdentityScopesTheSelectedVoice) {
     KeyMapModel m;
-    m.Reset(3);
+    m.Reset(3, 33);
     m.Expect(10);
     VoiceKeyMapSyncMessage s;
     s.request_id = 9;
-    s.track = 3;
+    s.voice = 3;
+    s.voice_id = 33;
     s.revision = 4;
     s.loaded = 1;
     EXPECT_FALSE(m.Accept(s));
     s.request_id = 10;
     EXPECT_TRUE(m.Accept(s));
     auto request = m.Request(11, KEY_MAP_ASSIGN, 55);
-    EXPECT_EQ(request.track, 3);
+    EXPECT_EQ(request.voice, 3);
+    EXPECT_EQ(request.voice_id, 33u);
+    EXPECT_EQ(request.revision, 4u);
     EXPECT_TRUE(IsValidKeyMapOp(request));
-    m.Reset(4);
+    m.Reset(4, 44);
     m.Expect(12);
     EXPECT_FALSE(m.Accept(s));
-    EXPECT_EQ(m.Request(12, KEY_MAP_GET).track, 4);
+    EXPECT_EQ(m.Request(12, KEY_MAP_GET).voice, 4);
+    EXPECT_EQ(m.Request(12, KEY_MAP_GET).voice_id, 44u);
 }

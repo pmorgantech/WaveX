@@ -2,8 +2,10 @@
 
 #include <gtest/gtest.h>
 
+#include "inter_mcu.h"
 #include "ui/current_track.h"
 #include "ui/display_manager.h"
+#include "ui/transport_control.h"
 #include "ui/ui_navigator.h"
 #include "ui_theme.h"
 
@@ -14,6 +16,14 @@
 using namespace wavex_ui;
 
 namespace {
+using namespace WaveX::Protocol;
+// State behind the transport stubs (the global PLAY_STOP key).
+std::vector<SeqTransportMessage> transport_sent;
+std::vector<SeqPatternRequestMessage> page_requests;
+bool link_alive = true;
+bool transport_playing = false;
+bool slot_page_ready = false;
+SeqSlotPageMessage slot_page;
 std::deque<InputEvent> queue;
 size_t capacity = 0;
 uint16_t pixels[UI_SCREEN_WIDTH * UI_SCREEN_HEIGHT];
@@ -62,6 +72,12 @@ class InputDispatcherTest : public ::testing::Test {
         }
         queue.clear();
         setCurrentTrack(0);
+        transport_sent.clear();
+        page_requests.clear();
+        link_alive = true;
+        transport_playing = false;
+        slot_page_ready = false;
+        resetTransportControl();
         page = std::make_shared<ControlsPage>();
         UINavigator::instance().push(page);
         input.setActiveContext(std::make_shared<UIContext>(
@@ -105,6 +121,27 @@ BaseType_t xQueueReceive(QueueHandle_t, void* out, TickType_t) {
 }
 int inter_mcu_request_track_binding(uint8_t) {
     return 0;
+}
+bool inter_mcu_backend_link_alive() {
+    return link_alive;
+}
+esp_err_t inter_mcu_send_seq_transport(const SeqTransportMessage& message) {
+    transport_sent.push_back(message);
+    return ESP_OK;
+}
+bool inter_mcu_get_seq_playhead(SeqPlayheadMessage* out) {
+    *out = SeqPlayheadMessage{};
+    out->playing = transport_playing ? 1 : 0;
+    return true;
+}
+bool inter_mcu_get_seq_slot_page(SeqSlotPageMessage* out) {
+    if (slot_page_ready)
+        *out = slot_page;
+    return slot_page_ready;
+}
+esp_err_t inter_mcu_request_seq_slot_page(const SeqPatternRequestMessage& request) {
+    page_requests.push_back(request);
+    return ESP_OK;
 }
 namespace wavex_ui {
 void statusStripCreate(lv_obj_t*) {}
@@ -164,4 +201,70 @@ TEST_F(InputDispatcherTest, ExtremeCountsSaturateWithoutChangingDirectionOrRepla
     page->events.clear();
     input.processPolled(0, -3, {});  // Retire only the fractional remainder.
     EXPECT_TRUE(page->events.empty());
+}
+
+namespace {
+InputEvent keyPress(PanelKey key) {
+    InputEvent event{InputType::KeyPress};
+    event.source_id = static_cast<uint8_t>(key);
+    return event;
+}
+void provideSettings(uint32_t request_id, uint16_t tempo, uint8_t clock, uint8_t mode) {
+    slot_page = SeqSlotPageMessage{};
+    slot_page.epoch = 1;
+    slot_page.page.request_id = request_id;
+    slot_page.page.valid = 1;
+    slot_page.page.tempo_bpm_x100 = tempo;
+    slot_page.page.clock_source = clock;
+    slot_page.page.input_mode = mode;
+    slot_page.page.quantize = 2;
+    slot_page_ready = true;
+}
+}  // namespace
+
+TEST_F(InputDispatcherTest, PlayStopStartsTransportFromAnyPageAndIsNotForwarded) {
+    provideSettings(77, 9500, SEQ_CLOCK_INTERNAL, SEQ_INPUT_STEP_RECORD);
+    ASSERT_TRUE(input.post(keyPress(PanelKey::PlayStop)));
+    input.processAll();  // a pass that sees the Daisy's settings, then the key
+    ASSERT_EQ(transport_sent.size(), 1u);
+    EXPECT_EQ(transport_sent[0].command, SEQ_TRANSPORT_PLAY);
+    EXPECT_EQ(transport_sent[0].tempo_bpm_x100, 9500);
+    EXPECT_EQ(transport_sent[0].input_mode, SEQ_INPUT_STEP_RECORD);
+    EXPECT_EQ(transport_sent[0].quantize, 2);
+    EXPECT_TRUE(page_requests.empty());
+    EXPECT_TRUE(page->events.empty());  // the key never reached the page
+}
+
+TEST_F(InputDispatcherTest, PlayStopStopsAPlayingTransportWithoutSettings) {
+    transport_playing = true;
+    ASSERT_TRUE(input.post(keyPress(PanelKey::PlayStop)));
+    input.processAll();
+    ASSERT_EQ(transport_sent.size(), 1u);
+    EXPECT_EQ(transport_sent[0].command, SEQ_TRANSPORT_STOP);
+    EXPECT_TRUE(page_requests.empty());
+}
+
+TEST_F(InputDispatcherTest, PlayStopWaitsForSettingsWhenNoneAreKnown) {
+    ASSERT_TRUE(input.post(keyPress(PanelKey::PlayStop)));
+    input.processAll();
+    EXPECT_TRUE(transport_sent.empty());
+    ASSERT_EQ(page_requests.size(), 1u);
+    EXPECT_TRUE(transportPlayPending());
+    provideSettings(page_requests[0].request_id, 10100, SEQ_CLOCK_MIDI, SEQ_INPUT_PLAY);
+    input.processAll();
+    ASSERT_EQ(transport_sent.size(), 1u);
+    EXPECT_EQ(transport_sent[0].command, SEQ_TRANSPORT_PLAY);
+    EXPECT_EQ(transport_sent[0].tempo_bpm_x100, 10100);
+    EXPECT_EQ(transport_sent[0].clock_source, SEQ_CLOCK_MIDI);
+    EXPECT_FALSE(transportPlayPending());
+}
+
+TEST_F(InputDispatcherTest, PlayStopDoesNothingWithTheLinkDownAndRecStillGoesToThePage) {
+    link_alive = false;
+    ASSERT_TRUE(input.post(keyPress(PanelKey::PlayStop)));
+    ASSERT_TRUE(input.post(keyPress(PanelKey::Rec)));
+    input.processAll();
+    EXPECT_TRUE(transport_sent.empty());
+    EXPECT_TRUE(page_requests.empty());
+    EXPECT_EQ(page->events.size(), 1u);  // REC is forwarded, not assigned
 }

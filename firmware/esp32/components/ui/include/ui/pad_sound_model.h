@@ -15,17 +15,18 @@ class PadSoundModel {
     // Cutoff, attack, decay, sustain, then the allocation settings: pad limit,
     // steal group and protect. Field i maps to wire op i + PAD_SOUND_CUTOFF.
     static constexpr uint8_t kFields = 7;
-    void Reset(uint8_t track, uint8_t pad) {
+    void Reset(uint8_t voice, uint32_t voice_id, uint8_t pad) {
         *this = PadSoundModel{};
-        state_.track = track;
+        state_.voice = voice;
+        state_.voice_id = voice_id;
         state_.pad = pad;
     }
     void Expect(uint32_t id) { expected_ = id; }
     bool Accept(const State& s) {
-        if (s.request_id != expected_ || s.track != state_.track || s.pad != state_.pad ||
-            s.valid > 1 || s.busy > 1 || s.own > 1 || s.cutoff_hz > 20000 || s.attack_ms > 10000 ||
-            s.decay_ms > 10000 || s.sustain > 1000 || s.pad_limit > 8 || s.steal_group > 8 ||
-            s.protect > 1 || (s.valid && !s.sample_id))
+        if (s.request_id != expected_ || s.voice != state_.voice || s.voice_id != state_.voice_id ||
+            s.pad != state_.pad || s.valid > 1 || s.busy > 1 || s.own > 1 || s.cutoff_hz > 20000 ||
+            s.attack_ms > 10000 || s.decay_ms > 10000 || s.sustain > 1000 || s.pad_limit > 8 ||
+            s.steal_group > 8 || s.protect > 1 || (s.valid && !s.sample_id))
             return false;
         if (valid_ && (!s.valid || s.sample_id != state_.sample_id)) {
             dirty_ = 0;
@@ -73,8 +74,14 @@ class PadSoundModel {
     bool Set(uint8_t field, uint16_t value) {
         if (field >= kFields || !Editable())
             return false;
-        Request m{
-            1, state_.track, state_.pad, static_cast<uint8_t>(field + 2), state_.sample_id, value};
+        Request m{1,
+                  state_.voice,
+                  state_.voice_id,
+                  state_.revision,
+                  state_.pad,
+                  static_cast<uint8_t>(field + 2),
+                  state_.sample_id,
+                  value};
         if (!WaveX::Protocol::IsValidPadSoundOp(m))
             return false;
         desired_[field] = value;
@@ -92,8 +99,14 @@ class PadSoundModel {
     bool Next(uint32_t id, Request& out) {
         if (!valid_ || !state_.valid || state_.busy || pending_.request_id || !Pending())
             return false;
-        out = {
-            id, state_.track, state_.pad, WaveX::Protocol::PAD_SOUND_INHERIT, state_.sample_id, 0};
+        out = {id,
+               state_.voice,
+               state_.voice_id,
+               state_.revision,
+               state_.pad,
+               WaveX::Protocol::PAD_SOUND_INHERIT,
+               state_.sample_id,
+               0};
         if (!inherit_) {
             for (uint8_t i = 0; i < kFields; ++i)
                 if (dirty_ & (1u << i)) {

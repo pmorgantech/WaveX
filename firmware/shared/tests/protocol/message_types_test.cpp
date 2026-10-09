@@ -328,6 +328,24 @@ TEST_F(MessageTypeTest, SetModSlotMessageRoundTrips) {
     EXPECT_STREQ(parsed.path, "");
 }
 
+TEST_F(MessageTypeTest, VoiceOpCarriesTheVoiceId) {
+    // Protocol 24: Voice-addressed ops name the Voice slot (`slot`) and its id.
+    VoiceOpMessage request(0x11223344u, 127, VOICE_OP_SET_TAGS, "");
+    request.voice_id = 0xA1B2C3D4u;
+    request.revision = 77;
+    request.tags = 5;
+    const size_t size = ProtocolHandler::CreatePacket(
+        buffer_.data(), buffer_.size(), MSG_VOICE_OP, &request, sizeof(request));
+    ASSERT_GT(size, 0u);
+    VoiceOpMessage parsed;
+    ASSERT_TRUE(
+        ProtocolHandler::ParseMessage(buffer_.data(), MSG_VOICE_OP, &parsed, sizeof(parsed)));
+    EXPECT_EQ(parsed.slot, 127);
+    EXPECT_EQ(parsed.voice_id, 0xA1B2C3D4u);
+    EXPECT_EQ(parsed.revision, 77u);
+    EXPECT_EQ(VoiceOpMessage().voice_id, 0u);
+}
+
 // Test SampleStopReq/Resp messages round trip
 TEST_F(MessageTypeTest, SampleStopMessages) {
     SampleStopReqMessage req(3);
@@ -1672,6 +1690,12 @@ TEST_F(MessageTypeTest, TrackBindingMessagesRoundTrip) {
         original.preset_slot = state == TRACK_BINDING_PATCH ? 126 : 0xFF;
         original.preset_id = state == TRACK_BINDING_PATCH ? 0x01020304u : 0;
         original.preset_revision = state == TRACK_BINDING_PATCH ? 9u : 0;
+        // Protocol 24: the first ref's Voice identity and every ref's Voice slot.
+        original.voice_id = state == TRACK_BINDING_PATCH ? 0xFEEDF00Du : 0;
+        snprintf(original.voice_name, sizeof(original.voice_name), "Grand Voice");
+        original.ref_count = state == TRACK_BINDING_PATCH ? WaveX::kMaxPresetRefs : 0;
+        for (uint8_t i = 0; i < WaveX::kMaxPresetRefs; ++i)
+            original.ref_voices[i] = state == TRACK_BINDING_PATCH ? 127 - i : 0;
         const size_t created =
             ProtocolHandler::CreateTrackBindingPacket(buffer_.data(), buffer_.size(), original);
         ASSERT_GT(created, 0u);
@@ -1690,10 +1714,17 @@ TEST_F(MessageTypeTest, TrackBindingMessagesRoundTrip) {
         EXPECT_EQ(parsed.preset_slot, state == TRACK_BINDING_PATCH ? 126 : 0xFF);
         EXPECT_EQ(parsed.preset_id, state == TRACK_BINDING_PATCH ? 0x01020304u : 0u);
         EXPECT_EQ(parsed.preset_revision, state == TRACK_BINDING_PATCH ? 9u : 0u);
+        EXPECT_EQ(parsed.voice_id, state == TRACK_BINDING_PATCH ? 0xFEEDF00Du : 0u);
+        EXPECT_STREQ(parsed.voice_name, "Grand Voice");
+        EXPECT_EQ(parsed.ref_count, state == TRACK_BINDING_PATCH ? WaveX::kMaxPresetRefs : 0);
+        for (uint8_t i = 0; i < WaveX::kMaxPresetRefs; ++i)
+            EXPECT_EQ(parsed.ref_voices[i], state == TRACK_BINDING_PATCH ? 127 - i : 0);
     }
     EXPECT_EQ(TrackBindingMessage().preset_slot, 0xFF);
     EXPECT_EQ(TrackBindingMessage().pool_slot, 0xFF);
     EXPECT_EQ(TrackBindingMessage().mode, POOL_MODE_KEYS);
+    EXPECT_EQ(TrackBindingMessage().voice_id, 0u);
+    EXPECT_EQ(TrackBindingMessage().ref_count, 0);
 
     // A name filling the field leaves no room for a terminator on the wire, so
     // it must survive as bytes rather than as a C string. Pin that here; the

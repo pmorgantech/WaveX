@@ -5,8 +5,10 @@
 #include "../styles/ui_theme.h"
 #include "debug/console_command.h"
 #include "inter_mcu.h"
+#include "ui/current_cursor.h"
 #include "ui/current_track.h"
 #include "ui/ui_navigator.h"
+#include "ui/voice_cursor_hint.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -72,11 +74,17 @@ void UIPadSoundPage::onExit() {
     root_ = status_ = nullptr;
     for (auto& tile: tiles_)
         tile = ValueTile{};
-    model_.Reset(getCurrentTrack(), pad_);
+    resetModel();
+}
+void UIPadSoundPage::resetModel() {
+    const auto& voice = getCurrentVoice();
+    voice_slot_ = voice.valid() ? voice.slot : kCursorNoSlot;
+    voice_id_ = voice.valid() ? voice.id : 0;
+    model_.Reset(voice_slot_, voice_id_, pad_);
 }
 void UIPadSoundPage::onTrackChanged() {
     inter_mcu_retire_notes(WaveX::Comm::NoteSource::PadSound);
-    model_.Reset(getCurrentTrack(), pad_);
+    resetModel();
     softkey_state_ = UINT32_MAX;
     timed_out_ = false;
     pending_at_ = 0;
@@ -85,9 +93,9 @@ void UIPadSoundPage::onTrackChanged() {
     render();
 }
 void UIPadSoundPage::read() {
-    if (!alive_)
+    if (!alive_ || voice_id_ == 0)
         return;
-    VoicePadSoundOpMessage request{nextId(), getCurrentTrack(), pad_, PAD_SOUND_GET, 0, 0};
+    VoicePadSoundOpMessage request{nextId(), voice_slot_, voice_id_, 0, pad_, PAD_SOUND_GET, 0, 0};
     if (inter_mcu_send_pad_sound(request) == ESP_OK)
         model_.Expect(request.request_id);
     read_at_ = lv_tick_get();
@@ -96,10 +104,16 @@ void UIPadSoundPage::service() {
     const bool alive = inter_mcu_backend_link_alive();
     if (alive != alive_) {
         alive_ = alive;
-        model_.Reset(getCurrentTrack(), pad_);
+        resetModel();
         pending_at_ = 0;
         if (alive)
             read();
+    }
+    const auto& cursor = getCurrentVoice();
+    if ((cursor.valid() ? cursor.slot : kCursorNoSlot) != voice_slot_ ||
+        (cursor.valid() ? cursor.id : 0) != voice_id_) {
+        onTrackChanged();  // the cursor moved to another Voice
+        return;
     }
     VoicePadSoundSyncMessage received;
     const auto completed = model_.Snapshot().completed_request_id;
@@ -110,7 +124,7 @@ void UIPadSoundPage::service() {
     if (!model_.Pending())
         pending_at_ = 0;
     if (pending_at_ && static_cast<uint32_t>(now - pending_at_) > 5000) {
-        model_.Reset(getCurrentTrack(), pad_);
+        resetModel();
         pending_at_ = 0;
         timed_out_ = true;
         read();
@@ -151,7 +165,10 @@ void UIPadSoundPage::render() {
             valueTileSetFill(tiles_[i], static_cast<float>(amount) / maxima[i]);
         }
     }
+    char hint[80];
+    const bool off_track = formatVoiceNotOnTrackHint(hint, sizeof(hint));
     const char* message = !alive_                    ? "Audio engine disconnected"
+                          : !voice_id_               ? "No Voice selected"
                           : !model_.Valid()          ? "Reading pad..."
                           : !model_.Snapshot().valid ? "Assign a sample to this pad in Pad Map."
                           : model_.Snapshot().busy   ? "Voice loader busy."
@@ -160,21 +177,23 @@ void UIPadSoundPage::render() {
                           : model_.Error()        ? "Edit rejected. Check the pad and try again."
                           : model_.Snapshot().own ? "Pad override"
                                                   : "Using Voice settings";
-    char status[480];
+    char status[560];
     std::snprintf(status,
                   sizeof(status),
-                  "%s\n\nDrag a value to edit this pad. Changes apply to subsequent hits.\n"
+                  "%s%s%s\n\nDrag a value to edit this pad. Changes apply to subsequent hits.\n"
                   "Resonance follows the Voice. One-shot pads ignore note-off release.\n"
                   "Inherit restores the sound overrides; limit, steal group and protect stay.\n"
                   "Steal grp pads recycle each other; protected pads are never stolen.\n"
                   "Save the kit from Pad Map.",
-                  message);
+                  message,
+                  off_track ? "\n" : "",
+                  hint);
     text(status_, status);
     char context[96];
     std::snprintf(context,
                   sizeof(context),
-                  "Track %u / Pad %u",
-                  trackDisplayNumber(getCurrentTrack()),
+                  "Voice %s / Pad %u",
+                  getCurrentVoice().valid() ? getCurrentVoice().name : "--",
                   pad_ + 1);
     if (std::strcmp(context_, context)) {
         std::snprintf(context_, sizeof(context_), "%s", context);

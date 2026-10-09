@@ -128,7 +128,7 @@ Use Passed or Failed after recording the corresponding evidence.
 | HV-040 | Scene storage and menu | Partial | Recall/cancel HIL and short four-stereo DWT pass; listening, physical controls, persistence and full-load gates open |
 | HV-043 | Resident sampler capture and Held playback | Partial | Selected EII HIL and matched DWT recorded; physical/listening, recovery and complete loaded acceptance open |
 | HV-049 | Kit steps and the pads x steps grid | Pending | Stage 4 host tests and firmware builds only; two-board HIL not run |
-| HV-050 | Presets: flattened keys, layers, Program Change and Bank 3.0 | Pending | Stage 6a-6c host tests and firmware builds only; two-board HIL and callback scan cost not run |
+| HV-050 | Presets: flattened keys, layers, Program Change, Bank 3.0 and the global cursor | Pending | Stage 6a-7a host tests and firmware builds only; two-board HIL and callback scan cost not run |
 
 ### Cross-cutting validation inventory
 
@@ -1470,7 +1470,7 @@ mode behavior and wire/WXI retention; they do not close these physical gates.
 **Bank 3.0 note (Stage 6c, 2026-10-09):** a Bank now stores Presets plus the Voices
 they reference, and the Bank Manager page with its Store/Clear copy and slot
 copy/move tools is gone. Steps below that name those tools or Voice slots of a
-Bank are superseded; run the Bank 3.0 checks in [HV-050h](#hv-050--presets-flattened-keys-layers-program-change-and-bank-30)
+Bank are superseded; run the Bank 3.0 checks in [HV-050h](#hv-050--presets-flattened-keys-layers-program-change-bank-30-and-the-global-cursor)
 instead and keep the card, timing, Project-restore and reboot items here.
 
 **HV-016o — DP-009 sample-arena capacity/reclamation (open):** Run
@@ -6023,7 +6023,7 @@ Pattern and Project files are refused; recreate them.
   sample memory in use. **Pass:** loading succeeds or fails cleanly with the
   current session intact.
 
-## HV-050 — Presets: flattened keys, layers, Program Change and Bank 3.0
+## HV-050 — Presets: flattened keys, layers, Program Change, Bank 3.0 and the global cursor
 
 **Status:** Pending — Stages 6a-6c of the [Voice/Preset roadmap](voice-preset-roadmap.md)
 is host-tested and builds for both MCUs; none of it has run on the boards.
@@ -6091,3 +6091,18 @@ editor (host-tested, see 050g); steps b-e can use them or send `MSG_PRESET_OP` /
   On. **Pass:** audio never underruns during Add; no layout clipping at
   1280x800 on the grid, its confirmation or the Presets page's new keys. Also
   record the AXI SRAM headroom and the SDRAM staging a 128-Preset import needs.
+- [ ] **050i — Global cursor, Voice editors and PLAY_STOP (Stage 7a):** the
+  header shows Track, Preset and Voice chips on every page. **Pass:** stepping
+  the Track with TRACK_PREV/TRACK_NEXT moves the Preset and Voice chips to that
+  Track's Preset and its first ref Voice (a Track with no Preset shows only the
+  Track chip); focusing a Preset on the Presets page moves both, selecting a
+  Voice on the Voices page or a ref row in the Preset editor moves only the
+  Voice chip; the chips stay readable beside the seven-tab Voice editor (the
+  Preset chip hides first). The Voice editor (every tab), Key Map, Sample Map,
+  Pad Map, Pad Sound and Tags edit the chip's Voice, including a Voice no Preset
+  plays (nothing audible changes on any Track), and show "Not on Track n - notes
+  play Track n's Preset" when the Voice is not on the current Track; note keys
+  and pads still sound the current Track. Remove a Voice another page has as the
+  cursor: the editor shows "No Voice selected". PLAY_STOP starts and stops the
+  sequencer from the Sample, Voice and Settings pages, its LED follows the
+  transport, no page reacts to the key, and REC does nothing new.

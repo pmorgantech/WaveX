@@ -1001,26 +1001,65 @@ an empty Voice slot, a stale revision, a busy Daisy) is shown on the hint line
 and as a REFUSED header pill for six seconds, and the values fall back to the
 Daisy's. A Preset replaced or removed under the editor stops it editing.
 
-**Edit Voice** opens the Voice editor on the focused ref: the page sets the
-current Track to a Track that plays this Preset (the current one when it does,
-otherwise the lowest) and the current layer to the ref index, then pushes the
-Voice page. It is disabled with the reason when no Track plays the Preset. The
-ESP32 keeps the current layer beside the current Track (`ui/current_track.h`);
-changing the Track resets it to layer 0, and every other route into the Voice
-editor leaves it at layer 0. The Voice editor's Oscillator, Envelopes, Amp,
-Filter, Mod and LFO stages, Apply/Revert and Polyphony (Sound scope) send the
-layer in their messages, and the Daisy resolves (Track, layer) to the Voice slot
-the Track's Preset names at that ref; the header reads "Track n / Layer m:
-<Voice name>" when the layer is not the first (layers show 1-based). Sample Map, Key Map, Tags
-and Browse still address the Track's first Voice and are disabled with the
-reason on another layer; a global Voice cursor is Stage 7.
+**Edit Voice** selects the focused ref's Voice as the current Voice and pushes
+the Voice page. It needs no Track: a Preset no Track plays is editable, and so is
+a Voice no Preset references (see [Global cursor](#global-cursor-and-header-chips-voicepreset-stage-7a)).
 
 Console: `ROW n`, `FIELD n`, `ADJUST field steps`, `ADD voice-slot`, `REMOVE`;
 state keys `editready`, `editslot`, `editcount`, `editrow`, `editfield`,
 `editdirty`, `editerror`, `edittype`, `editmaster`, `edittranspose`, `editsend`,
-`editkeylo`, `editkeyhi`, `editvol`, `editlayer`. Unit tests cover the delivery
+`editkeylo`, `editkeyhi`, `editvol`. Unit tests cover the delivery
 model and command builders; widget tests cover the page. Panel, link and audio
 acceptance are HV-050 step 4.
+
+### Global cursor and header chips (Voice/Preset Stage 7a)
+
+The ESP32 holds one cursor that every editor acts on: the current Track
+(`ui/current_track.h`), Sample (`ui/current_sample.h`) and, in
+`ui/current_cursor.h`, the current Preset and current Voice. Each of the last two
+is a Pool slot plus the Daisy's boot-scoped identity and a label.
+
+- Selecting or changing the Track sets the Preset to the Track's bound Preset
+  and the Voice to that Preset's first ref (both none when the Track has no
+  Preset). The values come from the Track binding the Daisy pushes; the lookup
+  repeats until the binding is known. Re-selecting the same Track does not move
+  the cursor (the Sequencer page does it on every step); the Track page's select
+  does, through `followCurrentTrack()`.
+- Focusing or opening a Preset on the Presets page sets the Preset and its first
+  ref's Voice.
+- Selecting a Voice on the Voices page, or a ref row in the Preset editor, sets
+  the Voice only. The Voices page's picker mode never moves it.
+- A backend session or sample epoch change clears both, like the current
+  Sample; the cursor then follows the Track again. Removing the cursor Voice
+  clears it.
+
+The 6b "current layer" is gone. **Voice editors address the current Voice by
+Voice slot**, with its identity and the expected revision: every Voice tab, Apply
+and Revert, Polyphony (Sound scope), Key Map, Sample Map, Pad Map, Pad Sound,
+Tags, Save and Rename. Each page reads the cursor every tick and resets its
+models when the Voice changes; with no Voice it says "No Voice selected" and
+sends nothing. An unassigned Voice is fully editable (Key Map, Sample Map, Pad
+Sound, Tags and Browse are no longer limited to a Track's first layer). The
+Track allocation override, Arp, MIDI, mix and the Play page's knobs stay
+Track-addressed; the Play page reads the Track's own first Voice.
+
+Editor note keys and pads play the current Track. When the cursor Voice is not
+one of the refs of the current Track's Preset, the editor shows "Not on Track n -
+notes play Track n's Preset". There is no Track-less audition.
+
+**Header chips.** The header shows the cursor as up to three chips right-anchored
+left of the page's tab strip and status pill: the Track (`T3`), the Preset
+(`P7 Warm Pad`) and the Voice (`V12 Kick`), slots 1-based. A none Preset or Voice
+shows no chip. They use the existing header layout constants. When the header is
+crowded the Preset chip hides first (a Track and Voice remain), then the Voice
+chip is clipped, then all hide; the page's context line keeps at least its
+minimum width unless that would remove the Track and Voice chips. The chips refresh
+from the UI task's notice pass. The debug console STATE reply carries `cpreset`,
+`cvoice` and `transport`.
+
+**PLAY_STOP** is global (`ui/transport_control.h`, dispatched in
+`InputDispatcher`): it starts or stops the sequencer from any page and is never
+forwarded to a page. REC is unchanged.
 
 ### Oscillator playback selection
 

@@ -6,6 +6,7 @@
 #include "../styles/ui_theme.h"
 #include "debug/console_command.h"
 #include "inter_mcu.h"
+#include "ui/current_cursor.h"
 #include "ui/current_sample.h"
 #include "ui/current_track.h"
 #include "ui/ui_navigator.h"
@@ -234,6 +235,18 @@ void UISampleManagerPage::refreshTimerCb(lv_timer_t* timer) {
     auto* self = static_cast<UISampleManagerPage*>(lv_timer_get_user_data(timer));
     if (!self) {
         return;
+    }
+    if (self->follow_sample_) {
+        // An Assign to the current Track landed: point the cursor at what it plays now.
+        WaveX::Protocol::TrackBindingMessage bound;
+        if (inter_mcu_get_track_binding(getCurrentTrack(), &bound) &&
+            bound.state == WaveX::Protocol::TRACK_BINDING_SAMPLE &&
+            bound.sample_id == self->follow_sample_) {
+            self->follow_sample_ = 0;
+            followCurrentTrack();
+        } else if (lv_tick_elaps(self->follow_at_) > 5000) {
+            self->follow_sample_ = 0;
+        }
     }
     // The Pool changed under the window (a push landed, or a status proved a
     // record gone): ask for the window again, and for the memory it now uses.
@@ -637,6 +650,7 @@ void UISampleManagerPage::changeTrack(int delta) {
 
 void UISampleManagerPage::onTrackChanged() {
     assignment_.Cancel();  // the confirm was about the Track that was selected
+    follow_sample_ = 0;
     refreshTrackLabel();
     rebuildList();
     refreshDetail();
@@ -691,6 +705,8 @@ void UISampleManagerPage::assignFocused() {
     assignment_.Cancel();
     if (inter_mcu_send_sample_select(row->sample_id, getCurrentTrack()) == ESP_OK) {
         inter_mcu_request_track_binding(getCurrentTrack());
+        follow_sample_ = row->sample_id;
+        follow_at_ = lv_tick_get();
         ESP_LOGI(TAG,
                  "Requested sample %u for Track %u",
                  (unsigned)row->sample_id,

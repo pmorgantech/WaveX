@@ -7,11 +7,12 @@ using namespace WaveX::Protocol;
 using wavex_ui::LfoModel;
 TEST(LfoModel, RapidPreviewKeepsLatestValueAndOtherLfo) {
     LfoModel m;
-    m.Reset(3);
+    m.Reset(3, 77);
     m.Expect(10);
     VoiceLfoSyncMessage s;
     s.request_id = 10;
-    s.track = 3;
+    s.voice = 3;
+    s.voice_id = 77;
     s.revision = 7;
     s.valid = 1;
     s.values[1].fade_s = .25f;
@@ -38,11 +39,12 @@ TEST(LfoModel, RapidPreviewKeepsLatestValueAndOtherLfo) {
 }
 TEST(LfoModel, RejectsWrongIdentityAndNonfiniteReadback) {
     LfoModel m;
-    m.Reset(3);
+    m.Reset(3, 77);
     m.Expect(10);
     VoiceLfoSyncMessage s;
     s.request_id = 9;
-    s.track = 3;
+    s.voice = 3;
+    s.voice_id = 77;
     s.revision = 7;
     s.valid = 1;
     EXPECT_FALSE(m.Accept(s));
@@ -63,7 +65,7 @@ TEST(LfoModel, RejectsWrongIdentityAndNonfiniteReadback) {
 }
 TEST(LfoModel, RejectionAndExternalReplacementRestoreAuthoritativeSettings) {
     LfoModel m;
-    m.Reset(0);
+    m.Reset(0, 0);
     m.Expect(10);
     VoiceLfoSyncMessage s;
     s.request_id = 10;
@@ -133,18 +135,23 @@ TEST(LfoModel, LogarithmicRateAdjustmentSpansFourDecadesAndDoesNotStickAtMinimum
     ASSERT_TRUE(m.AdjustRate(INT32_MAX));
     EXPECT_FLOAT_EQ(m.RateHz(), 100.f);
 }
-TEST(LfoModel, AddressesItsLayerAndRejectsAnotherLayersSnapshot) {
+// Stage 7a: the model addresses a Voice (slot + boot-scoped id), not a Track layer.
+TEST(LfoModel, AddressesAnUnassignedVoiceAndRejectsAnotherId) {
     LfoModel m;
-    m.Reset(3, 5);
+    m.Reset(9, 77);
     m.Expect(10);
     VoiceLfoSyncMessage s;
     s.request_id = 10;
-    s.track = 3;
+    s.voice = 9;
+    s.voice_id = 78;
     s.revision = 7;
     s.valid = 1;
-    s.layer = 4;
-    EXPECT_FALSE(m.Accept(s));
-    s.layer = 5;
+    EXPECT_FALSE(m.Accept(s));  // right slot, a different Voice
+    s.voice_id = 77;
     ASSERT_TRUE(m.Accept(s));
-    EXPECT_EQ(m.Request(11, true).layer, 5);
+    const auto request = m.Request(11, true);
+    EXPECT_EQ(request.voice, 9);
+    EXPECT_EQ(request.voice_id, 77u);
+    EXPECT_EQ(request.revision, 7u);
+    EXPECT_TRUE(IsValidVoiceLfoOp(request));
 }

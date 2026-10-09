@@ -1,6 +1,7 @@
 #pragma once
 #include "../../components/ui_controls.h"
 #include "spi_protocol/protocol.h"
+#include "ui/current_cursor.h"
 #include "ui_name_sheet.h"
 #include "ui_page.h"
 #include "voice_name_cache.h"
@@ -61,6 +62,7 @@ class UIPresetsPage : public UIPage {
     void absorb(const WaveX::Protocol::PresetPageMessage&);
     void finished(const WaveX::Protocol::PresetStatusMessage&);
     void serviceDetail();
+    void syncCursor();
     void render();
     void renderInspector();
     void renderTracks();
@@ -123,6 +125,11 @@ class UIPresetsPage : public UIPage {
     bool from_track_ = false;
     bool focus_pending_ = false;   // from_track_: still to land on the Track's Preset
     int16_t deferred_voice_ = -1;  // New from Voice: the picked Voice, sent once the view is fresh
+    // Focus -> cursor: the Preset and its first ref's Voice move together (syncCursor).
+    bool cursor_pending_ = false;
+    bool voice_fill_ = false;  // the Voice id was unknown; fill it once the cache reads it
+    uint8_t fill_slot_ = 0;
+    CursorObject fill_preset_{};
     uint8_t focus_ = 0, page_ = 0, track_ = 0;
     Mode mode_ = Mode::Browse;
     Sheet sheet_mode_ = Sheet::None;

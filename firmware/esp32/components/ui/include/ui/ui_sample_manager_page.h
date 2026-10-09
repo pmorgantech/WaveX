@@ -95,6 +95,8 @@ class UISampleManagerPage : public UIPage {
     uint32_t cache_revision_seen_ = 0;
     /// The last page request did not get onto the link; the tick retries it.
     bool page_request_pending_ = false;
+    uint16_t follow_sample_ = 0;  // Assign sent: follow the Track's cursor once it plays this
+    uint32_t follow_at_ = 0;
     static constexpr uint32_t kRefreshMs = 250;
     lv_timer_t* refresh_timer_ = nullptr;
 

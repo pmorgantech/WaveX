@@ -83,8 +83,9 @@ const char* error(uint8_t code) {
 }
 class SampleProcessPage : public UIPage {
    public:
-    SampleProcessPage(uint8_t track, uint8_t zone) {
-        address_.track = track;
+    SampleProcessPage(uint8_t voice, uint32_t voice_id, uint8_t zone) {
+        address_.voice = voice;
+        address_.voice_id = voice_id;
         address_.zone = zone;
     }
     const char* name() const override { return "Process sample"; }
@@ -239,8 +240,8 @@ class SampleProcessPage : public UIPage {
             return;
         }
         if (inter_mcu_get_sample_process_status(&s) && s.request_id == read_id_ &&
-            s.request_id != accepted_read_id_ && s.track == address_.track &&
-            s.zone == address_.zone) {
+            s.request_id != accepted_read_id_ && s.voice == address_.voice &&
+            s.voice_id == address_.voice_id && s.zone == address_.zone) {
             accepted_read_id_ = s.request_id;
             mutation_.Observe(s, now, requested_);
             status_ = s;
@@ -258,8 +259,8 @@ class SampleProcessPage : public UIPage {
         std::snprintf(
             text,
             sizeof(text),
-            "Track %u / Zone %u\n\n%s\n%s\n\n%s\n\n%s%s\n%s",
-            address_.track + 1,
+            "Voice %u / Zone %u\n\n%s\n%s\n\n%s\n\n%s%s\n%s",
+            address_.voice + 1,
             address_.zone + 1,
             operation(op_),
             IsSampleProcessCapture(op_)
@@ -318,7 +319,7 @@ class SampleProcessPage : public UIPage {
     bool valid_ = false;
 };
 }  // namespace
-std::shared_ptr<UIPage> createSampleProcessPage(uint8_t track, uint8_t zone) {
-    return std::make_shared<SampleProcessPage>(track, zone);
+std::shared_ptr<UIPage> createSampleProcessPage(uint8_t voice, uint32_t voice_id, uint8_t zone) {
+    return std::make_shared<SampleProcessPage>(voice, voice_id, zone);
 }
 }  // namespace wavex_ui

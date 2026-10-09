@@ -80,6 +80,14 @@ class UIPadMapPage : public UIPage {
     bool multiple_ = false, spread_keys_ = true, follow_mode_ = false, mode_pending_ = false;
     lv_obj_t* picker_hint_ = nullptr;
     bool editable() const;
+    void bindVoice();
+    bool cursorMoved() const;
+    bool canCreate() const;
+    void finishNew(const WaveX::Protocol::VoiceZoneSyncMessage& created);
+    const char* withHint(const char* message) const;
+    uint8_t voice_slot_ = 0xFF;  ///< cursor Voice the models were Reset to
+    uint32_t voice_id_ = 0;
+    bool new_pending_ = false;  ///< a Track-addressed New awaits the reply naming the new Voice
     Cell pads_[16]{}, choices_[8]{};
 
     // Pad Map inspector (right, 420 px).

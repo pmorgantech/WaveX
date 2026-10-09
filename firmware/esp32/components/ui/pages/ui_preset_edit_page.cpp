@@ -5,7 +5,7 @@
 #include "../styles/ui_theme.h"
 #include "debug/console_command.h"
 #include "inter_mcu.h"
-#include "ui/current_track.h"
+#include "ui/current_cursor.h"
 #include "ui/preset_commands.h"
 #include "ui/ui_navigator.h"
 #include "ui/ui_pool_page.h"
@@ -31,7 +31,6 @@ constexpr int kRefTilesY = kListY + 8 * kRowH + 7 * kRowGap + 8;
 constexpr int kGlobalTilesY = kRefTilesY + kTileH + kTileGap;
 constexpr int kHintY = kGlobalTilesY + kTileH + 6;
 constexpr uint32_t kReadMs = 500;
-constexpr uint32_t kBindingsMs = 1000;
 constexpr uint32_t kPendingMs = 5000;
 constexpr uint32_t kErrorMs = 6000;
 // Columns of a ref row (x, width).
@@ -192,10 +191,6 @@ void UIPresetEditPage::onEnter(lv_obj_t* parent) {
     voice_names_.Reset();
     model_.Reset(slot_);
     alive_ = inter_mcu_backend_link_alive();
-    if (alive_) {
-        inter_mcu_request_track_binding(0xFF);  // which Tracks play this Preset
-        bindings_at_ = lv_tick_get();
-    }
     gone_ = false;
     refused_ = 0;
     setMessage("");
@@ -269,10 +264,8 @@ void UIPresetEditPage::service() {
         UINavigator::instance().refreshSoftkeys();
     }
     voice_names_.Service(alive_, lv_tick_get());
-    if (alive_ && since(bindings_at_) >= kBindingsMs) {
-        inter_mcu_request_track_binding(0xFF);
-        bindings_at_ = lv_tick_get();
-    }
+    if (select_pending_)
+        select_pending_ = !selectCursorVoice(row_);
     const uint8_t was_count = model_.Count();
     const bool was_ready = model_.Ready();
     PresetEditSyncMessage sync;
@@ -378,32 +371,29 @@ void UIPresetEditPage::pickVoice(bool replace) {
                                                 : "Pick a Voice to add as a new layer"));
 }
 
-// A Track that plays this Preset, preferring the current one: the Voice editors
-// address (Track, layer), and the Daisy resolves that through the Track's Preset.
-bool UIPresetEditPage::voiceTrack(uint8_t* track) const {
-    if (!model_.Present())
+// Makes the focused ref's Voice the cursor Voice (the Preset is left alone). The
+// Voice's id comes from the Voice Pool names, so this can be a few ticks late.
+bool UIPresetEditPage::selectCursorVoice(uint8_t row) {
+    if (!model_.Present() || row >= model_.Count())
         return false;
-    const uint32_t id = model_.State().id;
-    const uint8_t current = getCurrentTrack();
-    for (uint8_t i = 0; i < 16; ++i) {
-        const uint8_t t = static_cast<uint8_t>((current + i) % 16);
-        TrackBindingMessage binding;
-        if (inter_mcu_get_track_binding(t, &binding) && binding.preset_id == id &&
-            PresetBridge::HasPreset(binding)) {
-            if (track)
-                *track = t;
-            return true;
-        }
-    }
-    return false;
+    const uint8_t slot = model_.Ref(row).voice;
+    const char* name = voice_names_.Name(slot);  // queues the Pool page
+    const uint32_t id = voice_names_.Id(slot);
+    if (!name || !id)
+        return false;
+    CursorObject voice;
+    voice.slot = slot;
+    voice.id = id;
+    std::snprintf(voice.name, sizeof(voice.name), "%s", name);
+    setCurrentVoice(voice);
+    return true;
 }
 
+// The Voice editor works on the cursor Voice: no Track is needed, so a Preset no
+// Track plays can be edited too.
 void UIPresetEditPage::editVoice() {
-    uint8_t track = 0;
-    if (!alive_ || !model_.Ready() || row_ >= model_.Count() || !voiceTrack(&track))
+    if (!alive_ || !model_.Ready() || row_ >= model_.Count() || !selectCursorVoice(row_))
         return;
-    setCurrentTrack(track);  // a different Track resets the layer to 0 ...
-    setCurrentLayer(row_);   // ... so set the layer after it
     UINavigator::instance().setShift(false);
     UINavigator::instance().push(createVoicePage());
 }
@@ -412,6 +402,7 @@ void UIPresetEditPage::focusRow(int row) {
     if (!model_.Count())
         return;
     row_ = static_cast<uint8_t>(std::clamp(row, 0, static_cast<int>(model_.Count()) - 1));
+    select_pending_ = !selectCursorVoice(row_);
     render();
     UINavigator::instance().refreshSoftkeys();
 }
@@ -595,7 +586,7 @@ void UIPresetEditPage::render() {
         hint = "No Voices yet. Add Voice... stacks the first one.";
     else
         hint =
-            "Encoder edits the focused value; E1-E4 edit its group. Ref > selects a layer; Edit "
+            "Encoder edits the focused value; E1-E4 edit its group. Ref > selects a Voice; Edit "
             "Voice opens its Voice editor.";
     labelSet(hint_, hint);
     lv_obj_set_style_text_color(hint_, refused_ ? UI_COLOR_ERR : UI_COLOR_DIMMER, 0);
@@ -606,8 +597,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIPresetEditPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
     const bool ready = alive_ && !gone_ && model_.Ready();
     const bool has_row = row_ < model_.Count();
-    uint8_t track = 0;
-    const bool playable = voiceTrack(&track);
+    const bool known = has_row && voice_names_.Id(model_.Ref(row_).voice) != 0;
     keys[0] = {
         "Back", [] { UINavigator::instance().pop(); }, !model_.Dirty(), "Updating the Preset"};
     keys[1] = {
@@ -623,8 +613,8 @@ std::array<Softkey, NUM_SOFTKEYS> UIPresetEditPage::getSoftkeys() {
     keys[4] = {"Remove ref", [this] { removeRef(); }, ready && has_row, "Focus a ref first"};
     keys[5] = {"Edit Voice",
                [this] { editVoice(); },
-               ready && has_row && playable,
-               !has_row ? "Focus a ref first" : "Assign this Preset to a Track to edit its Voices",
+               ready && known,
+               !has_row ? "Focus a ref first" : "Waiting for the Voice",
                false,
                SoftkeyRole::Primary};
     return keys;
@@ -661,8 +651,7 @@ size_t UIPresetEditPage::consoleState(char* out, size_t cap, size_t len) {
     len = AppendKvInt(out, cap, len, "editsend", model_.Value(0, M::Send));
     len = AppendKvInt(out, cap, len, "editkeylo", model_.Value(row_, M::KeyLo));
     len = AppendKvInt(out, cap, len, "editkeyhi", model_.Value(row_, M::KeyHi));
-    len = AppendKvInt(out, cap, len, "editvol", model_.Value(row_, M::Volume));
-    return AppendKvInt(out, cap, len, "editlayer", getCurrentLayer());
+    return AppendKvInt(out, cap, len, "editvol", model_.Value(row_, M::Volume));
 }
 
 // ROW <n> focuses ref n (1-8); FIELD <n> focuses tile n (0-11); ADJUST <field>

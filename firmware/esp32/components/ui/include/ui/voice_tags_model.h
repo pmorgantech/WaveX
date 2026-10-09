@@ -3,14 +3,16 @@
 namespace wavex_ui {
 class VoiceTagsModel {
    public:
-    void Reset(uint8_t track) {
+    void Reset(uint8_t voice, uint32_t voice_id) {
         *this = {};
-        state_.track = track;
+        state_.voice = voice;
+        state_.voice_id = voice_id;
     }
     void Expect(uint32_t id) { expected_ = id; }
     bool Accept(const WaveX::Protocol::VoiceZoneSyncMessage& state) {
-        if (!expected_ || state.request_id != expected_ || state.track != state_.track ||
-            !state.revision || state.loaded > 1 || state.busy > 1)
+        if (!expected_ || state.request_id != expected_ || state.voice != state_.voice ||
+            state.voice_id != state_.voice_id || !state.revision || state.loaded > 1 ||
+            state.busy > 1)
             return false;
         const bool complete = pending_ && state.completed_request_id == pending_;
         const bool replaced = valid_ && state.revision != state_.revision;
@@ -40,8 +42,9 @@ class VoiceTagsModel {
     }
     WaveX::Protocol::VoiceOpMessage Request(uint32_t id) const {
         WaveX::Protocol::VoiceOpMessage request(
-            id, state_.track, WaveX::Protocol::VOICE_OP_SET_TAGS, "");
+            id, state_.voice, WaveX::Protocol::VOICE_OP_SET_TAGS, "");
         request.tags = draft_;
+        request.voice_id = state_.voice_id;
         request.revision = state_.revision;
         return request;
     }

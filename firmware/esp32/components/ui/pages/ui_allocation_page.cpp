@@ -5,6 +5,7 @@
 #include "../styles/ui_theme.h"
 #include "debug/console_command.h"
 #include "inter_mcu.h"
+#include "ui/current_cursor.h"
 #include "ui/current_track.h"
 #include "ui/ui_navigator.h"
 
@@ -36,8 +37,13 @@ constexpr int kLabelToControl = 34;
 // a taller local control height instead (see report: shared-file follow-up).
 constexpr int kControlHeight = UI_CONTROL_HEIGHT_LARGE;
 }  // namespace
-uint8_t UIAllocationPage::layer() const {
-    return scope_ == ALLOC_SOUND ? getCurrentLayer() : uint8_t{0};
+// Sound scope addresses the cursor Voice; Track scope the current Track.
+void UIAllocationPage::resetModel() {
+    voice_ = scope_ == ALLOC_SOUND ? getCurrentVoice() : CursorObject{};
+    model_.Reset(scope_, getCurrentTrack(), voice_.slot, voice_.id);
+}
+bool UIAllocationPage::noVoice() const {
+    return scope_ == ALLOC_SOUND && !voice_.valid();
 }
 void UIAllocationPage::onEnter(lv_obj_t* parent) {
     root_ = lv_obj_create(parent);
@@ -134,10 +140,11 @@ void UIAllocationPage::onExit() {
     seg_mode_ = Segmented{};
     seg_steal_ = Segmented{};
     cycle_limit_ = Cycle{};
-    model_.Reset(getCurrentTrack(), scope_, layer());
+    resetModel();
 }
 void UIAllocationPage::onTrackChanged() {
-    model_.Reset(getCurrentTrack(), scope_, layer());
+    resetModel();
+    off_track_ = false;
     pending_at_ = 0;
     timed_out_ = false;
     keys_ = UINT32_MAX;
@@ -147,22 +154,25 @@ void UIAllocationPage::onTrackChanged() {
     render();
 }
 void UIAllocationPage::read() {
-    if (!alive_)
+    if (!alive_ || noVoice())
         return;
     AllocationOpMessage request;
     request.request_id = nextId();
-    request.track = getCurrentTrack();
-    request.layer = layer();
+    request.track = scope_ == ALLOC_SOUND ? 0 : getCurrentTrack();
+    request.voice = voice_.slot == kCursorNoSlot ? 0 : voice_.slot;
+    request.voice_id = voice_.id;
     request.scope = scope_;
     if (inter_mcu_send_allocation(request) == ESP_OK)
         model_.Expect(request.request_id);
     read_at_ = lv_tick_get();
 }
 void UIAllocationPage::service() {
+    if (scope_ == ALLOC_SOUND && !getCurrentVoice().sameObject(voice_))
+        onTrackChanged();  // the cursor moved: address the new Voice
     const bool alive = inter_mcu_backend_link_alive();
     if (alive != alive_) {
         alive_ = alive;
-        model_.Reset(getCurrentTrack(), scope_, layer());
+        resetModel();
         pending_at_ = 0;
         if (alive)
             read();
@@ -174,7 +184,7 @@ void UIAllocationPage::service() {
     if (!model_.Pending())
         pending_at_ = 0;
     if (model_.Pending() && static_cast<uint32_t>(now - pending_at_) > 5000) {
-        model_.Reset(getCurrentTrack(), scope_, layer());
+        resetModel();
         pending_at_ = 0;
         timed_out_ = true;
         read();
@@ -303,13 +313,22 @@ void UIAllocationPage::render() {
         UINavigator::instance().refreshSoftkeys();
     }
 
+    off_track_ = scope_ == ALLOC_SOUND && !noVoice() && !currentVoiceOnTrack(getCurrentTrack());
+    char offTrack[64];
+    std::snprintf(offTrack,
+                  sizeof(offTrack),
+                  "Not on Track %u - notes play Track %u's Preset",
+                  trackDisplayNumber(getCurrentTrack()),
+                  trackDisplayNumber(getCurrentTrack()));
     const char* message = !alive_            ? ""
+                          : noVoice()        ? "No Voice selected"
                           : !model_.Valid()  ? "Reading polyphony..."
                           : !s.valid         ? "Load a Voice first."
                           : s.busy           ? "Voice loader busy."
                           : model_.Pending() ? "Applying..."
                           : timed_out_       ? "Edit not confirmed. Showing audio engine settings."
                           : s.error          ? "Edit rejected. Try again."
+                          : off_track_       ? offTrack
                                              : "";
     labelSet(hint_, message);
 

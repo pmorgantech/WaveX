@@ -18,6 +18,7 @@ class UIPadSoundPage : public UIPage {
 
    private:
     void service();
+    void resetModel();
     void read();
     void render();
     void adjust(uint8_t field, int delta);
@@ -28,6 +29,8 @@ class UIPadSoundPage : public UIPage {
     lv_obj_t* status_ = nullptr;
     lv_timer_t* timer_ = nullptr;
     uint8_t pad_ = 0;
+    uint8_t voice_slot_ = 0xFF;  ///< cursor Voice the model was Reset to
+    uint32_t voice_id_ = 0;
     uint32_t read_at_ = 0, pending_at_ = 0;
     uint32_t softkey_state_ = UINT32_MAX;
     bool alive_ = false, timed_out_ = false;

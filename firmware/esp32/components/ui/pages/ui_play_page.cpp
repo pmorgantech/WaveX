@@ -22,6 +22,18 @@ namespace wavex_ui {
 using namespace wavex_ui::palette;
 
 namespace {
+// The Track's own first Voice, from the binding the Daisy pushed. No Voice
+// (unbound Track or binding not known yet): 0xFF / 0, and nothing is requested.
+void trackFirstVoice(uint8_t track, uint8_t& voice, uint32_t& voice_id) {
+    WaveX::Protocol::TrackBindingMessage binding;
+    voice = 0xFF;
+    voice_id = 0;
+    if (inter_mcu_get_track_binding(track, &binding) &&
+        WaveX::Protocol::IsValidVoiceAddress(binding.pool_slot, binding.voice_id)) {
+        voice = binding.pool_slot;
+        voice_id = binding.voice_id;
+    }
+}
 
 constexpr int kMidiNoteMax = 127;
 const char* const kArpFields[] = {
@@ -149,7 +161,7 @@ void UIPlayPage::onEnter(lv_obj_t* parent) {
     }
     arp_.Reset(currentTrack());
     arp_alive_ = inter_mcu_backend_link_alive();
-    controls_.Reset(currentTrack());
+    resetControls(currentTrack());
     controls_alive_ = inter_mcu_backend_link_alive();
 
     root_ = lv_obj_create(parent);
@@ -737,12 +749,26 @@ bool UIPlayPage::parameterReady() const {
             controls_.Ready(static_cast<unsigned>(current_param_), lv_tick_get()));
 }
 
+void UIPlayPage::resetControls(uint8_t track) {
+    uint8_t voice;
+    uint32_t voice_id;
+    trackFirstVoice(track, voice, voice_id);
+    controls_.Reset(track, voice, voice_id);
+}
+
 void UIPlayPage::serviceParameters() {
     const bool alive = inter_mcu_backend_link_alive();
-    if (alive != controls_alive_ || controls_.Track() != currentTrack()) {
-        controls_.Reset(currentTrack());
+    // The knobs read the Track's own first Voice (from its binding), never the
+    // editor cursor; the binding can arrive or change after the Track does.
+    uint8_t voice;
+    uint32_t voice_id;
+    trackFirstVoice(currentTrack(), voice, voice_id);
+    if (alive != controls_alive_ || controls_.Track() != currentTrack() ||
+        controls_.Voice() != voice || controls_.VoiceId() != voice_id) {
+        controls_.Reset(currentTrack(), voice, voice_id);
         controls_alive_ = alive;
     }
+    const bool have_voice = voice_id != 0;
     if (!alive)
         return;
     const auto now = lv_tick_get();
@@ -757,19 +783,21 @@ void UIPlayPage::serviceParameters() {
     // Page-specific request namespace, monotonic across exit/re-entry.
     static uint32_t next_id = 0x504C0000;
     for (unsigned group = 0; group < 2; ++group) {
-        if (!controls_.Due(group, now))
+        if (!have_voice || !controls_.Due(group, now))
             continue;
         if (++next_id == 0)
             ++next_id;
         esp_err_t result;
         if (group == 0) {
             WaveX::Protocol::VoiceEditOpMessage request;
-            request.track = currentTrack();
+            request.voice = voice;
+            request.voice_id = voice_id;
             request.request_id = next_id;
             result = inter_mcu_send_voice_edit(request);
         } else {
             WaveX::Protocol::VoiceModOpMessage request;
-            request.track = currentTrack();
+            request.voice = voice;
+            request.voice_id = voice_id;
             request.request_id = next_id;
             result = inter_mcu_send_modulator(request);
         }
@@ -948,7 +976,7 @@ void UIPlayPage::onTrackChanged() {
     arp_.Reset(currentTrack());
     readArp();
     refreshArp();
-    controls_.Reset(currentTrack());
+    resetControls(currentTrack());
     serviceParameters();
     // The panel's Track -/+ stepped the shared Track; the binding request is
     // already on the wire, so only the labels need redrawing.

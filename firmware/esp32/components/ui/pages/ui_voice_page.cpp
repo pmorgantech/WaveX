@@ -7,6 +7,7 @@
 #include "../styles/ui_theme.h"
 #include "debug/console_command.h"
 #include "inter_mcu.h"
+#include "ui/current_cursor.h"
 #include "ui/current_track.h"
 #include "ui/ui_allocation_page.h"
 #include "ui/ui_global_lfo_page.h"
@@ -227,24 +228,85 @@ void UIVoicePage::seedValues() {
     values_seeded_ = true;
 }
 
-// Shared Track selection is also used by Play, Browser and Track pages.
-uint8_t UIVoicePage::currentTrack() const {
-    return display_track_;
+// The Voice every editor on this page addresses is the global cursor Voice
+// (ui/current_cursor.h). The models are Reset to it; a change of the cursor
+// re-Resets them (syncCursor), after any unsaved draft has settled.
+bool UIVoicePage::hasVoice() const {
+    return cursor_.valid();
+}
+
+// Notes and pads keep playing the current Track, so say so when the Voice being
+// edited is not one that Track's Preset plays.
+bool UIVoicePage::offTrack() const {
+    return hasVoice() && !currentVoiceOnTrack(getCurrentTrack());
+}
+
+void UIVoicePage::applyCursor(const CursorObject& voice) {
+    cursor_ = voice;
+    cursor_change_pending_ = false;
+    off_track_ = offTrack();
+    if (tags_page_)
+        tags_page_->onTrackChanged();
+    lfo_.Reset(cursor_.slot, cursor_.id);
+    if (lfoStage())
+        readLfo();
+    sound_.Reset(cursor_.slot, cursor_.id);
+    requested_action_ = 0;
+    action_read_id_ = 0;
+    readSound();
+    modulator_.Reset(cursor_.slot, cursor_.id);
+    modulator_.Select(stage_ != static_cast<int>(Stage::Mod),
+                      stage_ == static_cast<int>(Stage::Mod) ? selected_slot_ : selected_env_);
+    mod_pending_at_ = 0;
+    mod_timed_out_ = false;
+    if (modStage())
+        readModulator();
+    oscillator_.Reset(cursor_.slot, cursor_.id);
+    timed_out_ = false;
+    pending_at_ = 0;
+    readOscillator();
+    refreshHeader();
+    refreshParams();
+}
+
+// Follows the cursor: called every tick and when the Track changes (the cursor
+// follows the Track). A Voice change waits for an unsaved draft to settle, like
+// a Track change used to.
+void UIVoicePage::syncCursor() {
+    const CursorObject& now = getCurrentVoice();
+    if (!now.sameObject(cursor_)) {
+        if (draftActive() && alive_) {
+            cursor_change_pending_ = true;
+            return;
+        }
+        applyCursor(now);
+        return;
+    }
+    cursor_change_pending_ = false;
+    bool changed = false;
+    if (std::strcmp(now.name, cursor_.name) != 0) {
+        std::snprintf(cursor_.name, sizeof(cursor_.name), "%s", now.name);
+        changed = true;
+    }
+    if (offTrack() != off_track_) {
+        off_track_ = !off_track_;
+        changed = true;
+    }
+    if (changed)
+        refreshHeader();
 }
 
 void UIVoicePage::onEnter(lv_obj_t* parent) {
     lv_obj_clean(parent);
-    display_track_ = getCurrentTrack();
-    display_layer_ = getCurrentLayer();
-    layer_name_[0] = 0;
-    layer_name_id_ = layer_name_at_ = 0;
+    cursor_ = getCurrentVoice();
+    off_track_ = offTrack();
     if (tags_page_)
         tags_page_->onTrackChanged();
-    lfo_.Reset(display_track_, display_layer_);
-    sound_.Reset(display_track_, display_layer_);
+    lfo_.Reset(cursor_.slot, cursor_.id);
+    sound_.Reset(cursor_.slot, cursor_.id);
     requested_action_ = 0;
     action_read_id_ = 0;
-    track_change_pending_ = false;
+    cursor_change_pending_ = false;
     stage_ = 0;
     param_ = 0;
     editing_ = false;
@@ -310,9 +372,9 @@ void UIVoicePage::onEnter(lv_obj_t* parent) {
     // Entering this page reads the Track; only explicit edits mutate it.
     seedValues();
 
-    lfo_.Reset(currentTrack(), display_layer_);
-    oscillator_.Reset(currentTrack(), display_layer_);
-    modulator_.Reset(currentTrack(), display_layer_);
+    lfo_.Reset(cursor_.slot, cursor_.id);
+    oscillator_.Reset(cursor_.slot, cursor_.id);
+    modulator_.Reset(cursor_.slot, cursor_.id);
     selected_env_ = selected_slot_ = 0;
     mod_pending_at_ = 0;
     mod_timed_out_ = false;
@@ -334,11 +396,6 @@ void UIVoicePage::onEnter(lv_obj_t* parent) {
 void UIVoicePage::openBrowser() {
     if (!canLeave())
         return;
-    if (display_layer_ != 0) {
-        // Browse binds a Voice to the whole Track; it is not a layer edit.
-        refreshStatus("Browse replaces the Track's Preset: use layer 1");
-        return;
-    }
     if (auto page = createVoiceBrowserPage())
         UINavigator::instance().push(page);
 }
@@ -701,12 +758,6 @@ void UIVoicePage::selectStage(int stage) {
         refreshStatus("Updating sound...");
         return;
     }
-    if (display_layer_ != 0 && stage == static_cast<int>(Stage::Tags)) {
-        // Tags are written by Track slot, which names layer 1's Voice only.
-        lv_tabview_set_active(tabview_, stage_, LV_ANIM_OFF);
-        refreshStatus("Tags edit layer 1's Voice only");
-        return;
-    }
     stage_ = stage;
     readSound();
     if (lfoStage())
@@ -732,33 +783,26 @@ void UIVoicePage::selectStage(int stage) {
 // member because UIPage::contextLine() hands back a pointer the navigator
 // copies immediately.
 void UIVoicePage::refreshHeader() {
-    WaveX::Protocol::TrackBindingMessage binding;
-    const char* name = "Empty";
-    if (inter_mcu_get_track_binding(currentTrack(), &binding)) {
-        if (binding.name[0])
-            name = binding.name;
-        else if (binding.state == WaveX::Protocol::TRACK_BINDING_SAMPLE)
-            name = "Sample";
-        else if (binding.state == WaveX::Protocol::TRACK_BINDING_LOADING)
-            name = "Loading";
-    }
-    if (display_layer_ == 0) {
-        snprintf(context_line_,
-                 sizeof(context_line_),
-                 "Track %u / %.23s%s",
-                 trackDisplayNumber(currentTrack()),
-                 name,
-                 sound_.Dirty() ? " / Edited" : "");
+    const unsigned track = trackDisplayNumber(getCurrentTrack());
+    if (!hasVoice()) {
+        std::snprintf(context_line_, sizeof(context_line_), "No Voice selected");
     } else {
-        // A stacked Preset's other layer: name the Voice the editors address
-        // (the Daisy answers with that ref's Voice), not the Preset.
-        snprintf(context_line_,
-                 sizeof(context_line_),
-                 "Track %u / Layer %u: %.23s%s",
-                 trackDisplayNumber(currentTrack()),
-                 display_layer_ + 1u,
-                 layer_name_[0] ? layer_name_ : "...",
-                 sound_.Dirty() ? " / Edited" : "");
+        char chip[40];
+        formatVoiceChip(chip, sizeof(chip));
+        std::snprintf(context_line_,
+                      sizeof(context_line_),
+                      "%s / Track %u%s",
+                      chip,
+                      track,
+                      sound_.Dirty() ? " / Edited" : "");
+    }
+    // The hint yields to a status message, which is the more recent thing.
+    if (off_track_ && !status_[0]) {
+        std::snprintf(context_line_ + std::strlen(context_line_),
+                      sizeof(context_line_) - std::strlen(context_line_),
+                      " / Not on Track %u - notes play Track %u's Preset",
+                      track,
+                      track);
     }
     // A status message displaces the sample for as long as it is set: it is
     // the more recent thing the user did, and the header is the only place
@@ -894,7 +938,7 @@ EncoderBindings UIVoicePage::encoderBindings() {
         binding.owner = this;
         binding.parameter = i;
         binding.enabled =
-            alive_ && sound_.Editable() && !requested_action_ && !track_change_pending_;
+            alive_ && sound_.Editable() && !requested_action_ && !cursor_change_pending_;
         const bool mode = param.wire_param == kParamFilterMode;
         const bool model = param.wire_param == kParamFilterTopology;
         binding.coarse_step = mode || model ? 1 : 4;
@@ -925,7 +969,7 @@ EncoderBindings UIVoicePage::encoderBindings() {
 }
 
 void UIVoicePage::stepParam(int steps, int divisor) {
-    if (requested_action_ || track_change_pending_)
+    if (requested_action_ || cursor_change_pending_)
         return;
     Param params[kMaxParams];
     const int n = paramsForStage(static_cast<Stage>(stage_), params, kMaxParams);
@@ -1133,8 +1177,8 @@ std::array<Softkey, NUM_SOFTKEYS> UIVoicePage::getSoftkeys() {
     if (stage_ == static_cast<int>(Stage::Oscillator))
         keys[5] = {"Sample Map",
                    [this] { UINavigator::instance().push(createSampleMapPage()); },
-                   !oscillator_.Dirty() && !oscillator_.Pending() && display_layer_ == 0,
-                   display_layer_ ? "Sample Map edits layer 1's Voice only" : "Updating sound..."};
+                   !oscillator_.Dirty() && !oscillator_.Pending() && hasVoice(),
+                   hasVoice() ? "Updating sound..." : "No Voice selected"};
     if (modStage()) {
         const bool env = modulator_.Envelope();
         const bool navigating = !modulator_.Dirty() && !modulator_.Pending();
@@ -1206,13 +1250,15 @@ std::array<Softkey, NUM_SOFTKEYS> UIVoicePage::getShiftedSoftkeys() {
     keys[2] = {"Stage >", [this]() { moveStage(+1); }};
     keys[3] = {"Key Map", [this] { UINavigator::instance().push(createKeyMapPage()); }};
     keys[4] = {"Browse", [this] { openBrowser(); }};
-    keys[3].enabled = keys[4].enabled = !draftActive() && display_layer_ == 0;
-    keys[3].why = keys[4].why = display_layer_ ? "Edits layer 1's Voice only" : "Updating sound...";
+    keys[3].enabled = !draftActive() && hasVoice();
+    keys[4].enabled = !draftActive();
+    keys[3].why = hasVoice() ? "Updating sound..." : "No Voice selected";
+    keys[4].why = "Updating sound...";
     if (stage_ == static_cast<int>(Stage::Oscillator)) {
         const bool ready = alive_ && oscillator_.Editable();
         const bool navigating = !oscillator_.Dirty() && !oscillator_.Pending();
-        keys[3].enabled = navigating && display_layer_ == 0;
-        keys[3].why = display_layer_ ? "Edits layer 1's Voice only" : "Updating sound...";
+        keys[3].enabled = navigating && hasVoice();
+        keys[3].why = hasVoice() ? "Updating sound..." : "No Voice selected";
         keys[4] = {oscillator_.Snapshot().playback == 0   ? "Use Held"
                    : oscillator_.Snapshot().playback == 1 ? "Use Mirage"
                                                           : "Use Interp",
@@ -1236,38 +1282,9 @@ std::array<Softkey, NUM_SOFTKEYS> UIVoicePage::getShiftedSoftkeys() {
     return keys;
 }
 
+// The cursor follows the Track, so a Track change just means it may have moved.
 void UIVoicePage::onTrackChanged() {
-    if (draftActive() && alive_) {
-        track_change_pending_ = true;
-        return;
-    }
-    track_change_pending_ = false;
-    display_track_ = getCurrentTrack();
-    display_layer_ = getCurrentLayer();
-    layer_name_[0] = 0;
-    layer_name_id_ = layer_name_at_ = 0;
-    if (tags_page_)
-        tags_page_->onTrackChanged();
-    lfo_.Reset(display_track_, display_layer_);
-    if (lfoStage())
-        readLfo();
-    sound_.Reset(display_track_, display_layer_);
-    requested_action_ = 0;
-    action_read_id_ = 0;
-    readSound();
-    modulator_.Reset(currentTrack(), display_layer_);
-    modulator_.Select(stage_ != static_cast<int>(Stage::Mod),
-                      stage_ == static_cast<int>(Stage::Mod) ? selected_slot_ : selected_env_);
-    mod_pending_at_ = 0;
-    mod_timed_out_ = false;
-    if (modStage())
-        readModulator();
-    oscillator_.Reset(currentTrack(), display_layer_);
-    timed_out_ = false;
-    pending_at_ = 0;
-    readOscillator();
-    refreshHeader();
-    refreshParams();
+    syncCursor();
 }
 
 void UIVoicePage::tick(lv_timer_t* timer) {
@@ -1276,46 +1293,11 @@ void UIVoicePage::tick(lv_timer_t* timer) {
     page->serviceModulator();
     page->serviceLfo();
     page->serviceSound();
-    page->serviceLayerName();
-    if (page->track_change_pending_ && !page->draftActive())
-        page->onTrackChanged();
+    page->syncCursor();
     page->refreshBrowse();
 }
-// The Voice a non-zero layer plays is not in the Track binding (that names the
-// Preset), so ask the Daisy for the Track state of (Track, layer) and show its
-// Voice name in the header. A pending Preset edit that drops the layer reads
-// back as no Voice.
-void UIVoicePage::serviceLayerName() {
-    if (display_layer_ == 0) {
-        layer_name_[0] = 0;
-        layer_name_id_ = 0;
-        return;
-    }
-    WaveX::Protocol::TrackStateMessage reply;
-    if (layer_name_id_ && inter_mcu_get_track_state(&reply) && reply.request_id == layer_name_id_ &&
-        reply.track == display_track_ && reply.layer == display_layer_) {
-        char name[sizeof(layer_name_)];
-        std::snprintf(name, sizeof(name), "%s", reply.valid && reply.loaded ? reply.name : "");
-        layer_name_id_ = 0;
-        if (std::strcmp(name, layer_name_) != 0) {
-            std::snprintf(layer_name_, sizeof(layer_name_), "%s", name);
-            refreshHeader();
-        }
-    }
-    const uint32_t now = lv_tick_get();
-    if (alive_ && !layer_name_id_ && static_cast<uint32_t>(now - layer_name_at_) >= 1000) {
-        WaveX::Protocol::TrackStateRequest request;
-        request.request_id = layer_name_id_ = nextId();
-        request.track = display_track_;
-        request.layer = display_layer_;
-        if (inter_mcu_request_track_state(request) != ESP_OK)
-            layer_name_id_ = 0;
-        layer_name_at_ = now;
-    }
-}
-
 void UIVoicePage::readOscillator() {
-    if (!alive_)
+    if (!alive_ || !hasVoice())
         return;
     auto request = oscillator_.Request(nextId(), WaveX::Protocol::VOICE_OSC_GET);
     if (inter_mcu_send_oscillator(request) == ESP_OK)
@@ -1327,14 +1309,14 @@ void UIVoicePage::serviceOscillator() {
     const bool alive = inter_mcu_backend_link_alive();
     if (alive != alive_) {
         alive_ = alive;
-        lfo_.Reset(currentTrack(), display_layer_);
+        lfo_.Reset(cursor_.slot, cursor_.id);
         if (alive_ && lfoStage())
             readLfo();
-        oscillator_.Reset(currentTrack(), display_layer_);
-        sound_.Reset(currentTrack(), display_layer_);
+        oscillator_.Reset(cursor_.slot, cursor_.id);
+        sound_.Reset(cursor_.slot, cursor_.id);
         requested_action_ = 0;
         action_read_id_ = 0;
-        modulator_.Reset(currentTrack(), display_layer_);
+        modulator_.Reset(cursor_.slot, cursor_.id);
         modulator_.Select(stage_ != static_cast<int>(Stage::Mod),
                           stage_ == static_cast<int>(Stage::Mod) ? selected_slot_ : selected_env_);
         mod_pending_at_ = 0;
@@ -1364,7 +1346,7 @@ void UIVoicePage::serviceOscillator() {
         // The reply may be lost after a successful edit. Refresh, never retry
         // a mutation blindly or claim it failed.
         timed_out_ = true;
-        oscillator_.Reset(currentTrack(), display_layer_);
+        oscillator_.Reset(cursor_.slot, cursor_.id);
         pending_at_ = 0;
         changed = true;
         readOscillator();
@@ -1449,7 +1431,7 @@ void UIVoicePage::refreshOscillator() {
 }
 
 void UIVoicePage::readSound() {
-    if (!alive_)
+    if (!alive_ || !hasVoice())
         return;
     const auto request = sound_.Request(nextId(), WaveX::Protocol::VOICE_EDIT_GET);
     if (inter_mcu_send_voice_edit(request) == ESP_OK) {
@@ -1497,15 +1479,15 @@ void UIVoicePage::serviceSound() {
             } else if (!action_read_id_) {
                 requested_action_ = 0;
                 const auto lfo_index = lfo_.Index();
-                lfo_.Reset(currentTrack(), display_layer_);
+                lfo_.Reset(cursor_.slot, cursor_.id);
                 lfo_.Select(lfo_index);
                 if (lfoStage())
                     readLfo();
                 status_[0] = 0;
-                oscillator_.Reset(currentTrack(), display_layer_);
+                oscillator_.Reset(cursor_.slot, cursor_.id);
                 const bool envelope = modulator_.Envelope();
                 const uint8_t index = modulator_.Index();
-                modulator_.Reset(currentTrack(), display_layer_);
+                modulator_.Reset(cursor_.slot, cursor_.id);
                 modulator_.Select(envelope, index);
                 readOscillator();
                 readModulator();
@@ -1515,7 +1497,7 @@ void UIVoicePage::serviceSound() {
     const uint32_t now = lv_tick_get();
     if ((sound_.Pending() || requested_action_) &&
         static_cast<uint32_t>(now - sound_pending_at_) >= 5000) {
-        sound_.Reset(currentTrack(), display_layer_);
+        sound_.Reset(cursor_.slot, cursor_.id);
         requested_action_ = 0;
         action_read_id_ = 0;
         refreshStatus("Readback timed out; checking sound");
@@ -1535,7 +1517,7 @@ void UIVoicePage::serviceSound() {
 }
 
 void UIVoicePage::readLfo() {
-    if (!alive_)
+    if (!alive_ || !hasVoice())
         return;
     const auto r = lfo_.Request(nextId(), true);
     if (inter_mcu_send_voice_lfo(r) == ESP_OK)
@@ -1560,7 +1542,7 @@ void UIVoicePage::serviceLfo() {
     const uint32_t now = lv_tick_get();
     if (lfo_.Pending() && static_cast<uint32_t>(now - lfo_pending_at_) >= 5000) {
         const auto index = lfo_.Index();
-        lfo_.Reset(currentTrack(), display_layer_);
+        lfo_.Reset(cursor_.slot, cursor_.id);
         lfo_.Select(index);
         refreshStatus("Reply timed out; checking LFO");
         readLfo();
@@ -1657,7 +1639,7 @@ void UIVoicePage::refreshLfo() {
                                                    : "Route through Mod");
 }
 void UIVoicePage::readModulator() {
-    if (!alive_)
+    if (!alive_ || !hasVoice())
         return;
     const auto request = modulator_.Request(nextId(), true);
     if (inter_mcu_send_modulator(request) == ESP_OK)
@@ -1684,7 +1666,7 @@ void UIVoicePage::serviceModulator() {
     if (modulator_.Pending() && static_cast<uint32_t>(now - mod_pending_at_) >= 5000) {
         const bool envelope = modulator_.Envelope();
         const uint8_t index = modulator_.Index();
-        modulator_.Reset(currentTrack(), display_layer_);
+        modulator_.Reset(cursor_.slot, cursor_.id);
         modulator_.Select(envelope, index);
         mod_pending_at_ = 0;
         mod_timed_out_ = true;
@@ -1834,6 +1816,8 @@ void UIVoicePage::refreshModulator() {
 size_t UIVoicePage::consoleState(char* out, size_t cap, size_t len) {
     using namespace WaveX::Debug;
     len = AppendKvText(out, cap, len, "tab", kStageNames[stage_]);
+    len = AppendKvInt(out, cap, len, "voice", hasVoice() ? cursor_.slot : -1);
+    len = AppendKvInt(out, cap, len, "voiceid", cursor_.id);
     if (tagsStage() && tags_page_)
         return tags_page_->consoleState(out, cap, len);
     len = AppendKvInt(out, cap, len, "editready", alive_ && sound_.Ready());
@@ -1891,7 +1875,7 @@ size_t UIVoicePage::consoleState(char* out, size_t cap, size_t len) {
 bool UIVoicePage::consoleCommand(const char* args, char* reply, size_t cap) {
     if (tagsStage() && tags_page_ && std::strncmp(args, "TAB ", 4))
         return tags_page_->consoleCommand(args, reply, cap);
-    if (requested_action_ || track_change_pending_)
+    if (requested_action_ || cursor_change_pending_)
         return false;
     char name[16], extra;
     char tab[16];

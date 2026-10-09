@@ -8,6 +8,7 @@
 #include "modulator_model.h"
 #include "oscillator_model.h"
 #include "spi_protocol/protocol.h"
+#include "ui/current_cursor.h"
 #include "ui_page.h"
 #include "voice_edit_model.h"
 
@@ -105,13 +106,16 @@ class UIVoicePage : public UIPage {
     void selectLfo(int index);
     void refreshLfo();
     VoiceEditModel sound_;
-    uint8_t display_track_ = 0, display_layer_ = 0, requested_action_ = 0;
+    // The cursor Voice the models are Reset to; see syncCursor().
+    CursorObject cursor_;
+    bool off_track_ = false;
+    uint8_t requested_action_ = 0;
     uint32_t sound_read_at_ = 0, sound_pending_at_ = 0, action_read_id_ = 0;
-    bool track_change_pending_ = false;
-    // The Voice name of a non-zero layer, read from the Daisy for the header.
-    char layer_name_[24] = "";
-    uint32_t layer_name_id_ = 0, layer_name_at_ = 0;
-    void serviceLayerName();
+    bool cursor_change_pending_ = false;
+    bool hasVoice() const;
+    bool offTrack() const;
+    void syncCursor();
+    void applyCursor(const CursorObject& voice);
     void readSound();
     void serviceSound();
     void soundAction(uint8_t op);
@@ -173,7 +177,6 @@ class UIVoicePage : public UIPage {
     void moveParam(int delta);
     void sendParam(const Param& p);
     void seedValues();
-    uint8_t currentTrack() const;
 
     /// Parameters belonging to a stage, written into `out`.
     int paramsForStage(Stage s, Param* out, int max) const;

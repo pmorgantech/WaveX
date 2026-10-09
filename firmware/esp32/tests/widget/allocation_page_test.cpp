@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "inter_mcu.h"
+#include "ui/current_cursor.h"
 #include "ui/current_track.h"
 #include "ui/multi_touch_input.h"
 #include "ui/ui_allocation_page.h"
@@ -23,6 +24,10 @@ AllocationOpMessage last_request{};
 A::Policy backend_policy{};
 bool backend_inherited = true;
 bool backend_dirty = false;
+// The Track binding every Track reports: one Preset with these Voice refs.
+bool bound = true;
+uint8_t bound_voice = 3;
+uint32_t bound_voice_id = 30;
 uint32_t backend_revision = 1;
 
 uint32_t Tick() {
@@ -79,7 +84,11 @@ class AllocationPageTest : public ::testing::Test {
         backend_inherited = true;
         backend_dirty = false;
         backend_revision = 1;
+        bound = true;
+        bound_voice = 3;
+        bound_voice_id = 30;
         wavex_ui::setCurrentTrack(0);
+        wavex_ui::followCurrentTrack();
         page_ = std::make_shared<wavex_ui::UIAllocationPage>(ALLOC_TRACK);
         wavex_ui::UINavigator::instance().push(page_);
     }
@@ -124,6 +133,19 @@ esp_err_t inter_mcu_send_allocation(const AllocationOpMessage& request) {
     }
     return ESP_OK;
 }
+bool inter_mcu_get_track_binding(uint8_t track, TrackBindingMessage* out) {
+    if (!bound)
+        return false;
+    *out = TrackBindingMessage{};
+    out->track = track;
+    out->preset_slot = 1;
+    out->preset_id = 10;
+    out->pool_slot = bound_voice;
+    out->voice_id = bound_voice_id;
+    out->ref_count = 1;
+    out->ref_voices[0] = bound_voice;
+    return true;
+}
 bool inter_mcu_get_allocation(AllocationSyncMessage* out) {
     if (!last_request.request_id)
         return false;
@@ -132,6 +154,8 @@ bool inter_mcu_get_allocation(AllocationSyncMessage* out) {
     out->completed_request_id = last_request.request_id;
     out->revision = backend_revision;
     out->track = last_request.track;
+    out->voice = last_request.voice;
+    out->voice_id = last_request.voice_id;
     out->valid = 1;
     out->scope = last_request.scope;
     out->dirty = backend_dirty ? 1 : 0;
@@ -202,4 +226,48 @@ TEST_F(AllocationPageTest, VoiceLimitCyclePressSendsAllocSet) {
     Tap(buttons[0]);
     EXPECT_EQ(last_request.op, ALLOC_SET);
     EXPECT_EQ(backend_policy.limit, 1);
+}
+
+// Stage 7a: Track scope addresses the Track; Sound scope addresses the cursor Voice.
+TEST_F(AllocationPageTest, TrackScopeAddressesTheTrackAndNoVoice) {
+    wavex_ui::setCurrentTrack(5);
+    page_->onTrackChanged();
+    Advance(6);
+    EXPECT_EQ(last_request.scope, ALLOC_TRACK);
+    EXPECT_EQ(last_request.track, 5);
+    EXPECT_EQ(last_request.voice, 0);
+    EXPECT_EQ(last_request.voice_id, 0u);
+}
+
+TEST_F(AllocationPageTest, SoundScopeAddressesTheCursorVoice) {
+    wavex_ui::UINavigator::instance().pop();
+    page_ = std::make_shared<wavex_ui::UIAllocationPage>(ALLOC_SOUND);
+    wavex_ui::UINavigator::instance().push(page_);
+    Advance(6);
+    EXPECT_EQ(last_request.scope, ALLOC_SOUND);
+    EXPECT_EQ(last_request.track, 0);
+    EXPECT_EQ(last_request.voice, 3);
+    EXPECT_EQ(last_request.voice_id, 30u);
+    EXPECT_EQ(FindLabel(page_->root(), "Not on Track 1 - notes play Track 1's Preset"), nullptr);
+
+    // The cursor moves to a Voice the Track does not play: the page follows it
+    // and says notes still play the Track.
+    wavex_ui::setCurrentVoice({9, 77, "Unassigned"});
+    last_request = {};
+    Advance(6);
+    EXPECT_EQ(last_request.voice, 9);
+    EXPECT_EQ(last_request.voice_id, 77u);
+    EXPECT_EQ(last_request.track, 0);
+    EXPECT_NE(FindLabel(page_->root(), "Not on Track 1 - notes play Track 1's Preset"), nullptr);
+}
+
+TEST_F(AllocationPageTest, SoundScopeWithoutAVoiceSendsNothing) {
+    wavex_ui::clearCurrentVoice();
+    wavex_ui::UINavigator::instance().pop();
+    last_request = {};  // the fixture's Track-scope page already read
+    page_ = std::make_shared<wavex_ui::UIAllocationPage>(ALLOC_SOUND);
+    wavex_ui::UINavigator::instance().push(page_);
+    Advance(6);
+    EXPECT_EQ(last_request.request_id, 0u);
+    EXPECT_NE(FindLabel(page_->root(), "No Voice selected"), nullptr);
 }

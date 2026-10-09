@@ -12,15 +12,17 @@ class KeyMapModel {
     using Zone = WaveX::Protocol::VoiceKeyZone;
 
    public:
-    void Reset(uint8_t track) {
+    void Reset(uint8_t voice, uint32_t voice_id) {
         *this = KeyMapModel{};
-        state_.track = track;
+        state_.voice = voice;
+        state_.voice_id = voice_id;
     }
     void Expect(uint32_t id) { expected_ = id; }
     void MutationSent(uint32_t id) { pending_ = id; }
     bool Accept(const State& s) {
-        if (!expected_ || s.request_id != expected_ || s.track != state_.track || !s.revision ||
-            s.loaded > 1 || s.mode > 1 || s.busy > 1 || !std::memchr(s.name, 0, sizeof(s.name)))
+        if (!expected_ || s.request_id != expected_ || s.voice != state_.voice ||
+            s.voice_id != state_.voice_id || !s.revision || s.loaded > 1 || s.mode > 1 ||
+            s.busy > 1 || !std::memchr(s.name, 0, sizeof(s.name)))
             return false;
         for (const auto& z: s.zones)
             if (!WaveX::Protocol::IsValidKeyZoneRange(z))
@@ -98,7 +100,8 @@ class KeyMapModel {
         WaveX::Protocol::VoiceKeyMapOpMessage m;
         m.request_id = id;
         m.revision = state_.revision;
-        m.track = state_.track;
+        m.voice = state_.voice;
+        m.voice_id = state_.voice_id;
         m.zone = selected_;
         m.op = op;
         m.expected_sample = state_.zones[selected_].sample_id;

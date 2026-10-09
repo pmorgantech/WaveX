@@ -102,6 +102,7 @@ void UINavigator::push(std::shared_ptr<UIPage> page) {
         pill_shown_ = false;
 
         header_tabs_.create(header_, headerLayoutCb, this);
+        cursor_chips_.create(header_);
 
         // Output meters and engine CPU live in the header so they are visible
         // from every page, not just diagnostics.
@@ -254,9 +255,9 @@ void UINavigator::layoutHeader() {
     if (!title_label_ || !context_label_) {
         return;
     }
-    // Right to left: the meters are fixed, then the pill, then the tab strip.
-    // Whatever is left between the title and the first of those is the
-    // context line's; below a readable width it hides rather than showing
+    // Right to left: the meters are fixed, then the pill, then the tab strip, then
+    // the cursor chips. Whatever is left between the title and the first of those is
+    // the context line's; below a readable width it hides rather than showing
     // three dots and nothing else.
     int32_t right = UI_HEADER_STATUS_X - UI_HEADER_GAP;
     if (pill_shown_ && pill_) {
@@ -271,6 +272,16 @@ void UINavigator::layoutHeader() {
     }
     lv_obj_update_layout(title_label_);
     const int32_t x = lv_obj_get_x(title_label_) + lv_obj_get_width(title_label_) + UI_HEADER_GAP;
+    // Cursor chips: all three while the context line keeps a readable share; with less
+    // room only Track and Voice, taking the context line's space if that is all there is.
+    {
+        const bool has_context = header_context_[0] != '\0';
+        const int32_t room = right - x;
+        const int32_t reserve = has_context ? UI_HEADER_CRUMB_MIN_W + UI_HEADER_GAP : 0;
+        cursor_chips_.place(right, room - reserve, room);
+        if (!cursor_chips_.empty())
+            right = cursor_chips_.left() - UI_HEADER_GAP;
+    }
     const int32_t width = right - x;
     const bool show = header_context_[0] != '\0' && width >= UI_HEADER_CRUMB_MIN_W;
     const bool hidden = lv_obj_has_flag(context_label_, LV_OBJ_FLAG_HIDDEN);
@@ -285,6 +296,10 @@ void UINavigator::layoutHeader() {
 }
 
 void UINavigator::serviceNotices() {
+    // The global cursor moves from input handlers, bindings arriving and sessions
+    // changing; re-place the header only when a chip's text or presence changed.
+    if (cursor_chips_.refresh())
+        layoutHeader();
     WaveX::Protocol::SeqLockNoticeMessage notice;
     if (inter_mcu_take_lock_notice(&notice)) {
         lock_evictions_ = notice.count;

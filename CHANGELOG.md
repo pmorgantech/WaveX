@@ -13,6 +13,18 @@ versioning and release process.
 
 ### Added
 
+- Global cursor and global transport (Voice/Preset Stage 7a): the ESP32 holds a
+  current Preset and current Voice (slot plus the Daisy's boot-scoped identity)
+  beside the current Track and Sample. Selecting a Track sets the Preset to the
+  Track's Preset and the Voice to its first ref (none when it has no Preset);
+  focusing a Preset on the Presets page sets the Preset and its first ref
+  Voice; selecting a Voice (Voices page, a ref row in the Preset editor) sets
+  the Voice only; a backend session or epoch change clears both. The header
+  shows the cursor as chips (Track, Preset, Voice) left of the page's tabs; on a
+  crowded header the Preset chip hides first, then the Voice chip is clipped.
+  The PLAY_STOP panel key now starts and stops sequencer transport from any page
+  (it is no longer forwarded to pages; its LED already followed the transport).
+  The debug console STATE reply gains `cpreset`, `cvoice` and `transport`.
 - Bank 3.0 (Voice/Preset Stage 6c): a Bank (`.wxb`) now stores up to 128
   numbered Presets plus the Voices they reference, each Voice stored once in a
   Voice table; a Preset's references are rewritten to table indices on save and
@@ -93,6 +105,20 @@ versioning and release process.
 
 ### Changed
 
+- Voice editors address the current Voice (Voice/Preset Stage 7a, protocol 24):
+  the Voice edit, oscillator, LFO, modulation/envelope, Sound-scope allocation,
+  Key Map, Pad Map, Pad Sound, sample-process and Voice save/rename/tags/map-mode
+  messages name a Voice Pool slot, the Voice's boot-scoped id and the expected
+  revision (the Pool record's revision) instead of (Track, layer). The Daisy
+  refuses a stale id or revision and never edits a Voice that has taken over the
+  slot. Unassigned Voices are fully editable and republish nothing to Tracks;
+  edits of a played Voice still fan out to every (Track, layer) that plays it.
+  The 6b `layer` byte and its "first layer only" limits on Key Map, Sample Map,
+  Pad Sound, Tags and Browse are gone. `TrackBindingMessage` appends the first
+  Voice's id and name and every ref's Voice slot. Track allocation override, Arp,
+  MIDI, mix and the CC knobs stay Track-addressed. Editor note keys and pads
+  still play the current Track and the editors say so when the Voice is not on
+  it. `PROTOCOL_VERSION` is 24.
 - Stage 6c wire and format change: `PROTOCOL_VERSION` is 23 (Bank import,
   export, result and status messages carry Preset semantics; sizes in
   `inter-mcu-protocol.md`; both MCUs must be built together) and the Bank file is

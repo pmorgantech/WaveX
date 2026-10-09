@@ -11,7 +11,8 @@ TEST(VoiceModulatorProtocol, TypedEditsAndSnapshotRoundTrip) {
         VoiceModOpMessage in;
         in.request_id = 123;
         in.revision = 45;
-        in.track = 15;
+        in.voice = 127;
+        in.voice_id = 4000000000u;
         in.index = 2;
         in.op = op;
         in.envelope = {0, 600, .123456f, 2.5f};
@@ -30,7 +31,8 @@ TEST(VoiceModulatorProtocol, TypedEditsAndSnapshotRoundTrip) {
     in.request_id = 9;
     in.completed_request_id = 8;
     in.revision = 7;
-    in.track = 15;
+    in.voice = 127;
+    in.voice_id = 4000000000u;
     in.valid = 1;
     in.envelopes[2] = {1.5f, 3, .33f, 600};
     in.slots[7] = {16, 3, 32000, 1, 0};
@@ -45,6 +47,7 @@ TEST(VoiceModulatorProtocol, TypedEditsAndSnapshotRoundTrip) {
 TEST(VoiceModulatorProtocol, RejectsInvalidIdentityRangesAndNonFiniteValues) {
     VoiceModOpMessage m;
     m.request_id = 1;
+    m.voice_id = 1;
     m.revision = 2;
     m.op = VOICE_MOD_SET_ENV;
     ASSERT_TRUE(IsValidVoiceModOp(m));
@@ -55,7 +58,10 @@ TEST(VoiceModulatorProtocol, RejectsInvalidIdentityRangesAndNonFiniteValues) {
     bad.revision = 0;
     EXPECT_FALSE(IsValidVoiceModOp(bad));
     bad = m;
-    bad.track = 16;
+    bad.voice = WaveX::kVoicePoolCapacity;
+    EXPECT_FALSE(IsValidVoiceModOp(bad));
+    bad = m;
+    bad.voice_id = 0;
     EXPECT_FALSE(IsValidVoiceModOp(bad));
     bad = m;
     bad.envelope.attack_s = std::numeric_limits<float>::quiet_NaN();
@@ -92,6 +98,7 @@ TEST(VoiceModulatorProtocol, DestinationsRoundTripAndFutureIdsRemainRejected) {
     for (uint8_t destination = 0; destination <= 13; ++destination) {
         VoiceModOpMessage in;
         in.request_id = 1;
+        in.voice_id = 1;
         in.revision = 2;
         in.op = VOICE_MOD_SET_SLOT;
         in.slot = {17, destination, -12345, 1, 0};

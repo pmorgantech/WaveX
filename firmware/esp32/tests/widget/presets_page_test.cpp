@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "inter_mcu.h"
+#include "ui/current_cursor.h"
 #include "ui/current_track.h"
 #include "ui/ui_bank_grid_page.h"
 #include "ui/ui_navigator.h"
@@ -159,6 +160,8 @@ class PresetsPageTest : public ::testing::Test {
         Preset(1, 502, "Layered keys", PRESET_TYPE_MELODIC, {4, 9}, 1u << 1);
         Preset(4, 505, "Lonely", PRESET_TYPE_MELODIC, {}, 0);
         Preset(17, 518, "Pad stack", PRESET_TYPE_MELODIC, {9, 4, 0}, 0);
+        Voice(20, "Far voice");  // on the second Voice Pool page
+        Preset(5, 506, "Far", PRESET_TYPE_MELODIC, {20}, 0);
         Bind(6, 0);
         Bind(1, 1);
         generation = 1;
@@ -174,6 +177,9 @@ class PresetsPageTest : public ::testing::Test {
         bank_status.loaded = 1;
         wavex_ui::picker_chosen = nullptr;
         wavex_ui::setCurrentTrack(2);
+        wavex_ui::followCurrentTrack();
+        wavex_ui::clearCurrentVoice();
+        wavex_ui::clearCurrentPreset();
         page = std::make_shared<wavex_ui::UIPresetsPage>();
         wavex_ui::UINavigator::instance().push(page);
         Advance(10);
@@ -321,7 +327,7 @@ std::shared_ptr<UIPage> createVoicePickerPage(UIPoolPage::PickCallback chosen, c
 
 TEST_F(PresetsPageTest, ReadsTheGridAndListsTheFocusedPresetsVoicesByName) {
     EXPECT_TRUE(Has("presetready=1")) << State();
-    EXPECT_TRUE(Has("presetcount=4"));
+    EXPECT_TRUE(Has("presetcount=5"));
     Command("FOCUS 2");
     Advance(3);
     EXPECT_TRUE(Has("presetname=Layered_keys"));
@@ -389,4 +395,50 @@ TEST_F(PresetsPageTest, SaveAsBankIsOfferedOnlyWhenThereArePresetsToSave) {
     EXPECT_EQ(Label(5, true), "Save as Bank...");
     EXPECT_FALSE(page->getShiftedSoftkeys()[5].enabled);
     EXPECT_EQ(page->getShiftedSoftkeys()[5].why, "No Presets to save");
+}
+
+// Focusing a Preset moves the cursor: the Preset and its first ref's Voice (Stage 7a).
+TEST_F(PresetsPageTest, FocusingAPresetSetsThePresetAndItsFirstRefVoice) {
+    Command("FOCUS 2");
+    Advance(4);
+    EXPECT_EQ(wavex_ui::getCurrentPreset().slot, 1);
+    EXPECT_EQ(wavex_ui::getCurrentPreset().id, 502u);
+    EXPECT_STREQ(wavex_ui::getCurrentPreset().name, "Layered keys");
+    EXPECT_EQ(wavex_ui::getCurrentVoice().slot, 4);  // first ref
+    EXPECT_EQ(wavex_ui::getCurrentVoice().id, 1004u);
+    EXPECT_STREQ(wavex_ui::getCurrentVoice().name, "Rhodes");
+    Command("FOCUS 18");
+    Advance(4);
+    EXPECT_EQ(wavex_ui::getCurrentPreset().slot, 17);
+    EXPECT_EQ(wavex_ui::getCurrentVoice().slot, 9);
+    EXPECT_EQ(wavex_ui::getCurrentVoice().id, 1009u);
+    Command("FOCUS 5");  // a Preset with no refs: no Voice
+    Advance(4);
+    EXPECT_EQ(wavex_ui::getCurrentPreset().slot, 4);
+    EXPECT_FALSE(wavex_ui::getCurrentVoice().valid());
+}
+
+TEST_F(PresetsPageTest, AVoiceTheCacheDoesNotKnowYetIsFilledInWithoutOverwritingAPick) {
+    Command("FOCUS 6");  // its Voice is on a Voice Pool page not read yet
+    for (unsigned i = 0; i < 10 && wavex_ui::getCurrentPreset().slot != 5; ++i)
+        Advance(1);
+    ASSERT_EQ(wavex_ui::getCurrentPreset().slot, 5);
+    Advance(6);
+    EXPECT_EQ(wavex_ui::getCurrentVoice().slot, 20);
+    EXPECT_EQ(wavex_ui::getCurrentVoice().id, 1020u);
+
+    // Another Preset, but the user picks a Voice before the name arrives.
+    Command("FOCUS 18");
+    Advance(4);
+    Command("FOCUS 6");
+    for (unsigned i = 0; i < 10 && wavex_ui::getCurrentPreset().slot != 5; ++i)
+        Advance(1);
+    ASSERT_EQ(wavex_ui::getCurrentPreset().slot, 5);
+    wavex_ui::CursorObject picked;
+    picked.slot = 3;
+    picked.id = 77;
+    wavex_ui::setCurrentVoice(picked);
+    Advance(10);
+    EXPECT_EQ(wavex_ui::getCurrentVoice().slot, 3);
+    EXPECT_EQ(wavex_ui::getCurrentVoice().id, 77u);
 }

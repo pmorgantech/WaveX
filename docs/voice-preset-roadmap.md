@@ -64,6 +64,12 @@ Sample -> Voice -> Preset -> Track (Pattern rows, Songs, Scenes unchanged)
 12. **Tracks always use Presets.** A Track binds a Preset slot or nothing; it
     never binds a Voice directly.
 13. **Drum steps** store a 16-pad mask with per-pad velocity (Stage 4).
+14. **Modes live on the root screen.** Browse, Edit and Play are three root
+    cards. The six jump keys keep their current legends and meanings, and
+    there is no panel hardware change (2026-10-09).
+15. **REC means sequencer record only.** From any page it arms or disarms
+    live recording on the current Track. Sampling keeps its own Record
+    control on the Sample pages (2026-10-09).
 
 ## What exists today
 
@@ -324,16 +330,55 @@ As built 2026-10-09:
 
 ### Stage 7 — UI model
 
-- Make three modes visible at the root: **Browse / Edit / Play**.
-- Add a global cursor of current Preset, current Voice and current Sample.
-  Edits apply to the selection.
-- Give PLAY_STOP and REC global transport meaning.
-- Split pages that currently mix browse, edit and play (Project, Instrument,
-  Sounds/Pool, Sample Map, Play) so that each answers one question.
+Design (2026-10-09), in two commits.
+
+**Stage 7a — global cursor and transport.**
+
+- The ESP32 holds a global cursor: current Track (exists), current Preset,
+  current Voice and current Sample (exists).
+- How the cursor moves:
+  - Selecting a Track sets the current Preset to that Track's Preset, and
+    the current Voice to that Preset's first ref.
+  - Selecting a Preset (Presets page) sets the current Preset and its first
+    ref Voice.
+  - Selecting a Voice (Voices page, Preset editor ref row) sets the current
+    Voice only.
+- The header shows the cursor as chips.
+- Voice editors (every Voice tab, Key Map, Sample Map, Pad Map, Pad Sound,
+  Tags) address the **current Voice by Voice slot**, with its boot-scoped
+  identity and expected revision. They no longer address (Track, layer).
+- Unassigned Voices are editable. The Stage 6b layer gating and the layer
+  byte on Voice ops go away.
+- Live edits still republish to every (Track, layer) that plays the Voice.
+- Playing notes from an editor plays the current Track. If the current Voice
+  is not in that Track's Preset, the editor says so. Bounded audition
+  without a Track remains a later item.
+- PLAY_STOP is global: transport start/stop from any page, with its LED
+  showing the transport state.
+
+Stage 7a built 2026-10-09. The cursor is `ui/current_cursor.h`; the Voice
+messages carry a Voice slot, id and revision (protocol 24); the header shows
+Track, Preset and Voice chips; PLAY_STOP is global. Host tests only; panel
+checks are open under HV-050 (050i).
+
+**Stage 7b — Browse / Edit / Play root.**
+
+The root is reorganised into three visible modes, with one job per screen:
+
+| Mode | Contents |
+|---|---|
+| Browse | Lists that set the cursor and organise objects: Presets, Voices, Samples, Patterns, Songs, Projects, Banks |
+| Edit | One editor per object type, each acting on the cursor: Preset, Voice, Sample, Pattern, Track setup |
+| Play | Performance surface: pads/keys, transport, mixer, scenes, arp and main knobs |
+
+Pages that currently mix jobs (Project, Voice editor Browse, Sample Map
+audition, Play page parameter edits) are split along these lines. Settings
+and Diagnostics sit outside the three modes. The modes are root-screen cards
+(decision 14), and REC is global sequencer record (decision 15).
 
 ## Open decisions
 
-None outstanding as of 2026-10-08.
+None outstanding as of 2026-10-09.
 
 ## Recorded concerns
 

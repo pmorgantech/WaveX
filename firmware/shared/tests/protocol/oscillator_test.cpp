@@ -13,7 +13,8 @@ TEST(OscillatorProtocol, SettingsAndReadbackRoundTrip) {
         VoiceOscOpMessage in;
         in.request_id = 123;
         in.revision = 456;
-        in.track = 15;
+        in.voice = 127;
+        in.voice_id = 4000000000u;
         in.op = op;
         in.value = {1.75f, -48, 100, 0, 1};
         ASSERT_TRUE(IsValidVoiceOscOp(in));
@@ -29,7 +30,8 @@ TEST(OscillatorProtocol, SettingsAndReadbackRoundTrip) {
     in.request_id = 123;
     in.completed_request_id = 122;
     in.revision = 789;
-    in.track = 15;
+    in.voice = 127;
+    in.voice_id = 4000000000u;
     in.valid = 1;
     in.zones = 32;
     in.playback = 2;
@@ -44,6 +46,7 @@ TEST(OscillatorProtocol, SettingsAndReadbackRoundTrip) {
 TEST(OscillatorProtocol, RejectsInvalidIdentityRangesAndNonFiniteValues) {
     VoiceOscOpMessage m;
     m.request_id = 1;
+    m.voice_id = 1;
     m.revision = 2;
     m.op = VOICE_OSC_SET;
     ASSERT_TRUE(IsValidVoiceOscOp(m));
@@ -54,7 +57,10 @@ TEST(OscillatorProtocol, RejectsInvalidIdentityRangesAndNonFiniteValues) {
     bad.revision = 0;
     EXPECT_FALSE(IsValidVoiceOscOp(bad));
     bad = m;
-    bad.track = 16;
+    bad.voice = WaveX::kVoicePoolCapacity;
+    EXPECT_FALSE(IsValidVoiceOscOp(bad));
+    bad = m;
+    bad.voice_id = 0;
     EXPECT_FALSE(IsValidVoiceOscOp(bad));
     bad = m;
     bad.value.level = std::numeric_limits<float>::quiet_NaN();
@@ -79,6 +85,7 @@ TEST(OscillatorProtocol, RejectsInvalidIdentityRangesAndNonFiniteValues) {
 TEST(OscillatorProtocol, PreservesCompleteStoredSettingsRange) {
     VoiceOscOpMessage m;
     m.request_id = 1;
+    m.voice_id = 1;
     m.revision = 1;
     m.op = VOICE_OSC_SET;
     m.value.level = 64;
@@ -91,6 +98,7 @@ TEST(OscillatorProtocol, MonoDefaultsOffAndRejectsNonBooleanValues) {
     VoiceOscOpMessage m;
     EXPECT_EQ(m.value.mono, 0);
     m.request_id = m.revision = 1;
+    m.voice_id = 1;
     m.op = VOICE_OSC_SET;
     m.value.mono = 1;
     EXPECT_TRUE(IsValidVoiceOscOp(m));
@@ -101,6 +109,7 @@ TEST(OscillatorProtocol, MonoDefaultsOffAndRejectsNonBooleanValues) {
 TEST(OscillatorProtocol, PlaybackModeIsIndependentAndRejectsUnknownModes) {
     VoiceOscOpMessage m;
     m.request_id = m.revision = 1;
+    m.voice_id = 1;
     m.op = VOICE_OSC_SET_PLAYBACK;
     for (uint8_t mode: {0, 1, 2}) {
         m.playback = mode;

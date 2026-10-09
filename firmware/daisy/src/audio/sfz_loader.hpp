@@ -121,38 +121,48 @@ const Wxv::VoiceFile& BankSnapshot();
 // Parent directory must already exist; destination is never overwritten.
 bool BeginProjectSnapshot(uint8_t track, const char* destination);
 uint8_t ProjectSnapshotError();  // meaningful after Busy() becomes false
-bool ReadSampleEditBinding(uint8_t track, uint8_t zone, SampleEditBinding& out);
+// Voice-slot addressing (protocol 24): the zone of the Voice at `voice` whose
+// boot-scoped id is `voice_id`. A stale id reads and replaces nothing.
+bool ReadSampleEditBinding(uint8_t voice, uint32_t voice_id, uint8_t zone, SampleEditBinding& out);
 bool ReplaceSampleEditBinding(SamplePool& pool,
-                              uint8_t track,
+                              uint8_t voice,
+                              uint32_t voice_id,
                               uint8_t zone,
                               const SampleEditBinding& expected,
                               const Zone& replacement,
                               bool edited);
 // Returns true only for a newly applied edit; caller republishes all LinkedTracks.
-WaveX::Protocol::VoiceOscSyncMessage ReadOscState(uint8_t track, uint8_t layer = 0);
-WaveX::Protocol::VoiceEditSyncMessage ReadEditState(uint8_t track, uint8_t layer = 0);
+// The Voice editors address a Voice slot plus its boot-scoped id (protocol 24).
+// A reply for a stale address answers valid = 0; a mutation for one is refused.
+WaveX::Protocol::VoiceOscSyncMessage ReadOscState(uint8_t voice, uint32_t voice_id);
+WaveX::Protocol::VoiceEditSyncMessage ReadEditState(uint8_t voice, uint32_t voice_id);
 Allocation::Override TrackAllocation(uint8_t track);
-WaveX::Protocol::AllocationSyncMessage ReadAllocationState(uint8_t track,
-                                                           uint8_t scope,
-                                                           uint8_t layer = 0);
+// `scope` ALLOC_SOUND reads the Voice (track must be 0); ALLOC_TRACK reads the
+// Track's override (voice and voice_id must be 0 / 0).
+WaveX::Protocol::AllocationSyncMessage ReadAllocationState(uint8_t scope,
+                                                           uint8_t track,
+                                                           uint8_t voice,
+                                                           uint32_t voice_id);
 bool OnAllocationOp(const WaveX::Protocol::AllocationOpMessage& request);
 bool OnEditOp(const WaveX::Protocol::VoiceEditOpMessage& request);
 WaveX::Protocol::VoiceArpSyncMessage ReadArpState(uint8_t track);
 bool OnArpOp(const WaveX::Protocol::VoiceArpOpMessage& request, bool external_busy = false);
 bool OnLfoOp(const WaveX::Protocol::VoiceLfoOpMessage& request);
-WaveX::Protocol::VoiceLfoSyncMessage ReadLfoState(uint8_t track, uint8_t layer = 0);
+WaveX::Protocol::VoiceLfoSyncMessage ReadLfoState(uint8_t voice, uint32_t voice_id);
 bool OnModOp(const WaveX::Protocol::VoiceModOpMessage& request);
-WaveX::Protocol::VoiceModSyncMessage ReadModState(uint8_t track, uint8_t layer = 0);
+WaveX::Protocol::VoiceModSyncMessage ReadModState(uint8_t voice, uint32_t voice_id);
 bool OnOscOp(const WaveX::Protocol::VoiceOscOpMessage& request);
 bool OnKeyMapOp(const WaveX::Protocol::VoiceKeyMapOpMessage& request);
 bool OnPadSoundOp(const WaveX::Protocol::VoicePadSoundOpMessage& request);
 void OnTrackStateRequest(const WaveX::Protocol::TrackStateRequest& request);
 void PumpEditorReply();  // retained pad-map reply; main loop only
 bool TrackLoading(uint8_t track);
-// The Track whose voices must be hard-stopped before the load can release
-// what that Track held, or 0xFF when no stop is pending. The engine asks the
-// callback to StopTrack() it and calls ConfirmVoicesStopped() on the ack.
-uint8_t VoiceStopTrack();
+// A load or PCM-replacing edit waits for the callback to stop the voices it would
+// release. VoiceStopMask() lists those Tracks (every Track that plays the Voice;
+// none for an unassigned Voice, whose stop is then immediate). The engine asks
+// the callback to stop them and calls ConfirmVoicesStopped() on the ack.
+bool VoiceStopPending();
+uint16_t VoiceStopMask();
 void ConfirmVoicesStopped(SamplePool& pool, SampleMemMgr& memory);
 
 // Boot compatibility: runs the same cooperative state machine to completion
@@ -186,12 +196,20 @@ bool TrackLoaded(uint8_t track);
 // first free slot for kNoVoice. Move exchanges two slots; no Track changes
 // sound, so no stop is needed. Rename bumps the sound's revision.
 const VoicePool* WorkingVoices();
-uint32_t TrackVoiceId(uint8_t track, uint8_t layer = 0);
-// `layer` is the Preset ref (0-7) of `track` whose Voice is meant.
-uint16_t LinkedTracks(uint8_t track, uint8_t layer = 0);
-// Preset refs (layers) of linked Track `track` that play the Voice Track `edited`
-// addresses; bit i = ref i. At least layer 0 for the edited Track itself.
-uint8_t LinkedLayers(uint8_t edited, uint8_t track, uint8_t edited_layer = 0);
+// The Track's first Voice: its boot-scoped id (0 = none) and Voice Pool slot (0xFF = none).
+uint32_t TrackVoiceId(uint8_t track);
+uint8_t TrackVoiceSlot(uint8_t track);
+// Tracks that play the Track's first Voice (or just `track` when it has none).
+uint16_t LinkedTracks(uint8_t track);
+// Tracks, and per Track the Preset refs (bit i = ref i), that play the Voice at
+// Voice Pool slot `slot`. Both are empty for an unassigned Voice.
+uint16_t VoiceTracks(uint8_t slot);
+// The Voice Pool slot each ref of the Track's Preset names, in order; returns the ref count.
+uint8_t TrackRefVoices(uint8_t track, uint8_t (&slots)[kMaxPresetRefs]);
+uint8_t VoiceLayers(uint8_t slot, uint8_t track);
+// Preset refs (layers) of linked Track `track` that play the first Voice of Track
+// `edited`; bit i = ref i. At least layer 0 for the edited Track itself.
+uint8_t LinkedLayers(uint8_t edited, uint8_t track);
 uint8_t TrackLayers(uint8_t track);  // every ref of the Track's Preset (bit i = ref i)
 // A Track binds a Preset, never a Voice: AssignVoice (id 0 unbinds) gives the
 // Track a one-ref Preset named after the Voice (Tracks::BindVoice, the Stage 6a
@@ -254,8 +272,11 @@ void PrepareSequencerVoices(SequencerVoiceMap& map, uint16_t tracks = 0xFFFFu);
 // take a track rather than writing one engine-wide value.
 bool SetVoiceSoundFilter(uint8_t track, const VoiceSoundFilter& filter);
 bool SetVoiceEnv(uint8_t track, const VoiceEnv& env);
-const VoiceSoundFilter* GetVoiceSoundFilter(uint8_t track, uint8_t layer = 0);
-const VoiceEnv* GetVoiceEnv(uint8_t track, uint8_t layer = 0);
+const VoiceSoundFilter* GetVoiceSoundFilter(uint8_t track);
+const VoiceEnv* GetVoiceEnv(uint8_t track);
+// The same for the Voice at Voice Pool slot `voice_slot` (null when empty).
+const VoiceSoundFilter* VoiceFilterAt(uint8_t voice_slot);
+const VoiceEnv* VoiceEnvAt(uint8_t voice_slot);
 // `layer` is the Preset ref (0-7) whose Voice the values describe.
 void PrepareLiveParams(uint8_t track, uint8_t layer, VoiceLiveParams& live);
 
@@ -268,7 +289,12 @@ void PrepareLiveParams(uint8_t track, uint8_t layer, VoiceLiveParams& live);
 // callback storage, independent of the main-loop Voice record. A
 // published edit never mutates a table currently being evaluated. Reset()
 // initializes these mailboxes before audio starts.
-bool SetModSlot(uint8_t track, uint8_t mod_slot_index, const ModSlot& value);
+// Voice-addressed (slot, id, expected revision); a stale address changes nothing.
+bool SetModSlot(uint8_t voice,
+                uint32_t voice_id,
+                uint32_t revision,
+                uint8_t mod_slot_index,
+                const ModSlot& value);
 // Modulation tables are keyed by (Track, layer) like live params: layer is the
 // Preset ref (0-7), and each layer uses its own Voice's mod slots. The returned
 // table stays valid until the next GetModSlots call for the same (Track, layer).

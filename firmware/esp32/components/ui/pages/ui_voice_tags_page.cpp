@@ -5,8 +5,10 @@
 #include "components/ui_value_tile.h"
 #include "debug/console_command.h"
 #include "inter_mcu.h"
+#include "ui/current_cursor.h"
 #include "ui/current_track.h"
 #include "ui/ui_navigator.h"
+#include "ui/voice_cursor_hint.h"
 #include "ui/voice_tags_model.h"
 #include "ui_theme.h"
 
@@ -71,10 +73,10 @@ class TagsPage final : public UIPage {
         if (root_)
             lv_obj_delete(root_);
         root_ = label_ = nullptr;
-        model_.Reset(getCurrentTrack());
+        resetModel();
     }
     void onTrackChanged() override {
-        model_.Reset(getCurrentTrack());
+        resetModel();
         alive_ = inter_mcu_backend_link_alive();
         received_ = 0;
         message_ = "Choose categories, then Apply. Save the Voice to keep tags on card.";
@@ -138,10 +140,17 @@ class TagsPage final : public UIPage {
 
    private:
     bool ready() const { return alive_ && model_.Ready() && lv_tick_get() - received_ < 1500; }
+    void resetModel() {
+        const auto& voice = getCurrentVoice();
+        slot_ = voice.valid() ? voice.slot : kCursorNoSlot;
+        id_ = voice.valid() ? voice.id : 0;
+        model_.Reset(slot_, id_);
+    }
     void read() {
-        if (!alive_)
+        if (!alive_ || !id_)
             return;
-        VoiceOpMessage q(nextId(), getCurrentTrack(), VOICE_OP_GET_PAD_MAP, "");
+        VoiceOpMessage q(nextId(), slot_, VOICE_OP_GET_PAD_MAP, "");
+        q.voice_id = id_;
         if (inter_mcu_send_voice_edit(q) == ESP_OK)
             model_.Expect(q.request_id);
         read_at_ = lv_tick_get();
@@ -159,14 +168,16 @@ class TagsPage final : public UIPage {
     }
     void service() {
         const bool alive = inter_mcu_backend_link_alive();
-        if (alive != alive_) {
+        const auto& cursor = getCurrentVoice();
+        if (alive != alive_ || (cursor.valid() ? cursor.slot : kCursorNoSlot) != slot_ ||
+            (cursor.valid() ? cursor.id : 0) != id_) {
             onTrackChanged();
         }
         VoiceZoneSyncMessage state;
         if (alive_ && inter_mcu_get_voice_map(&state) && model_.Accept(state))
             received_ = lv_tick_get();
         if (model_.Pending() && lv_tick_get() - pending_at_ > 5000) {
-            model_.Reset(getCurrentTrack());
+            resetModel();
             message_ = "Edit not confirmed; reading current tags. No automatic retry.";
             read();
         }
@@ -182,14 +193,19 @@ class TagsPage final : public UIPage {
                 tiles_[i], model_.Draft() & WaveX::VoiceTags::Mask(i) ? "On" : "Off", true);
             valueTileSetFocus(tiles_[i], i == focus_);
         }
+        char hint[80];
+        const bool off_track = formatVoiceNotOnTrackHint(hint, sizeof(hint));
         const char* text = !alive_                  ? "Audio engine disconnected"
+                           : !id_                   ? "No Voice selected"
                            : !model_.State().loaded ? "Load a Voice first."
                            : model_.Pending()       ? "Applying tags..."
                            : model_.State().error
                                ? "Edit rejected; check current Voice and try again."
                                : message_;
-        if (std::strcmp(lv_label_get_text(label_), text))
-            lv_label_set_text(label_, text);
+        char line[200];
+        std::snprintf(line, sizeof(line), "%s%s%s", text, off_track ? "\n" : "", hint);
+        if (std::strcmp(lv_label_get_text(label_), line))
+            lv_label_set_text(label_, line);
         UINavigator::instance().refreshSoftkeys();
     }
     VoiceTagsModel model_;
@@ -198,6 +214,8 @@ class TagsPage final : public UIPage {
     lv_timer_t* timer_ = nullptr;
     uint32_t read_at_ = 0, pending_at_ = 0, received_ = 0;
     uint8_t focus_ = 0;
+    uint8_t slot_ = kCursorNoSlot;  ///< cursor Voice the model was Reset to
+    uint32_t id_ = 0;
     bool alive_ = false;
     const char* message_ = "";
 };

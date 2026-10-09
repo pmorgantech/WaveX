@@ -19,7 +19,7 @@ namespace wavex_ui {
 // (PresetEditModel), so a refusal such as the 128-key limit is shown and the
 // values fall back to what the Daisy holds. The page does not browse Voices
 // beyond the ref picker and does not play notes; "Edit Voice" opens the Voice
-// editor on the focused ref's layer.
+// editor on the focused ref's Voice (the cursor Voice).
 class UIPresetEditPage : public UIPage {
    public:
     static constexpr uint8_t kRows = WaveX::kMaxPresetRefs;
@@ -71,7 +71,7 @@ class UIPresetEditPage : public UIPage {
     void setMessage(const char* text);
     void pickVoice(bool replace);
     void serviceDeferred();
-    bool voiceTrack(uint8_t* track) const;
+    bool selectCursorVoice(uint8_t row);
     void editVoice();
     void removeRef();
 
@@ -83,7 +83,8 @@ class UIPresetEditPage : public UIPage {
     lv_obj_t* hint_ = nullptr;
     lv_timer_t* timer_ = nullptr;
     uint32_t id_ = 0;  // the Preset the caller opened, to notice a slot reused under us
-    uint32_t read_at_ = 0, pending_at_ = 0, bindings_at_ = 0;
+    uint32_t read_at_ = 0, pending_at_ = 0;
+    bool select_pending_ = false;  // the focused ref's Voice id is not known yet
     // A Voice chosen in the picker (which closes before it calls back), sent
     // once the model holds a fresh Preset: an add, or a replace of row replace_row_.
     int16_t deferred_voice_ = -1;

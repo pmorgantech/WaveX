@@ -23,6 +23,7 @@ TEST(VoiceEditorProtocol, NewPadSaveAndReadRequestsRoundTrip) {
         in.pad_index = 15;
         in.pad_choke = 7;
         in.pad_sample_id = 0x7654;
+        in.voice_id = 0xCAFEF00Du;
         std::array<uint8_t, 512> wire{};
         ASSERT_GT(
             ProtocolHandler::CreatePacket(wire.data(), wire.size(), MSG_VOICE_OP, &in, sizeof(in)),
@@ -36,7 +37,8 @@ TEST(VoiceEditorProtocol, PadIdentityAndMutationOutcomeRoundTrip) {
     VoiceZoneSyncMessage in;
     in.request_id = 0x1234;
     in.completed_request_id = 0xABCD;
-    in.track = 15;
+    in.voice = 127;
+    in.voice_id = 0x8765ABCDu;
     in.tags = 0x93;
     in.revision = 0xDCBA9876;
     in.loaded = 1;
@@ -69,7 +71,9 @@ TEST(VoiceEditorProtocol, NamesCannotEscapeVoiceDirectoryOrTruncate) {
 TEST(VoiceEditorProtocol, PadSoundOperationsAndEffectiveReplyRoundTrip) {
     for (uint8_t op = PAD_SOUND_GET; op <= PAD_SOUND_SUSTAIN; ++op) {
         VoicePadSoundOpMessage in{0x12345678,
-                                  15,
+                                  127,
+                                  0xCAFEF00Du,
+                                  0xABCDEF34u,
                                   15,
                                   op,
                                   65530,
@@ -84,8 +88,21 @@ TEST(VoiceEditorProtocol, PadSoundOperationsAndEffectiveReplyRoundTrip) {
             ProtocolHandler::ParseMessage(wire.data(), MSG_VOICE_PAD_SOUND_OP, &out, sizeof(out)));
         EXPECT_EQ(std::memcmp(&in, &out, sizeof(in)), 0);
     }
-    VoicePadSoundSyncMessage in{
-        100, 99, 15, 15, 1, 0, VOICE_ERROR_BUSY, 1, 65530, 4321, 25, 750, 350};
+    VoicePadSoundSyncMessage in{100,
+                                99,
+                                127,
+                                0xCAFEF00Du,
+                                0xABCDEF34u,
+                                15,
+                                1,
+                                0,
+                                VOICE_ERROR_BUSY,
+                                1,
+                                65530,
+                                4321,
+                                25,
+                                750,
+                                350};
     std::array<uint8_t, 128> wire{};
     ASSERT_GT(ProtocolHandler::CreatePacket(
                   wire.data(), wire.size(), MSG_VOICE_PAD_SOUND_SYNC, &in, sizeof(in)),
@@ -96,9 +113,9 @@ TEST(VoiceEditorProtocol, PadSoundOperationsAndEffectiveReplyRoundTrip) {
     EXPECT_EQ(std::memcmp(&in, &out, sizeof(in)), 0);
 }
 TEST(VoiceEditorProtocol, PadAllocationOperationsValidateRangesAndSyncRoundTrips) {
-    EXPECT_EQ(PROTOCOL_VERSION, 23u);
+    EXPECT_EQ(PROTOCOL_VERSION, 24u);
     const auto op = [](uint8_t kind, uint16_t value) {
-        return VoicePadSoundOpMessage{7, 3, 15, kind, 12, value};
+        return VoicePadSoundOpMessage{7, 3, 99, 5, 15, kind, 12, value};
     };
     for (uint16_t v = 0; v <= 8; ++v) {
         EXPECT_TRUE(IsValidPadSoundOp(op(PAD_SOUND_LIMIT, v))) << v;
@@ -114,8 +131,9 @@ TEST(VoiceEditorProtocol, PadAllocationOperationsValidateRangesAndSyncRoundTrips
     auto no_sample = op(PAD_SOUND_LIMIT, 1);
     no_sample.sample_id = 0;
     EXPECT_FALSE(IsValidPadSoundOp(no_sample));
-    VoicePadSoundSyncMessage in{100, 99, 15, 15, 1, 0, 0, 0, 65530, 4321, 25, 750, 350, 8, 7, 1};
-    EXPECT_EQ(sizeof(in), 27u);
+    VoicePadSoundSyncMessage in{
+        100, 99, 127, 0xCAFEF00Du, 0xABCDEF34u, 15, 1, 0, 0, 0, 65530, 4321, 25, 750, 350, 8, 7, 1};
+    EXPECT_EQ(sizeof(in), 35u);
     std::array<uint8_t, 128> wire{};
     ASSERT_GT(ProtocolHandler::CreatePacket(
                   wire.data(), wire.size(), MSG_VOICE_PAD_SOUND_SYNC, &in, sizeof(in)),
@@ -129,13 +147,21 @@ TEST(VoiceEditorProtocol, PadAllocationOperationsValidateRangesAndSyncRoundTrips
     EXPECT_EQ(out.protect, 1);
 }
 TEST(VoiceEditorProtocol, PadSoundRejectsMalformedIdentityAndRanges) {
-    const VoicePadSoundOpMessage valid{1, 0, 0, PAD_SOUND_CUTOFF, 1, 20000};
+    const VoicePadSoundOpMessage valid{1, 0, 1, 1, 0, PAD_SOUND_CUTOFF, 1, 20000};
     auto bad = valid;
     bad.request_id = 0;
     EXPECT_FALSE(IsValidPadSoundOp(bad));
     bad = valid;
-    bad.track = 16;
+    bad.voice = WaveX::kVoicePoolCapacity;
     EXPECT_FALSE(IsValidPadSoundOp(bad));
+    bad = valid;
+    bad.voice_id = 0;
+    EXPECT_FALSE(IsValidPadSoundOp(bad));
+    bad = valid;
+    bad.revision = 0;  // every mutation names the expected Voice revision
+    EXPECT_FALSE(IsValidPadSoundOp(bad));
+    bad.op = PAD_SOUND_GET;  // a read does not
+    EXPECT_TRUE(IsValidPadSoundOp(bad));
     bad = valid;
     bad.pad = 16;
     EXPECT_FALSE(IsValidPadSoundOp(bad));
@@ -165,7 +191,7 @@ TEST(VoiceEditorProtocol, PadSoundRejectsMalformedIdentityAndRanges) {
 }
 
 TEST(VoiceEditorProtocol, TrackSettingsAndRequestIdentityRoundTrip) {
-    TrackStateRequest request{0x12345678, 15, 7}, decoded_request{};
+    TrackStateRequest request{0x12345678, 15}, decoded_request{};
     std::array<uint8_t, 128> wire{};
     ASSERT_GT(ProtocolHandler::CreatePacket(
                   wire.data(), wire.size(), MSG_TRACK_STATE_REQ, &request, sizeof(request)),
@@ -176,7 +202,6 @@ TEST(VoiceEditorProtocol, TrackSettingsAndRequestIdentityRoundTrip) {
     TrackStateMessage state{}, decoded{};
     state.request_id = request.request_id;
     state.track = 15;
-    state.layer = 7;
     state.valid = state.loaded = 1;
     state.mode = 1;
     state.midi_in = TRACK_MIDI_IN_OMNI;

@@ -9,7 +9,8 @@ using wavex_ui::ModulatorModel;
 namespace {
 VoiceModSyncMessage snapshot() {
     VoiceModSyncMessage s;
-    s.track = 3;
+    s.voice = 3;
+    s.voice_id = 77;
     s.request_id = 10;
     s.revision = 7;
     s.valid = 1;
@@ -21,7 +22,7 @@ VoiceModSyncMessage snapshot() {
 }
 ModulatorModel model() {
     ModulatorModel m;
-    m.Reset(3);
+    m.Reset(3, 77);
     m.Expect(10);
     EXPECT_TRUE(m.Accept(snapshot()));
     return m;
@@ -33,7 +34,7 @@ TEST(ModulatorModel, IdentityAndNonfiniteEnvelopeCannotReplaceState) {
     s.request_id++;
     EXPECT_FALSE(m.Accept(s));
     s = snapshot();
-    s.track++;
+    s.voice++;
     EXPECT_FALSE(m.Accept(s));
     s = snapshot();
     s.envelopes[2].sustain = std::numeric_limits<float>::quiet_NaN();
@@ -176,13 +177,21 @@ TEST(ModulatorModel, RetiredDestinationIdsCannotBeSelected) {
     EXPECT_FALSE(m.Set(1, 8));
     EXPECT_TRUE(m.Set(1, VOICE_MOD_LFO1_RATE));
 }
-TEST(ModulatorModel, AddressesItsLayerAndRejectsAnotherLayersSnapshot) {
+// Stage 7a: the model addresses a Voice (slot + boot-scoped id), not a Track layer.
+TEST(ModulatorModel, AddressesAnUnassignedVoiceAndRejectsAnotherId) {
     ModulatorModel m;
-    m.Reset(3, 1);
+    m.Reset(9, 77);
     m.Expect(10);
     auto s = snapshot();
-    EXPECT_FALSE(m.Accept(s));  // layer 0 snapshot for a layer 1 model
-    s.layer = 1;
+    EXPECT_FALSE(m.Accept(s));  // another Voice's snapshot
+    s.voice = 9;
+    s.voice_id = 78;
+    EXPECT_FALSE(m.Accept(s));  // right slot, reused by another Voice
+    s.voice_id = 77;
     ASSERT_TRUE(m.Accept(s));
-    EXPECT_EQ(m.Request(11, true).layer, 1);
+    const auto request = m.Request(11, true);
+    EXPECT_EQ(request.voice, 9);
+    EXPECT_EQ(request.voice_id, 77u);
+    EXPECT_EQ(request.revision, 7u);
+    EXPECT_TRUE(IsValidVoiceModOp(request));
 }

@@ -547,6 +547,8 @@ TEST_F(MessageDispatchTest, SetModSlotOpReachesAudioEngine) {
     // the same MSG_VOICE_OP/VoiceOpMessage as SFZ probe/load, distinguished by
     // `op` - it reaches the same dispatch record as any other VoiceOpMessage.
     VoiceOpMessage op(99, 5, 2, 6 /*SRC_LFO1*/, 1 /*DEST_CUTOFF*/, -12345, 2 /*CURVE_S*/, 1);
+    op.voice_id = 0xC0FFEE01u;  // protocol 24: `slot` is a Voice slot, named with its id
+    op.revision = 41;
     Dispatch(MSG_VOICE_OP, op);
 
     ASSERT_EQ(GetDispatchRecord().voice_ops.size(), 1u);
@@ -554,6 +556,8 @@ TEST_F(MessageDispatchTest, SetModSlotOpReachesAudioEngine) {
     EXPECT_EQ(got.request_id, 99u);
     EXPECT_EQ(got.slot, 5);
     EXPECT_EQ(got.op, VOICE_OP_SET_MOD_SLOT);
+    EXPECT_EQ(got.voice_id, 0xC0FFEE01u);
+    EXPECT_EQ(got.revision, 41u);
     EXPECT_EQ(got.mod_slot_index, 2);
     EXPECT_EQ(got.mod_source, 6);
     EXPECT_EQ(got.mod_dest, 1);
@@ -824,7 +828,7 @@ TEST_F(MessageDispatchTest, PatternFileRequestIsDispatchedOnlyAtItsExactWireSize
 }
 
 TEST_F(MessageDispatchTest, PadSoundRequestRoutesOnlyExactPayload) {
-    VoicePadSoundOpMessage m{123, 15, 15, PAD_SOUND_CUTOFF, 32, 1250};
+    VoicePadSoundOpMessage m{123, 127, 7, 9, 15, PAD_SOUND_CUTOFF, 32, 1250};
     Dispatch(MSG_VOICE_PAD_SOUND_OP, m);
     ASSERT_EQ(GetDispatchRecord().pad_sound_ops.size(), 1u);
     EXPECT_EQ(GetDispatchRecord().pad_sound_ops[0].value, 1250);

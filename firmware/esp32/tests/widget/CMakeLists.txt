@@ -55,14 +55,18 @@ target_compile_definitions(lvgl_host PUBLIC LV_CONF_PATH="${LVGL_HOST_CONF}")
 # renderer makes these tests take seconds rather than milliseconds.
 target_compile_options(lvgl_host PRIVATE -w -O1)
 
-# The navigation chrome as one unit: navigator, header tab strip, softkey bar
-# and the shared styles they draw with. Anything that links one of them needs
-# all four.
+# The navigation chrome as one unit: navigator, header tab strip, cursor chips
+# (with the cursor and current Track they read), softkey bar and the shared styles
+# they draw with. Anything that links one of them needs all of them.
 set(WAVEX_CHROME_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/ui_navigator.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/ui_header_tabs.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/ui_cursor_chips.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/current_cursor.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/current_track.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/ui_softkey_bar.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/styles/ui_styles.cpp)
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/styles/ui_styles.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/stubs/chrome_stubs.cpp)
 
 foreach(test_source IN LISTS widget_tests)
     cmake_path(GET test_source STEM test_name)
@@ -137,12 +141,25 @@ foreach(test_source IN LISTS widget_tests)
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/include)
     endif()
 
+    if(test_name STREQUAL "current_cursor_test")
+        file(GLOB CURSOR_FONTS ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/fonts/wavex_mono_*.c)
+        target_sources(${test_name} PRIVATE
+            ${WAVEX_CHROME_SOURCES}
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/ui_tab_group.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/ui_tab_host_page.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/multi_touch_input.cpp
+            ${CURSOR_FONTS})
+        target_include_directories(${test_name} PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/stubs
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/include)
+    endif()
+
     if(test_name STREQUAL "input_dispatcher_test")
         file(GLOB INPUT_FONTS ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/fonts/wavex_mono_*.c)
         target_sources(${test_name} PRIVATE
             ${WAVEX_CHROME_SOURCES}
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/input_dispatcher.cpp
-            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/current_track.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/transport_control.cpp
             ${INPUT_FONTS})
         target_include_directories(${test_name} PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/stubs
@@ -208,6 +225,7 @@ foreach(test_source IN LISTS widget_tests)
             else()
                 set(WAVEX_PAGE_SOURCE ui_play_page.cpp)
                 target_sources(${test_name} PRIVATE
+                    ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/current_cursor.cpp
                     ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/ui_tab_group.cpp
                     ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/encoder_strip.cpp)
             endif()
@@ -268,7 +286,6 @@ foreach(test_source IN LISTS widget_tests)
         target_sources(${test_name} PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/pages/${WAVEX_PAGE_SOURCE}
             ${WAVEX_CHROME_SOURCES}
-            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/current_track.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/styles/ui_theme.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/ui_name_sheet.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/ui_controls.cpp
@@ -285,7 +302,6 @@ foreach(test_source IN LISTS widget_tests)
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/ui_menu_page.cpp
             ${WAVEX_CHROME_SOURCES}
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/ui_controls.cpp
-            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/current_track.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/styles/ui_theme.cpp
             ${MAIN_MENU_FONTS})
         target_include_directories(${test_name} PRIVATE
@@ -305,7 +321,6 @@ foreach(test_source IN LISTS widget_tests)
         target_sources(${test_name} PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/pages/ui_track_page.cpp
             ${WAVEX_CHROME_SOURCES}
-            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/current_track.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/styles/ui_theme.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/ui_controls.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/ui_value_tile.cpp
@@ -314,6 +329,28 @@ foreach(test_source IN LISTS widget_tests)
         target_include_directories(${test_name} PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui
             ${CMAKE_CURRENT_SOURCE_DIR}/stubs
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/include)
+    endif()
+
+    if(test_name STREQUAL "voice_page_test")
+        file(GLOB VOICE_PAGE_FONTS
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/fonts/wavex_mono_*.c)
+        # The Voice editor page and the shared widgets it builds its stages from.
+        # The pages it pushes (browser, key map, ...) are stubbed by the test.
+        target_sources(${test_name} PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/pages/ui_voice_page.cpp
+            ${WAVEX_CHROME_SOURCES}
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/styles/ui_theme.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/ui_tab_group.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/encoder_strip.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/ui_controls.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/ui_dial.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/ui_value_tile.cpp
+            ${VOICE_PAGE_FONTS})
+        target_include_directories(${test_name} PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui
+            ${CMAKE_CURRENT_SOURCE_DIR}/stubs
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/frontend_contracts/include
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/include)
     endif()
 
@@ -326,7 +363,7 @@ foreach(test_source IN LISTS widget_tests)
         target_sources(${test_name} PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/pages/ui_allocation_page.cpp
             ${WAVEX_CHROME_SOURCES}
-            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/current_track.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/current_cursor.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/styles/ui_theme.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/ui_controls.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/multi_touch_input.cpp
@@ -371,7 +408,6 @@ foreach(test_source IN LISTS widget_tests)
         target_sources(${test_name} PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/ui_settings_page.cpp
             ${WAVEX_CHROME_SOURCES}
-            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/current_track.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/ui_status_strip.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/styles/ui_theme.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/ui_controls.cpp
@@ -395,7 +431,6 @@ foreach(test_source IN LISTS widget_tests)
         target_sources(${test_name} PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/pages/ui_pad_map_page.cpp
             ${WAVEX_CHROME_SOURCES}
-            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/current_track.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/styles/ui_theme.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/ui_controls.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/ui_value_tile.cpp

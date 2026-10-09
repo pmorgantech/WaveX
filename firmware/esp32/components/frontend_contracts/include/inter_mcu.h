@@ -285,8 +285,12 @@ esp_err_t inter_mcu_send_voice_op(uint32_t request_id,
 // ModSlotFlags values (mod_matrix.hpp) - that header is Daisy audio-engine
 // code the ESP32 side does not build against, so this takes the raw wire
 // bytes directly, the same way MidiCcMessage's `cc` is a raw byte here.
+// Voice-addressed (protocol 24): the Voice slot, its boot-scoped id and the
+// revision the sender last saw.
 esp_err_t inter_mcu_send_mod_slot(uint32_t request_id,
                                   uint8_t voice_slot,
+                                  uint32_t voice_id,
+                                  uint32_t revision,
                                   uint8_t mod_slot_index,
                                   uint8_t source,
                                   uint8_t dest,
@@ -424,6 +428,8 @@ bool inter_mcu_get_key_map(WaveX::Protocol::VoiceKeyMapSyncMessage* out);
 esp_err_t inter_mcu_send_pad_sound(const WaveX::Protocol::VoicePadSoundOpMessage& request);
 void inter_mcu_store_pad_sound(const WaveX::Protocol::VoicePadSoundSyncMessage& state);
 bool inter_mcu_get_pad_sound(WaveX::Protocol::VoicePadSoundSyncMessage* out);
+// Voice-addressed ops (SAVE, SET_NAME, SET_PAD_SAMPLE, GET_PAD_MAP, SET_TAGS,
+// SET_MAP_MODE) carry a Voice slot + id; New/New Keyboard carry a Track.
 esp_err_t inter_mcu_send_voice_edit(const WaveX::Protocol::VoiceOpMessage& request);
 void inter_mcu_store_voice_map(const WaveX::Protocol::VoiceZoneSyncMessage& map);
 bool inter_mcu_get_voice_map(WaveX::Protocol::VoiceZoneSyncMessage* out);

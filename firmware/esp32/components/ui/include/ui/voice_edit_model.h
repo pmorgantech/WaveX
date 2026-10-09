@@ -26,10 +26,10 @@ class VoiceEditModel {
     };
 
    public:
-    void Reset(uint8_t track, uint8_t layer = 0) {
+    void Reset(uint8_t voice, uint32_t voice_id) {
         *this = {};
-        state_.track = track;
-        state_.layer = layer;
+        state_.voice = voice;
+        state_.voice_id = voice_id;
     }
     void AdoptRevision(uint32_t revision) {
         if (valid_)
@@ -53,9 +53,9 @@ class VoiceEditModel {
     bool Accept(const State& s) {
         if (valid_ && static_cast<int32_t>(s.revision - state_.revision) < 0)
             return false;
-        if (!expected_ || s.request_id != expected_ || s.track != state_.track ||
-            s.layer != state_.layer || !s.revision || s.valid > 1 || s.busy > 1 || s.dirty > 1 ||
-            s.reserved || s.reserved_tail[0] || s.reserved_tail[1] ||
+        if (!expected_ || s.request_id != expected_ || s.voice != state_.voice ||
+            s.voice_id != state_.voice_id || !s.revision || s.valid > 1 || s.busy > 1 ||
+            s.dirty > 1 || s.reserved || s.reserved_tail[0] || s.reserved_tail[1] ||
             s.filter_type > WaveX::Protocol::VOICE_FILTER_NOTCH ||
             s.filter_topology >= WaveX::Protocol::VOICE_FILTER_TOPOLOGY_COUNT ||
             s.filter_slope > WaveX::Protocol::VOICE_FILTER_SLOPE_24 ||
@@ -141,8 +141,8 @@ class VoiceEditModel {
         WaveX::Protocol::VoiceEditOpMessage r;
         r.request_id = id;
         r.revision = state_.revision;
-        r.track = state_.track;
-        r.layer = state_.layer;
+        r.voice = state_.voice;
+        r.voice_id = state_.voice_id;
         r.op = op;
         r.sound = desired_;
         if (op == WaveX::Protocol::VOICE_EDIT_FILTER_SETTINGS) {

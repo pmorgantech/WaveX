@@ -101,6 +101,8 @@ bool inter_mcu_get_voice_map(WaveX::Protocol::VoiceZoneSyncMessage*);
 // any other widget test yet, so it was not part of this stub until now.
 esp_err_t inter_mcu_send_key_map(const WaveX::Protocol::VoiceKeyMapOpMessage&);
 bool inter_mcu_get_key_map(WaveX::Protocol::VoiceKeyMapSyncMessage*);
+esp_err_t inter_mcu_send_pad_sound(const WaveX::Protocol::VoicePadSoundOpMessage&);
+bool inter_mcu_get_pad_sound(WaveX::Protocol::VoicePadSoundSyncMessage*);
 
 esp_err_t inter_mcu_send_seq_transport(const WaveX::Protocol::SeqTransportMessage&);
 esp_err_t inter_mcu_send_seq_slot_edit(const WaveX::Protocol::SeqSlotEditMessage&);
@@ -115,6 +117,10 @@ esp_err_t inter_mcu_send_voice_edit(const WaveX::Protocol::VoiceEditOpMessage&);
 esp_err_t inter_mcu_send_modulator(const WaveX::Protocol::VoiceModOpMessage&);
 bool inter_mcu_get_voice_edit(WaveX::Protocol::VoiceEditSyncMessage*);
 bool inter_mcu_get_modulator(WaveX::Protocol::VoiceModSyncMessage*);
+esp_err_t inter_mcu_send_oscillator(const WaveX::Protocol::VoiceOscOpMessage&);
+bool inter_mcu_get_oscillator(WaveX::Protocol::VoiceOscSyncMessage*);
+esp_err_t inter_mcu_send_voice_lfo(const WaveX::Protocol::VoiceLfoOpMessage&);
+bool inter_mcu_get_voice_lfo(WaveX::Protocol::VoiceLfoSyncMessage*);
 
 esp_err_t inter_mcu_send_allocation(const WaveX::Protocol::AllocationOpMessage& request);
 bool inter_mcu_get_allocation(WaveX::Protocol::AllocationSyncMessage* out);

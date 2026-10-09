@@ -500,9 +500,9 @@ Project
 SDRAM), `Track.preset_id`, Preset flattening into each Track's prepared keys
 (128 per Track), layer-keyed live edits, Program Change to Preset slots, the
 Project 3.2 format and protocol 21's Preset messages are built and host-tested.
-A Track no longer binds a Voice: the Voice editors address (Track, layer),
-which the Daisy resolves through the bound Preset to a Voice slot (layer 0, the
-first ref, unless the Preset editor opened another), and every path that used to
+A Track no longer binds a Voice: since Stage 7a the Voice editors address a Voice
+slot, its boot-scoped id and the expected revision (the ESP32's current Voice),
+so an unassigned Voice is editable, and every path that used to
 bind a Voice makes a one-ref Preset (the Voices page's Assign; the Presets page
 and Preset editor, Stage 6b, build and bind multi-ref Presets). The
 subsections below still describe the Voice Pool in terms of Tracks "referencing

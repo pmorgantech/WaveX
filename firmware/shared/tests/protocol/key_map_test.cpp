@@ -11,7 +11,8 @@ TEST(KeyMapProtocol, OperationsAndSparseSnapshotRoundTrip) {
         VoiceKeyMapOpMessage in;
         in.request_id = 123456;
         in.revision = 789;
-        in.track = 15;
+        in.voice = 127;
+        in.voice_id = 4000000000u;
         in.zone = 31;
         in.op = op;
         in.expected_sample = 65000;
@@ -30,7 +31,8 @@ TEST(KeyMapProtocol, OperationsAndSparseSnapshotRoundTrip) {
     in.request_id = 88;
     in.completed_request_id = 77;
     in.revision = 55;
-    in.track = 15;
+    in.voice = 127;
+    in.voice_id = 4000000000u;
     in.loaded = 1;
     in.zones[31] = {65000, 24, 72, 20, 99, 48};
     std::strcpy(in.name, "Velocity split");
@@ -64,6 +66,7 @@ TEST(KeyMapProtocol, OperationsAndSparseSnapshotRoundTrip) {
 TEST(KeyMapProtocol, RejectsInvalidRangesAndIdentity) {
     VoiceKeyMapOpMessage m;
     m.request_id = 1;
+    m.voice_id = 1;
     m.revision = 1;
     m.op = KEY_MAP_SET_RANGE;
     m.expected_sample = m.value.sample_id = 2;
@@ -94,7 +97,10 @@ TEST(KeyMapProtocol, RejectsInvalidRangesAndIdentity) {
     bad.zone = 32;
     EXPECT_FALSE(IsValidKeyMapOp(bad));
     bad = m;
-    bad.track = 16;
+    bad.voice = WaveX::kVoicePoolCapacity;
+    EXPECT_FALSE(IsValidKeyMapOp(bad));
+    bad = m;
+    bad.voice_id = 0;
     EXPECT_FALSE(IsValidKeyMapOp(bad));
     EXPECT_TRUE(IsValidKeyMapOp(m));
 }
@@ -119,6 +125,7 @@ TEST(KeyMapProtocol, MapModeAndPadOperationsRoundTrip) {
     m.request_id = m.revision = 1;
     m.op = KEY_MAP_ASSIGN_RANGE;
     m.value = {7, 64, 127, 1, 127, 96};
+    m.voice_id = 1;
     EXPECT_TRUE(IsValidKeyMapOp(m));
     m.value.key_lo = 128;
     EXPECT_FALSE(IsValidKeyMapOp(m));

@@ -76,6 +76,98 @@ std::vector<uint8_t> PcmWave(uint32_t data_bytes = 8, uint16_t channels = 1) {
     return wave;
 }
 
+// Protocol 24: the Voice editors address a Voice Pool slot plus its boot-scoped id. These
+// helpers resolve the Voice a Track plays first, which is what the old (Track) address meant.
+template <typename Message>
+void AddressTrackVoice(Message& message, uint8_t track) {
+    message.voice = SfzLoader::TrackVoiceSlot(track);
+    message.voice_id = SfzLoader::TrackVoiceId(track);
+}
+VoiceEditSyncMessage EditOf(uint8_t track) {
+    return SfzLoader::ReadEditState(SfzLoader::TrackVoiceSlot(track),
+                                    SfzLoader::TrackVoiceId(track));
+}
+VoiceOscSyncMessage OscOf(uint8_t track) {
+    return SfzLoader::ReadOscState(SfzLoader::TrackVoiceSlot(track),
+                                   SfzLoader::TrackVoiceId(track));
+}
+VoiceLfoSyncMessage LfoOf(uint8_t track) {
+    return SfzLoader::ReadLfoState(SfzLoader::TrackVoiceSlot(track),
+                                   SfzLoader::TrackVoiceId(track));
+}
+VoiceModSyncMessage ModOf(uint8_t track) {
+    return SfzLoader::ReadModState(SfzLoader::TrackVoiceSlot(track),
+                                   SfzLoader::TrackVoiceId(track));
+}
+// Sound scope reads the Track's first Voice; Track scope reads the Track override.
+AllocationSyncMessage AllocOf(uint8_t track, uint8_t scope) {
+    if (scope == ALLOC_TRACK)
+        return SfzLoader::ReadAllocationState(scope, track, 0, 0);
+    return SfzLoader::ReadAllocationState(
+        scope, 0, SfzLoader::TrackVoiceSlot(track), SfzLoader::TrackVoiceId(track));
+}
+
+// SetModSlot addresses the Voice and expects its Pool-record revision.
+bool SetModSlotOf(uint8_t track, uint8_t index, const ModSlot& value) {
+    const uint8_t slot = SfzLoader::TrackVoiceSlot(track);
+    const uint32_t id = SfzLoader::TrackVoiceId(track);
+    const auto* record = SfzLoader::WorkingVoices()->Find(id);
+    return SfzLoader::SetModSlot(slot, id, record ? record->revision : 0, index, value);
+}
+
+// The ops that name a Voice (slot + id + expected revision) rather than a Track. `track` picks
+// the Voice that Track plays first; the revision defaults to the Voice Pool record's.
+bool IsVoiceAddressedOp(uint8_t op) {
+    return op == VOICE_OP_SET_MOD_SLOT || op == VOICE_OP_SAVE || op == VOICE_OP_SET_NAME ||
+           op == VOICE_OP_SET_PAD_SAMPLE || op == VOICE_OP_GET_PAD_MAP || op == VOICE_OP_SET_TAGS ||
+           op == VOICE_OP_SET_MAP_MODE;
+}
+VoiceOpMessage VoiceOpFor(uint32_t request_id, uint8_t track, uint8_t op, const char* name) {
+    VoiceOpMessage request(request_id, track, op, name);
+    if (IsVoiceAddressedOp(op)) {
+        request.slot = SfzLoader::TrackVoiceSlot(track);
+        request.voice_id = SfzLoader::TrackVoiceId(track);
+        const auto* record = SfzLoader::WorkingVoices()->Find(request.voice_id);
+        request.revision = record ? record->revision : 0;
+    }
+    return request;
+}
+
+// Pad sound ops address the Voice (slot + id) a Track plays first and carry its record revision.
+VoicePadSoundOpMessage PadOp(
+    uint32_t request_id, uint8_t track, uint8_t pad, uint8_t op, uint16_t sample, uint16_t value) {
+    const uint32_t id = SfzLoader::TrackVoiceId(track);
+    const auto* record = SfzLoader::WorkingVoices()->Find(id);
+    return VoicePadSoundOpMessage(request_id,
+                                  SfzLoader::TrackVoiceSlot(track),
+                                  id,
+                                  record ? record->revision : 0,
+                                  pad,
+                                  op,
+                                  sample,
+                                  value);
+}
+
+// A Voice's address: Pool slot, boot-scoped id and the Pool record's current revision.
+struct VoiceKey {
+    uint8_t slot;
+    uint32_t id;
+    uint32_t revision;
+};
+VoiceKey KeyAt(uint8_t slot) {
+    const auto& record = SfzLoader::WorkingVoices()->At(slot);
+    return {slot, record.id, record.revision};
+}
+VoiceKey KeyOfId(uint32_t id) {
+    return KeyAt(SfzLoader::WorkingVoices()->Slot(id));
+}
+template <typename Message>
+void Address(Message& message, const VoiceKey& key) {
+    message.voice = key.slot;
+    message.voice_id = key.id;
+    message.revision = key.revision;
+}
+
 class SfzLoaderTest : public ::testing::Test {
    protected:
     SfzLoaderTest() : pool_(records.data()) {}
@@ -139,13 +231,13 @@ class SfzLoaderTest : public ::testing::Test {
                               uint8_t pad = 0,
                               uint16_t sample = 0,
                               uint8_t choke = 0) {
-        VoiceOpMessage request(++next_request_, track, op, name);
+        VoiceOpMessage request = VoiceOpFor(++next_request_, track, op, name);
         request.pad_index = pad;
         request.pad_sample_id = sample;
         request.pad_choke = choke;
         SfzLoader::Begin(request);
         for (int i = 0; i < 1000 && SfzLoader::Busy(); ++i) {
-            if (SfzLoader::VoiceStopTrack() != 0xFF)
+            if (SfzLoader::VoiceStopPending())
                 SfzLoader::ConfirmVoicesStopped(pool_, memory_);
             else
                 SfzLoader::Pump(pool_, memory_, io_.data(), io_.size());
@@ -161,7 +253,7 @@ class SfzLoaderTest : public ::testing::Test {
         return WaveX::Comm::last_pad_map;
     }
     uint8_t SaveWithSamples(uint8_t track, const char* name) {
-        VoiceOpMessage request(++next_request_, track, VOICE_OP_SAVE, name);
+        VoiceOpMessage request = VoiceOpFor(++next_request_, track, VOICE_OP_SAVE, name);
         request.flags = VOICE_OP_FLAG_WITH_SAMPLES;
         return Run(request).error;
     }
@@ -178,7 +270,7 @@ TEST_F(SfzLoaderTest, LateImportReadFailurePreservesSharedSoundAndReleasesCandid
     auto filter = *SfzLoader::GetVoiceSoundFilter(0);
     filter.cutoff_hz = 1234;
     ASSERT_TRUE(SfzLoader::SetVoiceSoundFilter(0, filter));
-    const auto before_edit = SfzLoader::ReadEditState(15);
+    const auto before_edit = EditOf(15);
     const auto sample = SampleId("/kits/a.wav");
     const auto owners = pool_.Find(sample)->voice_owners;
     wxsamp_stats_t before{}, after{};
@@ -190,7 +282,7 @@ TEST_F(SfzLoaderTest, LateImportReadFailurePreservesSharedSoundAndReleasesCandid
     ASSERT_TRUE(SfzLoader::Begin(VoiceOpMessage(70001, 0, VOICE_OP_SFZ_LOAD, "/kits/new.sfz")));
     for (unsigned pump = 0; pump < 200 && !pool_.FindByPath("/kits/c.wav"); ++pump) {
         SfzLoader::Pump(pool_, memory_, io_.data(), static_cast<uint32_t>(io_.size()));
-        if (SfzLoader::VoiceStopTrack() != 0xff)
+        if (SfzLoader::VoiceStopPending())
             SfzLoader::ConfirmVoicesStopped(pool_, memory_);
     }
     ASSERT_NE(pool_.FindByPath("/kits/c.wav"), nullptr);
@@ -208,8 +300,8 @@ TEST_F(SfzLoaderTest, LateImportReadFailurePreservesSharedSoundAndReleasesCandid
     EXPECT_EQ(pool_.FindByPath("/kits/c.wav"), nullptr);
     EXPECT_EQ(pool_.Count(), 2);
     EXPECT_EQ(pool_.Find(sample)->voice_owners, owners);
-    EXPECT_EQ(SfzLoader::ReadEditState(15).revision, before_edit.revision);
-    EXPECT_TRUE(SfzLoader::ReadEditState(15).dirty);
+    EXPECT_EQ(EditOf(15).revision, before_edit.revision);
+    EXPECT_TRUE(EditOf(15).dirty);
     EXPECT_FLOAT_EQ(SfzLoader::GetVoiceSoundFilter(0)->cutoff_hz, 1234);
     memory_.stats(&after);
     EXPECT_EQ(after.in_use_bytes, before.in_use_bytes);
@@ -324,10 +416,10 @@ TEST_F(SfzLoaderTest, RuntimeReplacementWaitsForExplicitStopAcknowledgement) {
     ASSERT_TRUE(Load(0));
     const uint16_t original = SampleId("/kits/a.wav");
     ASSERT_TRUE(SfzLoader::Begin(VoiceOpMessage(1, 0, VOICE_OP_SFZ_LOAD, "/kits/kit.sfz")));
-    for (int pass = 0; pass < 100 && SfzLoader::VoiceStopTrack() == 0xFF; ++pass) {
+    for (int pass = 0; pass < 100 && !SfzLoader::VoiceStopPending(); ++pass) {
         SfzLoader::Pump(pool_, memory_, io_.data(), static_cast<uint32_t>(io_.size()));
     }
-    ASSERT_EQ(SfzLoader::VoiceStopTrack(), 0);
+    ASSERT_EQ(SfzLoader::VoiceStopMask(), 1u);
     for (int pass = 0; pass < 100; ++pass) {
         SfzLoader::Pump(pool_, memory_, io_.data(), static_cast<uint32_t>(io_.size()));
     }
@@ -351,7 +443,7 @@ TEST_F(SfzLoaderTest, PoolSlotImportCreatesAnUnassignedSoundWithoutStoppingATrac
         request.flags = VOICE_OP_FLAG_POOL_SLOT;
         const bool accepted = SfzLoader::Begin(request);
         for (int pass = 0; pass < 200 && SfzLoader::Busy(); ++pass) {
-            EXPECT_EQ(SfzLoader::VoiceStopTrack(), 0xFF);
+            EXPECT_FALSE(SfzLoader::VoiceStopPending());
             EXPECT_FALSE(SfzLoader::TrackLoading(0));
             SfzLoader::Pump(pool_, memory_, io_.data(), static_cast<uint32_t>(io_.size()));
         }
@@ -433,7 +525,7 @@ TEST_F(SfzLoaderTest, PublishedModulationCannotMutateTheCallbacksCurrentTable) {
     edited.source = SRC_LFO1;
     edited.dest = DEST_CUTOFF;
     edited.depth = 16384;
-    ASSERT_TRUE(SfzLoader::SetModSlot(0, 0, edited));
+    ASSERT_TRUE(SetModSlotOf(0, 0, edited));
     EXPECT_EQ(callback_table[0].depth, 0);
     EXPECT_EQ(SfzLoader::GetModSlots(0)[0].depth, edited.depth);
 }
@@ -445,8 +537,8 @@ TEST_F(SfzLoaderTest, ModulationEditsToDifferentTracksDoNotCoalesceAway) {
     first.depth = 1234;
     ModSlot second;
     second.depth = -5678;
-    ASSERT_TRUE(SfzLoader::SetModSlot(1, 0, first));
-    ASSERT_TRUE(SfzLoader::SetModSlot(2, 0, second));
+    ASSERT_TRUE(SetModSlotOf(1, 0, first));
+    ASSERT_TRUE(SetModSlotOf(2, 0, second));
     EXPECT_EQ(SfzLoader::GetModSlots(1)[0].depth, first.depth);
     EXPECT_EQ(SfzLoader::GetModSlots(2)[0].depth, second.depth);
 }
@@ -501,7 +593,8 @@ TEST_F(SfzLoaderTest, SparseKitSaveReloadPreservesPadAndCardIdentity) {
     Edit(VOICE_OP_SET_PAD_SAMPLE, 0, "", 15, a, 7);
     AllocationOpMessage policy;
     policy.request_id = 939001;
-    policy.revision = SfzLoader::ReadEditState(0).revision;
+    AddressTrackVoice(policy, 0);
+    policy.revision = EditOf(0).revision;
     policy.op = ALLOC_SET;
     policy.policy = {Allocation::PlayMode::Poly, 4, Allocation::StealFrom::OwnOnly};
     ASSERT_TRUE(SfzLoader::OnAllocationOp(policy));
@@ -514,7 +607,7 @@ TEST_F(SfzLoaderTest, SparseKitSaveReloadPreservesPadAndCardIdentity) {
     ASSERT_EQ(pool_.Count(), 0u);
     ASSERT_TRUE(SfzLoader::Load(
         "0:/wavex/voices/Sparse saved.wxv", 2, pool_, memory_, io_.data(), io_.size()));
-    EXPECT_EQ(SfzLoader::ReadAllocationState(2, ALLOC_SOUND).sound, policy.policy);
+    EXPECT_EQ(AllocOf(2, ALLOC_SOUND).sound, policy.policy);
     auto loaded = Edit(VOICE_OP_GET_PAD_MAP, 2);
     EXPECT_EQ(loaded.editable, 1);
     EXPECT_STREQ(loaded.name, "Sparse saved");
@@ -605,10 +698,10 @@ TEST_F(SfzLoaderTest, SaveWithSamplesRefusesBeforeCopyingAndCleansUpAFailedCopy)
     fs.write_limit = -1;
     EXPECT_EQ(fs.GetFile("0:/wavex/voices/Short/b.wav"), nullptr);
     EXPECT_EQ(fs.GetFile("0:/wavex/voices/Short.wxv"), nullptr);
-    VoiceOpMessage flagged(++next_request_, 0, VOICE_OP_SET_NAME, "Renamed");
+    VoiceOpMessage flagged = VoiceOpFor(++next_request_, 0, VOICE_OP_SET_NAME, "Renamed");
     flagged.flags = VOICE_OP_FLAG_WITH_SAMPLES;
     EXPECT_EQ(Run(flagged).error, VOICE_ERROR_BAD_FILE);
-    VoiceOpMessage unknown(++next_request_, 0, VOICE_OP_SAVE, "Unknown");
+    VoiceOpMessage unknown = VoiceOpFor(++next_request_, 0, VOICE_OP_SAVE, "Unknown");
     unknown.flags = 0x80;
     EXPECT_EQ(Run(unknown).error, VOICE_ERROR_BAD_FILE);
 }
@@ -629,14 +722,15 @@ TEST_F(SfzLoaderTest, SaveWithSamplesNeverCopiesAFileOverItself) {
 
 TEST_F(SfzLoaderTest, ProjectSnapshotPreservesLiveNameUndoAndEditorRevision) {
     ASSERT_TRUE(Load(0));
-    const auto before = SfzLoader::ReadEditState(0);
+    const auto before = EditOf(0);
     VoiceEditOpMessage edit;
+    AddressTrackVoice(edit, 0);
     edit.request_id = 7000;
     edit.revision = before.revision;
     edit.op = VOICE_EDIT_FILTER;
     edit.sound.cutoff_hz = 1234;
     ASSERT_TRUE(SfzLoader::OnEditOp(edit));
-    const auto changed = SfzLoader::ReadEditState(0);
+    const auto changed = EditOf(0);
     ASSERT_TRUE(changed.dirty);
     const auto sample = SampleId("/kits/a.wav");
     const auto mask = pool_.Find(sample)->used_by;
@@ -647,17 +741,17 @@ TEST_F(SfzLoaderTest, ProjectSnapshotPreservesLiveNameUndoAndEditorRevision) {
     ASSERT_FALSE(SfzLoader::Busy());
     EXPECT_EQ(SfzLoader::ProjectSnapshotError(), VOICE_ERROR_NONE);
     EXPECT_STREQ(SfzLoader::TrackName(0), "kit.sfz");
-    EXPECT_EQ(SfzLoader::ReadEditState(0).revision, changed.revision);
-    EXPECT_TRUE(SfzLoader::ReadEditState(0).dirty);
+    EXPECT_EQ(EditOf(0).revision, changed.revision);
+    EXPECT_TRUE(EditOf(0).dirty);
     EXPECT_EQ(pool_.Find(sample)->used_by, mask);
     ASSERT_TRUE(SfzLoader::Load(path, 1, pool_, memory_, io_.data(), io_.size()));
-    EXPECT_FLOAT_EQ(SfzLoader::ReadEditState(1).sound.cutoff_hz, 1234);
+    EXPECT_FLOAT_EQ(EditOf(1).sound.cutoff_hz, 1234);
     EXPECT_STREQ(SfzLoader::TrackName(1), "kit.sfz");
     edit.request_id++;
     edit.revision = changed.revision;
     edit.op = VOICE_EDIT_REVERT;
     EXPECT_TRUE(SfzLoader::OnEditOp(edit));
-    EXPECT_FLOAT_EQ(SfzLoader::ReadEditState(0).sound.cutoff_hz, before.sound.cutoff_hz);
+    EXPECT_FLOAT_EQ(EditOf(0).sound.cutoff_hz, before.sound.cutoff_hz);
 }
 
 TEST_F(SfzLoaderTest, ProjectSnapshotRefusesFullCardAndUnadmittedDependencies) {
@@ -686,14 +780,15 @@ TEST_F(SfzLoaderTest, SaveRejectsOversizedResidentDependencyAndPreservesTrackAnd
     const auto sample = SampleId("/kits/large.wav");
     ASSERT_TRUE(SfzLoader::BindSample(pool_, memory_, 0, sample));
     const auto original = pool_.Find(sample)->payload;
-    const auto before = SfzLoader::ReadEditState(0);
+    const auto before = EditOf(0);
     VoiceEditOpMessage op;
+    AddressTrackVoice(op, 0);
     op.request_id = 9000;
     op.revision = before.revision;
     op.op = VOICE_EDIT_FILTER;
     op.sound.cutoff_hz = 1234;
     ASSERT_TRUE(SfzLoader::OnEditOp(op));
-    const auto edited = SfzLoader::ReadEditState(0);
+    const auto edited = EditOf(0);
 
     const auto saved = Edit(VOICE_OP_SAVE, 0, "Too large");
     EXPECT_EQ(saved.error, VOICE_ERROR_UNSUPPORTED_SAMPLE);
@@ -708,7 +803,7 @@ TEST_F(SfzLoaderTest, SaveRejectsOversizedResidentDependencyAndPreservesTrackAnd
     wxsamp_stats_t stats{};
     memory_.stats(&stats);
     EXPECT_EQ(stats.objects_alive, 1u);
-    auto state = SfzLoader::ReadEditState(0);
+    auto state = EditOf(0);
     EXPECT_EQ(state.revision, edited.revision);
     EXPECT_TRUE(state.dirty);
     EXPECT_FLOAT_EQ(state.sound.cutoff_hz, 1234);
@@ -716,7 +811,7 @@ TEST_F(SfzLoaderTest, SaveRejectsOversizedResidentDependencyAndPreservesTrackAnd
     op.revision = state.revision;
     op.op = VOICE_EDIT_REVERT;
     ASSERT_TRUE(SfzLoader::OnEditOp(op));
-    EXPECT_FLOAT_EQ(SfzLoader::ReadEditState(0).sound.cutoff_hz, before.sound.cutoff_hz);
+    EXPECT_FLOAT_EQ(EditOf(0).sound.cutoff_hz, before.sound.cutoff_hz);
 }
 
 TEST_F(SfzLoaderTest, SaveAtVoiceLimitRecallsStereoAfterPoolRelease) {
@@ -790,7 +885,7 @@ TEST_F(SfzLoaderTest, KitReplacementGatesNewTriggersUntilStopAcknowledgement) {
     ASSERT_TRUE(SfzLoader::Begin({900, 0, VOICE_OP_NEW, "New kit"}));
     EXPECT_TRUE(SfzLoader::TrackLoading(0));
     EXPECT_FALSE(SfzLoader::TrackLoading(1));
-    EXPECT_EQ(SfzLoader::VoiceStopTrack(), 0);
+    EXPECT_EQ(SfzLoader::VoiceStopMask(), 1u);
     EXPECT_EQ(pool_.Find(old)->used_by, 3);
     SfzLoader::ConfirmVoicesStopped(pool_, memory_);
     EXPECT_FALSE(SfzLoader::TrackLoading(0));
@@ -839,7 +934,7 @@ TEST_F(SfzLoaderTest, PadSoundOverridesSurviveCopyAndReloadAndCanInheritAgain) {
     env.decay_s = .4567f;
     env.sustain = .61f;
     ASSERT_TRUE(SfzLoader::SetVoiceEnv(0, env));
-    VoicePadSoundOpMessage request{900, 0, 15, PAD_SOUND_CUTOFF, a, 1234};
+    VoicePadSoundOpMessage request = PadOp(900, 0, 15, PAD_SOUND_CUTOFF, a, 1234);
     ASSERT_TRUE(SfzLoader::OnPadSoundOp(request));
     EXPECT_FALSE(SfzLoader::OnPadSoundOp(request));  // replay never applies twice
     SfzLoader::PumpEditorReply();
@@ -849,7 +944,7 @@ TEST_F(SfzLoaderTest, PadSoundOverridesSurviveCopyAndReloadAndCanInheritAgain) {
     EXPECT_EQ(sound.attack_ms, 23);
     EXPECT_EQ(sound.decay_ms, 457);
     EXPECT_EQ(sound.sustain, 610);
-    request = {901, 0, 0, PAD_SOUND_GET, 0, 0};
+    request = PadOp(901, 0, 0, PAD_SOUND_GET, 0, 0);
     EXPECT_FALSE(SfzLoader::OnPadSoundOp(request));
     SfzLoader::PumpEditorReply();
     EXPECT_EQ(WaveX::Comm::last_pad_sound.own, 0);
@@ -858,14 +953,14 @@ TEST_F(SfzLoaderTest, PadSoundOverridesSurviveCopyAndReloadAndCanInheritAgain) {
     ASSERT_EQ(Edit(VOICE_OP_SAVE, 0, "Sounds saved").error, VOICE_ERROR_NONE);
     ASSERT_TRUE(SfzLoader::Load(
         "0:/wavex/voices/Sounds saved.wxv", 2, pool_, memory_, io_.data(), io_.size()));
-    request = {902, 2, 15, PAD_SOUND_GET, 0, 0};
+    request = PadOp(902, 2, 15, PAD_SOUND_GET, 0, 0);
     SfzLoader::OnPadSoundOp(request);
     SfzLoader::PumpEditorReply();
     sound = WaveX::Comm::last_pad_sound;
     EXPECT_EQ(sound.own, 1);
     EXPECT_EQ(sound.cutoff_hz, 1234);
     EXPECT_EQ(sound.decay_ms, 457);
-    request = {903, 2, 15, PAD_SOUND_INHERIT, sound.sample_id, 0};
+    request = PadOp(903, 2, 15, PAD_SOUND_INHERIT, sound.sample_id, 0);
     EXPECT_TRUE(SfzLoader::OnPadSoundOp(request));
     SfzLoader::PumpEditorReply();
     EXPECT_EQ(WaveX::Comm::last_pad_sound.own, 0);
@@ -880,7 +975,7 @@ TEST_F(SfzLoaderTest, PadAllocationEditsPersistThroughSaveAndAreNotSoundOverride
     for (const auto& [op, value]: {std::pair<uint8_t, uint16_t>{PAD_SOUND_LIMIT, 3},
                                    {PAD_SOUND_STEAL, 2},
                                    {PAD_SOUND_PROTECT, 1}}) {
-        VoicePadSoundOpMessage request{id++, 0, 15, op, a, value};
+        VoicePadSoundOpMessage request = PadOp(id++, 0, 15, op, a, value);
         ASSERT_TRUE(SfzLoader::OnPadSoundOp(request));
     }
     SfzLoader::PumpEditorReply();
@@ -889,21 +984,21 @@ TEST_F(SfzLoaderTest, PadAllocationEditsPersistThroughSaveAndAreNotSoundOverride
     EXPECT_EQ(sound.steal_group, 2);
     EXPECT_EQ(sound.protect, 1);
     EXPECT_EQ(sound.own, 0);  // allocation is not a sound override
-    VoicePadSoundOpMessage bad{id++, 0, 15, PAD_SOUND_LIMIT, a, 9};
+    VoicePadSoundOpMessage bad = PadOp(id++, 0, 15, PAD_SOUND_LIMIT, a, 9);
     EXPECT_FALSE(SfzLoader::OnPadSoundOp(bad));
     ASSERT_EQ(Edit(VOICE_OP_SAVE, 0, "Allocs saved").error, VOICE_ERROR_NONE);
     ASSERT_TRUE(SfzLoader::Load(
         "0:/wavex/voices/Allocs saved.wxv", 2, pool_, memory_, io_.data(), io_.size()));
-    SfzLoader::OnPadSoundOp({id++, 2, 15, PAD_SOUND_GET, 0, 0});
+    SfzLoader::OnPadSoundOp(PadOp(id++, 2, 15, PAD_SOUND_GET, 0, 0));
     SfzLoader::PumpEditorReply();
     sound = WaveX::Comm::last_pad_sound;
     EXPECT_EQ(sound.pad_limit, 3);
     EXPECT_EQ(sound.steal_group, 2);
     EXPECT_EQ(sound.protect, 1);
     // Inherit restores sound overrides only.
-    VoicePadSoundOpMessage cutoff{id++, 2, 15, PAD_SOUND_CUTOFF, sound.sample_id, 900};
+    VoicePadSoundOpMessage cutoff = PadOp(id++, 2, 15, PAD_SOUND_CUTOFF, sound.sample_id, 900);
     ASSERT_TRUE(SfzLoader::OnPadSoundOp(cutoff));
-    VoicePadSoundOpMessage inherit{id++, 2, 15, PAD_SOUND_INHERIT, sound.sample_id, 0};
+    VoicePadSoundOpMessage inherit = PadOp(id++, 2, 15, PAD_SOUND_INHERIT, sound.sample_id, 0);
     ASSERT_TRUE(SfzLoader::OnPadSoundOp(inherit));
     SfzLoader::PumpEditorReply();
     EXPECT_EQ(WaveX::Comm::last_pad_sound.own, 0);
@@ -915,21 +1010,21 @@ TEST_F(SfzLoaderTest, PadSoundRejectsEmptyStaleBusyAndMalformedEdits) {
     const auto a = SampleId("/kits/a.wav"), b = SampleId("/kits/b.wav");
     Edit(VOICE_OP_NEW, 0, "Sounds");
     Edit(VOICE_OP_SET_PAD_SAMPLE, 0, "", 0, a);
-    VoicePadSoundOpMessage request{901, 0, 0, PAD_SOUND_ATTACK, b, 200};
+    VoicePadSoundOpMessage request = PadOp(901, 0, 0, PAD_SOUND_ATTACK, b, 200);
     EXPECT_FALSE(SfzLoader::OnPadSoundOp(request));
     SfzLoader::PumpEditorReply();
     EXPECT_EQ(WaveX::Comm::last_pad_sound.error, VOICE_ERROR_BAD_FILE);
-    request = {902, 0, 15, PAD_SOUND_ATTACK, a, 200};
+    request = PadOp(902, 0, 15, PAD_SOUND_ATTACK, a, 200);
     EXPECT_FALSE(SfzLoader::OnPadSoundOp(request));
-    request = {903, 0, 0, PAD_SOUND_SUSTAIN, a, 1001};
+    request = PadOp(903, 0, 0, PAD_SOUND_SUSTAIN, a, 1001);
     EXPECT_FALSE(SfzLoader::OnPadSoundOp(request));
-    ASSERT_TRUE(SfzLoader::Begin({800, 0, VOICE_OP_SAVE, "Busy save"}));
-    request = {904, 0, 0, PAD_SOUND_DECAY, a, 200};
+    ASSERT_TRUE(SfzLoader::Begin(VoiceOpFor(800, 0, VOICE_OP_SAVE, "Busy save")));
+    request = PadOp(904, 0, 0, PAD_SOUND_DECAY, a, 200);
     EXPECT_FALSE(SfzLoader::OnPadSoundOp(request));
     SfzLoader::PumpEditorReply();
     EXPECT_EQ(WaveX::Comm::last_pad_sound.error, VOICE_ERROR_BUSY);
     EXPECT_EQ(WaveX::Comm::last_pad_sound.own, 0);
-    request = {905, 0, 0, PAD_SOUND_GET, 0, 0};
+    request = PadOp(905, 0, 0, PAD_SOUND_GET, 0, 0);
     SfzLoader::OnPadSoundOp(request);
     SfzLoader::PumpEditorReply();
     EXPECT_EQ(WaveX::Comm::last_pad_sound.completed_request_id, 904u);
@@ -954,7 +1049,7 @@ TEST_F(SfzLoaderTest, PadSoundPreparationChangesOnlyFutureSnapshotOnSelectedTrac
     const auto other_revision = map.tracks[1].revision;
     VoiceTriggerParams old[4], updated[4];
     ASSERT_EQ(map.Resolve(0, VOICE_PAD_FIRST_NOTE + 15, 100, old), 1);
-    ASSERT_TRUE(SfzLoader::OnPadSoundOp({900, 0, 15, PAD_SOUND_CUTOFF, a, 777}));
+    ASSERT_TRUE(SfzLoader::OnPadSoundOp(PadOp(900, 0, 15, PAD_SOUND_CUTOFF, a, 777)));
     EXPECT_FLOAT_EQ(map.tracks[0].zones[0].filter_cutoff_hz, 20000);
     SfzLoader::PrepareSequencerVoices(map, 1);
     ASSERT_EQ(map.Resolve(0, VOICE_PAD_FIRST_NOTE + 15, 100, updated), 1);
@@ -996,8 +1091,9 @@ TEST_F(SfzLoaderTest, TrackReadbackReportsAuthoritativeRoutingAndCurrentBinding)
 namespace {
 VoiceKeyMapSyncMessage KeyRead(uint8_t track, uint32_t id = 998) {
     VoiceKeyMapOpMessage m;
+    AddressTrackVoice(m, 0);
     m.request_id = id;
-    m.track = track;
+    AddressTrackVoice(m, track);
     SfzLoader::OnKeyMapOp(m);
     SfzLoader::PumpEditorReply();
     return WaveX::Comm::last_key_map;
@@ -1007,6 +1103,7 @@ TEST_F(SfzLoaderTest, AssignRangePublishesSampleAndRangeTogetherAndRejectsStaleR
     ASSERT_TRUE(Load(0));
     const auto before = KeyRead(0);
     VoiceKeyMapOpMessage m;
+    AddressTrackVoice(m, 0);
     m.request_id = 91001;
     m.revision = before.revision;
     m.op = KEY_MAP_ASSIGN_RANGE;
@@ -1028,11 +1125,11 @@ TEST_F(SfzLoaderTest, MapConversionPreservesSamplesAndSupportsPadAssignment) {
     ASSERT_TRUE(Load(1));
     auto before = KeyRead(0);
     const auto sample = before.zones[0].sample_id;
-    VoiceOpMessage mode(92001, 0, VOICE_OP_SET_MAP_MODE, "");
+    VoiceOpMessage mode = VoiceOpFor(92001, 0, VOICE_OP_SET_MAP_MODE, "");
     mode.reserved = 1;
     mode.revision = before.revision;
     ASSERT_TRUE(SfzLoader::Begin(mode));
-    EXPECT_EQ(SfzLoader::VoiceStopTrack(), 0);
+    EXPECT_EQ(SfzLoader::VoiceStopMask(), 1u);
     SfzLoader::ConfirmVoicesStopped(pool_, memory_);
     SfzLoader::PumpEditorReply();
     auto pads = WaveX::Comm::last_pad_map;
@@ -1041,7 +1138,7 @@ TEST_F(SfzLoaderTest, MapConversionPreservesSamplesAndSupportsPadAssignment) {
     EXPECT_EQ(pads.pads[0].sample_id, sample);
     EXPECT_EQ(KeyRead(1).mode, 0);
     const auto used = pool_.Find(sample)->used_by;
-    VoiceOpMessage assign(92002, 0, VOICE_OP_SET_PAD_SAMPLE, "");
+    VoiceOpMessage assign = VoiceOpFor(92002, 0, VOICE_OP_SET_PAD_SAMPLE, "");
     assign.revision = pads.revision;
     assign.pad_index = 15;
     assign.pad_sample_id = sample;
@@ -1069,6 +1166,7 @@ TEST_F(SfzLoaderTest, MapConversionRejectsHiddenZonesBeforeChangingAnything) {
     ASSERT_TRUE(Load(0));
     auto state = KeyRead(0);
     VoiceKeyMapOpMessage m;
+    AddressTrackVoice(m, 0);
     m.request_id = 93001;
     m.revision = state.revision;
     m.op = KEY_MAP_ASSIGN;
@@ -1077,7 +1175,7 @@ TEST_F(SfzLoaderTest, MapConversionRejectsHiddenZonesBeforeChangingAnything) {
     SfzLoader::OnKeyMapOp(m);
     SfzLoader::ConfirmVoicesStopped(pool_, memory_);
     state = KeyRead(0, 93002);
-    VoiceOpMessage mode(93003, 0, VOICE_OP_SET_MAP_MODE, "");
+    VoiceOpMessage mode = VoiceOpFor(93003, 0, VOICE_OP_SET_MAP_MODE, "");
     mode.reserved = 1;
     mode.revision = state.revision;
     ASSERT_TRUE(SfzLoader::Begin(mode));
@@ -1093,16 +1191,16 @@ TEST_F(SfzLoaderTest, PadRequestsRejectANonzeroReservedByteBeforeReadingOrWritin
     ASSERT_EQ(Edit(VOICE_OP_NEW, 0, "Pads").error, VOICE_ERROR_NONE);
     const auto before = KeyRead(0);
     for (const uint8_t reserved: {uint8_t{1}, uint8_t{2}, uint8_t{255}}) {
-        VoiceOpMessage read(++next_request_, 0, VOICE_OP_GET_PAD_MAP, "");
+        VoiceOpMessage read = VoiceOpFor(++next_request_, 0, VOICE_OP_GET_PAD_MAP, "");
         read.reserved = reserved;
         SfzLoader::Begin(read);
         SfzLoader::PumpEditorReply();
         EXPECT_EQ(WaveX::Comm::last_pad_map.error, VOICE_ERROR_BAD_FILE);
-        VoiceOpMessage write(++next_request_, 0, VOICE_OP_SET_PAD_SAMPLE, "");
+        VoiceOpMessage write = VoiceOpFor(++next_request_, 0, VOICE_OP_SET_PAD_SAMPLE, "");
         write.reserved = reserved;
         write.revision = before.revision;
         EXPECT_FALSE(SfzLoader::Begin(write));
-        EXPECT_EQ(SfzLoader::VoiceStopTrack(), 255);
+        EXPECT_FALSE(SfzLoader::VoiceStopPending());
         EXPECT_EQ(KeyRead(0).revision, before.revision);
     }
 }
@@ -1111,6 +1209,7 @@ TEST_F(SfzLoaderTest, SavePreflightIncludesSparseHighZoneWithoutStoppingVoices) 
     AddResidentWave("/kits/large.wav", WAVEX_VOICE_MAX_RAM_SAMPLE_BYTES + 4, 2);
     const auto sample = SampleId("/kits/large.wav");
     VoiceKeyMapOpMessage assign;
+    AddressTrackVoice(assign, 0);
     assign.request_id = 91000;
     assign.revision = KeyRead(0).revision;
     assign.zone = 31;
@@ -1120,10 +1219,10 @@ TEST_F(SfzLoaderTest, SavePreflightIncludesSparseHighZoneWithoutStoppingVoices) 
     SfzLoader::ConfirmVoicesStopped(pool_, memory_);
     ASSERT_EQ(KeyRead(0, 91001).zones[31].sample_id, sample);
 
-    ASSERT_TRUE(SfzLoader::Begin({91002, 0, VOICE_OP_SAVE, "Sparse zone"}));
+    ASSERT_TRUE(SfzLoader::Begin(VoiceOpFor(91002, 0, VOICE_OP_SAVE, "Sparse zone")));
     unsigned passes = 0;
     while (SfzLoader::Busy() && passes < 100) {
-        EXPECT_EQ(SfzLoader::VoiceStopTrack(), 0xFF);
+        EXPECT_FALSE(SfzLoader::VoiceStopPending());
         EXPECT_FALSE(SfzLoader::TrackLoading(0));
         SfzLoader::Pump(pool_, memory_, io_.data(), static_cast<uint32_t>(io_.size()));
         ++passes;
@@ -1143,21 +1242,22 @@ TEST_F(SfzLoaderTest, SavePreflightIncludesSparseHighZoneWithoutStoppingVoices) 
 TEST_F(SfzLoaderTest, ModulatorEditsPreserveAllEnvelopesAndRoutesAcrossWxvRecall) {
     ASSERT_TRUE(Load(0));
     VoiceModOpMessage m;
+    AddressTrackVoice(m, 0);
     m.request_id = 99001;
-    m.track = 0;
-    m.revision = SfzLoader::ReadModState(0).revision;
+    AddressTrackVoice(m, 0);
+    m.revision = ModOf(0).revision;
     m.op = VOICE_MOD_SET_ENV;
     m.index = 2;
     m.envelope = {.023f, .45f, .67f, .89f};
     ASSERT_TRUE(SfzLoader::OnModOp(m));
-    const auto applied = SfzLoader::ReadModState(0);
+    const auto applied = ModOf(0);
     EXPECT_FLOAT_EQ(applied.envelopes[2].attack_s, .023f);
     EXPECT_FALSE(SfzLoader::OnModOp(m));
-    EXPECT_EQ(SfzLoader::ReadModState(0).revision, applied.revision);
+    EXPECT_EQ(ModOf(0).revision, applied.revision);
     m.request_id++;
     m.index = 1;
     EXPECT_FALSE(SfzLoader::OnModOp(m));  // old revision
-    EXPECT_EQ(SfzLoader::ReadModState(0).error, VOICE_ERROR_BAD_FILE);
+    EXPECT_EQ(ModOf(0).error, VOICE_ERROR_BAD_FILE);
     m.request_id++;
     m.revision = applied.revision;
     m.op = VOICE_MOD_SET_SLOT;
@@ -1165,7 +1265,7 @@ TEST_F(SfzLoaderTest, ModulatorEditsPreserveAllEnvelopesAndRoutesAcrossWxvRecall
     m.slot = {SRC_ENV_AUX, DEST_PITCH, -25000, CURVE_LINEAR, 0};
     ASSERT_TRUE(SfzLoader::OnModOp(m));
     EXPECT_EQ(SfzLoader::GetModSlots(0)[7].source, SRC_ENV_AUX);
-    EXPECT_EQ(SfzLoader::VoiceStopTrack(), 0xFF);
+    EXPECT_FALSE(SfzLoader::VoiceStopPending());
     EXPECT_EQ(Edit(VOICE_OP_SAVE, 0, "Three envelopes").error, VOICE_ERROR_NONE);
     ASSERT_TRUE(SfzLoader::BindSample(pool_, memory_, 0, 0));
     ASSERT_TRUE(SfzLoader::Load("0:/wavex/voices/Three envelopes.wxv",
@@ -1174,7 +1274,7 @@ TEST_F(SfzLoaderTest, ModulatorEditsPreserveAllEnvelopesAndRoutesAcrossWxvRecall
                                 memory_,
                                 io_.data(),
                                 static_cast<uint32_t>(io_.size())));
-    const auto restored = SfzLoader::ReadModState(0);
+    const auto restored = ModOf(0);
     EXPECT_FLOAT_EQ(restored.envelopes[2].attack_s, .023f);
     EXPECT_FLOAT_EQ(restored.envelopes[2].release_s, .89f);
     EXPECT_EQ(restored.slots[7].source, SRC_ENV_AUX);
@@ -1193,9 +1293,10 @@ TEST_F(SfzLoaderTest, KeyboardRangesRejectStaleEditsAndKeepOtherZones) {
     ASSERT_EQ(state.loaded, 1);
     ASSERT_EQ(state.mode, 0);
     VoiceKeyMapOpMessage m;
+    AddressTrackVoice(m, 0);
     m.request_id = 1001;
     m.revision = state.revision;
-    m.track = 0;
+    AddressTrackVoice(m, 0);
     m.zone = 0;
     m.op = KEY_MAP_SET_RANGE;
     m.expected_sample = state.zones[0].sample_id;
@@ -1205,7 +1306,7 @@ TEST_F(SfzLoaderTest, KeyboardRangesRejectStaleEditsAndKeepOtherZones) {
     EXPECT_EQ(state.zones[0].root_note, 48);
     EXPECT_EQ(state.zones[0].vel_hi, 63);
     EXPECT_EQ(state.zones[1].key_lo, 61);
-    EXPECT_EQ(SfzLoader::VoiceStopTrack(), 255);
+    EXPECT_FALSE(SfzLoader::VoiceStopPending());
     EXPECT_FALSE(SfzLoader::OnKeyMapOp(m));  // replay cannot increment revision
     EXPECT_EQ(KeyRead(0).revision, state.revision);
     m.request_id = 1002;  // stale generation, even though sample still matches
@@ -1222,14 +1323,15 @@ TEST_F(SfzLoaderTest, SparseKeyboardAssignmentStopsOnlyItsTrackAndRetainsSharedS
     ASSERT_EQ(state.mode, 0);
     ASSERT_EQ(state.loaded, 1);
     VoiceKeyMapOpMessage m;
+    AddressTrackVoice(m, 0);
     m.request_id = 2001;
     m.revision = state.revision;
-    m.track = 0;
+    AddressTrackVoice(m, 0);
     m.zone = 31;
     m.op = KEY_MAP_ASSIGN;
     m.value.sample_id = sample;
     SfzLoader::OnKeyMapOp(m);
-    EXPECT_EQ(SfzLoader::VoiceStopTrack(), 0);
+    EXPECT_EQ(SfzLoader::VoiceStopMask(), 1u);
     EXPECT_EQ(KeyRead(0).zones[31].sample_id, 0);
     SfzLoader::ConfirmVoicesStopped(pool_, memory_);
     state = KeyRead(0);
@@ -1249,6 +1351,7 @@ TEST_F(SfzLoaderTest, KeyAssignmentKeepsOwnedSampleProtectedDuringVoiceBarrier) 
     ASSERT_TRUE(Load(0));
     auto state = KeyRead(0);
     VoiceKeyMapOpMessage m;
+    AddressTrackVoice(m, 0);
     m.request_id = 3001;
     m.revision = state.revision;
     m.op = KEY_MAP_ASSIGN;
@@ -1269,6 +1372,7 @@ TEST_F(SfzLoaderTest, SparseKeyboardRangesSaveReloadAndPublishOnlyFutureResoluti
     ASSERT_EQ(Edit(VOICE_OP_NEW_KEYBOARD, 0, "Split").error, VOICE_ERROR_NONE);
     auto state = KeyRead(0);
     VoiceKeyMapOpMessage m;
+    AddressTrackVoice(m, 0);
     m.request_id = 4001;
     m.revision = state.revision;
     m.zone = 31;
@@ -1326,6 +1430,7 @@ TEST_F(SfzLoaderTest, NamedAndSplitKeyboardMapsAreVoiceBindings) {
     EXPECT_EQ(SfzLoader::BoundSample(0), sample);
     auto state = KeyRead(0);
     VoiceKeyMapOpMessage m;
+    AddressTrackVoice(m, 0);
     m.request_id = 5101;
     m.revision = state.revision;
     m.op = KEY_MAP_SET_RANGE;
@@ -1366,15 +1471,16 @@ TEST_F(SfzLoaderTest, ClearingOneZoneRetainsSamplesStillOwnedByAnotherZone) {
     const auto sample = SampleId("/kits/a.wav");
     auto state = KeyRead(0);
     VoiceKeyMapOpMessage clear;
+    AddressTrackVoice(clear, 0);
     clear.request_id = 3001;
     clear.revision = state.revision;
-    clear.track = 0;
+    AddressTrackVoice(clear, 0);
     clear.zone = 0;
     clear.op = KEY_MAP_ASSIGN;
     clear.expected_sample = sample;
     clear.value.sample_id = 0;
     EXPECT_FALSE(SfzLoader::OnKeyMapOp(clear));  // queued; not yet applied
-    ASSERT_EQ(SfzLoader::VoiceStopTrack(), 0);
+    ASSERT_EQ(SfzLoader::VoiceStopMask(), 1u);
     SfzLoader::ConfirmVoicesStopped(pool_, memory_);
     EXPECT_EQ(KeyRead(0).zones[0].sample_id, 0);
     ASSERT_NE(pool_.Find(sample), nullptr);
@@ -1389,6 +1495,7 @@ TEST_F(SfzLoaderTest, ClearingOneZoneRetainsSamplesStillOwnedByAnotherZone) {
 TEST_F(SfzLoaderTest, OscillatorSettingsPreserveOwnershipAndRejectStaleEdits) {
     ASSERT_TRUE(Load(0));
     VoiceOscOpMessage request;
+    AddressTrackVoice(request, 0);
     request.request_id = 4000;
     EXPECT_FALSE(SfzLoader::OnOscOp(request));
     SfzLoader::PumpEditorReply();
@@ -1407,7 +1514,7 @@ TEST_F(SfzLoaderTest, OscillatorSettingsPreserveOwnershipAndRejectStaleEdits) {
     EXPECT_EQ(reply.value.coarse, 12);
     EXPECT_EQ(reply.value.keytrack, 0);
     EXPECT_EQ(reply.zones, 2);
-    EXPECT_EQ(SfzLoader::VoiceStopTrack(), 0xFF);  // no source was invalidated
+    EXPECT_FALSE(SfzLoader::VoiceStopPending());  // no source was invalidated
     ASSERT_NE(reply.revision, request.revision);
     EXPECT_FALSE(SfzLoader::OnOscOp(request));  // duplicate delivery is idempotent
     request.request_id++;
@@ -1430,6 +1537,7 @@ TEST_F(SfzLoaderTest, OscillatorSettingsPreserveOwnershipAndRejectStaleEdits) {
                                 static_cast<uint32_t>(io_.size())));
     request.request_id++;
     request.op = VOICE_OSC_GET;
+    AddressTrackVoice(request, 0);  // the recalled file is a new Voice
     SfzLoader::OnOscOp(request);
     SfzLoader::PumpEditorReply();
     EXPECT_EQ(WaveX::Comm::last_osc.zones, 2);
@@ -1440,20 +1548,21 @@ TEST_F(SfzLoaderTest, OscillatorSettingsPreserveOwnershipAndRejectStaleEdits) {
 TEST_F(SfzLoaderTest, TwoLfoSettingsUseTrackRevisionsAndSurviveWxvRecall) {
     ASSERT_TRUE(Load(0));
     VoiceLfoOpMessage m;
+    AddressTrackVoice(m, 0);
     m.request_id = 99501;
-    m.track = 0;
+    AddressTrackVoice(m, 0);
     m.index = 1;
     m.op = VOICE_LFO_SET;
-    m.revision = SfzLoader::ReadLfoState(0).revision;
+    m.revision = LfoOf(0).revision;
     m.value = {4, 0, 0, 1, 5.25f, .125f, .75f};
     ASSERT_TRUE(SfzLoader::OnLfoOp(m));
-    auto state = SfzLoader::ReadLfoState(0);
+    auto state = LfoOf(0);
     EXPECT_FLOAT_EQ(state.values[1].rate_hz, 5.25f);
     EXPECT_FALSE(SfzLoader::OnLfoOp(m));
-    EXPECT_EQ(SfzLoader::ReadLfoState(0).revision, state.revision);
+    EXPECT_EQ(LfoOf(0).revision, state.revision);
     ++m.request_id;
     EXPECT_FALSE(SfzLoader::OnLfoOp(m));
-    EXPECT_EQ(SfzLoader::ReadLfoState(0).error, VOICE_ERROR_BAD_FILE);
+    EXPECT_EQ(LfoOf(0).error, VOICE_ERROR_BAD_FILE);
     ++m.request_id;
     m.revision = state.revision;
     m.index = 0;
@@ -1467,7 +1576,7 @@ TEST_F(SfzLoaderTest, TwoLfoSettingsUseTrackRevisionsAndSurviveWxvRecall) {
                                 memory_,
                                 io_.data(),
                                 static_cast<uint32_t>(io_.size())));
-    state = SfzLoader::ReadLfoState(0);
+    state = LfoOf(0);
     EXPECT_EQ(state.values[0].sync_div, 7);
     EXPECT_EQ(state.values[1].pitch_follow, 1);
     EXPECT_EQ(state.values[1].retrigger, 0);
@@ -1477,82 +1586,86 @@ TEST_F(SfzLoaderTest, TwoLfoSettingsUseTrackRevisionsAndSurviveWxvRecall) {
 
 TEST_F(SfzLoaderTest, SoundEditsAuditionAndRevertAcrossControlsWithoutChangingZones) {
     ASSERT_TRUE(Load(0));
-    const auto baseline = SfzLoader::ReadOscState(0);
-    const auto env_before = SfzLoader::ReadModState(0);
+    const auto baseline = OscOf(0);
+    const auto env_before = ModOf(0);
     VoiceOscOpMessage osc;
+    AddressTrackVoice(osc, 0);
     osc.request_id = 920001;
     osc.revision = baseline.revision;
     osc.op = VOICE_OSC_SET;
     osc.value = baseline.value;
     osc.value.level = .25f;
     ASSERT_TRUE(SfzLoader::OnOscOp(osc));
-    EXPECT_FLOAT_EQ(SfzLoader::ReadOscState(0).value.level, .25f);
-    EXPECT_TRUE(SfzLoader::ReadEditState(0).dirty);
+    EXPECT_FLOAT_EQ(OscOf(0).value.level, .25f);
+    EXPECT_TRUE(EditOf(0).dirty);
     VoiceModOpMessage env;
+    AddressTrackVoice(env, 0);
     env.request_id = 920002;
-    env.revision = SfzLoader::ReadEditState(0).revision;
+    env.revision = EditOf(0).revision;
     env.op = VOICE_MOD_SET_ENV;
     env.index = 2;
     env.envelope.attack_s = 2.5f;
     ASSERT_TRUE(SfzLoader::OnModOp(env));
     VoiceEditOpMessage revert;
+    AddressTrackVoice(revert, 0);
     revert.request_id = 920003;
-    revert.revision = SfzLoader::ReadEditState(0).revision;
+    revert.revision = EditOf(0).revision;
     revert.op = VOICE_EDIT_REVERT;
     ASSERT_TRUE(SfzLoader::OnEditOp(revert));
-    EXPECT_FALSE(SfzLoader::ReadEditState(0).dirty);
-    EXPECT_FLOAT_EQ(SfzLoader::ReadOscState(0).value.level, baseline.value.level);
-    EXPECT_FLOAT_EQ(SfzLoader::ReadModState(0).envelopes[2].attack_s,
-                    env_before.envelopes[2].attack_s);
-    EXPECT_EQ(SfzLoader::ReadOscState(0).zones, baseline.zones);
-    const auto revision = SfzLoader::ReadEditState(0).revision;
+    EXPECT_FALSE(EditOf(0).dirty);
+    EXPECT_FLOAT_EQ(OscOf(0).value.level, baseline.value.level);
+    EXPECT_FLOAT_EQ(ModOf(0).envelopes[2].attack_s, env_before.envelopes[2].attack_s);
+    EXPECT_EQ(OscOf(0).zones, baseline.zones);
+    const auto revision = EditOf(0).revision;
     EXPECT_FALSE(SfzLoader::OnEditOp(revert));
-    EXPECT_EQ(SfzLoader::ReadEditState(0).revision, revision);
+    EXPECT_EQ(EditOf(0).revision, revision);
 }
 TEST_F(SfzLoaderTest, ApplyBecomesRevertPointAndStaleActionsCannotConsumeNewEdits) {
     ASSERT_TRUE(Load(0));
     VoiceEditOpMessage op;
+    AddressTrackVoice(op, 0);
     op.request_id = 921001;
-    op.revision = SfzLoader::ReadEditState(0).revision;
+    op.revision = EditOf(0).revision;
     op.op = VOICE_EDIT_AMP;
     op.sound.gain = .5f;
     op.sound.pan = .25f;
     ASSERT_TRUE(SfzLoader::OnEditOp(op));
     op.request_id++;
-    op.revision = SfzLoader::ReadEditState(0).revision;
+    op.revision = EditOf(0).revision;
     op.op = VOICE_EDIT_APPLY;
     EXPECT_FALSE(SfzLoader::OnEditOp(op));
-    EXPECT_FALSE(SfzLoader::ReadEditState(0).dirty);
+    EXPECT_FALSE(EditOf(0).dirty);
     const auto applied = op;
     op.request_id++;
-    op.revision = SfzLoader::ReadEditState(0).revision;
+    op.revision = EditOf(0).revision;
     op.op = VOICE_EDIT_AMP;
     op.sound.gain = 0;
     ASSERT_TRUE(SfzLoader::OnEditOp(op));
-    EXPECT_TRUE(SfzLoader::ReadEditState(0).dirty);
+    EXPECT_TRUE(EditOf(0).dirty);
     EXPECT_FALSE(SfzLoader::OnEditOp(applied));
-    EXPECT_TRUE(SfzLoader::ReadEditState(0).dirty);
+    EXPECT_TRUE(EditOf(0).dirty);
     op.request_id++;
-    op.revision = SfzLoader::ReadEditState(0).revision;
+    op.revision = EditOf(0).revision;
     op.op = VOICE_EDIT_REVERT;
     ASSERT_TRUE(SfzLoader::OnEditOp(op));
-    EXPECT_FLOAT_EQ(SfzLoader::ReadEditState(0).sound.gain, .5f);
-    EXPECT_FLOAT_EQ(SfzLoader::ReadEditState(0).sound.pan, .25f);
+    EXPECT_FLOAT_EQ(EditOf(0).sound.gain, .5f);
+    EXPECT_FLOAT_EQ(EditOf(0).sound.pan, .25f);
 }
 TEST_F(SfzLoaderTest, FilterSettingsEditCarriesTheTopologyAndLegacyEditsKeepIt) {
     ASSERT_TRUE(Load(0));
-    EXPECT_EQ(SfzLoader::ReadEditState(0).filter_topology, VOICE_FILTER_TOPOLOGY_SVF);
+    EXPECT_EQ(EditOf(0).filter_topology, VOICE_FILTER_TOPOLOGY_SVF);
     VoiceEditOpMessage op;
+    AddressTrackVoice(op, 0);
     op.request_id = 923001;
-    op.revision = SfzLoader::ReadEditState(0).revision;
+    op.revision = EditOf(0).revision;
     op.op = VOICE_EDIT_FILTER_SETTINGS;
     op.filter_type = VOICE_FILTER_BP;
     op.filter_topology = VOICE_FILTER_TOPOLOGY_LADDER;
     op.filter_slope = VOICE_FILTER_SLOPE_24;
     op.filter_drive = .5f;
-    op.sound = SfzLoader::ReadEditState(0).sound;
+    op.sound = EditOf(0).sound;
     ASSERT_TRUE(SfzLoader::OnEditOp(op));
-    auto state = SfzLoader::ReadEditState(0);
+    auto state = EditOf(0);
     EXPECT_EQ(state.filter_type, VOICE_FILTER_BP);
     EXPECT_EQ(state.filter_topology, VOICE_FILTER_TOPOLOGY_LADDER);
     EXPECT_EQ(state.filter_slope, VOICE_FILTER_SLOPE_24);
@@ -1570,7 +1683,7 @@ TEST_F(SfzLoaderTest, FilterSettingsEditCarriesTheTopologyAndLegacyEditsKeepIt) 
     op.filter_drive = 0;
     op.sound.cutoff_hz = 1234;
     ASSERT_TRUE(SfzLoader::OnEditOp(op));
-    state = SfzLoader::ReadEditState(0);
+    state = EditOf(0);
     EXPECT_EQ(state.filter_topology, VOICE_FILTER_TOPOLOGY_LADDER);
     EXPECT_EQ(state.filter_type, VOICE_FILTER_BP);
     EXPECT_EQ(state.filter_slope, VOICE_FILTER_SLOPE_24);
@@ -1586,14 +1699,14 @@ TEST_F(SfzLoaderTest, FilterSettingsEditCarriesTheTopologyAndLegacyEditsKeepIt) 
     op.filter_drive = .5f;
     EXPECT_FALSE(SfzLoader::OnEditOp(op));
     op.request_id++;
-    op.revision = SfzLoader::ReadEditState(0).revision;  // a no-op still advances it
+    op.revision = EditOf(0).revision;  // a no-op still advances it
     op.op = VOICE_EDIT_REVERT;
     op.filter_type = 0;  // only op 5 may carry these
     op.filter_topology = 0;
     op.filter_slope = 0;
     op.filter_drive = 0;
     ASSERT_TRUE(SfzLoader::OnEditOp(op));
-    state = SfzLoader::ReadEditState(0);
+    state = EditOf(0);
     EXPECT_EQ(state.filter_topology, VOICE_FILTER_TOPOLOGY_SVF);
     EXPECT_EQ(state.filter_type, VOICE_FILTER_LP);
     EXPECT_EQ(state.filter_slope, VOICE_FILTER_SLOPE_12);
@@ -1603,26 +1716,27 @@ TEST_F(SfzLoaderTest, FilterSettingsEditCarriesTheTopologyAndLegacyEditsKeepIt) 
 TEST_F(SfzLoaderTest, SuccessfulSaveAppliesAudibleSettingsButFailedSaveKeepsUndo) {
     ASSERT_TRUE(Load(0));
     VoiceEditOpMessage op;
+    AddressTrackVoice(op, 0);
     op.request_id = 922001;
-    op.revision = SfzLoader::ReadEditState(0).revision;
+    op.revision = EditOf(0).revision;
     op.op = VOICE_EDIT_FILTER;
     op.sound.cutoff_hz = 1234;
     ASSERT_TRUE(SfzLoader::OnEditOp(op));
     ASSERT_EQ(Edit(VOICE_OP_SAVE, 0, "Audible").error, VOICE_ERROR_NONE);
-    EXPECT_FALSE(SfzLoader::ReadEditState(0).dirty);
+    EXPECT_FALSE(EditOf(0).dirty);
     op.request_id++;
-    op.revision = SfzLoader::ReadEditState(0).revision;
+    op.revision = EditOf(0).revision;
     op.sound.cutoff_hz = 4321;
     ASSERT_TRUE(SfzLoader::OnEditOp(op));
     EXPECT_EQ(Edit(VOICE_OP_SAVE, 0, "Audible").error, VOICE_ERROR_EXISTS);
-    EXPECT_TRUE(SfzLoader::ReadEditState(0).dirty);
+    EXPECT_TRUE(EditOf(0).dirty);
     op.request_id++;
-    op.revision = SfzLoader::ReadEditState(0).revision;
+    op.revision = EditOf(0).revision;
     op.op = VOICE_EDIT_REVERT;
     ASSERT_TRUE(SfzLoader::OnEditOp(op));
-    EXPECT_FLOAT_EQ(SfzLoader::ReadEditState(0).sound.cutoff_hz, 1234);
+    EXPECT_FLOAT_EQ(EditOf(0).sound.cutoff_hz, 1234);
     ASSERT_TRUE(SfzLoader::BindSample(pool_, memory_, 0, SampleId("/kits/a.wav")));
-    EXPECT_FALSE(SfzLoader::ReadEditState(0).dirty);
+    EXPECT_FALSE(EditOf(0).dirty);
 }
 
 namespace {
@@ -1630,19 +1744,20 @@ TEST_F(SfzLoaderTest, ProjectStagingFailurePreservesLiveTracksUndoAndPcm) {
     ASSERT_TRUE(Load(0));
     // Preserve an actual live edit and its Revert point.
     VoiceEditOpMessage edit{};
+    AddressTrackVoice(edit, 0);
     edit.request_id = ++next_request_;
-    edit.track = 0;
+    AddressTrackVoice(edit, 0);
     edit.op = VOICE_EDIT_FILTER;
-    edit.revision = SfzLoader::ReadEditState(0).revision;
+    edit.revision = EditOf(0).revision;
     edit.sound.cutoff_hz = 1234;
     ASSERT_TRUE(SfzLoader::OnEditOp(edit));
     ModSlot modulation;
     modulation.source = SRC_LFO1;
     modulation.dest = DEST_CUTOFF;
     modulation.depth = 1234;
-    ASSERT_TRUE(SfzLoader::SetModSlot(0, 0, modulation));
+    ASSERT_TRUE(SetModSlotOf(0, 0, modulation));
     ASSERT_EQ(SfzLoader::GetModSlots(0)[0].depth, 1234);
-    const auto before = SfzLoader::ReadEditState(0);
+    const auto before = EditOf(0);
     const uint16_t old_a = SampleId("/kits/a.wav");
     const auto old_handle = pool_.Find(old_a)->payload.handle;
     wxsamp_stats_t initial{};
@@ -1670,8 +1785,8 @@ TEST_F(SfzLoaderTest, ProjectStagingFailurePreservesLiveTracksUndoAndPcm) {
     EXPECT_STREQ(SfzLoader::TrackName(0), "kit.sfz");
     EXPECT_STREQ(tracks.VoiceSoundAt(0).name, "new.sfz");
     EXPECT_EQ(SfzLoader::GetModSlots(0)[0].depth, 1234);
-    EXPECT_EQ(SfzLoader::ReadEditState(0).revision, before.revision);
-    EXPECT_EQ(SfzLoader::ReadEditState(0).dirty, before.dirty);
+    EXPECT_EQ(EditOf(0).revision, before.revision);
+    EXPECT_EQ(EditOf(0).dirty, before.dirty);
     // Reusing a staged Track would let the ordinary loader free borrowed PCM.
     EXPECT_FALSE(SfzLoader::BeginProjectTrack(0, "/kits/kit.sfz"));
     ASSERT_TRUE(SfzLoader::BeginProjectTrack(1, "/kits/missing.sfz"));
@@ -1685,8 +1800,8 @@ TEST_F(SfzLoaderTest, ProjectStagingFailurePreservesLiveTracksUndoAndPcm) {
     void* pcm = nullptr;
     EXPECT_TRUE(memory_.ptr(old_handle, &pcm));
     EXPECT_STREQ(SfzLoader::TrackName(0), "kit.sfz");
-    EXPECT_EQ(SfzLoader::ReadEditState(0).revision, before.revision);
-    EXPECT_EQ(SfzLoader::ReadEditState(0).dirty, before.dirty);
+    EXPECT_EQ(EditOf(0).revision, before.revision);
+    EXPECT_EQ(EditOf(0).dirty, before.dirty);
     wxsamp_stats_t after{};
     memory_.stats(&after);
     EXPECT_EQ(after.large_free_bytes, initial.large_free_bytes);
@@ -3894,11 +4009,12 @@ TEST_F(SfzLoaderTest, AllocationInheritanceSoundUndoAndStaleEditProtection) {
     ASSERT_TRUE(Load(0));
     AllocationOpMessage op;
     op.request_id = 940001;
-    op.revision = SfzLoader::ReadEditState(0).revision;
+    AddressTrackVoice(op, 0);
+    op.revision = EditOf(0).revision;
     op.op = ALLOC_SET;
     op.policy = {Allocation::PlayMode::Mono, 3, Allocation::StealFrom::OwnOnly};
     ASSERT_TRUE(SfzLoader::OnAllocationOp(op));
-    EXPECT_TRUE(SfzLoader::ReadEditState(0).dirty);
+    EXPECT_TRUE(EditOf(0).dirty);
     SequencerVoiceMap prepared;
     SfzLoader::PrepareSequencerVoices(prepared);
     EXPECT_EQ(prepared.tracks[0].policy, op.policy);
@@ -3906,26 +4022,31 @@ TEST_F(SfzLoaderTest, AllocationInheritanceSoundUndoAndStaleEditProtection) {
     op.request_id++;
     op.policy.limit = 4;
     EXPECT_FALSE(SfzLoader::OnAllocationOp(op));  // stale revision
-    op.revision = SfzLoader::ReadEditState(0).revision;
     op.request_id++;
-    op.scope = ALLOC_TRACK;
+    op.scope = ALLOC_TRACK;  // the Track override: a Track address and its own revision
+    op.track = 0;
+    op.voice = 0;
+    op.voice_id = 0;
+    op.revision = AllocOf(0, ALLOC_TRACK).revision;
     op.inherit = 0;
     op.policy = {Allocation::PlayMode::Poly, 2, Allocation::StealFrom::OwnFirst};
     ASSERT_TRUE(SfzLoader::OnAllocationOp(op));
     SfzLoader::PrepareSequencerVoices(prepared);
     EXPECT_EQ(prepared.tracks[0].policy, op.policy);
     op.request_id++;
-    op.revision = SfzLoader::ReadEditState(0).revision;
+    op.revision = AllocOf(0, ALLOC_TRACK).revision;
     op.op = ALLOC_REVERT;
     ASSERT_TRUE(SfzLoader::OnAllocationOp(op));
     EXPECT_TRUE(SfzLoader::TrackAllocation(0).inherit);
-    EXPECT_TRUE(SfzLoader::ReadEditState(0).dirty);  // Track undo did not consume sound undo.
+    EXPECT_TRUE(EditOf(0).dirty);  // Track undo did not consume sound undo.
     op.request_id++;
-    op.revision = SfzLoader::ReadEditState(0).revision;
+    AddressTrackVoice(op, 0);  // back to the Sound scope: the Voice address and its revision
+    op.revision = EditOf(0).revision;
     op.scope = ALLOC_SOUND;
+    op.inherit = 0;
     ASSERT_TRUE(SfzLoader::OnAllocationOp(op));
-    EXPECT_EQ(SfzLoader::ReadAllocationState(0, ALLOC_SOUND).sound, Allocation::Policy{});
-    EXPECT_FALSE(SfzLoader::ReadEditState(0).dirty);
+    EXPECT_EQ(AllocOf(0, ALLOC_SOUND).sound, Allocation::Policy{});
+    EXPECT_FALSE(EditOf(0).dirty);
 }
 
 TEST_F(SfzLoaderTest, StandaloneSidecarRestoresImportedSampleDefaults) {
@@ -3966,8 +4087,9 @@ TEST_F(SfzLoaderTest, ArpPerformanceSurvivesSoundEditsUndoAndVoiceRecall) {
     EXPECT_FALSE(SfzLoader::OnArpOp(m));
     EXPECT_EQ(SfzLoader::ReadArpState(0).error, VOICE_ERROR_BAD_FILE);
     const auto arp_revision = SfzLoader::ReadArpState(0).revision;
-    const auto sound_before = SfzLoader::ReadEditState(0);
+    const auto sound_before = EditOf(0);
     VoiceEditOpMessage sound;
+    AddressTrackVoice(sound, 0);
     sound.request_id = 99610;
     sound.revision = sound_before.revision;
     sound.op = VOICE_EDIT_FILTER;
@@ -3975,7 +4097,7 @@ TEST_F(SfzLoaderTest, ArpPerformanceSurvivesSoundEditsUndoAndVoiceRecall) {
     ASSERT_TRUE(SfzLoader::OnEditOp(sound));
     EXPECT_EQ(SfzLoader::ReadArpState(0).revision, arp_revision);
     sound.request_id++;
-    sound.revision = SfzLoader::ReadEditState(0).revision;
+    sound.revision = EditOf(0).revision;
     sound.op = VOICE_EDIT_REVERT;
     ASSERT_TRUE(SfzLoader::OnEditOp(sound));
     EXPECT_TRUE(WaveX::Arp::Equal(SfzLoader::ReadArpState(0).value, m.value));
@@ -4002,12 +4124,12 @@ TEST_F(SfzLoaderTest, ArpPerformanceSurvivesSoundEditsUndoAndVoiceRecall) {
 TEST_F(SfzLoaderTest, TagMetadataUsesRevisionAndNeverStopsVoices) {
     auto before = Edit(VOICE_OP_NEW_KEYBOARD, 3, "Tagged keys");
     ASSERT_EQ(before.error, VOICE_ERROR_NONE);
-    VoiceOpMessage request(91000, 3, VOICE_OP_SET_TAGS, "");
+    VoiceOpMessage request = VoiceOpFor(91000, 3, VOICE_OP_SET_TAGS, "");
     request.tags = 0x92;
     request.revision = before.revision;
     ASSERT_NE(request.revision, 0);
     ASSERT_TRUE(SfzLoader::Begin(request));
-    EXPECT_EQ(SfzLoader::VoiceStopTrack(), 0xFF);
+    EXPECT_FALSE(SfzLoader::VoiceStopPending());
     EXPECT_FALSE(SfzLoader::Busy());
     auto after = Edit(VOICE_OP_GET_PAD_MAP, 3);
     EXPECT_EQ(after.tags, 0x92);
@@ -4023,7 +4145,7 @@ TEST_F(SfzLoaderTest, TagMetadataUsesRevisionAndNeverStopsVoices) {
 TEST_F(SfzLoaderTest, TagMetadataPersistsThroughVoiceSaveAndRecall) {
     ASSERT_TRUE(Load(0));
     const auto before = Edit(VOICE_OP_GET_PAD_MAP, 0);
-    VoiceOpMessage request(91010, 0, VOICE_OP_SET_TAGS, "");
+    VoiceOpMessage request = VoiceOpFor(91010, 0, VOICE_OP_SET_TAGS, "");
     request.revision = before.revision;
     request.tags = 0xA5;
     ASSERT_TRUE(SfzLoader::Begin(request));
@@ -4080,28 +4202,30 @@ TEST_F(SfzLoaderTest, PlaybackModeRevertsAndPersistsWithoutChangingSampleOwnersh
     ASSERT_TRUE(Load(0));
     const auto count = pool_.Count();
     VoiceOscOpMessage op;
+    AddressTrackVoice(op, 0);
     op.request_id = 940001;
-    op.revision = SfzLoader::ReadOscState(0).revision;
+    op.revision = OscOf(0).revision;
     op.op = VOICE_OSC_SET_PLAYBACK;
     op.playback = 2;
     ASSERT_TRUE(SfzLoader::OnOscOp(op));
-    EXPECT_EQ(SfzLoader::ReadOscState(0).playback, 2);
+    EXPECT_EQ(OscOf(0).playback, 2);
     EXPECT_EQ(pool_.Count(), count);
     EXPECT_FALSE(SfzLoader::OnOscOp(op));
     VoiceEditOpMessage undo;
+    AddressTrackVoice(undo, 0);
     undo.request_id = 940002;
-    undo.revision = SfzLoader::ReadEditState(0).revision;
+    undo.revision = EditOf(0).revision;
     undo.op = VOICE_EDIT_REVERT;
     ASSERT_TRUE(SfzLoader::OnEditOp(undo));
-    EXPECT_EQ(SfzLoader::ReadOscState(0).playback, 0);
+    EXPECT_EQ(OscOf(0).playback, 0);
     op.request_id = 940003;
-    op.revision = SfzLoader::ReadOscState(0).revision;
+    op.revision = OscOf(0).revision;
     ASSERT_TRUE(SfzLoader::OnOscOp(op));
     EXPECT_EQ(Edit(VOICE_OP_SAVE, 0, "Held sound").error, VOICE_ERROR_NONE);
     ASSERT_TRUE(SfzLoader::BindSample(pool_, memory_, 0, 0));
     ASSERT_TRUE(SfzLoader::Load(
         "0:/wavex/voices/Held sound.wxv", 0, pool_, memory_, io_.data(), io_.size()));
-    EXPECT_EQ(SfzLoader::ReadOscState(0).playback, 2);
+    EXPECT_EQ(OscOf(0).playback, 2);
 }
 
 TEST_F(SfzLoaderTest, ArpRefusesBusyMutationWithoutChangingSoundOrPerformance) {
@@ -4114,7 +4238,7 @@ TEST_F(SfzLoaderTest, ArpRefusesBusyMutationWithoutChangingSoundOrPerformance) {
     EXPECT_FALSE(SfzLoader::OnArpOp(arp, true));
     EXPECT_FALSE(SfzLoader::ReadArpState(0).value.enabled);
     EXPECT_EQ(SfzLoader::ReadArpState(0).revision, revision);
-    EXPECT_FALSE(SfzLoader::ReadEditState(0).dirty);
+    EXPECT_FALSE(EditOf(0).dirty);
     EXPECT_EQ(SfzLoader::ReadArpState(0).completed_request_id, arp.request_id);
     EXPECT_EQ(SfzLoader::ReadArpState(0).error, VOICE_ERROR_BUSY);
     EXPECT_FALSE(SfzLoader::OnArpOp(arp));  // a lost busy reply cannot replay the SET
@@ -4132,29 +4256,30 @@ TEST_F(SfzLoaderTest, LinkedSoundsShareRevisionsUndoAndFuturePreparedMaps) {
     ASSERT_TRUE(SfzLoader::AssignVoice(pool_, 15, id, revision));
     EXPECT_EQ(SfzLoader::LinkedTracks(0), 0x8001);
     EXPECT_EQ(pool_.Find(SampleId("/kits/a.wav"))->used_by, 0x8001);
-    const auto before = SfzLoader::ReadEditState(15);
+    const auto before = EditOf(15);
     VoiceEditOpMessage edit;
+    AddressTrackVoice(edit, 0);
     edit.request_id = 800001;
-    edit.track = 0;
-    edit.revision = SfzLoader::ReadEditState(0).revision;
+    AddressTrackVoice(edit, 0);
+    edit.revision = EditOf(0).revision;
     edit.op = VOICE_EDIT_FILTER;
     edit.sound.cutoff_hz = 2345;
     ASSERT_TRUE(SfzLoader::OnEditOp(edit));
     EXPECT_FLOAT_EQ(SfzLoader::GetVoiceSoundFilter(15)->cutoff_hz, 2345);
-    EXPECT_NE(SfzLoader::ReadEditState(15).revision, before.revision);
-    EXPECT_TRUE(SfzLoader::ReadEditState(15).dirty);
+    EXPECT_NE(EditOf(15).revision, before.revision);
+    EXPECT_TRUE(EditOf(15).dirty);
     EXPECT_FALSE(SfzLoader::AssignVoice(pool_, 1, id, revision));
-    edit.track = 15;
+    AddressTrackVoice(edit, 15);
     edit.request_id++;
     edit.op = VOICE_EDIT_REVERT;
-    edit.revision = SfzLoader::ReadEditState(15).revision;
+    edit.revision = EditOf(15).revision;
     ASSERT_TRUE(SfzLoader::OnEditOp(edit));
     EXPECT_FLOAT_EQ(SfzLoader::GetVoiceSoundFilter(0)->cutoff_hz, before.sound.cutoff_hz);
     ModSlot modulation;
     modulation.source = SRC_LFO1;
     modulation.dest = DEST_CUTOFF;
     modulation.depth = 4321;
-    ASSERT_TRUE(SfzLoader::SetModSlot(15, 0, modulation));
+    ASSERT_TRUE(SetModSlotOf(15, 0, modulation));
     EXPECT_EQ(SfzLoader::GetModSlots(0)[0].depth, 4321);
     EXPECT_EQ(SfzLoader::GetModSlots(15)[0].depth, 4321);
     EXPECT_TRUE(SfzLoader::TrackLoaded(0));
@@ -4180,7 +4305,7 @@ TEST_F(SfzLoaderTest, DuplicateIsIndependentSharesSamplesAndRetainsDirtyUnassign
     ASSERT_TRUE(SfzLoader::SetVoiceSoundFilter(2, filter));
     EXPECT_FLOAT_EQ(voices->Find(source)->sound.filter.cutoff_hz, 1111);
     ASSERT_TRUE(SfzLoader::AssignVoice(pool_, 0, source, voices->Find(source)->revision));
-    EXPECT_TRUE(SfzLoader::ReadEditState(0).dirty);
+    EXPECT_TRUE(EditOf(0).dirty);
     ASSERT_TRUE(SfzLoader::BindSample(pool_, memory_, 0, 0));
     ASSERT_TRUE(SfzLoader::RemoveVoice(pool_, memory_, source, voices->Find(source)->revision));
     EXPECT_EQ(pool_.Count(), 2u);  // the independent copy retains both dependencies
@@ -4621,188 +4746,610 @@ TEST_F(SfzLoaderTest, RemovingAPresetUnbindsEveryTrackThatPlaysItAndKeepsTheVoic
     EXPECT_EQ(session.Status().error, PRESET_EMPTY_SLOT);
 }
 
-// Protocol 22: Voice edit messages name the Preset ref (layer) they edit. The
-// Daisy resolves (Track, layer) to the Voice the Track's Preset names there.
-TEST_F(SfzLoaderTest, VoiceEditsResolveTrackAndLayerThroughThePreset) {
-    ASSERT_NE(SfzLoader::CreateVoice(pool_, "Low", VoiceMode::Keyboard), 0u);   // slot 0
-    ASSERT_NE(SfzLoader::CreateVoice(pool_, "High", VoiceMode::Keyboard), 0u);  // slot 1
-    auto presets = MakePresets(memory_, pool_);
-    PresetOpMessage stack;
-    stack.request_id = 1;
-    stack.op = PRESET_NEW;
-    stack.dest = PRESET_FIRST_FREE;
-    stack.voice = PRESET_NONE;
-    stack.track = 4;
-    std::strcpy(stack.name, "Stack");
-    ASSERT_TRUE(presets.Request(stack));
-    const auto* live = SfzLoader::WorkingPresets();
-    uint16_t moved = 0;
-    // Layer 0 names the second Voice and layer 1 the first, so a mix-up between
-    // "layer" and "Voice slot" cannot pass.
-    for (uint8_t i = 0; i < 2; ++i) {
-        WaveX::VoiceRef ref;
-        ref.voice = static_cast<uint8_t>(1 - i);
-        ASSERT_EQ(
-            SfzLoader::SetPresetRef(pool_, live->At(0).id, live->At(0).revision, i, ref, moved),
-            PRESET_OK);
+// Stage 7a: the Voice editors address a Voice Pool slot, its boot-scoped id and the Voice's
+// expected revision. They never name a Track or a Preset ref, so any Voice is editable.
+class VoiceAddressTest : public SfzLoaderTest {
+   protected:
+    // Preset "Stack" played by Track 4: ref 0 names the Voice at slot 1 ("High"), ref 1 the
+    // Voice at slot 0 ("Low"), so a mix-up between a ref index and a Voice slot cannot pass.
+    // "Spare" (slot 2) belongs to no Preset.
+    void SetUpStack() {
+        ASSERT_NE(SfzLoader::CreateVoice(pool_, "Low", VoiceMode::Keyboard), 0u);
+        ASSERT_NE(SfzLoader::CreateVoice(pool_, "High", VoiceMode::Keyboard), 0u);
+        ASSERT_NE(SfzLoader::CreateVoice(pool_, "Spare", VoiceMode::Keyboard), 0u);
+        auto presets = MakePresets(memory_, pool_);
+        PresetOpMessage stack;
+        stack.request_id = 1;
+        stack.op = PRESET_NEW;
+        stack.dest = PRESET_FIRST_FREE;
+        stack.voice = PRESET_NONE;
+        stack.track = 4;
+        std::strcpy(stack.name, "Stack");
+        ASSERT_TRUE(presets.Request(stack));
+        const auto* live = SfzLoader::WorkingPresets();
+        uint16_t moved = 0;
+        for (uint8_t i = 0; i < 2; ++i) {
+            WaveX::VoiceRef ref;
+            ref.voice = static_cast<uint8_t>(1 - i);
+            ASSERT_EQ(
+                SfzLoader::SetPresetRef(pool_, live->At(0).id, live->At(0).revision, i, ref, moved),
+                PRESET_OK);
+        }
     }
+    // Runs a Voice op to completion the way the engine does and returns its pad-map reply.
+    VoiceZoneSyncMessage Drive(const VoiceOpMessage& request) {
+        SfzLoader::Begin(request);
+        for (int i = 0; i < 1000 && SfzLoader::Busy(); ++i) {
+            if (SfzLoader::VoiceStopPending())
+                SfzLoader::ConfirmVoicesStopped(pool_, memory_);
+            else
+                SfzLoader::Pump(pool_, memory_, io_.data(), io_.size());
+        }
+        SfzLoader::PumpEditorReply();
+        return WaveX::Comm::last_pad_map;
+    }
+    VoiceOpMessage OpAt(const VoiceKey& key, uint8_t op, const char* name = "") {
+        VoiceOpMessage request(++next_request_, key.slot, op, name);
+        request.voice_id = key.id;
+        request.revision = key.revision;
+        return request;
+    }
+    // Every Voice editor message, addressed at `key` with `revision`, applied if the
+    // address is current. Returns how many of them were applied.
+    unsigned ApplyEveryEditor(const VoiceKey& key, uint32_t revision) {
+        unsigned applied = 0;
+        VoiceEditOpMessage edit;
+        edit.request_id = ++next_request_;
+        edit.voice = key.slot;
+        edit.voice_id = key.id;
+        edit.revision = revision;
+        edit.op = VOICE_EDIT_FILTER;
+        edit.sound.cutoff_hz = 4321;
+        applied += SfzLoader::OnEditOp(edit);
+        VoiceOscOpMessage osc;
+        osc.request_id = ++next_request_;
+        osc.voice = key.slot;
+        osc.voice_id = key.id;
+        osc.revision = revision;
+        osc.op = VOICE_OSC_SET;
+        osc.value.level = 0.125f;
+        applied += SfzLoader::OnOscOp(osc);
+        VoiceLfoOpMessage lfo;
+        lfo.request_id = ++next_request_;
+        lfo.voice = key.slot;
+        lfo.voice_id = key.id;
+        lfo.revision = revision;
+        lfo.op = VOICE_LFO_SET;
+        lfo.value.rate_hz = 7.0f;
+        applied += SfzLoader::OnLfoOp(lfo);
+        VoiceModOpMessage mod;
+        mod.request_id = ++next_request_;
+        mod.voice = key.slot;
+        mod.voice_id = key.id;
+        mod.revision = revision;
+        mod.op = VOICE_MOD_SET_ENV;
+        mod.envelope.attack_s = 0.75f;
+        applied += SfzLoader::OnModOp(mod);
+        AllocationOpMessage alloc;
+        alloc.request_id = ++next_request_;
+        alloc.voice = key.slot;
+        alloc.voice_id = key.id;
+        alloc.revision = revision;
+        alloc.scope = ALLOC_SOUND;
+        alloc.op = ALLOC_SET;
+        alloc.policy = {
+            WaveX::Allocation::PlayMode::Mono, 3, WaveX::Allocation::StealFrom::OwnFirst};
+        applied += SfzLoader::OnAllocationOp(alloc);
+        VoiceKeyMapOpMessage keys;
+        keys.request_id = ++next_request_;
+        keys.voice = key.slot;
+        keys.voice_id = key.id;
+        keys.revision = revision;
+        keys.op = KEY_MAP_ASSIGN_RANGE;
+        keys.value.sample_id = 1;
+        applied += SfzLoader::OnKeyMapOp(keys);
+        applied += SfzLoader::OnPadSoundOp(VoicePadSoundOpMessage(
+            ++next_request_, key.slot, key.id, revision, 0, PAD_SOUND_CUTOFF, 1, 777));
+        ModSlot slot;
+        slot.source = SRC_LFO1;
+        slot.dest = DEST_CUTOFF;
+        slot.depth = 999;
+        applied += SfzLoader::SetModSlot(key.slot, key.id, revision, 0, slot);
+        return applied;
+    }
+};
+
+TEST_F(VoiceAddressTest, EditorsAddressTheVoiceBySlotAndIdWhicheverTrackPlaysIt) {
+    SetUpStack();
     const auto& voices = *SfzLoader::WorkingVoices();
     const auto cutoff = [&](uint8_t slot) { return voices.At(slot).sound.filter.cutoff_hz; };
     const float low_before = cutoff(0), high_before = cutoff(1);
+    const auto low = KeyAt(0), high = KeyAt(1);
 
-    EXPECT_EQ(SfzLoader::TrackVoiceId(4, 0), voices.At(1).id);
-    EXPECT_EQ(SfzLoader::TrackVoiceId(4, 1), voices.At(0).id);
-    EXPECT_EQ(SfzLoader::TrackVoiceId(4, 2), 0u);  // past the Preset's last ref
-    EXPECT_EQ(SfzLoader::LinkedTracks(4, 1), 1u << 4);
-    EXPECT_EQ(SfzLoader::LinkedLayers(4, 4, 1), 1u << 1);  // layer 1 only, not layer 0
+    // The Track's own Voice is the first ref's; the Voice-addressed API is Track-free.
+    EXPECT_EQ(SfzLoader::TrackVoiceSlot(4), 1);
+    EXPECT_EQ(SfzLoader::TrackVoiceId(4), high.id);
+    uint8_t refs[WaveX::kMaxPresetRefs]{};
+    ASSERT_EQ(SfzLoader::TrackRefVoices(4, refs), 2);
+    EXPECT_EQ(refs[0], 1);
+    EXPECT_EQ(refs[1], 0);
 
-    // Layer 1 edits the first Voice, and only it.
+    // Edit "Low", which is only the Track's second layer.
     VoiceEditOpMessage edit;
     edit.request_id = 8100;
-    edit.track = 4;
-    edit.layer = 1;
+    Address(edit, low);
     edit.op = VOICE_EDIT_FILTER;
     edit.sound.cutoff_hz = 1234;
-    const auto before = SfzLoader::ReadEditState(4, 1);
+    const auto before = SfzLoader::ReadEditState(low.slot, low.id);
     ASSERT_TRUE(before.valid);
-    EXPECT_EQ(before.layer, 1);
-    edit.revision = before.revision;
+    EXPECT_EQ(before.voice, low.slot);
+    EXPECT_EQ(before.voice_id, low.id);
+    EXPECT_EQ(before.revision, low.revision);  // the Voice Pool record's revision
     ASSERT_TRUE(SfzLoader::OnEditOp(edit));
     EXPECT_FLOAT_EQ(cutoff(0), 1234.0f);
     EXPECT_FLOAT_EQ(cutoff(1), high_before);
-    const auto after = SfzLoader::ReadEditState(4, 1);
+    const auto after = SfzLoader::ReadEditState(low.slot, low.id);
     EXPECT_FLOAT_EQ(after.sound.cutoff_hz, 1234.0f);
     EXPECT_TRUE(after.dirty);
     EXPECT_EQ(after.completed_request_id, 8100u);
-    EXPECT_FALSE(SfzLoader::ReadEditState(4, 0).dirty);  // layer 0's Voice has no undo point
-    EXPECT_FLOAT_EQ(SfzLoader::ReadEditState(4, 0).sound.cutoff_hz, high_before);
-    const float* live_filter = &SfzLoader::GetVoiceSoundFilter(4, 1)->cutoff_hz;
-    EXPECT_FLOAT_EQ(*live_filter, 1234.0f);
+    EXPECT_EQ(after.revision, voices.At(0).revision);
+    EXPECT_GT(after.revision, before.revision);
+    EXPECT_FALSE(SfzLoader::ReadEditState(high.slot, high.id).dirty);  // "High" has no undo point
+    EXPECT_FLOAT_EQ(SfzLoader::VoiceFilterAt(0)->cutoff_hz, 1234.0f);
+    EXPECT_FLOAT_EQ(SfzLoader::VoiceFilterAt(1)->cutoff_hz, high_before);
 
-    // Revert undoes the layer's own Voice.
+    // Revert undoes that Voice's own sound.
     edit.request_id++;
-    edit.revision = after.revision;
+    Address(edit, KeyAt(0));
     edit.op = VOICE_EDIT_REVERT;
     edit.sound = {};
     ASSERT_TRUE(SfzLoader::OnEditOp(edit));
     EXPECT_FLOAT_EQ(cutoff(0), low_before);
 
-    // Layer 0 reaches the second Voice; the other editors resolve the same way.
+    // "High" is reached by the other editors the same way.
     VoiceOscOpMessage osc;
     osc.request_id = 8200;
-    osc.track = 4;
-    osc.layer = 0;
     osc.op = VOICE_OSC_SET;
-    osc.revision = SfzLoader::ReadOscState(4, 0).revision;
+    Address(osc, KeyAt(1));
     osc.value.level = 0.25f;
     ASSERT_TRUE(SfzLoader::OnOscOp(osc));
     EXPECT_FLOAT_EQ(voices.At(1).sound.osc.level, 0.25f);
     EXPECT_NE(voices.At(0).sound.osc.level, 0.25f);
+    const auto osc_state = SfzLoader::ReadOscState(high.slot, high.id);
+    EXPECT_EQ(osc_state.voice, high.slot);
+    EXPECT_EQ(osc_state.voice_id, high.id);
+    EXPECT_FLOAT_EQ(osc_state.value.level, 0.25f);
     VoiceModOpMessage mod;
     mod.request_id = 8300;
-    mod.track = 4;
-    mod.layer = 1;
     mod.index = 0;
     mod.op = VOICE_MOD_SET_ENV;
-    mod.revision = SfzLoader::ReadModState(4, 1).revision;
+    Address(mod, KeyAt(0));
     mod.envelope.attack_s = 0.5f;
     ASSERT_TRUE(SfzLoader::OnModOp(mod));
     EXPECT_FLOAT_EQ(voices.At(0).sound.env[0].attack_s, 0.5f);
     EXPECT_NE(voices.At(1).sound.env[0].attack_s, 0.5f);
+    EXPECT_FLOAT_EQ(SfzLoader::ReadModState(low.slot, low.id).envelopes[0].attack_s, 0.5f);
     VoiceLfoOpMessage lfo;
     lfo.request_id = 8400;
-    lfo.track = 4;
-    lfo.layer = 1;
     lfo.index = 0;
     lfo.op = VOICE_LFO_SET;
-    lfo.revision = SfzLoader::ReadLfoState(4, 1).revision;
+    Address(lfo, KeyAt(0));
     lfo.value.rate_hz = 3.0f;
     ASSERT_TRUE(SfzLoader::OnLfoOp(lfo));
     EXPECT_FLOAT_EQ(voices.At(0).sound.lfo[0].rate_hz, 3.0f);
     EXPECT_NE(voices.At(1).sound.lfo[0].rate_hz, 3.0f);
+    EXPECT_FLOAT_EQ(SfzLoader::ReadLfoState(low.slot, low.id).values[0].rate_hz, 3.0f);
+    // Sound-scope allocation names the Voice and no Track.
     AllocationOpMessage alloc;
     alloc.request_id = 8500;
-    alloc.track = 4;
-    alloc.layer = 1;
     alloc.scope = ALLOC_SOUND;
     alloc.op = ALLOC_SET;
-    alloc.revision = SfzLoader::ReadAllocationState(4, ALLOC_SOUND, 1).revision;
+    Address(alloc, KeyAt(0));
     alloc.policy = {WaveX::Allocation::PlayMode::Mono, 3, WaveX::Allocation::StealFrom::OwnFirst};
     ASSERT_TRUE(SfzLoader::OnAllocationOp(alloc));
     EXPECT_EQ(voices.At(0).sound.allocation.limit, 3);
     EXPECT_NE(voices.At(1).sound.allocation.limit, 3);
-    // The Track readback names the Voice at the asked layer.
-    SfzLoader::OnTrackStateRequest({8600, 4, 1});
+    const auto policy = SfzLoader::ReadAllocationState(ALLOC_SOUND, 0, low.slot, low.id);
+    EXPECT_EQ(policy.voice, low.slot);
+    EXPECT_EQ(policy.voice_id, low.id);
+    EXPECT_EQ(policy.sound.limit, 3);
+    // The Track readback describes the Track's first Voice.
+    SfzLoader::OnTrackStateRequest({8600, 4});
     SfzLoader::PumpEditorReply();
-    EXPECT_EQ(WaveX::Comm::last_track_state.layer, 1);
     EXPECT_EQ(WaveX::Comm::last_track_state.loaded, 1);
-    EXPECT_STREQ(WaveX::Comm::last_track_state.name, "Low");
-    SfzLoader::OnTrackStateRequest({8601, 4, 0});
-    SfzLoader::PumpEditorReply();
     EXPECT_STREQ(WaveX::Comm::last_track_state.name, "High");
-    SfzLoader::OnTrackStateRequest({8602, 4, 2});
-    SfzLoader::PumpEditorReply();
-    EXPECT_EQ(WaveX::Comm::last_track_state.loaded, 0);
-    SfzLoader::OnTrackStateRequest({8603, 4, WaveX::kMaxPresetRefs});
-    SfzLoader::PumpEditorReply();
-    EXPECT_EQ(WaveX::Comm::last_track_state.valid, 0);
 }
 
-// A layer the Preset does not have has no Voice: the edit is refused and
-// nothing changes. A layer beyond the eight refs a Preset can hold is not a
-// valid message at all.
-TEST_F(SfzLoaderTest, VoiceEditsRefuseALayerTheTrackDoesNotHave) {
-    ASSERT_NE(SfzLoader::CreateVoice(pool_, "Only", VoiceMode::Keyboard), 0u);
-    auto presets = MakePresets(memory_, pool_);
-    PresetOpMessage one;
-    one.request_id = 1;
-    one.op = PRESET_NEW;
-    one.dest = PRESET_FIRST_FREE;
-    one.voice = 0;
-    one.track = 2;
-    ASSERT_TRUE(presets.Request(one));
-    const auto& voice = SfzLoader::WorkingVoices()->At(0);
-    const float cutoff = voice.sound.filter.cutoff_hz;
-    const auto revision = SfzLoader::ReadEditState(2, 0).revision;
+TEST_F(VoiceAddressTest, KeyMapPadSoundAndVoiceOpsAddressTheVoiceToo) {
+    ASSERT_TRUE(Load(0));
+    const auto sample = SampleId("/kits/a.wav");
+    ASSERT_NE(sample, 0u);
+    const auto keyed = KeyAt(SfzLoader::TrackVoiceSlot(0));
+    VoiceKeyMapOpMessage get;
+    get.request_id = ++next_request_;
+    Address(get, keyed);
+    SfzLoader::OnKeyMapOp(get);
+    SfzLoader::PumpEditorReply();
+    EXPECT_EQ(WaveX::Comm::last_key_map.voice, keyed.slot);
+    EXPECT_EQ(WaveX::Comm::last_key_map.voice_id, keyed.id);
+    EXPECT_EQ(WaveX::Comm::last_key_map.revision, keyed.revision);
+    EXPECT_EQ(WaveX::Comm::last_key_map.loaded, 1);
 
-    const auto missing = SfzLoader::ReadEditState(2, 1);
-    EXPECT_FALSE(missing.valid);
-    EXPECT_EQ(missing.layer, 1);
+    // A kit Voice that no Preset references: pads, pad sound, tags and name all work.
+    const auto kit_id = SfzLoader::CreateVoice(pool_, "Loose kit", VoiceMode::Drum);
+    ASSERT_NE(kit_id, 0u);
+    auto kit = KeyOfId(kit_id);
+    ASSERT_EQ(SfzLoader::VoiceTracks(kit.slot), 0u);
+    auto pad = OpAt(kit, VOICE_OP_SET_PAD_SAMPLE);
+    pad.pad_index = 3;
+    pad.pad_sample_id = sample;
+    auto reply = Drive(pad);
+    EXPECT_EQ(reply.error, VOICE_ERROR_NONE);
+    EXPECT_EQ(reply.voice, kit.slot);
+    EXPECT_EQ(reply.voice_id, kit.id);
+    EXPECT_EQ(reply.pads[3].sample_id, sample);
+    kit = KeyOfId(kit_id);
+    EXPECT_GT(kit.revision, pad.revision);
+    EXPECT_EQ(reply.revision, kit.revision);
+    ASSERT_TRUE(SfzLoader::OnPadSoundOp(VoicePadSoundOpMessage(
+        ++next_request_, kit.slot, kit.id, kit.revision, 3, PAD_SOUND_CUTOFF, sample, 900)));
+    SfzLoader::PumpEditorReply();
+    EXPECT_EQ(WaveX::Comm::last_pad_sound.voice, kit.slot);
+    EXPECT_EQ(WaveX::Comm::last_pad_sound.voice_id, kit.id);
+    EXPECT_EQ(WaveX::Comm::last_pad_sound.cutoff_hz, 900);
+    EXPECT_EQ(WaveX::Comm::last_pad_sound.own, 1);
+    EXPECT_GT(WaveX::Comm::last_pad_sound.revision, kit.revision);
+    kit = KeyOfId(kit_id);
+    auto tags = OpAt(kit, VOICE_OP_SET_TAGS);
+    tags.tags = 0x5A;
+    reply = Drive(tags);
+    EXPECT_EQ(reply.error, VOICE_ERROR_NONE);
+    EXPECT_EQ(reply.tags, 0x5A);
+    kit = KeyOfId(kit_id);
+    reply = Drive(OpAt(kit, VOICE_OP_SET_NAME, "Renamed kit"));
+    EXPECT_EQ(reply.error, VOICE_ERROR_NONE);
+    EXPECT_STREQ(SfzLoader::WorkingVoices()->Find(kit_id)->sound.name, "Renamed kit");
+    kit = KeyOfId(kit_id);
+    reply = Drive(OpAt(kit, VOICE_OP_GET_PAD_MAP));
+    EXPECT_EQ(reply.voice_id, kit.id);
+    EXPECT_EQ(reply.revision, kit.revision);
+    EXPECT_EQ(reply.mode, 1);
+    EXPECT_EQ(reply.pads[3].sample_id, sample);
+    // Save names the Voice as well.
+    reply = Drive(OpAt(kit, VOICE_OP_SAVE, "Loose saved"));
+    EXPECT_EQ(reply.error, VOICE_ERROR_NONE);
+    EXPECT_NE(MockFatFS::Instance().GetFile("0:/wavex/voices/Loose saved.wxv"), nullptr);
+}
+
+TEST_F(VoiceAddressTest, AStaleVoiceIdIsRefusedAndTheVoiceNowInTheSlotIsUntouched) {
+    ASSERT_NE(SfzLoader::CreateVoice(pool_, "Old", VoiceMode::Keyboard), 0u);
+    const auto old_key = KeyAt(0);
+    ASSERT_TRUE(SfzLoader::RemoveVoice(pool_, memory_, old_key.id, old_key.revision));
+    ASSERT_NE(SfzLoader::CreateVoice(pool_, "Fresh", VoiceMode::Drum), 0u);  // reuses slot 0
+    const auto fresh = KeyAt(0);
+    ASSERT_NE(fresh.id, old_key.id);
+    ASSERT_STREQ(SfzLoader::WorkingVoices()->At(0).sound.name, "Fresh");
+
+    // Reads for the old id answer "no such Voice" with the placeholder revision.
+    EXPECT_FALSE(SfzLoader::ReadEditState(old_key.slot, old_key.id).valid);
+    EXPECT_EQ(SfzLoader::ReadEditState(old_key.slot, old_key.id).revision, 1u);
+    EXPECT_FALSE(SfzLoader::ReadOscState(old_key.slot, old_key.id).valid);
+    EXPECT_EQ(SfzLoader::ReadOscState(old_key.slot, old_key.id).revision, 1u);
+    EXPECT_FALSE(SfzLoader::ReadLfoState(old_key.slot, old_key.id).valid);
+    EXPECT_EQ(SfzLoader::ReadLfoState(old_key.slot, old_key.id).revision, 1u);
+    EXPECT_FALSE(SfzLoader::ReadModState(old_key.slot, old_key.id).valid);
+    EXPECT_EQ(SfzLoader::ReadModState(old_key.slot, old_key.id).revision, 1u);
+    const auto alloc = SfzLoader::ReadAllocationState(ALLOC_SOUND, 0, old_key.slot, old_key.id);
+    EXPECT_FALSE(alloc.valid);
+    EXPECT_EQ(alloc.revision, 1u);
+    EXPECT_EQ(alloc.voice_id, old_key.id);  // the reply still echoes what was asked
+    SampleEditBinding binding;
+    EXPECT_FALSE(SfzLoader::ReadSampleEditBinding(old_key.slot, old_key.id, 0, binding));
+
+    // No editor applies it - not with the old revision and not with the fresh one either.
+    EXPECT_EQ(ApplyEveryEditor(old_key, old_key.revision), 0u);
+    EXPECT_EQ(ApplyEveryEditor(old_key, fresh.revision), 0u);
+    // Nor an id that was never issued, nor a slot past the Pool.
+    EXPECT_EQ(ApplyEveryEditor({old_key.slot, fresh.id + 1000, fresh.revision}, fresh.revision),
+              0u);
+    EXPECT_EQ(
+        ApplyEveryEditor({WaveX::kVoicePoolCapacity, fresh.id, fresh.revision}, fresh.revision),
+        0u);
+    EXPECT_EQ(ApplyEveryEditor({old_key.slot, 0, fresh.revision}, fresh.revision), 0u);
+
+    // The Voice ops: refused with the stale error, nothing saved, renamed or tagged.
+    for (const uint8_t op: {VOICE_OP_SET_TAGS,
+                            VOICE_OP_SET_NAME,
+                            VOICE_OP_SAVE,
+                            VOICE_OP_SET_PAD_SAMPLE,
+                            VOICE_OP_SET_MAP_MODE}) {
+        auto request = OpAt({old_key.slot, old_key.id, fresh.revision}, op, "Stale");
+        request.tags = 3;
+        request.pad_sample_id = 0;
+        request.reserved = op == VOICE_OP_SET_MAP_MODE ? 1 : 0;
+        const auto reply = Drive(request);
+        EXPECT_EQ(reply.completed_request_id, request.request_id) << int(op);
+        EXPECT_EQ(reply.error, VOICE_ERROR_BAD_FILE) << int(op);
+        EXPECT_EQ(reply.voice_id, old_key.id) << int(op);
+    }
+    const auto read = Drive(OpAt({old_key.slot, old_key.id, 0}, VOICE_OP_GET_PAD_MAP));
+    EXPECT_EQ(read.loaded, 0);
+    EXPECT_EQ(read.revision, 1u);
+    EXPECT_EQ(MockFatFS::Instance().GetFile("0:/wavex/voices/Stale.wxv"), nullptr);
+
+    // The Voice that took the slot over saw none of it.
+    const auto& now = SfzLoader::WorkingVoices()->At(0);
+    EXPECT_EQ(now.id, fresh.id);
+    EXPECT_EQ(now.revision, fresh.revision);
+    EXPECT_STREQ(now.sound.name, "Fresh");
+    EXPECT_EQ(now.sound.tags, 0);
+    EXPECT_NE(now.sound.filter.cutoff_hz, 4321.0f);
+    EXPECT_NE(now.sound.osc.level, 0.125f);
+    EXPECT_NE(now.sound.lfo[0].rate_hz, 7.0f);
+    EXPECT_NE(now.sound.env[0].attack_s, 0.75f);
+    EXPECT_NE(now.sound.allocation.limit, 3);
+    EXPECT_NE(now.sound.mod_slots[0].depth, 999);
+    EXPECT_EQ(now.sound.mode, VoiceMode::Drum);
+}
+
+TEST_F(VoiceAddressTest, AWrongRevisionIsRefusedForEveryEditor) {
+    SetUpStack();
+    const auto spare = KeyAt(2);
+    for (const uint32_t wrong: {uint32_t{0}, spare.revision + 1, spare.revision + 100}) {
+        EXPECT_EQ(ApplyEveryEditor(spare, wrong), 0u) << wrong;
+        EXPECT_EQ(KeyAt(2).revision, spare.revision) << wrong;
+    }
+    // A stale revision is also refused for a Voice that Tracks play.
+    const auto low = KeyAt(0);
+    EXPECT_EQ(ApplyEveryEditor(low, low.revision + 1), 0u);
+    EXPECT_EQ(KeyAt(0).revision, low.revision);
+    auto tags = OpAt({low.slot, low.id, low.revision + 1}, VOICE_OP_SET_TAGS);
+    tags.tags = 9;
+    EXPECT_EQ(Drive(tags).error, VOICE_ERROR_BAD_FILE);
+    EXPECT_EQ(KeyAt(0).revision, low.revision);
+    // The current revision applies every one of them.
+    EXPECT_GE(ApplyEveryEditor(spare, spare.revision), 1u);  // the first edit moves the revision
+    EXPECT_GT(KeyAt(2).revision, spare.revision);
+}
+
+TEST_F(VoiceAddressTest, AnUnassignedVoiceIsEditableAndRepublishesNothingToAnyTrack) {
+    SetUpStack();
+    ASSERT_TRUE(Load(1));  // a Track playing a Voice of its own, as a bystander
+    SfzLoader::SetLoadedSampleResolver({nullptr, [](const void*, uint16_t) {
+                                            static const int16_t pcm[64]{};
+                                            SampleRef ref;
+                                            ref.data = pcm;
+                                            ref.frames = 64;
+                                            ref.sample_rate_hz = 48000;
+                                            return ref;
+                                        }});
+    const auto spare = KeyAt(2);
+    ASSERT_EQ(SfzLoader::VoiceTracks(spare.slot), 0u);
+    for (uint8_t track = 0; track < 16; ++track)
+        EXPECT_EQ(SfzLoader::VoiceLayers(spare.slot, track), 0u);
+
+    // Prepared maps and the callback-side mod tables of every Track before the edit.
+    SequencerVoiceMap before_map, after_map;
+    SfzLoader::PrepareSequencerVoices(before_map);
+    int16_t depths[16];
+    for (uint8_t track = 0; track < 16; ++track)
+        depths[track] = SfzLoader::GetModSlots(track)[0].depth;
+
     VoiceEditOpMessage edit;
-    edit.request_id = 9100;
-    edit.track = 2;
-    edit.layer = 1;  // the Preset has one ref
-    edit.revision = revision;
+    edit.request_id = 9300;
+    Address(edit, spare);
     edit.op = VOICE_EDIT_FILTER;
-    edit.sound.cutoff_hz = 777;
-    EXPECT_FALSE(SfzLoader::OnEditOp(edit));
-    EXPECT_FLOAT_EQ(voice.sound.filter.cutoff_hz, cutoff);
-    EXPECT_EQ(SfzLoader::ReadEditState(2, 0).revision, revision);
-
-    edit.request_id++;
-    edit.layer = WaveX::kMaxPresetRefs;  // not a valid layer on the wire
-    EXPECT_FALSE(IsValidVoiceEditOp(edit));
-    EXPECT_FALSE(SfzLoader::OnEditOp(edit));
-    EXPECT_FLOAT_EQ(voice.sound.filter.cutoff_hz, cutoff);
-    EXPECT_FALSE(SfzLoader::ReadEditState(2, WaveX::kMaxPresetRefs).valid);
+    edit.sound.cutoff_hz = 2222;
+    edit.sound.resonance = 0.4f;
+    ASSERT_TRUE(SfzLoader::OnEditOp(edit));
+    const auto after = SfzLoader::ReadEditState(spare.slot, spare.id);
+    EXPECT_TRUE(after.valid);
+    EXPECT_FLOAT_EQ(after.sound.cutoff_hz, 2222.0f);
+    EXPECT_GT(after.revision, spare.revision);
+    EXPECT_EQ(after.revision, SfzLoader::WorkingVoices()->At(spare.slot).revision);
 
     VoiceModOpMessage mod;
-    mod.request_id = 9200;
-    mod.track = 2;
-    mod.layer = 3;
+    mod.request_id = 9301;
     mod.op = VOICE_MOD_SET_ENV;
-    mod.revision = revision;
-    mod.envelope.attack_s = 0.75f;
-    EXPECT_FALSE(SfzLoader::OnModOp(mod));
-    EXPECT_NE(voice.sound.env[0].attack_s, 0.75f);
-    mod.layer = WaveX::kMaxPresetRefs;
-    EXPECT_FALSE(SfzLoader::OnModOp(mod));
-    // The same Voice is still editable through its own layer.
-    edit.request_id++;
-    edit.layer = 0;
-    edit.revision = revision;
-    ASSERT_TRUE(SfzLoader::OnEditOp(edit));
-    EXPECT_FLOAT_EQ(voice.sound.filter.cutoff_hz, 777.0f);
+    Address(mod, KeyAt(spare.slot));
+    mod.envelope.attack_s = 0.5f;
+    ASSERT_TRUE(SfzLoader::OnModOp(mod));
+    VoiceOscOpMessage osc;
+    osc.request_id = 9302;
+    osc.op = VOICE_OSC_SET;
+    Address(osc, KeyAt(spare.slot));
+    osc.value.level = 0.5f;
+    ASSERT_TRUE(SfzLoader::OnOscOp(osc));
+    AllocationOpMessage alloc;
+    alloc.request_id = 9303;
+    alloc.scope = ALLOC_SOUND;
+    alloc.op = ALLOC_SET;
+    Address(alloc, KeyAt(spare.slot));
+    alloc.policy = {WaveX::Allocation::PlayMode::Mono, 2, WaveX::Allocation::StealFrom::OwnFirst};
+    ASSERT_TRUE(SfzLoader::OnAllocationOp(alloc));
+    ModSlot slot;
+    slot.source = SRC_LFO1;
+    slot.dest = DEST_CUTOFF;
+    slot.depth = 4321;
+    ASSERT_TRUE(SfzLoader::SetModSlot(spare.slot, spare.id, KeyAt(spare.slot).revision, 0, slot));
+    EXPECT_EQ(SfzLoader::WorkingVoices()->At(spare.slot).sound.mod_slots[0].depth, 4321);
+    auto tags = OpAt(KeyAt(spare.slot), VOICE_OP_SET_TAGS);
+    tags.tags = 0x11;
+    EXPECT_EQ(Drive(tags).error, VOICE_ERROR_NONE);
+    EXPECT_EQ(SfzLoader::WorkingVoices()->At(spare.slot).sound.tags, 0x11);
+
+    // No Track's mod table or prepared map moved.
+    EXPECT_EQ(SfzLoader::VoiceTracks(spare.slot), 0u);
+    SfzLoader::PrepareSequencerVoices(after_map);
+    for (uint8_t track = 0; track < 16; ++track) {
+        const auto& was = before_map.tracks[track];
+        const auto& now = after_map.tracks[track];
+        ASSERT_EQ(now.count, was.count) << int(track);
+        for (uint8_t i = 0; i < now.count; ++i) {
+            EXPECT_EQ(now.zones[i].filter_cutoff_hz, was.zones[i].filter_cutoff_hz);
+            EXPECT_EQ(now.zones[i].filter_resonance, was.zones[i].filter_resonance);
+        }
+        EXPECT_EQ(SfzLoader::GetModSlots(track)[0].depth, depths[track]) << int(track);
+        for (uint8_t layer = 0; layer < WaveX::kMaxPresetRefs; ++layer)
+            EXPECT_NE(SfzLoader::GetModSlots(track, layer)[0].depth, 4321) << int(track);
+    }
+    // It is still the same, unreferenced Voice.
+    EXPECT_STREQ(SfzLoader::WorkingVoices()->At(spare.slot).sound.name, "Spare");
+
+    // Control: the same edit on the Voice Track 1 plays does reach Track 1's prepared map.
+    const auto played = KeyAt(SfzLoader::TrackVoiceSlot(1));
+    ASSERT_EQ(SfzLoader::VoiceTracks(played.slot), 1u << 1);
+    ASSERT_GT(after_map.tracks[1].count, 0);
+    VoiceEditOpMessage live;
+    live.request_id = 9304;
+    Address(live, played);
+    live.op = VOICE_EDIT_FILTER;
+    live.sound.cutoff_hz = 1111;
+    live.sound.resonance = 0.4f;
+    ASSERT_TRUE(SfzLoader::OnEditOp(live));
+    SequencerVoiceMap control_map;
+    SfzLoader::PrepareSequencerVoices(control_map);
+    EXPECT_FLOAT_EQ(control_map.tracks[1].zones[0].filter_resonance, 0.4f);
+    EXPECT_NE(before_map.tracks[1].zones[0].filter_resonance, 0.4f);
+}
+
+TEST_F(VoiceAddressTest, EditingAVoicePlayedByTwoTracksAndTwoLayersStillFansOut) {
+    SetUpStack();  // Track 4: ref 0 = "High" (slot 1), ref 1 = "Low" (slot 0)
+    auto presets = MakePresets(memory_, pool_);
+    // Track 9 plays the same Preset.
+    auto assign = PresetRequest(10, PRESET_ASSIGN, 0);
+    assign.track = 9;
+    ASSERT_TRUE(presets.Request(assign));
+    // Track 6 has its own Preset naming "Low" in both of its refs.
+    PresetOpMessage twin;
+    twin.request_id = 11;
+    twin.op = PRESET_NEW;
+    twin.dest = PRESET_FIRST_FREE;
+    twin.voice = PRESET_NONE;
+    twin.track = 6;
+    std::strcpy(twin.name, "Twin");
+    ASSERT_TRUE(presets.Request(twin));
+    const auto* live = SfzLoader::WorkingPresets();
+    uint16_t moved = 0;
+    for (uint8_t i = 0; i < 2; ++i) {
+        WaveX::VoiceRef ref;
+        ref.voice = 0;
+        ASSERT_EQ(
+            SfzLoader::SetPresetRef(pool_, live->At(1).id, live->At(1).revision, i, ref, moved),
+            PRESET_OK);
+    }
+    EXPECT_EQ(SfzLoader::VoiceTracks(0), (1u << 4) | (1u << 9) | (1u << 6));
+    EXPECT_EQ(SfzLoader::VoiceTracks(1), (1u << 4) | (1u << 9));
+    EXPECT_EQ(SfzLoader::VoiceTracks(2), 0u);
+    EXPECT_EQ(SfzLoader::VoiceLayers(0, 4), 0b10);
+    EXPECT_EQ(SfzLoader::VoiceLayers(0, 9), 0b10);
+    EXPECT_EQ(SfzLoader::VoiceLayers(0, 6), 0b11);  // both of Track 6's layers
+    EXPECT_EQ(SfzLoader::VoiceLayers(1, 4), 0b01);
+    EXPECT_EQ(SfzLoader::VoiceLayers(1, 9), 0b01);
+    EXPECT_EQ(SfzLoader::VoiceLayers(1, 6), 0);
+    EXPECT_EQ(SfzLoader::VoiceLayers(0, 5), 0);
+    EXPECT_EQ(SfzLoader::LinkedTracks(4), (1u << 4) | (1u << 9));  // the first Voice, "High"
+    EXPECT_EQ(SfzLoader::LinkedLayers(4, 9), 0b01);
+
+    // Every (Track, layer) that names "Low" sees the edit: a mod-slot edit republishes them all.
+    ModSlot slot;
+    slot.source = SRC_LFO1;
+    slot.dest = DEST_CUTOFF;
+    slot.depth = 1500;
+    ASSERT_TRUE(SfzLoader::SetModSlot(0, KeyAt(0).id, KeyAt(0).revision, 0, slot));
+    for (const auto [track, layer]: {std::pair<uint8_t, uint8_t>{4, 1}, {9, 1}, {6, 0}, {6, 1}})
+        EXPECT_EQ(SfzLoader::GetModSlots(track, layer)[0].depth, 1500)
+            << int(track) << "/" << int(layer);
+    // ...and none of the layers that name another Voice.
+    EXPECT_NE(SfzLoader::GetModSlots(4, 0)[0].depth, 1500);
+    EXPECT_NE(SfzLoader::GetModSlots(9, 0)[0].depth, 1500);
+    EXPECT_NE(SfzLoader::GetModSlots(5, 0)[0].depth, 1500);
+}
+
+TEST_F(VoiceAddressTest, TheTrackAllocationOverrideStaysTrackAddressedWithItsOwnRevision) {
+    ASSERT_TRUE(Load(3));
+    const auto voice = KeyAt(SfzLoader::TrackVoiceSlot(3));
+    const auto before = SfzLoader::ReadAllocationState(ALLOC_TRACK, 3, 0, 0);
+    ASSERT_TRUE(before.valid);
+    EXPECT_EQ(before.track, 3);
+    EXPECT_EQ(before.voice, 0);
+    EXPECT_EQ(before.voice_id, 0u);
+    EXPECT_TRUE(before.inherited);
+    AllocationOpMessage op;
+    op.request_id = 9400;
+    op.track = 3;
+    op.scope = ALLOC_TRACK;
+    op.op = ALLOC_SET;
+    op.revision = before.revision;
+    op.policy = {WaveX::Allocation::PlayMode::Mono, 4, WaveX::Allocation::StealFrom::OwnFirst};
+    ASSERT_TRUE(SfzLoader::OnAllocationOp(op));
+    const auto after = SfzLoader::ReadAllocationState(ALLOC_TRACK, 3, 0, 0);
+    EXPECT_FALSE(after.inherited);
+    EXPECT_EQ(after.track_policy.limit, 4);
+    EXPECT_NE(after.revision, before.revision);
+    // The Voice's revision is not the Track override's: the Voice did not move.
+    EXPECT_EQ(KeyAt(voice.slot).revision, voice.revision);
+    // A wrong Track-override revision is refused, and a Voice address on the Track scope is
+    // not a valid message at all.
+    op.request_id++;
+    op.revision = after.revision + 7;
+    EXPECT_FALSE(SfzLoader::OnAllocationOp(op));
+    op.request_id++;
+    op.revision = after.revision;
+    op.voice = voice.slot;
+    op.voice_id = voice.id;
+    EXPECT_FALSE(IsValidAllocationOp(op));
+    EXPECT_FALSE(SfzLoader::OnAllocationOp(op));
+}
+
+TEST_F(VoiceAddressTest, NewNamesTheNewVoiceInItsReplyAndFailureNamesNone) {
+    const auto reply = Edit(VOICE_OP_NEW, 5, "Fresh kit");
+    ASSERT_EQ(reply.error, VOICE_ERROR_NONE);
+    const uint8_t slot = SfzLoader::TrackVoiceSlot(5);
+    ASSERT_LT(slot, WaveX::kVoicePoolCapacity);
+    EXPECT_EQ(reply.voice, slot);  // the new Voice's slot, not the Track
+    EXPECT_NE(reply.voice, 5);
+    EXPECT_EQ(reply.voice_id, SfzLoader::TrackVoiceId(5));
+    EXPECT_NE(reply.voice_id, 0u);
+    EXPECT_EQ(reply.revision, SfzLoader::WorkingVoices()->At(slot).revision);
+    EXPECT_STREQ(reply.name, "Fresh kit");
+    // A replayed request id answers with the same Voice and creates no second one.
+    const auto count = SfzLoader::WorkingVoices()->Count();
+    VoiceOpMessage replay(next_request_, 5, VOICE_OP_NEW, "Fresh kit");
+    const auto again = Drive(replay);
+    EXPECT_EQ(again.voice, reply.voice);
+    EXPECT_EQ(again.voice_id, reply.voice_id);
+    EXPECT_EQ(SfzLoader::WorkingVoices()->Count(), count);
+    // A New that cannot make a Voice (the Pool is full) names no Voice.
+    for (unsigned i = SfzLoader::WorkingVoices()->Count(); i < VoicePool::kCapacity; ++i)
+        ASSERT_NE(SfzLoader::CreateVoice(pool_, "Fill", VoiceMode::Keyboard), 0u);
+    const auto full = Edit(VOICE_OP_NEW, 6, "One too many");
+    EXPECT_NE(full.error, VOICE_ERROR_NONE);
+    EXPECT_EQ(full.voice, 0xFF);
+    EXPECT_EQ(full.voice_id, 0u);
+}
+
+TEST_F(VoiceAddressTest, SampleEditBindingsAreAddressedByVoiceSlotAndId) {
+    ASSERT_TRUE(Load(0));
+    const auto key = KeyAt(SfzLoader::TrackVoiceSlot(0));
+    SampleEditBinding binding;
+    ASSERT_TRUE(SfzLoader::ReadSampleEditBinding(key.slot, key.id, 0, binding));
+    EXPECT_EQ(binding.revision, key.revision);
+    EXPECT_NE(binding.zone.sample_id, 0u);
+    EXPECT_FALSE(SfzLoader::ReadSampleEditBinding(key.slot, key.id + 1, 0, binding));
+    EXPECT_FALSE(SfzLoader::ReadSampleEditBinding(key.slot, 0, 0, binding));
+    EXPECT_FALSE(SfzLoader::ReadSampleEditBinding(WaveX::kVoicePoolCapacity, key.id, 0, binding));
+    // A replacement for a stale id changes nothing, even with a fresh binding in hand.
+    ASSERT_TRUE(SfzLoader::ReadSampleEditBinding(key.slot, key.id, 0, binding));
+    const Zone original = binding.zone;
+    Zone other = original;
+    other.sample_id = SampleId("/kits/b.wav");
+    EXPECT_FALSE(
+        SfzLoader::ReplaceSampleEditBinding(pool_, key.slot, key.id + 1, 0, binding, other, true));
+    SampleEditBinding unchanged;
+    ASSERT_TRUE(SfzLoader::ReadSampleEditBinding(key.slot, key.id, 0, unchanged));
+    EXPECT_EQ(unchanged.zone.sample_id, original.sample_id);
+    EXPECT_EQ(unchanged.revision, binding.revision);
 }
 
 TEST_F(SfzLoaderTest, RemovingAVoiceClearsItsRefsFromEveryPresetOnConfirmation) {
@@ -5125,7 +5672,7 @@ TEST_F(SfzLoaderTest, PreparedMapFlattensMultiRefPresetsAndTheTypeDecidesTheDrum
     AllocationOpMessage op;
     op.request_id = 940100;
     op.track = 7;
-    op.revision = SfzLoader::ReadEditState(7).revision;
+    op.revision = AllocOf(7, ALLOC_TRACK).revision;
     op.op = ALLOC_SET;
     op.scope = ALLOC_TRACK;
     op.inherit = 0;
@@ -5189,8 +5736,8 @@ TEST_F(SfzLoaderTest, EachLayerOfAStackedPresetUsesItsOwnVoicesModSlotsAndLfo) {
     second.source = SRC_MACRO_1;
     second.dest = DEST_PITCH;
     second.depth = 2000;
-    ASSERT_TRUE(SfzLoader::SetModSlot(0, 0, first));
-    ASSERT_TRUE(SfzLoader::SetModSlot(1, 0, second));
+    ASSERT_TRUE(SetModSlotOf(0, 0, first));
+    ASSERT_TRUE(SetModSlotOf(1, 0, second));
     MutableVoices().At(0).sound.lfo[0].rate_hz = 1.5f;
     MutableVoices().At(1).sound.lfo[0].rate_hz = 7.0f;
 
@@ -5216,14 +5763,14 @@ TEST_F(SfzLoaderTest, EachLayerOfAStackedPresetUsesItsOwnVoicesModSlotsAndLfo) {
     // Editing Voice 1's mod slot (through Track 1) republishes every layer that
     // plays it and leaves the other Voice's layers alone.
     second.depth = 3000;
-    ASSERT_TRUE(SfzLoader::SetModSlot(1, 0, second));
+    ASSERT_TRUE(SetModSlotOf(1, 0, second));
     EXPECT_EQ(SfzLoader::GetModSlots(7, 1)[0].depth, 3000);
     EXPECT_EQ(SfzLoader::GetModSlots(1, 0)[0].depth, 3000);
     EXPECT_EQ(SfzLoader::GetModSlots(7, 0)[0].depth, 1000);
     EXPECT_EQ(SfzLoader::GetModSlots(0, 0)[0].depth, 1000);
     // And the same for Voice 0's edit: layer 1 keeps Voice 1's routing.
     first.depth = -500;
-    ASSERT_TRUE(SfzLoader::SetModSlot(0, 0, first));
+    ASSERT_TRUE(SetModSlotOf(0, 0, first));
     EXPECT_EQ(SfzLoader::GetModSlots(7, 0)[0].depth, -500);
     EXPECT_EQ(SfzLoader::GetModSlots(7, 1)[0].depth, 3000);
 }
@@ -5235,6 +5782,7 @@ TEST_F(SfzLoaderTest, AZoneAddThatPushesAReferencingPresetPast128KeysIsRefused) 
     auto assign_zone = [&](uint8_t zone, uint32_t id) {
         const auto before = KeyRead(0);
         VoiceKeyMapOpMessage m;
+        AddressTrackVoice(m, 0);
         m.request_id = id;
         m.revision = before.revision;
         m.op = KEY_MAP_ASSIGN;

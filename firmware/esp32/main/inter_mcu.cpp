@@ -1308,6 +1308,8 @@ esp_err_t inter_mcu_send_voice_op(uint32_t request_id,
 
 esp_err_t inter_mcu_send_mod_slot(uint32_t request_id,
                                   uint8_t voice_slot,
+                                  uint32_t voice_id,
+                                  uint32_t revision,
                                   uint8_t mod_slot_index,
                                   uint8_t source,
                                   uint8_t dest,
@@ -1319,6 +1321,8 @@ esp_err_t inter_mcu_send_mod_slot(uint32_t request_id,
     }
     WaveX::Protocol::VoiceOpMessage msg(
         request_id, voice_slot, mod_slot_index, source, dest, depth, curve, flags);
+    msg.voice_id = voice_id;
+    msg.revision = revision;
     const int result = send_link_message(WaveX::Protocol::MSG_VOICE_OP, &msg, sizeof(msg));
     return result >= 0 ? ESP_OK : ESP_FAIL;
 }
@@ -1441,7 +1445,15 @@ WaveX::Protocol::VoiceZoneSyncMessage s_voice_map;
 bool s_voice_map_valid = false;
 }  // namespace
 esp_err_t inter_mcu_send_voice_edit(const WaveX::Protocol::VoiceOpMessage& request) {
-    if (request.slot >= 16 || !request.request_id)
+    const bool by_voice = request.op == WaveX::Protocol::VOICE_OP_SAVE ||
+                          request.op == WaveX::Protocol::VOICE_OP_SET_NAME ||
+                          request.op == WaveX::Protocol::VOICE_OP_SET_PAD_SAMPLE ||
+                          request.op == WaveX::Protocol::VOICE_OP_GET_PAD_MAP ||
+                          request.op == WaveX::Protocol::VOICE_OP_SET_TAGS ||
+                          request.op == WaveX::Protocol::VOICE_OP_SET_MAP_MODE;
+    if (!request.request_id ||
+        (by_voice ? !WaveX::Protocol::IsValidVoiceAddress(request.slot, request.voice_id)
+                  : request.slot >= 16))
         return ESP_ERR_INVALID_ARG;
     return send_link_message(WaveX::Protocol::MSG_VOICE_OP, &request, sizeof(request)) >= 0
                ? ESP_OK

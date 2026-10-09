@@ -112,13 +112,30 @@ def test_track_keys_step_and_wrap(at_home):
 
 
 @pytest.mark.esp32
-def test_transport_and_pad_keys_are_seen_but_inert(at_home):
+def test_rec_and_pad_keys_are_seen_but_inert(at_home):
     esp = at_home
     st = esp.jump("Sample")
-    for name in ("PLAY_STOP", "REC", "PAD1", "PAD16"):
+    for name in ("REC", "PAD1", "PAD16"):
         esp.key(name)
         st = esp.wait_state(lastkey=name)
         assert st["page"] == "Sample" and st["depth"] == "2", st
+
+
+@pytest.mark.esp32
+def test_play_stop_toggles_transport_from_any_page(at_home):
+    """PLAY_STOP is global (Stage 7a): it starts and stops the transport
+    wherever the user is, is never forwarded to the page, and leaves REC
+    alone. The transport key of the STATE reply is the Daisy's playhead."""
+    esp = at_home
+    st = esp.jump("Sample")
+    assert st["transport"] == "0", st
+    esp.key("PLAY_STOP")
+    st = esp.wait_state(lastkey="PLAY_STOP", transport=1)
+    assert st["page"] == "Sample" and st["depth"] == "2", st
+    esp.jump("Voice")
+    esp.key("PLAY_STOP")
+    st = esp.wait_state(transport=0)
+    assert st["page"] == "Voice", st
 
 
 @pytest.mark.esp32

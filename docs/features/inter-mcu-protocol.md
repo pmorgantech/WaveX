@@ -845,7 +845,7 @@ prepared keys of the Tracks that play the Preset. Busy, stale and refused-stop
 answers are as for the Voice Pool (`PRESET_BUSY`, `PRESET_STALE`,
 `PRESET_AUDIO_BUSY`). Tests: `firmware/shared/tests/protocol/preset_protocol_test.cpp`.
 
-### Preset editing and Voice layers (22)
+### Preset editing and Voice layers (22, 24)
 
 Stage 6b of the Voice/Preset roadmap gives the Preset UI two things on the wire.
 
@@ -858,45 +858,59 @@ request at a time, only the final value of a coalesced field, and re-reads after
 a lost reply instead of replaying; a GET of an empty slot answers
 `PRESET_EMPTY_SLOT` with an empty body.
 
-**Layers.** Protocol 22 adds `layer` (0..7, the Preset ref index) beside `track`
-in the Voice edit messages the Voice editor uses, so a stacked Preset's other
-Voices can be edited. The Daisy resolves (Track, layer) to the Voice Pool slot
-that Track's Preset names at that ref (`Tracks::Bound(track, layer)`); layer 0 is
-the earlier behaviour, the Track's first Voice.
+**Layers (protocol 22, superseded by 24).** Protocol 22 added a `layer` byte
+beside `track` in the Voice edit messages. Protocol 24 removes it: see the next
+section.
 
-| Message | Where `layer` lives | Size |
+### Voice-slot addressing (24)
+
+Stage 7a of the Voice/Preset roadmap: the Voice editors address the *current
+Voice* (the ESP32's global cursor), not a (Track, layer). Every Voice editor
+message names a **Voice Pool slot** (`voice`, 0..127), the Voice's **boot-scoped
+id** (`voice_id`, non-zero) and, for a mutation, the **expected revision** (the
+Voice Pool record's revision, the one the Pool view shows). `IsValidVoiceAddress`
+in `protocol.h` is the rule; the Daisy resolves the pair against the Voice Pool
+record (`FindVoice`) and never edits a Voice that has taken over the slot.
+
+| Message | Address fields | Size |
 |---|---|---|
-| `VoiceEditOpMessage` / `VoiceEditSyncMessage` | the first reserved byte after `filter_slope` | 36 / 44 B (unchanged) |
-| `VoiceOscOpMessage` / `VoiceOscSyncMessage` | appended | 20 / 27 B |
-| `VoiceLfoOpMessage` | replaces the reserved byte | 28 B (unchanged) |
-| `VoiceLfoSyncMessage` | appended | 49 B |
-| `VoiceModOpMessage` | replaces the reserved byte | 34 B (unchanged) |
-| `VoiceModSyncMessage` | appended | 113 B |
-| `AllocationOpMessage` | replaces the reserved byte | 16 B (unchanged) |
-| `AllocationSyncMessage` | appended | 27 B |
-| `TrackStateRequest` / `TrackStateMessage` | appended | 6 / 40 B |
+| `VoiceEditOpMessage` / `VoiceEditSyncMessage` | `voice`, `voice_id` | 40 / 48 B |
+| `VoiceOscOpMessage` / `VoiceOscSyncMessage` | `voice`, `voice_id` | 23 / 30 B |
+| `VoiceLfoOpMessage` / `VoiceLfoSyncMessage` | `voice`, `voice_id` | 31 / 52 B |
+| `VoiceModOpMessage` / `VoiceModSyncMessage` | `voice`, `voice_id` | 37 / 116 B |
+| `AllocationOpMessage` / `AllocationSyncMessage` | Sound scope: `voice`, `voice_id` (`track` 0); Track scope: `track` (`voice`, `voice_id` 0) | 20 / 31 B |
+| `VoiceKeyMapOpMessage` / `VoiceKeyMapSyncMessage` | `voice`, `voice_id` | 24 / 269 B |
+| `VoicePadSoundOpMessage` / `VoicePadSoundSyncMessage` | `voice`, `voice_id`, `revision` (every mutation) | 20 / 35 B |
+| `SampleProcessOpMessage` / `SampleProcessStatusMessage` | `voice`, `voice_id`, `zone` | grows by 3 B |
+| `VoiceOpMessage` | `slot` is a Voice slot plus `voice_id` and `revision` for SET_MOD_SLOT, SAVE, SET_NAME, SET_PAD_SAMPLE, GET_PAD_MAP, SET_TAGS, SET_MAP_MODE; a Track for probe, load, New and New Keyboard | appends `voice_id` |
+| `VoiceZoneSyncMessage` | `voice`, `voice_id` (a New reply names the new Voice; `voice` 0xFF on failure) | appends `voice_id` |
+| `TrackStateRequest` / `TrackStateMessage` | Track; the `layer` byte is removed | 5 / 39 B |
+| `TrackBindingMessage` | appends `voice_id`, `voice_name`, `ref_count`, `ref_voices[8]` | grows by 37 B |
 
-A layer of 8 or more is not a valid message (`IsValid*Op` rejects it and the
-Daisy answers `VOICE_ERROR_BAD_FILE` without changing anything). A layer below
-8 that the Track's Preset does not have, or that names an empty Voice slot,
-resolves to no Voice: the reply reads `valid = 0` and an edit is refused with
-`VOICE_ERROR_BAD_FILE`. The Allocation message's `layer` applies to the Sound
-scope; the Track-override scope has no layer and requires 0. Every sync echoes
-the layer of the request it answers, and the ESP32 models ignore a snapshot for
-another layer. `TrackStateRequest.layer` makes the reply's name, mode and
-loaded flag describe that ref's Voice, which is how the Voice editor header names
-the Voice a non-first layer plays. A Voice edit republishes the prepared keys
-and live parameters of every Track whose Preset references the edited Voice, on
-exactly the layers that reference it.
+**Refusal.** A request whose id is not the one now at the slot, or whose
+revision is out of date, is refused with the existing stale error
+(`VOICE_ERROR_BAD_FILE`; `SAMPLE_PROCESS_STALE` for sample processing) and changes
+nothing. A read for such an address answers `valid = 0` with revision 1. The
+revision is the Voice record's own, so a rename, a tag edit or any sound edit
+makes an older view stale. Retained outcomes (a repeated request id is answered
+from them, never run again) are kept per Voice. New and New Keyboard are
+retained per Track.
 
-Not layered in 22: Key Map, Pad Sound, pad map, sample process, Voice tags and
-the Voice operations (`MSG_VOICE_OP`, `MSG_VOICE_KEY_MAP_OP`,
-`MSG_VOICE_PAD_SOUND_OP`) still address the Track's first Voice. The Voice
-editor disables the controls that reach them while a later layer is shown. A
-global Voice cursor that replaces (Track, layer) addressing is Stage 7. Tests:
-`firmware/shared/tests/protocol/voice_edit_test.cpp` and the other Voice editor
-protocol tests, and `SfzLoaderTest.VoiceEditsResolveTrackAndLayerThroughThePreset`
-and `VoiceEditsRefuseALayerTheTrackDoesNotHave` on the Daisy.
+**Unassigned Voices.** A Voice no Preset references is editable. Its edits
+republish nothing to Tracks (`VoiceTracks(slot)` is empty). Editing a played Voice
+republishes the prepared keys, live parameters and modulation tables of every
+(Track, layer) whose Preset ref names it. A PCM-replacing edit (key assignment,
+pad sample, map mode) stops only the Tracks that play the Voice; none for an
+unassigned Voice.
+
+**Still Track-addressed.** Track allocation override (`ALLOC_TRACK`), Arp, MIDI,
+mix, Program Change, the CC knobs (`MSG_CONTROL_CHANGE`) and the Play page's live
+knob reads, which use the Track's own first Voice from `TrackBindingMessage`.
+The Daisy debug console verbs (`EDIT`, `ALLOC`, `LFO`, `ENV`, `MOD`, `OSC`) stay
+Track-addressed and read that Track's first Voice.
+
+Tests: `firmware/shared/tests/protocol/` (address validity and sizes) and
+`SfzLoaderTest` addressing, stale-refusal and unassigned-Voice cases on the Daisy.
 
 ### Kit steps (protocol 20)
 

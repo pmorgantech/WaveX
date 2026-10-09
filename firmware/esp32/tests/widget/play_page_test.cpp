@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "inter_mcu.h"
+#include "ui/current_cursor.h"
 #include "ui/current_track.h"
 #include "ui/ui_navigator.h"
 #include "ui/ui_play_page.h"
@@ -19,6 +20,10 @@ bool link_alive = true, respond_controls = true;
 std::vector<WaveX::Protocol::ControlChangeMessage> controls;
 WaveX::Protocol::VoiceEditSyncMessage filter_reply;
 WaveX::Protocol::VoiceModSyncMessage envelope_reply;
+std::vector<WaveX::Protocol::VoiceEditOpMessage> edit_requests;
+std::vector<WaveX::Protocol::VoiceModOpMessage> mod_requests;
+// Each Track's first Voice: slot 10 + Track, id 500 + Track, unless unbound.
+bool bound_voices = true;
 uint32_t Tick() {
     return ticks;
 }
@@ -57,6 +62,9 @@ class PlayPageTest : public ::testing::Test {
         on_result = off_result = ESP_OK;
         link_alive = respond_controls = true;
         controls.clear();
+        edit_requests.clear();
+        mod_requests.clear();
+        bound_voices = true;
         arp_reply = {};
         arp_reply.revision = arp_reply.valid = 1;
         respond_arp = true;
@@ -91,8 +99,14 @@ void statusStripCreate(lv_obj_t*) {}
 bool inter_mcu_backend_link_alive() {
     return link_alive;
 }
-bool inter_mcu_get_track_binding(uint8_t, WaveX::Protocol::TrackBindingMessage*) {
-    return false;
+bool inter_mcu_get_track_binding(uint8_t track, WaveX::Protocol::TrackBindingMessage* out) {
+    if (!bound_voices)
+        return false;
+    *out = WaveX::Protocol::TrackBindingMessage{};
+    out->track = track;
+    out->pool_slot = static_cast<uint8_t>(10 + track);
+    out->voice_id = 500u + track;
+    return true;
 }
 esp_err_t inter_mcu_request_track_binding(uint8_t) {
     return ESP_OK;
@@ -175,17 +189,21 @@ TEST_F(PlayPageTest, RejectedPressDoesNotBecomeHeld) {
 }
 
 esp_err_t inter_mcu_send_voice_edit(const WaveX::Protocol::VoiceEditOpMessage& request) {
+    edit_requests.push_back(request);
     filter_reply = {};
     filter_reply.request_id = request.request_id;
-    filter_reply.track = request.track;
+    filter_reply.voice = request.voice;
+    filter_reply.voice_id = request.voice_id;
     filter_reply.valid = 1;
-    filter_reply.sound.cutoff_hz = request.track ? 2000.f : 200.f;
+    filter_reply.sound.cutoff_hz = request.voice != 10 ? 2000.f : 200.f;
     return ESP_OK;
 }
 esp_err_t inter_mcu_send_modulator(const WaveX::Protocol::VoiceModOpMessage& request) {
+    mod_requests.push_back(request);
     envelope_reply = {};
     envelope_reply.request_id = request.request_id;
-    envelope_reply.track = request.track;
+    envelope_reply.voice = request.voice;
+    envelope_reply.voice_id = request.voice_id;
     envelope_reply.valid = 1;
     return ESP_OK;
 }
@@ -214,6 +232,50 @@ TEST_F(PlayPageTest, FirstControlStepUsesBackendValueAndTrackChangeWaitsForReadb
     ASSERT_EQ(controls.size(), 2u);
     EXPECT_EQ(controls.back().channel, 1);
     EXPECT_NEAR(controls.back().value, 43690 + 1023, 1);
+}
+// Stage 7a: the live knob values are read from the Track's own first Voice (its
+// binding), never from the editor cursor.
+TEST_F(PlayPageTest, KnobReadsAddressTheTracksFirstVoiceNotTheCursor) {
+    wavex_ui::setCurrentVoice({40, 900, "Cursor"});
+    wavex_ui::setCurrentTrack(1);
+    page->onTrackChanged();
+    Draw();
+    Draw();
+    ASSERT_FALSE(edit_requests.empty());
+    ASSERT_FALSE(mod_requests.empty());
+    for (const auto& request: edit_requests) {
+        EXPECT_NE(request.voice, 40);
+        EXPECT_NE(request.voice_id, 900u);
+    }
+    EXPECT_EQ(edit_requests.back().voice, 11);
+    EXPECT_EQ(edit_requests.back().voice_id, 501u);
+    EXPECT_EQ(mod_requests.back().voice, 11);
+    EXPECT_EQ(mod_requests.back().voice_id, 501u);
+}
+TEST_F(PlayPageTest, UnboundTrackRequestsNothingAndKnobsStayUnavailable) {
+    bound_voices = false;
+    edit_requests.clear();
+    mod_requests.clear();
+    wavex_ui::setCurrentTrack(2);
+    page->onTrackChanged();
+    Draw();
+    Draw();
+    EXPECT_TRUE(edit_requests.empty());
+    EXPECT_TRUE(mod_requests.empty());
+    page->getSoftkeys()[4].onPress();
+    EXPECT_TRUE(controls.empty());
+}
+TEST_F(PlayPageTest, ReadbackForAReusedVoiceSlotIsIgnored) {
+    respond_controls = false;
+    wavex_ui::setCurrentTrack(1);
+    page->onTrackChanged();
+    Draw();
+    ASSERT_FALSE(edit_requests.empty());
+    filter_reply.voice_id += 1;  // the slot now holds another Voice
+    respond_controls = true;
+    Draw();
+    page->getSoftkeys()[4].onPress();
+    EXPECT_TRUE(controls.empty());
 }
 TEST_F(PlayPageTest, MissingAndDisconnectedReadbackCannotAuthorizeEdits) {
     respond_controls = false;

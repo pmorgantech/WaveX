@@ -14,6 +14,7 @@
 #include "debug/console_command.h"
 #include "esp_lvgl_port.h"
 #include "inter_mcu.h"
+#include "ui/current_cursor.h"
 #include "ui/current_sample.h"
 #include "ui/current_track.h"
 #include "ui/sample_load_failure.h"
@@ -1700,8 +1701,10 @@ void UISampleBrowser::applyVoiceStatus(const WaveX::Protocol::VoiceStatusMessage
             char text[64];
             snprintf(text, sizeof(text), "Imported into slot %u", status.slot + 1u);
             browser->updateStatus(text);
-        } else
+        } else {
             browser->updateStatus("Voice loaded");
+            followCurrentTrack();  // the editors now edit what was just loaded
+        }
         browser->refreshSoftkeys();
         wavex_ui_mark_content_changed();
     } else if (status.state == WaveX::Protocol::VOICE_STATUS_FAILED) {

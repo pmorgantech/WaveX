@@ -2,12 +2,13 @@
 
 #include <gtest/gtest.h>
 using namespace WaveX::Protocol;
-TEST(VoiceTagsModel, StagesMultipleTagsAndRejectsStaleTrackAndRevision) {
+TEST(VoiceTagsModel, StagesMultipleTagsAndRejectsStaleVoiceAndRevision) {
     wavex_ui::VoiceTagsModel m;
-    m.Reset(2);
+    m.Reset(9, 77);  // an unassigned Voice slot: the address is the Voice, not a Track
     m.Expect(10);
     VoiceZoneSyncMessage state;
-    state.track = 2;
+    state.voice = 9;
+    state.voice_id = 77;
     state.request_id = 9;
     state.loaded = 1;
     state.revision = 7;
@@ -23,7 +24,8 @@ TEST(VoiceTagsModel, StagesMultipleTagsAndRejectsStaleTrackAndRevision) {
     const auto edit = m.Request(20);
     EXPECT_EQ(edit.tags, 0x85);
     EXPECT_EQ(edit.revision, 7);
-    EXPECT_EQ(edit.slot, 2);
+    EXPECT_EQ(edit.slot, 9);
+    EXPECT_EQ(edit.voice_id, 77u);
     EXPECT_EQ(edit.op, VOICE_OP_SET_TAGS);
     m.Sent(20);
     m.Toggle(1);
@@ -46,8 +48,12 @@ TEST(VoiceTagsModel, StagesMultipleTagsAndRejectsStaleTrackAndRevision) {
     ASSERT_TRUE(m.Accept(state));
     EXPECT_FALSE(m.Dirty());
     EXPECT_EQ(m.Draft(), 0);
-    state.track = 3;
+    state.voice = 3;
     EXPECT_FALSE(m.Accept(state));
-    m.Reset(2);
+    state.voice = 9;
+    state.voice_id = 78;  // slot reused
+    m.Expect(10);
+    EXPECT_FALSE(m.Accept(state));
+    m.Reset(9, 77);
     EXPECT_FALSE(m.Ready());
 }

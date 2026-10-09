@@ -17,6 +17,7 @@ namespace {
 uint16_t pixels[1280 * 800];
 uint32_t ticks = 0, read_id = 0;
 bool alive = true, respond = true, deliver = true;
+uint32_t voice_override = 0;
 SampleProcessStatusMessage status;
 std::vector<SampleProcessOpMessage> mutations;
 uint32_t Tick() {
@@ -49,11 +50,12 @@ class SampleProcessPageTest : public ::testing::Test {
             initialized = true;
         }
         alive = respond = deliver = true;
+        voice_override = 0;
         status = {};
         status.sample_id = 1234;
         status.revision = 5;
         mutations.clear();
-        page = wavex_ui::createSampleProcessPage(0, 0);
+        page = wavex_ui::createSampleProcessPage(9, 77, 0);
         wavex_ui::UINavigator::instance().push(page);
         Advance(5);
     }
@@ -99,6 +101,8 @@ bool inter_mcu_backend_link_alive() {
 }
 esp_err_t inter_mcu_send_sample_process_op(const SampleProcessOpMessage& request) {
     read_id = request.request_id;
+    status.voice = request.voice;
+    status.voice_id = voice_override ? voice_override : request.voice_id;
     if (request.op != SAMPLE_PROCESS_GET) {
         mutations.push_back(request);
         if (deliver) {
@@ -126,6 +130,8 @@ TEST_F(SampleProcessPageTest, ImmediateProcessUsesBindingIdentityAndRetainsUndoA
     Press(3);
     ASSERT_EQ(mutations.size(), 1u);
     EXPECT_EQ(mutations[0].sample_id, 1234);
+    EXPECT_EQ(mutations[0].voice, 9);  // addressed by Voice slot and id, not a Track
+    EXPECT_EQ(mutations[0].voice_id, 77u);
     EXPECT_EQ(mutations[0].revision, 5u);
     EXPECT_EQ(mutations[0].op, SAMPLE_PROCESS_NORMALIZE);
     const auto id = mutations[0].request_id;
@@ -229,4 +235,13 @@ TEST_F(SampleProcessPageTest, LostCommandAcrossDisconnectNeedsFreshReadAfterReco
     Advance(5);
     EXPECT_TRUE(page->getSoftkeys()[1].enabled);
     EXPECT_EQ(mutations.size(), 1u);
+}
+
+TEST_F(SampleProcessPageTest, StatusForAnotherVoiceInTheSameSlotIsNotAccepted) {
+    EXPECT_TRUE(page->getSoftkeys()[3].enabled);
+    deliver = false;
+    status.voice_id = 78;  // the slot was reused; the mock keeps echoing this id
+    voice_override = 78;
+    Advance(20);
+    EXPECT_FALSE(page->getSoftkeys()[3].enabled);
 }

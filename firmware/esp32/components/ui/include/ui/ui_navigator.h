@@ -2,6 +2,7 @@
 #pragma once
 
 #include "root_group.h"
+#include "ui_cursor_chips.h"
 #include "ui_header_tabs.h"
 #include "ui_page.h"
 #include "ui_softkey_bar.h"
@@ -72,6 +73,8 @@ class UINavigator {
     /// or directly by a page; cleared on every page change.
     HeaderTabs& headerTabs() { return header_tabs_; }
     void serviceNotices();
+    /// The header's cursor chips (Track · Preset · Voice), for tests and the console.
+    const CursorChips& cursorChips() const { return cursor_chips_; }
     uint32_t lockEvictions() const { return lock_evictions_; }
     size_t depth() const { return stack_.size(); }
 
@@ -124,6 +127,8 @@ class UINavigator {
     uint8_t pill_tone_ = 0xff;
     bool pill_shown_ = false;
     HeaderTabs header_tabs_;
+    // Track · Preset · Voice from the global cursor, left of the tabs.
+    CursorChips cursor_chips_;
     lv_obj_t* content_ = nullptr;
     lv_obj_t* shift_chip_ = nullptr;
     lv_obj_t* shift_label_ = nullptr;

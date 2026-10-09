@@ -7,6 +7,7 @@
 #include "inter_mcu.h"
 #include "ui/current_track.h"
 #include "ui/display_manager.h"
+#include "ui/transport_control.h"
 #include "ui/ui_navigator.h"
 #include "ui/ui_softkey.h"
 
@@ -83,6 +84,8 @@ void InputDispatcher::processAll() {
         dispatch(evt);
         lvgl_port_unlock();
     }
+    // A PLAY_STOP that was waiting for the Daisy's transport settings.
+    serviceTransport();
 }
 
 void InputDispatcher::dispatchSteps(InputType positive,
@@ -215,6 +218,14 @@ void InputDispatcher::dispatch(InputEvent evt) {
                 stepTrack(+1);
             }
             return;
+        case PanelKey::PlayStop:
+            // Global transport (panel-controls.md §4.3): start/stop from any page.
+            // Not forwarded: no page distinguishes key ids, so a page would read
+            // it as "activate". REC and the pad keys still go to the page.
+            if (press) {
+                togglePlayStop();
+            }
+            return;
         case PanelKey::NavAPush:
         case PanelKey::NavBPush:
             // Select and the encoder push are page-handled, and every page
@@ -223,9 +234,8 @@ void InputDispatcher::dispatch(InputEvent evt) {
             evt.source_id = key == PanelKey::NavAPush ? BUTTON_SELECT : BUTTON_ENCODER_CLICK;
             break;
         default:
-            // Transport, pads and anything unmapped go to the page as posted
-            // until Phase 2 gives them sequencer semantics. The default
-            // onInput ignores them.
+            // REC, the pads and anything unmapped go to the page as posted
+            // (REC's meaning is an open decision). The default onInput ignores them.
             break;
     }
     if (current_) {

@@ -11,7 +11,8 @@ TEST(VoiceLfoProtocol, BothSettingsAndOperationsRoundTrip) {
     VoiceLfoOpMessage in;
     in.request_id = 33;
     in.revision = 10;
-    in.track = 15;
+    in.voice = 127;
+    in.voice_id = 4000000000u;
     in.index = 1;
     in.op = VOICE_LFO_SET;
     in.value = {4, 7, 0, 1, 19.5f, 600, 0.123456f};
@@ -27,7 +28,8 @@ TEST(VoiceLfoProtocol, BothSettingsAndOperationsRoundTrip) {
     state.request_id = 34;
     state.completed_request_id = 33;
     state.revision = 11;
-    state.track = 15;
+    state.voice = 127;
+    state.voice_id = 4000000000u;
     state.valid = 1;
     state.values[1] = in.value;
     ASSERT_GT(ProtocolHandler::CreatePacket(
@@ -41,6 +43,7 @@ TEST(VoiceLfoProtocol, BothSettingsAndOperationsRoundTrip) {
 TEST(VoiceLfoProtocol, RejectsInvalidIdentityAndSettings) {
     VoiceLfoOpMessage m;
     m.request_id = 1;
+    m.voice_id = 1;
     m.revision = 1;
     m.op = VOICE_LFO_SET;
     ASSERT_TRUE(IsValidVoiceLfoOp(m));
@@ -48,15 +51,16 @@ TEST(VoiceLfoProtocol, RejectsInvalidIdentityAndSettings) {
     bad.index = 2;
     EXPECT_FALSE(IsValidVoiceLfoOp(bad));
     bad = m;
-    bad.track = 16;
+    bad.voice = WaveX::kVoicePoolCapacity;
+    EXPECT_FALSE(IsValidVoiceLfoOp(bad));
+    bad = m;
+    bad.voice_id = 0;
     EXPECT_FALSE(IsValidVoiceLfoOp(bad));
     bad = m;
     bad.revision = 0;
     EXPECT_FALSE(IsValidVoiceLfoOp(bad));
     bad = m;
-    bad.layer = 8;  // a Preset has at most eight refs
-    EXPECT_FALSE(IsValidVoiceLfoOp(bad));
-    bad.layer = 7;
+    bad.voice = WaveX::kVoicePoolCapacity - 1;  // any Pool slot, assigned or not
     EXPECT_TRUE(IsValidVoiceLfoOp(bad));
     bad = m;
     bad.value.wave = 5;
@@ -85,6 +89,7 @@ TEST(VoiceLfoProtocol, ExtendedRatesAndDottedDivisionRoundTrip) {
     for (float rate: {.01f, .1f, 100.f}) {
         VoiceLfoOpMessage in;
         in.request_id = in.revision = 1;
+        in.voice_id = 1;
         in.op = VOICE_LFO_SET;
         in.value.rate_hz = rate;
         in.value.sync_div = 8;

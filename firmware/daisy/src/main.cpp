@@ -442,8 +442,15 @@ static void DispatchConsoleCommand(const WaveX::Debug::Command& c) {
             scope > 1) {
             FormatErr(seq, "badallocation", reply, sizeof(reply));
         } else {
-            const auto state = WaveX::AudioEngine::SfzLoader::ReadAllocationState(
-                static_cast<uint8_t>(track), static_cast<uint8_t>(scope));
+            // The console stays Track-addressed: scope 0 reads the Track's first Voice.
+            namespace Loader = WaveX::AudioEngine::SfzLoader;
+            const auto t = static_cast<uint8_t>(track);
+            const auto state =
+                scope == 0 ? Loader::ReadAllocationState(WaveX::Protocol::ALLOC_SOUND,
+                                                         0,
+                                                         Loader::TrackVoiceSlot(t),
+                                                         Loader::TrackVoiceId(t))
+                           : Loader::ReadAllocationState(WaveX::Protocol::ALLOC_TRACK, t, 0, 0);
             const auto policy = scope == 0 || state.inherited ? state.sound : state.track_policy;
             size_t len = FormatOk(seq, reply, sizeof(reply));
             len = AppendKvInt(reply, sizeof(reply), len, "valid", state.valid);
@@ -463,8 +470,10 @@ static void DispatchConsoleCommand(const WaveX::Debug::Command& c) {
         if (!NextInt(&p, &track) || track < 0 || track >= 16) {
             FormatErr(seq, "badtrack", reply, sizeof(reply));
         } else {
-            const auto state =
-                WaveX::AudioEngine::SfzLoader::ReadEditState(static_cast<uint8_t>(track));
+            // The console stays Track-addressed: it reads the Track's first Voice.
+            const auto state = WaveX::AudioEngine::SfzLoader::ReadEditState(
+                WaveX::AudioEngine::SfzLoader::TrackVoiceSlot(static_cast<uint8_t>(track)),
+                WaveX::AudioEngine::SfzLoader::TrackVoiceId(static_cast<uint8_t>(track)));
             size_t len = FormatOk(seq, reply, sizeof(reply));
             len = AppendKvInt(reply, sizeof(reply), len, "valid", state.valid);
             len = AppendKvInt(reply, sizeof(reply), len, "busy", state.busy);
@@ -498,8 +507,9 @@ static void DispatchConsoleCommand(const WaveX::Debug::Command& c) {
             index >= 2) {
             FormatErr(seq, "badlfo", reply, sizeof(reply));
         } else {
-            const auto state =
-                WaveX::AudioEngine::SfzLoader::ReadLfoState(static_cast<uint8_t>(track));
+            const auto state = WaveX::AudioEngine::SfzLoader::ReadLfoState(
+                WaveX::AudioEngine::SfzLoader::TrackVoiceSlot(static_cast<uint8_t>(track)),
+                WaveX::AudioEngine::SfzLoader::TrackVoiceId(static_cast<uint8_t>(track)));
             const auto& v = state.values[index];
             size_t len = FormatOk(seq, reply, sizeof(reply));
             len = AppendKvInt(reply, sizeof(reply), len, "valid", state.valid);
@@ -525,8 +535,9 @@ static void DispatchConsoleCommand(const WaveX::Debug::Command& c) {
             index >= (envelope ? 3 : 8)) {
             FormatErr(seq, "badmodulator", reply, sizeof(reply));
         } else {
-            const auto state =
-                WaveX::AudioEngine::SfzLoader::ReadModState(static_cast<uint8_t>(track));
+            const auto state = WaveX::AudioEngine::SfzLoader::ReadModState(
+                WaveX::AudioEngine::SfzLoader::TrackVoiceSlot(static_cast<uint8_t>(track)),
+                WaveX::AudioEngine::SfzLoader::TrackVoiceId(static_cast<uint8_t>(track)));
             size_t len = FormatOk(seq, reply, sizeof(reply));
             len = AppendKvInt(reply, sizeof(reply), len, "valid", state.valid);
             len = AppendKvInt(reply, sizeof(reply), len, "busy", state.busy);
@@ -566,8 +577,9 @@ static void DispatchConsoleCommand(const WaveX::Debug::Command& c) {
         if (!NextInt(&p, &track) || track < 0 || track >= 16) {
             FormatErr(seq, "badosc", reply, sizeof(reply));
         } else {
-            const auto state =
-                WaveX::AudioEngine::SfzLoader::ReadOscState(static_cast<uint8_t>(track));
+            const auto state = WaveX::AudioEngine::SfzLoader::ReadOscState(
+                WaveX::AudioEngine::SfzLoader::TrackVoiceSlot(static_cast<uint8_t>(track)),
+                WaveX::AudioEngine::SfzLoader::TrackVoiceId(static_cast<uint8_t>(track)));
             size_t len = FormatOk(seq, reply, sizeof(reply));
             len = AppendKvInt(reply, sizeof(reply), len, "valid", state.valid);
             len = AppendKvInt(reply, sizeof(reply), len, "busy", state.busy);

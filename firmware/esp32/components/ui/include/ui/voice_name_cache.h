@@ -31,6 +31,11 @@ class VoiceNameCache {
         return known_ & (1u << page) ? names_[slot] : nullptr;
     }
     bool Occupied(uint8_t slot) const { return slot < kSlots && names_[slot][0]; }
+    // The boot-scoped id of the Voice in `slot`: zero for an empty slot or until
+    // its page has been read. Does not queue a read; call Name() for that.
+    uint32_t Id(uint8_t slot) const {
+        return slot < kSlots && (known_ & (1u << (slot / kPageSlots))) ? ids_[slot] : 0;
+    }
 
     // Call from the page's tick. Absorbs the reply to the outstanding read,
     // then sends the next wanted (or stale) page.
@@ -50,6 +55,7 @@ class VoiceNameCache {
             }
             for (uint8_t i = 0; i < kPageSlots; ++i) {
                 const uint8_t slot = static_cast<uint8_t>(page.page * kPageSlots + i);
+                ids_[slot] = page.entries[i].id;
                 std::snprintf(names_[slot],
                               sizeof(names_[slot]),
                               "%s",
@@ -90,6 +96,7 @@ class VoiceNameCache {
     static constexpr uint32_t kTimeoutMs = 500;
     static constexpr uint32_t kRefreshMs = 1500;
     char names_[kSlots][WaveX::Protocol::VOICE_NAME_BYTES]{};
+    uint32_t ids_[kSlots]{};
     uint8_t known_ = 0, wanted_ = 0, requested_page_ = 0;
     uint32_t request_id_ = 0, generation_ = 0;
     uint32_t sent_at_ = 0, read_at_ = 0;

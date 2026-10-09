@@ -1,6 +1,7 @@
 #pragma once
 #include "allocation_model.h"
 #include "components/ui_controls.h"
+#include "ui/current_cursor.h"
 #include "ui_page.h"
 namespace wavex_ui {
 class UIAllocationPage : public UIPage {
@@ -33,8 +34,11 @@ class UIAllocationPage : public UIPage {
     uint32_t read_at_ = 0, pending_at_ = 0, keys_ = UINT32_MAX;
     uint8_t scope_ = 0, focus_ = 1, header_state_ = 0xFF;
     bool alive_ = false, timed_out_ = false;
-    // Sound scope edits the Voice of the current layer; the Track override has none.
-    uint8_t layer() const;
+    // Sound scope edits the cursor Voice (voice_); the Track override has none.
+    CursorObject voice_;
+    bool off_track_ = false;
+    void resetModel();
+    bool noVoice() const;
     void read();
     void service();
     void render();

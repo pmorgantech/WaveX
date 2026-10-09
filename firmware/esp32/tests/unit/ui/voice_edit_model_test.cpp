@@ -7,12 +7,13 @@ using namespace WaveX::Protocol;
 using wavex_ui::VoiceEditModel;
 TEST(VoiceEditModel, FinalGainMotionAndBackendUndoAreSeparate) {
     VoiceEditModel m;
-    m.Reset(3);
+    m.Reset(3, 77);
     m.Expect(10);
     VoiceEditSyncMessage s;
     s.request_id = 10;
     s.revision = 7;
-    s.track = 3;
+    s.voice = 3;
+    s.voice_id = 77;
     s.valid = 1;
     ASSERT_TRUE(m.Accept(s));
     ASSERT_TRUE(m.Set(2, 500));
@@ -42,10 +43,12 @@ TEST(VoiceEditModel, FinalGainMotionAndBackendUndoAreSeparate) {
 }
 TEST(VoiceEditModel, KnownOwnRevisionAndFreshReadKeepOutgoingValue) {
     VoiceEditModel m;
-    m.Reset(0);
+    m.Reset(4, 41);
     m.Expect(10);
     VoiceEditSyncMessage s;
     s.request_id = 10;
+    s.voice = 4;
+    s.voice_id = 41;
     s.revision = 7;
     s.valid = 1;
     ASSERT_TRUE(m.Accept(s));
@@ -65,10 +68,12 @@ TEST(VoiceEditModel, KnownOwnRevisionAndFreshReadKeepOutgoingValue) {
 
 TEST(VoiceEditModel, RejectsNonfiniteReadbackAndPreservesStoredCutoffOnOtherEdits) {
     VoiceEditModel m;
-    m.Reset(0);
+    m.Reset(4, 41);
     m.Expect(10);
     VoiceEditSyncMessage s;
     s.request_id = 10;
+    s.voice = 4;
+    s.voice_id = 41;
     s.revision = 7;
     s.valid = 1;
     s.sound.cutoff_hz = std::numeric_limits<float>::quiet_NaN();
@@ -83,10 +88,12 @@ TEST(VoiceEditModel, RejectsNonfiniteReadbackAndPreservesStoredCutoffOnOtherEdit
 
 TEST(VoiceEditModel, FilterModeAndCutoffCoalesceAndExternalReplacementWins) {
     VoiceEditModel m;
-    m.Reset(0);
+    m.Reset(4, 41);
     m.Expect(10);
     VoiceEditSyncMessage s;
     s.request_id = 10;
+    s.voice = 4;
+    s.voice_id = 41;
     s.revision = 7;
     s.valid = 1;
     ASSERT_TRUE(m.Accept(s));
@@ -127,10 +134,12 @@ TEST(VoiceEditModel, FilterModeAndCutoffCoalesceAndExternalReplacementWins) {
 
 TEST(VoiceEditModel, FilterTopologyTravelsWithTheSettingsOpAndCoalesces) {
     VoiceEditModel m;
-    m.Reset(0);
+    m.Reset(4, 41);
     m.Expect(10);
     VoiceEditSyncMessage s;
     s.request_id = 10;
+    s.voice = 4;
+    s.voice_id = 41;
     s.revision = 7;
     s.valid = 1;
     ASSERT_TRUE(m.Accept(s));
@@ -174,10 +183,12 @@ TEST(VoiceEditModel, FilterTopologyTravelsWithTheSettingsOpAndCoalesces) {
 
 TEST(VoiceEditModel, SlopeAndDriveAreFilterSettingsFieldsInThousandths) {
     VoiceEditModel m;
-    m.Reset(0);
+    m.Reset(4, 41);
     m.Expect(10);
     VoiceEditSyncMessage s;
     s.request_id = 10;
+    s.voice = 4;
+    s.voice_id = 41;
     s.revision = 7;
     s.valid = 1;
     ASSERT_TRUE(m.Accept(s));
@@ -221,18 +232,27 @@ TEST(VoiceEditModel, SlopeAndDriveAreFilterSettingsFieldsInThousandths) {
     EXPECT_EQ(m.Value(6), VOICE_FILTER_SLOPE_12);
     EXPECT_EQ(m.Value(7), 1000);
 }
-TEST(VoiceEditModel, AddressesItsLayerAndRejectsAnotherLayersSnapshot) {
+// Stage 7a: the model addresses a Voice (slot + boot-scoped id), not a Track layer.
+TEST(VoiceEditModel, AddressesAnUnassignedVoiceAndRejectsAnotherId) {
     VoiceEditModel m;
-    m.Reset(3, 2);
+    m.Reset(9, 77);  // not necessarily in the current Track's Preset
     m.Expect(10);
     VoiceEditSyncMessage s;
     s.request_id = 10;
     s.revision = 7;
-    s.track = 3;
     s.valid = 1;
-    s.layer = 0;
-    EXPECT_FALSE(m.Accept(s));
-    s.layer = 2;
+    s.voice = 9;
+    s.voice_id = 78;
+    EXPECT_FALSE(m.Accept(s));  // right slot, a different Voice took it over
+    s.voice = 3;
+    s.voice_id = 77;
+    EXPECT_FALSE(m.Accept(s));  // right id, wrong slot
+    s.voice = 9;
+    s.voice_id = 77;
     ASSERT_TRUE(m.Accept(s));
-    EXPECT_EQ(m.Request(11, VOICE_EDIT_GET).layer, 2);
+    const auto request = m.Request(11, VOICE_EDIT_GET);
+    EXPECT_EQ(request.voice, 9);
+    EXPECT_EQ(request.voice_id, 77u);
+    EXPECT_EQ(request.revision, 7u);
+    EXPECT_TRUE(IsValidVoiceEditOp(request));
 }

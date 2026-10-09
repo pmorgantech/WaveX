@@ -12,10 +12,10 @@ class OscillatorModel {
     using Settings = WaveX::Protocol::VoiceOscSettings;
 
    public:
-    void Reset(uint8_t track, uint8_t layer = 0) {
+    void Reset(uint8_t voice, uint32_t voice_id) {
         *this = OscillatorModel{};
-        state_.track = track;
-        state_.layer = layer;
+        state_.voice = voice;
+        state_.voice_id = voice_id;
     }
     void AdoptRevision(uint32_t revision) {
         if (valid_)
@@ -29,9 +29,9 @@ class OscillatorModel {
     bool Accept(const State& s) {
         if (valid_ && static_cast<int32_t>(s.revision - state_.revision) < 0)
             return false;
-        if (!expected_ || s.request_id != expected_ || s.track != state_.track ||
-            s.layer != state_.layer || !s.revision || s.valid > 1 || s.busy > 1 || s.zones > 32 ||
-            !WaveX::Audio::Playback::Valid(s.playback) || s.value.mono > 1 ||
+        if (!expected_ || s.request_id != expected_ || s.voice != state_.voice ||
+            s.voice_id != state_.voice_id || !s.revision || s.valid > 1 || s.busy > 1 ||
+            s.zones > 32 || !WaveX::Audio::Playback::Valid(s.playback) || s.value.mono > 1 ||
             !(s.value.level >= 0 && s.value.level <= 64) || s.value.keytrack > 1)
             return false;
         if (valid_ && std::memcmp(&state_, &s, sizeof(s)) == 0)
@@ -112,8 +112,8 @@ class OscillatorModel {
         WaveX::Protocol::VoiceOscOpMessage request;
         request.request_id = id;
         request.revision = state_.revision;
-        request.track = state_.track;
-        request.layer = state_.layer;
+        request.voice = state_.voice;
+        request.voice_id = state_.voice_id;
         request.playback = op == WaveX::Protocol::VOICE_OSC_SET_PLAYBACK
                                ? (WaveX::Audio::Playback::Valid(playback)
                                       ? playback

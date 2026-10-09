@@ -10,14 +10,15 @@ VoiceOscSyncMessage snapshot() {
     VoiceOscSyncMessage s;
     s.request_id = 10;
     s.revision = 3;
-    s.track = 2;
+    s.voice = 2;
+    s.voice_id = 77;
     s.valid = 1;
     s.zones = 4;
     return s;
 }
 OscillatorModel model() {
     OscillatorModel m;
-    m.Reset(2);
+    m.Reset(2, 77);
     m.Expect(10);
     EXPECT_TRUE(m.Accept(snapshot()));
     return m;
@@ -29,7 +30,8 @@ TEST(OscillatorModel, RejectsStaleIdentityAndInvalidSnapshot) {
     s.request_id = 9;
     EXPECT_FALSE(m.Accept(s));
     s = snapshot();
-    s.track = 3;
+    s.voice = 3;
+    s.voice_id = 77;
     EXPECT_FALSE(m.Accept(s));
     s = snapshot();
     s.value.level = std::numeric_limits<float>::quiet_NaN();
@@ -163,17 +165,20 @@ TEST(OscillatorModel, PlaybackHasIndependentNextNoteRequestAndValidatedReadback)
     EXPECT_FALSE(m.Accept(s));
     EXPECT_EQ(m.Snapshot().playback, 2);
 }
-// Protocol 22: the model edits one Preset ref's Voice and refuses another's snapshot.
-TEST(OscillatorModel, AddressesItsLayerAndRejectsAnotherLayersSnapshot) {
+// Stage 7a: the model addresses a Voice (slot + boot-scoped id), not a Track layer.
+TEST(OscillatorModel, AddressesAnUnassignedVoiceAndRejectsAnotherId) {
     OscillatorModel m;
-    m.Reset(2, 3);
+    m.Reset(9, 77);
     m.Expect(10);
     auto s = snapshot();
-    s.layer = 2;
-    EXPECT_FALSE(m.Accept(s));
-    s.layer = 3;
+    s.voice = 9;
+    s.voice_id = 78;
+    EXPECT_FALSE(m.Accept(s));  // right slot, a different Voice
+    s.voice_id = 77;
     ASSERT_TRUE(m.Accept(s));
-    EXPECT_EQ(m.Request(11, VOICE_OSC_GET).layer, 3);
-    m.Reset(2);
-    EXPECT_EQ(m.Request(12, VOICE_OSC_GET).layer, 0);  // layer 0 is the default
+    const auto request = m.Request(11, VOICE_OSC_GET);
+    EXPECT_EQ(request.voice, 9);
+    EXPECT_EQ(request.voice_id, 77u);
+    EXPECT_EQ(request.revision, 3u);
+    EXPECT_TRUE(IsValidVoiceOscOp(request));
 }

@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "inter_mcu.h"
+#include "ui/current_cursor.h"
 #include "ui/current_track.h"
 #include "ui/ui_navigator.h"
 #include "ui/ui_pool_page.h"
@@ -133,6 +134,8 @@ class PoolPageTest : public ::testing::Test {
         pool_status_ready = false;
         preset_status_ready = false;
         wavex_ui::setCurrentTrack(2);
+        wavex_ui::followCurrentTrack();
+        wavex_ui::clearCurrentVoice();
         wavex_ui::presets_opened = 0;
         page = std::make_shared<wavex_ui::UIPoolPage>();
         wavex_ui::UINavigator::instance().push(page);
@@ -452,4 +455,85 @@ TEST_F(PoolPageTest, PickModeOffersOnlyCancelAndChooseAndCallsBackAfterClosing) 
     EXPECT_TRUE(ops.empty());
     EXPECT_TRUE(preset_ops.empty());
     wavex_ui::UINavigator::instance().push(std::make_shared<Root>());  // for TearDown's pop
+}
+
+// The Voices page drives the global cursor (Stage 7a): a focused Voice becomes the
+// cursor Voice, by slot and boot-scoped id.
+TEST_F(PoolPageTest, FocusingAVoiceSetsTheCursorVoiceAndAnEmptySlotLeavesIt) {
+    EXPECT_FALSE(wavex_ui::getCurrentVoice().valid());
+    Command("FOCUS 5");
+    Advance(2);
+    EXPECT_EQ(wavex_ui::getCurrentVoice().slot, 4);
+    EXPECT_EQ(wavex_ui::getCurrentVoice().id, 105u);
+    EXPECT_STREQ(wavex_ui::getCurrentVoice().name, "Rhodes");
+    Command("FOCUS 3");  // empty
+    Advance(2);
+    EXPECT_EQ(wavex_ui::getCurrentVoice().slot, 4);
+    Command("FOCUS 2");  // not on any Track: still selectable
+    Advance(2);
+    EXPECT_EQ(wavex_ui::getCurrentVoice().slot, 1);
+    EXPECT_EQ(wavex_ui::getCurrentVoice().id, 102u);
+}
+
+TEST_F(PoolPageTest, RemovingTheCursorVoiceClearsItButAnotherVoiceDoesNot) {
+    Command("FOCUS 2");
+    Advance(2);
+    ASSERT_EQ(wavex_ui::getCurrentVoice().id, 102u);
+    Command("FOCUS 18");  // Strings
+    Advance(3);
+    ASSERT_EQ(wavex_ui::getCurrentVoice().id, 118u);
+    Press(4, true);  // Remove... Strings (the cursor Voice)
+    Press(5);
+    ASSERT_EQ(ops.size(), 1u);
+    EXPECT_EQ(ops[0].op, POOL_REMOVE);
+    pool[17] = PoolPageEntry{};  // the Daisy removed it
+    Answer(POOL_OK, 17);
+    Advance(5);
+    EXPECT_FALSE(wavex_ui::getCurrentVoice().valid());
+
+    // A Voice that is not the cursor Voice leaves the cursor alone.
+    wavex_ui::CursorObject other;
+    other.slot = 1;
+    other.id = 102;
+    wavex_ui::setCurrentVoice(other);
+    Command("FOCUS 1");  // focusing moves the cursor; put it back on the other Voice
+    Advance(3);
+    wavex_ui::setCurrentVoice(other);
+    Press(4, true);
+    Press(5);
+    ASSERT_EQ(ops.size(), 2u);
+    pool[0] = PoolPageEntry{};
+    Answer(POOL_OK, 0);
+    Advance(5);
+    EXPECT_EQ(wavex_ui::getCurrentVoice().id, 102u);
+}
+
+TEST_F(PoolPageTest, PickModeBrowsingDoesNotMoveTheCursor) {
+    wavex_ui::CursorObject keep;
+    keep.slot = 17;
+    keep.id = 118;
+    wavex_ui::setCurrentVoice(keep);
+    wavex_ui::UINavigator::instance().pop();
+    page = std::make_shared<wavex_ui::UIPoolPage>([](uint8_t) {}, "Pick");
+    wavex_ui::UINavigator::instance().push(page);
+    Advance(10);
+    Command("FOCUS 5");
+    Advance(3);
+    EXPECT_EQ(wavex_ui::getCurrentVoice().slot, 17);
+    EXPECT_EQ(wavex_ui::getCurrentVoice().id, 118u);
+}
+
+TEST_F(PoolPageTest, OpeningWithACursorVoiceFocusesItsSlotWithoutMovingTheCursor) {
+    wavex_ui::CursorObject voice;
+    voice.slot = 17;
+    voice.id = 118;
+    wavex_ui::setCurrentVoice(voice);
+    wavex_ui::UINavigator::instance().pop();
+    page = std::make_shared<wavex_ui::UIPoolPage>();
+    wavex_ui::UINavigator::instance().push(page);
+    Advance(10);
+    EXPECT_TRUE(Has("poolfocus=18")) << State();
+    EXPECT_TRUE(Has("poolpage=2"));
+    EXPECT_EQ(wavex_ui::getCurrentVoice().slot, 17);
+    EXPECT_EQ(wavex_ui::getCurrentVoice().id, 118u);
 }

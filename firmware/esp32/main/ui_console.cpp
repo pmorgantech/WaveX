@@ -26,6 +26,7 @@
 #include "lvgl.h"
 #include "midi_out.h"
 #include "midi_task.h"
+#include "ui/current_cursor.h"
 #include "ui/current_track.h"
 #include "ui/input_dispatcher.h"
 #include "ui/panel_key.h"
@@ -125,8 +126,9 @@ struct UiRequest {
 std::atomic<ReqState> s_req_state{ReqState::Idle};
 UiRequest s_req;
 // Common navigation/softkey fields plus the full Voice state can
-// exceed 640 bytes. Keep this mailbox static, outside the UI task stack.
-char s_reply[1024];
+// exceed 640 bytes, and the cursor/transport keys add ~50. Keep this mailbox
+// static, outside the UI task stack.
+char s_reply[1280];
 std::atomic<uint32_t> s_reply_dropped{0};
 
 #if WAVEX_UI_LATENCY_PROFILE_ENABLED
@@ -614,6 +616,31 @@ void serve_state(int32_t seq) {
                    "lastkey",
                    wavex_ui::panelKeyName(wavex_ui::InputDispatcher::instance().lastKey()));
     len = append_track_state(s_reply, sizeof(s_reply), len, wavex_ui::getCurrentTrack());
+    // The global cursor (1-based Pool slots, 0 = none) and the transport the
+    // PLAY_STOP key toggles, readable from any page.
+    {
+        const auto& cursor_preset = wavex_ui::getCurrentPreset();
+        const auto& cursor_voice = wavex_ui::getCurrentVoice();
+        WaveX::Protocol::SeqPlayheadMessage head;
+        len = AppendKvInt(s_reply,
+                          sizeof(s_reply),
+                          len,
+                          "cpreset",
+                          cursor_preset.valid() ? cursor_preset.slot + 1 : 0);
+        len = AppendKvInt(s_reply,
+                          sizeof(s_reply),
+                          len,
+                          "cvoice",
+                          cursor_voice.valid() ? cursor_voice.slot + 1 : 0);
+        len = AppendKvInt(
+            s_reply,
+            sizeof(s_reply),
+            len,
+            "transport",
+            inter_mcu_backend_link_alive() && inter_mcu_get_seq_playhead(&head) && head.playing == 1
+                ? 1
+                : 0);
+    }
     const auto leds = wavex_panel::ReadStatus();
     len = AppendKv(s_reply, sizeof(s_reply), len, "leddriver", wavex_panel::BackendName());
     len = AppendKvInt(s_reply, sizeof(s_reply), len, "ledready", leds.ready && leds.applied);
