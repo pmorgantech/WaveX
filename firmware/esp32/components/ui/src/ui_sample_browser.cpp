@@ -48,7 +48,7 @@ constexpr int kLoadY = kDetailY + kDetailH + UI_GUTTER_WIDE;
 // wrap into the waveform panel.
 constexpr int kHeadlineH = 32;
 
-// Instrument Browser's tag-filter caption, in the gap between the headline
+// Voice Browser's tag-filter caption, in the gap between the headline
 // and the waveform (blank for the plain Sample Browser).
 constexpr int kFilterY = kHeadlineH + 16;
 
@@ -66,13 +66,13 @@ constexpr uint32_t kWaveTimeoutMs = 3000;
 constexpr uint8_t kWaveMaxRetries = 2;
 
 // Format/Length/Size grid: dim UI_FONT_SMALL labels, mono UI_FONT_SMALL
-// values, one row each. metadata_label_ (directory info, instrument probe
+// values, one row each. metadata_label_ (directory info, voice probe
 // results) occupies the same area and is shown instead when the grid does
 // not apply - see updateMetadata()/processDeferredUpdates_().
 constexpr int kGridY = kWaveY + kWaveH + 18;
 constexpr int kGridLabelW = 84;
 constexpr int kGridRowH = 28;
-// metadata_label_ shares the grid's area but can run longer (instrument
+// metadata_label_ shares the grid's area but can run longer (voice
 // probe text adds a warning paragraph per issue) - bound it to what is
 // actually left inside the card so LV_LABEL_LONG_DOT truncates a whole
 // line rather than the card border cutting the last one in half.
@@ -84,8 +84,8 @@ constexpr int kLoadRowY = 20;
 constexpr int kLoadStepperW = 220;
 constexpr int kLoadWarnY = kLoadRowY + UI_CONTROL_HEIGHT + 12;
 
-bool isInstrumentFile(const char* name) {
-    return WaveX::Protocol::IsInstrumentFileName(name);
+bool isVoiceFile(const char* name) {
+    return WaveX::Protocol::IsVoiceFileName(name);
 }
 
 void formatBytes(uint32_t bytes, char* out, size_t out_size) {
@@ -105,11 +105,11 @@ UISampleBrowser* UISampleBrowser::s_active_instance_ = nullptr;
 
 UISampleBrowser::UISampleBrowser(WaveX::Comm::ICommInterface& comm_interface,
                                  SampleBrowserState& persistent_state,
-                                 bool instruments,
+                                 bool voices,
                                  uint8_t pool_slot)
     : comm_interface_(&comm_interface),
       persistent_state_(persistent_state),
-      instruments_(instruments),
+      voices_(voices),
       pool_import_slot_(pool_slot) {}
 
 UISampleBrowser::~UISampleBrowser() {
@@ -229,14 +229,14 @@ void UISampleBrowser::onEnter(lv_obj_t* parent) {
     gridRow(1, "Length", &length_value_);
     gridRow(2, "Size", &size_value_);
 
-    // Directory info / instrument probe text shares the grid's area and
+    // Directory info / voice probe text shares the grid's area and
     // replaces it (hidden/shown together) for a selection the grid's three
     // fixed rows don't fit - see updateMetadata()/processDeferredUpdates_().
     metadata_label_ = lv_label_create(info_panel_);
     lv_obj_set_style_text_font(metadata_label_, UI_FONT_SMALL, LV_PART_MAIN);
     lv_obj_set_style_text_color(metadata_label_, UI_COLOR_DIM, LV_PART_MAIN);
     lv_obj_set_pos(metadata_label_, 16, kGridY);
-    // Bounded height (not just width): unbounded WRAP let long instrument
+    // Bounded height (not just width): unbounded WRAP let long voice
     // probe text (warnings appended) run past the card's bottom edge, and
     // the card clipped it mid-line rather than at a line boundary.
     // LONG_DOT truncates whole lines instead.
@@ -245,7 +245,7 @@ void UISampleBrowser::onEnter(lv_obj_t* parent) {
     lv_label_set_text(metadata_label_, "");
     lv_obj_add_flag(metadata_label_, LV_OBJ_FLAG_HIDDEN);
 
-    if (instruments_) {
+    if (voices_) {
         tag_filter_label_ = lv_label_create(info_panel_);
         ui_theme_apply_label_style(tag_filter_label_, false);
         lv_obj_set_style_text_font(tag_filter_label_, UI_FONT_SMALL, 0);
@@ -254,7 +254,7 @@ void UISampleBrowser::onEnter(lv_obj_t* parent) {
         lv_label_set_text_fmt(tag_filter_label_,
                               "Filter: %s / Shift to change",
                               persistent_state_.tag_filter
-                                  ? WaveX::InstrumentTags::kNames[persistent_state_.tag_filter - 1]
+                                  ? WaveX::VoiceTags::kNames[persistent_state_.tag_filter - 1]
                                   : "All");
     }
 
@@ -276,7 +276,7 @@ void UISampleBrowser::onEnter(lv_obj_t* parent) {
         lv_obj_set_pos(label, 16, kLoadWarnY);
         lv_obj_set_width(label, kDetailW - 32);
         lv_label_set_text_fmt(label, "Pool slot %u", pool_import_slot_ + 1u);
-    } else if (instruments_) {
+    } else if (voices_) {
         // LOAD TO card: caps label + stepper share one row; the warning line
         // (UI_COLOR_WARN, hidden when the target Track is empty) sits below it.
         // Accent border (cardSetFocus) while awaiting_track_ is set - see
@@ -315,10 +315,10 @@ void UISampleBrowser::onEnter(lv_obj_t* parent) {
         lv_obj_set_style_text_color(label, UI_COLOR_FG, LV_PART_MAIN);
         lv_obj_set_pos(label, 16, kLoadWarnY);
         lv_obj_set_width(label, kDetailW - 32);
-        lv_label_set_text(label, "Sample Pool\nUse in Instruments");
+        lv_label_set_text(label, "Sample Pool\nUse in Voices");
     }
 
-    wavex_file_browser_config_t browser_config = {.root_path = persistent_state_.current_directory_path.c_str(), .filter = instruments_ ? static_cast<WaveX::Protocol::BrowseFilter>(2 + persistent_state_.tag_filter) : WaveX::Protocol::BrowseFilter::Samples, .max_entries = WaveX::Protocol::BROWSE_DIRECTORY_ENTRY_LIMIT, .show_hidden = false, .comm_interface = comm_interface_};
+    wavex_file_browser_config_t browser_config = {.root_path = persistent_state_.current_directory_path.c_str(), .filter = voices_ ? static_cast<WaveX::Protocol::BrowseFilter>(2 + persistent_state_.tag_filter) : WaveX::Protocol::BrowseFilter::Samples, .max_entries = WaveX::Protocol::BROWSE_DIRECTORY_ENTRY_LIMIT, .show_hidden = false, .comm_interface = comm_interface_};
 
     ESP_LOGI(TAG, "Creating file browser with root_path: %s", browser_config.root_path);
 
@@ -342,10 +342,10 @@ void UISampleBrowser::onEnter(lv_obj_t* parent) {
     audition_replies_.Expect(1);  // Uncorrelated audition keeps its latest state.
     inter_mcu_set_sample_status_listener(sample_status_callback, this);
     inter_mcu_set_sample_load_listener(sample_load_callback, this);
-    inter_mcu_set_inst_status_listener(instrument_status_callback, this);
+    inter_mcu_set_voice_status_listener(voice_status_callback, this);
     s_active_instance_ = this;
-    // Only the legacy Instrument load flow needs Track replacement state.
-    if (instruments_)
+    // Only the legacy Voice load flow needs Track replacement state.
+    if (voices_)
         inter_mcu_request_track_binding(0xFF);
 
     is_playing_ = persistent_state_.is_playing;
@@ -393,10 +393,10 @@ void UISampleBrowser::onExit() {
              "=== SAMPLE BROWSER ON_EXIT: Unregistering callback and clearing active instance");
     inter_mcu_set_sample_status_listener(nullptr, nullptr);
     inter_mcu_set_sample_load_listener(nullptr, nullptr);
-    inter_mcu_set_inst_status_listener(nullptr, nullptr);
+    inter_mcu_set_voice_status_listener(nullptr, nullptr);
     sample_replies_.Expect(0);
     audition_replies_.Expect(0);
-    instrument_replies_.Expect(0);
+    voice_replies_.Expect(0);
     probe_replies_.Expect(0);
     load_request_id_.store(0);
     probe_request_id_.store(0);
@@ -523,7 +523,7 @@ void UISampleBrowser::onTrackChanged() {
 }
 
 void UISampleBrowser::changeTagFilter(uint8_t tag) {
-    if (!instruments_ || !file_browser_ || tag > 8 || awaiting_track_)
+    if (!voices_ || !file_browser_ || tag > 8 || awaiting_track_)
         return;
     if (wavex_file_browser_set_filter(file_browser_,
                                       static_cast<WaveX::Protocol::BrowseFilter>(2 + tag))) {
@@ -531,7 +531,7 @@ void UISampleBrowser::changeTagFilter(uint8_t tag) {
         if (tag_filter_label_)
             lv_label_set_text_fmt(tag_filter_label_,
                                   "Filter: %s / Shift to change",
-                                  tag ? WaveX::InstrumentTags::kNames[tag - 1] : "All");
+                                  tag ? WaveX::VoiceTags::kNames[tag - 1] : "All");
         refreshSoftkeys();
     }
 }
@@ -548,7 +548,7 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleBrowser::getShiftedSoftkeys() {
                [this] { wavex_file_browser_move_page(file_browser_, 1); },
                ready && file_browser_->selected_index + 1 < file_browser_->entry_count,
                "Last page or reading directory"};
-    if (!instruments_)
+    if (!voices_)
         return keys;
     keys[3] = {"All tags", [this] { changeTagFilter(0); }, ready, "Reading directory"};
     keys[4] = {"Tag <",
@@ -565,8 +565,7 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleBrowser::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
     const wavex_file_entry_t* selected =
         file_browser_ ? wavex_file_browser_get_selected(file_browser_) : nullptr;
-    const bool selected_sfz =
-        selected && !selected->is_directory && isInstrumentFile(selected->name);
+    const bool selected_sfz = selected && !selected->is_directory && isVoiceFile(selected->name);
 
     // Track picker: replaces the whole bar so there is no way to navigate away
     // mid-question and leave a half-answered load behind.
@@ -609,7 +608,7 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleBrowser::getSoftkeys() {
                        setCurrentTrack(target_track_);
                        const wavex_file_entry_t* entry =
                            file_browser_ ? wavex_file_browser_get_selected(file_browser_) : nullptr;
-                       const bool ok = entry && loadInstrument(entry);
+                       const bool ok = entry && loadVoice(entry);
                        if (!ok) {
                            ESP_LOGE(TAG, "Failed to request load");
                        }
@@ -646,7 +645,7 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleBrowser::getSoftkeys() {
             stopAudition(); } };
     } else {
         if (selected_sfz) {
-            keys[1] = {"Audition", nullptr, false, "Load an Instrument to play it"};
+            keys[1] = {"Audition", nullptr, false, "Load a Voice to play it"};
         } else {
             keys[1] = {"Audition", [this]() {
             ESP_LOGI(TAG, "Audition requested");
@@ -718,19 +717,19 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleBrowser::getSoftkeys() {
             wavex_file_browser_navigate_to(file_browser_, path_to_use);
             refreshSoftkeys();
         } else {
-            if (isInstrumentFile(selected->name)) {
+            if (isVoiceFile(selected->name)) {
                 if (poolImportMode()) {
                     // Importing into a chosen Pool slot never touches a
                     // Track, so there is nothing to ask.
                     ESP_LOGI(TAG, "Pool import requested for: %s", selected->name);
-                    if (!loadInstrument(selected))
+                    if (!loadVoice(selected))
                         ESP_LOGE(TAG, "Failed to request load");
                 } else {
                     // Always ask which Track: the load takes that Track away
-                    // from Play, Instrument and Sample Manager, and a Track
-                    // holding an Instrument refuses a bare-sample bind
+                    // from Play, Voice and Sample Manager, and a Track
+                    // holding a Voice refuses a bare-sample bind
                     // afterwards.
-                    ESP_LOGI(TAG, "Load instrument requested for: %s", selected->name);
+                    ESP_LOGI(TAG, "Load voice requested for: %s", selected->name);
                     askForTrack();
                 }
             } else {
@@ -746,12 +745,12 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleBrowser::getSoftkeys() {
 
     if (selected_sfz && (!sfz_probe_ready_ || !sfz_probe_loadable_)) {
         keys[2].enabled = false;
-        keys[2].why = sfz_probe_ready_ ? "Resolve instrument warnings before loading"
+        keys[2].why = sfz_probe_ready_ ? "Resolve voice warnings before loading"
                                        : "Inspecting referenced WAV files";
     }
     if (load_request_id_.load(std::memory_order_acquire)) {
         keys[2].enabled = false;
-        keys[2].why = "Waiting for the Instrument load result";
+        keys[2].why = "Waiting for the Voice load result";
     }
 
     keys[3] = {"Up", [this]() {
@@ -764,10 +763,10 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleBrowser::getSoftkeys() {
         if (!file_browser_) return;
         wavex_file_browser_navigate_down_entry(file_browser_); } };
 
-    if (instruments_) {
+    if (voices_) {
         keys[1] = {"Saved", [this] {
                        if (file_browser_)
-                           wavex_file_browser_navigate_to(file_browser_, "/wavex/instruments");
+                           wavex_file_browser_navigate_to(file_browser_, "/wavex/voices");
                    }};
         keys[5] = {"Root", [this] {
                        if (file_browser_)
@@ -892,11 +891,11 @@ void UISampleBrowser::updateMetadata(const wavex_file_entry_t* entry) {
         return;
     }
 
-    const bool selected_sfz = !entry->is_directory && isInstrumentFile(entry->name);
+    const bool selected_sfz = !entry->is_directory && isVoiceFile(entry->name);
     sfz_selected_ = selected_sfz;
     if (selected_sfz) {
         if (strncmp(sfz_probe_path_, entry->path, sizeof(sfz_probe_path_)) != 0) {
-            requestInstrumentProbe(entry);
+            requestVoiceProbe(entry);
         }
     } else {
         sfz_probe_ready_ = false;
@@ -1063,16 +1062,16 @@ void UISampleBrowser::processDeferredUpdates_() {
         applySampleStatus(sample, this);
     if (sample_replies_.Take(sample))
         applySampleStatus(sample, this);
-    WaveX::Protocol::InstStatusMessage instrument;
-    if (probe_replies_.Take(instrument))
-        applyInstrumentStatus(instrument, this);
-    if (instrument_replies_.Take(instrument))
-        applyInstrumentStatus(instrument, this);
+    WaveX::Protocol::VoiceStatusMessage voice;
+    if (probe_replies_.Take(voice))
+        applyVoiceStatus(voice, this);
+    if (voice_replies_.Take(voice))
+        applyVoiceStatus(voice, this);
     if (load_request_id_.load(std::memory_order_acquire) &&
-        uint32_t(lv_tick_get() - instrument_load_started_at_) >= 120000) {
+        uint32_t(lv_tick_get() - voice_load_started_at_) >= 120000) {
         load_request_id_.store(0, std::memory_order_release);
-        instrument_replies_.Expect(0);
-        BusyOverlay::failure("Instrument result unconfirmed",
+        voice_replies_.Expect(0);
+        BusyOverlay::failure("Voice result unconfirmed",
                              "Check the destination Track before loading again.");
         updateStatus("Load result unconfirmed; check the destination Track");
         refreshSoftkeys();
@@ -1178,12 +1177,12 @@ void UISampleBrowser::processDeferredUpdates_() {
                          (unsigned long)entry->size_bytes,
                          entry->path);
 
-                if (isInstrumentFile(entry->name)) {
+                if (isVoiceFile(entry->name)) {
                     showDetailGrid(false);
                     snprintf(info_text,
                              sizeof(info_text),
-                             "Instrument\nInspecting referenced WAV files...\n\n"
-                             "Audition is unavailable for instruments.");
+                             "Voice\nInspecting referenced WAV files...\n\n"
+                             "Audition is unavailable for voices.");
                     if (detail_name_ && lv_obj_is_valid(detail_name_)) {
                         lv_label_set_text(detail_name_, entry->name);
                     }
@@ -1308,16 +1307,16 @@ void UISampleBrowser::processDeferredUpdates_() {
         wavex_file_browser_process_pending_updates(file_browser_);
     }
 
-    if (inst_status_update_pending_.exchange(false, std::memory_order_acquire)) {
-        taskENTER_CRITICAL(&inst_status_lock_);
-        const WaveX::Protocol::InstStatusMessage status = pending_inst_status_;
-        taskEXIT_CRITICAL(&inst_status_lock_);
-        if (status.op == WaveX::Protocol::INST_OP_SFZ_PROBE &&
+    if (voice_status_update_pending_.exchange(false, std::memory_order_acquire)) {
+        taskENTER_CRITICAL(&voice_status_lock_);
+        const WaveX::Protocol::VoiceStatusMessage status = pending_voice_status_;
+        taskEXIT_CRITICAL(&voice_status_lock_);
+        if (status.op == WaveX::Protocol::VOICE_OP_SFZ_PROBE &&
             status.request_id == probe_request_id_.load(std::memory_order_acquire)) {
-            sfz_probe_ready_ = status.state == WaveX::Protocol::INST_STATUS_PROBE_COMPLETE ||
-                               status.state == WaveX::Protocol::INST_STATUS_FAILED;
+            sfz_probe_ready_ = status.state == WaveX::Protocol::VOICE_STATUS_PROBE_COMPLETE ||
+                               status.state == WaveX::Protocol::VOICE_STATUS_FAILED;
             sfz_probe_loadable_ =
-                status.state == WaveX::Protocol::INST_STATUS_PROBE_COMPLETE && status.flags == 0;
+                status.state == WaveX::Protocol::VOICE_STATUS_PROBE_COMPLETE && status.flags == 0;
             sfz_sample_count_ = status.sample_count;
 
             char total[32], available[32], text[512];
@@ -1325,41 +1324,39 @@ void UISampleBrowser::processDeferredUpdates_() {
             formatBytes(status.available_bytes, available, sizeof(available));
             int used = snprintf(text,
                                 sizeof(text),
-                                "Instrument\nZones     %u\nSamples   %u\n"
+                                "Voice\nZones     %u\nSamples   %u\n"
                                 "Total     %s\nAvailable %s",
                                 (unsigned)status.zone_count,
                                 (unsigned)status.sample_count,
                                 total,
                                 available);
-            if (status.flags & WaveX::Protocol::INST_STATUS_MISSING_FILES) {
+            if (status.flags & WaveX::Protocol::VOICE_STATUS_MISSING_FILES) {
                 used += snprintf(text + std::min(used, static_cast<int>(sizeof(text) - 1)),
                                  sizeof(text) - std::min(used, static_cast<int>(sizeof(text) - 1)),
                                  "\n\nWARNING: %u referenced WAV%s not found; total is incomplete.",
                                  (unsigned)status.missing_count,
                                  status.missing_count == 1 ? " was" : "s were");
             }
-            if (status.flags & WaveX::Protocol::INST_STATUS_EXCEEDS_MEMORY) {
+            if (status.flags & WaveX::Protocol::VOICE_STATUS_EXCEEDS_MEMORY) {
                 used += snprintf(text + std::min(used, static_cast<int>(sizeof(text) - 1)),
                                  sizeof(text) - std::min(used, static_cast<int>(sizeof(text) - 1)),
-                                 "\n\nWARNING: total exceeds available instrument memory.");
+                                 "\n\nWARNING: total exceeds available voice memory.");
             }
-            if (status.flags & WaveX::Protocol::INST_STATUS_INVALID_FILES) {
+            if (status.flags & WaveX::Protocol::VOICE_STATUS_INVALID_FILES) {
                 snprintf(text + std::min(used, static_cast<int>(sizeof(text) - 1)),
                          sizeof(text) - std::min(used, static_cast<int>(sizeof(text) - 1)),
                          "\n\nWARNING: %u WAV%s unsupported.",
                          (unsigned)status.invalid_count,
                          status.invalid_count == 1 ? " is" : "s are");
             }
-            if (status.state == WaveX::Protocol::INST_STATUS_FAILED && status.flags == 0) {
-                snprintf(
-                    text, sizeof(text), "Instrument inspection failed (error %u).", status.error);
+            if (status.state == WaveX::Protocol::VOICE_STATUS_FAILED && status.flags == 0) {
+                snprintf(text, sizeof(text), "Voice inspection failed (error %u).", status.error);
             }
             showDetailGrid(false);
             if (metadata_label_ && lv_obj_is_valid(metadata_label_)) {
                 lv_label_set_text(metadata_label_, text);
             }
-            updateStatus(sfz_probe_loadable_ ? "Instrument ready to load"
-                                             : "Instrument has load warnings");
+            updateStatus(sfz_probe_loadable_ ? "Voice ready to load" : "Voice has load warnings");
             refreshSoftkeys();
         }
     }
@@ -1475,20 +1472,20 @@ void UISampleBrowser::sample_load_callback(const WaveX::Protocol::SampleLoadRepl
     wavex_ui_mark_content_changed();
 }
 
-void UISampleBrowser::instrument_status_callback(const WaveX::Protocol::InstStatusMessage& status,
-                                                 void* user_data) {
+void UISampleBrowser::voice_status_callback(const WaveX::Protocol::VoiceStatusMessage& status,
+                                            void* user_data) {
     auto* browser = static_cast<UISampleBrowser*>(user_data);
     if (browser) {
         using namespace WaveX::Protocol;
-        if (status.op == INST_OP_SFZ_PROBE) {
-            if (status.state == INST_STATUS_PROBE_COMPLETE || status.state == INST_STATUS_FAILED)
+        if (status.op == VOICE_OP_SFZ_PROBE) {
+            if (status.state == VOICE_STATUS_PROBE_COMPLETE || status.state == VOICE_STATUS_FAILED)
                 browser->probe_replies_.Publish(status.request_id, status, true);
-        } else if (status.op == INST_OP_SFZ_LOAD) {
+        } else if (status.op == VOICE_OP_SFZ_LOAD) {
             const bool terminal =
-                status.state == INST_STATUS_LOAD_COMPLETE || status.state == INST_STATUS_FAILED;
-            if (terminal || status.state == INST_STATUS_LOAD_BEGIN ||
-                status.state == INST_STATUS_LOAD_PROGRESS)
-                browser->instrument_replies_.Publish(status.request_id, status, terminal);
+                status.state == VOICE_STATUS_LOAD_COMPLETE || status.state == VOICE_STATUS_FAILED;
+            if (terminal || status.state == VOICE_STATUS_LOAD_BEGIN ||
+                status.state == VOICE_STATUS_LOAD_PROGRESS)
+                browser->voice_replies_.Publish(status.request_id, status, terminal);
         }
     }
     wavex_ui_mark_content_changed();
@@ -1650,33 +1647,33 @@ void UISampleBrowser::applySampleStatus(const WaveX::Protocol::SampleLoadReply& 
     }
 }
 
-void UISampleBrowser::applyInstrumentStatus(const WaveX::Protocol::InstStatusMessage& status,
-                                            void* user_data) {
+void UISampleBrowser::applyVoiceStatus(const WaveX::Protocol::VoiceStatusMessage& status,
+                                       void* user_data) {
     UISampleBrowser* browser = static_cast<UISampleBrowser*>(user_data);
     if (!browser || browser != s_active_instance_ || !browser->is_initialized_) {
         return;
     }
 
-    if (status.op == WaveX::Protocol::INST_OP_SFZ_PROBE) {
+    if (status.op == WaveX::Protocol::VOICE_OP_SFZ_PROBE) {
         if (status.request_id != browser->probe_request_id_.load(std::memory_order_acquire) ||
-            status.state == WaveX::Protocol::INST_STATUS_PROBING) {
+            status.state == WaveX::Protocol::VOICE_STATUS_PROBING) {
             return;
         }
-        taskENTER_CRITICAL(&browser->inst_status_lock_);
-        browser->pending_inst_status_ = status;
-        taskEXIT_CRITICAL(&browser->inst_status_lock_);
-        browser->inst_status_update_pending_.store(true, std::memory_order_release);
+        taskENTER_CRITICAL(&browser->voice_status_lock_);
+        browser->pending_voice_status_ = status;
+        taskEXIT_CRITICAL(&browser->voice_status_lock_);
+        browser->voice_status_update_pending_.store(true, std::memory_order_release);
         wavex_ui_mark_content_changed();
         return;
     }
 
-    if (status.op != WaveX::Protocol::INST_OP_SFZ_LOAD ||
+    if (status.op != WaveX::Protocol::VOICE_OP_SFZ_LOAD ||
         status.request_id != browser->load_request_id_.load(std::memory_order_acquire)) {
         return;
     }
 
-    if (status.state == WaveX::Protocol::INST_STATUS_LOAD_BEGIN ||
-        status.state == WaveX::Protocol::INST_STATUS_LOAD_PROGRESS) {
+    if (status.state == WaveX::Protocol::VOICE_STATUS_LOAD_BEGIN ||
+        status.state == WaveX::Protocol::VOICE_STATUS_LOAD_PROGRESS) {
         const int total_pct =
             status.total_bytes == 0
                 ? 0
@@ -1696,7 +1693,7 @@ void UISampleBrowser::applyInstrumentStatus(const WaveX::Protocol::InstStatusMes
                  status.current_name);
         BusyOverlay::requestDualProgress(total_pct, item_pct, item);
         wavex_ui_mark_content_changed();
-    } else if (status.state == WaveX::Protocol::INST_STATUS_LOAD_COMPLETE) {
+    } else if (status.state == WaveX::Protocol::VOICE_STATUS_LOAD_COMPLETE) {
         BusyOverlay::requestHide();
         browser->load_request_id_.store(0, std::memory_order_release);
         if (browser->poolImportMode()) {
@@ -1704,31 +1701,32 @@ void UISampleBrowser::applyInstrumentStatus(const WaveX::Protocol::InstStatusMes
             snprintf(text, sizeof(text), "Imported into slot %u", status.slot + 1u);
             browser->updateStatus(text);
         } else
-            browser->updateStatus("Instrument loaded");
+            browser->updateStatus("Voice loaded");
         browser->refreshSoftkeys();
         wavex_ui_mark_content_changed();
-    } else if (status.state == WaveX::Protocol::INST_STATUS_FAILED) {
+    } else if (status.state == WaveX::Protocol::VOICE_STATUS_FAILED) {
         browser->load_request_id_.store(0, std::memory_order_release);
         char message[96];
-        if (browser->poolImportMode() && status.error == WaveX::Protocol::INST_ERROR_EXISTS)
+        if (browser->poolImportMode() && status.error == WaveX::Protocol::VOICE_ERROR_EXISTS)
             snprintf(message,
                      sizeof(message),
                      "Slot %u is no longer empty. Go back and choose another.",
                      status.slot + 1u);
-        else if (browser->poolImportMode() && status.error == WaveX::Protocol::INST_ERROR_NO_MEMORY)
+        else if (browser->poolImportMode() &&
+                 status.error == WaveX::Protocol::VOICE_ERROR_NO_MEMORY)
             snprintf(
                 message, sizeof(message), "The Pool is full or there is not enough sample memory.");
         else
-            snprintf(message, sizeof(message), "Instrument load failed (error %u)", status.error);
-        BusyOverlay::failure("Instrument load failed", message);
+            snprintf(message, sizeof(message), "Voice load failed (error %u)", status.error);
+        BusyOverlay::failure("Voice load failed", message);
         browser->updateStatus(message);
         browser->refreshSoftkeys();
         wavex_ui_mark_content_changed();
     }
 }
 
-void UISampleBrowser::requestInstrumentProbe(const wavex_file_entry_t* entry) {
-    if (!entry || entry->is_directory || !isInstrumentFile(entry->name))
+void UISampleBrowser::requestVoiceProbe(const wavex_file_entry_t* entry) {
+    if (!entry || entry->is_directory || !isVoiceFile(entry->name))
         return;
     snprintf(sfz_probe_path_, sizeof(sfz_probe_path_), "%s", entry->path);
     sfz_probe_ready_ = false;
@@ -1737,19 +1735,19 @@ void UISampleBrowser::requestInstrumentProbe(const wavex_file_entry_t* entry) {
     const uint32_t request_id = SampleBrowserState::allocateLoadRequestId();
     probe_replies_.Expect(request_id);
     probe_request_id_.store(request_id, std::memory_order_release);
-    updateStatus("Inspecting instrument references...");
-    if (inter_mcu_send_inst_op(
-            request_id, getCurrentTrack(), WaveX::Protocol::INST_OP_SFZ_PROBE, entry->path) !=
+    updateStatus("Inspecting voice references...");
+    if (inter_mcu_send_voice_op(
+            request_id, getCurrentTrack(), WaveX::Protocol::VOICE_OP_SFZ_PROBE, entry->path) !=
         ESP_OK) {
         sfz_probe_ready_ = true;
         sfz_probe_loadable_ = false;
-        updateStatus("Instrument inspection request failed");
+        updateStatus("Voice inspection request failed");
     }
 }
 
 // Shows the Track the picker is currently on and, when that Track already
 // holds something, names it and asks (§6.2 "Track n holds X - replace?") -
-// overwriting an Instrument is the kind of thing that should not be
+// overwriting a Voice is the kind of thing that should not be
 // discovered afterwards. An empty Track just asks where to load.
 void UISampleBrowser::refreshTrackPrompt() {
     WaveX::Protocol::TrackBindingMessage binding;
@@ -1758,7 +1756,7 @@ void UISampleBrowser::refreshTrackPrompt() {
     assignment_known_ = known;
     assignment_.Present(
         target_track_, 0, known && inter_mcu_backend_link_alive() ? &binding : nullptr);
-    const char* what = "Instrument";
+    const char* what = "Voice";
     char prompt[160];
     if (!known) {
         assignment_read_at_ = lv_tick_get();
@@ -1841,18 +1839,18 @@ void UISampleBrowser::beginSampleLoad(const wavex_file_entry_t* entry) {
     refreshSoftkeys();
 }
 
-bool UISampleBrowser::loadInstrument(const wavex_file_entry_t* entry) {
+bool UISampleBrowser::loadVoice(const wavex_file_entry_t* entry) {
     if (load_request_id_.load(std::memory_order_acquire))
         return false;
-    if (!entry || !isInstrumentFile(entry->name) || !sfz_probe_ready_ || !sfz_probe_loadable_) {
-        updateStatus("Instrument is not ready to load");
+    if (!entry || !isVoiceFile(entry->name) || !sfz_probe_ready_ || !sfz_probe_loadable_) {
+        updateStatus("Voice is not ready to load");
         return false;
     }
     const bool to_pool = poolImportMode();
     const uint32_t request_id = SampleBrowserState::allocateLoadRequestId();
-    instrument_replies_.Expect(request_id);
+    voice_replies_.Expect(request_id);
     load_request_id_.store(request_id, std::memory_order_release);
-    instrument_load_started_at_ = lv_tick_get();
+    voice_load_started_at_ = lv_tick_get();
 
     char detail[160];
     if (to_pool)
@@ -1869,33 +1867,31 @@ bool UISampleBrowser::loadInstrument(const wavex_file_entry_t* entry) {
                  entry->name,
                  (unsigned)sfz_sample_count_,
                  trackDisplayNumber(getCurrentTrack()));
-    BusyOverlay::showDual("Loading instrument", detail, 120000);
+    BusyOverlay::showDual("Loading voice", detail, 120000);
     char loading[96];
     if (to_pool)
-        snprintf(loading,
-                 sizeof(loading),
-                 "Loading instrument into Pool slot %u...",
-                 pool_import_slot_ + 1u);
+        snprintf(
+            loading, sizeof(loading), "Loading voice into Pool slot %u...", pool_import_slot_ + 1u);
     else
         snprintf(loading,
                  sizeof(loading),
-                 "Loading instrument onto Track %u...",
+                 "Loading voice onto Track %u...",
                  trackDisplayNumber(getCurrentTrack()));
     updateStatus(loading);
     const esp_err_t result =
         to_pool
-            ? inter_mcu_send_inst_op(request_id,
-                                     pool_import_slot_,
-                                     WaveX::Protocol::INST_OP_SFZ_LOAD,
-                                     entry->path,
-                                     WaveX::Protocol::INST_OP_FLAG_POOL_SLOT)
-            : inter_mcu_send_inst_op(
-                  request_id, getCurrentTrack(), WaveX::Protocol::INST_OP_SFZ_LOAD, entry->path);
+            ? inter_mcu_send_voice_op(request_id,
+                                      pool_import_slot_,
+                                      WaveX::Protocol::VOICE_OP_SFZ_LOAD,
+                                      entry->path,
+                                      WaveX::Protocol::VOICE_OP_FLAG_POOL_SLOT)
+            : inter_mcu_send_voice_op(
+                  request_id, getCurrentTrack(), WaveX::Protocol::VOICE_OP_SFZ_LOAD, entry->path);
     if (result != ESP_OK) {
         load_request_id_.store(0, std::memory_order_release);
-        instrument_replies_.Expect(0);
-        BusyOverlay::failure("Instrument load failed", "Request could not be sent. Try again.");
-        updateStatus("Instrument load request failed");
+        voice_replies_.Expect(0);
+        BusyOverlay::failure("Voice load failed", "Request could not be sent. Try again.");
+        updateStatus("Voice load request failed");
         return false;
     }
     return true;
@@ -2034,7 +2030,7 @@ size_t UISampleBrowser::consoleState(char* out, size_t cap, size_t len) {
 bool UISampleBrowser::consoleCommand(const char* args, char* reply, size_t cap) {
     unsigned tag;
     char extra;
-    if (instruments_ && std::sscanf(args, "TAGFILTER %u %c", &tag, &extra) == 1 && tag <= 8 &&
+    if (voices_ && std::sscanf(args, "TAGFILTER %u %c", &tag, &extra) == 1 && tag <= 8 &&
         file_browser_ && !wavex_file_browser_loading(file_browser_) && !awaiting_track_) {
         changeTagFilter(static_cast<uint8_t>(tag));
         std::snprintf(reply, cap, "OK");
@@ -2092,24 +2088,22 @@ std::shared_ptr<UIPage> createSampleBrowserPage(WaveX::Comm::ICommInterface& com
 }
 
 namespace {
-// Shared by the plain Instrument browser and the Pool-import variant below,
+// Shared by the plain Voice browser and the Pool-import variant below,
 // so leaving and returning to either restores the same directory/selection.
-SampleBrowserState& instrument_state_singleton() {
-    static SampleBrowserState state("/wavex/instruments");
+SampleBrowserState& voice_state_singleton() {
+    static SampleBrowserState state("/wavex/voices");
     return state;
 }
 }  // namespace
 
-std::shared_ptr<UIPage> createInstrumentBrowserPage() {
+std::shared_ptr<UIPage> createVoiceBrowserPage() {
     auto comm = uiContext().comm;
-    return comm ? std::make_shared<UISampleBrowser>(*comm, instrument_state_singleton(), true)
-                : nullptr;
+    return comm ? std::make_shared<UISampleBrowser>(*comm, voice_state_singleton(), true) : nullptr;
 }
 
-std::shared_ptr<UIPage> createInstrumentImportPage(uint8_t pool_slot) {
+std::shared_ptr<UIPage> createVoiceImportPage(uint8_t pool_slot) {
     auto comm = uiContext().comm;
-    return comm ? std::make_shared<UISampleBrowser>(
-                      *comm, instrument_state_singleton(), true, pool_slot)
+    return comm ? std::make_shared<UISampleBrowser>(*comm, voice_state_singleton(), true, pool_slot)
                 : nullptr;
 }
 

@@ -17,7 +17,7 @@
 namespace wavex_ui {
 // Only the browser's factory is used here; ui/ui_sample_browser.h pulls in
 // FreeRTOS types that are not buildable on the widget-test host.
-std::shared_ptr<UIPage> createInstrumentImportPage(uint8_t pool_slot);
+std::shared_ptr<UIPage> createVoiceImportPage(uint8_t pool_slot);
 using namespace WaveX::Protocol;
 namespace {
 constexpr int kInspectorW = 360;
@@ -28,7 +28,7 @@ constexpr uint32_t kPendingMs = 5000;
 constexpr uint32_t kMemoryMs = 1000;
 constexpr uint32_t kBindingsMs = 1000;
 constexpr uint8_t kNone = 0xFF;
-const char* const kInstrumentNameChars =
+const char* const kVoiceNameChars =
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 -_";
 uint32_t nextId() {
     static uint32_t id = 0;
@@ -64,7 +64,7 @@ const char* errorText(uint8_t error) {
             return "The audio engine refused the command.";
     }
 }
-// Copies keep the source name when it is a valid Instrument name; imported
+// Copies keep the source name when it is a valid Voice name; imported
 // names may contain other characters, which become underscores.
 void copyName(const char* source, char (&out)[24]) {
     size_t n = 0;
@@ -77,7 +77,7 @@ void copyName(const char* source, char (&out)[24]) {
     out[n] = 0;
     while (n && out[n - 1] == ' ')
         out[--n] = 0;
-    if (!IsValidInstrumentName(out))
+    if (!IsValidVoiceName(out))
         std::snprintf(out, sizeof(out), "%s", "Copy");
 }
 }  // namespace
@@ -626,7 +626,7 @@ size_t UIPoolPage::detailText(char* out, size_t cap) const {
         case Mode::Import:
             return std::snprintf(out,
                                  cap,
-                                 "Importing into slot %u. Choose a WXI/SFZ file, or one slot "
+                                 "Importing into slot %u. Choose a WXV/SFZ file, or one slot "
                                  "of a Bank.",
                                  focus_ + 1u);
         case Mode::Export:
@@ -811,7 +811,7 @@ void UIPoolPage::sendNamed(Sheet mode, const char* name) {
         UINavigator::instance().refreshSoftkeys();
         return;
     }
-    if (!IsValidInstrumentName(name)) {
+    if (!IsValidVoiceName(name)) {
         setMessage("Use letters, numbers, spaces, hyphens or underscores.");
         render();
         return;
@@ -847,7 +847,7 @@ void UIPoolPage::openSheet(Sheet mode) {
                       : mode == Sheet::NewKit  ? "Name for a new, empty Kit"
                       : mode == Sheet::NewKeys ? "Name for a new, empty Keys sound"
                                                : "Sound name";
-    cfg.accepted = mode == Sheet::Export ? kNameSheetFileChars : kInstrumentNameChars;
+    cfg.accepted = mode == Sheet::Export ? kNameSheetFileChars : kVoiceNameChars;
     cfg.max_len = 23;
     sheet_ = nameSheetOpen(
         root_,
@@ -976,7 +976,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIPoolPage::getSoftkeys() {
             keys[3] = {"From file...", [this] {
                            const uint8_t slot = focus_;
                            mode_ = Mode::Browse;
-                           UINavigator::instance().push(createInstrumentImportPage(slot));
+                           UINavigator::instance().push(createVoiceImportPage(slot));
                        }};
             keys[4] = {"From Bank...",
                        [this] {

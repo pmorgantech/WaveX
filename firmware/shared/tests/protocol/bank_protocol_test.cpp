@@ -48,7 +48,7 @@ TEST(BankProtocol, OperationsAndRetainedResultsRoundTrip) {
         status.loaded = status.occupied = 1;
         status.slot = 127;
         std::strcpy(status.name, "Night");
-        std::strcpy(status.instrument, "Bass");
+        std::strcpy(status.voice, "Bass");
         ASSERT_GT(ProtocolHandler::CreatePacket(
                       packet.data(), packet.size(), MSG_BANK_STATUS, &status, sizeof(status)),
                   0u);
@@ -91,7 +91,7 @@ TEST(BankProtocol, RejectsInvalidBoundsFlagsAndStatus) {
     status.active_request_id = 2;
     status.active_op = BANK_IMPORT_ADD;
     EXPECT_TRUE(IsValidBankStatus(status));
-    std::memset(status.instrument, 'x', sizeof(status.instrument));
+    std::memset(status.voice, 'x', sizeof(status.voice));
     EXPECT_FALSE(IsValidBankStatus(status));
 }
 

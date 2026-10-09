@@ -713,7 +713,7 @@ TEST_F(FileBrowserResponseTest, DirectoryBoundariesUseWideIndicesAndOneWindow) {
             std::vector<FileEntryWire> entries;
             for (unsigned index = start; index < start + 20 && index < count; ++index) {
                 char name[20];
-                std::snprintf(name, sizeof(name), "kit%03u.wxi", index);
+                std::snprintf(name, sizeof(name), "kit%03u.wxv", index);
                 entries.emplace_back(0, 100, name);
             }
             Respond(count, entries);
@@ -723,7 +723,7 @@ TEST_F(FileBrowserResponseTest, DirectoryBoundariesUseWideIndicesAndOneWindow) {
         const auto* selected = wavex_file_browser_get_selected(browser_);
         ASSERT_NE(selected, nullptr);
         char expected[20];
-        std::snprintf(expected, sizeof(expected), "kit%03u.wxi", count - 1);
+        std::snprintf(expected, sizeof(expected), "kit%03u.wxv", count - 1);
         EXPECT_STREQ(selected->name, expected);
         EXPECT_EQ(browser_->entry_count, count);
     }

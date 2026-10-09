@@ -72,7 +72,7 @@ class BankPageTest : public ::testing::Test {
         status = {};
         status.loaded = status.occupied = 1;
         std::strcpy(status.name, "Studio kit");
-        std::strcpy(status.instrument, "Drums");
+        std::strcpy(status.voice, "Drums");
         mutations.clear();
         transfers.clear();
         query = {};
@@ -322,7 +322,7 @@ TEST_F(BankPageTest, SlotCopyCanTargetEmptySlotButCannotMarkEmptySource) {
 
 TEST_F(BankPageTest, SlotToolsLongNamesFitAndIdlePollingDoesNotRepaint) {
     std::strcpy(status.name, "WWWWWWWWWWWWWWWWWWWWWWW");
-    std::strcpy(status.instrument, "WWWWWWWWWWWWWWWWWWWWWWW");
+    std::strcpy(status.voice, "WWWWWWWWWWWWWWWWWWWWWWW");
     Advance(5);
     Press(5, true);
     Press(3);

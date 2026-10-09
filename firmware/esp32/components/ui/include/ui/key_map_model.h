@@ -4,12 +4,12 @@
 #include <algorithm>
 #include <cstring>
 namespace wavex_ui {
-// The backend owns the Instrument. This model owns one explicit, staged range
+// The backend owns the Voice. This model owns one explicit, staged range
 // edit; selecting another zone requires Apply/Revert, and a new revision drops
-// stale local changes instead of applying them to a replacement Instrument.
+// stale local changes instead of applying them to a replacement Voice.
 class KeyMapModel {
-    using State = WaveX::Protocol::InstKeyMapSyncMessage;
-    using Zone = WaveX::Protocol::InstKeyZone;
+    using State = WaveX::Protocol::VoiceKeyMapSyncMessage;
+    using Zone = WaveX::Protocol::VoiceKeyZone;
 
    public:
     void Reset(uint8_t track) {
@@ -40,7 +40,7 @@ class KeyMapModel {
         return true;
     }
     bool Select(uint8_t zone) {
-        if (zone >= WaveX::Protocol::INST_KEY_ZONE_COUNT || dirty_ || pending_)
+        if (zone >= WaveX::Protocol::VOICE_KEY_ZONE_COUNT || dirty_ || pending_)
             return false;
         selected_ = zone;
         Revert();
@@ -92,10 +92,10 @@ class KeyMapModel {
         conflict_ = false;
         return true;
     }
-    WaveX::Protocol::InstKeyMapOpMessage Request(uint32_t id,
-                                                 uint8_t op,
-                                                 uint16_t sample = 0) const {
-        WaveX::Protocol::InstKeyMapOpMessage m;
+    WaveX::Protocol::VoiceKeyMapOpMessage Request(uint32_t id,
+                                                  uint8_t op,
+                                                  uint16_t sample = 0) const {
+        WaveX::Protocol::VoiceKeyMapOpMessage m;
         m.request_id = id;
         m.revision = state_.revision;
         m.track = state_.track;

@@ -3,7 +3,7 @@
 // Modulation matrix (roadmap Phase 2.5 item 4; design:
 // docs/features/param-locks-and-modulation.md §3).
 //
-// Eight instrument-scoped slots, each routing one source to one destination
+// Eight voice-scoped slots, each routing one source to one destination
 // with a depth and a curve. Evaluated once per control tick per active voice
 // and applied at block rate - never per sample. The design's cost ceiling is 8
 // slots x 8 voices x ~10 ops, which is why this can stay a straightforward
@@ -27,7 +27,7 @@
 namespace WaveX {
 namespace AudioEngine {
 
-/// Slots per instrument (§3).
+/// Slots per voice (§3).
 static constexpr uint8_t kMaxModSlots = 8;
 
 /// Wire-stable ordering; do not renumber. SRC_PARA_ENV is retained so the
@@ -61,16 +61,16 @@ enum ModDest : uint8_t {
     DEST_GAIN,
     DEST_PITCH,
     DEST_PAN,
-    DEST_RESONANCE = Protocol::INST_MOD_RESONANCE,
-    DEST_OSC1_PITCH = Protocol::INST_MOD_OSC1_PITCH,
+    DEST_RESONANCE = Protocol::VOICE_MOD_RESONANCE,
+    DEST_OSC1_PITCH = Protocol::VOICE_MOD_OSC1_PITCH,
     // Ids 7 and 8 are retired (protocol.h); a stored slot naming one is a no-op.
-    DEST_LFO1_RATE = Protocol::INST_MOD_LFO1_RATE,
-    DEST_LFO2_RATE = Protocol::INST_MOD_LFO2_RATE,
+    DEST_LFO1_RATE = Protocol::VOICE_MOD_LFO1_RATE,
+    DEST_LFO2_RATE = Protocol::VOICE_MOD_LFO2_RATE,
     DEST_COUNT
 };
 
-static_assert(SRC_COUNT == Protocol::INST_MOD_SOURCE_COUNT, "modulation source wire contract");
-static_assert(DEST_COUNT == Protocol::INST_MOD_DEST_COUNT, "modulation destination wire contract");
+static_assert(SRC_COUNT == Protocol::VOICE_MOD_SOURCE_COUNT, "modulation source wire contract");
+static_assert(DEST_COUNT == Protocol::VOICE_MOD_DEST_COUNT, "modulation destination wire contract");
 enum ModCurve : uint8_t {
     CURVE_LINEAR = 0,
     CURVE_EXPONENTIAL,  // more travel near zero
@@ -218,7 +218,7 @@ inline float ApplyModCurve(float value, uint8_t curve) {
 /**
  * @brief Accumulates every slot into a set of block-rate destinations.
  *
- * @param slots     the instrument's slots
+ * @param slots     the voice's slots
  * @param count     how many are populated (<= kMaxModSlots)
  * @param sources   this tick's source snapshot
  * @param cache     optional voice-owned derived exponential mappings

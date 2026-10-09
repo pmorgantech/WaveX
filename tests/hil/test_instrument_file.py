@@ -1,14 +1,14 @@
 """The Instrument file on hardware (track-and-patch-model.md §3.3).
 
-An import saves as `.wxi` and loads back onto another Track; "Save with
+An import saves as `.wxv` and loads back onto another Track; "Save with
 samples" makes a folder that loads on its own; a new Instrument can be saved
 before it has a zone; a name that is taken, or a Track with nothing on it, is
 refused. Backend-only by design, like test_track_routing.py: every operation
 is the `MSG_INST_OP` the frontend would send, written to the Daisy console,
-and every outcome is read from OSC, TRACKS, SAMPLES and the WXI_SAVE line.
+and every outcome is read from OSC, TRACKS, SAMPLES and the WXV_SAVE line.
 
 Needs the `--hil-sfz` set on the card (default the Minimoog Saw_Synth_Bass,
-2.7 MB across seven WAVs). Writes under /wavex/instruments/ with a
+2.7 MB across seven WAVs). Writes under /wavex/voices/ with a
 timestamped name, and leaves what it wrote there; the Tracks it fills are
 emptied afterwards.
 """
@@ -28,7 +28,7 @@ INST_OP_FLAG_WITH_SAMPLES = 0x01
 INST_ERROR_BAD_FILE = 1
 INST_ERROR_EXISTS = 9
 
-_SAVED = r"WXI_SAVE: wrote '([^']*)' from Track (\d+) \((\d+) samples copied\)"
+_SAVED = r"WXV_SAVE: wrote '([^']*)' from Track (\d+) \((\d+) samples copied\)"
 _request = int(time.time()) % 100000 * 10
 
 
@@ -142,10 +142,10 @@ def test_a_plain_save_references_the_library_in_place(
     track, _ = imported
     name = _name("plain")
     path, copied = _save(daisy, track, name, with_samples=False)
-    assert path == f"0:/wavex/instruments/{name}.wxi"
+    assert path == f"0:/wavex/voices/{name}.wxv"
     assert copied == 0
 
-    # The .wxi names the card files the import did, so loading it is all
+    # The .wxv names the card files the import did, so loading it is all
     # Pool hits: nothing new becomes resident.
     before = set(daisy.samples())
     other = claim()
@@ -165,10 +165,10 @@ def test_save_with_samples_makes_a_folder_that_loads_on_its_own(
     track, samples = imported
     name = _name("copy")
     path, copied = _save(daisy, track, name, with_samples=True)
-    assert path == f"0:/wavex/instruments/{name}.wxi"
+    assert path == f"0:/wavex/voices/{name}.wxv"
     assert copied == len(samples)
 
-    # The copy's zones name /wavex/instruments/<name>/, not the originals,
+    # The copy's zones name /wavex/voices/<name>/, not the originals,
     # so the load cannot reuse a single resident sample: each one comes
     # from the folder, and a load that plays is the folder proven complete.
     before = set(daisy.samples())
@@ -203,9 +203,9 @@ def test_a_new_instrument_is_named_and_saved_before_it_has_a_zone(
     assert _outcome(daisy, track, request) == 0
 
     path, copied = _save(daisy, track, name, with_samples=True)
-    assert (path, copied) == (f"0:/wavex/instruments/{name}.wxi", 0)
+    assert (path, copied) == (f"0:/wavex/voices/{name}.wxv", 0)
 
-    # A .wxi keeps the name it was saved with. TRACKS shows its first 12
+    # A .wxv keeps the name it was saved with. TRACKS shows its first 12
     # characters, spaces flattened to '_' so the reply still splits on them.
     other = claim()
     _op(daisy, other, INST_OP_SFZ_LOAD, path)

@@ -31,22 +31,22 @@ TEST(BrowserReplyMailbox, ProgressBurstCannotDisplaceCompletion) {
 }
 
 TEST(BrowserReplyMailbox, FailureRemainsTerminalUntilANewRequest) {
-    BrowserReplyMailbox<InstStatusMessage> inbox;
+    BrowserReplyMailbox<VoiceStatusMessage> inbox;
     inbox.Expect(7);
-    InstStatusMessage reply;
-    reply.state = INST_STATUS_FAILED;
+    VoiceStatusMessage reply;
+    reply.state = VOICE_STATUS_FAILED;
     ASSERT_TRUE(inbox.Publish(7, reply, true));
-    reply.state = INST_STATUS_LOAD_COMPLETE;
+    reply.state = VOICE_STATUS_LOAD_COMPLETE;
     EXPECT_FALSE(inbox.Publish(7, reply, true));
-    InstStatusMessage received;
+    VoiceStatusMessage received;
     ASSERT_TRUE(inbox.Take(received));
-    EXPECT_EQ(received.state, INST_STATUS_FAILED);
+    EXPECT_EQ(received.state, VOICE_STATUS_FAILED);
     EXPECT_FALSE(inbox.Publish(7, reply, true));
     inbox.Expect(8);
     EXPECT_FALSE(inbox.Publish(7, reply, true));
     ASSERT_TRUE(inbox.Publish(8, reply, true));
     ASSERT_TRUE(inbox.Take(received));
-    EXPECT_EQ(received.state, INST_STATUS_LOAD_COMPLETE);
+    EXPECT_EQ(received.state, VOICE_STATUS_LOAD_COMPLETE);
 }
 
 TEST(BrowserReplyMailbox, NavigationDropsPendingAndRejectsLateReplies) {
@@ -86,19 +86,19 @@ TEST(BrowserReplyMailbox, LatestProgressAndAuditionAreIndependentOfLoad) {
     EXPECT_EQ(reply.status.state, SAMPLE_STATUS_LOAD_COMPLETE);
 }
 
-TEST(BrowserReplyMailbox, ReplacingProbeDoesNotConsumeInstrumentLoadResult) {
-    BrowserReplyMailbox<InstStatusMessage> probe, load;
+TEST(BrowserReplyMailbox, ReplacingProbeDoesNotConsumeVoiceLoadResult) {
+    BrowserReplyMailbox<VoiceStatusMessage> probe, load;
     probe.Expect(1);
     load.Expect(2);
-    InstStatusMessage reply;
-    reply.state = INST_STATUS_LOAD_COMPLETE;
+    VoiceStatusMessage reply;
+    reply.state = VOICE_STATUS_LOAD_COMPLETE;
     ASSERT_TRUE(load.Publish(2, reply, true));
     probe.Expect(3);
     EXPECT_FALSE(probe.Publish(1, reply, true));
-    reply.state = INST_STATUS_PROBE_COMPLETE;
+    reply.state = VOICE_STATUS_PROBE_COMPLETE;
     ASSERT_TRUE(probe.Publish(3, reply, true));
     ASSERT_TRUE(probe.Take(reply));
-    EXPECT_EQ(reply.state, INST_STATUS_PROBE_COMPLETE);
+    EXPECT_EQ(reply.state, VOICE_STATUS_PROBE_COMPLETE);
     ASSERT_TRUE(load.Take(reply));
-    EXPECT_EQ(reply.state, INST_STATUS_LOAD_COMPLETE);
+    EXPECT_EQ(reply.state, VOICE_STATUS_LOAD_COMPLETE);
 }

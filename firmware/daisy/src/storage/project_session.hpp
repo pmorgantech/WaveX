@@ -77,8 +77,8 @@ class ProjectSession {
     struct Candidate {
         BankFile::Index bank;
         char bank_name[24]{};
-        AudioEngine::InstrumentPool instruments;
-        AudioEngine::Tracks tracks{&instruments};
+        AudioEngine::VoicePool voices;
+        AudioEngine::Tracks tracks{&voices};
         AudioEngine::SamplePool::Record records[AudioEngine::SamplePool::kCapacity];
         AudioEngine::SamplePool pool{records};
     };
@@ -94,7 +94,7 @@ class ProjectSession {
     void SnapshotPath(uint8_t track, char* out, size_t size) const;
     bool Allocate(uint32_t bytes, wxsamp_t&, void**);
     uint8_t FileError() const;
-    uint8_t InstrumentError(uint8_t error) const;
+    uint8_t VoiceError(uint8_t error) const;
     SampleMemMgr& memory_;
     AudioEngine::SamplePool& pool_;
     BankSession& bank_;
@@ -120,8 +120,8 @@ class ProjectSession {
     Phase phase_ = Phase::Idle;
     uint32_t clone_offset_ = 0;
     uint16_t sample_ = 0;
-    InstrumentSlotMask owned_snapshots_;
-    uint32_t instrument_ids_[kInstrumentPoolCapacity]{};
+    VoiceSlotMask owned_snapshots_;
+    uint32_t voice_ids_[kVoicePoolCapacity]{};
     uint8_t track_ = 0, result_ = Protocol::PROJECT_OK;
     bool reply_ = false, owned_directory_ = false, paused_ = false, track_started_ = false;
     bool scene_reply_ = false;

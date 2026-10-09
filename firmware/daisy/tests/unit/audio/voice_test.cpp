@@ -1,4 +1,4 @@
-#include "audio/instrument.hpp"
+#include "audio/voice.hpp"
 
 #include <gtest/gtest.h>
 
@@ -59,15 +59,15 @@ Zone MakeZone(uint16_t sample_id,
 
 }  // namespace
 
-TEST(InstrumentTest, UnusedZonesNeverMatch) {
-    Instrument ins;  // all zones in_use=false by default
+TEST(VoiceTest, UnusedZonesNeverMatch) {
+    Voice ins;  // all zones in_use=false by default
     FakeSampleBank tracks;
     VoiceTriggerParams out[kMaxLayerTriggers];
     EXPECT_EQ(ResolveNoteOn(ins, 0, 60, 100, tracks.Resolver(), out, kMaxLayerTriggers), 0);
 }
 
-TEST(InstrumentTest, SingleZoneInRangeMatches) {
-    Instrument ins;
+TEST(VoiceTest, SingleZoneInRangeMatches) {
+    Voice ins;
     ins.osc.zones[0] = MakeZone(1, 48, 72, 1, 127);
     FakeSampleBank tracks;
     VoiceTriggerParams out[kMaxLayerTriggers];
@@ -84,8 +84,8 @@ TEST(InstrumentTest, SingleZoneInRangeMatches) {
 
 // Key and velocity ranges are documented INCLUSIVE at both ends - an
 // off-by-one on either boundary silences (or doubles) real notes.
-TEST(InstrumentTest, KeyAndVelocityBoundariesAreInclusive) {
-    Instrument ins;
+TEST(VoiceTest, KeyAndVelocityBoundariesAreInclusive) {
+    Voice ins;
     ins.osc.zones[0] = MakeZone(1, 48, 72, 10, 90);
     FakeSampleBank tracks;
     VoiceTriggerParams out[kMaxLayerTriggers];
@@ -105,16 +105,16 @@ TEST(InstrumentTest, KeyAndVelocityBoundariesAreInclusive) {
 
 // Velocity 0 sits below the default vel_lo of 1, so a zone left at defaults
 // never fires on it (velocity-0 note-ons are note-offs in MIDI).
-TEST(InstrumentTest, VelocityZeroDoesNotMatchDefaultZone) {
-    Instrument ins;
+TEST(VoiceTest, VelocityZeroDoesNotMatchDefaultZone) {
+    Voice ins;
     ins.osc.zones[0] = MakeZone(1, 0, 127, 1, 127);
     FakeSampleBank tracks;
     VoiceTriggerParams out[kMaxLayerTriggers];
     EXPECT_EQ(ResolveNoteOn(ins, 0, 60, 0, tracks.Resolver(), out, kMaxLayerTriggers), 0);
 }
 
-TEST(InstrumentTest, NoteOutOfKeyRangeDoesNotMatch) {
-    Instrument ins;
+TEST(VoiceTest, NoteOutOfKeyRangeDoesNotMatch) {
+    Voice ins;
     ins.osc.zones[0] = MakeZone(1, 48, 72, 1, 127);
     FakeSampleBank tracks;
     VoiceTriggerParams out[kMaxLayerTriggers];
@@ -124,8 +124,8 @@ TEST(InstrumentTest, NoteOutOfKeyRangeDoesNotMatch) {
 
 // Non-overlapping velocity ranges = hard velocity switching (E-mu style).
 // Only the matching layer fires.
-TEST(InstrumentTest, VelocitySwitchSelectsOneZone) {
-    Instrument ins;
+TEST(VoiceTest, VelocitySwitchSelectsOneZone) {
+    Voice ins;
     ins.osc.zones[0] = MakeZone(1, 0, 127, 1, 63);    // soft
     ins.osc.zones[1] = MakeZone(2, 0, 127, 64, 127);  // hard
     FakeSampleBank tracks;
@@ -147,8 +147,8 @@ TEST(InstrumentTest, VelocitySwitchSelectsOneZone) {
 }
 
 // Overlapping ranges layer: both fire (bounded by kMaxLayerTriggers).
-TEST(InstrumentTest, OverlappingZonesLayer) {
-    Instrument ins;
+TEST(VoiceTest, OverlappingZonesLayer) {
+    Voice ins;
     ins.osc.zones[0] = MakeZone(1, 0, 127, 1, 127);
     ins.osc.zones[1] = MakeZone(2, 0, 127, 1, 127);
     FakeSampleBank tracks;
@@ -161,8 +161,8 @@ TEST(InstrumentTest, OverlappingZonesLayer) {
     EXPECT_EQ(out[1].sample_frames, FramesFor(2));
 }
 
-TEST(InstrumentTest, LayerCountIsCappedByMax) {
-    Instrument ins;
+TEST(VoiceTest, LayerCountIsCappedByMax) {
+    Voice ins;
     for (uint8_t z = 0; z < 6; ++z)
         ins.osc.zones[z] = MakeZone(1, 0, 127, 1, 127);
     FakeSampleBank tracks;
@@ -177,8 +177,8 @@ TEST(InstrumentTest, LayerCountIsCappedByMax) {
     EXPECT_EQ(n2, 2);
 }
 
-TEST(InstrumentTest, ZoneWithUnresolvableSampleIsSkipped) {
-    Instrument ins;
+TEST(VoiceTest, ZoneWithUnresolvableSampleIsSkipped) {
+    Voice ins;
     ins.osc.zones[0] = MakeZone(0, 0, 127, 1, 127);  // sample_id 0 => resolver returns invalid
     ins.osc.zones[1] = MakeZone(1, 0, 127, 1, 127);  // valid
     FakeSampleBank tracks;
@@ -191,8 +191,8 @@ TEST(InstrumentTest, ZoneWithUnresolvableSampleIsSkipped) {
     EXPECT_EQ(out[0].sample_frames, FramesFor(1)) << "the trigger must come from the VALID zone";
 }
 
-TEST(InstrumentTest, NullOutputOrZeroMaxIsRejected) {
-    Instrument ins;
+TEST(VoiceTest, NullOutputOrZeroMaxIsRejected) {
+    Voice ins;
     ins.osc.zones[0] = MakeZone(1, 0, 127, 1, 127);
     FakeSampleBank tracks;
     VoiceTriggerParams out[kMaxLayerTriggers];
@@ -203,9 +203,9 @@ TEST(InstrumentTest, NullOutputOrZeroMaxIsRejected) {
 
 // Drum mode: note is forced to root (no pitch tracking), so every pad plays
 // its sample at recorded pitch regardless of which key triggered it.
-TEST(InstrumentTest, DrumModeForcesRootNote) {
-    Instrument ins;
-    ins.mode = InstrumentMode::Drum;
+TEST(VoiceTest, DrumModeForcesRootNote) {
+    Voice ins;
+    ins.mode = VoiceMode::Drum;
     ins.osc.zones[0] = MakeZone(1, 36, 36, 1, 127, /*root=*/60);  // pad at key 36
     FakeSampleBank tracks;
     VoiceTriggerParams out[kMaxLayerTriggers];
@@ -218,8 +218,8 @@ TEST(InstrumentTest, DrumModeForcesRootNote) {
     EXPECT_EQ(out[0].root_note, 60);
 }
 
-TEST(InstrumentTest, OneShotFlagFlowsIntoTriggerParams) {
-    Instrument ins;
+TEST(VoiceTest, OneShotFlagFlowsIntoTriggerParams) {
+    Voice ins;
     Zone z = MakeZone(1, 0, 127, 1, 127);
     z.flags = ZONE_FLAG_ONE_SHOT;
     ins.osc.zones[0] = z;
@@ -231,9 +231,9 @@ TEST(InstrumentTest, OneShotFlagFlowsIntoTriggerParams) {
     EXPECT_EQ(out[0].trigger_note, 64);
 }
 
-TEST(InstrumentTest, KeyboardModeKeepsIncomingNote) {
-    Instrument ins;
-    ins.mode = InstrumentMode::Keyboard;
+TEST(VoiceTest, KeyboardModeKeepsIncomingNote) {
+    Voice ins;
+    ins.mode = VoiceMode::Keyboard;
     ins.osc.zones[0] = MakeZone(1, 0, 127, 1, 127, /*root=*/60);
     FakeSampleBank tracks;
     VoiceTriggerParams out[kMaxLayerTriggers];
@@ -244,7 +244,7 @@ TEST(InstrumentTest, KeyboardModeKeepsIncomingNote) {
     EXPECT_EQ(out[0].root_note, 60);
 }
 
-TEST(InstrumentTest, TuneRatioFoldsCoarseAndFine) {
+TEST(VoiceTest, TuneRatioFoldsCoarseAndFine) {
     // +12 semitones = one octave = ratio 2.0.
     EXPECT_NEAR(TuneRatio(12, 0), 2.0f, 1e-5f);
     // -12 = half.
@@ -255,8 +255,8 @@ TEST(InstrumentTest, TuneRatioFoldsCoarseAndFine) {
     EXPECT_NEAR(TuneRatio(0, 0), 1.0f, 1e-6f);
 }
 
-TEST(InstrumentTest, ZoneTuneFlowsIntoPitchRatioMul) {
-    Instrument ins;
+TEST(VoiceTest, ZoneTuneFlowsIntoPitchRatioMul) {
+    Voice ins;
     Zone z = MakeZone(1, 0, 127, 1, 127);
     z.coarse_tune = 12;  // +1 octave
     ins.osc.zones[0] = z;
@@ -268,8 +268,8 @@ TEST(InstrumentTest, ZoneTuneFlowsIntoPitchRatioMul) {
     EXPECT_NEAR(out[0].pitch_ratio_mul, 2.0f, 1e-5f);
 }
 
-TEST(InstrumentTest, ZoneGainFlowsIntoGainMul) {
-    Instrument ins;
+TEST(VoiceTest, ZoneGainFlowsIntoGainMul) {
+    Voice ins;
     Zone z = MakeZone(1, 0, 127, 1, 127);
     z.gain = 0.25f;
     ins.osc.zones[0] = z;
@@ -283,7 +283,7 @@ TEST(InstrumentTest, ZoneGainFlowsIntoGainMul) {
 
 // Velocity crossfade up: gain rises across the span. At vel_lo it's 1/span,
 // at vel_hi it's 1.0.
-TEST(InstrumentTest, VelocityCrossfadeUpRamps) {
+TEST(VoiceTest, VelocityCrossfadeUpRamps) {
     Zone z = MakeZone(1, 0, 127, 1, 100);
     z.flags = ZONE_FLAG_VEL_XFADE;
     EXPECT_NEAR(VelocityXfadeGain(z, 100), 1.0f, 1e-5f);         // top of span
@@ -291,7 +291,7 @@ TEST(InstrumentTest, VelocityCrossfadeUpRamps) {
     EXPECT_GT(VelocityXfadeGain(z, 80), VelocityXfadeGain(z, 40));
 }
 
-TEST(InstrumentTest, VelocityCrossfadeDownRamps) {
+TEST(VoiceTest, VelocityCrossfadeDownRamps) {
     Zone z = MakeZone(1, 0, 127, 1, 100);
     z.flags = ZONE_FLAG_VEL_XFADE_DOWN;
     EXPECT_NEAR(VelocityXfadeGain(z, 1), 1.0f, 1e-5f);  // bottom of span = loudest
@@ -300,8 +300,8 @@ TEST(InstrumentTest, VelocityCrossfadeDownRamps) {
 
 // Two overlapping zones with opposite ramps sum toward a smooth crossfade
 // (both fire; their combined gains vary continuously with velocity).
-TEST(InstrumentTest, OppositeCrossfadeZonesBlend) {
-    Instrument ins;
+TEST(VoiceTest, OppositeCrossfadeZonesBlend) {
+    Voice ins;
     Zone up = MakeZone(1, 0, 127, 1, 127);
     up.flags = ZONE_FLAG_VEL_XFADE;
     Zone down = MakeZone(2, 0, 127, 1, 127);
@@ -328,8 +328,8 @@ TEST(InstrumentTest, OppositeCrossfadeZonesBlend) {
     }
 }
 
-TEST(InstrumentTest, ChokeGroupAndRegionFlowThrough) {
-    Instrument ins;
+TEST(VoiceTest, ChokeGroupAndRegionFlowThrough) {
+    Voice ins;
     Zone z = MakeZone(1, 0, 127, 1, 127);
     z.choke_group = 3;
     z.start_frame = 2;
@@ -338,7 +338,7 @@ TEST(InstrumentTest, ChokeGroupAndRegionFlowThrough) {
     z.loop_start = 2;
     z.loop_end = 4;
     z.cutoff_hz = 800.0f;
-    // Cutoff is the Instrument's unless the zone claims it (§3.2); this test
+    // Cutoff is the Voice's unless the zone claims it (§3.2); this test
     // is about a zone's OWN fields reaching the trigger, so it claims it.
     z.flags = ZONE_FLAG_OWN_FILTER_ENV;
     z.pan = 0.25f;
@@ -356,11 +356,11 @@ TEST(InstrumentTest, ChokeGroupAndRegionFlowThrough) {
     EXPECT_FLOAT_EQ(out[0].pan, 0.25f);
 }
 
-// Tracks routes a slot to its instrument and resolves through it.
-TEST(InstrumentTest, BankResolvesThroughSlot) {
-    InstrumentPool instruments;
-    Tracks tracks{&instruments};
-    auto* sound = instruments.Create();
+// Tracks routes a slot to its voice and resolves through it.
+TEST(VoiceTest, BankResolvesThroughSlot) {
+    VoicePool voices;
+    Tracks tracks{&voices};
+    auto* sound = voices.Create();
     ASSERT_TRUE(sound);
     ASSERT_TRUE(tracks.Assign(4, sound->id));
     sound->sound.osc.zones[0] = MakeZone(1, 0, 127, 1, 127);
@@ -375,9 +375,9 @@ TEST(InstrumentTest, BankResolvesThroughSlot) {
     EXPECT_EQ(tracks.ResolveNote(5, 60, 100, samples.Resolver(), out, kMaxLayerTriggers), 0);
 }
 
-TEST(InstrumentTest, BankSlotOutOfRangeIsSafe) {
-    InstrumentPool instruments;
-    Tracks tracks{&instruments};
+TEST(VoiceTest, BankSlotOutOfRangeIsSafe) {
+    VoicePool voices;
+    Tracks tracks{&voices};
     FakeSampleBank samples;
     VoiceTriggerParams out[kMaxLayerTriggers];
     EXPECT_EQ(tracks.ResolveNote(200, 60, 100, samples.Resolver(), out, kMaxLayerTriggers), 0);
@@ -386,13 +386,13 @@ TEST(InstrumentTest, BankSlotOutOfRangeIsSafe) {
 // --- Modulation matrix storage (param-locks-and-modulation.md §9 stage 4) --
 //
 // mod_slots is a fixed 8-entry array with no separate "populated count" -
-// these pin that a fresh Instrument's array is all identity (SRC_NONE/
+// these pin that a fresh Voice's array is all identity (SRC_NONE/
 // DEST_NONE), matching what EvaluateModMatrix() already treats as a no-op,
 // and that a slot is addressable and independent of every other slot and
-// every other instrument in the tracks.
+// every other voice in the tracks.
 
-TEST(InstrumentTest, FreshInstrumentHasIdentityModSlots) {
-    Instrument ins;
+TEST(VoiceTest, FreshVoiceHasIdentityModSlots) {
+    Voice ins;
     for (uint8_t i = 0; i < kMaxModSlots; ++i) {
         EXPECT_EQ(ins.mod_slots[i].source, SRC_NONE);
         EXPECT_EQ(ins.mod_slots[i].dest, DEST_NONE);
@@ -400,35 +400,35 @@ TEST(InstrumentTest, FreshInstrumentHasIdentityModSlots) {
     }
 }
 
-TEST(InstrumentTest, ModSlotsAreIndependentPerInstrumentAndPerSlotIndex) {
-    InstrumentPool instruments;
-    Tracks tracks{&instruments};
+TEST(VoiceTest, ModSlotsAreIndependentPerVoiceAndPerSlotIndex) {
+    VoicePool voices;
+    Tracks tracks{&voices};
     ModSlot a;
     a.source = SRC_LFO1;
     a.dest = DEST_CUTOFF;
     a.depth = 12345;
-    auto* sound = instruments.Create();
+    auto* sound = voices.Create();
     ASSERT_TRUE(sound);
     ASSERT_TRUE(tracks.Assign(2, sound->id));
     sound->sound.mod_slots[3] = a;
 
-    // A different slot index on the same instrument is untouched.
-    EXPECT_EQ(tracks.InstrumentAt(2).mod_slots[4].source, SRC_NONE);
-    // A different instrument slot entirely is untouched.
-    EXPECT_EQ(tracks.InstrumentAt(5).mod_slots[3].source, SRC_NONE);
+    // A different slot index on the same voice is untouched.
+    EXPECT_EQ(tracks.VoiceSoundAt(2).mod_slots[4].source, SRC_NONE);
+    // A different voice slot entirely is untouched.
+    EXPECT_EQ(tracks.VoiceSoundAt(5).mod_slots[3].source, SRC_NONE);
     // The written entry reads back exactly.
-    EXPECT_EQ(tracks.InstrumentAt(2).mod_slots[3].source, SRC_LFO1);
-    EXPECT_EQ(tracks.InstrumentAt(2).mod_slots[3].dest, DEST_CUTOFF);
-    EXPECT_EQ(tracks.InstrumentAt(2).mod_slots[3].depth, 12345);
+    EXPECT_EQ(tracks.VoiceSoundAt(2).mod_slots[3].source, SRC_LFO1);
+    EXPECT_EQ(tracks.VoiceSoundAt(2).mod_slots[3].dest, DEST_CUTOFF);
+    EXPECT_EQ(tracks.VoiceSoundAt(2).mod_slots[3].depth, 12345);
 }
 
-// --- Sample-record inheritance and Instrument defaults vs zone overrides ---
+// --- Sample-record inheritance and Voice defaults vs zone overrides ---
 //
 // Two things a bare sample bound to a Track (SfzLoader::BindSample) needs
 // from the resolution path that an SFZ import never did: a zone that leaves
 // its region/loop/gain at 0 inherits the SampleRef's own record (the sidecar
 // markers the editor auditioned), and a zone that does not set
-// ZONE_FLAG_OWN_FILTER_ENV takes filter/ADSR from the **Instrument**
+// ZONE_FLAG_OWN_FILTER_ENV takes filter/ADSR from the **Voice**
 // (track-and-patch-model.md §3.2) rather than from its own fields - which is
 // what lets a 16-pad kit be given one envelope instead of sixteen.
 
@@ -463,8 +463,8 @@ struct MarkedSampleBank {
 
 }  // namespace
 
-TEST(InstrumentTest, ZoneInheritsSampleRecordWhereItLeavesZero) {
-    Instrument ins;
+TEST(VoiceTest, ZoneInheritsSampleRecordWhereItLeavesZero) {
+    Voice ins;
     ins.osc.zones[0] = MakeZone(1, 0, 127, 1, 127);  // region/loop/gain untouched
     MarkedSampleBank samples;
     VoiceTriggerParams out[kMaxLayerTriggers];
@@ -481,8 +481,8 @@ TEST(InstrumentTest, ZoneInheritsSampleRecordWhereItLeavesZero) {
     EXPECT_FLOAT_EQ(out[0].gain_mul, 0.5f);
 }
 
-TEST(InstrumentTest, ZoneOverridesSampleRecordWhereItSetsAValue) {
-    Instrument ins;
+TEST(VoiceTest, ZoneOverridesSampleRecordWhereItSetsAValue) {
+    Voice ins;
     Zone z = MakeZone(1, 0, 127, 1, 127);
     z.start_frame = 30;
     z.end_frame = 80;
@@ -509,10 +509,10 @@ TEST(InstrumentTest, ZoneOverridesSampleRecordWhereItSetsAValue) {
     EXPECT_TRUE(out[0].loop);
 }
 
-TEST(InstrumentTest, ResolverWithoutRecordLeavesWholeSampleNoLoopUnity) {
+TEST(VoiceTest, ResolverWithoutRecordLeavesWholeSampleNoLoopUnity) {
     // A resolver that carries no record (0 => whole sample, no loop, unity):
     // the previous behaviour must be exactly preserved.
-    Instrument ins;
+    Voice ins;
     ins.osc.zones[0] = MakeZone(1, 0, 127, 1, 127);
     FakeSampleBank samples;
     VoiceTriggerParams out[kMaxLayerTriggers];
@@ -526,10 +526,10 @@ TEST(InstrumentTest, ResolverWithoutRecordLeavesWholeSampleNoLoopUnity) {
     EXPECT_FLOAT_EQ(out[0].gain_mul, 1.0f);
 }
 
-// A zone with no override follows the Instrument. This is the default and
+// A zone with no override follows the Voice. This is the default and
 // the case the Pad Map depends on: set the envelope once, every pad has it.
-TEST(InstrumentTest, ZoneWithoutOverrideFollowsTheInstrument) {
-    Instrument ins;
+TEST(VoiceTest, ZoneWithoutOverrideFollowsTheVoice) {
+    Voice ins;
     ins.filter.cutoff_hz = 1234.0f;
     ins.filter.resonance = 0.3f;
     ins.env[0].attack_s = 0.2f;
@@ -555,9 +555,9 @@ TEST(InstrumentTest, ZoneWithoutOverrideFollowsTheInstrument) {
 }
 
 // The override is what an SFZ import sets on every region, so an imported
-// Instrument keeps sounding exactly as its file says.
-TEST(InstrumentTest, ZoneWithOverrideKeepsItsOwnFilterAndEnvelope) {
-    Instrument ins;
+// Voice keeps sounding exactly as its file says.
+TEST(VoiceTest, ZoneWithOverrideKeepsItsOwnFilterAndEnvelope) {
+    Voice ins;
     ins.filter.cutoff_hz = 1234.0f;
     ins.env[0].attack_s = 0.2f;
 
@@ -580,11 +580,11 @@ TEST(InstrumentTest, ZoneWithOverrideKeepsItsOwnFilterAndEnvelope) {
     EXPECT_FLOAT_EQ(out[0].release_s, 0.6f);
 }
 
-// Resonance has no per-zone field, so it comes from the Instrument whether
+// Resonance has no per-zone field, so it comes from the Voice whether
 // the zone overrides the rest or not - stated here so a later zone
 // resonance field cannot change this silently.
-TEST(InstrumentTest, ResonanceAlwaysComesFromTheInstrument) {
-    Instrument ins;
+TEST(VoiceTest, ResonanceAlwaysComesFromTheVoice) {
+    Voice ins;
     ins.filter.resonance = 0.42f;
     FakeSampleBank samples;
     VoiceTriggerParams out[kMaxLayerTriggers];
@@ -598,10 +598,10 @@ TEST(InstrumentTest, ResonanceAlwaysComesFromTheInstrument) {
     }
 }
 
-// A default Instrument must resolve to exactly the values the engine used
+// A default Voice must resolve to exactly the values the engine used
 // before it owned any: an untouched Track sounds the same as it always did.
-TEST(InstrumentTest, DefaultInstrumentMatchesTheOldEngineDefaults) {
-    Instrument ins;
+TEST(VoiceTest, DefaultVoiceMatchesTheOldEngineDefaults) {
+    Voice ins;
     ins.osc.zones[0] = MakeZone(1, 0, 127, 1, 127);
     FakeSampleBank samples;
     VoiceTriggerParams out[kMaxLayerTriggers];
@@ -615,15 +615,15 @@ TEST(InstrumentTest, DefaultInstrumentMatchesTheOldEngineDefaults) {
     EXPECT_FLOAT_EQ(out[0].release_s, 0.1f);
 }
 
-TEST(InstrumentTest, FreshInstrumentHasNoOrigin) {
+TEST(VoiceTest, FreshVoiceHasNoOrigin) {
     // Origin::None is what makes an unbound slot drop its notes: nothing to
     // resolve against, rather than a guess at a registry.
-    Instrument ins;
-    EXPECT_EQ(ins.origin, InstrumentOrigin::None);
-    InstrumentPool instruments;
-    Tracks tracks{&instruments};
+    Voice ins;
+    EXPECT_EQ(ins.origin, VoiceOrigin::None);
+    VoicePool voices;
+    Tracks tracks{&voices};
     for (uint8_t s = 0; s < kNumTracks; ++s) {
-        EXPECT_EQ(tracks.InstrumentAt(s).origin, InstrumentOrigin::None);
+        EXPECT_EQ(tracks.VoiceSoundAt(s).origin, VoiceOrigin::None);
     }
 }
 
@@ -642,8 +642,8 @@ static uint8_t OnMidiChannel(uint8_t display_channel) {
 // is precisely the 1:1 mapping the engine had before Tracks had a midi_in.
 // A user who never opens the Track page must hear no change.
 TEST(TrackRoutingTest, DefaultIsOneChannelPerTrack) {
-    InstrumentPool instruments;
-    Tracks tracks{&instruments};
+    VoicePool voices;
+    Tracks tracks{&voices};
     // Track index t is displayed as "Track t+1" and listens on MIDI t+1:
     // Track 1 -> MIDI 1, straight down the line.
     for (uint8_t t = 0; t < kNumTracks; ++t) {
@@ -660,8 +660,8 @@ TEST(TrackRoutingTest, DefaultIsOneChannelPerTrack) {
 // Several Tracks on one channel is a layer - the point of routing on the
 // backend rather than filtering on the frontend.
 TEST(TrackRoutingTest, OmniTracksAllHearEveryChannel) {
-    InstrumentPool instruments;
-    Tracks tracks{&instruments};
+    VoicePool voices;
+    Tracks tracks{&voices};
     tracks.At(2).midi_in = WaveX::Protocol::TRACK_MIDI_IN_OMNI;
     tracks.At(7).midi_in = WaveX::Protocol::TRACK_MIDI_IN_OMNI;
     for (uint8_t t = 0; t < kNumTracks; ++t) {
@@ -679,8 +679,8 @@ TEST(TrackRoutingTest, OmniTracksAllHearEveryChannel) {
 }
 
 TEST(TrackRoutingTest, TwoTracksOnOneChannelBothFire) {
-    InstrumentPool instruments;
-    Tracks tracks{&instruments};
+    VoicePool voices;
+    Tracks tracks{&voices};
     tracks.At(0).midi_in = 5;
     tracks.At(9).midi_in = 5;
     // Track 4 defaults to MIDI 5 (t+1), so it is a third listener on this
@@ -700,8 +700,8 @@ TEST(TrackRoutingTest, TwoTracksOnOneChannelBothFire) {
 // layers onto it rather than stealing it - the behaviour that makes "two
 // Tracks omni" a layer, seen here with an ordinary channel.
 TEST(TrackRoutingTest, DefaultsAlsoLayerOnTheSameChannel) {
-    InstrumentPool instruments;
-    Tracks tracks{&instruments};
+    VoicePool voices;
+    Tracks tracks{&voices};
     tracks.At(0).midi_in = 5;  // Track 4 already listens on MIDI 5 by default
 
     uint8_t out[kNumTracks];
@@ -712,8 +712,8 @@ TEST(TrackRoutingTest, DefaultsAlsoLayerOnTheSameChannel) {
 }
 
 TEST(TrackRoutingTest, OffTracksHearNothing) {
-    InstrumentPool instruments;
-    Tracks tracks{&instruments};
+    VoicePool voices;
+    Tracks tracks{&voices};
     for (uint8_t t = 0; t < kNumTracks; ++t) {
         tracks.At(t).midi_in = WaveX::Protocol::TRACK_MIDI_IN_OFF;
     }
@@ -727,8 +727,8 @@ TEST(TrackRoutingTest, OffTracksHearNothing) {
 // note. The engine's RouteNote() handles that case; here we pin down that
 // Off really does exclude it from channel fan-out.
 TEST(TrackRoutingTest, OffTrackIsSkippedButOthersStillFire) {
-    InstrumentPool instruments;
-    Tracks tracks{&instruments};
+    VoicePool voices;
+    Tracks tracks{&voices};
     tracks.At(3).midi_in = WaveX::Protocol::TRACK_MIDI_IN_OFF;
 
     uint8_t out[kNumTracks];
@@ -743,8 +743,8 @@ TEST(TrackRoutingTest, OffTrackIsSkippedButOthersStillFire) {
 // The fan-out writes at most `max` entries. A caller sizing its buffer at
 // fewer than 16 must not be overrun.
 TEST(TrackRoutingTest, FanOutRespectsTheCallersCapacity) {
-    InstrumentPool instruments;
-    Tracks tracks{&instruments};
+    VoicePool voices;
+    Tracks tracks{&voices};
     for (uint8_t t = 0; t < kNumTracks; ++t) {
         tracks.At(t).midi_in = WaveX::Protocol::TRACK_MIDI_IN_OMNI;
     }
@@ -757,17 +757,17 @@ TEST(TrackRoutingTest, FanOutRespectsTheCallersCapacity) {
     EXPECT_EQ(out[3], 0xFF);  // untouched
 }
 
-// Settings survive an Instrument being replaced: they describe the Track's
+// Settings survive a Voice being replaced: they describe the Track's
 // place in the machine, not the sound bound to it (§2.1).
-TEST(TrackRoutingTest, SettingsAreIndependentOfTheInstrument) {
-    InstrumentPool instruments;
-    Tracks tracks{&instruments};
+TEST(TrackRoutingTest, SettingsAreIndependentOfTheVoice) {
+    VoicePool voices;
+    Tracks tracks{&voices};
     tracks.At(6).midi_in = WaveX::Protocol::TRACK_MIDI_IN_OMNI;
     tracks.At(6).poly_limit = 4;
     tracks.At(6).priority = 2;
     tracks.At(6).program_change = 1;
 
-    auto* sound = instruments.Create();
+    auto* sound = voices.Create();
     ASSERT_TRUE(sound);
     ASSERT_TRUE(tracks.Assign(6, sound->id));
 
@@ -778,8 +778,8 @@ TEST(TrackRoutingTest, SettingsAreIndependentOfTheInstrument) {
 }
 
 TEST(TrackRoutingTest, ResetRoutingRestoresMultiMode) {
-    InstrumentPool instruments;
-    Tracks tracks{&instruments};
+    VoicePool voices;
+    Tracks tracks{&voices};
     for (uint8_t t = 0; t < kNumTracks; ++t) {
         tracks.At(t).midi_in = WaveX::Protocol::TRACK_MIDI_IN_OFF;
     }
@@ -789,18 +789,18 @@ TEST(TrackRoutingTest, ResetRoutingRestoresMultiMode) {
     }
 }
 
-TEST(InstrumentPoolTest, TrackReferencesShareSoundAndUnassignPreservesIt) {
-    InstrumentPool pool;
+TEST(VoicePoolTest, TrackReferencesShareSoundAndUnassignPreservesIt) {
+    VoicePool pool;
     Tracks tracks{&pool};
     auto* sound = pool.Create();
     ASSERT_NE(sound, nullptr);
-    sound->sound.origin = InstrumentOrigin::Built;
+    sound->sound.origin = VoiceOrigin::Built;
     ASSERT_TRUE(tracks.Assign(0, sound->id));
     ASSERT_TRUE(tracks.Assign(15, sound->id));
     tracks.At(15).midi_in = 3;
     sound->sound.filter.cutoff_hz = 1234;
-    EXPECT_FLOAT_EQ(tracks.InstrumentAt(0).filter.cutoff_hz, 1234);
-    EXPECT_FLOAT_EQ(tracks.InstrumentAt(15).filter.cutoff_hz, 1234);
+    EXPECT_FLOAT_EQ(tracks.VoiceSoundAt(0).filter.cutoff_hz, 1234);
+    EXPECT_FLOAT_EQ(tracks.VoiceSoundAt(15).filter.cutoff_hz, 1234);
     EXPECT_EQ(tracks.References(sound->id), 0x8001);
     EXPECT_FALSE(tracks.Remove(sound->id));
     ASSERT_TRUE(tracks.Assign(0, 0));
@@ -811,8 +811,8 @@ TEST(InstrumentPoolTest, TrackReferencesShareSoundAndUnassignPreservesIt) {
     EXPECT_EQ(pool.Count(), 1);
 }
 
-TEST(InstrumentPoolTest, StorageReuseAndProjectReplacementNeverReuseAnId) {
-    InstrumentPool pool;
+TEST(VoicePoolTest, StorageReuseAndProjectReplacementNeverReuseAnId) {
+    VoicePool pool;
     auto* first = pool.Create();
     ASSERT_TRUE(first);
     const uint32_t old = first->id;
@@ -821,24 +821,24 @@ TEST(InstrumentPoolTest, StorageReuseAndProjectReplacementNeverReuseAnId) {
     ASSERT_TRUE(replacement);
     EXPECT_GT(replacement->id, old);
     EXPECT_EQ(pool.Find(old), nullptr);
-    InstrumentPool next_project;
+    VoicePool next_project;
     auto* next = next_project.Create();
     ASSERT_TRUE(next);
     EXPECT_GT(next->id, replacement->id);
-    std::printf("Instrument Pool: %zu bytes; Record: %zu; Tracks: %zu\n",
-                sizeof(InstrumentPool),
-                sizeof(InstrumentPool::Record),
+    std::printf("Voice Pool: %zu bytes; Record: %zu; Tracks: %zu\n",
+                sizeof(VoicePool),
+                sizeof(VoicePool::Record),
                 sizeof(Tracks));
 }
 
-TEST(InstrumentPoolTest, CreateAtRestoresANumberedSlotAndRefusesOccupiedOrInvalidSlots) {
-    auto pool = std::make_unique<InstrumentPool>();
-    const uint8_t last = InstrumentPool::kCapacity - 1;
+TEST(VoicePoolTest, CreateAtRestoresANumberedSlotAndRefusesOccupiedOrInvalidSlots) {
+    auto pool = std::make_unique<VoicePool>();
+    const uint8_t last = VoicePool::kCapacity - 1;
     auto* high = pool->CreateAt(last);
     ASSERT_TRUE(high);
     EXPECT_EQ(pool->Slot(high->id), last);
     EXPECT_EQ(pool->CreateAt(last), nullptr);
-    EXPECT_EQ(pool->CreateAt(InstrumentPool::kCapacity), nullptr);
+    EXPECT_EQ(pool->CreateAt(VoicePool::kCapacity), nullptr);
     auto* low = pool->Create();
     ASSERT_TRUE(low);
     EXPECT_EQ(pool->Slot(low->id), 0);

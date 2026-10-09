@@ -968,7 +968,7 @@ TEST(VoiceManagerTest, HeldVoiceCountExcludesReleasingVoices) {
     EXPECT_EQ(vm.ActiveVoiceCount(), 0);
 }
 
-// ---- Instrument-model extensions (instrument-model.md §3/§10) ----
+// ---- Voice-model extensions (voice-model.md §3/§10) ----
 
 // Helper: find the voice index currently playing `note` (first match), or -1.
 // FindVoiceForNote returns int so it can signal "not found" as -1. VoiceAt
@@ -1311,7 +1311,7 @@ TEST(VoiceManagerLiveParamsTest, FilterStillTracksThroughTheReleaseTail) {
         << "a filter sweep must stay audible through the release tail";
 }
 
-TEST(VoiceManagerInstrumentTest, ReleaseTrackReleasesLayersButNotOtherTracksOrOneShots) {
+TEST(VoiceManagerVoiceTest, ReleaseTrackReleasesLayersButNotOtherTracksOrOneShots) {
     std::vector<int16_t> sample(48000, 12000);
     WaveX::AudioEngine::VoiceManager vm;
     vm.Init(48000);
@@ -1565,13 +1565,13 @@ TEST(VoiceManagerTrackMix, PanOffsetShiftsTheStereoBalance) {
 // ApplyLiveParams's filter path already gives.
 //
 // TickModulation() takes a ModSlotResolver rather than a slots array
-// directly - per-instrument scoping (§9 stage 4) means it looks up each
-// voice's OWN instrument's slots via VoiceInstance::slot. Every test below uses one
+// directly - per-voice scoping (§9 stage 4) means it looks up each
+// voice's OWN voice's slots via VoiceInstance::slot. Every test below uses one
 // resolver that ignores the slot argument and always returns the same
-// fixed-size array - these tests aren't exercising per-instrument scoping
-// (that's instrument_test.cpp/sfz_loader's job), just the matrix wiring
+// fixed-size array - these tests aren't exercising per-voice scoping
+// (that's voice_test.cpp/sfz_loader's job), just the matrix wiring
 // itself, so one shared array is the simplest stand-in for "this voice's
-// instrument".
+// voice".
 
 namespace {
 const WaveX::AudioEngine::ModSlot* SingleModSlotArray(const void* ctx, uint8_t /*slot*/) {
@@ -1835,26 +1835,26 @@ TEST(VoiceManagerModulationTest, IdleVoicesAreUntouched) {
     EXPECT_EQ(vm.ActiveVoiceCount(), 0);
 }
 
-// The mod matrix is instrument-scoped (§3): two voices from different
-// instrument slots must be modulated independently. This is the behavior
+// The mod matrix is voice-scoped (§3): two voices from different
+// voice slots must be modulated independently. This is the behavior
 // the ModSlotResolver indirection exists for (§9 stage 4) - the earlier
 // tests above all use one resolver that ignores `slot` and always returns
-// the same array, which would pass even if per-instrument scoping were
-// silently broken. This one actually resolves differently per instrument.
-TEST(VoiceManagerModulationTest, DifferentInstrumentSlotsGetIndependentModulation) {
+// the same array, which would pass even if per-voice scoping were
+// silently broken. This one actually resolves differently per voice.
+TEST(VoiceManagerModulationTest, DifferentVoiceSlotsGetIndependentModulation) {
     static WaveX::AudioEngine::ModSlot s_slot0[WaveX::AudioEngine::kMaxModSlots];
     static WaveX::AudioEngine::ModSlot s_slot1[WaveX::AudioEngine::kMaxModSlots];
     s_slot0[0].source = WaveX::AudioEngine::SRC_MACRO_1;
     s_slot0[0].dest = WaveX::AudioEngine::DEST_PITCH;
-    s_slot0[0].depth = 32767;  // instrument slot 0: full pitch-up
-    // s_slot1 stays all-default (identity) - instrument slot 1 modulates nothing.
+    s_slot0[0].depth = 32767;  // voice slot 0: full pitch-up
+    // s_slot1 stays all-default (identity) - voice slot 1 modulates nothing.
 
-    struct PerInstrumentResolver {
+    struct PerVoiceResolver {
         static const WaveX::AudioEngine::ModSlot* Resolve(const void*, uint8_t slot) {
             return slot == 0 ? s_slot0 : s_slot1;
         }
     };
-    const WaveX::AudioEngine::ModSlotResolver resolver{nullptr, &PerInstrumentResolver::Resolve};
+    const WaveX::AudioEngine::ModSlotResolver resolver{nullptr, &PerVoiceResolver::Resolve};
 
     VoiceManager vm;
     vm.Init(48000);
@@ -1880,9 +1880,9 @@ TEST(VoiceManagerModulationTest, DifferentInstrumentSlotsGetIndependentModulatio
     ASSERT_GE(idx_b, 0);
     const float expected_pitch_up = std::pow(2.0f, WaveX::AudioEngine::kModPitchSemitones / 12.0f);
     EXPECT_NEAR(VoiceAt(vm, idx_a).increment, expected_pitch_up, 1e-5f)
-        << "instrument slot 0's voice should be pitched up by its own matrix";
+        << "voice slot 0's voice should be pitched up by its own matrix";
     EXPECT_FLOAT_EQ(VoiceAt(vm, idx_b).increment, 1.0f)
-        << "instrument slot 1's voice must not inherit slot 0's modulation";
+        << "voice slot 1's voice must not inherit slot 0's modulation";
 }
 
 // --- Second envelope / SRC_ENV_FILTER (param-locks-and-modulation.md §4) ---
@@ -2042,7 +2042,7 @@ TEST(VoiceManagerTest, KitChokeGroupCannotReleaseAnotherTracksVoice) {
     EXPECT_FALSE(VoiceAt(vm, FindVoiceForNote(vm, 61)).envelope.IsReleasing());
 }
 
-TEST(VoiceManagerLiveParamsTest, InstrumentEditsPreserveSoundingZoneOverrides) {
+TEST(VoiceManagerLiveParamsTest, VoiceEditsPreserveSoundingZoneOverrides) {
     using namespace WaveX::AudioEngine;
     VoiceManager vm;
     vm.Init(48000.0f);
@@ -2224,14 +2224,14 @@ TEST(VoiceChannels, StereoFiltersHaveIndependentStateAndFollowLiveSettings) {
         vm.Init(48000);
         auto p = FlatParams(pcm.data(), 256, 60, 127, .5f);
         p.channels = 2;
-        p.instrument_source = true;
+        p.voice_source = true;
         p.filter_cutoff_hz = 2000;
         p.filter_topology = topology;
         vm.Trigger(p);
         WaveX::AudioEngine::VoiceLiveParams live;
         live.filter_cutoff_hz = 4000;
-        live.instrument.enabled = true;
-        live.instrument.filter_topology = topology;
+        live.voice.enabled = true;
+        live.voice.filter_topology = topology;
         vm.ApplyLiveParams(PreparedVoiceLiveParams{live});
         float l[64], r[64];
         vm.Render(l, r, 64);

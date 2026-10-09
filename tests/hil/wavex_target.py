@@ -292,7 +292,7 @@ class Esp32(Target):
         items = [
             "Project",
             "Mixer",
-            "Instrument",
+            "Voice",
             "Play",
             "Sequencer",
             "Sample",

@@ -28,7 +28,7 @@ class WaveXApplication {
     /**
      * @brief Bring up inter-MCU, PCNT encoders, MIDI (DIN + USB), and UI, in that order.
      *
-     * MIDI failures are logged and skipped (the instrument works without MIDI);
+     * MIDI failures are logged and skipped (the voice works without MIDI);
      * every other subsystem failing here aborts startup. See main.cpp's app_main
      * for what a false return means for the caller (restart, not a plain return).
      */

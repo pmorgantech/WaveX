@@ -1,10 +1,10 @@
 #pragma once
 
 // Foreground Bank container. Only the index stays resident. Slot documents use
-// the existing WXI reader/writer; samples remain path references.
+// the existing WXV reader/writer; samples remain path references.
 // A caller publishes an index only after IndexDecoder::Advance returns Done.
 #include "wxcf/pattern_file.hpp"
-#include "wxi/wxi.hpp"
+#include "wxv/wxv.hpp"
 #include <cstring>
 
 namespace WaveX {
@@ -18,22 +18,22 @@ constexpr uint32_t kMaxFileBytes = 4 * 1024 * 1024;
 struct Slot {
     char name[24]{};
     uint8_t tags = 0;
-    uint32_t offset = 0, bytes = 0;  // Embedded WXI start and exact length.
+    uint32_t offset = 0, bytes = 0;  // Embedded WXV start and exact length.
     bool used() const { return bytes != 0; }
 };
 struct Index {
     char name[24]{};
     Slot slots[kSlots]{};
 };
-static_assert(sizeof(Index) < 6 * 1024, "Bank residency is an index, not 128 Instruments");
+static_assert(sizeof(Index) < 6 * 1024, "Bank residency is an index, not 128 Voices");
 
 inline bool ValidName(const char* name) {
     return PatternFile::ValidName(name);
 }
 
-// Embedded Instrument names are labels, not Bank filenames. Imported SFZ
+// Embedded Voice names are labels, not Bank filenames. Imported SFZ
 // labels can contain punctuation (including the extension); preserve them.
-inline bool ValidInstrumentName(const char* name) {
+inline bool ValidVoiceName(const char* name) {
     if (!name || !name[0])
         return false;
     for (size_t i = 0; i < 24; ++i) {
@@ -46,8 +46,8 @@ inline bool ValidInstrumentName(const char* name) {
     return false;
 }
 
-// Sequential new-file writer. One whole Instrument per Append: caller must
-// schedule this foreground work and own its WXI scratch. Never callback-safe.
+// Sequential new-file writer. One whole Voice per Append: caller must
+// schedule this foreground work and own its WXV scratch. Never callback-safe.
 // Copies of unchanged serialized slots belong to the SD transaction adapter.
 class Encoder {
    public:
@@ -65,13 +65,12 @@ class Encoder {
         started_ = true;
         return result_;
     }
-    Result Append(uint8_t slot, const Wxi::InstrumentFile& doc) {
+    Result Append(uint8_t slot, const Wxv::VoiceFile& doc) {
         if (result_ != Result::More)
             return result_;
-        if (!started_ || copying_ || slot >= kSlots || seen_[slot] ||
-            !ValidInstrumentName(doc.name))
+        if (!started_ || copying_ || slot >= kSlots || seen_[slot] || !ValidVoiceName(doc.name))
             return Fail(Result::Invalid);
-        const uint32_t bytes = Wxi::detail::TotalFileSize(doc);
+        const uint32_t bytes = Wxv::detail::TotalFileSize(doc);
         if (bytes > kMaxDocumentBytes || written_ > kMaxFileBytes - 8 - kSlotPrefixBytes - bytes)
             return Fail(Result::Invalid);
         uint8_t prefix[kSlotPrefixBytes]{};
@@ -81,20 +80,20 @@ class Encoder {
                                kVersion,
                                kSlotPrefixBytes + bytes) != Wxcf::Result::Ok ||
             writer_.WriteData(prefix, sizeof(prefix)) != Wxcf::Result::Ok ||
-            Wxi::Write(io_, doc) != Wxi::Result::Ok)
+            Wxv::Write(io_, doc) != Wxv::Result::Ok)
             return Fail(Result::IoError);
         seen_[slot] = true;
         written_ += 8 + kSlotPrefixBytes + bytes;
         return result_;
     }
-    // Copy an already indexed WXI without decoding/re-encoding its extensions.
+    // Copy an already indexed WXV without decoding/re-encoding its extensions.
     // Caller positions a stable read-only source at metadata.offset. Each
     // CopyNext transfers at most 128 bytes; the metadata comes from IndexDecoder.
     Result BeginCopy(uint8_t slot, const Slot& metadata) {
         if (result_ != Result::More)
             return result_;
         if (!started_ || copying_ || slot >= kSlots || seen_[slot] ||
-            !ValidInstrumentName(metadata.name) || metadata.bytes < 12 ||
+            !ValidVoiceName(metadata.name) || metadata.bytes < 12 ||
             metadata.bytes > kMaxDocumentBytes ||
             written_ > kMaxFileBytes - 8 - kSlotPrefixBytes - metadata.bytes)
             return Fail(Result::Invalid);
@@ -139,9 +138,9 @@ class Encoder {
     Result result_ = Result::More;
 };
 
-// Scans framing and names without retaining or decoding every Instrument.
+// Scans framing and names without retaining or decoding every Voice.
 // Slot contents are validated by ReadSlot when recalled. This permits a
-// bounded index scan regardless of the number of zones in an Instrument.
+// bounded index scan regardless of the number of zones in a Voice.
 class IndexDecoder {
    public:
     IndexDecoder(Wxcf::IoContext io, Index& index) : reader_(io), out_(index) {
@@ -208,9 +207,9 @@ class IndexDecoder {
             slot.offset = payload_start + kSlotPrefixBytes;
             slot.bytes = chunk.payload_len - kSlotPrefixBytes;
             const uint32_t length = Wxcf::detail::ReadU32LE(header + 8);
-            if (!ValidInstrumentName(slot.name) || prefix[25] || prefix[26] || prefix[27] ||
+            if (!ValidVoiceName(slot.name) || prefix[25] || prefix[26] || prefix[27] ||
                 std::memcmp(header, Wxcf::kMagic, 4) ||
-                Wxcf::detail::ReadU16LE(header + 4) != Wxi::kFileType ||
+                Wxcf::detail::ReadU16LE(header + 4) != Wxv::kFileType ||
                 Wxcf::VersionMajor(Wxcf::detail::ReadU16LE(header + 6)) != 1 ||
                 (length && length != slot.bytes))
                 return Fail(Result::Invalid);
@@ -230,9 +229,9 @@ class IndexDecoder {
 };
 
 // Caller positions its read-only stream at slot.offset. A private bounded
-// view makes WXI EOF local to the slot, never the whole Bank. Failed reads
+// view makes WXV EOF local to the slot, never the whole Bank. Failed reads
 // cannot consume the next slot. Destination must be private until Done.
-inline Result ReadSlot(Wxcf::IoContext input, const Slot& slot, Wxi::InstrumentFile& out) {
+inline Result ReadSlot(Wxcf::IoContext input, const Slot& slot, Wxv::VoiceFile& out) {
     if (!slot.used() || slot.bytes > kMaxDocumentBytes || !input.read)
         return Result::Invalid;
     struct View {
@@ -247,9 +246,9 @@ inline Result ReadSlot(Wxcf::IoContext input, const Slot& slot, Wxi::InstrumentF
         }
         static bool Eof(void* ctx) { return static_cast<View*>(ctx)->remaining == 0; }
     } view{input, slot.bytes};
-    const auto result = Wxi::Read({&view, View::Read, nullptr, View::Eof}, out);
-    if (result != Wxi::Result::Ok)
-        return result == Wxi::Result::IoError ? Result::IoError : Result::Invalid;
+    const auto result = Wxv::Read({&view, View::Read, nullptr, View::Eof}, out);
+    if (result != Wxv::Result::Ok)
+        return result == Wxv::Result::IoError ? Result::IoError : Result::Invalid;
     if (view.remaining || std::memcmp(out.name, slot.name, sizeof(slot.name)) ||
         out.tags != slot.tags)
         return Result::Invalid;

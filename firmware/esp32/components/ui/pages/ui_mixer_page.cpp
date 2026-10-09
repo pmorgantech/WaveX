@@ -49,15 +49,15 @@ void posX(lv_obj_t* obj, int32_t x) {
 // ---------------------------------------------------------------------------
 // Layout: eight Track strips plus a narrower Master strip across the full
 // content width, UI_PAGE_PAD insets and UI_GUTTER gaps between cards. Every
-// strip shares one vertical rhythm (rail, name, [Instrument], [pan], fader +
+// strip shares one vertical rhythm (rail, name, [Voice], [pan], fader +
 // meter, level, [Mute/Solo]) so the level readout and the row's bottom edge
 // line up across the whole strip whether or not a card uses every row.
 // ---------------------------------------------------------------------------
 constexpr int kInset = 6;        // card interior padding, all sides
 constexpr int kRailH = 6;        // colour rail height
 constexpr int kNameGap = 6;      // rail -> name
-constexpr int kInstGap = 20;     // name -> Instrument line / fader (Master)
-constexpr int kPanGap = 18;      // Instrument -> pan row
+constexpr int kVoiceGap = 20;    // name -> Voice line / fader (Master)
+constexpr int kPanGap = 18;      // Voice -> pan row
 constexpr int kPanH = 32;        // pan row (tap target) height
 constexpr int kPanTrackY = 18;   // pan track's y within the pan row
 constexpr int kPanTrackH = 6;    // pan track thickness
@@ -74,10 +74,10 @@ constexpr int kMsGap = 6;          // gap between Mute and Solo, and above them
 constexpr int kMasterW = 180;      // Master strip width
 
 constexpr int kYName = kInset + kRailH + kNameGap;  // 18
-constexpr int kYInst = kYName + kInstGap;           // 38
-constexpr int kYPan = kYInst + kPanGap;             // 56
+constexpr int kYVoice = kYName + kVoiceGap;         // 38
+constexpr int kYPan = kYVoice + kPanGap;            // 56
 constexpr int kYFader = kYPan + kPanH + kRowGap;    // 94
-constexpr int kYFaderMaster = kYName + kInstGap;    // 38: Master skips Instrument/pan
+constexpr int kYFaderMaster = kYName + kVoiceGap;   // 38: Master skips Voice/pan
 
 constexpr int kCardH = UI_CONTENT_HEIGHT - UI_PAGE_PAD - UI_HINT_HEIGHT - UI_PADDING_MEDIUM;
 constexpr int kYMs = kCardH - kInset - kMsH;                 // 529
@@ -151,7 +151,7 @@ void UIMixerPage::onEnter(lv_obj_t* parent) {
             strip.inst = lv_label_create(strip.card);
             lv_obj_set_style_text_font(strip.inst, UI_FONT_MICRO, 0);
             lv_obj_set_style_text_color(strip.inst, UI_COLOR_DIM, 0);
-            lv_obj_set_pos(strip.inst, kInset, kYInst);
+            lv_obj_set_pos(strip.inst, kInset, kYVoice);
             lv_obj_set_width(strip.inst, inner_w);
             lv_label_set_long_mode(strip.inst, LV_LABEL_LONG_DOT);
 

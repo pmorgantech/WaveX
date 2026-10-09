@@ -645,8 +645,8 @@ static void DispatchConsoleCommand(const WaveX::Debug::Command& c) {
         } else {
             static_assert(sizeof(WaveX::Protocol::SampleLoadMessage) <= kMaxMessageBytes,
                           "debug MSG must hold the live sample-load payload");
-            static_assert(sizeof(WaveX::Protocol::InstOpMessage) <= kMaxMessageBytes,
-                          "debug MSG must hold Instrument editor requests");
+            static_assert(sizeof(WaveX::Protocol::VoiceOpMessage) <= kMaxMessageBytes,
+                          "debug MSG must hold Voice editor requests");
             static uint8_t payload[kMaxMessageBytes];
             p = WaveX::Debug::detail::SkipSpaces(p);
             const size_t n = ParseHexBytes(p, payload, sizeof(payload));
@@ -1005,11 +1005,11 @@ int main(void) {
     }
 #if WAVEX_DAISY_SFZ_BOOT_ENABLED
     // Narrow SFZ v1 trigger (docs/features/sfz-import.md): load the
-    // conventional instrument into MIDI channel/slot 0 before audio starts.
+    // conventional voice into MIDI channel/slot 0 before audio starts.
     // Missing/invalid files are non-fatal; the engine keeps its existing
     // single-sample note route available.
     if (sd_available && sdram_result == SdramHandle::Result::OK) {
-        WaveX::AudioEngine::LoadSfzInstrument(WAVEX_DAISY_SFZ_BOOT_PATH, 0);
+        WaveX::AudioEngine::LoadSfzVoice(WAVEX_DAISY_SFZ_BOOT_PATH, 0);
     }
 #endif
 #else
@@ -1231,7 +1231,7 @@ int main(void) {
         WaveX::AudioEngine::PumpSampleProcess();
         WaveX::AudioEngine::PumpUsbStorage();
         WaveX::AudioEngine::PumpSampleLoad();
-        WaveX::AudioEngine::PumpInstrumentLoad();
+        WaveX::AudioEngine::PumpVoiceLoad();
         WaveX::AudioEngine::PumpEnvelopeJob();
         WaveX::AudioEngine::PumpTrackBinding();
         WaveX::AudioEngine::PumpSequencerState();

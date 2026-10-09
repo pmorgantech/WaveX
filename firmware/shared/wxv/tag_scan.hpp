@@ -1,7 +1,7 @@
 #pragma once
-#include "wxi.hpp"
+#include "wxv.hpp"
 
-namespace WaveX::Wxi {
+namespace WaveX::Wxv {
 // Bounded metadata reader: the caller performs one offset/size read per step.
 // Skips sample maps without loading them; tags do not imply the sound is loadable.
 class TagScan {
@@ -80,4 +80,4 @@ class TagScan {
     uint8_t tags_ = 0;
     bool done_ = false, valid_ = false, saw_head_ = false;
 };
-}  // namespace WaveX::Wxi
+}  // namespace WaveX::Wxv

@@ -65,7 +65,7 @@ static void HandleSeqPatternOpMessage(const uint8_t* payload, size_t payload_siz
 static void HandleMidiClockEventMessage(const uint8_t* payload, size_t payload_size);
 static void HandleMidiCcMessage(const uint8_t* payload, size_t payload_size);
 static void HandleMidiPressureMessage(const uint8_t* payload, size_t payload_size);
-static void HandleInstrumentOpMessage(const uint8_t* payload, size_t payload_size);
+static void HandleVoiceOpMessage(const uint8_t* payload, size_t payload_size);
 static void HandleErrorMessage(const uint8_t* payload, size_t payload_size);
 
 // Message dispatcher - transport agnostic (works with both SPI and UART)
@@ -326,14 +326,14 @@ void ProcessInterMcuMessage(uint8_t msg_type,
     const bool resident_performance =
         (AudioEngine::UsbResidentPlaybackAllowed() || AudioEngine::SampleProcessBusy()) &&
         !AudioEngine::ProjectBusy() && !AudioEngine::BankBusy() &&
-        (msg_type == MSG_NOTE_ON || msg_type == MSG_SEQ_TRANSPORT || msg_type == MSG_INST_ARP_OP);
+        (msg_type == MSG_NOTE_ON || msg_type == MSG_SEQ_TRANSPORT || msg_type == MSG_VOICE_ARP_OP);
     // Project/Bank ownership freezes edits, notes and competing SD operations.
     // Releases and readback remain available; polling cannot replay a job.
     if ((AudioEngine::ProjectBusy() || AudioEngine::BankBusy() || AudioEngine::SampleFileBusy()) &&
         !project_stop && !sample_expression && !resident_performance && msg_type != MSG_HEARTBEAT &&
         msg_type != MSG_STATUS_REQUEST && msg_type != MSG_NOTE_OFF &&
         msg_type != MSG_MIX_STATE_REQ && msg_type != MSG_TRACK_STATE_REQ &&
-        msg_type != MSG_INST_ARP_OP && msg_type != MSG_SEQ_PATTERN_SYNC &&
+        msg_type != MSG_VOICE_ARP_OP && msg_type != MSG_SEQ_PATTERN_SYNC &&
         msg_type != MSG_TRACK_BINDING_REQ && msg_type != MSG_MIDI_CLOCK_EVENT)
         return;
 #endif
@@ -532,10 +532,10 @@ void ProcessInterMcuMessage(uint8_t msg_type,
         case MSG_MIDI_CC:
             HandleMidiCcMessage(payload, payload_size);
             break;
-        case MSG_INST_MOD_OP:
+        case MSG_VOICE_MOD_OP:
 #if WAVEX_AUDIO_ENGINE_ENABLED
-            if (payload && payload_size == sizeof(InstModOpMessage)) {
-                InstModOpMessage msg;
+            if (payload && payload_size == sizeof(VoiceModOpMessage)) {
+                VoiceModOpMessage msg;
                 memcpy(&msg, payload, sizeof(msg));
                 WaveX::AudioEngine::OnModOp(msg);
             }
@@ -550,10 +550,10 @@ void ProcessInterMcuMessage(uint8_t msg_type,
             }
 #endif
             break;
-        case MSG_INST_EDIT_OP:
+        case MSG_VOICE_EDIT_OP:
 #if WAVEX_AUDIO_ENGINE_ENABLED
-            if (payload && payload_size == sizeof(InstEditOpMessage)) {
-                InstEditOpMessage msg;
+            if (payload && payload_size == sizeof(VoiceEditOpMessage)) {
+                VoiceEditOpMessage msg;
                 memcpy(&msg, payload, sizeof(msg));
                 WaveX::AudioEngine::OnEditOp(msg);
             }
@@ -568,53 +568,53 @@ void ProcessInterMcuMessage(uint8_t msg_type,
             }
 #endif
             break;
-        case MSG_INST_ARP_OP:
+        case MSG_VOICE_ARP_OP:
 #if WAVEX_AUDIO_ENGINE_ENABLED
-            if (payload && payload_size == sizeof(InstArpOpMessage)) {
-                InstArpOpMessage msg;
+            if (payload && payload_size == sizeof(VoiceArpOpMessage)) {
+                VoiceArpOpMessage msg;
                 memcpy(&msg, payload, sizeof(msg));
                 WaveX::AudioEngine::OnArpOp(msg);
             }
 #endif
             break;
-        case MSG_INST_LFO_OP:
+        case MSG_VOICE_LFO_OP:
 #if WAVEX_AUDIO_ENGINE_ENABLED
-            if (payload && payload_size == sizeof(InstLfoOpMessage)) {
-                InstLfoOpMessage msg;
+            if (payload && payload_size == sizeof(VoiceLfoOpMessage)) {
+                VoiceLfoOpMessage msg;
                 memcpy(&msg, payload, sizeof(msg));
                 WaveX::AudioEngine::OnLfoOp(msg);
             }
 #endif
             break;
-        case MSG_INST_OSC_OP:
+        case MSG_VOICE_OSC_OP:
 #if WAVEX_AUDIO_ENGINE_ENABLED
-            if (payload && payload_size == sizeof(InstOscOpMessage)) {
-                InstOscOpMessage msg;
+            if (payload && payload_size == sizeof(VoiceOscOpMessage)) {
+                VoiceOscOpMessage msg;
                 memcpy(&msg, payload, sizeof(msg));
                 WaveX::AudioEngine::OnOscOp(msg);
             }
 #endif
             break;
-        case MSG_INST_KEY_MAP_OP:
+        case MSG_VOICE_KEY_MAP_OP:
 #if WAVEX_AUDIO_ENGINE_ENABLED
-            if (payload && payload_size == sizeof(InstKeyMapOpMessage)) {
-                InstKeyMapOpMessage msg;
+            if (payload && payload_size == sizeof(VoiceKeyMapOpMessage)) {
+                VoiceKeyMapOpMessage msg;
                 memcpy(&msg, payload, sizeof(msg));
                 WaveX::AudioEngine::OnKeyMapOp(msg);
             }
 #endif
             break;
-        case MSG_INST_PAD_SOUND_OP:
+        case MSG_VOICE_PAD_SOUND_OP:
 #if WAVEX_AUDIO_ENGINE_ENABLED
-            if (payload && payload_size == sizeof(InstPadSoundOpMessage)) {
-                InstPadSoundOpMessage msg;
+            if (payload && payload_size == sizeof(VoicePadSoundOpMessage)) {
+                VoicePadSoundOpMessage msg;
                 memcpy(&msg, payload, sizeof(msg));
                 WaveX::AudioEngine::OnPadSoundOp(msg);
             }
 #endif
             break;
-        case MSG_INST_OP:
-            HandleInstrumentOpMessage(payload, payload_size);
+        case MSG_VOICE_OP:
+            HandleVoiceOpMessage(payload, payload_size);
             break;
         case MSG_ERROR:
             HandleErrorMessage(payload, payload_size);
@@ -1105,16 +1105,16 @@ static void HandleMidiCcMessage(const uint8_t* payload, size_t payload_size) {
 #endif
 }
 
-static void HandleInstrumentOpMessage(const uint8_t* payload, size_t payload_size) {
-    if (!payload || payload_size < sizeof(WaveX::Protocol::InstOpMessage)) {
-        UART_LOGE("daisy_msg", "INST_OP payload too small (%d)", (int)payload_size);
+static void HandleVoiceOpMessage(const uint8_t* payload, size_t payload_size) {
+    if (!payload || payload_size < sizeof(WaveX::Protocol::VoiceOpMessage)) {
+        UART_LOGE("daisy_msg", "VOICE_OP payload too small (%d)", (int)payload_size);
         return;
     }
 #if WAVEX_AUDIO_ENGINE_ENABLED
-    WaveX::Protocol::InstOpMessage msg;
+    WaveX::Protocol::VoiceOpMessage msg;
     memcpy(&msg, payload, sizeof(msg));
     msg.path[sizeof(msg.path) - 1] = '\0';
-    WaveX::AudioEngine::OnInstrumentOp(msg);
+    WaveX::AudioEngine::OnVoiceOp(msg);
 #endif
 }
 

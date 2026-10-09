@@ -71,7 +71,7 @@ constexpr int kBlackW = (kWhiteW * 3) / 5;       // 51
 constexpr int kBlackH = (kKeysH * 3) / 5;
 
 // Piano key fills. Not in the shared palette: they are specific to this
-// instrument, and a piano that is not black-and-white stops reading as one.
+// voice, and a piano that is not black-and-white stops reading as one.
 // Not themed on purpose: a piano keyboard reads as a piano keyboard because
 // its keys are white and black. Tinting these per theme would cost the
 // instant recognition the surface depends on.
@@ -99,7 +99,7 @@ struct ParamSpec {
     uint8_t wire_param;
 };
 
-// Control identities; values come from correlated Instrument readback.
+// Control identities; values come from correlated Voice readback.
 const ParamSpec kParams[static_cast<size_t>(UIPlayPage::Param::kCount)] = {
     {"CUTOFF", WaveX::Protocol::PARAM_FILTER_CUTOFF},
     {"RES", WaveX::Protocol::PARAM_FILTER_RESONANCE},
@@ -187,7 +187,7 @@ void UIPlayPage::onEnter(lv_obj_t* parent) {
 
     refreshKeys();
     refreshParamLabel();
-    // The binding lives on the Daisy (and may be an SFZ Instrument whose samples
+    // The binding lives on the Daisy (and may be an SFZ Voice whose samples
     // are intentionally absent from the frontend's bare-sample metadata).
     // Request it here and refresh it lightly while the page is open so a Load
     // or Select performed elsewhere cannot leave a stale claim on Play.
@@ -605,14 +605,14 @@ void UIPlayPage::refreshBindingStatus() {
             case WaveX::Protocol::TRACK_BINDING_PATCH:
                 snprintf(state,
                          sizeof(state),
-                         "Track %u: Instrument %.23s bound (playable)",
+                         "Track %u: Voice %.23s bound (playable)",
                          trackDisplayNumber(track),
                          binding.name[0] ? binding.name : "(unnamed)");
                 break;
             case WaveX::Protocol::TRACK_BINDING_LOADING:
                 snprintf(state,
                          sizeof(state),
-                         "Track %u: Instrument %.23s loading",
+                         "Track %u: Voice %.23s loading",
                          trackDisplayNumber(track),
                          binding.name[0] ? binding.name : "");
                 break;
@@ -739,9 +739,9 @@ void UIPlayPage::serviceParameters() {
     if (!alive)
         return;
     const auto now = lv_tick_get();
-    WaveX::Protocol::InstEditSyncMessage filter;
-    WaveX::Protocol::InstModSyncMessage envelope;
-    if (inter_mcu_get_instrument_edit(&filter))
+    WaveX::Protocol::VoiceEditSyncMessage filter;
+    WaveX::Protocol::VoiceModSyncMessage envelope;
+    if (inter_mcu_get_voice_edit(&filter))
         controls_.Accept(filter, now);
     if (inter_mcu_get_modulator(&envelope))
         controls_.Accept(envelope, now);
@@ -756,12 +756,12 @@ void UIPlayPage::serviceParameters() {
             ++next_id;
         esp_err_t result;
         if (group == 0) {
-            WaveX::Protocol::InstEditOpMessage request;
+            WaveX::Protocol::VoiceEditOpMessage request;
             request.track = currentTrack();
             request.request_id = next_id;
-            result = inter_mcu_send_instrument_edit(request);
+            result = inter_mcu_send_voice_edit(request);
         } else {
-            WaveX::Protocol::InstModOpMessage request;
+            WaveX::Protocol::VoiceModOpMessage request;
             request.track = currentTrack();
             request.request_id = next_id;
             result = inter_mcu_send_modulator(request);
@@ -1021,7 +1021,7 @@ void UIPlayPage::readArp() {
     if (!inter_mcu_backend_link_alive())
         return;
     const auto request = arp_.Request(nextArpId(), true);
-    if (inter_mcu_send_instrument_arp(request) == ESP_OK)
+    if (inter_mcu_send_voice_arp(request) == ESP_OK)
         arp_.Expect(request.request_id);
     arp_read_at_ = lv_tick_get();
 }
@@ -1035,8 +1035,8 @@ void UIPlayPage::serviceArp() {
     }
     if (!alive)
         return;
-    WaveX::Protocol::InstArpSyncMessage received;
-    bool changed = inter_mcu_get_instrument_arp(&received) && arp_.Accept(received);
+    WaveX::Protocol::VoiceArpSyncMessage received;
+    bool changed = inter_mcu_get_voice_arp(&received) && arp_.Accept(received);
     const auto now = lv_tick_get();
     if (arp_.Pending() && now - arp_pending_at_ >= 5000) {
         arp_.Reset(currentTrack());
@@ -1045,7 +1045,7 @@ void UIPlayPage::serviceArp() {
     }
     if (arp_.Ready() && arp_.Dirty()) {
         const auto request = arp_.Request(nextArpId());
-        if (inter_mcu_send_instrument_arp(request) == ESP_OK) {
+        if (inter_mcu_send_voice_arp(request) == ESP_OK) {
             arp_.Sent(request.request_id);
             arp_pending_at_ = arp_read_at_ = now;
             changed = true;

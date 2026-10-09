@@ -7,7 +7,7 @@ TEST(ArpModelTest, CorrelationPendingAndStaleRevisionsProtectWholeConfig) {
     ArpModel model;
     model.Reset(3);
     model.Expect(1);
-    InstArpSyncMessage state;
+    VoiceArpSyncMessage state;
     state.request_id = 1;
     state.track = 3;
     state.valid = 1;
@@ -40,7 +40,7 @@ TEST(ArpModelTest, ResetDiscardsUnconfirmedEditsWithoutReplayingThem) {
     ArpModel model;
     model.Reset(0);
     model.Expect(1);
-    InstArpSyncMessage state;
+    VoiceArpSyncMessage state;
     state.request_id = 1;
     state.revision = 1;
     state.valid = 1;

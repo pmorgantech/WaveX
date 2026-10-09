@@ -1,10 +1,10 @@
 #pragma once
 
 // Immutable prepared zones: foreground alone resolves Pool references and
-// tuning. Single-zone drum pads use a compact index; other Instruments scan
+// tuning. Single-zone drum pads use a compact index; other Voices scan
 // at most 32 compact zone keys. The callback copies at most
-// four prepared triggers. It never reads foreground Instruments or the Pool.
-#include "audio/instrument.hpp"
+// four prepared triggers. It never reads foreground Voices or the Pool.
+#include "audio/voice.hpp"
 #include "sequencer/pattern.hpp"
 
 namespace WaveX {
@@ -38,43 +38,41 @@ struct SequencerVoiceMap {
     PreparedTrack tracks[kNumTracks]{};
 
     void PrepareTrack(uint8_t track,
-                      const Instrument& instrument,
+                      const Voice& voice,
                       const SampleResolver& resolver,
                       const Arp::Config& arp = {}) {
         if (track >= kNumTracks)
             return;
         auto& dest = tracks[track];
         ++dest.revision;
-        dest.policy = instrument.allocation;
+        dest.policy = voice.allocation;
         dest.arp = arp;
-        dest.keyboard = instrument.mode == InstrumentMode::Keyboard;
-        PrepareOscillator(dest, instrument, resolver, track);
+        dest.keyboard = voice.mode == VoiceMode::Keyboard;
+        PrepareOscillator(dest, voice, resolver, track);
     }
 
     static void PrepareOscillator(PreparedOscillator& dest,
-                                  const Instrument& instrument,
+                                  const Voice& voice,
                                   const SampleResolver& resolver,
                                   uint8_t track) {
         dest.count = 0;
         dest.direct_drum = false;
-        if (instrument.origin == InstrumentOrigin::None)
+        if (voice.origin == VoiceOrigin::None)
             return;
-        for (const auto& zone: instrument.osc.zones) {
+        for (const auto& zone: voice.osc.zones) {
             if (!zone.in_use)
                 continue;
             const auto sample = resolver.Get(zone.sample_id);
             if (!sample.valid())
                 continue;
             const auto index = dest.count++;
-            dest.keys[index] = {
-                zone.key_lo,
-                zone.key_hi,
-                zone.vel_lo,
-                zone.vel_hi,
-                zone.flags,
-                instrument.mode == InstrumentMode::Drum || !instrument.osc.keytrack};
-            dest.zones[index] =
-                PrepareZoneTrigger(instrument, zone, sample, track, zone.root_note, 127);
+            dest.keys[index] = {zone.key_lo,
+                                zone.key_hi,
+                                zone.vel_lo,
+                                zone.vel_hi,
+                                zone.flags,
+                                voice.mode == VoiceMode::Drum || !voice.osc.keytrack};
+            dest.zones[index] = PrepareZoneTrigger(voice, zone, sample, track, zone.root_note, 127);
             const auto& trigger = dest.zones[index];
             dest.keys[index].channels =
                 trigger.channels == 2 && !trigger.mono &&
@@ -85,7 +83,7 @@ struct SequencerVoiceMap {
         }
         // Derive only when every prepared zone owns one distinct note in a
         // compact window. Velocity bounds/fades still use the zone key.
-        if (instrument.mode != InstrumentMode::Drum || dest.count == 0)
+        if (voice.mode != VoiceMode::Drum || dest.count == 0)
             return;
         uint8_t low = 127, high = 0;
         for (uint8_t i = 0; i < dest.count; ++i) {

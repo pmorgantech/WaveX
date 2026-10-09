@@ -44,7 +44,6 @@ extern "C" SD_HandleTypeDef hsd1;  // libDaisy per/sdmmc.cpp
 #include "callback_stop_fence.hpp"
 #include "envelope_scan.hpp"
 #include "fade.hpp"
-#include "instrument.hpp"
 #include "lfo.hpp"
 #include "linear_resampler.hpp"
 #include "live_note_runtime.hpp"
@@ -71,6 +70,7 @@ extern "C" SD_HandleTypeDef hsd1;  // libDaisy per/sdmmc.cpp
 #include "storage/usb_host_storage.hpp"
 #include "storage/usb_storage_job.hpp"
 #include "track_live_updates.hpp"
+#include "voice.hpp"
 #include "voice_manager.hpp"
 #include "wav/wav_header_parser.hpp"
 #include <algorithm>
@@ -188,17 +188,17 @@ static uint32_t s_mix_meter_sequence = 0, s_mix_meter_sent = 0;
 static SnapshotMailbox<MixMeterSnapshot> s_mix_meter_mailbox;
 static MixMeterSnapshot s_mix_meter_main;
 
-// Main-loop instrument/extras edits publish complete per-Track values. The
+// Main-loop voice/extras edits publish complete per-Track values. The
 // callback alone applies them to sounding voices; different Tracks retain
 // independent pending updates.
 static TrackLiveUpdates s_track_live_updates;
 static MidiModulation s_midi_modulation;
 
-// Per-Track staging for the live values the Instrument does NOT own yet.
-// Filter and envelope moved onto Instrument in stage 4 and the filter
+// Per-Track staging for the live values the Voice does NOT own yet.
+// Filter and envelope moved onto Voice in stage 4 and the filter
 // topology, slope and drive followed; pan and pitch become its
 // trim_pan/transpose in stage 5, so those two stay here until then.
-// Deliberately not a second copy of anything Instrument owns - one field,
+// Deliberately not a second copy of anything Voice owns - one field,
 // one owner.
 struct TrackLiveExtras {
     float pan = 0.5f;
@@ -206,13 +206,13 @@ struct TrackLiveExtras {
 };
 static TrackLiveExtras s_track_live[WaveX::AudioEngine::kNumTracks];
 
-// The message the callback applies, composed from the Instrument (the store)
+// The message the callback applies, composed from the Voice (the store)
 // plus the extras above. Nothing else may build a VoiceLiveParams for a
-// Track: composing in one place is what keeps the Instrument authoritative.
+// Track: composing in one place is what keeps the Voice authoritative.
 static WaveX::AudioEngine::VoiceLiveParams ComposeTrackLive(
     uint8_t track,
-    const WaveX::AudioEngine::InstrumentFilter& filter,
-    const WaveX::AudioEngine::InstrumentEnv& env) {
+    const WaveX::AudioEngine::VoiceSoundFilter& filter,
+    const WaveX::AudioEngine::VoiceEnv& env) {
     WaveX::AudioEngine::VoiceLiveParams live;
     const TrackLiveExtras& extras =
         s_track_live[track < WaveX::AudioEngine::kNumTracks ? track : 0];
@@ -231,13 +231,13 @@ static WaveX::AudioEngine::VoiceLiveParams ComposeTrackLive(
 
 // The callback resolves each voice's own Track through a callback-private
 // modulation snapshot. SfzLoader publishes complete tables from its main-loop
-// Instrument bank, so slot edits and instrument commits cannot tear a route.
+// Voice bank, so slot edits and voice commits cannot tear a route.
 static const WaveX::AudioEngine::ModSlot* ResolveModSlots(const void*, uint8_t slot) {
     return SfzLoader::GetModSlots(slot);
 }
 
 // One performance-owned global LFO. The other two LFOs belong to each
-// Instrument voice. Foreground settings and callback phase have separate owners.
+// Voice voice. Foreground settings and callback phase have separate owners.
 static WaveX::AudioEngine::GlobalLfo s_global_lfo;
 static SnapshotMailbox<SeqLockNoticeMessage> s_lock_notice;
 
@@ -280,7 +280,7 @@ static bool s_seq_head_pending = false;
 static uint32_t s_seq_telemetry_frames = 0;
 static uint32_t s_seq_telemetry_interval = 1;
 
-// Pattern row N addresses Track N's Instrument. Resolution stays on the
+// Pattern row N addresses Track N's Voice. Resolution stays on the
 // main loop; the callback only reads complete prepared bindings.
 // One fixed allocation from the existing SDRAM allocator at startup. Its
 // lifetime is the engine's; sample reset releases Pool records only.
@@ -357,7 +357,7 @@ static void RecordArp(
 }
 
 // One main-loop producer and one callback consumer. Select/unload and the
-// cooperative Instrument loader await their own generation before releasing
+// cooperative Voice loader await their own generation before releasing
 // sample storage; elapsed time alone never grants ownership of that memory.
 static CallbackStopFence s_voice_stop_fence;
 
@@ -774,7 +774,7 @@ static uint32_t s_loop_gap_remaining = 0;
 // ============================
 // Sample loading state
 // ============================
-// Shared foreground scratch for resident loading and Instrument imports.
+// Shared foreground scratch for resident loading and Voice imports.
 // AXI SRAM is SDMMC-reachable; each borrower returns it before yielding.
 // The resident job limits payload reads to 8 KiB; imports retain their budget.
 alignas(32) static uint8_t s_sample_io[32768];
@@ -835,9 +835,9 @@ static size_t loaded_sample_count() {
     return s_pool ? s_pool->Count() : 0;
 }
 
-// Names a resident sample by its card path, for saving an Instrument.
+// Names a resident sample by its card path, for saving a Voice.
 // A Pool id means nothing in a file (sample_pool.hpp), so this is the one
-// way a .wxi can refer to a sample at all - and false here fails the save
+// way a .wxv can refer to a sample at all - and false here fails the save
 // rather than writing a zone nothing can load.
 bool SamplePathForId(uint16_t sample_id, char* out, size_t out_len) {
     if (!out || out_len == 0)
@@ -852,8 +852,8 @@ bool SamplePathForId(uint16_t sample_id, char* out, size_t out_len) {
     return true;
 }
 
-// The SampleResolver for instruments built on-device (SfzLoader::BindSample)
-// - the bridge instrument-model.md §12.1 asks for, over this registry's ids.
+// The SampleResolver for voices built on-device (SfzLoader::BindSample)
+// - the bridge voice-model.md §12.1 asks for, over this registry's ids.
 // Beyond the audio itself it hands over the sample's own resolved markers
 // and gain, so a zone that leaves its region/loop fields at 0 plays exactly
 // the region the editor auditioned: the same record every other playback
@@ -1010,7 +1010,7 @@ void SelectSample(uint16_t sample_id, uint8_t slot) {
     }
     if (SfzLoader::Busy()) {
         PushTrackBinding(slot);
-        WAVEX_HOT_PATH_LOG("SAMPLE_SELECT: Instrument loader busy");
+        WAVEX_HOT_PATH_LOG("SAMPLE_SELECT: Voice loader busy");
         return;
     }
     if (sample_id != 0) {
@@ -1021,7 +1021,7 @@ void SelectSample(uint16_t sample_id, uint8_t slot) {
             return;
         }
     }
-    // A rebind may free samples held only by this Track's old Instrument.
+    // A rebind may free samples held only by this Track's old Voice.
     // Preserve both the binding and the samples if the callback cannot confirm
     // its stop within the bounded main-loop wait.
     if (SfzLoader::TrackLoaded(slot)) {
@@ -1071,10 +1071,10 @@ static void BuildTrackBinding(uint8_t track, TrackBindingMessage& out) {
     }
     out = TrackBindingMessage(track, state, sample_id);
     snprintf(out.name, sizeof(out.name), "%s", SfzLoader::TrackName(track));
-    if (const auto* pool = SfzLoader::WorkingInstruments()) {
-        const uint32_t id = SfzLoader::TrackInstrumentId(track);
-        const uint8_t slot = id ? pool->Slot(id) : InstrumentPool::kCapacity;
-        out.pool_slot = slot < InstrumentPool::kCapacity ? slot : 0xFF;
+    if (const auto* pool = SfzLoader::WorkingVoices()) {
+        const uint32_t id = SfzLoader::TrackVoiceId(track);
+        const uint8_t slot = id ? pool->Slot(id) : VoicePool::kCapacity;
+        out.pool_slot = slot < VoicePool::kCapacity ? slot : 0xFF;
     }
 }
 
@@ -1231,10 +1231,10 @@ void PumpTrackBinding() {
 bool UnloadSample(uint16_t sample_id) {
     if (s_recording.Get().Owns(sample_id) ||
         (s_pool && s_pool->Find(sample_id) &&
-         (s_pool->Find(sample_id)->leases || s_pool->Find(sample_id)->instrument_owners.Any())))
+         (s_pool->Find(sample_id)->leases || s_pool->Find(sample_id)->voice_owners.Any())))
         return false;
     if (SfzLoader::Busy()) {
-        WAVEX_HOT_PATH_LOG("SAMPLE_UNLOAD: Instrument loader busy");
+        WAVEX_HOT_PATH_LOG("SAMPLE_UNLOAD: Voice loader busy");
         return false;
     }
     if (sample_id == 0) {
@@ -2599,13 +2599,13 @@ void OnTrackOp(const TrackOpMessage& m) {
  * One parameter change, addressed to a Track (track-and-patch-model.md §3.2).
  *
  * `channel` is the Track index. Filter and envelope belong to that Track's
- * **Instrument**, which is the authority: a note triggered later reads them
- * from there, and they travel with the Instrument between Tracks and Banks.
- * The VoiceLiveParams published below are *derived* from the Instrument for
+ * **Voice**, which is the authority: a note triggered later reads them
+ * from there, and they travel with the Voice between Tracks and Banks.
+ * The VoiceLiveParams published below are *derived* from the Voice for
  * the sounding-voice push - they are a message, not a second store, which is
  * why they are composed fresh each time rather than accumulated.
  *
- * Pan, pitch and the filter topology are not Instrument fields yet (they
+ * Pan, pitch and the filter topology are not Voice fields yet (they
  * become trim_pan/transpose and FilterType in stage 5), so they are still
  * held per Track here, in s_track_live.
  */
@@ -2620,16 +2620,16 @@ void OnControlChange(const ControlChangeMessage& ctrl_msg) {
     bool para_changed = false;
     bool voice_changed = false;
     const bool track_trim = ctrl_msg.parameter == PARAM_PAN || ctrl_msg.parameter == PARAM_PITCH;
-    if (!track_trim && (SfzLoader::Busy() || !SfzLoader::TrackInstrumentId(track)))
+    if (!track_trim && (SfzLoader::Busy() || !SfzLoader::TrackVoiceId(track)))
         return;
 
-    // Start from what this Track's Instrument already says, so a knob moves
-    // one field and leaves the rest of the Instrument's sound alone.
-    InstrumentFilter filter;
-    InstrumentEnv env;
-    if (const InstrumentFilter* f = SfzLoader::GetInstrumentFilter(track))
+    // Start from what this Track's Voice already says, so a knob moves
+    // one field and leaves the rest of the Voice's sound alone.
+    VoiceSoundFilter filter;
+    VoiceEnv env;
+    if (const VoiceSoundFilter* f = SfzLoader::GetVoiceSoundFilter(track))
         filter = *f;
-    if (const InstrumentEnv* e = SfzLoader::GetInstrumentEnv(track))
+    if (const VoiceEnv* e = SfzLoader::GetVoiceEnv(track))
         env = *e;
 
     switch (ctrl_msg.parameter) {
@@ -2654,7 +2654,7 @@ void OnControlChange(const ControlChangeMessage& ctrl_msg) {
 
         case PARAM_PITCH: {
             // +/- 24 semitones around centre. Two octaves each way is enough to
-            // play a sample as an instrument without the resampler running so
+            // play a sample as a voice without the resampler running so
             // far from unity that the interpolation artefacts dominate.
             constexpr float kPitchRangeSemis = 24.0f;
             s_track_live[track].pitch_semitones = (norm * 2.0f - 1.0f) * kPitchRangeSemis;
@@ -2693,7 +2693,7 @@ void OnControlChange(const ControlChangeMessage& ctrl_msg) {
         }
         default:
             // PARAM_MODULATION_MATRIX (0x0A): retired-but-reserved now that
-            // real mod-matrix slots exist (SET_MOD_SLOT, MSG_INST_OP) -
+            // real mod-matrix slots exist (SET_MOD_SLOT, MSG_VOICE_OP) -
             // param-locks-and-modulation.md's own note that this alias's
             // behavior is deleted in the same commit the real thing lands.
             // env_to_cutoff keeps its compiled-in default (0.8) since Stage A
@@ -2706,10 +2706,10 @@ void OnControlChange(const ControlChangeMessage& ctrl_msg) {
         s_para_mailbox.Publish(s_para_pending);
     }
     if (voice_changed) {
-        // Instrument edits reach every binding; performance trims stay on this Track.
+        // Voice edits reach every binding; performance trims stay on this Track.
         if (!track_trim) {
-            SfzLoader::SetInstrumentFilter(track, filter);
-            SfzLoader::SetInstrumentEnv(track, env);
+            SfzLoader::SetVoiceSoundFilter(track, filter);
+            SfzLoader::SetVoiceEnv(track, env);
         }
         const uint16_t linked =
             track_trim ? static_cast<uint16_t>(1u << track) : SfzLoader::LinkedTracks(track);
@@ -3791,7 +3791,7 @@ void PumpEnvelopeJob() {
         });
 }
 
-bool LoadSfzInstrument(const char* path, uint8_t slot) {
+bool LoadSfzVoice(const char* path, uint8_t slot) {
     if (!s_pool || SampleLoadBusy()) {
         return false;
     }
@@ -3801,72 +3801,72 @@ bool LoadSfzInstrument(const char* path, uint8_t slot) {
 void OnTrackStateRequest(const TrackStateRequest& request) {
     SfzLoader::OnTrackStateRequest(request);
 }
-static void PublishInstrumentSound(uint8_t track) {
+static void PublishVoiceSound(uint8_t track) {
     const auto linked = SfzLoader::LinkedTracks(track);
     PublishSequencerVoiceMap(linked);
     for (uint8_t t = 0; t < kNumTracks; ++t) {
         if (!(linked & (1u << t)))
             continue;
-        const auto* filter = SfzLoader::GetInstrumentFilter(t);
-        const auto* env = SfzLoader::GetInstrumentEnv(t);
+        const auto* filter = SfzLoader::GetVoiceSoundFilter(t);
+        const auto* env = SfzLoader::GetVoiceEnv(t);
         if (filter && env)
             s_track_live_updates.Publish(ComposeTrackLive(t, *filter, *env));
     }
 }
 void OnAllocationOp(const AllocationOpMessage& request) {
     if (SfzLoader::OnAllocationOp(request))
-        PublishInstrumentSound(request.track);
+        PublishVoiceSound(request.track);
 }
-void OnEditOp(const InstEditOpMessage& request) {
+void OnEditOp(const VoiceEditOpMessage& request) {
     if (SfzLoader::OnEditOp(request))
-        PublishInstrumentSound(request.track);
+        PublishVoiceSound(request.track);
 }
-void OnArpOp(const InstArpOpMessage& request) {
+void OnArpOp(const VoiceArpOpMessage& request) {
     if (SfzLoader::OnArpOp(request, ProjectBusy() || BankBusy() || SampleFileBusy()))
         PublishSequencerVoiceMap(static_cast<uint16_t>(1u << request.track));
 }
-void OnLfoOp(const InstLfoOpMessage& request) {
+void OnLfoOp(const VoiceLfoOpMessage& request) {
     if (SfzLoader::OnLfoOp(request))
-        PublishInstrumentSound(request.track);
+        PublishVoiceSound(request.track);
 }
-void OnModOp(const InstModOpMessage& request) {
+void OnModOp(const VoiceModOpMessage& request) {
     if (SfzLoader::OnModOp(request))
-        PublishInstrumentSound(request.track);
+        PublishVoiceSound(request.track);
 }
-void OnOscOp(const InstOscOpMessage& request) {
+void OnOscOp(const VoiceOscOpMessage& request) {
     if (SfzLoader::OnOscOp(request)) {
-        PublishInstrumentSound(request.track);
+        PublishVoiceSound(request.track);
         PushTrackBinding(0xff);
     }
 }
-void OnKeyMapOp(const InstKeyMapOpMessage& request) {
+void OnKeyMapOp(const VoiceKeyMapOpMessage& request) {
     if (SfzLoader::OnKeyMapOp(request)) {
         PublishSequencerVoiceMap(SfzLoader::LinkedTracks(request.track));
         PushTrackBinding(0xff);
     }
 }
-void OnPadSoundOp(const InstPadSoundOpMessage& request) {
+void OnPadSoundOp(const VoicePadSoundOpMessage& request) {
     if (SfzLoader::OnPadSoundOp(request))
         PublishSequencerVoiceMap(SfzLoader::LinkedTracks(request.track));
 }
 
-void OnInstrumentOp(const InstOpMessage& request) {
+void OnVoiceOp(const VoiceOpMessage& request) {
     if (s_recording.Get().Busy() || SampleLoadBusy()) {
-        InstStatusMessage status;
+        VoiceStatusMessage status;
         status.request_id = request.request_id;
         status.slot = request.slot;
         status.op = request.op;
-        status.state = INST_STATUS_FAILED;
-        status.error = INST_ERROR_BUSY;
-        Comm::LinkSend(MSG_INST_STATUS, &status, sizeof(status));
+        status.state = VOICE_STATUS_FAILED;
+        status.error = VOICE_ERROR_BUSY;
+        Comm::LinkSend(MSG_VOICE_STATUS, &status, sizeof(status));
         return;
     }
-    if (request.op == INST_OP_SAVE && !SfzLoader::Busy())
+    if (request.op == VOICE_OP_SAVE && !SfzLoader::Busy())
         CloseWav();
-    if (request.op == INST_OP_SET_MOD_SLOT) {
+    if (request.op == VOICE_OP_SET_MOD_SLOT) {
         // Not a probe/load request - Begin()'s state machine (below) would
         // reject it as a malformed one (empty path, unrecognised op) and send
-        // a spurious INST_STATUS_FAILED back to the ESP32. Handle it and
+        // a spurious VOICE_STATUS_FAILED back to the ESP32. Handle it and
         // return before Begin() ever sees it.
         ModSlot slot;
         slot.source = request.mod_source;
@@ -3878,20 +3878,20 @@ void OnInstrumentOp(const InstOpMessage& request) {
         return;
     }
     if (SfzLoader::Begin(request) &&
-        (request.op == INST_OP_NEW_KEYBOARD || request.op == INST_OP_SFZ_LOAD ||
-         request.op == INST_OP_NEW || request.op == INST_OP_SET_PAD_SAMPLE)) {
+        (request.op == VOICE_OP_NEW_KEYBOARD || request.op == VOICE_OP_SFZ_LOAD ||
+         request.op == VOICE_OP_NEW || request.op == VOICE_OP_SET_PAD_SAMPLE)) {
         // A Pool-slot import creates an unassigned sound; no Track's voices change.
-        if (!(request.flags & INST_OP_FLAG_POOL_SLOT))
+        if (!(request.flags & VOICE_OP_FLAG_POOL_SLOT))
             ClearSequencerVoiceMap(static_cast<uint16_t>(1u << request.slot));
-        // Streaming audition and instrument import share FatFs/SD bandwidth.
+        // Streaming audition and voice import share FatFs/SD bandwidth.
         // A load owns storage until its cooperative state machine completes.
         CloseWav();
     }
-    if (request.op == INST_OP_SET_NAME)
+    if (request.op == VOICE_OP_SET_NAME)
         PushTrackBinding(0xff);
 }
 
-void PumpInstrumentLoad() {
+void PumpVoiceLoad() {
     if (BankBusy() || ProjectBusy() || SfzLoader::ProjectLoadActive())
         return;
     SfzLoader::PumpEditorReply();
@@ -4866,7 +4866,7 @@ void SetEditParams(uint16_t sample_id,
 
     if (s_recording.Get().ProtectsEdits(sample_id) ||
         (s_pool && s_pool->Find(sample_id) &&
-         (s_pool->Find(sample_id)->leases || s_pool->Find(sample_id)->instrument_owners.Any()))) {
+         (s_pool->Find(sample_id)->leases || s_pool->Find(sample_id)->voice_owners.Any()))) {
         PushSampleMeta(*info);
         return;
     }

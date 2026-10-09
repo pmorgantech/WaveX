@@ -104,7 +104,7 @@ def test_oscillator_edit_revision_and_wxi_recall(daisy, sequence_samples):
     _wait_osc(daisy, 0, completed=810007, busy=0, error=0)
     daisy.bind_track(0, 0)
     daisy.wait_state(voices=1)
-    _instrument(daisy, 810008, 2, "0:/wavex/instruments/" + name + ".wxi")
+    _instrument(daisy, 810008, 2, "0:/wavex/voices/" + name + ".wxv")
     _wait_osc(daisy, 0, valid=1, busy=0, zones=1, fine=-25)
     daisy.note(0, 60)
     daisy.wait_state(voices=2)

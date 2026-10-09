@@ -3,21 +3,21 @@
 
 #include <cstdint>
 namespace WaveX {
-constexpr uint8_t kInstrumentPoolCapacity = WAVEX_INSTRUMENT_POOL_CAPACITY;
-constexpr uint8_t kNoInstrument = 0xff;
-static_assert(WAVEX_INSTRUMENT_POOL_CAPACITY > 0 && WAVEX_INSTRUMENT_POOL_CAPACITY % 32 == 0 &&
-                  WAVEX_INSTRUMENT_POOL_CAPACITY <= 224,
-              "Instrument Pool capacity must be a multiple of 32 below the uint8_t sentinels");
+constexpr uint8_t kVoicePoolCapacity = WAVEX_VOICE_POOL_CAPACITY;
+constexpr uint8_t kNoVoice = 0xff;
+static_assert(WAVEX_VOICE_POOL_CAPACITY > 0 && WAVEX_VOICE_POOL_CAPACITY % 32 == 0 &&
+                  WAVEX_VOICE_POOL_CAPACITY <= 224,
+              "Voice Pool capacity must be a multiple of 32 below the uint8_t sentinels");
 
-// One bit per Instrument Pool storage slot. Fixed size; no allocation.
-class InstrumentSlotMask {
+// One bit per Voice Pool storage slot. Fixed size; no allocation.
+class VoiceSlotMask {
    public:
-    static constexpr uint8_t kWords = kInstrumentPoolCapacity / 32;
+    static constexpr uint8_t kWords = kVoicePoolCapacity / 32;
     constexpr bool Test(uint8_t slot) const {
-        return slot < kInstrumentPoolCapacity && (words_[slot / 32] >> (slot % 32)) & 1u;
+        return slot < kVoicePoolCapacity && (words_[slot / 32] >> (slot % 32)) & 1u;
     }
     constexpr void Set(uint8_t slot, bool on = true) {
-        if (slot >= kInstrumentPoolCapacity)
+        if (slot >= kVoicePoolCapacity)
             return;
         const uint32_t bit = uint32_t{1} << (slot % 32);
         words_[slot / 32] = on ? words_[slot / 32] | bit : words_[slot / 32] & ~bit;
@@ -37,13 +37,13 @@ class InstrumentSlotMask {
         if (i < kWords)
             words_[i] = value;
     }
-    constexpr bool operator==(const InstrumentSlotMask& other) const {
+    constexpr bool operator==(const VoiceSlotMask& other) const {
         for (uint8_t i = 0; i < kWords; ++i)
             if (words_[i] != other.words_[i])
                 return false;
         return true;
     }
-    constexpr bool operator!=(const InstrumentSlotMask& other) const { return !(*this == other); }
+    constexpr bool operator!=(const VoiceSlotMask& other) const { return !(*this == other); }
 
    private:
     uint32_t words_[kWords]{};

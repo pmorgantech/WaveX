@@ -28,7 +28,7 @@ class InputDispatcher {
 
     /// Queue rejections or polled events clipped to the int16 magnitude limit.
     /// A non-zero value means input
-    /// was lost - a keypress or detent the user made and the instrument never
+    /// was lost - a keypress or detent the user made and the voice never
     /// saw - so it belongs on the diagnostics page rather than nowhere, which
     /// is where it went before.
     uint32_t droppedEvents() const { return dropped_events_.load(std::memory_order_relaxed); }

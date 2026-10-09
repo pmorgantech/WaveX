@@ -1,14 +1,14 @@
 #pragma once
 #include "spi_protocol/protocol.h"
 namespace wavex_ui {
-class InstrumentTagsModel {
+class VoiceTagsModel {
    public:
     void Reset(uint8_t track) {
         *this = {};
         state_.track = track;
     }
     void Expect(uint32_t id) { expected_ = id; }
-    bool Accept(const WaveX::Protocol::InstZoneSyncMessage& state) {
+    bool Accept(const WaveX::Protocol::VoiceZoneSyncMessage& state) {
         if (!expected_ || state.request_id != expected_ || state.track != state_.track ||
             !state.revision || state.loaded > 1 || state.busy > 1)
             return false;
@@ -35,12 +35,12 @@ class InstrumentTagsModel {
     void Toggle(uint8_t tag) {
         if (!Ready() || tag >= 8)
             return;
-        draft_ ^= WaveX::InstrumentTags::Mask(tag);
+        draft_ ^= WaveX::VoiceTags::Mask(tag);
         dirty_ = draft_ != state_.tags;
     }
-    WaveX::Protocol::InstOpMessage Request(uint32_t id) const {
-        WaveX::Protocol::InstOpMessage request(
-            id, state_.track, WaveX::Protocol::INST_OP_SET_TAGS, "");
+    WaveX::Protocol::VoiceOpMessage Request(uint32_t id) const {
+        WaveX::Protocol::VoiceOpMessage request(
+            id, state_.track, WaveX::Protocol::VOICE_OP_SET_TAGS, "");
         request.tags = draft_;
         request.revision = state_.revision;
         return request;
@@ -48,7 +48,7 @@ class InstrumentTagsModel {
     void Sent(uint32_t id) { pending_ = id; }
 
    private:
-    WaveX::Protocol::InstZoneSyncMessage state_;
+    WaveX::Protocol::VoiceZoneSyncMessage state_;
     uint32_t expected_ = 0, pending_ = 0;
     uint8_t draft_ = 0;
     bool valid_ = false, dirty_ = false;

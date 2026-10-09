@@ -7,7 +7,7 @@
 namespace WaveX {
 namespace AudioEngine {
 
-// Main owns instrument/extras state and publishes complete per-Track values.
+// Main owns voice/extras state and publishes complete per-Track values.
 // The callback alone applies them to sounding voices. Coalescing is scoped to
 // one Track: an edit to another Track cannot replace an unconsumed update.
 class TrackLiveUpdates {

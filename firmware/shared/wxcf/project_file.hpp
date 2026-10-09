@@ -12,9 +12,9 @@ namespace ProjectFile {
 using PatternFile::Result;
 using namespace Sequencer;
 constexpr uint16_t kFileType = 6;
-constexpr uint16_t kVersion = 0x0201;    // 2.1: Instrument table sized by the Pool capacity
-constexpr uint16_t kVersion20 = 0x0200;  // 2.0: Project-owned Instruments, 32-slot table; read only
-constexpr uint32_t kInstrumentMaskBytes = InstrumentSlotMask::kWords * 4;
+constexpr uint16_t kVersion = 0x0201;    // 2.1: Voice table sized by the Pool capacity
+constexpr uint16_t kVersion20 = 0x0200;  // 2.0: Project-owned Voices, 32-slot table; read only
+constexpr uint32_t kVoiceMaskBytes = VoiceSlotMask::kWords * 4;
 constexpr uint32_t kMaxFileBytes = 8 * 1024 * 1024;
 constexpr uint32_t kHeadBytes = 36, kTrackBytes = 20, kPatternPrefixBytes = 44;
 constexpr uint32_t kPatternBytes =
@@ -23,7 +23,7 @@ constexpr uint32_t kSongPrefixBytes = 28;
 constexpr uint32_t kSceneBytes = 24 + kMaxTracks * 12;
 constexpr uint32_t kSampleEditBytes = 36;
 constexpr uint32_t kSampleBytes = Protocol::BROWSE_PATH_MAX + kSampleEditBytes;
-static_assert(kInstrumentMaskBytes <= kSceneBytes, "Instrument mask fits the codec chunk buffer");
+static_assert(kVoiceMaskBytes <= kSceneBytes, "Voice mask fits the codec chunk buffer");
 
 namespace detail {
 using Wxcf::detail::ReadU16LE;
@@ -41,7 +41,7 @@ inline float Float(const uint8_t* b) {
     return v;
 }
 inline bool Path(const char* path) {
-    // An empty path means no Instrument/Bank. Never accept truncated or
+    // An empty path means no Voice/Bank. Never accept truncated or
     // control-character-containing paths as a different file's identity.
     for (size_t i = 0; i < Protocol::BROWSE_PATH_MAX; ++i) {
         const auto c = static_cast<unsigned char>(path[i]);
@@ -135,20 +135,20 @@ inline bool DecodeSampleEdits(const uint8_t* b, ProjectSample& s) {
     s.preparation_flags = b[35];
     return b[32] <= 1 && Sample(s);
 }
-inline InstrumentSlotMask InstrumentMask(const Project& p) {
-    InstrumentSlotMask mask;
-    for (uint8_t i = 0; i < kInstrumentPoolCapacity; ++i)
-        if (p.instruments[i].path[0])
+inline VoiceSlotMask VoiceMask(const Project& p) {
+    VoiceSlotMask mask;
+    for (uint8_t i = 0; i < kVoicePoolCapacity; ++i)
+        if (p.voices[i].path[0])
             mask.Set(i);
     return mask;
 }
-inline bool InstrumentLinks(const Project& p) {
-    for (const auto& instrument: p.instruments)
-        if (!Path(instrument.path))
+inline bool VoiceLinks(const Project& p) {
+    for (const auto& voice: p.voices)
+        if (!Path(voice.path))
             return false;
     for (const auto& track: p.tracks)
-        if (track.instrument != kNoInstrument && (track.instrument >= kInstrumentPoolCapacity ||
-                                                  !p.instruments[track.instrument].path[0]))
+        if (track.voice != kNoVoice &&
+            (track.voice >= kVoicePoolCapacity || !p.voices[track.voice].path[0]))
             return false;
     return true;
 }
@@ -180,7 +180,7 @@ class Encoder {
         uint8_t b[kSceneBytes]{};
         if (phase_ == 0) {
             if (!detail::Head(p_) || !detail::Path(p_.bank_path) || !detail::Links(p_) ||
-                p_.sample_count > kMaxProjectSamples || !detail::InstrumentLinks(p_))
+                p_.sample_count > kMaxProjectSamples || !detail::VoiceLinks(p_))
                 return result_ = Result::Invalid;
             for (const auto& scene: p_.scenes)
                 if (!detail::Scene(scene))
@@ -223,7 +223,7 @@ class Encoder {
             const auto& t = p_.tracks[index_];
             if (!detail::Track(t))
                 return result_ = Result::Invalid;
-            b[0] = t.instrument;
+            b[0] = t.voice;
             b[1] = t.midi_in;
             b[2] = t.poly_limit;
             b[3] = t.priority;
@@ -348,21 +348,21 @@ class Encoder {
             return result_;
         }
         if (phase_ == 9) {
-            const auto mask = detail::InstrumentMask(p_);
-            for (uint8_t i = 0; i < InstrumentSlotMask::kWords; ++i)
+            const auto mask = detail::VoiceMask(p_);
+            for (uint8_t i = 0; i < VoiceSlotMask::kWords; ++i)
                 Wxcf::detail::WriteU32LE(b + i * 4, mask.Word(i));
-            if (!Chunk(6, b, kInstrumentMaskBytes))
+            if (!Chunk(6, b, kVoiceMaskBytes))
                 return result_ = Result::IoError;
             ++phase_;
             return result_;
         }
         if (phase_ == 10) {
-            while (index_ < kInstrumentPoolCapacity && !p_.instruments[index_].path[0])
+            while (index_ < kVoicePoolCapacity && !p_.voices[index_].path[0])
                 ++index_;
-            if (index_ == kInstrumentPoolCapacity)
+            if (index_ == kVoicePoolCapacity)
                 return result_ = Result::Done;
             if (!Chunk(static_cast<uint16_t>(0x600 + index_),
-                       p_.instruments[index_].path,
+                       p_.voices[index_].path,
                        Protocol::BROWSE_PATH_MAX))
                 return result_ = Result::IoError;
             ++index_;
@@ -417,10 +417,10 @@ class Decoder {
         p_.global_lfo = {};
         for (auto& track: p_.tracks) {
             track.arp = {};
-            track.instrument = kNoInstrument;
+            track.voice = kNoVoice;
         }
-        for (auto& instrument: p_.instruments)
-            instrument = {};
+        for (auto& voice: p_.voices)
+            voice = {};
         for (auto& pattern: p_.patterns)
             pattern.used = false;
         for (auto& song: p_.songs)
@@ -489,9 +489,8 @@ class Decoder {
         if (r == Wxcf::Result::EndOfFile) {
             return result_ = head_ && bank_ && global_lfo_ && arp_ && tracks_ == 0xffff &&
                                      detail::Head(p_) && detail::Links(p_) && samples_head_ &&
-                                     samples_read_ == p_.sample_count && instrument_head_ &&
-                                     instrument_mask_ == instruments_read_ &&
-                                     detail::InstrumentLinks(p_)
+                                     samples_read_ == p_.sample_count && voice_head_ &&
+                                     voice_mask_ == voices_read_ && detail::VoiceLinks(p_)
                                  ? Result::Done
                                  : Result::Invalid;
         }
@@ -527,23 +526,23 @@ class Decoder {
             bank_ = true;
         } else if (h.chunk_id == 6) {
             // 2.0 wrote 32 slots; its indices remain valid in the larger table.
-            const uint32_t bytes = version_ == kVersion20 ? 4 : kInstrumentMaskBytes;
-            if (instrument_head_ || !current || h.payload_len != bytes)
+            const uint32_t bytes = version_ == kVersion20 ? 4 : kVoiceMaskBytes;
+            if (voice_head_ || !current || h.payload_len != bytes)
                 return Fail(Result::Invalid);
             if (!Read(b, bytes))
                 return result_;
             for (uint8_t i = 0; i < bytes / 4; ++i)
-                instrument_mask_.SetWord(i, Wxcf::detail::ReadU32LE(b + i * 4));
-            instrument_head_ = true;
-        } else if (h.chunk_id >= 0x600 && h.chunk_id < 0x600 + kInstrumentPoolCapacity) {
+                voice_mask_.SetWord(i, Wxcf::detail::ReadU32LE(b + i * 4));
+            voice_head_ = true;
+        } else if (h.chunk_id >= 0x600 && h.chunk_id < 0x600 + kVoicePoolCapacity) {
             const auto i = static_cast<uint8_t>(h.chunk_id - 0x600);
-            if (!current || h.payload_len != Protocol::BROWSE_PATH_MAX || instruments_read_.Test(i))
+            if (!current || h.payload_len != Protocol::BROWSE_PATH_MAX || voices_read_.Test(i))
                 return Fail(Result::Invalid);
-            if (!Read(p_.instruments[i].path, Protocol::BROWSE_PATH_MAX))
+            if (!Read(p_.voices[i].path, Protocol::BROWSE_PATH_MAX))
                 return result_;
-            if (!p_.instruments[i].path[0] || !detail::Path(p_.instruments[i].path))
+            if (!p_.voices[i].path[0] || !detail::Path(p_.voices[i].path))
                 return Fail(Result::Invalid);
-            instruments_read_.Set(i);
+            voices_read_.Set(i);
         } else if (h.chunk_id == 4) {
             if (global_lfo_ || !current || h.payload_len != 8)
                 return Fail(Result::Invalid);
@@ -612,7 +611,7 @@ class Decoder {
             if (!Read(b, kTrackBytes))
                 return result_;
             auto& track = p_.tracks[t];
-            track.instrument = b[0];
+            track.voice = b[0];
             if (b[5] || b[6] || b[7])
                 return Fail(Result::Invalid);
             track.midi_in = b[1];
@@ -684,8 +683,8 @@ class Decoder {
         Fail(Result::IoError);
         return false;
     }
-    bool instrument_head_ = false;
-    InstrumentSlotMask instrument_mask_, instruments_read_;
+    bool voice_head_ = false;
+    VoiceSlotMask voice_mask_, voices_read_;
     uint16_t version_ = kVersion;
     bool arp_ = false;
     Wxcf::Reader reader_;

@@ -17,7 +17,7 @@ enum class RootGroup : uint8_t {
     None = 0,  ///< at the main menu
     Sample,
     Play,
-    Instrument,
+    Voice,
     Track,
     Mixer,
     Settings,
@@ -34,8 +34,8 @@ inline const char* rootGroupName(RootGroup group) {
             return "Sample";
         case RootGroup::Play:
             return "Play";
-        case RootGroup::Instrument:
-            return "Instrument";
+        case RootGroup::Voice:
+            return "Voice";
         case RootGroup::Track:
             return "Project";
         case RootGroup::Mixer:

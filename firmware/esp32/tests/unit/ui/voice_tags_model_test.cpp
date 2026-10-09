@@ -1,12 +1,12 @@
-#include "ui/instrument_tags_model.h"
+#include "ui/voice_tags_model.h"
 
 #include <gtest/gtest.h>
 using namespace WaveX::Protocol;
-TEST(InstrumentTagsModel, StagesMultipleTagsAndRejectsStaleTrackAndRevision) {
-    wavex_ui::InstrumentTagsModel m;
+TEST(VoiceTagsModel, StagesMultipleTagsAndRejectsStaleTrackAndRevision) {
+    wavex_ui::VoiceTagsModel m;
     m.Reset(2);
     m.Expect(10);
-    InstZoneSyncMessage state;
+    VoiceZoneSyncMessage state;
     state.track = 2;
     state.request_id = 9;
     state.loaded = 1;
@@ -24,7 +24,7 @@ TEST(InstrumentTagsModel, StagesMultipleTagsAndRejectsStaleTrackAndRevision) {
     EXPECT_EQ(edit.tags, 0x85);
     EXPECT_EQ(edit.revision, 7);
     EXPECT_EQ(edit.slot, 2);
-    EXPECT_EQ(edit.op, INST_OP_SET_TAGS);
+    EXPECT_EQ(edit.op, VOICE_OP_SET_TAGS);
     m.Sent(20);
     m.Toggle(1);
     EXPECT_EQ(m.Draft(), 0x85);

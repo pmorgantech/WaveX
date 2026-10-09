@@ -8,7 +8,7 @@
 
 namespace wavex_ui {
 // UI-owned confirmed control values. Correlation and freshness authorize edits;
-// retained display values alone never do. No default Instrument is invented.
+// retained display values alone never do. No default Voice is invented.
 class PlayControlsModel {
    public:
     void Reset(uint8_t track) {
@@ -26,12 +26,12 @@ class PlayControlsModel {
         state.sent_at = now;
         state.dirty = false;
     }
-    bool Accept(const WaveX::Protocol::InstEditSyncMessage& reply, uint32_t now) {
+    bool Accept(const WaveX::Protocol::VoiceEditSyncMessage& reply, uint32_t now) {
         if (!Matches(0, reply.request_id, reply.track))
             return false;
         auto& state = groups_[0];
         state.request = 0;
-        state.valid = reply.valid && !reply.busy && WaveX::Protocol::IsValidInstSound(reply.sound);
+        state.valid = reply.valid && !reply.busy && WaveX::Protocol::IsValidVoiceSound(reply.sound);
         if (!state.valid)
             return false;
         state.received_at = now;
@@ -42,13 +42,13 @@ class PlayControlsModel {
         values_[1] = Wire(reply.sound.resonance);
         return true;
     }
-    bool Accept(const WaveX::Protocol::InstModSyncMessage& reply, uint32_t now) {
+    bool Accept(const WaveX::Protocol::VoiceModSyncMessage& reply, uint32_t now) {
         if (!Matches(1, reply.request_id, reply.track))
             return false;
         auto& state = groups_[1];
         state.request = 0;
         const auto& env = reply.envelopes[0];
-        state.valid = reply.valid && !reply.busy && WaveX::Protocol::IsValidInstEnvelope(env);
+        state.valid = reply.valid && !reply.busy && WaveX::Protocol::IsValidVoiceEnvelope(env);
         if (!state.valid)
             return false;
         state.received_at = now;

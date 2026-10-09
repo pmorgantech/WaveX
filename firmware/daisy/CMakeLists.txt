@@ -128,7 +128,7 @@ set(FIRMWARE_SOURCES
     src/memory_sections.cpp
     src/audio/output_sink.hpp
     src/audio/voice_manager.hpp
-    src/audio/instrument.hpp
+    src/audio/voice.hpp
     src/audio/envelope.hpp
     src/audio/svf_filter.hpp
     src/cv/cv_cal.hpp

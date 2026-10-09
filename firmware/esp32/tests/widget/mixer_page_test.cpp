@@ -259,7 +259,7 @@ TEST_F(MixerPageTest, MetersRenewWhileVisibleAndClearStaleLevels) {
 esp_err_t inter_mcu_send_project_op(const WaveX::Protocol::ProjectOpMessage&) {
     return ESP_OK;
 }
-TEST_F(MixerPageTest, ShowsKnownInstrumentBindingAndFallsBackWhenUnbound) {
+TEST_F(MixerPageTest, ShowsKnownVoiceBindingAndFallsBackWhenUnbound) {
     binding_known[0] = true;
     std::strncpy(bindings[0].name, "Kit A", sizeof(bindings[0].name) - 1);
     Advance();

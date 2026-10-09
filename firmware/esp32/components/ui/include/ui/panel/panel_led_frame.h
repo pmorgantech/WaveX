@@ -45,7 +45,7 @@ inline PanelLedFrame BuildPanelLedFrame(const PanelLedInputs& input) {
     set(PanelLed::Shift, input.shifted ? bright : 0);
     const RootGroup groups[]{RootGroup::Sample,
                              RootGroup::Play,
-                             RootGroup::Instrument,
+                             RootGroup::Voice,
                              RootGroup::Track,
                              RootGroup::Mixer,
                              RootGroup::Settings};

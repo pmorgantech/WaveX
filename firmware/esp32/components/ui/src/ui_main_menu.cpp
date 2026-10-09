@@ -14,7 +14,6 @@
 #include "ui/ui_cv_cal_page.h"
 #include "ui/ui_diagnostics_page.h"
 #include "ui/ui_global_lfo_page.h"
-#include "ui/ui_instrument_page.h"
 #include "ui/ui_pattern_slots_page.h"
 #include "ui/ui_play_page.h"
 #include "ui/ui_pool_page.h"
@@ -29,6 +28,7 @@
 #include "ui/ui_song_page.h"
 #include "ui/ui_system_info_page.h"
 #include "ui/ui_tab_host_page.h"
+#include "ui/ui_voice_page.h"
 
 #include <cstdio>
 #include <cstring>
@@ -163,7 +163,7 @@ class RootMenuPage : public UIMenuPage {
                    []() { UINavigator::instance().push(createProjectFilesPage()); }};
         keys[3] = {"Patterns", []() { UINavigator::instance().push(createPatternSlotsPage()); }};
         keys[4] = {"Songs", []() { UINavigator::instance().push(createSongPage()); }};
-        keys[5] = {"Sounds", []() { UINavigator::instance().push(createPoolPage()); }};
+        keys[5] = {"Voices", []() { UINavigator::instance().push(createPoolPage()); }};
         return keys;
     }
 };
@@ -177,8 +177,8 @@ const char* jumpKeyHint(RootGroup group) {
             return panelKeyName(PanelKey::JumpSample);
         case RootGroup::Play:
             return panelKeyName(PanelKey::JumpPlay);
-        case RootGroup::Instrument:
-            return panelKeyName(PanelKey::JumpInstrument);
+        case RootGroup::Voice:
+            return panelKeyName(PanelKey::JumpVoice);
         case RootGroup::Track:
             return panelKeyName(PanelKey::JumpTrack);
         case RootGroup::Mixer:
@@ -200,10 +200,10 @@ std::shared_ptr<UIPage> createMainMenu() {
     // are one code path. The pages come from the factories
     // initNavigationSystem() registers, not from here.
     //
-    // Instrument is a tab group too, but one page builds its own tabview
-    // rather than a UITabHostPage: its five stages share the Instrument being
+    // Voice is a tab group too, but one page builds its own tabview
+    // rather than a UITabHostPage: its five stages share the Voice being
     // edited, so the header and status line have to outlive a tab switch. See
-    // UIInstrumentPage.
+    // UIVoicePage.
     //
     // Context reads the shared backend snapshots; no page-local mirror.
     // Separator is ASCII "/" and not a middle dot: LVGL's built-in Montserrat
@@ -215,9 +215,9 @@ std::shared_ptr<UIPage> createMainMenu() {
         const char* purpose;
         RootGroup group;
     } kItems[] = {
-        {"Project", "Tracks / Instruments / MIDI", RootGroup::Track},
+        {"Project", "Tracks / Voices / MIDI", RootGroup::Track},
         {"Mixer", "Level / Pan / Mute / Solo / Master", RootGroup::Mixer},
-        {"Instrument", "Browse / Edit sound", RootGroup::Instrument},
+        {"Voice", "Browse / Edit sound", RootGroup::Voice},
         {"Play", "Pads / Keys", RootGroup::Play},
         {"Sequencer", "Steps / Tempo / Swing", RootGroup::Sequencer},
         {"Sample", "Manage / Browse / Edit / Record", RootGroup::Sample},
@@ -253,15 +253,15 @@ std::shared_ptr<UIPage> createMainMenu() {
                 snprintf(text, sizeof(text), "%u resident", count);
                 return std::string(text);
             };
-        } else if (group == RootGroup::Instrument) {
+        } else if (group == RootGroup::Voice) {
             context = []() {
                 if (!inter_mcu_backend_link_alive())
-                    return std::string("Instrument unavailable");
+                    return std::string("Voice unavailable");
                 const auto track = getCurrentTrack();
                 inter_mcu_request_track_binding(track);
                 WaveX::Protocol::TrackBindingMessage binding;
                 if (!inter_mcu_get_track_binding(track, &binding, 3000))
-                    return std::string("Instrument: checking");
+                    return std::string("Voice: checking");
                 char text[64];
                 const char* name = binding.state == WaveX::Protocol::TRACK_BINDING_EMPTY ? "Empty"
                                    : binding.state == WaveX::Protocol::TRACK_BINDING_LOADING

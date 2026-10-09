@@ -124,7 +124,7 @@ struct UiRequest {
 };
 std::atomic<ReqState> s_req_state{ReqState::Idle};
 UiRequest s_req;
-// Common navigation/softkey fields plus the full Instrument state can
+// Common navigation/softkey fields plus the full Voice state can
 // exceed 640 bytes. Keep this mailbox static, outside the UI task stack.
 char s_reply[1024];
 std::atomic<uint32_t> s_reply_dropped{0};

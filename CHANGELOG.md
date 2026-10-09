@@ -13,6 +13,7 @@ versioning and release process.
 
 ### Changed
 
+- The stored sound recipe is renamed Instrument to Voice throughout the firmware: wire messages `MSG_VOICE_*` (`PROTOCOL_VERSION` 17, numeric ids unchanged), the `Wxv` codec, `.wxv` files, the Voice Pool and the UI. `.wxi` files are no longer listed or read. Stage 2b of the Voice/Preset roadmap.
 - Engine voice renamed to voice instance (`VoiceInstance`,
   `WAVEX_NUM_VOICE_INSTANCES`), with matching UI wording ("note" for the
   limit). No behaviour change. Stage 2a of the Voice/Preset roadmap.

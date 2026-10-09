@@ -54,7 +54,7 @@ def test_matrix_destination_preview_undo_and_wxi(
     _wait_osc(daisy, 0, completed=899002, busy=0, error=0)
     esp.home()
     daisy.bind_track(0, 0)
-    _instrument(daisy, 899003, 2, "0:/wavex/instruments/" + name + ".wxi")
+    _instrument(daisy, 899003, 2, "0:/wavex/voices/" + name + ".wxv")
     _wait_osc(daisy, 0, busy=0, valid=1, zones=1)
     route = daisy.cmd("MOD", 0, 7)
     assert route["destination"] == str(destination)

@@ -228,11 +228,11 @@ function(add_wavex_test test_source)
         )
     endif()
 
-    # instrument.hpp is header-only and HAL-free (zone model + resolution over
+    # voice.hpp is header-only and HAL-free (zone model + resolution over
     # voice_manager.hpp's VoiceTriggerParams, no daisy_seed.h include).
-    if(test_name STREQUAL "instrument_test")
+    if(test_name STREQUAL "voice_test")
         target_sources(${test_name} PRIVATE
-            ${CMAKE_CURRENT_SOURCE_DIR}/../src/audio/instrument.hpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../src/audio/voice.hpp
         )
     endif()
 
@@ -253,11 +253,11 @@ function(add_wavex_test test_source)
         )
     endif()
 
-    # instrument_map.hpp is header-only and HAL-free: it maps the shared .wxi
-    # document onto the engine's Instrument and back, no FatFs in sight.
-    if(test_name STREQUAL "instrument_map_test")
+    # voice_map.hpp is header-only and HAL-free: it maps the shared .wxv
+    # document onto the engine's Voice and back, no FatFs in sight.
+    if(test_name STREQUAL "voice_map_test")
         target_sources(${test_name} PRIVATE
-            ${CMAKE_CURRENT_SOURCE_DIR}/../src/audio/instrument_map.hpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../src/audio/voice_map.hpp
         )
     endif()
 

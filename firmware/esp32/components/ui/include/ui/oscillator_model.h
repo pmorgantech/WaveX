@@ -8,8 +8,8 @@ namespace wavex_ui {
 // Backend snapshot plus a coalesced outgoing preview. The backend retains
 // the Apply/Revert baseline; this model only tracks delivery.
 class OscillatorModel {
-    using State = WaveX::Protocol::InstOscSyncMessage;
-    using Settings = WaveX::Protocol::InstOscSettings;
+    using State = WaveX::Protocol::VoiceOscSyncMessage;
+    using Settings = WaveX::Protocol::VoiceOscSettings;
 
    public:
     void Reset(uint8_t track) {
@@ -105,14 +105,14 @@ class OscillatorModel {
         conflict_ = false;
         return true;
     }
-    WaveX::Protocol::InstOscOpMessage Request(uint32_t id,
-                                              uint8_t op,
-                                              uint8_t playback = 0xFF) const {
-        WaveX::Protocol::InstOscOpMessage request;
+    WaveX::Protocol::VoiceOscOpMessage Request(uint32_t id,
+                                               uint8_t op,
+                                               uint8_t playback = 0xFF) const {
+        WaveX::Protocol::VoiceOscOpMessage request;
         request.request_id = id;
         request.revision = state_.revision;
         request.track = state_.track;
-        request.playback = op == WaveX::Protocol::INST_OSC_SET_PLAYBACK
+        request.playback = op == WaveX::Protocol::VOICE_OSC_SET_PLAYBACK
                                ? (WaveX::Audio::Playback::Valid(playback)
                                       ? playback
                                       : WaveX::Audio::Playback::Next(state_.playback))

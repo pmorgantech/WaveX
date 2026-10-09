@@ -80,7 +80,7 @@ void UIPadSoundPage::onTrackChanged() {
 void UIPadSoundPage::read() {
     if (!alive_)
         return;
-    InstPadSoundOpMessage request{nextId(), getCurrentTrack(), pad_, PAD_SOUND_GET, 0, 0};
+    VoicePadSoundOpMessage request{nextId(), getCurrentTrack(), pad_, PAD_SOUND_GET, 0, 0};
     if (inter_mcu_send_pad_sound(request) == ESP_OK)
         model_.Expect(request.request_id);
     read_at_ = lv_tick_get();
@@ -94,7 +94,7 @@ void UIPadSoundPage::service() {
         if (alive)
             read();
     }
-    InstPadSoundSyncMessage received;
+    VoicePadSoundSyncMessage received;
     const auto completed = model_.Snapshot().completed_request_id;
     if (alive_ && inter_mcu_get_pad_sound(&received) && model_.Accept(received) &&
         model_.Pending() && received.completed_request_id != completed)
@@ -108,7 +108,7 @@ void UIPadSoundPage::service() {
         timed_out_ = true;
         read();
     }
-    InstPadSoundOpMessage request;
+    VoicePadSoundOpMessage request;
     if (alive_ && model_.Next(nextId(), request)) {
         if (inter_mcu_send_pad_sound(request) != ESP_OK)
             model_.SendFailed();
@@ -139,17 +139,17 @@ void UIPadSoundPage::render() {
     const char* message = !alive_                    ? "Audio engine disconnected"
                           : !model_.Valid()          ? "Reading pad..."
                           : !model_.Snapshot().valid ? "Assign a sample to this pad in Pad Map."
-                          : model_.Snapshot().busy   ? "Instrument loader busy."
+                          : model_.Snapshot().busy   ? "Voice loader busy."
                           : model_.Pending()         ? "Applying pad sound..."
                           : timed_out_ ? "Edit not confirmed. Values shown follow the audio engine."
                           : model_.Error()        ? "Edit rejected. Check the pad and try again."
                           : model_.Snapshot().own ? "Pad override"
-                                                  : "Using Instrument settings";
+                                                  : "Using Voice settings";
     char status[320];
     std::snprintf(status,
                   sizeof(status),
                   "%s\n\nDrag a value to edit this pad. Changes apply to subsequent hits.\n"
-                  "Resonance follows the Instrument. One-shot pads ignore note-off release.\n"
+                  "Resonance follows the Voice. One-shot pads ignore note-off release.\n"
                   "Inherit restores all inherited settings. Save the kit from Pad Map.",
                   message);
     text(status_, status);
@@ -200,7 +200,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadSoundPage::getSoftkeys() {
     keys[0] = {"Back", [] { UINavigator::instance().pop(); }, !model_.Pending(), "Applying edit"};
     keys[1] = {"Audition",
                [this] {
-                   inter_mcu_audition_note(INST_PAD_FIRST_NOTE + pad_,
+                   inter_mcu_audition_note(VOICE_PAD_FIRST_NOTE + pad_,
                                            100,
                                            getCurrentTrack(),
                                            WaveX::Comm::NoteSource::PadSound);

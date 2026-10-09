@@ -1,5 +1,5 @@
 // Unit tests for VoiceFilter (src/audio/voice_filter.hpp): the per-voice
-// filter that each Instrument switches between the first-party TPT SVF and
+// filter that each Voice switches between the first-party TPT SVF and
 // the ZDF ladder. What is pinned is the contract the voice path
 // relies on being the same whichever topology is selected - exact bypass at
 // or above Nyquist, a real filter below it, callback-safe tuning while

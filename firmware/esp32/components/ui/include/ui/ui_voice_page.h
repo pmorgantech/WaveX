@@ -1,15 +1,15 @@
-// WaveX Instrument editor
+// WaveX Voice editor
 #pragma once
 #include "components/encoder_strip.h"
 #include "components/ui_dial.h"
 #include "components/ui_value_tile.h"
 #include "input_event.h"
-#include "instrument_edit_model.h"
 #include "lfo_model.h"
 #include "modulator_model.h"
 #include "oscillator_model.h"
 #include "spi_protocol/protocol.h"
 #include "ui_page.h"
+#include "voice_edit_model.h"
 
 #include <array>
 #include <cstdint>
@@ -17,11 +17,11 @@
 
 namespace wavex_ui {
 
-// Shared Instrument stages. Oscillator controls use revisioned backend snapshots;
+// Shared Voice stages. Oscillator controls use revisioned backend snapshots;
 // all sound settings audition immediately with a backend-owned Apply/Revert point.
-class UIInstrumentPage : public UIPage {
+class UIVoicePage : public UIPage {
    public:
-    const char* name() const override { return "Instrument"; }
+    const char* name() const override { return "Voice"; }
 
     void onEnter(lv_obj_t* parent) override;
     void onExit() override;
@@ -36,7 +36,7 @@ class UIInstrumentPage : public UIPage {
     bool consoleCommand(const char* args, char* reply, size_t cap) override;
     const char* contextLine() const override { return context_line_; }
 
-    // Tabs share the selected Instrument.
+    // Tabs share the selected Voice.
     enum class Stage : uint8_t { Oscillator = 0, Envelopes, Amp, Filter, Mod, Lfo, Tags, kCount };
 
    private:
@@ -104,7 +104,7 @@ class UIInstrumentPage : public UIPage {
     void serviceLfo();
     void selectLfo(int index);
     void refreshLfo();
-    InstrumentEditModel sound_;
+    VoiceEditModel sound_;
     uint8_t display_track_ = 0, requested_action_ = 0;
     uint32_t sound_read_at_ = 0, sound_pending_at_ = 0, action_read_id_ = 0;
     bool track_change_pending_ = false;
@@ -175,6 +175,6 @@ class UIInstrumentPage : public UIPage {
     int paramsForStage(Stage s, Param* out, int max) const;
 };
 
-std::shared_ptr<UIPage> createInstrumentPage();
+std::shared_ptr<UIPage> createVoicePage();
 
 }  // namespace wavex_ui

@@ -9,7 +9,7 @@ TEST(LfoModel, RapidPreviewKeepsLatestValueAndOtherLfo) {
     LfoModel m;
     m.Reset(3);
     m.Expect(10);
-    InstLfoSyncMessage s;
+    VoiceLfoSyncMessage s;
     s.request_id = 10;
     s.track = 3;
     s.revision = 7;
@@ -34,13 +34,13 @@ TEST(LfoModel, RapidPreviewKeepsLatestValueAndOtherLfo) {
     EXPECT_FALSE(m.Dirty());
     ASSERT_TRUE(m.Select(1));
     EXPECT_EQ(m.Value(5), 250);
-    EXPECT_TRUE(IsValidInstLfoOp(m.Request(13)));
+    EXPECT_TRUE(IsValidVoiceLfoOp(m.Request(13)));
 }
 TEST(LfoModel, RejectsWrongIdentityAndNonfiniteReadback) {
     LfoModel m;
     m.Reset(3);
     m.Expect(10);
-    InstLfoSyncMessage s;
+    VoiceLfoSyncMessage s;
     s.request_id = 9;
     s.track = 3;
     s.revision = 7;
@@ -65,7 +65,7 @@ TEST(LfoModel, RejectionAndExternalReplacementRestoreAuthoritativeSettings) {
     LfoModel m;
     m.Reset(0);
     m.Expect(10);
-    InstLfoSyncMessage s;
+    VoiceLfoSyncMessage s;
     s.request_id = 10;
     s.revision = 7;
     s.valid = 1;
@@ -93,7 +93,7 @@ TEST(LfoModel, RejectionAndExternalReplacementRestoreAuthoritativeSettings) {
 TEST(LfoModel, SyncRateSelectsMusicalDurationAndRetainsHz) {
     LfoModel m;
     m.Expect(1);
-    InstLfoSyncMessage s;
+    VoiceLfoSyncMessage s;
     s.request_id = s.revision = s.valid = 1;
     s.values[0].rate_hz = .01f;
     ASSERT_TRUE(m.Accept(s));
@@ -113,7 +113,7 @@ TEST(LfoModel, SyncRateSelectsMusicalDurationAndRetainsHz) {
 TEST(LfoModel, LogarithmicRateAdjustmentSpansFourDecadesAndDoesNotStickAtMinimum) {
     LfoModel m;
     m.Expect(1);
-    InstLfoSyncMessage s;
+    VoiceLfoSyncMessage s;
     s.request_id = s.revision = s.valid = 1;
     s.values[0].rate_hz = .01f;
     ASSERT_TRUE(m.Accept(s));

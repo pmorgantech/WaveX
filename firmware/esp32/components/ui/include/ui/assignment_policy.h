@@ -7,7 +7,7 @@
 namespace wavex_ui {
 // UI-owned consent for one selected Pool sample and one displayed Track binding.
 // Missing/stale readback is Unknown, never an empty Track. Names are part of the
-// wire binding identity; this policy does not invent a backend Instrument ID.
+// wire binding identity; this policy does not invent a backend Voice ID.
 class AssignmentPolicy {
    public:
     enum class Decision { Unknown, Loading, Confirm, Ready };
@@ -54,7 +54,7 @@ class AssignmentPolicy {
                          size_t cap) {
         using namespace WaveX::Protocol;
         if (b.state == TRACK_BINDING_PATCH || b.state == TRACK_BINDING_LOADING)
-            std::snprintf(out, cap, "Instrument %.23s", b.name[0] ? b.name : "(unnamed)");
+            std::snprintf(out, cap, "Voice %.23s", b.name[0] ? b.name : "(unnamed)");
         else if (b.state == TRACK_BINDING_SAMPLE)
             std::snprintf(
                 out, cap, "sample %.32s", sample && sample->name[0] ? sample->name : "(unnamed)");

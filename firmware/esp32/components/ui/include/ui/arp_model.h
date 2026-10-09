@@ -18,7 +18,7 @@ class ArpModel {
         pending_ = expected_ = id;
         sent_ = desired_;
     }
-    bool Accept(const WaveX::Protocol::InstArpSyncMessage& s) {
+    bool Accept(const WaveX::Protocol::VoiceArpSyncMessage& s) {
         if (!expected_ || s.request_id != expected_ || s.track != state_.track || !s.revision ||
             s.valid > 1 || s.busy > 1 || !WaveX::Arp::Valid(s.value) ||
             (valid_ && static_cast<int32_t>(s.revision - state_.revision) < 0))
@@ -108,18 +108,18 @@ class ArpModel {
         dirty_ = !WaveX::Arp::Equal(desired_, state_.value);
         return true;
     }
-    WaveX::Protocol::InstArpOpMessage Request(uint32_t id, bool get = false) const {
-        WaveX::Protocol::InstArpOpMessage m;
+    WaveX::Protocol::VoiceArpOpMessage Request(uint32_t id, bool get = false) const {
+        WaveX::Protocol::VoiceArpOpMessage m;
         m.request_id = id;
         m.revision = state_.revision;
         m.track = state_.track;
-        m.op = get ? WaveX::Protocol::INST_ARP_GET : WaveX::Protocol::INST_ARP_SET;
+        m.op = get ? WaveX::Protocol::VOICE_ARP_GET : WaveX::Protocol::VOICE_ARP_SET;
         m.value = desired_;
         return m;
     }
 
    private:
-    WaveX::Protocol::InstArpSyncMessage state_;
+    WaveX::Protocol::VoiceArpSyncMessage state_;
     WaveX::Arp::Config desired_, sent_;
     uint32_t expected_ = 0, pending_ = 0;
     bool valid_ = false, dirty_ = false;

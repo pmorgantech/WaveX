@@ -30,10 +30,10 @@ class UIPadMapPage : public UIPage {
     void renderZoneMap();
     void adjustKey(uint8_t field, int delta);
     void applyKeys();
-    bool sendKey(WaveX::Protocol::InstKeyMapOpMessage request);
+    bool sendKey(WaveX::Protocol::VoiceKeyMapOpMessage request);
     bool keyDirty() const { return keyboard_ && key_model_.Dirty(); }
     uint8_t newOp() const {
-        return keyboard_ ? WaveX::Protocol::INST_OP_NEW_KEYBOARD : WaveX::Protocol::INST_OP_NEW;
+        return keyboard_ ? WaveX::Protocol::VOICE_OP_NEW_KEYBOARD : WaveX::Protocol::VOICE_OP_NEW;
     }
     uint16_t selectedSample() const {
         return keyboard_ ? key_model_.Draft().sample_id : map_.pads[selected_].sample_id;
@@ -63,7 +63,7 @@ class UIPadMapPage : public UIPage {
     void service();
     void render();
     void read();
-    bool send(WaveX::Protocol::InstOpMessage request);
+    bool send(WaveX::Protocol::VoiceOpMessage request);
     void select(uint8_t pad, bool audition);
     void setPad(uint16_t sample, uint8_t choke);
     void showNames(uint8_t op);
@@ -103,7 +103,7 @@ class UIPadMapPage : public UIPage {
     NameSheet name_sheet_{};
     lv_obj_t* hint_ = nullptr;  ///< the one status/hint line above the softkeys
     lv_timer_t* timer_ = nullptr;
-    WaveX::Protocol::InstZoneSyncMessage map_{};
+    WaveX::Protocol::VoiceZoneSyncMessage map_{};
     View view_ = View::Pads;
     uint8_t selected_ = 0, name_op_ = 0;
     bool save_with_samples_ = false;

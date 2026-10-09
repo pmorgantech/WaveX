@@ -6,7 +6,7 @@ TEST(PlayControlsModel, RejectsStaleIdentityAndExpiresConfirmedValues) {
     wavex_ui::PlayControlsModel model;
     model.Reset(2);
     model.Requested(0, 10, 100);
-    InstEditSyncMessage reply;
+    VoiceEditSyncMessage reply;
     reply.request_id = 9;
     reply.track = 2;
     reply.valid = 1;
@@ -27,7 +27,7 @@ TEST(PlayControlsModel, RejectsStaleIdentityAndExpiresConfirmedValues) {
 TEST(PlayControlsModel, EditInvalidatesReadinessAndOldOutstandingReply) {
     wavex_ui::PlayControlsModel model;
     model.Requested(0, 1, 0);
-    InstEditSyncMessage reply;
+    VoiceEditSyncMessage reply;
     reply.request_id = 1;
     reply.valid = 1;
     ASSERT_TRUE(model.Accept(reply, 1));
@@ -41,7 +41,7 @@ TEST(PlayControlsModel, EditInvalidatesReadinessAndOldOutstandingReply) {
 TEST(PlayControlsModel, EnvelopeReadbackAndWireRangeAreExplicit) {
     wavex_ui::PlayControlsModel model;
     model.Requested(1, 42, 0);
-    InstModSyncMessage reply;
+    VoiceModSyncMessage reply;
     reply.request_id = 42;
     reply.valid = 1;
     reply.envelopes[0] = {.501f, .101f, .25f, 12.f};

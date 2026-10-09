@@ -21,7 +21,7 @@ namespace wavex_ui {
 // (ui/ui_sample_browser.h) pulls in FreeRTOS types that are not buildable on
 // the widget-test host (see tests/widget/track_page_test.cpp), and nothing
 // else from it is needed.
-std::shared_ptr<UIPage> createInstrumentBrowserPage();
+std::shared_ptr<UIPage> createVoiceBrowserPage();
 using namespace WaveX::Protocol;
 namespace {
 // WaveX UI v2 project.html mock: a fixed 200px detail row below the 4x4
@@ -423,9 +423,9 @@ void UITrackPage::render() {
                                                                     : "Unnamed";
         labelSet(c.inst, name);
         const bool bound = known && binding.state != TRACK_BINDING_EMPTY;
-        const auto inst_color = bound ? UI_COLOR_FG : UI_COLOR_DIMMER;
-        if (!lv_color_eq(lv_obj_get_style_text_color(c.inst, LV_PART_MAIN), inst_color))
-            lv_obj_set_style_text_color(c.inst, inst_color, 0);
+        const auto voice_color = bound ? UI_COLOR_FG : UI_COLOR_DIMMER;
+        if (!lv_color_eq(lv_obj_get_style_text_color(c.inst, LV_PART_MAIN), voice_color))
+            lv_obj_set_style_text_color(c.inst, voice_color, 0);
 
         // Level is only fetched for the selected Track (the existing single-
         // Track mix_ poll); the other fifteen cards show "the level when
@@ -513,7 +513,7 @@ void UITrackPage::render() {
             ? "Audio engine disconnected"
             : (!model_.Valid()
                    ? "Reading Track settings..."
-                   : (s.busy ? "Instrument loading..."
+                   : (s.busy ? "Voice loading..."
                              : (!mix_.Valid() ? "Reading mixer settings..."
                                               : "Tap a card to select a Track. Tap a control or "
                                                 "click encoder to focus."))));
@@ -529,14 +529,14 @@ std::array<Softkey, NUM_SOFTKEYS> UITrackPage::getSoftkeys() {
     k[0] = {"Back", [] { UINavigator::instance().pop(); }};
     k[1] = Softkey{"Assign",
                    [] {
-                       if (auto page = createInstrumentBrowserPage())
+                       if (auto page = createVoiceBrowserPage())
                            UINavigator::instance().push(page);
                    },
                    true,
                    "",
                    false,
                    SoftkeyRole::Primary};
-    k[2] = {"Edit sound", [] { UINavigator::instance().jumpToRoot(RootGroup::Instrument); }};
+    k[2] = {"Edit sound", [] { UINavigator::instance().jumpToRoot(RootGroup::Voice); }};
     k[3] = {"Polyphony", [] {
                 UINavigator::instance().push(createAllocationPage(WaveX::Protocol::ALLOC_TRACK));
             }};

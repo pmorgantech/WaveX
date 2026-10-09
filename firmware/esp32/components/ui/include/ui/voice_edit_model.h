@@ -7,12 +7,12 @@
 namespace wavex_ui {
 // UI-task-owned delivery state. Audible values and the undo point belong to
 // the backend. Rapid changes are coalesced without discarding the final value.
-class InstrumentEditModel {
-    using State = WaveX::Protocol::InstEditSyncMessage;
-    using Sound = WaveX::Protocol::InstSoundSettings;
+class VoiceEditModel {
+    using State = WaveX::Protocol::VoiceEditSyncMessage;
+    using Sound = WaveX::Protocol::VoiceSoundSettings;
 
-    // The Instrument-owned filter identity that travels beside the sound
-    // values in INST_EDIT_FILTER_SETTINGS: mode, topology, slope, drive.
+    // The Voice-owned filter identity that travels beside the sound
+    // values in VOICE_EDIT_FILTER_SETTINGS: mode, topology, slope, drive.
     struct Filter {
         uint8_t type = 0, topology = 0, slope = 0;
         float drive = 0;
@@ -55,11 +55,11 @@ class InstrumentEditModel {
         if (!expected_ || s.request_id != expected_ || s.track != state_.track || !s.revision ||
             s.valid > 1 || s.busy > 1 || s.dirty > 1 || s.reserved || s.reserved_tail[0] ||
             s.reserved_tail[1] || s.reserved_tail[2] ||
-            s.filter_type > WaveX::Protocol::INST_FILTER_NOTCH ||
-            s.filter_topology >= WaveX::Protocol::INST_FILTER_TOPOLOGY_COUNT ||
-            s.filter_slope > WaveX::Protocol::INST_FILTER_SLOPE_24 ||
-            !WaveX::Protocol::IsValidInstFilterDrive(s.filter_drive) ||
-            !WaveX::Protocol::IsValidInstSound(s.sound))
+            s.filter_type > WaveX::Protocol::VOICE_FILTER_NOTCH ||
+            s.filter_topology >= WaveX::Protocol::VOICE_FILTER_TOPOLOGY_COUNT ||
+            s.filter_slope > WaveX::Protocol::VOICE_FILTER_SLOPE_24 ||
+            !WaveX::Protocol::IsValidVoiceFilterDrive(s.filter_drive) ||
+            !WaveX::Protocol::IsValidVoiceSound(s.sound))
             return false;
         State previous = state_;
         if (valid_ && std::memcmp(&previous, &s, sizeof(s)) == 0)
@@ -72,7 +72,7 @@ class InstrumentEditModel {
         valid_ = true;
         if (completed)
             pending_ = 0;
-        if (completed && queued && !s.error && pending_op_ >= WaveX::Protocol::INST_EDIT_FILTER)
+        if (completed && queued && !s.error && pending_op_ >= WaveX::Protocol::VOICE_EDIT_FILTER)
             outgoing_ = desired_filter_ != Filter::Of(s) ||
                         std::memcmp(&desired_, &s.sound, sizeof(Sound)) != 0;
         else if (completed || replaced || (!pending_ && !outgoing_)) {
@@ -83,7 +83,7 @@ class InstrumentEditModel {
         return true;
     }
     // UI units: cutoff/resonance retain the existing 16-bit dial domain;
-    // gain, pan and drive use thousandths and keep the saved Instrument range.
+    // gain, pan and drive use thousandths and keep the saved Voice range.
     // Fields: 0 cutoff, 1 resonance, 2 gain, 3 pan, 4 filter mode, 5 topology,
     // 6 slope (0 = 12 dB, 1 = 24 dB), 7 drive.
     int Value(uint8_t field) const {
@@ -107,8 +107,8 @@ class InstrumentEditModel {
     }
     bool Set(uint8_t field, int value) {
         if (!Editable() || field > 7 || value < 0 ||
-            value > (field == 6   ? WaveX::Protocol::INST_FILTER_SLOPE_24
-                     : field == 5 ? WaveX::Protocol::INST_FILTER_TOPOLOGY_COUNT - 1
+            value > (field == 6   ? WaveX::Protocol::VOICE_FILTER_SLOPE_24
+                     : field == 5 ? WaveX::Protocol::VOICE_FILTER_TOPOLOGY_COUNT - 1
                      : field == 4 ? 3
                      : field < 2  ? 65535
                      : field == 2 ? 64000
@@ -130,20 +130,20 @@ class InstrumentEditModel {
             desired_filter_.slope = static_cast<uint8_t>(value);
         if (field == 7)
             desired_filter_.drive = value / 1000.f;
-        operation_ = field < 2 || field >= 4 ? WaveX::Protocol::INST_EDIT_FILTER_SETTINGS
-                                             : WaveX::Protocol::INST_EDIT_AMP;
+        operation_ = field < 2 || field >= 4 ? WaveX::Protocol::VOICE_EDIT_FILTER_SETTINGS
+                                             : WaveX::Protocol::VOICE_EDIT_AMP;
         outgoing_ = desired_filter_ != Filter::Of(state_) ||
                     std::memcmp(&desired_, &state_.sound, sizeof(Sound)) != 0;
         return true;
     }
-    WaveX::Protocol::InstEditOpMessage Request(uint32_t id, uint8_t op) const {
-        WaveX::Protocol::InstEditOpMessage r;
+    WaveX::Protocol::VoiceEditOpMessage Request(uint32_t id, uint8_t op) const {
+        WaveX::Protocol::VoiceEditOpMessage r;
         r.request_id = id;
         r.revision = state_.revision;
         r.track = state_.track;
         r.op = op;
         r.sound = desired_;
-        if (op == WaveX::Protocol::INST_EDIT_FILTER_SETTINGS) {
+        if (op == WaveX::Protocol::VOICE_EDIT_FILTER_SETTINGS) {
             r.filter_type = desired_filter_.type;
             r.filter_topology = desired_filter_.topology;
             r.filter_slope = desired_filter_.slope;

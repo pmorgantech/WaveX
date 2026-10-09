@@ -131,17 +131,17 @@ void StatisticsManager::increment_packet_stat(uint8_t packet_type) {
         case WaveX::Protocol::MSG_MIX_METERS:
         case WaveX::Protocol::MSG_MIX_STATE:
         case WaveX::Protocol::MSG_TRACK_STATE:
-        case WaveX::Protocol::MSG_INST_OSC_SYNC:
+        case WaveX::Protocol::MSG_VOICE_OSC_SYNC:
         case WaveX::Protocol::MSG_ALLOC_SYNC:
-        case WaveX::Protocol::MSG_INST_EDIT_SYNC:
-        case WaveX::Protocol::MSG_INST_MOD_SYNC:
+        case WaveX::Protocol::MSG_VOICE_EDIT_SYNC:
+        case WaveX::Protocol::MSG_VOICE_MOD_SYNC:
         case WaveX::Protocol::MSG_SEQ_LOCK_NOTICE:
         case WaveX::Protocol::MSG_GLOBAL_LFO_SYNC:
-        case WaveX::Protocol::MSG_INST_ARP_SYNC:
-        case WaveX::Protocol::MSG_INST_LFO_SYNC:
-        case WaveX::Protocol::MSG_INST_KEY_MAP_SYNC:
-        case WaveX::Protocol::MSG_INST_PAD_SOUND_SYNC:
-        case WaveX::Protocol::MSG_INST_ZONE_SYNC:
+        case WaveX::Protocol::MSG_VOICE_ARP_SYNC:
+        case WaveX::Protocol::MSG_VOICE_LFO_SYNC:
+        case WaveX::Protocol::MSG_VOICE_KEY_MAP_SYNC:
+        case WaveX::Protocol::MSG_VOICE_PAD_SOUND_SYNC:
+        case WaveX::Protocol::MSG_VOICE_ZONE_SYNC:
         case WaveX::Protocol::MSG_SEQ_PLAYHEAD:
         case WaveX::Protocol::MSG_BROWSE_PAGE_RESP:
         case WaveX::Protocol::MSG_SAMPLE_LOAD_REPLY:
@@ -154,7 +154,7 @@ void StatisticsManager::increment_packet_stat(uint8_t packet_type) {
         case 0x4A:  // MSG_SAMPLE_META_PAGE
         case 0x42:  // MSG_CV_CAL_RESP
         case 0x83:  // MSG_BANK_STATUS
-        case 0x61:  // MSG_INST_STATUS
+        case 0x61:  // MSG_VOICE_STATUS
             m_packet_stats.other_known_packets++;
             break;
         default:

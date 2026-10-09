@@ -23,7 +23,7 @@ class UIMixerPage : public UIPage {
         lv_obj_t* card = nullptr;
         lv_obj_t* rail = nullptr;
         lv_obj_t* title = nullptr;
-        lv_obj_t* inst = nullptr;  // bound Instrument name, nullptr for Master
+        lv_obj_t* inst = nullptr;  // bound Voice name, nullptr for Master
         lv_obj_t* slider = nullptr;
         lv_obj_t* level = nullptr;
         lv_obj_t* meter = nullptr;

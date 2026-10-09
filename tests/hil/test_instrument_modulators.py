@@ -55,7 +55,7 @@ def test_instrument_envelope_three_and_matrix_survive_wxi_recall(
     _instrument(daisy, 850004, 5, name)
     _wait_osc(daisy, 0, busy=0, completed=850004, error=0)
     daisy.bind_track(0, 0)
-    _instrument(daisy, 850005, 2, "0:/wavex/instruments/" + name + ".wxi")
+    _instrument(daisy, 850005, 2, "0:/wavex/voices/" + name + ".wxv")
     _wait_osc(daisy, 0, busy=0, valid=1, zones=1)
     assert daisy.cmd("ENV", 0, 2)["attack"] == "125"
     assert daisy.cmd("ENV", 0, 2)["release"] == "250"
@@ -185,7 +185,7 @@ def test_touch_sound_previews_apply_revert_and_recall(  # noqa: E501
     assert daisy.cmd("EDIT", 0)["dirty"] == "0"
     esp.home()
     daisy.bind_track(0, 0)
-    _instrument(daisy, 851002, 2, "0:/wavex/instruments/" + name + ".wxi")
+    _instrument(daisy, 851002, 2, "0:/wavex/voices/" + name + ".wxv")
     _wait_osc(daisy, 0, busy=0, valid=1, zones=1)
     esp.open_menu("Instrument")
     esp.wait_state(oscready=1, oscvalid=1)

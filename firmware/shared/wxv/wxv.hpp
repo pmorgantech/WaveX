@@ -1,20 +1,20 @@
 #pragma once
 
-// .wxi Instrument file codec over the WXCF container (design:
+// .wxv Voice file codec over the WXCF container (design:
 // docs/features/track-and-patch-model.md §3.3; container:
-// docs/features/instrument-model.md §5, firmware/shared/wxcf/wxcf.hpp).
+// docs/features/voice-model.md §5, firmware/shared/wxcf/wxcf.hpp).
 //
-// This header owns the *wire* form of an Instrument, not the engine's.
-// `audio/instrument.hpp`'s structs are deliberately runtime-shaped - a Zone
+// This header owns the *wire* form of a Voice, not the engine's.
+// `audio/voice.hpp`'s structs are deliberately runtime-shaped - a Zone
 // there names its Sample by Pool id, which is meaningless across a power
 // cycle - so the file model below names Samples by card path and carries the
 // fixed-width fields §5 asks for. It lives in firmware/shared/ rather than
 // beside the engine so it round-trips on host without SDRAM or the audio HAL,
-// and so the ESP32 side can read the same files when the Instrument Browser
+// and so the ESP32 side can read the same files when the Voice Browser
 // needs to show what is in one without loading it.
 //
 // The file model is also *ahead* of the engine model, on purpose: it holds
-// the oscillator, the instrument-level filter/amp/envelopes and
+// the oscillator, the voice-level filter/amp/envelopes and
 // the per-voice LFOs that track-and-patch-model.md §3.1 specifies but Phase
 // 2.5 stage 5 has not built yet. Files written today therefore already have a
 // place for those values, which is the whole point of settling the chunk
@@ -31,7 +31,7 @@
 // treated as corruption, not as a defaulted field: chunk ids and payload
 // widths only ever grow, so a short one cannot be a legitimate older file -
 // it can only be a bad read, and a bad read must not load as a silent
-// half-Instrument.
+// half-Voice.
 //
 // Atomicity ("write <name>.tmp, f_close, f_rename") belongs to the FatFs
 // wrapper, exactly as it does for wxcf.hpp - nothing here knows about files.
@@ -45,9 +45,9 @@
 #include <cstring>
 
 namespace WaveX {
-namespace Wxi {
+namespace Wxv {
 
-// WXCF header's file_type for an Instrument (instrument-model.md §5).
+// WXCF header's file_type for a Voice (voice-model.md §5).
 static constexpr uint16_t kFileType = 1;
 // Major 1: a reader rejects a major it does not know. Minor bumps are
 // additive field/chunk growth, which the skip rules above already absorb.
@@ -56,7 +56,7 @@ static constexpr uint16_t kFileType = 1;
 // it; the former oscillator-mix HEAD bytes are reserved (written zero, ignored).
 static constexpr uint16_t kFileVersion = 0x0102;
 
-// Matches AudioEngine::kInstrumentNameBytes and TrackBindingMessage::name - a
+// Matches AudioEngine::kVoiceNameBytes and TrackBindingMessage::name - a
 // name that survives a save must survive the trip to the frontend too.
 static constexpr size_t kNameBytes = 24;
 // Matches Protocol::BROWSE_PATH_MAX: a Zone's Sample path is exactly what the
@@ -66,7 +66,7 @@ static constexpr size_t kNameBytes = 24;
 // format can name. Stated as a literal rather than taken from protocol.h:
 // this header depends only on the container so the ESP32 can read files
 // without the wire protocol, and a file format has no business depending on
-// a message format. instrument_map.hpp static_asserts the two agree, so the
+// a message format. voice_map.hpp static_asserts the two agree, so the
 // duplication cannot drift silently.
 static constexpr size_t kPathBytes = 256;
 
@@ -104,18 +104,18 @@ enum class Result : uint8_t {
     Ok,
     IoError,       // a WXCF callback failed (includes EOF mid-structure)
     BadMagic,      // not a WXCF file at all
-    BadFileType,   // a WXCF file, but not an Instrument
-    BadVersion,    // an Instrument file from a future major
+    BadFileType,   // a WXCF file, but not a Voice
+    BadVersion,    // a Voice file from a future major
     BadChunk,      // a chunk we understand is truncated or self-inconsistent
     TooManyZones,  // more zones in the file than this build can hold
 };
 
-// Mirrors AudioEngine::InstrumentMode.
+// Mirrors AudioEngine::VoiceMode.
 enum class Mode : uint8_t { Keyboard = 0, Drum = 1 };
 
 // track-and-patch-model.md §3.1: a 3-bit field, 8 values reserved, 4 defined.
 enum class FilterType : uint8_t { SvfLp = 0, SvfHp = 1, SvfBp = 2, SvfNotch = 3 };
-// Which implementation renders that type (Protocol::InstFilterTopology).
+// Which implementation renders that type (Protocol::VoiceFilterTopology).
 // 2 and 3 were two more ladders for one day (2026-09-14): retired, not reused.
 enum class FilterTopology : uint8_t { Svf = 0, Ladder = 1 };
 enum class FilterSlope : uint8_t { Db12 = 0, Db24 = 1 };
@@ -124,7 +124,7 @@ enum class FilterSlope : uint8_t { Db12 = 0, Db24 = 1 };
 // File model
 // ---------------------------------------------------------------------------
 
-// One Zone as stored. Field-for-field the engine's Zone (instrument.hpp)
+// One Zone as stored. Field-for-field the engine's Zone (voice.hpp)
 // except that `sample_id` becomes `path` and `in_use` becomes membership in
 // the written array. `index` preserves the zone's slot in the engine's sparse
 // array, so "zone 3" stays zone 3 across a save/load even when zones 0-2 are
@@ -200,10 +200,10 @@ struct ModSlot {
     uint8_t flags = 0;
 };
 
-// A whole Instrument as it exists on the card. ~10 KB, dominated by the
+// A whole Voice as it exists on the card. ~10 KB, dominated by the
 // oscillator's 32 zone paths, so it is a resident buffer on the Daisy -
-// the InstrumentLoader's working document - never a stack local.
-struct InstrumentFile {
+// the VoiceLoader's working document - never a stack local.
+struct VoiceFile {
     Allocation::Policy allocation;
     char name[kNameBytes] = {};
     uint8_t tags = 0;  // bitmask, §3.4
@@ -291,10 +291,10 @@ inline void WriteF32LE(uint8_t* dest, float v) {
 
 // A float read from a card is untrusted input, and NaN or infinity both
 // propagate silently through the audio path into a stuck or silent voice with
-// no error anywhere. instrument-model.md §5 asks for exactly this check ("no
+// no error anywhere. voice-model.md §5 asks for exactly this check ("no
 // floats-with-NaN risk (validate on read)"). A non-finite or out-of-range
 // value becomes the field's own default rather than failing the load, because
-// one bad gain should not cost the user the whole Instrument.
+// one bad gain should not cost the user the whole Voice.
 inline float ReadF32LE(const uint8_t* src, float lo, float hi, float fallback) {
     const uint32_t bits = ReadU32LE(src);
     if ((bits & 0x7F800000u) == 0x7F800000u)  // exponent all-ones: NaN or Inf
@@ -357,7 +357,7 @@ static constexpr float kAmountMax = 16.0f;     // bipolar modulation depths
 
 namespace detail {
 
-inline void EncodeHead(const InstrumentFile& doc, uint8_t* b) {
+inline void EncodeHead(const VoiceFile& doc, uint8_t* b) {
     WriteFixedString(b + 0, kNameBytes, doc.name);
     b[24] = doc.tags;
     b[25] = static_cast<uint8_t>(doc.mode);
@@ -370,7 +370,7 @@ inline void EncodeHead(const InstrumentFile& doc, uint8_t* b) {
     WriteF32LE(b + 38, 0.0f);  // reserved: formerly the oscillator mix
 }
 
-inline void DecodeHead(const uint8_t* b, InstrumentFile& doc) {
+inline void DecodeHead(const uint8_t* b, VoiceFile& doc) {
     ReadFixedString(doc.name, kNameBytes, b + 0);
     doc.tags = b[24];
     doc.mode = (b[25] == 1) ? Mode::Drum : Mode::Keyboard;
@@ -579,10 +579,10 @@ inline uint32_t OscChunkSize(const Oscillator& osc) {
     return kOscHeaderWireSize + static_cast<uint32_t>(count) * kZoneWireSize;
 }
 
-// The WXCF header's total_len. WXI validates this when nonzero - every
+// The WXCF header's total_len. WXV validates this when nonzero - every
 // chunk's size is known before a byte is written - and an accurate value lets
 // a later tool sanity-check a file's length without parsing it.
-inline uint32_t TotalFileSize(const InstrumentFile& doc) {
+inline uint32_t TotalFileSize(const VoiceFile& doc) {
     const uint32_t chunk_hdr = static_cast<uint32_t>(Wxcf::kChunkHeaderSize);
     uint32_t n = static_cast<uint32_t>(Wxcf::kHeaderSize);
     n += chunk_hdr + kHeadWireSize;
@@ -602,7 +602,7 @@ inline uint32_t TotalFileSize(const InstrumentFile& doc) {
 // Write
 // ---------------------------------------------------------------------------
 
-// Writes a complete .wxi byte stream through `io`. Every chunk is emitted
+// Writes a complete .wxv byte stream through `io`. Every chunk is emitted
 // every time, including the ones whose values the engine cannot yet produce:
 // a file carrying a default FILT is a file a later build can edit in place,
 // whereas an absent one would have to be invented on load anyway.
@@ -610,7 +610,7 @@ inline uint32_t TotalFileSize(const InstrumentFile& doc) {
 // Zones beyond `zone_count` are not written, and `zone_count` is clamped to
 // what this build can hold, so a caller that leaves the array partly filled
 // cannot emit uninitialised paths.
-inline Result Write(Wxcf::IoContext io, const InstrumentFile& doc) {
+inline Result Write(Wxcf::IoContext io, const VoiceFile& doc) {
     if (!Allocation::Valid(doc.allocation))
         return Result::BadChunk;
     if (!Audio::Playback::Valid(doc.osc.playback))
@@ -778,7 +778,7 @@ inline Result ReadOscChunk(Wxcf::Reader& r, uint32_t payload_len, Oscillator& ou
     return Result::Ok;
 }
 
-inline Result ReadModmChunk(Wxcf::Reader& r, uint32_t payload_len, InstrumentFile& doc) {
+inline Result ReadModmChunk(Wxcf::Reader& r, uint32_t payload_len, VoiceFile& doc) {
     uint8_t buf[kScratchBytes];
     if (payload_len < kModmHeaderWireSize)
         return Result::BadChunk;
@@ -805,16 +805,16 @@ inline Result ReadModmChunk(Wxcf::Reader& r, uint32_t payload_len, InstrumentFil
 
 }  // namespace detail
 
-// Parses a .wxi byte stream from `io` into `out`, which is fully reset first,
+// Parses a .wxv byte stream from `io` into `out`, which is fully reset first,
 // so every field a file omits keeps its documented default.
 //
 // Chunks may appear in any order and any may be absent - except HEAD, whose
-// absence means the stream is not an Instrument this build can use (and is
+// absence means the stream is not a Voice this build can use (and is
 // the one cheap check that catches a file truncated to its container header).
 // A nonzero total_len must match the entire decoded stream; zero remains the
 // unknown-length representation. Both require io.eof to identify clean EOF.
-inline Result Read(Wxcf::IoContext io, InstrumentFile& out) {
-    out = InstrumentFile{};
+inline Result Read(Wxcf::IoContext io, VoiceFile& out) {
+    out = VoiceFile{};
     Wxcf::Reader r(io);
 
     uint16_t file_type = 0, file_version = 0;
@@ -915,7 +915,7 @@ inline Result Read(Wxcf::IoContext io, InstrumentFile& out) {
                 break;
             default:
                 // Includes the reserved FXCH: forward compatibility is this
-                // one line (instrument-model.md §5).
+                // one line (voice-model.md §5).
                 if (r.SkipPayload(ch.payload_len) != Wxcf::Result::Ok)
                     return Result::IoError;
                 break;
@@ -927,5 +927,5 @@ inline Result Read(Wxcf::IoContext io, InstrumentFile& out) {
     return saw_head ? Result::Ok : Result::BadChunk;
 }
 
-}  // namespace Wxi
+}  // namespace Wxv
 }  // namespace WaveX

@@ -72,16 +72,16 @@ struct DispatchRecord {
     std::vector<WaveX::Protocol::MidiCcMessage> midi_ccs;
     std::vector<WaveX::Protocol::MidiPressureMessage> midi_pressures;
     std::vector<WaveX::Protocol::TrackStateRequest> track_state_requests;
-    std::vector<WaveX::Protocol::InstModOpMessage> mod_ops;
+    std::vector<WaveX::Protocol::VoiceModOpMessage> mod_ops;
     std::vector<WaveX::Protocol::AllocationOpMessage> allocation_ops;
-    std::vector<WaveX::Protocol::InstEditOpMessage> edit_ops;
-    std::vector<WaveX::Protocol::InstLfoOpMessage> lfo_ops;
-    std::vector<WaveX::Protocol::InstArpOpMessage> arp_ops;
+    std::vector<WaveX::Protocol::VoiceEditOpMessage> edit_ops;
+    std::vector<WaveX::Protocol::VoiceLfoOpMessage> lfo_ops;
+    std::vector<WaveX::Protocol::VoiceArpOpMessage> arp_ops;
     std::vector<WaveX::Protocol::RecordOpMessage> record_ops;
-    std::vector<WaveX::Protocol::InstOscOpMessage> osc_ops;
-    std::vector<WaveX::Protocol::InstKeyMapOpMessage> key_map_ops;
-    std::vector<WaveX::Protocol::InstPadSoundOpMessage> pad_sound_ops;
-    std::vector<WaveX::Protocol::InstOpMessage> instrument_ops;
+    std::vector<WaveX::Protocol::VoiceOscOpMessage> osc_ops;
+    std::vector<WaveX::Protocol::VoiceKeyMapOpMessage> key_map_ops;
+    std::vector<WaveX::Protocol::VoicePadSoundOpMessage> pad_sound_ops;
+    std::vector<WaveX::Protocol::VoiceOpMessage> voice_ops;
 
     struct BrowseCall {
         std::string path;
@@ -133,10 +133,10 @@ struct DispatchRecord {
                sample_file_ops.size() + project_ops.size() + bank_ops.size() + pool_ops.size() +
                pool_pages.size() + midi_programs.size() + seq_file_ops.size() + card_ops.size() +
                seq_pattern_ops.size() + seq_pattern_requests.size() + midi_clock_events.size() +
-               midi_ccs.size() + instrument_ops.size() + browse_requests.size() +
-               play_requests.size() + stop_requests.size() + play_index_requests.size() +
-               sample_edits.size() + meta_requests.size() + loop_gaps_ms.size() +
-               diag_subscribes.size() + mix_ops.size() + track_ops.size();
+               midi_ccs.size() + voice_ops.size() + browse_requests.size() + play_requests.size() +
+               stop_requests.size() + play_index_requests.size() + sample_edits.size() +
+               meta_requests.size() + loop_gaps_ms.size() + diag_subscribes.size() +
+               mix_ops.size() + track_ops.size();
     }
 };
 

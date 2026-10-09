@@ -70,7 +70,7 @@ const char* errorText(uint8_t error) {
         case BANK_CONFIRM_REQUIRED:
             return "Replacing needs confirmation.";
         case BANK_POOL_FULL:
-            return "Not enough free Instrument slots for that many sounds.";
+            return "Not enough free Voice slots for that many sounds.";
         default:
             return "Card operation failed. Nothing was confirmed.";
     }
@@ -291,7 +291,7 @@ void UIBankGridPage::absorb(const BankStatusMessage& received) {
     auto& slot = slots_[received.slot];
     slot.known = true;
     slot.occupied = received.loaded && received.occupied;
-    std::snprintf(slot.name, sizeof(slot.name), "%s", slot.occupied ? received.instrument : "");
+    std::snprintf(slot.name, sizeof(slot.name), "%s", slot.occupied ? received.voice : "");
     if (!slot.occupied)
         setSelected(received.slot, false);
     status_ = received;
@@ -816,7 +816,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIBankGridPage::getShiftedSoftkeys() {
                [this] { beginConfirm(Confirm::ReplaceAll); },
                ready() && status_.loaded,
                "Open a Bank first"};
-    keys[3] = {"Sounds", [this] {
+    keys[3] = {"Voices", [this] {
                    if (from_pool_)
                        UINavigator::instance().pop();
                    else

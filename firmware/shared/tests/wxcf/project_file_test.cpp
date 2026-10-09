@@ -56,8 +56,8 @@ std::unique_ptr<Sequencer::Project> Example() {
     for (auto& e: song.entries)
         e = {127, 255};
     auto& track = p->tracks[15];
-    track.instrument = 15;
-    std::strcpy(p->instruments[15].path, "/wavex/instruments/Keys.wxi");
+    track.voice = 15;
+    std::strcpy(p->voices[15].path, "/wavex/voices/Keys.wxv");
     track.midi_in = 16;
     track.poly_limit = 8;
     track.priority = 255;
@@ -145,8 +145,8 @@ TEST(ProjectFile, RoundTripSparsePatternsSongsAndSessionSettings) {
     auto restored = std::make_unique<Sequencer::Project>();
     ASSERT_EQ(Decode(m, *restored), Result::Done);
     EXPECT_STREQ(restored->bank_path, p->bank_path);
-    EXPECT_EQ(restored->tracks[15].instrument, p->tracks[15].instrument);
-    EXPECT_STREQ(restored->instruments[15].path, p->instruments[15].path);
+    EXPECT_EQ(restored->tracks[15].voice, p->tracks[15].voice);
+    EXPECT_STREQ(restored->voices[15].path, p->voices[15].path);
     EXPECT_EQ(restored->tracks[15].midi_in, 16);
     EXPECT_EQ(restored->tracks[15].poly_limit, 8);
     EXPECT_EQ(restored->tracks[15].priority, 255);
@@ -311,7 +311,7 @@ TEST(ProjectFile, WriteErrorsAndUnterminatedPathsAreNotSuccessfulSaves) {
     m.fail_at = 600;
     ProjectFile::Encoder encoder(m.Io(), *p);
     EXPECT_EQ(AdvanceAll(encoder, m), Result::IoError);
-    std::memset(p->instruments[15].path, 'x', sizeof(p->instruments[15].path));
+    std::memset(p->voices[15].path, 'x', sizeof(p->voices[15].path));
     Memory bad;
     ProjectFile::Encoder invalid(bad.Io(), *p);
     EXPECT_EQ(AdvanceAll(invalid, bad), Result::Invalid);
@@ -506,38 +506,38 @@ TEST(ProjectFile, TrackArpRoundTripAndMalformedChunks) {
 namespace {
 TEST(ProjectFile, NativePoolPreservesUnassignedSoundsSharingAndSparseIndices) {
     auto p = Example();
-    p->instruments[15] = {};
-    std::strcpy(p->instruments[0].path, "/shared.wxi");
-    std::strcpy(p->instruments[31].path, "/unassigned.wxi");
-    p->tracks[0].instrument = p->tracks[15].instrument = 0;
+    p->voices[15] = {};
+    std::strcpy(p->voices[0].path, "/shared.wxv");
+    std::strcpy(p->voices[31].path, "/unassigned.wxv");
+    p->tracks[0].voice = p->tracks[15].voice = 0;
     auto file = Encode(*p);
     EXPECT_EQ(Wxcf::detail::ReadU16LE(file.bytes.data() + 6), ProjectFile::kVersion);
     auto restored = Example();
     ASSERT_EQ(Decode(file, *restored), Result::Done);
-    EXPECT_EQ(restored->tracks[0].instrument, 0);
-    EXPECT_EQ(restored->tracks[15].instrument, 0);
-    EXPECT_EQ(restored->tracks[1].instrument, kNoInstrument);
-    EXPECT_STREQ(restored->instruments[31].path, "/unassigned.wxi");
-    InstrumentSlotMask expected;
+    EXPECT_EQ(restored->tracks[0].voice, 0);
+    EXPECT_EQ(restored->tracks[15].voice, 0);
+    EXPECT_EQ(restored->tracks[1].voice, kNoVoice);
+    EXPECT_STREQ(restored->voices[31].path, "/unassigned.wxv");
+    VoiceSlotMask expected;
     expected.Set(0);
     expected.Set(31);
-    EXPECT_EQ(ProjectFile::detail::InstrumentMask(*restored), expected);
-    // A stale scratch object cannot retain a removed Instrument or binding.
-    p->instruments[31] = {};
-    p->tracks[15].instrument = kNoInstrument;
+    EXPECT_EQ(ProjectFile::detail::VoiceMask(*restored), expected);
+    // A stale scratch object cannot retain a removed Voice or binding.
+    p->voices[31] = {};
+    p->tracks[15].voice = kNoVoice;
     file = Encode(*p);
     ASSERT_EQ(Decode(file, *restored), Result::Done);
-    EXPECT_EQ(restored->instruments[31].path[0], 0);
-    EXPECT_EQ(restored->tracks[15].instrument, kNoInstrument);
+    EXPECT_EQ(restored->voices[31].path[0], 0);
+    EXPECT_EQ(restored->tracks[15].voice, kNoVoice);
 }
 TEST(ProjectFile, NativePoolRejectsMissingDuplicateAndDanglingRecords) {
     auto p = Example();
-    std::strcpy(p->instruments[0].path, "/one.wxi");
-    p->tracks[15].instrument = 0;
+    std::strcpy(p->voices[0].path, "/one.wxv");
+    p->tracks[15].voice = 0;
     const auto valid = Encode(*p);
     auto restored = Example();
     Memory bad = valid;
-    // Last record is the Instrument dependency. A truncated table cannot publish.
+    // Last record is the Voice dependency. A truncated table cannot publish.
     bad.bytes.resize(bad.bytes.size() - 264);
     EXPECT_EQ(Decode(bad, *restored), Result::Invalid);
     bad = valid;
@@ -554,8 +554,8 @@ TEST(ProjectFile, NativePoolRejectsMissingDuplicateAndDanglingRecords) {
         offset += 8 + len;
     }
     EXPECT_EQ(Decode(bad, *restored), Result::Invalid);
-    for (const uint8_t dangling: {uint8_t{32}, kInstrumentPoolCapacity}) {
-        p->tracks[15].instrument = dangling;
+    for (const uint8_t dangling: {uint8_t{32}, kVoicePoolCapacity}) {
+        p->tracks[15].voice = dangling;
         Memory output;
         ProjectFile::Encoder encoder(output.Io(), *p);
         EXPECT_EQ(encoder.Advance(), Result::Invalid);
@@ -563,25 +563,24 @@ TEST(ProjectFile, NativePoolRejectsMissingDuplicateAndDanglingRecords) {
 }
 TEST(ProjectFile, FullPoolTableRoundTripsEveryCapacitySlot) {
     auto p = Example();
-    const uint8_t last = kInstrumentPoolCapacity - 1;
-    std::strcpy(p->instruments[last].path, "/last.wxi");
-    std::strcpy(p->instruments[32].path, "/beyond-2-0.wxi");
-    p->tracks[3].instrument = last;
+    const uint8_t last = kVoicePoolCapacity - 1;
+    std::strcpy(p->voices[last].path, "/last.wxv");
+    std::strcpy(p->voices[32].path, "/beyond-2-0.wxv");
+    p->tracks[3].voice = last;
     auto file = Encode(*p);
     const auto offset = ChunkOffset(file, 6);
     ASSERT_LT(offset, file.bytes.size());
     EXPECT_EQ(Wxcf::detail::ReadU32LE(file.bytes.data() + offset + 4),
-              ProjectFile::kInstrumentMaskBytes);
+              ProjectFile::kVoiceMaskBytes);
     auto restored = std::make_unique<Sequencer::Project>();
     ASSERT_EQ(Decode(file, *restored), Result::Done);
-    EXPECT_EQ(restored->tracks[3].instrument, last);
-    EXPECT_STREQ(restored->instruments[last].path, "/last.wxi");
-    EXPECT_STREQ(restored->instruments[32].path, "/beyond-2-0.wxi");
-    EXPECT_EQ(ProjectFile::detail::InstrumentMask(*restored),
-              ProjectFile::detail::InstrumentMask(*p));
+    EXPECT_EQ(restored->tracks[3].voice, last);
+    EXPECT_STREQ(restored->voices[last].path, "/last.wxv");
+    EXPECT_STREQ(restored->voices[32].path, "/beyond-2-0.wxv");
+    EXPECT_EQ(ProjectFile::detail::VoiceMask(*restored), ProjectFile::detail::VoiceMask(*p));
 }
 // Rewrites a 2.1 encoding into the 2.0 layout: every version field 0x0200 and
-// a 4-byte Instrument occupancy mask. Only valid while slots stay below 32.
+// a 4-byte Voice occupancy mask. Only valid while slots stay below 32.
 Memory AsVersion20(const Memory& source) {
     Memory m = source;
     Wxcf::detail::WriteU16LE(m.bytes.data() + 6, ProjectFile::kVersion20);
@@ -600,15 +599,15 @@ Memory AsVersion20(const Memory& source) {
 }
 TEST(ProjectFile, Version20FilesStillLoadIntoTheLargerTable) {
     auto p = Example();
-    std::strcpy(p->instruments[31].path, "/unassigned.wxi");
+    std::strcpy(p->voices[31].path, "/unassigned.wxv");
     auto legacy = AsVersion20(Encode(*p));
     auto restored = std::make_unique<Sequencer::Project>();
     ASSERT_EQ(Decode(legacy, *restored), Result::Done);
-    EXPECT_STREQ(restored->instruments[15].path, p->instruments[15].path);
-    EXPECT_STREQ(restored->instruments[31].path, "/unassigned.wxi");
-    EXPECT_EQ(restored->tracks[15].instrument, p->tracks[15].instrument);
+    EXPECT_STREQ(restored->voices[15].path, p->voices[15].path);
+    EXPECT_STREQ(restored->voices[31].path, "/unassigned.wxv");
+    EXPECT_EQ(restored->tracks[15].voice, p->tracks[15].voice);
     // A 2.0 mask cannot describe slot 32 or above, so such a table is rejected.
-    std::strcpy(p->instruments[32].path, "/beyond-2-0.wxi");
+    std::strcpy(p->voices[32].path, "/beyond-2-0.wxv");
     auto beyond = AsVersion20(Encode(*p));
     EXPECT_EQ(Decode(beyond, *restored), Result::Invalid);
     // Mixed 2.0/2.1 chunk versions never decode.
@@ -618,14 +617,14 @@ TEST(ProjectFile, Version20FilesStillLoadIntoTheLargerTable) {
 }
 TEST(ProjectFile, EqualSnapshotPathsNeverImplySharedIdentity) {
     auto p = Example();
-    std::strcpy(p->instruments[0].path, p->instruments[15].path);
-    p->tracks[0].instrument = 0;
+    std::strcpy(p->voices[0].path, p->voices[15].path);
+    p->tracks[0].voice = 0;
     const auto file = Encode(*p);
     auto restored = Example();
     auto input = file;
     ASSERT_EQ(Decode(input, *restored), Result::Done);
-    EXPECT_EQ(restored->tracks[0].instrument, 0);
-    EXPECT_EQ(restored->tracks[15].instrument, 15);
-    EXPECT_STREQ(restored->instruments[0].path, restored->instruments[15].path);
+    EXPECT_EQ(restored->tracks[0].voice, 0);
+    EXPECT_EQ(restored->tracks[15].voice, 15);
+    EXPECT_STREQ(restored->voices[0].path, restored->voices[15].path);
 }
 }  // namespace

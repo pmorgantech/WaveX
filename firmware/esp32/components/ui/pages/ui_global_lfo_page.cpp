@@ -176,7 +176,7 @@ void UIGlobalLfoPage::onEnter(lv_obj_t* parent) {
     lv_label_set_long_mode(lines, LV_LABEL_LONG_WRAP);
     lv_label_set_text(lines,
                       "One global LFO shared by all Tracks. Route Global LFO in the modulation "
-                      "matrix.\n\nSaved with Project. Instrument Apply/Revert and "
+                      "matrix.\n\nSaved with Project. Voice Apply/Revert and "
                       "Save do not change them.");
 
     hint_ = hintCreate(root_);

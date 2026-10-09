@@ -29,7 +29,7 @@ namespace wavex_ui {
 struct SampleBrowserState {
     std::string current_directory_path = "/";
     uint32_t selected_file_index = 0;
-    uint8_t tag_filter = 0;  // 0 All, 1..8 fixed Instrument categories
+    uint8_t tag_filter = 0;  // 0 All, 1..8 fixed Voice categories
     bool is_playing = false;
     std::string playing_sample_path = "";
     uint32_t playing_sample_index = 0;
@@ -153,19 +153,17 @@ struct SampleBrowserState {
 /// display, play/stop audition, and encoder/button navigation.
 class UISampleBrowser : public UIPage {
    public:
-    // pool_slot (Instruments only): when not kNoPoolSlot, the Load action
-    // sends the Instrument straight to that Instrument Pool slot
-    // (INST_OP_FLAG_POOL_SLOT) instead of asking which Track to replace.
+    // pool_slot (Voices only): when not kNoPoolSlot, the Load action
+    // sends the Voice straight to that Voice Pool slot
+    // (VOICE_OP_FLAG_POOL_SLOT) instead of asking which Track to replace.
     static constexpr uint8_t kNoPoolSlot = 0xFF;
     explicit UISampleBrowser(WaveX::Comm::ICommInterface& comm_interface,
                              SampleBrowserState& persistent_state,
-                             bool instruments = false,
+                             bool voices = false,
                              uint8_t pool_slot = kNoPoolSlot);
     ~UISampleBrowser() override;
 
-    const char* name() const override {
-        return instruments_ ? "Instrument Browser" : "Sample Browser";
-    }
+    const char* name() const override { return voices_ ? "Voice Browser" : "Sample Browser"; }
 
     void onEnter(lv_obj_t* parent) override;
     size_t consoleState(char* out, size_t cap, size_t len) override;
@@ -189,7 +187,7 @@ class UISampleBrowser : public UIPage {
     lv_obj_t* hint_ =
         nullptr;  // one hint line above the softkeys (ui_controls.h); the former status_label_
     lv_obj_t* metadata_label_ =
-        nullptr;  // directory info / instrument probe text (grid hidden while shown)
+        nullptr;  // directory info / voice probe text (grid hidden while shown)
 
     // File browser component (C-style, but we wrap it)
     wavex_file_browser_t* file_browser_ = nullptr;
@@ -198,16 +196,16 @@ class UISampleBrowser : public UIPage {
 
     // Persistent state (owned by caller, injected via constructor)
     SampleBrowserState& persistent_state_;
-    const bool instruments_;
+    const bool voices_;
     // See kNoPoolSlot.
     const uint8_t pool_import_slot_;
-    bool poolImportMode() const { return instruments_ && pool_import_slot_ != kNoPoolSlot; }
+    bool poolImportMode() const { return voices_ && pool_import_slot_ != kNoPoolSlot; }
 
     // Detail panel (design 2d).
     lv_obj_t* detail_name_ = nullptr;
     // Format/Length/Size grid (UI_FONT_SMALL labels dim, mono values) - shown
     // for a plain file; hidden as one unit (in favour of metadata_label_) for
-    // a directory or an instrument, whose fields don't fit three fixed rows.
+    // a directory or a voice, whose fields don't fit three fixed rows.
     lv_obj_t* grid_container_ = nullptr;
     lv_obj_t* format_value_ = nullptr;
     lv_obj_t* length_value_ = nullptr;
@@ -277,10 +275,10 @@ class UISampleBrowser : public UIPage {
     // RX publishes only these snapshots. Listener deregistration precedes reset and
     // page destruction; all state below is applied in the UI/LVGL domain.
     BrowserReplyMailbox<WaveX::Protocol::SampleLoadReply> sample_replies_, audition_replies_;
-    BrowserReplyMailbox<WaveX::Protocol::InstStatusMessage> instrument_replies_, probe_replies_;
+    BrowserReplyMailbox<WaveX::Protocol::VoiceStatusMessage> voice_replies_, probe_replies_;
     static void applySampleStatus(const WaveX::Protocol::SampleLoadReply&, void*);
     static void sample_load_callback(const WaveX::Protocol::SampleLoadReply&, void*);
-    static void applyInstrumentStatus(const WaveX::Protocol::InstStatusMessage&, void*);
+    static void applyVoiceStatus(const WaveX::Protocol::VoiceStatusMessage&, void*);
 
     // Deferred widget presentation, now written and consumed only under LVGL.
     std::atomic<bool> status_update_pending_{false};
@@ -307,12 +305,12 @@ class UISampleBrowser : public UIPage {
     // from invalidating one another.
     std::atomic<uint32_t> probe_request_id_{0};
     std::atomic<uint32_t> load_request_id_{0};
-    uint32_t instrument_load_started_at_ = 0;  // UI-owned, same deadline as BusyOverlay
+    uint32_t voice_load_started_at_ = 0;  // UI-owned, same deadline as BusyOverlay
     bool sfz_selected_ = false;
     bool sfz_probe_ready_ = false;
     bool sfz_probe_loadable_ = false;
     uint8_t sfz_sample_count_ = 0;
-    // Legacy Instrument loading asks which Track to replace. Sample import
+    // Legacy Voice loading asks which Track to replace. Sample import
     // is independent of Track selection and never enters this picker.
     AssignmentPolicy assignment_;
     uint32_t assignment_read_at_ = 0;
@@ -320,9 +318,9 @@ class UISampleBrowser : public UIPage {
     bool awaiting_track_ = false;
     uint8_t target_track_ = 0;
     char sfz_probe_path_[96] = {};
-    WaveX::Protocol::InstStatusMessage pending_inst_status_{};
-    portMUX_TYPE inst_status_lock_ = portMUX_INITIALIZER_UNLOCKED;
-    std::atomic<bool> inst_status_update_pending_{false};
+    WaveX::Protocol::VoiceStatusMessage pending_voice_status_{};
+    portMUX_TYPE voice_status_lock_ = portMUX_INITIALIZER_UNLOCKED;
+    std::atomic<bool> voice_status_update_pending_{false};
 
     static void file_selected_callback(const wavex_file_entry_t* entry, void* user_data);
     static void file_selected_index_callback(uint32_t file_index,
@@ -337,8 +335,8 @@ class UISampleBrowser : public UIPage {
                                        uint8_t channels,
                                        uint32_t frames_played,
                                        void* user_data);
-    static void instrument_status_callback(const WaveX::Protocol::InstStatusMessage& status,
-                                           void* user_data);
+    static void voice_status_callback(const WaveX::Protocol::VoiceStatusMessage& status,
+                                      void* user_data);
 
    private:
     void updateStatus(const char* status);
@@ -349,13 +347,13 @@ class UISampleBrowser : public UIPage {
     bool stopAudition();
     void refreshSoftkeys();
     void refreshTrackPrompt();
-    /// Opens the legacy Instrument load picker at the selected Track.
+    /// Opens the legacy Voice load picker at the selected Track.
     void askForTrack();
     /// Imports a sample into the Pool without touching any Track.
     void beginSampleLoad(const wavex_file_entry_t* entry);
     bool loadSample(const wavex_file_entry_t* entry);
-    bool loadInstrument(const wavex_file_entry_t* entry);
-    void requestInstrumentProbe(const wavex_file_entry_t* entry);
+    bool loadVoice(const wavex_file_entry_t* entry);
+    void requestVoiceProbe(const wavex_file_entry_t* entry);
 
     // Global instance for callbacks (temporary, until we have better callback architecture)
     static UISampleBrowser* s_active_instance_;
@@ -367,10 +365,10 @@ std::shared_ptr<UIPage> createSampleBrowserPage(WaveX::Comm::ICommInterface& com
 
 /// Returns nullptr if the browser has not been created yet.
 SampleBrowserState* getSampleBrowserState();
-std::shared_ptr<UIPage> createInstrumentBrowserPage();
-/// Instrument browser targeting one empty Instrument Pool slot: Load sends the
-/// SFZ/WXI straight to that slot (no Track picker). Shares the same
-/// persistent directory/selection state as createInstrumentBrowserPage().
-std::shared_ptr<UIPage> createInstrumentImportPage(uint8_t pool_slot);
+std::shared_ptr<UIPage> createVoiceBrowserPage();
+/// Voice browser targeting one empty Voice Pool slot: Load sends the
+/// SFZ/WXV straight to that slot (no Track picker). Shares the same
+/// persistent directory/selection state as createVoiceBrowserPage().
+std::shared_ptr<UIPage> createVoiceImportPage(uint8_t pool_slot);
 
 }  // namespace wavex_ui

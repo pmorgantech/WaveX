@@ -8,7 +8,7 @@ TEST(KeyMapModel, StagesInclusiveRangesAndRequiresApplyOrRevertBeforeSelection) 
     KeyMapModel m;
     m.Reset(15);
     m.Expect(1);
-    InstKeyMapSyncMessage s;
+    VoiceKeyMapSyncMessage s;
     s.request_id = 1;
     s.revision = 4;
     s.track = 15;
@@ -42,7 +42,7 @@ TEST(KeyMapModel, ReplacementRevisionDropsStaleDraftEvenWithSameSample) {
     KeyMapModel m;
     m.Reset(0);
     m.Expect(1);
-    InstKeyMapSyncMessage s;
+    VoiceKeyMapSyncMessage s;
     s.request_id = 1;
     s.revision = 1;
     s.loaded = 1;
@@ -65,7 +65,7 @@ TEST(KeyMapModel, EmptyAndDrumMapsCannotStageKeyboardEdits) {
     KeyMapModel m;
     m.Reset(0);
     m.Expect(1);
-    InstKeyMapSyncMessage s;
+    VoiceKeyMapSyncMessage s;
     s.request_id = 1;
     s.revision = 1;
     ASSERT_TRUE(m.Accept(s));
@@ -81,7 +81,7 @@ TEST(KeyMapModel, RequestIdentityScopesTheSelectedTrack) {
     KeyMapModel m;
     m.Reset(3);
     m.Expect(10);
-    InstKeyMapSyncMessage s;
+    VoiceKeyMapSyncMessage s;
     s.request_id = 9;
     s.track = 3;
     s.revision = 4;

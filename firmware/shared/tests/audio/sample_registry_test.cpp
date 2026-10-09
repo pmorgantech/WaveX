@@ -148,7 +148,7 @@ TEST_F(Fixture, TrackOwnershipAndReleasability) {
     EXPECT_TRUE(reg.SetPinned(a, false));
     EXPECT_TRUE(reg.Releasable(a));
 
-    // Two Tracks reference it (the same sample in two Instruments).
+    // Two Tracks reference it (the same sample in two Voices).
     EXPECT_TRUE(reg.SetUsedBy(a, 3, true));
     EXPECT_TRUE(reg.SetUsedBy(a, 7, true));
     EXPECT_EQ(reg.Find(a)->used_by, (1u << 3) | (1u << 7));
@@ -350,25 +350,25 @@ TEST(SampleRegistryLeases, UndoHoldSurvivesTrackReleaseAndUserUnpin) {
     EXPECT_TRUE(pool.Remove(id));
 }
 
-TEST_F(Fixture, UnassignedInstrumentOwnershipAndPlaybackLeaseBothProtectPcm) {
+TEST_F(Fixture, UnassignedVoiceOwnershipAndPlaybackLeaseBothProtectPcm) {
     const auto sample = admit("/unassigned-kit.wav");
-    ASSERT_TRUE(reg.SetInstrumentOwner(sample, 0, true));
-    ASSERT_TRUE(reg.SetInstrumentOwner(sample, 31, true));
+    ASSERT_TRUE(reg.SetVoiceOwner(sample, 0, true));
+    ASSERT_TRUE(reg.SetVoiceOwner(sample, 31, true));
     ASSERT_TRUE(reg.SetUsedBy(sample, 15, true));
-    EXPECT_FALSE(reg.SetInstrumentOwner(sample, WaveX::kInstrumentPoolCapacity, true));
+    EXPECT_FALSE(reg.SetVoiceOwner(sample, WaveX::kVoicePoolCapacity, true));
     unsigned released = 0;
     reg.ClearTrack(15, [&](uint16_t) { ++released; });
     EXPECT_EQ(released, 0u);
     EXPECT_EQ(reg.Find(sample)->used_by, 0);
-    WaveX::InstrumentSlotMask expected;
+    WaveX::VoiceSlotMask expected;
     expected.Set(0);
     expected.Set(31);
-    EXPECT_EQ(reg.Find(sample)->instrument_owners, expected);
+    EXPECT_EQ(reg.Find(sample)->voice_owners, expected);
     EXPECT_FALSE(reg.Remove(sample));
-    ASSERT_TRUE(reg.SetInstrumentOwner(sample, 0, false));
+    ASSERT_TRUE(reg.SetVoiceOwner(sample, 0, false));
     EXPECT_FALSE(reg.Releasable(sample));
     ASSERT_TRUE(reg.Acquire(sample));
-    ASSERT_TRUE(reg.SetInstrumentOwner(sample, 31, false));
+    ASSERT_TRUE(reg.SetVoiceOwner(sample, 31, false));
     EXPECT_FALSE(reg.Remove(sample));
     reg.ReleaseLease(sample);
     EXPECT_FALSE(reg.Releasable(sample));
@@ -377,15 +377,15 @@ TEST_F(Fixture, UnassignedInstrumentOwnershipAndPlaybackLeaseBothProtectPcm) {
     EXPECT_TRUE(reg.Remove(sample));
 }
 
-TEST_F(Fixture, InstrumentOwnershipCoversEveryPoolSlot) {
+TEST_F(Fixture, VoiceOwnershipCoversEveryPoolSlot) {
     const auto sample = admit("/last-slot.wav");
-    const uint8_t last = WaveX::kInstrumentPoolCapacity - 1;
-    ASSERT_TRUE(reg.SetInstrumentOwner(sample, last, true));
-    EXPECT_TRUE(reg.Find(sample)->instrument_owners.Test(last));
-    EXPECT_FALSE(reg.Find(sample)->instrument_owners.Test(31));
+    const uint8_t last = WaveX::kVoicePoolCapacity - 1;
+    ASSERT_TRUE(reg.SetVoiceOwner(sample, last, true));
+    EXPECT_TRUE(reg.Find(sample)->voice_owners.Test(last));
+    EXPECT_FALSE(reg.Find(sample)->voice_owners.Test(31));
     EXPECT_FALSE(reg.Releasable(sample));
     EXPECT_FALSE(reg.Remove(sample));
-    ASSERT_TRUE(reg.SetInstrumentOwner(sample, last, false));
+    ASSERT_TRUE(reg.SetVoiceOwner(sample, last, false));
     EXPECT_TRUE(reg.Releasable(sample));
     EXPECT_TRUE(reg.Remove(sample));
 }

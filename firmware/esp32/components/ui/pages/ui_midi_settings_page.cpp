@@ -114,7 +114,7 @@ class MidiSettingsPage : public UISettingsPage {
         // stays plain text rather than inventing a two-chip row shape for a
         // single occurrence.
         addInfo("Expression", "CC1 / Ch. Pressure");
-        setDesc("Expression", "Routed to Instrument Mod");
+        setDesc("Expression", "Routed to Voice Mod");
         addSetting(
             "Velocity curve",
             static_cast<int>(curve_draft_),

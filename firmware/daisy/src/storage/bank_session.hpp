@@ -19,7 +19,7 @@ class BankSession {
     BankSession& operator=(const BankSession&) = delete;
     bool Request(const Protocol::BankOpMessage&, bool external_busy = false);
     bool RequestSlotOperation(const Protocol::BankSlotOpMessage&, bool external_busy = false);
-    // Copies selected occupied slots of the open Bank into the Instrument Pool
+    // Copies selected occupied slots of the open Bank into the Voice Pool
     // (architecture.md §5.3). Add places each sound at its own slot number when
     // free, else the first free slot; Replace uses the same numbers, retargets
     // the Tracks that used a replaced sound and requires BANK_CONFIRM_REPLACE.
@@ -30,9 +30,9 @@ class BankSession {
     // which becomes the open Bank on success. Never replaces an existing file.
     bool RequestExport(const Protocol::BankExportMessage&, bool external_busy = false);
     // Pool slot the last accepted import placed Bank slot `bank_slot` into, or
-    // kNoInstrument when that slot was not selected.
+    // kNoVoice when that slot was not selected.
     uint8_t ImportDestination(uint8_t bank_slot) const {
-        return bank_slot < BankFile::kSlots ? import_destination_[bank_slot] : kNoInstrument;
+        return bank_slot < BankFile::kSlots ? import_destination_[bank_slot] : kNoVoice;
     }
     // One reply per completed import, sent after its status.
     bool ImportResultPending() const { return import_reply_ && !reply_; }
@@ -58,9 +58,9 @@ class BankSession {
     static bool ProjectBankName(const char* path, char (&name)[24]);
     void RestoreProject(const char* name, const BankFile::Index& index);
     struct Candidate {
-        Wxi::InstrumentFile document;
-        AudioEngine::InstrumentPool instruments;
-        AudioEngine::Tracks tracks{&instruments};
+        Wxv::VoiceFile document;
+        AudioEngine::VoicePool voices;
+        AudioEngine::Tracks tracks{&voices};
         AudioEngine::SamplePool::Record records[AudioEngine::SamplePool::kCapacity];
         AudioEngine::SamplePool pool{records};
         // Import preflight: path hashes of new samples already counted.
@@ -95,7 +95,7 @@ class BankSession {
     void RefreshSlot();
     void Cleanup();
     uint8_t FileError() const;
-    uint8_t InstrumentError(uint8_t) const;
+    uint8_t VoiceError(uint8_t) const;
     SampleMemMgr& memory_;
     AudioEngine::SamplePool& pool_;
     uint8_t* io_;
@@ -108,8 +108,8 @@ class BankSession {
     std::optional<AudioEngine::SamplePoolStage> stage_;
     Protocol::BankOpMessage request_;
     Protocol::BankStatusMessage status_;
-    uint16_t import_cursor_ = 0;       // next Bank slot of the active import
-    InstrumentSlotMask import_slots_;  // destination Pool slots of the active import
+    uint16_t import_cursor_ = 0;  // next Bank slot of the active import
+    VoiceSlotMask import_slots_;  // destination Pool slots of the active import
     uint8_t import_destination_[BankFile::kSlots]{};
     uint8_t import_retarget_slot_[AudioEngine::kNumTracks]{};
     uint16_t import_retargeted_ = 0;
@@ -122,7 +122,7 @@ class BankSession {
     bool import_cleared_ = false;  // Replace complete set released the outgoing sounds
     uint8_t import_failures_ = 0;
     uint8_t import_track_slots_[AudioEngine::kNumTracks]{};
-    InstrumentSlotMask export_slots_;
+    VoiceSlotMask export_slots_;
     uint16_t export_slot_ = 0;
     bool import_reply_ = false;
     uint32_t program_id_ = 0;

@@ -233,7 +233,7 @@ TEST_F(SampleProcessSessionTest, EiiPublishesRateAndSavesSamePcmThenUndoRestores
     EXPECT_EQ(binding.zone.sample_id, original);
     EXPECT_EQ(pool.Find(original)->payload.meta.sample_rate, 48000u);
 }
-TEST_F(SampleProcessSessionTest, ReplacedInstrumentCannotUndoEvenWithSameSample) {
+TEST_F(SampleProcessSessionTest, ReplacedVoiceCannotUndoEvenWithSameSample) {
     Request(SAMPLE_PROCESS_REVERSE);
     Finish();
     ++binding.epoch;

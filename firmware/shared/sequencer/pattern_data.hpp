@@ -6,8 +6,8 @@
 // HAL-free model shared by the scheduler and WXCF pattern codec. Explicit
 // field encoders, never native struct copies, define file/wire formats.
 //
-// A kit is a drum-mode Instrument. Each step selects one MIDI note (the
-// default 60..75 pad map is an Instrument convention, not a scheduler rule).
+// A kit is a drum-mode Voice. Each step selects one MIDI note (the
+// default 60..75 pad map is a Voice convention, not a scheduler rule).
 // Melodic rows use four explicit note lanes; drum rows retain their single hit.
 
 #include <cstdint>

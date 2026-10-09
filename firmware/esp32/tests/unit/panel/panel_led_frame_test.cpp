@@ -47,7 +47,7 @@ TEST(PanelLedFrame, PolicyUsesExplicitStateAndClearsUnrelatedContext) {
 TEST(PanelLedFrame, OnlyTheMatchingRootIsLit) {
     const RootGroup roots[]{RootGroup::Sample,
                             RootGroup::Play,
-                            RootGroup::Instrument,
+                            RootGroup::Voice,
                             RootGroup::Track,
                             RootGroup::Mixer,
                             RootGroup::Settings};

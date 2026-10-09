@@ -286,32 +286,32 @@ void OnTrackStateRequest(const WaveX::Protocol::TrackStateRequest& m) {
 void OnAllocationOp(const WaveX::Protocol::AllocationOpMessage& m) {
     WaveX::Test::GetDispatchRecord().allocation_ops.push_back(m);
 }
-void OnEditOp(const WaveX::Protocol::InstEditOpMessage& m) {
+void OnEditOp(const WaveX::Protocol::VoiceEditOpMessage& m) {
     WaveX::Test::GetDispatchRecord().edit_ops.push_back(m);
 }
 void OnRecordOp(const WaveX::Protocol::RecordOpMessage& m) {
     WaveX::Test::GetDispatchRecord().record_ops.push_back(m);
 }
-void OnArpOp(const WaveX::Protocol::InstArpOpMessage& m) {
+void OnArpOp(const WaveX::Protocol::VoiceArpOpMessage& m) {
     WaveX::Test::GetDispatchRecord().arp_ops.push_back(m);
 }
-void OnLfoOp(const WaveX::Protocol::InstLfoOpMessage& m) {
+void OnLfoOp(const WaveX::Protocol::VoiceLfoOpMessage& m) {
     WaveX::Test::GetDispatchRecord().lfo_ops.push_back(m);
 }
-void OnModOp(const WaveX::Protocol::InstModOpMessage& m) {
+void OnModOp(const WaveX::Protocol::VoiceModOpMessage& m) {
     WaveX::Test::GetDispatchRecord().mod_ops.push_back(m);
 }
-void OnOscOp(const WaveX::Protocol::InstOscOpMessage& m) {
+void OnOscOp(const WaveX::Protocol::VoiceOscOpMessage& m) {
     WaveX::Test::GetDispatchRecord().osc_ops.push_back(m);
 }
-void OnKeyMapOp(const WaveX::Protocol::InstKeyMapOpMessage& m) {
+void OnKeyMapOp(const WaveX::Protocol::VoiceKeyMapOpMessage& m) {
     WaveX::Test::GetDispatchRecord().key_map_ops.push_back(m);
 }
-void OnPadSoundOp(const WaveX::Protocol::InstPadSoundOpMessage& m) {
+void OnPadSoundOp(const WaveX::Protocol::VoicePadSoundOpMessage& m) {
     WaveX::Test::GetDispatchRecord().pad_sound_ops.push_back(m);
 }
-void OnInstrumentOp(const WaveX::Protocol::InstOpMessage& m) {
-    WaveX::Test::GetDispatchRecord().instrument_ops.push_back(m);
+void OnVoiceOp(const WaveX::Protocol::VoiceOpMessage& m) {
+    WaveX::Test::GetDispatchRecord().voice_ops.push_back(m);
 }
 
 }  // namespace AudioEngine

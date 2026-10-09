@@ -7,17 +7,17 @@
 
 namespace wavex_ui {
 // Banks (UI v3): the open Bank file as a 4x4 grid of slots, eight pages, for
-// selecting sounds to import into the Project's Instrument Pool
+// selecting sounds to import into the Project's Voice Pool
 // (architecture.md §5.3). Add selected never replaces a working sound;
 // Replace selected and Replace whole set preview the Tracks they switch.
 // Save as Bank writes every Pool sound to a new Bank. The earlier file and
 // slot tools (store/clear copies, slot copy/move) stay on the Bank Manager
-// page under Shift > Slot tools. Shift > Sounds returns to (or opens) the
+// page under Shift > Slot tools. Shift > Voices returns to (or opens) the
 // Project's sounds.
 class UIBankGridPage : public UIPage {
    public:
     // import_slot (from_pool only): when not kNoImportSlot, this page targets
-    // one specific, chosen-empty Instrument Pool slot (createBankImportPage)
+    // one specific, chosen-empty Voice Pool slot (createBankImportPage)
     // rather than the ordinary multi-select Add/Replace flow - see
     // importMode().
     static constexpr uint8_t kNoImportSlot = 0xFF;
@@ -116,7 +116,7 @@ class UIBankGridPage : public UIPage {
     Confirm confirm_ = Confirm::None;
     Sheet sheet_mode_ = Sheet::None;
     bool open_browsed_ = false;
-    bool from_pool_ = false;  // opened from Sounds: its Sounds key goes back
+    bool from_pool_ = false;  // opened from Voices: its Voices key goes back
     const uint8_t import_slot_ = kNoImportSlot;
     mutable char context_line_[48]{};  // formatted lazily by contextLine()
     uint32_t open_browsed_at_ = 0, browser_index_ = 0;
@@ -126,6 +126,6 @@ class UIBankGridPage : public UIPage {
 std::shared_ptr<UIPage> createBankGridPage();
 std::shared_ptr<UIPage> createBankGridPage(bool from_pool);
 /// Opens the Bank grid to import exactly one Bank slot into the given,
-/// already-chosen-empty Instrument Pool slot (UIPoolPage's Import... flow).
+/// already-chosen-empty Voice Pool slot (UIPoolPage's Import... flow).
 std::shared_ptr<UIPage> createBankImportPage(uint8_t pool_slot);
 }  // namespace wavex_ui

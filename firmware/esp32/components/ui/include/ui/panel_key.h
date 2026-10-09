@@ -37,7 +37,7 @@ enum class PanelKey : uint8_t {
     TrackNext,
     JumpSample,  ///< Root-menu jumps, one per group of ui-information-architecture.md §1
     JumpPlay,
-    JumpInstrument,
+    JumpVoice,
     JumpTrack,
     JumpMixer,
     JumpSettings,

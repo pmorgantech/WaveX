@@ -8,8 +8,8 @@
 namespace wavex_ui {
 // Desired preview and acknowledged settings are separate; the backend owns undo.
 class LfoModel {
-    using State = WaveX::Protocol::InstLfoSyncMessage;
-    using Settings = WaveX::Protocol::InstLfoSettings;
+    using State = WaveX::Protocol::VoiceLfoSyncMessage;
+    using Settings = WaveX::Protocol::VoiceLfoSettings;
 
    public:
     void Reset(uint8_t track) {
@@ -35,7 +35,7 @@ class LfoModel {
             // explicitly; writes still require supported settings.
             auto checked = v;
             checked.wave = checked.sync_div = 0;
-            if (!WaveX::Protocol::IsValidInstLfoSettings(checked))
+            if (!WaveX::Protocol::IsValidVoiceLfoSettings(checked))
                 return false;
         }
         State previous = state_;
@@ -170,13 +170,13 @@ class LfoModel {
                           0.f,
                           1.f);
     }
-    WaveX::Protocol::InstLfoOpMessage Request(uint32_t id, bool get = false) const {
-        WaveX::Protocol::InstLfoOpMessage r;
+    WaveX::Protocol::VoiceLfoOpMessage Request(uint32_t id, bool get = false) const {
+        WaveX::Protocol::VoiceLfoOpMessage r;
         r.request_id = id;
         r.revision = state_.revision;
         r.track = state_.track;
         r.index = index_;
-        r.op = get ? WaveX::Protocol::INST_LFO_GET : WaveX::Protocol::INST_LFO_SET;
+        r.op = get ? WaveX::Protocol::VOICE_LFO_GET : WaveX::Protocol::VOICE_LFO_SET;
         r.value = desired_;
         return r;
     }

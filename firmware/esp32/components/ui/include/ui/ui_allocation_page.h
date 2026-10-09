@@ -6,9 +6,7 @@ namespace wavex_ui {
 class UIAllocationPage : public UIPage {
    public:
     explicit UIAllocationPage(uint8_t scope) : scope_(scope) {}
-    const char* name() const override {
-        return scope_ ? "Track Polyphony" : "Instrument Polyphony";
-    }
+    const char* name() const override { return scope_ ? "Track Polyphony" : "Voice Polyphony"; }
     void onEnter(lv_obj_t*) override;
     void onExit() override;
     void onTrackChanged() override;
@@ -26,7 +24,7 @@ class UIAllocationPage : public UIPage {
     lv_obj_t* card_[4]{};
     lv_obj_t* badge_[4]{};
     lv_obj_t* desc_[4]{};
-    Segmented seg_settings_{};  // field 0: Instrument / Track override
+    Segmented seg_settings_{};  // field 0: Voice / Track override
     Segmented seg_mode_{};      // field 1: Poly / Mono
     Cycle cycle_limit_{};       // field 2: Auto, 1..8
     Segmented seg_steal_{};     // field 3: Own only / Own first / Any

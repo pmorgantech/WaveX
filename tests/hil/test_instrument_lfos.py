@@ -51,7 +51,7 @@ def test_two_voice_lfos_survive_wxi_recall(daisy, sequence_samples):
     _instrument(daisy, 880004, 5, name)
     _wait_osc(daisy, 0, busy=0, completed=880004, error=0)
     daisy.bind_track(0, 0)
-    _instrument(daisy, 880005, 2, "0:/wavex/instruments/" + name + ".wxi")
+    _instrument(daisy, 880005, 2, "0:/wavex/voices/" + name + ".wxv")
     _wait_osc(daisy, 0, busy=0, valid=1, zones=1)
     restored = daisy.cmd("LFO", 0, 1)
     for key in (
@@ -139,7 +139,7 @@ def test_touch_lfo_preview_apply_revert_and_save(  # noqa: E501
     assert daisy.cmd("EDIT", 0)["dirty"] == "0"
     esp.home()
     daisy.bind_track(0, 0)
-    _instrument(daisy, 881004, 2, "0:/wavex/instruments/" + name + ".wxi")
+    _instrument(daisy, 881004, 2, "0:/wavex/voices/" + name + ".wxv")
     _wait_osc(daisy, 0, busy=0, valid=1, zones=1)
     esp.open_menu("Instrument")
     esp.wait_state(oscready=1, oscvalid=1)

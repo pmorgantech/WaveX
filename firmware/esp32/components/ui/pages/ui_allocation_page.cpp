@@ -25,7 +25,7 @@ uint32_t nextId() {
 // the pre-existing adjust()/onInput()/consoleCommand() field indices.
 constexpr const char* kCardNames[] = {"SETTINGS FROM", "PLAY MODE", "NOTE LIMIT", "STEAL FROM"};
 constexpr const char* kBadgeNames[] = {"E1", "E2", "E3", "E4"};
-constexpr const char* kSettingsLabels[] = {"Instrument", "Track override"};
+constexpr const char* kSettingsLabels[] = {"Voice", "Track override"};
 constexpr const char* kModeLabels[] = {"Poly", "Mono"};
 constexpr const char* kStealLabels[] = {"Own only", "Own first", "Any"};
 // Layout: kLabelToControl mirrors ValueTile's own label->value offset (34px)
@@ -282,11 +282,10 @@ void UIAllocationPage::render() {
         segmentedSetChecked(seg_steal_, -1);
     }
 
-    labelSet(
-        desc_[0],
-        trackScope
-            ? "Track override is saved with the Project. Instrument uses the sound's own settings."
-            : "Only Track Polyphony has a Settings From override.");
+    labelSet(desc_[0],
+             trackScope
+                 ? "Track override is saved with the Project. Voice uses the sound's own settings."
+                 : "Only Track Polyphony has a Settings From override.");
     labelSet(desc_[1], "Mono: releasing a key retriggers the previous held key.");
     labelSet(desc_[2], "Includes release tails. Changes affect new notes.");
     labelSet(desc_[3], "Which note is replaced when the limit is reached.");
@@ -302,8 +301,8 @@ void UIAllocationPage::render() {
 
     const char* message = !alive_            ? ""
                           : !model_.Valid()  ? "Reading polyphony..."
-                          : !s.valid         ? "Load an Instrument first."
-                          : s.busy           ? "Instrument loader busy."
+                          : !s.valid         ? "Load a Voice first."
+                          : s.busy           ? "Voice loader busy."
                           : model_.Pending() ? "Applying..."
                           : timed_out_       ? "Edit not confirmed. Showing audio engine settings."
                           : s.error          ? "Edit rejected. Try again."

@@ -91,7 +91,7 @@ def test_filter_topology_preview_revert_apply_and_save(
     assert daisy.cmd("EDIT", 0)["dirty"] == "0"
     esp.home()
     daisy.bind_track(0, 0)
-    _instrument(daisy, 896004, 2, "0:/wavex/instruments/" + name + ".wxi")
+    _instrument(daisy, 896004, 2, "0:/wavex/voices/" + name + ".wxv")
     _wait_osc(daisy, 0, busy=0, valid=1, zones=1)
     state = daisy.cmd("EDIT", 0)
     assert state["topology"] == "1" and state["mode"] == "2", state

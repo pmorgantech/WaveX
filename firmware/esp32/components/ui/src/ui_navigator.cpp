@@ -65,7 +65,7 @@ void UINavigator::push(std::shared_ptr<UIPage> page) {
 
         // Title reads left, with the page's context line beside it. Centring
         // the title wasted the whole right half of a 64px strip on nothing,
-        // and left no room to say which Track or Instrument you are editing.
+        // and left no room to say which Track or Voice you are editing.
         // Child order matters to the host tests: title first, context second.
         title_label_ = lv_label_create(header_);
         lv_obj_set_style_text_color(title_label_, UI_COLOR_FG, LV_PART_MAIN);

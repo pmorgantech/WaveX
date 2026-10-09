@@ -10,7 +10,7 @@ namespace {
 class SequencerVoiceMapTest : public ::testing::Test {
    protected:
     int16_t samples[32][64]{};
-    Instrument instrument;
+    Voice voice;
     SequencerVoiceMap map;
     SampleResolver resolver{this, [](const void* ctx, uint16_t id) {
                                 const auto* self = static_cast<const SequencerVoiceMapTest*>(ctx);
@@ -27,9 +27,9 @@ class SequencerVoiceMapTest : public ::testing::Test {
                                 return ref;
                             }};
     void SetUp() override {
-        instrument.origin = InstrumentOrigin::Built;
+        voice.origin = VoiceOrigin::Built;
         for (uint8_t i = 0; i < kMaxZones; ++i) {
-            auto& z = instrument.osc.zones[i];
+            auto& z = voice.osc.zones[i];
             z.in_use = true;
             z.sample_id = i + 1;
             z.key_lo = i * 4;
@@ -45,10 +45,10 @@ class SequencerVoiceMapTest : public ::testing::Test {
     }
 };
 
-TEST_F(SequencerVoiceMapTest, PreparedTriggersCarryIndependentInstrumentEnvelopes) {
-    instrument.env[1] = {.125f, .25f, .5f, .75f};
-    instrument.env[2] = {.5f, .75f, .25f, 1.5f};
-    map.PrepareTrack(0, instrument, resolver);
+TEST_F(SequencerVoiceMapTest, PreparedTriggersCarryIndependentVoiceEnvelopes) {
+    voice.env[1] = {.125f, .25f, .5f, .75f};
+    voice.env[2] = {.5f, .75f, .25f, 1.5f};
+    map.PrepareTrack(0, voice, resolver);
     VoiceTriggerParams actual[4];
     const auto count = map.Resolve(0, 60, 100, actual);
     ASSERT_GT(count, 0);
@@ -58,13 +58,13 @@ TEST_F(SequencerVoiceMapTest, PreparedTriggersCarryIndependentInstrumentEnvelope
     EXPECT_FLOAT_EQ(actual[0].aux_env_release_s, 1.5f);
 }
 TEST_F(SequencerVoiceMapTest, PreparedResolutionMatchesLiveNotesAndVelocityLayers) {
-    for (auto mode: {InstrumentMode::Keyboard, InstrumentMode::Drum}) {
-        instrument.mode = mode;
-        map.PrepareTrack(15, instrument, resolver);
+    for (auto mode: {VoiceMode::Keyboard, VoiceMode::Drum}) {
+        voice.mode = mode;
+        map.PrepareTrack(15, voice, resolver);
         for (int note = 0; note < 128; ++note) {
             for (int velocity = 1; velocity < 128; ++velocity) {
                 VoiceTriggerParams expected[4], actual[4];
-                const auto count = ResolveNoteOn(instrument,
+                const auto count = ResolveNoteOn(voice,
                                                  15,
                                                  static_cast<uint8_t>(note),
                                                  static_cast<uint8_t>(velocity),
@@ -93,14 +93,14 @@ TEST_F(SequencerVoiceMapTest, PreparedResolutionMatchesLiveNotesAndVelocityLayer
     }
 }
 TEST_F(SequencerVoiceMapTest, MissingSamplesAndLayerLimitsPreserveZoneOrder) {
-    for (auto& z: instrument.osc.zones) {
+    for (auto& z: voice.osc.zones) {
         z.key_lo = 0;
         z.key_hi = 127;
         z.vel_lo = 1;
         z.vel_hi = 127;
     }
-    instrument.osc.zones[0].sample_id = 0;
-    map.PrepareTrack(0, instrument, resolver);
+    voice.osc.zones[0].sample_id = 0;
+    map.PrepareTrack(0, voice, resolver);
     VoiceTriggerParams out[4];
     EXPECT_EQ(map.Resolve(0, 60, 100, out), 4);
     EXPECT_EQ(out[0].sample, samples[1]);
@@ -111,7 +111,7 @@ TEST_F(SequencerVoiceMapTest, MissingSamplesAndLayerLimitsPreserveZoneOrder) {
 }
 TEST_F(SequencerVoiceMapTest, RevocationAndReplacementDoNotMutateAcquiredReferences) {
     for (uint8_t t: {uint8_t{0}, uint8_t{15}})
-        map.PrepareTrack(t, instrument, resolver);
+        map.PrepareTrack(t, voice, resolver);
     SnapshotMailbox<SequencerVoiceMap> mailbox;
     mailbox.Init(map);
     const auto& old = mailbox.ConsumerValue();
@@ -121,7 +121,7 @@ TEST_F(SequencerVoiceMapTest, RevocationAndReplacementDoNotMutateAcquiredReferen
     ASSERT_TRUE(mailbox.AcquireLatest());
     EXPECT_EQ(mailbox.ConsumerValue().tracks[15].count, 0);
     EXPECT_GT(mailbox.ConsumerValue().tracks[0].count, 0);
-    map.PrepareTrack(15, instrument, resolver);
+    map.PrepareTrack(15, voice, resolver);
     mailbox.Publish(map);
     EXPECT_EQ(mailbox.ConsumerValue().tracks[15].count, 0);
     ASSERT_TRUE(mailbox.AcquireLatest());
@@ -131,14 +131,14 @@ TEST_F(SequencerVoiceMapTest, RevocationAndReplacementDoNotMutateAcquiredReferen
         EXPECT_EQ(track.count, 0);
 }
 TEST_F(SequencerVoiceMapTest, UnboundTrackAndForegroundEditsCannotLeakIntoPublishedState) {
-    map.PrepareTrack(2, instrument, resolver);
+    map.PrepareTrack(2, voice, resolver);
     VoiceTriggerParams before[4], after[4];
     auto count = map.Resolve(2, 60, 100, before);
     ASSERT_GT(count, 0);
-    instrument = Instrument{};
+    voice = Voice{};
     EXPECT_EQ(map.Resolve(2, 60, 100, after), count);
     EXPECT_EQ(after[0].sample, before[0].sample);
-    map.PrepareTrack(2, instrument, resolver);
+    map.PrepareTrack(2, voice, resolver);
     EXPECT_EQ(map.Resolve(2, 60, 100, after), 0);
 }
 }  // namespace
@@ -163,17 +163,17 @@ TEST_F(SequencerVoiceMapTest, SparseTrackEditsAndRevocationsSurviveMailboxReuse)
     SnapshotMailbox<SequencerVoiceMap> mailbox;
     float expected[16]{};
     for (uint8_t track = 0; track < 16; ++track) {
-        instrument.filter.cutoff_hz = expected[track] = 1000.0f + track;
-        map.PrepareTrack(track, instrument, resolver);
+        voice.filter.cutoff_hz = expected[track] = 1000.0f + track;
+        map.PrepareTrack(track, voice, resolver);
     }
     mailbox.Init(map);
     VoiceTriggerParams out[4];
     for (uint8_t edit = 0; edit < 64; ++edit) {
         const uint8_t track = edit % 16;
-        instrument.filter.cutoff_hz = expected[track] = 2000.0f + edit;
+        voice.filter.cutoff_hz = expected[track] = 2000.0f + edit;
         const WaveX::Arp::Config arp = {
             static_cast<uint8_t>((edit / 16) % 2), 5, 3, 7, 42, 1, 2, 91};
-        map.PrepareTrack(track, instrument, resolver, arp);
+        map.PrepareTrack(track, voice, resolver, arp);
         mailbox.ProducerValue().CopyLiveFrom(map);
         mailbox.PublishPrepared();
         // Exercise coalescing and all three slot ownership rotations.
@@ -199,11 +199,11 @@ TEST_F(SequencerVoiceMapTest, SparseTrackEditsAndRevocationsSurviveMailboxReuse)
 }
 
 TEST_F(SequencerVoiceMapTest, IndexedDrumPadsMatchLiveResolutionAndRetireAcrossMailboxCopies) {
-    for (auto& zone: instrument.osc.zones)
+    for (auto& zone: voice.osc.zones)
         zone = {};
-    instrument.mode = InstrumentMode::Drum;
+    voice.mode = VoiceMode::Drum;
     for (uint8_t i = 0; i < 16; ++i) {
-        auto& zone = instrument.osc.zones[i];
+        auto& zone = voice.osc.zones[i];
         zone.in_use = i != 3 && i != 7;
         zone.sample_id = i + 1;
         zone.key_lo = zone.key_hi = 60 + (i * 7) % 16;
@@ -217,8 +217,7 @@ TEST_F(SequencerVoiceMapTest, IndexedDrumPadsMatchLiveResolutionAndRetireAcrossM
         for (uint8_t note = 0; note < 128; ++note)
             for (uint8_t velocity = 1; velocity < 128; ++velocity) {
                 VoiceTriggerParams expected[4], actual[4];
-                const auto count =
-                    ResolveNoteOn(instrument, 15, note, velocity, resolver, expected, 4);
+                const auto count = ResolveNoteOn(voice, 15, note, velocity, resolver, expected, 4);
                 ASSERT_EQ(copied.Resolve(15, note, velocity, actual), count);
                 for (uint8_t i = 0; i < count; ++i) {
                     EXPECT_EQ(actual[i].sample, expected[i].sample);
@@ -233,29 +232,29 @@ TEST_F(SequencerVoiceMapTest, IndexedDrumPadsMatchLiveResolutionAndRetireAcrossM
         VoiceTriggerParams out[4];
         EXPECT_EQ(copied.Resolve(15, 60, 75, out), 0);
     };
-    map.PrepareTrack(15, instrument, resolver);
+    map.PrepareTrack(15, voice, resolver);
     ASSERT_TRUE(map.tracks[15].direct_drum);
     compare();
     // Overlapping velocity layers must fall back and preserve their order.
-    instrument.osc.zones[1].key_lo = instrument.osc.zones[1].key_hi = 60;
-    map.PrepareTrack(15, instrument, resolver);
+    voice.osc.zones[1].key_lo = voice.osc.zones[1].key_hi = 60;
+    map.PrepareTrack(15, voice, resolver);
     ASSERT_FALSE(map.tracks[15].direct_drum);
     compare();
-    instrument.osc.zones[1].key_lo = 59;
-    map.PrepareTrack(15, instrument, resolver);
+    voice.osc.zones[1].key_lo = 59;
+    map.PrepareTrack(15, voice, resolver);
     ASSERT_FALSE(map.tracks[15].direct_drum);
     compare();
 }
 
 TEST_F(SequencerVoiceMapTest, PreparedMapMatchesLiveResolutionWithTuningAndGain) {
-    instrument.osc.keytrack = 0;
-    instrument.osc.coarse_tune = 12;
-    instrument.trim_gain = 0.8f;
-    map.PrepareTrack(0, instrument, resolver);
+    voice.osc.keytrack = 0;
+    voice.osc.coarse_tune = 12;
+    voice.trim_gain = 0.8f;
+    map.PrepareTrack(0, voice, resolver);
     for (uint8_t note = 0; note < 128; ++note) {
         for (uint8_t vel: {uint8_t{1}, uint8_t{60}, uint8_t{127}}) {
             VoiceTriggerParams live[4], prepared[4];
-            auto count = ResolveNoteOn(instrument, 0, note, vel, resolver, live, 4);
+            auto count = ResolveNoteOn(voice, 0, note, vel, resolver, live, 4);
             ASSERT_EQ(count, map.Resolve(0, note, vel, prepared));
             for (uint8_t i = 0; i < count; ++i) {
                 EXPECT_EQ(live[i].sample, prepared[i].sample);
@@ -275,15 +274,15 @@ TEST_F(SequencerVoiceMapTest, PreparedMapMatchesLiveResolutionWithTuningAndGain)
     EXPECT_EQ(copy.Resolve(0, 0, 60, out), 0);
 }
 
-TEST_F(SequencerVoiceMapTest, UnboundInstrumentAndEmptyOscillatorDoNotResolveStaleZones) {
+TEST_F(SequencerVoiceMapTest, UnboundVoiceAndEmptyOscillatorDoNotResolveStaleZones) {
     VoiceTriggerParams out[4];
-    map.PrepareTrack(0, instrument, resolver);
+    map.PrepareTrack(0, voice, resolver);
     ASSERT_GT(map.Resolve(0, 0, 70, out), 0);
-    auto unbound = instrument;
-    unbound.origin = InstrumentOrigin::None;
+    auto unbound = voice;
+    unbound.origin = VoiceOrigin::None;
     map.PrepareTrack(0, unbound, resolver);
     EXPECT_EQ(map.Resolve(0, 0, 70, out), 0);
-    auto empty = instrument;
+    auto empty = voice;
     for (auto& zone: empty.osc.zones)
         zone.in_use = false;
     map.PrepareTrack(0, empty, resolver);
@@ -291,7 +290,7 @@ TEST_F(SequencerVoiceMapTest, UnboundInstrumentAndEmptyOscillatorDoNotResolveSta
 }
 
 TEST(SequencerVoiceAlignment, EightTracksKeepIdenticalSamplePhaseAcrossRepeatedSteals) {
-    // Exercise the scheduler -> prepared Instrument -> VoiceManager path with
+    // Exercise the scheduler -> prepared Voice -> VoiceManager path with
     // all voice slots occupied. 123 BPM also puts triggers inside audio blocks.
     for (const float bpm: {120.f, 123.f}) {
         SCOPED_TRACE(bpm);
@@ -308,9 +307,9 @@ TEST(SequencerVoiceAlignment, EightTracksKeepIdenticalSamplePhaseAcrossRepeatedS
                                     ref.loop_end = 256;
                                     return ref;
                                 }};
-        Instrument instrument;
-        instrument.origin = InstrumentOrigin::Built;
-        auto& zone = instrument.osc.zones[0];
+        Voice voice;
+        voice.origin = VoiceOrigin::Built;
+        auto& zone = voice.osc.zones[0];
         zone.in_use = true;
         zone.sample_id = 1;
         zone.key_lo = zone.key_hi = zone.root_note = 60;
@@ -325,7 +324,7 @@ TEST(SequencerVoiceAlignment, EightTracksKeepIdenticalSamplePhaseAcrossRepeatedS
             pattern.tracks[track].enabled = track < 8;
             if (track >= 8)
                 continue;
-            map.PrepareTrack(track, instrument, resolver);
+            map.PrepareTrack(track, voice, resolver);
             for (uint8_t step = 0; step < 16; step += 2)
                 pattern.tracks[track].steps[step].on = true;
         }
@@ -393,14 +392,14 @@ TEST_F(SequencerVoiceMapTest, AdmissionMetadataMatchesChannelCostAndChoke) {
                               sample.channel_mode = id % 4;
                               return sample;
                           }};
-    for (auto& zone: instrument.osc.zones)
+    for (auto& zone: voice.osc.zones)
         zone.choke_group = 3;
-    map.PrepareTrack(2, instrument, stereo);
+    map.PrepareTrack(2, voice, stereo);
     for (uint8_t note = 0; note < 128; ++note) {
         const auto selected = map.Select(2, note, 70);
         const auto description = map.Describe(selected);
         VoiceTriggerParams expected[4];
-        ASSERT_EQ(description.count, ResolveNoteOn(instrument, 2, note, 70, stereo, expected, 4));
+        ASSERT_EQ(description.count, ResolveNoteOn(voice, 2, note, 70, stereo, expected, 4));
         for (uint8_t i = 0; i < description.count; ++i) {
             const auto& p = expected[i];
             const bool stereo_source = p.channels == 2 && !p.mono && p.channel_mode == 0;

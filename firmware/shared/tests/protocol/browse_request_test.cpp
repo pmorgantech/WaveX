@@ -8,7 +8,7 @@ using namespace WaveX::Protocol;
 TEST(BrowseRequestProtocol, LegacyAndFilteredRequestsRoundTripWithoutIndexChanges) {
     for (BrowseFilter filter: {BrowseFilter::All,
                                BrowseFilter::Samples,
-                               BrowseFilter::Instruments,
+                               BrowseFilter::Voices,
                                BrowseFilter::Drum,
                                BrowseFilter::Loop}) {
         std::array<uint8_t, 128> encoded{}, packet{}, decoded{};
@@ -37,7 +37,7 @@ TEST(BrowseRequestProtocol, RejectsUnterminatedOversizedAndUnknownRequests) {
     EXPECT_FALSE(DecodeBrowseRequest(nullptr, 0, index, path, mode));
     payload.fill('x');
     EXPECT_FALSE(DecodeBrowseRequest(payload.data(), payload.size(), index, path, mode));
-    auto n = EncodeBrowseRequest(payload.data(), payload.size(), "/", 0, BrowseFilter::Instruments);
+    auto n = EncodeBrowseRequest(payload.data(), payload.size(), "/", 0, BrowseFilter::Voices);
     payload[n - 1] = 99;
     EXPECT_FALSE(DecodeBrowseRequest(payload.data(), n, index, path, mode));
     payload[n - 1] = 2;
@@ -49,12 +49,12 @@ TEST(BrowseRequestProtocol, RejectsUnterminatedOversizedAndUnknownRequests) {
     EXPECT_EQ(EncodeBrowseRequest(payload.data(), 1, "/", 0), 0u);
 }
 TEST(BrowseRequestProtocol, BrowserKindsClassifyOnlySupportedExtensions) {
-    EXPECT_TRUE(BrowseFileMatches("Piano.WXI", BrowseFilter::Instruments));
-    EXPECT_TRUE(BrowseFileMatches("Piano.SfZ", BrowseFilter::Instruments));
-    EXPECT_FALSE(BrowseFileMatches("Piano.wav", BrowseFilter::Instruments));
+    EXPECT_TRUE(BrowseFileMatches("Piano.WXV", BrowseFilter::Voices));
+    EXPECT_TRUE(BrowseFileMatches("Piano.SfZ", BrowseFilter::Voices));
+    EXPECT_FALSE(BrowseFileMatches("Piano.wav", BrowseFilter::Voices));
     EXPECT_TRUE(BrowseFileMatches("Kick.WAV", BrowseFilter::Samples));
-    EXPECT_FALSE(BrowseFileMatches("Piano.wxi", BrowseFilter::Samples));
-    EXPECT_FALSE(BrowseFileMatches("Piano.wxi.tmp", BrowseFilter::All));
+    EXPECT_FALSE(BrowseFileMatches("Piano.wxv", BrowseFilter::Samples));
+    EXPECT_FALSE(BrowseFileMatches("Piano.wxv.tmp", BrowseFilter::All));
     EXPECT_FALSE(BrowseFileMatches("Piano", BrowseFilter::All));
     EXPECT_FALSE(BrowseFileMatches(nullptr, BrowseFilter::All));
 }
@@ -64,8 +64,8 @@ TEST(BrowseRequestProtocol, TagFiltersNeverIncludeWavAndKeepEveryCategory) {
         const auto filter = static_cast<BrowseFilter>(tag + 3);
         EXPECT_TRUE(BrowseFilterValid(filter));
         EXPECT_EQ(BrowseTagMask(filter), 1u << tag);
-        EXPECT_TRUE(BrowseFileMatches("Sound.wxi", filter));
+        EXPECT_TRUE(BrowseFileMatches("Sound.wxv", filter));
         EXPECT_FALSE(BrowseFileMatches("Sound.wav", filter));
     }
-    EXPECT_EQ(BrowseTagMask(BrowseFilter::Instruments), 0);
+    EXPECT_EQ(BrowseTagMask(BrowseFilter::Voices), 0);
 }

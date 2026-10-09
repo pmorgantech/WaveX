@@ -79,8 +79,8 @@ class MapAssignmentModel {
     uint8_t Done() const { return done_; }
     uint8_t Destination() const { return first_ + done_; }
     uint16_t Sample() const { return done_ < count_ ? samples_[done_] : 0; }
-    WaveX::Protocol::InstKeyZone SpreadZone() const {
-        WaveX::Protocol::InstKeyZone z;
+    WaveX::Protocol::VoiceKeyZone SpreadZone() const {
+        WaveX::Protocol::VoiceKeyZone z;
         z.sample_id = Sample();
         if (!count_)
             return z;

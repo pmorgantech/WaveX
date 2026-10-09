@@ -1,16 +1,16 @@
 #include <gtest/gtest.h>
 
-#include "audio/instrument.hpp"
-#include "audio/instrument_sound_undo.hpp"
 #include "audio/parameter_locks.hpp"
 #include "audio/sequencer_voice_map.hpp"
+#include "audio/voice.hpp"
+#include "audio/voice_sound_undo.hpp"
 #include <array>
 #include <cmath>
 using namespace WaveX::AudioEngine;
 namespace {
-class InstrumentLiveTest : public ::testing::Test {
+class VoiceLiveTest : public ::testing::Test {
    protected:
-    Instrument ins;
+    Voice ins;
     VoiceManager vm;
     std::array<int16_t, 4096> pcm{};
     SampleRef ref;
@@ -22,7 +22,7 @@ class InstrumentLiveTest : public ::testing::Test {
         ref.frames = pcm.size();
         ref.sample_rate_hz = 48000;
         ref.loop_enabled = true;
-        ins.origin = InstrumentOrigin::Built;
+        ins.origin = VoiceOrigin::Built;
         ins.env[0] = {0, 0, 1, .1f};
         zone.in_use = true;
         zone.sample_id = 1;
@@ -33,7 +33,7 @@ class InstrumentLiveTest : public ::testing::Test {
     void Live(uint8_t track = 0) {
         VoiceLiveParams p;
         p.track = track;
-        PrepareInstrumentLive(ins, p);
+        PrepareVoiceLive(ins, p);
         vm.ApplyLiveParams(PreparedVoiceLiveParams{p});
     }
     float Render() {
@@ -45,7 +45,7 @@ class InstrumentLiveTest : public ::testing::Test {
         return peak;
     }
 };
-TEST_F(InstrumentLiveTest, SilentSourceAndInstrumentGainCanBeRaisedWithoutRetrigger) {
+TEST_F(VoiceLiveTest, SilentSourceAndVoiceGainCanBeRaisedWithoutRetrigger) {
     ins.osc.level = 0;
     ins.trim_gain = 0;
     ref.gain_mul = .8f;
@@ -74,7 +74,7 @@ TEST_F(InstrumentLiveTest, SilentSourceAndInstrumentGainCanBeRaisedWithoutRetrig
     EXPECT_GT(Render(), .001f);
     EXPECT_EQ(v.age, age);
 }
-TEST_F(InstrumentLiveTest, KeyTrackingAndTuningKeepThePlayedNoteAndCursor) {
+TEST_F(VoiceLiveTest, KeyTrackingAndTuningKeepThePlayedNoteAndCursor) {
     ins.osc.keytrack = 0;
     ins.osc.coarse_tune = 12;
     zone.coarse_tune = 12;
@@ -87,11 +87,11 @@ TEST_F(InstrumentLiveTest, KeyTrackingAndTuningKeepThePlayedNoteAndCursor) {
     Live();
     EXPECT_FLOAT_EQ(vm.GetVoiceInstance(0).base_increment, 8);
     EXPECT_EQ(vm.GetVoiceInstance(0).phase.Frame(), frame);
-    ins.mode = InstrumentMode::Drum;
+    ins.mode = VoiceMode::Drum;
     Live();
     EXPECT_FLOAT_EQ(vm.GetVoiceInstance(0).base_increment, 4);
 }
-TEST_F(InstrumentLiveTest, ZonePanAndLocksSurviveOtherControlsAndOtherTracks) {
+TEST_F(VoiceLiveTest, ZonePanAndLocksSurviveOtherControlsAndOtherTracks) {
     zone.pan = .2f;
     ins.trim_pan = .7f;
     auto p = TriggerParams();
@@ -111,14 +111,14 @@ TEST_F(InstrumentLiveTest, ZonePanAndLocksSurviveOtherControlsAndOtherTracks) {
     EXPECT_FLOAT_EQ(vm.GetVoiceInstance(0).pan, 0);
     EXPECT_FLOAT_EQ(vm.GetVoiceInstance(2).pan, 1);
 }
-TEST_F(InstrumentLiveTest, TrackPanAppliesToHeldAndFutureNotesWithoutCompounding) {
+TEST_F(VoiceLiveTest, TrackPanAppliesToHeldAndFutureNotesWithoutCompounding) {
     zone.pan = .8f;
     ins.trim_pan = .9f;  // unclamped base 1.2; Track pan offsets this before clamping
     vm.Trigger(TriggerParams());
     VoiceLiveParams live;
     live.track = 0;
     live.pan = .1f;
-    PrepareInstrumentLive(ins, live);
+    PrepareVoiceLive(ins, live);
     vm.ApplyLiveParams(PreparedVoiceLiveParams{live});
     vm.Trigger(TriggerParams());
     EXPECT_NEAR(vm.GetVoiceInstance(0).pan, .8f, 1e-6f);
@@ -144,7 +144,7 @@ TEST_F(InstrumentLiveTest, TrackPanAppliesToHeldAndFutureNotesWithoutCompounding
     vm.Trigger(TriggerParams());
     EXPECT_FLOAT_EQ(vm.GetVoiceInstance(0).pan, 1.f);
 }
-TEST_F(InstrumentLiveTest, ModulatorUpdatesPreserveEnvelopeAndLfoPhases) {
+TEST_F(VoiceLiveTest, ModulatorUpdatesPreserveEnvelopeAndLfoPhases) {
     ins.env[1] = {1, 0, 1, .1f};
     ins.env[2] = {1, 0, 1, .1f};
     vm.Trigger(TriggerParams(72));
@@ -171,7 +171,7 @@ TEST_F(InstrumentLiveTest, ModulatorUpdatesPreserveEnvelopeAndLfoPhases) {
     vm.TickModulation({}, {}, 48);
     EXPECT_NEAR(v.env2.Level(), releasing - .01f, 1e-5);
 }
-TEST_F(InstrumentLiveTest, PreparedMapRetainsActualNoteWhenKeyTrackingStartsDisabled) {
+TEST_F(VoiceLiveTest, PreparedMapRetainsActualNoteWhenKeyTrackingStartsDisabled) {
     ins.osc.keytrack = 0;
     ins.osc.zones[0] = zone;
     SampleResolver resolver{
@@ -186,14 +186,14 @@ TEST_F(InstrumentLiveTest, PreparedMapRetainsActualNoteWhenKeyTrackingStartsDisa
     Live();
     EXPECT_FLOAT_EQ(vm.GetVoiceInstance(0).increment, 2);
 }
-TEST_F(InstrumentLiveTest, MonoChangesNextNotesAndRevertsWithoutReallocatingHeldNotes) {
+TEST_F(VoiceLiveTest, MonoChangesNextNotesAndRevertsWithoutReallocatingHeldNotes) {
     ref.channels = 2;
     ref.frames = pcm.size() / 2;
     auto first = TriggerParams();
     EXPECT_FALSE(first.mono);
     vm.Trigger(first);
     ASSERT_EQ(vm.ActiveChannelCount(), 2);
-    InstrumentSoundUndo undo;
+    VoiceSoundUndo undo;
     undo.Capture(ins);
     ins.osc.mono = true;
     Live();
@@ -211,7 +211,7 @@ TEST_F(InstrumentLiveTest, MonoChangesNextNotesAndRevertsWithoutReallocatingHeld
 
 }  // namespace
 
-TEST_F(InstrumentLiveTest, FilterModeFollowsOnlyItsInstrumentAndRevertPreservesCursor) {
+TEST_F(VoiceLiveTest, FilterModeFollowsOnlyItsVoiceAndRevertPreservesCursor) {
     using Mode = SvfFilter::Mode;
     ins.filter.cutoff_hz = 1000;
     auto first = TriggerParams();
@@ -221,9 +221,9 @@ TEST_F(InstrumentLiveTest, FilterModeFollowsOnlyItsInstrumentAndRevertPreservesC
     vm.Trigger(other);
     Render();
     const auto frame = vm.GetVoiceInstance(0).phase.Frame();
-    InstrumentSoundUndo undo;
+    VoiceSoundUndo undo;
     undo.Capture(ins);
-    ins.filter.type = WaveX::Protocol::INST_FILTER_HP;
+    ins.filter.type = WaveX::Protocol::VOICE_FILTER_HP;
     Live();
     EXPECT_EQ(vm.GetVoiceInstance(0).filter.GetMode(), Mode::HighPass);
     EXPECT_EQ(vm.GetVoiceInstance(1).filter.GetMode(), Mode::LowPass);
@@ -235,7 +235,7 @@ TEST_F(InstrumentLiveTest, FilterModeFollowsOnlyItsInstrumentAndRevertPreservesC
     EXPECT_EQ(vm.GetVoiceInstance(0).phase.Frame(), frame);
 }
 
-TEST_F(InstrumentLiveTest, FilterTopologyFollowsTheInstrumentOnHeldAndNextNotes) {
+TEST_F(VoiceLiveTest, FilterTopologyFollowsTheVoiceOnHeldAndNextNotes) {
     auto first = TriggerParams();
     auto other = first;
     other.track = 1;
@@ -243,9 +243,9 @@ TEST_F(InstrumentLiveTest, FilterTopologyFollowsTheInstrumentOnHeldAndNextNotes)
     vm.Trigger(other);
     Render();
     const auto frame = vm.GetVoiceInstance(0).phase.Frame();
-    InstrumentSoundUndo undo;
+    VoiceSoundUndo undo;
     undo.Capture(ins);
-    ins.filter.topology = WaveX::Protocol::INST_FILTER_TOPOLOGY_LADDER;
+    ins.filter.topology = WaveX::Protocol::VOICE_FILTER_TOPOLOGY_LADDER;
     Live();
     EXPECT_EQ(vm.GetVoiceInstance(0).filter.GetTopology(), FilterTopology::Ladder);
     EXPECT_EQ(vm.GetVoiceInstance(1).filter.GetTopology(), FilterTopology::WaveXSvf);
@@ -260,7 +260,7 @@ TEST_F(InstrumentLiveTest, FilterTopologyFollowsTheInstrumentOnHeldAndNextNotes)
     EXPECT_EQ(TriggerParams().filter_topology, FilterTopology::WaveXSvf);
 }
 
-TEST_F(InstrumentLiveTest, FilterSlopeAndDriveFollowTheInstrumentOnHeldAndNextNotes) {
+TEST_F(VoiceLiveTest, FilterSlopeAndDriveFollowTheVoiceOnHeldAndNextNotes) {
     auto first = TriggerParams();
     auto other = first;
     other.track = 1;
@@ -269,9 +269,9 @@ TEST_F(InstrumentLiveTest, FilterSlopeAndDriveFollowTheInstrumentOnHeldAndNextNo
     Render();
     EXPECT_EQ(vm.GetVoiceInstance(0).filter.GetConfig().slope, SvfFilter::Slope::Db12);
     EXPECT_FLOAT_EQ(vm.GetVoiceInstance(0).filter.GetConfig().drive, 0.0f);
-    InstrumentSoundUndo undo;
+    VoiceSoundUndo undo;
     undo.Capture(ins);
-    ins.filter.slope = WaveX::Protocol::INST_FILTER_SLOPE_24;
+    ins.filter.slope = WaveX::Protocol::VOICE_FILTER_SLOPE_24;
     ins.filter.drive = 0.5f;
     Live();
     EXPECT_EQ(vm.GetVoiceInstance(0).filter.GetConfig().slope, SvfFilter::Slope::Db24);
@@ -288,7 +288,7 @@ TEST_F(InstrumentLiveTest, FilterSlopeAndDriveFollowTheInstrumentOnHeldAndNextNo
     EXPECT_FLOAT_EQ(vm.GetVoiceInstance(0).filter.GetConfig().drive, 0.0f);
 }
 
-TEST_F(InstrumentLiveTest, ResonanceRouteRemovalAndLiveEditsUseTheOwningNotesBase) {
+TEST_F(VoiceLiveTest, ResonanceRouteRemovalAndLiveEditsUseTheOwningNotesBase) {
     ins.filter.resonance = .2f;
     vm.Trigger(TriggerParams());
     auto other = TriggerParams();
@@ -296,7 +296,7 @@ TEST_F(InstrumentLiveTest, ResonanceRouteRemovalAndLiveEditsUseTheOwningNotesBas
     vm.Trigger(other);
     ins.mod_slots[0] = {SRC_VELOCITY, DEST_RESONANCE, 16384, CURVE_LINEAR, 0};
     ModSlotResolver routes{&ins, [](const void* c, uint8_t track) -> const ModSlot* {
-                               return track == 0 ? static_cast<const Instrument*>(c)->mod_slots
+                               return track == 0 ? static_cast<const Voice*>(c)->mod_slots
                                                  : nullptr;
                            }};
     vm.TickModulation(routes, {}, 48);
@@ -314,7 +314,7 @@ TEST_F(InstrumentLiveTest, ResonanceRouteRemovalAndLiveEditsUseTheOwningNotesBas
     EXPECT_FLOAT_EQ(vm.GetVoiceInstance(0).filter.Resonance(), .8f);
     EXPECT_FLOAT_EQ(vm.GetVoiceInstance(1).filter.Resonance(), .2f);
 }
-TEST_F(InstrumentLiveTest, ResonanceLockAndStolenVoiceKeepIndependentBaseAndModulation) {
+TEST_F(VoiceLiveTest, ResonanceLockAndStolenVoiceKeepIndependentBaseAndModulation) {
     auto p = TriggerParams();
     WaveX::Sequencer::ParamLock lock{WaveX::Protocol::PARAM_FILTER_RESONANCE, 32768};
     ApplyParamLocks(p, &lock, 1);
@@ -322,7 +322,7 @@ TEST_F(InstrumentLiveTest, ResonanceLockAndStolenVoiceKeepIndependentBaseAndModu
         vm.Trigger(p);
     ins.mod_slots[0] = {SRC_VELOCITY, DEST_RESONANCE, -32767, CURVE_LINEAR, 0};
     ModSlotResolver routes{
-        &ins, [](const void* c, uint8_t) { return static_cast<const Instrument*>(c)->mod_slots; }};
+        &ins, [](const void* c, uint8_t) { return static_cast<const Voice*>(c)->mod_slots; }};
     vm.TickModulation(routes, {}, 48);
     Render();
     EXPECT_FLOAT_EQ(vm.GetVoiceInstance(0).filter.Resonance(), 0);
@@ -341,14 +341,14 @@ TEST_F(InstrumentLiveTest, ResonanceLockAndStolenVoiceKeepIndependentBaseAndModu
     EXPECT_FLOAT_EQ(vm.GetVoiceInstance(0).filter.Resonance(), .9f);
 }
 
-TEST_F(InstrumentLiveTest, OscillatorPitchRouteKeepsTuningCursorAndTrackOwnership) {
+TEST_F(VoiceLiveTest, OscillatorPitchRouteKeepsTuningCursorAndTrackOwnership) {
     auto p = TriggerParams();
     vm.Trigger(p);
     p.track = 1;
     vm.Trigger(p);
     ins.mod_slots[0] = {SRC_VELOCITY, DEST_OSC1_PITCH, 32767, CURVE_LINEAR, 0};
     ModSlotResolver routes{&ins, [](const void* c, uint8_t track) -> const ModSlot* {
-                               return track == 0 ? static_cast<const Instrument*>(c)->mod_slots
+                               return track == 0 ? static_cast<const Voice*>(c)->mod_slots
                                                  : nullptr;
                            }};
     vm.TickModulation(routes, {}, 48);
@@ -372,23 +372,23 @@ TEST_F(InstrumentLiveTest, OscillatorPitchRouteKeepsTuningCursorAndTrackOwnershi
     EXPECT_GT(v.phase.Frame(), frame);
     EXPECT_EQ(v.age, age);
 }
-TEST_F(InstrumentLiveTest, PreviewSourcesStayCommonOnly) {
+TEST_F(VoiceLiveTest, PreviewSourcesStayCommonOnly) {
     vm.Trigger(TriggerParams());
     auto p = TriggerParams();
-    p.instrument_source = false;
+    p.voice_source = false;
     vm.Trigger(p);
     ins.mod_slots[0] = {SRC_VELOCITY, DEST_OSC1_PITCH, 32767, CURVE_LINEAR, 0};
     ins.mod_slots[1] = {SRC_VELOCITY, DEST_PITCH, 32767, CURVE_LINEAR, 0};
     ModSlotResolver routes{
-        &ins, [](const void* c, uint8_t) { return static_cast<const Instrument*>(c)->mod_slots; }};
+        &ins, [](const void* c, uint8_t) { return static_cast<const Voice*>(c)->mod_slots; }};
     vm.TickModulation(routes, {}, 48);
     Render();
-    EXPECT_TRUE(vm.GetVoiceInstance(0).instrument_source);
-    EXPECT_FALSE(vm.GetVoiceInstance(1).instrument_source);
+    EXPECT_TRUE(vm.GetVoiceInstance(0).voice_source);
+    EXPECT_FALSE(vm.GetVoiceInstance(1).voice_source);
     EXPECT_NEAR(vm.GetVoiceInstance(0).increment, std::pow(2.f, 4.f / 12), 1e-6);
     EXPECT_NEAR(vm.GetVoiceInstance(1).increment, std::pow(2.f, 2.f / 12), 1e-6);
 }
-TEST_F(InstrumentLiveTest, PitchLockAndStolenVoiceDoNotInheritOscillatorModulation) {
+TEST_F(VoiceLiveTest, PitchLockAndStolenVoiceDoNotInheritOscillatorModulation) {
     auto p = TriggerParams();
     WaveX::Sequencer::ParamLock lock{WaveX::Protocol::PARAM_PITCH, 49151};
     ApplyParamLocks(p, &lock, 1);
@@ -397,7 +397,7 @@ TEST_F(InstrumentLiveTest, PitchLockAndStolenVoiceDoNotInheritOscillatorModulati
     const float locked = vm.GetVoiceInstance(0).increment;
     ins.mod_slots[0] = {SRC_VELOCITY, DEST_OSC1_PITCH, 32767, CURVE_LINEAR, 0};
     ModSlotResolver routes{
-        &ins, [](const void* c, uint8_t) { return static_cast<const Instrument*>(c)->mod_slots; }};
+        &ins, [](const void* c, uint8_t) { return static_cast<const Voice*>(c)->mod_slots; }};
     vm.TickModulation(routes, {}, 48);
     Render();
     const float up = std::pow(2.f, 2.f / 12);
@@ -420,7 +420,7 @@ TEST_F(InstrumentLiveTest, PitchLockAndStolenVoiceDoNotInheritOscillatorModulati
     EXPECT_FLOAT_EQ(vm.GetVoiceInstance(0).increment, .5f);
 }
 
-TEST_F(InstrumentLiveTest, RateRoutesHaveOneBlockDelayAndClearingPreservesPhase) {
+TEST_F(VoiceLiveTest, RateRoutesHaveOneBlockDelayAndClearingPreservesPhase) {
     ins.lfo[0].wave = 3;  // square is initially +1, including self-modulation
     ins.lfo[0].rate_hz = 1;
     ins.lfo[1].rate_hz = 2;
@@ -443,7 +443,7 @@ TEST_F(InstrumentLiveTest, RateRoutesHaveOneBlockDelayAndClearingPreservesPhase)
     vm.TickModulation(resolver, {}, 48);
     EXPECT_NEAR(voice.lfo[0].Phase(), phase + .001f, .00001f);
 }
-TEST_F(InstrumentLiveTest, PlaybackIsPreparedAtTriggerAndDoesNotMutateHeldNotes) {
+TEST_F(VoiceLiveTest, PlaybackIsPreparedAtTriggerAndDoesNotMutateHeldNotes) {
     ins.osc.playback = 2;
     auto params = TriggerParams();
     EXPECT_EQ(params.playback, 2);

@@ -162,7 +162,7 @@ bool inter_mcu_get_bank_status(BankStatusMessage* out) {
     out->request_id = query.request_id;
     out->slot = query.slot;
     out->occupied = !bank[query.slot].empty();
-    std::snprintf(out->instrument, sizeof(out->instrument), "%s", bank[query.slot].c_str());
+    std::snprintf(out->voice, sizeof(out->voice), "%s", bank[query.slot].c_str());
     return true;
 }
 esp_err_t inter_mcu_send_bank_import(const BankImportMessage& request) {

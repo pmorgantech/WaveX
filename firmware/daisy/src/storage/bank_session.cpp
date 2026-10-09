@@ -65,7 +65,7 @@ void BankSession::RefreshSlot() {
     const auto& slot = index_.slots[status_.slot];
     status_.occupied = status_.loaded && slot.used();
     Protocol::detail::CopyWireString(
-        status_.instrument, sizeof(status_.instrument), status_.occupied ? slot.name : "");
+        status_.voice, sizeof(status_.voice), status_.occupied ? slot.name : "");
 }
 bool BankSession::Request(const BankOpMessage& request, bool external_busy) {
     if (!IsValidBankOp(request))
@@ -118,10 +118,10 @@ bool BankSession::IsImport() const {
 // Replace complete set loads each sound as its own additive transaction into
 // the emptied Pool, so one failure never takes the others with it.
 bool BankSession::BeginCompleteSetSound() {
-    auto& instruments = candidate_->instruments;
-    for (uint8_t slot = 0; slot < InstrumentPool::kCapacity; ++slot)
-        if (const uint32_t id = instruments.At(slot).id)
-            instruments.Remove(id);
+    auto& voices = candidate_->voices;
+    for (uint8_t slot = 0; slot < VoicePool::kCapacity; ++slot)
+        if (const uint32_t id = voices.At(slot).id)
+            voices.Remove(id);
     stage_.emplace(pool_, candidate_->pool, memory_);
     return stage_->BeginAdditions() &&
            SfzLoader::BeginProjectLoad(
@@ -133,7 +133,7 @@ void BankSession::CompleteSetSoundFailed() {
         SfzLoader::FinishProjectLoad(false);
     }
     stage_.reset();  // releases only this sound's newly staged PCM
-    import_destination_[import_cursor_] = kNoInstrument;
+    import_destination_[import_cursor_] = kNoVoice;
     ++import_failures_;
     ++import_cursor_;
     phase_ = Phase::ImportNext;
@@ -142,9 +142,9 @@ void BankSession::CompleteSetSoundFailed() {
 // this owner is busy. Add reserves every free own number first, so a moved
 // sound never takes the number a later selection would have kept.
 bool BankSession::PlanImport(const BankImportMessage& request) {
-    std::fill_n(import_destination_, BankFile::kSlots, kNoInstrument);
+    std::fill_n(import_destination_, BankFile::kSlots, kNoVoice);
     import_slots_.Clear();
-    const auto* live = SfzLoader::WorkingInstruments();
+    const auto* live = SfzLoader::WorkingVoices();
     if (!live)
         return false;
     const auto selected = [&](uint16_t slot) {
@@ -166,28 +166,28 @@ bool BankSession::PlanImport(const BankImportMessage& request) {
     if (request.op == BANK_IMPORT_REPLACE) {
         for (uint16_t slot = 0; slot < BankFile::kSlots; ++slot)
             if (selected(slot)) {
-                if (slot >= InstrumentPool::kCapacity)
+                if (slot >= VoicePool::kCapacity)
                     return false;
                 place(slot, static_cast<uint8_t>(slot));
             }
         return true;
     }
-    InstrumentSlotMask taken;
-    for (uint8_t slot = 0; slot < InstrumentPool::kCapacity; ++slot)
+    VoiceSlotMask taken;
+    for (uint8_t slot = 0; slot < VoicePool::kCapacity; ++slot)
         taken.Set(slot, live->At(slot).id != 0);
     for (uint16_t slot = 0; slot < BankFile::kSlots; ++slot)
-        if (selected(slot) && slot < InstrumentPool::kCapacity &&
+        if (selected(slot) && slot < VoicePool::kCapacity &&
             !taken.Test(static_cast<uint8_t>(slot))) {
             taken.Set(static_cast<uint8_t>(slot));
             place(slot, static_cast<uint8_t>(slot));
         }
     uint8_t next = 0;
     for (uint16_t slot = 0; slot < BankFile::kSlots; ++slot) {
-        if (!selected(slot) || import_destination_[slot] != kNoInstrument)
+        if (!selected(slot) || import_destination_[slot] != kNoVoice)
             continue;
-        while (next < InstrumentPool::kCapacity && taken.Test(next))
+        while (next < VoicePool::kCapacity && taken.Test(next))
             ++next;
-        if (next == InstrumentPool::kCapacity)
+        if (next == VoicePool::kCapacity)
             return false;
         taken.Set(next);
         place(slot, next);
@@ -232,8 +232,8 @@ bool BankSession::RequestImport(const BankImportMessage& request, bool external_
     if (request.op != BANK_IMPORT_ADD && !(request.flags & BANK_CONFIRM_REPLACE))
         return reject(BANK_CONFIRM_REQUIRED);
     // The chooser saw this slot empty; a sound there now means its view is stale.
-    if (request.destination != BANK_IMPORT_NONE && SfzLoader::WorkingInstruments() &&
-        SfzLoader::WorkingInstruments()->At(request.destination).id)
+    if (request.destination != BANK_IMPORT_NONE && SfzLoader::WorkingVoices() &&
+        SfzLoader::WorkingVoices()->At(request.destination).id)
         return reject(BANK_STALE);
     if (!PlanImport(plan))
         return reject(BANK_POOL_FULL);
@@ -274,7 +274,7 @@ bool BankSession::RequestExport(const BankExportMessage& request, bool external_
         return reject(BANK_STALE);
     if (!BankFile::ValidName(request.name))
         return reject(BANK_BAD_NAME);
-    const auto* live = SfzLoader::WorkingInstruments();
+    const auto* live = SfzLoader::WorkingVoices();
     if (!live)
         return reject(BANK_NO_MEMORY);
     const bool all = !(request.selection[0] | request.selection[1] | request.selection[2] |
@@ -284,7 +284,7 @@ bool BankSession::RequestExport(const BankExportMessage& request, bool external_
         const bool selected = all || ((request.selection[slot / 32] >> (slot % 32)) & 1u);
         if (!selected)
             continue;
-        const bool occupied = slot < InstrumentPool::kCapacity && live->At(slot).id;
+        const bool occupied = slot < VoicePool::kCapacity && live->At(slot).id;
         if (occupied)
             export_slots_.Set(static_cast<uint8_t>(slot));
         else if (!all)
@@ -304,7 +304,7 @@ bool BankSession::RequestExport(const BankExportMessage& request, bool external_
     phase_ = Phase::Begin;
     return true;
 }
-// Program Change selects a resident Instrument Pool slot (architecture.md
+// Program Change selects a resident Voice Pool slot (architecture.md
 // §5.3): program n is slot n for every matching Program-Change-enabled Track.
 // There is no card access, so it applies at once or not at all; a busy owner,
 // an unmatched channel or an invalid event is ignored without a queue.
@@ -326,16 +326,16 @@ bool BankSession::ProgramChange(const MidiProgramMessage& message, bool external
     status_.request_id = status_.completed_request_id = program_id_;
     status_.completed_op = BANK_PROGRAM_RECALL;
     reply_ = true;
-    const auto* live = SfzLoader::WorkingInstruments();
+    const auto* live = SfzLoader::WorkingVoices();
     const auto* record =
-        live && message.program < InstrumentPool::kCapacity ? &live->At(message.program) : nullptr;
+        live && message.program < VoicePool::kCapacity ? &live->At(message.program) : nullptr;
     if (!record || !record->id) {
         status_.error = BANK_EMPTY_SLOT;  // the Tracks keep their current sound
         return false;
     }
     uint16_t changing = 0;
     for (uint8_t t = 0; t < kNumTracks; ++t)
-        if ((targets & (1u << t)) && SfzLoader::TrackInstrumentId(t) != record->id)
+        if ((targets & (1u << t)) && SfzLoader::TrackVoiceId(t) != record->id)
             changing |= static_cast<uint16_t>(1u << t);
     if (changing && (!boundary_.stop_tracks || !boundary_.stop_tracks(changing))) {
         if (boundary_.publish)
@@ -346,7 +346,7 @@ bool BankSession::ProgramChange(const MidiProgramMessage& message, bool external
     bool assigned = true;
     for (uint8_t t = 0; t < kNumTracks; ++t)
         if (changing & (1u << t))
-            assigned &= SfzLoader::AssignInstrument(pool_, t, record->id, record->revision);
+            assigned &= SfzLoader::AssignVoice(pool_, t, record->id, record->revision);
     if (changing && boundary_.publish)
         boundary_.publish();
     status_.error = assigned ? BANK_OK : BANK_DEPENDENCY;
@@ -416,10 +416,10 @@ uint8_t BankSession::FileError() const {
             return BANK_IO;
     }
 }
-uint8_t BankSession::InstrumentError(uint8_t error) const {
-    if (error == INST_ERROR_NO_MEMORY || error == INST_ERROR_TOO_LARGE)
+uint8_t BankSession::VoiceError(uint8_t error) const {
+    if (error == VOICE_ERROR_NO_MEMORY || error == VOICE_ERROR_TOO_LARGE)
         return BANK_NO_MEMORY;
-    if (error == INST_ERROR_IO)
+    if (error == VOICE_ERROR_IO)
         return BANK_IO;
     return BANK_DEPENDENCY;
 }
@@ -434,7 +434,7 @@ void BankSession::Finish(uint8_t error) {
         const bool placed = error == BANK_OK || error == BANK_PARTIAL;
         for (uint16_t slot = 0; placed && slot < BankFile::kSlots; ++slot) {
             const uint8_t destination = import_destination_[slot];
-            if (destination == kNoInstrument)
+            if (destination == kNoVoice)
                 continue;
             import_result_.destination[slot] = destination;
             import_result_.moved += destination != slot;
@@ -526,7 +526,7 @@ void BankSession::Pump() {
                     break;
                 }
                 for (uint8_t slot = 0;
-                     request_.op == BANK_IMPORT_REPLACE && slot < InstrumentPool::kCapacity;
+                     request_.op == BANK_IMPORT_REPLACE && slot < VoicePool::kCapacity;
                      ++slot) {
                     if (!import_slots_.Test(slot))
                         continue;
@@ -596,8 +596,8 @@ void BankSession::Pump() {
             SfzLoader::Pump(pool_, memory_, io_, io_bytes_);
             if (SfzLoader::Busy())
                 break;
-            if (SfzLoader::ProjectSnapshotError() != INST_ERROR_NONE) {
-                Finish(InstrumentError(SfzLoader::ProjectSnapshotError()));
+            if (SfzLoader::ProjectSnapshotError() != VOICE_ERROR_NONE) {
+                Finish(VoiceError(SfzLoader::ProjectSnapshotError()));
                 break;
             }
             if (!file_.SaveCopy(request_.name,
@@ -627,7 +627,7 @@ void BankSession::Pump() {
                 if (++status_.revision == 0)
                     ++status_.revision;
                 Finish(BANK_OK);
-            } else if (file_.Status() == R::InstrumentRead)
+            } else if (file_.Status() == R::VoiceRead)
                 phase_ = Phase::Stage;
             else if (import_cleared_)
                 CompleteSetSoundFailed();
@@ -670,11 +670,11 @@ void BankSession::Pump() {
             SfzLoader::PumpProjectLoad(candidate_->pool, memory_, io_, io_bytes_);
             if (SfzLoader::ProjectTrackBusy())
                 break;
-            if (SfzLoader::ProjectTrackError() != INST_ERROR_NONE) {
+            if (SfzLoader::ProjectTrackError() != VOICE_ERROR_NONE) {
                 if (import_cleared_)
                     CompleteSetSoundFailed();
                 else
-                    Finish(InstrumentError(SfzLoader::ProjectTrackError()));
+                    Finish(VoiceError(SfzLoader::ProjectTrackError()));
                 break;
             }
             if (import_cleared_) {
@@ -686,7 +686,7 @@ void BankSession::Pump() {
                     if (import_track_slots_[t] == slot && SfzLoader::AssignProjectTrack(t, slot))
                         retargeted |= static_cast<uint16_t>(1u << t);
                 SfzLoader::RefreshProjectOwnership(candidate_->pool);
-                InstrumentSlotMask landed;
+                VoiceSlotMask landed;
                 landed.Set(slot);
                 if (!SfzLoader::FinishPoolImport(true, landed, retargeted)) {
                     CompleteSetSoundFailed();
@@ -714,10 +714,10 @@ void BankSession::Pump() {
             break;
         case Phase::ImportProbeNext:
             while (import_cursor_ < BankFile::kSlots &&
-                   import_destination_[import_cursor_] == kNoInstrument)
+                   import_destination_[import_cursor_] == kNoVoice)
                 ++import_cursor_;
             if (import_cursor_ < BankFile::kSlots) {
-                if (!file_.ReadInstrument(
+                if (!file_.ReadVoice(
                         status_.name, static_cast<uint8_t>(import_cursor_), candidate_->document))
                     Finish(FileError());
                 else
@@ -772,7 +772,7 @@ void BankSession::Pump() {
         case Phase::ImportNext:
             // At most 128 selected slots; documents and PCM load cooperatively.
             while (import_cursor_ < BankFile::kSlots &&
-                   import_destination_[import_cursor_] == kNoInstrument)
+                   import_destination_[import_cursor_] == kNoVoice)
                 ++import_cursor_;
             if (import_cursor_ == BankFile::kSlots) {
                 if (!import_cleared_) {
@@ -786,9 +786,9 @@ void BankSession::Pump() {
                 Finish(import_failures_ ? BANK_PARTIAL : BANK_OK);
             } else if (import_cleared_ && !BeginCompleteSetSound())
                 CompleteSetSoundFailed();
-            else if (!file_.ReadInstrument(status_.name,
-                                           static_cast<uint8_t>(import_cursor_),
-                                           candidate_->document)) {
+            else if (!file_.ReadVoice(status_.name,
+                                      static_cast<uint8_t>(import_cursor_),
+                                      candidate_->document)) {
                 if (import_cleared_)
                     CompleteSetSoundFailed();
                 else
@@ -805,17 +805,17 @@ void BankSession::Pump() {
             break;
         case Phase::ExportNext: {
             // Ascending slots; each sound is snapshotted with its card dependency checks.
-            while (export_slot_ < InstrumentPool::kCapacity &&
+            while (export_slot_ < VoicePool::kCapacity &&
                    !export_slots_.Test(static_cast<uint8_t>(export_slot_)))
                 ++export_slot_;
-            if (export_slot_ == InstrumentPool::kCapacity) {
+            if (export_slot_ == VoicePool::kCapacity) {
                 if (!file_.FinishCompose())
                     Finish(FileError());
                 else
                     phase_ = Phase::File;  // publish, then open the new Bank's index
                 break;
             }
-            const auto* live = SfzLoader::WorkingInstruments();
+            const auto* live = SfzLoader::WorkingVoices();
             const uint32_t id = live ? live->At(static_cast<uint8_t>(export_slot_)).id : 0;
             if (!id || !SfzLoader::BeginBankSnapshotId(id)) {
                 Finish(id ? BANK_DEPENDENCY : BANK_EMPTY_SLOT);
@@ -827,8 +827,8 @@ void BankSession::Pump() {
             SfzLoader::Pump(pool_, memory_, io_, io_bytes_);
             if (SfzLoader::Busy())
                 break;
-            if (SfzLoader::ProjectSnapshotError() != INST_ERROR_NONE) {
-                Finish(InstrumentError(SfzLoader::ProjectSnapshotError()));
+            if (SfzLoader::ProjectSnapshotError() != VOICE_ERROR_NONE) {
+                Finish(VoiceError(SfzLoader::ProjectSnapshotError()));
                 break;
             }
             if (!file_.AppendDocument(static_cast<uint8_t>(export_slot_),

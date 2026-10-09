@@ -1,5 +1,5 @@
 #pragma once
-#include "instrument.hpp"
+#include "voice.hpp"
 #include <cmath>
 #include <cstring>
 
@@ -9,14 +9,14 @@ namespace KitEdit {
 // File-safe, nonempty ASCII names; one source for UI/wire validation is in
 // protocol.h. This helper tests whether a map can be edited without hiding
 // imported ranges/layers outside the sixteen fixed pads.
-inline bool Editable(const Instrument& ins) {
-    if (ins.origin == InstrumentOrigin::None || ins.mode != InstrumentMode::Drum)
+inline bool Editable(const Voice& ins) {
+    if (ins.origin == VoiceOrigin::None || ins.mode != VoiceMode::Drum)
         return false;
     for (uint8_t i = 0; i < kMaxZones; ++i) {
         const auto& z = ins.osc.zones[i];
         if (!z.in_use)
             continue;
-        if (i >= Protocol::INST_PAD_COUNT || z.key_lo != Protocol::INST_PAD_FIRST_NOTE + i ||
+        if (i >= Protocol::VOICE_PAD_COUNT || z.key_lo != Protocol::VOICE_PAD_FIRST_NOTE + i ||
             z.key_hi != z.key_lo || z.vel_lo != 1 || z.vel_hi != 127)
             return false;
     }
@@ -24,13 +24,13 @@ inline bool Editable(const Instrument& ins) {
 }
 // Conversion is explicit: Pads remaps stable slots to fixed notes/full velocity.
 // Refuse hidden zones before changing anything. Keys retains the current ranges.
-inline bool SetMode(Instrument& ins, uint8_t mode) {
-    if (mode > 1 || ins.origin == InstrumentOrigin::None)
+inline bool SetMode(Voice& ins, uint8_t mode) {
+    if (mode > 1 || ins.origin == VoiceOrigin::None)
         return false;
     if (mode == static_cast<uint8_t>(ins.mode))
         return true;
     if (mode == 1)
-        for (uint8_t i = Protocol::INST_PAD_COUNT; i < kMaxZones; ++i)
+        for (uint8_t i = Protocol::VOICE_PAD_COUNT; i < kMaxZones; ++i)
             if (ins.osc.zones[i].in_use)
                 return false;
     for (uint8_t i = 0; i < kMaxZones; ++i) {
@@ -38,17 +38,17 @@ inline bool SetMode(Instrument& ins, uint8_t mode) {
         if (!z.in_use)
             continue;
         if (mode == 1) {
-            z.key_lo = z.key_hi = static_cast<uint8_t>(Protocol::INST_PAD_FIRST_NOTE + i);
+            z.key_lo = z.key_hi = static_cast<uint8_t>(Protocol::VOICE_PAD_FIRST_NOTE + i);
             z.vel_lo = 1;
             z.vel_hi = 127;
             z.flags |= ZONE_FLAG_ONE_SHOT;
         } else
             z.flags &= static_cast<uint8_t>(~ZONE_FLAG_ONE_SHOT);
     }
-    ins.mode = static_cast<InstrumentMode>(mode);
+    ins.mode = static_cast<VoiceMode>(mode);
     return true;
 }
-inline void Assign(Instrument& ins, uint8_t pad, uint16_t sample, uint8_t choke) {
+inline void Assign(Voice& ins, uint8_t pad, uint16_t sample, uint8_t choke) {
     auto& z = ins.osc.zones[pad];
     // Sample assignment preserves that pad's edits; removal resets its zone.
     if (!sample) {
@@ -59,7 +59,7 @@ inline void Assign(Instrument& ins, uint8_t pad, uint16_t sample, uint8_t choke)
         z.loop_mode = ZONE_LOOP_OFF;
     z.in_use = true;
     z.sample_id = sample;
-    z.key_lo = z.key_hi = static_cast<uint8_t>(Protocol::INST_PAD_FIRST_NOTE + pad);
+    z.key_lo = z.key_hi = static_cast<uint8_t>(Protocol::VOICE_PAD_FIRST_NOTE + pad);
     z.root_note = 60;
     z.vel_lo = 1;
     z.vel_hi = 127;
@@ -74,8 +74,8 @@ inline uint16_t SoundWire(float value, float scale, uint16_t maximum) {
     const float scaled = value * scale;
     return scaled >= maximum ? maximum : static_cast<uint16_t>(scaled + 0.5f);
 }
-inline void ReadSound(const Instrument& ins, uint8_t pad, Protocol::InstPadSoundSyncMessage& out) {
-    if (pad >= Protocol::INST_PAD_COUNT || !Editable(ins) || !ins.osc.zones[pad].in_use)
+inline void ReadSound(const Voice& ins, uint8_t pad, Protocol::VoicePadSoundSyncMessage& out) {
+    if (pad >= Protocol::VOICE_PAD_COUNT || !Editable(ins) || !ins.osc.zones[pad].in_use)
         return;
     const auto& z = ins.osc.zones[pad];
     out.valid = 1;
@@ -86,7 +86,7 @@ inline void ReadSound(const Instrument& ins, uint8_t pad, Protocol::InstPadSound
     out.decay_ms = SoundWire(out.own ? z.decay_s : ins.env[0].decay_s, 1000, 10000);
     out.sustain = SoundWire(out.own ? z.sustain : ins.env[0].sustain, 1000, 1000);
 }
-inline bool SetSound(Instrument& ins, const Protocol::InstPadSoundOpMessage& m) {
+inline bool SetSound(Voice& ins, const Protocol::VoicePadSoundOpMessage& m) {
     using namespace Protocol;
     if (!IsValidPadSoundOp(m) || m.op == PAD_SOUND_GET || !Editable(ins))
         return false;
@@ -123,7 +123,7 @@ inline bool SetSound(Instrument& ins, const Protocol::InstPadSoundOpMessage& m) 
     }
     return true;
 }
-inline bool Uses(const Instrument& ins, uint16_t sample) {
+inline bool Uses(const Voice& ins, uint16_t sample) {
     for (const auto& z: ins.osc.zones)
         if (z.in_use && z.sample_id == sample)
             return true;

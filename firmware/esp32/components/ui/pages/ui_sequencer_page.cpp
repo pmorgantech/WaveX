@@ -175,7 +175,7 @@ void UISequencerPage::onEnter(lv_obj_t* parent) {
         lv_obj_set_pos(label_card, kPad, y);
         lv_obj_set_size(label_card, kRowLabelW, kGridRowH);
 
-        // Two labels, not one two-line label: the name and the instrument
+        // Two labels, not one two-line label: the name and the voice
         // line read at different weights (UI_COLOR_FG vs UI_COLOR_DIM), and a
         // single lv_label can only carry one text colour.
         const int label_w = kRowLabelW - UI_PADDING_MEDIUM - 6 - UI_PADDING_SMALL;
@@ -457,7 +457,7 @@ void UISequencerPage::render() {
         text(row_labels_[row], value);
         text(row_details_[row], bound && binding.name[0] ? binding.name : "Empty");
         // Row state: the label rail lights accent when this row is selected;
-        // the name is UI_COLOR_FG and the instrument line UI_COLOR_DIM on the
+        // the name is UI_COLOR_FG and the voice line UI_COLOR_DIM on the
         // shared card fill, always fully opaque, so both stay legible on the
         // panel. A muted row (its own mute, or another Track soloed) dims
         // only the two labels to LV_OPA_50 rather than the whole card, so the

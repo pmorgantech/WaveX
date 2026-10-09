@@ -80,7 +80,7 @@ static portMUX_TYPE s_sample_mem_lock = portMUX_INITIALIZER_UNLOCKED;
 // invokes them. ListenerSlot makes the pair swap atomic and makes a clear
 // block until any in-flight callback has returned - see listener_slot.h.
 static WaveX::Comm::ListenerSlot<wavex_envelope_chunk_cb_t> s_envelope_chunk_listener;
-static WaveX::Comm::ListenerSlot<wavex_inst_status_cb_t> s_inst_status_listener;
+static WaveX::Comm::ListenerSlot<wavex_voice_status_cb_t> s_voice_status_listener;
 
 static int send_link_message(uint8_t msg_type, const void* payload, uint16_t len) {
     if (!s_link_initialized || !s_link_started) {
@@ -937,12 +937,12 @@ void inter_mcu_invoke_sample_status_callback(uint16_t sample_id,
     }
 }
 
-void inter_mcu_set_inst_status_listener(wavex_inst_status_cb_t cb, void* user_data) {
-    s_inst_status_listener.set(cb, user_data);
+void inter_mcu_set_voice_status_listener(wavex_voice_status_cb_t cb, void* user_data) {
+    s_voice_status_listener.set(cb, user_data);
 }
 
-void inter_mcu_invoke_inst_status_callback(const WaveX::Protocol::InstStatusMessage& status) {
-    s_inst_status_listener.invoke(status);
+void inter_mcu_invoke_voice_status_callback(const WaveX::Protocol::VoiceStatusMessage& status) {
+    s_voice_status_listener.invoke(status);
 }
 
 bool inter_mcu_backend_link_alive(void) {
@@ -1290,22 +1290,22 @@ esp_err_t inter_mcu_send_sample_data(const uint8_t* data, size_t length) {
     return result >= 0 ? ESP_OK : ESP_FAIL;
 }
 
-esp_err_t inter_mcu_send_inst_op(uint32_t request_id,
-                                 uint8_t slot,
-                                 WaveX::Protocol::InstOpCode op,
-                                 const char* path,
-                                 uint8_t flags) {
+esp_err_t inter_mcu_send_voice_op(uint32_t request_id,
+                                  uint8_t slot,
+                                  WaveX::Protocol::VoiceOpCode op,
+                                  const char* path,
+                                  uint8_t flags) {
     if (!s_initialized || s_suspended || !path || path[0] == '\0') {
         return ESP_ERR_INVALID_STATE;
     }
-    WaveX::Protocol::InstOpMessage msg(request_id, slot, static_cast<uint8_t>(op), path);
+    WaveX::Protocol::VoiceOpMessage msg(request_id, slot, static_cast<uint8_t>(op), path);
     msg.flags = flags;
-    const int result = send_link_message(WaveX::Protocol::MSG_INST_OP, &msg, sizeof(msg));
+    const int result = send_link_message(WaveX::Protocol::MSG_VOICE_OP, &msg, sizeof(msg));
     return result >= 0 ? ESP_OK : ESP_FAIL;
 }
 
 esp_err_t inter_mcu_send_mod_slot(uint32_t request_id,
-                                  uint8_t instrument_slot,
+                                  uint8_t voice_slot,
                                   uint8_t mod_slot_index,
                                   uint8_t source,
                                   uint8_t dest,
@@ -1315,9 +1315,9 @@ esp_err_t inter_mcu_send_mod_slot(uint32_t request_id,
     if (!s_initialized || s_suspended) {
         return ESP_ERR_INVALID_STATE;
     }
-    WaveX::Protocol::InstOpMessage msg(
-        request_id, instrument_slot, mod_slot_index, source, dest, depth, curve, flags);
-    const int result = send_link_message(WaveX::Protocol::MSG_INST_OP, &msg, sizeof(msg));
+    WaveX::Protocol::VoiceOpMessage msg(
+        request_id, voice_slot, mod_slot_index, source, dest, depth, curve, flags);
+    const int result = send_link_message(WaveX::Protocol::MSG_VOICE_OP, &msg, sizeof(msg));
     return result >= 0 ? ESP_OK : ESP_FAIL;
 }
 
@@ -1434,31 +1434,31 @@ bool inter_mcu_get_seq_playhead(WaveX::Protocol::SeqPlayheadMessage* out) {
 }
 
 namespace {
-portMUX_TYPE s_instrument_map_lock = portMUX_INITIALIZER_UNLOCKED;
-WaveX::Protocol::InstZoneSyncMessage s_instrument_map;
-bool s_instrument_map_valid = false;
+portMUX_TYPE s_voice_map_lock = portMUX_INITIALIZER_UNLOCKED;
+WaveX::Protocol::VoiceZoneSyncMessage s_voice_map;
+bool s_voice_map_valid = false;
 }  // namespace
-esp_err_t inter_mcu_send_instrument_edit(const WaveX::Protocol::InstOpMessage& request) {
+esp_err_t inter_mcu_send_voice_edit(const WaveX::Protocol::VoiceOpMessage& request) {
     if (request.slot >= 16 || !request.request_id)
         return ESP_ERR_INVALID_ARG;
-    return send_link_message(WaveX::Protocol::MSG_INST_OP, &request, sizeof(request)) >= 0
+    return send_link_message(WaveX::Protocol::MSG_VOICE_OP, &request, sizeof(request)) >= 0
                ? ESP_OK
                : ESP_FAIL;
 }
-void inter_mcu_store_instrument_map(const WaveX::Protocol::InstZoneSyncMessage& map) {
-    taskENTER_CRITICAL(&s_instrument_map_lock);
-    s_instrument_map = map;
-    s_instrument_map_valid = true;
-    taskEXIT_CRITICAL(&s_instrument_map_lock);
+void inter_mcu_store_voice_map(const WaveX::Protocol::VoiceZoneSyncMessage& map) {
+    taskENTER_CRITICAL(&s_voice_map_lock);
+    s_voice_map = map;
+    s_voice_map_valid = true;
+    taskEXIT_CRITICAL(&s_voice_map_lock);
 }
-bool inter_mcu_get_instrument_map(WaveX::Protocol::InstZoneSyncMessage* out) {
+bool inter_mcu_get_voice_map(WaveX::Protocol::VoiceZoneSyncMessage* out) {
     if (!out)
         return false;
-    taskENTER_CRITICAL(&s_instrument_map_lock);
-    const bool valid = s_instrument_map_valid;
+    taskENTER_CRITICAL(&s_voice_map_lock);
+    const bool valid = s_voice_map_valid;
     if (valid)
-        *out = s_instrument_map;
-    taskEXIT_CRITICAL(&s_instrument_map_lock);
+        *out = s_voice_map;
+    taskEXIT_CRITICAL(&s_voice_map_lock);
     return valid;
 }
 
@@ -1521,23 +1521,23 @@ bool inter_mcu_get_seq_file_status(WaveX::Protocol::SeqFileStatusMessage* out) {
 
 namespace {
 portMUX_TYPE s_oscillator_lock = portMUX_INITIALIZER_UNLOCKED;
-WaveX::Protocol::InstOscSyncMessage s_oscillator;
+WaveX::Protocol::VoiceOscSyncMessage s_oscillator;
 bool s_oscillator_valid = false;
 }  // namespace
-esp_err_t inter_mcu_send_oscillator(const WaveX::Protocol::InstOscOpMessage& request) {
-    if (!WaveX::Protocol::IsValidInstOscOp(request))
+esp_err_t inter_mcu_send_oscillator(const WaveX::Protocol::VoiceOscOpMessage& request) {
+    if (!WaveX::Protocol::IsValidVoiceOscOp(request))
         return ESP_ERR_INVALID_ARG;
-    return send_link_message(WaveX::Protocol::MSG_INST_OSC_OP, &request, sizeof(request)) >= 0
+    return send_link_message(WaveX::Protocol::MSG_VOICE_OSC_OP, &request, sizeof(request)) >= 0
                ? ESP_OK
                : ESP_FAIL;
 }
-void inter_mcu_store_oscillator(const WaveX::Protocol::InstOscSyncMessage& state) {
+void inter_mcu_store_oscillator(const WaveX::Protocol::VoiceOscSyncMessage& state) {
     taskENTER_CRITICAL(&s_oscillator_lock);
     s_oscillator = state;
     s_oscillator_valid = true;
     taskEXIT_CRITICAL(&s_oscillator_lock);
 }
-bool inter_mcu_get_oscillator(WaveX::Protocol::InstOscSyncMessage* out) {
+bool inter_mcu_get_oscillator(WaveX::Protocol::VoiceOscSyncMessage* out) {
     if (!out)
         return false;
     taskENTER_CRITICAL(&s_oscillator_lock);
@@ -1580,18 +1580,18 @@ bool inter_mcu_get_allocation(WaveX::Protocol::AllocationSyncMessage* out) {
 }
 
 namespace {
-portMUX_TYPE s_instrument_edit_lock = portMUX_INITIALIZER_UNLOCKED;
-WaveX::Protocol::InstEditSyncMessage s_instrument_edit;
-bool s_instrument_edit_valid = false;
+portMUX_TYPE s_voice_edit_lock = portMUX_INITIALIZER_UNLOCKED;
+WaveX::Protocol::VoiceEditSyncMessage s_voice_edit;
+bool s_voice_edit_valid = false;
 }  // namespace
-esp_err_t inter_mcu_send_instrument_edit(const WaveX::Protocol::InstEditOpMessage& request) {
-    if (!WaveX::Protocol::IsValidInstEditOp(request))
+esp_err_t inter_mcu_send_voice_edit(const WaveX::Protocol::VoiceEditOpMessage& request) {
+    if (!WaveX::Protocol::IsValidVoiceEditOp(request))
         return ESP_ERR_INVALID_ARG;
 #if WAVEX_LINK_LATENCY_PROFILE_ENABLED && defined(ESP_PLATFORM)
     const int64_t started_us = esp_timer_get_time();
 #endif
     const int result =
-        send_link_message(WaveX::Protocol::MSG_INST_EDIT_OP, &request, sizeof(request));
+        send_link_message(WaveX::Protocol::MSG_VOICE_EDIT_OP, &request, sizeof(request));
 #if WAVEX_LINK_LATENCY_PROFILE_ENABLED && defined(ESP_PLATFORM)
     // Print after admission; the timestamp precedes queueing. Correlate by
     // request ID/track offline, so the UI and RX tasks share no profiling state.
@@ -1605,7 +1605,7 @@ esp_err_t inter_mcu_send_instrument_edit(const WaveX::Protocol::InstEditOpMessag
 #endif
     return result >= 0 ? ESP_OK : ESP_FAIL;
 }
-void inter_mcu_store_instrument_edit(const WaveX::Protocol::InstEditSyncMessage& state) {
+void inter_mcu_store_voice_edit(const WaveX::Protocol::VoiceEditSyncMessage& state) {
 #if WAVEX_LINK_LATENCY_PROFILE_ENABLED && defined(ESP_PLATFORM)
     // This is a control round trip through backend processing, not one-way
     // wire latency or time until the audio callback applies the value.
@@ -1620,41 +1620,41 @@ void inter_mcu_store_instrument_edit(const WaveX::Protocol::InstEditSyncMessage&
              state.busy,
              state.error);
 #endif
-    taskENTER_CRITICAL(&s_instrument_edit_lock);
-    s_instrument_edit = state;
-    s_instrument_edit_valid = true;
-    taskEXIT_CRITICAL(&s_instrument_edit_lock);
+    taskENTER_CRITICAL(&s_voice_edit_lock);
+    s_voice_edit = state;
+    s_voice_edit_valid = true;
+    taskEXIT_CRITICAL(&s_voice_edit_lock);
 }
-bool inter_mcu_get_instrument_edit(WaveX::Protocol::InstEditSyncMessage* out) {
+bool inter_mcu_get_voice_edit(WaveX::Protocol::VoiceEditSyncMessage* out) {
     if (!out)
         return false;
-    taskENTER_CRITICAL(&s_instrument_edit_lock);
-    const bool valid = s_instrument_edit_valid;
+    taskENTER_CRITICAL(&s_voice_edit_lock);
+    const bool valid = s_voice_edit_valid;
     if (valid)
-        *out = s_instrument_edit;
-    taskEXIT_CRITICAL(&s_instrument_edit_lock);
+        *out = s_voice_edit;
+    taskEXIT_CRITICAL(&s_voice_edit_lock);
     return valid;
 }
 
 namespace {
 portMUX_TYPE s_modulator_lock = portMUX_INITIALIZER_UNLOCKED;
-WaveX::Protocol::InstModSyncMessage s_modulator;
+WaveX::Protocol::VoiceModSyncMessage s_modulator;
 bool s_modulator_valid = false;
 }  // namespace
-esp_err_t inter_mcu_send_modulator(const WaveX::Protocol::InstModOpMessage& request) {
-    if (!WaveX::Protocol::IsValidInstModOp(request))
+esp_err_t inter_mcu_send_modulator(const WaveX::Protocol::VoiceModOpMessage& request) {
+    if (!WaveX::Protocol::IsValidVoiceModOp(request))
         return ESP_ERR_INVALID_ARG;
-    return send_link_message(WaveX::Protocol::MSG_INST_MOD_OP, &request, sizeof(request)) >= 0
+    return send_link_message(WaveX::Protocol::MSG_VOICE_MOD_OP, &request, sizeof(request)) >= 0
                ? ESP_OK
                : ESP_FAIL;
 }
-void inter_mcu_store_modulator(const WaveX::Protocol::InstModSyncMessage& state) {
+void inter_mcu_store_modulator(const WaveX::Protocol::VoiceModSyncMessage& state) {
     taskENTER_CRITICAL(&s_modulator_lock);
     s_modulator = state;
     s_modulator_valid = true;
     taskEXIT_CRITICAL(&s_modulator_lock);
 }
-bool inter_mcu_get_modulator(WaveX::Protocol::InstModSyncMessage* out) {
+bool inter_mcu_get_modulator(WaveX::Protocol::VoiceModSyncMessage* out) {
     if (!out)
         return false;
     taskENTER_CRITICAL(&s_modulator_lock);
@@ -1694,81 +1694,81 @@ bool inter_mcu_get_global_lfo(WaveX::Protocol::GlobalLfoSyncMessage* out) {
     return valid;
 }
 namespace {
-portMUX_TYPE s_instrument_arp_lock = portMUX_INITIALIZER_UNLOCKED;
-WaveX::Protocol::InstArpSyncMessage s_instrument_arp;
-bool s_instrument_arp_valid = false;
+portMUX_TYPE s_voice_arp_lock = portMUX_INITIALIZER_UNLOCKED;
+WaveX::Protocol::VoiceArpSyncMessage s_voice_arp;
+bool s_voice_arp_valid = false;
 }  // namespace
-esp_err_t inter_mcu_send_instrument_arp(const WaveX::Protocol::InstArpOpMessage& request) {
-    if (!WaveX::Protocol::IsValidInstArpOp(request))
+esp_err_t inter_mcu_send_voice_arp(const WaveX::Protocol::VoiceArpOpMessage& request) {
+    if (!WaveX::Protocol::IsValidVoiceArpOp(request))
         return ESP_ERR_INVALID_ARG;
-    return send_link_message(WaveX::Protocol::MSG_INST_ARP_OP, &request, sizeof(request)) >= 0
+    return send_link_message(WaveX::Protocol::MSG_VOICE_ARP_OP, &request, sizeof(request)) >= 0
                ? ESP_OK
                : ESP_FAIL;
 }
-void inter_mcu_store_instrument_arp(const WaveX::Protocol::InstArpSyncMessage& state) {
-    taskENTER_CRITICAL(&s_instrument_arp_lock);
-    s_instrument_arp = state;
-    s_instrument_arp_valid = true;
-    taskEXIT_CRITICAL(&s_instrument_arp_lock);
+void inter_mcu_store_voice_arp(const WaveX::Protocol::VoiceArpSyncMessage& state) {
+    taskENTER_CRITICAL(&s_voice_arp_lock);
+    s_voice_arp = state;
+    s_voice_arp_valid = true;
+    taskEXIT_CRITICAL(&s_voice_arp_lock);
 }
-bool inter_mcu_get_instrument_arp(WaveX::Protocol::InstArpSyncMessage* out) {
+bool inter_mcu_get_voice_arp(WaveX::Protocol::VoiceArpSyncMessage* out) {
     if (!out)
         return false;
-    taskENTER_CRITICAL(&s_instrument_arp_lock);
-    const bool valid = s_instrument_arp_valid;
+    taskENTER_CRITICAL(&s_voice_arp_lock);
+    const bool valid = s_voice_arp_valid;
     if (valid)
-        *out = s_instrument_arp;
-    taskEXIT_CRITICAL(&s_instrument_arp_lock);
+        *out = s_voice_arp;
+    taskEXIT_CRITICAL(&s_voice_arp_lock);
     return valid;
 }
 namespace {
-portMUX_TYPE s_instrument_lfo_lock = portMUX_INITIALIZER_UNLOCKED;
-WaveX::Protocol::InstLfoSyncMessage s_instrument_lfo;
-bool s_instrument_lfo_valid = false;
+portMUX_TYPE s_voice_lfo_lock = portMUX_INITIALIZER_UNLOCKED;
+WaveX::Protocol::VoiceLfoSyncMessage s_voice_lfo;
+bool s_voice_lfo_valid = false;
 }  // namespace
-esp_err_t inter_mcu_send_instrument_lfo(const WaveX::Protocol::InstLfoOpMessage& request) {
-    if (!WaveX::Protocol::IsValidInstLfoOp(request))
+esp_err_t inter_mcu_send_voice_lfo(const WaveX::Protocol::VoiceLfoOpMessage& request) {
+    if (!WaveX::Protocol::IsValidVoiceLfoOp(request))
         return ESP_ERR_INVALID_ARG;
-    return send_link_message(WaveX::Protocol::MSG_INST_LFO_OP, &request, sizeof(request)) >= 0
+    return send_link_message(WaveX::Protocol::MSG_VOICE_LFO_OP, &request, sizeof(request)) >= 0
                ? ESP_OK
                : ESP_FAIL;
 }
-void inter_mcu_store_instrument_lfo(const WaveX::Protocol::InstLfoSyncMessage& state) {
-    taskENTER_CRITICAL(&s_instrument_lfo_lock);
-    s_instrument_lfo = state;
-    s_instrument_lfo_valid = true;
-    taskEXIT_CRITICAL(&s_instrument_lfo_lock);
+void inter_mcu_store_voice_lfo(const WaveX::Protocol::VoiceLfoSyncMessage& state) {
+    taskENTER_CRITICAL(&s_voice_lfo_lock);
+    s_voice_lfo = state;
+    s_voice_lfo_valid = true;
+    taskEXIT_CRITICAL(&s_voice_lfo_lock);
 }
-bool inter_mcu_get_instrument_lfo(WaveX::Protocol::InstLfoSyncMessage* out) {
+bool inter_mcu_get_voice_lfo(WaveX::Protocol::VoiceLfoSyncMessage* out) {
     if (!out)
         return false;
-    taskENTER_CRITICAL(&s_instrument_lfo_lock);
-    const bool valid = s_instrument_lfo_valid;
+    taskENTER_CRITICAL(&s_voice_lfo_lock);
+    const bool valid = s_voice_lfo_valid;
     if (valid)
-        *out = s_instrument_lfo;
-    taskEXIT_CRITICAL(&s_instrument_lfo_lock);
+        *out = s_voice_lfo;
+    taskEXIT_CRITICAL(&s_voice_lfo_lock);
     return valid;
 }
 
 namespace {
 portMUX_TYPE s_key_map_lock = portMUX_INITIALIZER_UNLOCKED;
-WaveX::Protocol::InstKeyMapSyncMessage s_key_map;
+WaveX::Protocol::VoiceKeyMapSyncMessage s_key_map;
 bool s_key_map_valid = false;
 }  // namespace
-esp_err_t inter_mcu_send_key_map(const WaveX::Protocol::InstKeyMapOpMessage& request) {
+esp_err_t inter_mcu_send_key_map(const WaveX::Protocol::VoiceKeyMapOpMessage& request) {
     if (!WaveX::Protocol::IsValidKeyMapOp(request))
         return ESP_ERR_INVALID_ARG;
-    return send_link_message(WaveX::Protocol::MSG_INST_KEY_MAP_OP, &request, sizeof(request)) >= 0
+    return send_link_message(WaveX::Protocol::MSG_VOICE_KEY_MAP_OP, &request, sizeof(request)) >= 0
                ? ESP_OK
                : ESP_FAIL;
 }
-void inter_mcu_store_key_map(const WaveX::Protocol::InstKeyMapSyncMessage& state) {
+void inter_mcu_store_key_map(const WaveX::Protocol::VoiceKeyMapSyncMessage& state) {
     taskENTER_CRITICAL(&s_key_map_lock);
     s_key_map = state;
     s_key_map_valid = true;
     taskEXIT_CRITICAL(&s_key_map_lock);
 }
-bool inter_mcu_get_key_map(WaveX::Protocol::InstKeyMapSyncMessage* out) {
+bool inter_mcu_get_key_map(WaveX::Protocol::VoiceKeyMapSyncMessage* out) {
     if (!out)
         return false;
     taskENTER_CRITICAL(&s_key_map_lock);
@@ -1781,23 +1781,24 @@ bool inter_mcu_get_key_map(WaveX::Protocol::InstKeyMapSyncMessage* out) {
 
 namespace {
 portMUX_TYPE s_pad_sound_lock = portMUX_INITIALIZER_UNLOCKED;
-WaveX::Protocol::InstPadSoundSyncMessage s_pad_sound;
+WaveX::Protocol::VoicePadSoundSyncMessage s_pad_sound;
 bool s_pad_sound_valid = false;
 }  // namespace
-esp_err_t inter_mcu_send_pad_sound(const WaveX::Protocol::InstPadSoundOpMessage& request) {
+esp_err_t inter_mcu_send_pad_sound(const WaveX::Protocol::VoicePadSoundOpMessage& request) {
     if (!WaveX::Protocol::IsValidPadSoundOp(request))
         return ESP_ERR_INVALID_ARG;
-    return send_link_message(WaveX::Protocol::MSG_INST_PAD_SOUND_OP, &request, sizeof(request)) >= 0
+    return send_link_message(WaveX::Protocol::MSG_VOICE_PAD_SOUND_OP, &request, sizeof(request)) >=
+                   0
                ? ESP_OK
                : ESP_FAIL;
 }
-void inter_mcu_store_pad_sound(const WaveX::Protocol::InstPadSoundSyncMessage& state) {
+void inter_mcu_store_pad_sound(const WaveX::Protocol::VoicePadSoundSyncMessage& state) {
     taskENTER_CRITICAL(&s_pad_sound_lock);
     s_pad_sound = state;
     s_pad_sound_valid = true;
     taskEXIT_CRITICAL(&s_pad_sound_lock);
 }
-bool inter_mcu_get_pad_sound(WaveX::Protocol::InstPadSoundSyncMessage* out) {
+bool inter_mcu_get_pad_sound(WaveX::Protocol::VoicePadSoundSyncMessage* out) {
     if (!out)
         return false;
     taskENTER_CRITICAL(&s_pad_sound_lock);
@@ -2261,11 +2262,11 @@ void invalidate_sample_caches() {
     s_pool_revision.fetch_add(1, std::memory_order_relaxed);
     s_cache_revision.fetch_add(1, std::memory_order_relaxed);
 }
-portMUX_TYPE s_instrument_pool_lock = portMUX_INITIALIZER_UNLOCKED;
-WaveX::Protocol::PoolPageMessage s_instrument_pool_page;
-bool s_instrument_pool_page_valid = false;
-WaveX::Protocol::PoolStatusMessage s_instrument_pool_status;
-bool s_instrument_pool_status_valid = false;
+portMUX_TYPE s_voice_pool_lock = portMUX_INITIALIZER_UNLOCKED;
+WaveX::Protocol::PoolPageMessage s_voice_pool_page;
+bool s_voice_pool_page_valid = false;
+WaveX::Protocol::PoolStatusMessage s_voice_pool_status;
+bool s_voice_pool_status_valid = false;
 }  // namespace
 esp_err_t inter_mcu_request_pool_page(const WaveX::Protocol::PoolPageReqMessage& request) {
     if (!WaveX::Protocol::IsValidPoolPageReq(request))
@@ -2277,19 +2278,19 @@ esp_err_t inter_mcu_request_pool_page(const WaveX::Protocol::PoolPageReqMessage&
 void inter_mcu_store_pool_page(const WaveX::Protocol::PoolPageMessage& page) {
     if (!WaveX::Protocol::IsValidPoolPage(page))
         return;
-    taskENTER_CRITICAL(&s_instrument_pool_lock);
-    s_instrument_pool_page = page;
-    s_instrument_pool_page_valid = true;
-    taskEXIT_CRITICAL(&s_instrument_pool_lock);
+    taskENTER_CRITICAL(&s_voice_pool_lock);
+    s_voice_pool_page = page;
+    s_voice_pool_page_valid = true;
+    taskEXIT_CRITICAL(&s_voice_pool_lock);
 }
 bool inter_mcu_get_pool_page(WaveX::Protocol::PoolPageMessage* out) {
     if (!out)
         return false;
-    taskENTER_CRITICAL(&s_instrument_pool_lock);
-    const bool valid = s_instrument_pool_page_valid;
+    taskENTER_CRITICAL(&s_voice_pool_lock);
+    const bool valid = s_voice_pool_page_valid;
     if (valid)
-        *out = s_instrument_pool_page;
-    taskEXIT_CRITICAL(&s_instrument_pool_lock);
+        *out = s_voice_pool_page;
+    taskEXIT_CRITICAL(&s_voice_pool_lock);
     return valid;
 }
 esp_err_t inter_mcu_send_pool_op(const WaveX::Protocol::PoolOpMessage& request) {
@@ -2303,13 +2304,13 @@ void inter_mcu_store_pool_status(const WaveX::Protocol::PoolStatusMessage& statu
     using namespace WaveX::Protocol;
     if (!IsValidPoolStatus(status))
         return;
-    taskENTER_CRITICAL(&s_instrument_pool_lock);
-    const bool fresh = !s_instrument_pool_status_valid ||
-                       status.request_id != s_instrument_pool_status.request_id ||
-                       status.op != s_instrument_pool_status.op;
-    s_instrument_pool_status = status;
-    s_instrument_pool_status_valid = true;
-    taskEXIT_CRITICAL(&s_instrument_pool_lock);
+    taskENTER_CRITICAL(&s_voice_pool_lock);
+    const bool fresh = !s_voice_pool_status_valid ||
+                       status.request_id != s_voice_pool_status.request_id ||
+                       status.op != s_voice_pool_status.op;
+    s_voice_pool_status = status;
+    s_voice_pool_status_valid = true;
+    taskEXIT_CRITICAL(&s_voice_pool_lock);
     // Remove and Copy-over free the replaced sound's unshared samples.
     if (fresh && status.error == POOL_OK &&
         (status.op == POOL_REMOVE || status.op == POOL_DUPLICATE))
@@ -2318,11 +2319,11 @@ void inter_mcu_store_pool_status(const WaveX::Protocol::PoolStatusMessage& statu
 bool inter_mcu_get_pool_status(WaveX::Protocol::PoolStatusMessage* out) {
     if (!out)
         return false;
-    taskENTER_CRITICAL(&s_instrument_pool_lock);
-    const bool valid = s_instrument_pool_status_valid;
+    taskENTER_CRITICAL(&s_voice_pool_lock);
+    const bool valid = s_voice_pool_status_valid;
     if (valid)
-        *out = s_instrument_pool_status;
-    taskEXIT_CRITICAL(&s_instrument_pool_lock);
+        *out = s_voice_pool_status;
+    taskEXIT_CRITICAL(&s_voice_pool_lock);
     return valid;
 }
 

@@ -87,13 +87,13 @@ inline bool inter_mcu_take_lock_notice(WaveX::Protocol::SeqLockNoticeMessage*) {
     return false;
 }
 
-esp_err_t inter_mcu_send_instrument_edit(const WaveX::Protocol::InstOpMessage&);
-bool inter_mcu_get_instrument_map(WaveX::Protocol::InstZoneSyncMessage*);
+esp_err_t inter_mcu_send_voice_edit(const WaveX::Protocol::VoiceOpMessage&);
+bool inter_mcu_get_voice_map(WaveX::Protocol::VoiceZoneSyncMessage*);
 
 // Key Map (pad_map_page_test.cpp's keyboard_ == true case). Not needed by
 // any other widget test yet, so it was not part of this stub until now.
-esp_err_t inter_mcu_send_key_map(const WaveX::Protocol::InstKeyMapOpMessage&);
-bool inter_mcu_get_key_map(WaveX::Protocol::InstKeyMapSyncMessage*);
+esp_err_t inter_mcu_send_key_map(const WaveX::Protocol::VoiceKeyMapOpMessage&);
+bool inter_mcu_get_key_map(WaveX::Protocol::VoiceKeyMapSyncMessage*);
 
 esp_err_t inter_mcu_send_seq_transport(const WaveX::Protocol::SeqTransportMessage&);
 esp_err_t inter_mcu_send_seq_slot_edit(const WaveX::Protocol::SeqSlotEditMessage&);
@@ -104,10 +104,10 @@ esp_err_t inter_mcu_send_control_change(uint8_t, uint8_t, uint16_t);
 esp_err_t inter_mcu_send_note_on_track(uint8_t, uint8_t, uint8_t);
 esp_err_t inter_mcu_send_note_off_track(uint8_t, uint8_t);
 
-esp_err_t inter_mcu_send_instrument_edit(const WaveX::Protocol::InstEditOpMessage&);
-esp_err_t inter_mcu_send_modulator(const WaveX::Protocol::InstModOpMessage&);
-bool inter_mcu_get_instrument_edit(WaveX::Protocol::InstEditSyncMessage*);
-bool inter_mcu_get_modulator(WaveX::Protocol::InstModSyncMessage*);
+esp_err_t inter_mcu_send_voice_edit(const WaveX::Protocol::VoiceEditOpMessage&);
+esp_err_t inter_mcu_send_modulator(const WaveX::Protocol::VoiceModOpMessage&);
+bool inter_mcu_get_voice_edit(WaveX::Protocol::VoiceEditSyncMessage*);
+bool inter_mcu_get_modulator(WaveX::Protocol::VoiceModSyncMessage*);
 
 esp_err_t inter_mcu_send_allocation(const WaveX::Protocol::AllocationOpMessage& request);
 bool inter_mcu_get_allocation(WaveX::Protocol::AllocationSyncMessage* out);
@@ -125,5 +125,5 @@ bool inter_mcu_get_sample_process_status(WaveX::Protocol::SampleProcessStatusMes
 void inter_mcu_retire_notes(WaveX::Comm::NoteSource);
 esp_err_t inter_mcu_audition_note(uint8_t, uint8_t, uint8_t, WaveX::Comm::NoteSource);
 
-esp_err_t inter_mcu_send_instrument_arp(const WaveX::Protocol::InstArpOpMessage& request);
-bool inter_mcu_get_instrument_arp(WaveX::Protocol::InstArpSyncMessage* out);
+esp_err_t inter_mcu_send_voice_arp(const WaveX::Protocol::VoiceArpOpMessage& request);
+bool inter_mcu_get_voice_arp(WaveX::Protocol::VoiceArpSyncMessage* out);

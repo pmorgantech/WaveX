@@ -1,4 +1,4 @@
-#include "audio/instrument_map.hpp"
+#include "audio/voice_map.hpp"
 
 #include <gtest/gtest.h>
 
@@ -7,8 +7,8 @@
 #include <string>
 
 using namespace WaveX::AudioEngine;
-namespace IM = WaveX::AudioEngine::InstrumentMap;
-namespace Wxi = WaveX::Wxi;
+namespace IM = WaveX::AudioEngine::VoiceMap;
+namespace Wxv = WaveX::Wxv;
 
 namespace {
 
@@ -34,13 +34,13 @@ Zone MakeZone(uint16_t sample_id, uint8_t key_lo, uint8_t key_hi) {
 
 }  // namespace
 
-TEST(InstrumentMapTest, NameModeFilterAndEnvelopeReachTheDocument) {
-    Instrument ins;
+TEST(VoiceMapTest, NameModeFilterAndEnvelopeReachTheDocument) {
+    Voice ins;
     std::strncpy(ins.name, "Rhodes Mk I", sizeof(ins.name) - 1);
-    ins.mode = InstrumentMode::Drum;
+    ins.mode = VoiceMode::Drum;
     ins.filter.type = 2;
-    ins.filter.topology = WaveX::Protocol::INST_FILTER_TOPOLOGY_LADDER;
-    ins.filter.slope = WaveX::Protocol::INST_FILTER_SLOPE_24;
+    ins.filter.topology = WaveX::Protocol::VOICE_FILTER_TOPOLOGY_LADDER;
+    ins.filter.slope = WaveX::Protocol::VOICE_FILTER_SLOPE_24;
     ins.filter.drive = 0.7f;
     ins.filter.cutoff_hz = 1234.5f;
     ins.filter.resonance = 0.42f;
@@ -49,13 +49,13 @@ TEST(InstrumentMapTest, NameModeFilterAndEnvelopeReachTheDocument) {
     ins.env[0].sustain = 0.33f;
     ins.env[0].release_s = 0.44f;
 
-    Wxi::InstrumentFile doc;
+    Wxv::VoiceFile doc;
     ASSERT_TRUE(IM::ToFile(ins, Resolver(), doc));
     EXPECT_STREQ(doc.name, "Rhodes Mk I");
-    EXPECT_EQ(doc.mode, Wxi::Mode::Drum);
-    EXPECT_EQ(doc.filter.type, Wxi::FilterType::SvfBp);
-    EXPECT_EQ(doc.filter.topology, Wxi::FilterTopology::Ladder);
-    EXPECT_EQ(doc.filter.slope, Wxi::FilterSlope::Db24);
+    EXPECT_EQ(doc.mode, Wxv::Mode::Drum);
+    EXPECT_EQ(doc.filter.type, Wxv::FilterType::SvfBp);
+    EXPECT_EQ(doc.filter.topology, Wxv::FilterTopology::Ladder);
+    EXPECT_EQ(doc.filter.slope, Wxv::FilterSlope::Db24);
     EXPECT_FLOAT_EQ(doc.filter.drive, 0.7f);
     EXPECT_FLOAT_EQ(doc.filter.cutoff_hz, 1234.5f);
     EXPECT_FLOAT_EQ(doc.filter.resonance, 0.42f);
@@ -65,33 +65,33 @@ TEST(InstrumentMapTest, NameModeFilterAndEnvelopeReachTheDocument) {
     EXPECT_FLOAT_EQ(doc.env[0].release_s, 0.44f);
 }
 
-// The reason the stored `index` exists. An Instrument whose live zones are
+// The reason the stored `index` exists. A Voice whose live zones are
 // 3, 9 and 30 must come back with them still at 3, 9 and 30 - an editor that
 // addresses zones by index (the Pad Map: zone index IS the pad) would
 // otherwise renumber the user's kit on every save.
-TEST(InstrumentMapTest, SparseZoneIndicesSurviveTheRoundTrip) {
-    Instrument ins;
+TEST(VoiceMapTest, SparseZoneIndicesSurviveTheRoundTrip) {
+    Voice ins;
     ins.osc.zones[3] = MakeZone(11, 0, 40);
     ins.osc.zones[9] = MakeZone(22, 41, 80);
     ins.osc.zones[30] = MakeZone(33, 81, 127);
 
-    Wxi::InstrumentFile doc;
+    Wxv::VoiceFile doc;
     ASSERT_TRUE(IM::ToFile(ins, Resolver(), doc));
     ASSERT_EQ(doc.osc.zone_count, 3);
     EXPECT_EQ(doc.osc.zones[0].index, 3);
     EXPECT_EQ(doc.osc.zones[1].index, 9);
     EXPECT_EQ(doc.osc.zones[2].index, 30);
 
-    Sfz::MappedInstrument back;
+    Sfz::MappedVoice back;
     IM::FromFile(doc, back);
-    EXPECT_TRUE(back.instrument.osc.zones[3].in_use);
-    EXPECT_TRUE(back.instrument.osc.zones[9].in_use);
-    EXPECT_TRUE(back.instrument.osc.zones[30].in_use);
-    EXPECT_FALSE(back.instrument.osc.zones[0].in_use);
-    EXPECT_FALSE(back.instrument.osc.zones[4].in_use);
-    EXPECT_EQ(back.instrument.osc.zones[3].key_hi, 40);
-    EXPECT_EQ(back.instrument.osc.zones[9].key_hi, 80);
-    EXPECT_EQ(back.instrument.osc.zones[30].key_hi, 127);
+    EXPECT_TRUE(back.voice.osc.zones[3].in_use);
+    EXPECT_TRUE(back.voice.osc.zones[9].in_use);
+    EXPECT_TRUE(back.voice.osc.zones[30].in_use);
+    EXPECT_FALSE(back.voice.osc.zones[0].in_use);
+    EXPECT_FALSE(back.voice.osc.zones[4].in_use);
+    EXPECT_EQ(back.voice.osc.zones[3].key_hi, 40);
+    EXPECT_EQ(back.voice.osc.zones[9].key_hi, 80);
+    EXPECT_EQ(back.voice.osc.zones[30].key_hi, 127);
     EXPECT_STREQ(back.sample_paths[3], "/samples/11.wav");
     EXPECT_STREQ(back.sample_paths[9], "/samples/22.wav");
     EXPECT_STREQ(back.sample_paths[30], "/samples/33.wav");
@@ -99,8 +99,8 @@ TEST(InstrumentMapTest, SparseZoneIndicesSurviveTheRoundTrip) {
 
 // Every zone field, both directions: the seam between the two models is
 // exactly where a field gets quietly dropped.
-TEST(InstrumentMapTest, EveryZoneFieldSurvivesBothDirections) {
-    Instrument ins;
+TEST(VoiceMapTest, EveryZoneFieldSurvivesBothDirections) {
+    Voice ins;
     Zone z = MakeZone(7, 36, 48);
     z.vel_lo = 20;
     z.vel_hi = 110;
@@ -124,12 +124,12 @@ TEST(InstrumentMapTest, EveryZoneFieldSurvivesBothDirections) {
     z.release_s = 0.25f;
     ins.osc.zones[5] = z;
 
-    Wxi::InstrumentFile doc;
+    Wxv::VoiceFile doc;
     ASSERT_TRUE(IM::ToFile(ins, Resolver(), doc));
-    Sfz::MappedInstrument back;
+    Sfz::MappedVoice back;
     IM::FromFile(doc, back);
 
-    const Zone& r = back.instrument.osc.zones[5];
+    const Zone& r = back.voice.osc.zones[5];
     EXPECT_EQ(r.key_lo, 36);
     EXPECT_EQ(r.key_hi, 48);
     EXPECT_EQ(r.vel_lo, 20);
@@ -158,21 +158,21 @@ TEST(InstrumentMapTest, EveryZoneFieldSurvivesBothDirections) {
 // A stored Zone names its Sample by path; the engine names it by Pool id.
 // Loading must not invent an id - the loader assigns one on admission, and a
 // guessed id would resolve to whatever happens to occupy that slot.
-TEST(InstrumentMapTest, LoadLeavesSampleIdForTheLoaderToAssign) {
-    Instrument ins;
+TEST(VoiceMapTest, LoadLeavesSampleIdForTheLoaderToAssign) {
+    Voice ins;
     ins.osc.zones[0] = MakeZone(4242, 0, 127);
-    Wxi::InstrumentFile doc;
+    Wxv::VoiceFile doc;
     ASSERT_TRUE(IM::ToFile(ins, Resolver(), doc));
     EXPECT_STREQ(doc.osc.zones[0].path, "/samples/4242.wav");
 
-    Sfz::MappedInstrument back;
+    Sfz::MappedVoice back;
     IM::FromFile(doc, back);
-    EXPECT_EQ(back.instrument.osc.zones[0].sample_id, 0);
+    EXPECT_EQ(back.voice.osc.zones[0].sample_id, 0);
     EXPECT_STREQ(back.sample_paths[0], "/samples/4242.wav");
 }
 
-TEST(InstrumentMapTest, ModMatrixSurvivesBothDirections) {
-    Instrument ins;
+TEST(VoiceMapTest, ModMatrixSurvivesBothDirections) {
+    Voice ins;
     ins.mod_slots[0].source = SRC_LFO1;
     ins.mod_slots[0].dest = DEST_CUTOFF;
     ins.mod_slots[0].depth = -12345;
@@ -180,57 +180,57 @@ TEST(InstrumentMapTest, ModMatrixSurvivesBothDirections) {
     ins.mod_slots[0].flags = 2;
     ins.mod_slots[7].depth = 32767;
 
-    Wxi::InstrumentFile doc;
+    Wxv::VoiceFile doc;
     ASSERT_TRUE(IM::ToFile(ins, Resolver(), doc));
-    Sfz::MappedInstrument back;
+    Sfz::MappedVoice back;
     IM::FromFile(doc, back);
 
-    EXPECT_EQ(back.instrument.mod_slots[0].source, SRC_LFO1);
-    EXPECT_EQ(back.instrument.mod_slots[0].dest, DEST_CUTOFF);
-    EXPECT_EQ(back.instrument.mod_slots[0].depth, -12345);
-    EXPECT_EQ(back.instrument.mod_slots[0].curve, 1);
-    EXPECT_EQ(back.instrument.mod_slots[0].flags, 2);
-    EXPECT_EQ(back.instrument.mod_slots[7].depth, 32767);
-    EXPECT_EQ(back.instrument.mod_slots[3].source, SRC_NONE);
+    EXPECT_EQ(back.voice.mod_slots[0].source, SRC_LFO1);
+    EXPECT_EQ(back.voice.mod_slots[0].dest, DEST_CUTOFF);
+    EXPECT_EQ(back.voice.mod_slots[0].depth, -12345);
+    EXPECT_EQ(back.voice.mod_slots[0].curve, 1);
+    EXPECT_EQ(back.voice.mod_slots[0].flags, 2);
+    EXPECT_EQ(back.voice.mod_slots[7].depth, 32767);
+    EXPECT_EQ(back.voice.mod_slots[3].source, SRC_NONE);
 }
 
-TEST(InstrumentMapTest, FullZoneComplementSurvives) {
-    Instrument ins;
+TEST(VoiceMapTest, FullZoneComplementSurvives) {
+    Voice ins;
     for (uint8_t z = 0; z < kMaxZones; ++z) {
         ins.osc.zones[z] = MakeZone(static_cast<uint16_t>(z + 1), z, z);
     }
-    Wxi::InstrumentFile doc;
+    Wxv::VoiceFile doc;
     ASSERT_TRUE(IM::ToFile(ins, Resolver(), doc));
     EXPECT_EQ(doc.osc.zone_count, kMaxZones);
 
-    Sfz::MappedInstrument back;
+    Sfz::MappedVoice back;
     IM::FromFile(doc, back);
     for (uint8_t z = 0; z < kMaxZones; ++z) {
-        EXPECT_TRUE(back.instrument.osc.zones[z].in_use) << "zone " << int(z);
-        EXPECT_EQ(back.instrument.osc.zones[z].key_lo, z);
+        EXPECT_TRUE(back.voice.osc.zones[z].in_use) << "zone " << int(z);
+        EXPECT_EQ(back.voice.osc.zones[z].key_lo, z);
         EXPECT_EQ(back.sample_paths[z], "/samples/" + std::to_string(z + 1) + ".wav");
     }
 }
 
-// An empty Instrument is an empty pad map the user is about to fill.
-TEST(InstrumentMapTest, EmptyInstrumentIsAnEmptyOscillator) {
-    Instrument ins;
-    Wxi::InstrumentFile doc;
+// An empty Voice is an empty pad map the user is about to fill.
+TEST(VoiceMapTest, EmptyVoiceIsAnEmptyOscillator) {
+    Voice ins;
+    Wxv::VoiceFile doc;
     ASSERT_TRUE(IM::ToFile(ins, Resolver(), doc));
     EXPECT_EQ(doc.osc.zone_count, 0);
 
-    Sfz::MappedInstrument back;
+    Sfz::MappedVoice back;
     IM::FromFile(doc, back);
     EXPECT_EQ(back.zone_count, 0);
-    EXPECT_FALSE(back.instrument.osc.zones[0].in_use);
+    EXPECT_FALSE(back.voice.osc.zones[0].in_use);
 }
 
 // A save whose Sample cannot be named must fail rather than write a document
 // with an unloadable zone.
-TEST(InstrumentMapTest, UnnameableSampleFailsTheSave) {
-    Instrument ins;
+TEST(VoiceMapTest, UnnameableSampleFailsTheSave) {
+    Voice ins;
     ins.osc.zones[0] = MakeZone(5, 0, 127);
-    Wxi::InstrumentFile doc;
+    Wxv::VoiceFile doc;
     IM::SamplePathResolver refuses{nullptr,
                                    [](const void*, uint16_t, char*, size_t) { return false; }};
     EXPECT_FALSE(IM::ToFile(ins, refuses, doc));
@@ -238,9 +238,9 @@ TEST(InstrumentMapTest, UnnameableSampleFailsTheSave) {
 
 // A document from a build with more zones than this one must not wrap a
 // stored index onto a good zone.
-TEST(InstrumentMapTest, OutOfRangeStoredIndexIsDroppedNotWrapped) {
-    Wxi::InstrumentFile doc;
-    Wxi::Oscillator& osc = doc.osc;
+TEST(VoiceMapTest, OutOfRangeStoredIndexIsDroppedNotWrapped) {
+    Wxv::VoiceFile doc;
+    Wxv::Oscillator& osc = doc.osc;
     osc.zone_count = 2;
     osc.zones[0].index = 1;
     osc.zones[0].key_hi = 60;
@@ -249,61 +249,61 @@ TEST(InstrumentMapTest, OutOfRangeStoredIndexIsDroppedNotWrapped) {
     osc.zones[1].key_hi = 99;
     std::strncpy(osc.zones[1].path, "/drop.wav", sizeof(osc.zones[1].path) - 1);
 
-    Sfz::MappedInstrument back;
+    Sfz::MappedVoice back;
     IM::FromFile(doc, back);
-    EXPECT_TRUE(back.instrument.osc.zones[1].in_use);
-    EXPECT_EQ(back.instrument.osc.zones[1].key_hi, 60);
+    EXPECT_TRUE(back.voice.osc.zones[1].in_use);
+    EXPECT_EQ(back.voice.osc.zones[1].key_hi, 60);
     EXPECT_STREQ(back.sample_paths[1], "/keep.wav");
     // Nothing else was written - in particular the out-of-range zone did not
     // land on zone (index % kMaxZones).
     for (uint8_t z = 0; z < kMaxZones; ++z) {
         if (z == 1)
             continue;
-        EXPECT_FALSE(back.instrument.osc.zones[z].in_use) << "zone " << int(z);
+        EXPECT_FALSE(back.voice.osc.zones[z].in_use) << "zone " << int(z);
     }
 }
 
 // FromFile reuses one resident buffer, so it must not inherit the previous
 // load's zones or paths.
-TEST(InstrumentMapTest, LoadFullyResetsItsOutput) {
-    Instrument first;
+TEST(VoiceMapTest, LoadFullyResetsItsOutput) {
+    Voice first;
     std::strncpy(first.name, "First", sizeof(first.name) - 1);
     first.osc.zones[0] = MakeZone(1, 0, 127);
     first.osc.zones[7] = MakeZone(2, 0, 127);
 
-    Wxi::InstrumentFile doc;
+    Wxv::VoiceFile doc;
     ASSERT_TRUE(IM::ToFile(first, Resolver(), doc));
-    Sfz::MappedInstrument out;
+    Sfz::MappedVoice out;
     IM::FromFile(doc, out);
-    ASSERT_TRUE(out.instrument.osc.zones[7].in_use);
+    ASSERT_TRUE(out.voice.osc.zones[7].in_use);
 
-    Instrument second;
+    Voice second;
     std::strncpy(second.name, "Second", sizeof(second.name) - 1);
-    Wxi::InstrumentFile doc2;
+    Wxv::VoiceFile doc2;
     ASSERT_TRUE(IM::ToFile(second, Resolver(), doc2));
     IM::FromFile(doc2, out);
 
-    EXPECT_STREQ(out.instrument.name, "Second");
+    EXPECT_STREQ(out.voice.name, "Second");
     EXPECT_EQ(out.zone_count, 0);
-    EXPECT_FALSE(out.instrument.osc.zones[0].in_use);
-    EXPECT_FALSE(out.instrument.osc.zones[7].in_use);
+    EXPECT_FALSE(out.voice.osc.zones[0].in_use);
+    EXPECT_FALSE(out.voice.osc.zones[7].in_use);
     EXPECT_STREQ(out.sample_paths[7], "");
 }
 
 // --- which parser a path gets --------------------------------------------
 
-TEST(InstrumentMapTest, SfzIsRecognisedCaseInsensitively) {
+TEST(VoiceMapTest, SfzIsRecognisedCaseInsensitively) {
     EXPECT_TRUE(IM::PathIsSfz("/sfz/piano.sfz"));
     EXPECT_TRUE(IM::PathIsSfz("/sfz/PIANO.SFZ"));
     EXPECT_TRUE(IM::PathIsSfz("/sfz/Piano.Sfz"));
     EXPECT_TRUE(IM::PathIsSfz(".sfz"));
 }
 
-// Everything else is offered to the .wxi reader, which rejects it by content
+// Everything else is offered to the .wxv reader, which rejects it by content
 // if it really is something else - a better answer than refusing on spelling.
-TEST(InstrumentMapTest, EverythingElseGoesToTheWxiReader) {
-    EXPECT_FALSE(IM::PathIsSfz("/instruments/rhodes.wxi"));
-    EXPECT_FALSE(IM::PathIsSfz("/instruments/RHODES.WXI"));
+TEST(VoiceMapTest, EverythingElseGoesToTheWxvReader) {
+    EXPECT_FALSE(IM::PathIsSfz("/voices/rhodes.wxv"));
+    EXPECT_FALSE(IM::PathIsSfz("/voices/RHODES.WXV"));
     EXPECT_FALSE(IM::PathIsSfz("/samples/kick.wav"));
     EXPECT_FALSE(IM::PathIsSfz("/no-extension"));
     EXPECT_FALSE(IM::PathIsSfz("sfz"));  // no dot: a name, not an extension
@@ -311,8 +311,8 @@ TEST(InstrumentMapTest, EverythingElseGoesToTheWxiReader) {
     EXPECT_FALSE(IM::PathIsSfz(nullptr));
 }
 
-TEST(InstrumentMapTest, EditingCutoffKeepsExpandedInstrumentSettingsOnSave) {
-    Wxi::InstrumentFile saved;
+TEST(VoiceMapTest, EditingCutoffKeepsExpandedVoiceSettingsOnSave) {
+    Wxv::VoiceFile saved;
     std::strcpy(saved.name, "Expanded settings");
     saved.tags = 7;
     saved.transpose = -12;
@@ -324,8 +324,8 @@ TEST(InstrumentMapTest, EditingCutoffKeepsExpandedInstrumentSettingsOnSave) {
     saved.amp.velocity_curve = 2;
     saved.filter.keytrack = .5f;
     saved.filter.env2_amount = .3f;
-    saved.filter.topology = Wxi::FilterTopology::Ladder;
-    saved.filter.slope = Wxi::FilterSlope::Db24;
+    saved.filter.topology = Wxv::FilterTopology::Ladder;
+    saved.filter.slope = Wxv::FilterSlope::Db24;
     saved.filter.drive = .25f;
     saved.osc.level = .6f;
     saved.osc.coarse_tune = 7;
@@ -340,13 +340,13 @@ TEST(InstrumentMapTest, EditingCutoffKeepsExpandedInstrumentSettingsOnSave) {
     saved.lfo[1].wave = 3;
     saved.lfo[1].sync_div = 4;
     saved.lfo[1].retrigger = 0;
-    Sfz::MappedInstrument loaded;
+    Sfz::MappedVoice loaded;
     IM::FromFile(saved, loaded);
-    loaded.instrument.filter.cutoff_hz = 987;
-    Wxi::InstrumentFile next;
-    ASSERT_TRUE(IM::ToFile(loaded.instrument, Resolver(), next));
-    EXPECT_EQ(next.filter.topology, Wxi::FilterTopology::Ladder);
-    EXPECT_EQ(next.filter.slope, Wxi::FilterSlope::Db24);
+    loaded.voice.filter.cutoff_hz = 987;
+    Wxv::VoiceFile next;
+    ASSERT_TRUE(IM::ToFile(loaded.voice, Resolver(), next));
+    EXPECT_EQ(next.filter.topology, Wxv::FilterTopology::Ladder);
+    EXPECT_EQ(next.filter.slope, Wxv::FilterSlope::Db24);
     EXPECT_FLOAT_EQ(next.filter.drive, .25f);
     EXPECT_FLOAT_EQ(next.filter.cutoff_hz, 987);
     EXPECT_EQ(next.tags, 7);
@@ -373,14 +373,14 @@ TEST(InstrumentMapTest, EditingCutoffKeepsExpandedInstrumentSettingsOnSave) {
     EXPECT_EQ(next.lfo[1].sync_div, 4);
     EXPECT_EQ(next.lfo[1].retrigger, 0);
 }
-TEST(InstrumentMapTest, SamplePlanDeduplicatesPathsAcrossSparseZones) {
-    Wxi::InstrumentFile saved;
+TEST(VoiceMapTest, SamplePlanDeduplicatesPathsAcrossSparseZones) {
+    Wxv::VoiceFile saved;
     saved.osc.zone_count = 2;
     saved.osc.zones[0].index = 3;
     saved.osc.zones[1].index = 31;
     std::strcpy(saved.osc.zones[0].path, "/shared.wav");
     std::strcpy(saved.osc.zones[1].path, "/shared.wav");
-    Sfz::MappedInstrument mapped;
+    Sfz::MappedVoice mapped;
     IM::FromFile(saved, mapped);
     EXPECT_EQ(mapped.zone_count, 32);
     EXPECT_STREQ(mapped.sample_paths[3], "/shared.wav");
@@ -389,37 +389,37 @@ TEST(InstrumentMapTest, SamplePlanDeduplicatesPathsAcrossSparseZones) {
     Sfz::Status status;
     ASSERT_TRUE(Sfz::BuildSamplePlan(mapped, plan, status));
     EXPECT_EQ(plan.count, 1);
-    EXPECT_EQ(mapped.instrument.osc.zones[3].sample_id, 1);
-    EXPECT_EQ(mapped.instrument.osc.zones[31].sample_id, 1);
+    EXPECT_EQ(mapped.voice.osc.zones[3].sample_id, 1);
+    EXPECT_EQ(mapped.voice.osc.zones[31].sample_id, 1);
 }
 
-// "Save with samples" writes zone paths relative to the .wxi; a library
+// "Save with samples" writes zone paths relative to the .wxv; a library
 // sample referenced in place stays absolute. A document with no location
 // (nested in a Bank) keeps its paths as written.
-TEST(InstrumentMapTest, RelativeZonePathsResolveAgainstTheDocument) {
-    Instrument ins;
+TEST(VoiceMapTest, RelativeZonePathsResolveAgainstTheDocument) {
+    Voice ins;
     ins.osc.zones[0] = MakeZone(1, 36, 36);
     ins.osc.zones[1] = MakeZone(2, 37, 37);
-    Wxi::InstrumentFile doc;
+    Wxv::VoiceFile doc;
     ASSERT_TRUE(IM::ToFile(ins, Resolver(), doc));
     std::strcpy(doc.osc.zones[0].path, "Kit/kick.wav");
 
-    Sfz::MappedInstrument back;
-    IM::FromFile(doc, back, "0:/wavex/instruments/Kit.wxi");
-    EXPECT_STREQ(back.sample_paths[0], "0:/wavex/instruments/Kit/kick.wav");
+    Sfz::MappedVoice back;
+    IM::FromFile(doc, back, "0:/wavex/voices/Kit.wxv");
+    EXPECT_STREQ(back.sample_paths[0], "0:/wavex/voices/Kit/kick.wav");
     EXPECT_STREQ(back.sample_paths[1], "/samples/2.wav");
 
     IM::FromFile(doc, back);
     EXPECT_STREQ(back.sample_paths[0], "Kit/kick.wav");
 }
 
-TEST(InstrumentMapTest, PlaybackModeRoundTrips) {
-    Instrument source;
-    Sfz::MappedInstrument restored;
+TEST(VoiceMapTest, PlaybackModeRoundTrips) {
+    Voice source;
+    Sfz::MappedVoice restored;
     source.osc.playback = 2;
-    Wxi::InstrumentFile doc;
+    Wxv::VoiceFile doc;
     ASSERT_TRUE(IM::ToFile(source, Resolver(), doc));
     EXPECT_EQ(doc.osc.playback, 2);
     IM::FromFile(doc, restored);
-    EXPECT_EQ(restored.instrument.osc.playback, 2);
+    EXPECT_EQ(restored.voice.osc.playback, 2);
 }

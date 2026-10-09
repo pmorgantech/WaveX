@@ -17,7 +17,7 @@ def test_jump_keys_reach_each_root_group(at_home):
     for group, page in (
         ("Sample", "Sample"),
         ("Play", "Play"),
-        ("Instrument", "Instrument"),
+        ("Voice", "Voice"),
         ("Settings", "Settings"),
     ):
         st = esp.jump(group)

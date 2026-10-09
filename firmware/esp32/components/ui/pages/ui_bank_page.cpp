@@ -50,7 +50,7 @@ const char* errorText(uint8_t error) {
         case BANK_NO_MEMORY:
             return "Not enough memory for Bank samples. Current Tracks and Pool retained.";
         case BANK_DEPENDENCY:
-            return "Instrument or sample missing/unsupported. Current Track retained.";
+            return "Voice or sample missing/unsupported. Current Track retained.";
         case BANK_AUDIO_BUSY:
             return "Audio stop was not acknowledged. Current Track retained.";
         case BANK_NO_BANK:
@@ -227,14 +227,13 @@ void UIBankPage::service() {
 }
 void UIBankPage::render() {
     char text[160];
-    std::snprintf(
-        text,
-        sizeof(text),
-        "Bank: %s    Slot %u / 128: %s    Target: Track %u",
-        valid_ && status_.loaded ? status_.name : "none",
-        slot_ + 1,
-        valid_ && status_.occupied ? status_.instrument : (valid_ ? "empty" : "reading..."),
-        trackDisplayNumber(getCurrentTrack()));
+    std::snprintf(text,
+                  sizeof(text),
+                  "Bank: %s    Slot %u / 128: %s    Target: Track %u",
+                  valid_ && status_.loaded ? status_.name : "none",
+                  slot_ + 1,
+                  valid_ && status_.occupied ? status_.voice : (valid_ ? "empty" : "reading..."),
+                  trackDisplayNumber(getCurrentTrack()));
     if (slot_tools_)
         std::snprintf(
             text,
@@ -243,7 +242,7 @@ void UIBankPage::render() {
             source_slot_ >= 0 ? source_slot_ + 1 : 0,
             source_slot_ >= 0 ? source_name_ : "choose an occupied slot",
             slot_ + 1,
-            valid_ && status_.occupied ? status_.instrument : (valid_ ? "empty" : "reading..."),
+            valid_ && status_.occupied ? status_.voice : (valid_ ? "empty" : "reading..."),
             valid_ && status_.loaded ? status_.name : "none");
     label(last_, text);
     label(hint_,
@@ -414,7 +413,7 @@ void UIBankPage::markSource() {
         return;
     source_slot_ = slot_;
     source_revision_ = status_.revision;
-    detail::CopyWireString(source_name_, sizeof(source_name_), status_.instrument);
+    detail::CopyWireString(source_name_, sizeof(source_name_), status_.voice);
     std::snprintf(
         message_,
         sizeof(message_),

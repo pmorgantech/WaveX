@@ -17,10 +17,10 @@ class LiveNotes : public ::testing::Test {
         Prepare(1);
     }
     void Prepare(uint8_t layers, bool one_shot = false) {
-        Instrument instrument;
-        instrument.origin = InstrumentOrigin::Built;
+        Voice voice;
+        voice.origin = VoiceOrigin::Built;
         for (uint8_t i = 0; i < layers; ++i) {
-            auto& zone = instrument.osc.zones[i];
+            auto& zone = voice.osc.zones[i];
             zone.in_use = true;
             zone.sample_id = 1;
             zone.key_lo = 0;
@@ -33,7 +33,7 @@ class LiveNotes : public ::testing::Test {
                                     return ref;
                                 }};
         for (uint8_t track = 0; track < 16; ++track) {
-            map.PrepareTrack(track, instrument, resolver);
+            map.PrepareTrack(track, voice, resolver);
             for (auto& zone: map.tracks[track].zones)
                 zone.one_shot = one_shot;
         }

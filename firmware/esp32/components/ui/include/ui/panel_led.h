@@ -26,7 +26,7 @@ enum class PanelLed : uint8_t {
     Shift,       ///< mirrors UINavigator::isShifted()
     JumpSample,  ///< lit = the active root group
     JumpPlay,
-    JumpInstrument,
+    JumpVoice,
     JumpTrack,
     JumpMixer,
     JumpSettings,
@@ -58,21 +58,16 @@ namespace detail {
 // Indexed by PanelLed: its physical channel. The numbers are wiring truth and
 // live in hardware_config.h; this only arranges them.
 constexpr uint8_t kLedChannels[kPanelLedCount] = {
-    WAVEX_LED_CH_SOFT1,         WAVEX_LED_CH_SOFT2,
-    WAVEX_LED_CH_SOFT3,         WAVEX_LED_CH_SOFT4,
-    WAVEX_LED_CH_SOFT5,         WAVEX_LED_CH_SOFT6,
-    WAVEX_LED_CH_SHIFT,         WAVEX_LED_CH_JUMP_SAMPLE,
-    WAVEX_LED_CH_JUMP_PLAY,     WAVEX_LED_CH_JUMP_INSTRUMENT,
-    WAVEX_LED_CH_JUMP_TRACK,    WAVEX_LED_CH_JUMP_MIXER,
-    WAVEX_LED_CH_JUMP_SETTINGS, WAVEX_LED_CH_PLAY_STOP,
-    WAVEX_LED_CH_REC,           WAVEX_LED_CH_PAD1,
-    WAVEX_LED_CH_PAD2,          WAVEX_LED_CH_PAD3,
-    WAVEX_LED_CH_PAD4,          WAVEX_LED_CH_PAD5,
-    WAVEX_LED_CH_PAD6,          WAVEX_LED_CH_PAD7,
-    WAVEX_LED_CH_PAD8,          WAVEX_LED_CH_PAD9,
-    WAVEX_LED_CH_PAD10,         WAVEX_LED_CH_PAD11,
-    WAVEX_LED_CH_PAD12,         WAVEX_LED_CH_PAD13,
-    WAVEX_LED_CH_PAD14,         WAVEX_LED_CH_PAD15,
+    WAVEX_LED_CH_SOFT1,         WAVEX_LED_CH_SOFT2,       WAVEX_LED_CH_SOFT3,
+    WAVEX_LED_CH_SOFT4,         WAVEX_LED_CH_SOFT5,       WAVEX_LED_CH_SOFT6,
+    WAVEX_LED_CH_SHIFT,         WAVEX_LED_CH_JUMP_SAMPLE, WAVEX_LED_CH_JUMP_PLAY,
+    WAVEX_LED_CH_JUMP_VOICE,    WAVEX_LED_CH_JUMP_TRACK,  WAVEX_LED_CH_JUMP_MIXER,
+    WAVEX_LED_CH_JUMP_SETTINGS, WAVEX_LED_CH_PLAY_STOP,   WAVEX_LED_CH_REC,
+    WAVEX_LED_CH_PAD1,          WAVEX_LED_CH_PAD2,        WAVEX_LED_CH_PAD3,
+    WAVEX_LED_CH_PAD4,          WAVEX_LED_CH_PAD5,        WAVEX_LED_CH_PAD6,
+    WAVEX_LED_CH_PAD7,          WAVEX_LED_CH_PAD8,        WAVEX_LED_CH_PAD9,
+    WAVEX_LED_CH_PAD10,         WAVEX_LED_CH_PAD11,       WAVEX_LED_CH_PAD12,
+    WAVEX_LED_CH_PAD13,         WAVEX_LED_CH_PAD14,       WAVEX_LED_CH_PAD15,
     WAVEX_LED_CH_PAD16,
 };
 

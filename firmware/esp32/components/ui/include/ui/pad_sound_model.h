@@ -8,8 +8,8 @@ namespace wavex_ui {
 // UI-domain desired values stay separate from backend-authoritative readback.
 // One mutation is in flight; subsequent drags coalesce by field.
 class PadSoundModel {
-    using Request = WaveX::Protocol::InstPadSoundOpMessage;
-    using State = WaveX::Protocol::InstPadSoundSyncMessage;
+    using Request = WaveX::Protocol::VoicePadSoundOpMessage;
+    using State = WaveX::Protocol::VoicePadSoundSyncMessage;
 
    public:
     void Reset(uint8_t track, uint8_t pad) {

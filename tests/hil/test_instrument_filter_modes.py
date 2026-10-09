@@ -88,7 +88,7 @@ def test_filter_modes_preview_revert_apply_and_save(
     assert daisy.cmd("EDIT", 0)["dirty"] == "0"
     esp.home()
     daisy.bind_track(0, 0)
-    _instrument(daisy, 895004, 2, "0:/wavex/instruments/" + name + ".wxi")
+    _instrument(daisy, 895004, 2, "0:/wavex/voices/" + name + ".wxv")
     _wait_osc(daisy, 0, busy=0, valid=1, zones=1)
     assert daisy.cmd("EDIT", 0)["mode"] == "3"
     esp.open_menu("Instrument")

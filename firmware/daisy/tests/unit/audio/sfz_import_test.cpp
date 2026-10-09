@@ -20,12 +20,12 @@ bool Feed(Parser& parser, std::initializer_list<const char*> lines) {
     return parser.Finish();
 }
 
-MappedInstrument ParseAndMap(std::initializer_list<const char*> lines,
-                             const char* path = "0:/wavex/sfz/test/test.sfz") {
+MappedVoice ParseAndMap(std::initializer_list<const char*> lines,
+                        const char* path = "0:/wavex/sfz/test/test.sfz") {
     Parser parser;
     parser.Reset();
     EXPECT_TRUE(Feed(parser, lines));
-    MappedInstrument mapped;
+    MappedVoice mapped;
     Status status;
     EXPECT_TRUE(MapDocument(parser.GetDocument(), path, mapped, status));
     return mapped;
@@ -224,7 +224,7 @@ TEST(SfzMapperTest, NoteNamesUseSfzC4EqualsMidi60Convention) {
 }
 
 TEST(SfzMapperTest, MapsSupportedOpcodesAndUnitConversions) {
-    const MappedInstrument mapped =
+    const MappedVoice mapped =
         ParseAndMap({"<region> key=c4 lovel=20 hivel=110 pitch_keycenter=f3 transpose=12 tune=-25",
                      "volume=-6.0206 pan=-100 offset=12 end=1000 loop_start=100 loop_end=900",
                      "loop_mode=loop_sustain group=3 off_by=3 cutoff=8000 ampeg_attack=0.01",
@@ -233,8 +233,8 @@ TEST(SfzMapperTest, MapsSupportedOpcodesAndUnitConversions) {
     ASSERT_EQ(mapped.zone_count, 1);
     // The mapper numbers samples within the document (1..N); the loader
     // rewrites them to Pool ids at Commit. origin tells the UI it is an import.
-    EXPECT_EQ(mapped.instrument.origin, InstrumentOrigin::SfzImport);
-    const Zone& zone = mapped.instrument.osc.zones[0];
+    EXPECT_EQ(mapped.voice.origin, VoiceOrigin::SfzImport);
+    const Zone& zone = mapped.voice.osc.zones[0];
     EXPECT_EQ(zone.key_lo, 60);
     EXPECT_EQ(zone.key_hi, 60);
     EXPECT_EQ(zone.vel_lo, 20);
@@ -259,9 +259,9 @@ TEST(SfzMapperTest, MapsSupportedOpcodesAndUnitConversions) {
 }
 
 TEST(SfzMapperTest, PreservesZoneDefaultsWhenOpcodesAreMissing) {
-    const MappedInstrument mapped = ParseAndMap({"<region> sample=plain.wav"});
+    const MappedVoice mapped = ParseAndMap({"<region> sample=plain.wav"});
     ASSERT_EQ(mapped.zone_count, 1);
-    const Zone& zone = mapped.instrument.osc.zones[0];
+    const Zone& zone = mapped.voice.osc.zones[0];
     EXPECT_EQ(zone.key_lo, 0);
     EXPECT_EQ(zone.key_hi, 127);
     EXPECT_EQ(zone.vel_lo, 1);
@@ -272,22 +272,22 @@ TEST(SfzMapperTest, PreservesZoneDefaultsWhenOpcodesAreMissing) {
 }
 
 TEST(SfzMapperTest, KeySetsRangeAndRootWhenPitchCenterIsAbsent) {
-    const MappedInstrument mapped = ParseAndMap({"<region> key=g4 sample=g.wav"});
+    const MappedVoice mapped = ParseAndMap({"<region> key=g4 sample=g.wav"});
     ASSERT_EQ(mapped.zone_count, 1);
-    EXPECT_EQ(mapped.instrument.osc.zones[0].key_lo, 67);
-    EXPECT_EQ(mapped.instrument.osc.zones[0].key_hi, 67);
-    EXPECT_EQ(mapped.instrument.osc.zones[0].root_note, 67);
+    EXPECT_EQ(mapped.voice.osc.zones[0].key_lo, 67);
+    EXPECT_EQ(mapped.voice.osc.zones[0].key_hi, 67);
+    EXPECT_EQ(mapped.voice.osc.zones[0].root_note, 67);
 }
 
 TEST(SfzMapperTest, EndMinusOneDisablesRegion) {
-    const MappedInstrument mapped =
+    const MappedVoice mapped =
         ParseAndMap({"<region> end=-1 sample=disabled.wav", "<region> sample=enabled.wav"});
     ASSERT_EQ(mapped.zone_count, 1);
     EXPECT_STREQ(mapped.sample_paths[0], "0:/wavex/sfz/test/enabled.wav");
 }
 
 TEST(SfzMapperTest, ResolvesDefaultPathAndNormalizesBackslashes) {
-    const MappedInstrument mapped =
+    const MappedVoice mapped =
         ParseAndMap({"<control> default_path=Samples\\Piano", "<region> sample=Middle C.wav"},
                     "0:/wavex/sfz/grand/grand.sfz");
     ASSERT_EQ(mapped.zone_count, 1);
@@ -298,18 +298,18 @@ TEST(SfzMapperTest, RejectsInvertedRangesAfterClamping) {
     Parser parser;
     parser.Reset();
     ASSERT_TRUE(Feed(parser, {"<region> lokey=90 hikey=20 sample=bad.wav"}));
-    MappedInstrument mapped;
+    MappedVoice mapped;
     Status status;
     EXPECT_FALSE(MapDocument(parser.GetDocument(), "0:/bad.sfz", mapped, status));
     EXPECT_EQ(status.error, Error::InvalidRange);
 }
 
 TEST(SfzMapperTest, ClampsExtremeGainAndEnvelopeValuesToFiniteBounds) {
-    const MappedInstrument mapped = ParseAndMap(
+    const MappedVoice mapped = ParseAndMap(
         {"<region> volume=100000 ampeg_attack=100000 ampeg_decay=-2 ampeg_release=100000 "
          "sample=safe.wav"});
     ASSERT_EQ(mapped.zone_count, 1);
-    const Zone& zone = mapped.instrument.osc.zones[0];
+    const Zone& zone = mapped.voice.osc.zones[0];
     EXPECT_TRUE(std::isfinite(zone.gain));
     EXPECT_NEAR(zone.gain, std::pow(10.0f, 24.0f / 20.0f), 1e-4f);
     EXPECT_FLOAT_EQ(zone.attack_s, 60.0f);
@@ -318,31 +318,31 @@ TEST(SfzMapperTest, ClampsExtremeGainAndEnvelopeValuesToFiniteBounds) {
 }
 
 TEST(SfzMapperTest, OneShotSetsZoneFlagWithoutLooping) {
-    const MappedInstrument mapped = ParseAndMap({"<region> loop_mode=one_shot sample=hit.wav"});
+    const MappedVoice mapped = ParseAndMap({"<region> loop_mode=one_shot sample=hit.wav"});
     ASSERT_EQ(mapped.zone_count, 1);
-    EXPECT_EQ(mapped.instrument.osc.zones[0].loop_mode, ZONE_LOOP_INHERIT);
-    EXPECT_NE(mapped.instrument.osc.zones[0].flags & ZONE_FLAG_ONE_SHOT, 0);
+    EXPECT_EQ(mapped.voice.osc.zones[0].loop_mode, ZONE_LOOP_INHERIT);
+    EXPECT_NE(mapped.voice.osc.zones[0].flags & ZONE_FLAG_ONE_SHOT, 0);
 }
 
 TEST(SfzMapperTest, NoLoopIsAnExplicitOffNotInherit) {
     // An explicit no_loop must stay off even if the resolved sample carried
     // its own loop points; only an unset loop_mode inherits them.
-    const MappedInstrument mapped = ParseAndMap({"<region> loop_mode=no_loop sample=hit.wav"});
+    const MappedVoice mapped = ParseAndMap({"<region> loop_mode=no_loop sample=hit.wav"});
     ASSERT_EQ(mapped.zone_count, 1);
-    EXPECT_EQ(mapped.instrument.osc.zones[0].loop_mode, ZONE_LOOP_OFF);
+    EXPECT_EQ(mapped.voice.osc.zones[0].loop_mode, ZONE_LOOP_OFF);
 }
 
 TEST(SfzSamplePlanTest, DeduplicatesPathsAndAssignsStableIds) {
-    MappedInstrument mapped = ParseAndMap({"<region> key=60 sample=shared.wav",
-                                           "<region> key=61 transpose=1 sample=shared.wav",
-                                           "<region> key=62 sample=other.wav"});
+    MappedVoice mapped = ParseAndMap({"<region> key=60 sample=shared.wav",
+                                      "<region> key=61 transpose=1 sample=shared.wav",
+                                      "<region> key=62 sample=other.wav"});
     SamplePlan plan;
     Status status;
     ASSERT_TRUE(BuildSamplePlan(mapped, plan, status));
     ASSERT_EQ(plan.count, 2);
-    EXPECT_EQ(mapped.instrument.osc.zones[0].sample_id, 1);
-    EXPECT_EQ(mapped.instrument.osc.zones[1].sample_id, 1);
-    EXPECT_EQ(mapped.instrument.osc.zones[2].sample_id, 2);
+    EXPECT_EQ(mapped.voice.osc.zones[0].sample_id, 1);
+    EXPECT_EQ(mapped.voice.osc.zones[1].sample_id, 1);
+    EXPECT_EQ(mapped.voice.osc.zones[2].sample_id, 2);
 }
 
 TEST(SfzSamplePlanTest, BudgetGuardReservesRamAndCapsEachSample) {

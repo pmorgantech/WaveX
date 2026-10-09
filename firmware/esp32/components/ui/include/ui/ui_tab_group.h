@@ -20,7 +20,7 @@ enum class TabBar : uint8_t {
  * as chips in the navigation header (ui_header_tabs.h), which gives the page
  * the whole 1280x637 content area. With TabBar::Content the 56 px in-content
  * bar is kept - for pages whose stage count or context line does not fit the
- * header yet (Instrument, Play).
+ * header yet (Voice, Play).
  *
  * Either way the tabview raises LV_EVENT_VALUE_CHANGED when the active tab
  * changes and lv_tabview_get_tab_active() reports it, so a page listens the

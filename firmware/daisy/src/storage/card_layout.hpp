@@ -5,7 +5,7 @@ namespace WaveX::Storage {
 inline constexpr const char* kCardDirectories[] = {"0:/wavex",
                                                    "0:/wavex/samples",
                                                    "0:/wavex/sfz",
-                                                   "0:/wavex/instruments",
+                                                   "0:/wavex/voices",
                                                    "0:/wavex/banks",
                                                    "0:/wavex/projects",
                                                    "0:/wavex/recordings",

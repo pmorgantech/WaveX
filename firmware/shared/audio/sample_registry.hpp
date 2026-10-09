@@ -25,7 +25,7 @@
 //   turns that into a reason the UI shows. "The user unloads; the engine
 //   never guesses."
 //
-// Ownership: `instrument_owners` retains every working Instrument dependency,
+// Ownership: `voice_owners` retains every working Voice dependency,
 // including unassigned sounds. `used_by` derives the referencing Track mask
 // for display. Explicit user pins, render/Undo leases and retired voice holds
 // also prevent release. The registry never frees PCM itself; its caller owns
@@ -35,7 +35,7 @@
 // Main-loop only on the Daisy; nothing here is safe from the callback.
 #pragma once
 
-#include "audio/instrument_pool_limits.hpp"
+#include "audio/voice_pool_limits.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -72,7 +72,7 @@ class SampleRegistry {
         uint16_t leases = 0;      ///< foreground render/Undo holds, independent of user pins
         bool retired = false;     ///< PCM may still be referenced by a sounding voice
         bool pinned = false;
-        InstrumentSlotMask instrument_owners;  ///< working Instrument storage slots (not identity)
+        VoiceSlotMask voice_owners;  ///< working Voice storage slots (not identity)
         uint32_t path_hash = 0;
         Payload payload{};
     };
@@ -175,7 +175,7 @@ class SampleRegistry {
     /// after - the registry does not touch it). False if the id is stale.
     bool Remove(uint16_t sample_id) {
         Record* r = Find(sample_id);
-        if (!r || r->leases || r->instrument_owners.Any()) {
+        if (!r || r->leases || r->voice_owners.Any()) {
             return false;
         }
         const uint16_t slot = SlotOf(sample_id);
@@ -199,11 +199,11 @@ class SampleRegistry {
         return true;
     }
 
-    bool SetInstrumentOwner(uint16_t id, uint8_t slot, bool owned) {
+    bool SetVoiceOwner(uint16_t id, uint8_t slot, bool owned) {
         auto* r = Find(id);
-        if (!r || slot >= kInstrumentPoolCapacity)
+        if (!r || slot >= kVoicePoolCapacity)
             return false;
-        r->instrument_owners.Set(slot, owned);
+        r->voice_owners.Set(slot, owned);
         return true;
     }
 
@@ -233,7 +233,7 @@ class SampleRegistry {
     bool Releasable(uint16_t sample_id) const {
         const Record* r = Find(sample_id);
         return r && !r->pinned && !r->leases && !r->retired && r->used_by == 0 &&
-               !r->instrument_owners.Any();
+               !r->voice_owners.Any();
     }
 
     /// Clears Track `track` from every entry and reports, through

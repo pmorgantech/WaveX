@@ -1,8 +1,8 @@
 #include <gtest/gtest.h>
 
 #include "inter_mcu.h"
-#include "ui/ui_instrument_tags_page.h"
 #include "ui/ui_navigator.h"
+#include "ui/ui_voice_tags_page.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -16,8 +16,8 @@ namespace {
 uint16_t pixels[1280 * 800];
 uint32_t ticks = 0, read_id = 0;
 bool alive = true, respond = true;
-InstZoneSyncMessage status;
-std::vector<InstOpMessage> mutations;
+VoiceZoneSyncMessage status;
+std::vector<VoiceOpMessage> mutations;
 uint32_t Tick() {
     return ticks;
 }
@@ -33,7 +33,7 @@ class EmptyPage : public wavex_ui::UIPage {
         root_ = nullptr;
     }
 };
-class InstrumentTagsPageTest : public ::testing::Test {
+class VoiceTagsPageTest : public ::testing::Test {
    protected:
     void SetUp() override {
         static bool initialized = false;
@@ -52,7 +52,7 @@ class InstrumentTagsPageTest : public ::testing::Test {
         status.loaded = 1;
         status.revision = 7;
         mutations.clear();
-        page = wavex_ui::createInstrumentTagsPage();
+        page = wavex_ui::createVoiceTagsPage();
         wavex_ui::UINavigator::instance().push(page);
         Advance(5);
     }
@@ -76,15 +76,15 @@ class InstrumentTagsPageTest : public ::testing::Test {
 bool inter_mcu_backend_link_alive() {
     return alive;
 }
-esp_err_t inter_mcu_send_instrument_edit(const InstOpMessage& request) {
+esp_err_t inter_mcu_send_voice_edit(const VoiceOpMessage& request) {
     read_id = request.request_id;
-    if (request.op != INST_OP_GET_PAD_MAP) {
+    if (request.op != VOICE_OP_GET_PAD_MAP) {
         mutations.push_back(request);
         status.busy = 1;
     }
     return ESP_OK;
 }
-bool inter_mcu_get_instrument_map(InstZoneSyncMessage* out) {
+bool inter_mcu_get_voice_map(VoiceZoneSyncMessage* out) {
     if (!respond)
         return false;
     *out = status;
@@ -92,7 +92,7 @@ bool inter_mcu_get_instrument_map(InstZoneSyncMessage* out) {
     return true;
 }
 
-TEST_F(InstrumentTagsPageTest, MultipleCategoriesWaitForExplicitApplyAndConfirmedReadback) {
+TEST_F(VoiceTagsPageTest, MultipleCategoriesWaitForExplicitApplyAndConfirmedReadback) {
     char reply[32];
     ASSERT_TRUE(page->consoleCommand("TAG 0", reply, sizeof(reply)));
     ASSERT_TRUE(page->consoleCommand("TAG 7", reply, sizeof(reply)));
@@ -113,7 +113,7 @@ TEST_F(InstrumentTagsPageTest, MultipleCategoriesWaitForExplicitApplyAndConfirme
     EXPECT_EQ(mutations.size(), 1u);
     EXPECT_FALSE(page->getSoftkeys()[1].enabled);
 }
-TEST_F(InstrumentTagsPageTest, StaleAndDisconnectedStateCannotAuthorizeEdits) {
+TEST_F(VoiceTagsPageTest, StaleAndDisconnectedStateCannotAuthorizeEdits) {
     respond = false;
     Advance(20);
     char reply[32];

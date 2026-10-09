@@ -122,7 +122,7 @@ void tileDragCb(lv_event_t* e) {
 
 // Fill colour: tone when the value has something to say, the accent
 // otherwise. Focus is carried by the border, label and badge, not the fill,
-// so a row of cards reads as one instrument rather than one lit card and
+// so a row of cards reads as one voice rather than one lit card and
 // three dark ones.
 lv_color_t fillColour(const ValueTile& tile, bool /*focused*/) {
     switch (tile.tone) {

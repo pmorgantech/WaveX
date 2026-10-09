@@ -69,6 +69,6 @@ TEST(BrowsePageProtocol, AcceptsWideCursorsAndRejectsPastDirectoryBound) {
     request.start_index = 500;
     EXPECT_FALSE(IsValidBrowsePageRequest(request));
     EXPECT_TRUE(BrowseFileMatches("Saved.WXB", BrowseFilter::Banks));
-    EXPECT_FALSE(BrowseFileMatches("Saved.WXI", BrowseFilter::Banks));
-    EXPECT_FALSE(BrowseFileMatches("Saved.WXB", BrowseFilter::Instruments));
+    EXPECT_FALSE(BrowseFileMatches("Saved.WXV", BrowseFilter::Banks));
+    EXPECT_FALSE(BrowseFileMatches("Saved.WXB", BrowseFilter::Voices));
 }

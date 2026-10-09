@@ -22,7 +22,7 @@ inline void ApplySourcePositionLock(VoiceSampleParams& p, const Sequencer::Param
             static_cast<uint32_t>((static_cast<uint64_t>(loop_end - loop_start - 2) * lock.value) /
                                   65535u);
 }
-// Callback-only, bounded to four locks. Does not mutate the Instrument,
+// Callback-only, bounded to four locks. Does not mutate the Voice,
 // prepared map, sample metadata or any other voice. Modulation is applied later.
 WAVEX_ITCM_CODE_NAMED("locks")
 inline void ApplyParamLocks(VoiceTriggerParams& p, const Sequencer::ParamLock* locks, uint8_t n) {

@@ -1,7 +1,7 @@
 #pragma once
 
-// Between the `.wxi` document (`shared/wxi/wxi.hpp`) and the engine's
-// Instrument (`instrument.hpp`) - the two directions a Load and a Save need.
+// Between the `.wxv` document (`shared/wxv/wxv.hpp`) and the engine's
+// Voice (`voice.hpp`) - the two directions a Load and a Save need.
 //
 // They are deliberately different models and this is the seam:
 //
@@ -12,13 +12,13 @@
 // - A stored Zone carries an explicit `index`; the engine's zone array is
 //   sparse. Preserving the index is what keeps "pad 5" pad 5 across a save
 //   that wrote only three zones.
-// - The map and all defined Instrument parameter fields have an engine
+// - The map and all defined Voice parameter fields have an engine
 //   home, even while their render/edit adapters are being completed. Editing
 //   one supported field must not discard another field on save.
 
-#include "instrument.hpp"
 #include "sfz_import.hpp"
-#include "wxi/wxi.hpp"
+#include "voice.hpp"
+#include "wxv/wxv.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -27,23 +27,23 @@ namespace WaveX {
 namespace AudioEngine {
 
 // The file format and the wire each state the path bound for their own
-// layering reasons (wxi.hpp explains why it does not include protocol.h).
+// layering reasons (wxv.hpp explains why it does not include protocol.h).
 // This is the one place that sees both, so it is where they are held
 // together: a sample the wire can load must be one the file can name.
-static_assert(Wxi::kPathBytes == Protocol::BROWSE_PATH_MAX,
-              "the .wxi path bound and the wire path bound must agree");
+static_assert(Wxv::kPathBytes == Protocol::BROWSE_PATH_MAX,
+              "the .wxv path bound and the wire path bound must agree");
 static_assert(Sfz::kMaxPath == Protocol::BROWSE_PATH_MAX,
               "the SFZ importer's resolved-path bound must agree too");
 
-namespace InstrumentMap {
+namespace VoiceMap {
 
 /**
  * Which parser a path gets.
  *
- * An `.sfz` is an IMPORT FORMAT for an Instrument, not a different kind of
+ * An `.sfz` is an IMPORT FORMAT for a Voice, not a different kind of
  * thing (track-and-patch-model.md §3.3): both parsers produce the same
- * MappedInstrument and hand it to the same loader back half. Anything that is
- * not `.sfz` is treated as `.wxi`, so a file the browser offered is attempted
+ * MappedVoice and hand it to the same loader back half. Anything that is
+ * not `.sfz` is treated as `.wxv`, so a file the browser offered is attempted
  * rather than refused over a spelling - the reader rejects it by content
  * (magic, file type, version) if it really is something else, which is a
  * better answer than "unknown extension".
@@ -70,7 +70,7 @@ struct SamplePathResolver {
 };
 
 /**
- * `.wxi` document -> engine Instrument + the sample paths to admit.
+ * `.wxv` document -> engine Voice + the sample paths to admit.
  *
  * Zones land at their stored `index`, so a sparse map survives a round trip.
  * `sample_id` is left 0: the loader sets it when the path is admitted to the
@@ -85,61 +85,60 @@ struct SamplePathResolver {
  * are taken as written. A path that does not fit resolves to empty, which the
  * loader reports as a missing sample.
  */
-inline void FromFile(const Wxi::InstrumentFile& doc,
-                     Sfz::MappedInstrument& out,
+inline void FromFile(const Wxv::VoiceFile& doc,
+                     Sfz::MappedVoice& out,
                      const char* document_path = nullptr) {
     WaveX::ReconstructInPlace(out);  // both maps/paths: never a stack temporary
-    out.instrument.origin = InstrumentOrigin::Built;
-    out.instrument.mode =
-        doc.mode == Wxi::Mode::Drum ? InstrumentMode::Drum : InstrumentMode::Keyboard;
-    std::memcpy(out.instrument.name, doc.name, kInstrumentNameBytes);
-    out.instrument.name[kInstrumentNameBytes - 1] = '\0';
+    out.voice.origin = VoiceOrigin::Built;
+    out.voice.mode = doc.mode == Wxv::Mode::Drum ? VoiceMode::Drum : VoiceMode::Keyboard;
+    std::memcpy(out.voice.name, doc.name, kVoiceNameBytes);
+    out.voice.name[kVoiceNameBytes - 1] = '\0';
 
-    out.instrument.filter.type = static_cast<uint8_t>(doc.filter.type);
-    out.instrument.filter.topology = static_cast<uint8_t>(doc.filter.topology);
-    out.instrument.filter.slope = static_cast<uint8_t>(doc.filter.slope);
-    out.instrument.filter.drive = doc.filter.drive;
-    out.instrument.filter.cutoff_hz = doc.filter.cutoff_hz;
-    out.instrument.filter.resonance = doc.filter.resonance;
-    out.instrument.filter.keytrack = doc.filter.keytrack;
-    out.instrument.filter.env2_amount = doc.filter.env2_amount;
-    out.instrument.tags = doc.tags;
-    out.instrument.transpose = doc.transpose;
-    out.instrument.fine_tune = doc.fine_tune;
-    out.instrument.trim_gain = doc.trim_gain;
-    out.instrument.trim_pan = doc.trim_pan;
-    out.instrument.output = doc.output;
-    out.instrument.poly_mode = doc.poly_mode;
-    out.instrument.allocation = doc.allocation;
-    out.instrument.velocity_curve = doc.amp.velocity_curve;
+    out.voice.filter.type = static_cast<uint8_t>(doc.filter.type);
+    out.voice.filter.topology = static_cast<uint8_t>(doc.filter.topology);
+    out.voice.filter.slope = static_cast<uint8_t>(doc.filter.slope);
+    out.voice.filter.drive = doc.filter.drive;
+    out.voice.filter.cutoff_hz = doc.filter.cutoff_hz;
+    out.voice.filter.resonance = doc.filter.resonance;
+    out.voice.filter.keytrack = doc.filter.keytrack;
+    out.voice.filter.env2_amount = doc.filter.env2_amount;
+    out.voice.tags = doc.tags;
+    out.voice.transpose = doc.transpose;
+    out.voice.fine_tune = doc.fine_tune;
+    out.voice.trim_gain = doc.trim_gain;
+    out.voice.trim_pan = doc.trim_pan;
+    out.voice.output = doc.output;
+    out.voice.poly_mode = doc.poly_mode;
+    out.voice.allocation = doc.allocation;
+    out.voice.velocity_curve = doc.amp.velocity_curve;
     for (uint8_t e = 0; e < 3; ++e) {
-        out.instrument.env[e].attack_s = doc.env[e].attack_s;
-        out.instrument.env[e].decay_s = doc.env[e].decay_s;
-        out.instrument.env[e].sustain = doc.env[e].sustain;
-        out.instrument.env[e].release_s = doc.env[e].release_s;
+        out.voice.env[e].attack_s = doc.env[e].attack_s;
+        out.voice.env[e].decay_s = doc.env[e].decay_s;
+        out.voice.env[e].sustain = doc.env[e].sustain;
+        out.voice.env[e].release_s = doc.env[e].release_s;
     }
-    // Legacy WXI arp chunks are readable, but never enable Track performance.
+    // Legacy WXV arp chunks are readable, but never enable Track performance.
     for (uint8_t i = 0; i < 2; ++i) {
-        out.instrument.lfo[i].wave = doc.lfo[i].wave;
-        out.instrument.lfo[i].rate_hz = doc.lfo[i].rate_hz;
-        out.instrument.lfo[i].sync_div = doc.lfo[i].sync_div;
-        out.instrument.lfo[i].delay_s = doc.lfo[i].delay_s;
-        out.instrument.lfo[i].fade_s = doc.lfo[i].fade_s;
-        out.instrument.lfo[i].retrigger = doc.lfo[i].retrigger;
-        out.instrument.lfo[i].pitch_follow = doc.lfo[i].pitch_follow;
+        out.voice.lfo[i].wave = doc.lfo[i].wave;
+        out.voice.lfo[i].rate_hz = doc.lfo[i].rate_hz;
+        out.voice.lfo[i].sync_div = doc.lfo[i].sync_div;
+        out.voice.lfo[i].delay_s = doc.lfo[i].delay_s;
+        out.voice.lfo[i].fade_s = doc.lfo[i].fade_s;
+        out.voice.lfo[i].retrigger = doc.lfo[i].retrigger;
+        out.voice.lfo[i].pitch_follow = doc.lfo[i].pitch_follow;
     }
 
     for (uint8_t i = 0; i < kMaxModSlots; ++i) {
-        out.instrument.mod_slots[i].source = doc.mod_slots[i].source;
-        out.instrument.mod_slots[i].dest = doc.mod_slots[i].dest;
-        out.instrument.mod_slots[i].depth = doc.mod_slots[i].depth;
-        out.instrument.mod_slots[i].curve = doc.mod_slots[i].curve;
-        out.instrument.mod_slots[i].flags = doc.mod_slots[i].flags;
+        out.voice.mod_slots[i].source = doc.mod_slots[i].source;
+        out.voice.mod_slots[i].dest = doc.mod_slots[i].dest;
+        out.voice.mod_slots[i].depth = doc.mod_slots[i].depth;
+        out.voice.mod_slots[i].curve = doc.mod_slots[i].curve;
+        out.voice.mod_slots[i].flags = doc.mod_slots[i].flags;
     }
 
     uint8_t highest = 0;
-    const Wxi::Oscillator& osc = doc.osc;
-    auto& target = out.instrument.osc;
+    const Wxv::Oscillator& osc = doc.osc;
+    auto& target = out.voice.osc;
     target.level = osc.level;
     target.pan = osc.pan;
     target.coarse_tune = osc.coarse_tune;
@@ -148,8 +147,8 @@ inline void FromFile(const Wxi::InstrumentFile& doc,
     target.mono = osc.mono;
     target.playback = osc.playback;
 
-    for (uint8_t i = 0; i < osc.zone_count && i < Wxi::kMaxZonesPerOsc; ++i) {
-        const Wxi::Zone& src = osc.zones[i];
+    for (uint8_t i = 0; i < osc.zone_count && i < Wxv::kMaxZonesPerOsc; ++i) {
+        const Wxv::Zone& src = osc.zones[i];
         // A stored index this build cannot hold is dropped rather than
         // wrapped onto another zone, which would overwrite a good one.
         if (src.index >= kMaxZones)
@@ -197,69 +196,67 @@ inline void FromFile(const Wxi::InstrumentFile& doc,
 }
 
 /**
- * Engine Instrument -> `.wxi` document, ready to write.
+ * Engine Voice -> `.wxv` document, ready to write.
  *
  * Returns false if a zone's Sample cannot be named; the caller must not
  * write a partial document (write to a temporary and rename - see
  * offline-sample-editing.md §2).
  *
  */
-inline bool ToFile(const Instrument& instrument,
-                   const SamplePathResolver& resolver,
-                   Wxi::InstrumentFile& doc) {
-    std::memcpy(doc.name, instrument.name, kInstrumentNameBytes);
-    doc.name[Wxi::kNameBytes - 1] = '\0';
-    doc.mode = instrument.mode == InstrumentMode::Drum ? Wxi::Mode::Drum : Wxi::Mode::Keyboard;
+inline bool ToFile(const Voice& voice, const SamplePathResolver& resolver, Wxv::VoiceFile& doc) {
+    std::memcpy(doc.name, voice.name, kVoiceNameBytes);
+    doc.name[Wxv::kNameBytes - 1] = '\0';
+    doc.mode = voice.mode == VoiceMode::Drum ? Wxv::Mode::Drum : Wxv::Mode::Keyboard;
 
-    doc.filter.type = static_cast<Wxi::FilterType>(instrument.filter.type);
+    doc.filter.type = static_cast<Wxv::FilterType>(voice.filter.type);
     static_assert(
-        static_cast<uint8_t>(Wxi::FilterTopology::Ladder) == Protocol::INST_FILTER_TOPOLOGY_LADDER,
+        static_cast<uint8_t>(Wxv::FilterTopology::Ladder) == Protocol::VOICE_FILTER_TOPOLOGY_LADDER,
         "the file byte is the wire byte");
-    doc.filter.topology = static_cast<Wxi::FilterTopology>(instrument.filter.topology);
-    static_assert(static_cast<uint8_t>(Wxi::FilterSlope::Db24) == Protocol::INST_FILTER_SLOPE_24,
+    doc.filter.topology = static_cast<Wxv::FilterTopology>(voice.filter.topology);
+    static_assert(static_cast<uint8_t>(Wxv::FilterSlope::Db24) == Protocol::VOICE_FILTER_SLOPE_24,
                   "the file slope byte is the wire byte");
-    doc.filter.slope = static_cast<Wxi::FilterSlope>(instrument.filter.slope);
-    doc.filter.drive = instrument.filter.drive;
-    doc.filter.cutoff_hz = instrument.filter.cutoff_hz;
-    doc.filter.resonance = instrument.filter.resonance;
+    doc.filter.slope = static_cast<Wxv::FilterSlope>(voice.filter.slope);
+    doc.filter.drive = voice.filter.drive;
+    doc.filter.cutoff_hz = voice.filter.cutoff_hz;
+    doc.filter.resonance = voice.filter.resonance;
 
-    doc.filter.keytrack = instrument.filter.keytrack;
-    doc.filter.env2_amount = instrument.filter.env2_amount;
-    doc.tags = instrument.tags;
-    doc.transpose = instrument.transpose;
-    doc.fine_tune = instrument.fine_tune;
-    doc.trim_gain = instrument.trim_gain;
-    doc.trim_pan = instrument.trim_pan;
-    doc.output = instrument.output;
-    doc.poly_mode = instrument.poly_mode;
-    doc.allocation = instrument.allocation;
-    doc.amp.velocity_curve = instrument.velocity_curve;
+    doc.filter.keytrack = voice.filter.keytrack;
+    doc.filter.env2_amount = voice.filter.env2_amount;
+    doc.tags = voice.tags;
+    doc.transpose = voice.transpose;
+    doc.fine_tune = voice.fine_tune;
+    doc.trim_gain = voice.trim_gain;
+    doc.trim_pan = voice.trim_pan;
+    doc.output = voice.output;
+    doc.poly_mode = voice.poly_mode;
+    doc.allocation = voice.allocation;
+    doc.amp.velocity_curve = voice.velocity_curve;
     for (uint8_t e = 0; e < 3; ++e) {
-        doc.env[e].attack_s = instrument.env[e].attack_s;
-        doc.env[e].decay_s = instrument.env[e].decay_s;
-        doc.env[e].sustain = instrument.env[e].sustain;
-        doc.env[e].release_s = instrument.env[e].release_s;
+        doc.env[e].attack_s = voice.env[e].attack_s;
+        doc.env[e].decay_s = voice.env[e].decay_s;
+        doc.env[e].sustain = voice.env[e].sustain;
+        doc.env[e].release_s = voice.env[e].release_s;
     }
     for (uint8_t i = 0; i < 2; ++i) {
-        doc.lfo[i].wave = instrument.lfo[i].wave;
-        doc.lfo[i].rate_hz = instrument.lfo[i].rate_hz;
-        doc.lfo[i].sync_div = instrument.lfo[i].sync_div;
-        doc.lfo[i].delay_s = instrument.lfo[i].delay_s;
-        doc.lfo[i].fade_s = instrument.lfo[i].fade_s;
-        doc.lfo[i].retrigger = instrument.lfo[i].retrigger;
-        doc.lfo[i].pitch_follow = instrument.lfo[i].pitch_follow;
+        doc.lfo[i].wave = voice.lfo[i].wave;
+        doc.lfo[i].rate_hz = voice.lfo[i].rate_hz;
+        doc.lfo[i].sync_div = voice.lfo[i].sync_div;
+        doc.lfo[i].delay_s = voice.lfo[i].delay_s;
+        doc.lfo[i].fade_s = voice.lfo[i].fade_s;
+        doc.lfo[i].retrigger = voice.lfo[i].retrigger;
+        doc.lfo[i].pitch_follow = voice.lfo[i].pitch_follow;
     }
 
     for (uint8_t i = 0; i < kMaxModSlots; ++i) {
-        doc.mod_slots[i].source = instrument.mod_slots[i].source;
-        doc.mod_slots[i].dest = instrument.mod_slots[i].dest;
-        doc.mod_slots[i].depth = instrument.mod_slots[i].depth;
-        doc.mod_slots[i].curve = instrument.mod_slots[i].curve;
-        doc.mod_slots[i].flags = instrument.mod_slots[i].flags;
+        doc.mod_slots[i].source = voice.mod_slots[i].source;
+        doc.mod_slots[i].dest = voice.mod_slots[i].dest;
+        doc.mod_slots[i].depth = voice.mod_slots[i].depth;
+        doc.mod_slots[i].curve = voice.mod_slots[i].curve;
+        doc.mod_slots[i].flags = voice.mod_slots[i].flags;
     }
 
-    Wxi::Oscillator& osc = doc.osc;
-    const auto& source = instrument.osc;
+    Wxv::Oscillator& osc = doc.osc;
+    const auto& source = voice.osc;
     osc.level = source.level;
     osc.pan = source.pan;
     osc.coarse_tune = source.coarse_tune;
@@ -273,10 +270,10 @@ inline bool ToFile(const Instrument& instrument,
         const Zone& src = source.zones[z];
         if (!src.in_use)
             continue;
-        if (osc.zone_count >= Wxi::kMaxZonesPerOsc)
+        if (osc.zone_count >= Wxv::kMaxZonesPerOsc)
             break;
-        Wxi::Zone& dst = osc.zones[osc.zone_count];
-        dst = Wxi::Zone{};
+        Wxv::Zone& dst = osc.zones[osc.zone_count];
+        dst = Wxv::Zone{};
         dst.index = z;  // the whole point: pad 5 stays pad 5
         if (!resolver.resolve ||
             !resolver.resolve(resolver.ctx, src.sample_id, dst.path, sizeof(dst.path)))
@@ -308,6 +305,6 @@ inline bool ToFile(const Instrument& instrument,
     return true;
 }
 
-}  // namespace InstrumentMap
+}  // namespace VoiceMap
 }  // namespace AudioEngine
 }  // namespace WaveX

@@ -13,10 +13,10 @@ using R = BankFileJob::Result;
 class BankFileJobTest : public ::testing::Test {
    protected:
     BankFileJob job;
-    std::unique_ptr<Wxi::InstrumentFile> doc;
+    std::unique_ptr<Wxv::VoiceFile> doc;
     void SetUp() override {
         MockFatFS::Instance().Reset();
-        doc = std::make_unique<Wxi::InstrumentFile>();
+        doc = std::make_unique<Wxv::VoiceFile>();
         std::strcpy(doc->name, "Keys");
         doc->tags = 2;
         doc->osc.zone_count = 1;
@@ -53,18 +53,18 @@ TEST_F(BankFileJobTest, EmptyCreateSparseStoreCopyAndClearPreserveSlotIdentity) 
     std::strcpy(doc->name, "Bass");
     ASSERT_TRUE(job.SaveCopy("Layered", 2, job.Index().name, 2, doc.get()));
     ASSERT_EQ(Complete(), R::Saved);
-    auto read = std::make_unique<Wxi::InstrumentFile>();
-    ASSERT_TRUE(job.ReadInstrument("Layered", 127, *read));
-    ASSERT_EQ(Complete(), R::InstrumentRead);
+    auto read = std::make_unique<Wxv::VoiceFile>();
+    ASSERT_TRUE(job.ReadVoice("Layered", 127, *read));
+    ASSERT_EQ(Complete(), R::VoiceRead);
     EXPECT_STREQ(read->name, "Keys");
     EXPECT_FLOAT_EQ(read->lfo[0].rate_hz, .01f);
     EXPECT_FLOAT_EQ(read->lfo[1].rate_hz, 100.f);
     EXPECT_TRUE(job.Index().slots[2].used());
     EXPECT_FALSE(job.Index().slots[3].used());
-    ASSERT_TRUE(job.ReadInstrument("Layered", 2, *read));
-    ASSERT_EQ(Complete(), R::InstrumentRead);
+    ASSERT_TRUE(job.ReadVoice("Layered", 2, *read));
+    ASSERT_EQ(Complete(), R::VoiceRead);
     EXPECT_STREQ(read->name, "Bass");
-    ASSERT_TRUE(job.ReadInstrument("Layered", 3, *read));
+    ASSERT_TRUE(job.ReadVoice("Layered", 3, *read));
     EXPECT_EQ(Complete(), R::EmptySlot);
     ASSERT_TRUE(job.SaveCopy("Cleared", 3, "Layered", 127));
     ASSERT_EQ(Complete(), R::Saved);
@@ -85,22 +85,22 @@ TEST_F(BankFileJobTest, PortableCopyEmbedsPrivateWavPathsAndPreservesSource) {
     fs.AddFile("/snare.wav", snare);
     Save();
     const auto source = *fs.GetFile("0:/wavex/banks/Base.wxb");
-    auto scratch = std::make_unique<Wxi::InstrumentFile>();
+    auto scratch = std::make_unique<Wxv::VoiceFile>();
     ASSERT_TRUE(job.SaveCopy("Road", 2, "Base", -1, nullptr, true, scratch.get()));
     ASSERT_EQ(Complete(), R::Saved);
     EXPECT_EQ(*fs.GetFile("0:/wavex/banks/Base.wxb"), source);
     ASSERT_NE(fs.GetFile("0:/wavex/banks/Road/samples/127-00.wav"), nullptr);
     EXPECT_EQ(*fs.GetFile("0:/wavex/banks/Road/samples/127-00.wav"), kick);
     EXPECT_EQ(*fs.GetFile("0:/wavex/banks/Road/samples/127-01.wav"), snare);
-    ASSERT_TRUE(job.ReadInstrument("Road", 127, *scratch));
-    ASSERT_EQ(Complete(), R::InstrumentRead);
+    ASSERT_TRUE(job.ReadVoice("Road", 127, *scratch));
+    ASSERT_EQ(Complete(), R::VoiceRead);
     EXPECT_STREQ(scratch->osc.zones[0].path, "0:/wavex/banks/Road/samples/127-00.wav");
     EXPECT_STREQ(scratch->osc.zones[1].path, "0:/wavex/banks/Road/samples/127-01.wav");
 }
 TEST_F(BankFileJobTest, PortableCopyChecksDependenciesBeforeCreatingFolder) {
     Save();
     auto& fs = MockFatFS::Instance();
-    auto scratch = std::make_unique<Wxi::InstrumentFile>();
+    auto scratch = std::make_unique<Wxv::VoiceFile>();
     ASSERT_TRUE(job.SaveCopy("Missing", 2, "Base", -1, nullptr, true, scratch.get()));
     EXPECT_EQ(Complete(), R::MissingSample);
     EXPECT_EQ(fs.GetDirectory("0:/wavex/banks/Missing"), nullptr);
@@ -110,7 +110,7 @@ TEST_F(BankFileJobTest, PortableCopyRemovesPartialWavAndUnpublishedBank) {
     auto& fs = MockFatFS::Instance();
     fs.AddFile("/keys.wav", {1, 2, 3, 4});
     Save();
-    auto scratch = std::make_unique<Wxi::InstrumentFile>();
+    auto scratch = std::make_unique<Wxv::VoiceFile>();
     ASSERT_TRUE(job.SaveCopy("Failing", 2, "Base", -1, nullptr, true, scratch.get()));
     constexpr char copied[] = "0:/wavex/banks/Failing/samples/127-00.wav";
     for (unsigned i = 0; i < 70000 && job.Busy() && !fs.GetFile(copied); ++i)
@@ -127,7 +127,7 @@ TEST_F(BankFileJobTest, PortableCopyRejectsInsufficientSpaceBeforeCreatingFolder
     fs.AddFile("/keys.wav", {1, 2, 3, 4});
     Save();
     fs.free_clusters = 0;
-    auto scratch = std::make_unique<Wxi::InstrumentFile>();
+    auto scratch = std::make_unique<Wxv::VoiceFile>();
     ASSERT_TRUE(job.SaveCopy("Full", 2, "Base", -1, nullptr, true, scratch.get()));
     EXPECT_EQ(Complete(), R::NoSpace);
     EXPECT_EQ(fs.GetDirectory("0:/wavex/banks/Full"), nullptr);
@@ -236,7 +236,7 @@ TEST_F(BankFileJobTest, RejectsUnsafeNamesAndInvalidOperations) {
     EXPECT_FALSE(job.SaveCopy("Good", 0));
     EXPECT_EQ(job.Status(), R::Invalid);
     EXPECT_FALSE(job.SaveCopy("Good", 1, nullptr, 128, doc.get()));
-    EXPECT_FALSE(job.ReadInstrument("Good", 128, *doc));
+    EXPECT_FALSE(job.ReadVoice("Good", 128, *doc));
     std::strcpy(doc->name, "../escape");
     EXPECT_FALSE(job.SaveCopy("Good", 1, nullptr, 0, doc.get()));
     EXPECT_EQ(MockFatFS::Instance().GetDirectory("0:/wavex"), nullptr);
@@ -248,8 +248,8 @@ TEST_F(BankFileJobTest, SlotCopyMoveBothDirectionsPreserveDocumentBytesAndOrigin
     ASSERT_TRUE(job.LoadIndex("Base"));
     ASSERT_EQ(Complete(), R::Indexed);
     const auto initial = job.Index().slots[127];
-    // A future embedded WXI extension must survive byte-for-byte. Re-encoding
-    // the current Instrument model would silently lose it.
+    // A future embedded WXV extension must survive byte-for-byte. Re-encoding
+    // the current Voice model would silently lose it.
     auto& extended = *fs.MutableFile("0:/wavex/banks/Base.wxb");
     const uint8_t future[] = {0x00, 0x70, 0x00, 0x01, 3, 0, 0, 0, 11, 22, 33};
     extended.insert(extended.end(), std::begin(future), std::end(future));
@@ -286,8 +286,8 @@ TEST_F(BankFileJobTest, SlotCopyMoveBothDirectionsPreserveDocumentBytesAndOrigin
     EXPECT_TRUE(job.Index().slots[127].used());
     ASSERT_TRUE(job.TransferCopy("Reverse", 4, "Moved", 127, 0, true));
     ASSERT_EQ(Complete(), R::Saved);
-    ASSERT_TRUE(job.ReadInstrument("Reverse", 0, *doc));
-    ASSERT_EQ(Complete(), R::InstrumentRead);
+    ASSERT_TRUE(job.ReadVoice("Reverse", 0, *doc));
+    ASSERT_EQ(Complete(), R::VoiceRead);
     EXPECT_FLOAT_EQ(doc->lfo[0].rate_hz, .01f);
     EXPECT_FLOAT_EQ(doc->lfo[1].rate_hz, 100.f);
     EXPECT_FALSE(job.Index().slots[127].used());

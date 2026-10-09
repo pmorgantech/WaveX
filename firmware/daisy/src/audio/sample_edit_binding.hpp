@@ -1,6 +1,6 @@
 #pragma once
-#include "instrument.hpp"
 #include "sample_pool.hpp"
+#include "voice.hpp"
 namespace WaveX::AudioEngine {
 // Foreground value snapshot. Pool leases, not this record, own PCM lifetime.
 struct SampleEditBinding {

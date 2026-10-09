@@ -1,6 +1,6 @@
 #pragma once
 // Incremental WXCF pattern codec. A document owns all sixteen rows, including
-// hidden steps; tempo and Track instruments belong to the surrounding session.
+// hidden steps; tempo and Track voices belong to the surrounding session.
 // Each Advance performs at most one step record or 128 unknown payload bytes.
 #include "sequencer/pattern_data.hpp"
 #include "wxcf/wxcf.hpp"

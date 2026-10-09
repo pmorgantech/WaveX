@@ -42,7 +42,7 @@ bool InputDispatcher::post(const InputEvent& evt, TickType_t ticksToWait) {
     if (!queue_)
         return false;
     // Callers mostly ignore the return value, and a dropped event is a
-    // keypress or detent the instrument never saw. Counting it here means the
+    // keypress or detent the voice never saw. Counting it here means the
     // loss is visible on the diagnostics page instead of being silent.
     const bool posted = xQueueSend(queue_, &evt, ticksToWait) == pdTRUE;
     if (!posted) {
@@ -185,9 +185,9 @@ void InputDispatcher::dispatch(InputEvent evt) {
                 nav.jumpToRoot(RootGroup::Play);
             }
             return;
-        case PanelKey::JumpInstrument:
+        case PanelKey::JumpVoice:
             if (press) {
-                nav.jumpToRoot(RootGroup::Instrument);
+                nav.jumpToRoot(RootGroup::Voice);
             }
             return;
         case PanelKey::JumpTrack:
@@ -234,7 +234,7 @@ void InputDispatcher::dispatch(InputEvent evt) {
 }
 
 void InputDispatcher::stepTrack(int delta) {
-    // Wraps: 16 Tracks matches instrument.hpp's kNumTracks and MSG_NOTE_ON's
+    // Wraps: 16 Tracks matches voice.hpp's kNumTracks and MSG_NOTE_ON's
     // channel & 0x0F on the backend.
     constexpr int kTracks = WAVEX_MIX_TRACKS;
     const auto next = static_cast<uint8_t>((getCurrentTrack() + delta + kTracks) % kTracks);

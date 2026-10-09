@@ -232,8 +232,8 @@ typedef void (*wavex_sample_status_cb_t)(uint16_t sample_id,
                                          uint8_t channels,
                                          uint32_t frames_played,
                                          void* user_data);
-typedef void (*wavex_inst_status_cb_t)(const WaveX::Protocol::InstStatusMessage& status,
-                                       void* user_data);
+typedef void (*wavex_voice_status_cb_t)(const WaveX::Protocol::VoiceStatusMessage& status,
+                                        void* user_data);
 
 void inter_mcu_set_envelope_chunk_listener(wavex_envelope_chunk_cb_t cb, void* user_data);
 void inter_mcu_invoke_envelope_chunk_callback(const WaveX::Protocol::EnvelopeChunkMessage& header,
@@ -250,8 +250,8 @@ void inter_mcu_invoke_sample_status_callback(uint16_t sample_id,
                                              uint32_t sample_rate,
                                              uint8_t channels,
                                              uint32_t frames_played);
-void inter_mcu_set_inst_status_listener(wavex_inst_status_cb_t cb, void* user_data);
-void inter_mcu_invoke_inst_status_callback(const WaveX::Protocol::InstStatusMessage& status);
+void inter_mcu_set_voice_status_listener(wavex_voice_status_cb_t cb, void* user_data);
+void inter_mcu_invoke_voice_status_callback(const WaveX::Protocol::VoiceStatusMessage& status);
 
 void inter_mcu_handle_sample_stop_response(bool success);
 
@@ -275,18 +275,18 @@ esp_err_t inter_mcu_send_sample_load_req(uint16_t sample_id,
                                          uint8_t bit_depth,
                                          const char* path);
 esp_err_t inter_mcu_send_sample_data(const uint8_t* data, size_t length);
-esp_err_t inter_mcu_send_inst_op(uint32_t request_id,
-                                 uint8_t slot,
-                                 WaveX::Protocol::InstOpCode op,
-                                 const char* path,
-                                 uint8_t flags = 0);
-// INST_OP_SET_MOD_SLOT (param-locks-and-modulation.md §9 stage 4). source/
+esp_err_t inter_mcu_send_voice_op(uint32_t request_id,
+                                  uint8_t slot,
+                                  WaveX::Protocol::VoiceOpCode op,
+                                  const char* path,
+                                  uint8_t flags = 0);
+// VOICE_OP_SET_MOD_SLOT (param-locks-and-modulation.md §9 stage 4). source/
 // dest/curve/flags are WaveX::AudioEngine::ModSource/ModDest/ModCurve/
 // ModSlotFlags values (mod_matrix.hpp) - that header is Daisy audio-engine
 // code the ESP32 side does not build against, so this takes the raw wire
 // bytes directly, the same way MidiCcMessage's `cc` is a raw byte here.
 esp_err_t inter_mcu_send_mod_slot(uint32_t request_id,
-                                  uint8_t instrument_slot,
+                                  uint8_t voice_slot,
                                   uint8_t mod_slot_index,
                                   uint8_t source,
                                   uint8_t dest,
@@ -403,30 +403,30 @@ bool inter_mcu_get_mix_state(WaveX::Protocol::MixStateMessage* out);
 esp_err_t inter_mcu_request_track_state(const WaveX::Protocol::TrackStateRequest& request);
 void inter_mcu_store_track_state(const WaveX::Protocol::TrackStateMessage& state);
 bool inter_mcu_get_track_state(WaveX::Protocol::TrackStateMessage* out);
-esp_err_t inter_mcu_send_oscillator(const WaveX::Protocol::InstOscOpMessage& request);
-void inter_mcu_store_oscillator(const WaveX::Protocol::InstOscSyncMessage& state);
-bool inter_mcu_get_oscillator(WaveX::Protocol::InstOscSyncMessage* out);
+esp_err_t inter_mcu_send_oscillator(const WaveX::Protocol::VoiceOscOpMessage& request);
+void inter_mcu_store_oscillator(const WaveX::Protocol::VoiceOscSyncMessage& state);
+bool inter_mcu_get_oscillator(WaveX::Protocol::VoiceOscSyncMessage* out);
 esp_err_t inter_mcu_send_allocation(const WaveX::Protocol::AllocationOpMessage& request);
 void inter_mcu_store_allocation(const WaveX::Protocol::AllocationSyncMessage& state);
 bool inter_mcu_get_allocation(WaveX::Protocol::AllocationSyncMessage* out);
-esp_err_t inter_mcu_send_instrument_edit(const WaveX::Protocol::InstEditOpMessage& request);
-esp_err_t inter_mcu_send_instrument_lfo(const WaveX::Protocol::InstLfoOpMessage& request);
-void inter_mcu_store_instrument_lfo(const WaveX::Protocol::InstLfoSyncMessage& state);
-bool inter_mcu_get_instrument_lfo(WaveX::Protocol::InstLfoSyncMessage* out);
-esp_err_t inter_mcu_send_modulator(const WaveX::Protocol::InstModOpMessage& request);
-void inter_mcu_store_instrument_edit(const WaveX::Protocol::InstEditSyncMessage& state);
-void inter_mcu_store_modulator(const WaveX::Protocol::InstModSyncMessage& state);
-bool inter_mcu_get_instrument_edit(WaveX::Protocol::InstEditSyncMessage* out);
-bool inter_mcu_get_modulator(WaveX::Protocol::InstModSyncMessage* out);
-esp_err_t inter_mcu_send_key_map(const WaveX::Protocol::InstKeyMapOpMessage& request);
-void inter_mcu_store_key_map(const WaveX::Protocol::InstKeyMapSyncMessage& state);
-bool inter_mcu_get_key_map(WaveX::Protocol::InstKeyMapSyncMessage* out);
-esp_err_t inter_mcu_send_pad_sound(const WaveX::Protocol::InstPadSoundOpMessage& request);
-void inter_mcu_store_pad_sound(const WaveX::Protocol::InstPadSoundSyncMessage& state);
-bool inter_mcu_get_pad_sound(WaveX::Protocol::InstPadSoundSyncMessage* out);
-esp_err_t inter_mcu_send_instrument_edit(const WaveX::Protocol::InstOpMessage& request);
-void inter_mcu_store_instrument_map(const WaveX::Protocol::InstZoneSyncMessage& map);
-bool inter_mcu_get_instrument_map(WaveX::Protocol::InstZoneSyncMessage* out);
+esp_err_t inter_mcu_send_voice_edit(const WaveX::Protocol::VoiceEditOpMessage& request);
+esp_err_t inter_mcu_send_voice_lfo(const WaveX::Protocol::VoiceLfoOpMessage& request);
+void inter_mcu_store_voice_lfo(const WaveX::Protocol::VoiceLfoSyncMessage& state);
+bool inter_mcu_get_voice_lfo(WaveX::Protocol::VoiceLfoSyncMessage* out);
+esp_err_t inter_mcu_send_modulator(const WaveX::Protocol::VoiceModOpMessage& request);
+void inter_mcu_store_voice_edit(const WaveX::Protocol::VoiceEditSyncMessage& state);
+void inter_mcu_store_modulator(const WaveX::Protocol::VoiceModSyncMessage& state);
+bool inter_mcu_get_voice_edit(WaveX::Protocol::VoiceEditSyncMessage* out);
+bool inter_mcu_get_modulator(WaveX::Protocol::VoiceModSyncMessage* out);
+esp_err_t inter_mcu_send_key_map(const WaveX::Protocol::VoiceKeyMapOpMessage& request);
+void inter_mcu_store_key_map(const WaveX::Protocol::VoiceKeyMapSyncMessage& state);
+bool inter_mcu_get_key_map(WaveX::Protocol::VoiceKeyMapSyncMessage* out);
+esp_err_t inter_mcu_send_pad_sound(const WaveX::Protocol::VoicePadSoundOpMessage& request);
+void inter_mcu_store_pad_sound(const WaveX::Protocol::VoicePadSoundSyncMessage& state);
+bool inter_mcu_get_pad_sound(WaveX::Protocol::VoicePadSoundSyncMessage* out);
+esp_err_t inter_mcu_send_voice_edit(const WaveX::Protocol::VoiceOpMessage& request);
+void inter_mcu_store_voice_map(const WaveX::Protocol::VoiceZoneSyncMessage& map);
+bool inter_mcu_get_voice_map(WaveX::Protocol::VoiceZoneSyncMessage* out);
 
 esp_err_t inter_mcu_send_seq_file_op(const WaveX::Protocol::SeqFileOpMessage& request);
 esp_err_t inter_mcu_send_card_op(const WaveX::Protocol::CardOpMessage& request);
@@ -462,7 +462,7 @@ bool inter_mcu_get_sample_playhead(WaveX::Protocol::SamplePlayheadMessage* out);
 
 // Bank snapshots cross from the link task as one locked value.
 esp_err_t inter_mcu_send_bank_slot_op(const WaveX::Protocol::BankSlotOpMessage&);
-// Bank import into the Instrument Pool. The result arrives once, after the
+// Bank import into the Voice Pool. The result arrives once, after the
 // completion status; the Pool view remains the authority if it is lost.
 esp_err_t inter_mcu_send_bank_import(const WaveX::Protocol::BankImportMessage&);
 // Save as Bank / Export selected; the outcome arrives as MSG_BANK_STATUS.
@@ -472,7 +472,7 @@ bool inter_mcu_get_bank_import_result(WaveX::Protocol::BankImportResultMessage*)
 esp_err_t inter_mcu_send_bank_op(const WaveX::Protocol::BankOpMessage&);
 void inter_mcu_store_bank_status(const WaveX::Protocol::BankStatusMessage&);
 bool inter_mcu_get_bank_status(WaveX::Protocol::BankStatusMessage*);
-// Instrument Pool slots (Pool view). The latest page and the latest command
+// Voice Pool slots (Pool view). The latest page and the latest command
 // status are kept as one locked value each; readers match request IDs.
 esp_err_t inter_mcu_request_pool_page(const WaveX::Protocol::PoolPageReqMessage&);
 void inter_mcu_store_pool_page(const WaveX::Protocol::PoolPageMessage&);
@@ -493,9 +493,9 @@ esp_err_t inter_mcu_send_record_op(const WaveX::Protocol::RecordOpMessage&);
 void inter_mcu_store_record_status(const WaveX::Protocol::RecordStatusMessage&);
 bool inter_mcu_get_record_status(WaveX::Protocol::RecordStatusMessage*);
 
-esp_err_t inter_mcu_send_instrument_arp(const WaveX::Protocol::InstArpOpMessage& request);
-void inter_mcu_store_instrument_arp(const WaveX::Protocol::InstArpSyncMessage& state);
-bool inter_mcu_get_instrument_arp(WaveX::Protocol::InstArpSyncMessage* out);
+esp_err_t inter_mcu_send_voice_arp(const WaveX::Protocol::VoiceArpOpMessage& request);
+void inter_mcu_store_voice_arp(const WaveX::Protocol::VoiceArpSyncMessage& state);
+bool inter_mcu_get_voice_arp(WaveX::Protocol::VoiceArpSyncMessage* out);
 
 esp_err_t inter_mcu_send_global_lfo(const WaveX::Protocol::GlobalLfoOpMessage&);
 void inter_mcu_store_global_lfo(const WaveX::Protocol::GlobalLfoSyncMessage&);

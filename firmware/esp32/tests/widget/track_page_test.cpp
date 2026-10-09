@@ -18,7 +18,7 @@ void statusStripCreate(lv_obj_t*) {}
 // the tests below actually press Assign/Polyphony/Files, so a stub that
 // links is enough (brief: stub inter_mcu_*/factory functions in the test TU,
 // as mixer_page_test.cpp does for inter_mcu_*).
-std::shared_ptr<UIPage> createInstrumentBrowserPage() {
+std::shared_ptr<UIPage> createVoiceBrowserPage() {
     return {};
 }
 std::shared_ptr<UIPage> createAllocationPage(uint8_t) {
@@ -220,7 +220,7 @@ TEST_F(TrackPageTest, BindingRoundRobinCoversEveryCardWithinTwoSeconds) {
     Advance(40);
     for (uint8_t i = 0; i < 16; ++i)
         EXPECT_GE(binding_request_count[i], 1u) << "track " << static_cast<int>(i);
-    // The 6th card's instrument label should now read the bound name.
+    // The 6th card's voice label should now read the bound name.
     // Cell child order (onEnter): number(0), meter(1), mute_chip(2), inst(3), info(4).
     lv_obj_t* inst = lv_obj_get_child(lv_obj_get_child(page_->root(), 5), 3);
     ASSERT_NE(inst, nullptr);

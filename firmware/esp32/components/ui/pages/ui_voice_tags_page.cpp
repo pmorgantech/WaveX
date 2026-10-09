@@ -1,4 +1,4 @@
-#include "ui/ui_instrument_tags_page.h"
+#include "ui/ui_voice_tags_page.h"
 
 #include <esp_random.h>
 
@@ -6,8 +6,8 @@
 #include "debug/console_command.h"
 #include "inter_mcu.h"
 #include "ui/current_track.h"
-#include "ui/instrument_tags_model.h"
 #include "ui/ui_navigator.h"
+#include "ui/voice_tags_model.h"
 #include "ui_theme.h"
 
 #include <cstdio>
@@ -23,7 +23,7 @@ uint32_t nextId() {
 }
 class TagsPage final : public UIPage {
    public:
-    const char* name() const override { return "Instrument Tags"; }
+    const char* name() const override { return "Voice Tags"; }
     void onEnter(lv_obj_t* parent) override {
         root_ = lv_obj_create(parent);
         ui_theme_apply_container_style(root_, false);
@@ -38,12 +38,12 @@ class TagsPage final : public UIPage {
                 UI_PADDING_LARGE + (i / 4) * (UI_PERFORMANCE_TILE_HEIGHT + UI_GUTTER),
                 width,
                 UI_PERFORMANCE_TILE_HEIGHT,
-                WaveX::InstrumentTags::kNames[i],
+                WaveX::VoiceTags::kNames[i],
                 "");
             valueTileSetOnAdjust(tiles_[i], [this, i](int delta) {
                 focus_ = i;
                 if (ready() && delta) {
-                    const bool selected = model_.Draft() & WaveX::InstrumentTags::Mask(i);
+                    const bool selected = model_.Draft() & WaveX::VoiceTags::Mask(i);
                     if (selected != (delta > 0))
                         model_.Toggle(i);
                 }
@@ -77,7 +77,7 @@ class TagsPage final : public UIPage {
         model_.Reset(getCurrentTrack());
         alive_ = inter_mcu_backend_link_alive();
         received_ = 0;
-        message_ = "Choose categories, then Apply. Save the Instrument to keep tags on card.";
+        message_ = "Choose categories, then Apply. Save the Voice to keep tags on card.";
         read();
         render();
     }
@@ -116,7 +116,7 @@ class TagsPage final : public UIPage {
                        render();
                    },
                    ready(),
-                   "Load an Instrument / reading"};
+                   "Load a Voice / reading"};
         return keys;
     }
     size_t consoleState(char* out, size_t cap, size_t len) override {
@@ -141,8 +141,8 @@ class TagsPage final : public UIPage {
     void read() {
         if (!alive_)
             return;
-        InstOpMessage q(nextId(), getCurrentTrack(), INST_OP_GET_PAD_MAP, "");
-        if (inter_mcu_send_instrument_edit(q) == ESP_OK)
+        VoiceOpMessage q(nextId(), getCurrentTrack(), VOICE_OP_GET_PAD_MAP, "");
+        if (inter_mcu_send_voice_edit(q) == ESP_OK)
             model_.Expect(q.request_id);
         read_at_ = lv_tick_get();
     }
@@ -150,7 +150,7 @@ class TagsPage final : public UIPage {
         if (!ready() || !model_.Dirty())
             return;
         auto request = model_.Request(nextId());
-        if (inter_mcu_send_instrument_edit(request) == ESP_OK) {
+        if (inter_mcu_send_voice_edit(request) == ESP_OK) {
             model_.Sent(request.request_id);
             pending_at_ = lv_tick_get();
             read();
@@ -162,8 +162,8 @@ class TagsPage final : public UIPage {
         if (alive != alive_) {
             onTrackChanged();
         }
-        InstZoneSyncMessage state;
-        if (alive_ && inter_mcu_get_instrument_map(&state) && model_.Accept(state))
+        VoiceZoneSyncMessage state;
+        if (alive_ && inter_mcu_get_voice_map(&state) && model_.Accept(state))
             received_ = lv_tick_get();
         if (model_.Pending() && lv_tick_get() - pending_at_ > 5000) {
             model_.Reset(getCurrentTrack());
@@ -179,20 +179,20 @@ class TagsPage final : public UIPage {
             return;
         for (uint8_t i = 0; i < 8; ++i) {
             valueTileSetValue(
-                tiles_[i], model_.Draft() & WaveX::InstrumentTags::Mask(i) ? "On" : "Off", true);
+                tiles_[i], model_.Draft() & WaveX::VoiceTags::Mask(i) ? "On" : "Off", true);
             valueTileSetFocus(tiles_[i], i == focus_);
         }
         const char* text = !alive_                  ? "Audio engine disconnected"
-                           : !model_.State().loaded ? "Load an Instrument first."
+                           : !model_.State().loaded ? "Load a Voice first."
                            : model_.Pending()       ? "Applying tags..."
                            : model_.State().error
-                               ? "Edit rejected; check current Instrument and try again."
+                               ? "Edit rejected; check current Voice and try again."
                                : message_;
         if (std::strcmp(lv_label_get_text(label_), text))
             lv_label_set_text(label_, text);
         UINavigator::instance().refreshSoftkeys();
     }
-    InstrumentTagsModel model_;
+    VoiceTagsModel model_;
     ValueTile tiles_[8]{};
     lv_obj_t* label_ = nullptr;
     lv_timer_t* timer_ = nullptr;
@@ -202,7 +202,7 @@ class TagsPage final : public UIPage {
     const char* message_ = "";
 };
 }  // namespace
-std::shared_ptr<UIPage> createInstrumentTagsPage() {
+std::shared_ptr<UIPage> createVoiceTagsPage() {
     return std::make_shared<TagsPage>();
 }
 }  // namespace wavex_ui

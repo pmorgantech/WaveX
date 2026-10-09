@@ -160,7 +160,7 @@ def test_playback_mode_survives_instrument_save_load(
     request = _op(daisy, 0, 5, name)
     assert _outcome(daisy, 0, request) == 0
     try:
-        _op(daisy, 2, 2, f"/wavex/instruments/{name}.wxi")
+        _op(daisy, 2, 2, f"/wavex/voices/{name}.wxv")
         assert _wait_track(daisy, 2).startswith("instrument:")
         esp.home()
         esp.track(2)

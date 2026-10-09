@@ -50,13 +50,13 @@ bool BankFileJob::SaveCopy(const char* name,
                            uint32_t request_id,
                            const char* source,
                            int edit_slot,
-                           const Wxi::InstrumentFile* document,
+                           const Wxv::VoiceFile* document,
                            bool with_samples,
-                           Wxi::InstrumentFile* scratch) {
+                           Wxv::VoiceFile* scratch) {
     if (Busy())
         return false;
     if (!request_id || edit_slot < -1 || edit_slot >= BankFile::kSlots ||
-        (document && (edit_slot < 0 || !BankFile::ValidInstrumentName(document->name))) ||
+        (document && (edit_slot < 0 || !BankFile::ValidVoiceName(document->name))) ||
         (with_samples && (!source || edit_slot >= 0 || !scratch))) {
         result_ = Result::Invalid;
         return false;
@@ -107,13 +107,12 @@ bool BankFileJob::Compose(const char* name, uint32_t request_id) {
     phase_ = Phase::CheckSpace;
     return true;
 }
-bool BankFileJob::AppendDocument(uint8_t slot, const Wxi::InstrumentFile& document) {
+bool BankFileJob::AppendDocument(uint8_t slot, const Wxv::VoiceFile& document) {
     if (!ComposeReady())
         return false;
-    const uint32_t size = Wxi::detail::TotalFileSize(document);
+    const uint32_t size = Wxv::detail::TotalFileSize(document);
     if (slot >= BankFile::kSlots || static_cast<int>(slot) <= composed_slot_ ||
-        !BankFile::ValidInstrumentName(document.name) || !size ||
-        size > BankFile::kMaxDocumentBytes ||
+        !BankFile::ValidVoiceName(document.name) || !size || size > BankFile::kMaxDocumentBytes ||
         bytes_ > BankFile::kMaxFileBytes - 8 - BankFile::kSlotPrefixBytes - size) {
         Finish(Result::Invalid);
         return false;
@@ -170,7 +169,7 @@ bool BankFileJob::LoadIndex(const char* name) {
     phase_ = Phase::OpenSource;
     return true;
 }
-bool BankFileJob::ReadInstrument(const char* name, uint8_t slot, Wxi::InstrumentFile& scratch) {
+bool BankFileJob::ReadVoice(const char* name, uint8_t slot, Wxv::VoiceFile& scratch) {
     if (Busy())
         return false;
     if (slot >= BankFile::kSlots) {
@@ -349,7 +348,7 @@ void BankFileJob::Pump() {
             for (uint16_t slot = 0; slot < BankFile::kSlots; ++slot) {
                 const int source = SourceSlot(static_cast<uint8_t>(slot));
                 const auto size = slot == edit_slot_
-                                      ? (document_ ? Wxi::detail::TotalFileSize(*document_) : 0)
+                                      ? (document_ ? Wxv::detail::TotalFileSize(*document_) : 0)
                                       : (source >= 0 ? index_.slots[source].bytes : 0);
                 if (!size)
                     continue;
@@ -392,7 +391,7 @@ void BankFileJob::Pump() {
                 sample_bytes_ += static_cast<uint64_t>(info.fsize);
                 ++sample_files_;
             }
-            if (++flat_zone_ == Wxi::kMaxZonesPerOsc) {
+            if (++flat_zone_ == Wxv::kMaxZonesPerOsc) {
                 flat_zone_ = 0;
                 ++scan_slot_;
             }
@@ -434,7 +433,7 @@ void BankFileJob::Pump() {
         }
         case Phase::MakeSampleRoot:
         case Phase::MakeSampleDir: {
-            char path[Wxi::kPathBytes];
+            char path[Wxv::kPathBytes];
             if (phase_ == Phase::MakeSampleRoot)
                 std::snprintf(path, sizeof(path), "0:/wavex/banks/%s", name_);
             else
@@ -506,7 +505,7 @@ void BankFileJob::Pump() {
                 phase_ = Phase::Write;
             break;
         case Phase::CopySampleOpen: {
-            if (flat_zone_ == Wxi::kMaxZonesPerOsc) {
+            if (flat_zone_ == Wxv::kMaxZonesPerOsc) {
                 if (encoder_->Append(static_cast<uint8_t>(scan_slot_), *portable_doc_) !=
                     Codec::More)
                     Finish(Result::IoError);
@@ -567,7 +566,7 @@ void BankFileJob::Pump() {
             }
             const unsigned zone = flat_zone_;
             std::snprintf(
-                portable_doc_->osc.zones[zone].path, Wxi::kPathBytes, "%s", sample_destination_);
+                portable_doc_->osc.zones[zone].path, Wxv::kPathBytes, "%s", sample_destination_);
             ++flat_zone_;
             phase_ = Phase::CopySampleOpen;
             break;
@@ -590,7 +589,7 @@ void BankFileJob::Pump() {
                 break;
             }
             const auto r = BankFile::ReadSlot({this, Read, nullptr, Eof}, slot, *scratch_);
-            Finish(r == Codec::Done ? Result::InstrumentRead
+            Finish(r == Codec::Done ? Result::VoiceRead
                    : io_failed_     ? Result::IoError
                                     : Result::Invalid);
             break;

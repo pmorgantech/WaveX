@@ -5,7 +5,7 @@
 // ladder_zdf.hpp's g).
 //
 // Below a quarter of the sample rate it is the odd polynomial Mutable
-// Instruments' stmlib (MIT, Emilie Gillet) ships as FREQUENCY_FAST: its two
+// Voices' stmlib (MIT, Emilie Gillet) ships as FREQUENCY_FAST: its two
 // coefficients are fitted rather than the Taylor 1/3 and 2/15, and at 48 kHz
 // it is within 0.04% of tan up to 8 kHz and 0.25% up to 12 kHz
 // (fast_tan_test.cpp pins both). Above that the polynomial diverges quickly

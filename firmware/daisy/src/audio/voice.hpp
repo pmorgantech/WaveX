@@ -1,9 +1,9 @@
 #pragma once
-#include "audio/instrument_pool_limits.hpp"
+#include "audio/voice_pool_limits.hpp"
 
-// Instrument / preset model (roadmap Phase 2.5 item 1; design:
-// docs/features/instrument-model.md §2-3). E-mu-lineage keymap: an
-// Instrument is a set of Zones, each mapping a sample to a key range x
+// Voice / preset model (roadmap Phase 2.5 item 1; design:
+// docs/features/voice-model.md §2-3). E-mu-lineage keymap: an
+// Voice is a set of Zones, each mapping a sample to a key range x
 // velocity range with per-zone tune / gain / pan / region-loop / filter /
 // ADSR / choke. HAL-free: the resolution logic below turns an incoming note
 // into a set of VoiceTriggerParams (the voice_manager.hpp trigger struct),
@@ -13,12 +13,12 @@
 // switch/layer/crossfade, tuning fold, and drum-vs-keyboard behavior are all
 // host-testable without SDRAM or the audio HAL.
 //
-// In scope here: the Zone/Instrument/Tracks data model and
+// In scope here: the Zone/Voice/Tracks data model and
 // ResolveNoteOn(). Deliberately NOT here: the SampleResolver implementation
 // (the engine's resolver over the Sample Pool, audio_engine.cpp - one
 // resolver for every origin now that an import's zones name Pool ids like a
-// Built instrument's do), WXCF persistence, and the protocol ops. A "kit" is
-// just a drum-mode Instrument (instrument-model.md §8), so the Phase 2
+// Built voice's do), WXCF persistence, and the protocol ops. A "kit" is
+// just a drum-mode Voice (voice-model.md §8), so the Phase 2
 // sequencer's per-track sample lookup will resolve through exactly this path
 // once wired.
 
@@ -37,11 +37,11 @@
 namespace WaveX {
 namespace AudioEngine {
 
-static constexpr uint8_t kMaxZones = 32;         // zones in the Instrument's one oscillator
+static constexpr uint8_t kMaxZones = 32;         // zones in the Voice's one oscillator
 static constexpr uint8_t kMaxLayerTriggers = 4;  // zones fired per note-on, cap
 static constexpr uint8_t kNumTracks = 16;
 
-enum class InstrumentMode : uint8_t {
+enum class VoiceMode : uint8_t {
     Keyboard = 0,  // zones pitch-track relative to root_note
     Drum = 1,      // one-per-key pads, no pitch tracking (note forced to root)
 };
@@ -50,20 +50,20 @@ enum ZoneFlags : uint8_t {
     ZONE_FLAG_VEL_XFADE = 1 << 0,       // gain rises across the velocity span
     ZONE_FLAG_VEL_XFADE_DOWN = 1 << 1,  // gain falls across the velocity span
     ZONE_FLAG_ONE_SHOT = 1 << 2,        // ignore note-off (play to end)
-    // This zone's OWN cutoff/resonance/ADSR win over the Instrument's
+    // This zone's OWN cutoff/resonance/ADSR win over the Voice's
     // defaults (track-and-patch-model.md §3.2). Clear - the default - means
-    // the zone follows the Instrument, which is what makes a 16-pad kit
+    // the zone follows the Voice, which is what makes a 16-pad kit
     // editable without setting an envelope on every pad.
     //
     // An SFZ import sets it on every zone, because an .sfz always carries
     // per-region values; a zone built on-device leaves it clear until a
     // per-pad override is set. It replaces ZONE_FLAG_LIVE_FILTER_ENV, which
     // pointed at an engine-global "what the knobs say" because until now
-    // nothing could write a zone or an Instrument default.
+    // nothing could write a zone or a Voice default.
     ZONE_FLAG_OWN_FILTER_ENV = 1 << 3,
 };
 
-// Zone::loop_mode. `Inherit` is instrument-model.md §2's "0 = use the sample's
+// Zone::loop_mode. `Inherit` is voice-model.md §2's "0 = use the sample's
 // own marker": the loop comes from the SampleRef the sample_id resolves to
 // (a bare WAV's sidecar loop points, for example). An imported SFZ region
 // resolves through a table whose refs carry no markers, so for it Inherit and
@@ -96,63 +96,63 @@ struct Zone {
     bool in_use = false;
 };
 
-// Where an Instrument's zones came from - for the UI ("imported" vs "built
+// Where a Voice's zones came from - for the UI ("imported" vs "built
 // on-device") and for what replacing it means. Since the Sample Pool
 // (track-and-patch-model.md §4) every zone's `sample_id` is a Pool id
 // whichever the origin, resolved through the one engine resolver; the
 // mapper's per-document numbering (1..N) exists only until Commit.
-enum class InstrumentOrigin : uint8_t {
+enum class VoiceOrigin : uint8_t {
     None = 0,       // nothing bound: every note on this Track drops
     SfzImport = 1,  // zones from an .sfz (ids are Pool ids, like Built's)
     Built = 2,      // zones synthesised on-device from Pool samples
 };
 
-// How many bytes of an instrument's display name travel to the frontend.
+// How many bytes of a voice's display name travel to the frontend.
 // Matches TrackBindingMessage::name, so the two cannot drift apart.
-static constexpr uint8_t kInstrumentNameBytes = 24;
+static constexpr uint8_t kVoiceNameBytes = 24;
 
-// The Instrument's own filter settings - the defaults every zone follows
+// The Voice's own filter settings - the defaults every zone follows
 // unless it sets ZONE_FLAG_OWN_FILTER_ENV. Filter type and topology always
-// belong to the Instrument; zones may override cutoff/envelope values, but
+// belong to the Voice; zones may override cutoff/envelope values, but
 // never the mode or which filter renders it.
-struct InstrumentFilter {
-    uint8_t type = Protocol::INST_FILTER_LP;                // Instrument-owned LP/HP/BP/Notch
-    uint8_t topology = Protocol::INST_FILTER_TOPOLOGY_SVF;  // SVF or ladder
-    uint8_t slope = Protocol::INST_FILTER_SLOPE_12;         // 12 or 24 dB, either topology
-    float drive = 0.0f;                                     // 0..1, either topology
+struct VoiceSoundFilter {
+    uint8_t type = Protocol::VOICE_FILTER_LP;                // Voice-owned LP/HP/BP/Notch
+    uint8_t topology = Protocol::VOICE_FILTER_TOPOLOGY_SVF;  // SVF or ladder
+    uint8_t slope = Protocol::VOICE_FILTER_SLOPE_12;         // 12 or 24 dB, either topology
+    float drive = 0.0f;                                      // 0..1, either topology
     float cutoff_hz = 20000.0f;
     float resonance = 0.0f;
     float keytrack = 0.0f, env2_amount = 0.0f;
 };
 // The wire byte is stored as-is and cast straight to the engine enum.
 static_assert(static_cast<uint8_t>(FilterTopology::WaveXSvf) ==
-                      Protocol::INST_FILTER_TOPOLOGY_SVF &&
+                      Protocol::VOICE_FILTER_TOPOLOGY_SVF &&
                   static_cast<uint8_t>(FilterTopology::Ladder) ==
-                      Protocol::INST_FILTER_TOPOLOGY_LADDER &&
-                  kFilterTopologyCount == Protocol::INST_FILTER_TOPOLOGY_COUNT,
-              "FilterTopology mirrors Protocol::InstFilterTopology");
-static_assert(static_cast<uint8_t>(SvfFilter::Slope::Db12) == Protocol::INST_FILTER_SLOPE_12 &&
-                  static_cast<uint8_t>(SvfFilter::Slope::Db24) == Protocol::INST_FILTER_SLOPE_24,
-              "SvfFilter::Slope mirrors Protocol::InstFilterSlope");
-// The per-voice shaping the Instrument owns, in the form VoiceFilter takes.
-inline FilterConfig FilterConfigOf(const InstrumentFilter& f) {
+                      Protocol::VOICE_FILTER_TOPOLOGY_LADDER &&
+                  kFilterTopologyCount == Protocol::VOICE_FILTER_TOPOLOGY_COUNT,
+              "FilterTopology mirrors Protocol::VoiceFilterTopology");
+static_assert(static_cast<uint8_t>(SvfFilter::Slope::Db12) == Protocol::VOICE_FILTER_SLOPE_12 &&
+                  static_cast<uint8_t>(SvfFilter::Slope::Db24) == Protocol::VOICE_FILTER_SLOPE_24,
+              "SvfFilter::Slope mirrors Protocol::VoiceFilterSlope");
+// The per-voice shaping the Voice owns, in the form VoiceFilter takes.
+inline FilterConfig FilterConfigOf(const VoiceSoundFilter& f) {
     FilterConfig c;
-    c.slope =
-        f.slope == Protocol::INST_FILTER_SLOPE_24 ? SvfFilter::Slope::Db24 : SvfFilter::Slope::Db12;
+    c.slope = f.slope == Protocol::VOICE_FILTER_SLOPE_24 ? SvfFilter::Slope::Db24
+                                                         : SvfFilter::Slope::Db12;
     c.drive = f.drive;
     return c;
 }
 
 // Saved ADSR parameters. Env 1 is the amp; the remaining envelopes and
 // per-voice LFO settings are preserved independently for stage 5 rendering.
-struct InstrumentEnv {
+struct VoiceEnv {
     float attack_s = 0.001f;
     float decay_s = 0.05f;
     float sustain = 0.8f;
     float release_s = 0.1f;
 };
 
-// The Instrument's sample player. An oscillator with no zones in use is silent.
+// The Voice's sample player. An oscillator with no zones in use is silent.
 struct Oscillator {
     float level = 1.0f, pan = 0.5f;
     int8_t coarse_tune = 0, fine_tune = 0;
@@ -161,7 +161,7 @@ struct Oscillator {
     uint8_t playback = 0;
     Zone zones[kMaxZones];
 };
-struct InstrumentLfo {
+struct VoiceSoundLfo {
     uint8_t wave = 0;
     float rate_hz = 1.0f;
     uint8_t sync_div = 0;
@@ -170,32 +170,32 @@ struct InstrumentLfo {
     uint8_t pitch_follow = 0;
 };
 
-struct Instrument {
-    InstrumentMode mode = InstrumentMode::Keyboard;
-    InstrumentOrigin origin = InstrumentOrigin::None;
-    // Instrument-level defaults (§3.2). These are the authority for any zone
+struct Voice {
+    VoiceMode mode = VoiceMode::Keyboard;
+    VoiceOrigin origin = VoiceOrigin::None;
+    // Voice-level defaults (§3.2). These are the authority for any zone
     // that does not override them, and they are what the Filter/Env pages
     // edit - so "this piano's envelope" belongs to the piano and travels
     // with it between Tracks and Banks, rather than being whatever the
     // engine's knobs last happened to say.
     Allocation::Policy allocation;
-    InstrumentFilter filter;
-    InstrumentEnv env[3];
-    // What to call this instrument on screen: an import's .sfz basename, set
-    // at load. Empty for a Built instrument, whose name is the bound sample's
+    VoiceSoundFilter filter;
+    VoiceEnv env[3];
+    // What to call this voice on screen: an import's .sfz basename, set
+    // at load. Empty for a Built voice, whose name is the bound sample's
     // own metadata and already known to the frontend. Without this the UI can
-    // only say "Instrument bound" and never which Instrument.
-    char name[kInstrumentNameBytes] = {};
+    // only say "Voice bound" and never which Voice.
+    char name[kVoiceNameBytes] = {};
     uint8_t tags = 0, output = 0, poly_mode = 0, velocity_curve = 0;
     int8_t transpose = 0, fine_tune = 0;
     float trim_gain = 1.0f, trim_pan = 0.5f;
     Oscillator osc;
-    InstrumentLfo lfo[2];
+    VoiceSoundLfo lfo[2];
     // Modulation matrix (param-locks-and-modulation.md §3/§9 stage 4).
     // Always kMaxModSlots (8) entries - there is no separate "how many are
     // populated" count, because a default-constructed ModSlot is already
     // SRC_NONE/DEST_NONE, which EvaluateModMatrix() treats as a no-op. An
-    // instrument nothing has configured therefore modulates nothing.
+    // voice nothing has configured therefore modulates nothing.
     ModSlot mod_slots[kMaxModSlots];
 };
 
@@ -204,7 +204,7 @@ struct Instrument {
 //
 // The trailing fields are the sample's OWN playback record - the region,
 // loop and gain its sidecar markers resolve to - which a zone inherits
-// wherever it leaves its corresponding field at 0 (instrument-model.md §2).
+// wherever it leaves its corresponding field at 0 (voice-model.md §2).
 // A resolver with no such record (an SFZ import's table) leaves them at the
 // defaults, which mean "whole sample, no loop, unity", exactly as before.
 struct SampleRef {
@@ -242,7 +242,7 @@ inline float TuneRatio(int8_t coarse_semitones, int8_t fine_cents) {
     return std::pow(2.0f, semitones / 12.0f);
 }
 
-// Velocity crossfade (instrument-model.md §3.2): 1.0 unless a fade flag is
+// Velocity crossfade (voice-model.md §3.2): 1.0 unless a fade flag is
 // set, then a linear ramp across the zone's velocity span. Two overlapping
 // zones with opposite ramps crossfade through the overlap. Pure trigger-time
 // arithmetic.
@@ -262,7 +262,7 @@ inline float VelocityXfadeGain(const Zone& zone, uint8_t velocity) {
 
 // Foreground preparation: fold sample references, tuning and inherited defaults
 // once. Note/velocity matching and crossfade gain are applied by the caller.
-inline VoiceTriggerParams PrepareZoneTrigger(const Instrument& ins,
+inline VoiceTriggerParams PrepareZoneTrigger(const Voice& ins,
                                              const Zone& zone,
                                              const SampleRef& ref,
                                              uint8_t track,
@@ -276,21 +276,21 @@ inline VoiceTriggerParams PrepareZoneTrigger(const Instrument& ins,
     const auto& osc = ins.osc;
     p.mono = osc.mono;
     p.playback = osc.playback;
-    p.note = (ins.mode == InstrumentMode::Drum || !osc.keytrack) ? zone.root_note : note;
+    p.note = (ins.mode == VoiceMode::Drum || !osc.keytrack) ? zone.root_note : note;
     p.trigger_note = note;
     p.velocity = velocity;
     p.root_note = zone.root_note;
     p.pan = zone.pan + ins.trim_pan - 0.5f;
     p.zone_pan = zone.pan;
-    p.instrument_gain = ins.trim_gain;
+    p.voice_gain = ins.trim_gain;
     p.track = track;
     p.choke_group = zone.choke_group;
     p.one_shot = (zone.flags & ZONE_FLAG_ONE_SHOT) != 0;
     p.own_filter_env = (zone.flags & ZONE_FLAG_OWN_FILTER_ENV) != 0;
 
     p.gain_mul = zone.gain * ref.gain_mul;
-    p.instrument_source = true;
-    p.drum = ins.mode == InstrumentMode::Drum;
+    p.voice_source = true;
+    p.drum = ins.mode == VoiceMode::Drum;
     p.key_note = p.drum ? zone.root_note : note;
     p.keytrack = !p.drum && osc.keytrack;
     p.source_level = osc.level;
@@ -312,7 +312,7 @@ inline VoiceTriggerParams PrepareZoneTrigger(const Instrument& ins,
     p.loop_crossfade_ms = ref.loop_crossfade_ms;
     p.channel_mode = ref.channel_mode;
 
-    for (uint8_t i = 0; i < Protocol::INST_LFO_COUNT; ++i) {
+    for (uint8_t i = 0; i < Protocol::VOICE_LFO_COUNT; ++i) {
         const auto& lfo = ins.lfo[i];
         p.lfo[i] = {lfo.wave,
                     lfo.sync_div,
@@ -338,7 +338,7 @@ inline VoiceTriggerParams PrepareZoneTrigger(const Instrument& ins,
     if (zone.flags & ZONE_FLAG_OWN_FILTER_ENV) {
         // The zone carries its own - an imported SFZ region, or a pad
         // the user has overridden. Note it has no resonance field of its
-        // own, so the Instrument's is used either way.
+        // own, so the Voice's is used either way.
         p.filter_cutoff_hz = zone.cutoff_hz;
         p.filter_resonance = ins.filter.resonance;
         p.attack_s = zone.attack_s;
@@ -356,17 +356,17 @@ inline VoiceTriggerParams PrepareZoneTrigger(const Instrument& ins,
     return p;
 }
 
-// Foreground-only composition: fixed controls, no borrowed Instrument pointers.
+// Foreground-only composition: fixed controls, no borrowed Voice pointers.
 // Tuning is prepared here, never recomputed for every sounding source.
-inline void PrepareInstrumentLive(const Instrument& ins, VoiceLiveParams& live) {
+inline void PrepareVoiceLive(const Voice& ins, VoiceLiveParams& live) {
     live.filter_cutoff_hz = ins.filter.cutoff_hz;
     live.filter_resonance = ins.filter.resonance;
     live.attack_s = ins.env[0].attack_s;
     live.decay_s = ins.env[0].decay_s;
     live.sustain_level = ins.env[0].sustain;
     live.release_s = ins.env[0].release_s;
-    auto& p = live.instrument;
-    p.enabled = ins.origin != InstrumentOrigin::None;
+    auto& p = live.voice;
+    p.enabled = ins.origin != VoiceOrigin::None;
     p.filter_mode = static_cast<SvfFilter::Mode>(ins.filter.type);
     p.filter_topology = static_cast<FilterTopology>(ins.filter.topology);
     p.filter_config = FilterConfigOf(ins.filter);
@@ -375,7 +375,7 @@ inline void PrepareInstrumentLive(const Instrument& ins, VoiceLiveParams& live) 
     const float tune = TuneRatio(ins.transpose, ins.fine_tune);
     p.osc.level = ins.osc.level;
     p.osc.tune_ratio = TuneRatio(ins.osc.coarse_tune, ins.osc.fine_tune) * tune;
-    p.osc.keytrack = ins.mode != InstrumentMode::Drum && ins.osc.keytrack;
+    p.osc.keytrack = ins.mode != VoiceMode::Drum && ins.osc.keytrack;
     for (uint8_t i = 0; i < 2; ++i) {
         const auto& env = ins.env[i + 1];
         p.env[i] = {env.attack_s, env.decay_s, env.sustain, env.release_s};
@@ -398,10 +398,10 @@ inline void PrepareInstrumentLive(const Instrument& ins, VoiceLiveParams& live) 
 // are skipped (they don't consume a layer slot). Pure function - no state, no
 // allocation or I/O. Use from the foreground: tuning preparation includes pow().
 //
-// Filter and envelope come from the Instrument unless the zone overrides
+// Filter and envelope come from the Voice unless the zone overrides
 // them (ZONE_FLAG_OWN_FILTER_ENV) - so this needs no engine state at all,
 // which is why the live-params argument it used to take is gone.
-inline uint8_t ResolveNoteOn(const Instrument& ins,
+inline uint8_t ResolveNoteOn(const Voice& ins,
                              uint8_t track,
                              uint8_t note,
                              uint8_t velocity,
@@ -430,13 +430,13 @@ inline uint8_t ResolveNoteOn(const Instrument& ins,
 }
 
 /**
- * One Track: the Instrument bound to it plus the Track's own settings
+ * One Track: the Voice bound to it plus the Track's own settings
  * (track-and-patch-model.md §2.1).
  *
- * The settings are deliberately NOT Instrument properties. An Instrument is a
+ * The settings are deliberately NOT Voice properties. A Voice is a
  * sound and travels between Tracks and Banks; `midi_in` and the polyphony
  * policy describe the Track's place in the machine and stay put when the
- * sound is replaced. Filter/envelope/tuning belong to the Instrument (§2.3).
+ * sound is replaced. Filter/envelope/tuning belong to the Voice (§2.3).
  *
  * `midi_in` routes notes and enabled Program Changes. `poly_limit`/`priority`
  * remain inert legacy metadata; `allocation` owns the explicit policy override.
@@ -445,13 +445,13 @@ inline uint8_t ResolveNoteOn(const Instrument& ins,
 // a boot, including across Project replacement. Slot numbers are the
 // user-visible address (architecture.md §5.3) and are saved; Tracks reference
 // a sound by id, so moving it between slots never changes what a Track plays.
-class InstrumentPool {
+class VoicePool {
    public:
-    static constexpr uint8_t kCapacity = kInstrumentPoolCapacity;
+    static constexpr uint8_t kCapacity = kVoicePoolCapacity;
     struct Record {
         uint32_t id = 0;
         uint32_t revision = 1;
-        Instrument sound;
+        Voice sound;
     };
     Record* Find(uint32_t id) {
         if (id)
@@ -460,7 +460,7 @@ class InstrumentPool {
                     return &record;
         return nullptr;
     }
-    const Record* Find(uint32_t id) const { return const_cast<InstrumentPool*>(this)->Find(id); }
+    const Record* Find(uint32_t id) const { return const_cast<VoicePool*>(this)->Find(id); }
     Record* Create() {
         for (uint8_t slot = 0; slot < kCapacity; ++slot)
             if (!records_[slot].id)
@@ -519,7 +519,7 @@ class InstrumentPool {
 };
 
 struct Track {
-    uint32_t instrument_id = 0;
+    uint32_t voice_id = 0;
     Allocation::Override allocation;
     Arp::Config arp;  // Track performance mode; independent of the bound sound.
 
@@ -535,16 +535,14 @@ struct Track {
 // reaches every Track listening on its channel. Fixed storage, no allocation.
 class Tracks {
    public:
-    explicit Tracks(InstrumentPool* instruments = nullptr) : instruments_(instruments) {
-        ResetRouting();
-    }
+    explicit Tracks(VoicePool* voices = nullptr) : voices_(voices) { ResetRouting(); }
     Tracks(const Tracks&) = delete;
     Tracks& operator=(const Tracks&) = delete;
-    bool HasInstruments() const { return instruments_ != nullptr; }
+    bool HasVoices() const { return voices_ != nullptr; }
     void CopyStateFrom(const Tracks& source) {
         if (this == &source)
             return;
-        *instruments_ = *source.instruments_;
+        *voices_ = *source.voices_;
         for (uint8_t t = 0; t < kNumTracks; ++t)
             tracks_[t] = source.tracks_[t];
     }
@@ -554,34 +552,33 @@ class Tracks {
     struct Track& At(uint8_t track) { return tracks_[track < kNumTracks ? track : 0]; }
     const struct Track& At(uint8_t track) const { return tracks_[track < kNumTracks ? track : 0]; }
 
-    InstrumentPool& Instruments() { return *instruments_; }
-    const InstrumentPool& Instruments() const { return *instruments_; }
-    InstrumentPool::Record* Bound(uint8_t track) {
-        return instruments_ && track < kNumTracks ? instruments_->Find(tracks_[track].instrument_id)
-                                                  : nullptr;
+    VoicePool& Voices() { return *voices_; }
+    const VoicePool& Voices() const { return *voices_; }
+    VoicePool::Record* Bound(uint8_t track) {
+        return voices_ && track < kNumTracks ? voices_->Find(tracks_[track].voice_id) : nullptr;
     }
-    const InstrumentPool::Record* Bound(uint8_t track) const {
+    const VoicePool::Record* Bound(uint8_t track) const {
         return const_cast<Tracks*>(this)->Bound(track);
     }
     // Queries never create or mutate a working sound.
-    const Instrument& InstrumentAt(uint8_t track) const {
+    const Voice& VoiceSoundAt(uint8_t track) const {
         const auto* record = Bound(track);
         return record ? record->sound : empty_;
     }
     bool Assign(uint8_t track, uint32_t id) {
-        if (track >= kNumTracks || (id && (!instruments_ || !instruments_->Find(id))))
+        if (track >= kNumTracks || (id && (!voices_ || !voices_->Find(id))))
             return false;
-        tracks_[track].instrument_id = id;
+        tracks_[track].voice_id = id;
         return true;
     }
     uint16_t References(uint32_t id) const {
         uint16_t mask = 0;
         for (uint8_t track = 0; id && track < kNumTracks; ++track)
-            if (tracks_[track].instrument_id == id)
+            if (tracks_[track].voice_id == id)
                 mask |= static_cast<uint16_t>(1u << track);
         return mask;
     }
-    bool Remove(uint32_t id) { return instruments_ && !References(id) && instruments_->Remove(id); }
+    bool Remove(uint32_t id) { return voices_ && !References(id) && voices_->Remove(id); }
 
     /// Default routing: Track t listens on MIDI channel t+1 (multi/poly
     /// mode), which is exactly the 1:1 channel-to-Track mapping the engine
@@ -619,14 +616,13 @@ class Tracks {
                         uint8_t max) const {
         if (track >= kNumTracks)
             return 0;
-        return ResolveNoteOn(InstrumentAt(track), track, note, velocity, resolver, out, max);
+        return ResolveNoteOn(VoiceSoundAt(track), track, note, velocity, resolver, out, max);
     }
 
    private:
     struct Track tracks_[kNumTracks];
-    InstrumentPool* instruments_;
-    inline static const Instrument
-        empty_{};  // origin None; not a working sound and never persisted
+    VoicePool* voices_;
+    inline static const Voice empty_{};  // origin None; not a working sound and never persisted
 };
 
 }  // namespace AudioEngine

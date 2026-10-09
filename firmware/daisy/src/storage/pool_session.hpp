@@ -2,7 +2,7 @@
 #include "audio/sfz_loader.hpp"
 
 namespace WaveX::Storage {
-// Foreground owner of Instrument Pool slot commands (architecture.md §5.3).
+// Foreground owner of Voice Pool slot commands (architecture.md §5.3).
 // Every command names the sound it expects at a slot by identity and revision
 // and completes synchronously: there is no card access, and only Tracks whose
 // sound changes are stopped, through the same boundary Bank jobs use. The last

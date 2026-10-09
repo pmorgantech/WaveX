@@ -7,8 +7,8 @@
 using namespace WaveX::Protocol;
 using wavex_ui::ModulatorModel;
 namespace {
-InstModSyncMessage snapshot() {
-    InstModSyncMessage s;
+VoiceModSyncMessage snapshot() {
+    VoiceModSyncMessage s;
     s.track = 3;
     s.request_id = 10;
     s.revision = 7;
@@ -48,7 +48,7 @@ TEST(ModulatorModel, DraftSurvivesPollingButExternalRevisionDiscardsIt) {
     auto r = m.Request(11);
     EXPECT_FLOAT_EQ(r.envelope.attack_s, .123456f);
     EXPECT_FLOAT_EQ(r.envelope.release_s, 600);
-    EXPECT_TRUE(IsValidInstModOp(r));
+    EXPECT_TRUE(IsValidVoiceModOp(r));
     m.Expect(12);
     auto s = snapshot();
     s.request_id = 12;
@@ -74,7 +74,7 @@ TEST(ModulatorModel, PendingMutationRequiresRetainedCompletionAndRejectionUsesRe
     EXPECT_TRUE(m.Pending());
     s.busy = 0;
     s.completed_request_id = 11;
-    s.error = INST_ERROR_BAD_FILE;
+    s.error = VOICE_ERROR_BAD_FILE;
     ASSERT_TRUE(m.Accept(s));
     EXPECT_FALSE(m.Pending());
     EXPECT_FALSE(m.Dirty());
@@ -82,8 +82,8 @@ TEST(ModulatorModel, PendingMutationRequiresRetainedCompletionAndRejectionUsesRe
     ASSERT_TRUE(m.Set(2, -32767));
     auto r = m.Request(13);
     EXPECT_EQ(r.index, 7);
-    EXPECT_EQ(r.op, INST_MOD_SET_SLOT);
-    EXPECT_TRUE(IsValidInstModOp(r));
+    EXPECT_EQ(r.op, VOICE_MOD_SET_SLOT);
+    EXPECT_TRUE(IsValidVoiceModOp(r));
 }
 TEST(ModulatorModel, UnknownRoutesRemainReadableAndCanBeExplicitlyCleared) {
     auto m = model();
@@ -93,13 +93,13 @@ TEST(ModulatorModel, UnknownRoutesRemainReadableAndCanBeExplicitlyCleared) {
     ASSERT_TRUE(m.Accept(s));
     ASSERT_TRUE(m.Select(true, 2));
     EXPECT_TRUE(m.Set(2, 450));
-    EXPECT_TRUE(IsValidInstModOp(m.Request(11)));
+    EXPECT_TRUE(IsValidVoiceModOp(m.Request(11)));
     m.Revert();
     ASSERT_TRUE(m.Select(false, 7));
     EXPECT_EQ(m.Value(0), 200);
-    EXPECT_FALSE(IsValidInstModOp(m.Request(12)));
+    EXPECT_FALSE(IsValidVoiceModOp(m.Request(12)));
     EXPECT_TRUE(m.Clear());
-    EXPECT_TRUE(IsValidInstModOp(m.Request(13)));
+    EXPECT_TRUE(IsValidVoiceModOp(m.Request(13)));
     m.Revert();
     EXPECT_EQ(m.Value(0), 200);
 }
@@ -132,11 +132,11 @@ TEST(ModulatorModel, LaterEnvelopeMotionSurvivesEarlierAcknowledgement) {
 TEST(ModulatorModel, ResonanceDestinationPreviewsAndReadsBackWithFutureIdsRejected) {
     auto m = model();
     ASSERT_TRUE(m.Select(false, 7));
-    ASSERT_TRUE(m.Set(1, INST_MOD_RESONANCE));
-    EXPECT_FALSE(m.Set(1, INST_MOD_DEST_COUNT));
+    ASSERT_TRUE(m.Set(1, VOICE_MOD_RESONANCE));
+    EXPECT_FALSE(m.Set(1, VOICE_MOD_DEST_COUNT));
     auto r = m.Request(11);
-    ASSERT_TRUE(IsValidInstModOp(r));
-    EXPECT_EQ(r.slot.destination, INST_MOD_RESONANCE);
+    ASSERT_TRUE(IsValidVoiceModOp(r));
+    EXPECT_EQ(r.slot.destination, VOICE_MOD_RESONANCE);
     m.MutationSent(11);
     auto s = snapshot();
     s.request_id = 11;
@@ -146,17 +146,17 @@ TEST(ModulatorModel, ResonanceDestinationPreviewsAndReadsBackWithFutureIdsReject
     ASSERT_TRUE(m.Accept(s));
     EXPECT_FALSE(m.Dirty());
     EXPECT_FALSE(m.Pending());
-    EXPECT_EQ(m.Value(1), INST_MOD_RESONANCE);
+    EXPECT_EQ(m.Value(1), VOICE_MOD_RESONANCE);
 }
 
 TEST(ModulatorModel, OscillatorPitchDestinationPreviewsAndRetainsAuthoritativeReadback) {
-    const auto destination = INST_MOD_OSC1_PITCH;
+    const auto destination = VOICE_MOD_OSC1_PITCH;
     auto m = model();
     ASSERT_TRUE(m.Select(false, 7));
     ASSERT_TRUE(m.Set(1, destination));
-    EXPECT_FALSE(m.Set(1, INST_MOD_DEST_COUNT));
+    EXPECT_FALSE(m.Set(1, VOICE_MOD_DEST_COUNT));
     auto request = m.Request(11);
-    ASSERT_TRUE(IsValidInstModOp(request));
+    ASSERT_TRUE(IsValidVoiceModOp(request));
     EXPECT_EQ(request.slot.destination, destination);
     m.MutationSent(11);
     auto s = snapshot();
@@ -174,5 +174,5 @@ TEST(ModulatorModel, RetiredDestinationIdsCannotBeSelected) {
     ASSERT_TRUE(m.Select(false, 7));
     EXPECT_FALSE(m.Set(1, 7));
     EXPECT_FALSE(m.Set(1, 8));
-    EXPECT_TRUE(m.Set(1, INST_MOD_LFO1_RATE));
+    EXPECT_TRUE(m.Set(1, VOICE_MOD_LFO1_RATE));
 }

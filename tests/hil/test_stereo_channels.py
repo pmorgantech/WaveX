@@ -350,7 +350,7 @@ def test_mono_wxi_copy_restores_oscillator_setting(
     esp.home()
     try:
         request = next(REQUESTS)
-        _instrument(daisy, request, 2, "0:/wavex/instruments/" + name + ".wxi")
+        _instrument(daisy, request, 2, "0:/wavex/voices/" + name + ".wxv")
         _wait_osc(daisy, 0, valid=1, busy=0, zones=1, error=0)
         esp.open_menu("Instrument")
         esp.page("TAB", "Osc")

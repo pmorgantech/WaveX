@@ -1,7 +1,7 @@
 #pragma once
 
 // Per-track mixer state (roadmap Phase 2.5 item 2; design:
-// docs/features/output-routing-and-mixer.md §1-2). A "track" is an instrument
+// docs/features/output-routing-and-mixer.md §1-2). A "track" is a voice
 // slot, so this is the control layer over whatever those slots are playing.
 //
 // Shared rather than Daisy-local because the two sides own different halves of
@@ -29,7 +29,7 @@ namespace WaveX {
 namespace Mix {
 
 /// One per Track (AudioEngine::kNumTracks). Kept as its own
-/// constant so this header does not pull in the instrument model; a static
+/// constant so this header does not pull in the voice model; a static
 /// assert where they meet is cheaper than the coupling.
 static constexpr uint8_t kNumTracks = 16;
 

@@ -4,12 +4,12 @@
 #include <esp_log.h>
 
 #include "ui/ui_diagnostics_page.h"
-#include "ui/ui_instrument_page.h"
 #include "ui/ui_main_menu.h"
 #include "ui/ui_mixer_page.h"
 #include "ui/ui_play_page.h"
 #include "ui/ui_sequencer_page.h"
 #include "ui/ui_track_page.h"
+#include "ui/ui_voice_page.h"
 
 static const char* TAG = "UI_NAV_INTEGRATION";
 
@@ -21,7 +21,7 @@ void initNavigationSystem() {
     // Root factories serve both menu entries and panel jump keys.
     auto& nav = UINavigator::instance();
     nav.setRootGroupFactory(RootGroup::Sample, createSampleGroup);
-    nav.setRootGroupFactory(RootGroup::Instrument, createInstrumentPage);
+    nav.setRootGroupFactory(RootGroup::Voice, createVoicePage);
     nav.setRootGroupFactory(RootGroup::Track, createTrackPage);
     nav.setRootGroupFactory(RootGroup::Mixer, createMixerPage);
     nav.setRootGroupFactory(RootGroup::Play, createPlayPage);

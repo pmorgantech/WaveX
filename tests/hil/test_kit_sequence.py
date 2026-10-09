@@ -64,16 +64,16 @@ def test_full_kit_and_pad_pattern_round_trip(
     esp.track(2)
     esp.open_menu("Project")
     esp.softkey("Assign")
-    browser = esp.wait_state(page="Instrument_Browser")
+    browser = esp.wait_state(page="Voice_Browser")
     # Re-entry can already restore Saved. A redundant touch is asynchronous:
     # its later refresh would invalidate a selection made from the old list.
-    if browser.get("dir") != "/wavex/instruments":
+    if browser.get("dir") != "/wavex/voices":
         esp.softkey("Saved")
-    esp.wait_state(dir="/wavex/instruments", entries=lambda n: int(n) > 1)
-    selected = esp.select_file(name + ".wxi")
+    esp.wait_state(dir="/wavex/voices", entries=lambda n: int(n) > 1)
+    selected = esp.select_file(name + ".wxv")
     record_property("saved_kit_directory_index", selected["index"])
     esp.wait_state(
-        sel=(name + ".wxi").replace(" ", "_"),
+        sel=(name + ".wxv").replace(" ", "_"),
         sk2="Load",
         sk2en=1,
         timeout=15,
@@ -81,7 +81,7 @@ def test_full_kit_and_pad_pattern_round_trip(
     esp.softkey("Load")
     esp.wait_state(picker=1)
     esp.softkey("Load")
-    esp.wait_state(status="Instrument_loaded", timeout=20)
+    esp.wait_state(status="Voice_loaded", timeout=20)
     open_map(esp, int(esp.state()["track"]), False)
     esp.wait_state(kitready=1, kitname=name.replace(" ", "_"))
     for pad in range(1, 17):

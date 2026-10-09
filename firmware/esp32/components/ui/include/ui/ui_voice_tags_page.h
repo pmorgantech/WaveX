@@ -1,5 +1,5 @@
 #pragma once
 #include "ui_page.h"
 namespace wavex_ui {
-std::shared_ptr<UIPage> createInstrumentTagsPage();
+std::shared_ptr<UIPage> createVoiceTagsPage();
 }

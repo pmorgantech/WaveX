@@ -288,9 +288,9 @@ void PacketRouter::route_by_message_type(uint8_t msg_type,
             if (CopyMessage(payload, payload_len, message, "TRACK_STATE"))
                 inter_mcu_store_track_state(message);
         } break;
-        case WaveX::Protocol::MSG_INST_OSC_SYNC: {
-            WaveX::Protocol::InstOscSyncMessage message;
-            if (CopyMessage(payload, payload_len, message, "INST_OSC_SYNC"))
+        case WaveX::Protocol::MSG_VOICE_OSC_SYNC: {
+            WaveX::Protocol::VoiceOscSyncMessage message;
+            if (CopyMessage(payload, payload_len, message, "VOICE_OSC_SYNC"))
                 inter_mcu_store_oscillator(message);
         } break;
         case WaveX::Protocol::MSG_ALLOC_SYNC: {
@@ -299,14 +299,14 @@ void PacketRouter::route_by_message_type(uint8_t msg_type,
                 WaveX::Protocol::IsValidAllocationSync(message))
                 inter_mcu_store_allocation(message);
         } break;
-        case WaveX::Protocol::MSG_INST_EDIT_SYNC: {
-            WaveX::Protocol::InstEditSyncMessage message;
-            if (CopyMessage(payload, payload_len, message, "INST_EDIT_SYNC"))
-                inter_mcu_store_instrument_edit(message);
+        case WaveX::Protocol::MSG_VOICE_EDIT_SYNC: {
+            WaveX::Protocol::VoiceEditSyncMessage message;
+            if (CopyMessage(payload, payload_len, message, "VOICE_EDIT_SYNC"))
+                inter_mcu_store_voice_edit(message);
         } break;
-        case WaveX::Protocol::MSG_INST_MOD_SYNC: {
-            WaveX::Protocol::InstModSyncMessage message;
-            if (CopyMessage(payload, payload_len, message, "INST_MOD_SYNC"))
+        case WaveX::Protocol::MSG_VOICE_MOD_SYNC: {
+            WaveX::Protocol::VoiceModSyncMessage message;
+            if (CopyMessage(payload, payload_len, message, "VOICE_MOD_SYNC"))
                 inter_mcu_store_modulator(message);
         } break;
         case WaveX::Protocol::MSG_SEQ_LOCK_NOTICE: {
@@ -320,30 +320,30 @@ void PacketRouter::route_by_message_type(uint8_t msg_type,
             if (CopyMessage(payload, payload_len, message, "GLOBAL_LFO_SYNC"))
                 inter_mcu_store_global_lfo(message);
         } break;
-        case WaveX::Protocol::MSG_INST_ARP_SYNC: {
-            WaveX::Protocol::InstArpSyncMessage message;
-            if (CopyMessage(payload, payload_len, message, "INST_ARP_SYNC"))
-                inter_mcu_store_instrument_arp(message);
+        case WaveX::Protocol::MSG_VOICE_ARP_SYNC: {
+            WaveX::Protocol::VoiceArpSyncMessage message;
+            if (CopyMessage(payload, payload_len, message, "VOICE_ARP_SYNC"))
+                inter_mcu_store_voice_arp(message);
         } break;
-        case WaveX::Protocol::MSG_INST_LFO_SYNC: {
-            WaveX::Protocol::InstLfoSyncMessage message;
-            if (CopyMessage(payload, payload_len, message, "INST_LFO_SYNC"))
-                inter_mcu_store_instrument_lfo(message);
+        case WaveX::Protocol::MSG_VOICE_LFO_SYNC: {
+            WaveX::Protocol::VoiceLfoSyncMessage message;
+            if (CopyMessage(payload, payload_len, message, "VOICE_LFO_SYNC"))
+                inter_mcu_store_voice_lfo(message);
         } break;
-        case WaveX::Protocol::MSG_INST_KEY_MAP_SYNC: {
-            WaveX::Protocol::InstKeyMapSyncMessage message;
-            if (CopyMessage(payload, payload_len, message, "INST_KEY_MAP_SYNC"))
+        case WaveX::Protocol::MSG_VOICE_KEY_MAP_SYNC: {
+            WaveX::Protocol::VoiceKeyMapSyncMessage message;
+            if (CopyMessage(payload, payload_len, message, "VOICE_KEY_MAP_SYNC"))
                 inter_mcu_store_key_map(message);
         } break;
-        case WaveX::Protocol::MSG_INST_PAD_SOUND_SYNC: {
-            WaveX::Protocol::InstPadSoundSyncMessage message;
-            if (CopyMessage(payload, payload_len, message, "INST_PAD_SOUND_SYNC"))
+        case WaveX::Protocol::MSG_VOICE_PAD_SOUND_SYNC: {
+            WaveX::Protocol::VoicePadSoundSyncMessage message;
+            if (CopyMessage(payload, payload_len, message, "VOICE_PAD_SOUND_SYNC"))
                 inter_mcu_store_pad_sound(message);
         } break;
-        case WaveX::Protocol::MSG_INST_ZONE_SYNC: {
-            WaveX::Protocol::InstZoneSyncMessage message;
-            if (CopyMessage(payload, payload_len, message, "INST_ZONE_SYNC"))
-                inter_mcu_store_instrument_map(message);
+        case WaveX::Protocol::MSG_VOICE_ZONE_SYNC: {
+            WaveX::Protocol::VoiceZoneSyncMessage message;
+            if (CopyMessage(payload, payload_len, message, "VOICE_ZONE_SYNC"))
+                inter_mcu_store_voice_map(message);
         } break;
         case WaveX::Protocol::MSG_SEQ_PLAYHEAD: {
             WaveX::Protocol::SeqPlayheadMessage message;
@@ -411,10 +411,10 @@ void PacketRouter::route_by_message_type(uint8_t msg_type,
                 handle_sample_status(msg);
         } break;
 
-        case WaveX::Protocol::MSG_INST_STATUS: {
-            WaveX::Protocol::InstStatusMessage msg;
-            if (CopyMessage(payload, payload_len, msg, "INST_STATUS"))
-                handle_inst_status(msg);
+        case WaveX::Protocol::MSG_VOICE_STATUS: {
+            WaveX::Protocol::VoiceStatusMessage msg;
+            if (CopyMessage(payload, payload_len, msg, "VOICE_STATUS"))
+                handle_voice_status(msg);
         } break;
 
         case WaveX::Protocol::MSG_STORAGE_STATUS: {
@@ -570,15 +570,16 @@ WEAK_HANDLER void PacketRouter::handle_sample_status(
         msg.sample_id, msg.state, msg.sample_rate, msg.channels, msg.frames_played);
 }
 
-WEAK_HANDLER void PacketRouter::handle_inst_status(const WaveX::Protocol::InstStatusMessage& msg) {
+WEAK_HANDLER void PacketRouter::handle_voice_status(
+    const WaveX::Protocol::VoiceStatusMessage& msg) {
     ESP_LOGD("packet_router",
-             "Instrument status: req=%lu state=%u flags=0x%02x total=%lu loaded=%lu",
+             "Voice status: req=%lu state=%u flags=0x%02x total=%lu loaded=%lu",
              (unsigned long)msg.request_id,
              (unsigned)msg.state,
              (unsigned)msg.flags,
              (unsigned long)msg.total_bytes,
              (unsigned long)msg.loaded_bytes);
-    inter_mcu_invoke_inst_status_callback(msg);
+    inter_mcu_invoke_voice_status_callback(msg);
 }
 
 WEAK_HANDLER void PacketRouter::handle_storage_status(const WaveX::Protocol::StorageStatusMessage& msg) {

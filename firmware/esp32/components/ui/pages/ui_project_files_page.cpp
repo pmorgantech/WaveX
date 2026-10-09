@@ -48,7 +48,7 @@ const char* errorText(uint8_t error) {
             return "Not enough sample memory to stage this Project. The current session is "
                    "retained.";
         case PROJECT_DEPENDENCY:
-            return "An Instrument, WAV or Bank is missing, changed or unsupported. The current "
+            return "A Voice, WAV or Bank is missing, changed or unsupported. The current "
                    "session is retained.";
         case PROJECT_AUDIO_BUSY:
             return "Audio stop was not acknowledged. The current session is retained.";
@@ -93,7 +93,7 @@ void UIProjectFilesPage::onEnter(lv_obj_t* parent) {
     std::snprintf(
         message_,
         sizeof(message_),
-        "Save a new Project copy with Instruments, sample edits, mixer, Patterns and Songs. "
+        "Save a new Project copy with Voices, sample edits, mixer, Patterns and Songs. "
         "WAV files stay at their current card paths. Edits are paused during file operations.");
     alive_ = inter_mcu_backend_link_alive();
     read();
@@ -227,7 +227,7 @@ void UIProjectFilesPage::choose(uint8_t op) {
         "%s",
         op == PROJECT_LOAD
             ? "Load this Project and replace the current session? Playback stops. "
-              "Unsaved Project, Instrument and pattern edits will be lost."
+              "Unsaved Project, Voice and pattern edits will be lost."
             : "Start an empty Project? This stops playback and clears Track "
               "assignments, Patterns, Songs and mixer settings. Unsaved edits will be lost.");
     render();

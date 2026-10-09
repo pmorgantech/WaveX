@@ -555,7 +555,7 @@ void UISampleManagerPage::refreshDetail() {
     } else if (track_holds_patch) {
         snprintf(action,
                  sizeof(action),
-                 "Track %u holds Instrument %.24s - Assign replaces it (asks first).",
+                 "Track %u holds Voice %.24s - Assign replaces it (asks first).",
                  trackDisplayNumber(getCurrentTrack()),
                  binding.name[0] ? binding.name : "(unnamed)");
     } else {
@@ -628,7 +628,7 @@ void UISampleManagerPage::moveFocus(int delta) {
 }
 
 void UISampleManagerPage::changeTrack(int delta) {
-    // 16 Tracks - matches instrument.hpp's kNumTracks and
+    // 16 Tracks - matches voice.hpp's kNumTracks and
     // MSG_NOTE_ON's channel & 0x0F on the backend.
     setCurrentTrack(static_cast<uint8_t>((getCurrentTrack() + delta + 16) % 16));
     inter_mcu_request_track_binding(getCurrentTrack());

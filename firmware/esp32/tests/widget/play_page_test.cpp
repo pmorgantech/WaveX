@@ -9,16 +9,16 @@
 namespace {
 uint16_t pixels[1280 * 800];
 uint32_t ticks = 0;
-WaveX::Protocol::InstArpSyncMessage arp_reply;
+WaveX::Protocol::VoiceArpSyncMessage arp_reply;
 bool respond_arp = true;
-std::vector<WaveX::Protocol::InstArpOpMessage> arp_sets;
+std::vector<WaveX::Protocol::VoiceArpOpMessage> arp_sets;
 std::vector<uint8_t> on_notes, off_notes;
 std::vector<uint8_t> on_tracks, off_tracks;
 esp_err_t on_result = ESP_OK, off_result = ESP_OK;
 bool link_alive = true, respond_controls = true;
 std::vector<WaveX::Protocol::ControlChangeMessage> controls;
-WaveX::Protocol::InstEditSyncMessage filter_reply;
-WaveX::Protocol::InstModSyncMessage envelope_reply;
+WaveX::Protocol::VoiceEditSyncMessage filter_reply;
+WaveX::Protocol::VoiceModSyncMessage envelope_reply;
 uint32_t Tick() {
     return ticks;
 }
@@ -174,7 +174,7 @@ TEST_F(PlayPageTest, RejectedPressDoesNotBecomeHeld) {
     EXPECT_EQ(off_notes.size(), 1u);
 }
 
-esp_err_t inter_mcu_send_instrument_edit(const WaveX::Protocol::InstEditOpMessage& request) {
+esp_err_t inter_mcu_send_voice_edit(const WaveX::Protocol::VoiceEditOpMessage& request) {
     filter_reply = {};
     filter_reply.request_id = request.request_id;
     filter_reply.track = request.track;
@@ -182,20 +182,20 @@ esp_err_t inter_mcu_send_instrument_edit(const WaveX::Protocol::InstEditOpMessag
     filter_reply.sound.cutoff_hz = request.track ? 2000.f : 200.f;
     return ESP_OK;
 }
-esp_err_t inter_mcu_send_modulator(const WaveX::Protocol::InstModOpMessage& request) {
+esp_err_t inter_mcu_send_modulator(const WaveX::Protocol::VoiceModOpMessage& request) {
     envelope_reply = {};
     envelope_reply.request_id = request.request_id;
     envelope_reply.track = request.track;
     envelope_reply.valid = 1;
     return ESP_OK;
 }
-bool inter_mcu_get_instrument_edit(WaveX::Protocol::InstEditSyncMessage* out) {
+bool inter_mcu_get_voice_edit(WaveX::Protocol::VoiceEditSyncMessage* out) {
     if (!respond_controls)
         return false;
     *out = filter_reply;
     return true;
 }
-bool inter_mcu_get_modulator(WaveX::Protocol::InstModSyncMessage* out) {
+bool inter_mcu_get_modulator(WaveX::Protocol::VoiceModSyncMessage* out) {
     if (!respond_controls)
         return false;
     *out = envelope_reply;
@@ -235,21 +235,21 @@ TEST_F(PlayPageTest, RangeFollowsActiveSurfaceWithoutTransposingNotes) {
     EXPECT_EQ(std::string(page->contextLine()).find("C4-D#5 /"), 0u);
 }
 
-esp_err_t inter_mcu_send_instrument_arp(const WaveX::Protocol::InstArpOpMessage& request) {
-    if (request.op == WaveX::Protocol::INST_ARP_SET)
+esp_err_t inter_mcu_send_voice_arp(const WaveX::Protocol::VoiceArpOpMessage& request) {
+    if (request.op == WaveX::Protocol::VOICE_ARP_SET)
         arp_sets.push_back(request);
     if (!respond_arp)
         return ESP_OK;
     arp_reply.request_id = request.request_id;
     arp_reply.track = request.track;
-    if (request.op == WaveX::Protocol::INST_ARP_SET) {
+    if (request.op == WaveX::Protocol::VOICE_ARP_SET) {
         arp_reply.completed_request_id = request.request_id;
         arp_reply.value = request.value;
         ++arp_reply.revision;
     }
     return ESP_OK;
 }
-bool inter_mcu_get_instrument_arp(WaveX::Protocol::InstArpSyncMessage* out) {
+bool inter_mcu_get_voice_arp(WaveX::Protocol::VoiceArpSyncMessage* out) {
     *out = arp_reply;
     return respond_arp;
 }

@@ -45,8 +45,8 @@ R Scan(Memory& m, BankFile::Index& idx) {
     }
     return r;
 }
-std::unique_ptr<Wxi::InstrumentFile> Document() {
-    auto doc = std::make_unique<Wxi::InstrumentFile>();
+std::unique_ptr<Wxv::VoiceFile> Document() {
+    auto doc = std::make_unique<Wxv::VoiceFile>();
     std::strcpy(doc->name, "Layered keys");
     doc->tags = 3;
     doc->osc.zone_count = 2;
@@ -67,7 +67,7 @@ Memory Sparse() {
     EXPECT_EQ(w.Finish(), R::Done);
     return m;
 }
-TEST(BankFile, SparseSlotsReuseWxiAndKeepAllZonesAndModulators) {
+TEST(BankFile, SparseSlotsReuseWxvAndKeepAllZonesAndModulators) {
     auto m = Sparse();
     BankFile::Index idx;
     ASSERT_EQ(Scan(m, idx), R::Done);
@@ -75,7 +75,7 @@ TEST(BankFile, SparseSlotsReuseWxiAndKeepAllZonesAndModulators) {
     EXPECT_TRUE(idx.slots[0].used());
     EXPECT_TRUE(idx.slots[127].used());
     EXPECT_FALSE(idx.slots[1].used());
-    auto recalled = std::make_unique<Wxi::InstrumentFile>();
+    auto recalled = std::make_unique<Wxv::VoiceFile>();
     for (unsigned slot: {0u, 127u}) {
         m.pos = idx.slots[slot].offset;
         ASSERT_EQ(BankFile::ReadSlot(m.Io(), idx.slots[slot], *recalled), R::Done);
@@ -89,7 +89,7 @@ TEST(BankFile, ReadSlotRejectsMismatchedMetadataAndDoesNotReadPastItsBoundary) {
     auto m = Sparse();
     BankFile::Index idx;
     ASSERT_EQ(Scan(m, idx), R::Done);
-    auto out = std::make_unique<Wxi::InstrumentFile>();
+    auto out = std::make_unique<Wxv::VoiceFile>();
     auto wrong = idx.slots[0];
     wrong.name[0] = 'X';
     m.pos = wrong.offset;

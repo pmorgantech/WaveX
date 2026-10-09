@@ -56,7 +56,7 @@ class EmptyPage : public wavex_ui::UIPage {
 // Test-controlled context/health so the page's once-a-second callbacks can be
 // driven without a real backend.
 struct Fixture {
-    std::string instrument_ctx = "T1 / Kit";
+    std::string voice_ctx = "T1 / Kit";
     std::string sample_ctx = "2 resident";
     std::string diag_ctx = "link OK";
     bool diag_ok = true;
@@ -85,16 +85,16 @@ class MainMenuTest : public ::testing::Test {
         // bare item, purpose-only, purpose+context, and purpose+context+ok
         // (the health dot) - each optionally carrying a corner hint.
         page_->addItem(
-            "Project", "Tracks / Instruments / MIDI", {}, {}, [this]() { fx_.activated[0]++; });
+            "Project", "Tracks / Voices / MIDI", {}, {}, [this]() { fx_.activated[0]++; });
         page_->addItem(
             "Mixer", "Level / Pan / Mute", {}, {}, [this]() { fx_.activated[1]++; }, "MIXER");
         page_->addItem(
-            "Instrument",
+            "Voice",
             "Sample / Env / Amp",
-            [this]() { return fx_.instrument_ctx; },
+            [this]() { return fx_.voice_ctx; },
             {},
             [this]() { fx_.activated[2]++; },
-            "INSTRUMENT");
+            "VOICE");
         page_->addItem(
             "Play",
             "Pads / Keys",

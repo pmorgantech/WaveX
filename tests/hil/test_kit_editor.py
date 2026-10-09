@@ -84,12 +84,12 @@ def test_touch_kit_save_reload_preserves_samples_and_other_tracks(
     esp.home()
     esp.open_menu("Project")
     esp.softkey("Assign")
-    esp.wait_state(page="Instrument_Browser")
+    esp.wait_state(page="Voice_Browser")
     esp.softkey("Saved")
-    esp.wait_state(dir="/wavex/instruments", entries=lambda n: int(n) > 1)
-    esp.select_file(name + ".wxi")
+    esp.wait_state(dir="/wavex/voices", entries=lambda n: int(n) > 1)
+    esp.select_file(name + ".wxv")
     esp.wait_state(
-        sel=(name + ".wxi").replace(" ", "_"),
+        sel=(name + ".wxv").replace(" ", "_"),
         sk2="Load",
         sk2en=1,
         timeout=15,
@@ -103,7 +103,7 @@ def test_touch_kit_save_reload_preserves_samples_and_other_tracks(
     esp.softkey("Load")
     esp.wait_state(picker=1, sk0="Cancel")
     esp.softkey("Load")
-    esp.wait_state(timeout=15, status="Instrument_loaded")
+    esp.wait_state(timeout=15, status="Voice_loaded")
     esp.home()
     open_map(esp, int(esp.state()["track"]), False)
     esp.wait_state(

@@ -17,8 +17,8 @@ void statusStripCreate(lv_obj_t*) {}
 unsigned banks_opened = 0;
 unsigned bank_imports_opened = 0;
 uint8_t bank_import_slot = 0xFF;
-unsigned instrument_imports_opened = 0;
-uint8_t instrument_import_slot = 0xFF;
+unsigned voice_imports_opened = 0;
+uint8_t voice_import_slot = 0xFF;
 }  // namespace wavex_ui
 namespace {
 uint16_t pixels[1280 * 800];
@@ -229,9 +229,9 @@ std::shared_ptr<UIPage> createBankImportPage(uint8_t pool_slot) {
     bank_import_slot = pool_slot;
     return std::make_shared<Root>();
 }
-std::shared_ptr<UIPage> createInstrumentImportPage(uint8_t pool_slot) {
-    ++instrument_imports_opened;
-    instrument_import_slot = pool_slot;
+std::shared_ptr<UIPage> createVoiceImportPage(uint8_t pool_slot) {
+    ++voice_imports_opened;
+    voice_import_slot = pool_slot;
     return std::make_shared<Root>();
 }
 }  // namespace wavex_ui
@@ -397,10 +397,10 @@ TEST_F(PoolPageTest, ImportOffersFileOrBankForAnEmptyFocusedSlotAndCancelReturns
     Command("FOCUS 3");
     Press(1);
     Press(3);  // From file...
-    EXPECT_EQ(wavex_ui::instrument_imports_opened, 1u);
-    EXPECT_EQ(wavex_ui::instrument_import_slot, 2);
+    EXPECT_EQ(wavex_ui::voice_imports_opened, 1u);
+    EXPECT_EQ(wavex_ui::voice_import_slot, 2);
     EXPECT_TRUE(Has("poolmode=0"));
-    wavex_ui::UINavigator::instance().pop();  // the pushed instrument browser
+    wavex_ui::UINavigator::instance().pop();  // the pushed voice browser
 
     Command("FOCUS 3");
     Press(1);

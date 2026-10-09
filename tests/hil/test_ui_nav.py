@@ -9,7 +9,7 @@ def test_menu_encoder_and_select_reach_each_group(at_home):
     for item, page in (
         ("Sample", "Sample"),
         ("Play", "Play"),
-        ("Instrument", "Instrument"),
+        ("Voice", "Voice"),
     ):
         st = esp.open_menu(item)
         assert st["page"] == page, st

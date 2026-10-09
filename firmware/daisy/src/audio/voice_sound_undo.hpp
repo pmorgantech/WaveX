@@ -1,14 +1,14 @@
 #pragma once
-#include "instrument.hpp"
+#include "voice.hpp"
 #include <algorithm>
 namespace WaveX::AudioEngine {
 // Foreground-owned undo of sound settings. Sample/key maps have their own
 // assignment lifecycle: this snapshot holds no PCM pointers or Pool references.
-class InstrumentSoundUndo {
+class VoiceSoundUndo {
    public:
     bool Active() const { return active_; }
     void Apply() { active_ = false; }
-    void Capture(const Instrument& ins) {
+    void Capture(const Voice& ins) {
         if (active_)
             return;
         allocation_ = ins.allocation;
@@ -24,7 +24,7 @@ class InstrumentSoundUndo {
         osc_ = {o.level, o.pan, o.coarse_tune, o.fine_tune, o.keytrack, o.mono, o.playback};
         active_ = true;
     }
-    bool Revert(Instrument& ins) {
+    bool Revert(Voice& ins) {
         if (!active_)
             return false;
         ins.allocation = allocation_;
@@ -57,9 +57,9 @@ class InstrumentSoundUndo {
         uint8_t playback = 0;
     };
     Allocation::Policy allocation_;
-    InstrumentFilter filter_;
-    InstrumentEnv env_[3];
-    InstrumentLfo lfo_[2];
+    VoiceSoundFilter filter_;
+    VoiceEnv env_[3];
+    VoiceSoundLfo lfo_[2];
     ModSlot slots_[kMaxModSlots];
     OscSettings osc_;
     float gain_ = 1, pan_ = .5f;

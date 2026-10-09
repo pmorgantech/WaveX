@@ -29,7 +29,7 @@ void label(lv_obj_t* object, const char* text) {
 const char* errorText(uint8_t error) {
     switch (error) {
         case SEQ_FILE_OK:
-            return "Done. Your Track instruments and tempo are unchanged.";
+            return "Done. Your Track voices and tempo are unchanged.";
         case SEQ_FILE_BUSY:
             return "Another pattern operation is busy. Try again when it finishes.";
         case SEQ_FILE_BAD_NAME:

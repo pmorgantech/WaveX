@@ -3,7 +3,7 @@
 
 namespace WaveX::LfoControl {
 constexpr float kMinRateHz = .01f, kMaxRateHz = 100.f;
-// Append-only wire/WXI identities. Existing Instruments keep their durations.
+// Append-only wire/WXV identities. Existing Voices keep their durations.
 struct Division {
     const char* label;
     int8_t shift;  // cycles per quarter = 2^shift / divisor

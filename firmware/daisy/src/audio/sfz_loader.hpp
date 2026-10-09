@@ -7,12 +7,12 @@
 
 #include "spi_protocol/protocol.h"
 
-#include "instrument.hpp"
 #include "mod_matrix.hpp"
 #include "sample_edit_binding.hpp"
 #include "sample_pool.hpp"
+#include "voice.hpp"
 #include "voice_manager.hpp"
-#include "wxi/wxi.hpp"
+#include "wxv/wxv.hpp"
 #include <cstdint>
 
 class SampleMemMgr;
@@ -22,17 +22,17 @@ namespace AudioEngine {
 namespace SfzLoader {
 
 // Every imported sample is an ordinary Sample Pool entry, shared by path with
-// other imports. Instrument ownership retains dependencies independently of
+// other imports. Voice ownership retains dependencies independently of
 // Track bindings. The engine supplies the Sample Pool/allocator; this service
-// owns the foreground Instrument Pool, Track references and load state machine.
+// owns the foreground Voice Pool, Track references and load state machine.
 
 // Construct foreground scratch after SDRAM bring-up; false leaves storage
 // operations unavailable without touching external memory.
 void Reset(bool document_available = true);
-bool Begin(const WaveX::Protocol::InstOpMessage& request);
+bool Begin(const WaveX::Protocol::VoiceOpMessage& request);
 void Pump(SamplePool& pool, SampleMemMgr& memory, uint8_t* io_buffer, uint32_t io_buffer_bytes);
 bool Busy();
-// Project restore: private Instrument/Track tables plus staged Sample records
+// Project restore: private Voice/Track tables plus staged Sample records
 // with borrowed live PCM retained. Busy() covers the entire lease; normal
 // Pump/Begin cannot touch it. Queries keep reporting live state. The caller
 // freezes edits, owns candidate storage and drives only PumpProjectLoad. No editor undo,
@@ -40,13 +40,13 @@ bool Busy();
 enum class SampleMetadataAuthority { ProjectSnapshot, AssetSidecar };
 bool BeginProjectLoad(Tracks& candidate,
                       SampleMetadataAuthority metadata = SampleMetadataAuthority::ProjectSnapshot,
-                      bool retain_instruments = false);
+                      bool retain_voices = false);
 bool ProjectLoadActive();
 // Loads one Project table entry into the candidate Pool at that same slot number.
-bool BeginProjectInstrument(const char* path, uint8_t slot);
-uint32_t ProjectInstrumentId();
+bool BeginProjectVoice(const char* path, uint8_t slot);
+uint32_t ProjectVoiceId();
 void RefreshProjectOwnership(SamplePool& pool);
-bool BeginInstrumentSnapshot(uint32_t id, const char* destination);
+bool BeginVoiceSnapshot(uint32_t id, const char* destination);
 bool BeginProjectTrack(uint8_t track, const char* path);
 bool ProjectTrackBusy();
 uint8_t ProjectTrackError();
@@ -57,26 +57,26 @@ void CancelProjectTrack(SamplePool&, SampleMemMgr&);
 // of all prepared voice maps finish. A failed/cancelled session cannot commit.
 // Abort requires CancelProjectTrack first, then caller rolls back staged PCM.
 bool FinishProjectLoad(bool commit);
-// Stages one decoded WXI document under the private lease for `track` of the
+// Stages one decoded WXV document under the private lease for `track` of the
 // candidate; Bank import uses it through BeginProjectDocumentAt/Probe below.
-bool BeginProjectDocument(uint8_t track, const Wxi::InstrumentFile& document);
+bool BeginProjectDocument(uint8_t track, const Wxv::VoiceFile& document);
 // Bank import (architecture.md §5.3) under the same private lease, begun with
-// BeginProjectLoad(..., retain_instruments = true). DocumentAt stages one
+// BeginProjectLoad(..., retain_voices = true). DocumentAt stages one
 // decoded sound into a chosen empty candidate Pool slot and binds no Track.
 // ReleaseProjectSlot empties a candidate slot for replacement and returns the
 // Tracks that referenced it; AssignProjectTrack points a candidate Track at a
 // candidate slot. FinishPoolImport publishes the candidate Pool and the given
 // retargeted Tracks only, after the caller has stopped those Tracks.
-bool BeginProjectDocumentAt(const Wxi::InstrumentFile& document, uint8_t slot);
+bool BeginProjectDocumentAt(const Wxv::VoiceFile& document, uint8_t slot);
 uint16_t ReleaseProjectSlot(uint8_t slot);
 bool AssignProjectTrack(uint8_t track, uint8_t slot);
-bool FinishPoolImport(bool commit, const InstrumentSlotMask& slots, uint16_t retargeted);
+bool FinishPoolImport(bool commit, const VoiceSlotMask& slots, uint16_t retargeted);
 // Import preflight under the same lease: reads one WAV header per pump for a
 // document and changes no Pool, Track or memory. When ProjectTrackBusy() ends,
 // ForEachProbedSample visits each distinct dependency with its resident bytes
 // and whether the candidate Pool already holds it; ProbedMissingOrInvalid
 // reports files that would refuse the load.
-bool BeginProjectDocumentProbe(const Wxi::InstrumentFile& document);
+bool BeginProjectDocumentProbe(const Wxv::VoiceFile& document);
 using ProbedSampleVisitor = void (*)(void* context,
                                      const char* path,
                                      uint32_t bytes,
@@ -84,13 +84,13 @@ using ProbedSampleVisitor = void (*)(void* context,
 void ForEachProbedSample(void* context, ProbedSampleVisitor visit);
 bool ProbedMissingOrInvalid();
 // Sample memory a load may use, after the shared load reserve. Same formula
-// the loader applies to each Instrument, without reclaiming any Track's PCM.
+// the loader applies to each Voice, without reclaiming any Track's PCM.
 uint32_t FreeSampleBytes(SampleMemMgr& memory);
 // Replace complete set (architecture.md §5.3). `keep` lists path hashes of
 // samples the incoming set already uses; they stay resident throughout.
 // ReclaimableWorkingSet estimates what releasing every working sound frees.
 // ClearWorkingSet, with every Track already stopped and no load active,
-// removes every working Instrument and unassigns every Track, recording the
+// removes every working Voice and unassigns every Track, recording the
 // Pool slot each Track used, then frees samples nothing else retains (pins,
 // leases and retired voices hold theirs). ReleaseUnownedSamples later frees
 // kept samples that no loaded sound adopted.
@@ -107,15 +107,15 @@ void ReleaseUnownedSamples(SamplePool& pool,
                            SampleMemMgr& memory,
                            const uint32_t* keep,
                            uint16_t keep_count);
-// Preflight a Track snapshot without a temporary standalone WXI file. The
+// Preflight a Track snapshot without a temporary standalone WXV file. The
 // caller serializes all edits until its borrowed document is no longer used.
 bool BeginBankSnapshot(uint8_t track);
-// The same in-memory WXI snapshot for a working Instrument by identity, so an
+// The same in-memory WXV snapshot for a working Voice by identity, so an
 // unassigned sound can be written to a Bank (Save as Bank).
 bool BeginBankSnapshotId(uint32_t id);
-const Wxi::InstrumentFile& BankSnapshot();
-// Project-owned WXI copy. Uses normal sample admission, but does not rename
-// the live Instrument, apply its undo point, or emit an editor completion.
+const Wxv::VoiceFile& BankSnapshot();
+// Project-owned WXV copy. Uses normal sample admission, but does not rename
+// the live Voice, apply its undo point, or emit an editor completion.
 // Parent directory must already exist; destination is never overwritten.
 bool BeginProjectSnapshot(uint8_t track, const char* destination);
 uint8_t ProjectSnapshotError();  // meaningful after Busy() becomes false
@@ -127,21 +127,21 @@ bool ReplaceSampleEditBinding(SamplePool& pool,
                               const Zone& replacement,
                               bool edited);
 // Returns true only for a newly applied edit; caller republishes all LinkedTracks.
-WaveX::Protocol::InstOscSyncMessage ReadOscState(uint8_t track);
-WaveX::Protocol::InstEditSyncMessage ReadEditState(uint8_t track);
+WaveX::Protocol::VoiceOscSyncMessage ReadOscState(uint8_t track);
+WaveX::Protocol::VoiceEditSyncMessage ReadEditState(uint8_t track);
 Allocation::Override TrackAllocation(uint8_t track);
 WaveX::Protocol::AllocationSyncMessage ReadAllocationState(uint8_t track, uint8_t scope);
 bool OnAllocationOp(const WaveX::Protocol::AllocationOpMessage& request);
-bool OnEditOp(const WaveX::Protocol::InstEditOpMessage& request);
-WaveX::Protocol::InstArpSyncMessage ReadArpState(uint8_t track);
-bool OnArpOp(const WaveX::Protocol::InstArpOpMessage& request, bool external_busy = false);
-bool OnLfoOp(const WaveX::Protocol::InstLfoOpMessage& request);
-WaveX::Protocol::InstLfoSyncMessage ReadLfoState(uint8_t track);
-bool OnModOp(const WaveX::Protocol::InstModOpMessage& request);
-WaveX::Protocol::InstModSyncMessage ReadModState(uint8_t track);
-bool OnOscOp(const WaveX::Protocol::InstOscOpMessage& request);
-bool OnKeyMapOp(const WaveX::Protocol::InstKeyMapOpMessage& request);
-bool OnPadSoundOp(const WaveX::Protocol::InstPadSoundOpMessage& request);
+bool OnEditOp(const WaveX::Protocol::VoiceEditOpMessage& request);
+WaveX::Protocol::VoiceArpSyncMessage ReadArpState(uint8_t track);
+bool OnArpOp(const WaveX::Protocol::VoiceArpOpMessage& request, bool external_busy = false);
+bool OnLfoOp(const WaveX::Protocol::VoiceLfoOpMessage& request);
+WaveX::Protocol::VoiceLfoSyncMessage ReadLfoState(uint8_t track);
+bool OnModOp(const WaveX::Protocol::VoiceModOpMessage& request);
+WaveX::Protocol::VoiceModSyncMessage ReadModState(uint8_t track);
+bool OnOscOp(const WaveX::Protocol::VoiceOscOpMessage& request);
+bool OnKeyMapOp(const WaveX::Protocol::VoiceKeyMapOpMessage& request);
+bool OnPadSoundOp(const WaveX::Protocol::VoicePadSoundOpMessage& request);
 void OnTrackStateRequest(const WaveX::Protocol::TrackStateRequest& request);
 void PumpEditorReply();  // retained pad-map reply; main loop only
 bool TrackLoading(uint8_t track);
@@ -160,12 +160,12 @@ bool Load(const char* path,
           uint8_t* io_buffer,
           uint32_t io_buffer_bytes);
 
-// True when Track `track` holds ANY Instrument - imported from an .sfz or built
+// True when Track `track` holds ANY Voice - imported from an .sfz or built
 // on-device by BindSample() - i.e. when a note on it can resolve at all.
 bool TrackLoaded(uint8_t track);
 
 // The Tracks are the one note-resolution path (roadmap Phase 2.5 item 1): a
-// bare sample bound to a Track is a one-zone Instrument in it, not a second
+// bare sample bound to a Track is a one-zone Voice in it, not a second
 // registry beside it. Its zone spans the whole keyboard, pitch-tracks from
 // `root_note`, and takes filter/ADSR from the live params at trigger
 // (ZONE_FLAG_LIVE_FILTER_ENV) - exactly what the retired bare-WAV note path
@@ -179,24 +179,18 @@ bool TrackLoaded(uint8_t track);
 // Foreground identity APIs. Callers stop the destination Track before Assign.
 // Removing is allowed only for an unassigned sound with the expected revision.
 // Create and Duplicate place the sound in `slot`, which must be empty, or the
-// first free slot for kNoInstrument. Move exchanges two slots; no Track changes
+// first free slot for kNoVoice. Move exchanges two slots; no Track changes
 // sound, so no stop is needed. Rename bumps the sound's revision.
-const InstrumentPool* WorkingInstruments();
-uint32_t TrackInstrumentId(uint8_t track);
+const VoicePool* WorkingVoices();
+uint32_t TrackVoiceId(uint8_t track);
 uint16_t LinkedTracks(uint8_t track);
-bool AssignInstrument(SamplePool& pool, uint8_t track, uint32_t id, uint32_t revision);
-uint32_t CreateInstrument(SamplePool& pool,
-                          const char* name,
-                          InstrumentMode mode,
-                          uint8_t slot = kNoInstrument);
-uint32_t DuplicateInstrument(SamplePool& pool,
-                             uint32_t id,
-                             uint32_t revision,
-                             const char* name,
-                             uint8_t slot = kNoInstrument);
-bool RemoveInstrument(SamplePool& pool, SampleMemMgr& memory, uint32_t id, uint32_t revision);
-bool MoveInstrument(SamplePool& pool, uint32_t id, uint32_t revision, uint8_t slot);
-bool RenameInstrument(uint32_t id, uint32_t revision, const char* name);
+bool AssignVoice(SamplePool& pool, uint8_t track, uint32_t id, uint32_t revision);
+uint32_t CreateVoice(SamplePool& pool, const char* name, VoiceMode mode, uint8_t slot = kNoVoice);
+uint32_t DuplicateVoice(
+    SamplePool& pool, uint32_t id, uint32_t revision, const char* name, uint8_t slot = kNoVoice);
+bool RemoveVoice(SamplePool& pool, SampleMemMgr& memory, uint32_t id, uint32_t revision);
+bool MoveVoice(SamplePool& pool, uint32_t id, uint32_t revision, uint8_t slot);
+bool RenameVoice(uint32_t id, uint32_t revision, const char* name);
 // Digest of every Pool slot's identity and revision and every Track's sound;
 // the Pool view compares it to decide whether its cached pages are current.
 uint32_t PoolGeneration();
@@ -208,14 +202,14 @@ bool BindSample(SamplePool& pool,
 // Bytes the Pool would free if `track` released what it holds: samples only
 // this Track references and the user did not pin.
 uint32_t ReclaimableBytes(SamplePool& pool, uint8_t track);
-// Bare-sample id only for an unnamed, one-zone, full-range Quick Instrument;
-// named, sparse or split keyboard maps and drum Instruments return 0.
+// Bare-sample id only for an unnamed, one-zone, full-range Quick Voice;
+// named, sparse or split keyboard maps and drum Voices return 0.
 uint16_t BoundSample(uint8_t track);
 
 // Display name for what Track `track` holds: an import's .sfz basename, or - while
 // that import is still loading - the basename of the request in flight, so
-// the UI can name an Instrument before Commit stamps it. Never null; empty when
-// the Track holds nothing, or holds a Built instrument whose name is the
+// the UI can name a Voice before Commit stamps it. Never null; empty when
+// the Track holds nothing, or holds a Built voice whose name is the
 // bound sample's own metadata and already known to the frontend.
 const char* TrackName(uint8_t track);
 // A Pool sample is going away (the user unloaded it): drop every zone on
@@ -227,7 +221,7 @@ const char* TrackName(uint8_t track);
 // allocator that turns a handle into a pointer lives there.
 void SetLoadedSampleResolver(const SampleResolver& resolver);
 
-// Filter/envelope come from the Track's Instrument (or a zone that
+// Filter/envelope come from the Track's Voice (or a zone that
 // overrides it), so this takes no engine state.
 uint8_t ResolveNote(
     uint8_t track, uint8_t note, uint8_t velocity, VoiceTriggerParams* out, uint8_t max);
@@ -235,15 +229,15 @@ uint8_t ResolveNote(
 // Main-loop only: publish complete prepared zones, excluding loading Tracks.
 void PrepareSequencerVoices(SequencerVoiceMap& map, uint16_t tracks = 0xFFFFu);
 
-// Instrument-level filter and envelope (track-and-patch-model.md §3.2) -
+// Voice-level filter and envelope (track-and-patch-model.md §3.2) -
 // the defaults every zone follows unless it sets ZONE_FLAG_OWN_FILTER_ENV.
 // Main-loop only, like every other Tracks mutation here. These are what the
-// Instrument page's Filter and Env tabs edit, per Track, which is why they
+// Voice page's Filter and Env tabs edit, per Track, which is why they
 // take a track rather than writing one engine-wide value.
-bool SetInstrumentFilter(uint8_t track, const InstrumentFilter& filter);
-bool SetInstrumentEnv(uint8_t track, const InstrumentEnv& env);
-const InstrumentFilter* GetInstrumentFilter(uint8_t track);
-const InstrumentEnv* GetInstrumentEnv(uint8_t track);
+bool SetVoiceSoundFilter(uint8_t track, const VoiceSoundFilter& filter);
+bool SetVoiceEnv(uint8_t track, const VoiceEnv& env);
+const VoiceSoundFilter* GetVoiceSoundFilter(uint8_t track);
+const VoiceEnv* GetVoiceEnv(uint8_t track);
 void PrepareLiveParams(uint8_t track, VoiceLiveParams& live);
 
 // Modulation matrix (param-locks-and-modulation.md §9 stage 4). Main-loop
@@ -252,7 +246,7 @@ void PrepareLiveParams(uint8_t track, VoiceLiveParams& live);
 // returning false.
 //
 // GetModSlots is callback-only: it acquires a complete table into private
-// callback storage, independent of the main-loop Instrument record. A
+// callback storage, independent of the main-loop Voice record. A
 // published edit never mutates a table currently being evaluated. Reset()
 // initializes these mailboxes before audio starts.
 bool SetModSlot(uint8_t track, uint8_t mod_slot_index, const ModSlot& value);

@@ -8,7 +8,7 @@
 #include <cstring>
 namespace WaveX::AudioEngine {
 // Callback-owned phase and delayed-vibrato state. Settings are copied at
-// note admission, never borrowed from the foreground Instrument.
+// note admission, never borrowed from the foreground Voice.
 class VoiceLfo {
    public:
     static uint32_t BeatStep(float bpm, uint32_t sample_rate) {
@@ -22,7 +22,7 @@ class VoiceLfo {
         return LfoControl::CyclePhase(beat_phase, division);
     }
     WAVEX_ITCM_CODE_NAMED("lfo.Start")
-    void Start(const Protocol::InstLfoSettings& settings,
+    void Start(const Protocol::VoiceLfoSettings& settings,
                uint32_t sample_rate,
                float pitch_ratio,
                uint64_t frame_clock,
@@ -44,7 +44,7 @@ class VoiceLfo {
     // Changes the sound at its current phase and note age. Gate/free policy
     // takes effect at the next note admission; neither edit nor Revert retriggers.
     WAVEX_ITCM_CODE_NAMED("lfo.UpdateSettings")
-    void UpdateSettings(const Protocol::InstLfoSettings& settings,
+    void UpdateSettings(const Protocol::VoiceLfoSettings& settings,
                         uint32_t sample_rate,
                         float pitch_ratio) {
         if (ConfigurationMatches(settings, sample_rate, pitch_ratio))
@@ -84,7 +84,7 @@ class VoiceLfo {
     }
 
    private:
-    bool ConfigurationMatches(const Protocol::InstLfoSettings& settings,
+    bool ConfigurationMatches(const Protocol::VoiceLfoSettings& settings,
                               uint32_t sample_rate,
                               float pitch_ratio) const {
         return configured_ && configured_sample_rate_ == (sample_rate ? sample_rate : 48000) &&
@@ -93,7 +93,7 @@ class VoiceLfo {
                std::memcmp(&settings_, &settings, sizeof(settings)) == 0;
     }
     WAVEX_ITCM_CODE_NAMED("lfo.Configure")
-    void Configure(const Protocol::InstLfoSettings& settings,
+    void Configure(const Protocol::VoiceLfoSettings& settings,
                    uint32_t sample_rate,
                    float pitch_ratio) {
         // Physical voices commonly retrigger the same sound. Reuse only the
@@ -165,7 +165,7 @@ class VoiceLfo {
                 : 1.0f;
         value_ = wave * gain;
     }
-    Protocol::InstLfoSettings settings_;
+    Protocol::VoiceLfoSettings settings_;
     uint32_t configured_sample_rate_ = 0;
     float configured_pitch_ratio_ = 0;
     bool configured_ = false;

@@ -44,7 +44,7 @@ constexpr uint32_t kMinLoopFrames = 256;
 constexpr uint32_t kEditSettleMs = 80;
 
 // Longest region fade the page offers. Past a second this stops being a fade
-// on a sample and becomes an envelope, which is the instrument's job.
+// on a sample and becomes an envelope, which is the voice's job.
 constexpr uint16_t kMaxFadeMs = 1000;
 
 // Coalescing window for encoder-driven envelope requests. Long enough that a

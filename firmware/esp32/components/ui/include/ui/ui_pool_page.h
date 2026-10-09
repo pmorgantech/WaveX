@@ -7,7 +7,7 @@
 #include <array>
 
 namespace wavex_ui {
-// Sounds (UI v3): the Project's Instrument Pool as a 4x4 grid of numbered
+// Voices (UI v3): the Project's Voice Pool as a 4x4 grid of numbered
 // slots on eight pages, like Banks (architecture.md §5.3). Commands name the
 // sound they expect by identity and revision (MSG_POOL_OP), so a stale view is
 // refused rather than acting on whatever now occupies a slot. Assign picks a
@@ -18,7 +18,7 @@ class UIPoolPage : public UIPage {
     static constexpr uint8_t kPageSlots = WaveX::Protocol::POOL_PAGE_SLOTS;
     static constexpr uint8_t kPages = WaveX::Protocol::POOL_PAGES;
 
-    const char* name() const override { return "Sounds"; }
+    const char* name() const override { return "Voices"; }
     const char* contextLine() const override { return "The Project's 128 sounds"; }
     void onEnter(lv_obj_t* parent) override;
     void onExit() override;

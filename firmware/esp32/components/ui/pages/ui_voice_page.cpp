@@ -1,5 +1,5 @@
-// WaveX Instrument editor
-#include "ui/ui_instrument_page.h"
+// WaveX Voice editor
+#include "ui/ui_voice_page.h"
 
 #include <esp_log.h>
 #include <esp_random.h>
@@ -10,12 +10,12 @@
 #include "ui/current_track.h"
 #include "ui/ui_allocation_page.h"
 #include "ui/ui_global_lfo_page.h"
-#include "ui/ui_instrument_tags_page.h"
 #include "ui/ui_navigator.h"
 #include "ui/ui_pad_map_page.h"
 #include "ui/ui_palette.h"
 #include "ui/ui_sample_browser.h"
 #include "ui/ui_tab_group.h"
+#include "ui/ui_voice_tags_page.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -26,7 +26,7 @@ namespace wavex_ui {
 using namespace wavex_ui::palette;
 
 namespace {
-static const char* TAG = "UI_INSTRUMENT";
+static const char* TAG = "UI_VOICE";
 
 // The line keeps a pointer into page-owned storage. Install it for a newly
 // created widget, then invalidate only when the displayed points change.
@@ -49,13 +49,13 @@ constexpr uint8_t kParamFilterMode = 0xFC;      // page-local field, never a con
 constexpr uint8_t kParamFilterTopology = 0xFB;  // likewise: which filter renders the mode
 constexpr const char* filterModes[] = {"Low-pass", "High-pass", "Band-pass", "Notch"};
 constexpr const char* filterTopologies[] = {"SVF", "Ladder"};
-constexpr int kFilterTopologyMax = WaveX::Protocol::INST_FILTER_TOPOLOGY_COUNT - 1;
+constexpr int kFilterTopologyMax = WaveX::Protocol::VOICE_FILTER_TOPOLOGY_COUNT - 1;
 static_assert(sizeof(filterTopologies) / sizeof(filterTopologies[0]) == kFilterTopologyMax + 1,
               "one label per wire topology");
 constexpr uint8_t kParamFilterSlope = 0xFA;  // 12 or 24 dB, either topology
 constexpr uint8_t kParamFilterDrive = 0xF9;  // 0..100 %, either topology
 constexpr const char* filterSlopes[] = {"12 dB", "24 dB"};
-constexpr int kFilterSlopeMax = WaveX::Protocol::INST_FILTER_SLOPE_24;
+constexpr int kFilterSlopeMax = WaveX::Protocol::VOICE_FILTER_SLOPE_24;
 constexpr const char* envelopeFields[] = {"ATTACK", "DECAY", "SUSTAIN", "RELEASE"};
 constexpr const char* slotFields[] = {"SOURCE", "DEST", "DEPTH", "CURVE", "POLARITY"};
 constexpr uint8_t liveSources[] = {0, 1, 2, 15, 3, 16, 6, 17, 4, 7, 12, 13};
@@ -110,7 +110,7 @@ constexpr uint32_t kColInert = palette::kColDimmer;
 // cross the range without grinding. Matches the Play page's feel.
 constexpr int kParamStep = 65535 / 64;
 
-// Tab bar labels, in the same order as UIInstrumentPage::Stage. Kept short because
+// Tab bar labels, in the same order as UIVoicePage::Stage. Kept short because
 // the bar divides evenly - one long label shrinks every other tab's target.
 const char* const lfoFields[] = {"WAVE", "RATE", "SYNC", "RETRIGGER", "DELAY", "FADE", "FOLLOW"};
 const char* const kStageNames[] = {"Osc", "Env", "Amp", "Filter", "Mod", "LFO", "Tags"};
@@ -155,7 +155,7 @@ constexpr int kPanePadBottom = 20;
 
 }  // namespace
 
-int UIInstrumentPage::paramsForStage(Stage s, Param* out, int max) const {
+int UIVoicePage::paramsForStage(Stage s, Param* out, int max) const {
     int n = 0;
     auto add = [&](const char* label, uint8_t wire, int32_t value, const char* unit) {
         if (n < max) {
@@ -216,7 +216,7 @@ int UIInstrumentPage::paramsForStage(Stage s, Param* out, int max) const {
 
 // Captures the defaults from the chain description exactly once, so the page
 // and the engine start from the same numbers.
-void UIInstrumentPage::seedValues() {
+void UIVoicePage::seedValues() {
     for (int s = 0; s < kStageCount; ++s) {
         Param params[kMaxParams];
         const int n = paramsForStage(static_cast<Stage>(s), params, kMaxParams);
@@ -228,11 +228,11 @@ void UIInstrumentPage::seedValues() {
 }
 
 // Shared Track selection is also used by Play, Browser and Track pages.
-uint8_t UIInstrumentPage::currentTrack() const {
+uint8_t UIVoicePage::currentTrack() const {
     return display_track_;
 }
 
-void UIInstrumentPage::onEnter(lv_obj_t* parent) {
+void UIVoicePage::onEnter(lv_obj_t* parent) {
     lv_obj_clean(parent);
     display_track_ = getCurrentTrack();
     if (tags_page_)
@@ -267,7 +267,7 @@ void UIInstrumentPage::onEnter(lv_obj_t* parent) {
     lv_obj_set_style_pad_all(root_, 0, LV_PART_MAIN);
     lv_obj_remove_flag(root_, LV_OBJ_FLAG_SCROLLABLE);
 
-    // No in-page strip: the instrument name, Track and sample now ride the
+    // No in-page strip: the voice name, Track and sample now ride the
     // navigator's header via contextLine(), so the tabview gets the full
     // content area rather than 84px less.
     lv_obj_t* tab_host = lv_obj_create(root_);
@@ -283,7 +283,7 @@ void UIInstrumentPage::onEnter(lv_obj_t* parent) {
     for (int s = 0; s < kStageCount; ++s) {
         tab_body_[s] = tabGroupAddTab(tabview_, kStageNames[s]);
     }
-    lv_obj_add_event_cb(tabview_, &UIInstrumentPage::tabChangedCb, LV_EVENT_VALUE_CHANGED, this);
+    lv_obj_add_event_cb(tabview_, &UIVoicePage::tabChangedCb, LV_EVENT_VALUE_CHANGED, this);
 
     // Browse is a page action, not an eighth sound-editing stage. Keep it
     // beside the tabs without adding a fake tab to LVGL's tab count.
@@ -300,9 +300,7 @@ void UIInstrumentPage::onEnter(lv_obj_t* parent) {
     lv_obj_center(browse_label);
     lv_obj_add_event_cb(
         browse_button_,
-        [](lv_event_t* e) {
-            static_cast<UIInstrumentPage*>(lv_event_get_user_data(e))->openBrowser();
-        },
+        [](lv_event_t* e) { static_cast<UIVoicePage*>(lv_event_get_user_data(e))->openBrowser(); },
         LV_EVENT_CLICKED,
         this);
 
@@ -330,14 +328,14 @@ void UIInstrumentPage::onEnter(lv_obj_t* parent) {
     refreshBrowse();
 }
 
-void UIInstrumentPage::openBrowser() {
+void UIVoicePage::openBrowser() {
     if (!canLeave())
         return;
-    if (auto page = createInstrumentBrowserPage())
+    if (auto page = createVoiceBrowserPage())
         UINavigator::instance().push(page);
 }
 
-void UIInstrumentPage::refreshBrowse() {
+void UIVoicePage::refreshBrowse() {
     if (!browse_button_)
         return;
     const bool disabled = alive_ && draftActive();
@@ -349,13 +347,13 @@ void UIInstrumentPage::refreshBrowse() {
         lv_obj_remove_state(browse_button_, LV_STATE_DISABLED);
 }
 
-bool UIInstrumentPage::canLeave() {
+bool UIVoicePage::canLeave() {
     if (!draftActive() || !alive_)
         return true;
     refreshStatus("Updating sound...");
     return false;
 }
-void UIInstrumentPage::onExit() {
+void UIVoicePage::onExit() {
     if (tags_page_)
         tags_page_->onExit();
     tags_page_.reset();
@@ -392,15 +390,15 @@ void UIInstrumentPage::onExit() {
 // page entry is what this UI pays for (docs/roadmap.md).
 // A titled card with a plot area inside it, shared by the envelope and filter
 // curves. Returns the lv_line; the caller owns updating its points.
-lv_obj_t* UIInstrumentPage::buildCurvePane(lv_obj_t* parent,
-                                           int x,
-                                           int y,
-                                           int w,
-                                           int h,
-                                           const char* title,
-                                           const char* right,
-                                           lv_point_precise_t* pts,
-                                           int count) {
+lv_obj_t* UIVoicePage::buildCurvePane(lv_obj_t* parent,
+                                      int x,
+                                      int y,
+                                      int w,
+                                      int h,
+                                      const char* title,
+                                      const char* right,
+                                      lv_point_precise_t* pts,
+                                      int count) {
     lv_obj_t* card = lv_obj_create(parent);
     lv_obj_remove_style_all(card);
     lv_obj_set_pos(card, x, y);
@@ -448,10 +446,10 @@ lv_obj_t* UIInstrumentPage::buildCurvePane(lv_obj_t* parent,
     return line;
 }
 
-void UIInstrumentPage::buildStageRows(int stage) {
+void UIVoicePage::buildStageRows(int stage) {
     if (stage == static_cast<int>(Stage::Tags)) {
         if (!tags_page_) {
-            tags_page_ = createInstrumentTagsPage();
+            tags_page_ = createVoiceTagsPage();
             tags_page_->onEnter(tab_body_[stage]);
         }
         return;
@@ -584,7 +582,7 @@ void UIInstrumentPage::buildStageRows(int stage) {
 // sustain plateau, and release back to silence. The plateau is given a fixed
 // share of the width rather than a duration - sustain is a level, not a time,
 // so there is nothing truthful to scale its width by.
-void UIInstrumentPage::refreshEnvCurve() {
+void UIVoicePage::refreshEnvCurve() {
     if (!env_curve_ || !lv_obj_is_valid(env_curve_)) {
         return;
     }
@@ -624,7 +622,7 @@ void UIInstrumentPage::refreshEnvCurve() {
 
 // Illustrative mode/cutoff/resonance shape. This is not the engine's actual
 // transfer function or a measured response.
-void UIInstrumentPage::refreshFilterCurve() {
+void UIVoicePage::refreshFilterCurve() {
     if (!filter_curve_ || !lv_obj_is_valid(filter_curve_)) {
         return;
     }
@@ -674,8 +672,8 @@ void UIInstrumentPage::refreshFilterCurve() {
     setCurvePoints(filter_curve_, filter_pts_, next);
 }
 
-void UIInstrumentPage::tabChangedCb(lv_event_t* e) {
-    auto* self = static_cast<UIInstrumentPage*>(lv_event_get_user_data(e));
+void UIVoicePage::tabChangedCb(lv_event_t* e) {
+    auto* self = static_cast<UIVoicePage*>(lv_event_get_user_data(e));
     if (!self || !self->tabview_) {
         return;
     }
@@ -686,7 +684,7 @@ void UIInstrumentPage::tabChangedCb(lv_event_t* e) {
 // tapped the bar or the softkeys/encoder drove it. moveStage() sets the active
 // tab, which re-enters here through the event callback, so this has to be a
 // no-op when the stage has not actually changed.
-void UIInstrumentPage::selectStage(int stage) {
+void UIVoicePage::selectStage(int stage) {
     if (stage < 0 || stage >= kStageCount || stage == stage_) {
         return;
     }
@@ -713,13 +711,13 @@ void UIInstrumentPage::selectStage(int stage) {
     refreshHeader();
     refreshParams();
     UINavigator::instance().refreshSoftkeys();
-    ESP_LOGI(TAG, "Instrument -> %s", kStageNames[stage_]);
+    ESP_LOGI(TAG, "Voice -> %s", kStageNames[stage_]);
 }
 
 // Builds the string the navigator draws beside the page title. Held in a
 // member because UIPage::contextLine() hands back a pointer the navigator
 // copies immediately.
-void UIInstrumentPage::refreshHeader() {
+void UIVoicePage::refreshHeader() {
     WaveX::Protocol::TrackBindingMessage binding;
     const char* name = "Empty";
     if (inter_mcu_get_track_binding(currentTrack(), &binding)) {
@@ -748,7 +746,7 @@ void UIInstrumentPage::refreshHeader() {
     UINavigator::instance().refreshContext();
 }
 
-void UIInstrumentPage::refreshParams() {
+void UIVoicePage::refreshParams() {
     if (tagsStage())
         return;
     if (lfoStage()) {
@@ -797,7 +795,7 @@ void UIInstrumentPage::refreshParams() {
                 valueTileSetUnwired(tile,
                                     stage_ == static_cast<int>(Stage::Mod)
                                         ? "Modulation editor pending"
-                                        : "Instrument editor pending");
+                                        : "Voice editor pending");
             }
             continue;
         }
@@ -829,14 +827,14 @@ void UIInstrumentPage::refreshParams() {
     }
 }
 
-void UIInstrumentPage::refreshStatus(const char* text) {
+void UIVoicePage::refreshStatus(const char* text) {
     snprintf(status_, sizeof(status_), "%s", text ? text : "");
     refreshHeader();
 }
 
-void UIInstrumentPage::sendParam(const Param& p) {
+void UIVoicePage::sendParam(const Param& p) {
     if (p.wire_param == kParamNone) {
-        refreshStatus("This Instrument control is not implemented yet");
+        refreshStatus("This Voice control is not implemented yet");
         return;
     }
     if (p.wire_param == kParamOscillator || p.wire_param == kParamModulator)
@@ -852,10 +850,10 @@ void UIInstrumentPage::sendParam(const Param& p) {
                           : p.wire_param == WaveX::Protocol::PARAM_GAIN             ? 2
                                                                                     : 3;
     if (!sound_.Set(field, p.value))
-        refreshStatus("Instrument is not ready");
+        refreshStatus("Voice is not ready");
 }
 
-EncoderBindings UIInstrumentPage::encoderBindings() {
+EncoderBindings UIVoicePage::encoderBindings() {
     if (tagsStage())
         return {};
     EncoderBindings bindings;
@@ -892,7 +890,7 @@ EncoderBindings UIInstrumentPage::encoderBindings() {
                           "%.1f %%",
                           static_cast<double>(param.value) * 100 / 65535);
         binding.onSteps = [](void* owner, uint8_t parameter, int steps) {
-            auto& page = *static_cast<UIInstrumentPage*>(owner);
+            auto& page = *static_cast<UIVoicePage*>(owner);
             page.param_ = parameter;
             page.stepParam(steps, 4);
         };
@@ -900,7 +898,7 @@ EncoderBindings UIInstrumentPage::encoderBindings() {
     return bindings;
 }
 
-void UIInstrumentPage::stepParam(int steps, int divisor) {
+void UIVoicePage::stepParam(int steps, int divisor) {
     if (requested_action_ || track_change_pending_)
         return;
     Param params[kMaxParams];
@@ -910,7 +908,7 @@ void UIInstrumentPage::stepParam(int steps, int divisor) {
     }
     Param& p = params[param_];
     if (p.wire_param == kParamNone) {
-        refreshStatus("This Instrument control is not implemented yet");
+        refreshStatus("This Voice control is not implemented yet");
         return;
     }
     if (stage_ == static_cast<int>(Stage::Oscillator)) {
@@ -982,7 +980,7 @@ void UIInstrumentPage::stepParam(int steps, int divisor) {
                                                    : 1;
             const int low = !modulator_.Envelope() && field == 2 ? -32767 : 0;
             const int high = modulator_.Envelope() ? (field == 2 ? 1000 : 600000)
-                             : field == 1          ? WaveX::Protocol::INST_MOD_DEST_COUNT - 1
+                             : field == 1          ? WaveX::Protocol::VOICE_MOD_DEST_COUNT - 1
                              : field == 2          ? 32767
                              : field == 3          ? 2
                                                    : 1;
@@ -990,7 +988,7 @@ void UIInstrumentPage::stepParam(int steps, int divisor) {
                 static_cast<int64_t>(value) + static_cast<int64_t>(steps) * step, low, high));
             // Destination ids 7 and 8 are retired; stepping crosses them.
             if (!modulator_.Envelope() && field == 1 &&
-                !WaveX::Protocol::IsValidInstModDestination(static_cast<uint8_t>(value)))
+                !WaveX::Protocol::IsValidVoiceModDestination(static_cast<uint8_t>(value)))
                 value = steps < 0 ? 6 : 9;
         }
         modulator_.Set(field, value);
@@ -1026,7 +1024,7 @@ void UIInstrumentPage::stepParam(int steps, int divisor) {
 
 // Softkey/encoder stage movement drives the tab bar rather than a second piece
 // of state, so the bar always shows where the focus actually is.
-void UIInstrumentPage::moveStage(int delta) {
+void UIVoicePage::moveStage(int delta) {
     const int next = (stage_ + delta + kStageCount) % kStageCount;
     if (tabview_ && lv_obj_is_valid(tabview_)) {
         lv_tabview_set_active(tabview_, static_cast<uint32_t>(next), LV_ANIM_OFF);
@@ -1037,7 +1035,7 @@ void UIInstrumentPage::moveStage(int delta) {
     selectStage(next);
 }
 
-void UIInstrumentPage::moveParam(int delta) {
+void UIVoicePage::moveParam(int delta) {
     Param params[kMaxParams];
     const int n = paramsForStage(static_cast<Stage>(stage_), params, kMaxParams);
     if (n == 0) {
@@ -1047,7 +1045,7 @@ void UIInstrumentPage::moveParam(int delta) {
     refreshParams();
 }
 
-void UIInstrumentPage::onInput(const InputEvent& evt) {
+void UIVoicePage::onInput(const InputEvent& evt) {
     if (tagsStage() && tags_page_) {
         tags_page_->onInput(evt);
         return;
@@ -1087,7 +1085,7 @@ void UIInstrumentPage::onInput(const InputEvent& evt) {
     }
 }
 
-std::array<Softkey, NUM_SOFTKEYS> UIInstrumentPage::getSoftkeys() {
+std::array<Softkey, NUM_SOFTKEYS> UIVoicePage::getSoftkeys() {
     if (tagsStage() && tags_page_)
         return tags_page_->getSoftkeys();
     std::array<Softkey, NUM_SOFTKEYS> keys{};
@@ -1123,11 +1121,11 @@ std::array<Softkey, NUM_SOFTKEYS> UIInstrumentPage::getSoftkeys() {
                    navigating && modulator_.Index() < (env ? 2 : 7),
                    "Updating sound..."};
         keys[3] = {"Apply",
-                   [this] { soundAction(WaveX::Protocol::INST_EDIT_APPLY); },
+                   [this] { soundAction(WaveX::Protocol::VOICE_EDIT_APPLY); },
                    alive_ && sound_.Dirty() && !draftActive(),
                    "No edits"};
         keys[4] = {"Revert",
-                   [this] { soundAction(WaveX::Protocol::INST_EDIT_REVERT); },
+                   [this] { soundAction(WaveX::Protocol::VOICE_EDIT_REVERT); },
                    alive_ && sound_.Dirty() && !draftActive(),
                    "No edits"};
         keys[5] = env ? Softkey{"Mod",
@@ -1141,7 +1139,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIInstrumentPage::getSoftkeys() {
                                     UINavigator::instance().refreshSoftkeys();
                                 },
                                 alive_ && modulator_.Editable(),
-                                "Instrument is busy"};
+                                "Voice is busy"};
     }
     if (lfoStage()) {
         const bool navigating = !draftActive();
@@ -1154,11 +1152,11 @@ std::array<Softkey, NUM_SOFTKEYS> UIInstrumentPage::getSoftkeys() {
                    navigating && lfo_.Index() < 1,
                    "Updating sound..."};
         keys[3] = {"Apply",
-                   [this] { soundAction(WaveX::Protocol::INST_EDIT_APPLY); },
+                   [this] { soundAction(WaveX::Protocol::VOICE_EDIT_APPLY); },
                    alive_ && sound_.Dirty() && navigating,
                    "No edits"};
         keys[4] = {"Revert",
-                   [this] { soundAction(WaveX::Protocol::INST_EDIT_REVERT); },
+                   [this] { soundAction(WaveX::Protocol::VOICE_EDIT_REVERT); },
                    alive_ && sound_.Dirty() && navigating,
                    "No edits"};
         keys[5] = {"Global LFO",
@@ -1169,7 +1167,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIInstrumentPage::getSoftkeys() {
     return keys;
 }
 
-std::array<Softkey, NUM_SOFTKEYS> UIInstrumentPage::getShiftedSoftkeys() {
+std::array<Softkey, NUM_SOFTKEYS> UIVoicePage::getShiftedSoftkeys() {
     if (tagsStage() && tags_page_)
         return tags_page_->getSoftkeys();
     std::array<Softkey, NUM_SOFTKEYS> keys{};
@@ -1192,16 +1190,16 @@ std::array<Softkey, NUM_SOFTKEYS> UIInstrumentPage::getShiftedSoftkeys() {
         keys[4] = {oscillator_.Snapshot().playback == 0   ? "Use Held"
                    : oscillator_.Snapshot().playback == 1 ? "Use Mirage"
                                                           : "Use Interp",
-                   [this] { applyOscillator(WaveX::Protocol::INST_OSC_SET_PLAYBACK); },
+                   [this] { applyOscillator(WaveX::Protocol::VOICE_OSC_SET_PLAYBACK); },
                    ready && navigating,
                    "Updating sound..."};
     }
     keys[1] = {"Apply",
-               [this] { soundAction(WaveX::Protocol::INST_EDIT_APPLY); },
+               [this] { soundAction(WaveX::Protocol::VOICE_EDIT_APPLY); },
                alive_ && sound_.Dirty() && !draftActive(),
                "No edits"};
     keys[2] = {"Revert",
-               [this] { soundAction(WaveX::Protocol::INST_EDIT_REVERT); },
+               [this] { soundAction(WaveX::Protocol::VOICE_EDIT_REVERT); },
                alive_ && sound_.Dirty() && !draftActive(),
                "No edits"};
     keys[5] = {
@@ -1212,7 +1210,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIInstrumentPage::getShiftedSoftkeys() {
     return keys;
 }
 
-void UIInstrumentPage::onTrackChanged() {
+void UIVoicePage::onTrackChanged() {
     if (draftActive() && alive_) {
         track_change_pending_ = true;
         return;
@@ -1243,8 +1241,8 @@ void UIInstrumentPage::onTrackChanged() {
     refreshParams();
 }
 
-void UIInstrumentPage::tick(lv_timer_t* timer) {
-    auto* page = static_cast<UIInstrumentPage*>(lv_timer_get_user_data(timer));
+void UIVoicePage::tick(lv_timer_t* timer) {
+    auto* page = static_cast<UIVoicePage*>(lv_timer_get_user_data(timer));
     page->serviceOscillator();
     page->serviceModulator();
     page->serviceLfo();
@@ -1253,15 +1251,15 @@ void UIInstrumentPage::tick(lv_timer_t* timer) {
         page->onTrackChanged();
     page->refreshBrowse();
 }
-void UIInstrumentPage::readOscillator() {
+void UIVoicePage::readOscillator() {
     if (!alive_)
         return;
-    auto request = oscillator_.Request(nextId(), WaveX::Protocol::INST_OSC_GET);
+    auto request = oscillator_.Request(nextId(), WaveX::Protocol::VOICE_OSC_GET);
     if (inter_mcu_send_oscillator(request) == ESP_OK)
         oscillator_.Expect(request.request_id);
     read_at_ = lv_tick_get();
 }
-void UIInstrumentPage::serviceOscillator() {
+void UIVoicePage::serviceOscillator() {
     bool changed = false;
     const bool alive = inter_mcu_backend_link_alive();
     if (alive != alive_) {
@@ -1285,7 +1283,7 @@ void UIInstrumentPage::serviceOscillator() {
         }
     }
     const bool was_pending = oscillator_.Pending();
-    WaveX::Protocol::InstOscSyncMessage received;
+    WaveX::Protocol::VoiceOscSyncMessage received;
     if (alive_ && inter_mcu_get_oscillator(&received) && oscillator_.Accept(received)) {
         changed = true;
         if (was_pending && !oscillator_.Pending() && !received.error) {
@@ -1313,17 +1311,17 @@ void UIInstrumentPage::serviceOscillator() {
         readOscillator();
     if (alive_ && oscillator_.Ready() && oscillator_.Dirty() && !modulator_.Pending() &&
         !sound_.Pending() && !requested_action_ && !lfo_.Pending())
-        applyOscillator(WaveX::Protocol::INST_OSC_SET);
+        applyOscillator(WaveX::Protocol::VOICE_OSC_SET);
     if (changed) {
         refreshHeader();
         refreshParams();
         UINavigator::instance().refreshSoftkeys();
     }
 }
-void UIInstrumentPage::applyOscillator(uint8_t operation, uint8_t playback) {
+void UIVoicePage::applyOscillator(uint8_t operation, uint8_t playback) {
     if (!alive_ || !oscillator_.Ready() || !oscillator_.Editable() ||
-        (operation == WaveX::Protocol::INST_OSC_SET && !oscillator_.Dirty()) ||
-        (operation == WaveX::Protocol::INST_OSC_SET_PLAYBACK && draftActive()))
+        (operation == WaveX::Protocol::VOICE_OSC_SET && !oscillator_.Dirty()) ||
+        (operation == WaveX::Protocol::VOICE_OSC_SET_PLAYBACK && draftActive()))
         return;
     auto request = oscillator_.Request(nextId(), operation, playback);
     if (inter_mcu_send_oscillator(request) != ESP_OK) {
@@ -1336,7 +1334,7 @@ void UIInstrumentPage::applyOscillator(uint8_t operation, uint8_t playback) {
     refreshOscillator();
     UINavigator::instance().refreshSoftkeys();
 }
-void UIInstrumentPage::refreshOscillator() {
+void UIVoicePage::refreshOscillator() {
     const auto& state = oscillator_.Snapshot();
     for (uint8_t i = 0; i < 5; ++i) {
         auto& tile = tiles_[0][i];
@@ -1367,14 +1365,14 @@ void UIInstrumentPage::refreshOscillator() {
                           : oscillator_.Pending()  ? "Updating sound..."
                           : timed_out_             ? "Reply timed out; showing refreshed settings"
                           : !oscillator_.Valid()   ? "Reading oscillator..."
-                          : !state.valid           ? "Load an Instrument from Browse"
-                          : state.busy             ? "Instrument is busy"
-                          : oscillator_.Conflict() ? "Instrument changed; draft discarded"
+                          : !state.valid           ? "Load a Voice from Browse"
+                          : state.busy             ? "Voice is busy"
+                          : oscillator_.Conflict() ? "Voice changed; draft discarded"
                           : oscillator_.Dirty()    ? "Updating sound..."
                           : state.error            ? "Edit rejected; showing current settings"
                           : state.zones == 0
                               ? "Empty map: assign samples in Sample Map"
-                              : "Sound controls update held notes. Save a WXI copy from Pad Map.";
+                              : "Sound controls update held notes. Save a WXV copy from Pad Map.";
     char status[256];
     snprintf(status,
              sizeof(status),
@@ -1387,31 +1385,31 @@ void UIInstrumentPage::refreshOscillator() {
         lv_label_set_text(oscillator_status_, status);
 }
 
-void UIInstrumentPage::readSound() {
+void UIVoicePage::readSound() {
     if (!alive_)
         return;
-    const auto request = sound_.Request(nextId(), WaveX::Protocol::INST_EDIT_GET);
-    if (inter_mcu_send_instrument_edit(request) == ESP_OK) {
+    const auto request = sound_.Request(nextId(), WaveX::Protocol::VOICE_EDIT_GET);
+    if (inter_mcu_send_voice_edit(request) == ESP_OK) {
         sound_.Expect(request.request_id);
         if (requested_action_ && !sound_.Pending())
             action_read_id_ = request.request_id;
     }
     sound_read_at_ = lv_tick_get();
 }
-void UIInstrumentPage::sendSound(uint8_t op) {
+void UIVoicePage::sendSound(uint8_t op) {
     if (!alive_ || !sound_.Ready())
         return;
     const auto request = sound_.Request(nextId(), op);
-    if (inter_mcu_send_instrument_edit(request) != ESP_OK) {
+    if (inter_mcu_send_voice_edit(request) != ESP_OK) {
         refreshStatus("Send failed");
         return;
     }
     sound_.Sent(request.request_id, op);
     sound_pending_at_ = sound_read_at_ = lv_tick_get();
-    if (op == WaveX::Protocol::INST_EDIT_APPLY || op == WaveX::Protocol::INST_EDIT_REVERT)
+    if (op == WaveX::Protocol::VOICE_EDIT_APPLY || op == WaveX::Protocol::VOICE_EDIT_REVERT)
         action_read_id_ = 0;
 }
-void UIInstrumentPage::soundAction(uint8_t op) {
+void UIVoicePage::soundAction(uint8_t op) {
     if (!alive_ || draftActive() || !sound_.Dirty())
         return;
     requested_action_ = op;
@@ -1419,11 +1417,11 @@ void UIInstrumentPage::soundAction(uint8_t op) {
     readSound();  // A fresh revision includes the last preview in any tab.
     UINavigator::instance().refreshSoftkeys();
 }
-void UIInstrumentPage::serviceSound() {
+void UIVoicePage::serviceSound() {
     bool changed = false;
     const bool was_pending = sound_.Pending();
-    WaveX::Protocol::InstEditSyncMessage received;
-    if (alive_ && inter_mcu_get_instrument_edit(&received) && sound_.Accept(received)) {
+    WaveX::Protocol::VoiceEditSyncMessage received;
+    if (alive_ && inter_mcu_get_voice_edit(&received) && sound_.Accept(received)) {
         changed = true;
         if (was_pending && !sound_.Pending() && !received.error && !requested_action_) {
             lfo_.AdoptRevision(received.revision);
@@ -1473,19 +1471,19 @@ void UIInstrumentPage::serviceSound() {
     }
 }
 
-void UIInstrumentPage::readLfo() {
+void UIVoicePage::readLfo() {
     if (!alive_)
         return;
     const auto r = lfo_.Request(nextId(), true);
-    if (inter_mcu_send_instrument_lfo(r) == ESP_OK)
+    if (inter_mcu_send_voice_lfo(r) == ESP_OK)
         lfo_.Expect(r.request_id);
     lfo_read_at_ = lv_tick_get();
 }
-void UIInstrumentPage::serviceLfo() {
+void UIVoicePage::serviceLfo() {
     bool changed = false;
     const bool pending = lfo_.Pending();
-    WaveX::Protocol::InstLfoSyncMessage received;
-    if (alive_ && inter_mcu_get_instrument_lfo(&received) && lfo_.Accept(received)) {
+    WaveX::Protocol::VoiceLfoSyncMessage received;
+    if (alive_ && inter_mcu_get_voice_lfo(&received) && lfo_.Accept(received)) {
         changed = true;
         if (pending && !lfo_.Pending()) {
             if (!received.error) {
@@ -1508,9 +1506,9 @@ void UIInstrumentPage::serviceLfo() {
     if (alive_ && lfo_.Ready() && lfo_.Dirty() && !oscillator_.Pending() && !modulator_.Pending() &&
         !sound_.Pending() && !requested_action_) {
         const auto r = lfo_.Request(nextId());
-        if (!WaveX::Protocol::IsValidInstLfoOp(r)) {
+        if (!WaveX::Protocol::IsValidVoiceLfoOp(r)) {
             refreshStatus("Select a supported wave and sync");
-        } else if (inter_mcu_send_instrument_lfo(r) == ESP_OK) {
+        } else if (inter_mcu_send_voice_lfo(r) == ESP_OK) {
             lfo_.Sent(r.request_id);
             lfo_pending_at_ = lfo_read_at_ = now;
             changed = true;
@@ -1525,13 +1523,13 @@ void UIInstrumentPage::serviceLfo() {
         UINavigator::instance().refreshSoftkeys();
     }
 }
-void UIInstrumentPage::selectLfo(int index) {
+void UIVoicePage::selectLfo(int index) {
     if (index < 0 || index > 1 || !lfo_.Select(static_cast<uint8_t>(index)))
         return;
     refreshLfo();
     UINavigator::instance().refreshSoftkeys();
 }
-void UIInstrumentPage::refreshLfo() {
+void UIVoicePage::refreshLfo() {
     const char* waves[] = {"Sine", "Triangle", "Saw", "Square", "S & H"};
     for (int i = 0; i < 8; ++i) {
         auto& tile = tiles_[static_cast<int>(Stage::Lfo)][i];
@@ -1589,13 +1587,13 @@ void UIInstrumentPage::refreshLfo() {
     const auto& state = lfo_.Snapshot();
     refreshStatus(!alive_                          ? "Audio engine disconnected"
                   : !lfo_.Valid()                  ? "Reading LFO..."
-                  : !state.valid                   ? "Load an Instrument"
-                  : state.busy                     ? "Instrument is busy"
+                  : !state.valid                   ? "Load a Voice"
+                  : state.busy                     ? "Voice is busy"
                   : lfo_.Dirty() || lfo_.Pending() ? "Updating sound..."
                   : state.error                    ? "Edit rejected; current settings shown"
                                                    : "Route through Mod");
 }
-void UIInstrumentPage::readModulator() {
+void UIVoicePage::readModulator() {
     if (!alive_)
         return;
     const auto request = modulator_.Request(nextId(), true);
@@ -1603,10 +1601,10 @@ void UIInstrumentPage::readModulator() {
         modulator_.Expect(request.request_id);
     mod_read_at_ = lv_tick_get();
 }
-void UIInstrumentPage::serviceModulator() {
+void UIVoicePage::serviceModulator() {
     bool changed = false;
     const bool was_pending = modulator_.Pending();
-    WaveX::Protocol::InstModSyncMessage received;
+    WaveX::Protocol::VoiceModSyncMessage received;
     if (alive_ && inter_mcu_get_modulator(&received) && modulator_.Accept(received)) {
         changed = true;
         if (was_pending && !modulator_.Pending() && !received.error) {
@@ -1641,7 +1639,7 @@ void UIInstrumentPage::serviceModulator() {
         UINavigator::instance().refreshSoftkeys();
     }
 }
-void UIInstrumentPage::selectModulator(int index) {
+void UIVoicePage::selectModulator(int index) {
     if (index < 0 || index >= (modulator_.Envelope() ? 3 : 8))
         return;
     if (!modulator_.Select(modulator_.Envelope(), static_cast<uint8_t>(index)))
@@ -1654,11 +1652,11 @@ void UIInstrumentPage::selectModulator(int index) {
     refreshModulator();
     UINavigator::instance().refreshSoftkeys();
 }
-void UIInstrumentPage::applyModulator() {
+void UIVoicePage::applyModulator() {
     if (!alive_ || !modulator_.Ready() || !modulator_.Editable() || !modulator_.Dirty())
         return;
     const auto request = modulator_.Request(nextId());
-    if (!WaveX::Protocol::IsValidInstModOp(request)) {
+    if (!WaveX::Protocol::IsValidVoiceModOp(request)) {
         refreshStatus("Unsupported route; clear it before editing");
         return;
     }
@@ -1672,7 +1670,7 @@ void UIInstrumentPage::applyModulator() {
     refreshModulator();
     UINavigator::instance().refreshSoftkeys();
 }
-void UIInstrumentPage::refreshModulator() {
+void UIVoicePage::refreshModulator() {
     const bool env = modulator_.Envelope();
     for (int i = 0; i < (env ? 4 : 6); ++i) {
         char value[24];
@@ -1711,9 +1709,9 @@ void UIInstrumentPage::refreshModulator() {
                 snprintf(value,
                          sizeof(value),
                          "%s",
-                         v < WaveX::Protocol::INST_MOD_DEST_COUNT ? destinations[v] : "Pending");
-                fill = v < WaveX::Protocol::INST_MOD_DEST_COUNT
-                           ? static_cast<float>(v) / (WaveX::Protocol::INST_MOD_DEST_COUNT - 1)
+                         v < WaveX::Protocol::VOICE_MOD_DEST_COUNT ? destinations[v] : "Pending");
+                fill = v < WaveX::Protocol::VOICE_MOD_DEST_COUNT
+                           ? static_cast<float>(v) / (WaveX::Protocol::VOICE_MOD_DEST_COUNT - 1)
                            : 0;
             } else if (i == 3) {
                 snprintf(value, sizeof(value), "%+.1f", static_cast<double>(v) * 100 / 32767);
@@ -1752,14 +1750,14 @@ void UIInstrumentPage::refreshModulator() {
                           : modulator_.Pending()           ? "Updating sound..."
                           : mod_timed_out_                 ? "Reply timed out; settings refreshed"
                           : !modulator_.Valid()            ? "Reading..."
-                          : !state.valid                   ? "Load an Instrument"
-                          : state.busy                     ? "Instrument is busy"
-                          : modulator_.Conflict()          ? "Instrument changed; draft discarded"
+                          : !state.valid                   ? "Load a Voice"
+                          : state.busy                     ? "Voice is busy"
+                          : modulator_.Conflict()          ? "Voice changed; draft discarded"
                           : modulator_.Dirty()             ? "Updating sound..."
                           : state.error                    ? "Edit rejected; current settings shown"
                           : env && modulator_.Index() == 0 ? "Amp envelope"
                           : env                            ? "Route through Mod"
-                                                           : "Save a WXI copy from Pad Map";
+                                                           : "Save a WXV copy from Pad Map";
     char status[64];
     snprintf(status,
              sizeof(status),
@@ -1770,7 +1768,7 @@ void UIInstrumentPage::refreshModulator() {
     if (strcmp(status_, status))
         refreshStatus(status);
 }
-size_t UIInstrumentPage::consoleState(char* out, size_t cap, size_t len) {
+size_t UIVoicePage::consoleState(char* out, size_t cap, size_t len) {
     using namespace WaveX::Debug;
     len = AppendKvText(out, cap, len, "tab", kStageNames[stage_]);
     if (tagsStage() && tags_page_)
@@ -1827,7 +1825,7 @@ size_t UIInstrumentPage::consoleState(char* out, size_t cap, size_t len) {
         len = AppendKvInt(out, cap, len, fields[i], oscillator_.Value(i));
     return len;
 }
-bool UIInstrumentPage::consoleCommand(const char* args, char* reply, size_t cap) {
+bool UIVoicePage::consoleCommand(const char* args, char* reply, size_t cap) {
     if (tagsStage() && tags_page_ && std::strncmp(args, "TAB ", 4))
         return tags_page_->consoleCommand(args, reply, cap);
     if (requested_action_ || track_change_pending_)
@@ -1912,7 +1910,7 @@ bool UIInstrumentPage::consoleCommand(const char* args, char* reply, size_t cap)
         if (!alive_ || !oscillator_.Ready() || !oscillator_.Editable() || draftActive())
             return false;
         if (value != oscillator_.Snapshot().playback)
-            applyOscillator(WaveX::Protocol::INST_OSC_SET_PLAYBACK, static_cast<uint8_t>(value));
+            applyOscillator(WaveX::Protocol::VOICE_OSC_SET_PLAYBACK, static_cast<uint8_t>(value));
         snprintf(reply, cap, "ok");
         return true;
     }
@@ -1935,8 +1933,8 @@ bool UIInstrumentPage::consoleCommand(const char* args, char* reply, size_t cap)
     return true;
 }
 
-std::shared_ptr<UIPage> createInstrumentPage() {
-    return std::make_shared<UIInstrumentPage>();
+std::shared_ptr<UIPage> createVoicePage() {
+    return std::make_shared<UIVoicePage>();
 }
 
 }  // namespace wavex_ui

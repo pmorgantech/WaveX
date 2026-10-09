@@ -70,7 +70,7 @@ TEST(NoteGroupAdmission, OwnOnlyRejectionDiscardsTentativeLocalVictims) {
     EXPECT_EQ(groups[0].slots, 1u);
     EXPECT_EQ(groups[0].id, 1u);
     auto newcomer = Hit(1, 1, 0, StealFrom::OwnOnly);
-    newcomer.owner = {2, 0};  // same Track, a different loaded Instrument instance
+    newcomer.owner = {2, 0};  // same Track, a different loaded Voice instance
     Rejected(Planner::Build(groups, newcomer), Result::NoCapacity);
 }
 
