@@ -246,7 +246,6 @@ struct BankJobMetrics {
 BankJobMetrics DebugBankJobMetrics();
 #endif
 void OnMidiProgram(const WaveX::Protocol::MidiProgramMessage&);
-void OnBankSlotOp(const WaveX::Protocol::BankSlotOpMessage&);
 void OnBankImport(const WaveX::Protocol::BankImportMessage&);
 void OnBankExport(const WaveX::Protocol::BankExportMessage&);
 void OnBankOp(const WaveX::Protocol::BankOpMessage&);

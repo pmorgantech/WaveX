@@ -297,13 +297,30 @@ As built 2026-10-09:
   A Preset no Track plays can be edited but its Voices open only from the
   Voices page. Panel checks are open under HV-050 (050g).
 
-**Stage 6c — Bank.**
+**Stage 6c — Bank (built 2026-10-09).**
 
 - A Bank stores up to 128 Presets plus the Voices they reference (decision
   11), with each Voice saved once.
 - Import copies the chosen Presets and their Voices into free slots,
   remapping refs, using the existing preflight and memory-refusal rules.
 - Bank 3.0; older Banks are refused.
+
+As built 2026-10-09:
+
+- Bank 3.0 has Preset chunks (the Project file's Preset record, Voice
+  references as Voice-table indices) and a Voice table of embedded WXV
+  documents. The resident index stays 4,632 bytes. Voices no saved Preset names
+  are not saved; Save as Bank reports how many it left out.
+- Add copies Voices into free slots and never reuses a resident one (proving two
+  Voices identical costs a snapshot each). Replace and Replace complete set keep
+  each overwritten Preset's identity, so Tracks keep their Preset slot numbers.
+  Every mode refuses with a size report (Voice slots, Preset slots, memory,
+  Sample Pool records) before changing anything.
+- The Banks grid shows Preset names and types; the Presets page imports (Shift,
+  or Import... on an empty slot) and saves Banks. The Voices page lost its Bank
+  import and Export. The Bank Manager page and Store/Clear/slot copy/move are
+  gone; Open, New and Save copy live on the Banks grid. Protocol 23.
+- Tests are host only. Panel checks are open under HV-050 (050h).
 
 ### Stage 7 — UI model
 

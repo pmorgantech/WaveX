@@ -43,7 +43,6 @@ set(COMPONENT_SRCS
     "pages/ui_sequencer_page.cpp"
     "pages/ui_pattern_files_page.cpp"
     "pages/ui_project_files_page.cpp"
-    "pages/ui_bank_page.cpp"
     "pages/ui_bank_grid_page.cpp"
     "pages/ui_pool_page.cpp"
     "pages/ui_presets_page.cpp"

@@ -1022,7 +1022,7 @@ TEST_F(MessageDispatchTest, PlayheadIsReadOnlyAndRejectsMalformedRequests) {
 TEST_F(MessageDispatchTest, BankCommandsAreExactAndStorageLeaseBlocksMutations) {
     BankOpMessage request;
     request.request_id = 1;
-    request.op = BANK_CLEAR_COPY;
+    request.op = BANK_SAVE_COPY;
     auto* bytes = reinterpret_cast<const uint8_t*>(&request);
     for (size_t n = 0; n < sizeof(request); ++n)
         ProcessInterMcuMessage(MSG_BANK_OP, 1, bytes, n);
@@ -1067,22 +1067,16 @@ TEST_F(MessageDispatchTest, MidiProgramValidatesAndReachesForegroundAdmission) {
     EXPECT_EQ(GetDispatchRecord().midi_programs[0].channel, 15);
 }
 
-TEST_F(MessageDispatchTest, SlotTransferValidatesAndReachesBusyAdmission) {
-    BankSlotOpMessage request;
+// Bank 3.0 retired the slot copy/move message (0x85): it reaches no handler.
+TEST_F(MessageDispatchTest, RetiredBankSlotTransferMessageIsDropped) {
+    BankOpMessage request;
     request.request_id = 1;
-    request.source_slot = 127;
-    const auto* bytes = reinterpret_cast<const uint8_t*>(&request);
-    for (size_t size = 0; size < sizeof(request); ++size)
-        ProcessInterMcuMessage(MSG_BANK_SLOT_OP, 1, bytes, size);
-    EXPECT_TRUE(GetDispatchRecord().bank_slot_ops.empty());
-    request.destination_slot = 128;
-    Dispatch(MSG_BANK_SLOT_OP, request);
-    EXPECT_TRUE(GetDispatchRecord().bank_slot_ops.empty());
-    request.destination_slot = 0;
-    GetDispatchRecord().bank_busy = true;
-    Dispatch(MSG_BANK_SLOT_OP, request);
-    ASSERT_EQ(GetDispatchRecord().bank_slot_ops.size(), 1u);
-    EXPECT_EQ(GetDispatchRecord().bank_slot_ops[0].source_slot, 127);
+    request.op = BANK_RETIRED_COPY_SLOT;
+    std::vector<uint8_t> bytes(36, 0);
+    bytes[0] = 1;
+    ProcessInterMcuMessage(0x85, 1, bytes.data(), bytes.size());
+    Dispatch(MSG_BANK_OP, request);  // the retired op is not a valid Bank op either
+    EXPECT_TRUE(GetDispatchRecord().bank_ops.empty());
 }
 
 TEST_F(MessageDispatchTest, BankImportValidatesAndReachesBusyAdmission) {

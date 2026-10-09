@@ -82,7 +82,7 @@ class BankBrowserPage : public UIPage {
         keys[1] = {"Open name",
                    [this] { finish(typed_); },
                    WaveX::BankFile::ValidName(typed_),
-                   "Enter a Bank name in the Manager"};
+                   "Select a Bank in /wavex/banks"};
         keys[2] = {"Previous 20",
                    [this] { wavex_file_browser_move_page(browser_, -1); },
                    ready && browser_->selected_index > 0,
@@ -122,7 +122,7 @@ class BankBrowserPage : public UIPage {
         const auto* entry = wavex_file_browser_get_selected(browser_);
         if (entry && entry->is_directory) {
             // Bank files live directly in /wavex/banks. Portable-sample folders
-            // contain WAVs, not Banks; the parent row returns to the Manager.
+            // contain WAVs, not Banks; the parent row returns to the Banks grid.
             if (std::strcmp(entry->name, "..") == 0)
                 UINavigator::instance().pop();
             return;
@@ -133,7 +133,7 @@ class BankBrowserPage : public UIPage {
     }
     void finish(const char* name) {
         // Callback only stores the choice. Re-entry obtains fresh Bank revision
-        // before the Manager submits its existing correlated open operation.
+        // before the Banks grid submits its existing correlated open operation.
         selected_(name);
         UINavigator::instance().pop();
     }

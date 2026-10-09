@@ -85,7 +85,19 @@ namespace Protocol {
 //     their reserved byte into it. Layer 0 is the earlier behaviour.
 //     TrackStateRequest/Message (5/39 -> 6/40 B) append it too, so the Voice
 //     editor can name the Voice a layer plays.
-static const uint32_t PROTOCOL_VERSION = 22;
+// 23: Stage 6c of the Voice/Preset roadmap. A Bank stores Presets plus the Voices
+//     they reference (Bank file 3.0). MSG_BANK_IMPORT selects Bank *Preset* slots
+//     and `destination` is a Preset Pool slot; MSG_BANK_EXPORT selects Preset
+//     slots (empty = every Preset); MSG_BANK_IMPORT_RESULT lists each Preset's
+//     destination slot and appends the Voice and slot counts of the preflight
+//     (28 -> 28, 148 -> 152 B). MSG_BANK_OP loses Store/Clear copy (ops 4 and 5)
+//     and its `track` byte becomes reserved; MSG_BANK_SLOT_OP (0x85) and the
+//     slot copy/move ops (9, 10) are retired and their values reserved.
+//     MSG_BANK_STATUS reads a Preset slot: `voice` became `preset`, and it
+//     appends the Preset's type and ref count, the open Bank's Preset and Voice
+//     counts and the Voices the last Save as Bank left out (72 -> 80 B).
+//     BANK_PRESET_FULL (18) is added.
+static const uint32_t PROTOCOL_VERSION = 23;
 
 // Boot-local Pool IDs must never authorize work in another backend boot.
 inline bool SameBackendSession(uint64_t expected, uint64_t actual) {
@@ -253,17 +265,17 @@ enum MessageType : uint8_t {
     MSG_TRACK_OP = 0x63,              // E->D: one Track setting (track-and-patch-model.md §2)
     // Mixer (output-routing-and-mixer.md §4). 0x70-0x7F is the recording /
     // mix / scenes block reserved in features/inter-mcu-protocol.md.
-    MSG_REC_OP = 0x70,           // E->D: correlated recording session operation
-    MSG_REC_STATUS = 0x71,       // D->E: retained recording status and take identity
-    MSG_MIX_OP = 0x78,           // E->D: one mixer control change
-    MSG_MIX_METERS = 0x79,       // D->E: per-track peak, while the mixer page is open
-    MSG_MIX_STATE_REQ = 0x7B,    // E->D: correlated selected Track mix read
-    MSG_MIX_STATE = 0x7C,        // D->E: foreground-owned accepted mix settings
-    MSG_SCENE_OP = 0x7A,         // E->D: Project Scene store/recall/read
-    MSG_SCENE_STATUS = 0x7D,     // D->E: Scene slots and retained operation result
-    MSG_VOICE_EDIT_OP = 0x80,    // E->D: sound undo/apply/filter/amp
-    MSG_BANK_SLOT_OP = 0x85,     // E->D: explicit source/destination slot copy or move
-    MSG_BANK_OP = 0x82,          // E->D: named Bank copies, slot readback and Track recall
+    MSG_REC_OP = 0x70,         // E->D: correlated recording session operation
+    MSG_REC_STATUS = 0x71,     // D->E: retained recording status and take identity
+    MSG_MIX_OP = 0x78,         // E->D: one mixer control change
+    MSG_MIX_METERS = 0x79,     // D->E: per-track peak, while the mixer page is open
+    MSG_MIX_STATE_REQ = 0x7B,  // E->D: correlated selected Track mix read
+    MSG_MIX_STATE = 0x7C,      // D->E: foreground-owned accepted mix settings
+    MSG_SCENE_OP = 0x7A,       // E->D: Project Scene store/recall/read
+    MSG_SCENE_STATUS = 0x7D,   // D->E: Scene slots and retained operation result
+    MSG_VOICE_EDIT_OP = 0x80,  // E->D: sound undo/apply/filter/amp
+    // 0x85 reserved: retired Bank slot copy/move (protocol 23).
+    MSG_BANK_OP = 0x82,          // E->D: Bank open/new/copy and Preset-slot readback
     MSG_MIDI_PROGRAM = 0x84,     // E->D: channel-routed MIDI Program Change
     MSG_BANK_STATUS = 0x83,      // D->E: stable slot and retained operation outcome
     MSG_VOICE_EDIT_SYNC = 0x81,  // D->E: audible sound and retained undo state
@@ -284,9 +296,9 @@ enum MessageType : uint8_t {
     MSG_SAMPLE_LOAD_REQ = 0x95,  // Correlated resident load, payload version 1
     MSG_SAMPLE_LOAD_REPLY = 0x96,
     // 0x97/0x98 reserved: retired Bank Select map (protocol 14).
-    MSG_BANK_IMPORT = 0x99,         // E->D: copy selected Bank slots into the Voice Pool
-    MSG_BANK_IMPORT_RESULT = 0x9A,  // D->E: destination slot of every imported sound
-    MSG_BANK_EXPORT = 0x9B,         // E->D: save Voice Pool slots as a new Bank
+    MSG_BANK_IMPORT = 0x99,         // E->D: copy selected Bank Presets (and their Voices) in
+    MSG_BANK_IMPORT_RESULT = 0x9A,  // D->E: destination Preset slot of every imported Preset
+    MSG_BANK_EXPORT = 0x9B,         // E->D: save Presets and their Voices as a new Bank
     MSG_USB_STORAGE_OP = 0x9C,
     MSG_USB_STORAGE_STATUS = 0x9D,
     MSG_SAMPLE_PROCESS_OP = 0x9E,
@@ -2353,24 +2365,25 @@ inline bool IsValidProjectStatus(const ProjectStatusMessage& m) {
 }
 
 // Bank commands operate on one foreground-owned, immutable named file at a
-// time. Store/Clear publish a NEW Bank copy. GET reads one stable slot and
-// retained completion; it never replays a mutation after a lost reply.
+// time. GET reads one stable Preset slot and the retained completion; it never
+// replays a mutation after a lost reply. A Bank holds up to 128 numbered Preset
+// slots plus the Voices those Presets reference, each stored once (Bank 3.0).
 enum BankOpCode : uint8_t {
     BANK_GET = 0,
     BANK_NEW,
     BANK_OPEN,
     BANK_SAVE_COPY,
-    BANK_STORE_COPY,
-    BANK_CLEAR_COPY,
-    BANK_RETIRED_RECALL,   // 6: selected-Track recall, retired 2026-10-07; value reserved
-    BANK_RETIRED_PRELOAD,  // 7: sample preload, retired 2026-10-07; value reserved
-    BANK_PROGRAM_RECALL,   // status only; initiated by MSG_MIDI_PROGRAM
-    BANK_COPY_SLOT,        // MSG_BANK_SLOT_OP only
-    BANK_MOVE_SLOT,
-    BANK_IMPORT_ADD,      // MSG_BANK_IMPORT only: own slot number if free, else first free
-    BANK_IMPORT_REPLACE,  // MSG_BANK_IMPORT only: same slot numbers; needs BANK_CONFIRM_REPLACE
-    BANK_IMPORT_ALL,      // MSG_BANK_IMPORT only: the Pool becomes the whole Bank; needs confirm
-    BANK_EXPORT           // MSG_BANK_EXPORT only: Save as Bank / Export selected
+    BANK_RETIRED_STORE_COPY,  // 4: Track -> Bank slot, retired by Bank 3.0; value reserved
+    BANK_RETIRED_CLEAR_COPY,  // 5: retired by Bank 3.0; value reserved
+    BANK_RETIRED_RECALL,      // 6: selected-Track recall, retired 2026-10-07; value reserved
+    BANK_RETIRED_PRELOAD,     // 7: sample preload, retired 2026-10-07; value reserved
+    BANK_PROGRAM_RECALL,      // status only; initiated by MSG_MIDI_PROGRAM
+    BANK_RETIRED_COPY_SLOT,   // 9: retired by Bank 3.0; value reserved
+    BANK_RETIRED_MOVE_SLOT,   // 10: retired by Bank 3.0; value reserved
+    BANK_IMPORT_ADD,          // MSG_BANK_IMPORT only: own Preset slot if free, else first free
+    BANK_IMPORT_REPLACE,      // MSG_BANK_IMPORT only: same Preset slots; needs BANK_CONFIRM_REPLACE
+    BANK_IMPORT_ALL,          // MSG_BANK_IMPORT only: both pools become the Bank; needs confirm
+    BANK_EXPORT               // MSG_BANK_EXPORT only: Save as Bank
 };
 enum BankError : uint8_t {
     BANK_OK = 0,
@@ -2389,8 +2402,9 @@ enum BankError : uint8_t {
     BANK_STALE,
     BANK_CONFIRM_REQUIRED,
     BANK_BAD_SLOT,
-    BANK_POOL_FULL,  // too few free Voice Pool slots for an import
-    BANK_PARTIAL     // BANK_IMPORT_ALL: the outgoing set was released, some slots failed
+    BANK_POOL_FULL,    // too few free Voice Pool slots for an import
+    BANK_PARTIAL,      // BANK_IMPORT_ALL: the outgoing set was released, some entries failed
+    BANK_PRESET_FULL,  // too few free Preset Pool slots for an Add import
 };
 constexpr uint8_t BANK_CONFIRM_REPLACE = 1;
 constexpr uint8_t BANK_WITH_SAMPLES = 2;  // BANK_SAVE_COPY only
@@ -2398,41 +2412,31 @@ struct BankOpMessage {
     uint32_t request_id = 0;
     uint32_t revision = 0;
     uint8_t op = BANK_GET;
-    uint8_t slot = 0;  // stable 0..127, shown as 1..128
-    uint8_t track = 0;
+    uint8_t slot = 0;  // stable Preset slot 0..127, shown as 1..128
+    uint8_t reserved = 0;
     uint8_t flags = 0;
     char name[24]{};  // Open source or new destination; never a path
 } __attribute__((packed));
-struct BankSlotOpMessage {
-    uint32_t request_id = 0;
-    uint32_t revision = 0;
-    uint8_t op = BANK_COPY_SLOT;
-    uint8_t source_slot = 0;
-    uint8_t destination_slot = 0;
-    uint8_t flags = 0;
-    char name[24]{};  // new Bank name; the source Bank is preserved
-} __attribute__((packed));
-static_assert(sizeof(BankSlotOpMessage) == 36, "Bank slot operation wire size");
-inline bool IsValidBankSlotOp(const BankSlotOpMessage& m) {
-    return m.request_id && (m.op == BANK_COPY_SLOT || m.op == BANK_MOVE_SLOT) &&
-           m.source_slot < 128 && m.destination_slot < 128 && !(m.flags & ~BANK_CONFIRM_REPLACE);
-}
-// Selected slots of the open Bank, copied into the Project's Voice Pool
-// (architecture.md §5.3). Bit n of selection[n / 32] selects Bank slot n.
+// Selected Preset slots of the open Bank, copied with the Voices they reference
+// into the Project's Preset Pool and Voice Pool (architecture.md §5.3, roadmap
+// decision 11). Bit n of selection[n / 32] selects Bank Preset slot n.
 // Add and Replace stage the whole selection privately and commit all or
 // nothing. BANK_IMPORT_ALL ignores the selection (send it empty): after a
-// preflight it releases every working sound and loads every occupied Bank
-// slot at its own number, one sound at a time; late failures are listed.
-// Add with `destination` set copies exactly one selected Bank slot into that
-// Pool slot, which must be empty (BANK_STALE otherwise); BANK_IMPORT_NONE keeps
-// the own-number-else-first-free placement.
+// preflight it replaces the whole Preset Pool and Voice Pool with the Bank,
+// loading Voice by Voice; late failures are listed.
+// Add places a Preset at its own slot number when free, else the first free
+// slot; Replace overwrites the same slot numbers (Tracks keep their slot
+// numbers) and needs BANK_CONFIRM_REPLACE. Voices always land in free Voice Pool
+// slots; none is reused. Add with `destination` set copies exactly one selected
+// Bank Preset into that Preset Pool slot, which must be empty (BANK_STALE
+// otherwise); BANK_IMPORT_NONE keeps the own-number-else-first-free placement.
 constexpr uint8_t BANK_IMPORT_NONE = 0xFF;
 struct BankImportMessage {
     uint32_t request_id = 0;
     uint32_t revision = 0;  // Bank revision the selection was made against
     uint8_t op = BANK_IMPORT_ADD;
     uint8_t flags = 0;                       // BANK_CONFIRM_REPLACE only
-    uint8_t destination = BANK_IMPORT_NONE;  // BANK_IMPORT_ADD of one slot only
+    uint8_t destination = BANK_IMPORT_NONE;  // BANK_IMPORT_ADD of one Preset only
     uint8_t reserved = 0;
     uint32_t selection[4]{};
 } __attribute__((packed));
@@ -2450,10 +2454,12 @@ inline bool IsValidBankImport(const BankImportMessage& m) {
            (m.destination == BANK_IMPORT_NONE ||
             (m.op == BANK_IMPORT_ADD && m.destination < 128 && count == 1));
 }
-// Save as Bank (empty selection: every occupied Pool slot) or Export selected:
-// bit n of selection[n / 32] selects Voice Pool slot n, written to the
-// same Bank slot number in a new Bank named `name`. Existing files are never
-// replaced. On success the new Bank becomes the open Bank.
+// Save as Bank: writes every occupied Preset (empty selection) or the selected
+// Preset slots, each at the same slot number of a new Bank named `name`,
+// together with each Voice they reference once. Voices no saved Preset
+// references are not written; the status reports how many were left out.
+// Existing files are never replaced. On success the new Bank becomes the open
+// Bank. Bit n of selection[n / 32] selects Preset slot n.
 struct BankExportMessage {
     uint32_t request_id = 0;
     uint32_t revision = 0;
@@ -2468,30 +2474,38 @@ inline bool IsValidBankExport(const BankExportMessage& m) {
            m.name[0] && std::memchr(m.name, 0, sizeof(m.name));
 }
 // Sent once when an accepted import completes, after its MSG_BANK_STATUS.
-// destination[n] is the Voice Pool slot that received Bank slot n, or
+// destination[n] is the Preset Pool slot that received Bank Preset slot n, or
 // 0xFF when slot n was not imported (not selected, or the import failed).
-// Informational: the Pool itself remains the authority after a lost reply.
+// Informational: the Pools themselves remain the authority after a lost reply.
 // The preflight fields estimate the selection's new sample audio (bytes and
 // distinct files not already resident) against what was free when it began;
-// all four are zero if the preflight did not complete.
+// all four are zero if the preflight did not complete. voices_needed and
+// presets_needed count what the selection adds (BANK_POOL_FULL and
+// BANK_PRESET_FULL report them against voices_free and presets_free); `voices`
+// is how many Voices the import copied into the Voice Pool.
 struct BankImportResultMessage {
     uint32_t request_id = 0;
     uint8_t op = BANK_IMPORT_ADD;
     uint8_t error = BANK_OK;
-    uint8_t moved = 0;  // imported sounds whose destination differs from their Bank slot
-    uint8_t reserved = 0;
+    uint8_t moved = 0;   // imported Presets whose destination differs from their Bank slot
+    uint8_t voices = 0;  // Voices copied into the Voice Pool
     uint32_t needed_bytes = 0;
     uint32_t available_bytes = 0;
     uint16_t new_samples = 0;
     uint16_t free_samples = 0;
+    uint8_t voices_needed = 0;
+    uint8_t voices_free = 0;
+    uint8_t presets_needed = 0;
+    uint8_t presets_free = 0;
     uint8_t destination[128];
     BankImportResultMessage() { std::memset(destination, BANK_IMPORT_NONE, sizeof(destination)); }
 } __attribute__((packed));
-static_assert(sizeof(BankImportResultMessage) == 148, "Bank import result wire size");
+static_assert(sizeof(BankImportResultMessage) == 152, "Bank import result wire size");
 inline bool IsValidBankImportResult(const BankImportResultMessage& m) {
     if (!m.request_id ||
         (m.op != BANK_IMPORT_ADD && m.op != BANK_IMPORT_REPLACE && m.op != BANK_IMPORT_ALL) ||
-        m.error > BANK_PARTIAL || m.reserved)
+        m.error > BANK_PRESET_FULL || m.voices > 128 || m.voices_needed > 128 ||
+        m.voices_free > 128 || m.presets_needed > 128 || m.presets_free > 128)
         return false;
     const bool placed = m.error == BANK_OK || (m.error == BANK_PARTIAL && m.op == BANK_IMPORT_ALL);
     unsigned moved = 0;
@@ -2514,28 +2528,38 @@ struct BankStatusMessage {
     uint8_t error = BANK_OK;
     uint8_t active_op = BANK_GET;
     uint8_t completed_op = BANK_GET;
-    uint8_t slot = 0;
-    uint8_t occupied = 0;
+    uint8_t slot = 0;      // the Preset slot this readback describes
+    uint8_t occupied = 0;  // that slot holds a Preset
     uint8_t loaded = 0;
     uint8_t blocked = 0;  // another storage owner; readback remains available
     char name[24]{};
-    char voice[24]{};
+    char preset[24]{};        // name of the Preset at `slot`
+    uint8_t preset_type = 0;  // PresetTypeWire of that Preset
+    uint8_t preset_refs = 0;  // Voice references in its stack
+    uint8_t presets = 0;      // Presets in the open Bank
+    uint8_t voices = 0;       // Voices in the open Bank's table
+    uint8_t omitted = 0;      // the last Save as Bank: Voices left out (no saved Preset names them)
+    uint8_t reserved[3]{};
 } __attribute__((packed));
-static_assert(sizeof(BankOpMessage) == 36 && sizeof(BankStatusMessage) == 72, "Bank wire sizes");
+static_assert(sizeof(BankOpMessage) == 36 && sizeof(BankStatusMessage) == 80, "Bank wire sizes");
 inline bool IsValidBankOp(const BankOpMessage& m) {
-    return m.request_id && m.op <= BANK_CLEAR_COPY && m.slot < 128 && m.track < 16 &&
-           !(m.flags & ~(BANK_CONFIRM_REPLACE | BANK_WITH_SAMPLES)) &&
+    return m.request_id &&
+           (m.op == BANK_GET || m.op == BANK_NEW || m.op == BANK_OPEN || m.op == BANK_SAVE_COPY) &&
+           m.slot < 128 && !m.reserved && !(m.flags & ~BANK_WITH_SAMPLES) &&
            (!(m.flags & BANK_WITH_SAMPLES) || m.op == BANK_SAVE_COPY);
 }
 inline bool IsValidBankStatus(const BankStatusMessage& m) {
-    bool name_end = false, voice_end = false;
+    bool name_end = false, preset_end = false;
     for (char c: m.name)
         name_end |= c == 0;
-    for (char c: m.voice)
-        voice_end |= c == 0;
+    for (char c: m.preset)
+        preset_end |= c == 0;
     return m.request_id && m.revision && m.busy <= 1 && m.blocked <= 1 && m.loaded <= 1 &&
-           m.occupied <= m.loaded && m.slot < 128 && m.error <= BANK_PARTIAL &&
-           m.active_op <= BANK_EXPORT && m.completed_op <= BANK_EXPORT && name_end && voice_end &&
+           m.occupied <= m.loaded && m.slot < 128 && m.error <= BANK_PRESET_FULL &&
+           m.active_op <= BANK_EXPORT && m.completed_op <= BANK_EXPORT && name_end && preset_end &&
+           m.preset_type <= 1 && m.preset_refs <= kMaxPresetRefs && m.presets <= 128 &&
+           m.voices <= 128 && m.omitted <= 128 && !m.reserved[0] && !m.reserved[1] &&
+           !m.reserved[2] &&
            (m.busy ? m.active_request_id != 0 && m.active_op != BANK_GET
                    : m.active_request_id == 0);
 }
@@ -4547,8 +4571,6 @@ inline const char* MessageTypeName(uint8_t type) {
             return "SEQ_SLOT_OP";
         case MSG_SEQ_SLOT_STATUS:
             return "SEQ_SLOT_STATUS";
-        case MSG_BANK_SLOT_OP:
-            return "BANK_SLOT_OP";
         case MSG_BANK_IMPORT:
             return "BANK_IMPORT";
         case MSG_BANK_IMPORT_RESULT:

@@ -7,10 +7,9 @@
 #include "inter_mcu.h"
 #include "ui/current_track.h"
 #include "ui/preset_bridge.h"
-#include "ui/ui_bank_grid_page.h"
 #include "ui/ui_navigator.h"
+#include "ui/ui_presets_page.h"
 
-#include "wxcf/bank_file.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -255,34 +254,7 @@ bool UIPoolPage::known(uint8_t slot) const {
 }
 bool UIPoolPage::ready() const {
     return alive_ && page_generation_[page_] == generation_ && generation_ &&
-           since(received_at_) < kFreshMs && !pending_id_ && !export_id_;
-}
-bool UIPoolPage::selected(uint8_t slot) const {
-    return slot < kSlots && ((selection_[slot / 32] >> (slot % 32)) & 1u);
-}
-void UIPoolPage::setSelected(uint8_t slot, bool on) {
-    if (slot >= kSlots)
-        return;
-    const uint32_t bit = 1u << (slot % 32);
-    selection_[slot / 32] = on ? selection_[slot / 32] | bit : selection_[slot / 32] & ~bit;
-}
-uint8_t UIPoolPage::selectedCount() const {
-    uint8_t count = 0;
-    for (uint8_t slot = 0; slot < kSlots; ++slot)
-        count += selected(slot);
-    return count;
-}
-bool UIPoolPage::pageSelected() const {
-    bool any = false;
-    for (uint8_t i = 0; i < kPageSlots; ++i) {
-        const uint8_t slot = static_cast<uint8_t>(page_ * kPageSlots + i);
-        if (occupied(slot)) {
-            if (!selected(slot))
-                return false;
-            any = true;
-        }
-    }
-    return any;
+           since(received_at_) < kFreshMs && !pending_id_;
 }
 void UIPoolPage::setMessage(const char* text) {
     std::snprintf(message_, sizeof(message_), "%s", text);
@@ -337,12 +309,8 @@ void UIPoolPage::absorb(const PoolPageMessage& received) {
         generation_ = received.generation;  // every other cached page is now stale
         UINavigator::instance().refreshSoftkeys();
     }
-    for (uint8_t i = 0; i < kPageSlots; ++i) {
-        const uint8_t slot = static_cast<uint8_t>(received.page * kPageSlots + i);
-        slots_[slot] = received.entries[i];
-        if (!received.entries[i].id)
-            setSelected(slot, false);
-    }
+    for (uint8_t i = 0; i < kPageSlots; ++i)
+        slots_[received.page * kPageSlots + i] = received.entries[i];
     page_generation_[received.page] = received.generation;
     count_ = received.count;
     received_at_ = lv_tick_get();
@@ -353,7 +321,7 @@ void UIPoolPage::service() {
     if (alive != alive_) {
         alive_ = alive;
         page_generation_.fill(0);
-        if (mode_ != Mode::Browse && mode_ != Mode::Export && mode_ != Mode::Pick)
+        if (mode_ != Mode::Browse && mode_ != Mode::Pick)
             mode_ = Mode::Browse;
         setMessage(alive ? "Reading the sounds. Check the last result if a command was "
                            "unconfirmed."
@@ -382,7 +350,6 @@ void UIPoolPage::service() {
         setMessage("Command not confirmed. Review the sounds and Tracks before retrying.");
         UINavigator::instance().refreshSoftkeys();
     }
-    serviceExport();
     if (alive_ && since(memory_at_) >= kMemoryMs) {
         inter_mcu_request_sample_mem_status();
         memory_at_ = lv_tick_get();
@@ -395,40 +362,6 @@ void UIPoolPage::service() {
     memory_valid_ = memory_.small_total_bytes + memory_.large_total_bytes > 0;
     readNext();
     render();
-}
-
-// Export runs as a Bank job: read the open Bank's revision, then follow the
-// job's completion through MSG_BANK_STATUS.
-void UIPoolPage::serviceExport() {
-    BankStatusMessage bank;
-    if (!inter_mcu_get_bank_status(&bank))
-        return;
-    if (bank_read_id_ && bank.request_id == bank_read_id_) {
-        bank_read_id_ = 0;
-        bank_revision_ = bank.revision;
-        bank_revision_valid_ = true;
-        bank_read_at_ = lv_tick_get();
-        UINavigator::instance().refreshSoftkeys();
-    }
-    if (export_id_ && !bank.busy && bank.completed_request_id == export_id_ &&
-        bank.completed_op == BANK_EXPORT) {
-        export_id_ = 0;
-        bank_revision_valid_ = false;
-        if (bank.error == BANK_OK) {
-            std::memset(selection_, 0, sizeof(selection_));
-            mode_ = Mode::Browse;
-            setMessage("Saved the selected sounds as a new Bank, now open on the Banks page.");
-        } else
-            setMessage(bank.error == BANK_EXISTS     ? "That Bank name already exists."
-                       : bank.error == BANK_NO_SPACE ? "Not enough free space on the card."
-                       : bank.error == BANK_BUSY ? "Another storage operation is busy. Try again."
-                                                 : "Export failed. Nothing was saved.");
-        UINavigator::instance().refreshSoftkeys();
-    } else if (export_id_ && since(pending_at_) > 30000) {
-        export_id_ = 0;
-        setMessage("Export not confirmed. Check the Banks page.");
-        UINavigator::instance().refreshSoftkeys();
-    }
 }
 
 void UIPoolPage::finishedPreset(const PresetStatusMessage& status) {
@@ -500,8 +433,6 @@ void UIPoolPage::render() {
         text[0] = 0;
         if (!known(slot))
             n += std::snprintf(text, sizeof(text), "...");
-        else if (mode_ == Mode::Export && selected(slot))
-            n += std::snprintf(text, sizeof(text), "SELECTED");
         else if (mode_ == Mode::Place && slot == source_)
             n += std::snprintf(text, sizeof(text), "SOURCE");
         else if (has) {
@@ -512,8 +443,7 @@ void UIPoolPage::render() {
                     n += std::snprintf(text + n, sizeof(text) - n, " T%u", t + 1u);
         }
         labelSet(c.state, text);
-        const bool on =
-            (mode_ == Mode::Export && selected(slot)) || (mode_ == Mode::Place && slot == source_);
+        const bool on = mode_ == Mode::Place && slot == source_;
         lv_obj_set_style_bg_color(c.card, on ? UI_COLOR_ACCENT : UI_COLOR_CARD, 0);
         const lv_color_t fg = on ? UI_COLOR_ACCENT_FG : UI_COLOR_FG;
         lv_obj_set_style_text_color(c.name, has ? fg : UI_COLOR_DIMMER, 0);
@@ -525,10 +455,8 @@ void UIPoolPage::render() {
     labelSet(hint_,
              !alive_                 ? "Audio engine disconnected"
              : pending_id_           ? "Waiting for the audio engine..."
-             : export_id_            ? "Saving the Bank..."
              : mode_ == Mode::Place  ? "Choose where it goes: encoder or tap, then Copy or Move."
              : mode_ == Mode::Assign ? "Choose a Track: tap it or turn the encoder."
-             : mode_ == Mode::Export ? "Tap sounds to export, then Export."
              : mode_ == Mode::Pick   ? "Encoder moves, tap focuses. Header chips change page."
                                      : "Encoder moves, tap focuses. Header chips change page.");
 }
@@ -594,7 +522,6 @@ void UIPoolPage::renderInspector() {
                                            "COPY OR MOVE",
                                            "WILL REMOVE",
                                            "WILL REPLACE",
-                                           "EXPORT",
                                            "IMPORT",
                                            "CHOOSE A VOICE"};
     labelSet(detail_caption_, captions[static_cast<int>(mode_)]);
@@ -683,17 +610,9 @@ size_t UIPoolPage::detailText(char* out, size_t cap) const {
         case Mode::Import:
             return std::snprintf(out,
                                  cap,
-                                 "Importing into slot %u. Choose a WXV/SFZ file, or one slot "
-                                 "of a Bank.",
+                                 "Importing into slot %u. Choose a WXV/SFZ file. Banks hold "
+                                 "Presets: import those from the Presets page.",
                                  focus_ + 1u);
-        case Mode::Export:
-            return std::snprintf(out,
-                                 cap,
-                                 "%u sound%s selected. Each keeps its slot number in "
-                                 "the new Bank.%s",
-                                 selectedCount(),
-                                 selectedCount() == 1 ? "" : "s",
-                                 bank_revision_valid_ ? "" : "\nReading the open Bank...");
         default:
             return std::snprintf(out, cap, "%s", message_);
     }
@@ -725,12 +644,6 @@ void UIPoolPage::setMode(Mode mode) {
         bindings_at_ = lv_tick_get();
     } else if (mode == Mode::Place && was != Mode::ConfirmCopy)
         source_ = focus_;  // backing out of Replace keeps the source
-    else if (mode == Mode::Export) {
-        BankOpMessage request;  // read the open Bank's revision for the export
-        request.request_id = bank_read_id_ = nextId();
-        bank_revision_valid_ = false;
-        inter_mcu_send_bank_op(request);
-    }
     render();
     UINavigator::instance().refreshSoftkeys();
 }
@@ -742,14 +655,6 @@ void UIPoolPage::pickTrack(uint8_t track) {
     UINavigator::instance().refreshSoftkeys();
 }
 void UIPoolPage::tapped(uint8_t slot) {
-    if (mode_ == Mode::Export) {
-        if (ready() && occupied(slot))
-            setSelected(slot, !selected(slot));
-        focus_ = slot;
-        render();
-        UINavigator::instance().refreshSoftkeys();
-        return;
-    }
     if (mode_ == Mode::Assign || mode_ == Mode::ConfirmRemove || mode_ == Mode::ConfirmCopy ||
         mode_ == Mode::Import)
         return;  // the choice is pinned to the focused sound
@@ -868,28 +773,6 @@ void UIPoolPage::sendRemove() {
 }
 
 void UIPoolPage::sendNamed(Sheet mode, const char* name) {
-    if (mode == Sheet::Export) {
-        if (!bank_revision_valid_ || !WaveX::BankFile::ValidName(name)) {
-            setMessage("Use 1-23 letters/numbers, spaces, hyphens or underscores.");
-            render();
-            return;
-        }
-        BankExportMessage request;
-        request.request_id = export_id_ = nextId();
-        request.revision = bank_revision_;
-        std::memcpy(request.selection, selection_, sizeof(selection_));
-        detail::CopyWireString(request.name, sizeof(request.name), name);
-        if (inter_mcu_send_bank_export(request) != ESP_OK) {
-            export_id_ = 0;
-            setMessage("Link busy. Try again.");
-        } else {
-            pending_at_ = lv_tick_get();
-            setMessage("Saving the selected sounds as a new Bank...");
-        }
-        render();
-        UINavigator::instance().refreshSoftkeys();
-        return;
-    }
     if (!IsValidVoiceName(name)) {
         setMessage("Use letters, numbers, spaces, hyphens or underscores.");
         render();
@@ -916,17 +799,16 @@ void UIPoolPage::sendNamed(Sheet mode, const char* name) {
 }
 
 void UIPoolPage::openSheet(Sheet mode) {
-    if (sheet_.open() || (mode != Sheet::Export && !ready()))
+    if (sheet_.open() || !ready())
         return;
     sheet_mode_ = mode;
     UINavigator::instance().setShift(false);
     NameSheetConfig cfg;
     cfg.initial = mode == Sheet::Rename ? slots_[focus_].name : "";
-    cfg.placeholder = mode == Sheet::Export    ? "New Bank name for the selected sounds"
-                      : mode == Sheet::NewKit  ? "Name for a new, empty Kit"
+    cfg.placeholder = mode == Sheet::NewKit    ? "Name for a new, empty Kit"
                       : mode == Sheet::NewKeys ? "Name for a new, empty Keys sound"
                                                : "Sound name";
-    cfg.accepted = mode == Sheet::Export ? kNameSheetFileChars : kVoiceNameChars;
+    cfg.accepted = kVoiceNameChars;
     cfg.max_len = 23;
     sheet_ = nameSheetOpen(
         root_,
@@ -959,8 +841,7 @@ void UIPoolPage::cellClicked(lv_event_t* event) {
 }
 void UIPoolPage::headerTab(void* user, uint32_t index) {
     auto& self = *static_cast<UIPoolPage*>(user);
-    if (self.mode_ == Mode::Browse || self.mode_ == Mode::Place || self.mode_ == Mode::Export ||
-        self.mode_ == Mode::Pick)
+    if (self.mode_ == Mode::Browse || self.mode_ == Mode::Place || self.mode_ == Mode::Pick)
         self.showPage(static_cast<uint8_t>(index));
     else
         UINavigator::instance().headerTabs().setActive(self.page_);
@@ -972,12 +853,9 @@ void UIPoolPage::onInput(const InputEvent& event) {
     if (event.steps()) {
         if (mode_ == Mode::Assign)
             pickTrack(static_cast<uint8_t>((track_ + event.steps() % 16 + 16) % 16));
-        else if (mode_ == Mode::Browse || mode_ == Mode::Place || mode_ == Mode::Export ||
-                 mode_ == Mode::Pick)
+        else if (mode_ == Mode::Browse || mode_ == Mode::Place || mode_ == Mode::Pick)
             focus(focus_ + event.steps());
-    } else if ((event.type == InputType::ButtonPress || event.type == InputType::EncoderClick) &&
-               mode_ == Mode::Export)
-        tapped(focus_);
+    }
 }
 
 std::array<Softkey, NUM_SOFTKEYS> UIPoolPage::getSoftkeys() {
@@ -1074,16 +952,11 @@ std::array<Softkey, NUM_SOFTKEYS> UIPoolPage::getSoftkeys() {
         }
         case Mode::Import: {
             keys[0] = {"Cancel", cancel};
-            keys[3] = {"From file...", [this] {
-                           const uint8_t slot = focus_;
-                           mode_ = Mode::Browse;
-                           UINavigator::instance().push(createVoiceImportPage(slot));
-                       }};
-            keys[4] = {"From Bank...",
+            keys[3] = {"From file...",
                        [this] {
                            const uint8_t slot = focus_;
                            mode_ = Mode::Browse;
-                           UINavigator::instance().push(createBankImportPage(slot));
+                           UINavigator::instance().push(createVoiceImportPage(slot));
                        },
                        true,
                        "",
@@ -1091,27 +964,6 @@ std::array<Softkey, NUM_SOFTKEYS> UIPoolPage::getSoftkeys() {
                        SoftkeyRole::Primary};
             return keys;
         }
-        case Mode::Export:
-            keys[0] = {"Cancel", cancel};
-            keys[2] = {pageSelected() ? "Clear page" : "Select page",
-                       [this] {
-                           const bool on = !pageSelected();
-                           for (uint8_t i = 0; i < kPageSlots; ++i) {
-                               const uint8_t slot = static_cast<uint8_t>(page_ * kPageSlots + i);
-                               if (occupied(slot))
-                                   setSelected(slot, on);
-                           }
-                           render();
-                           UINavigator::instance().refreshSoftkeys();
-                       },
-                       ready()};
-            keys[5] = {"Export...",
-                       [this] { openSheet(Sheet::Export); },
-                       ready() && selectedCount() && bank_revision_valid_,
-                       !selectedCount() ? "Select sounds first" : "Reading the open Bank",
-                       false,
-                       SoftkeyRole::Primary};
-            return keys;
         default:
             break;
     }
@@ -1147,7 +999,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIPoolPage::getSoftkeys() {
                count_ >= kSlots ? "All 128 slots are in use" : "Focus a sound first"};
     keys[3] = {"Copy/Move...", [this] { setMode(Mode::Place); }, have, "Focus a sound first"};
     keys[4] = {"Rename...", [this] { openSheet(Sheet::Rename); }, have, "Focus a sound first"};
-    keys[5] = {"Banks", [] { UINavigator::instance().push(createBankGridPage(true)); }};
+    keys[5] = {"Presets", [] { UINavigator::instance().push(createPresetsPage()); }};
     return keys;
 }
 
@@ -1161,10 +1013,6 @@ std::array<Softkey, NUM_SOFTKEYS> UIPoolPage::getShiftedSoftkeys() {
         "New Keys...", [this] { openSheet(Sheet::NewKeys); }, room, "All 128 slots are in use"};
     keys[2] = {
         "New Kit...", [this] { openSheet(Sheet::NewKit); }, room, "All 128 slots are in use"};
-    keys[3] = {"Export...",
-               [this] { setMode(Mode::Export); },
-               ready() && count_ > 0,
-               "No sounds to export"};
     keys[4] = {"Remove...",
                [this] { setMode(Mode::ConfirmRemove); },
                ready() && occupied(focus_),
@@ -1180,12 +1028,11 @@ size_t UIPoolPage::consoleState(char* out, size_t cap, size_t len) {
     len = AppendKvInt(out, cap, len, "poolcount", count_);
     len = AppendKvInt(out, cap, len, "poolmode", static_cast<int>(mode_));
     len = AppendKvInt(out, cap, len, "pooltrack", track_ + 1);
-    len = AppendKvInt(out, cap, len, "poolselected", selectedCount());
-    len = AppendKvInt(out, cap, len, "poolpending", pending_id_ != 0 || export_id_ != 0);
+    len = AppendKvInt(out, cap, len, "poolpending", pending_id_ != 0);
     return AppendKvText(out, cap, len, "poolname", occupied(focus_) ? slots_[focus_].name : "");
 }
 
-// FOCUS <n> focuses (Export: toggles) Pool slot n (1-128); TRACK <n> picks
+// FOCUS <n> focuses Pool slot n (1-128); TRACK <n> picks
 // Assign's Track (1-16); NAME <text> fills an open name sheet.
 bool UIPoolPage::consoleCommand(const char* args, char* reply, size_t cap) {
     if (!args || !root_)

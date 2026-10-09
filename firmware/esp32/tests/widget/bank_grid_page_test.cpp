@@ -3,8 +3,8 @@
 #include "inter_mcu.h"
 #include "ui/ui_bank_browser_page.h"
 #include "ui/ui_bank_grid_page.h"
-#include "ui/ui_bank_page.h"
 #include "ui/ui_navigator.h"
+#include "ui/ui_presets_page.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -15,14 +15,16 @@ using namespace WaveX::Protocol;
 namespace wavex_ui {
 void statusStripCreate(lv_obj_t*) {}
 std::function<void(const char*)> bank_browser_selection;
-unsigned slot_tools_opened = 0;
+unsigned presets_opened = 0;
 }  // namespace wavex_ui
 namespace {
 uint16_t pixels[1280 * 800];  // the panel's full landscape height
 uint32_t ticks = 0;
 bool alive = true;
-// The open Bank: slot names, empty string = empty slot.
+// The open Bank: Preset names, empty string = empty slot; type and Voice refs.
 std::string bank[128];
+uint8_t bank_type[128];
+uint8_t bank_refs[128];
 BankOpMessage query;
 BankStatusMessage status;
 std::vector<BankOpMessage> mutations;
@@ -87,14 +89,26 @@ class BankGridPageTest : public ::testing::Test {
         alive = true;
         for (auto& name: bank)
             name.clear();
+        std::memset(bank_type, 0, sizeof(bank_type));
+        std::memset(bank_refs, 0, sizeof(bank_refs));
         bank[0] = "Kick 909";
+        bank_type[0] = PRESET_TYPE_DRUM;
+        bank_refs[0] = 1;
         bank[1] = "Snare tight";
+        bank_type[1] = PRESET_TYPE_DRUM;
+        bank_refs[1] = 2;
         bank[2] = "Hat closed";
+        bank_type[2] = PRESET_TYPE_DRUM;
+        bank_refs[2] = 1;
         bank[4] = "Rhodes";
+        bank_refs[4] = 3;
         bank[17] = "Strings";
+        bank_refs[17] = 2;
         status = {};
         status.loaded = 1;
         status.revision = 7;
+        status.presets = 5;
+        status.voices = 7;
         std::strcpy(status.name, "Gig set");
         mutations.clear();
         imports.clear();
@@ -104,13 +118,23 @@ class BankGridPageTest : public ::testing::Test {
         for (uint8_t t = 0; t < 16; ++t) {
             bindings[t] = TrackBindingMessage(t, TRACK_BINDING_EMPTY);
         }
+        // Track 2 plays Preset slot 5, Track 7 slot 1: Replace names them.
         bindings[1] = TrackBindingMessage(1, TRACK_BINDING_PATCH);
         std::strcpy(bindings[1].name, "Grand piano");
-        bindings[1].pool_slot = 4;
+        bindings[1].preset_slot = 4;
+        bindings[1].preset_id = 41;
+        bindings[1].preset_revision = 2;
         bindings[6] = TrackBindingMessage(6, TRACK_BINDING_PATCH);
         std::strcpy(bindings[6].name, "Old kick");
-        bindings[6].pool_slot = 0;
-        wavex_ui::slot_tools_opened = 0;
+        bindings[6].preset_slot = 0;
+        bindings[6].preset_id = 40;
+        bindings[6].preset_revision = 1;
+        bindings[9] = TrackBindingMessage(9, TRACK_BINDING_PATCH);
+        std::strcpy(bindings[9].name, "Orphan pad");
+        bindings[9].preset_slot = 60;  // a slot the Bank has no Preset for
+        bindings[9].preset_id = 42;
+        bindings[9].preset_revision = 1;
+        wavex_ui::presets_opened = 0;
         page = std::make_shared<wavex_ui::UIBankGridPage>();
         wavex_ui::UINavigator::instance().push(page);
         Advance(30);
@@ -162,7 +186,9 @@ bool inter_mcu_get_bank_status(BankStatusMessage* out) {
     out->request_id = query.request_id;
     out->slot = query.slot;
     out->occupied = !bank[query.slot].empty();
-    std::snprintf(out->voice, sizeof(out->voice), "%s", bank[query.slot].c_str());
+    std::snprintf(out->preset, sizeof(out->preset), "%s", bank[query.slot].c_str());
+    out->preset_type = bank_type[query.slot];
+    out->preset_refs = bank_refs[query.slot];
     return true;
 }
 esp_err_t inter_mcu_send_bank_import(const BankImportMessage& request) {
@@ -211,11 +237,8 @@ std::shared_ptr<UIPage> createBankBrowserPage(std::function<void(const char*)> s
     bank_browser_selection = std::move(selected);
     return std::make_shared<Root>();
 }
-std::shared_ptr<UIPage> createBankPage() {
-    ++slot_tools_opened;
-    return std::make_shared<Root>();
-}
-std::shared_ptr<UIPage> createPoolPage() {
+std::shared_ptr<UIPage> createPresetsPage(bool) {
+    ++presets_opened;
     return std::make_shared<Root>();
 }
 }  // namespace wavex_ui
@@ -226,6 +249,8 @@ TEST_F(BankGridPageTest, ReadsTheVisiblePageAndAddsTheSelectionWithoutConfirmati
     Select(1);
     Select(5);
     EXPECT_NE(State().find("bankselected=2"), std::string::npos);
+    EXPECT_NE(State().find("bankpresets=5"), std::string::npos);
+    EXPECT_NE(State().find("bankvoices=7"), std::string::npos);
     Preview("WAVEX_BANK_GRID_PREVIEW");
     Press(3);  // Add selected
     ASSERT_EQ(imports.size(), 1u);
@@ -237,24 +262,34 @@ TEST_F(BankGridPageTest, ReadsTheVisiblePageAndAddsTheSelectionWithoutConfirmati
     Complete();
     result.request_id = imports[0].request_id;
     result.op = BANK_IMPORT_ADD;
-    result.destination[0] = 9;  // moved: slot 1 was taken
+    result.destination[0] = 9;  // moved: Preset slot 1 was taken
     result.destination[4] = 4;
     result.moved = 1;
+    result.voices = 4;
     result_ready = true;
     Advance(5);
     EXPECT_NE(State().find("bankpending=0"), std::string::npos);
     EXPECT_NE(State().find("bankselected=0"), std::string::npos);
+    // The message reports the Presets, their Voices and which Presets moved.
+    EXPECT_NE(State().find("2_Presets_added,_4_Voices_copied._Moved_(Bank_>_Pre"),
+              std::string::npos)
+        << State();
     Preview("WAVEX_BANK_GRID_RESULT_PREVIEW");
     // A repeated tick never replays the import.
     Advance(20);
     EXPECT_EQ(imports.size(), 1u);
 }
 TEST_F(BankGridPageTest, ReplacePreviewsTheTracksItSwitchesAndNeedsConfirm) {
-    Select(5);
-    Press(4);  // Replace...
+    Select(5);  // Rhodes, Bank Preset 5: Track 2 plays Preset slot 5
+    Press(4);   // Replace...
     EXPECT_TRUE(imports.empty());
     EXPECT_NE(State().find("bankconfirm=1"), std::string::npos);
     EXPECT_EQ(page->getSoftkeys()[5].label, "Replace");
+    // Only the Track on a selected Preset slot is named, with what replaces it.
+    const std::string will = State();
+    EXPECT_NE(will.find("T2__Grand_piano_>_Rhodes"), std::string::npos) << will;
+    EXPECT_EQ(will.find("Old_kick"), std::string::npos) << will;
+    EXPECT_EQ(will.find("Orphan"), std::string::npos) << will;
     Preview("WAVEX_BANK_GRID_CONFIRM_PREVIEW");
     Press(0);  // Cancel
     EXPECT_TRUE(imports.empty());
@@ -270,6 +305,11 @@ TEST_F(BankGridPageTest, ReplaceAllSendsAnEmptySelectionAfterItsPreview) {
     Select(2);  // ignored by Replace all
     Press(2, true);
     EXPECT_NE(State().find("bankconfirm=2"), std::string::npos);
+    // Every Track on a Preset is named; one whose slot the Bank lacks gets "(none)".
+    Advance(10);  // the Preset slots the Tracks play are read
+    const std::string will = State();
+    EXPECT_NE(will.find("T7__Old_kick_>_Kick_909"), std::string::npos) << will;
+    EXPECT_NE(will.find("T10__Orphan_pad_>_(none)"), std::string::npos) << will;
     EXPECT_EQ(page->getSoftkeys()[5].label, "Replace all");
     Press(5);
     ASSERT_EQ(imports.size(), 1u);
@@ -278,7 +318,7 @@ TEST_F(BankGridPageTest, ReplaceAllSendsAnEmptySelectionAfterItsPreview) {
     for (unsigned i = 0; i < 4; ++i)
         EXPECT_EQ(imports[0].selection[i], 0u);
 }
-TEST_F(BankGridPageTest, SaveAsBankNamesTheNewBankThroughTheSheet) {
+TEST_F(BankGridPageTest, SaveAsBankNamesTheNewBankThroughTheSheetAndReportsWhatItLeftOut) {
     Press(5);  // Save as Bank...
     EXPECT_TRUE(exports.empty());
     char reply[16];
@@ -288,6 +328,74 @@ TEST_F(BankGridPageTest, SaveAsBankNamesTheNewBankThroughTheSheet) {
     EXPECT_STREQ(exports[0].name, "Road set");
     for (unsigned i = 0; i < 4; ++i)
         EXPECT_EQ(exports[0].selection[i], 0u);
+    // The new Bank opens; the message counts Presets and Voices and the Voices left out.
+    Complete();
+    status.presets = 5;
+    status.voices = 7;
+    status.omitted = 2;
+    Advance(5);
+    const std::string state = State();
+    EXPECT_NE(state.find("bankmsg=Saved_5_Presets_and_7_Voices_as_a_new_Bank,_now_open._2_"),
+              std::string::npos)
+        << state;
+}
+TEST_F(BankGridPageTest, SaveCopyAsksForAnameThenOffersWavsAndSendsASaveCopy) {
+    auto keys = page->getShiftedSoftkeys();
+    EXPECT_EQ(keys[5].label, "Save copy...");
+    Press(5, true);
+    char reply[16];
+    ASSERT_TRUE(page->consoleCommand("NAME Road copy", reply, sizeof(reply)));
+    Press(5);  // sheet Confirm
+    EXPECT_TRUE(mutations.empty());
+    EXPECT_NE(State().find("bankconfirm=3"), std::string::npos) << State();
+    EXPECT_EQ(page->getSoftkeys()[3].label, "WAVs: Off");
+    Press(3);
+    EXPECT_EQ(page->getSoftkeys()[3].label, "WAVs: On");
+    Press(5);  // Save copy
+    ASSERT_EQ(mutations.size(), 1u);
+    EXPECT_EQ(mutations[0].op, BANK_SAVE_COPY);
+    EXPECT_EQ(mutations[0].flags, BANK_WITH_SAMPLES);
+    EXPECT_STREQ(mutations[0].name, "Road copy");
+    EXPECT_EQ(mutations[0].revision, 7u);
+}
+TEST_F(BankGridPageTest, TheGridShowsEachPresetsNameAndType) {
+    EXPECT_NE(State().find("bankfocusname=Kick_909"), std::string::npos) << State();
+    EXPECT_NE(State().find("bankfocustype=DRUM"), std::string::npos);
+    page->onInput(wavex_ui::InputEvent{wavex_ui::InputType::EncoderRight, 0});
+    page->onInput(wavex_ui::InputEvent{wavex_ui::InputType::EncoderRight, 0});
+    page->onInput(wavex_ui::InputEvent{wavex_ui::InputType::EncoderRight, 0});
+    page->onInput(wavex_ui::InputEvent{wavex_ui::InputType::EncoderRight, 0});
+    Advance(10);
+    EXPECT_NE(State().find("bankfocusname=Rhodes"), std::string::npos) << State();
+    EXPECT_NE(State().find("bankfocustype=KEYS"), std::string::npos);
+}
+TEST_F(BankGridPageTest, SizeReportsNameWhichPoolRanOut) {
+    Select(5);
+    Press(3);
+    ASSERT_EQ(imports.size(), 1u);
+    Complete(BANK_POOL_FULL);
+    result.request_id = imports[0].request_id;
+    result.op = BANK_IMPORT_ADD;
+    result.error = BANK_POOL_FULL;
+    result.voices_needed = 3;
+    result.voices_free = 1;
+    result_ready = true;
+    Advance(5);
+    EXPECT_NE(State().find("bankmsg=Needs_3_Voice_slots;_1_free._Nothing_changed."),
+              std::string::npos)
+        << State();
+    Select(1);
+    Press(3);
+    ASSERT_EQ(imports.size(), 2u);
+    Complete(BANK_PRESET_FULL);
+    result.request_id = imports[1].request_id;
+    result.error = BANK_PRESET_FULL;
+    result.presets_needed = 2;
+    result.presets_free = 0;
+    Advance(5);
+    EXPECT_NE(State().find("bankmsg=Needs_2_Preset_slots;_0_free._Nothing_changed."),
+              std::string::npos)
+        << State();
 }
 TEST_F(BankGridPageTest, ABankChangeClearsTheSelectionAndEmptySlotsCannotBeSelected) {
     Select(1);
@@ -299,7 +407,7 @@ TEST_F(BankGridPageTest, ABankChangeClearsTheSelectionAndEmptySlotsCannotBeSelec
     EXPECT_NE(State().find("bankselected=0"), std::string::npos);
     EXPECT_NE(State().find("bankname=Other"), std::string::npos) << State();
 }
-TEST_F(BankGridPageTest, ImportModeSendsASingleAddToTheChosenPoolSlotWithNoReplaceOrExportKeys) {
+TEST_F(BankGridPageTest, ImportModeSendsASingleAddToTheChosenPresetSlotWithNoReplaceOrExportKeys) {
     auto import_page = std::make_shared<wavex_ui::UIBankGridPage>(true, 4);
     wavex_ui::UINavigator::instance().push(import_page);
     Advance(20);
@@ -308,7 +416,7 @@ TEST_F(BankGridPageTest, ImportModeSendsASingleAddToTheChosenPoolSlotWithNoRepla
     EXPECT_FALSE(import_page->getSoftkeys()[3].enabled);       // nothing selected yet
     EXPECT_TRUE(import_page->getSoftkeys()[4].label.empty());  // Replace... not offered
     EXPECT_TRUE(import_page->getSoftkeys()[5].label.empty());  // Save as Bank... not offered
-    // The shifted row mirrors it: no New..., Replace all..., Sounds, etc.
+    // The shifted row mirrors it: no New..., Replace all..., Presets, etc.
     EXPECT_EQ(import_page->getShiftedSoftkeys()[3].label, "Import to slot 5");
     EXPECT_TRUE(import_page->getShiftedSoftkeys()[4].label.empty());
 
@@ -330,7 +438,7 @@ TEST_F(BankGridPageTest, ImportModeSendsASingleAddToTheChosenPoolSlotWithNoRepla
     EXPECT_EQ(imports[0].destination, 4u);
     EXPECT_EQ(imports[0].selection[0], 1u << 4);  // Rhodes (Bank slot 5) is the survivor
 
-    // Success: the result names the Bank slot that landed in the Pool slot.
+    // Success: the result names the Bank Preset that landed in the Preset slot.
     Complete();
     result.request_id = imports[0].request_id;
     result.op = BANK_IMPORT_ADD;
@@ -344,7 +452,7 @@ TEST_F(BankGridPageTest, ImportModeSendsASingleAddToTheChosenPoolSlotWithNoRepla
     wavex_ui::UINavigator::instance().pop();
 }
 
-TEST_F(BankGridPageTest, ImportModeSurfacesAStalePoolSlotWithoutReadingAResult) {
+TEST_F(BankGridPageTest, ImportModeSurfacesAStalePresetSlotWithoutReadingAResult) {
     auto import_page = std::make_shared<wavex_ui::UIBankGridPage>(true, 4);
     wavex_ui::UINavigator::instance().push(import_page);
     Advance(20);
@@ -357,7 +465,7 @@ TEST_F(BankGridPageTest, ImportModeSurfacesAStalePoolSlotWithoutReadingAResult) 
     Advance(1);
     ASSERT_EQ(imports.size(), 1u);
 
-    // The chosen Pool slot filled while the import was in flight.
+    // The chosen Preset slot filled while the import was in flight.
     Complete(BANK_STALE);
     Advance(5);
     char out[512];
@@ -370,7 +478,7 @@ TEST_F(BankGridPageTest, ImportModeSurfacesAStalePoolSlotWithoutReadingAResult) 
     wavex_ui::UINavigator::instance().pop();
 }
 
-TEST_F(BankGridPageTest, EncoderCrossesPagesAndSlotToolsOpenTheFilePage) {
+TEST_F(BankGridPageTest, EncoderCrossesPagesAndThePresetsKeyOpensThePresetsPage) {
     for (int i = 0; i < 17; ++i)
         page->onInput(wavex_ui::InputEvent{wavex_ui::InputType::EncoderRight, 0});
     Advance(10);
@@ -378,7 +486,7 @@ TEST_F(BankGridPageTest, EncoderCrossesPagesAndSlotToolsOpenTheFilePage) {
     EXPECT_NE(State().find("bankfocus=18"), std::string::npos);
     page->onInput(wavex_ui::InputEvent{wavex_ui::InputType::ButtonPress, 0});
     EXPECT_NE(State().find("bankselected=1"), std::string::npos);
-    Press(5, true);
-    EXPECT_EQ(wavex_ui::slot_tools_opened, 1u);
+    Press(3, true);
+    EXPECT_EQ(wavex_ui::presets_opened, 1u);
     wavex_ui::UINavigator::instance().pop();
 }

@@ -7,7 +7,7 @@ The existing bench session is replaced; no saved files are overwritten.
 import time
 
 import pytest
-from test_bank_files import _banks, _operation
+from test_bank_files import _grid, _new_bank
 from test_project_files import empty_project  # noqa: F401
 from test_project_files import _confirmed, _files
 
@@ -40,19 +40,14 @@ def test_project_restores_bank_selection(esp32, daisy, record_property):
         _confirmed(esp, "Load", 2)
 
     def bank_name(name):
-        _banks(esp)
-        esp.wait_state(
-            bankname=name.replace(" ", "_"),
-            bankoccupied=0,
-        )
+        _grid(esp)
+        esp.wait_state(bankname=name.replace(" ", "_"), bankpresets=0)
 
-    _banks(esp)
-    esp.page("NAME", first)
-    _operation(esp, daisy, "New", 1, record_property)
+    _grid(esp)
+    _new_bank(esp, daisy, first, record_property)
     save(first)
-    _banks(esp)
-    esp.page("NAME", second)
-    _operation(esp, daisy, "New", 1, record_property)
+    _grid(esp)
+    _new_bank(esp, daisy, second, record_property)
     # Saving a retained Project must capture the newly selected Bank.
     save(second)
     load(first)

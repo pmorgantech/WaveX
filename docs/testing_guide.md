@@ -240,19 +240,19 @@ With both current debug firmware images and serial loggers running, execute:
   -o junit_family=xunit1 --junitxml=logs/bank-hil.xml
 ```
 
-This replaces the live bench session and leaves uniquely named `.wxb` copies on
+This replaces the live bench session and leaves uniquely named `.wxb` files on
 the card. It uses the same `--hil-sample`/`--hil-sample2` WAV fixtures as the
-save/load suite above. The test exercises New, Store, Save, Clear and Open,
-then imports the stored slot with the Banks page's Add selected: the edited
-working sound, both Tracks and a held voice must be unchanged, and a repeat
-import must reuse resident samples. It checks duplicate-name/missing-file
-isolation, then stores a second occupied slot. (Program Change now selects
-resident Pool slots; its HIL coverage awaits a Pool-slot console readback.)
-Slot tools copies slot 128 into empty slot 2, then moves that copy over occupied
-slot 1, checking cancellation, unchanged Tracks/Pool, preserved source files,
-source clearing and an import of the moved sound with a held voice. The import
-steps replaced Recall and Preload on 2026-10-07 and have not yet run on
-hardware.
+save/load suite above. A Bank stores Presets plus the Voices they reference
+(Bank 3.0, Stage 6c). The first test exercises New and Save as Bank from the Banks
+grid, then Add selected of a Bank Preset: its Voice is copied into a free Voice
+slot, the Preset takes the first free number and the moved-Preset message names it,
+while the working Presets, both Tracks and a held voice are unchanged and a repeat
+Add reuses the resident samples. It then checks Replace selected (the confirmation
+names the Track, which keeps its Preset slot number), Save copy, and duplicate-name
+and missing-file isolation. The second test runs Replace complete set and checks
+that every Track still reads the same Preset name. (Program Change selects resident
+Preset slots; its HIL coverage awaits a Preset-slot console readback.) The cases
+are written against the host-tested pages and have not yet run on hardware.
 This does not replace DIN/USB cable, DAW or jitter checks.
 
 JUnit properties retain each accepted job's `BANKSTATS` counters and UI wall

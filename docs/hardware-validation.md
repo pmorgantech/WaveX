@@ -128,7 +128,7 @@ Use Passed or Failed after recording the corresponding evidence.
 | HV-040 | Scene storage and menu | Partial | Recall/cancel HIL and short four-stereo DWT pass; listening, physical controls, persistence and full-load gates open |
 | HV-043 | Resident sampler capture and Held playback | Partial | Selected EII HIL and matched DWT recorded; physical/listening, recovery and complete loaded acceptance open |
 | HV-049 | Kit steps and the pads x steps grid | Pending | Stage 4 host tests and firmware builds only; two-board HIL not run |
-| HV-050 | Presets: flattened keys, layers and Program Change | Pending | Stage 6a host tests and firmware builds only; two-board HIL and callback scan cost not run |
+| HV-050 | Presets: flattened keys, layers, Program Change and Bank 3.0 | Pending | Stage 6a-6c host tests and firmware builds only; two-board HIL and callback scan cost not run |
 
 ### Cross-cutting validation inventory
 
@@ -1466,6 +1466,12 @@ identities and capture/profile evidence. Host tests cover numeric timing,
 mode behavior and wire/WXI retention; they do not close these physical gates.
 
 ## HV-016 — Bank SD transactions
+
+**Bank 3.0 note (Stage 6c, 2026-10-09):** a Bank now stores Presets plus the Voices
+they reference, and the Bank Manager page with its Store/Clear copy and slot
+copy/move tools is gone. Steps below that name those tools or Voice slots of a
+Bank are superseded; run the Bank 3.0 checks in [HV-050h](#hv-050--presets-flattened-keys-layers-program-change-and-bank-30)
+instead and keep the card, timing, Project-restore and reboot items here.
 
 **HV-016o — DP-009 sample-arena capacity/reclamation (open):** Run
 `scripts/bench_sample_allocation.py --image <flashed.bin> --output <capture>`
@@ -4924,7 +4930,7 @@ procedure above and physical/full-load checks remain open.
 ## HV-037 — Project-wide MIDI Bank Select
 
 **Status:** Retired 2026-10-07 — Bank Select and the Project map were removed
-when Program Change moved to resident Pool slots ([retirement note](features/bank-persistence.md#midi-bank-select-retired-2026-10-07)).
+when Program Change moved to resident Pool slots ([retirement note](features/bank-persistence.md#retired-features)).
 The procedure below is historical; resident Program Change is HV-048 step 7.
 **Roadmap/design:** [Phase 5](roadmap.md#phase-5--performance-and-polish).
 
@@ -5147,7 +5153,7 @@ checks above remain open.
 
 ## HV-038 — Bank save with samples
 
-**Status:** Pending. **Design:** [Bank portable copies](features/bank-persistence.md#save-copy-with-samples),
+**Status:** Pending. **Design:** [Bank portable copies](features/bank-persistence.md#save-copy-and-new),
 [Phase 5 browser and Bank work](roadmap.md#phase-5--performance-and-polish).
 **Setup:** matched ESP32/Daisy images with the Bank flag, a disposable SD card,
 another card with the same `/wavex/banks` layout, two Instruments sharing a
@@ -5903,7 +5909,7 @@ as Project cleanup.
    the new sound, shared samples are not reloaded, and a card pulled mid-load
    reports the failed slots. Record foreground service time for a full
    128-sound import and complete-set replacement.
-7. Resident Program Change ([design](features/bank-persistence.md#midi-program-change-resident-pool-slots-2026-10-07)): with sounds in several
+7. Resident Program Change ([design](features/bank-persistence.md#midi-program-change-resident-preset-slots-2026-10-07)): with sounds in several
    Pool slots, send DIN and USB Program Change on routed, Omni and opted-out
    channels; confirm matching Tracks switch to slot n with no card activity,
    held notes on unchanged Tracks continue, an empty slot changes nothing and
@@ -5915,11 +5921,11 @@ as Project cleanup.
    verifying the Track plays the expected sound; Duplicate; Move to an empty
    slot and onto an occupied one (swap; Tracks keep their sounds); Copy over an
    occupied slot after the Replace confirmation; Rename; Remove asks then
-   unassigns its Tracks; New Keys/Kit; Export selected opens the new Bank on the
-   Banks page; Import... into an empty slot from a WXI, an SFZ and one Bank slot
-   (no Track changes, the sound appears at that slot, and a slot filled meanwhile
-   is refused); Banks ↔ Sounds navigation keys; disconnect the link mid-command
-   and confirm the result is reported unconfirmed.
+   unassigns its Tracks; New Keys/Kit; Import... into an empty slot from a WXV
+   and an SFZ (no Track changes, the sound appears at that slot); Presets ↔
+   Voices navigation keys; disconnect the link mid-command and confirm the result
+   is reported unconfirmed. (Export selected and Import from one Bank slot moved
+   to the Presets page in Stage 6c: see HV-050h.)
 
 **2026-10-07 smoke (partial):** `35facc78` flashed with `make flash-all`; after a
 Daisy reset (the link did not recover from the flash sequence on its own, the
@@ -6017,9 +6023,9 @@ Pattern and Project files are refused; recreate them.
   sample memory in use. **Pass:** loading succeeds or fails cleanly with the
   current session intact.
 
-## HV-050 — Presets: flattened keys, layers and Program Change
+## HV-050 — Presets: flattened keys, layers, Program Change and Bank 3.0
 
-**Status:** Pending — Stage 6a of the [Voice/Preset roadmap](voice-preset-roadmap.md)
+**Status:** Pending — Stages 6a-6c of the [Voice/Preset roadmap](voice-preset-roadmap.md)
 is host-tested and builds for both MCUs; none of it has run on the boards.
 **Design:** [track and Voice model](features/track-and-patch-model.md),
 [inter-MCU protocol](features/inter-mcu-protocol.md#preset-pool-protocol-21),
@@ -6065,3 +6071,23 @@ editor (host-tested, see 050g); steps b-e can use them or send `MSG_PRESET_OP` /
   hint line and the values fall back; the Voice editor header reads "Layer 2:
   <Voice name>" and the edit moves only that layer's notes; changing the Track
   returns to the first Voice; EFFECT SEND shows "no FX yet".
+- [ ] **050h — Bank 3.0 save and import (Stage 6c):** with three or more
+  Presets in the pool, two of them sharing a Voice and one Voice used by no
+  Preset, Save as Bank from the Presets page and again from the Banks grid.
+  **Pass:** each message counts the Presets and Voices saved and says one Voice
+  was left out; the new Bank opens with the Preset names and types on the grid
+  and the shared Voice appears once (the Bank file is smaller than the sum of
+  its Presets' Voices). On the Banks grid: Add selected over occupied slots
+  moves the Presets that find their number taken and lists them, copies the
+  Voices into free Voice slots and leaves the working Presets, Tracks and a
+  sounding note untouched; a repeat Add copies again. Replace selected names
+  the Tracks on the replaced slots and, after confirming, they keep their
+  Preset slot numbers and play the imported Presets. Replace complete set
+  stops all Tracks and leaves each Track on the same Preset slot number (empty
+  where the Bank has none). Import... on an empty Presets slot places one Bank
+  Preset there. Fill the Voice Pool and then the Preset Pool and import again:
+  each refusal reads as a size report and nothing changes. Open a Bank saved by
+  an earlier build: it is refused with a message. Save copy with WAVs Off and
+  On. **Pass:** audio never underruns during Add; no layout clipping at
+  1280x800 on the grid, its confirmation or the Presets page's new keys. Also
+  record the AXI SRAM headroom and the SDRAM staging a 128-Preset import needs.

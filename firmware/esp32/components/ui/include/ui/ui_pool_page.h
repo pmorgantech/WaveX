@@ -15,6 +15,9 @@ namespace wavex_ui {
 // Track and says what it replaces (it makes a one-ref Preset named after the
 // sound and binds it; Stage 6a bridge); Remove and Copy over a sound ask first.
 //
+// A Bank holds Presets, not Voices (Stage 6c): Bank import and Save as Bank live
+// on the Presets page. Import here fills an empty slot from a WXV/SFZ file only.
+//
 // Pick mode (Stage 6b): the Preset pages reuse this grid to choose a Voice. The
 // page then offers only Cancel and Choose; Choose pops it and calls back with
 // the Voice Pool slot.
@@ -40,17 +43,8 @@ class UIPoolPage : public UIPage {
     bool consoleCommand(const char* args, char* reply, size_t cap) override;
 
    private:
-    enum class Mode : uint8_t {
-        Browse,
-        Assign,
-        Place,
-        ConfirmRemove,
-        ConfirmCopy,
-        Export,
-        Import,
-        Pick
-    };
-    enum class Sheet : uint8_t { None, Rename, NewKeys, NewKit, Export };
+    enum class Mode : uint8_t { Browse, Assign, Place, ConfirmRemove, ConfirmCopy, Import, Pick };
+    enum class Sheet : uint8_t { None, Rename, NewKeys, NewKit };
     struct Cell {
         UIPoolPage* owner = nullptr;
         uint8_t index = 0;
@@ -91,13 +85,8 @@ class UIPoolPage : public UIPage {
     void sendRemove();
     void sendNamed(Sheet mode, const char* name);
     void openSheet(Sheet mode);
-    void serviceExport();
     size_t detailText(char* out, size_t cap) const;
     void setMessage(const char* text);
-    bool selected(uint8_t slot) const;
-    void setSelected(uint8_t slot, bool on);
-    uint8_t selectedCount() const;
-    bool pageSelected() const;
 
     lv_obj_t* inspector_ = nullptr;
     lv_obj_t* sound_label_ = nullptr;
@@ -116,7 +105,6 @@ class UIPoolPage : public UIPage {
     std::array<uint32_t, kPages> page_generation_{};  // 0: page never read
     uint32_t generation_ = 0;                         // newest seen from the Daisy
     uint8_t count_ = 0;
-    uint32_t selection_[4]{};  // Export: Pool slots
     WaveX::Protocol::SampleMemStatusMessage memory_{};
     bool memory_valid_ = false;
     uint32_t read_id_ = 0, seen_id_ = 0, requested_at_ = 0, received_at_ = 0;
@@ -125,9 +113,6 @@ class UIPoolPage : public UIPage {
     uint32_t pending_id_ = 0, pending_at_ = 0;
     uint8_t pending_op_ = 0;
     bool pending_preset_ = false;  // the pending command is a PresetOp
-    // Export goes through the Bank owner, which needs the open Bank revision.
-    uint32_t bank_read_id_ = 0, bank_revision_ = 0, bank_read_at_ = 0, export_id_ = 0;
-    bool bank_revision_valid_ = false;
     bool alive_ = false;
     uint8_t focus_ = 0, page_ = 0, source_ = 0, track_ = 0;
     Mode mode_ = Mode::Browse;

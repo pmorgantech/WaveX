@@ -7,9 +7,8 @@
 #include "debug/console_command.h"
 #include "inter_mcu.h"
 #include "ui/ui_bank_browser_page.h"
-#include "ui/ui_bank_page.h"
 #include "ui/ui_navigator.h"
-#include "ui/ui_pool_page.h"
+#include "ui/ui_presets_page.h"
 
 #include "wxcf/bank_file.hpp"
 #include <cstdio>
@@ -58,19 +57,21 @@ const char* errorText(uint8_t error) {
         case BANK_NO_MEMORY:
             return "Not enough sample memory. Nothing changed.";
         case BANK_DEPENDENCY:
-            return "A sound or sample is missing or unsupported. Nothing changed.";
+            return "A Voice or sample is missing or unsupported. Nothing changed.";
         case BANK_AUDIO_BUSY:
             return "Audio stop was not acknowledged. Nothing changed.";
         case BANK_NO_BANK:
             return "Open a Bank first.";
         case BANK_EMPTY_SLOT:
-            return "An empty slot was selected, or there is nothing to save.";
+            return "An empty Preset slot was selected, or there is nothing to save.";
         case BANK_STALE:
             return "The Bank changed. Review the slots and try again.";
         case BANK_CONFIRM_REQUIRED:
             return "Replacing needs confirmation.";
         case BANK_POOL_FULL:
-            return "Not enough free Voice slots for that many sounds.";
+            return "Not enough free Voice slots for those Presets' Voices. Nothing changed.";
+        case BANK_PRESET_FULL:
+            return "Not enough free Preset slots. Nothing changed.";
         default:
             return "Card operation failed. Nothing was confirmed.";
     }
@@ -79,9 +80,9 @@ const char* errorText(uint8_t error) {
 
 const char* UIBankGridPage::contextLine() const {
     if (!importMode())
-        return "Import Bank sounds into the Project";
+        return "Import Bank Presets into the Project";
     std::snprintf(
-        context_line_, sizeof(context_line_), "Import into Pool slot %u", import_slot_ + 1u);
+        context_line_, sizeof(context_line_), "Import into Preset slot %u", import_slot_ + 1u);
     return context_line_;
 }
 
@@ -170,7 +171,7 @@ void UIBankGridPage::onEnter(lv_obj_t* parent) {
     static const char* pages[] = {"1", "2", "3", "4", "5", "6", "7", "8"};
     UINavigator::instance().headerTabs().set(pages, kPages, page_, headerTab, this);
     moved_to_.fill(0xFF);
-    setMessage("Tap sounds to select, then Add selected. Shift: whole set, new Bank, slot tools.");
+    setMessage("Tap Presets to select, then Add selected. Shift: whole set, new Bank, Save copy.");
     alive_ = inter_mcu_backend_link_alive();
     if (alive_) {
         inter_mcu_request_track_binding(0xFF);
@@ -196,6 +197,7 @@ void UIBankGridPage::onExit() {
     confirm_ = Confirm::None;
     sheet_mode_ = Sheet::None;
     open_browsed_ = false;
+    copy_samples_ = false;
     valid_ = false;
 }
 
@@ -238,7 +240,6 @@ void UIBankGridPage::sendRead(uint8_t slot) {
     BankOpMessage request;
     request.request_id = read_id_ = nextId();
     request.slot = read_slot_ = slot;
-    request.track = 0;
     requested_at_ = lv_tick_get();
     inter_mcu_send_bank_op(request);
 }
@@ -254,9 +255,9 @@ void UIBankGridPage::readNext() {
     if (confirm_ != Confirm::None) {
         TrackBindingMessage binding;
         for (uint8_t t = 0; t < 16; ++t)
-            if (inter_mcu_get_track_binding(t, &binding) && binding.pool_slot < kSlots &&
-                !slots_[binding.pool_slot].known) {
-                sendRead(binding.pool_slot);
+            if (inter_mcu_get_track_binding(t, &binding) && binding.preset_slot < kSlots &&
+                !slots_[binding.preset_slot].known) {
+                sendRead(binding.preset_slot);
                 return;
             }
     }
@@ -291,7 +292,11 @@ void UIBankGridPage::absorb(const BankStatusMessage& received) {
     auto& slot = slots_[received.slot];
     slot.known = true;
     slot.occupied = received.loaded && received.occupied;
-    std::snprintf(slot.name, sizeof(slot.name), "%s", slot.occupied ? received.voice : "");
+    std::snprintf(slot.name, sizeof(slot.name), "%s", slot.occupied ? received.preset : "");
+    slot.type = slot.occupied ? received.preset_type : 0;
+    slot.refs = slot.occupied ? received.preset_refs : 0;
+    bank_presets_ = received.loaded ? received.presets : 0;
+    bank_voices_ = received.loaded ? received.voices : 0;
     if (!slot.occupied)
         setSelected(received.slot, false);
     status_ = received;
@@ -365,11 +370,11 @@ void UIBankGridPage::finished(const BankStatusMessage& received) {
     const uint8_t op = received.completed_op;
     if (op == BANK_IMPORT_ADD || op == BANK_IMPORT_REPLACE || op == BANK_IMPORT_ALL) {
         if (importMode() && received.error == BANK_STALE) {
-            // The chosen Pool slot filled while the import was in flight.
+            // The chosen Preset slot filled while the import was in flight.
             char text[sizeof(message_)];
             std::snprintf(text,
                           sizeof(text),
-                          "Pool slot %u is no longer empty. Go back and choose another slot.",
+                          "Preset slot %u is no longer empty. Go back and choose another slot.",
                           import_slot_ + 1u);
             setMessage(text);
         } else {
@@ -377,14 +382,33 @@ void UIBankGridPage::finished(const BankStatusMessage& received) {
             result_id_ = received.completed_request_id;
             setMessage(received.error == BANK_OK ? "Imported. Reading the result..."
                        : received.error == BANK_PARTIAL
-                           ? "Some sounds failed. Reading the result..."
+                           ? "Some Voices failed. Reading the result..."
                            : errorText(received.error));
             if (received.error == BANK_OK)
                 std::memset(selection_, 0, sizeof(selection_));
         }
-    } else if (op == BANK_EXPORT)
-        setMessage(received.error == BANK_OK ? "Saved every Project sound as a new Bank, now open."
-                                             : errorText(received.error));
+    } else if (op == BANK_EXPORT) {
+        if (received.error == BANK_OK) {
+            char text[sizeof(message_)];
+            const int n = std::snprintf(text,
+                                        sizeof(text),
+                                        "Saved %u Preset%s and %u Voice%s as a new Bank, now open.",
+                                        received.presets,
+                                        received.presets == 1 ? "" : "s",
+                                        received.voices,
+                                        received.voices == 1 ? "" : "s");
+            if (received.omitted && n > 0 && static_cast<size_t>(n) < sizeof(text))
+                std::snprintf(text + n,
+                              sizeof(text) - n,
+                              " %u Voice%s no saved Preset uses %s left out.",
+                              received.omitted,
+                              received.omitted == 1 ? "" : "s",
+                              received.omitted == 1 ? "was" : "were");
+            setMessage(text);
+        } else
+            setMessage(errorText(received.error));
+    } else if (op == BANK_SAVE_COPY)
+        setMessage(received.error == BANK_OK ? "Copy saved, now open." : errorText(received.error));
     else if (op == BANK_OPEN || op == BANK_NEW)
         setMessage(received.error == BANK_OK ? "Bank opened." : errorText(received.error));
     else
@@ -416,16 +440,23 @@ void UIBankGridPage::describeResult(const BankImportResultMessage& result) {
         }
     }
     if (importMode() && result.error == BANK_OK && imported_bank_slot != 0xFF) {
-        put("Imported Bank slot %u into Pool slot %u.", imported_bank_slot + 1u, import_slot_ + 1u);
+        put("Imported Bank Preset %u into Preset slot %u with %u Voice%s.",
+            imported_bank_slot + 1u,
+            import_slot_ + 1u,
+            result.voices,
+            result.voices == 1 ? "" : "s");
     } else if (importMode() && result.error == BANK_STALE) {
-        put("Pool slot %u is no longer empty. Go back and choose another slot.", import_slot_ + 1u);
+        put("Preset slot %u is no longer empty. Go back and choose another slot.",
+            import_slot_ + 1u);
     } else if (result.error == BANK_OK || result.error == BANK_PARTIAL) {
-        put("%u sound%s %s.",
+        put("%u Preset%s %s, %u Voice%s copied.",
             placed,
             placed == 1 ? "" : "s",
-            result.op == BANK_IMPORT_ADD ? "added" : "loaded");
+            result.op == BANK_IMPORT_ADD ? "added" : "loaded",
+            result.voices,
+            result.voices == 1 ? "" : "s");
         if (result.moved) {
-            put("%s", " Moved (Bank > Pool):");
+            put("%s", " Moved (Bank > Preset):");
             unsigned listed = 0;
             for (uint8_t slot = 0; slot < kSlots && listed < 6; ++slot)
                 if (moved_to_[slot] != 0xFF) {
@@ -436,7 +467,17 @@ void UIBankGridPage::describeResult(const BankImportResultMessage& result) {
                 put("%s", " ...");
         }
         if (result.error == BANK_PARTIAL)
-            put("%s", " Some slots failed and are empty.");
+            put("%s", " Some Presets or Voices failed and are missing.");
+    } else if (result.error == BANK_POOL_FULL) {
+        put("Needs %u Voice slot%s; %u free. Nothing changed.",
+            result.voices_needed,
+            result.voices_needed == 1 ? "" : "s",
+            result.voices_free);
+    } else if (result.error == BANK_PRESET_FULL) {
+        put("Needs %u Preset slot%s; %u free. Nothing changed.",
+            result.presets_needed,
+            result.presets_needed == 1 ? "" : "s",
+            result.presets_free);
     } else if (result.error == BANK_NO_MEMORY && result.needed_bytes) {
         const unsigned need = tenthsMiB(result.needed_bytes);
         const unsigned free = tenthsMiB(result.available_bytes);
@@ -465,14 +506,17 @@ void UIBankGridPage::render() {
         labelSet(c.number, text);
         labelSet(c.name, !info.known ? "" : info.occupied ? info.name : "empty");
         if (moved_to_[slot] != 0xFF)
-            std::snprintf(text, sizeof(text), "-> POOL %u", moved_to_[slot] + 1);
-        else
+            std::snprintf(text, sizeof(text), "-> PRESET %u", moved_to_[slot] + 1);
+        else if (selected(slot))
+            std::snprintf(text, sizeof(text), "SELECTED");
+        else if (info.known && info.occupied)
             std::snprintf(text,
                           sizeof(text),
-                          "%s",
-                          !info.known      ? "..."
-                          : selected(slot) ? "SELECTED"
-                                           : "");
+                          "%s %uv",
+                          info.type == PRESET_TYPE_DRUM ? "DRUM" : "KEYS",
+                          info.refs);
+        else
+            std::snprintf(text, sizeof(text), "%s", info.known ? "" : "...");
         labelSet(c.state, text);
         const bool on = selected(slot);
         lv_obj_set_style_bg_color(c.card, on ? UI_COLOR_ACCENT : UI_COLOR_CARD, 0);
@@ -494,7 +538,7 @@ void UIBankGridPage::render() {
 void UIBankGridPage::renderInspector() {
     char text[sizeof(message_)];
     labelSet(bank_label_, !valid_ ? "reading..." : bank_name_[0] ? bank_name_ : "none open");
-    std::snprintf(text, sizeof(text), "%u", selectedCount());
+    std::snprintf(text, sizeof(text), "%u of %u", selectedCount(), bank_presets_);
     labelSet(selected_label_, text);
     if (memory_valid_) {
         const uint64_t total =
@@ -520,26 +564,37 @@ void UIBankGridPage::renderInspector() {
     }
 }
 
-// Tracks keep their slot numbers: a replaced slot changes what its Tracks play.
-size_t UIBankGridPage::previewText(char* out, size_t cap) const {
+// Tracks keep their Preset slot numbers: a replaced slot changes what its Tracks play.
+size_t UIBankGridPage::previewText(char* out, size_t cap, bool with_header) const {
+    if (confirm_ == Confirm::SaveCopy)
+        return std::snprintf(out,
+                             cap,
+                             "Copy the open Bank as \"%s\". WAVs: %s.\n%s",
+                             copy_name_,
+                             copy_samples_ ? "On" : "Off",
+                             copy_samples_
+                                 ? "Every Voice's WAVs are copied beside the new Bank, so it can "
+                                   "move to another card."
+                                 : "The copy still reads the samples where they are.");
     size_t n = std::snprintf(out,
                              cap,
                              "%s",
-                             confirm_ == Confirm::ReplaceAll
-                                 ? "Every Project sound is replaced by this Bank. "
-                                   "Unsaved sound edits are lost.\n"
-                                 : "Selected slots replace the Project sounds at the same "
+                             !with_header ? ""
+                             : confirm_ == Confirm::ReplaceAll
+                                 ? "Every Preset and Voice in the Project is replaced by this "
+                                   "Bank. Unsaved edits are lost.\n"
+                                 : "Selected Presets replace the Project Presets at the same "
                                    "numbers.\n");
     unsigned listed = 0;
     TrackBindingMessage binding;
     for (uint8_t t = 0; t < 16 && n < cap; ++t) {
-        if (!inter_mcu_get_track_binding(t, &binding) || binding.pool_slot >= kSlots)
+        if (!inter_mcu_get_track_binding(t, &binding) || binding.preset_slot >= kSlots)
             continue;
-        const uint8_t slot = binding.pool_slot;
+        const uint8_t slot = binding.preset_slot;
         if (confirm_ == Confirm::Replace && !selected(slot))
             continue;
         const auto& info = slots_[slot];
-        const char* incoming = !info.known ? "reading..." : info.occupied ? info.name : "(empty)";
+        const char* incoming = !info.known ? "reading..." : info.occupied ? info.name : "(none)";
         const int w =
             std::snprintf(out + n, cap - n, "T%u  %.14s > %.14s\n", t + 1, binding.name, incoming);
         if (w > 0)
@@ -547,7 +602,7 @@ size_t UIBankGridPage::previewText(char* out, size_t cap) const {
         ++listed;
     }
     if (!listed && n < cap)
-        n += std::snprintf(out + n, cap - n, "No Track uses these slots.");
+        n += std::snprintf(out + n, cap - n, "No Track plays these Presets.");
     return n;
 }
 
@@ -594,8 +649,10 @@ void UIBankGridPage::beginConfirm(Confirm kind) {
     if (!ready())
         return;
     confirm_ = kind;
-    inter_mcu_request_track_binding(0xFF);
-    bindings_at_ = lv_tick_get();
+    if (kind != Confirm::SaveCopy) {
+        inter_mcu_request_track_binding(0xFF);
+        bindings_at_ = lv_tick_get();
+    }
     UINavigator::instance().setShift(false);
     render();
     UINavigator::instance().refreshSoftkeys();
@@ -628,7 +685,7 @@ void UIBankGridPage::sendImport(uint8_t op) {
     UINavigator::instance().refreshSoftkeys();
 }
 
-void UIBankGridPage::sendBankOp(uint8_t op, const char* name) {
+void UIBankGridPage::sendBankOp(uint8_t op, const char* name, uint8_t flags) {
     if (!ready() || !WaveX::BankFile::ValidName(name)) {
         setMessage(errorText(BANK_BAD_NAME));
         render();
@@ -638,6 +695,7 @@ void UIBankGridPage::sendBankOp(uint8_t op, const char* name) {
     request.request_id = nextId();
     request.revision = status_.revision;
     request.op = op;
+    request.flags = flags;
     detail::CopyWireString(request.name, sizeof(request.name), name);
     if (inter_mcu_send_bank_op(request) != ESP_OK)
         setMessage("Link busy. Try again.");
@@ -646,7 +704,9 @@ void UIBankGridPage::sendBankOp(uint8_t op, const char* name) {
         pending_op_ = op;
         pending_at_ = requested_at_ = lv_tick_get();
         read_slot_ = request.slot;
-        setMessage(op == BANK_OPEN ? "Opening Bank..." : "Creating Bank...");
+        setMessage(op == BANK_OPEN        ? "Opening Bank..."
+                   : op == BANK_SAVE_COPY ? "Copying the Bank..."
+                                          : "Creating Bank...");
     }
     render();
     UINavigator::instance().refreshSoftkeys();
@@ -668,7 +728,7 @@ void UIBankGridPage::sendExport(const char* name) {
         pending_id_ = read_id_ = request.request_id;
         pending_op_ = BANK_EXPORT;
         pending_at_ = requested_at_ = lv_tick_get();
-        setMessage("Saving every Project sound as a new Bank...");
+        setMessage("Saving every Preset and the Voices it uses as a new Bank...");
     }
     render();
     UINavigator::instance().refreshSoftkeys();
@@ -681,8 +741,9 @@ void UIBankGridPage::openSheet(Sheet mode) {
     UINavigator::instance().setShift(false);
     NameSheetConfig cfg;
     cfg.initial = "";
-    cfg.placeholder = mode == Sheet::SaveAs ? "New Bank name for every Project sound"
-                                            : "Name for a new, empty Bank";
+    cfg.placeholder = mode == Sheet::SaveAs     ? "New Bank name for every Project Preset"
+                      : mode == Sheet::SaveCopy ? "Name for the copy of this Bank"
+                                                : "Name for a new, empty Bank";
     cfg.accepted = kNameSheetFileChars;
     cfg.max_len = 23;
     sheet_ = nameSheetOpen(
@@ -696,7 +757,17 @@ void UIBankGridPage::openSheet(Sheet mode) {
             nameSheetClose(sheet_);
             if (mode == Sheet::SaveAs)
                 sendExport(name);
-            else
+            else if (mode == Sheet::SaveCopy) {
+                if (!WaveX::BankFile::ValidName(name)) {
+                    setMessage(errorText(BANK_BAD_NAME));
+                    render();
+                    UINavigator::instance().refreshSoftkeys();
+                    return;
+                }
+                std::snprintf(copy_name_, sizeof(copy_name_), "%s", name);
+                copy_samples_ = false;
+                beginConfirm(Confirm::SaveCopy);
+            } else
                 sendBankOp(BANK_NEW, name);
         },
         [this] {
@@ -762,6 +833,25 @@ std::array<Softkey, NUM_SOFTKEYS> UIBankGridPage::getSoftkeys() {
                        render();
                        UINavigator::instance().refreshSoftkeys();
                    }};
+        if (confirm_ == Confirm::SaveCopy) {
+            keys[3] = {copy_samples_ ? "WAVs: On" : "WAVs: Off", [this] {
+                           copy_samples_ = !copy_samples_;
+                           render();
+                           UINavigator::instance().refreshSoftkeys();
+                       }};
+            keys[5] = {"Save copy",
+                       [this] {
+                           confirm_ = Confirm::None;
+                           sendBankOp(BANK_SAVE_COPY,
+                                      copy_name_,
+                                      copy_samples_ ? BANK_WITH_SAMPLES : uint8_t{0});
+                       },
+                       ready(),
+                       "Waiting for the audio engine",
+                       false,
+                       SoftkeyRole::Primary};
+            return keys;
+        }
         const uint8_t op = confirm_ == Confirm::ReplaceAll ? BANK_IMPORT_ALL : BANK_IMPORT_REPLACE;
         keys[5] = {confirm_ == Confirm::ReplaceAll ? "Replace all" : "Replace",
                    [this, op] { sendImport(op); },
@@ -781,7 +871,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIBankGridPage::getSoftkeys() {
         keys[3] = {label,
                    [this] { sendImport(BANK_IMPORT_ADD); },
                    ready() && selectedCount() == 1,
-                   "Select one sound first",
+                   "Select one Preset first",
                    false,
                    SoftkeyRole::Primary};
         return keys;
@@ -794,13 +884,13 @@ std::array<Softkey, NUM_SOFTKEYS> UIBankGridPage::getSoftkeys() {
     keys[3] = {"Add selected",
                [this] { sendImport(BANK_IMPORT_ADD); },
                ready() && any,
-               "Select sounds first",
+               "Select Presets first",
                false,
                SoftkeyRole::Primary};
     keys[4] = {"Replace...",
                [this] { beginConfirm(Confirm::Replace); },
                ready() && any,
-               "Select sounds first"};
+               "Select Presets first"};
     keys[5] = {
         "Save as Bank...", [this] { openSheet(Sheet::SaveAs); }, ready(), "Reading the Bank"};
     return keys;
@@ -816,11 +906,11 @@ std::array<Softkey, NUM_SOFTKEYS> UIBankGridPage::getShiftedSoftkeys() {
                [this] { beginConfirm(Confirm::ReplaceAll); },
                ready() && status_.loaded,
                "Open a Bank first"};
-    keys[3] = {"Voices", [this] {
-                   if (from_pool_)
+    keys[3] = {"Presets", [this] {
+                   if (from_presets_)
                        UINavigator::instance().pop();
                    else
-                       UINavigator::instance().push(createPoolPage());
+                       UINavigator::instance().push(createPresetsPage());
                }};
     keys[4] = {"Clear selection",
                [this] {
@@ -831,7 +921,10 @@ std::array<Softkey, NUM_SOFTKEYS> UIBankGridPage::getShiftedSoftkeys() {
                },
                selectedCount() != 0,
                "Nothing selected"};
-    keys[5] = {"Slot tools", [] { UINavigator::instance().push(createBankPage()); }};
+    keys[5] = {"Save copy...",
+               [this] { openSheet(Sheet::SaveCopy); },
+               ready() && status_.loaded,
+               "Open a Bank first"};
     return keys;
 }
 
@@ -841,17 +934,43 @@ size_t UIBankGridPage::consoleState(char* out, size_t cap, size_t len) {
     len = AppendKvInt(out, cap, len, "bankpage", page_ + 1);
     len = AppendKvInt(out, cap, len, "bankfocus", focus_ + 1);
     len = AppendKvInt(out, cap, len, "bankselected", selectedCount());
+    len = AppendKvInt(out, cap, len, "bankpresets", bank_presets_);
+    len = AppendKvInt(out, cap, len, "bankvoices", bank_voices_);
     len = AppendKvInt(out, cap, len, "bankconfirm", static_cast<int>(confirm_));
     len = AppendKvInt(out, cap, len, "bankpending", pending_id_ != 0);
     len = AppendKvInt(out, cap, len, "bankbusy", valid_ && status_.busy);
     len = AppendKvInt(out, cap, len, "bankerror", status_.error);
+    const auto& focused = slots_[focus_];
+    len = AppendKvText(out, cap, len, "bankfocusname", focused.occupied ? focused.name : "");
+    len = AppendKvText(out,
+                       cap,
+                       len,
+                       "bankfocustype",
+                       !focused.occupied                  ? "none"
+                       : focused.type == PRESET_TYPE_DRUM ? "DRUM"
+                                                          : "KEYS");
+    if (confirm_ != Confirm::None) {
+        char will[sizeof(message_)];
+        previewText(will, sizeof(will), false);
+        len = AppendKvText(out, cap, len, "bankwill", will);
+    }
+    len = AppendKvText(out, cap, len, "bankmsg", message_);
     return AppendKvText(out, cap, len, "bankname", bank_name_);
 }
 
-// SELECT <n> toggles Bank slot n (1-128); NAME <text> fills an open name sheet.
+// SELECT <n> toggles Bank Preset slot n (1-128); NAME <text> fills an open name
+// sheet; OPEN <name> opens a saved Bank by file name (the browser's typed-name
+// path, for the bench).
 bool UIBankGridPage::consoleCommand(const char* args, char* reply, size_t cap) {
     if (!args || !root_)
         return false;
+    if (std::strncmp(args, "OPEN ", 5) == 0) {
+        if (!ready() || !WaveX::BankFile::ValidName(args + 5))
+            return false;
+        sendBankOp(BANK_OPEN, args + 5);
+        std::snprintf(reply, cap, "ok");
+        return true;
+    }
     if (std::strncmp(args, "SELECT ", 7) == 0) {
         const int slot = std::atoi(args + 7) - 1;
         if (slot < 0 || slot >= kSlots || !ready() || !slots_[slot].occupied)
@@ -872,10 +991,10 @@ bool UIBankGridPage::consoleCommand(const char* args, char* reply, size_t cap) {
 std::shared_ptr<UIPage> createBankGridPage() {
     return std::make_shared<UIBankGridPage>();
 }
-std::shared_ptr<UIPage> createBankGridPage(bool from_pool) {
-    return std::make_shared<UIBankGridPage>(from_pool);
+std::shared_ptr<UIPage> createBankGridPage(bool from_presets) {
+    return std::make_shared<UIBankGridPage>(from_presets);
 }
-std::shared_ptr<UIPage> createBankImportPage(uint8_t pool_slot) {
-    return std::make_shared<UIBankGridPage>(true, pool_slot);
+std::shared_ptr<UIPage> createBankImportPage(uint8_t preset_slot) {
+    return std::make_shared<UIBankGridPage>(true, preset_slot);
 }
 }  // namespace wavex_ui

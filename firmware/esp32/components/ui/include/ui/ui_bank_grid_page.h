@@ -6,29 +6,30 @@
 #include <array>
 
 namespace wavex_ui {
-// Banks (UI v3): the open Bank file as a 4x4 grid of slots, eight pages, for
-// selecting sounds to import into the Project's Voice Pool
-// (architecture.md §5.3). Add selected never replaces a working sound;
-// Replace selected and Replace whole set preview the Tracks they switch.
-// Save as Bank writes every Pool sound to a new Bank. The earlier file and
-// slot tools (store/clear copies, slot copy/move) stay on the Bank Manager
-// page under Shift > Slot tools. Shift > Voices returns to (or opens) the
-// Project's sounds.
+// Banks (UI v3, Bank 3.0): the open Bank file as a 4x4 grid of numbered Preset
+// slots, eight pages, for selecting Presets to import into the Project's Preset
+// Pool (architecture.md §5.3, roadmap decision 11). A Bank holds Presets plus
+// the Voices they reference; importing a Preset copies its Voices into free
+// Voice Pool slots. Add selected never replaces a working Preset; Replace
+// selected and Replace whole set preview the Tracks they switch (Tracks keep
+// their Preset slot numbers). Save as Bank writes every Preset and the Voices
+// they use to a new Bank and says how many unused Voices it left out. Save copy
+// duplicates the open Bank, optionally with its WAVs. Shift > Presets returns
+// to (or opens) the Project's Presets.
 class UIBankGridPage : public UIPage {
    public:
-    // import_slot (from_pool only): when not kNoImportSlot, this page targets
-    // one specific, chosen-empty Voice Pool slot (createBankImportPage)
-    // rather than the ordinary multi-select Add/Replace flow - see
-    // importMode().
+    // import_slot (from_presets only): when not kNoImportSlot, this page targets
+    // one specific, chosen-empty Preset Pool slot (createBankImportPage) rather
+    // than the ordinary multi-select Add/Replace flow - see importMode().
     static constexpr uint8_t kNoImportSlot = 0xFF;
-    explicit UIBankGridPage(bool from_pool = false, uint8_t import_slot = kNoImportSlot)
-        : from_pool_(from_pool), import_slot_(import_slot) {}
+    explicit UIBankGridPage(bool from_presets = false, uint8_t import_slot = kNoImportSlot)
+        : from_presets_(from_presets), import_slot_(import_slot) {}
     static constexpr uint8_t kSlots = 128;
     static constexpr uint8_t kPageSlots = 16;
     static constexpr uint8_t kPages = kSlots / kPageSlots;
 
     const char* name() const override { return "Banks"; }
-    // Import mode names the one Pool slot it targets; see importMode().
+    // Import mode names the one Preset slot it targets; see importMode().
     const char* contextLine() const override;
     void onEnter(lv_obj_t* parent) override;
     void onExit() override;
@@ -39,12 +40,14 @@ class UIBankGridPage : public UIPage {
     bool consoleCommand(const char* args, char* reply, size_t cap) override;
 
    private:
-    enum class Confirm : uint8_t { None, Replace, ReplaceAll };
-    enum class Sheet : uint8_t { None, SaveAs, New };
+    enum class Confirm : uint8_t { None, Replace, ReplaceAll, SaveCopy };
+    enum class Sheet : uint8_t { None, SaveAs, New, SaveCopy };
     struct SlotInfo {
         bool known = false;
         bool occupied = false;
         char name[24]{};
+        uint8_t type = 0;  // PresetTypeWire
+        uint8_t refs = 0;
     };
     struct Cell {
         UIBankGridPage* owner = nullptr;
@@ -78,13 +81,13 @@ class UIBankGridPage : public UIPage {
     void showPage(uint8_t page);
     void beginConfirm(Confirm);
     void sendImport(uint8_t op);
-    void sendBankOp(uint8_t op, const char* name);
+    void sendBankOp(uint8_t op, const char* name, uint8_t flags = 0);
     void sendExport(const char* name);
     void openSheet(Sheet);
     void browse();
     void finished(const WaveX::Protocol::BankStatusMessage&);
     void describeResult(const WaveX::Protocol::BankImportResultMessage&);
-    size_t previewText(char* out, size_t cap) const;
+    size_t previewText(char* out, size_t cap, bool with_header = true) const;
     void setMessage(const char* text);
 
     lv_obj_t* inspector_ = nullptr;
@@ -109,6 +112,7 @@ class UIBankGridPage : public UIPage {
     uint32_t read_id_ = 0, seen_id_ = 0, requested_at_ = 0, received_at_ = 0;
     uint32_t memory_at_ = 0, bindings_at_ = 0;
     uint8_t read_slot_ = 0;
+    uint8_t bank_presets_ = 0, bank_voices_ = 0;  // the open Bank's contents
     uint32_t pending_id_ = 0, pending_at_ = 0, result_id_ = 0;
     uint8_t pending_op_ = 0;
     bool alive_ = false, valid_ = false;
@@ -116,16 +120,17 @@ class UIBankGridPage : public UIPage {
     Confirm confirm_ = Confirm::None;
     Sheet sheet_mode_ = Sheet::None;
     bool open_browsed_ = false;
-    bool from_pool_ = false;  // opened from Voices: its Voices key goes back
+    bool from_presets_ = false;  // opened from Presets: its Presets key goes back
+    bool copy_samples_ = false;  // Save copy: copy the WAVs too
     const uint8_t import_slot_ = kNoImportSlot;
     mutable char context_line_[48]{};  // formatted lazily by contextLine()
     uint32_t open_browsed_at_ = 0, browser_index_ = 0;
-    char open_name_[24]{};
+    char open_name_[24]{}, copy_name_[24]{};
     char message_[240]{};
 };
 std::shared_ptr<UIPage> createBankGridPage();
-std::shared_ptr<UIPage> createBankGridPage(bool from_pool);
-/// Opens the Bank grid to import exactly one Bank slot into the given,
-/// already-chosen-empty Voice Pool slot (UIPoolPage's Import... flow).
-std::shared_ptr<UIPage> createBankImportPage(uint8_t pool_slot);
+std::shared_ptr<UIPage> createBankGridPage(bool from_presets);
+/// Opens the Bank grid to import exactly one Bank Preset into the given,
+/// already-chosen-empty Preset Pool slot (UIPresetsPage's Import... flow).
+std::shared_ptr<UIPage> createBankImportPage(uint8_t preset_slot);
 }  // namespace wavex_ui

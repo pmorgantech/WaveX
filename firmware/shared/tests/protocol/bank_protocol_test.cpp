@@ -7,14 +7,12 @@
 using namespace WaveX::Protocol;
 TEST(BankProtocol, OperationsAndRetainedResultsRoundTrip) {
     std::array<uint8_t, 128> packet{};
-    for (uint8_t op = BANK_GET; op <= BANK_CLEAR_COPY; ++op) {
+    for (uint8_t op: {BANK_GET, BANK_NEW, BANK_OPEN, BANK_SAVE_COPY}) {
         BankOpMessage request;
         request.request_id = 123;
         request.revision = 456;
         request.op = op;
         request.slot = 127;
-        request.track = 15;
-        request.flags = BANK_CONFIRM_REPLACE;
         std::strcpy(request.name, "Live set");
         ASSERT_GT(ProtocolHandler::CreatePacket(
                       packet.data(), packet.size(), MSG_BANK_OP, &request, sizeof(request)),
@@ -36,19 +34,24 @@ TEST(BankProtocol, OperationsAndRetainedResultsRoundTrip) {
         packet.data(), MSG_BANK_OP, &portable_read, sizeof(portable_read)));
     EXPECT_EQ(std::memcmp(&portable_read, &portable, sizeof(portable)), 0);
     EXPECT_TRUE(IsValidBankOp(portable_read));
-    for (uint8_t error = BANK_OK; error <= BANK_BAD_SLOT; ++error) {
+    for (uint8_t error = BANK_OK; error <= BANK_PRESET_FULL; ++error) {
         BankStatusMessage status;
         status.request_id = 1;
         status.active_request_id = 2;
         status.completed_request_id = 3;
         status.busy = 1;
-        status.active_op = BANK_STORE_COPY;
+        status.active_op = BANK_IMPORT_REPLACE;
         status.completed_op = BANK_IMPORT_ALL;
         status.error = error;
         status.loaded = status.occupied = 1;
         status.slot = 127;
         std::strcpy(status.name, "Night");
-        std::strcpy(status.voice, "Bass");
+        std::strcpy(status.preset, "Bass");
+        status.preset_type = 1;
+        status.preset_refs = WaveX::kMaxPresetRefs;
+        status.presets = 128;
+        status.voices = 77;
+        status.omitted = 3;
         ASSERT_GT(ProtocolHandler::CreatePacket(
                       packet.data(), packet.size(), MSG_BANK_STATUS, &status, sizeof(status)),
                   0u);
@@ -67,18 +70,28 @@ TEST(BankProtocol, RejectsInvalidBoundsFlagsAndStatus) {
     op.slot = 128;
     EXPECT_FALSE(IsValidBankOp(op));
     op.slot = 0;
-    op.track = 16;
+    op.reserved = 1;
     EXPECT_FALSE(IsValidBankOp(op));
-    op.track = 0;
-    op.flags = 2;
-    EXPECT_FALSE(IsValidBankOp(op));
+    op.reserved = 0;
+    op.flags = BANK_WITH_SAMPLES;
+    EXPECT_FALSE(IsValidBankOp(op));  // WAV copies are Save copy only
     op.op = BANK_SAVE_COPY;
     EXPECT_TRUE(IsValidBankOp(op));
+    op.flags = BANK_CONFIRM_REPLACE;
+    EXPECT_FALSE(IsValidBankOp(op));  // no Bank op needs a confirm flag any more
     op.flags = 0;
-    // Retired selected-Track recall and Preload are no longer requests.
-    for (uint8_t retired: {uint8_t{BANK_RETIRED_RECALL}, uint8_t{BANK_RETIRED_PRELOAD}}) {
+    // Retired Track recall, Preload, Store/Clear copy and slot copy/move are no
+    // longer requests, and the import/export ops have their own messages.
+    for (uint8_t retired: {uint8_t{BANK_RETIRED_STORE_COPY},
+                           uint8_t{BANK_RETIRED_CLEAR_COPY},
+                           uint8_t{BANK_RETIRED_RECALL},
+                           uint8_t{BANK_RETIRED_PRELOAD},
+                           uint8_t{BANK_RETIRED_COPY_SLOT},
+                           uint8_t{BANK_RETIRED_MOVE_SLOT},
+                           uint8_t{BANK_IMPORT_ADD},
+                           uint8_t{BANK_EXPORT}}) {
         op.op = retired;
-        EXPECT_FALSE(IsValidBankOp(op));
+        EXPECT_FALSE(IsValidBankOp(op)) << int(retired);
     }
     BankStatusMessage status;
     status.request_id = 1;
@@ -91,7 +104,19 @@ TEST(BankProtocol, RejectsInvalidBoundsFlagsAndStatus) {
     status.active_request_id = 2;
     status.active_op = BANK_IMPORT_ADD;
     EXPECT_TRUE(IsValidBankStatus(status));
-    std::memset(status.voice, 'x', sizeof(status.voice));
+    status.preset_type = 2;
+    EXPECT_FALSE(IsValidBankStatus(status));
+    status.preset_type = 0;
+    status.preset_refs = WaveX::kMaxPresetRefs + 1;
+    EXPECT_FALSE(IsValidBankStatus(status));
+    status.preset_refs = 0;
+    status.presets = 129;
+    EXPECT_FALSE(IsValidBankStatus(status));
+    status.presets = 0;
+    status.reserved[1] = 1;
+    EXPECT_FALSE(IsValidBankStatus(status));
+    status.reserved[1] = 0;
+    std::memset(status.preset, 'x', sizeof(status.preset));
     EXPECT_FALSE(IsValidBankStatus(status));
 }
 
@@ -124,48 +149,6 @@ TEST(BankProtocol, MidiProgramRoundTripAndBounds) {
     EXPECT_FALSE(IsValidBankOp(op));
 }
 
-TEST(BankProtocol, SlotTransfersRoundTripAndRejectInvalidFields) {
-    std::array<uint8_t, 128> packet{};
-    for (uint8_t op: {BANK_COPY_SLOT, BANK_MOVE_SLOT}) {
-        BankSlotOpMessage request, read;
-        request.request_id = 123;
-        request.revision = 456;
-        request.op = op;
-        request.source_slot = 127;
-        request.destination_slot = 0;
-        request.flags = BANK_CONFIRM_REPLACE;
-        std::strcpy(request.name, "Reordered kit");
-        ASSERT_GT(ProtocolHandler::CreatePacket(
-                      packet.data(), packet.size(), MSG_BANK_SLOT_OP, &request, sizeof(request)),
-                  0u);
-        ASSERT_TRUE(
-            ProtocolHandler::ParseMessage(packet.data(), MSG_BANK_SLOT_OP, &read, sizeof(read)));
-        EXPECT_EQ(std::memcmp(&read, &request, sizeof(read)), 0);
-        EXPECT_TRUE(IsValidBankSlotOp(read));
-        BankStatusMessage status;
-        status.request_id = status.completed_request_id = 1;
-        status.completed_op = op;
-        EXPECT_TRUE(IsValidBankStatus(status));
-    }
-    BankSlotOpMessage request;
-    EXPECT_FALSE(IsValidBankSlotOp(request));
-    request.request_id = 1;
-    EXPECT_TRUE(IsValidBankSlotOp(request));
-    request.source_slot = 128;
-    EXPECT_FALSE(IsValidBankSlotOp(request));
-    request.source_slot = 0;
-    request.destination_slot = 128;
-    EXPECT_FALSE(IsValidBankSlotOp(request));
-    request.destination_slot = 1;
-    request.flags = 2;
-    EXPECT_FALSE(IsValidBankSlotOp(request));
-    request.flags = 0;
-    request.op = BANK_PROGRAM_RECALL;
-    EXPECT_FALSE(IsValidBankSlotOp(request));
-    request.op = BANK_MOVE_SLOT + 1;
-    EXPECT_FALSE(IsValidBankSlotOp(request));
-}
-
 TEST(BankProtocol, ImportRoundTripsAndRejectsInvalidFields) {
     std::array<uint8_t, 128> packet{};
     for (uint8_t op: {BANK_IMPORT_ADD, BANK_IMPORT_REPLACE}) {
@@ -187,6 +170,8 @@ TEST(BankProtocol, ImportRoundTripsAndRejectsInvalidFields) {
         status.request_id = status.completed_request_id = 1;
         status.completed_op = op;
         status.error = BANK_POOL_FULL;
+        EXPECT_TRUE(IsValidBankStatus(status));
+        status.error = BANK_PRESET_FULL;
         EXPECT_TRUE(IsValidBankStatus(status));
     }
     BankImportMessage request;
@@ -218,8 +203,9 @@ TEST(BankProtocol, ImportRoundTripsAndRejectsInvalidFields) {
     request.op = BANK_IMPORT_ADD;
     request.flags = 0;
     request.destination = BANK_IMPORT_NONE;
-    for (uint8_t op:
-         {uint8_t{BANK_STORE_COPY}, uint8_t{BANK_MOVE_SLOT}, uint8_t{BANK_IMPORT_ALL + 1}}) {
+    for (uint8_t op: {uint8_t{BANK_RETIRED_STORE_COPY},
+                      uint8_t{BANK_RETIRED_MOVE_SLOT},
+                      uint8_t{BANK_IMPORT_ALL + 1}}) {
         request.op = op;
         EXPECT_FALSE(IsValidBankImport(request));
     }
@@ -228,7 +214,7 @@ TEST(BankProtocol, ImportRoundTripsAndRejectsInvalidFields) {
     status.completed_op = BANK_EXPORT + 1;
     EXPECT_FALSE(IsValidBankStatus(status));
     status.completed_op = BANK_GET;
-    status.error = BANK_PARTIAL + 1;
+    status.error = BANK_PRESET_FULL + 1;
     EXPECT_FALSE(IsValidBankStatus(status));
     // Replace complete set takes no selection and needs one.
     BankImportMessage all;
@@ -251,6 +237,11 @@ TEST(BankProtocol, ImportResultRoundTripsAndChecksDestinations) {
     result.available_bytes = 1u << 24;
     result.new_samples = 1;
     result.free_samples = 1000;
+    result.voices = 3;
+    result.voices_needed = 3;
+    result.voices_free = 100;
+    result.presets_needed = 2;
+    result.presets_free = 126;
     ASSERT_TRUE(IsValidBankImportResult(result));
     std::array<uint8_t, 256> packet{};
     ASSERT_GT(ProtocolHandler::CreatePacket(
@@ -263,13 +254,29 @@ TEST(BankProtocol, ImportResultRoundTripsAndChecksDestinations) {
     bad.destination[5] = 128;
     EXPECT_FALSE(IsValidBankImportResult(bad));
     bad = result;
+    bad.voices_free = 129;
+    EXPECT_FALSE(IsValidBankImportResult(bad));
+    bad = result;
+    bad.presets_needed = 129;
+    EXPECT_FALSE(IsValidBankImportResult(bad));
+    // A size-report refusal places nothing but names what did not fit.
+    bad = result;
+    bad.error = BANK_PRESET_FULL;
+    bad.destination[0] = bad.destination[127] = BANK_IMPORT_NONE;
+    bad.moved = 0;
+    bad.presets_needed = 5;
+    bad.presets_free = 1;
+    EXPECT_TRUE(IsValidBankImportResult(bad));
+    bad.error = BANK_PRESET_FULL + 1;
+    EXPECT_FALSE(IsValidBankImportResult(bad));
+    bad = result;
     bad.error = BANK_NO_MEMORY;  // a failed import places nothing
     EXPECT_FALSE(IsValidBankImportResult(bad));
     bad.destination[0] = bad.destination[127] = BANK_IMPORT_NONE;
     bad.moved = 0;
     EXPECT_TRUE(IsValidBankImportResult(bad));
     bad = result;
-    bad.op = BANK_STORE_COPY;
+    bad.op = BANK_RETIRED_STORE_COPY;
     EXPECT_FALSE(IsValidBankImportResult(bad));
     // A partial complete-set load lists what it placed, at the same numbers.
     auto partial = result;
@@ -288,7 +295,7 @@ TEST(BankProtocol, ExportRoundTripsAndRequiresATerminatedName) {
     BankExportMessage request, read;
     request.request_id = 11;
     request.revision = 2;
-    request.selection[1] = 0x10u;  // Pool slot 36
+    request.selection[1] = 0x10u;  // Preset slot 37
     std::strcpy(request.name, "Gig set");
     ASSERT_TRUE(IsValidBankExport(request));
     std::array<uint8_t, 128> packet{};

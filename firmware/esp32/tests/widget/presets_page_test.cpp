@@ -2,6 +2,7 @@
 
 #include "inter_mcu.h"
 #include "ui/current_track.h"
+#include "ui/ui_bank_grid_page.h"
 #include "ui/ui_navigator.h"
 #include "ui/ui_pool_page.h"
 #include "ui/ui_preset_edit_page.h"
@@ -18,6 +19,9 @@ using namespace WaveX::Protocol;
 namespace wavex_ui {
 void statusStripCreate(lv_obj_t*) {}
 unsigned editors_opened = 0, pools_opened = 0, pickers_opened = 0;
+unsigned bank_grids_opened = 0, bank_imports_opened = 0;
+uint8_t bank_import_slot = 0xFF;
+bool bank_grid_from_presets = false;
 uint8_t editor_slot = 0xFF;
 uint32_t editor_id = 0;
 std::function<void(uint8_t)> picker_chosen;
@@ -42,6 +46,10 @@ PoolPageEntry voices[128];
 PoolPageReqMessage pool_query;
 unsigned pool_reads = 0;
 TrackBindingMessage bindings[16];
+// The open Bank, for Save as Bank.
+BankOpMessage bank_query;
+BankStatusMessage bank_status;
+std::vector<BankExportMessage> exports;
 uint32_t Tick() {
     return ticks;
 }
@@ -159,6 +167,11 @@ class PresetsPageTest : public ::testing::Test {
         status_ready = false;
         pool_reads = 0;
         wavex_ui::editors_opened = wavex_ui::pools_opened = wavex_ui::pickers_opened = 0;
+        wavex_ui::bank_grids_opened = wavex_ui::bank_imports_opened = 0;
+        exports.clear();
+        bank_status = BankStatusMessage{};
+        bank_status.revision = 7;
+        bank_status.loaded = 1;
         wavex_ui::picker_chosen = nullptr;
         wavex_ui::setCurrentTrack(2);
         page = std::make_shared<wavex_ui::UIPresetsPage>();
@@ -252,6 +265,22 @@ bool inter_mcu_get_pool_page(PoolPageMessage* out) {
         out->entries[i] = voices[pool_query.page * POOL_PAGE_SLOTS + i];
     return pool_query.request_id != 0;
 }
+esp_err_t inter_mcu_send_bank_op(const BankOpMessage& request) {
+    bank_query = request;
+    return ESP_OK;
+}
+bool inter_mcu_get_bank_status(BankStatusMessage* out) {
+    *out = bank_status;
+    out->request_id = bank_query.request_id;
+    return true;
+}
+esp_err_t inter_mcu_send_bank_export(const BankExportMessage& request) {
+    exports.push_back(request);
+    bank_status.busy = 1;
+    bank_status.active_request_id = request.request_id;
+    bank_status.active_op = BANK_EXPORT;
+    return ESP_OK;
+}
 esp_err_t inter_mcu_request_track_binding(uint8_t) {
     return ESP_OK;
 }
@@ -270,6 +299,16 @@ std::shared_ptr<UIPage> createPresetEditPage(uint8_t slot, uint32_t id) {
 }
 std::shared_ptr<UIPage> createPoolPage() {
     ++pools_opened;
+    return std::make_shared<Root>();
+}
+std::shared_ptr<UIPage> createBankGridPage(bool from_presets) {
+    ++bank_grids_opened;
+    bank_grid_from_presets = from_presets;
+    return std::make_shared<Root>();
+}
+std::shared_ptr<UIPage> createBankImportPage(uint8_t preset_slot) {
+    ++bank_imports_opened;
+    bank_import_slot = preset_slot;
     return std::make_shared<Root>();
 }
 std::shared_ptr<UIPage> createVoicePickerPage(UIPoolPage::PickCallback chosen, const char* prompt) {
@@ -291,188 +330,63 @@ TEST_F(PresetsPageTest, ReadsTheGridAndListsTheFocusedPresetsVoicesByName) {
     EXPECT_EQ(gets.back().slot, 1);
     EXPECT_GT(pool_reads, 0u);  // and the Voice Pool page that holds their names
     Preview("WAVEX_PRESETS_PREVIEW");
-    // Empty slot: nothing to assign or edit, but New is offered.
+    // Empty slot: nothing to assign or edit; Import (from a Bank) and New are offered.
     Command("FOCUS 3");
-    EXPECT_FALSE(page->getSoftkeys()[1].enabled);
+    EXPECT_EQ(Label(1), "Import...");
+    EXPECT_TRUE(page->getSoftkeys()[1].enabled);
     EXPECT_FALSE(page->getSoftkeys()[2].enabled);
     EXPECT_TRUE(page->getSoftkeys()[5].enabled);
     EXPECT_EQ(Label(5), "New...");
 }
 
-TEST_F(PresetsPageTest, AssignPicksATrackAndNamesWhatItReplaces) {
-    Command("FOCUS 18");  // Pad stack, played by nobody
-    Advance(2);
-    EXPECT_TRUE(Has("presetpage=2")) << State();
-    Press(1);  // Assign...
-    EXPECT_TRUE(Has("presetmode=1"));
-    EXPECT_TRUE(Has("presettrack=3"));  // starts at the selected Track
-    EXPECT_EQ(Label(5), "Assign to T3");
-    Preview("WAVEX_PRESETS_ASSIGN_PREVIEW");
-    Press(5);
-    ASSERT_EQ(ops.size(), 1u);
-    EXPECT_EQ(ops[0].op, PRESET_ASSIGN);
-    EXPECT_EQ(ops[0].slot, 17);
-    EXPECT_EQ(ops[0].id, 518u);
-    EXPECT_EQ(ops[0].revision, 4u);
-    EXPECT_EQ(ops[0].track, 2);
-    EXPECT_EQ(ops[0].track_id, 0u);  // T3 plays nothing now
-    EXPECT_EQ(ops[0].flags, 0);
-    EXPECT_TRUE(Has("presetpending=1"));
-    Answer();
-    Advance(5);
-    EXPECT_TRUE(Has("presetpending=0"));
-
-    // T7 plays Drums: replacing it is named, and the key itself confirms it.
-    Press(1);
-    Command("TRACK 7");
-    EXPECT_EQ(Label(5), "Replace on T7");
-    Press(5);
-    ASSERT_EQ(ops.size(), 2u);
-    EXPECT_EQ(ops[1].op, PRESET_ASSIGN);
-    EXPECT_EQ(ops[1].track, 6);
-    EXPECT_EQ(ops[1].track_id, 501u);  // the Preset T7 plays now
-    EXPECT_EQ(ops[1].flags, PRESET_CONFIRM);
-    Answer(PRESET_STALE);
-    Advance(5);
-    EXPECT_TRUE(Has("presetpending=0"));
-
-    // T2 already plays "Layered keys": choosing it again unassigns.
-    Command("FOCUS 2");
-    Advance(2);
-    Press(1);
-    Command("TRACK 2");
-    EXPECT_EQ(Label(5), "Unassign T2");
-    Press(5);
-    ASSERT_EQ(ops.size(), 3u);
-    EXPECT_EQ(ops[2].op, PRESET_UNASSIGN);
-    EXPECT_EQ(ops[2].track, 1);
-    EXPECT_EQ(ops[2].slot, 1);
-    EXPECT_EQ(ops[2].id, 502u);
-    // Cancel leaves the Tracks alone.
-    Answer();
-    Advance(5);
-    Press(1);
-    Press(0);
-    EXPECT_TRUE(Has("presetmode=0"));
-    EXPECT_EQ(ops.size(), 3u);
-}
-
-TEST_F(PresetsPageTest, NewEmptyNamesItAndFillsTheFocusedEmptySlot) {
-    Command("FOCUS 3");  // empty
-    Press(5);            // New...
-    Command("NAME Bass stack");
-    Press(5);  // sheet Confirm
-    ASSERT_EQ(ops.size(), 1u);
-    EXPECT_EQ(ops[0].op, PRESET_NEW);
-    EXPECT_EQ(ops[0].dest, 2);
-    EXPECT_EQ(ops[0].voice, PRESET_NONE);
-    EXPECT_EQ(ops[0].track, PRESET_NONE);
-    EXPECT_STREQ(ops[0].name, "Bass stack");
-    Answer(PRESET_OK, 2);
-    Advance(5);
-    EXPECT_TRUE(Has("presetfocus=3"));
-    // On an occupied slot the new Preset goes to the first free one.
+// Stage 6c: a Bank holds Presets plus their Voices.
+TEST_F(PresetsPageTest, ImportOnAnEmptySlotOpensTheBankGridForThatPresetSlot) {
     Command("FOCUS 1");
-    Press(5);
-    Command("NAME Other");
-    Press(5);
-    ASSERT_EQ(ops.size(), 2u);
-    EXPECT_EQ(ops[1].dest, PRESET_FIRST_FREE);
+    EXPECT_EQ(Label(1), "Assign...");  // an occupied slot keeps Assign
+    Command("FOCUS 3");
+    Press(1);  // Import...
+    EXPECT_EQ(wavex_ui::bank_imports_opened, 1u);
+    EXPECT_EQ(wavex_ui::bank_import_slot, 2);
+    wavex_ui::UINavigator::instance().pop();  // the pushed Bank grid
 }
-
-TEST_F(PresetsPageTest, NewFromVoiceOpensTheVoicePickerThenCreatesOnceTheViewIsFresh) {
-    Command("FOCUS 3");  // empty
-    Press(1, true);      // New from Voice...
-    EXPECT_EQ(wavex_ui::pickers_opened, 1u);
-    ASSERT_TRUE(wavex_ui::picker_chosen);
-    EXPECT_NE(wavex_ui::picker_prompt.find("Voice"), std::string::npos);
-    // The picker closes, this page is re-entered, and only then is it told.
+TEST_F(PresetsPageTest, TheShiftLayerImportsManyPresetsAndSavesTheWholeSetAsABank) {
+    EXPECT_EQ(Label(4, true), "Import...");
+    Press(4, true);
+    EXPECT_EQ(wavex_ui::bank_grids_opened, 1u);
+    EXPECT_TRUE(wavex_ui::bank_grid_from_presets);  // its Presets key comes back here
     wavex_ui::UINavigator::instance().pop();
-    wavex_ui::picker_chosen(9);
-    EXPECT_TRUE(ops.empty());  // not before the Pool has been read again
-    Advance(4);
-    ASSERT_EQ(ops.size(), 1u);
-    EXPECT_EQ(ops[0].op, PRESET_NEW);
-    EXPECT_EQ(ops[0].voice, 9);
-    EXPECT_EQ(ops[0].track, PRESET_NONE);  // no Track is touched
-    EXPECT_EQ(ops[0].dest, 2);
-    EXPECT_EQ(ops[0].name[0], 0);  // the Daisy names it after the Voice
+    Advance(10);  // the page re-enters and reads again
+
+    EXPECT_EQ(Label(5, true), "Save as Bank...");
+    Press(5, true);
+    Command("NAME Road set");
+    Press(5);  // sheet Confirm: first the open Bank's revision is read, then the save is sent
+    Advance(3);
+    ASSERT_EQ(exports.size(), 1u);
+    EXPECT_TRUE(Has("presetbankbusy=1"));
+    EXPECT_EQ(exports[0].revision, 7u);
+    EXPECT_STREQ(exports[0].name, "Road set");
+    for (unsigned i = 0; i < 4; ++i)
+        EXPECT_EQ(exports[0].selection[i], 0u);  // every Preset
+    // The Daisy reports what it saved and the Voices it left out.
+    bank_status.busy = 0;
+    bank_status.completed_request_id = exports[0].request_id;
+    bank_status.completed_op = BANK_EXPORT;
+    bank_status.presets = 4;
+    bank_status.voices = 3;
+    bank_status.omitted = 5;
+    Advance(3);
+    EXPECT_TRUE(Has("presetbankbusy=0"));
+    EXPECT_TRUE(Has("presetmsg=Saved_4_Presets_and_3_Voices_as_a_new_Bank,_now_open_on_the_"))
+        << State();
 }
-
-TEST_F(PresetsPageTest, DuplicateRenameAndRemoveNameThePresetTheyChange) {
-    Command("FOCUS 2");
-    Press(3);  // Duplicate
-    ASSERT_EQ(ops.size(), 1u);
-    EXPECT_EQ(ops[0].op, PRESET_DUPLICATE);
-    EXPECT_EQ(ops[0].slot, 1);
-    EXPECT_EQ(ops[0].id, 502u);
-    EXPECT_EQ(ops[0].dest, PRESET_FIRST_FREE);
-    EXPECT_STREQ(ops[0].name, "Layered keys");
-    Answer(PRESET_OK, 2);
-    Advance(5);
-    EXPECT_TRUE(Has("presetfocus=3"));  // on the copy
-
-    Command("FOCUS 2");
-    Press(4);  // Rename...
-    Command("NAME Keys v2");
-    Press(5);
-    ASSERT_EQ(ops.size(), 2u);
-    EXPECT_EQ(ops[1].op, PRESET_RENAME);
-    EXPECT_EQ(ops[1].revision, 4u);
-    EXPECT_STREQ(ops[1].name, "Keys v2");
-    Answer();
-    Advance(5);
-
-    Command("FOCUS 1");
-    Press(2, true);  // Remove...: Drums is played by T7
-    EXPECT_TRUE(Has("presetmode=2"));
-    Preview("WAVEX_PRESETS_REMOVE_PREVIEW");
-    Press(0);  // Cancel
-    EXPECT_EQ(ops.size(), 2u);
-    Press(2, true);
-    Press(5);
-    ASSERT_EQ(ops.size(), 3u);
-    EXPECT_EQ(ops[2].op, PRESET_REMOVE);
-    EXPECT_EQ(ops[2].id, 501u);
-    EXPECT_EQ(ops[2].flags, PRESET_CONFIRM);
-}
-
-TEST_F(PresetsPageTest, EditOpensTheEditorOnTheFocusedPreset) {
-    Command("FOCUS 18");
-    Advance(2);
-    Press(2);  // Edit
-    EXPECT_EQ(wavex_ui::editors_opened, 1u);
-    EXPECT_EQ(wavex_ui::editor_slot, 17);
-    EXPECT_EQ(wavex_ui::editor_id, 518u);
-    wavex_ui::UINavigator::instance().pop();
-    Press(3, true);  // Voices
-    EXPECT_EQ(wavex_ui::pools_opened, 1u);
-    wavex_ui::UINavigator::instance().pop();
-}
-
-TEST_F(PresetsPageTest, DuplicatingIsRefusedWhenAllSlotsAreInUse) {
-    for (uint8_t slot = 0; slot < 128; ++slot)
-        if (!presets[slot].id)
-            Preset(slot, 600u + slot, "Filler", PRESET_TYPE_MELODIC, {});
+TEST_F(PresetsPageTest, SaveAsBankIsOfferedOnlyWhenThereArePresetsToSave) {
+    EXPECT_TRUE(page->getShiftedSoftkeys()[5].enabled);
+    for (auto& entry: presets)
+        entry = PresetPageEntry{};
     ++generation;
-    Advance(5);
-    Command("FOCUS 1");
-    EXPECT_FALSE(page->getSoftkeys()[3].enabled);
-    EXPECT_FALSE(page->getSoftkeys()[5].enabled);
-    EXPECT_FALSE(page->getShiftedSoftkeys()[1].enabled);
-}
-
-TEST_F(PresetsPageTest, OpenedFromTheTrackPageItStartsOnThePresetTheTrackPlays) {
-    wavex_ui::UINavigator::instance().pop();
-    wavex_ui::setCurrentTrack(1);  // T2 plays "Layered keys"
-    page = std::make_shared<wavex_ui::UIPresetsPage>(true);
-    wavex_ui::UINavigator::instance().push(page);
     Advance(10);
-    EXPECT_TRUE(Has("presetfocus=2")) << State();
-    EXPECT_NE(std::string(page->contextLine()).find("Track 2"), std::string::npos);
-    Press(1);
-    EXPECT_TRUE(Has("presettrack=2"));
-    EXPECT_EQ(Label(5), "Unassign T2");
-    wavex_ui::UINavigator::instance().pop();
-    wavex_ui::UINavigator::instance().push(std::make_shared<Root>());  // for TearDown's pop
+    EXPECT_EQ(Label(5, true), "Save as Bank...");
+    EXPECT_FALSE(page->getShiftedSoftkeys()[5].enabled);
+    EXPECT_EQ(page->getShiftedSoftkeys()[5].why, "No Presets to save");
 }

@@ -7,10 +7,12 @@
 #include "inter_mcu.h"
 #include "ui/current_track.h"
 #include "ui/preset_commands.h"
+#include "ui/ui_bank_grid_page.h"
 #include "ui/ui_navigator.h"
 #include "ui/ui_pool_page.h"
 #include "ui/ui_preset_edit_page.h"
 
+#include "wxcf/bank_file.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -201,6 +203,7 @@ void UIPresetsPage::onExit() {
         c.card = c.number = c.name = c.state = nullptr;
     mode_ = Mode::Browse;
     sheet_mode_ = Sheet::None;
+    bank_read_id_ = export_id_ = 0;
 }
 
 void UIPresetsPage::refreshContext() {
@@ -218,7 +221,7 @@ bool UIPresetsPage::known(uint8_t slot) const {
 }
 bool UIPresetsPage::ready() const {
     return alive_ && page_generation_[page_] == generation_ && generation_ &&
-           since(received_at_) < kFreshMs && !pending_id_;
+           since(received_at_) < kFreshMs && !pending_id_ && !export_id_ && !bank_read_id_;
 }
 void UIPresetsPage::setMessage(const char* text) {
     std::snprintf(message_, sizeof(message_), "%s", text);
@@ -328,6 +331,7 @@ void UIPresetsPage::service() {
     }
     voice_names_.Service(alive_, lv_tick_get());
     serviceDetail();
+    serviceBank();
     if (deferred_voice_ >= 0 && ready()) {
         const auto voice = static_cast<uint8_t>(deferred_voice_);
         deferred_voice_ = -1;
@@ -639,6 +643,10 @@ void UIPresetsPage::sendAssign() {
 }
 
 void UIPresetsPage::sendNamed(Sheet mode, const char* name) {
+    if (mode == Sheet::SaveBank) {
+        sendSaveBank(name);
+        return;
+    }
     if (!IsValidPresetName(name)) {
         setMessage("Use letters, numbers, spaces, hyphens or underscores.");
         render();
@@ -659,6 +667,93 @@ void UIPresetsPage::sendNamed(Sheet mode, const char* name) {
     send(request, "Creating...");
 }
 
+// Save as Bank runs as a Bank job: read the open Bank's revision (a GET), send
+// the save for every Preset, then follow its completion through MSG_BANK_STATUS.
+void UIPresetsPage::sendSaveBank(const char* name) {
+    if (!WaveX::BankFile::ValidName(name)) {
+        setMessage("Use 1-23 letters/numbers, spaces, hyphens or underscores.");
+        render();
+        return;
+    }
+    if (!ready() || !count_)
+        return;
+    std::snprintf(export_name_, sizeof(export_name_), "%s", name);
+    BankOpMessage request;  // BANK_GET: the status carries the open Bank's revision
+    request.request_id = bank_read_id_ = nextId();
+    bank_at_ = lv_tick_get();
+    if (inter_mcu_send_bank_op(request) != ESP_OK) {
+        bank_read_id_ = 0;
+        setMessage("Link busy. Try again.");
+    } else
+        setMessage("Saving every Preset and the Voices it uses as a new Bank...");
+    render();
+    UINavigator::instance().refreshSoftkeys();
+}
+
+void UIPresetsPage::serviceBank() {
+    if (!bank_read_id_ && !export_id_)
+        return;
+    BankStatusMessage bank;
+    if (!inter_mcu_get_bank_status(&bank)) {
+        if (since(bank_at_) > 3000) {
+            bank_read_id_ = export_id_ = 0;
+            setMessage("The Bank state was not confirmed. Check the Banks page.");
+            UINavigator::instance().refreshSoftkeys();
+        }
+        return;
+    }
+    if (bank_read_id_ && bank.request_id == bank_read_id_) {
+        bank_read_id_ = 0;
+        BankExportMessage request;
+        request.request_id = export_id_ = nextId();
+        request.revision = bank.revision;
+        detail::CopyWireString(request.name, sizeof(request.name), export_name_);
+        bank_at_ = lv_tick_get();
+        if (inter_mcu_send_bank_export(request) != ESP_OK) {
+            export_id_ = 0;
+            setMessage("Link busy. Try again.");
+        }
+        UINavigator::instance().refreshSoftkeys();
+        return;
+    }
+    if (export_id_ && !bank.busy && bank.completed_request_id == export_id_ &&
+        bank.completed_op == BANK_EXPORT) {
+        export_id_ = 0;
+        char text[sizeof(message_)];
+        if (bank.error == BANK_OK) {
+            const int n = std::snprintf(text,
+                                        sizeof(text),
+                                        "Saved %u Preset%s and %u Voice%s as a new Bank, now "
+                                        "open on the Banks page.",
+                                        bank.presets,
+                                        bank.presets == 1 ? "" : "s",
+                                        bank.voices,
+                                        bank.voices == 1 ? "" : "s");
+            if (bank.omitted && n > 0 && static_cast<size_t>(n) < sizeof(text))
+                std::snprintf(text + n,
+                              sizeof(text) - n,
+                              " %u Voice%s no Preset uses %s left out.",
+                              bank.omitted,
+                              bank.omitted == 1 ? "" : "s",
+                              bank.omitted == 1 ? "was" : "were");
+        } else
+            std::snprintf(text,
+                          sizeof(text),
+                          "%s",
+                          bank.error == BANK_EXISTS     ? "That Bank name already exists."
+                          : bank.error == BANK_NO_SPACE ? "Not enough free space on the card."
+                          : bank.error == BANK_BUSY
+                              ? "Another storage operation is busy. Try again."
+                              : "Save as Bank failed. Nothing was saved.");
+        setMessage(text);
+        UINavigator::instance().refreshSoftkeys();
+    } else if (export_id_ && since(bank_at_) > 30000) {
+        export_id_ = 0;
+        setMessage("Save as Bank not confirmed. Check the Banks page.");
+        UINavigator::instance().refreshSoftkeys();
+    }
+}
+
 void UIPresetsPage::sendNewFromVoice(uint8_t voice_slot) {
     auto request = PresetCommands::NewFromVoice(
         nextId(), voice_slot, occupied(focus_) ? PRESET_FIRST_FREE : focus_);
@@ -672,8 +767,10 @@ void UIPresetsPage::openSheet(Sheet mode) {
     UINavigator::instance().setShift(false);
     NameSheetConfig cfg;
     cfg.initial = mode == Sheet::Rename ? slots_[focus_].name : "";
-    cfg.placeholder = mode == Sheet::New ? "Name for a new, empty Preset" : "Preset name";
-    cfg.accepted = kPresetNameChars;
+    cfg.placeholder = mode == Sheet::New        ? "Name for a new, empty Preset"
+                      : mode == Sheet::SaveBank ? "New Bank name for every Preset"
+                                                : "Preset name";
+    cfg.accepted = mode == Sheet::SaveBank ? kNameSheetFileChars : kPresetNameChars;
     cfg.max_len = 23;
     sheet_ = nameSheetOpen(
         root_,
@@ -789,12 +886,24 @@ std::array<Softkey, NUM_SOFTKEYS> UIPresetsPage::getSoftkeys() {
             break;
     }
     keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
-    keys[1] = {"Assign...",
-               [this] { setMode(Mode::Assign); },
-               have,
-               "Focus a Preset first",
-               false,
-               SoftkeyRole::Primary};
+    const bool empty_known = known(focus_) && !occupied(focus_);
+    if (empty_known)  // an empty slot takes a Preset from a Bank
+        keys[1] = {"Import...",
+                   [this] {
+                       if (ready())
+                           UINavigator::instance().push(createBankImportPage(focus_));
+                   },
+                   ready(),
+                   "Reading the Presets",
+                   false,
+                   SoftkeyRole::Primary};
+    else
+        keys[1] = {"Assign...",
+                   [this] { setMode(Mode::Assign); },
+                   have,
+                   "Focus a Preset first",
+                   false,
+                   SoftkeyRole::Primary};
     keys[2] = {"Edit", [this] { openEditor(); }, have, "Focus a Preset first"};
     keys[3] = {"Duplicate",
                [this] {
@@ -838,6 +947,17 @@ std::array<Softkey, NUM_SOFTKEYS> UIPresetsPage::getShiftedSoftkeys() {
                ready() && occupied(focus_),
                "Focus a Preset first"};
     keys[3] = {"Voices", [] { UINavigator::instance().push(createPoolPage()); }};
+    keys[4] = {"Import...",
+               [this] {
+                   if (ready())
+                       UINavigator::instance().push(createBankGridPage(true));
+               },
+               ready(),
+               "Reading the Presets"};
+    keys[5] = {"Save as Bank...",
+               [this] { openSheet(Sheet::SaveBank); },
+               ready() && count_ > 0,
+               count_ ? "Reading the Presets" : "No Presets to save"};
     return keys;
 }
 
@@ -850,6 +970,8 @@ size_t UIPresetsPage::consoleState(char* out, size_t cap, size_t len) {
     len = AppendKvInt(out, cap, len, "presetmode", static_cast<int>(mode_));
     len = AppendKvInt(out, cap, len, "presettrack", track_ + 1);
     len = AppendKvInt(out, cap, len, "presetpending", pending_id_ != 0);
+    len = AppendKvInt(out, cap, len, "presetbankbusy", export_id_ != 0 || bank_read_id_ != 0);
+    len = AppendKvText(out, cap, len, "presetmsg", message_);
     return AppendKvText(out, cap, len, "presetname", occupied(focus_) ? slots_[focus_].name : "");
 }
 

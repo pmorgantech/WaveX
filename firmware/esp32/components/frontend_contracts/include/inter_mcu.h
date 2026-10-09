@@ -461,11 +461,11 @@ void inter_mcu_store_sample_playhead(const WaveX::Protocol::SamplePlayheadMessag
 bool inter_mcu_get_sample_playhead(WaveX::Protocol::SamplePlayheadMessage* out);
 
 // Bank snapshots cross from the link task as one locked value.
-esp_err_t inter_mcu_send_bank_slot_op(const WaveX::Protocol::BankSlotOpMessage&);
-// Bank import into the Voice Pool. The result arrives once, after the
-// completion status; the Pool view remains the authority if it is lost.
+// Bank import of Presets (with their Voices) into the Preset and Voice Pools.
+// The result arrives once, after the completion status; the Pool views remain
+// the authority if it is lost.
 esp_err_t inter_mcu_send_bank_import(const WaveX::Protocol::BankImportMessage&);
-// Save as Bank / Export selected; the outcome arrives as MSG_BANK_STATUS.
+// Save as Bank; the outcome arrives as MSG_BANK_STATUS.
 esp_err_t inter_mcu_send_bank_export(const WaveX::Protocol::BankExportMessage&);
 void inter_mcu_store_bank_import_result(const WaveX::Protocol::BankImportResultMessage&);
 bool inter_mcu_get_bank_import_result(WaveX::Protocol::BankImportResultMessage*);

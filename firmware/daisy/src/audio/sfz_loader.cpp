@@ -1388,16 +1388,6 @@ bool BeginBankSnapshotId(uint32_t id) {
     s_phase = Phase::PrepareSave;
     return true;
 }
-bool BeginBankSnapshot(uint8_t track) {
-    if (!s_doc || Busy() || track >= kNumTracks || !TrackLoaded(track))
-        return false;
-    s_request = VoiceOpMessage(0, track, VOICE_OP_SAVE, "");
-    s_snapshot_voice_id = TrackVoiceId(track);
-    s_snapshot_error = VOICE_ERROR_NONE;
-    s_project_snapshot = s_bank_snapshot = true;
-    s_phase = Phase::PrepareSave;
-    return true;
-}
 const Wxv::VoiceFile& BankSnapshot() {
     return *s_doc;
 }
@@ -2844,27 +2834,6 @@ void ReleaseUnownedSamples(SamplePool& pool,
             FreeFromPool(pool, memory, r.sample_id);
     });
 }
-uint16_t ReleaseProjectSlot(uint8_t slot) {
-    if (slot >= VoicePool::kCapacity || !s_project_bank || !s_project_retains_voices ||
-        s_phase != Phase::Idle)
-        return 0;
-    const uint32_t id = s_project_bank->Voices().At(slot).id;
-    if (!id)
-        return 0;
-    // Presets keep their refs (they name the slot); the Tracks that play it are
-    // silent until the replacement lands in the same slot.
-    const uint16_t tracks = s_project_bank->References(id);
-    s_project_bank->Voices().Remove(id);
-    return tracks;
-}
-bool AssignProjectTrack(uint8_t track, uint8_t slot) {
-    if (track >= kNumTracks || slot >= VoicePool::kCapacity || !s_project_bank ||
-        s_phase != Phase::Idle)
-        return false;
-    // The Track's Preset already names the slot; this confirms the landing.
-    const uint32_t id = s_project_bank->Voices().At(slot).id;
-    return id && s_project_bank->Layers(track, slot) != 0;
-}
 bool FinishPoolImport(bool commit, const VoiceSlotMask& slots, uint16_t retargeted) {
     if (!s_project_bank || s_phase != Phase::Idle || !s_project_retains_voices ||
         (commit && s_project_failed))
@@ -2873,7 +2842,13 @@ bool FinishPoolImport(bool commit, const VoiceSlotMask& slots, uint16_t retarget
         // Only the candidate's Voice table and the retargeted bindings
         // move; every other Track keeps its live identity, routing and mix.
         s_bank->Voices() = s_project_bank->Voices();
-        s_bank->Presets() = s_project_bank->Presets();  // refs name slots; unchanged by a replace
+        s_bank->Presets() = s_project_bank->Presets();
+        // A Bank import keeps each overwritten Preset's identity, so Tracks keep
+        // their Preset slot numbers; only Tracks whose Preset the import removed
+        // (a complete-set replace) change binding, to none.
+        for (uint8_t track = 0; track < kNumTracks; ++track)
+            if (retargeted & (1u << track))
+                s_bank->At(track).preset_id = s_project_bank->At(track).preset_id;
     }
     s_project_bank = nullptr;
     s_metadata_authority = SampleMetadataAuthority::AssetSidecar;

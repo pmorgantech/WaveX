@@ -18,6 +18,7 @@ class BankFileJob {
         Saved,
         Indexed,
         VoiceRead,
+        PresetRead,
         Cancelled,
         BadName,
         Exists,
@@ -28,38 +29,46 @@ class BankFileJob {
         Invalid,
         IoError
     };
-    // No source creates an empty Bank. edit_slot -1 copies unchanged; a selected
-    // slot with nullptr document clears it. A document must be validated WXV.
+    // No source creates an empty Bank. With a source, the new Bank copies it
+    // (Presets and Voices, Voice documents byte for byte). with_samples also
+    // copies each Voice's WAVs beside the new Bank and rewrites their paths; it
+    // needs `scratch` for one decoded Voice.
     bool SaveCopy(const char* name,
                   uint32_t request_id,
                   const char* source = nullptr,
-                  int edit_slot = -1,
-                  const Wxv::VoiceFile* document = nullptr,
                   bool with_samples = false,
                   Wxv::VoiceFile* scratch = nullptr);
-    // Transfers the serialized document into a new Bank; never edits the source file.
-    bool TransferCopy(const char* name,
-                      uint32_t request_id,
-                      const char* source,
-                      uint8_t source_slot,
-                      uint8_t destination_slot,
-                      bool move);
-    // Compose a new Bank from documents supplied one at a time (Save as Bank).
-    // After ComposeReady(), AppendDocument() writes each validated WXV in
-    // ascending slot order; FinishCompose() publishes through the same
-    // temporary file, checked close and rename as SaveCopy. Free space is
-    // admitted for the Bank size cap, since sizes are known only per append.
+    // Compose a new Bank from records supplied one at a time (Save as Bank).
+    // After ComposeReady(), AppendPreset() writes each Preset in ascending slot
+    // order (its Voice references are Voice-table indices), AppendVoice() each
+    // validated WXV in ascending table order; FinishCompose() publishes
+    // through the same temporary file, checked close and rename as SaveCopy.
+    // Free space is admitted for the Bank size cap, since sizes are known only
+    // per append.
     bool Compose(const char* name, uint32_t request_id);
     bool ComposeReady() const { return result_ == Result::Working && phase_ == Phase::ComposeWait; }
-    bool AppendDocument(uint8_t slot, const Wxv::VoiceFile& document);
+    bool AppendPreset(uint8_t slot, const Preset& preset);
+    bool AppendVoice(uint8_t entry, const Wxv::VoiceFile& document);
     bool FinishCompose();
     bool LoadIndex(const char* name);
-    bool ReadVoice(const char* name, uint8_t slot, Wxv::VoiceFile& scratch);
+    // Decode one Voice-table entry / one Preset slot of the named Bank into
+    // private scratch. A Preset keeps Voice-table indices in its refs.
+    // With `known`, the caller's already-published index for the same Bank is
+    // used instead of scanning the whole file again for every record; the
+    // record framing is still validated at its offset.
+    bool ReadVoice(const char* name,
+                   uint8_t entry,
+                   Wxv::VoiceFile& scratch,
+                   const BankFile::Index* known = nullptr);
+    bool ReadPreset(const char* name,
+                    uint8_t slot,
+                    Preset& out,
+                    const BankFile::Index* known = nullptr);
     void Pump();
     void Cancel();
     bool Busy() const { return result_ == Result::Working; }
     Result Status() const { return result_; }
-    // Only usable after Indexed or VoiceRead. Working/failure never
+    // Only usable after Indexed, VoiceRead or PresetRead. Working/failure never
     // authorizes publication; the session owner keeps its old index separately.
     const BankFile::Index& Index() const { return index_; }
     uint32_t FileBytes() const { return bytes_; }
@@ -91,12 +100,12 @@ class BankFileJob {
         ComposeWait
     };
     bool Begin(const char* name);
-    int SourceSlot(uint8_t output_slot) const;
-    bool ReadSourceDocument(uint8_t slot);
+    bool ReadSourceVoice(uint8_t entry);
     bool SamplePath(uint8_t flat, char* path, size_t bytes) const;
     void CloseSampleFiles(bool discard_partial);
     void Finish(Result result);
     bool CloseFiles();
+    bool Seek(uint32_t offset);
     static bool Read(void*, void*, size_t);
     static bool Write(void*, const void*, size_t);
     static bool Eof(void*);
@@ -105,9 +114,9 @@ class BankFileJob {
     BankFile::Index index_{};
     std::optional<BankFile::IndexDecoder> decoder_;
     std::optional<BankFile::Encoder> encoder_;
-    const Wxv::VoiceFile* document_ = nullptr;
     Wxv::VoiceFile* scratch_ = nullptr;
     Wxv::VoiceFile* portable_doc_ = nullptr;
+    Preset* preset_out_ = nullptr;
     char name_[24]{}, source_[96]{}, destination_[96]{}, temporary_[112]{};
     char sample_destination_[Wxv::kPathBytes]{};
     alignas(32) uint8_t sample_block_[4096]{};
@@ -116,14 +125,13 @@ class BankFileJob {
     uint16_t scan_slot_ = 0;
     uint8_t flat_zone_ = 0;
     uint32_t bytes_ = 0;
-    int edit_slot_ = -1, source_slot_ = -1, destination_slot_ = -1;
-    bool move_slot_ = false;
     bool compose_ = false;
-    int composed_slot_ = -1;
-    uint16_t slot_ = 0;
+    int composed_preset_ = -1, composed_voice_ = -1;
+    uint16_t slot_ = 0;  // 0..127 Presets, then 128..255 Voice-table entries
+    uint8_t read_entry_ = 0;
     bool saving_ = false, input_open_ = false, output_open_ = false;
     bool with_samples_ = false, sample_input_open_ = false, sample_output_open_ = false;
-    bool owned_temp_ = false, io_failed_ = false;
+    bool owned_temp_ = false, io_failed_ = false, index_known_ = false;
     Phase phase_ = Phase::OpenSource;
     Result result_ = Result::Idle;
 };

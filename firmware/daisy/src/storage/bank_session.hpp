@@ -6,7 +6,10 @@
 namespace WaveX::Storage {
 // Foreground Bank owner. All competing storage/Pool/Track edits are excluded
 // while Busy(). FIL windows stay in AXI SRAM; large import scratch uses the
-// sample allocator. Files are immutable: edits always publish named copies.
+// sample allocator. Files are immutable: Save as Bank and Save copy publish new
+// named files. A Bank holds Presets plus the Voices they reference (Bank 3.0,
+// Voice/Preset roadmap Stage 6c); the Voice and Preset Pools are the only live
+// sets.
 class BankSession {
    public:
     struct Boundary {
@@ -17,22 +20,29 @@ class BankSession {
     ~BankSession();
     BankSession(const BankSession&) = delete;
     BankSession& operator=(const BankSession&) = delete;
+    // BANK_GET (Preset slot readback), BANK_NEW, BANK_OPEN and BANK_SAVE_COPY.
     bool Request(const Protocol::BankOpMessage&, bool external_busy = false);
-    bool RequestSlotOperation(const Protocol::BankSlotOpMessage&, bool external_busy = false);
-    // Copies selected occupied slots of the open Bank into the Voice Pool
-    // (architecture.md §5.3). Add places each sound at its own slot number when
-    // free, else the first free slot; Replace uses the same numbers, retargets
-    // the Tracks that used a replaced sound and requires BANK_CONFIRM_REPLACE.
-    // Everything stages privately and commits all or nothing.
+    // Copies selected Presets of the open Bank, with the Voices they reference,
+    // into the Project's Preset Pool and Voice Pool (architecture.md §5.3). Add
+    // places each Preset at its own slot number when free, else the first free
+    // slot; Replace overwrites the same slot numbers (the Presets keep their
+    // identity, so Tracks keep their slot numbers) and requires
+    // BANK_CONFIRM_REPLACE; BANK_IMPORT_ALL replaces both whole pools. Voices
+    // always go to free Voice Pool slots (no resident Voice is reused). Add and
+    // Replace stage everything privately and commit all or nothing; every mode
+    // preflights Voice and Preset slots, sample memory and Sample Pool records
+    // before it changes anything.
     bool RequestImport(const Protocol::BankImportMessage&, bool external_busy = false);
-    // Save as Bank / Export selected: snapshots each selected occupied Pool slot
-    // (empty selection: all) into the same slot number of a new named Bank,
-    // which becomes the open Bank on success. Never replaces an existing file.
+    // Save as Bank: writes the occupied Preset slots (empty selection: all) at
+    // their own numbers plus each Voice they reference once, into a new named
+    // Bank that becomes the open Bank on success. Never replaces an existing
+    // file. Status().omitted reports the Voices no saved Preset references.
     bool RequestExport(const Protocol::BankExportMessage&, bool external_busy = false);
-    // Pool slot the last accepted import placed Bank slot `bank_slot` into, or
-    // kNoVoice when that slot was not selected.
+    // Preset Pool slot the last accepted import placed Bank Preset `bank_slot`
+    // into, or kNoPreset when that Preset was not imported.
     uint8_t ImportDestination(uint8_t bank_slot) const {
-        return bank_slot < BankFile::kSlots ? import_destination_[bank_slot] : kNoVoice;
+        return bank_slot < BankFile::kPresetSlots ? import_result_.destination[bank_slot]
+                                                  : kNoPreset;
     }
     // One reply per completed import, sent after its status.
     bool ImportResultPending() const { return import_reply_ && !reply_; }
@@ -57,17 +67,21 @@ class BankSession {
     void CaptureProjectPath(char (&path)[Protocol::BROWSE_PATH_MAX]) const;
     static bool ProjectBankName(const char* path, char (&name)[24]);
     void RestoreProject(const char* name, const BankFile::Index& index);
+    // Staging lives in the sample allocator (SDRAM), never in AXI SRAM.
     struct Candidate {
         Wxv::VoiceFile document;
         AudioEngine::VoicePool voices;
         AudioEngine::PresetPool presets;
         AudioEngine::Tracks tracks{&voices, &presets};
+        // The selected Bank Presets as read, indexed by Bank slot. Their refs
+        // are Voice-table indices until the commit remaps them.
+        Preset incoming[BankFile::kPresetSlots];
         AudioEngine::SamplePool::Record records[AudioEngine::SamplePool::kCapacity];
         AudioEngine::SamplePool pool{records};
         // Import preflight: path hashes of new samples already counted.
         uint32_t counted[AudioEngine::SamplePool::kCapacity]{};
         uint16_t counted_count = 0;
-        // Resident samples the incoming sounds use; Replace complete set keeps them.
+        // Resident samples the incoming Voices use; Replace complete set keeps them.
         uint32_t kept[AudioEngine::SamplePool::kCapacity]{};
         uint16_t kept_count = 0;
     };
@@ -75,14 +89,16 @@ class BankSession {
         Idle,
         Begin,
         File,
-        Snapshot,
         Index,
         Stage,
         Load,
+        ImportPresetNext,
         ImportProbeNext,
         ImportNext,
         ImportCommit,
+        ImportFinish,
         ExportFile,
+        ExportPresetNext,
         ExportNext,
         ExportSnapshot
     };
@@ -90,8 +106,15 @@ class BankSession {
     bool BeginCompleteSetSound();
     void CompleteSetSoundFailed();
     bool IsImport() const;
-    bool PlanImport(const Protocol::BankImportMessage&);
-    bool BeginRequest(const Protocol::BankOpMessage&, bool external_busy, int source_slot = -1);
+    // Planning: Preset destinations at the request, Voice destinations once the
+    // selected Presets are read. Both leave the live pools untouched.
+    uint8_t PlanPresets(const Protocol::BankImportMessage&, bool all);
+    uint8_t PlanVoices();
+    bool Selected(uint16_t bank_slot) const;
+    uint8_t NextNeededVoice();
+    bool AbsorbPreset();
+    bool InstallPresets(uint16_t& retargeted);
+    bool BeginRequest(const Protocol::BankOpMessage&, bool external_busy);
     void Finish(uint8_t);
     void RefreshSlot();
     void Cleanup();
@@ -109,25 +132,26 @@ class BankSession {
     std::optional<AudioEngine::SamplePoolStage> stage_;
     Protocol::BankOpMessage request_;
     Protocol::BankStatusMessage status_;
-    uint16_t import_cursor_ = 0;  // next Bank slot of the active import
-    VoiceSlotMask import_slots_;  // destination Pool slots of the active import
-    uint8_t import_destination_[BankFile::kSlots]{};
-    uint8_t import_retarget_slot_[AudioEngine::kNumTracks]{};
-    uint16_t import_retargeted_ = 0;
-    Protocol::BankImportResultMessage import_result_;
+    uint16_t import_cursor_ = 0;  // next Bank Preset slot or Voice-table entry of the active job
+    VoiceSlotMask import_slots_;  // destination Voice Pool slots of the active import
+    // Import: Voice-table entry -> destination Voice Pool slot (kNoVoice if none
+    // or failed). Export: table entry -> the working Voice Pool slot it saves.
+    uint8_t voice_map_[BankFile::kVoiceEntries]{};
+    uint32_t voice_needed_[4]{};  // import: Voice-table entries the selected Presets name
+    uint8_t export_count_ = 0;    // export: table entries assigned so far
+    Protocol::BankImportResultMessage import_result_;  // also holds the Preset plan
     bool import_probing_ = false;
     uint64_t import_needed_ = 0;
     uint32_t import_available_ = 0;
     uint16_t import_new_samples_ = 0, import_free_samples_ = 0;
+    uint8_t import_voices_needed_ = 0, import_voices_free_ = 0;
+    uint8_t import_presets_needed_ = 0, import_presets_free_ = 0;
     bool import_counted_ = false, import_overflow_ = false;
     bool import_cleared_ = false;  // Replace complete set released the outgoing sounds
-    uint8_t import_failures_ = 0;
-    uint8_t import_track_slots_[AudioEngine::kNumTracks]{};
-    VoiceSlotMask export_slots_;
-    uint16_t export_slot_ = 0;
+    uint16_t import_failures_ = 0;
+    VoiceSlotMask export_wanted_;  // export: Preset slots selected (bit n = Preset slot n)
     bool import_reply_ = false;
     uint32_t program_id_ = 0;
-    int source_slot_ = -1;
     Phase phase_ = Phase::Idle;
     bool reply_ = false;
 };

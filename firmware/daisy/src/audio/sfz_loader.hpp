@@ -64,15 +64,13 @@ bool FinishProjectLoad(bool commit);
 bool BeginProjectDocument(uint8_t track, const Wxv::VoiceFile& document);
 // Bank import (architecture.md §5.3) under the same private lease, begun with
 // BeginProjectLoad(..., retain_voices = true). DocumentAt stages one
-// decoded sound into a chosen empty candidate Pool slot and binds no Track.
-// ReleaseProjectSlot empties a candidate slot for replacement and returns the
-// Tracks whose Preset referenced it (the refs stay, naming the slot);
-// AssignProjectTrack confirms a candidate Track's Preset names a candidate slot.
-// FinishPoolImport publishes the candidate Voice and Preset Pools and the given
-// retargeted Tracks only, after the caller has stopped those Tracks.
+// decoded Voice into a chosen empty candidate Voice Pool slot and binds no Track.
+// FinishPoolImport publishes the candidate Voice and Preset Pools and, for the
+// retargeted Tracks only, their Preset binding and a fresh binding revision,
+// after the caller has stopped those Tracks. The caller edits the candidate's
+// Preset Pool (Bank Presets are written into it keeping any existing record's
+// identity) before the commit.
 bool BeginProjectDocumentAt(const Wxv::VoiceFile& document, uint8_t slot);
-uint16_t ReleaseProjectSlot(uint8_t slot);
-bool AssignProjectTrack(uint8_t track, uint8_t slot);
 bool FinishPoolImport(bool commit, const VoiceSlotMask& slots, uint16_t retargeted);
 // Import preflight under the same lease: reads one WAV header per pump for a
 // document and changes no Pool, Track or memory. When ProjectTrackBusy() ends,
@@ -96,7 +94,7 @@ uint32_t FreeSampleBytes(SampleMemMgr& memory);
 // removes every working Voice, recording the Pool slot of each Track's Voice,
 // then frees samples nothing else retains (pins, leases and retired voices
 // hold theirs). Tracks keep their Presets and Presets keep their refs, which
-// name Voice slots: a Track is silent until its slot is filled again.
+// name Voice slots, until the import installs the Bank's Presets over them.
 // ReleaseUnownedSamples later frees
 // kept samples that no loaded sound adopted.
 uint64_t ReclaimableWorkingSet(SamplePool& pool,
@@ -112,11 +110,10 @@ void ReleaseUnownedSamples(SamplePool& pool,
                            SampleMemMgr& memory,
                            const uint32_t* keep,
                            uint16_t keep_count);
-// Preflight a Track snapshot without a temporary standalone WXV file. The
-// caller serializes all edits until its borrowed document is no longer used.
-bool BeginBankSnapshot(uint8_t track);
-// The same in-memory WXV snapshot for a working Voice by identity, so an
-// unassigned sound can be written to a Bank (Save as Bank).
+// Preflight a working Voice (by identity) into an in-memory WXV snapshot, without
+// a temporary standalone file, so a Voice can be written to a Bank (Save as
+// Bank). The caller serializes all edits until its borrowed document is no
+// longer used.
 bool BeginBankSnapshotId(uint32_t id);
 const Wxv::VoiceFile& BankSnapshot();
 // Project-owned WXV copy. Uses normal sample admission, but does not rename

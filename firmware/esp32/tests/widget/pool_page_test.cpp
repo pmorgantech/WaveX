@@ -2,9 +2,9 @@
 
 #include "inter_mcu.h"
 #include "ui/current_track.h"
-#include "ui/ui_bank_grid_page.h"
 #include "ui/ui_navigator.h"
 #include "ui/ui_pool_page.h"
+#include "ui/ui_presets_page.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -14,9 +14,7 @@
 using namespace WaveX::Protocol;
 namespace wavex_ui {
 void statusStripCreate(lv_obj_t*) {}
-unsigned banks_opened = 0;
-unsigned bank_imports_opened = 0;
-uint8_t bank_import_slot = 0xFF;
+unsigned presets_opened = 0;
 unsigned voice_imports_opened = 0;
 uint8_t voice_import_slot = 0xFF;
 }  // namespace wavex_ui
@@ -34,9 +32,6 @@ bool pool_status_ready = false;
 std::vector<PresetOpMessage> preset_ops;
 PresetStatusMessage preset_status;
 bool preset_status_ready = false;
-BankOpMessage bank_query;
-std::vector<BankExportMessage> exports;
-BankStatusMessage bank_status;
 TrackBindingMessage bindings[16];
 uint32_t Tick() {
     return ticks;
@@ -135,14 +130,10 @@ class PoolPageTest : public ::testing::Test {
         generation = 1;
         ops.clear();
         preset_ops.clear();
-        exports.clear();
         pool_status_ready = false;
         preset_status_ready = false;
-        bank_status = BankStatusMessage{};
-        bank_status.revision = 7;
-        bank_status.loaded = 1;
         wavex_ui::setCurrentTrack(2);
-        wavex_ui::banks_opened = 0;
+        wavex_ui::presets_opened = 0;
         page = std::make_shared<wavex_ui::UIPoolPage>();
         wavex_ui::UINavigator::instance().push(page);
         Advance(10);
@@ -214,22 +205,6 @@ bool inter_mcu_get_preset_status(PresetStatusMessage* out) {
     *out = preset_status;
     return preset_status_ready;
 }
-esp_err_t inter_mcu_send_bank_op(const BankOpMessage& request) {
-    bank_query = request;
-    return ESP_OK;
-}
-bool inter_mcu_get_bank_status(BankStatusMessage* out) {
-    *out = bank_status;
-    out->request_id = bank_query.request_id;
-    return true;
-}
-esp_err_t inter_mcu_send_bank_export(const BankExportMessage& request) {
-    exports.push_back(request);
-    bank_status.busy = 1;
-    bank_status.active_request_id = request.request_id;
-    bank_status.active_op = BANK_EXPORT;
-    return ESP_OK;
-}
 void inter_mcu_get_sample_mem_status(SampleMemStatusMessage* out) {
     *out = SampleMemStatusMessage();
     out->large_total_bytes = 52u * 1048576u;
@@ -248,14 +223,8 @@ bool inter_mcu_get_track_binding(uint8_t track, TrackBindingMessage* out) {
     return true;
 }
 namespace wavex_ui {
-std::shared_ptr<UIPage> createBankGridPage(bool from_pool) {
-    EXPECT_TRUE(from_pool);
-    ++banks_opened;
-    return std::make_shared<Root>();
-}
-std::shared_ptr<UIPage> createBankImportPage(uint8_t pool_slot) {
-    ++bank_imports_opened;
-    bank_import_slot = pool_slot;
+std::shared_ptr<UIPage> createPresetsPage(bool) {
+    ++presets_opened;
     return std::make_shared<Root>();
 }
 std::shared_ptr<UIPage> createVoiceImportPage(uint8_t pool_slot) {
@@ -386,7 +355,7 @@ TEST_F(PoolPageTest, RemoveAsksFirstAndDuplicateUsesTheFirstFreeSlot) {
     EXPECT_STREQ(ops[1].name, "Strings");
 }
 
-TEST_F(PoolPageTest, NewSoundsAndExportOfTheSelectedSlots) {
+TEST_F(PoolPageTest, NewSoundsFillTheFocusedEmptySlotAndThereIsNoVoiceExport) {
     Command("FOCUS 3");  // empty
     Press(2, true);      // New Kit...
     Command("NAME Drums");
@@ -398,33 +367,19 @@ TEST_F(PoolPageTest, NewSoundsAndExportOfTheSelectedSlots) {
     EXPECT_STREQ(ops[0].name, "Drums");
     Answer(POOL_OK, 2);
     Advance(5);
-
-    Press(3, true);  // Export...
-    EXPECT_TRUE(Has("poolmode=5"));
-    Advance(2);  // the open Bank's revision arrives
-    Command("FOCUS 1");
-    Command("FOCUS 5");
-    EXPECT_TRUE(Has("poolselected=2"));
-    Press(5);  // Export...
-    Command("NAME Live set");
-    Press(5);
-    ASSERT_EQ(exports.size(), 1u);
-    EXPECT_EQ(exports[0].revision, 7u);
-    EXPECT_EQ(exports[0].selection[0], (1u << 0) | (1u << 4));
-    EXPECT_STREQ(exports[0].name, "Live set");
-    bank_status.busy = 0;
-    bank_status.completed_request_id = exports[0].request_id;
-    bank_status.completed_op = BANK_EXPORT;
-    Advance(3);
-    EXPECT_TRUE(Has("poolmode=0"));
-    EXPECT_TRUE(Has("poolselected=0"));
+    // A Bank holds Presets (Stage 6c): the shifted row has no Export, and the
+    // Presets page owns Bank import and Save as Bank.
+    const auto shifted = page->getShiftedSoftkeys();
+    for (const auto& key: shifted)
+        EXPECT_NE(key.label, "Export...");
+    EXPECT_EQ(shifted[4].label, "Remove...");
 }
 
-TEST_F(PoolPageTest, ImportOffersFileOrBankForAnEmptyFocusedSlotAndCancelReturnsToBrowse) {
+TEST_F(PoolPageTest, ImportOffersOnlyAFileForAnEmptyFocusedSlotAndCancelReturnsToBrowse) {
     Command("FOCUS 3");  // slot 2 (0-based) is empty in the fixture
     EXPECT_EQ(Label(1), "Import...");
     Press(1);  // Import...
-    EXPECT_TRUE(Has("poolmode=6"));
+    EXPECT_TRUE(Has("poolmode=5"));
     Press(0);  // Cancel
     EXPECT_TRUE(Has("poolmode=0"));
 
@@ -439,16 +394,14 @@ TEST_F(PoolPageTest, ImportOffersFileOrBankForAnEmptyFocusedSlotAndCancelReturns
     EXPECT_TRUE(Has("poolmode=0"));
     wavex_ui::UINavigator::instance().pop();  // the pushed voice browser
 
+    // Banks hold Presets, so there is no "From Bank..." on the Voices page.
     Command("FOCUS 3");
     Press(1);
-    Press(4);  // From Bank...
-    EXPECT_EQ(wavex_ui::bank_imports_opened, 1u);
-    EXPECT_EQ(wavex_ui::bank_import_slot, 2);
-    EXPECT_TRUE(Has("poolmode=0"));
-    wavex_ui::UINavigator::instance().pop();  // the pushed Bank grid
+    EXPECT_TRUE(page->getSoftkeys()[4].label.empty());
+    Press(0);
 }
 
-TEST_F(PoolPageTest, AGenerationChangeRereadsBeforeCommandsAndBanksOpenFromHere) {
+TEST_F(PoolPageTest, AGenerationChangeRereadsBeforeCommandsAndPresetsOpenFromHere) {
     Command("FOCUS 5");
     Sound(4, 205, "Rhodes 2", POOL_MODE_KEYS, 0);  // changed behind the view
     ++generation;
@@ -462,8 +415,8 @@ TEST_F(PoolPageTest, AGenerationChangeRereadsBeforeCommandsAndBanksOpenFromHere)
     EXPECT_TRUE(Has("poolready=0"));
     alive = true;
     Advance(5);
-    Press(5);  // Banks
-    EXPECT_EQ(wavex_ui::banks_opened, 1u);
+    Press(5);  // Presets
+    EXPECT_EQ(wavex_ui::presets_opened, 1u);
     wavex_ui::UINavigator::instance().pop();
 }
 
@@ -480,7 +433,7 @@ TEST_F(PoolPageTest, PickModeOffersOnlyCancelAndChooseAndCallsBackAfterClosing) 
         "Pick a Voice for the layer");
     wavex_ui::UINavigator::instance().push(page);
     Advance(10);
-    EXPECT_TRUE(Has("poolmode=7")) << State();  // Pick
+    EXPECT_TRUE(Has("poolmode=6")) << State();  // Pick
     EXPECT_STREQ(page->contextLine(), "Pick a Voice for the layer");
     auto keys = page->getSoftkeys();
     EXPECT_EQ(Label(0), "Cancel");
@@ -491,7 +444,7 @@ TEST_F(PoolPageTest, PickModeOffersOnlyCancelAndChooseAndCallsBackAfterClosing) 
     Command("FOCUS 3");  // an empty slot is not a Voice
     EXPECT_FALSE(page->getSoftkeys()[5].enabled);
     Command("FOCUS 5");
-    EXPECT_TRUE(Has("poolmode=7"));  // tapping only focuses
+    EXPECT_TRUE(Has("poolmode=6"));  // tapping only focuses
     ASSERT_TRUE(page->getSoftkeys()[5].enabled);
     page->getSoftkeys()[5].onPress();
     EXPECT_EQ(chosen, 4);       // Rhodes, Pool slot 5

@@ -198,9 +198,6 @@ bool BankBusy() {
 void OnMidiProgram(const WaveX::Protocol::MidiProgramMessage& m) {
     WaveX::Test::GetDispatchRecord().midi_programs.push_back(m);
 }
-void OnBankSlotOp(const WaveX::Protocol::BankSlotOpMessage& m) {
-    WaveX::Test::GetDispatchRecord().bank_slot_ops.push_back(m);
-}
 void OnBankImport(const WaveX::Protocol::BankImportMessage& m) {
     WaveX::Test::GetDispatchRecord().bank_imports.push_back(m);
 }

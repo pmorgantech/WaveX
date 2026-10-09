@@ -52,7 +52,6 @@ struct DispatchRecord {
     bool project_busy = false;
     bool bank_busy = false;
     std::vector<WaveX::Protocol::BankOpMessage> bank_ops;
-    std::vector<WaveX::Protocol::BankSlotOpMessage> bank_slot_ops;
     std::vector<WaveX::Protocol::BankImportMessage> bank_imports;
     std::vector<WaveX::Protocol::BankExportMessage> bank_exports;
     std::vector<WaveX::Protocol::PoolOpMessage> pool_ops;

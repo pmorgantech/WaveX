@@ -13,6 +13,25 @@ versioning and release process.
 
 ### Added
 
+- Bank 3.0 (Voice/Preset Stage 6c): a Bank (`.wxb`) now stores up to 128
+  numbered Presets plus the Voices they reference, each Voice stored once in a
+  Voice table; a Preset's references are rewritten to table indices on save and
+  to free Voice Pool slots on import. Save as Bank (from the Banks grid or the
+  Presets page's Shift key) writes every Preset and its Voices and reports how
+  many unused Voices it left out. Import has the same three modes over Presets:
+  Add selected (own Preset number if free, else the first free; Voices always
+  copied into free Voice slots, never reused; the Presets that moved are listed),
+  Replace selected (confirmed, names the affected Tracks; Presets keep their
+  identity so Tracks keep their slot numbers) and Replace complete set (replaces
+  the Preset Pool and Voice Pool; Tracks keep their Preset slot numbers). Every
+  mode refuses before any change with a size report (Voice slots, Preset slots,
+  sample memory, Sample Pool records). The Banks grid shows Preset names and
+  types; the Presets page gains Import (Shift, or on an empty slot, one Bank
+  Preset into that slot) and Save as Bank. The Banks grid gains New and Save copy
+  (with optional WAVs). New message fields: Preset-slot readback with type and
+  Voice counts in `MSG_BANK_STATUS`, and Voice and Preset slot counts in
+  `MSG_BANK_IMPORT_RESULT`. The shared Preset record codec (`preset_record.hpp`)
+  is now used by both the Project and Bank files.
 - Preset UI (Voice/Preset Stage 6b): a **Presets** page (root softkey beside
   Voices, Project Shift) shows the 128 Preset slots like the Voices page, with an
   inspector listing the focused Preset's type, Voices and Tracks, and actions
@@ -74,6 +93,13 @@ versioning and release process.
 
 ### Changed
 
+- Stage 6c wire and format change: `PROTOCOL_VERSION` is 23 (Bank import,
+  export, result and status messages carry Preset semantics; sizes in
+  `inter-mcu-protocol.md`; both MCUs must be built together) and the Bank file is
+  version 3.0. Banks below 3.0 are refused with a message and must be recreated
+  (roadmap decision 5). Bank import and Save as Bank are no longer on the Voices
+  page; a standalone `.wxv` import there is unchanged. The Banks grid's Shift row
+  now reads Presets (not Voices) and Save copy (not Slot tools).
 - Stage 6b wire and UI change: `PROTOCOL_VERSION` is 22 (the `layer` field in
   the Voice edit messages; sizes in `inter-mcu-protocol.md`; both MCUs must be
   built together). The Track page's Assign opens Preset selection instead of the
@@ -188,6 +214,10 @@ versioning and release process.
 
 ### Removed
 
+- The Bank Manager page, Bank Store copy, Clear copy and slot copy/move
+  (`MSG_BANK_SLOT_OP`, `BankOpMessage` operations 4, 5, 9 and 10), Voice-slot
+  Export selected on the Voices page, and Bank import of a single Voice slot into
+  the Voice Pool (Stage 6c). A Bank holds Presets, not numbered Voices.
 - The per-row melodic flag (`TrackSteps.melodic`), `Step.note`,
   `SEQ_OP_SET_STEP_NOTE`, `SEQ_OP_SET_MELODIC` and the Notes page drum/melody
   toggle; the bound Voice decides the row type.

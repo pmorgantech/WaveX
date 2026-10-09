@@ -4,6 +4,7 @@
 // The caller owns private transaction scratch and publishes only after Done.
 #include "sequencer/project_data.hpp"
 #include "wxcf/pattern_file.hpp"
+#include "wxcf/preset_record.hpp"
 #include <cmath>
 #include <cstring>
 
@@ -30,9 +31,9 @@ constexpr uint32_t kPatternBytes =
     kPatternPrefixBytes + kMaxTracks * kMaxSteps * PatternFile::kStepBytes;
 constexpr uint32_t kSongPrefixBytes = 28;
 constexpr uint32_t kSceneBytes = 24 + kMaxTracks * 12;
-constexpr uint32_t kPresetRefBytes = 16;
-constexpr uint32_t kPresetHeadBytes = 40;
-constexpr uint32_t kPresetBytes = kPresetHeadBytes + kMaxPresetRefs * kPresetRefBytes;
+constexpr uint32_t kPresetRefBytes = PresetCodec::kRefBytes;
+constexpr uint32_t kPresetHeadBytes = PresetCodec::kHeadBytes;
+constexpr uint32_t kPresetBytes = PresetCodec::kBytes;
 constexpr uint32_t kPresetMaskBytes = kPresetPoolCapacity / 8;
 constexpr uint32_t kSampleEditBytes = 36;
 constexpr uint32_t kSampleBytes = Protocol::BROWSE_PATH_MAX + kSampleEditBytes;
@@ -164,17 +165,8 @@ inline bool VoiceLinks(const Project& p) {
             return false;
     return true;
 }
-// A Preset's name is a label: non-empty, terminated, no control characters.
 inline bool PresetName(const char (&name)[kPresetNameBytes]) {
-    if (!name[0])
-        return false;
-    for (const char c: name) {
-        if (!c)
-            return true;
-        if (static_cast<unsigned char>(c) < 32 || static_cast<unsigned char>(c) == 127)
-            return false;
-    }
-    return false;
+    return PresetCodec::Name(name);
 }
 inline bool PresetRecord(const ProjectPreset& slot) {
     return !slot.used || (PresetName(slot.preset.name) && PresetCheck::Valid(slot.preset));
@@ -203,65 +195,10 @@ inline bool PresetLinks(const Project& p) {
     return true;
 }
 inline void EncodePreset(uint8_t* b, const Preset& p) {
-    std::memset(b, 0, kPresetBytes);
-    std::memcpy(b, p.name, kPresetNameBytes);
-    b[24] = p.tags;
-    b[25] = static_cast<uint8_t>(p.type);
-    b[26] = static_cast<uint8_t>(p.transpose);
-    b[27] = p.count;
-    Float(b + 28, p.master_volume);
-    Float(b + 32, p.effect_send);
-    b[36] = p.flags;
-    for (uint8_t i = 0; i < p.count; ++i) {
-        const auto& r = p.refs[i];
-        uint8_t* o = b + kPresetHeadBytes + i * kPresetRefBytes;
-        o[0] = r.voice;
-        o[1] = r.key_lo;
-        o[2] = r.key_hi;
-        o[3] = r.vel_lo;
-        o[4] = r.vel_hi;
-        o[5] = static_cast<uint8_t>(r.coarse_tune);
-        o[6] = static_cast<uint8_t>(r.fine_tune);
-        Float(o + 8, r.volume);
-        Float(o + 12, r.pan);
-    }
+    PresetCodec::Encode(b, p);
 }
-// False for any record the encoder could not have written, including unused
-// ref rows that are not all zero.
 inline bool DecodePreset(const uint8_t* b, Preset& p) {
-    p = Preset{};
-    std::memcpy(p.name, b, kPresetNameBytes);
-    p.tags = b[24];
-    p.type = static_cast<PresetType>(b[25]);
-    p.transpose = static_cast<int8_t>(b[26]);
-    p.count = b[27];
-    p.master_volume = Float(b + 28);
-    p.effect_send = Float(b + 32);
-    p.flags = b[36];
-    if (b[25] > 1 || p.count > kMaxPresetRefs || b[37] || b[38] || b[39])
-        return false;
-    for (uint8_t i = 0; i < kMaxPresetRefs; ++i) {
-        const uint8_t* o = b + kPresetHeadBytes + i * kPresetRefBytes;
-        if (i >= p.count) {
-            for (uint8_t k = 0; k < kPresetRefBytes; ++k)
-                if (o[k])
-                    return false;
-            continue;
-        }
-        auto& r = p.refs[i];
-        r.voice = o[0];
-        r.key_lo = o[1];
-        r.key_hi = o[2];
-        r.vel_lo = o[3];
-        r.vel_hi = o[4];
-        r.coarse_tune = static_cast<int8_t>(o[5]);
-        r.fine_tune = static_cast<int8_t>(o[6]);
-        if (o[7])
-            return false;
-        r.volume = Float(o + 8);
-        r.pan = Float(o + 12);
-    }
-    return PresetName(p.name) && PresetCheck::Valid(p);
+    return PresetCodec::Decode(b, p);
 }
 inline bool Links(const Project& p) {
     if (!p.patterns[p.active_pattern].used ||

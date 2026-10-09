@@ -2456,13 +2456,6 @@ bool inter_mcu_get_bank_import_result(WaveX::Protocol::BankImportResultMessage* 
     taskEXIT_CRITICAL(&s_bank_lock);
     return valid;
 }
-esp_err_t inter_mcu_send_bank_slot_op(const WaveX::Protocol::BankSlotOpMessage& request) {
-    if (!WaveX::Protocol::IsValidBankSlotOp(request))
-        return ESP_ERR_INVALID_ARG;
-    return send_link_message(WaveX::Protocol::MSG_BANK_SLOT_OP, &request, sizeof(request)) >= 0
-               ? ESP_OK
-               : ESP_FAIL;
-}
 esp_err_t inter_mcu_send_bank_op(const WaveX::Protocol::BankOpMessage& request) {
     if (!WaveX::Protocol::IsValidBankOp(request))
         return ESP_ERR_INVALID_ARG;

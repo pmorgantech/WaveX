@@ -504,9 +504,18 @@ A Track no longer binds a Voice: the Voice editors address (Track, layer),
 which the Daisy resolves through the bound Preset to a Voice slot (layer 0, the
 first ref, unless the Preset editor opened another), and every path that used to
 bind a Voice makes a one-ref Preset (the Voices page's Assign; the Presets page
-and Preset editor, Stage 6b, build and bind multi-ref Presets; Banks are 6c). The
+and Preset editor, Stage 6b, build and bind multi-ref Presets). The
 subsections below still describe the Voice Pool in terms of Tracks "referencing
 a Voice"; read that as "through a one-ref Preset" until they are revised.
+
+**Stage 6c (2026-10-09): Banks hold Presets.** A `.wxb` (Bank 3.0) saves up to
+128 numbered Presets plus the Voices they reference, each Voice stored once; a
+Voice no saved Preset references is not saved. Import copies chosen Presets into
+Preset slots and their Voices into free Voice slots (never reusing a resident
+Voice), remapping references; Replace complete set replaces both pools; Tracks
+keep their Preset slot numbers. The "Numbered Pool slots" decisions below were
+written for Voice slots and read the same over Presets, with Voices following their
+Presets. See [bank-persistence.md](features/bank-persistence.md).
 
 Until each remaining stage lands, the code and the subsections below describe
 the **Voice Pool implementation**. Its slot identity, revision and Pool
@@ -531,7 +540,7 @@ Project
 └── Songs             -> ordered Pattern references
 
 SD library: WAV / WXI / SFZ / WXB files import into the Project pools
-Bank (.wxb): a saved 128-slot Voice set; Load Bank fills the Voice Pool
+Bank (.wxb): saved Presets plus the Voices they reference; Import fills the Preset and Voice Pools
 ```
 
 | Entity | Identity, ownership and lifetime |
@@ -540,7 +549,7 @@ Bank (.wxb): a saved 128-slot Voice set; Load Bank fills the Voice Pool
 | Sample map / Multisample | Each Sample oscillator initially owns its key/velocity Zones, root notes and playback overrides. Zones reference Samples; they do not own PCM. Reusable standalone maps are deferred. |
 | Voice | Voice Pool owns one named sound definition in a numbered slot (1–128 on screen, 0–127 in files and on the wire), including its oscillator and sound controls. A Kit is a drum-mode Voice with a pad view of the maps. It survives zero Track references. Every occupied slot is fully resident and playable. |
 | Track | Sixteen musical destinations; each references zero or one Voice slot by number. Unassign clears the reference and retires that Track's notes, retaining the Voice and its edits. |
-| Bank | A saved Voice set: one `.wxb` file of 128 slots that maps one-to-one onto the Voice Pool. It is a file only; there is no separately open or resident Bank. |
+| Bank | Saved Presets plus the Voices they reference: one `.wxb` file of up to 128 numbered Preset slots and a deduplicated Voice table (Bank 3.0, Stage 6c). Import copies into the Preset and Voice Pools. It is a file only; there is no separately open or resident Bank. |
 | Voice instance | Temporary callback-owned playback state admitted for a note, with its originating Track or audition owner. Never a saved user object or an editor target. |
 
 #### Numbered Pool slots, Bank load and Program Change (decided 2026-10-06)
@@ -589,9 +598,10 @@ confirmed 2026-10-07 that a Bank is a saved copy of the Pool):
 - **MIDI Bank Select is retired.** CC0/CC32 no longer address Bank files and the
   Project's bank-number-to-file map is removed. Changing Banks is a deliberate
   UI operation because a full load takes card time.
-- **Save as Bank** writes all 128 slots to a `.wxb`. Importing one Voice
-  from a WXI, SFZ or a single slot of another Bank file into a chosen Pool slot
-  remains available. Project Save continues to embed the whole set, so a
+- **Save as Bank** writes every Preset and the Voices they reference to a `.wxb`
+  (Stage 6c; it first wrote all 128 Voice slots). Importing one Voice from a WXV
+  or SFZ file into a chosen Voice Pool slot remains available, and one Bank Preset
+  can be imported into a chosen Preset slot. Project Save continues to embed the whole set, so a
   Project does not depend on the Bank file it was loaded from.
 - No automatic purge of unused Voices; Remove stays explicit. A
   purge-unused command was recommended by the survey and declined by the user
@@ -614,7 +624,7 @@ the Pool (Elektron); "Make unique" for a sound shared by several Tracks.
 Retired by this decision, all removed 2026-10-07: Program Change recall from
 the card, the Project Bank Select map, and Bank recall into a selected Track and
 Bank sample Preload (Bank import subsumes them; see
-[bank-persistence.md](features/bank-persistence.md#retired-track-recall-and-preload-2026-10-07)).
+[bank-persistence.md](features/bank-persistence.md#retired-features)).
 
 Project 2.0 Voice indices 0–31 remain valid slots of the larger table, so
 those files load without migration (implemented as Project 2.1, below); readers

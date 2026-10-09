@@ -141,12 +141,13 @@ it directly (`headerTabs().set()`) when its "tabs" are views of one thing.
 Voice Browser loads WXI/SFZ sounds. The root menu's **Voices** key opens
 [Sounds](#sounds-ui-v3-2026-10-07), the Pool page; its **Presets** key opens
 [Presets](#presets-voicepreset-stage-6b-2026-10-09), the Preset Pool page. Its Banks key and
-Project → Shift → Banks open [Banks](#banks-ui-v3-2026-10-07), the import
-grid, whose Shift → Sounds key returns. The Banks page's
-Shift → Slot tools opens the earlier Bank Manager with stable slot navigation,
-named file operations and Bank slot copy/move, described in
-[Bank persistence](features/bank-persistence.md#bank-manager). Its Recall and
-Preload keys were retired on 2026-10-07; sounds load from the Banks grid.
+Project → Shift → Banks open [Banks](#banks-ui-v3-2026-10-07), the Preset grid
+of the open Bank, whose Shift → Presets key returns. The earlier Bank Manager
+page and its slot tools (Store copy, Clear copy, slot copy/move) were retired
+with Bank 3.0 (Stage 6c, 2026-10-09); Open, New and Save copy live on the Banks
+grid ([Bank persistence](features/bank-persistence.md#retired-features)). The
+Recall and Preload keys were retired on 2026-10-07; Presets load from the
+Banks grid.
 
 Project replaces the Performance root label and owns the existing Track/mixer setup.
 Track setup remains globally accessible; it is not nested under Sequencer.
@@ -655,9 +656,8 @@ Actions provides Clear zone and Rename; a populated zone tap auditions. Range ed
 held voices; assignment/clear stops only the edited Track. Replacing a sample
 resets its zone's sample-specific region/loop markers, retaining key ranges,
 tuning, gain and sound settings. Save copy preserves sparse slots and ranges in
-WXI; Voice Browser recalls the result. Bank Manager also stores private
-Voice copies, the Banks page imports them; MIDI Program Change selects
-resident Pool slots. No physical panel gate is implied by these touchscreen controls.
+WXI; Voice Browser recalls the result. The Banks grid imports Bank Presets and
+their Voices; MIDI Program Change selects resident Preset slots. No physical panel gate is implied by these touchscreen controls.
 
 The final editor regression selection passed 17 two-board HIL tests, covering
 Key Map, Pad Map overrides, Track routing, Voice/Sample loading, shared pool
@@ -800,41 +800,57 @@ notice crosses the frontend mailbox and is displayed in the header context for
 three seconds, then the normal page context returns. UI-task servicing owns all
 LVGL changes; transport callbacks only publish values.
 
-### Banks (UI v3, 2026-10-07)
+### Banks (UI v3, 2026-10-07; Bank 3.0 Presets, 2026-10-09)
 
-`UIBankGridPage` is the first UI v3 page: the open Bank as a 4x4 grid of slot
-cards, matching the pads, on eight pages chosen by header chips 1-8. The
-encoder moves the focus ring across all 128 slots and changes page at the
+`UIBankGridPage` shows the open Bank as a 4x4 grid of **Preset** slot cards,
+matching the pads, on eight pages chosen by header chips 1-8. A Bank holds
+Presets plus the Voices they reference (Voice/Preset Stage 6c, decision 11).
+The encoder moves the focus ring across all 128 slots and changes page at the
 edges; encoder push or a tap toggles an occupied slot's selection (selected
-cards fill with the accent). Cards show the slot number, the sound name or
-"empty", and SELECTED or "-> POOL n" after an Add moved that sound. The
-inspector shows the Bank name, the selected count, sample memory in use
-(polled `MSG_STATUS` sample memory) and the last result, or during a
-confirmation the Tracks that will switch sounds. Opened from the Sounds page's
-Import..., it targets one empty Pool slot instead (see Sounds).
+cards fill with the accent). Cards show the slot number, the Preset name or
+"empty", and its type and Voice count (`KEYS 2v`, `DRUM 1v`), or SELECTED, or
+"-> PRESET n" after an Add moved that Preset. The inspector shows the Bank name,
+how many Presets are selected out of how many the Bank holds, sample memory in use
+(polled `MSG_STATUS` sample memory) and the last result, or during a confirmation
+the Tracks that will switch Presets. The page is opened from the Track page's
+Banks key, Project → Shift → Banks, or the Presets page (Import).
 
 | Key | Normal | Shift |
 |---|---|---|
 | 1 | Back | Back |
 | 2 | Open... (Bank file browser) | New... (name sheet) |
 | 3 | Select page / Clear page | Replace all... |
-| 4 | **Add selected** (primary, no confirmation) | Sounds (back to the Pool page) |
+| 4 | **Add selected** (primary, no confirmation) | Presets (back to the Presets page) |
 | 5 | Replace... | Clear selection |
-| 6 | Save as Bank... (name sheet) | Slot tools (earlier Bank Manager) |
+| 6 | Save as Bank... (name sheet) | Save copy... (name sheet, then WAVs: Off/On) |
 
-Replace and Replace all open a confirmation: the inspector lists each Track
-whose Pool slot changes (`TrackBindingMessage.pool_slot`) with its current and
-incoming sound names, reading any Bank slot it needs first; Cancel (key 1) or
-Replace / Replace all (key 6). Names are read one slot per request, at most
-every 50 ms with one outstanding: preview slots first, then unread cards on
-the page, then the focused card every 300 ms, which keeps status fresh.
-Readback older than 1.5 s disables actions; a changed Bank revision or name
-clears the cache and the selection. Completion is matched by request id and
-operation, never replayed; the import result then lists moved sounds or the
-memory shortfall. Ten seconds without completion reports the outcome as
-unconfirmed. Widget tests cover reading, Add, Replace preview and confirm,
-Replace all, Save as Bank, Bank changes and paging; panel, link and audio
-acceptance are HV-048 step 6.
+Replace and Replace all open a confirmation: the inspector lists each Track whose
+Preset slot changes (`TrackBindingMessage.preset_slot`) with its current Preset
+and the incoming one (or "(none)" when the Bank has nothing in that slot), reading
+any Bank slot it needs first; Cancel (key 1) or Replace / Replace all (key 6).
+Tracks keep their Preset slot numbers. Save copy asks for the name, then shows a
+confirmation with WAVs: Off/On (key 4) and Save copy (key 6). Names are read one
+slot per request, at most every 50 ms with one outstanding: preview slots first,
+then unread cards on the page, then the focused card every 300 ms, which keeps
+status fresh. Readback older than 1.5 s disables actions; a changed Bank revision
+or name clears the cache and the selection. Completion is matched by request id
+and operation, never replayed; the import result then lists moved Presets and the
+Voices copied, or the shortfall (Voice slots, Preset slots or sample memory) with
+the counts. A Save as Bank result counts the Presets and Voices saved and the
+Voices left out. Ten seconds without completion reports the outcome as unconfirmed.
+
+Opened from the Presets page's Import... on an empty slot, the page targets that
+one Preset slot instead: one Bank Preset can be selected and **Import to slot n**
+(key 4) sends an Add with that `destination`; Replace, Save as Bank and the Shift
+keys are not offered. A slot filled in the meantime is refused and nothing changes.
+
+Console: `SELECT n` (Bank Preset slot), `NAME text`, `OPEN name`; state keys
+`bankready`, `bankpage`, `bankfocus`, `bankselected`, `bankpresets`, `bankvoices`,
+`bankconfirm`, `bankpending`, `bankbusy`, `bankerror`, `bankfocusname`,
+`bankfocustype`, `bankwill`, `bankmsg`, `bankname`. Widget tests cover reading,
+Add, Replace preview and confirm, Replace all, Save as Bank (with the omitted
+count), Save copy, size reports, Bank changes and paging; panel, link and audio
+acceptance are HV-048 step 6 and HV-050 step h.
 
 ### Sounds (UI v3, 2026-10-07)
 
@@ -853,9 +869,9 @@ is replaced and which Tracks will play the copy.
 | 1 | Back | Back |
 | 2 | **Assign...** (primary); **Import...** on an empty slot | New Keys... (name sheet) |
 | 3 | Duplicate (to first free slot) | New Kit... (name sheet) |
-| 4 | Copy/Move... | Export... |
+| 4 | Copy/Move... | (none) |
 | 5 | Rename... (name sheet) | Remove... |
-| 6 | Banks | (none) |
+| 6 | Presets | (none) |
 
 Assign opens a 4x4 Track picker (T1–T16) starting at the selected Track; tap,
 the encoder or Prev/Next Track (keys 2/3) change it. Key 6 names what it does:
@@ -863,14 +879,13 @@ the encoder or Prev/Next Track (keys 2/3) change it. Key 6 names what it does:
 another sound (the key is the confirmation), **Unassign Tn** when it already
 plays this one. Cancel is key 1.
 
-Import... (key 2 on an empty slot) fills that slot without touching any Track:
-From file... (key 4) or **From Bank...** (key 5, primary); Cancel is key 1.
-From file... opens the Voice browser with an IMPORT TO card naming the
-slot in place of the Track picker; its **Import to slot n** key loads the
-WXI/SFZ there (`VOICE_OP_FLAG_POOL_SLOT`). From Bank... opens the Banks grid for
-that slot: one Bank slot can be selected and **Import to slot n** (key 4) sends
-an Add with that `destination`; Replace, Save as Bank and the Shift keys are
-not offered. A slot filled in the meantime is refused and nothing changes.
+Import... (key 2 on an empty slot) fills that slot from a file without touching
+any Track: **From file...** (key 4, primary); Cancel is key 1. It opens the Voice
+browser with an IMPORT TO card naming the slot in place of the Track picker; its
+**Import to slot n** key loads the WXV/SFZ there (`VOICE_OP_FLAG_POOL_SLOT`). A
+Bank holds Presets, not Voices (Stage 6c), so Bank import and Save as Bank moved
+to the [Presets page](#presets-voicepreset-stage-6b-2026-10-09); the Voices page
+has no From Bank... or Export... key.
 
 Copy/Move... marks the focused sound as the source; focus a destination, then
 Copy here (key 4) or **Move here** (key 5, primary). Move onto an occupied
@@ -878,12 +893,6 @@ slot swaps the two; Tracks keep their sounds. Copy onto an occupied slot asks
 first: Cancel (key 1) returns to choosing a destination, Replace (key 6)
 overwrites it. Remove... asks first; Remove (key 6) unassigns the Tracks using
 the sound. New Keys/Kit names a new sound into the focused empty slot.
-
-Export... first reads the open Bank's revision; tap or encoder push toggles a
-slot's selection, Select/Clear page (key 3) covers the shown page, and
-Export... (key 6, name sheet) sends `MSG_BANK_EXPORT` with the Pool selection.
-Completion arrives through `MSG_BANK_STATUS`; the new Bank becomes the open
-Bank.
 
 The page reads Pool pages via `MSG_POOL_PAGE_REQ`/`MSG_POOL_PAGE`, at most one
 outstanding every 50 ms: the page the Track picker needs first, then the shown
@@ -893,13 +902,12 @@ Commands go out as `MSG_POOL_OP` with request id; completion is matched by
 operation on `MSG_POOL_STATUS`. Five seconds without completion reports the
 outcome as unconfirmed.
 
-Console: `FOCUS n` (Export: toggles), `TRACK n`, `NAME text`; state keys
+Console: `FOCUS n`, `TRACK n`, `NAME text`; state keys
 `poolready`, `poolpage`, `poolfocus`, `poolcount`, `poolmode`, `pooltrack`,
-`poolselected`, `poolpending`, `poolname`. Widget tests cover reading, Assign/
-Replace/Unassign, Move, Copy with Replace confirmation, Remove, Duplicate, New,
-Import from both sources (not the Voice browser's load), Export,
-generation changes and opening Banks; panel, link and audio acceptance are
-HV-048 step 8.
+`poolpending`, `poolname`. Widget tests cover reading, Assign/Replace/Unassign,
+Move, Copy with Replace confirmation, Remove, Duplicate, New, Import from a file
+(not the Voice browser's load), the absence of Bank keys, generation changes and
+opening Presets; panel, link and audio acceptance are HV-048 step 8.
 
 ### Presets (Voice/Preset Stage 6b, 2026-10-09)
 
@@ -922,8 +930,17 @@ Tracks that go silent and says the Voices stay in the Voice Pool.
 | 2 | **Assign...** (primary) | New from Voice... (Voice picker) |
 | 3 | Edit (opens the Preset editor) | Remove... |
 | 4 | Duplicate (to first free slot) | Voices |
-| 5 | Rename... (name sheet) | (none) |
-| 6 | New... (empty Preset; name sheet) | (none) |
+| 5 | Rename... (name sheet) | Import... (Bank grid) |
+| 6 | New... (empty Preset; name sheet) | Save as Bank... (name sheet) |
+
+On an empty focused slot, key 2 is **Import...** (primary) in place of Assign: it
+opens the [Banks](#banks-ui-v3-2026-10-07) grid to import exactly one Bank Preset,
+with its Voices, into that slot. Shift → Import... opens the grid for a multi-select
+Add or Replace. Shift → Save as Bank... names a new Bank (the page first reads the
+open Bank's revision), writes every Preset and the Voices they reference, and reports
+how many Presets and Voices it saved and how many Voices no Preset uses it left
+out (`MSG_BANK_EXPORT`; completion arrives through `MSG_BANK_STATUS` and the new Bank
+becomes the open Bank).
 
 Assign works as on the Voices page: **Assign to Tn** for an empty Track,
 **Replace on Tn** when the Track plays another Preset (the key is the
@@ -939,10 +956,12 @@ Reads, pending commands and timeouts follow the Voices page (`MSG_PRESET_PAGE_RE
 / `MSG_PRESET_PAGE`, `MSG_PRESET_OP` matched by operation on `MSG_PRESET_STATUS`).
 The Daisy's refusal reasons are shown in the last result. Console: `FOCUS n`,
 `TRACK n`, `NAME text`; state keys `presetready`, `presetpage`, `presetfocus`,
-`presetcount`, `presetmode`, `presettrack`, `presetpending`, `presetname`. Widget
+`presetcount`, `presetmode`, `presettrack`, `presetpending`, `presetbankbusy`,
+`presetmsg`, `presetname`. Widget
 tests cover reading, Assign/Replace/Unassign, New, New from Voice, Duplicate,
-Rename, Remove, Edit, the full-pool limit and the Track-page entry; panel, link
-and audio acceptance are HV-050 step 4.
+Rename, Remove, Edit, Import and Save as Bank, the full-pool limit and the
+Track-page entry; panel, link and audio acceptance are HV-050 step 4 (Bank checks
+in step h).
 
 ### Preset editor (Voice/Preset Stage 6b, 2026-10-09)
 

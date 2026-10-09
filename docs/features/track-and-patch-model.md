@@ -293,11 +293,11 @@ complete Phase 2 gate remain separate checks.
 
 | WXCF file type | Format | Version written | Readers accept |
 |---|---|---|---|
-| 1 | Voice (`.wxv`) | 2.0 | 2.0 and later 2.x |
+| 1 | Voice (`.wxv`) | 2.1 | 2.1 and later 2.x |
 | 6 | Project | 3.2 | 3.2 only |
-| 7 | Bank (`.wxb`) | 2.0 | 2.0 and later 2.x |
+| 7 | Bank (`.wxb`) | 3.0 | 3.0 and later 3.x |
 
-Stage 4 reset the Pattern file (type 5) to 2.0 and the Project to 3.1: drum steps carry a pad mask with per-pad velocities and the per-row melodic flag is gone. Stage 6a reset the Project again, to 3.2: Tracks bind Preset slots and the Preset Pool is stored (see [Project persistence](project-persistence.md#file-transaction)). Pattern 2.0 is the only Pattern version read. The WAV sample sidecar keeps its version. The 1.x read-compatibility code is deleted: the retired OSC2 chunk, the legacy ARP chunk, the ignored oscillator type and mix bytes, and the short FILT/LFO/oscillator-header forms. Chunk ids 0x11 and 0x42 stay retired and are skipped like any unknown chunk. The chunk table:
+Stage 4 reset the Pattern file (type 5) to 2.0 and the Project to 3.1: drum steps carry a pad mask with per-pad velocities and the per-row melodic flag is gone. Stage 6a reset the Project again, to 3.2: Tracks bind Preset slots and the Preset Pool is stored (see [Project persistence](project-persistence.md#file-transaction)). Stage 6c reset the Bank to 3.0: it stores up to 128 numbered Presets plus a deduplicated table of the Voices they reference (see [Bank persistence](bank-persistence.md#model-and-format)); Banks below 3.0 are refused. Pattern 2.0 is the only Pattern version read. The WAV sample sidecar keeps its version. The 1.x read-compatibility code is deleted: the retired OSC2 chunk, the legacy ARP chunk, the ignored oscillator type and mix bytes, and the short FILT/LFO/oscillator-header forms. Chunk ids 0x11 and 0x42 stay retired and are skipped like any unknown chunk. The chunk table:
 
 | chunk | payload | status |
 |---|---|---|
@@ -388,28 +388,27 @@ Project (.wxp)
 - **Default length 32.** `pattern.hpp` supports 1–64 steps and defaults to 16; the default becomes 32 (2 bars × 16 sixteenths). No model change, one constant plus the step-editor UI showing two bars.
 - Steps carry `{on, velocity, probability, micro_offset, retrig, param_locks[≤4]}` (built) — "notes/volumes" is `on`/`velocity`; the rest is already there for later.
 
-### 3.6 Bank: 128 Voices in one file (`.wxb`)
+### 3.6 Bank: Presets and their Voices in one file (`.wxb`)
 
-**Implementation, 2026-09-18:** the [Bank Manager/session](bank-persistence.md)
-implements named New/Open/Save copy, Store/Clear and slot Copy/Move into new files.
-Since 2026-10-07 the Banks page imports Bank slots into the Voice Pool,
-Save as Bank writes the Pool to a new Bank and channel-routed MIDI Program
-Change selects resident Pool slots; selected-Track recall and sample preload
-are retired.
-The operation names and progress sketch below remain
-**target design**; the as-built wire contract is in
-[the protocol reference](inter-mcu-protocol.md). Projects persist and restore the
-selected Bank index. V1 retains named-copy
-editing rather than an unsaved Bank copy. Save copy optionally includes the
-referenced WAVs; physical card portability remains open in HV-038.
+**Bank 3.0 (Stage 6c, 2026-10-09):** a Bank saves **Presets plus the Voices they
+reference** (roadmap decision 11). The [Banks grid](../ui-architecture.md#banks-ui-v3-2026-10-07)
+imports Bank Presets with their Voices into the Preset Pool and Voice Pool, Save as
+Bank writes the Preset Pool and the Voices it uses to a new Bank, Save copy
+duplicates a Bank, and channel-routed MIDI Program Change selects resident Preset
+slots. The earlier Bank Manager, Store/Clear copy and slot Copy/Move (2026-09-18)
+and selected-Track recall and sample preload are retired. The as-built wire contract
+is in [the protocol reference](inter-mcu-protocol.md). Projects persist and restore
+the selected Bank index. V1 retains named-file editing rather than an unsaved Bank
+copy. Save copy optionally includes the referenced WAVs; physical card portability
+remains open in HV-038.
 
-Every machine surveyed (Digitakt's 128-Sound pool, Octatrack's 128 Flex slots, E-mu's bank image, EP-133's numbered sounds, MIDI itself) has a numbered table of ready sounds. WaveX's is the **Bank**:
+Every machine surveyed (Digitakt's 128-Sound pool, Octatrack's 128 Flex slots, E-mu's bank image, EP-133's numbered sounds, MIDI itself) has a numbered table of ready sounds. WaveX's playable unit is the Preset, so the **Bank** is a numbered table of Presets:
 
-- **Shape**: 128 slots, each empty or one embedded Voice — the same chunk stream as a `.wxv`, nested under a per-slot `INST` chunk, so the two readers are one reader. Samples are referenced by card path, as in `.wxv`. `file_type` is allocated in `wxcf.hpp` alongside the others.
-- **Residency**: only the Bank's *index* (128 × name/tags/offset, ~5 KB) is resident; an Instrument's chunk is read when its slot is imported into the Pool. Its Samples come from the Pool, so switching between Instruments of one Bank loads only the Samples not already resident — this is the workload the 1024-entry Pool (§4) is sized for. (A "Preload Bank samples" action existed until 2026-10-07; Replace complete set now loads a whole Bank.)
-- **Operations** (`MSG_BANK_OP`): open, new, save copy, store Track → slot *n*, clear slot *n*; slot copy/move (`MSG_BANK_SLOT_OP`); import into the Pool (`MSG_BANK_IMPORT`) and Save as Bank (`MSG_BANK_EXPORT`). Selected-Track recall and `PRELOAD` are retired. Status via `MSG_BANK_STATUS` with the same progress shape as `MSG_VOICE_STATUS`.
-- **Program Change** (revised 2026-10-07; Preset slots since Stage 6a): MIDI PC *n* on a Track's `midi_in` channel points that Track at resident **Preset** Pool slot *n* (a Track binds a Preset, never a Voice) when `Track::program_change` is on (default on), with no card access. It replaces without a dialog — the message *is* the instruction, addressed by the user's own routing — and stops only the Tracks that change sound. Bank Select is retired. See [Bank persistence](bank-persistence.md#midi-program-change-resident-pool-slots-2026-10-07).
-- **Not** an owner: a Bank never plays. The 16 Tracks hold copies. Editing a Track's Voice does not write back to the Bank until `STORE_TRACK`; that is what makes "tweak, compare, keep or discard" safe.
+- **Shape**: 128 numbered Preset slots, each empty or one fixed-size Preset record, plus a Voice table of up to 128 embedded Voices — the same chunk stream as a `.wxv`, so the two readers are one reader. Each Voice any saved Preset references is stored once, however many Presets share it; a Preset's references name Voice-table indices and are rewritten to Voice Pool slots on import. Samples are referenced by card path, as in `.wxv`. `file_type` is allocated in `wxcf.hpp` alongside the others.
+- **Residency**: only the Bank's *index* (128 × Preset name/tags/type/offset plus 128 Voice offsets, ~4.6 KB) is resident; a Preset or Voice chunk is read when it is imported into the Pools. Samples come from the Pool, so importing Voices that share files with resident ones loads only the Samples not already resident — this is the workload the 1024-entry Pool (§4) is sized for.
+- **Operations** (`MSG_BANK_OP`): open, new, save copy and Preset-slot readback; import into the Pools (`MSG_BANK_IMPORT`: Add, Replace, Replace complete set) and Save as Bank (`MSG_BANK_EXPORT`). Store Track → slot, Clear slot, slot copy/move, selected-Track recall and `PRELOAD` are retired. Status via `MSG_BANK_STATUS` with the same progress shape as `MSG_VOICE_STATUS`.
+- **Program Change** (revised 2026-10-07; Preset slots since Stage 6a): MIDI PC *n* on a Track's `midi_in` channel points that Track at resident **Preset** Pool slot *n* (a Track binds a Preset, never a Voice) when `Track::program_change` is on (default on), with no card access. It replaces without a dialog — the message *is* the instruction, addressed by the user's own routing — and stops only the Tracks that change sound. Bank Select is retired. See [Bank persistence](bank-persistence.md#midi-program-change-resident-preset-slots-2026-10-07).
+- **Not** an owner: a Bank never plays. The Pools hold working copies. Editing an imported Preset or Voice does not write back to the Bank; Save as Bank or Save copy publishes a new file, which is what makes "tweak, compare, keep or discard" safe.
 - **Location**: `0:/wavex/banks/<name>.wxb`. "Save with samples" copies referenced WAVs into `banks/<name>/samples/` and rewrites each Zone path to that fixed card location. Copy the `.wxb` and its same-named folder together to the same WaveX layout on another card.
 
 ---
@@ -512,7 +511,7 @@ Pages reorganised around the nouns. Each page owns exactly one thing.
 | **Key Map** | Keyboard-mode oscillator: zones over key × velocity ranges | 32 stable slots, resident sample assignment/clear, staged inclusive key/velocity ranges and root note, audition, naming and WXV save copies (2026-09-11) |
 | **Pad Map** | Drum-mode oscillator: 16 pads × Sample, choke, optional per-pad filter/env | touch editor with assignment, audition, choke, naming and new-copy saves; per-pad cutoff and amp attack/decay/sustain overrides with inheritance reset |
 | **Voice Browser** | `0:/wavex/voices/*.wxv` and `sfz/**/*.sfz`; preflight; load into the selected Track (asks, §1.3); tag filter | Dedicated WXV/SFZ browser with Saved/Root shortcuts, preflight and confirmed Track load (2026-09-11); tag filtering awaits metadata support |
-| **Bank** | the current `.wxb`: 128 slots, Open/New Bank, import slots into the Pool, Save as Bank, store Track → slot | Banks import grid (UI v3) plus the earlier Bank Manager's file and slot tools (2026-10-07) |
+| **Bank** | the current `.wxb`: 128 Preset slots plus the Voices they reference, Open/New Bank, import Presets (with their Voices) into the Pools, Save as Bank, Save copy | Banks Preset grid (UI v3, Bank 3.0 in Stage 6c, 2026-10-09); the earlier Bank Manager and its Store/Clear/slot tools were retired |
 | **Sample Browser** | what is on the card; audition; **Import into Sample Pool** | WAV-only listing; Import never binds a Track (2026-10-05) |
 | **Sample Manager** | the Pool: what is resident, who uses it, unload, assign to Track / to pad, **set current sample for editing** | exists; today cannot see an import's samples (§4); "Assign" with a replace confirm (stage 2, 2026-09-04); "to pad" waits for the Pad Map |
 | **Sample Edit** | the **current sample**'s markers/gain/fades | exists |
