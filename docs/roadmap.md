@@ -686,12 +686,12 @@ read failures at HV-023 before claiming recovery acceptance.
   the parser/stream fault before changing offsets.
 - Define reference-aware rename/delete/reorder behavior and protocol.
 - **Voice "save with samples" progress:** the copy reports only its final
-  outcome through `MSG_INST_ZONE_SYNC`, so a multi-megabyte save looks busy
+  outcome through `MSG_VOICE_ZONE_SYNC`, so a multi-megabyte save looks busy
   with no progress until it finishes. Save duration has not been measured: the
   whole four-test HIL file, including a 2.7 MB copy, ran in 5.85 s (HV-036).
   Not urgent while the frontend has no control for the flag. Revisit when that
   control is built, or if 036c measures saves long enough to need a progress
-  bar. Options: reuse `MSG_INST_STATUS` progress fields, or add bytes copied
+  bar. Options: reuse `MSG_VOICE_STATUS` progress fields, or add bytes copied
   to the zone-sync reply.
 - **Wavetable source, after 2.5:** follow [oscillator-sources.md](features/oscillator-sources.md).
   Resolve import metadata, cycle/frame limits, interpolation/anti-aliasing,

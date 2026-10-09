@@ -576,10 +576,10 @@ leave guard. Its 128×64 touch target uses a 64 px Voice tab strip; editor
 content is reduced by 8 px. Project → Assign and the existing Voice shifted
 Browse shortcut also open the dedicated Voice Browser (Osc's shifted key
 remains playback selection). It reuses the existing browser lifecycle with
-independent directory and selection state, initially `/wavex/instruments`.
+independent directory and selection state, initially `/wavex/voices`.
 Later visits restore the last confirmed folder and selection.
 The Daisy filters WXI/SFZ before pagination; Sample → Browse
-lists WAV files. Saved opens /wavex/instruments, Root opens /. Selecting an
+lists WAV files. Saved opens /wavex/voices, Root opens /. Selecting an
 Voice inspects its referenced samples; Load asks for the target Track and
 confirmation before replacement. The kit HIL test recalls its saved WXI through
 this flow and checks cancellation and preserved pad overrides.
@@ -626,7 +626,7 @@ unconfirmed edits, Track switches and link loss never replay the batch.
 Per-pad Sound edits the pad's overrides; the Voice sound editor controls the
 Voice. Mode belongs to the Voice. Keys retains the current map ranges and
 enables pitch tracking/held notes. Pads explicitly confirms remapping slots 1-16
-to C4-D#5, full velocity and one-shot playback. Any occupied later slot rejects Pads
+to the sixteen GM drum pad notes, full velocity and one-shot playback. Any occupied later slot rejects Pads
 conversion without changing the map. Converting
 back to Keys retains the pad ranges, rather than restoring the previous splits.
 Save a copy before conversion to retain the original mapping.
@@ -863,7 +863,7 @@ Import... (key 2 on an empty slot) fills that slot without touching any Track:
 From file... (key 4) or **From Bank...** (key 5, primary); Cancel is key 1.
 From file... opens the Voice browser with an IMPORT TO card naming the
 slot in place of the Track picker; its **Import to slot n** key loads the
-WXI/SFZ there (`INST_OP_FLAG_POOL_SLOT`). From Bank... opens the Banks grid for
+WXI/SFZ there (`VOICE_OP_FLAG_POOL_SLOT`). From Bank... opens the Banks grid for
 that slot: one Bank slot can be selected and **Import to slot n** (key 4) sends
 an Add with that `destination`; Replace, Save as Bank and the Shift keys are
 not offered. A slot filled in the meantime is refused and nothing changes.

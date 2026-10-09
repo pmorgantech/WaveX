@@ -6,6 +6,7 @@
 #include "components/encoder_strip.h"
 #include "components/ui_value_tile.h"
 #include "play_controls_model.h"
+#include "spi_protocol/protocol.h"
 #include "ui_page.h"
 
 #include <array>
@@ -171,7 +172,14 @@ class UIPlayPage : public UIPage {
     uint16_t param_value_[static_cast<size_t>(Param::kCount)] = {0};
     Param current_param_ = Param::Cutoff;
 
-    int root_note_ = 60;  // C4, scientific pitch notation
+    /// The pad grid starts on the first GM kit pad so a kit Voice sounds as
+    /// soon as the page opens; the piano keeps its own root at C4 (scientific
+    /// pitch notation). `root_note_` is the one for the active surface.
+    static constexpr int kPadRootDefault = WaveX::Protocol::VOICE_PAD_FIRST_NOTE;
+    static constexpr int kPianoRootDefault = 60;
+    int pad_root_ = kPadRootDefault;
+    int piano_root_ = kPianoRootDefault;
+    int root_note_ = kPadRootDefault;
     uint8_t velocity_ = 100;
     bool latch_ = false;
 };

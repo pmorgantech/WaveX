@@ -117,10 +117,14 @@ little-endian header/chunk I/O. The
 layout; [track-and-patch-model.md §3.3](track-and-patch-model.md#33-persistence-wxv-over-wxcf)
 explains its typed oscillator structure.
 
-WXV saves stamp format **1.2** in the WXCF file header, independently of firmware
-and protocol versions. Format 1.2 writes one oscillator: the OSC2 chunk is no
-longer written (a reader skips it in older files) and the former oscillator-mix
-bytes in HEAD are reserved zero. 1.1 files still load. WXV encoding/decoding, loader ingestion, new drum Voices, naming and
+WXV saves stamp format **2.0** in the WXCF file header (file type 1),
+independently of firmware and protocol versions. Format 2.0 is the Stage 3
+stored-format reset: a reader refuses every earlier version with `BadVersion`
+and the Daisy reports `VOICE_ERROR_BAD_FILE` (the ESP32 says the Voice is
+invalid or from an older WaveX version and must be recreated). There is no
+read compatibility for 1.x: the OSC2 chunk skip, the legacy ARP chunk, the
+ignored oscillator type and mix bytes, and the short FILT/LFO/oscillator-header
+forms are gone. WXV encoding/decoding, loader ingestion, new drum Voices, naming and
 new-copy saves exist. The Pad Map saves to 0:/wavex/voices/<name>.wxv
 through a request-specific temporary file. It checks every write and close,
 then renames the closed file. Existing destinations are refused; there is no
@@ -165,7 +169,7 @@ definitions and round-trip tests before consumers.
 ## 7. UI and remaining work
 
 Voice's Sample tab opens Pad Map. Its sixteen pads select and audition
-notes 60-75 on the selected Track. Assign opens a paged resident-sample picker;
+the General MIDI drum notes (`VOICE_PAD_FIRST_NOTE` onward) on the selected Track. Assign opens a paged resident-sample picker;
 load WAVs through Sample → Browse and WXV/SFZ through Voice Browser.
 Choke controls edit the selected pad. Shift exposes Rename, Clear pad,
 Sound and Track navigation. New kit confirms replacement before showing
@@ -234,8 +238,9 @@ used by another pad or Track remains resident. Choke groups are Track-local:
 two kits can both use group 1 without choking each other.
 
 Each sequencer step selects a MIDI note and resolves the matching Track's
-prepared zones at that note and velocity. Notes 60-75 address the sixteen
-kit pads; sparse pads remain silent. Pad Map and Play can audition the pads
+prepared zones at that note and velocity. Notes from `VOICE_PAD_FIRST_NOTE` address the sixteen
+kit pads, in General MIDI order from `VOICE_PAD_FIRST_NOTE` (pad 1 is the GM kick,
+pad 3 the snare, pad 7 the closed hi-hat); sparse pads remain silent. Pad Map and Play can audition the pads
 independently.
 
 ## 9. Validation
@@ -406,8 +411,8 @@ existing source id; the second is appended, while the retired global source id
 continues to read zero for wire compatibility.
 
 Typed revisioned GET/SET snapshots carry these settings and WXV retention
-accepts legacy 15-byte LFO records by defaulting the missing pitch-follow field
-to zero; new records use 16 bytes. The ESP32 LFO page presents eight tiles in
+stores 16-byte LFO records only (the 15-byte form was removed with the WXV 2.0
+reset). The ESP32 LFO page presents eight tiles in
 two rows of four for the selector and seven settings, and shares the common
 sound Apply/Revert transport. Edits preview automatically, and a successful
 WXV save persists the audible working copy. Held LFO, oscillator, gain and Env
@@ -431,7 +436,7 @@ callback. Raising capacity requires target DWT and linker-memory validation.
 Mono belongs to the oscillator, defaults Off and downmixes `(L+R)/2` when On.
 It changes the next prepared trigger, never a held voice instance's channel cost.
 Apply/Revert and WXV retain the setting. The OSC header appends one byte;
-legacy 17-byte headers default Mono Off, and older readers skip the extension.
+the WXV 2.0 oscillator header is 18 bytes (the former 17-byte form is no longer read).
 Sample metadata channel modes and streaming audition are separate Sample Edit
 concerns, not an additional saved owner of oscillator Mono.
 

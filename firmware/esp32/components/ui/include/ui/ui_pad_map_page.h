@@ -85,7 +85,7 @@ class UIPadMapPage : public UIPage {
     // Pad Map inspector (right, 420 px).
     lv_obj_t* inspector_ = nullptr;
     lv_obj_t* pad_heading_ = nullptr;  ///< "Pad NN"
-    lv_obj_t* pad_note_ = nullptr;     ///< "C4 / note 60"
+    lv_obj_t* pad_note_ = nullptr;     ///< "C2 / note 36"
     lv_obj_t* sample_name_ = nullptr;  ///< SAMPLE row value
     lv_obj_t* sample_change_ = nullptr;
     Stepper choke_stepper_{};

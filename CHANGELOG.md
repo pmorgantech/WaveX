@@ -13,6 +13,23 @@ versioning and release process.
 
 ### Changed
 
+- Voice/Preset re-architecture, Stage 3: kit pads use the General MIDI drum
+  notes. Pad i (0-based) is note `VOICE_PAD_FIRST_NOTE` + i with the constant
+  at 36, so pad 1 is the kick (36), pad 3 the snare (38), pad 7 the closed
+  hi-hat (42) and pad 16 the ride (51); the base was 60. `KitEdit`, the Pad
+  Map and Pad Sound pages, the Play page pad grid (its piano keeps a C4 root)
+  and the Sequencer Note tile follow the constant, and a new Sequencer step now
+  defaults to the first kit pad. `PROTOCOL_VERSION` is 18. Saved Patterns are not
+  reset in this stage, so drum steps saved with notes 60 to 75 no longer hit
+  kit pads.
+- Stage 3 stored-format reset: Voice files (`.wxv`) are written as WXV 2.0,
+  Banks (`.wxb`) as Bank 2.0 and Projects as Project 3.0, with the retired
+  oscillator-type and oscillator-mix bytes dropped from the layout. Loaders
+  refuse older versions with the existing invalid-file messages, which now say
+  the file may be from an older WaveX version and must be recreated. Daisy
+  memory: ITCM 57,168 and SRAM 471,560 bytes unchanged, DTCM 30,600, QSPI
+  407,360 to 407,232 bytes.
+
 - The stored sound recipe is renamed Instrument to Voice throughout the firmware: wire messages `MSG_VOICE_*` (`PROTOCOL_VERSION` 17, numeric ids unchanged), the `Wxv` codec, `.wxv` files, the Voice Pool and the UI. `.wxi` files are no longer listed or read. Stage 2b of the Voice/Preset roadmap.
 - Engine voice renamed to voice instance (`VoiceInstance`,
   `WAVEX_NUM_VOICE_INSTANCES`), with matching UI wording ("note" for the
@@ -73,6 +90,10 @@ versioning and release process.
 
 ### Removed
 
+- Reading older stored files (Stage 3 of the Voice/Preset roadmap): WXV 1.x,
+  Bank 1.x and Project 2.0 and 2.1 files are refused and must be recreated.
+  The OSC2 chunk skip, the legacy arpeggiator chunk read, the short FILT, LFO
+  and oscillator-header forms and the 2.0 occupancy-mask read path are deleted.
 - The second oscillator, the oscillator mix, the Wavetable oscillator
   placeholder, oscillator pairing in the voice, the Copy Other action, and the
   Osc 2 pitch and Osc mix modulation destinations.

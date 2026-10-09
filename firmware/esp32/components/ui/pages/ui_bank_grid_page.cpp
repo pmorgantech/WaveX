@@ -52,7 +52,7 @@ const char* errorText(uint8_t error) {
         case BANK_EXISTS:
             return "That name already exists. Choose a new name.";
         case BANK_BAD_FILE:
-            return "Invalid Bank file. Nothing changed.";
+            return "Invalid Bank, or from an older WaveX version (recreate it). Nothing changed.";
         case BANK_NO_SPACE:
             return "Not enough free space on the card.";
         case BANK_NO_MEMORY:

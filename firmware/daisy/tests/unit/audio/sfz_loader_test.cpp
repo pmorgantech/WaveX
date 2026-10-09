@@ -523,7 +523,7 @@ TEST_F(SfzLoaderTest, SparseKitSaveReloadPreservesPadAndCardIdentity) {
     EXPECT_NE(reloaded, a);
     EXPECT_EQ(loaded.pads[15].sample_id, reloaded);
     EXPECT_EQ(loaded.pads[15].choke_group, 7);
-    EXPECT_EQ(loaded.pads[15].note, 75);
+    EXPECT_EQ(loaded.pads[15].note, VOICE_PAD_FIRST_NOTE + 15);
     EXPECT_EQ(pool_.Find(reloaded)->used_by, 4);
 }
 TEST_F(SfzLoaderTest, FailedSaveNeverReplacesAnExistingCopy) {
@@ -914,11 +914,11 @@ TEST_F(SfzLoaderTest, PadSoundPreparationChangesOnlyFutureSnapshotOnSelectedTrac
     SfzLoader::PrepareSequencerVoices(map);
     const auto other_revision = map.tracks[1].revision;
     VoiceTriggerParams old[4], updated[4];
-    ASSERT_EQ(map.Resolve(0, 75, 100, old), 1);
+    ASSERT_EQ(map.Resolve(0, VOICE_PAD_FIRST_NOTE + 15, 100, old), 1);
     ASSERT_TRUE(SfzLoader::OnPadSoundOp({900, 0, 15, PAD_SOUND_CUTOFF, a, 777}));
     EXPECT_FLOAT_EQ(map.tracks[0].zones[0].filter_cutoff_hz, 20000);
     SfzLoader::PrepareSequencerVoices(map, 1);
-    ASSERT_EQ(map.Resolve(0, 75, 100, updated), 1);
+    ASSERT_EQ(map.Resolve(0, VOICE_PAD_FIRST_NOTE + 15, 100, updated), 1);
     EXPECT_FLOAT_EQ(old[0].filter_cutoff_hz, 20000);
     EXPECT_FALSE(old[0].own_filter_env);
     EXPECT_FLOAT_EQ(updated[0].filter_cutoff_hz, 777);
@@ -2040,7 +2040,7 @@ TEST_F(SfzLoaderTest, ProjectPatternSlotsPreserveEditsAndSurviveProjectRecall) {
     ASSERT_TRUE(session.RequestPattern(SlotRequest(5003, SEQ_SLOT_SELECT, 1)));
     RunProject(session, exchange, transport);
     EXPECT_EQ(session.Current()->active_pattern, 1);
-    EXPECT_EQ(transport.pattern().tracks[15].steps[63].note, 60);
+    EXPECT_EQ(transport.pattern().tracks[15].steps[63].note, VOICE_PAD_FIRST_NOTE);
     EXPECT_DOUBLE_EQ(transport.TempoBpm(), 147.5);
     EXPECT_TRUE(transport.UsingMidiSync());
     EXPECT_EQ(transport.InputMode(), SEQ_INPUT_STEP_RECORD);
@@ -2314,7 +2314,7 @@ TEST_F(SfzLoaderTest, ProjectPatternQueueAllowsEditsAndReturnsOutgoingSnapshot) 
     ASSERT_FALSE(session.Busy());
     EXPECT_EQ(session.Current()->active_pattern, 1);
     EXPECT_EQ(session.Current()->patterns[0].pattern.tracks[15].steps[63].note, 110);
-    EXPECT_EQ(transport.pattern().tracks[15].steps[63].note, 60);
+    EXPECT_EQ(transport.pattern().tracks[15].steps[63].note, VOICE_PAD_FIRST_NOTE);
     EXPECT_TRUE(transport.IsPlaying());
     EXPECT_EQ(session.Patterns().Status().queued_pattern, 0xff);
     ASSERT_TRUE(session.RequestPattern(SlotRequest(5302, SEQ_SLOT_LAUNCH, 0)));

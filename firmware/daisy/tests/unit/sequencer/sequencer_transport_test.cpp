@@ -67,7 +67,7 @@ TEST(SequencerTransportTest, StepRowHeaderAndRecordedEditsComposeAtOneBoundary) 
     t.ApplyPatternOp({SEQ_OP_SET_NOTE_LANE, 2, 63, 2, uint16_t(75 | (90 << 8)), 48});
     t.ApplyPatternOp({SEQ_OP_TRACK_MUTE, 5, 0, 0, 0, 0});
     t.ApplyPatternOp({SEQ_OP_PATTERN_LENGTH, 0, 0, 0, 64, 0});
-    EXPECT_EQ(t.PlaybackPattern().tracks[2].steps[3].note, 60);
+    EXPECT_EQ(t.PlaybackPattern().tracks[2].steps[3].note, VOICE_PAD_FIRST_NOTE);
     EXPECT_TRUE(t.PlaybackPattern().tracks[5].enabled);
     EXPECT_EQ(t.PlaybackPattern().length, 16);
     RunTicks(t, 116);

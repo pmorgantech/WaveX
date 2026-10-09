@@ -40,10 +40,20 @@ sound is a working copy in the Voice Pool; editing it does not change the
 Bank.
 
 [bank_file.hpp](../../firmware/shared/wxcf/bank_file.hpp) defines WXCF file
-type 7, version 1.0. HEAD holds the Bank name. Each populated slot has a
+type 7, version **2.0**. HEAD holds the Bank name. Each populated slot has a
 versioned chunk containing name/tags metadata followed by the complete WXV
 stream. The codec reuses the WXV writer and reader rather than defining
 another Voice encoding.
+
+| WXCF file type | Version written | Readers accept |
+|---|---|---|
+| 7 (Bank) | 2.0 | 2.0 and later 2.x; embedded WXV 2.0 and later 2.x |
+
+**Stored-format reset (Stage 3 of the Voice/Preset roadmap).** A Bank below
+2.0, or one whose embedded Voice is below WXV 2.0, is refused: the index scan
+reports Invalid, the Daisy answers `BANK_BAD_FILE` and the Bank pages say the
+Bank is invalid or from an older WaveX version and must be recreated. There is
+no read compatibility; recreate Banks from current firmware.
 
 The resident index contains names, tags, offsets and lengths and occupies
 4,632 bytes. Empty slots remain empty; slot numbers never compact on save.
@@ -52,14 +62,13 @@ the current 16-byte LFO records encoded to 2,602,028 bytes (measured before
 Stage 1 of the Voice/Preset roadmap removed the second oscillator; the
 single-oscillator figure is smaller and not yet re-measured). Files are capped
 at 4 MiB and each embedded Voice at 64 KiB. WXV readers retain backward
-compatibility with legacy 15-byte LFO records by defaulting the appended
-pitch-follow field to zero.
+compatibility: the 16-byte LFO record is the only layout.
 
 ## Foreground transactions
 
 IndexDecoder scans at most 128 bytes per Advance call and rejects duplicate
 slots, invalid framing, truncated payloads, metadata errors and unsupported
-major versions. Unknown chunks are skipped in bounded slices. Only publish
+or older versions. Unknown chunks are skipped in bounded slices. Only publish
 the private index after Done.
 
 Index loading validates framing and embedded WXV headers, not every

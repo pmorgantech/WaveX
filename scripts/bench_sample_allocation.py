@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests/hil"))
 from test_instrument_file import _op, _outcome, _wait_track  # noqa: E402
-from wavex_target import Daisy  # noqa: E402
+from wavex_target import GM_PAD_FIRST_NOTE, Daisy  # noqa: E402
 
 
 def main():
@@ -105,8 +105,8 @@ def main():
                     ),
                 )
                 assert _outcome(d, 0, request) == 0
-                d.note(0, 60 + pad)
-                d.note(0, 60 + pad, on=False)
+                d.note(0, GM_PAD_FIRST_NOTE + pad)
+                d.note(0, GM_PAD_FIRST_NOTE + pad, on=False)
             result["kit"] = d.cmd("SAMPLEMEM")
             assert result["kit"] == prior
             d.unbind_track(0)

@@ -7,6 +7,7 @@ import pytest
 from test_sequencer_tracks import (  # noqa: F401
     sequence_samples as sequence_samples_fixture,
 )
+from wavex_target import GM_PAD_FIRST_NOTE
 
 
 def _wait_osc(daisy, track, **expected):
@@ -98,7 +99,7 @@ def test_oscillator_edit_revision_and_wxi_recall(daisy, sequence_samples):
     _wait_osc(daisy, 0, completed=810006, zones=1, error=0)
     assert set(daisy.samples()) == {a, b}
     daisy.wait_state(voices=1)
-    daisy.note(0, 60)
+    daisy.note(0, GM_PAD_FIRST_NOTE)  # Track 0 holds a kit: pad 1
     daisy.wait_state(voices=2)
     _instrument(daisy, 810007, 5, name)
     _wait_osc(daisy, 0, completed=810007, busy=0, error=0)
@@ -106,7 +107,7 @@ def test_oscillator_edit_revision_and_wxi_recall(daisy, sequence_samples):
     daisy.wait_state(voices=1)
     _instrument(daisy, 810008, 2, "0:/wavex/voices/" + name + ".wxv")
     _wait_osc(daisy, 0, valid=1, busy=0, zones=1, fine=-25)
-    daisy.note(0, 60)
+    daisy.note(0, GM_PAD_FIRST_NOTE)
     daisy.wait_state(voices=2)
 
 

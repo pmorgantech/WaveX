@@ -49,7 +49,12 @@ namespace Protocol {
 // 17: Instrument renamed Voice. MSG_INST_* became MSG_VOICE_*, INST_* became
 //     VOICE_*; numeric ids and layouts are unchanged, but both MCUs must be
 //     built from the renamed headers.
-static const uint32_t PROTOCOL_VERSION = 17;
+// 18: Stage 3 of the Voice/Preset roadmap. Kit pads moved to the General MIDI
+//     drum range: VOICE_PAD_FIRST_NOTE is 36 (was 60), so pad notes in
+//     NoteMessage, sequencer steps and VoicePadState change meaning. The
+//     default drum Step note follows it. Stored WXV/Bank/Project files were
+//     reset to new versions; no wire layout changed.
+static const uint32_t PROTOCOL_VERSION = 18;
 
 // Boot-local Pool IDs must never authorize work in another backend boot.
 inline bool SameBackendSession(uint64_t expected, uint64_t actual) {
@@ -2703,6 +2708,12 @@ struct SeqPatternOpMessage {
 // complete 16-step page D->E. The callback's pending pattern is authoritative;
 // readback includes accepted edits even before the next active-pattern swap.
 // Clients allow one outstanding page and discard replies with another id.
+// Kit pads occupy the General MIDI drum range: pad i (0-based) is note
+// VOICE_PAD_FIRST_NOTE + i. Defined here, ahead of the sequencer messages whose
+// drum-step default uses it; the pad index stays a plain 0..15 so a later pad
+// bank bit does not collide with the note mapping.
+static constexpr uint8_t VOICE_PAD_COUNT = 16;
+static constexpr uint8_t VOICE_PAD_FIRST_NOTE = 36;
 static constexpr uint8_t SEQ_PAGE_STEPS = 16;
 static constexpr uint8_t SEQ_MAX_STEPS = 64;
 static constexpr uint8_t SEQ_TRACK_COUNT = 16;
@@ -2731,7 +2742,10 @@ struct SeqStepState {
     uint8_t probability = 100;
     uint8_t retrig_count = 0;
     uint8_t retrig_rate_ticks = 0;
-    uint8_t note = 60;
+    // The first GM kit pad. A literal because GCC rejects `= {}` on a packed
+    // struct whose member initializer names a constant; the static_assert below
+    // keeps it equal to VOICE_PAD_FIRST_NOTE.
+    uint8_t note = 36;
     int16_t micro_offset = 0;
     SeqLockState locks[SEQ_STEP_LOCKS]{};
 } __attribute__((packed));
@@ -2754,6 +2768,8 @@ struct SeqPatternSyncMessage {
 
 static_assert(sizeof(SeqPatternRequestMessage) == 8, "sequencer request wire size");
 static_assert(sizeof(SeqStepState) == 20, "sequencer step wire size");
+static_assert(SeqStepState{}.note == VOICE_PAD_FIRST_NOTE,
+              "a default Step addresses the first kit pad");
 static_assert(sizeof(SeqPatternSyncMessage) == 336, "sequencer page wire size");
 static_assert(sizeof(SeqPatternSyncMessage) <= 506, "page fits a 512-byte packet");
 
@@ -3082,8 +3098,6 @@ struct VoiceOpMessage {
     }
 } __attribute__((packed));
 
-static constexpr uint8_t VOICE_PAD_COUNT = 16;
-static constexpr uint8_t VOICE_PAD_FIRST_NOTE = 60;
 static constexpr size_t VOICE_NAME_BYTES = 24;
 
 struct VoicePadState {

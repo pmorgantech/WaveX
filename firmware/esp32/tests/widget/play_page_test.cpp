@@ -126,7 +126,7 @@ TEST_F(PlayPageTest, DeferredKeysBuildOnceAndTabSwitchReleasesHeldNotes) {
     ASSERT_NE(key, nullptr);
     lv_obj_send_event(key, LV_EVENT_PRESSED, nullptr);
     ASSERT_EQ(on_notes.size(), 1u);
-    EXPECT_EQ(on_notes.front(), 72);
+    EXPECT_EQ(on_notes.front(), 60);  // The piano keeps its own C4 root.
     Select(0);
     EXPECT_EQ(off_notes, on_notes);
     Select(1);
@@ -228,11 +228,11 @@ TEST_F(PlayPageTest, MissingAndDisconnectedReadbackCannotAuthorizeEdits) {
 }
 
 TEST_F(PlayPageTest, RangeFollowsActiveSurfaceWithoutTransposingNotes) {
-    EXPECT_EQ(std::string(page->contextLine()).find("C4-D#5 /"), 0u);
+    EXPECT_EQ(std::string(page->contextLine()).find("C2-D#3 /"), 0u);
     Select(1);
     EXPECT_EQ(std::string(page->contextLine()).find("C4-C6 /"), 0u);
     Select(0);
-    EXPECT_EQ(std::string(page->contextLine()).find("C4-D#5 /"), 0u);
+    EXPECT_EQ(std::string(page->contextLine()).find("C2-D#3 /"), 0u);
 }
 
 esp_err_t inter_mcu_send_voice_arp(const WaveX::Protocol::VoiceArpOpMessage& request) {

@@ -168,9 +168,9 @@ enum as retired-but-reserved and reads 0.
 
 ## 6. Protocol
 
-- Matrix/envelope edits now use the typed revisioned `MSG_INST_MOD_OP` and
-  `MSG_INST_MOD_SYNC` messages in [the protocol](inter-mcu-protocol.md).
-  Per-voice LFO snapshots use the typed revisioned `MSG_INST_LFO_OP`/`MSG_INST_LFO_SYNC` pair (0x6E/0x6F); global LFO GET/SET/RESET uses a separate session revision and callback snapshot.
+- Matrix/envelope edits now use the typed revisioned `MSG_VOICE_MOD_OP` and
+  `MSG_VOICE_MOD_SYNC` messages in [the protocol](inter-mcu-protocol.md).
+  Per-voice LFO snapshots use the typed revisioned `MSG_VOICE_LFO_OP`/`MSG_VOICE_LFO_SYNC` pair (0x6E/0x6F); global LFO GET/SET/RESET uses a separate session revision and callback snapshot.
 - Live MIDI uses `MSG_MIDI_CC` (0x56) and `MSG_MIDI_PRESSURE` (0x8D).
   Both DIN and USB share the parser/forwarder. CC1 drives Mod Wheel and
   channel pressure drives Pressure in the Voice Mod source selector.
@@ -218,7 +218,7 @@ Physical port/latency and listening checks are tracked in HV-028.
 ## 7. UI (ESP32)
 
 1. **Step hold + knob** = write p-lock (the core Elektron gesture); locked steps render with a corner badge; step hold shows current locks with per-lock clear.
-2. **Mod page** (per instrument slot): 8 slot rows `source → dest, depth, curve`; encoder-driven. Live value bars per source remain a target (needs a coalesced `MSG_INST_STATUS` extension or piggyback on meter cadence — 10 Hz is plenty).
+2. **Mod page** (per instrument slot): 8 slot rows `source → dest, depth, curve`; encoder-driven. Live value bars per source remain a target (needs a coalesced `MSG_VOICE_STATUS` extension or piggyback on meter cadence — 10 Hz is plenty).
 3. **LFO page**: expose the two Voice-owned per-voice LFOs; the
    engine-global LFO stays performance-owned. The implemented page uses eight
    tiles in two rows and the common automatic-preview Apply/Revert path.

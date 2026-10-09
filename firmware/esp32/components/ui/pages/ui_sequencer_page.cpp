@@ -553,8 +553,9 @@ void UISequencerPage::render() {
             tileText(tiles_[5], value);
             std::snprintf(value, sizeof(value), "%u", step.note);
             tileText(tiles_[6], value);
-            if (step.note >= 60 && step.note < 76)
-                std::snprintf(value, sizeof(value), "Pad %u", step.note - 59);
+            if (step.note >= VOICE_PAD_FIRST_NOTE &&
+                step.note < VOICE_PAD_FIRST_NOTE + VOICE_PAD_COUNT)
+                std::snprintf(value, sizeof(value), "Pad %u", step.note - VOICE_PAD_FIRST_NOTE + 1);
             else
                 std::snprintf(value, sizeof(value), "MIDI");
             text(tiles_[6].unit, value);

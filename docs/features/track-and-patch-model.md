@@ -287,12 +287,22 @@ complete Phase 2 gate remain separate checks.
 
 ### 3.3 Persistence: `.wxv` over WXCF
 
-`voice-model.md` §5 specified the container; the Voice codec over it is `firmware/shared/wxv/wxv.hpp` (host-tested, `firmware/shared/tests/wxv/`). Chunks are laid out so that a file written before a feature exists still loads after it (readers skip unknown chunks), and so that an oscillator's chunk is typed by the oscillator, never by the Voice:
+`voice-model.md` §5 specified the container; the Voice codec over it is `firmware/shared/wxv/wxv.hpp` (host-tested, `firmware/shared/tests/wxv/`). Chunks are laid out so that a file written before a feature exists still loads after it (readers skip unknown chunks), and so that an oscillator's chunk is typed by the oscillator, never by the Voice.
+
+**Stored-format reset (Stage 3 of the Voice/Preset roadmap).** The persisted formats were wiped and recreated; older versions are refused, never read:
+
+| WXCF file type | Format | Version written | Readers accept |
+|---|---|---|---|
+| 1 | Voice (`.wxv`) | 2.0 | 2.0 and later 2.x |
+| 6 | Project | 3.0 | 3.0 only |
+| 7 | Bank (`.wxb`) | 2.0 | 2.0 and later 2.x |
+
+Pattern files and the WAV sample sidecar keep their versions (reset deferred to the sequencer stage). The 1.x read-compatibility code is deleted: the retired OSC2 chunk, the legacy ARP chunk, the ignored oscillator type and mix bytes, and the short FILT/LFO/oscillator-header forms. Chunk ids 0x11 and 0x42 stay retired and are skipped like any unknown chunk. The chunk table:
 
 | chunk | payload | status |
 |---|---|---|
-| `HEAD` | name, tags, mode, transpose/fine, trim gain/pan, output, poly mode (the former osc-mix bytes are reserved zero from WXV 1.2) | built |
-| `OSC1` | `{level, pan, tune, keytrack, mono}` then the Zone array, each Zone **plus its Sample's card path** (never a runtime id) and per-zone overrides. `OSC2` is no longer written from WXV 1.2 (readers skip it in older files); a Wavetable body is a deferred design (`oscillator-sources.md`) | built |
+| `HEAD` | name, tags, mode, transpose/fine, trim gain/pan, output, poly mode (WXV 2.0 carries no oscillator-mix field) | built |
+| `OSC1` | `{level, pan, tune, keytrack, mono}` then the Zone array, each Zone **plus its Sample's card path** (never a runtime id) and per-zone overrides. There is no second oscillator chunk (id 0x11 is retired); a Wavetable body is a deferred design (`oscillator-sources.md`) | built |
 | `FILT` | type, cutoff, resonance, keytrack, env2 amount | built |
 | `AMP` | velocity curve | built |
 | `ENV1`, `ENV2`, `ENV3` | ADSR each | built |
@@ -320,7 +330,7 @@ because one bad gain should not cost the user the Voice.
 
 Load: parse, dedupe paths, load Samples through the Pool (§4), bind. Exactly the SFZ loader's pipeline with a different front half — `SfzLoader`'s phases (`Probe → AwaitVoiceStop → Allocate → Read → Commit`) become a generic **InstrumentLoader** with two parsers feeding the same `MappedInstrument`. **An `.sfz` is an import format for a Voice, not a different kind of thing**; "Save" always writes `.wxv`. The Voice Browser lists both. A zone path is either absolute or relative to the `.wxv` it is read from (the rule the SFZ importer applies to `sample=`); a document nested in a Bank has no location, so its paths are taken as written.
 
-Location: `0:/wavex/instruments/<name>.wxv`, Samples referenced by absolute card path. **Save with samples** (`INST_OP_FLAG_WITH_SAMPLES`) instead copies every referenced WAV into `instruments/<name>/` and writes the zones' paths relative to the `.wxv` (`<name>/<file>`), so the file and its folder move between cards as a unit. Zones sharing a sample share one copy; the folder is flat, so a second source with the same file name gets its Pool id as a suffix (`kick-12.wav`). A sample that already sits where its copy would go is not copied over itself. The name, card space for every copy plus the document, and the source files are all checked before the first byte is copied; a failed copy removes its partial file, but files already copied stay in the folder. Card layout, so user data stays apart from everything else:
+Location: `0:/wavex/voices/<name>.wxv`, Samples referenced by absolute card path. **Save with samples** (`VOICE_OP_FLAG_WITH_SAMPLES`) instead copies every referenced WAV into `voices/<name>/` and writes the zones' paths relative to the `.wxv` (`<name>/<file>`), so the file and its folder move between cards as a unit. Zones sharing a sample share one copy; the folder is flat, so a second source with the same file name gets its Pool id as a suffix (`kick-12.wav`). A sample that already sits where its copy would go is not copied over itself. The name, card space for every copy plus the document, and the source files are all checked before the first byte is copied; a failed copy removes its partial file, but files already copied stay in the folder. Card layout, so user data stays apart from everything else:
 
 On Pad Map or Key Map, **Actions → Save copy** opens the name sheet. Its `WAVs: Off/On`
 softkey defaults to Off on each entry; On sends the save flag with the name.
@@ -330,7 +340,7 @@ and still treats five seconds without that confirmation as an uncertain save.
 ```text
 0:/wavex/samples/      user WAVs, any subfolders (Browse root)
 0:/wavex/sfz/          imported multisample sets (as today)
-0:/wavex/instruments/  *.wxv  (+ <name>/ for "save with samples")
+0:/wavex/voices/  *.wxv  (+ <name>/ for "save with samples")
 0:/wavex/banks/        *.wxb  (+ optional <name>/samples/ for "save with samples")
 0:/wavex/projects/     *.wxp
 0:/wavex/recordings/   Record page output
@@ -397,7 +407,7 @@ Every machine surveyed (Digitakt's 128-Sound pool, Octatrack's 128 Flex slots, E
 
 - **Shape**: 128 slots, each empty or one embedded Voice — the same chunk stream as a `.wxv`, nested under a per-slot `INST` chunk, so the two readers are one reader. Samples are referenced by card path, as in `.wxv`. `file_type` is allocated in `wxcf.hpp` alongside the others.
 - **Residency**: only the Bank's *index* (128 × name/tags/offset, ~5 KB) is resident; an Instrument's chunk is read when its slot is imported into the Pool. Its Samples come from the Pool, so switching between Instruments of one Bank loads only the Samples not already resident — this is the workload the 1024-entry Pool (§4) is sized for. (A "Preload Bank samples" action existed until 2026-10-07; Replace complete set now loads a whole Bank.)
-- **Operations** (`MSG_BANK_OP`): open, new, save copy, store Track → slot *n*, clear slot *n*; slot copy/move (`MSG_BANK_SLOT_OP`); import into the Pool (`MSG_BANK_IMPORT`) and Save as Bank (`MSG_BANK_EXPORT`). Selected-Track recall and `PRELOAD` are retired. Status via `MSG_BANK_STATUS` with the same progress shape as `MSG_INST_STATUS`.
+- **Operations** (`MSG_BANK_OP`): open, new, save copy, store Track → slot *n*, clear slot *n*; slot copy/move (`MSG_BANK_SLOT_OP`); import into the Pool (`MSG_BANK_IMPORT`) and Save as Bank (`MSG_BANK_EXPORT`). Selected-Track recall and `PRELOAD` are retired. Status via `MSG_BANK_STATUS` with the same progress shape as `MSG_VOICE_STATUS`.
 - **Program Change** (revised 2026-10-07): MIDI PC *n* on a Track's `midi_in` channel points that Track at resident Instrument Pool slot *n* when `Track::program_change` is on (default on), with no card access. It replaces without a dialog — the message *is* the instruction, addressed by the user's own routing — and stops only the Tracks that change sound. Bank Select is retired. See [Bank persistence](bank-persistence.md#midi-program-change-resident-pool-slots-2026-10-07).
 - **Not** an owner: a Bank never plays. The 16 Tracks hold copies. Editing a Track's Voice does not write back to the Bank until `STORE_TRACK`; that is what makes "tweak, compare, keep or discard" safe.
 - **Location**: `0:/wavex/banks/<name>.wxb`. "Save with samples" copies referenced WAVs into `banks/<name>/samples/` and rewrites each Zone path to that fixed card location. Copy the `.wxb` and its same-named folder together to the same WaveX layout on another card.
@@ -501,7 +511,7 @@ Pages reorganised around the nouns. Each page owns exactly one thing.
 | **Instrument** | the selected Track's Instrument. Tabs: **Osc** (level, coarse/fine tune, key track, Mono, → Key Map or Pad Map by mode), **Filter**, **Amp**, **Env** (1/2/3), **LFO** (1/2), **Mod**; Name/Tags on the Track page's Save | Instrument page (renamed from "Voice" in stage 1, 2026-09-04; Sample/Env/Amp/Filter/Mod/LFO tabs exist; its TRACK param follows the selected Track — done 2026-09-12) |
 | **Key Map** | Keyboard-mode oscillator: zones over key × velocity ranges | 32 stable slots, resident sample assignment/clear, staged inclusive key/velocity ranges and root note, audition, naming and WXV save copies (2026-09-11) |
 | **Pad Map** | Drum-mode oscillator: 16 pads × Sample, choke, optional per-pad filter/env | touch editor with assignment, audition, choke, naming and new-copy saves; per-pad cutoff and amp attack/decay/sustain overrides with inheritance reset |
-| **Voice Browser** | `0:/wavex/instruments/*.wxv` and `sfz/**/*.sfz`; preflight; load into the selected Track (asks, §1.3); tag filter | Dedicated WXV/SFZ browser with Saved/Root shortcuts, preflight and confirmed Track load (2026-09-11); tag filtering awaits metadata support |
+| **Voice Browser** | `0:/wavex/voices/*.wxv` and `sfz/**/*.sfz`; preflight; load into the selected Track (asks, §1.3); tag filter | Dedicated WXV/SFZ browser with Saved/Root shortcuts, preflight and confirmed Track load (2026-09-11); tag filtering awaits metadata support |
 | **Bank** | the current `.wxb`: 128 slots, Open/New Bank, import slots into the Pool, Save as Bank, store Track → slot | Banks import grid (UI v3) plus the earlier Bank Manager's file and slot tools (2026-10-07) |
 | **Sample Browser** | what is on the card; audition; **Import into Sample Pool** | WAV-only listing; Import never binds a Track (2026-10-05) |
 | **Sample Manager** | the Pool: what is resident, who uses it, unload, assign to Track / to pad, **set current sample for editing** | exists; today cannot see an import's samples (§4); "Assign" with a replace confirm (stage 2, 2026-09-04); "to pad" waits for the Pad Map |
@@ -543,8 +553,8 @@ Per §1.3: Load (sample, `.wxv`, `.sfz`) and Assign show "Track *n* holds *X* �
 | `MSG_TRACK_BINDING_REQ` / `MSG_TRACK_BINDING` (0x47/0x48) carrying state, sample id and the Voice name | **built 2026-09-04** |
 | `NoteMessage::channel` bit 7 = `NOTE_ADDR_TRACK` | **built 2026-09-05**; MIDI task never sets it, internal sources always do |
 | `MSG_TRACK_OP {track, op, value}` (0x63) — `SET_MIDI_IN`, `SET_POLY_LIMIT`, `SET_PRIORITY`, `SET_PROGRAM_CHANGE` | **built 2026-09-05** |
-| `INST_OP_NEW`, `INST_OP_SAVE`, `INST_OP_SET_NAME`, `INST_OP_SET_PAD_SAMPLE`, `INST_OP_SET_ZONE`, `INST_OP_SET_OSC`, `INST_OP_SET_FILTER`, `INST_OP_SET_ENV`, `INST_OP_SET_LFO` | new ops on the existing `MSG_INST_OP`; `MSG_INST_ZONE_SYNC` (0x62, reserved) for editor readback |
-| `MSG_INST_OP` load path accepts `.wxv` as well as `.sfz` | behaviour |
+| `VOICE_OP_NEW`, `VOICE_OP_SAVE`, `VOICE_OP_SET_NAME`, `VOICE_OP_SET_PAD_SAMPLE`, `VOICE_OP_SET_ZONE`, `VOICE_OP_SET_OSC`, `VOICE_OP_SET_FILTER`, `VOICE_OP_SET_ENV`, `VOICE_OP_SET_LFO` | new ops on the existing `MSG_VOICE_OP`; `MSG_VOICE_ZONE_SYNC` (0x62, reserved) for editor readback |
+| `MSG_VOICE_OP` load path accepts `.wxv` as well as `.sfz` | behaviour |
 | `MSG_BANK_OP` / `MSG_BANK_STATUS` (§3.6) | new messages |
 | `MSG_SAMPLE_META_PAGE_REQ` / `MSG_SAMPLE_META_PAGE` (0x49/0x4A): one window of the Pool per frame | **built 2026-09-05** |
 | `MSG_SAMPLE_META` gains `used_by` bitmask (16 bits) and a pinned flag; PROTOCOL_VERSION 2 | **built 2026-09-05** |
@@ -574,7 +584,7 @@ Rejected: 4 before 7 (the Track page would have needed a second visit); 6 straig
 4. **Voice file and editors** — requested core editors built 2026-09-11. Done: Voice-level defaults + zone overrides (§3.2) with parameter changes addressed to a Track; the `.wxv` codec (§3.3); the document↔engine mapper (`voice_map.hpp`); the loader accepting `.wxv` through the same phases as `.sfz`. Done: new drum Voices, naming, new-copy saves and the sixteen-pad editor with resident-sample assignment and Track-local choke groups. Done: the Track page with authoritative MIDI routing, and a dedicated Voice Browser for WXV/SFZ with preflight and Track confirmation. Done: general keyboard Key Map with 32 stable slots, staged key/velocity/root edits, assignment/clear and WXV copies. Tag metadata/filtering and the larger voice architecture remain later work. The Pad Map piece does not depend on stage 3 and may go first.
 
    **A load-then-save through a build normalises a Voice to what that build understands.** The codec and engine now model the oscillator map, Env 1–3, LFOs, trim, transpose, poly mode and modulation fields listed above. Unknown future chunks still follow the container's skip rule; Additional destinations remain reserved until implemented.
-5. **Voice architecture** (§3.1) — typed `Oscillator` wrapper, `FilterType`, Env 3, two per-voice LFOs (global LFO 2 retired), new mod destinations, `output`/`poly_mode` on the Voice, `INST_OP_SET_OSC/FILTER/ENV/LFO`, Voice page tabs. **DWT-measured** with the oscillator at `WAVEX_NUM_VOICE_INSTANCES` before the count is changed. Can be split per sub-item; each is host-testable in `VoiceManagerTest`.
+5. **Voice architecture** (§3.1) — typed `Oscillator` wrapper, `FilterType`, Env 3, two per-voice LFOs (global LFO 2 retired), new mod destinations, `output`/`poly_mode` on the Voice, `VOICE_OP_SET_OSC/FILTER/ENV/LFO`, Voice page tabs. **DWT-measured** with the oscillator at `WAVEX_NUM_VOICE_INSTANCES` before the count is changed. Can be split per sub-item; each is host-testable in `VoiceManagerTest`.
 6. **Bank** (§3.6) — `.wxb` reader/writer (nests the stage-4 Voice chunks), `MSG_BANK_OP/STATUS`, Bank page, Program Change recall, "save with samples".
 7. ~~**Track model + MIDI routing**~~ (§2) — **done 2026-09-05**: `Track` struct (Voice + `midi_in`/`poly_limit`/`priority`/`program_change`) behind `Tracks::At()`, `NOTE_ADDR_TRACK` addressing with split `_track`/`_midi` senders on the frontend, Daisy-side fan-out in the note handler (main loop), `MSG_TRACK_OP` 0x63, and the ESP32 global channel filter removed. `midi_in` is the only field with behaviour; the other three are stored and on the wire for stages 8 and 6. The sequencer (Goal B) can now address Tracks with `NOTE_ADDR_TRACK`.
 8. **Polyphony policy** (§5) — implemented through the explicit saved allocation

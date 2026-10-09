@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests/hil"))
-from wavex_target import Daisy, Esp32  # noqa: E402
+from wavex_target import GM_PAD_FIRST_NOTE, Daisy, Esp32  # noqa: E402
 
 SYNTH = "/99 - Vintage Sound Library/Minimoog/Samples/Saw_Synth_Bass/"
 # Zero-based sixteenth-note positions in a two-bar, 120 BPM pattern.
@@ -159,7 +159,8 @@ def setup(daisy, esp):
             seconds, steps, velocity = 0.5, [0, 16], 80
         else:
             name, path, seconds, steps, velocity = DRUMS[track]
-            root = note = 60
+            # Kit Tracks trigger a GM pad and never pitch-track.
+            root = note = GM_PAD_FIRST_NOTE
         sid, original = load(path, 1200 + track)
         rate = int(original["rate"])
         ratio = 2 ** ((note - root) / 12)

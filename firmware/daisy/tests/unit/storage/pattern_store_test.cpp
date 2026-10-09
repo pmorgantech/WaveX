@@ -72,7 +72,7 @@ TEST_F(PatternStoreTest, SaveLoadRoundTripPreservesTempoAndStopsPlayback) {
     ASSERT_NE(MockFatFS::Instance().GetFile("0:/wavex/patterns/Midnight.wxpat"), nullptr);
     Request(SEQ_FILE_NEW);
     ASSERT_EQ(Complete().error, SEQ_FILE_OK);
-    EXPECT_EQ(transport.pattern().tracks[15].steps[63].note, 60);
+    EXPECT_EQ(transport.pattern().tracks[15].steps[63].note, VOICE_PAD_FIRST_NOTE);
     transport.ApplyTransport({SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, SEQ_INPUT_PLAY, 0, 14700, 0});
     Request(SEQ_FILE_LOAD, "Midnight");
     EXPECT_TRUE(PatternStore::BlocksEdits());

@@ -1,6 +1,6 @@
 # SFZ Import — Loading Third-Party Multisamples into the Voice Model
 
-**Status**: V1 browser/import path code-complete and host/compile-tested; hardware audition remains outstanding. The browser lists `.sfz`, preflights references and memory through `MSG_INST_OP`/`MSG_INST_STATUS`, and starts a cooperative runtime load. WXCF `.wxv` persistence and editable zone sync remain deferred.
+**Status**: V1 browser/import path code-complete and host/compile-tested; hardware audition remains outstanding. The browser lists `.sfz`, preflights references and memory through `MSG_VOICE_OP`/`MSG_VOICE_STATUS`, and starts a cooperative runtime load. WXCF `.wxv` persistence and editable zone sync remain deferred.
 **Lineage**: SFZ (Cakewalk/ARIA/sfizz format) is the most common free-format multisample distribution format — the goal is "drop a folder of `.sfz` + `.wav` files on the SD card, get a playable instrument," not to build a general-purpose SFZ player.
 **Dependencies**: `firmware/daisy/src/audio/voice.hpp` (Zone/Voice/ResolveNoteOn — read this file and `docs/features/voice-model.md` §1-3 first), `VoiceManager::Trigger` (`firmware/daisy/src/audio/voice_manager.hpp`), the existing WAV-loading/`SampleMemMgr` path used by the Phase-1 stopgap in `audio_engine.cpp` (search `OnSampleLoad`, `SampleMemMgr::alloc`).
 **Consumers**: the ESP32 sample browser and Daisy note routing. The importer still produces the same `Voice`/`Zone` data that the future `.wxv` path will consume.
@@ -14,7 +14,7 @@
 **Explicit non-goals for v1** (do not implement, do not gold-plate):
 - Full SFZ opcode coverage. Real-world `.sfz` files use hundreds of opcodes (round-robin `seq_*`, `sw_*` keyswitches, per-region LFOs/EQ, `curve_*` tables, effects buses). **Unsupported opcodes must be silently skipped**, not rejected — a file that partially maps is more useful than one that fails to load.
 - Auditioning an `.sfz` from the browser. Audition remains WAV-only; the SFZ Audition softkey is visibly disabled.
-- Editable-zone synchronization (`MSG_INST_ZONE_SYNC`). Probe/load status uses 0x60/0x61; zone editing remains a follow-up.
+- Editable-zone synchronization (`MSG_VOICE_ZONE_SYNC`). Probe/load status uses 0x60/0x61; zone editing remains a follow-up.
 - `.wxv` persistence. The imported `Voice` lives in RAM for the session; re-parsing the `.sfz` on next boot is fine for v1.
 - Streamed (non-resident) samples, `<curve>`/`<effect>` headers, per-region filters beyond `cutoff`.
 

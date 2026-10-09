@@ -73,7 +73,8 @@ remains separate work.
 The shared `sequencer/pattern_data.hpp` model contains 16 rows, up to 64 steps
 per row and four parameter locks per step. The default length is 16 steps.
 Row r addresses Track r; each step owns a MIDI note (default 60), velocity
-and trigger data. Notes 60-75 select the sixteen default kit pads. Empty or
+and trigger data. Notes `VOICE_PAD_FIRST_NOTE` through `VOICE_PAD_FIRST_NOTE` + 15 select the sixteen
+kit pads (General MIDI drum range); a new step defaults to the first pad. Empty or
 loading Tracks are silent and never borrow another Track's Voice.
 Retriggers retain the primary hit's note, velocity and step identity even when
 the pending pattern is edited.
@@ -272,7 +273,7 @@ responses after a page/Track change. The UI disables unread cells and retries
 lost readback; link loss invalidates its editable cache. Main-loop UART
 publication retains unsent state, including a coalesced 25 Hz playhead.
 Tempo configuration preserves transport position. The Note tile selects MIDI
-0-127; notes 60-75 also display their default pad number. Melodic gate/chord
+0-127; kit-pad notes also display their pad number. Melodic gate/chord
 lanes remain separate work.
 
 The connected-board regression test covers edits at Track 16/step 64, tempo

@@ -192,13 +192,13 @@ TEST(PatternExchangeTest, StopCancelsQueuedBufferWithoutInstallingItAndStoppedLa
     transport.Tick(events, 32);
     exchange.Process(transport);
     EXPECT_EQ(exchange.state(), PatternExchange::State::Cancelled);
-    EXPECT_EQ(transport.pattern().tracks[0].steps[0].note, 60);
+    EXPECT_EQ(transport.pattern().tracks[0].steps[0].note, VOICE_PAD_FIRST_NOTE);
     exchange.Retire();
     ASSERT_TRUE(exchange.Launch(4));
     exchange.Process(transport);
     EXPECT_EQ(exchange.state(), PatternExchange::State::Launched);
     EXPECT_EQ(transport.pattern().tracks[0].steps[0].note, 99);
-    EXPECT_EQ(exchange.foreground().tracks[0].steps[0].note, 60);
+    EXPECT_EQ(exchange.foreground().tracks[0].steps[0].note, VOICE_PAD_FIRST_NOTE);
     EXPECT_FALSE(transport.IsPlaying());
 }
 

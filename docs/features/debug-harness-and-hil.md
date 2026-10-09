@@ -528,7 +528,7 @@ The Daisy `OSC <track> <oscillator>` debug query reads the same authoritative
 oscillator snapshot as the transport (zero-based indices). It reports revision,
 last completed edit/error, type, occupied zone count, coarse/fine tuning and
 key tracking; level and mix use thousandths. It is read-only. Changes use the
-normal `MSG_INST_OSC_OP` dispatcher, including revision and busy checks.
+normal `MSG_VOICE_OSC_OP` dispatcher, including revision and busy checks.
 
 ### Allocation readback and pressure checks
 

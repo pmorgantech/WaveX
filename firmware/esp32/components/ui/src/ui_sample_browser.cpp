@@ -1716,6 +1716,10 @@ void UISampleBrowser::applyVoiceStatus(const WaveX::Protocol::VoiceStatusMessage
                  status.error == WaveX::Protocol::VOICE_ERROR_NO_MEMORY)
             snprintf(
                 message, sizeof(message), "The Pool is full or there is not enough sample memory.");
+        else if (status.error == WaveX::Protocol::VOICE_ERROR_BAD_FILE)
+            snprintf(message,
+                     sizeof(message),
+                     "Invalid Voice, or saved by an older WaveX version. Recreate it.");
         else
             snprintf(message, sizeof(message), "Voice load failed (error %u)", status.error);
         BusyOverlay::failure("Voice load failed", message);

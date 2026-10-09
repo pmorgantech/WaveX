@@ -36,7 +36,6 @@
 // Atomicity ("write <name>.tmp, f_close, f_rename") belongs to the FatFs
 // wrapper, exactly as it does for wxcf.hpp - nothing here knows about files.
 
-#include "audio/arp_config.hpp"
 #include "audio/note_policy.hpp"
 #include "audio/sample_playback.hpp"
 #include "wxcf/wxcf.hpp"
@@ -49,12 +48,15 @@ namespace Wxv {
 
 // WXCF header's file_type for a Voice (voice-model.md §5).
 static constexpr uint16_t kFileType = 1;
-// Major 1: a reader rejects a major it does not know. Minor bumps are
-// additive field/chunk growth, which the skip rules above already absorb.
-// 1.1: allocation and oscillator playback.
-// 1.2: one oscillator. The OSC2 chunk is no longer written and a reader skips
-// it; the former oscillator-mix HEAD bytes are reserved (written zero, ignored).
-static constexpr uint16_t kFileVersion = 0x0102;
+// Major 2: a reader rejects any other major, and any version below this one.
+// Minor bumps are additive field/chunk growth, which the skip rules above
+// already absorb.
+// 2.0: the stored-format reset of the Voice/Preset re-architecture (Stage 3).
+// Version 1.x files are refused outright - no read compatibility. The layout
+// carries no retired fields: one oscillator chunk, a HEAD without the former
+// oscillator mix, an oscillator header without the former type byte, and no
+// Track-performance (ARP) chunk.
+static constexpr uint16_t kFileVersion = 0x0200;
 
 // Matches AudioEngine::kVoiceNameBytes and TrackBindingMessage::name - a
 // name that survives a save must survive the trip to the frontend too.
@@ -80,7 +82,8 @@ static constexpr uint8_t kMaxModSlots = 8;  // == AudioEngine::kMaxModSlots
 enum ChunkId : uint16_t {
     kChunkHead = 0x0001,
     kChunkOsc1 = 0x0010,
-    kChunkOsc2Retired = 0x0011,  // 1.1 second oscillator; skipped on read
+    // 0x0011 (the 1.x second oscillator) and 0x0042 (the 1.x arpeggiator) are
+    // retired ids: never reused, and a reader skips them like any unknown id.
     kChunkFilt = 0x0020,
     kChunkAmp = 0x0021,
     kChunkEnv1 = 0x0030,
@@ -88,7 +91,6 @@ enum ChunkId : uint16_t {
     kChunkEnv3 = 0x0032,
     kChunkLfo1 = 0x0040,
     kChunkLfo2 = 0x0041,
-    kChunkArp = 0x0042,
     kChunkModm = 0x0050,
     // Reserved for the FX chain (§3.1, "Reserved, not fields yet"). Never
     // written today; a reader that meets one skips it. Reserving the id now
@@ -105,7 +107,7 @@ enum class Result : uint8_t {
     IoError,       // a WXCF callback failed (includes EOF mid-structure)
     BadMagic,      // not a WXCF file at all
     BadFileType,   // a WXCF file, but not a Voice
-    BadVersion,    // a Voice file from a future major
+    BadVersion,    // a Voice file older than 2.0 or from a future major
     BadChunk,      // a chunk we understand is truncated or self-inconsistent
     TooManyZones,  // more zones in the file than this build can hold
 };
@@ -220,7 +222,6 @@ struct VoiceFile {
     Amp amp;
     Adsr env[kNumEnvelopes];  // 0 = amp (hard-wired), 1 = filter, 2 = pitch
     LfoParams lfo[kNumVoiceLfos];
-    Arp::Config arp;  // Legacy read-only chunk; writers omit Track performance.
     ModSlot mod_slots[kMaxModSlots];
 };
 
@@ -228,10 +229,8 @@ struct VoiceFile {
 // Wire sizes
 // ---------------------------------------------------------------------------
 
-static constexpr uint32_t kHeadWireSize = 42;
-static constexpr uint32_t kOscHeaderWireSize = 19;
-// Written to the reserved type byte so a 1.1 reader still plays the file.
-static constexpr uint8_t kOscLegacySampleTag = 1;
+static constexpr uint32_t kHeadWireSize = 38;
+static constexpr uint32_t kOscHeaderWireSize = 18;
 // Derived from the fields, not typed as a literal: the path is the only
 // variable-length part of it, and a literal here silently disagreed with the
 // encoder the moment kPathBytes moved.
@@ -243,11 +242,6 @@ static constexpr uint32_t kZoneWireSize = 1 +           // index
                                           16 +          // start/end/loop x2
                                           4 +           // loop_mode..flags
                                           20;           // cutoff + ADSR
-// FILT grew from 17 bytes (topology at 17, then slope and drive at 18..22)
-// after files at 17 were already on cards, so it is the one fixed chunk with
-// a floor below its written width: a reader accepts anything from
-// kFiltWireSizeV1 up and defaults the rest from a zeroed tail.
-static constexpr uint32_t kFiltWireSizeV1 = 17;
 static constexpr uint32_t kFiltWireSize = 23;
 static constexpr uint32_t kAmpWireSize = 1;
 static constexpr uint32_t kEnvWireSize = 16;
@@ -367,7 +361,6 @@ inline void EncodeHead(const VoiceFile& doc, uint8_t* b) {
     WriteF32LE(b + 32, doc.trim_pan);
     b[36] = doc.output;
     b[37] = doc.poly_mode;
-    WriteF32LE(b + 38, 0.0f);  // reserved: formerly the oscillator mix
 }
 
 inline void DecodeHead(const uint8_t* b, VoiceFile& doc) {
@@ -380,7 +373,6 @@ inline void DecodeHead(const uint8_t* b, VoiceFile& doc) {
     doc.trim_pan = ReadF32LE(b + 32, 0.0f, 1.0f, 0.5f);
     doc.output = b[36];
     doc.poly_mode = b[37];
-    // b + 38 is reserved (formerly the oscillator mix) and ignored.
 }
 
 // Encode/decode walk a running offset rather than hard-coded indices. The
@@ -475,25 +467,23 @@ inline void EncodeOscHeader(const Oscillator& osc, uint8_t* b) {
     WriteU16LE(b + 0, static_cast<uint16_t>(kOscHeaderWireSize));
     WriteU16LE(b + 2, static_cast<uint16_t>(kZoneWireSize));
     b[4] = osc.zone_count;
-    b[5] = kOscLegacySampleTag;  // reserved: formerly the oscillator type
-    WriteF32LE(b + 6, osc.level);
-    WriteF32LE(b + 10, osc.pan);
-    WriteI8(b + 14, osc.coarse_tune);
-    WriteI8(b + 15, osc.fine_tune);
-    b[16] = osc.keytrack;
-    b[17] = osc.mono ? 1 : 0;
-    b[18] = osc.playback;
+    WriteF32LE(b + 5, osc.level);
+    WriteF32LE(b + 9, osc.pan);
+    WriteI8(b + 13, osc.coarse_tune);
+    WriteI8(b + 14, osc.fine_tune);
+    b[15] = osc.keytrack;
+    b[16] = osc.mono ? 1 : 0;
+    b[17] = osc.playback;
 }
 
 inline void DecodeOscHeader(const uint8_t* b, Oscillator& osc) {
-    // b[5] is reserved (formerly the oscillator type) and ignored.
-    osc.level = ReadF32LE(b + 6, 0.0f, kGainMax, 1.0f);
-    osc.pan = ReadF32LE(b + 10, 0.0f, 1.0f, 0.5f);
-    osc.coarse_tune = ReadI8(b + 14);
-    osc.fine_tune = ReadI8(b + 15);
-    osc.keytrack = b[16] ? 1 : 0;
-    osc.mono = b[17] != 0;
-    osc.playback = b[18];
+    osc.level = ReadF32LE(b + 5, 0.0f, kGainMax, 1.0f);
+    osc.pan = ReadF32LE(b + 9, 0.0f, 1.0f, 0.5f);
+    osc.coarse_tune = ReadI8(b + 13);
+    osc.fine_tune = ReadI8(b + 14);
+    osc.keytrack = b[15] ? 1 : 0;
+    osc.mono = b[16] != 0;
+    osc.playback = b[17];
 }
 
 inline void EncodeFilt(const Filter& f, uint8_t* b) {
@@ -507,8 +497,7 @@ inline void EncodeFilt(const Filter& f, uint8_t* b) {
     WriteF32LE(b + 19, f.drive);
 }
 
-// `b` is kFiltWireSize bytes; a V1 file's missing tail arrives zeroed, and a
-// zero topology byte is the SVF every V1 file was written against.
+// `b` is kFiltWireSize bytes.
 inline void DecodeFilt(const uint8_t* b, Filter& f) {
     f.type = (b[0] <= static_cast<uint8_t>(FilterType::SvfNotch)) ? static_cast<FilterType>(b[0])
                                                                   : FilterType::SvfLp;
@@ -705,22 +694,6 @@ inline Result ReadFixedPayload(Wxcf::Reader& r, uint32_t payload_len, uint8_t* b
     return Result::Ok;
 }
 
-// A fixed chunk that has grown: anything shorter than `floor` is corruption,
-// anything between `floor` and `want` is an older writer and the unread tail
-// of `buf` is zeroed for the decoder's defaults, anything longer is skipped.
-inline Result ReadGrownPayload(
-    Wxcf::Reader& r, uint32_t payload_len, uint8_t* buf, uint32_t floor, uint32_t want) {
-    if (payload_len < floor)
-        return Result::BadChunk;
-    const uint32_t have = payload_len < want ? payload_len : want;
-    if (r.ReadPayload(buf, have) != Wxcf::Result::Ok)
-        return Result::IoError;
-    std::memset(buf + have, 0, want - have);
-    if (r.SkipPayload(payload_len - have) != Wxcf::Result::Ok)
-        return Result::IoError;
-    return Result::Ok;
-}
-
 inline Result ReadOscChunk(Wxcf::Reader& r, uint32_t payload_len, Oscillator& out) {
     uint8_t buf[kScratchBytes];
     // header_len and zone_stride come first precisely so they can be read
@@ -731,14 +704,11 @@ inline Result ReadOscChunk(Wxcf::Reader& r, uint32_t payload_len, Oscillator& ou
         return Result::IoError;
     const uint32_t header_len = ReadU16LE(buf + 0);
     const uint32_t zone_stride = ReadU16LE(buf + 2);
-    if (header_len < 17 || header_len > payload_len)
+    if (header_len < kOscHeaderWireSize || header_len > payload_len)
         return Result::BadChunk;
-    // The original 17-byte header has no Mono field; absent means Off.
-    std::memset(buf + 4, 0, kOscHeaderWireSize - 4);
-    const uint32_t have = header_len < kOscHeaderWireSize ? header_len : kOscHeaderWireSize;
-    if (r.ReadPayload(buf + 4, have - 4) != Wxcf::Result::Ok)
+    if (r.ReadPayload(buf + 4, kOscHeaderWireSize - 4) != Wxcf::Result::Ok)
         return Result::IoError;
-    if (r.SkipPayload(header_len - have) != Wxcf::Result::Ok)
+    if (r.SkipPayload(header_len - kOscHeaderWireSize) != Wxcf::Result::Ok)
         return Result::IoError;
 
     const uint32_t zone_count = buf[4];
@@ -753,7 +723,7 @@ inline Result ReadOscChunk(Wxcf::Reader& r, uint32_t payload_len, Oscillator& ou
     if (zone_count > kMaxZonesPerOsc)
         return Result::TooManyZones;
 
-    if (!Audio::Playback::Valid(buf[18]))
+    if (!Audio::Playback::Valid(buf[17]))
         return Result::BadChunk;
     DecodeOscHeader(buf, out);
     out.zone_count = static_cast<uint8_t>(zone_count);
@@ -826,7 +796,10 @@ inline Result Read(Wxcf::IoContext io, VoiceFile& out) {
         return Result::IoError;
     if (file_type != kFileType)
         return Result::BadFileType;
-    if (Wxcf::VersionMajor(file_version) != Wxcf::VersionMajor(kFileVersion))
+    // Older files are refused, not converted: stored files were wiped and
+    // recreated at 2.0 (Stage 3 of the Voice/Preset roadmap).
+    if (file_version < kFileVersion ||
+        Wxcf::VersionMajor(file_version) != Wxcf::VersionMajor(kFileVersion))
         return Result::BadVersion;
 
     uint8_t buf[kScratchBytes];
@@ -872,13 +845,8 @@ inline Result Read(Wxcf::IoContext io, VoiceFile& out) {
             case kChunkOsc1:
                 res = detail::ReadOscChunk(r, ch.payload_len, out.osc);
                 break;
-            case kChunkOsc2Retired:
-                if (r.SkipPayload(ch.payload_len) != Wxcf::Result::Ok)
-                    return Result::IoError;
-                break;
             case kChunkFilt:
-                res = detail::ReadGrownPayload(
-                    r, ch.payload_len, buf, kFiltWireSizeV1, kFiltWireSize);
+                res = detail::ReadFixedPayload(r, ch.payload_len, buf, kFiltWireSize);
                 if (res == Result::Ok)
                     detail::DecodeFilt(buf, out.filter);
                 break;
@@ -896,19 +864,9 @@ inline Result Read(Wxcf::IoContext io, VoiceFile& out) {
                 break;
             case kChunkLfo1:
             case kChunkLfo2:
-                buf[15] = 0;
-                res = detail::ReadFixedPayload(
-                    r, ch.payload_len, buf, ch.payload_len >= kLfoWireSize ? kLfoWireSize : 15);
+                res = detail::ReadFixedPayload(r, ch.payload_len, buf, kLfoWireSize);
                 if (res == Result::Ok)
                     detail::DecodeLfo(buf, out.lfo[ch.chunk_id - kChunkLfo1]);
-                break;
-            case kChunkArp:
-                res = detail::ReadFixedPayload(r, ch.payload_len, buf, sizeof(Arp::Config));
-                if (res == Result::Ok) {
-                    std::memcpy(&out.arp, buf, sizeof(out.arp));
-                    if (!Arp::Valid(out.arp))
-                        return Result::BadChunk;
-                }
                 break;
             case kChunkModm:
                 res = detail::ReadModmChunk(r, ch.payload_len, out);

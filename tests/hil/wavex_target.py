@@ -33,6 +33,11 @@ BOARDS = {
     "esp32": {"vidpid": ESP32_CONSOLE, "log": "logs/esp32.log"},
 }
 
+# Kit pads occupy the General MIDI drum range: pad i (0-based) is note
+# GM_PAD_FIRST_NOTE + i. Mirrors VOICE_PAD_FIRST_NOTE in
+# firmware/shared/spi_protocol/protocol.h, the single source of truth.
+GM_PAD_FIRST_NOTE = 36
+
 _ACK = re.compile(rb"WAVEX-DBG: (-?\d+) (OK|ERR)(?: (.*))?$")
 
 

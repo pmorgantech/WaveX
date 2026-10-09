@@ -10,7 +10,10 @@
 namespace WaveX {
 namespace BankFile {
 using PatternFile::Result;
-constexpr uint16_t kFileType = 7, kVersion = 0x0100;
+// 2.0: the stored-format reset (Voice/Preset roadmap Stage 3). Banks written
+// before it hold 1.x chunks and 1.x embedded Voices; they are refused, never
+// converted, and the user recreates them.
+constexpr uint16_t kFileType = 7, kVersion = 0x0200;
 constexpr uint16_t kSlots = 128;
 constexpr uint32_t kSlotPrefixBytes = 28;
 constexpr uint32_t kMaxDocumentBytes = 64 * 1024;
@@ -156,7 +159,8 @@ class IndexDecoder {
             uint16_t type = 0, version = 0;
             if (reader_.ReadHeader(type, version, declared_) != Wxcf::Result::Ok)
                 return Fail(Result::IoError);
-            if (type != kFileType || Wxcf::VersionMajor(version) != 1 ||
+            if (type != kFileType || version < kVersion ||
+                Wxcf::VersionMajor(version) != Wxcf::VersionMajor(kVersion) ||
                 declared_ > kMaxFileBytes || (declared_ && declared_ < 12))
                 return Fail(Result::Invalid);
             started_ = true;
@@ -185,7 +189,7 @@ class IndexDecoder {
             return Fail(Result::Invalid);
         if (chunk.chunk_id == 1) {
             if (head_ || chunk.payload_len != sizeof(out_.name) ||
-                Wxcf::VersionMajor(chunk.chunk_version) != 1)
+                Wxcf::VersionMajor(chunk.chunk_version) != Wxcf::VersionMajor(kVersion))
                 return Fail(Result::Invalid);
             if (reader_.ReadPayload(out_.name, sizeof(out_.name)) != Wxcf::Result::Ok)
                 return Fail(Result::IoError);
@@ -194,7 +198,8 @@ class IndexDecoder {
             head_ = true;
         } else if (chunk.chunk_id >= 0x100 && chunk.chunk_id < 0x100 + kSlots) {
             auto& slot = out_.slots[chunk.chunk_id - 0x100];
-            if (slot.used() || Wxcf::VersionMajor(chunk.chunk_version) != 1 ||
+            if (slot.used() ||
+                Wxcf::VersionMajor(chunk.chunk_version) != Wxcf::VersionMajor(kVersion) ||
                 chunk.payload_len < kSlotPrefixBytes + 12 ||
                 chunk.payload_len > kSlotPrefixBytes + kMaxDocumentBytes)
                 return Fail(Result::Invalid);
@@ -210,7 +215,9 @@ class IndexDecoder {
             if (!ValidVoiceName(slot.name) || prefix[25] || prefix[26] || prefix[27] ||
                 std::memcmp(header, Wxcf::kMagic, 4) ||
                 Wxcf::detail::ReadU16LE(header + 4) != Wxv::kFileType ||
-                Wxcf::VersionMajor(Wxcf::detail::ReadU16LE(header + 6)) != 1 ||
+                Wxcf::detail::ReadU16LE(header + 6) < Wxv::kFileVersion ||
+                Wxcf::VersionMajor(Wxcf::detail::ReadU16LE(header + 6)) !=
+                    Wxcf::VersionMajor(Wxv::kFileVersion) ||
                 (length && length != slot.bytes))
                 return Fail(Result::Invalid);
             skip_ = slot.bytes - 12;

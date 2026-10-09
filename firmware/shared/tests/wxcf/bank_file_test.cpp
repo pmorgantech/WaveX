@@ -119,10 +119,27 @@ TEST(BankFile, IndexRejectsTruncationAndDuplicateSlotsButSkipsFutureChunks) {
     ASSERT_EQ(extra.WriteChunk(0x7000, 0x0200, future, sizeof(future)), Wxcf::Result::Ok);
     EXPECT_EQ(Scan(m, idx), R::Done);
     m = original;
-    m.data[7] = 2;
+    m.data[7] = 3;
     EXPECT_EQ(Scan(m, idx), R::Invalid);
     m = original;
     Wxcf::detail::WriteU32LE(m.data.data() + 8, static_cast<uint32_t>(m.data.size() + 1));
+    EXPECT_EQ(Scan(m, idx), R::Invalid);
+}
+// Stage 3 reset: Banks below 2.0, and Banks that embed a pre-2.0 Voice, are
+// refused rather than read.
+TEST(BankFile, BanksOlderThanTwoZeroAreRefusedWithNoReadCompatibility) {
+    EXPECT_EQ(BankFile::kVersion, 0x0200);
+    const auto original = Sparse();
+    BankFile::Index idx, good;
+    auto m = original;
+    ASSERT_EQ(Scan(m, good), R::Done);
+    m = original;
+    m.data[6] = 0x00;
+    m.data[7] = 0x01;  // 1.0
+    EXPECT_EQ(Scan(m, idx), R::Invalid);
+    // The first embedded Voice announces WXV 1.2: the index scan refuses it.
+    m = original;
+    Wxcf::detail::WriteU16LE(m.data.data() + good.slots[0].offset + 6, 0x0102);
     EXPECT_EQ(Scan(m, idx), R::Invalid);
 }
 TEST(BankFile, EncoderErrorsAreTerminalAndDuplicateSlotsAreRejected) {

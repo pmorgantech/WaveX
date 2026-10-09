@@ -39,7 +39,9 @@ const char* errorText(uint8_t error) {
         case PROJECT_EXISTS:
             return "That name already exists. Choose a new name for this copy.";
         case PROJECT_BAD_FILE:
-            return "Invalid or unsupported Project. Your current session is retained.";
+            return "Invalid Project, or saved by an older WaveX version (recreate it). Your "
+                   "current "
+                   "session is retained.";
         case PROJECT_CAPTURE_BUSY:
             return "Capture could not finish. Pause editing and save again.";
         case PROJECT_NO_SPACE:

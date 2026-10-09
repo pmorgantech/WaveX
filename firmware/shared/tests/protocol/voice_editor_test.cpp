@@ -6,6 +6,16 @@
 #include <cstring>
 using namespace WaveX::Protocol;
 
+// Kit pads use the General MIDI drum range: pad 1 is the GM kick, pad 16 the
+// ride cymbal 1, in GM order. Remapping and a second pad bank are deferred.
+TEST(VoiceEditorProtocol, KitPadsOccupyTheGeneralMidiDrumRange) {
+    EXPECT_EQ(VOICE_PAD_COUNT, 16);
+    EXPECT_EQ(VOICE_PAD_FIRST_NOTE, 36);
+    EXPECT_EQ(VOICE_PAD_FIRST_NOTE + 2, 38);  // snare
+    EXPECT_EQ(VOICE_PAD_FIRST_NOTE + 6, 42);  // closed hi-hat
+    EXPECT_EQ(VOICE_PAD_FIRST_NOTE + VOICE_PAD_COUNT - 1, 51);
+    EXPECT_EQ(SeqStepState{}.note, VOICE_PAD_FIRST_NOTE);
+}
 TEST(VoiceEditorProtocol, NewPadSaveAndReadRequestsRoundTrip) {
     for (uint8_t op = VOICE_OP_NEW; op <= VOICE_OP_SET_TAGS; ++op) {
         VoiceOpMessage in(0x12345678, 15, op, "Bench kit");

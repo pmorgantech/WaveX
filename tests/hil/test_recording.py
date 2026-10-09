@@ -4,6 +4,7 @@ import time
 
 import pytest
 from test_key_map import map_action
+from wavex_target import GM_PAD_FIRST_NOTE
 
 
 @pytest.mark.both
@@ -63,7 +64,8 @@ def test_capture_audition_save_and_assign(at_home, daisy, source):
     esp.wait_state(**{prefix + "ready": "1", prefix + "editable": "1"})
     esp.softkey("Assign sample")
     esp.wait_state(**{prefix + "ready": "1", prefix + "sample": sample})
-    note = 60
+    # Keys bind the sample at middle C; a kit binds it to pad 1.
+    note = 60 if source == 3 else GM_PAD_FIRST_NOTE
     daisy.note(15, note, 100, True)
     daisy.note(15, note, 0, False)
     esp.home()

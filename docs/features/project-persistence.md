@@ -60,16 +60,23 @@ are persisted; later effects/settings require explicit schema changes.
 ## File transaction
 
 [project_file.hpp](../../firmware/shared/wxcf/project_file.hpp) defines the
-schema: WXCF Project file type 6, version **2.1**, with HEAD, Bank-reference,
+schema: WXCF Project file type 6, version **3.0**, with HEAD, Bank-reference,
 compact per-Track records, a Voice table, per-Pattern, per-Song, per-sample
-edit, global LFO and Track Arp chunks; the retired Bank Select map chunks
-(0x400–0x47F) are skipped when an older file carries them. The file header
-and every known chunk must carry one version. Version 2.1 sizes the Voice
-occupancy mask from the Pool capacity (16 bytes for 128 slots). Version 2.0 files,
-whose 4-byte mask describes 32 slots, still load: their indices are valid slots of
-the larger table, and a 2.0 table naming slot 32 or above is rejected. Projects
-before 2.0 are rejected; there is no compatibility translation. Recreate those
-test Projects with current firmware. Each MIDI mapping record contains a 14-bit number and saved Bank name;
+edit, global LFO and Track Arp chunks. The file header and every known chunk
+must carry exactly that version. The Voice occupancy mask is sized from the
+Pool capacity (16 bytes for 128 slots).
+
+| WXCF file type | Version written | Readers accept |
+|---|---|---|
+| 6 (Project) | 3.0 | 3.0 only |
+
+**Stored-format reset (Stage 3 of the Voice/Preset roadmap).** Projects
+written before 3.0 (versions 2.0 and 2.1) are refused: the decoder reports
+Invalid, the Daisy answers `PROJECT_BAD_FILE`, and the Project Files page says
+the file is invalid or from an older WaveX version and must be recreated. The
+2.0 four-byte occupancy-mask read path and the skipping of the retired Bank
+Select map chunks (0x400–0x47F) are gone; those ids, if present, are just
+unknown chunks. There is no compatibility translation. Each MIDI mapping record contains a 14-bit number and saved Bank name;
 duplicate addresses or records are invalid. Float bit patterns and integer
 records use explicit little-endian encoders. No native C++ structure layout
 is an on-disk contract.
@@ -148,7 +155,7 @@ Load leaves the previous session intact with playback stopped.
 
 Save captures the callback-owned Pattern and transport settings, accepted
 mixer targets, all foreground Track settings and the selected Bank file path.
-It exports one version-1.1 WXV snapshot per working Voice, named
+It exports one current-version (2.0) WXV snapshot per working Voice, named
 `instrumentNN.wxv`, into a newly owned `wavex/projects/<name>/` directory and
 snapshots edits for every Voice-referenced sample, including unassigned
 sounds. WAV audio stays at its existing card path;
@@ -200,7 +207,8 @@ selection captures outgoing edits before installing another Pattern.
 
 Host tests cover sparse and full-capacity round trips, hidden steps and locks,
 Track mix/routing, Song references, bounded I/O, malformed/truncated files,
-unknown chunks, duplicate chunks, future major versions and write failures.
+unknown chunks, duplicate chunks, future major versions, refusal of every
+older (2.0 and 2.1) version and write failures.
 They do not establish physical SD durability, audible continuity or power-loss
 recovery. Host session tests cover commit/rollback ordering, mixer/settings and
 hidden-step recall, missing later Voices, full cards, write failure and

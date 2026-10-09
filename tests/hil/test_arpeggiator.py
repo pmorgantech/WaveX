@@ -9,6 +9,7 @@ from test_project_files import empty_project as empty_project_fixture  # noqa: E
 from test_sequencer_tracks import (  # noqa: F401
     sequence_samples as sequence_samples_fixture,
 )
+from wavex_target import GM_PAD_FIRST_NOTE
 
 
 @pytest.mark.both
@@ -87,11 +88,16 @@ def test_arp_edits_and_generated_voices(
     )
     held = []
     try:
-        for note in (60, 64, 67):
+        for note in (
+            GM_PAD_FIRST_NOTE,
+            GM_PAD_FIRST_NOTE + 4,
+            GM_PAD_FIRST_NOTE + 7,
+        ):
             daisy.note(0, note, 100, True)
             held.append(note)
-        # This sparse kit has only pad note 60 assigned. Observe a complete
-        # arp cycle rather than sampling once between its sounding steps.
+        # This sparse kit has only pad 1 (GM_PAD_FIRST_NOTE) assigned.
+        # Observe a complete arp cycle rather than sampling once between
+        # its sounding steps.
         # Listening and physical timing remain separate checks.
         daisy.wait_state(timeout=2, voices=lambda n: int(n) > 0)
     finally:

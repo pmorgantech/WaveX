@@ -810,7 +810,8 @@ void UIPadMapPage::requestMode(bool keyboard) {
                    "current key/velocity ranges, root notes and sound settings.\nPitch tracking "
                    "and held notes replace pad one-shot behavior. You can widen ranges in Key Map."
                  : "Switch this Voice to Pads?\n\nThis Voice keeps its samples, root "
-                   "notes and sound settings.\nZones 1-16 become pads C4-D#5, with full velocity "
+                   "notes and sound settings.\nZones 1-16 become the sixteen GM drum pads, with "
+                   "full velocity "
                    "ranges and one-shot playback.\nExisting key/velocity splits are replaced. Any "
                    "occupied zone after slot 16 prevents conversion.\nSave a copy first if you "
                    "want to retain the original keymap.");

@@ -232,6 +232,11 @@ void UIPlayPage::tabChangedCb(lv_event_t* e) {
     auto* self = static_cast<UIPlayPage*>(lv_event_get_user_data(e));
     if (self) {
         self->releaseAll();
+        const uint16_t tab = lv_tabview_get_tab_active(self->tabview_);
+        if (tab == 0)
+            self->root_note_ = self->pad_root_;
+        else if (tab == 1)
+            self->root_note_ = self->piano_root_;
         if (!self->keys_built_ && lv_tabview_get_tab_active(self->tabview_) == 1) {
             self->buildKeys(self->keys_tab_);
             self->keys_built_ = true;
@@ -542,6 +547,8 @@ void UIPlayPage::setRoot(int root) {
     // were started with.
     releaseAll();
     root_note_ = root;
+    const bool piano = tabview_ && lv_tabview_get_tab_active(tabview_) == 1;
+    (piano ? piano_root_ : pad_root_) = root;
     refreshKeys();
 }
 

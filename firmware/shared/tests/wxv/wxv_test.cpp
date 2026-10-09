@@ -306,7 +306,7 @@ TEST(WxvCodec, HeaderTotalLenMatchesBytesWritten) {
     ASSERT_EQ(r.ReadHeader(type, version, total_len), Wxcf::Result::Ok);
     EXPECT_EQ(type, Wxv::kFileType);
     EXPECT_EQ(version, Wxv::kFileVersion);
-    EXPECT_EQ(version, 0x0102);  // current saved Voice format: 1.2
+    EXPECT_EQ(version, 0x0200);  // current saved Voice format: 2.0
     EXPECT_EQ(total_len, io.buf.size());
 }
 
@@ -397,16 +397,32 @@ TEST(WxvCodec, RejectsAnotherFileType) {
 
 TEST(WxvCodec, RejectsAFutureMajorVersion) {
     std::vector<uint8_t> bytes;
-    PutFileHeader(bytes, Wxv::kFileType, Wxcf::MakeVersion(2, 0));
+    PutFileHeader(bytes, Wxv::kFileType, Wxcf::MakeVersion(3, 0));
     PutChunk(bytes, Wxv::kChunkHead, MinimalHead());
     VoiceFile dst;
     EXPECT_EQ(ReadBytes(bytes, dst), Result::BadVersion);
 }
 
+// Stage 3 reset: nothing below 2.0 is read, however well-formed its chunks.
+TEST(WxvCodec, RefusesEveryVersionBelowTwoZero) {
+    EXPECT_EQ(Wxv::kFileVersion, 0x0200);
+    for (const uint16_t older: {Wxcf::MakeVersion(0, 9),
+                                Wxcf::MakeVersion(1, 0),
+                                Wxcf::MakeVersion(1, 1),
+                                Wxcf::MakeVersion(1, 2),
+                                Wxcf::MakeVersion(1, 255)}) {
+        std::vector<uint8_t> bytes;
+        PutFileHeader(bytes, Wxv::kFileType, older);
+        PutChunk(bytes, Wxv::kChunkHead, MinimalHead());
+        VoiceFile dst;
+        EXPECT_EQ(ReadBytes(bytes, dst), Result::BadVersion) << std::hex << older;
+    }
+}
+
 // A minor bump is additive-only, so it must still load.
 TEST(WxvCodec, AcceptsAFutureMinorVersion) {
     std::vector<uint8_t> bytes;
-    PutFileHeader(bytes, Wxv::kFileType, Wxcf::MakeVersion(1, 9));
+    PutFileHeader(bytes, Wxv::kFileType, Wxcf::MakeVersion(2, 9));
     PutChunk(bytes, Wxv::kChunkHead, MinimalHead());
     VoiceFile dst;
     EXPECT_EQ(ReadBytes(bytes, dst), Result::Ok);
@@ -444,51 +460,24 @@ TEST(WxvCodec, SkipsAnUnknownChunk) {
     EXPECT_EQ(dst.tags, 0x11);
 }
 
-// FILT was 17 bytes before the topology byte was appended, and files of that
-// width are on cards. They must load as the SVF they were written against;
-// only something shorter than that first width is corruption.
-TEST(WxvCodec, LoadsAV1FilterChunkWithTheSvfTopology) {
-    std::vector<uint8_t> filt(Wxv::kFiltWireSizeV1, 0);
-    filt[0] = static_cast<uint8_t>(FilterType::SvfBp);
-    std::vector<uint8_t> bytes;
-    PutFileHeader(bytes, Wxv::kFileType, Wxv::kFileVersion);
-    PutChunk(bytes, Wxv::kChunkHead, MinimalHead());
-    PutChunk(bytes, Wxv::kChunkFilt, filt);
-
+// FILT has one width. Anything shorter is corruption (there is no older
+// layout to accept), and an unknown topology byte falls back to the SVF.
+TEST(WxvCodec, ReadsTheCurrentFilterChunkAndRejectsAShorterOne) {
     VoiceFile dst;
-    dst.filter.topology = Wxv::FilterTopology::Ladder;  // must be overwritten, not kept
-    dst.filter.slope = Wxv::FilterSlope::Db24;
-    dst.filter.drive = 1.0f;
-    ASSERT_EQ(ReadBytes(bytes, dst), Result::Ok);
-    EXPECT_EQ(dst.filter.type, FilterType::SvfBp);
-    EXPECT_EQ(dst.filter.topology, Wxv::FilterTopology::Svf);
-    EXPECT_EQ(dst.filter.slope, Wxv::FilterSlope::Db12);
-    EXPECT_FLOAT_EQ(dst.filter.drive, 0.0f);
-
-    // An 18-byte chunk (topology only, 2026-09-13 writers) defaults the rest.
-    std::vector<uint8_t> v2(18, 0);
-    v2[17] = static_cast<uint8_t>(Wxv::FilterTopology::Ladder);
-    bytes.clear();
-    PutFileHeader(bytes, Wxv::kFileType, Wxv::kFileVersion);
-    PutChunk(bytes, Wxv::kChunkHead, MinimalHead());
-    PutChunk(bytes, Wxv::kChunkFilt, v2);
-    ASSERT_EQ(ReadBytes(bytes, dst), Result::Ok);
-    EXPECT_EQ(dst.filter.topology, Wxv::FilterTopology::Ladder);
-    EXPECT_EQ(dst.filter.slope, Wxv::FilterSlope::Db12);
-    EXPECT_FLOAT_EQ(dst.filter.drive, 0.0f);
-
     std::vector<uint8_t> current(Wxv::kFiltWireSize, 0);
+    current[0] = static_cast<uint8_t>(FilterType::SvfBp);
     current[17] = static_cast<uint8_t>(Wxv::FilterTopology::Ladder);
     current[18] = static_cast<uint8_t>(Wxv::FilterSlope::Db24);
     current[19] = 0x00;  // drive 2.0f little-endian: out of range, defaults
     current[20] = 0x00;
     current[21] = 0x00;
     current[22] = 0x40;
-    bytes.clear();
+    std::vector<uint8_t> bytes;
     PutFileHeader(bytes, Wxv::kFileType, Wxv::kFileVersion);
     PutChunk(bytes, Wxv::kChunkHead, MinimalHead());
     PutChunk(bytes, Wxv::kChunkFilt, current);
     ASSERT_EQ(ReadBytes(bytes, dst), Result::Ok);
+    EXPECT_EQ(dst.filter.type, FilterType::SvfBp);
     EXPECT_EQ(dst.filter.topology, Wxv::FilterTopology::Ladder);
     EXPECT_EQ(dst.filter.slope, Wxv::FilterSlope::Db24);
     EXPECT_FLOAT_EQ(dst.filter.drive, 0.0f);
@@ -501,11 +490,13 @@ TEST(WxvCodec, LoadsAV1FilterChunkWithTheSvfTopology) {
     ASSERT_EQ(ReadBytes(bytes, dst), Result::Ok);
     EXPECT_EQ(dst.filter.topology, Wxv::FilterTopology::Svf);
 
-    bytes.clear();
-    PutFileHeader(bytes, Wxv::kFileType, Wxv::kFileVersion);
-    PutChunk(bytes, Wxv::kChunkHead, MinimalHead());
-    PutChunk(bytes, Wxv::kChunkFilt, std::vector<uint8_t>(Wxv::kFiltWireSizeV1 - 1, 0));
-    EXPECT_EQ(ReadBytes(bytes, dst), Result::BadChunk);
+    for (const size_t size: {size_t{17}, size_t{18}, size_t{Wxv::kFiltWireSize - 1}}) {
+        bytes.clear();
+        PutFileHeader(bytes, Wxv::kFileType, Wxv::kFileVersion);
+        PutChunk(bytes, Wxv::kChunkHead, MinimalHead());
+        PutChunk(bytes, Wxv::kChunkFilt, std::vector<uint8_t>(size, 0));
+        EXPECT_EQ(ReadBytes(bytes, dst), Result::BadChunk) << size;
+    }
 }
 
 TEST(WxvCodec, IgnoresTrailingFieldsInAKnownChunk) {
@@ -532,7 +523,6 @@ TEST(WxvCodec, WalksAWiderZoneStride) {
     PutU16(osc, static_cast<uint16_t>(future_header));
     PutU16(osc, static_cast<uint16_t>(future_stride));
     osc.push_back(2);                                              // zone_count
-    osc.push_back(1);                                              // reserved (formerly the type)
     PutU32(osc, 0x3F800000u);                                      // level = 1.0f
     PutU32(osc, 0x3F000000u);                                      // pan = 0.5f
     osc.push_back(static_cast<uint8_t>(static_cast<int8_t>(-2)));  // coarse
@@ -569,59 +559,18 @@ TEST(WxvCodec, WalksAWiderZoneStride) {
     EXPECT_EQ(dst.osc.zones[1].root_note, 49);
 }
 
-TEST(WxvCodec, IgnoresTheReservedOscillatorTypeByte) {
-    VoiceFile src;
-    src.osc.zone_count = 1;
-    src.osc.zones[0].index = 2;
-    MemoryIo io;
-    ASSERT_EQ(Wxv::Write(io.AsWriter(), src), Result::Ok);
-    // Layout: 12 B file header, the HEAD chunk (8 B header + kHeadWireSize), the
-    // ALLOC chunk (8 B header + 4 B), then the OSC1 chunk header and its payload,
-    // whose reserved type sits at offset 5.
-    const size_t osc1_payload = 12 + 8 + Wxv::kHeadWireSize + 8 + 4 + 8;
-    EXPECT_EQ(io.buf[osc1_payload + 5], 1);  // a 1.1 reader still sees a Sample oscillator
-    for (const uint8_t reserved: {0, 2, 9}) {
-        io.buf[osc1_payload + 5] = reserved;
-        io.read_pos = 0;
-        VoiceFile dst;
-        ASSERT_EQ(Wxv::Read(io.AsReader(), dst), Result::Ok);
-        ASSERT_EQ(dst.osc.zone_count, 1);
-        EXPECT_EQ(dst.osc.zones[0].index, 2);
-    }
-}
-
-TEST(WxvCodec, WritesZeroInTheReservedMixBytesAndIgnoresThemOnRead) {
-    VoiceFile src;
-    std::strncpy(src.name, "Pad", sizeof(src.name) - 1);
-    MemoryIo io;
-    ASSERT_EQ(Wxv::Write(io.AsWriter(), src), Result::Ok);
-    // HEAD payload starts after the file header and chunk header; the former
-    // oscillator-mix float sits at offset 38.
-    const size_t head_payload = 12 + 8;
-    for (size_t i = 38; i < 42; ++i)
-        EXPECT_EQ(io.buf[head_payload + i], 0) << i;
-    for (size_t i = 38; i < 42; ++i)
-        io.buf[head_payload + i] = 0x7F;
-    VoiceFile dst;
-    ASSERT_EQ(Wxv::Read(io.AsReader(), dst), Result::Ok);
-    EXPECT_STREQ(dst.name, "Pad");
-}
-
-TEST(WxvCodec, SkipsAnOsc2ChunkFromAVersion1_1File) {
-    std::vector<uint8_t> second;
-    PutU16(second, static_cast<uint16_t>(Wxv::kOscHeaderWireSize));
-    PutU16(second, static_cast<uint16_t>(Wxv::kZoneWireSize));
-    second.push_back(0);  // zone_count
-    second.insert(second.end(), Wxv::kOscHeaderWireSize - 5, 0);
-
+// The 1.x oscillator header carried a type byte and the HEAD a trailing mix
+// float. 2.0 has neither, so a 1.x-sized oscillator header is too short.
+TEST(WxvCodec, RejectsAnOscillatorHeaderShorterThanTheCurrentLayout) {
+    std::vector<uint8_t> osc(Wxv::kOscHeaderWireSize - 1, 0);
+    Wxcf::detail::WriteU16LE(osc.data(), static_cast<uint16_t>(osc.size()));
+    Wxcf::detail::WriteU16LE(osc.data() + 2, Wxv::kZoneWireSize);
     std::vector<uint8_t> bytes;
-    PutFileHeader(bytes, Wxv::kFileType, Wxcf::MakeVersion(1, 1));
+    PutFileHeader(bytes, Wxv::kFileType, Wxv::kFileVersion);
     PutChunk(bytes, Wxv::kChunkHead, MinimalHead());
-    PutChunk(bytes, Wxv::kChunkOsc2Retired, second);
-
+    PutChunk(bytes, Wxv::kChunkOsc1, osc);
     VoiceFile dst;
-    ASSERT_EQ(ReadBytes(bytes, dst), Result::Ok);
-    EXPECT_EQ(dst.osc.zone_count, 0);
+    EXPECT_EQ(ReadBytes(bytes, dst), Result::BadChunk);
 }
 
 // --- malformed bodies --------------------------------------------------------
@@ -842,7 +791,7 @@ TEST(WxvCodec, ClampedZoneCountStillWritesAnExactFileLength) {
     EXPECT_EQ(Wxcf::detail::ReadU32LE(io.buf.data() + 8), io.buf.size());
 }
 
-TEST(WxvCodec, LegacyLfoPrefixDefaultsPitchFollowAndShorterPrefixIsRejected) {
+TEST(WxvCodec, LfoChunkRoundTripsAndAShorterPrefixIsRejected) {
     Wxv::LfoParams settings;
     settings.rate_hz = 3.25f;
     settings.pitch_follow = 1;
@@ -855,32 +804,14 @@ TEST(WxvCodec, LegacyLfoPrefixDefaultsPitchFollowAndShorterPrefixIsRejected) {
         PutChunk(bytes, Wxv::kChunkLfo1, std::vector<uint8_t>(payload, payload + size));
         VoiceFile out;
         auto result = ReadBytes(bytes, out);
-        if (size == 14)
+        if (size < Wxv::kLfoWireSize)
             EXPECT_EQ(result, Result::BadChunk);
         else {
             ASSERT_EQ(result, Result::Ok);
             EXPECT_FLOAT_EQ(out.lfo[0].rate_hz, 3.25f);
-            EXPECT_EQ(out.lfo[0].pitch_follow, size == 16 ? 1 : 0);
+            EXPECT_EQ(out.lfo[0].pitch_follow, 1);
         }
     }
-}
-
-TEST(WxvCodec, OriginalOscillatorHeaderDefaultsMonoOff) {
-    std::vector<uint8_t> bytes, osc(17, 0);
-    Wxcf::detail::WriteU16LE(osc.data(), 17);
-    Wxcf::detail::WriteU16LE(osc.data() + 2, Wxv::kZoneWireSize);
-    osc[5] = 1;  // reserved (formerly the type)
-    osc[16] = 1;
-    PutFileHeader(bytes, Wxv::kFileType, Wxv::kFileVersion);
-    PutChunk(bytes, Wxv::kChunkHead, MinimalHead());
-    PutChunk(bytes, Wxv::kChunkOsc1, osc);
-    VoiceFile dst;
-    dst.osc.mono = true;
-    dst.osc.playback = true;
-    ASSERT_EQ(ReadBytes(bytes, dst), Result::Ok);
-    EXPECT_FALSE(dst.osc.mono);
-    EXPECT_FALSE(dst.osc.playback);
-    EXPECT_EQ(dst.osc.keytrack, 1);
 }
 
 TEST(WxvCodec, LfoExtendedRatesAndAppendOnlyDivisionSurviveSave) {
@@ -930,27 +861,23 @@ TEST(WxvCodec, AllocationPolicyRoundTripAndLegacyDefaults) {
     EXPECT_EQ(Wxv::Read(m.AsReader(), out), Result::BadChunk);
 }
 
-TEST(WxvArpeggiator, WritersOmitPerformanceAndLegacyChunksRemainReadable) {
+// The 1.x Track-performance chunk (id 0x42) is a retired id: it is skipped like
+// any unknown chunk, never decoded, and never written.
+TEST(WxvArpeggiator, TheRetiredChunkIsNeitherWrittenNorRead) {
     VoiceFile in;
-    in.arp = {1, 5, 4, 11, 99, 1, 2, 120};
     MemoryIo io;
     ASSERT_EQ(Wxv::Write(io.AsWriter(), in), Result::Ok);
-    VoiceFile out;
-    ASSERT_EQ(Wxv::Read(io.AsReader(), out), Result::Ok);
-    EXPECT_TRUE(WaveX::Arp::Equal(out.arp, WaveX::Arp::Config{}));
-    // Old WXV remains readable; the engine importer ignores this performance chunk.
     auto bytes = io.buf;
     Wxcf::detail::WriteU32LE(bytes.data() + 8, 0);
-    const auto* config = reinterpret_cast<const uint8_t*>(&in.arp);
-    PutChunk(bytes, Wxv::kChunkArp, {config, config + sizeof(in.arp)});
-    MemoryIo legacy;
-    legacy.buf = bytes;
-    ASSERT_EQ(Wxv::Read(legacy.AsReader(), out), Result::Ok);
-    EXPECT_TRUE(WaveX::Arp::Equal(in.arp, out.arp));
-    legacy = {};
-    legacy.buf = bytes;
-    legacy.buf[legacy.buf.size() - 6] = 0;  // invalid octave count
-    EXPECT_EQ(Wxv::Read(legacy.AsReader(), out), Result::BadChunk);
+    PutChunk(bytes, 0x0042, std::vector<uint8_t>(8, 0xFF));  // garbage is not parsed
+    MemoryIo with_retired;
+    with_retired.buf = bytes;
+    VoiceFile out;
+    EXPECT_EQ(Wxv::Read(with_retired.AsReader(), out), Result::Ok);
+    for (size_t offset = Wxcf::kHeaderSize; offset + 8 <= io.buf.size();) {
+        EXPECT_NE(Wxcf::detail::ReadU16LE(io.buf.data() + offset), 0x0042);
+        offset += 8 + Wxcf::detail::ReadU32LE(io.buf.data() + offset + 4);
+    }
 }
 
 TEST(WxvTagScan, ReadsRealWriterOutputWithBoundedReadsAndRejectsTruncation) {
@@ -1005,17 +932,14 @@ TEST(WxvTagScan, SkipsLargeUnknownChunksAndAllowsHeadAfterThem) {
     EXPECT_FALSE(scan.Valid());
 }
 
-TEST(WxvCodec, LegacyMonoHeaderDefaultsInterpolatedAndRejectsUnknownPlayback) {
+TEST(WxvCodec, OscillatorPlaybackChoiceIsReadAndUnknownValuesAreRejected) {
     for (uint8_t mode: {0, 1, 2, 3}) {
-        std::vector<uint8_t> osc(19, 0);
-        Wxv::detail::WriteU16LE(osc.data(), mode == 0 ? 18 : 19);
+        std::vector<uint8_t> osc(Wxv::kOscHeaderWireSize, 0);
+        Wxv::detail::WriteU16LE(osc.data(), Wxv::kOscHeaderWireSize);
         Wxv::detail::WriteU16LE(osc.data() + 2, Wxv::kZoneWireSize);
-        osc[5] = 1;
-        osc[16] = 1;
-        osc[17] = 1;
-        osc[18] = mode;
-        if (mode == 0)
-            osc.resize(18);
+        osc[15] = 1;     // keytrack
+        osc[16] = 1;     // mono
+        osc[17] = mode;  // playback
         std::vector<uint8_t> bytes;
         PutFileHeader(bytes, Wxv::kFileType, Wxv::kFileVersion);
         PutChunk(bytes, Wxv::kChunkHead, MinimalHead());

@@ -12,8 +12,10 @@ namespace ProjectFile {
 using PatternFile::Result;
 using namespace Sequencer;
 constexpr uint16_t kFileType = 6;
-constexpr uint16_t kVersion = 0x0201;    // 2.1: Voice table sized by the Pool capacity
-constexpr uint16_t kVersion20 = 0x0200;  // 2.0: Project-owned Voices, 32-slot table; read only
+// 3.0: the stored-format reset (Voice/Preset roadmap Stage 3). Projects written
+// before it (2.0 and 2.1, with their retired Bank Select map and 32-slot Voice
+// table) are refused, never converted, and the user recreates them.
+constexpr uint16_t kVersion = 0x0300;
 constexpr uint32_t kVoiceMaskBytes = VoiceSlotMask::kWords * 4;
 constexpr uint32_t kMaxFileBytes = 8 * 1024 * 1024;
 constexpr uint32_t kHeadBytes = 36, kTrackBytes = 20, kPatternPrefixBytes = 44;
@@ -319,13 +321,6 @@ class Encoder {
             return result_;
         }
         if (phase_ == 7) {
-            // Formerly the Bank Select map (chunks 0x400-0x47F, retired in 2.1);
-            // readers skip those chunks in older files.
-            index_ = 0;
-            ++phase_;
-            return result_;
-        }
-        if (phase_ == 8) {
             while (index_ < kMaxScenes && !p_.scenes[index_].used)
                 ++index_;
             if (index_ == kMaxScenes) {
@@ -347,7 +342,7 @@ class Encoder {
                 return result_ = Result::IoError;
             return result_;
         }
-        if (phase_ == 9) {
+        if (phase_ == 8) {
             const auto mask = detail::VoiceMask(p_);
             for (uint8_t i = 0; i < VoiceSlotMask::kWords; ++i)
                 Wxcf::detail::WriteU32LE(b + i * 4, mask.Word(i));
@@ -356,7 +351,7 @@ class Encoder {
             ++phase_;
             return result_;
         }
-        if (phase_ == 10) {
+        if (phase_ == 9) {
             while (index_ < kVoicePoolCapacity && !p_.voices[index_].path[0])
                 ++index_;
             if (index_ == kVoicePoolCapacity)
@@ -435,10 +430,8 @@ class Decoder {
             uint16_t type = 0, version = 0;
             uint32_t length = 0;
             if (reader_.ReadHeader(type, version, length) != Wxcf::Result::Ok ||
-                type != kFileType || (version != kVersion && version != kVersion20) ||
-                length > kMaxFileBytes)
+                type != kFileType || version != kVersion || length > kMaxFileBytes)
                 return Fail(Result::Invalid);
-            version_ = version;
             started_ = true;
             return result_;
         }
@@ -499,7 +492,7 @@ class Decoder {
         if (h.payload_len > kMaxFileBytes - 8 || consumed_ > kMaxFileBytes - 8 - h.payload_len)
             return Fail(Result::Invalid);
         consumed_ += 8 + h.payload_len;
-        const bool current = h.chunk_version == version_;
+        const bool current = h.chunk_version == kVersion;
         if (h.chunk_id == 1) {
             if (head_ || !current || h.payload_len != kHeadBytes)
                 return Fail(Result::Invalid);
@@ -525,13 +518,11 @@ class Decoder {
                 return Fail(Result::Invalid);
             bank_ = true;
         } else if (h.chunk_id == 6) {
-            // 2.0 wrote 32 slots; its indices remain valid in the larger table.
-            const uint32_t bytes = version_ == kVersion20 ? 4 : kVoiceMaskBytes;
-            if (voice_head_ || !current || h.payload_len != bytes)
+            if (voice_head_ || !current || h.payload_len != kVoiceMaskBytes)
                 return Fail(Result::Invalid);
-            if (!Read(b, bytes))
+            if (!Read(b, kVoiceMaskBytes))
                 return result_;
-            for (uint8_t i = 0; i < bytes / 4; ++i)
+            for (uint8_t i = 0; i < kVoiceMaskBytes / 4; ++i)
                 voice_mask_.SetWord(i, Wxcf::detail::ReadU32LE(b + i * 4));
             voice_head_ = true;
         } else if (h.chunk_id >= 0x600 && h.chunk_id < 0x600 + kVoicePoolCapacity) {
@@ -685,7 +676,6 @@ class Decoder {
     }
     bool voice_head_ = false;
     VoiceSlotMask voice_mask_, voices_read_;
-    uint16_t version_ = kVersion;
     bool arp_ = false;
     Wxcf::Reader reader_;
     Project& p_;

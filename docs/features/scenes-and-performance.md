@@ -18,7 +18,7 @@
 
 A macro is a **named 0..1 value** broadcast as `MSG_CONTROL_CHANGE{param = PARAM_MACRO_n}` (ids reserved in `param-locks-and-modulation.md` §1). The Daisy holds the live value; routing happens through mod-matrix slots (`SRC_MACRO_n → dest, depth, curve`) — macros get the matrix's curves and scaling for free, no second routing system.
 
-- **Assignment UX** (ESP32): "learn" flow — touch a macro, wiggle a destination knob, set depth/range; under the hood this writes a mod slot via `INST_OP_SET_MOD_SLOT`. Macro→destination maps are instrument-scoped (stored in `.wxv`), matching E-mu semantics (a preset carries its realtime-control routing).
+- **Assignment UX** (ESP32): "learn" flow — touch a macro, wiggle a destination knob, set depth/range; under the hood this writes a mod slot via `VOICE_OP_SET_MOD_SLOT`. Macro→destination maps are instrument-scoped (stored in `.wxv`), matching E-mu semantics (a preset carries its realtime-control routing).
 - **Physical control**: one encoder bank page maps encoders 1–4 to macros; MIDI CC in (via `MSG_MIDI_CC`, 0x56) can be bound to a macro (CC-learn table, ESP-side, persisted in project settings).
 
 ## 2. Scenes (8 slots, performance snapshots)

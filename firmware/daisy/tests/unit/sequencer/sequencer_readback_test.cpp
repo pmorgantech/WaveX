@@ -120,5 +120,5 @@ TEST(SequencerReadback, StepNotesSupportEveryMidiKeyAndRejectInvalidValues) {
     EXPECT_EQ(page.steps[15].note, 127);
     transport.ApplyPatternOp({SEQ_OP_CLEAR_TRACK, 15, 0, 0, 0, 0});
     transport.BuildPatternPage(request, page);
-    EXPECT_EQ(page.steps[15].note, 60);
+    EXPECT_EQ(page.steps[15].note, VOICE_PAD_FIRST_NOTE);
 }

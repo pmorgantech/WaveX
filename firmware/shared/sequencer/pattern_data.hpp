@@ -7,8 +7,11 @@
 // field encoders, never native struct copies, define file/wire formats.
 //
 // A kit is a drum-mode Voice. Each step selects one MIDI note (the
-// default 60..75 pad map is a Voice convention, not a scheduler rule).
+// GM pad map starting at VOICE_PAD_FIRST_NOTE is a Voice convention, not a
+// scheduler rule).
 // Melodic rows use four explicit note lanes; drum rows retain their single hit.
+
+#include "spi_protocol/protocol.h"
 
 #include <cstdint>
 
@@ -77,8 +80,9 @@ struct NoteLane {
 
 struct Step {
     bool on = false;
-    uint8_t velocity = 100;     // 0-127
-    uint8_t note = 60;          // MIDI note; 60..75 select the sixteen kit pads
+    uint8_t velocity = 100;  // 0-127
+    // MIDI note; VOICE_PAD_FIRST_NOTE + 0..15 select the sixteen kit pads.
+    uint8_t note = Protocol::VOICE_PAD_FIRST_NOTE;
     uint8_t probability = 100;  // 0-100: percent chance this step fires when reached
     // Signed offset from the pattern-level swing-adjusted step boundary, in
     // internal PPQN ticks. Applied on top of (not instead of) swing.

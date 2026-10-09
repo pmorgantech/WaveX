@@ -3,6 +3,7 @@
 import time
 
 import pytest
+from wavex_target import GM_PAD_FIRST_NOTE
 
 
 @pytest.mark.both
@@ -46,7 +47,13 @@ def test_sequencer_grid_edits_survive_navigation_and_page_boundaries(
     st = esp.wait_state(shift=0)
     assert "Confirm" in esp.softkeys(st), st
     esp.softkey("Confirm")
-    esp.wait_state(seqready=1, seqbits=0, seqvel=100, seqprob=100, seqnote=60)
+    esp.wait_state(
+        seqready=1,
+        seqbits=0,
+        seqvel=100,
+        seqprob=100,
+        seqnote=GM_PAD_FIRST_NOTE,
+    )
     esp.page("FOCUS", 1, 1)
     esp.wait_state(seqready=1)
     esp.page("LENGTH", 16)

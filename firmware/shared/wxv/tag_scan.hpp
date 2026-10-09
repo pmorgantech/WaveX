@@ -35,6 +35,7 @@ class TagScan {
         if (phase_ == Header) {
             const uint32_t declared = ReadU32LE(data + 8);
             if (std::memcmp(data, Wxcf::kMagic, 4) || ReadU16LE(data + 4) != kFileType ||
+                ReadU16LE(data + 6) < kFileVersion ||
                 Wxcf::VersionMajor(ReadU16LE(data + 6)) != Wxcf::VersionMajor(kFileVersion) ||
                 (declared && declared != bytes_)) {
                 Fail();

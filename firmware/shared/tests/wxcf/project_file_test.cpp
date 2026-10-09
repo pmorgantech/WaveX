@@ -100,20 +100,6 @@ size_t ChunkOffset(const Memory& m, uint16_t wanted) {
     }
     return m.bytes.size();
 }
-TEST(ProjectFile, RetiredBankSelectMapChunksAreIgnored) {
-    auto p = Example();
-    auto m = Encode(*p);
-    EXPECT_EQ(ChunkOffset(m, 0x400), m.bytes.size());  // no longer written
-    // A 2.0/2.1 file that still carries map records loads without them.
-    Wxcf::Writer writer(m.Io());
-    uint8_t record[26]{};
-    record[0] = 1;
-    std::strcpy(reinterpret_cast<char*>(record + 2), "Old bank");
-    ASSERT_EQ(writer.WriteChunk(0x400, ProjectFile::kVersion, record, sizeof(record)),
-              Wxcf::Result::Ok);
-    auto restored = std::make_unique<Sequencer::Project>();
-    EXPECT_EQ(Decode(m, *restored), Result::Done);
-}
 TEST(ProjectFile, AllocationOverrideSurvivesAndMalformedPoliciesAreRejected) {
     auto p = Example();
     p->tracks[15].allocation = {{Allocation::PlayMode::Mono, 4, Allocation::StealFrom::OwnOnly},
@@ -302,7 +288,7 @@ TEST(ProjectFile, UnknownChunksAreSkippedInBoundedSlicesAndFutureMajorIsRejected
     ASSERT_EQ(writer.WriteChunk(0x7000, 0x0200, extra, sizeof(extra)), Wxcf::Result::Ok);
     auto restored = std::make_unique<Sequencer::Project>();
     EXPECT_EQ(Decode(m, *restored), Result::Done);
-    m.bytes[7] = 3;
+    m.bytes[7] = 4;
     EXPECT_EQ(Decode(m, *restored), Result::Invalid);
 }
 TEST(ProjectFile, WriteErrorsAndUnterminatedPathsAreNotSuccessfulSaves) {
@@ -396,8 +382,13 @@ TEST(ProjectFile, MissingMandatoryTablesAndIncompatibleFileVersionsAreRejected) 
     auto p = Example();
     const auto valid = Encode(*p);
     auto restored = std::make_unique<Sequencer::Project>();
-    for (const auto version:
-         {uint16_t{0x0100}, uint16_t{0x0109}, uint16_t{0x0202}, uint16_t{0x0300}}) {
+    for (const auto version: {uint16_t{0x0100},
+                              uint16_t{0x0109},
+                              uint16_t{0x0200},
+                              uint16_t{0x0201},
+                              uint16_t{0x02ff},
+                              uint16_t{0x0301},
+                              uint16_t{0x0400}}) {
         auto m = valid;
         Wxcf::detail::WriteU16LE(m.bytes.data() + 6, version);
         EXPECT_EQ(Decode(m, *restored), Result::Invalid);
@@ -565,7 +556,7 @@ TEST(ProjectFile, FullPoolTableRoundTripsEveryCapacitySlot) {
     auto p = Example();
     const uint8_t last = kVoicePoolCapacity - 1;
     std::strcpy(p->voices[last].path, "/last.wxv");
-    std::strcpy(p->voices[32].path, "/beyond-2-0.wxv");
+    std::strcpy(p->voices[32].path, "/slot32.wxv");
     p->tracks[3].voice = last;
     auto file = Encode(*p);
     const auto offset = ChunkOffset(file, 6);
@@ -576,44 +567,24 @@ TEST(ProjectFile, FullPoolTableRoundTripsEveryCapacitySlot) {
     ASSERT_EQ(Decode(file, *restored), Result::Done);
     EXPECT_EQ(restored->tracks[3].voice, last);
     EXPECT_STREQ(restored->voices[last].path, "/last.wxv");
-    EXPECT_STREQ(restored->voices[32].path, "/beyond-2-0.wxv");
+    EXPECT_STREQ(restored->voices[32].path, "/slot32.wxv");
     EXPECT_EQ(ProjectFile::detail::VoiceMask(*restored), ProjectFile::detail::VoiceMask(*p));
 }
-// Rewrites a 2.1 encoding into the 2.0 layout: every version field 0x0200 and
-// a 4-byte Voice occupancy mask. Only valid while slots stay below 32.
-Memory AsVersion20(const Memory& source) {
-    Memory m = source;
-    Wxcf::detail::WriteU16LE(m.bytes.data() + 6, ProjectFile::kVersion20);
-    for (size_t offset = Wxcf::kHeaderSize; offset + 8 <= m.bytes.size();) {
-        const auto id = Wxcf::detail::ReadU16LE(m.bytes.data() + offset);
-        auto len = Wxcf::detail::ReadU32LE(m.bytes.data() + offset + 4);
-        Wxcf::detail::WriteU16LE(m.bytes.data() + offset + 2, ProjectFile::kVersion20);
-        if (id == 6) {
-            m.bytes.erase(m.bytes.begin() + offset + 8 + 4, m.bytes.begin() + offset + 8 + len);
-            len = 4;
-            Wxcf::detail::WriteU32LE(m.bytes.data() + offset + 4, len);
-        }
-        offset += 8 + len;
-    }
-    return m;
-}
-TEST(ProjectFile, Version20FilesStillLoadIntoTheLargerTable) {
+// Stage 3 reset: Project 2.0 and 2.1 files are refused outright, whatever
+// their chunks hold, and the decoder is left without a complete document.
+TEST(ProjectFile, FilesOlderThanThreeZeroAreRefusedWithNoReadCompatibility) {
+    EXPECT_EQ(ProjectFile::kVersion, 0x0300);
     auto p = Example();
-    std::strcpy(p->voices[31].path, "/unassigned.wxv");
-    auto legacy = AsVersion20(Encode(*p));
-    auto restored = std::make_unique<Sequencer::Project>();
-    ASSERT_EQ(Decode(legacy, *restored), Result::Done);
-    EXPECT_STREQ(restored->voices[15].path, p->voices[15].path);
-    EXPECT_STREQ(restored->voices[31].path, "/unassigned.wxv");
-    EXPECT_EQ(restored->tracks[15].voice, p->tracks[15].voice);
-    // A 2.0 mask cannot describe slot 32 or above, so such a table is rejected.
-    std::strcpy(p->voices[32].path, "/beyond-2-0.wxv");
-    auto beyond = AsVersion20(Encode(*p));
-    EXPECT_EQ(Decode(beyond, *restored), Result::Invalid);
-    // Mixed 2.0/2.1 chunk versions never decode.
-    auto mixed = Encode(*p);
-    Wxcf::detail::WriteU16LE(mixed.bytes.data() + 6, ProjectFile::kVersion20);
-    EXPECT_EQ(Decode(mixed, *restored), Result::Invalid);
+    for (const uint16_t older: {uint16_t{0x0200}, uint16_t{0x0201}}) {
+        auto m = Encode(*p);
+        Wxcf::detail::WriteU16LE(m.bytes.data() + 6, older);
+        for (size_t offset = Wxcf::kHeaderSize; offset + 8 <= m.bytes.size();) {
+            Wxcf::detail::WriteU16LE(m.bytes.data() + offset + 2, older);
+            offset += 8 + Wxcf::detail::ReadU32LE(m.bytes.data() + offset + 4);
+        }
+        auto restored = std::make_unique<Sequencer::Project>();
+        EXPECT_EQ(Decode(m, *restored), Result::Invalid) << std::hex << older;
+    }
 }
 TEST(ProjectFile, EqualSnapshotPathsNeverImplySharedIdentity) {
     auto p = Example();
