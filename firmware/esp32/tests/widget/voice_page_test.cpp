@@ -80,14 +80,12 @@ class VoicePageTest : public ::testing::Test {
     static size_t Requests() { return edit_requests.size() + osc_requests.size(); }
     std::string Context() const { return page->contextLine(); }
 };
+char stage_reply[64];
 const char* kHint = "Not on Track 1 - notes play Track 1's Preset";
 }  // namespace
 
 namespace wavex_ui {
 void statusStripCreate(lv_obj_t*) {}
-std::shared_ptr<UIPage> createVoiceBrowserPage() {
-    return nullptr;
-}
 std::shared_ptr<UIPage> createKeyMapPage() {
     return nullptr;
 }
@@ -218,4 +216,21 @@ TEST_F(VoicePageTest, ConsoleStateNamesTheVoice) {
     page->consoleState(out, sizeof(out), 0);
     EXPECT_NE(std::strstr(out, "voice=9"), nullptr) << out;
     EXPECT_NE(std::strstr(out, "voiceid=77"), nullptr) << out;
+}
+
+// Browse mode owns Voice browsing and import (Stage 7b): the editor has no Browse
+// softkey on any stage. (The tab strip's Browse button is gone from the page itself;
+// its width is no longer reserved, which the layout tests of the other stages cover.)
+TEST_F(VoicePageTest, HasNoBrowseSoftkeyOnAnyStage) {
+    Open();
+    Draw(10);
+    for (const char* stage: {"Osc", "Env", "Amp", "Filter", "Mod", "LFO"}) {
+        const std::string command = std::string("TAB ") + stage;
+        page->consoleCommand(command.c_str(), stage_reply, sizeof(stage_reply));
+        Draw(3);
+        for (const auto& key: page->getSoftkeys())
+            EXPECT_NE(key.label, "Browse") << stage;
+        for (const auto& key: page->getShiftedSoftkeys())
+            EXPECT_NE(key.label, "Browse") << stage;
+    }
 }

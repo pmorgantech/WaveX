@@ -303,7 +303,7 @@ justified.
 DIN and USB share the MIDI parser/forwarder. Since Stage 6a of the Voice/Preset
 roadmap raw program 0–127 selects **Preset** Pool slot 1–128 on screen, for every
 Track whose MIDI input matches the message channel (including Omni) and whose
-Program Change setting is enabled. Project → Shift → **Program: On/Off** changes
+Program Change setting is enabled. Track setup → **Program: On/Off** changes
 that setting for the selected Track. New Tracks enable it; saved Projects retain
 their explicit value. MIDI Input Off never matches. No Bank needs to be open.
 

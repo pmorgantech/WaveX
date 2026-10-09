@@ -140,7 +140,7 @@ struct Track {
 
 **Numbering.** `midi_in` is **1-based (1..16) because it is displayed**, so Track 1 listens on MIDI channel 1 and no screen has to re-derive an offset; 0 is then free for Omni without colliding with a real channel. The wire channel MIDI itself delivers is 0-based, and that conversion happens in exactly one place — `MidiWireToDisplayChannel()` in `protocol.h`, which `TrackAcceptsMidiChannel()` uses. Track indices stay 0-based in code and 1-based on screen, as since stage 1.
 
-`midi_in` routes notes and enabled Program Changes. Project → Shift exposes the
+`midi_in` routes notes and enabled Program Changes. Track setup exposes the
 saved Program Change enable flag. `poly_limit`/`priority` remain stored and on
 the wire as inert legacy metadata. The explicit saved allocation policy in §5
 owns runtime caps and stealing.

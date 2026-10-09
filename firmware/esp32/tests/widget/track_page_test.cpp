@@ -16,23 +16,19 @@ using namespace WaveX::Protocol;
 namespace wavex_ui {
 void statusStripCreate(lv_obj_t*) {}
 // The page pushes these through factory functions on softkey press; the tests
-// below only press Assign and Presets (to see which page they ask for), so a
-// stub that links is enough for the rest (brief: stub inter_mcu_*/factory
-// functions in the test TU, as mixer_page_test.cpp does for inter_mcu_*).
+// below only press Assign (to see which page it asks for) and Polyphony, so a
+// stub that links is enough for the rest (stub inter_mcu_*/factory functions in
+// the test TU, as mixer_page_test.cpp does for inter_mcu_*).
 unsigned presets_opened = 0;
+unsigned allocation_scope = 0xFF;
 bool presets_for_track = false;
 std::shared_ptr<UIPage> createPresetsPage(bool from_track) {
     ++presets_opened;
     presets_for_track = from_track;
     return {};
 }
-std::shared_ptr<UIPage> createAllocationPage(uint8_t) {
-    return {};
-}
-std::shared_ptr<UIPage> createBankGridPage() {
-    return {};
-}
-std::shared_ptr<UIPage> createProjectFilesPage() {
+std::shared_ptr<UIPage> createAllocationPage(uint8_t scope) {
+    allocation_scope = scope;
     return {};
 }
 }  // namespace wavex_ui
@@ -42,8 +38,7 @@ uint32_t ticks = 0, flushes = 0;
 bool alive = true, respond = true;
 TrackStateRequest track_request;
 std::array<TrackStateMessage, 16> track_states;
-MixStateRequest mix_request;
-std::array<MixStateMessage, 16> mix_states;
+unsigned mix_calls = 0;  // Track setup does not touch Track mix state (Stage 7b)
 std::array<TrackBindingMessage, 16> bindings;
 std::array<bool, 16> bindings_known{};
 std::array<uint32_t, 16> binding_request_count{};
@@ -90,12 +85,12 @@ class TrackPageTest : public ::testing::Test {
         meters_fresh = false;
         subscriptions = unsubscriptions = 0;
         track_states = {};
-        mix_states = {};
         bindings = {};
         bindings_known = {};
         binding_request_count = {};
         track_request = {};
-        mix_request = {};
+        mix_calls = 0;
+        wavex_ui::allocation_scope = 0xFF;
         meters = {};
         wavex_ui::setCurrentTrack(0);
         wavex_ui::followCurrentTrack();
@@ -140,26 +135,16 @@ esp_err_t inter_mcu_send_track_op(uint8_t op, uint8_t track, uint16_t value) {
         track_states[track].program_change = static_cast<uint8_t>(value);
     return ESP_OK;
 }
-esp_err_t inter_mcu_request_mix_state(const MixStateRequest& r) {
-    mix_request = r;
+esp_err_t inter_mcu_request_mix_state(const MixStateRequest&) {
+    ++mix_calls;
     return ESP_OK;
 }
-bool inter_mcu_get_mix_state(MixStateMessage* out) {
-    if (!respond || !mix_request.request_id)
-        return false;
-    *out = mix_states[mix_request.track];
-    out->request_id = mix_request.request_id;
-    out->track = mix_request.track;
-    out->valid = 1;
-    return true;
+bool inter_mcu_get_mix_state(MixStateMessage*) {
+    ++mix_calls;
+    return false;
 }
-esp_err_t inter_mcu_set_track_mix(const MixOpMessage& m) {
-    if (m.op == MIX_OP_SET_GAIN)
-        mix_states[m.track].gain = m.value;
-    else if (m.op == MIX_OP_SET_PAN)
-        mix_states[m.track].pan = m.value;
-    else if (m.op == MIX_OP_SET_MUTE)
-        mix_states[m.track].mute = static_cast<uint8_t>(m.value);
+esp_err_t inter_mcu_set_track_mix(const MixOpMessage&) {
+    ++mix_calls;
     return ESP_OK;
 }
 esp_err_t inter_mcu_send_mix_op(uint8_t op, uint8_t, uint16_t) {
@@ -227,8 +212,8 @@ TEST_F(TrackPageTest, BindingRoundRobinCoversEveryCardWithinTwoSeconds) {
     for (uint8_t i = 0; i < 16; ++i)
         EXPECT_GE(binding_request_count[i], 1u) << "track " << static_cast<int>(i);
     // The 6th card's voice label should now read the bound name.
-    // Cell child order (onEnter): number(0), meter(1), mute_chip(2), inst(3), info(4).
-    lv_obj_t* inst = lv_obj_get_child(lv_obj_get_child(page_->root(), 5), 3);
+    // Cell child order (onEnter): number(0), meter(1), inst(2), info(3).
+    lv_obj_t* inst = lv_obj_get_child(lv_obj_get_child(page_->root(), 5), 2);
     ASSERT_NE(inst, nullptr);
     EXPECT_STREQ(lv_label_get_text(inst), "Sub bass");
 }
@@ -254,55 +239,87 @@ TEST_F(TrackPageTest, UnchangedReadbackDoesNotRedrawAndAdjustPathsWork) {
     ASSERT_TRUE(Command("MIDI 3"));
     Advance();
     EXPECT_EQ(track_states[0].midi_in, 3);
-    ASSERT_TRUE(Command("LEVEL 5000"));
+    ASSERT_TRUE(Command("PROGRAM 1"));
     Advance();
-    EXPECT_EQ(mix_states[0].gain, 5000);
-    ASSERT_TRUE(Command("PAN 40000"));
-    Advance();
-    EXPECT_EQ(mix_states[0].pan, 40000);
-    ASSERT_TRUE(Command("MUTE 1"));
-    Advance();
-    EXPECT_EQ(mix_states[0].mute, 1);
+    EXPECT_EQ(track_states[0].program_change, 1);
+    // Level, pan and mute are the Mixer's: this page neither edits nor reads them.
+    EXPECT_FALSE(Command("LEVEL 5000"));
+    EXPECT_FALSE(Command("PAN 40000"));
+    EXPECT_FALSE(Command("MUTE 1"));
+    Advance(40);
+    EXPECT_EQ(mix_calls, 0u);
 }
-TEST_F(TrackPageTest, SoftkeysMatchTheV2MockAndConsoleStateKeysArePreserved) {
+TEST_F(TrackPageTest, SoftkeysAreTrackSetupOnlyAndConsoleStateKeysAreTrimmed) {
     Advance();
+    EXPECT_STREQ(page_->name(), "Track setup");
     auto keys = page_->getSoftkeys();
     ASSERT_EQ(keys.size(), 6u);
     EXPECT_EQ(keys[0].label, "Back");
     EXPECT_EQ(keys[1].label, "Assign");
     EXPECT_EQ(keys[1].role, wavex_ui::SoftkeyRole::Primary);
-    EXPECT_EQ(keys[2].label, "Edit sound");
-    EXPECT_EQ(keys[3].label, "Polyphony");
-    EXPECT_EQ(keys[4].label, "Mixer");
-    EXPECT_EQ(keys[5].label, "Files");
+    EXPECT_EQ(keys[2].label, "Polyphony");
+    EXPECT_EQ(keys[3].label, "Program: Off");
+    // The jumps and lists that left this page: Edit sound, Mixer, Files, Banks, Presets.
+    EXPECT_TRUE(keys[4].label.empty());
+    EXPECT_TRUE(keys[5].label.empty());
+    for (const auto& k: page_->getShiftedSoftkeys())
+        EXPECT_TRUE(k.label.empty());
     // A Track plays a Preset: Assign opens Preset selection, not the Voice browser.
     wavex_ui::presets_opened = 0;
     ASSERT_TRUE(keys[1].enabled);
     keys[1].onPress();
     EXPECT_EQ(wavex_ui::presets_opened, 1u);
     EXPECT_TRUE(wavex_ui::presets_for_track);
-    // The Presets page is also one Shift away, for browsing without a Track.
-    const auto shifted = page_->getShiftedSoftkeys();
-    EXPECT_EQ(shifted[2].label, "Presets");
-    shifted[2].onPress();
-    EXPECT_EQ(wavex_ui::presets_opened, 2u);
-    EXPECT_FALSE(wavex_ui::presets_for_track);
+    // The poly override is the Track's own, not the Voice's.
+    keys[2].onPress();
+    EXPECT_EQ(wavex_ui::allocation_scope, static_cast<unsigned>(ALLOC_TRACK));
+    // Program Change is a softkey as well as a card.
+    ASSERT_TRUE(keys[3].enabled);
+    keys[3].onPress();
+    Advance();
+    EXPECT_EQ(track_states[0].program_change, 1);
+    EXPECT_EQ(page_->getSoftkeys()[3].label, "Program: On");
     for (const auto& k: keys)
         EXPECT_NE(k.role, wavex_ui::SoftkeyRole::Destructive);
 
     char out[512];
     size_t len = page_->consoleState(out, sizeof(out), 0);
     out[len] = '\0';
-    for (const char* key: {"trackready=",
-                           "trackfirst=",
-                           "trackloaded=",
-                           "mixready=",
-                           "mixgain=",
-                           "mixpan=",
-                           "mixmute=",
-                           "program=",
-                           "midiin="})
+    for (const char* key: {"trackready=", "trackfirst=", "trackloaded=", "program=", "midiin="})
         EXPECT_NE(std::strstr(out, key), nullptr) << key;
+    for (const char* key: {"mixready=", "mixgain=", "mixpan=", "mixmute="})
+        EXPECT_EQ(std::strstr(out, key), nullptr) << key;  // the Mixer reports these
+}
+
+TEST_F(TrackPageTest, DetailRowHoldsMidiProgramChangeAndPresetNotTheMixerControls) {
+    lv_obj_update_layout(page_->root());
+    std::vector<lv_obj_t*> labels;
+    Collect(page_->root(), &lv_label_class, labels);
+    auto has = [&](const char* text) {
+        for (auto* label: labels)
+            if (std::strstr(lv_label_get_text(label), text))
+                return true;
+        return false;
+    };
+    EXPECT_TRUE(has("MIDI INPUT"));
+    EXPECT_TRUE(has("PROGRAM CHANGE"));
+    EXPECT_TRUE(has("PRESET"));
+    EXPECT_FALSE(has("LEVEL"));
+    EXPECT_FALSE(has("PAN"));
+    EXPECT_FALSE(has("MUTE"));
+}
+
+TEST_F(TrackPageTest, PresetCardNamesTheSelectedTracksPreset) {
+    bindings[0] = TrackBindingMessage(0, TRACK_BINDING_PATCH);
+    std::strncpy(bindings[0].name, "Warm Pad", sizeof(bindings[0].name) - 1);
+    bindings_known[0] = true;
+    Advance();
+    std::vector<lv_obj_t*> labels;
+    Collect(page_->root(), &lv_label_class, labels);
+    unsigned found = 0;
+    for (auto* label: labels)
+        found += std::strcmp(lv_label_get_text(label), "Warm Pad") == 0;
+    EXPECT_EQ(found, 2u);  // the Track's own card, and the PRESET detail card
 }
 
 // Selecting the Track that is already current points the cursor back at it (Stage 7a).

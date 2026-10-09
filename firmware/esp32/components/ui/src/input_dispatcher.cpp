@@ -221,9 +221,17 @@ void InputDispatcher::dispatch(InputEvent evt) {
         case PanelKey::PlayStop:
             // Global transport (panel-controls.md §4.3): start/stop from any page.
             // Not forwarded: no page distinguishes key ids, so a page would read
-            // it as "activate". REC and the pad keys still go to the page.
+            // it as "activate". The pad keys still go to the page.
             if (press) {
                 togglePlayStop();
+            }
+            return;
+        case PanelKey::Rec:
+            // Global sequencer record (decision 15): arms or disarms live recording on
+            // the current Track from any page. Not forwarded either; sampling's
+            // Record is a control on the Sample pages, not this key.
+            if (press) {
+                toggleRecord();
             }
             return;
         case PanelKey::NavAPush:
@@ -234,8 +242,8 @@ void InputDispatcher::dispatch(InputEvent evt) {
             evt.source_id = key == PanelKey::NavAPush ? BUTTON_SELECT : BUTTON_ENCODER_CLICK;
             break;
         default:
-            // REC, the pads and anything unmapped go to the page as posted
-            // (REC's meaning is an open decision). The default onInput ignores them.
+            // The pads and anything unmapped go to the page as posted. The default
+            // onInput ignores them.
             break;
     }
     if (current_) {

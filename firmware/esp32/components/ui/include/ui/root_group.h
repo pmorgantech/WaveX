@@ -11,7 +11,7 @@ namespace wavex_ui {
  * One entry per menu item and per panel jump key. A jump
  * (UINavigator::jumpToRoot) unwinds to the main menu and pushes the group's
  * page; the navigator remembers which, and that is what the panel's jump
- * LEDs show. The Track key opens Project; the Mixer key opens the paged strip view.
+ * LEDs show. The Track key opens Track setup; the Mixer key opens the paged strip view.
  */
 enum class RootGroup : uint8_t {
     None = 0,  ///< at the main menu
@@ -37,7 +37,7 @@ inline const char* rootGroupName(RootGroup group) {
         case RootGroup::Voice:
             return "Voice";
         case RootGroup::Track:
-            return "Project";
+            return "Track";
         case RootGroup::Mixer:
             return "Mixer";
         case RootGroup::Settings:

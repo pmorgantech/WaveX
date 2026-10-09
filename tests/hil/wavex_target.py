@@ -288,51 +288,115 @@ class Esp32(Target):
             raise TargetError(f"esp32: softkey {label!r} has no geometry")
         return self.tap(*pt)
 
-    def open_menu(self, item):
-        """From the main menu, selects `item` by name via the encoder."""
-        self.home()
-        st = self.wait_state(page="Main_Menu")
-        # Mirrors kItems in ui_main_menu.cpp: the v2 grid's reading order
-        # (numbered 01..08), not the RootGroup enum order.
-        items = [
-            "Project",
-            "Mixer",
-            "Voice",
-            "Play",
-            "Sequencer",
-            "Sample",
-            "Settings",
-            "Diagnostics",
-        ]
-        if item not in items:
-            raise TargetError(f"unknown menu item {item!r}")
-        # Steer from wherever the highlight was left (the menu wraps, so
-        # there is no "go to top" gesture) to the wanted item, by encoder.
-        cur = int(st.get("selidx", "0"))
-        delta = items.index(item) - cur
+    # The root screen and its hubs, mirroring ui_mode_hubs.cpp (Voice/Preset
+    # roadmap Stage 7b): card labels in reading order, which the encoder walks.
+    ROOT_CARDS = ["Browse", "Edit", "Play", "Settings", "Diagnostics"]
+    HUBS = {
+        "Browse": (
+            "Browse_hub",
+            ["Presets", "Voices", "Samples", "Patterns", "Songs"]
+            + ["Projects", "Banks"],
+        ),
+        "Edit": (
+            "Edit_hub",
+            ["Preset", "Voice", "Sample", "Pattern", "Track"],
+        ),
+        "Play": ("Play_hub", ["Play", "Mixer", "Scenes"]),
+    }
+
+    def _choose_card(self, page, cards, card):
+        """On a menu page, walks the highlight to `card` and activates it."""
+        if card not in cards:
+            raise TargetError(f"unknown card {card!r} on {page}")
+        st = self.wait_state(page=page)
+        delta = cards.index(card) - int(st.get("selidx", "0"))
         if delta:
             self.enc(delta)
-            self.wait_state(sel=item)
+            self.wait_state(sel=card)
         self.key("SELECT")
-        st = self.wait_state(page=item.replace(" ", "_"), depth="2")
+
+    def open_root_card(self, card):
+        """Home, then one of the root's cards (a mode, Settings, ...)."""
+        self.home()
+        self._choose_card("Main_Menu", self.ROOT_CARDS, card)
+
+    def open_hub(self, mode):
+        """Home, then the Browse / Edit / Play hub; returns its STATE."""
+        self.open_root_card(mode)
+        page, _ = self.HUBS[mode]
+        return self.wait_state(page=page, depth="2")
+
+    def open_hub_card(self, mode, card):
+        """Root > mode hub > card, as the encoder and Select would.
+
+        An Edit card whose cursor object is empty is disabled with a reason
+        and Select does nothing: STATE then keeps page=Edit_hub with
+        selblocked=1, which is what a caller waiting for the page sees.
+        """
+        self.open_hub(mode)
+        page, cards = self.HUBS[mode]
+        self._choose_card(page, cards, card)
+        return self.state()
+
+    # Pages reached the way a user reaches them from a cold root. Voice and
+    # Sample use their panel jump keys: Edit > Voice needs a current Voice, and
+    # the SAMPLE key opens the whole Sample group (Manage / Browse / Edit /
+    # Record), which the Browse hub's Samples card deliberately does not.
+    _MENU_ROUTES = {
+        "Project": ("hub", "Edit", "Track", "Track_setup"),
+        "Mixer": ("hub", "Play", "Mixer", "Mixer"),
+        "Play": ("hub", "Play", "Play", "Play"),
+        "Sequencer": ("hub", "Edit", "Pattern", "Sequencer"),
+        "Voice": ("jump", "VOICE", None, "Voice"),
+        "Sample": ("jump", "SAMPLE", None, "Sample"),
+        "Settings": ("root", "Settings", None, "Settings"),
+        "Diagnostics": ("root", "Diagnostics", None, "Diagnostics"),
+    }
+
+    def open_menu(self, item):
+        """Opens a page by its old main-menu name, via the new navigation.
+
+        "Project" is now Track setup (Edit > Track); Level/Pan/Mute moved to
+        "Mixer" (Play > Mixer). The other names keep their pages.
+        """
+        route = self._MENU_ROUTES.get(item)
+        if route is None:
+            raise TargetError(f"unknown menu item {item!r}")
+        kind, first, card, page = route
+        if kind == "hub":
+            self.open_hub_card(first, card)
+            st = self.wait_state(page=page, depth="3")
+        elif kind == "root":
+            self.open_root_card(first)
+            st = self.wait_state(page=page, depth="2")
+        else:
+            self.home()
+            self.wait_state(page="Main_Menu")
+            self.key(first)
+            st = self.wait_state(page=page, depth="2")
         if item in ("Sample", "Settings"):
             st = self.wait_state(
                 page=item, tab=lambda tab: tab != "-", sk0="Back", sk0en="1"
             )
         return st
 
-    def open_voice_browser(self):
-        """Voice > Amp > Shift > Browse: the Voice browser for the Track.
+    def open_voice_browser(self, slot=128):
+        """Browse > Voices > Import... > From file...: the Voice file browser.
 
-        The Track page's Assign opens the Presets page (a Track plays a
-        Preset); the browser that loads a WXV/SFZ is reached from the Voice
-        editor. Amp is a stage whose Shift row has Browse.
+        Voice files are imported into a Voice Pool slot from the Voices page
+        (the Voice editor no longer has a Browse button). `slot` must be an
+        empty Pool slot, 1..128; Import is only offered on an empty one. This
+        browser's Load fills that slot - it no longer asks for a Track - so
+        callers that used to bind the loaded Voice straight to a Track now
+        also assign a Preset afterwards.
         """
-        self.open_menu("Voice")
-        self.page("TAB", "Amp")
-        self.key("SHIFT")
-        self.wait_state(shift=1)
-        self.softkey("Browse")
+        self.open_hub_card("Browse", "Voices")
+        self.wait_state(page="Voices", depth="3", poolready=1)
+        self.page("FOCUS", slot)
+        self.wait_state(poolfocus=slot)
+        self.softkey("Import...")
+        self.wait_state(sk3="From_file...")
+        self.softkey("From file...")
         return self.wait_state(page="Voice_Browser")
 
 

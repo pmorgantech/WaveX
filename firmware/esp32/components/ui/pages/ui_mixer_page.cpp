@@ -553,7 +553,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIMixerPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
     const bool ready = alive_ && strips_[selected_].model.Ready();
     keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
-    keys[1] = {"Project", [] { UINavigator::instance().jumpToRoot(RootGroup::Track); }};
+    keys[1] = {"Track", [] { UINavigator::instance().jumpToRoot(RootGroup::Track); }};
     keys[2] = {
         "Clear solos", [this] { clearSolos(); }, alive_ && mixerSolo.Active(), "No solo active"};
     keys[3] = {pan_focus_ ? "Pan -" : "Level -", [this] { adjust(-1); }, ready, "Reading settings"};

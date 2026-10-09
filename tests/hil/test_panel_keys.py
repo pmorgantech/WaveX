@@ -112,13 +112,33 @@ def test_track_keys_step_and_wrap(at_home):
 
 
 @pytest.mark.esp32
-def test_rec_and_pad_keys_are_seen_but_inert(at_home):
+def test_pad_keys_are_seen_but_inert_on_a_page_without_pads(at_home):
     esp = at_home
     st = esp.jump("Sample")
-    for name in ("REC", "PAD1", "PAD16"):
+    for name in ("PAD1", "PAD16"):
         esp.key(name)
         st = esp.wait_state(lastkey=name)
         assert st["page"] == "Sample" and st["depth"] == "2", st
+
+
+@pytest.mark.esp32
+def test_rec_arms_and_disarms_sequencer_record_from_any_page(at_home):
+    """REC is global (Stage 7b, decision 15): it arms live recording on the
+    current Track from a page that has no record state of its own, lights its
+    LED, and a second press disarms. It is never forwarded to the page."""
+    esp = at_home
+    esp.track(0)
+    st = esp.jump("Sample")
+    assert st["recarmed"] == "0", st
+    esp.key("REC")
+    st = esp.wait_state(lastkey="REC", recarmed=1)
+    assert st["page"] == "Sample" and st["depth"] == "2", st
+    if st.get("ledready") == "1":
+        esp.wait_state(ledrec=1)
+    esp.key("REC")
+    esp.wait_state(recarmed=0)
+    if st.get("ledready") == "1":
+        esp.wait_state(ledrec=0)
 
 
 @pytest.mark.esp32

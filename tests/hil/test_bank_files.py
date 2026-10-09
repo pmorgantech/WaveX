@@ -39,13 +39,9 @@ def _shift(esp, enabled):
 
 
 def _grid(esp):
-    """Project > Banks: the Preset grid of the open Bank."""
-    esp.open_menu("Project")
-    esp.wait_state(trackready=1)
-    _shift(esp, True)
-    esp.softkey("Banks")
+    """Browse > Banks: the Preset grid of the open Bank."""
+    esp.open_hub_card("Browse", "Banks")
     esp.wait_state(page="Banks", bankready=1)
-    _shift(esp, False)
 
 
 def _select(esp, slot, count=1, timeout=10.0):
@@ -154,13 +150,16 @@ def test_bank_save_import_copy_and_failure_isolation(
     values = (4, 8, 0, 1, 0.01, 0.125, 0.75)
     _lfo(daisy, 891001, int(state["revision"]), 0, values)
     _track(esp, 1, trackloaded=1)
+    esp.page("MIDI", 3)
+    esp.wait_state(trackready=1, midiin=3)
+    esp.open_menu("Mixer")
+    esp.page("SELECT", 1)
     for field, value, readback in (
-        ("MIDI", 3, "midiin"),
         ("LEVEL", 3900, "mixgain"),
         ("PAN", 12000, "mixpan"),
     ):
         esp.page(field, value)
-        esp.wait_state(trackready=1, mixready=1, **{readback: value})
+        esp.wait_state(mixready=1, **{readback: value})
     other_track = daisy.tracks()[1]
     daisy.note(1, 60)
     daisy.wait_state(voices=1)

@@ -13,6 +13,21 @@ versioning and release process.
 
 ### Added
 
+- Browse / Edit / Play root and global REC (Voice/Preset Stage 7b): the root
+  screen is now three large mode cards, Browse, Edit and Play, over compact
+  Settings and Diagnostics cards. Each mode opens a hub of destination cards.
+  Browse holds Presets, Voices, Samples (Manage and Browse), Patterns, Songs,
+  Projects and Banks. Edit holds Preset, Voice, Sample, Pattern and Track setup;
+  the Preset, Voice and Sample cards name the cursor's object ("Voice: V12 Kick")
+  and are dimmed, with the reason, while the cursor holds none. Play holds Play,
+  Mixer and Scenes. A menu card can now be blocked with a reason. The six jump
+  keys keep their legends and destinations. The REC panel key is global
+  sequencer record: from any page it arms live recording on the current Track
+  (a record target, then the live-record input mode) or disarms a record mode
+  that is on, is never forwarded to a page, does nothing while a Song plays or
+  the link is down, and its LED shows the armed mode on every page. Sampling
+  keeps its own Record control. The debug console STATE reply gains `recarmed`,
+  `ledrec`, and `selblocked` on menu pages. No wire change.
 - Global cursor and global transport (Voice/Preset Stage 7a): the ESP32 holds a
   current Preset and current Voice (slot plus the Daisy's boot-scoped identity)
   beside the current Track and Sample. Selecting a Track sets the Preset to the
@@ -105,6 +120,17 @@ versioning and release process.
 
 ### Changed
 
+- Pages split along Browse / Edit / Play lines (Voice/Preset Stage 7b). The
+  Project page is now Track setup: the Track grid, Preset Assign, MIDI input,
+  Program Change and the Track polyphony override; Track level, pan and mute are
+  the Mixer's, Banks, Project files and Presets browsing are Browse cards, and
+  Edit sound is the Edit hub's Voice card (the Mixer's Project key is now
+  Track). The Voice editor lost its Browse button and Shift key; Voice browsing
+  and import are on the Voices page (Import, then From file), and Sound
+  polyphony is only the Voice editor's Shift key. The Sample Manager's Edit key
+  now opens the Sample editor on the focused sample. The Sequencer's shifted
+  Patterns key and the SAMPLE key's four-tab group are unchanged. HIL helpers
+  and tests follow the new navigation; none of it has run on hardware.
 - Voice editors address the current Voice (Voice/Preset Stage 7a, protocol 24):
   the Voice edit, oscillator, LFO, modulation/envelope, Sound-scope allocation,
   Key Map, Pad Map, Pad Sound, sample-process and Voice save/rename/tags/map-mode

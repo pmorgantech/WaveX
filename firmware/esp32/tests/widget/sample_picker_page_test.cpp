@@ -4,6 +4,7 @@
 #include "ui/current_sample.h"
 #include "ui/current_track.h"
 #include "ui/ui_navigator.h"
+#include "ui/ui_sample_edit_page.h"
 #include "ui/ui_sample_manager_page.h"
 
 #include <algorithm>
@@ -14,6 +15,21 @@
 using namespace WaveX::Protocol;
 namespace wavex_ui {
 void statusStripCreate(lv_obj_t*) {}
+// The Manager's Edit softkey opens the Sample editor; a marker page stands in for it.
+class EditMarker : public UIPage {
+   public:
+    const char* name() const override { return "Sample edit"; }
+    void onEnter(lv_obj_t* parent) override { root_ = lv_obj_create(parent); }
+    void onExit() override {
+        lv_obj_delete(root_);
+        root_ = nullptr;
+    }
+};
+unsigned sample_editors_opened = 0;
+std::shared_ptr<UIPage> createSampleEditPage() {
+    ++sample_editors_opened;
+    return std::make_shared<EditMarker>();
+}
 }  // namespace wavex_ui
 namespace {
 uint16_t pixels[1280 * 720];
@@ -172,4 +188,33 @@ TEST_F(SamplePickerTest, InFlightPageCannotSelectAnOldRow) {
     Press(4);
     Press(1);
     EXPECT_EQ(wavex_ui::getCurrentSampleId(), 10u);
+}
+
+// Browse keeps the list, Assign and Unload; Edit hands the focused Sample to the Sample
+// editor by setting the cursor (Stage 7b), and Back returns to the list.
+TEST_F(SamplePickerTest, ManagerEditSetsTheSampleCursorAndOpensTheEditor) {
+    wavex_ui::UINavigator::instance().pop();  // the picker page from SetUp
+    auto manager = std::make_shared<wavex_ui::UISampleManagerPage>();
+    wavex_ui::UINavigator::instance().push(manager);
+    for (int i = 0; i < 40; ++i) {
+        ticks += 50;
+        lv_timer_handler();
+    }
+    const auto normal = manager->getSoftkeys();
+    EXPECT_EQ(normal[1].label, "Assign");
+    EXPECT_EQ(normal[2].label, "Unload");
+    const auto shifted = manager->getShiftedSoftkeys();
+    ASSERT_EQ(shifted[3].label, "Edit");
+    wavex_ui::setCurrentSampleId(0);
+    wavex_ui::sample_editors_opened = 0;
+    shifted[3].onPress();
+    EXPECT_NE(wavex_ui::getCurrentSampleId(), 0u);
+    EXPECT_EQ(wavex_ui::sample_editors_opened, 1u);
+    EXPECT_STREQ(wavex_ui::UINavigator::instance().active()->name(), "Sample edit");
+    wavex_ui::UINavigator::instance().pop();  // Back from the editor
+    EXPECT_EQ(wavex_ui::UINavigator::instance().active(), manager);
+    wavex_ui::UINavigator::instance().pop();
+    page.reset();
+    page = std::make_shared<wavex_ui::UISampleManagerPage>(true);
+    wavex_ui::UINavigator::instance().push(page);  // TearDown pops it
 }

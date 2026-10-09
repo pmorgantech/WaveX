@@ -20,6 +20,7 @@ using namespace WaveX::Protocol;
 // State behind the transport stubs (the global PLAY_STOP key).
 std::vector<SeqTransportMessage> transport_sent;
 std::vector<SeqPatternRequestMessage> page_requests;
+std::vector<SeqSlotEditMessage> slot_edits;
 bool link_alive = true;
 bool transport_playing = false;
 bool slot_page_ready = false;
@@ -74,6 +75,7 @@ class InputDispatcherTest : public ::testing::Test {
         setCurrentTrack(0);
         transport_sent.clear();
         page_requests.clear();
+        slot_edits.clear();
         link_alive = true;
         transport_playing = false;
         slot_page_ready = false;
@@ -138,6 +140,10 @@ bool inter_mcu_get_seq_slot_page(SeqSlotPageMessage* out) {
     if (slot_page_ready)
         *out = slot_page;
     return slot_page_ready;
+}
+esp_err_t inter_mcu_send_seq_slot_edit(const SeqSlotEditMessage& message) {
+    slot_edits.push_back(message);
+    return ESP_OK;
 }
 esp_err_t inter_mcu_request_seq_slot_page(const SeqPatternRequestMessage& request) {
     page_requests.push_back(request);
@@ -209,9 +215,12 @@ InputEvent keyPress(PanelKey key) {
     event.source_id = static_cast<uint8_t>(key);
     return event;
 }
-void provideSettings(uint32_t request_id, uint16_t tempo, uint8_t clock, uint8_t mode) {
+void provideSettings(
+    uint32_t request_id, uint16_t tempo, uint8_t clock, uint8_t mode, uint8_t read_only = 0) {
     slot_page = SeqSlotPageMessage{};
     slot_page.epoch = 1;
+    slot_page.pattern = 5;
+    slot_page.read_only = read_only;
     slot_page.page.request_id = request_id;
     slot_page.page.valid = 1;
     slot_page.page.tempo_bpm_x100 = tempo;
@@ -259,12 +268,108 @@ TEST_F(InputDispatcherTest, PlayStopWaitsForSettingsWhenNoneAreKnown) {
     EXPECT_FALSE(transportPlayPending());
 }
 
-TEST_F(InputDispatcherTest, PlayStopDoesNothingWithTheLinkDownAndRecStillGoesToThePage) {
+TEST_F(InputDispatcherTest, PlayStopDoesNothingWithTheLinkDown) {
     link_alive = false;
     ASSERT_TRUE(input.post(keyPress(PanelKey::PlayStop)));
-    ASSERT_TRUE(input.post(keyPress(PanelKey::Rec)));
     input.processAll();
     EXPECT_TRUE(transport_sent.empty());
     EXPECT_TRUE(page_requests.empty());
-    EXPECT_EQ(page->events.size(), 1u);  // REC is forwarded, not assigned
+    EXPECT_TRUE(page->events.empty());
+}
+
+// REC is global sequencer record (decision 15): the Notes page's two messages, from any
+// page, and never forwarded to the page.
+TEST_F(InputDispatcherTest, RecArmsLiveRecordOnTheCurrentTrackFromAnyPage) {
+    setCurrentTrack(6);
+    provideSettings(88, 9000, SEQ_CLOCK_INTERNAL, SEQ_INPUT_PLAY);
+    ASSERT_TRUE(input.post(keyPress(PanelKey::Rec)));
+    input.processAll();
+    ASSERT_EQ(slot_edits.size(), 1u);
+    EXPECT_EQ(slot_edits[0].edit.op, SEQ_OP_RECORD_TARGET);
+    EXPECT_EQ(slot_edits[0].edit.track, 6);  // the current Track, not Track 1
+    EXPECT_EQ(slot_edits[0].epoch, 1u);      // scoped to the Pattern the settings came from
+    EXPECT_EQ(slot_edits[0].pattern, 5);
+    ASSERT_EQ(transport_sent.size(), 1u);
+    EXPECT_EQ(transport_sent[0].command, SEQ_TRANSPORT_CONFIGURE);
+    EXPECT_EQ(transport_sent[0].input_mode, SEQ_INPUT_LIVE_RECORD);
+    EXPECT_EQ(transport_sent[0].tempo_bpm_x100, 9000);
+    EXPECT_TRUE(recordArmed());         // the REC LED follows at once
+    EXPECT_TRUE(page->events.empty());  // the key never reached the page
+}
+
+TEST_F(InputDispatcherTest, RecDisarmsARecordModeAndLeavesTheTransportAlone) {
+    provideSettings(89, 12000, SEQ_CLOCK_INTERNAL, SEQ_INPUT_STEP_RECORD);
+    transport_playing = true;
+    ASSERT_TRUE(input.post(keyPress(PanelKey::Rec)));
+    input.processAll();
+    EXPECT_TRUE(slot_edits.empty());  // nothing to retarget when disarming
+    ASSERT_EQ(transport_sent.size(), 1u);
+    EXPECT_EQ(transport_sent[0].command, SEQ_TRANSPORT_CONFIGURE);  // not STOP
+    EXPECT_EQ(transport_sent[0].input_mode, SEQ_INPUT_PLAY);
+    EXPECT_FALSE(recordArmed());
+}
+
+TEST_F(InputDispatcherTest, RecPressedTwiceArmsThenDisarms) {
+    provideSettings(90, 12000, SEQ_CLOCK_INTERNAL, SEQ_INPUT_PLAY);
+    ASSERT_TRUE(input.post(keyPress(PanelKey::Rec)));
+    input.processAll();
+    ASSERT_TRUE(input.post(keyPress(PanelKey::Rec)));
+    input.processAll();
+    ASSERT_EQ(transport_sent.size(), 2u);
+    EXPECT_EQ(transport_sent[0].input_mode, SEQ_INPUT_LIVE_RECORD);
+    EXPECT_EQ(transport_sent[1].input_mode, SEQ_INPUT_PLAY);
+    EXPECT_FALSE(recordArmed());
+}
+
+TEST_F(InputDispatcherTest, RecWaitsForSettingsWhenNoneAreKnown) {
+    setCurrentTrack(2);
+    ASSERT_TRUE(input.post(keyPress(PanelKey::Rec)));
+    input.processAll();
+    EXPECT_TRUE(transport_sent.empty());
+    ASSERT_EQ(page_requests.size(), 1u);
+    EXPECT_TRUE(transportRecordPending());
+    EXPECT_FALSE(transportPlayPending());
+    provideSettings(page_requests[0].request_id, 10100, SEQ_CLOCK_MIDI, SEQ_INPUT_PLAY);
+    input.processAll();
+    ASSERT_EQ(slot_edits.size(), 1u);
+    EXPECT_EQ(slot_edits[0].edit.track, 2);
+    ASSERT_EQ(transport_sent.size(), 1u);
+    EXPECT_EQ(transport_sent[0].input_mode, SEQ_INPUT_LIVE_RECORD);
+    EXPECT_EQ(transport_sent[0].clock_source, SEQ_CLOCK_MIDI);
+    EXPECT_FALSE(transportRecordPending());
+}
+
+TEST_F(InputDispatcherTest, RecIsRefusedWhileASongPlaysAndWithTheLinkDown) {
+    provideSettings(91, 12000, SEQ_CLOCK_INTERNAL, SEQ_INPUT_PLAY, 1);
+    ASSERT_TRUE(input.post(keyPress(PanelKey::Rec)));
+    input.processAll();
+    EXPECT_TRUE(slot_edits.empty());
+    EXPECT_TRUE(transport_sent.empty());
+    EXPECT_FALSE(recordArmed());
+
+    resetTransportControl();
+    link_alive = false;
+    ASSERT_TRUE(input.post(keyPress(PanelKey::Rec)));
+    input.processAll();
+    EXPECT_TRUE(slot_edits.empty());
+    EXPECT_TRUE(transport_sent.empty());
+    EXPECT_TRUE(page_requests.empty());
+    EXPECT_TRUE(page->events.empty());  // still not forwarded
+}
+
+TEST_F(InputDispatcherTest, PlayStopAndRecDoNotDisturbEachOther) {
+    provideSettings(92, 9500, SEQ_CLOCK_INTERNAL, SEQ_INPUT_PLAY);
+    ASSERT_TRUE(input.post(keyPress(PanelKey::Rec)));
+    ASSERT_TRUE(input.post(keyPress(PanelKey::PlayStop)));
+    input.processAll();
+    ASSERT_EQ(transport_sent.size(), 2u);
+    EXPECT_EQ(transport_sent[0].command, SEQ_TRANSPORT_CONFIGURE);
+    EXPECT_EQ(transport_sent[1].command, SEQ_TRANSPORT_PLAY);
+    EXPECT_EQ(transport_sent[1].input_mode, SEQ_INPUT_LIVE_RECORD);  // PLAY keeps the armed mode
+}
+
+TEST_F(InputDispatcherTest, PadKeysStillGoToThePage) {
+    ASSERT_TRUE(input.post(keyPress(PanelKey::Pad1)));
+    input.processAll();
+    EXPECT_EQ(page->events.size(), 1u);
 }

@@ -22,6 +22,7 @@ set(COMPONENT_SRCS
     "src/ui_api.cpp"
     "src/ui_busy_overlay.cpp"
     "src/ui_main_menu.cpp"
+    "src/ui_mode_hubs.cpp"
     "pages/ui_midi_settings_page.cpp"
     "src/panel_key.cpp"
     "src/ui_menu_page.cpp"

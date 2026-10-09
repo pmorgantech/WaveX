@@ -12,9 +12,14 @@ def _poly(esp, scope, **expected):
     esp.open_menu("Project")
     esp.page("SELECT", 1)
     esp.wait_state(trackready=1, track=0)
-    esp.key("SHIFT")
-    esp.wait_state(shift=1)
-    esp.softkey("Sound poly" if scope == 0 else "Track poly")
+    if scope == 0:
+        # The Voice's own cap moved to the Voice editor (Stage 7b): selecting
+        # the Track moved the cursor to its Voice, and Shift > Polyphony there
+        # edits the current Voice. The Track override stays on Track setup.
+        esp.open_menu("Voice")
+        esp.key("SHIFT")
+        esp.wait_state(shift=1)
+    esp.softkey("Polyphony")
     return esp.wait_state(allocready=1, allocscope=scope, **expected)
 
 

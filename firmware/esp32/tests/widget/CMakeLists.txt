@@ -270,6 +270,8 @@ foreach(test_source IN LISTS widget_tests)
                 ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/multi_touch_input.cpp)
         elseif(test_name STREQUAL "sample_picker_page_test")
             set(WAVEX_PAGE_SOURCE ui_sample_manager_page.cpp)
+            # ui_sample_edit_page.h (the Edit softkey's destination) includes through here.
+            target_include_directories(${test_name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui)
             target_sources(${test_name} PRIVATE
                 ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/current_sample.cpp)
         elseif(test_name STREQUAL "usb_storage_page_test")
@@ -306,6 +308,26 @@ foreach(test_source IN LISTS widget_tests)
             ${MAIN_MENU_FONTS})
         target_include_directories(${test_name} PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/stubs
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/include)
+    endif()
+
+    if(test_name STREQUAL "mode_hubs_test")
+        file(GLOB MODE_HUBS_FONTS
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/fonts/wavex_mono_*.c)
+        # The root screen and the three hubs, with every page factory they open stubbed
+        # in the test: what is asserted is which factory a card calls and whether it is
+        # blocked, not the pages themselves.
+        target_sources(${test_name} PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/ui_mode_hubs.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/ui_menu_page.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/current_sample.cpp
+            ${WAVEX_CHROME_SOURCES}
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/ui_controls.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/styles/ui_theme.cpp
+            ${MODE_HUBS_FONTS})
+        target_include_directories(${test_name} PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/stubs
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/include)
     endif()
 

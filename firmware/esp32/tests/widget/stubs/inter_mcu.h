@@ -38,6 +38,7 @@ bool inter_mcu_get_track_state(WaveX::Protocol::TrackStateMessage*);
 esp_err_t inter_mcu_send_track_op(uint8_t, uint8_t, uint16_t);
 esp_err_t inter_mcu_set_track_mix(const WaveX::Protocol::MixOpMessage&);
 esp_err_t inter_mcu_request_sample_meta_page(uint16_t, uint8_t);
+bool inter_mcu_get_sample_pool_count(uint16_t*, uint32_t);
 esp_err_t inter_mcu_request_sample_mem_status();
 uint32_t inter_mcu_sample_pool_revision();
 uint32_t inter_mcu_sample_cache_revision();

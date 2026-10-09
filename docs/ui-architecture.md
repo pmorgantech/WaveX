@@ -70,11 +70,18 @@ offline backend. Context refresh requests run only while the menu is visible.
 
 ## Navigation structure
 
-- **Sample:** Browse, Edit, Manage, Record.
+Every page belongs to one of three modes (see [Root, modes and hubs](#root-modes-and-hubs-voicepreset-stage-7b)):
+Browse, Edit or Play, with Settings and Diagnostics outside them. The panel's
+jump keys open the pages below directly.
+
+- **Sample:** Manage, Browse, Edit, Record (the SAMPLE key's group). The Browse
+  hub's Samples card shows only Manage and Browse; Edit has its own card.
 - **Play:** Pads and Keys share note lifecycle and live parameters; Arp edits
   the selected Track's performance mode.
 - **Voice:** Sample, Env, Amp, Filter, Mod, LFO, Tags.
-- **Project:** all sixteen Tracks as a 4x4 card grid, Voice assignment, MIDI input, Track level, pan/balance and mute for the selected Track.
+- **Track setup** (the TRACK key; formerly Project): all sixteen Tracks as a 4x4
+  card grid, the selected Track's Preset assignment, MIDI input, Program Change
+  enable and the Track polyphony override. Level, pan and mute are the Mixer's.
 - **Settings:** Display, Storage, MIDI, System, Calibrate, Pots, Global LFO.
   Settings rows are two-column row cards whose control follows the row's kind
   and range (toggle, segmented, stepper, text or chip; unimplemented rows are
@@ -110,13 +117,66 @@ offline backend. Context refresh requests run only while the menu is visible.
   replies without replaying erasure. See [card maintenance](features/inter-mcu-protocol.md#card-maintenance).
 - **Diagnostics:** ESP32, Daisy, Audio, Link, Storage, MIDI, Panel.
 
-`ui_main_menu.cpp` registers root groups and their factories, and draws the
-root menu as a 4x2 grid of cards (number chip, title, purpose, live context
-line with a health dot; the selected card carries the accent border). The
-root row's softkeys are Open (primary) plus Patterns, Songs, Voices and
-Presets shortcuts; Shift swaps Open for Scenes and adds Project files. A menu
-pushed below the root keeps the generic Back/Select row. `ui_navigation_integration.cpp` bootstraps the root and active input
-context.
+`ui_navigation_integration.cpp` registers the root-group factories (the jump keys'
+pages) and bootstraps the root and active input context; `ui_mode_hubs.cpp` builds
+the root and its three hubs; `ui_main_menu.cpp` keeps the tab groups (Sample, the
+Browse hub's Samples, Settings) and the Display settings tab.
+
+### Root, modes and hubs (Voice/Preset Stage 7b)
+
+One job per screen: no page mixes browsing, editing and playback. The cursor
+(current Track, Preset, Voice and Sample, [Stage 7a](#global-cursor-and-header-chips-voicepreset-stage-7a)) is the context a
+page acts on, and the most used actions have hardware (the jump keys, PLAY_STOP,
+REC).
+
+**Root.** Three large mode cards, **Browse**, **Edit** and **Play**, over a row of
+two compact cards, **Settings** and **Diagnostics** (the latter with the link
+health dot). The mode cards open a hub; Settings and Diagnostics jump like their
+panel keys. The root's softkeys are Open (primary) plus Patterns, Voices and
+Presets shortcuts; there is no Shift row. Selection is by encoder or touch, as
+for every `UIMenuPage`.
+
+**Hubs** are `UIMenuPage`s in the existing card style (number chip, title,
+purpose, live context). Back from a hub is the root, and Back from a hub card's
+page is the hub: cards push their pages. A card can be **blocked**: it is drawn
+dimmed, shows the reason in place of its context line and ignores Select, Enter
+and touch. The debug console reports `selblocked` for the highlighted card.
+
+| Hub | Cards | Notes |
+|---|---|---|
+| Browse | Presets, Voices, Samples, Patterns, Songs, Projects, Banks | Lists that set the cursor and organise objects. Samples is the Manage and Browse tabs of the Sample pages. Projects is Project files. Never blocked. |
+| Edit | Preset, Voice, Sample, Pattern, Track | One editor per object type. Preset, Voice and Sample show the cursor object they will open ("Voice: V12 Kick") and are disabled with a reason ("No Voice selected") while the cursor holds none. Pattern is the Sequencer grid. Track is Track setup. |
+| Play | Play, Mixer, Scenes | The performance surface: pads, keys and arp; Track mix; Scene recall. |
+
+The six jump keys (SAMPLE, PLAY, VOICE, TRACK, MIXER, SETTINGS) keep their legends
+and destinations; they unwind to the root and open the page directly, so Back from
+a jumped page is the root. Sequencer and Diagnostics have no key.
+
+**Where actions moved.**
+
+| Action | Was | Now |
+|---|---|---|
+| Track level, pan, mute | Project page detail row | Mixer (Play hub) |
+| Banks | Project → Shift → Banks | Browse → Banks |
+| Presets (browse) | Project → Shift → Presets | Browse → Presets (Assign stays on Track setup) |
+| Project files | Project → Files; root Shift → Project files | Browse → Projects |
+| Scenes | root Shift → Scenes | Play → Scenes |
+| Songs | root card softkey | Browse → Songs |
+| Edit sound | Project → Edit sound | Edit → Voice, or the VOICE key |
+| Sound polyphony | Project → Shift → Sound poly | Voice editor → Shift → Polyphony |
+| Voice browse and import | Voice tab strip Browse button, Voice Shift → Browse | Browse → Voices (Import, From file) |
+| Edit a Sample | Sample Manager sets the cursor, then the Edit tab | Sample Manager → Shift → Edit sets the cursor and opens the Sample editor; also Edit → Sample |
+| REC | page-local (Sequencer lit it) | global sequencer record, below |
+
+**REC** (`ui/transport_control.h`, dispatched in `InputDispatcher` like PLAY_STOP)
+arms or disarms live sequencer recording on the current Track from any page and is
+never forwarded to a page. It sends the Notes page's two messages: a record target
+on the current Track, then the input mode (live record, or play when a record mode
+is already on), using the newest sequencer session settings and the same
+short wait as PLAY. It does nothing with the link down or while a Song is playing
+(read-only). The REC LED shows the armed record mode on every page. Sampling's
+Record is its own control on the Sample pages. The console STATE reply carries
+`recarmed` and `ledrec`.
 
 Use `UITabHostPage` for independent existing pages, such as Sample and
 Settings. It lazily enters the selected child and exits it when switching
@@ -138,22 +198,20 @@ raises `LV_EVENT_VALUE_CHANGED` only when the tab actually changes;
 the strip on every page change, and a page without a tab group may populate
 it directly (`headerTabs().set()`) when its "tabs" are views of one thing.
 
-Voice Browser loads WXI/SFZ sounds. The root menu's **Voices** key opens
-[Sounds](#sounds-ui-v3-2026-10-07), the Pool page; its **Presets** key opens
-[Presets](#presets-voicepreset-stage-6b-2026-10-09), the Preset Pool page. Its Banks key and
-Project → Shift → Banks open [Banks](#banks-ui-v3-2026-10-07), the Preset grid
-of the open Bank, whose Shift → Presets key returns. The earlier Bank Manager
+The Voice Browser loads WXV/SFZ Voices into a Pool slot. The Browse hub's **Voices**
+card opens [Sounds](#sounds-ui-v3-2026-10-07), the Pool page; **Presets** opens
+[Presets](#presets-voicepreset-stage-6b-2026-10-09), the Preset Pool page; **Banks**
+opens [Banks](#banks-ui-v3-2026-10-07), the Preset grid of the open Bank, whose
+Shift → Presets key returns. The earlier Bank Manager
 page and its slot tools (Store copy, Clear copy, slot copy/move) were retired
 with Bank 3.0 (Stage 6c, 2026-10-09); Open, New and Save copy live on the Banks
 grid ([Bank persistence](features/bank-persistence.md#retired-features)). The
 Recall and Preload keys were retired on 2026-10-07; Presets load from the
 Banks grid.
 
-Project replaces the Performance root label and owns the existing Track/mixer setup.
-Track setup remains globally accessible; it is not nested under Sequencer.
-The existing logical Track panel jump opens Project; Mixer opens its own strip view. Further
-Bank, Scene and Song work is tracked in the
-[roadmap](roadmap.md#composition-and-performance-workflows).
+Track setup (the TRACK key) owns the per-Track setup and is not nested under
+Sequencer; Mixer opens its own strip view. Further Bank, Scene and Song work is
+tracked in the [roadmap](roadmap.md#composition-and-performance-workflows).
 
 ## Page contract and lifetime
 
@@ -440,7 +498,7 @@ Never call LVGL from an ISR or hold a UI lock across long file/link waits.
    declarations in `include/ui/`.
 2. Create widgets in `onEnter()`; release listeners, timers and owned
    resources in `onExit()`.
-3. Register a factory in `ui_navigation_integration.cpp`, then expose it as a root item
+3. Register a factory in `ui_navigation_integration.cpp`, then expose it as a card on its mode hub (`ui_mode_hubs.cpp`)
    or tab child through the existing navigation model.
    The navigator owns the resulting page; do not add a global page pointer.
 4. Bind labels, dimensions and fonts through `styles/ui_theme.h`.
@@ -499,7 +557,7 @@ Do not copy those task lists into this reference.
 
 ## Touch sequencing and kits
 
-Sequencer is a main-menu root page with a paged four-Track/sixteen-step grid:
+Sequencer (Edit → Pattern) is a root page with a paged four-Track/sixteen-step grid:
 a row of seven parameter cards (the four encoder-bound ones badged E1-E4)
 above row-label cards and flat step cells whose fill, lock dot and
 playhead/held/cursor borders each repaint only the cells that change. The
@@ -514,7 +572,7 @@ require physical panel wiring.
 
 ## Mixer page
 
-Mixer is available from the main menu and the logical Mixer jump key. It shows
+Mixer is available from the Play hub and the logical Mixer jump key. It shows
 eight Track strips plus master; the two halves (Tracks 1-8 / 9-16) are header
 tab chips. Each strip is a card with a colour rail (accent on the selected
 Track), the bound Voice name, a pan marker, the fader beside its peak
@@ -539,55 +597,43 @@ data clears, and unchanged levels do not redraw. Rendering/touch and callback ti
 
 <a id="performance-page"></a>
 
-## Project page
+## Track setup page
 
-Project (formerly Performance/Track) shows all sixteen Tracks as cards (number,
-bound Voice, channel, mute chip and a peak meter from the same meter lease
-the Mixer renews) and reads the selected Track's binding and MIDI input from the
-Daisy; bindings for the other cards refresh round-robin, one request per tick.
-Level and mute are read for the selected Track only. The selected Track's row of
-cards is a MIDI stepper, level and pan tiles and a mute toggle, each with its
-encoder badge. A selection change invalidates old readback; request
-ids reject late replies, and controls remain unavailable until current data
-arrives. Omni and Off are explicit choices alongside MIDI channels 1-16.
-Internal pads and sequencer steps continue to address their Track directly.
-The focused two-board HIL verifies routing, external setting refresh and
-preservation of another Track's held note. Physical panel operation remains
-a separate roadmap gate.
+Track setup (formerly Project; Edit hub → Track, or the TRACK key) shows all
+sixteen Tracks as cards (number, bound Preset, channel and a peak meter from the
+same meter lease the Mixer renews) and reads the selected Track's binding and MIDI
+input from the Daisy; bindings for the other cards refresh round-robin, one request
+per tick. The selected Track's row of cards is a MIDI stepper, a Program Change
+toggle and the Track's Preset name, each with its encoder badge. A selection change
+invalidates old readback; request ids reject late replies, and controls remain
+unavailable until current data arrives. Omni and Off are explicit choices alongside
+MIDI channels 1-16. Internal pads and sequencer steps continue to address their
+Track directly. The focused two-board HIL verifies routing, external setting
+refresh and preservation of another Track's held note. Physical panel operation
+remains a separate roadmap gate.
 
-The selected Track also exposes Track level, pan/balance and mute through the existing
-mixer operations. Correlated mixer readback reports the Daisy foreground's
-accepted targets; its existing handoff applies them at the next audio block.
-Mix settings remain independent of Instrument trim and replacement.
-An edit retains the last confirmed display while blocking another edit until
-readback. Track switches and link loss invalidate the old snapshot.
-Tap or drag a control to focus it; encoder click cycles MIDI, level, pan/balance and mute,
-with encoder rotation and the minus/plus softkeys adjusting the focus.
-Assign opens [Presets](#presets-voicepreset-stage-6b-2026-10-09) for the
-selected Track (a Track plays a Preset, not a Voice), where the Assign picker
-names what the Track plays now and asks before replacing it; Shift → Presets
-opens the same page for browsing. Edit sound opens the selected Track's Voice
-editor on its first Voice. Scene recall is
-still Phase 5; Project device save/load remains a separate persistence task.
-This change is compile/host verified; panel rendering and audio checks remain
-open in the roadmap.
+Tap or drag a control to focus it; encoder click cycles MIDI and Program Change,
+with encoder rotation adjusting the focus. Softkeys: **Assign** opens
+[Presets](#presets-voicepreset-stage-6b-2026-10-09) for the selected Track (a Track
+plays a Preset, not a Voice), where the picker names what the Track plays now and
+asks before replacing it; **Polyphony** opens the Track allocation override;
+**Program** toggles Program Change. Level, pan and mute left this page for the
+[Mixer](#mixer-page); Banks, Presets browsing and Project files left for the Browse
+hub, and Edit sound for the Edit hub.
 
-### Voice Browser (as built, 2026-09-11)
+### Voice Browser (as built, 2026-09-11; moved 2026-10-09)
 
-Voice exposes a visible **Browse** button beside its editor tabs, including
-Osc and Tags; the main-menu card reads **Browse / Edit sound**. The button is a
-navigation action, not an editor stage, and retains the editor's pending-update
-leave guard. Its 128×64 touch target uses a 64 px Voice tab strip; editor
-content is reduced by 8 px. Project → Assign and the existing Voice shifted
-Browse shortcut also open the dedicated Voice Browser (Osc's shifted key
-remains playback selection). It reuses the existing browser lifecycle with
-independent directory and selection state, initially `/wavex/voices`.
+Voice browsing and import are Browse mode's: the Voice editor has no Browse button
+beside its tabs and no Browse softkey, and its tab strip is the full width. The
+Voices page (Browse → Voices) opens the browser from **Import...** on an empty slot,
+then **From file...**, targeting that slot. The browser reuses the existing
+lifecycle with independent directory and selection state, initially `/wavex/voices`.
 Later visits restore the last confirmed folder and selection.
-The Daisy filters WXI/SFZ before pagination; Sample → Browse
-lists WAV files. Saved opens /wavex/voices, Root opens /. Selecting an
-Voice inspects its referenced samples; Load asks for the target Track and
-confirmation before replacement. The kit HIL test recalls its saved WXI through
-this flow and checks cancellation and preserved pad overrides.
+The Daisy filters WXV/SFZ before pagination; Sample → Browse
+lists WAV files. Saved opens /wavex/voices, Root opens /. Selecting a
+Voice inspects its referenced samples; Load asks for confirmation before it fills
+the slot. (The Track-targeting browser variant has no caller since the Voice
+editor lost its Browse button; Tracks get Voices through a Preset.)
 
 The Daisy retains terminal load/probe results until the transport queue accepts
 them; new cursor probes cannot displace a completed load. The browser admits
@@ -739,7 +785,7 @@ manual mute has priority, and clearing Solo retains edits made while soloed.
 
 ### Project files
 
-The Project page's **Files** softkey opens named Save copy/Load/New.
+Browse → Projects opens named Save copy/Load/New.
 Load and New require explicit confirmation of unsaved-state replacement.
 The page polls correlated retained backend status, disables actions on stale
 readback and keeps long jobs pending without replaying mutations. Successful
@@ -812,8 +858,8 @@ cards fill with the accent). Cards show the slot number, the Preset name or
 "-> PRESET n" after an Add moved that Preset. The inspector shows the Bank name,
 how many Presets are selected out of how many the Bank holds, sample memory in use
 (polled `MSG_STATUS` sample memory) and the last result, or during a confirmation
-the Tracks that will switch Presets. The page is opened from the Track page's
-Banks key, Project → Shift → Banks, or the Presets page (Import).
+the Tracks that will switch Presets. The page is opened from the Browse hub's Banks
+card or the Presets page (Import).
 
 | Key | Normal | Shift |
 |---|---|---|
@@ -1059,7 +1105,7 @@ from the UI task's notice pass. The debug console STATE reply carries `cpreset`,
 
 **PLAY_STOP** is global (`ui/transport_control.h`, dispatched in
 `InputDispatcher`): it starts or stops the sequencer from any page and is never
-forwarded to a page. REC is unchanged.
+forwarded to a page. REC is global as well since Stage 7b (above).
 
 ### Oscillator playback selection
 

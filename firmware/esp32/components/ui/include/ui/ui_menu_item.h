@@ -14,7 +14,7 @@ namespace wavex_ui {
 /// contents - "Play" is a place, "Play / Track 1" is a decision you can check
 /// without opening it.
 ///
-/// `context` and `ok` are polled about once a second while the menu is on
+/// `context`, `ok` and `blocked` are polled about once a second while the menu is on
 /// screen, so they must be cheap and must not block. Leave them empty when
 /// there is no honest answer: a row with no context simply shows none, which
 /// is correct, where a plausible-looking placeholder is not.
@@ -29,6 +29,11 @@ struct MenuItem {
     // (root_group.h / panel_key.h); empty leaves the corner blank rather
     // than inventing one.
     std::string hint;
+    // Why this item cannot be opened right now, or empty when it can. A blocked
+    // card is drawn dimmed, shows this text in place of its context line, and
+    // ignores activation: the Edit hub's cards are blocked while the cursor
+    // holds nothing for them to open. Polled with `context`, so also cheap.
+    std::function<std::string()> blocked;
 };
 
 }  // namespace wavex_ui

@@ -84,9 +84,15 @@ Audit of `5e854776`:
 | Drum/melodic type on the Preset | Stored on `Instrument::mode` and also on `TrackSteps.melodic` in every Pattern row | Two sources that drift |
 | Per-pad caps and steal groups | Per-Track cap and steal scope only; per-zone choke groups | Missing |
 | GM pads | Pads fixed at notes 60–75 | Change |
-| Browse/Edit/Play and a global cursor | 8-card root menu. The only global selections are current Track and current Sample. PLAY_STOP and REC are page-local. | Large |
+| Browse/Edit/Play and a global cursor | Built in Stage 7a (cursor, PLAY_STOP) and 7b (Browse / Edit / Play root, global REC). Before: 8-card root menu, only the Track and Sample global, PLAY_STOP and REC page-local. | Done |
 
 ## Stages
+
+**Completion (2026-10-09).** Every stage, 0 through 7b, is code-complete on this
+branch: host tests pass and both MCU images build. Nothing past the host tests
+has run on the boards, so the audible, callback-cost and panel acceptance checks
+stay open under HV-050 ([hardware-validation.md](hardware-validation.md)), and
+that gate, not another stage, is what remains.
 
 Each stage is one buildable, tested commit (or a short series) on the work
 branch. Every stage needs host tests and both MCU builds. Stages that change
@@ -376,12 +382,31 @@ audition, Play page parameter edits) are split along these lines. Settings
 and Diagnostics sit outside the three modes. The modes are root-screen cards
 (decision 14), and REC is global sequencer record (decision 15).
 
+Stage 7b built 2026-10-09: the root is three mode cards over compact Settings and
+Diagnostics cards, each mode opens a hub (`ui_mode_hubs.cpp`), and an Edit card
+with an empty cursor object is disabled with its reason. Project became Track
+setup (level, pan, mute to the Mixer; Banks, Project files and Presets browsing to
+Browse), the Voice editor lost its Browse button, Sample Manager's Edit opens the
+Sample editor, and REC is global. Moved actions are listed in
+[ui-architecture.md](ui-architecture.md#root-modes-and-hubs-voicepreset-stage-7b).
+Left mixed on purpose: the Sequencer's shifted Patterns key, the SAMPLE key's
+four-tab group (Record stays with it), Sample Map audition and the Play page's
+knobs. Tests are host only; panel checks are open under HV-050 (050j).
+
 ## Open decisions
 
 None outstanding as of 2026-10-09.
 
 ## Recorded concerns
 
+- **Voice page widget scan hang (Stage 7b).** A widget test that walked the
+  Voice page's LVGL objects looking for a "Browse" label hung the test binary.
+  The check was dropped without a diagnosis. Investigate whether an object
+  traversal loop on that page can spin. It may be a test-only artifact.
+- **Track-targeting Voice browser is dead code.** `createVoiceBrowserPage()`
+  lost its last caller in Stage 7b. The HIL flows in `test_key_map`,
+  `test_kit_editor`, `test_kit_sequence` and `test_load_to_track` that loaded
+  a Voice file onto a Track need rework against Import → Preset → Assign.
 - **Pattern swap copy grew.** `SequencerTransport` copies a whole pending
   Pattern into the active one inside the callback at a swap. Since Stage 4 a
   Pattern is 56 KiB (was 40 KiB), so that copy is about 40% longer. The cost

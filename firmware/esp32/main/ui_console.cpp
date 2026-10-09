@@ -30,7 +30,9 @@
 #include "ui/current_track.h"
 #include "ui/input_dispatcher.h"
 #include "ui/panel_key.h"
+#include "ui/panel_led.h"
 #include "ui/rotated_scanout.h"
+#include "ui/transport_control.h"
 #include "ui/ui_entry_profile.h"
 #include "ui/ui_navigator.h"
 #include "ui/ui_screenshot.h"
@@ -645,6 +647,17 @@ void serve_state(int32_t seq) {
     len = AppendKv(s_reply, sizeof(s_reply), len, "leddriver", wavex_panel::BackendName());
     len = AppendKvInt(s_reply, sizeof(s_reply), len, "ledready", leds.ready && leds.applied);
     len = AppendKvInt(s_reply, sizeof(s_reply), len, "ledblank", leds.frame.blanked);
+    // Global REC (Stage 7b): the armed record mode and its LED, readable from any page.
+    len = AppendKvInt(s_reply,
+                      sizeof(s_reply),
+                      len,
+                      "recarmed",
+                      inter_mcu_backend_link_alive() && wavex_ui::recordArmed() ? 1 : 0);
+    len = AppendKvInt(s_reply,
+                      sizeof(s_reply),
+                      len,
+                      "ledrec",
+                      leds.frame.levels[static_cast<size_t>(wavex_ui::PanelLed::Rec)] ? 1 : 0);
 
     // The softkey row as the bar shows it now (shifted or not), with each
     // button's centre so a host can TAP it through the real touch path.

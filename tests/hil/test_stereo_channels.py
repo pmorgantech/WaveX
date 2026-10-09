@@ -51,9 +51,9 @@ def _project_mix(esp, command, value):
     Never replay a mutation after a missing acknowledgement.
     """
     field = {"LEVEL": "mixgain", "PAN": "mixpan", "MUTE": "mixmute"}[command]
-    esp.wait_state(page="Project", mixready=1)
+    esp.wait_state(page="Mixer", mixready=1)
     esp.page(command, value)
-    return esp.wait_state(page="Project", mixready=1, **{field: value})
+    return esp.wait_state(page="Mixer", mixready=1, **{field: value})
 
 
 def _release(daisy):
@@ -261,7 +261,7 @@ def test_project_pan_gain_mute_and_mono_revert_reach_held_audio(
     esp.wait_state(editdirty=0, shift=0)
     daisy.note(0, 60)
     daisy.wait_state(voices=1)
-    esp.open_menu("Project")
+    esp.open_menu("Mixer")
     esp.wait_state(mixready=1, track=0)
     original = esp.state()
     try:
@@ -305,7 +305,7 @@ def test_project_pan_gain_mute_and_mono_revert_reach_held_audio(
         esp.softkey("Revert")
         esp.wait_state(oscmono=0, editdirty=0, editpending=0)
     finally:
-        esp.open_menu("Project")
+        esp.open_menu("Mixer")
         _project_mix(esp, "LEVEL", int(original["mixgain"]))
         _project_mix(esp, "PAN", int(original["mixpan"]))
         _project_mix(esp, "MUTE", int(original["mixmute"]))
@@ -387,7 +387,7 @@ def test_solo_preserves_manual_mute_edits_while_soloed(
             daisy.note(track, 60)
         daisy.wait_state(voices=2)
         esp.track(0)
-        esp.open_menu("Project")
+        esp.open_menu("Mixer")
         _project_mix(esp, "MUTE", 1)
         esp.wait_state(mixmute=1)
         esp.open_menu("Sequencer")
@@ -395,7 +395,7 @@ def test_solo_preserves_manual_mute_edits_while_soloed(
         esp.page("SOLO", 2)
         esp.wait_state(seqsolo=2)
         assert min(_peak(daisy)) > 100
-        esp.open_menu("Project")
+        esp.open_menu("Mixer")
         esp.page("SELECT", 2)
         esp.wait_state(track=1, mixready=1)
         _project_mix(esp, "MUTE", 1)
@@ -405,7 +405,7 @@ def test_solo_preserves_manual_mute_edits_while_soloed(
         esp.page("SOLO", 0)
         esp.wait_state(seqsolo=0)
         assert _peak(daisy) == [0, 0]
-        esp.open_menu("Project")
+        esp.open_menu("Mixer")
         for track in (1, 2):
             esp.page("SELECT", track)
             esp.wait_state(track=track - 1, mixready=1, mixmute=1)

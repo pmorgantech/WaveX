@@ -63,7 +63,6 @@ class UIVoicePage : public UIPage {
 
     lv_obj_t* root_ = nullptr;
     lv_obj_t* tabview_ = nullptr;
-    lv_obj_t* browse_button_ = nullptr;
     lv_obj_t* tab_body_[kStageCount] = {};
 
     /// Envelopes uses dials, every other stage uses value tiles. Four
@@ -168,8 +167,6 @@ class UIVoicePage : public UIPage {
     void refreshFilterCurve();
     void selectStage(int stage);
     void refreshHeader();
-    void openBrowser();
-    void refreshBrowse();
     void refreshParams();
     void refreshStatus(const char* text);
     void stepParam(int steps, int divisor = 1);

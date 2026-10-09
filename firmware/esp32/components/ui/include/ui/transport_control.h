@@ -1,4 +1,4 @@
-// WaveX global transport: the PLAY_STOP panel key, from any page
+// WaveX global transport: the PLAY_STOP and REC panel keys, from any page
 #pragma once
 
 #include <cstdint>
@@ -18,10 +18,23 @@ namespace wavex_ui {
 ///  * It does nothing while the backend link is down. REC is not touched.
 /// UI task only.
 bool togglePlayStop();
+/// Arms or disarms live sequencer recording on the current Track from any page: the
+/// REC key (panel-controls.md §4.3, Voice/Preset roadmap decision 15). It sends the
+/// Notes page's two messages, a record target on the current Track and then the input
+/// mode (live record, or play when a record mode is already on), using the same
+/// session settings and the same wait as togglePlayStop(). It does nothing while the
+/// link is down or a Song is playing (read-only). Sampling's Record is separate.
+/// UI task only.
+bool toggleRecord();
+/// Whether the Daisy last reported a record input mode (step or live), or REC just
+/// armed one: what the REC LED shows on a page that has no record state of its own.
+bool recordArmed();
 /// Completes a PLAY that was waiting for the Daisy's settings; cheap when idle.
 void serviceTransport();
 /// Whether a PLAY is waiting for the settings reply.
 bool transportPlayPending();
+/// Whether a REC press is waiting for the settings reply.
+bool transportRecordPending();
 /// Forget the cached settings and any pending PLAY (backend reboot, tests).
 void resetTransportControl();
 

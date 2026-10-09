@@ -35,13 +35,15 @@ class UIMenuPage : public UIPage {
                  std::function<std::string()> context,
                  std::function<bool()> ok,
                  std::function<void()> onSelect,
-                 std::string hint = {}) {
+                 std::string hint = {},
+                 std::function<std::string()> blocked = {}) {
         items_.push_back({label,
                           purpose,
                           std::move(context),
                           std::move(ok),
                           std::move(onSelect),
-                          std::move(hint)});
+                          std::move(hint),
+                          std::move(blocked)});
     }
 
     void onEnter(lv_obj_t* parent) override;
@@ -67,9 +69,20 @@ class UIMenuPage : public UIPage {
         lv_obj_t* chip_label = nullptr;  ///< "01".."08" inside the chip
         lv_obj_t* context = nullptr;
         lv_obj_t* dot = nullptr;
-        int last_ok = -1;  // tri-state: unknown / false / true
+        int last_ok = -1;       // tri-state: unknown / false / true
+        int last_blocked = -1;  // tri-state: unknown / false / true
     };
     std::vector<Row> rows_;
+
+    /// Where one card sits. The default is the 4x2 grid every hub uses; the root
+    /// overrides it for three large mode cards over a row of compact ones. A
+    /// compact card drops the number chip so its title, purpose and context fit
+    /// a short card.
+    struct CardRect {
+        int x = 0, y = 0, w = 0, h = 0;
+        bool compact = false;
+    };
+    virtual CardRect cardRect(size_t index) const;
 
     void rebuildGrid();
     void applyRowState(size_t index);
@@ -77,6 +90,8 @@ class UIMenuPage : public UIPage {
     void updateContextLine();
     void moveSelection(int delta);
     void activateSelection();
+    /// The reason item `index` is blocked, or empty when it can be opened.
+    std::string blockedReason(size_t index) const;
 };
 
 }  // namespace wavex_ui

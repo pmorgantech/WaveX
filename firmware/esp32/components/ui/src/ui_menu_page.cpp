@@ -45,6 +45,12 @@ constexpr int kDotSize = 10;
 
 }  // namespace
 
+UIMenuPage::CardRect UIMenuPage::cardRect(size_t index) const {
+    const int col = static_cast<int>(index) % kCols;
+    const int line = static_cast<int>(index) / kCols;
+    return {colX(col), rowY(line), kCardW, kCardH, false};
+}
+
 void UIMenuPage::onEnter(lv_obj_t* parent) {
     root_ = lv_obj_create(parent);
     lv_obj_remove_style_all(root_);
@@ -136,28 +142,32 @@ void UIMenuPage::rebuildGrid() {
     for (size_t i = 0; i < items_.size() && i < static_cast<size_t>(kCols * kRows); ++i) {
         const MenuItem& item = items_[i];
         Row& row = rows_[i];
-        const int col = static_cast<int>(i) % kCols;
-        const int line = static_cast<int>(i) / kCols;
+        const CardRect rect = cardRect(i);
+        const int cardW = rect.w;
 
-        row.card = cardCreate(root_, colX(col), rowY(line), kCardW, kCardH);
+        row.card = cardCreate(root_, rect.x, rect.y, rect.w, rect.h);
         lv_obj_add_flag(row.card, LV_OBJ_FLAG_CLICKABLE);
 
         // Number chip: accent-filled when this card is the selection,
         // line-filled otherwise. applyRowState() below sets its colours.
-        row.chip = lv_obj_create(row.card);
-        lv_obj_remove_style_all(row.chip);
-        lv_obj_set_size(row.chip, kChipSize, kChipSize);
-        lv_obj_set_pos(row.chip, kCardPadX, kCardPadY);
-        lv_obj_set_style_bg_opa(row.chip, LV_OPA_COVER, 0);
-        lv_obj_set_style_radius(row.chip, UI_RADIUS_CHIP, 0);
-        lv_obj_remove_flag(row.chip, LV_OBJ_FLAG_SCROLLABLE);
+        // A compact card has none: the title takes the chip's place.
+        const int titleY = rect.compact ? kCardPadY : kCardPadY + kChipSize + UI_PADDING_MEDIUM;
+        if (!rect.compact) {
+            row.chip = lv_obj_create(row.card);
+            lv_obj_remove_style_all(row.chip);
+            lv_obj_set_size(row.chip, kChipSize, kChipSize);
+            lv_obj_set_pos(row.chip, kCardPadX, kCardPadY);
+            lv_obj_set_style_bg_opa(row.chip, LV_OPA_COVER, 0);
+            lv_obj_set_style_radius(row.chip, UI_RADIUS_CHIP, 0);
+            lv_obj_remove_flag(row.chip, LV_OBJ_FLAG_SCROLLABLE);
 
-        row.chip_label = lv_label_create(row.chip);
-        char number[4];
-        snprintf(number, sizeof(number), "%02u", static_cast<unsigned>(i + 1));
-        lv_label_set_text(row.chip_label, number);
-        lv_obj_set_style_text_font(row.chip_label, UI_FONT_MONO_SMALL, 0);
-        lv_obj_center(row.chip_label);
+            row.chip_label = lv_label_create(row.chip);
+            char number[4];
+            snprintf(number, sizeof(number), "%02u", static_cast<unsigned>(i + 1));
+            lv_label_set_text(row.chip_label, number);
+            lv_obj_set_style_text_font(row.chip_label, UI_FONT_MONO_SMALL, 0);
+            lv_obj_center(row.chip_label);
+        }
 
         // The panel jump-key name, when this group really has one
         // (createMainMenu() passes it through addItem()'s hint); left blank
@@ -174,14 +184,14 @@ void UIMenuPage::rebuildGrid() {
         lv_label_set_text(title, item.label.c_str());
         lv_obj_set_style_text_font(title, UI_FONT_HEADING, 0);
         lv_obj_set_style_text_color(title, UI_COLOR_FG, 0);
-        lv_obj_set_pos(title, kCardPadX, kCardPadY + kChipSize + UI_PADDING_MEDIUM);
+        lv_obj_set_pos(title, kCardPadX, titleY);
 
         if (!item.purpose.empty()) {
             lv_obj_t* purpose = lv_label_create(row.card);
             lv_label_set_text(purpose, item.purpose.c_str());
             lv_obj_set_style_text_font(purpose, UI_FONT_SMALL, 0);
             lv_obj_set_style_text_color(purpose, UI_COLOR_DIM, 0);
-            lv_obj_set_width(purpose, kCardW - 2 * kCardPadX);
+            lv_obj_set_width(purpose, cardW - 2 * kCardPadX);
             lv_label_set_long_mode(purpose, LV_LABEL_LONG_WRAP);
             lv_obj_align_to(purpose, title, LV_ALIGN_OUT_BOTTOM_LEFT, 0, UI_PADDING_SMALL);
         }
@@ -198,12 +208,16 @@ void UIMenuPage::rebuildGrid() {
             lv_obj_set_style_bg_opa(row.dot, LV_OPA_COVER, 0);
             lv_obj_set_style_bg_color(row.dot, UI_COLOR_DIMMER, 0);
         }
-        if (item.context) {
+        if (item.context || item.blocked) {
             row.context = lv_label_create(row.card);
             lv_obj_set_style_text_font(row.context, UI_FONT_MONO_SMALL, 0);
             lv_obj_set_style_text_color(row.context, UI_COLOR_DIM, 0);
             lv_label_set_text(row.context, "");
             const int text_x = kCardPadX + (row.dot ? kDotSize + UI_PADDING_SMALL : 0);
+            // A name that does not fit is clipped with dots, never wrapped over the
+            // card's edge (a Voice or Preset name is up to 23 characters).
+            lv_label_set_long_mode(row.context, LV_LABEL_LONG_DOT);
+            lv_obj_set_width(row.context, cardW - text_x - kCardPadX);
             lv_obj_align(row.context, LV_ALIGN_BOTTOM_LEFT, text_x, -kCardPadY);
             if (row.dot) {
                 lv_obj_align_to(row.dot, row.context, LV_ALIGN_OUT_LEFT_MID, -UI_PADDING_SMALL, 0);
@@ -260,8 +274,21 @@ void UIMenuPage::applyRowState(size_t index) {
 void UIMenuPage::refreshContext() {
     for (size_t i = 0; i < rows_.size() && i < items_.size(); ++i) {
         Row& row = rows_[i];
-        if (row.context && items_[i].context) {
-            labelSet(row.context, items_[i].context().c_str());
+        const std::string reason = blockedReason(i);
+        const bool blocked = !reason.empty();
+        if (row.context && (blocked || items_[i].context)) {
+            // A blocked card says why instead of what it points at.
+            labelSet(row.context, (blocked ? reason : items_[i].context()).c_str());
+        }
+        if (static_cast<int>(blocked) != row.last_blocked) {
+            row.last_blocked = blocked ? 1 : 0;
+            // DISABLED is the state a test (and the theme) can read; the opacity is
+            // what makes it read as unavailable on the panel.
+            if (blocked)
+                lv_obj_add_state(row.card, LV_STATE_DISABLED);
+            else
+                lv_obj_remove_state(row.card, LV_STATE_DISABLED);
+            lv_obj_set_style_opa(row.card, blocked ? LV_OPA_50 : LV_OPA_COVER, 0);
         }
         if (row.dot && items_[i].ok) {
             const int ok = items_[i].ok() ? 1 : 0;
@@ -280,6 +307,11 @@ size_t UIMenuPage::consoleState(char* out, size_t cap, size_t len) {
     len = AppendKvInt(out, cap, len, "items", static_cast<long>(items_.size()));
     const bool valid = selected_ >= 0 && selected_ < static_cast<int>(items_.size());
     len = AppendKvInt(out, cap, len, "selidx", valid ? selected_ : -1);
+    len = AppendKvInt(out,
+                      cap,
+                      len,
+                      "selblocked",
+                      valid && !blockedReason(static_cast<size_t>(selected_)).empty());
     return AppendKvText(
         out, cap, len, "sel", valid ? items_[static_cast<size_t>(selected_)].label.c_str() : "-");
 }
@@ -299,8 +331,18 @@ void UIMenuPage::moveSelection(int delta) {
     ESP_LOGD(TAG, "Selection moved to %d: %s", selected_, items_[selected_].label.c_str());
 }
 
+std::string UIMenuPage::blockedReason(size_t index) const {
+    if (index >= items_.size() || !items_[index].blocked)
+        return {};
+    return items_[index].blocked();
+}
+
 void UIMenuPage::activateSelection() {
     if (selected_ >= 0 && selected_ < (int)items_.size()) {
+        if (!blockedReason(static_cast<size_t>(selected_)).empty()) {
+            ESP_LOGI(TAG, "Menu item blocked: %s", items_[selected_].label.c_str());
+            return;
+        }
         ESP_LOGI(TAG, "Activating menu item: %s", items_[selected_].label.c_str());
         if (items_[selected_].onSelect) {
             items_[selected_].onSelect();

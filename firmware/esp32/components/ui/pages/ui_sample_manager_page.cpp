@@ -11,6 +11,7 @@
 #include "ui/current_track.h"
 #include "ui/ui_navigator.h"
 #include "ui/ui_palette.h"
+#include "ui/ui_sample_edit_page.h"
 
 #include <cstdio>
 #include <cstring>
@@ -738,23 +739,17 @@ void UISampleManagerPage::unloadFocused() {
     }
 }
 
-// Sets the row's sample as Sample Edit's current sample (track-and-patch-model.md
-// §6 stage 0). Does not switch tabs - the Edit tab already sits alongside this
-// page in the Sample group; this just decides what it will show when opened.
+// Sets the row's sample as the cursor's Sample (track-and-patch-model.md §6 stage 0)
+// and opens the Sample editor on it (Voice/Preset roadmap Stage 7b): Browse picks,
+// Edit edits. Back returns to this list.
 void UISampleManagerPage::editFocused() {
     const Row* row = focusedRow();
     if (!row) {
         return;
     }
     setCurrentSampleId(row->sample_id);
-    if (status_label_) {
-        char s[64];
-        snprintf(s,
-                 sizeof(s),
-                 "Sample %u set for editing - open the Edit tab",
-                 (unsigned)row->sample_id);
-        lv_label_set_text(status_label_, s);
-    }
+    if (auto page = createSampleEditPage())
+        UINavigator::instance().push(page);
 }
 
 void UISampleManagerPage::selectFocused() {

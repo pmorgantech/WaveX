@@ -6,30 +6,19 @@
 #include "bsp/esp32_p4_nano.h"
 #include "config/hardware_config.h"
 #include "display_settings_store.h"
-#include "inter_mcu.h"
-#include "ui/current_track.h"
 #include "ui/display_manager.h"
 #include "ui/ui_api.h"
-#include "ui/ui_bank_grid_page.h"
 #include "ui/ui_cv_cal_page.h"
-#include "ui/ui_diagnostics_page.h"
 #include "ui/ui_global_lfo_page.h"
-#include "ui/ui_pattern_slots_page.h"
-#include "ui/ui_play_page.h"
-#include "ui/ui_pool_page.h"
+#include "ui/ui_mode_hubs.h"
 #include "ui/ui_pot_cal_page.h"
-#include "ui/ui_presets_page.h"
-#include "ui/ui_project_files_page.h"
 #include "ui/ui_sample_browser.h"
 #include "ui/ui_sample_edit_page.h"
 #include "ui/ui_sample_manager_page.h"
 #include "ui/ui_sample_record_page.h"
-#include "ui/ui_scene_page.h"
 #include "ui/ui_settings_page.h"
-#include "ui/ui_song_page.h"
 #include "ui/ui_system_info_page.h"
 #include "ui/ui_tab_host_page.h"
-#include "ui/ui_voice_page.h"
 
 #include <cstdio>
 #include <cstring>
@@ -141,156 +130,10 @@ class DisplaySettingsPage : public UISettingsPage {
     lv_timer_t* timer_ = nullptr;
 };
 
-// The root menu gets four fast-path softkeys (Patterns / Songs / Voices /
-// Presets) beside Open, so a common destination is one press instead of two
-// through its group; Shift swaps Open for Scenes and adds Project files. These belong to the root
-// page only - a page pushed from a card keeps UIMenuPage's own Back/Select row, not this one.
-class RootMenuPage : public UIMenuPage {
-   public:
-    using UIMenuPage::UIMenuPage;
-    const char* contextLine() const override { return "Shift: Scenes"; }
-    std::array<Softkey, NUM_SOFTKEYS> getShiftedSoftkeys() override {
-        auto keys = getSoftkeys();
-        keys[1] = {"Scenes", [] { UINavigator::instance().push(createScenePage()); }};
-        keys[2] = {"Project files",
-                   []() { UINavigator::instance().push(createProjectFilesPage()); }};
-        return keys;
-    }
-
-    std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override {
-        std::array<Softkey, NUM_SOFTKEYS> keys{};
-        // Slot 0 stays empty: the root has nothing to pop to.
-        keys[1] = {"Open", [this]() { activateSelection(); }};
-        keys[1].role = SoftkeyRole::Primary;
-        keys[2] = {"Patterns", []() { UINavigator::instance().push(createPatternSlotsPage()); }};
-        keys[3] = {"Songs", []() { UINavigator::instance().push(createSongPage()); }};
-        keys[4] = {"Voices", []() { UINavigator::instance().push(createPoolPage()); }};
-        keys[5] = {"Presets", []() { UINavigator::instance().push(createPresetsPage()); }};
-        return keys;
-    }
-};
-
-// The corner hint is only honest for a group that really has a panel jump
-// key (root_group.h documents which do); Sequencer and Diagnostics are menu-
-// and-softkey-only, so they get an empty corner rather than an invented key.
-const char* jumpKeyHint(RootGroup group) {
-    switch (group) {
-        case RootGroup::Sample:
-            return panelKeyName(PanelKey::JumpSample);
-        case RootGroup::Play:
-            return panelKeyName(PanelKey::JumpPlay);
-        case RootGroup::Voice:
-            return panelKeyName(PanelKey::JumpVoice);
-        case RootGroup::Track:
-            return panelKeyName(PanelKey::JumpTrack);
-        case RootGroup::Mixer:
-            return panelKeyName(PanelKey::JumpMixer);
-        case RootGroup::Settings:
-            return panelKeyName(PanelKey::JumpSettings);
-        default:
-            return "";
-    }
-}
-
 }  // namespace
 
 std::shared_ptr<UIPage> createMainMenu() {
-    auto menu = std::make_shared<RootMenuPage>("Main Menu");
-
-    // Each item is a jump to its root group - the same call the panel's jump
-    // keys make (panel-controls.md §4.3), so a menu selection and a key press
-    // are one code path. The pages come from the factories
-    // initNavigationSystem() registers, not from here.
-    //
-    // Voice is a tab group too, but one page builds its own tabview
-    // rather than a UITabHostPage: its five stages share the Voice being
-    // edited, so the header and status line have to outlive a tab switch. See
-    // UIVoicePage.
-    //
-    // Context reads the shared backend snapshots; no page-local mirror.
-    // Separator is ASCII "/" and not a middle dot: LVGL's built-in Montserrat
-    // tables cover printable ASCII, so U+00B7 renders as a box on the panel.
-    // Order matches the v2 design's 4x2 grid (numbered 01..08, reading
-    // order), not the RootGroup enum.
-    static const struct {
-        const char* label;
-        const char* purpose;
-        RootGroup group;
-    } kItems[] = {
-        {"Project", "Tracks / Voices / MIDI", RootGroup::Track},
-        {"Mixer", "Level / Pan / Mute / Solo / Master", RootGroup::Mixer},
-        {"Voice", "Browse / Edit sound", RootGroup::Voice},
-        {"Play", "Pads / Keys", RootGroup::Play},
-        {"Sequencer", "Steps / Tempo / Swing", RootGroup::Sequencer},
-        {"Sample", "Manage / Browse / Edit / Record", RootGroup::Sample},
-        {"Settings", "Display / Storage / MIDI / System / Calibrate", RootGroup::Settings},
-        {"Diagnostics",
-         "ESP32 / Daisy / Audio / Link / Storage / MIDI / Panel",
-         RootGroup::Diagnostics},
-    };
-    for (const auto& item: kItems) {
-        const RootGroup group = item.group;
-        auto open = [group]() {
-            ESP_LOGI(TAG, "Opening %s", rootGroupName(group));
-            UINavigator::instance().jumpToRoot(group); };
-
-        std::function<std::string()> context;
-        std::function<bool()> ok;
-        if (group == RootGroup::Play) {
-            context = []() {
-                char buf[16];
-                snprintf(buf, sizeof(buf), "Track %u", trackDisplayNumber(getCurrentTrack()));
-                return std::string(buf);
-            };
-        } else if (group == RootGroup::Sample) {
-            context = []() {
-                if (!inter_mcu_backend_link_alive())
-                    return std::string("Pool unavailable");
-                // Menu context runs once per second, only while visible.
-                inter_mcu_request_sample_meta_page(0, 1);
-                uint16_t count = 0;
-                if (!inter_mcu_get_sample_pool_count(&count, 3000))
-                    return std::string("Pool: checking");
-                char text[32];
-                snprintf(text, sizeof(text), "%u resident", count);
-                return std::string(text);
-            };
-        } else if (group == RootGroup::Voice) {
-            context = []() {
-                if (!inter_mcu_backend_link_alive())
-                    return std::string("Voice unavailable");
-                const auto track = getCurrentTrack();
-                inter_mcu_request_track_binding(track);
-                WaveX::Protocol::TrackBindingMessage binding;
-                if (!inter_mcu_get_track_binding(track, &binding, 3000))
-                    return std::string("Voice: checking");
-                char text[64];
-                const char* name = binding.state == WaveX::Protocol::TRACK_BINDING_EMPTY ? "Empty"
-                                   : binding.state == WaveX::Protocol::TRACK_BINDING_LOADING
-                                       ? "Loading"
-                                   : binding.name[0] ? binding.name
-                                                     : "Unnamed";
-                snprintf(text, sizeof(text), "Track %u / %.23s", trackDisplayNumber(track), name);
-                return std::string(text);
-            };
-        } else if (group == RootGroup::Diagnostics) {
-            // The one piece of root-level state worth seeing without opening
-            // anything: a dead link makes every other page lie quietly.
-            context = []() {
-                return std::string(inter_mcu_backend_link_alive() ? "link OK" : "link down");
-            };
-            // Not hb.valid: that latches true on the first heartbeat and never
-            // clears, so the dot sat on green from boot regardless of whether
-            // the Daisy was still talking. It has to go red when the beacons
-            // stop or it is not an indicator, just decoration.
-            ok = []() { return inter_mcu_backend_link_alive(); };
-        }
-
-        menu->addItem(
-            item.label, item.purpose, std::move(context), std::move(ok), open, jumpKeyHint(group));
-    }
-
-    return menu;
+    return createRootMenu();
 }
 
 // Sample: four views of the CURRENT sample, so they are tabs rather than menu
@@ -309,6 +152,20 @@ std::shared_ptr<UIPage> createSampleGroup() {
     }
     group->addTab("Edit", createSampleEditPage());
     group->addTab("Record", createSampleRecordPage());
+    return group;
+}
+
+// Browse -> Samples: the two tabs that list and organise samples. Edit has its own
+// card on the Edit hub (and sets the Sample cursor from the Manager's Edit softkey);
+// Record stays with the SAMPLE jump key's group, beside the sample it will produce.
+std::shared_ptr<UIPage> createSamplesBrowseGroup() {
+    auto group = std::make_shared<UITabHostPage>("Samples");
+    group->addTab("Manage", createSampleManagerPage());
+    if (auto comm = wavex_ui::uiContext().comm) {
+        group->addTab("Browse", createSampleBrowserPage(*comm));
+    } else {
+        ESP_LOGE(TAG, "No comm interface - Browse tab omitted");
+    }
     return group;
 }
 

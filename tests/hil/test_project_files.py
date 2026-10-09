@@ -13,11 +13,8 @@ from test_sequencer_tracks import _loop
 
 
 def _files(esp):
-    esp.open_menu("Project")
-    esp.wait_state(trackready=1)
-    # The v2 Project page has no in-content button; its "Files" softkey
-    # opens Project Files.
-    esp.softkey("Files")
+    # Project files are a Browse card (Stage 7b), not a Track setup softkey.
+    esp.open_hub_card("Browse", "Projects")
     esp.wait_state(page="Project_Files", projectready=1)
 
 
@@ -50,11 +47,21 @@ def empty_project(esp32, daisy):
 
 
 def _track(esp, number, **expected):
+    """Waits for Track `number` to read back `expected`.
+
+    Track setup (Edit > Track) owns MIDI in, Program Change and the loaded
+    state; Level/Pan/Mute (`mix*` keys) are the Mixer's (Play > Mixer).
+    """
+    setup = {k: v for k, v in expected.items() if not k.startswith("mix")}
+    mix = {k: v for k, v in expected.items() if k.startswith("mix")}
     esp.open_menu("Project")
     esp.page("SELECT", number)
-    return esp.wait_state(
-        trackready=1, mixready=1, track=number - 1, **expected
-    )  # noqa: E501
+    st = esp.wait_state(trackready=1, track=number - 1, **setup)
+    if mix:
+        esp.open_menu("Mixer")
+        esp.page("SELECT", number)
+        st = esp.wait_state(mixready=1, mixtrack=number, **mix)
+    return st
 
 
 def _pattern(esp, **expected):
@@ -97,15 +104,17 @@ def test_project_round_trip_and_failed_load_preserves_session(
     assert lfo["rate"] == "10" and lfo["sync"] == "8"
 
     _track(esp, 1, trackloaded=1)
+    esp.page("MIDI", 3)
+    esp.wait_state(trackready=1, midiin=3)
+    esp.open_menu("Mixer")
+    esp.page("SELECT", 1)
     for field, value, readback in (
-        ("MIDI", 3, "midiin"),
         ("LEVEL", 3900, "mixgain"),
         ("PAN", 12000, "mixpan"),
         ("MUTE", 1, "mixmute"),
     ):
         esp.page(field, value)
-        esp.wait_state(trackready=1, mixready=1, **{readback: value})
-    esp.open_menu("Mixer")
+        esp.wait_state(mixready=1, **{readback: value})
     esp.page("SELECT", 0)
     esp.wait_state(mixready=1, mixtrack=0)
     esp.page("LEVEL", 3600)

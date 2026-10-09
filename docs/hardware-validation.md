@@ -128,7 +128,7 @@ Use Passed or Failed after recording the corresponding evidence.
 | HV-040 | Scene storage and menu | Partial | Recall/cancel HIL and short four-stereo DWT pass; listening, physical controls, persistence and full-load gates open |
 | HV-043 | Resident sampler capture and Held playback | Partial | Selected EII HIL and matched DWT recorded; physical/listening, recovery and complete loaded acceptance open |
 | HV-049 | Kit steps and the pads x steps grid | Pending | Stage 4 host tests and firmware builds only; two-board HIL not run |
-| HV-050 | Presets: flattened keys, layers, Program Change, Bank 3.0 and the global cursor | Pending | Stage 6a-7a host tests and firmware builds only; two-board HIL and callback scan cost not run |
+| HV-050 | Presets: flattened keys, layers, Program Change, Bank 3.0, the global cursor and the Browse / Edit / Play root | Pending | Stage 6a-7b host tests and firmware builds only; two-board HIL and callback scan cost not run |
 
 ### Cross-cutting validation inventory
 
@@ -1470,7 +1470,7 @@ mode behavior and wire/WXI retention; they do not close these physical gates.
 **Bank 3.0 note (Stage 6c, 2026-10-09):** a Bank now stores Presets plus the Voices
 they reference, and the Bank Manager page with its Store/Clear copy and slot
 copy/move tools is gone. Steps below that name those tools or Voice slots of a
-Bank are superseded; run the Bank 3.0 checks in [HV-050h](#hv-050--presets-flattened-keys-layers-program-change-bank-30-and-the-global-cursor)
+Bank are superseded; run the Bank 3.0 checks in [HV-050h](#hv-050--presets-flattened-keys-layers-program-change-bank-30-the-global-cursor-and-the-browse--edit--play-root)
 instead and keep the card, timing, Project-restore and reboot items here.
 
 **HV-016o — DP-009 sample-arena capacity/reclamation (open):** Run
@@ -1666,7 +1666,7 @@ acceptance cases below remain open. See the dated evidence after the checklist.
 [Phase 2.5](roadmap.md#phase-25--sampler-instrument-layer).
 **Setup:** Both integrated images, a backed-up disposable card, a sparse Bank
 with occupied first/last slots and two-oscillator Instruments, serial capture
-and DWT/audio monitoring. Open Project → Shift → Banks. Use new names;
+and DWT/audio monitoring. Open Browse → Banks. Use new names;
 preserve the source Bank. Capture both image identities before starting.
 
 - [ ] **016a — Sparse copies:** Create an empty Bank, store in slots 1/128,
@@ -4601,7 +4601,9 @@ Global LFO unit labels and state-specific recording help.
 SFZ imports, folders and more than one page of Instrument entries. Record image
 identities. SD save/reboot checks remain blocked by the unresolved write CRCs.
 
-- [ ] **033-discover — Visible Instrument browsing:** use current paired images
+- [ ] **033-discover — Visible Instrument browsing** (superseded by Stage 7b: the
+  Browse button is gone; Voice import is Browse, Voices, Import, From file, see
+  050j): use current paired images
   containing the Browse-button change. Open Instrument from the main-menu card
   labelled Browse / Edit sound and from the panel Instrument jump. On Osc, Env,
   Amp, Filter, Mod, LFO and Tags, tap the visible Browse button; require the
@@ -6023,7 +6025,7 @@ Pattern and Project files are refused; recreate them.
   sample memory in use. **Pass:** loading succeeds or fails cleanly with the
   current session intact.
 
-## HV-050 — Presets: flattened keys, layers, Program Change, Bank 3.0 and the global cursor
+## HV-050 — Presets: flattened keys, layers, Program Change, Bank 3.0, the global cursor and the Browse / Edit / Play root
 
 **Status:** Pending — Stages 6a-6c of the [Voice/Preset roadmap](voice-preset-roadmap.md)
 is host-tested and builds for both MCUs; none of it has run on the boards.
@@ -6105,4 +6107,24 @@ editor (host-tested, see 050g); steps b-e can use them or send `MSG_PRESET_OP` /
   and pads still sound the current Track. Remove a Voice another page has as the
   cursor: the editor shows "No Voice selected". PLAY_STOP starts and stops the
   sequencer from the Sample, Voice and Settings pages, its LED follows the
-  transport, no page reacts to the key, and REC does nothing new.
+  transport, no page reacts to the key. (REC became global in Stage 7b: 050j.)
+- [ ] **050j — Browse / Edit / Play root and global REC (Stage 7b):** the root
+  shows three large cards (Browse, Edit, Play) over compact Settings and
+  Diagnostics cards. **Pass:** each mode card opens its hub and Back returns to
+  the root; Back from any hub card's page returns to its hub; the six jump
+  keys still go straight to their pages (the Track key opens Track setup) and
+  light their LEDs. Browse lists Presets, Voices, Samples, Patterns, Songs,
+  Projects and Banks and opens each. Edit shows Preset, Voice, Sample, Pattern
+  and Track: Preset, Voice and Sample name the cursor's object ("Voice: V12
+  Kick") and open it, and are dimmed with "No Preset/Voice/Sample selected"
+  (Select and touch do nothing) while the cursor is empty. Play opens Play,
+  Mixer and Scenes. Track setup holds the Track grid, Assign, MIDI input,
+  Program Change and Polyphony only, with no level, pan or mute; those work on
+  the Mixer. The Voice editor has no Browse button; importing a Voice file works
+  from Browse, Voices, Import, From file. Sample Manager, Shift, Edit opens the
+  Sample editor on the focused sample. Cards and labels are readable and
+  untruncated at 1280x800 on the panel. REC, from the Sample, Mixer and Voice
+  pages, arms live recording on the current Track (a note held on that Track
+  while the transport plays records into its row), its LED lights on every page
+  while armed, and a second press disarms; REC does nothing while a Song plays
+  or the link is down, and does not start sampling.

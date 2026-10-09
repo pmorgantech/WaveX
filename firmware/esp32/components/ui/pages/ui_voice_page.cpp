@@ -14,7 +14,6 @@
 #include "ui/ui_navigator.h"
 #include "ui/ui_pad_map_page.h"
 #include "ui/ui_palette.h"
-#include "ui/ui_sample_browser.h"
 #include "ui/ui_tab_group.h"
 #include "ui/ui_voice_tags_page.h"
 
@@ -124,7 +123,6 @@ const char* const kStageNames[] = {"Osc", "Env", "Amp", "Filter", "Mod", "LFO", 
 // header now holds that context (contextLine()), which is where it belongs -
 // it was the same information on every stage, redrawn inside the page.
 constexpr int kTabBarH = UI_TOUCH_TARGET_MIN;
-constexpr int kBrowseW = 2 * UI_TOUCH_TARGET_MIN;
 constexpr int kBodyH = UI_CONTENT_HEIGHT - kTabBarH - kEncoderStripHeight;
 constexpr int kBodyPadTop = 12;
 constexpr int kPaneH = 466 - kEncoderStripHeight - (kTabBarH - UI_TAB_BAR_HEIGHT);
@@ -350,24 +348,9 @@ void UIVoicePage::onEnter(lv_obj_t* parent) {
     }
     lv_obj_add_event_cb(tabview_, &UIVoicePage::tabChangedCb, LV_EVENT_VALUE_CHANGED, this);
 
-    // Browse is a page action, not an eighth sound-editing stage. Keep it
-    // beside the tabs without adding a fake tab to LVGL's tab count.
+    // Voice browsing and import are Browse mode's Voices page (Voice/Preset roadmap
+    // Stage 7b); this page only edits the current Voice, so the tab strip is all stages.
     lv_tabview_set_tab_bar_size(tabview_, kTabBarH);
-    lv_obj_set_width(lv_tabview_get_tab_bar(tabview_), UI_SCREEN_WIDTH - kBrowseW - UI_GUTTER);
-    browse_button_ = lv_button_create(tab_host);
-    ui_theme_apply_button_style(browse_button_, false);
-    lv_obj_set_size(browse_button_, kBrowseW, kTabBarH);
-    lv_obj_set_pos(browse_button_, UI_SCREEN_WIDTH - UI_MARGIN_X - kBrowseW, 0);
-    auto* browse_label = lv_label_create(browse_button_);
-    ui_theme_apply_label_style(browse_label, false);
-    lv_obj_set_style_text_font(browse_label, UI_FONT_BODY, 0);
-    lv_label_set_text(browse_label, "Browse");
-    lv_obj_center(browse_label);
-    lv_obj_add_event_cb(
-        browse_button_,
-        [](lv_event_t* e) { static_cast<UIVoicePage*>(lv_event_get_user_data(e))->openBrowser(); },
-        LV_EVENT_CLICKED,
-        this);
 
     // Entering this page reads the Track; only explicit edits mutate it.
     seedValues();
@@ -390,26 +373,6 @@ void UIVoicePage::onEnter(lv_obj_t* parent) {
     buildStageRows(stage_);
     refreshHeader();
     refreshParams();
-    refreshBrowse();
-}
-
-void UIVoicePage::openBrowser() {
-    if (!canLeave())
-        return;
-    if (auto page = createVoiceBrowserPage())
-        UINavigator::instance().push(page);
-}
-
-void UIVoicePage::refreshBrowse() {
-    if (!browse_button_)
-        return;
-    const bool disabled = alive_ && draftActive();
-    if (lv_obj_has_state(browse_button_, LV_STATE_DISABLED) == disabled)
-        return;
-    if (disabled)
-        lv_obj_add_state(browse_button_, LV_STATE_DISABLED);
-    else
-        lv_obj_remove_state(browse_button_, LV_STATE_DISABLED);
 }
 
 bool UIVoicePage::canLeave() {
@@ -431,7 +394,6 @@ void UIVoicePage::onExit() {
         lv_obj_del(root_);
         root_ = nullptr;
         tabview_ = nullptr;
-        browse_button_ = nullptr;
         env_curve_ = nullptr;
         filter_curve_ = nullptr;
         // The widget handles point into the tree just deleted; clearing them
@@ -1249,11 +1211,8 @@ std::array<Softkey, NUM_SOFTKEYS> UIVoicePage::getShiftedSoftkeys() {
     keys[1] = {"< Stage", [this]() { moveStage(-1); }};
     keys[2] = {"Stage >", [this]() { moveStage(+1); }};
     keys[3] = {"Key Map", [this] { UINavigator::instance().push(createKeyMapPage()); }};
-    keys[4] = {"Browse", [this] { openBrowser(); }};
     keys[3].enabled = !draftActive() && hasVoice();
-    keys[4].enabled = !draftActive();
     keys[3].why = hasVoice() ? "Updating sound..." : "No Voice selected";
-    keys[4].why = "Updating sound...";
     if (stage_ == static_cast<int>(Stage::Oscillator)) {
         const bool ready = alive_ && oscillator_.Editable();
         const bool navigating = !oscillator_.Dirty() && !oscillator_.Pending();
@@ -1294,7 +1253,6 @@ void UIVoicePage::tick(lv_timer_t* timer) {
     page->serviceLfo();
     page->serviceSound();
     page->syncCursor();
-    page->refreshBrowse();
 }
 void UIVoicePage::readOscillator() {
     if (!alive_ || !hasVoice())
@@ -1410,7 +1368,7 @@ void UIVoicePage::refreshOscillator() {
                           : oscillator_.Pending()  ? "Updating sound..."
                           : timed_out_             ? "Reply timed out; showing refreshed settings"
                           : !oscillator_.Valid()   ? "Reading oscillator..."
-                          : !state.valid           ? "Load a Voice from Browse"
+                          : !state.valid           ? "Pick a Voice on the Voices page"
                           : state.busy             ? "Voice is busy"
                           : oscillator_.Conflict() ? "Voice changed; draft discarded"
                           : oscillator_.Dirty()    ? "Updating sound..."

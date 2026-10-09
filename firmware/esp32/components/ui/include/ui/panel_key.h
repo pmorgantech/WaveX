@@ -42,8 +42,8 @@ enum class PanelKey : uint8_t {
     JumpMixer,
     JumpSettings,
     PlayStop,  ///< Global transport start/stop (InputDispatcher; never forwarded to a page)
-    Rec,
-    Pad1,  ///< The 4x4 pad grid, row-major from the top left
+    Rec,       ///< Global sequencer record arm (InputDispatcher; never forwarded to a page)
+    Pad1,      ///< The 4x4 pad grid, row-major from the top left
     Pad2,
     Pad3,
     Pad4,

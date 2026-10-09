@@ -532,7 +532,7 @@ the UART queue is full. No callback work is added.
 MIDI input edits use the existing MSG_TRACK_OP, followed by authoritative
 readback. Values are validated before narrowing to the engine's byte fields;
 wide values cannot wrap into another channel. The UI offers Omni, 1-16 and Off.
-Project → Shift exposes Program Change enable/disable through the same
+Track setup exposes Program Change enable/disable through the same
 request/readback path. Polyphony/priority remain stored for their later engine
 stage.
 

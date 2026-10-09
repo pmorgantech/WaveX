@@ -11,8 +11,9 @@ namespace wavex_ui {
 /**
  * @brief Main menu page factory functions
  *
- * Builds the structure `docs/ui-information-architecture.md` §1 specifies:
- * Main Menu -> Play, Sample, Voice, Settings, Diagnostics.
+ * The root is built in ui_mode_hubs.cpp: Browse / Edit / Play mode cards plus
+ * Settings and Diagnostics (docs/ui-architecture.md). This file keeps the tab
+ * groups the jump keys and hubs open.
  *
  * Sample, Voice, Settings and Diagnostics are all tab groups. §2 gives two
  * independent reasons for that, either sufficient: the children share a
@@ -28,8 +29,12 @@ namespace wavex_ui {
 
 std::shared_ptr<UIPage> createMainMenu();
 
-/// Sample tab group: Manage / Browse / Edit / Record tabs.
+/// Sample tab group: Manage / Browse / Edit / Record tabs. The SAMPLE jump key's page.
 std::shared_ptr<UIPage> createSampleGroup();
+
+/// Browse -> Samples: the Sample pages that list and organise (Manage, Browse),
+/// without the Edit and Record tabs. Edit has its own card on the Edit hub.
+std::shared_ptr<UIPage> createSamplesBrowseGroup();
 
 /**
  * @brief Create the Settings tab group (Display / Storage / MIDI / System /

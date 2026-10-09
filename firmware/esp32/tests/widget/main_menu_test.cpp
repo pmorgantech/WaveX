@@ -262,3 +262,50 @@ TEST_F(MainMenuTest, ConsoleStateReportsItemsSelectionAndLabelUnchanged) {
     EXPECT_NE(state.find(" selidx=0"), std::string::npos) << state;
     EXPECT_NE(state.find(" sel=Project"), std::string::npos) << state;
 }
+
+// A blocked card (the Edit hub's, while the cursor is empty) is dimmed, says why in place
+// of its context line and ignores activation; it opens again once the reason clears.
+TEST_F(MainMenuTest, BlockedCardShowsItsReasonIsDimmedAndRefusesActivation) {
+    bool blocked = true;
+    int opened = 0;
+    auto page = std::make_shared<wavex_ui::UIMenuPage>("Edit hub");
+    page->addItem(
+        "Voice",
+        "Sound",
+        [] { return std::string("Voice: V3 Kick"); },
+        {},
+        [&opened]() { ++opened; },
+        "",
+        [&blocked]() { return blocked ? std::string("No Voice selected") : std::string(); });
+    wavex_ui::UINavigator::instance().pop();
+    wavex_ui::UINavigator::instance().push(page);
+    page_ = page;
+    Advance();
+
+    auto contextText = [&]() {
+        lv_obj_t* card = Card(0);
+        std::string last;
+        for (uint32_t i = 0; i < lv_obj_get_child_count(card); ++i) {
+            lv_obj_t* child = lv_obj_get_child(card, static_cast<int32_t>(i));
+            if (lv_obj_check_type(child, &lv_label_class))
+                last = lv_label_get_text(child);
+        }
+        return last;
+    };
+    EXPECT_TRUE(lv_obj_has_state(Card(0), LV_STATE_DISABLED));
+    EXPECT_EQ(lv_obj_get_style_opa(Card(0), LV_PART_MAIN), LV_OPA_50);
+    EXPECT_EQ(contextText(), "No Voice selected");
+    EXPECT_NE(StateLine().find("selblocked=1"), std::string::npos) << StateLine();
+
+    wavex_ui::InputEvent click{wavex_ui::InputType::EncoderClick};
+    page_->onInput(click);
+    EXPECT_EQ(opened, 0);
+
+    blocked = false;
+    Advance();
+    EXPECT_FALSE(lv_obj_has_state(Card(0), LV_STATE_DISABLED));
+    EXPECT_EQ(lv_obj_get_style_opa(Card(0), LV_PART_MAIN), LV_OPA_COVER);
+    EXPECT_EQ(contextText(), "Voice: V3 Kick");
+    page_->onInput(click);
+    EXPECT_EQ(opened, 1);
+}

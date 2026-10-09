@@ -1,18 +1,16 @@
 #pragma once
 #include "components/ui_controls.h"
-#include "components/ui_value_tile.h"
 #include "track_page_model.h"
 #include "ui_page.h"
 namespace wavex_ui {
 class UITrackPage : public UIPage {
    public:
-    const char* name() const override { return "Project"; }
+    const char* name() const override { return "Track setup"; }
     void onEnter(lv_obj_t*) override;
     void onExit() override;
     void onTrackChanged() override;
     void onInput(const InputEvent&) override;
     std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override;
-    std::array<Softkey, NUM_SOFTKEYS> getShiftedSoftkeys() override;
     size_t consoleState(char*, size_t, size_t) override;
     bool consoleCommand(const char*, char*, size_t) override;
 
@@ -26,33 +24,26 @@ class UITrackPage : public UIPage {
         lv_obj_t* number = nullptr;
         lv_obj_t* inst = nullptr;
         lv_obj_t* info = nullptr;
-        lv_obj_t* mute_chip = nullptr;
         lv_obj_t* meter = nullptr;  // per-track peak; MIX_OP_SUB_METERS lease, see onEnter/onExit
     };
     std::array<Cell, 16> cells_{};
     TrackPageModel model_;
-    // LEVEL and PAN keep the value-tile shape; MIDI INPUT and MUTE are custom
-    // cards around a stepper/toggle (see docs/ui-design-constraints.md control
-    // picker: two values -> toggle, a channel/slot number -> stepper).
-    ValueTile level_, pan_;
+    // MIDI INPUT is a stepper and PROGRAM CHANGE a toggle (docs/ui-design-constraints.md
+    // control picker: two values -> toggle, a channel number -> stepper). Level, pan
+    // and mute are the Mixer's (Stage 7b); this page is Track setup.
     Stepper midi_stepper_;
-    Toggle mute_toggle_;
+    Toggle pc_toggle_;
     lv_obj_t* midi_card_ = nullptr;
     lv_obj_t* midi_caps_ = nullptr;
     lv_obj_t* midi_badge_ = nullptr;
-    lv_obj_t* mute_card_ = nullptr;
-    lv_obj_t* mute_caps_ = nullptr;
-    lv_obj_t* mute_badge_ = nullptr;
-    lv_obj_t* mute_label_ = nullptr;
-    lv_obj_t* pan_center_ = nullptr;  // fixed centre tick on the PAN bar's track
-    TrackMixModel mix_;
-    uint32_t mix_read_at_ = 0, mix_accepted_at_ = 0;
-    bool mix_pending_ = false;
-    uint8_t control_ = 0;  // MIDI / level / pan / mute: shared touch and encoder focus.
-    void readMix();
-    void serviceMix();
-    void setMix(uint8_t op, uint16_t value);
-    void adjustMix(uint8_t op, int delta);
+    lv_obj_t* pc_card_ = nullptr;
+    lv_obj_t* pc_caps_ = nullptr;
+    lv_obj_t* pc_badge_ = nullptr;
+    lv_obj_t* pc_label_ = nullptr;
+    lv_obj_t* preset_card_ = nullptr;
+    lv_obj_t* preset_caps_ = nullptr;
+    lv_obj_t* preset_label_ = nullptr;
+    uint8_t control_ = 0;  // MIDI / Program Change: shared touch and encoder focus.
     void focusControl(uint8_t control);
     static void controlEvent(lv_event_t* event);
     lv_obj_t* hint_ = nullptr;
