@@ -173,6 +173,14 @@ versioning and release process.
 
 ### Fixed
 
+- Stage 6a follow-up: each layer of a stacked Preset now runs its own Voice's
+  mod matrix (modulation tables are published per Track and layer into SDRAM,
+  about 20 KB, and a Voice mod edit republishes every Track that plays it),
+  where every layer used the first ref's mod slots. Key-map, pad sample and
+  map-mode edits that would push a Preset referencing the Voice past 128
+  flattened keys are now refused and rolled back (new
+  `VOICE_ERROR_PRESET_TOO_MANY_KEYS`; the pad map page says so) instead of
+  letting prepare drop keys.
 - Project Load now restores each Instrument into the Pool slot it was saved
   from. Previously sparse slots were packed down on load (sounds saved in slots
   1 and 6 came back as 1 and 2), which would break numbered-slot addressing.

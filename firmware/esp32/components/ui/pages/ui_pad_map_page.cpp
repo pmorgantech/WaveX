@@ -97,6 +97,8 @@ const char* errorText(uint8_t error) {
             return "A sample exceeds Voice recall limits or has an unsupported format.";
         case VOICE_ERROR_TOO_MANY_REGIONS:
             return "Pads needs zones 1-16 only; move later zones first.";
+        case VOICE_ERROR_PRESET_TOO_MANY_KEYS:
+            return "A Preset using this sound would exceed 128 keys.";
         case VOICE_ERROR_NO_SPACE:
             return "Not enough free space on the card. Free space and try again.";
         case VOICE_ERROR_IO:

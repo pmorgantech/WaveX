@@ -1885,6 +1885,54 @@ TEST(VoiceManagerModulationTest, DifferentVoiceSlotsGetIndependentModulation) {
         << "voice slot 1's voice must not inherit slot 0's modulation";
 }
 
+// Layers of one stacked Preset share a Track but not a Voice: the resolver is
+// keyed by (Track, layer), so each layer's instance runs its own mod matrix.
+TEST(VoiceManagerModulationTest, LayersOfOneTrackGetTheirOwnVoicesModulation) {
+    static WaveX::AudioEngine::ModSlot s_layer0[WaveX::AudioEngine::kMaxModSlots];
+    static WaveX::AudioEngine::ModSlot s_layer1[WaveX::AudioEngine::kMaxModSlots];
+    s_layer0[0].source = WaveX::AudioEngine::SRC_MACRO_1;
+    s_layer0[0].dest = WaveX::AudioEngine::DEST_PITCH;
+    s_layer0[0].depth = 32767;  // layer 0's Voice: full pitch-up
+    // s_layer1 stays identity: layer 1's Voice routes nothing.
+
+    struct PerLayerResolver {
+        static const WaveX::AudioEngine::ModSlot* Resolve(const void*, uint8_t, uint8_t layer) {
+            return layer == 0 ? s_layer0 : s_layer1;
+        }
+    };
+    const WaveX::AudioEngine::ModSlotResolver resolver{
+        nullptr, nullptr, &PerLayerResolver::Resolve};
+
+    VoiceManager vm;
+    vm.Init(48000);
+    auto sample = MakeRampSample(100, 0, 1);
+    auto note_a = FlatParams(sample.data(), sample.size(), 60, 127, 0.5f);
+    note_a.root_note = 60;
+    note_a.track = 2;
+    note_a.layer = 0;
+    vm.Trigger(note_a);
+    auto note_b = FlatParams(sample.data(), sample.size(), 64, 127, 0.5f);
+    note_b.root_note = 64;
+    note_b.track = 2;
+    note_b.layer = 1;
+    vm.Trigger(note_b);
+
+    WaveX::AudioEngine::ModSources global;
+    global.macro[0] = 1.0f;
+    vm.TickModulation(resolver, global, 48);
+    std::vector<float> l(8), r(8);
+    vm.Render(l.data(), r.data(), l.size());
+
+    const int idx_a = FindVoiceForNote(vm, 60);
+    const int idx_b = FindVoiceForNote(vm, 64);
+    ASSERT_GE(idx_a, 0);
+    ASSERT_GE(idx_b, 0);
+    const float expected_pitch_up = std::pow(2.0f, WaveX::AudioEngine::kModPitchSemitones / 12.0f);
+    EXPECT_NEAR(VoiceAt(vm, idx_a).increment, expected_pitch_up, 1e-5f);
+    EXPECT_FLOAT_EQ(VoiceAt(vm, idx_b).increment, 1.0f)
+        << "layer 1 must not inherit layer 0's matrix";
+}
+
 // --- Second envelope / SRC_ENV_FILTER (param-locks-and-modulation.md §4) ---
 
 TEST(VoiceManagerModulationTest, SecondEnvelopeAdvancesByTheWholeBlockNotOneSample) {

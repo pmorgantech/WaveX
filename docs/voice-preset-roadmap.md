@@ -330,13 +330,13 @@ None outstanding as of 2026-10-08.
 - **Prepared maps grew.** Four `SequencerVoiceMap` copies at 128 keys per Track
   are 2.0 MiB of the sample arena (was 0.5 MiB); the arena shrinks by 1.5 MiB.
   The map could drop its `pending` copy or keep zones per distinct Voice zone.
-- **Mod matrix is still per Track.** The callback resolves modulation by Track,
-  so every layer of a stacked Preset uses the first ref's Voice mod slots.
-  A per-(Track, layer) mod table is Stage 6b or later.
-- **A Voice that grows a zone under an assigned Preset** can push the Preset
-  past 128 keys after the check. Preparing keeps the first 128 keys and logs
-  it; editing and assigning refuse. Key-map ops do not yet re-check the Presets
-  that reference the Voice.
+- **Mod matrix per layer (resolved, Stage 6a follow-up).** Modulation tables are
+  published per (Track, layer) from each ref's own Voice, in SDRAM, and a Voice
+  mod edit republishes every Track that plays it.
+- **128-key re-check on Voice edits (resolved, Stage 6a follow-up).** Key-map
+  assign/range, pad sample and map-mode edits now refuse with
+  `VOICE_ERROR_PRESET_TOO_MANY_KEYS` and roll back when any Preset referencing
+  the Voice would flatten past 128 keys.
 - **HV-019, HV-033, HV-047 and HV-048** were written against the Instrument
   model. Re-scope them as each stage lands; do not close them against the old
   model.

@@ -11,6 +11,7 @@
 #include "mod_matrix.hpp"
 #include "sample_edit_binding.hpp"
 #include "sample_pool.hpp"
+#include "snapshot_mailbox.hpp"
 #include "voice.hpp"
 #include "voice_manager.hpp"
 #include "wxv/wxv.hpp"
@@ -268,7 +269,19 @@ void PrepareLiveParams(uint8_t track, uint8_t layer, VoiceLiveParams& live);
 // published edit never mutates a table currently being evaluated. Reset()
 // initializes these mailboxes before audio starts.
 bool SetModSlot(uint8_t track, uint8_t mod_slot_index, const ModSlot& value);
-const ModSlot* GetModSlots(uint8_t track);
+// Modulation tables are keyed by (Track, layer) like live params: layer is the
+// Preset ref (0-7), and each layer uses its own Voice's mod slots. The returned
+// table stays valid until the next GetModSlots call for the same (Track, layer).
+const ModSlot* GetModSlots(uint8_t track, uint8_t layer = 0);
+
+// The 128 callback modulation mailboxes (about 20 KB). Too large for internal
+// SRAM, so the engine places them in its SDRAM allocation and binds them once;
+// host tests use an internal instance. Unbound, GetModSlots returns null.
+using ModTable = std::array<ModSlot, kMaxModSlots>;
+struct ModTableStorage {
+    SnapshotMailbox<ModTable> mailboxes[kNumTracks][kMaxPresetRefs];
+};
+void BindModStorage(ModTableStorage* storage);
 
 // Track settings (track-and-patch-model.md §2.1). Main-loop only, same as
 // every other Tracks mutation here. Each setter rejects an out-of-range

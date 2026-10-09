@@ -245,8 +245,10 @@ static void PublishLayerLive(uint8_t track,
 // The callback resolves each voice's own Track through a callback-private
 // modulation snapshot. SfzLoader publishes complete tables from its main-loop
 // Voice bank, so slot edits and voice commits cannot tear a route.
-static const WaveX::AudioEngine::ModSlot* ResolveModSlots(const void*, uint8_t slot) {
-    return SfzLoader::GetModSlots(slot);
+static const WaveX::AudioEngine::ModSlot* ResolveModSlots(const void*,
+                                                          uint8_t slot,
+                                                          uint8_t layer) {
+    return SfzLoader::GetModSlots(slot, layer);
 }
 
 // One performance-owned global LFO. The other two LFOs belong to each
@@ -304,6 +306,8 @@ struct SequencerVoiceState {
     // Per-(Track, layer) live-edit mailboxes (track_live_updates.hpp): too large
     // for internal SRAM, so they share this SDRAM allocation.
     TrackLiveUpdates::Storage live;
+    // Per-(Track, layer) modulation tables (SfzLoader::GetModSlots).
+    SfzLoader::ModTableStorage mods;
 };
 static SequencerVoiceState* s_seq_voices = nullptr;
 // Callback-owned derived summaries; reset before the callback starts again.
@@ -475,7 +479,7 @@ static WAVEX_ITCM_CODE_NAMED("sequencer.RenderSlice") void RenderSequenceSlice(
     const auto block_size = static_cast<uint16_t>(size);
     const auto& midi_sources = s_midi_modulation.Acquire();
     ModSources global_sources;
-    const ModSlotResolver resolver{nullptr, &ResolveModSlots};
+    const ModSlotResolver resolver{nullptr, nullptr, &ResolveModSlots};
     const RenderSliceContext render_context{
         out, size, metering, resolver, global_sources, midi_sources};
     SeqPatternRequestMessage read_request;
@@ -2264,6 +2268,7 @@ void Init(DaisySeed& hw, float sample_rate, bool sdram_available) {
             s_seq_voices = new (memory) SequencerVoiceState{};
             s_seq_voices->mailbox.Init(s_seq_voices->pending);
             s_track_live_updates.Init(s_seq_voices->live);
+            SfzLoader::BindModStorage(&s_seq_voices->mods);
         } else {
             s_sample_mem_mgr.release(&s_seq_voice_storage);
             WAVEX_HOT_PATH_LOG("SEQ: prepared voice storage unavailable");

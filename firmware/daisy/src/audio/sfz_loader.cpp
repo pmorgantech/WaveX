@@ -142,21 +142,51 @@ static uint32_t s_allocation_completed[2][kNumTracks]{};
 static uint8_t s_allocation_error[2][kNumTracks]{};
 static Allocation::Override s_allocation_undo[kNumTracks];
 static bool s_allocation_dirty[kNumTracks]{};
-using ModTable = std::array<ModSlot, kMaxModSlots>;
-static SnapshotMailbox<ModTable> s_mod_mailboxes[kNumTracks];
-static ModTable s_mod_active[kNumTracks];  // callback-owned after Reset()
+#ifdef UNIT_TEST
+static ModTableStorage s_test_mod_storage;
+static ModTableStorage* s_mod_store = &s_test_mod_storage;
+#else
+static ModTableStorage* s_mod_store = nullptr;  // SDRAM, bound by the engine
+#endif
 
+static void InitModStorage() {
+    if (!s_mod_store)
+        return;
+    for (auto& row: s_mod_store->mailboxes)
+        for (auto& mailbox: row)
+            mailbox.Init(ModTable{});
+}
+
+// Publishes every layer of one Track: layer i carries the mod slots of the Voice
+// its Preset ref i names; layers past the Preset (or an empty ref) get the
+// identity table. A Preset-less Track publishes its Voice, if any, on layer 0.
+static void PublishTrackMods(uint8_t t) {
+    if (!s_mod_store)
+        return;
+    const auto* preset = s_bank->BoundPreset(t);
+    for (uint8_t layer = 0; layer < kMaxPresetRefs; ++layer) {
+        ModTable slots{};
+        const Voice* sound = nullptr;
+        if (preset && layer < preset->preset.count) {
+            const auto* record = s_bank->VoiceAtSlot(preset->preset.refs[layer].voice);
+            sound = record ? &record->sound : nullptr;
+        }
+        if (sound)
+            std::copy(sound->mod_slots, sound->mod_slots + kMaxModSlots, slots.begin());
+        s_mod_store->mailboxes[t][layer].Publish(slots);
+    }
+}
+// A Voice's mod slots changed (or a Track's binding did): republish every Track
+// that plays the Voice - all its layers, each from its own ref's Voice, so a
+// layer naming another Voice keeps that Voice's table - plus `track` itself.
 static void PublishModSlots(uint8_t track) {
     if (s_in_project_step)
         return;
-    ModTable slots;
-    const ModSlot* stored = s_bank->VoiceSoundAt(track).mod_slots;
-    std::copy(stored, stored + kMaxModSlots, slots.begin());
     const auto* bound = s_bank->Bound(track);
     const auto mask = bound ? s_bank->References(bound->id) : uint16_t(1u << track);
     for (uint8_t t = 0; t < kNumTracks; ++t)
-        if (mask & (1u << t))
-            s_mod_mailboxes[t].Publish(slots);
+        if ((mask | (1u << track)) & (1u << t))
+            PublishTrackMods(t);
 }
 // The one resolver, over the Pool. Registered by the engine because the
 // allocator that turns a handle into a pointer lives there; a
@@ -322,6 +352,27 @@ void BumpKeyRevision(uint8_t track) {
     for (uint8_t t = 0; t < kNumTracks; ++t)
         if (mask & (1u << t))
             BumpBindingRevision(t);
+}
+// A Voice edit that adds or widens zones must not push a Preset that references
+// the Voice past kMaxPresetKeys flattened keys (the same check Preset edit and
+// assign use). Checks every Preset in the pool, assigned or not, so a later
+// assignment cannot be refused for an edit that was already accepted.
+bool PresetsFitVoice(uint32_t voice_id) {
+    if (!s_bank->HasPresets() || !voice_id)
+        return true;
+    const uint8_t slot = s_bank->Voices().Slot(voice_id);
+    for (uint8_t i = 0; i < PresetPool::kCapacity; ++i) {
+        const auto& record = s_bank->Presets().At(i);
+        if (!record.id)
+            continue;
+        for (uint8_t r = 0; r < record.preset.count && r < kMaxPresetRefs; ++r)
+            if (record.preset.refs[r].voice == slot) {
+                if (FlattenedKeyCount(record.preset, s_bank->Voices()) > kMaxPresetKeys)
+                    return false;
+                break;
+            }
+    }
+    return true;
 }
 // Derived Sample usage is rebuilt by the foreground owner. Slot bits retain
 // unassigned sounds; Track bits describe routing only, never Sample lifetime.
@@ -1220,6 +1271,11 @@ uint8_t SaveCopy() {
 
 }  // namespace
 
+void BindModStorage(ModTableStorage* storage) {
+    s_mod_store = storage;
+    InitModStorage();
+}
+
 void Reset(bool document_available) {
     // Reset runs with no outstanding storage borrower or audio publication.
     s_doc = nullptr;
@@ -1290,9 +1346,8 @@ void Reset(bool document_available) {
         s_arp_error[track] = 0;
         s_edit_completed[track] = 0;
         s_edit_error[track] = 0;
-        s_mod_active[track] = ModTable{};
-        s_mod_mailboxes[track].Init(s_mod_active[track]);
     }
+    InitModStorage();
     for (auto& ls: s_loaded_samples) {
         ls = LoadedSample{};
     }
@@ -1566,6 +1621,7 @@ void ConfirmVoicesStopped(SamplePool& pool, SampleMemMgr& memory) {
         }
         auto& zone = ins.osc.zones[s_key_request.zone];
         const auto old = zone.in_use ? zone.sample_id : uint16_t{0};
+        const Zone saved = zone;
         if (!sample)
             zone = Zone{};
         else {
@@ -1581,6 +1637,11 @@ void ConfirmVoicesStopped(SamplePool& pool, SampleMemMgr& memory) {
                 zone.vel_lo = s_key_request.value.vel_lo;
                 zone.vel_hi = s_key_request.value.vel_hi;
                 zone.root_note = s_key_request.value.root_note;
+            }
+            if (!PresetsFitVoice(s_bank->Bound(s_key_request.track)->id)) {
+                zone = saved;
+                FinishKey(VOICE_ERROR_PRESET_TOO_MANY_KEYS);
+                return;
             }
             pool.SetUsedBy(sample, s_key_request.track, true);
         }
@@ -1621,8 +1682,16 @@ void ConfirmVoicesStopped(SamplePool& pool, SampleMemMgr& memory) {
             FinishEdit(VOICE_ERROR_BAD_FILE);
             return;
         }
+        const VoiceMode saved_mode = ins.mode;
+        const auto saved_zones = ins.osc;  // remapped keys can widen a ref's match
         if (!KitEdit::SetMode(ins, s_request.reserved)) {
             FinishEdit(VOICE_ERROR_TOO_MANY_REGIONS);
+            return;
+        }
+        if (!PresetsFitVoice(s_bank->Bound(s_request.slot)->id)) {
+            ins.osc = saved_zones;
+            ins.mode = saved_mode;
+            FinishEdit(VOICE_ERROR_PRESET_TOO_MANY_KEYS);
             return;
         }
         BumpKeyRevision(s_request.slot);
@@ -1642,8 +1711,14 @@ void ConfirmVoicesStopped(SamplePool& pool, SampleMemMgr& memory) {
             return;
         }
         const auto old = ins.osc.zones[s_request.pad_index].sample_id;
-        BumpKeyRevision(s_request.slot);
+        const Zone saved = ins.osc.zones[s_request.pad_index];
         KitEdit::Assign(ins, s_request.pad_index, sample, s_request.pad_choke);
+        if (sample && !PresetsFitVoice(s_bank->Bound(s_request.slot)->id)) {
+            ins.osc.zones[s_request.pad_index] = saved;
+            FinishEdit(VOICE_ERROR_PRESET_TOO_MANY_KEYS);
+            return;
+        }
+        BumpKeyRevision(s_request.slot);
         if (sample)
             pool.SetUsedBy(sample, s_request.slot, true);
         RefreshOwnership(pool);
@@ -2044,11 +2119,17 @@ bool OnKeyMapOp(const VoiceKeyMapOpMessage& request) {
         QueueKeyReply(request.request_id, request.track);
         return false;
     }
+    const Zone saved = z;
     z.key_lo = request.value.key_lo;
     z.key_hi = request.value.key_hi;
     z.vel_lo = request.value.vel_lo;
     z.vel_hi = request.value.vel_hi;
     z.root_note = request.value.root_note;
+    if (!PresetsFitVoice(s_bank->Bound(request.track)->id)) {
+        z = saved;
+        FinishKey(VOICE_ERROR_PRESET_TOO_MANY_KEYS);
+        return false;
+    }
     BumpKeyRevision(request.track);
     FinishKey();
     return true;
@@ -3300,11 +3381,12 @@ bool SetModSlot(uint8_t slot, uint8_t mod_slot_index, const ModSlot& value) {
     return true;
 }
 
-const ModSlot* GetModSlots(uint8_t slot) {
-    if (slot >= kNumTracks)
+const ModSlot* GetModSlots(uint8_t slot, uint8_t layer) {
+    if (slot >= kNumTracks || layer >= kMaxPresetRefs || !s_mod_store)
         return nullptr;
-    s_mod_mailboxes[slot].ConsumeLatest(s_mod_active[slot]);
-    return s_mod_active[slot].data();
+    auto& mailbox = s_mod_store->mailboxes[slot][layer];
+    mailbox.AcquireLatest();
+    return mailbox.ConsumerValue().data();
 }
 
 // --- Preset Pool (Voice/Preset roadmap Stage 6a) -----------------------------

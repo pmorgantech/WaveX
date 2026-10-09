@@ -327,8 +327,15 @@ struct VoiceTriggerParams : VoiceSampleParams {
 struct ModSlotResolver {
     const void* ctx = nullptr;
     const ModSlot* (*resolve)(const void* ctx, uint8_t track) = nullptr;
+    // Preferred when set: slots keyed by (Track, layer), layer being the Preset
+    // ref the voice instance was admitted from (VoiceInstance::layer).
+    const ModSlot* (*resolve_layer)(const void* ctx, uint8_t track, uint8_t layer) = nullptr;
 
-    const ModSlot* Get(uint8_t track) const { return resolve ? resolve(ctx, track) : nullptr; }
+    const ModSlot* Get(uint8_t track, uint8_t layer = 0) const {
+        if (resolve_layer)
+            return resolve_layer(ctx, track, layer);
+        return resolve ? resolve(ctx, track) : nullptr;
+    }
 };
 
 // Live (base) voice parameters - the values a knob edits, as opposed to the
@@ -1434,7 +1441,7 @@ class VoiceManager {
         for (auto& v: voices_) {
             if (v.state != VoiceState::Playing)
                 continue;
-            const ModSlot* slots = v.preview ? nullptr : resolver.Get(v.track);
+            const ModSlot* slots = v.preview ? nullptr : resolver.Get(v.track, v.layer);
             ModSources sources = global;
             if (midi && v.track < midi->size()) {
                 sources.modwheel = (*midi)[v.track].wheel;

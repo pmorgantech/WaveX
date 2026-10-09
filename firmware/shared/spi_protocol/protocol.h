@@ -3061,6 +3061,9 @@ enum VoiceError : uint8_t {
     VOICE_ERROR_IO = 8,
     VOICE_ERROR_EXISTS = 9,
     VOICE_ERROR_NO_SPACE = 10,
+    // A zone/pad/key-map edit would push a Preset that references the Voice past
+    // kMaxPresetKeys flattened keys; the edit is refused and rolled back.
+    VOICE_ERROR_PRESET_TOO_MANY_KEYS = 11,
 };
 
 // MSG_VOICE_OP (E->D). request_id lets the browser discard a probe response

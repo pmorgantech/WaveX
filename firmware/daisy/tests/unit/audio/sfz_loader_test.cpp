@@ -4845,6 +4845,133 @@ TEST_F(SfzLoaderTest, PreparedMapFlattensMultiRefPresetsAndTheTypeDecidesTheDrum
     EXPECT_EQ(SfzLoader::TrackLayers(8), 0b01);  // a Preset-less Track still has layer 0
 }
 
+// Two-layer Preset on Track 7: Voice slots 0 and 1, each with its own mod
+// routing and LFO. Returns the session so the caller can keep editing.
+namespace {
+void MakeLayeredPreset(WaveX::Storage::PresetSession& session, uint8_t track, uint8_t refs) {
+    PresetOpMessage layered;
+    layered.request_id = 1;
+    layered.op = PRESET_NEW;
+    layered.dest = PRESET_FIRST_FREE;
+    layered.voice = PRESET_NONE;
+    layered.track = track;
+    std::strcpy(layered.name, "Layered");
+    ASSERT_TRUE(session.Request(layered));
+    const auto* live = SfzLoader::WorkingPresets();
+    const uint8_t slot = session.Status().slot;
+    for (uint8_t i = 0; i < refs; ++i) {
+        PresetEditOpMessage m;
+        m.request_id = 10u + i;
+        m.op = PRESET_EDIT_SET_REF;
+        m.slot = slot;
+        m.id = live->At(slot).id;
+        m.revision = live->At(slot).revision;
+        m.index = i;
+        m.ref.voice = refs == 2 ? i : 0;
+        ASSERT_TRUE(session.Edit(m));
+    }
+}
+}  // namespace
+
+TEST_F(SfzLoaderTest, EachLayerOfAStackedPresetUsesItsOwnVoicesModSlotsAndLfo) {
+    ASSERT_TRUE(Load(0));  // Voice slot 0
+    ASSERT_TRUE(Load(1));  // Voice slot 1
+    SfzLoader::SetLoadedSampleResolver({nullptr, [](const void*, uint16_t) {
+                                            static const int16_t pcm[4]{};
+                                            SampleRef ref;
+                                            ref.data = pcm;
+                                            ref.frames = 4;
+                                            ref.sample_rate_hz = 48000;
+                                            return ref;
+                                        }});
+    ModSlot first;
+    first.source = SRC_LFO1;
+    first.dest = DEST_CUTOFF;
+    first.depth = 1000;
+    ModSlot second;
+    second.source = SRC_MACRO_1;
+    second.dest = DEST_PITCH;
+    second.depth = 2000;
+    ASSERT_TRUE(SfzLoader::SetModSlot(0, 0, first));
+    ASSERT_TRUE(SfzLoader::SetModSlot(1, 0, second));
+    MutableVoices().At(0).sound.lfo[0].rate_hz = 1.5f;
+    MutableVoices().At(1).sound.lfo[0].rate_hz = 7.0f;
+
+    auto session = MakePresets(memory_, pool_);
+    MakeLayeredPreset(session, 7, 2);
+    // Layer i plays the Voice its ref i names, not the Track's first Voice.
+    EXPECT_EQ(SfzLoader::GetModSlots(7, 0)[0].depth, 1000);
+    EXPECT_EQ(SfzLoader::GetModSlots(7, 0)[0].source, SRC_LFO1);
+    EXPECT_EQ(SfzLoader::GetModSlots(7, 1)[0].depth, 2000);
+    EXPECT_EQ(SfzLoader::GetModSlots(7, 1)[0].source, SRC_MACRO_1);
+    EXPECT_EQ(SfzLoader::GetModSlots(7, 2)[0].source, SRC_NONE);  // past the Preset: identity
+    EXPECT_EQ(SfzLoader::GetModSlots(0, 0)[0].depth, 1000);
+    EXPECT_EQ(SfzLoader::GetModSlots(1, 0)[0].depth, 2000);
+
+    // The prepared keys carry each layer's own LFO settings.
+    SequencerVoiceMap map;
+    SfzLoader::PrepareSequencerVoices(map);
+    VoiceTriggerParams out[4];
+    ASSERT_EQ(map.Resolve(7, 60, 100, out), 2);
+    EXPECT_FLOAT_EQ(out[0].lfo[0].rate_hz, 1.5f);
+    EXPECT_FLOAT_EQ(out[1].lfo[0].rate_hz, 7.0f);
+
+    // Editing Voice 1's mod slot (through Track 1) republishes every layer that
+    // plays it and leaves the other Voice's layers alone.
+    second.depth = 3000;
+    ASSERT_TRUE(SfzLoader::SetModSlot(1, 0, second));
+    EXPECT_EQ(SfzLoader::GetModSlots(7, 1)[0].depth, 3000);
+    EXPECT_EQ(SfzLoader::GetModSlots(1, 0)[0].depth, 3000);
+    EXPECT_EQ(SfzLoader::GetModSlots(7, 0)[0].depth, 1000);
+    EXPECT_EQ(SfzLoader::GetModSlots(0, 0)[0].depth, 1000);
+    // And the same for Voice 0's edit: layer 1 keeps Voice 1's routing.
+    first.depth = -500;
+    ASSERT_TRUE(SfzLoader::SetModSlot(0, 0, first));
+    EXPECT_EQ(SfzLoader::GetModSlots(7, 0)[0].depth, -500);
+    EXPECT_EQ(SfzLoader::GetModSlots(7, 1)[0].depth, 3000);
+}
+
+TEST_F(SfzLoaderTest, AZoneAddThatPushesAReferencingPresetPast128KeysIsRefused) {
+    ASSERT_TRUE(Load(0));  // Voice slot 0 on Track 0: zones 0 and 1
+    auto session = MakePresets(memory_, pool_);
+    MakeLayeredPreset(session, 3, 5);  // five refs, all to Voice 0 (a Preset of its own)
+    auto assign_zone = [&](uint8_t zone, uint32_t id) {
+        const auto before = KeyRead(0);
+        VoiceKeyMapOpMessage m;
+        m.request_id = id;
+        m.revision = before.revision;
+        m.op = KEY_MAP_ASSIGN;
+        m.zone = zone;
+        m.value.sample_id = before.zones[0].sample_id;
+        SfzLoader::OnKeyMapOp(m);
+        SfzLoader::ConfirmVoicesStopped(pool_, memory_);
+        return KeyRead(0, id + 1);
+    };
+    const auto sample = KeyRead(0).zones[0].sample_id;
+    // 5 refs x 3 zones = 15 keys: fine.
+    auto ok = assign_zone(2, 92000);
+    EXPECT_EQ(ok.error, VOICE_ERROR_NONE);
+    EXPECT_EQ(ok.zones[2].sample_id, sample);
+    // Fill to 25 zones (125 keys), then the 26th would make 130.
+    auto& sound = MutableVoices().At(0).sound;
+    for (uint8_t i = 3; i < 25; ++i) {
+        sound.osc.zones[i] = sound.osc.zones[0];
+        sound.osc.zones[i].in_use = true;
+    }
+    const auto revision = KeyRead(0).revision;
+    const auto refused = assign_zone(25, 92002);
+    EXPECT_EQ(refused.error, VOICE_ERROR_PRESET_TOO_MANY_KEYS);
+    EXPECT_EQ(refused.zones[25].sample_id, 0);  // rolled back
+    EXPECT_EQ(refused.revision, revision);
+    EXPECT_FALSE(sound.osc.zones[25].in_use);
+    EXPECT_LE(FlattenedKeyCount(SfzLoader::WorkingPresets()->At(session.Status().slot).preset,
+                                *SfzLoader::WorkingVoices()),
+              WaveX::kMaxPresetKeys);
+    // Freeing a zone makes room again.
+    sound.osc.zones[24] = Zone{};
+    EXPECT_EQ(assign_zone(25, 92004).error, VOICE_ERROR_NONE);
+}
+
 TEST_F(SfzLoaderTest, ProjectSaveAndLoadRestoresMultiRefPresetsAndTheirTrackBindings) {
     project_stop_allowed = true;
     ASSERT_TRUE(Load(0));
