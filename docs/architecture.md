@@ -472,9 +472,38 @@ The analog output section is deliberately **two-stage**, selected by build flags
 
 Digital send effects (delay/reverb) return into the stereo mix; per-voice character DSP (bit-crush, drive) runs digitally pre-DAC in both stages.
 
-### 5.3 Musical ownership hierarchy (target design, revised 2026-10-06)
+### 5.3 Musical ownership hierarchy (target design, revised 2026-10-08)
 
-The experimental `feature/instrument-pool` branch defines the target model for
+#### Target: Sample → Voice → Preset → Track (decided 2026-10-08)
+
+This target replaces the Instrument Pool model described in the rest of this
+section. The staged migration, the decisions behind it and the open questions
+are in [voice-preset-roadmap.md](voice-preset-roadmap.md); it is carried out on
+`feature/voice-preset`.
+
+```text
+Project
+├── Sample Pool   <- Voice zones reference resident Samples
+├── Voice Pool    -> Voices: one sample-player oscillator + zone map + filter/amp/envs/LFOs/mods + allocation
+├── Preset Pool   -> Presets: up to 8 Voice references (key/vel range, volume, pan, tune) + master volume/transpose/send + drum|melodic type
+├── Tracks[16]    -> one Preset slot + MIDI/performance/mix
+├── Patterns      -> step rows addressed to Tracks; drum steps may hold several pad hits
+├── Scenes, Songs -> unchanged
+```
+
+| Entity | Identity, ownership and lifetime |
+|---|---|
+| Voice | The stored sound recipe (formerly Instrument). One sample-player oscillator; a kit is a Voice whose zones are 16 pads on GM notes 36–51, each with an instance cap, a steal group and a do-not-steal flag. Referenced by Presets, never copied into them. |
+| Voice instance | Callback-owned playback state admitted for one note (the engine object formerly called Voice). Never saved and never an editor target. |
+| Preset | The playable patch selected by a Track and by Program Change. Owns the drum/melodic type; Tracks and Pattern rows store none. |
+
+Until each stage lands, the code and the subsections below describe the
+**current Instrument Pool implementation**. Its slot identity, revision and
+Pool command infrastructure carry over to the Voice Pool and Preset Pool.
+
+#### Current implementation: Instrument Pool
+
+The experimental `feature/instrument-pool` branch defines the model for
 moving sound ownership out of Tracks. Project owns both its Sample Pool and its
 Instrument Pool. A Track
 references an Instrument and owns MIDI routing, performance controls, allocation

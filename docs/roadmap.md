@@ -1,12 +1,15 @@
 # WaveX Implementation Roadmap
 
 **Status:** Canonical implementation order. **Current phase:** Phase 2.
-**Last updated:** 2026-10-02.
+**Last updated:** 2026-10-08.
 
 This document tracks remaining implementation, open decisions and phase gates.
 Completed work belongs in [CHANGELOG.md](../CHANGELOG.md) and git history;
 bench procedures and results belong in [hardware-validation.md](hardware-validation.md).
 Code-complete features stay open there until their physical checks pass.
+
+**Active re-architecture:** the [Voice / Preset roadmap](voice-preset-roadmap.md)
+(2026-10-08) replaces the Instrument model with Sample → Voice → Preset → Track.
 
 **Remaining phase gates:** close recording/arpeggiator and global-LFO/held-lock physical
 acceptance (HV-030–HV-032), resolve callback capacity and SD recovery, and finish
@@ -183,8 +186,12 @@ subject to the callback checkpoint:
    Extend per-pad Sound to oscillator 2; add card/folder selection and useful
    pitch/root suggestions without conflating import with assignment.
 
-7. **Project Instrument Pool migration (authorized 2026-10-05).** Follow
-   [architecture §5.3](architecture.md#53-musical-ownership-hierarchy-target-design-revised-2026-10-06)
+7. **Project Instrument Pool migration (authorized 2026-10-05) — superseded
+   2026-10-08** by the [Voice / Preset re-architecture](voice-preset-roadmap.md)
+   on `feature/voice-preset`. Do not start the remaining steps below; the
+   re-architecture reuses the Pool infrastructure that already landed and
+   re-scopes HV-048 as its stages land. Original plan, for reference: follow
+   [architecture §5.3](architecture.md#53-musical-ownership-hierarchy-target-design-revised-2026-10-08)
    on `feature/instrument-pool`, in independently buildable steps:
    - Add centralized identity-addressed commands and round-trip coverage before
      exposing Pool selection and editing in the frontend. Track playback consumes

@@ -1,6 +1,6 @@
 # Track and Instrument Model — the user-facing paradigm and its end state
 
-> **2026-10-06 ownership revision:** [Architecture §5.3](../architecture.md#53-musical-ownership-hierarchy-target-design-revised-2026-10-06)
+> **2026-10-06 ownership revision:** [Architecture §5.3](../architecture.md#53-musical-ownership-hierarchy-target-design-revised-2026-10-08)
 > supersedes this document's Track-owned Instrument hierarchy, release rules and
 > automatic sample-to-Track loading. The experimental branch imports WAVs into
 > the Sample Pool, owns working sounds in a separate Instrument Pool and saves

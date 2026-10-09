@@ -366,7 +366,7 @@ statuses cannot affect UI imports; rejected sends/failure/navigation discard
 pending selection. Import remains disabled while awaiting its result. Explicit
 Sample Manage Assign remains the legacy quick-sound path and confirms occupied
 Track replacement. Pool Instrument ownership/editor selection are the separate
-[architecture migration](architecture.md#53-musical-ownership-hierarchy-target-design-revised-2026-10-06).
+[architecture migration](architecture.md#53-musical-ownership-hierarchy-target-design-revised-2026-10-08).
 
 Play uses MIDI note 60 = C4 consistently in key names and the octave tile.
 Its header shows the active surface's range: sixteen chromatic Pads or the

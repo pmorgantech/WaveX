@@ -4,7 +4,7 @@
 implemented on `feature/instrument-pool` (2026-10-06). The existing editor and
 import UI still address a selected Track; separate Pool selection, identity-based
 commands and unassigned audition remain roadmap work. See
-[architecture §5.3](../architecture.md#53-musical-ownership-hierarchy-target-design-revised-2026-10-06)
+[architecture §5.3](../architecture.md#53-musical-ownership-hierarchy-target-design-revised-2026-10-08)
 for the target and migration boundary. Bank recall/preload and MIDI Program Change
 are described in [bank-persistence.md](bank-persistence.md).
 
