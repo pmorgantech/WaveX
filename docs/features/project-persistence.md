@@ -60,18 +60,32 @@ are persisted; later effects/settings require explicit schema changes.
 ## File transaction
 
 [project_file.hpp](../../firmware/shared/wxcf/project_file.hpp) defines the
-schema: WXCF Project file type 6, version **3.1**, with HEAD, Bank-reference,
-compact per-Track records, a Voice table, per-Pattern, per-Song, per-sample
-edit, global LFO and Track Arp chunks. The file header and every known chunk
-must carry exactly that version. The Voice occupancy mask is sized from the
-Pool capacity (16 bytes for 128 slots).
+schema: WXCF Project file type 6, version **3.2**, with HEAD, Bank-reference,
+compact per-Track records, a Voice table, a Preset table, per-Pattern, per-Song,
+per-sample edit, global LFO and Track Arp chunks. The file header and every
+known chunk must carry exactly that version. The Voice and Preset occupancy
+masks are sized from the Pool capacities (16 bytes each for 128 slots).
 
 | WXCF file type | Version written | Readers accept |
 |---|---|---|
-| 6 (Project) | 3.1 | 3.1 only |
+| 6 (Project) | 3.2 | 3.2 only |
 
-**Stored-format resets (Stages 3 and 4 of the Voice/Preset roadmap).**
-Projects written before 3.1 (2.0, 2.1 and 3.0) are refused. Version 3.1
+**Preset Pool (Stage 6a of the Voice/Preset roadmap).** A Track record holds the
+Preset slot it plays (0xFF for none) in place of a Voice slot. The Preset table
+is a mask chunk (id 7) naming the used slots plus one chunk per used Preset
+(ids 0x700 + slot, 168 bytes): name, tags, flags, type, transpose, master
+volume, effect send and the reference count, then eight 16-byte reference rows
+of Voice Pool slot, key range, velocity range, tune and the float volume and
+pan. Unused rows are zero. References name Voice table slots, never runtime
+ids, so each saved Preset must name only slots that hold a saved Voice. The
+decoder refuses a mask that disagrees with the chunks, a duplicate chunk, a
+reference to a slot with no Voice, a Track naming an unused Preset slot, an
+out-of-range volume, pan or tune, and any nonzero reserved byte. Voices stay
+one `.wxv` snapshot per slot, unchanged. When saving, a reference to an empty
+Voice slot (a Voice removed under a Preset) is dropped from the written copy.
+
+**Stored-format resets (Stages 3, 4 and 6a of the Voice/Preset roadmap).**
+Projects written before 3.2 (2.0, 2.1, 3.0 and 3.1) are refused. Version 3.2
 embeds Patterns in the Pattern 2.0 step record (51 bytes: a 16-bit pad mask
 plus 16 per-pad velocities packed 7 bits each, no per-row melodic flag; see
 [Pattern management](pattern-management.md#pattern-file-format)). The decoder reports

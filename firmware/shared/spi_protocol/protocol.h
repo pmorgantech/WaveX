@@ -7,6 +7,7 @@
 #include "audio/arp_config.hpp"
 #include "audio/lfo_config.hpp"
 #include "audio/note_policy.hpp"
+#include "audio/preset.hpp"
 #include "audio/sample_playback.hpp"
 #include "audio/voice_tags.hpp"
 #include <cstring>
@@ -66,7 +67,16 @@ namespace Protocol {
 //     per-pad velocities (40 -> 57 B). TrackBindingMessage appends `mode`
 //     (PoolSoundMode of the bound Voice) so the sequencer page can show a pad
 //     grid for a kit. The Pattern file moves to 2.0 and the Project file to 3.1.
-static const uint32_t PROTOCOL_VERSION = 20;
+// 21: Stage 6a of the Voice/Preset roadmap. A Track binds a Preset, not a Voice.
+//     New Preset Pool messages MSG_PRESET_PAGE_REQ / MSG_PRESET_PAGE (slot view),
+//     MSG_PRESET_OP / MSG_PRESET_STATUS (new, duplicate, rename, remove, assign)
+//     and MSG_PRESET_EDIT_OP / MSG_PRESET_EDIT_SYNC (whole ref rows, globals,
+//     type). TrackBindingMessage appends `preset_slot`; its `name` is now the
+//     Preset's name and `pool_slot` the Voice Pool slot of the Preset's first
+//     ref. MSG_POOL_OP Assign and Unassign are retired (a Voice reaches a Track
+//     only through a Preset). MSG_MIDI_PROGRAM selects Preset slot n+1. The
+//     Project file moves to 3.2.
+static const uint32_t PROTOCOL_VERSION = 21;
 
 // Boot-local Pool IDs must never authorize work in another backend boot.
 inline bool SameBackendSession(uint64_t expected, uint64_t actual) {
@@ -273,10 +283,16 @@ enum MessageType : uint8_t {
     MSG_SAMPLE_PROCESS_OP = 0x9E,
     MSG_SAMPLE_PROCESS_STATUS = 0x9F,
     // 0xA0-0xAF reserved for offline render jobs (inter-mcu-protocol.md).
-    MSG_POOL_PAGE_REQ = 0xB0,  // E->D: read 16 Voice Pool slots
-    MSG_POOL_PAGE = 0xB1,      // D->E: those slots plus a whole-Pool generation
-    MSG_POOL_OP = 0xB2,        // E->D: identity-checked Pool slot command
-    MSG_POOL_STATUS = 0xB3,    // D->E: retained outcome of the last Pool command
+    MSG_POOL_PAGE_REQ = 0xB0,     // E->D: read 16 Voice Pool slots
+    MSG_POOL_PAGE = 0xB1,         // D->E: those slots plus a whole-Pool generation
+    MSG_POOL_OP = 0xB2,           // E->D: identity-checked Pool slot command
+    MSG_POOL_STATUS = 0xB3,       // D->E: retained outcome of the last Pool command
+    MSG_PRESET_PAGE_REQ = 0xB4,   // E->D: read 16 Preset Pool slots
+    MSG_PRESET_PAGE = 0xB5,       // D->E: those slots plus a whole-pool generation
+    MSG_PRESET_OP = 0xB6,         // E->D: identity-checked Preset slot command
+    MSG_PRESET_STATUS = 0xB7,     // D->E: retained outcome of the last Preset command
+    MSG_PRESET_EDIT_OP = 0xB8,    // E->D: read or edit one Preset's refs and globals
+    MSG_PRESET_EDIT_SYNC = 0xB9,  // D->E: one whole Preset and the edit outcome
     MSG_ERROR = 0xFF
 };
 
@@ -822,6 +838,14 @@ struct TrackBindingMessage {
     // Protocol 20: PoolSoundMode of the bound Voice (0 keys, 1 kit); 0 when
     // nothing is bound. The sequencer page chooses its row view from this.
     uint8_t mode = 0;
+    // Protocol 21: the Preset Pool slot the Track binds (0..127), or 0xFF for
+    // none. `name` is that Preset's name and `pool_slot` its first ref's Voice.
+    uint8_t preset_slot = 0xFF;
+    // The identity of that Preset, so a command can name what the Track plays
+    // now (PresetOpMessage::track_id) without the frontend mirroring the pool.
+    // Both are zero when no Preset is bound.
+    uint32_t preset_id = 0;
+    uint32_t preset_revision = 0;
 
     TrackBindingMessage() : track(0), state(TRACK_BINDING_EMPTY), sample_id(0), name{} {}
     TrackBindingMessage(uint8_t track_, uint8_t state_, uint16_t sample_id_ = 0)
@@ -3686,8 +3710,8 @@ inline bool IsValidPoolPage(const PoolPageMessage& m) {
     return true;
 }
 enum PoolOpCode : uint8_t {
-    POOL_ASSIGN = 1,  // Track `track` plays the sound at `slot`; dest_id is its current sound
-    POOL_UNASSIGN,    // Track `track` stops playing the sound at `slot` and becomes empty
+    POOL_ASSIGN = 1,  // retired in protocol 21: a Voice reaches a Track only through a Preset
+    POOL_UNASSIGN,    // retired in protocol 21 (ids reserved; the backend rejects both)
     POOL_DUPLICATE,   // copy of `slot` named `name` at `dest`; replaces an occupied dest
     POOL_MOVE,        // `slot` moves to `dest`; swaps with an occupied dest
     POOL_RENAME,      // the sound at `slot` becomes `name`
@@ -3738,9 +3762,8 @@ inline bool IsValidPoolOp(const PoolOpMessage& m) {
     const bool any_dest = m.dest < 128 || (m.dest == POOL_FIRST_FREE && !m.dest_id);
     switch (m.op) {
         case POOL_ASSIGN:
-            return source && m.track < 16 && !m.dest && !m.mode && unnamed;
         case POOL_UNASSIGN:
-            return source && m.track < 16 && !m.dest && !m.dest_id && !m.mode && unnamed;
+            return false;  // retired: PresetOp New/Assign bind Tracks (protocol 21)
         case POOL_DUPLICATE:
             return source && any_dest && m.dest != m.slot && !m.track && !m.mode && named;
         case POOL_MOVE:
@@ -3773,6 +3796,303 @@ static_assert(sizeof(PoolStatusMessage) == 20, "Pool status wire size");
 inline bool IsValidPoolStatus(const PoolStatusMessage& m) {
     return m.request_id && m.op >= POOL_ASSIGN && m.op <= POOL_NEW && m.error <= POOL_NO_MEMORY &&
            (m.slot < 128 || m.slot == 0xFF) && !m.reserved && !m.reserved2[0] && !m.reserved2[1];
+}
+
+// ---- Preset Pool slots (Voice/Preset roadmap Stage 6a) ----
+// 128 numbered slots like the Voice Pool; Program Change n selects slot n+1.
+// A Preset names Voices by Voice Pool slot. Every command names the Preset it
+// expects at a slot by boot-scoped id and revision, so a stale view is refused.
+constexpr uint8_t PRESET_PAGE_SLOTS = 16;
+constexpr uint8_t PRESET_PAGES = 8;
+constexpr uint8_t PRESET_FIRST_FREE = 0xFF;  // PresetOpMessage::dest: lowest empty slot
+constexpr uint8_t PRESET_NONE = 0xFF;        // no Track / no Voice / no Preset slot
+constexpr size_t PRESET_NAME_BYTES = kPresetNameBytes;
+static_assert(PRESET_NAME_BYTES == VOICE_NAME_BYTES, "Preset names share the Voice charset/size");
+enum PresetTypeWire : uint8_t { PRESET_TYPE_MELODIC = 0, PRESET_TYPE_DRUM = 1 };
+struct PresetPageReqMessage {
+    uint32_t request_id = 0;
+    uint8_t page = 0;  // slots page*16 .. page*16+15
+    uint8_t reserved[3]{};
+} __attribute__((packed));
+static_assert(sizeof(PresetPageReqMessage) == 8, "Preset page request wire size");
+inline bool IsValidPresetPageReq(const PresetPageReqMessage& m) {
+    return m.request_id && m.page < PRESET_PAGES && !m.reserved[0] && !m.reserved[1] &&
+           !m.reserved[2];
+}
+// One slot. id 0 is an empty slot and every other field is then zero.
+struct PresetPageEntry {
+    uint32_t id = 0;
+    uint32_t revision = 0;
+    uint16_t tracks = 0;  // bit t: Track t plays this Preset
+    uint8_t type = 0;     // PresetTypeWire
+    uint8_t refs = 0;     // Voice references in use
+    char name[PRESET_NAME_BYTES]{};
+} __attribute__((packed));
+static_assert(sizeof(PresetPageEntry) == 36, "Preset page entry wire size");
+// `generation` digests every slot's identity and revision and every Track's
+// Preset: equal generations mean cached pages are still current.
+struct PresetPageMessage {
+    uint32_t request_id = 0;
+    uint32_t generation = 0;
+    uint8_t page = 0;
+    uint8_t count = 0;  // occupied slots in the whole pool
+    uint8_t reserved[2]{};
+    PresetPageEntry entries[PRESET_PAGE_SLOTS];
+} __attribute__((packed));
+static_assert(sizeof(PresetPageMessage) == 588, "Preset page wire size");
+inline bool IsValidPresetPage(const PresetPageMessage& m) {
+    if (!m.request_id || m.page >= PRESET_PAGES || m.count > PRESET_PAGES * PRESET_PAGE_SLOTS ||
+        m.reserved[0] || m.reserved[1])
+        return false;
+    for (const auto& e: m.entries) {
+        if (!std::memchr(e.name, 0, sizeof(e.name)) || e.type > PRESET_TYPE_DRUM ||
+            e.refs > kMaxPresetRefs)
+            return false;
+        if (!e.id && (e.revision || e.tracks || e.type || e.refs || e.name[0]))
+            return false;
+    }
+    return true;
+}
+enum PresetOpCode : uint8_t {
+    PRESET_ASSIGN = 1,  // Track `track` plays the Preset at `slot`; track_id is its current one
+    PRESET_UNASSIGN,    // Track `track` stops playing the Preset at `slot`
+    PRESET_DUPLICATE,   // copy of `slot` named `name` at `dest`; replaces an occupied dest
+    PRESET_RENAME,      // the Preset at `slot` becomes `name`
+    PRESET_REMOVE,      // removes the Preset at `slot`; Tracks playing it become empty
+    PRESET_NEW,         // new Preset named `name` at an empty `dest`
+};
+enum PresetOpFlags : uint8_t {
+    // Required by Remove, by Assign (or New with a Track) over a Track playing
+    // another Preset and by Duplicate over an occupied dest; the UI asks first.
+    PRESET_CONFIRM = 1u << 0,
+};
+enum PresetError : uint8_t {
+    PRESET_OK = 0,
+    PRESET_BUSY,              // a Bank, Project, card, load or edit job owns the pools
+    PRESET_STALE,             // a named Preset, slot or Track Preset no longer matches
+    PRESET_EMPTY_SLOT,        // `slot` holds no Preset
+    PRESET_FULL,              // no empty slot for Duplicate/New
+    PRESET_CONFIRM_REQUIRED,  // the command replaces or removes something
+    PRESET_AUDIO_BUSY,        // a Track did not stop; nothing changed
+    PRESET_NO_MEMORY,         // no SDRAM: the pools do not exist on this boot
+    PRESET_TOO_MANY_KEYS,     // the flattened Voice zones exceed kMaxPresetKeys
+    PRESET_BAD_REF,           // a ref names an empty Voice slot, a full stack or a bad row
+};
+// New: `voice` != PRESET_NONE builds a one-ref Preset from that Voice (type from
+// the Voice's mode, full key and velocity range, unity gain; an empty `name`
+// names it after the Voice), otherwise an empty Preset of `type`. `track` !=
+// PRESET_NONE also binds that Track (track_id is the Preset it must still be
+// playing; 0 = empty); a Voice bound this way is the Stage 6a bridge's Preset
+// (kPresetFlagBridge). Unused fields must be zero.
+struct PresetOpMessage {
+    uint32_t request_id = 0;
+    uint32_t id = 0;
+    uint32_t revision = 0;
+    uint32_t dest_id = 0;   // what the command expects at `dest` (0 = empty)
+    uint32_t track_id = 0;  // what the named Track must be playing now (0 = empty)
+    uint8_t op = 0;         // PresetOpCode
+    uint8_t slot = 0;       // source Preset slot 0..127
+    uint8_t dest = 0;       // destination slot, or PRESET_FIRST_FREE
+    uint8_t track = 0;      // Assign/Unassign/New: Track 0..15, or PRESET_NONE for New
+    uint8_t flags = 0;      // PresetOpFlags
+    uint8_t voice = 0;      // New: Voice Pool slot, or PRESET_NONE
+    uint8_t type = 0;       // New: PresetTypeWire when no voice
+    uint8_t reserved = 0;
+    char name[PRESET_NAME_BYTES]{};
+} __attribute__((packed));
+static_assert(sizeof(PresetOpMessage) == 52, "Preset op wire size");
+inline bool IsValidPresetName(const char* name) {
+    return IsValidVoiceName(name);
+}
+inline bool IsValidPresetOp(const PresetOpMessage& m) {
+    if (!m.request_id || m.op < PRESET_ASSIGN || m.op > PRESET_NEW || (m.flags & ~PRESET_CONFIRM) ||
+        m.reserved || !std::memchr(m.name, 0, sizeof(m.name)))
+        return false;
+    const bool named = IsValidPresetName(m.name);
+    const bool unnamed = !m.name[0];
+    const bool source = m.slot < 128 && m.id && m.revision;
+    const bool any_dest = m.dest < 128 || (m.dest == PRESET_FIRST_FREE && !m.dest_id);
+    const bool no_new = m.voice == 0 && m.type == 0;
+    switch (m.op) {
+        case PRESET_ASSIGN:
+            return source && m.track < 16 && !m.dest && !m.dest_id && no_new && unnamed;
+        case PRESET_UNASSIGN:
+            return source && m.track < 16 && !m.dest && !m.dest_id && !m.track_id && no_new &&
+                   unnamed;
+        case PRESET_DUPLICATE:
+            return source && any_dest && m.dest != m.slot && !m.track && !m.track_id && no_new &&
+                   named;
+        case PRESET_RENAME:
+            return source && !m.dest && !m.dest_id && !m.track && !m.track_id && no_new && named;
+        case PRESET_REMOVE:
+            return source && !m.dest && !m.dest_id && !m.track && !m.track_id && no_new && unnamed;
+        default:  // PRESET_NEW
+            return !m.slot && !m.id && !m.revision && !m.dest_id && any_dest &&
+                   (m.track < 16 || m.track == PRESET_NONE) &&
+                   (m.track != PRESET_NONE || !m.track_id) &&
+                   (m.voice < kVoicePoolCapacity || m.voice == PRESET_NONE) &&
+                   (m.voice == PRESET_NONE ? m.type <= PRESET_TYPE_DRUM : !m.type) &&
+                   (named || (m.voice != PRESET_NONE && unnamed));
+    }
+}
+// Retained outcome of the last accepted command; a repeated request_id is
+// answered from it, never run again. `id`/`slot` locate the resulting Preset
+// (the copy or the new one for Duplicate/New; 0/0xFF after Remove).
+struct PresetStatusMessage {
+    uint32_t request_id = 0;
+    uint32_t id = 0;
+    uint32_t generation = 0;
+    uint8_t op = 0;
+    uint8_t error = 0;  // PresetError
+    uint8_t slot = 0xFF;
+    uint8_t reserved = 0;
+    uint16_t tracks = 0;  // Tracks whose Preset changed
+    uint8_t reserved2[2]{};
+} __attribute__((packed));
+static_assert(sizeof(PresetStatusMessage) == 20, "Preset status wire size");
+inline bool IsValidPresetStatus(const PresetStatusMessage& m) {
+    return m.request_id && m.op >= PRESET_ASSIGN && m.op <= PRESET_NEW &&
+           m.error <= PRESET_BAD_REF && (m.slot < 128 || m.slot == 0xFF) && !m.reserved &&
+           !m.reserved2[0] && !m.reserved2[1];
+}
+
+// One Voice reference row on the wire; mirrors WaveX::VoiceRef.
+struct PresetRefWire {
+    uint8_t voice = PRESET_NONE;  // Voice Pool slot
+    uint8_t key_lo = 0, key_hi = 127;
+    uint8_t vel_lo = 1, vel_hi = 127;
+    int8_t coarse_tune = 0, fine_tune = 0;
+    uint8_t reserved = 0;
+    float volume = 1.0f;
+    float pan = 0.0f;
+} __attribute__((packed));
+static_assert(sizeof(PresetRefWire) == 16, "Preset ref wire size");
+inline bool IsValidPresetRefWire(const PresetRefWire& r) {
+    VoiceRef ref;
+    ref.voice = r.voice;
+    ref.key_lo = r.key_lo;
+    ref.key_hi = r.key_hi;
+    ref.vel_lo = r.vel_lo;
+    ref.vel_hi = r.vel_hi;
+    ref.volume = r.volume;
+    ref.pan = r.pan;
+    ref.coarse_tune = r.coarse_tune;
+    ref.fine_tune = r.fine_tune;
+    return !r.reserved && PresetCheck::Ref(ref);
+}
+inline PresetRefWire ToWire(const VoiceRef& ref) {
+    PresetRefWire w;
+    w.voice = ref.voice;
+    w.key_lo = ref.key_lo;
+    w.key_hi = ref.key_hi;
+    w.vel_lo = ref.vel_lo;
+    w.vel_hi = ref.vel_hi;
+    w.coarse_tune = ref.coarse_tune;
+    w.fine_tune = ref.fine_tune;
+    w.volume = ref.volume;
+    w.pan = ref.pan;
+    return w;
+}
+inline VoiceRef FromWire(const PresetRefWire& w) {
+    VoiceRef ref;
+    ref.voice = w.voice;
+    ref.key_lo = w.key_lo;
+    ref.key_hi = w.key_hi;
+    ref.vel_lo = w.vel_lo;
+    ref.vel_hi = w.vel_hi;
+    ref.coarse_tune = w.coarse_tune;
+    ref.fine_tune = w.fine_tune;
+    ref.volume = w.volume;
+    ref.pan = w.pan;
+    return ref;
+}
+
+enum PresetEditOpCode : uint8_t {
+    PRESET_EDIT_GET = 1,      // reply with the whole Preset at `slot`
+    PRESET_EDIT_SET_REF,      // replace row `index`, or append when index == count
+    PRESET_EDIT_REMOVE_REF,   // remove row `index` and close the gap
+    PRESET_EDIT_SET_GLOBALS,  // master volume, transpose, effect send
+    PRESET_EDIT_SET_TYPE,     // drum or melodic
+};
+// `id`/`revision` name the Preset at `slot`. Fields an op does not use must be
+// zero (the unused ref is the default ref row).
+struct PresetEditOpMessage {
+    uint32_t request_id = 0;
+    uint32_t id = 0;
+    uint32_t revision = 0;
+    uint8_t op = 0;  // PresetEditOpCode
+    uint8_t slot = 0;
+    uint8_t index = 0;
+    uint8_t type = 0;  // SET_TYPE: PresetTypeWire
+    PresetRefWire ref;
+    float master_volume = 0.0f;
+    float effect_send = 0.0f;
+    int8_t transpose = 0;
+    uint8_t reserved[3]{};
+} __attribute__((packed));
+static_assert(sizeof(PresetEditOpMessage) == 44, "Preset edit op wire size");
+inline bool IsValidPresetEditOp(const PresetEditOpMessage& m) {
+    if (!m.request_id || m.op < PRESET_EDIT_GET || m.op > PRESET_EDIT_SET_TYPE || m.slot >= 128 ||
+        m.reserved[0] || m.reserved[1] || m.reserved[2])
+        return false;
+    const PresetRefWire none;
+    const bool no_ref = std::memcmp(&m.ref, &none, sizeof(none)) == 0;
+    const bool no_globals = m.master_volume == 0.0f && m.effect_send == 0.0f && !m.transpose;
+    if (m.op != PRESET_EDIT_GET && (!m.id || !m.revision))
+        return false;
+    switch (m.op) {
+        case PRESET_EDIT_GET:
+            return !m.index && !m.type && no_ref && no_globals;
+        case PRESET_EDIT_SET_REF:
+            return m.index < kMaxPresetRefs && !m.type && IsValidPresetRefWire(m.ref) && no_globals;
+        case PRESET_EDIT_REMOVE_REF:
+            return m.index < kMaxPresetRefs && !m.type && no_ref && no_globals;
+        case PRESET_EDIT_SET_GLOBALS: {
+            Preset p;
+            p.master_volume = m.master_volume;
+            p.effect_send = m.effect_send;
+            p.transpose = m.transpose;
+            return !m.index && !m.type && no_ref && PresetCheck::Globals(p);
+        }
+        default:  // PRESET_EDIT_SET_TYPE
+            return !m.index && m.type <= PRESET_TYPE_DRUM && no_ref && no_globals;
+    }
+}
+// Authoritative whole Preset plus the outcome of the edit that produced it (or
+// the GET). `error` is a PresetError; on an error the body is the unchanged
+// Preset, or empty (id 0) when the slot holds none.
+struct PresetEditSyncMessage {
+    uint32_t request_id = 0;
+    uint32_t id = 0;
+    uint32_t revision = 0;
+    uint8_t slot = 0;
+    uint8_t error = 0;
+    uint8_t type = 0;  // PresetTypeWire
+    uint8_t count = 0;
+    uint8_t tags = 0;
+    int8_t transpose = 0;
+    uint8_t reserved[2]{};
+    float master_volume = 1.0f;
+    float effect_send = 0.0f;
+    char name[PRESET_NAME_BYTES]{};
+    PresetRefWire refs[kMaxPresetRefs];
+} __attribute__((packed));
+static_assert(sizeof(PresetEditSyncMessage) == 180, "Preset edit sync wire size");
+inline bool IsValidPresetEditSync(const PresetEditSyncMessage& m) {
+    if (!m.request_id || m.slot >= 128 || m.error > PRESET_BAD_REF || m.type > PRESET_TYPE_DRUM ||
+        m.count > kMaxPresetRefs || m.reserved[0] || m.reserved[1] ||
+        !std::memchr(m.name, 0, sizeof(m.name)))
+        return false;
+    Preset p;
+    p.master_volume = m.master_volume;
+    p.effect_send = m.effect_send;
+    p.transpose = m.transpose;
+    if (!PresetCheck::Globals(p))
+        return false;
+    for (uint8_t i = 0; i < m.count; ++i)
+        if (!IsValidPresetRefWire(m.refs[i]))
+            return false;
+    return true;
 }
 
 // MSG_VOICE_STATUS (D->E). Byte counts describe resident WAV audio data, not
@@ -4221,6 +4541,18 @@ inline const char* MessageTypeName(uint8_t type) {
             return "POOL_OP";
         case MSG_POOL_STATUS:
             return "POOL_STATUS";
+        case MSG_PRESET_PAGE_REQ:
+            return "PRESET_PAGE_REQ";
+        case MSG_PRESET_PAGE:
+            return "PRESET_PAGE";
+        case MSG_PRESET_OP:
+            return "PRESET_OP";
+        case MSG_PRESET_STATUS:
+            return "PRESET_STATUS";
+        case MSG_PRESET_EDIT_OP:
+            return "PRESET_EDIT_OP";
+        case MSG_PRESET_EDIT_SYNC:
+            return "PRESET_EDIT_SYNC";
         case MSG_BANK_OP:
             return "BANK_OP";
         case MSG_BANK_STATUS:

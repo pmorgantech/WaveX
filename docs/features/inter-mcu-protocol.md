@@ -1,6 +1,6 @@
 # Inter-MCU Protocol — As-Built Wire Specification
 
-**Status**: As-built reference for the live UART framing in `firmware/shared/uart_protocol/uart_protocol.h` and the shared payload catalog in `firmware/shared/spi_protocol/protocol.h` (PROTOCOL_VERSION 20). Historical version references below describe the version at introduction; the current contract lives in `protocol.h`.
+**Status**: As-built reference for the live UART framing in `firmware/shared/uart_protocol/uart_protocol.h` and the shared payload catalog in `firmware/shared/spi_protocol/protocol.h` (PROTOCOL_VERSION 21). Historical version references below describe the version at introduction; the current contract lives in `protocol.h`.
 **Rule**: `protocol.h` is the contract. This document explains it; if they diverge, fix one of them in the same commit that changed the other. Every message type must have a round-trip test in `firmware/shared/tests/`.
 **Supersedes**: the former `communication-protocol.md`, which described an ESP32-S3 / ESP-master / 0xAA-sync design that was never what shipped. Deleted; see git history.
 
@@ -129,7 +129,7 @@ sequence(u16 LE) | payload[0..2048] | crc16(u16 LE) | end(0x5A)
 | MSG_SAMPLE_AUDITION | 0x4B | E→D | `SampleAuditionMessage{sample_id}` | stream the Pool sample's card file with its current region, loop, gain and fades; never claims a Track. Zero/unknown ids or missing paths fail. Stop with `MSG_SAMPLE_STOP_REQ`. Requires an SD-backed sample |
 | MSG_CARD_OP | 0x4C | E→D | `CardOpMessage` | read status, prepare, explicitly confirm or cancel card formatting; see Card maintenance |
 | MSG_CARD_STATE | 0x4D | D→E | `CardStateMessage` | correlated card confirmation/progress/result; retained for read-only recovery |
-| MSG_TRACK_BINDING | 0x48 | D→E | `TrackBindingMessage{track, state, sample_id, name, pool_slot}` | one Track's actual binding: empty, bare resident sample, imported Patch, or Patch loading. The ESP32 uses this instead of inferring playability from its own Load/Select history; `sample_id` is set only for a bare-sample binding. Protocol 14 appends `pool_slot`, the Instrument Pool slot the Track references (0xFF none), for the Banks page's replacement preview. |
+| MSG_TRACK_BINDING | 0x48 | D→E | `TrackBindingMessage{track, state, sample_id, name, pool_slot}` | one Track's actual binding: empty, bare resident sample, imported Patch, or Patch loading. The ESP32 uses this instead of inferring playability from its own Load/Select history; `sample_id` is set only for a bare-sample binding. Protocol 14 appends `pool_slot`, the Instrument Pool slot the Track references (0xFF none), for the Banks page's replacement preview. Protocol 21: a Track plays a Preset, so `name` is the Preset's name, `pool_slot` the Voice Pool slot of its first ref, and the record appends `preset_slot` (0xFF none), `preset_id` and `preset_revision` (zero none) so commands can name what a Track plays without the frontend mirroring the Preset Pool. |
 | MSG_SEQ_TRANSPORT | 0x50 | E→D | `SeqTransportMessage{command, clock_source, input_mode, quantize, tempo_bpm_x100, song_position}` | play/stop/continue; Stop ignores bundled settings and preserves backend tempo, clock source and recording mode. Other commands configure tempo, clock source (internal/MIDI), input mode (play/step-rec/live-rec/erase) — `sequencer.md` §4, `midi-sync-tempo-follower.md` §3 |
 | MSG_SEQ_PATTERN_OP | 0x51 | E→D | `SeqPatternOpMessage{op, track, step, arg_u8, arg_u16, arg_s16}` | one small idempotent pattern edit; `op` (`SeqPatternOpCode`) selects which fields apply — see the table in `protocol.h` above the struct |
 | MSG_SEQ_PATTERN_SYNC | 0x52 | both | SeqPatternRequestMessage / SeqPatternSyncMessage | sixteen-step readback window from the callback-owned pending pattern; see Sequencer page readback below |
@@ -165,8 +165,14 @@ sequence(u16 LE) | payload[0..2048] | crc16(u16 LE) | end(0x5A)
 | MSG_BANK_IMPORT_RESULT | 0x9A | D→E | `BankImportResultMessage` | protocol 14: sent once after an accepted import's completion status; the destination Pool slot of each Bank slot (0xFF = not imported), the count of sounds that moved, and the preflight's needed/available sample bytes and new/free sample records (zero if the preflight did not complete). Informational; a lost reply loses only this report |
 | MSG_POOL_PAGE_REQ | 0xB0 | E→D | `PoolPageReqMessage` (8 B) | protocol 14: read Instrument Pool slots page×16 to page×16+15; answered even while jobs run ([Pool slot commands](#voice-pool-slot-commands)) |
 | MSG_POOL_PAGE | 0xB1 | D→E | `PoolPageMessage` (588 B) | those 16 slots (id, revision, Track mask, mode, zone count, name), the occupied count and a whole-Pool generation |
-| MSG_POOL_OP | 0xB2 | E→D | `PoolOpMessage` (48 B) | identity- and revision-checked Assign, Unassign, Duplicate/Copy here, Move (swap), Rename, Remove and New by Pool slot |
+| MSG_POOL_OP | 0xB2 | E→D | `PoolOpMessage` (48 B) | identity- and revision-checked Duplicate/Copy here, Move (swap), Rename, Remove and New by Pool slot; Assign and Unassign are retired in protocol 21 (ids reserved, rejected) |
 | MSG_POOL_STATUS | 0xB3 | D→E | `PoolStatusMessage` (20 B) | retained outcome of the last Pool command: resulting sound and slot, changed Tracks, generation |
+| MSG_PRESET_PAGE_REQ | 0xB4 | E→D | `PresetPageReqMessage` (8 B) | protocol 21: read Preset Pool slots page×16 to page×16+15; answered even while jobs run ([Preset Pool protocol](#preset-pool-protocol-21)) |
+| MSG_PRESET_PAGE | 0xB5 | D→E | `PresetPageMessage` (588 B) | those 16 slots (id, revision, Track mask, type, ref count, name), the occupied count and a whole-pool generation |
+| MSG_PRESET_OP | 0xB6 | E→D | `PresetOpMessage` (52 B) | identity- and revision-checked Assign, Unassign, Duplicate, Rename, Remove and New (empty, or from a Voice, optionally bound to a Track) by Preset slot |
+| MSG_PRESET_STATUS | 0xB7 | D→E | `PresetStatusMessage` (20 B) | retained outcome of the last Preset command: resulting Preset and slot, changed Tracks, generation |
+| MSG_PRESET_EDIT_OP | 0xB8 | E→D | `PresetEditOpMessage` (44 B) | Get, set (or append) one whole ref row, remove a ref row, set master volume / transpose / effect send, set type; identity- and revision-checked |
+| MSG_PRESET_EDIT_SYNC | 0xB9 | D→E | `PresetEditSyncMessage` (180 B) | the whole Preset after the edit (name, type, globals, up to eight ref rows) with the outcome |
 | MSG_BANK_STATUS | 0x83 | D→E | `BankStatusMessage` | revisioned stable slot, storage availability and retained completion |
 | MSG_ALLOC_OP | 0x86 | E→D | `AllocationOpMessage` (16 B) | revision-checked GET/SET/APPLY/REVERT for Voice default or Track override |
 | MSG_ALLOC_SYNC | 0x87 | D→E | `AllocationSyncMessage` (26 B) | correlated policy pair, inheritance, dirty, loaded and retained outcome |
@@ -745,7 +751,10 @@ real-time bytes; DIN and USB use the same forwarding path.
 
 Protocol 14: the foreground captures all enabled matching/Omni Tracks and points
 them at resident Voice Pool slot `program` synchronously, stopping only the
-Tracks that change sound; there is no card access or Bank job.
+Tracks that change sound; there is no card access or Bank job. Protocol 21
+(Voice/Preset Stage 6a): program *n* selects **Preset** slot *n* (shown as slot
+*n* + 1); a Track binds a Preset, never a Voice, and the Presets it leaves stay
+in the pool.
 `BANK_PROGRAM_RECALL` (operation 8) is status-only and is rejected in
 `MSG_BANK_OP`. Outcomes carry a fresh foreground-generated ID in
 `BankStatusMessage` (`BANK_EMPTY_SLOT` for an empty slot, `BANK_AUDIO_BUSY` for
@@ -758,7 +767,7 @@ images need the new behavior before using the flag. Save completion retains
 the usual correlated `BankStatusMessage` outcome.
 
 Busy or unmatched events are not queued/replayed. An empty slot or refused stop
-preserves Track Voices. See
+preserves Track Presets. See
 [Bank persistence](bank-persistence.md#midi-program-change-resident-pool-slots-2026-10-07) for routing,
 new-Track defaults and opt-out.
 
@@ -797,6 +806,45 @@ Tracks keep their sounds. Every valid request leaves one retained
 from it and never rerun. The status names the resulting sound (`id`, `slot`;
 0/0xFF after Remove), the Tracks whose sound changed and the new generation.
 Track bindings and voice maps are republished after every executed command.
+
+### Preset Pool protocol (21)
+
+Stage 6a of the Voice/Preset roadmap adds the 128-slot Preset Pool beside the
+Voice Pool. A Preset is up to eight Voice references (each a Voice Pool slot,
+key range, velocity range, volume, pan offset and coarse/fine tune) plus master
+volume, transpose, effect send, a drum/melodic type and a name. Pages, commands
+and statuses mirror the Voice Pool above: `PresetPageReqMessage` names a page;
+`PresetPageEntry` carries id, revision, the Tracks playing it, type, ref count
+and name; `generation` digests every slot and every Track's Preset.
+
+`PresetOpMessage` names the Preset at `slot` by `id` and `revision`, `dest_id`
+what it expects at `dest`, and `track_id` what the named Track must still be
+playing (0 = empty). Unused fields are zero.
+
+| Op | Effect | Confirmation (`PRESET_CONFIRM`) |
+|---|---|---|
+| `PRESET_ASSIGN` | Track `track` plays the Preset; only that Track is stopped; refused with `PRESET_TOO_MANY_KEYS` if the Preset no longer flattens into 128 keys | when the Track plays another Preset |
+| `PRESET_UNASSIGN` | the Track becomes empty; the Preset stays (an unedited bridge Preset is dropped) | — |
+| `PRESET_DUPLICATE` | copy named `name` at `dest` or the first free slot; over an occupied `dest` the old Preset is removed and its Tracks play the copy | when `dest` is occupied |
+| `PRESET_RENAME` | renames and bumps the revision | — |
+| `PRESET_REMOVE` | removes the Preset; its Tracks become empty; Voices are untouched | always |
+| `PRESET_NEW` | an empty Preset of `type`, or with `voice` set a one-ref Preset from that Voice slot (full ranges, unity gain, type from the Voice's mode, named after it when `name` is empty); with `track` set the Track is bound in the same command | when `track` plays another Preset |
+
+`PRESET_NEW` with a Voice and a Track is the interim "Assign to Track" that the
+Voices page sends: the Preset it makes is flagged as the bridge's (see
+[the roadmap](../voice-preset-roadmap.md#stage-6--preset-object)); the Track's
+previous unedited bridge Preset is dropped so the 128 slots are not consumed
+before the Preset UI exists. `PresetEditOpMessage` edits one Preset in place
+(`PRESET_EDIT_SET_REF` replaces row `index`, or appends when `index` equals the
+ref count; `PRESET_EDIT_REMOVE_REF` closes the stack) and the reply is the
+whole Preset. An edit that makes the flattened keys exceed 128 is refused with
+`PRESET_TOO_MANY_KEYS` and nothing changes, as is a ref naming an empty Voice
+slot (`PRESET_BAD_REF`). Removing a Voice from the Voice Pool (`POOL_REMOVE`,
+confirmed) clears its refs from every Preset first; refs name Voice slots, so
+`POOL_MOVE` rewrites them and a Bank replace keeps them. Edits republish the
+prepared keys of the Tracks that play the Preset. Busy, stale and refused-stop
+answers are as for the Voice Pool (`PRESET_BUSY`, `PRESET_STALE`,
+`PRESET_AUDIO_BUSY`). Tests: `firmware/shared/tests/protocol/preset_protocol_test.cpp`.
 
 ### Kit steps (protocol 20)
 

@@ -37,19 +37,26 @@ constexpr uint32_t kVoiceDocumentBytes = 32u * 1024u;
 // capacity in hardware_config.h with headroom for Voice growth. Like the
 // registry it comes out of the render scratch, not the sample arena.
 constexpr uint32_t kVoicePoolBytes = WAVEX_VOICE_POOL_CAPACITY * 5u * 1024u;
+// Working Preset Pool (sfz_loader.cpp PresetWorkspace, ~212 B per slot with its
+// identity and revision; Voice/Preset roadmap Stage 6a). It also comes out of
+// the render scratch, so the sample arena is unchanged.
+constexpr uint32_t kPresetPoolBytes = 32u * 1024u;
 constexpr uint32_t kRenderScratchBytes = 4u * 1024u * 1024u - kSampleRegistryBytes -
-                                         kVoiceDocumentBytes - kVoicePoolBytes - kDebugRuntimeBytes;
+                                         kVoiceDocumentBytes - kVoicePoolBytes - kPresetPoolBytes -
+                                         kDebugRuntimeBytes;
 constexpr uint32_t kSampleArenaBytes = kTotalBytes - kSampleRegistryBytes - kVoiceDocumentBytes -
-                                       kVoicePoolBytes - kRenderScratchBytes - kDebugRuntimeBytes;
+                                       kVoicePoolBytes - kPresetPoolBytes - kRenderScratchBytes -
+                                       kDebugRuntimeBytes;
 constexpr uint32_t kSmallSamplePoolBytes = 256u * 1024u;
 constexpr uint32_t kLargeSamplePoolBytes = kSampleArenaBytes - kSmallSamplePoolBytes;
 constexpr uintptr_t kSampleRegistryBase = kBase + kSampleArenaBytes;
 constexpr uintptr_t kVoiceDocumentBase = kSampleRegistryBase + kSampleRegistryBytes;
 constexpr uintptr_t kVoicePoolBase = kVoiceDocumentBase + kVoiceDocumentBytes;
-constexpr uintptr_t kRenderScratchBase = kVoicePoolBase + kVoicePoolBytes;
+constexpr uintptr_t kPresetPoolBase = kVoicePoolBase + kVoicePoolBytes;
+constexpr uintptr_t kRenderScratchBase = kPresetPoolBase + kPresetPoolBytes;
 
 static_assert(kSampleArenaBytes + kSampleRegistryBytes + kVoiceDocumentBytes + kVoicePoolBytes +
-                      kRenderScratchBytes + kDebugRuntimeBytes ==
+                      kPresetPoolBytes + kRenderScratchBytes + kDebugRuntimeBytes ==
                   kTotalBytes,
               "SDRAM partitions must cover the complete device");
 static_assert(kRenderScratchBase + kRenderScratchBytes == kDebugRuntimeBase,
@@ -58,6 +65,8 @@ static_assert(kVoiceDocumentBase % 32 == 0 && kVoiceDocumentBytes % 32 == 0,
               "document reservation must own whole cache lines");
 static_assert(kVoicePoolBase % 32 == 0 && kVoicePoolBytes % 32 == 0,
               "Voice Pool reservation must own whole cache lines");
+static_assert(kPresetPoolBase % 32 == 0 && kPresetPoolBytes % 32 == 0,
+              "Preset Pool reservation must own whole cache lines");
 static_assert(!WAVEX_SRAM_DEBUG || kDebugRuntimeBase == 0xC3F80000u,
               "debug runtime reservation must match wavex_sram_debug.lds");
 static_assert((kSampleArenaBytes % (64u * 1024u)) == 0,

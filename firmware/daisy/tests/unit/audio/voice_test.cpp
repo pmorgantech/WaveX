@@ -359,10 +359,11 @@ TEST(VoiceTest, ChokeGroupAndRegionFlowThrough) {
 // Tracks routes a slot to its voice and resolves through it.
 TEST(VoiceTest, BankResolvesThroughSlot) {
     VoicePool voices;
-    Tracks tracks{&voices};
+    PresetPool presets;
+    Tracks tracks{&voices, &presets};
     auto* sound = voices.Create();
     ASSERT_TRUE(sound);
-    ASSERT_TRUE(tracks.Assign(4, sound->id));
+    ASSERT_TRUE(tracks.BindVoice(4, sound->id));
     sound->sound.osc.zones[0] = MakeZone(1, 0, 127, 1, 127);
     FakeSampleBank samples;
     VoiceTriggerParams out[kMaxLayerTriggers];
@@ -377,7 +378,8 @@ TEST(VoiceTest, BankResolvesThroughSlot) {
 
 TEST(VoiceTest, BankSlotOutOfRangeIsSafe) {
     VoicePool voices;
-    Tracks tracks{&voices};
+    PresetPool presets;
+    Tracks tracks{&voices, &presets};
     FakeSampleBank samples;
     VoiceTriggerParams out[kMaxLayerTriggers];
     EXPECT_EQ(tracks.ResolveNote(200, 60, 100, samples.Resolver(), out, kMaxLayerTriggers), 0);
@@ -402,14 +404,15 @@ TEST(VoiceTest, FreshVoiceHasIdentityModSlots) {
 
 TEST(VoiceTest, ModSlotsAreIndependentPerVoiceAndPerSlotIndex) {
     VoicePool voices;
-    Tracks tracks{&voices};
+    PresetPool presets;
+    Tracks tracks{&voices, &presets};
     ModSlot a;
     a.source = SRC_LFO1;
     a.dest = DEST_CUTOFF;
     a.depth = 12345;
     auto* sound = voices.Create();
     ASSERT_TRUE(sound);
-    ASSERT_TRUE(tracks.Assign(2, sound->id));
+    ASSERT_TRUE(tracks.BindVoice(2, sound->id));
     sound->sound.mod_slots[3] = a;
 
     // A different slot index on the same voice is untouched.
@@ -621,7 +624,8 @@ TEST(VoiceTest, FreshVoiceHasNoOrigin) {
     Voice ins;
     EXPECT_EQ(ins.origin, VoiceOrigin::None);
     VoicePool voices;
-    Tracks tracks{&voices};
+    PresetPool presets;
+    Tracks tracks{&voices, &presets};
     for (uint8_t s = 0; s < kNumTracks; ++s) {
         EXPECT_EQ(tracks.VoiceSoundAt(s).origin, VoiceOrigin::None);
     }
@@ -643,7 +647,8 @@ static uint8_t OnMidiChannel(uint8_t display_channel) {
 // A user who never opens the Track page must hear no change.
 TEST(TrackRoutingTest, DefaultIsOneChannelPerTrack) {
     VoicePool voices;
-    Tracks tracks{&voices};
+    PresetPool presets;
+    Tracks tracks{&voices, &presets};
     // Track index t is displayed as "Track t+1" and listens on MIDI t+1:
     // Track 1 -> MIDI 1, straight down the line.
     for (uint8_t t = 0; t < kNumTracks; ++t) {
@@ -661,7 +666,8 @@ TEST(TrackRoutingTest, DefaultIsOneChannelPerTrack) {
 // backend rather than filtering on the frontend.
 TEST(TrackRoutingTest, OmniTracksAllHearEveryChannel) {
     VoicePool voices;
-    Tracks tracks{&voices};
+    PresetPool presets;
+    Tracks tracks{&voices, &presets};
     tracks.At(2).midi_in = WaveX::Protocol::TRACK_MIDI_IN_OMNI;
     tracks.At(7).midi_in = WaveX::Protocol::TRACK_MIDI_IN_OMNI;
     for (uint8_t t = 0; t < kNumTracks; ++t) {
@@ -680,7 +686,8 @@ TEST(TrackRoutingTest, OmniTracksAllHearEveryChannel) {
 
 TEST(TrackRoutingTest, TwoTracksOnOneChannelBothFire) {
     VoicePool voices;
-    Tracks tracks{&voices};
+    PresetPool presets;
+    Tracks tracks{&voices, &presets};
     tracks.At(0).midi_in = 5;
     tracks.At(9).midi_in = 5;
     // Track 4 defaults to MIDI 5 (t+1), so it is a third listener on this
@@ -701,7 +708,8 @@ TEST(TrackRoutingTest, TwoTracksOnOneChannelBothFire) {
 // Tracks omni" a layer, seen here with an ordinary channel.
 TEST(TrackRoutingTest, DefaultsAlsoLayerOnTheSameChannel) {
     VoicePool voices;
-    Tracks tracks{&voices};
+    PresetPool presets;
+    Tracks tracks{&voices, &presets};
     tracks.At(0).midi_in = 5;  // Track 4 already listens on MIDI 5 by default
 
     uint8_t out[kNumTracks];
@@ -713,7 +721,8 @@ TEST(TrackRoutingTest, DefaultsAlsoLayerOnTheSameChannel) {
 
 TEST(TrackRoutingTest, OffTracksHearNothing) {
     VoicePool voices;
-    Tracks tracks{&voices};
+    PresetPool presets;
+    Tracks tracks{&voices, &presets};
     for (uint8_t t = 0; t < kNumTracks; ++t) {
         tracks.At(t).midi_in = WaveX::Protocol::TRACK_MIDI_IN_OFF;
     }
@@ -728,7 +737,8 @@ TEST(TrackRoutingTest, OffTracksHearNothing) {
 // Off really does exclude it from channel fan-out.
 TEST(TrackRoutingTest, OffTrackIsSkippedButOthersStillFire) {
     VoicePool voices;
-    Tracks tracks{&voices};
+    PresetPool presets;
+    Tracks tracks{&voices, &presets};
     tracks.At(3).midi_in = WaveX::Protocol::TRACK_MIDI_IN_OFF;
 
     uint8_t out[kNumTracks];
@@ -744,7 +754,8 @@ TEST(TrackRoutingTest, OffTrackIsSkippedButOthersStillFire) {
 // fewer than 16 must not be overrun.
 TEST(TrackRoutingTest, FanOutRespectsTheCallersCapacity) {
     VoicePool voices;
-    Tracks tracks{&voices};
+    PresetPool presets;
+    Tracks tracks{&voices, &presets};
     for (uint8_t t = 0; t < kNumTracks; ++t) {
         tracks.At(t).midi_in = WaveX::Protocol::TRACK_MIDI_IN_OMNI;
     }
@@ -761,7 +772,8 @@ TEST(TrackRoutingTest, FanOutRespectsTheCallersCapacity) {
 // place in the machine, not the sound bound to it (§2.1).
 TEST(TrackRoutingTest, SettingsAreIndependentOfTheVoice) {
     VoicePool voices;
-    Tracks tracks{&voices};
+    PresetPool presets;
+    Tracks tracks{&voices, &presets};
     tracks.At(6).midi_in = WaveX::Protocol::TRACK_MIDI_IN_OMNI;
     tracks.At(6).poly_limit = 4;
     tracks.At(6).priority = 2;
@@ -769,7 +781,7 @@ TEST(TrackRoutingTest, SettingsAreIndependentOfTheVoice) {
 
     auto* sound = voices.Create();
     ASSERT_TRUE(sound);
-    ASSERT_TRUE(tracks.Assign(6, sound->id));
+    ASSERT_TRUE(tracks.BindVoice(6, sound->id));
 
     EXPECT_EQ(tracks.At(6).midi_in, WaveX::Protocol::TRACK_MIDI_IN_OMNI);
     EXPECT_EQ(tracks.At(6).poly_limit, 4);
@@ -779,7 +791,8 @@ TEST(TrackRoutingTest, SettingsAreIndependentOfTheVoice) {
 
 TEST(TrackRoutingTest, ResetRoutingRestoresMultiMode) {
     VoicePool voices;
-    Tracks tracks{&voices};
+    PresetPool presets;
+    Tracks tracks{&voices, &presets};
     for (uint8_t t = 0; t < kNumTracks; ++t) {
         tracks.At(t).midi_in = WaveX::Protocol::TRACK_MIDI_IN_OFF;
     }
@@ -791,20 +804,21 @@ TEST(TrackRoutingTest, ResetRoutingRestoresMultiMode) {
 
 TEST(VoicePoolTest, TrackReferencesShareSoundAndUnassignPreservesIt) {
     VoicePool pool;
-    Tracks tracks{&pool};
+    PresetPool presets;
+    Tracks tracks{&pool, &presets};
     auto* sound = pool.Create();
     ASSERT_NE(sound, nullptr);
     sound->sound.origin = VoiceOrigin::Built;
-    ASSERT_TRUE(tracks.Assign(0, sound->id));
-    ASSERT_TRUE(tracks.Assign(15, sound->id));
+    ASSERT_TRUE(tracks.BindVoice(0, sound->id));
+    ASSERT_TRUE(tracks.BindVoice(15, sound->id));
     tracks.At(15).midi_in = 3;
     sound->sound.filter.cutoff_hz = 1234;
     EXPECT_FLOAT_EQ(tracks.VoiceSoundAt(0).filter.cutoff_hz, 1234);
     EXPECT_FLOAT_EQ(tracks.VoiceSoundAt(15).filter.cutoff_hz, 1234);
     EXPECT_EQ(tracks.References(sound->id), 0x8001);
     EXPECT_FALSE(tracks.Remove(sound->id));
-    ASSERT_TRUE(tracks.Assign(0, 0));
-    ASSERT_TRUE(tracks.Assign(15, 0));
+    ASSERT_TRUE(tracks.BindVoice(0, 0));
+    ASSERT_TRUE(tracks.BindVoice(15, 0));
     EXPECT_EQ(tracks.Bound(0), nullptr);
     EXPECT_EQ(pool.Find(sound->id), sound);
     EXPECT_EQ(tracks.At(15).midi_in, 3);

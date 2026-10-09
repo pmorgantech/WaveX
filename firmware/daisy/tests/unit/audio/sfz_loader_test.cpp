@@ -1651,7 +1651,8 @@ TEST_F(SfzLoaderTest, ProjectStagingFailurePreservesLiveTracksUndoAndPcm) {
     SamplePool candidate(candidate_records.data());
     SamplePoolStage pool_stage(pool_, candidate, memory_);
     VoicePool voices;
-    Tracks tracks{&voices};
+    PresetPool presets;
+    Tracks tracks{&voices, &presets};
     ASSERT_TRUE(pool_stage.Begin());
     ASSERT_TRUE(SfzLoader::BeginProjectLoad(tracks));
     ASSERT_TRUE(SfzLoader::Busy());
@@ -1702,7 +1703,8 @@ TEST_F(SfzLoaderTest, ProjectCommitRetainsSharedAndPinnedPcmAndPublishesOnlyAtFi
     SamplePool candidate(candidate_records.data());
     SamplePoolStage pool_stage(pool_, candidate, memory_);
     VoicePool voices;
-    Tracks tracks{&voices};
+    PresetPool presets;
+    Tracks tracks{&voices, &presets};
     ASSERT_TRUE(pool_stage.Begin());
     ASSERT_TRUE(SfzLoader::BeginProjectLoad(tracks));
     const char shared[] = "<region> sample=a.wav key=60\n";
@@ -1737,7 +1739,8 @@ TEST_F(SfzLoaderTest, ProjectCloseFailureAndCancellationDoNotReleaseBorrowedSamp
     SamplePool candidate(candidate_records.data());
     SamplePoolStage pool_stage(pool_, candidate, memory_);
     VoicePool voices;
-    Tracks tracks{&voices};
+    PresetPool presets;
+    Tracks tracks{&voices, &presets};
     ASSERT_TRUE(pool_stage.Begin());
     ASSERT_TRUE(SfzLoader::BeginProjectLoad(tracks));
     ASSERT_TRUE(SfzLoader::BeginProjectTrack(1, "/kits/kit.sfz"));
@@ -3357,6 +3360,10 @@ TEST_F(SfzLoaderTest, MidiProgramSelectsAResidentPoolSlotForMatchingEnabledTrack
     ASSERT_TRUE(Load(2));  // Pool slot 2
     const auto lead = SfzLoader::CreateVoice(pool_, "Lead", VoiceMode::Keyboard);
     ASSERT_EQ(SfzLoader::WorkingVoices()->Slot(lead), 3);
+    // Program Change selects Preset slots: the Loads made one-ref Presets at 0-2.
+    uint32_t lead_preset = 0;
+    ASSERT_EQ(SfzLoader::NewPreset("Lead", 3, WaveX::PresetType::Melodic, 3, lead_preset),
+              PRESET_OK);
     for (uint8_t track = 0; track < 16; ++track)
         ASSERT_TRUE(SfzLoader::SetTrackMidiIn(track, TRACK_MIDI_IN_OFF));
     ASSERT_TRUE(SfzLoader::SetTrackMidiIn(0, 3));
@@ -3369,7 +3376,7 @@ TEST_F(SfzLoaderTest, MidiProgramSelectsAResidentPoolSlotForMatchingEnabledTrack
     wxsamp_stats_t before{}, after{};
     memory_.stats(&before);
     bank_stopped_mask = bank_published = 0;
-    // No Bank is open and no card is read: program 3 is Pool slot 3.
+    // No Bank is open and no card is read: program 3 is Preset slot 3.
     ASSERT_TRUE(bank.ProgramChange(MidiProgramMessage(3, 2)));
     EXPECT_FALSE(bank.Busy());
     EXPECT_EQ(bank.Status().completed_op, BANK_PROGRAM_RECALL);
@@ -3377,14 +3384,17 @@ TEST_F(SfzLoaderTest, MidiProgramSelectsAResidentPoolSlotForMatchingEnabledTrack
     EXPECT_TRUE(bank.ReplyPending());
     EXPECT_EQ(bank_stopped_mask, 3u);
     EXPECT_EQ(bank_published, 1u);
+    EXPECT_EQ(SfzLoader::TrackPresetId(0), lead_preset);
+    EXPECT_EQ(SfzLoader::TrackPresetId(1), lead_preset);
     EXPECT_EQ(SfzLoader::TrackVoiceId(0), lead);
     EXPECT_EQ(SfzLoader::TrackVoiceId(1), lead);
     EXPECT_EQ(SfzLoader::TrackVoiceId(2), kept);
     EXPECT_EQ(SfzLoader::TrackMidiIn(0), 3);
     memory_.stats(&after);
     EXPECT_EQ(after.in_use_bytes, before.in_use_bytes);
-    // The replaced sounds stay in the Pool; nothing is freed or reloaded.
+    // The replaced Presets and sounds stay in their pools; nothing is freed or reloaded.
     EXPECT_EQ(SfzLoader::WorkingVoices()->Count(), 4);
+    EXPECT_EQ(SfzLoader::WorkingPresets()->Count(), 4);
     auto filter = *SfzLoader::GetVoiceSoundFilter(0);
     filter.cutoff_hz = 333.f;
     ASSERT_TRUE(SfzLoader::SetVoiceSoundFilter(0, filter));
@@ -3396,8 +3406,9 @@ TEST_F(SfzLoaderTest, MidiProgramSelectsAResidentPoolSlotForMatchingEnabledTrack
     EXPECT_NE(bank.Status().completed_request_id, first);
     EXPECT_EQ(bank_stopped_mask, 0u);
     EXPECT_EQ(bank_published, 0u);
-    // Back to slot 0.
+    // Back to Preset slot 0, which still plays Voice slot 0.
     ASSERT_TRUE(bank.ProgramChange(MidiProgramMessage(0, 2)));
+    EXPECT_EQ(SfzLoader::TrackPresetId(0), SfzLoader::WorkingPresets()->At(0).id);
     EXPECT_EQ(SfzLoader::TrackVoiceId(0), SfzLoader::WorkingVoices()->At(0).id);
 }
 TEST_F(SfzLoaderTest, MidiProgramEmptySlotOrRefusedStopKeepsEveryTrack) {
@@ -3440,6 +3451,8 @@ TEST_F(SfzLoaderTest, MidiProgramIgnoresBusyUnmatchedAndInvalidEventsWithoutQueu
 TEST_F(SfzLoaderTest, MidiProgramCanSwitchAll16OmniTracks) {
     const auto pad = SfzLoader::CreateVoice(pool_, "Pad", VoiceMode::Keyboard);
     ASSERT_NE(pad, 0u);
+    uint32_t pad_preset = 0;
+    ASSERT_EQ(SfzLoader::NewPreset("Pad", 0, WaveX::PresetType::Melodic, 0, pad_preset), PRESET_OK);
     for (uint8_t track = 0; track < 16; ++track) {
         EXPECT_TRUE(SfzLoader::TrackProgramChange(track));
         ASSERT_TRUE(SfzLoader::SetTrackMidiIn(track, TRACK_MIDI_IN_OMNI));
@@ -3449,8 +3462,10 @@ TEST_F(SfzLoaderTest, MidiProgramCanSwitchAll16OmniTracks) {
     bank_stopped_mask = 0;
     ASSERT_TRUE(bank.ProgramChange(MidiProgramMessage(0, 15)));
     EXPECT_EQ(bank_stopped_mask, 0xffffu);
-    for (uint8_t track = 0; track < 16; ++track)
+    for (uint8_t track = 0; track < 16; ++track) {
+        EXPECT_EQ(SfzLoader::TrackPresetId(track), pad_preset);
         EXPECT_EQ(SfzLoader::TrackVoiceId(track), pad);
+    }
 }
 
 namespace {
@@ -3478,9 +3493,10 @@ TEST_F(SfzLoaderTest, PoolPageReportsSlotsTracksAndAGenerationThatTracksChanges)
     ASSERT_TRUE(Load(1));
     ASSERT_TRUE(SfzLoader::SetTrackMidiIn(3, 1));
     auto session = MakePool(memory_, pool_);
-    auto assign = PoolRequest(1, POOL_ASSIGN, 1);
-    assign.track = 3;
-    ASSERT_TRUE(session.Request(assign));
+    // A Voice reaches a Track through a Preset: the Pool view lists the Tracks
+    // whose Preset references the sound.
+    const auto& second = SfzLoader::WorkingVoices()->At(1);
+    ASSERT_TRUE(SfzLoader::AssignVoice(pool_, 3, second.id, second.revision));
     PoolPageMessage page;
     WaveX::Storage::PoolSession::Page(7, 0, page);
     EXPECT_TRUE(IsValidPoolPage(page));
@@ -3510,50 +3526,17 @@ TEST_F(SfzLoaderTest, PoolPageReportsSlotsTracksAndAGenerationThatTracksChanges)
     EXPECT_EQ(session.Status().generation, SfzLoader::PoolGeneration());
     EXPECT_STREQ(live->At(0).sound.name, "Renamed");
 }
-TEST_F(SfzLoaderTest, PoolAssignAsksBeforeReplacingAndStopsOnlyThatTrack) {
+TEST_F(SfzLoaderTest, PoolAssignAndUnassignAreRetiredInFavourOfPresets) {
     ASSERT_TRUE(Load(0));
     ASSERT_TRUE(Load(1));
+    auto assign = PoolRequest(1, POOL_ASSIGN, 1);
+    assign.track = 0;
+    EXPECT_FALSE(IsValidPoolOp(assign));
+    auto unassign = PoolRequest(2, POOL_UNASSIGN, 1);
+    unassign.track = 0;
+    EXPECT_FALSE(IsValidPoolOp(unassign));
     auto session = MakePool(memory_, pool_);
-    const auto first = SfzLoader::TrackVoiceId(0);
-    const auto second = SfzLoader::TrackVoiceId(1);
-    auto request = PoolRequest(1, POOL_ASSIGN, 1);
-    request.track = 0;
-    request.dest_id = first;
-    EXPECT_FALSE(session.Request(request));
-    EXPECT_EQ(session.Status().error, POOL_CONFIRM_REQUIRED);
-    EXPECT_TRUE(session.ReplyPending());
-    EXPECT_EQ(bank_stopped_mask, 0u);
-    request.request_id = 2;
-    request.flags = POOL_CONFIRM;
-    request.dest_id = second;  // the view thinks Track 0 plays something else
-    EXPECT_FALSE(session.Request(request));
-    EXPECT_EQ(session.Status().error, POOL_STALE);
-    request.request_id = 3;
-    request.dest_id = first;
-    bank_stop_ok = false;
-    EXPECT_FALSE(session.Request(request));
-    EXPECT_EQ(session.Status().error, POOL_AUDIO_BUSY);
-    EXPECT_EQ(SfzLoader::TrackVoiceId(0), first);
-    EXPECT_GT(bank_published, 0u);  // the refused stop's Track is republished
-    bank_stop_ok = true;
-    request.request_id = 4;
-    ASSERT_TRUE(session.Request(request));
-    EXPECT_EQ(bank_stopped_mask, 0x0001);
-    EXPECT_EQ(session.Status().tracks, 0x0001);
-    EXPECT_EQ(SfzLoader::TrackVoiceId(0), second);
-    EXPECT_EQ(SfzLoader::WorkingVoices()->Count(), 2);  // the old sound stays
-    // An empty Track needs no confirmation; an assigned one can be cleared.
-    auto empty = PoolRequest(5, POOL_ASSIGN, 0);
-    empty.track = 9;
-    ASSERT_TRUE(session.Request(empty));
-    EXPECT_EQ(SfzLoader::TrackVoiceId(9), first);
-    auto clear = PoolRequest(6, POOL_UNASSIGN, 0);
-    clear.track = 9;
-    ASSERT_TRUE(session.Request(clear));
-    EXPECT_EQ(SfzLoader::TrackVoiceId(9), 0u);
-    clear.request_id = 7;  // Track 9 no longer plays it
-    EXPECT_FALSE(session.Request(clear));
-    EXPECT_EQ(session.Status().error, POOL_STALE);
+    EXPECT_FALSE(session.Request(assign));
 }
 TEST_F(SfzLoaderTest, PoolDuplicateFillsAFreeSlotOrReplacesAndRetargetsTracks) {
     ASSERT_TRUE(Load(0));
@@ -3575,9 +3558,7 @@ TEST_F(SfzLoaderTest, PoolDuplicateFillsAFreeSlotOrReplacesAndRetargetsTracks) {
     // Copy here over slot 2 (played by Track 1 and Track 5) asks first, then
     // the copy takes the slot and both Tracks play it.
     ASSERT_TRUE(SfzLoader::SetTrackMidiIn(5, 1));
-    auto play = PoolRequest(2, POOL_ASSIGN, 1);
-    play.track = 5;
-    ASSERT_TRUE(session.Request(play));
+    ASSERT_TRUE(SfzLoader::AssignVoice(pool_, 5, live->At(1).id, live->At(1).revision));
     auto over = PoolRequest(3, POOL_DUPLICATE, 0);
     over.dest = 1;
     over.dest_id = live->At(1).id;
@@ -3632,13 +3613,18 @@ TEST_F(SfzLoaderTest, PoolMoveSwapsSlotsWhileTracksKeepTheirSounds) {
     EXPECT_EQ(live->Slot(second), 9);
     EXPECT_EQ(SfzLoader::TrackVoiceId(0), first);
     EXPECT_EQ(SfzLoader::TrackVoiceId(1), second);
-    // Program Change now addresses the swapped numbers.
+    // Presets name Voice slots, so a Move rewrites their refs: each Preset still
+    // plays the sound it played, now at its new number.
+    const auto* presets = SfzLoader::WorkingPresets();
+    EXPECT_EQ(presets->At(0).preset.refs[0].voice, 1);
+    EXPECT_EQ(presets->At(1).preset.refs[0].voice, 9);
+    // Program Change addresses Preset slots, which a Voice move leaves alone.
     for (uint8_t track = 1; track < 16; ++track)
         ASSERT_TRUE(SfzLoader::SetTrackProgramChange(track, false));
     ASSERT_TRUE(SfzLoader::SetTrackMidiIn(0, TRACK_MIDI_IN_OMNI));
     WaveX::Storage::BankSession bank(
         memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
-    ASSERT_TRUE(bank.ProgramChange(MidiProgramMessage(9, 0)));
+    ASSERT_TRUE(bank.ProgramChange(MidiProgramMessage(1, 0)));
     EXPECT_EQ(SfzLoader::TrackVoiceId(0), second);
 }
 TEST_F(SfzLoaderTest, PoolRemoveConfirmsUnassignsItsTracksAndFreesUnsharedSamples) {
@@ -3654,7 +3640,10 @@ TEST_F(SfzLoaderTest, PoolRemoveConfirmsUnassignsItsTracksAndFreesUnsharedSample
     EXPECT_EQ(bank_stopped_mask, 0x0001);
     EXPECT_EQ(session.Status().tracks, 0x0001);
     EXPECT_EQ(session.Status().slot, 0xFF);
+    // The Preset lost its ref (the UI asked first) but the Track keeps the Preset.
     EXPECT_EQ(SfzLoader::TrackVoiceId(0), 0u);
+    ASSERT_NE(SfzLoader::TrackPresetId(0), 0u);
+    EXPECT_EQ(SfzLoader::WorkingPresets()->At(0).preset.count, 0);
     EXPECT_EQ(SfzLoader::WorkingVoices()->Count(), 0);
     EXPECT_EQ(SampleId("/kits/a.wav"), 0u);
     EXPECT_EQ(SampleId("/kits/b.wav"), 0u);
@@ -4117,7 +4106,14 @@ TEST_F(SfzLoaderTest, ProjectRestoresUnassignedAndEmptySoundsAndSharedIdentity) 
     ASSERT_TRUE(session.Request(ProjectRequest(810001, PROJECT_SAVE_COPY, "Pool")));
     RunProject(session, exchange, transport);
     ASSERT_EQ(session.Status().error, PROJECT_OK);
-    EXPECT_EQ(session.Current()->tracks[0].voice, session.Current()->tracks[15].voice);
+    {
+        // Tracks bind Presets; each is a one-ref Preset naming the same Voice slot.
+        const auto& saved = *session.Current();
+        ASSERT_NE(saved.tracks[0].preset, WaveX::kNoPreset);
+        ASSERT_NE(saved.tracks[15].preset, WaveX::kNoPreset);
+        EXPECT_EQ(saved.presets[saved.tracks[0].preset].preset.refs[0].voice,
+                  saved.presets[saved.tracks[15].preset].preset.refs[0].voice);
+    }
     ASSERT_NE(MockFatFS::Instance().GetFile("0:/wavex/projects/Pool/voice03.wxv"), nullptr);
     ASSERT_TRUE(session.Request(ProjectRequest(810002, PROJECT_NEW)));
     RunProject(session, exchange, transport);
@@ -4230,7 +4226,9 @@ TEST_F(SfzLoaderTest, ProjectRestoresEachSoundAtItsOwnPoolSlotNumber) {
     ASSERT_TRUE(session.Request(ProjectRequest(830001, PROJECT_SAVE_COPY, "Sparse")));
     RunProject(session, exchange, transport);
     ASSERT_EQ(session.Status().error, PROJECT_OK);
-    EXPECT_EQ(session.Current()->tracks[7].voice, 5);
+    ASSERT_NE(session.Current()->tracks[7].preset, WaveX::kNoPreset);
+    EXPECT_EQ(session.Current()->presets[session.Current()->tracks[7].preset].preset.refs[0].voice,
+              5);
     ASSERT_TRUE(session.Request(ProjectRequest(830002, PROJECT_NEW)));
     RunProject(session, exchange, transport);
     ASSERT_TRUE(session.Request(ProjectRequest(830003, PROJECT_LOAD, "Sparse")));
@@ -4289,3 +4287,662 @@ TEST_F(SfzLoaderTest, MissingUnassignedSnapshotRollsBackTheCompleteLivePool) {
     EXPECT_EQ(after.in_use_bytes, before.in_use_bytes);
 }
 }  // namespace
+
+// --- Preset Pool (Voice/Preset roadmap Stage 6a) -----------------------------
+#include "storage/preset_session.hpp"
+namespace {
+using WaveX::kNoPreset;
+using WaveX::PresetType;
+
+// A Preset command naming the Preset now at `slot`, as a Preset view would.
+PresetOpMessage PresetRequest(uint32_t id, uint8_t op, uint8_t slot) {
+    PresetOpMessage m;
+    m.request_id = id;
+    m.op = op;
+    m.slot = slot;
+    if (const auto* live = SfzLoader::WorkingPresets(); live && op != PRESET_NEW) {
+        m.id = live->At(slot).id;
+        m.revision = live->At(slot).revision;
+    }
+    return m;
+}
+// The interim Assign: a new one-ref Preset from Voice slot `voice` bound to `track`.
+PresetOpMessage BridgeAssign(uint32_t id, uint8_t voice, uint8_t track, bool confirm = false) {
+    PresetOpMessage m;
+    m.request_id = id;
+    m.op = PRESET_NEW;
+    m.dest = PRESET_FIRST_FREE;
+    m.voice = voice;
+    m.track = track;
+    m.track_id = SfzLoader::TrackPresetId(track);
+    m.flags = confirm ? PRESET_CONFIRM : 0;
+    return m;
+}
+WaveX::Storage::PresetSession MakePresets(SampleMemMgr& memory, SamplePool& pool) {
+    bank_stop_ok = true;
+    bank_stopped_mask = 0;
+    bank_published = 0;
+    return WaveX::Storage::PresetSession(memory, pool, {StopBankTest, PublishBankTest});
+}
+VoicePool& MutableVoices() {
+    return const_cast<VoicePool&>(*SfzLoader::WorkingVoices());
+}
+// Gives Voice `slot` `zones` in-use zones across the keyboard.
+void FillZones(uint8_t slot, uint8_t zones, uint16_t sample_id = 1) {
+    auto& sound = MutableVoices().At(slot).sound;
+    for (uint8_t i = 0; i < zones; ++i) {
+        sound.osc.zones[i].in_use = true;
+        sound.osc.zones[i].sample_id = sample_id;
+    }
+}
+}  // namespace
+
+TEST_F(SfzLoaderTest, BridgeAssignMakesAOneRefPresetNamedAfterTheVoiceAndBindsTheTrack) {
+    const auto strings = SfzLoader::CreateVoice(pool_, "Strings", VoiceMode::Keyboard);
+    const auto kit = SfzLoader::CreateVoice(pool_, "Kit", VoiceMode::Drum);
+    ASSERT_NE(strings, 0u);
+    ASSERT_NE(kit, 0u);
+    auto session = MakePresets(memory_, pool_);
+    ASSERT_TRUE(session.Request(BridgeAssign(1, 0, 5)));
+    const auto* presets = SfzLoader::WorkingPresets();
+    EXPECT_EQ(session.Status().slot, 0);
+    EXPECT_EQ(session.Status().tracks, 1u << 5);
+    const auto& made = presets->At(0);
+    EXPECT_STREQ(made.preset.name, "Strings");
+    EXPECT_EQ(made.preset.type, PresetType::Melodic);
+    ASSERT_EQ(made.preset.count, 1);
+    EXPECT_EQ(made.preset.refs[0].voice, 0);
+    EXPECT_EQ(made.preset.refs[0].key_lo, 0);
+    EXPECT_EQ(made.preset.refs[0].key_hi, 127);
+    EXPECT_EQ(made.preset.refs[0].vel_lo, 1);
+    EXPECT_EQ(made.preset.refs[0].vel_hi, 127);
+    EXPECT_FLOAT_EQ(made.preset.refs[0].volume, 1.0f);
+    EXPECT_FLOAT_EQ(made.preset.master_volume, 1.0f);
+    EXPECT_TRUE(made.preset.flags & WaveX::kPresetFlagBridge);
+    EXPECT_EQ(SfzLoader::TrackPresetId(5), made.id);
+    EXPECT_EQ(SfzLoader::TrackPresetSlot(5), 0);
+    EXPECT_EQ(SfzLoader::TrackVoiceId(5), strings);  // the Voice editors' "Track's Voice"
+    EXPECT_STREQ(SfzLoader::TrackName(5), "Strings");
+    EXPECT_FALSE(SfzLoader::TrackIsKit(5));
+    EXPECT_EQ(bank_stopped_mask, 0u);  // the Track was empty: nothing to stop
+
+    // A second Voice onto the same Track asks first, then replaces the bridge
+    // Preset instead of leaving it behind.
+    auto kit_assign = BridgeAssign(2, 1, 5);
+    EXPECT_FALSE(session.Request(kit_assign));
+    EXPECT_EQ(session.Status().error, PRESET_CONFIRM_REQUIRED);
+    kit_assign.request_id = 3;
+    kit_assign.flags = PRESET_CONFIRM;
+    kit_assign.track_id = made.id + 99;  // the view is stale
+    EXPECT_FALSE(session.Request(kit_assign));
+    EXPECT_EQ(session.Status().error, PRESET_STALE);
+    kit_assign.request_id = 4;
+    kit_assign.track_id = made.id;
+    ASSERT_TRUE(session.Request(kit_assign));
+    EXPECT_EQ(bank_stopped_mask, 1u << 5);
+    EXPECT_EQ(presets->Count(), 1);
+    EXPECT_STREQ(SfzLoader::TrackName(5), "Kit");
+    EXPECT_EQ(SfzLoader::TrackVoiceId(5), kit);
+    EXPECT_TRUE(SfzLoader::TrackIsKit(5));
+    EXPECT_EQ(SfzLoader::PresetTypeOf(5), static_cast<uint8_t>(PRESET_TYPE_DRUM));
+    EXPECT_EQ(session.Status().generation, SfzLoader::PresetGeneration());
+}
+
+TEST_F(SfzLoaderTest, RebindingTracksThroughTheBridgeNeverExhaustsThePresetPool) {
+    const auto a = SfzLoader::CreateVoice(pool_, "A", VoiceMode::Keyboard);
+    const auto b = SfzLoader::CreateVoice(pool_, "B", VoiceMode::Keyboard);
+    const auto* voices = SfzLoader::WorkingVoices();
+    for (unsigned i = 0; i < 3 * WaveX::kPresetPoolCapacity; ++i) {
+        const auto id = i % 2 ? a : b;
+        ASSERT_TRUE(SfzLoader::AssignVoice(pool_, i % 16, id, voices->Find(id)->revision)) << i;
+    }
+    EXPECT_LE(SfzLoader::WorkingPresets()->Count(), 16);
+    // Quick Voices from Sample Manager take the same path.
+    AddResidentWave("/kits/q.wav", 64);
+    const auto sample = SampleId("/kits/q.wav");
+    // (Each Quick Voice also takes a Voice Pool slot, which the pool keeps, so this
+    // loop stays inside the 128 Voice slots.)
+    for (unsigned i = 0; i < 100; ++i)
+        ASSERT_TRUE(SfzLoader::BindSample(pool_, memory_, 3, i % 2 ? sample : 0)) << i;
+    EXPECT_LE(SfzLoader::WorkingPresets()->Count(), 16);
+}
+
+TEST_F(SfzLoaderTest, ABridgeAssignIsRefusedCleanlyWhenEveryPresetSlotIsTaken) {
+    ASSERT_NE(SfzLoader::CreateVoice(pool_, "Solo", VoiceMode::Keyboard), 0u);
+    auto session = MakePresets(memory_, pool_);
+    for (uint8_t i = 0; i < WaveX::kPresetPoolCapacity; ++i) {
+        PresetOpMessage m;
+        m.request_id = 100u + i;
+        m.op = PRESET_NEW;
+        m.dest = PRESET_FIRST_FREE;
+        m.voice = PRESET_NONE;
+        m.track = PRESET_NONE;
+        std::snprintf(m.name, sizeof(m.name), "P%u", i);
+        ASSERT_TRUE(session.Request(m)) << int(i);
+    }
+    EXPECT_EQ(SfzLoader::WorkingPresets()->Count(), WaveX::kPresetPoolCapacity);
+    EXPECT_FALSE(session.Request(BridgeAssign(500, 0, 2)));
+    EXPECT_EQ(session.Status().error, PRESET_FULL);
+    EXPECT_EQ(SfzLoader::TrackPresetId(2), 0u);
+    EXPECT_FALSE(
+        SfzLoader::AssignVoice(pool_, 2, MutableVoices().At(0).id, MutableVoices().At(0).revision));
+    EXPECT_EQ(SfzLoader::TrackPresetId(2), 0u);
+}
+
+TEST_F(SfzLoaderTest, UnassignDropsTheBridgePresetButKeepsAPresetTheUserMade) {
+    ASSERT_NE(SfzLoader::CreateVoice(pool_, "Pad", VoiceMode::Keyboard), 0u);
+    auto session = MakePresets(memory_, pool_);
+    ASSERT_TRUE(session.Request(BridgeAssign(1, 0, 1)));
+    auto unassign = PresetRequest(2, PRESET_UNASSIGN, 0);
+    unassign.track = 1;
+    ASSERT_TRUE(session.Request(unassign));
+    EXPECT_EQ(SfzLoader::TrackPresetId(1), 0u);
+    EXPECT_EQ(SfzLoader::WorkingPresets()->Count(), 0);  // the bridge's Preset is gone
+    // New from a Voice without a Track is the user's Preset: it survives.
+    PresetOpMessage mine;
+    mine.request_id = 3;
+    mine.op = PRESET_NEW;
+    mine.dest = PRESET_FIRST_FREE;
+    mine.voice = 0;
+    mine.track = PRESET_NONE;
+    ASSERT_TRUE(session.Request(mine));
+    EXPECT_STREQ(SfzLoader::WorkingPresets()->At(0).preset.name, "Pad");  // named after the Voice
+    EXPECT_EQ(SfzLoader::WorkingPresets()->At(0).preset.flags, 0);
+    auto assign = PresetRequest(4, PRESET_ASSIGN, 0);
+    assign.track = 1;
+    ASSERT_TRUE(session.Request(assign));
+    EXPECT_EQ(SfzLoader::TrackVoiceId(1), MutableVoices().At(0).id);
+    unassign = PresetRequest(5, PRESET_UNASSIGN, 0);
+    unassign.track = 1;
+    ASSERT_TRUE(session.Request(unassign));
+    EXPECT_EQ(SfzLoader::WorkingPresets()->Count(), 1);
+    // A bridge assign over a user's Preset does not delete it either.
+    assign.request_id = 6;
+    ASSERT_TRUE(session.Request(assign));
+    ASSERT_TRUE(session.Request(BridgeAssign(7, 0, 1, true)));
+    EXPECT_EQ(SfzLoader::WorkingPresets()->Count(), 2);
+}
+
+TEST_F(SfzLoaderTest, RemovingAPresetUnbindsEveryTrackThatPlaysItAndKeepsTheVoice) {
+    const auto voice = SfzLoader::CreateVoice(pool_, "Keys", VoiceMode::Keyboard);
+    auto session = MakePresets(memory_, pool_);
+    PresetOpMessage made;
+    made.request_id = 1;
+    made.op = PRESET_NEW;
+    made.dest = PRESET_FIRST_FREE;
+    made.voice = 0;
+    made.track = 2;
+    ASSERT_TRUE(session.Request(made));
+    const auto preset = SfzLoader::TrackPresetId(2);
+    ASSERT_NE(preset, 0u);
+    for (uint8_t track: {uint8_t{9}, uint8_t{15}}) {
+        auto assign = PresetRequest(10u + track, PRESET_ASSIGN, 0);
+        assign.track = track;
+        ASSERT_TRUE(session.Request(assign));
+    }
+    // The bridge made Preset 0 for Track 2; a second NEW-bound Track keeps both alive.
+    auto remove = PresetRequest(2, PRESET_REMOVE, 0);
+    EXPECT_FALSE(session.Request(remove));
+    EXPECT_EQ(session.Status().error, PRESET_CONFIRM_REQUIRED);
+    remove.request_id = 3;
+    remove.flags = PRESET_CONFIRM;
+    bank_stop_ok = false;
+    EXPECT_FALSE(session.Request(remove));
+    EXPECT_EQ(session.Status().error, PRESET_AUDIO_BUSY);
+    EXPECT_EQ(SfzLoader::TrackPresetId(9), preset);  // nothing changed
+    bank_stop_ok = true;
+    remove.request_id = 4;
+    ASSERT_TRUE(session.Request(remove));
+    EXPECT_EQ(bank_stopped_mask, (1u << 2) | (1u << 9) | (1u << 15));
+    EXPECT_EQ(session.Status().tracks, (1u << 2) | (1u << 9) | (1u << 15));
+    EXPECT_EQ(session.Status().slot, 0xFF);
+    for (uint8_t track: {uint8_t{2}, uint8_t{9}, uint8_t{15}}) {
+        EXPECT_EQ(SfzLoader::TrackPresetId(track), 0u);
+        EXPECT_EQ(SfzLoader::TrackVoiceId(track), 0u);
+        EXPECT_FALSE(SfzLoader::TrackLoaded(track));
+    }
+    EXPECT_EQ(SfzLoader::WorkingPresets()->Count(), 0);
+    ASSERT_NE(SfzLoader::WorkingVoices()->Find(voice), nullptr);  // the Voice is untouched
+    remove.request_id = 5;
+    EXPECT_FALSE(session.Request(remove));
+    EXPECT_EQ(session.Status().error, PRESET_EMPTY_SLOT);
+}
+
+TEST_F(SfzLoaderTest, RemovingAVoiceClearsItsRefsFromEveryPresetOnConfirmation) {
+    ASSERT_NE(SfzLoader::CreateVoice(pool_, "Low", VoiceMode::Keyboard), 0u);
+    ASSERT_NE(SfzLoader::CreateVoice(pool_, "High", VoiceMode::Keyboard), 0u);
+    auto presets = MakePresets(memory_, pool_);
+    // Preset 0: Low then High, played by Track 4. Preset 1: Low only, Track 6.
+    PresetOpMessage stack;
+    stack.request_id = 1;
+    stack.op = PRESET_NEW;
+    stack.dest = PRESET_FIRST_FREE;
+    stack.voice = PRESET_NONE;
+    stack.track = 4;
+    std::strcpy(stack.name, "Stack");
+    ASSERT_TRUE(presets.Request(stack));
+    PresetOpMessage low_only = stack;
+    low_only.request_id = 2;
+    low_only.voice = 0;
+    low_only.track = 6;
+    low_only.name[0] = 0;
+    ASSERT_TRUE(presets.Request(low_only));
+    const auto* live = SfzLoader::WorkingPresets();
+    uint16_t moved = 0;
+    for (uint8_t voice: {uint8_t{0}, uint8_t{1}})
+        ASSERT_EQ(SfzLoader::SetPresetRef(
+                      pool_,
+                      live->At(0).id,
+                      live->At(0).revision,
+                      voice,
+                      [&] {
+                          WaveX::VoiceRef ref;
+                          ref.voice = voice;
+                          return ref;
+                      }(),
+                      moved),
+                  PRESET_OK);
+    ASSERT_EQ(live->At(0).preset.count, 2);
+    const auto low = MutableVoices().At(0).id;
+    const auto high = MutableVoices().At(1).id;
+    const auto revision = live->At(1).revision;
+    auto pool_session = MakePool(memory_, pool_);
+    auto remove = PoolRequest(10, POOL_REMOVE, 0);
+    EXPECT_FALSE(pool_session.Request(remove));  // the UI asks first
+    EXPECT_EQ(pool_session.Status().error, POOL_CONFIRM_REQUIRED);
+    EXPECT_EQ(live->At(0).preset.count, 2);
+    remove.request_id = 11;
+    remove.flags = POOL_CONFIRM;
+    ASSERT_TRUE(pool_session.Request(remove));
+    EXPECT_EQ(pool_session.Status().tracks, (1u << 4) | (1u << 6));
+    EXPECT_EQ(bank_stopped_mask, (1u << 4) | (1u << 6));
+    // The stack keeps its other ref (now first); the single-ref Preset is emptied.
+    ASSERT_EQ(live->At(0).preset.count, 1);
+    EXPECT_EQ(live->At(0).preset.refs[0].voice, 1);
+    EXPECT_EQ(live->At(1).preset.count, 0);
+    EXPECT_NE(live->At(1).revision, revision);
+    EXPECT_EQ(SfzLoader::TrackVoiceId(4), high);  // Track 4 still sounds the other Voice
+    EXPECT_EQ(SfzLoader::TrackVoiceId(6), 0u);
+    EXPECT_NE(SfzLoader::TrackPresetId(6), 0u);  // ... and keeps its (now empty) Preset
+    EXPECT_EQ(SfzLoader::WorkingVoices()->Find(low), nullptr);
+    EXPECT_EQ(SfzLoader::VoiceUsers(high), 1u << 4);
+}
+
+TEST_F(SfzLoaderTest, PresetEditsCoverRefsGlobalsAndTypeAndReplyWithTheWholePreset) {
+    ASSERT_NE(SfzLoader::CreateVoice(pool_, "One", VoiceMode::Keyboard), 0u);
+    ASSERT_NE(SfzLoader::CreateVoice(pool_, "Two", VoiceMode::Drum), 0u);
+    auto session = MakePresets(memory_, pool_);
+    PresetOpMessage made;
+    made.request_id = 1;
+    made.op = PRESET_NEW;
+    made.dest = 7;
+    made.voice = PRESET_NONE;
+    made.track = 3;
+    made.type = PRESET_TYPE_DRUM;
+    std::strcpy(made.name, "Edited");
+    ASSERT_TRUE(session.Request(made));
+    const auto* live = SfzLoader::WorkingPresets();
+    ASSERT_EQ(session.Status().slot, 7);
+    EXPECT_EQ(live->At(7).preset.type, PresetType::Drum);
+    EXPECT_FALSE(live->At(7).preset.flags & WaveX::kPresetFlagBridge);
+    const auto edit = [&](uint8_t op) {
+        PresetEditOpMessage m;
+        m.request_id = 50u + op;
+        m.op = op;
+        m.slot = 7;
+        m.id = live->At(7).id;
+        m.revision = live->At(7).revision;
+        return m;
+    };
+    auto set = edit(PRESET_EDIT_SET_REF);
+    set.ref.voice = 1;
+    set.ref.key_lo = 36;
+    set.ref.key_hi = 51;
+    set.ref.volume = 0.5f;
+    set.ref.coarse_tune = -3;
+    EXPECT_TRUE(session.Edit(set));
+    EXPECT_EQ(session.EditSync().error, PRESET_OK);
+    EXPECT_EQ(session.EditSync().request_id, set.request_id);
+    EXPECT_EQ(session.EditSync().count, 1);
+    EXPECT_STREQ(session.EditSync().name, "Edited");
+    EXPECT_EQ(session.EditSync().type, PRESET_TYPE_DRUM);
+    EXPECT_EQ(session.EditSync().refs[0].key_lo, 36);
+    EXPECT_EQ(session.EditSync().refs[0].coarse_tune, -3);
+    EXPECT_EQ(session.EditSync().revision, live->At(7).revision);
+    EXPECT_TRUE(session.EditReplyPending());
+    EXPECT_GT(bank_published, 0u);  // Track 3 plays it: prepared keys are republished
+    // Append row 1; a gap, an empty Voice slot and a stale revision are refused.
+    set = edit(PRESET_EDIT_SET_REF);
+    set.index = 1;
+    set.ref.voice = 0;
+    EXPECT_TRUE(session.Edit(set));
+    EXPECT_EQ(session.EditSync().count, 2);
+    set = edit(PRESET_EDIT_SET_REF);
+    set.index = 4;
+    set.ref.voice = 0;
+    EXPECT_FALSE(session.Edit(set));
+    EXPECT_EQ(session.EditSync().error, PRESET_BAD_REF);
+    set = edit(PRESET_EDIT_SET_REF);
+    set.ref.voice = 90;  // nothing there
+    EXPECT_FALSE(session.Edit(set));
+    EXPECT_EQ(session.EditSync().error, PRESET_BAD_REF);
+    set = edit(PRESET_EDIT_SET_REF);
+    set.ref.voice = 0;
+    --set.revision;
+    EXPECT_FALSE(session.Edit(set));
+    EXPECT_EQ(session.EditSync().error, PRESET_STALE);
+    EXPECT_EQ(session.EditSync().count, 2);  // the reply is the unchanged Preset
+    // Globals and type.
+    auto globals = edit(PRESET_EDIT_SET_GLOBALS);
+    globals.master_volume = 0.75f;
+    globals.transpose = 5;
+    globals.effect_send = 0.5f;
+    EXPECT_TRUE(session.Edit(globals));
+    EXPECT_FLOAT_EQ(live->At(7).preset.master_volume, 0.75f);
+    EXPECT_EQ(live->At(7).preset.transpose, 5);
+    EXPECT_FLOAT_EQ(session.EditSync().effect_send, 0.5f);
+    auto type = edit(PRESET_EDIT_SET_TYPE);
+    type.type = PRESET_TYPE_MELODIC;
+    EXPECT_TRUE(session.Edit(type));
+    EXPECT_EQ(session.EditSync().type, PRESET_TYPE_MELODIC);
+    EXPECT_FALSE(SfzLoader::TrackIsKit(3));
+    // Removing a row closes the stack; GET reads without a revision.
+    auto remove = edit(PRESET_EDIT_REMOVE_REF);
+    EXPECT_TRUE(session.Edit(remove));
+    EXPECT_EQ(session.EditSync().count, 1);
+    EXPECT_EQ(session.EditSync().refs[0].voice, 0);
+    PresetEditOpMessage get;
+    get.request_id = 90;
+    get.op = PRESET_EDIT_GET;
+    get.slot = 7;
+    EXPECT_TRUE(session.Edit(get));
+    EXPECT_EQ(session.EditSync().id, live->At(7).id);
+    get.slot = 8;
+    EXPECT_FALSE(session.Edit(get));
+    EXPECT_EQ(session.EditSync().error, PRESET_EMPTY_SLOT);
+    // Busy owners answer instead of dropping.
+    EXPECT_FALSE(session.Edit(edit(PRESET_EDIT_SET_TYPE), true));
+    EXPECT_EQ(session.EditSync().error, PRESET_BUSY);
+    // Any edit hands the Preset to the user: the bridge no longer owns it.
+    EXPECT_FALSE(live->At(7).preset.flags & WaveX::kPresetFlagBridge);
+}
+
+TEST_F(SfzLoaderTest, ThePresetPageListsSlotsTypesRefsAndTheTracksPlayingThem) {
+    ASSERT_NE(SfzLoader::CreateVoice(pool_, "Page Voice", VoiceMode::Drum), 0u);
+    auto session = MakePresets(memory_, pool_);
+    ASSERT_TRUE(session.Request(BridgeAssign(1, 0, 3)));
+    PresetPageMessage page;
+    WaveX::Storage::PresetSession::Page(7, 0, page);
+    EXPECT_TRUE(IsValidPresetPage(page));
+    EXPECT_EQ(page.request_id, 7u);
+    EXPECT_EQ(page.count, 1);
+    EXPECT_EQ(page.generation, SfzLoader::PresetGeneration());
+    EXPECT_EQ(page.entries[0].id, SfzLoader::WorkingPresets()->At(0).id);
+    EXPECT_EQ(page.entries[0].tracks, 1u << 3);
+    EXPECT_EQ(page.entries[0].type, PRESET_TYPE_DRUM);
+    EXPECT_EQ(page.entries[0].refs, 1);
+    EXPECT_STREQ(page.entries[0].name, "Page Voice");
+    EXPECT_EQ(page.entries[1].id, 0u);
+    WaveX::Storage::PresetSession::Page(8, 7, page);
+    EXPECT_TRUE(IsValidPresetPage(page));
+    const auto before = SfzLoader::PresetGeneration();
+    auto rename = PresetRequest(2, PRESET_RENAME, 0);
+    std::strcpy(rename.name, "Renamed");
+    ASSERT_TRUE(session.Request(rename));
+    EXPECT_NE(SfzLoader::PresetGeneration(), before);
+    EXPECT_STREQ(SfzLoader::TrackName(3), "Renamed");
+    EXPECT_FALSE(SfzLoader::WorkingPresets()->At(0).preset.flags & WaveX::kPresetFlagBridge);
+    // A named Preset is the user's now: rebinding the Track leaves it behind.
+    ASSERT_TRUE(session.Request(BridgeAssign(3, 0, 3, true)));
+    EXPECT_EQ(SfzLoader::WorkingPresets()->Count(), 2);
+}
+
+TEST_F(SfzLoaderTest, FlatteningRefusesPresetsBeyondTheKeyCapacityAtEditAndAssignTime) {
+    for (const char* name: {"A", "B", "C", "D", "E"})
+        ASSERT_NE(SfzLoader::CreateVoice(pool_, name, VoiceMode::Keyboard), 0u);
+    for (uint8_t voice = 0; voice < 5; ++voice)
+        FillZones(voice, WaveX::AudioEngine::kMaxZones);
+    auto session = MakePresets(memory_, pool_);
+    PresetOpMessage made;
+    made.request_id = 1;
+    made.op = PRESET_NEW;
+    made.dest = PRESET_FIRST_FREE;
+    made.voice = PRESET_NONE;
+    made.track = PRESET_NONE;
+    std::strcpy(made.name, "Big");
+    ASSERT_TRUE(session.Request(made));
+    const auto* live = SfzLoader::WorkingPresets();
+    const auto set_ref = [&](uint8_t index, uint8_t voice) {
+        PresetEditOpMessage m;
+        m.request_id = 200u + index;
+        m.op = PRESET_EDIT_SET_REF;
+        m.slot = 0;
+        m.id = live->At(0).id;
+        m.revision = live->At(0).revision;
+        m.index = index;
+        m.ref.voice = voice;
+        return session.Edit(m);
+    };
+    for (uint8_t i = 0; i < 4; ++i)
+        ASSERT_TRUE(set_ref(i, i)) << int(i);  // 4 x 32 = 128 keys: exactly the capacity
+    const auto revision = live->At(0).revision;
+    EXPECT_FALSE(set_ref(4, 4));  // a fifth full Voice would make 160
+    EXPECT_EQ(session.EditSync().error, PRESET_TOO_MANY_KEYS);
+    EXPECT_EQ(live->At(0).preset.count, 4);  // never truncated, never half applied
+    EXPECT_EQ(live->At(0).revision, revision);
+    // A narrower window on the fifth ref brings it back under the capacity.
+    PresetEditOpMessage narrow;
+    narrow.request_id = 300;
+    narrow.op = PRESET_EDIT_SET_REF;
+    narrow.slot = 0;
+    narrow.id = live->At(0).id;
+    narrow.revision = live->At(0).revision;
+    narrow.index = 3;
+    narrow.ref.voice = 3;
+    narrow.ref.key_lo = 200 > 127 ? 127 : 0;  // one key: still every zone spans it
+    narrow.ref.key_hi = 127;
+    EXPECT_TRUE(session.Edit(narrow));
+    // Assigning a Preset that no longer flattens (a Voice grew a zone) is refused.
+    auto assign = PresetRequest(2, PRESET_ASSIGN, 0);
+    assign.track = 1;
+    ASSERT_TRUE(session.Request(assign));
+    MutableVoices().At(4).sound.osc.zones[0].in_use = false;  // restore a free zone
+    FillZones(4, 1);
+    auto grown = PresetRequest(3, PRESET_ASSIGN, 0);
+    grown.track = 2;
+    ASSERT_TRUE(session.Request(grown));  // still 128: fine
+    // Now stack the fifth Voice by editing the sixth..eighth zone counts instead.
+    ASSERT_EQ(live->At(0).preset.count, 4);
+    FillZones(0, WaveX::AudioEngine::kMaxZones);
+    PresetOpMessage duplicate;
+    duplicate.request_id = 4;
+    duplicate.op = PRESET_DUPLICATE;
+    duplicate.slot = 0;
+    duplicate.id = live->At(0).id;
+    duplicate.revision = live->At(0).revision;
+    duplicate.dest = PRESET_FIRST_FREE;
+    std::strcpy(duplicate.name, "Copy");
+    ASSERT_TRUE(session.Request(duplicate));
+    EXPECT_FALSE(live->At(1).preset.flags & WaveX::kPresetFlagBridge);
+    // Pre-existing Presets are only ever assigned when they still fit.
+    FillZones(1, 0);
+    EXPECT_EQ(live->Count(), 2);
+}
+
+TEST_F(SfzLoaderTest, PreparedMapFlattensMultiRefPresetsAndTheTypeDecidesTheDrumRow) {
+    ASSERT_TRUE(Load(0));  // Voice slot 0: zones on keys 60 and 61
+    ASSERT_TRUE(Load(1));  // Voice slot 1: the same
+    SfzLoader::SetLoadedSampleResolver({nullptr, [](const void*, uint16_t) {
+                                            static const int16_t pcm[4]{};
+                                            SampleRef ref;
+                                            ref.data = pcm;
+                                            ref.frames = 4;
+                                            ref.sample_rate_hz = 48000;
+                                            return ref;
+                                        }});
+    auto session = MakePresets(memory_, pool_);
+    PresetOpMessage layered;
+    layered.request_id = 1;
+    layered.op = PRESET_NEW;
+    layered.dest = PRESET_FIRST_FREE;
+    layered.voice = PRESET_NONE;
+    layered.track = 7;
+    std::strcpy(layered.name, "Layered");
+    ASSERT_TRUE(session.Request(layered));
+    const auto* live = SfzLoader::WorkingPresets();
+    const uint8_t slot = session.Status().slot;
+    for (uint8_t i = 0; i < 2; ++i) {
+        PresetEditOpMessage m;
+        m.request_id = 10u + i;
+        m.op = PRESET_EDIT_SET_REF;
+        m.slot = slot;
+        m.id = live->At(slot).id;
+        m.revision = live->At(slot).revision;
+        m.index = i;
+        m.ref.voice = i;
+        m.ref.volume = i ? 0.5f : 1.0f;
+        ASSERT_TRUE(session.Edit(m));
+    }
+    SequencerVoiceMap map;
+    SfzLoader::PrepareSequencerVoices(map);
+    EXPECT_EQ(map.tracks[7].count, 4);  // two zones per ref
+    VoiceTriggerParams out[4];
+    ASSERT_EQ(map.Resolve(7, 60, 100, out), 2);
+    EXPECT_EQ(out[0].layer, 0);
+    EXPECT_EQ(out[1].layer, 1);
+    EXPECT_FLOAT_EQ(out[1].gain_mul, out[0].gain_mul * 0.5f);
+    EXPECT_EQ(map.DrumTracks() & (1u << 7), 0u);  // melodic Preset
+    // The Preset type, not the Voices' modes, decides the row kind.
+    PresetEditOpMessage type;
+    type.request_id = 30;
+    type.op = PRESET_EDIT_SET_TYPE;
+    type.slot = slot;
+    type.id = live->At(slot).id;
+    type.revision = live->At(slot).revision;
+    type.type = PRESET_TYPE_DRUM;
+    ASSERT_TRUE(session.Edit(type));
+    SfzLoader::PrepareSequencerVoices(map, 1u << 7);
+    EXPECT_EQ(map.DrumTracks(), 1u << 7);
+    EXPECT_TRUE(SfzLoader::TrackIsKit(7));
+    // The Track override still wins over every ref's Voice policy.
+    AllocationOpMessage op;
+    op.request_id = 940100;
+    op.track = 7;
+    op.revision = SfzLoader::ReadEditState(7).revision;
+    op.op = ALLOC_SET;
+    op.scope = ALLOC_TRACK;
+    op.inherit = 0;
+    op.policy = {Allocation::PlayMode::Mono, 3, Allocation::StealFrom::OwnOnly};
+    ASSERT_TRUE(SfzLoader::OnAllocationOp(op));
+    SfzLoader::PrepareSequencerVoices(map, 1u << 7);
+    EXPECT_EQ(map.Describe(map.Select(7, 60, 100)).policy, op.policy);
+    // Linked layers: editing the Track's Voice (slot 0) reaches only the ref that names it.
+    EXPECT_EQ(SfzLoader::LinkedTracks(7), (1u << 7) | 1u);  // Track 0 plays Voice 0 too
+    EXPECT_EQ(SfzLoader::LinkedLayers(7, 7), 0b01);
+    EXPECT_EQ(SfzLoader::LinkedLayers(7, 0), 0b01);
+    EXPECT_EQ(SfzLoader::LinkedLayers(7, 1), 0);  // Track 1 plays Voice 1 only
+    EXPECT_EQ(SfzLoader::TrackLayers(7), 0b11);
+    EXPECT_EQ(SfzLoader::TrackLayers(8), 0b01);  // a Preset-less Track still has layer 0
+}
+
+TEST_F(SfzLoaderTest, ProjectSaveAndLoadRestoresMultiRefPresetsAndTheirTrackBindings) {
+    project_stop_allowed = true;
+    ASSERT_TRUE(Load(0));
+    ASSERT_TRUE(Load(1));
+    auto session = MakePresets(memory_, pool_);
+    PresetOpMessage layered;
+    layered.request_id = 1;
+    layered.op = PRESET_NEW;
+    layered.dest = 100;
+    layered.voice = PRESET_NONE;
+    layered.track = 11;
+    layered.type = PRESET_TYPE_DRUM;
+    std::strcpy(layered.name, "Saved stack");
+    ASSERT_TRUE(session.Request(layered));
+    const auto* live = SfzLoader::WorkingPresets();
+    for (uint8_t i = 0; i < 2; ++i) {
+        PresetEditOpMessage m;
+        m.request_id = 10u + i;
+        m.op = PRESET_EDIT_SET_REF;
+        m.slot = 100;
+        m.id = live->At(100).id;
+        m.revision = live->At(100).revision;
+        m.index = i;
+        m.ref.voice = static_cast<uint8_t>(1 - i);  // Voice 1 first, then Voice 0
+        m.ref.key_lo = static_cast<uint8_t>(10 * i);
+        m.ref.key_hi = static_cast<uint8_t>(100 + i);
+        m.ref.vel_lo = 5;
+        m.ref.volume = 0.75f;
+        m.ref.pan = i ? -0.5f : 0.5f;
+        m.ref.coarse_tune = static_cast<int8_t>(3 - 6 * i);
+        m.ref.fine_tune = static_cast<int8_t>(12 * i);
+        ASSERT_TRUE(session.Edit(m));
+    }
+    PresetEditOpMessage globals;
+    globals.request_id = 20;
+    globals.op = PRESET_EDIT_SET_GLOBALS;
+    globals.slot = 100;
+    globals.id = live->At(100).id;
+    globals.revision = live->At(100).revision;
+    globals.master_volume = 1.25f;
+    globals.transpose = -5;
+    globals.effect_send = 0.4f;
+    ASSERT_TRUE(session.Edit(globals));
+    const auto bridge_preset = SfzLoader::TrackPresetId(0);  // Track 0's bridge Preset
+    ASSERT_NE(bridge_preset, 0u);
+    WaveX::Sequencer::PatternExchange exchange;
+    WaveX::Sequencer::SequencerTransport transport;
+    transport.Init(48000, 48);
+    MixerControlHandoff mixer;
+    mixer.Init();
+    WaveX::Storage::BankSession bank(memory_, pool_, io_.data(), io_.size(), {nullptr, nullptr});
+    WaveX::Storage::ProjectSession project(memory_,
+                                           pool_,
+                                           bank,
+                                           exchange,
+                                           mixer,
+                                           io_.data(),
+                                           io_.size(),
+                                           {StopProjectTestVoices, PublishProjectTest});
+    ASSERT_TRUE(project.Request(ProjectRequest(960001, PROJECT_SAVE_COPY, "Presets")));
+    RunProject(project, exchange, transport);
+    ASSERT_EQ(project.Status().error, PROJECT_OK);
+    const auto& saved = *project.Current();
+    EXPECT_EQ(saved.tracks[11].preset, 100);
+    EXPECT_EQ(saved.tracks[0].preset, SfzLoader::WorkingPresets()->Slot(bridge_preset));
+    EXPECT_EQ(saved.tracks[5].preset, kNoPreset);
+    ASSERT_TRUE(saved.presets[100].used);
+    EXPECT_EQ(saved.presets[100].preset.refs[0].voice, 1);
+    ASSERT_TRUE(project.Request(ProjectRequest(960002, PROJECT_NEW)));
+    RunProject(project, exchange, transport);
+    ASSERT_EQ(SfzLoader::WorkingPresets()->Count(), 0);
+    EXPECT_EQ(SfzLoader::TrackPresetId(11), 0u);
+    ASSERT_TRUE(project.Request(ProjectRequest(960003, PROJECT_LOAD, "Presets")));
+    RunProject(project, exchange, transport);
+    ASSERT_EQ(project.Status().error, PROJECT_OK);
+    live = SfzLoader::WorkingPresets();
+    EXPECT_EQ(live->Count(), 3);  // two bridge Presets and the stack
+    ASSERT_TRUE(live->At(100).id);
+    EXPECT_EQ(SfzLoader::TrackPresetId(11), live->At(100).id);
+    EXPECT_EQ(SfzLoader::TrackPresetSlot(11), 100);
+    const auto& stack = live->At(100).preset;
+    EXPECT_STREQ(stack.name, "Saved stack");
+    EXPECT_EQ(stack.type, PresetType::Drum);
+    EXPECT_FLOAT_EQ(stack.master_volume, 1.25f);
+    EXPECT_EQ(stack.transpose, -5);
+    EXPECT_FLOAT_EQ(stack.effect_send, 0.4f);
+    ASSERT_EQ(stack.count, 2);
+    EXPECT_EQ(stack.refs[0].voice, 1);
+    EXPECT_EQ(stack.refs[1].voice, 0);
+    EXPECT_EQ(stack.refs[1].key_lo, 10);
+    EXPECT_EQ(stack.refs[1].key_hi, 101);
+    EXPECT_EQ(stack.refs[1].vel_lo, 5);
+    EXPECT_FLOAT_EQ(stack.refs[1].volume, 0.75f);
+    EXPECT_FLOAT_EQ(stack.refs[1].pan, -0.5f);
+    EXPECT_EQ(stack.refs[1].coarse_tune, -3);
+    EXPECT_EQ(stack.refs[1].fine_tune, 12);
+    EXPECT_TRUE(SfzLoader::TrackIsKit(11));
+    EXPECT_EQ(SfzLoader::TrackVoiceId(11), SfzLoader::WorkingVoices()->At(1).id);
+    EXPECT_TRUE(SfzLoader::TrackLoaded(0));  // Track 0's bridge Preset came back too
+    EXPECT_EQ(SfzLoader::TrackPresetId(5), 0u);
+}

@@ -180,6 +180,7 @@ struct VoiceInstance : VoiceSampleState {
     uint8_t note = 0;                  // MIDI note that triggered this voice
     uint16_t start_offset_frames = 0;  // consumed by the next Render() call
     uint8_t track = 0;                 // Track that owns this voice
+    uint8_t layer = 0;                 // Preset ref (0-7) this voice instance was admitted from
     uint8_t choke_group = 0;           // 0 = none; 1..N = mutual-exclusion group (open/closed hat)
     Allocation::Pad pad;               // note-group pad identity, stamped for the whole group
     bool own_filter_env = false;       // zone overrides survive Voice live edits
@@ -294,6 +295,7 @@ struct VoiceTriggerParams : VoiceSampleParams {
     uint16_t start_offset_frames = 0;
     float pan = 0.5f;
     uint8_t track = 0, choke_group = 0;
+    uint8_t layer = 0;  // Preset ref index (0-7); live edits address (track, layer)
     // Kit pad allocation, prepared from the zone (drum Voices only).
     uint8_t pad_limit = 0, steal_group = 0;
     bool protect = false;
@@ -360,6 +362,10 @@ struct VoiceLiveParams {
     // sounding voice would let Track 3's cutoff move Track 5's held notes.
     // 0xFF means "every Track", which is what Init() publishes.
     uint8_t track = 0xFF;
+    // Which Preset ref (layer 0-7) of that Track these values describe. A Voice
+    // referenced by one layer of a stacked Preset must not move the other
+    // layers' voice instances. 0xFF means every layer.
+    uint8_t layer = 0xFF;
     float filter_cutoff_hz = 20000.0f;
     float filter_resonance = 0.0f;
     // Sample-stage controls. 0.5 is centre; a semitone offset of 0 leaves the
@@ -492,6 +498,8 @@ class VoiceManager {
             if (v.state != VoiceState::Playing)
                 continue;
             if (p.track != 0xFF && v.track != p.track)
+                continue;
+            if (p.layer != 0xFF && v.layer != p.layer)
                 continue;
             const auto unlocked = [&v](uint8_t id) {
                 return !(v.param_lock_mask & VoiceLockBit(id));
@@ -766,6 +774,7 @@ class VoiceManager {
         v.note = params.trigger_note == 0xFF ? params.note : params.trigger_note;
         v.start_offset_frames = params.start_offset_frames;
         v.track = params.track;
+        v.layer = params.layer;
         v.preview = params.preview;
         v.live_note = params.live_note;
         v.sequence_lane = params.sequence_lane;

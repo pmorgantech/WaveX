@@ -283,6 +283,13 @@ independent undo point and survive Instrument replacement; a new or loaded
 Project resets that undo point. Apply retains edits in the session; Save copy
 persists them. A Track override never mutates the Voice default.
 
+Stage 6a of the Voice/Preset roadmap: with a Preset of several refs the note
+group's policy is the Track override when one is set, otherwise the Voice
+policy of the first ref whose key and velocity window matches the note (the
+prepared key carries it); the pad fields of a kit come from the key that
+fired. A Preset of one ref therefore behaves exactly as the single bound Voice
+did.
+
 At runtime, "own" means the requesting Track's loaded Voice instance,
 with a binding generation. Two Tracks loading the same WXV remain independent.
 For a pad override, own means that pad in that Track instance; **Own first**

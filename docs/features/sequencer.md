@@ -79,13 +79,14 @@ starts with), probability, micro offset, retrigs and locks, plus two
 independent representations that always persist together: four note lanes
 (melodic rows) and a kit pad mask with sixteen per-pad velocities (drum rows).
 Pad p is MIDI note `VOICE_PAD_FIRST_NOTE` + p (General MIDI drum range). The
-bound Voice's mode decides which one plays: the engine derives a 16-bit
-drum-row mask from the prepared Voice map (`SequencerVoiceMap::DrumTracks`)
-and hands it to the scheduler, which never looks at a Voice. There is no row
-flag in the Pattern, so rebinding a Track to a kit or keyboard Voice changes
-how the row plays and is shown without losing the other representation. Stage 6
-moves the decision onto the Preset type. Empty or loading Tracks are silent and
-never borrow another Track's Voice.
+bound Preset's type (drum or melodic, Stage 6a) decides which one plays: the
+engine derives a 16-bit drum-row mask from the prepared map
+(`SequencerVoiceMap::DrumTracks`, from `Preset::type`) and hands it to the
+scheduler, which never looks at a Voice or Preset. There is no row flag in the
+Pattern, so rebinding a Track to a drum or melodic Preset changes how the row
+plays and is shown without losing the other representation. A Preset made from
+a Voice takes its type from that Voice's mode. Empty or loading Tracks are
+silent and never borrow another Track's Voice.
 Retriggers repeat the primary hit's whole pad set at the original velocities and
 step identity even when the pending pattern is edited.
 
@@ -299,7 +300,7 @@ lost readback; link loss invalidates its editable cache. Main-loop UART
 publication retains unsent state, including a coalesced 25 Hz playhead.
 Tempo configuration preserves transport position.
 
-**Kit view.** When the focused Track's bound Voice is a kit (the mode rides
+**Kit view.** When the focused Track's bound Preset is a drum Preset (the type rides
 `MSG_TRACK_BINDING`; `trackIsKit()` is the one place the page decides) the four
 grid rows are four of the kit's sixteen pads instead of four Tracks, and the
 columns are the same sixteen-step window. Row labels read `Pad n` / `Note m`;

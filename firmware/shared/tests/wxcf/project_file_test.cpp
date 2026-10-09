@@ -56,8 +56,30 @@ std::unique_ptr<Sequencer::Project> Example() {
     for (auto& e: song.entries)
         e = {127, 255};
     auto& track = p->tracks[15];
-    track.voice = 15;
     std::strcpy(p->voices[15].path, "/wavex/voices/Keys.wxv");
+    std::strcpy(p->voices[2].path, "/wavex/voices/Kit.wxv");
+    // Preset slot 127: two stacked refs on Voice slots 15 and 2.
+    auto& preset = p->presets[127];
+    preset.used = true;
+    std::strcpy(preset.preset.name, "Keys + kit");
+    preset.preset.tags = 0x81;
+    preset.preset.flags = kPresetFlagBridge;
+    preset.preset.type = PresetType::Drum;
+    preset.preset.master_volume = 1.5f;
+    preset.preset.transpose = -12;
+    preset.preset.effect_send = 0.25f;
+    preset.preset.count = 2;
+    preset.preset.refs[0].voice = 15;
+    preset.preset.refs[0].key_hi = 59;
+    preset.preset.refs[0].volume = 0.5f;
+    preset.preset.refs[0].pan = -0.5f;
+    preset.preset.refs[0].coarse_tune = -7;
+    preset.preset.refs[0].fine_tune = 13;
+    preset.preset.refs[1].voice = 2;
+    preset.preset.refs[1].key_lo = 60;
+    preset.preset.refs[1].vel_lo = 20;
+    preset.preset.refs[1].vel_hi = 100;
+    track.preset = 127;
     track.midi_in = 16;
     track.poly_limit = 8;
     track.priority = 255;
@@ -131,8 +153,10 @@ TEST(ProjectFile, RoundTripSparsePatternsSongsAndSessionSettings) {
     auto restored = std::make_unique<Sequencer::Project>();
     ASSERT_EQ(Decode(m, *restored), Result::Done);
     EXPECT_STREQ(restored->bank_path, p->bank_path);
-    EXPECT_EQ(restored->tracks[15].voice, p->tracks[15].voice);
+    EXPECT_EQ(restored->tracks[15].preset, 127);
+    EXPECT_EQ(restored->tracks[0].preset, kNoPreset);
     EXPECT_STREQ(restored->voices[15].path, p->voices[15].path);
+    EXPECT_FALSE(restored->presets[0].used);
     EXPECT_EQ(restored->tracks[15].midi_in, 16);
     EXPECT_EQ(restored->tracks[15].poly_limit, 8);
     EXPECT_EQ(restored->tracks[15].priority, 255);
@@ -153,6 +177,137 @@ TEST(ProjectFile, RoundTripSparsePatternsSongsAndSessionSettings) {
     // 128 Patterns of 52 KB each: 7.33 MiB resident in SDRAM (5.33 MiB before the
     // Stage 4 pad data). The file bound below must stay above the full image.
     EXPECT_LT(sizeof(Sequencer::Project), 8u * 1024u * 1024u);
+}
+TEST(ProjectFile, PresetPoolRoundTripsEveryFieldAndOwnsTheTrackBinding) {
+    auto p = Example();
+    auto m = Encode(*p);
+    auto restored = std::make_unique<Sequencer::Project>();
+    ASSERT_EQ(Decode(m, *restored), Result::Done);
+    ASSERT_TRUE(restored->presets[127].used);
+    const Preset& a = p->presets[127].preset;
+    const Preset& b = restored->presets[127].preset;
+    EXPECT_STREQ(b.name, a.name);
+    EXPECT_EQ(b.tags, 0x81);
+    EXPECT_EQ(b.flags, kPresetFlagBridge);
+    EXPECT_EQ(b.type, PresetType::Drum);
+    EXPECT_FLOAT_EQ(b.master_volume, 1.5f);
+    EXPECT_EQ(b.transpose, -12);
+    EXPECT_FLOAT_EQ(b.effect_send, 0.25f);
+    ASSERT_EQ(b.count, 2);
+    EXPECT_EQ(b.refs[0].voice, 15);
+    EXPECT_EQ(b.refs[0].key_hi, 59);
+    EXPECT_FLOAT_EQ(b.refs[0].volume, 0.5f);
+    EXPECT_FLOAT_EQ(b.refs[0].pan, -0.5f);
+    EXPECT_EQ(b.refs[0].coarse_tune, -7);
+    EXPECT_EQ(b.refs[0].fine_tune, 13);
+    EXPECT_EQ(b.refs[1].voice, 2);
+    EXPECT_EQ(b.refs[1].key_lo, 60);
+    EXPECT_EQ(b.refs[1].vel_lo, 20);
+    EXPECT_EQ(b.refs[1].vel_hi, 100);
+    EXPECT_EQ(b.refs[2].voice, kNoVoice);  // unused rows stay default
+    // Only used Presets are written, and unused slots read back unused.
+    for (unsigned i = 0; i < kPresetPoolCapacity; ++i)
+        EXPECT_EQ(restored->presets[i].used, i == 127) << i;
+}
+TEST(ProjectFile, FullPresetPoolWithEightRefsEachRoundTrips) {
+    auto p = Example();
+    for (unsigned i = 0; i < kPresetPoolCapacity; ++i) {
+        auto& slot = p->presets[i];
+        slot.used = true;
+        std::snprintf(slot.preset.name, sizeof(slot.preset.name), "Preset %u", i);
+        slot.preset.count = kMaxPresetRefs;
+        for (unsigned r = 0; r < kMaxPresetRefs; ++r) {
+            slot.preset.refs[r].voice = r % 2 ? 15 : 2;
+            slot.preset.refs[r].key_lo = static_cast<uint8_t>(r * 10);
+            slot.preset.refs[r].key_hi = static_cast<uint8_t>(r * 10 + 9);
+        }
+    }
+    auto m = Encode(*p);
+    EXPECT_LT(m.bytes.size(), ProjectFile::kMaxFileBytes);
+    auto restored = std::make_unique<Sequencer::Project>();
+    ASSERT_EQ(Decode(m, *restored), Result::Done);
+    EXPECT_STREQ(restored->presets[99].preset.name, "Preset 99");
+    EXPECT_EQ(restored->presets[99].preset.refs[7].key_lo, 70);
+    EXPECT_EQ(restored->presets[99].preset.refs[7].voice, 15);
+}
+TEST(ProjectFile, ProjectsFromBeforeThePresetPoolAreRefusedNotConverted) {
+    auto p = Example();
+    auto m = Encode(*p);
+    auto restored = std::make_unique<Sequencer::Project>();
+    ASSERT_EQ(Decode(m, *restored), Result::Done);
+    // A 3.1 Project (Tracks bound Voices) carries version 0x0301 in the file
+    // header; the decoder refuses it rather than guessing a Preset for each Track.
+    ASSERT_EQ(ProjectFile::kVersion, 0x0302);
+    const auto valid = m.bytes;
+    for (const uint16_t old: {uint16_t{0x0301}, uint16_t{0x0300}, uint16_t{0x0201}}) {
+        m.bytes = valid;
+        Wxcf::detail::WriteU16LE(m.bytes.data() + 6, old);
+        EXPECT_EQ(Decode(m, *restored), Result::Invalid) << std::hex << old;
+    }
+    // The Preset chunks of a 3.2 file are mandatory: dropping the mask is refused.
+    m.bytes = valid;
+    const size_t mask = ChunkOffset(m, 7);
+    ASSERT_LT(mask, m.bytes.size());
+    m.bytes.erase(m.bytes.begin() + mask,
+                  m.bytes.begin() + mask + 8 + ProjectFile::kPresetMaskBytes);
+    EXPECT_EQ(Decode(m, *restored), Result::Invalid);
+}
+TEST(ProjectFile, RejectsMalformedAndInconsistentPresetRecords) {
+    auto p = Example();
+    auto m = Encode(*p);
+    auto restored = std::make_unique<Sequencer::Project>();
+    ASSERT_EQ(Decode(m, *restored), Result::Done);
+    const auto valid = m.bytes;
+    const size_t chunk = ChunkOffset(m, 0x700 + 127);
+    ASSERT_LT(chunk, valid.size());
+    const auto corrupt = [&](size_t field, uint8_t value) {
+        m.bytes = valid;
+        m.bytes[chunk + 8 + field] = value;
+        return Decode(m, *restored);
+    };
+    EXPECT_EQ(corrupt(25, 2), Result::Invalid);               // type
+    EXPECT_EQ(corrupt(27, 9), Result::Invalid);               // more refs than a Preset holds
+    EXPECT_EQ(corrupt(36, 2), Result::Invalid);               // undefined flag
+    EXPECT_EQ(corrupt(37, 1), Result::Invalid);               // reserved
+    EXPECT_EQ(corrupt(40, 128), Result::Invalid);             // ref names a Voice slot out of range
+    EXPECT_EQ(corrupt(40, 3), Result::Invalid);               // ... or one with no saved Voice
+    EXPECT_EQ(corrupt(41, 100), Result::Invalid);             // key_lo above key_hi
+    EXPECT_EQ(corrupt(43, 0), Result::Invalid);               // vel_lo 0
+    EXPECT_EQ(corrupt(40 + 7, 1), Result::Invalid);           // ref reserved byte
+    EXPECT_EQ(corrupt(40 + 2 * 16 + 3, 1), Result::Invalid);  // unused ref row not zero
+    EXPECT_EQ(corrupt(0, 0), Result::Invalid);                // empty name
+    EXPECT_EQ(corrupt(0, 7), Result::Invalid);                // control character in the name
+    // A ref's volume must be finite and in range.
+    m.bytes = valid;
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    std::memcpy(m.bytes.data() + chunk + 8 + 40 + 8, &nan, sizeof(nan));
+    EXPECT_EQ(Decode(m, *restored), Result::Invalid);
+    // The mask must match the chunks that follow it.
+    m.bytes = valid;
+    m.bytes[ChunkOffset(m, 7) + 8] |= 1;  // claims slot 0 too
+    EXPECT_EQ(Decode(m, *restored), Result::Invalid);
+    m.bytes = valid;
+    m.bytes[ChunkOffset(m, 7) + 8 + 15] = 0;  // drops slot 127
+    EXPECT_EQ(Decode(m, *restored), Result::Invalid);
+    // A duplicated Preset chunk is refused.
+    m.bytes = valid;
+    m.bytes.insert(m.bytes.end(),
+                   valid.begin() + chunk,
+                   valid.begin() + chunk + 8 + ProjectFile::kPresetBytes);
+    EXPECT_EQ(Decode(m, *restored), Result::Invalid);
+    // A Track may not name an unused Preset slot.
+    auto bad = Example();
+    bad->tracks[3].preset = 5;
+    Memory refused;
+    ProjectFile::Encoder encoder(refused.Io(), *bad);
+    EXPECT_EQ(AdvanceAll(encoder, refused), Result::Invalid);
+    EXPECT_TRUE(refused.bytes.empty());
+    // ... and a Preset ref may not name a Voice slot the Project does not save.
+    bad = Example();
+    bad->presets[127].preset.refs[1].voice = 77;
+    Memory dangling;
+    ProjectFile::Encoder second(dangling.Io(), *bad);
+    EXPECT_EQ(AdvanceAll(second, dangling), Result::Invalid);
 }
 TEST(ProjectFile, SceneSnapshotsRoundTripAndRemovedScenesClearReusedSlots) {
     auto p = Example();
@@ -393,13 +548,14 @@ TEST(ProjectFile, MissingMandatoryTablesAndIncompatibleFileVersionsAreRejected) 
                               uint16_t{0x0201},
                               uint16_t{0x02ff},
                               uint16_t{0x0300},
-                              uint16_t{0x0302},
+                              uint16_t{0x0301},
+                              uint16_t{0x0303},
                               uint16_t{0x0400}}) {
         auto m = valid;
         Wxcf::detail::WriteU16LE(m.bytes.data() + 6, version);
         EXPECT_EQ(Decode(m, *restored), Result::Invalid);
     }
-    for (const auto chunk: {uint16_t{3}, uint16_t{4}, uint16_t{5}, uint16_t{6}}) {
+    for (const auto chunk: {uint16_t{3}, uint16_t{4}, uint16_t{5}, uint16_t{6}, uint16_t{7}}) {
         auto m = valid;
         const auto offset = ChunkOffset(m, chunk);
         const auto bytes = 8 + Wxcf::detail::ReadU32LE(m.bytes.data() + offset + 4);
@@ -517,53 +673,57 @@ TEST(ProjectFile, NativePoolPreservesUnassignedSoundsSharingAndSparseIndices) {
     p->voices[15] = {};
     std::strcpy(p->voices[0].path, "/shared.wxv");
     std::strcpy(p->voices[31].path, "/unassigned.wxv");
-    p->tracks[0].voice = p->tracks[15].voice = 0;
+    p->presets[127].preset.refs[0].voice = 0;  // Tracks 0 and 15 share one Preset
+    p->tracks[0].preset = p->tracks[15].preset = 127;
     auto file = Encode(*p);
     EXPECT_EQ(Wxcf::detail::ReadU16LE(file.bytes.data() + 6), ProjectFile::kVersion);
     auto restored = Example();
     ASSERT_EQ(Decode(file, *restored), Result::Done);
-    EXPECT_EQ(restored->tracks[0].voice, 0);
-    EXPECT_EQ(restored->tracks[15].voice, 0);
-    EXPECT_EQ(restored->tracks[1].voice, kNoVoice);
+    EXPECT_EQ(restored->tracks[0].preset, 127);
+    EXPECT_EQ(restored->tracks[15].preset, 127);
+    EXPECT_EQ(restored->tracks[1].preset, kNoPreset);
     EXPECT_STREQ(restored->voices[31].path, "/unassigned.wxv");
     VoiceSlotMask expected;
     expected.Set(0);
+    expected.Set(2);  // the shared Preset's second ref
     expected.Set(31);
     EXPECT_EQ(ProjectFile::detail::VoiceMask(*restored), expected);
     // A stale scratch object cannot retain a removed Voice or binding.
     p->voices[31] = {};
-    p->tracks[15].voice = kNoVoice;
+    p->tracks[15].preset = kNoPreset;
     file = Encode(*p);
     ASSERT_EQ(Decode(file, *restored), Result::Done);
     EXPECT_EQ(restored->voices[31].path[0], 0);
-    EXPECT_EQ(restored->tracks[15].voice, kNoVoice);
+    EXPECT_EQ(restored->tracks[15].preset, kNoPreset);
 }
 TEST(ProjectFile, NativePoolRejectsMissingDuplicateAndDanglingRecords) {
     auto p = Example();
-    std::strcpy(p->voices[0].path, "/one.wxv");
-    p->tracks[15].voice = 0;
     const auto valid = Encode(*p);
     auto restored = Example();
     Memory bad = valid;
-    // Last record is the Voice dependency. A truncated table cannot publish.
-    bad.bytes.resize(bad.bytes.size() - 264);
+    // A Voice dependency record missing from the table cannot publish: the mask
+    // promises it and the Preset refs name it.
+    const size_t voice = ChunkOffset(bad, 0x600 + 15);
+    ASSERT_LT(voice, bad.bytes.size());
+    bad.bytes.erase(bad.bytes.begin() + voice, bad.bytes.begin() + voice + 8 + 256);
     EXPECT_EQ(Decode(bad, *restored), Result::Invalid);
     bad = valid;
-    bad.bytes.insert(bad.bytes.end(), valid.bytes.end() - 264, valid.bytes.end());
+    bad.bytes.insert(
+        bad.bytes.end(), valid.bytes.begin() + voice, valid.bytes.begin() + voice + 8 + 256);
     EXPECT_EQ(Decode(bad, *restored), Result::Invalid);
     bad = valid;
     for (size_t offset = Wxcf::kHeaderSize; offset < bad.bytes.size();) {
         const auto id = Wxcf::detail::ReadU16LE(bad.bytes.data() + offset);
         const auto len = Wxcf::detail::ReadU32LE(bad.bytes.data() + offset + 4);
         if (id == 0x10f) {
-            bad.bytes[offset + 8] = 31;
+            bad.bytes[offset + 8] = 31;  // a Preset slot that holds nothing
             break;
         }
         offset += 8 + len;
     }
     EXPECT_EQ(Decode(bad, *restored), Result::Invalid);
-    for (const uint8_t dangling: {uint8_t{32}, kVoicePoolCapacity}) {
-        p->tracks[15].voice = dangling;
+    for (const uint8_t dangling: {uint8_t{32}, kPresetPoolCapacity}) {
+        p->tracks[15].preset = dangling;
         Memory output;
         ProjectFile::Encoder encoder(output.Io(), *p);
         EXPECT_EQ(encoder.Advance(), Result::Invalid);
@@ -574,7 +734,11 @@ TEST(ProjectFile, FullPoolTableRoundTripsEveryCapacitySlot) {
     const uint8_t last = kVoicePoolCapacity - 1;
     std::strcpy(p->voices[last].path, "/last.wxv");
     std::strcpy(p->voices[32].path, "/slot32.wxv");
-    p->tracks[3].voice = last;
+    p->presets[last].used = true;
+    std::strcpy(p->presets[last].preset.name, "Last");
+    p->presets[last].preset.count = 1;
+    p->presets[last].preset.refs[0].voice = last;
+    p->tracks[3].preset = last;
     auto file = Encode(*p);
     const auto offset = ChunkOffset(file, 6);
     ASSERT_LT(offset, file.bytes.size());
@@ -582,17 +746,20 @@ TEST(ProjectFile, FullPoolTableRoundTripsEveryCapacitySlot) {
               ProjectFile::kVoiceMaskBytes);
     auto restored = std::make_unique<Sequencer::Project>();
     ASSERT_EQ(Decode(file, *restored), Result::Done);
-    EXPECT_EQ(restored->tracks[3].voice, last);
+    EXPECT_EQ(restored->tracks[3].preset, last);
+    EXPECT_EQ(restored->presets[last].preset.refs[0].voice, last);
     EXPECT_STREQ(restored->voices[last].path, "/last.wxv");
     EXPECT_STREQ(restored->voices[32].path, "/slot32.wxv");
     EXPECT_EQ(ProjectFile::detail::VoiceMask(*restored), ProjectFile::detail::VoiceMask(*p));
 }
-// Stage 3 reset: Project 2.0 and 2.1 files are refused outright, whatever
-// their chunks hold, and the decoder is left without a complete document.
-TEST(ProjectFile, FilesOlderThanThreeOneAreRefusedWithNoReadCompatibility) {
-    EXPECT_EQ(ProjectFile::kVersion, 0x0301);
+// Stage 3 reset, extended by Stage 6a: Project 2.0, 2.1, 3.0 and 3.1 files are
+// refused outright, whatever their chunks hold, and the decoder is left without
+// a complete document.
+TEST(ProjectFile, FilesOlderThanThreeTwoAreRefusedWithNoReadCompatibility) {
+    EXPECT_EQ(ProjectFile::kVersion, 0x0302);
     auto p = Example();
-    for (const uint16_t older: {uint16_t{0x0200}, uint16_t{0x0201}, uint16_t{0x0300}}) {
+    for (const uint16_t older:
+         {uint16_t{0x0200}, uint16_t{0x0201}, uint16_t{0x0300}, uint16_t{0x0301}}) {
         auto m = Encode(*p);
         Wxcf::detail::WriteU16LE(m.bytes.data() + 6, older);
         for (size_t offset = Wxcf::kHeaderSize; offset + 8 <= m.bytes.size();) {
@@ -606,13 +773,20 @@ TEST(ProjectFile, FilesOlderThanThreeOneAreRefusedWithNoReadCompatibility) {
 TEST(ProjectFile, EqualSnapshotPathsNeverImplySharedIdentity) {
     auto p = Example();
     std::strcpy(p->voices[0].path, p->voices[15].path);
-    p->tracks[0].voice = 0;
+    // Two Presets, one per Voice slot with the same snapshot path: still two Voices.
+    p->presets[0].used = true;
+    std::strcpy(p->presets[0].preset.name, "Zero");
+    p->presets[0].preset.count = 1;
+    p->presets[0].preset.refs[0].voice = 0;
+    p->tracks[0].preset = 0;
     const auto file = Encode(*p);
     auto restored = Example();
     auto input = file;
     ASSERT_EQ(Decode(input, *restored), Result::Done);
-    EXPECT_EQ(restored->tracks[0].voice, 0);
-    EXPECT_EQ(restored->tracks[15].voice, 15);
+    EXPECT_EQ(restored->tracks[0].preset, 0);
+    EXPECT_EQ(restored->tracks[15].preset, 127);
+    EXPECT_EQ(restored->presets[0].preset.refs[0].voice, 0);
+    EXPECT_EQ(restored->presets[127].preset.refs[0].voice, 15);
     EXPECT_STREQ(restored->voices[0].path, restored->voices[15].path);
 }
 }  // namespace

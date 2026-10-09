@@ -54,6 +54,8 @@ esp_err_t inter_mcu_request_pool_page(const WaveX::Protocol::PoolPageReqMessage&
 bool inter_mcu_get_pool_page(WaveX::Protocol::PoolPageMessage*);
 esp_err_t inter_mcu_send_pool_op(const WaveX::Protocol::PoolOpMessage&);
 bool inter_mcu_get_pool_status(WaveX::Protocol::PoolStatusMessage*);
+esp_err_t inter_mcu_send_preset_op(const WaveX::Protocol::PresetOpMessage&);
+bool inter_mcu_get_preset_status(WaveX::Protocol::PresetStatusMessage*);
 void inter_mcu_get_sample_mem_status(WaveX::Protocol::SampleMemStatusMessage*);
 
 esp_err_t inter_mcu_send_sample_file_op(const WaveX::Protocol::SampleFileOpMessage&);

@@ -1,4 +1,5 @@
 #pragma once
+#include "audio/preset_pool.hpp"
 #include "audio/voice_pool_limits.hpp"
 
 // Voice / preset model (roadmap Phase 2.5 item 1; design:
@@ -33,6 +34,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 
 namespace WaveX {
 namespace AudioEngine {
@@ -246,6 +248,11 @@ inline float TuneRatio(int8_t coarse_semitones, int8_t fine_cents) {
     return std::pow(2.0f, semitones / 12.0f);
 }
 
+// The same fold for a fractional semitone offset (Preset ref tune + transpose).
+inline float TuneRatioSemitones(float semitones) {
+    return std::pow(2.0f, semitones / 12.0f);
+}
+
 // Velocity crossfade (voice-model.md §3.2): 1.0 unless a fade flag is
 // set, then a linear ramp across the zone's velocity span. Two overlapping
 // zones with opposite ramps crossfade through the overlap. Pure trigger-time
@@ -439,21 +446,16 @@ inline uint8_t ResolveNoteOn(const Voice& ins,
 }
 
 /**
- * One Track: the Voice bound to it plus the Track's own settings
- * (track-and-patch-model.md §2.1).
- *
- * The settings are deliberately NOT Voice properties. A Voice is a
- * sound and travels between Tracks and Banks; `midi_in` and the polyphony
- * policy describe the Track's place in the machine and stay put when the
- * sound is replaced. Filter/envelope/tuning belong to the Voice (§2.3).
- *
- * `midi_in` routes notes and enabled Program Changes. `poly_limit`/`priority`
- * remain inert legacy metadata; `allocation` owns the explicit policy override.
+ * The Voice Pool (Voice/Preset roadmap). Tracks bind Presets (PresetPool) which
+ * name Voices here by slot; see Tracks below. The settings a Track keeps
+ * (`midi_in`, polyphony policy, mix) describe its place in the machine and stay
+ * put when the sound is replaced. Filter/envelope/tuning belong to the Voice.
  */
 // Foreground-owned working sounds. IDs are boot-scoped and never reused during
 // a boot, including across Project replacement. Slot numbers are the
-// user-visible address (architecture.md §5.3) and are saved; Tracks reference
-// a sound by id, so moving it between slots never changes what a Track plays.
+// user-visible address (architecture.md §5.3) and are saved; Presets reference
+// a sound by slot, and Move rewrites those refs so a Preset still plays the
+// same sound (Tracks::SwapVoiceSlots).
 class VoicePool {
    public:
     static constexpr uint8_t kCapacity = kVoicePoolCapacity;
@@ -527,8 +529,52 @@ class VoicePool {
     Record records_[kCapacity];
 };
 
+// Zones of `voice` that survive a ref's key/velocity window. An upper bound on
+// the keys a ref adds to its Track (zones whose sample does not resolve are
+// skipped when preparing), which is what edit-time refusal counts.
+inline uint16_t RefKeyCount(const VoiceRef& ref, const Voice& voice) {
+    if (voice.origin == VoiceOrigin::None)
+        return 0;
+    uint16_t count = 0;
+    for (const auto& zone: voice.osc.zones)
+        if (zone.in_use && std::max(zone.key_lo, ref.key_lo) <= std::min(zone.key_hi, ref.key_hi) &&
+            std::max(zone.vel_lo, ref.vel_lo) <= std::min(zone.vel_hi, ref.vel_hi))
+            ++count;
+    return count;
+}
+// `lookup(slot)` returns the Voice at a Voice Pool slot, or null when empty.
+template <class Lookup>
+inline uint16_t FlattenedKeyCountBy(const Preset& preset, Lookup&& lookup) {
+    uint16_t count = 0;
+    for (uint8_t i = 0; i < preset.count && i < kMaxPresetRefs; ++i)
+        if (const Voice* voice = lookup(preset.refs[i].voice))
+            count = static_cast<uint16_t>(count + RefKeyCount(preset.refs[i], *voice));
+    return count;
+}
+inline uint16_t FlattenedKeyCount(const Preset& preset, const VoicePool& voices) {
+    return FlattenedKeyCountBy(preset, [&voices](uint8_t slot) -> const Voice* {
+        return slot < VoicePool::kCapacity && voices.At(slot).id ? &voices.At(slot).sound : nullptr;
+    });
+}
+
+// Interim bridge (Stage 6a; the Preset editor is 6b): a Preset holding one
+// Voice at full range and unity gain, named after it, with the Voice's mode as
+// its type.
+inline void FillOneRefPreset(Preset& preset,
+                             const Voice& voice,
+                             uint8_t voice_slot,
+                             bool bridge = false) {
+    preset = Preset{};
+    preset.flags = bridge ? kPresetFlagBridge : 0;
+    // Imported names can carry characters the wire name set forbids; a label.
+    std::strncpy(preset.name, voice.name[0] ? voice.name : "Quick Voice", sizeof(preset.name) - 1);
+    preset.type = voice.mode == VoiceMode::Drum ? PresetType::Drum : PresetType::Melodic;
+    preset.count = 1;
+    preset.refs[0].voice = voice_slot;
+}
+
 struct Track {
-    uint32_t voice_id = 0;
+    uint32_t preset_id = 0;  // PresetPool id; 0 = none (a Track never binds a Voice directly)
     Allocation::Override allocation;
     Arp::Config arp;  // Track performance mode; independent of the bound sound.
 
@@ -542,16 +588,25 @@ struct Track {
 
 // The sixteen Tracks. A sequencer track addresses one directly; a MIDI note
 // reaches every Track listening on its channel. Fixed storage, no allocation.
+// A Track binds a Preset (or nothing); the Preset names Voices by Voice Pool
+// slot. "The Track's Voice" below is the bound Preset's first ref's Voice: it
+// is what the Voice editors address until the Preset editor (6b).
 class Tracks {
    public:
-    explicit Tracks(VoicePool* voices = nullptr) : voices_(voices) { ResetRouting(); }
+    explicit Tracks(VoicePool* voices = nullptr, PresetPool* presets = nullptr)
+        : voices_(voices), presets_(presets) {
+        ResetRouting();
+    }
     Tracks(const Tracks&) = delete;
     Tracks& operator=(const Tracks&) = delete;
     bool HasVoices() const { return voices_ != nullptr; }
+    bool HasPresets() const { return presets_ != nullptr && voices_ != nullptr; }
     void CopyStateFrom(const Tracks& source) {
         if (this == &source)
             return;
         *voices_ = *source.voices_;
+        if (presets_ && source.presets_)
+            *presets_ = *source.presets_;
         for (uint8_t t = 0; t < kNumTracks; ++t)
             tracks_[t] = source.tracks_[t];
     }
@@ -563,8 +618,26 @@ class Tracks {
 
     VoicePool& Voices() { return *voices_; }
     const VoicePool& Voices() const { return *voices_; }
+    PresetPool& Presets() { return *presets_; }
+    const PresetPool& Presets() const { return *presets_; }
+
+    // --- Track -> Preset -> Voice resolution ---------------------------------
+    PresetPool::Record* BoundPreset(uint8_t track) {
+        return HasPresets() && track < kNumTracks ? presets_->Find(tracks_[track].preset_id)
+                                                  : nullptr;
+    }
+    const PresetPool::Record* BoundPreset(uint8_t track) const {
+        return const_cast<Tracks*>(this)->BoundPreset(track);
+    }
+    VoicePool::Record* VoiceAtSlot(uint8_t slot) {
+        return voices_ && slot < VoicePool::kCapacity && voices_->At(slot).id ? &voices_->At(slot)
+                                                                              : nullptr;
+    }
+    /// The Track's Voice: the bound Preset's first ref's Voice (null when the
+    /// Track has no Preset, the Preset has no refs, or that slot is empty).
     VoicePool::Record* Bound(uint8_t track) {
-        return voices_ && track < kNumTracks ? voices_->Find(tracks_[track].voice_id) : nullptr;
+        const auto* preset = BoundPreset(track);
+        return preset && preset->preset.count ? VoiceAtSlot(preset->preset.refs[0].voice) : nullptr;
     }
     const VoicePool::Record* Bound(uint8_t track) const {
         return const_cast<Tracks*>(this)->Bound(track);
@@ -574,20 +647,143 @@ class Tracks {
         const auto* record = Bound(track);
         return record ? record->sound : empty_;
     }
-    bool Assign(uint8_t track, uint32_t id) {
-        if (track >= kNumTracks || (id && (!voices_ || !voices_->Find(id))))
+
+    // --- Binding ---------------------------------------------------------------
+    bool Assign(uint8_t track, uint32_t preset_id) {
+        if (track >= kNumTracks || (preset_id && (!presets_ || !presets_->Find(preset_id))))
             return false;
-        tracks_[track].voice_id = id;
+        tracks_[track].preset_id = preset_id;
         return true;
     }
-    uint16_t References(uint32_t id) const {
+    // Tracks bound to the Preset.
+    uint16_t PresetUsers(uint32_t preset_id) const {
         uint16_t mask = 0;
-        for (uint8_t track = 0; id && track < kNumTracks; ++track)
-            if (tracks_[track].voice_id == id)
+        for (uint8_t track = 0; preset_id && track < kNumTracks; ++track)
+            if (tracks_[track].preset_id == preset_id)
                 mask |= static_cast<uint16_t>(1u << track);
         return mask;
     }
+    // Tracks whose Preset has at least one ref to the Voice.
+    uint16_t References(uint32_t voice_id) const {
+        uint16_t mask = 0;
+        if (!voice_id || !HasPresets())
+            return mask;
+        const uint8_t slot = voices_->Slot(voice_id);
+        for (uint8_t track = 0; track < kNumTracks; ++track)
+            if (Layers(track, slot))
+                mask |= static_cast<uint16_t>(1u << track);
+        return mask;
+    }
+    // Preset refs (bit = ref index = layer) of `track`'s Preset naming Voice `slot`.
+    uint8_t Layers(uint8_t track, uint8_t voice_slot) const {
+        const auto* preset = BoundPreset(track);
+        uint8_t mask = 0;
+        for (uint8_t i = 0; preset && i < preset->preset.count; ++i)
+            if (preset->preset.refs[i].voice == voice_slot)
+                mask = static_cast<uint8_t>(mask | (1u << i));
+        return mask;
+    }
+    // Voice removal is allowed only for a Voice no Track plays; Presets still
+    // referencing it are cleared first (ClearVoiceRefs).
     bool Remove(uint32_t id) { return voices_ && !References(id) && voices_->Remove(id); }
+
+    // --- Preset <-> Voice bookkeeping -------------------------------------------
+    // Removes every ref to Voice `slot` from every Preset (the stack closes up).
+    // Returns how many Presets changed.
+    uint8_t ClearVoiceRefs(uint8_t slot) {
+        uint8_t changed = 0;
+        for (uint8_t i = 0; presets_ && i < PresetPool::kCapacity; ++i) {
+            auto& record = presets_->At(i);
+            if (!record.id)
+                continue;
+            bool touched = false;
+            for (uint8_t r = 0; r < record.preset.count;)
+                if (record.preset.refs[r].voice == slot) {
+                    PresetRemoveRef(record.preset, r);
+                    touched = true;
+                } else
+                    ++r;
+            if (touched) {
+                PresetPool::Changed(record);
+                ++changed;
+            }
+        }
+        return changed;
+    }
+    // Voice slots exchange contents (Move): Presets follow the sounds.
+    void SwapVoiceSlots(uint8_t a, uint8_t b) {
+        if (!voices_ || a == b || a >= VoicePool::kCapacity || b >= VoicePool::kCapacity)
+            return;
+        voices_->Swap(a, b);
+        for (uint8_t i = 0; presets_ && i < PresetPool::kCapacity; ++i) {
+            auto& record = presets_->At(i);
+            bool touched = false;
+            for (uint8_t r = 0; record.id && r < record.preset.count; ++r) {
+                auto& voice = record.preset.refs[r].voice;
+                if (voice == a || voice == b) {
+                    voice = voice == a ? b : a;
+                    touched = true;
+                }
+            }
+            if (touched)
+                PresetPool::Changed(record);
+        }
+    }
+    // True for a Preset the interim bridge made and nobody has edited since
+    // (kPresetFlagBridge): rebinding its only Track may rewrite it in place.
+    static bool IsInterimPreset(const PresetPool::Record& record) {
+        return (record.preset.flags & kPresetFlagBridge) != 0;
+    }
+    // Interim bridge: bind `voice_id` to `track` through a one-ref Preset named
+    // after the Voice, in the first free Preset slot. When the Track's current
+    // Preset is an interim one used by no other Track it is rewritten in place,
+    // so repeated assigns do not exhaust the 128 slots before the Preset UI
+    // exists. voice_id 0 unbinds (and drops such an interim Preset). Returns
+    // false when the Voice is unknown or no Preset slot is free.
+    bool BindVoice(uint8_t track, uint32_t voice_id) {
+        if (track >= kNumTracks || !HasPresets())
+            return false;
+        auto* current = presets_->Find(tracks_[track].preset_id);
+        const bool reusable =
+            current && PresetUsers(current->id) == (1u << track) && IsInterimPreset(*current);
+        if (!voice_id) {
+            if (reusable)
+                presets_->Remove(current->id);
+            tracks_[track].preset_id = 0;
+            return true;
+        }
+        const uint8_t slot = voices_->Slot(voice_id);
+        if (slot >= VoicePool::kCapacity)
+            return false;
+        PresetPool::Record* target = reusable ? current : presets_->Create();
+        if (!target)
+            return false;
+        FillOneRefPreset(target->preset, voices_->At(slot).sound, slot, true);
+        if (reusable)
+            PresetPool::Changed(*target);
+        tracks_[track].preset_id = target->id;
+        return true;
+    }
+    // Whether BindVoice(track, <some Voice>) can succeed: the Track's interim
+    // Preset is rewritable, or a Preset slot is free.
+    bool CanBindVoice(uint8_t track) const {
+        if (track >= kNumTracks || !HasPresets())
+            return false;
+        const auto* current = presets_->Find(tracks_[track].preset_id);
+        const bool reusable =
+            current && PresetUsers(current->id) == (1u << track) && IsInterimPreset(*current);
+        return reusable || presets_->Count() < PresetPool::kCapacity;
+    }
+    // Removes a Preset; Tracks playing it become empty. Returns those Tracks.
+    uint16_t RemovePreset(uint32_t preset_id) {
+        const uint16_t users = PresetUsers(preset_id);
+        for (uint8_t track = 0; track < kNumTracks; ++track)
+            if (users & (1u << track))
+                tracks_[track].preset_id = 0;
+        if (presets_)
+            presets_->Remove(preset_id);
+        return users;
+    }
 
     /// Default routing: Track t listens on MIDI channel t+1 (multi/poly
     /// mode), which is exactly the 1:1 channel-to-Track mapping the engine
@@ -617,6 +813,8 @@ class Tracks {
         return count;
     }
 
+    // Resolves a note through the Track's Voice only (the first ref); the engine
+    // plays notes from the prepared Preset map (SequencerVoiceMap), not this.
     uint8_t ResolveNote(uint8_t track,
                         uint8_t note,
                         uint8_t velocity,
@@ -631,6 +829,7 @@ class Tracks {
    private:
     struct Track tracks_[kNumTracks];
     VoicePool* voices_;
+    PresetPool* presets_;
     inline static const Voice empty_{};  // origin None; not a working sound and never persisted
 };
 

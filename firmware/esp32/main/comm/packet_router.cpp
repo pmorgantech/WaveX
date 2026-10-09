@@ -192,6 +192,27 @@ void PacketRouter::route_by_message_type(uint8_t msg_type,
                 WaveX::Protocol::IsValidPoolStatus(message))
                 inter_mcu_store_pool_status(message);
         } break;
+        case WaveX::Protocol::MSG_PRESET_PAGE: {
+            WaveX::Protocol::PresetPageMessage message;
+            if (payload_len == sizeof(message) &&
+                CopyMessage(payload, payload_len, message, "PRESET_PAGE") &&
+                WaveX::Protocol::IsValidPresetPage(message))
+                inter_mcu_store_preset_page(message);
+        } break;
+        case WaveX::Protocol::MSG_PRESET_STATUS: {
+            WaveX::Protocol::PresetStatusMessage message;
+            if (payload_len == sizeof(message) &&
+                CopyMessage(payload, payload_len, message, "PRESET_STATUS") &&
+                WaveX::Protocol::IsValidPresetStatus(message))
+                inter_mcu_store_preset_status(message);
+        } break;
+        case WaveX::Protocol::MSG_PRESET_EDIT_SYNC: {
+            WaveX::Protocol::PresetEditSyncMessage message;
+            if (payload_len == sizeof(message) &&
+                CopyMessage(payload, payload_len, message, "PRESET_EDIT_SYNC") &&
+                WaveX::Protocol::IsValidPresetEditSync(message))
+                inter_mcu_store_preset_edit_sync(message);
+        } break;
         case WaveX::Protocol::MSG_BANK_STATUS: {
             WaveX::Protocol::BankStatusMessage message;
             if (payload_len == sizeof(message) &&

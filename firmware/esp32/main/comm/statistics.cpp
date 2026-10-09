@@ -117,6 +117,9 @@ void StatisticsManager::increment_packet_stat(uint8_t packet_type) {
         case WaveX::Protocol::MSG_BANK_IMPORT_RESULT:
         case WaveX::Protocol::MSG_POOL_PAGE:
         case WaveX::Protocol::MSG_POOL_STATUS:
+        case WaveX::Protocol::MSG_PRESET_PAGE:
+        case WaveX::Protocol::MSG_PRESET_STATUS:
+        case WaveX::Protocol::MSG_PRESET_EDIT_SYNC:
         case WaveX::Protocol::MSG_SAMPLE_SEAM_STATUS:
         case WaveX::Protocol::MSG_REC_STATUS:
         case WaveX::Protocol::MSG_USB_STORAGE_STATUS:

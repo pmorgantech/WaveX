@@ -183,15 +183,109 @@ As built 2026-10-08:
 
 ### Stage 6 — Preset object
 
-- Add `Preset` (≤8 `VoiceRef{voice slot, key lo/hi, vel lo/hi, volume, pan,
-  tune}` plus master volume, transpose, effect send and type) and a Project
-  **Preset Pool**.
-- Track binds a Preset slot. Program Change selects a Preset slot.
-- `SequencerVoiceMap::PrepareTrack` flattens the Preset into the existing
-  prepared snapshot in the foreground, so the callback's trigger path does not
-  change shape.
-- Project and Bank formats store both pools. Protocol adds Preset slot and
-  edit commands.
+Design (2026-10-09). Split into three commits.
+
+**Data.**
+
+- `Preset` holds:
+  - name and tags;
+  - `type` (Drum or Melodic);
+  - master volume, transpose (semitones) and effect send;
+  - `count` and `VoiceRef refs[8]`.
+- Each `VoiceRef` holds a Voice Pool slot, key lo/hi, velocity lo/hi, volume
+  (linear gain), pan offset and tune (coarse semitones, fine cents).
+- `PresetPool` has 128 slots with the same identity/revision record shape as
+  the Voice Pool. A Preset refers to Voices by slot and owns no Voice data;
+  removing a Voice that a Preset references asks first and then clears those
+  refs.
+- There is no effect engine yet, so the effect send is saved and shown but
+  has no audible effect until one exists.
+
+**Type.**
+
+- `Preset::type` is the only drum/melodic decision for a Track. The
+  sequencer's drum-Track mask and the UI's row view read it.
+- A Voice keeps its own Keyboard/Drum mode, which still decides pitch
+  tracking and pad lookup inside that Voice.
+- A new Preset takes its type from its first Voice.
+
+**Engine.**
+
+- A Track binds a Preset slot or nothing (decision 12).
+- In the foreground, `SequencerVoiceMap::PrepareTrack` flattens the Preset.
+  Each ref's Voice zones are intersected with the ref's key/velocity
+  window. Ref and Preset gain, pan, tune and transpose are folded into the
+  prepared trigger parameters.
+- Each prepared key records its **layer** (ref index 0–7). The callback
+  still sees one prepared snapshot per Track.
+- A note fires at most `kMaxLayerTriggers` (4) layers in total across refs,
+  taking refs in order. The bound stays fixed, and capacity is unchanged.
+- Live sound edits (`VoiceLiveParams`) are keyed by (Track, layer), not
+  Track alone, so editing one stacked Voice's filter moves only that layer's
+  voice instances.
+- The note group's allocation policy comes from the Track override if set,
+  otherwise from the first matching ref's Voice. Stage 5 pad fields come
+  from the zone that fired.
+- Program Change n selects Preset slot n+1 on Program-Change-enabled Tracks.
+
+**Stage 6a — engine, persistence and wire.**
+
+- Preset Pool and Track→Preset binding.
+- Flattening, layer-keyed live params and Program Change.
+- Project 3.2 stores both pools and Track Preset slots (older refused).
+- Wire Preset slot and edit ops, and a protocol bump.
+- Interim UI so the device stays usable:
+  - assigning a Voice to a Track creates a one-ref Preset named after the
+    Voice and binds it;
+  - Track and header chips show the Preset name;
+  - Voice editors address the Track Preset's first Voice.
+
+As built 2026-10-09:
+
+- `Preset`, `VoiceRef` and the limits are shared (`audio/preset.hpp`); the
+  128-slot `PresetPool` is Daisy-side, in its own 32 KiB SDRAM reservation.
+  `Track.preset_id` replaces `voice_id`. "The Track's Voice" is the bound
+  Preset's first ref's Voice, so the Voice editors and their wire messages are
+  unchanged.
+- Prepared keys per Track are 128 (`kMaxPresetKeys`), SDRAM only. Edits and
+  assignments that would flatten past 128 are refused (`PRESET_TOO_MANY_KEYS`),
+  never truncated. A key carries its layer and its Voice's policy; the
+  velocity window narrows matching but the crossfade keeps the zone's own span.
+- Live params are mailboxed per (Track, layer); the 16 x 8 mailbox storage
+  moved out of AXI SRAM into the prepared-map allocation, leaving 16 dirty
+  bytes behind.
+- Voice refs name Voice Pool slots, so a Bank replace or Duplicate-over keeps
+  them, a Move rewrites them, and Remove clears them after the existing
+  confirm. Presets and Tracks survive `Replace complete set`.
+- Wire (protocol 21): `MSG_PRESET_PAGE_REQ/PAGE/OP/STATUS/EDIT_OP/EDIT_SYNC`;
+  `TrackBindingMessage` adds the Preset slot, id and revision; `MSG_POOL_OP`
+  Assign and Unassign are retired. Project 3.2.
+- The bridge: every path that used to bind a Voice (Voices page Assign, Sample
+  Manager and Quick Voice, SFZ/WXV load into a Track, Voice New) goes through
+  `Tracks::BindVoice`, which makes a one-ref Preset flagged
+  `kPresetFlagBridge` or rewrites the Track's own unedited one in place.
+  Unassign drops an unedited bridge Preset; any edit or rename hands it to the
+  user. This keeps 128 slots from filling before 6b has a Preset page.
+- Tests are host only. Audible and callback-cost checks are open under HV-050.
+
+**Stage 6b — Preset UI.**
+
+- A Presets page: the 128-slot view, with New, New from Voice, Duplicate,
+  Rename, Remove and Assign to Track.
+- A Preset editor:
+  - up to 8 ref rows, each with Voice, key range, velocity range, volume,
+    pan and tune;
+  - Preset-wide settings: master, transpose, send and type.
+- Opening a ref's Voice from the editor makes it the Voice the editors
+  address. The full global cursor is Stage 7.
+
+**Stage 6c — Bank.**
+
+- A Bank stores up to 128 Presets plus the Voices they reference (decision
+  11), with each Voice saved once.
+- Import copies the chosen Presets and their Voices into free slots,
+  remapping refs, using the existing preflight and memory-refusal rules.
+- Bank 3.0; older Banks are refused.
 
 ### Stage 7 — UI model
 
@@ -227,6 +321,22 @@ None outstanding as of 2026-10-08.
   (decision 3).
 - **Removing oscillator 2 and Wavetable** removes saved sound designs that use
   them. This is accepted under decision 5.
+- **Callback key scan is 128 keys, unmeasured.** `Select` scans a Track's
+  prepared keys in order until four match, so a note no key matches reads all
+  128 compact keys (18 B each, sequential SDRAM). The bound is 128 per routed
+  note: 32 routed admissions per live block and 64 events per sequencer tick
+  give at most 4,096 and 8,192 key checks. Single-kit drum Presets keep the
+  16-pad index and multi-ref drum Presets scan. Measure it under 2.C.
+- **Prepared maps grew.** Four `SequencerVoiceMap` copies at 128 keys per Track
+  are 2.0 MiB of the sample arena (was 0.5 MiB); the arena shrinks by 1.5 MiB.
+  The map could drop its `pending` copy or keep zones per distinct Voice zone.
+- **Mod matrix is still per Track.** The callback resolves modulation by Track,
+  so every layer of a stacked Preset uses the first ref's Voice mod slots.
+  A per-(Track, layer) mod table is Stage 6b or later.
+- **A Voice that grows a zone under an assigned Preset** can push the Preset
+  past 128 keys after the check. Preparing keeps the first 128 keys and logs
+  it; editing and assigning refuse. Key-map ops do not yet re-check the Presets
+  that reference the Voice.
 - **HV-019, HV-033, HV-047 and HV-048** were written against the Instrument
   model. Re-scope them as each stage lands; do not close them against the old
   model.

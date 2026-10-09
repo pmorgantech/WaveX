@@ -5,7 +5,7 @@ foreground session owner are implemented for Phase 2.5. The codec, SD
 transactions, staged import and UI are host-tested and both firmware images
 compile. Physical SD/audio acceptance is still open in HV-016. A sparse
 two-board HIL regression passed on 2026-09-18, before the import rework. MIDI
-Program Change selects resident Voice Pool slots; MIDI Bank Select,
+Program Change selects resident Preset slots (Voice/Preset Stage 6a); MIDI Bank Select,
 selected-Track recall and Bank Preload are retired (2026-10-07). Electrical
 MIDI and full-load timing remain hardware gates.
 
@@ -232,8 +232,9 @@ failed staging publishes neither PCM nor metadata.
 
 ## MIDI Program Change: resident Pool slots (2026-10-07)
 
-DIN and USB share the MIDI parser/forwarder. Raw program 0–127 selects
-Voice Pool slot 1–128 on screen, for every Track whose MIDI input matches
+DIN and USB share the MIDI parser/forwarder. Since Stage 6a of the
+Voice/Preset roadmap raw program 0–127 selects **Preset** Pool slot 1–128 on
+screen (it selected Voice Pool slots before), for every Track whose MIDI input matches
 the message channel (including Omni) and whose Program Change setting is
 enabled. Project → Shift → **Program: On/Off** changes that setting for the
 selected Track. New Tracks enable it; saved Projects retain their explicit
@@ -242,11 +243,12 @@ value. MIDI Input Off never matches. No Bank needs to be open.
 `BankSession::ProgramChange` applies the change synchronously in the main loop,
 with no card access and no Bank job. If the slot is empty it reports
 `BANK_EMPTY_SLOT` and every Track keeps its sound. Otherwise only the Tracks not
-already on that sound are stopped through the Bank stop fence, pointed at the
-slot's sound with `SfzLoader::AssignInstrument` and republished; a refused stop
-reports `BANK_AUDIO_BUSY` and changes nothing. The replaced sounds stay in the
-Pool, so no sample is freed or loaded and Tracks sharing a slot share its sound
-and edits. An invalid or unmatched event, or one arriving while a Bank,
+already on that Preset are stopped through the Bank stop fence, bound to the
+slot's Preset with `SfzLoader::AssignPreset` and republished; a refused stop
+reports `BANK_AUDIO_BUSY` and changes nothing, and a Preset that no longer
+flattens into 128 keys is refused (`BANK_DEPENDENCY`). The replaced Presets stay
+in the pool, so no sample is freed or loaded and Tracks sharing a slot share its
+Preset and the Voice edits. An invalid or unmatched event, or one arriving while a Bank,
 Project, Voice, Pattern or card operation is busy, is ignored with no
 queue or retry.
 
@@ -256,7 +258,7 @@ that changes nothing when the Tracks already play that slot. The earlier Bank
 Manager page shows the last observed MIDI outcome. Host tests cover matching,
 Omni and opt-out Tracks, shared editing after selection, empty slots, a refused
 stop, busy and invalid events and all sixteen Tracks. HIL coverage needs a
-Pool-slot console readback and is in the roadmap backlog.
+Preset-slot console readback and is in the roadmap backlog (HV-050 step d).
 
 ## Validation and remaining work
 

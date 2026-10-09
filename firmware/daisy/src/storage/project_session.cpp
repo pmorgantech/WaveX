@@ -213,11 +213,23 @@ void ProjectSession::CaptureSession() {
         target.priority = SfzLoader::TrackPriority(t);
         target.program_change = SfzLoader::TrackProgramChange(t);
         target.mix = mix.tracks[t];
-        target.voice = kNoVoice;
-        if (const auto* pool = SfzLoader::WorkingVoices()) {
-            const auto id = SfzLoader::TrackVoiceId(t);
-            if (id)
-                target.voice = pool->Slot(id);
+        target.preset = SfzLoader::TrackPresetSlot(t);  // kNoPreset when none
+    }
+    // The Preset Pool (refs name Voice Pool slots). A ref to a slot that holds no
+    // sound plays nothing and has no saved Voice to name, so the saved copy drops it.
+    for (auto& slot: scratch_->presets)
+        slot = {};
+    if (const auto* presets = SfzLoader::WorkingPresets()) {
+        const auto* voices = SfzLoader::WorkingVoices();
+        for (uint8_t i = 0; i < kPresetPoolCapacity; ++i) {
+            if (!presets->At(i).id)
+                continue;
+            auto& out = scratch_->presets[i];
+            out.used = true;
+            out.preset = presets->At(i).preset;
+            for (uint8_t r = out.preset.count; r-- > 0;)
+                if (!voices || !voices->At(out.preset.refs[r].voice).id)
+                    PresetRemoveRef(out.preset, r);
         }
     }
     // Sample paths may be created by the Voice snapshot jobs. Capture their
@@ -593,9 +605,26 @@ void ProjectSession::Pump() {
                 ++track_;
             status_.progress = static_cast<uint8_t>(10 + track_ * 70 / kVoicePoolCapacity);
             if (track_ == kVoicePoolCapacity) {
+                // Presets return to their own numbers; their refs name Voice slots, which
+                // were just loaded at the same numbers. A Preset that no longer
+                // flattens into a Track is refused, never truncated.
+                for (uint8_t i = 0; i < kPresetPoolCapacity; ++i) {
+                    if (!scratch_->presets[i].used)
+                        continue;
+                    auto* record = candidate_->presets.CreateAt(i);
+                    if (!record) {
+                        Finish(PROJECT_DEPENDENCY);
+                        return;
+                    }
+                    record->preset = scratch_->presets[i].preset;
+                    if (FlattenedKeyCount(record->preset, candidate_->voices) > kMaxPresetKeys) {
+                        Finish(PROJECT_DEPENDENCY);
+                        return;
+                    }
+                }
                 for (uint8_t t = 0; t < kNumTracks; ++t) {
-                    const auto ref = scratch_->tracks[t].voice;
-                    const auto id = ref == kNoVoice ? 0 : voice_ids_[ref];
+                    const auto ref = scratch_->tracks[t].preset;
+                    const auto id = ref == kNoPreset ? 0 : candidate_->presets.At(ref).id;
                     if (!candidate_->tracks.Assign(t, id)) {
                         Finish(PROJECT_DEPENDENCY);
                         return;

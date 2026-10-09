@@ -1669,6 +1669,9 @@ TEST_F(MessageTypeTest, TrackBindingMessagesRoundTrip) {
         snprintf(original.name, sizeof(original.name), "GrandPiano.sfz");
         original.pool_slot = state == TRACK_BINDING_PATCH ? 127 : 0xFF;
         original.mode = state == TRACK_BINDING_PATCH ? POOL_MODE_KIT : POOL_MODE_KEYS;
+        original.preset_slot = state == TRACK_BINDING_PATCH ? 126 : 0xFF;
+        original.preset_id = state == TRACK_BINDING_PATCH ? 0x01020304u : 0;
+        original.preset_revision = state == TRACK_BINDING_PATCH ? 9u : 0;
         const size_t created =
             ProtocolHandler::CreateTrackBindingPacket(buffer_.data(), buffer_.size(), original);
         ASSERT_GT(created, 0u);
@@ -1684,7 +1687,11 @@ TEST_F(MessageTypeTest, TrackBindingMessagesRoundTrip) {
         EXPECT_STREQ(parsed.name, "GrandPiano.sfz");
         EXPECT_EQ(parsed.pool_slot, state == TRACK_BINDING_PATCH ? 127 : 0xFF);
         EXPECT_EQ(parsed.mode, state == TRACK_BINDING_PATCH ? POOL_MODE_KIT : POOL_MODE_KEYS);
+        EXPECT_EQ(parsed.preset_slot, state == TRACK_BINDING_PATCH ? 126 : 0xFF);
+        EXPECT_EQ(parsed.preset_id, state == TRACK_BINDING_PATCH ? 0x01020304u : 0u);
+        EXPECT_EQ(parsed.preset_revision, state == TRACK_BINDING_PATCH ? 9u : 0u);
     }
+    EXPECT_EQ(TrackBindingMessage().preset_slot, 0xFF);
     EXPECT_EQ(TrackBindingMessage().pool_slot, 0xFF);
     EXPECT_EQ(TrackBindingMessage().mode, POOL_MODE_KEYS);
 

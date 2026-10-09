@@ -13,6 +13,26 @@ versioning and release process.
 
 ### Added
 
+- Presets (Voice/Preset Stage 6a): a Preset is the playable patch, a stack of up
+  to eight Voice references (each with a key range, velocity range, volume, pan
+  offset and coarse/fine tune) plus master volume, transpose, effect send, a
+  drum or melodic type and a name. The Project holds a 128-slot Preset Pool
+  beside the Voice Pool (SDRAM), and a Track now plays a Preset instead of a
+  Voice. Preparing a Track flattens its Preset into up to 128 keys (was 32);
+  each key records its layer, ref volume, pan and tune and the Preset's master
+  and transpose fold into the prepared trigger, a note fires at most four
+  layers across refs in order, and a Preset that would flatten past 128 keys is
+  refused when it is edited or assigned. The note group's allocation policy is
+  the Track override, else the first matching ref's Voice policy. Live sound
+  edits are keyed by (Track, layer), so editing one stacked Voice moves only its
+  layer's voices. MIDI Program Change *n* selects Preset slot *n* + 1. The wire
+  gains `MSG_PRESET_PAGE_REQ/PAGE/OP/STATUS/EDIT_OP/EDIT_SYNC` (slot view, new,
+  duplicate, rename, remove, assign, whole ref rows, globals, type) and
+  `TrackBindingMessage` reports the Preset's slot, id and name. The Preset
+  editor page is Stage 6b; until then the Voices page's Assign to Track makes a
+  one-ref Preset named after the Voice and binds it (as do Sample Manager,
+  Quick Voice, SFZ/WXV load into a Track and new Voices), and the Voice
+  editors address the Track's Preset's first Voice.
 - Multi-pad drum steps (Voice/Preset Stage 4): a kit step stores a 16-bit pad
   mask plus one velocity per pad (16 x 7 bits packed into 14 bytes), so any
   combination of the sixteen pads fires together on one step, each at its own
@@ -33,6 +53,16 @@ versioning and release process.
 
 ### Changed
 
+- Stage 6a stored-format and wire change: Projects are written as 3.2 (Tracks
+  hold a Preset slot and the Preset Pool is stored in new chunks); 3.1 and older
+  Projects are refused (no read compatibility). `PROTOCOL_VERSION` is 21 and
+  `MSG_POOL_OP` Assign and Unassign are retired. Removing a Voice from the Voice
+  Pool (after the existing confirm) clears its refs from every Preset instead
+  of emptying Tracks, and removing a Preset empties the Tracks that play it.
+  The drum/melodic row kind of a Track now comes from its Preset's type. Daisy
+  memory: prepared maps and the per-layer live-edit mailboxes are 2.0 MiB of the
+  sample arena (was 0.5 MiB), the Preset Pool takes 32 KiB of render scratch,
+  and AXI SRAM use falls by 5.9 KB.
 - Stage 4 stored-format and wire change: Pattern files are written as 2.0 and
   Projects as 3.1; older Pattern and Project files are refused (no read
   compatibility). `PROTOCOL_VERSION` is 20: `SEQ_OP_SET_PAD` replaces

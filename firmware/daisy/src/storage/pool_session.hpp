@@ -27,8 +27,6 @@ class PoolSession {
 
    private:
     uint8_t Run(const Protocol::PoolOpMessage&);
-    uint8_t Assign(const Protocol::PoolOpMessage&);
-    uint8_t Unassign(const Protocol::PoolOpMessage&);
     uint8_t Duplicate(const Protocol::PoolOpMessage&);
     uint8_t Remove(const Protocol::PoolOpMessage&);
     bool Stop(uint16_t tracks);

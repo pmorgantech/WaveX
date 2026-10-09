@@ -128,6 +128,7 @@ Use Passed or Failed after recording the corresponding evidence.
 | HV-040 | Scene storage and menu | Partial | Recall/cancel HIL and short four-stereo DWT pass; listening, physical controls, persistence and full-load gates open |
 | HV-043 | Resident sampler capture and Held playback | Partial | Selected EII HIL and matched DWT recorded; physical/listening, recovery and complete loaded acceptance open |
 | HV-049 | Kit steps and the pads x steps grid | Pending | Stage 4 host tests and firmware builds only; two-board HIL not run |
+| HV-050 | Presets: flattened keys, layers and Program Change | Pending | Stage 6a host tests and firmware builds only; two-board HIL and callback scan cost not run |
 
 ### Cross-cutting validation inventory
 
@@ -6015,3 +6016,37 @@ Pattern and Project files are refused; recreate them.
   heap reserve after Stage 4), and load a full 128-Pattern Project with
   sample memory in use. **Pass:** loading succeeds or fails cleanly with the
   current session intact.
+
+## HV-050 — Presets: flattened keys, layers and Program Change
+
+**Status:** Pending — Stage 6a of the [Voice/Preset roadmap](voice-preset-roadmap.md)
+is host-tested and builds for both MCUs; none of it has run on the boards.
+**Design:** [track and Voice model](features/track-and-patch-model.md),
+[inter-MCU protocol](features/inter-mcu-protocol.md#preset-pool-protocol-21),
+[Project persistence](features/project-persistence.md).
+**Setup:** Matching protocol-21 images, a keyboard Voice and a kit Voice in the
+Voice Pool, audio capture and a MIDI controller. Existing Projects (3.1 and
+older) are refused; recreate them. Multi-ref Presets have no editor until Stage
+6b, so steps b-e send `MSG_PRESET_OP` / `MSG_PRESET_EDIT_OP` from the console.
+
+- [ ] **050a — Bridge Assign:** on the Voices page assign a keyboard Voice and
+  a kit Voice to two Tracks. **Pass:** each Track's chip shows the Voice's name,
+  plays as before, the kit Track shows the pad grid, and re-assigning does not
+  grow the Preset count.
+- [ ] **050b — Split and layer:** build a Preset of two refs split at a key,
+  then two refs layered. **Pass:** the split plays one Voice per side; the
+  layer plays both; ref volume, pan and tune and Preset master and transpose are
+  audible and match the values sent.
+- [ ] **050c — Live edits by layer:** with a layered Preset held, edit the
+  filter of one Voice. **Pass:** only that layer's notes move.
+- [ ] **050d — Program Change:** save Presets in slots 1-3 and send Program
+  Change 0-2 to a Program-Change-enabled Track. **Pass:** the Track follows,
+  an empty slot changes nothing, and the old Preset stays in its slot.
+- [ ] **050e — Key capacity and cost:** stack Voices until a Preset flattens to
+  exactly 128 keys, then try one more. **Pass:** the extra ref is refused with
+  an error; the 128-key Preset plays. Record the DWT callback cost of a note no
+  key matches on a 128-key Track (the scan is 128 compact keys), and Daisy SRAM,
+  ITCM and sample-arena headroom.
+- [ ] **050f — Persistence:** save and reload a Project holding multi-ref
+  Presets and Program Change Tracks; try a 3.1 Project. **Pass:** Presets,
+  refs and Track bindings round trip; the 3.1 file is refused with a message.

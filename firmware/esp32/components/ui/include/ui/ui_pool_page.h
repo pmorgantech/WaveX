@@ -11,7 +11,8 @@ namespace wavex_ui {
 // slots on eight pages, like Banks (architecture.md §5.3). Commands name the
 // sound they expect by identity and revision (MSG_POOL_OP), so a stale view is
 // refused rather than acting on whatever now occupies a slot. Assign picks a
-// Track and says what it replaces; Remove and Copy over a sound ask first.
+// Track and says what it replaces (it makes a one-ref Preset named after the
+// sound and binds it; Stage 6a bridge); Remove and Copy over a sound ask first.
 class UIPoolPage : public UIPage {
    public:
     static constexpr uint8_t kSlots = 128;
@@ -62,6 +63,9 @@ class UIPoolPage : public UIPage {
     void pickTrack(uint8_t track);
     void tapped(uint8_t slot);
     void send(WaveX::Protocol::PoolOpMessage& request, const char* doing);
+    // Assign / Unassign go through the Preset Pool (ui/preset_bridge.h).
+    void sendPreset(WaveX::Protocol::PresetOpMessage& request, const char* doing);
+    void finishedPreset(const WaveX::Protocol::PresetStatusMessage&);
     void sendAssign();
     void sendCopy(bool confirmed);
     void sendMove();
@@ -101,6 +105,7 @@ class UIPoolPage : public UIPage {
     uint8_t read_page_ = 0;
     uint32_t pending_id_ = 0, pending_at_ = 0;
     uint8_t pending_op_ = 0;
+    bool pending_preset_ = false;  // the pending command is a PresetOp
     // Export goes through the Bank owner, which needs the open Bank revision.
     uint32_t bank_read_id_ = 0, bank_revision_ = 0, bank_read_at_ = 0, export_id_ = 0;
     bool bank_revision_valid_ = false;

@@ -611,6 +611,8 @@ void inter_mcu_store_track_binding(const WaveX::Protocol::TrackBindingMessage& m
         const WaveX::Protocol::TrackBindingMessage& was = s_track_bindings[msg.track];
         changed = was.state != msg.state || was.sample_id != msg.sample_id ||
                   was.pool_slot != msg.pool_slot || was.mode != msg.mode ||
+                  was.preset_slot != msg.preset_slot || was.preset_id != msg.preset_id ||
+                  was.preset_revision != msg.preset_revision ||
                   strncmp(was.name, msg.name, sizeof(was.name)) != 0;
     }
     s_track_bindings[msg.track] = msg;
@@ -2324,6 +2326,92 @@ bool inter_mcu_get_pool_status(WaveX::Protocol::PoolStatusMessage* out) {
     if (valid)
         *out = s_voice_pool_status;
     taskEXIT_CRITICAL(&s_voice_pool_lock);
+    return valid;
+}
+
+namespace {
+portMUX_TYPE s_preset_lock = portMUX_INITIALIZER_UNLOCKED;
+WaveX::Protocol::PresetPageMessage s_preset_page;
+bool s_preset_page_valid = false;
+WaveX::Protocol::PresetStatusMessage s_preset_status;
+bool s_preset_status_valid = false;
+WaveX::Protocol::PresetEditSyncMessage s_preset_edit;
+bool s_preset_edit_valid = false;
+}  // namespace
+esp_err_t inter_mcu_request_preset_page(const WaveX::Protocol::PresetPageReqMessage& request) {
+    if (!WaveX::Protocol::IsValidPresetPageReq(request))
+        return ESP_ERR_INVALID_ARG;
+    return send_link_message(WaveX::Protocol::MSG_PRESET_PAGE_REQ, &request, sizeof(request)) >= 0
+               ? ESP_OK
+               : ESP_FAIL;
+}
+void inter_mcu_store_preset_page(const WaveX::Protocol::PresetPageMessage& page) {
+    if (!WaveX::Protocol::IsValidPresetPage(page))
+        return;
+    taskENTER_CRITICAL(&s_preset_lock);
+    s_preset_page = page;
+    s_preset_page_valid = true;
+    taskEXIT_CRITICAL(&s_preset_lock);
+}
+bool inter_mcu_get_preset_page(WaveX::Protocol::PresetPageMessage* out) {
+    if (!out)
+        return false;
+    taskENTER_CRITICAL(&s_preset_lock);
+    const bool valid = s_preset_page_valid;
+    if (valid)
+        *out = s_preset_page;
+    taskEXIT_CRITICAL(&s_preset_lock);
+    return valid;
+}
+esp_err_t inter_mcu_send_preset_op(const WaveX::Protocol::PresetOpMessage& request) {
+    if (!WaveX::Protocol::IsValidPresetOp(request))
+        return ESP_ERR_INVALID_ARG;
+    return send_link_message(WaveX::Protocol::MSG_PRESET_OP, &request, sizeof(request)) >= 0
+               ? ESP_OK
+               : ESP_FAIL;
+}
+void inter_mcu_store_preset_status(const WaveX::Protocol::PresetStatusMessage& status) {
+    using namespace WaveX::Protocol;
+    if (!IsValidPresetStatus(status))
+        return;
+    taskENTER_CRITICAL(&s_preset_lock);
+    s_preset_status = status;
+    s_preset_status_valid = true;
+    taskEXIT_CRITICAL(&s_preset_lock);
+}
+bool inter_mcu_get_preset_status(WaveX::Protocol::PresetStatusMessage* out) {
+    if (!out)
+        return false;
+    taskENTER_CRITICAL(&s_preset_lock);
+    const bool valid = s_preset_status_valid;
+    if (valid)
+        *out = s_preset_status;
+    taskEXIT_CRITICAL(&s_preset_lock);
+    return valid;
+}
+esp_err_t inter_mcu_send_preset_edit(const WaveX::Protocol::PresetEditOpMessage& request) {
+    if (!WaveX::Protocol::IsValidPresetEditOp(request))
+        return ESP_ERR_INVALID_ARG;
+    return send_link_message(WaveX::Protocol::MSG_PRESET_EDIT_OP, &request, sizeof(request)) >= 0
+               ? ESP_OK
+               : ESP_FAIL;
+}
+void inter_mcu_store_preset_edit_sync(const WaveX::Protocol::PresetEditSyncMessage& sync) {
+    if (!WaveX::Protocol::IsValidPresetEditSync(sync))
+        return;
+    taskENTER_CRITICAL(&s_preset_lock);
+    s_preset_edit = sync;
+    s_preset_edit_valid = true;
+    taskEXIT_CRITICAL(&s_preset_lock);
+}
+bool inter_mcu_get_preset_edit_sync(WaveX::Protocol::PresetEditSyncMessage* out) {
+    if (!out)
+        return false;
+    taskENTER_CRITICAL(&s_preset_lock);
+    const bool valid = s_preset_edit_valid;
+    if (valid)
+        *out = s_preset_edit;
+    taskEXIT_CRITICAL(&s_preset_lock);
     return valid;
 }
 

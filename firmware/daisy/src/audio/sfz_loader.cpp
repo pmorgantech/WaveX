@@ -93,6 +93,17 @@ alignas(32) static uint8_t s_voice_storage[sizeof(VoiceWorkspace)];
 #endif
 static_assert(sizeof(VoiceWorkspace) <= SdramLayout::kVoicePoolBytes,
               "working Voice Pool exceeds its SDRAM reservation");
+// The Preset Pool has its own small CPU-only SDRAM reservation (never AXI SRAM).
+struct PresetWorkspace {
+    PresetPool pool;
+};
+#ifdef UNIT_TEST
+alignas(32) static uint8_t s_preset_storage[sizeof(PresetWorkspace)];
+#endif
+static_assert(sizeof(PresetWorkspace) <= SdramLayout::kPresetPoolBytes,
+              "working Preset Pool exceeds its SDRAM reservation");
+static_assert(SdramLayout::kPresetPoolBase % alignof(PresetWorkspace) == 0,
+              "working Preset Pool reservation must satisfy object alignment");
 static_assert(SdramLayout::kVoicePoolBase % alignof(VoiceWorkspace) == 0,
               "working Voice Pool reservation must satisfy object alignment");
 static Tracks* s_bank = nullptr;
@@ -328,7 +339,7 @@ void RefreshOwnership(SamplePool& pool) {
     });
 }
 void ReleaseTrack(SamplePool& pool, SampleMemMgr&, uint8_t track, uint16_t = 0) {
-    s_bank->Assign(track, 0);
+    s_bank->BindVoice(track, 0);
     ++s_sample_epoch[track];
     s_pcm_dirty[track] = false;
     BumpBindingRevision(track);
@@ -1243,18 +1254,23 @@ void Reset(bool document_available) {
     s_lfo_pending = false;
     s_action_pending = s_allocation_pending = false;
     VoicePool* voices = nullptr;
+    PresetPool* presets = nullptr;
     s_sound_undo = nullptr;
     if (document_available) {
 #ifdef UNIT_TEST
         auto* workspace = new (s_voice_storage) VoiceWorkspace();
+        auto* preset_workspace = new (s_preset_storage) PresetWorkspace();
 #else
         auto* workspace =
             new (reinterpret_cast<void*>(SdramLayout::kVoicePoolBase)) VoiceWorkspace();
+        auto* preset_workspace =
+            new (reinterpret_cast<void*>(SdramLayout::kPresetPoolBase)) PresetWorkspace();
 #endif
         voices = &workspace->pool;
+        presets = &preset_workspace->pool;
         s_sound_undo = workspace->undo;
     }
-    s_bank = new (s_bank_storage) Tracks(voices);
+    s_bank = new (s_bank_storage) Tracks(voices, presets);
     ApplyAllSoundUndo();
     s_empty_undo.Apply();
     for (uint8_t track = 0; track < kNumTracks; ++track) {
@@ -1580,17 +1596,21 @@ void ConfirmVoicesStopped(SamplePool& pool, SampleMemMgr& memory) {
         return;
     }
     if (s_request.op == VOICE_OP_NEW || s_request.op == VOICE_OP_NEW_KEYBOARD) {
+        if (!s_bank->CanBindVoice(s_request.slot)) {
+            FinishEdit(VOICE_ERROR_NO_MEMORY);  // no free Preset slot for the one-ref Preset
+            return;
+        }
         auto* created = s_bank->Voices().Create();
         if (!created) {
             FinishEdit(VOICE_ERROR_NO_MEMORY);
             return;
         }
         ReleaseTrack(pool, memory, s_request.slot);
-        s_bank->Assign(s_request.slot, created->id);
         auto& ins = created->sound;
         ins.origin = VoiceOrigin::Built;
         ins.mode = s_request.op == VOICE_OP_NEW_KEYBOARD ? VoiceMode::Keyboard : VoiceMode::Drum;
         Protocol::detail::CopyWireString(ins.name, sizeof(ins.name), s_request.path);
+        s_bank->BindVoice(s_request.slot, created->id);  // one-ref Preset named after the Voice
         PublishModSlots(s_request.slot);
         FinishEdit();
         return;
@@ -2401,6 +2421,11 @@ void Pump(SamplePool& pool, SampleMemMgr& memory, uint8_t* io_buffer, uint32_t i
                 }
             }
             VoicePool::Record* created = nullptr;
+            if (!s_project_samples_only && !s_project_pool_only &&
+                !s_bank->CanBindVoice(s_request.slot)) {
+                Fail(&pool, &memory, VOICE_ERROR_NO_MEMORY);  // no free Preset slot
+                return;
+            }
             if (!s_project_samples_only) {
                 created = s_project_slot != kNoVoice ? s_bank->Voices().CreateAt(s_project_slot)
                                                      : s_bank->Voices().Create();
@@ -2442,10 +2467,8 @@ void Pump(SamplePool& pool, SampleMemMgr& memory, uint8_t* io_buffer, uint32_t i
                 s_last_import_id = created->id;
                 if (LivePoolOnly())
                     s_status.slot = s_bank->Voices().Slot(created->id);
-                if (!s_project_pool_only) {
+                if (!s_project_pool_only)
                     ReleaseTrack(pool, memory, s_request.slot);
-                    s_bank->Assign(s_request.slot, created->id);
-                }
                 Voice& ins = created->sound;
                 ins = s_mapped.voice;
                 for (auto& zone: ins.osc.zones) {
@@ -2460,6 +2483,9 @@ void Pump(SamplePool& pool, SampleMemMgr& memory, uint8_t* io_buffer, uint32_t i
                 // .sfz path. Truncation is fine; it is a label, not an identifier.
                 if (VoiceMap::PathIsSfz(s_request.path) || !ins.name[0])
                     std::snprintf(ins.name, sizeof(ins.name), "%s", Basename(s_request.path));
+                // The Track plays the Voice through a one-ref Preset named after it.
+                if (!s_project_pool_only)
+                    s_bank->BindVoice(s_request.slot, created->id);
                 RefreshOwnership(pool);
                 if (!LivePoolOnly())
                     PublishModSlots(s_request.slot);
@@ -2693,10 +2719,11 @@ bool ClearWorkingSet(SamplePool& pool,
                      uint8_t (&track_slots)[kNumTracks]) {
     if (Busy() || s_project_bank || !s_bank->HasVoices())
         return false;
+    // Tracks keep their Presets and the Presets keep their refs, which name Voice
+    // slots: every Track is silent until its slot is filled again.
     for (uint8_t track = 0; track < kNumTracks; ++track) {
         const auto* bound = s_bank->Bound(track);
         track_slots[track] = bound ? s_bank->Voices().Slot(bound->id) : kNoVoice;
-        s_bank->Assign(track, 0);
     }
     for (uint8_t slot = 0; slot < VoicePool::kCapacity; ++slot)
         if (const uint32_t id = s_bank->Voices().At(slot).id)
@@ -2734,10 +2761,9 @@ uint16_t ReleaseProjectSlot(uint8_t slot) {
     const uint32_t id = s_project_bank->Voices().At(slot).id;
     if (!id)
         return 0;
+    // Presets keep their refs (they name the slot); the Tracks that play it are
+    // silent until the replacement lands in the same slot.
     const uint16_t tracks = s_project_bank->References(id);
-    for (uint8_t track = 0; track < kNumTracks; ++track)
-        if (tracks & (1u << track))
-            s_project_bank->Assign(track, 0);
     s_project_bank->Voices().Remove(id);
     return tracks;
 }
@@ -2745,8 +2771,9 @@ bool AssignProjectTrack(uint8_t track, uint8_t slot) {
     if (track >= kNumTracks || slot >= VoicePool::kCapacity || !s_project_bank ||
         s_phase != Phase::Idle)
         return false;
+    // The Track's Preset already names the slot; this confirms the landing.
     const uint32_t id = s_project_bank->Voices().At(slot).id;
-    return id && s_project_bank->Assign(track, id);
+    return id && s_project_bank->Layers(track, slot) != 0;
 }
 bool FinishPoolImport(bool commit, const VoiceSlotMask& slots, uint16_t retargeted) {
     if (!s_project_bank || s_phase != Phase::Idle || !s_project_retains_voices ||
@@ -2756,9 +2783,7 @@ bool FinishPoolImport(bool commit, const VoiceSlotMask& slots, uint16_t retarget
         // Only the candidate's Voice table and the retargeted bindings
         // move; every other Track keeps its live identity, routing and mix.
         s_bank->Voices() = s_project_bank->Voices();
-        for (uint8_t track = 0; track < kNumTracks; ++track)
-            if (retargeted & (1u << track))
-                s_bank->Assign(track, s_project_bank->At(track).voice_id);
+        s_bank->Presets() = s_project_bank->Presets();  // refs name slots; unchanged by a replace
     }
     s_project_bank = nullptr;
     s_metadata_authority = SampleMetadataAuthority::AssetSidecar;
@@ -2951,13 +2976,30 @@ uint16_t LinkedTracks(uint8_t track) {
     const auto* bound = s_bank->Bound(track);
     return bound ? s_bank->References(bound->id) : uint16_t(track < kNumTracks ? 1u << track : 0);
 }
+// Preset refs (layers) of linked Track `track` that play the Voice the edited
+// Track `edited` addresses. Always at least layer 0 for the edited Track itself,
+// so a Preset-less Track still publishes one live update.
+uint8_t LinkedLayers(uint8_t edited, uint8_t track) {
+    if (edited >= kNumTracks || track >= kNumTracks)
+        return 0;
+    const auto* bound = s_bank->Bound(edited);
+    const uint8_t layers =
+        bound ? s_bank->Layers(track, s_bank->Voices().Slot(bound->id)) : uint8_t{0};
+    return layers ? layers : (track == edited ? uint8_t{1} : uint8_t{0});
+}
+// Every layer (Preset ref) of the Track's Preset; layer 0 for a Preset-less Track.
+uint8_t TrackLayers(uint8_t track) {
+    const auto* preset = track < kNumTracks ? s_bank->BoundPreset(track) : nullptr;
+    const uint8_t count = preset ? preset->preset.count : uint8_t{0};
+    return count ? static_cast<uint8_t>((1u << count) - 1u) : uint8_t{1};
+}
 bool AssignVoice(SamplePool& pool, uint8_t track, uint32_t id, uint32_t revision) {
     if (Busy() || track >= kNumTracks || !s_bank->HasVoices())
         return false;
     const auto* record = s_bank->Voices().Find(id);
     if (id && (!record || record->revision != revision))
         return false;
-    if (!s_bank->Assign(track, id))
+    if (!s_bank->BindVoice(track, id))  // through a one-ref Preset named after the Voice
         return false;
     ++s_sample_epoch[track];
     s_pcm_dirty[track] = false;
@@ -3000,11 +3042,14 @@ uint32_t DuplicateVoice(
     RefreshOwnership(pool);
     return record->id;
 }
-bool RemoveVoice(SamplePool& pool, SampleMemMgr& memory, uint32_t id, uint32_t revision) {
+bool RemoveVoice(
+    SamplePool& pool, SampleMemMgr& memory, uint32_t id, uint32_t revision, bool keep_preset_refs) {
     if (Busy() || !s_bank->HasVoices())
         return false;
     const auto* record = s_bank->Voices().Find(id);
-    if (!record || record->revision != revision || s_bank->References(id))
+    // A Voice some Track still plays is removed only to be replaced in place
+    // (Preset refs name the slot and stay), never while a Preset would dangle.
+    if (!record || record->revision != revision || (!keep_preset_refs && s_bank->References(id)))
         return false;
     uint16_t dependencies[kMaxZones]{};
     uint8_t count = 0;
@@ -3012,7 +3057,10 @@ bool RemoveVoice(SamplePool& pool, SampleMemMgr& memory, uint32_t id, uint32_t r
         if (zone.in_use)
             dependencies[count++] = zone.sample_id;
     const auto slot = s_bank->Voices().Slot(id);
-    s_bank->Remove(id);
+    if (keep_preset_refs)
+        s_bank->Voices().Remove(id);  // refs name the slot; the replacement lands there
+    else
+        s_bank->Remove(id);
     s_sound_undo[slot].Apply();
     RefreshOwnership(pool);
     for (uint8_t i = 0; i < count; ++i)
@@ -3030,7 +3078,7 @@ bool MoveVoice(SamplePool& pool, uint32_t id, uint32_t revision, uint8_t slot) {
         return false;
     // Tracks follow the sounds by id; only their shown slot numbers change.
     const uint16_t moved = s_bank->References(id) | s_bank->References(voices.At(slot).id);
-    voices.Swap(from, slot);
+    s_bank->SwapVoiceSlots(from, slot);  // Presets follow the sounds
     std::swap(s_sound_undo[from], s_sound_undo[slot]);
     for (uint8_t t = 0; t < kNumTracks; ++t)
         if (moved & (1u << t))
@@ -3044,6 +3092,16 @@ bool RenameVoice(uint32_t id, uint32_t revision, const char* name) {
     auto* record = s_bank->Voices().Find(id);
     if (!record || record->revision != revision)
         return false;
+    // An interim Preset named after this Voice keeps following its name.
+    const uint8_t voice_slot = s_bank->Voices().Slot(id);
+    for (uint8_t i = 0; i < PresetPool::kCapacity; ++i) {
+        auto& named = s_bank->Presets().At(i);
+        if (named.id && named.preset.count == 1 && named.preset.refs[0].voice == voice_slot &&
+            Tracks::IsInterimPreset(named)) {
+            std::strncpy(named.preset.name, name, sizeof(named.preset.name) - 1);
+            PresetPool::Changed(named);
+        }
+    }
     Protocol::detail::CopyWireString(record->sound.name, sizeof(record->sound.name), name);
     VoicePool::Changed(*record);
     const uint16_t tracks = s_bank->References(id);
@@ -3062,8 +3120,11 @@ uint32_t PoolGeneration() {
         mix(voices.At(slot).id);
         mix(voices.At(slot).revision);
     }
-    for (uint8_t t = 0; t < kNumTracks; ++t)
-        mix(s_bank->At(t).voice_id);
+    for (uint8_t t = 0; t < kNumTracks; ++t) {
+        const auto* preset = s_bank->BoundPreset(t);
+        mix(s_bank->At(t).preset_id);
+        mix(preset ? preset->revision : 0);
+    }
     return hash ? hash : 1;
 }
 bool BindSample(
@@ -3077,13 +3138,14 @@ bool BindSample(
     }
     if (!pool.Find(sample_id))
         return false;
+    if (!s_bank->CanBindVoice(slot))
+        return false;
     auto* created = s_bank->Voices().Create();
     if (!created)
         return false;
     // Explicit Quick-Voice assignment creates a sound in the Pool first.
     // Replacing/unassigning the Track never destroys its previous sound.
     ReleaseTrack(pool, memory, slot);
-    s_bank->Assign(slot, created->id);
     auto& ins = created->sound;
     auto& zone = ins.osc.zones[0];
     zone.sample_id = sample_id;
@@ -3092,6 +3154,7 @@ bool BindSample(
     zone.in_use = true;
     ins.mode = VoiceMode::Keyboard;
     ins.origin = VoiceOrigin::Built;
+    s_bank->BindVoice(slot, created->id);  // a one-ref Preset binds the Quick Voice
     RefreshOwnership(pool);
     PublishModSlots(slot);
     return true;
@@ -3106,12 +3169,15 @@ const char* TrackName(uint8_t slot) {
     if (!s_project_bank && TrackLoading(slot) && !s_key_assignment &&
         s_request.op != VOICE_OP_SET_PAD_SAMPLE)
         return Basename(s_request.path);
-    return s_bank->VoiceSoundAt(slot).name;
+    // The bound Preset's name; the interim Preset carries its Voice's name.
+    const auto* preset = s_bank->BoundPreset(slot);
+    return preset ? preset->preset.name : "";
 }
 
 bool TrackIsKit(uint8_t slot) {
-    return slot < kNumTracks && s_bank->VoiceSoundAt(slot).origin != VoiceOrigin::None &&
-           s_bank->VoiceSoundAt(slot).mode == VoiceMode::Drum;
+    const auto* preset = s_bank->BoundPreset(slot);
+    return slot < kNumTracks && preset && preset->preset.type == PresetType::Drum &&
+           s_bank->VoiceSoundAt(slot).origin != VoiceOrigin::None;
 }
 
 uint16_t BoundSample(uint8_t slot) {
@@ -3153,9 +3219,18 @@ void PrepareSequencerVoices(SequencerVoiceMap& map, uint16_t tracks) {
             map.Revoke(static_cast<uint16_t>(1u << track));
         else {
             const auto& source = s_bank->At(track);
-            map.PrepareTrack(track, s_bank->VoiceSoundAt(track), s_loaded_resolver, source.arp);
-            map.tracks[track].policy =
-                source.allocation.Resolve(s_bank->VoiceSoundAt(track).allocation);
+            const auto* preset = s_bank->BoundPreset(track);
+            if (!map.PrepareTrack(track,
+                                  preset ? &preset->preset : nullptr,
+                                  s_bank->HasVoices()
+                                      ? SequencerVoiceMap::VoiceSource::Of(s_bank->Voices())
+                                      : SequencerVoiceMap::VoiceSource{},
+                                  s_loaded_resolver,
+                                  source.arp,
+                                  source.allocation))
+                Log::PrintLine("PRESET: Track %u keys exceed %u; extra keys dropped",
+                               (unsigned)track + 1u,
+                               (unsigned)kMaxPresetKeys);
         }
     }
 }
@@ -3191,9 +3266,17 @@ bool SetVoiceEnv(uint8_t track, const VoiceEnv& env) {
     return true;
 }
 
-void PrepareLiveParams(uint8_t track, VoiceLiveParams& live) {
-    if (track < kNumTracks)
-        PrepareVoiceLive(s_bank->VoiceSoundAt(track), live);
+void PrepareLiveParams(uint8_t track, uint8_t layer, VoiceLiveParams& live) {
+    if (track >= kNumTracks)
+        return;
+    live.layer = layer;
+    // The Voice of the Preset ref this layer plays; the Track's first Voice when
+    // the layer is out of range (a Preset-less Track still publishes layer 0).
+    const auto* preset = s_bank->BoundPreset(track);
+    const auto* record = preset && layer < preset->preset.count
+                             ? s_bank->VoiceAtSlot(preset->preset.refs[layer].voice)
+                             : nullptr;
+    PrepareVoiceLive(record ? record->sound : s_bank->VoiceSoundAt(track), live);
 }
 
 const VoiceSoundFilter* GetVoiceSoundFilter(uint8_t track) {
@@ -3222,6 +3305,309 @@ const ModSlot* GetModSlots(uint8_t slot) {
         return nullptr;
     s_mod_mailboxes[slot].ConsumeLatest(s_mod_active[slot]);
     return s_mod_active[slot].data();
+}
+
+// --- Preset Pool (Voice/Preset roadmap Stage 6a) -----------------------------
+// Main loop only. The callers (PresetSession) stop every Track a command moves
+// and republish prepared maps afterwards; nothing here touches the callback.
+
+const PresetPool* WorkingPresets() {
+    return s_bank->HasPresets() ? &s_bank->Presets() : nullptr;
+}
+uint32_t TrackPresetId(uint8_t track) {
+    return track < kNumTracks ? s_bank->At(track).preset_id : 0;
+}
+uint16_t PresetUsers(uint32_t preset_id) {
+    return s_bank->PresetUsers(preset_id);
+}
+uint32_t PresetGeneration() {
+    if (!s_bank->HasPresets())
+        return 0;
+    uint32_t hash = 2166136261u;  // FNV-1a over 32-bit words
+    const auto mix = [&hash](uint32_t word) { hash = (hash ^ word) * 16777619u; };
+    const auto& presets = s_bank->Presets();
+    for (uint8_t slot = 0; slot < PresetPool::kCapacity; ++slot) {
+        mix(presets.At(slot).id);
+        mix(presets.At(slot).revision);
+    }
+    for (uint8_t t = 0; t < kNumTracks; ++t)
+        mix(s_bank->At(t).preset_id);
+    return hash ? hash : 1;
+}
+namespace {
+// A Preset a Track plays changed: its prepared map, Voice binding and callback
+// modulation table are all derived from it.
+void PresetMoved(SamplePool& pool, uint16_t tracks) {
+    for (uint8_t t = 0; t < kNumTracks; ++t) {
+        if (!(tracks & (1u << t)))
+            continue;
+        ++s_sample_epoch[t];
+        s_pcm_dirty[t] = false;
+        BumpBindingRevision(t);
+        PublishModSlots(t);
+    }
+    RefreshOwnership(pool);
+}
+PresetPool::Record* PresetAt(uint32_t id, uint32_t revision, uint8_t& error) {
+    if (!s_bank->HasPresets()) {
+        error = Protocol::PRESET_NO_MEMORY;
+        return nullptr;
+    }
+    auto* record = s_bank->Presets().Find(id);
+    if (!record) {
+        error = Protocol::PRESET_STALE;
+        return nullptr;
+    }
+    if (record->revision != revision) {
+        error = Protocol::PRESET_STALE;
+        return nullptr;
+    }
+    return record;
+}
+PresetPool::Record* PresetCreateRecord(uint8_t dest) {
+    auto& presets = s_bank->Presets();
+    return dest == kNoPreset ? presets.Create() : presets.CreateAt(dest);
+}
+}  // namespace
+
+// Creates a Preset. `voice_slot` != kNoVoice builds the interim one-ref Preset
+// from that Voice (type from its mode); otherwise an empty Preset of `type`.
+// `name` overrides the generated name when non-empty. dest kNoPreset = first free.
+uint8_t NewPreset(const char* name,
+                  uint8_t voice_slot,
+                  PresetType type,
+                  uint8_t dest,
+                  uint32_t& id_out,
+                  bool bridge) {
+    id_out = 0;
+    if (!s_bank->HasPresets())
+        return Protocol::PRESET_NO_MEMORY;
+    const auto* voice = voice_slot == kNoVoice ? nullptr : s_bank->VoiceAtSlot(voice_slot);
+    if (voice_slot != kNoVoice && !voice)
+        return Protocol::PRESET_BAD_REF;
+    if (dest == kNoPreset ? s_bank->Presets().Count() >= PresetPool::kCapacity
+                          : (dest >= PresetPool::kCapacity || s_bank->Presets().At(dest).id))
+        return dest == kNoPreset ? Protocol::PRESET_FULL : Protocol::PRESET_STALE;
+    auto* record = PresetCreateRecord(dest);
+    if (!record)
+        return Protocol::PRESET_FULL;
+    if (voice)
+        FillOneRefPreset(record->preset, voice->sound, voice_slot, bridge);
+    else
+        record->preset.type = type;
+    if (name && name[0])
+        Protocol::detail::CopyWireString(record->preset.name, sizeof(record->preset.name), name);
+    if (FlattenedKeyCount(record->preset, s_bank->Voices()) > kMaxPresetKeys) {
+        s_bank->Presets().Remove(record->id);
+        return Protocol::PRESET_TOO_MANY_KEYS;
+    }
+    id_out = record->id;
+    return Protocol::PRESET_OK;
+}
+uint8_t DuplicatePreset(
+    uint32_t id, uint32_t revision, const char* name, uint8_t dest, uint32_t& id_out) {
+    id_out = 0;
+    uint8_t error = Protocol::PRESET_OK;
+    const auto* source = PresetAt(id, revision, error);
+    if (!source)
+        return error;
+    if (dest == kNoPreset ? s_bank->Presets().Count() >= PresetPool::kCapacity
+                          : (dest >= PresetPool::kCapacity || s_bank->Presets().At(dest).id))
+        return dest == kNoPreset ? Protocol::PRESET_FULL : Protocol::PRESET_STALE;
+    auto* record = PresetCreateRecord(dest);
+    if (!record)
+        return Protocol::PRESET_FULL;
+    record->preset = source->preset;
+    record->preset.flags = 0;  // a copy is the user's, never the bridge's
+    Protocol::detail::CopyWireString(record->preset.name, sizeof(record->preset.name), name);
+    id_out = record->id;
+    return Protocol::PRESET_OK;
+}
+uint8_t RenamePreset(uint32_t id, uint32_t revision, const char* name) {
+    uint8_t error = Protocol::PRESET_OK;
+    auto* record = PresetAt(id, revision, error);
+    if (!record)
+        return error;
+    Protocol::detail::CopyWireString(record->preset.name, sizeof(record->preset.name), name);
+    record->preset.flags &= static_cast<uint8_t>(~kPresetFlagBridge);  // the user named it
+    PresetPool::Changed(*record);
+    for (uint8_t t = 0; t < kNumTracks; ++t)
+        if (s_bank->At(t).preset_id == id)
+            BumpBindingRevision(t);
+    return Protocol::PRESET_OK;
+}
+// Removes the Preset; the Tracks that played it become empty (reported through
+// `tracks`). The caller stopped them first.
+uint8_t RemovePreset(SamplePool& pool, uint32_t id, uint32_t revision, uint16_t& tracks) {
+    tracks = 0;
+    uint8_t error = Protocol::PRESET_OK;
+    if (!PresetAt(id, revision, error))
+        return error;
+    tracks = s_bank->RemovePreset(id);
+    PresetMoved(pool, tracks);
+    return Protocol::PRESET_OK;
+}
+// id 0 unbinds the Track. Refuses a Preset whose flattened keys exceed the Track
+// capacity (a Voice may have grown a zone since it was edited).
+uint8_t AssignPreset(SamplePool& pool, uint8_t track, uint32_t id, uint32_t revision) {
+    if (track >= kNumTracks)
+        return Protocol::PRESET_STALE;
+    if (!s_bank->HasPresets())
+        return Protocol::PRESET_NO_MEMORY;
+    if (id) {
+        uint8_t error = Protocol::PRESET_OK;
+        const auto* record = PresetAt(id, revision, error);
+        if (!record)
+            return error;
+        if (FlattenedKeyCount(record->preset, s_bank->Voices()) > kMaxPresetKeys)
+            return Protocol::PRESET_TOO_MANY_KEYS;
+    }
+    if (!s_bank->Assign(track, id))
+        return Protocol::PRESET_STALE;
+    PresetMoved(pool, static_cast<uint16_t>(1u << track));
+    return Protocol::PRESET_OK;
+}
+namespace {
+uint8_t EditPreset(
+    SamplePool& pool, uint32_t id, uint32_t revision, uint16_t& tracks, const Preset& edited) {
+    uint8_t error = Protocol::PRESET_OK;
+    auto* record = PresetAt(id, revision, error);
+    if (!record)
+        return error;
+    tracks = s_bank->PresetUsers(id);
+    if (!PresetCheck::Valid(edited))
+        return Protocol::PRESET_BAD_REF;
+    // Refuse a stack that no longer flattens into a Track, never truncate it.
+    if (FlattenedKeyCount(edited, s_bank->Voices()) > kMaxPresetKeys)
+        return Protocol::PRESET_TOO_MANY_KEYS;
+    record->preset = edited;
+    record->preset.flags &= static_cast<uint8_t>(~kPresetFlagBridge);  // the user shaped it
+    PresetPool::Changed(*record);
+    PresetMoved(pool, tracks);
+    return Protocol::PRESET_OK;
+}
+const Preset* PresetBody(uint32_t id) {
+    const auto* record = s_bank->HasPresets() ? s_bank->Presets().Find(id) : nullptr;
+    return record ? &record->preset : nullptr;
+}
+}  // namespace
+// `index` == count appends; otherwise it replaces the row. The ref must name an
+// occupied Voice slot.
+uint8_t SetPresetRef(SamplePool& pool,
+                     uint32_t id,
+                     uint32_t revision,
+                     uint8_t index,
+                     const VoiceRef& ref,
+                     uint16_t& tracks) {
+    tracks = 0;
+    uint8_t error = Protocol::PRESET_OK;
+    if (!PresetAt(id, revision, error))
+        return error;
+    Preset edited = *PresetBody(id);
+    if (index > edited.count || index >= kMaxPresetRefs || !PresetCheck::Ref(ref) ||
+        !s_bank->VoiceAtSlot(ref.voice))
+        return Protocol::PRESET_BAD_REF;
+    if (index == edited.count)
+        ++edited.count;
+    edited.refs[index] = ref;
+    return EditPreset(pool, id, revision, tracks, edited);
+}
+uint8_t RemovePresetRef(
+    SamplePool& pool, uint32_t id, uint32_t revision, uint8_t index, uint16_t& tracks) {
+    tracks = 0;
+    uint8_t error = Protocol::PRESET_OK;
+    if (!PresetAt(id, revision, error))
+        return error;
+    Preset edited = *PresetBody(id);
+    if (!PresetRemoveRef(edited, index))
+        return Protocol::PRESET_BAD_REF;
+    return EditPreset(pool, id, revision, tracks, edited);
+}
+uint8_t SetPresetGlobals(SamplePool& pool,
+                         uint32_t id,
+                         uint32_t revision,
+                         float master_volume,
+                         int8_t transpose,
+                         float effect_send,
+                         uint16_t& tracks) {
+    tracks = 0;
+    uint8_t error = Protocol::PRESET_OK;
+    if (!PresetAt(id, revision, error))
+        return error;
+    Preset edited = *PresetBody(id);
+    edited.master_volume = master_volume;
+    edited.transpose = transpose;
+    edited.effect_send = effect_send;
+    return EditPreset(pool, id, revision, tracks, edited);
+}
+uint8_t SetPresetType(
+    SamplePool& pool, uint32_t id, uint32_t revision, PresetType type, uint16_t& tracks) {
+    tracks = 0;
+    uint8_t error = Protocol::PRESET_OK;
+    if (!PresetAt(id, revision, error))
+        return error;
+    Preset edited = *PresetBody(id);
+    edited.type = type;
+    return EditPreset(pool, id, revision, tracks, edited);
+}
+// Removing a Voice clears every ref to it first (the UI asked). Returns the
+// Tracks whose Preset changed so the caller can republish them.
+// Tracks whose Preset has at least one ref to the Voice.
+uint16_t VoiceUsers(uint32_t voice_id) {
+    return s_bank->HasPresets() ? s_bank->References(voice_id) : uint16_t{0};
+}
+// The Voice behind these Tracks' Presets was replaced in place: refresh what
+// derives from it (binding identity, callback modulation, sample ownership).
+void TracksRebound(SamplePool& pool, uint16_t tracks) {
+    PresetMoved(pool, tracks);
+}
+uint16_t ClearVoiceReferences(SamplePool& pool, uint8_t voice_slot) {
+    if (!s_bank->HasPresets() || voice_slot >= VoicePool::kCapacity)
+        return 0;
+    uint16_t tracks = 0;
+    for (uint8_t t = 0; t < kNumTracks; ++t)
+        if (s_bank->Layers(t, voice_slot))
+            tracks |= static_cast<uint16_t>(1u << t);
+    s_bank->ClearVoiceRefs(voice_slot);
+    PresetMoved(pool, tracks);
+    return tracks;
+}
+bool ReadPreset(uint8_t slot, Protocol::PresetEditSyncMessage& out) {
+    const auto* presets = WorkingPresets();
+    if (!presets || slot >= PresetPool::kCapacity || !presets->At(slot).id)
+        return false;
+    const auto& record = presets->At(slot);
+    const Preset& p = record.preset;
+    out.id = record.id;
+    out.revision = record.revision;
+    out.slot = slot;
+    out.type = static_cast<uint8_t>(p.type);
+    out.count = p.count;
+    out.tags = p.tags;
+    out.transpose = p.transpose;
+    out.master_volume = p.master_volume;
+    out.effect_send = p.effect_send;
+    Protocol::detail::CopyWireString(out.name, sizeof(out.name), p.name);
+    for (uint8_t i = 0; i < p.count; ++i)
+        out.refs[i] = Protocol::ToWire(p.refs[i]);
+    return true;
+}
+// Drops a Preset the interim bridge made once no Track plays it, so rebinding a
+// Track does not leak Preset slots before the Preset UI exists (6b).
+bool DropOrphanInterimPreset(uint32_t id) {
+    auto* record = s_bank->HasPresets() ? s_bank->Presets().Find(id) : nullptr;
+    if (!record || s_bank->PresetUsers(id) || !Tracks::IsInterimPreset(*record))
+        return false;
+    return s_bank->Presets().Remove(id);
+}
+uint8_t TrackPresetSlot(uint8_t track) {
+    const auto* presets = WorkingPresets();
+    const uint8_t slot = presets ? presets->Slot(TrackPresetId(track)) : PresetPool::kCapacity;
+    return slot < PresetPool::kCapacity ? slot : kNoPreset;
+}
+uint8_t PresetTypeOf(uint8_t track) {
+    const auto* preset = s_bank->BoundPreset(track);
+    return preset ? static_cast<uint8_t>(preset->preset.type) : 0;
 }
 
 }  // namespace SfzLoader

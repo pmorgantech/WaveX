@@ -18,7 +18,11 @@ constexpr uint16_t kFileType = 6;
 // 3.1: embedded Patterns use the 2.0 step record (pad masks and per-pad
 // velocities, no per-row melodic flag; Voice/Preset roadmap Stage 4). 3.0
 // Projects are refused, never converted.
-constexpr uint16_t kVersion = 0x0301;
+// 3.2: Tracks bind Preset slots and the Preset Pool is stored (Voice/Preset
+// roadmap Stage 6a): a Preset mask chunk plus one chunk per used Preset, whose
+// refs name Voice Pool slots. 3.1 Projects (Tracks bound to Voices) are refused,
+// never converted.
+constexpr uint16_t kVersion = 0x0302;
 constexpr uint32_t kVoiceMaskBytes = VoiceSlotMask::kWords * 4;
 constexpr uint32_t kMaxFileBytes = 8 * 1024 * 1024;
 constexpr uint32_t kHeadBytes = 36, kTrackBytes = 20, kPatternPrefixBytes = 44;
@@ -26,9 +30,16 @@ constexpr uint32_t kPatternBytes =
     kPatternPrefixBytes + kMaxTracks * kMaxSteps * PatternFile::kStepBytes;
 constexpr uint32_t kSongPrefixBytes = 28;
 constexpr uint32_t kSceneBytes = 24 + kMaxTracks * 12;
+constexpr uint32_t kPresetRefBytes = 16;
+constexpr uint32_t kPresetHeadBytes = 40;
+constexpr uint32_t kPresetBytes = kPresetHeadBytes + kMaxPresetRefs * kPresetRefBytes;
+constexpr uint32_t kPresetMaskBytes = kPresetPoolCapacity / 8;
 constexpr uint32_t kSampleEditBytes = 36;
 constexpr uint32_t kSampleBytes = Protocol::BROWSE_PATH_MAX + kSampleEditBytes;
 static_assert(kVoiceMaskBytes <= kSceneBytes, "Voice mask fits the codec chunk buffer");
+static_assert(kPresetBytes <= kSceneBytes && kPresetMaskBytes <= kSceneBytes,
+              "Preset records fit the codec chunk buffer");
+static_assert(kPresetPoolCapacity % 32 == 0, "Preset mask is whole 32-bit words");
 
 namespace detail {
 using Wxcf::detail::ReadU16LE;
@@ -151,11 +162,106 @@ inline bool VoiceLinks(const Project& p) {
     for (const auto& voice: p.voices)
         if (!Path(voice.path))
             return false;
+    return true;
+}
+// A Preset's name is a label: non-empty, terminated, no control characters.
+inline bool PresetName(const char (&name)[kPresetNameBytes]) {
+    if (!name[0])
+        return false;
+    for (const char c: name) {
+        if (!c)
+            return true;
+        if (static_cast<unsigned char>(c) < 32 || static_cast<unsigned char>(c) == 127)
+            return false;
+    }
+    return false;
+}
+inline bool PresetRecord(const ProjectPreset& slot) {
+    return !slot.used || (PresetName(slot.preset.name) && PresetCheck::Valid(slot.preset));
+}
+inline uint32_t PresetMaskWord(const Project& p, uint8_t word) {
+    uint32_t bits = 0;
+    for (uint8_t i = 0; i < 32; ++i)
+        if (p.presets[word * 32 + i].used)
+            bits |= uint32_t{1} << i;
+    return bits;
+}
+inline bool PresetLinks(const Project& p) {
+    for (const auto& slot: p.presets) {
+        if (!PresetRecord(slot))
+            return false;
+        if (!slot.used)
+            continue;
+        for (uint8_t i = 0; i < slot.preset.count; ++i)
+            if (!p.voices[slot.preset.refs[i].voice].path[0])
+                return false;
+    }
     for (const auto& track: p.tracks)
-        if (track.voice != kNoVoice &&
-            (track.voice >= kVoicePoolCapacity || !p.voices[track.voice].path[0]))
+        if (track.preset != kNoPreset &&
+            (track.preset >= kPresetPoolCapacity || !p.presets[track.preset].used))
             return false;
     return true;
+}
+inline void EncodePreset(uint8_t* b, const Preset& p) {
+    std::memset(b, 0, kPresetBytes);
+    std::memcpy(b, p.name, kPresetNameBytes);
+    b[24] = p.tags;
+    b[25] = static_cast<uint8_t>(p.type);
+    b[26] = static_cast<uint8_t>(p.transpose);
+    b[27] = p.count;
+    Float(b + 28, p.master_volume);
+    Float(b + 32, p.effect_send);
+    b[36] = p.flags;
+    for (uint8_t i = 0; i < p.count; ++i) {
+        const auto& r = p.refs[i];
+        uint8_t* o = b + kPresetHeadBytes + i * kPresetRefBytes;
+        o[0] = r.voice;
+        o[1] = r.key_lo;
+        o[2] = r.key_hi;
+        o[3] = r.vel_lo;
+        o[4] = r.vel_hi;
+        o[5] = static_cast<uint8_t>(r.coarse_tune);
+        o[6] = static_cast<uint8_t>(r.fine_tune);
+        Float(o + 8, r.volume);
+        Float(o + 12, r.pan);
+    }
+}
+// False for any record the encoder could not have written, including unused
+// ref rows that are not all zero.
+inline bool DecodePreset(const uint8_t* b, Preset& p) {
+    p = Preset{};
+    std::memcpy(p.name, b, kPresetNameBytes);
+    p.tags = b[24];
+    p.type = static_cast<PresetType>(b[25]);
+    p.transpose = static_cast<int8_t>(b[26]);
+    p.count = b[27];
+    p.master_volume = Float(b + 28);
+    p.effect_send = Float(b + 32);
+    p.flags = b[36];
+    if (b[25] > 1 || p.count > kMaxPresetRefs || b[37] || b[38] || b[39])
+        return false;
+    for (uint8_t i = 0; i < kMaxPresetRefs; ++i) {
+        const uint8_t* o = b + kPresetHeadBytes + i * kPresetRefBytes;
+        if (i >= p.count) {
+            for (uint8_t k = 0; k < kPresetRefBytes; ++k)
+                if (o[k])
+                    return false;
+            continue;
+        }
+        auto& r = p.refs[i];
+        r.voice = o[0];
+        r.key_lo = o[1];
+        r.key_hi = o[2];
+        r.vel_lo = o[3];
+        r.vel_hi = o[4];
+        r.coarse_tune = static_cast<int8_t>(o[5]);
+        r.fine_tune = static_cast<int8_t>(o[6]);
+        if (o[7])
+            return false;
+        r.volume = Float(o + 8);
+        r.pan = Float(o + 12);
+    }
+    return PresetName(p.name) && PresetCheck::Valid(p);
 }
 inline bool Links(const Project& p) {
     if (!p.patterns[p.active_pattern].used ||
@@ -185,7 +291,8 @@ class Encoder {
         uint8_t b[kSceneBytes]{};
         if (phase_ == 0) {
             if (!detail::Head(p_) || !detail::Path(p_.bank_path) || !detail::Links(p_) ||
-                p_.sample_count > kMaxProjectSamples || !detail::VoiceLinks(p_))
+                p_.sample_count > kMaxProjectSamples || !detail::VoiceLinks(p_) ||
+                !detail::PresetLinks(p_))
                 return result_ = Result::Invalid;
             for (const auto& scene: p_.scenes)
                 if (!detail::Scene(scene))
@@ -228,7 +335,7 @@ class Encoder {
             const auto& t = p_.tracks[index_];
             if (!detail::Track(t))
                 return result_ = Result::Invalid;
-            b[0] = t.voice;
+            b[0] = t.preset;
             b[1] = t.midi_in;
             b[2] = t.poly_limit;
             b[3] = t.priority;
@@ -357,11 +464,33 @@ class Encoder {
         if (phase_ == 9) {
             while (index_ < kVoicePoolCapacity && !p_.voices[index_].path[0])
                 ++index_;
-            if (index_ == kVoicePoolCapacity)
-                return result_ = Result::Done;
+            if (index_ == kVoicePoolCapacity) {
+                index_ = 0;
+                ++phase_;
+                return result_;
+            }
             if (!Chunk(static_cast<uint16_t>(0x600 + index_),
                        p_.voices[index_].path,
                        Protocol::BROWSE_PATH_MAX))
+                return result_ = Result::IoError;
+            ++index_;
+            return result_;
+        }
+        if (phase_ == 10) {
+            for (uint8_t i = 0; i < kPresetMaskBytes / 4; ++i)
+                Wxcf::detail::WriteU32LE(b + i * 4, detail::PresetMaskWord(p_, i));
+            if (!Chunk(7, b, kPresetMaskBytes))
+                return result_ = Result::IoError;
+            ++phase_;
+            return result_;
+        }
+        if (phase_ == 11) {
+            while (index_ < kPresetPoolCapacity && !p_.presets[index_].used)
+                ++index_;
+            if (index_ == kPresetPoolCapacity)
+                return result_ = Result::Done;
+            detail::EncodePreset(b, p_.presets[index_].preset);
+            if (!Chunk(static_cast<uint16_t>(0x700 + index_), b, kPresetBytes))
                 return result_ = Result::IoError;
             ++index_;
             return result_;
@@ -415,10 +544,12 @@ class Decoder {
         p_.global_lfo = {};
         for (auto& track: p_.tracks) {
             track.arp = {};
-            track.voice = kNoVoice;
+            track.preset = kNoPreset;
         }
         for (auto& voice: p_.voices)
             voice = {};
+        for (auto& preset: p_.presets)
+            preset = {};
         for (auto& pattern: p_.patterns)
             pattern.used = false;
         for (auto& song: p_.songs)
@@ -486,7 +617,8 @@ class Decoder {
             return result_ = head_ && bank_ && global_lfo_ && arp_ && tracks_ == 0xffff &&
                                      detail::Head(p_) && detail::Links(p_) && samples_head_ &&
                                      samples_read_ == p_.sample_count && voice_head_ &&
-                                     voice_mask_ == voices_read_ && detail::VoiceLinks(p_)
+                                     voice_mask_ == voices_read_ && detail::VoiceLinks(p_) &&
+                                     preset_head_ && PresetMaskMatches() && detail::PresetLinks(p_)
                                  ? Result::Done
                                  : Result::Invalid;
         }
@@ -528,6 +660,24 @@ class Decoder {
             for (uint8_t i = 0; i < kVoiceMaskBytes / 4; ++i)
                 voice_mask_.SetWord(i, Wxcf::detail::ReadU32LE(b + i * 4));
             voice_head_ = true;
+        } else if (h.chunk_id == 7) {
+            if (preset_head_ || !current || h.payload_len != kPresetMaskBytes)
+                return Fail(Result::Invalid);
+            if (!Read(b, kPresetMaskBytes))
+                return result_;
+            for (uint8_t i = 0; i < kPresetMaskBytes / 4; ++i)
+                preset_mask_[i] = Wxcf::detail::ReadU32LE(b + i * 4);
+            preset_head_ = true;
+        } else if (h.chunk_id >= 0x700 && h.chunk_id < 0x700 + kPresetPoolCapacity) {
+            const auto i = static_cast<uint8_t>(h.chunk_id - 0x700);
+            if (!preset_head_ || !current || h.payload_len != kPresetBytes || p_.presets[i].used ||
+                !(preset_mask_[i / 32] & (uint32_t{1} << (i % 32))))
+                return Fail(Result::Invalid);
+            if (!Read(b, kPresetBytes))
+                return result_;
+            if (!detail::DecodePreset(b, p_.presets[i].preset))
+                return Fail(Result::Invalid);
+            p_.presets[i].used = true;
         } else if (h.chunk_id >= 0x600 && h.chunk_id < 0x600 + kVoicePoolCapacity) {
             const auto i = static_cast<uint8_t>(h.chunk_id - 0x600);
             if (!current || h.payload_len != Protocol::BROWSE_PATH_MAX || voices_read_.Test(i))
@@ -605,7 +755,7 @@ class Decoder {
             if (!Read(b, kTrackBytes))
                 return result_;
             auto& track = p_.tracks[t];
-            track.voice = b[0];
+            track.preset = b[0];
             if (b[5] || b[6] || b[7])
                 return Fail(Result::Invalid);
             track.midi_in = b[1];
@@ -676,7 +826,15 @@ class Decoder {
         Fail(Result::IoError);
         return false;
     }
+    bool PresetMaskMatches() const {
+        for (uint8_t i = 0; i < kPresetMaskBytes / 4; ++i)
+            if (preset_mask_[i] != detail::PresetMaskWord(p_, i))
+                return false;
+        return true;
+    }
     bool voice_head_ = false;
+    bool preset_head_ = false;
+    uint32_t preset_mask_[kPresetMaskBytes / 4]{};
     VoiceSlotMask voice_mask_, voices_read_;
     bool arp_ = false;
     Wxcf::Reader reader_;

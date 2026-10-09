@@ -203,8 +203,8 @@ def test_bank_copy_import_failure_isolation_and_service_timing(
     _operation(esp, daisy, "Store copy", 4, record_property, confirm=True)
     daisy.note(1, 60)
     daisy.wait_state(voices=1)
-    # Program Change now selects resident Pool slots (no Bank job); its HIL
-    # coverage needs a Pool-slot console readback (roadmap backlog).
+    # Program Change now selects resident Preset slots (no Bank job); its HIL
+    # coverage needs a Preset-slot console readback (roadmap backlog).
     assert int(daisy.state()["underruns"]) == underruns
     # Copy slot 128 into empty slot 2; move that copy over occupied slot 1.
     before_tracks = daisy.tracks()

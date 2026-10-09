@@ -160,6 +160,14 @@
 #define WAVEX_VOICE_POOL_CAPACITY 128
 #endif
 
+// Preset Pool capacity (Daisy engine, shared definitions): playable patches a
+// Project holds, bound to a Track or not (Voice/Preset roadmap, Stage 6a).
+// Program Change 0..127 selects Preset slots 1..128, so this is 128. The pool
+// and its records live in SDRAM (sdram_layout.h), never in internal SRAM.
+#ifndef WAVEX_PRESET_POOL_CAPACITY
+#define WAVEX_PRESET_POOL_CAPACITY 128
+#endif
+
 // DAC CV Outputs (Daisy only)
 #ifndef WAVEX_DAISY_CV_OUTPUTS_ENABLED
 #define WAVEX_DAISY_CV_OUTPUTS_ENABLED 0

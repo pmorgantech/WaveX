@@ -65,6 +65,7 @@ extern "C" SD_HandleTypeDef hsd1;  // libDaisy per/sdmmc.cpp
 #include "storage/card_service.hpp"
 #include "storage/pattern_store.hpp"
 #include "storage/pool_session.hpp"
+#include "storage/preset_session.hpp"
 #include "storage/project_session.hpp"
 #include "storage/sample_file_job.hpp"
 #include "storage/usb_host_storage.hpp"
@@ -211,6 +212,7 @@ static TrackLiveExtras s_track_live[WaveX::AudioEngine::kNumTracks];
 // Track: composing in one place is what keeps the Voice authoritative.
 static WaveX::AudioEngine::VoiceLiveParams ComposeTrackLive(
     uint8_t track,
+    uint8_t layer,
     const WaveX::AudioEngine::VoiceSoundFilter& filter,
     const WaveX::AudioEngine::VoiceEnv& env) {
     WaveX::AudioEngine::VoiceLiveParams live;
@@ -223,10 +225,21 @@ static WaveX::AudioEngine::VoiceLiveParams ComposeTrackLive(
     live.decay_s = env.decay_s;
     live.sustain_level = env.sustain;
     live.release_s = env.release_s;
-    WaveX::AudioEngine::SfzLoader::PrepareLiveParams(track, live);
+    WaveX::AudioEngine::SfzLoader::PrepareLiveParams(track, layer, live);
     live.pan = extras.pan;
     live.pitch_semitones = extras.pitch_semitones;
     return live;
+}
+
+// Publishes Track `track`'s live values once per Preset layer in `layers` (bit
+// i = ref i): a stacked Preset's layers are independent (Track, layer) targets.
+static void PublishLayerLive(uint8_t track,
+                             uint8_t layers,
+                             const WaveX::AudioEngine::VoiceSoundFilter& filter,
+                             const WaveX::AudioEngine::VoiceEnv& env) {
+    for (uint8_t layer = 0; layer < WaveX::AudioEngine::TrackLiveUpdates::kLayers; ++layer)
+        if (layers & (1u << layer))
+            s_track_live_updates.Publish(ComposeTrackLive(track, layer, filter, env));
 }
 
 // The callback resolves each voice's own Track through a callback-private
@@ -288,6 +301,9 @@ static uint32_t s_seq_telemetry_interval = 1;
 struct SequencerVoiceState {
     SequencerVoiceMap pending;
     SnapshotMailbox<SequencerVoiceMap> mailbox;
+    // Per-(Track, layer) live-edit mailboxes (track_live_updates.hpp): too large
+    // for internal SRAM, so they share this SDRAM allocation.
+    TrackLiveUpdates::Storage live;
 };
 static SequencerVoiceState* s_seq_voices = nullptr;
 // Callback-owned derived summaries; reset before the callback starts again.
@@ -810,6 +826,7 @@ static BssStatic<SampleProcessSession> s_sample_process;
 static BssStatic<std::optional<Storage::ProjectSession>> s_project_session;
 static BssStatic<std::optional<Storage::BankSession>> s_bank_session;
 static BssStatic<std::optional<Storage::PoolSession>> s_pool_session;
+static BssStatic<std::optional<Storage::PresetSession>> s_preset_session;
 static BssStatic<Storage::SampleFileJob> s_sample_file_job;
 static BssStatic<Storage::UsbStorageJob> s_usb_storage;
 static bool s_usb_storage_lease = false;
@@ -1075,9 +1092,11 @@ static void BuildTrackBinding(uint8_t track, TrackBindingMessage& out) {
         state = sample_id != 0 ? TRACK_BINDING_SAMPLE : TRACK_BINDING_PATCH;
     }
     out = TrackBindingMessage(track, state, sample_id);
+    // The Preset's name (the interim Preset carries its Voice's); the sequencer
+    // page chooses its row view from the Preset type.
     snprintf(out.name, sizeof(out.name), "%s", SfzLoader::TrackName(track));
-    out.mode = state == TRACK_BINDING_PATCH && SfzLoader::TrackIsKit(track) ? POOL_MODE_KIT
-                                                                            : POOL_MODE_KEYS;
+    out.mode = SfzLoader::PresetTypeOf(track) == PRESET_TYPE_DRUM ? POOL_MODE_KIT : POOL_MODE_KEYS;
+    out.preset_slot = SfzLoader::TrackPresetSlot(track);
     if (const auto* pool = SfzLoader::WorkingVoices()) {
         const uint32_t id = SfzLoader::TrackVoiceId(track);
         const uint8_t slot = id ? pool->Slot(id) : VoicePool::kCapacity;
@@ -2148,7 +2167,7 @@ void Init(DaisySeed& hw, float sample_rate, bool sdram_available) {
     // the stack and copies them in, which is the cheapest way to get the values
     // the type declares. Anything added to DTCM that has non-zero defaults
     // belongs in this block too.
-    s_track_live_updates.Init();
+    s_track_live_updates.Reset();  // bound to its SDRAM storage once that is allocated
     s_midi_modulation.Init();
     for (auto& extras: s_track_live) {
         extras = TrackLiveExtras{};
@@ -2222,6 +2241,10 @@ void Init(DaisySeed& hw, float sample_rate, bool sdram_available) {
         s_pool_session.Get().emplace(s_sample_mem_mgr,
                                      *s_pool,
                                      Storage::PoolSession::Boundary{StopBankTrack, PublishProject});
+        s_preset_session.Get().emplace(
+            s_sample_mem_mgr,
+            *s_pool,
+            Storage::PresetSession::Boundary{StopBankTrack, PublishProject});
         s_project_session.Get().emplace(
             s_sample_mem_mgr,
             *s_pool,
@@ -2240,6 +2263,7 @@ void Init(DaisySeed& hw, float sample_rate, bool sdram_available) {
             s_sample_mem_mgr.ptr(s_seq_voice_storage, &memory)) {
             s_seq_voices = new (memory) SequencerVoiceState{};
             s_seq_voices->mailbox.Init(s_seq_voices->pending);
+            s_track_live_updates.Init(s_seq_voices->live);
         } else {
             s_sample_mem_mgr.release(&s_seq_voice_storage);
             WAVEX_HOT_PATH_LOG("SEQ: prepared voice storage unavailable");
@@ -2722,7 +2746,11 @@ void OnControlChange(const ControlChangeMessage& ctrl_msg) {
             track_trim ? static_cast<uint16_t>(1u << track) : SfzLoader::LinkedTracks(track);
         for (uint8_t t = 0; t < kNumTracks; ++t)
             if (linked & (1u << t))
-                s_track_live_updates.Publish(ComposeTrackLive(t, filter, env));
+                PublishLayerLive(
+                    t,
+                    track_trim ? SfzLoader::TrackLayers(t) : SfzLoader::LinkedLayers(track, t),
+                    filter,
+                    env);
         PublishSequencerVoiceMap(linked);
         if (!WaveX::PatternStore::BlocksEdits()) {
             WaveX::Sequencer::SequencerCommand command;
@@ -3076,6 +3104,40 @@ void OnPoolOp(const PoolOpMessage& request) {
     }
     s_pool_session.Get()->Request(request, BankBusy() || BankExternalBusy());
 }
+// Preset slot commands share the Bank owner's exclusion too.
+void OnPresetOp(const PresetOpMessage& request) {
+    if (!IsValidPresetOp(request))
+        return;
+    if (!s_preset_session.Get()) {
+        PresetStatusMessage status;
+        status.request_id = request.request_id;
+        status.op = request.op;
+        status.error = PRESET_NO_MEMORY;
+        Comm::LinkSend(MSG_PRESET_STATUS, &status, sizeof(status));
+        return;
+    }
+    s_preset_session.Get()->Request(request, BankBusy() || BankExternalBusy());
+}
+void OnPresetPageReq(const PresetPageReqMessage& request) {
+    if (!IsValidPresetPageReq(request))
+        return;
+    static PresetPageMessage page;  // 588 B: keep off the main-loop stack
+    Storage::PresetSession::Page(request.request_id, request.page, page);
+    Comm::LinkSend(MSG_PRESET_PAGE, &page, sizeof(page));  // lost: the view asks again
+}
+void OnPresetEditOp(const PresetEditOpMessage& request) {
+    if (!IsValidPresetEditOp(request))
+        return;
+    if (!s_preset_session.Get()) {
+        PresetEditSyncMessage reply;
+        reply.request_id = request.request_id;
+        reply.slot = request.slot;
+        reply.error = PRESET_NO_MEMORY;
+        Comm::LinkSend(MSG_PRESET_EDIT_SYNC, &reply, sizeof(reply));
+        return;
+    }
+    s_preset_session.Get()->Edit(request, BankBusy() || BankExternalBusy());
+}
 void OnPoolPageReq(const PoolPageReqMessage& request) {
     if (!IsValidPoolPageReq(request))
         return;
@@ -3105,6 +3167,15 @@ static bool StopBankTrack(uint16_t mask) {
     return StopTracksAndWait(mask);
 }
 void PumpProjectSession() {
+    if (auto& presets = s_preset_session.Get(); presets) {
+        if (presets->ReplyPending() &&
+            Comm::LinkSend(MSG_PRESET_STATUS, &presets->Status(), sizeof(PresetStatusMessage)) >= 0)
+            presets->ReplySent();
+        if (presets->EditReplyPending() &&
+            Comm::LinkSend(
+                MSG_PRESET_EDIT_SYNC, &presets->EditSync(), sizeof(PresetEditSyncMessage)) >= 0)
+            presets->EditReplySent();
+    }
     if (auto& pool = s_pool_session.Get();
         pool && pool->ReplyPending() &&
         Comm::LinkSend(MSG_POOL_STATUS, &pool->Status(), sizeof(PoolStatusMessage)) >= 0)
@@ -3814,10 +3885,12 @@ static void PublishVoiceSound(uint8_t track) {
     for (uint8_t t = 0; t < kNumTracks; ++t) {
         if (!(linked & (1u << t)))
             continue;
-        const auto* filter = SfzLoader::GetVoiceSoundFilter(t);
-        const auto* env = SfzLoader::GetVoiceEnv(t);
+        // The edited Track's Voice is what changed; republish every layer of each
+        // linked Track whose Preset references it, and no other layer.
+        const auto* filter = SfzLoader::GetVoiceSoundFilter(track);
+        const auto* env = SfzLoader::GetVoiceEnv(track);
         if (filter && env)
-            s_track_live_updates.Publish(ComposeTrackLive(t, *filter, *env));
+            PublishLayerLive(t, SfzLoader::LinkedLayers(track, t), *filter, *env);
     }
 }
 void OnAllocationOp(const AllocationOpMessage& request) {

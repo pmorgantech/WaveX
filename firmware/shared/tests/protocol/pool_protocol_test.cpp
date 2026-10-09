@@ -76,7 +76,7 @@ TEST(PoolProtocol, PageRequestAndPageRoundTrip) {
 }
 
 TEST(PoolProtocol, EveryOperationRoundTripsWithItsOwnFields) {
-    for (uint8_t op = POOL_ASSIGN; op <= POOL_NEW; ++op) {
+    for (uint8_t op = POOL_DUPLICATE; op <= POOL_NEW; ++op) {
         SCOPED_TRACE(op);
         auto m = Op(op);
         m.flags = POOL_CONFIRM;
@@ -98,23 +98,13 @@ TEST(PoolProtocol, EveryOperationRoundTripsWithItsOwnFields) {
     EXPECT_FALSE(IsValidPoolOp(m));
 }
 
+TEST(PoolProtocol, AssignAndUnassignAreRetiredSinceTracksBindPresets) {
+    // A Voice reaches a Track only through a Preset (protocol 21).
+    EXPECT_FALSE(IsValidPoolOp(Op(POOL_ASSIGN)));
+    EXPECT_FALSE(IsValidPoolOp(Op(POOL_UNASSIGN)));
+}
+
 TEST(PoolProtocol, RejectsFieldsAnOperationDoesNotUse) {
-    auto assign = Op(POOL_ASSIGN);
-    assign.dest_id = 41;  // the Track's current sound
-    EXPECT_TRUE(IsValidPoolOp(assign));
-    assign.track = 16;
-    EXPECT_FALSE(IsValidPoolOp(assign));
-    assign = Op(POOL_ASSIGN);
-    std::strcpy(assign.name, "X");
-    EXPECT_FALSE(IsValidPoolOp(assign));
-    assign = Op(POOL_ASSIGN);
-    assign.revision = 0;
-    EXPECT_FALSE(IsValidPoolOp(assign));
-
-    auto unassign = Op(POOL_UNASSIGN);
-    unassign.dest_id = 1;
-    EXPECT_FALSE(IsValidPoolOp(unassign));
-
     auto copy = Op(POOL_DUPLICATE);
     copy.dest = 3;  // onto itself
     EXPECT_FALSE(IsValidPoolOp(copy));

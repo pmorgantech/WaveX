@@ -496,9 +496,19 @@ Project
 | Voice instance | Callback-owned playback state admitted for one note (the engine object formerly called Voice). Never saved and never an editor target. |
 | Preset | The playable patch selected by a Track and by Program Change. Owns the drum/melodic type; Tracks and Pattern rows store none. |
 
-Until each stage lands, the code and the subsections below describe the
-**current Voice Pool implementation**. Its slot identity, revision and
-Pool command infrastructure carry over to the Voice Pool and Preset Pool.
+**Stage 6a (2026-10-09): Presets exist.** The Preset Pool (128 slots in
+SDRAM), `Track.preset_id`, Preset flattening into each Track's prepared keys
+(128 per Track), layer-keyed live edits, Program Change to Preset slots, the
+Project 3.2 format and protocol 21's Preset messages are built and host-tested.
+A Track no longer binds a Voice: the Voice editors address the bound Preset's
+first ref's Voice, and every path that used to bind a Voice makes a one-ref
+Preset (the interim bridge; the Preset UI is Stage 6b, Banks are 6c). The
+subsections below still describe the Voice Pool in terms of Tracks "referencing
+a Voice"; read that as "through a one-ref Preset" until they are revised.
+
+Until each remaining stage lands, the code and the subsections below describe
+the **Voice Pool implementation**. Its slot identity, revision and Pool
+command infrastructure carry over to the Voice Pool and Preset Pool.
 
 #### Current implementation: Voice Pool
 

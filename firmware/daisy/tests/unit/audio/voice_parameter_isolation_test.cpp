@@ -4,6 +4,7 @@
 #include "audio/voice_manager.hpp"
 #include <array>
 #include <cmath>
+#include <memory>
 
 namespace {
 using namespace WaveX::AudioEngine;
@@ -64,8 +65,9 @@ TEST_F(VoiceParameterIsolationTest, NewNotesUseTheirOwnTracksPitch) {
 TEST_F(VoiceParameterIsolationTest, PendingEditsForDifferentTracksBothReachSoundingVoices) {
     Trigger(0);
     Trigger(1);
+    auto storage = std::make_unique<TrackLiveUpdates::Storage>();
     TrackLiveUpdates updates;
-    updates.Init();
+    updates.Init(*storage);
     VoiceLiveParams params;
     params.track = 0;
     params.pitch_semitones = 7;
@@ -82,6 +84,111 @@ TEST_F(VoiceParameterIsolationTest, PendingEditsForDifferentTracksBothReachSound
     Pitch(0, 0);
     updates.ApplyTo(voices_);
     EXPECT_FLOAT_EQ(voices_.GetVoiceInstance(0).increment, 1.0f);
+}
+
+// A stacked Preset plays several layers on one Track; a live edit addressed to
+// (Track, layer) must move only the voice instances admitted from that layer.
+TEST_F(VoiceParameterIsolationTest, LiveEditsAreKeyedByTrackAndLayer) {
+    const auto trigger_layer = [&](uint8_t track, uint8_t layer, uint8_t note) {
+        VoiceTriggerParams params;
+        params.sample = sample_.data();
+        params.sample_frames = static_cast<uint32_t>(sample_.size());
+        params.track = track;
+        params.layer = layer;
+        params.note = note;
+        params.root_note = note;
+        params.attack_s = 0;
+        params.decay_s = 0;
+        params.sustain_level = 1;
+        voices_.Trigger(params);
+    };
+    trigger_layer(2, 0, 60);
+    trigger_layer(2, 1, 61);
+    trigger_layer(2, 1, 62);
+    trigger_layer(3, 1, 63);  // another Track's layer 1
+    for (uint8_t i = 0; i < 4; ++i)
+        ASSERT_EQ(voices_.GetVoiceInstance(i).layer, i == 0 ? 0 : 1);
+    VoiceLiveParams params;
+    params.track = 2;
+    params.layer = 1;
+    params.pitch_semitones = 12;
+    voices_.ApplyLiveParams(PreparedVoiceLiveParams{params});
+    EXPECT_FLOAT_EQ(voices_.GetVoiceInstance(0).increment, 1.0f);  // Track 2, layer 0
+    EXPECT_FLOAT_EQ(voices_.GetVoiceInstance(1).increment, 2.0f);
+    EXPECT_FLOAT_EQ(voices_.GetVoiceInstance(2).increment, 2.0f);
+    EXPECT_FLOAT_EQ(voices_.GetVoiceInstance(3).increment, 1.0f);  // Track 3, layer 1
+    // Layer 0xFF addresses every layer of the Track.
+    params.layer = 0xFF;
+    params.pitch_semitones = -12;
+    voices_.ApplyLiveParams(PreparedVoiceLiveParams{params});
+    for (uint8_t i = 0; i < 3; ++i)
+        EXPECT_FLOAT_EQ(voices_.GetVoiceInstance(i).increment, 0.5f) << int(i);
+    EXPECT_FLOAT_EQ(voices_.GetVoiceInstance(3).increment, 1.0f);
+}
+
+TEST_F(VoiceParameterIsolationTest, PendingEditsForDifferentLayersOfOneTrackBothArrive) {
+    const auto trigger_layer = [&](uint8_t layer) {
+        VoiceTriggerParams params;
+        params.sample = sample_.data();
+        params.sample_frames = static_cast<uint32_t>(sample_.size());
+        params.track = 4;
+        params.layer = layer;
+        params.note = 60;
+        params.root_note = 60;
+        params.attack_s = 0;
+        params.decay_s = 0;
+        params.sustain_level = 1;
+        voices_.Trigger(params);
+    };
+    trigger_layer(0);
+    trigger_layer(5);
+    auto storage = std::make_unique<TrackLiveUpdates::Storage>();
+    TrackLiveUpdates updates;
+    updates.Init(*storage);
+    VoiceLiveParams params;
+    params.track = 4;
+    params.layer = 0;
+    params.pitch_semitones = 12;
+    updates.Publish(params);
+    params.layer = 5;
+    params.pitch_semitones = -12;
+    updates.Publish(params);  // must not replace layer 0's unconsumed update
+    params.layer = 8;         // no such layer: ignored, never wraps onto another
+    params.pitch_semitones = 7;
+    updates.Publish(params);
+    updates.ApplyTo(voices_);
+    EXPECT_FLOAT_EQ(voices_.GetVoiceInstance(0).increment, 2.0f);
+    EXPECT_FLOAT_EQ(voices_.GetVoiceInstance(1).increment, 0.5f);
+    // Nothing is pending now; a second block must not reapply stale values.
+    Pitch(4, 0);
+    updates.ApplyTo(voices_);
+    EXPECT_FLOAT_EQ(voices_.GetVoiceInstance(0).increment, 1.0f);
+}
+
+TEST_F(VoiceParameterIsolationTest, PublishingToEveryLayerReachesAllOfThem) {
+    auto storage = std::make_unique<TrackLiveUpdates::Storage>();
+    TrackLiveUpdates unattached;
+    VoiceLiveParams params;
+    params.track = 1;
+    unattached.Publish(params);  // no storage yet: harmless
+    unattached.ApplyTo(voices_);
+    TrackLiveUpdates updates;
+    updates.Init(*storage);
+    for (uint8_t layer: {uint8_t{0}, uint8_t{3}, uint8_t{7}}) {
+        VoiceTriggerParams t;
+        t.sample = sample_.data();
+        t.sample_frames = static_cast<uint32_t>(sample_.size());
+        t.track = 1;
+        t.layer = layer;
+        t.note = 60;
+        t.root_note = 60;
+        voices_.Trigger(t);
+    }
+    params.pitch_semitones = 12;  // layer defaults to 0xFF: every layer
+    updates.Publish(params);
+    updates.ApplyTo(voices_);
+    for (uint8_t i = 0; i < 3; ++i)
+        EXPECT_FLOAT_EQ(voices_.GetVoiceInstance(i).increment, 2.0f) << int(i);
 }
 
 TEST_F(VoiceParameterIsolationTest, PreparedUpdateOwnsMatchingSettingsAndPitch) {
@@ -103,13 +210,14 @@ TEST_F(VoiceParameterIsolationTest, PreparedUpdateOwnsMatchingSettingsAndPitch) 
 }
 
 TEST_F(VoiceParameterIsolationTest, MailboxResetDiscardsStalePreparedPitch) {
+    auto storage = std::make_unique<TrackLiveUpdates::Storage>();
     TrackLiveUpdates updates;
-    updates.Init();
+    updates.Init(*storage);
     VoiceLiveParams params;
     params.track = 0;
     params.pitch_semitones = 12;
     updates.Publish(params);
-    updates.Init();
+    updates.Init(*storage);
     updates.ApplyTo(voices_);
     Trigger(0);
     EXPECT_FLOAT_EQ(voices_.GetVoiceInstance(0).increment, 1.f);

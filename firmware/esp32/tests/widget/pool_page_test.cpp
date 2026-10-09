@@ -31,6 +31,9 @@ PoolPageReqMessage page_query;
 std::vector<PoolOpMessage> ops;
 PoolStatusMessage pool_status;
 bool pool_status_ready = false;
+std::vector<PresetOpMessage> preset_ops;
+PresetStatusMessage preset_status;
+bool preset_status_ready = false;
 BankOpMessage bank_query;
 std::vector<BankExportMessage> exports;
 BankStatusMessage bank_status;
@@ -69,6 +72,10 @@ void Bind(uint8_t track, uint8_t slot) {
     bindings[track] = TrackBindingMessage(track, TRACK_BINDING_PATCH);
     std::snprintf(bindings[track].name, sizeof(bindings[track].name), "%s", pool[slot].name);
     bindings[track].pool_slot = slot;
+    // The interim Preset the Daisy made for this Track (Stage 6a bridge).
+    bindings[track].preset_slot = static_cast<uint8_t>(slot + 20);
+    bindings[track].preset_id = 700u + track;
+    bindings[track].preset_revision = 2;
 }
 // The Daisy answers the newest Pool command.
 void Answer(uint8_t error = POOL_OK, uint8_t slot = 0xFF) {
@@ -79,6 +86,16 @@ void Answer(uint8_t error = POOL_OK, uint8_t slot = 0xFF) {
     pool_status.error = error;
     pool_status.slot = slot;
     pool_status_ready = true;
+    ++generation;
+}
+// The Daisy answers the newest Preset command.
+void AnswerPreset(uint8_t error = PRESET_OK) {
+    ASSERT_FALSE(preset_ops.empty());
+    preset_status = PresetStatusMessage{};
+    preset_status.request_id = preset_ops.back().request_id;
+    preset_status.op = preset_ops.back().op;
+    preset_status.error = error;
+    preset_status_ready = true;
     ++generation;
 }
 class Root : public wavex_ui::UIPage {
@@ -117,8 +134,10 @@ class PoolPageTest : public ::testing::Test {
         Bind(1, 4);
         generation = 1;
         ops.clear();
+        preset_ops.clear();
         exports.clear();
         pool_status_ready = false;
+        preset_status_ready = false;
         bank_status = BankStatusMessage{};
         bank_status.revision = 7;
         bank_status.loaded = 1;
@@ -185,6 +204,16 @@ bool inter_mcu_get_pool_status(PoolStatusMessage* out) {
     *out = pool_status;
     return pool_status_ready;
 }
+esp_err_t inter_mcu_send_preset_op(const PresetOpMessage& request) {
+    if (!IsValidPresetOp(request))
+        return -1;
+    preset_ops.push_back(request);
+    return ESP_OK;
+}
+bool inter_mcu_get_preset_status(PresetStatusMessage* out) {
+    *out = preset_status;
+    return preset_status_ready;
+}
 esp_err_t inter_mcu_send_bank_op(const BankOpMessage& request) {
     bank_query = request;
     return ESP_OK;
@@ -248,16 +277,19 @@ TEST_F(PoolPageTest, ReadsThePageAndAssignsThroughATrackPickerThatNamesWhatItRep
     EXPECT_EQ(Label(5), "Assign to T3");
     Preview("WAVEX_POOL_ASSIGN_PREVIEW");
     Press(5);
-    ASSERT_EQ(ops.size(), 1u);
-    EXPECT_EQ(ops[0].op, POOL_ASSIGN);
-    EXPECT_EQ(ops[0].slot, 4);
-    EXPECT_EQ(ops[0].id, 105u);
-    EXPECT_EQ(ops[0].revision, 3u);
-    EXPECT_EQ(ops[0].track, 2);
-    EXPECT_EQ(ops[0].dest_id, 0u);
-    EXPECT_EQ(ops[0].flags, 0);
+    // A Track plays a Preset: Assign is a New Preset from the Voice, bound to the
+    // Track, in one command (the Voices page's Stage 6a bridge).
+    EXPECT_TRUE(ops.empty());
+    ASSERT_EQ(preset_ops.size(), 1u);
+    EXPECT_EQ(preset_ops[0].op, PRESET_NEW);
+    EXPECT_EQ(preset_ops[0].voice, 4);
+    EXPECT_EQ(preset_ops[0].track, 2);
+    EXPECT_EQ(preset_ops[0].track_id, 0u);
+    EXPECT_EQ(preset_ops[0].dest, PRESET_FIRST_FREE);
+    EXPECT_EQ(preset_ops[0].flags, 0);
+    EXPECT_STREQ(preset_ops[0].name, "");  // the Daisy names it after the Voice
     EXPECT_TRUE(Has("poolpending=1"));
-    Answer();
+    AnswerPreset();
     Advance(5);
     EXPECT_TRUE(Has("poolpending=0"));
     EXPECT_TRUE(Has("poolready=1")) << State();
@@ -267,12 +299,13 @@ TEST_F(PoolPageTest, ReadsThePageAndAssignsThroughATrackPickerThatNamesWhatItRep
     Command("TRACK 7");
     EXPECT_EQ(Label(5), "Replace on T7");
     Press(5);
-    ASSERT_EQ(ops.size(), 2u);
-    EXPECT_EQ(ops[1].op, POOL_ASSIGN);
-    EXPECT_EQ(ops[1].track, 6);
-    EXPECT_EQ(ops[1].dest_id, 101u);
-    EXPECT_EQ(ops[1].flags, POOL_CONFIRM);
-    Answer();
+    ASSERT_EQ(preset_ops.size(), 2u);
+    EXPECT_EQ(preset_ops[1].op, PRESET_NEW);
+    EXPECT_EQ(preset_ops[1].voice, 4);
+    EXPECT_EQ(preset_ops[1].track, 6);
+    EXPECT_EQ(preset_ops[1].track_id, 706u);  // the Preset T7 plays now
+    EXPECT_EQ(preset_ops[1].flags, PRESET_CONFIRM);
+    AnswerPreset();
     Advance(5);
 
     // T2 already plays Rhodes: the same key unassigns it.
@@ -280,9 +313,13 @@ TEST_F(PoolPageTest, ReadsThePageAndAssignsThroughATrackPickerThatNamesWhatItRep
     Command("TRACK 2");
     EXPECT_EQ(Label(5), "Unassign T2");
     Press(5);
-    ASSERT_EQ(ops.size(), 3u);
-    EXPECT_EQ(ops[2].op, POOL_UNASSIGN);
-    EXPECT_EQ(ops[2].track, 1);
+    ASSERT_EQ(preset_ops.size(), 3u);
+    EXPECT_EQ(preset_ops[2].op, PRESET_UNASSIGN);
+    EXPECT_EQ(preset_ops[2].track, 1);
+    EXPECT_EQ(preset_ops[2].slot, 24);  // the Preset slot the binding reports
+    EXPECT_EQ(preset_ops[2].id, 701u);
+    EXPECT_EQ(preset_ops[2].revision, 2u);
+    EXPECT_TRUE(ops.empty());  // no Voice Pool command carries an Assign any more
 }
 
 TEST_F(PoolPageTest, MoveToAnEmptySlotAndCopyOverASoundAfterConfirmation) {

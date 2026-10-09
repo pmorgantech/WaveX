@@ -4,6 +4,7 @@
 
 #include "audio/arp_config.hpp"
 #include "audio/note_policy.hpp"
+#include "audio/preset.hpp"
 #include "audio/track_mix.hpp"
 #include "audio/voice_pool_limits.hpp"
 #include "sequencer/pattern_data.hpp"
@@ -35,10 +36,15 @@ struct ProjectSample {
 struct ProjectVoice {
     char path[Protocol::BROWSE_PATH_MAX]{};  // one snapshot per working sound, assigned or not
 };
+// One Preset Pool slot: its refs name Voice Pool slots (durable table indexes).
+struct ProjectPreset {
+    bool used = false;
+    Preset preset;
+};
 struct ProjectTrack {
     Allocation::Override allocation;
     Arp::Config arp;
-    uint8_t voice = kNoVoice;  // durable table index, never a runtime ID
+    uint8_t preset = kNoPreset;  // durable Preset slot, never a runtime ID
     uint8_t midi_in = Protocol::TRACK_MIDI_IN_OMNI;
     uint8_t poly_limit = 0, priority = 0;
     bool program_change = true;
@@ -81,6 +87,7 @@ struct Project {
     Protocol::GlobalLfoSettings global_lfo;
     float master_gain = 1;
     ProjectVoice voices[kVoicePoolCapacity]{};
+    ProjectPreset presets[kPresetPoolCapacity]{};
     uint16_t sample_count = 0;
     ProjectSample samples[kMaxProjectSamples]{};
     ProjectTrack tracks[kMaxTracks]{};

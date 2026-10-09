@@ -4,6 +4,7 @@
 #include "audio/sequencer_voice_map.hpp"
 #include "audio/voice.hpp"
 #include "audio/voice_sound_undo.hpp"
+#include "preset_test_support.hpp"
 #include <array>
 #include <cmath>
 using namespace WaveX::AudioEngine;
@@ -177,7 +178,7 @@ TEST_F(VoiceLiveTest, PreparedMapRetainsActualNoteWhenKeyTrackingStartsDisabled)
     SampleResolver resolver{
         &ref, [](const void* c, uint16_t) { return *static_cast<const SampleRef*>(c); }};
     SequencerVoiceMap map;
-    map.PrepareTrack(0, ins, resolver);
+    TestSupport::PrepareOneRef(map, 0, ins, resolver);
     VoiceTriggerParams p[4];
     ASSERT_EQ(map.Resolve(0, 72, 127, p), 1);
     vm.Trigger(p[0]);

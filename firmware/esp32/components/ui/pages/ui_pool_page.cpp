@@ -6,6 +6,7 @@
 #include "debug/console_command.h"
 #include "inter_mcu.h"
 #include "ui/current_track.h"
+#include "ui/preset_bridge.h"
 #include "ui/ui_bank_grid_page.h"
 #include "ui/ui_navigator.h"
 
@@ -60,6 +61,30 @@ const char* errorText(uint8_t error) {
             return "Audio stop was not acknowledged. Nothing changed.";
         case POOL_NO_MEMORY:
             return "Sample memory is unavailable on this boot.";
+        default:
+            return "The audio engine refused the command.";
+    }
+}
+const char* presetErrorText(uint8_t error) {
+    switch (error) {
+        case PRESET_BUSY:
+            return "Another Bank, Project or card operation is busy. Try again when it finishes.";
+        case PRESET_STALE:
+            return "The Track or sound changed. Review them and try again.";
+        case PRESET_EMPTY_SLOT:
+            return "That Preset is gone.";
+        case PRESET_FULL:
+            return "All 128 Preset slots are in use.";
+        case PRESET_CONFIRM_REQUIRED:
+            return "That needs confirmation.";
+        case PRESET_AUDIO_BUSY:
+            return "Audio stop was not acknowledged. Nothing changed.";
+        case PRESET_NO_MEMORY:
+            return "Preset memory is unavailable on this boot.";
+        case PRESET_TOO_MANY_KEYS:
+            return "That sound has too many zones to play on a Track.";
+        case PRESET_BAD_REF:
+            return "That sound is not available.";
         default:
             return "The audio engine refused the command.";
     }
@@ -339,9 +364,13 @@ void UIPoolPage::service() {
             UINavigator::instance().refreshSoftkeys();
     }
     PoolStatusMessage status;
-    if (pending_id_ && inter_mcu_get_pool_status(&status) && status.request_id == pending_id_ &&
-        status.op == pending_op_)
+    if (pending_id_ && !pending_preset_ && inter_mcu_get_pool_status(&status) &&
+        status.request_id == pending_id_ && status.op == pending_op_)
         finished(status);
+    PresetStatusMessage preset_status;
+    if (pending_id_ && pending_preset_ && inter_mcu_get_preset_status(&preset_status) &&
+        preset_status.request_id == pending_id_ && preset_status.op == pending_op_)
+        finishedPreset(preset_status);
     if (pending_id_ && since(pending_at_) > kPendingMs) {
         pending_id_ = 0;
         setMessage("Command not confirmed. Review the sounds and Tracks before retrying.");
@@ -396,21 +425,32 @@ void UIPoolPage::serviceExport() {
     }
 }
 
+void UIPoolPage::finishedPreset(const PresetStatusMessage& status) {
+    pending_id_ = 0;
+    pending_preset_ = false;
+    const bool ok = status.error == PRESET_OK;
+    page_generation_.fill(0);  // re-read: the Tracks playing each sound moved
+    inter_mcu_request_track_binding(0xFF);
+    bindings_at_ = lv_tick_get();
+    char text[sizeof(message_)];
+    if (status.op == PRESET_UNASSIGN)
+        std::snprintf(text,
+                      sizeof(text),
+                      "%s",
+                      ok ? "Unassigned; the sound stays here." : presetErrorText(status.error));
+    else
+        std::snprintf(text, sizeof(text), "%s", ok ? "Assigned." : presetErrorText(status.error));
+    setMessage(text);
+    UINavigator::instance().refreshSoftkeys();
+}
+
 void UIPoolPage::finished(const PoolStatusMessage& status) {
     pending_id_ = 0;
+    pending_preset_ = false;
     const bool ok = status.error == POOL_OK;
     page_generation_.fill(0);  // re-read; the generation moved
     char text[sizeof(message_)];
     switch (status.op) {
-        case POOL_ASSIGN:
-            std::snprintf(text, sizeof(text), "%s", ok ? "Assigned." : errorText(status.error));
-            break;
-        case POOL_UNASSIGN:
-            std::snprintf(text,
-                          sizeof(text),
-                          "%s",
-                          ok ? "Unassigned; the sound stays here." : errorText(status.error));
-            break;
         case POOL_DUPLICATE:
             if (ok)
                 std::snprintf(text, sizeof(text), "Copied to slot %u.", status.slot + 1u);
@@ -433,7 +473,7 @@ void UIPoolPage::finished(const PoolStatusMessage& status) {
             std::snprintf(text, sizeof(text), "%s", ok ? "Done." : errorText(status.error));
     }
     setMessage(text);
-    if (ok && status.slot < kSlots && status.op != POOL_ASSIGN && status.op != POOL_UNASSIGN)
+    if (ok && status.slot < kSlots)
         focus(status.slot);
     UINavigator::instance().refreshSoftkeys();
 }
@@ -605,7 +645,10 @@ size_t UIPoolPage::detailText(char* out, size_t cap) const {
                                      entry.name,
                                      focus_ + 1u);
             if (entry.tracks) {
-                n += std::snprintf(out + n, cap - n, "\nBecome empty:");
+                // Presets that name the sound lose it (their other layers stay); a
+                // Track whose Preset has nothing else to play falls silent.
+                n += std::snprintf(
+                    out + n, cap - n, "\nTheir Presets lose this sound; may fall silent:");
                 n = tracks(entry.tracks, n);
             }
             return n;
@@ -714,6 +757,9 @@ void UIPoolPage::send(PoolOpMessage& request, const char* doing) {
     UINavigator::instance().refreshSoftkeys();
 }
 
+// A Track plays a Preset, not a Voice: Assign makes a one-ref Preset named after
+// the sound and binds it (Stage 6a bridge, ui/preset_bridge.h); Unassign leaves
+// the Track empty. The picker has already named what the Track plays now.
 void UIPoolPage::sendAssign() {
     if (!ready() || !occupied(focus_))
         return;
@@ -721,22 +767,41 @@ void UIPoolPage::sendAssign() {
     const uint32_t current = trackSound(track_, &current_known);
     if (!current_known)
         return;
+    TrackBindingMessage binding;
+    const bool have_binding = inter_mcu_get_track_binding(track_, &binding);
     const auto& entry = slots_[focus_];
-    PoolOpMessage request;
-    request.slot = focus_;
-    request.id = entry.id;
-    request.revision = entry.revision;
-    request.track = track_;
     if (current == entry.id) {
-        request.op = POOL_UNASSIGN;
-        send(request, "Unassigning...");
+        PresetOpMessage request;
+        if (!have_binding || !PresetBridge::UnassignTrack(nextId(), track_, binding, &request)) {
+            setMessage("That Track's Preset is not known yet. Try again.");
+            mode_ = Mode::Browse;
+            render();
+            UINavigator::instance().refreshSoftkeys();
+            return;
+        }
+        sendPreset(request, "Unassigning...");
         return;
     }
-    request.op = POOL_ASSIGN;
-    request.dest_id = current;
-    if (current)
-        request.flags = POOL_CONFIRM;  // the picker named the sound it replaces
-    send(request, "Assigning...");
+    auto request =
+        PresetBridge::AssignVoice(nextId(), focus_, track_, have_binding ? &binding : nullptr);
+    sendPreset(request, "Assigning...");
+}
+
+void UIPoolPage::sendPreset(PresetOpMessage& request, const char* doing) {
+    if (!request.request_id)
+        request.request_id = nextId();
+    if (inter_mcu_send_preset_op(request) != ESP_OK) {
+        setMessage("Link busy, or the command was invalid. Try again.");
+    } else {
+        pending_id_ = request.request_id;
+        pending_op_ = request.op;
+        pending_preset_ = true;
+        pending_at_ = lv_tick_get();
+        setMessage(doing);
+    }
+    mode_ = Mode::Browse;
+    render();
+    UINavigator::instance().refreshSoftkeys();
 }
 
 void UIPoolPage::sendCopy(bool confirmed) {

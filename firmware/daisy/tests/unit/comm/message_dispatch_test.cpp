@@ -1157,6 +1157,53 @@ TEST_F(MessageDispatchTest, PoolCommandsAndPageReadsReachTheEngineEvenWhileJobsR
     EXPECT_EQ(GetDispatchRecord().pool_pages[0].page, POOL_PAGES - 1);
 }
 
+TEST_F(MessageDispatchTest, PresetCommandsPagesAndEditsReachTheEngineAsCompleteValidPayloads) {
+    PresetOpMessage op;
+    op.request_id = 1;
+    op.op = PRESET_RENAME;
+    op.slot = 127;
+    op.id = 9;
+    op.revision = 2;
+    std::strcpy(op.name, "Strings");
+    const auto* bytes = reinterpret_cast<const uint8_t*>(&op);
+    for (size_t size = 0; size < sizeof(op); ++size)
+        ProcessInterMcuMessage(MSG_PRESET_OP, 1, bytes, size);
+    EXPECT_TRUE(GetDispatchRecord().preset_ops.empty());
+    op.dest = 1;  // Rename takes no destination
+    Dispatch(MSG_PRESET_OP, op);
+    EXPECT_TRUE(GetDispatchRecord().preset_ops.empty());
+    op.dest = 0;
+    // Busy owners answer through the Preset status, not by dropping the frame.
+    GetDispatchRecord().bank_busy = true;
+    GetDispatchRecord().project_busy = true;
+    Dispatch(MSG_PRESET_OP, op);
+    ASSERT_EQ(GetDispatchRecord().preset_ops.size(), 1u);
+    EXPECT_STREQ(GetDispatchRecord().preset_ops[0].name, "Strings");
+
+    PresetPageReqMessage page;
+    page.request_id = 2;
+    page.page = PRESET_PAGES;
+    Dispatch(MSG_PRESET_PAGE_REQ, page);
+    EXPECT_TRUE(GetDispatchRecord().preset_pages.empty());
+    page.page = PRESET_PAGES - 1;
+    Dispatch(MSG_PRESET_PAGE_REQ, page);
+    ASSERT_EQ(GetDispatchRecord().preset_pages.size(), 1u);
+
+    PresetEditOpMessage edit;
+    edit.request_id = 3;
+    edit.op = PRESET_EDIT_SET_TYPE;
+    edit.slot = 4;
+    edit.id = 7;
+    edit.revision = 1;
+    edit.type = 9;  // neither melodic nor drum
+    Dispatch(MSG_PRESET_EDIT_OP, edit);
+    EXPECT_TRUE(GetDispatchRecord().preset_edits.empty());
+    edit.type = PRESET_TYPE_DRUM;
+    Dispatch(MSG_PRESET_EDIT_OP, edit);
+    ASSERT_EQ(GetDispatchRecord().preset_edits.size(), 1u);
+    EXPECT_EQ(GetDispatchRecord().preset_edits[0].type, PRESET_TYPE_DRUM);
+}
+
 TEST_F(MessageDispatchTest, AllocationEditsReachEngineOnlyAsCompletePayloadsOutsideProjectLease) {
     AllocationOpMessage op;
     op.request_id = 1;

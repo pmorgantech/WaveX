@@ -216,6 +216,15 @@ void OnPoolOp(const WaveX::Protocol::PoolOpMessage& m) {
 void OnPoolPageReq(const WaveX::Protocol::PoolPageReqMessage& m) {
     WaveX::Test::GetDispatchRecord().pool_pages.push_back(m);
 }
+void OnPresetOp(const WaveX::Protocol::PresetOpMessage& m) {
+    WaveX::Test::GetDispatchRecord().preset_ops.push_back(m);
+}
+void OnPresetPageReq(const WaveX::Protocol::PresetPageReqMessage& m) {
+    WaveX::Test::GetDispatchRecord().preset_pages.push_back(m);
+}
+void OnPresetEditOp(const WaveX::Protocol::PresetEditOpMessage& m) {
+    WaveX::Test::GetDispatchRecord().preset_edits.push_back(m);
+}
 bool ProjectBusy() {
     return WaveX::Test::GetDispatchRecord().project_busy;
 }

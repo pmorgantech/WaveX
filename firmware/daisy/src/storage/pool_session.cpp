@@ -5,15 +5,6 @@
 namespace WaveX::Storage {
 using namespace Protocol;
 using namespace AudioEngine;
-namespace {
-uint16_t TracksPlaying(uint32_t id) {
-    uint16_t tracks = 0;
-    for (uint8_t t = 0; id && t < kNumTracks; ++t)
-        if (SfzLoader::TrackVoiceId(t) == id)
-            tracks |= static_cast<uint16_t>(1u << t);
-    return tracks;
-}
-}  // namespace
 PoolSession::PoolSession(SampleMemMgr& memory, SamplePool& pool, Boundary boundary)
     : memory_(memory), pool_(pool), boundary_(boundary) {}
 
@@ -33,7 +24,7 @@ void PoolSession::Page(uint32_t request_id, uint8_t page, PoolPageMessage& out) 
         auto& entry = out.entries[i];
         entry.id = record.id;
         entry.revision = record.revision;
-        entry.tracks = TracksPlaying(record.id);
+        entry.tracks = SfzLoader::VoiceUsers(record.id);
         entry.mode = record.sound.mode == VoiceMode::Drum ? POOL_MODE_KIT : POOL_MODE_KEYS;
         for (const auto& zone: record.sound.osc.zones)
             entry.zones = static_cast<uint8_t>(entry.zones + zone.in_use);
@@ -87,9 +78,8 @@ uint8_t PoolSession::Run(const PoolOpMessage& m) {
     }
     switch (m.op) {
         case POOL_ASSIGN:
-            return Assign(m);
         case POOL_UNASSIGN:
-            return Unassign(m);
+            return POOL_STALE;  // retired: Tracks bind Presets (MSG_PRESET_OP)
         case POOL_DUPLICATE:
             return Duplicate(m);
         case POOL_MOVE:
@@ -118,38 +108,9 @@ uint8_t PoolSession::Run(const PoolOpMessage& m) {
     }
 }
 
-uint8_t PoolSession::Assign(const PoolOpMessage& m) {
-    const uint32_t current = SfzLoader::TrackVoiceId(m.track);
-    if (current != m.dest_id)
-        return POOL_STALE;
-    if (current == m.id)
-        return POOL_OK;  // already playing it
-    if (current && !(m.flags & POOL_CONFIRM))
-        return POOL_CONFIRM_REQUIRED;
-    const auto tracks = static_cast<uint16_t>(1u << m.track);
-    if (!Stop(tracks))
-        return POOL_AUDIO_BUSY;
-    if (!SfzLoader::AssignVoice(pool_, m.track, m.id, m.revision))
-        return POOL_STALE;
-    status_.tracks = tracks;
-    return POOL_OK;
-}
-
-uint8_t PoolSession::Unassign(const PoolOpMessage& m) {
-    if (SfzLoader::TrackVoiceId(m.track) != m.id)
-        return POOL_STALE;
-    const auto tracks = static_cast<uint16_t>(1u << m.track);
-    if (!Stop(tracks))
-        return POOL_AUDIO_BUSY;
-    if (!SfzLoader::AssignVoice(pool_, m.track, 0, 0))
-        return POOL_STALE;
-    status_.tracks = tracks;
-    return POOL_OK;
-}
-
-// Into an occupied slot the copy replaces that sound, and the Tracks that
-// played it play the copy: Tracks keep their slot numbers, as for a Bank
-// Replace. The replaced sound's unshared samples are freed.
+// Into an occupied slot the copy replaces that sound, and the Presets that
+// named it play the copy: their refs name the slot, as for a Bank Replace. The
+// replaced sound's unshared samples are freed.
 uint8_t PoolSession::Duplicate(const PoolOpMessage& m) {
     const auto* live = SfzLoader::WorkingVoices();
     uint8_t dest = m.dest;
@@ -164,13 +125,10 @@ uint8_t PoolSession::Duplicate(const PoolOpMessage& m) {
         if (occupant.id) {
             if (!(m.flags & POOL_CONFIRM))
                 return POOL_CONFIRM_REQUIRED;
-            const uint16_t tracks = TracksPlaying(occupant.id);
+            const uint16_t tracks = SfzLoader::VoiceUsers(occupant.id);
             if (!Stop(tracks))
                 return POOL_AUDIO_BUSY;
-            for (uint8_t t = 0; t < kNumTracks; ++t)
-                if (tracks & (1u << t))
-                    SfzLoader::AssignVoice(pool_, t, 0, 0);
-            SfzLoader::RemoveVoice(pool_, memory_, occupant.id, occupant.revision);
+            SfzLoader::RemoveVoice(pool_, memory_, occupant.id, occupant.revision, true);
             status_.tracks = tracks;
         }
     }
@@ -178,22 +136,19 @@ uint8_t PoolSession::Duplicate(const PoolOpMessage& m) {
     if (!status_.id)
         return POOL_FULL;  // unreachable after the checks above
     status_.slot = live->Slot(status_.id);
-    const auto* copy = live->Find(status_.id);
-    for (uint8_t t = 0; t < kNumTracks; ++t)
-        if (status_.tracks & (1u << t))
-            SfzLoader::AssignVoice(pool_, t, copy->id, copy->revision);
+    SfzLoader::TracksRebound(pool_, status_.tracks);
     return POOL_OK;
 }
 
 uint8_t PoolSession::Remove(const PoolOpMessage& m) {
     if (!(m.flags & POOL_CONFIRM))
         return POOL_CONFIRM_REQUIRED;
-    const uint16_t tracks = TracksPlaying(m.id);
+    // Presets that reference the Voice lose those refs (the UI asked first); the
+    // Tracks playing them stop and fall silent unless another ref sounds.
+    const uint16_t tracks = SfzLoader::VoiceUsers(m.id);
     if (!Stop(tracks))
         return POOL_AUDIO_BUSY;
-    for (uint8_t t = 0; t < kNumTracks; ++t)
-        if (tracks & (1u << t))
-            SfzLoader::AssignVoice(pool_, t, 0, 0);
+    SfzLoader::ClearVoiceReferences(pool_, m.slot);
     if (!SfzLoader::RemoveVoice(pool_, memory_, m.id, m.revision))
         return POOL_STALE;
     status_.tracks = tracks;

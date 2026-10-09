@@ -294,10 +294,10 @@ complete Phase 2 gate remain separate checks.
 | WXCF file type | Format | Version written | Readers accept |
 |---|---|---|---|
 | 1 | Voice (`.wxv`) | 2.0 | 2.0 and later 2.x |
-| 6 | Project | 3.1 | 3.1 only |
+| 6 | Project | 3.2 | 3.2 only |
 | 7 | Bank (`.wxb`) | 2.0 | 2.0 and later 2.x |
 
-Stage 4 reset the Pattern file (type 5) to 2.0 and the Project to 3.1: drum steps carry a pad mask with per-pad velocities and the per-row melodic flag is gone. Pattern 2.0 is the only Pattern version read. The WAV sample sidecar keeps its version. The 1.x read-compatibility code is deleted: the retired OSC2 chunk, the legacy ARP chunk, the ignored oscillator type and mix bytes, and the short FILT/LFO/oscillator-header forms. Chunk ids 0x11 and 0x42 stay retired and are skipped like any unknown chunk. The chunk table:
+Stage 4 reset the Pattern file (type 5) to 2.0 and the Project to 3.1: drum steps carry a pad mask with per-pad velocities and the per-row melodic flag is gone. Stage 6a reset the Project again, to 3.2: Tracks bind Preset slots and the Preset Pool is stored (see [Project persistence](project-persistence.md#file-transaction)). Pattern 2.0 is the only Pattern version read. The WAV sample sidecar keeps its version. The 1.x read-compatibility code is deleted: the retired OSC2 chunk, the legacy ARP chunk, the ignored oscillator type and mix bytes, and the short FILT/LFO/oscillator-header forms. Chunk ids 0x11 and 0x42 stay retired and are skipped like any unknown chunk. The chunk table:
 
 | chunk | payload | status |
 |---|---|---|
@@ -408,7 +408,7 @@ Every machine surveyed (Digitakt's 128-Sound pool, Octatrack's 128 Flex slots, E
 - **Shape**: 128 slots, each empty or one embedded Voice — the same chunk stream as a `.wxv`, nested under a per-slot `INST` chunk, so the two readers are one reader. Samples are referenced by card path, as in `.wxv`. `file_type` is allocated in `wxcf.hpp` alongside the others.
 - **Residency**: only the Bank's *index* (128 × name/tags/offset, ~5 KB) is resident; an Instrument's chunk is read when its slot is imported into the Pool. Its Samples come from the Pool, so switching between Instruments of one Bank loads only the Samples not already resident — this is the workload the 1024-entry Pool (§4) is sized for. (A "Preload Bank samples" action existed until 2026-10-07; Replace complete set now loads a whole Bank.)
 - **Operations** (`MSG_BANK_OP`): open, new, save copy, store Track → slot *n*, clear slot *n*; slot copy/move (`MSG_BANK_SLOT_OP`); import into the Pool (`MSG_BANK_IMPORT`) and Save as Bank (`MSG_BANK_EXPORT`). Selected-Track recall and `PRELOAD` are retired. Status via `MSG_BANK_STATUS` with the same progress shape as `MSG_VOICE_STATUS`.
-- **Program Change** (revised 2026-10-07): MIDI PC *n* on a Track's `midi_in` channel points that Track at resident Instrument Pool slot *n* when `Track::program_change` is on (default on), with no card access. It replaces without a dialog — the message *is* the instruction, addressed by the user's own routing — and stops only the Tracks that change sound. Bank Select is retired. See [Bank persistence](bank-persistence.md#midi-program-change-resident-pool-slots-2026-10-07).
+- **Program Change** (revised 2026-10-07; Preset slots since Stage 6a): MIDI PC *n* on a Track's `midi_in` channel points that Track at resident **Preset** Pool slot *n* (a Track binds a Preset, never a Voice) when `Track::program_change` is on (default on), with no card access. It replaces without a dialog — the message *is* the instruction, addressed by the user's own routing — and stops only the Tracks that change sound. Bank Select is retired. See [Bank persistence](bank-persistence.md#midi-program-change-resident-pool-slots-2026-10-07).
 - **Not** an owner: a Bank never plays. The 16 Tracks hold copies. Editing a Track's Voice does not write back to the Bank until `STORE_TRACK`; that is what makes "tweak, compare, keep or discard" safe.
 - **Location**: `0:/wavex/banks/<name>.wxb`. "Save with samples" copies referenced WAVs into `banks/<name>/samples/` and rewrites each Zone path to that fixed card location. Copy the `.wxb` and its same-named folder together to the same WaveX layout on another card.
 

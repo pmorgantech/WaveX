@@ -32,8 +32,8 @@ changed Track schedules; the post-step visibility boundary remains unchanged.
 Pattern WXCF schema 2.0 uses 51-byte step records (note lanes plus a kit pad
 mask and per-pad velocities) and has no row melodic flag; Project 3.1 embeds the
 same records. Older Pattern and Project versions are refused. Whether a row
-plays note lanes or kit pads is decided by the bound Voice's mode (a keyboard
-Voice plays lanes, a kit plays pads), so switching a Track's Voice changes the
+plays note lanes or kit pads is decided by the bound Preset's type (a melodic
+Preset plays lanes, a drum Preset plays pads; Project 3.2), so switching a Track's Preset changes the
 row's view without losing either representation. Hidden steps are saved too.
 Voice/Track polyphony remains separate from Pattern data.
 

@@ -97,6 +97,15 @@ void inter_mcu_store_pool_page(const WaveX::Protocol::PoolPageMessage& page) {
 void inter_mcu_store_pool_status(const WaveX::Protocol::PoolStatusMessage& status) {
     (void)status;
 }
+void inter_mcu_store_preset_page(const WaveX::Protocol::PresetPageMessage& page) {
+    (void)page;
+}
+void inter_mcu_store_preset_status(const WaveX::Protocol::PresetStatusMessage& status) {
+    (void)status;
+}
+void inter_mcu_store_preset_edit_sync(const WaveX::Protocol::PresetEditSyncMessage& sync) {
+    (void)sync;
+}
 void inter_mcu_store_bank_status(const WaveX::Protocol::BankStatusMessage& status) {
     auto& cap = GetInterMcuCapture();
     ++cap.bank_status_calls;

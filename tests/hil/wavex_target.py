@@ -395,7 +395,12 @@ class Daisy(Target):
         return self.msg(self.MSG_SAMPLE_LOAD, payload, timeout=timeout)
 
     def bind_track(self, track, sample_id, root_note=60):
-        """MSG_SAMPLE_SELECT: bind a resident sample to a Track."""
+        """MSG_SAMPLE_SELECT: bind a resident sample to a Track.
+
+        A Track plays a Preset (voice/Preset roadmap Stage 6a): the Daisy
+        makes a Quick Voice and a one-ref Preset for the sample, and the
+        TRACKS readback reports that Preset's name.
+        """
         payload = struct.pack("<HBB", sample_id, track, 0)
         return self.msg(self.MSG_SAMPLE_SELECT, payload)
 

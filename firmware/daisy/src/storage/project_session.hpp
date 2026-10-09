@@ -78,7 +78,8 @@ class ProjectSession {
         BankFile::Index bank;
         char bank_name[24]{};
         AudioEngine::VoicePool voices;
-        AudioEngine::Tracks tracks{&voices};
+        AudioEngine::PresetPool presets;
+        AudioEngine::Tracks tracks{&voices, &presets};
         AudioEngine::SamplePool::Record records[AudioEngine::SamplePool::kCapacity];
         AudioEngine::SamplePool pool{records};
     };

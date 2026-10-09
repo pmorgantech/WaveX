@@ -2,6 +2,8 @@
 
 #include <gtest/gtest.h>
 
+#include "preset_test_support.hpp"
+
 using namespace WaveX::AudioEngine;
 namespace {
 class LiveNotes : public ::testing::Test {
@@ -33,7 +35,7 @@ class LiveNotes : public ::testing::Test {
                                     return ref;
                                 }};
         for (uint8_t track = 0; track < 16; ++track) {
-            map.PrepareTrack(track, voice, resolver);
+            TestSupport::PrepareOneRef(map, track, voice, resolver);
             for (auto& zone: map.tracks[track].zones)
                 zone.one_shot = one_shot;
         }
@@ -192,6 +194,7 @@ TEST_F(LiveNotes, UnmatchedReleaseDoesNotConsumeNextPressAndOneShotsIgnoreReleas
 }
 
 TEST_F(LiveNotes, MonoFallbackRetriggersLastHeldPitchAndIgnoresOlderRelease) {
+    map.tracks[0].override_policy = true;  // Track override wins over key policies
     map.tracks[0].policy.mode = Allocation::PlayMode::Mono;
     notes.Press(0, 60, 70, 1);
     notes.Press(0, 62, 90, 1);
@@ -213,6 +216,7 @@ TEST_F(LiveNotes, MonoFallbackRetriggersLastHeldPitchAndIgnoresOlderRelease) {
     EXPECT_EQ(Held(0), 0u);
 }
 TEST_F(LiveNotes, MonoRepeatedPitchUsesFifoAndStolenKeysCanReturn) {
+    map.tracks[0].override_policy = true;  // Track override wins over key policies
     map.tracks[0].policy.mode = Allocation::PlayMode::Mono;
     notes.Press(0, 60, 70, 1);
     notes.Press(0, 60, 90, 1);
@@ -234,6 +238,7 @@ TEST_F(LiveNotes, MonoRepeatedPitchUsesFifoAndStolenKeysCanReturn) {
     EXPECT_EQ(Held(0), 0u);
 }
 TEST_F(LiveNotes, MonoModeChangeAndBindingStopForgetHeldKeys) {
+    map.tracks[0].override_policy = true;  // Track override wins over key policies
     map.tracks[0].policy.mode = Allocation::PlayMode::Mono;
     notes.Press(0, 60, 70, 1);
     notes.Press(0, 62, 90, 1);
@@ -247,8 +252,10 @@ TEST_F(LiveNotes, MonoModeChangeAndBindingStopForgetHeldKeys) {
     notes.Press(0, 66, 70, 1);
     notes.Press(0, 68, 90, 1);
     notes.Drain(&map, voices);
+    map.tracks[0].override_policy = true;  // Track override wins over key policies
     map.tracks[0].policy.mode = Allocation::PlayMode::Poly;
     notes.Drain(&map, voices);
+    map.tracks[0].override_policy = true;  // Track override wins over key policies
     map.tracks[0].policy.mode = Allocation::PlayMode::Mono;
     notes.Drain(&map, voices);
     notes.Release(0, 68);
@@ -256,6 +263,7 @@ TEST_F(LiveNotes, MonoModeChangeAndBindingStopForgetHeldKeys) {
     EXPECT_EQ(Held(0), 0u);
 }
 TEST_F(LiveNotes, MonoOneShotsDoNotReturnToOlderHeldKeys) {
+    map.tracks[0].override_policy = true;  // Track override wins over key policies
     map.tracks[0].policy.mode = Allocation::PlayMode::Mono;
     notes.Press(0, 60, 70, 1);
     notes.Drain(&map, voices);
@@ -270,6 +278,7 @@ TEST_F(LiveNotes, MonoOneShotsDoNotReturnToOlderHeldKeys) {
             EXPECT_EQ(voices.GetVoiceInstance(i).live_note.note, 62);
 }
 TEST_F(LiveNotes, MonoLedgerFullRefusesWholePressWithoutLosingReleaseIdentity) {
+    map.tracks[0].override_policy = true;  // Track override wins over key policies
     map.tracks[0].policy.mode = Allocation::PlayMode::Mono;
     for (uint8_t pitch = 0; pitch < 64; ++pitch) {
         notes.Press(0, pitch, 100, 1);
@@ -288,7 +297,9 @@ TEST_F(LiveNotes, MonoLedgerFullRefusesWholePressWithoutLosingReleaseIdentity) {
             EXPECT_EQ(voices.GetVoiceInstance(i).live_note.note, 62);
 }
 TEST_F(LiveNotes, OwnOnlyAdmissionRefusalDoesNotDisplaceHeldFallback) {
+    map.tracks[0].override_policy = true;  // Track override wins over key policies
     map.tracks[0].policy.mode = Allocation::PlayMode::Mono;
+    map.tracks[0].override_policy = true;  // Track override wins over key policies
     map.tracks[0].policy.steal = Allocation::StealFrom::OwnOnly;
     notes.Press(0, 60, 100, 1);
     notes.Press(0, 62, 100, 1);
@@ -309,6 +320,7 @@ TEST_F(LiveNotes, OwnOnlyAdmissionRefusalDoesNotDisplaceHeldFallback) {
 }
 
 TEST_F(LiveNotes, MonoOverflowOffFallsBackOnceAndDoesNotResurrectReleasedKeys) {
+    map.tracks[0].override_policy = true;  // Track override wins over key policies
     map.tracks[0].policy.mode = Allocation::PlayMode::Mono;
     notes.Press(0, 60, 90, 1);
     notes.Press(0, 64, 100, 1);
@@ -345,6 +357,7 @@ TEST_F(LiveNotes, IdleAdmissionIncludesQueuedAndHeldInput) {
 }
 
 TEST_F(LiveNotes, UnchangedMapRetainsMonoFallbackAndModeRefreshForgetsOldKeys) {
+    map.tracks[0].override_policy = true;  // Track override wins over key policies
     map.tracks[0].policy.mode = Allocation::PlayMode::Mono;
     notes.Drain(&map, voices, nullptr, nullptr, true);  // initial consumer view
     notes.Press(0, 60, 70, 1);
@@ -360,8 +373,10 @@ TEST_F(LiveNotes, UnchangedMapRetainsMonoFallbackAndModeRefreshForgetsOldKeys) {
 
     // A publication may reuse an address; identity is the acquisition, not
     // pointer equality. Each mode transition must invalidate its held ledger.
+    map.tracks[0].override_policy = true;  // Track override wins over key policies
     map.tracks[0].policy.mode = Allocation::PlayMode::Poly;
     notes.Drain(&map, voices, nullptr, nullptr, true);
+    map.tracks[0].override_policy = true;  // Track override wins over key policies
     map.tracks[0].policy.mode = Allocation::PlayMode::Mono;
     notes.Drain(&map, voices, nullptr, nullptr, true);
     notes.Press(0, 67, 100, 1);
@@ -372,6 +387,7 @@ TEST_F(LiveNotes, UnchangedMapRetainsMonoFallbackAndModeRefreshForgetsOldKeys) {
 }
 
 TEST_F(LiveNotes, NullMapRefreshAndRuntimeResetInvalidateCachedMonoPolicy) {
+    map.tracks[0].override_policy = true;  // Track override wins over key policies
     map.tracks[0].policy.mode = Allocation::PlayMode::Mono;
     notes.Press(0, 60, 70, 1);
     notes.Press(0, 64, 100, 1);

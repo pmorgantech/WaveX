@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include "audio/snapshot_mailbox.hpp"
+#include "preset_test_support.hpp"
 #include "sequencer/sequencer_scheduler.hpp"
 
 using namespace WaveX::AudioEngine;
@@ -48,7 +49,7 @@ class SequencerVoiceMapTest : public ::testing::Test {
 TEST_F(SequencerVoiceMapTest, PreparedTriggersCarryIndependentVoiceEnvelopes) {
     voice.env[1] = {.125f, .25f, .5f, .75f};
     voice.env[2] = {.5f, .75f, .25f, 1.5f};
-    map.PrepareTrack(0, voice, resolver);
+    TestSupport::PrepareOneRef(map, 0, voice, resolver);
     VoiceTriggerParams actual[4];
     const auto count = map.Resolve(0, 60, 100, actual);
     ASSERT_GT(count, 0);
@@ -60,7 +61,7 @@ TEST_F(SequencerVoiceMapTest, PreparedTriggersCarryIndependentVoiceEnvelopes) {
 TEST_F(SequencerVoiceMapTest, PreparedResolutionMatchesLiveNotesAndVelocityLayers) {
     for (auto mode: {VoiceMode::Keyboard, VoiceMode::Drum}) {
         voice.mode = mode;
-        map.PrepareTrack(15, voice, resolver);
+        TestSupport::PrepareOneRef(map, 15, voice, resolver);
         for (int note = 0; note < 128; ++note) {
             for (int velocity = 1; velocity < 128; ++velocity) {
                 VoiceTriggerParams expected[4], actual[4];
@@ -100,7 +101,7 @@ TEST_F(SequencerVoiceMapTest, MissingSamplesAndLayerLimitsPreserveZoneOrder) {
         z.vel_hi = 127;
     }
     voice.osc.zones[0].sample_id = 0;
-    map.PrepareTrack(0, voice, resolver);
+    TestSupport::PrepareOneRef(map, 0, voice, resolver);
     VoiceTriggerParams out[4];
     EXPECT_EQ(map.Resolve(0, 60, 100, out), 4);
     EXPECT_EQ(out[0].sample, samples[1]);
@@ -111,7 +112,7 @@ TEST_F(SequencerVoiceMapTest, MissingSamplesAndLayerLimitsPreserveZoneOrder) {
 }
 TEST_F(SequencerVoiceMapTest, RevocationAndReplacementDoNotMutateAcquiredReferences) {
     for (uint8_t t: {uint8_t{0}, uint8_t{15}})
-        map.PrepareTrack(t, voice, resolver);
+        TestSupport::PrepareOneRef(map, t, voice, resolver);
     SnapshotMailbox<SequencerVoiceMap> mailbox;
     mailbox.Init(map);
     const auto& old = mailbox.ConsumerValue();
@@ -121,7 +122,7 @@ TEST_F(SequencerVoiceMapTest, RevocationAndReplacementDoNotMutateAcquiredReferen
     ASSERT_TRUE(mailbox.AcquireLatest());
     EXPECT_EQ(mailbox.ConsumerValue().tracks[15].count, 0);
     EXPECT_GT(mailbox.ConsumerValue().tracks[0].count, 0);
-    map.PrepareTrack(15, voice, resolver);
+    TestSupport::PrepareOneRef(map, 15, voice, resolver);
     mailbox.Publish(map);
     EXPECT_EQ(mailbox.ConsumerValue().tracks[15].count, 0);
     ASSERT_TRUE(mailbox.AcquireLatest());
@@ -131,14 +132,14 @@ TEST_F(SequencerVoiceMapTest, RevocationAndReplacementDoNotMutateAcquiredReferen
         EXPECT_EQ(track.count, 0);
 }
 TEST_F(SequencerVoiceMapTest, UnboundTrackAndForegroundEditsCannotLeakIntoPublishedState) {
-    map.PrepareTrack(2, voice, resolver);
+    TestSupport::PrepareOneRef(map, 2, voice, resolver);
     VoiceTriggerParams before[4], after[4];
     auto count = map.Resolve(2, 60, 100, before);
     ASSERT_GT(count, 0);
     voice = Voice{};
     EXPECT_EQ(map.Resolve(2, 60, 100, after), count);
     EXPECT_EQ(after[0].sample, before[0].sample);
-    map.PrepareTrack(2, voice, resolver);
+    TestSupport::PrepareOneRef(map, 2, voice, resolver);
     EXPECT_EQ(map.Resolve(2, 60, 100, after), 0);
 }
 TEST_F(SequencerVoiceMapTest, KitPadAllocationIsPreparedForDrumVoicesOnly) {
@@ -152,7 +153,7 @@ TEST_F(SequencerVoiceMapTest, KitPadAllocationIsPreparedForDrumVoicesOnly) {
         z.protect = i == 5;
     }
     voice.mode = VoiceMode::Drum;
-    map.PrepareTrack(1, voice, resolver);
+    TestSupport::PrepareOneRef(map, 1, voice, resolver);
     const auto kit = map.Describe(map.Select(1, 41, 100));
     ASSERT_GT(kit.count, 0);
     EXPECT_EQ(kit.pad.id, 42);  // trigger note + 1
@@ -165,7 +166,7 @@ TEST_F(SequencerVoiceMapTest, KitPadAllocationIsPreparedForDrumVoicesOnly) {
     EXPECT_EQ(resolved[0].pad_limit, 2);
     // A Keyboard Voice ignores the stored fields.
     voice.mode = VoiceMode::Keyboard;
-    map.PrepareTrack(2, voice, resolver);
+    TestSupport::PrepareOneRef(map, 2, voice, resolver);
     const auto keys = map.Describe(map.Select(2, 41, 100));
     ASSERT_GT(keys.count, 0);
     EXPECT_EQ(keys.pad.id, 0);
@@ -196,7 +197,7 @@ TEST_F(SequencerVoiceMapTest, SparseTrackEditsAndRevocationsSurviveMailboxReuse)
     float expected[16]{};
     for (uint8_t track = 0; track < 16; ++track) {
         voice.filter.cutoff_hz = expected[track] = 1000.0f + track;
-        map.PrepareTrack(track, voice, resolver);
+        TestSupport::PrepareOneRef(map, track, voice, resolver);
     }
     mailbox.Init(map);
     VoiceTriggerParams out[4];
@@ -205,7 +206,7 @@ TEST_F(SequencerVoiceMapTest, SparseTrackEditsAndRevocationsSurviveMailboxReuse)
         voice.filter.cutoff_hz = expected[track] = 2000.0f + edit;
         const WaveX::Arp::Config arp = {
             static_cast<uint8_t>((edit / 16) % 2), 5, 3, 7, 42, 1, 2, 91};
-        map.PrepareTrack(track, voice, resolver, arp);
+        TestSupport::PrepareOneRef(map, track, voice, resolver, arp);
         mailbox.ProducerValue().CopyLiveFrom(map);
         mailbox.PublishPrepared();
         // Exercise coalescing and all three slot ownership rotations.
@@ -264,16 +265,16 @@ TEST_F(SequencerVoiceMapTest, IndexedDrumPadsMatchLiveResolutionAndRetireAcrossM
         VoiceTriggerParams out[4];
         EXPECT_EQ(copied.Resolve(15, 60, 75, out), 0);
     };
-    map.PrepareTrack(15, voice, resolver);
+    TestSupport::PrepareOneRef(map, 15, voice, resolver);
     ASSERT_TRUE(map.tracks[15].direct_drum);
     compare();
     // Overlapping velocity layers must fall back and preserve their order.
     voice.osc.zones[1].key_lo = voice.osc.zones[1].key_hi = 60;
-    map.PrepareTrack(15, voice, resolver);
+    TestSupport::PrepareOneRef(map, 15, voice, resolver);
     ASSERT_FALSE(map.tracks[15].direct_drum);
     compare();
     voice.osc.zones[1].key_lo = 59;
-    map.PrepareTrack(15, voice, resolver);
+    TestSupport::PrepareOneRef(map, 15, voice, resolver);
     ASSERT_FALSE(map.tracks[15].direct_drum);
     compare();
 }
@@ -282,7 +283,7 @@ TEST_F(SequencerVoiceMapTest, PreparedMapMatchesLiveResolutionWithTuningAndGain)
     voice.osc.keytrack = 0;
     voice.osc.coarse_tune = 12;
     voice.trim_gain = 0.8f;
-    map.PrepareTrack(0, voice, resolver);
+    TestSupport::PrepareOneRef(map, 0, voice, resolver);
     for (uint8_t note = 0; note < 128; ++note) {
         for (uint8_t vel: {uint8_t{1}, uint8_t{60}, uint8_t{127}}) {
             VoiceTriggerParams live[4], prepared[4];
@@ -308,16 +309,16 @@ TEST_F(SequencerVoiceMapTest, PreparedMapMatchesLiveResolutionWithTuningAndGain)
 
 TEST_F(SequencerVoiceMapTest, UnboundVoiceAndEmptyOscillatorDoNotResolveStaleZones) {
     VoiceTriggerParams out[4];
-    map.PrepareTrack(0, voice, resolver);
+    TestSupport::PrepareOneRef(map, 0, voice, resolver);
     ASSERT_GT(map.Resolve(0, 0, 70, out), 0);
     auto unbound = voice;
     unbound.origin = VoiceOrigin::None;
-    map.PrepareTrack(0, unbound, resolver);
+    TestSupport::PrepareOneRef(map, 0, unbound, resolver);
     EXPECT_EQ(map.Resolve(0, 0, 70, out), 0);
     auto empty = voice;
     for (auto& zone: empty.osc.zones)
         zone.in_use = false;
-    map.PrepareTrack(0, empty, resolver);
+    TestSupport::PrepareOneRef(map, 0, empty, resolver);
     EXPECT_EQ(map.Resolve(0, 0, 70, out), 0);
 }
 
@@ -356,7 +357,7 @@ TEST(SequencerVoiceAlignment, EightTracksKeepIdenticalSamplePhaseAcrossRepeatedS
             pattern.tracks[track].enabled = track < 8;
             if (track >= 8)
                 continue;
-            map.PrepareTrack(track, voice, resolver);
+            TestSupport::PrepareOneRef(map, track, voice, resolver);
             for (uint8_t step = 0; step < 16; step += 2) {
                 pattern.tracks[track].steps[step].on = true;
                 pattern.tracks[track].steps[step].SetPad(0, 100);
@@ -429,7 +430,7 @@ TEST_F(SequencerVoiceMapTest, AdmissionMetadataMatchesChannelCostAndChoke) {
                           }};
     for (auto& zone: voice.osc.zones)
         zone.choke_group = 3;
-    map.PrepareTrack(2, voice, stereo);
+    TestSupport::PrepareOneRef(map, 2, voice, stereo);
     for (uint8_t note = 0; note < 128; ++note) {
         const auto selected = map.Select(2, note, 70);
         const auto description = map.Describe(selected);
@@ -452,8 +453,8 @@ TEST_F(SequencerVoiceMapTest, DrumTracksFollowTheBoundVoiceModeAndSelectTheRowRe
     kit.mode = VoiceMode::Drum;
     auto keys = voice;
     keys.mode = VoiceMode::Keyboard;
-    map.PrepareTrack(1, kit, resolver);
-    map.PrepareTrack(2, keys, resolver);
+    TestSupport::PrepareOneRef(map, 1, kit, resolver);
+    TestSupport::PrepareOneRef(map, 2, keys, resolver);
     EXPECT_EQ(map.DrumTracks(), 1u << 1);
 
     WaveX::Sequencer::Pattern pattern;
@@ -479,8 +480,8 @@ TEST_F(SequencerVoiceMapTest, DrumTracksFollowTheBoundVoiceModeAndSelectTheRowRe
     EXPECT_EQ(events[1].lane, 0);
 
     // Track 2 is rebound to the kit and Track 1 to a keyboard Voice.
-    map.PrepareTrack(1, keys, resolver);
-    map.PrepareTrack(2, kit, resolver);
+    TestSupport::PrepareOneRef(map, 1, keys, resolver);
+    TestSupport::PrepareOneRef(map, 2, kit, resolver);
     EXPECT_EQ(map.DrumTracks(), 1u << 2);
     scheduler.SetDrumTracks(map.DrumTracks());
     scheduler.Start();

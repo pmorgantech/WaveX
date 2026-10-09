@@ -304,10 +304,11 @@ bool BankSession::RequestExport(const BankExportMessage& request, bool external_
     phase_ = Phase::Begin;
     return true;
 }
-// Program Change selects a resident Voice Pool slot (architecture.md
-// §5.3): program n is slot n for every matching Program-Change-enabled Track.
-// There is no card access, so it applies at once or not at all; a busy owner,
-// an unmatched channel or an invalid event is ignored without a queue.
+// Program Change selects a resident Preset Pool slot (Voice/Preset roadmap
+// Stage 6a): program n is Preset slot n + 1 as numbered in the UI, for every
+// matching Program-Change-enabled Track. There is no card access, so it applies
+// at once or not at all; a busy owner, an unmatched channel or an invalid event
+// is ignored without a queue.
 bool BankSession::ProgramChange(const MidiProgramMessage& message, bool external_busy) {
     if (!IsValidMidiProgram(message) || Busy() || external_busy || SfzLoader::Busy())
         return false;  // never defer an event across storage/routing changes
@@ -326,16 +327,16 @@ bool BankSession::ProgramChange(const MidiProgramMessage& message, bool external
     status_.request_id = status_.completed_request_id = program_id_;
     status_.completed_op = BANK_PROGRAM_RECALL;
     reply_ = true;
-    const auto* live = SfzLoader::WorkingVoices();
+    const auto* live = SfzLoader::WorkingPresets();
     const auto* record =
-        live && message.program < VoicePool::kCapacity ? &live->At(message.program) : nullptr;
+        live && message.program < PresetPool::kCapacity ? &live->At(message.program) : nullptr;
     if (!record || !record->id) {
-        status_.error = BANK_EMPTY_SLOT;  // the Tracks keep their current sound
+        status_.error = BANK_EMPTY_SLOT;  // the Tracks keep their current Preset
         return false;
     }
     uint16_t changing = 0;
     for (uint8_t t = 0; t < kNumTracks; ++t)
-        if ((targets & (1u << t)) && SfzLoader::TrackVoiceId(t) != record->id)
+        if ((targets & (1u << t)) && SfzLoader::TrackPresetId(t) != record->id)
             changing |= static_cast<uint16_t>(1u << t);
     if (changing && (!boundary_.stop_tracks || !boundary_.stop_tracks(changing))) {
         if (boundary_.publish)
@@ -345,8 +346,9 @@ bool BankSession::ProgramChange(const MidiProgramMessage& message, bool external
     }
     bool assigned = true;
     for (uint8_t t = 0; t < kNumTracks; ++t)
-        if (changing & (1u << t))
-            assigned &= SfzLoader::AssignVoice(pool_, t, record->id, record->revision);
+        if (changing & (1u << t))  // the Tracks' previous Presets stay in the pool
+            assigned &= SfzLoader::AssignPreset(pool_, t, record->id, record->revision) ==
+                        Protocol::PRESET_OK;
     if (changing && boundary_.publish)
         boundary_.publish();
     status_.error = assigned ? BANK_OK : BANK_DEPENDENCY;

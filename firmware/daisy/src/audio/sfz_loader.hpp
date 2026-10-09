@@ -1,4 +1,5 @@
 #pragma once
+#include "audio/preset_pool.hpp"
 #include "audio/sequencer_voice_map.hpp"
 
 // Target-side SFZ resident loader. Runtime work is cooperative: Begin() only
@@ -64,8 +65,9 @@ bool BeginProjectDocument(uint8_t track, const Wxv::VoiceFile& document);
 // BeginProjectLoad(..., retain_voices = true). DocumentAt stages one
 // decoded sound into a chosen empty candidate Pool slot and binds no Track.
 // ReleaseProjectSlot empties a candidate slot for replacement and returns the
-// Tracks that referenced it; AssignProjectTrack points a candidate Track at a
-// candidate slot. FinishPoolImport publishes the candidate Pool and the given
+// Tracks whose Preset referenced it (the refs stay, naming the slot);
+// AssignProjectTrack confirms a candidate Track's Preset names a candidate slot.
+// FinishPoolImport publishes the candidate Voice and Preset Pools and the given
 // retargeted Tracks only, after the caller has stopped those Tracks.
 bool BeginProjectDocumentAt(const Wxv::VoiceFile& document, uint8_t slot);
 uint16_t ReleaseProjectSlot(uint8_t slot);
@@ -90,9 +92,11 @@ uint32_t FreeSampleBytes(SampleMemMgr& memory);
 // samples the incoming set already uses; they stay resident throughout.
 // ReclaimableWorkingSet estimates what releasing every working sound frees.
 // ClearWorkingSet, with every Track already stopped and no load active,
-// removes every working Voice and unassigns every Track, recording the
-// Pool slot each Track used, then frees samples nothing else retains (pins,
-// leases and retired voices hold theirs). ReleaseUnownedSamples later frees
+// removes every working Voice, recording the Pool slot of each Track's Voice,
+// then frees samples nothing else retains (pins, leases and retired voices
+// hold theirs). Tracks keep their Presets and Presets keep their refs, which
+// name Voice slots: a Track is silent until its slot is filled again.
+// ReleaseUnownedSamples later frees
 // kept samples that no loaded sound adopted.
 uint64_t ReclaimableWorkingSet(SamplePool& pool,
                                const uint32_t* keep,
@@ -184,14 +188,25 @@ bool TrackLoaded(uint8_t track);
 const VoicePool* WorkingVoices();
 uint32_t TrackVoiceId(uint8_t track);
 uint16_t LinkedTracks(uint8_t track);
+// Preset refs (layers) of linked Track `track` that play the Voice Track `edited`
+// addresses; bit i = ref i. At least layer 0 for the edited Track itself.
+uint8_t LinkedLayers(uint8_t edited, uint8_t track);
+uint8_t TrackLayers(uint8_t track);  // every ref of the Track's Preset (bit i = ref i)
+// A Track binds a Preset, never a Voice: AssignVoice (id 0 unbinds) gives the
+// Track a one-ref Preset named after the Voice (Tracks::BindVoice, the Stage 6a
+// bridge), rewriting the Track's own unedited bridge Preset when it has one.
 bool AssignVoice(SamplePool& pool, uint8_t track, uint32_t id, uint32_t revision);
 uint32_t CreateVoice(SamplePool& pool, const char* name, VoiceMode mode, uint8_t slot = kNoVoice);
 uint32_t DuplicateVoice(
     SamplePool& pool, uint32_t id, uint32_t revision, const char* name, uint8_t slot = kNoVoice);
-bool RemoveVoice(SamplePool& pool, SampleMemMgr& memory, uint32_t id, uint32_t revision);
+bool RemoveVoice(SamplePool& pool,
+                 SampleMemMgr& memory,
+                 uint32_t id,
+                 uint32_t revision,
+                 bool keep_preset_refs = false);
 bool MoveVoice(SamplePool& pool, uint32_t id, uint32_t revision, uint8_t slot);
 bool RenameVoice(uint32_t id, uint32_t revision, const char* name);
-// Digest of every Pool slot's identity and revision and every Track's sound;
+// Digest of every Pool slot's identity and revision and every Track's Preset;
 // the Pool view compares it to decide whether its cached pages are current.
 uint32_t PoolGeneration();
 bool BindSample(SamplePool& pool,
@@ -240,7 +255,8 @@ bool SetVoiceSoundFilter(uint8_t track, const VoiceSoundFilter& filter);
 bool SetVoiceEnv(uint8_t track, const VoiceEnv& env);
 const VoiceSoundFilter* GetVoiceSoundFilter(uint8_t track);
 const VoiceEnv* GetVoiceEnv(uint8_t track);
-void PrepareLiveParams(uint8_t track, VoiceLiveParams& live);
+// `layer` is the Preset ref (0-7) whose Voice the values describe.
+void PrepareLiveParams(uint8_t track, uint8_t layer, VoiceLiveParams& live);
 
 // Modulation matrix (param-locks-and-modulation.md §9 stage 4). Main-loop
 // context only (message dispatch) - mirrors every other Tracks
@@ -274,6 +290,58 @@ bool TrackProgramChange(uint8_t track);
 // Fan-out: several Tracks listening on one channel is a layer (§2.2).
 // Writes up to `max` indices, returns the count.
 uint8_t TracksForMidiChannel(uint8_t channel, uint8_t* out, uint8_t max);
+
+// --- Preset Pool (Voice/Preset roadmap Stage 6a) -----------------------------
+// A Track binds a Preset (Tracks always use Presets); a Preset names Voices by
+// Voice Pool slot. Main loop only; the callers stop the Tracks a command moves
+// and republish prepared maps. Results are Protocol::PresetError values.
+const PresetPool* WorkingPresets();
+uint32_t TrackPresetId(uint8_t track);
+uint8_t TrackPresetSlot(uint8_t track);  // kNoPreset when the Track binds none
+uint8_t PresetTypeOf(uint8_t track);     // Protocol::PresetTypeWire of the bound Preset
+uint16_t PresetUsers(uint32_t preset_id);
+uint32_t PresetGeneration();
+// voice_slot != kNoVoice: the interim one-ref Preset from that Voice; otherwise
+// an empty Preset of `type`. A non-empty `name` overrides the generated one.
+// dest kNoPreset = first free slot.
+// `bridge` marks the Preset as the Stage 6a bridge's (see kPresetFlagBridge).
+uint8_t NewPreset(const char* name,
+                  uint8_t voice_slot,
+                  PresetType type,
+                  uint8_t dest,
+                  uint32_t& id_out,
+                  bool bridge = false);
+uint8_t DuplicatePreset(
+    uint32_t id, uint32_t revision, const char* name, uint8_t dest, uint32_t& id_out);
+uint8_t RenamePreset(uint32_t id, uint32_t revision, const char* name);
+uint8_t RemovePreset(SamplePool& pool, uint32_t id, uint32_t revision, uint16_t& tracks);
+// id 0 unbinds. Refuses a Preset whose flattened keys exceed kMaxPresetKeys.
+uint8_t AssignPreset(SamplePool& pool, uint8_t track, uint32_t id, uint32_t revision);
+uint8_t SetPresetRef(SamplePool& pool,
+                     uint32_t id,
+                     uint32_t revision,
+                     uint8_t index,
+                     const VoiceRef& ref,
+                     uint16_t& tracks);
+uint8_t RemovePresetRef(
+    SamplePool& pool, uint32_t id, uint32_t revision, uint8_t index, uint16_t& tracks);
+uint8_t SetPresetGlobals(SamplePool& pool,
+                         uint32_t id,
+                         uint32_t revision,
+                         float master_volume,
+                         int8_t transpose,
+                         float effect_send,
+                         uint16_t& tracks);
+uint8_t SetPresetType(
+    SamplePool& pool, uint32_t id, uint32_t revision, PresetType type, uint16_t& tracks);
+// Clears every Preset ref to Voice `voice_slot`; returns the Tracks that changed.
+uint16_t ClearVoiceReferences(SamplePool& pool, uint8_t voice_slot);
+// Tracks whose Preset has at least one ref to the Voice (the Voice Pool view's Track mask).
+uint16_t VoiceUsers(uint32_t voice_id);
+void TracksRebound(SamplePool& pool, uint16_t tracks);
+bool ReadPreset(uint8_t slot, WaveX::Protocol::PresetEditSyncMessage& out);
+// Removes an interim (bridge-made or empty) Preset no Track plays any more.
+bool DropOrphanInterimPreset(uint32_t id);
 
 }  // namespace SfzLoader
 }  // namespace AudioEngine

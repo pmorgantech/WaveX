@@ -38,7 +38,7 @@ class BankSession {
     bool ImportResultPending() const { return import_reply_ && !reply_; }
     void ImportResultSent() { import_reply_ = false; }
     const Protocol::BankImportResultMessage& ImportResult() const { return import_result_; }
-    // Foreground only. Selects resident Pool slot `program` for every matching
+    // Foreground only. Selects resident Preset slot `program` for every matching
     // Program-Change-enabled Track, synchronously; no card access. No queue:
     // busy or unmatched events are ignored. True when the Tracks play that slot.
     bool ProgramChange(const Protocol::MidiProgramMessage&, bool external_busy = false);
@@ -60,7 +60,8 @@ class BankSession {
     struct Candidate {
         Wxv::VoiceFile document;
         AudioEngine::VoicePool voices;
-        AudioEngine::Tracks tracks{&voices};
+        AudioEngine::PresetPool presets;
+        AudioEngine::Tracks tracks{&voices, &presets};
         AudioEngine::SamplePool::Record records[AudioEngine::SamplePool::kCapacity];
         AudioEngine::SamplePool pool{records};
         // Import preflight: path hashes of new samples already counted.
