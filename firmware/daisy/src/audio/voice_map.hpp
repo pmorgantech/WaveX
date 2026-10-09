@@ -171,6 +171,9 @@ inline void FromFile(const Wxv::VoiceFile& doc,
         dst.loop_end = src.loop_end;
         dst.loop_mode = src.loop_mode;
         dst.choke_group = src.choke_group;
+        dst.pad_limit = src.pad_limit;
+        dst.steal_group = src.steal_group;
+        dst.protect = src.protect;
         dst.output_bus = src.output_bus;
         dst.flags = src.flags;
         dst.cutoff_hz = src.cutoff_hz;
@@ -293,6 +296,9 @@ inline bool ToFile(const Voice& voice, const SamplePathResolver& resolver, Wxv::
         dst.loop_end = src.loop_end;
         dst.loop_mode = src.loop_mode;
         dst.choke_group = src.choke_group;
+        dst.pad_limit = src.pad_limit;
+        dst.steal_group = src.steal_group;
+        dst.protect = src.protect;
         dst.output_bus = src.output_bus;
         dst.flags = src.flags;
         dst.cutoff_hz = src.cutoff_hz;

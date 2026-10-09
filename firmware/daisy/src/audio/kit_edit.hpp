@@ -85,6 +85,9 @@ inline void ReadSound(const Voice& ins, uint8_t pad, Protocol::VoicePadSoundSync
     out.attack_ms = SoundWire(out.own ? z.attack_s : ins.env[0].attack_s, 1000, 10000);
     out.decay_ms = SoundWire(out.own ? z.decay_s : ins.env[0].decay_s, 1000, 10000);
     out.sustain = SoundWire(out.own ? z.sustain : ins.env[0].sustain, 1000, 1000);
+    out.pad_limit = z.pad_limit;
+    out.steal_group = z.steal_group;
+    out.protect = z.protect ? 1 : 0;
 }
 inline bool SetSound(Voice& ins, const Protocol::VoicePadSoundOpMessage& m) {
     using namespace Protocol;
@@ -95,6 +98,16 @@ inline bool SetSound(Voice& ins, const Protocol::VoicePadSoundOpMessage& m) {
         return false;
     if (m.op == PAD_SOUND_INHERIT) {
         z.flags &= static_cast<uint8_t>(~ZONE_FLAG_OWN_FILTER_ENV);
+        return true;
+    }
+    // Allocation settings are not sound overrides: leave the envelope flag alone.
+    if (m.op == PAD_SOUND_LIMIT || m.op == PAD_SOUND_STEAL || m.op == PAD_SOUND_PROTECT) {
+        if (m.op == PAD_SOUND_LIMIT)
+            z.pad_limit = static_cast<uint8_t>(m.value);
+        else if (m.op == PAD_SOUND_STEAL)
+            z.steal_group = static_cast<uint8_t>(m.value);
+        else
+            z.protect = m.value != 0;
         return true;
     }
     if (!(z.flags & ZONE_FLAG_OWN_FILTER_ENV)) {

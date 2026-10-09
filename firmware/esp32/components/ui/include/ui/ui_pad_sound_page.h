@@ -24,7 +24,7 @@ class UIPadSoundPage : public UIPage {
     void select(int delta);
     static void tick(lv_timer_t* timer);
     PadSoundModel model_;
-    ValueTile tiles_[4]{};
+    ValueTile tiles_[PadSoundModel::kFields]{};
     lv_obj_t* status_ = nullptr;
     lv_timer_t* timer_ = nullptr;
     uint8_t pad_ = 0;

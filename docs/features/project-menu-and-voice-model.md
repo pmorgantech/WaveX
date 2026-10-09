@@ -244,7 +244,10 @@ promise that audition, FX and other callback work have no cost.
 inheritance/overrides, saved formats, Apply/Revert, confirmed UI controls and
 Mono held-key fallback. Physical MIDI latency, audible transitions and the full
 capacity gate remain [HV-019](../hardware-validation.md#hv-019--note-group-allocation-policy).
-Per-pad caps remain a separate proposal; the global render budget is unchanged.
+**Per-pad refinement implemented 2026-10-08** (Voice/Preset Stage 5): pad limit,
+steal group and Protect for kit pads, stored in WXV 2.1 and edited on the Pad
+Sound page. The global render budget is unchanged. Audible checks remain in
+HV-019.
 
 The [filter-quality proposal](virtual-analog-filters.md#polyphony-follows-measured-processing-cost)
 would add measured DSP reservations alongside slot/channel limits, allowing
@@ -258,11 +261,12 @@ group identity, local caps and stealing semantics stay authoritative here.
 | Play mode | Poly / Mono | Mono permits one musical note at a time; independent of the oscillator's stereo-to-Mono downmix switch |
 | Polyphony | Auto / 1–8 initially | Maximum simultaneous note groups, including release tails; Auto adds no local cap |
 | Steal from | Own only / Own first / Any | Eligible victim scope and preference when capacity is exhausted |
-| Kit pad override | Inherit / explicit pad cap and steal policy | Proposed optional per-pad refinement, alongside the overall Kit cap |
+| Pad limit (kit pads) | Inherit / 1–8 | Implemented. Maximum note groups for that pad; a new hit at the limit replaces that pad's own oldest group, even with spare capacity and even for a protected pad. Inherit adds no pad cap |
+| Steal group (kit pads) | Off / 1–8 | Implemented. Pads sharing a group are preferred victims of each other (closed, pedal and open hats), ahead of other pads, under the Kit cap and global pressure. Off means the pad alone |
+| Protect (kit pads) | Off / On | Implemented. A protected pad's sounding groups are never victims of other pads, steal groups, the Kit cap or other Tracks; only that pad's own limit replaces them. This is the decided victim-protection policy |
 
-The user requested Voice/Kit controls. Kit-wide plus per-pad limits are
-the suggested extension; that finer scope remains a proposal pending user
-preference. A one-voice kick and a four-voice cymbal should be possible without
+The user requested Voice/Kit controls. Kit-wide plus per-pad settings are
+implemented as above. A one-voice kick and a four-voice cymbal should be possible without
 making the whole Kit monophonic. Choke groups still express deliberate
 interactions such as a closed hat stopping an open hat.
 
@@ -292,7 +296,11 @@ still decides whether those resources exist. A future MCU may expose larger
 limits without changing their meaning. Own-only controls what this sound may
 steal; it does not prevent other sounds from stealing it. Victim protection,
 priority and guaranteed reservations are separate policy questions, not
-implicit consequences of a cap.
+implicit consequences of a cap. The exception is **Protect** on a kit pad,
+the decided victim-protection policy: protected groups are excluded as victims
+everywhere except that pad's own pad limit. A protected group still occupies
+capacity, so with every sounding group protected a new unprotected hit is
+refused rather than stealing.
 
 ### Note identity and mono behavior
 
@@ -350,13 +358,17 @@ Resolve the entire incoming group and its effective policy before mutating
 the allocator. Plan a bounded set of whole-group victims, then commit only if
 both local caps and the physical slot/channel budgets can be satisfied:
 
-1. Enforce a pad cap, if present, by replacing that pad's own group(s).
-2. Enforce the Voice/Kit cap using groups in that Track instance. These
+1. Enforce a pad cap, if present, by replacing that pad's own group(s)
+   (release-first, then oldest). This applies to protected pads too.
+2. Enforce the Voice/Kit cap using groups in that Track instance. Victims come
+   from the new pad's steal group first (when set), then the Kit's other pads;
+   protected groups are excluded. These
    cap checks happen **even when there are globally free slots**.
 3. Use free global capacity for any remaining resources needed.
 4. Under global pressure, apply **Own only** (no external victims), **Own
    first** (local victims before external candidates), or **Any** (global
-   candidates using the normal victim ranking).
+   candidates using the normal victim ranking). The new pad's steal group is
+   preferred in every scope, and protected groups are never candidates.
 5. Within an eligible scope, prefer groups entirely in release, then oldest
    onset, with a stable tie-breaker. If none of the permitted victims can free
    enough capacity, reject the new group without partially stealing others.

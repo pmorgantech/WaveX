@@ -1,6 +1,6 @@
 # Inter-MCU Protocol — As-Built Wire Specification
 
-**Status**: As-built reference for the live UART framing in `firmware/shared/uart_protocol/uart_protocol.h` and the shared payload catalog in `firmware/shared/spi_protocol/protocol.h` (PROTOCOL_VERSION 16). Historical version references below describe the version at introduction; the current contract lives in `protocol.h`.
+**Status**: As-built reference for the live UART framing in `firmware/shared/uart_protocol/uart_protocol.h` and the shared payload catalog in `firmware/shared/spi_protocol/protocol.h` (PROTOCOL_VERSION 19). Historical version references below describe the version at introduction; the current contract lives in `protocol.h`.
 **Rule**: `protocol.h` is the contract. This document explains it; if they diverge, fix one of them in the same commit that changed the other. Every message type must have a round-trip test in `firmware/shared/tests/`.
 **Supersedes**: the former `communication-protocol.md`, which described an ESP32-S3 / ESP-master / 0xAA-sync design that was never what shipped. Deleted; see git history.
 
@@ -339,7 +339,12 @@ defined in `firmware/shared/spi_protocol/protocol.h`. No existing payload or
 WXV layout changes. GET returns effective cutoff, amp attack/decay/sustain,
 inheritance state and sample identity. Mutations require a populated fixed
 drum pad and its current sample id; invalid, stale and busy edits return a
-retained error without changing the Voice. INHERIT clears the zone's
+retained error without changing the Voice. Protocol 19 adds
+`PAD_SOUND_LIMIT` (0 to 8), `PAD_SOUND_STEAL` (0 to 8) and `PAD_SOUND_PROTECT`
+(0 or 1) to the op, and appends pad limit, steal group and protect bytes to the
+sync reply (27 bytes); out-of-range values are invalid. These edit the zone's
+allocation fields, not a sound override: they leave the override flag alone and
+INHERIT keeps them. INHERIT clears the zone's
 shared filter/envelope override flag. Editing the first field copies the
 Voice defaults into the zone before changing that field, preserving
 untouched floating-point values.

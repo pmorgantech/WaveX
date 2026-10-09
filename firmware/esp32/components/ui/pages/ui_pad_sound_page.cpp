@@ -21,8 +21,12 @@ uint32_t nextId() {
         ++id;
     return id;
 }
-constexpr const char* names[] = {"CUTOFF", "ATTACK", "DECAY", "SUSTAIN"};
-constexpr int maxima[] = {20000, 10000, 10000, 1000};
+constexpr const char* names[] = {
+    "CUTOFF", "ATTACK", "DECAY", "SUSTAIN", "LIMIT", "STEAL", "PROTECT"};
+constexpr const char* labels[] = {
+    "CUTOFF", "ATTACK", "DECAY", "SUSTAIN", "PAD LIMIT", "STEAL GRP", "PROTECT"};
+constexpr int maxima[] = {20000, 10000, 10000, 1000, 8, 8, 1};
+constexpr uint8_t kFields = PadSoundModel::kFields;
 void text(lv_obj_t* object, const char* value) {
     if (object && std::strcmp(lv_label_get_text(object), value))
         lv_label_set_text(object, value);
@@ -34,22 +38,25 @@ void UIPadSoundPage::onEnter(lv_obj_t* parent) {
     lv_obj_set_size(root_, UI_CONTENT_WIDTH, UI_CONTENT_HEIGHT);
     lv_obj_set_style_pad_all(root_, 0, 0);
     lv_obj_remove_flag(root_, LV_OBJ_FLAG_SCROLLABLE);
+    // Row one: the sound overrides. Row two: allocation (limit, steal group,
+    // protect), which belong to the pad rather than to its sound.
     const int width = (UI_CONTENT_WIDTH - 2 * UI_MARGIN_X - 3 * UI_GUTTER) / 4;
-    const int height = UI_CONTENT_HEIGHT / 2;
-    for (uint8_t i = 0; i < 4; ++i) {
+    const int height = (UI_CONTENT_HEIGHT - 5 * UI_PADDING_LARGE) / 3;
+    for (uint8_t i = 0; i < kFields; ++i) {
+        const int row = i / 4, column = i % 4;
         tiles_[i] = valueTileCreate(root_,
-                                    UI_MARGIN_X + i * (width + UI_GUTTER),
-                                    UI_PADDING_LARGE,
+                                    UI_MARGIN_X + column * (width + UI_GUTTER),
+                                    UI_PADDING_LARGE + row * (height + UI_PADDING_LARGE),
                                     width,
                                     height,
-                                    names[i],
-                                    i == 0 ? "Hz" : (i == 3 ? "%" : "ms"));
+                                    labels[i],
+                                    i == 0 ? "Hz" : (i == 3 ? "%" : (i < 3 ? "ms" : nullptr)));
         valueTileSetOnAdjust(tiles_[i], [this, i](int delta) { adjust(i, delta); });
     }
     status_ = lv_label_create(root_);
     ui_theme_apply_label_style(status_, false);
     lv_obj_set_style_text_font(status_, UI_FONT_SMALL, 0);
-    lv_obj_set_pos(status_, UI_MARGIN_X, height + 2 * UI_PADDING_LARGE);
+    lv_obj_set_pos(status_, UI_MARGIN_X, 2 * (height + UI_PADDING_LARGE) + UI_PADDING_LARGE);
     lv_obj_set_width(status_, UI_CONTENT_WIDTH - 2 * UI_MARGIN_X);
     lv_label_set_long_mode(status_, LV_LABEL_LONG_WRAP);
     timer_ = lv_timer_create(tick, 100, this);
@@ -123,12 +130,20 @@ void UIPadSoundPage::render() {
     if (!root_)
         return;
     char value[64];
-    for (uint8_t i = 0; i < 4; ++i) {
+    for (uint8_t i = 0; i < kFields; ++i) {
         const auto amount = model_.Value(i);
         if (!model_.Valid() || !model_.Snapshot().valid)
             std::snprintf(value, sizeof(value), "--");
         else if (i == 3)
             std::snprintf(value, sizeof(value), "%u.%u", amount / 10, amount % 10);
+        else if (i == 4)
+            amount ? std::snprintf(value, sizeof(value), "%u", amount)
+                   : std::snprintf(value, sizeof(value), "Auto");
+        else if (i == 5)
+            amount ? std::snprintf(value, sizeof(value), "%u", amount)
+                   : std::snprintf(value, sizeof(value), "Off");
+        else if (i == 6)
+            std::snprintf(value, sizeof(value), amount ? "On" : "Off");
         else
             std::snprintf(value, sizeof(value), "%u", amount);
         if (std::strcmp(lv_label_get_text(tiles_[i].value), value)) {
@@ -145,12 +160,14 @@ void UIPadSoundPage::render() {
                           : model_.Error()        ? "Edit rejected. Check the pad and try again."
                           : model_.Snapshot().own ? "Pad override"
                                                   : "Using Voice settings";
-    char status[320];
+    char status[480];
     std::snprintf(status,
                   sizeof(status),
                   "%s\n\nDrag a value to edit this pad. Changes apply to subsequent hits.\n"
                   "Resonance follows the Voice. One-shot pads ignore note-off release.\n"
-                  "Inherit restores all inherited settings. Save the kit from Pad Map.",
+                  "Inherit restores the sound overrides; limit, steal group and protect stay.\n"
+                  "Steal grp pads recycle each other; protected pads are never stolen.\n"
+                  "Save the kit from Pad Map.",
                   message);
     text(status_, status);
     char context[96];
@@ -174,7 +191,7 @@ void UIPadSoundPage::render() {
     }
 }
 void UIPadSoundPage::adjust(uint8_t field, int delta) {
-    if (!alive_ || field >= 4 || !model_.Editable())
+    if (!alive_ || field >= kFields || !model_.Editable())
         return;
     const int step = field == 0 ? (model_.Value(field) < 1000 ? 10 : 100) : (field == 3 ? 10 : 1);
     const auto value = static_cast<uint16_t>(
@@ -231,7 +248,10 @@ size_t UIPadSoundPage::consoleState(char* out, size_t cap, size_t len) {
     len = AppendKvInt(out, cap, len, "cutoff", model_.Value(0));
     len = AppendKvInt(out, cap, len, "attack", model_.Value(1));
     len = AppendKvInt(out, cap, len, "decay", model_.Value(2));
-    return AppendKvInt(out, cap, len, "sustain", model_.Value(3));
+    len = AppendKvInt(out, cap, len, "sustain", model_.Value(3));
+    len = AppendKvInt(out, cap, len, "padlimit", model_.Value(4));
+    len = AppendKvInt(out, cap, len, "stealgroup", model_.Value(5));
+    return AppendKvInt(out, cap, len, "protect", model_.Value(6));
 }
 bool UIPadSoundPage::consoleCommand(const char* args, char* reply, size_t cap) {
     char name[16];
@@ -240,7 +260,7 @@ bool UIPadSoundPage::consoleCommand(const char* args, char* reply, size_t cap) {
     if (!args || std::sscanf(args, "%15s %d %c", name, &value, &extra) != 2 || value < 0 ||
         value > 65535 || !alive_)
         return false;
-    for (uint8_t i = 0; i < 4; ++i)
+    for (uint8_t i = 0; i < kFields; ++i)
         if (!std::strcmp(name, names[i])) {
             if (!model_.Set(i, static_cast<uint16_t>(value)))
                 return false;

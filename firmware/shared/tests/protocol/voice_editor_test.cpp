@@ -96,6 +96,39 @@ TEST(VoiceEditorProtocol, PadSoundOperationsAndEffectiveReplyRoundTrip) {
         ProtocolHandler::ParseMessage(wire.data(), MSG_VOICE_PAD_SOUND_SYNC, &out, sizeof(out)));
     EXPECT_EQ(std::memcmp(&in, &out, sizeof(in)), 0);
 }
+TEST(VoiceEditorProtocol, PadAllocationOperationsValidateRangesAndSyncRoundTrips) {
+    EXPECT_EQ(PROTOCOL_VERSION, 19u);
+    const auto op = [](uint8_t kind, uint16_t value) {
+        return VoicePadSoundOpMessage{7, 3, 15, kind, 12, value};
+    };
+    for (uint16_t v = 0; v <= 8; ++v) {
+        EXPECT_TRUE(IsValidPadSoundOp(op(PAD_SOUND_LIMIT, v))) << v;
+        EXPECT_TRUE(IsValidPadSoundOp(op(PAD_SOUND_STEAL, v))) << v;
+    }
+    EXPECT_FALSE(IsValidPadSoundOp(op(PAD_SOUND_LIMIT, 9)));
+    EXPECT_FALSE(IsValidPadSoundOp(op(PAD_SOUND_STEAL, 9)));
+    EXPECT_FALSE(IsValidPadSoundOp(op(PAD_SOUND_LIMIT, 0xFFFF)));
+    EXPECT_TRUE(IsValidPadSoundOp(op(PAD_SOUND_PROTECT, 0)));
+    EXPECT_TRUE(IsValidPadSoundOp(op(PAD_SOUND_PROTECT, 1)));
+    EXPECT_FALSE(IsValidPadSoundOp(op(PAD_SOUND_PROTECT, 2)));
+    EXPECT_FALSE(IsValidPadSoundOp(op(PAD_SOUND_PROTECT + 1, 0)));
+    auto no_sample = op(PAD_SOUND_LIMIT, 1);
+    no_sample.sample_id = 0;
+    EXPECT_FALSE(IsValidPadSoundOp(no_sample));
+    VoicePadSoundSyncMessage in{100, 99, 15, 15, 1, 0, 0, 0, 65530, 4321, 25, 750, 350, 8, 7, 1};
+    EXPECT_EQ(sizeof(in), 27u);
+    std::array<uint8_t, 128> wire{};
+    ASSERT_GT(ProtocolHandler::CreatePacket(
+                  wire.data(), wire.size(), MSG_VOICE_PAD_SOUND_SYNC, &in, sizeof(in)),
+              0);
+    VoicePadSoundSyncMessage out;
+    ASSERT_TRUE(
+        ProtocolHandler::ParseMessage(wire.data(), MSG_VOICE_PAD_SOUND_SYNC, &out, sizeof(out)));
+    EXPECT_EQ(std::memcmp(&in, &out, sizeof(in)), 0);
+    EXPECT_EQ(out.pad_limit, 8);
+    EXPECT_EQ(out.steal_group, 7);
+    EXPECT_EQ(out.protect, 1);
+}
 TEST(VoiceEditorProtocol, PadSoundRejectsMalformedIdentityAndRanges) {
     const VoicePadSoundOpMessage valid{1, 0, 0, PAD_SOUND_CUTOFF, 1, 20000};
     auto bad = valid;

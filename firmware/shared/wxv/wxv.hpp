@@ -56,7 +56,10 @@ static constexpr uint16_t kFileType = 1;
 // carries no retired fields: one oscillator chunk, a HEAD without the former
 // oscillator mix, an oscillator header without the former type byte, and no
 // Track-performance (ARP) chunk.
-static constexpr uint16_t kFileVersion = 0x0200;
+// 2.1: Stage 5 per-pad allocation. The zone record appends the pad limit,
+// steal group and protect byte. Version 2.0 files are refused as well: stored
+// files are recreated, there is no read compatibility.
+static constexpr uint16_t kFileVersion = 0x0201;
 
 // Matches AudioEngine::kVoiceNameBytes and TrackBindingMessage::name - a
 // name that survives a save must survive the trip to the frontend too.
@@ -150,6 +153,10 @@ struct Zone {
     uint8_t flags = 0;  // AudioEngine::ZoneFlags
     float cutoff_hz = 20000.0f;
     float attack_s = 0.001f, decay_s = 0.05f, sustain = 0.8f, release_s = 0.1f;
+    // Kit pad allocation (2.1). Only drum Voices act on them.
+    uint8_t pad_limit = 0;    // 0 = Inherit (no pad cap), 1..8
+    uint8_t steal_group = 0;  // 0 = the pad alone, 1..8
+    bool protect = false;     // never stolen by another pad, Kit cap or Track
 };
 
 struct Oscillator {
@@ -241,7 +248,8 @@ static constexpr uint32_t kZoneWireSize = 1 +           // index
                                           8 +           // gain, pan
                                           16 +          // start/end/loop x2
                                           4 +           // loop_mode..flags
-                                          20;           // cutoff + ADSR
+                                          20 +          // cutoff + ADSR
+                                          3;            // pad limit, steal group, protect
 static constexpr uint32_t kFiltWireSize = 23;
 static constexpr uint32_t kAmpWireSize = 1;
 static constexpr uint32_t kEnvWireSize = 16;
@@ -419,6 +427,9 @@ inline void EncodeZone(const Zone& z, uint8_t* b) {
     i += 4;
     WriteF32LE(b + i, z.release_s);
     i += 4;
+    b[i++] = z.pad_limit;
+    b[i++] = z.steal_group;
+    b[i++] = z.protect ? 1 : 0;
 }
 
 inline void DecodeZone(const uint8_t* b, Zone& z) {
@@ -461,6 +472,13 @@ inline void DecodeZone(const uint8_t* b, Zone& z) {
     i += 4;
     z.release_s = ReadF32LE(b + i, 0.0f, kTimeMax, 0.1f);
     i += 4;
+    // Out-of-range allocation bytes fall back to the defaults, like the
+    // clamped floats above, rather than failing the whole Voice.
+    z.pad_limit = b[i] <= 8 ? b[i] : 0;
+    ++i;
+    z.steal_group = b[i] <= 8 ? b[i] : 0;
+    ++i;
+    z.protect = b[i++] != 0;
 }
 
 inline void EncodeOscHeader(const Oscillator& osc, uint8_t* b) {

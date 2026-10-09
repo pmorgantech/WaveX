@@ -92,3 +92,35 @@ TEST(PadSoundModel, InheritWaitsForAcknowledgementAndSelectionChangeDropsLocalEd
     EXPECT_FALSE(model.Accept(s));
     EXPECT_FALSE(model.Valid());
 }
+
+TEST(PadSoundModel, AllocationFieldsReadSendAndRejectOutOfRangeReadback) {
+    PadSoundModel model;
+    model.Reset(1, 4);
+    model.Expect(1);
+    VoicePadSoundSyncMessage s{1, 0, 1, 4, 1, 0, 0, 0, 10, 20000, 1, 50, 800, 2, 3, 1};
+    ASSERT_TRUE(model.Accept(s));
+    EXPECT_EQ(model.Value(4), 2);
+    EXPECT_EQ(model.Value(5), 3);
+    EXPECT_EQ(model.Value(6), 1);
+    EXPECT_FALSE(model.Set(4, 9));
+    EXPECT_FALSE(model.Set(6, 2));
+    EXPECT_FALSE(model.Set(7, 0));
+    ASSERT_TRUE(model.Set(5, 8));
+    EXPECT_EQ(model.Value(5), 8);
+    VoicePadSoundOpMessage request;
+    ASSERT_TRUE(model.Next(2, request));
+    EXPECT_EQ(request.op, PAD_SOUND_STEAL);
+    EXPECT_EQ(request.value, 8);
+    s.request_id = 2;
+    s.completed_request_id = 2;
+    s.steal_group = 8;
+    ASSERT_TRUE(model.Accept(s));
+    EXPECT_FALSE(model.Pending());
+    model.Expect(3);
+    s.request_id = 3;
+    s.pad_limit = 9;
+    EXPECT_FALSE(model.Accept(s));
+    s.pad_limit = 0;
+    s.protect = 2;
+    EXPECT_FALSE(model.Accept(s));
+}

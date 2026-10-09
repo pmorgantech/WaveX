@@ -15,6 +15,8 @@ struct TriggerDescription {
     };
     std::array<Layer, WAVEX_NUM_VOICE_INSTANCES> layers{};
     Allocation::Policy policy;
+    Allocation::Pad pad;    // kit pad identity of the whole note
+    uint8_t pad_limit = 0;  // 0 = no pad cap
 };
 
 class NoteTriggerBatch {
@@ -26,6 +28,7 @@ class NoteTriggerBatch {
         uint16_t request = kExisting;
         uint8_t layer = 0, channels = 0, choke = 0;
         bool releasing = false;
+        Allocation::Pad pad;
     };
     // Slot writes invalidate the derived groups. A const view is the only
     // escaping reference, so admissions can maintain the grouping incrementally.
@@ -72,7 +75,13 @@ class NoteTriggerBatch {
                 groups_[slot_groups_[i]].releasing &= slot.releasing || chokes(slot);
         }
         const auto plan = Allocation::Admission<>::Build(
-            groups_, {{binding, note.track}, note.policy, note.count, channels});
+            groups_,
+            {{binding, note.track},
+             note.policy,
+             note.count,
+             channels,
+             note.pad,
+             static_cast<uint8_t>(note.pad.id ? note.pad_limit : 0)});
         if (plan.result != Allocation::Result::Accepted)
             return plan;
         for (size_t i = 0; i < groups_.size(); ++i)
@@ -95,11 +104,12 @@ class NoteTriggerBatch {
                         layer,
                         note.layers[layer].channels,
                         note.layers[layer].choke,
-                        false};
+                        false,
+                        note.pad};
                 ++layer;
             }
         }
-        groups_[first_new] = {id, plan.new_slots, {binding, note.track}, channels, false};
+        groups_[first_new] = {id, plan.new_slots, {binding, note.track}, channels, false, note.pad};
         return plan;
     }
 
@@ -118,6 +128,7 @@ class NoteTriggerBatch {
             if (!g.slots) {
                 g.id = slot.id;
                 g.owner = slot.owner;
+                g.pad = slot.pad;
             }
             g.slots |= uint64_t{1} << i;
             g.channels += slot.channels;

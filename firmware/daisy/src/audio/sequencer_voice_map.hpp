@@ -16,6 +16,9 @@ struct SequencerVoiceMap {
         uint8_t key_lo = 0, key_hi = 0, vel_lo = 1, vel_hi = 127, flags = 0;
         bool drum = false;
         uint8_t channels = 1, choke = 0;
+        // Kit pad allocation (drum Voices only).
+        uint8_t pad_limit = 0, steal = 0;
+        bool kit = false, protect = false;
     };
     // A small lookup window, not a limit on supported note ranges or zones.
     static constexpr uint8_t kDirectDrumKeys = 16;
@@ -80,6 +83,10 @@ struct SequencerVoiceMap {
                     ? 2
                     : 1;
             dest.keys[index].choke = trigger.choke_group;
+            dest.keys[index].kit = trigger.drum;
+            dest.keys[index].pad_limit = trigger.pad_limit;
+            dest.keys[index].steal = trigger.steal_group;
+            dest.keys[index].protect = trigger.protect;
         }
         // Derive only when every prepared zone owns one distinct note in a
         // compact window. Velocity bounds/fades still use the zone key.
@@ -159,6 +166,14 @@ struct SequencerVoiceMap {
             auto& layer = result.layers[i];
             layer.channels = key.channels;
             layer.choke = key.choke;
+            result.pad.protect = result.pad.protect || key.protect;
+        }
+        if (selected.count) {
+            const auto& first = tracks[selected.track].keys[selected.zones[0]];
+            if (first.kit)
+                result.pad.id = static_cast<uint8_t>(selected.note + 1);
+            result.pad.steal = first.steal;
+            result.pad_limit = first.pad_limit;
         }
         return result;
     }

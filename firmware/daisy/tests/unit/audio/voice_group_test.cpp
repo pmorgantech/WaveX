@@ -27,7 +27,101 @@ unsigned Members(const VoiceManager& voices, uint64_t id, bool releasing = false
     }
     return result;
 }
+VoiceTriggerParams Pad(uint8_t note, uint8_t limit = 0, uint8_t steal = 0, bool protect = false) {
+    auto p = Layer(0);
+    p.drum = true;
+    p.trigger_note = note;
+    p.pad_limit = limit;
+    p.steal_group = steal;
+    p.protect = protect;
+    return p;
+}
+bool Alive(const VoiceManager& voices, uint64_t id) {
+    return Members(voices, id) + Members(voices, id, true) != 0;
+}
 }  // namespace
+
+TEST(VoiceGroupPad, PadLimitReplacesItsOwnPreviousHitAndLeavesTheCymbalRinging) {
+    VoiceManager voices;
+    voices.Init(48000);
+    auto cymbal = Pad(49, 4);
+    const auto ring = voices.TriggerGroup(&cymbal, 1);
+    auto kick = Pad(36, 1);
+    const auto first = voices.TriggerGroup(&kick, 1);
+    const auto second = voices.TriggerGroup(&kick, 1);
+    ASSERT_NE(second, 0u);
+    EXPECT_TRUE(Alive(voices, ring));
+    EXPECT_FALSE(Alive(voices, first));
+    EXPECT_TRUE(Alive(voices, second));
+    EXPECT_EQ(voices.ActiveVoiceCount(), 2);
+}
+
+TEST(VoiceGroupPad, ProtectedPadSurvivesGlobalPressureAndStealGroupIsPreferred) {
+    VoiceManager voices;
+    voices.Init(48000);
+    auto cymbal = Pad(49, 0, 0, true);
+    const auto ring = voices.TriggerGroup(&cymbal, 1);
+    auto hat = Pad(42, 0, 1);
+    const auto hat_id = voices.TriggerGroup(&hat, 1);
+    auto kick = Pad(36);
+    uint64_t kicks[WAVEX_NUM_VOICE_INSTANCES]{};
+    for (uint8_t i = 2; i < WAVEX_NUM_VOICE_INSTANCES; ++i)
+        kicks[i] = voices.TriggerGroup(&kick, 1);
+    ASSERT_EQ(voices.ActiveVoiceCount(), WAVEX_NUM_VOICE_INSTANCES);
+    // The pool is full: the oldest group is the protected cymbal, so the next
+    // hit takes the hat (steal group member and oldest unprotected), not it.
+    auto open = Pad(46, 0, 1);
+    const auto open_id = voices.TriggerGroup(&open, 1);
+    ASSERT_NE(open_id, 0u);
+    EXPECT_TRUE(Alive(voices, ring));
+    EXPECT_FALSE(Alive(voices, hat_id));
+    // Without a steal group the oldest unprotected kick goes instead.
+    auto snare = Pad(38);
+    ASSERT_NE(voices.TriggerGroup(&snare, 1), 0u);
+    EXPECT_TRUE(Alive(voices, ring));
+    EXPECT_TRUE(Alive(voices, open_id));
+    EXPECT_FALSE(Alive(voices, kicks[2]));
+    // Rejection: every group protected.
+    VoiceManager guarded;
+    guarded.Init(48000);
+    for (uint8_t i = 0; i < WAVEX_NUM_VOICE_INSTANCES; ++i) {
+        auto pad = Pad(static_cast<uint8_t>(36 + i), 0, 0, true);
+        ASSERT_NE(guarded.TriggerGroup(&pad, 1), 0u);
+    }
+    auto extra = Pad(60);
+    EXPECT_EQ(guarded.TriggerGroup(&extra, 1), 0u);
+    EXPECT_EQ(guarded.ActiveVoiceCount(), WAVEX_NUM_VOICE_INSTANCES);
+}
+
+TEST(VoiceGroupPad, BatchStampsPadIdentityAndHonoursTheSameRules) {
+    VoiceManager voices;
+    voices.Init(48000);
+    const auto describe = [](uint16_t request) {
+        TriggerDescription note;
+        note.track = 0;
+        note.count = 1;
+        note.pad = {static_cast<uint8_t>(37), 2, request == 0};
+        note.pad_limit = 1;
+        return note;
+    };
+    const auto materialize = [](uint16_t, uint8_t, VoiceTriggerParams& p) { p = Pad(36); };
+    ASSERT_NE(voices.TriggerBatch(1, describe, materialize), 0u);
+    int found = 0;
+    for (uint8_t i = 0; i < WAVEX_NUM_VOICE_INSTANCES; ++i) {
+        const auto& v = voices.GetVoiceInstance(i);
+        if (v.IsFree())
+            continue;
+        ++found;
+        EXPECT_EQ(v.pad.id, 37);
+        EXPECT_EQ(v.pad.steal, 2);
+        EXPECT_TRUE(v.pad.protect);
+    }
+    EXPECT_EQ(found, 1);
+    // A second batch for the same pad replaces it (pad limit 1) even though it
+    // is protected, and the new hit (request 1) is not.
+    ASSERT_NE(voices.TriggerBatch(2, describe, materialize), 0u);
+    EXPECT_EQ(voices.ActiveVoiceCount(), 1);
+}
 
 TEST(VoiceGroup, StereoLayerStealRetiresTheEntireOldNote) {
     VoiceManager voices;

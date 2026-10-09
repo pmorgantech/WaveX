@@ -103,6 +103,9 @@ VoiceFile MakeFullDoc() {
         zn.loop_end = 9000u + z;
         zn.loop_mode = static_cast<uint8_t>(z % 3);
         zn.choke_group = static_cast<uint8_t>(z + 1);
+        zn.pad_limit = static_cast<uint8_t>(z % 9);
+        zn.steal_group = static_cast<uint8_t>((z + 3) % 9);
+        zn.protect = z % 2 == 1;
         zn.output_bus = static_cast<uint8_t>(z);
         zn.flags = static_cast<uint8_t>(1u << z);
         zn.cutoff_hz = 800.0f * static_cast<float>(z + 1);
@@ -165,6 +168,9 @@ void ExpectZoneEq(const Zone& a, const Zone& b) {
     EXPECT_EQ(a.loop_end, b.loop_end);
     EXPECT_EQ(a.loop_mode, b.loop_mode);
     EXPECT_EQ(a.choke_group, b.choke_group);
+    EXPECT_EQ(a.pad_limit, b.pad_limit);
+    EXPECT_EQ(a.steal_group, b.steal_group);
+    EXPECT_EQ(a.protect, b.protect);
     EXPECT_EQ(a.output_bus, b.output_bus);
     EXPECT_EQ(a.flags, b.flags);
     EXPECT_FLOAT_EQ(a.cutoff_hz, b.cutoff_hz);
@@ -306,7 +312,7 @@ TEST(WxvCodec, HeaderTotalLenMatchesBytesWritten) {
     ASSERT_EQ(r.ReadHeader(type, version, total_len), Wxcf::Result::Ok);
     EXPECT_EQ(type, Wxv::kFileType);
     EXPECT_EQ(version, Wxv::kFileVersion);
-    EXPECT_EQ(version, 0x0200);  // current saved Voice format: 2.0
+    EXPECT_EQ(version, 0x0201);  // current saved Voice format: 2.1
     EXPECT_EQ(total_len, io.buf.size());
 }
 
@@ -403,10 +409,11 @@ TEST(WxvCodec, RejectsAFutureMajorVersion) {
     EXPECT_EQ(ReadBytes(bytes, dst), Result::BadVersion);
 }
 
-// Stage 3 reset: nothing below 2.0 is read, however well-formed its chunks.
-TEST(WxvCodec, RefusesEveryVersionBelowTwoZero) {
-    EXPECT_EQ(Wxv::kFileVersion, 0x0200);
+// Stage 3/5 resets: nothing below 2.1 is read, however well-formed its chunks.
+TEST(WxvCodec, RefusesEveryVersionBelowTwoOne) {
+    EXPECT_EQ(Wxv::kFileVersion, 0x0201);
     for (const uint16_t older: {Wxcf::MakeVersion(0, 9),
+                                Wxcf::MakeVersion(2, 0),
                                 Wxcf::MakeVersion(1, 0),
                                 Wxcf::MakeVersion(1, 1),
                                 Wxcf::MakeVersion(1, 2),

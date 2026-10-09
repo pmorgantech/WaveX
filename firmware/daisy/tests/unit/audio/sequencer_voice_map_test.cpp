@@ -141,6 +141,38 @@ TEST_F(SequencerVoiceMapTest, UnboundTrackAndForegroundEditsCannotLeakIntoPublis
     map.PrepareTrack(2, voice, resolver);
     EXPECT_EQ(map.Resolve(2, 60, 100, after), 0);
 }
+TEST_F(SequencerVoiceMapTest, KitPadAllocationIsPreparedForDrumVoicesOnly) {
+    for (uint8_t i = 0; i < kMaxZones; ++i) {
+        auto& z = voice.osc.zones[i];
+        z.key_lo = z.key_hi = static_cast<uint8_t>(36 + i % 16);
+        z.vel_lo = 1;
+        z.vel_hi = 127;
+        z.pad_limit = 2;
+        z.steal_group = 3;
+        z.protect = i == 5;
+    }
+    voice.mode = VoiceMode::Drum;
+    map.PrepareTrack(1, voice, resolver);
+    const auto kit = map.Describe(map.Select(1, 41, 100));
+    ASSERT_GT(kit.count, 0);
+    EXPECT_EQ(kit.pad.id, 42);  // trigger note + 1
+    EXPECT_EQ(kit.pad.steal, 3);
+    EXPECT_EQ(kit.pad_limit, 2);
+    EXPECT_TRUE(kit.pad.protect);
+    EXPECT_FALSE(map.Describe(map.Select(1, 40, 100)).pad.protect);
+    VoiceTriggerParams resolved[4];
+    ASSERT_GT(map.Resolve(1, 41, 100, resolved), 0);
+    EXPECT_EQ(resolved[0].pad_limit, 2);
+    // A Keyboard Voice ignores the stored fields.
+    voice.mode = VoiceMode::Keyboard;
+    map.PrepareTrack(2, voice, resolver);
+    const auto keys = map.Describe(map.Select(2, 41, 100));
+    ASSERT_GT(keys.count, 0);
+    EXPECT_EQ(keys.pad.id, 0);
+    EXPECT_EQ(keys.pad.steal, 0);
+    EXPECT_EQ(keys.pad_limit, 0);
+    EXPECT_FALSE(keys.pad.protect);
+}
 }  // namespace
 
 TEST(SequencerVoiceMapCopy, CopiesOnlyLiveCapacityAndRevocationsCannotResurrectZones) {

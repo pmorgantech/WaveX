@@ -89,8 +89,12 @@ struct Zone {
     uint32_t loop_start = 0, loop_end = 0;
     uint8_t loop_mode = ZONE_LOOP_INHERIT;  // ZoneLoopMode
     uint8_t choke_group = 0;                // 0=none, 1..N
-    uint8_t output_bus = 0;                 // 0=stereo mix; Stage B: 1+group
-    uint8_t flags = 0;                      // ZoneFlags
+    // Kit pad allocation (drum Voices only; other Voices ignore them).
+    uint8_t pad_limit = 0;    // 0=Inherit (no pad cap), 1..8 note groups for this pad
+    uint8_t steal_group = 0;  // 0=this pad alone, 1..8 shared by pads that recycle each other
+    bool protect = false;     // never a victim of other pads, Kit cap or other Tracks
+    uint8_t output_bus = 0;   // 0=stereo mix; Stage B: 1+group
+    uint8_t flags = 0;        // ZoneFlags
     float cutoff_hz = 20000.0f;
     float attack_s = 0.001f, decay_s = 0.05f, sustain = 0.8f, release_s = 0.1f;
     bool in_use = false;
@@ -285,6 +289,11 @@ inline VoiceTriggerParams PrepareZoneTrigger(const Voice& ins,
     p.voice_gain = ins.trim_gain;
     p.track = track;
     p.choke_group = zone.choke_group;
+    if (ins.mode == VoiceMode::Drum) {
+        p.pad_limit = zone.pad_limit;
+        p.steal_group = zone.steal_group;
+        p.protect = zone.protect;
+    }
     p.one_shot = (zone.flags & ZONE_FLAG_ONE_SHOT) != 0;
     p.own_filter_env = (zone.flags & ZONE_FLAG_OWN_FILTER_ENV) != 0;
 

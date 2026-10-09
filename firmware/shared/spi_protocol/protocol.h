@@ -54,7 +54,11 @@ namespace Protocol {
 //     NoteMessage, sequencer steps and VoicePadState change meaning. The
 //     default drum Step note follows it. Stored WXV/Bank/Project files were
 //     reset to new versions; no wire layout changed.
-static const uint32_t PROTOCOL_VERSION = 18;
+// 19: Stage 5 of the Voice/Preset roadmap. Per-pad allocation: the pad sound op
+//     gains PAD_SOUND_LIMIT / STEAL / PROTECT and VoicePadSoundSyncMessage
+//     appends pad_limit, steal_group and protect (24 -> 27 B). The stored WXV
+//     version moves to 2.1 with the same three zone fields.
+static const uint32_t PROTOCOL_VERSION = 19;
 
 // Boot-local Pool IDs must never authorize work in another backend boot.
 inline bool SameBackendSession(uint64_t expected, uint64_t actual) {
@@ -3502,7 +3506,13 @@ enum VoicePadSoundOp : uint8_t {
     PAD_SOUND_ATTACK = 3,   // milliseconds, 0..10000
     PAD_SOUND_DECAY = 4,    // milliseconds, 0..10000
     PAD_SOUND_SUSTAIN = 5,  // thousandths, 0..1000
+    // Allocation settings are stored on the zone and are not sound overrides:
+    // they neither set nor clear the own-envelope flag, and INHERIT keeps them.
+    PAD_SOUND_LIMIT = 6,    // note groups for this pad, 0 = Inherit (no cap), 1..8
+    PAD_SOUND_STEAL = 7,    // steal group, 0 = the pad alone, 1..8
+    PAD_SOUND_PROTECT = 8,  // 0 or 1: never a victim of other pads or Tracks
 };
+static constexpr uint8_t PAD_ALLOC_GROUP_MAX = 8;  // limit and steal group ceiling
 struct VoicePadSoundOpMessage {
     uint32_t request_id = 0;
     uint8_t track = 0;
@@ -3530,6 +3540,9 @@ struct VoicePadSoundSyncMessage {
     uint16_t attack_ms = 1;
     uint16_t decay_ms = 50;
     uint16_t sustain = 800;
+    uint8_t pad_limit = 0;    // 0 = Inherit (no pad cap), 1..8
+    uint8_t steal_group = 0;  // 0 = the pad alone, 1..8
+    uint8_t protect = 0;      // 0 or 1
     VoicePadSoundSyncMessage() = default;
     VoicePadSoundSyncMessage(uint32_t id,
                              uint32_t completed,
@@ -3543,7 +3556,10 @@ struct VoicePadSoundSyncMessage {
                              uint16_t cutoff,
                              uint16_t attack,
                              uint16_t decay,
-                             uint16_t sustain_)
+                             uint16_t sustain_,
+                             uint8_t limit = 0,
+                             uint8_t steal = 0,
+                             uint8_t protect_ = 0)
         : request_id(id),
           completed_request_id(completed),
           track(track_),
@@ -3556,13 +3572,16 @@ struct VoicePadSoundSyncMessage {
           cutoff_hz(cutoff),
           attack_ms(attack),
           decay_ms(decay),
-          sustain(sustain_) {}
+          sustain(sustain_),
+          pad_limit(limit),
+          steal_group(steal),
+          protect(protect_) {}
 } __attribute__((packed));
 static_assert(sizeof(VoicePadSoundOpMessage) == 12, "pad sound request wire size");
-static_assert(sizeof(VoicePadSoundSyncMessage) == 24, "pad sound reply wire size");
+static_assert(sizeof(VoicePadSoundSyncMessage) == 27, "pad sound reply wire size");
 inline bool IsValidPadSoundOp(const VoicePadSoundOpMessage& m) {
     if (!m.request_id || m.track >= 16 || m.pad >= VOICE_PAD_COUNT || m.reserved ||
-        m.op > PAD_SOUND_SUSTAIN)
+        m.op > PAD_SOUND_PROTECT)
         return false;
     if (m.op == PAD_SOUND_GET)
         return true;
@@ -3572,6 +3591,10 @@ inline bool IsValidPadSoundOp(const VoicePadSoundOpMessage& m) {
         return m.value == 0;
     if (m.op == PAD_SOUND_CUTOFF)
         return m.value >= 20 && m.value <= 20000;
+    if (m.op == PAD_SOUND_LIMIT || m.op == PAD_SOUND_STEAL)
+        return m.value <= PAD_ALLOC_GROUP_MAX;
+    if (m.op == PAD_SOUND_PROTECT)
+        return m.value <= 1;
     return m.value <= (m.op == PAD_SOUND_SUSTAIN ? 1000 : 10000);
 }
 

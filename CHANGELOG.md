@@ -11,7 +11,24 @@ versioning and release process.
 
 ## [Unreleased]
 
+### Added
+
+- Per-pad allocation for kit Voices (Voice/Preset Stage 5): each pad has a
+  pad limit (Auto or 1 to 8 note groups, replacing that pad's own oldest group
+  even with spare capacity), a steal group (Off or 1 to 8; pads in one group
+  recycle each other first) and Protect (a protected pad's sounding notes are
+  never stolen by other pads, the Kit cap or other Tracks; only its own pad
+  limit replaces them). The Pad Sound page edits all three. Defaults (Auto,
+  Off, Off) reproduce the previous behaviour; non-kit Voices ignore the fields.
+
 ### Changed
+
+- Stage 5 stored-format and wire change: Voice files are written as WXV 2.1
+  (the zone record gains the three pad fields; WXV 2.0 files and Banks that
+  embed them are refused, no read compatibility) and `PROTOCOL_VERSION` is 19
+  (`PAD_SOUND_LIMIT`/`STEAL`/`PROTECT` ops; the pad sound sync grows to 27
+  bytes). Daisy memory: ITCM 57,168 to 57,584, SRAM 471,560 to 471,688, DTCM
+  30,600 unchanged, QSPI 407,232 to 408,524 bytes.
 
 - Voice/Preset re-architecture, Stage 3: kit pads use the General MIDI drum
   notes. Pad i (0-based) is note `VOICE_PAD_FIRST_NOTE` + i with the constant

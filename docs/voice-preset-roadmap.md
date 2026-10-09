@@ -63,6 +63,7 @@ Sample -> Voice -> Preset -> Track (Pattern rows, Songs, Scenes unchanged)
     saved Preset references are not written to a Bank.
 12. **Tracks always use Presets.** A Track binds a Preset slot or nothing; it
     never binds a Voice directly.
+13. **Drum steps** store a 16-pad mask with per-pad velocity (Stage 4).
 
 ## What exists today
 
@@ -129,22 +130,38 @@ Mechanical renames only, with no behaviour change. Two commits:
 
 ### Stage 4 — Sequencer drum steps
 
-- Drum rows emit up to 4 simultaneous pad hits per step from the existing
-  `NoteLane notes[4]`. Retrig still applies per step.
-- Remove `TrackSteps.melodic`. Until Stage 6, the row view comes from the bound
-  Voice's mode; after Stage 6 it comes from the Preset type.
-- Sequencer page: a pad-grid step toggles individual pads within the step.
-- Bump the Pattern file version (old files are refused, per decision 5).
+Decided 2026-10-09: a drum step stores a **16-bit pad mask plus 16 per-pad
+velocity bytes**, so any combination of the 16 pads can fire on one step,
+each at its own velocity.
+
+- The scheduler emits every set pad of a drum step as a simultaneous hit
+  (note `VOICE_PAD_FIRST_NOTE` + pad). Retrig applies to the whole step.
+- Remove `TrackSteps.melodic`. Until Stage 6 the row view comes from the
+  bound Voice's mode; after Stage 6 it comes from the Preset type.
+- Sequencer page: for a drum Track, show a pads × steps grid (rows are
+  pads, columns are steps) and toggle individual pads within a step.
+- Bump the Pattern file version and refuse older files (decision 5).
 
 ### Stage 5 — Per-pad allocation
 
-- Kit pads get an instance cap, a steal group and a do-not-steal flag.
-- A new hit steals the oldest instance in its own steal group. Do-not-steal
-  instances (for example cymbals) are never victims.
-- These fields go in the Voice ALLOCATION chunk and `MSG_ALLOC_*`.
-- Extend `note_group_admission.hpp`. The global cap is still the render-lane
-  budget.
-- Allocation page: per-pad rows.
+As built 2026-10-08:
+
+- Each kit pad has a **pad limit** (Auto or 1–8 note groups), a **steal
+  group** (Off or 1–8) and **protect**. Defaults reproduce the earlier
+  behaviour.
+- Admission order in `note_group_admission.hpp`:
+  1. The pad limit replaces that pad's own oldest group, even for a
+     protected pad and even with free global capacity.
+  2. The Kit cap.
+  3. Free global capacity.
+  4. The Track steal scope.
+- In every scope, victims from the same steal group are preferred.
+  Protected groups are never victims of anything except their own pad
+  limit. A group no permitted victim set can admit is rejected whole.
+- The fields live in the WXV zone record (WXV 2.1) and the Pad Sound wire
+  ops (protocol 19). They are edited on the Pad Sound page (PAD LIMIT,
+  STEAL GRP, PROTECT).
+- Audible checks are open under HV-019.
 
 ### Stage 6 — Preset object
 

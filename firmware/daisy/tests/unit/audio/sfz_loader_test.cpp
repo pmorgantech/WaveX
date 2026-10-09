@@ -871,6 +871,45 @@ TEST_F(SfzLoaderTest, PadSoundOverridesSurviveCopyAndReloadAndCanInheritAgain) {
     EXPECT_EQ(WaveX::Comm::last_pad_sound.own, 0);
     EXPECT_EQ(WaveX::Comm::last_pad_sound.cutoff_hz, 20000);
 }
+TEST_F(SfzLoaderTest, PadAllocationEditsPersistThroughSaveAndAreNotSoundOverrides) {
+    ASSERT_TRUE(Load(1));
+    const auto a = SampleId("/kits/a.wav");
+    Edit(VOICE_OP_NEW, 0, "Allocs");
+    Edit(VOICE_OP_SET_PAD_SAMPLE, 0, "", 15, a);
+    uint32_t id = 950;
+    for (const auto& [op, value]: {std::pair<uint8_t, uint16_t>{PAD_SOUND_LIMIT, 3},
+                                   {PAD_SOUND_STEAL, 2},
+                                   {PAD_SOUND_PROTECT, 1}}) {
+        VoicePadSoundOpMessage request{id++, 0, 15, op, a, value};
+        ASSERT_TRUE(SfzLoader::OnPadSoundOp(request));
+    }
+    SfzLoader::PumpEditorReply();
+    auto sound = WaveX::Comm::last_pad_sound;
+    EXPECT_EQ(sound.pad_limit, 3);
+    EXPECT_EQ(sound.steal_group, 2);
+    EXPECT_EQ(sound.protect, 1);
+    EXPECT_EQ(sound.own, 0);  // allocation is not a sound override
+    VoicePadSoundOpMessage bad{id++, 0, 15, PAD_SOUND_LIMIT, a, 9};
+    EXPECT_FALSE(SfzLoader::OnPadSoundOp(bad));
+    ASSERT_EQ(Edit(VOICE_OP_SAVE, 0, "Allocs saved").error, VOICE_ERROR_NONE);
+    ASSERT_TRUE(SfzLoader::Load(
+        "0:/wavex/voices/Allocs saved.wxv", 2, pool_, memory_, io_.data(), io_.size()));
+    SfzLoader::OnPadSoundOp({id++, 2, 15, PAD_SOUND_GET, 0, 0});
+    SfzLoader::PumpEditorReply();
+    sound = WaveX::Comm::last_pad_sound;
+    EXPECT_EQ(sound.pad_limit, 3);
+    EXPECT_EQ(sound.steal_group, 2);
+    EXPECT_EQ(sound.protect, 1);
+    // Inherit restores sound overrides only.
+    VoicePadSoundOpMessage cutoff{id++, 2, 15, PAD_SOUND_CUTOFF, sound.sample_id, 900};
+    ASSERT_TRUE(SfzLoader::OnPadSoundOp(cutoff));
+    VoicePadSoundOpMessage inherit{id++, 2, 15, PAD_SOUND_INHERIT, sound.sample_id, 0};
+    ASSERT_TRUE(SfzLoader::OnPadSoundOp(inherit));
+    SfzLoader::PumpEditorReply();
+    EXPECT_EQ(WaveX::Comm::last_pad_sound.own, 0);
+    EXPECT_EQ(WaveX::Comm::last_pad_sound.pad_limit, 3);
+    EXPECT_EQ(WaveX::Comm::last_pad_sound.protect, 1);
+}
 TEST_F(SfzLoaderTest, PadSoundRejectsEmptyStaleBusyAndMalformedEdits) {
     ASSERT_TRUE(Load(1));
     const auto a = SampleId("/kits/a.wav"), b = SampleId("/kits/b.wav");

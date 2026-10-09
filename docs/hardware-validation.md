@@ -2107,6 +2107,24 @@ contrast, touch feel or rendering/audio behavior under load.
 
 *Note (2026-10-08): the oscillator-2, oscillator-mix and Wavetable steps in this entry are retired by Stage 1 of [the Voice/Preset roadmap](voice-preset-roadmap.md) (single-oscillator Instrument); the original acceptance history is kept below.*
 
+**Per-pad allocation (Stage 5, 2026-10-08, open):** kit pads carry a pad limit,
+a steal group and a Protect flag (host-tested planner, WXV 2.1, protocol 19).
+Audible behaviour is unchecked:
+
+- [ ] Pad limit: with a kick pad limited to one note group, hit it repeatedly
+  while a cymbal rings. Each new kick replaces the previous kick (check for
+  clicks) and the cymbal is not cut, even with the Kit cap and global pool far
+  from full.
+- [ ] Steal group: put closed, pedal and open hat pads in one steal group and
+  fill the Kit cap. A new hat replaces the oldest hat, not the kick or snare.
+- [ ] Protect: mark a cymbal pad Protected, then play enough other pads to hit
+  the Kit cap and the global pool. The cymbal keeps ringing while other hits
+  take unprotected victims; with only protected notes sounding, a further
+  unprotected hit is refused. A protected pad with its own pad limit still
+  replaces its own oldest hit.
+- [ ] Persistence: Save the kit, reload it on another Track and repeat the
+  three checks; Pad Sound shows the saved Pad limit, Steal grp and Protect.
+
 **DP-007 stereo-tuning follow-up (2026-10-01, open):** stereo voices reuse one
 coefficient preparation with independent per-channel state and unchanged
 sub-block modulation cadence. Host exact-output tests cover 1,200 alternating

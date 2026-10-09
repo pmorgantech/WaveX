@@ -181,6 +181,7 @@ struct VoiceInstance : VoiceSampleState {
     uint16_t start_offset_frames = 0;  // consumed by the next Render() call
     uint8_t track = 0;                 // Track that owns this voice
     uint8_t choke_group = 0;           // 0 = none; 1..N = mutual-exclusion group (open/closed hat)
+    Allocation::Pad pad;               // note-group pad identity, stamped for the whole group
     bool own_filter_env = false;       // zone overrides survive Voice live edits
     uint16_t param_lock_mask = 0;
     VoiceAmpParams amp_params;
@@ -293,6 +294,9 @@ struct VoiceTriggerParams : VoiceSampleParams {
     uint16_t start_offset_frames = 0;
     float pan = 0.5f;
     uint8_t track = 0, choke_group = 0;
+    // Kit pad allocation, prepared from the zone (drum Voices only).
+    uint8_t pad_limit = 0, steal_group = 0;
+    bool protect = false;
     bool own_filter_env = false;
     uint16_t param_lock_mask = 0;
     float locked_pitch_scale = 1;
@@ -572,6 +576,15 @@ class VoiceManager {
         };
         uint8_t channels = 0;
         bool has_choke = false;
+        // Kit pad allocation is a property of the note: pad identity is the
+        // trigger note of a drum Voice; limit and steal group follow the first
+        // layer, and any protected layer protects the whole group.
+        Allocation::Pad pad;
+        if (layers[0].drum)
+            pad.id = static_cast<uint8_t>(note(layers[0]) + 1);
+        pad.steal = layers[0].steal_group;
+        for (uint8_t i = 0; i < count; ++i)
+            pad.protect = pad.protect || layers[i].protect;
         for (uint8_t i = 0; i < count; ++i) {
             const auto& p = layers[i];
             if (!p.sample || p.sample_frames < 2 || p.track != track ||
@@ -594,6 +607,7 @@ class VoiceManager {
                 g.id = v.group_id;
                 g.owner = {track_bindings_[v.track], v.track};
                 g.releasing = true;
+                g.pad = v.pad;
             }
             g.slots |= uint64_t{1} << i;
             g.channels += v.render_channels;
@@ -606,7 +620,13 @@ class VoiceManager {
             g.releasing = g.releasing && releasing;
         }
         const auto plan = Allocation::Admission<>::Build(
-            groups, {{track_bindings_[track], track}, policy, count, channels});
+            groups,
+            {{track_bindings_[track], track},
+             policy,
+             count,
+             channels,
+             pad,
+             static_cast<uint8_t>(pad.id ? layers[0].pad_limit : 0)});
         if (plan.result != Allocation::Result::Accepted)
             return 0;
         for (size_t i = 0; i < voices_.size(); ++i)
@@ -622,6 +642,7 @@ class VoiceManager {
                 continue;
             StartVoice(voices_[i], layers[layer++], next_age_++, NextTriggerRandom());
             voices_[i].group_id = id;
+            voices_[i].pad = pad;
         }
         return id;
     }
@@ -653,7 +674,8 @@ class VoiceManager {
                                0,
                                v.render_channels,
                                v.choke_group,
-                               v.envelope.IsReleasing()});
+                               v.envelope.IsReleasing(),
+                               v.pad});
         }
         uint64_t last_id = 0;
         for (uint16_t request = 0; request < count; ++request) {
@@ -686,6 +708,7 @@ class VoiceManager {
                 CALLBACK_DETAIL_SCOPE(BatchTrigger);
                 StartVoice(voice, params, ages[i], random[i]);
                 voice.group_id = slot.id;
+                voice.pad = slot.pad;
             }
             if (slot.releasing && !voice.envelope.IsReleasing())
                 ChokeVoice(voice, .005f);

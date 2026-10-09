@@ -12,6 +12,9 @@ class PadSoundModel {
     using State = WaveX::Protocol::VoicePadSoundSyncMessage;
 
    public:
+    // Cutoff, attack, decay, sustain, then the allocation settings: pad limit,
+    // steal group and protect. Field i maps to wire op i + PAD_SOUND_CUTOFF.
+    static constexpr uint8_t kFields = 7;
     void Reset(uint8_t track, uint8_t pad) {
         *this = PadSoundModel{};
         state_.track = track;
@@ -21,7 +24,8 @@ class PadSoundModel {
     bool Accept(const State& s) {
         if (s.request_id != expected_ || s.track != state_.track || s.pad != state_.pad ||
             s.valid > 1 || s.busy > 1 || s.own > 1 || s.cutoff_hz > 20000 || s.attack_ms > 10000 ||
-            s.decay_ms > 10000 || s.sustain > 1000 || (s.valid && !s.sample_id))
+            s.decay_ms > 10000 || s.sustain > 1000 || s.pad_limit > 8 || s.steal_group > 8 ||
+            s.protect > 1 || (s.valid && !s.sample_id))
             return false;
         if (valid_ && (!s.valid || s.sample_id != state_.sample_id)) {
             dirty_ = 0;
@@ -53,16 +57,21 @@ class PadSoundModel {
     uint8_t Error() const { return error_; }
     const State& Snapshot() const { return state_; }
     uint16_t Value(uint8_t field) const {
-        if (field >= 4)
+        if (field >= kFields)
             return 0;
         if (dirty_ & (1u << field))
             return desired_[field];
-        const uint16_t values[] = {
-            state_.cutoff_hz, state_.attack_ms, state_.decay_ms, state_.sustain};
+        const uint16_t values[] = {state_.cutoff_hz,
+                                   state_.attack_ms,
+                                   state_.decay_ms,
+                                   state_.sustain,
+                                   state_.pad_limit,
+                                   state_.steal_group,
+                                   state_.protect};
         return values[field];
     }
     bool Set(uint8_t field, uint16_t value) {
-        if (field >= 4 || !Editable())
+        if (field >= kFields || !Editable())
             return false;
         Request m{
             1, state_.track, state_.pad, static_cast<uint8_t>(field + 2), state_.sample_id, value};
@@ -86,7 +95,7 @@ class PadSoundModel {
         out = {
             id, state_.track, state_.pad, WaveX::Protocol::PAD_SOUND_INHERIT, state_.sample_id, 0};
         if (!inherit_) {
-            for (uint8_t i = 0; i < 4; ++i)
+            for (uint8_t i = 0; i < kFields; ++i)
                 if (dirty_ & (1u << i)) {
                     out.op = static_cast<uint8_t>(i + 2);
                     out.value = desired_[i];
@@ -102,7 +111,7 @@ class PadSoundModel {
    private:
     State state_{};
     Request pending_{};
-    std::array<uint16_t, 4> desired_{};
+    std::array<uint16_t, kFields> desired_{};
     uint32_t expected_ = 0;
     uint8_t dirty_ = 0, error_ = 0;
     bool valid_ = false, inherit_ = false;

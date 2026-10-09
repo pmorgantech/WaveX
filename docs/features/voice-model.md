@@ -76,6 +76,12 @@ The main-loop note handler resolves the addressed Track through
    overrides into complete `VoiceTriggerParams`.
 4. Queue those values for callback-owned `VoiceManager::Trigger()`.
 
+Kit pads (the zones of a drum Voice) also carry allocation settings that the
+engine prepares with the zone: a pad limit (0 = Inherit, no pad cap), a steal
+group (0 = the pad alone) and Protect. They shape admission only; see
+[the allocation policy](project-menu-and-voice-model.md#voice-and-kit-allocation-policy).
+Other Voice modes ignore them. Choke groups are a separate mechanism.
+
 Drum mode disables note-relative pitch tracking. Layering and velocity
 crossfade are bounded by the model's trigger capacity. Choke groups use
 a short release; note-off releases the addressed Track/key except one-shot
@@ -117,9 +123,11 @@ little-endian header/chunk I/O. The
 layout; [track-and-patch-model.md §3.3](track-and-patch-model.md#33-persistence-wxv-over-wxcf)
 explains its typed oscillator structure.
 
-WXV saves stamp format **2.0** in the WXCF file header (file type 1),
-independently of firmware and protocol versions. Format 2.0 is the Stage 3
-stored-format reset: a reader refuses every earlier version with `BadVersion`
+WXV saves stamp format **2.1** in the WXCF file header (file type 1),
+independently of firmware and protocol versions. Format 2.0 was the Stage 3
+stored-format reset; 2.1 (Stage 5) appends the per-pad allocation fields to the
+zone record (pad limit 0 to 8, steal group 0 to 8, protect flag). A reader
+refuses every earlier version with `BadVersion`
 and the Daisy reports `VOICE_ERROR_BAD_FILE` (the ESP32 says the Voice is
 invalid or from an older WaveX version and must be recreated). There is no
 read compatibility for 1.x: the OSC2 chunk skip, the legacy ARP chunk, the
