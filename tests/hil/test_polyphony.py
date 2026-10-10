@@ -6,6 +6,7 @@ import pytest
 from test_project_files import _confirmed, _files
 from test_project_files import empty_project as empty_project_fixture  # noqa: F401,E501
 from test_sequencer_tracks import _loop
+from wavex_target import reset_sounds
 
 
 def _poly(esp, scope, **expected):
@@ -29,7 +30,7 @@ def test_mono_fallback_policy_undo_and_project_restore(
     esp32, daisy, empty_project, sample_path
 ):
     esp = esp32
-    daisy.reset_samples()
+    reset_sounds(esp32, daisy)
     before = set(daisy.samples())
     daisy.load_sample(1000, sample_path)
     deadline = time.monotonic() + 30

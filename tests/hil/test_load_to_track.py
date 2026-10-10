@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 import pytest
-from wavex_target import TargetError
+from wavex_target import TargetError, reset_sounds
 
 MSG_SAMPLE_LOAD = 0x04
 
@@ -20,8 +20,9 @@ MSG_SAMPLE_LOAD = 0x04
 @pytest.fixture(autouse=True)
 def leave_the_daisy_clean(daisy, at_perform):
     """Each test claims Tracks and loads samples; give them back after."""
+    reset_sounds(at_perform, daisy)
     yield
-    daisy.reset_samples()
+    reset_sounds(at_perform, daisy)
 
 
 def _split(path):
@@ -71,7 +72,6 @@ def _open_browser(esp, path):
             time.sleep(0.1)
     return esp.wait_state(
         sel=f.replace(" ", "_"),
-        picker="0",
         **(
             {"sk2": "Load"}
             if path.lower().endswith((".sfz", ".wxv"))
@@ -106,7 +106,6 @@ def _load_and_wait(esp, timeout=25.0, expected_failure=False):
         status=lambda s: "Imported_to_Sample_Pool" in s or "Load_failed" in s,
         sk1="Load",
         sk1en="1",
-        picker="0",
         importresult=lambda n: n != previous and int(n) > 0,
     )
     if expected_failure:

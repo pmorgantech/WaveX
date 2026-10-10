@@ -43,9 +43,9 @@ def test_mode_key_from_a_pushed_page_unwinds_to_the_mode_root(at_perform):
     esp.key("PLAY")
     st = esp.wait_state(mode="Play", depth="1")
     assert st["page"] == "Play", st
-    esp.key("BACK")  # at a mode root BACK changes nothing
-    st = esp.wait_state(lastkey="BACK")
-    assert st["mode"] == "Play" and st["depth"] == "1", st
+    esp.key("BACK")  # at a mode root BACK goes Home (Stage 7e)
+    st = esp.wait_state(lastkey="BACK", mode="Home", depth="1")
+    assert st["lastkey"] == "BACK", st
 
 
 @pytest.mark.esp32

@@ -528,7 +528,7 @@ void dispatch(const Command& c) {
         write_reply(out);
     } else if (!strcmp(c.verb, "STATE") || !strcmp(c.verb, "PAGE") || !strcmp(c.verb, "TRACK") ||
                !strcmp(c.verb, "HOME") || !strcmp(c.verb, "MODE") || !strcmp(c.verb, "LEDS") ||
-               !strcmp(c.verb, "PANEL")
+               !strcmp(c.verb, "PANEL") || !strcmp(c.verb, "VOICE") || !strcmp(c.verb, "SESSION")
 #if WAVEX_UI_LATENCY_PROFILE_ENABLED
                || !strcmp(c.verb, "RENDER") || !strcmp(c.verb, "SCANOUT")
 #endif
@@ -849,6 +849,38 @@ void serve_request() {
             len = AppendKv(s_reply, sizeof(s_reply), len, "req", esp_err_to_name(req));
             append_track_state(s_reply, sizeof(s_reply), len, static_cast<uint8_t>(n));
         }
+    } else if (!strcmp(s_req.verb, "VOICE")) {
+        // VOICE <n>: what Track n's cached binding names (0-based, as on the wire).
+        // The Voice editor messages address a Voice by Pool slot and boot-scoped id,
+        // which the Daisy console does not print; a host test reads them here.
+        // `vid` 0 means no Voice is bound (or the binding has not arrived yet).
+        const char* p = s_req.args;
+        long n;
+        WaveX::Protocol::TrackBindingMessage b;
+        if (!NextInt(&p, &n) || n < 0 || n >= WAVEX_MIX_TRACKS) {
+            FormatErr(seq, "badtrack", s_reply, sizeof(s_reply));
+        } else if (!inter_mcu_get_track_binding(static_cast<uint8_t>(n), &b)) {
+            FormatErr(seq, "unknown", s_reply, sizeof(s_reply));
+        } else {
+            size_t len = FormatOk(seq, s_reply, sizeof(s_reply));
+            len = AppendKvInt(
+                s_reply, sizeof(s_reply), len, "vslot", b.voice_id ? b.pool_slot : 0xFF);
+            len = AppendKvInt(s_reply, sizeof(s_reply), len, "vid", b.voice_id);
+            len = AppendKvInt(s_reply, sizeof(s_reply), len, "pslot", b.preset_slot);
+            AppendKvInt(s_reply, sizeof(s_reply), len, "pid", b.preset_id);
+        }
+    } else if (!strcmp(s_req.verb, "SESSION")) {
+        // SESSION: the Daisy boot nonce this frontend last heard in a heartbeat (hex;
+        // 0 when none is current). Resident sample edits carry it, and the Daisy
+        // drops one without it, so a host test that sends them needs the value.
+        char boot[20];
+        snprintf(boot,
+                 sizeof(boot),
+                 "%08lx%08lx",
+                 static_cast<unsigned long>(inter_mcu_sample_session().boot >> 32),
+                 static_cast<unsigned long>(inter_mcu_sample_session().boot & 0xFFFFFFFFu));
+        size_t len = FormatOk(seq, s_reply, sizeof(s_reply));
+        AppendKv(s_reply, sizeof(s_reply), len, "boot", boot);
     } else if (!strcmp(s_req.verb, "HOME")) {
         // Boot's screen: the main menu.
         wavex_ui::UINavigator::instance().goHome();

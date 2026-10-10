@@ -16,6 +16,7 @@ the NoteMessage the ESP32's MIDI task forwards.
 import time
 
 import pytest
+from wavex_target import reset_sounds
 
 # Long enough for a note to be picked off the queue and started by the next
 # callback, short enough that a test of sixteen channels stays quick.
@@ -24,10 +25,10 @@ _RELEASE_SETTLE_S = 0.6
 
 
 @pytest.fixture(autouse=True)
-def leave_the_daisy_clean(daisy):
+def leave_the_daisy_clean(esp32, daisy):
     yield
     daisy.reset_routing()
-    daisy.reset_samples()
+    reset_sounds(esp32, daisy)
 
 
 @pytest.fixture

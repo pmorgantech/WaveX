@@ -5,7 +5,7 @@ import time
 
 import pytest
 from test_instrument_live import _peak
-from test_oscillators import _instrument, _wait_osc
+from test_oscillators import _instrument, _wait_new, _wait_osc
 from test_sequencer_tracks import (  # noqa: F401
     sequence_samples as sequence_samples_fixture,
 )
@@ -18,20 +18,23 @@ def test_filter_modes_preview_revert_apply_and_save(
 ):  # noqa: E501
     esp = esp32
     _instrument(daisy, 895001, 9, "HIL filter modes")
-    _wait_osc(daisy, 0, completed=895001, error=0)
+    _wait_new(daisy, 0, "HIL filter modes")
     daisy.bind_track(0, sequence_samples[0])
     _wait_osc(daisy, 0, busy=0, valid=1, zones=1)
     before = daisy.cmd("EDIT", 0)
     # A cutoff above Nyquist gives exact pass/silence assertions on the
     # existing DSP meters when changing the mode of the playing note.
+    slot, voice_id = daisy.voice_address(0)
     daisy.msg(
         0x80,
         struct.pack(
-            "<IIBBHffffBBBBf",
+            "<IIIBBBBffffBBBBf",
             895002,
             int(before["revision"]),
-            0,
+            voice_id,
+            slot,
             3,
+            0,
             0,
             96000.0,
             0.0,
@@ -48,7 +51,6 @@ def test_filter_modes_preview_revert_apply_and_save(
     esp.perform()
     esp.track(0)
     esp.open_mode("Voice", "Filter")
-    esp.wait_state(oscready=1, oscvalid=1)
     esp.wait_state(editready=1, filtermode=0)
     esp.key("SHIFT")
     esp.softkey("Apply")
@@ -91,6 +93,5 @@ def test_filter_modes_preview_revert_apply_and_save(
     _wait_osc(daisy, 0, busy=0, valid=1, zones=1)
     assert daisy.cmd("EDIT", 0)["mode"] == "3"
     esp.open_mode("Voice", "Filter")
-    esp.wait_state(oscready=1, oscvalid=1)
     esp.wait_state(editready=1, filtermode=3, editdirty=0)
     esp.perform()

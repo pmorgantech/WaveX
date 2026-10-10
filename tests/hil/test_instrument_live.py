@@ -3,7 +3,7 @@
 import time
 
 import pytest
-from test_oscillators import _instrument, _wait_osc
+from test_oscillators import _instrument, _wait_new, _wait_osc
 from test_sequencer_tracks import (  # noqa: F401
     sequence_samples as sequence_samples_fixture,
 )
@@ -46,7 +46,7 @@ def test_held_note_hears_preview_apply_and_revert(  # noqa: E501
 ):
     esp = esp32
     _instrument(daisy, 890001, 9, "HIL live sound")
-    _wait_osc(daisy, 0, completed=890001, error=0)
+    _wait_new(daisy, 0, "HIL live sound")
     daisy.bind_track(0, sequence_samples[0])
     _wait_osc(daisy, 0, busy=0, valid=1, zones=1)
     esp.perform()

@@ -3,7 +3,7 @@
 import time
 
 import pytest
-from test_oscillators import _instrument, _wait_osc
+from test_oscillators import _instrument, _wait_new, _wait_osc
 from test_project_files import _confirmed, _files
 from test_project_files import empty_project as empty_project_fixture  # noqa: E501,F401
 from test_sequencer_tracks import (  # noqa: F401
@@ -17,12 +17,12 @@ from wavex_target import GM_PAD_FIRST_NOTE
 def test_arp_edits_and_generated_voices(
     esp32,
     daisy,
-    sequence_samples,
     empty_project,
+    sequence_samples,
 ):
     esp = esp32
     _instrument(daisy, 854001, 4, "HIL Arp")
-    _wait_osc(daisy, 0, completed=854001, error=0)
+    _wait_new(daisy, 0, "HIL Arp")
     _instrument(daisy, 854002, 7, sample=sequence_samples[0])
     _wait_osc(daisy, 0, completed=854002, error=0, zones=1)
     esp.perform()

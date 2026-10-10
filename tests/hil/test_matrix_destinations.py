@@ -3,7 +3,7 @@
 import time
 
 import pytest
-from test_oscillators import _instrument, _wait_osc
+from test_oscillators import _instrument, _wait_new, _wait_osc
 from test_sequencer_tracks import (  # noqa: F401
     sequence_samples as sequence_samples_fixture,
 )
@@ -17,13 +17,12 @@ def test_matrix_destination_preview_undo_and_wxi(
 ):
     esp = esp32
     _instrument(daisy, 899001, 9, "HIL destination matrix")
-    _wait_osc(daisy, 0, completed=899001, error=0)
+    _wait_new(daisy, 0, "HIL destination matrix")
     daisy.bind_track(0, sequence_samples[0])
     _wait_osc(daisy, 0, busy=0, valid=1, zones=1)
     esp.perform()
     esp.track(0)
     esp.open_mode("Voice", "Mod")
-    esp.wait_state(oscready=1, oscvalid=1)
     esp.wait_state(modready=1)
     esp.page("SLOT", 8)
     daisy.note(0, 60, 127)

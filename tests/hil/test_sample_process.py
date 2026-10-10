@@ -5,6 +5,7 @@ import time
 
 import pytest
 from test_key_map import open_keys
+from wavex_target import reset_sounds
 
 
 @pytest.fixture
@@ -13,7 +14,7 @@ def process_source(daisy, at_perform, sample_path):
 
     daisy.msg(0x50, struct.pack("<BBBBHH", 0, 0, 0, 0, 12000, 0))
     daisy.msg(0x33, bytes(4))
-    daisy.reset_samples()
+    reset_sounds(at_perform, daisy)
     # Sample replacement intentionally retains oscillator settings. Claim a
     # fresh sound per case instead of depending on earlier tests' modes.
     for track in (0, 1):
@@ -41,7 +42,7 @@ def process_source(daisy, at_perform, sample_path):
         for note in (48, 60, 72):
             daisy.note(track, note, on=False)
     daisy.wait_state(voices=0)
-    daisy.reset_samples()
+    reset_sounds(at_perform, daisy)
 
 
 def open_process(esp, source):
@@ -71,6 +72,7 @@ def test_capture_publish_audition_save_and_undo_preserve_shared_source(
     esp, source = process_source
     mode = 2 if operation == 12 else 1
     original = daisy.cmd("SAMPLE", source)
+    esp.track(0)
     esp.open_mode("Voice", "Osc")
     esp.wait_state(oscready=1, oscplayback=0)
     esp.page("PLAYBACK", mode)
@@ -125,6 +127,7 @@ def test_capture_publish_audition_save_and_undo_preserve_shared_source(
         assert restored[key] == meta[key]
     # Processing and Undo preserve the reconstruction choice.
     esp.perform()
+    esp.track(0)
     esp.open_mode("Voice", "Osc")
     esp.wait_state(oscready=1, oscplayback=mode)
 
@@ -134,6 +137,7 @@ def test_capture_publish_audition_save_and_undo_preserve_shared_source(
 @pytest.mark.parametrize("mode", [1, 2])
 def test_reconstruction_sound_revert_restores_it(process_source, daisy, mode):
     esp, _ = process_source
+    esp.track(0)
     esp.open_mode("Voice", "Osc")
     esp.wait_state(oscready=1, oscplayback=0)
     esp.page("PLAYBACK", mode)
@@ -152,6 +156,7 @@ def test_playback_mode_survives_instrument_save_load(
     from test_instrument_file import _op, _outcome, _wait_track
 
     esp, _ = process_source
+    esp.track(0)
     esp.open_mode("Voice", "Osc")
     esp.wait_state(oscready=1, oscplayback=0)
     esp.page("PLAYBACK", mode)

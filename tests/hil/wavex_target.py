@@ -296,10 +296,37 @@ class Esp32(Target):
         return self.open_mode("Play", "Perform")
 
     def track(self, n):
+        """TRACK n: select a Track and ask the Daisy for its binding.
+
+        The Voice / Preset cursor follows a Track only when the selection
+        changes (Stage 7a), so a Track whose binding was set from the Daisy
+        console since it was selected is stepped away from first.
+        """
+        if self.state().get("track") == str(n):
+            self.cmd("TRACK", (n + 1) % 16)
         return self.cmd("TRACK", n)
 
     def page(self, *args):
         return self.cmd("PAGE", *args)
+
+    def page_retry(self, *args, timeout=5.0):
+        """PAGE that waits for the page to accept it.
+
+        A page answers `ERR unknown` to a command whose model is not ready
+        (the Track page's MIDI / PROGRAM before its first readback lands);
+        retry until `timeout` instead of failing on the race.
+        """
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                return self.page(*args)
+            except TargetError as error:
+                if (
+                    not str(error).endswith("ERR unknown")
+                    or time.monotonic() >= deadline
+                ):
+                    raise
+            time.sleep(0.1)
 
     def select_file(self, name, timeout=10.0):
         """Select an entry as directory pages arrive; never resend Load."""
@@ -343,6 +370,112 @@ class Esp32(Target):
             raise TargetError(f"esp32: softkey {label!r} has no geometry")
         return self.tap(*pt)
 
+    def clear_pool(self, mode, tab, prefix, timeout=10.0):
+        """Removes every sound from one Pool page through the real UI.
+
+        `prefix` is the page's STATE key prefix: "preset" (Preset > Presets)
+        or "pool" (Voice > Voices). No wire op can do this from the Daisy
+        console: Remove is identity-checked against a Pool page that only
+        the frontend reads. Returns how many entries were removed.
+        """
+        self.open_mode(mode, tab)
+        st = self.wait_state(timeout=timeout, **{f"{prefix}ready": 1})
+        # The page keeps its mode across tab visits; a test that died in
+        # Assign / Remove must not strand the next one.
+        if st["shift"] == "1":
+            self.key("SHIFT")
+            st = self.wait_state(timeout=timeout, shift="0")
+        if st[f"{prefix}mode"] != "0" and "Cancel" in self.softkeys(st):
+            self.softkey("Cancel", st)
+            st = self.wait_state(timeout=timeout, **{f"{prefix}mode": 0})
+        left = int(st[f"{prefix}count"])
+        removed = 0
+        for slot in range(1, 129):
+            if not left:
+                break
+            self.page("FOCUS", slot)
+            st = self.wait_state(
+                timeout=timeout,
+                **{f"{prefix}ready": 1, f"{prefix}focus": slot},
+            )
+            # An occupied slot offers Assign...; an empty one Import... or
+            # New... (a Quick Voice's name can read back empty).
+            if st.get("sk1") != "Assign...":
+                continue
+            # The Daisy refuses a Remove while a load / card job owns the
+            # pools ("busy"); a dying test can leave one running, so retry.
+            for attempt in range(8):
+                self.key("SHIFT")
+                self.softkey("Remove...", self.wait_state(shift="1"))
+                self.wait_state(timeout=timeout, sk5="Remove")
+                self.softkey("Remove")
+                try:
+                    self.wait_state(
+                        timeout=4.0,
+                        **{f"{prefix}ready": 1, f"{prefix}count": left - 1},
+                    )
+                    break
+                except TargetError:
+                    if attempt == 7:
+                        raise
+                    time.sleep(3.0)
+                    self.page("FOCUS", slot)
+                    self.wait_state(
+                        timeout=timeout,
+                        **{f"{prefix}ready": 1, f"{prefix}focus": slot},
+                    )
+            left -= 1
+            removed += 1
+        return removed
+
+    def refresh_softkeys(self):
+        """Forces the softkey row to be rebuilt (Shift on, Shift off).
+
+        The Record tab's row can read disabled after a visit although the
+        page is ready (see the Record softkeys concern in
+        docs/voice-preset-roadmap.md); pressing Shift twice rebuilds it.
+        """
+        self.key("SHIFT")
+        self.wait_state(shift="1")
+        self.key("SHIFT")
+        return self.wait_state(shift="0")
+
+    def discard_take(self, timeout=10.0):
+        """Returns the recorder to idle: stop an armed or running capture,
+        discard a held take.
+
+        An armed recorder, or a held take that owns its Sample, makes the
+        Daisy refuse Pool commands and sample unloads as busy; a test that
+        died between Arm and Save would otherwise strand every later one.
+        Returns True when something had to be undone.
+        """
+        did = False
+        for _ in range(6):
+            self.open_mode("Sample", "Record")
+            st = self.wait_state(timeout=timeout, recready="1")
+            state = st["recstate"]
+            if state == "0" and st.get("recsample", "0") == "0":
+                return did
+            did = True
+            st = self.refresh_softkeys()
+            if state in ("1", "2"):
+                self.softkey("Stop", st)
+            elif state == "4":
+                self.softkey("Discard", st)
+            time.sleep(1.0)
+        raise TargetError("esp32: the recorder did not return to idle")
+
+    def clear_sounds(self, timeout=10.0):
+        """Empties the sound set: every Preset, then every Voice.
+
+        Presets first - a Voice a Preset references cannot go while it is
+        referenced. Tracks that played a removed Preset become empty.
+        """
+        self.discard_take(timeout)
+        self.clear_pool("Preset", "Presets", "preset", timeout)
+        self.clear_pool("Voice", "Voices", "pool", timeout)
+        self.perform()
+
     def open_voice_browser(self, slot=128):
         """Voice > Voices > Import... > From file...: the Voice file browser.
 
@@ -364,8 +497,39 @@ class Esp32(Target):
 
 
 class Daisy(Target):
+    # The Esp32 target, set by conftest when both boards are present. The
+    # Daisy console does not print a Voice's Pool slot and boot-scoped id
+    # (Voice editor messages address a Voice by both); the ESP32's VOICE
+    # verb reads them from its Track-binding cache.
+    peer = None
+
     def __init__(self, run_log=None):
         super().__init__("daisy", run_log)
+
+    def voice_address(self, track, timeout=5.0):
+        """(Voice Pool slot, boot-scoped id) of the Voice Track `track` plays.
+
+        Every Voice editor message (protocol 24) names its Voice this way
+        instead of a Track. Asks the ESP32 for a fresh binding and waits
+        for two consecutive identical answers, so a rebind that happened a
+        moment ago is not read stale.
+        """
+        if self.peer is None:
+            raise TargetError("daisy: voice_address needs the esp32 target")
+        deadline = time.monotonic() + timeout
+        last = None
+        while time.monotonic() < deadline:
+            try:
+                self.peer.cmd("TRACK", track)
+                time.sleep(0.15)
+                got = self.peer.cmd("VOICE", track)
+            except TargetError:
+                continue
+            addr = (int(got["vslot"]), int(got["vid"]))
+            if addr[1] and addr == last:
+                return addr
+            last = addr
+        raise TargetError(f"daisy: Track {track} has no Voice ({last})")
 
     def tracks(self):
         st = self.cmd("TRACKS")
@@ -395,7 +559,24 @@ class Daisy(Target):
         state = "ON" if on else "OFF"
         return self.cmd("NOTE", channel, note, vel, state, "MIDI")
 
+    MSG_SAMPLE_EDIT_SET = 0x3C
+    SAMPLE_EDIT_BODY = 27  # SampleEditMessage before its backend_session
+
+    def session(self):
+        """The Daisy boot nonce (hex string read off the ESP32's heartbeat)."""
+        if self.peer is None:
+            raise TargetError("daisy: the boot nonce needs the esp32 target")
+        return int(self.peer.cmd("SESSION")["boot"], 16)
+
     def msg(self, msg_type, payload=b"", *, timeout=3.0):
+        # The Daisy drops a resident sample edit that does not carry its
+        # boot nonce (backend_session, 8 bytes after the edit body); the
+        # tests pack the body only, so the nonce is appended here.
+        if (
+            msg_type == self.MSG_SAMPLE_EDIT_SET
+            and len(payload) == self.SAMPLE_EDIT_BODY
+        ):
+            payload += struct.pack("<Q", self.session())
         hex_payload = payload.hex() if payload else ""
         return self.cmd("MSG", f"{msg_type:02x}", hex_payload, timeout=timeout)
 
@@ -450,20 +631,103 @@ class Daisy(Target):
         payload = struct.pack("<HBB", 0, track, 0)
         return self.msg(self.MSG_SAMPLE_SELECT, payload)
 
+    # VoiceOpCode values (protocol.h) that name a Voice (Pool slot, id and
+    # expected revision) rather than a Track.
+    VOICE_OP_SET_MOD_SLOT = 3
+    VOICE_OP_SAVE = 5
+    VOICE_OP_SET_NAME = 6
+    VOICE_OP_SET_PAD_SAMPLE = 7
+    VOICE_OP_GET_PAD_MAP = 8
+    VOICE_OP_SET_TAGS = 10
+    VOICE_OP_SET_MAP_MODE = 11
+    VOICE_ADDRESSED = {3, 5, 6, 7, 8, 10, 11}
+
+    def voice_op(
+        self,
+        request,
+        op,
+        track=0,
+        path="",
+        flags=0,
+        reserved=0,
+        mod=(0, 0, 0, 0, 0, 0),
+        pad_index=0,
+        pad_choke=0,
+        pad_sample=0,
+        tags=0,
+        revision=None,
+    ):
+        """MSG_VOICE_OP (protocol 24).
+
+        Load / New / probe ops name a Track; Save, Name, Pad sample, Tags,
+        Mod slot and Map mode name the Voice that Track plays (slot, id and
+        its current revision, read here unless `revision` is given).
+        `mod` is (index, source, dest, depth, curve, flags).
+        """
+        slot, voice_id, rev = track, 0, 0
+        if op in self.VOICE_ADDRESSED:
+            slot, voice_id = self.voice_address(track)
+            rev = (
+                int(self.cmd("OSC", track)["revision"])
+                if revision is None
+                else revision
+            )
+        return self.msg(
+            0x60,
+            struct.pack(
+                "<IBBBB256sBBBhBBBBHBII",
+                request,
+                slot,
+                op,
+                flags,
+                reserved,
+                path.encode(),
+                *mod,
+                pad_index,
+                pad_choke,
+                pad_sample,
+                tags,
+                rev,
+                voice_id,
+            ),
+        )
+
     def unload_sample(self, sample_id):
         return self.msg(self.MSG_SAMPLE_UNLOAD, struct.pack("<H", sample_id))
 
     def reset_samples(self):
         """Unassign sample-bound Tracks and request unload of unowned Samples.
 
-        Working Instruments retain dependencies after unassign. Use Project New
-        first when a bench fixture needs to clear all Instrument ownership.
+        A Voice (a Track binding makes a Quick Voice) keeps its Samples
+        resident. Use reset_sounds() to empty the Voice and Preset Pools
+        first when a fixture needs every Sample gone.
         """
         for t, state in self.tracks().items():
             if state.startswith("sample:"):
                 self.unbind_track(t)
         for sid in self.samples():
             self.unload_sample(sid)
+
+
+def reset_sounds(esp32, daisy, timeout=10.0):
+    """Starts a test from an empty sound set and an empty Sample Pool.
+
+    Binding a sample to a Track makes a Quick Voice and a one-ref bridge
+    Preset that own the sample, and Project New keeps the sounds, so
+    Daisy.reset_samples() alone can no longer unload anything a previous
+    test bound. Empty every Preset and Voice slot first, then unload.
+    """
+    esp32.clear_sounds(timeout)
+    daisy.reset_samples()
+    deadline = time.monotonic() + max(timeout, 30.0)
+    while daisy.samples():
+        if time.monotonic() > deadline:
+            raise TargetError(
+                f"daisy: samples still resident: {daisy.samples()}",
+            )
+        for sid in daisy.samples():
+            daisy.unload_sample(sid)
+        time.sleep(0.2)
 
 
 def _parse_kv(body):

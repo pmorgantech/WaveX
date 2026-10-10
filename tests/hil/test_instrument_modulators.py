@@ -4,23 +4,25 @@ import struct
 import time
 
 import pytest
-from test_oscillators import _instrument, _wait_osc
+from test_oscillators import _instrument, _wait_new, _wait_osc
 from test_sequencer_tracks import (  # noqa: F401
     sequence_samples as sequence_samples_fixture,
 )
 
 
-def _edit(daisy, request, revision, op, index, envelope, slot):
+def _edit(daisy, request, revision, op, index, envelope, slot, track=0):
+    """MSG_VOICE_MOD_OP on the Voice `track` plays (protocol 24)."""
+    voice, voice_id = daisy.voice_address(track)
     daisy.msg(
         0x6C,
         struct.pack(
-            "<IIBBBBffffBBhBB",
+            "<IIIBBBffffBBhBB",
             request,
             revision,
-            0,
+            voice_id,
+            voice,
             index,
             op,
-            0,
             *envelope,
             *slot,
         ),
@@ -71,13 +73,12 @@ def test_touch_sound_previews_apply_revert_and_recall(  # noqa: E501
     # Binding a bare sample retains the Track's editable Instrument settings.
     # Create an Instrument so this test is repeatable without rebooting.
     _instrument(daisy, 852001, 4, "HIL mod UI fresh")
-    _wait_osc(daisy, 0, completed=852001, error=0)
+    _wait_new(daisy, 0, "HIL mod UI fresh")
     _instrument(daisy, 852002, 7, sample=sequence_samples[0])
     _wait_osc(daisy, 0, completed=852002, error=0, zones=1)
     esp.perform()
     esp.track(0)
     esp.open_mode("Voice", "Env")
-    esp.wait_state(oscready=1, oscvalid=1)
     esp.wait_state(tab="Env", modready=1, modvalid=1, env=1)
     esp.page("ENV", 3)
     before = daisy.cmd("ENV", 0, 2)
@@ -187,7 +188,6 @@ def test_touch_sound_previews_apply_revert_and_recall(  # noqa: E501
     _instrument(daisy, 851002, 2, "0:/wavex/voices/" + name + ".wxv")
     _wait_osc(daisy, 0, busy=0, valid=1, zones=1)
     esp.open_mode("Voice", "Env")
-    esp.wait_state(oscready=1, oscvalid=1)
     esp.wait_state(modready=1)
     esp.page("ENV", 3)
     esp.wait_state(attack=123, decay=456, sustain=650, release=789)
@@ -209,7 +209,7 @@ def test_midi_expression_routes_by_track_and_resets(  # noqa: E501
 
     esp = esp32
     _instrument(daisy, 853001, 9, "HIL MIDI expression")
-    _wait_osc(daisy, 0, completed=853001, error=0)
+    _wait_new(daisy, 0, "HIL MIDI expression")
     daisy.bind_track(0, sequence_samples[0])
     _wait_osc(daisy, 0, busy=0, valid=1, zones=1)
     daisy.set_midi_in(0, 2)
@@ -220,7 +220,6 @@ def test_midi_expression_routes_by_track_and_resets(  # noqa: E501
     esp.perform()
     esp.track(0)
     esp.open_mode("Voice", "Env")
-    esp.wait_state(oscready=1, oscvalid=1)
     esp.wait_state(modready=1, modvalid=1)
     esp.page("SUSTAIN", 1000)
     esp.wait_state(moddirty=0, editpending=0)
@@ -281,13 +280,12 @@ def test_midi_expression_routes_by_track_and_resets(  # noqa: E501
 def test_extended_destinations_apply_revert(esp32, daisy, sequence_samples):
     esp = esp32
     _instrument(daisy, 853001, 4, "HIL extended modulation")
-    _wait_osc(daisy, 0, completed=853001, error=0)
+    _wait_new(daisy, 0, "HIL extended modulation")
     _instrument(daisy, 853002, 7, sample=sequence_samples[0])
     _wait_osc(daisy, 0, completed=853002, error=0, zones=1)
     esp.perform()
     esp.track(0)
     esp.open_mode("Voice", "Mod")
-    esp.wait_state(oscready=1, oscvalid=1)
     esp.wait_state(modready=1, modvalid=1)
     esp.page("SLOT", 1)
     for destination in (8, 9, 10):

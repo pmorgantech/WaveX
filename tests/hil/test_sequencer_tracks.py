@@ -4,6 +4,7 @@ import struct
 import time
 
 import pytest
+from wavex_target import reset_sounds
 
 
 def _transport(daisy, play):
@@ -47,9 +48,9 @@ def _pattern(daisy, tracks, length=4):
 # Keep the public fixture name when other test modules import it under an
 # alias.
 @pytest.fixture(name="sequence_samples")
-def sequence_samples(daisy, sample_path, sample_path2):
+def sequence_samples(esp32, daisy, sample_path, sample_path2):
     _transport(daisy, False)
-    daisy.reset_samples()
+    reset_sounds(esp32, daisy)
     ids = []
     for path in (sample_path, sample_path2):
         before = set(daisy.samples())
@@ -63,7 +64,7 @@ def sequence_samples(daisy, sample_path, sample_path2):
         ids.append(sample_id)
     yield ids
     _transport(daisy, False)
-    daisy.reset_samples()
+    reset_sounds(esp32, daisy)
     for track in range(16):
         _op(daisy, 4, track, value8=1)
 

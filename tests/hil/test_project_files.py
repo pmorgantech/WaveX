@@ -13,6 +13,7 @@ import time
 import pytest
 from test_instrument_lfos import _lfo
 from test_sequencer_tracks import _loop
+from wavex_target import reset_sounds
 
 
 def _files(esp):
@@ -60,12 +61,13 @@ def empty_project(esp32, daisy):
     _files(esp32)
     _confirmed(esp32, "New", 3)
     daisy.wait_state(voices=0, streaming=0)
-    # New releases Instrument owners; explicit imports remain pinned.
-    daisy.reset_samples()
+    # New keeps the sounds (Stage 7c): empty the Voice and Preset Pools
+    # too, so every test starts with an empty Sample Pool.
+    reset_sounds(esp32, daisy)
     yield
     _files(esp32)
     _confirmed(esp32, "New", 3)
-    daisy.reset_samples()
+    reset_sounds(esp32, daisy)
     esp32.perform()
 
 
@@ -127,7 +129,7 @@ def test_project_round_trip_and_failed_load_preserves_session(
     assert lfo["rate"] == "10" and lfo["sync"] == "8"
 
     _track(esp, 1, trackloaded=1)
-    esp.page("MIDI", 3)
+    esp.page_retry("MIDI", 3)
     esp.wait_state(trackready=1, midiin=3)
     esp.open_mode("Play", "Mixer")
     esp.page("SELECT", 1)
@@ -136,7 +138,7 @@ def test_project_round_trip_and_failed_load_preserves_session(
         ("PAN", 12000, "mixpan"),
         ("MUTE", 1, "mixmute"),
     ):
-        esp.page(field, value)
+        esp.page_retry(field, value)
         esp.wait_state(mixready=1, **{readback: value})
     esp.page("SELECT", 0)
     esp.wait_state(mixready=1, mixtrack=0)
@@ -248,7 +250,7 @@ def test_unsaved_changes_ask_save_discard_or_cancel(
 
     # A sequence edit makes the Project dirty; Cancel changes nothing.
     _track(esp, 1, trackloaded=1)
-    esp.page("MIDI", 5)
+    esp.page_retry("MIDI", 5)
     esp.wait_state(trackready=1, midiin=5)
     _files(esp)
     esp.page("NAME", name)
@@ -269,7 +271,7 @@ def test_unsaved_changes_ask_save_discard_or_cancel(
     _track(esp, 1, trackloaded=1, midiin=1)
 
     # Save writes the current Project in place before New replaces it.
-    esp.page("MIDI", 7)
+    esp.page_retry("MIDI", 7)
     esp.wait_state(trackready=1, midiin=7)
     _files(esp)
     esp.softkey("New")

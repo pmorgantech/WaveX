@@ -105,8 +105,14 @@ def esp32(run_log):
 
 
 @pytest.fixture(scope="session")
-def daisy(run_log):
+def daisy(run_log, request):
     t = _target(Daisy, run_log)
+    # Voice editor messages need the ESP32's view of a Track's Voice
+    # (Daisy.voice_address); a Daisy-only bench simply has no peer.
+    try:
+        t.peer = request.getfixturevalue("esp32")
+    except pytest.skip.Exception:
+        t.peer = None
     yield t
     t.close()
 

@@ -5,7 +5,7 @@ import time
 
 import pytest
 from test_load_to_track import _open_browser
-from wavex_target import TargetError
+from wavex_target import TargetError, reset_sounds
 
 
 def _wait_stream(daisy, timeout=5.0, **want):
@@ -72,7 +72,7 @@ def edited_samples(at_perform, daisy, sample_path, sample_path2):
         if esp.state().get("filebusy") == "1":
             esp.wait_state(timeout=600.0, filebusy="0")
         daisy.msg(0x33, bytes(4))
-        daisy.reset_samples()
+        reset_sounds(esp, daisy)
 
 
 @pytest.mark.both
@@ -192,7 +192,7 @@ def test_standalone_save_copy_then_save_survives_pool_reload(
     esp.softkey("Save copy")
     esp.wait_state(timeout=10.0, filepending="0", fileerror="4")
     esp.perform()
-    daisy.reset_samples()
+    reset_sounds(esp, daisy)
 
     def load_copy():
         esp.track(15)
@@ -227,7 +227,7 @@ def test_standalone_save_copy_then_save_survives_pool_reload(
     )
     assert saved["fileerror"] == "0", saved
     esp.perform()
-    daisy.reset_samples()
+    reset_sounds(esp, daisy)
     restored = load_copy()
     assert daisy.cmd("SAMPLE", restored)["xf"] == "5"
     daisy.msg(0x4B, struct.pack("<H", restored))

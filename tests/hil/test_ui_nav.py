@@ -9,7 +9,7 @@ Home icon opens it from anywhere.
 """
 
 import pytest
-from wavex_target import Esp32, TargetError
+from wavex_target import Esp32, TargetError, reset_sounds
 
 
 def _tab(st):
@@ -233,13 +233,13 @@ def test_edit_is_available_on_a_resident_sample(
     sample_path,
 ):
     esp = at_perform
-    daisy.reset_samples()
+    reset_sounds(esp, daisy)
     esp.open_mode("Sample", "Samples")
     esp.page("VIEW", "Memory")
     esp.wait_state(samples="Memory")
     daisy.load_sample(7101, sample_path, timeout=30.0)
     esp.wait_state(timeout=30.0, rows=lambda n: int(n) > 0, edit="1")
-    daisy.reset_samples()
+    reset_sounds(esp, daisy)
     esp.perform()
 
 

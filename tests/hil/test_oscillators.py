@@ -23,37 +23,37 @@ def _wait_osc(daisy, track, **expected):
         time.sleep(0.05)
 
 
-def _instrument(daisy, request, op, name="", sample=0):
-    daisy.msg(
-        0x60,
-        struct.pack(
-            "<IBBH256sBBBhBBBBH5x",
-            request,
-            0,
-            op,
-            0,
-            name.encode(),
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            sample,
-        ),
-    )
+def _wait_new(daisy, track, name, timeout=15.0):
+    """Waits for a Track-addressed New to bind its Voice to `track`.
+
+    A New reports through the Voice-create reply, not an OSC `completed`
+    id: the Track reads back "instrument:<name>" once the Voice and its
+    one-ref Preset exist.
+    """
+    want = "instrument:" + name.replace(" ", "_")[:12]
+    deadline = time.monotonic() + timeout
+    while True:
+        if daisy.tracks()[track] == want:
+            return _wait_osc(daisy, track, busy=0, valid=1, error=0)
+        assert time.monotonic() < deadline, daisy.tracks()[track]
+        time.sleep(0.05)
 
 
-def _osc(daisy, request, revision, op, playback=0):
+def _instrument(daisy, request, op, name="", sample=0, track=0):
+    daisy.voice_op(request, op, track, name, pad_sample=sample)
+
+
+def _osc(daisy, request, revision, op, playback=0, track=0):
+    """MSG_VOICE_OSC_OP on the Voice `track` plays (protocol 24)."""
+    slot, voice_id = daisy.voice_address(track)
     daisy.msg(
         0x6A,
         struct.pack(
-            "<IIBBBfbbBB",
+            "<IIIBBBfbbBB",
             request,
             revision,
-            0,
+            voice_id,
+            slot,
             op,
             playback,
             0.75,
@@ -74,7 +74,7 @@ def test_oscillator_edit_revision_and_wxi_recall(daisy, sequence_samples):
     daisy.wait_state(voices=1)
     name = "HIL osc " + str(int(time.time()))
     _instrument(daisy, 810001, 4, name)
-    _wait_osc(daisy, 0, completed=810001, error=0, busy=0)
+    _wait_new(daisy, 0, name)
     _instrument(daisy, 810002, 7, sample=a)
     primary = _wait_osc(daisy, 0, completed=810002, zones=1, error=0)
     _osc(daisy, 810004, int(primary["revision"]), 1)
@@ -129,7 +129,7 @@ def test_touch_oscillator_preview_revert_and_track_entry_preserve_instrument(
     assert int(loaded["lastid"]) > 0
     name = "HIL osc UI " + str(int(time.time()))
     _instrument(daisy, 820001, 4, name)
-    _wait_osc(daisy, 0, completed=820001, error=0)
+    _wait_new(daisy, 0, name)
     _instrument(daisy, 820002, 7, sample=a)
     before = _wait_osc(daisy, 0, completed=820002, zones=1, error=0)
     esp.perform()

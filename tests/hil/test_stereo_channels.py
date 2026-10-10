@@ -14,8 +14,10 @@ from pathlib import Path
 
 import pytest
 from test_load_to_track import _load_and_wait, _open_browser
+from test_oscillators import _wait_new
 from test_sequencer_solo import _peak
 from test_sequencer_tracks import _transport
+from wavex_target import reset_sounds
 
 REQUESTS = itertools.count(int(time.time() * 1000) & 0x7FFFFFFF)
 STEREO = os.environ.get("WAVEX_HIL_STEREO", "/Drums/Loops/loop15_3.wav.wav")
@@ -24,13 +26,15 @@ STEREO = os.environ.get("WAVEX_HIL_STEREO", "/Drums/Loops/loop15_3.wav.wav")
 def _mono(daisy, track, enabled):
     state = daisy.cmd("OSC", track)
     request = next(REQUESTS)
+    slot, voice_id = daisy.voice_address(track)
     daisy.msg(
         0x6A,
         struct.pack(
-            "<IIBBBfbbBB",
+            "<IIIBBBfbbBB",
             request,
             int(state["revision"]),
-            track,
+            voice_id,
+            slot,
             1,
             0,
             1.0,
@@ -52,7 +56,7 @@ def _project_mix(esp, command, value):
     """
     field = {"LEVEL": "mixgain", "PAN": "mixpan", "MUTE": "mixmute"}[command]
     esp.wait_state(mixready=1)
-    esp.page(command, value)
+    esp.page_retry(command, value)
     return esp.wait_state(mixready=1, **{field: value})
 
 
@@ -67,39 +71,13 @@ def stereo_sample(esp32, daisy):
     esp32.perform()
     _transport(daisy, False)
     _release(daisy)
-    daisy.reset_samples()
+    reset_sounds(esp32, daisy)
     # Replacing a Sample preserves sound settings. Start with fresh
     # Instruments so a previous bench run's pan LFO cannot taint Mono meters.
     for track in range(16):
         request = next(REQUESTS)
-        daisy.msg(
-            0x60,
-            struct.pack(
-                "<IBBH256sBBBhBBBBH5x",
-                request,
-                track,
-                9,
-                0,
-                b"HIL channels",
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-            ),
-        )
-        deadline = time.monotonic() + 15
-        while True:
-            state = daisy.cmd("OSC", track)
-            if state["completed"] == str(request) and state["busy"] == "0":
-                assert state["error"] == "0", state
-                break
-            assert time.monotonic() < deadline, state
-            time.sleep(0.05)
+        daisy.voice_op(request, 9, track, "HIL channels")
+        _wait_new(daisy, track, "HIL channels")
         daisy.unbind_track(track)
         daisy.msg(0x78, struct.pack("<BBH", 1, track, 4200))
         daisy.msg(0x78, struct.pack("<BBH", 2, track, 32768))
@@ -138,7 +116,7 @@ def stereo_sample(esp32, daisy):
     daisy.bind_track(15, sid)
     yield sid
     _release(daisy)
-    daisy.reset_samples()
+    reset_sounds(esp32, daisy)
     esp32.perform()
 
 
@@ -220,7 +198,7 @@ def test_mono_toggle_preserves_held_stereo_cost_until_next_note(
         ("RES", "instres", 44564),
         ("DRIVE", "filterdrive", 1000),
     ):
-        esp32.page(command, value)
+        esp32.page_retry(command, value)
         esp32.wait_state(**{field: value, "editpending": 0, "editready": 1})
     esp32.perform()
     for track in range(4):
@@ -315,7 +293,7 @@ def test_mono_wxi_copy_restores_oscillator_setting(
     daisy,
     stereo_sample,
 ):
-    from test_oscillators import _instrument, _wait_osc
+    from test_oscillators import _instrument, _wait_new, _wait_osc
 
     esp = esp32
     daisy.bind_track(0, stereo_sample)
@@ -360,7 +338,7 @@ def test_mono_wxi_copy_restores_oscillator_setting(
         # module fixture tries to unload the PCM.
         request = next(REQUESTS)
         _instrument(daisy, request, 9, "HIL empty")
-        _wait_osc(daisy, 0, completed=request, busy=0, error=0)
+        _wait_new(daisy, 0, "HIL empty")
 
 
 @pytest.mark.both

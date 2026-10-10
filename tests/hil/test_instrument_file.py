@@ -14,10 +14,10 @@ emptied afterwards.
 """
 
 import re
-import struct
 import time
 
 import pytest
+from wavex_target import TargetError, reset_sounds
 
 MSG_INST_OP = 0x60
 INST_OP_SFZ_LOAD = 2
@@ -28,34 +28,38 @@ INST_OP_FLAG_WITH_SAMPLES = 0x01
 INST_ERROR_BAD_FILE = 1
 INST_ERROR_EXISTS = 9
 
-_SAVED = r"WXV_SAVE: wrote '([^']*)' from Track (\d+) \((\d+) samples copied\)"
+_SAVED_HEAD = r"WXV_SAVE: wrote '([^']*)' from Voice slot (\d+) "
+_SAVED = _SAVED_HEAD + r"\((\d+) samples copied\)"
 _request = int(time.time()) % 100000 * 10
 
 
+# New / New Keyboard (ops 4 and 9) report through the Voice-create reply, not
+# an OSC `completed` id: the Track reads back "instrument:<name>" instead.
+_new_requests = {}
+
+
 def _op(daisy, track, op, text="", flags=0):
-    """Sends one MSG_INST_OP; returns its request id."""
+    """Sends one MSG_VOICE_OP; returns its request id."""
     global _request
     _request += 1
-    daisy.msg(
-        MSG_INST_OP,
-        struct.pack(
-            "<IBBBB256sBBBhBBBBH5x",
-            _request,
-            track,
-            op,
-            flags,
-            0,
-            text.encode(),
-            *([0] * 9),
-        ),
-    )
+    if op in (INST_OP_NEW, 9):
+        _new_requests[_request] = (track, text)
+    daisy.voice_op(_request, op, track, text, flags)
     return _request
 
 
 def _outcome(daisy, track, request, timeout=60.0):
     """The error a save, name or new request finished with (OSC's
-    completed/error pair, which every Instrument edit reports through)."""
+    completed/error pair, which every Instrument edit reports through; a
+    New is done when its Track reads back the new Voice's name)."""
     deadline = time.monotonic() + timeout
+    if request in _new_requests:
+        track, name = _new_requests.pop(request)
+        want = "instrument:" + name.replace(" ", "_")[:12]
+        while daisy.tracks()[track] != want:
+            assert time.monotonic() < deadline, daisy.tracks()[track]
+            time.sleep(0.1)
+        return 0
     while True:
         state = daisy.cmd("OSC", track)
         if state.get("completed") == str(request) and state["busy"] == "0":
@@ -72,7 +76,7 @@ def _save(daisy, track, name, with_samples):
     request = _op(daisy, track, INST_OP_SAVE, name, flags)
     line = daisy.expect_log(_SAVED, timeout=60.0)
     path, saved_from, copied = re.search(_SAVED, line).groups()
-    assert int(saved_from) == track, line
+    assert int(saved_from) == daisy.voice_address(track)[0], line
     assert _outcome(daisy, track, request) == 0
     return path, int(copied)
 
@@ -98,7 +102,7 @@ def _plays(daisy, track):
 
 
 @pytest.fixture
-def claim(daisy):
+def claim(esp32, daisy):
     """Hands out empty Tracks and empties them again afterwards."""
     claimed = []
 
@@ -112,7 +116,7 @@ def claim(daisy):
     yield take
     for track in claimed:
         daisy.bind_track(track, 0)
-    daisy.reset_samples()
+    reset_sounds(esp32, daisy)
 
 
 @pytest.fixture
@@ -215,7 +219,9 @@ def test_a_new_instrument_is_named_and_saved_before_it_has_a_zone(
 
 @pytest.mark.daisy
 def test_saving_an_empty_track_is_refused(daisy, claim):
+    """Save names a Voice (protocol 24): a Track with no Voice has no address,
+    so no Save can even be formed for it, and it stays empty."""
     track = claim()
-    request = _op(daisy, track, INST_OP_SAVE, _name("empty"))
-    assert _outcome(daisy, track, request, timeout=5.0) == INST_ERROR_BAD_FILE
+    with pytest.raises(TargetError, match="has no Voice"):
+        _op(daisy, track, INST_OP_SAVE, _name("empty"))
     assert daisy.tracks()[track] == "empty"

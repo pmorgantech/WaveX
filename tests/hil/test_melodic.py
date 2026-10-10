@@ -7,6 +7,7 @@ import pytest
 from test_pattern_files import _back, _files, _new
 from test_project_files import empty_project as empty_project_fixture  # noqa: F401,E501
 from test_sequencer_tracks import _loop, _op, _transport
+from wavex_target import reset_sounds
 
 
 def _notes(esp, step=0):
@@ -50,7 +51,7 @@ def test_chords_gates_recording_and_pattern_recall(
     esp32, daisy, empty_project, sample_path, released_keys
 ):
     esp = esp32
-    daisy.reset_samples()
+    reset_sounds(esp32, daisy)
     sid = _load(daisy, sample_path)
     _loop(daisy, sid)
     daisy.bind_track(0, sid)
@@ -157,7 +158,7 @@ def test_chords_gates_recording_and_pattern_recall(
 def test_four_note_progression_and_drum_ten_minute_soak(
     esp32, daisy, empty_project, sample_path, sample_path2
 ):
-    daisy.reset_samples()
+    reset_sounds(esp32, daisy)
     melody = _load(daisy, sample_path)
     drum = _load(daisy, sample_path2)
     _loop(daisy, melody)

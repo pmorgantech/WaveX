@@ -3,7 +3,7 @@
 import time
 
 import pytest
-from test_oscillators import _instrument, _wait_osc
+from test_oscillators import _instrument, _wait_new, _wait_osc
 from test_sequencer_tracks import (  # noqa: F401
     sequence_samples as sequence_samples_fixture,
 )
@@ -27,7 +27,7 @@ def test_play_touch_latch_transpose_and_exit_release_notes(
     # against the fixed 1280x720 Play layout on the bench; assumed unchanged
     # by the Stage 7d header strip (re-verify on hardware).
     _instrument(daisy, 896001, 9, "HIL Play touch")
-    _wait_osc(daisy, 0, completed=896001, error=0)
+    _wait_new(daisy, 0, "HIL Play touch")
     daisy.bind_track(0, sequence_samples[0])
     _wait_osc(daisy, 0, busy=0, valid=1, zones=1)
     esp = esp32

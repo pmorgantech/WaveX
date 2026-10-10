@@ -4,17 +4,26 @@ import struct
 import time
 
 import pytest
-from test_oscillators import _instrument, _wait_osc
+from test_oscillators import _instrument, _wait_new, _wait_osc
 from test_sequencer_tracks import (  # noqa: F401
     sequence_samples as sequence_samples_fixture,
 )
 
 
-def _lfo(daisy, request, revision, index, values):
+def _lfo(daisy, request, revision, index, values, track=0):
+    """MSG_VOICE_LFO_OP SET on the Voice `track` plays (protocol 24)."""
+    slot, voice_id = daisy.voice_address(track)
     daisy.msg(
         0x6E,
-        struct.pack(  # noqa: E501
-            "<IIBBBBBBBBfff", request, revision, 0, index, 1, 0, *values
+        struct.pack(
+            "<IIIBBBBBBB" + "fff",
+            request,
+            revision,
+            voice_id,
+            slot,
+            index,
+            1,
+            *values,
         ),
     )
 
@@ -75,13 +84,12 @@ def test_touch_lfo_preview_apply_revert_and_save(  # noqa: E501
 ):
     esp = esp32
     _instrument(daisy, 881001, 4, "HIL LFO UI")
-    _wait_osc(daisy, 0, completed=881001, error=0)
+    _wait_new(daisy, 0, "HIL LFO UI")
     _instrument(daisy, 881002, 7, sample=sequence_samples[0])
     _wait_osc(daisy, 0, completed=881002, error=0, zones=1)
     esp.perform()
     esp.track(0)
     esp.open_mode("Voice", "LFO")
-    esp.wait_state(oscready=1, oscvalid=1)
     esp.wait_state(tab="LFO", lfoready=1, lfovalid=1)
     esp.page("LFO", 2)
     before = daisy.cmd("LFO", 0, 1)
@@ -141,7 +149,6 @@ def test_touch_lfo_preview_apply_revert_and_save(  # noqa: E501
     _instrument(daisy, 881004, 2, "0:/wavex/voices/" + name + ".wxv")
     _wait_osc(daisy, 0, busy=0, valid=1, zones=1)
     esp.open_mode("Voice", "LFO")
-    esp.wait_state(oscready=1, oscvalid=1)
     esp.wait_state(lfoready=1)
     esp.page("LFO", 2)
     esp.wait_state(lfo=2, rate=3000, wave=4, fade=750, follow=1)

@@ -590,6 +590,46 @@ None outstanding as of 2026-10-09.
 - **HV-019, HV-033, HV-047 and HV-048** were written against the Instrument
   model. Re-scope them as each stage lands; do not close them against the old
   model.
+- **HIL triage 2026-10-10: ESP32 restart leaves the Daisy link wedged.** After
+  `make esp32-flash` (and once after an interrupted run) every ESP32 page that
+  reads the Daisy (`projectready`, `poolready`, `seqready`, `trackready`) stayed
+  at 0 while the Daisy's `UARTSTATS rx_bytes` kept growing; a Daisy reset
+  through openocd recovered it. The Daisy appears to ignore or stop answering
+  a restarted ESP32 (the `SequenceTracker` reboot rule in
+  debug-harness-and-hil.md should have covered this). Not diagnosed.
+- **HIL triage: Sample > Record softkeys stay disabled after a visit.** With the
+  recorder armed (`recstate=1`, `recready=1`) the Stop and Start softkeys read
+  disabled until Shift is pressed twice; `UISampleRecordPage::service` only
+  refreshes the row when its `ready()`/state signature changes, and a revisit
+  can leave the stale row. HIL works around it (`Esp32.refresh_softkeys`).
+- **HIL triage: the Preset / Voice cursor does not follow a Daisy-side rebind.**
+  `TRACK n` follows the Track's Preset and Voice only when the selection
+  changes; a Track bound from the Daisy side after it was selected leaves
+  `cvoice`/`cpreset` at 0 (Voice editors show `voice=-1`). HIL works around it
+  by stepping to another Track first (`Esp32.track`). Several Voice > Map /
+  Kit tests (`open_map`) still end with `cvoice=0` after `TRACK n`; not
+  reproduced alone.
+- **HIL triage: Voice > LFO forgets LFO 2 across a tab round trip.**
+  `test_touch_lfo_preview_apply_revert_and_save` leaves the LFO tab for Amp and
+  returns: the page shows LFO 1 with defaults, `editdirty=1`. Stale test or UI
+  regression is undecided.
+- **HIL triage: EDIT availability with a removed Preset.** After the Pool is
+  emptied `cpreset` can still be non-zero while Preset > Presets is empty, so
+  EDIT reads unavailable (`test_edit_key_availability_follows_the_focused_object`).
+  Check that the cursor drops a removed Preset / Voice.
+- **HIL triage: the Voice editor tests are only partly ported.** Stage 7a moved
+  every Voice editor message to Voice slot + id + revision, and `New` /
+  `New Keyboard` no longer set the OSC `completed` id (the Track reads
+  `instrument:<name>`). The shared helpers now do this (`Daisy.voice_op`,
+  `Daisy.voice_address`, `_wait_new`); the remaining failures in test_key_map,
+  test_map_assignment, test_kit_*, test_note_groups, test_sample_pool (SFZ
+  import through the Voice browser, see the entry above), test_sample_edit,
+  test_stereo_channels and test_live_* need the same port on the bench.
+- **HIL harness additions (2026-10-10).** The ESP32 console gained `VOICE n`
+  (Track binding's Voice slot / id) and `SESSION` (Daisy boot nonce) in
+  `firmware/esp32/main/ui_console.cpp`; resident sample edits are dropped by the
+  Daisy without that nonce (since 2026-10-01), which silently disabled every
+  `_loop` and sample-edit step in the suite.
 
 ## Deferred
 
