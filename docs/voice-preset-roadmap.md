@@ -70,6 +70,42 @@ Sample -> Voice -> Preset -> Track (Pattern rows, Songs, Scenes unchanged)
 15. **REC means sequencer record only.** From any page it arms or disarms
     live recording on the current Track. Sampling keeps its own Record
     control on the Sample pages (2026-10-09).
+16. **Banks hold sounds; Projects hold the sequence** (2026-10-09; revises
+    decision 11).
+    - A Bank (`.wxb`) saves the whole Voice Pool, including unassigned Voices,
+      plus the whole Preset Pool.
+    - It loads and saves from Preset mode with no Project involved.
+    - Exporting the selected Presets with their Voices is a smaller Bank.
+    - A Project holds Tracks, Patterns, Songs, Scenes and tempo. It stores its
+      sounds as an ordinary Bank in its own folder (`<Project>/sounds.wxb`),
+      so a Project is self-contained.
+    - Loading a Project replaces the current sounds with that Bank. If there
+      are unsaved sound or sequence changes it warns first and offers Save,
+      Discard or Cancel. Memory is checked before anything changes.
+17. **Panel navigation** (2026-10-09; supersedes decision 14 and the Stage
+    7b hubs).
+    - Six lit mode keys: SAMPLE, VOICE, PRESET, SEQUENCE, SYSTEM, PLAY.
+    - ◀ TAB and TAB ▶ step through the current mode's tabs; a tab strip in
+      the header mirrors them and accepts touch.
+    - A lit EDIT key edits the current selection in any mode. Encoder Select
+      on a list does the same.
+    - Each mode remembers its last tab. Pressing the lit mode key again goes
+      to its first tab.
+    - The device boots into Play → Perform.
+18. **No Back softkeys.** Back is the physical BACK key plus a small Back icon
+    in the header next to the Shift chip. Softkeys are page functions only.
+19. **Tab rows:**
+    - Sample: Record · Samples · Edit · Process. The Samples tab has a
+      Memory/Card toggle.
+    - Voice: Voices · Osc · Map · Env · Amp · Filter · Mod · LFO · Tags.
+      Voice-file import lives on Voices.
+    - Preset: Presets · Edit · Banks.
+    - Sequence: Steps · Patterns · Songs · Tracks.
+    - System: Projects · Display · Storage · MIDI · System · Calibrate · Pots
+      · Diagnostics.
+    - Play: Perform · Arp · Mixer · Global LFO.
+20. **Scenes are mixer snapshots.** Store and recall them from softkeys on
+    Play → Mixer. They are no longer a page of their own.
 
 ## What exists today
 
@@ -392,6 +428,28 @@ Sample editor, and REC is global. Moved actions are listed in
 Left mixed on purpose: the Sequencer's shifted Patterns key, the SAMPLE key's
 four-tab group (Record stays with it), Sample Map audition and the Play page's
 knobs. Tests are host only; panel checks are open under HV-050 (050j).
+
+### Stage 7c — Bank / Project split (decision 16)
+
+- Bank 4.0 saves the whole Voice Pool and Preset Pool, with a
+  selected-Preset export.
+- Bank import keeps Add selected, Replace selected and Replace complete set,
+  with preflight.
+- Project 4.0 stores the sequence plus a reference to its folder Bank.
+  Project Save writes `<Project>/sounds.wxb`.
+- Project Load warns about unsaved changes (Save, Discard or Cancel), then
+  preflights and replaces the sounds with the Project's Bank.
+- Older Bank and Project files are refused.
+
+### Stage 7d — mode and tab navigation (decisions 17–20)
+
+- Rename the panel keys and remove the Stage 7b hubs and root cards.
+- Add the mode/tab host and the header tab strip and Back icon. Remove Back
+  from every softkey bar.
+- Add the EDIT key, the merged Samples tab with its Memory/Card toggle, and
+  Scenes as Mixer snapshots.
+- Key rows and columns follow the panel PCB; the logical key namespace
+  changes.
 
 ## Open decisions
 
