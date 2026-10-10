@@ -1,31 +1,19 @@
-// WaveX UI Main Menu Implementation
-#include "ui/ui_main_menu.h"
-
+// WaveX System -> Display: brightness and screen blanking
 #include <esp_log.h>
 
 #include "bsp/esp32_p4_nano.h"
 #include "config/hardware_config.h"
 #include "display_settings_store.h"
 #include "ui/display_manager.h"
-#include "ui/ui_api.h"
-#include "ui/ui_cv_cal_page.h"
-#include "ui/ui_global_lfo_page.h"
-#include "ui/ui_mode_hubs.h"
-#include "ui/ui_pot_cal_page.h"
-#include "ui/ui_sample_browser.h"
-#include "ui/ui_sample_edit_page.h"
-#include "ui/ui_sample_manager_page.h"
-#include "ui/ui_sample_record_page.h"
 #include "ui/ui_settings_page.h"
-#include "ui/ui_system_info_page.h"
-#include "ui/ui_tab_host_page.h"
+#include "ui/ui_system_pages.h"
 
 #include <cstdio>
 #include <cstring>
 #include <functional>
 #include <string>
 
-static const char* TAG = "UI_MAIN_MENU";
+static const char* TAG = "UI_DISPLAY";
 
 namespace wavex_ui {
 
@@ -131,58 +119,6 @@ class DisplaySettingsPage : public UISettingsPage {
 };
 
 }  // namespace
-
-std::shared_ptr<UIPage> createMainMenu() {
-    return createRootMenu();
-}
-
-// Sample: four views of the CURRENT sample, so they are tabs rather than menu
-// entries (docs/ui-information-architecture.md §2). Grouping them is also what
-// gives the edit page a way to change which sample it edits - selecting in
-// Browse or Manage is now that mechanism, closing roadmap 1.5.1 item 7.
-std::shared_ptr<UIPage> createSampleGroup() {
-    auto group = std::make_shared<UITabHostPage>("Sample");
-    group->addTab("Manage", createSampleManagerPage());
-    if (auto comm = wavex_ui::uiContext().comm) {
-        group->addTab("Browse", createSampleBrowserPage(*comm));
-    } else {
-        // Browse needs the link; without it the tab would build an empty list
-        // and look broken rather than absent.
-        ESP_LOGE(TAG, "No comm interface - Browse tab omitted");
-    }
-    group->addTab("Edit", createSampleEditPage());
-    group->addTab("Record", createSampleRecordPage());
-    return group;
-}
-
-// Browse -> Samples: the two tabs that list and organise samples. Edit has its own
-// card on the Edit hub (and sets the Sample cursor from the Manager's Edit softkey);
-// Record stays with the SAMPLE jump key's group, beside the sample it will produce.
-std::shared_ptr<UIPage> createSamplesBrowseGroup() {
-    auto group = std::make_shared<UITabHostPage>("Samples");
-    group->addTab("Manage", createSampleManagerPage());
-    if (auto comm = wavex_ui::uiContext().comm) {
-        group->addTab("Browse", createSampleBrowserPage(*comm));
-    } else {
-        ESP_LOGE(TAG, "No comm interface - Browse tab omitted");
-    }
-    return group;
-}
-
-// Settings: one tab group in the same chrome as Sample and Diagnostics, with
-// CV Calibration folded in as the Calibrate tab
-// (docs/ui-information-architecture.md §6).
-std::shared_ptr<UIPage> createSettingsGroup() {
-    auto group = std::make_shared<UITabHostPage>("Settings");
-    group->addTab("Display", createDisplaySettingsPage());
-    group->addTab("Storage", createStorageSettingsPage());
-    group->addTab("MIDI", createMidiSettingsPage());
-    group->addTab("System", createSystemInfoPage());
-    group->addTab("Calibrate", createCvCalPage());
-    group->addTab("Pots", createPotCalPage());
-    group->addTab("Global LFO", createGlobalLfoPage());
-    return group;
-}
 
 std::shared_ptr<UIPage> createDisplaySettingsPage() {
     return std::make_shared<DisplaySettingsPage>();

@@ -35,7 +35,8 @@ void ServicePanelLeds() {
         PanelLedTestOff();
     auto& nav = UINavigator::instance();
     PanelLedInputs input;
-    input.root = nav.activeRootGroup();
+    input.mode = nav.activeMode();
+    input.edit_available = nav.editAvailable();
     input.shifted = nav.isShifted();
     input.blanked = DisplayManager::instance().screenBlanked();
     WaveX::Protocol::SeqPlayheadMessage head;

@@ -152,8 +152,6 @@ void UIPresetsPage::onEnter(lv_obj_t* parent) {
     lv_label_set_long_mode(detail_label_, LV_LABEL_LONG_WRAP);
     hint_ = hintCreate(root_);
 
-    static const char* pages[] = {"1", "2", "3", "4", "5", "6", "7", "8"};
-    UINavigator::instance().headerTabs().set(pages, kPages, page_, headerTab, this);
     page_generation_.fill(0);
     detail_ = PresetEditSyncMessage{};
     detail_request_ = 0;
@@ -651,7 +649,6 @@ void UIPresetsPage::showPage(uint8_t page) {
     page_ = static_cast<uint8_t>(page % kPages);
     if (focus_ / kPageSlots != page_)
         focus_ = static_cast<uint8_t>(page_ * kPageSlots);
-    UINavigator::instance().headerTabs().setActive(page_);
     requested_at_ = 0;  // read the new page now
     render();
     UINavigator::instance().refreshSoftkeys();
@@ -910,10 +907,29 @@ void UIPresetsPage::openSheet(Sheet mode) {
     UINavigator::instance().refreshSoftkeys();
 }
 
-void UIPresetsPage::openEditor() {
+// Edit: the focused Preset becomes the cursor Preset (with its first Voice, once the
+// Preset's refs are read) and Preset -> Edit opens on it.
+bool UIPresetsPage::openEditor() {
     if (!ready() || !occupied(focus_))
-        return;
-    UINavigator::instance().push(createPresetEditPage(focus_, slots_[focus_].id));
+        return false;
+    const auto& entry = slots_[focus_];
+    const auto& now = getCurrentPreset();
+    if (!now.valid() || now.slot != focus_ || now.id != entry.id) {
+        CursorObject preset;
+        preset.slot = focus_;
+        preset.id = entry.id;
+        std::snprintf(preset.name, sizeof(preset.name), "%s", entry.name);
+        setCurrentPreset(preset, CursorObject{});
+        cursor_pending_ = true;  // fill in the first Voice when the refs arrive
+    }
+    return UINavigator::instance().openModeTab(UiMode::Preset, modetab::kPresetEdit);
+}
+
+bool UIPresetsPage::canEdit() const {
+    return mode_ == Mode::Browse && !sheet_.open() && ready() && occupied(focus_);
+}
+bool UIPresetsPage::onEdit() {
+    return canEdit() && openEditor();
 }
 
 void UIPresetsPage::tick(lv_timer_t* timer) {
@@ -926,14 +942,6 @@ void UIPresetsPage::cellClicked(lv_event_t* event) {
         return;
     self.tapped(static_cast<uint8_t>(self.page_ * kPageSlots + cell.index));
 }
-void UIPresetsPage::headerTab(void* user, uint32_t index) {
-    auto& self = *static_cast<UIPresetsPage*>(user);
-    if (self.mode_ == Mode::Browse || self.mode_ == Mode::Export)
-        self.showPage(static_cast<uint8_t>(index));
-    else
-        UINavigator::instance().headerTabs().setActive(self.page_);
-}
-
 void UIPresetsPage::onInput(const InputEvent& event) {
     if (sheet_.open())
         return;
@@ -942,9 +950,12 @@ void UIPresetsPage::onInput(const InputEvent& event) {
             pickTrack(static_cast<uint8_t>((track_ + event.steps() % 16 + 16) % 16));
         else if (mode_ == Mode::Browse || mode_ == Mode::Export)
             focus(focus_ + event.steps());
-    } else if (mode_ == Mode::Export &&
-               (event.type == InputType::ButtonPress || event.type == InputType::EncoderClick)) {
-        tapped(focus_);
+    } else if (event.isSelect()) {
+        // Select marks a Preset to export; in Browse it is EDIT (decision 17).
+        if (mode_ == Mode::Export)
+            tapped(focus_);
+        else
+            onEdit();
     }
 }
 
@@ -1041,7 +1052,6 @@ std::array<Softkey, NUM_SOFTKEYS> UIPresetsPage::getSoftkeys() {
         default:
             break;
     }
-    keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
     const bool empty_known = known(focus_) && !occupied(focus_);
     if (empty_known)  // an empty slot takes a Preset from a Bank
         keys[1] = {"Import...",
@@ -1061,6 +1071,10 @@ std::array<Softkey, NUM_SOFTKEYS> UIPresetsPage::getSoftkeys() {
                    false,
                    SoftkeyRole::Primary};
     keys[2] = {"Edit", [this] { openEditor(); }, have, "Focus a Preset first"};
+    // Eight pages of sixteen Presets; the label names the one showing.
+    char page[16];
+    std::snprintf(page, sizeof(page), "Page %u/%u", page_ + 1u, static_cast<unsigned>(kPages));
+    keys[0] = {page, [this] { showPage(static_cast<uint8_t>(page_ + 1)); }};
     keys[3] = {"Duplicate",
                [this] {
                    if (!ready() || !occupied(focus_))
@@ -1084,7 +1098,6 @@ std::array<Softkey, NUM_SOFTKEYS> UIPresetsPage::getShiftedSoftkeys() {
         return getSoftkeys();
     std::array<Softkey, NUM_SOFTKEYS> keys{};
     const bool room = ready() && count_ < kSlots;
-    keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
     keys[1] = {"New from Voice...",
                [this] {
                    if (!ready())
@@ -1102,11 +1115,12 @@ std::array<Softkey, NUM_SOFTKEYS> UIPresetsPage::getShiftedSoftkeys() {
                [this] { setMode(Mode::ConfirmRemove); },
                ready() && occupied(focus_),
                "Focus a Preset first"};
-    keys[3] = {"Voices", [] { UINavigator::instance().push(createPoolPage()); }};
+    keys[3] = {"Voices",
+               [] { UINavigator::instance().openModeTab(UiMode::Voice, modetab::kVoiceVoices); }};
     keys[4] = {"Import...",
                [this] {
                    if (ready())
-                       UINavigator::instance().push(createBankGridPage(true));
+                       UINavigator::instance().openModeTab(UiMode::Preset, modetab::kPresetBanks);
                },
                ready(),
                "Reading the Presets"};

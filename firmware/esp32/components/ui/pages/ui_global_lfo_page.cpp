@@ -372,7 +372,6 @@ EncoderBindings UIGlobalLfoPage::encoderBindings() {
 }
 std::array<Softkey, NUM_SOFTKEYS> UIGlobalLfoPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
-    keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
     keys[5] = {"Reset phase",
                [this] { send(GLOBAL_LFO_RESET); },
                ready(),

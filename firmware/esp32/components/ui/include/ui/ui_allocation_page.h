@@ -11,6 +11,7 @@ class UIAllocationPage : public UIPage {
     void onEnter(lv_obj_t*) override;
     void onExit() override;
     void onTrackChanged() override;
+    bool canLeave() override { return !model_.Pending(); }  // Back waits for an applying edit
     void onInput(const InputEvent&) override;
     HeaderStatus headerStatus() const override;
     std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override;

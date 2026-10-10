@@ -202,7 +202,7 @@ TEST_F(SequencerPageTest, LocksModeChangesStayPartialAndKeepTheGridAlive) {
 // badge-carrying tile), a grid that still spans a full 16-step window, and
 // the step-window paging moved into the header tab strip (two chips for the
 // fixture's 32-step pattern, "1-16" active since FirstStep starts at 0).
-TEST_F(SequencerPageTest, SevenCardsAndHeaderChipsCarryTheV2Layout) {
+TEST_F(SequencerPageTest, SevenCardsAndTheStepWindowSoftkeyCarryTheV2Layout) {
     EXPECT_NE(FindLabel(lv_screen_active(), "TEMPO"), nullptr);
     EXPECT_NE(FindLabel(lv_screen_active(), "SWING"), nullptr);
     EXPECT_NE(FindLabel(lv_screen_active(), "LENGTH"), nullptr);
@@ -217,10 +217,12 @@ TEST_F(SequencerPageTest, SevenCardsAndHeaderChipsCarryTheV2Layout) {
     EXPECT_NE(FindLabel(lv_screen_active(), "01"), nullptr);
     EXPECT_NE(FindLabel(lv_screen_active(), "16"), nullptr);
 
-    // Fixture pattern length is 32: two chips, "1-16" active.
-    auto& chips = wavex_ui::UINavigator::instance().headerTabs();
-    EXPECT_EQ(chips.count(), 2u);
-    EXPECT_EQ(chips.active(), 0u);
+    // Fixture pattern length is 32: two step windows, "1-16" showing. The window is
+    // softkey 1 now (the header strip is Sequence mode's tabs); a press shows the next.
+    auto keys = page->getSoftkeys();
+    EXPECT_EQ(keys[0].label, "Steps 1-16");
+    EXPECT_TRUE(keys[0].enabled);
+    EXPECT_NE(keys[0].label, "Back");
 
     Command("HOLD 1");
     Advance(1);
@@ -370,4 +372,12 @@ TEST_F(SequencerPageTest, ChangingTheTracksVoiceSwitchesTheViewWithoutLosingTheC
     EXPECT_NE(State().find("seqkit=0"), std::string::npos);
     EXPECT_NE(State().find("seqstep="), std::string::npos);
     EXPECT_EQ(page->getSoftkeys()[3].label, "Tracks +");
+}
+
+// Back is the BACK key and the header icon, never a softkey (Voice/Preset decision 18).
+TEST_F(SequencerPageTest, NoBackSoftkeyOnEitherRow) {
+    for (const auto& key: page->getSoftkeys())
+        EXPECT_NE(key.label, "Back");
+    for (const auto& key: page->getShiftedSoftkeys())
+        EXPECT_NE(key.label, "Back");
 }

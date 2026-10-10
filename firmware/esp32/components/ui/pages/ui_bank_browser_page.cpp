@@ -78,7 +78,6 @@ class BankBrowserPage : public UIPage {
         std::array<Softkey, NUM_SOFTKEYS> keys{};
         const bool ready = browser_ && !wavex_file_browser_loading(browser_);
         char name[24];
-        keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
         keys[1] = {"Open name",
                    [this] { finish(typed_); },
                    WaveX::BankFile::ValidName(typed_),

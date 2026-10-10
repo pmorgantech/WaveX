@@ -75,7 +75,7 @@ def test_ordered_pad_assignment_cancel_bounds_and_mode_flip(
     esp.softkey("Use Keys")
     esp.wait_state(kitview=4)
     esp.softkey("Use Keys")
-    esp.wait_state(page="Key_Map", keyready=1, keyeditable=1, keysample=b)
+    esp.wait_state(keyready=1, keyeditable=1, keysample=b)
     esp.page("ZONE", 2)
     esp.wait_state(keysample=a, keylo=61, keyhi=61)
     assert daisy.tracks()[1] == preserved

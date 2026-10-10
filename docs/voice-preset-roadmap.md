@@ -124,7 +124,7 @@ Audit of `5e854776`:
 
 ## Stages
 
-**Completion (2026-10-09).** Every stage, 0 through 7c, is code-complete on this
+**Completion (2026-10-09).** Every stage, 0 through 7d, is code-complete on this
 branch: host tests pass and both MCU images build. Nothing past the host tests
 has run on the boards, so the audible, callback-cost and panel acceptance checks
 stay open under HV-050 ([hardware-validation.md](hardware-validation.md)), and
@@ -470,12 +470,42 @@ panel and card checks are open under HV-050 (050k).
 - Key rows and columns follow the panel PCB; the logical key namespace
   changes.
 
+**Built 2026-10-09.** Host tests only; the panel checks are open under HV-050
+(050l). No Daisy change and no `PROTOCOL_VERSION` change.
+
+- Six lit mode keys (SAMPLE, VOICE, PRESET, SEQUENCE, SYSTEM, PLAY) replace the
+  six jump keys; TAB_PREV, TAB_NEXT and a lit EDIT key are new. Matrix
+  positions are provisional until the panel PCB exists.
+- Each mode is one flat row of tabs (decision 19) on a tab host that builds
+  pages lazily and remembers the last tab per mode. The root menu, the
+  Browse / Edit / Play hubs, `UIMenuPage` and the Scene page are gone. Boot lands
+  in Play -> Perform.
+- Header tab strip (touch select, scrolls, keeps the current tab in view) and a
+  Back icon beside the Shift chip. No page has a Back softkey; pages that block
+  leaving do so through `canLeave()`.
+- EDIT and encoder Select on a list set the cursor and open the mode's editor
+  tab (UI architecture, "EDIT key").
+- Sample -> Samples merges the Sample Manager and the card browser behind a
+  Memory/Card toggle; Voice-file import and the Track-targeting Voice browser
+  are removed from it.
+- Scenes are Mixer snapshots on the Shift row (decision 20); the wire and the
+  Project format are unchanged.
+- Debug console: `MODE <name> [tab]`; STATE reports `mode=`, `edit=` and the
+  open tab.
+
 ## Open decisions
 
 None outstanding as of 2026-10-09.
 
 ## Recorded concerns
 
+- **Voices → Import HIL flow is stale (Stage 7d).** The HIL tests that
+  load a Voice file expect a Load key, a Track picker and `Voice_loaded`. The
+  import browser now fills a Voice Pool slot (Import to slot n). Rewrite them
+  on the bench.
+- **Provisional key positions.** TAB_PREV, TAB_NEXT and EDIT have provisional
+  matrix positions, and EDIT has a provisional LED channel, in
+  `hardware_config.h` until the panel PCB exists.
 - **Voice page widget scan hang (Stage 7b).** A widget test that walked the
   Voice page's LVGL objects looking for a "Browse" label hung the test binary.
   The check was dropped without a diagnosis. Investigate whether an object

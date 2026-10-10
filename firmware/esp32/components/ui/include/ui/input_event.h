@@ -21,7 +21,7 @@ enum class InputType : uint8_t {
     /**
      * A panel key, any key: source_id is the PanelKey. The keypad task posts
      * these for every key it decodes; InputDispatcher::processAll() acts on
-     * the global ones (Shift, Back, softkeys, jumps, Track -/+) and forwards
+     * the global ones (Shift, Back, softkeys, mode and tab keys, EDIT, Track -/+) and forwards
      * the rest. The two Select keys arrive at a page re-typed as
      * ButtonPress/ButtonRelease, which is what pages have always read as
      * "activate" - so a page that never learned PanelKey still works, and a
@@ -104,6 +104,14 @@ struct InputEvent {
             default:
                 return PanelKey::None;
         }
+    }
+
+    /// The Select press of the first navigation encoder, however the page receives it:
+    /// the dispatcher re-types NAV_A_PUSH as a ButtonPress, and the debug console and older
+    /// producers post EncoderClick. List pages read it as EDIT (decision 17).
+    bool isSelect() const {
+        return type == InputType::EncoderClick ||
+               (type == InputType::ButtonPress && key() == PanelKey::NavAPush);
     }
 
     bool isKeyPress() const {

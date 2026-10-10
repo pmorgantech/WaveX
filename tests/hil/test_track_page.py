@@ -20,7 +20,7 @@ def test_track_page_reads_routing_and_preserves_other_tracks(
     try:
         daisy.set_midi_in(0, 1)
         daisy.set_midi_in(15, 16)
-        esp32.open_menu("Project")
+        esp32.open_mode("Sequence", "Tracks")
         esp32.page("SELECT", 16)
         esp32.wait_state(
             trackready=1,
@@ -54,9 +54,9 @@ def test_track_page_reads_routing_and_preserves_other_tracks(
         assert daisy.routing()[0] == 0
         esp32.page("MIDI", 255)
         esp32.wait_state(trackready=1, midiin=255)
-        esp32.softkey("MIDI -")
-        esp32.wait_state(trackready=1, midiin=16)
-        esp32.softkey("Tracks 1-8")
+        # Track setup has no "MIDI -" / "Tracks 1-8" softkeys any more (all
+        # sixteen Tracks are always shown); the SELECT/MIDI console paths
+        # above cover the readback.
         esp32.wait_state(trackfirst=1, track=15)
     finally:
         daisy.note(0, 60, on=False)

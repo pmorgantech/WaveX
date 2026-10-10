@@ -6,7 +6,6 @@
 #include "../components/envelope_panel.h"
 #include "../components/file_browser.h"
 #include "../components/ui_controls.h"
-#include "assignment_policy.h"
 #include "browser_reply_mailbox.h"
 #include "comm/i_comm_interface.h"
 #include "freertos/FreeRTOS.h"
@@ -170,7 +169,6 @@ class UISampleBrowser : public UIPage {
     bool consoleCommand(const char* args, char* reply, size_t cap) override;
     void onExit() override;
     void onInput(const InputEvent& evt) override;
-    void onTrackChanged() override;
     std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override;
     std::array<Softkey, NUM_SOFTKEYS> getShiftedSoftkeys() override;
 
@@ -222,16 +220,6 @@ class UISampleBrowser : public UIPage {
     // change; the position/percentage tracking behind it is unaffected.
     lv_obj_t* play_bar_ = nullptr;
 
-    // LOAD TO card: caps label + stepper ("Track N") + warning line. Accent
-    // border (cardSetFocus) while awaiting_track_ is set.
-    lv_obj_t* load_card_ = nullptr;
-    wavex_ui::Stepper load_stepper_;
-    lv_obj_t* load_warning_ = nullptr;
-    /// Redraws the LOAD TO card's stepper value and warning line from
-    /// awaiting_track_/target_track_ (or the current Track when not
-    /// awaiting) and the Track binding the page already inspects.
-    void refreshLoadCard();
-
     // Waveform preview of the LOADED sample (roadmap 1.5.3).
     //
     // Only the loaded sample can be shown: MSG_ENVELOPE_REQ is served from
@@ -266,6 +254,7 @@ class UISampleBrowser : public UIPage {
     // now owns what refreshStatusStrip() used to draw as a separate strip
     // above the list; there is nothing left for this page to poll here.
 
+    uint32_t marked_pool_revision_ = 0;  // the Pool revision the resident dots were drawn for
     bool is_playing_ = false;
     bool is_initialized_ = false;    // true once the file browser is fully set up
     std::string current_directory_;  // used to detect actual directory changes
@@ -310,13 +299,6 @@ class UISampleBrowser : public UIPage {
     bool sfz_probe_ready_ = false;
     bool sfz_probe_loadable_ = false;
     uint8_t sfz_sample_count_ = 0;
-    // Legacy Voice loading asks which Track to replace. Sample import
-    // is independent of Track selection and never enters this picker.
-    AssignmentPolicy assignment_;
-    uint32_t assignment_read_at_ = 0;
-    bool assignment_known_ = false;
-    bool awaiting_track_ = false;
-    uint8_t target_track_ = 0;
     char sfz_probe_path_[96] = {};
     WaveX::Protocol::VoiceStatusMessage pending_voice_status_{};
     portMUX_TYPE voice_status_lock_ = portMUX_INITIALIZER_UNLOCKED;
@@ -346,9 +328,9 @@ class UISampleBrowser : public UIPage {
     bool auditionSampleByIndex(uint32_t file_index);
     bool stopAudition();
     void refreshSoftkeys();
-    void refreshTrackPrompt();
-    /// Opens the legacy Voice load picker at the selected Track.
-    void askForTrack();
+    void openSelectedFolder();
+    void loadSelected();
+    void auditionSelected();
     /// Imports a sample into the Pool without touching any Track.
     void beginSampleLoad(const wavex_file_entry_t* entry);
     bool loadSample(const wavex_file_entry_t* entry);
@@ -365,10 +347,9 @@ std::shared_ptr<UIPage> createSampleBrowserPage(WaveX::Comm::ICommInterface& com
 
 /// Returns nullptr if the browser has not been created yet.
 SampleBrowserState* getSampleBrowserState();
-std::shared_ptr<UIPage> createVoiceBrowserPage();
-/// Voice browser targeting one empty Voice Pool slot: Load sends the
-/// SFZ/WXV straight to that slot (no Track picker). Shares the same
-/// persistent directory/selection state as createVoiceBrowserPage().
+/// Voices > Import: a Voice browser targeting one empty Voice Pool slot. Import sends
+/// the SFZ/WXV straight to that slot. The Sample browser (Sample > Samples, Card view)
+/// does not import Voice files; this is their only route.
 std::shared_ptr<UIPage> createVoiceImportPage(uint8_t pool_slot);
 
 }  // namespace wavex_ui

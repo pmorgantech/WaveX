@@ -76,6 +76,7 @@ class PlayPageTest : public ::testing::Test {
         on_tracks.clear();
         off_tracks.clear();
         wavex_ui::setCurrentTrack(0);
+        wavex_ui::UIPlayPage::setRememberedKeysSurface(false);
         page = wavex_ui::createPlayPage();
         wavex_ui::UINavigator::instance().push(page);
         Draw();
@@ -315,7 +316,9 @@ bool inter_mcu_get_voice_arp(WaveX::Protocol::VoiceArpSyncMessage* out) {
     *out = arp_reply;
     return respond_arp;
 }
-TEST_F(PlayPageTest, ArpLivesOnPlayAndToggleKeepsPadsAndKeysPlayable) {
+// Play mode has two tabs over this page (decision 19): Perform (pads and keys, swapped by
+// softkey 1) and Arp. The Arp view builds the arp body and leaves Perform's surfaces alone.
+TEST_F(PlayPageTest, ArpIsItsOwnViewAndTogglingKeepsPadsAndKeysPlayable) {
     char reply[80];
     ASSERT_TRUE(page->consoleCommand("ARP 0 1", reply, sizeof(reply)));
     Draw();
@@ -327,20 +330,52 @@ TEST_F(PlayPageTest, ArpLivesOnPlayAndToggleKeepsPadsAndKeysPlayable) {
     lv_obj_send_event(key, LV_EVENT_RELEASED, nullptr);
     EXPECT_EQ(on_notes.size(), 1u);
     EXPECT_EQ(off_notes, on_notes);
-    Select(2);
+    Select(0);
+    page->getShiftedSoftkeys()[0].onPress();
+    Draw();
+    EXPECT_FALSE(arp_sets.back().value.enabled);
+
+    // The Arp tab: the same page in its Arp view.
+    wavex_ui::UINavigator::instance().pop();
+    page = wavex_ui::createArpPage();
+    wavex_ui::UINavigator::instance().push(page);
+    Draw();
+    tabs = FindType(lv_screen_active(), &lv_tabview_class);
     auto* arp = lv_obj_get_child(lv_tabview_get_content(tabs), 2);
     const auto count = lv_obj_get_child_count(arp);
     EXPECT_GE(count, 8u);
     page->encoderBindings()[1].onSteps(page.get(), 1, 1);
     Draw();
     EXPECT_EQ(arp_sets.back().value.mode, 1);
-    Select(0);
-    page->getShiftedSoftkeys()[0].onPress();
-    Draw();
-    EXPECT_FALSE(arp_sets.back().value.enabled);
-    Select(2);
     EXPECT_EQ(lv_obj_get_child_count(arp), count);
 }
+
+// Perform's softkey 1 swaps Pads and Keys (it was the in-page tab bar); the Arp view has no
+// such key. Neither has a Back softkey (decision 18).
+TEST_F(PlayPageTest, PerformHasAPadsKeysToggleAndNeitherViewHasABackSoftkey) {
+    auto keys = page->getSoftkeys();
+    EXPECT_EQ(keys[0].label, "Pads");
+    ASSERT_TRUE(keys[0].onPress);
+    keys[0].onPress();
+    Draw();
+    EXPECT_EQ(page->getSoftkeys()[0].label, "Keys");
+    page->getSoftkeys()[0].onPress();
+    Draw();
+    EXPECT_EQ(page->getSoftkeys()[0].label, "Pads");
+    for (const auto& key: page->getShiftedSoftkeys())
+        EXPECT_NE(key.label, "Back");
+    wavex_ui::UINavigator::instance().pop();
+    page = wavex_ui::createArpPage();
+    wavex_ui::UINavigator::instance().push(page);
+    Draw();
+    for (const auto& key: page->getSoftkeys()) {
+        EXPECT_NE(key.label, "Back");
+        EXPECT_NE(key.label, "Pads");
+        EXPECT_NE(key.label, "Keys");
+    }
+    EXPECT_TRUE(page->getSoftkeys()[0].label.empty());
+}
+
 TEST_F(PlayPageTest, StaleReadbackAndReconnectCannotEditAnotherTrack) {
     const auto old_reply = arp_reply;
     respond_arp = false;

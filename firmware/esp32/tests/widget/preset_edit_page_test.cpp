@@ -6,7 +6,6 @@
 #include "ui/ui_navigator.h"
 #include "ui/ui_pool_page.h"
 #include "ui/ui_preset_edit_page.h"
-#include "ui/ui_voice_page.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -111,6 +110,13 @@ class PresetEditPageTest : public ::testing::Test {
         wavex_ui::voice_page_slot = 0xFF;
         wavex_ui::voice_page_id = 0;
         wavex_ui::picker_chosen = nullptr;
+        // Edit Voice jumps to Voice -> Osc, which edits the cursor Voice: the mode opens on it.
+        wavex_ui::UINavigator::instance().setModeFactory(wavex_ui::UiMode::Voice, [] {
+            ++wavex_ui::voice_pages;
+            wavex_ui::voice_page_slot = wavex_ui::getCurrentVoice().slot;
+            wavex_ui::voice_page_id = wavex_ui::getCurrentVoice().id;
+            return std::make_shared<Root>();
+        });
         wavex_ui::setCurrentTrack(0);
         wavex_ui::followCurrentTrack();
         wavex_ui::clearCurrentVoice();
@@ -244,12 +250,6 @@ bool inter_mcu_get_track_binding(uint8_t track, TrackBindingMessage* out) {
     return true;
 }
 namespace wavex_ui {
-std::shared_ptr<UIPage> createVoicePage() {
-    ++voice_pages;
-    voice_page_slot = getCurrentVoice().slot;  // the Voice editor opens on the cursor Voice
-    voice_page_id = getCurrentVoice().id;
-    return std::make_shared<Root>();
-}
 std::shared_ptr<UIPage> createVoicePickerPage(UIPoolPage::PickCallback chosen, const char*) {
     ++pickers;
     picker_chosen = std::move(chosen);
@@ -371,7 +371,8 @@ TEST_F(PresetEditPageTest, EditVoiceOpensTheVoiceEditorOnTheFocusedRefsVoice) {
     EXPECT_EQ(wavex_ui::voice_pages, 1u);
     EXPECT_EQ(wavex_ui::voice_page_slot, 4);  // ref 2 plays the Voice in slot 4
     EXPECT_EQ(wavex_ui::voice_page_id, 1004u);
-    wavex_ui::UINavigator::instance().pop();
+    EXPECT_EQ(wavex_ui::UINavigator::instance().activeMode(), wavex_ui::UiMode::Voice);
+    Open();  // the mode replaced the stack; put the page back for TearDown
 }
 
 TEST_F(PresetEditPageTest, RefRowSelectionSetsTheCursorVoiceAndLeavesThePreset) {
@@ -403,7 +404,7 @@ TEST_F(PresetEditPageTest, EditVoiceWorksForAPresetNoTrackPlays) {
     EXPECT_EQ(wavex_ui::voice_pages, 1u);
     EXPECT_EQ(wavex_ui::voice_page_slot, 9);  // the first ref's Voice
     EXPECT_EQ(wavex_ui::voice_page_id, 1009u);
-    wavex_ui::UINavigator::instance().pop();
+    Open();
 }
 
 TEST_F(PresetEditPageTest, PotsEditTheFocusedGroupAndShowItsValues) {
@@ -449,4 +450,57 @@ TEST_F(PresetEditPageTest, NoRefsMeansTheRefFieldsAreInertButThePresetFieldsEdit
     Command("ADJUST 9 3");
     Advance(6);
     EXPECT_EQ(daisy.transpose, 3);
+}
+
+// Preset -> Edit (decision 19): the editor on the cursor Preset. With none it says so and
+// offers nothing; with one it is the same editor, and a different cursor Preset rebuilds it.
+TEST_F(PresetEditPageTest, TheEditTabEditsTheCursorPreset) {
+    wavex_ui::UINavigator::instance().pop();  // the fixture's page
+    wavex_ui::clearCurrentPreset();
+    auto tab = wavex_ui::createPresetEditTab();
+    wavex_ui::UINavigator::instance().push(tab);
+    Advance(3);
+    EXPECT_STREQ(tab->contextLine(), "No Preset selected");
+    for (const auto& key: tab->getSoftkeys())
+        EXPECT_TRUE(key.label.empty());
+    wavex_ui::UINavigator::instance().pop();
+
+    wavex_ui::CursorObject preset;
+    preset.slot = 17;
+    preset.id = 0x518;
+    std::snprintf(preset.name, sizeof(preset.name), "Pad stack");
+    wavex_ui::setCurrentPreset(preset, wavex_ui::CursorObject{});
+    tab = wavex_ui::createPresetEditTab();
+    wavex_ui::UINavigator::instance().push(tab);
+    Advance(6);
+    char out[512] = "";
+    tab->consoleState(out, sizeof(out), 0);
+    EXPECT_NE(std::strstr(out, "editslot=18"), nullptr) << out;
+    EXPECT_NE(std::strstr(out, "editready=1"), nullptr) << out;
+    EXPECT_STREQ(tab->getSoftkeys()[3].label.c_str(), "Add Voice...");
+    for (const auto& key: tab->getSoftkeys())
+        EXPECT_NE(key.label, "Back");
+    for (const auto& key: tab->getShiftedSoftkeys())
+        EXPECT_NE(key.label, "Back");
+    // The cursor moves to another Preset (a Track change): the tab edits that one instead.
+    wavex_ui::CursorObject other;
+    other.slot = 3;
+    other.id = 0x777;
+    std::snprintf(other.name, sizeof(other.name), "Other");
+    wavex_ui::setCurrentPreset(other, wavex_ui::CursorObject{});
+    tab->onTrackChanged();
+    Advance(3);
+    std::memset(out, 0, sizeof(out));
+    tab->consoleState(out, sizeof(out), 0);
+    EXPECT_NE(std::strstr(out, "editslot=4"), nullptr) << out;
+    wavex_ui::UINavigator::instance().pop();
+    Open();  // TearDown pops the fixture's page
+}
+
+// Back is the BACK key and the header icon, never a softkey (Voice/Preset decision 18).
+TEST_F(PresetEditPageTest, NoBackSoftkeyOnEitherRow) {
+    for (const auto& key: page->getSoftkeys())
+        EXPECT_NE(key.label, "Back");
+    for (const auto& key: page->getShiftedSoftkeys())
+        EXPECT_NE(key.label, "Back");
 }

@@ -10,7 +10,7 @@ from test_pattern_files import _back, _files, _new
 @pytest.mark.both
 def test_live_controls_capture_only_armed_track_and_playing_mode(esp32, daisy):
     esp = esp32
-    esp.open_menu("Sequencer")
+    esp.open_mode("Sequence", "Steps")
     esp.wait_state(seqready=1)
     _files(esp)
     _new(esp)
@@ -38,7 +38,7 @@ def test_live_controls_capture_only_armed_track_and_playing_mode(esp32, daisy):
     daisy.msg(0x01, struct.pack("<BBH", 3, 0, 44444))
     esp.page("MODE", 0)
     esp.wait_state(notesready=1, record=0)
-    esp.softkey("Back")
+    esp.key("BACK")
     esp.wait_state(seqready=1)
     esp.key("SHIFT")
     esp.softkey("Locks")

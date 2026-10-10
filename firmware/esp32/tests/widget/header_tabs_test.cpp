@@ -2,7 +2,6 @@
 
 #include "ui/multi_touch_input.h"
 #include "ui/ui_navigator.h"
-#include "ui/ui_tab_group.h"
 #include "ui/ui_tab_host_page.h"
 #include "ui_theme.h"
 
@@ -92,75 +91,6 @@ class HeaderTabsTest : public ::testing::Test {
     lv_display_t* display_ = nullptr;
 };
 }  // namespace
-
-TEST_F(HeaderTabsTest, HostPageTabsLiveInTheHeaderAndSelectByTouch) {
-    auto& nav = wavex_ui::UINavigator::instance();
-    auto host = std::make_shared<wavex_ui::UITabHostPage>("Sample");
-    auto manage = std::make_shared<CountingPage>("Manage");
-    auto browse = std::make_shared<CountingPage>("Browse");
-    auto edit = std::make_shared<CountingPage>("Edit");
-    host->addTab("Manage", manage);
-    host->addTab("Browse", browse);
-    host->addTab("Edit", edit);
-    nav.push(host);
-    Draw();
-
-    auto& tabs = nav.headerTabs();
-    ASSERT_EQ(tabs.count(), 3u);
-    EXPECT_EQ(tabs.active(), 0u);
-    EXPECT_EQ(manage->enters, 1);
-    EXPECT_FALSE(lv_obj_has_flag(tabs.container(), LV_OBJ_FLAG_HIDDEN));
-    lv_obj_update_layout(lv_screen_active());
-    // Right-anchored clear of the meters, and inside the header.
-    EXPECT_LE(lv_obj_get_x(tabs.container()) + lv_obj_get_width(tabs.container()),
-              UI_HEADER_STATUS_X - UI_HEADER_GAP);
-    EXPECT_EQ(lv_obj_get_parent(tabs.container()), Header());
-    // The hosted page gets the whole content area: no in-content bar.
-    EXPECT_TRUE(lv_obj_has_flag(lv_tabview_get_tab_bar(host->root()), LV_OBJ_FLAG_HIDDEN));
-    lv_obj_update_layout(host->root());
-    EXPECT_EQ(lv_obj_get_height(lv_tabview_get_content(host->root())),
-              lv_obj_get_height(host->root()));
-    // Console reports chip centres, so a host can TAP a tab.
-    int32_t x = 0, y = 0;
-    ASSERT_TRUE(wavex_ui::tabGroupTabCenter(host->root(), 2, &x, &y));
-    EXPECT_LT(y, UI_HEADER_HEIGHT);
-
-    // A chip press changes the tab through the real event path.
-    wavex_ui::MultiTouchInput touch;
-    ASSERT_TRUE(touch.init(display_));
-    wavex_ui::TouchContact contact{1, {x, y}};
-    touch.update(&contact, 1);
-    touch.update(nullptr, 0);
-    Draw();
-    EXPECT_EQ(tabs.active(), 2u);
-    EXPECT_EQ(lv_tabview_get_tab_active(host->root()), 2u);
-    EXPECT_EQ(manage->exits, 1);
-    EXPECT_EQ(edit->enters, 1);
-    touch.deinit();
-
-    // Re-selecting the current tab draws nothing.
-    for (int i = 0; i < 3; ++i)
-        Draw();
-    flushes = 0;
-    wavex_ui::tabGroupSetActive(host->root(), 2);
-    nav.refreshContext();
-    Draw();
-    EXPECT_EQ(flushes, 0u);
-    EXPECT_EQ(edit->enters, 1);
-
-    // Softkey/console path: same result, no touch.
-    wavex_ui::tabGroupSetActive(host->root(), 1);
-    Draw();
-    EXPECT_EQ(tabs.active(), 1u);
-    EXPECT_EQ(browse->enters, 1);
-    EXPECT_EQ(edit->exits, 1);
-
-    // Leaving the page clears the strip.
-    nav.pop();
-    Draw();
-    EXPECT_TRUE(tabs.empty());
-    EXPECT_TRUE(lv_obj_has_flag(tabs.container(), LV_OBJ_FLAG_HIDDEN));
-}
 
 TEST_F(HeaderTabsTest, StatusPillFollowsThePageAndYieldsSpaceToTheContext) {
     auto& nav = wavex_ui::UINavigator::instance();

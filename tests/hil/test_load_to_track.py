@@ -1,7 +1,5 @@
 """Sample import is independent of Track assignment.
 
-Instrument imports retain the legacy Track picker during migration.
-
 Needs a card with the WAVs `--hil-sample` / `--hil-sample2` point at
 (defaults: /Drums/Kicks/bassdr01.wav and bassdr02.wav).
 The sixteen-sample case requires sixteen PCM16 WAVs in /Drums/Kicks.
@@ -32,13 +30,13 @@ def _split(path):
 
 
 def _open_browser(esp, path):
-    """Sample > Browse, listing `path`'s directory with its file selected."""
+    """Sample > Samples (Card view), listing `path`'s directory."""
     if path.lower().endswith((".sfz", ".wxv")):
         esp.open_voice_browser()
     else:
-        esp.open_menu("Sample")
-        esp.page("TAB", "Browse")
-        esp.wait_state(tab="Browse")
+        esp.open_mode("Sample", "Samples")
+        esp.page("VIEW", "Card")
+        esp.wait_state(samples="Card")
     d, f = _split(path)
     # Opening Browse already starts a listing. Let that transaction settle
     # before changing directories: browse replies have no request ID.
@@ -74,7 +72,11 @@ def _open_browser(esp, path):
     return esp.wait_state(
         sel=f.replace(" ", "_"),
         picker="0",
-        sk2="Load" if path.lower().endswith((".sfz", ".wxv")) else "Import",
+        **(
+            {"sk2": "Load"}
+            if path.lower().endswith((".sfz", ".wxv"))
+            else {"sk1": "Load"}
+        ),
     )
 
 
@@ -98,12 +100,12 @@ def _wait_picker(esp):
 def _load_and_wait(esp, timeout=25.0, expected_failure=False):
     """Import a WAV into the Pool; this helper never assigns a Track."""
     previous = esp.state().get("importresult", "0")
-    esp.softkey("Import")
+    esp.softkey("Load")
     state = esp.wait_state(
         timeout=timeout,
         status=lambda s: "Imported_to_Sample_Pool" in s or "Load_failed" in s,
-        sk2="Import",
-        sk2en="1",
+        sk1="Load",
+        sk1en="1",
         picker="0",
         importresult=lambda n: n != previous and int(n) > 0,
     )
@@ -114,10 +116,22 @@ def _load_and_wait(esp, timeout=25.0, expected_failure=False):
     return state
 
 
+def _shift_softkey(esp, label):
+    """Taps `label` on the Shift row, leaving Shift off afterwards."""
+    if esp.state()["shift"] != "1":
+        esp.key("SHIFT")
+        esp.wait_state(shift=1)
+    esp.softkey(label)
+    esp.key("SHIFT")
+    esp.wait_state(shift=0)
+
+
 def _focus_sample(esp, sample_id, minimum_total=1):
-    esp.page("TAB", "Manage")
+    """Sample > Samples (Memory view), focusing `sample_id`'s row."""
+    esp.open_mode("Sample", "Samples")
+    esp.page("VIEW", "Memory")
     state = esp.wait_state(
-        tab="Manage",
+        samples="Memory",
         rows=lambda n: int(n) > 0,
         total=lambda n: int(n) >= minimum_total,
     )
@@ -126,8 +140,8 @@ def _focus_sample(esp, sample_id, minimum_total=1):
         state = esp.state()
         if int(state["focusid"]) == sample_id:
             return state
-        esp.softkey("Down", state)
         prev = state["focusid"]
+        _shift_softkey(esp, "Down")
         state = esp.wait_state(focusid=lambda n: int(n) > 0 and n != prev)
         if int(state["focusid"]) == sample_id:
             return state
@@ -215,28 +229,9 @@ def test_import_preserves_occupied_track_and_collects_samples(
     assert {first, second} <= set(daisy.samples()), "imports stay pinned"
 
 
-@pytest.mark.both
-@pytest.mark.sdcard
-def test_sample_manager_assign_is_explicit_and_asks_before_replacing(
-    esp32, daisy, sample_path, sample_path2
-):
-    track = _free_track(daisy)
-    esp32.track(track)
-    _open_browser(esp32, sample_path)
-    first = int(_load_and_wait(esp32)["lastid"])
-    _focus_sample(esp32, first)
-    esp32.softkey("Assign")
-    esp32.wait_state(tstate="sample", tid=first)
-    assert daisy.tracks()[track] == f"sample:{first}"
-    _open_browser(esp32, sample_path2)
-    second = int(_load_and_wait(esp32)["lastid"])
-    _focus_sample(esp32, second, minimum_total=2)
-    esp32.softkey("Assign")
-    esp32.wait_state(status=lambda s: "press_Assign_again" in s)
-    assert daisy.tracks()[track] == f"sample:{first}"
-    esp32.softkey("Assign")
-    esp32.wait_state(tstate="sample", tid=second)
-    assert daisy.tracks()[track] == f"sample:{second}"
+# The Sample Manager's Assign key (and its ask-before-replacing flow) is gone:
+# Tracks bind Presets now, so there is no UI path from a Pool sample to a Track
+# to test here. Wire binding is covered through Daisy.bind_track elsewhere.
 
 
 @pytest.mark.both

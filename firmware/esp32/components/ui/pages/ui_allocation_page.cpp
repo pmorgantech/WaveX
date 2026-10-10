@@ -342,7 +342,6 @@ std::array<Softkey, NUM_SOFTKEYS> UIAllocationPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
     const bool ready = alive_ && model_.Ready();
     const bool dirty = model_.State().dirty;
-    keys[0] = {"Back", [] { UINavigator::instance().pop(); }, !model_.Pending(), "Applying edit"};
     keys[1] = {
         "Apply",
         [this] { send(ALLOC_APPLY, model_.Effective(), scope_ && model_.State().inherited); },

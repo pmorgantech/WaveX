@@ -60,8 +60,8 @@ class VoicePageTest : public ::testing::Test {
             wavex_ui::UINavigator::instance().pop();
         page.reset();
     }
-    void Open() {
-        page = wavex_ui::createVoicePage();
+    void Open(wavex_ui::UIVoicePage::Stage stage = wavex_ui::UIVoicePage::Stage::Oscillator) {
+        page = wavex_ui::createVoiceStagePage(stage);
         wavex_ui::UINavigator::instance().push(page);
         Draw(3);
     }
@@ -218,19 +218,59 @@ TEST_F(VoicePageTest, ConsoleStateNamesTheVoice) {
     EXPECT_NE(std::strstr(out, "voiceid=77"), nullptr) << out;
 }
 
-// Browse mode owns Voice browsing and import (Stage 7b): the editor has no Browse
-// softkey on any stage. (The tab strip's Browse button is gone from the page itself;
-// its width is no longer reserved, which the layout tests of the other stages cover.)
-TEST_F(VoicePageTest, HasNoBrowseSoftkeyOnAnyStage) {
-    Open();
-    Draw(10);
-    for (const char* stage: {"Osc", "Env", "Amp", "Filter", "Mod", "LFO"}) {
-        const std::string command = std::string("TAB ") + stage;
-        page->consoleCommand(command.c_str(), stage_reply, sizeof(stage_reply));
-        Draw(3);
-        for (const auto& key: page->getSoftkeys())
-            EXPECT_NE(key.label, "Browse") << stage;
-        for (const auto& key: page->getShiftedSoftkeys())
-            EXPECT_NE(key.label, "Browse") << stage;
+// Voice mode owns Voice browsing and import (Voices tab): the editor has no Browse
+// softkey on any stage. Each stage is its own page now (a tab of Voice mode), so this opens
+// them one at a time.
+TEST_F(VoicePageTest, HasNoBrowseOrBackSoftkeyOnAnyStage) {
+    using Stage = wavex_ui::UIVoicePage::Stage;
+    for (Stage stage:
+         {Stage::Oscillator, Stage::Envelopes, Stage::Amp, Stage::Filter, Stage::Mod, Stage::Lfo}) {
+        Open(stage);
+        Draw(10);
+        for (const auto& key: page->getSoftkeys()) {
+            EXPECT_NE(key.label, "Browse") << int(stage);
+            EXPECT_NE(key.label, "Back") << int(stage);
+        }
+        for (const auto& key: page->getShiftedSoftkeys()) {
+            EXPECT_NE(key.label, "Browse") << int(stage);
+            EXPECT_NE(key.label, "Back") << int(stage);
+            // The stage tabs are the mode's (TAB_PREV / TAB_NEXT), not softkeys.
+            EXPECT_NE(key.label, "< Stage") << int(stage);
+            EXPECT_NE(key.label, "Stage >") << int(stage);
+        }
+        wavex_ui::UINavigator::instance().pop();
+        page.reset();
     }
+}
+
+// A stage page shows exactly its own stage: the console says which, and the editors of
+// the other stages are not built.
+TEST_F(VoicePageTest, EachStagePageShowsItsOwnStage) {
+    using Stage = wavex_ui::UIVoicePage::Stage;
+    const std::pair<Stage, const char*> stages[] = {{Stage::Oscillator, "Osc"},
+                                                    {Stage::Envelopes, "Env"},
+                                                    {Stage::Amp, "Amp"},
+                                                    {Stage::Filter, "Filter"},
+                                                    {Stage::Mod, "Mod"},
+                                                    {Stage::Lfo, "LFO"}};
+    for (const auto& [stage, name]: stages) {
+        Open(stage);
+        char out[512] = "";
+        page->consoleState(out, sizeof(out), 0);
+        const std::string expected = std::string("stage=") + name;
+        EXPECT_NE(std::strstr(out, expected.c_str()), nullptr) << out;
+        wavex_ui::UINavigator::instance().pop();
+        page.reset();
+    }
+}
+
+// The second encoder walked the stages; with the stages now tabs it walks the parameters.
+TEST_F(VoicePageTest, SecondEncoderWalksParametersNotStages) {
+    Open(wavex_ui::UIVoicePage::Stage::Filter);
+    char before[512] = "", after[512] = "";
+    page->consoleState(before, sizeof(before), 0);
+    page->onInput({wavex_ui::InputType::EncoderDown});
+    page->onInput({wavex_ui::InputType::EncoderUp});
+    page->consoleState(after, sizeof(after), 0);
+    EXPECT_NE(std::strstr(after, "stage=Filter"), nullptr) << after;
 }

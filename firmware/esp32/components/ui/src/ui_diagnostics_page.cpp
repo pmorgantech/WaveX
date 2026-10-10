@@ -245,8 +245,10 @@ void UIDiagnosticsPage::buildTabs(lv_obj_t* parent) {
     // Chrome comes from ui_tab_group so every tabbed page in the UI matches by
     // construction. This page was where the styling was written; it now
     // consumes the shared helper rather than owning a private copy of it.
-    // Tabs in the header: the card grid gets the whole content area.
-    tabview = tabGroupCreate(parent, TabBar::Header);
+    // No bar of its own: the System mode's header strip carries the mode's tabs, so these
+    // seven pages are chosen with the Page < / Page > softkeys or the encoder, and the
+    // header context line names the one showing. The card grid gets the whole content area.
+    tabview = tabGroupCreate(parent, TabBar::Hidden);
 
     // Order is the one docs/ui-information-architecture.md §1 pins: the two
     // machines first, then the four subsystem views.
@@ -281,6 +283,19 @@ void UIDiagnosticsPage::buildTabs(lv_obj_t* parent) {
     lv_obj_add_event_cb(tabview, &UIDiagnosticsPage::onTabChanged, LV_EVENT_VALUE_CHANGED, this);
     ensureTabBuilt(active_tab);
     tabGroupSetActive(tabview, active_tab, false);
+    refreshContextLine();
+}
+
+void UIDiagnosticsPage::refreshContextLine() {
+    static const char* kTitles[TAB_COUNT] = {
+        "ESP32", "Daisy", "Audio", "Link", "Storage", "MIDI", "Panel"};
+    std::snprintf(context_line_,
+                  sizeof(context_line_),
+                  "%s %u/%u - Page < > or encoder",
+                  kTitles[active_tab < TAB_COUNT ? active_tab : 0],
+                  static_cast<unsigned>(active_tab) + 1u,
+                  static_cast<unsigned>(TAB_COUNT));
+    UINavigator::instance().refreshContext();
 }
 
 void UIDiagnosticsPage::ensureTabBuilt(uint8_t tab) {
@@ -335,9 +350,9 @@ void UIDiagnosticsPage::setActiveTab(uint8_t tab) {
     // First visit to this tab pays for its content here rather than at page
     // entry. This runs on the UI task, from a touch event or a softkey.
     ensureTabBuilt(tab);
-    // Already reacting to the change here, so no event; the header chips
-    // still follow.
+    // Already reacting to the change here, so no event.
     tabGroupSetActive(tabview, tab, false);
+    refreshContextLine();
     // Refresh now rather than waiting for the next timer tick: otherwise a
     // freshly-opened tab shows whatever it was built with for up to a second,
     // which reads as "this tab has no data".
@@ -773,21 +788,31 @@ void UIDiagnosticsPage::onExit() {
     ui_update_pending = false;
 }
 
-void UIDiagnosticsPage::onInput(const InputEvent& /*evt*/) {
-    // Diagnostics page is read-only.
+void UIDiagnosticsPage::onInput(const InputEvent& evt) {
+    // Read-only, but the encoder walks the seven pages (the same move as Page < / Page >).
+    switch (evt.type) {
+        case InputType::EncoderRight:
+        case InputType::EncoderUp:
+            setActiveTab(static_cast<uint8_t>((active_tab + 1) % TAB_COUNT));
+            break;
+        case InputType::EncoderLeft:
+        case InputType::EncoderDown:
+            setActiveTab(static_cast<uint8_t>((active_tab + TAB_COUNT - 1) % TAB_COUNT));
+            break;
+        default:
+            break;
+    }
 }
 
 std::array<Softkey, NUM_SOFTKEYS> UIDiagnosticsPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
 
-    keys[0] = {"Back", [this]() { UINavigator::instance().pop(); }};
-
-    // Tab </> move the active tab. The tab bar itself stays out of the encoder
-    // focus ring, so tabs are reachable without an extra focus mode.
-    keys[1] = {"Tab <", [this]() {
+    // Page </> choose which of the seven pages shows: the header strip belongs to the
+    // System mode's tabs, so this page carries its own selector.
+    keys[1] = {"Page <", [this]() {
                    setActiveTab(static_cast<uint8_t>((active_tab + TAB_COUNT - 1) % TAB_COUNT));
                }};
-    keys[2] = {"Tab >",
+    keys[2] = {"Page >",
                [this]() { setActiveTab(static_cast<uint8_t>((active_tab + 1) % TAB_COUNT)); }};
     // Freeze: values often change faster than they can be read.
     keys[3] = {"Freeze", [this]() {

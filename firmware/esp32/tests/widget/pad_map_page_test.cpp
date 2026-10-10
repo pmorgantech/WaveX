@@ -280,6 +280,7 @@ namespace wavex_ui {
 std::shared_ptr<UIPage> createSampleProcessPage(uint8_t, uint32_t, uint8_t) {
     return nullptr;
 }
+void setSampleProcessZone(uint8_t) {}
 std::shared_ptr<UIPage> createPadSoundPage(uint8_t) {
     return nullptr;  // never pressed in this test; only the symbol must link
 }
@@ -652,4 +653,20 @@ TEST_F(PadMapPageTest, FailedNewLeavesTheCursorOnTheOldVoice) {
     Advance();
     EXPECT_EQ(wavex_ui::getCurrentVoice().slot, 9);
     EXPECT_EQ(wavex_ui::getCurrentVoice().id, 77u);
+}
+
+// Back is the BACK key and the header icon, never a softkey (Voice/Preset decision 18).
+// Slot 0 is the Pads / Keys map-type toggle (it was the header's mode chips).
+TEST_F(PadMapPageTest, SlotZeroIsThePadsKeysToggleNotBack) {
+    for (bool keyboard: {false, true}) {
+        Push(keyboard);
+        Advance();
+        const auto keys = page_->getSoftkeys();
+        EXPECT_EQ(keys[0].label, keyboard ? "Keys" : "Pads");
+        for (const auto& key: keys)
+            EXPECT_NE(key.label, "Back");
+        for (const auto& key: page_->getShiftedSoftkeys())
+            EXPECT_NE(key.label, "Back");
+        Pop();
+    }
 }

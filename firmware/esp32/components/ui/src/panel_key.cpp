@@ -15,11 +15,11 @@ constexpr size_t kKeyCount = static_cast<size_t>(PanelKey::Count);
 // Indexed by PanelKey. The order is the enum's; a key added to one without
 // the other trips the size check below rather than shifting every name.
 constexpr const char* kNames[kKeyCount] = {
-    "NONE",  "NAV_A_PUSH", "BACK",     "NAV_B_PUSH", "SHIFT",      "SOFT1",  "SOFT2", "SOFT3",
-    "SOFT4", "SOFT5",      "SOFT6",    "TRACK_PREV", "TRACK_NEXT", "SAMPLE", "PLAY",  "VOICE",
-    "TRACK", "MIXER",      "SETTINGS", "PLAY_STOP",  "REC",        "PAD1",   "PAD2",  "PAD3",
-    "PAD4",  "PAD5",       "PAD6",     "PAD7",       "PAD8",       "PAD9",   "PAD10", "PAD11",
-    "PAD12", "PAD13",      "PAD14",    "PAD15",      "PAD16",
+    "NONE",     "NAV_A_PUSH", "BACK",  "NAV_B_PUSH", "SHIFT",      "SOFT1",  "SOFT2",     "SOFT3",
+    "SOFT4",    "SOFT5",      "SOFT6", "TRACK_PREV", "TRACK_NEXT", "SAMPLE", "VOICE",     "PRESET",
+    "SEQUENCE", "SYSTEM",     "PLAY",  "TAB_PREV",   "TAB_NEXT",   "EDIT",   "PLAY_STOP", "REC",
+    "PAD1",     "PAD2",       "PAD3",  "PAD4",       "PAD5",       "PAD6",   "PAD7",      "PAD8",
+    "PAD9",     "PAD10",      "PAD11", "PAD12",      "PAD13",      "PAD14",  "PAD15",     "PAD16",
 };
 static_assert(sizeof(kNames) / sizeof(kNames[0]) == kKeyCount, "one name per PanelKey");
 
@@ -39,12 +39,15 @@ constexpr uint8_t kKeycodes[kKeyCount] = {
     WAVEX_KEYCODE_SOFT6,
     WAVEX_KEYCODE_TRACK_PREV,
     WAVEX_KEYCODE_TRACK_NEXT,
-    WAVEX_KEYCODE_JUMP_SAMPLE,
-    WAVEX_KEYCODE_JUMP_PLAY,
-    WAVEX_KEYCODE_JUMP_VOICE,
-    WAVEX_KEYCODE_JUMP_TRACK,
-    WAVEX_KEYCODE_JUMP_MIXER,
-    WAVEX_KEYCODE_JUMP_SETTINGS,
+    WAVEX_KEYCODE_MODE_SAMPLE,
+    WAVEX_KEYCODE_MODE_VOICE,
+    WAVEX_KEYCODE_MODE_PRESET,
+    WAVEX_KEYCODE_MODE_SEQUENCE,
+    WAVEX_KEYCODE_MODE_SYSTEM,
+    WAVEX_KEYCODE_MODE_PLAY,
+    WAVEX_KEYCODE_TAB_PREV,
+    WAVEX_KEYCODE_TAB_NEXT,
+    WAVEX_KEYCODE_EDIT,
     WAVEX_KEYCODE_PLAY_STOP,
     WAVEX_KEYCODE_REC,
     WAVEX_KEYCODE_PAD1,
@@ -118,7 +121,7 @@ PanelKey panelKeyFromName(const char* name) {
 }
 
 PanelKey panelKeyFromKeycode(uint8_t keycode) {
-    // 37 entries; a linear scan per key event is nothing next to the I2C
+    // 40 entries; a linear scan per key event is nothing next to the I2C
     // read that produced it, and it keeps the wiring table the only table.
     if (keycode == 0) {
         return PanelKey::None;

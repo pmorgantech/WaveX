@@ -486,9 +486,16 @@ TEST_F(BankGridPageTest, EncoderCrossesPagesAndThePresetsKeyOpensThePresetsPage)
     EXPECT_NE(State().find("bankfocus=18"), std::string::npos);
     page->onInput(wavex_ui::InputEvent{wavex_ui::InputType::ButtonPress, 0});
     EXPECT_NE(State().find("bankselected=1"), std::string::npos);
+    // Shift > Presets goes to the Preset mode's Presets tab.
+    wavex_ui::UINavigator::instance().setModeFactory(wavex_ui::UiMode::Preset, [] {
+        ++wavex_ui::presets_opened;
+        return std::make_shared<Root>();
+    });
     Press(3, true);
     EXPECT_EQ(wavex_ui::presets_opened, 1u);
-    wavex_ui::UINavigator::instance().pop();
+    EXPECT_EQ(wavex_ui::UINavigator::instance().activeMode(), wavex_ui::UiMode::Preset);
+    page = std::make_shared<wavex_ui::UIBankGridPage>();
+    wavex_ui::UINavigator::instance().push(page);  // TearDown pops it
 }
 
 // Bank 4.0: Voices no selected Preset names stay in the Bank unless asked for, and the
@@ -559,4 +566,12 @@ TEST_F(BankGridPageTest, TheResultReportsTheBankVoicesNoSelectedPresetUsed) {
     EXPECT_NE(state.find("bankmsg=1_Preset_added,_1_Voice_copied._3_Bank_Voices_no_selected_"),
               std::string::npos)
         << state;
+}
+
+// Back is the BACK key and the header icon, never a softkey (Voice/Preset decision 18).
+TEST_F(BankGridPageTest, NoBackSoftkeyOnEitherRow) {
+    for (const auto& key: page->getSoftkeys())
+        EXPECT_NE(key.label, "Back");
+    for (const auto& key: page->getShiftedSoftkeys())
+        EXPECT_NE(key.label, "Back");
 }

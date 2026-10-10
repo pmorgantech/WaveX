@@ -526,7 +526,8 @@ void dispatch(const Command& c) {
         }
         write_reply(out);
     } else if (!strcmp(c.verb, "STATE") || !strcmp(c.verb, "PAGE") || !strcmp(c.verb, "TRACK") ||
-               !strcmp(c.verb, "HOME") || !strcmp(c.verb, "LEDS") || !strcmp(c.verb, "PANEL")
+               !strcmp(c.verb, "HOME") || !strcmp(c.verb, "MODE") || !strcmp(c.verb, "LEDS") ||
+               !strcmp(c.verb, "PANEL")
 #if WAVEX_UI_LATENCY_PROFILE_ENABLED
                || !strcmp(c.verb, "RENDER") || !strcmp(c.verb, "SCANOUT")
 #endif
@@ -610,8 +611,8 @@ void serve_state(int32_t seq) {
         len = AppendKvInt(s_reply, sizeof(s_reply), len, "midiccs", diag.midi_ccs);
         len = AppendKvInt(s_reply, sizeof(s_reply), len, "midiclocks", diag.midi_clock_ticks);
     }
-    len = AppendKv(
-        s_reply, sizeof(s_reply), len, "root", wavex_ui::rootGroupName(nav.activeRootGroup()));
+    len = AppendKv(s_reply, sizeof(s_reply), len, "mode", wavex_ui::modeName(nav.activeMode()));
+    len = AppendKvInt(s_reply, sizeof(s_reply), len, "edit", nav.editAvailable() ? 1 : 0);
     len = AppendKv(s_reply,
                    sizeof(s_reply),
                    len,
@@ -827,8 +828,37 @@ void serve_request() {
             append_track_state(s_reply, sizeof(s_reply), len, static_cast<uint8_t>(n));
         }
     } else if (!strcmp(s_req.verb, "HOME")) {
-        wavex_ui::UINavigator::instance().popToRoot();
+        // Boot's screen: Play -> Perform.
+        wavex_ui::UINavigator::instance().goHome();
         FormatOk(seq, s_reply, sizeof(s_reply));
+    } else if (!strcmp(s_req.verb, "MODE")) {
+        // MODE <name> [tab]: open a mode (Sample, Voice, Preset, Sequence, System, Play)
+        // at its remembered tab, or at the named tab - the touch-free route to a page
+        // when a test does not want to press the mode key and step tabs.
+        const char* p = s_req.args;
+        char name[16], tab[24];
+        NextWord(&p, name, sizeof(name));
+        const wavex_ui::UiMode mode = wavex_ui::modeFromName(name);
+        if (mode == wavex_ui::UiMode::None) {
+            FormatErr(seq, "badmode", s_reply, sizeof(s_reply));
+        } else {
+            int index = -1;
+            if (NextWord(&p, tab, sizeof(tab))) {
+                index = wavex_ui::modeTabIndex(mode, tab);
+                if (index < 0) {
+                    FormatErr(seq, "badtab", s_reply, sizeof(s_reply));
+                    return;
+                }
+            }
+            auto& nav = wavex_ui::UINavigator::instance();
+            const bool ok = index < 0 ? nav.selectMode(mode, false)
+                                      : nav.openModeTab(mode, static_cast<uint8_t>(index));
+            if (ok) {
+                FormatOk(seq, s_reply, sizeof(s_reply));
+            } else {
+                FormatErr(seq, "refused", s_reply, sizeof(s_reply));
+            }
+        }
     } else if (!strcmp(s_req.verb, "PAGE")) {
         auto page = wavex_ui::UINavigator::instance().active();
         char body[256] = {};

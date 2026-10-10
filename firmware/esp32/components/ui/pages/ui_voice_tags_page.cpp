@@ -93,7 +93,6 @@ class TagsPage final : public UIPage {
     }
     std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override {
         std::array<Softkey, NUM_SOFTKEYS> keys{};
-        keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
         keys[1] = {
             "Apply", [this] { apply(); }, ready() && model_.Dirty(), "No staged tags / reading"};
         keys[2] = {"Revert",

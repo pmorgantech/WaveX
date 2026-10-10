@@ -64,6 +64,14 @@ class UIPlayPage : public UIPage {
     static constexpr int kPadCols = 4;
     static constexpr int kPadCount = kPadRows * kPadCols;
 
+    /// Play mode has two tabs over this page: Perform (pads or keys, with the Pads/Keys
+    /// softkey) and Arp.
+    enum class View : uint8_t { Perform, Arp };
+    explicit UIPlayPage(View view = View::Perform) : view_(view) {}
+
+    /// Perform opens on the surface it last showed. Survives the tab being rebuilt.
+    static void setRememberedKeysSurface(bool keys) { s_keys_surface = keys; }
+
     const char* name() const override { return "Play"; }
     void onEnter(lv_obj_t* parent) override;
     const char* contextLine() const override { return context_line_; }
@@ -80,6 +88,10 @@ class UIPlayPage : public UIPage {
     std::array<Softkey, NUM_SOFTKEYS> getShiftedSoftkeys() override;
 
    private:
+    static constexpr uint32_t kPadsIndex = 0, kKeysIndex = 1, kArpIndex = 2;
+    // The surface Perform showed last, kept across tab switches (the page is rebuilt).
+    static inline bool s_keys_surface = false;
+    const View view_;
     ArpModel arp_;
     ValueTile arp_tiles_[8]{};
     lv_obj_t* arp_tab_ = nullptr;
@@ -185,6 +197,7 @@ class UIPlayPage : public UIPage {
     bool latch_ = false;
 };
 
-std::shared_ptr<UIPage> createPlayPage();
+std::shared_ptr<UIPage> createPlayPage();  ///< Play -> Perform
+std::shared_ptr<UIPage> createArpPage();   ///< Play -> Arp
 
 }  // namespace wavex_ui

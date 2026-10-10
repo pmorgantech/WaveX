@@ -12,6 +12,7 @@ class UIPadSoundPage : public UIPage {
     void onEnter(lv_obj_t* parent) override;
     void onExit() override;
     void onTrackChanged() override;
+    bool canLeave() override { return !model_.Pending(); }  // Back waits for an applying edit
     std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override;
     size_t consoleState(char* out, size_t cap, size_t len) override;
     bool consoleCommand(const char* args, char* reply, size_t cap) override;

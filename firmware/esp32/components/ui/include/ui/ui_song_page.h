@@ -12,6 +12,8 @@ class UISongPage : public UIPage {
     void onEnter(lv_obj_t*) override;
     void onExit() override;
     void onInput(const InputEvent&) override;
+    bool canEdit() const override;
+    bool onEdit() override;
     std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override;
     std::array<Softkey, NUM_SOFTKEYS> getShiftedSoftkeys() override;
     size_t consoleState(char*, size_t, size_t) override;

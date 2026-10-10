@@ -32,9 +32,8 @@ uint32_t s_pad_read_id = 0;
 
 // Layout: a 100-110 px row of seven parameter cards, a 4x16 step grid filling
 // the rest of the content area, and a one-line hint - see docs/roadmap.md's
-// UI v2 pass for the mock this mirrors. Step-window paging (previously the
-// Steps -/Steps + softkeys) now lives in the header tab strip instead, which
-// frees two softkey slots for Notes and the clock-source toggle.
+// UI v2 pass for the mock this mirrors. Step-window paging is softkey 1 (it
+// was the header tab strip, which is the mode's now).
 constexpr int kPad = UI_PAGE_PAD;
 constexpr int kGutterWide = UI_GUTTER_WIDE;
 constexpr int kCardGap = UI_GUTTER;
@@ -743,22 +742,18 @@ void UISequencerPage::render() {
     }
 }
 
-// Keeps the header's step-window chips in sync with model_.FirstStep()/the
-// pattern length, however the change happened - a chip press, Steps
-// paging via FOCUS/onInput crossing a window boundary, or a fresh length
-// reading back from the backend. set() and setActive() both already
-// compare-before-write, but the extra drawn_* gate avoids calling into the
-// navigator at all on an unchanged tick, matching every other render() cache.
+// Redraws the softkeys when the step window or the pattern length changed, however the
+// change happened - the Steps softkey, paging via FOCUS/onInput crossing a window
+// boundary, or a fresh length reading back from the backend. The window softkey names the
+// window showing ("Steps 17-32"), so it is stale the moment either moves; the drawn_*
+// gate keeps an unchanged tick from touching the bar.
 void UISequencerPage::syncStepChips() {
     const uint32_t count = stepChipCount(settings_.valid ? settings_.length : 64);
     const uint32_t active = model_.FirstStep() / 16;
-    if (count != drawn_step_chip_count_) {
-        UINavigator::instance().headerTabs().set(kStepChips, count, active, onStepChip, this);
+    if (count != drawn_step_chip_count_ || active != drawn_step_chip_active_) {
         drawn_step_chip_count_ = static_cast<uint8_t>(count);
         drawn_step_chip_active_ = static_cast<uint8_t>(active);
-    } else if (active != drawn_step_chip_active_) {
-        UINavigator::instance().headerTabs().setActive(active);
-        drawn_step_chip_active_ = static_cast<uint8_t>(active);
+        UINavigator::instance().refreshSoftkeys();
     }
 }
 void UISequencerPage::onStepChip(void* user, uint32_t index) {
@@ -1233,7 +1228,18 @@ HeaderStatus UISequencerPage::headerStatus() const {
 
 std::array<Softkey, NUM_SOFTKEYS> UISequencerPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
-    keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
+    {
+        // Slot 0: the step window. The label names the window showing; a press moves to the
+        // next one, wrapping, keeping the step's place within it.
+        const uint32_t count = stepChipCount(settings_.valid ? settings_.length : 64);
+        const uint32_t active = std::min<uint32_t>(model_.FirstStep() / 16, count - 1);
+        char window[24];
+        std::snprintf(window, sizeof(window), "Steps %s", kStepChips[active]);
+        keys[0] = {window,
+                   [this, count, active] { onStepChip(this, (active + 1) % count); },
+                   count > 1,
+                   "The pattern is 16 steps or fewer"};
+    }
     const bool ready = link_alive_ && model_.AllReady();
     const bool transport_ready = link_alive_ && (playhead_.playing || model_.AllReady());
     if (locks_mode_) {
@@ -1284,9 +1290,9 @@ std::array<Softkey, NUM_SOFTKEYS> UISequencerPage::getSoftkeys() {
                    model_.FirstTrack() < 12,
                    "Last four Tracks"};
     }
-    // Steps -/Steps + moved to the header's step-window chips (syncStepChips()),
-    // which freed these two slots for the controls that used to live as
-    // content-area buttons: Notes and the clock-source toggle.
+    // The step window is softkey 1 (above), which leaves these two slots for the
+    // controls that used to live as content-area buttons: Notes and the clock-source
+    // toggle.
     keys[4] = {"Notes", [this] { UINavigator::instance().push(createNotesPage(selected_step_)); }};
     const bool can_change_clock =
         link_alive_ && settings_.valid && !playhead_.playing && !model_.ReadOnly();
@@ -1301,7 +1307,6 @@ std::array<Softkey, NUM_SOFTKEYS> UISequencerPage::getSoftkeys() {
 }
 std::array<Softkey, NUM_SOFTKEYS> UISequencerPage::getShiftedSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
-    keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
     const bool ready = link_alive_ && model_.Ready(selectedRow());
     if (locks_mode_)
         return getSoftkeys();
@@ -1333,10 +1338,11 @@ std::array<Softkey, NUM_SOFTKEYS> UISequencerPage::getShiftedSoftkeys() {
                [this] { solo(soloed(getCurrentTrack()) ? 0xFF : getCurrentTrack()); },
                link_alive_,
                "Audio engine disconnected"};
-    keys[4] = {"Patterns",
-               [] { UINavigator::instance().push(createPatternSlotsPage()); },
-               link_alive_,
-               "Audio engine disconnected"};
+    keys[4] = {
+        "Patterns",
+        [] { UINavigator::instance().openModeTab(UiMode::Sequence, modetab::kSequencePatterns); },
+        link_alive_,
+        "Audio engine disconnected"};
     keys[5] = {"Locks", [this] { lockMode(true); }, editable(), "Select an active step window"};
     return keys;
 }

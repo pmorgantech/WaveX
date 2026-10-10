@@ -27,9 +27,8 @@ def test_arp_edits_and_generated_voices(
     _wait_osc(daisy, 0, completed=854002, error=0, zones=1)
     esp.home()
     esp.track(0)
-    esp.open_menu("Play")
-    esp.page("TAB", "Arp")
-    esp.wait_state(tab="Arp", arpready=1, arpenabled=0)
+    esp.open_mode("Play", "Arp")
+    esp.wait_state(arpready=1, arpenabled=0)
     for field, value, key in [
         (0, 1, "arpenabled"),
         (1, 3, "arpmode"),
@@ -43,15 +42,14 @@ def test_arp_edits_and_generated_voices(
             **{key: value},
         )
     assert daisy.cmd("EDIT", 0)["dirty"] == "0"
-    esp.open_menu("Instrument")
-    esp.page("TAB", "Filter")
+    esp.open_mode("Voice", "Filter")
     esp.wait_state(editready=1)
     esp.page("CUTOFF", 32000)
     esp.wait_state(editdirty=1, editpending=0)
     esp.key("SHIFT")
     esp.softkey("Revert")
     esp.wait_state(editdirty=0, editpending=0)
-    esp.open_menu("Play")
+    esp.open_mode("Play", "Arp")
     esp.wait_state(
         arpready=1,
         arpenabled=1,
@@ -73,12 +71,12 @@ def test_arp_edits_and_generated_voices(
         timeout=45,
     )
     _confirmed(esp, "New", 3)
-    esp.open_menu("Play")
+    esp.open_mode("Play", "Arp")
     esp.wait_state(arpready=1, arpenabled=0)
     _files(esp)
     esp.page("NAME", name)
     _confirmed(esp, "Load", 2)
-    esp.open_menu("Play")
+    esp.open_mode("Play", "Arp")
     esp.wait_state(
         arpready=1,
         arpenabled=1,

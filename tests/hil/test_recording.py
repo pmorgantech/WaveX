@@ -13,9 +13,8 @@ from wavex_target import GM_PAD_FIRST_NOTE
 def test_capture_audition_save_and_assign(at_home, daisy, source):
     esp = at_home
     esp.track(15)
-    esp.open_menu("Sample")
-    esp.page("TAB", "Record")
-    initial = esp.wait_state(tab="Record", recready="1")
+    esp.open_mode("Sample", "Record")
+    initial = esp.wait_state(recready="1")
     if initial["recstate"] == "4":
         esp.softkey("Done" if initial["recsaved"] == "1" else "Discard")
     esp.wait_state(recready="1", recstate="0")

@@ -115,7 +115,7 @@ foreach(test_source IN LISTS widget_tests)
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/include)
     endif()
 
-    if(test_name STREQUAL "header_tabs_test")
+    if(test_name STREQUAL "header_tabs_test" OR test_name STREQUAL "mode_navigation_test")
         file(GLOB HEADER_TABS_FONTS
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/fonts/wavex_mono_*.c)
         target_sources(${test_name} PRIVATE
@@ -297,37 +297,21 @@ foreach(test_source IN LISTS widget_tests)
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/include)
     endif()
 
-    if(test_name STREQUAL "main_menu_test")
-        file(GLOB MAIN_MENU_FONTS
+    if(test_name STREQUAL "samples_page_test")
+        file(GLOB SAMPLES_PAGE_FONTS
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/fonts/wavex_mono_*.c)
+        # The Samples tab (Memory / Card toggle) over two stand-in views: the real Sample
+        # Manager and card browser are stubbed in the test, so only the toggle and the
+        # forwarding of the page contract are under test.
         target_sources(${test_name} PRIVATE
-            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/ui_menu_page.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/pages/ui_samples_page.cpp
             ${WAVEX_CHROME_SOURCES}
-            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/ui_controls.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/styles/ui_theme.cpp
-            ${MAIN_MENU_FONTS})
-        target_include_directories(${test_name} PRIVATE
-            ${CMAKE_CURRENT_SOURCE_DIR}/stubs
-            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/include)
-    endif()
-
-    if(test_name STREQUAL "mode_hubs_test")
-        file(GLOB MODE_HUBS_FONTS
-            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/fonts/wavex_mono_*.c)
-        # The root screen and the three hubs, with every page factory they open stubbed
-        # in the test: what is asserted is which factory a card calls and whether it is
-        # blocked, not the pages themselves.
-        target_sources(${test_name} PRIVATE
-            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/ui_mode_hubs.cpp
-            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/ui_menu_page.cpp
-            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/current_sample.cpp
-            ${WAVEX_CHROME_SOURCES}
-            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/ui_controls.cpp
-            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/styles/ui_theme.cpp
-            ${MODE_HUBS_FONTS})
+            ${SAMPLES_PAGE_FONTS})
         target_include_directories(${test_name} PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/stubs
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/frontend_contracts/include
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/include)
     endif()
 

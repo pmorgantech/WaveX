@@ -40,6 +40,8 @@ void HeaderTabs::create(lv_obj_t* header, OnLayout on_layout, void* layout_user)
     count_ = 0;
     active_ = 0;
     dense_ = false;
+    natural_w_ = 0;
+    scrolling_ = false;
 
     // The well the chips sit in: page-coloured against the chrome, so the
     // selected chip's accent fill has something to be inside of.
@@ -105,6 +107,9 @@ void HeaderTabs::set(
     }
     count_ = count;
     active_ = active < count ? active : 0;
+    // Relabelled chips change the strip's natural width; place() measures it again.
+    natural_w_ = 0;
+    lv_obj_set_width(strip_, LV_SIZE_CONTENT);
     setHidden(strip_, count == 0);
     if (on_layout_)
         on_layout_(layout_user_);
@@ -117,6 +122,16 @@ void HeaderTabs::setActive(uint32_t index) {
         setChecked(chips_[active_], false);
     setChecked(chips_[index], true);
     active_ = index;
+    scrollToActive();
+}
+
+void HeaderTabs::scrollToActive() {
+    // A scrolling strip keeps the current tab visible; a strip that fits has nothing to
+    // scroll. Layout must be current or the chip's coordinates are stale.
+    if (!strip_ || !scrolling_ || active_ >= count_)
+        return;
+    lv_obj_update_layout(strip_);
+    lv_obj_scroll_to_view(chips_[active_], LV_ANIM_OFF);
 }
 
 void HeaderTabs::clear() {
@@ -125,6 +140,8 @@ void HeaderTabs::clear() {
     const bool was_empty = count_ == 0 && lv_obj_has_flag(strip_, LV_OBJ_FLAG_HIDDEN);
     count_ = 0;
     active_ = 0;
+    natural_w_ = 0;
+    scrolling_ = false;
     on_select_ = nullptr;
     user_ = nullptr;
     if (was_empty)
@@ -136,15 +153,36 @@ void HeaderTabs::clear() {
         on_layout_(layout_user_);
 }
 
-void HeaderTabs::place(int32_t right_x) {
+void HeaderTabs::place(int32_t right_x, int32_t max_width) {
     if (!strip_ || count_ == 0)
         return;
-    // Content-sized, so the width is only known once the chips are laid out.
-    lv_obj_update_layout(strip_);
-    const int32_t w = lv_obj_get_width(strip_);
+    // Content-sized, so the natural width is only known once the chips are laid out.
+    if (natural_w_ == 0) {
+        lv_obj_set_width(strip_, LV_SIZE_CONTENT);
+        lv_obj_update_layout(strip_);
+        natural_w_ = lv_obj_get_width(strip_);
+    }
+    // Too many tabs for the room: clamp the strip and let it scroll (by drag, and to keep
+    // the current tab in view).
+    const bool scrolling = max_width > 0 && natural_w_ > max_width;
+    const int32_t w = scrolling ? max_width : natural_w_;
+    if (lv_obj_get_width(strip_) != w)
+        lv_obj_set_width(strip_, w);
+    if (scrolling != scrolling_) {
+        scrolling_ = scrolling;
+        if (scrolling) {
+            lv_obj_add_flag(strip_, LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_set_scroll_dir(strip_, LV_DIR_HOR);
+            lv_obj_set_scrollbar_mode(strip_, LV_SCROLLBAR_MODE_OFF);
+        } else {
+            lv_obj_scroll_to_x(strip_, 0, LV_ANIM_OFF);
+            lv_obj_remove_flag(strip_, LV_OBJ_FLAG_SCROLLABLE);
+        }
+    }
     // lv_obj_set_pos() compares before writing, so re-placing an unmoved
     // strip does not invalidate the header.
     lv_obj_set_pos(strip_, right_x - w, (UI_HEADER_HEIGHT - UI_HEADER_TAB_H) / 2);
+    scrollToActive();
 }
 
 int32_t HeaderTabs::left() const {

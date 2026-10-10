@@ -178,34 +178,29 @@ void InputDispatcher::dispatch(InputEvent evt) {
                 nav.softkeyBar()->press(softkeyIndex(key));
             }
             return;
-        case PanelKey::JumpSample:
+        case PanelKey::ModeSample:
+        case PanelKey::ModeVoice:
+        case PanelKey::ModePreset:
+        case PanelKey::ModeSequence:
+        case PanelKey::ModeSystem:
+        case PanelKey::ModePlay:
+            // The six mode keys (decision 17): open the mode at its last tab, or at its
+            // first when it is already the open mode.
             if (press) {
-                nav.jumpToRoot(RootGroup::Sample);
+                nav.selectMode(static_cast<UiMode>(
+                    static_cast<int>(UiMode::Sample) +
+                    (static_cast<int>(key) - static_cast<int>(PanelKey::ModeSample))));
             }
             return;
-        case PanelKey::JumpPlay:
+        case PanelKey::TabPrev:
+        case PanelKey::TabNext:
             if (press) {
-                nav.jumpToRoot(RootGroup::Play);
+                nav.stepTab(key == PanelKey::TabNext ? +1 : -1);
             }
             return;
-        case PanelKey::JumpVoice:
+        case PanelKey::Edit:
             if (press) {
-                nav.jumpToRoot(RootGroup::Voice);
-            }
-            return;
-        case PanelKey::JumpTrack:
-            if (press) {
-                nav.jumpToRoot(RootGroup::Track);
-            }
-            return;
-        case PanelKey::JumpMixer:
-            if (press) {
-                nav.jumpToRoot(RootGroup::Mixer);
-            }
-            return;
-        case PanelKey::JumpSettings:
-            if (press) {
-                nav.jumpToRoot(RootGroup::Settings);
+                nav.pressEdit();
             }
             return;
         case PanelKey::TrackPrev:

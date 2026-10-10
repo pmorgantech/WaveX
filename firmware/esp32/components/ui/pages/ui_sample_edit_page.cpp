@@ -62,10 +62,9 @@ constexpr uint32_t kRequestTimeoutMs = 3000;
 // status line that says so is more use than silent traffic.
 constexpr uint8_t kMaxRequestRetries = 3;
 
-// Layout, page-relative. This page is a tab body hosted by UITabHostPage's
-// header-tab form (TabBar::Header, set in ui_main_menu.cpp's createSampleGroup()),
-// so unlike the pre-v2 layout it gets the FULL content area - no in-content
-// tab bar to deduct.
+// Layout, page-relative. This page is a tab hosted by UITabHostPage (Sample mode's Edit
+// tab, ui_modes.cpp), so unlike the pre-v2 layout it gets the FULL content area - no
+// in-content tab bar to deduct.
 //
 // Design turn 2e: a taller waveform across the top, four parameter cards on a
 // fixed pitch under it, a bottom row of LOOP / CHANNEL / info, then the
@@ -518,7 +517,6 @@ void UISampleEditPage::onInput(const InputEvent& evt) {
 
 std::array<Softkey, NUM_SOFTKEYS> UISampleEditPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
-    keys[0] = {"Back", []() { UINavigator::instance().pop(); }};
     // Toggles to Stop while playing, matching the sample browser. Two keys for
     // one mutually-exclusive action would waste a slot on a row that is
     // already short.

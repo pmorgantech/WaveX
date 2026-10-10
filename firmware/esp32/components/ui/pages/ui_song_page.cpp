@@ -134,7 +134,7 @@ void UISongPage::onEnter(lv_obj_t* parent) {
     alive_ = inter_mcu_backend_link_alive();
     std::snprintf(message_,
                   sizeof(message_),
-                  "Select a field and turn the encoder. Apply saves the edit; Back reverts it. "
+                  "Select a field and turn the encoder. Apply saves the edit; Revert discards it. "
                   "Shift reveals arrangement actions.");
     read();
     timer_ = lv_timer_create(
@@ -422,13 +422,11 @@ std::array<Softkey, NUM_SOFTKEYS> UISongPage::getSoftkeys() {
     }
     const bool editable = ready() && status_.used;
     const bool playing = confirmed() && status_.playing_song != 0xff;
-    keys[0] = {dirty_ ? "Revert" : "Back", [this] {
-                   if (dirty_) {
+    if (dirty_)
+        keys[0] = {"Revert", [this] {
                        resetDraft();
                        render();
-                   } else
-                       UINavigator::instance().pop();
-               }};
+                   }};
     keys[1] = {status_.used ? "Apply" : "Create",
                [this] {
                    send(!status_.used ? SEQ_SONG_CREATE
@@ -477,21 +475,45 @@ std::array<Softkey, NUM_SOFTKEYS> UISongPage::getShiftedSoftkeys() {
                [this] { send(SEQ_SONG_MOVE, section_ + 1); },
                editable && section_ + 1 < status_.length,
                "Select an earlier section"};
-    keys[4] = {"Patterns",
-               [] { UINavigator::instance().push(createPatternSlotsPage()); },
-               !dirty_ && !pending_,
-               "Apply or revert first"};
-    keys[5] = {"Project",
-               [] { UINavigator::instance().push(createProjectFilesPage()); },
-               !dirty_ && !pending_,
-               "Apply or revert first"};
+    keys[4] = {
+        "Patterns",
+        [] { UINavigator::instance().openModeTab(UiMode::Sequence, modetab::kSequencePatterns); },
+        !dirty_ && !pending_,
+        "Apply or revert first"};
+    keys[5] = {
+        "Project",
+        [] { UINavigator::instance().openModeTab(UiMode::System, modetab::kSystemProjects); },
+        !dirty_ && !pending_,
+        "Apply or revert first"};
     return keys;
+}
+// EDIT: the focused section's Pattern becomes the working one (SEQ_SLOT_SELECT, as the
+// Patterns tab does) and Sequence -> Steps opens on it. Steps reads the working Pattern
+// live, so it shows the new one as soon as the Daisy installs it.
+bool UISongPage::canEdit() const {
+    return !sheet_.open() && ready() && status_.used && !dirty_;
+}
+bool UISongPage::onEdit() {
+    if (!canEdit())
+        return false;
+    const uint8_t pattern = status_.entries[section_].pattern;
+    if (pattern != status_.active_pattern) {
+        SeqSlotOpMessage request;
+        request.request_id = nextId();
+        request.op = SEQ_SLOT_SELECT;
+        request.slot = pattern;
+        if (inter_mcu_send_seq_slot_op(request) != ESP_OK)
+            return false;
+    }
+    return UINavigator::instance().openModeTab(UiMode::Sequence, modetab::kSequenceSteps);
 }
 void UISongPage::onInput(const InputEvent& e) {
     if (sheet_.open())
         return;
     if (e.type == InputType::EncoderLeft || e.type == InputType::EncoderRight)
         adjust(e.steps());
+    else if (e.isSelect())
+        onEdit();
     else
         UIPage::onInput(e);
 }

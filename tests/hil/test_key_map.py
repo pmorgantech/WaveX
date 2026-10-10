@@ -9,35 +9,39 @@ from test_sequencer_tracks import (  # noqa: F401
 )
 
 
+def _is_keys(state):
+    """Voice > Map shows the Key map when STATE carries key* fields."""
+    return "keyready" in state
+
+
 def open_map(esp, track, keyboard=True):
     esp.home()
     esp.track(track)
-    esp.open_menu("Instrument")
-    esp.wait_state(oscready=1)
-    esp.softkey("Sample Map")
+    esp.open_mode("Voice", "Map")
     deadline = time.monotonic() + 5
     while True:
         state = esp.state()
-        prefix = "key" if state["page"] == "Key_Map" else "kit"
+        prefix = "key" if _is_keys(state) else "kit"
         if state.get(prefix + "ready") == "1":
             break
         assert time.monotonic() < deadline, state
         time.sleep(0.05)
-    desired = "Key_Map" if keyboard else "Pad_Map"
-    if state["page"] != desired:
+    if _is_keys(state) != keyboard:
         action = "Use Keys" if keyboard else "Use Pads"
         esp.softkey(action)
         state = esp.state()
         # Conversion confirms; an empty map changes view directly.
         deadline = time.monotonic() + 5
-        while state["page"] != desired and state.get(prefix + "view") != "4":
+        view = state.get(prefix + "view")
+        while _is_keys(state) != keyboard and view != "4":
             assert time.monotonic() < deadline, state
             time.sleep(0.05)
             state = esp.state()
-        if state["page"] != desired:
+            view = state.get(prefix + "view")
+        if _is_keys(state) != keyboard:
             esp.softkey(action)
     prefix = "key" if keyboard else "kit"
-    return esp.wait_state(page=desired, **{prefix + "ready": 1})
+    return esp.wait_state(**{prefix + "ready": 1})
 
 
 def open_keys(esp, track):
@@ -165,7 +169,7 @@ def test_key_map_velocity_split_staging_and_saved_recall(
     # The touch grid resolves the saved low-velocity zone on the backend.
     _pattern(daisy, (2,), length=4)
     _op(daisy, 14, 2, 0, 0, 60 | (64 << 8), 24)  # lane 0: note 60, vel 64
-    esp.open_menu("Sequencer")
+    esp.open_mode("Sequence", "Steps")
     esp.page("FOCUS", 3, 1)
     esp.wait_state(seqready=1)
     esp.softkey("Play")

@@ -20,8 +20,16 @@ namespace wavex_ui {
 
 // Shared Voice stages. Oscillator controls use revisioned backend snapshots;
 // all sound settings audition immediately with a backend-owned Apply/Revert point.
+//
+// One page per stage: the stages are Voice mode's tabs (Osc, Env, Amp, Filter, Mod, LFO,
+// Tags), flattened from the editor's own tab bar (Voice/Preset roadmap decision 19).
 class UIVoicePage : public UIPage {
    public:
+    // Tabs share the selected Voice.
+    enum class Stage : uint8_t { Oscillator = 0, Envelopes, Amp, Filter, Mod, Lfo, Tags, kCount };
+
+    explicit UIVoicePage(Stage stage = Stage::Oscillator) : fixed_stage_(stage) {}
+
     const char* name() const override { return "Voice"; }
 
     void onEnter(lv_obj_t* parent) override;
@@ -37,10 +45,8 @@ class UIVoicePage : public UIPage {
     bool consoleCommand(const char* args, char* reply, size_t cap) override;
     const char* contextLine() const override { return context_line_; }
 
-    // Tabs share the selected Voice.
-    enum class Stage : uint8_t { Oscillator = 0, Envelopes, Amp, Filter, Mod, Lfo, Tags, kCount };
-
    private:
+    const Stage fixed_stage_;
     std::shared_ptr<UIPage> tags_page_;
     bool tagsStage() const { return stage_ == static_cast<int>(Stage::Tags); }
     EncoderStrip encoder_strip_;
@@ -151,8 +157,6 @@ class UIVoicePage : public UIPage {
     int param_ = 0;  ///< index into the focused stage's parameters
     bool editing_ = false;
 
-    static void tabChangedCb(lv_event_t* e);
-
     void buildStageRows(int stage);
     lv_obj_t* buildCurvePane(lv_obj_t* parent,
                              int x,
@@ -165,12 +169,10 @@ class UIVoicePage : public UIPage {
                              int count);
     void refreshEnvCurve();
     void refreshFilterCurve();
-    void selectStage(int stage);
     void refreshHeader();
     void refreshParams();
     void refreshStatus(const char* text);
     void stepParam(int steps, int divisor = 1);
-    void moveStage(int delta);
     void moveParam(int delta);
     void sendParam(const Param& p);
     void seedValues();
@@ -179,6 +181,6 @@ class UIVoicePage : public UIPage {
     int paramsForStage(Stage s, Param* out, int max) const;
 };
 
-std::shared_ptr<UIPage> createVoicePage();
+std::shared_ptr<UIPage> createVoiceStagePage(UIVoicePage::Stage stage);
 
 }  // namespace wavex_ui

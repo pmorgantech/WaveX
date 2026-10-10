@@ -10,8 +10,8 @@
 #include "ui/current_sample.h"
 #include "ui/current_track.h"
 #include "ui/ui_navigator.h"
+#include "ui/ui_pad_map_page.h"
 #include "ui/ui_palette.h"
-#include "ui/ui_sample_edit_page.h"
 
 #include <cstdio>
 #include <cstring>
@@ -39,12 +39,16 @@ bool meta_is_playable(const WaveX::Protocol::SampleMetadata& m) {
     return m.bits_per_sample == 16 && (m.channels == 1 || m.channels == 2);
 }
 
-// Design turn 3a. The Track strip runs the full width; below it the sample
-// cards take the left two thirds and the detail pane the right.
-constexpr int kStripY = 8;
-constexpr int kStripH = 56;
-constexpr int kStripGap = 6;
-constexpr int kGridY = kStripY + kStripH + 14;
+// A take that was recorded or an edit that was rendered, and never written to the card,
+// has no file path (its name is not a card path). It is playable but would not survive a
+// Bank or Project load, so the card says so (sampling-and-recording.md, offline-sample-
+// editing.md "Saved asset").
+bool meta_is_unsaved(const WaveX::Protocol::SampleMetadata& m) {
+    return std::strchr(m.name, '/') == nullptr;
+}
+
+// The sample cards take the left two thirds and the detail pane the right.
+constexpr int kGridY = 14;
 constexpr int kGridW = 820;
 constexpr int kGridH = 396;
 constexpr int kCardH = 92;
@@ -61,7 +65,6 @@ void format_frames(uint32_t frames, uint32_t rate, char* out, size_t n) {
 }  // namespace
 
 void UISampleManagerPage::onEnter(lv_obj_t* parent) {
-    assignment_.Cancel();
     lv_obj_clean(parent);
 
     root_ = lv_obj_create(parent);
@@ -70,9 +73,6 @@ void UISampleManagerPage::onEnter(lv_obj_t* parent) {
     lv_obj_set_style_bg_color(root_, UI_COLOR_BG, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(root_, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_remove_flag(root_, LV_OBJ_FLAG_SCROLLABLE);
-
-    if (!select_only_)
-        buildTrackStrip(root_);
 
     // The grid holds cards, not rows, so it is a plain container placed
     // absolutely and the cards are placed inside it - a flex column would
@@ -104,6 +104,7 @@ void UISampleManagerPage::onEnter(lv_obj_t* parent) {
     lv_label_set_text(status_label_, "Samples resident in RAM");
     lv_obj_align(status_label_, LV_ALIGN_TOP_LEFT, 0, 0);
 
+    // Whether the list is choosing a sample to edit or managing memory.
     track_label_ = lv_label_create(detail);
     lv_obj_set_style_text_font(track_label_, UI_FONT_MONO_SMALL, LV_PART_MAIN);
     lv_obj_set_style_text_color(track_label_, UI_COLOR_FG, LV_PART_MAIN);
@@ -129,8 +130,6 @@ void UISampleManagerPage::onEnter(lv_obj_t* parent) {
     cache_revision_seen_ = inter_mcu_sample_cache_revision();
     requestPage();
     inter_mcu_request_sample_mem_status();
-    if (!select_only_)
-        inter_mcu_request_track_binding(0xFF);
 
     // An lv_timer runs in LVGL context with the lock held, so it may touch
     // widgets directly. Rebuilding from the cache is how new metadata reaches
@@ -141,75 +140,9 @@ void UISampleManagerPage::onEnter(lv_obj_t* parent) {
     rebuildList();
     refreshDetail();
     refreshTrackLabel();
-    refreshTrackStrip();
-}
-
-void UISampleManagerPage::buildTrackStrip(lv_obj_t* parent) {
-    strip_ = lv_obj_create(parent);
-    lv_obj_remove_style_all(strip_);
-    lv_obj_set_size(strip_, UI_SCREEN_WIDTH - 2 * UI_MARGIN_X, kStripH);
-    lv_obj_set_pos(strip_, UI_MARGIN_X, kStripY);
-    lv_obj_set_style_bg_opa(strip_, LV_OPA_TRANSP, 0);
-    lv_obj_remove_flag(strip_, LV_OBJ_FLAG_SCROLLABLE);
-
-    const int total = UI_SCREEN_WIDTH - 2 * UI_MARGIN_X;
-    const int cw = (total - (kTrackCount - 1) * kStripGap) / kTrackCount;
-    for (int i = 0; i < kTrackCount; ++i) {
-        TrackCell& c = track_cells_[i];
-        c.cell = lv_obj_create(strip_);
-        lv_obj_remove_style_all(c.cell);
-        lv_obj_set_size(c.cell, cw, kStripH);
-        lv_obj_set_pos(c.cell, i * (cw + kStripGap), 0);
-        lv_obj_set_style_bg_color(c.cell, UI_COLOR_CARD, 0);
-        lv_obj_set_style_bg_opa(c.cell, LV_OPA_COVER, 0);
-        lv_obj_set_style_radius(c.cell, UI_RADIUS_CHIP, 0);
-        lv_obj_set_style_border_width(c.cell, UI_BORDER_WIDTH, 0);
-        lv_obj_set_style_border_color(c.cell, UI_COLOR_LINE, 0);
-        lv_obj_remove_flag(c.cell, LV_OBJ_FLAG_SCROLLABLE);
-
-        c.num = lv_label_create(c.cell);
-        lv_obj_set_style_text_font(c.num, UI_FONT_MONO_SMALL, 0);
-        lv_obj_set_style_text_color(c.num, UI_COLOR_DIM, 0);
-        char n[4];
-        snprintf(n, sizeof(n), "%d", i + 1);
-        lv_label_set_text(c.num, n);
-        lv_obj_align(c.num, LV_ALIGN_CENTER, 0, -7);
-
-        c.bar = lv_obj_create(c.cell);
-        lv_obj_remove_style_all(c.bar);
-        lv_obj_set_size(c.bar, 24, 4);
-        lv_obj_align(c.bar, LV_ALIGN_CENTER, 0, 15);
-        lv_obj_set_style_radius(c.bar, 2, 0);
-        lv_obj_set_style_bg_opa(c.bar, LV_OPA_COVER, 0);
-        lv_obj_set_style_bg_color(c.bar, UI_COLOR_LINE, 0);
-    }
-}
-
-// Colour from whatever bindings have arrived so far. A Track we have not
-// heard about yet keeps the inert bar rather than being drawn as empty -
-// "not known" and "nothing bound" are different, and only one of them is a
-// reason to press Assign.
-void UISampleManagerPage::refreshTrackStrip() {
-    const uint8_t current = getCurrentTrack();
-    for (int i = 0; i < kTrackCount; ++i) {
-        TrackCell& c = track_cells_[i];
-        if (!c.cell || !lv_obj_is_valid(c.cell)) {
-            continue;
-        }
-        WaveX::Protocol::TrackBindingMessage b;
-        const bool known = inter_mcu_get_track_binding(static_cast<uint8_t>(i), &b);
-        const bool bound = known && b.state == WaveX::Protocol::TRACK_BINDING_SAMPLE;
-        const bool sel = (i == current);
-
-        lv_obj_set_style_border_color(c.cell, sel ? UI_COLOR_ACCENT : UI_COLOR_LINE, 0);
-        lv_obj_set_style_border_width(c.cell, sel ? UI_BORDER_WIDTH_FOCUS : UI_BORDER_WIDTH, 0);
-        lv_obj_set_style_text_color(c.num, sel ? UI_COLOR_FG : UI_COLOR_DIM, 0);
-        lv_obj_set_style_bg_color(c.bar, bound ? UI_COLOR_OK : UI_COLOR_LINE, 0);
-    }
 }
 
 void UISampleManagerPage::onExit() {
-    assignment_.Cancel();
     if (refresh_timer_) {
         lv_timer_delete(refresh_timer_);
         refresh_timer_ = nullptr;
@@ -218,10 +151,6 @@ void UISampleManagerPage::onExit() {
         lv_obj_del(root_);
         root_ = nullptr;
         list_ = nullptr;
-        strip_ = nullptr;
-        for (auto& c: track_cells_) {
-            c = TrackCell{};
-        }
         status_label_ = nullptr;
         detail_label_ = nullptr;
         track_label_ = nullptr;
@@ -236,18 +165,6 @@ void UISampleManagerPage::refreshTimerCb(lv_timer_t* timer) {
     auto* self = static_cast<UISampleManagerPage*>(lv_timer_get_user_data(timer));
     if (!self) {
         return;
-    }
-    if (self->follow_sample_) {
-        // An Assign to the current Track landed: point the cursor at what it plays now.
-        WaveX::Protocol::TrackBindingMessage bound;
-        if (inter_mcu_get_track_binding(getCurrentTrack(), &bound) &&
-            bound.state == WaveX::Protocol::TRACK_BINDING_SAMPLE &&
-            bound.sample_id == self->follow_sample_) {
-            self->follow_sample_ = 0;
-            followCurrentTrack();
-        } else if (lv_tick_elaps(self->follow_at_) > 5000) {
-            self->follow_sample_ = 0;
-        }
     }
     // The Pool changed under the window (a push landed, or a status proved a
     // record gone): ask for the window again, and for the memory it now uses.
@@ -267,7 +184,6 @@ void UISampleManagerPage::refreshTimerCb(lv_timer_t* timer) {
         self->cache_revision_seen_ = cache;
         self->rebuildList();
         self->refreshDetail();
-        self->refreshTrackStrip();
     }
 }
 
@@ -301,11 +217,8 @@ void UISampleManagerPage::rebuildList() {
     }
     pool_total_ = total;
 
-    WaveX::Protocol::TrackBindingMessage binding;
-    const uint16_t bound_id = inter_mcu_get_track_binding(getCurrentTrack(), &binding) &&
-                                      binding.state == WaveX::Protocol::TRACK_BINDING_SAMPLE
-                                  ? binding.sample_id
-                                  : 0;
+    // The fill marks the cursor's Sample - the one Sample -> Edit shows.
+    const uint16_t bound_id = getCurrentSampleId();
 
     // Runs every call, including the unchanged fast path below: an SFZ
     // import's samples live in the Daisy's own private registry
@@ -336,7 +249,7 @@ void UISampleManagerPage::rebuildList() {
             }
             lv_label_set_text(status_label_, s);
         } else {
-            lv_label_set_text(status_label_, "No samples in RAM - load one from Browse");
+            lv_label_set_text(status_label_, "No samples in RAM - load one from the Card view");
         }
     }
 
@@ -353,7 +266,7 @@ void UISampleManagerPage::rebuildList() {
             const Row& r = rows_[i];
             if (m.sample_id != r.sample_id || m.used_by != r.used_by ||
                 ((m.flags & WaveX::Protocol::SAMPLE_META_PINNED) != 0) != r.pinned ||
-                meta_is_playable(m) != r.playable) {
+                meta_is_playable(m) != r.playable || meta_is_unsaved(m) != r.unsaved) {
                 same = false;
                 break;
             }
@@ -387,7 +300,7 @@ void UISampleManagerPage::rebuildList() {
         lv_obj_set_style_border_color(btn, UI_COLOR_LINE, LV_PART_MAIN);
         lv_obj_set_style_pad_hor(btn, 16, LV_PART_MAIN);
         lv_obj_remove_flag(btn, LV_OBJ_FLAG_SCROLLABLE);
-        if (select_only_) {
+        {
             lv_obj_add_flag(btn, LV_OBJ_FLAG_CLICKABLE);
             lv_obj_add_event_cb(
                 btn,
@@ -430,19 +343,23 @@ void UISampleManagerPage::rebuildList() {
         lv_label_set_text(label, base);
         lv_obj_align(label, LV_ALIGN_TOP_LEFT, 0, 12);
 
-        // The badge answers "is this one live" - the Track it is bound to, or
-        // that it is pinned resident with no user. Those are the two reasons a
-        // sample is taking up RAM.
+        // The badge answers "is this one live" - an unsaved take or edit (it has no file
+        // on the card), the Track whose Voice uses it, or that it is pinned resident
+        // with no user. Those are the reasons a sample is taking up RAM.
         char badge_text[12] = {};
         bool bound_badge = false;
-        for (uint8_t t = 0; t < 16; ++t) {
+        const bool unsaved = meta_is_unsaved(m);
+        if (unsaved) {
+            snprintf(badge_text, sizeof(badge_text), "unsaved");
+        }
+        for (uint8_t t = 0; !unsaved && t < 16; ++t) {
             if (m.used_by & (1u << t)) {
                 snprintf(badge_text, sizeof(badge_text), "T%u", trackDisplayNumber(t));
                 bound_badge = true;
                 break;
             }
         }
-        if (!bound_badge && (m.flags & WaveX::Protocol::SAMPLE_META_PINNED)) {
+        if (!unsaved && !bound_badge && (m.flags & WaveX::Protocol::SAMPLE_META_PINNED)) {
             snprintf(badge_text, sizeof(badge_text), "loaded");
         }
         lv_obj_t* badge = nullptr;
@@ -452,8 +369,9 @@ void UISampleManagerPage::rebuildList() {
             lv_obj_set_style_text_font(badge, UI_FONT_MICRO, LV_PART_MAIN);
             lv_obj_set_style_radius(badge, UI_RADIUS_BADGE, LV_PART_MAIN);
             lv_obj_set_style_pad_all(badge, 4, LV_PART_MAIN);
-            if (bound_badge) {
-                lv_obj_set_style_bg_color(badge, UI_COLOR_OK, LV_PART_MAIN);
+            if (unsaved || bound_badge) {
+                lv_obj_set_style_bg_color(
+                    badge, unsaved ? UI_COLOR_WARN : UI_COLOR_OK, LV_PART_MAIN);
                 lv_obj_set_style_bg_opa(badge, LV_OPA_COVER, LV_PART_MAIN);
                 lv_obj_set_style_text_color(badge, UI_COLOR_ACCENT_FG, LV_PART_MAIN);
             } else {
@@ -506,6 +424,7 @@ void UISampleManagerPage::rebuildList() {
         rows_[i].used_by = m.used_by;
         rows_[i].pinned = (m.flags & WaveX::Protocol::SAMPLE_META_PINNED) != 0;
         rows_[i].playable = meta_is_playable(m);
+        rows_[i].unsaved = unsaved;
         ++row_count_;
     }
 
@@ -518,9 +437,8 @@ void UISampleManagerPage::rebuildList() {
     styleRows(bound_id);
 }
 
-// Focus is the accent border; "bound to the current Track" is the card
-// fill. They are different questions and the card has to be able to answer
-// both at once.
+// Focus is the accent border; "the cursor's Sample" is the card fill. They are
+// different questions and the card has to be able to answer both at once.
 void UISampleManagerPage::styleRows(uint16_t bound_id) {
     for (int i = 0; i < row_count_; ++i) {
         if (!rows_[i].btn || !lv_obj_is_valid(rows_[i].btn)) {
@@ -552,28 +470,17 @@ void UISampleManagerPage::refreshDetail() {
         return;
     }
 
-    WaveX::Protocol::TrackBindingMessage binding;
-    const bool have_binding = inter_mcu_get_track_binding(getCurrentTrack(), &binding);
-    const bool is_bound = have_binding && binding.state == WaveX::Protocol::TRACK_BINDING_SAMPLE &&
-                          binding.sample_id == row->sample_id;
-    const bool track_holds_patch =
-        have_binding && (binding.state == WaveX::Protocol::TRACK_BINDING_PATCH ||
-                         binding.state == WaveX::Protocol::TRACK_BINDING_LOADING);
     char action[128];
     if (select_only_) {
+        snprintf(action, sizeof(action), "Select opens this sample in the editor.");
+    } else if (meta_is_unsaved(m)) {
         snprintf(action,
                  sizeof(action),
-                 "Select opens this sample in the editor. Tracks stay assigned.");
-    } else if (is_bound) {
-        snprintf(action, sizeof(action), "Notes play THIS sample on this Track.");
-    } else if (track_holds_patch) {
-        snprintf(action,
-                 sizeof(action),
-                 "Track %u holds Voice %.24s - Assign replaces it (asks first).",
-                 trackDisplayNumber(getCurrentTrack()),
-                 binding.name[0] ? binding.name : "(unnamed)");
+                 "Unsaved: no file on the card yet. Edit it, then Save from Sample > Edit.");
     } else {
-        snprintf(action, sizeof(action), "Press Assign to bind this to the Track.");
+        snprintf(action,
+                 sizeof(action),
+                 "Edit opens it. New Voice makes a Voice that plays it. Unload frees the RAM.");
     }
     char text[420];
     snprintf(text,
@@ -605,17 +512,13 @@ void UISampleManagerPage::refreshTrackLabel() {
     if (!track_label_) {
         return;
     }
-    if (select_only_)
-        lv_label_set_text(track_label_, "Choose a sample to edit");
-    else
-        lv_label_set_text_fmt(track_label_, "TRACK %u", trackDisplayNumber(getCurrentTrack()));
+    lv_label_set_text(track_label_, select_only_ ? "Choose a sample to edit" : "MEMORY");
 }
 
 void UISampleManagerPage::moveFocus(int delta) {
     if (row_count_ == 0) {
         return;
     }
-    assignment_.Cancel();  // the question was about the row that had focus
     // Past either end of the page: turn it, wrapping around the whole Pool
     // the way a single page always wrapped. The rows change when the next
     // page lands; until then the focus sits at the edge.
@@ -641,80 +544,8 @@ void UISampleManagerPage::moveFocus(int delta) {
     refreshDetail();
 }
 
-void UISampleManagerPage::changeTrack(int delta) {
-    // 16 Tracks - matches voice.hpp's kNumTracks and
-    // MSG_NOTE_ON's channel & 0x0F on the backend.
-    setCurrentTrack(static_cast<uint8_t>((getCurrentTrack() + delta + 16) % 16));
-    inter_mcu_request_track_binding(getCurrentTrack());
-    onTrackChanged();
-}
-
 void UISampleManagerPage::onTrackChanged() {
-    assignment_.Cancel();  // the confirm was about the Track that was selected
-    follow_sample_ = 0;
     refreshTrackLabel();
-    rebuildList();
-    refreshDetail();
-}
-
-void UISampleManagerPage::assignFocused() {
-    const Row* row = focusedRow();
-    if (!row) {
-        return;
-    }
-    if (!row->playable) {
-        // Selecting it would be accepted and then silently ignored at note-on,
-        // which is the failure mode this page exists to make visible.
-        if (status_label_) {
-            lv_label_set_text(status_label_,
-                              "Not playable: the playback path takes 16-bit mono/stereo only");
-        }
-        return;
-    }
-    WaveX::Protocol::TrackBindingMessage current;
-    const bool known = inter_mcu_get_track_binding(getCurrentTrack(), &current);
-    const auto decision =
-        assignment_.Decide(getCurrentTrack(),
-                           row->sample_id,
-                           known && inter_mcu_backend_link_alive() ? &current : nullptr);
-    if (decision == AssignmentPolicy::Decision::Unknown ||
-        decision == AssignmentPolicy::Decision::Loading) {
-        inter_mcu_request_track_binding(getCurrentTrack());
-        if (status_label_)
-            lv_label_set_text(
-                status_label_,
-                decision == AssignmentPolicy::Decision::Unknown
-                    ? "Waiting for confirmed Track binding. Try Assign after readback."
-                    : "Track is loading. Wait or choose another Track.");
-        return;
-    }
-    if (decision == AssignmentPolicy::Decision::Confirm) {
-        if (status_label_) {
-            WaveX::Protocol::SampleMetadata metadata;
-            const bool named = inter_mcu_get_sample_meta(current.sample_id, &metadata);
-            char what[64], prompt[160];
-            AssignmentPolicy::Describe(current, named ? &metadata : nullptr, what, sizeof(what));
-            std::snprintf(prompt,
-                          sizeof(prompt),
-                          "Track %u holds %s - press Assign again to replace",
-                          trackDisplayNumber(getCurrentTrack()),
-                          what);
-            lv_label_set_text(status_label_, prompt);
-        }
-        return;
-    }
-    assignment_.Cancel();
-    if (inter_mcu_send_sample_select(row->sample_id, getCurrentTrack()) == ESP_OK) {
-        inter_mcu_request_track_binding(getCurrentTrack());
-        follow_sample_ = row->sample_id;
-        follow_at_ = lv_tick_get();
-        ESP_LOGI(TAG,
-                 "Requested sample %u for Track %u",
-                 (unsigned)row->sample_id,
-                 trackDisplayNumber(getCurrentTrack()));
-    } else if (status_label_) {
-        lv_label_set_text(status_label_, "Assign failed - link busy?");
-    }
     rebuildList();
     refreshDetail();
 }
@@ -740,16 +571,57 @@ void UISampleManagerPage::unloadFocused() {
 }
 
 // Sets the row's sample as the cursor's Sample (track-and-patch-model.md §6 stage 0)
-// and opens the Sample editor on it (Voice/Preset roadmap Stage 7b): Browse picks,
-// Edit edits. Back returns to this list.
-void UISampleManagerPage::editFocused() {
+// and opens it in Sample -> Edit: the Samples tab picks, Edit edits. EDIT and the Edit
+// softkey are the same action (Voice/Preset roadmap decisions 17 and 19).
+bool UISampleManagerPage::editFocused() {
+    const Row* row = focusedRow();
+    if (!row) {
+        return false;
+    }
+    setCurrentSampleId(row->sample_id);
+    return UINavigator::instance().openModeTab(UiMode::Sample, modetab::kSampleEdit);
+}
+
+// Makes a Voice that plays the focused sample: the Pad Map / Key Map "New" flow that
+// follows a recorded take (createRecordedSampleMap), kit Voice first. The map page is
+// pushed, so Back returns here.
+void UISampleManagerPage::newVoice(bool keyboard) {
     const Row* row = focusedRow();
     if (!row) {
         return;
     }
+    if (!row->playable) {
+        if (status_label_)
+            lv_label_set_text(status_label_,
+                              "Not playable: the playback path takes 16-bit mono/stereo only");
+        return;
+    }
     setCurrentSampleId(row->sample_id);
-    if (auto page = createSampleEditPage())
-        UINavigator::instance().push(page);
+    UINavigator::instance().push(createRecordedSampleMap(keyboard, row->sample_id));
+}
+
+// Streams the focused sample from the Pool without claiming a Track (the Sample editor's
+// audition path); pressed again it stops.
+void UISampleManagerPage::auditionFocused() {
+    if (auditioning_) {
+        auditioning_ = inter_mcu_send_sample_stop_req() != ESP_OK;
+        if (status_label_)
+            lv_label_set_text(status_label_, auditioning_ ? "Stop request failed" : "Stopped");
+        UINavigator::instance().refreshSoftkeys();
+        return;
+    }
+    const Row* row = focusedRow();
+    if (!row) {
+        return;
+    }
+    if (inter_mcu_send_sample_audition(row->sample_id) == ESP_OK) {
+        auditioning_ = true;
+        if (status_label_)
+            lv_label_set_text(status_label_, "Audition requested");
+    } else if (status_label_) {
+        lv_label_set_text(status_label_, "Audition request failed");
+    }
+    UINavigator::instance().refreshSoftkeys();
 }
 
 void UISampleManagerPage::selectFocused() {
@@ -783,11 +655,15 @@ void UISampleManagerPage::onInput(const InputEvent& evt) {
         case InputType::EncoderDown:
             moveFocus(evt.steps() > 0 ? +1 : -1);
             break;
+        case InputType::ButtonPress:
         case InputType::EncoderClick:
+            // Select on the list is EDIT (decision 17); the picker's Select is its own.
+            if (!evt.isSelect())
+                break;
             if (select_only_)
                 selectFocused();
             else
-                assignFocused();
+                editFocused();
             break;
         default:
             break;
@@ -796,23 +672,27 @@ void UISampleManagerPage::onInput(const InputEvent& evt) {
 
 std::array<Softkey, NUM_SOFTKEYS> UISampleManagerPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
-    keys[0] = {select_only_ ? "Cancel" : "Back", []() { UINavigator::instance().pop(); }};
     if (select_only_) {
+        keys[0] = {"Cancel", []() { UINavigator::instance().pop(); }};
         keys[1] = {"Select", [this]() { selectFocused(); }};
         keys[3] = {"Previous", [this]() { moveFocus(-1); }};
         keys[4] = {"Next", [this]() { moveFocus(1); }};
         keys[5] = {"Refresh", [this]() { requestPage(); }};
         return keys;
     }
-    keys[1] = {"Assign", [this]() { assignFocused(); }};
-    keys[2] = {"Unload", [this]() { unloadFocused(); }};
-    keys[3] = {"Up", [this]() { moveFocus(-1); }};
-    keys[4] = {"Down", [this]() { moveFocus(+1); }};
-    keys[5] = {"Refresh", [this]() {
-                   requestPage();
-                   inter_mcu_request_sample_mem_status();
-                   inter_mcu_request_track_binding(0xFF);
-               }};
+    // Slot 0 is the Samples tab's Memory / Card toggle. Edit · New Voice · Unload ·
+    // Audition are this view's actions; the list moves by encoder or touch.
+    const bool have = focusedRow() != nullptr;
+    keys[1] = {"Edit", [this]() { editFocused(); }, have, "No sample selected"};
+    keys[1].role = SoftkeyRole::Primary;
+    keys[2] = {"New Voice", [this]() { newVoice(false); }, have, "No sample selected"};
+    keys[3] = {"Unload", [this]() { unloadFocused(); }, have, "No sample selected"};
+    keys[3].role = SoftkeyRole::Destructive;
+    keys[4] = {auditioning_ ? "Stop" : "Audition",
+               [this]() { auditionFocused(); },
+               have || auditioning_,
+               "No sample selected"};
+    keys[4].active = auditioning_;
     return keys;
 }
 
@@ -820,15 +700,29 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleManagerPage::getShiftedSoftkeys() {
     if (select_only_)
         return getSoftkeys();
     std::array<Softkey, NUM_SOFTKEYS> keys{};
-    keys[0] = {"Back", []() { UINavigator::instance().pop(); }};
-    keys[1] = {"Track -", [this]() { changeTrack(-1); }};
-    keys[2] = {"Track +", [this]() { changeTrack(+1); }};
-    keys[3] = {"Edit", [this]() { editFocused(); }};
+    const bool have = focusedRow() != nullptr;
+    keys[1] = {"Up", [this]() { moveFocus(-1); }};
+    keys[2] = {"Down", [this]() { moveFocus(+1); }};
+    keys[3] = {"New keys Voice", [this]() { newVoice(true); }, have, "No sample selected"};
+    keys[5] = {"Refresh", [this]() {
+                   requestPage();
+                   inter_mcu_request_sample_mem_status();
+               }};
     return keys;
 }
 
-// Debug harness: the focused row and the status line, which is where Assign
-// explains itself (refused / confirm / done).
+// EDIT on the Memory list: the focused sample becomes the cursor's Sample and Sample ->
+// Edit opens on it.
+bool UISampleManagerPage::canEdit() const {
+    return !select_only_ && focusedRow() != nullptr;
+}
+
+bool UISampleManagerPage::onEdit() {
+    return !select_only_ && editFocused();
+}
+
+// Debug harness: the focused row and the status line, which is where Unload and
+// Audition explain themselves.
 size_t UISampleManagerPage::consoleState(char* out, size_t cap, size_t len) {
     using namespace WaveX::Debug;
     const Row* row = focusedRow();
@@ -838,6 +732,7 @@ size_t UISampleManagerPage::consoleState(char* out, size_t cap, size_t len) {
     len = AppendKvInt(out, cap, len, "focusid", row ? row->sample_id : 0);
     len = AppendKvInt(out, cap, len, "focusused", row ? row->used_by : 0);
     len = AppendKvInt(out, cap, len, "focuspinned", row && row->pinned ? 1 : 0);
+    len = AppendKvInt(out, cap, len, "focusunsaved", row && row->unsaved ? 1 : 0);
     len = AppendKvText(
         out, cap, len, "status", status_label_ ? lv_label_get_text(status_label_) : "");
     return len;

@@ -7,8 +7,7 @@ from test_pattern_files import _back, _files, _new
 @pytest.mark.both
 def test_global_lfo_settings_survive_page_reentry(at_home):
     esp = at_home
-    esp.open_menu("Settings")
-    esp.page("TAB", "Global LFO")
+    esp.open_mode("Play", "Global LFO")
     state = esp.wait_state(globalready=1)
     for field, key, value in [
         (0, "globalwave", 2),
@@ -20,8 +19,8 @@ def test_global_lfo_settings_survive_page_reentry(at_home):
         state = esp.wait_state(globalready=1, **{key: value})
     esp.softkey("Reset phase")
     esp.wait_state(globalready=1)
-    esp.page("TAB", "Display")
-    esp.page("TAB", "Global LFO")
+    esp.open_mode("System", "Display")
+    esp.open_mode("Play", "Global LFO")
     esp.wait_state(
         globalready=1,
         globalwave=2,
@@ -43,7 +42,7 @@ def test_global_lfo_settings_survive_page_reentry(at_home):
 @pytest.mark.both
 def test_held_step_writes_lock_without_toggling_note(at_home):
     esp = at_home
-    esp.open_menu("Sequencer")
+    esp.open_mode("Sequence", "Steps")
     esp.wait_state(seqready=1)
     _files(esp)
     _new(esp)
@@ -69,7 +68,7 @@ def test_held_step_writes_lock_without_toggling_note(at_home):
 @pytest.mark.both
 def test_diagnostics_count_received_midi_not_track_notes(at_home, daisy):
     esp = at_home
-    esp.open_menu("Diagnostics")
+    esp.open_mode("System", "Diagnostics")
     esp.wait_state(midinotes=0, midiccs=0)
     # Track-addressed UI notes are deliberately excluded.
     daisy.note(15, 60, 100, True)

@@ -648,7 +648,6 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleRecordPage::getSoftkeys() {
         status_.state == REC_ARMED || status_.state == REC_CAPTURING || status_.state == REC_READY;
     const bool take = status_.state == REC_READY;
     std::array<Softkey, NUM_SOFTKEYS> keys{};
-    keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
     keys[1] = {active ? "Stop" : "Arm",
                [this, active] { send(active ? REC_STOP : REC_ARM); },
                ready() && (active || status_.state == REC_IDLE),

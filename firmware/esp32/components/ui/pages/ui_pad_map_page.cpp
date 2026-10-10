@@ -181,15 +181,6 @@ void setCardEnabled(lv_obj_t* card, lv_obj_t* label, bool enabled) {
 }  // namespace
 
 void UIPadMapPage::onEnter(lv_obj_t* parent) {
-    const char* modes[] = {"Pads", "Keys"};
-    UINavigator::instance().headerTabs().set(
-        modes,
-        2,
-        keyboard_ ? 1 : 0,
-        [](void* user, uint32_t index) {
-            static_cast<UIPadMapPage*>(user)->requestMode(index == 1);
-        },
-        this);
     root_ = lv_obj_create(parent);
     ui_theme_apply_container_style(root_, false);
     lv_obj_set_size(root_, UI_CONTENT_WIDTH, UI_CONTENT_HEIGHT);
@@ -374,7 +365,6 @@ void UIPadMapPage::onEnter(lv_obj_t* parent) {
     onTrackChanged();
 }
 void UIPadMapPage::onExit() {
-    UINavigator::instance().headerTabs().clear();
     assignments_ = MapAssignmentModel{};
     mode_pending_ = false;
     picker_hint_ = nullptr;
@@ -1164,10 +1154,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getSoftkeys() {
                        "Choose a populated destination"};
             keys[4].role = SoftkeyRole::Destructive;
             keys[5] = {"Process",
-                       [this] {
-                           UINavigator::instance().push(
-                               createSampleProcessPage(voice_slot_, voice_id_, selected_));
-                       },
+                       [this] { openProcess(); },
                        ready && selectedSample(),
                        "Choose a populated destination"};
         } else {
@@ -1201,10 +1188,12 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getSoftkeys() {
         }
         return keys;
     }
-    keys[0] = {"Back",
-               [] { UINavigator::instance().pop(); },
-               !pending_id_ && !assignments_.Active(),
-               "Applying sample assignments"};
+    // Slot 0: Pads / Keys, the Voice's map type (it was the header's mode chips). The label
+    // names the one showing; a press asks to switch (the Voice keeps its samples).
+    keys[0] = {keyboard_ ? "Keys" : "Pads",
+               [this] { requestMode(!keyboard_); },
+               ready && !keyDirty(),
+               "Apply or revert the map edits first"};
     if (assignments_.Active())
         keys[0] = {"Stop batch", [this] {
                        assignments_.Stop();
@@ -1259,7 +1248,6 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getShiftedSoftkeys() {
     if (keyboard_) {
         std::array<Softkey, NUM_SOFTKEYS> keys{};
         const bool ready = editable() && !keyDirty();
-        keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
         keys[1] = {"Previous 8",
                    [this] { select(static_cast<uint8_t>(selected_ - 8), false); },
                    ready && selected_ >= 8,
@@ -1274,10 +1262,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getShiftedSoftkeys() {
                    "Empty zone / Apply edits"};
         keys[3].role = SoftkeyRole::Destructive;
         keys[4] = {"Process",
-                   [this] {
-                       UINavigator::instance().push(
-                           createSampleProcessPage(voice_slot_, voice_id_, selected_));
-                   },
+                   [this] { openProcess(); },
                    ready && selectedSample(),
                    "Assign a sample / Apply map edits"};
         keys[5] = {"Audition",
@@ -1293,7 +1278,6 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getShiftedSoftkeys() {
         return keys;
     }
     std::array<Softkey, NUM_SOFTKEYS> keys{};
-    keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
     keys[1] = {"Rename",
                [this] { showNames(VOICE_OP_SET_NAME); },
                valid_ && map_.loaded && !map_.busy && !pending_id_,
@@ -1305,10 +1289,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getShiftedSoftkeys() {
                editable() && selectedSample(),
                "Choose a populated pad"};
     keys[4] = {"Process",
-               [this] {
-                   UINavigator::instance().push(
-                       createSampleProcessPage(voice_slot_, voice_id_, selected_));
-               },
+               [this] { openProcess(); },
                editable() && selectedSample(),
                "Assign a sample first"};
     keys[5] = {"Track +",
@@ -1523,6 +1504,11 @@ void UIPadMapPage::renderZoneMap() {
     labelSet(zone_root_label_, label);
     const auto labelX = std::clamp(lineX + 8, int32_t{0}, static_cast<int32_t>(kZoneMapAreaW - 60));
     setPosIfChanged(zone_root_label_, labelX, 8);
+}
+// Process acts on the selected zone's sample; Sample -> Process opens on the same zone.
+void UIPadMapPage::openProcess() {
+    setSampleProcessZone(selected_);
+    UINavigator::instance().push(createSampleProcessPage(voice_slot_, voice_id_, selected_));
 }
 std::shared_ptr<UIPage> createSampleMapPage() {
     return std::make_shared<UIPadMapPage>(true, 0, true);

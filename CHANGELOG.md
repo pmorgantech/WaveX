@@ -13,7 +13,37 @@ versioning and release process.
 
 ### Added
 
-- Browse / Edit / Play root and global REC (Voice/Preset Stage 7b): the root
+- Mode and tab navigation (Voice/Preset Stage 7d): six lit mode keys, SAMPLE,
+  VOICE, PRESET, SEQUENCE, SYSTEM and PLAY, replace the six jump keys. Each
+  mode is one flat row of tabs: Sample (Record, Samples, Edit, Process), Voice
+  (Voices, Osc, Map, Env, Amp, Filter, Mod, LFO, Tags), Preset (Presets, Edit,
+  Banks), Sequence (Steps, Patterns, Songs, Tracks), System (Projects, Display,
+  Storage, MIDI, System, Calibrate, Pots, Diagnostics) and Play (Perform, Arp,
+  Mixer, Global LFO). A mode key opens the mode at its last tab; pressing the
+  lit key again goes to the first tab. New TAB_PREV and TAB_NEXT keys step and
+  wrap the tabs, and the header shows the tab strip, which accepts touch and
+  scrolls to keep the current tab in view. A Back icon beside the Shift chip is
+  the touch Back. A tab that cannot be left (an unsaved or in-flight edit)
+  refuses the move. The new EDIT key (lit when it would do something) sets the
+  cursor from the focused item on a list tab and opens the mode's editor tab;
+  encoder Select does the same on those lists, and on the Play tabs EDIT opens
+  Preset -> Edit for the current Track's Preset. The device boots into Play ->
+  Perform. The matrix positions of the new keys and EDIT's LED channel are
+  provisional until the panel PCB exists. The debug console KEY names follow the
+  new keys, `MODE <name> [tab]` opens a mode and tab, `HOME` goes to Play ->
+  Perform, and STATE reports `mode=`, `edit=` and the open tab. No Daisy or wire
+  change.
+- Sample -> Samples (Stage 7d) merges the Sample Manager and the card browser
+  behind a Memory/Card toggle that remembers its view. Memory view badges a
+  resident sample with no file on the card as unsaved and offers Edit, New
+  Voice, Unload and Audition; Card view marks files already resident and offers
+  Load, Audition and folder navigation.
+- Scenes as Mixer snapshots (Stage 7d): Store, Recall, Slot -, Slot + and Clear
+  are on Play -> Mixer's Shift row, the second encoder steps the slot, and
+  Store over an occupied slot and Clear ask for a second press. Wire messages
+  and Project persistence are unchanged.
+- Browse / Edit / Play root and global REC (Voice/Preset Stage 7b; the root and
+  hubs were superseded by Stage 7d, REC remains): the root
   screen is now three large mode cards, Browse, Edit and Play, over compact
   Settings and Diagnostics cards. Each mode opens a hub of destination cards.
   Browse holds Presets, Voices, Samples (Manage and Browse), Patterns, Songs,
@@ -149,7 +179,18 @@ versioning and release process.
 
 ### Changed
 
-- Pages split along Browse / Edit / Play lines (Voice/Preset Stage 7b). The
+- No Back softkeys (Stage 7d): Back is the BACK key and the header icon, and
+  pops pushed sub-pages without leaving the mode. Slot 0 of a bar is reassigned
+  only where a page function needed it: Play -> Perform Pads/Keys, Mixer
+  Tracks 1-8/9-16, Steps window, Voices/Presets/Banks `Page n/8`, Voice -> Map
+  Pads/Keys type, Samples Memory/Card. Pages that block leaving during a command
+  now do so through `canLeave()`, so BACK and the tab keys honour it.
+  Diagnostics' `Tab </>` softkeys are `Page </>`; Diagnostics, the Voice
+  editor's stages and the Play page's Arp and Pads/Keys are tabs or toggles of
+  the new rows. Cross-mode softkeys open the target tab instead of pushing a
+  duplicate page.
+- Pages split along Browse / Edit / Play lines (Voice/Preset Stage 7b; the hubs are
+  superseded by Stage 7d). The
   Project page is now Track setup: the Track grid, Preset Assign, MIDI input,
   Program Change and the Track polyphony override; Track level, pan and mute are
   the Mixer's, Banks, Project files and Presets browsing are Browse cards, and
@@ -302,6 +343,12 @@ versioning and release process.
 
 ### Removed
 
+- The Stage 7b root menu, the Browse / Edit / Play hubs, `UIMenuPage`, the Scene
+  page, the header "tab group" bar mode, the root group and assignment policy
+  code, the six jump keys, and the TRACK, MIXER and SETTINGS console key names
+  (Stage 7d). Sample Manager Assign, the Track-targeting Voice browser and
+  Voice-file (.wxv, SFZ) import from the sample browser are gone; Voice import
+  is Voice -> Voices -> Import. The STATE `root=` field is replaced by `mode=`.
 - Reading Bank 3.0 and Project 3.2 files (Stage 7c): both are refused and must be
   recreated. The Project's recorded Bank path, Voice snapshot table (`voiceNN.wxv`
   per Voice) and embedded Preset Pool are gone; a Project keeps its sounds in

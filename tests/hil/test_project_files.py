@@ -16,9 +16,9 @@ from test_sequencer_tracks import _loop
 
 
 def _files(esp):
-    # Project files are a Browse card (Stage 7b), not a Track setup softkey.
-    esp.open_hub_card("Browse", "Projects")
-    esp.wait_state(page="Project_Files", projectready=1)
+    # Project files are System -> Projects.
+    esp.open_mode("System", "Projects")
+    esp.wait_state(projectready=1)
 
 
 def _asked(esp, operation, timeout=10.0):
@@ -77,18 +77,18 @@ def _track(esp, number, **expected):
     """
     setup = {k: v for k, v in expected.items() if not k.startswith("mix")}
     mix = {k: v for k, v in expected.items() if k.startswith("mix")}
-    esp.open_menu("Project")
+    esp.open_mode("Sequence", "Tracks")
     esp.page("SELECT", number)
     st = esp.wait_state(trackready=1, track=number - 1, **setup)
     if mix:
-        esp.open_menu("Mixer")
+        esp.open_mode("Play", "Mixer")
         esp.page("SELECT", number)
         st = esp.wait_state(mixready=1, mixtrack=number, **mix)
     return st
 
 
 def _pattern(esp, **expected):
-    esp.open_menu("Sequencer")
+    esp.open_mode("Sequence", "Steps")
     esp.wait_state(seqready=1)
     esp.page("LENGTH", 64)
     esp.wait_state(seqready=1, seqlen=64)
@@ -129,7 +129,7 @@ def test_project_round_trip_and_failed_load_preserves_session(
     _track(esp, 1, trackloaded=1)
     esp.page("MIDI", 3)
     esp.wait_state(trackready=1, midiin=3)
-    esp.open_menu("Mixer")
+    esp.open_mode("Play", "Mixer")
     esp.page("SELECT", 1)
     for field, value, readback in (
         ("LEVEL", 3900, "mixgain"),
@@ -197,10 +197,10 @@ def test_project_round_trip_and_failed_load_preserves_session(
         "fade",
     ):  # noqa: E501
         assert restored[key] == lfo[key], (key, restored, lfo)
-    esp.open_menu("Mixer")
+    esp.open_mode("Play", "Mixer")
     esp.page("SELECT", 0)
     esp.wait_state(mixready=1, mixtrack=0, mixgain=3600, mixsolo=0)
-    esp.open_menu("Sequencer")
+    esp.open_mode("Sequence", "Steps")
     esp.wait_state(
         seqready=1, seqlen=16, seqswing=63, seqtempo=13700, seqplaying=0
     )  # noqa: E501

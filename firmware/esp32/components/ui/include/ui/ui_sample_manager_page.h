@@ -1,7 +1,6 @@
 // WaveX Sample Manager: what is resident in sample RAM, and what to do with it
 #pragma once
 
-#include "assignment_policy.h"
 #include "input_event.h"
 #include "spi_protocol/protocol.h"
 #include "ui_page.h"
@@ -13,12 +12,13 @@
 namespace wavex_ui {
 
 /**
- * @brief Lists the samples resident in the backend's sample RAM and acts on them.
+ * @brief The Memory view of Sample -> Samples: what is resident in sample RAM.
  *
- * The Sample Browser answers "what is on the card"; this answers "what is in
- * RAM, which one do notes play, and how do I get it back". Those were not
- * separable before: the backend had no notion of a selected sample, so notes
- * always addressed whichever was loaded last, and nothing could free one.
+ * The Card view answers "what is on the card"; this answers "what is in RAM" and what
+ * to do with it: Edit (the sample becomes the cursor's Sample and Sample -> Edit opens
+ * on it), New Voice (a Voice that plays it, by the Pad Map / Key Map New flow), Unload
+ * and Audition. A sample with no file on the card - a recorded take or a rendered edit
+ * - is marked "unsaved".
  *
  * Rows come from the frontend's SampleMetadata cache, which the backend pushes
  * on every load, edit and unload - the frontend never derives them. A sample is
@@ -26,15 +26,9 @@ namespace wavex_ui {
  * path takes 16-bit mono/stereo only, while the browser will happily load 8 and
  * 24-bit files.
  *
- * "Assign" binds the focused sample to a Track (0..15, matches
- * MSG_NOTE_ON's channel and the Play page's own Track parameter) rather than
- * to "notes on any channel" - that any-channel behavior was retired (roadmap
- * Phase 2.5 item 1) because it made a Track's note-on resolve to whatever was
- * most recently loaded ANYWHERE, not something this page's own binding
- * controlled. Shift+Track -/+ changes which Track Assign targets. A Track
- * that already holds a sample asks before it is replaced (§1.3 / §6.2 of
- * track-and-patch-model.md): the first Assign names what it would replace,
- * the second, on the same row, does it.
+ * Tracks no longer bind a bare sample (a Track binds a Preset, decision 12), so the
+ * Track strip and Assign this page once had are gone. `select_only` is the picker the
+ * Sample editor's Select opens.
  */
 class UISampleManagerPage : public UIPage {
    public:
@@ -47,6 +41,8 @@ class UISampleManagerPage : public UIPage {
     void onInput(const InputEvent& evt) override;
     std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override;
     std::array<Softkey, NUM_SOFTKEYS> getShiftedSoftkeys() override;
+    bool canEdit() const override;
+    bool onEdit() override;
 
    private:
     const bool select_only_;
@@ -68,35 +64,21 @@ class UISampleManagerPage : public UIPage {
         uint16_t used_by = 0;
         bool playable = false;
         bool pinned = false;
-    };
-
-    /// One cell of the 16-Track strip across the top: the Track number and a
-    /// bar saying whether anything is bound to it. This is the only place the
-    /// whole Track set is visible at once, which is what makes "which Track am
-    /// I about to overwrite" answerable before pressing Assign rather than
-    /// after.
-    static constexpr int kTrackCount = 16;
-    struct TrackCell {
-        lv_obj_t* cell = nullptr;
-        lv_obj_t* num = nullptr;
-        lv_obj_t* bar = nullptr;
+        bool unsaved = false;  ///< no file on the card
     };
 
     lv_obj_t* root_ = nullptr;
     lv_obj_t* list_ = nullptr;
     lv_obj_t* status_label_ = nullptr;
     lv_obj_t* detail_label_ = nullptr;
-    lv_obj_t* track_label_ = nullptr;
-    lv_obj_t* strip_ = nullptr;
-    TrackCell track_cells_[kTrackCount] = {};
+    lv_obj_t* track_label_ = nullptr;  ///< "MEMORY", or the picker's prompt
     /// The tick only asks and only redraws when these have moved: a Pool
     /// change re-requests the window, an arrival rebuilds from the caches.
     uint32_t pool_revision_seen_ = 0;
     uint32_t cache_revision_seen_ = 0;
     /// The last page request did not get onto the link; the tick retries it.
     bool page_request_pending_ = false;
-    uint16_t follow_sample_ = 0;  // Assign sent: follow the Track's cursor once it plays this
-    uint32_t follow_at_ = 0;
+    bool auditioning_ = false;
     static constexpr uint32_t kRefreshMs = 250;
     lv_timer_t* refresh_timer_ = nullptr;
 
@@ -114,14 +96,11 @@ class UISampleManagerPage : public UIPage {
     void styleRows(uint16_t bound_id);  ///< focus ring and bound fill on every card
     void refreshDetail();               ///< UI task / LVGL context only.
     void refreshTrackLabel();
-    void buildTrackStrip(lv_obj_t* parent);
-    void refreshTrackStrip();
-    void assignFocused();
-    AssignmentPolicy assignment_;
     void unloadFocused();
-    void editFocused();
+    bool editFocused();
+    void newVoice(bool keyboard);
+    void auditionFocused();
     void moveFocus(int delta);
-    void changeTrack(int delta);
     void onTrackChanged() override;
     const Row* focusedRow() const;
 };

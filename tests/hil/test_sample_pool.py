@@ -38,8 +38,8 @@ def _wait_tracks(daisy, want, timeout=30.0):
 
 
 def _load_instrument(esp32, daisy, sfz_path, track):
-    """Browse > Load an .sfz onto `track` through the picker; returns the
-    Track's reported state once the import has committed."""
+    """Voice > Voices > Import an .sfz onto `track` through the picker;
+    returns the Track's reported state once the import has committed."""
     esp32.home()
     esp32.track(track)
     _open_browser(esp32, sfz_path)
@@ -131,9 +131,9 @@ def test_sample_manager_lists_an_imports_samples(esp32, daisy, sfz_path):
     _load_instrument(esp32, daisy, sfz_path, track)
     n = len(daisy.samples())
     assert n >= 1
-    esp32.open_menu("Sample")
-    esp32.page("TAB", "Manage")
-    st = esp32.wait_state(tab="Manage", rows=lambda r: int(r) >= min(n, 8))
+    esp32.open_mode("Sample", "Samples")
+    esp32.page("VIEW", "Memory")
+    st = esp32.wait_state(samples="Memory", rows=lambda r: int(r) >= min(n, 8))
     assert int(st["rows"]) >= 1
     # The unassigned Instrument still owns these unpinned dependencies.
     samples = sorted(daisy.samples())
@@ -165,19 +165,21 @@ def test_sample_manager_pages_through_a_pool_larger_than_one_page(
 
     esp32.home()
     esp32.track(0)
-    esp32.open_menu("Sample")
+    esp32.open_mode("Sample", "Samples")
+    esp32.page("VIEW", "Memory")
     st = esp32.wait_state(
-        tab="Manage",
+        samples="Memory",
         total=str(len(kicks)),
         rows="8",
         first="0",
     )
     assert int(st["focusused"]) & 1, "Track 1 holds the focused sample"
     assert st["focuspinned"] == "1", "a user (MSG_SAMPLE_LOAD) load is pinned"
+    # Down is on the Shift row of the Memory view.
     for _ in range(8):
-        esp32.softkey("Down")
+        load_flow._shift_softkey(esp32, "Down")
     st = esp32.wait_state(first="8", rows="1", timeout=5.0)
-    esp32.softkey("Down")
+    load_flow._shift_softkey(esp32, "Down")
     esp32.wait_state(first="0", rows="8", timeout=5.0)
 
 

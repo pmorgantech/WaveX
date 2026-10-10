@@ -451,7 +451,6 @@ std::array<Softkey, NUM_SOFTKEYS> UIProjectFilesPage::getSoftkeys() {
         keys[1] = {
             "Confirm", [this] { send(confirm_, 0); }, ready(), "Waiting for the audio engine"};
     } else {
-        keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
         keys[1] = {"Save",
                    [this] { choose(PROJECT_SAVE); },
                    ready() && ProjectIsNamed(status_),

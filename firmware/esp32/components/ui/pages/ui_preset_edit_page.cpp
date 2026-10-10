@@ -9,7 +9,6 @@
 #include "ui/preset_commands.h"
 #include "ui/ui_navigator.h"
 #include "ui/ui_pool_page.h"
-#include "ui/ui_voice_page.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -395,7 +394,7 @@ void UIPresetEditPage::editVoice() {
     if (!alive_ || !model_.Ready() || row_ >= model_.Count() || !selectCursorVoice(row_))
         return;
     UINavigator::instance().setShift(false);
-    UINavigator::instance().push(createVoicePage());
+    UINavigator::instance().openModeTab(UiMode::Voice, modetab::kVoiceOsc);
 }
 
 void UIPresetEditPage::focusRow(int row) {
@@ -598,8 +597,6 @@ std::array<Softkey, NUM_SOFTKEYS> UIPresetEditPage::getSoftkeys() {
     const bool ready = alive_ && !gone_ && model_.Ready();
     const bool has_row = row_ < model_.Count();
     const bool known = has_row && voice_names_.Id(model_.Ref(row_).voice) != 0;
-    keys[0] = {
-        "Back", [] { UINavigator::instance().pop(); }, !model_.Dirty(), "Updating the Preset"};
     keys[1] = {
         "< Ref", [this] { focusRow(row_ - 1); }, model_.Count() > 1 && row_ > 0, "First ref"};
     keys[2] = {"Ref >",
@@ -623,8 +620,6 @@ std::array<Softkey, NUM_SOFTKEYS> UIPresetEditPage::getSoftkeys() {
 std::array<Softkey, NUM_SOFTKEYS> UIPresetEditPage::getShiftedSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
     const bool ready = alive_ && !gone_ && model_.Present();
-    keys[0] = {
-        "Back", [] { UINavigator::instance().pop(); }, !model_.Dirty(), "Updating the Preset"};
     keys[1] = {"< Field", [this] { focusField(field_ - 1); }};
     keys[2] = {"Field >", [this] { focusField(field_ + 1); }};
     keys[3] = {"Value -", [this] { adjust(field_, -1); }, ready, "Waiting for the Preset"};
@@ -680,5 +675,104 @@ bool UIPresetEditPage::consoleCommand(const char* args, char* reply, size_t cap)
 
 std::shared_ptr<UIPage> createPresetEditPage(uint8_t slot, uint32_t id) {
     return std::make_shared<UIPresetEditPage>(slot, id);
+}
+
+namespace {
+// Preset -> Edit: the editor on the cursor Preset (ui/current_cursor.h), rebuilt when the
+// cursor moves to another one. EDIT on the Presets list and on the Play tabs sets the
+// cursor and opens this tab; with no Preset selected it says so.
+class PresetEditTab : public UIPage {
+   public:
+    const char* name() const override { return "Preset"; }
+    void onEnter(lv_obj_t* parent) override {
+        lv_obj_clean(parent);
+        root_ = lv_obj_create(parent);
+        lv_obj_remove_style_all(root_);
+        lv_obj_set_size(root_, lv_pct(100), lv_pct(100));
+        lv_obj_remove_flag(root_, LV_OBJ_FLAG_SCROLLABLE);
+        bind();
+    }
+    void onExit() override {
+        release();
+        if (root_) {
+            lv_obj_del(root_);
+            root_ = nullptr;
+        }
+        empty_ = nullptr;
+    }
+    bool canLeave() override { return !inner_ || inner_->canLeave(); }
+    void onTrackChanged() override {
+        // The cursor follows the Track: if it now names another Preset, edit that one.
+        const CursorObject& now = getCurrentPreset();
+        if (root_ && !now.sameObject(bound_) && canLeave()) {
+            release();
+            bind();
+            UINavigator::instance().refreshSoftkeys();
+            UINavigator::instance().refreshContext();
+        } else if (inner_) {
+            inner_->onTrackChanged();
+        }
+    }
+    const char* contextLine() const override {
+        return inner_ ? inner_->contextLine() : "No Preset selected";
+    }
+    HeaderStatus headerStatus() const override {
+        return inner_ ? inner_->headerStatus() : HeaderStatus{};
+    }
+    void onInput(const InputEvent& event) override {
+        if (inner_)
+            inner_->onInput(event);
+    }
+    EncoderBindings encoderBindings() override {
+        return inner_ ? inner_->encoderBindings() : EncoderBindings{};
+    }
+    void servicePanelControls() override {
+        if (inner_)
+            inner_->servicePanelControls();
+    }
+    std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override {
+        return inner_ ? inner_->getSoftkeys() : std::array<Softkey, NUM_SOFTKEYS>{};
+    }
+    std::array<Softkey, NUM_SOFTKEYS> getShiftedSoftkeys() override {
+        return inner_ ? inner_->getShiftedSoftkeys() : std::array<Softkey, NUM_SOFTKEYS>{};
+    }
+    size_t consoleState(char* out, size_t cap, size_t len) override {
+        return inner_ ? inner_->consoleState(out, cap, len) : len;
+    }
+    bool consoleCommand(const char* args, char* reply, size_t cap) override {
+        return inner_ && inner_->consoleCommand(args, reply, cap);
+    }
+
+   private:
+    void bind() {
+        bound_ = getCurrentPreset();
+        if (bound_.valid()) {
+            inner_ = std::make_shared<UIPresetEditPage>(bound_.slot, bound_.id);
+            inner_->onEnter(root_);
+            return;
+        }
+        empty_ = lv_label_create(root_);
+        lv_obj_set_style_text_font(empty_, UI_FONT_BODY, 0);
+        lv_obj_set_style_text_color(empty_, UI_COLOR_DIM, 0);
+        lv_obj_set_pos(empty_, UI_PAGE_PAD + 8, UI_PAGE_PAD + 8);
+        lv_label_set_text(empty_,
+                          "No Preset selected. Pick one on Preset > Presets, or select a Track.");
+    }
+    void release() {
+        if (inner_)
+            inner_->onExit();
+        inner_.reset();
+        if (root_)
+            lv_obj_clean(root_);
+        empty_ = nullptr;
+    }
+    std::shared_ptr<UIPresetEditPage> inner_;
+    CursorObject bound_;
+    lv_obj_t* empty_ = nullptr;
+};
+}  // namespace
+
+std::shared_ptr<UIPage> createPresetEditTab() {
+    return std::make_shared<PresetEditTab>();
 }
 }  // namespace wavex_ui

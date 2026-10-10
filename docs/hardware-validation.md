@@ -128,7 +128,7 @@ Use Passed or Failed after recording the corresponding evidence.
 | HV-040 | Scene storage and menu | Partial | Recall/cancel HIL and short four-stereo DWT pass; listening, physical controls, persistence and full-load gates open |
 | HV-043 | Resident sampler capture and Held playback | Partial | Selected EII HIL and matched DWT recorded; physical/listening, recovery and complete loaded acceptance open |
 | HV-049 | Kit steps and the pads x steps grid | Pending | Stage 4 host tests and firmware builds only; two-board HIL not run |
-| HV-050 | Presets: flattened keys, layers, Program Change, Bank 4.0, Project 4.0, the global cursor and the Browse / Edit / Play root | Pending | Stage 6a-7c host tests and firmware builds only; two-board HIL and callback scan cost not run |
+| HV-050 | Presets: flattened keys, layers, Program Change, Bank 4.0, Project 4.0, the global cursor and mode and tab navigation | Pending | Stage 6a-7d host tests and firmware builds only; two-board HIL, panel navigation and callback scan cost not run |
 
 ### Cross-cutting validation inventory
 
@@ -1470,7 +1470,7 @@ mode behavior and wire/WXI retention; they do not close these physical gates.
 **Bank 3.0 note (Stage 6c, 2026-10-09):** a Bank now stores Presets plus the Voices
 they reference, and the Bank Manager page with its Store/Clear copy and slot
 copy/move tools is gone. Steps below that name those tools or Voice slots of a
-Bank are superseded; run the Bank 3.0 checks in [HV-050h](#hv-050--presets-flattened-keys-layers-program-change-bank-30-the-global-cursor-and-the-browse--edit--play-root)
+Bank are superseded; run the Bank 3.0 checks in [HV-050h](#hv-050--presets-flattened-keys-layers-program-change-bank-40-project-40-the-global-cursor-and-mode-and-tab-navigation)
 instead and keep the card, timing, Project-restore and reboot items here.
 
 **HV-016o — DP-009 sample-arena capacity/reclamation (open):** Run
@@ -6025,9 +6025,9 @@ Pattern and Project files are refused; recreate them.
   sample memory in use. **Pass:** loading succeeds or fails cleanly with the
   current session intact.
 
-## HV-050 — Presets: flattened keys, layers, Program Change, Bank 3.0, the global cursor and the Browse / Edit / Play root
+## HV-050 — Presets: flattened keys, layers, Program Change, Bank 4.0, Project 4.0, the global cursor and mode and tab navigation
 
-**Status:** Pending — Stages 6a-7c of the [Voice/Preset roadmap](voice-preset-roadmap.md)
+**Status:** Pending — Stages 6a-7d of the [Voice/Preset roadmap](voice-preset-roadmap.md)
 are host-tested and builds for both MCUs; none of it has run on the boards.
 **Design:** [track and Voice model](features/track-and-patch-model.md),
 [inter-MCU protocol](features/inter-mcu-protocol.md#preset-pool-protocol-21),
@@ -6115,26 +6115,16 @@ editor (host-tested, see 050g); steps b-e can use them or send `MSG_PRESET_OP` /
   cursor: the editor shows "No Voice selected". PLAY_STOP starts and stops the
   sequencer from the Sample, Voice and Settings pages, its LED follows the
   transport, no page reacts to the key. (REC became global in Stage 7b: 050j.)
-- [ ] **050j — Browse / Edit / Play root and global REC (Stage 7b):** the root
-  shows three large cards (Browse, Edit, Play) over compact Settings and
-  Diagnostics cards. **Pass:** each mode card opens its hub and Back returns to
-  the root; Back from any hub card's page returns to its hub; the six jump
-  keys still go straight to their pages (the Track key opens Track setup) and
-  light their LEDs. Browse lists Presets, Voices, Samples, Patterns, Songs,
-  Projects and Banks and opens each. Edit shows Preset, Voice, Sample, Pattern
-  and Track: Preset, Voice and Sample name the cursor's object ("Voice: V12
-  Kick") and open it, and are dimmed with "No Preset/Voice/Sample selected"
-  (Select and touch do nothing) while the cursor is empty. Play opens Play,
-  Mixer and Scenes. Track setup holds the Track grid, Assign, MIDI input,
-  Program Change and Polyphony only, with no level, pan or mute; those work on
-  the Mixer. The Voice editor has no Browse button; importing a Voice file works
-  from Browse, Voices, Import, From file. Sample Manager, Shift, Edit opens the
-  Sample editor on the focused sample. Cards and labels are readable and
-  untruncated at 1280x800 on the panel. REC, from the Sample, Mixer and Voice
-  pages, arms live recording on the current Track (a note held on that Track
-  while the transport plays records into its row), its LED lights on every page
-  while armed, and a second press disarms; REC does nothing while a Song plays
-  or the link is down, and does not start sampling.
+- [ ] **050j — Global REC and Track setup (Stage 7b; navigation moved to
+  050l):** REC, from the Sample, Mixer and Voice pages, arms live recording on
+  the current Track (a note held on that Track while the transport plays records
+  into its row), its LED lights on every page while armed, and a second press
+  disarms; REC does nothing while a Song plays or the link is down, and does not
+  start sampling. **Pass:** Sequence -> Tracks holds the Track grid, Preset
+  assignment, MIDI input, Program Change and Polyphony only, with no level, pan
+  or mute; those work on Play -> Mixer. Voice -> Voices -> Import -> From file
+  imports a Voice file. The Voice editor has no Browse button. Cards and labels
+  are readable and untruncated at 1280x800 on the panel.
 - [ ] **050k — Project 4.0: sounds in the Project folder, Save / Discard /
   Cancel (Stage 7c):** with Voices and Presets in the pools, Tracks bound,
   a Pattern, a Song, a Scene and a sample edit, Save as a new Project name.
@@ -6162,3 +6152,31 @@ editor (host-tested, see 050g); steps b-e can use them or send `MSG_PRESET_OP` /
   both load afterwards). Record the time of a Save and a Load of a full pool,
   audio underruns during Save, and the SDRAM headroom during a Load (the
   Bank owner's candidate plus the 7.30 MiB Project document).
+- [ ] **050l — Mode and tab navigation panel checks (Stage 7d):** the six
+  mode keys, TAB_PREV/TAB_NEXT, EDIT, the header strip and the Back icon on
+  the panel. **Pass:** each mode key opens its mode at the tab last used there,
+  pressing the lit key again goes to the mode's first tab and drops any pushed
+  sub-page, and exactly the open mode's LED is lit. TAB_PREV and TAB_NEXT step
+  the tabs and wrap at both ends, and do nothing on a pushed sub-page. Tapping
+  a chip selects its tab; on Voice (nine tabs) the strip scrolls by touch and
+  keeps the current tab in view, and the Track and Voice cursor chips stay
+  visible. The Back icon (dimmed at a mode's root) and the BACK key pop a
+  sub-page (picker, dialog, editor opened from a list) and never leave the
+  mode; a page with an in-flight edit refuses both Back and the tab keys. No
+  page shows a Back softkey. EDIT: on each list tab (Sample -> Samples Memory
+  view, Voice -> Voices, Preset -> Presets, Sequence -> Patterns and Songs) it
+  jumps to the editor tab for the focused item, and its LED is lit exactly
+  where that works (unlit on Preset -> Banks, Sample -> Samples Card view and
+  Sequence -> Steps); on Play tabs it opens Preset -> Edit for the Track's
+  Preset and is unlit when the Track plays none. Encoder Select does the same
+  on those lists, except that Presets in Export mode and Banks still toggle
+  their mark. Sample -> Samples: the Memory/Card toggle (SOFT1) keeps its view
+  across tab and mode changes, resident files carry the dot in Card view, and
+  an unsaved take is badged in Memory view. Play -> Mixer: Store, Recall,
+  Slot -, Slot +, Clear on the Shift row, the second encoder steps the slot,
+  and Store over an occupied slot and Clear each ask for a second press. The
+  device boots into Play -> Perform. The matrix positions of TAB_PREV, TAB_NEXT,
+  EDIT and the six mode keys, and the LED channel of EDIT, are provisional:
+  verify each against the panel and correct the key-map table and LED channel
+  in `hardware_config.h`. Record any touch target on the strip or Back icon
+  that is hard to hit.

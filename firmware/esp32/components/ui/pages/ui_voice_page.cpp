@@ -10,7 +10,6 @@
 #include "ui/current_cursor.h"
 #include "ui/current_track.h"
 #include "ui/ui_allocation_page.h"
-#include "ui/ui_global_lfo_page.h"
 #include "ui/ui_navigator.h"
 #include "ui/ui_pad_map_page.h"
 #include "ui/ui_palette.h"
@@ -305,7 +304,7 @@ void UIVoicePage::onEnter(lv_obj_t* parent) {
     requested_action_ = 0;
     action_read_id_ = 0;
     cursor_change_pending_ = false;
-    stage_ = 0;
+    stage_ = static_cast<int>(fixed_stage_);
     param_ = 0;
     editing_ = false;
     status_[0] = 0;
@@ -342,15 +341,13 @@ void UIVoicePage::onEnter(lv_obj_t* parent) {
     lv_obj_set_style_pad_all(tab_host, 0, LV_PART_MAIN);
     lv_obj_remove_flag(tab_host, LV_OBJ_FLAG_SCROLLABLE);
 
-    tabview_ = tabGroupCreate(tab_host);
+    // The stages are Voice mode's tabs (header strip); this page shows only its own, so
+    // the in-page tab bar is hidden and the tabview just holds the stage bodies.
+    tabview_ = tabGroupCreate(tab_host, TabBar::Hidden);
     for (int s = 0; s < kStageCount; ++s) {
         tab_body_[s] = tabGroupAddTab(tabview_, kStageNames[s]);
     }
-    lv_obj_add_event_cb(tabview_, &UIVoicePage::tabChangedCb, LV_EVENT_VALUE_CHANGED, this);
-
-    // Voice browsing and import are Browse mode's Voices page (Voice/Preset roadmap
-    // Stage 7b); this page only edits the current Voice, so the tab strip is all stages.
-    lv_tabview_set_tab_bar_size(tabview_, kTabBarH);
+    tabGroupSetActive(tabview_, static_cast<uint32_t>(stage_), false);
 
     // Entering this page reads the Track; only explicit edits mutate it.
     seedValues();
@@ -699,48 +696,6 @@ void UIVoicePage::refreshFilterCurve() {
     setCurvePoints(filter_curve_, filter_pts_, next);
 }
 
-void UIVoicePage::tabChangedCb(lv_event_t* e) {
-    auto* self = static_cast<UIVoicePage*>(lv_event_get_user_data(e));
-    if (!self || !self->tabview_) {
-        return;
-    }
-    self->selectStage(static_cast<int>(lv_tabview_get_tab_active(self->tabview_)));
-}
-
-// Single entry point for "the visible stage is now this one", whether the user
-// tapped the bar or the softkeys/encoder drove it. moveStage() sets the active
-// tab, which re-enters here through the event callback, so this has to be a
-// no-op when the stage has not actually changed.
-void UIVoicePage::selectStage(int stage) {
-    if (stage < 0 || stage >= kStageCount || stage == stage_) {
-        return;
-    }
-    if (draftActive()) {
-        lv_tabview_set_active(tabview_, stage_, LV_ANIM_OFF);
-        refreshStatus("Updating sound...");
-        return;
-    }
-    stage_ = stage;
-    readSound();
-    if (lfoStage())
-        readLfo();
-    if (modStage()) {
-        modulator_.Select(
-            stage_ == static_cast<int>(Stage::Envelopes),
-            stage_ == static_cast<int>(Stage::Envelopes) ? selected_env_ : selected_slot_);
-        readModulator();
-    }
-    status_[0] = 0;
-    param_ = 0;
-    buildStageRows(stage_);
-    // Sample metadata arrives asynchronously, so the header may only be able to
-    // name the sample some time after onEnter() first drew it.
-    refreshHeader();
-    refreshParams();
-    UINavigator::instance().refreshSoftkeys();
-    ESP_LOGI(TAG, "Voice -> %s", kStageNames[stage_]);
-}
-
 // Builds the string the navigator draws beside the page title. Held in a
 // member because UIPage::contextLine() hands back a pointer the navigator
 // copies immediately.
@@ -1054,19 +1009,6 @@ void UIVoicePage::stepParam(int steps, int divisor) {
     refreshParams();
 }
 
-// Softkey/encoder stage movement drives the tab bar rather than a second piece
-// of state, so the bar always shows where the focus actually is.
-void UIVoicePage::moveStage(int delta) {
-    const int next = (stage_ + delta + kStageCount) % kStageCount;
-    if (tabview_ && lv_obj_is_valid(tabview_)) {
-        lv_tabview_set_active(tabview_, static_cast<uint32_t>(next), LV_ANIM_OFF);
-    }
-    // lv_tabview_set_active() fires LV_EVENT_VALUE_CHANGED, so selectStage()
-    // has usually already run by here; calling it again is the no-op guard's
-    // job and covers the case where the tabview is gone.
-    selectStage(next);
-}
-
 void UIVoicePage::moveParam(int delta) {
     Param params[kMaxParams];
     const int n = paramsForStage(static_cast<Stage>(stage_), params, kMaxParams);
@@ -1099,11 +1041,11 @@ void UIVoicePage::onInput(const InputEvent& evt) {
             break;
         case InputType::EncoderUp:
         case InputType::EncoderDown:
-            // Clockwise (positive steps()) is the next stage. EncoderDown used
-            // to be "next" - compensating for a backwards-counting encoder.
-            // Direction is set once per encoder in hardware_config.h
+            // The stage is a tab of Voice mode now (TAB_PREV / TAB_NEXT), so the second
+            // encoder walks the parameters instead. Clockwise (positive steps()) is the
+            // next one; direction is set once per encoder in hardware_config.h
             // (WAVEX_*_DIRECTION), never in a page.
-            moveStage(evt.steps() > 0 ? +1 : -1);
+            moveParam(evt.steps() > 0 ? +1 : -1);
             break;
         case InputType::EncoderClick:
             // Click toggles between walking the list and changing the value, so
@@ -1121,7 +1063,6 @@ std::array<Softkey, NUM_SOFTKEYS> UIVoicePage::getSoftkeys() {
     if (tagsStage() && tags_page_)
         return tags_page_->getSoftkeys();
     std::array<Softkey, NUM_SOFTKEYS> keys{};
-    keys[0] = {"Back", []() { UINavigator::instance().pop(); }};
     // Moving BETWEEN PARAMS has no touch equivalent - unlike stage, which the
     // tab bar already exposes to touch, so it moved to the shifted bank
     // below. Without this, reaching anything past the first param in a stage
@@ -1161,7 +1102,10 @@ std::array<Softkey, NUM_SOFTKEYS> UIVoicePage::getSoftkeys() {
                    alive_ && sound_.Dirty() && !draftActive(),
                    "No edits"};
         keys[5] = env ? Softkey{"Mod",
-                                [this] { moveStage(static_cast<int>(Stage::Mod) - stage_); },
+                                [] {
+                                    UINavigator::instance().openModeTab(UiMode::Voice,
+                                                                        modetab::kVoiceMod);
+                                },
                                 navigating,
                                 "Updating sound..."}
                       : Softkey{"Clear",
@@ -1191,10 +1135,11 @@ std::array<Softkey, NUM_SOFTKEYS> UIVoicePage::getSoftkeys() {
                    [this] { soundAction(WaveX::Protocol::VOICE_EDIT_REVERT); },
                    alive_ && sound_.Dirty() && navigating,
                    "No edits"};
-        keys[5] = {"Global LFO",
-                   [] { UINavigator::instance().push(createGlobalLfoPage()); },
-                   navigating,
-                   "Updating sound..."};
+        keys[5] = {
+            "Global LFO",
+            [] { UINavigator::instance().openModeTab(UiMode::Play, modetab::kPlayGlobalLfo); },
+            navigating,
+            "Updating sound..."};
     }
     return keys;
 }
@@ -1203,13 +1148,6 @@ std::array<Softkey, NUM_SOFTKEYS> UIVoicePage::getShiftedSoftkeys() {
     if (tagsStage() && tags_page_)
         return tags_page_->getSoftkeys();
     std::array<Softkey, NUM_SOFTKEYS> keys{};
-    keys[0] = {"Back", []() { UINavigator::instance().pop(); }};
-    // The tab bar is also a touch route between stages; these are the same
-    // move without reaching for the screen. Moved here (off the primary
-    // bank) to make room for < Param/Param > above, which has no touch
-    // equivalent at all.
-    keys[1] = {"< Stage", [this]() { moveStage(-1); }};
-    keys[2] = {"Stage >", [this]() { moveStage(+1); }};
     keys[3] = {"Key Map", [this] { UINavigator::instance().push(createKeyMapPage()); }};
     keys[3].enabled = !draftActive() && hasVoice();
     keys[3].why = hasVoice() ? "Updating sound..." : "No Voice selected";
@@ -1773,7 +1711,7 @@ void UIVoicePage::refreshModulator() {
 }
 size_t UIVoicePage::consoleState(char* out, size_t cap, size_t len) {
     using namespace WaveX::Debug;
-    len = AppendKvText(out, cap, len, "tab", kStageNames[stage_]);
+    len = AppendKvText(out, cap, len, "stage", kStageNames[stage_]);
     len = AppendKvInt(out, cap, len, "voice", hasVoice() ? cursor_.slot : -1);
     len = AppendKvInt(out, cap, len, "voiceid", cursor_.id);
     if (tagsStage() && tags_page_)
@@ -1836,18 +1774,7 @@ bool UIVoicePage::consoleCommand(const char* args, char* reply, size_t cap) {
     if (requested_action_ || cursor_change_pending_)
         return false;
     char name[16], extra;
-    char tab[16];
     int value;
-    if (args && sscanf(args, "%15s %15s %c", name, tab, &extra) == 2 && !strcmp(name, "TAB")) {
-        for (int i = 0; i < kStageCount; ++i) {
-            if (strcmp(tab, kStageNames[i]))
-                continue;
-            moveStage(i - stage_);
-            snprintf(reply, cap, "ok tab=%s", kStageNames[stage_]);
-            return true;
-        }
-        return false;
-    }
     if (args &&
         (stage_ == static_cast<int>(Stage::Amp) || stage_ == static_cast<int>(Stage::Filter)) &&
         sscanf(args, "%15s %d %c", name, &value, &extra) == 2) {
@@ -1938,8 +1865,8 @@ bool UIVoicePage::consoleCommand(const char* args, char* reply, size_t cap) {
     return true;
 }
 
-std::shared_ptr<UIPage> createVoicePage() {
-    return std::make_shared<UIVoicePage>();
+std::shared_ptr<UIPage> createVoiceStagePage(UIVoicePage::Stage stage) {
+    return std::make_shared<UIVoicePage>(stage);
 }
 
 }  // namespace wavex_ui

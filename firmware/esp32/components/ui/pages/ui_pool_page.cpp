@@ -224,8 +224,6 @@ void UIPoolPage::onEnter(lv_obj_t* parent) {
             page_ = static_cast<uint8_t>(voice.slot / kPageSlots);
         }
     }
-    static const char* pages[] = {"1", "2", "3", "4", "5", "6", "7", "8"};
-    UINavigator::instance().headerTabs().set(pages, kPages, page_, headerTab, this);
     page_generation_.fill(0);
     setMessage(
         "Tap a sound to focus it. Assign puts it on a Track, Import fills an empty slot; Shift: "
@@ -660,7 +658,6 @@ void UIPoolPage::showPage(uint8_t page) {
     page_ = static_cast<uint8_t>(page % kPages);
     if (focus_ / kPageSlots != page_)
         focus_ = static_cast<uint8_t>(page_ * kPageSlots);
-    UINavigator::instance().headerTabs().setActive(page_);
     requested_at_ = 0;  // read the new page now
     render();
     UINavigator::instance().refreshSoftkeys();
@@ -872,14 +869,6 @@ void UIPoolPage::cellClicked(lv_event_t* event) {
         return;
     self.tapped(static_cast<uint8_t>(self.page_ * kPageSlots + cell.index));
 }
-void UIPoolPage::headerTab(void* user, uint32_t index) {
-    auto& self = *static_cast<UIPoolPage*>(user);
-    if (self.mode_ == Mode::Browse || self.mode_ == Mode::Place || self.mode_ == Mode::Pick)
-        self.showPage(static_cast<uint8_t>(index));
-    else
-        UINavigator::instance().headerTabs().setActive(self.page_);
-}
-
 void UIPoolPage::onInput(const InputEvent& event) {
     if (sheet_.open())
         return;
@@ -888,7 +877,21 @@ void UIPoolPage::onInput(const InputEvent& event) {
             pickTrack(static_cast<uint8_t>((track_ + event.steps() % 16 + 16) % 16));
         else if (mode_ == Mode::Browse || mode_ == Mode::Place || mode_ == Mode::Pick)
             focus(focus_ + event.steps());
+    } else if (event.isSelect()) {
+        onEdit();  // Select on the list is EDIT; the picker and the other modes have no Select
     }
+}
+
+// EDIT: the focused Voice becomes the cursor Voice and Voice -> Osc opens on it.
+bool UIPoolPage::canEdit() const {
+    return mode_ == Mode::Browse && !sheet_.open() && ready() && occupied(focus_);
+}
+bool UIPoolPage::onEdit() {
+    if (!canEdit())
+        return false;
+    cursor_pending_ = true;
+    syncCursor();
+    return UINavigator::instance().openModeTab(UiMode::Voice, modetab::kVoiceOsc);
 }
 
 std::array<Softkey, NUM_SOFTKEYS> UIPoolPage::getSoftkeys() {
@@ -1000,7 +1003,6 @@ std::array<Softkey, NUM_SOFTKEYS> UIPoolPage::getSoftkeys() {
         default:
             break;
     }
-    keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
     const bool empty_known = known(focus_) && !occupied(focus_);
     if (empty_known)
         keys[1] = {"Import...",
@@ -1032,7 +1034,10 @@ std::array<Softkey, NUM_SOFTKEYS> UIPoolPage::getSoftkeys() {
                count_ >= kSlots ? "All 128 slots are in use" : "Focus a sound first"};
     keys[3] = {"Copy/Move...", [this] { setMode(Mode::Place); }, have, "Focus a sound first"};
     keys[4] = {"Rename...", [this] { openSheet(Sheet::Rename); }, have, "Focus a sound first"};
-    keys[5] = {"Presets", [] { UINavigator::instance().push(createPresetsPage()); }};
+    // The Pool has eight pages of sixteen; the label names the one showing.
+    char page[16];
+    std::snprintf(page, sizeof(page), "Page %u/%u", page_ + 1u, static_cast<unsigned>(kPages));
+    keys[0] = {page, [this] { showPage(static_cast<uint8_t>(page_ + 1)); }};
     return keys;
 }
 
@@ -1041,7 +1046,6 @@ std::array<Softkey, NUM_SOFTKEYS> UIPoolPage::getShiftedSoftkeys() {
         return getSoftkeys();
     std::array<Softkey, NUM_SOFTKEYS> keys{};
     const bool room = ready() && count_ < kSlots;
-    keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
     keys[1] = {
         "New Keys...", [this] { openSheet(Sheet::NewKeys); }, room, "All 128 slots are in use"};
     keys[2] = {

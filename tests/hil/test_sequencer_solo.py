@@ -38,7 +38,7 @@ def test_solo_silences_other_tracks_and_unsolo_restores(
     assert min(_peak(daisy)) > 100
     esp.home()
     esp.track(0)
-    esp.open_menu("Sequencer")
+    esp.open_mode("Sequence", "Steps")
     esp.wait_state(seqready=1, seqplaying=1)
     # Solo is sticky across page visits: start from none.
     esp.page("SOLO", 0)

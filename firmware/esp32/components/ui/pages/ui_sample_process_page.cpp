@@ -3,6 +3,7 @@
 #include <esp_random.h>
 
 #include "inter_mcu.h"
+#include "ui/current_cursor.h"
 #include "ui/current_sample.h"
 #include "ui/sample_process_model.h"
 #include "ui/ui_navigator.h"
@@ -81,6 +82,8 @@ const char* error(uint8_t code) {
             return "Save failed. The edited sample is still available in RAM.";
     }
 }
+uint8_t s_process_zone = 0;  // the zone Sample -> Process acts on (set by the Voice maps)
+
 class SampleProcessPage : public UIPage {
    public:
     SampleProcessPage(uint8_t voice, uint32_t voice_id, uint8_t zone) {
@@ -88,8 +91,27 @@ class SampleProcessPage : public UIPage {
         address_.voice_id = voice_id;
         address_.zone = zone;
     }
+    // Sample -> Process: acts on the cursor Voice and the zone last chosen on its map.
+    SampleProcessPage() : follow_cursor_(true) { bindCursor(); }
     const char* name() const override { return "Process sample"; }
+    void onTrackChanged() override {
+        if (!follow_cursor_ || !root_)
+            return;
+        const CursorObject& voice = getCurrentVoice();
+        if (voice.slot == address_.voice && voice.id == address_.voice_id)
+            return;
+        bindCursor();
+        valid_ = false;
+        status_ = SampleProcessStatusMessage{};
+        accepted_read_id_ = 0;
+        if (has_voice_)
+            read();
+        render();
+        UINavigator::instance().refreshSoftkeys();
+    }
     void onEnter(lv_obj_t* parent) override {
+        if (follow_cursor_)
+            bindCursor();
         root_ = lv_obj_create(parent);
         ui_theme_apply_container_style(root_, false);
         lv_obj_set_size(root_, UI_CONTENT_WIDTH, UI_CONTENT_HEIGHT);
@@ -99,7 +121,8 @@ class SampleProcessPage : public UIPage {
         lv_obj_set_pos(label_, UI_MARGIN_X, UI_PADDING_LARGE);
         lv_obj_set_width(label_, UI_CONTENT_WIDTH - 2 * UI_MARGIN_X);
         valid_ = false;
-        read();
+        if (has_voice_)
+            read();
         timer_ = lv_timer_create(
             [](lv_timer_t* t) {
                 static_cast<SampleProcessPage*>(lv_timer_get_user_data(t))->service();
@@ -125,7 +148,6 @@ class SampleProcessPage : public UIPage {
             keys[5] = {"Confirm", [this] { nameSheetConfirm(sheet_); }};
             return keys;
         }
-        keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
         keys[1] = {"Operation -",
                    [this] {
                        op_ = nextOperation(op_, -1);
@@ -160,7 +182,8 @@ class SampleProcessPage : public UIPage {
             keys[1] = {"Waveform",
                        [this] {
                            setCurrentSampleId(status_.sample_id);
-                           UINavigator::instance().push(createSampleEditPage());
+                           UINavigator::instance().openModeTab(UiMode::Sample,
+                                                               modetab::kSampleEdit);
                        },
                        ready(),
                        "Waiting / processing"};
@@ -230,7 +253,18 @@ class SampleProcessPage : public UIPage {
         }
         render();
     }
+    void bindCursor() {
+        const CursorObject& voice = getCurrentVoice();
+        has_voice_ = voice.valid();
+        address_.voice = has_voice_ ? voice.slot : 0;
+        address_.voice_id = has_voice_ ? voice.id : 0;
+        address_.zone = s_process_zone;
+    }
     void service() {
+        if (!has_voice_) {
+            render();
+            return;
+        }
         const uint32_t now = lv_tick_get();
         mutation_.Check(now);
         SampleProcessStatusMessage s;
@@ -255,6 +289,11 @@ class SampleProcessPage : public UIPage {
         render();
     }
     void render() {
+        if (!has_voice_) {
+            if (label_ && std::strcmp(lv_label_get_text(label_), kNoVoice))
+                lv_label_set_text(label_, kNoVoice);
+            return;
+        }
         char text[512];
         std::snprintf(
             text,
@@ -317,9 +356,19 @@ class SampleProcessPage : public UIPage {
     SampleProcessModel mutation_;
     uint8_t op_ = SAMPLE_PROCESS_NORMALIZE;
     bool valid_ = false;
+    const bool follow_cursor_ = false;
+    bool has_voice_ = true;
+    static constexpr const char* kNoVoice =
+        "No Voice selected.\n\nChoose one on Voice > Voices, then pick a zone on Voice > Map.";
 };
 }  // namespace
 std::shared_ptr<UIPage> createSampleProcessPage(uint8_t voice, uint32_t voice_id, uint8_t zone) {
     return std::make_shared<SampleProcessPage>(voice, voice_id, zone);
+}
+std::shared_ptr<UIPage> createSampleProcessTab() {
+    return std::make_shared<SampleProcessPage>();
+}
+void setSampleProcessZone(uint8_t zone) {
+    s_process_zone = zone;
 }
 }  // namespace wavex_ui

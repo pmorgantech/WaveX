@@ -254,7 +254,7 @@ TEST_F(TrackPageTest, SoftkeysAreTrackSetupOnlyAndConsoleStateKeysAreTrimmed) {
     EXPECT_STREQ(page_->name(), "Track setup");
     auto keys = page_->getSoftkeys();
     ASSERT_EQ(keys.size(), 6u);
-    EXPECT_EQ(keys[0].label, "Back");
+    EXPECT_TRUE(keys[0].label.empty());  // no Back softkey (decision 18)
     EXPECT_EQ(keys[1].label, "Assign");
     EXPECT_EQ(keys[1].role, wavex_ui::SoftkeyRole::Primary);
     EXPECT_EQ(keys[2].label, "Polyphony");
@@ -342,4 +342,12 @@ TEST_F(TrackPageTest, SelectingTheSameTrackAgainFollowsItsPresetAndFirstVoice) {
     EXPECT_EQ(wavex_ui::getCurrentVoice().slot, 4);
     EXPECT_EQ(wavex_ui::getCurrentVoice().id, 44u);
     EXPECT_EQ(wavex_ui::getCurrentPreset().slot, 3);
+}
+
+// Back is the BACK key and the header icon, never a softkey (Voice/Preset decision 18).
+TEST_F(TrackPageTest, NoBackSoftkeyOnEitherRow) {
+    for (const auto& key: page_->getSoftkeys())
+        EXPECT_NE(key.label, "Back");
+    for (const auto& key: page_->getShiftedSoftkeys())
+        EXPECT_NE(key.label, "Back");
 }

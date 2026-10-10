@@ -141,7 +141,10 @@ static void fb_label_set(lv_obj_t* label, const char* text) {
 // Applies the row chrome: fill, the selected row's left accent bar, the name
 // (FG, dim only for the ".." parent row), and the mono format/duration
 // columns. `entry` may be null for placeholder rows ("No files found...").
-static void fb_style_row(lv_obj_t* btn, const wavex_file_entry_t* entry, bool selected) {
+static void fb_style_row(const wavex_file_browser_t* browser,
+                         lv_obj_t* btn,
+                         const wavex_file_entry_t* entry,
+                         bool selected) {
     if (!btn) {
         return;
     }
@@ -174,6 +177,12 @@ static void fb_style_row(lv_obj_t* btn, const wavex_file_entry_t* entry, bool se
                 char dir_text[52];
                 snprintf(dir_text, sizeof(dir_text), "%s/", entry->name);
                 fb_label_set(name_label, dir_text);
+            } else if (browser && browser->marked_cb &&
+                       browser->marked_cb(entry, browser->marked_user_data)) {
+                // Already resident: a dot, then the name.
+                char marked_text[56];
+                snprintf(marked_text, sizeof(marked_text), "\xE2\x97\x8F %s", entry->name);
+                fb_label_set(name_label, marked_text);
             } else {
                 fb_label_set(name_label, entry->name);
             }
@@ -725,6 +734,33 @@ void wavex_file_browser_set_directory_changed_callback(wavex_file_browser_t* bro
     browser->user_data = user_data;
 }
 
+void wavex_file_browser_set_marked_callback(wavex_file_browser_t* browser,
+                                            wavex_file_marked_cb_t callback,
+                                            void* user_data) {
+    if (!browser)
+        return;
+    browser->marked_cb = callback;
+    browser->marked_user_data = user_data;
+}
+
+void wavex_file_browser_restyle(wavex_file_browser_t* browser) {
+    if (!browser || !browser->list)
+        return;
+    const uint32_t child_count = lv_obj_get_child_cnt(browser->list);
+    for (uint32_t i = 0; i < child_count; i++) {
+        lv_obj_t* btn = lv_obj_get_child(browser->list, i);
+        if (!btn || btn == browser->loading_row)
+            continue;
+        const uint32_t entry_index = (uint32_t)(uintptr_t)lv_obj_get_user_data(btn);
+        if (entry_index >= browser->entry_count)
+            continue;
+        fb_style_row(browser,
+                     btn,
+                     wavex_file_browser_get_entry(browser, entry_index),
+                     entry_index == browser->selected_index);
+    }
+}
+
 const char* wavex_file_browser_get_current_path(wavex_file_browser_t* browser) {
     if (!browser)
         return NULL;
@@ -1215,7 +1251,7 @@ static void update_file_browser_ui(wavex_file_browser_t* browser) {
             // fb_style_row() sets the row's full presentation, including the
             // displayed name (".. Parent folder", "name/" for a directory,
             // or the bare file name) - no separate text rewrite needed here.
-            fb_style_row(btn, entry, i == browser->selected_index);
+            fb_style_row(browser, btn, entry, i == browser->selected_index);
 
             // Entry index stored on the button; update_visual_selection() and
             // file_list_event_cb() read it back to map a row to its data.
@@ -1342,13 +1378,13 @@ static void update_visual_selection(wavex_file_browser_t* browser) {
                     (entry_index < browser->entry_count)
                         ? wavex_file_browser_get_entry(browser, entry_index)
                         : nullptr;
-                fb_style_row(btn, entry, false);
+                fb_style_row(browser, btn, entry, false);
             } else if (entry_index == new_index) {
                 const wavex_file_entry_t* entry =
                     (entry_index < browser->entry_count)
                         ? wavex_file_browser_get_entry(browser, entry_index)
                         : nullptr;
-                fb_style_row(btn, entry, true);
+                fb_style_row(browser, btn, entry, true);
             }
         }
         browser->styled_selected_index = new_index;

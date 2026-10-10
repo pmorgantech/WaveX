@@ -271,3 +271,11 @@ TEST_F(AllocationPageTest, SoundScopeWithoutAVoiceSendsNothing) {
     EXPECT_EQ(last_request.request_id, 0u);
     EXPECT_NE(FindLabel(page_->root(), "No Voice selected"), nullptr);
 }
+
+// Back is the BACK key and the header icon, never a softkey (Voice/Preset decision 18).
+TEST_F(AllocationPageTest, NoBackSoftkeyOnEitherRow) {
+    for (const auto& key: page_->getSoftkeys())
+        EXPECT_NE(key.label, "Back");
+    for (const auto& key: page_->getShiftedSoftkeys())
+        EXPECT_NE(key.label, "Back");
+}

@@ -98,4 +98,6 @@ class UIPresetEditPage : public UIPage {
     char context_[96]{};
 };
 std::shared_ptr<UIPage> createPresetEditPage(uint8_t slot, uint32_t id);
+/// Preset -> Edit: the editor on the cursor Preset.
+std::shared_ptr<UIPage> createPresetEditTab();
 }  // namespace wavex_ui

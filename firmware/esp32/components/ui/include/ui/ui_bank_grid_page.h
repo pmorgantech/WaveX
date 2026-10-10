@@ -61,7 +61,6 @@ class UIBankGridPage : public UIPage {
 
     static void tick(lv_timer_t*);
     static void cellClicked(lv_event_t*);
-    static void headerTab(void*, uint32_t);
     void service();
     void readNext();
     void sendRead(uint8_t slot);

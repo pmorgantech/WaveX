@@ -48,9 +48,8 @@ def test_filter_topology_preview_revert_apply_and_save(
     assert daisy.cmd("EDIT", 0)["cutoff"] == "96000"
     esp.home()
     esp.track(0)
-    esp.open_menu("Instrument")
+    esp.open_mode("Voice", "Filter")
     esp.wait_state(oscready=1, oscvalid=1)
-    esp.page("TAB", "Filter")
     esp.wait_state(editready=1, filtertopology=0)
     esp.key("SHIFT")
     esp.softkey("Apply")
@@ -96,9 +95,8 @@ def test_filter_topology_preview_revert_apply_and_save(
     state = daisy.cmd("EDIT", 0)
     assert state["topology"] == "1" and state["mode"] == "2", state
     assert state["slope"] == "1" and state["drive"] == "500", state
-    esp.open_menu("Instrument")
+    esp.open_mode("Voice", "Filter")
     esp.wait_state(oscready=1, oscvalid=1)
-    esp.page("TAB", "Filter")
     esp.wait_state(
         editready=1,
         filtertopology=1,

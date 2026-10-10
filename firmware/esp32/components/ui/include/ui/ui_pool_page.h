@@ -37,6 +37,8 @@ class UIPoolPage : public UIPage {
     void onEnter(lv_obj_t* parent) override;
     void onExit() override;
     void onInput(const InputEvent& event) override;
+    bool canEdit() const override;
+    bool onEdit() override;
     std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override;
     std::array<Softkey, NUM_SOFTKEYS> getShiftedSoftkeys() override;
     size_t consoleState(char* out, size_t cap, size_t len) override;
@@ -56,7 +58,6 @@ class UIPoolPage : public UIPage {
 
     static void tick(lv_timer_t*);
     static void cellClicked(lv_event_t*);
-    static void headerTab(void*, uint32_t);
     void service();
     void readNext();
     void sendRead(uint8_t page);

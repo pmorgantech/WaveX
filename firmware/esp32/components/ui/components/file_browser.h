@@ -49,6 +49,9 @@ typedef void (*wavex_file_selected_index_cb_t)(uint32_t file_index,
                                                const wavex_file_entry_t* entry,
                                                void* user_data);
 typedef void (*wavex_directory_changed_cb_t)(const char* path, void* user_data);
+// Whether a listed file gets the resident mark (a filled dot before its name): the
+// Samples tab's Card view marks the files that are already in sample RAM.
+typedef bool (*wavex_file_marked_cb_t)(const wavex_file_entry_t* entry, void* user_data);
 
 struct BrowserInbox;
 
@@ -80,6 +83,8 @@ typedef struct {
     wavex_file_selected_index_cb_t file_selected_index_cb;
     wavex_directory_changed_cb_t dir_changed_cb;
     void* user_data;
+    wavex_file_marked_cb_t marked_cb;
+    void* marked_user_data;
 
     // Pagination state
     uint32_t request_id;  // one outstanding page; changes on every new request
@@ -133,6 +138,14 @@ void wavex_file_browser_set_file_selected_index_callback(wavex_file_browser_t* b
 void wavex_file_browser_set_directory_changed_callback(wavex_file_browser_t* browser,
                                                        wavex_directory_changed_cb_t callback,
                                                        void* user_data);
+
+/** Marks listed files for which `callback` returns true. Takes effect on the next row
+ *  styling; call wavex_file_browser_restyle() after the answer changes. */
+void wavex_file_browser_set_marked_callback(wavex_file_browser_t* browser,
+                                            wavex_file_marked_cb_t callback,
+                                            void* user_data);
+/** Re-evaluates the marks of the rows on screen. UI task only. */
+void wavex_file_browser_restyle(wavex_file_browser_t* browser);
 
 // UI context (LVGL lock held): consume RX values, then apply and draw.
 void wavex_file_browser_process_pending_updates(wavex_file_browser_t* browser);

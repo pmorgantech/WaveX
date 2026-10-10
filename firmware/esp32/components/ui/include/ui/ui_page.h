@@ -106,6 +106,26 @@ class UIPage {
         return false;
     }
 
+    /**
+     * @brief Mode and tab navigation (Voice/Preset roadmap decisions 17-19).
+     *
+     * A mode's tab host overrides these; every other page leaves the defaults. The panel's
+     * TAB_PREV / TAB_NEXT call stepTab() on the active page, the navigator calls
+     * selectTab() to open a mode at a tab.
+     */
+    virtual bool stepTab(int /*delta*/) { return false; }
+    virtual bool selectTab(uint8_t /*index*/) { return false; }
+
+    /**
+     * @brief The EDIT key: edit what this tab is looking at (decision 17).
+     *
+     * A list tab sets the global cursor from its focused item and jumps to the mode's
+     * editor tab (UINavigator::openModeTab). canEdit() is what the EDIT LED shows:
+     * true only when onEdit() would do something right now.
+     */
+    virtual bool canEdit() const { return false; }
+    virtual bool onEdit() { return false; }
+
     lv_obj_t* root() const { return root_; }
 
    protected:

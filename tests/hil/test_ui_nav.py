@@ -1,119 +1,245 @@
-"""Page routing through injected input: menu, tabs, softkeys, Shift."""
+"""Page routing through injected input: modes, tabs, softkeys, Shift.
+
+Navigation is six lit MODE keys (SAMPLE VOICE PRESET SEQUENCE SYSTEM PLAY),
+each opening a flat row of tabs shown in the header strip. TAB_PREV /
+TAB_NEXT step the tabs (wrapping), EDIT opens the focused object's editor,
+and BACK only pops pushed sub-pages.
+"""
 
 import pytest
+from wavex_target import Esp32, TargetError
+
+
+def _tab(st):
+    """The STATE `tab` value with the console's underscores read as spaces."""
+    return st.get("tab", "-").replace("_", " ")
+
+
+def _on_tab(title):
+    return lambda have: have.replace("_", " ") == title
 
 
 @pytest.mark.esp32
-def test_menu_encoder_and_select_reach_each_group(at_home):
+def test_boot_and_home_land_on_play_perform(at_home):
     esp = at_home
-    # Sample and Voice are their panel jump keys (depth 2); Play is a card of
-    # the Play hub (depth 3: root > hub > page).
-    for item, page, depth in (
-        ("Sample", "Sample", "2"),
-        ("Play", "Play", "3"),
-        ("Voice", "Voice", "2"),
-    ):
-        st = esp.open_menu(item)
-        assert st["page"] == page, st
-        assert st["depth"] == depth, st
-        esp.home()
-        esp.wait_state(page="Main_Menu", depth="1")
+    esp.open_mode("System", "Diagnostics")
+    esp.home()
+    st = esp.wait_state(mode="Play", tab="Perform", depth="1")
+    assert st["page"] == "Play", st
+    assert "edit" in st, st
 
 
 @pytest.mark.esp32
-def test_root_has_three_mode_cards_that_open_hubs(at_home):
+def test_mode_verb_opens_each_mode_with_its_tab_row(at_home):
     esp = at_home
-    st = esp.state()
-    assert st["items"] == "5", st
-    for mode, hub in (
-        ("Browse", "Browse_hub"),
-        ("Edit", "Edit_hub"),
-        ("Play", "Play_hub"),
-    ):
-        st = esp.open_hub(mode)
-        assert st["page"] == hub and st["depth"] == "2", st
-        # Back from a hub is the root.
-        esp.key("BACK")
-        esp.wait_state(page="Main_Menu", depth="1")
-
-
-@pytest.mark.esp32
-def test_hub_cards_reach_their_pages_and_back_returns_to_the_hub(at_home):
-    esp = at_home
-    for mode, card, page in (
-        ("Browse", "Voices", "Voices"),
-        ("Browse", "Presets", "Presets"),
-        ("Browse", "Projects", "Project_Files"),
-        ("Browse", "Banks", "Banks"),
-        ("Play", "Mixer", "Mixer"),
-        ("Play", "Play", "Play"),
-        ("Edit", "Pattern", "Sequencer"),
-        ("Edit", "Track", "Track_setup"),
-    ):
-        esp.open_hub_card(mode, card)
-        esp.wait_state(page=page, depth="3")
-        esp.key("BACK")
-        esp.wait_state(page=f"{mode}_hub", depth="2")
+    for mode, tabs in Esp32.MODE_TABS.items():
+        st = esp.open_mode(mode)
+        assert st["page"] == mode, st
+        assert st["depth"] == "1", st
+        assert esp.tab_titles(st) == tabs, (mode, esp.tab_titles(st))
+        for title in tabs:
+            st = esp.open_mode(mode, title)
+            assert _tab(st).lower() == title.lower(), st
     esp.home()
 
 
 @pytest.mark.esp32
-def test_edit_cards_are_blocked_while_the_cursor_is_empty(at_home):
-    """Preset, Voice and Sample open the cursor's object; with none, Select
-    stays on the hub and STATE reports the card blocked."""
+def test_mode_verb_refuses_unknown_names(at_home):
     esp = at_home
-    st = esp.state()
-    if st.get("cvoice", "0") != "0" or st.get("cpreset", "0") != "0":
-        pytest.skip("the cursor already holds a Preset or Voice")
-    st = esp.open_hub_card("Edit", "Voice")
-    assert st["page"] == "Edit_hub" and st["selblocked"] == "1", st
+    with pytest.raises(TargetError, match="badmode"):
+        esp.cmd("MODE", "Nope")
+    with pytest.raises(TargetError, match="badtab"):
+        esp.cmd("MODE", "Voice", "Nope")
+
+
+@pytest.mark.esp32
+def test_removed_key_names_are_refused(at_home):
+    esp = at_home
+    for name in ("TRACK", "MIXER", "SETTINGS"):
+        with pytest.raises(TargetError, match="badkey"):
+            esp.key(name)
+
+
+@pytest.mark.esp32
+def test_mode_key_opens_the_last_tab_and_again_the_first(at_home):
+    esp = at_home
+    esp.open_mode("Sample", "Process")
+    esp.key("PLAY")
+    esp.wait_state(mode="Play")
+    esp.key("SAMPLE")
+    st = esp.wait_state(mode="Sample", tab="Process", depth="1")
+    assert st["lastkey"] == "SAMPLE", st
+    # Pressing the lit mode key again goes to the mode's first tab.
+    esp.key("SAMPLE")
+    esp.wait_state(mode="Sample", tab="Record")
     esp.home()
 
 
 @pytest.mark.esp32
-def test_back_key_pops_a_page(at_home):
+@pytest.mark.parametrize(
+    "key,mode",
+    [
+        ("SAMPLE", "Sample"),
+        ("VOICE", "Voice"),
+        ("PRESET", "Preset"),
+        ("SEQUENCE", "Sequence"),
+        ("SYSTEM", "System"),
+        ("PLAY", "Play"),
+    ],
+)
+def test_each_mode_key_reaches_its_mode(at_home, key, mode):
     esp = at_home
-    esp.open_menu("Play")
+    esp.key(key)
+    st = esp.wait_state(mode=mode, depth="1")
+    assert st["page"] == mode, st
+    assert st["lastkey"] == key, st
+    assert esp.tab_titles(st) == Esp32.MODE_TABS[mode], st
+    esp.home()
+
+
+@pytest.mark.esp32
+def test_tab_keys_step_and_wrap(at_home):
+    esp = at_home
+    tabs = Esp32.MODE_TABS["Play"]
+    esp.open_mode("Play", tabs[0])
+    for title in tabs[1:]:
+        esp.key("TAB_NEXT")
+        esp.wait_state(mode="Play", tab=_on_tab(title))
+    esp.key("TAB_NEXT")  # wraps to the first tab
+    esp.wait_state(tab=_on_tab(tabs[0]))
+    esp.key("TAB_PREV")  # and back to the last
+    esp.wait_state(tab=_on_tab(tabs[-1]))
+    esp.home()
+
+
+@pytest.mark.esp32
+def test_tab_chips_report_geometry_and_are_tappable(at_home):
+    esp = at_home
+    st = esp.open_mode("Sample", "Record")
+    assert _tab(st) == "Record", st
+    st = esp.select_tab("Samples")
+    assert _tab(st) == "Samples", st
+    # Through the header strip itself, by touch.
+    x, y = (int(v) for v in st["tab2xy"].split(","))
+    esp.tap(x, y)
+    esp.wait_state(tab="Edit")
+    esp.select_tab("Process")
+    esp.home()
+
+
+@pytest.mark.esp32
+def test_back_at_a_mode_root_does_nothing(at_home):
+    esp = at_home
+    for mode in Esp32.MODES:
+        before = esp.open_mode(mode)
+        esp.key("BACK")
+        st = esp.wait_state(lastkey="BACK")
+        assert st["mode"] == mode and st["depth"] == "1", st
+        assert _tab(st) == _tab(before), (before, st)
+    esp.home()
+
+
+@pytest.mark.esp32
+def test_back_key_pops_a_pushed_sub_page(at_home):
+    esp = at_home
+    esp.open_mode("Sequence", "Patterns")
+    esp.wait_state(slotready=1)
+    esp.softkey("Files")
+    esp.wait_state(page="Pattern_Files", depth="2")
     esp.key("BACK")
-    esp.wait_state(page="Main_Menu", depth="1")
+    st = esp.wait_state(page="Sequence", depth="1")
+    assert st["mode"] == "Sequence" and _tab(st) == "Patterns", st
+    esp.home()
+
+
+@pytest.mark.esp32
+def test_no_page_has_a_back_softkey(at_home):
+    esp = at_home
+    for mode, tabs in Esp32.MODE_TABS.items():
+        for title in tabs:
+            st = esp.open_mode(mode, title)
+            assert "Back" not in esp.softkeys(st), (mode, title)
+    esp.home()
+
+
+@pytest.mark.esp32
+def test_edit_key_availability_follows_the_focused_object(at_home):
+    esp = at_home
+    # Nothing to edit on the recorder.
+    st = esp.open_mode("Sample", "Record")
+    assert st["edit"] == "0", st
+    # The Voice and Preset lists edit the cursor's object when it exists.
+    cur = esp.state()
+    if cur.get("cvoice", "0") != "0":
+        esp.open_mode("Voice", "Voices")
+        esp.wait_state(poolready=1)
+        assert esp.state()["edit"] == "1"
+    if cur.get("cpreset", "0") != "0":
+        esp.open_mode("Preset", "Presets")
+        esp.wait_state(presetready=1)
+        assert esp.state()["edit"] == "1"
+    # The working Pattern's slot is always used.
+    esp.open_mode("Sequence", "Patterns")
+    esp.wait_state(slotready=1)
+    assert esp.state()["edit"] == "1"
+    esp.home()
+
+
+@pytest.mark.both
+@pytest.mark.sdcard
+def test_edit_is_available_on_a_resident_sample(at_home, daisy, sample_path):
+    esp = at_home
+    daisy.reset_samples()
+    esp.open_mode("Sample", "Samples")
+    esp.page("VIEW", "Memory")
+    esp.wait_state(samples="Memory")
+    daisy.load_sample(7101, sample_path, timeout=30.0)
+    esp.wait_state(timeout=30.0, rows=lambda n: int(n) > 0, edit="1")
+    daisy.reset_samples()
+    esp.home()
 
 
 @pytest.mark.esp32
 def test_softkeys_are_reported_with_geometry_and_tappable(at_home):
     esp = at_home
-    st = esp.open_menu("Sample")
+    esp.open_mode("Sample", "Samples")
+    esp.page("VIEW", "Memory")
+    st = esp.wait_state(samples="Memory")
     keys = esp.softkeys(st)
-    assert "Back" in keys, keys
-    idx, enabled, pt = keys["Back"]
-    assert enabled and pt and pt[0] > 0 and pt[1] > 0
-    # Tapping the on-screen Back through the synthetic touch indev pops the
-    # page exactly as a finger would.
-    esp.softkey("Back", st)
-    esp.wait_state(page="Main_Menu", depth="1")
+    assert "Memory" in keys, keys
+    idx, enabled, pt = keys["Memory"]
+    assert idx == 0 and enabled and pt and pt[0] > 0 and pt[1] > 0
+    # Tapping the on-screen toggle through the synthetic touch indev flips
+    # the view exactly as a finger would; the label names the view showing.
+    esp.softkey("Memory", st)
+    st = esp.wait_state(samples="Card")
+    assert "Card" in esp.softkeys(st), st
+    esp.softkey("Card", st)
+    esp.wait_state(samples="Memory")
+    esp.home()
 
 
 @pytest.mark.esp32
 def test_tab_host_reports_and_switches_tabs(at_home):
     esp = at_home
-    st = esp.open_menu("Sample")
-    assert st["tab"] == "Manage", st
-    titles = [st.get(f"tab{i}") for i in range(4)]
-    assert titles == ["Manage", "Browse", "Edit", "Record"], titles
-    esp.page("TAB", "Browse")
-    st = esp.wait_state(tab="Browse")
-    # And through the tab bar itself, by touch.
-    x, y = (int(v) for v in st["tab2xy"].split(","))
-    esp.tap(x, y)
-    esp.wait_state(tab="Edit")
+    st = esp.open_mode("Voice", "Voices")
+    assert esp.tab_titles(st) == Esp32.MODE_TABS["Voice"], st
+    st = esp.select_tab("Env")
+    assert st["mode"] == "Voice", st
+    st = esp.select_tab("osc")  # titles are case-insensitive
+    assert _tab(st) == "Osc", st
+    esp.home()
 
 
 @pytest.mark.esp32
 def test_shift_is_a_sticky_modifier(at_home):
     esp = at_home
-    esp.open_menu("Sample")  # Sample Manager has a shifted row (Track -/+)
+    esp.open_mode("Sample", "Samples")
+    esp.page("VIEW", "Memory")
+    esp.wait_state(samples="Memory")
     esp.key("SHIFT")
     st = esp.wait_state(shift="1")
-    assert "Track -" in esp.softkeys(st), st
+    assert "Up" in esp.softkeys(st), st  # the Memory view's Shift row
     esp.key("SHIFT")
     esp.wait_state(shift="0")
 

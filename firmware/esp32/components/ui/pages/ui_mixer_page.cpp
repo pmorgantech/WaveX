@@ -7,6 +7,7 @@
 #include "inter_mcu.h"
 #include "ui/current_track.h"
 #include "ui/mixer_solo.h"
+#include "ui/scene_snapshots.h"
 #include "ui/ui_navigator.h"
 #include "ui_controls.h"
 
@@ -85,8 +86,6 @@ constexpr int kYLevel = kYMs - kMsGap - kLevelH;             // 497
 constexpr int kFaderBottom = kYLevel - kRowGap;              // 491
 constexpr int kHFader = kFaderBottom - kYFader;              // 397
 constexpr int kHFaderMaster = kFaderBottom - kYFaderMaster;  // 453
-
-const char* const kHalves[2] = {"Tracks 1-8", "Tracks 9-16"};
 
 void styleFader(lv_obj_t* slider) {
     lv_obj_set_style_bg_color(slider, UI_COLOR_CARD_ALT, LV_PART_MAIN);
@@ -282,7 +281,7 @@ void UIMixerPage::onEnter(lv_obj_t* parent) {
     // single call here is enough to keep the cheap local reads in render()
     // current - no per-tick binding traffic.
     inter_mcu_request_track_binding(0xFF);
-    UINavigator::instance().headerTabs().set(kHalves, 2, first_ ? 1u : 0u, headerTab, this);
+    scenes_.reset(alive_, lv_tick_get());
     timer_ = lv_timer_create(tick, 50, this);
     service();
 }
@@ -331,6 +330,7 @@ void UIMixerPage::service() {
         if (inter_mcu_send_project_op(request) == ESP_OK)
             solo_sync_ = false;
     }
+    scenes_.service(alive_, lv_tick_get());
     if (alive_ && lv_tick_elaps(meter_sub_at_) >= 1000 &&
         inter_mcu_send_mix_op(MIX_OP_SUB_METERS, 0, 0) == ESP_OK)
         meter_sub_at_ = lv_tick_get();
@@ -374,7 +374,7 @@ void UIMixerPage::onTrackChanged() {
     if (first != first_) {
         first_ = first;
         reset();
-        UINavigator::instance().headerTabs().setActive(first_ ? 1u : 0u);
+        UINavigator::instance().refreshSoftkeys();
     }
     select(getCurrentTrack() - first_);
 }
@@ -431,13 +431,6 @@ void UIMixerPage::page() {
     reset();
     select(selected_);
     service();
-}
-void UIMixerPage::headerTab(void* user, uint32_t index) {
-    auto& page = *static_cast<UIMixerPage*>(user);
-    const uint8_t want = index ? 8 : 0;
-    if (want != page.first_)
-        page.page();
-    UINavigator::instance().headerTabs().setActive(index);
 }
 void UIMixerPage::event(lv_event_t* e) {
     auto& strip = *static_cast<Strip*>(lv_event_get_user_data(e));
@@ -536,14 +529,30 @@ void UIMixerPage::render() {
         state(strip.solo, LV_STATE_CHECKED, mixerSolo.Contains(track(i)));
         state(strip.solo, LV_STATE_DISABLED, !alive_);
     }
-    text(hint_,
-         !alive_
-             ? "Audio engine disconnected"
-             : (pan_focus_ ? "Pan / balance: turn encoder or use - / +"
-                           : "Level: drag and release fader, or turn encoder for 0.5 dB steps"));
+    // The hint line carries the Scene chooser: the slot showing and what the last Scene
+    // operation said (Store / Recall / Clear are on the Shift row).
+    const uint32_t now = lv_tick_get();
+    char scene[40], line[200];
+    scenes_.describe(scene, sizeof(scene), now);
+    const char* base = pan_focus_
+                           ? "Pan / balance: turn encoder or use - / +"
+                           : "Level: drag and release fader, or turn encoder for 0.5 dB steps";
+    if (scenes_.message()[0])
+        std::snprintf(line, sizeof(line), "%s   |   %s", scene, scenes_.message());
+    else if (scenes_.confirmed(now) && scenes_.status().busy)
+        std::snprintf(line,
+                      sizeof(line),
+                      "%s   |   Scene %u queued: waiting for the next bar; Stop cancels.",
+                      scene,
+                      scenes_.status().queued_scene + 1u);
+    else
+        std::snprintf(line, sizeof(line), "%s   |   %s", scene, base);
+    text(hint_, !alive_ ? "Audio engine disconnected" : line);
     uint32_t soft = selected_ | (static_cast<uint32_t>(first_) << 4) | (pan_focus_ ? 256u : 0u) |
                     (alive_ ? 512u : 0u) | (strips_[selected_].model.Ready() ? 1024u : 0u) |
-                    (mixerSolo.Active() ? 2048u : 0u);
+                    (mixerSolo.Active() ? 2048u : 0u) | (scenes_.ready(now) ? 4096u : 0u) |
+                    (scenes_.used() ? 8192u : 0u) | (scenes_.pending() ? 16384u : 0u) |
+                    (static_cast<uint32_t>(scenes_.slot()) << 16);
     if (soft_state_ != soft) {
         soft_state_ = soft;
         UINavigator::instance().refreshSoftkeys();
@@ -552,8 +561,11 @@ void UIMixerPage::render() {
 std::array<Softkey, NUM_SOFTKEYS> UIMixerPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
     const bool ready = alive_ && strips_[selected_].model.Ready();
-    keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
-    keys[1] = {"Track", [] { UINavigator::instance().jumpToRoot(RootGroup::Track); }};
+    // Slot 0: the half of the Tracks showing; a press shows the other.
+    keys[0] = {first_ ? "Tracks 9-16" : "Tracks 1-8", [this] { page(); }};
+    keys[1] = {"Tracks", [] {
+                   UINavigator::instance().openModeTab(UiMode::Sequence, modetab::kSequenceTracks);
+               }};
     keys[2] = {
         "Clear solos", [this] { clearSolos(); }, alive_ && mixerSolo.Active(), "No solo active"};
     keys[3] = {pan_focus_ ? "Pan -" : "Level -", [this] { adjust(-1); }, ready, "Reading settings"};
@@ -561,9 +573,58 @@ std::array<Softkey, NUM_SOFTKEYS> UIMixerPage::getSoftkeys() {
     keys[5] = {"Master", [this] { select(8); }, true, "", false, SoftkeyRole::Primary};
     return keys;
 }
+// Scenes are Mixer snapshots (decision 20): Store and Recall the mix in the chosen slot.
+// The slot chooser is Slot -/+ here and the second encoder; the hint line names it.
+std::array<Softkey, NUM_SOFTKEYS> UIMixerPage::getShiftedSoftkeys() {
+    std::array<Softkey, NUM_SOFTKEYS> keys{};
+    const uint32_t now = lv_tick_get();
+    const bool ready = scenes_.ready(now);
+    keys[0] = {scenes_.armed() == WaveX::Protocol::SCENE_STORE ? "Confirm store" : "Store",
+               [this] { sceneOp(0); },
+               ready,
+               "Waiting for Scene status",
+               false,
+               SoftkeyRole::Primary};
+    keys[1] = {"Recall",
+               [this] { sceneOp(1); },
+               ready && scenes_.used(),
+               "Select an occupied Scene; wait for any queued recall"};
+    keys[2] = {"Slot -",
+               [this] { stepScene(-1); },
+               !scenes_.pending() && scenes_.slot() > 0,
+               "First Scene"};
+    keys[3] = {"Slot +",
+               [this] { stepScene(1); },
+               !scenes_.pending() && scenes_.slot() + 1 < SceneSnapshots::kSlots,
+               "Last Scene"};
+    keys[4] = {scenes_.armed() == WaveX::Protocol::SCENE_CLEAR ? "Confirm clear" : "Clear",
+               [this] { sceneOp(2); },
+               ready && scenes_.used(),
+               "Select an occupied Scene"};
+    keys[4].role = SoftkeyRole::Destructive;
+    return keys;
+}
+void UIMixerPage::sceneOp(int which) {
+    const uint32_t now = lv_tick_get();
+    if (which == 0)
+        scenes_.store(now);
+    else if (which == 1)
+        scenes_.recall(now);
+    else
+        scenes_.clear(now);
+    render();
+    UINavigator::instance().refreshSoftkeys();
+}
+void UIMixerPage::stepScene(int delta) {
+    scenes_.step(delta);
+    render();
+    UINavigator::instance().refreshSoftkeys();
+}
 void UIMixerPage::onInput(const InputEvent& event) {
     if (event.type == InputType::EncoderRight || event.type == InputType::EncoderLeft)
         adjust(event.steps());
+    else if (event.type == InputType::EncoderUp || event.type == InputType::EncoderDown)
+        stepScene(event.steps() > 0 ? 1 : -1);  // the second encoder chooses the Scene slot
     else if (event.type == InputType::EncoderClick || event.type == InputType::ButtonPress) {
         pan_focus_ = selected_ != 8 && !pan_focus_;
         render();
@@ -577,11 +638,37 @@ size_t UIMixerPage::consoleState(char* out, size_t cap, size_t len) {
     len = AppendKvInt(out, cap, len, "mixgain", model.State().gain);
     len = AppendKvInt(out, cap, len, "mixpan", model.State().pan);
     len = AppendKvInt(out, cap, len, "mixmute", model.State().mute);
+    const uint32_t now = lv_tick_get();
+    const auto& scene = scenes_.status();
+    len = AppendKvInt(out, cap, len, "scene", scenes_.slot() + 1);
+    len = AppendKvInt(out, cap, len, "sceneready", scenes_.ready(now));
+    len = AppendKvInt(out, cap, len, "scenevalid", scenes_.confirmed(now));
+    len = AppendKvInt(out, cap, len, "scenebusy", scene.busy);
+    len = AppendKvInt(out, cap, len, "sceneused", scene.used_mask);
+    len = AppendKvInt(out, cap, len, "sceneactive", scene.active_scene);
+    len = AppendKvInt(out, cap, len, "scenequeued", scene.queued_scene);
+    len = AppendKvInt(out, cap, len, "scenecompleted", scene.completed_request_id);
+    len = AppendKvInt(out, cap, len, "sceneerror", scene.error);
     return AppendKvInt(out, cap, len, "mixsolo", mixerSolo.Active() ? mixerSolo.Track() + 1 : 0);
 }
 bool UIMixerPage::consoleCommand(const char* args, char* reply, size_t cap) {
     char field[12], extra;
     int value;
+    // SCENE <1-8> chooses the slot; SCENESTORE / SCENERECALL / SCENECLEAR act on it (a
+    // replace or clear is two presses, as on the panel).
+    if (args && std::sscanf(args, "SCENE %d %c", &value, &extra) == 1 && value >= 1 &&
+        value <= SceneSnapshots::kSlots) {
+        scenes_.select(value - 1);
+        render();
+        std::snprintf(reply, cap, "ok");
+        return true;
+    }
+    if (args && (!std::strcmp(args, "SCENESTORE") || !std::strcmp(args, "SCENERECALL") ||
+                 !std::strcmp(args, "SCENECLEAR"))) {
+        sceneOp(!std::strcmp(args, "SCENESTORE") ? 0 : !std::strcmp(args, "SCENERECALL") ? 1 : 2);
+        std::snprintf(reply, cap, "ok");
+        return true;
+    }
     if (!args || std::sscanf(args, "%11s %d %c", field, &value, &extra) != 2)
         return false;
     bool ok = false;

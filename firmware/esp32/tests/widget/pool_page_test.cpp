@@ -404,7 +404,7 @@ TEST_F(PoolPageTest, ImportOffersOnlyAFileForAnEmptyFocusedSlotAndCancelReturnsT
     Press(0);
 }
 
-TEST_F(PoolPageTest, AGenerationChangeRereadsBeforeCommandsAndPresetsOpenFromHere) {
+TEST_F(PoolPageTest, AGenerationChangeRereadsBeforeCommands) {
     Command("FOCUS 5");
     Sound(4, 205, "Rhodes 2", POOL_MODE_KEYS, 0);  // changed behind the view
     ++generation;
@@ -418,9 +418,62 @@ TEST_F(PoolPageTest, AGenerationChangeRereadsBeforeCommandsAndPresetsOpenFromHer
     EXPECT_TRUE(Has("poolready=0"));
     alive = true;
     Advance(5);
-    Press(5);  // Presets
-    EXPECT_EQ(wavex_ui::presets_opened, 1u);
-    wavex_ui::UINavigator::instance().pop();
+    // Presets is the PRESET mode key now, not a softkey of this page.
+    EXPECT_TRUE(page->getSoftkeys()[5].label.empty());
+}
+
+// The Pool has eight pages of sixteen; softkey 1 names the one showing and shows the next
+// (it was the header's page chips, which are Voice mode's tabs now). There is no Back.
+TEST_F(PoolPageTest, SoftkeyZeroPagesThePoolAndThereIsNoBackSoftkey) {
+    EXPECT_EQ(page->getSoftkeys()[0].label, "Page 1/8");
+    Press(0);
+    EXPECT_EQ(page->getSoftkeys()[0].label, "Page 2/8");
+    EXPECT_TRUE(Has("poolpage=2")) << State();
+    for (unsigned i = 0; i < 7; ++i)
+        Press(0);
+    EXPECT_EQ(page->getSoftkeys()[0].label, "Page 1/8");  // wraps
+    for (const auto& key: page->getSoftkeys())
+        EXPECT_NE(key.label, "Back");
+    for (const auto& key: page->getShiftedSoftkeys())
+        EXPECT_NE(key.label, "Back");
+}
+
+// EDIT on the Voices list (decision 17): the focused Voice becomes the cursor Voice and
+// Voice -> Osc opens. Select does the same, and nothing else on this page claims Select.
+TEST_F(PoolPageTest, EditSetsTheCursorVoiceAndOpensTheOscTab) {
+    unsigned opened = 0;
+    wavex_ui::UINavigator::instance().setModeFactory(wavex_ui::UiMode::Voice, [&opened] {
+        ++opened;
+        return std::make_shared<Root>();
+    });
+    Command("FOCUS 5");
+    ASSERT_TRUE(page->canEdit());
+    EXPECT_TRUE(page->onEdit());
+    EXPECT_EQ(opened, 1u);
+    EXPECT_EQ(wavex_ui::getCurrentVoice().slot, 4);
+    EXPECT_EQ(wavex_ui::getCurrentVoice().id, 105u);
+    EXPECT_EQ(wavex_ui::UINavigator::instance().activeMode(), wavex_ui::UiMode::Voice);
+    // The mode replaced the stack; put the page back for TearDown.
+    page = std::make_shared<wavex_ui::UIPoolPage>();
+    wavex_ui::UINavigator::instance().push(page);
+    Advance(10);
+    Command("FOCUS 18");
+    Advance(10);  // the second page of the Pool is read
+    wavex_ui::InputEvent select{};
+    select.type = wavex_ui::InputType::ButtonPress;
+    select.source_id = static_cast<uint8_t>(wavex_ui::PanelKey::NavAPush);
+    page->onInput(select);
+    EXPECT_EQ(opened, 2u);
+    EXPECT_EQ(wavex_ui::getCurrentVoice().slot, 17);
+    page = std::make_shared<wavex_ui::UIPoolPage>();
+    wavex_ui::UINavigator::instance().push(page);
+}
+
+// An empty slot has nothing to edit: EDIT is unavailable (its LED stays dark).
+TEST_F(PoolPageTest, EditIsUnavailableOnAnEmptySlot) {
+    Command("FOCUS 3");
+    EXPECT_FALSE(page->canEdit());
+    EXPECT_FALSE(page->onEdit());
 }
 
 // The Preset pages reuse the grid to pick a Voice (Voice/Preset roadmap Stage 6b).

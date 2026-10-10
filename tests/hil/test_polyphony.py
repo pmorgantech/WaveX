@@ -9,14 +9,14 @@ from test_sequencer_tracks import _loop
 
 
 def _poly(esp, scope, **expected):
-    esp.open_menu("Project")
+    esp.open_mode("Sequence", "Tracks")
     esp.page("SELECT", 1)
     esp.wait_state(trackready=1, track=0)
     if scope == 0:
         # The Voice's own cap moved to the Voice editor (Stage 7b): selecting
         # the Track moved the cursor to its Voice, and Shift > Polyphony there
         # edits the current Voice. The Track override stays on Track setup.
-        esp.open_menu("Voice")
+        esp.open_mode("Voice", "Osc")
         esp.key("SHIFT")
         esp.wait_state(shift=1)
     esp.softkey("Polyphony")

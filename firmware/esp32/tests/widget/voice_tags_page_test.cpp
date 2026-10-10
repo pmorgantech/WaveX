@@ -176,3 +176,11 @@ TEST_F(VoiceTagsPageTest, CursorMoveReReadsTheNewVoiceAndStaleEchoIsRejected) {
     EXPECT_EQ(mutations[0].voice_id, 111u);
     EXPECT_EQ(mutations[0].tags, 0x02);
 }
+
+// Back is the BACK key and the header icon, never a softkey (Voice/Preset decision 18).
+TEST_F(VoiceTagsPageTest, NoBackSoftkeyOnEitherRow) {
+    for (const auto& key: page->getSoftkeys())
+        EXPECT_NE(key.label, "Back");
+    for (const auto& key: page->getShiftedSoftkeys())
+        EXPECT_NE(key.label, "Back");
+}

@@ -93,7 +93,7 @@ def test_full_kit_and_pad_pattern_round_trip(
     assert daisy.tracks()[1] == preserved
     bindings = daisy.tracks()
 
-    esp.open_menu("Sequencer")
+    esp.open_mode("Sequence", "Steps")
     esp.wait_state(seqready=1)
     _files(esp)
     _new(esp)

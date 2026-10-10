@@ -136,13 +136,22 @@ maximum — `WAVEX_TCA8418_ROWS/COLUMNS` follow the panel PCB, not this table):
 |---|---|---|
 | Softkeys | `SOFT1`…`SOFT6`, directly under the screen's six softkey buttons | one each (dim = defined, bright = latched/active state) |
 | Modifier | `SHIFT` | one (mirrors the header chip) |
-| Menu jumps | `SAMPLE`, `PLAY`, `INSTRUMENT`, `TRACK`, `MIXER`, `SETTINGS` — the root groups of `ui-architecture.md` "Navigation structure" | one each (lit = the active root group) |
+| Modes | `SAMPLE`, `VOICE`, `PRESET`, `SEQUENCE`, `SYSTEM`, `PLAY`, in panel order — the modes of `ui-architecture.md` "Navigation structure" | one each (lit = the open mode) |
+| Tabs | `TAB_PREV`, `TAB_NEXT` | — |
+| Edit | `EDIT` | one (lit when EDIT would do something on the current tab) |
 | Navigation | `BACK`, `NAV_A_PUSH` (Select), `NAV_B_PUSH` | — |
 | Track | `TRACK_PREV`, `TRACK_NEXT` | — |
 | Transport | `PLAY_STOP`, `REC` | one each (`PLAY_STOP` lit while playing; `REC` lit while a sequencer record mode is armed) |
 | Pads | `PAD1`…`PAD16` (Phase 2 pad grid; wire now, semantics later) | one each |
 
-That is 37 keys and 31 LEDs, inside `WAVEX_LED_CHANNELS` with room spare.
+That is 40 keys and 32 LEDs, inside `WAVEX_LED_CHANNELS` with room spare.
+The six mode keys reuse the six former jump-key matrix positions; `TAB_PREV`,
+`TAB_NEXT` and `EDIT` take free positions, and `EDIT`'s LED uses a spare channel
+on the first LED chip. All nine positions and the channel are **provisional**
+until the panel PCB exists. The one key-map table, and the LED channel map, live
+in `hardware_config.h` (the `WAVEX_KEYCODE_MODE_*`, `WAVEX_KEYCODE_TAB_*` and
+`WAVEX_KEYCODE_EDIT` entries and `WAVEX_LED_CH_EDIT`); this document carries no
+values.
 `hardware_config.h` sizes (`WAVEX_LED_CHANNELS`, rows/columns) follow the
 final panel PCB, not this table.
 
@@ -177,7 +186,7 @@ panel_task (prio 5, 2 ms delay + I/O)            keypad_task (existing → INT-d
 │      │                                └──► InputDispatcher::post()
 │      │                                      │
 │      └─► UI task: processAll() first, then capture + processPolled() under LVGL
-│              ├─ global keys: SHIFT, BACK, SOFTn, menu jumps, TRACK±, transport
+│              ├─ global keys: SHIFT, BACK, SOFTn, mode keys, TAB±, EDIT, TRACK±, transport
 │              └─ page: UIPage::onInput() / pot bindings
 │
 └─ ◄── LED frame (locked value mailbox) ◄── PanelLeds (UI-task-owned model)
@@ -226,10 +235,12 @@ unchanged text does not invalidate widgets. No worker retains page pointers.
 | Key | Behaviour |
 |---|---|
 | `SHIFT` | Unchanged: latched, sticky, header chip; SHIFT LED mirrors `isShifted()`. |
-| `BACK` | Unchanged: `UINavigator::pop()`, root stays put. |
+| `BACK` | `UINavigator::pop()`: pops a pushed sub-page (picker, dialog, editor opened from a list) and never leaves the mode; nothing happens at a mode's root. The header Back icon sends the same event. A page that blocks leaving refuses it through `canLeave()`. |
 | `SOFT1..6` | `SoftkeyBar::press(n)`: fires the active page's softkey *n*, honouring the shifted row exactly as a touch on that button does (calls `notifySoftkeyUsed()`). Reuses the deferred-callback path touch uses, so ordering relative to touch is identical. |
-| Menu jumps | `UINavigator::jumpToRoot(group)`: pop to the root screen, push the group. The jump keys' legends and destinations are unchanged by the Browse / Edit / Play root; the Track key opens Track setup. No state is preserved across a jump — that is what makes it predictable. The lit jump LED is the group at the bottom of the stack. |
-| `NAV_A_PUSH` | `BUTTON_SELECT` semantics (page-handled, as today). |
+| Mode keys | `UINavigator::selectMode(mode)`: replace the whole navigation stack with the mode's tab host, at the tab last used in that mode. Pressing the lit key again opens the first tab and drops pushed sub-pages. The lit mode LED is `UINavigator::activeMode()`. |
+| `TAB_PREV/NEXT` | Step the open mode's tabs and wrap. Ignored on a pushed sub-page (no strip is shown) and refused by a tab that cannot be left. Never forwarded to a page. |
+| `EDIT` | Global: on a list tab it sets the cursor from the focused item and opens the mode's editor tab; on the Play tabs it opens Preset -> Edit for the current Track's Preset. Per-tab table in `ui-architecture.md` "EDIT key". Does nothing where `canEdit()` is false. |
+| `NAV_A_PUSH` | `BUTTON_SELECT` semantics (page-handled); on the EDIT lists it does what EDIT does where Select had no other meaning. |
 | `TRACK_PREV/NEXT` | Change the shared selected Track (`ui/current_track.h`); the header chip updates on every page. |
 | `PLAY_STOP` | Global transport (Stage 7a): starts the sequencer (MSG_SEQ_TRANSPORT PLAY, with the session settings of the newest sequencer page the Daisy sent; it asks for one and starts when it lands if none is fresh) when stopped, and stops it when the Daisy reports it playing, from any page. Never forwarded to a page. Does nothing while the backend link is down. Its LED shows the transport state (lit while playing). |
 | `REC` | Global sequencer record (Stage 7b, decision 15 in `voice-preset-roadmap.md`): from any page it arms live recording on the current Track, or disarms a record mode that is already on. It sends the Notes page's two messages (a record target on the current Track, then the input mode, live record or play) with the session settings of the newest sequencer page the Daisy sent, asking for one and acting when it lands if none is fresh, as `PLAY_STOP` does. Never forwarded to a page. Does nothing while the backend link is down or a Song is playing (read-only). Sampling's Record is a control on the Sample pages, not this key. Its LED shows the armed record mode on every page. |
@@ -265,7 +276,9 @@ cancellation and reconnects. They do not establish the RV112FF waveform.
 Driven entirely from navigator/page state — no page sets an LED directly:
 
 - `SHIFT` LED = `isShifted()`.
-- Jump LEDs: the active root group bright, others off.
+- Mode LEDs: the open mode bright, others off.
+- `EDIT` LED: bright when the live tab (or its mode's fallback) reports `canEdit()`.
+- `TAB_PREV`/`TAB_NEXT` have no LED.
 - Softkey LEDs: defined softkey dim, undefined off; a page may mark one
   softkey `active` → bright when enabled. The explicit `Softkey::active`
   flag currently covers Play Latch and Sequencer Play/Stop.
@@ -276,7 +289,7 @@ Driven entirely from navigator/page state — no page sets an LED directly:
 ### 4.6 Diagnostics, console, tests
 
 - **Diagnostics → Panel** shows keypad mapping and LED tests/status.
-- **Settings → Pots** shows raw wipers, decoded angle/validity, ADC errors and
+- **System → Pots** shows raw wipers, decoded angle/validity, ADC errors and
   per-pot calibration. Select a pot, Start, turn twice to capture ranges, Verify,
   then turn clockwise through a full revolution and Save. Cancel leaves the
   previous calibration intact. Disable persists the disabled state.
@@ -309,13 +322,13 @@ Driven entirely from navigator/page state — no page sets an LED directly:
 | # | Stage | Host-verifiable | Bench |
 |---|---|---|---|
 | 0 | **Pin reconciliation** — `pin_config.h` rewritten against the WIFI6 header; CD74HC4067 removed; MIDI pins moved; per-encoder direction flags. *Done 2026-09-05.* | compiles | clockwise is forward on every page |
-| 1 | **`PanelKey` / `PanelLed` model + key map** — enum, table in `hardware_config.h`, `InputEvent` extensions, `KEY <name>` console verb, dispatcher handling for `SOFTn`, jumps, `TRACK±`; `SoftkeyBar::press(n)`; `UINavigator::jumpToRoot()`. The dead `focusNext/pressFocused` deleted. *Done 2026-09-05.* | HIL: jumps, softkeys via key, Shift row (`test_panel_keys.py`) | keycode → key on the Diagnostics ▸ Panel tab |
+| 1 | **`PanelKey` / `PanelLed` model + key map** — enum, table in `hardware_config.h`, `InputEvent` extensions, `KEY <name>` console verb, dispatcher handling for `SOFTn`, jump keys (replaced by mode keys in Stage 7d), `TRACK±`; `SoftkeyBar::press(n)`. The dead `focusNext/pressFocused` deleted. *Done 2026-09-05.* | HIL: jumps, softkeys via key, Shift row (`test_panel_keys.py`) | keycode → key on the Diagnostics ▸ Panel tab |
 | 2 | **Keypad INT** — implemented 2026-09-17: CFG, ISR notification, fallback, error recovery. | FIFO/configuration/race/backpressure tests | HV-011: latency, key rolls, shared-bus recovery |
 | 3 | **LED output** — implemented 2026-09-17: temporary TLC5947 backend, PCNT service, replaceable output interface, blanking, policy and diagnostics. | Policy/packing tests and firmware compile; HIL still open | HV-012: mapping, startup, sleep, timing; shared-pot traffic covered by HV-013 |
-| 4 | **MCP3208 + RV112FF 20 kΩ pots** — implemented 2026-09-17: decoder, NVS calibration, Settings → Pots, page bindings, strip, Shift fine mode. Play and Voice Filter/Amp are first consumers. | Decoder/service/binding/widget tests and firmware compile | HV-013: waveform, acquisition settling, calibration, feel, latency and rendering |
+| 4 | **MCP3208 + RV112FF 20 kΩ pots** — implemented 2026-09-17: decoder, NVS calibration, System → Pots, page bindings, strip, Shift fine mode. Play and Voice Filter/Amp are first consumers. | Decoder/service/binding/widget tests and firmware compile | HV-013: waveform, acquisition settling, calibration, feel, latency and rendering |
 | 5 | **MIDI ports** — output queues, UART TX ring, USB output and clock-out route implemented 2026-09-17. DIN enable awaits wiring. | Packet/queue/routing tests; enabled DIN and USB flag variants compile | HV-014: enumeration, I/O, lifecycle and latency; timing gate remains open |
 
-**Gate**: from the panel alone (no touch), jump to Voice, change the
+**Gate**: from the panel alone (no touch), open Voice mode, change the
 filter cutoff on a pot and hear it, latch Shift and fire a shifted softkey,
 return with BACK; all corresponding LEDs correct throughout; DIN and USB MIDI
 notes sound; `make test` and `make test-hil` green.
@@ -499,7 +512,7 @@ and the pinned TinyUSB MIDI class in `firmware/esp32/managed_components/`.
 
 ## USB MIDI port roles (2026-09-23)
 
-Settings → MIDI offers **USB port mode: Device / Host**. Select with the
+System → MIDI offers **USB port mode: Device / Host**. Select with the
 encoder or **Device / Host** softkey, press **Save mode**, wait for **Saved —
 restart to apply**, then restart WaveX. Active mode, saved mode, connection
 and save result are separate readbacks. Leaving without saving discards the

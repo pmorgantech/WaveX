@@ -279,3 +279,11 @@ TEST_F(SampleRecordPageTest,
     EXPECT_NE(FindLabelContaining(lv_screen_active(), "Internal mix"),
               nullptr);  // Full name, hero.
 }
+
+// Back is the BACK key and the header icon, never a softkey (Voice/Preset decision 18).
+TEST_F(SampleRecordPageTest, NoBackSoftkeyOnEitherRow) {
+    for (const auto& key: page->getSoftkeys())
+        EXPECT_NE(key.label, "Back");
+    for (const auto& key: page->getShiftedSoftkeys())
+        EXPECT_NE(key.label, "Back");
+}

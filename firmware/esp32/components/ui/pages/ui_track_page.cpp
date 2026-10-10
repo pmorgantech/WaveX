@@ -380,7 +380,6 @@ void UITrackPage::render() {
 }
 std::array<Softkey, NUM_SOFTKEYS> UITrackPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> k{};
-    k[0] = {"Back", [] { UINavigator::instance().pop(); }};
     // A Track plays a Preset (Voice/Preset roadmap Stage 6b): Assign opens Preset
     // selection, which names what the Track plays now and asks before replacing it.
     k[1] = Softkey{"Assign",

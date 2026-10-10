@@ -452,3 +452,11 @@ TEST_F(SampleEditPageTest, LinkExpiryDuringMarkerDragCannotFlushOnReleaseOrExit)
     wavex_ui::UINavigator::instance().push(page);
     EXPECT_FALSE(page->getSoftkeys()[1].enabled);
 }
+
+// Back is the BACK key and the header icon, never a softkey (Voice/Preset decision 18).
+TEST_F(SampleEditPageTest, NoBackSoftkeyOnEitherRow) {
+    for (const auto& key: page->getSoftkeys())
+        EXPECT_NE(key.label, "Back");
+    for (const auto& key: page->getShiftedSoftkeys())
+        EXPECT_NE(key.label, "Back");
+}

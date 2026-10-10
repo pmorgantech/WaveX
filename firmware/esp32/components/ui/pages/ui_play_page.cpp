@@ -180,7 +180,9 @@ void UIPlayPage::onEnter(lv_obj_t* parent) {
     lv_obj_set_style_pad_all(tab_host, 0, LV_PART_MAIN);
     lv_obj_remove_flag(tab_host, LV_OBJ_FLAG_SCROLLABLE);
 
-    tabview_ = tabGroupCreate(tab_host);
+    // No bar: Perform and Arp are separate tabs of Play mode (header strip), and Perform's
+    // Pads/Keys surfaces swap with the softkey. The tabview just holds the three bodies.
+    tabview_ = tabGroupCreate(tab_host, TabBar::Hidden);
     lv_obj_t* t_pads = tabGroupAddTab(tabview_, "Pads");
     keys_tab_ = tabGroupAddTab(tabview_, "Keys");
     keys_built_ = false;
@@ -196,6 +198,19 @@ void UIPlayPage::onEnter(lv_obj_t* parent) {
     // other tab is a note you cannot see and will not think to stop - the same
     // reason latched keys are drawn lit.
     lv_obj_add_event_cb(tabview_, &UIPlayPage::tabChangedCb, LV_EVENT_VALUE_CHANGED, this);
+
+    // Perform shows the surface it last showed; Arp shows the arp body.
+    if (view_ == View::Arp) {
+        tabGroupSetActive(tabview_, kArpIndex, false);
+        buildArp();
+    } else if (s_keys_surface) {
+        tabGroupSetActive(tabview_, kKeysIndex, false);
+        buildKeys(keys_tab_);
+        keys_built_ = true;
+        root_note_ = piano_root_;
+    } else {
+        root_note_ = pad_root_;
+    }
 
     refreshKeys();
     refreshParamLabel();
@@ -245,6 +260,7 @@ void UIPlayPage::tabChangedCb(lv_event_t* e) {
     if (self) {
         self->releaseAll();
         const uint16_t tab = lv_tabview_get_tab_active(self->tabview_);
+        s_keys_surface = tab == kKeysIndex;
         if (tab == 0)
             self->root_note_ = self->pad_root_;
         else if (tab == 1)
@@ -906,10 +922,6 @@ PanelPageLeds UIPlayPage::panelLeds() const {
 std::array<Softkey, NUM_SOFTKEYS> UIPlayPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
     if (arpTab()) {
-        keys[0] = {"Pads", [this] {
-                       lv_tabview_set_active(tabview_, 0, LV_ANIM_OFF);
-                       lv_obj_send_event(tabview_, LV_EVENT_VALUE_CHANGED, nullptr);
-                   }};
         keys[1] = {"< Param", [this] { selectParam(-1); }};
         keys[2] = {"Param >", [this] { selectParam(1); }};
         keys[3] = {"Value -",
@@ -927,7 +939,10 @@ std::array<Softkey, NUM_SOFTKEYS> UIPlayPage::getSoftkeys() {
         keys[5].active = arp_.Valid() && arp_.Value(0);
         return keys;
     }
-    keys[0] = {"Back", []() { UINavigator::instance().pop(); }};
+    // Pads <-> Keys: the label names the surface showing, a press shows the other.
+    keys[0] = {s_keys_surface ? "Keys" : "Pads", [this] {
+                   tabGroupSetActive(tabview_, s_keys_surface ? kPadsIndex : kKeysIndex, true);
+               }};
     keys[1] = {"< Param", [this]() { selectParam(-1); }};
     keys[2] = {"Param >", [this]() { selectParam(+1); }};
     // Value -/+ duplicate the encoder deliberately: the encoder is the one part
@@ -985,11 +1000,15 @@ void UIPlayPage::onTrackChanged() {
 }
 
 std::shared_ptr<UIPage> createPlayPage() {
-    return std::make_shared<UIPlayPage>();
+    return std::make_shared<UIPlayPage>(UIPlayPage::View::Perform);
+}
+
+std::shared_ptr<UIPage> createArpPage() {
+    return std::make_shared<UIPlayPage>(UIPlayPage::View::Arp);
 }
 
 bool UIPlayPage::arpTab() const {
-    return tabview_ && lv_tabview_get_tab_active(tabview_) == 2;
+    return view_ == View::Arp;
 }
 void UIPlayPage::buildArp() {
     if (arp_built_ || !arp_tab_)
@@ -1094,7 +1113,7 @@ void UIPlayPage::serviceArp() {
 size_t UIPlayPage::consoleState(char* out, size_t cap, size_t len) {
     using namespace WaveX::Debug;
     const auto tab = tabview_ ? lv_tabview_get_tab_active(tabview_) : 0;
-    len = AppendKv(out, cap, len, "tab", kPlayTabs[tab < 3 ? tab : 0]);
+    len = AppendKv(out, cap, len, "view", kPlayTabs[tab < 3 ? tab : 0]);
     len = AppendKvInt(out, cap, len, "arpready", arp_alive_ && arp_.Ready());
     len = AppendKvInt(out, cap, len, "arppending", arp_.Pending());
     len = AppendKvInt(out, cap, len, "arperror", arp_.Snapshot().error);
@@ -1114,12 +1133,12 @@ bool UIPlayPage::consoleCommand(const char* args, char* reply, size_t cap) {
     if (!args)
         return false;
     char tab[16], extra;
-    if (std::sscanf(args, "TAB %15s %c", tab, &extra) == 1) {
-        for (uint8_t i = 0; i < 3; ++i)
-            if (!std::strcmp(tab, kPlayTabs[i])) {
-                lv_tabview_set_active(tabview_, i, LV_ANIM_OFF);
-                lv_obj_send_event(tabview_, LV_EVENT_VALUE_CHANGED, nullptr);
-                std::snprintf(reply, cap, "ok tab=%s", tab);
+    // VIEW Pads|Keys: Perform's two surfaces (the mode's own tabs are the host's TAB).
+    if (std::sscanf(args, "VIEW %15s %c", tab, &extra) == 1) {
+        for (uint8_t i = 0; i < 2; ++i)
+            if (!std::strcmp(tab, kPlayTabs[i]) && !arpTab()) {
+                tabGroupSetActive(tabview_, i, true);
+                std::snprintf(reply, cap, "ok view=%s", tab);
                 return true;
             }
         return false;

@@ -1,8 +1,8 @@
 #include <gtest/gtest.h>
 
 #include "inter_mcu.h"
-#include "ui/ui_main_menu.h"
 #include "ui/ui_navigator.h"
+#include "ui/ui_system_pages.h"
 
 #include <cstring>
 #include <vector>
@@ -196,4 +196,12 @@ TEST_F(UsbStoragePageTest, PreparingCopyingAndFinalizingKeepCancelAndPreventDupl
     ASSERT_EQ(mutations.size(), 2u);
     EXPECT_EQ(mutations.back().op, USB_STORAGE_CANCEL);
     EXPECT_EQ(mutations.back().target_id, mutations.front().request_id);
+}
+
+// Back is the BACK key and the header icon, never a softkey (Voice/Preset decision 18).
+TEST_F(UsbStoragePageTest, NoBackSoftkeyOnEitherRow) {
+    for (const auto& key: page->getSoftkeys())
+        EXPECT_NE(key.label, "Back");
+    for (const auto& key: page->getShiftedSoftkeys())
+        EXPECT_NE(key.label, "Back");
 }

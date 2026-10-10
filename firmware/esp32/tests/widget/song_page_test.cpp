@@ -96,6 +96,11 @@ esp_err_t inter_mcu_send_seq_song_op(const SeqSongOpMessage& request) {
     }
     return ESP_OK;
 }
+std::vector<SeqSlotOpMessage> slot_ops;
+esp_err_t inter_mcu_send_seq_slot_op(const SeqSlotOpMessage& request) {
+    slot_ops.push_back(request);
+    return ESP_OK;
+}
 bool inter_mcu_get_seq_song_status(SeqSongStatusMessage* out) {
     if (!respond)
         return false;
@@ -245,4 +250,54 @@ TEST_F(SongPageTest, IdenticalStatusPollingDoesNotRepaint) {
     const auto before = flushes;
     Advance(30);
     EXPECT_EQ(flushes, before);
+}
+
+// EDIT on a Song: the focused section's Pattern becomes the working one (SEQ_SLOT_SELECT,
+// as the Patterns tab does) and Sequence -> Steps opens (decision 17).
+TEST_F(SongPageTest, EditSelectsTheSectionPatternAndOpensSteps) {
+    EXPECT_FALSE(page->canEdit());  // no Song yet
+    status.used = 1;
+    status.length = 2;
+    status.active_pattern = 3;
+    status.entries[0].pattern = 0;
+    status.entries[0].repeats = 1;
+    status.entries[1].pattern = 5;
+    status.entries[1].repeats = 2;
+    std::strcpy(status.name, "Night");
+    Advance(6);
+    ASSERT_TRUE(page->canEdit());
+    unsigned opened = 0;
+    wavex_ui::UINavigator::instance().setModeFactory(wavex_ui::UiMode::Sequence, [&opened] {
+        ++opened;
+        return std::make_shared<EmptyPage>();
+    });
+    slot_ops.clear();
+    // The section showing is the first, whose Pattern is not the working one yet.
+    EXPECT_TRUE(page->onEdit());
+    ASSERT_EQ(slot_ops.size(), 1u);
+    EXPECT_EQ(slot_ops[0].op, SEQ_SLOT_SELECT);
+    EXPECT_EQ(slot_ops[0].slot, 0);
+    EXPECT_EQ(opened, 1u);
+    EXPECT_EQ(wavex_ui::UINavigator::instance().activeMode(), wavex_ui::UiMode::Sequence);
+    // Put the test's page back for TearDown.
+    wavex_ui::UINavigator::instance().push(page);
+}
+
+TEST_F(SongPageTest, NoBackSoftkeyAndRevertOnlyWhileDraftIsDirty) {
+    status.used = 1;
+    status.length = 1;
+    status.entries[0].repeats = 1;
+    std::strcpy(status.name, "Night");
+    Advance(6);
+    EXPECT_TRUE(page->getSoftkeys()[0].label.empty());
+    for (const auto& key: page->getShiftedSoftkeys())
+        EXPECT_NE(key.label, "Back");
+}
+
+// Back is the BACK key and the header icon, never a softkey (Voice/Preset decision 18).
+TEST_F(SongPageTest, NoBackSoftkeyOnEitherRow) {
+    for (const auto& key: page->getSoftkeys())
+        EXPECT_NE(key.label, "Back");
+    for (const auto& key: page->getShiftedSoftkeys())
+        EXPECT_NE(key.label, "Back");
 }

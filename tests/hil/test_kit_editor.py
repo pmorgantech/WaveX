@@ -22,7 +22,7 @@ def test_touch_kit_save_reload_preserves_samples_and_other_tracks(
     daisy.wait_state(voices=1)
     esp.track(0)
     open_map(esp, int(esp.state()["track"]), False)
-    esp.wait_state(page="Pad_Map", kitready=1)
+    esp.wait_state(kitready=1)
     map_action(esp, "New kit")
     esp.wait_state(kitview=3)
     esp.softkey("Confirm")
@@ -69,8 +69,8 @@ def test_touch_kit_save_reload_preserves_samples_and_other_tracks(
         soundown=1,
         cutoff=1200,
     )
-    esp.softkey("Back")
-    esp.wait_state(page="Pad_Map", kitready=1, kitpad=16)
+    esp.key("BACK")
+    esp.wait_state(kitready=1, kitpad=16)
     map_action(esp, "Save copy")
     esp.wait_state(kitview=1)
     esp.softkey("Confirm")
@@ -128,8 +128,8 @@ def test_touch_kit_save_reload_preserves_samples_and_other_tracks(
     esp.wait_state(
         soundready=1, soundown=0, cutoff=20000, attack=1, decay=50, sustain=800
     )
-    esp.softkey("Back")
-    esp.wait_state(page="Pad_Map", kitready=1)
+    esp.key("BACK")
+    esp.wait_state(kitready=1)
     esp.page("PAD", 1)
     esp.wait_state(kitsample=0)
     # The selected pad audition reaches its sample end.
@@ -144,7 +144,7 @@ def test_touch_kit_save_reload_preserves_samples_and_other_tracks(
             struct.pack("<BBBBHh", 4, track, 0, int(track == 2), 0, 0),
         )
     daisy.msg(0x51, struct.pack("<BBBBHh", 10, 2, 0, 0, 0, 0))
-    esp.open_menu("Sequencer")
+    esp.open_mode("Sequence", "Steps")
     esp.page("FOCUS", 3, 1)
     esp.wait_state(seqready=1, seqkit=1, seqpads=0)
     esp.page("LENGTH", 4)

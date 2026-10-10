@@ -257,7 +257,6 @@ void UINotesPage::render() {
 }
 std::array<Softkey, NUM_SOFTKEYS> UINotesPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> k{};
-    k[0] = {"Back", [] { UINavigator::instance().pop(); }};
     const bool enabled = ready_ && !state_.read_only;
     k[1] = {state_.playing ? "Stop" : "Play",
             [this] {

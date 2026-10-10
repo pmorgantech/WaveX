@@ -52,7 +52,24 @@ class ControlsPage : public UIPage {
         }
         return result;
     }
+    // The tab and EDIT contract of a mode's page.
+    bool stepTab(int delta) override {
+        tab_steps.push_back(delta);
+        return true;
+    }
+    bool selectTab(uint8_t index) override {
+        first_tab_requests += index == 0;
+        return true;
+    }
+    bool canEdit() const override { return can_edit; }
+    bool onEdit() override {
+        ++edits;
+        return can_edit;
+    }
     std::vector<int> events;
+    std::vector<int> tab_steps;
+    int first_tab_requests = 0, edits = 0;
+    bool can_edit = true;
     std::array<int, 4> pots{};
     uint8_t pot_track = 0;
 };
@@ -372,4 +389,60 @@ TEST_F(InputDispatcherTest, PadKeysStillGoToThePage) {
     ASSERT_TRUE(input.post(keyPress(PanelKey::Pad1)));
     input.processAll();
     EXPECT_EQ(page->events.size(), 1u);
+}
+
+// The mode keys, TAB_PREV / TAB_NEXT and EDIT are global (decision 17): the dispatcher acts
+// on them and never forwards them to a page.
+TEST_F(InputDispatcherTest, ModeKeysOpenTheirModeAndAreNotForwarded) {
+    const std::pair<PanelKey, UiMode> keys[] = {{PanelKey::ModeSample, UiMode::Sample},
+                                                {PanelKey::ModeVoice, UiMode::Voice},
+                                                {PanelKey::ModePreset, UiMode::Preset},
+                                                {PanelKey::ModeSequence, UiMode::Sequence},
+                                                {PanelKey::ModeSystem, UiMode::System},
+                                                {PanelKey::ModePlay, UiMode::Play}};
+    std::vector<UiMode> opened;
+    auto& nav = UINavigator::instance();
+    for (const auto& [key, mode]: keys)
+        nav.setModeFactory(mode, [&opened, mode] {
+            opened.push_back(mode);
+            return std::make_shared<ControlsPage>();
+        });
+    for (const auto& [key, mode]: keys) {
+        ASSERT_TRUE(input.post(keyPress(key)));
+        input.processAll();
+        EXPECT_EQ(nav.activeMode(), mode) << static_cast<int>(key);
+        EXPECT_EQ(nav.depth(), 1u);
+    }
+    ASSERT_EQ(opened.size(), 6u);
+    EXPECT_EQ(opened.front(), UiMode::Sample);
+    EXPECT_EQ(opened.back(), UiMode::Play);
+    // A release does nothing; the lit key pressed again asks the open mode for its first tab.
+    auto* open = static_cast<ControlsPage*>(nav.active().get());
+    InputEvent release{InputType::KeyRelease};
+    release.source_id = static_cast<uint8_t>(PanelKey::ModePlay);
+    ASSERT_TRUE(input.post(release));
+    input.processAll();
+    EXPECT_EQ(open->first_tab_requests, 0);
+    ASSERT_TRUE(input.post(keyPress(PanelKey::ModePlay)));
+    input.processAll();
+    EXPECT_EQ(open->first_tab_requests, 1);
+    EXPECT_EQ(opened.size(), 6u);       // not rebuilt
+    EXPECT_TRUE(open->events.empty());  // and no key reached the page
+    // The factories captured this test's locals; drop them. The mode replaced the stack, so
+    // TearDown's pop is refused at the root.
+    for (const auto& [key, mode]: keys)
+        nav.setModeFactory(mode, nullptr);
+}
+
+TEST_F(InputDispatcherTest, TabKeysStepTheActivePagesTabsAndEditPressesEdit) {
+    ASSERT_TRUE(input.post(keyPress(PanelKey::TabNext)));
+    ASSERT_TRUE(input.post(keyPress(PanelKey::TabPrev)));
+    ASSERT_TRUE(input.post(keyPress(PanelKey::Edit)));
+    input.processAll();
+    EXPECT_EQ(page->tab_steps, (std::vector<int>{+1, -1}));
+    EXPECT_EQ(page->edits, 1);
+    EXPECT_TRUE(page->events.empty());  // none of the three reached the page as input
+    EXPECT_TRUE(UINavigator::instance().editAvailable());
+    page->can_edit = false;
+    EXPECT_FALSE(UINavigator::instance().editAvailable());
 }

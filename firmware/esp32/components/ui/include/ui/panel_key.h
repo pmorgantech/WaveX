@@ -13,7 +13,7 @@ namespace wavex_ui {
  * source_id carries for KeyPress/KeyRelease (and the older
  * ButtonPress/ButtonRelease) events. Which key means what is decided in one
  * place, InputDispatcher::processAll(): Shift, Back, the softkeys, the
- * root-menu jumps and Track -/+ are global and never reach a page; the
+ * mode keys, TAB_PREV/TAB_NEXT, EDIT and Track -/+ are global and never reach a page; the
  * transport and pad keys are forwarded until Phase 2 gives them sequencer
  * semantics (panel-controls.md §4.3).
  *
@@ -35,12 +35,15 @@ enum class PanelKey : uint8_t {
     Soft6,
     TrackPrev,
     TrackNext,
-    JumpSample,  ///< Root-menu jumps, one per group of ui-information-architecture.md §1
-    JumpPlay,
-    JumpVoice,
-    JumpTrack,
-    JumpMixer,
-    JumpSettings,
+    ModeSample,  ///< The six mode keys, in panel order (Voice/Preset roadmap decision 17)
+    ModeVoice,
+    ModePreset,
+    ModeSequence,
+    ModeSystem,
+    ModePlay,
+    TabPrev,  ///< Step the open mode's tabs, wrapping (no LED)
+    TabNext,
+    Edit,      ///< Edit the focused item; lit when it would do something
     PlayStop,  ///< Global transport start/stop (InputDispatcher; never forwarded to a page)
     Rec,       ///< Global sequencer record arm (InputDispatcher; never forwarded to a page)
     Pad1,      ///< The 4x4 pad grid, row-major from the top left

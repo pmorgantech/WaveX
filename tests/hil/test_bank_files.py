@@ -40,9 +40,9 @@ def _shift(esp, enabled):
 
 
 def _grid(esp):
-    """Browse > Banks: the Preset grid of the open Bank."""
-    esp.open_hub_card("Browse", "Banks")
-    esp.wait_state(page="Banks", bankready=1)
+    """Preset > Banks: the Preset grid of the open Bank."""
+    esp.open_mode("Preset", "Banks")
+    esp.wait_state(bankready=1)
 
 
 def _select(esp, slot, count=1, timeout=10.0):
@@ -153,7 +153,7 @@ def test_bank_save_import_copy_and_failure_isolation(
     _track(esp, 1, trackloaded=1)
     esp.page("MIDI", 3)
     esp.wait_state(trackready=1, midiin=3)
-    esp.open_menu("Mixer")
+    esp.open_mode("Play", "Mixer")
     esp.page("SELECT", 1)
     for field, value, readback in (
         ("LEVEL", 3900, "mixgain"),
@@ -280,9 +280,9 @@ def test_bank_replace_complete_set_keeps_track_preset_numbers(
 
 
 def _presets(esp):
-    """Browse > Presets: the Preset Pool grid."""
-    esp.open_hub_card("Browse", "Presets")
-    esp.wait_state(page="Presets", presetready=1)
+    """Preset > Presets: the Preset Pool grid."""
+    esp.open_mode("Preset", "Presets")
+    esp.wait_state(presetready=1)
 
 
 @pytest.mark.both

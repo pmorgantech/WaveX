@@ -10,19 +10,22 @@ from test_sequencer_tracks import (  # noqa: F401
 
 
 def _files(esp):
-    esp.key("SHIFT")
-    esp.wait_state(shift=1)
-    esp.softkey("Patterns")
+    """Sequence > Patterns > Files (a pushed sub-page)."""
+    esp.open_mode("Sequence", "Patterns")
+    if esp.state()["shift"] == "1":
+        esp.key("SHIFT")
+        esp.wait_state(shift=0)
     esp.wait_state(slotready=1)
     esp.softkey("Files")
     esp.wait_state(page="Pattern_Files", fileready=1)
 
 
 def _back(esp):
-    esp.softkey("Back")
+    """BACK pops Files; then return to the Steps tab."""
+    esp.key("BACK")
     esp.wait_state(slotready=1)
-    esp.softkey("Back")
-    esp.wait_state(page="Sequencer", seqready=1)
+    esp.open_mode("Sequence", "Steps")
+    esp.wait_state(seqready=1)
 
 
 def _new(esp):
@@ -42,7 +45,7 @@ def test_pattern_files_preserve_hidden_steps_tempo_and_track_instruments(
     daisy.note(1, 60)
     daisy.wait_state(voices=1)
     bindings = daisy.tracks()
-    esp.open_menu("Sequencer")
+    esp.open_mode("Sequence", "Steps")
     esp.wait_state(seqready=1)
     _files(esp)
     _new(esp)

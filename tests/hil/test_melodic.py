@@ -10,7 +10,7 @@ from test_sequencer_tracks import _loop, _op, _transport
 
 
 def _notes(esp, step=0):
-    esp.open_menu("Sequencer")
+    esp.open_mode("Sequence", "Steps")
     esp.wait_state(seqready=1)
     esp.page("FOCUS", 1, step + 1)
     esp.wait_state(seqready=1, seqtrack=1)
@@ -120,7 +120,7 @@ def test_chords_gates_recording_and_pattern_recall(
     esp.wait_state(notesready=1, playing=0)
     esp.page("MODE", 0)
     esp.wait_state(notesready=1, record=0)
-    esp.softkey("Back")
+    esp.key("BACK")
     esp.wait_state(seqready=1)
     _files(esp)
     name = "HIL Melody " + str(time.time_ns())[-12:]

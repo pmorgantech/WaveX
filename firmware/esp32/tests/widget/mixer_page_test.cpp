@@ -28,6 +28,11 @@ unsigned subscriptions = 0, unsubscriptions = 0;
 WaveX::Protocol::MixMetersMessage meters;
 std::array<bool, 16> binding_known{};
 std::array<WaveX::Protocol::TrackBindingMessage, 16> bindings{};
+// Scenes: the Daisy's side of MSG_SCENE_OP / MSG_SCENE_STATUS.
+WaveX::Protocol::SceneStatusMessage scene_status;
+std::vector<WaveX::Protocol::SceneOpMessage> scene_mutations;
+uint32_t scene_read_id = 0;
+bool scene_respond = true, scene_fail_send = false;
 uint32_t Tick() {
     return tick;
 }
@@ -74,6 +79,10 @@ class MixerPageTest : public ::testing::Test {
         request = {};
         binding_known = {};
         bindings = {};
+        scene_status = {};
+        scene_mutations.clear();
+        scene_respond = true;
+        scene_fail_send = false;
         wavex_ui::mixerSolo.Select(0xff);
         wavex_ui::setCurrentTrack(0);
         page_ = std::make_shared<wavex_ui::UIMixerPage>();
@@ -90,6 +99,14 @@ class MixerPageTest : public ::testing::Test {
     bool Command(const char* command) {
         char out[256];
         return page_->consoleCommand(command, out, sizeof(out));
+    }
+    // A shifted-row key by index; the row is what the bar shows while Shift is latched.
+    void Shifted(unsigned key) {
+        const auto keys = page_->getShiftedSoftkeys();
+        ASSERT_TRUE(keys[key].enabled) << keys[key].label;
+        ASSERT_TRUE(keys[key].onPress);
+        keys[key].onPress();
+        Advance(1);
     }
     std::shared_ptr<wavex_ui::UIMixerPage> page_;
 };
@@ -112,6 +129,25 @@ bool inter_mcu_get_mix_state(WaveX::Protocol::MixStateMessage* out) {
 }
 esp_err_t inter_mcu_request_track_binding(uint8_t) {
     return ESP_OK;
+}
+esp_err_t inter_mcu_send_scene_op(const WaveX::Protocol::SceneOpMessage& request) {
+    using namespace WaveX::Protocol;
+    if (scene_fail_send)
+        return -1;
+    scene_read_id = request.request_id;
+    if (request.op != SCENE_GET) {
+        scene_mutations.push_back(request);
+        scene_status.busy = 1;
+        scene_status.active_request_id = request.request_id;
+    }
+    return ESP_OK;
+}
+bool inter_mcu_get_scene_status(WaveX::Protocol::SceneStatusMessage* out) {
+    if (!scene_respond)
+        return false;
+    *out = scene_status;
+    out->request_id = scene_read_id;
+    return true;
 }
 // Matches tests/widget/stubs/inter_mcu.h's declaration (no max_age_ms
 // parameter - the same two-argument form sample_picker_page_test.cpp and
@@ -145,8 +181,8 @@ TEST_F(MixerPageTest, LayoutHasNineFadersAndControlsRequireFreshReadback) {
     EXPECT_FALSE(Command("LEVEL 5000"));
     Advance();
     // Tracks 1-8 / Tracks 9-16 paging now lives in the header, not a softkey.
-    EXPECT_EQ(wavex_ui::UINavigator::instance().headerTabs().count(), 2u);
-    EXPECT_EQ(wavex_ui::UINavigator::instance().headerTabs().active(), 0u);
+    // The Track halves are softkey 1 (the header strip belongs to Play mode's tabs).
+    EXPECT_EQ(page_->getSoftkeys()[0].label, "Tracks 1-8");
     std::vector<lv_obj_t*> buttons;
     Collect(page_->root(), &lv_button_class, buttons);
     int ms_buttons = 0;
@@ -208,9 +244,8 @@ TEST_F(MixerPageTest, PagingPreservesTrackIdentityAndSoloDoesNotOverwriteMutes) 
     EXPECT_EQ(targets[0].mute, 1);
     ASSERT_TRUE(Command("SELECT 16"));
     EXPECT_EQ(wavex_ui::getCurrentTrack(), 15);
-    // Crossing halves via a console SELECT (not a header-chip tap) still
-    // keeps the header chip in sync.
-    EXPECT_EQ(wavex_ui::UINavigator::instance().headerTabs().active(), 1u);
+    // Crossing halves via a console SELECT still keeps the half softkey in sync.
+    EXPECT_EQ(page_->getSoftkeys()[0].label, "Tracks 9-16");
     EXPECT_FALSE(Command("LEVEL 5400"));
     Advance();
     ASSERT_TRUE(Command("LEVEL 5400"));
@@ -289,4 +324,137 @@ TEST_F(MixerPageTest, ClearSolosOnlyEnabledWhileASoloIsActiveAndSendsAnEmptyMask
     softkeys[2].onPress();
     EXPECT_EQ(solo_mask, 0u);
     EXPECT_FALSE(wavex_ui::mixerSolo.Active());
+}
+
+// There is no Back softkey: Back is the BACK key and the header icon (decision 18).
+TEST_F(MixerPageTest, NoBackSoftkeyOnEitherRow) {
+    for (const auto& key: page_->getSoftkeys())
+        EXPECT_NE(key.label, "Back");
+    for (const auto& key: page_->getShiftedSoftkeys())
+        EXPECT_NE(key.label, "Back");
+}
+
+TEST_F(MixerPageTest, HalfSoftkeyTogglesTheTracksShown) {
+    Advance();
+    auto keys = page_->getSoftkeys();
+    ASSERT_TRUE(keys[0].enabled);
+    keys[0].onPress();
+    Advance(2);
+    EXPECT_EQ(page_->getSoftkeys()[0].label, "Tracks 9-16");
+    page_->getSoftkeys()[0].onPress();
+    Advance(2);
+    EXPECT_EQ(page_->getSoftkeys()[0].label, "Tracks 1-8");
+}
+
+// Scenes are Mixer snapshots (decision 20): Store / Recall / Slot -/+ / Clear on the Shift row.
+TEST_F(MixerPageTest, SceneKeysLiveOnTheShiftRow) {
+    using namespace WaveX::Protocol;
+    Advance();
+    const auto keys = page_->getShiftedSoftkeys();
+    EXPECT_EQ(keys[0].label, "Store");
+    EXPECT_EQ(keys[1].label, "Recall");
+    EXPECT_EQ(keys[2].label, "Slot -");
+    EXPECT_EQ(keys[3].label, "Slot +");
+    EXPECT_EQ(keys[4].label, "Clear");
+    EXPECT_TRUE(keys[0].enabled);
+    EXPECT_FALSE(keys[1].enabled);  // an empty slot has nothing to recall
+    EXPECT_FALSE(keys[2].enabled);  // the first slot
+    EXPECT_TRUE(keys[3].enabled);
+    EXPECT_FALSE(keys[4].enabled);
+}
+
+TEST_F(MixerPageTest, StoreWaitsForTheCorrelatedCompletionAndEnablesRecall) {
+    using namespace WaveX::Protocol;
+    Advance();
+    Shifted(0);
+    ASSERT_EQ(scene_mutations.size(), 1u);
+    EXPECT_EQ(scene_mutations[0].op, SCENE_STORE);
+    EXPECT_EQ(scene_mutations[0].slot, 0);
+    EXPECT_STREQ(scene_mutations[0].name, "Scene 1");
+    EXPECT_FALSE(page_->getShiftedSoftkeys()[0].enabled);  // in flight
+    scene_status.busy = 0;
+    scene_status.active_request_id = 0;
+    scene_status.completed_request_id = scene_mutations[0].request_id + 200;  // someone else's
+    scene_status.completed_op = SCENE_STORE;
+    Advance(6);
+    EXPECT_FALSE(page_->getShiftedSoftkeys()[0].enabled);
+    scene_status.completed_request_id = scene_mutations[0].request_id;
+    scene_status.used_mask = 1;
+    std::strcpy(scene_status.names[0], "Scene 1");
+    Advance(6);
+    EXPECT_TRUE(page_->getShiftedSoftkeys()[0].enabled);
+    EXPECT_TRUE(page_->getShiftedSoftkeys()[1].enabled);
+    EXPECT_TRUE(page_->getShiftedSoftkeys()[4].enabled);
+}
+
+TEST_F(MixerPageTest, ReplaceAndClearNeedASecondPressAndChangingSlotDisarms) {
+    using namespace WaveX::Protocol;
+    scene_status.used_mask = 3;
+    std::strcpy(scene_status.names[0], "Night");
+    std::strcpy(scene_status.names[1], "Day");
+    Advance(20);  // the next status read (every 500 ms) brings the used mask in
+    Shifted(0);
+    EXPECT_TRUE(scene_mutations.empty());
+    EXPECT_EQ(page_->getShiftedSoftkeys()[0].label, "Confirm store");
+    Shifted(3);  // Slot +
+    EXPECT_EQ(page_->getShiftedSoftkeys()[0].label, "Store");
+    Shifted(4);
+    EXPECT_TRUE(scene_mutations.empty());
+    EXPECT_EQ(page_->getShiftedSoftkeys()[4].label, "Confirm clear");
+    Shifted(4);
+    ASSERT_EQ(scene_mutations.size(), 1u);
+    EXPECT_EQ(scene_mutations[0].op, SCENE_CLEAR);
+    EXPECT_EQ(scene_mutations[0].slot, 1);
+}
+
+TEST_F(MixerPageTest, SecondEncoderChoosesTheSceneSlot) {
+    Advance();
+    page_->onInput({wavex_ui::InputType::EncoderUp});
+    page_->onInput({wavex_ui::InputType::EncoderUp});
+    char out[256] = {};
+    EXPECT_TRUE(page_->consoleState(out, sizeof(out), 0) > 0);
+    EXPECT_NE(std::strstr(out, "scene=3"), nullptr) << out;
+    page_->onInput({wavex_ui::InputType::EncoderDown});
+    std::memset(out, 0, sizeof(out));
+    page_->consoleState(out, sizeof(out), 0);
+    EXPECT_NE(std::strstr(out, "scene=2"), nullptr) << out;
+}
+
+TEST_F(MixerPageTest, RecallWaitsForTheMatchingCompletionAndNeverReplays) {
+    using namespace WaveX::Protocol;
+    scene_status.used_mask = 1;
+    std::strcpy(scene_status.names[0], "Verse");
+    Advance(20);
+    Shifted(1);
+    ASSERT_EQ(scene_mutations.size(), 1u);
+    EXPECT_EQ(scene_mutations[0].op, SCENE_RECALL);
+    // A slow external clock may keep a recall queued beyond 10 s.
+    scene_status.queued_scene = 0;
+    Advance(120);
+    EXPECT_FALSE(page_->getShiftedSoftkeys()[1].enabled);
+    EXPECT_EQ(scene_mutations.size(), 1u);
+    scene_status.busy = 0;
+    scene_status.active_request_id = 0;
+    scene_status.queued_scene = SCENE_NONE;
+    scene_status.completed_request_id = scene_mutations[0].request_id;
+    scene_status.completed_op = SCENE_RECALL;
+    scene_status.error = SCENE_CANCELLED;
+    Advance(20);
+    EXPECT_TRUE(page_->getShiftedSoftkeys()[1].enabled);
+    EXPECT_EQ(scene_mutations.size(), 1u);
+}
+
+TEST_F(MixerPageTest, MissingStatusExpiresReadinessAndASendFailureIsNotPending) {
+    Advance();
+    scene_respond = false;
+    Advance(120);
+    EXPECT_FALSE(page_->getShiftedSoftkeys()[0].enabled);
+    scene_respond = true;
+    scene_status = {};
+    Advance(6);
+    EXPECT_TRUE(page_->getShiftedSoftkeys()[0].enabled);
+    scene_fail_send = true;
+    page_->getShiftedSoftkeys()[0].onPress();
+    EXPECT_TRUE(scene_mutations.empty());
+    EXPECT_TRUE(page_->getShiftedSoftkeys()[0].enabled);
 }

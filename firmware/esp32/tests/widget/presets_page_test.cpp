@@ -22,7 +22,6 @@ void statusStripCreate(lv_obj_t*) {}
 unsigned editors_opened = 0, pools_opened = 0, pickers_opened = 0;
 unsigned bank_grids_opened = 0, bank_imports_opened = 0;
 uint8_t bank_import_slot = 0xFF;
-bool bank_grid_from_presets = false;
 uint8_t editor_slot = 0xFF;
 uint32_t editor_id = 0;
 std::function<void(uint8_t)> picker_chosen;
@@ -176,6 +175,24 @@ class PresetsPageTest : public ::testing::Test {
         bank_status.revision = 7;
         bank_status.loaded = 1;
         wavex_ui::picker_chosen = nullptr;
+        // The links to the other modes' tabs: Edit -> Preset > Edit, Import -> Preset >
+        // Banks, Voices -> Voice > Voices. The mode factories stand in for the host.
+        wavex_ui::UINavigator::instance().setModeFactory(wavex_ui::UiMode::Preset, [] {
+            using namespace wavex_ui;
+            const auto tab = UINavigator::instance().modeTab(UiMode::Preset);
+            if (tab == modetab::kPresetEdit) {
+                ++editors_opened;
+                editor_slot = getCurrentPreset().slot;
+                editor_id = getCurrentPreset().id;
+            } else if (tab == modetab::kPresetBanks) {
+                ++bank_grids_opened;
+            }
+            return std::make_shared<Root>();
+        });
+        wavex_ui::UINavigator::instance().setModeFactory(wavex_ui::UiMode::Voice, [] {
+            ++wavex_ui::pools_opened;
+            return std::make_shared<Root>();
+        });
         wavex_ui::setCurrentTrack(2);
         wavex_ui::followCurrentTrack();
         wavex_ui::clearCurrentVoice();
@@ -297,21 +314,6 @@ bool inter_mcu_get_track_binding(uint8_t track, TrackBindingMessage* out) {
     return true;
 }
 namespace wavex_ui {
-std::shared_ptr<UIPage> createPresetEditPage(uint8_t slot, uint32_t id) {
-    ++editors_opened;
-    editor_slot = slot;
-    editor_id = id;
-    return std::make_shared<Root>();
-}
-std::shared_ptr<UIPage> createPoolPage() {
-    ++pools_opened;
-    return std::make_shared<Root>();
-}
-std::shared_ptr<UIPage> createBankGridPage(bool from_presets) {
-    ++bank_grids_opened;
-    bank_grid_from_presets = from_presets;
-    return std::make_shared<Root>();
-}
 std::shared_ptr<UIPage> createBankImportPage(uint8_t preset_slot) {
     ++bank_imports_opened;
     bank_import_slot = preset_slot;
@@ -358,10 +360,11 @@ TEST_F(PresetsPageTest, ImportOnAnEmptySlotOpensTheBankGridForThatPresetSlot) {
 TEST_F(PresetsPageTest, TheShiftLayerImportsManyPresetsAndSavesTheWholeSetAsABank) {
     EXPECT_EQ(Label(4, true), "Import...");
     Press(4, true);
-    EXPECT_EQ(wavex_ui::bank_grids_opened, 1u);
-    EXPECT_TRUE(wavex_ui::bank_grid_from_presets);  // its Presets key comes back here
-    wavex_ui::UINavigator::instance().pop();
-    Advance(10);  // the page re-enters and reads again
+    EXPECT_EQ(wavex_ui::bank_grids_opened, 1u);  // Preset > Banks
+    // The mode replaced the stack: bring the page back, as the Presets tab re-enters.
+    page = std::make_shared<wavex_ui::UIPresetsPage>();
+    wavex_ui::UINavigator::instance().push(page);
+    Advance(10);  // the page reads again
 
     EXPECT_EQ(Label(5, true), "Save as Bank...");
     Press(5, true);  // the export mode: the whole set, or just the marked Presets
@@ -484,4 +487,61 @@ TEST_F(PresetsPageTest, AVoiceTheCacheDoesNotKnowYetIsFilledInWithoutOverwriting
     Advance(10);
     EXPECT_EQ(wavex_ui::getCurrentVoice().slot, 3);
     EXPECT_EQ(wavex_ui::getCurrentVoice().id, 77u);
+}
+
+// There is no Back softkey, and softkey 1 names the page of sixteen Presets showing and
+// shows the next (the header's page chips are Preset mode's tabs now).
+TEST_F(PresetsPageTest, SoftkeyZeroPagesThePoolAndThereIsNoBackSoftkey) {
+    EXPECT_EQ(Label(0), "Page 1/8");
+    Press(0);
+    EXPECT_EQ(Label(0), "Page 2/8");
+    for (unsigned i = 0; i < 7; ++i)
+        Press(0);
+    EXPECT_EQ(Label(0), "Page 1/8");
+    for (const auto& key: page->getSoftkeys())
+        EXPECT_NE(key.label, "Back");
+    for (const auto& key: page->getShiftedSoftkeys())
+        EXPECT_NE(key.label, "Back");
+}
+
+// EDIT on the Presets list (decision 17): the focused Preset becomes the cursor Preset and
+// Preset -> Edit opens on it. The Edit softkey and Select are the same action.
+TEST_F(PresetsPageTest, EditSetsTheCursorPresetAndOpensTheEditTab) {
+    Command("FOCUS 2");
+    ASSERT_TRUE(page->canEdit());
+    EXPECT_EQ(Label(2), "Edit");
+    EXPECT_TRUE(page->onEdit());
+    EXPECT_EQ(wavex_ui::editors_opened, 1u);
+    EXPECT_EQ(wavex_ui::editor_slot, 1);
+    EXPECT_EQ(wavex_ui::editor_id, 502u);
+    EXPECT_EQ(wavex_ui::UINavigator::instance().activeMode(), wavex_ui::UiMode::Preset);
+    page = std::make_shared<wavex_ui::UIPresetsPage>();
+    wavex_ui::UINavigator::instance().push(page);
+    Advance(10);
+    Command("FOCUS 18");
+    Advance(10);  // the second page of the Presets is read
+    wavex_ui::InputEvent select{};
+    select.type = wavex_ui::InputType::ButtonPress;
+    select.source_id = static_cast<uint8_t>(wavex_ui::PanelKey::NavAPush);
+    page->onInput(select);
+    EXPECT_EQ(wavex_ui::editors_opened, 2u);
+    EXPECT_EQ(wavex_ui::editor_slot, 17);
+    EXPECT_EQ(wavex_ui::editor_id, 518u);
+    page = std::make_shared<wavex_ui::UIPresetsPage>();
+    wavex_ui::UINavigator::instance().push(page);
+}
+
+TEST_F(PresetsPageTest, EditIsUnavailableOnAnEmptySlot) {
+    Command("FOCUS 4");  // slot 3 holds no Preset
+    EXPECT_FALSE(page->canEdit());
+    EXPECT_FALSE(page->onEdit());
+    EXPECT_EQ(wavex_ui::editors_opened, 0u);
+}
+
+// Back is the BACK key and the header icon, never a softkey (Voice/Preset decision 18).
+TEST_F(PresetsPageTest, NoBackSoftkeyOnEitherRow) {
+    for (const auto& key: page->getSoftkeys())
+        EXPECT_NE(key.label, "Back");
+    for (const auto& key: page->getShiftedSoftkeys())
+        EXPECT_NE(key.label, "Back");
 }

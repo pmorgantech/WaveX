@@ -17,10 +17,10 @@ namespace wavex_ui {
 namespace {
 
 // Geometry, right-anchored inside the header. Reading right to left the
-// header ends with the SHIFT chip, then the engine-CPU block, then the eight
-// meter columns - each separated by UI_HEADER_GAP. Everything is derived from
-// UI_SHIFT_CHIP_X rather than from the screen edge, so moving the chip moves
-// the strip with it instead of letting the two overlap.
+// header ends with the SHIFT chip, the BACK icon, then the engine-CPU block, then
+// the eight meter columns - each separated by UI_HEADER_GAP. Everything is derived
+// from UI_BACK_CHIP_X rather than from the screen edge, so moving the chips moves
+// the strip with them instead of letting the two overlap.
 constexpr int kMeters = UI_HEADER_METER_COUNT;
 constexpr int kMeterW = UI_HEADER_METER_W;
 constexpr int kMeterGap = UI_HEADER_METER_GAP;
@@ -31,7 +31,7 @@ constexpr int kMeterY = (UI_HEADER_HEIGHT - kMeterH) / 2;
 // The CPU block is a right-aligned label over a slim bar, not a bar with a
 // label beside it: the number is what gets read, the bar is peripheral.
 constexpr int kCpuBlockW = UI_HEADER_CPU_W;
-constexpr int kCpuBlockX = UI_SHIFT_CHIP_X - UI_HEADER_GAP - kCpuBlockW;
+constexpr int kCpuBlockX = UI_BACK_CHIP_X - UI_HEADER_GAP - kCpuBlockW;
 constexpr int kCpuBarW = kCpuBlockW;
 constexpr int kCpuBarH = 6;
 constexpr int kCpuLabelY = 16;

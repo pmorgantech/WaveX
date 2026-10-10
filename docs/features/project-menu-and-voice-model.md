@@ -7,8 +7,9 @@ recovery and the complete soak gate remain open. The Project file now has eight
 named Scene mix snapshots; the Daisy Project session can store its accepted
 Track mix into a slot and retain it through Save/Load. Scene GET/STORE/CLEAR
 requests dispatch on Daisy with correlated status; Recall applies an immutable
-Track mix snapshot at the next bar/control-block boundary. The root menu now exposes
-Shift → Scenes for naming, Store, Recall and Clear, with fresh correlated status.
+Track mix snapshot at the next bar/control-block boundary. Since Stage 7d Scenes
+are mixer snapshots: Play → Mixer's shifted softkeys Store, Recall, Slot −/+ and
+Clear, with fresh correlated status.
 Effects and drift retain their target/proposal status. Updated 2026-09-26.
 This document consolidates the terminology and menu discussion so the remaining
 work can be scheduled. It distinguishes current behavior, requested changes and
@@ -92,8 +93,9 @@ The Project file has **eight named Scene slots**, each containing the
 bounded chunk per occupied slot; older Projects load with empty Scene slots.
 The Daisy-owned Project session is the storage authority. Its foreground
 Store operation snapshots the accepted 16-Track mix and Save/Load retains it;
-wire GET/STORE/RECALL/CLEAR and the Scenes page reach that owner.
-The root menu's **Shift → Scenes** action opens eight selectable slots. Touch
+wire GET/STORE/RECALL/CLEAR from Play → Mixer reach that owner.
+*Before Stage 7d (history):* the root menu's **Shift → Scenes** action opened
+eight selectable slots. Touch
 or turn the encoder to select; **Name** edits the next Store name. **Store mix**
 captures the accepted mix, with a second **Confirm replace** press for occupied
 slots. **Clear** also requires confirmation. Selection changes, stale status

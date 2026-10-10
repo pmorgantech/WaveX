@@ -200,7 +200,7 @@ TEST_F(PatternSlotsPageTest, NameSheetOpensOnFieldTapAndClosesOnCancel) {
     lv_obj_send_event(keyboard, LV_EVENT_CANCEL, nullptr);
     Advance(1);  // the sheet's cancel is deferred through lv_async_call
     EXPECT_EQ(FindType(page->root(), &lv_keyboard_class), nullptr);
-    EXPECT_EQ(page->getSoftkeys()[0].label, "Back");
+    EXPECT_TRUE(page->getSoftkeys()[0].label.empty());  // no Back softkey (decision 18)
 }
 TEST_F(PatternSlotsPageTest, LaunchIsSingleMutationAndSurvivesQueuedNavigation) {
     status.used = 1;
@@ -221,4 +221,12 @@ TEST_F(PatternSlotsPageTest, LaunchIsSingleMutationAndSurvivesQueuedNavigation) 
     status.error = SEQ_SLOT_CANCELLED;
     Advance(5);
     EXPECT_TRUE(page->getSoftkeys()[4].enabled);
+}
+
+// Back is the BACK key and the header icon, never a softkey (Voice/Preset decision 18).
+TEST_F(PatternSlotsPageTest, NoBackSoftkeyOnEitherRow) {
+    for (const auto& key: page->getSoftkeys())
+        EXPECT_NE(key.label, "Back");
+    for (const auto& key: page->getShiftedSoftkeys())
+        EXPECT_NE(key.label, "Back");
 }

@@ -181,3 +181,11 @@ TEST_F(GlobalLfoPageTest, SyncTogglePressSendsGlobalLfoSet) {
     EXPECT_EQ(last_request.op, GLOBAL_LFO_SET);
     EXPECT_NE(backend_value.sync_div, 0);
 }
+
+// Back is the BACK key and the header icon, never a softkey (Voice/Preset decision 18).
+TEST_F(GlobalLfoPageTest, NoBackSoftkeyOnEitherRow) {
+    for (const auto& key: page_->getSoftkeys())
+        EXPECT_NE(key.label, "Back");
+    for (const auto& key: page_->getShiftedSoftkeys())
+        EXPECT_NE(key.label, "Back");
+}

@@ -48,8 +48,11 @@ class UIDiagnosticsPage : public UIPage {
     // asks; applyUiUpdates() tracks link_alive_ separately, only to notice a
     // change and ask for a header repaint.
     HeaderStatus headerStatus() const override;
+    const char* contextLine() const override { return context_line_; }
 
    private:
+    char context_line_[64] = "";
+    void refreshContextLine();
     // Tabs, in the order the tab bar shows them.
     enum Tab : uint8_t {
         TAB_ESP32 = 0,

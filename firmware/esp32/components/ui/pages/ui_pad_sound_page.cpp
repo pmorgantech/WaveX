@@ -233,7 +233,6 @@ void UIPadSoundPage::select(int delta) {
 std::array<Softkey, NUM_SOFTKEYS> UIPadSoundPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
     const bool ready = alive_ && model_.Ready();
-    keys[0] = {"Back", [] { UINavigator::instance().pop(); }, !model_.Pending(), "Applying edit"};
     keys[1] = {"Audition",
                [this] {
                    inter_mcu_audition_note(VOICE_PAD_FIRST_NOTE + pad_,

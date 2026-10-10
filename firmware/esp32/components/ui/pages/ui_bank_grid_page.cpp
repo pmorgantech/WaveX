@@ -168,8 +168,6 @@ void UIBankGridPage::onEnter(lv_obj_t* parent) {
     lv_obj_set_pos(detail_label_, UI_PADDING_MEDIUM, y + 24);
     hint_ = hintCreate(root_);
 
-    static const char* pages[] = {"1", "2", "3", "4", "5", "6", "7", "8"};
-    UINavigator::instance().headerTabs().set(pages, kPages, page_, headerTab, this);
     moved_to_.fill(0xFF);
     setMessage(
         "Tap Presets to select, then Add selected. Shift: whole set, Voices, new Bank, "
@@ -623,7 +621,6 @@ void UIBankGridPage::showPage(uint8_t page) {
     page_ = static_cast<uint8_t>(page % kPages);
     if (focus_ / kPageSlots != page_)
         focus_ = static_cast<uint8_t>(page_ * kPageSlots);
-    UINavigator::instance().headerTabs().setActive(page_);
     render();
     UINavigator::instance().refreshSoftkeys();
 }
@@ -813,10 +810,6 @@ void UIBankGridPage::cellClicked(lv_event_t* event) {
     self.toggle(slot);
     self.render();
 }
-void UIBankGridPage::headerTab(void* user, uint32_t index) {
-    static_cast<UIBankGridPage*>(user)->showPage(static_cast<uint8_t>(index));
-}
-
 void UIBankGridPage::onInput(const InputEvent& event) {
     if (sheet_.open())
         return;
@@ -870,8 +863,11 @@ std::array<Softkey, NUM_SOFTKEYS> UIBankGridPage::getSoftkeys() {
                    SoftkeyRole::Primary};
         return keys;
     }
-    keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
     keys[1] = {"Open...", [this] { browse(); }, ready(), "Reading the Bank"};
+    // Eight pages of sixteen Preset slots; the label names the one showing.
+    char page[16];
+    std::snprintf(page, sizeof(page), "Page %u/%u", page_ + 1u, static_cast<unsigned>(kPages));
+    keys[0] = {page, [this] { showPage(static_cast<uint8_t>(page_ + 1)); }};
     if (importMode()) {
         // A single target slot: no page-wide select, Replace or export - see
         // createBankImportPage().
@@ -928,7 +924,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIBankGridPage::getShiftedSoftkeys() {
                    if (from_presets_)
                        UINavigator::instance().pop();
                    else
-                       UINavigator::instance().push(createPresetsPage());
+                       UINavigator::instance().openModeTab(UiMode::Preset, modetab::kPresetPresets);
                }};
     keys[4] = {"Clear selection",
                [this] {

@@ -89,6 +89,15 @@ bool isVoiceFile(const char* name) {
     return WaveX::Protocol::IsVoiceFileName(name);
 }
 
+// A listed file already in sample RAM gets the dot (Card view of Sample -> Samples).
+bool fileIsResident(const wavex_file_entry_t* entry, void*) {
+    if (!entry || entry->is_directory || !entry->path[0])
+        return false;
+    WaveX::Protocol::SampleMetadata meta;
+    return inter_mcu_find_sample_meta_by_name(entry->path, &meta) &&
+           (meta.flags & WaveX::Protocol::SAMPLE_META_RESIDENT);
+}
+
 void formatBytes(uint32_t bytes, char* out, size_t out_size) {
     if (bytes < 1024u) {
         snprintf(out, out_size, "%lu B", (unsigned long)bytes);
@@ -265,7 +274,7 @@ void UISampleBrowser::onEnter(lv_obj_t* parent) {
     hint_ = hintCreate(root_);
     lv_label_set_text(hint_, "Ready");
 
-    if (poolImportMode()) {
+    if (voices_) {
         // Importing a chosen empty Pool slot has nowhere to pick a Track, so
         // it gets the same static card the plain Sample browser uses below,
         // naming the slot instead of "Sample Pool".
@@ -277,37 +286,6 @@ void UISampleBrowser::onEnter(lv_obj_t* parent) {
         lv_obj_set_pos(label, 16, kLoadWarnY);
         lv_obj_set_width(label, kDetailW - 32);
         lv_label_set_text_fmt(label, "Pool slot %u", pool_import_slot_ + 1u);
-    } else if (voices_) {
-        // LOAD TO card: caps label + stepper share one row; the warning line
-        // (UI_COLOR_WARN, hidden when the target Track is empty) sits below it.
-        // Accent border (cardSetFocus) while awaiting_track_ is set - see
-        // refreshLoadCard().
-        load_card_ = cardCreate(root_, kDetailX, kLoadY, kDetailW, kLoadH);
-        capsLabelCreate(load_card_, "LOAD TO", 16, kLoadRowY + (UI_CONTROL_HEIGHT - 20) / 2);
-        load_stepper_ = stepperCreate(
-            load_card_, kDetailW - 16 - kLoadStepperW, kLoadRowY, kLoadStepperW, UI_CONTROL_HEIGHT);
-        stepperSetOnStep(load_stepper_, [this](int dir) {
-            if (awaiting_track_) {
-                target_track_ = static_cast<uint8_t>((target_track_ + WAVEX_MIX_TRACKS + dir) %
-                                                     WAVEX_MIX_TRACKS);
-                refreshTrackPrompt();
-            } else {
-                // Same effect as the panel's Track -/+ keys: setCurrentTrack()
-                // notifies every page through onTrackChanged().
-                setCurrentTrack(static_cast<uint8_t>((getCurrentTrack() + WAVEX_MIX_TRACKS + dir) %
-                                                     WAVEX_MIX_TRACKS));
-            }
-            refreshLoadCard();
-        });
-        load_warning_ = lv_label_create(load_card_);
-        lv_obj_set_style_text_font(load_warning_, UI_FONT_SMALL, LV_PART_MAIN);
-        lv_obj_set_style_text_color(load_warning_, UI_COLOR_WARN, LV_PART_MAIN);
-        lv_obj_set_pos(load_warning_, 16, kLoadWarnY);
-        lv_obj_set_width(load_warning_, kDetailW - 32);
-        lv_label_set_long_mode(load_warning_, LV_LABEL_LONG_DOT);
-        lv_label_set_text(load_warning_, "");
-        lv_obj_add_flag(load_warning_, LV_OBJ_FLAG_HIDDEN);
-        refreshLoadCard();
     } else {
         auto* destination = cardCreate(root_, kDetailX, kLoadY, kDetailW, kLoadH);
         capsLabelCreate(destination, "IMPORT TO", 16, kLoadRowY);
@@ -337,6 +315,10 @@ void UISampleBrowser::onEnter(lv_obj_t* parent) {
         file_browser_, file_selected_index_callback, this);
     wavex_file_browser_set_directory_changed_callback(
         file_browser_, directory_changed_callback, this);
+    if (!voices_) {
+        wavex_file_browser_set_marked_callback(file_browser_, fileIsResident, this);
+        marked_pool_revision_ = inter_mcu_sample_pool_revision();
+    }
 
     // Selection metadata below needs live widgets and may start an SFZ probe.
     is_initialized_ = true;
@@ -345,9 +327,6 @@ void UISampleBrowser::onEnter(lv_obj_t* parent) {
     inter_mcu_set_sample_load_listener(sample_load_callback, this);
     inter_mcu_set_voice_status_listener(voice_status_callback, this);
     s_active_instance_ = this;
-    // Only the legacy Voice load flow needs Track replacement state.
-    if (voices_)
-        inter_mcu_request_track_binding(0xFF);
 
     is_playing_ = persistent_state_.is_playing;
     selected_file_index_ = persistent_state_.selected_file_index;
@@ -402,8 +381,6 @@ void UISampleBrowser::onExit() {
     load_request_id_.store(0);
     probe_request_id_.store(0);
     // Cancel page-local admission before destroying its widgets.
-    awaiting_track_ = false;
-    assignment_.Cancel();
     persistent_state_.cancelLoad();
     // Detach before the widgets go: it drops the chunk listener first, so
     // the RX task cannot write through a freed page, and releases the cache's
@@ -466,9 +443,6 @@ void UISampleBrowser::onExit() {
         length_value_ = nullptr;
         size_value_ = nullptr;
         play_bar_ = nullptr;
-        load_card_ = nullptr;
-        load_warning_ = nullptr;
-        load_stepper_ = Stepper{};
     }
 
     ESP_LOGI(TAG, "Sample Browser page destroyed");
@@ -515,16 +489,8 @@ void UISampleBrowser::onInput(const InputEvent& evt) {
     }
 }
 
-// The panel's Track -/+ keys are global (InputDispatcher); this only
-// redraws the LOAD TO stepper when not awaiting a picker answer - the
-// picker's own Track -/+ softkeys already call refreshLoadCard() directly.
-void UISampleBrowser::onTrackChanged() {
-    if (!awaiting_track_)
-        refreshLoadCard();
-}
-
 void UISampleBrowser::changeTagFilter(uint8_t tag) {
-    if (!voices_ || !file_browser_ || tag > 8 || awaiting_track_)
+    if (!voices_ || !file_browser_ || tag > 8)
         return;
     if (wavex_file_browser_set_filter(file_browser_,
                                       static_cast<WaveX::Protocol::BrowseFilter>(2 + tag))) {
@@ -538,8 +504,6 @@ void UISampleBrowser::changeTagFilter(uint8_t tag) {
 }
 std::array<Softkey, NUM_SOFTKEYS> UISampleBrowser::getShiftedSoftkeys() {
     auto keys = getSoftkeys();
-    if (awaiting_track_)
-        return keys;
     const bool ready = file_browser_ && !wavex_file_browser_loading(file_browser_);
     keys[1] = {"Previous 20",
                [this] { wavex_file_browser_move_page(file_browser_, -1); },
@@ -562,76 +526,93 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleBrowser::getShiftedSoftkeys() {
                "Reading directory"};
     return keys;
 }
+// The selected entry, opened or loaded: ".." and folders navigate; a Voice file imports
+// into the chosen Pool slot (the Voices > Import flow only); a sample imports into the
+// Pool. The Sample browser never loads a Voice file - it lists only samples.
+void UISampleBrowser::openSelectedFolder() {
+    if (!file_browser_) {
+        ESP_LOGW(TAG, "File browser not available");
+        return;
+    }
+    const wavex_file_entry_t* selected = wavex_file_browser_get_selected(file_browser_);
+    if (!selected) {
+        ESP_LOGW(TAG, "No entry selected");
+        return;
+    }
+    if (strcmp(selected->name, "..") == 0) {
+        ESP_LOGI(TAG, "Navigating up to parent directory");
+        wavex_file_browser_navigate_up(file_browser_);
+        refreshSoftkeys();
+        return;
+    }
+    if (!selected->is_directory)
+        return;
+    ESP_LOGI(TAG, "Navigating into directory: %s", selected->name);
+    char normalized_path[96];
+    const char* path_to_use = selected->path;
+
+    // Remove any double slashes (but preserve root "/")
+    if (path_to_use[0] == '/' && path_to_use[1] == '/') {
+        normalized_path[0] = '/';
+        int i = 2, j = 1;
+        while (path_to_use[i] != '\0' && j < (int)sizeof(normalized_path) - 1) {
+            if (path_to_use[i] == '/' && normalized_path[j - 1] == '/') {
+                i++;
+                continue;
+            }
+            normalized_path[j++] = path_to_use[i++];
+        }
+        normalized_path[j] = '\0';
+        path_to_use = normalized_path;
+    }
+
+    ESP_LOGI(TAG, "Normalized path: '%s' -> '%s'", selected->path, path_to_use);
+    wavex_file_browser_navigate_to(file_browser_, path_to_use);
+    refreshSoftkeys();
+}
+
+void UISampleBrowser::loadSelected() {
+    if (!file_browser_) {
+        ESP_LOGW(TAG, "File browser not available");
+        return;
+    }
+    const wavex_file_entry_t* selected = wavex_file_browser_get_selected(file_browser_);
+    if (!selected || selected->is_directory)
+        return;
+    if (isVoiceFile(selected->name)) {
+        // Importing into a chosen Pool slot never touches a Track.
+        if (poolImportMode()) {
+            ESP_LOGI(TAG, "Pool import requested for: %s", selected->name);
+            if (!loadVoice(selected))
+                ESP_LOGE(TAG, "Failed to request load");
+        }
+        return;
+    }
+    ESP_LOGI(TAG, "Sample import requested for: %s", selected->name);
+    beginSampleLoad(selected);
+}
+
+void UISampleBrowser::auditionSelected() {
+    ESP_LOGI(TAG, "Audition requested");
+    if (!file_browser_) {
+        ESP_LOGW(TAG, "File browser not available");
+        return;
+    }
+    const wavex_file_entry_t* selected = wavex_file_browser_get_selected(file_browser_);
+    if (selected && !selected->is_directory) {
+        auditionSampleByIndex(wavex_file_browser_get_selected_index(file_browser_));
+    } else {
+        ESP_LOGW(TAG, "No valid file selected for audition");
+    }
+}
+
 std::array<Softkey, NUM_SOFTKEYS> UISampleBrowser::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
     const wavex_file_entry_t* selected =
         file_browser_ ? wavex_file_browser_get_selected(file_browser_) : nullptr;
     const bool selected_sfz = selected && !selected->is_directory && isVoiceFile(selected->name);
+    const bool selected_dir = selected && selected->is_directory;
 
-    // Track picker: replaces the whole bar so there is no way to navigate away
-    // mid-question and leave a half-answered load behind.
-    if (awaiting_track_) {
-        keys[0] = {"Cancel", [this]() {
-                       awaiting_track_ = false;
-                       assignment_.Cancel();
-                       updateStatus("Load cancelled");
-                       refreshLoadCard();
-                       refreshSoftkeys();
-                   }};
-        keys[1] = {"Track -", [this]() {
-                       target_track_ = static_cast<uint8_t>((target_track_ + WAVEX_MIX_TRACKS - 1) %
-                                                            WAVEX_MIX_TRACKS);
-                       refreshTrackPrompt();
-                       refreshLoadCard();
-                       refreshSoftkeys();
-                   }};
-        keys[2] = {"Track +", [this]() {
-                       target_track_ = static_cast<uint8_t>((target_track_ + 1) % WAVEX_MIX_TRACKS);
-                       refreshTrackPrompt();
-                       refreshLoadCard();
-                       refreshSoftkeys();
-                   }};
-        keys[3] = {"Load", [this]() {
-                       WaveX::Protocol::TrackBindingMessage current;
-                       const bool known = inter_mcu_backend_link_alive() &&
-                                          inter_mcu_get_track_binding(target_track_, &current);
-                       if (!assignment_.Matches(target_track_, 0, known ? &current : nullptr) ||
-                           current.state == WaveX::Protocol::TRACK_BINDING_LOADING) {
-                           refreshTrackPrompt();
-                           refreshLoadCard();
-                           refreshSoftkeys();
-                           return;
-                       }
-                       awaiting_track_ = false;
-                       assignment_.Cancel();
-                       // The chosen Track becomes the shared one, so Play and
-                       // Sample Manager follow what just loaded.
-                       setCurrentTrack(target_track_);
-                       const wavex_file_entry_t* entry =
-                           file_browser_ ? wavex_file_browser_get_selected(file_browser_) : nullptr;
-                       const bool ok = entry && loadVoice(entry);
-                       if (!ok) {
-                           ESP_LOGE(TAG, "Failed to request load");
-                       }
-                       refreshLoadCard();
-                       refreshSoftkeys();
-                   }};
-        keys[3].role = SoftkeyRole::Primary;  // the picker's confirm key
-        // A Track that is still loading an import is not a target until it
-        // has finished: the load owns the Track's refs until Commit. (A Track
-        // that HOLDS an import is fine - with the Sample Pool, replacing it
-        // with a sample is a per-track release behind the prompt above.)
-        WaveX::Protocol::TrackBindingMessage binding;
-        if (!inter_mcu_backend_link_alive() ||
-            !inter_mcu_get_track_binding(target_track_, &binding) ||
-            binding.state == WaveX::Protocol::TRACK_BINDING_LOADING) {
-            keys[3].enabled = false;
-            keys[3].why = "Waiting for confirmed Track binding / loading";
-        }
-        return keys;
-    }
-
-    keys[0] = {"Back", [this]() { UINavigator::instance().pop(); }};
     if (file_browser_ && file_browser_->browse_failed) {
         keys[1] = {"Retry", [this] {
                        wavex_file_browser_refresh(file_browser_);
@@ -640,110 +621,68 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleBrowser::getSoftkeys() {
         return keys;
     }
 
+    auto up = Softkey{"Up", [this]() {
+                          if (file_browser_)
+                              wavex_file_browser_navigate_up_entry(file_browser_);
+                      }};
+    auto down = Softkey{"Down", [this]() {
+                            if (file_browser_)
+                                wavex_file_browser_navigate_down_entry(file_browser_);
+                        }};
+    Softkey audition;
     if (is_playing_) {
-        keys[1] = {"Stop", [this]() {
-            ESP_LOGI(TAG, "Stop audition requested");
-            stopAudition(); } };
+        audition = {"Stop", [this]() {
+                        ESP_LOGI(TAG, "Stop audition requested");
+                        stopAudition(); } };
+    } else if (selected_sfz) {
+        audition = {"Audition", nullptr, false, "Load a Voice to play it"};
     } else {
-        if (selected_sfz) {
-            keys[1] = {"Audition", nullptr, false, "Load a Voice to play it"};
-        } else {
-            keys[1] = {"Audition", [this]() {
-            ESP_LOGI(TAG, "Audition requested");
-            if (!file_browser_) {
-                ESP_LOGW(TAG, "File browser not available");
-                return;
-            }
-
-            const wavex_file_entry_t* selected = wavex_file_browser_get_selected(file_browser_);
-            if (selected && !selected->is_directory) {
-                uint32_t selected_index = wavex_file_browser_get_selected_index(file_browser_);
-                auditionSampleByIndex(selected_index);
-            } else {
-                ESP_LOGW(TAG, "No valid file selected for audition");
-            } } };
-        }
+        audition = {"Audition",
+                    [this]() { auditionSelected(); },
+                    selected && !selected_dir,
+                    "Select a sample"};
     }
 
-    // Load button - handles directory traversal
-    char import_slot_label[24] = "Load";
-    if (selected_sfz && poolImportMode())
+    if (!voices_) {
+        // Card view of Sample -> Samples: Load · Audition · Open folder (slot 0 is the
+        // tab's Memory / Card toggle). The list moves by encoder or touch; Up / Down are
+        // there for the softkey-only case.
+        keys[1] = {"Load",
+                   [this]() { loadSelected(); },
+                   selected && !selected_dir && !persistent_state_.loading(),
+                   persistent_state_.loading() ? "Waiting for the Sample import result"
+                                               : "Select a sample file",
+                   false,
+                   SoftkeyRole::Primary};
+        keys[2] = audition;
+        keys[3] = {
+            "Open folder", [this]() { openSelectedFolder(); }, selected_dir, "Select a folder"};
+        keys[4] = up;
+        keys[5] = down;
+        return keys;
+    }
+
+    // Voices > Import: one dual-purpose key opens a folder or imports the Voice file
+    // into the chosen Pool slot.
+    char import_slot_label[24] = "Import";
+    if (selected_sfz)
         snprintf(import_slot_label,
                  sizeof(import_slot_label),
                  "Import to slot %u",
                  pool_import_slot_ + 1u);
-    keys[2] = {
-        selected && selected->is_directory ? "Open" : (selected_sfz ? import_slot_label : "Import"),
-        [this]() {
-        ESP_LOGI(TAG, "Load button pressed");
-        if (!file_browser_) {
-            ESP_LOGW(TAG, "File browser not available");
-            return;
-        }
-
-        const wavex_file_entry_t* selected = wavex_file_browser_get_selected(file_browser_);
-        if (!selected) {
-            ESP_LOGW(TAG, "No entry selected");
-            return;
-        }
-
-        if (strcmp(selected->name, "..") == 0) {
-            ESP_LOGI(TAG, "Navigating up to parent directory");
-            wavex_file_browser_navigate_up(file_browser_);
-            refreshSoftkeys();
-            return;
-        }
-
-        if (selected->is_directory) {
-            ESP_LOGI(TAG, "Navigating into directory: %s", selected->name);
-            char normalized_path[96];
-            const char* path_to_use = selected->path;
-
-            // Remove any double slashes (but preserve root "/")
-            if (path_to_use[0] == '/' && path_to_use[1] == '/') {
-                normalized_path[0] = '/';
-                int i = 2, j = 1;
-                while (path_to_use[i] != '\0' && j < (int)sizeof(normalized_path) - 1) {
-                    if (path_to_use[i] == '/' && normalized_path[j - 1] == '/') {
-                        i++;
-                        continue;
-                    }
-                    normalized_path[j++] = path_to_use[i++];
-                }
-                normalized_path[j] = '\0';
-                path_to_use = normalized_path;
-            }
-
-            ESP_LOGI(TAG, "Normalized path: '%s' -> '%s'", selected->path, path_to_use);
-            wavex_file_browser_navigate_to(file_browser_, path_to_use);
-            refreshSoftkeys();
-        } else {
-            if (isVoiceFile(selected->name)) {
-                if (poolImportMode()) {
-                    // Importing into a chosen Pool slot never touches a
-                    // Track, so there is nothing to ask.
-                    ESP_LOGI(TAG, "Pool import requested for: %s", selected->name);
-                    if (!loadVoice(selected))
-                        ESP_LOGE(TAG, "Failed to request load");
-                } else {
-                    // Always ask which Track: the load takes that Track away
-                    // from Play, Voice and Sample Manager, and a Track
-                    // holding a Voice refuses a bare-sample bind
-                    // afterwards.
-                    ESP_LOGI(TAG, "Load voice requested for: %s", selected->name);
-                    askForTrack();
-                }
-            } else {
-                ESP_LOGI(TAG, "Sample import requested for: %s", selected->name);
-                beginSampleLoad(selected);
-            }
-        } } };
+    keys[2] = {selected_dir ? "Open" : import_slot_label, [this]() {
+                   const wavex_file_entry_t* entry =
+                       file_browser_ ? wavex_file_browser_get_selected(file_browser_) : nullptr;
+                   if (entry && (entry->is_directory || strcmp(entry->name, "..") == 0))
+                       openSelectedFolder();
+                   else
+                       loadSelected();
+               }};
     keys[2].role = SoftkeyRole::Primary;
     if (persistent_state_.loading()) {
         keys[2].enabled = false;
         keys[2].why = "Waiting for the Sample import result";
     }
-
     if (selected_sfz && (!sfz_probe_ready_ || !sfz_probe_loadable_)) {
         keys[2].enabled = false;
         keys[2].why = sfz_probe_ready_ ? "Resolve voice warnings before loading"
@@ -753,28 +692,16 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleBrowser::getSoftkeys() {
         keys[2].enabled = false;
         keys[2].why = "Waiting for the Voice load result";
     }
-
-    keys[3] = {"Up", [this]() {
-        ESP_LOGI(TAG, "Up button pressed");
-        if (!file_browser_) return;
-        wavex_file_browser_navigate_up_entry(file_browser_); } };
-
-    keys[4] = {"Down", [this]() {
-        ESP_LOGI(TAG, "Down button pressed");
-        if (!file_browser_) return;
-        wavex_file_browser_navigate_down_entry(file_browser_); } };
-
-    if (voices_) {
-        keys[1] = {"Saved", [this] {
-                       if (file_browser_)
-                           wavex_file_browser_navigate_to(file_browser_, "/wavex/voices");
-                   }};
-        keys[5] = {"Root", [this] {
-                       if (file_browser_)
-                           wavex_file_browser_navigate_to(file_browser_, "/");
-                   }};
-    }
-
+    keys[3] = up;
+    keys[4] = down;
+    keys[1] = {"Saved", [this] {
+                   if (file_browser_)
+                       wavex_file_browser_navigate_to(file_browser_, "/wavex/voices");
+               }};
+    keys[5] = {"Root", [this] {
+                   if (file_browser_)
+                       wavex_file_browser_navigate_to(file_browser_, "/");
+               }};
     return keys;
 }
 
@@ -1058,6 +985,14 @@ void UISampleBrowser::processDeferredUpdates() {
 
 void UISampleBrowser::processDeferredUpdates_() {
     serviceSampleSession();
+    // A load, unload or edit changed what is resident: redraw the dots.
+    if (file_browser_ && !voices_) {
+        const uint32_t pool = inter_mcu_sample_pool_revision();
+        if (pool != marked_pool_revision_) {
+            marked_pool_revision_ = pool;
+            wavex_file_browser_restyle(file_browser_);
+        }
+    }
     WaveX::Protocol::SampleLoadReply sample;
     if (audition_replies_.Take(sample))
         applySampleStatus(sample, this);
@@ -1078,21 +1013,6 @@ void UISampleBrowser::processDeferredUpdates_() {
         refreshSoftkeys();
     }
 
-    if (awaiting_track_) {
-        WaveX::Protocol::TrackBindingMessage binding;
-        const bool known =
-            inter_mcu_backend_link_alive() && inter_mcu_get_track_binding(target_track_, &binding);
-        if (known != assignment_known_ ||
-            (known && !assignment_.Matches(target_track_, 0, &binding))) {
-            refreshTrackPrompt();
-            refreshLoadCard();
-            refreshSoftkeys();
-        }
-        if (uint32_t(lv_tick_get() - assignment_read_at_) >= 750) {
-            assignment_read_at_ = lv_tick_get();
-            inter_mcu_request_track_binding(target_track_);
-        }
-    }
     // This should be called from UI task loop with LVGL lock held
 
     // The waveform rides the existing UI-task pass rather than adding an
@@ -1752,93 +1672,6 @@ void UISampleBrowser::requestVoiceProbe(const wavex_file_entry_t* entry) {
     }
 }
 
-// Shows the Track the picker is currently on and, when that Track already
-// holds something, names it and asks (§6.2 "Track n holds X - replace?") -
-// overwriting a Voice is the kind of thing that should not be
-// discovered afterwards. An empty Track just asks where to load.
-void UISampleBrowser::refreshTrackPrompt() {
-    WaveX::Protocol::TrackBindingMessage binding;
-    const bool known =
-        inter_mcu_backend_link_alive() && inter_mcu_get_track_binding(target_track_, &binding);
-    assignment_known_ = known;
-    assignment_.Present(
-        target_track_, 0, known && inter_mcu_backend_link_alive() ? &binding : nullptr);
-    const char* what = "Voice";
-    char prompt[160];
-    if (!known) {
-        assignment_read_at_ = lv_tick_get();
-        inter_mcu_request_track_binding(target_track_);
-        snprintf(prompt,
-                 sizeof(prompt),
-                 "Waiting for Track %u binding...",
-                 trackDisplayNumber(target_track_));
-    } else if (binding.state == WaveX::Protocol::TRACK_BINDING_EMPTY) {
-        snprintf(prompt,
-                 sizeof(prompt),
-                 "Load %s onto Track %u?",
-                 what,
-                 trackDisplayNumber(target_track_));
-    } else {
-        WaveX::Protocol::SampleMetadata metadata;
-        const bool named = inter_mcu_get_sample_meta(binding.sample_id, &metadata);
-        char held[64];
-        AssignmentPolicy::Describe(binding, named ? &metadata : nullptr, held, sizeof(held));
-        snprintf(prompt,
-                 sizeof(prompt),
-                 "Track %u holds %s - replace with this %s?",
-                 trackDisplayNumber(target_track_),
-                 held,
-                 what);
-    }
-    updateStatus(prompt);
-}
-
-void UISampleBrowser::askForTrack() {
-    awaiting_track_ = true;
-    target_track_ = getCurrentTrack();
-    refreshTrackPrompt();
-    refreshLoadCard();
-    refreshSoftkeys();
-}
-
-// Draws the LOAD TO card from awaiting_track_/target_track_ (or the current
-// Track when not awaiting) and the Track binding refreshTrackPrompt() already
-// inspects: the stepper's "Track N", the card's accent border while the
-// picker is active, and the "Replaces X on Track N" warning - hidden outside
-// the picker and whenever the target Track is empty.
-void UISampleBrowser::refreshLoadCard() {
-    if (!load_card_)
-        return;
-    cardSetFocus(load_card_, awaiting_track_);
-
-    const uint8_t track = awaiting_track_ ? target_track_ : getCurrentTrack();
-    char value[16];
-    snprintf(value, sizeof(value), "Track %u", trackDisplayNumber(track));
-    stepperSetValue(load_stepper_, value);
-
-    if (!load_warning_)
-        return;
-    WaveX::Protocol::TrackBindingMessage binding;
-    const bool occupied = awaiting_track_ && inter_mcu_get_track_binding(track, &binding) &&
-                          binding.state != WaveX::Protocol::TRACK_BINDING_EMPTY;
-    if (!occupied) {
-        lv_obj_add_flag(load_warning_, LV_OBJ_FLAG_HIDDEN);
-        return;
-    }
-    char name[48] = "(unnamed)";
-    if (binding.state == WaveX::Protocol::TRACK_BINDING_SAMPLE) {
-        WaveX::Protocol::SampleMetadata m;
-        if (inter_mcu_get_sample_meta(binding.sample_id, &m) && m.name[0])
-            snprintf(name, sizeof(name), "%s", m.name);
-    } else if (binding.name[0]) {
-        snprintf(name, sizeof(name), "%s", binding.name);
-    }
-    char text[96];
-    snprintf(text, sizeof(text), "Replaces %.48s on Track %u", name, trackDisplayNumber(track));
-    labelSet(load_warning_, text);
-    lv_obj_remove_flag(load_warning_, LV_OBJ_FLAG_HIDDEN);
-}
-
 // Importing assets and assigning playable sounds are separate operations.
 void UISampleBrowser::beginSampleLoad(const wavex_file_entry_t* entry) {
     if (!loadSample(entry))
@@ -2026,8 +1859,6 @@ size_t UISampleBrowser::consoleState(char* out, size_t cap, size_t len) {
         len,
         "entries",
         file_browser_ ? static_cast<long>(wavex_file_browser_get_entry_count(file_browser_)) : 0);
-    len = AppendKvInt(out, cap, len, "picker", awaiting_track_ ? 1 : 0);
-    len = AppendKvInt(out, cap, len, "target", target_track_);
     len = AppendKvInt(out, cap, len, "playing", is_playing_ ? 1 : 0);
     len = AppendKvInt(out, cap, len, "lastid", persistent_state_.last_load_sample_id);
     len = AppendKvInt(out, cap, len, "importresult", persistent_state_.last_load_result_request_id);
@@ -2038,7 +1869,7 @@ bool UISampleBrowser::consoleCommand(const char* args, char* reply, size_t cap) 
     unsigned tag;
     char extra;
     if (voices_ && std::sscanf(args, "TAGFILTER %u %c", &tag, &extra) == 1 && tag <= 8 &&
-        file_browser_ && !wavex_file_browser_loading(file_browser_) && !awaiting_track_) {
+        file_browser_ && !wavex_file_browser_loading(file_browser_)) {
         changeTagFilter(static_cast<uint8_t>(tag));
         std::snprintf(reply, cap, "OK");
         return true;
@@ -2095,18 +1926,12 @@ std::shared_ptr<UIPage> createSampleBrowserPage(WaveX::Comm::ICommInterface& com
 }
 
 namespace {
-// Shared by the plain Voice browser and the Pool-import variant below,
-// so leaving and returning to either restores the same directory/selection.
+// The Voices > Import browser's directory and selection, restored on re-entry.
 SampleBrowserState& voice_state_singleton() {
     static SampleBrowserState state("/wavex/voices");
     return state;
 }
 }  // namespace
-
-std::shared_ptr<UIPage> createVoiceBrowserPage() {
-    auto comm = uiContext().comm;
-    return comm ? std::make_shared<UISampleBrowser>(*comm, voice_state_singleton(), true) : nullptr;
-}
 
 std::shared_ptr<UIPage> createVoiceImportPage(uint8_t pool_slot) {
     auto comm = uiContext().comm;

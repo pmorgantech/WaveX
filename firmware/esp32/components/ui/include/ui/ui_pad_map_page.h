@@ -19,6 +19,8 @@ class UIPadMapPage : public UIPage {
     void onEnter(lv_obj_t* parent) override;
     void onExit() override;
     void onTrackChanged() override;
+    // Back (key or icon) waits for an in-flight sample assignment.
+    bool canLeave() override { return !pending_id_ && !assignments_.Active(); }
     void onInput(const InputEvent& event) override;
     std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override;
     std::array<Softkey, NUM_SOFTKEYS> getShiftedSoftkeys() override;
@@ -61,6 +63,7 @@ class UIPadMapPage : public UIPage {
     static void sampleEvent(lv_event_t*);
     static void tick(lv_timer_t*);
     void service();
+    void openProcess();
     void render();
     void read();
     bool send(WaveX::Protocol::VoiceOpMessage request);

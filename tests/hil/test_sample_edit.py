@@ -103,7 +103,7 @@ def test_edit_audition_preserves_tracks_and_loops(edited_samples, daisy):
     bindings = daisy.tracks()
 
     # The last Browser load selects B for Edit. Exercise the actual softkey.
-    esp.page("TAB", "Edit")
+    esp.open_mode("Sample", "Edit")
     esp.wait_state(tab="Edit", sk1="Audition")
     esp.softkey("Audition")
     stream = _wait_stream(daisy, id=sample_b, open=1, loop=1, ls=512, le=2048)
@@ -130,14 +130,14 @@ def test_pages_can_exit_repeatedly_during_waveform_traffic(
 ):  # noqa: E501
     esp, _ = edited_samples
     for _ in range(12):
-        esp.page("TAB", "Edit")
+        esp.open_mode("Sample", "Edit")
         esp.wait_state(tab="Edit", sk1="Audition")
         esp.key("SOFT2")  # queued audition can coincide with a root jump
         esp.key("PLAY")
-        esp.wait_state(page="Play", depth="2")
-        esp.open_menu("Sample")
-        esp.page("TAB", "Browse")
-        esp.wait_state(tab="Browse", sk2="Import")
+        esp.wait_state(mode="Play")
+        esp.open_mode("Sample", "Samples")
+        esp.page("VIEW", "Card")
+        esp.wait_state(samples="Card", sk1="Load")
     assert esp.cmd("PING") == {}
     assert daisy.cmd("PING") == {}
 
@@ -174,7 +174,7 @@ def test_standalone_save_copy_then_save_survives_pool_reload(
     name = "HIL Edit " + time.strftime("%Y%m%d %H%M%S")
     copy_path = posixpath.join(posixpath.dirname(sample_path2), name + ".wav")
     bindings = daisy.tracks()
-    esp.page("TAB", "Edit")
+    esp.open_mode("Sample", "Edit")
     esp.key("SHIFT")
     esp.softkey("Save As", esp.wait_state(shift="1", sk4="Save_As"))
     esp.wait_state(page="Save_Sample_As", fileready="1")
@@ -214,7 +214,7 @@ def test_standalone_save_copy_then_save_survives_pool_reload(
         gain=lambda n: 11000 < int(n) < 12000,
     )
     _edit(daisy, restored, start=768, end=3072, gain=-120, crossfade=5)
-    esp.page("TAB", "Edit")
+    esp.open_mode("Sample", "Edit")
     esp.key("SHIFT")
     esp.softkey("Save", esp.wait_state(shift="1", sk3="Save"))
     esp.wait_state(page="Save_Sample_Edits", fileready="1")
@@ -246,7 +246,7 @@ def test_standalone_save_copy_then_save_survives_pool_reload(
 def test_stereo_seam_controls_and_crossfade(edited_samples, daisy):
     esp, (_, sid) = edited_samples
     _edit(daisy, sid, crossfade=0)
-    esp.page("TAB", "Edit")
+    esp.open_mode("Sample", "Edit")
     esp.wait_state(editid=sid, xf=0)
     esp.page("FOCUS", 7)
     esp.enc(20)
@@ -302,7 +302,7 @@ def test_marker_tiles_and_handles_follow_pointer(edited_samples, daisy):
         0x3C,
         struct.pack("<HBBhIIIIHHx", sid, 1, 0, 0, *markers, 0, 0),
     )
-    esp.page("TAB", "Edit")
+    esp.open_mode("Sample", "Edit")
     esp.wait_state(editid=sid, start=markers[0], end=markers[1])
     esp.page("FOCUS", 0)
     esp.key("NAV_B_PUSH")

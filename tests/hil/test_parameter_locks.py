@@ -10,7 +10,7 @@ from test_pattern_files import _back, _files, _new
 @pytest.mark.sdcard
 def test_parameter_locks_edit_clear_and_survive_pattern_recall(esp32, daisy):
     esp = esp32
-    esp.open_menu("Sequencer")
+    esp.open_mode("Sequence", "Steps")
     esp.wait_state(seqready=1)
     _files(esp)
     _new(esp)

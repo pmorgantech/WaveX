@@ -51,9 +51,9 @@ def _project_mix(esp, command, value):
     Never replay a mutation after a missing acknowledgement.
     """
     field = {"LEVEL": "mixgain", "PAN": "mixpan", "MUTE": "mixmute"}[command]
-    esp.wait_state(page="Mixer", mixready=1)
+    esp.wait_state(mixready=1)
     esp.page(command, value)
-    return esp.wait_state(page="Mixer", mixready=1, **{field: value})
+    return esp.wait_state(mixready=1, **{field: value})
 
 
 def _release(daisy):
@@ -213,8 +213,7 @@ def test_mono_toggle_preserves_held_stereo_cost_until_next_note(
         _mono(daisy, track, False)
     esp32.home()
     esp32.track(0)
-    esp32.open_menu("Instrument")
-    esp32.page("TAB", "Filter")
+    esp32.open_mode("Voice", "Filter")
     esp32.wait_state(tab="Filter", editready=1, editpending=0)
     for command, field, value in (
         ("CUTOFF", "instcutoff", 43690),
@@ -230,8 +229,7 @@ def test_mono_toggle_preserves_held_stereo_cost_until_next_note(
     for track in range(6):
         esp32.home()
         esp32.track(track)
-        esp32.open_menu("Instrument")
-        esp32.page("TAB", "Osc")
+        esp32.open_mode("Voice", "Osc")
         esp32.wait_state(oscready=1, track=track, oscmono=0)
         esp32.page("MONO", 1)
         esp32.wait_state(oscmono=1, editpending=0)
@@ -253,15 +251,14 @@ def test_project_pan_gain_mute_and_mono_revert_reach_held_audio(
     daisy.bind_track(0, stereo_sample)
     _mono(daisy, 0, False)
     esp.track(0)
-    esp.open_menu("Instrument")
-    esp.page("TAB", "Osc")
+    esp.open_mode("Voice", "Osc")
     esp.wait_state(oscready=1, oscmono=0)
     esp.key("SHIFT")
     esp.softkey("Apply")
     esp.wait_state(editdirty=0, shift=0)
     daisy.note(0, 60)
     daisy.wait_state(voices=1)
-    esp.open_menu("Mixer")
+    esp.open_mode("Play", "Mixer")
     esp.wait_state(mixready=1, track=0)
     original = esp.state()
     try:
@@ -290,8 +287,7 @@ def test_project_pan_gain_mute_and_mono_revert_reach_held_audio(
         esp.wait_state(mixmute=0)
         assert min(_peak(daisy)) > 100
         assert daisy.state()["voices"] == "1"
-        esp.open_menu("Instrument")
-        esp.page("TAB", "Osc")
+        esp.open_mode("Voice", "Osc")
         esp.wait_state(oscmono=0, instgain=1000, instpan=500)
         esp.page("MONO", 1)
         esp.wait_state(oscmono=1, editpending=0)
@@ -305,7 +301,7 @@ def test_project_pan_gain_mute_and_mono_revert_reach_held_audio(
         esp.softkey("Revert")
         esp.wait_state(oscmono=0, editdirty=0, editpending=0)
     finally:
-        esp.open_menu("Mixer")
+        esp.open_mode("Play", "Mixer")
         _project_mix(esp, "LEVEL", int(original["mixgain"]))
         _project_mix(esp, "PAN", int(original["mixpan"]))
         _project_mix(esp, "MUTE", int(original["mixmute"]))
@@ -325,8 +321,7 @@ def test_mono_wxi_copy_restores_oscillator_setting(
     daisy.bind_track(0, stereo_sample)
     _mono(daisy, 0, False)
     esp.track(0)
-    esp.open_menu("Instrument")
-    esp.page("TAB", "Osc")
+    esp.open_mode("Voice", "Osc")
     esp.wait_state(oscready=1, oscmono=0)
     esp.page("MONO", 1)
     esp.wait_state(oscmono=1, editpending=0)
@@ -339,8 +334,7 @@ def test_mono_wxi_copy_restores_oscillator_setting(
     _wait_osc(daisy, 0, completed=request, busy=0, error=0)
     # Console export advances the revision outside the page action path.
     esp.home()
-    esp.open_menu("Instrument")
-    esp.page("TAB", "Osc")
+    esp.open_mode("Voice", "Osc")
     esp.wait_state(oscready=1, oscmono=1)
     esp.page("MONO", 0)
     esp.wait_state(oscmono=0, editpending=0)
@@ -352,8 +346,7 @@ def test_mono_wxi_copy_restores_oscillator_setting(
         request = next(REQUESTS)
         _instrument(daisy, request, 2, "0:/wavex/voices/" + name + ".wxv")
         _wait_osc(daisy, 0, valid=1, busy=0, zones=1, error=0)
-        esp.open_menu("Instrument")
-        esp.page("TAB", "Osc")
+        esp.open_mode("Voice", "Osc")
         esp.wait_state(oscmono=1, editdirty=0)
         daisy.note(0, 60)
         daisy.wait_state(voices=1)
@@ -387,25 +380,25 @@ def test_solo_preserves_manual_mute_edits_while_soloed(
             daisy.note(track, 60)
         daisy.wait_state(voices=2)
         esp.track(0)
-        esp.open_menu("Mixer")
+        esp.open_mode("Play", "Mixer")
         _project_mix(esp, "MUTE", 1)
         esp.wait_state(mixmute=1)
-        esp.open_menu("Sequencer")
+        esp.open_mode("Sequence", "Steps")
         esp.wait_state(seqready=1)
         esp.page("SOLO", 2)
         esp.wait_state(seqsolo=2)
         assert min(_peak(daisy)) > 100
-        esp.open_menu("Mixer")
+        esp.open_mode("Play", "Mixer")
         esp.page("SELECT", 2)
         esp.wait_state(track=1, mixready=1)
         _project_mix(esp, "MUTE", 1)
         esp.wait_state(mixmute=1)
         assert _peak(daisy) == [0, 0]
-        esp.open_menu("Sequencer")
+        esp.open_mode("Sequence", "Steps")
         esp.page("SOLO", 0)
         esp.wait_state(seqsolo=0)
         assert _peak(daisy) == [0, 0]
-        esp.open_menu("Mixer")
+        esp.open_mode("Play", "Mixer")
         for track in (1, 2):
             esp.page("SELECT", track)
             esp.wait_state(track=track - 1, mixready=1, mixmute=1)
@@ -430,8 +423,7 @@ def test_sample_channel_selection_updates_audition_and_next_note_budget(
         daisy.bind_track(track, stereo_sample)
         _mono(daisy, track, False)
     esp32.home()
-    esp32.open_menu("Sample")
-    esp32.page("TAB", "Edit")
+    esp32.open_mode("Sample", "Edit")
     esp32.wait_state(editid=stereo_sample)
     esp32.page("FOCUS", 8)
     prior = 0

@@ -286,6 +286,31 @@ TEST_F(FileBrowserTest, ViewportScrollDown) {
 }
 
 // Test: Navigate to path
+// The Card view of Sample -> Samples marks files already resident with a dot; the browser
+// only keeps the hook (the row text itself is drawn through LVGL, which this stub build
+// has no widgets for).
+static bool markEven(const wavex_file_entry_t* entry, void* user) {
+    ++*static_cast<int*>(user);
+    return entry && (entry->size_bytes % 2) == 0;
+}
+
+TEST_F(FileBrowserTest, MarkedCallbackIsStoredAndAnswersPerEntry) {
+    wavex_file_browser_t* browser = CreateMinimalBrowser("/samples", 4);
+    ASSERT_NE(browser, nullptr);
+    EXPECT_EQ(browser->marked_cb, nullptr);
+    int asked = 0;
+    wavex_file_browser_set_marked_callback(browser, markEven, &asked);
+    ASSERT_NE(browser->marked_cb, nullptr);
+    EXPECT_EQ(browser->marked_user_data, &asked);
+    EXPECT_TRUE(browser->marked_cb(&browser->entries[0], &asked));   // 1000 bytes
+    EXPECT_FALSE(browser->marked_cb(&browser->entries[1], &asked));  // 1001 bytes
+    EXPECT_EQ(asked, 2);
+    wavex_file_browser_set_marked_callback(browser, nullptr, nullptr);
+    EXPECT_EQ(browser->marked_cb, nullptr);
+    free(browser->entries);
+    free(browser);
+}
+
 TEST_F(FileBrowserTest, NavigateToPath) {
     wavex_file_browser_t* browser = CreateMinimalBrowser("/", 5);
     ASSERT_NE(browser, nullptr);

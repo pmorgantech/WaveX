@@ -274,7 +274,6 @@ std::array<Softkey, NUM_SOFTKEYS> UIPatternFilesPage::getSoftkeys() {
         keys[0] = {"Cancel", [this] { cancel(); }};
         keys[1] = {"Confirm", [this] { send(confirm_); }, ready(), "Waiting for the audio engine"};
     } else {
-        keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
         keys[1] = {"Save copy",
                    [this] { choose(SEQ_FILE_SAVE_COPY); },
                    ready(),

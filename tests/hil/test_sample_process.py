@@ -71,7 +71,7 @@ def test_capture_publish_audition_save_and_undo_preserve_shared_source(
     esp, source = process_source
     mode = 2 if operation == 12 else 1
     original = daisy.cmd("SAMPLE", source)
-    esp.open_menu("Instrument")
+    esp.open_mode("Voice", "Osc")
     esp.wait_state(oscready=1, oscplayback=0)
     esp.page("PLAYBACK", mode)
     esp.wait_state(oscready=1, oscplayback=mode, editpending=0)
@@ -125,7 +125,7 @@ def test_capture_publish_audition_save_and_undo_preserve_shared_source(
         assert restored[key] == meta[key]
     # Processing and Undo preserve the reconstruction choice.
     esp.home()
-    esp.open_menu("Instrument")
+    esp.open_mode("Voice", "Osc")
     esp.wait_state(oscready=1, oscplayback=mode)
 
 
@@ -134,7 +134,7 @@ def test_capture_publish_audition_save_and_undo_preserve_shared_source(
 @pytest.mark.parametrize("mode", [1, 2])
 def test_reconstruction_sound_revert_restores_it(process_source, daisy, mode):
     esp, _ = process_source
-    esp.open_menu("Instrument")
+    esp.open_mode("Voice", "Osc")
     esp.wait_state(oscready=1, oscplayback=0)
     esp.page("PLAYBACK", mode)
     esp.wait_state(oscready=1, oscplayback=mode, editpending=0)
@@ -152,7 +152,7 @@ def test_playback_mode_survives_instrument_save_load(
     from test_instrument_file import _op, _outcome, _wait_track
 
     esp, _ = process_source
-    esp.open_menu("Instrument")
+    esp.open_mode("Voice", "Osc")
     esp.wait_state(oscready=1, oscplayback=0)
     esp.page("PLAYBACK", mode)
     esp.wait_state(oscready=1, oscplayback=mode, editpending=0)
@@ -164,7 +164,7 @@ def test_playback_mode_survives_instrument_save_load(
         assert _wait_track(daisy, 2).startswith("instrument:")
         esp.home()
         esp.track(2)
-        esp.open_menu("Instrument")
+        esp.open_mode("Voice", "Osc")
         esp.wait_state(oscready=1, oscplayback=mode)
         daisy.note(2, 60)
         daisy.wait_state(voices=lambda value: int(value) >= 1)

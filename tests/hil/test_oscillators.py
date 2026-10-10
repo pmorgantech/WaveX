@@ -134,7 +134,7 @@ def test_touch_oscillator_preview_revert_and_track_entry_preserve_instrument(
     before = _wait_osc(daisy, 0, completed=820002, zones=1, error=0)
     esp.home()
     esp.track(0)
-    esp.open_menu("Instrument")
+    esp.open_mode("Voice", "Osc")
     esp.wait_state(oscready=1, oscvalid=1, osczones=1)
     assert daisy.cmd("OSC", 0)["revision"] == before["revision"]
     esp.page("COARSE", -12)
@@ -166,6 +166,6 @@ def test_touch_oscillator_preview_revert_and_track_entry_preserve_instrument(
     )
     _wait_osc(daisy, 0, coarse=-12, fine=17, zones=1)
     esp.home()
-    esp.open_menu("Instrument")
+    esp.open_mode("Voice", "Osc")
     esp.wait_state(oscready=1, osccoarse=-12, oscfine=17, osczones=1)
     esp.home()

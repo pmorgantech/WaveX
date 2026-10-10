@@ -27,7 +27,7 @@ A UI generation names a design, not a firmware release; it never changes
 |---|---|---|
 | v1 | Original page set before the redesign | none (pre-dates the scheme) |
 | v2 | The WaveX UI v2 design: Graphite theme and role palette, 64 px header with chip tabs, six-card softkey bar, root 4x2 card menu, Project/Mixer/Voice/Sample/Settings roots, Track-addressed Voice editors | `ui/v2-final` at `0a833125` |
-| v3 | Project Voice Pool workflow: the [Banks](#banks-ui-v3-2026-10-07) import grid (first page), then the Pool slot view, Pool-addressed sound editing, revised softkey and jump-key rules | `ui/v3-start` at the Banks page commit |
+| v3 | Project Voice Pool workflow: the [Banks](#banks-ui-v3-2026-10-07) import grid (first page), then the Pool slot view, Pool-addressed sound editing, revised softkey and jump-key rules (jump keys were replaced by mode keys in Stage 7d) | `ui/v3-start` at the Banks page commit |
 
 ## Runtime owners
 
@@ -63,155 +63,217 @@ console belongs to `main`. Pages still use the public `inter_mcu_*` service APIs
 this is not a claim that every backend operation is virtualized.
 
 The UI owns the atomic content-change signal. Background tasks set it without
-accessing the application task object; the UI task consumes it. Root-menu context
-reads backend Pool totals and Track binding names rather than copying page state.
-Both contexts have a three-second freshness limit and reject an
-offline backend. Context refresh requests run only while the menu is visible.
+accessing the application task object; the UI task consumes it.
 
 ## Navigation structure
 
-Every page belongs to one of three modes (see [Root, modes and hubs](#root-modes-and-hubs-voicepreset-stage-7b)):
-Browse, Edit or Play, with Settings and Diagnostics outside them. The panel's
-jump keys open the pages below directly.
+The panel has six lit **mode** keys. A mode is the navigation root and one flat
+row of **tabs**; the header shows the row, TAB_PREV/TAB_NEXT step it, and the
+EDIT key jumps from a list to its editor. History: decisions 17-20 and Stage 7d
+in the [Voice/Preset roadmap](voice-preset-roadmap.md).
 
-- **Sample:** Manage, Browse, Edit, Record (the SAMPLE key's group). The Browse
-  hub's Samples card shows only Manage and Browse; Edit has its own card.
-- **Play:** Pads and Keys share note lifecycle and live parameters; Arp edits
-  the selected Track's performance mode.
-- **Voice:** Sample, Env, Amp, Filter, Mod, LFO, Tags.
-- **Track setup** (the TRACK key; formerly Project): all sixteen Tracks as a 4x4
-  card grid, the selected Track's Preset assignment, MIDI input, Program Change
-  enable and the Track polyphony override. Level, pan and mute are the Mixer's.
-- **Settings:** Display, Storage, MIDI, System, Calibrate, Pots, Global LFO.
-  Settings rows are two-column row cards whose control follows the row's kind
-  and range (toggle, segmented, stepper, text or chip; unimplemented rows are
-  dimmed with a COMING SOON chip), with optional section headers and a hint
-  line. Unimplemented rows use theme colours preblended against the page's
-  opaque background, so their static dimming needs no intermediate opacity
-  layer. They remain non-editable; this does not change input handling.
+### Keys
 
-  Display offers brightness preview and Off/1/5/10/30-minute blanking with
-  explicit Save display. Leaving unsaved restores confirmed brightness; the
-  saved timeout controls the backlight without stopping audio.
-  The blanking service snapshots published activity before reading its clock;
-  a newer activity timestamp cannot be mistaken for counter-wrap inactivity.
+| Key | Behaviour |
+|---|---|
+| SAMPLE, VOICE, PRESET, SEQUENCE, SYSTEM, PLAY (panel order) | `UINavigator::selectMode()`: opens the mode at its last-used tab (remembered per mode) and replaces the whole stack. Pressing the lit key again goes to the first tab and drops pushed sub-pages. The lit LED is `activeMode()`. |
+| TAB_PREV, TAB_NEXT | Step the open mode's tabs and wrap. Ignored on a pushed sub-page (no strip is shown there). No LED. |
+| EDIT | Edits the focused item: see [EDIT key](#edit-key). Lit when it would do something (`canEdit()` of the live tab). |
+| BACK | Pops a pushed sub-page (picker, dialog, editor opened from a list). Never leaves the mode; does nothing at a mode's root. |
+| SHIFT | Latched modifier; selects the shifted softkey row. |
+| SOFT1-6 | The displayed softkey. |
+| NAV_A_PUSH | Select. On the EDIT lists it does what EDIT does where Select had no other meaning. |
+| TRACK_PREV / TRACK_NEXT | Change the current Track. |
+| PLAY_STOP | Global transport (below). |
+| REC | Global sequencer record (below). |
 
-  MIDI offers a saved USB Device/Host choice, applied after restart. The
-  page keeps its draft separate from saved/active values and polls connection
-  and asynchronous NVS-save status. Save work runs in the application main
-  loop; unchanged status rows do not repaint. See [USB port roles](features/panel-controls.md#usb-midi-port-roles-2026-09-23).
+The matrix positions of the mode, TAB and EDIT keys are provisional until the
+panel PCB exists; the one key-map table is in `hardware_config.h`
+([panel controls](features/panel-controls.md#34-control-inventory-v1)). A tab
+that cannot be left (an unsaved or in-flight edit, `canLeave()`) refuses a mode
+key, a tab key, a tapped chip and BACK. Boot lands in Play -> Perform.
 
-  MIDI input offers Linear/Soft/Hard/Fixed 100 velocity curves with Save curve;
-  only future DIN/USB presses use the confirmed device preference.
-  MIDI clock output also offers Off/DIN/USB/Both with explicit Save clock; a
-  successful save applies immediately and stops removed outputs.
+### Tab rows
 
-  Storage also opens Daisy USB import: explicit Refresh, eight folder/WAV cards,
-  local SD copy progress and Cancel. Browsing/preparation requires idle audio;
-  copying permits resident playback, and finalization/cleanup waits for idle.
-  Leaving does not cancel; timeouts never replay; controller failures require restart.
-  See [USB import](features/usb-sample-import.md).
-  Storage offers Format Card, followed by a separate **ALL CARD DATA WILL BE
-  LOST** confirmation with Cancel and Erase all data. The backend owns the
-  expiring confirmation and format result; read-only polling recovers lost
-  replies without replaying erasure. See [card maintenance](features/inter-mcu-protocol.md#card-maintenance).
-- **Diagnostics:** ESP32, Daisy, Audio, Link, Storage, MIDI, Panel.
+| Mode | Tabs |
+|---|---|
+| Sample | Record, Samples, Edit, Process |
+| Voice | Voices, Osc, Map, Env, Amp, Filter, Mod, LFO, Tags |
+| Preset | Presets, Edit, Banks |
+| Sequence | Steps, Patterns, Songs, Tracks |
+| System | Projects, Display, Storage, MIDI, System, Calibrate, Pots, Diagnostics |
+| Play | Perform, Arp, Mixer, Global LFO |
 
-`ui_navigation_integration.cpp` registers the root-group factories (the jump keys'
-pages) and bootstraps the root and active input context; `ui_mode_hubs.cpp` builds
-the root and its three hubs; `ui_main_menu.cpp` keeps the tab groups (Sample, the
-Browse hub's Samples, Settings) and the Display settings tab.
+The rows are `ui/ui_mode.h`; `UITabHostPage` (one per mode, registered in
+`ui_navigation_integration.cpp`, tab pages in `ui_modes.cpp`) builds each tab
+page lazily on first visit and keeps it for the life of the host. A hidden tab
+releases its timers, listeners and widget pointers as any page does.
 
-### Root, modes and hubs (Voice/Preset Stage 7b)
+- **Voice:** the Voice editor's stages, one page each, all editing the cursor
+  Voice. Map is Key Map or Pad Map according to the Voice's mode (the page
+  rebuilds as the other kind). Voice-file import is Voices -> Import only.
+- **Sample:** Samples is the merged Sample Manager and card browser (below).
+  Process acts on the cursor Voice and the zone last chosen on Voice -> Map
+  (its Process softkey sets it) and says so when there is no Voice.
+- **Preset:** Edit edits the cursor Preset.
+- **Sequence:** Steps is the sequencer grid (Notes stays a pushed sub-page of
+  Steps); Tracks is [Track setup](#track-setup-page).
+- **System:** Projects is [Project files](#project-files); Diagnostics is one tab
+  with its own page selector (`Page <` / `Page >` softkeys and the encoder; the
+  header context line names the page showing); the rest are the settings below.
+- **Play:** Perform has a Pads/Keys toggle (SOFT1, labelled with the surface
+  showing); Arp is its own tab; Mixer holds the Scene snapshots.
 
-One job per screen: no page mixes browsing, editing and playback. The cursor
-(current Track, Preset, Voice and Sample, [Stage 7a](#global-cursor-and-header-chips-voicepreset-stage-7a)) is the context a
-page acts on, and the most used actions have hardware (the jump keys, PLAY_STOP,
-REC).
+### EDIT key
 
-**Root.** Three large mode cards, **Browse**, **Edit** and **Play**, over a row of
-two compact cards, **Settings** and **Diagnostics** (the latter with the link
-health dot). The mode cards open a hub; Settings and Diagnostics jump like their
-panel keys. The root's softkeys are Open (primary) plus Patterns, Voices and
-Presets shortcuts; there is no Shift row. Selection is by encoder or touch, as
-for every `UIMenuPage`.
+EDIT sets the global cursor from the focused item and opens the mode's editor
+tab (`UINavigator::openModeTab`). Where a page already had a softkey for the
+same action (Presets Edit, Samples Edit) the softkey and EDIT are one action.
 
-**Hubs** are `UIMenuPage`s in the existing card style (number chip, title,
-purpose, live context). Back from a hub is the root, and Back from a hub card's
-page is the hub: cards push their pages. A card can be **blocked**: it is drawn
-dimmed, shows the reason in place of its context line and ignores Select, Enter
-and touch. The debug console reports `selblocked` for the highlighted card.
-
-| Hub | Cards | Notes |
+| Tab | EDIT opens | Notes |
 |---|---|---|
-| Browse | Presets, Voices, Samples, Patterns, Songs, Projects, Banks | Lists that set the cursor and organise objects. Samples is the Manage and Browse tabs of the Sample pages. Projects is Project files. Never blocked. |
-| Edit | Preset, Voice, Sample, Pattern, Track | One editor per object type. Preset, Voice and Sample show the cursor object they will open ("Voice: V12 Kick") and are disabled with a reason ("No Voice selected") while the cursor holds none. Pattern is the Sequencer grid. Track is Track setup. |
-| Play | Play, Mixer, Scenes | The performance surface: pads, keys and arp; Track mix; Scene recall. |
+| Sample -> Samples (Memory view) | Sample -> Edit for the focused sample | Select was Assign, which is removed, so Select is EDIT too. Card view: n/a (a card file is not an editable sample until loaded). |
+| Voice -> Voices | Voice -> Osc | |
+| Preset -> Presets | Preset -> Edit | Select is EDIT in Browse mode only; in Export mode it marks Presets. |
+| Preset -> Banks | n/a | The grid shows the open Bank file, not working Presets (import them first). Select still toggles the mark. |
+| Sequence -> Patterns | Steps | Selects the focused Pattern (`SEQ_SLOT_SELECT`) and opens Steps when the Daisy confirms; an already-working Pattern opens Steps at once. |
+| Sequence -> Songs | Steps | Selects the focused section's Pattern and opens Steps. |
+| Sequence -> Steps | n/a | Select toggles the step. |
+| Play tabs | Preset -> Edit for the current Track's Preset | The cursor follows the Track first. n/a when the Track plays no Preset. |
 
-The six jump keys (SAMPLE, PLAY, VOICE, TRACK, MIXER, SETTINGS) keep their legends
-and destinations; they unwind to the root and open the page directly, so Back from
-a jumped page is the root. Sequencer and Diagnostics have no key.
+The EDIT LED is `canEdit()` of the live tab; the tab host also consults its
+mode's fallback. Cross-mode softkeys use the same API instead of pushing
+duplicate list pages: Presets -> Voices, Presets Import -> Banks, Banks ->
+Presets, Song -> Patterns/Projects, Steps -> Patterns, Patterns -> Songs, Mixer
+-> Tracks, MIDI receive channel -> Tracks, Preset Edit's Edit Voice -> Voice ->
+Osc, Mod -> Global LFO.
 
-**Where actions moved.**
+### Back and softkeys
 
-| Action | Was | Now |
-|---|---|---|
-| Track level, pan, mute | Project page detail row | Mixer (Play hub) |
-| Banks | Project → Shift → Banks | Browse → Banks |
-| Presets (browse) | Project → Shift → Presets | Browse → Presets (Assign stays on Track setup) |
-| Project files | Project → Files; root Shift → Project files | Browse → Projects |
-| Scenes | root Shift → Scenes | Play → Scenes |
-| Songs | root card softkey | Browse → Songs |
-| Edit sound | Project → Edit sound | Edit → Voice, or the VOICE key |
-| Sound polyphony | Project → Shift → Sound poly | Voice editor → Shift → Polyphony |
-| Voice browse and import | Voice tab strip Browse button, Voice Shift → Browse | Browse → Voices (Import, From file) |
-| Edit a Sample | Sample Manager sets the cursor, then the Edit tab | Sample Manager → Shift → Edit sets the cursor and opens the Sample editor; also Edit → Sample |
-| REC | page-local (Sequencer lit it) | global sequencer record, below |
+No page has a Back softkey: Back is the BACK key plus the header icon. Softkey
+slot 0 is used only where a page function needed it: Perform (Pads/Keys),
+Mixer (Tracks 1-8 / 9-16), Steps (window `Steps 1-16`... cycles), Voices,
+Presets and Banks (`Page n/8` cycles the 16-slot page), Voice -> Map (Pads/Keys
+map type), Samples (Memory/Card). The Song page's slot 0 is Revert while the
+draft is dirty. Pages that block leaving while a command is in flight (polyphony,
+pad sound, pad map assignments, the Preset editor, pot calibration, display
+save) do so through `canLeave()`.
 
-**REC** (`ui/transport_control.h`, dispatched in `InputDispatcher` like PLAY_STOP)
-arms or disarms live sequencer recording on the current Track from any page and is
-never forwarded to a page. It sends the Notes page's two messages: a record target
-on the current Track, then the input mode (live record, or play when a record mode
-is already on), using the newest sequencer session settings and the same
-short wait as PLAY. It does nothing with the link down or while a Song is playing
-(read-only). The REC LED shows the armed record mode on every page. Sampling's
-Record is its own control on the Sample pages. The console STATE reply carries
-`recarmed` and `ledrec`.
+### Header
 
-Use `UITabHostPage` for independent existing pages, such as Sample and
-Settings. It lazily enters the selected child and exits it when switching
-away. A hidden child must release its timers, listeners and widget pointers.
+Right to left: SHIFT chip, Back icon, CPU readout, eight meters, status pill,
+tab strip, cursor chips, context line, title with accent rail. The title is the
+mode name.
 
-Use `tabGroupCreate()` / `tabGroupAddTab()` for a page whose stages share
-state across tab changes, such as Voice and Diagnostics. Reuse the
-shared chrome rather than duplicating styles. Diagnostics builds tab bodies
-lazily to bound entry work.
+- **Tab strip** (`HeaderTabs`, owned by `UINavigator`, filled by the open mode's
+  host): the current mode's tabs as chips, right-anchored left of the status
+  pill. It clamps its width, keeping a minimum of room for the Track and Voice
+  chips, then scrolls by touch and keeps the current tab in view (up to nine
+  chips, Voice's row; a dense form from six tabs). Tapping a chip selects it.
+  The navigator clears it on every page change, and a pushed sub-page shows none.
+- **Back icon:** a small left-arrow button immediately left of the SHIFT chip.
+  Touch is Back (CLICKED); it is dimmed, not hidden, at a mode's root. The meters
+  and CPU readout positions derive from `UI_BACK_CHIP_X` in `ui_theme.h`.
+- **Cursor chips:** Track, Preset and Voice ([Global cursor](#global-cursor-and-header-chips-voicepreset-stage-7a)).
+  The tab strip is placed before the chips and yields to the minimum width above.
 
-`tabGroupCreate(parent, TabBar::Header)` draws the tabs as chips in the
-navigation header (`HeaderTabs`, owned by `UINavigator`) and hides the
-tabview's own bar, so the page keeps the whole content area. Sample,
-Settings and Diagnostics use it; Voice and Play keep the in-content
-bar until the header can carry eight stage chips beside their context line.
-Change tabs from code with `tabGroupSetActive()`, which syncs the chips and
+### Global keys
+
+**PLAY_STOP** and **REC** (`ui/transport_control.h`, dispatched in
+`InputDispatcher`, never forwarded to a page) work on every page. PLAY_STOP
+starts and stops the sequencer. REC arms or disarms live sequencer recording on
+the current Track by sending the Notes page's two messages (a record target,
+then the input mode: live record, or play when a record mode is already on),
+using the newest sequencer session settings and the same short wait as PLAY. It
+does nothing with the link down or while a Song is playing (read-only). The REC
+LED shows the armed record mode on every page; Sampling's Record is its own
+control on the Sample pages. The console STATE reply carries `recarmed`,
+`ledrec`, `mode=`, `edit=` and, at a mode root, `tab=`/`tabN`/`tabNxy`. Console
+`MODE <name> [tab]` opens a mode and tab, `HOME` goes to Play -> Perform, and the
+KEY names follow the enum (SAMPLE VOICE PRESET SEQUENCE SYSTEM PLAY TAB_PREV
+TAB_NEXT EDIT).
+
+### Samples tab
+
+Sample -> Samples merges the Sample Manager (the resident Pool) and the card
+browser behind a Memory/Card toggle (SOFT1). The tab remembers its view across
+tab switches and mode changes.
+
+- **Memory:** resident samples. A sample with no file on the card (a recorded
+  take or rendered edit: its name is not a card path) is badged "unsaved".
+  Softkeys: Edit (sets the cursor Sample and opens Sample -> Edit), New Voice
+  (opens the Pad Map "New" flow with that sample as a kit Voice), Unload,
+  Audition (streams the Pool sample; toggles Stop). Shift row: Up, Down, New
+  keys Voice (a keyboard Voice), Refresh. There is no Track strip or Assign: a
+  Track binds a Preset (decision 12).
+- **Card:** the folder browser; files already resident carry a filled dot.
+  Softkeys: Load (import to the Pool), Audition, Open folder, Up, Down.
+- Voice-file (.wxv, SFZ) import and the Track-targeting Voice browser are not
+  part of this tab.
+
+### Scenes
+
+Scenes are Mixer snapshots on Play -> Mixer's Shift row: Store, Recall, Slot -,
+Slot +, Clear. Store over an occupied slot and Clear ask for a second press
+(labelled Confirm store / Confirm clear). The second encoder also steps the slot
+and the hint line names the slot and result. A Store keeps the slot's name or
+uses "Scene N". The wire (MSG_SCENE_OP / MSG_SCENE_STATUS) and the Project
+format are unchanged.
+
+### System tabs
+
+Settings tabs are two-column row cards whose control follows the row's kind and
+range (toggle, segmented, stepper, text or chip; unimplemented rows are dimmed
+with a COMING SOON chip), with optional section headers and a hint line.
+Unimplemented rows use theme colours preblended against the page's opaque
+background, so their static dimming needs no intermediate opacity layer. They
+remain non-editable; this does not change input handling.
+
+Display offers brightness preview and Off/1/5/10/30-minute blanking with
+explicit Save display (`pages/ui_display_settings_page.cpp`). Leaving unsaved
+restores confirmed brightness; the saved timeout controls the backlight without
+stopping audio. The blanking service snapshots published activity before
+reading its clock; a newer activity timestamp cannot be mistaken for
+counter-wrap inactivity.
+
+MIDI offers a saved USB Device/Host choice, applied after restart. The page
+keeps its draft separate from saved/active values and polls connection and
+asynchronous NVS-save status. Save work runs in the application main loop;
+unchanged status rows do not repaint. See [USB port roles](features/panel-controls.md#usb-midi-port-roles-2026-09-23).
+MIDI input offers Linear/Soft/Hard/Fixed 100 velocity curves with Save curve;
+only future DIN/USB presses use the confirmed device preference. MIDI clock
+output also offers Off/DIN/USB/Both with explicit Save clock; a successful save
+applies immediately and stops removed outputs.
+
+Storage also opens Daisy USB import: explicit Refresh, eight folder/WAV cards,
+local SD copy progress and Cancel. Browsing/preparation requires idle audio;
+copying permits resident playback, and finalization/cleanup waits for idle.
+Leaving does not cancel; timeouts never replay; controller failures require
+restart. See [USB import](features/usb-sample-import.md). Storage offers Format
+Card, followed by a separate **ALL CARD DATA WILL BE LOST** confirmation with
+Cancel and Erase all data. The backend owns the expiring confirmation and format
+result; read-only polling recovers lost replies without replaying erasure. See
+[card maintenance](features/inter-mcu-protocol.md#card-maintenance).
+
+### Tab groups and the Voice Browser
+
+`UITabHostPage` serves the modes. `tabGroupCreate()` / `tabGroupAddTab()` remain
+for a page whose stages share state across tab changes and draw as the page's
+own body (Diagnostics builds its bodies lazily to bound entry work); they have no
+header bar mode. Change a group's tab from code with `tabGroupSetActive()`, which
 raises `LV_EVENT_VALUE_CHANGED` only when the tab actually changes;
-`lv_tabview_set_active()` raises nothing in LVGL 9.5. The navigator clears
-the strip on every page change, and a page without a tab group may populate
-it directly (`headerTabs().set()`) when its "tabs" are views of one thing.
+`lv_tabview_set_active()` raises nothing in LVGL 9.5. A page without a tab group
+may populate the strip directly (`headerTabs().set()`) when its "tabs" are views
+of one thing.
 
-The Voice Browser loads WXV/SFZ Voices into a Pool slot. The Browse hub's **Voices**
-card opens [Sounds](#sounds-ui-v3-2026-10-07), the Pool page; **Presets** opens
-[Presets](#presets-voicepreset-stage-6b-2026-10-09), the Preset Pool page; **Banks**
-opens [Banks](#banks-ui-v3-2026-10-07), the Preset grid of the open Bank, whose
-Shift → Presets key returns. The earlier Bank Manager
-page and its slot tools (Store copy, Clear copy, slot copy/move) were retired
-with Bank 3.0 (Stage 6c, 2026-10-09); Open, New and Save copy live on the Banks
-grid ([Bank persistence](features/bank-persistence.md#retired-features)). The
-Recall and Preload keys were retired on 2026-10-07; Presets load from the
-Banks grid.
-
-Track setup (the TRACK key) owns the per-Track setup and is not nested under
-Sequencer; Mixer opens its own strip view. Further Bank, Scene and Song work is
-tracked in the [roadmap](roadmap.md#composition-and-performance-workflows).
+The Voice Browser loads WXV/SFZ Voices into a Pool slot (Voice -> Voices ->
+Import). Presets and Banks are the [Presets](#presets-voicepreset-stage-6b-2026-10-09)
+and [Banks](#banks-ui-v3-2026-10-07) tabs; Banks' Shift -> Presets returns to
+Preset -> Presets. The Bank Manager page and its slot tools were retired with
+Bank 3.0 (Stage 6c); Open, New and Save copy live on the Banks grid
+([Bank persistence](features/bank-persistence.md#retired-features)). Further
+Bank, Scene and Song work is tracked in the
+[roadmap](roadmap.md#composition-and-performance-workflows).
 
 ## Page contract and lifetime
 
@@ -341,11 +403,11 @@ brightness frame crosses a short locked mailbox to `panel_task`; no UI/page
 code selects a chip, performs SPI, or shares the DMA buffer. See
 [panel controls](features/panel-controls.md#led-output-implementation-stage-3-2026-09-17).
 
-The global `PanelKey` mapping handles Back, Shift, six softkeys, root jumps
-and Track changes before forwarding page input. Hardware driver status and
+The global `PanelKey` mapping handles Back, Shift, six softkeys, mode keys,
+TAB keys, EDIT and Track changes before forwarding page input. Hardware driver status and
 future LED/pot work live in [panel-controls.md](features/panel-controls.md).
 
-Settings → Display previews brightness through `DisplayManager`. **Save
+System → Display previews brightness through `DisplayManager`. **Save
 brightness** queues one NVS commit on the application loop; leaving the page
 with an unsaved preview restores the last confirmed value. Boot reads that
 value before display initialization, defaults to 100% for absent/invalid NVS,
@@ -415,17 +477,15 @@ the transport service retries up to eight per pass, stopping at backpressure. Re
 press counts are retained, and a pending release blocks a same-address retrigger.
 This covers Play and DIN/USB forwarding; it guarantees retry of rejected enqueue
 attempts, not acknowledgment of arbitrary wire loss. Rejected note-ons are never
-replayed. Sample Browser audition streams a file. **Import** admits a resident
+replayed. Samples (Card view) audition streams a file. **Load** admits a resident
 Sample to the Pool and selects it for Sample Edit, without changing any Track.
-Its destination card reads Sample Pool, with no Track stepper or picker. Pending
+Pending
 load tags/geometry remain separate from the confirmed resident selection;
 only successful completion adopts the Daisy-assigned ID. Resident replies echo
 nonzero request IDs that survive page recreation. The UI matches request and
 backend boot before applying progress, failure or editor identity. Legacy load
 statuses cannot affect UI imports; rejected sends/failure/navigation discard
-pending selection. Import remains disabled while awaiting its result. Explicit
-Sample Manage Assign remains the legacy quick-sound path and confirms occupied
-Track replacement. Pool Instrument ownership/editor selection are the separate
+pending selection. Load remains disabled while awaiting its result. Pool Instrument ownership/editor selection are the separate
 [architecture migration](architecture.md#53-musical-ownership-hierarchy-target-design-revised-2026-10-08).
 
 Play uses MIDI note 60 = C4 consistently in key names and the octave tile.
@@ -498,8 +558,8 @@ Never call LVGL from an ISR or hold a UI lock across long file/link waits.
    declarations in `include/ui/`.
 2. Create widgets in `onEnter()`; release listeners, timers and owned
    resources in `onExit()`.
-3. Register a factory in `ui_navigation_integration.cpp`, then expose it as a card on its mode hub (`ui_mode_hubs.cpp`)
-   or tab child through the existing navigation model.
+3. Register a factory in `ui_navigation_integration.cpp`, then add it as a tab of
+   its mode (`ui/ui_mode.h` row and `ui_modes.cpp`), or push it from a tab.
    The navigator owns the resulting page; do not add a global page pointer.
 4. Bind labels, dimensions and fonts through `styles/ui_theme.h`.
    The constraints guide owns their concrete values. Compose the shared
@@ -557,13 +617,13 @@ Do not copy those task lists into this reference.
 
 ## Touch sequencing and kits
 
-Sequencer (Edit → Pattern) is a root page with a paged four-Track/sixteen-step grid:
+Sequence → Steps is a mode tab with a paged four-Track/sixteen-step grid:
 a row of seven parameter cards (the four encoder-bound ones badged E1-E4)
 above row-label cards and flat step cells whose fill, lock dot and
 playhead/held/cursor borders each repaint only the cells that change. The
-step window (1-16, 17-32, ...) is a set of header tab chips; Notes and the
+step window (1-16, 17-32, ...) cycles on softkey 1 (`Steps 1-16`...); Notes and the
 clock-source toggle are softkeys; the PLAYING pill is the header status.
-Voice > Sample > Pad Map opens the selected Track's kit editor as a 4x4
+Voice → Map (Pad Map) opens the selected Track's kit editor as a 4x4
 pad grid beside an inspector card (sample, choke stepper) with the shared name
 sheet for naming and new-copy saves; Key Map shows eight zone rows beside a
 zone map drawn from the draft key and velocity ranges. Both pages consume
@@ -572,9 +632,9 @@ require physical panel wiring.
 
 ## Mixer page
 
-Mixer is available from the Play hub and the logical Mixer jump key. It shows
-eight Track strips plus master; the two halves (Tracks 1-8 / 9-16) are header
-tab chips. Each strip is a card with a colour rail (accent on the selected
+Mixer is Play → Mixer. It shows
+eight Track strips plus master; the two halves (Tracks 1-8 / 9-16) toggle on
+softkey 1. Scene snapshots are on its Shift row (see [Scenes](#scenes)). Each strip is a card with a colour rail (accent on the selected
 Track), the bound Voice name, a pan marker, the fader beside its peak
 meter, the level readout and lit Mute / Solo buttons; "Clear solos" is a
 softkey while a solo is active and Master is the primary key.
@@ -599,7 +659,7 @@ data clears, and unchanged levels do not redraw. Rendering/touch and callback ti
 
 ## Track setup page
 
-Track setup (formerly Project; Edit hub → Track, or the TRACK key) shows all
+Track setup (formerly Project; Sequence → Tracks) shows all
 sixteen Tracks as cards (number, bound Preset, channel and a peak meter from the
 same meter lease the Mixer renews) and reads the selected Track's binding and MIDI
 input from the Daisy; bindings for the other cards refresh round-robin, one request
@@ -618,18 +678,18 @@ with encoder rotation adjusting the focus. Softkeys: **Assign** opens
 plays a Preset, not a Voice), where the picker names what the Track plays now and
 asks before replacing it; **Polyphony** opens the Track allocation override;
 **Program** toggles Program Change. Level, pan and mute left this page for the
-[Mixer](#mixer-page); Banks, Presets browsing and Project files left for the Browse
-hub, and Edit sound for the Edit hub.
+[Mixer](#mixer-page); Banks, Presets browsing and Project files are tabs of the
+Preset and System modes, and Edit sound is the Voice mode.
 
 ### Voice Browser (as built, 2026-09-11; moved 2026-10-09)
 
-Voice browsing and import are Browse mode's: the Voice editor has no Browse button
-beside its tabs and no Browse softkey, and its tab strip is the full width. The
-Voices page (Browse → Voices) opens the browser from **Import...** on an empty slot,
+Voice browsing and import are Voice → Voices': the Voice editor has no Browse button
+and no Browse softkey. The
+Voices page opens the browser from **Import...** on an empty slot,
 then **From file...**, targeting that slot. The browser reuses the existing
 lifecycle with independent directory and selection state, initially `/wavex/voices`.
 Later visits restore the last confirmed folder and selection.
-The Daisy filters WXV/SFZ before pagination; Sample → Browse
+The Daisy filters WXV/SFZ before pagination; Sample → Samples (Card view)
 lists WAV files. Saved opens /wavex/voices, Root opens /. Selecting a
 Voice inspects its referenced samples; Load asks for confirmation before it fills
 the slot. (The Track-targeting browser variant has no caller since the Voice
@@ -785,7 +845,7 @@ manual mute has priority, and clearing Solo retains edits made while soloed.
 
 ### Project files
 
-Browse → Projects opens named Save / Save as... / Load / New (Stage 7c, Project 4.0).
+System → Projects opens named Save / Save as... / Load / New (Stage 7c, Project 4.0).
 A Project is the sequence plus its sounds Bank (`sounds.wxb`, in the Project's
 folder). **Save** (key 2) overwrites the Project the session is, by its own name, and
 is disabled until it has one; **Save as...** (key 3) saves under the typed name, never
@@ -814,7 +874,7 @@ question; state keys `projectready`, `projectbusy`, `projectpending`, `projecter
 
 ### Project Pattern slots
 
-Sequencer → Shift → Patterns opens 128 stable Project slots. Previous/Next and
+Sequence → Patterns shows 128 stable Project slots. Previous/Next and
 the encoder choose a destination; Create and Copy active require an empty slot,
 while Rename and Launch require an occupied one. Create/Copy/Rename require
 stopped, unarmed playback. Launch selects while stopped or queues at the next
@@ -833,7 +893,7 @@ available while a launch is queued and are captured in the outgoing Pattern.
 
 ### Song arrangement
 
-`UISongPage`, reached through Project Patterns' shifted Songs key, follows the
+`UISongPage` (Sequence → Songs), follows the
 same correlated polling and retained-completion pattern as the slot/file pages.
 It displays six arrangement rows, a separate section/Pattern/repeat/tempo edit
 column, and the actual playing section. Draft edits require Apply/Revert; playback
@@ -851,8 +911,7 @@ for existing editing and assignment. See [recording](features/sampling-and-recor
 
 Play → Arp edits Track performance with independent revisions and automatic
 application. Shift → Arp toggles it on Pads/Keys. Project save/load owns the
-settings; sound Apply/Revert and replacement preserve them. Global LFO opens
-from Voice → LFO and Settings, with independent
+settings; sound Apply/Revert and replacement preserve them. Global LFO is Play → Global LFO (also opened from Voice → Mod), with independent
 session settings and reset; Voice saves do not own it. Unchanged polling
 replies reuse tile values and do not rewrite status labels.
 
@@ -866,7 +925,7 @@ LVGL changes; transport callbacks only publish values.
 ### Banks (UI v3, 2026-10-07; Bank 4.0, 2026-10-09)
 
 `UIBankGridPage` shows the open Bank as a 4x4 grid of **Preset** slot cards,
-matching the pads, on eight pages chosen by header chips 1-8. A Bank holds the Voice
+matching the pads, on eight pages cycled by softkey 1 (`Page n/8`). A Bank holds the Voice
 Pool and Preset Pool, or a subset (Voice/Preset Stage 7c, decision 16).
 The encoder moves the focus ring across all 128 slots and changes page at the
 edges; encoder push or a tap toggles an occupied slot's selection (selected
@@ -875,15 +934,14 @@ cards fill with the accent). Cards show the slot number, the Preset name or
 "-> PRESET n" after an Add moved that Preset. The inspector shows the Bank name,
 how many Presets are selected out of how many the Bank holds, sample memory in use
 (polled `MSG_STATUS` sample memory) and the last result, or during a confirmation
-the Tracks that will switch Presets. The page is opened from the Browse hub's Banks
-card or the Presets page (Import).
+the Tracks that will switch Presets. The page is Preset → Banks, also opened from the Presets page (Import).
 
 | Key | Normal | Shift |
 |---|---|---|
-| 1 | Back | Voices: Named / All |
+| 1 | Page n/8 | Voices: Named / All |
 | 2 | Open... (Bank file browser) | New... (name sheet) |
 | 3 | Select page / Clear page | Replace all... |
-| 4 | **Add selected** (primary, no confirmation); **Add Voices** with nothing selected and Voices: All | Presets (back to the Presets page) |
+| 4 | **Add selected** (primary, no confirmation); **Add Voices** with nothing selected and Voices: All | Presets (opens Preset → Presets) |
 | 5 | Replace... | Clear selection |
 | 6 | Save as Bank... (name sheet; the whole set) | Save copy... (name sheet, then WAVs: Off/On) |
 
@@ -925,7 +983,7 @@ acceptance are HV-048 step 6 and HV-050 step h.
 ### Sounds (UI v3, 2026-10-07)
 
 `UIPoolPage` shows the Project's 128-slot Voice Pool as a 4x4 grid of
-slot cards on eight pages chosen by header chips 1-8. Encoder moves focus
+slot cards on eight pages cycled by softkey 1 (`Page n/8`). Encoder moves focus
 across all slots and changes page at edges; encoder push or tap focuses a
 card. Cards show the slot number, the sound name or "empty", mode (KIT/KEYS),
 and the Tracks playing it. The inspector shows the focused sound (slot, mode,
@@ -936,7 +994,7 @@ is replaced and which Tracks will play the copy.
 
 | Key | Normal | Shift |
 |---|---|---|
-| 1 | Back | Back |
+| 1 | Page n/8 | (none) |
 | 2 | **Assign...** (primary); **Import...** on an empty slot | New Keys... (name sheet) |
 | 3 | Duplicate (to first free slot) | New Kit... (name sheet) |
 | 4 | Copy/Move... | (none) |
@@ -982,8 +1040,7 @@ opening Presets; panel, link and audio acceptance are HV-048 step 8.
 ### Presets (Voice/Preset Stage 6b, 2026-10-09)
 
 `UIPresetsPage` shows the Project's 128-slot Preset Pool exactly as the
-Voices page shows the Voice Pool: a 4x4 grid on eight pages chosen by header
-chips 1-8, encoder and tap to focus, the same Track picker. A Preset stacks up
+Voices page shows the Voice Pool: a 4x4 grid on eight pages cycled by softkey 1, encoder and tap to focus, the same Track picker. A Preset stacks up
 to eight Voice references and carries a drum/melodic type; Tracks play Presets
 (see [roadmap](voice-preset-roadmap.md)). Cards show the slot number, the
 Preset name or "empty", its type (DRUM/KEYS), its Voice count and the Tracks
@@ -996,7 +1053,7 @@ Tracks that go silent and says the Voices stay in the Voice Pool.
 
 | Key | Normal | Shift |
 |---|---|---|
-| 1 | Back | Back |
+| 1 | Page n/8 | (none) |
 | 2 | **Assign...** (primary) | New from Voice... (Voice picker) |
 | 3 | Edit (opens the Preset editor) | Remove... |
 | 4 | Duplicate (to first free slot) | Voices |
@@ -1007,8 +1064,7 @@ On an empty focused slot, key 2 is **Import...** (primary) in place of Assign: i
 opens the [Banks](#banks-ui-v3-2026-10-07) grid to import exactly one Bank Preset,
 with its Voices, into that slot. Shift → Import... opens the grid for a multi-select
 Add or Replace. Shift → Save as Bank... opens the export mode (Stage 7c): tapping or
-pushing the encoder on an occupied Preset marks it (MARKED, accent fill; header chips
-change page), and the keys become Cancel, Mark / Unmark, Mark all, Clear marks,
+pushing the encoder on an occupied Preset marks it (MARKED, accent fill; softkey 1 changes page), and the keys become Cancel, Mark / Unmark, Mark all, Clear marks,
 **Whole set...** and **Export marked...** (primary, needs a mark). Whole set names a new
 Bank and writes every Preset and every Voice, including Voices no Preset uses; Export
 marked writes the marked Presets and only the Voices they name and says how many Voices
@@ -1051,7 +1107,7 @@ is stored but inert and says so on the tile (no effect engine yet).
 
 | Key | Normal | Shift |
 |---|---|---|
-| 1 | Back (held while an edit is outstanding) | Back |
+| 1 | (none) | (none) |
 | 2 | < Ref | < Field |
 | 3 | Ref > | Field > |
 | 4 | Add Voice... (Voice picker) | Value - |
@@ -1076,8 +1132,8 @@ an empty Voice slot, a stale revision, a busy Daisy) is shown on the hint line
 and as a REFUSED header pill for six seconds, and the values fall back to the
 Daisy's. A Preset replaced or removed under the editor stops it editing.
 
-**Edit Voice** selects the focused ref's Voice as the current Voice and pushes
-the Voice page. It needs no Track: a Preset no Track plays is editable, and so is
+**Edit Voice** selects the focused ref's Voice as the current Voice and opens
+Voice → Osc. It needs no Track: a Preset no Track plays is editable, and so is
 a Voice no Preset references (see [Global cursor](#global-cursor-and-header-chips-voicepreset-stage-7a)).
 
 Console: `ROW n`, `FIELD n`, `ADJUST field steps`, `ADD voice-slot`, `REMOVE`;
@@ -1123,7 +1179,7 @@ one of the refs of the current Track's Preset, the editor shows "Not on Track n 
 notes play Track n's Preset". There is no Track-less audition.
 
 **Header chips.** The header shows the cursor as up to three chips right-anchored
-left of the page's tab strip and status pill: the Track (`T3`), the Preset
+left of the mode's tab strip: the Track (`T3`), the Preset
 (`P7 Warm Pad`) and the Voice (`V12 Kick`), slots 1-based. A none Preset or Voice
 shows no chip. They use the existing header layout constants. When the header is
 crowded the Preset chip hides first (a Track and Voice remain), then the Voice
