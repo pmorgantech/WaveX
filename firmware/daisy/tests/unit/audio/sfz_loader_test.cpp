@@ -6,6 +6,8 @@
 #include "fatfs_mock.h"
 
 #include "audio/global_lfo.hpp"
+#include "audio/note_pitch_table.hpp"
+#include "audio/rom_samples.hpp"
 #include "audio/sample_pool_stage.hpp"
 #include "storage/bank_session.hpp"
 #include "storage/pattern_store.hpp"
@@ -6250,4 +6252,440 @@ TEST_F(SfzLoaderTest, ProjectSaveAndLoadRestoresMultiRefPresetsAndTheirTrackBind
     EXPECT_EQ(SfzLoader::TrackVoiceId(11), SfzLoader::WorkingVoices()->At(1).id);
     EXPECT_TRUE(SfzLoader::TrackLoaded(0));  // Track 0's bridge Preset came back too
     EXPECT_EQ(SfzLoader::TrackPresetId(5), 0u);
+}
+
+// ---------------------------------------------------------------------------------------
+// Stage 8b (decision 22): ROM waveforms and the Init sounds booted from them.
+// ---------------------------------------------------------------------------------------
+namespace {
+namespace Rom = WaveX::Audio::RomWaveforms;
+SamplePool* rom_test_pool = nullptr;
+SampleMemMgr* rom_test_memory = nullptr;
+// The engine's resolver (audio_engine.cpp ResolveLoadedSample) over the fixture's Pool.
+SampleRef RomTestResolve(const void*, uint16_t id) {
+    SampleRef ref;
+    const auto* record = rom_test_pool->Find(id);
+    void* pcm = nullptr;
+    if (!record || !SampleIsPlayable(record->payload) ||
+        !rom_test_memory->ptr(record->payload.handle, &pcm) || !pcm)
+        return ref;
+    const auto& info = record->payload;
+    ref.data = static_cast<const int16_t*>(pcm);
+    ref.frames = info.loaded_bytes / (2u * info.channels);
+    ref.channels = info.channels;
+    ref.sample_rate_hz = info.sample_rate;
+    auto m = info.meta;
+    m.Resolve();
+    ref.start_frame = m.start_frame;
+    ref.end_frame = m.end_frame;
+    ref.loop_enabled = m.loop_enabled != 0;
+    ref.loop_start = m.loop_start;
+    ref.loop_end = m.loop_end;
+    ref.fade_in_ms = m.fade_in_ms;
+    ref.fade_out_ms = m.fade_out_ms;
+    return ref;
+}
+}  // namespace
+
+class RomWaveformTest : public SfzLoaderTest {
+   protected:
+    void SetUp() override {
+        SfzLoaderTest::SetUp();
+        rom_test_pool = &pool_;
+        rom_test_memory = &memory_;
+        SfzLoader::SetLoadedSampleResolver({nullptr, RomTestResolve});
+    }
+    void TearDown() override {
+        rom_test_pool = nullptr;
+        rom_test_memory = nullptr;
+        SfzLoaderTest::TearDown();
+    }
+    // Boot: the tables, then the Init sounds (the order audio_engine.cpp Init uses).
+    bool Boot() {
+        return RomSamples::RegisterAll(pool_, memory_) == Rom::kTableCount &&
+               SfzLoader::InstallInitSounds(pool_, memory_);
+    }
+    const void* Pcm(uint16_t id) {
+        void* pcm = nullptr;
+        memory_.ptr(pool_.Find(id)->payload.handle, &pcm);
+        return pcm;
+    }
+    // What clearing the sounds and unloading the samples leaves: nothing resident.
+    void EmptyEverything() {
+        ASSERT_TRUE(SfzLoader::ClearAllSounds(pool_));
+        std::vector<uint16_t> ids;
+        pool_.ForEach([&](SamplePool::Record& r) { ids.push_back(r.sample_id); });
+        for (const auto id: ids) {
+            ASSERT_TRUE(pool_.Releasable(id));
+            auto handle = pool_.Find(id)->payload.handle;
+            memory_.release(&handle);
+            ASSERT_TRUE(pool_.Remove(id));
+        }
+        ASSERT_EQ(pool_.Count(), 0u);
+    }
+    uint32_t PathCount(const std::vector<uint8_t>& file, const char* needle) {
+        uint32_t count = 0;
+        const size_t length = std::strlen(needle);
+        for (size_t i = 0; i + length <= file.size(); ++i)
+            count += std::memcmp(file.data() + i, needle, length) == 0;
+        return count;
+    }
+};
+
+TEST_F(RomWaveformTest, TablesRegisterAsResidentLoopedMonoSamplesAndRegisterOnce) {
+    ASSERT_EQ(RomSamples::RegisterAll(pool_, memory_), Rom::kTableCount);
+    ASSERT_EQ(pool_.Count(), size_t{Rom::kTableCount});
+    char path[Rom::kMaxPathBytes];
+    for (uint8_t index = 0; index < Rom::kTableCount; ++index) {
+        ASSERT_TRUE(Rom::FormatPath(index, path, sizeof(path)));
+        const auto* record = pool_.FindByPath(path);
+        ASSERT_NE(record, nullptr) << path;
+        const auto& info = record->payload;
+        EXPECT_STREQ(info.path, path);
+        EXPECT_EQ(info.channels, 1);
+        EXPECT_EQ(info.bit_depth, 16);
+        EXPECT_EQ(info.sample_rate, Rom::kSampleRateHz);
+        EXPECT_EQ(info.meta.total_frames, Rom::kTableFrames);
+        EXPECT_EQ(info.meta.sample_rate, Rom::kSampleRateHz);
+        EXPECT_EQ(info.meta.loop_enabled, 1);  // the whole cycle, forward
+        EXPECT_EQ(info.meta.loop_start, 0u);
+        EXPECT_EQ(info.meta.loop_end, Rom::kTableFrames);
+        EXPECT_EQ(info.meta.start_frame, 0u);
+        EXPECT_EQ(info.meta.end_frame, Rom::kTableFrames);
+        EXPECT_EQ(info.meta.loop_crossfade_ms, 0);
+        EXPECT_EQ(info.meta.fade_in_ms, 0);
+        EXPECT_EQ(info.meta.fade_out_ms, 0);
+        EXPECT_FALSE(record->pinned);
+        EXPECT_TRUE(pool_.Releasable(record->sample_id));  // unowned: Unload is allowed
+        EXPECT_EQ(std::memcmp(Pcm(record->sample_id), Rom::Table(index), Rom::kTableBytes), 0);
+        EXPECT_EQ(RomSamples::Register(pool_, memory_, index), record->sample_id);
+    }
+    EXPECT_EQ(pool_.Count(), size_t{Rom::kTableCount});
+    EXPECT_EQ(RomSamples::Register(pool_, memory_, Rom::kTableCount), 0);  // no such table
+}
+
+TEST_F(RomWaveformTest, BootInstallsTheFourInitVoicesPresetsAndBindsTrackOne) {
+    ASSERT_TRUE(Boot());
+    const auto* voices = SfzLoader::WorkingVoices();
+    const auto* presets = SfzLoader::WorkingPresets();
+    ASSERT_EQ(voices->Count(), 4);
+    ASSERT_EQ(presets->Count(), 4);
+    const char* names[] = {"Init Saw", "Init Square", "Init Triangle", "Init Sine"};
+    const Rom::Wave waves[] = {
+        Rom::Wave::Saw, Rom::Wave::Square, Rom::Wave::Triangle, Rom::Wave::Sine};
+    for (uint8_t slot = 0; slot < 4; ++slot) {
+        const auto& voice = voices->At(slot).sound;
+        EXPECT_STREQ(voice.name, names[slot]);
+        EXPECT_EQ(voice.mode, VoiceMode::Keyboard);
+        EXPECT_EQ(voice.origin, VoiceOrigin::Built);
+        EXPECT_EQ(voice.allocation, Allocation::Policy{});  // poly, default allocation
+        EXPECT_EQ(voice.filter.type, VOICE_FILTER_LP);
+        EXPECT_FLOAT_EQ(voice.filter.cutoff_hz, 20000.f);
+        EXPECT_FLOAT_EQ(voice.filter.resonance, 0.f);
+        EXPECT_NEAR(voice.env[0].attack_s, 0.002f, 1e-6);
+        EXPECT_NEAR(voice.env[0].decay_s, 0.1f, 1e-6);
+        EXPECT_FLOAT_EQ(voice.env[0].sustain, 1.0f);
+        EXPECT_NEAR(voice.env[0].release_s, 0.15f, 1e-6);
+        const bool sine = waves[slot] == Rom::Wave::Sine;
+        uint8_t zones = 0, next_key = 0;
+        for (const auto& zone: voice.osc.zones) {
+            if (!zone.in_use)
+                continue;
+            EXPECT_EQ(zone.key_lo, next_key);  // contiguous from key 0
+            next_key = static_cast<uint8_t>(zone.key_hi + 1);
+            EXPECT_EQ(zone.root_note, Rom::kRootNote);
+            EXPECT_EQ(zone.loop_mode, ZONE_LOOP_FORWARD);
+            EXPECT_EQ(zone.flags & ZONE_FLAG_OWN_FILTER_ENV, 0);  // follows the Voice
+            char expected[Rom::kMaxPathBytes];
+            ASSERT_TRUE(
+                Rom::FormatPath(Rom::TableIndex(waves[slot], zones), expected, sizeof(expected)));
+            const auto* sample = pool_.Find(zone.sample_id);
+            ASSERT_NE(sample, nullptr);
+            EXPECT_STREQ(sample->payload.path, expected);
+            EXPECT_TRUE(sample->voice_owners.Test(slot));
+            EXPECT_EQ(zone.key_hi, sine ? 127 : Rom::ZoneKeyHigh(zones));
+            ++zones;
+        }
+        EXPECT_EQ(zones, sine ? 1 : Rom::kZones);
+        EXPECT_EQ(next_key, 128 - 128 + (voice.osc.zones[zones - 1].key_hi + 1));
+        EXPECT_EQ(voice.osc.zones[zones - 1].key_hi, 127);
+        // Preset N wraps Voice N: one ref, full range, unity, melodic.
+        const auto& preset = presets->At(slot).preset;
+        EXPECT_STREQ(preset.name, names[slot]);
+        EXPECT_EQ(preset.type, PresetType::Melodic);
+        ASSERT_EQ(preset.count, 1);
+        EXPECT_EQ(preset.refs[0].voice, slot);
+        EXPECT_EQ(preset.refs[0].key_lo, 0);
+        EXPECT_EQ(preset.refs[0].key_hi, 127);
+        EXPECT_FLOAT_EQ(preset.refs[0].volume, 1.f);
+        EXPECT_FLOAT_EQ(preset.refs[0].pan, 0.f);
+        EXPECT_EQ(preset.refs[0].coarse_tune, 0);
+        EXPECT_EQ(preset.refs[0].fine_tune, 0);
+        EXPECT_FLOAT_EQ(preset.master_volume, 1.f);
+        EXPECT_EQ(preset.transpose, 0);
+        EXPECT_FALSE(presets->At(slot).preset.flags & WaveX::kPresetFlagBridge);
+    }
+    // Track 1 (index 0) plays Preset 1 / Voice 1; no other Track is bound.
+    EXPECT_EQ(SfzLoader::TrackPresetSlot(0), 0);
+    EXPECT_EQ(SfzLoader::TrackPresetId(0), presets->At(0).id);
+    EXPECT_EQ(SfzLoader::TrackVoiceSlot(0), 0);
+    EXPECT_EQ(SfzLoader::TrackVoiceId(0), voices->At(0).id);
+    EXPECT_TRUE(SfzLoader::TrackLoaded(0));
+    for (uint8_t track = 1; track < 16; ++track)
+        EXPECT_EQ(SfzLoader::TrackPresetSlot(track), WaveX::kNoPreset) << int(track);
+    // Boot defaults only ever fill an empty session.
+    EXPECT_FALSE(SfzLoader::InstallInitSounds(pool_, memory_));
+    EXPECT_EQ(voices->Count(), 4);
+}
+
+TEST_F(RomWaveformTest, InitSoundsAreTheCleanBaselineOfTheUnsavedChangesDigests) {
+    ASSERT_TRUE(Boot());
+    WaveX::Sequencer::PatternExchange exchange;
+    WaveX::Sequencer::SequencerTransport transport;
+    transport.Init(48000, 48);
+    dirty_transport = &transport;
+    MixerControlHandoff mixer;
+    mixer.Init();
+    WaveX::Storage::BankSession bank(
+        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
+    WaveX::Storage::ProjectSession session(
+        memory_,
+        pool_,
+        bank,
+        exchange,
+        mixer,
+        io_.data(),
+        io_.size(),
+        {StopProjectTestVoices, PublishProjectTest, nullptr, nullptr, DirtyTransportToken});
+    EXPECT_EQ(session.Dirty(), 0);
+    EXPECT_EQ(session.Status().dirty, 0);
+    // A real edit is seen against that baseline.
+    auto filter = *SfzLoader::GetVoiceSoundFilter(0);
+    filter.cutoff_hz = 900;
+    ASSERT_TRUE(SfzLoader::SetVoiceSoundFilter(0, filter));
+    EXPECT_EQ(session.Dirty(), PROJECT_DIRTY_SOUNDS);
+    dirty_transport = nullptr;
+}
+
+TEST_F(RomWaveformTest, InitSoundsPlayEveryKeyInTuneFromTheRightOctaveTable) {
+    ASSERT_TRUE(Boot());
+    WaveX::AudioEngine::NotePitchTable pitch;
+    pitch.Init();
+    const Rom::Wave waves[] = {
+        Rom::Wave::Saw, Rom::Wave::Square, Rom::Wave::Triangle, Rom::Wave::Sine};
+    double worst_cents = 0;
+    for (uint8_t slot = 0; slot < 4; ++slot) {
+        ASSERT_TRUE(SfzLoader::AssignPreset(pool_,
+                                            5,
+                                            SfzLoader::WorkingPresets()->At(slot).id,
+                                            SfzLoader::WorkingPresets()->At(slot).revision) ==
+                    PRESET_OK);
+        for (int note = 0; note < 128; ++note) {
+            VoiceTriggerParams out[4];
+            ASSERT_EQ(SfzLoader::ResolveNote(5, static_cast<uint8_t>(note), 100, out, 4), 1)
+                << "voice " << int(slot) << " note " << note;
+            const auto& p = out[0];
+            const Rom::Wave wave = waves[slot];
+            const uint8_t table = wave == Rom::Wave::Sine
+                                      ? uint8_t{0}
+                                      : Rom::TableForKey(wave, static_cast<uint8_t>(note));
+            EXPECT_EQ(p.sample,
+                      Rom::Table(table)
+                          ? static_cast<const int16_t*>(Pcm(RomSamples::IdOf(pool_, table)))
+                          : nullptr);
+            EXPECT_EQ(p.sample_frames, Rom::kTableFrames);
+            EXPECT_EQ(p.sample_rate_hz, Rom::kSampleRateHz);
+            EXPECT_EQ(p.root_note, Rom::kRootNote);
+            EXPECT_TRUE(p.loop);
+            EXPECT_EQ(p.loop_start, 0u);
+            EXPECT_EQ(p.loop_end, Rom::kTableFrames);
+            EXPECT_EQ(p.fade_in_ms, 0);
+            // VoiceManager::Trigger: rate_ratio * pitch_ratio_mul * key_ratio.
+            const float rate_ratio = static_cast<float>(p.sample_rate_hz) / 48000.0f;
+            const float increment =
+                rate_ratio * p.pitch_ratio_mul * pitch.Ratio(p.note, p.root_note);
+            const double hz = double(increment) * 48000.0 / Rom::kTableFrames;
+            const double exact = 440.0 * std::pow(2.0, (note - 69) / 12.0);
+            const double cents = 1200.0 * std::log2(hz / exact);
+            worst_cents = std::max(worst_cents, std::fabs(cents));
+            EXPECT_LT(std::fabs(cents), 0.1) << "voice " << int(slot) << " note " << note;
+            if (note == 69) {
+                EXPECT_NEAR(hz, 440.0, 0.01);
+            }
+            EXPECT_FLOAT_EQ(p.filter_cutoff_hz, 20000.f);
+            EXPECT_FLOAT_EQ(p.sustain_level, 1.0f);
+        }
+    }
+    EXPECT_LT(worst_cents, 0.01);
+}
+
+TEST_F(RomWaveformTest, RomPathsAreSavedVerbatimAndLoadWithoutAnyCardFile) {
+    ASSERT_TRUE(Boot());
+    auto& fs = MockFatFS::Instance();
+    // Plain save and "save with samples" both keep the rom: paths: nothing is copied.
+    ASSERT_EQ(Edit(VOICE_OP_SAVE, 0, "Rom saw").error, VOICE_ERROR_NONE);
+    ASSERT_EQ(SaveWithSamples(0, "Rom copy"), VOICE_ERROR_NONE);
+    for (const char* name: {"Rom saw", "Rom copy"}) {
+        char file[96];
+        std::snprintf(file, sizeof(file), "0:/wavex/voices/%s.wxv", name);
+        const auto* saved = fs.GetFile(file);
+        ASSERT_NE(saved, nullptr) << file;
+        EXPECT_EQ(PathCount(*saved, "rom:/saw/o"), uint32_t{Rom::kZones}) << file;
+        EXPECT_NE(PathCount(*saved, "rom:/saw/o4"), 0u);
+        EXPECT_EQ(PathCount(*saved, "Rom copy/"), 0u);
+    }
+    EXPECT_EQ(fs.GetFile("0:/wavex/voices/Rom copy/o4"), nullptr);
+    EXPECT_EQ(fs.GetFile("0:/wavex/voices/Rom copy/o4.wav"), nullptr);
+    // Nothing is left on the card for the tables: unload everything and load the file.
+    EmptyEverything();
+    ASSERT_TRUE(
+        SfzLoader::Load("0:/wavex/voices/Rom saw.wxv", 2, pool_, memory_, io_.data(), io_.size()));
+    ASSERT_EQ(pool_.Count(), size_t{Rom::kZones});  // only the saw tables came back
+    for (uint8_t z = 0; z < Rom::kZones; ++z) {
+        const auto id = RomSamples::IdOf(pool_, Rom::TableIndex(Rom::Wave::Saw, z));
+        ASSERT_NE(id, 0) << int(z);
+        const auto* record = pool_.Find(id);
+        EXPECT_EQ(record->payload.meta.loop_enabled, 1);
+        EXPECT_EQ(record->payload.meta.fade_in_ms, 0);
+        EXPECT_EQ(
+            std::memcmp(Pcm(id), Rom::Table(Rom::TableIndex(Rom::Wave::Saw, z)), Rom::kTableBytes),
+            0);
+    }
+    VoiceTriggerParams out[4];
+    ASSERT_EQ(SfzLoader::ResolveNote(2, 69, 100, out, 4), 1);
+    EXPECT_EQ(out[0].sample_rate_hz, Rom::kSampleRateHz);
+    EXPECT_EQ(out[0].root_note, Rom::kRootNote);
+    // An unknown rom: spelling is a missing file, never opened on the card.
+    EXPECT_TRUE(SfzLoader::WorkingVoices()->Count() > 0);
+}
+
+TEST_F(RomWaveformTest, BankRoundTripKeepsRomRefsAndNeedsNoCardFile) {
+    ASSERT_TRUE(Boot());
+    WaveX::Storage::BankSession bank(
+        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
+    ASSERT_TRUE(bank.RequestExport(ExportRequest(bank, 1, "Init set")));
+    ASSERT_EQ(RunBank(bank), BANK_OK);
+    EXPECT_EQ(bank.Status().presets, 4);
+    EXPECT_EQ(bank.Status().voices, 4);
+    const auto* saved = MockFatFS::Instance().GetFile("0:/wavex/banks/Init set.wxb");
+    ASSERT_NE(saved, nullptr);
+    EXPECT_NE(PathCount(*saved, "rom:/square/o3"), 0u);
+    EXPECT_NE(PathCount(*saved, "rom:/sine/all"), 0u);
+    // A Bank copy with samples skips the rom: zones instead of failing on a missing card
+    // file, and the paths stay verbatim.
+    {
+        WaveX::Storage::BankFileJob copy;
+        auto scratch = std::make_unique<WaveX::Wxv::VoiceFile>();
+        ASSERT_TRUE(copy.SaveCopy("Init copy", 2, "Init set", true, scratch.get()));
+        for (unsigned i = 0; i < 70000 && copy.Busy(); ++i)
+            copy.Pump();
+        ASSERT_EQ(copy.Status(), WaveX::Storage::BankFileJob::Result::Saved);
+        const auto* copied = MockFatFS::Instance().GetFile("0:/wavex/banks/Init copy.wxb");
+        ASSERT_NE(copied, nullptr);
+        EXPECT_NE(PathCount(*copied, "rom:/saw/o4"), 0u);
+        EXPECT_EQ(PathCount(*copied, "Init copy/"), 0u);
+    }
+    EmptyEverything();
+    ASSERT_TRUE(bank.Request(BankRequest(bank, 3, BANK_OPEN, "Init set")));
+    ASSERT_EQ(RunBank(bank), BANK_OK);
+    ASSERT_TRUE(
+        bank.RequestImport(ImportRequest(bank, 4, BANK_IMPORT_ALL, {}, BANK_CONFIRM_REPLACE)));
+    ASSERT_EQ(RunBank(bank), BANK_OK);
+    const auto* voices = SfzLoader::WorkingVoices();
+    ASSERT_EQ(voices->Count(), 4);
+    EXPECT_STREQ(voices->At(0).sound.name, "Init Saw");
+    EXPECT_STREQ(voices->At(3).sound.name, "Init Sine");
+    EXPECT_EQ(SfzLoader::WorkingPresets()->Count(), 4);
+    for (uint8_t z = 0; z < Rom::kZones; ++z)
+        EXPECT_NE(RomSamples::IdOf(pool_, Rom::TableIndex(Rom::Wave::Triangle, z)), 0) << int(z);
+    EXPECT_NE(RomSamples::IdOf(pool_, 0), 0);
+    EXPECT_EQ(pool_.Count(), size_t{Rom::kTableCount});
+    // The samples resolve to the right PCM, so the restored Voices sound.
+    ASSERT_TRUE(SfzLoader::AssignPreset(pool_,
+                                        3,
+                                        SfzLoader::WorkingPresets()->At(1).id,
+                                        SfzLoader::WorkingPresets()->At(1).revision) == PRESET_OK);
+    VoiceTriggerParams out[4];
+    ASSERT_EQ(SfzLoader::ResolveNote(3, 60, 100, out, 4), 1);
+    EXPECT_EQ(out[0].sample,
+              static_cast<const int16_t*>(
+                  Pcm(RomSamples::IdOf(pool_, Rom::TableForKey(Rom::Wave::Square, 60)))));
+}
+
+TEST_F(RomWaveformTest, ProjectRoundTripKeepsRomRefsAndTrackOneBinding) {
+    ASSERT_TRUE(Boot());
+    project_stop_allowed = true;
+    WaveX::Sequencer::PatternExchange exchange;
+    WaveX::Sequencer::SequencerTransport transport;
+    transport.Init(48000, 48);
+    dirty_transport = &transport;
+    MixerControlHandoff mixer;
+    mixer.Init();
+    WaveX::Storage::BankSession bank(
+        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
+    WaveX::Storage::ProjectSession session(
+        memory_,
+        pool_,
+        bank,
+        exchange,
+        mixer,
+        io_.data(),
+        io_.size(),
+        {StopProjectTestVoices, PublishProjectTest, nullptr, nullptr, DirtyTransportToken});
+    ASSERT_EQ(session.Dirty(), 0);
+    ASSERT_TRUE(session.Request(ProjectRequest(1, PROJECT_SAVE_COPY, "Init project")));
+    RunProject(session, exchange, transport);
+    ASSERT_EQ(session.Status().error, PROJECT_OK);
+    const auto* sounds = MockFatFS::Instance().GetFile("0:/wavex/projects/Init project/sounds.wxb");
+    ASSERT_NE(sounds, nullptr);
+    EXPECT_NE(PathCount(*sounds, "rom:/saw/o4"), 0u);
+    // Clear all sounds, unload the tables, then load the Project with no card file for them.
+    auto clear = ProjectRequest(2, PROJECT_CLEAR_SOUNDS);
+    clear.flags = PROJECT_DISCARD_CHANGES;
+    EXPECT_FALSE(session.Request(clear));
+    ASSERT_EQ(session.Status().error, PROJECT_OK);
+    EXPECT_EQ(SfzLoader::WorkingVoices()->Count(), 0);
+    EXPECT_FALSE(SfzLoader::TrackLoaded(0));
+    EXPECT_EQ(pool_.Count(), size_t{Rom::kTableCount});  // resident, unowned
+    pool_.ForEach([&](SamplePool::Record& r) {
+        EXPECT_FALSE(r.voice_owners.Any());
+        EXPECT_TRUE(pool_.Releasable(r.sample_id));
+    });
+    EmptyEverything();
+    auto load = ProjectRequest(3, PROJECT_LOAD, "Init project");
+    load.flags = PROJECT_DISCARD_CHANGES;
+    ASSERT_TRUE(session.Request(load));
+    RunProject(session, exchange, transport);
+    ASSERT_EQ(session.Status().error, PROJECT_OK);
+    EXPECT_EQ(SfzLoader::WorkingVoices()->Count(), 4);
+    EXPECT_EQ(SfzLoader::WorkingPresets()->Count(), 4);
+    EXPECT_EQ(SfzLoader::TrackPresetSlot(0), 0);
+    EXPECT_STREQ(SfzLoader::WorkingPresets()->At(0).preset.name, "Init Saw");
+    EXPECT_EQ(pool_.Count(), size_t{Rom::kTableCount});  // the tables came back from ROM
+    EXPECT_EQ(session.Dirty(), 0);
+    VoiceTriggerParams out[4];
+    ASSERT_EQ(SfzLoader::ResolveNote(0, 69, 100, out, 4), 1);
+    EXPECT_EQ(out[0].sample_rate_hz, Rom::kSampleRateHz);
+    // New keeps the sounds (decision 16); after Clear all it leaves the pools empty.
+    EXPECT_FALSE(session.Request(clear));
+    auto fresh = ProjectRequest(5, PROJECT_NEW);
+    fresh.flags = PROJECT_DISCARD_CHANGES;
+    ASSERT_TRUE(session.Request(fresh));
+    RunProject(session, exchange, transport);
+    ASSERT_EQ(session.Status().error, PROJECT_OK);
+    EXPECT_EQ(SfzLoader::WorkingVoices()->Count(), 0);
+    EXPECT_FALSE(SfzLoader::TrackLoaded(0));
+    dirty_transport = nullptr;
+}
+
+TEST_F(RomWaveformTest, RomPathsResolveInSfzFilesAndUnknownSpellingsAreMissing) {
+    const char sfz[] = "<region> sample=rom:/sine/all key=60\n<region> sample=rom:/saw/o9 key=61\n";
+    MockFatFS::Instance().AddFile("/kits/rom.sfz", {sfz, sfz + std::strlen(sfz)});
+    ASSERT_TRUE(SfzLoader::Load("/kits/rom.sfz", 0, pool_, memory_, io_.data(), io_.size()));
+    EXPECT_NE(RomSamples::IdOf(pool_, 0), 0);
+    EXPECT_NE(RomSamples::IdOf(pool_, Rom::TableIndex(Rom::Wave::Saw, 9)), 0);
+    const char bad[] = "<region> sample=rom:/saw/o99 key=60\n";
+    MockFatFS::Instance().AddFile("/kits/bad.sfz", {bad, bad + std::strlen(bad)});
+    EXPECT_FALSE(SfzLoader::Load("/kits/bad.sfz", 1, pool_, memory_, io_.data(), io_.size()));
+    EXPECT_EQ(pool_.FindByPath("rom:/saw/o99"), nullptr);
 }

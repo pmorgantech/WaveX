@@ -12,6 +12,7 @@
 
 #include "bss_static.hpp"
 #include "kit_edit.hpp"
+#include "rom_samples.hpp"
 #include "sample_load_info.hpp"
 #include "sfz_import.hpp"
 #include "snapshot_mailbox.hpp"
@@ -632,26 +633,39 @@ bool ReadVoiceSampleInfo(uint16_t sample_id, ResidentSampleInfo& resident, uint3
 
 ProbeResult ProbeCurrent(SamplePool& pool) {
     char* path = s_mapped.sample_paths[s_plan.entries[s_index].path_zone];
-    FRESULT fr = f_open(&s_file, path, FA_READ);
-    if (fr != FR_OK) {
-        char candidate[Sfz::kMaxPath];
-        if (FindSampleFallback(path, candidate, sizeof(candidate)) &&
-            f_open(&s_file, candidate, FA_READ) == FR_OK) {
-            WaveX::Log::PrintLine(
-                "SFZ_PROBE: sample %u fallback resolved to '%s'", (unsigned)s_index, candidate);
-            Sfz::detail::Copy(path, Sfz::kMaxPath, candidate);
-        } else {
-            WaveX::Log::PrintLine(
-                "SFZ_PROBE: sample %u missing (%d): '%s'", (unsigned)s_index, (int)fr, path);
-            return ProbeResult::Missing;
-        }
-    }
-    s_file_open = true;
     ResidentSampleInfo resident;
     uint32_t data_offset = 0;
-    const bool valid =
-        ReadVoiceSampleInfo(s_plan.entries[s_index].sample_id, resident, data_offset);
-    CloseFile();
+    bool valid;
+    if (WaveX::Audio::RomWaveforms::IsRomPath(path)) {
+        // A ROM waveform is a flash table, never a card file (Stage 8b): the
+        // path resolves from the table, and a spelling that names none is missing.
+        if (WaveX::Audio::RomWaveforms::ParsePath(path) < 0) {
+            WaveX::Log::PrintLine(
+                "SFZ_PROBE: sample %u unknown ROM waveform: '%s'", (unsigned)s_index, path);
+            return ProbeResult::Missing;
+        }
+        resident = RomSamples::ResidentOf();
+        resident.sample_id = s_plan.entries[s_index].sample_id;
+        valid = true;
+    } else {
+        FRESULT fr = f_open(&s_file, path, FA_READ);
+        if (fr != FR_OK) {
+            char candidate[Sfz::kMaxPath];
+            if (FindSampleFallback(path, candidate, sizeof(candidate)) &&
+                f_open(&s_file, candidate, FA_READ) == FR_OK) {
+                WaveX::Log::PrintLine(
+                    "SFZ_PROBE: sample %u fallback resolved to '%s'", (unsigned)s_index, candidate);
+                Sfz::detail::Copy(path, Sfz::kMaxPath, candidate);
+            } else {
+                WaveX::Log::PrintLine(
+                    "SFZ_PROBE: sample %u missing (%d): '%s'", (unsigned)s_index, (int)fr, path);
+                return ProbeResult::Missing;
+            }
+        }
+        s_file_open = true;
+        valid = ReadVoiceSampleInfo(s_plan.entries[s_index].sample_id, resident, data_offset);
+        CloseFile();
+    }
     if (!valid) {
         WaveX::Log::PrintLine("SFZ_PROBE: sample %u unsupported: '%s'", (unsigned)s_index, path);
         return ProbeResult::Invalid;
@@ -1071,6 +1085,14 @@ void ProbeSaveSample(SamplePool& pool) {
         if (zone >= osc.zone_count)
             continue;
         const char* path = osc.zones[zone].path;
+        if (WaveX::Audio::RomWaveforms::IsRomPath(path)) {
+            // ROM waveforms are saved by path, verbatim: there is no card file to check.
+            if (WaveX::Audio::RomWaveforms::ParsePath(path) < 0) {
+                WaveX::Log::PrintLine("WXV_SAVE: unknown ROM waveform: '%s'", path);
+                FinishEdit(VOICE_ERROR_UNSUPPORTED_SAMPLE);
+            }
+            return;
+        }
         const FRESULT opened = f_open(&s_file, path, FA_READ);
         if (opened != FR_OK) {
             FinishEdit(opened == FR_NO_FILE || opened == FR_NO_PATH ? VOICE_ERROR_MISSING_SAMPLES
@@ -1194,6 +1216,10 @@ uint8_t PlanSampleCopy(const SamplePool& pool) {
             continue;
         const uint16_t sample = DocZoneSample(ins, flat);
         char* zone_path = DocZonePath(flat);
+        // ROM waveforms are not copied: the document keeps the `rom:` path verbatim
+        // and any load regenerates the sample from flash (Stage 8b).
+        if (WaveX::Audio::RomWaveforms::IsRomPath(zone_path))
+            continue;
         uint8_t earlier = 0;
         while (earlier < flat && !(DocZoneLive(earlier) && DocZoneSample(ins, earlier) == sample))
             ++earlier;
@@ -2613,6 +2639,24 @@ void Pump(SamplePool& pool, SampleMemMgr& memory, uint8_t* io_buffer, uint32_t i
                 return;
             }
             const char* path = s_mapped.sample_paths[s_plan.entries[s_index].path_zone];
+            if (WaveX::Audio::RomWaveforms::IsRomPath(path)) {
+                // Stage 8b: the table copies straight from flash into the destination
+                // (one 4 KiB memcpy), with its fixed playback record; no card access.
+                auto* rom_record = pool.Find(s_loaded_samples[s_index].pool_id);
+                void* destination = nullptr;
+                const int table = WaveX::Audio::RomWaveforms::ParsePath(path);
+                if (!rom_record || table < 0 ||
+                    !memory.ptr(s_loaded_samples[s_index].handle, &destination) || !destination) {
+                    Fail(&pool, &memory, VOICE_ERROR_NO_MEMORY);
+                    return;
+                }
+                RomSamples::CopyTable(static_cast<uint8_t>(table), destination);
+                rom_record->payload.meta = RomSamples::Document().sample;
+                s_loaded_bytes += s_loaded_samples[s_index].resident.data_size;
+                s_status.loaded_bytes = s_loaded_bytes;
+                ++s_index;  // stay in OpenSample for the next distinct file
+                return;
+            }
             FRESULT fr = f_open(&s_file, path, FA_READ);
             if (fr == FR_OK) {
                 s_file_open = true;
@@ -3037,6 +3081,70 @@ bool ClearAllSounds(SamplePool& pool) {
     RefreshOwnership(pool);
     for (uint8_t track = 0; track < kNumTracks; ++track)
         PublishModSlots(track);
+    return true;
+}
+bool InstallInitSounds(SamplePool& pool, SampleMemMgr& memory) {
+    namespace Rom = WaveX::Audio::RomWaveforms;
+    if (Busy() || s_project_bank || !s_bank->HasVoices() || !s_bank->HasPresets() ||
+        s_bank->Voices().Count() != 0 || s_bank->Presets().Count() != 0)
+        return false;
+    struct Init {
+        const char* name;
+        Rom::Wave wave;
+    };
+    static constexpr Init kInit[] = {{"Init Saw", Rom::Wave::Saw},
+                                     {"Init Square", Rom::Wave::Square},
+                                     {"Init Triangle", Rom::Wave::Triangle},
+                                     {"Init Sine", Rom::Wave::Sine}};
+    uint32_t first_preset = 0;
+    for (uint8_t slot = 0; slot < sizeof(kInit) / sizeof(kInit[0]); ++slot) {
+        const uint32_t id = CreateVoice(pool, kInit[slot].name, VoiceMode::Keyboard, slot);
+        auto* record = id ? s_bank->Voices().Find(id) : nullptr;
+        bool ok = record != nullptr;
+        if (ok) {
+            Voice& voice = record->sound;
+            const bool sine = kInit[slot].wave == Rom::Wave::Sine;
+            const uint8_t zones = sine ? 1 : Rom::kZones;
+            for (uint8_t z = 0; ok && z < zones; ++z) {
+                const uint16_t sample =
+                    RomSamples::Register(pool, memory, Rom::TableIndex(kInit[slot].wave, z));
+                ok = sample != 0;
+                if (!ok)
+                    break;
+                Zone& zone = voice.osc.zones[z];
+                zone = Zone{};
+                zone.sample_id = sample;
+                zone.key_lo = sine ? 0 : Rom::ZoneKeyLow(z);
+                zone.key_hi = sine ? 127 : Rom::ZoneKeyHigh(z);
+                zone.root_note = Rom::kRootNote;
+                zone.loop_mode = ZONE_LOOP_FORWARD;
+                zone.in_use = true;
+            }
+            // Filter open (LP at the top of its range, no resonance), amp envelope as
+            // specified; poly with the default allocation.
+            voice.filter.type = Protocol::VOICE_FILTER_LP;
+            voice.filter.cutoff_hz = 20000.0f;
+            voice.filter.resonance = 0.0f;
+            voice.env[0] = VoiceEnv{0.002f, 0.1f, 1.0f, 0.15f};
+            VoicePool::Changed(*record);
+            s_sound_undo[slot].Apply();
+            RefreshOwnership(pool);
+        }
+        uint32_t preset = 0;
+        ok = ok && NewPreset(kInit[slot].name, slot, PresetType::Melodic, slot, preset) ==
+                       Protocol::PRESET_OK;
+        if (!ok) {
+            ClearAllSounds(pool);
+            return false;
+        }
+        if (slot == 0)
+            first_preset = preset;
+    }
+    const auto* preset = s_bank->Presets().Find(first_preset);
+    if (!preset || AssignPreset(pool, 0, first_preset, preset->revision) != Protocol::PRESET_OK) {
+        ClearAllSounds(pool);
+        return false;
+    }
     return true;
 }
 void ReleaseUnownedSamples(SamplePool& pool,

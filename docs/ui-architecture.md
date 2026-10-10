@@ -112,6 +112,13 @@ no softkeys. `goHome()` unwinds pushed sub-pages the way a mode switch does and
 honours `canLeave()`; with the main menu already open it does nothing. There is
 no Browse/Edit/Play grouping and no hub.
 
+Boot shows the Init sound: the Daisy builds Voices and Presets 1 to 4 from the ROM
+waveforms and binds Track 1 to Preset 1 (Stage 8b), so the header chips read
+`T1 | P1 Init Saw | V1 Init Saw` and the Preset, Voice and Sequence pages open on a
+playable sound instead of an empty session. The Track binding the Daisy pushes carries
+the Preset's identity (`preset_id`, `preset_revision`; the Daisy had left both zero until
+this stage, which kept the Preset cursor from following the Track).
+
 ### Tab rows
 
 | Mode | Tabs |

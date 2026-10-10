@@ -16,6 +16,7 @@
 // followed by the opcode oscillator=on. A path containing "<" or a
 // space-delimited "word=" cannot be expressed; nothing on real packs does.
 
+#include "audio/rom_waveforms.hpp"
 #include "bss_static.hpp"
 #include "voice.hpp"
 #include <cerrno>
@@ -375,6 +376,12 @@ inline bool ResolvePath(const char* sfz_path,
         return false;
     }
     out[0] = '\0';
+
+    // A ROM waveform (`rom:/<wave>/<zone>`, Stage 8b) names a flash table, not a card
+    // file: it resolves to itself whatever file it appears in.
+    if (WaveX::Audio::RomWaveforms::IsRomPath(sample)) {
+        return Copy(out, capacity, sample);
+    }
 
     // A drive-qualified or root-qualified sample path is already absolute.
     if ((sample[0] != '\0' && sample[1] == ':') || sample[0] == '/' || sample[0] == '\\') {

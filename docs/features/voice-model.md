@@ -479,3 +479,63 @@ Mirage DOC32 is opt-in and captures its mode on each new note. It uses the
 [selected digital profile](vintage-sampler-math.md#mirage-doc32-as-built-2026-09-30),
 not the Held mode's host-grid cursor. WXV, embedded Project/Bank sounds and
 Revert retain all three values. Streamed Sample Edit audition stays interpolated.
+
+## ROM waveforms and the Init sounds (Stage 8b, 2026-10-10)
+
+Sine, triangle, saw and square are baked into the Daisy image as `const int16_t`
+tables and reach the engine as ordinary resident Samples
+([Voice/Preset roadmap](../voice-preset-roadmap.md) decision 22). Nothing about the
+Voice or Preset model changed; the tables are Samples and the Init sounds are Voices
+and Presets built from them.
+
+- **Tables.** `scripts/gen_rom_waveforms.py` writes them at build time (CMake
+  `add_custom_command`, `firmware/shared/cmake/rom_waveforms.cmake`; nothing generated
+  is committed). One cycle, 2048 frames, peak -1 dBFS. Sine is one table; triangle, saw
+  and square have 11 octave tables each (34 in all, 139,264 bytes of `.rodata`, so QSPI
+  flash and no RAM). Zone `z` serves MIDI keys `12z` to `min(12z + 11, 127)` and keeps
+  only the harmonics below 0.45 of the 48 kHz rate at its highest key, capped at 1023:
+  1023, 699, 349, 174, 87, 43, 21, 10, 5, 2 and 1 harmonics for zones 0 to 10. They are
+  built additively (saw all harmonics at 1/n, square odd at 1/n, triangle odd at 1/n^2
+  with alternating sign) through a pure-Python FFT, so the output is deterministic. A
+  mild Lanczos sigma tapers the upper half of the kept harmonics (the top one to
+  sinc(0.5), about 0.64) against Gibbs ringing.
+- **Paths.** `rom:/<wave>/<zone>`: `rom:/sine/all`, `rom:/triangle/o0` to `o10`,
+  `rom:/saw/o4`, `rom:/square/o10`. The `rom:` prefix is reserved
+  (`firmware/shared/audio/rom_waveforms.hpp`): no resolver opens it on the card, and
+  only the canonical spellings name a table.
+- **Registration.** At boot, after the Sample Pool exists and before any Voice is built,
+  `RomSamples::RegisterAll` (`firmware/daisy/src/audio/rom_samples.hpp`) copies each
+  table into the SDRAM sample arena and admits it as a resident mono PCM16 Sample with
+  the whole cycle as a forward loop and the region fades off (the Voice's amp envelope
+  owns the attack). They are not pinned, so Unload of an unowned one is allowed, and a
+  later reference registers it again: the SFZ/WXV probe, the Bank and Project loaders and
+  the direct WAV loader all take a `rom:` path from the table, never from the card.
+- **Pitch.** A cycle is `2048` frames, so its natural pitch is the engine rate over 2048
+  (23.4375 Hz). The Sample's metadata carries root note 21 (A0) and rate 56,320 Hz,
+  which is `27.5 * 2048`: the ordinary ratio `(rate / engine rate) * 2^((note - root) /
+  12)` then plays every key at 12-TET with no rounding, A4 on 440 Hz. A host test
+  checks all 128 keys within 0.1 cent through the real trigger parameters. (The
+  per-zone fine tune is whole cents, which cannot do that, so the exactness lives in
+  the rate metadata. The Sample Manager therefore shows 56.3 kHz for these samples.)
+- **Init sounds.** In an empty session at boot, and only then,
+  `SfzLoader::InstallInitSounds` builds Voices 1 to 4: **Init Saw**, **Init Square**,
+  **Init Triangle**, **Init Sine**. Keyboard mode, one zone per octave table (sine: one
+  zone over the whole keyboard), filter low-pass at 20 kHz with no resonance, amp
+  envelope 2 ms attack, 100 ms decay, sustain 1.0, 150 ms release, Poly with the default
+  allocation. Presets 1 to 4 each wrap the same-numbered Voice (one ref, full range,
+  unity, melodic) and **Track 1 is bound to Preset 1**. This is the clean baseline of
+  the Project's unsaved-changes digests, and the ESP32 cursor follows Track 1, so the
+  header reads `T1 | P1 Init Saw | V1 Init Saw`.
+- **After Clear all sounds** the tables stay resident but unowned, and Project New keeps
+  the (empty) sounds as before: the defaults appear only at a fresh boot. Load a Bank or
+  a Project to get sounds back; their `rom:` references need no card file.
+- **Read-only.** A `rom:` Sample cannot be saved over (Sample Edit disables Save with
+  "ROM waveform is read-only. Use Save As."; the Daisy refuses `SAMPLE_FILE_SAVE` and
+  every render op for it). **Save As** copies the table to
+  `0:/wavex/samples/<name>.wav` plus its sidecar as a 56.32 kHz mono WAV.
+- **Persistence.** WXV, Bank and Project saves keep the `rom:` paths verbatim. "Save with
+  samples" (WXV and Bank copy) skips `rom:` zones instead of copying them: the table is
+  already part of every image.
+- **Memory.** QSPI +142 KB; no change to ITCM, DTCM or AXI SRAM. The SDRAM arena holds 34
+  tables of 4 KiB each, but the sample allocator hands out 16 KiB extents above 1 KiB, so
+  they take 544 KiB of the arena. Boot adds about 5 ms.

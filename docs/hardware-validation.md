@@ -128,7 +128,7 @@ Use Passed or Failed after recording the corresponding evidence.
 | HV-040 | Scene storage and menu | Partial | Recall/cancel HIL and short four-stereo DWT pass; listening, physical controls, persistence and full-load gates open |
 | HV-043 | Resident sampler capture and Held playback | Partial | Selected EII HIL and matched DWT recorded; physical/listening, recovery and complete loaded acceptance open |
 | HV-049 | Kit steps and the pads x steps grid | Pending | Stage 4 host tests and firmware builds only; two-board HIL not run |
-| HV-050 | Presets: flattened keys, layers, Program Change, Bank 4.0, Project 4.0, the global cursor and mode and tab navigation | Pending | Stage 6a-8a host tests and firmware builds only; two-board HIL, panel navigation and callback scan cost not run |
+| HV-050 | Presets: flattened keys, layers, Program Change, Bank 4.0, Project 4.0, the global cursor and mode and tab navigation | Pending | Stage 6a-8b host tests and firmware builds; selected two-board HIL passes (ROM waveforms, Clear all, Project files, navigation); panel navigation, listening and callback scan cost not run |
 
 ### Cross-cutting validation inventory
 
@@ -6209,3 +6209,25 @@ editor (host-tested, see 050g); steps b-e can use them or send `MSG_PRESET_OP` /
   Project save. **Pass:** it is refused as busy and nothing changes. Record the time to
   clear a full pool and any audible artefact. HIL: `tests/hil/test_clear_sounds.py`
   (not run on the bench until this step).
+- [ ] **050n — ROM waveforms and the Init sounds (Stage 8b):** reset the Daisy and
+  look at the header. **Pass:** it reads `T1 | P1 Init Saw | V1 Init Saw`; the Voices
+  and Presets pages list Init Saw, Init Square, Init Triangle and Init Sine in slots 1
+  to 4; Sequence -> Tracks shows only Track 1 bound; the Project line reads as having no
+  unsaved changes; and a key on the Play keys makes a plain saw. **Listening check
+  (alias-free sweep):** for each of the four Presets in turn, bind it to a Track and
+  play (or sequence) a slow chromatic sweep from the lowest to the highest key, on the
+  keyboard and by MIDI. **Pass:** the pitch is steady and in tune (A4 reads 440 Hz on a
+  tuner or spectrum), each octave boundary steps without a click or a level jump larger
+  than a few dB (the tables are peak-normalised, so the saw and square body level
+  differs a little between zones), and no inharmonic tone folds down as the pitch
+  rises (compare a spectrum of the top two octaves; the top zones are nearly pure
+  sines by design). Then Clear all sounds: **Pass:** the Tracks fall silent and
+  Sample -> Samples still lists the 34 `rom:` samples, unowned, each of which Unload
+  removes; Bank import or a Project load of Init-sound files brings them back with no
+  card file for them. On Sample Edit open a `rom:` sample. **Pass:** Save is dimmed with
+  "ROM waveform is read-only", Save As writes a WAV to the card, and Audition says it
+  cannot open the file (known limitation). Record the Sample Manager's rate column (it
+  reads 56.3 kHz), the boot-time ROM line in the Daisy log (5.1 ms measured) and the
+  DWT cost of a note from the top zone against one from the bottom zone. HIL:
+  `tests/hil/test_rom_waveforms.py` passes on the bench (2026-10-10); the listening
+  and panel parts above are open.

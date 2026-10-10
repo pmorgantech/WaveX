@@ -265,6 +265,16 @@ Cancel sends nothing; Discard sends the request with the flag; Save sends `PROJE
 successful Save or Load both bits clear; after New only the sequence bit clears. A failed
 operation leaves the bits as it found them.
 
+## ROM waveforms and the boot baseline (Stage 8b)
+
+`<Project>/sounds.wxb` stores `rom:` sample paths verbatim, so a Project built from the
+Init sounds loads with no sample file on the card ([Bank persistence](bank-persistence.md#rom-waveform-references-stage-8b)).
+Loading a Project that unloaded the tables registers them again from flash. At boot the
+Daisy builds the Init Voices and Presets and binds Track 1 before the first digest is
+read, so a fresh device reports no unsaved changes; Clear all sounds then Project New
+leaves the sounds empty (New keeps the sounds) and the defaults return only at the next
+boot.
+
 ## Remaining work
 
 - Run HV-007 and HV-050 (050k): real-card durability/reboot, interrupted saves,

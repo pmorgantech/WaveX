@@ -4,6 +4,7 @@
 #include "dsp/statistics_functions.h"
 
 #include "audio/mu_law.hpp"
+#include "audio/rom_waveforms.hpp"
 #include "audio/sample_gain.hpp"
 #include "audio/sample_load_info.hpp"
 #include "audio/sample_loop.hpp"
@@ -124,9 +125,18 @@ bool SampleFileJob::Begin(const SampleFileOpMessage& request,
         return false;
     error_ = SAMPLE_FILE_BAD_SAMPLE;
     card_io_failed_ = false;
+    rom_ = false;
     if (!IsValidSampleFileOp(request) || request.op == SAMPLE_FILE_GET ||
         request.op == SAMPLE_FILE_CANCEL || !Path(source))
         return false;
+    // A ROM waveform (Stage 8b) is read-only: it has no file to overwrite or to render
+    // from, so only a plain copy (Save As) to the card is allowed.
+    if (Audio::RomWaveforms::IsRomPath(source)) {
+        if (Audio::RomWaveforms::ParsePath(source) < 0 || request.op != SAMPLE_FILE_COPY ||
+            request.reserved)
+            return false;
+        rom_ = true;
+    }
     render_trim_ = request.op == SAMPLE_FILE_RENDER_TRIM ||
                    request.op == SAMPLE_FILE_RENDER_TRIM_GAIN ||
                    request.op == SAMPLE_FILE_RENDER_TRIM_NORMALIZE;
@@ -150,7 +160,14 @@ bool SampleFileJob::Begin(const SampleFileOpMessage& request,
         return false;
     }
     std::strcpy(source_, source);
-    if (copy_) {
+    if (rom_) {
+        const int n = std::snprintf(
+            destination_, sizeof(destination_), "0:/wavex/samples/%s.wav", request.name);
+        if (n < 0 || size_t(n) >= sizeof(destination_)) {
+            error_ = SAMPLE_FILE_BAD_NAME;
+            return false;
+        }
+    } else if (copy_) {
         const char* slash = std::strrchr(source, '/');
         if (!slash) {
             error_ = SAMPLE_FILE_BAD_NAME;
@@ -250,6 +267,29 @@ void SampleFileJob::ObserveStep(uint32_t cycles, uint32_t cycles_per_us) {
         fast_steps_ = 0;
     }
 }
+// The ROM source's virtual WAV: a canonical 44-byte header, then the table's PCM16.
+void SampleFileJob::ReadRomImage(uint32_t offset, uint8_t* out, uint32_t bytes) const {
+    using namespace Audio::RomWaveforms;
+    uint8_t header[44]{};
+    std::memcpy(header, "RIFF", 4);
+    Wxcf::detail::WriteU32LE(header + 4, 36 + kTableBytes);
+    std::memcpy(header + 8, "WAVEfmt ", 8);
+    Wxcf::detail::WriteU32LE(header + 16, 16);
+    Wxcf::detail::WriteU16LE(header + 20, 1);
+    Wxcf::detail::WriteU16LE(header + 22, 1);
+    Wxcf::detail::WriteU32LE(header + 24, kSampleRateHz);
+    Wxcf::detail::WriteU32LE(header + 28, kSampleRateHz * 2u);
+    Wxcf::detail::WriteU16LE(header + 32, 2);
+    Wxcf::detail::WriteU16LE(header + 34, 16);
+    std::memcpy(header + 36, "data", 4);
+    Wxcf::detail::WriteU32LE(header + 40, kTableBytes);
+    const auto* pcm = reinterpret_cast<const uint8_t*>(Table(static_cast<uint8_t>(
+        ParsePath(source_))));  // little-endian target and host: bytes as stored
+    for (uint32_t i = 0; i < bytes; ++i) {
+        const uint32_t at = offset + i;
+        out[i] = at < 44 ? header[at] : pcm[at - 44];
+    }
+}
 bool SampleFileJob::BlendLoop(uint32_t bytes) {
     if (!loop_overlap_)
         return true;
@@ -290,7 +330,17 @@ void SampleFileJob::Pump() {
             return;
         case Phase::Probe: {
             SampleFile::Document geometry;
-            if (!ProbeSampleFile(source_, geometry)) {
+            if (rom_) {
+                // The virtual file is a canonical 44-byte WAV header plus the table.
+                geometry.file_bytes = 44 + Audio::RomWaveforms::kTableBytes;
+                geometry.data_offset = 44;
+                auto& m = geometry.sample;
+                m.sample_rate = Audio::RomWaveforms::kSampleRateHz;
+                m.channels = 1;
+                m.bits_per_sample = 16;
+                m.total_frames = Audio::RomWaveforms::kTableFrames;
+                m.Resolve();
+            } else if (!ProbeSampleFile(source_, geometry)) {
                 Finish(SAMPLE_FILE_IO);
                 return;
             }
@@ -435,14 +485,16 @@ void SampleFileJob::Pump() {
                         return;
                     }
                 }
-                if (f_open(&input_, source_, FA_READ) != FR_OK) {
-                    Finish(SAMPLE_FILE_IO);
-                    return;
-                }
-                input_open_ = true;
-                if (f_size(&input_) != source_file_bytes_) {
-                    Finish(SAMPLE_FILE_CHANGED);
-                    return;
+                if (!rom_) {
+                    if (f_open(&input_, source_, FA_READ) != FR_OK) {
+                        Finish(SAMPLE_FILE_IO);
+                        return;
+                    }
+                    input_open_ = true;
+                    if (f_size(&input_) != source_file_bytes_) {
+                        Finish(SAMPLE_FILE_CHANGED);
+                        return;
+                    }
                 }
                 if (render_) {
                     const auto frame_bytes =
@@ -568,7 +620,10 @@ void SampleFileJob::Pump() {
                     return;
                 }
             }
-            if (f_read(&input_, block_, bytes, &read) != FR_OK || read != bytes) {
+            if (rom_) {
+                ReadRomImage(copied_, block_, bytes);
+                read = bytes;
+            } else if (f_read(&input_, block_, bytes, &read) != FR_OK || read != bytes) {
                 Finish(SAMPLE_FILE_IO);
                 return;
             }
@@ -634,7 +689,7 @@ void SampleFileJob::Pump() {
             }
             copied_ += bytes;
             if (copied_ == copy_target_) {
-                const auto input_closed = f_close(&input_);
+                const auto input_closed = input_open_ ? f_close(&input_) : FR_OK;
                 const auto output_closed = f_close(&output_);
                 input_open_ = output_open_ = false;
                 if (input_closed != FR_OK || output_closed != FR_OK) {

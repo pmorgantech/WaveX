@@ -364,6 +364,18 @@ rule live there, and the clear reuses them instead of keeping a second copy.
   `bank_grid_page_test.cpp`; HIL `tests/hil/test_clear_sounds.py`, whose
   `reset_sounds()` fixture helper now uses this op. Panel checks: HV-050 (050m).
 
+## ROM waveform references (Stage 8b)
+
+A Voice zone may name a ROM waveform (`rom:/saw/o4`, see
+[Voice model](voice-model.md#rom-waveforms-and-the-init-sounds-stage-8b-2026-10-10)).
+Bank 4.0 stores the path verbatim in the Voice's WXV document like any card path; the
+format did not change. Save as Bank, Export selected and Save copy keep it. **Save copy
+with samples** skips `rom:` zones: nothing is copied for them and the path is not
+rewritten. Open and every import mode (Add, Replace, Replace complete set) resolve a
+`rom:` path from the flash tables, so a Bank made of ROM waveforms loads with no sample
+file on the card, and the import preflight counts no card bytes for it. A spelling that
+names no table is a missing sample, never a card lookup.
+
 ## MIDI Program Change: resident Preset slots (2026-10-07)
 
 DIN and USB share the MIDI parser/forwarder. Since Stage 6a of the Voice/Preset

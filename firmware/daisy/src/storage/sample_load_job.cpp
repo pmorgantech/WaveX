@@ -2,6 +2,7 @@
 
 #include "sdram_layout.h"
 
+#include "audio/rom_samples.hpp"
 #include "fatfs_wav_reader.hpp"
 #include "sample_file_job.hpp"
 #include <algorithm>
@@ -75,6 +76,19 @@ void SampleLoadJob::Pump(SamplePool& pool,
             }
             if (pool.Count() == SamplePool::kCapacity) {
                 Fail(memory, SAMPLE_LOAD_FAIL_REGISTRY_FULL);
+                return;
+            }
+            if (Audio::RomWaveforms::IsRomPath(request_.path)) {
+                // A ROM waveform (Stage 8b) is regenerated from flash, never opened
+                // on the card.
+                const int table = Audio::RomWaveforms::ParsePath(request_.path);
+                const uint16_t id =
+                    table < 0 ? 0 : RomSamples::Register(pool, memory, static_cast<uint8_t>(table));
+                if (!id) {
+                    Fail(memory, table < 0 ? SAMPLE_LOAD_FAIL_OPEN : SAMPLE_LOAD_FAIL_RAM);
+                    return;
+                }
+                Complete(pool, *pool.Find(id));
                 return;
             }
             auto result = f_open(&file_, request_.path, FA_READ);

@@ -104,6 +104,17 @@ The current code implements the RAM-resident core and a separate singleton
 streaming path. Concurrent streamed voices and the unified registry remain
 open roadmap work.
 
+### ROM waveforms (Stage 8b)
+
+Sine, triangle, saw and square are sampler sources too: single-cycle tables baked into
+flash, copied into the sample arena at boot and played as looped Samples under the
+reserved paths `rom:/<wave>/<zone>`. Triangle, saw and square have one table per octave
+zone, band-limited by additive construction to the harmonics that stay below 0.45 of the
+engine rate at the zone's highest key (alias-free in intent; listening check HV-050n).
+They are not a separate oscillator type, a wavetable source or a synthesis path. The
+Voice model, tables, pitch exactness and Init sounds are in
+[Voice model](voice-model.md#rom-waveforms-and-the-init-sounds-stage-8b-2026-10-10).
+
 ## Wavetable source
 
 A wavetable source accepts a validated table of fixed-length single-cycle

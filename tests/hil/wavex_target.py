@@ -662,6 +662,23 @@ class Daisy(Target):
             ),
         )
 
+    PROJECT_NEW = 3
+
+    def project_new(self, discard=True):
+        """Sends PROJECT_NEW (sounds kept); returns its request id."""
+        request_id = next(self._clear_ids)
+        flags = self.PROJECT_DISCARD_CHANGES if discard else 0
+        payload = struct.pack(
+            "<IBB2s24s",
+            request_id,
+            self.PROJECT_NEW,
+            flags,
+            b"",
+            b"",
+        )
+        self.msg(self.MSG_PROJECT_OP, payload)
+        return request_id
+
     def unload_sample(self, sample_id):
         return self.msg(self.MSG_SAMPLE_UNLOAD, struct.pack("<H", sample_id))
 

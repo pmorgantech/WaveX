@@ -80,7 +80,11 @@ include_directories(
 # (utils/test_helpers.cpp). The helpers were previously never compiled, so
 # ProtocolTestHelper / CRCTestVectors silently rotted as dead code; they are
 # now linked into every test binary and exercised by the protocol tests.
+include(${CMAKE_CURRENT_SOURCE_DIR}/../cmake/rom_waveforms.cmake)
+wavex_rom_waveform_source(WAVEX_ROM_WAVEFORM_SOURCE)
+
 add_library(wavex_shared_test_lib STATIC
+    ${WAVEX_ROM_WAVEFORM_SOURCE}
     ${CMAKE_CURRENT_SOURCE_DIR}/../spi_protocol/protocol.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../uart_protocol/uart_protocol.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/utils/test_helpers.cpp
@@ -170,6 +174,10 @@ file(GLOB_RECURSE config_tests "${CMAKE_CURRENT_SOURCE_DIR}/config/*_test.cpp")
 file(GLOB_RECURSE audio_tests "${CMAKE_CURRENT_SOURCE_DIR}/audio/*_test.cpp")
 file(GLOB_RECURSE panel_tests "${CMAKE_CURRENT_SOURCE_DIR}/panel/*_test.cpp")
 file(GLOB_RECURSE debug_tests "${CMAKE_CURRENT_SOURCE_DIR}/debug/*_test.cpp")
+
+# The ROM waveform generator is a pure function of its constants (Stage 8b).
+add_test(NAME rom_waveforms_generator_deterministic
+         COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/../../../scripts/gen_rom_waveforms.py" --check)
 
 foreach(test_file IN LISTS protocol_tests integration_tests midi_tests wav_tests wxcf_tests wxv_tests config_tests audio_tests debug_tests panel_tests)
     add_wavex_shared_test(${test_file})

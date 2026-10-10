@@ -83,6 +83,12 @@ set(WAVEX_COLD_SOURCES
     src/storage/sd_write_probe.cpp
 )
 
+# ROM waveforms (Voice/Preset roadmap Stage 8b): const int16_t tables generated
+# at build time by scripts/gen_rom_waveforms.py. They are .rodata, so the QSPI
+# linker script keeps them in flash; nothing is added to RAM.
+include(${CMAKE_CURRENT_LIST_DIR}/../shared/cmake/rom_waveforms.cmake)
+wavex_rom_waveform_source(WAVEX_ROM_WAVEFORM_SOURCE)
+
 # Set the project name and sources
 set(FIRMWARE_NAME wavex-daisy)
 set(FIRMWARE_SOURCES
@@ -146,6 +152,7 @@ set(FIRMWARE_SOURCES
     src/profiling/callback_irqs.cpp
     ../shared/spi_protocol/protocol.cpp
     ../shared/uart_protocol/uart_protocol.cpp
+    ${WAVEX_ROM_WAVEFORM_SOURCE}
 )
 
 # QSPI remains the persistent/default image. The fast SWD iteration target

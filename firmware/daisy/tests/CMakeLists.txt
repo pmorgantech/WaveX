@@ -113,6 +113,10 @@ target_compile_definitions(wavex_lfo_math_host PRIVATE
 )
 target_compile_options(wavex_lfo_math_host PRIVATE -w)
 
+# ROM waveform tables, generated at build time (scripts/gen_rom_waveforms.py).
+include(${CMAKE_CURRENT_SOURCE_DIR}/../../shared/cmake/rom_waveforms.cmake)
+wavex_rom_waveform_source(WAVEX_ROM_WAVEFORM_SOURCE)
+
 # Test library with WaveX source files (excluding hardware-dependent code)
 # Only include components that can be tested without full hardware dependencies
 add_library(wavex_test_lib STATIC
@@ -124,6 +128,7 @@ add_library(wavex_test_lib STATIC
     # Note: audio_engine.cpp and other hardware-dependent files excluded for now
     # They require STM32 HAL headers which aren't available in host tests
     ${CMAKE_CURRENT_SOURCE_DIR}/../../shared/uart_protocol/uart_protocol.cpp
+    ${WAVEX_ROM_WAVEFORM_SOURCE}
 )
 
 target_link_libraries(wavex_test_lib PUBLIC wavex_lfo_math_host)

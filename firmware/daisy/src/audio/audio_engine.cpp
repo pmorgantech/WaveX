@@ -6,6 +6,7 @@
 #include "audio/mix_meter_window.hpp"
 #include "audio/parameter_locks.hpp"
 #include "audio/recording_session.hpp"
+#include "audio/rom_samples.hpp"
 #include "audio/sample_channels.hpp"
 #include "audio/sample_gain.hpp"
 #include "audio/sample_loop.hpp"
@@ -1102,6 +1103,12 @@ static void BuildTrackBinding(uint8_t track, TrackBindingMessage& out) {
     snprintf(out.name, sizeof(out.name), "%s", SfzLoader::TrackName(track));
     out.mode = SfzLoader::PresetTypeOf(track) == PRESET_TYPE_DRUM ? POOL_MODE_KIT : POOL_MODE_KEYS;
     out.preset_slot = SfzLoader::TrackPresetSlot(track);
+    // The Preset's identity and revision: the frontend's cursor follows the Track by them
+    // and a Preset command (unassign, replace) names what the Track plays through them.
+    out.preset_id = SfzLoader::TrackPresetId(track);
+    if (const auto* presets = out.preset_id ? SfzLoader::WorkingPresets() : nullptr)
+        if (const auto* record = presets->Find(out.preset_id))
+            out.preset_revision = record->revision;
     uint8_t refs[kMaxPresetRefs]{};
     out.ref_count = SfzLoader::TrackRefVoices(track, refs);
     for (uint8_t i = 0; i < out.ref_count; ++i)
@@ -2282,6 +2289,21 @@ void Init(DaisySeed& hw, float sample_rate, bool sdram_available) {
             s_sample_mem_mgr.release(&s_seq_voice_storage);
             WAVEX_HOT_PATH_LOG("SEQ: prepared voice storage unavailable");
         }
+        // Stage 8b (decision 22): the ROM waveforms become resident Samples, then an empty
+        // session takes the Init sounds (Voices/Presets 1-4, Track 1 on Preset 1). This
+        // is the clean baseline: the Project digests are first read after Init.
+        const uint32_t rom_start = WaveX::Profiling::GetCycles();
+        const bool rom_ready = RomSamples::RegisterAll(*s_pool, s_sample_mem_mgr) ==
+                                   WaveX::Audio::RomWaveforms::kTableCount &&
+                               SfzLoader::InstallInitSounds(*s_pool, s_sample_mem_mgr);
+        if (rom_ready)
+            PublishSequencerVoiceMap();
+        WaveX::Log::PrintLine(
+            "AUDIO_ENGINE: ROM waveforms %s (%u samples, init sounds in %lu us)",
+            rom_ready ? "ready" : "FAILED",
+            static_cast<unsigned>(s_pool->Count()),
+            static_cast<unsigned long>((WaveX::Profiling::GetCycles() - rom_start) /
+                                       (SystemCoreClock / 1000000u)));
     }
     if (s_hw) {
         WAVEX_HOT_PATH_LOG(

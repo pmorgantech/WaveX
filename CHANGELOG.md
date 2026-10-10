@@ -13,6 +13,20 @@ versioning and release process.
 
 ### Added
 
+- ROM waveforms and the Init sounds (Voice/Preset Stage 8b, roadmap decision 22): sine,
+  triangle, saw and square are baked into the Daisy image as band-limited single
+  cycles (2048 frames, -1 dBFS; triangle, saw and square in 11 octave zones whose
+  harmonics stay below 0.45 of the engine rate at the zone's top key) and registered at
+  boot as resident Samples under the read-only `rom:/<wave>/<zone>` paths. The tables are
+  generated at build time by `scripts/gen_rom_waveforms.py` and live in QSPI flash
+  (+142 KB; no RAM image growth). Every key plays within 0.1 cent of 12-TET (root note A0,
+  rate metadata 56,320 Hz). WXV, Bank and Project files keep the `rom:` paths and load
+  with no card file; "Save with samples" skips them; Sample Edit cannot Save over one
+  (Save As writes a WAV to the card). A fresh boot now has Voices and Presets 1 to 4
+  (**Init Saw**, **Init Square**, **Init Triangle**, **Init Sine**) and Track 1 on
+  Preset 1, as the clean baseline of the unsaved-changes digests; Clear all sounds
+  empties them again. HIL `test_rom_waveforms.py`; listening check HV-050n.
+
 - Clear all sounds (Voice/Preset Stage 8a, roadmap decision 23): Preset -> Banks,
   Shift, **Clear all...** empties the Voice Pool and the Preset Pool and unbinds
   every Track, after a confirmation that names the Voice and Preset counts and the
@@ -396,6 +410,11 @@ versioning and release process.
   Osc 2 pitch and Osc mix modulation destinations.
 
 ### Fixed
+
+- The Daisy's Track binding (`MSG_TRACK_BINDING`) now carries the bound Preset's
+  `preset_id` and `preset_revision`. They were always zero, so the frontend's Preset
+  cursor did not follow a Track's Preset and Preset commands that name it by identity
+  (unassign, replace) were addressed to an empty id.
 
 - **An ESP32 restart no longer leaves the inter-MCU link deaf until the Daisy is
   reset.** The restart's line glitch raised a UART4 receive error (framing and

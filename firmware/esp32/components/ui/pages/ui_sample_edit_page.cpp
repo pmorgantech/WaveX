@@ -13,6 +13,7 @@
 #include "ui/ui_sample_manager_page.h"
 #include "ui_theme.h"
 
+#include "audio/rom_waveforms.hpp"
 #include "audio/sample_loop.hpp"
 #include <algorithm>
 #include <cstdio>
@@ -562,13 +563,16 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleEditPage::getShiftedSoftkeys() {
             params_dirty_ = true;
             sendEdit();
         }};
+    // A ROM waveform (Stage 8b) has no card file to overwrite: Save is refused
+    // for it, Save As (a copy on the card) stays available.
+    const bool rom_sample = WaveX::Audio::RomWaveforms::IsRomPath(sample_name_);
     keys[3] = {"Save",
                [this] {
                    if (sampleAvailable())
                        UINavigator::instance().push(createSampleFilePage(currentSampleId(), false));
                },
-               has_sample_,
-               "Select a sample",
+               has_sample_ && !rom_sample,
+               rom_sample ? "ROM waveform is read-only. Use Save As." : "Select a sample",
                false,
                SoftkeyRole::Primary};
     keys[4] = {"Save As",

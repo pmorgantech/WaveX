@@ -2,6 +2,7 @@
 
 #include <strings.h>
 
+#include "audio/rom_waveforms.hpp"
 #include "bss_static.hpp"
 #include "card_space.hpp"
 #include <cstdio>
@@ -420,7 +421,9 @@ void BankFileJob::Pump() {
                 break;
             }
             const unsigned zone = flat_zone_;
-            if (zone < portable_doc_->osc.zone_count) {
+            // ROM waveforms (Stage 8b) keep their `rom:` path and have no card file.
+            if (zone < portable_doc_->osc.zone_count &&
+                !Audio::RomWaveforms::IsRomPath(portable_doc_->osc.zones[zone].path)) {
                 const char* path = portable_doc_->osc.zones[zone].path;
                 FILINFO info{};
                 const FRESULT found = f_stat(path, &info);
@@ -569,7 +572,8 @@ void BankFileJob::Pump() {
                 break;
             }
             const unsigned zone = flat_zone_;
-            if (zone >= portable_doc_->osc.zone_count) {
+            if (zone >= portable_doc_->osc.zone_count ||
+                Audio::RomWaveforms::IsRomPath(portable_doc_->osc.zones[zone].path)) {
                 ++flat_zone_;
                 break;
             }

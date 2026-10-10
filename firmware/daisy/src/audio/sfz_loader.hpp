@@ -134,6 +134,13 @@ bool ClearWorkingSet(SamplePool& pool,
 // resident: only their Voice ownership is released, so those no Voice uses become
 // Releasable() and Unload remains the user's explicit choice.
 bool ClearAllSounds(SamplePool& pool);
+// Boot defaults (Stage 8b, decision 22): Voices 1-4 are Init Saw, Init Square, Init
+// Triangle and Init Sine over the ROM waveforms (the caller registered the tables), Presets
+// 1-4 each wrap the same-numbered Voice, and Track 1 binds Preset 1. Only an empty session
+// takes them: false (nothing changed) when any Voice or Preset exists, a load is active or
+// a table is missing from the Pool. The result is the clean baseline of the Project's
+// unsaved-changes digests, so the caller must not baseline before it.
+bool InstallInitSounds(SamplePool& pool, SampleMemMgr& memory);
 void ReleaseUnownedSamples(SamplePool& pool,
                            SampleMemMgr& memory,
                            const uint32_t* keep,

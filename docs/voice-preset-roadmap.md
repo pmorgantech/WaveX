@@ -122,7 +122,8 @@ Sample -> Voice -> Preset -> Track (Pattern rows, Songs, Scenes unchanged)
     8a). Sine, triangle, saw and square are baked into flash, band-limited per
     octave as looped single cycles. They give Voices 1-4 and Presets 1-4, with
     Track 1 bound to Preset 1 "Init Saw" at boot. The sample paths are read-only
-    `rom:` paths that are regenerated on load, not stored in a Bank or Project.
+    `rom:` paths, saved verbatim in a Bank or Project and resolved from flash on every
+    load (no card file). Built as Stage 8b.
     This replaces the empty boot state that Clear all sounds (23) otherwise
     leaves.
 23. **Clear all sounds** (decided by the user 2026-10-10; built as Stage 8a).
@@ -573,7 +574,49 @@ open under HV-050 (050m). Protocol 26.
   refusal, Cancel and Clear.
 - Daisy memory against Stage 7e: ITCM, SRAM (AXI) and DTCM unchanged (58,536,
   494,952, 30,664 B); QSPI 418,776 -> 419,032 B; 76 veneers.
-- Stage 8b (decision 22, ROM waveforms and the boot binding) is recorded, not built.
+
+### Stage 8b — ROM waveforms and the Init sounds (decision 22)
+
+**Built 2026-10-10.** Host tests and both MCU builds; the Daisy was flashed and the HIL
+subset below passes on the bench. The listening check (alias-free sweep up the keyboard
+for each wave) and the panel checks are open under HV-050 (050n). No wire change
+(protocol stays 26).
+
+- **Tables** are generated at build time by `scripts/gen_rom_waveforms.py` (CMake
+  `add_custom_command` in the Daisy image and both host test trees; nothing generated is
+  committed). 34 tables of 2048 frames at -1 dBFS: sine, and triangle/saw/square in 11
+  octave zones (zone `z` = keys `12z` to `min(12z + 11, 127)`; harmonic caps 1023, 699,
+  349, 174, 87, 43, 21, 10, 5, 2, 1, from 0.45 of 48 kHz at the zone's top key, never above
+  1023). A mild Lanczos sigma on the upper half of the harmonics is used.
+- **Pitch** is exact because the Sample metadata carries root note 21 and rate 56,320 Hz
+  (`27.5 * 2048`); all 128 keys land within 0.1 cent (tested; A4 = 440 Hz). The
+  per-zone fine tune is whole cents and could not meet 0.1 cent, so the rate carries it
+  (the Sample Manager shows 56.3 kHz).
+- **Pool.** `rom:/<wave>/<zone>` paths resolve from flash in the SFZ/WXV probe and
+  load, the direct WAV loader, Bank and Project loads, and SFZ path resolution. At boot
+  every table is copied into the sample arena and registered (not pinned, so Unload is
+  allowed and a later reference registers it again). Clear all sounds leaves them
+  resident and unowned. Save with samples (WXV and Bank copy) skips `rom:` zones and keeps
+  the path. Sample Edit disables Save for a `rom:` sample with a reason; the Daisy
+  refuses Save and every render for it; Save As writes a WAV and sidecar to
+  `0:/wavex/samples`.
+- **Boot defaults** (`SfzLoader::InstallInitSounds`): Voices/Presets 1 to 4 Init Saw,
+  Square, Triangle, Sine; Track 1 on Preset 1; clean digests at boot. Project New after
+  Clear all keeps the sounds empty (decision 16); the defaults return at the next boot.
+- **Found and fixed on the bench:** the Daisy never filled `preset_id` and
+  `preset_revision` in `MSG_TRACK_BINDING`, so the Preset cursor could not follow
+  a Track's Preset (V1 followed, P1 stayed empty). `BuildTrackBinding` now sets them.
+- **Daisy memory** against Stage 8a: ITCM, SRAM (AXI) and DTCM unchanged (58,536,
+  494,952, 30,664 B); QSPI 419,032 -> 561,416 B (+142,384 B: 139,264 of tables); 76
+  veneers. SDRAM sample arena: the 34 tables take 544 KiB (4 KiB of PCM each, rounded up
+  to the allocator's 16 KiB extents). Boot adds 5.1 ms (34 copies plus the Init sounds,
+  measured on the device and logged as `AUDIO_ENGINE: ROM waveforms ready`).
+- **Tests.** Shared: table layout, paths, peak level, DFT harmonic caps, series shapes,
+  pitch, generator determinism. Daisy: registration and metadata, boot defaults, clean
+  baseline, per-key pitch through the real trigger, WXV/Bank/Project round trips with no
+  card file, SFZ `rom:` paths, read-only Save and Save As (`SampleFileJob`). ESP32: Save
+  disabled with a reason. HIL: `tests/hil/test_rom_waveforms.py` (boot defaults after a
+  Daisy reset, Track 1 plays, Clear all then New).
 
 ## Open decisions
 
@@ -581,6 +624,20 @@ None outstanding as of 2026-10-09.
 
 ## Recorded concerns
 
+- **The SRAM debug image no longer links (Stage 8b).** `make daisy-debug` / `flash-fast`
+  load the whole image into AXI SRAM, and the 34 ROM tables (139,264 B of `.rodata`) push
+  its `.text` over the region by about 129 KB. The persistent QSPI image is unaffected.
+  Fix options, not chosen: place the tables in SDRAM for that build only (a boot copy
+  from the SWD loader), build a sine-only table set when `WAVEX_SRAM_DEBUG` is on, or
+  drop the debug image's other `.rodata`. Until then use `make daisy-flash-auto` (DFU).
+- **Sample Edit audition of a `rom:` sample does not play.** Audition streams the card
+  file, and a `rom:` sample has none; the open fails (expected, not checked on the
+  bench). Rendering the table through the ordinary Voice path would need a Track binding.
+  The waveform preview of a `rom:` sample reads the card too and is expected to stay
+  blank.
+- **ROM tables take 544 KiB of the sample arena** (34 tables, each rounded up to the
+  allocator's 16 KiB extent). A tighter extent class or one shared slab would return about
+  400 KiB; unmeasured need, so not done.
 - **Voices → Import HIL flow is stale (Stage 7d).** The HIL tests that
   load a Voice file expect a Load key, a Track picker and `Voice_loaded`. The
   import browser now fills a Voice Pool slot (Import to slot n). Rewrite them
