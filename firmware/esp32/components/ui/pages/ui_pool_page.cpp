@@ -316,8 +316,10 @@ void UIPoolPage::absorb(const PoolPageMessage& received) {
         generation_ = received.generation;  // every other cached page is now stale
         UINavigator::instance().refreshSoftkeys();
     }
-    for (uint8_t i = 0; i < kPageSlots; ++i)
+    for (uint8_t i = 0; i < kPageSlots; ++i) {
         slots_[received.page * kPageSlots + i] = received.entries[i];
+        noteVoiceSlot(static_cast<uint8_t>(received.page * kPageSlots + i), received.entries[i].id);
+    }
     page_generation_[received.page] = received.generation;
     count_ = received.count;
     received_at_ = lv_tick_get();

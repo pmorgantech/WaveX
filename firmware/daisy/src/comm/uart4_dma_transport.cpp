@@ -25,6 +25,7 @@ volatile bool s_receiving = false;
 volatile bool s_transmitting = false;
 volatile uint8_t s_tx_result = 0;  // 0=pending/none, 1=success, 2=error
 volatile uint32_t s_error = 0;
+volatile uint32_t s_error_count = 0;
 
 WAVEX_ITCM_CODE void ProcessRxPosition() {
     if (!s_receiving || !s_rx_buffer || s_rx_size == 0 || !s_rx_callback) {
@@ -180,12 +181,28 @@ bool StartReceive(uint8_t* buffer, size_t size, RxCallback callback) {
 }
 
 bool StopReceive() {
-    if (!s_receiving) {
-        return true;
-    }
+    // Tear down unconditionally. The error path (HAL_UART_ErrorCallback after
+    // an ORE or DMA error) already clears s_receiving while the HAL is still
+    // mid-abort, so an early "not receiving" return here left the RX stream in
+    // a state HAL_UART_Receive_DMA() refuses to start from - the link then
+    // stayed deaf until the Daisy was reset (found by the 2026-10-10 bench
+    // pass: an ESP32 restart's line glitch raised the error).
     __HAL_UART_DISABLE_IT(&s_uart, UART_IT_IDLE);
-    const bool ok = HAL_UART_AbortReceive(&s_uart) == HAL_OK;
     s_receiving = false;
+    bool ok = HAL_UART_AbortReceive(&s_uart) == HAL_OK;
+    if (s_rx_dma.State != HAL_DMA_STATE_READY) {
+        // HAL_DMA_Abort() only works from BUSY; an abort-IT left in flight
+        // (ABORT) or an errored handle cannot be recovered by it. Re-init the
+        // stream, which is safe here: reception is stopped and DMAR is clear.
+        __HAL_DMA_DISABLE(&s_rx_dma);
+        HAL_DMA_DeInit(&s_rx_dma);
+        ok = HAL_DMA_Init(&s_rx_dma) == HAL_OK && ok;
+        s_uart.RxState = HAL_UART_STATE_READY;
+    }
+    __HAL_UART_CLEAR_FLAG(
+        &s_uart,
+        UART_CLEAR_IDLEF | UART_CLEAR_OREF | UART_CLEAR_NEF | UART_CLEAR_PEF | UART_CLEAR_FEF);
+    s_uart.ErrorCode = HAL_UART_ERROR_NONE;
     s_rx_buffer = nullptr;
     s_rx_size = 0;
     s_rx_last_pos = 0;
@@ -224,6 +241,10 @@ bool TakeTransmitResult(bool& success) {
 
 bool IsTransmitting() {
     return s_transmitting;
+}
+
+uint32_t ErrorCount() {
+    return s_error_count;
 }
 
 uint32_t TakeError() {
@@ -272,6 +293,7 @@ extern "C" void HAL_UART_TxCpltCallback(UART_HandleTypeDef* handle) {
 extern "C" void HAL_UART_ErrorCallback(UART_HandleTypeDef* handle) {
     if (handle == &s_uart) {
         s_error |= HAL_UART_GetError(handle);
+        ++s_error_count;
         // PE/FE/NE/ORE are receive-path errors and say nothing about the
         // in-flight transmit. The old unconditional block here marked the TX
         // failed on ANY error, so an RX glitch during a successful send made

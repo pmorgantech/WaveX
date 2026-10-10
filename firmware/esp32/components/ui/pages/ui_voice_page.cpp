@@ -295,6 +295,12 @@ void UIVoicePage::syncCursor() {
 
 void UIVoicePage::onEnter(lv_obj_t* parent) {
     lv_obj_clean(parent);
+    // The tab host keeps this page object across tab visits, but each visit rebuilds the
+    // model. Which LFO was selected belongs to the Voice, not to the visit: carry it over
+    // while the cursor still names the same Voice (it was one page with stages before the
+    // tabs, and LFO 2 stayed selected across a round trip to Amp).
+    const uint8_t kept_lfo =
+        cursor_.valid() && getCurrentVoice().sameObject(cursor_) ? lfo_.Index() : 0;
     cursor_ = getCurrentVoice();
     off_track_ = offTrack();
     if (tags_page_)
@@ -353,6 +359,7 @@ void UIVoicePage::onEnter(lv_obj_t* parent) {
     seedValues();
 
     lfo_.Reset(cursor_.slot, cursor_.id);
+    lfo_.Select(kept_lfo);
     oscillator_.Reset(cursor_.slot, cursor_.id);
     modulator_.Reset(cursor_.slot, cursor_.id);
     selected_env_ = selected_slot_ = 0;

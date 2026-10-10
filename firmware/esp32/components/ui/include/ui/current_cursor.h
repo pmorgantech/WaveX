@@ -35,6 +35,10 @@ struct CursorObject {
 ///    first ref's Voice: setCurrentPreset().
 ///  * Selecting a Voice (Voices page, a ref row of the Preset editor) sets the
 ///    current Voice only: setCurrentVoice().
+///  * The Daisy rebinding the current Track (its Preset changes) does the same: the cursor
+///    follows the new binding.
+///  * A Preset or Voice the cursor holds being removed or replaced in its Pool slot clears
+///    that entry (notePresetSlot / noteVoiceSlot).
 ///  * A backend session or sample epoch change clears both, like the current
 ///    Sample, and the cursor then follows the Track again.
 ///
@@ -53,6 +57,11 @@ void setCurrentVoice(const CursorObject& voice);
 /// The Voice was removed or is otherwise gone.
 void clearCurrentVoice();
 void clearCurrentPreset();
+/// A Pool page read says what `slot` holds now (`id` 0: empty). A cursor entry naming that
+/// slot under another identity has been removed or replaced, so it is cleared; pages call
+/// these for every entry they receive, so a removal made from anywhere reaches the cursor.
+void notePresetSlot(uint8_t slot, uint32_t id);
+void noteVoiceSlot(uint8_t slot, uint32_t id);
 /// Move the cursor back to the current Track's Preset and first Voice, as if the
 /// Track had just been selected (the Track page selecting the Track again).
 void followCurrentTrack();

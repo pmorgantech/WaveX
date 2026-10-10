@@ -95,6 +95,8 @@ static uint16_t s_next_sequence = 1;
 static uart_stats_t s_stats;
 static bool s_initialized = false;
 static bool s_dma_listening = false;
+static uint32_t s_rx_restarts = 0;  // receiver restarts after an error (UARTSTATS)
+static bool s_rx_wanted = false;    // UartLinkStart() ran: keep the receiver running
 #if WAVEX_PROFILING_ENABLED
 static uint32_t s_rx_mask_max_cycles = 0, s_rx_mask_max_bytes = 0;
 #endif
@@ -105,6 +107,7 @@ static uint32_t s_rx_mask_max_cycles = 0, s_rx_mask_max_bytes = 0;
 // had this protection; the live UART transport dispatched every CRC-valid
 // frame regardless of sequence number (code review C4/M4).
 static WaveX::Protocol::SequenceTracker s_rx_seq;
+static uint16_t s_last_rx_seq = 0;  // last frame seen, for UARTSTATS
 
 void append_rx_data_isr(const uint8_t* data, size_t len) {
     if (!data || len == 0) {
@@ -199,6 +202,7 @@ void process_rx_frames() {
             // Duplicates and severe out-of-order are dropped; a peer reboot
             // (low, fresh-looking seq after real progress) resyncs and
             // continues instead of wedging.
+            s_last_rx_seq = seq;
             const auto seq_result = s_rx_seq.Evaluate(seq);
             if (seq_result == WaveX::Protocol::SequenceTracker::Result::Duplicate ||
                 seq_result == WaveX::Protocol::SequenceTracker::Result::OutOfOrder) {
@@ -375,10 +379,10 @@ void start_dma_listener() {
 }
 
 void stop_dma_listener() {
-    if (!s_dma_listening) {
-        return;
-    }
-
+    // Always run the transport teardown, even when s_dma_listening is already
+    // false (a failed start) or the error path cleared the receiver behind our
+    // back, and always clear s_dma_listening: leaving it set after a failed
+    // stop made start_dma_listener() return "already started" forever.
     if (s_hw)
         WAVEX_HOT_PATH_LOG("DAISY: Stopping DMA listener on UART4...");
 
@@ -387,19 +391,21 @@ void stop_dma_listener() {
             WAVEX_HOT_PATH_LOG("DAISY: ERROR - Failed to stop DMA listener");
         UART_LOGE("daisy_uart", "Failed to stop DMA listener");
     } else {
-        if (s_hw)
-            WAVEX_HOT_PATH_LOG("DAISY: SUCCESS - DMA listener stopped");
-        s_dma_listening = false;
         UART_LOGI("daisy_uart", "DMA listener stopped successfully");
     }
+    s_dma_listening = false;
 
     // Clear buffers after stopping
     std::memset(s_uart_rx_dma, 0, RX_BUFFER_SIZE);
-    s_rx_pending.Init();
+    {
+        daisy::ScopedIrqBlocker lock;
+        s_rx_pending.Init();
+    }
     s_scanner.Clear();
 }
 
 void reset_uart_dma_listener() {
+    ++s_rx_restarts;
     if (s_hw)
         WAVEX_HOT_PATH_LOG("DAISY: UART recovery - resetting DMA listener");
     UART_LOGI("daisy_uart", "Resetting UART DMA listener");
@@ -461,6 +467,7 @@ void UartLinkStart() {
     }
     if (s_hw)
         WAVEX_HOT_PATH_LOG("DAISY: UartLinkStart() called - starting DMA listener");
+    s_rx_wanted = true;
     start_dma_listener();
     if (s_hw)
         WAVEX_HOT_PATH_LOG("DAISY: UartLinkStart() complete - s_dma_listening=%d", s_dma_listening);
@@ -572,6 +579,29 @@ void UartLinkProcess() {
 
     // ========== UART ERROR DETECTION AND RECOVERY ==========
     // Detect when UART is in a broken state (e.g., after ESP32 reset with garbage data)
+
+    // A receive error (ORE/DMA) aborts the RX DMA and the HAL error callback
+    // leaves the receiver stopped. Restart it at once instead of waiting for
+    // the 1 s check below: every frame the peer sends in between is lost, and
+    // a peer that just rebooted sends its first requests immediately.
+    // The restart is a register-level teardown with no settle delay, and is capped per
+    // second so a floating or shorted RX line (no peer fitted) cannot spin the loop.
+    static uint32_t rx_window_start = 0, rx_window_count = 0;
+    if (s_rx_wanted && !Uart4Dma::IsReceiving()) {
+        if (now - rx_window_start >= 1000) {
+            rx_window_start = now;
+            rx_window_count = 0;
+        }
+        if (rx_window_count < 50) {
+            ++rx_window_count;
+            if (s_hw && rx_window_count == 1)
+                WAVEX_HOT_PATH_LOG("DAISY: UART RX stopped - restarting");
+            stop_dma_listener();
+            start_dma_listener();
+            ++s_rx_restarts;
+            last_error_recovery = now;
+        }
+    }
 
     // Check for UART hardware errors
     static uint32_t last_error_check = 0;
@@ -774,7 +804,16 @@ UartRxStats UartLinkRxStats() {
         daisy::ScopedIrqBlocker lock;
         stats.bytes = s_stats.rx_bytes;
         stats.overflows = s_stats.rx_overflows;
+        stats.frames = s_stats.packets_received;
+        stats.seq_drops = s_stats.seq_drops;
+        stats.seq_resyncs = s_stats.seq_resyncs;
+        stats.crc_errors = s_stats.crc_errors;
+        stats.sync_errors = s_stats.frame_sync_errors;
+        stats.rx_restarts = s_rx_restarts;
     }
+    stats.rx_errors = Uart4Dma::ErrorCount();
+    stats.last_seq = s_last_rx_seq;
+    stats.expected_seq = s_rx_seq.ExpectedSeq();
 #if WAVEX_PROFILING_ENABLED
     stats.mask_max_cycles = s_rx_mask_max_cycles;
     stats.mask_max_bytes = s_rx_mask_max_bytes;

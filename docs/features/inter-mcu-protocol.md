@@ -84,7 +84,7 @@ sequence(u16 LE) | payload[0..2048] | crc16(u16 LE) | end(0x5A)
 
 - Frame overhead is 10 bytes and maximum payload is 2048 bytes.
 - Flags: `UART_FLAG_ACK` (0x80), `UART_FLAG_NACK` (0x40), priority and fragmentation bits reserved.
-- `FrameScanner` resynchronizes on markers/length/CRC and `SequenceTracker` rejects duplicates or severe out-of-order frames while accepting a peer-reboot resync.
+- `FrameScanner` resynchronizes on markers/length/CRC and `SequenceTracker` rejects duplicates or severe out-of-order frames while accepting a peer-reboot resync (a fresh-looking sequence number 1-5, or a run of three consecutive numbers all outside the reorder tolerance, as when the restarted peer's first frames were lost).
 
 ## 3. Message catalog (msg_type → payload struct)
 

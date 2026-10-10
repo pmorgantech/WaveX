@@ -384,6 +384,35 @@ versioning and release process.
 
 ### Fixed
 
+- **An ESP32 restart no longer leaves the inter-MCU link deaf until the Daisy is
+  reset.** The restart's line glitch raised a UART4 receive error (framing and
+  overrun), the HAL aborted the RX DMA, and `Uart4Dma::StopReceive()` returned
+  early because the error callback had already cleared `s_receiving`, so the
+  recovery never tore the stream down and `HAL_UART_Receive_DMA()` kept refusing
+  to start. Teardown now always runs (DMA re-initialised when the HAL left it
+  mid-abort), a stopped receiver is restarted on the next main-loop pass instead
+  of up to 1 s later, and `SequenceTracker` accepts a restarted peer whose first
+  frames were lost (three ascending out-of-tolerance numbers) instead of
+  dropping it until its counter catches up. `UARTSTATS` now reports frames,
+  sequence drops/resyncs, CRC/sync errors, last and expected sequence, receive
+  errors and receiver restarts.
+- **Sample > Record softkeys no longer stay disabled after leaving and
+  re-entering the page** with the recorder armed. The page kept the previous
+  visit's softkey signature, so the first status reply (which matches it) never
+  refreshed the row built at entry; the signature is reset on entry.
+- **The Preset / Voice cursor follows a Daisy-side rebind of the current Track**
+  (bank load, Program Change, a bind from the bench), the way selecting the
+  Track does. A change of the Track's Preset (or of its Voice when it has no
+  Preset) sets the cursor to follow the new binding; an unchanged refresh
+  leaves a Voice the user picked alone.
+- **The cursor drops a removed Preset or Voice.** Every Preset and Voice Pool page
+  the UI reads, and a Preset removal confirmation, now tell the cursor what each
+  slot holds; a cursor entry whose slot is empty or holds another identity is
+  cleared, so EDIT no longer reads available for something that is gone.
+- **Voice > LFO keeps the selected LFO across a tab round trip** on the same
+  Voice. The tab host keeps the page object but each visit rebuilt the LFO model
+  at LFO 1; the selection is carried over while the cursor names the same Voice.
+
 - Stage 6a follow-up: each layer of a stacked Preset now runs its own Voice's
   mod matrix (modulation tables are published per Track and layer into SDRAM,
   about 20 KB, and a Voice mod edit republishes every Track that plays it),

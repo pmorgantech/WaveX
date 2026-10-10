@@ -280,6 +280,25 @@ TEST_F(SampleRecordPageTest,
               nullptr);  // Full name, hero.
 }
 
+// HIL bug 2: the Start/Stop row was left disabled on a revisit. The page is re-entered with
+// the recorder already armed, so its first status reply produces the same key signature it
+// had when it was left; the row built at entry (before the reply, link not yet "ready") must
+// still be refreshed once the reply lands.
+TEST_F(SampleRecordPageTest, RevisitingAnArmedRecorderRefreshesTheSoftkeyRow) {
+    auto& nav = wavex_ui::UINavigator::instance();
+    status.state = REC_ARMED;
+    Advance(5);
+    ASSERT_TRUE(nav.softkeyBar()->created());
+    EXPECT_TRUE(nav.softkeyBar()->key(1).enabled);  // Stop
+    EXPECT_TRUE(nav.softkeyBar()->key(2).enabled);  // Start
+
+    nav.pop();
+    nav.push(page);  // The same page instance, as a tab revisit does.
+    Advance(5);
+    EXPECT_TRUE(nav.softkeyBar()->key(1).enabled);
+    EXPECT_TRUE(nav.softkeyBar()->key(2).enabled);
+}
+
 // Back is the BACK key and the header icon, never a softkey (Voice/Preset decision 18).
 TEST_F(SampleRecordPageTest, NoBackSoftkeyOnEitherRow) {
     for (const auto& key: page->getSoftkeys())

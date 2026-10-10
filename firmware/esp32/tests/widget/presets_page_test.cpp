@@ -545,3 +545,28 @@ TEST_F(PresetsPageTest, NoBackSoftkeyOnEitherRow) {
     for (const auto& key: page->getShiftedSoftkeys())
         EXPECT_NE(key.label, "Back");
 }
+
+// HIL bug 4: a Preset removed behind the cursor (here by the Daisy, with the page open) must
+// not stay the cursor Preset, or EDIT reads as available for something that is gone.
+TEST_F(PresetsPageTest, APresetRemovedFromThePoolLeavesTheCursor) {
+    wavex_ui::CursorObject preset;
+    preset.slot = 1;
+    preset.id = 502;
+    wavex_ui::setCurrentPreset(preset, wavex_ui::CursorObject{});
+    ASSERT_TRUE(wavex_ui::getCurrentPreset().valid());
+    presets[1] = PresetPageEntry{};
+    ++generation;
+    Advance(60);
+    EXPECT_FALSE(wavex_ui::getCurrentPreset().valid());
+}
+
+TEST_F(PresetsPageTest, APresetStillInThePoolStaysTheCursorAcrossARefresh) {
+    wavex_ui::CursorObject preset;
+    preset.slot = 1;
+    preset.id = 502;
+    wavex_ui::setCurrentPreset(preset, wavex_ui::CursorObject{});
+    ++generation;
+    Advance(60);
+    EXPECT_TRUE(wavex_ui::getCurrentPreset().valid());
+    EXPECT_EQ(wavex_ui::getCurrentPreset().id, 502u);
+}

@@ -17,6 +17,20 @@ CursorObject s_voice;
 bool s_preset_follows = true;
 bool s_voice_follows = true;
 uint8_t s_followed_track = kCursorNoSlot;
+// The identity of the current Track's binding as last read, to notice a rebind the
+// Daisy made behind the UI's back (a load, a Program Change, a bind from the bench).
+struct BoundIdentity {
+    uint8_t preset_slot = kCursorNoSlot;
+    uint32_t preset_id = 0;
+    uint8_t voice_slot = kCursorNoSlot;
+    uint32_t voice_id = 0;
+    bool operator==(const BoundIdentity& o) const {
+        return preset_slot == o.preset_slot && preset_id == o.preset_id &&
+               voice_slot == o.voice_slot && voice_id == o.voice_id;
+    }
+};
+BoundIdentity s_bound;
+bool s_bound_known = false;
 WaveX::Comm::SampleSessionSnapshot s_session;
 
 void copyName(char* out, const char* in) {
@@ -27,6 +41,7 @@ void clearAll() {
     s_preset = CursorObject{};
     s_voice = CursorObject{};
     s_preset_follows = s_voice_follows = true;
+    s_bound_known = false;
 }
 
 // Mirrors current_sample: a backend reboot or an epoch change invalidates every
@@ -41,10 +56,34 @@ void syncSessionAndTrack() {
     if (track != s_followed_track) {
         s_followed_track = track;
         s_preset_follows = s_voice_follows = true;
+        s_bound_known = false;
     }
 }
 
+// The Daisy can rebind the current Track on its own (a bank load, a Program Change, a
+// bind over the debug console). That moves the cursor exactly as selecting the Track
+// would: it follows the new binding. Only the Preset's identity counts when the Track has
+// a Preset (an edit that swaps its first ref must not drag a Voice the user picked); a
+// Track bound to a bare Voice is watched by that Voice.
+void watchBinding() {
+    WaveX::Protocol::TrackBindingMessage binding;
+    if (!inter_mcu_get_track_binding(getCurrentTrack(), &binding))
+        return;
+    BoundIdentity now;
+    now.preset_slot = binding.preset_id ? binding.preset_slot : kCursorNoSlot;
+    now.preset_id = binding.preset_id;
+    if (!binding.preset_id) {
+        now.voice_slot = binding.pool_slot;
+        now.voice_id = binding.voice_id;
+    }
+    if (s_bound_known && !(now == s_bound))
+        s_preset_follows = s_voice_follows = true;
+    s_bound = now;
+    s_bound_known = true;
+}
+
 void resolve() {
+    watchBinding();
     if (!s_preset_follows && !s_voice_follows)
         return;
     WaveX::Protocol::TrackBindingMessage binding;
@@ -118,6 +157,22 @@ void clearCurrentPreset() {
     syncSessionAndTrack();
     s_preset = CursorObject{};
     s_preset_follows = false;
+}
+
+void notePresetSlot(uint8_t slot, uint32_t id) {
+    syncSessionAndTrack();
+    if (s_preset.valid() && s_preset.slot == slot && s_preset.id != id) {
+        s_preset = CursorObject{};
+        s_preset_follows = false;
+    }
+}
+
+void noteVoiceSlot(uint8_t slot, uint32_t id) {
+    syncSessionAndTrack();
+    if (s_voice.valid() && s_voice.slot == slot && s_voice.id != id) {
+        s_voice = CursorObject{};
+        s_voice_follows = false;
+    }
 }
 
 void followCurrentTrack() {

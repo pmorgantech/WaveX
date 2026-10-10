@@ -304,7 +304,16 @@ static void DispatchConsoleCommand(const WaveX::Debug::Command& c) {
         len = AppendKvInt(reply, sizeof(reply), len, "rx_overflow", stats.overflows);
         len = AppendKvInt(reply, sizeof(reply), len, "profiled", WAVEX_PROFILING_ENABLED);
         len = AppendKvInt(reply, sizeof(reply), len, "mask_max_cycles", stats.mask_max_cycles);
-        AppendKvInt(reply, sizeof(reply), len, "mask_max_bytes", stats.mask_max_bytes);
+        len = AppendKvInt(reply, sizeof(reply), len, "mask_max_bytes", stats.mask_max_bytes);
+        len = AppendKvInt(reply, sizeof(reply), len, "frames", stats.frames);
+        len = AppendKvInt(reply, sizeof(reply), len, "seqdrop", stats.seq_drops);
+        len = AppendKvInt(reply, sizeof(reply), len, "resync", stats.seq_resyncs);
+        len = AppendKvInt(reply, sizeof(reply), len, "crc", stats.crc_errors);
+        len = AppendKvInt(reply, sizeof(reply), len, "sync", stats.sync_errors);
+        len = AppendKvInt(reply, sizeof(reply), len, "lastseq", stats.last_seq);
+        len = AppendKvInt(reply, sizeof(reply), len, "expseq", stats.expected_seq);
+        len = AppendKvInt(reply, sizeof(reply), len, "rxerr", stats.rx_errors);
+        AppendKvInt(reply, sizeof(reply), len, "rxrestart", stats.rx_restarts);
 #endif
     } else if (std::strcmp(c.verb, "HEAPCHECK") == 0) {
         // Bench-only, foreground: exercise newlib's failure propagation, then

@@ -23,6 +23,10 @@ bool UartLinkTxIdle();
 void UartLinkLogStats();
 struct UartRxStats {
     uint32_t bytes, overflows, mask_max_cycles, mask_max_bytes;
+    // Receive-path health, to tell a deaf receiver (bytes not growing, errors
+    // and restarts climbing) from a gated stream (frames parse, seq_drops climb).
+    uint32_t frames, seq_drops, seq_resyncs, crc_errors, sync_errors;
+    uint32_t last_seq, expected_seq, rx_errors, rx_restarts;
 };
 // Foreground snapshot; mask timing is present only in profiling builds.
 UartRxStats UartLinkRxStats();

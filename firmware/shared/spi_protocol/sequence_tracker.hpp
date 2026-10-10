@@ -50,6 +50,16 @@ class SequenceTracker {
     // ~20 frames had every request dropped until its counter climbed back
     // into tolerance, with the Daisy reporting seqdrop on each one.
 
+    // A peer that rebooted while the receiver was deaf (an RX restart after a
+    // UART error, or a line glitch at the peer's reset) starts counting from 1
+    // but its first frames never arrive, so the first frame we see can sit
+    // above kFreshStartMax and would be dropped until the peer's counter
+    // climbed back to within kReorderTolerance of our expectation - minutes of
+    // wedge. A run of this many consecutive in-sequence numbers, all outside
+    // the tolerance window, cannot be reordering (reordering does not produce
+    // an ascending run far behind the stream); it is a restarted peer.
+    static constexpr uint8_t kResyncRun = 3;
+
     // seq == 0 is always rejected (reserved/invalid per the wire protocol).
     Result Evaluate(uint16_t seq) {
         if (seq == 0)
@@ -65,6 +75,20 @@ class SequenceTracker {
         if (seq < expected_min) {
             const bool looks_like_reboot = seq <= kFreshStartMax;
             if (looks_like_reboot) {
+                stray_run_ = 0;
+                ++resync_count_;
+                last_received_seq_ = seq;
+                expected_seq_ = seq + 1;
+                return Result::ResyncAccept;
+            }
+            // Count consecutive ascending stragglers (seq follows the previous
+            // straggler by exactly one); the Nth is the restarted peer.
+            stray_run_ = (stray_run_ > 0 && seq == static_cast<uint16_t>(stray_last_ + 1))
+                             ? static_cast<uint8_t>(stray_run_ + 1)
+                             : 1;
+            stray_last_ = seq;
+            if (stray_run_ >= kResyncRun) {
+                stray_run_ = 0;
                 ++resync_count_;
                 last_received_seq_ = seq;
                 expected_seq_ = seq + 1;
@@ -74,6 +98,7 @@ class SequenceTracker {
             return Result::OutOfOrder;
         }
 
+        stray_run_ = 0;
         last_received_seq_ = seq;
         expected_seq_ = seq + 1;
         return Result::Accept;
@@ -87,6 +112,8 @@ class SequenceTracker {
    private:
     uint16_t last_received_seq_ = 0;
     uint16_t expected_seq_ = 1;  // 0 is reserved; counting starts at 1
+    uint16_t stray_last_ = 0;    // last out-of-tolerance seq seen
+    uint8_t stray_run_ = 0;      // length of the ascending run ending at stray_last_
     uint32_t duplicate_count_ = 0;
     uint32_t out_of_order_count_ = 0;
     uint32_t resync_count_ = 0;

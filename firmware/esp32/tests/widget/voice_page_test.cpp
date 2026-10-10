@@ -274,3 +274,37 @@ TEST_F(VoicePageTest, SecondEncoderWalksParametersNotStages) {
     page->consoleState(after, sizeof(after), 0);
     EXPECT_NE(std::strstr(after, "stage=Filter"), nullptr) << after;
 }
+
+// HIL bug 5: the tab host keeps the LFO page across tab visits and re-enters it; the selected
+// LFO belongs to the Voice, so LFO 2 must still be selected after a round trip to Amp.
+TEST_F(VoicePageTest, TheSelectedLfoSurvivesALeaveAndReturnOnTheSameVoice) {
+    Open(wavex_ui::UIVoicePage::Stage::Lfo);
+    char reply[32] = "", out[512] = "";
+    ASSERT_TRUE(page->consoleCommand("LFO 2", reply, sizeof(reply)));
+    page->consoleState(out, sizeof(out), 0);
+    ASSERT_NE(std::strstr(out, "lfo=2"), nullptr) << out;
+
+    auto& nav = wavex_ui::UINavigator::instance();
+    nav.pop();  // another tab takes the stage; the host still holds this page
+    nav.push(page);
+    Draw(3);
+    out[0] = '\0';
+    page->consoleState(out, sizeof(out), 0);
+    EXPECT_NE(std::strstr(out, "lfo=2"), nullptr) << out;
+}
+
+TEST_F(VoicePageTest, ADifferentVoiceStartsOnLfoOne) {
+    Open(wavex_ui::UIVoicePage::Stage::Lfo);
+    char reply[32] = "", out[512] = "";
+    ASSERT_TRUE(page->consoleCommand("LFO 2", reply, sizeof(reply)));
+    auto& nav = wavex_ui::UINavigator::instance();
+    nav.pop();
+    wavex_ui::CursorObject other;
+    other.slot = 9;
+    other.id = 90;
+    wavex_ui::setCurrentVoice(other);
+    nav.push(page);
+    Draw(3);
+    page->consoleState(out, sizeof(out), 0);
+    EXPECT_NE(std::strstr(out, "lfo=1"), nullptr) << out;
+}

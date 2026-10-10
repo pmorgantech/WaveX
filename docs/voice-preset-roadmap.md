@@ -590,30 +590,50 @@ None outstanding as of 2026-10-09.
 - **HV-019, HV-033, HV-047 and HV-048** were written against the Instrument
   model. Re-scope them as each stage lands; do not close them against the old
   model.
-- **HIL triage 2026-10-10: ESP32 restart leaves the Daisy link wedged.** After
+- **HIL triage 2026-10-10: ESP32 restart leaves the Daisy link wedged (resolved 2026-10-10).**
+  Cause: the restart's line glitch raised a UART4 receive error, the HAL aborted
+  the RX DMA and `Uart4Dma::StopReceive()` returned early (the error callback
+  had cleared `s_receiving`), so the 1 s recovery never restarted reception.
+  `StopReceive()` now always tears down, the receiver restarts on the next loop
+  pass, and `SequenceTracker` resyncs on a run of three ascending stragglers.
+  Bench: 11 ESP32 restarts with the Daisy running, ready in 2.4-2.7 s each.
+  Original report: After
   `make esp32-flash` (and once after an interrupted run) every ESP32 page that
   reads the Daisy (`projectready`, `poolready`, `seqready`, `trackready`) stayed
   at 0 while the Daisy's `UARTSTATS rx_bytes` kept growing; a Daisy reset
   through openocd recovered it. The Daisy appears to ignore or stop answering
   a restarted ESP32 (the `SequenceTracker` reboot rule in
   debug-harness-and-hil.md should have covered this). Not diagnosed.
-- **HIL triage: Sample > Record softkeys stay disabled after a visit.** With the
+- **HIL triage: Sample > Record softkeys stay disabled after a visit (resolved 2026-10-10).**
+  Cause: `keys_` (the softkey signature) survived the visit, so the first status
+  reply matched it and never refreshed the row built at entry; reset in `onEnter`.
+  Original report: With the
   recorder armed (`recstate=1`, `recready=1`) the Stop and Start softkeys read
   disabled until Shift is pressed twice; `UISampleRecordPage::service` only
   refreshes the row when its `ready()`/state signature changes, and a revisit
   can leave the stale row. HIL works around it (`Esp32.refresh_softkeys`).
-- **HIL triage: the Preset / Voice cursor does not follow a Daisy-side rebind.**
+- **HIL triage: the Preset / Voice cursor does not follow a Daisy-side rebind (resolved
+  2026-10-10).** Cause: the cursor only re-followed on a Track change;
+  `current_cursor` now also watches the current Track's binding identity.
+  The "`cvoice=0` after `TRACK n`" symptom in the Map / Kit tests was not
+  reproduced and stays open. Original report:
   `TRACK n` follows the Track's Preset and Voice only when the selection
   changes; a Track bound from the Daisy side after it was selected leaves
   `cvoice`/`cpreset` at 0 (Voice editors show `voice=-1`). HIL works around it
   by stepping to another Track first (`Esp32.track`). Several Voice > Map /
   Kit tests (`open_map`) still end with `cvoice=0` after `TRACK n`; not
   reproduced alone.
-- **HIL triage: Voice > LFO forgets LFO 2 across a tab round trip.**
+- **HIL triage: Voice > LFO forgets LFO 2 across a tab round trip (resolved 2026-10-10).**
+  A UI regression, not the test: `UIVoicePage::onEnter` rebuilt the LFO model at
+  LFO 1 on every tab visit; the index is now kept while the cursor Voice is the
+  same. Original report:
   `test_touch_lfo_preview_apply_revert_and_save` leaves the LFO tab for Amp and
   returns: the page shows LFO 1 with defaults, `editdirty=1`. Stale test or UI
   regression is undecided.
-- **HIL triage: EDIT availability with a removed Preset.** After the Pool is
+- **HIL triage: EDIT availability with a removed Preset (resolved 2026-10-10).**
+  Cause: nothing told the cursor a Pool slot had been emptied; the Pool and
+  Presets pages now call `noteVoiceSlot` / `notePresetSlot` for every entry they
+  read and the Presets page on a Remove confirmation. Original report: After the Pool is
   emptied `cpreset` can still be non-zero while Preset > Presets is empty, so
   EDIT reads unavailable (`test_edit_key_availability_follows_the_focused_object`).
   Check that the cursor drops a removed Preset / Voice.

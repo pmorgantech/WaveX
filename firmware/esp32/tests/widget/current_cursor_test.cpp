@@ -169,6 +169,71 @@ TEST_F(CursorTest, ChangingTheTrackFollowsItAgainButReselectingDoesNot) {
     EXPECT_EQ(getCurrentVoice().slot, 5);
 }
 
+// HIL bug 3: the Daisy rebinding the current Track (a bank load, a Program Change, a bind from
+// the bench) moves the cursor the way selecting the Track does.
+TEST_F(CursorTest, ADaisySideRebindOfTheCurrentTrackMovesTheCursor) {
+    setCurrentTrack(0);
+    ASSERT_EQ(getCurrentPreset().id, 30u);
+    ASSERT_EQ(getCurrentVoice().id, 50u);
+    bind(0, 7, 70, "Program Change", 8, 80, "Square", {8});
+    EXPECT_EQ(getCurrentPreset().slot, 7);
+    EXPECT_EQ(getCurrentPreset().id, 70u);
+    EXPECT_STREQ(getCurrentPreset().name, "Program Change");
+    EXPECT_EQ(getCurrentVoice().slot, 8);
+    EXPECT_EQ(getCurrentVoice().id, 80u);
+}
+
+TEST_F(CursorTest, ARebindToNoPresetClearsBothAndABindLaterFillsThemIn) {
+    setCurrentTrack(0);
+    ASSERT_TRUE(getCurrentPreset().valid());
+    bind(0, 0xFF, 0, "", 0xFF, 0, "", {});
+    EXPECT_FALSE(getCurrentPreset().valid());
+    EXPECT_FALSE(getCurrentVoice().valid());
+    bind(0, 9, 90, "Kit A", 12, 120, "Kick", {12});
+    EXPECT_EQ(getCurrentPreset().id, 90u);
+    EXPECT_EQ(getCurrentVoice().id, 120u);
+}
+
+TEST_F(CursorTest, ARefreshOfTheSameBindingKeepsAVoiceTheUserPicked) {
+    setCurrentTrack(0);
+    setCurrentVoice(object(8, 80, "Second ref"));
+    bind(0, 3, 30, "Warm Pad", 5, 50, "Saw", {5, 8});  // the Daisy pushes it again, unchanged
+    EXPECT_EQ(getCurrentVoice().slot, 8);
+    EXPECT_EQ(getCurrentPreset().id, 30u);
+    // A change to the first ref alone (a Preset edit) does not drag the picked Voice either.
+    bind(0, 3, 30, "Warm Pad", 6, 60, "Tri", {6, 8});
+    EXPECT_EQ(getCurrentVoice().slot, 8);
+}
+
+// HIL bug 4: a Preset or Voice the cursor holds can be removed or replaced in its Pool slot.
+TEST_F(CursorTest, ARemovedPresetOrVoiceLeavesTheCursor) {
+    setCurrentTrack(1);  // no binding to follow back to
+    setCurrentPreset(object(40, 400, "Bass"), object(41, 410, "Sub"));
+    notePresetSlot(40, 400);  // unchanged
+    noteVoiceSlot(41, 410);
+    EXPECT_TRUE(getCurrentPreset().valid());
+    EXPECT_TRUE(getCurrentVoice().valid());
+    notePresetSlot(7, 0);  // some other slot
+    noteVoiceSlot(7, 0);
+    EXPECT_TRUE(getCurrentPreset().valid());
+    EXPECT_TRUE(getCurrentVoice().valid());
+    notePresetSlot(40, 0);  // emptied
+    EXPECT_FALSE(getCurrentPreset().valid());
+    EXPECT_TRUE(getCurrentVoice().valid());
+    noteVoiceSlot(41, 999);  // the slot now holds another Voice
+    EXPECT_FALSE(getCurrentVoice().valid());
+}
+
+TEST_F(CursorTest, ARemovedPresetDoesNotComeBackFromTheTrackBinding) {
+    setCurrentTrack(0);
+    ASSERT_EQ(getCurrentPreset().slot, 3);
+    notePresetSlot(3, 0);
+    EXPECT_FALSE(getCurrentPreset().valid());
+    EXPECT_FALSE(getCurrentPreset().valid());  // still the stale binding, still gone
+    bind(0, 0xFF, 0, "", 0xFF, 0, "", {});     // the Daisy unbinds the Track in turn
+    EXPECT_FALSE(getCurrentPreset().valid());
+}
+
 TEST_F(CursorTest, ABackendSessionOrEpochChangeClearsStaleEntries) {
     setCurrentTrack(1);  // no Preset: nothing for the Track to restore
     setCurrentPreset(object(40, 400, "Bass"), object(41, 410, "Sub"));
