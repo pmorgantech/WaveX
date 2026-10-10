@@ -46,7 +46,7 @@ def test_filter_topology_preview_revert_apply_and_save(
         ),
     )
     assert daisy.cmd("EDIT", 0)["cutoff"] == "96000"
-    esp.home()
+    esp.perform()
     esp.track(0)
     esp.open_mode("Voice", "Filter")
     esp.wait_state(oscready=1, oscvalid=1)
@@ -88,7 +88,7 @@ def test_filter_topology_preview_revert_apply_and_save(
     _instrument(daisy, 896003, 5, name)
     _wait_osc(daisy, 0, completed=896003, busy=0, error=0)
     assert daisy.cmd("EDIT", 0)["dirty"] == "0"
-    esp.home()
+    esp.perform()
     daisy.bind_track(0, 0)
     _instrument(daisy, 896004, 2, "0:/wavex/voices/" + name + ".wxv")
     _wait_osc(daisy, 0, busy=0, valid=1, zones=1)
@@ -105,4 +105,4 @@ def test_filter_topology_preview_revert_apply_and_save(
         filterdrive=500,
         editdirty=0,
     )
-    esp.home()
+    esp.perform()

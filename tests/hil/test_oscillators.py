@@ -122,7 +122,7 @@ def test_touch_oscillator_preview_revert_and_track_entry_preserve_instrument(
     a, _ = sequence_samples
     # Seed a real last-browsed sample on another Track. Opening Instrument
     # must never silently bind it over the kit we construct below.
-    esp.home()
+    esp.perform()
     esp.track(3)
     _open_browser(esp, sample_path)
     loaded = _load_and_wait(esp)
@@ -132,7 +132,7 @@ def test_touch_oscillator_preview_revert_and_track_entry_preserve_instrument(
     _wait_osc(daisy, 0, completed=820001, error=0)
     _instrument(daisy, 820002, 7, sample=a)
     before = _wait_osc(daisy, 0, completed=820002, zones=1, error=0)
-    esp.home()
+    esp.perform()
     esp.track(0)
     esp.open_mode("Voice", "Osc")
     esp.wait_state(oscready=1, oscvalid=1, osczones=1)
@@ -165,7 +165,7 @@ def test_touch_oscillator_preview_revert_and_track_entry_preserve_instrument(
         osccoarse=-12,
     )
     _wait_osc(daisy, 0, coarse=-12, fine=17, zones=1)
-    esp.home()
+    esp.perform()
     esp.open_mode("Voice", "Osc")
     esp.wait_state(oscready=1, osccoarse=-12, oscfine=17, osczones=1)
-    esp.home()
+    esp.perform()

@@ -81,7 +81,7 @@ def test_touch_kit_save_reload_preserves_samples_and_other_tracks(
     esp.wait_state(kitready=1, kiterror=9, timeout=10)
     # Recall the saved copy through the actual Instrument Browser.
     esp.track(2)
-    esp.home()
+    esp.perform()
     esp.open_voice_browser()
     esp.softkey("Saved")
     esp.wait_state(dir="/wavex/voices", entries=lambda n: int(n) > 1)
@@ -102,7 +102,7 @@ def test_touch_kit_save_reload_preserves_samples_and_other_tracks(
     esp.wait_state(picker=1, sk0="Cancel")
     esp.softkey("Load")
     esp.wait_state(timeout=15, status="Voice_loaded")
-    esp.home()
+    esp.perform()
     open_map(esp, int(esp.state()["track"]), False)
     esp.wait_state(
         kitready=1,
@@ -134,7 +134,7 @@ def test_touch_kit_save_reload_preserves_samples_and_other_tracks(
     esp.wait_state(kitsample=0)
     # The selected pad audition reaches its sample end.
     daisy.wait_state(voices=1)
-    esp.home()
+    esp.perform()
 
     # A kit with only Pad 16 populated must be silent on a Pad 1 step, then
     # sequence Pad 16 when the pads x steps grid adds that pad to the step.
@@ -164,4 +164,4 @@ def test_touch_kit_save_reload_preserves_samples_and_other_tracks(
     daisy.wait_state(voices=1)
     esp.softkey("Stop")
     esp.wait_state(seqplaying=0)
-    esp.home()
+    esp.perform()

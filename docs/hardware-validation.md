@@ -6174,9 +6174,20 @@ editor (host-tested, see 050g); steps b-e can use them or send `MSG_PRESET_OP` /
   across tab and mode changes, resident files carry the dot in Card view, and
   an unsaved take is badged in Memory view. Play -> Mixer: Store, Recall,
   Slot -, Slot +, Clear on the Shift row, the second encoder steps the slot,
-  and Store over an occupied slot and Clear each ask for a second press. The
-  device boots into Play -> Perform. The matrix positions of TAB_PREV, TAB_NEXT,
-  EDIT and the six mode keys, and the LED channel of EDIT, are provisional:
+  and Store over an occupied slot and Clear each ask for a second press.
+  The matrix positions of TAB_PREV, TAB_NEXT, EDIT and the six mode keys, and
+  the LED channel of EDIT, are provisional:
   verify each against the panel and correct the key-map table and LED channel
   in `hardware_config.h`. Record any touch target on the strip or Back icon
   that is hard to hit.
+  **Stage 7e additions (main menu and Home):** the device boots onto the
+  main menu with all six mode LEDs dark; each of the six cards opens its mode at
+  the tab last used there (check by leaving a mode on a non-first tab, going
+  Home, and touching its card). The Home icon, left of Back, opens the main menu
+  from a mode root and from a pushed sub-page (the sub-page is dropped), and is
+  dimmed on the main menu. Back, by icon and by the BACK key, pops a sub-page,
+  then at a mode's root goes Home, and does nothing on the main menu; Back is
+  dimmed only there. A page with an in-flight edit refuses Home as it refuses
+  Back. On the panel, check that the 52 px Home and Back icons are easy to hit
+  beside the Shift chip, and that Voice (nine tabs) still shows the Track and
+  Voice chips with the strip scrolling.

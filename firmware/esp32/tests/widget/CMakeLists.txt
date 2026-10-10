@@ -297,6 +297,26 @@ foreach(test_source IN LISTS widget_tests)
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/include)
     endif()
 
+    if(test_name STREQUAL "main_menu_page_test")
+        file(GLOB MAIN_MENU_FONTS
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/fonts/wavex_mono_*.c)
+        # The real main menu page over mode hosts of stand-in tabs.
+        target_sources(${test_name} PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/pages/ui_main_menu_page.cpp
+            ${WAVEX_CHROME_SOURCES}
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/ui_tab_group.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/ui_tab_host_page.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/multi_touch_input.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/src/current_sample.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/components/ui_controls.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/styles/ui_theme.cpp
+            ${MAIN_MENU_FONTS})
+        target_include_directories(${test_name} PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/stubs
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui
+            ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/include)
+    endif()
+
     if(test_name STREQUAL "samples_page_test")
         file(GLOB SAMPLES_PAGE_FONTS
             ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ui/fonts/wavex_mono_*.c)

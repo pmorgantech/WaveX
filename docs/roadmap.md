@@ -366,6 +366,13 @@ within their owning phases: sample-versus-Zone editing, reference-aware actions,
 portable collections/missing-asset repair, bounded undo and record/arrangement
 behavior. New voice features require ownership and callback-budget decisions.
 
+### Startup Project — proposed
+
+An optional setting to load a chosen Project, with its `sounds.wxb`, from the
+card at boot instead of an empty session. Proposed with the main menu (Voice/Preset
+roadmap decision 21); not decided. See the
+[Voice/Preset roadmap](voice-preset-roadmap.md#deferred).
+
 ### Oscillator drift — unscheduled
 
 The [drift proposal](features/project-menu-and-voice-model.md#oscillator-drift-backlog)

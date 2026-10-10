@@ -61,4 +61,4 @@ def test_stealing_a_four_layer_note_retires_all_its_layers(
         _transport(daisy, False)
         for track in (0, 1, 2):
             daisy.unbind_track(track)
-        esp.home()
+        esp.perform()

@@ -1,7 +1,7 @@
-// Mode and tab navigation (Voice/Preset roadmap decisions 17-19): the tab host under the
-// header strip, mode keys, TAB_PREV / TAB_NEXT, the EDIT key's availability, the Back icon
-// and the header layout. The real pages are replaced by counting stand-ins: what is asserted
-// is which one is live and what the chrome shows, not the pages.
+// Mode and tab navigation (Voice/Preset roadmap decisions 17-19 and 21): the tab host under
+// the header strip, mode keys, TAB_PREV / TAB_NEXT, the EDIT key's availability, the Back
+// and Home icons, Home itself and the header layout. The real pages are replaced by counting
+// stand-ins: what is asserted is which one is live and what the chrome shows, not the pages.
 #include <gtest/gtest.h>
 
 #include "ui/multi_touch_input.h"
@@ -110,6 +110,7 @@ class ModeNavigationTest : public ::testing::Test {
                 const auto mode = static_cast<UiMode>(m);
                 UINavigator::instance().setModeFactory(mode, [mode] { return MakeMode(mode); });
             }
+            UINavigator::instance().setHomeFactory([] { return std::make_shared<Tab>("Home"); });
             initialized = true;
         }
         display_ = lv_display_get_default();
@@ -117,13 +118,28 @@ class ModeNavigationTest : public ::testing::Test {
         auto& nav = UINavigator::instance();
         for (size_t m = 1; m <= kModeCount; ++m)
             nav.rememberModeTab(static_cast<UiMode>(m), 0);
+        // Boot's screen is the main menu; most tests want a mode, so open Play from it.
         ASSERT_TRUE(nav.goHome());
+        ASSERT_TRUE(nav.isHome());
+        ASSERT_TRUE(nav.selectMode(UiMode::Play));
         Draw();
     }
     void Draw() {
         tick += 50;
         lv_timer_handler();
         lv_refr_now(display_);
+    }
+    // A tap through the real touch path at the centre of `chip`.
+    void TouchChip(lv_obj_t* chip) {
+        lv_area_t a;
+        lv_obj_get_coords(chip, &a);
+        MultiTouchInput touch;
+        ASSERT_TRUE(touch.init(display_));
+        TouchContact contact{1, {(a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2}};
+        touch.update(&contact, 1);
+        touch.update(nullptr, 0);
+        Draw();
+        touch.deinit();
     }
     UITabHostPage* Host() {
         return static_cast<UITabHostPage*>(UINavigator::instance().active().get());
@@ -137,8 +153,56 @@ class ModeNavigationTest : public ::testing::Test {
 };
 }  // namespace
 
-// Boot lands in Play -> Perform (decision 17).
-TEST_F(ModeNavigationTest, BootLandsInPlayPerform) {
+// Boot (and HOME) land on the main menu (decision 21): no mode is open, so every mode LED
+// is off, and the header shows Back and Home dimmed with no tab strip.
+TEST_F(ModeNavigationTest, HomeIsTheMainMenuWithNoModeOpen) {
+    auto& nav = UINavigator::instance();
+    ASSERT_TRUE(nav.goHome());
+    Draw();
+    EXPECT_TRUE(nav.isHome());
+    EXPECT_EQ(nav.activeMode(), UiMode::None);
+    EXPECT_STREQ(nav.active()->name(), "Home");
+    EXPECT_EQ(nav.depth(), 1u);
+    EXPECT_TRUE(nav.headerTabs().empty());
+    EXPECT_FALSE(nav.backAvailable());
+    EXPECT_EQ(lv_obj_get_style_opa(nav.backChip(), LV_PART_MAIN), LV_OPA_60);
+    EXPECT_EQ(lv_obj_get_style_opa(nav.homeChip(), LV_PART_MAIN), LV_OPA_60);
+    // Back does nothing there, and opening a mode leaves Home.
+    EXPECT_FALSE(nav.back());
+    EXPECT_TRUE(nav.isHome());
+    ASSERT_TRUE(nav.selectMode(UiMode::Voice));
+    EXPECT_FALSE(nav.isHome());
+    EXPECT_EQ(nav.activeMode(), UiMode::Voice);
+}
+
+// Home with nothing to rebuild is a no-op that still reports success.
+TEST_F(ModeNavigationTest, HomeFromHomeDoesNotRebuild) {
+    auto& nav = UINavigator::instance();
+    ASSERT_TRUE(nav.goHome());
+    auto page = nav.active();
+    EXPECT_TRUE(nav.goHome());
+    EXPECT_EQ(nav.active(), page);
+}
+
+TEST_F(ModeNavigationTest, HomeUnwindsPushedSubPagesAndHonoursCanLeave) {
+    auto& nav = UINavigator::instance();
+    ASSERT_TRUE(nav.selectMode(UiMode::Preset));
+    auto sub = std::make_shared<Sub>();
+    nav.push(sub);
+    nav.push(std::make_shared<Sub>());
+    EXPECT_EQ(nav.depth(), 3u);
+    sub = std::static_pointer_cast<Sub>(nav.active());
+    sub->locked = true;
+    EXPECT_FALSE(nav.goHome());  // a page that refuses to be left keeps the stack
+    EXPECT_EQ(nav.depth(), 3u);
+    sub->locked = false;
+    ASSERT_TRUE(nav.goHome());
+    EXPECT_EQ(nav.depth(), 1u);
+    EXPECT_TRUE(nav.isHome());
+    EXPECT_EQ(sub->exits, 1);
+}
+
+TEST_F(ModeNavigationTest, PlayPerformIsStillTheModeKeysFirstPlayTab) {
     auto& nav = UINavigator::instance();
     EXPECT_EQ(nav.activeMode(), UiMode::Play);
     EXPECT_EQ(Host()->activeTab(), modetab::kPlayPerform);
@@ -269,14 +333,42 @@ TEST_F(ModeNavigationTest, BackPopsSubPagesToTheSameTabAndNeverLeavesTheMode) {
     EXPECT_EQ(LiveTab(), "Songs");
     EXPECT_EQ(nav.headerTabs().active(), static_cast<uint32_t>(modetab::kSequenceSongs));
     EXPECT_FALSE(nav.canPop());
-    nav.pop();  // at a mode's root: refused
+    nav.pop();  // pop() itself still refuses at a mode's root; Back is back()
     EXPECT_EQ(nav.activeMode(), UiMode::Sequence);
     EXPECT_EQ(nav.depth(), 1u);
 }
 
-// The Back icon: left of the SHIFT chip, inside the header, dimmed at a mode's root and
-// working by touch where there is something to pop.
-TEST_F(ModeNavigationTest, BackIconSitsLeftOfShiftAndPopsByTouch) {
+// Back at a mode's root goes Home (decision 21), and the mode remembers its tab.
+TEST_F(ModeNavigationTest, BackAtAModeRootGoesHomeAndTheModeKeepsItsTab) {
+    auto& nav = UINavigator::instance();
+    ASSERT_TRUE(nav.selectMode(UiMode::Sequence));
+    nav.stepTab(+2);
+    nav.push(std::make_shared<Sub>());
+    EXPECT_TRUE(nav.back());  // pops the sub-page first
+    EXPECT_EQ(nav.activeMode(), UiMode::Sequence);
+    EXPECT_EQ(LiveTab(), "Songs");
+    EXPECT_TRUE(nav.backAvailable());
+    EXPECT_TRUE(nav.back());  // then leaves the mode
+    EXPECT_TRUE(nav.isHome());
+    EXPECT_EQ(nav.activeMode(), UiMode::None);
+    EXPECT_FALSE(nav.back());
+    ASSERT_TRUE(nav.selectMode(UiMode::Sequence));
+    EXPECT_EQ(LiveTab(), "Songs");
+}
+
+TEST_F(ModeNavigationTest, BackRefusedByALockedPageStaysPut) {
+    auto& nav = UINavigator::instance();
+    Live()->locked = true;
+    EXPECT_FALSE(nav.back());
+    EXPECT_EQ(nav.activeMode(), UiMode::Play);
+    Live()->locked = false;
+    EXPECT_TRUE(nav.back());
+    EXPECT_TRUE(nav.isHome());
+}
+
+// The Back icon: left of the SHIFT chip, inside the header, dimmed only on the main menu
+// and working by touch everywhere else: pops a sub-page, or at a mode's root goes Home.
+TEST_F(ModeNavigationTest, BackIconSitsLeftOfShiftAndPopsThenGoesHomeByTouch) {
     auto& nav = UINavigator::instance();
     auto* back = nav.backChip();
     ASSERT_NE(back, nullptr);
@@ -284,34 +376,59 @@ TEST_F(ModeNavigationTest, BackIconSitsLeftOfShiftAndPopsByTouch) {
     EXPECT_EQ(lv_obj_get_x(back), UI_BACK_CHIP_X);
     EXPECT_LT(lv_obj_get_x(back) + lv_obj_get_width(back), UI_SHIFT_CHIP_X);
     EXPECT_LE(lv_obj_get_y(back) + lv_obj_get_height(back), UI_HEADER_HEIGHT);
-    EXPECT_EQ(lv_obj_get_style_opa(back, LV_PART_MAIN), LV_OPA_60);  // nothing to pop
+    // At a mode's root Back has somewhere to go, so it is not dimmed.
+    EXPECT_EQ(lv_obj_get_style_opa(back, LV_PART_MAIN), LV_OPA_COVER);
 
     nav.push(std::make_shared<Sub>());
     Draw();
     EXPECT_EQ(lv_obj_get_style_opa(back, LV_PART_MAIN), LV_OPA_COVER);
-    lv_area_t a;
-    lv_obj_get_coords(back, &a);
-    MultiTouchInput touch;
-    ASSERT_TRUE(touch.init(display_));
-    TouchContact contact{1, {(a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2}};
-    touch.update(&contact, 1);
-    touch.update(nullptr, 0);
-    Draw();
-    touch.deinit();
+    TouchChip(back);
     EXPECT_EQ(nav.depth(), 1u);
     EXPECT_EQ(nav.activeMode(), UiMode::Play);
+    EXPECT_EQ(lv_obj_get_style_opa(back, LV_PART_MAIN), LV_OPA_COVER);
+
+    TouchChip(back);  // at the root: Home
+    EXPECT_TRUE(nav.isHome());
+    EXPECT_EQ(nav.activeMode(), UiMode::None);
     EXPECT_EQ(lv_obj_get_style_opa(back, LV_PART_MAIN), LV_OPA_60);
 }
 
-// The meters, the pill and the tab strip all stay clear of the Back icon.
-TEST_F(ModeNavigationTest, TheHeaderKeepsTheStripAndMetersClearOfTheBackIcon) {
+// The Home icon: left of Back, same size, opens the main menu from anywhere.
+TEST_F(ModeNavigationTest, HomeIconSitsLeftOfBackAndOpensTheMainMenuByTouch) {
+    auto& nav = UINavigator::instance();
+    auto* home = nav.homeChip();
+    auto* back = nav.backChip();
+    ASSERT_NE(home, nullptr);
+    lv_obj_update_layout(lv_screen_active());
+    EXPECT_EQ(lv_obj_get_x(home), UI_HOME_CHIP_X);
+    EXPECT_LT(lv_obj_get_x(home) + lv_obj_get_width(home), lv_obj_get_x(back));
+    EXPECT_EQ(lv_obj_get_width(home), lv_obj_get_width(back));
+    EXPECT_EQ(lv_obj_get_height(home), lv_obj_get_height(back));
+    EXPECT_LE(lv_obj_get_y(home) + lv_obj_get_height(home), UI_HEADER_HEIGHT);
+    EXPECT_EQ(lv_obj_get_style_opa(home, LV_PART_MAIN), LV_OPA_COVER);
+
+    // From a sub-page two deep: unwinds them all.
+    nav.push(std::make_shared<Sub>());
+    nav.push(std::make_shared<Sub>());
+    Draw();
+    TouchChip(home);
+    EXPECT_TRUE(nav.isHome());
+    EXPECT_EQ(nav.depth(), 1u);
+    EXPECT_EQ(lv_obj_get_style_opa(home, LV_PART_MAIN), LV_OPA_60);
+    // Home on Home does nothing.
+    TouchChip(home);
+    EXPECT_TRUE(nav.isHome());
+}
+
+// The meters, the pill and the tab strip all stay clear of the Back and Home icons.
+TEST_F(ModeNavigationTest, TheHeaderKeepsTheStripAndMetersClearOfTheBackAndHomeIcons) {
     auto& nav = UINavigator::instance();
     ASSERT_TRUE(nav.selectMode(UiMode::Voice));  // the longest row: nine tabs
     Draw();
     lv_obj_update_layout(lv_screen_active());
     auto* strip = nav.headerTabs().container();
     EXPECT_LE(lv_obj_get_x(strip) + lv_obj_get_width(strip), UI_HEADER_STATUS_X - UI_HEADER_GAP);
-    EXPECT_LT(UI_HEADER_STATUS_X, UI_BACK_CHIP_X);
+    EXPECT_LT(UI_HEADER_STATUS_X, UI_HOME_CHIP_X);
     // The Track and Voice chips keep their room: the strip clamps rather than crowd them.
     EXPECT_GE(lv_obj_get_x(strip), 0);
     EXPECT_GE(nav.cursorChips().left(), 0);

@@ -17,7 +17,7 @@ from test_stereo_channels import _project_mix
 
 def _scenes(esp, slot=1):
     """Play > Mixer with Scene `slot` chosen; returns its STATE."""
-    esp.home()
+    esp.perform()
     esp.wait_state(mode="Play", tab="Perform", shift=0)
     esp.open_mode("Play", "Mixer")
     esp.page("SCENE", slot)
@@ -97,4 +97,4 @@ def test_store_and_clear_ask_before_replacing_a_scene(
     esp.wait_state(sceneready=1, sceneused=0, sceneerror=0)
     esp.key("SHIFT")
     esp.wait_state(shift=0)
-    esp.home()
+    esp.perform()

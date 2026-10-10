@@ -78,7 +78,7 @@ def test_touch_lfo_preview_apply_revert_and_save(  # noqa: E501
     _wait_osc(daisy, 0, completed=881001, error=0)
     _instrument(daisy, 881002, 7, sample=sequence_samples[0])
     _wait_osc(daisy, 0, completed=881002, error=0, zones=1)
-    esp.home()
+    esp.perform()
     esp.track(0)
     esp.open_mode("Voice", "LFO")
     esp.wait_state(oscready=1, oscvalid=1)
@@ -136,7 +136,7 @@ def test_touch_lfo_preview_apply_revert_and_save(  # noqa: E501
     _instrument(daisy, 881003, 5, name)
     _wait_osc(daisy, 0, completed=881003, busy=0, error=0)
     assert daisy.cmd("EDIT", 0)["dirty"] == "0"
-    esp.home()
+    esp.perform()
     daisy.bind_track(0, 0)
     _instrument(daisy, 881004, 2, "0:/wavex/voices/" + name + ".wxv")
     _wait_osc(daisy, 0, busy=0, valid=1, zones=1)
@@ -145,4 +145,4 @@ def test_touch_lfo_preview_apply_revert_and_save(  # noqa: E501
     esp.wait_state(lfoready=1)
     esp.page("LFO", 2)
     esp.wait_state(lfo=2, rate=3000, wave=4, fade=750, follow=1)
-    esp.home()
+    esp.perform()

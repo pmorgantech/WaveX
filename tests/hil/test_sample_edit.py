@@ -55,8 +55,8 @@ def _edit(
 
 
 @pytest.fixture
-def edited_samples(at_home, daisy, sample_path, sample_path2):
-    esp = at_home
+def edited_samples(at_perform, daisy, sample_path, sample_path2):
+    esp = at_perform
     ids = []
     try:
         for track, path in ((14, sample_path), (15, sample_path2)):
@@ -191,7 +191,7 @@ def test_standalone_save_copy_then_save_survives_pool_reload(
     # Explicit collision retry must fail without altering the existing copy.
     esp.softkey("Save copy")
     esp.wait_state(timeout=10.0, filepending="0", fileerror="4")
-    esp.home()
+    esp.perform()
     daisy.reset_samples()
 
     def load_copy():
@@ -226,7 +226,7 @@ def test_standalone_save_copy_then_save_survives_pool_reload(
         filecompleted=lambda n: int(n) > 0 and n != previous,
     )
     assert saved["fileerror"] == "0", saved
-    esp.home()
+    esp.perform()
     daisy.reset_samples()
     restored = load_copy()
     assert daisy.cmd("SAMPLE", restored)["xf"] == "5"

@@ -66,7 +66,7 @@ def empty_project(esp32, daisy):
     _files(esp32)
     _confirmed(esp32, "New", 3)
     daisy.reset_samples()
-    esp32.home()
+    esp32.perform()
 
 
 def _track(esp, number, **expected):

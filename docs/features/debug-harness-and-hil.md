@@ -434,8 +434,8 @@ task replaced the listener that lived in `ui_screenshot.cpp`):
 | `MIDIOUT [DIN\|USB\|BOTH CLOCK\|START\|CONTINUE\|STOP\|SPP [0..16383]]` | `accepted` destination mask (DIN=1, USB=2); `din`/`usb` tuples: ready,pending,accepted,sent,dropped,expired,failed. Queued is not delivered; inspect counters/analyzer. | console task, no LVGL or driver I/O |
 | `LEDS [WALK\|ALL\|OFF]` | `driver ready blank test errors writes levels`; optional diagnostic override, ten-second expiry; `levels` is last transported physical brightness, not electrical readback | UI task, under the LVGL lock |
 | `TRACK <n>` | selects a Track and asks the Daisy for its binding | UI task |
-| `HOME` | unwinds to the main menu in one step (`UINavigator::popToRoot`) | UI task |
-| `PAGE <args>` | the live page's `consoleCommand`: `TAB <title>` on a tab host; `DIR <path>` and `SEL <name>` on the Sample Browser | UI task |
+| `HOME` | opens the main menu, unwinding sub-pages (`UINavigator::goHome`); STATE then reports `mode=Home` | UI task |
+| `PAGE <args>` | the live page's `consoleCommand`: `TAB <title>` on a tab host; `open <mode>` on the main menu; `DIR <path>` and `SEL <name>` on the Sample Browser | UI task |
 
 Coordinates in `TAP`/`TOUCH` and in `sk<i>xy`/`tab<i>xy` are screen
 (rotated) coordinates; the indev's `read_cb` inverts

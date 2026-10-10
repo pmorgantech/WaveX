@@ -18,7 +18,7 @@ MSG_SAMPLE_LOAD = 0x04
 
 
 @pytest.fixture(autouse=True)
-def leave_the_daisy_clean(daisy, at_home):
+def leave_the_daisy_clean(daisy, at_perform):
     """Each test claims Tracks and loads samples; give them back after."""
     yield
     daisy.reset_samples()

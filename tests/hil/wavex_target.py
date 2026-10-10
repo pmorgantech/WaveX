@@ -283,8 +283,17 @@ class Esp32(Target):
         return self.cmd("TAP", x, y)
 
     def home(self):
-        """HOME: Play -> Perform (the boot page)."""
-        return self.cmd("HOME")
+        """HOME: the main menu (the boot page; STATE mode=Home, depth 1)."""
+        self.cmd("HOME")
+        return self.wait_state(mode="Home", depth="1")
+
+    def perform(self):
+        """Back to the test baseline: Play -> Perform, no sub-pages.
+
+        What HOME did before the main menu existed (stage 7e); most tests
+        reset to it between steps.
+        """
+        return self.open_mode("Play", "Perform")
 
     def track(self, n):
         return self.cmd("TRACK", n)

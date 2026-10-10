@@ -12,13 +12,14 @@ def test_esp32_ping_and_unknown_verb(esp32):
 
 
 @pytest.mark.esp32
-def test_esp32_state_has_the_navigator_basics(at_home):
-    st = at_home.state()
-    # Boot (and HOME) land in Play -> Perform.
+def test_esp32_state_has_the_navigator_basics(at_perform):
+    st = at_perform.state()
+    # at_perform opened Play -> Perform; boot and HOME land on the main menu.
     assert st["page"] == "Play"
     assert st["mode"] == "Play"
     assert st["tab"] == "Perform"
     assert st["depth"] == "1"
+    assert "homexy" in st and "backxy" in st
     assert st["edit"] in ("0", "1")
     assert st["shift"] == "0"
     assert st["track"].isdigit()
@@ -41,7 +42,7 @@ def test_long_ui_replies_and_short_acks_remain_complete(esp32, daisy):
             assert "oscmono" in state  # Tail of the long state response.
         assert daisy.probe()
     finally:
-        esp32.home()
+        esp32.perform()
 
 
 @pytest.mark.esp32

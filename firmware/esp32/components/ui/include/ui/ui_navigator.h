@@ -58,8 +58,24 @@ class UINavigator {
     /// Opens `mode` on a named tab - the EDIT key's jumps and the debug console. Switches
     /// the live host's tab without rebuilding it when `mode` is open at its root.
     bool openModeTab(UiMode mode, uint8_t tab);
-    /// The boot screen: Play -> Perform.
+    /// The main menu (Home): the boot screen, the header's Home icon and the debug console's
+    /// HOME verb. Replaces everything on the stack like a mode switch, so pushed sub-pages
+    /// are dropped; no mode is open there (activeMode() is UiMode::None, so every mode LED
+    /// is off). False, changing nothing, with no home page registered or when the active
+    /// page refuses to leave.
     bool goHome();
+    /// Registers what goHome() builds: the main menu. Called once at start-up.
+    void setHomeFactory(PageFactory factory);
+    /// True while the main menu is the open page.
+    bool isHome() const { return home_; }
+    /**
+     * @brief BACK (the key and the header icon): pops a pushed sub-page; at a mode's root
+     *        goes Home (decision 21). Does nothing on the main menu. False when nothing
+     *        happened, including when the active page refuses to leave.
+     */
+    bool back();
+    /// Whether back() would do anything - what the Back icon's dimming shows.
+    bool backAvailable() const;
     /// The open mode - what the panel's mode LEDs show. UiMode::None until one opens.
     UiMode activeMode() const { return mode_; }
     /// The tab a mode last showed (or will open on). The mode's host records it.
@@ -86,8 +102,9 @@ class UINavigator {
     /// The header's tab strip: the mode's tabs, published by its tab host and
     /// cleared on every page change.
     HeaderTabs& headerTabs() { return header_tabs_; }
-    /// The Back icon in the header, for tests and the console.
+    /// The Back and Home icons in the header, for tests and the console.
     lv_obj_t* backChip() const { return back_chip_; }
+    lv_obj_t* homeChip() const { return home_chip_; }
     void serviceNotices();
     /// The header's cursor chips (Track · Preset · Voice), for tests and the console.
     const CursorChips& cursorChips() const { return cursor_chips_; }
@@ -122,7 +139,8 @@ class UINavigator {
     void unwindToRoot();
     // Builds the screen, header chrome and content area on the first page.
     void ensureScreen();
-    // Replaces the whole stack with the page `mode`'s factory builds.
+    // Replaces the whole stack with the page `mode`'s factory builds. UiMode::None is the
+    // main menu (the home factory).
     bool rebuildMode(UiMode mode);
     // Enters `page` on top of the stack. `exit_current` is false when the
     // page below has already been exited (after unwindToRoot()).
@@ -130,6 +148,7 @@ class UINavigator {
     void layoutContent();
 
     UiMode mode_ = UiMode::None;
+    bool home_ = false;  // the main menu is open (mode_ is None then, and before the first page)
     PageFactory factories_[static_cast<size_t>(UiMode::Count)]{};
     uint8_t mode_tab_[static_cast<size_t>(UiMode::Count)]{};
 
@@ -156,6 +175,10 @@ class UINavigator {
     // Back icon, left of the SHIFT chip: touch = BACK (decision 18).
     lv_obj_t* back_chip_ = nullptr;
     lv_obj_t* back_label_ = nullptr;
+    // Home icon, left of the Back icon: touch = HOME. Dimmed on the main menu itself.
+    lv_obj_t* home_chip_ = nullptr;
+    lv_obj_t* home_label_ = nullptr;
+    uint8_t drawn_home_ = 0xff;
     uint8_t drawn_back_ = 0xff;
     uint8_t drawn_shift_ = 0xff;
     lv_obj_t* drawn_shift_rule_ = nullptr;
@@ -166,6 +189,9 @@ class UINavigator {
     void buildBackChip();
     void refreshBackChip();
     static void backChipEventCb(lv_event_t* e);
+    void buildHomeChip();
+    void refreshHomeChip();
+    static void homeChipEventCb(lv_event_t* e);
     void setHeaderFor(UIPage* page);
     // Places the pill, the tab strip and the context line against each
     // other. Runs only when one of them changed.

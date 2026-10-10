@@ -104,16 +104,16 @@ def _format_state_report(name, state):
 
 
 @pytest.mark.esp32
-def test_capture_all_ui_pages(at_home):
+def test_capture_all_ui_pages(at_perform):
     """Visit every page and capture its state and a screenshot."""
-    esp = at_home
+    esp = at_perform
 
     # Dictionary to hold all captured states and screenshot paths
     all_pages = {}
     png_files = {}
 
-    # Boot page (Play > Perform) - first screenshot
-    esp.home()
+    # Play > Perform - first screenshot
+    esp.perform()
     st = esp.wait_state(mode="Play", tab="Perform", depth="1")
     page_name = "Play_Perform"
     all_pages[page_name] = st
@@ -136,7 +136,7 @@ def test_capture_all_ui_pages(at_home):
                 print(f"📸 Captured: {page_tab_name}{png_note}")
             except Exception as e:
                 print(f"⚠️  Could not capture {page_tab_name}: {e}")
-        esp.home()
+        esp.perform()
         esp.wait_state(mode="Play", tab="Perform", depth="1")
 
     # Save all pages

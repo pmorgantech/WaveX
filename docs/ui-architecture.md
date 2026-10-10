@@ -69,8 +69,9 @@ accessing the application task object; the UI task consumes it.
 
 The panel has six lit **mode** keys. A mode is the navigation root and one flat
 row of **tabs**; the header shows the row, TAB_PREV/TAB_NEXT step it, and the
-EDIT key jumps from a list to its editor. History: decisions 17-20 and Stage 7d
-in the [Voice/Preset roadmap](voice-preset-roadmap.md).
+EDIT key jumps from a list to its editor. Above the modes sits the
+[main menu](#main-menu-home), where the device boots. History: decisions 17-21,
+Stages 7d and 7e in the [Voice/Preset roadmap](voice-preset-roadmap.md).
 
 ### Keys
 
@@ -79,7 +80,7 @@ in the [Voice/Preset roadmap](voice-preset-roadmap.md).
 | SAMPLE, VOICE, PRESET, SEQUENCE, SYSTEM, PLAY (panel order) | `UINavigator::selectMode()`: opens the mode at its last-used tab (remembered per mode) and replaces the whole stack. Pressing the lit key again goes to the first tab and drops pushed sub-pages. The lit LED is `activeMode()`. |
 | TAB_PREV, TAB_NEXT | Step the open mode's tabs and wrap. Ignored on a pushed sub-page (no strip is shown there). No LED. |
 | EDIT | Edits the focused item: see [EDIT key](#edit-key). Lit when it would do something (`canEdit()` of the live tab). |
-| BACK | Pops a pushed sub-page (picker, dialog, editor opened from a list). Never leaves the mode; does nothing at a mode's root. |
+| BACK | `UINavigator::back()`: pops a pushed sub-page (picker, dialog, editor opened from a list); at a mode's root goes Home; does nothing on the main menu. |
 | SHIFT | Latched modifier; selects the shifted softkey row. |
 | SOFT1-6 | The displayed softkey. |
 | NAV_A_PUSH | Select. On the EDIT lists it does what EDIT does where Select had no other meaning. |
@@ -91,7 +92,25 @@ The matrix positions of the mode, TAB and EDIT keys are provisional until the
 panel PCB exists; the one key-map table is in `hardware_config.h`
 ([panel controls](features/panel-controls.md#34-control-inventory-v1)). A tab
 that cannot be left (an unsaved or in-flight edit, `canLeave()`) refuses a mode
-key, a tab key, a tapped chip and BACK. Boot lands in Play -> Perform.
+key, a tab key, a tapped chip, BACK and the Home icon. Boot lands on the main
+menu.
+
+### Main menu (Home)
+
+`createMainMenuPage()` is the page the device boots on, the Home icon opens and
+BACK reaches from a mode's root (Voice/Preset decision 21). It is not a mode and
+has no tabs: `UINavigator::activeMode()` is `UiMode::None` and `isHome()` is true,
+so all six mode LEDs are off. Six cards, three by two, mirror the mode keys in
+panel order (Sample, Voice, Preset, Sequence, System, Play). Each card shows the
+mode name, the mode's tab names (from `ui_mode.h`, so the card and the strip
+agree) and, for the modes that act on a cursor object, that object in the header
+chips' text: Sample `S<id>`, Voice `V<slot> <name>`, Preset `P<slot> <name>`,
+Sequence and Play the Track chip; System shows none. Touching a card, or Select
+on the focused card (the encoder moves the focus), calls `selectMode()`, so it
+opens the mode at its remembered tab exactly as the mode key does. The page has
+no softkeys. `goHome()` unwinds pushed sub-pages the way a mode switch does and
+honours `canLeave()`; with the main menu already open it does nothing. There is
+no Browse/Edit/Play grouping and no hub.
 
 ### Tab rows
 
@@ -161,9 +180,9 @@ save) do so through `canLeave()`.
 
 ### Header
 
-Right to left: SHIFT chip, Back icon, CPU readout, eight meters, status pill,
-tab strip, cursor chips, context line, title with accent rail. The title is the
-mode name.
+Right to left: SHIFT chip, Back icon, Home icon, CPU readout, eight meters,
+status pill, tab strip, cursor chips, context line, title with accent rail. The
+title is the mode name, or Home on the main menu.
 
 - **Tab strip** (`HeaderTabs`, owned by `UINavigator`, filled by the open mode's
   host): the current mode's tabs as chips, right-anchored left of the status
@@ -171,9 +190,13 @@ mode name.
   chips, then scrolls by touch and keeps the current tab in view (up to nine
   chips, Voice's row; a dense form from six tabs). Tapping a chip selects it.
   The navigator clears it on every page change, and a pushed sub-page shows none.
-- **Back icon:** a small left-arrow button immediately left of the SHIFT chip.
-  Touch is Back (CLICKED); it is dimmed, not hidden, at a mode's root. The meters
-  and CPU readout positions derive from `UI_BACK_CHIP_X` in `ui_theme.h`.
+- **Back and Home icons:** two small buttons immediately left of the SHIFT chip,
+  Back (left arrow) nearest it and Home (house) outboard of it. Both are 52 px
+  wide and 40 px high with an 8 px gap (`UI_HEADER_ICON_GAP`, `UI_BACK_CHIP_*`,
+  `UI_HOME_CHIP_*` in `ui_theme.h`). Touch on Back is `back()`: pop a sub-page,
+  else go Home. Touch on Home is `goHome()` from anywhere. Each is dimmed, not
+  hidden, only where it would do nothing: Back and Home on the main menu itself.
+  The meters and CPU readout positions derive from `UI_HOME_CHIP_X`.
 - **Cursor chips:** Track, Preset and Voice ([Global cursor](#global-cursor-and-header-chips-voicepreset-stage-7a)).
   The tab strip is placed before the chips and yields to the minimum width above.
 
@@ -189,7 +212,9 @@ does nothing with the link down or while a Song is playing (read-only). The REC
 LED shows the armed record mode on every page; Sampling's Record is its own
 control on the Sample pages. The console STATE reply carries `recarmed`,
 `ledrec`, `mode=`, `edit=` and, at a mode root, `tab=`/`tabN`/`tabNxy`. Console
-`MODE <name> [tab]` opens a mode and tab, `HOME` goes to Play -> Perform, and the
+`MODE <name> [tab]` opens a mode and tab, `HOME` opens the main menu (STATE then
+reports `mode=Home` and no `tab=`; `PAGE open <mode>` does what touching a card
+does), STATE carries `homexy=` and `backxy=` for the header icons, and the
 KEY names follow the enum (SAMPLE VOICE PRESET SEQUENCE SYSTEM PLAY TAB_PREV
 TAB_NEXT EDIT).
 

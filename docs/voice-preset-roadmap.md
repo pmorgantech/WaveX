@@ -91,7 +91,7 @@ Sample -> Voice -> Preset -> Track (Pattern rows, Songs, Scenes unchanged)
       on a list does the same.
     - Each mode remembers its last tab. Pressing the lit mode key again goes
       to its first tab.
-    - The device boots into Play → Perform.
+    - The device boots onto the main menu (decision 21).
 18. **No Back softkeys.** Back is the physical BACK key plus a small Back icon
     in the header next to the Shift chip. Softkeys are page functions only.
 19. **Tab rows:**
@@ -106,6 +106,18 @@ Sample -> Voice -> Preset -> Track (Pattern rows, Songs, Scenes unchanged)
     - Play: Perform · Arp · Mixer · Global LFO.
 20. **Scenes are mixer snapshots.** Store and recall them from softkeys on
     Play → Mixer. They are no longer a page of their own.
+21. **Main menu and Home icon** (decided by the user 2026-10-10, after bench
+    testing Stage 7d; refines 17 and 18).
+    - A main menu exists: six cards, one per mode, mirroring the six mode keys.
+      A card opens its mode at the mode's remembered tab, through the same call
+      as the mode key. There are no hubs and no Browse/Edit/Play concepts.
+    - A Home icon in the header, beside the Back icon and the Shift chip, opens
+      the main menu from anywhere and unwinds pushed sub-pages. It is a touch
+      route only; no hardware key.
+    - Back at a mode's root goes Home instead of doing nothing. Back is dimmed
+      only on the main menu itself. The BACK key behaves the same.
+    - The device boots onto the main menu, and so does the console `HOME`
+      verb. No mode is open there, so all six mode LEDs are off.
 
 ## What exists today
 
@@ -479,7 +491,7 @@ panel and card checks are open under HV-050 (050k).
 - Each mode is one flat row of tabs (decision 19) on a tab host that builds
   pages lazily and remembers the last tab per mode. The root menu, the
   Browse / Edit / Play hubs, `UIMenuPage` and the Scene page are gone. Boot lands
-  in Play -> Perform.
+  in Play -> Perform (changed to the main menu in Stage 7e).
 - Header tab strip (touch select, scrolls, keeps the current tab in view) and a
   Back icon beside the Shift chip. No page has a Back softkey; pages that block
   leaving do so through `canLeave()`.
@@ -492,6 +504,32 @@ panel and card checks are open under HV-050 (050k).
   Project format are unchanged.
 - Debug console: `MODE <name> [tab]`; STATE reports `mode=`, `edit=` and the
   open tab.
+
+### Stage 7e — main menu and Home (decision 21)
+
+**Built 2026-10-10.** Host tests only; the panel checks are in HV-050l. No
+Daisy change and no `PROTOCOL_VERSION` change.
+
+- `createMainMenuPage()` (`pages/ui_main_menu_page.cpp`) draws six cards, three
+  by two, titled with the mode name. Each shows the mode's tab names from the one
+  table in `ui_mode.h` and, for the modes that act on a cursor object, the
+  object in the header chips' text: Sample `S<id>`, Voice `V<slot> <name>`,
+  Preset `P<slot> <name>`, Sequence and Play the Track chip. System has none.
+  Touch or encoder Select calls `UINavigator::selectMode()`, the mode key's call.
+  It has no softkeys.
+- `UINavigator` gains a home factory, `goHome()` (the main menu, unwinding like a
+  mode switch, with `activeMode()` None and `isHome()` true), `back()` and
+  `backAvailable()`. The Back icon and the BACK key call `back()`: pop a
+  sub-page, else go Home, else nothing. `canLeave()` is honoured throughout.
+- The header gains a Home icon left of Back. Both icons are 52 px wide with an
+  8 px gap (Back was 56 px with an 18 px gap), so the pair costs the strip 46 px
+  more than Back alone did; the strip scrolls, and the Track and Voice chips
+  keep their minimum room.
+- Console: `HOME` opens the main menu; STATE reports `mode=Home` there (no
+  `tab=`), plus `homexy=` and `backxy=` icon centres on every page;
+  `PAGE open <mode>` on the main menu does what touching the card does. The
+  HIL helper `home()` waits for `mode=Home`; the new `perform()` is the old
+  Play → Perform baseline, and the fixture is now `at_perform`.
 
 ## Open decisions
 
@@ -554,6 +592,13 @@ None outstanding as of 2026-10-09.
   model.
 
 ## Deferred
+
+Proposed, not decided: an optional **Startup Project** setting. When set, boot
+loads the chosen Project, with its `sounds.wxb`, from the card, instead of
+starting with an empty session on the main menu. It needs a place to store the
+choice (settings ownership), a behaviour for a missing card or file, and the
+Project unsaved-changes rule at boot. Raised with decision 21; also listed under
+Next steps and backlog in the main roadmap.
 
 These are not built in this work:
 

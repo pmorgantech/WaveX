@@ -81,4 +81,4 @@ def test_project_load_replaces_the_sounds_with_its_folder_bank(
         timeout=90,
     )
     assert daisy.tracks()[0] == saved_tracks[1]
-    esp.home()
+    esp.perform()

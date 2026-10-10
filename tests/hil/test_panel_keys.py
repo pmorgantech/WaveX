@@ -11,8 +11,8 @@ from wavex_target import TargetError
 
 
 @pytest.mark.esp32
-def test_mode_keys_reach_each_mode(at_home):
-    esp = at_home
+def test_mode_keys_reach_each_mode(at_perform):
+    esp = at_perform
     st = esp.state()
     assert st["mode"] == "Play" and st["depth"] == "1", st
     for name, mode in (
@@ -27,13 +27,13 @@ def test_mode_keys_reach_each_mode(at_home):
         st = esp.wait_state(mode=mode, depth="1")
         assert st["page"] == mode, st
         assert st["lastkey"] == name, st
-    esp.home()
+    esp.perform()
     esp.wait_state(mode="Play", tab="Perform", depth="1")
 
 
 @pytest.mark.esp32
-def test_mode_key_from_a_pushed_page_unwinds_to_the_mode_root(at_home):
-    esp = at_home
+def test_mode_key_from_a_pushed_page_unwinds_to_the_mode_root(at_perform):
+    esp = at_perform
     esp.open_mode("Sequence", "Patterns")
     esp.wait_state(slotready=1)
     esp.softkey("Files")
@@ -49,16 +49,16 @@ def test_mode_key_from_a_pushed_page_unwinds_to_the_mode_root(at_home):
 
 
 @pytest.mark.esp32
-def test_old_group_keys_no_longer_exist(at_home):
-    esp = at_home
+def test_old_group_keys_no_longer_exist(at_perform):
+    esp = at_perform
     for name in ("TRACK", "MIXER", "SETTINGS"):
         with pytest.raises(TargetError, match="badkey"):
             esp.key(name)
 
 
 @pytest.mark.esp32
-def test_softkey_by_panel_key_fires_the_labelled_action(at_home):
-    esp = at_home
+def test_softkey_by_panel_key_fires_the_labelled_action(at_perform):
+    esp = at_perform
     st = esp.open_mode("Sample", "Samples")
     esp.page("VIEW", "Memory")
     st = esp.wait_state(samples="Memory")
@@ -72,8 +72,8 @@ def test_softkey_by_panel_key_fires_the_labelled_action(at_home):
 
 
 @pytest.mark.esp32
-def test_empty_softkey_slot_does_nothing(at_home):
-    esp = at_home
+def test_empty_softkey_slot_does_nothing(at_perform):
+    esp = at_perform
     esp.open_mode("Sample", "Samples")
     esp.page("VIEW", "Memory")
     esp.wait_state(samples="Memory")
@@ -90,8 +90,8 @@ def test_empty_softkey_slot_does_nothing(at_home):
 
 
 @pytest.mark.esp32
-def test_shift_then_softkey_fires_the_shifted_row_once(at_home):
-    esp = at_home
+def test_shift_then_softkey_fires_the_shifted_row_once(at_perform):
+    esp = at_perform
     esp.open_mode("Play", "Mixer")
     esp.page("SCENE", 1)
     esp.wait_state(scene=1)
@@ -106,8 +106,8 @@ def test_shift_then_softkey_fires_the_shifted_row_once(at_home):
 
 
 @pytest.mark.esp32
-def test_track_keys_step_and_wrap(at_home):
-    esp = at_home
+def test_track_keys_step_and_wrap(at_perform):
+    esp = at_perform
     esp.track(0)
     esp.open_mode("Play", "Perform")
     esp.key("TRACK_NEXT")
@@ -120,8 +120,8 @@ def test_track_keys_step_and_wrap(at_home):
 
 
 @pytest.mark.esp32
-def test_pad_keys_are_seen_but_inert_on_a_page_without_pads(at_home):
-    esp = at_home
+def test_pad_keys_are_seen_but_inert_on_a_page_without_pads(at_perform):
+    esp = at_perform
     esp.open_mode("Sample", "Samples")
     for name in ("PAD1", "PAD16"):
         esp.key(name)
@@ -130,11 +130,11 @@ def test_pad_keys_are_seen_but_inert_on_a_page_without_pads(at_home):
 
 
 @pytest.mark.esp32
-def test_rec_arms_and_disarms_sequencer_record_from_any_page(at_home):
+def test_rec_arms_and_disarms_sequencer_record_from_any_page(at_perform):
     """REC is global (Stage 7b, decision 15): it arms live recording on the
     current Track from a page that has no record state of its own, lights its
     LED, and a second press disarms. It is never forwarded to the page."""
-    esp = at_home
+    esp = at_perform
     esp.track(0)
     st = esp.open_mode("Sample", "Samples")
     assert st["recarmed"] == "0", st
@@ -150,11 +150,11 @@ def test_rec_arms_and_disarms_sequencer_record_from_any_page(at_home):
 
 
 @pytest.mark.esp32
-def test_play_stop_toggles_transport_from_any_page(at_home):
+def test_play_stop_toggles_transport_from_any_page(at_perform):
     """PLAY_STOP is global (Stage 7a): it starts and stops the transport
     wherever the user is, is never forwarded to the page, and leaves REC
     alone. The transport key of the STATE reply is the Daisy's playhead."""
-    esp = at_home
+    esp = at_perform
     st = esp.open_mode("Sample", "Samples")
     assert st["transport"] == "0", st
     esp.key("PLAY_STOP")
@@ -167,7 +167,7 @@ def test_play_stop_toggles_transport_from_any_page(at_home):
 
 
 @pytest.mark.esp32
-def test_unknown_key_name_is_refused(at_home):
-    esp = at_home
+def test_unknown_key_name_is_refused(at_perform):
+    esp = at_perform
     with pytest.raises(TargetError):
         esp.key("SOFT7")

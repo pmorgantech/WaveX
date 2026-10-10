@@ -161,9 +161,9 @@ void InputDispatcher::dispatch(InputEvent evt) {
             }
             return;
         case PanelKey::Back:
-            // The root page stays put (pop() refuses).
+            // Pops a sub-page; at a mode's root goes Home; on the main menu stays put.
             if (press) {
-                nav.pop();
+                nav.back();
             }
             return;
         case PanelKey::Soft1:

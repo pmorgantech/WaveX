@@ -50,5 +50,5 @@ def test_live_controls_capture_only_armed_track_and_playing_mode(esp32, daisy):
         )
     esp.softkey("Grid")
     esp.wait_state(seqlocks=0, seqbits=0)
-    esp.home()
+    esp.perform()
     daisy.wait_state(underruns=0, dropped=0)

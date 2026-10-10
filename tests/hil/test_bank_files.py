@@ -245,7 +245,7 @@ def test_bank_save_import_copy_and_failure_isolation(
     assert daisy.tracks()[1] == other_track
     assert int(daisy.state()["underruns"]) == underruns
     daisy.note(1, 60, on=False)
-    esp.home()
+    esp.perform()
 
 
 @pytest.mark.both
@@ -276,7 +276,7 @@ def test_bank_replace_complete_set_keeps_track_preset_numbers(
     # Both pools are the Bank; each Track is on the same Preset slot.
     assert daisy.tracks() == before_tracks
     assert int(daisy.state()["underruns"]) == underruns
-    esp.home()
+    esp.perform()
 
 
 def _presets(esp):
@@ -331,4 +331,4 @@ def test_presets_export_selected_and_the_whole_set(
     esp.wait_state(bankname=subset.replace(" ", "_"), bankpresets=1)
     _open_bank(esp, daisy, whole, record_property)
     esp.wait_state(bankname=whole.replace(" ", "_"), bankpresets=2)
-    esp.home()
+    esp.perform()

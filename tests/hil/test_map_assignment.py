@@ -81,7 +81,7 @@ def test_ordered_pad_assignment_cancel_bounds_and_mode_flip(
     assert daisy.tracks()[1] == preserved
     assert set(daisy.samples()) == {a, b}
     assert esp.state()["shift"] == "0"
-    esp.home()
+    esp.perform()
 
 
 @pytest.mark.both
@@ -105,4 +105,4 @@ def test_keymap_spread_and_pad_assignment(esp32, daisy, sequence_samples):
     esp.wait_state(kitsample=a)
     assert set(daisy.samples()) == {a, b}
     assert esp.state()["shift"] == "0"
-    esp.home()
+    esp.perform()

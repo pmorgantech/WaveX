@@ -136,4 +136,4 @@ def test_pattern_files_preserve_hidden_steps_tempo_and_track_instruments(
     esp.wait_state(seqready=1, seqplaying=0, seqlen=16, seqtempo=15100)
     esp.page("TEMPO", 12000)
     esp.wait_state(seqready=1, seqtempo=12000)
-    esp.home()
+    esp.perform()

@@ -10,8 +10,8 @@ from wavex_target import GM_PAD_FIRST_NOTE
 @pytest.mark.both
 @pytest.mark.sdcard
 @pytest.mark.parametrize("source", [0, 3])
-def test_capture_audition_save_and_assign(at_home, daisy, source):
-    esp = at_home
+def test_capture_audition_save_and_assign(at_perform, daisy, source):
+    esp = at_perform
     esp.track(15)
     esp.open_mode("Sample", "Record")
     initial = esp.wait_state(recready="1")
@@ -67,6 +67,6 @@ def test_capture_audition_save_and_assign(at_home, daisy, source):
     note = 60 if source == 3 else GM_PAD_FIRST_NOTE
     daisy.note(15, note, 100, True)
     daisy.note(15, note, 0, False)
-    esp.home()
+    esp.perform()
     daisy.unbind_track(15)
     daisy.unload_sample(sample)

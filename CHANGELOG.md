@@ -13,6 +13,20 @@ versioning and release process.
 
 ### Added
 
+- Main menu and Home icon (Voice/Preset Stage 7e): the device now boots onto a
+  main menu of six cards, Sample, Voice, Preset, Sequence, System and Play,
+  mirroring the mode keys. Each card shows the mode's tab names and the cursor
+  object the mode acts on (`V12 Kick` style) and opens the mode at its
+  remembered tab, exactly as the mode key does. A Home icon beside the Back icon
+  in the header opens the main menu from anywhere and unwinds pushed
+  sub-pages; there is no new hardware key. Back at a mode's root now goes Home
+  instead of doing nothing, and is dimmed only on the main menu. No mode is open
+  on the main menu, so all six mode LEDs are off. The header icons are 52 px
+  wide (Back was 56) with an 8 px gap. The debug console `HOME` verb opens the
+  main menu, STATE reports `mode=Home` there and `homexy=`/`backxy=` icon
+  centres, and the HIL helpers gain `perform()` (the old Play -> Perform reset)
+  with the fixture renamed `at_perform`. Corrects the Stage 7d entry below,
+  which booted into Play -> Perform. No Daisy or wire change.
 - Mode and tab navigation (Voice/Preset Stage 7d): six lit mode keys, SAMPLE,
   VOICE, PRESET, SEQUENCE, SYSTEM and PLAY, replace the six jump keys. Each
   mode is one flat row of tabs: Sample (Record, Samples, Edit, Process), Voice

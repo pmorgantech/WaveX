@@ -15,7 +15,7 @@ def _is_keys(state):
 
 
 def open_map(esp, track, keyboard=True):
-    esp.home()
+    esp.perform()
     esp.track(track)
     esp.open_mode("Voice", "Map")
     deadline = time.monotonic() + 5
@@ -125,7 +125,7 @@ def test_key_map_velocity_split_staging_and_saved_recall(
     esp.wait_state(keyview=1)
     esp.softkey("Confirm")
     esp.wait_state(keyready=1, keyerror=0, timeout=10)
-    esp.home()
+    esp.perform()
     esp.track(2)
     esp.open_voice_browser()
     esp.softkey("Saved")
@@ -182,7 +182,7 @@ def test_key_map_velocity_split_staging_and_saved_recall(
     esp.wait_state(seqplaying=0)
     daisy.note(2, 60, on=False)
     daisy.wait_state(voices=1)
-    esp.home()
+    esp.perform()
 
 
 @pytest.mark.both
@@ -211,7 +211,7 @@ def test_key_map_ranges_and_wxi_recall(esp32, daisy, sequence_samples):
     esp.wait_state(keyview=1)
     esp.softkey("Confirm")
     esp.wait_state(keyready=1, keyerror=0, timeout=10)
-    esp.home()
+    esp.perform()
     daisy.bind_track(0, 0)
     _instrument(daisy, 840001, 2, "0:/wavex/voices/" + name + ".wxv")
     _wait_osc(daisy, 0, valid=1, busy=0, zones=1)
@@ -226,4 +226,4 @@ def test_key_map_ranges_and_wxi_recall(esp32, daisy, sequence_samples):
         daisy.note(0, note, 100)
         time.sleep(0.12)
         assert daisy.state()["voices"] == "0"
-    esp.home()
+    esp.perform()

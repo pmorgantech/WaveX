@@ -2,8 +2,10 @@
 
 Navigation is six lit MODE keys (SAMPLE VOICE PRESET SEQUENCE SYSTEM PLAY),
 each opening a flat row of tabs shown in the header strip. TAB_PREV /
-TAB_NEXT step the tabs (wrapping), EDIT opens the focused object's editor,
-and BACK only pops pushed sub-pages.
+TAB_NEXT step the tabs (wrapping), EDIT opens the focused object's editor.
+BACK pops pushed sub-pages and, at a mode's root, goes Home: the main menu
+(six cards, one per mode), which is also where the device boots. The header's
+Home icon opens it from anywhere.
 """
 
 import pytest
@@ -20,18 +22,57 @@ def _on_tab(title):
 
 
 @pytest.mark.esp32
-def test_boot_and_home_land_on_play_perform(at_home):
-    esp = at_home
+def test_boot_and_home_land_on_the_main_menu(at_perform):
+    esp = at_perform
     esp.open_mode("System", "Diagnostics")
-    esp.home()
-    st = esp.wait_state(mode="Play", tab="Perform", depth="1")
-    assert st["page"] == "Play", st
-    assert "edit" in st, st
+    esp.cmd("HOME")
+    st = esp.wait_state(mode="Home", depth="1")
+    assert st["page"] == "Home", st
+    assert st["items"] == "6", st
+    # No mode is open: every mode LED is dark, and the strip is empty.
+    assert "tab" not in st, st
+    esp.perform()
 
 
 @pytest.mark.esp32
-def test_mode_verb_opens_each_mode_with_its_tab_row(at_home):
-    esp = at_home
+@pytest.mark.parametrize("mode", Esp32.MODES)
+def test_main_menu_card_opens_its_mode_at_the_remembered_tab(at_perform, mode):
+    esp = at_perform
+    tabs = Esp32.MODE_TABS[mode]
+    remembered = tabs[-1]
+    esp.open_mode(mode, remembered)
+    esp.home()
+    esp.page("open", mode)
+    st = esp.wait_state(mode=mode, depth="1")
+    assert _tab(st).lower() == remembered.lower(), st
+    esp.perform()
+
+
+@pytest.mark.esp32
+def test_home_icon_unwinds_sub_pages_and_back_goes_home(at_perform):
+    esp = at_perform
+    esp.open_mode("Sequence", "Patterns")
+    esp.wait_state(slotready=1)
+    esp.softkey("Files")
+    esp.wait_state(page="Pattern_Files", depth="2")
+    x, y = (int(v) for v in esp.state()["homexy"].split(","))
+    esp.tap(x, y)
+    esp.wait_state(mode="Home", depth="1")
+    # Back on the main menu does nothing.
+    esp.key("BACK")
+    st = esp.wait_state(lastkey="BACK")
+    assert st["mode"] == "Home" and st["depth"] == "1", st
+    # Back at a mode's root goes Home, through the icon as well as the key.
+    esp.open_mode("Voice", "Env")
+    x, y = (int(v) for v in esp.state()["backxy"].split(","))
+    esp.tap(x, y)
+    esp.wait_state(mode="Home", depth="1")
+    esp.perform()
+
+
+@pytest.mark.esp32
+def test_mode_verb_opens_each_mode_with_its_tab_row(at_perform):
+    esp = at_perform
     for mode, tabs in Esp32.MODE_TABS.items():
         st = esp.open_mode(mode)
         assert st["page"] == mode, st
@@ -40,12 +81,12 @@ def test_mode_verb_opens_each_mode_with_its_tab_row(at_home):
         for title in tabs:
             st = esp.open_mode(mode, title)
             assert _tab(st).lower() == title.lower(), st
-    esp.home()
+    esp.perform()
 
 
 @pytest.mark.esp32
-def test_mode_verb_refuses_unknown_names(at_home):
-    esp = at_home
+def test_mode_verb_refuses_unknown_names(at_perform):
+    esp = at_perform
     with pytest.raises(TargetError, match="badmode"):
         esp.cmd("MODE", "Nope")
     with pytest.raises(TargetError, match="badtab"):
@@ -53,16 +94,16 @@ def test_mode_verb_refuses_unknown_names(at_home):
 
 
 @pytest.mark.esp32
-def test_removed_key_names_are_refused(at_home):
-    esp = at_home
+def test_removed_key_names_are_refused(at_perform):
+    esp = at_perform
     for name in ("TRACK", "MIXER", "SETTINGS"):
         with pytest.raises(TargetError, match="badkey"):
             esp.key(name)
 
 
 @pytest.mark.esp32
-def test_mode_key_opens_the_last_tab_and_again_the_first(at_home):
-    esp = at_home
+def test_mode_key_opens_the_last_tab_and_again_the_first(at_perform):
+    esp = at_perform
     esp.open_mode("Sample", "Process")
     esp.key("PLAY")
     esp.wait_state(mode="Play")
@@ -72,7 +113,7 @@ def test_mode_key_opens_the_last_tab_and_again_the_first(at_home):
     # Pressing the lit mode key again goes to the mode's first tab.
     esp.key("SAMPLE")
     esp.wait_state(mode="Sample", tab="Record")
-    esp.home()
+    esp.perform()
 
 
 @pytest.mark.esp32
@@ -87,19 +128,19 @@ def test_mode_key_opens_the_last_tab_and_again_the_first(at_home):
         ("PLAY", "Play"),
     ],
 )
-def test_each_mode_key_reaches_its_mode(at_home, key, mode):
-    esp = at_home
+def test_each_mode_key_reaches_its_mode(at_perform, key, mode):
+    esp = at_perform
     esp.key(key)
     st = esp.wait_state(mode=mode, depth="1")
     assert st["page"] == mode, st
     assert st["lastkey"] == key, st
     assert esp.tab_titles(st) == Esp32.MODE_TABS[mode], st
-    esp.home()
+    esp.perform()
 
 
 @pytest.mark.esp32
-def test_tab_keys_step_and_wrap(at_home):
-    esp = at_home
+def test_tab_keys_step_and_wrap(at_perform):
+    esp = at_perform
     tabs = Esp32.MODE_TABS["Play"]
     esp.open_mode("Play", tabs[0])
     for title in tabs[1:]:
@@ -109,12 +150,12 @@ def test_tab_keys_step_and_wrap(at_home):
     esp.wait_state(tab=_on_tab(tabs[0]))
     esp.key("TAB_PREV")  # and back to the last
     esp.wait_state(tab=_on_tab(tabs[-1]))
-    esp.home()
+    esp.perform()
 
 
 @pytest.mark.esp32
-def test_tab_chips_report_geometry_and_are_tappable(at_home):
-    esp = at_home
+def test_tab_chips_report_geometry_and_are_tappable(at_perform):
+    esp = at_perform
     st = esp.open_mode("Sample", "Record")
     assert _tab(st) == "Record", st
     st = esp.select_tab("Samples")
@@ -124,24 +165,23 @@ def test_tab_chips_report_geometry_and_are_tappable(at_home):
     esp.tap(x, y)
     esp.wait_state(tab="Edit")
     esp.select_tab("Process")
-    esp.home()
+    esp.perform()
 
 
 @pytest.mark.esp32
-def test_back_at_a_mode_root_does_nothing(at_home):
-    esp = at_home
+def test_back_at_a_mode_root_goes_home(at_perform):
+    esp = at_perform
     for mode in Esp32.MODES:
-        before = esp.open_mode(mode)
+        esp.open_mode(mode)
         esp.key("BACK")
-        st = esp.wait_state(lastkey="BACK")
-        assert st["mode"] == mode and st["depth"] == "1", st
-        assert _tab(st) == _tab(before), (before, st)
-    esp.home()
+        st = esp.wait_state(mode="Home", depth="1")
+        assert st["lastkey"] == "BACK", st
+    esp.perform()
 
 
 @pytest.mark.esp32
-def test_back_key_pops_a_pushed_sub_page(at_home):
-    esp = at_home
+def test_back_key_pops_a_pushed_sub_page(at_perform):
+    esp = at_perform
     esp.open_mode("Sequence", "Patterns")
     esp.wait_state(slotready=1)
     esp.softkey("Files")
@@ -149,22 +189,22 @@ def test_back_key_pops_a_pushed_sub_page(at_home):
     esp.key("BACK")
     st = esp.wait_state(page="Sequence", depth="1")
     assert st["mode"] == "Sequence" and _tab(st) == "Patterns", st
-    esp.home()
+    esp.perform()
 
 
 @pytest.mark.esp32
-def test_no_page_has_a_back_softkey(at_home):
-    esp = at_home
+def test_no_page_has_a_back_softkey(at_perform):
+    esp = at_perform
     for mode, tabs in Esp32.MODE_TABS.items():
         for title in tabs:
             st = esp.open_mode(mode, title)
             assert "Back" not in esp.softkeys(st), (mode, title)
-    esp.home()
+    esp.perform()
 
 
 @pytest.mark.esp32
-def test_edit_key_availability_follows_the_focused_object(at_home):
-    esp = at_home
+def test_edit_key_availability_follows_the_focused_object(at_perform):
+    esp = at_perform
     # Nothing to edit on the recorder.
     st = esp.open_mode("Sample", "Record")
     assert st["edit"] == "0", st
@@ -182,13 +222,17 @@ def test_edit_key_availability_follows_the_focused_object(at_home):
     esp.open_mode("Sequence", "Patterns")
     esp.wait_state(slotready=1)
     assert esp.state()["edit"] == "1"
-    esp.home()
+    esp.perform()
 
 
 @pytest.mark.both
 @pytest.mark.sdcard
-def test_edit_is_available_on_a_resident_sample(at_home, daisy, sample_path):
-    esp = at_home
+def test_edit_is_available_on_a_resident_sample(
+    at_perform,
+    daisy,
+    sample_path,
+):
+    esp = at_perform
     daisy.reset_samples()
     esp.open_mode("Sample", "Samples")
     esp.page("VIEW", "Memory")
@@ -196,12 +240,12 @@ def test_edit_is_available_on_a_resident_sample(at_home, daisy, sample_path):
     daisy.load_sample(7101, sample_path, timeout=30.0)
     esp.wait_state(timeout=30.0, rows=lambda n: int(n) > 0, edit="1")
     daisy.reset_samples()
-    esp.home()
+    esp.perform()
 
 
 @pytest.mark.esp32
-def test_softkeys_are_reported_with_geometry_and_tappable(at_home):
-    esp = at_home
+def test_softkeys_are_reported_with_geometry_and_tappable(at_perform):
+    esp = at_perform
     esp.open_mode("Sample", "Samples")
     esp.page("VIEW", "Memory")
     st = esp.wait_state(samples="Memory")
@@ -216,24 +260,24 @@ def test_softkeys_are_reported_with_geometry_and_tappable(at_home):
     assert "Card" in esp.softkeys(st), st
     esp.softkey("Card", st)
     esp.wait_state(samples="Memory")
-    esp.home()
+    esp.perform()
 
 
 @pytest.mark.esp32
-def test_tab_host_reports_and_switches_tabs(at_home):
-    esp = at_home
+def test_tab_host_reports_and_switches_tabs(at_perform):
+    esp = at_perform
     st = esp.open_mode("Voice", "Voices")
     assert esp.tab_titles(st) == Esp32.MODE_TABS["Voice"], st
     st = esp.select_tab("Env")
     assert st["mode"] == "Voice", st
     st = esp.select_tab("osc")  # titles are case-insensitive
     assert _tab(st) == "Osc", st
-    esp.home()
+    esp.perform()
 
 
 @pytest.mark.esp32
-def test_shift_is_a_sticky_modifier(at_home):
-    esp = at_home
+def test_shift_is_a_sticky_modifier(at_perform):
+    esp = at_perform
     esp.open_mode("Sample", "Samples")
     esp.page("VIEW", "Memory")
     esp.wait_state(samples="Memory")
@@ -245,8 +289,8 @@ def test_shift_is_a_sticky_modifier(at_home):
 
 
 @pytest.mark.esp32
-def test_track_verb_selects_and_reports(at_home):
-    esp = at_home
+def test_track_verb_selects_and_reports(at_perform):
+    esp = at_perform
     st = esp.track(3)
     assert st["track"] == "3"
     st = esp.wait_state(track="3", tstate=lambda s: s != "unknown")

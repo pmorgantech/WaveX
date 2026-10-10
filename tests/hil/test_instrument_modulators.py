@@ -74,7 +74,7 @@ def test_touch_sound_previews_apply_revert_and_recall(  # noqa: E501
     _wait_osc(daisy, 0, completed=852001, error=0)
     _instrument(daisy, 852002, 7, sample=sequence_samples[0])
     _wait_osc(daisy, 0, completed=852002, error=0, zones=1)
-    esp.home()
+    esp.perform()
     esp.track(0)
     esp.open_mode("Voice", "Env")
     esp.wait_state(oscready=1, oscvalid=1)
@@ -182,7 +182,7 @@ def test_touch_sound_previews_apply_revert_and_recall(  # noqa: E501
     _instrument(daisy, 851001, 5, name)
     _wait_osc(daisy, 0, busy=0, completed=851001, error=0)
     assert daisy.cmd("EDIT", 0)["dirty"] == "0"
-    esp.home()
+    esp.perform()
     daisy.bind_track(0, 0)
     _instrument(daisy, 851002, 2, "0:/wavex/voices/" + name + ".wxv")
     _wait_osc(daisy, 0, busy=0, valid=1, zones=1)
@@ -197,7 +197,7 @@ def test_touch_sound_previews_apply_revert_and_recall(  # noqa: E501
     esp.wait_state(tab="Mod", modready=1)
     esp.page("SLOT", 8)
     esp.wait_state(source=16, dest=3, moddepth=-16384, curve=1, polarity=1)
-    esp.home()
+    esp.perform()
 
 
 @pytest.mark.both
@@ -217,7 +217,7 @@ def test_midi_expression_routes_by_track_and_resets(  # noqa: E501
     daisy.msg(0x78, struct.pack("<BBH", 8, 0, 0))
     daisy.msg(0x78, struct.pack("<BBH", 1, 0, 16384))
     daisy.msg(0x78, struct.pack("<BBH", 2, 0, 32768))
-    esp.home()
+    esp.perform()
     esp.track(0)
     esp.open_mode("Voice", "Env")
     esp.wait_state(oscready=1, oscvalid=1)
@@ -273,7 +273,7 @@ def test_midi_expression_routes_by_track_and_resets(  # noqa: E501
     finally:
         daisy.note(0, 60, on=False)
         daisy.set_midi_in(0, 1)
-        esp.home()
+        esp.perform()
 
 
 @pytest.mark.both
@@ -284,7 +284,7 @@ def test_extended_destinations_apply_revert(esp32, daisy, sequence_samples):
     _wait_osc(daisy, 0, completed=853001, error=0)
     _instrument(daisy, 853002, 7, sample=sequence_samples[0])
     _wait_osc(daisy, 0, completed=853002, error=0, zones=1)
-    esp.home()
+    esp.perform()
     esp.track(0)
     esp.open_mode("Voice", "Mod")
     esp.wait_state(oscready=1, oscvalid=1)
@@ -304,4 +304,4 @@ def test_extended_destinations_apply_revert(esp32, daisy, sequence_samples):
         esp.wait_state(editpending=0, editdirty=1, source=0)
         esp.softkey("Revert")
         esp.wait_state(editpending=0, editdirty=0, source=12, dest=destination)
-    esp.home()
+    esp.perform()

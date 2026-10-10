@@ -63,4 +63,4 @@ def test_track_page_reads_routing_and_preserves_other_tracks(
         daisy.note(15, 60, on=False)
         for track, midi_in in original.items():
             daisy.set_midi_in(track, midi_in)
-        esp32.home()
+        esp32.perform()

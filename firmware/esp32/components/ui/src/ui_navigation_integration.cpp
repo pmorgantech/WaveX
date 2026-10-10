@@ -3,6 +3,7 @@
 
 #include <esp_log.h>
 
+#include "ui/ui_main_menu_page.h"
 #include "ui/ui_modes.h"
 
 static const char* TAG = "UI_NAV_INTEGRATION";
@@ -15,10 +16,11 @@ void initNavigationSystem() {
     // The six mode keys open these; each is a tab host (ui_modes.cpp).
     registerModes();
 
-    // The device boots into Play -> Perform.
+    // The main menu: boot's screen and what the Home icon opens.
+    UINavigator::instance().setHomeFactory(createMainMenuPage);
     UINavigator::instance().goHome();
 
-    ESP_LOGI(TAG, "Navigation system initialized in Play");
+    ESP_LOGI(TAG, "Navigation system initialized on the main menu");
 }
 
 void handleNavigationInput(const InputEvent& evt) {

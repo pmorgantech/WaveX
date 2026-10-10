@@ -81,5 +81,5 @@ def test_parameter_locks_edit_clear_and_survive_pattern_recall(esp32, daisy):
     _new(esp)
     _back(esp)
     esp.wait_state(seqready=1, seqbits=0)
-    esp.home()
+    esp.perform()
     daisy.wait_state(underruns=0, dropped=0)

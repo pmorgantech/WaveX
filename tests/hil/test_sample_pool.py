@@ -40,7 +40,7 @@ def _wait_tracks(daisy, want, timeout=30.0):
 def _load_instrument(esp32, daisy, sfz_path, track):
     """Voice > Voices > Import an .sfz onto `track` through the picker;
     returns the Track's reported state once the import has committed."""
-    esp32.home()
+    esp32.perform()
     esp32.track(track)
     _open_browser(esp32, sfz_path)
     # Load is disabled until the probe has inspected the referenced WAVs.
@@ -163,7 +163,7 @@ def test_sample_manager_pages_through_a_pool_larger_than_one_page(
     daisy.unbind_track(0)
     daisy.msg(daisy.MSG_SAMPLE_SELECT, struct.pack("<HBB", ids[0], 0, 0))
 
-    esp32.home()
+    esp32.perform()
     esp32.track(0)
     esp32.open_mode("Sample", "Samples")
     esp32.page("VIEW", "Memory")

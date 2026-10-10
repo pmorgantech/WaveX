@@ -64,7 +64,7 @@ def _release(daisy):
 
 @pytest.fixture(scope="module")
 def stereo_sample(esp32, daisy):
-    esp32.home()
+    esp32.perform()
     _transport(daisy, False)
     _release(daisy)
     daisy.reset_samples()
@@ -139,7 +139,7 @@ def stereo_sample(esp32, daisy):
     yield sid
     _release(daisy)
     daisy.reset_samples()
-    esp32.home()
+    esp32.perform()
 
 
 @pytest.fixture(autouse=True)
@@ -211,7 +211,7 @@ def test_mono_toggle_preserves_held_stereo_cost_until_next_note(
     for track in range(6):
         daisy.bind_track(track, stereo_sample)
         _mono(daisy, track, False)
-    esp32.home()
+    esp32.perform()
     esp32.track(0)
     esp32.open_mode("Voice", "Filter")
     esp32.wait_state(tab="Filter", editready=1, editpending=0)
@@ -222,12 +222,12 @@ def test_mono_toggle_preserves_held_stereo_cost_until_next_note(
     ):
         esp32.page(command, value)
         esp32.wait_state(**{field: value, "editpending": 0, "editready": 1})
-    esp32.home()
+    esp32.perform()
     for track in range(4):
         daisy.note(track, 60)
     daisy.wait_state(voices=4)
     for track in range(6):
-        esp32.home()
+        esp32.perform()
         esp32.track(track)
         esp32.open_mode("Voice", "Osc")
         esp32.wait_state(oscready=1, track=track, oscmono=0)
@@ -305,7 +305,7 @@ def test_project_pan_gain_mute_and_mono_revert_reach_held_audio(
         _project_mix(esp, "LEVEL", int(original["mixgain"]))
         _project_mix(esp, "PAN", int(original["mixpan"]))
         _project_mix(esp, "MUTE", int(original["mixmute"]))
-        esp.home()
+        esp.perform()
 
 
 @pytest.mark.both
@@ -333,7 +333,7 @@ def test_mono_wxi_copy_restores_oscillator_setting(
     _instrument(daisy, request, 5, name)
     _wait_osc(daisy, 0, completed=request, busy=0, error=0)
     # Console export advances the revision outside the page action path.
-    esp.home()
+    esp.perform()
     esp.open_mode("Voice", "Osc")
     esp.wait_state(oscready=1, oscmono=1)
     esp.page("MONO", 0)
@@ -341,7 +341,7 @@ def test_mono_wxi_copy_restores_oscillator_setting(
     esp.key("SHIFT")
     esp.softkey("Apply")
     esp.wait_state(editdirty=0)
-    esp.home()
+    esp.perform()
     try:
         request = next(REQUESTS)
         _instrument(daisy, request, 2, "0:/wavex/voices/" + name + ".wxv")
@@ -355,7 +355,7 @@ def test_mono_wxi_copy_restores_oscillator_setting(
         assert abs(left - right) <= max(3, max(left, right) * 0.0001)
     finally:
         _release(daisy)
-        esp.home()
+        esp.perform()
         # Import owns sample references. Release that Instrument before the
         # module fixture tries to unload the PCM.
         request = next(REQUESTS)
@@ -406,12 +406,12 @@ def test_solo_preserves_manual_mute_edits_while_soloed(
             esp.wait_state(mixmute=0)
         assert min(_peak(daisy)) > 100
         assert daisy.state()["voices"] == "2"
-        esp.home()
+        esp.perform()
     finally:
         daisy.msg(0x78, struct.pack("<BBH", 8, 0, 0))
         for track in (0, 1):
             daisy.msg(0x78, struct.pack("<BBH", 3, track, 0))
-        esp.home()
+        esp.perform()
 
 
 @pytest.mark.both
@@ -422,7 +422,7 @@ def test_sample_channel_selection_updates_audition_and_next_note_budget(
     for track in range(8):
         daisy.bind_track(track, stereo_sample)
         _mono(daisy, track, False)
-    esp32.home()
+    esp32.perform()
     esp32.open_mode("Sample", "Edit")
     esp32.wait_state(editid=stereo_sample)
     esp32.page("FOCUS", 8)

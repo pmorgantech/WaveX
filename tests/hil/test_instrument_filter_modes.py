@@ -45,7 +45,7 @@ def test_filter_modes_preview_revert_apply_and_save(
         ),
     )
     assert daisy.cmd("EDIT", 0)["cutoff"] == "96000"
-    esp.home()
+    esp.perform()
     esp.track(0)
     esp.open_mode("Voice", "Filter")
     esp.wait_state(oscready=1, oscvalid=1)
@@ -85,7 +85,7 @@ def test_filter_modes_preview_revert_apply_and_save(
     _instrument(daisy, 895003, 5, name)
     _wait_osc(daisy, 0, completed=895003, busy=0, error=0)
     assert daisy.cmd("EDIT", 0)["dirty"] == "0"
-    esp.home()
+    esp.perform()
     daisy.bind_track(0, 0)
     _instrument(daisy, 895004, 2, "0:/wavex/voices/" + name + ".wxv")
     _wait_osc(daisy, 0, busy=0, valid=1, zones=1)
@@ -93,4 +93,4 @@ def test_filter_modes_preview_revert_apply_and_save(
     esp.open_mode("Voice", "Filter")
     esp.wait_state(oscready=1, oscvalid=1)
     esp.wait_state(editready=1, filtermode=3, editdirty=0)
-    esp.home()
+    esp.perform()

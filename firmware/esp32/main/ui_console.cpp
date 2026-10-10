@@ -41,6 +41,7 @@
 #include <atomic>
 #include <cstdio>
 #include <cstring>
+#include <utility>
 
 namespace {
 
@@ -611,7 +612,28 @@ void serve_state(int32_t seq) {
         len = AppendKvInt(s_reply, sizeof(s_reply), len, "midiccs", diag.midi_ccs);
         len = AppendKvInt(s_reply, sizeof(s_reply), len, "midiclocks", diag.midi_clock_ticks);
     }
-    len = AppendKv(s_reply, sizeof(s_reply), len, "mode", wavex_ui::modeName(nav.activeMode()));
+    // "Home" on the main menu, where no mode is open and every mode LED is off.
+    len = AppendKv(s_reply,
+                   sizeof(s_reply),
+                   len,
+                   "mode",
+                   nav.isHome() ? "Home" : wavex_ui::modeName(nav.activeMode()));
+    // The header's Home and Back icons: centres a host can TAP through the real touch path.
+    for (const auto& icon: {std::pair<const char*, lv_obj_t*>{"homexy", nav.homeChip()},
+                            std::pair<const char*, lv_obj_t*>{"backxy", nav.backChip()}}) {
+        if (!icon.second)
+            continue;
+        lv_obj_update_layout(icon.second);
+        lv_area_t a;
+        lv_obj_get_coords(icon.second, &a);
+        char v[24];
+        snprintf(v,
+                 sizeof(v),
+                 "%ld,%ld",
+                 static_cast<long>((a.x1 + a.x2) / 2),
+                 static_cast<long>((a.y1 + a.y2) / 2));
+        len = AppendKv(s_reply, sizeof(s_reply), len, icon.first, v);
+    }
     len = AppendKvInt(s_reply, sizeof(s_reply), len, "edit", nav.editAvailable() ? 1 : 0);
     len = AppendKv(s_reply,
                    sizeof(s_reply),
@@ -828,7 +850,7 @@ void serve_request() {
             append_track_state(s_reply, sizeof(s_reply), len, static_cast<uint8_t>(n));
         }
     } else if (!strcmp(s_req.verb, "HOME")) {
-        // Boot's screen: Play -> Perform.
+        // Boot's screen: the main menu.
         wavex_ui::UINavigator::instance().goHome();
         FormatOk(seq, s_reply, sizeof(s_reply));
     } else if (!strcmp(s_req.verb, "MODE")) {

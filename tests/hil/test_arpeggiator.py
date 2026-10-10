@@ -25,7 +25,7 @@ def test_arp_edits_and_generated_voices(
     _wait_osc(daisy, 0, completed=854001, error=0)
     _instrument(daisy, 854002, 7, sample=sequence_samples[0])
     _wait_osc(daisy, 0, completed=854002, error=0, zones=1)
-    esp.home()
+    esp.perform()
     esp.track(0)
     esp.open_mode("Play", "Arp")
     esp.wait_state(arpready=1, arpenabled=0)

@@ -127,10 +127,10 @@ def sfz_path(request):
 
 
 @pytest.fixture
-def at_home(esp32):
-    """Every UI test starts and ends on Play -> Perform (the boot page)."""
-    esp32.home()
+def at_perform(esp32):
+    """Every UI test starts and ends on Play -> Perform (not the boot page)."""
+    esp32.perform()
     esp32.wait_state(mode="Play", tab="Perform")
     yield esp32
-    esp32.home()
+    esp32.perform()
     esp32.wait_state(mode="Play", tab="Perform", depth="1", shift="0")

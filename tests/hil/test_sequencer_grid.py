@@ -30,7 +30,7 @@ def test_sequencer_grid_edits_survive_navigation_and_page_boundaries(
     esp.wait_state(seqready=1, seqtempo=13700)
     esp.softkey("Play")
     esp.wait_state(seqplaying=1)
-    esp.home()
+    esp.perform()
     time.sleep(0.3)
     esp.open_mode("Sequence", "Steps")
     esp.wait_state(seqready=1, seqplaying=1, seqtempo=13700)
@@ -56,7 +56,7 @@ def test_sequencer_grid_edits_survive_navigation_and_page_boundaries(
     esp.wait_state(seqready=1, seqlen=16)
     esp.page("TEMPO", 12000)
     esp.wait_state(seqready=1, seqtempo=12000)
-    esp.home()
+    esp.perform()
 
 
 @pytest.mark.both
@@ -84,7 +84,7 @@ def test_grid_touch_down_edits_once_and_survives_exit_while_held(esp32, daisy):
         # deliver a late release to a deleted cell or toggle a second time.
         esp.cmd("TOUCH", "DOWN", x, y)
         esp.wait_state(seqready=1, seqbits=original)
-        esp.home()
+        esp.perform()
         esp.wait_state(mode="Play", tab="Perform")
     finally:
         esp.cmd("TOUCH", "UP", x, y)
@@ -93,4 +93,4 @@ def test_grid_touch_down_edits_once_and_survives_exit_while_held(esp32, daisy):
     esp.page("FOCUS", 1, 1)
     esp.wait_state(seqready=1, seqbits=original)
     daisy.wait_state(underruns=0, dropped=0)
-    esp.home()
+    esp.perform()

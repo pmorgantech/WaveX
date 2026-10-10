@@ -446,3 +446,38 @@ TEST_F(InputDispatcherTest, TabKeysStepTheActivePagesTabsAndEditPressesEdit) {
     page->can_edit = false;
     EXPECT_FALSE(UINavigator::instance().editAvailable());
 }
+
+// BACK (decision 21): pops a pushed sub-page; at a mode's root it goes Home; on the main
+// menu it does nothing. The key is never forwarded to the page.
+TEST_F(InputDispatcherTest, BackKeyPopsThenGoesHomeAndStaysOnTheMainMenu) {
+    auto& nav = UINavigator::instance();
+    auto home = std::make_shared<ControlsPage>();
+    nav.setHomeFactory([home] { return home; });
+    nav.setModeFactory(UiMode::Voice, [] { return std::make_shared<ControlsPage>(); });
+    ASSERT_TRUE(nav.selectMode(UiMode::Voice));
+    ASSERT_EQ(nav.depth(), 1u);
+    auto sub = std::make_shared<ControlsPage>();
+    nav.push(sub);
+    ASSERT_EQ(nav.depth(), 2u);
+
+    ASSERT_TRUE(input.post(keyPress(PanelKey::Back)));
+    input.processAll();
+    EXPECT_EQ(nav.depth(), 1u);  // the sub-page popped
+    EXPECT_EQ(nav.activeMode(), UiMode::Voice);
+
+    ASSERT_TRUE(input.post(keyPress(PanelKey::Back)));
+    input.processAll();
+    EXPECT_TRUE(nav.isHome());  // the mode's root: Home
+    EXPECT_EQ(nav.active(), home);
+    EXPECT_EQ(nav.activeMode(), UiMode::None);
+
+    ASSERT_TRUE(input.post(keyPress(PanelKey::Back)));
+    input.processAll();
+    EXPECT_TRUE(nav.isHome());  // the main menu: nothing to go back to
+    EXPECT_EQ(nav.active(), home);
+    EXPECT_TRUE(home->events.empty());
+    EXPECT_TRUE(sub->events.empty());
+
+    nav.setHomeFactory(nullptr);
+    nav.setModeFactory(UiMode::Voice, nullptr);
+}

@@ -114,6 +114,7 @@ void UINavigator::ensureScreen() {
         statusStripCreate(header_);
         buildShiftChip();
         buildBackChip();
+        buildHomeChip();
 
         // A 3px rule under the header, always present so the content area
         // never moves, and shift-coloured while Shift is latched. Recolouring
@@ -178,6 +179,7 @@ void UINavigator::enter(std::shared_ptr<UIPage> page, bool exit_current) {
     softkeyBar_.setSoftkeys(page->getSoftkeys());
     refreshShiftChip();
     refreshBackChip();
+    refreshHomeChip();
     layoutContent();
     LV_UNLOCK();
 
@@ -380,6 +382,7 @@ void UINavigator::pop() {
         softkeyBar_.setSoftkeys(prev->getSoftkeys());
         refreshShiftChip();
         refreshBackChip();
+        refreshHomeChip();
         layoutContent();
         LV_UNLOCK();
     }
@@ -451,7 +454,7 @@ bool UINavigator::rebuildMode(UiMode mode) {
         ESP_LOGE(TAG, "UiMode %s produced no page", modeName(mode));
         return false;
     }
-    ESP_LOGI(TAG, "UiMode %s", modeName(mode));
+    ESP_LOGI(TAG, "%s", mode == UiMode::None ? "Home" : modeName(mode));
     if (!stack_.empty()) {
         auto current = stack_.top();
         ESP_LOGI(TAG, "Exiting page: %s", current->name());
@@ -465,6 +468,7 @@ bool UINavigator::rebuildMode(UiMode mode) {
         }
     }
     mode_ = mode;
+    home_ = mode == UiMode::None;
     enter(std::move(page), false);
     return true;
 }
@@ -498,8 +502,35 @@ bool UINavigator::openModeTab(UiMode mode, uint8_t tab) {
     return rebuildMode(mode);
 }
 
+void UINavigator::setHomeFactory(PageFactory factory) {
+    factories_[static_cast<size_t>(UiMode::None)] = std::move(factory);
+}
+
 bool UINavigator::goHome() {
-    return openModeTab(UiMode::Play, modetab::kPlayPerform);
+    if (!factories_[static_cast<size_t>(UiMode::None)]) {
+        ESP_LOGW(TAG, "No home page registered");
+        return false;
+    }
+    if (active_ && !active_->canLeave())
+        return false;
+    // Already home: rebuilding would only flash the screen.
+    if (home_ && stack_.size() == 1)
+        return true;
+    return rebuildMode(UiMode::None);
+}
+
+bool UINavigator::backAvailable() const {
+    return canPop() || (!home_ && static_cast<bool>(factories_[static_cast<size_t>(UiMode::None)]));
+}
+
+bool UINavigator::back() {
+    if (active_ && !active_->canLeave())
+        return false;
+    if (canPop()) {
+        pop();
+        return true;
+    }
+    return !home_ && goHome();
 }
 
 bool UINavigator::stepTab(int delta) {
@@ -647,9 +678,10 @@ void UINavigator::refreshBackChip() {
     if (!back_chip_ || !lv_obj_is_valid(back_chip_)) {
         return;
     }
-    // Dimmed, not hidden, at a mode's root where there is nothing to pop (the same
-    // always-there-sometimes-inert rule the SHIFT chip follows).
-    const uint8_t flags = canPop() ? 1 : 0;
+    // Dimmed, not hidden, only on the main menu where Back has nowhere to go (the same
+    // always-there-sometimes-inert rule the SHIFT chip follows). At a mode's root it goes
+    // Home (decision 21).
+    const uint8_t flags = backAvailable() ? 1 : 0;
     if (drawn_back_ == flags)
         return;
     drawn_back_ = flags;
@@ -660,7 +692,51 @@ void UINavigator::refreshBackChip() {
 void UINavigator::backChipEventCb(lv_event_t* e) {
     auto* self = static_cast<UINavigator*>(lv_event_get_user_data(e));
     if (self) {
-        self->pop();
+        self->back();
+    }
+}
+
+void UINavigator::buildHomeChip() {
+    if (!header_) {
+        return;
+    }
+    // Left of the Back icon, in the same style. A touch route only.
+    drawn_home_ = 0xff;
+    home_chip_ = lv_btn_create(header_);
+    lv_obj_set_size(home_chip_, UI_HOME_CHIP_W, UI_HOME_CHIP_H);
+    lv_obj_set_pos(home_chip_, UI_HOME_CHIP_X, UI_HOME_CHIP_Y);
+    lv_obj_set_style_radius(home_chip_, UI_RADIUS_CHIP, 0);
+    lv_obj_set_style_border_width(home_chip_, UI_BORDER_WIDTH, 0);
+    lv_obj_set_style_shadow_width(home_chip_, 0, 0);
+    lv_obj_set_style_bg_color(home_chip_, UI_COLOR_CARD_ALT, LV_PART_MAIN);
+    lv_obj_set_style_border_color(home_chip_, UI_COLOR_LINE, LV_PART_MAIN);
+
+    home_label_ = lv_label_create(home_chip_);
+    lv_label_set_text(home_label_, LV_SYMBOL_HOME);
+    lv_obj_set_style_text_font(home_label_, UI_FONT_BODY, 0);
+    lv_obj_center(home_label_);
+
+    lv_obj_add_event_cb(home_chip_, homeChipEventCb, LV_EVENT_CLICKED, this);
+    refreshHomeChip();
+}
+
+void UINavigator::refreshHomeChip() {
+    if (!home_chip_ || !lv_obj_is_valid(home_chip_)) {
+        return;
+    }
+    // Dimmed on the main menu itself, where it would do nothing.
+    const uint8_t flags = home_ ? 0 : 1;
+    if (drawn_home_ == flags)
+        return;
+    drawn_home_ = flags;
+    lv_obj_set_style_text_color(home_label_, flags ? UI_COLOR_FG : UI_COLOR_DIMMER, LV_PART_MAIN);
+    lv_obj_set_style_opa(home_chip_, flags ? LV_OPA_COVER : LV_OPA_60, LV_PART_MAIN);
+}
+
+void UINavigator::homeChipEventCb(lv_event_t* e) {
+    auto* self = static_cast<UINavigator*>(lv_event_get_user_data(e));
+    if (self) {
+        self->goHome();
     }
 }
 

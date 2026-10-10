@@ -49,7 +49,7 @@ def test_held_note_hears_preview_apply_and_revert(  # noqa: E501
     _wait_osc(daisy, 0, completed=890001, error=0)
     daisy.bind_track(0, sequence_samples[0])
     _wait_osc(daisy, 0, busy=0, valid=1, zones=1)
-    esp.home()
+    esp.perform()
     esp.track(0)
     esp.open_mode("Voice", "Env")
     esp.wait_state(oscready=1, oscvalid=1)
@@ -144,4 +144,4 @@ def test_held_note_hears_preview_apply_and_revert(  # noqa: E501
         esp.wait_state(editdirty=0, editpending=0, delay=600000)
         assert not _hard_pan(daisy)
     # No second note-on was sent anywhere above.
-    esp.home()
+    esp.perform()

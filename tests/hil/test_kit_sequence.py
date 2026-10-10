@@ -140,4 +140,4 @@ def test_full_kit_and_pad_pattern_round_trip(
     esp.wait_state(seqplaying=0)
     daisy.wait_state(underruns=0, dropped=0)
     assert daisy.tracks()[1] == preserved
-    esp.home()
+    esp.perform()

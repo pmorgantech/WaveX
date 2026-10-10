@@ -31,7 +31,7 @@ def test_play_touch_latch_transpose_and_exit_release_notes(
     daisy.bind_track(0, sequence_samples[0])
     _wait_osc(daisy, 0, busy=0, valid=1, zones=1)
     esp = esp32
-    esp.home()
+    esp.perform()
     esp.track(0)
     esp.open_mode("Play", "Perform")
     esp.page("VIEW", view)
@@ -71,7 +71,7 @@ def test_play_touch_latch_transpose_and_exit_release_notes(
 
         esp.cmd("TOUCH", "DOWN", *other_point)
         daisy.wait_state(voices=1)
-        esp.home()
+        esp.perform()
         daisy.wait_state(voices=0)
         esp.cmd("TOUCH", "UP", *other_point)
         esp.open_mode("Play", "Perform")
@@ -79,4 +79,4 @@ def test_play_touch_latch_transpose_and_exit_release_notes(
         daisy.wait_state(voices=0, underruns=0, dropped=0)
     finally:
         esp.cmd("TOUCH", "UP", *other_point)
-        esp.home()
+        esp.perform()
