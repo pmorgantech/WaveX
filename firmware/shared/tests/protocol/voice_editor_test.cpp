@@ -113,7 +113,7 @@ TEST(VoiceEditorProtocol, PadSoundOperationsAndEffectiveReplyRoundTrip) {
     EXPECT_EQ(std::memcmp(&in, &out, sizeof(in)), 0);
 }
 TEST(VoiceEditorProtocol, PadAllocationOperationsValidateRangesAndSyncRoundTrips) {
-    EXPECT_EQ(PROTOCOL_VERSION, 25u);
+    EXPECT_EQ(PROTOCOL_VERSION, 26u);
     const auto op = [](uint8_t kind, uint16_t value) {
         return VoicePadSoundOpMessage{7, 3, 99, 5, 15, kind, 12, value};
     };

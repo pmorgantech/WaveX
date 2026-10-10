@@ -966,7 +966,7 @@ the Tracks that will switch Presets. The page is Preset → Banks, also opened f
 | 1 | Page n/8 | Voices: Named / All |
 | 2 | Open... (Bank file browser) | New... (name sheet) |
 | 3 | Select page / Clear page | Replace all... |
-| 4 | **Add selected** (primary, no confirmation); **Add Voices** with nothing selected and Voices: All | Presets (opens Preset → Presets) |
+| 4 | **Add selected** (primary, no confirmation); **Add Voices** with nothing selected and Voices: All | Clear all... (destructive; see below) |
 | 5 | Replace... | Clear selection |
 | 6 | Save as Bank... (name sheet; the whole set) | Save copy... (name sheet, then WAVs: Off/On) |
 
@@ -976,6 +976,16 @@ nothing selected Add imports just the Voices. Without it the result line says ho
 Bank Voices no selected Preset used were not imported. Replace all always brings every
 Voice. **Save as Bank...** here writes the whole Pools (every Preset and every Voice,
 referenced or not); to save a subset use the Presets page.
+
+**Clear all...** (Shift, key 4; Stage 8a) empties the Voice Pool and the Preset Pool and
+unbinds every Track. It opens a confirmation that first reads the Daisy's unsaved state
+and the Pool counts, then names what is lost ("Clear 12 Voices and 9 Presets? Tracks 1-4
+go silent."). Unsaved sounds: Cancel (key 1), **Save as Bank...** (key 3: name sheet, the
+ordinary Save as Bank, then the clear) and **Clear** (key 6, destructive: discards).
+Otherwise Cancel and Clear. Samples stay loaded. Afterwards the cursor's Preset and Voice
+are dropped and the Pool views re-read. The Shift > Presets key it replaced is gone: the
+Preset tab strip and the Presets tab reach that page. See
+[Clear all sounds](features/bank-persistence.md#clear-all-sounds).
 
 Replace and Replace all open a confirmation: the inspector lists each Track whose
 Preset slot changes (`TrackBindingMessage.preset_slot`) with its current Preset
@@ -1000,8 +1010,10 @@ keys are not offered. A slot filled in the meantime is refused and nothing chang
 Console: `SELECT n` (Bank Preset slot), `NAME text`, `OPEN name`; state keys
 `bankready`, `bankpage`, `bankfocus`, `bankselected`, `bankpresets`, `bankvoices`,
 `bankallvoices`, `bankconfirm`, `bankpending`, `bankbusy`, `bankerror`, `bankfocusname`,
-`bankfocustype`, `bankwill`, `bankmsg`, `bankname`. Widget tests cover reading,
-Add, Replace preview and confirm, Replace all, Save as Bank (with the omitted
+`bankfocustype`, `bankwill`, `bankmsg`, `bankname`, `bankclear` (0 none, 1 reading, 2
+asking) and `bankclearunsaved`. Widget tests cover reading,
+Add, Replace preview and confirm, Replace all, Clear all (counts, Tracks, the unsaved
+choice, Save as Bank then clear, Cancel, a stale refusal), Save as Bank (with the omitted
 count), Save copy, size reports, Bank changes and paging; panel, link and audio
 acceptance are HV-048 step 6 and HV-050 step h.
 

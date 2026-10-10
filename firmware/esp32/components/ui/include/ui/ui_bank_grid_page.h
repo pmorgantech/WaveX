@@ -3,6 +3,7 @@
 #include "ui_name_sheet.h"
 #include "ui_page.h"
 
+#include "spi_protocol/project_flow.hpp"
 #include <array>
 
 namespace wavex_ui {
@@ -15,8 +16,11 @@ namespace wavex_ui {
 // Voices no selected Preset names stay in the Bank (the result says how many) unless
 // Shift > Voices: All is on; Replace whole set always brings every Voice. Save as Bank
 // writes the whole set (every Preset and every Voice) to a new Bank. Save copy
-// duplicates the open Bank, optionally with its WAVs. Shift > Presets returns to (or
-// opens) the Project's Presets, where Save as Bank > Export marked saves a subset.
+// duplicates the open Bank, optionally with its WAVs. Shift > Clear all... empties the
+// Voice Pool and Preset Pool and unbinds every Track (Stage 8a, decision 23): it names
+// the counts and the Tracks that go silent, and when the sounds are unsaved offers
+// Save as Bank / Clear / Cancel (project_flow.hpp). Presets and Export marked (a subset
+// Bank) are on the Presets tab.
 class UIBankGridPage : public UIPage {
    public:
     // import_slot (from_presets only): when not kNoImportSlot, this page targets
@@ -41,8 +45,8 @@ class UIBankGridPage : public UIPage {
     bool consoleCommand(const char* args, char* reply, size_t cap) override;
 
    private:
-    enum class Confirm : uint8_t { None, Replace, ReplaceAll, SaveCopy };
-    enum class Sheet : uint8_t { None, SaveAs, New, SaveCopy };
+    enum class Confirm : uint8_t { None, Replace, ReplaceAll, SaveCopy, ClearAll };
+    enum class Sheet : uint8_t { None, SaveAs, New, SaveCopy, SaveAsThenClear };
     struct SlotInfo {
         bool known = false;
         bool occupied = false;
@@ -83,7 +87,15 @@ class UIBankGridPage : public UIPage {
     void beginConfirm(Confirm);
     void sendImport(uint8_t op);
     void sendBankOp(uint8_t op, const char* name, uint8_t flags = 0);
-    void sendExport(const char* name);
+    void sendExport(const char* name, bool then_clear = false);
+    // Clear all sounds (Stage 8a).
+    void beginClearAll();
+    void pollClearAll();
+    void answerClear(WaveX::Protocol::ClearChoice);
+    void sendClear(WaveX::Protocol::ClearAction);
+    void finishedClear(const WaveX::Protocol::ProjectStatusMessage&);
+    bool clearUnsaved() const;
+    bool clearAsked() const { return confirm_ == Confirm::ClearAll && clear_have_ == 7; }
     void openSheet(Sheet);
     void browse();
     void finished(const WaveX::Protocol::BankStatusMessage&);
@@ -128,6 +140,15 @@ class UIBankGridPage : public UIPage {
     uint32_t open_browsed_at_ = 0, browser_index_ = 0;
     char open_name_[24]{}, copy_name_[24]{};
     char message_[240]{};
+    // Clear all: the three answers the dialog waits for (bit 0 Project status, bit 1 Voice
+    // count, bit 2 Preset count), the ids they were asked under, and the request in flight.
+    uint8_t clear_have_ = 0;
+    uint32_t clear_project_id_ = 0, clear_voice_id_ = 0, clear_preset_id_ = 0;
+    uint32_t clear_asked_at_ = 0, clear_pending_ = 0, clear_pending_at_ = 0;
+    uint8_t clear_voices_ = 0, clear_presets_ = 0;  // the counts the dialog showed
+    bool clear_unsaved_ = false;                    // the sounds were unsaved when it asked
+    bool clear_after_export_ = false;               // a Save as Bank is in flight, then clear
+    WaveX::Protocol::ProjectStatusMessage project_{};
 };
 std::shared_ptr<UIPage> createBankGridPage();
 std::shared_ptr<UIPage> createBankGridPage(bool from_presets);

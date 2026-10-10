@@ -6,6 +6,7 @@
 #include "../styles/ui_theme.h"
 #include "debug/console_command.h"
 #include "inter_mcu.h"
+#include "ui/current_cursor.h"
 #include "ui/ui_bank_browser_page.h"
 #include "ui/ui_navigator.h"
 #include "ui/ui_presets_page.h"
@@ -25,6 +26,7 @@ constexpr uint32_t kRefreshMs = 300;
 constexpr uint32_t kPendingMs = 10000;
 constexpr uint32_t kMemoryMs = 1000;
 constexpr uint32_t kBindingsMs = 1000;
+constexpr uint32_t kClearReadMs = 3000;  // Clear all: the counts and unsaved state must arrive
 uint32_t nextId() {
     static uint32_t id = 0;
     if (!id)
@@ -74,6 +76,20 @@ const char* errorText(uint8_t error) {
             return "Not enough free Preset slots. Nothing changed.";
         default:
             return "Card operation failed. Nothing was confirmed.";
+    }
+}
+const char* clearErrorText(uint8_t error) {
+    switch (error) {
+        case PROJECT_OK:
+            return "Cleared.";
+        case PROJECT_BUSY:
+            return "Another storage operation is busy. Nothing was cleared.";
+        case PROJECT_UNSAVED:
+            return "The sounds changed and are unsaved. Nothing was cleared.";
+        case PROJECT_AUDIO_BUSY:
+            return "Audio stop was not acknowledged. Nothing was cleared.";
+        default:
+            return "Could not clear the sounds. Check the Presets and Voices.";
     }
 }
 }  // namespace
@@ -199,11 +215,14 @@ void UIBankGridPage::onExit() {
     open_browsed_ = false;
     copy_samples_ = false;
     valid_ = false;
+    clear_have_ = 0;
+    clear_pending_ = 0;
+    clear_after_export_ = false;
 }
 
 bool UIBankGridPage::ready() const {
     return alive_ && valid_ && since(received_at_) < kFreshMs && !status_.busy &&
-           !status_.blocked && !pending_id_;
+           !status_.blocked && !pending_id_ && !clear_pending_;
 }
 bool UIBankGridPage::selected(uint8_t slot) const {
     return slot < kSlots && ((selection_[slot / 32] >> (slot % 32)) & 1u);
@@ -252,7 +271,7 @@ void UIBankGridPage::readNext() {
     const bool answered = seen_id_ == read_id_;
     if (!answered && since(requested_at_) < kRefreshMs)
         return;
-    if (confirm_ != Confirm::None) {
+    if (confirm_ != Confirm::None && confirm_ != Confirm::ClearAll) {
         TrackBindingMessage binding;
         for (uint8_t t = 0; t < 16; ++t)
             if (inter_mcu_get_track_binding(t, &binding) && binding.preset_slot < kSlots &&
@@ -310,6 +329,10 @@ void UIBankGridPage::service() {
         alive_ = alive;
         valid_ = false;
         confirm_ = Confirm::None;
+        clear_have_ = 0;
+        clear_after_export_ = false;
+        if (!alive)
+            clear_pending_ = 0;
         setMessage(alive ? "Reading the Bank. Check the last result if an operation was "
                            "unconfirmed."
                          : "Audio engine disconnected. Pending outcome is unconfirmed.");
@@ -327,6 +350,18 @@ void UIBankGridPage::service() {
             finished(received);
         if (was_ready != ready())
             UINavigator::instance().refreshSoftkeys();
+    }
+    pollClearAll();
+    if (clear_pending_) {
+        ProjectStatusMessage project;
+        if (alive_ && inter_mcu_get_project_status(&project) && IsValidProjectStatus(project) &&
+            project.completed_request_id == clear_pending_)
+            finishedClear(project);
+        else if (since(clear_pending_at_) > kPendingMs) {
+            clear_pending_ = 0;
+            setMessage("Clear not confirmed. Check the Presets and Voices before retrying.");
+            UINavigator::instance().refreshSoftkeys();
+        }
     }
     BankImportResultMessage result;
     if (result_id_ && inter_mcu_get_bank_import_result(&result) &&
@@ -386,6 +421,19 @@ void UIBankGridPage::finished(const BankStatusMessage& received) {
                            : errorText(received.error));
             if (received.error == BANK_OK)
                 std::memset(selection_, 0, sizeof(selection_));
+        }
+    } else if (op == BANK_EXPORT && clear_after_export_) {
+        // Save as Bank, then clear (Stage 8a): clear only once the file is written.
+        clear_after_export_ = false;
+        if (received.error == BANK_OK)
+            sendClear(ClearAction::SaveThenClear);
+        else {
+            char text[sizeof(message_)];
+            std::snprintf(text,
+                          sizeof(text),
+                          "The Bank was not saved, so nothing was cleared. %s",
+                          errorText(received.error));
+            setMessage(text);
         }
     } else if (op == BANK_EXPORT) {
         if (received.error == BANK_OK) {
@@ -571,6 +619,16 @@ void UIBankGridPage::renderInspector() {
 
 // Tracks keep their Preset slot numbers: a replaced slot changes what its Tracks play.
 size_t UIBankGridPage::previewText(char* out, size_t cap, bool with_header) const {
+    if (confirm_ == Confirm::ClearAll) {
+        uint16_t mask = 0;
+        TrackBindingMessage binding;
+        for (uint8_t t = 0; t < 16; ++t)
+            if (inter_mcu_get_track_binding(t, &binding) && binding.preset_slot < kSlots)
+                mask = static_cast<uint16_t>(mask | (1u << t));
+        if (!clearAsked())
+            return std::snprintf(out, cap, "Reading the sounds...");
+        return FormatClearSummary(out, cap, clear_voices_, clear_presets_, mask, clear_unsaved_);
+    }
     if (confirm_ == Confirm::SaveCopy)
         return std::snprintf(out,
                              cap,
@@ -718,7 +776,7 @@ void UIBankGridPage::sendBankOp(uint8_t op, const char* name, uint8_t flags) {
     UINavigator::instance().refreshSoftkeys();
 }
 
-void UIBankGridPage::sendExport(const char* name) {
+void UIBankGridPage::sendExport(const char* name, bool then_clear) {
     if (!ready() || !WaveX::BankFile::ValidName(name)) {
         setMessage(errorText(BANK_BAD_NAME));
         render();
@@ -734,7 +792,10 @@ void UIBankGridPage::sendExport(const char* name) {
         pending_id_ = read_id_ = request.request_id;
         pending_op_ = BANK_EXPORT;
         pending_at_ = requested_at_ = lv_tick_get();
-        setMessage("Saving the whole set, every Preset and every Voice, as a new Bank...");
+        clear_after_export_ = then_clear;
+        setMessage(then_clear
+                       ? "Saving the whole set as a new Bank, then clearing..."
+                       : "Saving the whole set, every Preset and every Voice, as a new Bank...");
     }
     render();
     UINavigator::instance().refreshSoftkeys();
@@ -747,7 +808,8 @@ void UIBankGridPage::openSheet(Sheet mode) {
     UINavigator::instance().setShift(false);
     NameSheetConfig cfg;
     cfg.initial = "";
-    cfg.placeholder = mode == Sheet::SaveAs     ? "New Bank name for every Project Preset"
+    cfg.placeholder = mode == Sheet::SaveAs || mode == Sheet::SaveAsThenClear
+                          ? "New Bank name for every Project Preset"
                       : mode == Sheet::SaveCopy ? "Name for the copy of this Bank"
                                                 : "Name for a new, empty Bank";
     cfg.accepted = kNameSheetFileChars;
@@ -761,9 +823,18 @@ void UIBankGridPage::openSheet(Sheet mode) {
             const Sheet mode = sheet_mode_;
             sheet_mode_ = Sheet::None;
             nameSheetClose(sheet_);
-            if (mode == Sheet::SaveAs)
-                sendExport(name);
-            else if (mode == Sheet::SaveCopy) {
+            if (mode == Sheet::SaveAs || mode == Sheet::SaveAsThenClear) {
+                if (mode == Sheet::SaveAsThenClear) {
+                    if (!WaveX::BankFile::ValidName(name)) {
+                        setMessage(errorText(BANK_BAD_NAME));  // the question stays open
+                        render();
+                        UINavigator::instance().refreshSoftkeys();
+                        return;
+                    }
+                    confirm_ = Confirm::None;
+                }
+                sendExport(name, mode == Sheet::SaveAsThenClear);
+            } else if (mode == Sheet::SaveCopy) {
                 if (!WaveX::BankFile::ValidName(name)) {
                     setMessage(errorText(BANK_BAD_NAME));
                     render();
@@ -777,10 +848,144 @@ void UIBankGridPage::openSheet(Sheet mode) {
                 sendBankOp(BANK_NEW, name);
         },
         [this] {
+            // Cancelling the name leaves the Clear all question open.
             sheet_mode_ = Sheet::None;
             nameSheetClose(sheet_);
             UINavigator::instance().refreshSoftkeys();
         });
+    UINavigator::instance().refreshSoftkeys();
+}
+
+// Clear all sounds (Stage 8a, decision 23). Three answers are read first: the Daisy's
+// unsaved state (a Project status), and the Voice and Preset counts (page 0 of each Pool
+// carries the whole Pool's count). The Track list comes from the Track bindings.
+void UIBankGridPage::beginClearAll() {
+    if (!ready())
+        return;
+    confirm_ = Confirm::ClearAll;
+    clear_have_ = 0;
+    clear_asked_at_ = lv_tick_get();
+    ProjectOpMessage project;
+    project.request_id = clear_project_id_ = nextId();
+    inter_mcu_send_project_op(project);
+    PoolPageReqMessage voices;
+    voices.request_id = clear_voice_id_ = nextId();
+    inter_mcu_request_pool_page(voices);
+    PresetPageReqMessage presets;
+    presets.request_id = clear_preset_id_ = nextId();
+    inter_mcu_request_preset_page(presets);
+    inter_mcu_request_track_binding(0xFF);
+    bindings_at_ = lv_tick_get();
+    UINavigator::instance().setShift(false);
+    render();
+    UINavigator::instance().refreshSoftkeys();
+}
+void UIBankGridPage::pollClearAll() {
+    if (confirm_ != Confirm::ClearAll || clear_have_ == 7)
+        return;
+    ProjectStatusMessage project;
+    if (!(clear_have_ & 1) && inter_mcu_get_project_status(&project) &&
+        project.request_id == clear_project_id_ && IsValidProjectStatus(project)) {
+        project_ = project;
+        clear_have_ |= 1;
+    }
+    PoolPageMessage voices;
+    if (!(clear_have_ & 2) && inter_mcu_get_pool_page(&voices) &&
+        voices.request_id == clear_voice_id_) {
+        clear_voices_ = voices.count;
+        clear_have_ |= 2;
+    }
+    PresetPageMessage presets;
+    if (!(clear_have_ & 4) && inter_mcu_get_preset_page(&presets) &&
+        presets.request_id == clear_preset_id_) {
+        clear_presets_ = presets.count;
+        clear_have_ |= 4;
+    }
+    if (clear_have_ == 7) {
+        clear_unsaved_ = ClearNeedsUnsavedChoice(project_);
+        UINavigator::instance().refreshSoftkeys();
+    } else if (since(clear_asked_at_) > kClearReadMs) {
+        confirm_ = Confirm::None;
+        clear_have_ = 0;
+        setMessage("Could not read the sounds. Nothing was cleared. Try again.");
+        UINavigator::instance().refreshSoftkeys();
+    }
+}
+bool UIBankGridPage::clearUnsaved() const {
+    return clear_unsaved_;
+}
+void UIBankGridPage::answerClear(ClearChoice choice) {
+    if (!clearAsked())
+        return;
+    switch (ResolveClear(choice, clear_unsaved_)) {
+        case ClearAction::Abort:
+            confirm_ = Confirm::None;
+            clear_have_ = 0;
+            setMessage("Cancelled. The sounds are unchanged.");
+            render();
+            UINavigator::instance().refreshSoftkeys();
+            return;
+        case ClearAction::SaveThenClear:
+            openSheet(Sheet::SaveAsThenClear);  // needs a name; the dialog stays open behind it
+            return;
+        default:
+            sendClear(ResolveClear(choice, clear_unsaved_));
+            return;
+    }
+}
+void UIBankGridPage::sendClear(ClearAction action) {
+    if (!alive_) {
+        setMessage("Audio engine disconnected. Nothing was cleared.");
+        return;
+    }
+    ProjectOpMessage request;
+    request.request_id = nextId();
+    request.op = PROJECT_CLEAR_SOUNDS;
+    request.flags = ProjectFlagsFor(action);
+    confirm_ = Confirm::None;
+    clear_have_ = 0;
+    if (inter_mcu_send_project_op(request) != ESP_OK)
+        setMessage("Link busy. Try again.");
+    else {
+        clear_pending_ = request.request_id;
+        clear_pending_at_ = lv_tick_get();
+        setMessage("Clearing the sounds...");
+    }
+    render();
+    UINavigator::instance().refreshSoftkeys();
+}
+void UIBankGridPage::finishedClear(const ProjectStatusMessage& status) {
+    clear_pending_ = 0;
+    if (status.completed_op == PROJECT_CLEAR_SOUNDS && status.error == PROJECT_OK) {
+        // Both Pools are empty: the cursor's Preset and Voice no longer exist, and the
+        // Pool views re-read (page 0 of each; their own refresh does the rest).
+        clearCurrentPreset();
+        clearCurrentVoice();
+        PoolPageReqMessage voices;
+        voices.request_id = nextId();
+        inter_mcu_request_pool_page(voices);
+        PresetPageReqMessage presets;
+        presets.request_id = nextId();
+        inter_mcu_request_preset_page(presets);
+        inter_mcu_request_track_binding(0xFF);
+        char text[sizeof(message_)];
+        std::snprintf(
+            text,
+            sizeof(text),
+            "Cleared %u Voice%s and %u Preset%s. Every Track is silent. Samples stay loaded.",
+            clear_voices_,
+            clear_voices_ == 1 ? "" : "s",
+            clear_presets_,
+            clear_presets_ == 1 ? "" : "s");
+        setMessage(text);
+    } else if (status.error == PROJECT_UNSAVED) {
+        // The sounds changed after the dialog read them: ask again with what is true now.
+        setMessage(clearErrorText(status.error));
+        beginClearAll();
+        return;
+    } else
+        setMessage(clearErrorText(status.error));
+    render();
     UINavigator::instance().refreshSoftkeys();
 }
 
@@ -826,6 +1031,25 @@ std::array<Softkey, NUM_SOFTKEYS> UIBankGridPage::getSoftkeys() {
         keys[0] = {"Cancel", [this] { nameSheetCancel(sheet_); }};
         keys[5] = {
             "Confirm", [this] { nameSheetConfirm(sheet_); }, true, "", false, SoftkeyRole::Primary};
+        return keys;
+    }
+    if (confirm_ == Confirm::ClearAll) {
+        const bool asked = clearAsked();
+        keys[0] = {"Cancel", [this] { answerClear(ClearChoice::Cancel); }};
+        if (asked && clear_unsaved_)
+            keys[2] = {"Save as Bank...",
+                       [this] { answerClear(ClearChoice::SaveAsBank); },
+                       ready(),
+                       "Waiting for the audio engine"};
+        const bool nothing = asked && !clear_voices_ && !clear_presets_;
+        keys[5] = {"Clear",
+                   [this] { answerClear(ClearChoice::Clear); },
+                   asked && !nothing && ready(),
+                   !asked    ? "Reading the sounds"
+                   : nothing ? "There are no sounds"
+                             : "Waiting for the audio engine",
+                   false,
+                   SoftkeyRole::Destructive};
         return keys;
     }
     if (confirm_ != Confirm::None) {
@@ -920,12 +1144,12 @@ std::array<Softkey, NUM_SOFTKEYS> UIBankGridPage::getShiftedSoftkeys() {
                [this] { beginConfirm(Confirm::ReplaceAll); },
                ready() && status_.loaded,
                "Open a Bank first"};
-    keys[3] = {"Presets", [this] {
-                   if (from_presets_)
-                       UINavigator::instance().pop();
-                   else
-                       UINavigator::instance().openModeTab(UiMode::Preset, modetab::kPresetPresets);
-               }};
+    keys[3] = {"Clear all...",
+               [this] { beginClearAll(); },
+               ready(),
+               "Reading the Bank",
+               false,
+               SoftkeyRole::Destructive};
     keys[4] = {"Clear selection",
                [this] {
                    std::memset(selection_, 0, sizeof(selection_));
@@ -952,7 +1176,10 @@ size_t UIBankGridPage::consoleState(char* out, size_t cap, size_t len) {
     len = AppendKvInt(out, cap, len, "bankvoices", bank_voices_);
     len = AppendKvInt(out, cap, len, "bankallvoices", allVoices_);
     len = AppendKvInt(out, cap, len, "bankconfirm", static_cast<int>(confirm_));
-    len = AppendKvInt(out, cap, len, "bankpending", pending_id_ != 0);
+    len = AppendKvInt(out, cap, len, "bankpending", pending_id_ != 0 || clear_pending_ != 0);
+    len = AppendKvInt(
+        out, cap, len, "bankclear", confirm_ == Confirm::ClearAll ? 1 + clearAsked() : 0);
+    len = AppendKvInt(out, cap, len, "bankclearunsaved", clear_unsaved_);
     len = AppendKvInt(out, cap, len, "bankbusy", valid_ && status_.busy);
     len = AppendKvInt(out, cap, len, "bankerror", status_.error);
     const auto& focused = slots_[focus_];

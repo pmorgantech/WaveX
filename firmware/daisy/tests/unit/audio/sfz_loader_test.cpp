@@ -2332,6 +2332,103 @@ TEST_F(SfzLoaderTest, DirtyStateTracksSoundsAndSequenceEditsAndClearsOnSaveLoadA
     EXPECT_EQ(session.Dirty(), kSequence);
     dirty_transport = nullptr;
 }
+// Stage 8a (decision 23): Clear all sounds empties both Pools and unbinds every Track,
+// leaves every sample loaded, and shows the sounds as unsaved afterwards.
+TEST_F(SfzLoaderTest, ClearSoundsEmptiesBothPoolsUnbindsTracksAndKeepsSamples) {
+    project_stop_allowed = true;
+    ASSERT_TRUE(Load(0));
+    WaveX::Sequencer::PatternExchange exchange;
+    WaveX::Sequencer::SequencerTransport transport;
+    transport.Init(48000, 48);
+    dirty_transport = &transport;
+    MixerControlHandoff mixer;
+    mixer.Init();
+    WaveX::Storage::BankSession bank(
+        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
+    WaveX::Storage::ProjectSession session(
+        memory_,
+        pool_,
+        bank,
+        exchange,
+        mixer,
+        io_.data(),
+        io_.size(),
+        {StopProjectTestVoices, PublishProjectTest, nullptr, nullptr, DirtyTransportToken});
+    constexpr uint8_t kSounds = PROJECT_DIRTY_SOUNDS, kSequence = PROJECT_DIRTY_SEQUENCE;
+    const auto clear = [&](uint32_t id, uint8_t flags, bool external_busy = false) {
+        auto request = ProjectRequest(id, PROJECT_CLEAR_SOUNDS);
+        request.flags = flags;
+        EXPECT_FALSE(session.Request(request, external_busy));  // synchronous: never a job
+        EXPECT_FALSE(session.Busy());
+        EXPECT_EQ(session.Status().completed_request_id, id);
+        EXPECT_EQ(session.Status().completed_op, PROJECT_CLEAR_SOUNDS);
+        return session.Status().error;
+    };
+    const uint16_t sample = SampleId("/kits/a.wav");
+    ASSERT_NE(sample, 0);
+    ASSERT_GT(SfzLoader::WorkingVoices()->Count(), 0);
+    ASSERT_GT(SfzLoader::WorkingPresets()->Count(), 0);
+    ASSERT_TRUE(SfzLoader::TrackLoaded(0));
+    ASSERT_NE(SfzLoader::TrackPresetSlot(0), WaveX::kNoPreset);
+    const uint8_t voices = SfzLoader::WorkingVoices()->Count();
+    const uint8_t presets = SfzLoader::WorkingPresets()->Count();
+    ASSERT_EQ(session.Dirty(), 0);
+    // Unsaved sounds: refused without the discard flag, and nothing changes.
+    auto filter = *SfzLoader::GetVoiceSoundFilter(0);
+    filter.cutoff_hz = 900;
+    ASSERT_TRUE(SfzLoader::SetVoiceSoundFilter(0, filter));
+    EXPECT_EQ(clear(1, 0), PROJECT_UNSAVED);
+    EXPECT_EQ(SfzLoader::WorkingVoices()->Count(), voices);
+    EXPECT_EQ(SfzLoader::WorkingPresets()->Count(), presets);
+    EXPECT_TRUE(SfzLoader::TrackLoaded(0));
+    // Saved sounds: a busy storage owner and an unacknowledged audio stop both refuse.
+    ASSERT_TRUE(session.Request(ProjectRequest(2, PROJECT_SAVE_COPY, "Clearing")));
+    RunProject(session, exchange, transport);
+    ASSERT_EQ(session.Status().error, PROJECT_OK);
+    ASSERT_EQ(session.Dirty(), 0);
+    EXPECT_EQ(clear(3, 0, true), PROJECT_BUSY);
+    project_stop_allowed = false;
+    EXPECT_EQ(clear(4, 0), PROJECT_AUDIO_BUSY);
+    project_stop_allowed = true;
+    EXPECT_EQ(SfzLoader::WorkingVoices()->Count(), voices);
+    EXPECT_TRUE(SfzLoader::TrackLoaded(0));
+    EXPECT_EQ(session.Dirty(), 0);
+    // Clean sounds clear without the flag; Tracks stop through the boundary and the
+    // emptied maps are republished.
+    const unsigned published = project_published;
+    EXPECT_EQ(clear(5, 0), PROJECT_OK);
+    EXPECT_GT(project_published, published);
+    EXPECT_EQ(SfzLoader::WorkingVoices()->Count(), 0);
+    EXPECT_EQ(SfzLoader::WorkingPresets()->Count(), 0);
+    for (uint8_t track = 0; track < 16; ++track) {
+        EXPECT_FALSE(SfzLoader::TrackLoaded(track));
+        EXPECT_EQ(SfzLoader::TrackPresetSlot(track), WaveX::kNoPreset);
+        EXPECT_EQ(SfzLoader::TrackPresetId(track), 0u);
+    }
+    // No sample was unloaded; none has an owner, so each can be unloaded explicitly.
+    const auto* record = pool_.Find(sample);
+    ASSERT_NE(record, nullptr);
+    EXPECT_FALSE(record->voice_owners.Any());
+    EXPECT_TRUE(pool_.Releasable(sample));
+    // The sounds now differ from the last save, and the Track bindings from the sequence's.
+    EXPECT_EQ(session.Status().dirty, kSounds | kSequence);
+    EXPECT_EQ(session.Dirty(), kSounds | kSequence);
+    // The result is retained: repeating the id does not rerun or change it.
+    EXPECT_FALSE(session.Request(ProjectRequest(5, PROJECT_CLEAR_SOUNDS)));
+    EXPECT_EQ(session.Status().error, PROJECT_OK);
+    // Unsaved (the cleared set) is refused again without the flag, accepted with it.
+    EXPECT_EQ(clear(6, 0), PROJECT_UNSAVED);
+    EXPECT_EQ(clear(7, PROJECT_DISCARD_CHANGES), PROJECT_OK);
+    // Load restores everything the save held.
+    auto load = ProjectRequest(8, PROJECT_LOAD, "Clearing");
+    load.flags = PROJECT_DISCARD_CHANGES;
+    ASSERT_TRUE(session.Request(load));
+    RunProject(session, exchange, transport);
+    ASSERT_EQ(session.Status().error, PROJECT_OK);
+    EXPECT_EQ(SfzLoader::WorkingVoices()->Count(), voices);
+    EXPECT_EQ(SfzLoader::WorkingPresets()->Count(), presets);
+    dirty_transport = nullptr;
+}
 TEST_F(SfzLoaderTest, ProjectSessionRequiresAudioAcknowledgementAndRejectsCompetingJobs) {
     project_stop_allowed = false;
     ASSERT_TRUE(Load(0));

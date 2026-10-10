@@ -118,6 +118,19 @@ Sample -> Voice -> Preset -> Track (Pattern rows, Songs, Scenes unchanged)
       only on the main menu itself. The BACK key behaves the same.
     - The device boots onto the main menu, and so does the console `HOME`
       verb. No mode is open there, so all six mode LEDs are off.
+22. **ROM waveforms** (decided by the user 2026-10-10; Stage 8b, not built in
+    8a). Sine, triangle, saw and square are baked into flash, band-limited per
+    octave as looped single cycles. They give Voices 1-4 and Presets 1-4, with
+    Track 1 bound to Preset 1 "Init Saw" at boot. The sample paths are read-only
+    `rom:` paths that are regenerated on load, not stored in a Bank or Project.
+    This replaces the empty boot state that Clear all sounds (23) otherwise
+    leaves.
+23. **Clear all sounds** (decided by the user 2026-10-10; built as Stage 8a).
+    Preset -> Banks, Shift, "Clear all..." empties the Voice Pool and the Preset
+    Pool and unbinds every Track, after a confirmation. If the sounds are unsaved
+    the dialog offers Save as Bank / Clear / Cancel. Samples are not unloaded
+    (Unload stays explicit). The Daisy refuses it while a storage job runs and,
+    without the discard flag, while the sounds are unsaved.
 
 ## What exists today
 
@@ -530,6 +543,37 @@ Daisy change and no `PROTOCOL_VERSION` change.
   `PAGE open <mode>` on the main menu does what touching the card does. The
   HIL helper `home()` waits for `mode=Home`; the new `perform()` is the old
   Play → Perform baseline, and the fixture is now `at_perform`.
+
+### Stage 8a — Clear all sounds (decision 23)
+
+**Built 2026-10-10.** Host tests and both MCU builds; the panel and bench checks are
+open under HV-050 (050m). Protocol 26.
+
+- `PROJECT_CLEAR_SOUNDS` (5) joins `MSG_PROJECT_OP`. It sits in the Project family,
+  not Bank or Pool, because the unsaved-changes digests, `PROJECT_UNSAVED` and
+  `PROJECT_DISCARD_CHANGES` already live there; a Pool op would have needed a second
+  copy of the dirty state. Sizes unchanged (32 / 44 B). It completes synchronously
+  (`ProjectSession::ClearSounds`, no card access): the Project boundary stops every
+  Track, `SfzLoader::ClearAllSounds` unbinds the Tracks and removes every Preset and
+  Voice, and the empty maps are republished. No sample is unloaded.
+- Refusals: `PROJECT_BUSY` (storage job), `PROJECT_AUDIO_BUSY` (stop not
+  acknowledged), `PROJECT_UNSAVED` (unsaved sounds, no flag). Unsaved sequence
+  changes alone do not refuse it. Afterwards the sounds (and the unbound Tracks)
+  read as changed since the last save.
+- Banks page: Shift key 4 "Clear all..." replaces the Shift "Presets" jump, which the
+  tab strip makes redundant (a judgement call; the Banks page header comment and
+  [UI architecture](ui-architecture.md) say so). The dialog reads the Project status
+  and page 0 of each Pool (the page carries the whole Pool's count) before it
+  enables its keys, and times out after 3 s. Save as Bank then clear sends the clear
+  only after the Bank is written, with the discard flag (Save as Bank does not make
+  the Project's digests clean). A `PROJECT_UNSAVED` reply to an unflagged clear
+  re-asks.
+- HIL: `reset_sounds()` now sends the op instead of removing slots one by one;
+  `clear_pool()` / `clear_sounds()` are gone. `test_clear_sounds.py` covers the
+  refusal, Cancel and Clear.
+- Daisy memory against Stage 7e: ITCM, SRAM (AXI) and DTCM unchanged (58,536,
+  494,952, 30,664 B); QSPI 418,776 -> 419,032 B; 76 veneers.
+- Stage 8b (decision 22, ROM waveforms and the boot binding) is recorded, not built.
 
 ## Open decisions
 

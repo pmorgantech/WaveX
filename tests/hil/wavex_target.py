@@ -370,64 +370,6 @@ class Esp32(Target):
             raise TargetError(f"esp32: softkey {label!r} has no geometry")
         return self.tap(*pt)
 
-    def clear_pool(self, mode, tab, prefix, timeout=10.0):
-        """Removes every sound from one Pool page through the real UI.
-
-        `prefix` is the page's STATE key prefix: "preset" (Preset > Presets)
-        or "pool" (Voice > Voices). No wire op can do this from the Daisy
-        console: Remove is identity-checked against a Pool page that only
-        the frontend reads. Returns how many entries were removed.
-        """
-        self.open_mode(mode, tab)
-        st = self.wait_state(timeout=timeout, **{f"{prefix}ready": 1})
-        # The page keeps its mode across tab visits; a test that died in
-        # Assign / Remove must not strand the next one.
-        if st["shift"] == "1":
-            self.key("SHIFT")
-            st = self.wait_state(timeout=timeout, shift="0")
-        if st[f"{prefix}mode"] != "0" and "Cancel" in self.softkeys(st):
-            self.softkey("Cancel", st)
-            st = self.wait_state(timeout=timeout, **{f"{prefix}mode": 0})
-        left = int(st[f"{prefix}count"])
-        removed = 0
-        for slot in range(1, 129):
-            if not left:
-                break
-            self.page("FOCUS", slot)
-            st = self.wait_state(
-                timeout=timeout,
-                **{f"{prefix}ready": 1, f"{prefix}focus": slot},
-            )
-            # An occupied slot offers Assign...; an empty one Import... or
-            # New... (a Quick Voice's name can read back empty).
-            if st.get("sk1") != "Assign...":
-                continue
-            # The Daisy refuses a Remove while a load / card job owns the
-            # pools ("busy"); a dying test can leave one running, so retry.
-            for attempt in range(8):
-                self.key("SHIFT")
-                self.softkey("Remove...", self.wait_state(shift="1"))
-                self.wait_state(timeout=timeout, sk5="Remove")
-                self.softkey("Remove")
-                try:
-                    self.wait_state(
-                        timeout=4.0,
-                        **{f"{prefix}ready": 1, f"{prefix}count": left - 1},
-                    )
-                    break
-                except TargetError:
-                    if attempt == 7:
-                        raise
-                    time.sleep(3.0)
-                    self.page("FOCUS", slot)
-                    self.wait_state(
-                        timeout=timeout,
-                        **{f"{prefix}ready": 1, f"{prefix}focus": slot},
-                    )
-            left -= 1
-            removed += 1
-        return removed
-
     def refresh_softkeys(self):
         """Forces the softkey row to be rebuilt (Shift on, Shift off).
 
@@ -465,16 +407,16 @@ class Esp32(Target):
             time.sleep(1.0)
         raise TargetError("esp32: the recorder did not return to idle")
 
-    def clear_sounds(self, timeout=10.0):
-        """Empties the sound set: every Preset, then every Voice.
-
-        Presets first - a Voice a Preset references cannot go while it is
-        referenced. Tracks that played a removed Preset become empty.
-        """
-        self.discard_take(timeout)
-        self.clear_pool("Preset", "Presets", "preset", timeout)
-        self.clear_pool("Voice", "Voices", "pool", timeout)
-        self.perform()
+    def pools_empty(self, timeout=4.0):
+        """True once the Voice and Preset Pool views both read zero sounds."""
+        try:
+            self.open_mode("Voice", "Voices")
+            self.wait_state(timeout=timeout, poolready=1, poolcount=0)
+            self.open_mode("Preset", "Presets")
+            self.wait_state(timeout=timeout, presetready=1, presetcount=0)
+        except TargetError:
+            return False
+        return True
 
     def open_voice_browser(self, slot=128):
         """Voice > Voices > Import... > From file...: the Voice file browser.
@@ -603,6 +545,34 @@ class Daisy(Target):
         for t in range(16):
             self.set_midi_in(t, t + 1)
 
+    # MSG_PROJECT_OP (protocol.h): PROJECT_CLEAR_SOUNDS empties both Pools and
+    # unbinds every Track (Stage 8a); the flag confirms losing unsaved sounds.
+    MSG_PROJECT_OP = 0x4E
+    PROJECT_CLEAR_SOUNDS = 5
+    PROJECT_DISCARD_CHANGES = 1
+    _clear_ids = iter(range(0x5A000000, 0x5AFFFFFF))
+
+    def clear_all_sounds(self, discard=True):
+        """Sends PROJECT_CLEAR_SOUNDS; returns its request id.
+
+        The Daisy runs it synchronously and replies with MSG_PROJECT_STATUS
+        on the link (the ESP32 reads it on System -> Projects:
+        `projecterror`, `projectop`). With discard=False an unsaved sound
+        set is refused with PROJECT_UNSAVED and nothing changes.
+        """
+        request_id = next(self._clear_ids)
+        flags = self.PROJECT_DISCARD_CHANGES if discard else 0
+        payload = struct.pack(
+            "<IBB2s24s",
+            request_id,
+            self.PROJECT_CLEAR_SOUNDS,
+            flags,
+            b"",
+            b"",
+        )
+        self.msg(self.MSG_PROJECT_OP, payload)
+        return request_id
+
     def load_sample(self, sample_id, path, *, timeout=3.0):
         """MSG_SAMPLE_LOAD: request a resident load without the browser.
 
@@ -715,9 +685,27 @@ def reset_sounds(esp32, daisy, timeout=10.0):
     Binding a sample to a Track makes a Quick Voice and a one-ref bridge
     Preset that own the sample, and Project New keeps the sounds, so
     Daisy.reset_samples() alone can no longer unload anything a previous
-    test bound. Empty every Preset and Voice slot first, then unload.
+    test bound. One confirmed PROJECT_CLEAR_SOUNDS empties every Preset and
+    Voice slot and unbinds every Track (no per-slot removal through the UI);
+    the samples stay resident until they are unloaded here.
     """
-    esp32.clear_sounds(timeout)
+    esp32.discard_take(timeout)
+    deadline = time.monotonic() + max(timeout, 30.0)
+    while True:
+        # The Daisy refuses while a load or card job owns the pools; a
+        # dying test can leave one running, so ask again until it takes.
+        try:
+            daisy.clear_all_sounds(discard=True)
+        except TargetError:
+            pass
+        if esp32.pools_empty() and all(
+            state == "empty" for state in daisy.tracks().values()
+        ):
+            break
+        if time.monotonic() > deadline:
+            raise TargetError("daisy: the sound set did not clear")
+        time.sleep(1.0)
+    esp32.perform()
     daisy.reset_samples()
     deadline = time.monotonic() + max(timeout, 30.0)
     while daisy.samples():

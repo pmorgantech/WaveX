@@ -1,6 +1,6 @@
 # Inter-MCU Protocol — As-Built Wire Specification
 
-**Status**: As-built reference for the live UART framing in `firmware/shared/uart_protocol/uart_protocol.h` and the shared payload catalog in `firmware/shared/spi_protocol/protocol.h` (PROTOCOL_VERSION 25). Historical version references below describe the version at introduction; the current contract lives in `protocol.h`.
+**Status**: As-built reference for the live UART framing in `firmware/shared/uart_protocol/uart_protocol.h` and the shared payload catalog in `firmware/shared/spi_protocol/protocol.h` (PROTOCOL_VERSION 26). Historical version references below describe the version at introduction; the current contract lives in `protocol.h`.
 **Rule**: `protocol.h` is the contract. This document explains it; if they diverge, fix one of them in the same commit that changed the other. Every message type must have a round-trip test in `firmware/shared/tests/`.
 **Supersedes**: the former `communication-protocol.md`, which described an ESP32-S3 / ESP-master / 0xAA-sync design that was never what shipped. Deleted; see git history.
 
@@ -678,6 +678,22 @@ their sizes (32 and 44 bytes). The frontend's Save / Discard / Cancel rule is
 `firmware/shared/spi_protocol/project_flow.hpp`. See [Project persistence](project-persistence.md)
 for lease, stop acknowledgement, commit and failure semantics. Round-trip tests
 cover every operation/error and reject malformed status bounds.
+
+**Protocol 26 (Stage 8a, Clear all sounds).** `PROJECT_CLEAR_SOUNDS` (5) empties the
+Voice Pool and the Preset Pool and unbinds every Track. The name is ignored. It runs
+synchronously in the foreground (no card access): every Track stops through the usual
+audio-stop boundary, the pools are emptied, the empty voice maps and Track bindings are
+republished. No sample is unloaded; the samples lose their Voice owners and so become
+unloadable, and Unload stays an explicit command. The reply is the usual
+`MSG_PROJECT_STATUS` (`completed_op` 5, `error`, and `dirty`, which then shows the sounds
+as changed since the last save). Refusals change nothing: `PROJECT_BUSY` (a Bank,
+Project, sample or card job is running), `PROJECT_AUDIO_BUSY` (the stop was not
+acknowledged) and `PROJECT_UNSAVED` (the sounds have unsaved changes and the request lacks
+`PROJECT_DISCARD_CHANGES`; unsaved sequence changes alone do not refuse it). The
+frontend's dialog rule (Save as Bank / Clear / Cancel) is in `project_flow.hpp`. Sizes are
+unchanged (32 and 44 bytes). Round-trip tests cover the op, the validators and the dialog
+rule; the Daisy session test covers the refusals, the empty pools, the unbound Tracks, the
+resident samples and the dirty bits.
 
 
 ## Project Pattern slots

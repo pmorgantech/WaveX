@@ -34,6 +34,7 @@ Banks from current firmware. The live sets are the 128-slot Preset Pool and the
 - [Save as Bank and Export selected](#save-as-bank-and-export-selected)
 - [Save copy and New](#save-copy-and-new)
 - [Project sounds and editing policy](#project-sounds-and-editing-policy)
+- [Clear all sounds](#clear-all-sounds)
 - [MIDI Program Change: resident Preset slots](#midi-program-change-resident-preset-slots-2026-10-07)
 - [Retired features](#retired-features)
 - [Validation and remaining work](#validation-and-remaining-work)
@@ -324,6 +325,44 @@ workflow requirement. Revisit it when repeated editing demonstrates that cost is
 justified. (The Project's unsaved-changes state is separate: the Daisy compares
 digests of the Pools and the sequence with those taken at the last Project save or
 load.)
+
+## Clear all sounds
+
+Stage 8a (roadmap decision 23). **Preset → Banks → Shift → Clear all...** empties the
+whole sound set: every Preset slot and every Voice slot, with every Track unbound (they
+fall silent). The wire op is `PROJECT_CLEAR_SOUNDS` of `MSG_PROJECT_OP`
+([protocol 26](inter-mcu-protocol.md)); it belongs to the Project family because the
+Daisy's unsaved-changes digests and the `PROJECT_UNSAVED` / `PROJECT_DISCARD_CHANGES`
+rule live there, and the clear reuses them instead of keeping a second copy.
+
+- **Foreground only.** `ProjectSession::ClearSounds` stops every Track through the
+  Project boundary (`StopProjectVoices`), then `SfzLoader::ClearAllSounds` unbinds the
+  Tracks, removes every Preset, removes every Voice and republishes the (empty) voice
+  maps. The audio callback sees only the prepared snapshots published afterwards. A stop
+  that is not acknowledged returns `PROJECT_AUDIO_BUSY` with nothing changed.
+- **Samples stay loaded.** Only the Voice ownership is released, so samples no Voice
+  uses become unloadable. Unload stays an explicit command.
+- **Refusals.** `PROJECT_BUSY` while a Bank, Project, sample-file, recording or card job
+  runs. `PROJECT_UNSAVED` when the sounds digest differs from the last Save, Load or New
+  (`PROJECT_DIRTY_SOUNDS`) and the request does not carry `PROJECT_DISCARD_CHANGES`, so a
+  stale UI cannot lose work. Unsaved sequence changes alone do not refuse it; the Track
+  bindings are cleared as part of the sequence's state.
+- **Dirty bit.** The sounds then differ from the last save, so the Project reads as having
+  unsaved sound changes (and, with the Tracks unbound, sequence changes). A second clear
+  of the empty set therefore asks again; it is a no-op.
+- **Dialog.** The page reads the Project status (the unsaved state) and page 0 of each
+  Pool (which carries the whole Pool's count) and names what is lost, for example
+  "Clear 12 Voices and 9 Presets? Tracks 1-4 go silent." When the sounds are unsaved it
+  offers **Save as Bank... / Clear / Cancel**: Save as Bank asks for a name, writes the
+  whole set through the ordinary Save as Bank, and clears only after the file is written
+  (the clear then carries `PROJECT_DISCARD_CHANGES`, because Save as Bank does not make
+  the Project's digests clean); Clear discards. Otherwise **Clear / Cancel**, and Clear
+  carries no flag, so a stale view is refused and the dialog asks again. Afterwards the
+  cursor's Preset and Voice are dropped and the Pool views re-read.
+- **Tests.** Daisy session test `ClearSoundsEmptiesBothPoolsUnbindsTracksAndKeepsSamples`;
+  wire and dialog-rule tests in `project_protocol_test.cpp`; widget tests in
+  `bank_grid_page_test.cpp`; HIL `tests/hil/test_clear_sounds.py`, whose
+  `reset_sounds()` fixture helper now uses this op. Panel checks: HV-050 (050m).
 
 ## MIDI Program Change: resident Preset slots (2026-10-07)
 

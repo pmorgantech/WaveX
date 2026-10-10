@@ -24,6 +24,8 @@ namespace WaveX::Storage {
 //    outgoing sounds are released and the new ones loaded), then applies the
 //    sequence. A missing or refused Bank, or a failed preflight, changes nothing.
 //  - New clears the sequence and keeps the current sounds.
+//  - Clear sounds (Stage 8a) empties both Pools and unbinds every Track, keeping the
+//    sequence and every loaded sample; the sounds then show as unsaved.
 // The Daisy owns the unsaved-changes state: Status().dirty compares digests of the
 // sounds and of the sequence with those taken at the last Save / Load / New.
 class ProjectSession {
@@ -47,9 +49,11 @@ class ProjectSession {
                    Boundary);
     ~ProjectSession();  // caller must drain any callback-owned exchange first
     // PROJECT_GET, PROJECT_SAVE_COPY (a new name), PROJECT_SAVE (overwrite the current
-    // name), PROJECT_LOAD and PROJECT_NEW. Load / New refuse with PROJECT_UNSAVED
-    // when changes would be lost and the request does not carry
-    // PROJECT_DISCARD_CHANGES.
+    // name), PROJECT_LOAD, PROJECT_NEW and PROJECT_CLEAR_SOUNDS. Load / New refuse with
+    // PROJECT_UNSAVED when changes would be lost and the request does not carry
+    // PROJECT_DISCARD_CHANGES; Clear sounds does so when the sounds are unsaved. Clear
+    // sounds (Stage 8a) runs synchronously inside this call: it returns false like a
+    // refusal and the outcome is in Status() (completed_op, error, dirty).
     bool Request(const Protocol::ProjectOpMessage&, bool external_busy = false);
     bool RequestPattern(const Protocol::SeqSlotOpMessage&, bool external_busy = false);
     bool RequestSong(const Protocol::SeqSongOpMessage&, bool external_busy = false);
@@ -119,6 +123,7 @@ class ProjectSession {
     uint32_t SoundsToken() const;
     uint32_t SequenceToken() const;
     void ApplyTracksAndSequence();
+    void ClearSounds();
     bool Allocate(uint32_t bytes, wxsamp_t&, void**);
     uint8_t FileError() const;
     uint8_t BankError(uint8_t error) const;

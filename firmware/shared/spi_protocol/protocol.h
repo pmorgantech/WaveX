@@ -129,7 +129,15 @@ namespace Protocol {
 //     Presets do not name; with it an Add may select no Preset) and
 //     MSG_BANK_IMPORT_RESULT appends `voices_skipped`, the Bank Voices the
 //     import did not bring (152 -> 156 B).
-static const uint32_t PROTOCOL_VERSION = 25;
+// 26: Stage 8a of the Voice/Preset roadmap (decision 23). MSG_PROJECT_OP gains
+//     PROJECT_CLEAR_SOUNDS (5): empty every Preset slot and every Voice slot and
+//     unbind every Track, with the Tracks stopped through the usual boundary. It
+//     completes synchronously (no card access), unloads no sample, and is refused
+//     with PROJECT_BUSY while any storage job runs and with PROJECT_UNSAVED when the
+//     sounds hold unsaved changes and the request lacks PROJECT_DISCARD_CHANGES.
+//     The result is the usual MSG_PROJECT_STATUS (`completed_op` 5, `error`,
+//     `dirty`); sizes are unchanged (32 / 44 B).
+static const uint32_t PROTOCOL_VERSION = 26;
 
 // A Voice address (Stage 7a): the Voice Pool slot and the boot-scoped id of the
 // Voice the sender last saw there. Mutations also carry the expected revision.
@@ -2368,7 +2376,11 @@ enum ProjectOpCode : uint8_t {
     PROJECT_SAVE_COPY = 1,
     PROJECT_LOAD = 2,
     PROJECT_NEW = 3,
-    PROJECT_SAVE = 4  // overwrite the current Project (its own name) atomically
+    PROJECT_SAVE = 4,  // overwrite the current Project (its own name) atomically
+    // Empty the Voice Pool and the Preset Pool and unbind every Track (Stage 8a). The
+    // name is ignored. Synchronous; samples stay loaded. Needs PROJECT_DISCARD_CHANGES
+    // when the sounds are unsaved (otherwise PROJECT_UNSAVED).
+    PROJECT_CLEAR_SOUNDS = 5
 };
 enum ProjectError : uint8_t {
     PROJECT_OK = 0,
@@ -2383,7 +2395,7 @@ enum ProjectError : uint8_t {
     PROJECT_NO_MEMORY,
     PROJECT_DEPENDENCY,
     PROJECT_AUDIO_BUSY,
-    PROJECT_UNSAVED,         // Load / New would lose unsaved work and was not confirmed
+    PROJECT_UNSAVED,         // Load / New / Clear sounds would lose unsaved work, not confirmed
     PROJECT_SOUNDS_MISSING,  // the Project folder has no sounds Bank
     PROJECT_SOUNDS_REFUSED,  // the sounds Bank is invalid or from an older WaveX version
     PROJECT_PARTIAL          // sounds were replaced but some Voices or sample edits failed
@@ -2395,7 +2407,7 @@ constexpr size_t PROJECT_NAME_BYTES = 24;
 struct ProjectOpMessage {
     uint32_t request_id = 0;
     uint8_t op = PROJECT_GET;
-    uint8_t flags = 0;  // PROJECT_DISCARD_CHANGES on Load / New
+    uint8_t flags = 0;  // PROJECT_DISCARD_CHANGES on Load / New / Clear sounds
     uint8_t reserved[2]{};
     char name[PROJECT_NAME_BYTES]{};
 } __attribute__((packed));
@@ -2416,7 +2428,7 @@ struct ProjectStatusMessage {
 static_assert(sizeof(ProjectOpMessage) == 32 && sizeof(ProjectStatusMessage) == 44,
               "Project wire sizes");
 inline bool IsValidProjectOp(const ProjectOpMessage& m) {
-    return m.request_id && m.op <= PROJECT_SAVE && !(m.flags & ~PROJECT_DISCARD_CHANGES) &&
+    return m.request_id && m.op <= PROJECT_CLEAR_SOUNDS && !(m.flags & ~PROJECT_DISCARD_CHANGES) &&
            !m.reserved[0] &&
            !m.reserved[1];  // file-name rules are checked by the transaction owner
 }
@@ -2425,8 +2437,8 @@ inline bool IsValidProjectStatus(const ProjectStatusMessage& m) {
     for (char c: m.name)
         terminated |= c == 0;
     return m.request_id && m.busy <= 1 && m.error <= PROJECT_PARTIAL &&
-           m.active_op <= PROJECT_SAVE && m.completed_op <= PROJECT_SAVE && m.progress <= 100 &&
-           (m.failed_track == 0xff || m.failed_track < 16) &&
+           m.active_op <= PROJECT_CLEAR_SOUNDS && m.completed_op <= PROJECT_CLEAR_SOUNDS &&
+           m.progress <= 100 && (m.failed_track == 0xff || m.failed_track < 16) &&
            !(m.dirty & ~(PROJECT_DIRTY_SOUNDS | PROJECT_DIRTY_SEQUENCE)) && !m.reserved &&
            terminated &&
            (m.busy ? m.active_request_id != 0 && m.active_op != PROJECT_GET

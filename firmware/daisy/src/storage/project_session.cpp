@@ -141,9 +141,10 @@ bool ProjectSession::Request(const ProjectOpMessage& request, bool external_busy
     if (Busy() || bank_.Busy() || external_busy || exchange_.state() != Exchange::State::Idle)
         return reject(PROJECT_BUSY);
     request_ = request;
-    if (request.op == PROJECT_NEW)
+    if (request.op == PROJECT_NEW || request.op == PROJECT_CLEAR_SOUNDS)
         request_.name[0] = 0;
-    if (request.op != PROJECT_NEW && !PatternFile::ValidName(request.name))
+    if (request.op != PROJECT_NEW && request.op != PROJECT_CLEAR_SOUNDS &&
+        !PatternFile::ValidName(request.name))
         return reject(PROJECT_BAD_NAME);
     // Save overwrites the Project the session is: only its own name is accepted.
     if (request.op == PROJECT_SAVE &&
@@ -153,6 +154,13 @@ bool ProjectSession::Request(const ProjectOpMessage& request, bool external_busy
     if ((request.op == PROJECT_LOAD || request.op == PROJECT_NEW) &&
         !(request.flags & PROJECT_DISCARD_CHANGES) && status_.dirty)
         return reject(PROJECT_UNSAVED);
+    // Clear all sounds drops the sounds only, so only unsaved sounds need an answer.
+    if (request.op == PROJECT_CLEAR_SOUNDS) {
+        if (!(request.flags & PROJECT_DISCARD_CHANGES) && (status_.dirty & PROJECT_DIRTY_SOUNDS))
+            return reject(PROJECT_UNSAVED);
+        ClearSounds();
+        return false;  // synchronous: the status carries the outcome, no job is running
+    }
     status_.busy = 1;
     status_.active_request_id = request.request_id;
     status_.active_op = request.op;
@@ -167,6 +175,22 @@ bool ProjectSession::Request(const ProjectOpMessage& request, bool external_busy
         std::snprintf(directory_, sizeof(directory_), "0:/wavex/projects/%s", request_.name);
     phase_ = Phase::Allocate;
     return true;
+}
+// Stage 8a (decision 23): foreground only, no card access. Every Track stops through the
+// usual boundary before anything changes; the callback then sees only the republished
+// (empty) voice maps. Samples stay loaded: Unload is the user's explicit choice.
+void ProjectSession::ClearSounds() {
+    uint8_t error = PROJECT_OK;
+    if (!boundary_.stop_voices || !boundary_.stop_voices())
+        error = PROJECT_AUDIO_BUSY;
+    else if (!SfzLoader::ClearAllSounds(pool_))
+        error = SfzLoader::Busy() ? PROJECT_BUSY : PROJECT_NO_MEMORY;
+    if (boundary_.publish)
+        boundary_.publish();  // the emptied maps, or the stopped Tracks' maps on a refusal
+    status_.completed_request_id = request_.request_id;
+    status_.completed_op = PROJECT_CLEAR_SOUNDS;
+    status_.error = error;
+    RefreshDirty();  // the sounds (and the Track bindings) now differ from the last save
 }
 uint8_t ProjectSession::FileError() const {
     switch (file_.Status()) {

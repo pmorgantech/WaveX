@@ -128,7 +128,7 @@ Use Passed or Failed after recording the corresponding evidence.
 | HV-040 | Scene storage and menu | Partial | Recall/cancel HIL and short four-stereo DWT pass; listening, physical controls, persistence and full-load gates open |
 | HV-043 | Resident sampler capture and Held playback | Partial | Selected EII HIL and matched DWT recorded; physical/listening, recovery and complete loaded acceptance open |
 | HV-049 | Kit steps and the pads x steps grid | Pending | Stage 4 host tests and firmware builds only; two-board HIL not run |
-| HV-050 | Presets: flattened keys, layers, Program Change, Bank 4.0, Project 4.0, the global cursor and mode and tab navigation | Pending | Stage 6a-7d host tests and firmware builds only; two-board HIL, panel navigation and callback scan cost not run |
+| HV-050 | Presets: flattened keys, layers, Program Change, Bank 4.0, Project 4.0, the global cursor and mode and tab navigation | Pending | Stage 6a-8a host tests and firmware builds only; two-board HIL, panel navigation and callback scan cost not run |
 
 ### Cross-cutting validation inventory
 
@@ -6191,3 +6191,21 @@ editor (host-tested, see 050g); steps b-e can use them or send `MSG_PRESET_OP` /
   Back. On the panel, check that the 52 px Home and Back icons are easy to hit
   beside the Shift chip, and that Voice (nine tabs) still shows the Track and
   Voice chips with the strip scrolling.
+- [ ] **050m — Clear all sounds (Stage 8a):** with Voices and Presets in the pools,
+  Tracks bound and a sample edit not yet saved, open Preset -> Banks, press Shift and
+  **Clear all...**. **Pass:** a confirmation names the Voice and Preset counts and the
+  Tracks that go silent, offers Save as Bank... / Clear / Cancel, and uses the
+  destructive style on Clear; the Back icon and BACK key behave as on any dialog and
+  there is no Back softkey. Cancel changes nothing. Hold a note on Track 1 (or run the
+  sequencer), then Clear. **Pass:** the note stops without a hang or click beyond the
+  usual note-off, every Track is silent and reads unbound on Sequence -> Tracks, the
+  Voices and Presets tabs are empty, the cursor chips drop the Preset and Voice, loaded
+  samples remain on Sample -> Samples (unload each explicitly), the Project line reads
+  as having unsaved changes, and playing the pads or MIDI input makes no sound.
+  Save as Bank... from the dialog, name it, and confirm the new Bank holds the set and
+  the pools are cleared only after the write finished; with the card full or removed,
+  **Pass:** nothing is cleared. Save the Project, then open the dialog again.
+  **Pass:** it offers Clear / Cancel only. Press Clear during a Bank import and a
+  Project save. **Pass:** it is refused as busy and nothing changes. Record the time to
+  clear a full pool and any audible artefact. HIL: `tests/hil/test_clear_sounds.py`
+  (not run on the bench until this step).

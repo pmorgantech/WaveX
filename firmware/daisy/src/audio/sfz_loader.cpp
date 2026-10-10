@@ -3020,6 +3020,25 @@ bool ClearWorkingSet(SamplePool& pool,
         PublishModSlots(track);
     return true;
 }
+bool ClearAllSounds(SamplePool& pool) {
+    if (Busy() || s_project_bank || !s_bank->HasPresets())
+        return false;
+    for (uint8_t track = 0; track < kNumTracks; ++track)
+        s_bank->Assign(track, 0);
+    auto& presets = s_bank->Presets();
+    for (uint8_t slot = 0; slot < PresetPool::kCapacity; ++slot)
+        if (const uint32_t id = presets.At(slot).id)
+            presets.Remove(id);
+    auto& voices = s_bank->Voices();
+    for (uint8_t slot = 0; slot < VoicePool::kCapacity; ++slot)
+        if (const uint32_t id = voices.At(slot).id)
+            voices.Remove(id);
+    ApplyAllSoundUndo();
+    RefreshOwnership(pool);
+    for (uint8_t track = 0; track < kNumTracks; ++track)
+        PublishModSlots(track);
+    return true;
+}
 void ReleaseUnownedSamples(SamplePool& pool,
                            SampleMemMgr& memory,
                            const uint32_t* keep,

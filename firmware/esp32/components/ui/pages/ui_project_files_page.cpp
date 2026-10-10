@@ -472,6 +472,7 @@ size_t UIProjectFilesPage::consoleState(char* out, size_t cap, size_t len) {
     len = AppendKvInt(out, cap, len, "projectbusy", status_.busy);
     len = AppendKvInt(out, cap, len, "projectpending", pending_id_ != 0);
     len = AppendKvInt(out, cap, len, "projecterror", status_.error);
+    len = AppendKvInt(out, cap, len, "projectop", status_.completed_op);
     len = AppendKvInt(out, cap, len, "projectconfirm", confirm_);
     len = AppendKvInt(out, cap, len, "projectunsaved", unsaved_);
     len = AppendKvInt(out, cap, len, "projectdirty", valid_ ? status_.dirty : 0);

@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "inter_mcu.h"
+#include "ui/current_cursor.h"
 #include "ui/ui_bank_browser_page.h"
 #include "ui/ui_bank_grid_page.h"
 #include "ui/ui_navigator.h"
@@ -33,6 +34,11 @@ std::vector<BankExportMessage> exports;
 BankImportResultMessage result;
 bool result_ready = false;
 TrackBindingMessage bindings[16];
+// Clear all sounds (Stage 8a): the Project status, the Pool counts and the ops sent.
+ProjectStatusMessage project_status;
+std::vector<ProjectOpMessage> project_ops;
+uint8_t voice_count = 0, preset_count = 0;
+uint32_t pool_request = 0, preset_request = 0;
 uint32_t Tick() {
     return ticks;
 }
@@ -134,6 +140,13 @@ class BankGridPageTest : public ::testing::Test {
         bindings[9].preset_slot = 60;  // a slot the Bank has no Preset for
         bindings[9].preset_id = 42;
         bindings[9].preset_revision = 1;
+        project_status = {};
+        project_ops.clear();
+        voice_count = 12;
+        preset_count = 9;
+        pool_request = preset_request = 0;
+        wavex_ui::clearCurrentPreset();
+        wavex_ui::clearCurrentVoice();
         wavex_ui::presets_opened = 0;
         page = std::make_shared<wavex_ui::UIBankGridPage>();
         wavex_ui::UINavigator::instance().push(page);
@@ -190,6 +203,36 @@ bool inter_mcu_get_bank_status(BankStatusMessage* out) {
     out->preset_type = bank_type[query.slot];
     out->preset_refs = bank_refs[query.slot];
     return true;
+}
+esp_err_t inter_mcu_send_project_op(const ProjectOpMessage& request) {
+    project_ops.push_back(request);
+    if (request.op == PROJECT_GET)
+        project_status.request_id = request.request_id;
+    return ESP_OK;
+}
+bool inter_mcu_get_project_status(ProjectStatusMessage* out) {
+    *out = project_status;
+    return project_status.request_id != 0;
+}
+esp_err_t inter_mcu_request_pool_page(const PoolPageReqMessage& request) {
+    pool_request = request.request_id;
+    return ESP_OK;
+}
+bool inter_mcu_get_pool_page(PoolPageMessage* out) {
+    *out = PoolPageMessage{};
+    out->request_id = pool_request;
+    out->count = voice_count;
+    return pool_request != 0;
+}
+esp_err_t inter_mcu_request_preset_page(const PresetPageReqMessage& request) {
+    preset_request = request.request_id;
+    return ESP_OK;
+}
+bool inter_mcu_get_preset_page(PresetPageMessage* out) {
+    *out = PresetPageMessage{};
+    out->request_id = preset_request;
+    out->count = preset_count;
+    return preset_request != 0;
 }
 esp_err_t inter_mcu_send_bank_import(const BankImportMessage& request) {
     imports.push_back(request);
@@ -478,7 +521,7 @@ TEST_F(BankGridPageTest, ImportModeSurfacesAStalePresetSlotWithoutReadingAResult
     wavex_ui::UINavigator::instance().pop();
 }
 
-TEST_F(BankGridPageTest, EncoderCrossesPagesAndThePresetsKeyOpensThePresetsPage) {
+TEST_F(BankGridPageTest, EncoderCrossesPages) {
     for (int i = 0; i < 17; ++i)
         page->onInput(wavex_ui::InputEvent{wavex_ui::InputType::EncoderRight, 0});
     Advance(10);
@@ -486,16 +529,6 @@ TEST_F(BankGridPageTest, EncoderCrossesPagesAndThePresetsKeyOpensThePresetsPage)
     EXPECT_NE(State().find("bankfocus=18"), std::string::npos);
     page->onInput(wavex_ui::InputEvent{wavex_ui::InputType::ButtonPress, 0});
     EXPECT_NE(State().find("bankselected=1"), std::string::npos);
-    // Shift > Presets goes to the Preset mode's Presets tab.
-    wavex_ui::UINavigator::instance().setModeFactory(wavex_ui::UiMode::Preset, [] {
-        ++wavex_ui::presets_opened;
-        return std::make_shared<Root>();
-    });
-    Press(3, true);
-    EXPECT_EQ(wavex_ui::presets_opened, 1u);
-    EXPECT_EQ(wavex_ui::UINavigator::instance().activeMode(), wavex_ui::UiMode::Preset);
-    page = std::make_shared<wavex_ui::UIBankGridPage>();
-    wavex_ui::UINavigator::instance().push(page);  // TearDown pops it
 }
 
 // Bank 4.0: Voices no selected Preset names stay in the Bank unless asked for, and the
@@ -574,4 +607,134 @@ TEST_F(BankGridPageTest, NoBackSoftkeyOnEitherRow) {
         EXPECT_NE(key.label, "Back");
     for (const auto& key: page->getShiftedSoftkeys())
         EXPECT_NE(key.label, "Back");
+}
+
+// Clear all sounds (Stage 8a, decision 23).
+TEST_F(BankGridPageTest, ClearAllNamesWhatIsLostAndSendsAClearWithoutTheDiscardFlag) {
+    auto keys = page->getShiftedSoftkeys();
+    EXPECT_EQ(keys[3].label, "Clear all...");
+    EXPECT_EQ(keys[3].role, wavex_ui::SoftkeyRole::Destructive);
+    wavex_ui::setCurrentPreset({3, 31, "Pad"}, {5, 51, "Saw"});
+    ASSERT_TRUE(wavex_ui::getCurrentPreset().valid());
+    Press(3, true);
+    ASSERT_EQ(project_ops.size(), 1u);  // the Project status read
+    EXPECT_EQ(project_ops[0].op, PROJECT_GET);
+    Advance(5);  // the counts and the status arrive
+    EXPECT_NE(State().find("bankclear=2"), std::string::npos) << State();
+    const std::string will = State();
+    EXPECT_NE(will.find("Clear_12_Voices_and_9_Presets?_Tracks_2,_7,_10_go_silent."),
+              std::string::npos)
+        << will;
+    // Saved sounds: Clear / Cancel only, no Back, no Save as Bank.
+    keys = page->getSoftkeys();
+    EXPECT_EQ(keys[0].label, "Cancel");
+    EXPECT_TRUE(keys[2].label.empty());
+    EXPECT_EQ(keys[5].label, "Clear");
+    EXPECT_TRUE(keys[5].enabled);
+    EXPECT_EQ(keys[5].role, wavex_ui::SoftkeyRole::Destructive);
+    for (const auto& key: keys)
+        EXPECT_NE(key.label, "Back");
+    Preview("WAVEX_BANK_CLEAR_PREVIEW");
+    Press(5);
+    ASSERT_EQ(project_ops.size(), 2u);
+    EXPECT_EQ(project_ops[1].op, PROJECT_CLEAR_SOUNDS);
+    EXPECT_EQ(project_ops[1].flags, 0);  // nothing to lose: a stale view is refused
+    EXPECT_NE(State().find("bankpending=1"), std::string::npos);
+    EXPECT_FALSE(page->getSoftkeys()[5].enabled || page->getSoftkeys()[3].enabled);
+    // The Daisy confirms: the cursor's Preset and Voice are gone, and the pools re-read.
+    const uint32_t before = pool_request;
+    project_status.completed_request_id = project_ops[1].request_id;
+    project_status.completed_op = PROJECT_CLEAR_SOUNDS;
+    project_status.error = PROJECT_OK;
+    Advance(5);
+    EXPECT_FALSE(wavex_ui::getCurrentPreset().valid());
+    EXPECT_FALSE(wavex_ui::getCurrentVoice().valid());
+    EXPECT_NE(pool_request, before);
+    EXPECT_NE(State().find("bankpending=0"), std::string::npos);
+    EXPECT_NE(State().find("bankmsg=Cleared_12_Voices_and_9_Presets."), std::string::npos)
+        << State();
+    EXPECT_EQ(project_ops.size(), 2u);  // never replayed
+}
+TEST_F(BankGridPageTest, ClearAllOffersSaveAsBankClearOrCancelWhenTheSoundsAreUnsaved) {
+    project_status.dirty = PROJECT_DIRTY_SOUNDS;
+    Press(3, true);
+    Advance(5);
+    auto keys = page->getSoftkeys();
+    EXPECT_EQ(keys[0].label, "Cancel");
+    EXPECT_EQ(keys[2].label, "Save as Bank...");
+    EXPECT_EQ(keys[5].label, "Clear");
+    EXPECT_NE(State().find("unsaved_changes"), std::string::npos) << State();
+    // Clear here is a deliberate discard.
+    Press(5);
+    ASSERT_EQ(project_ops.size(), 2u);
+    EXPECT_EQ(project_ops[1].op, PROJECT_CLEAR_SOUNDS);
+    EXPECT_EQ(project_ops[1].flags, PROJECT_DISCARD_CHANGES);
+}
+TEST_F(BankGridPageTest, UnsavedSequenceChangesAloneDoNotAskToSaveTheSounds) {
+    project_status.dirty = PROJECT_DIRTY_SEQUENCE;
+    Press(3, true);
+    Advance(5);
+    EXPECT_TRUE(page->getSoftkeys()[2].label.empty());
+    Press(5);
+    EXPECT_EQ(project_ops[1].flags, 0);
+}
+TEST_F(BankGridPageTest, ClearAllSaveAsBankSavesThenClearsOnlyAfterTheFileIsWritten) {
+    project_status.dirty = PROJECT_DIRTY_SOUNDS;
+    Press(3, true);
+    Advance(5);
+    Press(2);  // Save as Bank...
+    char reply[16];
+    ASSERT_TRUE(page->consoleCommand("NAME Before clear", reply, sizeof(reply)));
+    Press(5);  // sheet Confirm
+    ASSERT_EQ(exports.size(), 1u);
+    EXPECT_STREQ(exports[0].name, "Before clear");
+    EXPECT_EQ(project_ops.size(), 1u);  // not cleared yet
+    Complete();
+    Advance(5);
+    ASSERT_EQ(project_ops.size(), 2u);
+    EXPECT_EQ(project_ops[1].op, PROJECT_CLEAR_SOUNDS);
+    EXPECT_EQ(project_ops[1].flags, PROJECT_DISCARD_CHANGES);  // the sounds are saved now
+}
+TEST_F(BankGridPageTest, ClearAllNeverClearsWhenTheBankSaveFails) {
+    project_status.dirty = PROJECT_DIRTY_SOUNDS;
+    Press(3, true);
+    Advance(5);
+    Press(2);
+    char reply[16];
+    ASSERT_TRUE(page->consoleCommand("NAME Full card", reply, sizeof(reply)));
+    Press(5);
+    Complete(BANK_NO_SPACE);
+    Advance(5);
+    EXPECT_EQ(project_ops.size(), 1u);
+    EXPECT_NE(State().find("so_nothing_was_cleared"), std::string::npos) << State();
+}
+TEST_F(BankGridPageTest, ClearAllCancelLeavesEverythingAndAnEmptyPoolOffersNoClear) {
+    Press(3, true);
+    Advance(5);
+    Press(0);  // Cancel
+    EXPECT_EQ(project_ops.size(), 1u);
+    EXPECT_NE(State().find("bankclear=0"), std::string::npos);
+    EXPECT_NE(State().find("Cancelled."), std::string::npos);
+    voice_count = preset_count = 0;
+    Press(3, true);
+    Advance(5);
+    EXPECT_FALSE(page->getSoftkeys()[5].enabled);  // nothing to clear
+    Press(0);
+    EXPECT_EQ(project_ops.size(), 2u);  // only the second read
+}
+TEST_F(BankGridPageTest, ClearAllAsksAgainWhenTheDaisyFindsNewUnsavedChanges) {
+    Press(3, true);
+    Advance(5);
+    Press(5);  // clean when read, no flag
+    ASSERT_EQ(project_ops.size(), 2u);
+    project_status.completed_request_id = project_ops[1].request_id;
+    project_status.completed_op = PROJECT_CLEAR_SOUNDS;
+    project_status.error = PROJECT_UNSAVED;
+    project_status.dirty = PROJECT_DIRTY_SOUNDS;
+    Advance(5);
+    // Nothing was cleared; the question is back with the unsaved choice.
+    EXPECT_EQ(project_ops.size(), 3u);
+    EXPECT_EQ(project_ops[2].op, PROJECT_GET);
+    Advance(5);
+    EXPECT_EQ(page->getSoftkeys()[2].label, "Save as Bank...");
 }

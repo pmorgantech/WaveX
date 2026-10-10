@@ -128,6 +128,12 @@ bool ClearWorkingSet(SamplePool& pool,
                      const uint32_t* keep,
                      uint16_t keep_count,
                      uint8_t (&track_slots)[kNumTracks]);
+// Clear all sounds (Voice/Preset roadmap Stage 8a, decision 23): unbinds every Track,
+// then empties every Preset slot and every Voice slot. Every Track must already be
+// stopped and no load active; false (nothing changed) otherwise. Samples stay
+// resident: only their Voice ownership is released, so those no Voice uses become
+// Releasable() and Unload remains the user's explicit choice.
+bool ClearAllSounds(SamplePool& pool);
 void ReleaseUnownedSamples(SamplePool& pool,
                            SampleMemMgr& memory,
                            const uint32_t* keep,

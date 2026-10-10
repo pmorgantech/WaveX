@@ -2020,7 +2020,7 @@ void inter_mcu_store_project_status(const WaveX::Protocol::ProjectStatusMessage&
     using namespace WaveX::Protocol;
     if (!IsValidProjectStatus(status))
         return;
-    bool reset_samples = false;
+    bool reset_samples = false, sounds_cleared = false;
     taskENTER_CRITICAL(&s_project_lock);
     s_project_status = status;
     s_project_valid = true;
@@ -2030,8 +2030,17 @@ void inter_mcu_store_project_status(const WaveX::Protocol::ProjectStatusMessage&
         s_project_reset_completion = status.completed_request_id;
         reset_samples = true;
         wavex_ui::mixerSolo.RequestReset();  // atomic intent; UI consumes it, no LVGL on comm task
+    } else if (status.completed_request_id &&
+               status.completed_request_id != s_project_reset_completion &&
+               status.error == PROJECT_OK && status.completed_op == PROJECT_CLEAR_SOUNDS) {
+        // Clear all sounds: every Voice and Preset is gone, so views that read the Pools
+        // re-ask. No sample was unloaded, so the sample caches stay valid.
+        s_project_reset_completion = status.completed_request_id;
+        sounds_cleared = true;
     }
     taskEXIT_CRITICAL(&s_project_lock);
+    if (sounds_cleared)
+        s_pool_revision.fetch_add(1, std::memory_order_relaxed);
     if (reset_samples) {
         // A retained PCM id can now have different Project-owned markers.
         // Invalidate display caches after commit; each view requests fresh data.

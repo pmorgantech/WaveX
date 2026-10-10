@@ -13,6 +13,19 @@ versioning and release process.
 
 ### Added
 
+- Clear all sounds (Voice/Preset Stage 8a, roadmap decision 23): Preset -> Banks,
+  Shift, **Clear all...** empties the Voice Pool and the Preset Pool and unbinds
+  every Track, after a confirmation that names the Voice and Preset counts and the
+  Tracks that go silent. Unsaved sounds offer Save as Bank / Clear / Cancel; Save as
+  Bank writes the whole set and clears only after the file exists. Samples stay
+  loaded (Unload is still explicit). The Daisy runs it as the new `PROJECT_CLEAR_SOUNDS`
+  op of `MSG_PROJECT_OP` (protocol 26, sizes unchanged), through the Project's
+  unsaved-changes digests: it is refused with `PROJECT_UNSAVED` unless
+  `PROJECT_DISCARD_CHANGES` is sent when the sounds are unsaved, and with
+  `PROJECT_BUSY` while a storage job runs. The Shift > Presets key on the Banks
+  grid moved out (the tab strip reaches it). The HIL `reset_sounds()` helper now uses
+  the op instead of removing slots one by one, and `test_clear_sounds.py` covers it.
+
 - Main menu and Home icon (Voice/Preset Stage 7e): the device now boots onto a
   main menu of six cards, Sample, Voice, Preset, Sequence, System and Play,
   mirroring the mode keys. Each card shows the mode's tab names and the cursor
