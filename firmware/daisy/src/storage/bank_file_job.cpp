@@ -5,6 +5,7 @@
 #include "bss_static.hpp"
 #include "card_space.hpp"
 #include <cstdio>
+#include <cstring>
 
 namespace WaveX::Storage {
 namespace {
@@ -40,7 +41,7 @@ bool BankFileJob::Begin(const char* name) {
     flat_zone_ = 0;
     slot_ = 0;
     read_entry_ = 0;
-    compose_ = false;
+    compose_ = keep_temp_ = false;
     composed_preset_ = composed_voice_ = -1;
     io_failed_ = saving_ = with_samples_ = sample_input_open_ = sample_output_open_ = false;
     index_known_ = false;
@@ -83,7 +84,19 @@ bool BankFileJob::SaveCopy(const char* name,
         phase_ = Phase::Prepare;
     return true;
 }
-bool BankFileJob::Compose(const char* name, uint32_t request_id) {
+namespace {
+// What admission reserves for a composed Bank: a Preset record each and a typical
+// Voice (a few KiB) with generous headroom. The real size is known only per append.
+uint32_t ComposeEstimate(uint16_t presets, uint16_t voices) {
+    const uint64_t bytes = 64ull + presets * (8ull + BankFile::kPresetChunkBytes) +
+                           voices * (8ull + BankFile::kVoicePrefixBytes + 32ull * 1024);
+    return bytes > BankFile::kMaxFileBytes ? BankFile::kMaxFileBytes : static_cast<uint32_t>(bytes);
+}
+}  // namespace
+bool BankFileJob::Compose(const char* name,
+                          uint32_t request_id,
+                          uint16_t presets,
+                          uint16_t voices) {
     if (Busy())
         return false;
     if (!request_id) {
@@ -98,10 +111,30 @@ bool BankFileJob::Compose(const char* name, uint32_t request_id) {
                   "0:/wavex/banks/.%s-%08lx.tmp",
                   name_,
                   static_cast<unsigned long>(request_id));
-    bytes_ = BankFile::kMaxFileBytes;
+    bytes_ = ComposeEstimate(presets, voices);
     phase_ = Phase::CheckSpace;
     return true;
 }
+bool BankFileJob::ComposeAt(const char* temporary,
+                            const char* name,
+                            uint32_t request_id,
+                            uint16_t presets,
+                            uint16_t voices) {
+    if (Busy())
+        return false;
+    if (!request_id || !temporary || std::strlen(temporary) >= sizeof(temporary_)) {
+        result_ = Result::Invalid;
+        return false;
+    }
+    if (!Begin(name))
+        return false;
+    saving_ = compose_ = keep_temp_ = true;
+    std::snprintf(temporary_, sizeof(temporary_), "%s", temporary);
+    bytes_ = ComposeEstimate(presets, voices);
+    phase_ = Phase::CheckSpace;
+    return true;
+}
+
 bool BankFileJob::AppendPreset(uint8_t slot, const Preset& preset) {
     if (!ComposeReady())
         return false;
@@ -146,13 +179,18 @@ bool BankFileJob::FinishCompose() {
         Finish(r == Codec::Invalid ? Result::Invalid : Result::IoError);
         return false;
     }
+    if (keep_temp_) {
+        Finish(Result::Saved);  // the caller renames the closed file into place
+        return true;
+    }
     phase_ = Phase::Publish;
     return true;
 }
 bool BankFileJob::LoadIndex(const char* name) {
     if (!Begin(name))
         return false;
-    std::snprintf(source_, sizeof(source_), "%s", destination_);
+    std::snprintf(
+        source_, sizeof(source_), "%s", source_override_ ? source_override_ : destination_);
     phase_ = Phase::OpenSource;
     return true;
 }
@@ -262,6 +300,8 @@ void BankFileJob::Finish(Result result) {
     CloseSampleFiles(true);
     if (!CloseFiles())
         result = Result::IoError;
+    if (keep_temp_ && result == Result::Saved)
+        owned_temp_ = false;  // handed to the caller
     if (owned_temp_) {
         if (f_unlink(temporary_) != FR_OK)
             result = Result::IoError;
@@ -410,7 +450,7 @@ void BankFileJob::Pump() {
                 Finish(space == SaveSpace::Full ? Result::NoSpace : Result::IoError);
                 return;
             }
-            phase_ = Phase::MakeRoot;
+            phase_ = keep_temp_ ? Phase::OpenSave : Phase::MakeRoot;
             break;
         }
         case Phase::MakeRoot:

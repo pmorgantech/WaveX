@@ -122,6 +122,44 @@ TEST_F(ProjectFileJobTest, BusyRequestCannotReplaceJobAndCancelRemovesOnlyOwnedT
     EXPECT_TRUE(job.SaveCopy(*project, 2));
     EXPECT_EQ(Complete(), Result::Saved);
 }
+// Project Save over the current Project: the previous file is replaced as a whole.
+TEST_F(ProjectFileJobTest, ReplaceOverwritesAtomicallyAndKeepsTheOldFileOnFailure) {
+    Save();
+    auto& fs = MockFatFS::Instance();
+    const auto original = *fs.GetFile("0:/wavex/projects/Session.wxp");
+    project->tempo_bpm_x100 = 9000;
+    // A new name never overwrites, but a Replace does.
+    ASSERT_TRUE(job.SaveCopy(*project, 2, true));
+    EXPECT_EQ(Complete(), Result::Saved);
+    const auto replaced = *fs.GetFile("0:/wavex/projects/Session.wxp");
+    EXPECT_NE(replaced, original);
+    EXPECT_EQ(fs.GetFile("0:/wavex/projects/Session.wxp.old"), nullptr);
+    EXPECT_EQ(fs.GetFile("0:/wavex/projects/.Session-00000002.tmp"), nullptr);
+    auto scratch = std::make_unique<WaveX::Sequencer::Project>();
+    ASSERT_TRUE(job.Load("Session", *scratch));
+    ASSERT_EQ(Complete(), Result::Loaded);
+    EXPECT_EQ(scratch->tempo_bpm_x100, 9000);
+    EXPECT_STREQ(scratch->sounds, "sounds.wxb");
+    // A write that fails leaves the previous file exactly as it was.
+    project->tempo_bpm_x100 = 8000;
+    fs.write_limit = 100;
+    ASSERT_TRUE(job.SaveCopy(*project, 3, true));
+    EXPECT_EQ(Complete(), Result::IoError);
+    fs.write_limit = -1;
+    EXPECT_EQ(*fs.GetFile("0:/wavex/projects/Session.wxp"), replaced);
+    // A rename that fails after the old file moved aside puts it back.
+    fs.rename_result = FR_DISK_ERR;
+    ASSERT_TRUE(job.SaveCopy(*project, 4, true));
+    EXPECT_EQ(Complete(), Result::IoError);
+    fs.rename_result = FR_OK;
+    EXPECT_EQ(*fs.GetFile("0:/wavex/projects/Session.wxp"), replaced);
+    EXPECT_EQ(fs.GetFile("0:/wavex/projects/.Session-00000004.tmp"), nullptr);
+}
+TEST_F(ProjectFileJobTest, ReplaceWithNoPreviousFileJustSaves) {
+    ASSERT_TRUE(job.SaveCopy(*project, 1, true));
+    EXPECT_EQ(Complete(), Result::Saved);
+    EXPECT_NE(MockFatFS::Instance().GetFile("0:/wavex/projects/Session.wxp"), nullptr);
+}
 TEST_F(ProjectFileJobTest, MissingTruncatedAndCloseFailedLoadsAreNotSuccessful) {
     auto scratch = std::make_unique<WaveX::Sequencer::Project>();
     ASSERT_TRUE(job.Load("Missing", *scratch));

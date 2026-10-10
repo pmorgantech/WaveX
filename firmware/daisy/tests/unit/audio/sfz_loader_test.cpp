@@ -1896,6 +1896,22 @@ TEST_F(SfzLoaderTest, ProjectCloseFailureAndCancellationDoNotReleaseBorrowedSamp
 }  // namespace
 
 namespace {
+uint8_t bank_stopped_track = 0xff;
+bool bank_stop_ok = true;
+unsigned bank_published = 0;
+uint16_t bank_stopped_mask = 0;
+bool StopBankTest(uint16_t mask) {
+    bank_stopped_mask = mask;
+    for (uint8_t track = 0; track < 16; ++track)
+        if (mask & (1u << track)) {
+            bank_stopped_track = track;
+            break;
+        }
+    return bank_stop_ok;
+}
+void PublishBankTest() {
+    ++bank_published;
+}
 bool project_stop_allowed = true;
 unsigned project_published = 0;
 bool StopProjectTestVoices() {
@@ -1944,7 +1960,8 @@ TEST_F(SfzLoaderTest, ProjectSessionSaveNewRecallPreservesEditsMixAndHiddenSteps
     mixer.Update({MIX_OP_SET_MUTE, 15, 1});
     mixer.Update({MIX_OP_SET_MASTER, 0, 5700});
     mixer.Update({MIX_OP_SET_SOLO_MASK, 0, 1});
-    WaveX::Storage::BankSession bank(memory_, pool_, io_.data(), io_.size(), {nullptr, nullptr});
+    WaveX::Storage::BankSession bank(
+        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
     static GlobalLfo lfo;
     lfo.Init();
     lfo.Restore({7.25f, 3, 4, 2, 0});
@@ -1972,14 +1989,20 @@ TEST_F(SfzLoaderTest, ProjectSessionSaveNewRecallPreservesEditsMixAndHiddenSteps
     EXPECT_EQ(mixer.Pending().solo_mask, 1);
     EXPECT_STREQ(SfzLoader::TrackName(0), "kit.sfz");
     ASSERT_NE(MockFatFS::Instance().GetFile("0:/wavex/projects/Night.wxp"), nullptr);
-    ASSERT_NE(MockFatFS::Instance().GetFile("0:/wavex/projects/Night/voice01.wxv"), nullptr);
+    // Project 4.0: the sounds are the folder's Bank, not per-Voice snapshots.
+    ASSERT_NE(MockFatFS::Instance().GetFile("0:/wavex/projects/Night/sounds.wxb"), nullptr);
+    EXPECT_EQ(MockFatFS::Instance().GetFile("0:/wavex/projects/Night/voice01.wxv"), nullptr);
+    EXPECT_STREQ(session.Current()->sounds, "sounds.wxb");
     EXPECT_EQ(session.Current()->patterns[0].pattern.tracks[15].steps[63].PadVelocity(7), 120);
+    // New clears the sequence and keeps the sounds in memory.
     ASSERT_TRUE(session.Request(ProjectRequest(1002, PROJECT_NEW)));
     RunProject(session, exchange, transport);
     ASSERT_EQ(session.Status().error, PROJECT_OK);
-    EXPECT_FALSE(SfzLoader::TrackLoaded(0));
+    EXPECT_FALSE(SfzLoader::TrackLoaded(0));  // the Track binding is part of the sequence
+    EXPECT_EQ(SfzLoader::WorkingVoices()->Count(), 1);
+    EXPECT_EQ(SfzLoader::WorkingPresets()->Count(), 1);
     EXPECT_FALSE(transport.IsPlaying());
-    EXPECT_EQ(pool_.Count(), 0u);
+    EXPECT_NE(pool_.Count(), 0u);
     EXPECT_EQ(mixer.Pending().solo_mask, 0);
     EXPECT_FLOAT_EQ(lfo.State().value.rate_hz, 1);
     // A Project owns its captured edits even if an external sidecar is corrupt.
@@ -2025,7 +2048,8 @@ TEST_F(SfzLoaderTest, ProjectSessionFailuresKeepTheLiveSessionAndCleanOwnedFiles
     transport.Init(48000, 48);
     MixerControlHandoff mixer;
     mixer.Init();
-    WaveX::Storage::BankSession bank(memory_, pool_, io_.data(), io_.size(), {nullptr, nullptr});
+    WaveX::Storage::BankSession bank(
+        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
     WaveX::Storage::ProjectSession session(memory_,
                                            pool_,
                                            bank,
@@ -2034,41 +2058,279 @@ TEST_F(SfzLoaderTest, ProjectSessionFailuresKeepTheLiveSessionAndCleanOwnedFiles
                                            io_.data(),
                                            io_.size(),
                                            {StopProjectTestVoices, PublishProjectTest});
+    auto& fs = MockFatFS::Instance();
     ASSERT_TRUE(session.Request(ProjectRequest(2000, PROJECT_SAVE_COPY, "Recall")));
     RunProject(session, exchange, transport);
     ASSERT_EQ(session.Status().error, PROJECT_OK);
-    ASSERT_TRUE(MockFatFS::Instance().RemoveFile("0:/wavex/projects/Recall/voice02.wxv"));
+    const auto good_bank = *fs.GetFile("0:/wavex/projects/Recall/sounds.wxb");
+    // An unsaved sound edit: every Load below must be confirmed, and must change nothing.
     auto filter = *SfzLoader::GetVoiceSoundFilter(0);
     filter.cutoff_hz = 777;
     SfzLoader::SetVoiceSoundFilter(0, filter);
     const auto id = SampleId("/kits/a.wav");
     wxsamp_stats_t before{}, after{};
     memory_.stats(&before);
-    ASSERT_TRUE(session.Request(ProjectRequest(2001, PROJECT_LOAD, "Recall")));
-    RunProject(session, exchange, transport);
-    EXPECT_EQ(session.Status().error, PROJECT_DEPENDENCY);
-    EXPECT_EQ(session.Status().failed_track, 1);
-    EXPECT_FLOAT_EQ(SfzLoader::GetVoiceSoundFilter(0)->cutoff_hz, 777);
-    EXPECT_EQ(SampleId("/kits/a.wav"), id);
-    EXPECT_STREQ(session.Status().name, "Recall");
-    memory_.stats(&after);
-    EXPECT_EQ(after.in_use_bytes, before.in_use_bytes);
-    EXPECT_FALSE(SfzLoader::ProjectLoadActive());
-    MockFatFS::Instance().free_clusters = 0;
-    ASSERT_TRUE(session.Request(ProjectRequest(2002, PROJECT_SAVE_COPY, "Full")));
+    const auto unchanged = [&](const char* why) {
+        SCOPED_TRACE(why);
+        EXPECT_FLOAT_EQ(SfzLoader::GetVoiceSoundFilter(0)->cutoff_hz, 777);
+        EXPECT_EQ(SampleId("/kits/a.wav"), id);
+        EXPECT_EQ(SfzLoader::WorkingVoices()->Count(), 2);
+        EXPECT_EQ(SfzLoader::WorkingPresets()->Count(), 2);
+        EXPECT_STREQ(session.Status().name, "Recall");
+        memory_.stats(&after);
+        EXPECT_EQ(after.in_use_bytes, before.in_use_bytes);
+        EXPECT_FALSE(SfzLoader::ProjectLoadActive());
+        EXPECT_FALSE(bank.Busy());
+    };
+    ASSERT_EQ(session.Dirty(), PROJECT_DIRTY_SOUNDS);
+    unsigned id_next = 2001;
+    const auto load = [&](uint8_t flags = PROJECT_DISCARD_CHANGES) {
+        auto request = ProjectRequest(id_next++, PROJECT_LOAD, "Recall");
+        request.flags = flags;
+        const bool accepted = session.Request(request);
+        if (accepted)
+            RunProject(session, exchange, transport);
+        return session.Status().error;
+    };
+    // Unsaved work needs an explicit Discard.
+    EXPECT_EQ(load(0), PROJECT_UNSAVED);
+    unchanged("unsaved");
+    // A missing sounds Bank.
+    ASSERT_TRUE(fs.RemoveFile("0:/wavex/projects/Recall/sounds.wxb"));
+    EXPECT_EQ(load(), PROJECT_SOUNDS_MISSING);
+    unchanged("missing");
+    // Garbage, and a Bank from before 4.0, are refused.
+    fs.AddFile("0:/wavex/projects/Recall/sounds.wxb", {0, 1, 2, 3});
+    EXPECT_EQ(load(), PROJECT_SOUNDS_REFUSED);
+    unchanged("garbage");
+    for (const uint16_t old: {0x0300, 0x0200}) {
+        auto older = good_bank;
+        WaveX::Wxcf::detail::WriteU16LE(older.data() + 6, old);
+        fs.AddFile("0:/wavex/projects/Recall/sounds.wxb", older);
+        EXPECT_EQ(load(), PROJECT_SOUNDS_REFUSED) << old;
+        unchanged("older bank");
+    }
+    // A Voice whose WAV is gone fails the preflight before anything is released.
+    fs.AddFile("0:/wavex/projects/Recall/sounds.wxb", good_bank);
+    const auto wave = *fs.GetFile("/kits/b.wav");
+    ASSERT_TRUE(fs.RemoveFile("/kits/b.wav"));
+    EXPECT_EQ(load(), PROJECT_DEPENDENCY);
+    unchanged("missing wav");
+    fs.AddFile("/kits/b.wav", wave);
+    // Audio that will not stop.
+    project_stop_allowed = false;
+    EXPECT_EQ(load(), PROJECT_AUDIO_BUSY);
+    project_stop_allowed = true;
+    unchanged("audio busy");
+    // A card with no room, and a card that fails mid-write, leave no half-written Project.
+    fs.free_clusters = 0;
+    ASSERT_TRUE(session.Request(ProjectRequest(2100, PROJECT_SAVE_COPY, "Full")));
     RunProject(session, exchange, transport);
     EXPECT_EQ(session.Status().error, PROJECT_NO_SPACE);
-    EXPECT_EQ(MockFatFS::Instance().GetFile("0:/wavex/projects/Full.wxp"), nullptr);
-    EXPECT_EQ(MockFatFS::Instance().GetDirectory("0:/wavex/projects/Full"), nullptr);
-    MockFatFS::Instance().free_clusters = 1024 * 1024;
-    MockFatFS::Instance().write_limit = 100;
-    ASSERT_TRUE(session.Request(ProjectRequest(2003, PROJECT_SAVE_COPY, "Broken")));
+    EXPECT_EQ(fs.GetFile("0:/wavex/projects/Full.wxp"), nullptr);
+    EXPECT_EQ(fs.GetFile("0:/wavex/projects/Full/sounds.wxb"), nullptr);
+    EXPECT_EQ(fs.GetDirectory("0:/wavex/projects/Full"), nullptr);
+    fs.free_clusters = 1024 * 1024;
+    fs.write_limit = 100;
+    ASSERT_TRUE(session.Request(ProjectRequest(2101, PROJECT_SAVE_COPY, "Broken")));
     RunProject(session, exchange, transport);
     EXPECT_NE(session.Status().error, PROJECT_OK);
-    EXPECT_EQ(MockFatFS::Instance().GetFile("0:/wavex/projects/Broken.wxp"), nullptr);
-    EXPECT_EQ(MockFatFS::Instance().GetFile("0:/wavex/projects/Broken/voice01.wxv"), nullptr);
-    EXPECT_EQ(MockFatFS::Instance().GetDirectory("0:/wavex/projects/Broken"), nullptr);
+    EXPECT_EQ(fs.GetFile("0:/wavex/projects/Broken.wxp"), nullptr);
+    EXPECT_EQ(fs.GetFile("0:/wavex/projects/Broken/sounds.wxb"), nullptr);
+    EXPECT_EQ(fs.GetFile("0:/wavex/projects/Broken/.sounds-00000835.tmp"), nullptr);
+    EXPECT_EQ(fs.GetDirectory("0:/wavex/projects/Broken"), nullptr);
+    fs.write_limit = -1;
+    // A new name never overwrites an existing Project.
+    ASSERT_TRUE(session.Request(ProjectRequest(2102, PROJECT_SAVE_COPY, "Recall")));
+    RunProject(session, exchange, transport);
+    EXPECT_EQ(session.Status().error, PROJECT_EXISTS);
+    EXPECT_EQ(*fs.GetFile("0:/wavex/projects/Recall/sounds.wxb"), good_bank);
     EXPECT_EQ(SampleId("/kits/a.wav"), id);
+}
+// Save over the Project the session is: the previous files survive any failure.
+TEST_F(SfzLoaderTest, ProjectSaveOverwritesAtomicallyAndAFailedSaveLeavesThePreviousProject) {
+    project_stop_allowed = true;
+    ASSERT_TRUE(Load(0));
+    WaveX::Sequencer::PatternExchange exchange;
+    WaveX::Sequencer::SequencerTransport transport;
+    transport.Init(48000, 48);
+    MixerControlHandoff mixer;
+    mixer.Init();
+    WaveX::Storage::BankSession bank(
+        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
+    WaveX::Storage::ProjectSession session(memory_,
+                                           pool_,
+                                           bank,
+                                           exchange,
+                                           mixer,
+                                           io_.data(),
+                                           io_.size(),
+                                           {StopProjectTestVoices, PublishProjectTest});
+    auto& fs = MockFatFS::Instance();
+    // Save over nothing: there is no current Project name yet.
+    EXPECT_FALSE(session.Request(ProjectRequest(1, PROJECT_SAVE, "Set")));
+    EXPECT_EQ(session.Status().error, PROJECT_BAD_NAME);
+    ASSERT_TRUE(session.Request(ProjectRequest(2, PROJECT_SAVE_COPY, "Set")));
+    RunProject(session, exchange, transport);
+    ASSERT_EQ(session.Status().error, PROJECT_OK);
+    EXPECT_EQ(session.Dirty(), 0);
+    const auto first_bank = *fs.GetFile("0:/wavex/projects/Set/sounds.wxb");
+    const auto first_project = *fs.GetFile("0:/wavex/projects/Set.wxp");
+    // Only the current Project's own name is accepted.
+    EXPECT_FALSE(session.Request(ProjectRequest(3, PROJECT_SAVE, "Other")));
+    EXPECT_EQ(session.Status().error, PROJECT_BAD_NAME);
+    // An edit makes it dirty; a Save that cannot write leaves both files as they were.
+    auto filter = *SfzLoader::GetVoiceSoundFilter(0);
+    filter.cutoff_hz = 1234;
+    ASSERT_TRUE(SfzLoader::SetVoiceSoundFilter(0, filter));
+    session.RefreshDirty();
+    EXPECT_EQ(session.Dirty(), PROJECT_DIRTY_SOUNDS);
+    fs.write_limit = 200;
+    ASSERT_TRUE(session.Request(ProjectRequest(4, PROJECT_SAVE, "Set")));
+    RunProject(session, exchange, transport);
+    EXPECT_NE(session.Status().error, PROJECT_OK);
+    fs.write_limit = -1;
+    EXPECT_EQ(*fs.GetFile("0:/wavex/projects/Set/sounds.wxb"), first_bank);
+    EXPECT_EQ(*fs.GetFile("0:/wavex/projects/Set.wxp"), first_project);
+    EXPECT_EQ(fs.GetFile("0:/wavex/projects/Set/.sounds-00000004.tmp"), nullptr);
+    EXPECT_EQ(session.Dirty(), PROJECT_DIRTY_SOUNDS);  // still unsaved
+    // A rename that fails after the Bank moved aside puts the previous Bank back.
+    fs.rename_result = FR_DISK_ERR;
+    ASSERT_TRUE(session.Request(ProjectRequest(5, PROJECT_SAVE, "Set")));
+    RunProject(session, exchange, transport);
+    EXPECT_EQ(session.Status().error, PROJECT_IO);
+    fs.rename_result = FR_OK;
+    EXPECT_EQ(*fs.GetFile("0:/wavex/projects/Set/sounds.wxb"), first_bank);
+    EXPECT_EQ(*fs.GetFile("0:/wavex/projects/Set.wxp"), first_project);
+    // The Save that succeeds replaces both files and leaves the Project clean.
+    ASSERT_TRUE(session.Request(ProjectRequest(6, PROJECT_SAVE, "Set")));
+    RunProject(session, exchange, transport);
+    ASSERT_EQ(session.Status().error, PROJECT_OK);
+    EXPECT_NE(*fs.GetFile("0:/wavex/projects/Set/sounds.wxb"), first_bank);
+    EXPECT_EQ(session.Dirty(), 0);
+    EXPECT_EQ(fs.GetFile("0:/wavex/projects/Set/.sounds-00000006.old"), nullptr);
+    EXPECT_EQ(fs.GetFile("0:/wavex/projects/Set.wxp.old"), nullptr);
+    // And it loads back with the edit.
+    ASSERT_TRUE(session.Request(ProjectRequest(7, PROJECT_NEW)));
+    RunProject(session, exchange, transport);
+    ASSERT_EQ(session.Status().error, PROJECT_OK);
+    ASSERT_TRUE(session.Request(ProjectRequest(8, PROJECT_LOAD, "Set")));
+    RunProject(session, exchange, transport);
+    ASSERT_EQ(session.Status().error, PROJECT_OK);
+    EXPECT_FLOAT_EQ(SfzLoader::GetVoiceSoundFilter(0)->cutoff_hz, 1234);
+}
+WaveX::Sequencer::SequencerTransport* dirty_transport = nullptr;
+uint32_t DirtyTransportToken() {
+    const auto settings = dirty_transport->SessionSettings();
+    return dirty_transport->EditRevision() * 31u + settings.tempo_bpm_x100 +
+           settings.quantize * 7u + settings.input_mode * 13u + settings.clock_source * 17u;
+}
+// The Daisy owns the unsaved-changes state: sounds and sequence edits set their own
+// bits, Save / Load clear both, and New clears only the sequence's.
+TEST_F(SfzLoaderTest, DirtyStateTracksSoundsAndSequenceEditsAndClearsOnSaveLoadAndNew) {
+    project_stop_allowed = true;
+    ASSERT_TRUE(Load(0));
+    WaveX::Sequencer::PatternExchange exchange;
+    WaveX::Sequencer::SequencerTransport transport;
+    transport.Init(48000, 48);
+    dirty_transport = &transport;
+    MixerControlHandoff mixer;
+    mixer.Init();
+    WaveX::Storage::BankSession bank(
+        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
+    WaveX::Storage::ProjectSession session(
+        memory_,
+        pool_,
+        bank,
+        exchange,
+        mixer,
+        io_.data(),
+        io_.size(),
+        {StopProjectTestVoices, PublishProjectTest, nullptr, nullptr, DirtyTransportToken});
+    constexpr uint8_t kSounds = PROJECT_DIRTY_SOUNDS, kSequence = PROJECT_DIRTY_SEQUENCE;
+    EXPECT_EQ(session.Dirty(), 0);  // the state at boot is the baseline
+    const auto save = [&](uint32_t id, uint8_t op, const char* name) {
+        ASSERT_TRUE(session.Request(ProjectRequest(id, op, name)));
+        RunProject(session, exchange, transport);
+        ASSERT_EQ(session.Status().error, PROJECT_OK);
+    };
+    // Sound edits: a Voice parameter, a Preset, a sample's markers.
+    auto filter = *SfzLoader::GetVoiceSoundFilter(0);
+    filter.cutoff_hz = 900;
+    ASSERT_TRUE(SfzLoader::SetVoiceSoundFilter(0, filter));
+    EXPECT_EQ(session.Dirty(), kSounds);
+    save(1, PROJECT_SAVE_COPY, "Dirty");
+    EXPECT_EQ(session.Dirty(), 0);
+    EXPECT_EQ(session.Status().dirty, 0);
+    const auto preset = SfzLoader::WorkingPresets()->At(0);
+    ASSERT_EQ(SfzLoader::RenamePreset(preset.id, preset.revision, "Renamed"), PRESET_OK);
+    EXPECT_EQ(session.Dirty(), kSounds);
+    save(2, PROJECT_SAVE, "Dirty");
+    EXPECT_EQ(session.Dirty(), 0);
+    pool_.Find(SampleId("/kits/a.wav"))->payload.meta.gain_db_x10 = -50;
+    EXPECT_EQ(session.Dirty(), kSounds);
+    save(3, PROJECT_SAVE, "Dirty");
+    EXPECT_EQ(session.Dirty(), 0);
+    // Sequence edits: a Pattern step, the mixer, a Track record, tempo, a Scene.
+    transport.ApplyPatternOp({SEQ_OP_SET_PAD, 3, 5, 1, 100, 0});
+    EXPECT_EQ(session.Dirty(), kSequence);
+    save(4, PROJECT_SAVE, "Dirty");
+    mixer.Update({MIX_OP_SET_GAIN, 2, 4000});
+    EXPECT_EQ(session.Dirty(), kSequence);
+    save(5, PROJECT_SAVE, "Dirty");
+    ASSERT_TRUE(SfzLoader::SetTrackMidiIn(3, 9));
+    EXPECT_EQ(session.Dirty(), kSequence);
+    save(6, PROJECT_SAVE, "Dirty");
+    transport.ApplyTransport(
+        {SEQ_TRANSPORT_CONFIGURE, SEQ_CLOCK_INTERNAL, SEQ_INPUT_PLAY, 0, 9000, 0});
+    EXPECT_EQ(session.Dirty(), kSequence);
+    save(7, PROJECT_SAVE, "Dirty");
+    ASSERT_TRUE(session.StoreScene(0, "Verse"));
+    EXPECT_EQ(session.Dirty(), kSequence);
+    save(8, PROJECT_SAVE, "Dirty");
+    // Playing and reading change nothing.
+    transport.ApplyTransport({SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, SEQ_INPUT_PLAY, 0, 9000, 0});
+    EXPECT_EQ(session.Dirty(), 0);
+    transport.ApplyTransport({SEQ_TRANSPORT_STOP, SEQ_CLOCK_INTERNAL, SEQ_INPUT_PLAY, 0, 9000, 0});
+    // Both kinds at once; New needs a Discard and keeps the sounds' dirt.
+    ASSERT_TRUE(SfzLoader::SetTrackMidiIn(3, 10));
+    filter.cutoff_hz = 1100;
+    ASSERT_TRUE(SfzLoader::SetVoiceSoundFilter(0, filter));
+    EXPECT_EQ(session.Dirty(), kSounds | kSequence);
+    EXPECT_FALSE(session.Request(ProjectRequest(9, PROJECT_NEW)));
+    EXPECT_EQ(session.Status().error, PROJECT_UNSAVED);
+    EXPECT_STREQ(session.Status().name, "Dirty");
+    auto discard = ProjectRequest(10, PROJECT_NEW);
+    discard.flags = PROJECT_DISCARD_CHANGES;
+    ASSERT_TRUE(session.Request(discard));
+    RunProject(session, exchange, transport);
+    ASSERT_EQ(session.Status().error, PROJECT_OK);
+    EXPECT_STREQ(session.Status().name, "");  // never saved: the page asks for a name
+    EXPECT_EQ(session.Dirty(), kSounds);
+    EXPECT_FALSE(SfzLoader::TrackLoaded(0));            // the Track binding went with the sequence
+    EXPECT_EQ(SfzLoader::WorkingVoices()->Count(), 1);  // the sounds stayed
+    // A Load needs a Discard too; it replaces both and leaves the Project clean.
+    EXPECT_FALSE(session.Request(ProjectRequest(11, PROJECT_LOAD, "Dirty")));
+    EXPECT_EQ(session.Status().error, PROJECT_UNSAVED);
+    auto reload = ProjectRequest(12, PROJECT_LOAD, "Dirty");
+    reload.flags = PROJECT_DISCARD_CHANGES;
+    ASSERT_TRUE(session.Request(reload));
+    RunProject(session, exchange, transport);
+    ASSERT_EQ(session.Status().error, PROJECT_OK);
+    EXPECT_EQ(session.Dirty(), 0);
+    EXPECT_EQ(session.Status().dirty, 0);
+    EXPECT_STREQ(session.Status().name, "Dirty");
+    EXPECT_EQ(SfzLoader::TrackMidiIn(3), 9);  // the saved value, not the discarded 10
+    // A failed Load keeps the dirty state it found.
+    ASSERT_TRUE(SfzLoader::SetTrackMidiIn(3, 12));
+    ASSERT_TRUE(MockFatFS::Instance().RemoveFile("0:/wavex/projects/Dirty/sounds.wxb"));
+    auto missing = ProjectRequest(13, PROJECT_LOAD, "Dirty");
+    missing.flags = PROJECT_DISCARD_CHANGES;
+    ASSERT_TRUE(session.Request(missing));
+    RunProject(session, exchange, transport);
+    EXPECT_EQ(session.Status().error, PROJECT_SOUNDS_MISSING);
+    EXPECT_EQ(session.Dirty(), kSequence);
+    dirty_transport = nullptr;
 }
 TEST_F(SfzLoaderTest, ProjectSessionRequiresAudioAcknowledgementAndRejectsCompetingJobs) {
     project_stop_allowed = false;
@@ -2078,7 +2340,8 @@ TEST_F(SfzLoaderTest, ProjectSessionRequiresAudioAcknowledgementAndRejectsCompet
     transport.Init(48000, 48);
     MixerControlHandoff mixer;
     mixer.Init();
-    WaveX::Storage::BankSession bank(memory_, pool_, io_.data(), io_.size(), {nullptr, nullptr});
+    WaveX::Storage::BankSession bank(
+        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
     WaveX::Storage::ProjectSession session(memory_,
                                            pool_,
                                            bank,
@@ -2111,7 +2374,8 @@ TEST_F(SfzLoaderTest, ProjectSessionRetainsInactiveSlotsAndRefusesNoMemoryOrRepl
     transport.Init(48000, 48);
     MixerControlHandoff mixer;
     mixer.Init();
-    WaveX::Storage::BankSession bank(memory_, pool_, io_.data(), io_.size(), {nullptr, nullptr});
+    WaveX::Storage::BankSession bank(
+        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
     WaveX::Storage::ProjectSession session(memory_,
                                            pool_,
                                            bank,
@@ -2137,6 +2401,9 @@ TEST_F(SfzLoaderTest, ProjectSessionRetainsInactiveSlotsAndRefusesNoMemoryOrRepl
     for (unsigned i = 0; i < 40000 && file.Busy(); ++i)
         file.Pump();
     ASSERT_EQ(file.Status(), WaveX::Storage::ProjectFileJob::Result::Saved);
+    // The hand-made Project shares Base's sounds: its folder gets a copy of that Bank.
+    const auto base_bank = *MockFatFS::Instance().GetFile("0:/wavex/projects/Base/sounds.wxb");
+    MockFatFS::Instance().AddFile("0:/wavex/projects/With songs/sounds.wxb", base_bank);
     ASSERT_TRUE(session.Request(ProjectRequest(4002, PROJECT_LOAD, "With songs")));
     RunProject(session, exchange, transport);
     ASSERT_EQ(session.Status().error, PROJECT_OK);
@@ -2157,11 +2424,13 @@ TEST_F(SfzLoaderTest, ProjectSessionRetainsInactiveSlotsAndRefusesNoMemoryOrRepl
     EXPECT_STREQ(session.Status().name, "Keep songs");
     EXPECT_TRUE(SfzLoader::TrackLoaded(0));
     memory_.release(&occupied);
-    MockFatFS::Instance().AddFile("/kits/a.wav", PcmWave(200));
+    // A WAV that vanished since the save fails the Load's preflight; nothing is released.
+    ASSERT_TRUE(MockFatFS::Instance().RemoveFile("/kits/b.wav"));
     ASSERT_TRUE(session.Request(ProjectRequest(4005, PROJECT_LOAD, "With songs")));
     RunProject(session, exchange, transport);
     EXPECT_EQ(session.Status().error, PROJECT_DEPENDENCY);
     EXPECT_EQ(pool_.FindByPath("/kits/a.wav")->payload.meta.total_frames, 4u);
+    EXPECT_TRUE(SfzLoader::TrackLoaded(0));
     EXPECT_STREQ(session.Status().name, "Keep songs");
 }
 }  // namespace
@@ -2182,7 +2451,8 @@ TEST_F(SfzLoaderTest, ProjectPatternSlotsPreserveEditsAndSurviveProjectRecall) {
     transport.Init(48000, 48);
     WaveX::PatternStore::SetProjectPatternName("");
     MixerControlHandoff mixer;
-    WaveX::Storage::BankSession bank(memory_, pool_, io_.data(), io_.size(), {nullptr, nullptr});
+    WaveX::Storage::BankSession bank(
+        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
     WaveX::Storage::ProjectSession session(memory_,
                                            pool_,
                                            bank,
@@ -2254,7 +2524,8 @@ TEST_F(SfzLoaderTest, SceneStoreSurvivesProjectSaveLoadAndRejectsBusyMutation) {
     transport.Init(48000, 48);
     MixerControlHandoff mixer;
     mixer.Init();
-    WaveX::Storage::BankSession bank(memory_, pool_, io_.data(), io_.size(), {nullptr, nullptr});
+    WaveX::Storage::BankSession bank(
+        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
     WaveX::Storage::ProjectSession session(memory_,
                                            pool_,
                                            bank,
@@ -2372,7 +2643,8 @@ TEST_F(SfzLoaderTest, ProjectPatternSlotsRejectConflictsAndPlayingWithoutMutatio
     transport.Init(48000, 48);
     WaveX::PatternStore::SetProjectPatternName("");
     MixerControlHandoff mixer;
-    WaveX::Storage::BankSession bank(memory_, pool_, io_.data(), io_.size(), {nullptr, nullptr});
+    WaveX::Storage::BankSession bank(
+        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
     WaveX::Storage::ProjectSession session(memory_,
                                            pool_,
                                            bank,
@@ -2419,7 +2691,8 @@ TEST_F(SfzLoaderTest, ProjectPatternMemoryRefusalReturnsExchangeAndKeepsWorkingD
     transport.Init(48000, 48);
     transport.ApplyPatternOp({SEQ_OP_SET_PAD, 15, 63, 7, 119, 0});
     MixerControlHandoff mixer;
-    WaveX::Storage::BankSession bank(memory_, pool_, io_.data(), io_.size(), {nullptr, nullptr});
+    WaveX::Storage::BankSession bank(
+        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
     WaveX::Storage::ProjectSession session(memory_,
                                            pool_,
                                            bank,
@@ -2451,7 +2724,8 @@ TEST_F(SfzLoaderTest, ProjectPatternQueueAllowsEditsAndReturnsOutgoingSnapshot) 
     transport.Init(48000, 48);
     transport.ApplyPatternOp({SEQ_OP_PATTERN_LENGTH, 0, 0, 0, 1, 0});
     MixerControlHandoff mixer;
-    WaveX::Storage::BankSession bank(memory_, pool_, io_.data(), io_.size(), {nullptr, nullptr});
+    WaveX::Storage::BankSession bank(
+        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
     WaveX::Storage::ProjectSession session(memory_,
                                            pool_,
                                            bank,
@@ -2503,7 +2777,8 @@ TEST_F(SfzLoaderTest, SongArrangementEditsPlaybackAndProjectRecall) {
     transport.Init(48000, 48);
     transport.ApplyPatternOp({SEQ_OP_PATTERN_LENGTH, 0, 0, 0, 1, 0});
     MixerControlHandoff mixer;
-    WaveX::Storage::BankSession bank(memory_, pool_, io_.data(), io_.size(), {nullptr, nullptr});
+    WaveX::Storage::BankSession bank(
+        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
     WaveX::Storage::ProjectSession session(memory_,
                                            pool_,
                                            bank,
@@ -2600,7 +2875,8 @@ TEST_F(SfzLoaderTest, SongRejectsInvalidEditsAndStopWaitsForCallbackRelease) {
     SequencerTransport transport;
     transport.Init(48000, 48);
     MixerControlHandoff mixer;
-    WaveX::Storage::BankSession bank(memory_, pool_, io_.data(), io_.size(), {nullptr, nullptr});
+    WaveX::Storage::BankSession bank(
+        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
     WaveX::Storage::ProjectSession session(memory_,
                                            pool_,
                                            bank,
@@ -2660,22 +2936,6 @@ using WaveX::PresetAddRef;
 using WaveX::PresetType;
 using WaveX::VoiceRef;
 namespace PresetCheck = WaveX::PresetCheck;
-uint8_t bank_stopped_track = 0xff;
-bool bank_stop_ok = true;
-unsigned bank_published = 0;
-uint16_t bank_stopped_mask = 0;
-bool StopBankTest(uint16_t mask) {
-    bank_stopped_mask = mask;
-    for (uint8_t track = 0; track < 16; ++track)
-        if (mask & (1u << track)) {
-            bank_stopped_track = track;
-            break;
-        }
-    return bank_stop_ok;
-}
-void PublishBankTest() {
-    ++bank_published;
-}
 uint8_t RunBank(WaveX::Storage::BankSession& session) {
     for (unsigned i = 0; i < 70000 && session.Busy(); ++i)
         session.Pump();
@@ -2735,7 +2995,10 @@ void WriteBank(const char* bank,
                const std::vector<std::string>& voice_paths) {
     static uint32_t request = 7000;
     WaveX::Storage::BankFileJob file;
-    ASSERT_TRUE(file.Compose(bank, ++request));
+    ASSERT_TRUE(file.Compose(bank,
+                             ++request,
+                             static_cast<uint16_t>(presets.size()),
+                             static_cast<uint16_t>(voice_paths.size())));
     for (unsigned i = 0; i < 70000 && file.Busy() && !file.ComposeReady(); ++i)
         file.Pump();
     ASSERT_TRUE(file.ComposeReady());
@@ -2793,14 +3056,15 @@ TEST_F(SfzLoaderTest, BankSaveAsBankStoresPresetsAndSharedVoicesOnceAndRoundTrip
     ASSERT_NE(SfzLoader::CreateVoice(pool_, "Orphan", VoiceMode::Keyboard), 0u);  // slot 2
     WaveX::Storage::BankSession bank(
         memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
-    // Save as Bank: every Preset, each Voice once, and the new Bank opens.
+    // Save as Bank (Bank 4.0): the whole set, every Preset and every Voice, and the
+    // new Bank opens. The Voice no Preset names is saved too.
     ASSERT_TRUE(bank.RequestExport(ExportRequest(bank, 1, "Gig set")));
     ASSERT_EQ(RunBank(bank), BANK_OK);
     EXPECT_EQ(bank.Status().completed_op, BANK_EXPORT);
     EXPECT_STREQ(bank.Status().name, "Gig set");
     EXPECT_EQ(bank.Status().presets, 3);
-    EXPECT_EQ(bank.Status().voices, 2);   // the shared Voice is stored once
-    EXPECT_EQ(bank.Status().omitted, 1);  // the Orphan is not saved
+    EXPECT_EQ(bank.Status().voices, 3);   // the shared Voice once, the Orphan too
+    EXPECT_EQ(bank.Status().omitted, 0);  // nothing was left out
     ASSERT_NE(MockFatFS::Instance().GetFile("0:/wavex/banks/Gig set.wxb"), nullptr);
     // Readback of a Preset slot: name, type and ref count.
     ASSERT_FALSE(bank.Request(BankRequest(bank, 2, BANK_GET, "", 2)));
@@ -2811,7 +3075,7 @@ TEST_F(SfzLoaderTest, BankSaveAsBankStoresPresetsAndSharedVoicesOnceAndRoundTrip
     ASSERT_FALSE(bank.Request(BankRequest(bank, 3, BANK_GET, "", 3)));
     EXPECT_FALSE(bank.Status().occupied);
     EXPECT_STREQ(bank.Status().preset, "");
-    // Selected Presets: only the chosen slot and the Voices it names.
+    // Export selected: only the chosen slot and the Voices it names.
     ASSERT_TRUE(bank.RequestExport(ExportRequest(bank, 4, "Just one", {1})));
     ASSERT_EQ(RunBank(bank), BANK_OK);
     EXPECT_EQ(bank.Status().presets, 1);
@@ -2831,8 +3095,9 @@ TEST_F(SfzLoaderTest, BankSaveAsBankStoresPresetsAndSharedVoicesOnceAndRoundTrip
         bank.RequestImport(ImportRequest(bank, 9, BANK_IMPORT_ALL, {}, BANK_CONFIRM_REPLACE)));
     ASSERT_EQ(RunBank(bank), BANK_OK);
     const auto* voices = SfzLoader::WorkingVoices();
-    EXPECT_EQ(voices->Count(), 2);  // the Orphan is gone
-    EXPECT_EQ(voices->At(2).id, 0u);
+    EXPECT_EQ(voices->Count(), 3);  // the Orphan came back with the complete set
+    EXPECT_NE(voices->At(2).id, 0u);
+    EXPECT_STREQ(voices->At(2).sound.name, "Orphan");
     EXPECT_STREQ(voices->At(0).sound.name, "kit.sfz");
     EXPECT_FLOAT_EQ(voices->At(1).sound.filter.cutoff_hz, 777.f);
     const auto* presets = SfzLoader::WorkingPresets();
@@ -2960,199 +3225,6 @@ TEST_F(SfzLoaderTest, BankRejectsStaleBusyUnconfirmedAndEmptyImport) {
     BankOpMessage retired = BankRequest(bank, 28, BANK_RETIRED_STORE_COPY, "Retired");
     EXPECT_FALSE(bank.Request(retired));
     EXPECT_FALSE(bank.Busy());
-}
-
-namespace {
-void SaveBankDependency(const char* name, uint8_t slot, const char* path) {
-    WriteBank(name, {{slot, "Preload test", {0}}}, {path});
-}
-}  // namespace
-TEST_F(SfzLoaderTest, ProjectRestoresBankFileIdentityAndIndexWithoutPreloadingSamples) {
-    project_stop_allowed = true;
-    SaveBankDependency("Embedded name", 127, "/missing-bank-only.wav");
-    // File identity may differ from its embedded name after an external rename.
-    constexpr char name[] = "12345678901234567890123";
-    auto& fs = MockFatFS::Instance();
-    fs.AddFile("0:/wavex/banks/12345678901234567890123.wxb",
-               *fs.GetFile("0:/wavex/banks/Embedded name.wxb"));
-    WaveX::Storage::BankSession bank(
-        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
-    WaveX::Sequencer::PatternExchange exchange;
-    WaveX::Sequencer::SequencerTransport transport;
-    transport.Init(48000, 48);
-    MixerControlHandoff mixer;
-    mixer.Init();
-    WaveX::Storage::ProjectSession session(memory_,
-                                           pool_,
-                                           bank,
-                                           exchange,
-                                           mixer,
-                                           io_.data(),
-                                           io_.size(),
-                                           {StopProjectTestVoices, PublishProjectTest});
-    ASSERT_TRUE(bank.Request(BankRequest(bank, 1, BANK_OPEN, name, 127)));
-    ASSERT_EQ(RunBank(bank), BANK_OK);
-    ASSERT_TRUE(session.Request(ProjectRequest(1, PROJECT_SAVE_COPY, "Bank reference")));
-    RunProject(session, exchange, transport);
-    ASSERT_EQ(session.Status().error, PROJECT_OK);
-    EXPECT_STREQ(session.Current()->bank_path, "0:/wavex/banks/12345678901234567890123.wxb");
-    auto stale = ImportRequest(bank, 90, BANK_IMPORT_ADD, {127});
-    const auto revision = bank.Status().revision;
-    bank.ReplySent();
-    ASSERT_TRUE(session.Request(ProjectRequest(2, PROJECT_NEW)));
-    RunProject(session, exchange, transport);
-    ASSERT_EQ(session.Status().error, PROJECT_OK);
-    EXPECT_FALSE(bank.Status().loaded);
-    EXPECT_FALSE(bank.Status().occupied);
-    EXPECT_STREQ(bank.Status().name, "");
-    EXPECT_STREQ(bank.Status().preset, "");
-    EXPECT_NE(bank.Status().revision, revision);
-    EXPECT_TRUE(bank.ReplyPending());
-    ASSERT_TRUE(session.Request(ProjectRequest(3, PROJECT_LOAD, "Bank reference")));
-    RunProject(session, exchange, transport);
-    ASSERT_EQ(session.Status().error, PROJECT_OK);
-    EXPECT_TRUE(bank.Status().loaded);
-    EXPECT_STREQ(bank.Status().name, name);
-    EXPECT_EQ(bank.Status().presets, 1);
-    EXPECT_EQ(bank.Status().voices, 1);
-    ASSERT_FALSE(bank.Request(BankRequest(bank, 94, BANK_GET, "", 127)));
-    EXPECT_TRUE(bank.Status().occupied);
-    EXPECT_STREQ(bank.Status().preset, "Preload test");
-    EXPECT_EQ(pool_.Count(), 0u);
-    EXPECT_FALSE(SfzLoader::TrackLoaded(0));
-    EXPECT_FALSE(bank.RequestImport(stale));
-    EXPECT_EQ(bank.Status().error, BANK_STALE);
-    // A fresh import reaches the restored file; its missing WAV fails separately.
-    ASSERT_TRUE(bank.RequestImport(ImportRequest(bank, 91, BANK_IMPORT_ADD, {127})));
-    EXPECT_EQ(RunBank(bank), BANK_DEPENDENCY);
-    ASSERT_TRUE(bank.Request(BankRequest(bank, 92, BANK_NEW, "Replacement")));
-    // Project and Bank must never share their I/O buffer concurrently.
-    EXPECT_FALSE(session.Request(ProjectRequest(4, PROJECT_SAVE_COPY, "Busy")));
-    EXPECT_EQ(session.Status().error, PROJECT_BUSY);
-    ASSERT_EQ(RunBank(bank), BANK_OK);
-    ASSERT_TRUE(session.Request(ProjectRequest(5, PROJECT_SAVE_COPY, "Updated reference")));
-    RunProject(session, exchange, transport);
-    ASSERT_EQ(session.Status().error, PROJECT_OK);
-    EXPECT_STREQ(session.Current()->bank_path, "0:/wavex/banks/Replacement.wxb");
-    ASSERT_TRUE(session.Request(ProjectRequest(6, PROJECT_NEW)));
-    RunProject(session, exchange, transport);
-    ASSERT_TRUE(session.Request(ProjectRequest(7, PROJECT_SAVE_COPY, "No Bank")));
-    RunProject(session, exchange, transport);
-    ASSERT_EQ(session.Status().error, PROJECT_OK);
-    EXPECT_STREQ(session.Current()->bank_path, "");
-    ASSERT_TRUE(bank.Request(BankRequest(bank, 93, BANK_OPEN, name, 127)));
-    ASSERT_EQ(RunBank(bank), BANK_OK);
-    ASSERT_TRUE(session.Request(ProjectRequest(8, PROJECT_LOAD, "No Bank")));
-    RunProject(session, exchange, transport);
-    ASSERT_EQ(session.Status().error, PROJECT_OK);
-    EXPECT_FALSE(bank.Status().loaded);
-    EXPECT_FALSE(bank.Status().occupied);
-}
-
-TEST_F(SfzLoaderTest, ProjectBankAndLaterTrackFailuresKeepTheOldSelectionAndSession) {
-    project_stop_allowed = true;
-    ASSERT_TRUE(Load(0));
-    SaveBankDependency("Saved", 0, "/kits/a.wav");
-    WaveX::Storage::BankSession bank(
-        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
-    WaveX::Sequencer::PatternExchange exchange;
-    WaveX::Sequencer::SequencerTransport transport;
-    transport.Init(48000, 48);
-    MixerControlHandoff mixer;
-    mixer.Init();
-    WaveX::Storage::ProjectSession session(memory_,
-                                           pool_,
-                                           bank,
-                                           exchange,
-                                           mixer,
-                                           io_.data(),
-                                           io_.size(),
-                                           {StopProjectTestVoices, PublishProjectTest});
-    ASSERT_TRUE(bank.Request(BankRequest(bank, 1, BANK_OPEN, "Saved")));
-    ASSERT_EQ(RunBank(bank), BANK_OK);
-    ASSERT_TRUE(session.Request(ProjectRequest(1, PROJECT_SAVE_COPY, "Snapshot")));
-    RunProject(session, exchange, transport);
-    ASSERT_EQ(session.Status().error, PROJECT_OK);
-    ASSERT_TRUE(bank.Request(BankRequest(bank, 2, BANK_NEW, "Keep")));
-    ASSERT_EQ(RunBank(bank), BANK_OK);
-    auto& fs = MockFatFS::Instance();
-    const auto saved = *fs.GetFile("0:/wavex/banks/Saved.wxb");
-    const auto revision = bank.Status().revision;
-    const auto sample = SampleId("/kits/a.wav");
-    auto filter = *SfzLoader::GetVoiceSoundFilter(0);
-    filter.cutoff_hz = 777;
-    SfzLoader::SetVoiceSoundFilter(0, filter);
-    wxsamp_stats_t before{}, after{};
-    memory_.stats(&before);
-    for (unsigned failure = 0; failure < 3; ++failure) {
-        if (failure == 0)
-            ASSERT_TRUE(fs.RemoveFile("0:/wavex/banks/Saved.wxb"));
-        else if (failure == 1)
-            fs.AddFile("0:/wavex/banks/Saved.wxb", {0, 1, 2, 3});
-        else {
-            fs.AddFile("0:/wavex/banks/Saved.wxb", saved);
-            ASSERT_TRUE(fs.RemoveFile("0:/wavex/projects/Snapshot/voice01.wxv"));
-        }
-        ASSERT_TRUE(session.Request(ProjectRequest(2 + failure, PROJECT_LOAD, "Snapshot")));
-        RunProject(session, exchange, transport);
-        EXPECT_EQ(session.Status().error, PROJECT_DEPENDENCY);
-        EXPECT_EQ(bank.Status().revision, revision);
-        EXPECT_STREQ(bank.Status().name, "Keep");
-        EXPECT_FALSE(bank.Status().occupied);
-        EXPECT_STREQ(session.Current()->bank_path, "0:/wavex/banks/Saved.wxb");
-        EXPECT_FLOAT_EQ(SfzLoader::GetVoiceSoundFilter(0)->cutoff_hz, 777);
-        EXPECT_EQ(SampleId("/kits/a.wav"), sample);
-        EXPECT_FALSE(SfzLoader::ProjectLoadActive());
-        memory_.stats(&after);
-        EXPECT_EQ(after.in_use_bytes, before.in_use_bytes);
-    }
-}
-
-TEST_F(SfzLoaderTest, ProjectRejectsBankPathsThatCannotBeAddressedByBankOperations) {
-    project_stop_allowed = true;
-    SaveBankDependency("Saved", 0, "/kits/a.wav");
-    WaveX::Storage::BankSession bank(
-        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
-    WaveX::Sequencer::PatternExchange exchange;
-    WaveX::Sequencer::SequencerTransport transport;
-    transport.Init(48000, 48);
-    MixerControlHandoff mixer;
-    mixer.Init();
-    WaveX::Storage::ProjectSession session(memory_,
-                                           pool_,
-                                           bank,
-                                           exchange,
-                                           mixer,
-                                           io_.data(),
-                                           io_.size(),
-                                           {StopProjectTestVoices, PublishProjectTest});
-    ASSERT_TRUE(bank.Request(BankRequest(bank, 1, BANK_OPEN, "Saved")));
-    ASSERT_EQ(RunBank(bank), BANK_OK);
-    ASSERT_TRUE(session.Request(ProjectRequest(1, PROJECT_SAVE_COPY, "Base")));
-    RunProject(session, exchange, transport);
-    ASSERT_EQ(session.Status().error, PROJECT_OK);
-    const auto revision = bank.Status().revision;
-    const char* paths[] = {"/elsewhere/Saved.wxb",
-                           "0:/wavex/banks/Saved.wav",
-                           "0:/wavex/banks/123456789012345678901234.wxb"};
-    unsigned id = 2;
-    for (const auto* path: paths) {
-        auto project = std::make_unique<WaveX::Sequencer::Project>(*session.Current());
-        std::snprintf(project->name, sizeof(project->name), "Bad path %u", id);
-        std::strcpy(project->bank_path, path);
-        auto& fs = MockFatFS::Instance();
-        fs.AddFile(path, *fs.GetFile("0:/wavex/banks/Saved.wxb"));
-        WaveX::Storage::ProjectFileJob file;
-        ASSERT_TRUE(file.SaveCopy(*project, id));
-        for (unsigned i = 0; i < 40000 && file.Busy(); ++i)
-            file.Pump();
-        ASSERT_EQ(file.Status(), WaveX::Storage::ProjectFileJob::Result::Saved);
-        ASSERT_TRUE(session.Request(ProjectRequest(id++, PROJECT_LOAD, project->name)));
-        RunProject(session, exchange, transport);
-        EXPECT_EQ(session.Status().error, PROJECT_DEPENDENCY);
-        EXPECT_EQ(bank.Status().revision, revision);
-        EXPECT_STREQ(bank.Status().name, "Saved");
-    }
 }
 
 TEST_F(SfzLoaderTest, BankImportAddKeepsFreePresetNumbersMovesOthersAndCommitsAllAtOnce) {
@@ -3586,7 +3658,7 @@ TEST_F(SfzLoaderTest, BankMetadataAuthorityIsIndependentOfPrivateStaging) {
         for (unsigned i = 0; i < 50 && sidecar.Busy(); ++i)
             sidecar.Pump();
         ASSERT_EQ(sidecar.Error(), SAMPLE_FILE_OK);
-        SaveBankDependency(name.c_str(), 0, path.c_str());
+        WriteBank(name.c_str(), {{0, "Preload test", {0}}}, {path});
         if (mode == 1) {
             const std::string sfz = "<region> sample=" + path + " key=60\n";
             MockFatFS::Instance().AddFile("/warm.sfz", {sfz.begin(), sfz.end()});
@@ -3670,6 +3742,193 @@ TEST_F(SfzLoaderTest, BankImportAllTraverses128PresetsAndFullZoneMaps) {
     EXPECT_STREQ(SfzLoader::WorkingPresets()->At(127).preset.name, "Preset 128");
     EXPECT_EQ(SfzLoader::WorkingPresets()->At(127).preset.refs[0].voice, 127);
     EXPECT_FALSE(SfzLoader::TrackLoaded(0));
+}
+
+// --- Bank 4.0 (Voice/Preset roadmap Stage 7c) -------------------------------------
+namespace {
+// Index of a Bank file the mock card holds, scanned with the real decoder.
+bool ScanBankFile(const char* path, WaveX::BankFile::Index& index) {
+    const auto* bytes = MockFatFS::Instance().GetFile(path);
+    if (!bytes)
+        return false;
+    struct Memory {
+        const std::vector<uint8_t>* bytes;
+        size_t position = 0;
+    } memory{bytes};
+    WaveX::Wxcf::IoContext io{&memory,
+                              [](void* ctx, void* out, size_t n) {
+                                  auto& m = *static_cast<Memory*>(ctx);
+                                  if (m.position + n > m.bytes->size())
+                                      return false;
+                                  std::memcpy(out, m.bytes->data() + m.position, n);
+                                  m.position += n;
+                                  return true;
+                              },
+                              nullptr,
+                              [](void* ctx) {
+                                  auto& m = *static_cast<Memory*>(ctx);
+                                  return m.position == m.bytes->size();
+                              }};
+    WaveX::BankFile::IndexDecoder decoder(io, index);
+    auto result = WaveX::BankFile::Result::More;
+    for (unsigned i = 0; i < 200000 && result == WaveX::BankFile::Result::More; ++i)
+        result = decoder.Advance();
+    return result == WaveX::BankFile::Result::Done;
+}
+}  // namespace
+TEST_F(SfzLoaderTest, ExportSelectedWritesThePresetsAndOnlyTheVoicesTheyNameAtTheirSlots) {
+    ASSERT_TRUE(Load(0));  // Voice 0 + Preset 0
+    ASSERT_TRUE(Load(1));  // Voice 1 + Preset 1
+    ASSERT_NE(SfzLoader::CreateVoice(pool_, "Loose", VoiceMode::Keyboard), 0u);  // Voice 2
+    WaveX::Storage::BankSession bank(
+        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
+    // Whole set: both Presets and all three Voices, the loose one included.
+    ASSERT_TRUE(bank.RequestExport(ExportRequest(bank, 1, "Whole")));
+    ASSERT_EQ(RunBank(bank), BANK_OK);
+    WaveX::BankFile::Index whole;
+    ASSERT_TRUE(ScanBankFile("0:/wavex/banks/Whole.wxb", whole));
+    EXPECT_EQ(whole.PresetCount(), 2u);
+    EXPECT_EQ(whole.VoiceCount(), 3u);
+    for (const uint8_t slot: {uint8_t{0}, uint8_t{1}, uint8_t{2}})
+        EXPECT_TRUE(whole.VoiceUsed(slot)) << int(slot);
+    // Export selected: Preset 1 and its Voice (Voice slot 1), at those very numbers.
+    ASSERT_TRUE(bank.RequestExport(ExportRequest(bank, 2, "Subset", {1})));
+    ASSERT_EQ(RunBank(bank), BANK_OK);
+    WaveX::BankFile::Index subset;
+    ASSERT_TRUE(ScanBankFile("0:/wavex/banks/Subset.wxb", subset));
+    EXPECT_EQ(subset.PresetCount(), 1u);
+    EXPECT_FALSE(subset.presets[0].used());
+    EXPECT_TRUE(subset.presets[1].used());
+    EXPECT_EQ(subset.VoiceCount(), 1u);
+    EXPECT_FALSE(subset.VoiceUsed(0));
+    EXPECT_TRUE(subset.VoiceUsed(1));
+    EXPECT_FALSE(subset.VoiceUsed(2));
+    EXPECT_EQ(bank.Status().omitted, 2);  // Voices 0 and 2 were left out
+    // Nothing to write is refused; so is a selected empty Preset slot.
+    ASSERT_TRUE(SfzLoader::RemoveVoice(pool_, memory_, SfzLoader::WorkingVoices()->At(2).id, 1));
+    EXPECT_FALSE(bank.RequestExport(ExportRequest(bank, 3, "Empty", {40})));
+    EXPECT_EQ(bank.Status().error, BANK_EMPTY_SLOT);
+}
+TEST_F(SfzLoaderTest, ABankWithOnlyVoicesSavesAndLoads) {
+    ASSERT_NE(SfzLoader::CreateVoice(pool_, "Alone", VoiceMode::Keyboard), 0u);
+    WaveX::Storage::BankSession bank(
+        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
+    ASSERT_TRUE(bank.RequestExport(ExportRequest(bank, 1, "Voices only")));
+    ASSERT_EQ(RunBank(bank), BANK_OK);
+    EXPECT_EQ(bank.Status().presets, 0);
+    EXPECT_EQ(bank.Status().voices, 1);
+    // An empty Pool has nothing to save.
+    ASSERT_TRUE(SfzLoader::RemoveVoice(pool_, memory_, SfzLoader::WorkingVoices()->At(0).id, 1));
+    EXPECT_FALSE(bank.RequestExport(ExportRequest(bank, 2, "Nothing")));
+    EXPECT_EQ(bank.Status().error, BANK_EMPTY_SLOT);
+    // Replace complete set from the Voices-only Bank puts the Voice back.
+    ASSERT_TRUE(
+        bank.RequestImport(ImportRequest(bank, 3, BANK_IMPORT_ALL, {}, BANK_CONFIRM_REPLACE)));
+    ASSERT_EQ(RunBank(bank), BANK_OK);
+    EXPECT_EQ(SfzLoader::WorkingVoices()->Count(), 1);
+    EXPECT_STREQ(SfzLoader::WorkingVoices()->At(0).sound.name, "Alone");
+}
+TEST_F(SfzLoaderTest, ImportAddAndReplaceLeaveUnreferencedVoicesBehindAndSayHowMany) {
+    ASSERT_TRUE(Load(0));  // Voice 0 + Preset 0
+    MockFatFS::Instance().AddFile("/new.wav", PcmWave(2048));
+    // Bank Voice 0 is named by Preset 5; Voices 1 and 2 are named by nothing.
+    WriteBank("Loose", {{5, "Named", {0}}}, {"/new.wav", "/kits/a.wav", "/kits/b.wav"});
+    WaveX::Storage::BankSession bank(
+        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
+    ASSERT_TRUE(bank.Request(BankRequest(bank, 1, BANK_OPEN, "Loose")));
+    ASSERT_EQ(RunBank(bank), BANK_OK);
+    EXPECT_EQ(bank.Status().voices, 3);
+    // Add selected: only Voice 0 comes; the result reports the two left behind.
+    ASSERT_TRUE(bank.RequestImport(ImportRequest(bank, 2, BANK_IMPORT_ADD, {5})));
+    ASSERT_EQ(RunBank(bank), BANK_OK);
+    bank.ReplySent();
+    ASSERT_TRUE(bank.ImportResultPending());
+    EXPECT_TRUE(IsValidBankImportResult(bank.ImportResult()));
+    EXPECT_EQ(bank.ImportResult().voices, 1);
+    EXPECT_EQ(bank.ImportResult().voices_skipped, 2);
+    bank.ImportResultSent();
+    EXPECT_EQ(SfzLoader::WorkingVoices()->Count(), 2);
+    // Replace selected reports the same way.
+    ASSERT_TRUE(
+        bank.RequestImport(ImportRequest(bank, 3, BANK_IMPORT_REPLACE, {5}, BANK_CONFIRM_REPLACE)));
+    ASSERT_EQ(RunBank(bank), BANK_OK);
+    bank.ReplySent();
+    ASSERT_TRUE(bank.ImportResultPending());
+    EXPECT_EQ(bank.ImportResult().voices_skipped, 2);
+    bank.ImportResultSent();
+    EXPECT_EQ(SfzLoader::WorkingVoices()->Count(), 3);
+    // BANK_IMPORT_ALL_VOICES brings them along: one Add of Preset 5 with every Voice.
+    ASSERT_TRUE(
+        bank.RequestImport(ImportRequest(bank, 4, BANK_IMPORT_ADD, {5}, BANK_IMPORT_ALL_VOICES)));
+    ASSERT_EQ(RunBank(bank), BANK_OK);
+    bank.ReplySent();
+    ASSERT_TRUE(bank.ImportResultPending());
+    EXPECT_EQ(bank.ImportResult().voices, 3);
+    EXPECT_EQ(bank.ImportResult().voices_skipped, 0);
+    bank.ImportResultSent();
+    EXPECT_EQ(SfzLoader::WorkingVoices()->Count(), 6);
+    // ... and with no Preset selected at all it imports just the Bank's Voices.
+    const auto presets_before = SfzLoader::WorkingPresets()->Count();
+    ASSERT_TRUE(
+        bank.RequestImport(ImportRequest(bank, 5, BANK_IMPORT_ADD, {}, BANK_IMPORT_ALL_VOICES)));
+    ASSERT_EQ(RunBank(bank), BANK_OK);
+    EXPECT_EQ(SfzLoader::WorkingPresets()->Count(), presets_before);
+    EXPECT_EQ(SfzLoader::WorkingVoices()->Count(), 9);
+    // A Voices-only Add never reuses a resident Voice, so it keeps filling free slots
+    // and, when there are too few, refuses with the Voice-slot size report.
+    for (unsigned i = 0; i < 39; ++i) {
+        ASSERT_TRUE(bank.RequestImport(
+            ImportRequest(bank, 10 + i, BANK_IMPORT_ADD, {}, BANK_IMPORT_ALL_VOICES)));
+        ASSERT_EQ(RunBank(bank), BANK_OK);
+    }
+    EXPECT_EQ(SfzLoader::WorkingVoices()->Count(), 126);
+    ASSERT_TRUE(
+        bank.RequestImport(ImportRequest(bank, 100, BANK_IMPORT_ADD, {}, BANK_IMPORT_ALL_VOICES)));
+    EXPECT_EQ(RunBank(bank), BANK_POOL_FULL);
+    bank.ReplySent();
+    ASSERT_TRUE(bank.ImportResultPending());
+    EXPECT_EQ(bank.ImportResult().voices_needed, 3);
+    EXPECT_EQ(bank.ImportResult().voices_free, 2);
+    EXPECT_EQ(SfzLoader::WorkingVoices()->Count(), 126);
+}
+TEST_F(SfzLoaderTest, ReplaceCompleteSetBringsEveryVoiceAlongNamedOrNot) {
+    ASSERT_TRUE(Load(0));  // a Voice and Preset the Bank will replace
+    MockFatFS::Instance().AddFile("/new.wav", PcmWave(2048));
+    WriteBank("Everything", {{0, "Only", {0}}}, {"/new.wav", "/kits/a.wav", "/kits/b.wav"});
+    WaveX::Storage::BankSession bank(
+        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
+    ASSERT_TRUE(bank.Request(BankRequest(bank, 1, BANK_OPEN, "Everything")));
+    ASSERT_EQ(RunBank(bank), BANK_OK);
+    ASSERT_TRUE(
+        bank.RequestImport(ImportRequest(bank, 2, BANK_IMPORT_ALL, {}, BANK_CONFIRM_REPLACE)));
+    ASSERT_EQ(RunBank(bank), BANK_OK);
+    bank.ReplySent();
+    ASSERT_TRUE(bank.ImportResultPending());
+    EXPECT_EQ(bank.ImportResult().voices, 3);
+    EXPECT_EQ(bank.ImportResult().voices_skipped, 0);
+    bank.ImportResultSent();
+    const auto* voices = SfzLoader::WorkingVoices();
+    ASSERT_EQ(voices->Count(), 3);
+    for (const uint8_t slot: {uint8_t{0}, uint8_t{1}, uint8_t{2}})
+        EXPECT_NE(voices->At(slot).id, 0u) << int(slot);  // slot n holds Bank Voice n
+    EXPECT_STREQ(voices->At(1).sound.name, "Voice 1");
+    EXPECT_EQ(SfzLoader::WorkingPresets()->Count(), 1);
+    EXPECT_STREQ(SfzLoader::WorkingPresets()->At(0).preset.name, "Only");
+}
+TEST_F(SfzLoaderTest, ABankBelowFourZeroIsRefusedAndTheOpenBankStays) {
+    WriteBank("Three", {{0, "P", {0}}}, {"/kits/a.wav"});
+    auto& fs = MockFatFS::Instance();
+    WaveX::Storage::BankSession bank(
+        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
+    ASSERT_TRUE(bank.Request(BankRequest(bank, 1, BANK_NEW, "Current")));
+    ASSERT_EQ(RunBank(bank), BANK_OK);
+    for (const uint16_t old: {0x0300, 0x0301, 0x0200}) {
+        auto* bytes = fs.MutableFile("0:/wavex/banks/Three.wxb");
+        WaveX::Wxcf::detail::WriteU16LE(bytes->data() + 6, old);
+        ASSERT_TRUE(bank.Request(BankRequest(bank, 2 + old, BANK_OPEN, "Three")));
+        EXPECT_EQ(RunBank(bank), BANK_BAD_FILE) << old;
+        EXPECT_STREQ(bank.Status().name, "Current");
+    }
 }
 
 TEST_F(SfzLoaderTest, MidiProgramSelectsAResidentPoolSlotForMatchingEnabledTracks) {
@@ -4173,7 +4432,8 @@ TEST_F(SfzLoaderTest, ProjectSaveMaterializesUnsavedResidentDependencyBeforeSamp
     transport.Init(48000, 48);
     MixerControlHandoff mixer;
     mixer.Init();
-    WaveX::Storage::BankSession bank(memory_, pool_, io_.data(), io_.size(), {nullptr, nullptr});
+    WaveX::Storage::BankSession bank(
+        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
     WaveX::Storage::ProjectSession session(memory_,
                                            pool_,
                                            bank,
@@ -4332,7 +4592,8 @@ TEST_F(SfzLoaderTest, ProjectRestoresUnassignedAndEmptySoundsAndSharedIdentity) 
     transport.Init(48000, 48);
     MixerControlHandoff mixer;
     mixer.Init();
-    WaveX::Storage::BankSession bank(memory_, pool_, io_.data(), io_.size(), {nullptr, nullptr});
+    WaveX::Storage::BankSession bank(
+        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
     WaveX::Storage::ProjectSession session(memory_,
                                            pool_,
                                            bank,
@@ -4345,17 +4606,18 @@ TEST_F(SfzLoaderTest, ProjectRestoresUnassignedAndEmptySoundsAndSharedIdentity) 
     RunProject(session, exchange, transport);
     ASSERT_EQ(session.Status().error, PROJECT_OK);
     {
-        // Tracks bind Presets; each is a one-ref Preset naming the same Voice slot.
+        // Tracks name Preset slots of the folder Bank; both play the same Preset's Voice.
         const auto& saved = *session.Current();
         ASSERT_NE(saved.tracks[0].preset, WaveX::kNoPreset);
         ASSERT_NE(saved.tracks[15].preset, WaveX::kNoPreset);
-        EXPECT_EQ(saved.presets[saved.tracks[0].preset].preset.refs[0].voice,
-                  saved.presets[saved.tracks[15].preset].preset.refs[0].voice);
     }
-    ASSERT_NE(MockFatFS::Instance().GetFile("0:/wavex/projects/Pool/voice03.wxv"), nullptr);
+    // The folder Bank holds all three Voices, the detached ones included.
+    ASSERT_NE(MockFatFS::Instance().GetFile("0:/wavex/projects/Pool/sounds.wxb"), nullptr);
     ASSERT_TRUE(session.Request(ProjectRequest(810002, PROJECT_NEW)));
     RunProject(session, exchange, transport);
-    ASSERT_EQ(SfzLoader::WorkingVoices()->Count(), 0);
+    ASSERT_EQ(session.Status().error, PROJECT_OK);
+    ASSERT_EQ(SfzLoader::WorkingVoices()->Count(), 3);  // New keeps the sounds
+    EXPECT_EQ(SfzLoader::TrackPresetId(0), 0u);         // but unbinds the Tracks
     ASSERT_TRUE(session.Request(ProjectRequest(810003, PROJECT_LOAD, "Pool")));
     RunProject(session, exchange, transport);
     ASSERT_EQ(session.Status().error, PROJECT_OK);
@@ -4411,7 +4673,8 @@ TEST_F(SfzLoaderTest, FullUnassignedPoolSavesBeyondSixteenTracksAndRejectsStaleR
     transport.Init(48000, 48);
     MixerControlHandoff mixer;
     mixer.Init();
-    WaveX::Storage::BankSession bank(memory_, pool_, io_.data(), io_.size(), {nullptr, nullptr});
+    WaveX::Storage::BankSession bank(
+        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
     WaveX::Storage::ProjectSession session(memory_,
                                            pool_,
                                            bank,
@@ -4452,7 +4715,8 @@ TEST_F(SfzLoaderTest, ProjectRestoresEachSoundAtItsOwnPoolSlotNumber) {
     transport.Init(48000, 48);
     MixerControlHandoff mixer;
     mixer.Init();
-    WaveX::Storage::BankSession bank(memory_, pool_, io_.data(), io_.size(), {nullptr, nullptr});
+    WaveX::Storage::BankSession bank(
+        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
     WaveX::Storage::ProjectSession session(memory_,
                                            pool_,
                                            bank,
@@ -4465,11 +4729,12 @@ TEST_F(SfzLoaderTest, ProjectRestoresEachSoundAtItsOwnPoolSlotNumber) {
     RunProject(session, exchange, transport);
     ASSERT_EQ(session.Status().error, PROJECT_OK);
     ASSERT_NE(session.Current()->tracks[7].preset, WaveX::kNoPreset);
-    EXPECT_EQ(session.Current()->presets[session.Current()->tracks[7].preset].preset.refs[0].voice,
-              5);
-    ASSERT_TRUE(session.Request(ProjectRequest(830002, PROJECT_NEW)));
-    RunProject(session, exchange, transport);
-    ASSERT_TRUE(session.Request(ProjectRequest(830003, PROJECT_LOAD, "Sparse")));
+    // Replace the sounds with something else, then Load: slot numbers come back.
+    ASSERT_TRUE(SfzLoader::RemoveVoice(pool_, memory_, ids[0], 1));
+    ASSERT_NE(SfzLoader::CreateVoice(pool_, "Stranger", VoiceMode::Drum), 0u);
+    auto load = ProjectRequest(830003, PROJECT_LOAD, "Sparse");
+    load.flags = PROJECT_DISCARD_CHANGES;
+    ASSERT_TRUE(session.Request(load));
     RunProject(session, exchange, transport);
     ASSERT_EQ(session.Status().error, PROJECT_OK);
     voices = SfzLoader::WorkingVoices();
@@ -4485,45 +4750,6 @@ TEST_F(SfzLoaderTest, ProjectRestoresEachSoundAtItsOwnPoolSlotNumber) {
     EXPECT_EQ(SfzLoader::WorkingVoices()->Slot(later), 1);
 }
 
-TEST_F(SfzLoaderTest, MissingUnassignedSnapshotRollsBackTheCompleteLivePool) {
-    project_stop_allowed = true;
-    ASSERT_TRUE(Load(0));
-    const auto* voices = SfzLoader::WorkingVoices();
-    const auto assigned = SfzLoader::TrackVoiceId(0);
-    const auto unassigned =
-        SfzLoader::DuplicateVoice(pool_, assigned, voices->Find(assigned)->revision, "Detached");
-    ASSERT_NE(unassigned, 0u);
-    const auto sample = SampleId("/kits/a.wav");
-    const auto owners = pool_.Find(sample)->voice_owners;
-    WaveX::Sequencer::PatternExchange exchange;
-    WaveX::Sequencer::SequencerTransport transport;
-    transport.Init(48000, 48);
-    MixerControlHandoff mixer;
-    mixer.Init();
-    WaveX::Storage::BankSession bank(memory_, pool_, io_.data(), io_.size(), {nullptr, nullptr});
-    WaveX::Storage::ProjectSession session(memory_,
-                                           pool_,
-                                           bank,
-                                           exchange,
-                                           mixer,
-                                           io_.data(),
-                                           io_.size(),
-                                           {StopProjectTestVoices, PublishProjectTest});
-    ASSERT_TRUE(session.Request(ProjectRequest(830001, PROJECT_SAVE_COPY, "Broken pool")));
-    RunProject(session, exchange, transport);
-    ASSERT_EQ(session.Status().error, PROJECT_OK);
-    ASSERT_TRUE(MockFatFS::Instance().RemoveFile("0:/wavex/projects/Broken pool/voice02.wxv"));
-    wxsamp_stats_t before{}, after{};
-    memory_.stats(&before);
-    ASSERT_TRUE(session.Request(ProjectRequest(830002, PROJECT_LOAD, "Broken pool")));
-    RunProject(session, exchange, transport);
-    EXPECT_EQ(session.Status().error, PROJECT_DEPENDENCY);
-    EXPECT_EQ(SfzLoader::TrackVoiceId(0), assigned);
-    EXPECT_TRUE(voices->Find(unassigned));
-    EXPECT_EQ(pool_.Find(sample)->voice_owners, owners);
-    memory_.stats(&after);
-    EXPECT_EQ(after.in_use_bytes, before.in_use_bytes);
-}
 }  // namespace
 
 // --- Preset Pool (Voice/Preset roadmap Stage 6a) -----------------------------
@@ -5867,7 +6093,8 @@ TEST_F(SfzLoaderTest, ProjectSaveAndLoadRestoresMultiRefPresetsAndTheirTrackBind
     transport.Init(48000, 48);
     MixerControlHandoff mixer;
     mixer.Init();
-    WaveX::Storage::BankSession bank(memory_, pool_, io_.data(), io_.size(), {nullptr, nullptr});
+    WaveX::Storage::BankSession bank(
+        memory_, pool_, io_.data(), io_.size(), {StopBankTest, PublishBankTest});
     WaveX::Storage::ProjectSession project(memory_,
                                            pool_,
                                            bank,
@@ -5883,13 +6110,22 @@ TEST_F(SfzLoaderTest, ProjectSaveAndLoadRestoresMultiRefPresetsAndTheirTrackBind
     EXPECT_EQ(saved.tracks[11].preset, 100);
     EXPECT_EQ(saved.tracks[0].preset, SfzLoader::WorkingPresets()->Slot(bridge_preset));
     EXPECT_EQ(saved.tracks[5].preset, kNoPreset);
-    ASSERT_TRUE(saved.presets[100].used);
-    EXPECT_EQ(saved.presets[100].preset.refs[0].voice, 1);
+    // New clears the Track bindings and keeps the Presets.
     ASSERT_TRUE(project.Request(ProjectRequest(960002, PROJECT_NEW)));
     RunProject(project, exchange, transport);
-    ASSERT_EQ(SfzLoader::WorkingPresets()->Count(), 0);
+    ASSERT_EQ(SfzLoader::WorkingPresets()->Count(), 3);
     EXPECT_EQ(SfzLoader::TrackPresetId(11), 0u);
-    ASSERT_TRUE(project.Request(ProjectRequest(960003, PROJECT_LOAD, "Presets")));
+    // Take the stack away, then Load: the folder Bank brings it back at slot 100.
+    uint16_t cleared = 0;
+    ASSERT_EQ(SfzLoader::RemovePreset(pool_,
+                                      SfzLoader::WorkingPresets()->At(100).id,
+                                      SfzLoader::WorkingPresets()->At(100).revision,
+                                      cleared),
+              PRESET_OK);
+    ASSERT_EQ(SfzLoader::WorkingPresets()->Count(), 2);
+    auto reload = ProjectRequest(960003, PROJECT_LOAD, "Presets");
+    reload.flags = PROJECT_DISCARD_CHANGES;
+    ASSERT_TRUE(project.Request(reload));
     RunProject(project, exchange, transport);
     ASSERT_EQ(project.Status().error, PROJECT_OK);
     live = SfzLoader::WorkingPresets();

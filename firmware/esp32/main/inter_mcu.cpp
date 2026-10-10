@@ -2025,7 +2025,7 @@ void inter_mcu_store_project_status(const WaveX::Protocol::ProjectStatusMessage&
     s_project_status = status;
     s_project_valid = true;
     if (status.completed_request_id && status.completed_request_id != s_project_reset_completion &&
-        status.error == PROJECT_OK &&
+        (status.error == PROJECT_OK || status.error == PROJECT_PARTIAL) &&
         (status.completed_op == PROJECT_LOAD || status.completed_op == PROJECT_NEW)) {
         s_project_reset_completion = status.completed_request_id;
         reset_samples = true;

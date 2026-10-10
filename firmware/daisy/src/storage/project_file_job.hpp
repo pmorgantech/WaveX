@@ -25,7 +25,11 @@ class ProjectFileJob {
         Invalid,
         IoError
     };
-    bool SaveCopy(const Sequencer::Project& project, uint32_t request_id);
+    // A new file. With `replace`, an existing Project of that name is overwritten
+    // atomically from the caller's view: the new file is written beside it, the
+    // old one is renamed to a backup, the new one takes its place and the backup is
+    // removed, or restored if the rename fails.
+    bool SaveCopy(const Sequencer::Project& project, uint32_t request_id, bool replace = false);
     bool Load(const char* name, Sequencer::Project& scratch);
     void Pump();
     void Cancel();
@@ -52,7 +56,7 @@ class ProjectFileJob {
     std::optional<ProjectFile::Decoder> decoder_;
     char destination_[96]{}, temporary_[112]{};
     uint32_t bytes_ = 0;
-    bool open_ = false, owned_temp_ = false, io_failed_ = false;
+    bool open_ = false, owned_temp_ = false, io_failed_ = false, replace_ = false;
     Phase phase_ = Phase::Validate;
     Result result_ = Result::Idle;
 };

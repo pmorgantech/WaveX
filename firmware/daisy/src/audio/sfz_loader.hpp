@@ -54,6 +54,28 @@ bool ProjectTrackBusy();
 uint8_t ProjectTrackError();
 void PumpProjectLoad(SamplePool&, SampleMemMgr&, uint8_t* io, uint32_t bytes);
 void CancelProjectTrack(SamplePool&, SampleMemMgr&);
+// Project 4.0 (Stage 7c): the sounds are installed first (a Bank's Replace complete
+// set), then the Project's Track records land on the live Tracks: the Preset each
+// binds by slot number, its allocation override, Arp and MIDI settings. Every
+// Track must be stopped and no load active. Refuses, changing nothing, when a
+// bound Preset slot holds no Preset. Republishes callback modulation and bumps the
+// Track revisions the way a Project commit always did.
+struct ProjectTrackState {
+    uint8_t preset_slot = kNoPreset;
+    Allocation::Override allocation;
+    Arp::Config arp;
+    uint8_t midi_in = Protocol::TRACK_MIDI_IN_OMNI;
+    uint8_t poly_limit = 0, priority = 0;
+    bool program_change = true;
+};
+bool ApplyProjectTracks(SamplePool& pool, const ProjectTrackState (&tracks)[kNumTracks]);
+// Digest of everything the Project's sounds comprise that an edit can change: every
+// Voice and Preset slot's identity and revision, and the edit fields of every
+// sample a Voice uses. Equal digests mean nothing was edited in between.
+uint32_t SoundsEditToken(SamplePool& pool);
+// The same for the Tracks' own records: Preset binding, allocation override, Arp
+// and MIDI settings.
+uint32_t TracksEditToken();
 // Commit only after every dependency loads and the engine's audio stop fence.
 // Keep notes/transport gated until Pool commit, Track commit and publication
 // of all prepared voice maps finish. A failed/cancelled session cannot commit.

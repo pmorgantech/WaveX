@@ -104,6 +104,10 @@ class SequencerTransport {
 
     uint32_t PatternEpoch() const { return active_epoch_; }
     uint32_t PatternRevision() const { return pattern_revision_; }
+    // Counts user edits to the working Pattern (step edits, recorded notes, recorded
+    // locks, live erase) only; unlike PatternRevision it does not move when a Pattern
+    // is swapped in or a Song advances. The Project's unsaved-changes digest reads it.
+    uint32_t EditRevision() const { return edit_revision_; }
     // Callback only. Persistence validates before handing this private buffer
     // over. Stop without changing tempo, sync configuration or Track bindings.
     void ReplacePattern(const Pattern& pattern) {
@@ -409,6 +413,7 @@ class SequencerTransport {
                 return;
         }
         ++pattern_revision_;
+        ++edit_revision_;
     }
 
     bool ApplySlotEdit(const Protocol::SeqSlotEditMessage& message) {
@@ -450,6 +455,7 @@ class SequencerTransport {
                                               drum_tracks_)) {
             row_dirty_tracks_ |= static_cast<uint16_t>(1u << recorder_.Track());
             ++pattern_revision_;
+            ++edit_revision_;
         }
     }
     // Motion capture uses the containing nominal step, independent of note
@@ -477,6 +483,7 @@ class SequencerTransport {
         lock_dirty_steps_[control.channel][step_index / 32] |= 1u << (step_index % 32);
         lock_dirty_ = true;
         ++pattern_revision_;
+        ++edit_revision_;
         return true;
     }
     template <typename Released>
@@ -615,6 +622,7 @@ class SequencerTransport {
                     pending_pattern_->tracks[recorder_.Track()].steps[step];
                 row_dirty_tracks_ |= static_cast<uint16_t>(1u << recorder_.Track());
                 ++pattern_revision_;
+                ++edit_revision_;
             }
         }
         size_t count;
@@ -1016,7 +1024,7 @@ class SequencerTransport {
     uint32_t step_dirty_steps_[kMaxTracks][2]{};
     bool lock_dirty_ = false;
     uint32_t lock_dirty_steps_[kMaxTracks][2]{};
-    uint32_t pattern_revision_ = 0, active_epoch_ = 1;
+    uint32_t pattern_revision_ = 0, edit_revision_ = 0, active_epoch_ = 1;
     SequencerScheduler scheduler_;
     TempoFollower follower_;
 

@@ -28,6 +28,12 @@ class VoiceSlotMask {
                 return true;
         return false;
     }
+    constexpr uint8_t Count() const {
+        uint8_t n = 0;
+        for (uint8_t slot = 0; slot < kVoicePoolCapacity; ++slot)
+            n = static_cast<uint8_t>(n + Test(slot));
+        return n;
+    }
     constexpr void Clear() {
         for (auto& word: words_)
             word = 0;

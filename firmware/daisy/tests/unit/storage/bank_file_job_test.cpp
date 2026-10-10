@@ -42,10 +42,10 @@ class BankFileJobTest : public ::testing::Test {
         EXPECT_FALSE(job.Busy());
         return job.Status();
     }
-    // Presets 2 ("Stack", two refs) and 127 ("Solo") share Voice-table entry 0.
+    // Presets 2 ("Stack", two refs) and 127 ("Solo") share Voice slot 0.
     // With `fails` an injected write failure may stop the Compose early.
     R ComposeBank(const char* name, uint32_t id, bool fails = false) {
-        EXPECT_TRUE(job.Compose(name, id));
+        EXPECT_TRUE(job.Compose(name, id, 8, 8));
         for (unsigned i = 0; i < 70000 && job.Busy() && !job.ComposeReady(); ++i)
             job.Pump();
         if (!job.ComposeReady()) {
@@ -102,15 +102,74 @@ TEST_F(BankFileJobTest, EmptyCreateComposeIndexAndReadsAreStable) {
     EXPECT_EQ(Complete(), R::EmptySlot);
     EXPECT_EQ(*fs.GetFile("0:/wavex/banks/Base.wxb"), original);
 }
+// Project Save writes the folder Bank to a name of its choosing and keeps the closed file.
+TEST_F(BankFileJobTest, ComposeAtLeavesTheClosedFileAtTheCallersPathAndCreatesNothingElse) {
+    auto& fs = MockFatFS::Instance();
+    ASSERT_TRUE(job.ComposeAt("0:/wavex/projects/Set/.sounds-00000001.tmp", "Set", 1, 2, 2));
+    while (job.Busy() && !job.ComposeReady())
+        job.Pump();
+    ASSERT_TRUE(job.ComposeReady());
+    auto second = std::make_unique<Wxv::VoiceFile>(*doc);
+    std::strcpy(second->name, "Loose");
+    ASSERT_TRUE(job.AppendPreset(4, MakePreset("Used", {7})));
+    ASSERT_TRUE(job.AppendVoice(3, *second));  // no Preset names Voice slot 3
+    ASSERT_TRUE(job.AppendVoice(7, *doc));
+    ASSERT_TRUE(job.FinishCompose());
+    ASSERT_EQ(Complete(), R::Saved);
+    ASSERT_NE(fs.GetFile("0:/wavex/projects/Set/.sounds-00000001.tmp"), nullptr);
+    EXPECT_EQ(fs.GetDirectory("0:/wavex/banks"), nullptr);  // no Banks folder was made
+    EXPECT_EQ(fs.GetFile("0:/wavex/banks/Set.wxb"), nullptr);
+    // The file is an ordinary Bank 4.0 once it has its final name.
+    fs.AddFile("0:/wavex/projects/Set/sounds.wxb",
+               *fs.GetFile("0:/wavex/projects/Set/.sounds-00000001.tmp"));
+    job.SourceOverride("0:/wavex/projects/Set/sounds.wxb");
+    ASSERT_TRUE(job.LoadIndex("Sounds"));
+    ASSERT_EQ(Complete(), R::Indexed);
+    EXPECT_EQ(job.Index().PresetCount(), 1u);
+    EXPECT_EQ(job.Index().VoiceCount(), 2u);
+    EXPECT_TRUE(job.Index().VoiceUsed(3));
+    EXPECT_TRUE(job.Index().VoiceUsed(7));
+    auto read = std::make_unique<Wxv::VoiceFile>();
+    const auto known = std::make_unique<BankFile::Index>(job.Index());
+    ASSERT_TRUE(job.ReadVoice("Sounds", 3, *read, known.get()));
+    ASSERT_EQ(Complete(), R::VoiceRead);
+    EXPECT_STREQ(read->name, "Loose");
+    // Without the override the name is looked up in the Banks folder again.
+    job.SourceOverride(nullptr);
+    ASSERT_TRUE(job.LoadIndex("Sounds"));
+    EXPECT_EQ(Complete(), R::NotFound);
+}
+TEST_F(BankFileJobTest, ComposeAtFailureRemovesItsTemporaryAndCancelDoesToo) {
+    auto& fs = MockFatFS::Instance();
+    fs.write_limit = 60;
+    ASSERT_TRUE(job.ComposeAt("0:/wavex/projects/Set/.sounds-00000002.tmp", "Set", 2, 1, 1));
+    while (job.Busy() && !job.ComposeReady())
+        job.Pump();
+    if (job.ComposeReady()) {
+        job.AppendVoice(0, *doc);
+        job.FinishCompose();
+    }
+    EXPECT_NE(Complete(), R::Saved);
+    EXPECT_EQ(fs.GetFile("0:/wavex/projects/Set/.sounds-00000002.tmp"), nullptr);
+    fs.write_limit = -1;
+    ASSERT_TRUE(job.ComposeAt("0:/wavex/projects/Set/.sounds-00000003.tmp", "Set", 3, 1, 1));
+    while (job.Busy() && !job.ComposeReady())
+        job.Pump();
+    ASSERT_TRUE(job.ComposeReady());
+    job.Cancel();
+    EXPECT_EQ(job.Status(), R::Cancelled);
+    EXPECT_EQ(fs.GetFile("0:/wavex/projects/Set/.sounds-00000003.tmp"), nullptr);
+    EXPECT_FALSE(job.ComposeAt("", "Bad/name", 4, 1, 1));
+}
 TEST_F(BankFileJobTest, ComposeEnforcesAscendingOrderLinksAndValidRecords) {
-    ASSERT_TRUE(job.Compose("Order", 1));
+    ASSERT_TRUE(job.Compose("Order", 1, 8, 8));
     while (job.Busy() && !job.ComposeReady())
         job.Pump();
     ASSERT_TRUE(job.AppendPreset(5, MakePreset("Five", {0})));
     EXPECT_FALSE(job.AppendPreset(5, MakePreset("Again", {0})));
     EXPECT_EQ(job.Status(), R::Invalid);
-    // A Preset naming a Voice-table entry that is never written cannot publish.
-    ASSERT_TRUE(job.Compose("Dangling", 2));
+    // A Preset naming a Voice slot that is never written cannot publish.
+    ASSERT_TRUE(job.Compose("Dangling", 2, 8, 8));
     while (job.Busy() && !job.ComposeReady())
         job.Pump();
     ASSERT_TRUE(job.AppendPreset(0, MakePreset("Lost", {9})));
@@ -119,7 +178,7 @@ TEST_F(BankFileJobTest, ComposeEnforcesAscendingOrderLinksAndValidRecords) {
     EXPECT_EQ(job.Status(), R::Invalid);
     EXPECT_EQ(MockFatFS::Instance().GetFile("0:/wavex/banks/Dangling.wxb"), nullptr);
     EXPECT_EQ(MockFatFS::Instance().GetFile("0:/wavex/banks/.Dangling-00000002.tmp"), nullptr);
-    ASSERT_TRUE(job.Compose("Names", 3));
+    ASSERT_TRUE(job.Compose("Names", 3, 8, 8));
     while (job.Busy() && !job.ComposeReady())
         job.Pump();
     EXPECT_FALSE(job.AppendPreset(0, MakePreset("", {0})));
@@ -178,7 +237,7 @@ TEST_F(BankFileJobTest, PortableCopyEmbedsPrivateWavPathsAndPreservesSource) {
     ASSERT_TRUE(job.SaveCopy("Road", 2, "Base", true, scratch.get()));
     ASSERT_EQ(Complete(), R::Saved);
     EXPECT_EQ(*fs.GetFile("0:/wavex/banks/Base.wxb"), source);
-    // One WAV copy per Voice-table entry and zone.
+    // One WAV copy per Voice slot and zone.
     ASSERT_NE(fs.GetFile("0:/wavex/banks/Road/samples/000-00.wav"), nullptr);
     EXPECT_EQ(*fs.GetFile("0:/wavex/banks/Road/samples/000-00.wav"), kick);
     EXPECT_EQ(*fs.GetFile("0:/wavex/banks/Road/samples/000-01.wav"), snare);
@@ -229,7 +288,7 @@ TEST_F(BankFileJobTest, PortableCopyRejectsInsufficientSpaceBeforeCreatingFolder
 TEST_F(BankFileJobTest, SpaceAndSpaceQueryFailureCreateNothing) {
     auto& fs = MockFatFS::Instance();
     fs.free_clusters = 0;
-    ASSERT_TRUE(job.Compose("Base", 1));
+    ASSERT_TRUE(job.Compose("Base", 1, 8, 8));
     EXPECT_EQ(Complete(), R::NoSpace);
     EXPECT_EQ(fs.GetDirectory("0:/wavex"), nullptr);
     fs.free_clusters = 100000;
@@ -346,7 +405,7 @@ TEST_F(BankFileJobTest, RejectsUnsafeNamesAndInvalidOperations) {
     EXPECT_FALSE(job.ReadVoice("Good", 128, *doc));
     Preset preset;
     EXPECT_FALSE(job.ReadPreset("Good", 128, preset));
-    EXPECT_FALSE(job.Compose("Good", 0));
+    EXPECT_FALSE(job.Compose("Good", 0, 8, 8));
     EXPECT_EQ(MockFatFS::Instance().GetDirectory("0:/wavex"), nullptr);
 }
 }  // namespace

@@ -171,7 +171,9 @@ void UIBankGridPage::onEnter(lv_obj_t* parent) {
     static const char* pages[] = {"1", "2", "3", "4", "5", "6", "7", "8"};
     UINavigator::instance().headerTabs().set(pages, kPages, page_, headerTab, this);
     moved_to_.fill(0xFF);
-    setMessage("Tap Presets to select, then Add selected. Shift: whole set, new Bank, Save copy.");
+    setMessage(
+        "Tap Presets to select, then Add selected. Shift: whole set, Voices, new Bank, "
+        "Save copy.");
     alive_ = inter_mcu_backend_link_alive();
     if (alive_) {
         inter_mcu_request_track_binding(0xFF);
@@ -400,7 +402,7 @@ void UIBankGridPage::finished(const BankStatusMessage& received) {
             if (received.omitted && n > 0 && static_cast<size_t>(n) < sizeof(text))
                 std::snprintf(text + n,
                               sizeof(text) - n,
-                              " %u Voice%s no saved Preset uses %s left out.",
+                              " %u Voice%s not in the saved Presets %s left out.",
                               received.omitted,
                               received.omitted == 1 ? "" : "s",
                               received.omitted == 1 ? "was" : "were");
@@ -468,6 +470,11 @@ void UIBankGridPage::describeResult(const BankImportResultMessage& result) {
         }
         if (result.error == BANK_PARTIAL)
             put("%s", " Some Presets or Voices failed and are missing.");
+        if (result.voices_skipped)
+            put(" %u Bank Voice%s no selected Preset uses %s not imported (Shift > Voices: All).",
+                static_cast<unsigned>(result.voices_skipped),
+                result.voices_skipped == 1 ? "" : "s",
+                result.voices_skipped == 1 ? "was" : "were");
     } else if (result.error == BANK_POOL_FULL) {
         put("Needs %u Voice slot%s; %u free. Nothing changed.",
             result.voices_needed,
@@ -667,6 +674,8 @@ void UIBankGridPage::sendImport(uint8_t op) {
     request.op = op;
     if (op != BANK_IMPORT_ADD)
         request.flags = BANK_CONFIRM_REPLACE;
+    if (allVoices_ && op != BANK_IMPORT_ALL)
+        request.flags = static_cast<uint8_t>(request.flags | BANK_IMPORT_ALL_VOICES);
     if (op != BANK_IMPORT_ALL)
         std::memcpy(request.selection, selection_, sizeof(selection_));
     if (importMode())
@@ -728,7 +737,7 @@ void UIBankGridPage::sendExport(const char* name) {
         pending_id_ = read_id_ = request.request_id;
         pending_op_ = BANK_EXPORT;
         pending_at_ = requested_at_ = lv_tick_get();
-        setMessage("Saving every Preset and the Voices it uses as a new Bank...");
+        setMessage("Saving the whole set, every Preset and every Voice, as a new Bank...");
     }
     render();
     UINavigator::instance().refreshSoftkeys();
@@ -881,9 +890,9 @@ std::array<Softkey, NUM_SOFTKEYS> UIBankGridPage::getSoftkeys() {
                [this] { togglePage(); },
                ready() && status_.loaded,
                "Open a Bank first"};
-    keys[3] = {"Add selected",
+    keys[3] = {any || !allVoices_ ? "Add selected" : "Add Voices",
                [this] { sendImport(BANK_IMPORT_ADD); },
-               ready() && any,
+               ready() && (any || allVoices_),
                "Select Presets first",
                false,
                SoftkeyRole::Primary};
@@ -900,7 +909,16 @@ std::array<Softkey, NUM_SOFTKEYS> UIBankGridPage::getShiftedSoftkeys() {
     if (sheet_.open() || confirm_ != Confirm::None || importMode())
         return getSoftkeys();
     std::array<Softkey, NUM_SOFTKEYS> keys{};
-    keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
+    keys[0] = {allVoices_ ? "Voices: All" : "Voices: Named", [this] {
+                   allVoices_ = !allVoices_;
+                   UINavigator::instance().setShift(false);
+                   setMessage(allVoices_ ? "Add and Replace also bring the Bank Voices no selected "
+                                           "Preset names."
+                                         : "Add and Replace bring only the Voices the selected "
+                                           "Presets name.");
+                   render();
+                   UINavigator::instance().refreshSoftkeys();
+               }};
     keys[1] = {"New...", [this] { openSheet(Sheet::New); }, ready(), "Reading the Bank"};
     keys[2] = {"Replace all...",
                [this] { beginConfirm(Confirm::ReplaceAll); },
@@ -936,6 +954,7 @@ size_t UIBankGridPage::consoleState(char* out, size_t cap, size_t len) {
     len = AppendKvInt(out, cap, len, "bankselected", selectedCount());
     len = AppendKvInt(out, cap, len, "bankpresets", bank_presets_);
     len = AppendKvInt(out, cap, len, "bankvoices", bank_voices_);
+    len = AppendKvInt(out, cap, len, "bankallvoices", allVoices_);
     len = AppendKvInt(out, cap, len, "bankconfirm", static_cast<int>(confirm_));
     len = AppendKvInt(out, cap, len, "bankpending", pending_id_ != 0);
     len = AppendKvInt(out, cap, len, "bankbusy", valid_ && status_.busy);

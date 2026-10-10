@@ -364,7 +364,12 @@ TEST_F(PresetsPageTest, TheShiftLayerImportsManyPresetsAndSavesTheWholeSetAsABan
     Advance(10);  // the page re-enters and reads again
 
     EXPECT_EQ(Label(5, true), "Save as Bank...");
-    Press(5, true);
+    Press(5, true);  // the export mode: the whole set, or just the marked Presets
+    EXPECT_TRUE(Has("presetmode=3"));
+    EXPECT_EQ(Label(4), "Whole set...");
+    EXPECT_EQ(Label(5), "Export marked...");
+    EXPECT_FALSE(page->getSoftkeys()[5].enabled);  // nothing marked yet
+    Press(4);
     Command("NAME Road set");
     Press(5);  // sheet Confirm: first the open Bank's revision is read, then the save is sent
     Advance(3);
@@ -380,11 +385,49 @@ TEST_F(PresetsPageTest, TheShiftLayerImportsManyPresetsAndSavesTheWholeSetAsABan
     bank_status.completed_op = BANK_EXPORT;
     bank_status.presets = 4;
     bank_status.voices = 3;
-    bank_status.omitted = 5;
+    bank_status.omitted = 0;
     Advance(3);
     EXPECT_TRUE(Has("presetbankbusy=0"));
     EXPECT_TRUE(Has("presetmsg=Saved_4_Presets_and_3_Voices_as_a_new_Bank,_now_open_on_the_"))
         << State();
+}
+// Export selected: only the marked Presets are sent, and the Voices left out are reported.
+TEST_F(PresetsPageTest, ExportSelectedSendsOnlyTheMarkedPresetsAndReportsTheVoicesLeftOut) {
+    Press(5, true);
+    ASSERT_TRUE(Has("presetmode=3"));
+    EXPECT_TRUE(Has("presetmarked=0"));
+    Command("MARK 2");
+    Command("MARK 1");
+    EXPECT_TRUE(Has("presetmarked=2"));
+    EXPECT_EQ(Label(1), "Unmark");  // the focused Preset is marked
+    Command("MARK 1");              // a second tap unmarks
+    EXPECT_TRUE(Has("presetmarked=1"));
+    Command("MARK 1");
+    char reply[16];
+    EXPECT_FALSE(page->consoleCommand("MARK 3", reply, sizeof(reply)));  // an empty slot
+    ASSERT_TRUE(Has("presetmarked=2")) << State();
+    Press(5);  // Export marked...
+    Command("NAME Two presets");
+    Press(5);
+    Advance(3);
+    ASSERT_EQ(exports.size(), 1u);
+    EXPECT_STREQ(exports[0].name, "Two presets");
+    EXPECT_EQ(exports[0].selection[0], 0x3u);  // Preset slots 1 and 2
+    EXPECT_EQ(exports[0].selection[1] | exports[0].selection[2] | exports[0].selection[3], 0u);
+    bank_status.busy = 0;
+    bank_status.completed_request_id = exports[0].request_id;
+    bank_status.completed_op = BANK_EXPORT;
+    bank_status.presets = 2;
+    bank_status.voices = 3;
+    bank_status.omitted = 5;
+    Advance(3);
+    EXPECT_TRUE(Has("presetmsg=Saved_2_Presets_and_3_Voices_as_a_new_Bank")) << State();
+    EXPECT_NE(State().find("5_Voices_the_marked_Pre"), std::string::npos) << State();
+    // Cancelling leaves export mode and sends nothing more.
+    Press(5, true);
+    Press(0);
+    EXPECT_TRUE(Has("presetmode=0"));
+    EXPECT_EQ(exports.size(), 1u);
 }
 TEST_F(PresetsPageTest, SaveAsBankIsOfferedOnlyWhenThereArePresetsToSave) {
     EXPECT_TRUE(page->getShiftedSoftkeys()[5].enabled);

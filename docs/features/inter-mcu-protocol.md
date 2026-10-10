@@ -1,6 +1,6 @@
 # Inter-MCU Protocol — As-Built Wire Specification
 
-**Status**: As-built reference for the live UART framing in `firmware/shared/uart_protocol/uart_protocol.h` and the shared payload catalog in `firmware/shared/spi_protocol/protocol.h` (PROTOCOL_VERSION 23). Historical version references below describe the version at introduction; the current contract lives in `protocol.h`.
+**Status**: As-built reference for the live UART framing in `firmware/shared/uart_protocol/uart_protocol.h` and the shared payload catalog in `firmware/shared/spi_protocol/protocol.h` (PROTOCOL_VERSION 25). Historical version references below describe the version at introduction; the current contract lives in `protocol.h`.
 **Rule**: `protocol.h` is the contract. This document explains it; if they diverge, fix one of them in the same commit that changed the other. Every message type must have a round-trip test in `firmware/shared/tests/`.
 **Supersedes**: the former `communication-protocol.md`, which described an ESP32-S3 / ESP-master / 0xAA-sync design that was never what shipped. Deleted; see git history.
 
@@ -159,9 +159,9 @@ sequence(u16 LE) | payload[0..2048] | crc16(u16 LE) | end(0x5A)
 | (0x97/0x98) | — | — | — | reserved: the Bank Select map messages were retired in protocol 14 |
 | MSG_USB_STORAGE_OP | 0x9C | E→D | `UsbStorageOpMessage` (175 B) | correlated GET/BROWSE/COPY/CANCEL; source path and media identity, no file payload |
 | MSG_USB_STORAGE_STATUS | 0x9D | D→E | `UsbStorageStatusMessage` (706 B) | operation identity, state/error, progress and eight browser entries |
-| MSG_BANK_IMPORT | 0x99 | E→D | `BankImportMessage` | protocol 23 (Bank 3.0): copy selected open-Bank **Preset** slots (128-bit selection) with the Voices they reference into the Preset Pool and Voice Pool. Add keeps free own Preset numbers then first free (Voices into free Voice slots, never reused); Replace needs `BANK_CONFIRM_REPLACE` and keeps the Presets' identity; `BANK_IMPORT_ALL` (empty selection, confirmed) replaces both pools with the Bank; `destination` places a single Add selection at a chosen empty Preset slot (`BANK_STALE` if it has filled). Outcome in `MSG_BANK_STATUS` with the import ops, `BANK_POOL_FULL`, `BANK_PRESET_FULL` and `BANK_PARTIAL` ([Import](bank-persistence.md#import)) |
-| MSG_BANK_EXPORT | 0x9B | E→D | `BankExportMessage` | protocol 23: Save as Bank (empty selection: every occupied Preset) or selected Preset slots, at the same numbers of a new named Bank together with each Voice they reference once; Voices no saved Preset references are left out and counted in the status; never replaces a file; outcome `BANK_EXPORT` in `MSG_BANK_STATUS`, and the new Bank opens ([Save as Bank](bank-persistence.md#save-as-bank)) |
-| MSG_BANK_IMPORT_RESULT | 0x9A | D→E | `BankImportResultMessage` (152 B) | sent once after an accepted import's completion status, and after a size-report refusal; the destination **Preset** slot of each Bank Preset slot (0xFF = not imported), the count of Presets that moved and of Voices copied, the preflight's needed/available sample bytes and new/free sample records (zero if it did not complete) and the Voice and Preset slots needed and free. Informational; a lost reply loses only this report |
+| MSG_BANK_IMPORT | 0x99 | E→D | `BankImportMessage` | protocol 23, extended in 25 (Bank 4.0): copy selected open-Bank **Preset** slots (128-bit selection) with the Voices they name into the Preset Pool and Voice Pool; `BANK_IMPORT_ALL_VOICES` also brings the Bank's other Voices. Add keeps free own Preset numbers then first free (Voices into free Voice slots, never reused); Replace needs `BANK_CONFIRM_REPLACE` and keeps the Presets' identity; `BANK_IMPORT_ALL` (empty selection, confirmed) replaces both pools with the Bank, every Voice included; `destination` places a single Add selection at a chosen empty Preset slot (`BANK_STALE` if it has filled). Outcome in `MSG_BANK_STATUS` with the import ops, `BANK_POOL_FULL`, `BANK_PRESET_FULL` and `BANK_PARTIAL` ([Import](bank-persistence.md#import)) |
+| MSG_BANK_EXPORT | 0x9B | E→D | `BankExportMessage` | protocol 25 (Bank 4.0): Save as Bank (empty selection: the whole set, every Preset and every Voice at its slot number) or Export selected (the selected Preset slots and only the Voices they name, counting the rest as left out in the status); never replaces a file; outcome `BANK_EXPORT` in `MSG_BANK_STATUS`, and the new Bank opens ([Save as Bank](bank-persistence.md#save-as-bank-and-export-selected)) |
+| MSG_BANK_IMPORT_RESULT | 0x9A | D→E | `BankImportResultMessage` (156 B) | sent once after an accepted import's completion status, and after a size-report refusal; the destination **Preset** slot of each Bank Preset slot (0xFF = not imported), the count of Presets that moved and of Voices copied, the preflight's needed/available sample bytes and new/free sample records (zero if it did not complete) and the Voice and Preset slots needed and free and (protocol 25) the Bank Voices left behind (`voices_skipped`). Informational; a lost reply loses only this report |
 | MSG_POOL_PAGE_REQ | 0xB0 | E→D | `PoolPageReqMessage` (8 B) | protocol 14: read Instrument Pool slots page×16 to page×16+15; answered even while jobs run ([Pool slot commands](#voice-pool-slot-commands)) |
 | MSG_POOL_PAGE | 0xB1 | D→E | `PoolPageMessage` (588 B) | those 16 slots (id, revision, Track mask, mode, zone count, name), the occupied count and a whole-Pool generation |
 | MSG_POOL_OP | 0xB2 | E→D | `PoolOpMessage` (48 B) | identity- and revision-checked Duplicate/Copy here, Move (swap), Rename, Remove and New by Pool slot; Assign and Unassign are retired in protocol 21 (ids reserved, rejected) |
@@ -658,10 +658,24 @@ the backend foundation rather than a completed panel workflow.
 
 `MSG_PROJECT_OP` / `MSG_PROJECT_STATUS` use the centralized Project operation,
 status and error definitions in `firmware/shared/spi_protocol/protocol.h`.
-GET reads retained state; SAVE_COPY, LOAD and NEW carry nonzero request IDs.
+GET reads retained state; SAVE_COPY, SAVE, LOAD and NEW carry nonzero request IDs.
 Active/completed IDs, progress, failure Track and the last successful name let
 the frontend distinguish a long operation from an unconfirmed completion.
-Readback never repeats an operation. See [Project persistence](project-persistence.md)
+Readback never repeats an operation.
+
+**Protocol 25 (Stage 7c, Project 4.0).** `PROJECT_SAVE` (4) overwrites the Project the
+session is: its `name` must equal the status `name`, else `PROJECT_BAD_NAME`;
+`PROJECT_SAVE_COPY` (1) still saves under a new name and never overwrites. The op's
+first reserved byte became `flags` with one bit, `PROJECT_DISCARD_CHANGES`: a Load or
+New that would lose unsaved work is refused with `PROJECT_UNSAVED` (12) unless it
+carries the bit. The status's reserved word became `dirty` (bit 0
+`PROJECT_DIRTY_SOUNDS`, bit 1 `PROJECT_DIRTY_SEQUENCE`) plus one reserved byte; it is
+refreshed on every request and periodically, and pushed when it changes. New errors:
+`PROJECT_SOUNDS_MISSING` (13, the folder has no sounds Bank), `PROJECT_SOUNDS_REFUSED`
+(14, the Bank is damaged or older than 4.0) and `PROJECT_PARTIAL` (15, the sounds were
+replaced but some Voices or sample edits could not be restored). Both messages keep
+their sizes (32 and 44 bytes). The frontend's Save / Discard / Cancel rule is
+`firmware/shared/spi_protocol/project_flow.hpp`. See [Project persistence](project-persistence.md)
 for lease, stop acknowledgement, commit and failure semantics. Round-trip tests
 cover every operation/error and reject malformed status bounds.
 
@@ -711,7 +725,8 @@ stable Preset slot (0–127), a reserved byte, flags and a 24-byte name. Only
 requests. `BankStatusMessage` (80 bytes, protocol 23) returns the selected Preset
 slot, the Bank and Preset names, revision, occupied/loaded flags, the Preset's
 type and Voice reference count, the open Bank's Preset and Voice counts, the
-Voices the last Save as Bank left out (`omitted`), own busy/external blocked state
+Voices the last Save as Bank left out (`omitted`; protocol 25: the live Voices a
+selected export did not write, zero for the whole set), own busy/external blocked state
 and retained active/completed request IDs, operations and error. Unknown flags and
 invalid bounds are rejected; names use the Bank file codec's admission rules.
 
@@ -734,6 +749,19 @@ lists each Bank Preset's destination Preset slot and gains `voices`, `voices_nee
 errors: an Add that needs more Preset slots than are free is refused at the request
 with a result that carries the counts, and `BANK_POOL_FULL` (16) is raised, after the
 selected Presets are read, when their Voices need more Voice slots than are free.
+
+### Bank 4.0 (protocol 25)
+
+`BankExportMessage` keeps its layout: an **empty selection is the whole set** (every
+Preset and every Voice of the Pools, at their slot numbers) and a selection is
+**Export selected** (those Presets and only the Voices they name). A Preset's refs are
+Voice Pool slot numbers in the file. `BankImportMessage` flag bit 1
+`BANK_IMPORT_ALL_VOICES` (Add and Replace only) also imports the Bank Voices no
+selected Preset names; with it an Add may select no Preset and imports just the Voices.
+`BANK_IMPORT_ALL` always brings every Voice and rejects the flag.
+`BankImportResultMessage` grew to 156 bytes with `voices_skipped`, the Bank Voices the
+import did not bring, plus three reserved bytes. Banks below 4.0 are refused with
+`BANK_BAD_FILE`.
 
 ### Project Bank mapping (retired)
 

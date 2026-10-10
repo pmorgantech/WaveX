@@ -490,3 +490,73 @@ TEST_F(BankGridPageTest, EncoderCrossesPagesAndThePresetsKeyOpensThePresetsPage)
     EXPECT_EQ(wavex_ui::presets_opened, 1u);
     wavex_ui::UINavigator::instance().pop();
 }
+
+// Bank 4.0: Voices no selected Preset names stay in the Bank unless asked for, and the
+// result says how many were left behind.
+TEST_F(BankGridPageTest, VoicesAllToggleAddsTheFlagAndLetsAnAddWithoutPresetsBringVoices) {
+    EXPECT_EQ(page->getShiftedSoftkeys()[0].label, "Voices: Named");
+    EXPECT_NE(State().find("bankallvoices=0"), std::string::npos);
+    Select(1);
+    Press(3);
+    ASSERT_EQ(imports.size(), 1u);
+    EXPECT_EQ(imports[0].flags, 0);  // Presets and the Voices they name only
+    Complete();
+    Advance(5);
+    Press(0, true);  // Shift > Voices
+    EXPECT_NE(State().find("bankallvoices=1"), std::string::npos);
+    Advance(5);
+    EXPECT_EQ(page->getShiftedSoftkeys()[0].label, "Voices: All");
+    // With nothing selected the Add key becomes "Add Voices" and sends no Preset.
+    EXPECT_EQ(page->getSoftkeys()[3].label, "Add Voices");
+    ASSERT_TRUE(page->getSoftkeys()[3].enabled);
+    Press(3);
+    ASSERT_EQ(imports.size(), 2u);
+    EXPECT_EQ(imports[1].op, BANK_IMPORT_ADD);
+    EXPECT_EQ(imports[1].flags, BANK_IMPORT_ALL_VOICES);
+    for (unsigned i = 0; i < 4; ++i)
+        EXPECT_EQ(imports[1].selection[i], 0u);
+    Complete();
+    Advance(5);
+    // Selected Presets plus the flag; Replace carries both flags.
+    Select(1);
+    Press(3);
+    ASSERT_EQ(imports.size(), 3u);
+    EXPECT_EQ(imports[2].flags, BANK_IMPORT_ALL_VOICES);
+    EXPECT_EQ(imports[2].selection[0], 1u);
+    EXPECT_TRUE(IsValidBankImport(imports[2]));
+    Complete();
+    Advance(5);
+    Select(1);
+    Press(4);  // Replace...
+    Press(5);  // Replace
+    ASSERT_EQ(imports.size(), 4u);
+    EXPECT_EQ(imports[3].flags, BANK_CONFIRM_REPLACE | BANK_IMPORT_ALL_VOICES);
+    EXPECT_TRUE(IsValidBankImport(imports[3]));
+    Complete();
+    Advance(5);
+    // Replace complete set never sends the flag: it always brings every Voice.
+    Press(2, true);
+    ASSERT_TRUE(page->getSoftkeys()[5].enabled);
+    Press(5);
+    ASSERT_EQ(imports.size(), 5u);
+    EXPECT_EQ(imports[4].op, BANK_IMPORT_ALL);
+    EXPECT_EQ(imports[4].flags, BANK_CONFIRM_REPLACE);
+    EXPECT_TRUE(IsValidBankImport(imports[4]));
+}
+TEST_F(BankGridPageTest, TheResultReportsTheBankVoicesNoSelectedPresetUsed) {
+    Select(1);
+    Press(3);
+    ASSERT_EQ(imports.size(), 1u);
+    Complete();
+    result.request_id = imports[0].request_id;
+    result.op = BANK_IMPORT_ADD;
+    result.destination[0] = 0;
+    result.voices = 1;
+    result.voices_skipped = 3;
+    result_ready = true;
+    Advance(5);
+    const auto state = State();
+    EXPECT_NE(state.find("bankmsg=1_Preset_added,_1_Voice_copied._3_Bank_Voices_no_selected_"),
+              std::string::npos)
+        << state;
+}

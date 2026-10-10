@@ -307,6 +307,7 @@ static char s_out_path[Protocol::BROWSE_PATH_MAX]{};
 static bool s_copy_owner[kMaxZones]{};
 static uint8_t s_copied = 0;
 static bool s_project_snapshot = false;
+static bool s_probe_begin = false;  // BeginProjectDocumentProbe is starting its job
 static bool s_bank_snapshot = false;
 static uint8_t s_snapshot_error = VOICE_ERROR_NONE;
 static char s_snapshot_path[Protocol::BROWSE_PATH_MAX]{};
@@ -2867,7 +2868,7 @@ bool BeginProjectTrack(uint8_t track, const char* path) {
         (s_project_loaded_tracks & (1u << track)))
         return false;
     s_in_project_step = true;
-    s_project_samples_only = false;
+    s_project_samples_only = s_probe_begin;  // a probe loads nothing, so a full Pool is no obstacle
     s_project_pool_only = false;
     s_project_slot = kNoVoice;
     s_project_close_failed = false;
@@ -2938,7 +2939,10 @@ bool BeginProjectDocumentProbe(const Wxv::VoiceFile& document) {
     if (!s_project_bank)
         return false;
     s_project_loaded_tracks &= static_cast<uint16_t>(~1u);
-    if (!BeginProjectDocument(0, document))
+    s_probe_begin = true;
+    const bool begun = BeginProjectDocument(0, document);
+    s_probe_begin = false;
+    if (!begun)
         return false;
     s_project_loaded_tracks &= static_cast<uint16_t>(~1u);
     s_project_samples_only = true;      // never reclaim a Track's PCM in the estimate
@@ -3106,6 +3110,94 @@ bool FinishProjectLoad(bool commit) {
         }
     }
     return true;
+}
+
+bool ApplyProjectTracks(SamplePool& pool, const ProjectTrackState (&states)[kNumTracks]) {
+    if (Busy() || s_project_bank || !s_bank->HasPresets())
+        return false;
+    uint32_t ids[kNumTracks]{};
+    for (uint8_t track = 0; track < kNumTracks; ++track) {
+        const uint8_t slot = states[track].preset_slot;
+        if (slot == kNoPreset)
+            continue;
+        if (slot >= PresetPool::kCapacity || !s_bank->Presets().At(slot).id)
+            return false;
+        ids[track] = s_bank->Presets().At(slot).id;
+    }
+    for (uint8_t track = 0; track < kNumTracks; ++track) {
+        auto& target = s_bank->At(track);
+        const auto& source = states[track];
+        target.preset_id = ids[track];
+        target.allocation = source.allocation;
+        target.arp = source.arp;
+        target.midi_in = source.midi_in;
+        target.poly_limit = source.poly_limit;
+        target.priority = source.priority;
+        target.program_change = source.program_change ? 1 : 0;
+        s_allocation_dirty[track] = false;
+        ++s_track_allocation_revision[track];
+        BumpArpRevision(track);
+        s_arp_completed[track] = 0;
+        s_arp_error[track] = 0;
+        PublishModSlots(track);
+    }
+    ApplyAllSoundUndo();
+    RefreshOwnership(pool);
+    return true;
+}
+uint32_t SoundsEditToken(SamplePool& pool) {
+    if (!s_bank->HasPresets())
+        return 0;
+    uint32_t hash = 2166136261u;  // FNV-1a over 32-bit words
+    const auto mix = [&hash](uint32_t word) { hash = (hash ^ word) * 16777619u; };
+    const auto& voices = s_bank->Voices();
+    for (uint8_t slot = 0; slot < VoicePool::kCapacity; ++slot) {
+        mix(voices.At(slot).id);
+        mix(voices.At(slot).revision);
+    }
+    const auto& presets = s_bank->Presets();
+    for (uint8_t slot = 0; slot < PresetPool::kCapacity; ++slot) {
+        mix(presets.At(slot).id);
+        mix(presets.At(slot).revision);
+    }
+    // The sample edits a Project saves, for every sample some Voice uses.
+    pool.ForEach([&](const SamplePool::Record& record) {
+        if (!record.voice_owners.Any())
+            return;
+        const auto& m = record.payload.meta;
+        mix(record.path_hash);
+        mix(m.start_frame);
+        mix(m.end_frame);
+        mix(m.loop_start);
+        mix(m.loop_end);
+        mix(static_cast<uint32_t>(static_cast<uint16_t>(m.gain_db_x10)) |
+            (static_cast<uint32_t>(m.fade_in_ms) << 16));
+        mix(m.fade_out_ms | (static_cast<uint32_t>(m.loop_crossfade_ms) << 16) |
+            (static_cast<uint32_t>(m.channel_mode) << 24));
+        mix((m.flags & Protocol::SAMPLE_META_PERSISTENT_MASK) | (m.loop_enabled ? 0x100u : 0u));
+    });
+    return hash ? hash : 1;
+}
+uint32_t TracksEditToken() {
+    uint32_t hash = 2166136261u;
+    const auto mix = [&hash](uint32_t word) { hash = (hash ^ word) * 16777619u; };
+    for (uint8_t track = 0; track < kNumTracks; ++track) {
+        const auto& t = s_bank->At(track);
+        mix(TrackPresetSlot(track));
+        mix(t.midi_in | (static_cast<uint32_t>(t.poly_limit) << 8) |
+            (static_cast<uint32_t>(t.priority) << 16) |
+            (static_cast<uint32_t>(t.program_change) << 24));
+        mix(static_cast<uint32_t>(t.allocation.policy.mode) |
+            (static_cast<uint32_t>(t.allocation.policy.limit) << 8) |
+            (static_cast<uint32_t>(t.allocation.policy.steal) << 16) |
+            (t.allocation.inherit ? 1u << 24 : 0u));
+        uint32_t arp[2];
+        static_assert(sizeof(arp) == sizeof(t.arp), "Arp::Config is eight bytes");
+        std::memcpy(arp, &t.arp, sizeof(arp));
+        mix(arp[0]);
+        mix(arp[1]);
+    }
+    return hash ? hash : 1;
 }
 
 bool ReadSampleEditBinding(uint8_t voice, uint32_t voice_id, uint8_t zone, SampleEditBinding& out) {

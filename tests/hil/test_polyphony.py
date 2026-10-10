@@ -92,7 +92,7 @@ def test_mono_fallback_policy_undo_and_project_restore(
     name = "HIL Poly " + str(time.time_ns())[-14:]
     _files(esp)
     esp.page("NAME", name)
-    esp.softkey("Save copy")
+    esp.softkey("Save as...")
     esp.wait_state(
         projectready=1,
         projecterror=0,

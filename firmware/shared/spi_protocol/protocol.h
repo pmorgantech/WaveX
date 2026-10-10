@@ -112,7 +112,24 @@ namespace Protocol {
 //     MIDI and mix stay Track-addressed. TrackBindingMessage appends
 //     `voice_id` and `voice_name` (its first ref's Voice) plus the Voice slot of
 //     every ref (`ref_count`, `ref_voices`).
-static const uint32_t PROTOCOL_VERSION = 24;
+// 25: Stage 7c of the Voice/Preset roadmap (decision 16). A Bank (file 4.0) holds
+//     the whole Voice Pool at its slot numbers plus the Preset Pool; a Project
+//     (file 4.0) holds the sequence and its folder Bank `sounds.wxb`.
+//     MSG_PROJECT_OP gains PROJECT_SAVE (4: overwrite the current Project, atomic)
+//     and a flags byte (`PROJECT_DISCARD_CHANGES`, the reserved byte 0): a Load or
+//     New that would lose unsaved work is refused with PROJECT_UNSAVED without it.
+//     MSG_PROJECT_STATUS reports `dirty` (PROJECT_DIRTY_SOUNDS |
+//     PROJECT_DIRTY_SEQUENCE; the low byte of the old reserved word) so the ESP32
+//     can ask Save / Discard / Cancel. ProjectError adds PROJECT_UNSAVED,
+//     PROJECT_SOUNDS_MISSING, PROJECT_SOUNDS_REFUSED and PROJECT_PARTIAL; sizes
+//     are unchanged (32 / 44 B). MSG_BANK_EXPORT with an empty selection saves the
+//     whole set (every Preset and every Voice, referenced or not); a selection
+//     saves those Presets and the Voices they name. MSG_BANK_IMPORT adds
+//     BANK_IMPORT_ALL_VOICES (flag 2: also import Bank Voices the selected
+//     Presets do not name; with it an Add may select no Preset) and
+//     MSG_BANK_IMPORT_RESULT appends `voices_skipped`, the Bank Voices the
+//     import did not bring (152 -> 156 B).
+static const uint32_t PROTOCOL_VERSION = 25;
 
 // A Voice address (Stage 7a): the Voice Pool slot and the boot-scoped id of the
 // Voice the sender last saw there. Mutations also carry the expected revision.
@@ -2350,7 +2367,8 @@ enum ProjectOpCode : uint8_t {
     PROJECT_GET = 0,
     PROJECT_SAVE_COPY = 1,
     PROJECT_LOAD = 2,
-    PROJECT_NEW = 3
+    PROJECT_NEW = 3,
+    PROJECT_SAVE = 4  // overwrite the current Project (its own name) atomically
 };
 enum ProjectError : uint8_t {
     PROJECT_OK = 0,
@@ -2364,13 +2382,21 @@ enum ProjectError : uint8_t {
     PROJECT_NO_SPACE,
     PROJECT_NO_MEMORY,
     PROJECT_DEPENDENCY,
-    PROJECT_AUDIO_BUSY
+    PROJECT_AUDIO_BUSY,
+    PROJECT_UNSAVED,         // Load / New would lose unsaved work and was not confirmed
+    PROJECT_SOUNDS_MISSING,  // the Project folder has no sounds Bank
+    PROJECT_SOUNDS_REFUSED,  // the sounds Bank is invalid or from an older WaveX version
+    PROJECT_PARTIAL          // sounds were replaced but some Voices or sample edits failed
 };
+constexpr uint8_t PROJECT_DISCARD_CHANGES = 1;  // ProjectOpMessage::flags
+constexpr uint8_t PROJECT_DIRTY_SOUNDS = 1;     // ProjectStatusMessage::dirty bits
+constexpr uint8_t PROJECT_DIRTY_SEQUENCE = 2;
 constexpr size_t PROJECT_NAME_BYTES = 24;
 struct ProjectOpMessage {
     uint32_t request_id = 0;
     uint8_t op = PROJECT_GET;
-    uint8_t reserved[3]{};
+    uint8_t flags = 0;  // PROJECT_DISCARD_CHANGES on Load / New
+    uint8_t reserved[2]{};
     char name[PROJECT_NAME_BYTES]{};
 } __attribute__((packed));
 struct ProjectStatusMessage {
@@ -2383,22 +2409,26 @@ struct ProjectStatusMessage {
     uint8_t completed_op = PROJECT_GET;
     uint8_t progress = 0;  // 0..100; 100 only after complete save/runtime installation
     uint8_t failed_track = 0xff;
-    uint16_t reserved = 0;
+    uint8_t dirty = 0;  // PROJECT_DIRTY_* bits: sounds or sequence differ from the last save / load
+    uint8_t reserved = 0;
     char name[PROJECT_NAME_BYTES]{};  // last successful save/load; empty after New
 } __attribute__((packed));
 static_assert(sizeof(ProjectOpMessage) == 32 && sizeof(ProjectStatusMessage) == 44,
               "Project wire sizes");
 inline bool IsValidProjectOp(const ProjectOpMessage& m) {
-    return m.request_id && m.op <= PROJECT_NEW && !m.reserved[0] && !m.reserved[1] &&
-           !m.reserved[2];  // file-name rules are checked by the transaction owner
+    return m.request_id && m.op <= PROJECT_SAVE && !(m.flags & ~PROJECT_DISCARD_CHANGES) &&
+           !m.reserved[0] &&
+           !m.reserved[1];  // file-name rules are checked by the transaction owner
 }
 inline bool IsValidProjectStatus(const ProjectStatusMessage& m) {
     bool terminated = false;
     for (char c: m.name)
         terminated |= c == 0;
-    return m.request_id && m.busy <= 1 && m.error <= PROJECT_AUDIO_BUSY &&
-           m.active_op <= PROJECT_NEW && m.completed_op <= PROJECT_NEW && m.progress <= 100 &&
-           (m.failed_track == 0xff || m.failed_track < 16) && !m.reserved && terminated &&
+    return m.request_id && m.busy <= 1 && m.error <= PROJECT_PARTIAL &&
+           m.active_op <= PROJECT_SAVE && m.completed_op <= PROJECT_SAVE && m.progress <= 100 &&
+           (m.failed_track == 0xff || m.failed_track < 16) &&
+           !(m.dirty & ~(PROJECT_DIRTY_SOUNDS | PROJECT_DIRTY_SEQUENCE)) && !m.reserved &&
+           terminated &&
            (m.busy ? m.active_request_id != 0 && m.active_op != PROJECT_GET
                    : m.active_request_id == 0);
 }
@@ -2446,7 +2476,8 @@ enum BankError : uint8_t {
     BANK_PRESET_FULL,  // too few free Preset Pool slots for an Add import
 };
 constexpr uint8_t BANK_CONFIRM_REPLACE = 1;
-constexpr uint8_t BANK_WITH_SAMPLES = 2;  // BANK_SAVE_COPY only
+constexpr uint8_t BANK_WITH_SAMPLES = 2;       // BANK_SAVE_COPY only
+constexpr uint8_t BANK_IMPORT_ALL_VOICES = 2;  // MSG_BANK_IMPORT Add / Replace only
 struct BankOpMessage {
     uint32_t request_id = 0;
     uint32_t revision = 0;
@@ -2474,7 +2505,7 @@ struct BankImportMessage {
     uint32_t request_id = 0;
     uint32_t revision = 0;  // Bank revision the selection was made against
     uint8_t op = BANK_IMPORT_ADD;
-    uint8_t flags = 0;                       // BANK_CONFIRM_REPLACE only
+    uint8_t flags = 0;                       // BANK_CONFIRM_REPLACE, BANK_IMPORT_ALL_VOICES
     uint8_t destination = BANK_IMPORT_NONE;  // BANK_IMPORT_ADD of one Preset only
     uint8_t reserved = 0;
     uint32_t selection[4]{};
@@ -2486,19 +2517,23 @@ inline bool IsValidBankImport(const BankImportMessage& m) {
     for (const uint32_t word: m.selection)
         for (uint32_t bits = word; bits; bits &= bits - 1)
             ++count;
+    // Replace complete set always brings every Voice, so the flag is for Add / Replace;
+    // an Add may select no Preset when it imports only the Bank's Voices.
+    const bool voices_only = m.op == BANK_IMPORT_ADD && (m.flags & BANK_IMPORT_ALL_VOICES);
     return m.request_id &&
            (m.op == BANK_IMPORT_ADD || m.op == BANK_IMPORT_REPLACE || m.op == BANK_IMPORT_ALL) &&
-           !(m.flags & ~BANK_CONFIRM_REPLACE) && !m.reserved &&
-           (m.op == BANK_IMPORT_ALL ? !any : any) &&
+           !(m.flags & ~(BANK_CONFIRM_REPLACE | BANK_IMPORT_ALL_VOICES)) &&
+           !(m.op == BANK_IMPORT_ALL && (m.flags & BANK_IMPORT_ALL_VOICES)) && !m.reserved &&
+           (m.op == BANK_IMPORT_ALL ? !any : (any || voices_only)) &&
            (m.destination == BANK_IMPORT_NONE ||
             (m.op == BANK_IMPORT_ADD && m.destination < 128 && count == 1));
 }
-// Save as Bank: writes every occupied Preset (empty selection) or the selected
-// Preset slots, each at the same slot number of a new Bank named `name`,
-// together with each Voice they reference once. Voices no saved Preset
-// references are not written; the status reports how many were left out.
-// Existing files are never replaced. On success the new Bank becomes the open
-// Bank. Bit n of selection[n / 32] selects Preset slot n.
+// Save as Bank (Bank 4.0): an empty selection saves the whole set, every Preset
+// and every Voice of the Pools, referenced or not, each at its own slot number.
+// A selection (Export selected) saves those Preset slots and only the Voices they
+// reference, at their Voice Pool slot numbers; the status reports how many Voices
+// were left out. Existing files are never replaced. On success the new Bank
+// becomes the open Bank. Bit n of selection[n / 32] selects Preset slot n.
 struct BankExportMessage {
     uint32_t request_id = 0;
     uint32_t revision = 0;
@@ -2536,15 +2571,18 @@ struct BankImportResultMessage {
     uint8_t voices_free = 0;
     uint8_t presets_needed = 0;
     uint8_t presets_free = 0;
+    uint8_t voices_skipped = 0;  // Bank Voices this import did not bring (none selected them)
+    uint8_t reserved[3]{};
     uint8_t destination[128];
     BankImportResultMessage() { std::memset(destination, BANK_IMPORT_NONE, sizeof(destination)); }
 } __attribute__((packed));
-static_assert(sizeof(BankImportResultMessage) == 152, "Bank import result wire size");
+static_assert(sizeof(BankImportResultMessage) == 156, "Bank import result wire size");
 inline bool IsValidBankImportResult(const BankImportResultMessage& m) {
     if (!m.request_id ||
         (m.op != BANK_IMPORT_ADD && m.op != BANK_IMPORT_REPLACE && m.op != BANK_IMPORT_ALL) ||
         m.error > BANK_PRESET_FULL || m.voices > 128 || m.voices_needed > 128 ||
-        m.voices_free > 128 || m.presets_needed > 128 || m.presets_free > 128)
+        m.voices_free > 128 || m.presets_needed > 128 || m.presets_free > 128 ||
+        m.voices_skipped > 128 || m.reserved[0] || m.reserved[1] || m.reserved[2])
         return false;
     const bool placed = m.error == BANK_OK || (m.error == BANK_PARTIAL && m.op == BANK_IMPORT_ALL);
     unsigned moved = 0;

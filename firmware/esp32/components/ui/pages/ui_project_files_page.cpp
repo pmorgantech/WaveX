@@ -7,6 +7,7 @@
 #include "inter_mcu.h"
 #include "ui/ui_navigator.h"
 
+#include "spi_protocol/project_flow.hpp"
 #include "wxcf/pattern_file.hpp"
 #include <cstdio>
 #include <cstring>
@@ -29,7 +30,7 @@ void label(lv_obj_t* object, const char* text) {
 const char* errorText(uint8_t error) {
     switch (error) {
         case PROJECT_OK:
-            return "Done. Project state is saved or restored. Load / New leaves playback stopped.";
+            return "Done. Project saved or restored. Load / New leaves playback stopped.";
         case PROJECT_BUSY:
             return "Another storage operation is busy. Try again when it finishes.";
         case PROJECT_BAD_NAME:
@@ -54,6 +55,16 @@ const char* errorText(uint8_t error) {
                    "session is retained.";
         case PROJECT_AUDIO_BUSY:
             return "Audio stop was not acknowledged. The current session is retained.";
+        case PROJECT_UNSAVED:
+            return "There are unsaved changes. Choose Save, Discard or Cancel.";
+        case PROJECT_SOUNDS_MISSING:
+            return "This Project's sounds (sounds.wxb) are missing from its folder. Nothing was "
+                   "changed.";
+        case PROJECT_SOUNDS_REFUSED:
+            return "The Project's sounds Bank is damaged or from an older WaveX version "
+                   "(recreate it). Nothing was changed.";
+        case PROJECT_PARTIAL:
+            return "Loaded, but some sounds or sample edits could not be restored.";
         default:
             return "Card operation failed. Check the card; the previous Project file is preserved.";
     }
@@ -95,8 +106,8 @@ void UIProjectFilesPage::onEnter(lv_obj_t* parent) {
     std::snprintf(
         message_,
         sizeof(message_),
-        "Save a new Project copy with Voices, sample edits, mixer, Patterns and Songs. "
-        "WAV files stay at their current card paths. Edits are paused during file operations.");
+        "A Project is its sequence plus its sounds, kept as sounds.wxb in the Project's folder. "
+        "WAV files stay at their card paths. Edits pause during file operations.");
     alive_ = inter_mcu_backend_link_alive();
     read();
     timer_ = lv_timer_create(tick, 100, this);
@@ -112,7 +123,8 @@ void UIProjectFilesPage::onExit() {
     root_ = field_ = hint_ = last_ = nullptr;
     pending_id_ = 0;
     valid_ = false;
-    confirm_ = 0;
+    confirm_ = unsaved_ = after_save_ = 0;
+    naming_for_save_ = false;
 }
 bool UIProjectFilesPage::ready() const {
     return alive_ && valid_ && static_cast<uint32_t>(lv_tick_get() - received_at_) < 1500 &&
@@ -131,7 +143,8 @@ void UIProjectFilesPage::service() {
     if (alive != alive_) {
         alive_ = alive;
         valid_ = false;
-        confirm_ = 0;
+        confirm_ = unsaved_ = after_save_ = 0;
+        naming_for_save_ = false;
         std::snprintf(message_,
                       sizeof(message_),
                       "%s",
@@ -153,6 +166,8 @@ void UIProjectFilesPage::service() {
         valid_ = true;
         if (pending_id_ && received.completed_request_id == pending_id_) {
             pending_id_ = 0;
+            const uint8_t waiting = after_save_;
+            after_save_ = 0;
             if (received.failed_track < 16 && received.error != PROJECT_OK)
                 std::snprintf(message_,
                               sizeof(message_),
@@ -161,6 +176,20 @@ void UIProjectFilesPage::service() {
                               errorText(received.error));
             else
                 std::snprintf(message_, sizeof(message_), "%s", errorText(received.error));
+            if (received.error == PROJECT_UNSAVED &&
+                (received.completed_op == PROJECT_LOAD || received.completed_op == PROJECT_NEW)) {
+                // Edits arrived after the view was read: ask again rather than guess.
+                unsaved_ = received.completed_op;
+            } else if (waiting && ProjectSaveAllowsContinuing(received.error)) {
+                // The Save the Load / New waited for has finished: the Project is clean now.
+                send(waiting, 0);
+            } else if (waiting) {
+                std::snprintf(message_,
+                              sizeof(message_),
+                              "Save failed, so nothing was %s. %s",
+                              waiting == PROJECT_LOAD ? "loaded" : "cleared",
+                              errorText(received.error));
+            }
         }
         if (changed)
             UINavigator::instance().refreshSoftkeys();
@@ -182,24 +211,31 @@ void UIProjectFilesPage::service() {
     render();
 }
 void UIProjectFilesPage::render() {
-    char last[96];
+    char last[128];
     std::snprintf(last,
                   sizeof(last),
-                  "Last saved/loaded: %s",
-                  valid_ && status_.name[0] ? status_.name : "none");
+                  "Last saved/loaded: %s%s",
+                  valid_ && status_.name[0] ? status_.name : "none",
+                  !valid_ || !status_.dirty               ? ""
+                  : status_.dirty == PROJECT_DIRTY_SOUNDS ? "   (unsaved sound changes)"
+                  : status_.dirty == PROJECT_DIRTY_SEQUENCE
+                      ? "   (unsaved sequence changes)"
+                      : "   (unsaved sound and sequence changes)");
     label(last_, last);
     char progress[192];
     if (valid_ && status_.busy) {
         std::snprintf(progress,
                       sizeof(progress),
                       "%s Project... %u%%. Please wait.",
-                      status_.active_op == PROJECT_SAVE_COPY ? "Saving" : "Loading",
+                      status_.active_op == PROJECT_SAVE_COPY || status_.active_op == PROJECT_SAVE
+                          ? "Saving"
+                          : "Loading",
                       status_.progress);
         label(hint_, progress);
     } else
         label(hint_, !alive_ ? "Audio engine disconnected" : message_);
     label(field_, field_text_[0] ? field_text_ : "Project name");
-    if (confirm_ || pending_id_ || (valid_ && status_.busy)) {
+    if (confirm_ || unsaved_ || pending_id_ || (valid_ && status_.busy)) {
         lv_obj_add_state(field_, LV_STATE_DISABLED);
     } else {
         lv_obj_remove_state(field_, LV_STATE_DISABLED);
@@ -208,6 +244,18 @@ void UIProjectFilesPage::render() {
 void UIProjectFilesPage::choose(uint8_t op) {
     if (!ready())
         return;
+    if (op == PROJECT_SAVE) {
+        // Overwrite the Project the session is: only a named Project can be saved in place.
+        if (!ProjectIsNamed(status_)) {
+            std::snprintf(
+                message_, sizeof(message_), "This Project has no name yet. Use Save as...");
+            render();
+            return;
+        }
+        std::snprintf(name_, sizeof(name_), "%s", status_.name);
+        send(op, 0);
+        return;
+    }
     if (op != PROJECT_NEW) {
         const auto* name = field_text_;
         if (!WaveX::PatternFile::ValidName(name)) {
@@ -219,7 +267,21 @@ void UIProjectFilesPage::choose(uint8_t op) {
     } else
         name_[0] = 0;
     if (op == PROJECT_SAVE_COPY) {
-        send(op);
+        send(op, 0);
+        return;
+    }
+    if (ProjectNeedsUnsavedPrompt(status_)) {
+        // The Daisy owns the unsaved state; ask Save / Discard / Cancel before anything is lost.
+        unsaved_ = op;
+        std::snprintf(message_,
+                      sizeof(message_),
+                      "%s Save the current Project first, discard the changes, or cancel?",
+                      status_.dirty == PROJECT_DIRTY_SOUNDS ? "There are unsaved sound changes."
+                      : status_.dirty == PROJECT_DIRTY_SEQUENCE
+                          ? "There are unsaved sequence changes."
+                          : "There are unsaved sound and sequence changes.");
+        render();
+        UINavigator::instance().refreshSoftkeys();
         return;
     }
     confirm_ = op;
@@ -228,19 +290,68 @@ void UIProjectFilesPage::choose(uint8_t op) {
         sizeof(message_),
         "%s",
         op == PROJECT_LOAD
-            ? "Load this Project and replace the current session? Playback stops. "
-              "Unsaved Project, Voice and pattern edits will be lost."
-            : "Start an empty Project? This stops playback and clears Track "
-              "assignments, Patterns, Songs and mixer settings. Unsaved edits will be lost.");
+            ? "Load this Project and replace the current sounds and sequence? Playback stops."
+            : "Start an empty sequence? This stops playback and clears Track assignments, "
+              "Patterns, Songs and mixer settings. The current sounds are kept.");
     render();
     UINavigator::instance().refreshSoftkeys();
 }
-void UIProjectFilesPage::send(uint8_t op) {
+// The user's answer to the unsaved-changes question.
+void UIProjectFilesPage::answer(WaveX::Protocol::UnsavedChoice choice) {
+    const uint8_t op = unsaved_;
+    if (!op || !ready())
+        return;
+    switch (ResolveUnsaved(choice, status_)) {
+        case UnsavedAction::Abort:
+            unsaved_ = 0;
+            std::snprintf(
+                message_, sizeof(message_), "Cancelled. The current Project is unchanged.");
+            break;
+        case UnsavedAction::GoDiscarding:
+            unsaved_ = 0;
+            send(op, PROJECT_DISCARD_CHANGES);
+            return;
+        case UnsavedAction::SaveThenGo:
+            unsaved_ = 0;
+            after_save_ = op;
+            std::snprintf(name_save_, sizeof(name_save_), "%s", status_.name);
+            sendSave(PROJECT_SAVE, name_save_);
+            return;
+        case UnsavedAction::SaveAsThenGo:
+            // Never saved: it needs a name before anything can be replaced.
+            naming_for_save_ = true;
+            std::snprintf(message_, sizeof(message_), "Name the current Project to save it.");
+            openNameSheet();
+            return;
+    }
+    render();
+    UINavigator::instance().refreshSoftkeys();
+}
+void UIProjectFilesPage::sendSave(uint8_t op, const char* name) {
     if (!ready())
         return;
     ProjectOpMessage request;
     request.request_id = nextId();
     request.op = op;
+    detail::CopyWireString(request.name, sizeof(request.name), name);
+    if (inter_mcu_send_project_op(request) != ESP_OK) {
+        after_save_ = 0;
+        std::snprintf(message_, sizeof(message_), "Link busy. Try again.");
+    } else {
+        pending_id_ = read_id_ = request.request_id;
+        pending_at_ = requested_at_ = lv_tick_get();
+        std::snprintf(message_, sizeof(message_), "Saving the current Project...");
+    }
+    render();
+    UINavigator::instance().refreshSoftkeys();
+}
+void UIProjectFilesPage::send(uint8_t op, uint8_t flags) {
+    if (!ready())
+        return;
+    ProjectOpMessage request;
+    request.request_id = nextId();
+    request.op = op;
+    request.flags = flags;
     detail::CopyWireString(request.name, sizeof(request.name), name_);
     confirm_ = 0;
     if (inter_mcu_send_project_op(request) != ESP_OK) {
@@ -248,16 +359,17 @@ void UIProjectFilesPage::send(uint8_t op) {
     } else {
         pending_id_ = read_id_ = request.request_id;
         pending_at_ = requested_at_ = lv_tick_get();
-        std::snprintf(message_,
-                      sizeof(message_),
-                      "%s",
-                      op == PROJECT_SAVE_COPY ? "Saving copy..." : "Applying Project...");
+        std::snprintf(
+            message_,
+            sizeof(message_),
+            "%s",
+            op == PROJECT_SAVE_COPY || op == PROJECT_SAVE ? "Saving..." : "Applying Project...");
     }
     render();
     UINavigator::instance().refreshSoftkeys();
 }
 void UIProjectFilesPage::cancel() {
-    confirm_ = 0;
+    confirm_ = unsaved_ = after_save_ = 0;
     std::snprintf(message_, sizeof(message_), "Cancelled. The current Project is unchanged.");
     render();
     UINavigator::instance().refreshSoftkeys();
@@ -267,7 +379,7 @@ void UIProjectFilesPage::tick(lv_timer_t* timer) {
 }
 void UIProjectFilesPage::fieldEvent(lv_event_t* event) {
     auto* self = static_cast<UIProjectFilesPage*>(lv_event_get_user_data(event));
-    if (self->ready() && !self->confirm_)
+    if (self->ready() && !self->confirm_ && !self->unsaved_)
         self->openNameSheet();
 }
 void UIProjectFilesPage::openNameSheet() {
@@ -284,10 +396,26 @@ void UIProjectFilesPage::openNameSheet() {
         [this](const char* text) {
             std::snprintf(field_text_, sizeof(field_text_), "%s", text);
             nameSheetClose(sheet_);
+            if (naming_for_save_) {
+                // Save as the typed name, then go on to the Load / New that asked.
+                naming_for_save_ = false;
+                if (!WaveX::PatternFile::ValidName(field_text_)) {
+                    std::snprintf(message_, sizeof(message_), "%s", errorText(PROJECT_BAD_NAME));
+                    unsaved_ = after_save_ ? after_save_ : unsaved_;
+                } else {
+                    after_save_ = unsaved_;
+                    unsaved_ = 0;
+                    std::snprintf(name_save_, sizeof(name_save_), "%s", field_text_);
+                    sendSave(PROJECT_SAVE_COPY, name_save_);
+                    return;
+                }
+            }
             render();
             UINavigator::instance().refreshSoftkeys();
         },
         [this] {
+            // Cancelling the name leaves the question open.
+            naming_for_save_ = false;
             nameSheetClose(sheet_);
             UINavigator::instance().refreshSoftkeys();
         });
@@ -305,18 +433,37 @@ std::array<Softkey, NUM_SOFTKEYS> UIProjectFilesPage::getSoftkeys() {
             "Confirm", [this] { nameSheetConfirm(sheet_); }, true, "", false, SoftkeyRole::Primary};
         return keys;
     }
-    if (confirm_) {
+    if (unsaved_) {
+        // Load / New would lose unsaved work: Save / Discard / Cancel.
         keys[0] = {"Cancel", [this] { cancel(); }};
-        keys[1] = {"Confirm", [this] { send(confirm_); }, ready(), "Waiting for the audio engine"};
+        keys[1] = {"Discard",
+                   [this] { answer(UnsavedChoice::Discard); },
+                   ready(),
+                   "Waiting for the audio engine"};
+        keys[5] = {"Save",
+                   [this] { answer(UnsavedChoice::Save); },
+                   ready(),
+                   "Waiting for the audio engine",
+                   false,
+                   SoftkeyRole::Primary};
+    } else if (confirm_) {
+        keys[0] = {"Cancel", [this] { cancel(); }};
+        keys[1] = {
+            "Confirm", [this] { send(confirm_, 0); }, ready(), "Waiting for the audio engine"};
     } else {
         keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
-        keys[1] = {"Save copy",
+        keys[1] = {"Save",
+                   [this] { choose(PROJECT_SAVE); },
+                   ready() && ProjectIsNamed(status_),
+                   ProjectIsNamed(status_) ? "Waiting for the audio engine"
+                                           : "Not saved yet - use Save as"};
+        keys[2] = {"Save as...",
                    [this] { choose(PROJECT_SAVE_COPY); },
                    ready(),
                    "Waiting for the audio engine"};
-        keys[2] = {
+        keys[3] = {
             "Load", [this] { choose(PROJECT_LOAD); }, ready(), "Waiting for the audio engine"};
-        keys[3] = {"New", [this] { choose(PROJECT_NEW); }, ready(), "Waiting for the audio engine"};
+        keys[4] = {"New", [this] { choose(PROJECT_NEW); }, ready(), "Waiting for the audio engine"};
     }
     return keys;
 }
@@ -327,17 +474,35 @@ size_t UIProjectFilesPage::consoleState(char* out, size_t cap, size_t len) {
     len = AppendKvInt(out, cap, len, "projectpending", pending_id_ != 0);
     len = AppendKvInt(out, cap, len, "projecterror", status_.error);
     len = AppendKvInt(out, cap, len, "projectconfirm", confirm_);
+    len = AppendKvInt(out, cap, len, "projectunsaved", unsaved_);
+    len = AppendKvInt(out, cap, len, "projectdirty", valid_ ? status_.dirty : 0);
+    len = AppendKvText(out, cap, len, "projectmsg", message_);
     return AppendKvText(out, cap, len, "projectname", valid_ ? status_.name : "");
 }
+// NAME <text> fills the file name (or an open name sheet); SAVE / DISCARD / CANCEL answer the
+// unsaved-changes question a Load or New raised.
 bool UIProjectFilesPage::consoleCommand(const char* args, char* reply, size_t cap) {
-    if (!args || std::strncmp(args, "NAME ", 5) || !root_ || !ready() || confirm_)
+    if (!args || !root_)
+        return false;
+    if (std::strcmp(args, "SAVE") == 0 || std::strcmp(args, "DISCARD") == 0 ||
+        std::strcmp(args, "CANCEL") == 0) {
+        if (!unsaved_ || sheet_.open())
+            return false;
+        answer(args[0] == 'S'   ? UnsavedChoice::Save
+               : args[0] == 'D' ? UnsavedChoice::Discard
+                                : UnsavedChoice::Cancel);
+        std::snprintf(reply, cap, "ok");
+        return true;
+    }
+    if (std::strncmp(args, "NAME ", 5))
         return false;
     if (sheet_.open())
         lv_textarea_set_text(sheet_.input, args + 5);
-    else {
+    else if (ready() && !confirm_ && !unsaved_) {
         std::snprintf(field_text_, sizeof(field_text_), "%s", args + 5);
         render();
-    }
+    } else
+        return false;
     std::snprintf(reply, cap, "ok");
     return true;
 }

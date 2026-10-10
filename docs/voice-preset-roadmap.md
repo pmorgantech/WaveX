@@ -124,7 +124,7 @@ Audit of `5e854776`:
 
 ## Stages
 
-**Completion (2026-10-09).** Every stage, 0 through 7b, is code-complete on this
+**Completion (2026-10-09).** Every stage, 0 through 7c, is code-complete on this
 branch: host tests pass and both MCU images build. Nothing past the host tests
 has run on the boards, so the audible, callback-cost and panel acceptance checks
 stay open under HV-050 ([hardware-validation.md](hardware-validation.md)), and
@@ -440,6 +440,25 @@ knobs. Tests are host only; panel checks are open under HV-050 (050j).
 - Project Load warns about unsaved changes (Save, Discard or Cancel), then
   preflights and replaces the sounds with the Project's Bank.
 - Older Bank and Project files are refused.
+
+Stage 7c built 2026-10-09 (protocol 25, Bank 4.0, Project 4.0). Host tests only;
+panel and card checks are open under HV-050 (050k).
+
+- **Bank 4.0** stores Voices at their Voice Pool slot numbers and Presets name those
+  slots. Save as Bank writes the whole set; Export selected (Presets page, Shift, Save as
+  Bank) writes the marked Presets and the Voices they name. Add and Replace report the
+  Bank Voices they left behind; `BANK_IMPORT_ALL_VOICES` (Banks grid, Shift, Voices: All)
+  brings them; Replace complete set always does.
+- **Project 4.0** holds the sequence and the name of `sounds.wxb`, written by the Bank
+  writer in the Project's folder. Save over an existing Project swaps both files and
+  restores them on failure; Load indexes the Bank, then runs Replace complete set (so
+  both sets are never resident), then installs the sequence.
+- **Unsaved changes** are the Daisy's: digests of the sounds and of the sequence against
+  those taken at the last Save, Load or New; Load / New without the discard flag are
+  refused (`PROJECT_UNSAVED`). The Project files page asks Save / Discard / Cancel.
+- **New keeps the sounds** and clears only the sequence (a judgement call, recorded in
+  [Project persistence](features/project-persistence.md#session-workflow)).
+- Projects below 4.0 and Banks below 4.0 are refused.
 
 ### Stage 7d — mode and tab navigation (decisions 17–20)
 

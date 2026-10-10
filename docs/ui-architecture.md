@@ -785,13 +785,30 @@ manual mute has priority, and clearing Solo retains edits made while soloed.
 
 ### Project files
 
-Browse → Projects opens named Save copy/Load/New.
-Load and New require explicit confirmation of unsaved-state replacement.
+Browse → Projects opens named Save / Save as... / Load / New (Stage 7c, Project 4.0).
+A Project is the sequence plus its sounds Bank (`sounds.wxb`, in the Project's
+folder). **Save** (key 2) overwrites the Project the session is, by its own name, and
+is disabled until it has one; **Save as...** (key 3) saves under the typed name, never
+over an existing one. Load and New replace what is in memory. When the Daisy reports
+unsaved changes (`ProjectStatusMessage::dirty`: sounds, sequence or both) they ask
+**Save / Discard / Cancel** instead of the plain confirmation: Cancel (key 1) changes
+nothing, Discard (key 2) sends the request with the discard flag, Save (key 6) saves
+the current Project first and then runs the Load or New only if the Save succeeded.
+A Project never saved has no name, so Save asks for one (the name sheet) and saves as
+it. When the Daisy refuses a request because unsaved work appeared after the page
+last read it (`PROJECT_UNSAVED`), the question is asked again. New clears the sequence
+and keeps the current sounds. The decision logic is `spi_protocol/project_flow.hpp`.
 The page polls correlated retained backend status, disables actions on stale
-readback and keeps long jobs pending without replaying mutations. Successful
-recall clears transient Solo through an atomic UI-domain reset intent and
-invalidates sample metadata caches; neither comm callbacks nor storage jobs
-call LVGL. See [Project persistence](features/project-persistence.md) and
+readback and keeps long jobs pending without replaying mutations. The "Last
+saved/loaded" line shows `(unsaved ...)` while the Project is dirty. Errors say what
+happened: a missing `sounds.wxb`, a sounds Bank that is damaged or from an older
+WaveX version, or a Load that replaced the sounds but could not restore every Voice or
+sample edit. Successful recall clears transient Solo through an atomic UI-domain reset
+intent and invalidates sample metadata caches; neither comm callbacks nor storage jobs
+call LVGL. Console: `NAME text`, and `SAVE`, `DISCARD`, `CANCEL` to answer the
+question; state keys `projectready`, `projectbusy`, `projectpending`, `projecterror`,
+`projectconfirm`, `projectunsaved`, `projectdirty`, `projectmsg`, `projectname`. See
+[Project persistence](features/project-persistence.md) and
 [HV-007](hardware-validation.md#hv-007--project-save-load-and-recovery).
 
 
@@ -805,7 +822,7 @@ loop while playing; Stop cancels the queue. Launch retains outgoing edits withou
 mixer or tempo. Files opens standalone import/export for the active slot.
 The page uses correlated status snapshots and retained completion, disables
 stale actions, never replays a mutation on reconnect, and deletes its timer on
-exit. Project Save copy persists the complete collection. See
+exit. Project Save persists the complete collection. See
 [Pattern management](features/pattern-management.md).
 
 The Sequencer grid uses Pattern-scoped pages and edits. Each whole-Pattern
@@ -846,11 +863,11 @@ notice crosses the frontend mailbox and is displayed in the header context for
 three seconds, then the normal page context returns. UI-task servicing owns all
 LVGL changes; transport callbacks only publish values.
 
-### Banks (UI v3, 2026-10-07; Bank 3.0 Presets, 2026-10-09)
+### Banks (UI v3, 2026-10-07; Bank 4.0, 2026-10-09)
 
 `UIBankGridPage` shows the open Bank as a 4x4 grid of **Preset** slot cards,
-matching the pads, on eight pages chosen by header chips 1-8. A Bank holds
-Presets plus the Voices they reference (Voice/Preset Stage 6c, decision 11).
+matching the pads, on eight pages chosen by header chips 1-8. A Bank holds the Voice
+Pool and Preset Pool, or a subset (Voice/Preset Stage 7c, decision 16).
 The encoder moves the focus ring across all 128 slots and changes page at the
 edges; encoder push or a tap toggles an occupied slot's selection (selected
 cards fill with the accent). Cards show the slot number, the Preset name or
@@ -863,12 +880,19 @@ card or the Presets page (Import).
 
 | Key | Normal | Shift |
 |---|---|---|
-| 1 | Back | Back |
+| 1 | Back | Voices: Named / All |
 | 2 | Open... (Bank file browser) | New... (name sheet) |
 | 3 | Select page / Clear page | Replace all... |
-| 4 | **Add selected** (primary, no confirmation) | Presets (back to the Presets page) |
+| 4 | **Add selected** (primary, no confirmation); **Add Voices** with nothing selected and Voices: All | Presets (back to the Presets page) |
 | 5 | Replace... | Clear selection |
-| 6 | Save as Bank... (name sheet) | Save copy... (name sheet, then WAVs: Off/On) |
+| 6 | Save as Bank... (name sheet; the whole set) | Save copy... (name sheet, then WAVs: Off/On) |
+
+Add selected and Replace bring the Voices the selected Presets name. **Voices: All**
+(Shift, key 1) also brings the Bank's other Voices (`BANK_IMPORT_ALL_VOICES`), and with
+nothing selected Add imports just the Voices. Without it the result line says how many
+Bank Voices no selected Preset used were not imported. Replace all always brings every
+Voice. **Save as Bank...** here writes the whole Pools (every Preset and every Voice,
+referenced or not); to save a subset use the Presets page.
 
 Replace and Replace all open a confirmation: the inspector lists each Track whose
 Preset slot changes (`TrackBindingMessage.preset_slot`) with its current Preset
@@ -882,8 +906,8 @@ status fresh. Readback older than 1.5 s disables actions; a changed Bank revisio
 or name clears the cache and the selection. Completion is matched by request id
 and operation, never replayed; the import result then lists moved Presets and the
 Voices copied, or the shortfall (Voice slots, Preset slots or sample memory) with
-the counts. A Save as Bank result counts the Presets and Voices saved and the
-Voices left out. Ten seconds without completion reports the outcome as unconfirmed.
+the counts and the Bank Voices left behind. A Save as Bank result counts the Presets
+and Voices saved. Ten seconds without completion reports the outcome as unconfirmed.
 
 Opened from the Presets page's Import... on an empty slot, the page targets that
 one Preset slot instead: one Bank Preset can be selected and **Import to slot n**
@@ -892,7 +916,7 @@ keys are not offered. A slot filled in the meantime is refused and nothing chang
 
 Console: `SELECT n` (Bank Preset slot), `NAME text`, `OPEN name`; state keys
 `bankready`, `bankpage`, `bankfocus`, `bankselected`, `bankpresets`, `bankvoices`,
-`bankconfirm`, `bankpending`, `bankbusy`, `bankerror`, `bankfocusname`,
+`bankallvoices`, `bankconfirm`, `bankpending`, `bankbusy`, `bankerror`, `bankfocusname`,
 `bankfocustype`, `bankwill`, `bankmsg`, `bankname`. Widget tests cover reading,
 Add, Replace preview and confirm, Replace all, Save as Bank (with the omitted
 count), Save copy, size reports, Bank changes and paging; panel, link and audio
@@ -977,16 +1001,20 @@ Tracks that go silent and says the Voices stay in the Voice Pool.
 | 3 | Edit (opens the Preset editor) | Remove... |
 | 4 | Duplicate (to first free slot) | Voices |
 | 5 | Rename... (name sheet) | Import... (Bank grid) |
-| 6 | New... (empty Preset; name sheet) | Save as Bank... (name sheet) |
+| 6 | New... (empty Preset; name sheet) | Save as Bank... (export mode) |
 
 On an empty focused slot, key 2 is **Import...** (primary) in place of Assign: it
 opens the [Banks](#banks-ui-v3-2026-10-07) grid to import exactly one Bank Preset,
 with its Voices, into that slot. Shift → Import... opens the grid for a multi-select
-Add or Replace. Shift → Save as Bank... names a new Bank (the page first reads the
-open Bank's revision), writes every Preset and the Voices they reference, and reports
-how many Presets and Voices it saved and how many Voices no Preset uses it left
-out (`MSG_BANK_EXPORT`; completion arrives through `MSG_BANK_STATUS` and the new Bank
-becomes the open Bank).
+Add or Replace. Shift → Save as Bank... opens the export mode (Stage 7c): tapping or
+pushing the encoder on an occupied Preset marks it (MARKED, accent fill; header chips
+change page), and the keys become Cancel, Mark / Unmark, Mark all, Clear marks,
+**Whole set...** and **Export marked...** (primary, needs a mark). Whole set names a new
+Bank and writes every Preset and every Voice, including Voices no Preset uses; Export
+marked writes the marked Presets and only the Voices they name and says how many Voices
+it left out. Each reads the open Bank's revision first, then sends `MSG_BANK_EXPORT`
+(an empty selection is the whole set); completion arrives through `MSG_BANK_STATUS`, the
+new Bank becomes the open Bank and a successful save leaves the mode.
 
 Assign works as on the Voices page: **Assign to Tn** for an empty Track,
 **Replace on Tn** when the Track plays another Preset (the key is the
@@ -1001,11 +1029,12 @@ Preset the current Track plays, with Assign aimed at that Track.
 Reads, pending commands and timeouts follow the Voices page (`MSG_PRESET_PAGE_REQ`
 / `MSG_PRESET_PAGE`, `MSG_PRESET_OP` matched by operation on `MSG_PRESET_STATUS`).
 The Daisy's refusal reasons are shown in the last result. Console: `FOCUS n`,
-`TRACK n`, `NAME text`; state keys `presetready`, `presetpage`, `presetfocus`,
-`presetcount`, `presetmode`, `presettrack`, `presetpending`, `presetbankbusy`,
+`TRACK n`, `MARK n` (export mode), `NAME text`; state keys `presetready`, `presetpage`,
+`presetfocus`, `presetcount`, `presetmode`, `presetmarked`, `presettrack`,
+`presetpending`, `presetbankbusy`,
 `presetmsg`, `presetname`. Widget
 tests cover reading, Assign/Replace/Unassign, New, New from Voice, Duplicate,
-Rename, Remove, Edit, Import and Save as Bank, the full-pool limit and the
+Rename, Remove, Edit, Import, Save as Bank (whole set and Export selected), the full-pool limit and the
 Track-page entry; panel, link and audio acceptance are HV-050 step 4 (Bank checks
 in step h).
 

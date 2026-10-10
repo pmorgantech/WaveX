@@ -43,7 +43,7 @@ callback checks that condition throughout the row-wise capture. Playing or
 MIDI-armed requests fail with Stop first and never stop playback implicitly.
 The Project owner gates edits, Play/Continue and competing storage jobs during
 stopped capture/install; Stop, note releases and readback remain available. There is no SD
-I/O for slot operations. Project Save copy persists the complete slot collection.
+I/O for slot operations. Project Save persists the complete slot collection.
 Standalone Pattern file Load/New replaces the active slot's working contents;
 its latest contents and name are captured before leaving that slot.
 

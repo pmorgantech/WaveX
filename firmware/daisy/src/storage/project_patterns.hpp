@@ -20,6 +20,9 @@ class ProjectPatterns {
     bool ReplyPending() const { return reply_; }
     void ReplySent() { reply_ = false; }
     const Protocol::SeqSlotStatusMessage& Status() const { return status_; }
+    // Counts Pattern slot creations, copies and renames: the edits to the retained
+    // Project that the Project's unsaved-changes digest cannot see elsewhere.
+    uint32_t Edits() const { return edits_; }
 
    private:
     enum class Phase { Idle, Capture, Install, Launch };
@@ -28,5 +31,6 @@ class ProjectPatterns {
     Protocol::SeqSlotStatusMessage status_;
     Phase phase_ = Phase::Idle;
     bool reply_ = false;
+    uint32_t edits_ = 0;
 };
 }  // namespace WaveX::Storage

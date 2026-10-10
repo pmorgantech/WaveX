@@ -2,7 +2,6 @@
 
 #include <gtest/gtest.h>
 
-#include "wxcf/project_file.hpp"
 #include <memory>
 #include <vector>
 namespace {
@@ -79,7 +78,7 @@ Preset MakePreset(const char* name, std::initializer_list<uint8_t> voices, Prese
     }
     return p;
 }
-// Presets 0 and 127 share Voice-table entry 0; preset 127 also stacks entry 1.
+// Presets 0 and 127 share Voice slot 0; Preset 127 also stacks Voice slot 1.
 Memory Sparse() {
     Memory m;
     BankFile::Encoder w(m.Io());
@@ -93,14 +92,14 @@ Memory Sparse() {
     EXPECT_EQ(w.Finish(), R::Done);
     return m;
 }
-TEST(BankFile, VersionIsThreeZeroAndStoresPresetsPlusSharedVoices) {
-    EXPECT_EQ(BankFile::kVersion, 0x0300);
+TEST(BankFile, VersionIsFourZeroAndStoresPresetsPlusVoicesAtTheirSlots) {
+    EXPECT_EQ(BankFile::kVersion, 0x0400);
     auto m = Sparse();
     BankFile::Index idx;
     ASSERT_EQ(Scan(m, idx), R::Done);
     EXPECT_STREQ(idx.name, "Live bank");
     EXPECT_EQ(idx.PresetCount(), 2u);
-    EXPECT_EQ(idx.VoiceCount(), 2u);  // the shared Voice is stored once
+    EXPECT_EQ(idx.VoiceCount(), 2u);  // the shared Voice is stored once, at its slot
     EXPECT_TRUE(idx.presets[0].used());
     EXPECT_TRUE(idx.presets[127].used());
     EXPECT_FALSE(idx.presets[1].used());
@@ -113,7 +112,7 @@ TEST(BankFile, VersionIsThreeZeroAndStoresPresetsPlusSharedVoices) {
     EXPECT_TRUE(idx.VoiceUsed(1));
     EXPECT_FALSE(idx.VoiceUsed(2));
 }
-TEST(BankFile, PresetsKeepEveryFieldAndTheirVoiceTableIndices) {
+TEST(BankFile, PresetsKeepEveryFieldAndTheirVoiceSlotNumbers) {
     auto m = Sparse();
     BankFile::Index idx;
     ASSERT_EQ(Scan(m, idx), R::Done);
@@ -173,7 +172,7 @@ TEST(BankFile, ReadPresetAndReadVoiceRejectMismatchesAndStayInsideTheirChunk) {
     BankFile::Index idx;
     ASSERT_EQ(Scan(m, idx), R::Done);
     auto out = std::make_unique<Wxv::VoiceFile>();
-    // A Voice read at the wrong table entry or position is refused.
+    // A Voice read at the wrong slot or position is refused.
     m.pos = idx.voice_offsets[0];
     EXPECT_EQ(BankFile::ReadVoice(m.Io(), 1, *out), R::Invalid);
     m.pos = idx.voice_offsets[0];
@@ -186,7 +185,7 @@ TEST(BankFile, ReadPresetAndReadVoiceRejectMismatchesAndStayInsideTheirChunk) {
     wrong.presets[0].name[0] = 'X';
     m.pos = idx.presets[0].offset;
     EXPECT_EQ(BankFile::ReadPreset(m.Io(), wrong, 0, p), R::Invalid);
-    // A Preset that names a Voice-table entry the index lacks is refused.
+    // A Preset that names a Voice slot the index lacks is refused.
     wrong = idx;
     wrong.voice_offsets[1] = 0;
     m.pos = idx.presets[127].offset;
@@ -209,27 +208,27 @@ TEST(BankFile, IndexRejectsTruncationAndDuplicatesButSkipsFutureChunks) {
     m = original;
     Wxcf::Writer extra(m.Io());
     uint8_t future[400]{};
-    ASSERT_EQ(extra.WriteChunk(0x7000, 0x0300, future, sizeof(future)), Wxcf::Result::Ok);
+    ASSERT_EQ(extra.WriteChunk(0x7000, 0x0400, future, sizeof(future)), Wxcf::Result::Ok);
     EXPECT_EQ(Scan(m, idx), R::Done);
     m = original;
     Wxcf::detail::WriteU32LE(m.data.data() + 8, static_cast<uint32_t>(m.data.size() + 1));
     EXPECT_EQ(Scan(m, idx), R::Invalid);
 }
-// Decision 5: Banks older than 3.0 are refused rather than read.
-TEST(BankFile, BanksOlderThanThreeZeroAreRefusedWithNoReadCompatibility) {
+// Decision 5: Banks older than 4.0 are refused rather than read.
+TEST(BankFile, BanksOlderThanFourZeroAreRefusedWithNoReadCompatibility) {
     const auto original = Sparse();
     BankFile::Index idx;
-    for (const uint16_t old: {0x0100, 0x0200, 0x0201}) {
+    for (const uint16_t old: {0x0100, 0x0200, 0x0201, 0x0300, 0x0301}) {
         auto m = original;
         Wxcf::detail::WriteU16LE(m.data.data() + 6, old);
         EXPECT_EQ(Scan(m, idx), R::Invalid) << old;
     }
-    // A next major is refused too; a later 3.x minor is read.
+    // A next major is refused too; a later 4.x minor is read.
     auto m = original;
-    Wxcf::detail::WriteU16LE(m.data.data() + 6, 0x0400);
+    Wxcf::detail::WriteU16LE(m.data.data() + 6, 0x0500);
     EXPECT_EQ(Scan(m, idx), R::Invalid);
     m = original;
-    Wxcf::detail::WriteU16LE(m.data.data() + 6, 0x0301);
+    Wxcf::detail::WriteU16LE(m.data.data() + 6, 0x0401);
     EXPECT_EQ(Scan(m, idx), R::Done);
     // A 2.0-style Bank: Voice slots as chunks 0x100+n with a 28-byte prefix.
     Memory old;
@@ -293,7 +292,7 @@ TEST(BankFile, EncoderErrorsAreTerminalAndDuplicatesAreRejected) {
     EXPECT_EQ(failed.AppendVoice(0, *doc), R::IoError);
     EXPECT_EQ(failed.Finish(), R::IoError);
 }
-TEST(BankFile, FinishRefusesAPresetThatNamesAMissingVoiceTableEntry) {
+TEST(BankFile, FinishRefusesAPresetThatNamesAMissingVoiceSlot) {
     Memory m;
     BankFile::Encoder w(m.Io());
     ASSERT_EQ(w.Begin("Dangling"), R::More);
@@ -311,7 +310,7 @@ TEST(BankFile, EncoderRefusesInvalidPresets) {
     BankFile::Encoder x(n.Io());
     ASSERT_EQ(x.Begin("Bad"), R::More);
     auto high = MakePreset("High", {0}, PresetType::Melodic);
-    high.refs[0].voice = 200;  // beyond the table
+    high.refs[0].voice = 200;  // beyond the Voice Pool
     EXPECT_EQ(x.AppendPreset(0, high), R::Invalid);
 }
 TEST(BankFile, FullCapacityStaysUnderTheFileCapAndIndexReadsAreBounded) {
@@ -407,13 +406,58 @@ TEST(BankFile, UnfinishedOrFailedCopiesCannotProduceCompletedBanks) {
     EXPECT_EQ(broken.CopyNext(source.Io()), R::IoError);
     EXPECT_EQ(failed.data.size(), size);
 }
-// The Project file and the Bank file share one Preset record layout.
-TEST(BankFile, PresetRecordMatchesTheProjectFileEncoding) {
-    const auto preset = MakePreset("Shared", {1, 2, 3}, PresetType::Drum);
-    uint8_t a[PresetCodec::kBytes], b[ProjectFile::kPresetBytes];
-    PresetCodec::Encode(a, preset);
-    ProjectFile::detail::EncodePreset(b, preset);
-    EXPECT_EQ(sizeof(a), sizeof(b));
-    EXPECT_EQ(std::memcmp(a, b, sizeof(a)), 0);
+// Bank 4.0 is the whole Voice Pool: Voices no Preset names are stored, at their slot
+// numbers, and an exported subset keeps the same numbers.
+TEST(BankFile, WholeSetStoresUnreferencedVoicesAtTheirSlotNumbers) {
+    Memory m;
+    BankFile::Encoder w(m.Io());
+    ASSERT_EQ(w.Begin("Whole"), R::More);
+    ASSERT_EQ(w.AppendPreset(3, MakePreset("Used", {9}, PresetType::Melodic)), R::More);
+    ASSERT_EQ(w.AppendVoice(2, *Document("Loose A")), R::More);  // no Preset names it
+    ASSERT_EQ(w.AppendVoice(9, *Document("Used voice")), R::More);
+    ASSERT_EQ(w.AppendVoice(120, *Document("Loose B")), R::More);
+    ASSERT_EQ(w.Finish(), R::Done);
+    BankFile::Index idx;
+    ASSERT_EQ(Scan(m, idx), R::Done);
+    EXPECT_EQ(idx.PresetCount(), 1u);
+    EXPECT_EQ(idx.VoiceCount(), 3u);
+    for (const unsigned slot: {2u, 9u, 120u})
+        EXPECT_TRUE(idx.VoiceUsed(static_cast<uint8_t>(slot))) << slot;
+    EXPECT_FALSE(idx.VoiceUsed(3));
+    auto doc = std::make_unique<Wxv::VoiceFile>();
+    m.pos = idx.voice_offsets[120];
+    ASSERT_EQ(BankFile::ReadVoice(m.Io(), 120, *doc), R::Done);
+    EXPECT_STREQ(doc->name, "Loose B");
+    Preset p;
+    m.pos = idx.presets[3].offset;
+    ASSERT_EQ(BankFile::ReadPreset(m.Io(), idx, 3, p), R::Done);
+    EXPECT_EQ(p.refs[0].voice, 9);
+}
+TEST(BankFile, ASubsetKeepsOnlyTheSelectedPresetsAndTheVoicesTheyName) {
+    Memory m;
+    BankFile::Encoder w(m.Io());
+    ASSERT_EQ(w.Begin("Subset"), R::More);
+    ASSERT_EQ(w.AppendPreset(5, MakePreset("Chosen", {40, 41}, PresetType::Melodic)), R::More);
+    ASSERT_EQ(w.AppendVoice(40, *Document("Forty")), R::More);
+    ASSERT_EQ(w.AppendVoice(41, *Document("Forty one")), R::More);
+    ASSERT_EQ(w.Finish(), R::Done);
+    BankFile::Index idx;
+    ASSERT_EQ(Scan(m, idx), R::Done);
+    EXPECT_EQ(idx.PresetCount(), 1u);
+    EXPECT_EQ(idx.VoiceCount(), 2u);
+    EXPECT_FALSE(idx.VoiceUsed(0));
+    EXPECT_TRUE(idx.VoiceUsed(40));
+    EXPECT_TRUE(idx.VoiceUsed(41));
+}
+TEST(BankFile, AVoicesOnlyBankIsValid) {
+    Memory m;
+    BankFile::Encoder w(m.Io());
+    ASSERT_EQ(w.Begin("Voices"), R::More);
+    ASSERT_EQ(w.AppendVoice(0, *Document()), R::More);
+    ASSERT_EQ(w.Finish(), R::Done);
+    BankFile::Index idx;
+    ASSERT_EQ(Scan(m, idx), R::Done);
+    EXPECT_EQ(idx.PresetCount(), 0u);
+    EXPECT_EQ(idx.VoiceCount(), 1u);
 }
 }  // namespace

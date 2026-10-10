@@ -6,16 +6,17 @@
 #include <array>
 
 namespace wavex_ui {
-// Banks (UI v3, Bank 3.0): the open Bank file as a 4x4 grid of numbered Preset
+// Banks (UI v3, Bank 4.0): the open Bank file as a 4x4 grid of numbered Preset
 // slots, eight pages, for selecting Presets to import into the Project's Preset
-// Pool (architecture.md §5.3, roadmap decision 11). A Bank holds Presets plus
-// the Voices they reference; importing a Preset copies its Voices into free
-// Voice Pool slots. Add selected never replaces a working Preset; Replace
-// selected and Replace whole set preview the Tracks they switch (Tracks keep
-// their Preset slot numbers). Save as Bank writes every Preset and the Voices
-// they use to a new Bank and says how many unused Voices it left out. Save copy
-// duplicates the open Bank, optionally with its WAVs. Shift > Presets returns
-// to (or opens) the Project's Presets.
+// Pool (architecture.md §5.3, roadmap decision 16). A Bank holds the Voice Pool and
+// Preset Pool; importing a Preset copies the Voices it names into free Voice Pool
+// slots. Add selected never replaces a working Preset; Replace selected and Replace
+// whole set preview the Tracks they switch (Tracks keep their Preset slot numbers).
+// Voices no selected Preset names stay in the Bank (the result says how many) unless
+// Shift > Voices: All is on; Replace whole set always brings every Voice. Save as Bank
+// writes the whole set (every Preset and every Voice) to a new Bank. Save copy
+// duplicates the open Bank, optionally with its WAVs. Shift > Presets returns to (or
+// opens) the Project's Presets, where Save as Bank > Export marked saves a subset.
 class UIBankGridPage : public UIPage {
    public:
     // import_slot (from_presets only): when not kNoImportSlot, this page targets
@@ -75,6 +76,7 @@ class UIBankGridPage : public UIPage {
     void setSelected(uint8_t slot, bool on);
     uint8_t selectedCount() const;
     bool pageSelected() const;
+    bool allVoices_ = false;  // Add / Replace: also bring Voices no selected Preset names
     void togglePage();
     void toggle(uint8_t slot);
     void focus(int slot);

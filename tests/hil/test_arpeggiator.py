@@ -63,7 +63,7 @@ def test_arp_edits_and_generated_voices(
     name = "HIL Arp " + str(time.time_ns())[-13:]
     _files(esp)
     esp.page("NAME", name)
-    esp.softkey("Save copy")
+    esp.softkey("Save as...")
     esp.wait_state(
         projectready=1,
         projectpending=0,

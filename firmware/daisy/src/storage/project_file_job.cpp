@@ -21,13 +21,16 @@ bool ProjectFileJob::Begin(const char* name) {
     source_ = nullptr;
     scratch_ = nullptr;
     bytes_ = 0;
-    io_failed_ = false;
+    io_failed_ = replace_ = false;
     result_ = Result::Working;
     return true;
 }
-bool ProjectFileJob::SaveCopy(const Sequencer::Project& project, uint32_t request_id) {
+bool ProjectFileJob::SaveCopy(const Sequencer::Project& project,
+                              uint32_t request_id,
+                              bool replace) {
     if (!request_id || !Begin(project.name))
         return false;
+    replace_ = replace;
     source_ = &project;
     std::snprintf(temporary_,
                   sizeof(temporary_),
@@ -137,7 +140,7 @@ void ProjectFileJob::Pump() {
             }
             FILINFO info{};
             const auto found = f_stat(destination_, &info);
-            if (found != FR_NO_FILE) {
+            if (found != FR_NO_FILE && !(found == FR_OK && replace_)) {
                 Finish(found == FR_OK ? Result::Exists : Result::IoError);
                 return;
             }
@@ -152,9 +155,33 @@ void ProjectFileJob::Pump() {
             break;
         }
         case Phase::Publish: {
+            // Replacing: move the old file aside first so a failed rename can put it
+            // back, and drop the backup only once the new file is in place.
+            char backup[sizeof(destination_) + 8]{};
+            bool moved_aside = false;
+            if (replace_) {
+                FILINFO info{};
+                const auto found = f_stat(destination_, &info);
+                if (found == FR_OK) {
+                    std::snprintf(backup, sizeof(backup), "%s.old", destination_);
+                    f_unlink(backup);  // a stale backup from an interrupted save
+                    if (f_rename(destination_, backup) != FR_OK) {
+                        Finish(Result::IoError);
+                        break;
+                    }
+                    moved_aside = true;
+                } else if (found != FR_NO_FILE) {
+                    Finish(Result::IoError);
+                    break;
+                }
+            }
             const auto renamed = f_rename(temporary_, destination_);
-            if (renamed == FR_OK)
+            if (renamed == FR_OK) {
                 owned_temp_ = false;
+                if (moved_aside)
+                    f_unlink(backup);
+            } else if (moved_aside)
+                f_rename(backup, destination_);
             Finish(renamed == FR_OK      ? Result::Saved
                    : renamed == FR_EXIST ? Result::Exists
                                          : Result::IoError);

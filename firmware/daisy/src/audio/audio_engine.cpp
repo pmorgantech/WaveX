@@ -842,6 +842,7 @@ static bool s_sample_file_send = false;
 static bool StopBankTrack(uint16_t mask);
 static bool StopProjectVoices();
 static void PublishProject();
+static uint32_t ProjectSequenceToken();
 
 // O(1): the id names its registry slot (SampleRegistry::Find).
 static LoadedSampleInfo* find_loaded_sample(uint16_t sample_id) {
@@ -2268,7 +2269,8 @@ void Init(DaisySeed& hw, float sample_rate, bool sdram_available) {
                 StopProjectVoices,
                 PublishProject,
                 [] { return s_global_lfo.State().value; },
-                [](const GlobalLfoSettings& value) { s_global_lfo.Restore(value); }});
+                [](const GlobalLfoSettings& value) { s_global_lfo.Restore(value); },
+                ProjectSequenceToken});
         void* memory = nullptr;
         if (s_sample_mem_mgr.alloc(sizeof(SequencerVoiceState), &s_seq_voice_storage) &&
             s_sample_mem_mgr.ptr(s_seq_voice_storage, &memory)) {
@@ -3029,6 +3031,21 @@ static void PublishProject() {
     PublishSequencerVoiceMap();
     PushTrackBinding(0xff);
 }
+// Project unsaved-changes digest, the sequencer half: user edits to the working
+// Pattern and the session transport settings. Both are plain words the callback owns;
+// the foreground only compares successive reads, so a torn or stale read costs at most
+// one late dirty flag.
+static uint32_t ProjectSequenceToken() {
+    const auto& transport = SeqTransport();
+    const auto settings = transport.SessionSettings();
+    uint32_t hash = 2166136261u;
+    const auto mix = [&hash](uint32_t word) { hash = (hash ^ word) * 16777619u; };
+    mix(transport.EditRevision());
+    mix(settings.tempo_bpm_x100 | (static_cast<uint32_t>(settings.clock_source) << 16) |
+        (static_cast<uint32_t>(settings.input_mode) << 24));
+    mix(settings.quantize);
+    return hash;
+}
 #if WAVEX_DEBUG_HARNESS_ENABLED
 static BankJobMetrics s_bank_job_metrics;
 BankJobMetrics DebugBankJobMetrics() {
@@ -3592,7 +3609,9 @@ void OnMidiClockEvent(const MidiClockEventMessage& m) {
         return;
     if (m.event == MIDI_CLK_TICK)
         ++s_midi_clocks;
-    if (ProjectBusy() && (s_project_session.Get()->Status().active_op != PROJECT_SAVE_COPY ||
+    // A Save (either kind) keeps clock ticks and stops flowing; Load / New gate them.
+    const auto active = ProjectBusy() ? s_project_session.Get()->Status().active_op : PROJECT_GET;
+    if (ProjectBusy() && ((active != PROJECT_SAVE_COPY && active != PROJECT_SAVE) ||
                           (m.event != MIDI_CLK_TICK && m.event != MIDI_CLK_STOP)))
         return;
     if (WaveX::PatternStore::BlocksEdits() &&

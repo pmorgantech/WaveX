@@ -11,7 +11,7 @@ Settings is a navigation group; it is not a second owner of musical state.
 | Tempo, clock source | Project / WXP | 120 BPM, internal | Sequencer edits live; Project Save copy retains; New resets |
 | Recording mode, quantization | Project / WXP | Play, off | Sequencer edits live; quantization preserves off, step and half-step |
 | Global LFO waveform, rate, division, restart mode | Project / WXP | Sine, 1 Hz, free, free-running | Global LFO edits live; Save copy retains; Load/New resets phase and revises readback |
-| Track Voice, MIDI routing, allocation override and mixer | Project / WXP with Voice snapshots | Empty Tracks, Omni, inherited allocation, unity gain/center/unmuted | Project Save copy/Load; New resets |
+| Track Preset slot, MIDI routing, allocation override and mixer | Project / WXP (the Preset slot names a Preset of the Project's `sounds.wxb`) | Empty Tracks, Omni, inherited allocation, unity gain/center/unmuted | Project Save/Save as/Load; New resets |
 | Voice Pool, Patterns, Songs, Scenes, referenced sample edits | Project / WXP | Empty Pool/arrangement/scenes, initial Pattern | Existing Project transaction owns save/load/reset |
 | Oscillators, envelopes, filters, modulation, per-voice LFO and arp | Voice / WXV, embedded in Bank or Project snapshot | Voice defaults | Apply/Revert and Voice save; Project captures current sound |
 | Solo, held keys, expression, transport position, LFO phase, selection and audition | Transient runtime | Cleared at boot | Never serialized as musical settings; Project load stops voices/transport and clears solos |

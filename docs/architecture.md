@@ -517,6 +517,23 @@ keep their Preset slot numbers. The "Numbered Pool slots" decisions below were
 written for Voice slots and read the same over Presets, with Voices following their
 Presets. See [bank-persistence.md](features/bank-persistence.md).
 
+**Stage 7c (2026-10-09): Banks hold sounds, Projects hold the sequence** (decision 16,
+revising decision 11). A `.wxb` (Bank 4.0) saves the **whole Voice Pool and Preset
+Pool**: every Voice at its Voice slot number, including Voices no Preset references,
+and every Preset naming those slots. Export selected writes a smaller Bank of the
+selected Presets and only the Voices they name. Import keeps Add selected, Replace
+selected slots and Replace complete set over Presets; Replace complete set brings
+every Voice, Add and Replace bring the Voices the selected Presets name (and, on
+request, the rest), and the result reports the Voices left behind. A `.wxp` (Project
+4.0) holds Tracks, Patterns, Songs, Scenes, tempo, the global LFO, the master and the
+per-path sample edits, and names its sounds as `sounds.wxb` in its own folder. Project
+Save writes that Bank (the Bank writer) and the Project file; Project Load runs the
+Bank's Replace complete set, then installs the sequence; New clears the sequence and
+keeps the sounds. The Daisy owns the unsaved-changes state and refuses a Load or New
+that would lose it unless the request says Discard. See
+[bank-persistence.md](features/bank-persistence.md) and
+[project-persistence.md](features/project-persistence.md).
+
 Until each remaining stage lands, the code and the subsections below describe
 the **Voice Pool implementation**. Its slot identity, revision and Pool
 command infrastructure carry over to the Voice Pool and Preset Pool.
@@ -549,7 +566,7 @@ Bank (.wxb): saved Presets plus the Voices they reference; Import fills the Pres
 | Sample map / Multisample | Each Sample oscillator initially owns its key/velocity Zones, root notes and playback overrides. Zones reference Samples; they do not own PCM. Reusable standalone maps are deferred. |
 | Voice | Voice Pool owns one named sound definition in a numbered slot (1–128 on screen, 0–127 in files and on the wire), including its oscillator and sound controls. A Kit is a drum-mode Voice with a pad view of the maps. It survives zero Track references. Every occupied slot is fully resident and playable. |
 | Track | Sixteen musical destinations; each references zero or one Voice slot by number. Unassign clears the reference and retires that Track's notes, retaining the Voice and its edits. |
-| Bank | Saved Presets plus the Voices they reference: one `.wxb` file of up to 128 numbered Preset slots and a deduplicated Voice table (Bank 3.0, Stage 6c). Import copies into the Preset and Voice Pools. It is a file only; there is no separately open or resident Bank. |
+| Bank | A saved copy of the sounds: one `.wxb` file of up to 128 numbered Preset slots and up to 128 numbered Voice slots, the whole Pools or a selected subset (Bank 4.0, Stage 7c). Import copies into the Preset and Voice Pools. It is a file only; there is no separately open or resident Bank. A Project's sounds are such a file in its folder. |
 | Voice instance | Temporary callback-owned playback state admitted for a note, with its originating Track or audition owner. Never a saved user object or an editor target. |
 
 #### Numbered Pool slots, Bank load and Program Change (decided 2026-10-06)
@@ -598,11 +615,13 @@ confirmed 2026-10-07 that a Bank is a saved copy of the Pool):
 - **MIDI Bank Select is retired.** CC0/CC32 no longer address Bank files and the
   Project's bank-number-to-file map is removed. Changing Banks is a deliberate
   UI operation because a full load takes card time.
-- **Save as Bank** writes every Preset and the Voices they reference to a `.wxb`
-  (Stage 6c; it first wrote all 128 Voice slots). Importing one Voice from a WXV
-  or SFZ file into a chosen Voice Pool slot remains available, and one Bank Preset
-  can be imported into a chosen Preset slot. Project Save continues to embed the whole set, so a
-  Project does not depend on the Bank file it was loaded from.
+- **Save as Bank** writes the whole Preset and Voice Pools to a `.wxb`; Export
+  selected writes chosen Presets and the Voices they name (Stage 7c; Stage 6c saved
+  only referenced Voices, and it first wrote all 128 Voice slots). Importing one Voice
+  from a WXV or SFZ file into a chosen Voice Pool slot remains available, and one Bank
+  Preset can be imported into a chosen Preset slot. Project Save writes the whole set
+  into the Project's own folder as `sounds.wxb`, so a Project does not depend on a
+  Bank in the Banks folder.
 - No automatic purge of unused Voices; Remove stays explicit. A
   purge-unused command was recommended by the survey and declined by the user
   (2026-10-06). Show Pool memory use where Banks and Voices are loaded.

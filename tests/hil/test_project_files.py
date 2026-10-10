@@ -1,8 +1,11 @@
-"""HV-007: Project transactions through the real UI, UART and SD card.
+"""HV-007 / HV-050 step k: Project 4.0 through the real UI, UART and SD.
 
-Uses a fresh bench session and unique save copies; existing card files are
-never overwritten. The in-memory session is reset before and after the test.
-Reboot, card removal and power interruption are deliberately separate gates.
+A Project is its sequence plus the sounds Bank in its own folder
+(voice/Preset roadmap Stage 7c). Uses a fresh bench session and unique
+saves; existing card files are never overwritten. The in-memory session is
+reset before and after the test. Reboot, card removal and power interruption
+are deliberately separate gates. Written against the host-tested pages; not
+run on hardware.
 """
 
 import time
@@ -18,10 +21,30 @@ def _files(esp):
     esp.wait_state(page="Project_Files", projectready=1)
 
 
+def _asked(esp, operation, timeout=10.0):
+    """Waits for the page to ask about `operation`; returns what it asks.
+
+    A clean Project asks to confirm; one with unsaved sound or sequence
+    changes asks Save / Discard / Cancel instead.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        st = esp.state()
+        if st.get("projectconfirm") == str(operation):
+            return "confirm"
+        if st.get("projectunsaved") == str(operation):
+            return "unsaved"
+        assert time.monotonic() < deadline, ("no question", operation, st)
+        time.sleep(0.1)
+
+
 def _confirmed(esp, label, operation, error=0):
+    """Load / New, discarding unsaved changes if the page asks."""
     esp.softkey(label)
-    esp.wait_state(projectconfirm=operation)
-    esp.softkey("Confirm")
+    if _asked(esp, operation) == "unsaved":
+        esp.softkey("Discard")
+    else:
+        esp.softkey("Confirm")
     return esp.wait_state(
         projectready=1,
         projectpending=0,
@@ -136,21 +159,23 @@ def test_project_round_trip_and_failed_load_preserves_session(
 
     _files(esp)
     esp.page("NAME", name)
-    esp.softkey("Save copy")
+    esp.softkey("Save as...")
     esp.wait_state(
         projectready=1,
         projecterror=0,
         projectname=name.replace(" ", "_"),
         timeout=45,
     )
-    esp.softkey("Save copy")
+    # The folder holds the Project's sounds; a second Save as that name
+    # never overwrites it.
+    esp.softkey("Save as...")
     esp.wait_state(projectready=1, projecterror=4, timeout=45)
 
     for label, operation in (("New", 3), ("Load", 2)):
         esp.softkey(label)
-        esp.wait_state(projectconfirm=operation)
+        _asked(esp, operation)
         esp.softkey("Cancel")
-        esp.wait_state(projectready=1, projectconfirm=0)
+        esp.wait_state(projectready=1, projectconfirm=0, projectunsaved=0)
     assert daisy.routing()[0] == 3
     assert daisy.cmd("LFO", 0, 0)["rate"] == "10"
 
@@ -190,3 +215,73 @@ def test_project_round_trip_and_failed_load_preserves_session(
         esp, 1, trackloaded=1, midiin=3, mixgain=3900, mixpan=12000, mixmute=1
     )  # noqa: E501
     _pattern(esp, seqbits=32768, seqvel=77, seqprob=63)
+
+
+@pytest.mark.both
+@pytest.mark.sdcard
+def test_unsaved_changes_ask_save_discard_or_cancel(
+    esp32, daisy, empty_project, sample_path
+):
+    """Load and New warn about unsaved work; Save writes in place first."""
+    esp = esp32
+    name = "HIL U " + str(time.time_ns())[-16:]
+    before = set(daisy.samples())
+    daisy.load_sample(1000, sample_path)
+    deadline = time.monotonic() + 30
+    while not (added := set(daisy.samples()) - before):
+        assert time.monotonic() < deadline, f"no sample: {sample_path}"
+        time.sleep(0.1)
+    daisy.bind_track(0, added.pop())
+
+    # Nothing saved yet: Save asks for a name, then the Load runs.
+    _files(esp)
+    esp.page("NAME", name)
+    esp.wait_state(projectready=1, projectdirty=lambda v: int(v) != 0)
+    esp.softkey("Save as...")
+    esp.wait_state(
+        projectready=1,
+        projecterror=0,
+        projectname=name.replace(" ", "_"),
+        projectdirty=0,
+        timeout=45,
+    )
+
+    # A sequence edit makes the Project dirty; Cancel changes nothing.
+    _track(esp, 1, trackloaded=1)
+    esp.page("MIDI", 5)
+    esp.wait_state(trackready=1, midiin=5)
+    _files(esp)
+    esp.page("NAME", name)
+    esp.wait_state(projectready=1, projectdirty=2)
+    esp.softkey("Load")
+    _asked(esp, 2)
+    esp.softkey("Cancel")
+    esp.wait_state(projectready=1, projectunsaved=0, projectconfirm=0)
+    _track(esp, 1, trackloaded=1, midiin=5)
+
+    # Discard loads the saved Project: MIDI in is back to its saved value.
+    _files(esp)
+    esp.page("NAME", name)
+    esp.softkey("Load")
+    assert _asked(esp, 2) == "unsaved"
+    esp.softkey("Discard")
+    esp.wait_state(projectready=1, projecterror=0, projectdirty=0, timeout=45)
+    _track(esp, 1, trackloaded=1, midiin=1)
+
+    # Save writes the current Project in place before New replaces it.
+    esp.page("MIDI", 7)
+    esp.wait_state(trackready=1, midiin=7)
+    _files(esp)
+    esp.softkey("New")
+    assert _asked(esp, 3) == "unsaved"
+    esp.softkey("Save")
+    esp.wait_state(
+        projectready=1,
+        projecterror=0,
+        projectunsaved=0,
+        projectname="",
+        timeout=60,
+    )
+    esp.page("NAME", name)
+    _confirmed(esp, "Load", 2)
+    _track(esp, 1, trackloaded=1, midiin=7)

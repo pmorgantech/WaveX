@@ -1,12 +1,15 @@
 #pragma once
 
-// Foreground Bank container, version 3.0 (Voice/Preset roadmap Stage 6c,
-// decision 11): up to 128 numbered Preset slots plus a Voice table holding each
-// Voice that a saved Preset references exactly once. A Preset's Voice
-// references are Voice-table indices; an importer places the Voices into free
-// Voice Pool slots and rewrites the references. Only the index stays resident.
-// Preset records are fixed size; Voices are embedded WXV streams, read through
-// the existing WXV reader. Samples remain path references.
+// Foreground Bank container, version 4.0 (Voice/Preset roadmap Stage 7c,
+// decision 16): up to 128 numbered Preset slots plus up to 128 numbered Voice
+// slots. A whole-set Bank holds the whole Voice Pool, including Voices no Preset
+// references; an exported subset holds the selected Presets and the Voices they
+// name. Voices are stored at their Voice Pool slot numbers and a Preset's Voice
+// references are those slot numbers. An importer places Voices into whatever
+// Voice Pool slots are free (Add / Replace) and rewrites the references, or
+// installs slot n at slot n (Replace complete set). Only the index stays
+// resident. Preset records are fixed size; Voices are embedded WXV streams,
+// read through the existing WXV reader. Samples remain path references.
 // A caller publishes an index only after IndexDecoder::Advance returns Done.
 #include "wxcf/pattern_file.hpp"
 #include "wxcf/preset_record.hpp"
@@ -16,17 +19,19 @@
 namespace WaveX {
 namespace BankFile {
 using PatternFile::Result;
-// 3.0: a Bank stores Presets plus the Voices they reference (Stage 6c). Banks
-// written before it hold Voice slots (2.x) or older; they are refused, never
-// converted, and the user recreates them (roadmap decision 5).
-constexpr uint16_t kFileType = 7, kVersion = 0x0300;
+// 3.0: a Bank stores Presets plus the Voices they reference, as a deduplicated
+// Voice table (Stage 6c). 4.0 (Stage 7c): a Bank stores the whole Voice Pool at
+// its slot numbers plus Presets that name those slots. Banks written before 4.0
+// are refused, never converted, and the user recreates them (decision 5).
+constexpr uint16_t kFileType = 7, kVersion = 0x0400;
 constexpr uint16_t kPresetSlots = kPresetPoolCapacity;
 constexpr uint16_t kVoiceEntries = kVoicePoolCapacity;
-static_assert(kPresetSlots == 128 && kVoiceEntries == 128, "Bank 3.0 stores 128 + 128 entries");
+static_assert(kPresetSlots == 128 && kVoiceEntries == 128, "Bank 4.0 stores 128 + 128 entries");
 constexpr uint16_t kPresetChunkBase = 0x100, kVoiceChunkBase = 0x200;
 constexpr uint32_t kVoicePrefixBytes = 28;  // name[24], tags, three zero bytes
 constexpr uint32_t kMaxDocumentBytes = 64 * 1024;
-constexpr uint32_t kMaxFileBytes = 4 * 1024 * 1024;
+// A whole Voice Pool of maximum-size Voices must fit (128 x 64 KiB) plus the Presets.
+constexpr uint32_t kMaxFileBytes = 8 * 1024 * 1024 + 64 * 1024;
 constexpr uint32_t kPresetChunkBytes = PresetCodec::kBytes;
 
 struct PresetSlot {
@@ -41,7 +46,8 @@ struct PresetSlot {
 struct Index {
     char name[24]{};
     PresetSlot presets[kPresetSlots]{};
-    // Start of each Voice chunk (its 8-byte header); 0 means no such table entry.
+    // Start of each Voice chunk (its 8-byte header); entry n is Voice slot n. 0 means
+    // the Bank holds no Voice at that slot.
     uint32_t voice_offsets[kVoiceEntries]{};
     uint16_t PresetCount() const {
         uint16_t n = 0;
@@ -78,7 +84,7 @@ inline bool ValidVoiceName(const char* name) {
     return false;
 }
 
-// A Voice table entry's prefix: the metadata that precedes its WXV stream.
+// A Voice slot's prefix: the metadata that precedes its WXV stream.
 struct VoiceMeta {
     char name[24]{};
     uint8_t tags = 0;
@@ -105,7 +111,7 @@ struct Bits128 {
 // Sequential new-file writer. One whole Preset or Voice per Append: caller must
 // schedule this foreground work and own its WXV scratch. Never callback-safe.
 // Copies of unchanged serialized Voices belong to the SD transaction adapter.
-// Finish() refuses a Bank whose Presets name a Voice-table entry never written.
+// Finish() refuses a Bank whose Presets name a Voice slot never written.
 class Encoder {
    public:
     Encoder(Wxcf::IoContext io) : io_(io), writer_(io) {}
@@ -122,7 +128,7 @@ class Encoder {
         started_ = true;
         return result_;
     }
-    // `preset.refs[i].voice` are Voice-table indices. The Bridge flag is never
+    // `preset.refs[i].voice` are Voice slot numbers. The Bridge flag is never
     // stored: a Preset in a Bank was made by the user.
     Result AppendPreset(uint8_t slot, const Preset& preset) {
         if (result_ != Result::More)
@@ -222,7 +228,7 @@ class Encoder {
     Result result_ = Result::More;
 };
 
-// Scans framing, Preset headers and Voice table framing without retaining or
+// Scans framing, Preset headers and Voice slot framing without retaining or
 // decoding every record. Preset bodies and Voice documents are validated by
 // ReadPreset / ReadVoice when imported. This permits a bounded index scan
 // regardless of the number of zones in a Voice. Each Advance transfers at most
@@ -339,7 +345,7 @@ class IndexDecoder {
 
 // Caller positions its read-only stream at index.presets[slot].offset. Decodes
 // and validates the whole record; every Voice reference must name an entry of
-// the Voice table. References are still Voice-table indices. The Bridge flag is
+// the Bank. References are still Voice slot numbers. The Bridge flag is
 // cleared: an imported Preset is the user's.
 inline Result ReadPreset(Wxcf::IoContext input, const Index& index, uint8_t slot, Preset& out) {
     if (slot >= kPresetSlots || !index.presets[slot].used() || !input.read)

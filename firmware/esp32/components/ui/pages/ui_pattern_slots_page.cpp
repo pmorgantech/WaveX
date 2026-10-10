@@ -29,7 +29,7 @@ void label(lv_obj_t* obj, const char* value) {
 const char* errorText(uint8_t error) {
     switch (error) {
         case SEQ_SLOT_OK:
-            return "Done. Use Project Save copy to save all Pattern slots to the card.";
+            return "Done. Use Project Save to save all Pattern slots to the card.";
         case SEQ_SLOT_BUSY:
             return "Another operation is busy. Wait and try again.";
         case SEQ_SLOT_BAD_NAME:

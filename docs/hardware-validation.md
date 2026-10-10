@@ -128,7 +128,7 @@ Use Passed or Failed after recording the corresponding evidence.
 | HV-040 | Scene storage and menu | Partial | Recall/cancel HIL and short four-stereo DWT pass; listening, physical controls, persistence and full-load gates open |
 | HV-043 | Resident sampler capture and Held playback | Partial | Selected EII HIL and matched DWT recorded; physical/listening, recovery and complete loaded acceptance open |
 | HV-049 | Kit steps and the pads x steps grid | Pending | Stage 4 host tests and firmware builds only; two-board HIL not run |
-| HV-050 | Presets: flattened keys, layers, Program Change, Bank 3.0, the global cursor and the Browse / Edit / Play root | Pending | Stage 6a-7b host tests and firmware builds only; two-board HIL and callback scan cost not run |
+| HV-050 | Presets: flattened keys, layers, Program Change, Bank 4.0, Project 4.0, the global cursor and the Browse / Edit / Play root | Pending | Stage 6a-7c host tests and firmware builds only; two-board HIL and callback scan cost not run |
 
 ### Cross-cutting validation inventory
 
@@ -6027,8 +6027,8 @@ Pattern and Project files are refused; recreate them.
 
 ## HV-050 — Presets: flattened keys, layers, Program Change, Bank 3.0, the global cursor and the Browse / Edit / Play root
 
-**Status:** Pending — Stages 6a-6c of the [Voice/Preset roadmap](voice-preset-roadmap.md)
-is host-tested and builds for both MCUs; none of it has run on the boards.
+**Status:** Pending — Stages 6a-7c of the [Voice/Preset roadmap](voice-preset-roadmap.md)
+are host-tested and builds for both MCUs; none of it has run on the boards.
 **Design:** [track and Voice model](features/track-and-patch-model.md),
 [inter-MCU protocol](features/inter-mcu-protocol.md#preset-pool-protocol-21),
 [Project persistence](features/project-persistence.md).
@@ -6058,7 +6058,8 @@ editor (host-tested, see 050g); steps b-e can use them or send `MSG_PRESET_OP` /
   ITCM and sample-arena headroom.
 - [ ] **050f — Persistence:** save and reload a Project holding multi-ref
   Presets and Program Change Tracks; try a 3.1 Project. **Pass:** Presets,
-  refs and Track bindings round trip; the 3.1 file is refused with a message.
+  refs and Track bindings round trip (since Stage 7c through the Project's
+  `sounds.wxb`: see 050k); a Project below 4.0 is refused with a message.
 - [ ] **050g — Preset pages on the panel (Stage 6b):** open Presets from the
   root softkey (Voices beside it; Project files on Shift) and from the Track
   page's Assign. On the Presets page create an empty Preset, one from a Voice,
@@ -6073,13 +6074,16 @@ editor (host-tested, see 050g); steps b-e can use them or send `MSG_PRESET_OP` /
   hint line and the values fall back; the Voice editor header reads "Layer 2:
   <Voice name>" and the edit moves only that layer's notes; changing the Track
   returns to the first Voice; EFFECT SEND shows "no FX yet".
-- [ ] **050h — Bank 3.0 save and import (Stage 6c):** with three or more
-  Presets in the pool, two of them sharing a Voice and one Voice used by no
-  Preset, Save as Bank from the Presets page and again from the Banks grid.
-  **Pass:** each message counts the Presets and Voices saved and says one Voice
-  was left out; the new Bank opens with the Preset names and types on the grid
-  and the shared Voice appears once (the Bank file is smaller than the sum of
-  its Presets' Voices). On the Banks grid: Add selected over occupied slots
+- [ ] **050h — Bank 4.0 save, export and import (Stage 6c, extended in 7c):**
+  with three or more Presets in the pool, two of them sharing a Voice and one
+  Voice used by no Preset, Save as Bank > Whole set from the Presets page and
+  Save as Bank from the Banks grid. **Pass:** each message counts the Presets
+  and Voices saved (the Voice no Preset uses included, none left out); the new
+  Bank opens with the Preset names and types on the grid and the shared Voice
+  appears once (the Bank file is smaller than the sum of its Presets' Voices).
+  Then Export marked with two Presets: **Pass:** only those Presets and the
+  Voices they name are saved and the message counts the Voices left out. On the
+  Banks grid: Add selected over occupied slots
   moves the Presets that find their number taken and lists them, copies the
   Voices into free Voice slots and leaves the working Presets, Tracks and a
   sounding note untouched; a repeat Add copies again. Replace selected names
@@ -6088,9 +6092,12 @@ editor (host-tested, see 050g); steps b-e can use them or send `MSG_PRESET_OP` /
   stops all Tracks and leaves each Track on the same Preset slot number (empty
   where the Bank has none). Import... on an empty Presets slot places one Bank
   Preset there. Fill the Voice Pool and then the Preset Pool and import again:
-  each refusal reads as a size report and nothing changes. Open a Bank saved by
-  an earlier build: it is refused with a message. Save copy with WAVs Off and
-  On. **Pass:** audio never underruns during Add; no layout clipping at
+  each refusal reads as a size report and nothing changes. Add a Bank that has a
+  Voice no Preset names: the result says how many Voices were left behind, and
+  with Shift > Voices: All they come too (Add Voices alone imports only the
+  Voices). Replace complete set brings every Voice, the unnamed ones included.
+  Open a Bank saved by an earlier build (3.0): it is refused with a message.
+  Save copy with WAVs Off and On. **Pass:** audio never underruns during Add; no layout clipping at
   1280x800 on the grid, its confirmation or the Presets page's new keys. Also
   record the AXI SRAM headroom and the SDRAM staging a 128-Preset import needs.
 - [ ] **050i — Global cursor, Voice editors and PLAY_STOP (Stage 7a):** the
@@ -6128,3 +6135,30 @@ editor (host-tested, see 050g); steps b-e can use them or send `MSG_PRESET_OP` /
   while the transport plays records into its row), its LED lights on every page
   while armed, and a second press disarms; REC does nothing while a Song plays
   or the link is down, and does not start sampling.
+- [ ] **050k — Project 4.0: sounds in the Project folder, Save / Discard /
+  Cancel (Stage 7c):** with Voices and Presets in the pools, Tracks bound,
+  a Pattern, a Song, a Scene and a sample edit, Save as a new Project name.
+  **Pass:** the card holds `<name>.wxp` and `<name>/sounds.wxb` (inspect on a
+  PC: the Bank opens on the Banks grid after being copied to the Banks folder
+  and lists every Preset and Voice, including a Voice no Preset names); Save as
+  the same name again is refused as existing. New: **Pass:** the Tracks are
+  unbound, Patterns, Songs and Scenes are empty and the Voices and Presets are
+  still there. Load the Project. **Pass:** the Pools hold the saved Voices and
+  Presets at their slot numbers, every Track plays the Preset slot it was saved
+  on, the sample edit, mixer, tempo, Pattern, Song and Scene return, and the
+  Project line reads clean. Load a Project with a different sound set while a
+  large set is resident. **Pass:** it completes without needing both sets
+  resident, or refuses with a size report before anything changes. Edit a
+  Voice, then press Load and again New. **Pass:** each asks Save / Discard /
+  Cancel naming sound changes; Cancel changes nothing, Discard replaces, Save
+  writes the Project in place first and then loads. Edit a Pattern step, the
+  mixer, a Track's MIDI input, tempo and a Scene in turn. **Pass:** each marks
+  the Project as having unsaved sequence changes. Start from New and Save with
+  no name. **Pass:** it asks for one. Failure cases (each leaves the session
+  and the previous Project as they were, with a plain message): remove
+  `sounds.wxb` and Load; replace it with a Bank saved by the earlier build;
+  remove a Voice's WAV and Load; pull the card or fill it during a Save and
+  during a Save over an existing Project (the previous `.wxp` and `sounds.wxb`
+  both load afterwards). Record the time of a Save and a Load of a full pool,
+  audio underruns during Save, and the SDRAM headroom during a Load (the
+  Bank owner's candidate plus the 7.30 MiB Project document).

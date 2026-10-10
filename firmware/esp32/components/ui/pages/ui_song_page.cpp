@@ -29,7 +29,7 @@ void text(lv_obj_t* object, const char* value) {
 const char* errorText(uint8_t error) {
     switch (error) {
         case SEQ_SONG_OK:
-            return "Done. Project Save copy saves all Songs and Patterns.";
+            return "Done. Project Save saves all Songs and Patterns.";
         case SEQ_SONG_BUSY:
             return "Another operation or Song playback is active. Stop and try again.";
         case SEQ_SONG_STOP_FIRST:

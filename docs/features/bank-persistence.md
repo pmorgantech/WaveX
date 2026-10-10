@@ -1,20 +1,27 @@
 # Bank persistence
 
-A Bank (`.wxb`) is a saved collection of **Presets plus the Voices they
-reference** (Voice/Preset roadmap Stage 6c, decision 11). The codec, SD
-transactions, foreground session, Banks grid and Presets page are host-tested
-and both firmware images compile; physical SD/audio acceptance is open in
-HV-016 and HV-050 (050h). MIDI Program Change selects resident Preset slots;
-MIDI Bank Select, selected-Track recall and Bank Preload are retired. Electrical
-MIDI and full-load timing remain hardware gates.
+A Bank (`.wxb`) is a saved copy of the **sounds**: up to 128 numbered Presets and up to
+128 numbered Voices (Voice/Preset roadmap Stage 7c, decision 16). A whole-set Bank
+holds the entire Voice Pool, including Voices no Preset references, and the entire
+Preset Pool; an exported subset holds chosen Presets and the Voices they name. A
+Project keeps its sounds as an ordinary Bank in its own folder
+([Project persistence](project-persistence.md)). The codec, SD transactions,
+foreground session, Banks grid and Presets page are host-tested and both firmware
+images compile; physical SD/audio acceptance is open in HV-016 and HV-050 (050h, 050k).
+MIDI Program Change selects resident Preset slots; MIDI Bank Select, selected-Track
+recall and Bank Preload are retired. Electrical MIDI and full-load timing remain
+hardware gates.
 
 **History.** Bank 1.x and 2.0 held 128 numbered *Voice* slots (Instruments, then
 Voices) and a Track-to-slot Store copy, Clear copy, slot copy/move tools and an
-older Bank Manager page. Bank 3.0 (Stage 6c) replaces the slots with Presets and
-a deduplicated Voice table, and retires those slot tools and the Manager. Under
-roadmap decision 5 nothing older than 3.0 is read: recreate Banks from current
-firmware. The live sets are the 128-slot Preset Pool and the 128-slot Voice Pool;
-a Bank is a saved collection of both, imported by copy (see
+older Bank Manager page. Bank 3.0 (Stage 6c) replaced the slots with Presets and a
+deduplicated table of only the Voices they referenced, and retired those tools.
+Bank 4.0 (Stage 7c) stores the whole Voice Pool at its slot numbers, so Voices no
+Preset names are kept, and gives Presets' references the Voice slot numbers directly
+instead of table indices; Save as Bank writes the whole set and a new Export selected
+writes a subset. Under roadmap decision 5 nothing older than 4.0 is read: recreate
+Banks from current firmware. The live sets are the 128-slot Preset Pool and the
+128-slot Voice Pool; a Bank is a saved copy of both, imported by copy (see
 [architecture §5.3](../architecture.md#numbered-pool-slots-bank-load-and-program-change-decided-2026-10-06)).
 
 ## Contents
@@ -24,9 +31,9 @@ a Bank is a saved collection of both, imported by copy (see
 - [SD transaction adapter](#sd-transaction-adapter)
 - [Banks grid and Presets page](#banks-grid-and-presets-page)
 - [Import](#import)
-- [Save as Bank](#save-as-bank)
+- [Save as Bank and Export selected](#save-as-bank-and-export-selected)
 - [Save copy and New](#save-copy-and-new)
-- [Project restoration and editing policy](#project-restoration-and-editing-policy)
+- [Project sounds and editing policy](#project-sounds-and-editing-policy)
 - [MIDI Program Change: resident Preset slots](#midi-program-change-resident-preset-slots-2026-10-07)
 - [Retired features](#retired-features)
 - [Validation and remaining work](#validation-and-remaining-work)
@@ -34,39 +41,43 @@ a Bank is a saved collection of both, imported by copy (see
 
 ## Model and format
 
-A Bank owns up to 128 numbered **Preset** slots and a **Voice table** of up to
-128 entries. A Preset slot is empty or holds one Preset record. A Voice table
-entry is an embedded WXV Voice. Every Voice that any saved Preset references is
-stored exactly once, however many Presets share it; a Voice no saved Preset
-references is not stored. A Preset's references name Voice-table indices, not
-Voice Pool slots, so a Bank is self-contained: an importer places the Voices into
-whatever Voice Pool slots are free and rewrites the references. Preset slot
-numbers never compact on save. Voices reference samples by card path. An imported
-Preset and its Voices are working copies; editing them does not change the Bank.
+A Bank owns up to 128 numbered **Preset** slots and up to 128 numbered **Voice**
+slots. A Preset slot is empty or holds one Preset record; a Voice slot is empty or
+holds an embedded WXV Voice. Voice slot *n* is the Voice Pool slot the Voice was saved
+from, and a Preset's references are those Voice slot numbers, so a Bank is
+self-contained without a translation table. A whole-set Bank has every Voice of the
+Pool; a Voice no Preset references is still stored. An exported subset has only the
+selected Presets and the Voices they name, still at their original slot numbers.
+An importer places Voices into whatever Voice Pool slots are free (Add / Replace) and
+rewrites the references, or installs slot *n* at slot *n* (Replace complete set).
+Preset slot numbers never compact on save. Voices reference samples by card path. An
+imported Preset and its Voices are working copies; editing them does not change the
+Bank.
 
 [bank_file.hpp](../../firmware/shared/wxcf/bank_file.hpp) defines WXCF file
-type 7, version **3.0**. The chunks are:
+type 7, version **4.0**. The chunks are:
 
 | Chunk | Content |
 |---|---|
 | `HEAD` (1) | Bank name, 24 bytes |
-| Preset slot *n* (0x100 + *n*) | One fixed-size Preset record, the same layout the Project file uses for its Preset Pool ([`preset_record.hpp`](../../firmware/shared/wxcf/preset_record.hpp)) with Voice-table indices in its references. The Bridge flag is never stored |
-| Voice table entry *m* (0x200 + *m*) | A 28-byte prefix (name, tags) followed by the complete WXV stream. The codec reuses the WXV writer and reader rather than defining another Voice encoding |
+| Preset slot *n* (0x100 + *n*) | One fixed-size Preset record, the layout [`preset_record.hpp`](../../firmware/shared/wxcf/preset_record.hpp) defines, with Voice slot numbers in its references. The Bridge flag is never stored |
+| Voice slot *m* (0x200 + *m*) | A 28-byte prefix (name, tags) followed by the complete WXV stream. The codec reuses the WXV writer and reader rather than defining another Voice encoding |
 
 | WXCF file type | Version written | Readers accept |
 |---|---|---|
-| 7 (Bank) | 3.0 | 3.0 and later 3.x; embedded WXV 2.1 and later 2.x |
+| 7 (Bank) | 4.0 | 4.0 and later 4.x; embedded WXV 2.1 and later 2.x |
 
-A Bank below 3.0, or one whose embedded Voice is below the current WXV version,
-is refused: the index scan reports Invalid, the Daisy answers `BANK_BAD_FILE` and
-the Bank pages say the Bank is invalid or from an older WaveX version and must be
-recreated. There is no read compatibility.
+A Bank below 4.0, or one whose embedded Voice is below the current WXV version, is
+refused: the index scan reports Invalid, the Daisy answers `BANK_BAD_FILE` and the
+Bank pages say the Bank is invalid or from an older WaveX version and must be
+recreated. There is no read compatibility; a Bank 3.0 file must be saved again from
+the Pools.
 
-The resident index (`BankFile::Index`) holds the Bank name, each Preset slot's
-name, tags, type, reference count and file offset, and the file offset of each
-Voice-table entry. It occupies 4,632 bytes, the same as the Voice-slot index it
-replaced, so the Daisy's AXI SRAM does not grow. Files are capped at 4 MiB and
-each embedded Voice at 64 KiB. A Preset record is 168 bytes.
+The resident index (`BankFile::Index`) holds the Bank name, each Preset slot's name,
+tags, type, reference count and file offset, and the file offset of each Voice slot.
+It occupies 4,632 bytes, so the Daisy's AXI SRAM does not grow. Files are capped at
+8 MiB plus 64 KiB (a whole Voice Pool of maximum-size Voices and the Presets) and each
+embedded Voice at 64 KiB. A Preset record is 168 bytes.
 
 ## Foreground transactions
 
@@ -78,14 +89,13 @@ bounded slices. Only publish the private index after Done.
 
 Index loading validates framing, Preset headers and embedded WXV headers, not every
 Preset body or Voice document. `ReadPreset` decodes and validates one Preset record
-and requires every Voice reference to name an entry that exists in the Voice
-table. `ReadVoice` validates one Voice through a bounded stream that ends at that
+and requires every Voice reference to name a Voice slot the Bank holds. `ReadVoice` validates one Voice through a bounded stream that ends at that
 entry's boundary; it cannot read into another chunk, and its name and tags must
 match the chunk prefix. Decode into private scratch and validate sample admission
 before changing a Track or the Pools.
 
 `Encoder` writes one Preset or one Voice per append and reports success only after
-`Finish`, which refuses a Bank whose Presets name a Voice-table entry that was never
+`Finish`, which refuses a Bank whose Presets name a Voice slot that was never
 written. Unlike the cooperative index scan, an append is not a per-record
 yielding operation. `BeginCopyVoice`/`CopyNext` preserve the serialized WXV bytes
 of an unchanged Voice, including embedded extensions, in at most 128-byte slices.
@@ -97,8 +107,13 @@ Bank I/O belongs in the callback.
 
 [`BankFileJob`](../../firmware/daisy/src/storage/bank_file_job.hpp) supports
 creating an empty named `.wxb`, copying an existing Bank to a new name (optionally
-with its WAVs), composing a Bank from supplied Presets and Voices (Save as Bank),
-scanning an index, and decoding one selected Preset or Voice into private scratch.
+with its WAVs), composing a Bank from supplied Presets and Voices (Save as Bank,
+Export selected), scanning an index, and decoding one selected Preset or Voice into
+private scratch. Two additions serve Projects: `ComposeAt` writes the Bank to a
+caller-chosen temporary path in the Project's folder and leaves the closed file for the
+caller to rename into place, and `SourceOverride` makes `LoadIndex`, `ReadPreset` and
+`ReadVoice` read a full card path instead of `banks/<name>.wxb`, so a Project's
+`sounds.wxb` imports through the ordinary session.
 The session passes the index it already holds, so each record read goes straight to
 its offset instead of rescanning the whole file. The job holds one index and two
 FatFs handles; it never allocates 128 Voice documents.
@@ -111,8 +126,11 @@ foreground pump, so their worst-case service latency still needs physical
 measurement before this integration is accepted for performance use. Sparse UI
 timings are recorded in HV-016; they do not bound a full Bank or the largest Voice.
 
-Saves calculate the resulting size and call the existing free-space admission
-helper before creating directories or files. They use a unique exclusive temporary
+Saves call the existing free-space admission helper before creating directories or
+files: a copy admits its source's size, a composed Bank an estimate from its record
+counts (a Preset record each and headroom per Voice, since a Voice's size is known only
+once it is snapshotted); a write that outgrows the card fails and removes its temporary
+file. They use a unique exclusive temporary
 file, check both file closes, then publish under the new name. Existing destinations
 and unowned temporaries are preserved. Cancellation and failure remove only the
 temporary owned by that job. FatFs requires files to be closed before
@@ -138,9 +156,12 @@ or expired readback cancels the choice.
 The [Presets page](../ui-architecture.md#presets-voicepreset-stage-6b-2026-10-09)
 reaches the Banks grid two ways: **Import…** on an empty Preset slot opens it to
 import exactly one Bank Preset into that slot, and Shift → **Import…** opens the
-multi-select grid. Shift → **Save as Bank…** names a new Bank and saves every Preset.
-The Voices page no longer imports from or saves to a Bank: a Bank is only ever
-Presets. Standalone `.wxv` file import into a Voice Pool slot is unchanged.
+multi-select grid. Shift → **Save as Bank…** opens the export mode, where **Whole
+set…** saves every Preset and every Voice and **Export marked…** saves the marked
+Presets with the Voices they name. The Banks grid's own **Save as Bank…** saves the whole
+set, and its Shift → **Voices: Named / All** decides whether Add and Replace also bring
+the Bank's other Voices. The Voices page does not import from or save to a Bank.
+Standalone `.wxv` file import into a Voice Pool slot is unchanged.
 
 [`BankSession`](../../firmware/daisy/src/storage/bank_session.hpp) owns one active
 index and saved Bank name. Files are immutable named files: New, Save copy and Save
@@ -156,37 +177,46 @@ available.
 ## Import
 
 `BankSession::RequestImport` copies selected Presets of the open Bank, with the
-Voices they reference, into the Project's Preset Pool and Voice Pool. The request
-is `BankImportMessage` (`MSG_BANK_IMPORT`, protocol 23): a request id, the Bank
+Voices they name, into the Project's Preset Pool and Voice Pool. The request
+is `BankImportMessage` (`MSG_BANK_IMPORT`, protocol 25): a request id, the Bank
 revision the selection was made against, the operation, flags, an optional
 destination and a 128-bit selection of **Bank Preset slots**. A completed import
 invalidates the ESP32's cached Pool views.
 
 | Operation | Preset destination | Voices | Tracks |
 |---|---|---|---|
-| `BANK_IMPORT_ADD` (default) | Each Preset's own slot number when free, otherwise the first free Preset slot. Own numbers are reserved before any Preset moves. With `destination` set and one Preset selected, that chosen empty slot (`BANK_STALE` if it has filled) | Copied into free Voice Pool slots, ascending. A resident Voice is never reused, even an identical one: proving identity would cost a snapshot per Voice, so Add always copies | Unchanged; no voice stop |
-| `BANK_IMPORT_REPLACE` | The same slot numbers; requires `BANK_CONFIRM_REPLACE`. An occupied slot keeps its Preset's identity and gets the imported contents and a new revision | Copied into free slots; the replaced Preset's old Voices stay in the Pool | Each Track that played a replaced Preset now plays the imported one in the same slot number; only those Tracks are stopped |
-| `BANK_IMPORT_ALL` (**Replace complete set**) | The whole Preset Pool becomes the Bank: every Bank Preset at its own number, every other Preset removed. Presets keep their identity where a slot is reused | The whole Voice Pool becomes the Bank's Voice table, entry *n* at Voice slot *n* | Every Track is stopped. A Track keeps its Preset slot number: it plays the new Preset in that slot, or nothing if the Bank has none there |
+| `BANK_IMPORT_ADD` (default) | Each Preset's own slot number when free, otherwise the first free Preset slot. Own numbers are reserved before any Preset moves. With `destination` set and one Preset selected, that chosen empty slot (`BANK_STALE` if it has filled) | The Voices the selected Presets name, copied into free Voice Pool slots, ascending. A resident Voice is never reused, even an identical one: proving identity would cost a snapshot per Voice, so Add always copies | Unchanged; no voice stop |
+| `BANK_IMPORT_REPLACE` | The same slot numbers; requires `BANK_CONFIRM_REPLACE`. An occupied slot keeps its Preset's identity and gets the imported contents and a new revision | As Add: copied into free slots; the replaced Preset's old Voices stay in the Pool | Each Track that played a replaced Preset now plays the imported one in the same slot number; only those Tracks are stopped |
+| `BANK_IMPORT_ALL` (**Replace complete set**) | The whole Preset Pool becomes the Bank: every Bank Preset at its own number, every other Preset removed. Presets keep their identity where a slot is reused | The whole Voice Pool becomes the Bank's Voices, slot *n* at Voice slot *n*, **including Voices no Preset names** | Every Track is stopped. A Track keeps its Preset slot number: it plays the new Preset in that slot, or nothing if the Bank has none there |
 
 `BANK_IMPORT_ALL` ignores the selection (send it empty) and is also confirmed. An
-empty Bank is refused. A Preset whose Voices all failed to load in a complete-set
-replace is not placed and is listed as missing; one whose Voices partly failed
-keeps the references that loaded.
+empty Bank (no Preset and no Voice) is refused. A Preset whose Voices all failed to
+load in a complete-set replace is not placed and is listed as missing; one whose
+Voices partly failed keeps the references that loaded.
+
+**Voices no selected Preset names (Stage 7c).** Add and Replace do not import them; the
+`MSG_BANK_IMPORT_RESULT` reports how many were left in the Bank (`voices_skipped`) and
+the Banks grid says so. `BANK_IMPORT_ALL_VOICES` (flag bit 1, Add and Replace only)
+brings them too, into free Voice slots; with it an Add may select no Preset and imports
+just the Bank's Voices. Replace complete set always brings every Voice and rejects the
+flag.
 
 **Preflight.** Every mode checks its needs before it changes anything and refuses
 with a size report: free Voice Pool slots, free Preset Pool slots (Add only; Replace
 overwrites a slot and a complete set replaces the pool), sample memory and free
 Sample Pool records. Preset destinations are planned at the request; the selected
-Presets are then read to find which Voices they name, and Voice destinations are
-planned (`BANK_POOL_FULL` and `BANK_PRESET_FULL` carry the counts). The probe pass
-reads each needed Voice and one WAV header per main-loop pump, counting every file
-not already resident once across the whole selection, keyed by path like the Pool,
+Presets are then read to find which Voices they name, the Voices to bring are decided
+(those, or every Bank Voice for a complete set or the all-Voices flag) and Voice
+destinations are planned (`BANK_POOL_FULL` and `BANK_PRESET_FULL` carry the counts). The
+probe pass reads each needed Voice and one WAV header per main-loop pump, counting every
+file not already resident once across the whole selection, keyed by path like the Pool,
 and compares those bytes and distinct files with the free sample memory (after the
-shared load reserve) and free Sample Pool records. A missing or unsupported file
-refuses with `BANK_DEPENDENCY`; a shortfall refuses with `BANK_NO_MEMORY` before any
-PCM is staged. After an accepted import completes, its `MSG_BANK_STATUS` is followed
-by one `MSG_BANK_IMPORT_RESULT` giving each Bank Preset's destination slot, the
-Voices copied, and the preflight's needed and available bytes, new and free sample
+shared load reserve) and free Sample Pool records. A full Voice Pool does not stop the
+probe, which loads nothing. A missing or unsupported file refuses with
+`BANK_DEPENDENCY`; a shortfall refuses with `BANK_NO_MEMORY` before any PCM is staged.
+After an accepted import completes, its `MSG_BANK_STATUS` is followed by one
+`MSG_BANK_IMPORT_RESULT` giving each Bank Preset's destination slot, the Voices copied
+and left behind, and the preflight's needed and available bytes, new and free sample
 records, and Voice and Preset slot counts, so a refusal names the shortfall. The
 preflight is an estimate: allocator granularity can still refuse during staging,
 which remains the authority.
@@ -194,9 +224,8 @@ which remains the authority.
 Add and Replace stage everything in a private candidate (SDRAM, the sample
 allocator, never AXI SRAM) and commit all or nothing: nothing is visible in the live
 pools until every Voice has landed. The candidate holds a copy of both pools and the
-selected Presets as read (26,112 bytes more than before Stage 6c, for 128 Preset
-records). Missing or unsupported dependencies, card errors and memory refusals
-discard all newly staged PCM and leave the live pools, Tracks and samples
+selected Presets as read. Missing or unsupported dependencies, card errors and memory
+refusals discard all newly staged PCM and leave the live pools, Tracks and samples
 unchanged. Replace keeps the old and new samples of the replaced Presets resident
 until commit; the preflight does not credit the outgoing samples.
 
@@ -213,9 +242,9 @@ Old and new sets cannot both be resident, so this path is not all-or-nothing:
    changes nothing (`BANK_AUDIO_BUSY`). Every working Voice is removed and samples
    nothing else retains are freed. Samples the incoming set uses stay resident.
    Presets and Track bindings stay until step 4.
-3. **Load Voice by Voice.** Each Voice is read and staged as its own additive
-   transaction into the emptied Voice Pool. A failure discards only that Voice's
-   newly staged PCM.
+3. **Load Voice by Voice.** Each Bank Voice, referenced or not, is read and staged as
+   its own additive transaction into the emptied Voice Pool at its own slot number. A
+   failure discards only that Voice's newly staged PCM.
 4. **Install Presets.** The Bank's Presets are written over the pool at their slot
    numbers, references remapped to the Voice slots that landed; Presets the Bank has
    no slot for are removed and their Tracks unbound. The outcome is `BANK_OK`, or
@@ -224,27 +253,31 @@ Old and new sets cannot both be resident, so this path is not all-or-nothing:
    outgoing Voices and Presets are lost, as confirmed by the user. User pins remain
    session-owned.
 
-## Save as Bank
+## Save as Bank and Export selected
 
-`MSG_BANK_EXPORT` (`BankExportMessage`) names a new Bank and selects Preset slots;
-an empty selection means every occupied Preset (what the Banks grid and the
-Presets page send). Each selected Preset is written to the same slot number of the
-new Bank. Each Voice any selected Preset references is saved once, as a Voice-table
-entry numbered in first-seen order; the Preset's references are rewritten to those
-indices. A reference to an empty Voice Pool slot is dropped. **Voices no saved Preset
-references are not written**, and the status reports how many were left out
-(`omitted`), which both pages show. A selected empty slot, an invalid name or a
-stale revision is refused before any card work; an existing file is never replaced
-(`BANK_EXISTS`).
+`MSG_BANK_EXPORT` (`BankExportMessage`) names a new Bank and selects Preset slots.
 
-`BankSession::RequestExport` composes the file through `BankFileJob::Compose`: free
-space is admitted for the 4 MiB Bank cap before the temporary file is created, since
-each Voice's size is known only once it is snapshotted. Presets are appended in
-ascending slot order, then each table entry's Voice is snapshotted by identity
-(`SfzLoader::BeginBankSnapshotId`, with the usual card dependency checks) and
-appended. A dependency or card failure discards the temporary file. On success the
-file is published through the same checked close and rename as Save copy, and its
-index opens as the current Bank.
+- **Save as Bank (whole set):** an empty selection. Every occupied Preset is written to
+  its own slot number and **every occupied Voice** to its own Voice slot number,
+  whether or not a Preset names it. Nothing is left out (`omitted` is 0). A Pool with
+  no Preset and no Voice has nothing to save (`BANK_EMPTY_SLOT`).
+- **Export selected:** a non-empty selection. The selected Presets are written to the
+  same slot numbers, and only the Voices they name, at their Voice slot numbers. The
+  status reports how many live Voices were left out (`omitted`). A selected empty
+  Preset slot is refused (`BANK_EMPTY_SLOT`).
+
+A reference to an empty Voice Pool slot is dropped from the written copy. An invalid
+name or a stale revision is refused before any card work; an existing file is never
+replaced (`BANK_EXISTS`).
+
+`BankSession::RequestExport` plans the Preset and Voice slot sets, then composes the
+file through `BankFileJob::Compose`: free space is admitted for an estimate from the
+counts before the temporary file is created. Presets are appended in ascending slot
+order, then each Voice is snapshotted by identity (`SfzLoader::BeginBankSnapshotId`,
+with the usual card dependency checks, which also give an unsaved resident sample its
+durable path) and appended in ascending slot order. A dependency or card failure
+discards the temporary file. On success the file is published through the same checked
+close and rename as Save copy, and its index opens as the current Bank.
 
 ## Save copy and New
 
@@ -255,10 +288,10 @@ Bank and Tracks stay unchanged until the new file is published and its index
 reloads. A plain copy re-encodes the Presets and streams each Voice document
 byte-for-byte, so unknown embedded WXV extensions survive.
 
-With WAVs On the foreground adapter scans every Voice-table entry and stats every
+With WAVs On the foreground adapter scans every Voice slot and stats every
 Zone source before creating the destination folder. It reserves space for the new
 Bank and all WAV copies, copies each Zone's WAV in 4 KiB main-loop chunks to
-`banks/<name>/samples/<entry>-<zone>.wav`, rewrites that Zone's path in a private
+`banks/<name>/samples/<voice slot>-<zone>.wav`, rewrites that Zone's path in a private
 document and appends it to the new Bank. A WAV used by several Zones currently gets
 one copy per Zone; a full Bank needs capacity and timing measurement before
 physical acceptance. A failed copy deletes its partial WAV and temporary Bank file;
@@ -268,35 +301,29 @@ chunks are not retained in the portable copy. Host SD tests cover successful pat
 rewrite, missing sources, preflight space refusal and partial copy cleanup; physical
 card and loaded-audio acceptance remains HV-038.
 
-## Project restoration and editing policy
+## Project sounds and editing policy
 
-Project Save copy captures the current Bank's file identity as
-`0:/wavex/banks/<name>.wxb`, using the same bounded filename rules as Bank
-operations. The filename is authoritative even when an externally renamed file has
-a different embedded label. Unsupported paths fail Project Load as a missing
-dependency rather than installing a Bank that later operations cannot address. No
-new file format or wire message is required: Projects already carry this path. A
-Project that names a Bank older than 3.0 fails the same way.
-
-Load stages and validates the index privately. Only after every Track/sample
-dependency succeeds does the Project commit install the Bank with the Pools, Tracks
-and mixer. A missing/corrupt Bank, failed close or later Track failure preserves the
-previous selection and revision. Successful New or Load with an empty Bank path
-clears the selection. Every successful replacement advances the Bank revision and
-publishes readback, invalidating stale Bank confirmations.
-
-Restoration admits the Project's complete Voice table dependencies, including
-unassigned Voices. It does not import Bank Presets or load Bank-only WAVs; missing
-Bank-only samples therefore do not prevent Project Load. User pins remain
-session-owned and are not reconstructed from the Bank reference. Reboot still
-requires explicit Project Load; there is no automatic startup Project recall.
+A Project no longer records a Bank from the Banks folder: it owns one. **Project Save**
+writes `<project folder>/sounds.wxb`, a normal Bank 4.0 of the whole current Pools,
+through the same writer as Save as Bank
+(`BankSession::BeginProjectExport` composes it at a temporary name in the folder). **Project
+Load** runs the Bank's Replace complete set against that file
+(`BankSession::BeginProjectSounds`): the same preflight, the same point of no return,
+the same late-failure reporting, with `BANK_IMPORT_ALL`'s semantics but no confirmation
+(the Project session already holds the unsaved-changes question) and an empty Bank
+allowed. Neither touches the open Bank, its revision or the Bank messages; the Project
+session pumps the Bank owner itself and reads the outcome. A Project Load takes sample
+markers from the Project's own edits instead of sidecars. See
+[Project persistence](project-persistence.md) for the whole transaction.
 
 **V1 decision, 2026-09-18:** retain explicit immutable named-file editing. The
 Pools own editable working Presets and Voices, and Save as Bank and Save copy
 publish reviewable destinations. An unsaved Bank copy would introduce another
 mutable owner, dirty state and discard/recovery lifecycle without an established
 workflow requirement. Revisit it when repeated editing demonstrates that cost is
-justified.
+justified. (The Project's unsaved-changes state is separate: the Daisy compares
+digests of the Pools and the sequence with those taken at the last Project save or
+load.)
 
 ## MIDI Program Change: resident Preset slots (2026-10-07)
 
@@ -341,6 +368,8 @@ Preset-slot console readback and is in the roadmap backlog (HV-050 step d).
   resident Pool slots: loading a Bank file from a MIDI message would stall
   performance for card time. CC0 and CC32 are ignored. Message IDs 0x97/0x98 stay
   reserved for a future resident-bank address.
+- **Project Bank reference (2026-10-09).** Project 3.2 recorded the open Bank's path
+  and restored its index on Load; Project 4.0 carries its own `sounds.wxb` instead.
 - **Track recall and Preload (2026-10-07).** Recall (decode one slot into the
   selected Track) and Preload (pin every Bank dependency) were removed once Bank
   import covered loading sounds. `BANK_RETIRED_RECALL` (6) and `BANK_RETIRED_PRELOAD`
@@ -349,16 +378,18 @@ Preset-slot console readback and is in the roadmap backlog (HV-050 step d).
 
 ## Validation and remaining work
 
-Codec tests cover sparse and full-capacity Banks, shared Voices stored once,
-Preset fields and Voice-table indices, the Bridge flag never stored, slot and chunk
-boundaries, unknown chunks, malformed files, refusal of every version below 3.0 and
-of a later major, duplicate entries, dangling Voice references, terminal write
-errors, bounded serialized Voice copies, empty-Bank index replacement and the shared
-Preset record layout with the Project file. SD-adapter tests cover create, compose,
-index and record reads, source preservation, free-space/query failure, exclusive
-publication, short writes, close/rename failures, cancellation, malformed input and
-the 2.0 refusal using the byte-backed FatFs mock, plus Save copy with and without
-WAVs.
+Codec tests cover sparse and full-capacity Banks, Voices stored once at their slot
+numbers (a whole set holding Voices no Preset names, a subset holding only the named
+ones, a Voices-only Bank), Preset fields and Voice slot numbers, the Bridge flag never
+stored, slot and chunk boundaries, unknown chunks, malformed files, refusal of every
+version below 4.0 (including 3.0 and 3.1) and of a later major, duplicate entries,
+dangling Voice references, terminal write errors, bounded serialized Voice copies and
+empty-Bank index replacement. SD-adapter tests cover create, compose, `ComposeAt` (the
+closed file left at the caller's path, nothing else created, cleanup on failure and
+cancel), `SourceOverride`, index and record reads, source preservation,
+free-space/query failure, exclusive publication, short writes, close/rename failures,
+cancellation, malformed input and the 2.0 refusal using the byte-backed FatFs mock,
+plus Save copy with and without WAVs.
 
 Session tests cover Add (own numbers, moves, chosen slot, atomic visibility, no
 Voice reuse), Replace (identity kept, Tracks keep slot numbers, stop fence, refused
@@ -367,19 +398,23 @@ failures reported as partial, refusals for missing confirmation, an empty Bank a
 refused stop, and all 128 Presets with full zone maps), preflight refusal changing
 nothing for a sample shortfall, too few Voice slots and too few Preset slots with the
 size report, sidecar metadata authority for cold and already resident samples,
-stale/busy requests, Save as Bank and its round trip, and Project recall of Bank
-identity. MIDI cases cover matched/Omni/Off routing, opt-out, all 16 targets, busy
+stale/busy requests, the Bank 4.0 round trip (the whole set including a Voice no
+Preset names), Export selected contents read back from the written file, a Voices-only
+Bank, Add and Replace leaving unnamed Voices behind with the count reported,
+`BANK_IMPORT_ALL_VOICES` (with and without Presets, and its size report), Replace
+complete set bringing every Voice, and Bank 3.0 refused with the open Bank kept. MIDI cases cover matched/Omni/Off routing, opt-out, all 16 targets, busy
 rejection, repeat events and shared bindings. Wire/dispatch tests reject malformed
 messages and the retired operation values; real-LVGL tests cover the Banks grid
 (names and types, confirmation naming Tracks, size reports, Save copy, Save as Bank
-message with the omitted count, stale slots) and the Presets page's Import and Save
-as Bank keys.
+message, stale slots, the Voices: Named / All toggle and its flags, the skipped-Voice
+report) and the Presets page's Import, Save as Bank and Export selected (marking,
+selection sent, left-out count).
 
 `tests/hil/test_bank_files.py` exercises the Banks grid through the real
-UI/UART/SD path: New, Save as Bank, Add selected (including the moved-Preset
-message), Replace selected naming a Track, Save copy, duplicate destinations and
-missing sources, and Replace complete set with Tracks keeping their Preset slot
-numbers. It retains per-operation `BANKSTATS` and UI wall times in JUnit and is
+UI/UART/SD path: New, Save as Bank (the whole set), Add selected (including the
+moved-Preset message), Replace selected naming a Track, Save copy, duplicate
+destinations and missing sources, Replace complete set with Tracks keeping their Preset
+slot numbers, and Export selected and Whole set from the Presets page. It retains per-operation `BANKSTATS` and UI wall times in JUnit and is
 unrun on hardware (HV-016, HV-050 step h). See
 [the bench command](../testing_guide.md#bank-files-and-import).
 
@@ -396,8 +431,9 @@ analog continuity or MIDI wire-jitter results. Timing instrumentation compiles o
 when the debug harness is disabled.
 
 The [physical gates](../hardware-validation.md#hv-016--bank-sd-transactions) remain
-open, including Project restoration/reboot and failure cases in HV-016j, and the
-Bank 3.0 save and import checks in HV-050 (050h). A cold-PCM import cannot be
+open, including Project restoration/reboot and failure cases in HV-016j, the Bank 4.0
+save, export and import checks in HV-050 (050h) and the Project sounds checks in
+HV-050 (050k). A cold-PCM import cannot be
 staged on the bench until the Pool can delete sounds, because imported Voices own
 their samples; host tests cover it.
 

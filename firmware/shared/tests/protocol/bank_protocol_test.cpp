@@ -182,7 +182,7 @@ TEST(BankProtocol, ImportRoundTripsAndRejectsInvalidFields) {
     request.request_id = 0;
     EXPECT_FALSE(IsValidBankImport(request));
     request.request_id = 1;
-    request.flags = BANK_WITH_SAMPLES;
+    request.flags = 4;  // no such import flag (value 2 is BANK_IMPORT_ALL_VOICES)
     EXPECT_FALSE(IsValidBankImport(request));
     request.flags = 0;
     request.reserved = 1;
@@ -227,6 +227,37 @@ TEST(BankProtocol, ImportRoundTripsAndRejectsInvalidFields) {
     EXPECT_STREQ(MessageTypeName(MSG_BANK_IMPORT), "BANK_IMPORT");
 }
 
+// Bank 4.0: an import can also bring the Bank Voices no selected Preset names.
+TEST(BankProtocol, ImportAllVoicesFlagAllowsAVoicesOnlyAddButNeverACompleteSet) {
+    BankImportMessage request;
+    request.request_id = 4;
+    request.op = BANK_IMPORT_ADD;
+    request.flags = BANK_IMPORT_ALL_VOICES;
+    EXPECT_TRUE(IsValidBankImport(request));  // no Preset selected: Voices only
+    request.selection[0] = 2;
+    EXPECT_TRUE(IsValidBankImport(request));
+    request.op = BANK_IMPORT_REPLACE;
+    request.flags = BANK_CONFIRM_REPLACE | BANK_IMPORT_ALL_VOICES;
+    EXPECT_TRUE(IsValidBankImport(request));
+    request.selection[0] = 0;
+    EXPECT_FALSE(IsValidBankImport(request));  // Replace still needs a Preset
+    BankImportMessage all;
+    all.request_id = 5;
+    all.op = BANK_IMPORT_ALL;
+    all.flags = BANK_CONFIRM_REPLACE | BANK_IMPORT_ALL_VOICES;
+    EXPECT_FALSE(IsValidBankImport(all));  // it always brings every Voice
+    all.flags = BANK_CONFIRM_REPLACE;
+    EXPECT_TRUE(IsValidBankImport(all));
+    // A chosen destination still needs exactly one Preset.
+    BankImportMessage placed;
+    placed.request_id = 6;
+    placed.flags = BANK_IMPORT_ALL_VOICES;
+    placed.destination = 3;
+    EXPECT_FALSE(IsValidBankImport(placed));
+    placed.selection[0] = 1;
+    EXPECT_TRUE(IsValidBankImport(placed));
+}
+
 TEST(BankProtocol, ImportResultRoundTripsAndChecksDestinations) {
     BankImportResultMessage result, read;
     result.request_id = 5;
@@ -242,7 +273,9 @@ TEST(BankProtocol, ImportResultRoundTripsAndChecksDestinations) {
     result.voices_free = 100;
     result.presets_needed = 2;
     result.presets_free = 126;
+    result.voices_skipped = 4;
     ASSERT_TRUE(IsValidBankImportResult(result));
+    EXPECT_EQ(sizeof(result), 156u);
     std::array<uint8_t, 256> packet{};
     ASSERT_GT(ProtocolHandler::CreatePacket(
                   packet.data(), packet.size(), MSG_BANK_IMPORT_RESULT, &result, sizeof(result)),
@@ -252,6 +285,12 @@ TEST(BankProtocol, ImportResultRoundTripsAndChecksDestinations) {
     EXPECT_EQ(std::memcmp(&read, &result, sizeof(read)), 0);
     auto bad = result;
     bad.destination[5] = 128;
+    EXPECT_FALSE(IsValidBankImportResult(bad));
+    bad = result;
+    bad.voices_skipped = 129;
+    EXPECT_FALSE(IsValidBankImportResult(bad));
+    bad = result;
+    bad.reserved[1] = 1;
     EXPECT_FALSE(IsValidBankImportResult(bad));
     bad = result;
     bad.voices_free = 129;

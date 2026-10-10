@@ -1,7 +1,8 @@
-"""HV-016 / HV-050h: Bank 3.0 save and import through the real UI/SD path.
+"""HV-016 / HV-050h: Bank 4.0 save and import through the real UI/SD path.
 
-A Bank stores Presets plus the Voices they reference (voice/Preset roadmap
-Stage 6c). These cases replace the bench session, create uniquely named Bank
+A Bank stores the whole Voice Pool and Preset Pool, or a selected subset of
+Presets with the Voices they name (voice/Preset roadmap Stage 7c). These
+cases replace the bench session, create uniquely named Bank
 files and leave them for inspection. Source WAVs and existing saved files are
 preserved. BANKSTATS measures foreground service wall time, not callback
 cycles or MIDI wire jitter; this small workload cannot close the full
@@ -172,8 +173,8 @@ def test_bank_save_import_copy_and_failure_isolation(
     _new_bank(esp, daisy, base, record_property)
     esp.wait_state(bankname=base.replace(" ", "_"), bankpresets=0)
 
-    # Save as Bank writes every occupied Preset and the Voices they use,
-    # then opens the new Bank. The two Tracks' Presets are the only ones.
+    # Save as Bank writes the whole set, every Preset and every Voice, then
+    # opens the new Bank. The two Tracks' Presets are the only ones.
     _save_as_bank(esp, daisy, saved, record_property)
     esp.wait_state(
         bankname=saved.replace(" ", "_"),
@@ -275,4 +276,59 @@ def test_bank_replace_complete_set_keeps_track_preset_numbers(
     # Both pools are the Bank; each Track is on the same Preset slot.
     assert daisy.tracks() == before_tracks
     assert int(daisy.state()["underruns"]) == underruns
+    esp.home()
+
+
+def _presets(esp):
+    """Browse > Presets: the Preset Pool grid."""
+    esp.open_hub_card("Browse", "Presets")
+    esp.wait_state(page="Presets", presetready=1)
+
+
+@pytest.mark.both
+@pytest.mark.sdcard
+@pytest.mark.usefixtures("empty_project")
+def test_presets_export_selected_and_the_whole_set(
+    esp32, daisy, sequence_samples, record_property
+):
+    """Save as Bank: marked Presets only, or the whole set."""
+    esp = esp32
+    sample, second = sequence_samples
+    daisy.bind_track(0, sample)
+    daisy.bind_track(1, second)
+    prefix = "HILB " + str(time.time_ns())[-15:]
+    subset, whole = prefix + " S", prefix + " W"
+
+    def saved(count):
+        esp.wait_state(
+            timeout=60,
+            presetbankbusy=0,
+            presetmsg=lambda m: m.startswith(f"Saved_{count}_Preset"),
+        )
+
+    # Export selected: mark one Preset, then save it with its Voices.
+    _presets(esp)
+    _shift(esp, True)
+    esp.softkey("Save as Bank...")
+    esp.wait_state(presetmode=3, presetmarked=0)
+    esp.page("MARK", 1)
+    esp.wait_state(presetmarked=1)
+    esp.softkey("Export marked...")
+    _sheet(esp, subset)
+    saved(1)
+
+    # Whole set: every Preset and every Voice, referenced or not.
+    _shift(esp, True)
+    esp.softkey("Save as Bank...")
+    esp.wait_state(presetmode=3)
+    esp.softkey("Whole set...")
+    _sheet(esp, whole)
+    saved(2)
+
+    # The Banks grid shows each file as the Bank it is.
+    _grid(esp)
+    _open_bank(esp, daisy, subset, record_property)
+    esp.wait_state(bankname=subset.replace(" ", "_"), bankpresets=1)
+    _open_bank(esp, daisy, whole, record_property)
+    esp.wait_state(bankname=whole.replace(" ", "_"), bankpresets=2)
     esp.home()

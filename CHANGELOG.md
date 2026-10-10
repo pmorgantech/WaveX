@@ -118,6 +118,35 @@ versioning and release process.
   limit replaces them). The Pad Sound page edits all three. Defaults (Auto,
   Off, Off) reproduce the previous behaviour; non-kit Voices ignore the fields.
 
+- Bank 4.0 and Project 4.0 (Voice/Preset Stage 7c, protocol 25): Banks hold
+  sounds and Projects hold the sequence. A Bank (`.wxb`) now stores the whole
+  Voice Pool at its slot numbers, Voices no Preset references included, plus the
+  Preset Pool, with Presets naming Voice slot numbers. Save as Bank writes the
+  whole set. Export selected (Presets page, Shift, Save as Bank, mark Presets,
+  Export marked) writes just the marked Presets and the Voices they name and
+  reports how many Voices it left out. Import keeps Add selected, Replace
+  selected and Replace complete set; Replace complete set brings every Voice,
+  and Add and Replace report the Bank Voices they left behind. The new
+  `BANK_IMPORT_ALL_VOICES` flag (Banks grid, Shift, Voices: Named / All) brings
+  them too; with it an Add may select no Preset and import only the Voices. A
+  Project (`.wxp`) holds Tracks, Patterns, Songs, Scenes, tempo, the global LFO,
+  the master and the per-path sample edits, and no longer embeds Voice
+  snapshots or Preset records. Project Save writes `<Project>/sounds.wxb`, an
+  ordinary Bank 4.0 of the whole Pools, then the Project file; a failed write
+  leaves the previous Project intact. Project Load indexes that Bank, runs the
+  Bank's Replace complete set against it (preflight first, so both sets are
+  never resident) and then installs the sequence; a missing or old `sounds.wxb`
+  fails the Load with a plain message and changes nothing. New clears the
+  sequence and keeps the current sounds. `PROJECT_SAVE` saves over the current
+  Project atomically. The Daisy now owns an unsaved-changes state, reported as
+  `dirty` in `MSG_PROJECT_STATUS` (sounds, sequence); a Load or New without the
+  new `PROJECT_DISCARD_CHANGES` flag is refused with `PROJECT_UNSAVED`, and the
+  Project files page asks Save / Discard / Cancel (a never-saved Project asks for
+  a name). New Project errors: `PROJECT_UNSAVED`, `PROJECT_SOUNDS_MISSING`,
+  `PROJECT_SOUNDS_REFUSED`, `PROJECT_PARTIAL`. `MSG_BANK_IMPORT_RESULT` gains
+  `voices_skipped` (152 to 156 bytes). Host tests only; card and panel checks are
+  open under HV-050 (050k).
+
 ### Changed
 
 - Pages split along Browse / Edit / Play lines (Voice/Preset Stage 7b). The
@@ -264,8 +293,19 @@ versioning and release process.
   The callback workload runner resets session performance and records confirmed
   Play Arp settings before admitting its chord.
 
+- Stage 7c: the Project files page keys are Save, Save as..., Load and New (Save
+  copy became Save as...). Project documents shrank by 59,616 bytes (no Voice paths
+  or Preset records), a Project Load no longer reserves the old candidate Voice and
+  Preset Pools in SDRAM (it stages a 4.6 KiB Bank index instead), and the Bank file
+  size cap is 8 MiB plus 64 KiB so a full Voice Pool fits. A Replace complete set
+  probe no longer fails when the Voice Pool is full.
+
 ### Removed
 
+- Reading Bank 3.0 and Project 3.2 files (Stage 7c): both are refused and must be
+  recreated. The Project's recorded Bank path, Voice snapshot table (`voiceNN.wxv`
+  per Voice) and embedded Preset Pool are gone; a Project keeps its sounds in
+  `sounds.wxb`.
 - The Bank Manager page, Bank Store copy, Clear copy and slot copy/move
   (`MSG_BANK_SLOT_OP`, `BankOpMessage` operations 4, 5, 9 and 10), Voice-slot
   Export selected on the Voices page, and Bank import of a single Voice slot into

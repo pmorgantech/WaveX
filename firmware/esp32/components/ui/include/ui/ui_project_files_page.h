@@ -2,6 +2,8 @@
 #include "spi_protocol/protocol.h"
 #include "ui_name_sheet.h"
 #include "ui_page.h"
+
+#include "spi_protocol/project_flow.hpp"
 namespace wavex_ui {
 class UIProjectFilesPage : public UIPage {
    public:
@@ -23,7 +25,9 @@ class UIProjectFilesPage : public UIPage {
     void render();
     bool ready() const;
     void choose(uint8_t op);
-    void send(uint8_t op);
+    void send(uint8_t op, uint8_t flags);
+    void sendSave(uint8_t op, const char* name);
+    void answer(WaveX::Protocol::UnsavedChoice choice);
     void cancel();
     void openNameSheet();
     lv_obj_t* field_ = nullptr;
@@ -35,8 +39,12 @@ class UIProjectFilesPage : public UIPage {
     uint32_t read_id_ = 0, pending_id_ = 0, requested_at_ = 0, pending_at_ = 0, received_at_ = 0,
              seen_read_id_ = 0;
     bool alive_ = false, valid_ = false;
-    uint8_t confirm_ = 0;
-    char name_[24]{}, field_text_[24]{}, message_[192]{};
+    // confirm_: Load / New awaiting "Confirm" (nothing unsaved). unsaved_: Load / New awaiting
+    // Save / Discard / Cancel because the Daisy reports unsaved changes. after_save_: the
+    // Load / New to send once the Save it waited for has finished.
+    uint8_t confirm_ = 0, unsaved_ = 0, after_save_ = 0;
+    bool naming_for_save_ = false;
+    char name_[24]{}, name_save_[24]{}, field_text_[24]{}, message_[192]{};
 };
 std::shared_ptr<UIPage> createProjectFilesPage();
 }  // namespace wavex_ui

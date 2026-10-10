@@ -242,15 +242,18 @@ With both current debug firmware images and serial loggers running, execute:
 
 This replaces the live bench session and leaves uniquely named `.wxb` files on
 the card. It uses the same `--hil-sample`/`--hil-sample2` WAV fixtures as the
-save/load suite above. A Bank stores Presets plus the Voices they reference
-(Bank 3.0, Stage 6c). The first test exercises New and Save as Bank from the Banks
-grid, then Add selected of a Bank Preset: its Voice is copied into a free Voice
+save/load suite above. A Bank stores the whole Voice and Preset Pools or a
+selected subset (Bank 4.0, Stage 7c). The first test exercises New and Save as Bank
+(the whole set) from the Banks grid, then Add selected of a Bank Preset: its Voice is copied into a free Voice
 slot, the Preset takes the first free number and the moved-Preset message names it,
 while the working Presets, both Tracks and a held voice are unchanged and a repeat
 Add reuses the resident samples. It then checks Replace selected (the confirmation
 names the Track, which keeps its Preset slot number), Save copy, and duplicate-name
 and missing-file isolation. The second test runs Replace complete set and checks
-that every Track still reads the same Preset name. (Program Change selects resident
+that every Track still reads the same Preset name; a third exports a marked subset
+and the whole set from the Presets page. `test_project_bank.py` and
+`test_project_files.py` cover the Project's `sounds.wxb` and the Save / Discard /
+Cancel flow. (Program Change selects resident
 Preset slots; its HIL coverage awaits a Preset-slot console readback.) The cases
 are written against the host-tested pages and have not yet run on hardware.
 This does not replace DIN/USB cable, DAW or jitter checks.

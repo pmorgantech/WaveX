@@ -467,19 +467,27 @@ void UIPresetsPage::render() {
                     n += std::snprintf(text + n, sizeof(text) - n, " T%u", t + 1u);
         }
         labelSet(c.state, text);
-        lv_obj_set_style_bg_color(c.card, UI_COLOR_CARD, 0);
-        lv_obj_set_style_text_color(c.name, has ? UI_COLOR_FG : UI_COLOR_DIMMER, 0);
-        lv_obj_set_style_text_color(c.number, UI_COLOR_DIM, 0);
-        lv_obj_set_style_text_color(c.state, UI_COLOR_DIM, 0);
+        const bool on = mode_ == Mode::Export && has && marked(slot);
+        if (on)
+            labelSet(c.state, "MARKED");
+        lv_obj_set_style_bg_color(c.card, on ? UI_COLOR_ACCENT : UI_COLOR_CARD, 0);
+        lv_obj_set_style_text_color(c.name,
+                                    on    ? UI_COLOR_ACCENT_FG
+                                    : has ? UI_COLOR_FG
+                                          : UI_COLOR_DIMMER,
+                                    0);
+        lv_obj_set_style_text_color(c.number, on ? UI_COLOR_ACCENT_FG : UI_COLOR_DIM, 0);
+        lv_obj_set_style_text_color(c.state, on ? UI_COLOR_ACCENT_FG : UI_COLOR_DIM, 0);
         cardSetFocus(c.card, slot == focus_);
     }
     renderInspector();
     labelSet(hint_,
-             !alive_                 ? "Audio engine disconnected"
-             : pending_id_           ? "Waiting for the audio engine..."
-             : mode_ == Mode::Assign ? "Choose a Track: tap it or turn the encoder."
-             : mode_ == Mode::ConfirmRemove
-                 ? "Remove names the Tracks that go silent."
+             !alive_                        ? "Audio engine disconnected"
+             : pending_id_                  ? "Waiting for the audio engine..."
+             : mode_ == Mode::Assign        ? "Choose a Track: tap it or turn the encoder."
+             : mode_ == Mode::ConfirmRemove ? "Remove names the Tracks that go silent."
+             : mode_ == Mode::Export
+                 ? "Tap Presets to mark them, then Export marked; or save the whole set."
                  : "Encoder moves, tap focuses. Header chips change page.");
 }
 
@@ -533,7 +541,8 @@ void UIPresetsPage::renderInspector() {
         labelSet(count_label_, generation_ ? text : "reading...");
     }
     renderTracks();
-    static const char* const captions[] = {"LAST RESULT", "ASSIGN TO TRACK", "WILL REMOVE"};
+    static const char* const captions[] = {
+        "LAST RESULT", "ASSIGN TO TRACK", "WILL REMOVE", "SAVE AS BANK"};
     labelSet(detail_caption_, captions[static_cast<int>(mode_)]);
     const int detail_y = browsing ? kBlockY + 332 : kBlockY;
     if (lv_obj_get_y(detail_caption_) != detail_y)
@@ -613,6 +622,17 @@ size_t UIPresetsPage::detailText(char* out, size_t cap) const {
             }
             return n;
         }
+        case Mode::Export: {
+            const unsigned n = markedCount();
+            return static_cast<size_t>(std::snprintf(
+                out,
+                cap,
+                "%u Preset%s marked.\nExport marked saves those Presets and the Voices they "
+                "name. Whole set saves every Preset and every Voice, including Voices no Preset "
+                "uses.",
+                n,
+                n == 1 ? "" : "s"));
+        }
         default:
             return static_cast<size_t>(std::snprintf(out, cap, "%s", message_));
     }
@@ -639,6 +659,8 @@ void UIPresetsPage::showPage(uint8_t page) {
 void UIPresetsPage::setMode(Mode mode) {
     mode_ = mode;
     UINavigator::instance().setShift(false);
+    if (mode == Mode::Export)
+        std::memset(marks_, 0, sizeof(marks_));
     if (mode == Mode::Assign) {
         track_ = getCurrentTrack() < 16 ? getCurrentTrack() : 0;
         inter_mcu_request_track_binding(0xFF);
@@ -654,7 +676,31 @@ void UIPresetsPage::pickTrack(uint8_t track) {
     render();
     UINavigator::instance().refreshSoftkeys();
 }
+bool UIPresetsPage::marked(uint8_t slot) const {
+    return slot < kSlots && ((marks_[slot / 32] >> (slot % 32)) & 1u);
+}
+void UIPresetsPage::mark(uint8_t slot, bool on) {
+    if (slot >= kSlots)
+        return;
+    const uint32_t bit = 1u << (slot % 32);
+    marks_[slot / 32] = on ? marks_[slot / 32] | bit : marks_[slot / 32] & ~bit;
+}
+uint8_t UIPresetsPage::markedCount() const {
+    uint8_t count = 0;
+    for (uint8_t slot = 0; slot < kSlots; ++slot)
+        count += marked(slot);
+    return count;
+}
 void UIPresetsPage::tapped(uint8_t slot) {
+    if (mode_ == Mode::Export) {
+        // Marking Presets for Export selected: a tap focuses the slot and toggles its mark.
+        focus(slot);
+        if (occupied(slot))
+            mark(slot, !marked(slot));
+        render();
+        UINavigator::instance().refreshSoftkeys();
+        return;
+    }
     if (mode_ != Mode::Browse)
         return;  // the choice is pinned to the focused Preset
     focus(slot);
@@ -704,8 +750,8 @@ void UIPresetsPage::sendAssign() {
 }
 
 void UIPresetsPage::sendNamed(Sheet mode, const char* name) {
-    if (mode == Sheet::SaveBank) {
-        sendSaveBank(name);
+    if (mode == Sheet::SaveBank || mode == Sheet::ExportMarked) {
+        sendSaveBank(name, mode == Sheet::ExportMarked);
         return;
     }
     if (!IsValidPresetName(name)) {
@@ -728,17 +774,23 @@ void UIPresetsPage::sendNamed(Sheet mode, const char* name) {
     send(request, "Creating...");
 }
 
-// Save as Bank runs as a Bank job: read the open Bank's revision (a GET), send
-// the save for every Preset, then follow its completion through MSG_BANK_STATUS.
-void UIPresetsPage::sendSaveBank(const char* name) {
+// Save as Bank runs as a Bank job: read the open Bank's revision (a GET), send the
+// save, then follow its completion through MSG_BANK_STATUS. `marked_only` sends the
+// marked Presets (Export selected: those Presets and the Voices they name); otherwise
+// the selection is empty, which is the whole set: every Preset and every Voice.
+void UIPresetsPage::sendSaveBank(const char* name, bool marked_only) {
     if (!WaveX::BankFile::ValidName(name)) {
         setMessage("Use 1-23 letters/numbers, spaces, hyphens or underscores.");
         render();
         return;
     }
-    if (!ready() || !count_)
+    if (!ready() || !count_ || (marked_only && !markedCount()))
         return;
     std::snprintf(export_name_, sizeof(export_name_), "%s", name);
+    if (marked_only)
+        std::memcpy(export_selection_, marks_, sizeof(export_selection_));
+    else
+        std::memset(export_selection_, 0, sizeof(export_selection_));
     BankOpMessage request;  // BANK_GET: the status carries the open Bank's revision
     request.request_id = bank_read_id_ = nextId();
     bank_at_ = lv_tick_get();
@@ -746,7 +798,8 @@ void UIPresetsPage::sendSaveBank(const char* name) {
         bank_read_id_ = 0;
         setMessage("Link busy. Try again.");
     } else
-        setMessage("Saving every Preset and the Voices it uses as a new Bank...");
+        setMessage(marked_only ? "Saving the marked Presets and their Voices as a new Bank..."
+                               : "Saving every Preset and every Voice as a new Bank...");
     render();
     UINavigator::instance().refreshSoftkeys();
 }
@@ -769,6 +822,7 @@ void UIPresetsPage::serviceBank() {
         request.request_id = export_id_ = nextId();
         request.revision = bank.revision;
         detail::CopyWireString(request.name, sizeof(request.name), export_name_);
+        std::memcpy(request.selection, export_selection_, sizeof(request.selection));
         bank_at_ = lv_tick_get();
         if (inter_mcu_send_bank_export(request) != ESP_OK) {
             export_id_ = 0;
@@ -782,6 +836,8 @@ void UIPresetsPage::serviceBank() {
         export_id_ = 0;
         char text[sizeof(message_)];
         if (bank.error == BANK_OK) {
+            if (mode_ == Mode::Export)
+                mode_ = Mode::Browse;  // done; a failure stays here so the name can be retried
             const int n = std::snprintf(text,
                                         sizeof(text),
                                         "Saved %u Preset%s and %u Voice%s as a new Bank, now "
@@ -793,7 +849,7 @@ void UIPresetsPage::serviceBank() {
             if (bank.omitted && n > 0 && static_cast<size_t>(n) < sizeof(text))
                 std::snprintf(text + n,
                               sizeof(text) - n,
-                              " %u Voice%s no Preset uses %s left out.",
+                              " %u Voice%s the marked Presets do not use %s left out.",
                               bank.omitted,
                               bank.omitted == 1 ? "" : "s",
                               bank.omitted == 1 ? "was" : "were");
@@ -828,10 +884,12 @@ void UIPresetsPage::openSheet(Sheet mode) {
     UINavigator::instance().setShift(false);
     NameSheetConfig cfg;
     cfg.initial = mode == Sheet::Rename ? slots_[focus_].name : "";
-    cfg.placeholder = mode == Sheet::New        ? "Name for a new, empty Preset"
-                      : mode == Sheet::SaveBank ? "New Bank name for every Preset"
-                                                : "Preset name";
-    cfg.accepted = mode == Sheet::SaveBank ? kNameSheetFileChars : kPresetNameChars;
+    cfg.placeholder = mode == Sheet::New            ? "Name for a new, empty Preset"
+                      : mode == Sheet::SaveBank     ? "New Bank name for the whole set"
+                      : mode == Sheet::ExportMarked ? "New Bank name for the marked Presets"
+                                                    : "Preset name";
+    const bool file_name = mode == Sheet::SaveBank || mode == Sheet::ExportMarked;
+    cfg.accepted = file_name ? kNameSheetFileChars : kPresetNameChars;
     cfg.max_len = 23;
     sheet_ = nameSheetOpen(
         root_,
@@ -870,7 +928,7 @@ void UIPresetsPage::cellClicked(lv_event_t* event) {
 }
 void UIPresetsPage::headerTab(void* user, uint32_t index) {
     auto& self = *static_cast<UIPresetsPage*>(user);
-    if (self.mode_ == Mode::Browse)
+    if (self.mode_ == Mode::Browse || self.mode_ == Mode::Export)
         self.showPage(static_cast<uint8_t>(index));
     else
         UINavigator::instance().headerTabs().setActive(self.page_);
@@ -882,8 +940,11 @@ void UIPresetsPage::onInput(const InputEvent& event) {
     if (event.steps()) {
         if (mode_ == Mode::Assign)
             pickTrack(static_cast<uint8_t>((track_ + event.steps() % 16 + 16) % 16));
-        else if (mode_ == Mode::Browse)
+        else if (mode_ == Mode::Browse || mode_ == Mode::Export)
             focus(focus_ + event.steps());
+    } else if (mode_ == Mode::Export &&
+               (event.type == InputType::ButtonPress || event.type == InputType::EncoderClick)) {
+        tapped(focus_);
     }
 }
 
@@ -925,6 +986,40 @@ std::array<Softkey, NUM_SOFTKEYS> UIPresetsPage::getSoftkeys() {
                        [this] { sendAssign(); },
                        have && known_binding,
                        "Reading the Track's Preset",
+                       false,
+                       SoftkeyRole::Primary};
+            return keys;
+        }
+        case Mode::Export: {
+            const bool any = ready() && markedCount() != 0;
+            keys[0] = {"Cancel", cancel};
+            keys[1] = {marked(focus_) ? "Unmark" : "Mark",
+                       [this] { tapped(focus_); },
+                       have,
+                       "Focus a Preset first"};
+            keys[2] = {"Mark all", [this] {
+                           for (uint8_t slot = 0; slot < kSlots; ++slot)
+                               if (occupied(slot))
+                                   mark(slot, true);
+                           render();
+                           UINavigator::instance().refreshSoftkeys();
+                       }};
+            keys[3] = {"Clear marks",
+                       [this] {
+                           std::memset(marks_, 0, sizeof(marks_));
+                           render();
+                           UINavigator::instance().refreshSoftkeys();
+                       },
+                       markedCount() != 0,
+                       "Nothing marked"};
+            keys[4] = {"Whole set...",
+                       [this] { openSheet(Sheet::SaveBank); },
+                       ready() && count_ > 0,
+                       "No Presets to save"};
+            keys[5] = {"Export marked...",
+                       [this] { openSheet(Sheet::ExportMarked); },
+                       any,
+                       "Mark Presets first",
                        false,
                        SoftkeyRole::Primary};
             return keys;
@@ -1016,7 +1111,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIPresetsPage::getShiftedSoftkeys() {
                ready(),
                "Reading the Presets"};
     keys[5] = {"Save as Bank...",
-               [this] { openSheet(Sheet::SaveBank); },
+               [this] { setMode(Mode::Export); },
                ready() && count_ > 0,
                count_ ? "Reading the Presets" : "No Presets to save"};
     return keys;
@@ -1029,6 +1124,7 @@ size_t UIPresetsPage::consoleState(char* out, size_t cap, size_t len) {
     len = AppendKvInt(out, cap, len, "presetfocus", focus_ + 1);
     len = AppendKvInt(out, cap, len, "presetcount", count_);
     len = AppendKvInt(out, cap, len, "presetmode", static_cast<int>(mode_));
+    len = AppendKvInt(out, cap, len, "presetmarked", markedCount());
     len = AppendKvInt(out, cap, len, "presettrack", track_ + 1);
     len = AppendKvInt(out, cap, len, "presetpending", pending_id_ != 0);
     len = AppendKvInt(out, cap, len, "presetbankbusy", export_id_ != 0 || bank_read_id_ != 0);
@@ -1037,13 +1133,22 @@ size_t UIPresetsPage::consoleState(char* out, size_t cap, size_t len) {
 }
 
 // FOCUS <n> focuses Preset slot n (1-128); TRACK <n> picks Assign's Track
-// (1-16); NAME <text> fills an open name sheet.
+// (1-16); MARK <n> marks or unmarks Preset n in the export mode; NAME <text> fills an
+// open name sheet.
 bool UIPresetsPage::consoleCommand(const char* args, char* reply, size_t cap) {
     if (!args || !root_)
         return false;
     if (std::strncmp(args, "FOCUS ", 6) == 0) {
         const int slot = std::atoi(args + 6) - 1;
         if (slot < 0 || slot >= kSlots)
+            return false;
+        tapped(static_cast<uint8_t>(slot));
+        std::snprintf(reply, cap, "ok");
+        return true;
+    }
+    if (std::strncmp(args, "MARK ", 5) == 0 && mode_ == Mode::Export) {
+        const int slot = std::atoi(args + 5) - 1;
+        if (slot < 0 || slot >= kSlots || !occupied(static_cast<uint8_t>(slot)))
             return false;
         tapped(static_cast<uint8_t>(slot));
         std::snprintf(reply, cap, "ok");

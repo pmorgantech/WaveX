@@ -141,6 +141,8 @@ void ProjectSongs::Pump(Project* project) {
     exchange_.Retire();
     auto& song = project->songs[request_.song];
     const auto entry = request_.entry;
+    if (request_.op != SEQ_SONG_PLAY)
+        ++edits_;
     switch (request_.op) {
         case SEQ_SONG_CREATE:
             song = Song{};

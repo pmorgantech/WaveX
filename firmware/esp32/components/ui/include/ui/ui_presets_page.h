@@ -18,9 +18,10 @@ namespace wavex_ui {
 // refused rather than acting on whatever now occupies a slot. Assign picks a
 // Track and says what it replaces; Remove names the Tracks that go silent.
 // The page does not edit a Preset's contents: Edit opens the Preset editor.
-// A Bank holds Presets plus the Voices they reference (Stage 6c): Import (Shift,
-// or on an empty slot) opens the Banks grid, and Save as Bank writes every
-// Preset and its Voices to a new Bank.
+// A Bank holds the Voice Pool and Preset Pool (Stage 7c): Import (Shift, or on an
+// empty slot) opens the Banks grid. Save as Bank (Shift) opens the export mode: the
+// whole set (every Preset and every Voice) or just the marked Presets with the Voices
+// they name, written to a new Bank.
 class UIPresetsPage : public UIPage {
    public:
     static constexpr uint8_t kSlots = 128;
@@ -42,8 +43,8 @@ class UIPresetsPage : public UIPage {
     bool consoleCommand(const char* args, char* reply, size_t cap) override;
 
    private:
-    enum class Mode : uint8_t { Browse, Assign, ConfirmRemove };
-    enum class Sheet : uint8_t { None, Rename, New, SaveBank };
+    enum class Mode : uint8_t { Browse, Assign, ConfirmRemove, Export };
+    enum class Sheet : uint8_t { None, Rename, New, SaveBank, ExportMarked };
     struct Cell {
         UIPresetsPage* owner = nullptr;
         uint8_t index = 0;
@@ -82,7 +83,10 @@ class UIPresetsPage : public UIPage {
     void sendNewFromVoice(uint8_t voice_slot);
     void openSheet(Sheet mode);
     void openEditor();
-    void sendSaveBank(const char* name);
+    void sendSaveBank(const char* name, bool marked);
+    bool marked(uint8_t slot) const;
+    void mark(uint8_t slot, bool on);
+    uint8_t markedCount() const;
     void serviceBank();
     size_t detailText(char* out, size_t cap) const;
     size_t voicesText(char* out, size_t cap);
@@ -121,6 +125,9 @@ class UIPresetsPage : public UIPage {
     // Save as Bank goes through the Bank owner, which needs the open Bank's revision.
     uint32_t bank_read_id_ = 0, export_id_ = 0, bank_at_ = 0;
     char export_name_[24]{};
+    // Export mode: the Presets marked for Export selected. export_selection_ is what the
+    // pending Save as Bank sends (all zero is the whole set).
+    uint32_t marks_[4]{}, export_selection_[4]{};
     bool alive_ = false;
     bool from_track_ = false;
     bool focus_pending_ = false;   // from_track_: still to land on the Track's Preset
