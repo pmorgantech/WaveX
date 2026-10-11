@@ -1170,6 +1170,28 @@ uint32_t DebugReleaseAllNotes() {
     return s_live_notes.ReleaseAllHeld();
 }
 
+DebugSoundState DebugSounds() {
+    DebugSoundState out;
+    if (const auto* voices = SfzLoader::WorkingVoices())
+        out.voices = voices->Count();
+    if (const auto* presets = SfzLoader::WorkingPresets())
+        out.presets = presets->Count();
+    out.recorder_busy = s_recording.Get().Busy();
+    return out;
+}
+
+void DebugResetMixer() {
+    // The same MSG_MIX_OP values the HIL harness used to send one at a time:
+    // 0 dB, centred, unmuted, no mute mask, no Solo. Main loop, like OnMixOp.
+    for (uint8_t track = 0; track < Mix::kNumTracks; ++track) {
+        s_mixer_controls.Update(MixOpMessage{MIX_OP_SET_GAIN, track, 6000});
+        s_mixer_controls.Update(MixOpMessage{MIX_OP_SET_PAN, track, 32768});
+        s_mixer_controls.Update(MixOpMessage{MIX_OP_SET_MUTE, track, 0});
+    }
+    s_mixer_controls.Update(MixOpMessage{MIX_OP_SET_MUTE_MASK, 0, 0});
+    s_mixer_controls.Update(MixOpMessage{MIX_OP_SET_SOLO_MASK, 0, 0});
+}
+
 uint8_t DebugActiveVoices() {
     return __atomic_load_n(&s_dbg_active_voices, __ATOMIC_RELAXED);
 }

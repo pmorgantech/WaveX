@@ -86,11 +86,34 @@ def _track_one(daisy, timeout=30.0):
         time.sleep(0.5)
 
 
-@pytest.fixture(name="booted")
-def booted(esp32, daisy):
+def _at_boot_state(daisy):
+    """True while the Init sounds still stand as boot left them."""
+    try:
+        sounds = daisy.cmd("SOUNDS")
+        return (
+            sounds["voices"] == "4"
+            and sounds["presets"] == "4"
+            and daisy.tracks()[0] == "instrument:Init_Saw"
+            and _resident(daisy) == ROM_TABLES
+        )
+    except TargetError:
+        return False
+
+
+@pytest.fixture(scope="module")
+def _boot_module(esp32, daisy):
+    # A reset costs about 9 s: once for the module, once to leave the boot
+    # state behind, and in between only after a test disturbed it.
     _reset_daisy(daisy, esp32)
     yield
-    _reset_daisy(daisy, esp32)  # leave the boot state behind
+    _reset_daisy(daisy, esp32)
+
+
+@pytest.fixture(name="booted")
+def booted(esp32, daisy, _boot_module):
+    if not _at_boot_state(daisy):
+        _reset_daisy(daisy, esp32)
+    yield
 
 
 @pytest.mark.both

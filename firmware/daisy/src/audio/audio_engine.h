@@ -289,6 +289,16 @@ void DebugTrackBinding(uint8_t track, WaveX::Protocol::TrackBindingMessage& out)
 uint8_t DebugActiveVoices();
 // Releases every live key that was pressed and never released; returns how many.
 uint32_t DebugReleaseAllNotes();
+// Bench state the HIL harness otherwise reads through the UI: occupied Voice and
+// Preset slots and whether the recorder holds the pools busy.
+struct DebugSoundState {
+    uint8_t voices = 0;
+    uint8_t presets = 0;
+    bool recorder_busy = false;
+};
+DebugSoundState DebugSounds();
+// Every Track to 0 dB, centred, unmuted; no mute mask, no Solo.
+void DebugResetMixer();
 struct StreamDebugState {
     uint16_t sample_id = 0;
     uint32_t sample_rate = 0;

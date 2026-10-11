@@ -90,6 +90,9 @@ class LogTail:
 
 
 class Target:
+    # wait_state() poll period. Each poll is one console round trip.
+    POLL_S = 0.025
+
     def __init__(self, board, run_log=None):
         if board not in BOARDS:
             raise ValueError(board)
@@ -192,7 +195,9 @@ class Target:
                 raise TargetError(
                     f"{self.board}: state never met {conds}; last {last}",
                 )
-            time.sleep(0.1)
+            # One STATE round trip is about 20 ms; a 100 ms sleep added about
+            # 50 ms of latency to every wait in the suite.
+            time.sleep(self.POLL_S)
 
     def close(self):
         self.tail.close()
@@ -390,16 +395,28 @@ class Esp32(Target):
             keys[label.replace("_", " ")] = (i, en, pt)
         return keys
 
-    def softkey(self, label, state=None):
-        """Taps the softkey with `label` through the real touch path."""
+    def softkey(self, label, state=None, timeout=2.0):
+        """Taps the softkey with `label` through the real touch path.
+
+        Pages rebuild their softkey row after a readback, not on the event
+        that changed it, so a key can appear or enable a moment after the
+        state a test waited for. Wait briefly for it before giving up.
+        """
+        deadline = time.monotonic() + timeout
         keys = self.softkeys(state)
-        if label not in keys:
-            raise TargetError(
-                f"esp32: no softkey {label!r}; have {sorted(keys)}",
-            )
-        _, enabled, pt = keys[label]
-        if not enabled:
-            raise TargetError(f"esp32: softkey {label!r} is disabled")
+        while True:
+            entry = keys.get(label)
+            if entry and entry[1]:
+                break
+            if time.monotonic() > deadline:
+                if not entry:
+                    raise TargetError(
+                        f"esp32: no softkey {label!r}; have {sorted(keys)}",
+                    )
+                raise TargetError(f"esp32: softkey {label!r} is disabled")
+            time.sleep(self.POLL_S)
+            keys = self.softkeys()
+        _, enabled, pt = entry
         if pt is None:
             raise TargetError(f"esp32: softkey {label!r} has no geometry")
         return self.tap(*pt)
@@ -866,18 +883,15 @@ class Daisy(Target):
 
         Project New and Clear all sounds leave the mixer alone, so a test that
         moved a Track's pan or gain would otherwise colour every later one
-        (a left-panned Track reads silent on the right meter).
+        (a left-panned Track reads silent on the right meter). One console
+        verb applies the same MSG_MIX_OP values the harness used to send one
+        at a time (50 round trips, about a second).
         """
-        for track in range(16):
-            for op, value in (
-                (self.MIX_SET_GAIN, 6000),  # 0 dB: centi-dB above -60
-                (self.MIX_SET_PAN, 32768),  # centre
-                (self.MIX_SET_MUTE, 0),
-            ):
-                payload = struct.pack("<BBH", op, track, value)
-                self.msg(self.MSG_MIX_OP, payload)
-        for op in (self.MIX_SET_MUTE_MASK, self.MIX_SET_SOLO_MASK):
-            self.msg(self.MSG_MIX_OP, struct.pack("<BBH", op, 0, 0))
+        self.cmd("MIXRESET")
+
+    def sounds(self):
+        """Occupied Voice and Preset slots and whether the recorder is busy."""
+        return {k: int(v) for k, v in self.cmd("SOUNDS").items()}
 
     def unload_sample(self, sample_id):
         return self.msg(self.MSG_SAMPLE_UNLOAD, struct.pack("<H", sample_id))
@@ -903,10 +917,14 @@ def reset_sounds(esp32, daisy, timeout=10.0):
     Preset that own the sample, and Project New keeps the sounds, so
     Daisy.reset_samples() alone can no longer unload anything a previous
     test bound. One confirmed PROJECT_CLEAR_SOUNDS empties every Preset and
-    Voice slot and unbinds every Track (no per-slot removal through the UI);
-    the samples stay resident until they are unloaded here.
+    Voice slot and unbinds every Track; the samples stay resident until they
+    are unloaded here. State is read from the Daisy console (SOUNDS, TRACKS):
+    the UI round trips this used to make cost about 1.5 s per call.
     """
-    esp32.discard_take(timeout)
+    if daisy.sounds()["recbusy"]:
+        # An armed recorder or a held take keeps the pools busy; only the
+        # Record page's own softkeys put it back to idle.
+        esp32.discard_take(timeout)
     daisy.all_notes_off()
     deadline = time.monotonic() + max(timeout, 30.0)
     while True:
@@ -916,13 +934,16 @@ def reset_sounds(esp32, daisy, timeout=10.0):
             daisy.clear_all_sounds(discard=True)
         except TargetError:
             pass
-        if esp32.pools_empty() and all(
-            state == "empty" for state in daisy.tracks().values()
+        sounds = daisy.sounds()
+        if (
+            sounds["voices"] == 0
+            and sounds["presets"] == 0
+            and all(state == "empty" for state in daisy.tracks().values())
         ):
             break
         if time.monotonic() > deadline:
-            raise TargetError("daisy: the sound set did not clear")
-        time.sleep(1.0)
+            raise TargetError(f"daisy: the sound set did not clear: {sounds}")
+        time.sleep(0.2)
     esp32.perform()
     daisy.reset_mixer()
     daisy.reset_samples()

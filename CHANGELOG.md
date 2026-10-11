@@ -423,6 +423,18 @@ versioning and release process.
   placeholder, oscillator pairing in the voice, the Copy Other action, and the
   Osc 2 pitch and Osc mix modulation destinations.
 
+### Changed (HIL harness)
+
+- HIL suite wall time 31:10 -> 22:48 (163 passed). Daisy console verbs `SOUNDS` (occupied
+  Voice/Preset slots, recorder busy) and `MIXRESET` (all Tracks to 0 dB, centred, unmuted,
+  no Solo) let `reset_sounds()` read the Daisy instead of opening the Voices, Presets and
+  Record pages, and reset the mixer in one call instead of 50 messages; the ROM tests reboot
+  the Daisy once per file (and again only after a test disturbs the boot state) instead of
+  around every test; `wait_state()` polls every 25 ms instead of 100 ms; `softkey()` waits up
+  to 2 s for a key to appear or enable, since pages rebuild their row after a readback.
+  `scripts/bench_page_switch.py` splits a mode/tab switch into ack, shown, data and (on a
+  `WAVEX_UI_LATENCY_PROFILE_ENABLED` image) render time.
+
 ### Fixed
 
 - Sample Edit changes (loop, region, fades, gain, channel mode) on a Sample a Voice plays were

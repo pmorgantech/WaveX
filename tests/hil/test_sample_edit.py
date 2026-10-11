@@ -74,9 +74,8 @@ def edited_samples(at_perform, daisy, sample_path, sample_path2):
 
             st = _load_and_wait(esp, timeout=120)
             ids.append(int(st["lastid"]))
-        # Edits are refused while a Voice owns the Sample (a Track binding
-        # makes a Quick Voice), so the Samples stay unbound until a test has
-        # finished editing them and then binds one for playback.
+        # The Samples stay unbound until a test binds one for playback, so
+        # each test starts from Samples no Voice owns yet.
         yield esp, ids
     finally:
         if esp.state().get("filebusy") == "1":

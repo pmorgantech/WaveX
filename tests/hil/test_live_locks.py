@@ -1,6 +1,7 @@
 """Motion capture through the wire, with UI feedback and lock readback."""
 
 import struct
+import time
 
 import pytest
 from test_melodic import _notes
@@ -33,10 +34,19 @@ def test_live_controls_capture_only_armed_track_and_playing_mode(esp32, daisy):
     try:
         for param in range(2, 7):
             daisy.msg(0x01, struct.pack("<BBH", param, 0, param * 1000))
-        esp.wait_state(
-            feedback=1,
-            lockevictions=lambda n: int(n) > previous_evictions,
-        )
+        # `feedback` is a short pulse and the eviction count only grows, so
+        # the two need not be true in the same STATE read: require both to
+        # have been seen while the controls are captured.
+        saw_feedback = False
+        deadline = time.monotonic() + 5.0
+        while True:
+            st = esp.state()
+            saw_feedback = saw_feedback or st.get("feedback") == "1"
+            evicted = int(st["lockevictions"]) > previous_evictions
+            if saw_feedback and evicted:
+                break
+            assert time.monotonic() < deadline, st
+            time.sleep(esp.POLL_S)
         # A control for another Track cannot overwrite the armed Track.
         daisy.msg(0x01, struct.pack("<BBH", 3, 1, 55555))
     finally:

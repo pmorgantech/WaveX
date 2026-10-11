@@ -433,6 +433,16 @@ static void DispatchConsoleCommand(const WaveX::Debug::Command& c) {
         size_t len = FormatOk(seq, reply, sizeof(reply));
         AppendKvInt(
             reply, sizeof(reply), len, "released", WaveX::AudioEngine::DebugReleaseAllNotes());
+    } else if (std::strcmp(c.verb, "SOUNDS") == 0) {
+        // Occupied Voice / Preset slots and recorder busy, for bench fixtures.
+        const auto sounds = WaveX::AudioEngine::DebugSounds();
+        size_t len = FormatOk(seq, reply, sizeof(reply));
+        len = AppendKvInt(reply, sizeof(reply), len, "voices", sounds.voices);
+        len = AppendKvInt(reply, sizeof(reply), len, "presets", sounds.presets);
+        AppendKvInt(reply, sizeof(reply), len, "recbusy", sounds.recorder_busy ? 1 : 0);
+    } else if (std::strcmp(c.verb, "MIXRESET") == 0) {
+        WaveX::AudioEngine::DebugResetMixer();
+        FormatOk(seq, reply, sizeof(reply));
     } else if (std::strcmp(c.verb, "TRACKS") == 0) {
         // t<i>=<state>[:<sample_id>][:<name>] for every Track.
         size_t len = FormatOk(seq, reply, sizeof(reply));
