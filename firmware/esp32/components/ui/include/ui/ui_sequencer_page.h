@@ -24,13 +24,13 @@ class UISequencerPage : public UIPage {
    private:
     struct Cell {
         UISequencerPage* owner = nullptr;
-        lv_obj_t* button = nullptr;
-        lv_obj_t* label = nullptr;
-        lv_obj_t* dot = nullptr;  ///< 8 px parameter-lock indicator, top-right
+        lv_obj_t* button = nullptr;  ///< draws its step number and lock dot itself
         uint8_t row = 0, column = 0;
+        uint8_t number = 0;  ///< step number shown, 1-based
         uint32_t drawn = UINT32_MAX;
         uint8_t fill_kind = 0xff;    ///< which shared fill style is currently applied
         uint8_t border_kind = 0xff;  ///< 0 none, 1 playhead/held (FG), 2 selected cursor (DIM)
+        bool dimmed = false;         ///< LV_OPA_50 applied (a muted row)
     };
     static void cellEvent(lv_event_t* event);
     static void rowEvent(lv_event_t* event);

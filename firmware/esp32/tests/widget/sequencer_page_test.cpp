@@ -5,6 +5,7 @@
 #include "ui/ui_sequencer_page.h"
 #include "ui_theme.h"
 
+#include <cstdio>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -83,6 +84,17 @@ class SequencerPageTest : public ::testing::Test {
     void EnterKitTrack() {
         track_is_kit = true;
         Advance(30);
+    }
+    // A step cell paints its own number, so find it by position (CELL verb).
+    lv_obj_t* Cell(int row, int column) {
+        char cmd[16], reply[128];
+        std::snprintf(cmd, sizeof(cmd), "CELL %d %d", row, column);
+        long x = 0, y = 0;
+        if (!page->consoleCommand(cmd, reply, sizeof(reply)) ||
+            std::sscanf(reply, "x=%ld y=%ld", &x, &y) != 2)
+            return nullptr;
+        lv_point_t point = {static_cast<int32_t>(x), static_cast<int32_t>(y)};
+        return lv_indev_search_obj(lv_screen_active(), &point);
     }
     std::string State() {
         char out[1024];
@@ -173,7 +185,7 @@ esp_err_t inter_mcu_send_seq_slot_edit(const SeqSlotEditMessage& message) {
     return ESP_OK;
 }
 TEST_F(SequencerPageTest, LocksModeChangesStayPartialAndKeepTheGridAlive) {
-    auto* grid = FindLabel(lv_screen_active(), "01");
+    auto* grid = Cell(1, 1);
     ASSERT_NE(grid, nullptr);
     Command("HOLD 1");
     Advance(1);
@@ -214,8 +226,11 @@ TEST_F(SequencerPageTest, SevenCardsAndTheStepWindowSoftkeyCarryTheV2Layout) {
     EXPECT_NE(FindLabel(lv_screen_active(), "E2"), nullptr);
     EXPECT_NE(FindLabel(lv_screen_active(), "E3"), nullptr);
     EXPECT_NE(FindLabel(lv_screen_active(), "E4"), nullptr);
-    EXPECT_NE(FindLabel(lv_screen_active(), "01"), nullptr);
-    EXPECT_NE(FindLabel(lv_screen_active(), "16"), nullptr);
+    auto* first = Cell(1, 1);
+    auto* last = Cell(1, 16);
+    EXPECT_NE(first, nullptr);
+    EXPECT_NE(last, nullptr);
+    EXPECT_NE(first, last);
 
     // Fixture pattern length is 32: two step windows, "1-16" showing. The window is
     // softkey 1 now (the header strip is Sequence mode's tabs); a press shows the next.

@@ -86,6 +86,7 @@ struct CellStyles {
     lv_style_t fill_active_dim;  // on, other row
     lv_style_t border_focus;     // playhead or held: 2px UI_COLOR_FG
     lv_style_t border_selected;  // the cursor step, when not playhead/held: 2px UI_COLOR_DIM
+    lv_style_t disabled;         // past the Track length (LV_STATE_DISABLED)
 };
 const CellStyles& cellStyles() {
     static CellStyles s;
@@ -121,8 +122,46 @@ const CellStyles& cellStyles() {
     lv_style_set_border_width(&s.border_selected, UI_BORDER_WIDTH_FOCUS);
     lv_style_set_border_color(&s.border_selected, UI_COLOR_DIM);
 
+    lv_style_init(&s.disabled);
+    lv_style_set_opa(&s.disabled, LV_OPA_60);
+
     ready = true;
     return s;
+}
+
+// render()'s cell flags that change what drawCell() paints.
+constexpr uint32_t kCellOn = 2u, kCellLocked = 32u;
+
+// A step cell paints its own number (bottom-left) and parameter-lock dot
+// (8 px, top-right) rather than carrying a label and a dot object: two
+// fewer objects per cell takes 128 objects off the page, which costs ~1 ms
+// a cell to build and lay out. Placed in the content area, as the child
+// objects were, so a focus border moves them the same way.
+void drawCell(lv_event_t* event, lv_obj_t* button, uint8_t number, uint32_t flags) {
+    lv_area_t area;
+    lv_obj_get_content_coords(button, &area);
+    char text[4];
+    std::snprintf(text, sizeof(text), "%02u", number);
+    lv_draw_label_dsc_t label;
+    lv_draw_label_dsc_init(&label);
+    label.font = UI_FONT_MONO_MICRO;
+    label.color = lv_obj_get_style_text_color(button, LV_PART_MAIN);
+    label.text = text;
+    label.text_local = 1;
+    const int32_t bottom = area.y2 - 4;
+    const lv_area_t at = {
+        area.x1 + 6, bottom - lv_font_get_line_height(label.font) + 1, area.x2, bottom};
+    lv_layer_t* layer = lv_event_get_layer(event);
+    lv_draw_label(layer, &label, &at);
+    if (!(flags & kCellLocked))
+        return;
+    lv_draw_rect_dsc_t dot;
+    lv_draw_rect_dsc_init(&dot);
+    dot.radius = 4;
+    dot.bg_opa = LV_OPA_COVER;
+    dot.bg_color = (flags & kCellOn) ? UI_COLOR_ACCENT_FG : UI_COLOR_FG;
+    const lv_area_t dot_area = {area.x2 - 11, area.y1 + 4, area.x2 - 4, area.y1 + 11};
+    lv_draw_rect(layer, &dot, &dot_area);
 }
 
 void text(lv_obj_t* label, const char* value) {
@@ -159,7 +198,12 @@ void UISequencerPage::onEnter(lv_obj_t* parent) {
     }
 
     // (2) 4x16 step grid: a 170 px label card per row, plus sixteen step
-    // cells with a 6 px gap (12 px after every fourth step).
+    // cells with a 6 px gap (12 px after every fourth step). Each cell is
+    // born as render() draws a cell with no data yet (flags 0) on the step
+    // window() opens below, so the first render() restyles only what differs
+    // instead of all 64 cells (~60 ms on entry).
+    const CellStyles& cs = cellStyles();
+    const uint8_t first_step = static_cast<uint8_t>((selected_step_ / 16) * 16);
     for (uint8_t row = 0; row < 4; ++row) {
         const int y = rowY(row);
         auto* label_card = lv_button_create(root_);
@@ -204,35 +248,24 @@ void UISequencerPage::onEnter(lv_obj_t* parent) {
             cell.owner = this;
             cell.row = row;
             cell.column = col;
-            cell.drawn = UINT32_MAX;
-            cell.fill_kind = 0xff;
-            cell.border_kind = 0xff;
             cell.button = lv_button_create(root_);
-            // Flat grid cell: shared static base style only, no per-object
+            // Flat grid cell: shared static styles only, no per-object
             // shadow/transition baggage.
             lv_obj_remove_style_all(cell.button);
             lv_obj_remove_flag(cell.button, LV_OBJ_FLAG_SCROLLABLE);
-            lv_obj_add_style(cell.button, &cellStyles().base, 0);
-            lv_obj_set_style_opa(
-                cell.button,
-                LV_OPA_60,
-                LV_PART_MAIN | static_cast<lv_style_selector_t>(LV_STATE_DISABLED));
+            lv_obj_add_style(cell.button, &cs.base, 0);
+            lv_obj_add_style(cell.button, &cs.disabled, LV_STATE_DISABLED);
+            lv_obj_add_state(cell.button, LV_STATE_DISABLED);
+            const uint8_t group_alt = (col / 4) % 2;
+            if (group_alt)
+                lv_obj_add_style(cell.button, &cs.fill_alt, 0);
+            cell.drawn = 0;
+            cell.fill_kind = group_alt;
+            cell.border_kind = 0;
+            cell.dimmed = false;
+            cell.number = static_cast<uint8_t>(first_step + col + 1);
             lv_obj_set_pos(cell.button, stepX(col), y);
             lv_obj_set_size(cell.button, kCellW, kGridRowH);
-
-            cell.label = lv_label_create(cell.button);
-            lv_obj_set_style_text_font(cell.label, UI_FONT_MONO_MICRO, 0);
-            lv_obj_align(cell.label, LV_ALIGN_BOTTOM_LEFT, 6, -4);
-
-            cell.dot = lv_obj_create(cell.button);
-            lv_obj_remove_style_all(cell.dot);
-            lv_obj_remove_flag(cell.dot, LV_OBJ_FLAG_CLICKABLE);
-            lv_obj_remove_flag(cell.dot, LV_OBJ_FLAG_SCROLLABLE);
-            lv_obj_set_size(cell.dot, 8, 8);
-            lv_obj_set_style_radius(cell.dot, 4, 0);
-            lv_obj_set_style_bg_opa(cell.dot, LV_OPA_COVER, 0);
-            lv_obj_add_flag(cell.dot, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_align(cell.dot, LV_ALIGN_TOP_RIGHT, -4, 4);
 
             lv_obj_add_event_cb(cell.button, cellEvent, LV_EVENT_ALL, &cell);
         }
@@ -592,9 +625,10 @@ void UISequencerPage::render() {
             if (ready && (!kit || selected_row))  // locks belong to the step, not a pad
                 for (const auto& lock: model_.Row(data).steps[col].locks)
                     locked |= lock.parameter != 0;
-            const uint32_t flags = (enabled ? 1u : 0u) | (on ? 2u : 0u) | (selected_row ? 4u : 0u) |
-                                   (head ? 8u : 0u) | (held ? 16u : 0u) | (locked ? 32u : 0u) |
-                                   (dim ? 64u : 0u) | (selected ? 128u : 0u);
+            const uint32_t flags = (enabled ? 1u : 0u) | (on ? kCellOn : 0u) |
+                                   (selected_row ? 4u : 0u) | (head ? 8u : 0u) | (held ? 16u : 0u) |
+                                   (locked ? kCellLocked : 0u) | (dim ? 64u : 0u) |
+                                   (selected ? 128u : 0u);
             if (flags != cell.drawn) {
                 if (enabled)
                     lv_obj_remove_state(cell.button, LV_STATE_DISABLED);
@@ -603,17 +637,18 @@ void UISequencerPage::render() {
                 const uint8_t group_alt = (col / 4) % 2;
                 setCellKind(cell, !on ? group_alt : (selected_row ? 2 : 3));
                 setCellBorderKind(cell, (head || held) ? 1 : (selected ? 2 : 0));
-                if (locked) {
-                    lv_obj_set_style_bg_color(cell.dot, on ? UI_COLOR_ACCENT_FG : UI_COLOR_FG, 0);
-                    lv_obj_remove_flag(cell.dot, LV_OBJ_FLAG_HIDDEN);
-                } else {
-                    lv_obj_add_flag(cell.dot, LV_OBJ_FLAG_HIDDEN);
+                if ((flags ^ cell.drawn) & (kCellOn | kCellLocked))
+                    lv_obj_invalidate(cell.button);  // the dot drawCell() paints
+                if (cell.dimmed != dim) {
+                    lv_obj_set_style_opa(cell.button, dim ? LV_OPA_50 : LV_OPA_COVER, 0);
+                    cell.dimmed = dim;
                 }
-                lv_obj_set_style_opa(cell.button, dim ? LV_OPA_50 : LV_OPA_COVER, 0);
                 cell.drawn = flags;
             }
-            std::snprintf(value, sizeof(value), "%02u", step + 1);
-            text(cell.label, value);
+            if (cell.number != step + 1) {
+                cell.number = static_cast<uint8_t>(step + 1);
+                lv_obj_invalidate(cell.button);
+            }
         }
     }
     char hint[128];
@@ -1086,6 +1121,10 @@ void UISequencerPage::clearRow() {
 void UISequencerPage::cellEvent(lv_event_t* event) {
     auto* cell = static_cast<Cell*>(lv_event_get_user_data(event));
     const auto code = lv_event_get_code(event);
+    if (code == LV_EVENT_DRAW_MAIN_END) {
+        drawCell(event, cell->button, cell->number, cell->drawn);
+        return;
+    }
 #if WAVEX_UI_LATENCY_PROFILE_ENABLED
     auto& trace = cell->owner->latency_;
     if (code == LV_EVENT_PRESSED) {

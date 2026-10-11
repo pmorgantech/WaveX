@@ -242,6 +242,15 @@ versioning and release process.
   instead of twice per tick. Page switch on a UI-profile image (median of 5):
   Voices render 539 -> 354 ms over 3 frames (was 5), Presets 539 -> 275 ms over
   2 frames and its ack 182 -> 102 ms.
+- Sequence > Steps builds in 122 ms instead of 270 ms. A step cell paints its own
+  number and parameter-lock dot in its draw event instead of carrying a label and a
+  dot object (128 fewer objects to create and lay out); cells are born in the look
+  `render()` gives a cell with no data yet, so the first render restyles only what
+  differs instead of all 64; the step label font, lock dot and disabled fade are
+  shared styles. Page switch on a UI-profile image (median of 5): ack 365 -> 163 ms,
+  navigation to first frame 437 -> 291 ms, render 392 -> 311 ms over 4 frames
+  (was 5). The wait for the Daisy's first row now shows as data time (42 -> 154
+  ms), so MODE to data shown is 650 -> 580 ms.
 - No Back softkeys (Stage 7d): Back is the BACK key and the header icon, and
   pops pushed sub-pages without leaving the mode. Slot 0 of a bar is reassigned
   only where a page function needed it: Play -> Perform Pads/Keys, Mixer
