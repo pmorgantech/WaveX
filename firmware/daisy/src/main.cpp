@@ -428,6 +428,11 @@ static void DispatchConsoleCommand(const WaveX::Debug::Command& c) {
         len = AppendKvInt(reply, sizeof(reply), len, "rate", state.sample_rate);
         len = AppendKvInt(reply, sizeof(reply), len, "channels", state.channels);
         AppendKvInt(reply, sizeof(reply), len, "bits", state.bits);
+    } else if (std::strcmp(c.verb, "ALLOFF") == 0) {
+        // Releases every live key still held (a bench run that died mid-note).
+        size_t len = FormatOk(seq, reply, sizeof(reply));
+        AppendKvInt(
+            reply, sizeof(reply), len, "released", WaveX::AudioEngine::DebugReleaseAllNotes());
     } else if (std::strcmp(c.verb, "TRACKS") == 0) {
         // t<i>=<state>[:<sample_id>][:<name>] for every Track.
         size_t len = FormatOk(seq, reply, sizeof(reply));

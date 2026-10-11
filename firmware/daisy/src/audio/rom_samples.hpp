@@ -8,6 +8,12 @@
 // idempotent, so a later reference re-registers a table the user unloaded.
 //
 // Main loop only; the copy is one bounded 4 KiB memcpy per table.
+//
+// The SRAM debug image (WAVEX_ROM_BOOT_GENERATE, set with WAVEX_SRAM_DEBUG) does not link
+// the baked tables: they would overflow its .text. There each table is built into the
+// destination by audio/rom_waveform_generator.hpp (same algorithm as the script) from a
+// 48 KB workspace in the image's SDRAM runtime block. Paths, zones and Samples are
+// identical.
 #pragma once
 
 #include "audio/rom_waveforms.hpp"
@@ -15,6 +21,13 @@
 #include "wxcf/sample_file.hpp"
 #include <cstdint>
 #include <cstring>
+
+#ifndef WAVEX_ROM_BOOT_GENERATE
+#define WAVEX_ROM_BOOT_GENERATE 0
+#endif
+#if WAVEX_ROM_BOOT_GENERATE
+#include "audio/rom_waveform_generator.hpp"
+#endif
 
 namespace WaveX {
 namespace AudioEngine {
@@ -61,10 +74,21 @@ inline SampleFile::Document Document() {
     return saved;
 }
 
+#if WAVEX_ROM_BOOT_GENERATE
+/// The generator's workspace: 48 KB of the SRAM debug image's SDRAM runtime block, defined
+/// in audio_engine.cpp. Main loop only, so one workspace serves every caller.
+Rom::Generator::Workspace& SharedWorkspace();
+
+/// Builds table `index` into `destination` (kTableBytes bytes).
+inline void CopyTable(uint8_t index, void* destination) {
+    Rom::Generator::Generate(index, static_cast<int16_t*>(destination), SharedWorkspace());
+}
+#else
 /// Copies table `index` into `destination` (kTableBytes bytes).
 inline void CopyTable(uint8_t index, void* destination) {
     std::memcpy(destination, Rom::Table(index), Rom::kTableBytes);
 }
+#endif
 
 /// Registers table `index` as a resident Sample (or returns the id of the
 /// resident one). 0 when the path cannot be admitted or the arena is full;

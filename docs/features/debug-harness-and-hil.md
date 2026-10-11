@@ -461,6 +461,7 @@ scrolling an unknown card by pot detent.
 | `STATE` | `voices underruns samples streaming blocks dropped` |
 | `BANKSTATS` | Last accepted Bank job: `request op busy error pumps max_us work_us`; read-only, available during storage work. Rejected requests do not reset the measurement. |
 | `TRACKS` | `t0..t15` = `empty` / `sample:<id>` / `instrument:<name>` / `loading:<name>` — what `MSG_TRACK_BINDING` would say |
+| `ALLOFF` | `released=<n>` — releases every live key still pressed (a test that died mid-note leaves a press nobody released, and an off frees the OLDEST unreleased press of a Track and pitch); the HIL fixtures send it before every test |
 | `SAMPLES` | `n ids` — the WAV registry |
 | `MSG <type_hex> <payload_hex>` | straight into `ProcessInterMcuMessage` |
 | `NOTE <track> <note> <vel> [ON\|OFF]` | the wire's own `NoteMessage` |

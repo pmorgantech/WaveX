@@ -4,6 +4,7 @@
 #include "dsp/statistics_functions.h"
 
 #include "audio/mu_law.hpp"
+#include "audio/rom_samples.hpp"
 #include "audio/rom_waveforms.hpp"
 #include "audio/sample_gain.hpp"
 #include "audio/sample_load_info.hpp"
@@ -136,6 +137,13 @@ bool SampleFileJob::Begin(const SampleFileOpMessage& request,
             request.reserved)
             return false;
         rom_ = true;
+#if WAVEX_ROM_BOOT_GENERATE
+        // The SRAM debug image links no baked table: build this one into the (otherwise
+        // unused, Save As never fades) weight buffer, which is exactly one table long.
+        static_assert(sizeof(fade_weights_) == Audio::RomWaveforms::kTableBytes);
+        AudioEngine::RomSamples::CopyTable(
+            static_cast<uint8_t>(Audio::RomWaveforms::ParsePath(source)), fade_weights_);
+#endif
     }
     render_trim_ = request.op == SAMPLE_FILE_RENDER_TRIM ||
                    request.op == SAMPLE_FILE_RENDER_TRIM_GAIN ||
@@ -283,8 +291,12 @@ void SampleFileJob::ReadRomImage(uint32_t offset, uint8_t* out, uint32_t bytes) 
     Wxcf::detail::WriteU16LE(header + 34, 16);
     std::memcpy(header + 36, "data", 4);
     Wxcf::detail::WriteU32LE(header + 40, kTableBytes);
+#if WAVEX_ROM_BOOT_GENERATE
+    const auto* pcm = reinterpret_cast<const uint8_t*>(fade_weights_);  // built in Begin
+#else
     const auto* pcm = reinterpret_cast<const uint8_t*>(Table(static_cast<uint8_t>(
         ParsePath(source_))));  // little-endian target and host: bytes as stored
+#endif
     for (uint32_t i = 0; i < bytes; ++i) {
         const uint32_t at = offset + i;
         out[i] = at < 44 ? header[at] : pcm[at - 44];

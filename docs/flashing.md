@@ -176,15 +176,17 @@ The two Daisy profiles intentionally have different memory timing:
 | SAI/UART DMA buffers | Dedicated D2 DMA region | Same dedicated D2 DMA region |
 | SDMMC1/FatFS I/O buffers | D1 AXI SRAM | D1 AXI SRAM (SDMMC1 cannot reach D2/D3) |
 
-`DEBUG_OPT` defaults to `-Og` for stepping; the persistent build is `-O2`
+`DEBUG_OPT` defaults to `-Os`; the persistent build is `-O2`
 (`WAVEX_DAISY_OPT`, since 2026-09-04), so the debug profile differs from it in
-optimization level as well as in memory placement. Pass `DEBUG_OPT=-O2` to
-match the optimization level when chasing something timing-sensitive.
-On `feature/instrument-pool` (2026-10-06), the `-Og` and `-O2` SRAM images exceed
-linked memory/heap constraints; use `make daisy-debug DEBUG_OPT=-Os` for functional
-bench work until the footprint is reduced. Production `-O2` still builds; the
-size-optimized SRAM image does not establish production callback capacity. See
+optimization level as well as in memory placement. On `feature/instrument-pool`
+(2026-10-06) the `-Og` and `-O2` SRAM images exceeded the linked memory/heap
+constraints, so `-Os` became the default (2026-10-10); `DEBUG_OPT=-Og` is still accepted
+for stepping and does not link at present. The size-optimized SRAM image does not
+establish production callback capacity. See
 [HV-048](hardware-validation.md#hv-048--instrument-pool-and-project-20).
+The ROM waveform tables are not linked into this image (they would add 139 KB of
+`.rodata`): it builds them at boot with the same algorithm
+(`firmware/shared/audio/rom_waveform_generator.hpp`).
 Only WaveX's
 own sources get `DEBUG_OPT`: the vendor archives (libDaisy, the HAL, FatFS,
 the USB stacks) are built `-Os` in this profile

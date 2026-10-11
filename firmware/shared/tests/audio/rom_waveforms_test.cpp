@@ -5,6 +5,8 @@
 
 #include <gtest/gtest.h>
 
+#include "audio/rom_waveform_generator.hpp"
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -173,6 +175,43 @@ TEST(RomWaveforms, PitchIsExactWithinATenthOfACentOnEveryKey) {
     EXPECT_LT(worst, 0.01);  // float rounding only; the metadata itself is exact
     // The metadata is exact: A0 root, 27.5 Hz * 2048 frames.
     EXPECT_EQ(Rom::kSampleRateHz, 27.5 * Rom::kTableFrames);
+}
+
+// The SRAM debug image builds the tables at boot with the C++ generator. It must be the
+// script's algorithm: every sample of every table within one LSB of the baked table.
+TEST(RomWaveformGenerator, MatchesTheScriptTablesWithinOneLsb) {
+    static WaveX::Audio::RomWaveforms::Generator::Workspace ws;
+    WaveX::Audio::RomWaveforms::Generator::Prepare(ws);
+    std::vector<int16_t> out(Rom::kTableFrames);
+    int worst = 0;
+    uint32_t exact = 0, total = 0;
+    for (uint8_t index = 0; index < Rom::kTableCount; ++index) {
+        ASSERT_TRUE(WaveX::Audio::RomWaveforms::Generator::Generate(index, out.data(), ws));
+        const int16_t* baked = Rom::Table(index);
+        for (uint32_t k = 0; k < Rom::kTableFrames; ++k) {
+            const int diff = std::abs(int(out[k]) - int(baked[k]));
+            EXPECT_LE(diff, 1) << "table " << int(index) << " frame " << k;
+            worst = std::max(worst, diff);
+            exact += diff == 0;
+            ++total;
+        }
+    }
+    RecordProperty("worst_lsb", worst);
+    RecordProperty("exact_percent", int(100.0 * exact / total));
+}
+
+TEST(RomWaveformGenerator, HarmonicCapsMatchTheScript) {
+    for (uint8_t z = 0; z < Rom::kZones; ++z)
+        for (Rom::Wave wave: {Rom::Wave::Triangle, Rom::Wave::Saw, Rom::Wave::Square})
+            EXPECT_EQ(WaveX::Audio::RomWaveforms::Generator::HarmonicCap(z),
+                      Rom::kTableHarmonics[Rom::TableIndex(wave, z)])
+                << int(z);
+}
+
+TEST(RomWaveformGenerator, RejectsAnIndexPastTheLastTable) {
+    static WaveX::Audio::RomWaveforms::Generator::Workspace ws;
+    int16_t out[Rom::kTableFrames];
+    EXPECT_FALSE(WaveX::Audio::RomWaveforms::Generator::Generate(Rom::kTableCount, out, ws));
 }
 
 }  // namespace

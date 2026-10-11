@@ -868,11 +868,18 @@ void UIPadMapPage::rebuild(bool keyboard) {
     UINavigator::instance().refreshSoftkeys();
 }
 void UIPadMapPage::requestMode(bool keyboard) {
-    if (view_ != View::Pads || !alive_ || !valid_ || map_.busy || pending_id_ || keyDirty() ||
-        assignments_.Active())
+    // With no cursor Voice there is nothing to convert: the view just changes, so that
+    // Actions > New kit (or New keys) is reachable from either mode.
+    const bool no_voice = !voice_id_;
+    if (view_ != View::Pads || !alive_ || (!valid_ && !no_voice) || map_.busy || pending_id_ ||
+        keyDirty() || assignments_.Active())
         return;
     if (keyboard == keyboard_)
         return;
+    if (no_voice) {
+        rebuild(keyboard);
+        return;
+    }
     if (!map_.loaded || keyboard == (map_.mode == 0)) {
         rebuild(keyboard);
         return;
@@ -1225,7 +1232,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getSoftkeys() {
                "Finish pending edits first"};
     keys[5] = {keyboard_ ? "Use Pads" : "Use Keys",
                [this] { requestMode(!keyboard_); },
-               idle,
+               idle || (alive_ && !voice_id_ && !pending_id_),
                "Finish pending edits first"};
     if (keyboard_ && keyDirty()) {
         keys[2] = {"Apply", [this] { applyKeys(); }, editable(), "Updating map"};

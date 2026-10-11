@@ -624,24 +624,30 @@ None outstanding as of 2026-10-09.
 
 ## Recorded concerns
 
-- **The SRAM debug image no longer links (Stage 8b).** `make daisy-debug` / `flash-fast`
-  load the whole image into AXI SRAM, and the 34 ROM tables (139,264 B of `.rodata`) push
-  its `.text` over the region by about 129 KB. The persistent QSPI image is unaffected.
-  Fix options, not chosen: place the tables in SDRAM for that build only (a boot copy
-  from the SWD loader), build a sine-only table set when `WAVEX_SRAM_DEBUG` is on, or
-  drop the debug image's other `.rodata`. Until then use `make daisy-flash-auto` (DFU).
-- **Sample Edit audition of a `rom:` sample does not play.** Audition streams the card
-  file, and a `rom:` sample has none; the open fails (expected, not checked on the
-  bench). Rendering the table through the ordinary Voice path would need a Track binding.
-  The waveform preview of a `rom:` sample reads the card too and is expected to stay
-  blank.
+- **The SRAM debug image no longer links (Stage 8b) (resolved 2026-10-10).** The 34 ROM
+  tables (139,264 B of `.rodata`) overflowed the image's `.text`. `make daisy-debug` /
+  `flash-fast` now link no tables: `rom_waveform_generator.hpp` builds each table into the
+  sample arena at boot with the script's algorithm (bit-exact against the baked tables in a
+  host test; maths is self-contained so libm's double sin/cos/pow stay out), using a 48 KB
+  workspace in the image's SDRAM block. Boot-time generation takes 0.51 s on the device
+  (5 ms baked); Save As of a `rom:` sample builds its table into the job's idle fade buffer.
+  The `-Og` image was already over the 16 KiB heap reserve (docs/flashing.md, 2026-10-06), so
+  `DEBUG_OPT` now defaults to `-Os`: SRAM 458,088 B of 480 KB (33 KB heap reserve). Bench:
+  loaded over SWD, Track 1 plays all three octave tables, then restored with
+  `make daisy-flash-auto`.
+- **Sample Edit audition of a `rom:` sample does not play (resolved 2026-10-10).** Audition
+  opens the card file by path, which a `rom:` sample lacks. `OpenWav` now streams the
+  resident table through a `MemoryWavStream` cursor (the refill code's f_tell / f_lseek /
+  f_read go through three small wrappers), so no card file is opened; bench: the stream
+  reports 56,320 Hz mono 16-bit, loops the whole 2048-frame cycle, zero underruns. The
+  waveform preview never read the card: its envelope request names the Pool id and scans
+  the resident PCM, and a HIL screenshot check confirms it draws.
 - **ROM tables take 544 KiB of the sample arena** (34 tables, each rounded up to the
   allocator's 16 KiB extent). A tighter extent class or one shared slab would return about
   400 KiB; unmeasured need, so not done.
-- **Voices → Import HIL flow is stale (Stage 7d).** The HIL tests that
-  load a Voice file expect a Load key, a Track picker and `Voice_loaded`. The
-  import browser now fills a Voice Pool slot (Import to slot n). Rewrite them
-  on the bench.
+- **Voices → Import HIL flow is stale (Stage 7d) (resolved 2026-10-10).** Ported:
+  `Esp32.import_voice` (Voice > Voices > Import... > From file...) and `assign_voice`
+  (Voices > Assign...), with `import_voice_by_wire` for files the browser cannot list.
 - **Provisional key positions.** TAB_PREV, TAB_NEXT and EDIT have provisional
   matrix positions, and EDIT has a provisional LED channel, in
   `hardware_config.h` until the panel PCB exists.
@@ -649,10 +655,15 @@ None outstanding as of 2026-10-09.
   Voice page's LVGL objects looking for a "Browse" label hung the test binary.
   The check was dropped without a diagnosis. Investigate whether an object
   traversal loop on that page can spin. It may be a test-only artifact.
-- **Track-targeting Voice browser is dead code.** `createVoiceBrowserPage()`
-  lost its last caller in Stage 7b. The HIL flows in `test_key_map`,
-  `test_kit_editor`, `test_kit_sequence` and `test_load_to_track` that loaded
-  a Voice file onto a Track need rework against Import → Preset → Assign.
+- **Track-targeting Voice browser is dead code.** `createVoiceBrowserPage()` lost its last
+  caller in Stage 7b and is still there. The HIL flows that loaded a Voice file onto a Track
+  (`test_key_map`, `test_kit_editor`, `test_kit_sequence`, `test_load_to_track`) were ported
+  2026-10-10 to Import -> Assign (the Track picker checks were deleted with the picker).
+- **The Voice browser lists a bounded window of a long directory.** `/wavex/voices` grows with
+  every HIL run (60+ files); walking Down reaches an end that is not the end of the directory,
+  so the newest file cannot be selected and imported. The HIL helper imports by wire
+  (`VOICE_OP_SFZ_LOAD` with `VOICE_OP_FLAG_POOL_SLOT`) instead. The same paging makes
+  `SEL <name>` miss late entries until Down has walked there (`Esp32.select_file` walks).
 - **Pattern swap copy grew.** `SequencerTransport` copies a whole pending
   Pattern into the active one inside the callback at a swap. Since Stage 4 a
   Pattern is 56 KiB (was 40 KiB), so that copy is about 40% longer. The cost
@@ -738,14 +749,27 @@ None outstanding as of 2026-10-09.
   emptied `cpreset` can still be non-zero while Preset > Presets is empty, so
   EDIT reads unavailable (`test_edit_key_availability_follows_the_focused_object`).
   Check that the cursor drops a removed Preset / Voice.
-- **HIL triage: the Voice editor tests are only partly ported.** Stage 7a moved
-  every Voice editor message to Voice slot + id + revision, and `New` /
-  `New Keyboard` no longer set the OSC `completed` id (the Track reads
-  `instrument:<name>`). The shared helpers now do this (`Daisy.voice_op`,
-  `Daisy.voice_address`, `_wait_new`); the remaining failures in test_key_map,
-  test_map_assignment, test_kit_*, test_note_groups, test_sample_pool (SFZ
-  import through the Voice browser, see the entry above), test_sample_edit,
-  test_stereo_channels and test_live_* need the same port on the bench.
+- **HIL triage: the Voice editor tests are only partly ported (resolved 2026-10-10).**
+  Ported in the second bench pass: `test_sample_pool`, `test_sample_edit`, `test_recording`,
+  `test_load_to_track`, `test_kit_editor`, `test_kit_sequence`, `test_key_map`,
+  `test_map_assignment`, `test_bank_files`, `test_project_bank`, `test_play_notes`,
+  `test_polyphony`, the `instrument_*` and `matrix_destinations` flows, `test_note_groups`,
+  `test_live_locks`, `test_live_note_identity`, `test_scenes`, `test_sequencer_grid` and
+  `test_sequencer_tracks`. What changed under them, for the next port:
+  - A Sample owned by a Voice (a Track binding makes a Quick Voice) refuses
+    `MSG_SAMPLE_EDIT_SET`; tests edit first, bind after.
+  - A bound Sample reads `sample:<id>` until its Preset is read back from a Bank, then
+    `instrument:Quick_Voice`; tests compare both spellings as one binding.
+  - Stop ends sequenced voices; only live keys survive it. A step gate far longer than the
+    test (`SEQ_OP_SET_NOTE_LANE` gate 6000) keeps a sequenced note up.
+  - Kit pads sit on GM notes 36..51, so a pad-to-key conversion keeps note 36 + (pad - 1).
+  - Tap on the grid toggles a step on release; a hold writes locks. Mod / Env are Voice-mode
+    tabs at depth 1, and `Mod` destinations 7 and 8 are retired.
+  - Scenes' Shift row drops Shift after a tap, `sceneused` is a slot bitmask, and `Project
+    New` / Clear all leave the mixer alone (`Daisy.reset_mixer`).
+  - The Daisy drops a Voice-op request id it already finished (fixed ids in two tests
+    collided) and frees the OLDEST unreleased press of a (Track, pitch): `Daisy.all_notes_off`
+    (console `ALLOFF`) balances the ledger before every test.
 - **HIL harness additions (2026-10-10).** The ESP32 console gained `VOICE n`
   (Track binding's Voice slot / id) and `SESSION` (Daisy boot nonce) in
   `firmware/esp32/main/ui_console.cpp`; resident sample edits are dropped by the

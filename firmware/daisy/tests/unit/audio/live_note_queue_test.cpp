@@ -47,3 +47,37 @@ TEST(LiveNoteQueue, SerialWrapRefusalAndOverflowRemainScopedToTheirProducer) {
     ASSERT_TRUE(queue.Pop(event));
     EXPECT_EQ(event.id.serial, 1u);
 }
+
+// A bench run that died holding a key leaves an unmatched press. FIFO identity then makes
+// every later off release the dead press, so the harness drains the ledger first.
+TEST(LiveNoteQueue, ReleaseAllHeldBalancesEveryUnreleasedPressOldestFirst) {
+    LiveNoteProducerState producer;
+    LiveNoteQueue<64> queue;
+    queue.Init(producer);
+    ASSERT_TRUE(queue.Press(17, 60, 100, 2));
+    ASSERT_TRUE(queue.Press(17, 60, 100, 2));  // two presses of one pitch
+    ASSERT_TRUE(queue.Press(3, 64, 90, 1));
+    ASSERT_TRUE(queue.Release(3, 64));
+    EXPECT_TRUE(queue.HasHeldInput());
+    EXPECT_EQ(queue.ReleaseAllHeld(), 2u);
+    EXPECT_FALSE(queue.HasHeldInput());
+    EXPECT_EQ(queue.ReleaseAllHeld(), 0u);  // nothing left; no extra off is invented
+    // The queue now holds three presses and three offs, in FIFO order for (17, 60).
+    LiveNoteEvent event;
+    uint32_t offs = 0, last_serial = 0;
+    while (queue.Pop(event)) {
+        if (!event.velocity && event.id.source == 17) {
+            ++offs;
+            EXPECT_GT(event.id.serial, last_serial);
+            last_serial = event.id.serial;
+        }
+    }
+    EXPECT_EQ(offs, 2u);
+    // A new press is matched by its own off again.
+    ASSERT_TRUE(queue.Press(17, 60, 100, 2));
+    ASSERT_TRUE(queue.Pop(event));
+    EXPECT_EQ(event.id.serial, 3u);
+    ASSERT_TRUE(queue.Release(17, 60));
+    ASSERT_TRUE(queue.Pop(event));
+    EXPECT_EQ(event.id.serial, 3u);
+}

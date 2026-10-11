@@ -152,7 +152,6 @@ set(FIRMWARE_SOURCES
     src/profiling/callback_irqs.cpp
     ../shared/spi_protocol/protocol.cpp
     ../shared/uart_protocol/uart_protocol.cpp
-    ${WAVEX_ROM_WAVEFORM_SOURCE}
 )
 
 # QSPI remains the persistent/default image. The fast SWD iteration target
@@ -161,6 +160,12 @@ set(FIRMWARE_SOURCES
 set(DAISY_STORAGE "qspi" CACHE STRING "libDaisy executable storage (qspi or sram)")
 set_property(CACHE DAISY_STORAGE PROPERTY STRINGS qspi sram)
 option(WAVEX_SRAM_DEBUG "Build a self-starting SRAM image for direct SWD loading" OFF)
+
+# The SRAM debug image cannot hold the baked tables (they overflow .text by about 129 KB),
+# so it builds them at boot instead (audio/rom_waveform_generator.hpp, same algorithm).
+if(NOT WAVEX_SRAM_DEBUG)
+    list(APPEND FIRMWARE_SOURCES ${WAVEX_ROM_WAVEFORM_SOURCE})
+endif()
 
 if(WAVEX_SRAM_DEBUG)
     if(NOT DAISY_STORAGE STREQUAL "sram")
@@ -402,7 +407,7 @@ endif()
 include(DaisyProject)
 
 if(WAVEX_SRAM_DEBUG)
-    target_compile_definitions(${FIRMWARE_NAME} PRIVATE WAVEX_SRAM_DEBUG=1)
+    target_compile_definitions(${FIRMWARE_NAME} PRIVATE WAVEX_SRAM_DEBUG=1 WAVEX_ROM_BOOT_GENERATE=1)
 endif()
 
 set_source_files_properties(${WAVEX_COLD_SOURCES} PROPERTIES COMPILE_OPTIONS "${WAVEX_DAISY_COLD_OPT}")

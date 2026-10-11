@@ -620,6 +620,22 @@ TEST_F(PadMapPageTest, NoCursorVoiceShowsNoVoiceSelectedAndSendsNothing) {
     EXPECT_TRUE(page_->getSoftkeys()[4].enabled);   // Actions: New is Track-addressed
 }
 
+// With no cursor Voice there is nothing to convert, but the hint promises that Use Pads /
+// Use Keys switches mode so that Actions > New kit is reachable from either view.
+TEST_F(PadMapPageTest, NoCursorVoiceStillSwitchesBetweenPadsAndKeys) {
+    wavex_ui::clearCurrentVoice();
+    Push(true);
+    Advance();
+    ASSERT_EQ(page_->getSoftkeys()[5].label, "Use Pads");
+    EXPECT_TRUE(page_->getSoftkeys()[5].enabled);
+    page_->getSoftkeys()[5].onPress();
+    Advance();
+    EXPECT_EQ(page_->getSoftkeys()[5].label, "Use Keys");
+    EXPECT_EQ(page_->getSoftkeys()[0].label, "Pads");
+    EXPECT_EQ(g_last_get.request_id, 0u);          // still nothing to read
+    EXPECT_TRUE(page_->getSoftkeys()[4].enabled);  // Actions > New kit
+}
+
 TEST_F(PadMapPageTest, NewReplyMovesTheCursorToTheNewVoice) {
     SelectVoice(9, 77, "Orphan");
     Push(false);

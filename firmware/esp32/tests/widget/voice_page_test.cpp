@@ -293,6 +293,23 @@ TEST_F(VoicePageTest, TheSelectedLfoSurvivesALeaveAndReturnOnTheSameVoice) {
     EXPECT_NE(std::strstr(out, "lfo=2"), nullptr) << out;
 }
 
+// HIL: Env 3 selected on the Env tab must still be Env 3 after a round trip to Mod.
+TEST_F(VoicePageTest, TheSelectedEnvelopeSurvivesALeaveAndReturnOnTheSameVoice) {
+    Open(wavex_ui::UIVoicePage::Stage::Envelopes);
+    char reply[32] = "", out[512] = "";
+    ASSERT_TRUE(page->consoleCommand("ENV 3", reply, sizeof(reply)));
+    page->consoleState(out, sizeof(out), 0);
+    ASSERT_NE(std::strstr(out, "env=3"), nullptr) << out;
+
+    auto& nav = wavex_ui::UINavigator::instance();
+    nav.pop();
+    nav.push(page);
+    Draw(3);
+    out[0] = '\0';
+    page->consoleState(out, sizeof(out), 0);
+    EXPECT_NE(std::strstr(out, "env=3"), nullptr) << out;
+}
+
 TEST_F(VoicePageTest, ADifferentVoiceStartsOnLfoOne) {
     Open(wavex_ui::UIVoicePage::Stage::Lfo);
     char reply[32] = "", out[512] = "";

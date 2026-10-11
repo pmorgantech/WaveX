@@ -629,7 +629,8 @@ void UISampleEditPage::toggleAudition() {
         if (seam_pending_)
             return;
         // The Pool owns the sample and its edits. Audition streams its card
-        // file through the dedicated preview path; it never claims a Track.
+        // file (a `rom:` sample, its resident table) through the dedicated
+        // preview path; it never claims a Track.
         sendEdit();
         if (inter_mcu_send_sample_audition(currentSampleId()) == ESP_OK) {
             auditioning_ = true;

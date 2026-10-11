@@ -299,8 +299,12 @@ void UIVoicePage::onEnter(lv_obj_t* parent) {
     // model. Which LFO was selected belongs to the Voice, not to the visit: carry it over
     // while the cursor still names the same Voice (it was one page with stages before the
     // tabs, and LFO 2 stayed selected across a round trip to Amp).
-    const uint8_t kept_lfo =
-        cursor_.valid() && getCurrentVoice().sameObject(cursor_) ? lfo_.Index() : 0;
+    const bool same_voice = cursor_.valid() && getCurrentVoice().sameObject(cursor_);
+    const uint8_t kept_lfo = same_voice ? lfo_.Index() : 0;
+    // Likewise the selected envelope and modulator slot (Env 3 stayed selected across
+    // a round trip to Mod).
+    const uint8_t kept_env = same_voice ? selected_env_ : 0;
+    const uint8_t kept_slot = same_voice ? selected_slot_ : 0;
     cursor_ = getCurrentVoice();
     off_track_ = offTrack();
     if (tags_page_)
@@ -362,7 +366,10 @@ void UIVoicePage::onEnter(lv_obj_t* parent) {
     lfo_.Select(kept_lfo);
     oscillator_.Reset(cursor_.slot, cursor_.id);
     modulator_.Reset(cursor_.slot, cursor_.id);
-    selected_env_ = selected_slot_ = 0;
+    selected_env_ = kept_env;
+    selected_slot_ = kept_slot;
+    modulator_.Select(stage_ != static_cast<int>(Stage::Mod),
+                      stage_ == static_cast<int>(Stage::Mod) ? kept_slot : kept_env);
     mod_pending_at_ = 0;
     mod_timed_out_ = false;
     alive_ = inter_mcu_backend_link_alive();

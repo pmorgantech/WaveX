@@ -3,6 +3,7 @@
 #include "../config.hpp"
 #include "audio/global_lfo.hpp"
 #include "audio/master_gain.hpp"
+#include "audio/memory_wav_stream.hpp"
 #include "audio/mix_meter_window.hpp"
 #include "audio/parameter_locks.hpp"
 #include "audio/recording_session.hpp"
@@ -145,6 +146,19 @@ static uint32_t s_output_channels = static_cast<uint32_t>(AudioOutputMode::Stere
 // Foreground conversion/resampling only; each acquired span is written before
 // use. DMA uses its own AXI staging buffers, never this NOLOAD CPU D2 scratch.
 WAVEX_ENGINE_BACKGROUND_DATA static q15_t s_scratch_pool[kScratchPoolSamples];
+#if WAVEX_ROM_BOOT_GENERATE
+// SRAM debug image: the boot-time ROM waveform generator's FFT scratch (rom_samples.hpp).
+WAVEX_ENGINE_BACKGROUND_DATA static WaveX::Audio::RomWaveforms::Generator::Workspace
+    s_rom_workspace;
+static bool s_rom_workspace_ready = false;
+Audio::RomWaveforms::Generator::Workspace& RomSamples::SharedWorkspace() {
+    if (!s_rom_workspace_ready) {
+        Audio::RomWaveforms::Generator::Prepare(s_rom_workspace);
+        s_rom_workspace_ready = true;
+    }
+    return s_rom_workspace;
+}
+#endif
 static uint32_t s_scratch_offset = 0;
 
 // (Review C2: a legacy mono-synth DSP surface sat here - Svf/Adsr/LFO/test
@@ -750,6 +764,8 @@ static uint8_t s_dbg_active_voices = 0;  // callback-published, see Callback()
 struct WavState {
     bool open;
     FIL file;
+    // A `rom:` audition streams the resident table, not a card file (memory_wav_stream.hpp).
+    MemoryWavStream mem;
     uint32_t data_start;
     uint32_t data_size;
     uint32_t bytes_remaining;
@@ -788,6 +804,24 @@ struct WavState {
     uint32_t crossfade_frames, crossfade_step;
 };
 static WavState s_wav = {};
+
+// The open stream's file operations: the card file, or the resident ROM table.
+static uint32_t WavTell() {
+    return s_wav.mem.Active() ? s_wav.mem.position : static_cast<uint32_t>(f_tell(&s_wav.file));
+}
+static FRESULT WavSeek(uint32_t offset) {
+    if (!s_wav.mem.Active())
+        return f_lseek(&s_wav.file, offset);
+    return s_wav.mem.Seek(offset) ? FR_OK : FR_INT_ERR;
+}
+static FRESULT WavRead(void* buffer, UINT bytes, UINT* done) {
+    if (!s_wav.mem.Active())
+        return f_read(&s_wav.file, buffer, bytes, done);
+    uint32_t n = 0;
+    const bool ok = s_wav.mem.Read(buffer, bytes, &n);
+    *done = n;
+    return ok ? FR_OK : FR_INT_ERR;
+}
 // Foreground converted loop head. No pointers into the Pool survive an unload,
 // and nonresident sidecar auditions use the same bounded cache. Never DMA here.
 WAVEX_ENGINE_BACKGROUND_DATA static q15_t
@@ -985,7 +1019,7 @@ bool GetPlaybackPosition(uint32_t& frames_played, uint32_t& region_frames) {
     }
     region_frames = (end - start) / file_bpf;
 
-    const uint32_t pos = f_tell(&s_wav.file);
+    const uint32_t pos = WavTell();
     frames_played = (pos > start) ? ((pos - start) / file_bpf) : 0u;
     if (frames_played > region_frames) {
         frames_played = region_frames;
@@ -1130,6 +1164,10 @@ void DebugTrackBinding(uint8_t track, TrackBindingMessage& out) {
         return;
     }
     BuildTrackBinding(track, out);
+}
+
+uint32_t DebugReleaseAllNotes() {
+    return s_live_notes.ReleaseAllHeld();
 }
 
 uint8_t DebugActiveVoices() {
@@ -1289,6 +1327,16 @@ bool UnloadSample(uint16_t sample_id) {
     if (!find_loaded_sample(sample_id)) {
         WAVEX_HOT_PATH_LOG("SAMPLE_UNLOAD: id=%u not loaded", (unsigned)sample_id);
         return false;
+    }
+    // A `rom:` audition streams straight from this record's PCM; freeing it
+    // would leave the refill reading a released extent.
+    if (s_wav.mem.Active()) {
+        void* pcm = nullptr;
+        const SamplePool::Record* record = s_pool ? s_pool->Find(sample_id) : nullptr;
+        if (record && s_sample_mem_mgr.ptr(record->payload.handle, &pcm) && pcm == s_wav.mem.pcm) {
+            WAVEX_HOT_PATH_LOG("SAMPLE_UNLOAD: id=%u is being auditioned", (unsigned)sample_id);
+            return false;
+        }
     }
 
     // Clear callback-owned trigger pointers, then wait for a stop of every
@@ -1485,14 +1533,13 @@ static bool PrepareWavCrossfade() {
     if (!n)
         return true;
     const uint32_t bpf = s_wav.num_channels * (s_wav.bits_per_sample / 8u);
-    if (f_lseek(&s_wav.file, s_wav.loop_start) != FR_OK)
+    if (WavSeek(s_wav.loop_start) != FR_OK)
         return false;
     uint32_t copied = 0;
     while (copied < n) {  // <=2 reads, independent of sample length
         const uint32_t frames = std::min(n - copied, uint32_t(SD_BUFFER_SIZE / bpf));
         UINT bytes = 0;
-        if (f_read(&s_wav.file, s_prebuffer_sd, frames * bpf, &bytes) != FR_OK ||
-            bytes != frames * bpf)
+        if (WavRead(s_prebuffer_sd, frames * bpf, &bytes) != FR_OK || bytes != frames * bpf)
             return false;
         ConvertFramesToOutput(s_prebuffer_sd,
                               s_loop_head + copied * s_output_channels,
@@ -1720,8 +1767,8 @@ static bool prebuffer_audio() {
 
     UINT br = 0;
     s_io_start_time = System::GetTick();
-    const uint32_t source_first = (f_tell(&s_wav.file) - s_wav.data_start) / file_bpf;
-    FRESULT fr = f_read(&s_wav.file, s_prebuffer_sd, req_bytes, &br);
+    const uint32_t source_first = (WavTell() - s_wav.data_start) / file_bpf;
+    FRESULT fr = WavRead(s_prebuffer_sd, req_bytes, &br);
     s_io_duration = System::GetTick() - s_io_start_time;
 
     // Track I/O performance
@@ -1867,7 +1914,7 @@ static bool refill_sd_buffer() {
         // Cap the request at the region (or loop) end. Without this the reader
         // runs to the end of the file and the markers have no audible effect.
         const uint32_t stop_at = s_wav.loop_enabled ? s_wav.loop_end : s_wav.region_end;
-        const uint32_t pos = f_tell(&s_wav.file);
+        const uint32_t pos = WavTell();
         if (pos < stop_at) {
             const uint32_t to_stop = stop_at - pos;
             if (req_bytes > to_stop) {
@@ -1889,7 +1936,7 @@ static bool refill_sd_buffer() {
 #if WAVEX_DAISY_HOT_PATH_LOGGING
             const uint32_t seek_start = System::GetTick();
 #endif
-            if (f_lseek(&s_wav.file, rewind_to) == FR_OK) {
+            if (WavSeek(rewind_to) == FR_OK) {
 #if WAVEX_DEBUG_HARNESS_ENABLED
                 ++s_wav.rewinds;
 #endif
@@ -1920,9 +1967,9 @@ static bool refill_sd_buffer() {
             return false;
 
         UINT br = 0;
-        const uint32_t read_at = f_tell(&s_wav.file);
+        const uint32_t read_at = WavTell();
         s_io_start_time = System::GetTick();
-        FRESULT fr = f_read(&s_wav.file, slot.data, req_bytes, &br);
+        FRESULT fr = WavRead(slot.data, req_bytes, &br);
         s_io_duration = System::GetTick() - s_io_start_time;
 
         if (fr != FR_OK || br == 0) {
@@ -1954,7 +2001,9 @@ static bool refill_sd_buffer() {
             // working remedy was stopping the audition and re-triggering it
             // by hand. Do that automatically, from the current position, so
             // playback continues instead of dying silently.
-            if (s_io_errors >= kIoErrorsBeforeRecover && s_io_recoveries < kMaxIoRecoveries) {
+            // A `rom:` stream reads resident memory; there is no file or card to reopen.
+            if (!s_wav.mem.Active() && s_io_errors >= kIoErrorsBeforeRecover &&
+                s_io_recoveries < kMaxIoRecoveries) {
                 s_io_recoveries++;
 
                 // A data CRC failure is bit corruption on the wire, not a sick
@@ -4362,48 +4411,66 @@ bool OpenWav(const char* path) {
     }
     CloseWav();
 
-    FRESULT fr = f_open(&s_wav.file, path, FA_READ);
-    if (fr != FR_OK) {
-        if (s_hw)
-            WAVEX_HOT_PATH_LOG("WAV open failed: f_open error %d for path %s", (int)fr, path);
-        return false;
-    }
-
-    // Shared RIFF walk (wav/wav_header_parser.hpp, review M12 - the old
-    // hand-rolled copy here skipped odd-sized chunks without the RIFF pad
-    // byte and mis-parsed WAVs with odd LIST/INFO chunks before data).
     WaveX::Wav::WavInfo wav_info;
-    WaveX::Storage::FatFsWavReader reader(s_wav.file);
-    const auto parse_result = WaveX::Wav::ParseWavHeader(reader, wav_info);
-    if (parse_result != WaveX::Wav::ParseResult::Ok) {
-        if (s_hw)
-            WAVEX_HOT_PATH_LOG(
-                "WAV open failed: header parse error %d for %s", (int)parse_result, path);
-        f_close(&s_wav.file);
-        return false;
-    }
+    if (WaveX::Audio::RomWaveforms::IsRomPath(path)) {
+        // A ROM waveform has no card file: stream its resident table as a virtual WAV
+        // (header-less, data at offset 44), and never open the card.
+        namespace Rom = WaveX::Audio::RomWaveforms;
+        const SamplePool::Record* resident = s_pool ? s_pool->FindByPath(path) : nullptr;
+        void* pcm = nullptr;
+        if (!resident || !s_sample_mem_mgr.ptr(resident->payload.handle, &pcm) || !pcm)
+            return false;
+        wav_info.audio_format = 1;
+        wav_info.num_channels = 1;
+        wav_info.sample_rate = Rom::kSampleRateHz;
+        wav_info.bits_per_sample = 16;
+        wav_info.data_offset = 44;
+        wav_info.data_size = Rom::kTableBytes;
+        s_wav.mem.Open(pcm, Rom::kTableBytes, wav_info.data_offset);
+    } else {
+        FRESULT fr = f_open(&s_wav.file, path, FA_READ);
+        if (fr != FR_OK) {
+            if (s_hw)
+                WAVEX_HOT_PATH_LOG("WAV open failed: f_open error %d for path %s", (int)fr, path);
+            return false;
+        }
 
-    // Validate semantic geometry as well as the RIFF chunk walk. In
-    // particular, a zero sample rate previously reached the resampler as an
-    // infinite ratio and left audition permanently open but unable to pump.
-    if (!ValidatePcmWavPayload(wav_info, static_cast<uint32_t>(f_size(&s_wav.file)), 0xFFFFFFFFu)) {
-        if (s_hw)
-            WAVEX_HOT_PATH_LOG(
-                "WAV open failed: invalid geometry fmt=%u rate=%lu bits=%u ch=%u "
-                "data_off=%lu data_size=%lu file_size=%lu",
-                (unsigned)wav_info.audio_format,
-                (unsigned long)wav_info.sample_rate,
-                (unsigned)wav_info.bits_per_sample,
-                (unsigned)wav_info.num_channels,
-                (unsigned long)wav_info.data_offset,
-                (unsigned long)wav_info.data_size,
-                (unsigned long)f_size(&s_wav.file));
-        f_close(&s_wav.file);
-        return false;
-    }
+        // Shared RIFF walk (wav/wav_header_parser.hpp, review M12 - the old
+        // hand-rolled copy here skipped odd-sized chunks without the RIFF pad
+        // byte and mis-parsed WAVs with odd LIST/INFO chunks before data).
+        WaveX::Storage::FatFsWavReader reader(s_wav.file);
+        const auto parse_result = WaveX::Wav::ParseWavHeader(reader, wav_info);
+        if (parse_result != WaveX::Wav::ParseResult::Ok) {
+            if (s_hw)
+                WAVEX_HOT_PATH_LOG(
+                    "WAV open failed: header parse error %d for %s", (int)parse_result, path);
+            f_close(&s_wav.file);
+            return false;
+        }
 
-    // Leave the file positioned at the data payload for streaming.
-    f_lseek(&s_wav.file, wav_info.data_offset);
+        // Validate semantic geometry as well as the RIFF chunk walk. In
+        // particular, a zero sample rate previously reached the resampler as an
+        // infinite ratio and left audition permanently open but unable to pump.
+        if (!ValidatePcmWavPayload(
+                wav_info, static_cast<uint32_t>(f_size(&s_wav.file)), 0xFFFFFFFFu)) {
+            if (s_hw)
+                WAVEX_HOT_PATH_LOG(
+                    "WAV open failed: invalid geometry fmt=%u rate=%lu bits=%u ch=%u "
+                    "data_off=%lu data_size=%lu file_size=%lu",
+                    (unsigned)wav_info.audio_format,
+                    (unsigned long)wav_info.sample_rate,
+                    (unsigned)wav_info.bits_per_sample,
+                    (unsigned)wav_info.num_channels,
+                    (unsigned long)wav_info.data_offset,
+                    (unsigned long)wav_info.data_size,
+                    (unsigned long)f_size(&s_wav.file));
+            f_close(&s_wav.file);
+            return false;
+        }
+
+        // Leave the file positioned at the data payload for streaming.
+        f_lseek(&s_wav.file, wav_info.data_offset);
+    }
 
     s_io_errors = 0;
     s_io_recoveries = 0;
@@ -4443,7 +4510,7 @@ bool OpenWav(const char* path) {
         }
     }
     ApplyMetaToStreaming(record ? &record->payload : &standalone);
-    if (!PrepareWavCrossfade() || f_lseek(&s_wav.file, s_wav.region_start) != FR_OK) {
+    if (!PrepareWavCrossfade() || WavSeek(s_wav.region_start) != FR_OK) {
         CloseWav();
         return false;
     }
@@ -4502,7 +4569,8 @@ void CloseWav() {
     if (s_wav.open) {
         if (s_hw)
             WAVEX_HOT_PATH_LOG("CloseWav: closing WAV file and clearing state");
-        f_close(&s_wav.file);
+        if (!s_wav.mem.Active())
+            f_close(&s_wav.file);
         s_wav = {};
     }
 

@@ -287,6 +287,8 @@ void OnMidiCc(const WaveX::Protocol::MidiCcMessage& m);
 // publishes itself.
 void DebugTrackBinding(uint8_t track, WaveX::Protocol::TrackBindingMessage& out);
 uint8_t DebugActiveVoices();
+// Releases every live key that was pressed and never released; returns how many.
+uint32_t DebugReleaseAllNotes();
 struct StreamDebugState {
     uint16_t sample_id = 0;
     uint32_t sample_rate = 0;

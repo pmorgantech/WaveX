@@ -13,6 +13,20 @@ versioning and release process.
 
 ### Added
 
+- Boot-time ROM waveform generator for the SRAM debug image (Stage 8b follow-up):
+  `firmware/shared/audio/rom_waveform_generator.hpp` builds the 34 tables with the same
+  algorithm and parameters as `scripts/gen_rom_waveforms.py` (harmonic caps, Lanczos
+  taper, FFT, -1 dBFS peak, round-to-nearest-even int16) from a 48 KB workspace in the
+  debug image's SDRAM block, so `make daisy-debug` / `flash-fast` link again (the baked
+  tables overflowed its `.text`). The persistent QSPI image still bakes the tables. A
+  host test compares every sample of every table with the Python output (bit-exact).
+  Boot-time generation takes about 0.51 s on the device in the debug image (5 ms baked).
+- Audition of a `rom:` sample streams the resident table instead of opening a card file
+  (`MemoryWavStream`, host-tested); the Sample Edit waveform preview already read the
+  resident PCM and is now covered by a HIL check.
+- Debug console `ALLOFF` releases every live key a dead test left pressed
+  (`LiveNoteQueue::ReleaseAllHeld`), host-tested.
+
 - ROM waveforms and the Init sounds (Voice/Preset Stage 8b, roadmap decision 22): sine,
   triangle, saw and square are baked into the Daisy image as band-limited single
   cycles (2048 frames, -1 dBFS; triangle, saw and square in 11 octave zones whose
@@ -410,6 +424,16 @@ versioning and release process.
   Osc 2 pitch and Osc mix modulation destinations.
 
 ### Fixed
+
+- `Voice > Map`: Use Pads / Use Keys switches the view when no Voice is selected, so
+  Actions > New kit (or New keys) is reachable from either mode, as its hint says.
+- `Voice > Env`: the selected envelope (and the Mod slot) now survives a round trip to
+  another tab on the same Voice, as the selected LFO already did.
+- Unloading a `rom:` sample while it is being auditioned is refused (the audition streams
+  from that record's memory), and a failed `rom:` stream read no longer runs the SD card
+  reopen recovery.
+- The Daisy SRAM debug image links again: `make daisy-debug` defaults to `DEBUG_OPT=-Os`
+  (the `-Og` and `-O2` images had been over the 16 KiB heap reserve since 2026-10-06).
 
 - The Daisy's Track binding (`MSG_TRACK_BINDING`) now carries the bound Preset's
   `preset_id` and `preset_revision`. They were always zero, so the frontend's Preset
