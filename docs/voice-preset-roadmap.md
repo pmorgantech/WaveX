@@ -817,12 +817,17 @@ None outstanding as of 2026-10-09.
   `scripts/bench_page_switch.py` on a UI-profile image. Voices and Presets no longer
   repaint every card on each 100 ms tick, but still render for 354 / 275 ms over 3 / 2
   frames, about one per Daisy data reply; batching the replies was not tried. The Voice
-  and Preset tab hosts take about 64 ms to build, of which the grid page is about 30 ms;
-  the host's own share is unprofiled. Sequence > Steps (122 ms to build) still spends
-  about 23 ms on the seven tiles, 32 ms on the grid and 34 ms on the first whole-screen
-  layout. The lock dot a step cell now paints itself is covered by the HIL lock tests
-  but has not been checked in a screenshot, and the LVGL heap saved by 128 fewer
-  objects is unmeasured.
+  and Preset tab hosts take about 64 ms to build: the grid page about 30 ms, the header
+  tab strip about 8 ms and `refreshContext()` about 25 ms. That 25 ms is the new page's
+  first whole-screen layout, forced early by `layoutHeader()` measuring the title
+  (`lv_obj_update_layout()` lays out the whole screen); the header tabs, cursor chips,
+  softkey bar and value tiles force it the same way, so removing one call only moves it.
+  The work is needed before the first frame either way; only moving the header to its
+  own layer would keep its measurements off the content. Sequence > Steps (122 ms to
+  build) still spends about 23 ms on the seven tiles, 32 ms on the grid and 34 ms on the
+  first whole-screen layout. The lock dot a step cell now paints itself is covered by the
+  HIL lock tests but has not been checked in a screenshot, and the LVGL heap saved by
+  128 fewer objects is unmeasured.
 
 ## Deferred
 
