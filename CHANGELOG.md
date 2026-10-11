@@ -234,6 +234,14 @@ versioning and release process.
 
 ### Changed
 
+- The Voices and Presets grids no longer repaint every card every 100 ms:
+  `render()` set each card's background and text colours on every service tick,
+  and LVGL invalidates an object on every style set even when the value is
+  unchanged. New `styleSetBgColor()` / `styleSetTextColor()` (`ui_controls`)
+  compare the local value first; a marked Preset card writes its state line once
+  instead of twice per tick. Page switch on a UI-profile image (median of 5):
+  Voices render 539 -> 354 ms over 3 frames (was 5), Presets 539 -> 275 ms over
+  2 frames and its ack 182 -> 102 ms.
 - No Back softkeys (Stage 7d): Back is the BACK key and the header icon, and
   pops pushed sub-pages without leaving the mode. Slot 0 of a bar is reassigned
   only where a page function needed it: Play -> Perform Pads/Keys, Mixer

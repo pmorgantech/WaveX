@@ -56,6 +56,12 @@ void badgeSetActive(lv_obj_t* badge, bool active);
 /// Compare-before-set for any label. Returns true when the text changed.
 bool labelSet(lv_obj_t* label, const char* text);
 
+/// Compare-before-set for a local LV_PART_MAIN colour. LVGL's own style
+/// setters refresh the style, and so invalidate the object, even when the
+/// value is unchanged.
+void styleSetBgColor(lv_obj_t* obj, lv_color_t color);
+void styleSetTextColor(lv_obj_t* obj, lv_color_t color);
+
 // ---------------------------------------------------------------------------
 // Segmented: three to five options in one well
 // ---------------------------------------------------------------------------

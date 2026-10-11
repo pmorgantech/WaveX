@@ -474,11 +474,11 @@ void UIPoolPage::render() {
         }
         labelSet(c.state, text);
         const bool on = mode_ == Mode::Place && slot == source_;
-        lv_obj_set_style_bg_color(c.card, on ? UI_COLOR_ACCENT : UI_COLOR_CARD, 0);
+        styleSetBgColor(c.card, on ? UI_COLOR_ACCENT : UI_COLOR_CARD);
         const lv_color_t fg = on ? UI_COLOR_ACCENT_FG : UI_COLOR_FG;
-        lv_obj_set_style_text_color(c.name, has ? fg : UI_COLOR_DIMMER, 0);
-        lv_obj_set_style_text_color(c.number, on ? UI_COLOR_ACCENT_FG : UI_COLOR_DIM, 0);
-        lv_obj_set_style_text_color(c.state, on ? UI_COLOR_ACCENT_FG : UI_COLOR_DIM, 0);
+        styleSetTextColor(c.name, has ? fg : UI_COLOR_DIMMER);
+        styleSetTextColor(c.number, on ? UI_COLOR_ACCENT_FG : UI_COLOR_DIM);
+        styleSetTextColor(c.state, on ? UI_COLOR_ACCENT_FG : UI_COLOR_DIM);
         cardSetFocus(c.card, slot == focus_);
     }
     renderInspector();

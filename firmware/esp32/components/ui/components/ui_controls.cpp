@@ -58,6 +58,26 @@ bool labelSet(lv_obj_t* label, const char* text) {
     return true;
 }
 
+namespace {
+void setLocalColor(lv_obj_t* obj, lv_style_prop_t prop, lv_color_t color) {
+    lv_style_value_t value{};
+    if (!obj ||
+        (lv_obj_get_local_style_prop(obj, prop, &value, LV_PART_MAIN) == LV_STYLE_RES_FOUND &&
+         lv_color_eq(value.color, color)))
+        return;
+    value.color = color;
+    lv_obj_set_local_style_prop(obj, prop, value, LV_PART_MAIN);
+}
+}  // namespace
+
+void styleSetBgColor(lv_obj_t* obj, lv_color_t color) {
+    setLocalColor(obj, LV_STYLE_BG_COLOR, color);
+}
+
+void styleSetTextColor(lv_obj_t* obj, lv_color_t color) {
+    setLocalColor(obj, LV_STYLE_TEXT_COLOR, color);
+}
+
 lv_obj_t* cardCreate(lv_obj_t* parent, int x, int y, int w, int h) {
     const UIStyles& s = uiStyles();
     lv_obj_t* card = lv_obj_create(parent);

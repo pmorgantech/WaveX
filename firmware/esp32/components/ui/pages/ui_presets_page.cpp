@@ -469,18 +469,14 @@ void UIPresetsPage::render() {
                 if (entry.tracks & (1u << t))
                     n += std::snprintf(text + n, sizeof(text) - n, " T%u", t + 1u);
         }
-        labelSet(c.state, text);
         const bool on = mode_ == Mode::Export && has && marked(slot);
-        if (on)
-            labelSet(c.state, "MARKED");
-        lv_obj_set_style_bg_color(c.card, on ? UI_COLOR_ACCENT : UI_COLOR_CARD, 0);
-        lv_obj_set_style_text_color(c.name,
-                                    on    ? UI_COLOR_ACCENT_FG
-                                    : has ? UI_COLOR_FG
-                                          : UI_COLOR_DIMMER,
-                                    0);
-        lv_obj_set_style_text_color(c.number, on ? UI_COLOR_ACCENT_FG : UI_COLOR_DIM, 0);
-        lv_obj_set_style_text_color(c.state, on ? UI_COLOR_ACCENT_FG : UI_COLOR_DIM, 0);
+        // One write per tick: setting the counts then "MARKED" would repaint
+        // a marked card every service().
+        labelSet(c.state, on ? "MARKED" : text);
+        styleSetBgColor(c.card, on ? UI_COLOR_ACCENT : UI_COLOR_CARD);
+        styleSetTextColor(c.name, on ? UI_COLOR_ACCENT_FG : has ? UI_COLOR_FG : UI_COLOR_DIMMER);
+        styleSetTextColor(c.number, on ? UI_COLOR_ACCENT_FG : UI_COLOR_DIM);
+        styleSetTextColor(c.state, on ? UI_COLOR_ACCENT_FG : UI_COLOR_DIM);
         cardSetFocus(c.card, slot == focus_);
     }
     renderInspector();
