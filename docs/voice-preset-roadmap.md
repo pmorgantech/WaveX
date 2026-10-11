@@ -672,10 +672,15 @@ None outstanding as of 2026-10-09.
   top with POT, then pages 20 entries at a time to the last entry, and `test_key_map`
   imports through the browser again (`import_voice_by_wire` is gone). Unscheduled: a
   delete op, or newest-first listing, before a real card reaches 500 files.
-- **Pattern swap copy grew.** `SequencerTransport` copies a whole pending
-  Pattern into the active one inside the callback at a swap. Since Stage 4 a
-  Pattern is 56 KiB (was 40 KiB), so that copy is about 40% longer. The cost
-  is unmeasured; it belongs with the roadmap 2.C capacity work.
+- **Pattern swap copy grew (measured 2026-10-11).** A whole-Pattern commit (Pattern
+  launch, Song transition, `ReplacePattern`) copies the 56 KiB pending Pattern into the
+  active one inside the callback; ordinary edits copy only their dirty rows and steps.
+  On the detail-profiling image, 40 launches while playing cost 61,034-65,648 cycles each
+  in `seq_commit` (median about 63,500, 13% of the 480,000-cycle block), and the winning
+  callbacks rose from 4.3-6.9% to 18.4-19.3% of a light load
+  ([callback log](callback-performance-log.md#2026-10-11--whole-pattern-swap-cost);
+  `scripts/bench_pattern_swap.py`). A launch on a heavily loaded block adds that on top,
+  so it stays with the roadmap 2.C capacity work. Not changed; no fix is designed.
 - **Drum hits per tick.** The scheduler emits at most 64 events per tick
   across all Tracks (`kMaxEventsPerTick`). For example, four kit Tracks all
   firing 16 pads on the same tick drop the later hits. This is documented and

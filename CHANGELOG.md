@@ -445,6 +445,8 @@ versioning and release process.
 
 ### Changed (HIL harness)
 
+- `scripts/bench_pattern_swap.py` measures a whole-Pattern swap in the callback on the
+  Daisy detail-profiling image: about 63,500 cycles (13% of a block) per launch.
 - `Esp32.select_file` reaches any entry of a listing up to the Daisy's 500: it sends the
   highlight to the top with POT (the browser ignores ENC), then pages 20 entries at a time,
   searching each page once it has arrived. It used to give up after 200 single Down steps,
