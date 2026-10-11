@@ -345,16 +345,20 @@ class Esp32(Target):
             time.sleep(0.1)
 
     def select_file(self, name, timeout=10.0):
-        """Select an entry as directory pages arrive; never resend Load.
+        """Select a listed entry by name; never resend Load.
 
-        A long listing is read a page at a time as the highlight reaches the
-        end of what is loaded, so a name beyond the first page is not found
-        by SEL until Down has walked there: after a short wait the highlight
-        is stepped down (at most 200 steps) to bring the next page in.
+        A long listing arrives 20 entries at a time, the page holding the
+        highlight, so SEL finds only names on that page. After a short wait
+        the list encoder (POT; the browser ignores ENC) sends the highlight
+        to the top, then on a page at a time (one event carrying 20 detents),
+        searching each page once it has
+        arrived, until the name is found or the highlight stops at the last
+        entry. /wavex/voices grows with every HIL run, so this must reach the
+        end of a listing of any length the Daisy serves (500 entries).
         """
         deadline = time.monotonic() + timeout
-        walk_after = time.monotonic() + 2.0
-        steps = 0
+        jump_after = time.monotonic() + 2.0
+        jump = -500  # to the top first (BROWSE_DIRECTORY_ENTRY_LIMIT)
         while True:
             try:
                 return self.page("SEL", name)
@@ -364,17 +368,25 @@ class Esp32(Target):
                     or time.monotonic() >= deadline
                 ):
                     raise
-            if time.monotonic() >= walk_after and steps < 200:
-                state = self.state()
-                down = self.softkeys(state).get("Down")
-                if down and down[1]:
-                    try:
-                        self.softkey("Down", state)
-                        steps += 1
-                    except TargetError:
-                        pass  # input queue full: try again next pass
-                    deadline = max(deadline, time.monotonic() + 3.0)
-                    time.sleep(0.15)
+            if jump and time.monotonic() >= jump_after:
+                before = self.state().get("sel", "-")
+                try:
+                    self.pot(jump, steps=False)
+                except TargetError:
+                    time.sleep(0.1)
+                    continue  # input queue full: try again
+                # Search a page only once it has arrived: jumping on first
+                # would skip one unsearched.
+                try:
+                    self.wait_state(
+                        timeout=3.0,
+                        sel=lambda sel: sel not in ("-", before),
+                    )
+                    jump = 20
+                except TargetError:
+                    # Already at the top, or on the last entry.
+                    jump = 20 if jump < 0 else 0
+                deadline = max(deadline, time.monotonic() + 3.0)
             time.sleep(0.1)
 
     def softkeys(self, state=None):
@@ -527,33 +539,6 @@ class Esp32(Target):
             return status.startswith("Imported_into_slot") or "ailed" in status
 
         return self.wait_state(timeout=timeout, status=finished)
-
-    def import_voice_by_wire(self, path, slot=128, timeout=30.0):
-        """VOICE_OP_SFZ_LOAD into Voice Pool `slot` (1..128), no browser.
-
-        The same Pool-slot import the Voice browser's Import key sends, for
-        a file the browser cannot list (it shows a bounded window of a long
-        directory, and /wavex/voices grows with every run). Waits until the
-        Voices page shows the slot occupied; the Voice is unassigned.
-        """
-        self.daisy.voice_op(
-            self.daisy.next_request(),
-            2,  # VOICE_OP_SFZ_LOAD
-            slot - 1,
-            path,
-            flags=2,  # VOICE_OP_FLAG_POOL_SLOT
-        )
-        self.open_mode("Voice", "Voices")
-        self.wait_state(poolready=1)
-        deadline = time.monotonic() + timeout
-        while True:
-            self.page("FOCUS", slot)
-            st = self.wait_state(poolfocus=slot)
-            if "Assign..." in self.softkeys(st):
-                return st
-            if time.monotonic() > deadline:
-                raise TargetError(f"esp32: Voice {path} never filled {slot}")
-            time.sleep(0.5)
 
     def assign_voice(self, slot, track):
         """Voice > Voices: Assign... the Voice in `slot` to Track `track`.

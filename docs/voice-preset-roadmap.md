@@ -662,11 +662,16 @@ None outstanding as of 2026-10-09.
   only runs when a Pool slot is chosen); its Track texts and the post-load
   `followCurrentTrack()` are gone. The Daisy keeps the Track-targeted
   `VOICE_OP_SFZ_LOAD`, which HIL tests still send by wire.
-- **The Voice browser lists a bounded window of a long directory.** `/wavex/voices` grows with
-  every HIL run (60+ files); walking Down reaches an end that is not the end of the directory,
-  so the newest file cannot be selected and imported. The HIL helper imports by wire
-  (`VOICE_OP_SFZ_LOAD` with `VOICE_OP_FLAG_POOL_SLOT`) instead. The same paging makes
-  `SEL <name>` miss late entries until Down has walked there (`Esp32.select_file` walks).
+- **A Voice directory past 500 entries hides its newest files.** The Daisy lists a
+  directory in FAT order, which puts new files last, and stops at
+  `BROWSE_DIRECTORY_ENTRY_LIMIT` (500); there is no file delete op, so nothing on the
+  panel or in the harness can trim `/wavex/voices`. Every HIL run adds Voice files (over
+  200 by 2026-10-11). The "bounded window" seen earlier was the harness, not the browser
+  (fixed 2026-10-11): `Esp32.select_file` gave up after 200 single Down steps, and its
+  encoder moves went to ENC, which the browser ignores. It now sends the highlight to the
+  top with POT, then pages 20 entries at a time to the last entry, and `test_key_map`
+  imports through the browser again (`import_voice_by_wire` is gone). Unscheduled: a
+  delete op, or newest-first listing, before a real card reaches 500 files.
 - **Pattern swap copy grew.** `SequencerTransport` copies a whole pending
   Pattern into the active one inside the callback at a swap. Since Stage 4 a
   Pattern is 56 KiB (was 40 KiB), so that copy is about 40% longer. The cost

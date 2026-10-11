@@ -445,6 +445,11 @@ versioning and release process.
 
 ### Changed (HIL harness)
 
+- `Esp32.select_file` reaches any entry of a listing up to the Daisy's 500: it sends the
+  highlight to the top with POT (the browser ignores ENC), then pages 20 entries at a time,
+  searching each page once it has arrived. It used to give up after 200 single Down steps,
+  which `/wavex/voices` (over 200 HIL-saved files) had outgrown. `test_key_map` imports its
+  saved Voice through the browser again; `import_voice_by_wire` is gone.
 - A Voice page widget test walks every object of all six stage pages (bounded, so a
   cycle fails rather than hangs); the Stage 7b scan hang it replaces did not reproduce.
 - HIL suite wall time 31:10 -> 22:48 (163 passed). Daisy console verbs `SOUNDS` (occupied

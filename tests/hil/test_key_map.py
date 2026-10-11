@@ -60,15 +60,13 @@ def open_keys(esp, track):
 def load_saved_voice(esp, name, track, slot=128):
     """Brings the saved Voice file `name` back onto Track `track`.
 
-    The Voice browser only fills an empty Voice Pool slot now. The file goes
-    into `slot` with the same Pool-slot import op the browser's Import key
-    sends (the browser lists only a window of /wavex/voices, which grows with
-    every run); Voice > Voices > Assign... then puts it on the Track (a
-    one-ref bridge Preset), and the Voice editors follow the Track the way
-    they followed a Load.
+    The Voice browser only fills an empty Voice Pool slot now: Voice >
+    Voices > Import... > From file... puts the file into `slot`, then
+    Assign... puts it on the Track (a one-ref bridge Preset), and the Voice
+    editors follow the Track the way they followed a Load.
     """
     esp.perform()
-    esp.import_voice_by_wire(f"0:/wavex/voices/{name}.wxv", slot)
+    esp.import_voice(f"/wavex/voices/{name}.wxv", slot)
     esp.assign_voice(slot, track)
     deadline = time.monotonic() + 15
     while esp.daisy.tracks()[track] == "empty":
