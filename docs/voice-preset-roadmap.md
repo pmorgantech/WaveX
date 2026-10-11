@@ -681,10 +681,11 @@ None outstanding as of 2026-10-09.
   ([callback log](callback-performance-log.md#2026-10-11--whole-pattern-swap-cost);
   `scripts/bench_pattern_swap.py`). A launch on a heavily loaded block adds that on top,
   so it stays with the roadmap 2.C capacity work. Not changed; no fix is designed.
-- **Drum hits per tick.** The scheduler emits at most 64 events per tick
-  across all Tracks (`kMaxEventsPerTick`). For example, four kit Tracks all
-  firing 16 pads on the same tick drop the later hits. This is documented and
-  tested, not raised.
+- **Drum hits per tick (closed 2026-10-11: left as is).** The scheduler emits at most 64
+  events per tick across all Tracks (`kMaxEventsPerTick`); four kit Tracks all firing 16
+  pads on one tick drop the later hits. Not raised: the engine has 8 voice instances
+  (`WAVEX_NUM_VOICE_INSTANCES`), so at most 8 of those hits can sound anyway. A higher cap
+  would only change which 8 survive an overload, at a cost in callback time and SRAM.
 - **Thin AXI SRAM margin.** After Stage 4, AXI SRAM is 3,064 B above the
   linker's 16 KiB heap reserve. Stage 6 must not add AXI statics without
   freeing space first. The SDRAM Project grew from 5.33 MiB to 7.33 MiB per
@@ -816,7 +817,9 @@ None outstanding as of 2026-10-09.
 - **Page-switch render cost (2026-10-11), partly addressed.** Measured with
   `scripts/bench_page_switch.py` on a UI-profile image. Voices and Presets no longer
   repaint every card on each 100 ms tick, but still render for 354 / 275 ms over 3 / 2
-  frames, about one per Daisy data reply; batching the replies was not tried. The Voice
+  frames, about one per Daisy data reply. Batching them was declined (2026-10-11): replies
+  inside one 100 ms tick already share a frame, and merging the rest would hold the grid
+  back about 40 ms, showing an empty page instead of placeholders. The Voice
   and Preset tab hosts take about 64 ms to build: the grid page about 30 ms, the header
   tab strip about 8 ms and `refreshContext()` about 25 ms. That 25 ms is the new page's
   first whole-screen layout, forced early by `layoutHeader()` measuring the title
