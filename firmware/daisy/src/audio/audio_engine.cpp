@@ -5066,9 +5066,12 @@ void SetEditParams(uint16_t sample_id,
         return;
     }
 
+    // Voice ownership does not block an edit: these are non-destructive markers, the
+    // republish below re-prepares every Track that plays the Sample, and held voice
+    // instances keep the trigger parameters they started with. Only a load in flight
+    // (lease) or a recording take protects the record. (Ownership blocks Unload.)
     if (s_recording.Get().ProtectsEdits(sample_id) ||
-        (s_pool && s_pool->Find(sample_id) &&
-         (s_pool->Find(sample_id)->leases || s_pool->Find(sample_id)->voice_owners.Any()))) {
+        (s_pool && s_pool->Find(sample_id) && s_pool->Find(sample_id)->leases)) {
         PushSampleMeta(*info);
         return;
     }

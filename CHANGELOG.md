@@ -425,6 +425,11 @@ versioning and release process.
 
 ### Fixed
 
+- Sample Edit changes (loop, region, fades, gain, channel mode) on a Sample a Voice plays were
+  refused by the Daisy and silently snapped back on the panel: the edit path reused the Unload
+  ownership check (since the Instrument Pool, `3ee0632a`). Edits now apply, and the Tracks that
+  play the Sample are re-prepared; held notes continue with the parameters they started with.
+  Only a load in flight or a recording take still protects a Sample.
 - HIL harness: the ESP32 console's `TAP` now answers only after the synthetic touch indev has
   consumed the tap (`touch_wait_drained` in `firmware/esp32/main/ui_console.cpp`). It acked at
   enqueue time, so a following `MODE` verb could change the page first and the click landed on

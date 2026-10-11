@@ -789,16 +789,13 @@ None outstanding as of 2026-10-09.
   ring and the Daisy treats a successful `LinkSend` as delivery. Options: ESP32 RX
   servicing under UI load (the FIFO is 3 ms deep at 4 Mbaud), or a probe/load status the
   ESP32 can re-ask. Same loss can hit a Voice load result; the harness only waits it out.
-- **HIL: `test_stereo_channels` held-note tests fail after Voice edits (open, 4 tests).**
-  `test_mono_toggle_preserves_held_stereo_cost_until_next_note` (voices 4 -> 0 after the Osc
-  MONO toggle by UI), `test_project_pan_gain_mute_and_mono_revert_reach_held_audio` and
-  `test_solo_preserves_manual_mute_edits_while_soloed` (meters read 0 after Apply on
-  Voice > Osc, note held) and `test_sample_channel_selection_updates_audition_and_next_note_budget`
-  (`channelmode` never reaches the wanted value). The wire-driven tests in the file pass, so the
-  Voice-edit path is the suspect: a Voice edit or Apply under the Preset model may stop the
-  held voice instances where the Instrument model kept them (these tests assert exactly that
-  they survive). Not triaged: either the firmware regressed or the model changed on purpose
-  and the assertions are obsolete; decide from `AwaitVoiceStop` and the Apply path.
+- **HIL: `test_stereo_channels` held-note tests (resolved 2026-10-11).** Not a Voice-edit
+  regression: held instances survive edits and Apply (host test
+  `VoiceEditAndApplyKeepHeldInstancesAndTheirChannelCost`). The Daisy refused
+  `MSG_SAMPLE_EDIT_SET` for any Sample a Voice owns, a check copied from Unload in `3ee0632a`,
+  so the fixture's loop edit after the Track bind was dropped and held notes ran out. On the
+  panel, loop, region and channel-mode edits on a Sample in use silently snapped back. Edits
+  are now refused only for a load in flight or a recording take.
 - **HIL harness additions (2026-10-10).** The ESP32 console gained `VOICE n`
   (Track binding's Voice slot / id) and `SESSION` (Daisy boot nonce) in
   `firmware/esp32/main/ui_console.cpp`; resident sample edits are dropped by the

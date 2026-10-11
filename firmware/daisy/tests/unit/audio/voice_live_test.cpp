@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include "audio/live_note_runtime.hpp"
 #include "audio/parameter_locks.hpp"
 #include "audio/sequencer_voice_map.hpp"
 #include "audio/voice.hpp"
@@ -211,6 +212,92 @@ TEST_F(VoiceLiveTest, MonoChangesNextNotesAndRevertsWithoutReallocatingHeldNotes
 }
 
 }  // namespace
+
+// The engine's republish path for a Voice edit or Apply: the Voice's Tracks get a new
+// prepared map and live params while their notes are still held. Neither may retire a
+// held voice instance or change the channels it reserves; only the next note sees the
+// edit (voice-model.md: held notes continue through live edits).
+TEST_F(VoiceLiveTest, VoiceEditAndApplyKeepHeldInstancesAndTheirChannelCost) {
+    ref.channels = 2;
+    ref.frames = pcm.size() / 2;
+    zone.key_lo = 0;
+    zone.key_hi = 127;
+    ins.osc.zones[0] = zone;
+    SampleResolver resolver{&ref, [](const void* context, uint16_t) {
+                                return *static_cast<const SampleRef*>(context);
+                            }};
+    constexpr uint8_t kTracks = 6;
+    SequencerVoiceMap map;
+    const auto republish = [&] {
+        for (uint8_t track = 0; track < kTracks; ++track)
+            ASSERT_TRUE(TestSupport::PrepareOneRef(map, track, ins, resolver));
+    };
+    republish();
+    LiveNoteRuntime notes;
+    LiveNoteProducerState producer;
+    notes.Init(producer);
+    for (uint8_t track = 0; track < 4; ++track)
+        ASSERT_TRUE(notes.Press(0, 60 + track, 100, static_cast<uint16_t>(1u << track)));
+    ASSERT_TRUE(notes.Drain(&map, vm));
+    ASSERT_EQ(vm.ActiveVoiceCount(), 4);
+    ASSERT_EQ(vm.ActiveChannelCount(), 8);
+    Render();
+    struct Held {
+        uint64_t group;
+        uint32_t age;
+        uint8_t channels, track;
+    };
+    std::array<Held, 4> held{};
+    for (uint8_t i = 0; i < 4; ++i) {
+        const auto& v = vm.GetVoiceInstance(i);
+        held[i] = {v.group_id, v.age, v.render_channels, v.track};
+        ASSERT_FALSE(v.IsFree());
+    }
+    const auto expect_held = [&] {
+        for (uint8_t i = 0; i < 4; ++i) {
+            const auto& v = vm.GetVoiceInstance(i);
+            EXPECT_FALSE(v.IsFree()) << "instance " << int(i);
+            EXPECT_EQ(v.group_id, held[i].group);
+            EXPECT_EQ(v.age, held[i].age);
+            EXPECT_EQ(v.render_channels, held[i].channels);
+            EXPECT_EQ(v.track, held[i].track);
+        }
+        EXPECT_EQ(vm.ActiveVoiceCount(), 4);
+        EXPECT_EQ(vm.ActiveChannelCount(), 8);
+    };
+    // The Osc MONO toggle: preview, then Apply (the same republish plus live params).
+    VoiceSoundUndo undo;
+    undo.Capture(ins);
+    ins.osc.mono = true;
+    ins.filter.cutoff_hz = 1234;
+    for (int pass = 0; pass < 2; ++pass) {  // preview, then Apply republishing again
+        republish();
+        for (uint8_t track = 0; track < kTracks; ++track)
+            Live(track);
+        notes.Drain(&map, vm);
+        Render();
+        expect_held();
+    }
+    // Only notes struck afterwards read the edit: Mono costs one channel. The budget
+    // (8) steals one whole held stereo note for the first, and fits the second.
+    ASSERT_TRUE(notes.Press(0, 64, 100, 1u << 4));
+    notes.Drain(&map, vm);
+    EXPECT_EQ(vm.ActiveVoiceCount(), 4);
+    EXPECT_EQ(vm.ActiveChannelCount(), 7);
+    ASSERT_TRUE(notes.Press(0, 65, 100, 1u << 5));
+    notes.Drain(&map, vm);
+    EXPECT_EQ(vm.ActiveVoiceCount(), 5);
+    EXPECT_EQ(vm.ActiveChannelCount(), 8);
+    // Revert republishes once more; the held notes still play.
+    ASSERT_TRUE(undo.Revert(ins));
+    republish();
+    for (uint8_t track = 0; track < kTracks; ++track)
+        Live(track);
+    notes.Drain(&map, vm);
+    Render();
+    EXPECT_EQ(vm.ActiveVoiceCount(), 5);
+    EXPECT_EQ(vm.ActiveChannelCount(), 8);
+}
 
 TEST_F(VoiceLiveTest, FilterModeFollowsOnlyItsVoiceAndRevertPreservesCursor) {
     using Mode = SvfFilter::Mode;

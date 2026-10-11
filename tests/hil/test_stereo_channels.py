@@ -107,6 +107,14 @@ def stereo_sample(esp32, daisy):
             "<HBBhIIIIHHx", sid, 1, 0, 0, start, end, start, end, 0, 0
         ),  # noqa: E501
     )
+    # The Track already plays the Sample (its Quick Voice owns it); the
+    # non-destructive edit must still apply, or held notes run out of audio.
+    edited = daisy.cmd("SAMPLE", sid)
+    assert (edited["loop"], edited["start"], edited["end"]) == (
+        "1",
+        str(start),
+        str(end),
+    ), edited
     # Keep the fixture resident across WXI replacement when selected alone.
     daisy.bind_track(15, sid)
     yield sid
@@ -227,6 +235,9 @@ def test_project_pan_gain_mute_and_mono_revert_reach_held_audio(
     esp.open_mode("Voice", "Osc")
     esp.wait_state(oscready=1, oscmono=0)
     esp.key("SHIFT")
+    # The wire edit above left the sound dirty; Apply enables once the page
+    # has read that back (softkeys refresh after the readback, not the tap).
+    esp.wait_state(shift=1, editdirty=1)
     esp.softkey("Apply")
     esp.wait_state(editdirty=0, shift=0)
     daisy.note(0, 60)
