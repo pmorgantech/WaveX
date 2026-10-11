@@ -466,6 +466,10 @@ versioning and release process.
 
 ### Fixed
 
+- Serial screenshot capture accepts complete ESP-IDF log records interleaved with
+  the image dump, preventing periodic system-status logs from breaking HIL
+  screenshots. The harness bounds the payload by its declared length and rejects
+  malformed base64, nested frames, length mismatches and CRC mismatches.
 - ESP32 inter-MCU UART lost bytes while the display redrew (UART_FIFO_OVF). The
   cache-to-memory `esp_cache_msync()` of each LVGL area ran with interrupts off for longer
   than the 128-byte RX FIFO lasts at 4 Mbaud. It now runs in 8 KiB chunks

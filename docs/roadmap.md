@@ -168,6 +168,9 @@ subject to the callback checkpoint:
    inspect the demonstrated TX-signal/SD coupling electrically. Preserve the
    failing write shape and verify electrical behavior under the same load;
    passing isolated/silent-callback probes do not close loaded SD acceptance.
+   Inspect the card read-only and resolve fresh-boot Voice/Pattern persistence
+   failures (HV-001k), then require a green full HIL run before the
+   `feature/voice-preset` merge and dependent branch re-ports.
    Complete arpeggiator physical MIDI-clock alignment, generated
    note recording, persistence and pressure checks (HV-031). Add admission-controlled concurrent
    streamed voices; the current SD/ring path is singleton-only.
@@ -449,6 +452,8 @@ and experiment evidence live in the [changelog](../CHANGELOG.md),
   FS/HS class reconfiguration and unavailable/saturated optional trace. Retain
   the dropped-console-byte setup failures from the selected DP-004/DP-007
   screens; successful retries do not establish loss-free operation.
+  Investigate missing screenshot payload lines and repeat HV-021a after the
+  status-log parser fix.
 - **UART interruption — HV-034:** measure full-size RX bursts and the complete
   IRQ-disabled interval, ISR-entry delay and end-to-output completion. The
   measured short handoff body does not qualify those larger intervals.

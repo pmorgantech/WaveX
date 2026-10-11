@@ -107,7 +107,7 @@ Use Passed or Failed after recording the corresponding evidence.
 | HV-018 | 8-inch display bring-up | Partial | RGB565 restored visible UI, confirmed by user 2026-09-18; touch/brightness/load checks remain open |
 | HV-019 | Note-group allocation policy | Partial | Batched 16-Track/four-layer pressure passes; final-image mixed-channel soak, held-key behavior and saved controls remain open |
 | HV-020 | Complete kit and pad-pattern workflow | Partial | Full 16-pad WXI/Pattern HIL passes; listening, reboot and failure recovery remain open |
-| HV-021 | USB console and Daisy RTT | Partial; RTT integrity failed | ESP32 USB console passes; Daisy USB retained pending a reliable RTT probe/readout and active-audio soak |
+| HV-021 | USB console and Daisy RTT | Partial; screenshot and RTT integrity failed | ESP32 screenshot payload loss needs isolation; Daisy USB retained pending a reliable RTT probe/readout and active-audio soak |
 | HV-022 | Peer restart and browse delivery | Passed (listed cases) | Six isolated restarts, full listings, and early-selection/load regression pass; uncorrelated overlapping browse requests remain outside this check |
 | HV-023 | Stream read recovery cursor | Pending | Absolute retry-position fix implemented; injected SD read failure and latency checks unrun |
 | HV-024 | Melodic lanes, gates and recording | Partial pass | Lane/record/Pattern HIL and rendering checks pass; physical MIDI, audio capture and extended capacity remain open |
@@ -158,6 +158,52 @@ relevant numbered entry before running an item that it does not yet cover.
 **Setup:** both updated images, disposable card containing recognizable test
 files, second card for replacement checks, serial logs and the physical panel.
 **Behavior:** [card maintenance](features/inter-mcu-protocol.md#card-maintenance).
+
+### 2026-10-11 — Voice/Pattern persistence blocks integration
+
+The handoff reports an earlier full HIL run at `45cb6cd4` with **166 passed,
+3 skipped in 23:46**. Later completed logs show:
+
+| Run / evidence | Result | Provenance |
+|---|---|---|
+| Run 1, `/tmp/fh_hil.log` | 27 failed, 77 passed, 3 skipped, 62 errors, 1 deselected; 1,261.54 s | Counts observed; the handoff reports an SD write fault followed by Daisy DFU entry and loss of its console port. |
+| Run 2, `/tmp/rc_hil.log`, `f90adb8b` | 24 failed, 142 passed, 3 skipped, 1 deselected; 1,702.65 s (28:22) | Exit 1; wall time 1,703 s. |
+
+The firmware tree is identical to `1cd8805c`; the handoff identifies both
+flashed normal images as that build. No image was reflashed during this triage.
+The ESP32 boot ELF SHA-256 prefix `5c60be385` matches the current ELF; the Daisy
+flash identity was not independently read back.
+
+After confirmed ESP32 `make esp32-reset` and Daisy OpenOCD resets, both selected
+probes still failed in **82.75 s** (real **82.88 s**):
+
+- `tests/hil/test_instrument_file.py::test_a_new_instrument_is_named_and_saved_before_it_has_a_zone`
+- `tests/hil/test_pattern_files.py::test_pattern_files_preserve_hidden_steps_tempo_and_track_instruments`
+
+Voice waited 60 s without a `WXV_SAVE` success; full-run Voice readbacks returned
+`VOICE_ERROR_IO (8)`. Pattern reported `op=1 phase=3 error=5 fatfs=4`. Source inspection
+localizes this `FR_NO_FILE` result to the final temporary-file rename after
+write/close; that does not establish why the file was missing. The retained
+SDIO fault record had `valid=0` before reset and after these probes. `SDIO INFO`
+identified CID `03534453:4b363447:8061e321:c2016908`.
+
+Selected Bank, Project, recording and SD probe tests passed in the full run, so
+the failure does not affect every SD operation. Rebooting both boards did not
+cure Voice/Pattern persistence. Directory corruption and free space remain
+unverified; card access is the current blocker, not a confirmed root cause.
+Evidence: `logs/hil-triage-20261011/`, including `post-probe/`, and
+`logs/hil-20261011-191809.log`, `logs/hil-20261011-194803.log`.
+
+- [ ] **001k — Fresh-boot Voice/Pattern persistence:** move the card to a
+  reader, preserve a backup, and inspect free space and the filesystem
+  read-only. Any repair, pruning or formatting requires explicit user approval.
+  Restore the card, reboot both boards, and rerun the two named probes above.
+  Then rerun the original full HIL selection with the screenshot gallery
+  deselected, retaining skip reasons, counts and wall time. **Pass:** zero
+  failures and errors before merging `feature/voice-preset`. The merge and
+  subsequent branch rewrites remain gated; `feat/esp32-p4-core` and
+  `feat/rt1176-backend` were neither rewritten nor pushed during triage. Earlier
+  physical, recovery and capacity gates remain open.
 
 **2026-09-18 failure report:** the user observed "Card preparation failed"
 after requesting a format. `logs/daisy.log` shows an inserted 7,497 MiB card
@@ -3628,7 +3674,21 @@ reboot/failure recovery and the complete Phase 2 gate remain open.
 (firmware V2J29S7), devcontainer, both serial loggers. Save normal images;
 build the optional RTT QSPI image using the pinned source in `logging.md`.
 
-- [x] **021a — ESP32 console:** Resolve the native USB port, flash with a
+**2026-10-11 screenshot integrity:** the full-run ROM screenshot failed when a
+periodic IDF status message entered its base64 payload. The capture script now
+ignores only recognized complete log records; strict base64, length, CRC and
+nested-frame checks remain. Eleven container unit tests and offline replay of
+the unchanged frame pass (1280×800, 122,787 bytes, CRC `ec2985a9`). The live
+ROM-only retest still failed: **1 failed in 24.66 s** (real **24.79 s**). Its raw
+log already lacks 396 decoded bytes, equivalent to six 88-character base64
+lines: declared length 121,251, actual 120,855, with no interleaved logs. The
+cause is upstream of the parser and remains unisolated. Evidence:
+`logs/hil-triage-20261011/rom-screenshot/` and
+`logs/hil-20261011-195032.log`. Reopen 021a while retaining its historical passes;
+repeat capture integrity and console/reconnect checks before closing it. These
+checks do not establish physical rendering or listening acceptance.
+
+- [ ] **021a — ESP32 console:** Resolve the native USB port, flash with a
   managed logger running, then run `tests/hil/test_console.py`. Capture and
   decode the same main-menu screenshot over bridge UART and native USB.
   **Pass:** Commands, logs and CRC-checked screenshots work; logger resumes
