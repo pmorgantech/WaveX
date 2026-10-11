@@ -73,39 +73,49 @@ def test_oscillator_edit_revision_and_wxi_recall(daisy, sequence_samples):
     daisy.note(1, 60)
     daisy.wait_state(voices=1)
     name = "HIL osc " + str(int(time.time()))
-    _instrument(daisy, 810001, 4, name)
+    _instrument(daisy, daisy.next_request(), 4, name)
     _wait_new(daisy, 0, name)
-    _instrument(daisy, 810002, 7, sample=a)
-    primary = _wait_osc(daisy, 0, completed=810002, zones=1, error=0)
-    _osc(daisy, 810004, int(primary["revision"]), 1)
+    request = daisy.next_request()
+    _instrument(daisy, request, 7, sample=a)
+    primary = _wait_osc(daisy, 0, completed=request, zones=1, error=0)
+    request = daisy.next_request()
+    _osc(daisy, request, int(primary["revision"]), 1)
     edited = _wait_osc(
         daisy,
         0,
-        completed=810004,
+        completed=request,
         error=0,
         level=750,
         coarse=12,
         fine=-25,
     )
     # Duplicate delivery cannot apply an edit twice or advance the revision.
-    _osc(daisy, 810004, int(primary["revision"]), 1)
+    _osc(daisy, request, int(primary["revision"]), 1)
     assert daisy.cmd("OSC", 0)["revision"] == edited["revision"]
     # A stale revision is rejected and leaves the settings untouched.
-    _osc(daisy, 810005, int(primary["revision"]), 1)
-    stale = _wait_osc(daisy, 0, completed=810005, error=1)
+    request = daisy.next_request()
+    _osc(daisy, request, int(primary["revision"]), 1)
+    stale = _wait_osc(daisy, 0, completed=request, error=1)
     assert stale["coarse"] == "12"
     # Replacing the sample keeps Track 1's voice.
-    _instrument(daisy, 810006, 7, sample=b)
-    _wait_osc(daisy, 0, completed=810006, zones=1, error=0)
+    request = daisy.next_request()
+    _instrument(daisy, request, 7, sample=b)
+    _wait_osc(daisy, 0, completed=request, zones=1, error=0)
     assert set(daisy.samples()) == {a, b}
     daisy.wait_state(voices=1)
     daisy.note(0, GM_PAD_FIRST_NOTE)  # Track 0 holds a kit: pad 1
     daisy.wait_state(voices=2)
-    _instrument(daisy, 810007, 5, name)
-    _wait_osc(daisy, 0, completed=810007, busy=0, error=0)
+    request = daisy.next_request()
+    _instrument(daisy, request, 5, name)
+    _wait_osc(daisy, 0, completed=request, busy=0, error=0)
     daisy.bind_track(0, 0)
     daisy.wait_state(voices=1)
-    _instrument(daisy, 810008, 2, "0:/wavex/voices/" + name + ".wxv")
+    _instrument(
+        daisy,
+        daisy.next_request(),
+        2,
+        "0:/wavex/voices/" + name + ".wxv",
+    )
     _wait_osc(daisy, 0, valid=1, busy=0, zones=1, fine=-25)
     daisy.note(0, GM_PAD_FIRST_NOTE)
     daisy.wait_state(voices=2)
@@ -128,10 +138,11 @@ def test_touch_oscillator_preview_revert_and_track_entry_preserve_instrument(
     loaded = _load_and_wait(esp)
     assert int(loaded["lastid"]) > 0
     name = "HIL osc UI " + str(int(time.time()))
-    _instrument(daisy, 820001, 4, name)
+    _instrument(daisy, daisy.next_request(), 4, name)
     _wait_new(daisy, 0, name)
-    _instrument(daisy, 820002, 7, sample=a)
-    before = _wait_osc(daisy, 0, completed=820002, zones=1, error=0)
+    request = daisy.next_request()
+    _instrument(daisy, request, 7, sample=a)
+    before = _wait_osc(daisy, 0, completed=request, zones=1, error=0)
     esp.perform()
     esp.track(0)
     esp.open_mode("Voice", "Osc")

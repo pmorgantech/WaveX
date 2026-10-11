@@ -249,7 +249,12 @@ def test_key_map_ranges_and_wxi_recall(esp32, daisy, sequence_samples):
     daisy.expect_log(rf"WXV_SAVE: wrote '[^']*{name}\.wxv'", timeout=20)
     esp.perform()
     daisy.bind_track(0, 0)
-    _instrument(daisy, 840001, 2, "0:/wavex/voices/" + name + ".wxv")
+    _instrument(
+        daisy,
+        daisy.next_request(),
+        2,
+        "0:/wavex/voices/" + name + ".wxv",
+    )
     _wait_osc(daisy, 0, valid=1, busy=0, zones=1)
     open_keys(esp, 0)
     esp.wait_state(keyready=1, keysample=a, keylo=48, keyhi=60)

@@ -117,15 +117,16 @@ def test_project_round_trip_and_failed_load_preserves_session(
     _loop(daisy, sample)
     daisy.bind_track(0, sample)
     state = daisy.cmd("LFO", 0, 0)
+    request = daisy.next_request()
     _lfo(
         daisy,
-        890001,
+        request,
         int(state["revision"]),
         0,
         (4, 8, 0, 1, 0.01, 0.125, 0.75),
     )
     lfo = daisy.cmd("LFO", 0, 0)
-    assert lfo["error"] == "0" and lfo["completed"] == "890001"
+    assert lfo["error"] == "0" and lfo["completed"] == str(request)
     assert lfo["rate"] == "10" and lfo["sync"] == "8"
 
     _track(esp, 1, trackloaded=1)

@@ -45,7 +45,7 @@ def test_held_note_hears_preview_apply_and_revert(  # noqa: E501
     esp32, daisy, sequence_samples
 ):
     esp = esp32
-    _instrument(daisy, 890001, 9, "HIL live sound")
+    _instrument(daisy, daisy.next_request(), 9, "HIL live sound")
     _wait_new(daisy, 0, "HIL live sound")
     daisy.bind_track(0, sequence_samples[0])
     _wait_osc(daisy, 0, busy=0, valid=1, zones=1)

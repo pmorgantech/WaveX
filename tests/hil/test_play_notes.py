@@ -26,8 +26,7 @@ def test_play_touch_latch_transpose_and_exit_release_notes(
     # pass just because a one-shot finished. These coordinates were verified
     # against the fixed 1280x720 Play layout on the bench; assumed unchanged
     # by the Stage 7d header strip (re-verify on hardware).
-    # A request id the Daisy has finished is dropped: one per case.
-    _instrument(daisy, 896101 + (view == "Keys"), 9, "HIL Play touch")
+    _instrument(daisy, daisy.next_request(), 9, "HIL Play touch")
     _wait_new(daisy, 0, "HIL Play touch")
     daisy.bind_track(0, sequence_samples[0])
     _wait_osc(daisy, 0, busy=0, valid=1, zones=1)

@@ -705,7 +705,11 @@ class Daisy(Target):
     MSG_PROJECT_OP = 0x4E
     PROJECT_CLEAR_SOUNDS = 5
     PROJECT_DISCARD_CHANGES = 1
-    _clear_ids = iter(range(0x5A000000, 0x5AFFFFFF))
+    # Seeded from the clock like next_request(): the Daisy drops a Project op
+    # whose id equals the last one it finished, and a fixed seed would repeat
+    # it in every fresh pytest process.
+    _clear_base = 0x5A000000 + int(time.time()) % 0xF0000 * 16
+    _clear_ids = iter(range(_clear_base, 0x5AFFFFFF))
 
     def clear_all_sounds(self, discard=True):
         """Sends PROJECT_CLEAR_SOUNDS; returns its request id.

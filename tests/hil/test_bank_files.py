@@ -161,7 +161,7 @@ def test_bank_save_import_copy_and_failure_isolation(
     daisy.bind_track(1, sample)
     state = daisy.cmd("LFO", 0, 0)
     values = (4, 8, 0, 1, 0.01, 0.125, 0.75)
-    _lfo(daisy, 891001, int(state["revision"]), 0, values)
+    _lfo(daisy, daisy.next_request(), int(state["revision"]), 0, values)
     _track(esp, 1, trackloaded=1)
     esp.page_retry("MIDI", 3)
     esp.wait_state(trackready=1, midiin=3)

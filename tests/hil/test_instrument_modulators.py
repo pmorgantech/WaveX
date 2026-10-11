@@ -38,26 +38,49 @@ def test_instrument_envelope_three_and_matrix_survive_wxi_recall(
     before = daisy.cmd("ENV", 0, 2)
     envelope = (0.125, 0.25, 0.5, 0.25)
     slot = (16, 3, -25000, 0, 0)
-    _edit(daisy, 850001, int(before["revision"]), 1, 2, envelope, slot)
+    request = daisy.next_request()
+    _edit(daisy, request, int(before["revision"]), 1, 2, envelope, slot)
     applied = daisy.cmd("ENV", 0, 2)
-    assert applied["completed"] == "850001"
+    assert applied["completed"] == str(request)
     assert applied["error"] == "0"
     assert applied["attack"] == "125"
     assert applied["sustain"] == "500"
-    _edit(daisy, 850001, int(before["revision"]), 1, 2, envelope, slot)
+    _edit(daisy, request, int(before["revision"]), 1, 2, envelope, slot)
     assert daisy.cmd("ENV", 0, 2)["revision"] == applied["revision"]
-    _edit(daisy, 850002, int(before["revision"]), 2, 7, envelope, slot)
+    _edit(
+        daisy,
+        daisy.next_request(),
+        int(before["revision"]),
+        2,
+        7,
+        envelope,
+        slot,
+    )
     assert daisy.cmd("MOD", 0, 7)["error"] == "1"
-    _edit(daisy, 850003, int(applied["revision"]), 2, 7, envelope, slot)
+    _edit(
+        daisy,
+        daisy.next_request(),
+        int(applied["revision"]),
+        2,
+        7,
+        envelope,
+        slot,
+    )
     route = daisy.cmd("MOD", 0, 7)
     assert route["source"] == "16"
     assert route["depth"] == "-25000"
     assert route["error"] == "0"
     name = "HIL envs " + str(int(time.time()))
-    _instrument(daisy, 850004, 5, name)
-    _wait_osc(daisy, 0, busy=0, completed=850004, error=0)
+    request = daisy.next_request()
+    _instrument(daisy, request, 5, name)
+    _wait_osc(daisy, 0, busy=0, completed=request, error=0)
     daisy.bind_track(0, 0)
-    _instrument(daisy, 850005, 2, "0:/wavex/voices/" + name + ".wxv")
+    _instrument(
+        daisy,
+        daisy.next_request(),
+        2,
+        "0:/wavex/voices/" + name + ".wxv",
+    )
     _wait_osc(daisy, 0, busy=0, valid=1, zones=1)
     assert daisy.cmd("ENV", 0, 2)["attack"] == "125"
     assert daisy.cmd("ENV", 0, 2)["release"] == "250"
@@ -72,10 +95,11 @@ def test_touch_sound_previews_apply_revert_and_recall(  # noqa: E501
     esp = esp32
     # Binding a bare sample retains the Track's editable Instrument settings.
     # Create an Instrument so this test is repeatable without rebooting.
-    _instrument(daisy, 852001, 4, "HIL mod UI fresh")
+    _instrument(daisy, daisy.next_request(), 4, "HIL mod UI fresh")
     _wait_new(daisy, 0, "HIL mod UI fresh")
-    _instrument(daisy, 852002, 7, sample=sequence_samples[0])
-    _wait_osc(daisy, 0, completed=852002, error=0, zones=1)
+    request = daisy.next_request()
+    _instrument(daisy, request, 7, sample=sequence_samples[0])
+    _wait_osc(daisy, 0, completed=request, error=0, zones=1)
     esp.perform()
     esp.track(0)
     esp.open_mode("Voice", "Env")
@@ -180,12 +204,18 @@ def test_touch_sound_previews_apply_revert_and_recall(  # noqa: E501
     esp.page("LEVEL", 650)
     esp.wait_state(editdirty=1, editpending=0, instgain=650)
     name = "HIL env UI " + str(int(time.time()))
-    _instrument(daisy, 851001, 5, name)
-    _wait_osc(daisy, 0, busy=0, completed=851001, error=0)
+    request = daisy.next_request()
+    _instrument(daisy, request, 5, name)
+    _wait_osc(daisy, 0, busy=0, completed=request, error=0)
     assert daisy.cmd("EDIT", 0)["dirty"] == "0"
     esp.perform()
     daisy.bind_track(0, 0)
-    _instrument(daisy, 851002, 2, "0:/wavex/voices/" + name + ".wxv")
+    _instrument(
+        daisy,
+        daisy.next_request(),
+        2,
+        "0:/wavex/voices/" + name + ".wxv",
+    )
     _wait_osc(daisy, 0, busy=0, valid=1, zones=1)
     esp.open_mode("Voice", "Env")
     esp.wait_state(modready=1)
@@ -208,7 +238,7 @@ def test_midi_expression_routes_by_track_and_resets(  # noqa: E501
     from test_sequencer_solo import _peak
 
     esp = esp32
-    _instrument(daisy, 853001, 9, "HIL MIDI expression")
+    _instrument(daisy, daisy.next_request(), 9, "HIL MIDI expression")
     _wait_new(daisy, 0, "HIL MIDI expression")
     daisy.bind_track(0, sequence_samples[0])
     _wait_osc(daisy, 0, busy=0, valid=1, zones=1)
@@ -279,10 +309,11 @@ def test_midi_expression_routes_by_track_and_resets(  # noqa: E501
 @pytest.mark.sdcard
 def test_extended_destinations_apply_revert(esp32, daisy, sequence_samples):
     esp = esp32
-    _instrument(daisy, 854001, 4, "HIL extended modulation")
+    _instrument(daisy, daisy.next_request(), 4, "HIL extended modulation")
     _wait_new(daisy, 0, "HIL extended modulation")
-    _instrument(daisy, 854002, 7, sample=sequence_samples[0])
-    _wait_osc(daisy, 0, completed=854002, error=0, zones=1)
+    request = daisy.next_request()
+    _instrument(daisy, request, 7, sample=sequence_samples[0])
+    _wait_osc(daisy, 0, completed=request, error=0, zones=1)
     esp.perform()
     esp.track(0)
     esp.open_mode("Voice", "Mod")

@@ -34,9 +34,10 @@ def test_two_voice_lfos_survive_wxi_recall(daisy, sequence_samples):
     daisy.bind_track(0, sequence_samples[0])
     before = daisy.cmd("LFO", 0, 1)
     values = (4, 0, 0, 1, 100.0, 0.125, 0.75)
-    _lfo(daisy, 880001, int(before["revision"]), 1, values)
+    request = daisy.next_request()
+    _lfo(daisy, request, int(before["revision"]), 1, values)
     edited = daisy.cmd("LFO", 0, 1)
-    assert edited["completed"] == "880001" and edited["error"] == "0"
+    assert edited["completed"] == str(request) and edited["error"] == "0"
     for key, value in {
         "wave": 4,
         "sync": 0,
@@ -47,20 +48,30 @@ def test_two_voice_lfos_survive_wxi_recall(daisy, sequence_samples):
         "fade": 750,
     }.items():
         assert edited[key] == str(value)
-    _lfo(daisy, 880001, int(before["revision"]), 1, values)
+    _lfo(daisy, request, int(before["revision"]), 1, values)
     assert daisy.cmd("LFO", 0, 1)["revision"] == edited["revision"]
-    _lfo(daisy, 880002, int(before["revision"]), 0, values)
+    _lfo(daisy, daisy.next_request(), int(before["revision"]), 0, values)
     assert daisy.cmd("LFO", 0, 0)["error"] == "1"
     _lfo(  # noqa: E501
-        daisy, 880003, int(edited["revision"]), 0, (0, 8, 1, 0, 0.01, 0.0, 0.2)
+        daisy,
+        daisy.next_request(),
+        int(edited["revision"]),
+        0,
+        (0, 8, 1, 0, 0.01, 0.0, 0.2),
     )
     assert daisy.cmd("LFO", 0, 0)["sync"] == "8"
     assert daisy.cmd("LFO", 0, 0)["rate"] == "10"
     name = "HIL LFO " + str(int(time.time()))
-    _instrument(daisy, 880004, 5, name)
-    _wait_osc(daisy, 0, busy=0, completed=880004, error=0)
+    request = daisy.next_request()
+    _instrument(daisy, request, 5, name)
+    _wait_osc(daisy, 0, busy=0, completed=request, error=0)
     daisy.bind_track(0, 0)
-    _instrument(daisy, 880005, 2, "0:/wavex/voices/" + name + ".wxv")
+    _instrument(
+        daisy,
+        daisy.next_request(),
+        2,
+        "0:/wavex/voices/" + name + ".wxv",
+    )
     _wait_osc(daisy, 0, busy=0, valid=1, zones=1)
     restored = daisy.cmd("LFO", 0, 1)
     for key in (
@@ -83,10 +94,11 @@ def test_touch_lfo_preview_apply_revert_and_save(  # noqa: E501
     esp32, daisy, sequence_samples
 ):
     esp = esp32
-    _instrument(daisy, 881001, 4, "HIL LFO UI")
+    _instrument(daisy, daisy.next_request(), 4, "HIL LFO UI")
     _wait_new(daisy, 0, "HIL LFO UI")
-    _instrument(daisy, 881002, 7, sample=sequence_samples[0])
-    _wait_osc(daisy, 0, completed=881002, error=0, zones=1)
+    request = daisy.next_request()
+    _instrument(daisy, request, 7, sample=sequence_samples[0])
+    _wait_osc(daisy, 0, completed=request, error=0, zones=1)
     esp.perform()
     esp.track(0)
     esp.open_mode("Voice", "LFO")
@@ -141,12 +153,18 @@ def test_touch_lfo_preview_apply_revert_and_save(  # noqa: E501
         lfodirty=0, lfopending=0, editdirty=1, editpending=0, rate=3000
     )
     name = "HIL LFO UI " + str(int(time.time()))
-    _instrument(daisy, 881003, 5, name)
-    _wait_osc(daisy, 0, completed=881003, busy=0, error=0)
+    request = daisy.next_request()
+    _instrument(daisy, request, 5, name)
+    _wait_osc(daisy, 0, completed=request, busy=0, error=0)
     assert daisy.cmd("EDIT", 0)["dirty"] == "0"
     esp.perform()
     daisy.bind_track(0, 0)
-    _instrument(daisy, 881004, 2, "0:/wavex/voices/" + name + ".wxv")
+    _instrument(
+        daisy,
+        daisy.next_request(),
+        2,
+        "0:/wavex/voices/" + name + ".wxv",
+    )
     _wait_osc(daisy, 0, busy=0, valid=1, zones=1)
     esp.open_mode("Voice", "LFO")
     esp.wait_state(lfoready=1)

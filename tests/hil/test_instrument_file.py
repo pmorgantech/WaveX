@@ -30,7 +30,6 @@ INST_ERROR_EXISTS = 9
 
 _SAVED_HEAD = r"WXV_SAVE: wrote '([^']*)' from Voice slot (\d+) "
 _SAVED = _SAVED_HEAD + r"\((\d+) samples copied\)"
-_request = int(time.time()) % 100000 * 10
 
 
 # New / New Keyboard (ops 4 and 9) report through the Voice-create reply, not
@@ -40,12 +39,11 @@ _new_requests = {}
 
 def _op(daisy, track, op, text="", flags=0):
     """Sends one MSG_VOICE_OP; returns its request id."""
-    global _request
-    _request += 1
+    request = daisy.next_request()
     if op in (INST_OP_NEW, 9):
-        _new_requests[_request] = (track, text)
-    daisy.voice_op(_request, op, track, text, flags)
-    return _request
+        _new_requests[request] = (track, text)
+    daisy.voice_op(request, op, track, text, flags)
+    return request
 
 
 def _outcome(daisy, track, request, timeout=60.0):
