@@ -473,6 +473,24 @@ while callback/ISR allocation, blocking work and DMA in DTCM remain prohibited.
 
 ### Performance, build, and transport
 
+- **Pattern publication without a callback copy:** a whole-Pattern commit (launch, Song
+  transition, `ReplacePattern`) copies the 56 KiB pending Pattern inside the audio
+  callback: about 63,500 cycles, 13% of a 480,000-cycle Daisy block, per launch
+  ([callback log](callback-performance-log.md#2026-10-11--whole-pattern-swap-cost);
+  rerun with `scripts/bench_pattern_swap.py`). Publish the committed Pattern by pointer
+  swap (a double-buffered active Pattern) so a launch costs a pointer exchange; ordinary
+  edits keep their dirty-row and dirty-step commits. The sequencer is shared with the
+  RT1176 backend, so the saving carries over. This is a real-time design change: design
+  it first, then host tests, `seq_commit` remeasured on the detail-profiling image and
+  the HIL sequencer suite.
+- **ESP32 rendering on two draw units:** LVGL draws in software on one unit
+  (`CONFIG_LV_DRAW_SW_DRAW_UNIT_CNT=1`, no PPA, no IRAM placement). A full Voices or
+  Presets grid frame takes about 118 ms, and navigation to first frame is 200-290 ms on
+  the heavy pages. Try two draw units (needs LVGL's OS layer so the second unit runs on
+  the other P4 core), measured with `scripts/bench_page_switch.py` on the UI-profile
+  image. Then evaluate IRAM placement of the hot draw and layout paths and, separately,
+  one bounded PPA retry (`display_manager.cpp` records the earlier cache-coherency
+  trouble).
 - **UI responsiveness:** profile Settings, Project/Track, Pad Map, Pad Sound and
   Sample Edit when changing them, including encoder/touch bursts and loading.
   Existing measurements are in [UI latency notes](ui-latency-notes.md).
