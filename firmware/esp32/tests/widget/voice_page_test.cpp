@@ -243,6 +243,36 @@ TEST_F(VoicePageTest, HasNoBrowseOrBackSoftkeyOnAnyStage) {
     }
 }
 
+// A walk over every object of every stage page finds no "Browse" label and ends: the
+// first version of this check (Stage 7b) hung the test binary. Bounded, so a cycle in
+// the tree fails here instead of hanging.
+static size_t CountLabels(lv_obj_t* obj, const char* text, size_t& visited) {
+    if (++visited > 20000)
+        return 0;
+    size_t found =
+        lv_obj_check_type(obj, &lv_label_class) && !std::strcmp(lv_label_get_text(obj), text) ? 1
+                                                                                              : 0;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(obj); ++i)
+        found += CountLabels(lv_obj_get_child(obj, static_cast<int32_t>(i)), text, visited);
+    return found;
+}
+TEST_F(VoicePageTest, AWalkOfEveryStagePageEndsAndFindsNoBrowseLabel) {
+    using Stage = wavex_ui::UIVoicePage::Stage;
+    for (Stage stage:
+         {Stage::Oscillator, Stage::Envelopes, Stage::Amp, Stage::Filter, Stage::Mod, Stage::Lfo}) {
+        Open(stage);
+        Draw(10);
+        size_t visited = 0;
+        EXPECT_EQ(CountLabels(lv_screen_active(), "Browse", visited), 0u) << int(stage);
+        EXPECT_GT(visited, 10u) << int(stage);
+        EXPECT_LE(visited, 20000u) << int(stage);
+        RecordProperty(("objects_" + std::to_string(int(stage))).c_str(),
+                       static_cast<int>(visited));
+        wavex_ui::UINavigator::instance().pop();
+        page.reset();
+    }
+}
+
 // A stage page shows exactly its own stage: the console says which, and the editors of
 // the other stages are not built.
 TEST_F(VoicePageTest, EachStagePageShowsItsOwnStage) {

@@ -445,6 +445,8 @@ versioning and release process.
 
 ### Changed (HIL harness)
 
+- A Voice page widget test walks every object of all six stage pages (bounded, so a
+  cycle fails rather than hangs); the Stage 7b scan hang it replaces did not reproduce.
 - HIL suite wall time 31:10 -> 22:48 (163 passed). Daisy console verbs `SOUNDS` (occupied
   Voice/Preset slots, recorder busy) and `MIXRESET` (all Tracks to 0 dB, centred, unmuted,
   no Solo) let `reset_sounds()` read the Daisy instead of opening the Voices, Presets and

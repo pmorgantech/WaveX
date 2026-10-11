@@ -651,10 +651,11 @@ None outstanding as of 2026-10-09.
 - **Provisional key positions.** TAB_PREV, TAB_NEXT and EDIT have provisional
   matrix positions, and EDIT has a provisional LED channel, in
   `hardware_config.h` until the panel PCB exists.
-- **Voice page widget scan hang (Stage 7b).** A widget test that walked the
-  Voice page's LVGL objects looking for a "Browse" label hung the test binary.
-  The check was dropped without a diagnosis. Investigate whether an object
-  traversal loop on that page can spin. It may be a test-only artifact.
+- **Voice page widget scan hang (Stage 7b) (resolved 2026-10-11).** Not reproduced. A
+  widget test now walks every object of all six Voice stage pages looking for a "Browse"
+  label (`AWalkOfEveryStagePageEndsAndFindsNoBrowseLabel`); the walk ends in 0.01 s and
+  is bounded at 20,000 objects, so a cycle would fail the test rather than hang the
+  binary. The original check was never committed, so its loop cannot be inspected.
 - **Track-targeting Voice browser is dead code (resolved 2026-10-11).** Stage 7d
   (`f8a92d6a`) had already deleted `createVoiceBrowserPage()`. The Voice browser still
   carried a load-onto-the-current-Track branch that nothing could reach (`loadVoice()`
