@@ -51,7 +51,9 @@ def test_capture_audition_save_and_assign(at_perform, daisy, source):
     esp.key("SHIFT")
     esp.softkey("To keys" if source == 3 else "To pad")
     prefix = "key" if source == 3 else "kit"
-    esp.wait_state(**{prefix + "ready": "1", "assigntake": sample})
+    # To pad / To keys opens the Map editor for the take. With no cursor
+    # Voice it reads nothing yet (`*ready` stays 0): Actions > New creates it.
+    esp.wait_state(assigntake=sample)
     map_action(esp, "New keys" if source == 3 else "New kit")
     # The tap lands asynchronously; wait for the confirm view (3) the way
     # test_key_map / test_kit_sequence do before pressing its Confirm.

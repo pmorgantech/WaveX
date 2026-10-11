@@ -11,6 +11,7 @@ Written against the host-tested pages; not run on hardware.
 import time
 
 import pytest
+from test_bank_files import _as_loaded
 from test_project_files import empty_project  # noqa: F401
 from test_project_files import _asked, _confirmed, _files, _track
 from test_sequencer_tracks import (  # noqa: F401
@@ -28,7 +29,7 @@ def test_project_load_replaces_the_sounds_with_its_folder_bank(
     sample, second = sequence_samples
     daisy.bind_track(0, sample)
     daisy.bind_track(1, second)
-    saved_tracks = daisy.tracks()
+    saved_tracks = _as_loaded(daisy.tracks())  # reads back as Presets
     name = "HILPB " + str(time.time_ns())[-13:]
     record_property("project_with_sounds", name)
 
@@ -56,7 +57,7 @@ def test_project_load_replaces_the_sounds_with_its_folder_bank(
     _files(esp)
     esp.page("NAME", name)
     _confirmed(esp, "Load", 2)
-    assert daisy.tracks() == saved_tracks
+    assert _as_loaded(daisy.tracks()) == saved_tracks
     _track(esp, 1, trackloaded=1)
 
     # An edit to the sounds is unsaved work: Load asks first, and Save
@@ -80,5 +81,5 @@ def test_project_load_replaces_the_sounds_with_its_folder_bank(
         projectunsaved=0,
         timeout=90,
     )
-    assert daisy.tracks()[0] == saved_tracks[1]
+    assert _as_loaded(daisy.tracks())[0] == saved_tracks[1]
     esp.perform()

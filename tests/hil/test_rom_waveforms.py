@@ -11,6 +11,7 @@ the ST-Link, start the loggers (all inside the bench container).
 """
 
 import os
+import struct
 import subprocess
 import time
 
@@ -60,6 +61,11 @@ def _reset_daisy(daisy, esp32, timeout=60.0):
         if time.monotonic() > deadline:
             raise TargetError("daisy: no answer after the reset")
         time.sleep(0.5)
+    esp32.perform()
+    # The Project service answers a moment after the Daisy does; the tests
+    # that follow start from Project New, which needs it.
+    esp32.open_mode("System", "Projects")
+    esp32.wait_state(projectready=1, timeout=60)
     esp32.perform()
 
 
@@ -151,3 +157,97 @@ def test_clear_all_leaves_the_tables_and_new_keeps_the_empty_sounds(
     assert esp32.pools_empty(timeout=10)
     assert all(state == "empty" for state in daisy.tracks().values())
     assert _resident(daisy) == ROM_TABLES
+
+
+MSG_SAMPLE_AUDITION = 0x4B
+MSG_SAMPLE_STOP_REQ = 0x33
+
+
+def _stream(daisy, timeout=5.0, **want):
+    deadline = time.monotonic() + timeout
+    while True:
+        state = daisy.cmd("STREAM")
+        if all(
+            (
+                predicate(state.get(key, ""))
+                if callable(predicate)
+                else state.get(key) == str(predicate)
+            )
+            for key, predicate in want.items()
+        ):
+            return state
+        if time.monotonic() >= deadline:
+            raise TargetError(f"stream never met {want}; last {state}")
+        time.sleep(0.1)
+
+
+@pytest.mark.both
+def test_rom_sample_audition_streams_the_resident_table(esp32, daisy, booted):
+    """A `rom:` sample has no card file: audition reads the table in RAM.
+
+    The stream reports the table's own rate (56,320 Hz, which no card WAV
+    here has), mono 16-bit, looping the whole 2048-frame cycle, and the card
+    is never opened (no 'WAV open failed' line from the Daisy).
+    """
+    _track_one(daisy)
+    ids = daisy.samples()
+    assert ids, "the ROM tables are resident after boot"
+    sample = ids[0]
+    daisy.msg(MSG_SAMPLE_AUDITION, struct.pack("<H", sample))
+    state = _stream(daisy, open=1, id=sample, rewinds=lambda n: int(n) >= 3)
+    assert state["rate"] == "56320", state
+    assert (state["channels"], state["bits"]) == ("1", "16"), state
+    assert (state["start"], state["end"]) == ("0", "2048"), state
+    assert state["loop"] == "1", state
+    assert daisy.state()["underruns"] == "0"
+    daisy.msg(MSG_SAMPLE_STOP_REQ, bytes(4))
+    _stream(daisy, open=0)
+
+
+@pytest.mark.both
+def test_sample_edit_waveform_preview_draws_a_rom_sample(
+    esp32, daisy, booted, tmp_path
+):
+    """The Sample Edit waveform of a `rom:` sample comes from the resident
+    table (the envelope request names the Pool id), not from a card read."""
+    from PIL import Image
+
+    _track_one(daisy)
+    sample = daisy.samples()[0]
+    # Memory view focus -> EDIT makes it the cursor Sample and opens Edit.
+    esp32.open_mode("Sample", "Samples")
+    esp32.page("VIEW", "Memory")
+    esp32.wait_state(samples="Memory", rows=lambda n: int(n) > 0)
+    deadline = time.monotonic() + 20
+    while int(esp32.state()["focusid"]) != sample:
+        assert time.monotonic() < deadline, esp32.state()
+        esp32.key("SHIFT")
+        esp32.wait_state(shift=1)
+        esp32.softkey("Down")
+        time.sleep(0.5)
+        if esp32.state()["shift"] == "1":
+            esp32.key("SHIFT")
+    esp32.wait_state(sk1="Edit", sk1en="1", focusid=sample)
+    esp32.softkey("Edit")
+    esp32.wait_state(mode="Sample", tab="Edit", editid=sample)
+    time.sleep(2.5)  # envelope request, reply and a redraw
+    shot = tmp_path / "rom_edit.png"
+    script = os.path.join(
+        os.path.dirname(__file__), "..", "..", "scripts", "esp32_screenshot.py"
+    )
+    subprocess.run(
+        ["python3", script, "--out", str(shot), "--timeout", "20"],
+        check=True,
+        timeout=40,
+    )
+    image = Image.open(shot).convert("RGB")
+    # The waveform panel is the 1256 x 290 card under the header strip; the
+    # trace is the accent colour. A blank preview is a flat panel.
+    accent = 0
+    for x in range(14, 1264, 2):
+        for y in range(84, 366, 2):
+            r, g, b = image.getpixel((x, y))
+            if b > 200 and g > 150 and r < 120:
+                accent += 1
+    assert accent > 300, f"no waveform drawn ({accent} accent pixels)"
+    esp32.perform()

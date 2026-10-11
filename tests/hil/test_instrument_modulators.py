@@ -117,8 +117,8 @@ def test_touch_sound_previews_apply_revert_and_recall(  # noqa: E501
     )
     assert daisy.cmd("ENV", 0, 2)["attack"] == "123"
     esp.softkey("Mod")
-    esp.wait_state(tab="Mod", modready=1)
-    esp.page("SLOT", 8)
+    esp.wait_state(tab="Mod", modready=1, modvalid=1)
+    esp.page_retry("SLOT", 8)
     esp.page("SOURCE", 16)
     esp.page("DEST", 3)
     esp.page("DEPTH", -16384)
@@ -131,7 +131,7 @@ def test_touch_sound_previews_apply_revert_and_recall(  # noqa: E501
         editpending=0,
         source=16,
         moddepth=-16384,
-        depth=2,
+        depth=1,  # Mod is a tab of Voice mode now, not a pushed sub-page
     )
     assert daisy.cmd("MOD", 0, 7)["depth"] == "-16384"
     esp.softkey("Apply")
@@ -157,7 +157,7 @@ def test_touch_sound_previews_apply_revert_and_recall(  # noqa: E501
         editpending=0,
         source=16,
         moddepth=-16384,
-        depth=2,  # noqa: E501
+        depth=1,  # Mod is a Voice-mode tab, not a pushed sub-page
     )
     esp.page("TAB", "Amp")
     esp.wait_state(tab="Amp", editready=1, editpending=0)
@@ -194,8 +194,8 @@ def test_touch_sound_previews_apply_revert_and_recall(  # noqa: E501
     assert daisy.cmd("EDIT", 0)["gain"] == "650"
     esp.softkey("Mod")
     # modready is already 1 on the Env stage; wait for the stage itself.
-    esp.wait_state(tab="Mod", modready=1)
-    esp.page("SLOT", 8)
+    esp.wait_state(tab="Mod", modready=1, modvalid=1)
+    esp.page_retry("SLOT", 8)
     esp.wait_state(source=16, dest=3, moddepth=-16384, curve=1, polarity=1)
     esp.perform()
 
@@ -279,19 +279,22 @@ def test_midi_expression_routes_by_track_and_resets(  # noqa: E501
 @pytest.mark.sdcard
 def test_extended_destinations_apply_revert(esp32, daisy, sequence_samples):
     esp = esp32
-    _instrument(daisy, 853001, 4, "HIL extended modulation")
+    _instrument(daisy, 854001, 4, "HIL extended modulation")
     _wait_new(daisy, 0, "HIL extended modulation")
-    _instrument(daisy, 853002, 7, sample=sequence_samples[0])
-    _wait_osc(daisy, 0, completed=853002, error=0, zones=1)
+    _instrument(daisy, 854002, 7, sample=sequence_samples[0])
+    _wait_osc(daisy, 0, completed=854002, error=0, zones=1)
     esp.perform()
     esp.track(0)
     esp.open_mode("Voice", "Mod")
-    esp.wait_state(modready=1, modvalid=1)
-    esp.page("SLOT", 1)
-    for destination in (8, 9, 10):
-        esp.page("SOURCE", 12)
-        esp.page("DEST", destination)
-        esp.page("DEPTH", 16384)
+    esp.wait_state(tab="Mod", modready=1, modvalid=1)
+    esp.page_retry("SLOT", 1)
+    # Destinations 7 and 8 (Osc 2 pitch, Osc mix) are retired with the second
+    # oscillator; the live ones past the matrix test are Osc 1 pitch and
+    # both LFO rates.
+    for destination in (6, 9, 10):
+        esp.page_retry("SOURCE", 12)
+        esp.page_retry("DEST", destination)
+        esp.page_retry("DEPTH", 16384)
         esp.wait_state(modready=1, editpending=0, dest=destination)
         state = daisy.cmd("MOD", 0, 0)
         assert int(state["destination"]) == destination

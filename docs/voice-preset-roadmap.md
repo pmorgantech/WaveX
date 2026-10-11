@@ -770,6 +770,35 @@ None outstanding as of 2026-10-09.
   - The Daisy drops a Voice-op request id it already finished (fixed ids in two tests
     collided) and frees the OLDEST unreleased press of a (Track, pitch): `Daisy.all_notes_off`
     (console `ALLOFF`) balances the ledger before every test.
+- **HIL: console `TAP` acked before the tap landed (resolved 2026-10-11).** The synthetic
+  indev plays a tap over several LVGL read cycles (many more while the UI task rebuilds a
+  page), but `TAP` replied at enqueue time, so the next verb (`MODE Sample Record`) changed
+  the page first and the click hit the new page's softkey 1, Arm. The Daisy recorder stayed
+  armed and refused every later Project New, Scene and Bank request as busy, which looked
+  like an order-dependent wedge across `test_sample_pool`, `test_scenes` and others (only a
+  Daisy reset cleared it). `ui_console.cpp` now acks after the indev has drained
+  (`touch_wait_drained`). Not host-testable (FreeRTOS console task); bench: 3 repeats of
+  `test_scenes` + `test_sample_pool` all green where they wedged about half the runs before.
+- **ESP32 UART FIFO overflow loses the Voice-probe reply (open).** In the Voice browser
+  the ESP32 log shows `esp_uart_link: UART overflow (3), flushing` right after a file is
+  selected; the Daisy's one terminal PROBE_COMPLETE status is gone, the page stays on
+  "Inspecting voice references..." with the Import key disabled, and nothing retries.
+  Roughly half of the `test_sample_pool` imports hit it before the harness started
+  stepping off the file and back (`Esp32.import_voice`, counted in `probe_retries`).
+  Cause is link robustness, not the browser: the overflow handler flushes the whole input
+  ring and the Daisy treats a successful `LinkSend` as delivery. Options: ESP32 RX
+  servicing under UI load (the FIFO is 3 ms deep at 4 Mbaud), or a probe/load status the
+  ESP32 can re-ask. Same loss can hit a Voice load result; the harness only waits it out.
+- **HIL: `test_stereo_channels` held-note tests fail after Voice edits (open, 4 tests).**
+  `test_mono_toggle_preserves_held_stereo_cost_until_next_note` (voices 4 -> 0 after the Osc
+  MONO toggle by UI), `test_project_pan_gain_mute_and_mono_revert_reach_held_audio` and
+  `test_solo_preserves_manual_mute_edits_while_soloed` (meters read 0 after Apply on
+  Voice > Osc, note held) and `test_sample_channel_selection_updates_audition_and_next_note_budget`
+  (`channelmode` never reaches the wanted value). The wire-driven tests in the file pass, so the
+  Voice-edit path is the suspect: a Voice edit or Apply under the Preset model may stop the
+  held voice instances where the Instrument model kept them (these tests assert exactly that
+  they survive). Not triaged: either the firmware regressed or the model changed on purpose
+  and the assertions are obsolete; decide from `AwaitVoiceStop` and the Apply path.
 - **HIL harness additions (2026-10-10).** The ESP32 console gained `VOICE n`
   (Track binding's Voice slot / id) and `SESSION` (Daisy boot nonce) in
   `firmware/esp32/main/ui_console.cpp`; resident sample edits are dropped by the

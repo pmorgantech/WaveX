@@ -35,23 +35,31 @@ def _edit(
     gain=-60,
     crossfade=0,
 ):
-    # SampleEditMessage in protocol.h; frame positions are absolute.
-    return daisy.msg(
-        0x3C,
-        struct.pack(
-            "<HBBhIIIIHHx",
-            sample_id,
-            loop,
-            crossfade,
-            gain,
-            start,
-            end,
-            512,
-            2048,
-            0,
-            0,
-        ),
+    # SampleEditMessage in protocol.h; frame positions are absolute. The
+    # Daisy drops an edit while the Sample is still settling after its load
+    # (or is owned by a Voice), so resend until the readback shows it.
+    packed = struct.pack(
+        "<HBBhIIIIHHx",
+        sample_id,
+        loop,
+        crossfade,
+        gain,
+        start,
+        end,
+        512,
+        2048,
+        0,
+        0,
     )
+    deadline = time.monotonic() + 5.0
+    while True:
+        reply = daisy.msg(0x3C, packed)
+        time.sleep(0.2)
+        got = daisy.cmd("SAMPLE", sample_id)
+        if got["start"] == str(start) and got["xf"] == str(crossfade):
+            return reply
+        if time.monotonic() > deadline:
+            raise TargetError(f"edit not applied: {got}")
 
 
 @pytest.fixture
@@ -66,7 +74,9 @@ def edited_samples(at_perform, daisy, sample_path, sample_path2):
 
             st = _load_and_wait(esp, timeout=120)
             ids.append(int(st["lastid"]))
-            daisy.bind_track(track, ids[-1])  # explicit playback setup
+        # Edits are refused while a Voice owns the Sample (a Track binding
+        # makes a Quick Voice), so the Samples stay unbound until a test has
+        # finished editing them and then binds one for playback.
         yield esp, ids
     finally:
         if esp.state().get("filebusy") == "1":
@@ -98,7 +108,8 @@ def test_edit_does_not_change_an_unrelated_stream(edited_samples, daisy):
 @pytest.mark.both
 @pytest.mark.sdcard
 def test_edit_audition_preserves_tracks_and_loops(edited_samples, daisy):
-    esp, (_, sample_b) = edited_samples
+    esp, (sample_a, sample_b) = edited_samples
+    daisy.bind_track(14, sample_a)  # an unrelated, unedited Track binding
     _edit(daisy, sample_b)
     bindings = daisy.tracks()
 
@@ -115,6 +126,9 @@ def test_edit_audition_preserves_tracks_and_loops(edited_samples, daisy):
 
     # The RAM voice inherits the same loop. A 2048-frame loop must remain
     # active well past the short kick's natural end until the note is released.
+    daisy.bind_track(15, sample_b)
+    daisy.wait_state(streaming=lambda _: True)
+    time.sleep(0.5)
     daisy.note(15, 60, 100)
     daisy.wait_state(voices=lambda n: int(n) > 0)
     time.sleep(1.0)
@@ -278,6 +292,8 @@ def test_stereo_seam_controls_and_crossfade(edited_samples, daisy):
     assert after["xf"] == "20"
     assert int(after["le"]) - int(after["ls"]) >= 256
     esp.softkey("Stop", esp.wait_state(sk1="Stop"))
+    daisy.bind_track(15, sid)  # play it only now that the edits are done
+    time.sleep(0.5)
     daisy.note(15, 60, 100)
     daisy.wait_state(voices=lambda n: int(n) > 0)
     time.sleep(1)
@@ -340,16 +356,20 @@ def test_marker_tiles_and_handles_follow_pointer(edited_samples, daisy):
         readback(key, before, direction)
 
     # Two movements per held handle catch seam-view switches mid-gesture.
+    # The marker lines span the 1256 px waveform panel that starts 12 px in
+    # (kMargin in ui_sample_edit_page.cpp). Each handle is the tag on its
+    # line: S / LS to the right of theirs, E / LE to the left, the S / E
+    # tags at the top of the panel (y 90) and LS / LE at the bottom (y 357).
     for key, direction, y, half_width in (
-        ("start", 1, 148, 15),
-        ("end", -1, 148, 15),
-        ("ls", 1, 342, 17),
-        ("le", -1, 342, 17),
+        ("start", 1, 90, 11),
+        ("end", -1, 90, -11),
+        ("ls", 1, 357, 16),
+        ("le", -1, 357, -16),
     ):
         esp.page("FOCUS", 0)
         time.sleep(0.15)
         before = int(daisy.cmd("SAMPLE", sid)[key])
-        x = 20 + before * 1240 // frames + half_width
+        x = 12 + before * 1256 // frames + half_width
         try:
             esp.cmd("TOUCH", "DOWN", x, y)
             time.sleep(0.1)

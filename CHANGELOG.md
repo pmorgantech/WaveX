@@ -425,6 +425,11 @@ versioning and release process.
 
 ### Fixed
 
+- HIL harness: the ESP32 console's `TAP` now answers only after the synthetic touch indev has
+  consumed the tap (`touch_wait_drained` in `firmware/esp32/main/ui_console.cpp`). It acked at
+  enqueue time, so a following `MODE` verb could change the page first and the click landed on
+  the new page's softkey 1 - on Sample > Record that was Arm, which left the Daisy recorder
+  armed and refused every later Project, Scene and Bank request as busy.
 - `Voice > Map`: Use Pads / Use Keys switches the view when no Voice is selected, so
   Actions > New kit (or New keys) is reachable from either mode, as its hint says.
 - `Voice > Env`: the selected envelope (and the Mod slot) now survives a round trip to

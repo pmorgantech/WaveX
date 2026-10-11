@@ -7,7 +7,7 @@ paths. Replaces the bench session; saved source files are never overwritten.
 import time
 
 import pytest
-from test_key_map import map_action, open_map
+from test_key_map import load_saved_voice, map_action, open_map
 from test_pattern_files import _back, _files, _new
 from test_project_files import empty_project  # noqa: F401
 from test_sequencer_tracks import (  # noqa: F401
@@ -30,7 +30,6 @@ def test_full_kit_and_pad_pattern_round_trip(
     preserved = daisy.tracks()[1]
     esp.track(0)
     open_map(esp, int(esp.state()["track"]), False)
-    esp.wait_state(kitready=1)
     map_action(esp, "New kit")
     esp.wait_state(kitview=3)
     esp.softkey("Confirm")
@@ -61,25 +60,9 @@ def test_full_kit_and_pad_pattern_round_trip(
     esp.softkey("Confirm")
     esp.wait_state(kitready=1, kitview=0, kiterror=0, timeout=20)
 
+    load_saved_voice(esp, name, 2)
+    record_property("saved_kit_voice", name)
     esp.track(2)
-    browser = esp.open_voice_browser()
-    # Re-entry can already restore Saved. A redundant touch is asynchronous:
-    # its later refresh would invalidate a selection made from the old list.
-    if browser.get("dir") != "/wavex/voices":
-        esp.softkey("Saved")
-    esp.wait_state(dir="/wavex/voices", entries=lambda n: int(n) > 1)
-    selected = esp.select_file(name + ".wxv")
-    record_property("saved_kit_directory_index", selected["index"])
-    esp.wait_state(
-        sel=(name + ".wxv").replace(" ", "_"),
-        sk2="Load",
-        sk2en=1,
-        timeout=15,
-    )
-    esp.softkey("Load")
-    esp.wait_state(picker=1)
-    esp.softkey("Load")
-    esp.wait_state(status="Voice_loaded", timeout=20)
     open_map(esp, int(esp.state()["track"]), False)
     esp.wait_state(kitready=1, kitname=name.replace(" ", "_"))
     for pad in range(1, 17):

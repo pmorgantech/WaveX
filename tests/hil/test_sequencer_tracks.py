@@ -77,19 +77,25 @@ def test_four_sequence_rows_play_and_retire_their_own_tracks(
     tracks = (0, 1, 2, 15)
     for track in tracks:
         daisy.bind_track(track, sequence_samples[0])
-    _pattern(daisy, tracks, length=16)
+    # 64 steps so the row does not come round again while the test runs.
+    _pattern(daisy, tracks, length=64)
+    # A gate far longer than the test: nothing ends by itself.
+    for track in tracks:
+        _op(daisy, 14, track, 0, 0, 60 | (100 << 8), 6000)
     bindings = daisy.tracks()
     _transport(daisy, True)
     daisy.wait_state(voices=4)
-    _transport(daisy, False)
+    # Live offs cannot release sequencer groups. (Stop would end them: only
+    # live keys survive a Stop, so the transport keeps running here.)
     for track in tracks:
         daisy.note(track, 60, on=False)
-    # Live offs cannot release sequencer groups.
+    time.sleep(0.3)
     assert daisy.state()["voices"] == "4"
     assert daisy.tracks() == bindings
     for remaining, track in zip((3, 2, 1, 0), reversed(tracks)):
         daisy.unbind_track(track)
         daisy.wait_state(voices=remaining)
+    _transport(daisy, False)
 
 
 @pytest.mark.daisy
@@ -153,23 +159,8 @@ def test_sfz_load_refreshes_sequence_track_without_stopping_other_tracks(
     _transport(daisy, True)
     daisy.wait_state(voices=lambda n: int(n) >= 2)
 
-    daisy.msg(
-        0x60,
-        struct.pack(
-            "<IBBH256sBBBhBB9x",
-            2000,
-            15,
-            2,
-            0,
-            sfz_path.encode(),
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-        ),
-    )
+    # MSG_VOICE_OP: SFZ load (op 2) onto Track 16, in the protocol-24 layout.
+    daisy.voice_op(daisy.next_request(), 2, 15, sfz_path)
     deadline = time.monotonic() + 30
     while not daisy.tracks()[15].startswith("instrument:"):
         assert time.monotonic() < deadline, "SFZ import did not finish"

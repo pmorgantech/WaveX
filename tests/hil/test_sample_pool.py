@@ -10,9 +10,10 @@ import time
 
 import pytest
 import test_load_to_track as load_flow
-from test_load_to_track import _free_track, _open_browser, _wait_picker
+from test_load_to_track import _free_track, _open_browser
 from test_project_files import _confirmed, _files
 from test_project_files import empty_project as empty_project_fixture  # noqa: E501,F401
+from wavex_target import reset_sounds
 
 
 @pytest.fixture(autouse=True)
@@ -37,18 +38,16 @@ def _wait_tracks(daisy, want, timeout=30.0):
         time.sleep(0.2)
 
 
-def _load_instrument(esp32, daisy, sfz_path, track):
-    """Voice > Voices > Import an .sfz onto `track` through the picker;
-    returns the Track's reported state once the import has committed."""
+def _load_instrument(esp32, daisy, sfz_path, track, slot=128):
+    """Voice > Voices > Import an .sfz into Voice Pool `slot`, then Assign
+    it to `track`; returns the Track's reported state once it is bound.
+
+    Import fills an empty Pool slot and never claims a Track; Assign makes
+    the Track's one-ref bridge Preset, so it reads instrument:<name>.
+    """
     esp32.perform()
-    esp32.track(track)
-    _open_browser(esp32, sfz_path)
-    # Load is disabled until the probe has inspected the referenced WAVs.
-    esp32.wait_state(timeout=20.0, sk2="Load", sk2en="1")
-    esp32.softkey("Load")
-    st = _wait_picker(esp32)
-    assert st["target"] == str(track)
-    esp32.softkey("Load", st)
+    esp32.import_voice(sfz_path, slot)
+    esp32.assign_voice(slot, track)
     tracks = _wait_tracks(
         daisy,
         {track: lambda s: s.startswith("instrument:")},
@@ -65,6 +64,7 @@ def test_import_puts_its_samples_in_the_pool_and_plays(esp32, daisy, sfz_path):
     assert name[:12] in state, state
     samples = daisy.samples()
     assert samples, "an import's samples are Pool entries now"
+    esp32.track(track)
     esp32.wait_state(tstate="instrument")
 
     daisy.note(track, 60, 100)
@@ -78,9 +78,9 @@ def test_import_puts_its_samples_in_the_pool_and_plays(esp32, daisy, sfz_path):
 def test_two_imports_of_one_file_set_share_the_pool(esp32, daisy, sfz_path):
     a = _free_track(daisy)
     b = _free_track(daisy, avoid=(a,))
-    _load_instrument(esp32, daisy, sfz_path, a)
+    _load_instrument(esp32, daisy, sfz_path, a, slot=128)
     first = sorted(daisy.samples())
-    _load_instrument(esp32, daisy, sfz_path, b)
+    _load_instrument(esp32, daisy, sfz_path, b, slot=127)
     assert sorted(daisy.samples()) == first, "the second import is all hits"
     tracks = daisy.tracks()
     assert tracks[a].startswith("instrument:")
@@ -109,13 +109,15 @@ def test_quick_assignment_retains_the_previous_instrument_samples(
     import_samples = set(daisy.samples())
     assert import_samples
 
-    # Import does not replace the Instrument; explicitly assign afterwards.
+    # Import does not replace the Voice; explicitly assign afterwards. A
+    # sample bound to a Track makes a Quick Voice (Track reads sample:<id>).
+    before = daisy.tracks()[track]
     _open_browser(esp32, sample_path)
     st = load_flow._load_and_wait(esp32)
-    assert daisy.tracks()[track].startswith("instrument:")
+    assert daisy.tracks()[track] == before
     sample_id = int(st["lastid"])
     daisy.bind_track(track, sample_id)
-    assert daisy.tracks()[track] == f"sample:{sample_id}"
+    _wait_tracks(daisy, {track: f"sample:{sample_id}"}, timeout=10.0)
     remaining = set(daisy.samples())
     assert sample_id in remaining
     assert (
@@ -152,13 +154,14 @@ def test_sample_manager_pages_through_a_pool_larger_than_one_page(
     import struct
 
     kicks = [f"/Drums/Kicks/bassdr0{i}.wav" for i in range(1, 8)]
-    kicks += ["/Drums/Kicks/bdfx10.wav", "/Drums/Kicks/bdfx18.wav"]
+    kicks += ["/Drums/Kicks/bdfx10.wav", "/Drums/Kicks/bdfx05.wav"]
+    # One load at a time: the Daisy refuses a request while a load runs.
     for i, path in enumerate(kicks):
         daisy.load_sample(5000 + i, path)
-    deadline = time.monotonic() + 30
-    while len(daisy.samples()) < len(kicks):
-        assert time.monotonic() < deadline, daisy.samples()
-        time.sleep(0.3)
+        deadline = time.monotonic() + 30
+        while len(daisy.samples()) < i + 1:
+            assert time.monotonic() < deadline, (path, daisy.samples())
+            time.sleep(0.2)
     ids = daisy.samples()
     daisy.unbind_track(0)
     daisy.msg(daisy.MSG_SAMPLE_SELECT, struct.pack("<HBB", ids[0], 0, 0))
@@ -197,9 +200,11 @@ def test_sfz_with_spaces_in_sample_paths_imports(esp32, daisy):
 
 @pytest.mark.both
 @pytest.mark.sdcard
-def test_project_round_trip_retains_an_unassigned_instrument(  # noqa: E501
+def test_project_round_trip_retains_an_unassigned_voice(  # noqa: E501
     esp32, daisy, sfz_path
 ):
+    """A Voice no Track plays is saved in the Project's sounds Bank and its
+    samples come back with it (Project Load replaces the sounds)."""
     track = _free_track(daisy)
     _load_instrument(esp32, daisy, sfz_path, track)
     before = daisy.samples()
@@ -209,21 +214,29 @@ def test_project_round_trip_retains_an_unassigned_instrument(  # noqa: E501
     name = "HIL Pool " + str(time.time_ns())[-14:]
     _files(esp32)
     esp32.page("NAME", name)
-    esp32.softkey("Save copy")
+    esp32.softkey("Save as...")
     esp32.wait_state(
         projectready=1,
         projecterror=0,
         projectname=name.replace(" ", "_"),
-        timeout=45,
+        projectdirty=0,
+        timeout=60,
     )
-    _confirmed(esp32, "New", 3)
-    # Imported dependencies were not explicitly pinned.
+    # New keeps the sounds, so empty both Pools and the Sample Pool by hand.
+    reset_sounds(esp32, daisy)
     assert daisy.samples() == []
+    _files(esp32)
     esp32.page("NAME", name)
     _confirmed(esp32, "Load", 2)
+    deadline = time.monotonic() + 30
+    while len(daisy.samples()) < len(before):  # the Bank's samples load next
+        assert time.monotonic() < deadline, daisy.samples()
+        time.sleep(0.3)
     restored = daisy.samples()
     assert len(restored) == len(before)
     assert all(value == "empty" for value in daisy.tracks().values())
+    esp32.open_mode("Voice", "Voices")
+    esp32.wait_state(poolready=1, poolcount=1)
     for sample in restored:
         daisy.unload_sample(sample)
     # Ownership survived despite no Track assignment.

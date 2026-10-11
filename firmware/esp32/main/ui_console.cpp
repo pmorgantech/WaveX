@@ -115,6 +115,18 @@ bool touch_enqueue(int16_t x, int16_t y, bool pressed) {
     return s_touch_q && xQueueSend(s_touch_q, &st, 0) == pdTRUE;
 }
 
+// Acks a touch verb only once the indev has consumed what it queued, plus a
+// beat for the click handler of the last read. A tap takes several LVGL read
+// cycles (many more while the UI task is busy rebuilding a page), so an ack at
+// enqueue time let the host's next verb - a page change - run first and the
+// click then landed on the new page's softkey.
+void touch_wait_drained() {
+    for (int i = 0; s_touch_q && i < 200 && uxQueueMessagesWaiting(s_touch_q) > 0; ++i) {
+        vTaskDelay(pdMS_TO_TICKS(5));
+    }
+    vTaskDelay(pdMS_TO_TICKS(50));
+}
+
 // ---------------------------------------------------------------------------
 // UI-task mailbox: verbs that touch LVGL are served by wavex_console_poll().
 // One slot; a second request while one is in flight is answered ERR busy
@@ -426,6 +438,8 @@ void dispatch(const Command& c) {
             ok = touch_enqueue(static_cast<int16_t>(x), static_cast<int16_t>(y), true) && ok;
         }
         ok = touch_enqueue(static_cast<int16_t>(x), static_cast<int16_t>(y), false) && ok;
+        if (ok)
+            touch_wait_drained();
         ok ? reply_ok(seq) : reply_err(seq, "queuefull");
     } else if (!strcmp(c.verb, "TOUCH")) {
         // TOUCH <DOWN|MOVE|UP> <x> <y>: individual pointer transitions.

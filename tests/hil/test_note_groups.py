@@ -2,7 +2,7 @@
 
 import pytest
 from test_key_map import map_action, open_keys, stage
-from test_sequencer_tracks import _pattern, _transport
+from test_sequencer_tracks import _op, _pattern, _transport
 from test_sequencer_tracks import (  # noqa: F401
     sequence_samples as sequence_samples_fixture,
 )
@@ -36,12 +36,15 @@ def test_stealing_a_four_layer_note_retires_all_its_layers(
     daisy.bind_track(2, b)
     try:
         if sequenced:
-            _pattern(daisy, (0,))
+            # One long step note on Track 1: Stop ends sequenced voices (only
+            # live keys survive it), so the transport keeps running and the
+            # 64-step pattern does not come round again during the test.
+            _pattern(daisy, (0,), length=64)
+            _op(daisy, 14, 0, 0, 0, 60 | (100 << 8), 6000)
             _transport(daisy, True)
         else:
             daisy.note(0, 60)
         daisy.wait_state(voices=4)
-        _transport(daisy, False)
         for count, note in enumerate(range(61, 65), 5):
             daisy.note(1, note)
             daisy.wait_state(voices=count)

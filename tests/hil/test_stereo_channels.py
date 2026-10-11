@@ -7,10 +7,8 @@ codec-bound digital meters, not an external recording or acoustic output.
 
 import itertools
 import os
-import re
 import struct
 import time
-from pathlib import Path
 
 import pytest
 from test_load_to_track import _load_and_wait, _open_browser
@@ -85,16 +83,13 @@ def stereo_sample(esp32, daisy):
     daisy.msg(0x78, struct.pack("<BBH", 8, 0, 0))
     esp32.track(0)
     _open_browser(esp32, STEREO)
-    # The stream-open line reports geometry parsed by the backend, rather
-    # than trusting a filename or counting voices to infer stereo.
-    log = Path(daisy.logfile)
-    offset = log.stat().st_size
+    # The backend's own stream geometry (STREAM), parsed from the WAV header,
+    # rather than a filename or a voice count: the "WAV open" log line it used
+    # to read is compiled out of the persistent build.
     esp32.softkey("Audition")
     daisy.wait_state(streaming=1)
-    with log.open("rb") as fh:
-        fh.seek(offset)
-        opened = fh.read().decode(errors="replace")
-    assert re.search(r"WAV open: .* ch=2 bits=16 ", opened), opened
+    stream = daisy.cmd("STREAM")
+    assert (stream["channels"], stream["bits"]) == ("2", "16"), stream
     esp32.softkey("Stop")
     daisy.wait_state(streaming=0)
     loaded = _load_and_wait(esp32, timeout=40)

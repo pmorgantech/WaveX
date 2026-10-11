@@ -4,7 +4,7 @@ import struct
 import time
 
 import pytest
-from test_key_map import map_action, open_map
+from test_key_map import load_saved_voice, map_action, open_map
 from test_sequencer_tracks import (  # noqa: F401
     sequence_samples as sequence_samples_fixture,
 )
@@ -22,7 +22,6 @@ def test_touch_kit_save_reload_preserves_samples_and_other_tracks(
     daisy.wait_state(voices=1)
     esp.track(0)
     open_map(esp, int(esp.state()["track"]), False)
-    esp.wait_state(kitready=1)
     map_action(esp, "New kit")
     esp.wait_state(kitview=3)
     esp.softkey("Confirm")
@@ -80,28 +79,13 @@ def test_touch_kit_save_reload_preserves_samples_and_other_tracks(
     esp.softkey("Confirm")
     esp.wait_state(kitready=1, kiterror=9, timeout=10)
     # Recall the saved copy through the actual Instrument Browser.
-    esp.track(2)
-    esp.perform()
-    esp.open_voice_browser()
-    esp.softkey("Saved")
-    esp.wait_state(dir="/wavex/voices", entries=lambda n: int(n) > 1)
-    esp.select_file(name + ".wxv")
-    esp.wait_state(
-        sel=(name + ".wxv").replace(" ", "_"),
-        sk2="Load",
-        sk2en=1,
-        timeout=15,
-    )
     previous_target = daisy.tracks()[2]
-    esp.softkey("Load")
-    esp.wait_state(picker=1, sk0="Cancel")
-    esp.softkey("Cancel")
-    esp.wait_state(picker=0)
-    assert daisy.tracks()[2] == previous_target
-    esp.softkey("Load")
-    esp.wait_state(picker=1, sk0="Cancel")
-    esp.softkey("Load")
-    esp.wait_state(timeout=15, status="Voice_loaded")
+    load_saved_voice(esp, name, 2)
+    deadline = time.monotonic() + 15
+    while daisy.tracks()[2] == previous_target:
+        assert time.monotonic() < deadline, daisy.tracks()[2]
+        time.sleep(0.2)
+    esp.track(2)
     esp.perform()
     open_map(esp, int(esp.state()["track"]), False)
     esp.wait_state(

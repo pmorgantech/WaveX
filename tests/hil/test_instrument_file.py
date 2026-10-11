@@ -103,7 +103,13 @@ def _plays(daisy, track):
 
 @pytest.fixture
 def claim(esp32, daisy):
-    """Hands out empty Tracks and empties them again afterwards."""
+    """Hands out empty Tracks and empties them again afterwards.
+
+    Starts from an empty sound set too: after a boot the Init sounds keep
+    their ROM samples resident, and the SAMPLES line is too short to list
+    them and a file's samples together.
+    """
+    reset_sounds(esp32, daisy)
     claimed = []
 
     def take():

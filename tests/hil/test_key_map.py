@@ -15,6 +15,12 @@ def _is_keys(state):
 
 
 def open_map(esp, track, keyboard=True):
+    """Voice > Map on `track`'s Voice, in the Keys or Pads view.
+
+    A Track with nothing on it has no cursor Voice: the page then reads
+    nothing (`*ready` stays 0), Use Keys / Use Pads just switches the view
+    and Actions > New keys / New kit creates the Voice.
+    """
     esp.perform()
     esp.track(track)
     esp.open_mode("Voice", "Map")
@@ -22,12 +28,13 @@ def open_map(esp, track, keyboard=True):
     while True:
         state = esp.state()
         prefix = "key" if _is_keys(state) else "kit"
-        if state.get(prefix + "ready") == "1":
+        no_voice = state.get("cvoice") == "0"
+        if state.get(prefix + "ready") == "1" or no_voice:
             break
         assert time.monotonic() < deadline, state
         time.sleep(0.05)
     if _is_keys(state) != keyboard:
-        action = "Use Keys" if keyboard else "Use Pads"
+        action = "Use Pads" if not keyboard else "Use Keys"
         esp.softkey(action)
         state = esp.state()
         # Conversion confirms; an empty map changes view directly.
@@ -41,6 +48,8 @@ def open_map(esp, track, keyboard=True):
         if _is_keys(state) != keyboard:
             esp.softkey(action)
     prefix = "key" if keyboard else "kit"
+    if no_voice:
+        return esp.wait_state(**{"keyview" if keyboard else "kitview": 0})
     return esp.wait_state(**{prefix + "ready": 1})
 
 
@@ -48,9 +57,40 @@ def open_keys(esp, track):
     return open_map(esp, track, True)
 
 
+def load_saved_voice(esp, name, track, slot=128):
+    """Brings the saved Voice file `name` back onto Track `track`.
+
+    The Voice browser only fills an empty Voice Pool slot now. The file goes
+    into `slot` with the same Pool-slot import op the browser's Import key
+    sends (the browser lists only a window of /wavex/voices, which grows with
+    every run); Voice > Voices > Assign... then puts it on the Track (a
+    one-ref bridge Preset), and the Voice editors follow the Track the way
+    they followed a Load.
+    """
+    esp.perform()
+    esp.import_voice_by_wire(f"0:/wavex/voices/{name}.wxv", slot)
+    esp.assign_voice(slot, track)
+    deadline = time.monotonic() + 15
+    while esp.daisy.tracks()[track] == "empty":
+        assert time.monotonic() < deadline, f"Track {track} was not bound"
+        time.sleep(0.2)
+
+
 def map_action(esp, label):
-    esp.softkey("Actions")
-    esp.wait_state(sk0="Cancel", sk3="Save_copy")
+    # A tap on a softkey that is still disabled (the page is reading its
+    # Voice) is dropped, so repeat it until the Actions row is up.
+    deadline = time.monotonic() + 8.0
+    while True:
+        keys = esp.softkeys()
+        if "Cancel" in keys and "Save copy" in keys:
+            break
+        if keys.get("Actions", (0, False, 0))[1]:
+            try:
+                esp.softkey("Actions")
+            except Exception:  # noqa: BLE001 - input queue full: retry
+                pass
+        assert time.monotonic() < deadline, esp.state()
+        time.sleep(0.3)
     esp.softkey(label)
 
 
@@ -120,22 +160,17 @@ def test_key_map_velocity_split_staging_and_saved_recall(
     daisy.note(0, 60, 100)
     time.sleep(0.12)
     assert daisy.state()["voices"] == "1"
+    # That press fired nothing (60 is below the range), but its release is
+    # still owed: an off frees the OLDEST unreleased press of a pitch, so a
+    # press left open would swallow the next off for note 60 on this Track.
+    daisy.note(0, 60, on=False)
     stage(esp, KEYLO=48)
     map_action(esp, "Save copy")
     esp.wait_state(keyview=1)
     esp.softkey("Confirm")
     esp.wait_state(keyready=1, keyerror=0, timeout=10)
-    esp.perform()
-    esp.track(2)
-    esp.open_voice_browser()
-    esp.softkey("Saved")
-    esp.wait_state(dir="/wavex/voices", entries=lambda n: int(n) > 1)
-    esp.page("SEL", name + ".wxv")
-    esp.wait_state(sel=(name + ".wxv").replace(" ", "_"), sk2="Load")
-    esp.softkey("Load")
-    esp.wait_state(picker=1)
-    esp.softkey("Load")
-    esp.wait_state(status="Voice_loaded", timeout=15)
+    daisy.expect_log(rf"WXV_SAVE: wrote '[^']*{name}\.wxv'", timeout=20)
+    load_saved_voice(esp, name, 2)
     open_keys(esp, 2)
     esp.wait_state(
         keyname=name.replace(" ", "_"),
@@ -211,6 +246,7 @@ def test_key_map_ranges_and_wxi_recall(esp32, daisy, sequence_samples):
     esp.wait_state(keyview=1)
     esp.softkey("Confirm")
     esp.wait_state(keyready=1, keyerror=0, timeout=10)
+    daisy.expect_log(rf"WXV_SAVE: wrote '[^']*{name}\.wxv'", timeout=20)
     esp.perform()
     daisy.bind_track(0, 0)
     _instrument(daisy, 840001, 2, "0:/wavex/voices/" + name + ".wxv")

@@ -8,6 +8,7 @@ Markers: esp32, daisy, both, sdcard, slow.
 """
 
 import os
+import struct
 import sys
 import time
 
@@ -111,10 +112,33 @@ def daisy(run_log, request):
     # (Daisy.voice_address); a Daisy-only bench simply has no peer.
     try:
         t.peer = request.getfixturevalue("esp32")
+        t.peer.daisy = t  # helpers that only get the ESP32 reach it too
     except pytest.skip.Exception:
         t.peer = None
     yield t
     t.close()
+
+
+@pytest.fixture(autouse=True)
+def quiet_boards(request):
+    """Every test starts with nothing held, playing or half-pressed.
+
+    A test that died mid-note leaves a press nobody released (the Daisy
+    frees the OLDEST press of a pitch, so the next test's off would free the
+    dead one), a running transport, or Shift down. Both boards are only
+    touched when the test uses them.
+    """
+    uses = set(request.fixturenames)
+    if "daisy" in uses:
+        daisy = request.getfixturevalue("daisy")
+        daisy.all_notes_off()
+        daisy.msg(0x50, struct.pack("<BBBBHH", 0, 0, 0, 0, 12000, 0))
+        daisy.mark_baseline()
+    if "esp32" in uses:
+        esp32 = request.getfixturevalue("esp32")
+        if esp32.state().get("shift") == "1":
+            esp32.key("SHIFT")
+    yield
 
 
 @pytest.fixture

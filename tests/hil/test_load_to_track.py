@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 import pytest
-from wavex_target import TargetError, reset_sounds
+from wavex_target import reset_sounds
 
 MSG_SAMPLE_LOAD = 0x04
 
@@ -30,10 +30,16 @@ def _split(path):
     return (d or "/"), f
 
 
-def _open_browser(esp, path):
-    """Sample > Samples (Card view), listing `path`'s directory."""
-    if path.lower().endswith((".sfz", ".wxv")):
-        esp.open_voice_browser()
+def _open_browser(esp, path, slot=128):
+    """Sample > Samples (Card view), listing `path`'s directory.
+
+    A Voice file (.sfz / .wxv) opens Voice > Voices > Import... > From
+    file... on the empty Voice Pool slot `slot` instead; its Import key
+    reads "Import to slot <slot>".
+    """
+    voice_file = path.lower().endswith((".sfz", ".wxv"))
+    if voice_file:
+        esp.open_voice_browser(slot)
     else:
         esp.open_mode("Sample", "Samples")
         esp.page("VIEW", "Card")
@@ -61,22 +67,11 @@ def _open_browser(esp, path):
     )
     # A multi-packet listing can have entries before this filename arrives.
     # Retry selection, never the directory request (which would overlap reads).
-    deadline = time.monotonic() + 8.0
-    while True:
-        try:
-            esp.page("SEL", f)
-            break
-        except TargetError as exc:
-            if "ERR noentry" not in str(exc) or time.monotonic() >= deadline:
-                raise
-            time.sleep(0.1)
+    esp.select_file(f, timeout=8.0)
+    import_key = {"sk2": f"Import_to_slot_{slot}"}
     return esp.wait_state(
         sel=f.replace(" ", "_"),
-        **(
-            {"sk2": "Load"}
-            if path.lower().endswith((".sfz", ".wxv"))
-            else {"sk1": "Load"}
-        ),
+        **(import_key if voice_file else {"sk1": "Load"}),
     )
 
 
@@ -120,8 +115,17 @@ def _shift_softkey(esp, label):
     if esp.state()["shift"] != "1":
         esp.key("SHIFT")
         esp.wait_state(shift=1)
+    # The shifted row is rebuilt a UI pass after the key lands.
+    deadline = time.monotonic() + 5.0
+    while label not in esp.softkeys():
+        if time.monotonic() > deadline:
+            break
+        time.sleep(0.1)
     esp.softkey(label)
-    esp.key("SHIFT")
+    # A tap on the Shift row drops Shift by itself; only toggle it if it held.
+    time.sleep(0.5)
+    if esp.state()["shift"] == "1":
+        esp.key("SHIFT")
     esp.wait_state(shift=0)
 
 

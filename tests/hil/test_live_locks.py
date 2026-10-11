@@ -4,12 +4,19 @@ import struct
 
 import pytest
 from test_melodic import _notes
+from test_oscillators import _instrument, _wait_new
 from test_pattern_files import _back, _files, _new
+from wavex_target import reset_sounds
 
 
 @pytest.mark.both
 def test_live_controls_capture_only_armed_track_and_playing_mode(esp32, daisy):
     esp = esp32
+    # A control only reaches a Track that plays a Voice, so Track 1 gets an
+    # (empty) keyboard Voice first; the Daisy drops it for an empty Track.
+    reset_sounds(esp, daisy)
+    _instrument(daisy, daisy.next_request(), 9, "HIL locks")
+    _wait_new(daisy, 0, "HIL locks")
     esp.open_mode("Sequence", "Steps")
     esp.wait_state(seqready=1)
     _files(esp)
@@ -52,3 +59,4 @@ def test_live_controls_capture_only_armed_track_and_playing_mode(esp32, daisy):
     esp.wait_state(seqlocks=0, seqbits=0)
     esp.perform()
     daisy.wait_state(underruns=0, dropped=0)
+    reset_sounds(esp, daisy)

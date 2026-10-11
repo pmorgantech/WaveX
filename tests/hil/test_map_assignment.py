@@ -5,6 +5,7 @@ from test_key_map import map_action, open_map
 from test_sequencer_tracks import (  # noqa: F401
     sequence_samples as sequence_samples_fixture,
 )
+from wavex_target import GM_PAD_FIRST_NOTE
 
 
 def _new(esp, keyboard):
@@ -77,7 +78,9 @@ def test_ordered_pad_assignment_cancel_bounds_and_mode_flip(
     esp.softkey("Use Keys")
     esp.wait_state(keyready=1, keyeditable=1, keysample=b)
     esp.page("ZONE", 2)
-    esp.wait_state(keysample=a, keylo=61, keyhi=61)
+    # Pad 2 is GM note 37 (pads sit on notes 36..51), so its zone keeps it.
+    note = GM_PAD_FIRST_NOTE + 1
+    esp.wait_state(keysample=a, keylo=note, keyhi=note)
     assert daisy.tracks()[1] == preserved
     assert set(daisy.samples()) == {a, b}
     assert esp.state()["shift"] == "0"

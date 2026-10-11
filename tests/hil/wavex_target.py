@@ -199,6 +199,10 @@ class Target:
 
 
 class Esp32(Target):
+    # Voice-probe replies lost to a link overflow and re-asked (see
+    # import_voice); a run that needs many is reporting a link problem.
+    probe_retries = 0
+
     def __init__(self, run_log=None):
         super().__init__("esp32", run_log)
 
@@ -227,10 +231,21 @@ class Esp32(Target):
         """
         # MODE takes one word for the tab; "Global LFO" goes via PAGE TAB.
         spaced = tab is not None and " " in tab
-        if tab is None or spaced:
-            self.cmd("MODE", mode)
-        else:
-            self.cmd("MODE", mode, tab)
+        args = (mode,) if tab is None or spaced else (mode, tab)
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                self.cmd("MODE", *args)
+                break
+            except TargetError as error:
+                # A page with a request in flight (a save, a Voice edit)
+                # refuses to be left until the reply lands.
+                if (
+                    not str(error).endswith("ERR refused")
+                    or time.monotonic() >= deadline
+                ):
+                    raise
+                time.sleep(0.2)
         if spaced:
             return self.select_tab(tab, timeout)
         conds = {"mode": mode.capitalize(), "depth": "1"}
@@ -329,8 +344,16 @@ class Esp32(Target):
             time.sleep(0.1)
 
     def select_file(self, name, timeout=10.0):
-        """Select an entry as directory pages arrive; never resend Load."""
+        """Select an entry as directory pages arrive; never resend Load.
+
+        A long listing is read a page at a time as the highlight reaches the
+        end of what is loaded, so a name beyond the first page is not found
+        by SEL until Down has walked there: after a short wait the highlight
+        is stepped down (at most 200 steps) to bring the next page in.
+        """
         deadline = time.monotonic() + timeout
+        walk_after = time.monotonic() + 2.0
+        steps = 0
         while True:
             try:
                 return self.page("SEL", name)
@@ -340,6 +363,17 @@ class Esp32(Target):
                     or time.monotonic() >= deadline
                 ):
                     raise
+            if time.monotonic() >= walk_after and steps < 200:
+                state = self.state()
+                down = self.softkeys(state).get("Down")
+                if down and down[1]:
+                    try:
+                        self.softkey("Down", state)
+                        steps += 1
+                    except TargetError:
+                        pass  # input queue full: try again next pass
+                    deadline = max(deadline, time.monotonic() + 3.0)
+                    time.sleep(0.15)
             time.sleep(0.1)
 
     def softkeys(self, state=None):
@@ -437,6 +471,112 @@ class Esp32(Target):
         self.softkey("From file...")
         return self.wait_state(page="Voice_Browser")
 
+    def import_voice(self, path, slot=128, timeout=60.0):
+        """Imports the Voice file `path` into empty Voice Pool `slot`.
+
+        Voice > Voices > Import... > From file..., then the browser's
+        "Import to slot <slot>" key once the probe has read the file's
+        samples. Returns the STATE once the import has committed. The
+        Voice is unassigned: see assign_voice().
+        """
+        self.open_voice_browser(slot)
+        folder, name = os.path.split(path)
+        time.sleep(1.0)  # let the listing the browser opens with settle
+        self.page("DIR", folder or "/")
+        self.wait_state(
+            timeout=8.0,
+            dir=(folder or "/").replace(" ", "_"),
+            entries=lambda n: int(n) > 1,
+        )
+        self.select_file(name)
+        label = f"Import to slot {slot}"
+        for attempt in range(3):
+            try:
+                self.wait_state(
+                    timeout=min(timeout, 12.0),
+                    sel=name.replace(" ", "_"),
+                    sk2=label.replace(" ", "_"),
+                    sk2en="1",
+                )
+                break
+            except TargetError:
+                # The probe's one reply can be lost to an ESP32 UART FIFO
+                # overflow (voice-preset-roadmap.md, Recorded concerns): the
+                # key stays disabled on "Inspecting...". A user would step
+                # off the file and back; so does the harness, and counts it.
+                if attempt == 2:
+                    raise
+                self.probe_retries += 1
+                self.softkey("Down")
+                time.sleep(0.5)
+                self.select_file(name)
+        self.softkey(label)
+
+        def finished(status):
+            return status.startswith("Imported_into_slot") or "ailed" in status
+
+        return self.wait_state(timeout=timeout, status=finished)
+
+    def import_voice_by_wire(self, path, slot=128, timeout=30.0):
+        """VOICE_OP_SFZ_LOAD into Voice Pool `slot` (1..128), no browser.
+
+        The same Pool-slot import the Voice browser's Import key sends, for
+        a file the browser cannot list (it shows a bounded window of a long
+        directory, and /wavex/voices grows with every run). Waits until the
+        Voices page shows the slot occupied; the Voice is unassigned.
+        """
+        self.daisy.voice_op(
+            self.daisy.next_request(),
+            2,  # VOICE_OP_SFZ_LOAD
+            slot - 1,
+            path,
+            flags=2,  # VOICE_OP_FLAG_POOL_SLOT
+        )
+        self.open_mode("Voice", "Voices")
+        self.wait_state(poolready=1)
+        deadline = time.monotonic() + timeout
+        while True:
+            self.page("FOCUS", slot)
+            st = self.wait_state(poolfocus=slot)
+            if "Assign..." in self.softkeys(st):
+                return st
+            if time.monotonic() > deadline:
+                raise TargetError(f"esp32: Voice {path} never filled {slot}")
+            time.sleep(0.5)
+
+    def assign_voice(self, slot, track):
+        """Voice > Voices: Assign... the Voice in `slot` to Track `track`.
+
+        Makes (or rewrites) the Track's one-ref bridge Preset, so the Track
+        then reads instrument:<Voice name>. `track` is 0-based.
+        """
+        self.open_mode("Voice", "Voices")
+        self.wait_state(poolready=1)
+        self.page("FOCUS", slot)
+        self.wait_state(poolfocus=slot)
+        deadline = time.monotonic() + 15.0
+        while "Assign..." not in self.softkeys():  # the page reads its Pool
+            if time.monotonic() > deadline:
+                raise TargetError(f"esp32: Voice slot {slot} has no Assign")
+            time.sleep(0.2)
+        self.softkey("Assign...")
+        self.wait_state(sk0="Cancel")
+        self.page_retry("TRACK", track + 1)
+        deadline = time.monotonic() + 10.0
+        while True:  # "Assign to Tn" / "Replace on Tn" once the Track is read
+            keys = self.softkeys()
+            suffix = f" T{track + 1}"
+            hit = [
+                k
+                for k, (_, en, _) in keys.items()
+                if en and k.endswith(suffix) and k[:2] in ("As", "Re")
+            ]
+            if hit:
+                return self.softkey(hit[0])
+            if time.monotonic() > deadline:
+                raise TargetError(f"esp32: no Assign key for Track {track}")
+            time.sleep(0.1)
+
 
 class Daisy(Target):
     # The Esp32 target, set by conftest when both boards are present. The
@@ -444,9 +584,24 @@ class Daisy(Target):
     # (Voice editor messages address a Voice by both); the ESP32's VOICE
     # verb reads them from its Track-binding cache.
     peer = None
+    # STATE's `underruns` and `dropped` count since boot, so one test that
+    # drops a console line would fail every later `dropped=0`. A wait for 0
+    # means "none since this test began": conftest records the baseline.
+    baseline = None
 
     def __init__(self, run_log=None):
         super().__init__("daisy", run_log)
+        self.baseline = {}
+
+    def mark_baseline(self):
+        state = self.state()
+        self.baseline = {k: state[k] for k in ("dropped", "underruns")}
+
+    def wait_state(self, timeout=5.0, **conds):
+        for key, base in self.baseline.items():
+            if key in conds and str(conds[key]) == "0":
+                conds[key] = base
+        return super().wait_state(timeout, **conds)
 
     def voice_address(self, track, timeout=5.0):
         """(Voice Pool slot, boot-scoped id) of the Voice Track `track` plays.
@@ -679,6 +834,47 @@ class Daisy(Target):
         self.msg(self.MSG_PROJECT_OP, payload)
         return request_id
 
+    # Seeded from the clock: the Daisy drops a Voice-op id it already
+    # finished, and every pytest process would otherwise start at the same one.
+    _next_request = 0x40000000 + int(time.time()) % 0x1000000 * 16
+
+    def next_request(self):
+        """A fresh request id for console-sent Voice ops."""
+        Daisy._next_request += 1
+        return Daisy._next_request
+
+    def all_notes_off(self):
+        """ALLOFF: releases every live key a dead test left pressed.
+
+        The Daisy matches an off to the OLDEST unreleased press of the same
+        (Track or channel, pitch), so one press nobody released makes every
+        later off free the dead voice and leave the live one sounding.
+        Returns how many presses it balanced.
+        """
+        return int(self.cmd("ALLOFF")["released"])
+
+    MSG_MIX_OP = 0x78
+    MIX_SET_GAIN, MIX_SET_PAN, MIX_SET_MUTE = 1, 2, 3
+    MIX_SET_MUTE_MASK, MIX_SET_SOLO_MASK = 5, 8
+
+    def reset_mixer(self):
+        """Every Track back to 0 dB, centred, unmuted, no Solo.
+
+        Project New and Clear all sounds leave the mixer alone, so a test that
+        moved a Track's pan or gain would otherwise colour every later one
+        (a left-panned Track reads silent on the right meter).
+        """
+        for track in range(16):
+            for op, value in (
+                (self.MIX_SET_GAIN, 6000),  # 0 dB: centi-dB above -60
+                (self.MIX_SET_PAN, 32768),  # centre
+                (self.MIX_SET_MUTE, 0),
+            ):
+                payload = struct.pack("<BBH", op, track, value)
+                self.msg(self.MSG_MIX_OP, payload)
+        for op in (self.MIX_SET_MUTE_MASK, self.MIX_SET_SOLO_MASK):
+            self.msg(self.MSG_MIX_OP, struct.pack("<BBH", op, 0, 0))
+
     def unload_sample(self, sample_id):
         return self.msg(self.MSG_SAMPLE_UNLOAD, struct.pack("<H", sample_id))
 
@@ -707,6 +903,7 @@ def reset_sounds(esp32, daisy, timeout=10.0):
     the samples stay resident until they are unloaded here.
     """
     esp32.discard_take(timeout)
+    daisy.all_notes_off()
     deadline = time.monotonic() + max(timeout, 30.0)
     while True:
         # The Daisy refuses while a load or card job owns the pools; a
@@ -723,6 +920,7 @@ def reset_sounds(esp32, daisy, timeout=10.0):
             raise TargetError("daisy: the sound set did not clear")
         time.sleep(1.0)
     esp32.perform()
+    daisy.reset_mixer()
     daisy.reset_samples()
     deadline = time.monotonic() + max(timeout, 30.0)
     while daisy.samples():
