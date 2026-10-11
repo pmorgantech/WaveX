@@ -800,6 +800,16 @@ None outstanding as of 2026-10-09.
   `firmware/esp32/main/ui_console.cpp`; resident sample edits are dropped by the
   Daisy without that nonce (since 2026-10-01), which silently disabled every
   `_loop` and sample-edit step in the suite.
+- **Page-switch render cost (2026-10-11), partly addressed.** Measured with
+  `scripts/bench_page_switch.py` on a UI-profile image. Voices and Presets no longer
+  repaint every card on each 100 ms tick, but still render for 354 / 275 ms over 3 / 2
+  frames, about one per Daisy data reply; batching the replies was not tried. The Voice
+  and Preset tab hosts take about 64 ms to build, of which the grid page is about 30 ms;
+  the host's own share is unprofiled. Sequence > Steps (122 ms to build) still spends
+  about 23 ms on the seven tiles, 32 ms on the grid and 34 ms on the first whole-screen
+  layout. The lock dot a step cell now paints itself is covered by the HIL lock tests
+  but has not been checked in a screenshot, and the LVGL heap saved by 128 fewer
+  objects is unmeasured.
 
 ## Deferred
 
