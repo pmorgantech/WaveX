@@ -295,6 +295,17 @@ class UISampleBrowser : public UIPage {
     std::atomic<uint32_t> probe_request_id_{0};
     std::atomic<uint32_t> load_request_id_{0};
     uint32_t voice_load_started_at_ = 0;  // UI-owned, same deadline as BusyOverlay
+    // The link has no delivery acknowledgement, so a terminal reply can be lost
+    // (the RX FIFO overflowed). A probe or load still waiting is asked again under
+    // the same request id until a bounded number of tries has passed; the Daisy
+    // answers from its retained result, or ignores the ask while it still works.
+    static constexpr uint32_t kRequestRetryMs = 2500;
+    static constexpr uint8_t kProbeRetries = 4, kLoadRetries = 40;
+    uint32_t probe_asked_at_ = 0, load_asked_at_ = 0;  // lv_tick_get(), UI-owned
+    uint8_t probe_retries_ = 0, load_retries_ = 0;
+    char load_path_[96] = {};
+    uint8_t load_slot_ = 0, load_flags_ = 0;
+    void serviceRequestRetries();
     bool sfz_selected_ = false;
     bool sfz_probe_ready_ = false;
     bool sfz_probe_loadable_ = false;

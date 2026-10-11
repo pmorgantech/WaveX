@@ -779,16 +779,15 @@ None outstanding as of 2026-10-09.
   Daisy reset cleared it). `ui_console.cpp` now acks after the indev has drained
   (`touch_wait_drained`). Not host-testable (FreeRTOS console task); bench: 3 repeats of
   `test_scenes` + `test_sample_pool` all green where they wedged about half the runs before.
-- **ESP32 UART FIFO overflow loses the Voice-probe reply (open).** In the Voice browser
-  the ESP32 log shows `esp_uart_link: UART overflow (3), flushing` right after a file is
-  selected; the Daisy's one terminal PROBE_COMPLETE status is gone, the page stays on
-  "Inspecting voice references..." with the Import key disabled, and nothing retries.
-  Roughly half of the `test_sample_pool` imports hit it before the harness started
-  stepping off the file and back (`Esp32.import_voice`, counted in `probe_retries`).
-  Cause is link robustness, not the browser: the overflow handler flushes the whole input
-  ring and the Daisy treats a successful `LinkSend` as delivery. Options: ESP32 RX
-  servicing under UI load (the FIFO is 3 ms deep at 4 Mbaud), or a probe/load status the
-  ESP32 can re-ask. Same loss can hit a Voice load result; the harness only waits it out.
+- **ESP32 UART FIFO overflow loses the Voice-probe reply (resolved 2026-10-11).**
+  `esp_cache_msync()` in the cache-to-memory direction wrote back each LVGL-drawn area,
+  up to the full framebuffer, inside one interrupts-off section. That held off the UART ISR
+  past the 128-byte RX FIFO's roughly 160 us of margin at 4 Mbaud. With
+  `CONFIG_ESP_MM_CACHE_MSYNC_C2M_CHUNKED_OPS` (8 KiB chunks), a bench A/B run of
+  `test_sample_pool` saw 0 FIFO overflows, against 6 overflows and 15 CRC errors without it.
+  A lost probe or load reply is also asked for again under its request id, and the Daisy
+  answers from the retained result. UART break counts on the ESP32 accrue only while the
+  Daisy resets and are harmless.
 - **HIL: `test_stereo_channels` held-note tests (resolved 2026-10-11).** Not a Voice-edit
   regression: held instances survive edits and Apply (host test
   `VoiceEditAndApplyKeepHeldInstancesAndTheirChannelCost`). The Daisy refused

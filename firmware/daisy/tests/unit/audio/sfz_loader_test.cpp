@@ -330,6 +330,57 @@ TEST_F(SfzLoaderTest, FullTransmitQueueRetainsLoadCompletionAcrossANewProbe) {
     EXPECT_EQ(WaveX::Comm::voice_status_replies.size(), 2u);
 }
 
+TEST_F(SfzLoaderTest, AskingAgainAnswersALostProbeOrLoadReplyWithoutRepeatingTheWork) {
+    // The terminal reply was sent but never reached the frontend (its RX FIFO
+    // overflowed). Asking again under the same request id replays the
+    // retained result; a different id is a new probe.
+    const auto terminal = [](uint32_t request) {
+        size_t count = 0;
+        for (const auto& reply: WaveX::Comm::voice_status_replies)
+            count += reply.request_id == request && reply.state != VOICE_STATUS_PROBING &&
+                     reply.state != VOICE_STATUS_LOAD_BEGIN &&
+                     reply.state != VOICE_STATUS_LOAD_PROGRESS;
+        return count;
+    };
+    const uint32_t probe = ++next_request_;
+    Run(VoiceOpMessage(probe, 0, VOICE_OP_SFZ_PROBE, "/kits/kit.sfz"));
+    ASSERT_EQ(terminal(probe), 1u);
+    EXPECT_EQ(WaveX::Comm::voice_status_replies.back().state, VOICE_STATUS_PROBE_COMPLETE);
+    const size_t before = WaveX::Comm::voice_status_replies.size();
+    EXPECT_FALSE(SfzLoader::Begin(VoiceOpMessage(probe, 0, VOICE_OP_SFZ_PROBE, "/kits/kit.sfz")));
+    EXPECT_FALSE(SfzLoader::Busy());  // answered from the retained result
+    SfzLoader::PumpEditorReply();
+    ASSERT_EQ(WaveX::Comm::voice_status_replies.size(), before + 1);  // no PROBING again
+    EXPECT_EQ(terminal(probe), 2u);
+    EXPECT_EQ(WaveX::Comm::voice_status_replies.back().state, VOICE_STATUS_PROBE_COMPLETE);
+    EXPECT_EQ(WaveX::Comm::voice_status_replies.back().zone_count, 2u);
+    SfzLoader::PumpEditorReply();
+    EXPECT_EQ(WaveX::Comm::voice_status_replies.size(), before + 1);
+
+    // A load is not repeated either: the Voice already sits on the Track.
+    Edit(VOICE_OP_SFZ_LOAD, 0, "/kits/kit.sfz");
+    ASSERT_TRUE(SfzLoader::TrackLoaded(0));
+    const uint32_t load = next_request_;
+    ASSERT_EQ(terminal(load), 1u);
+    EXPECT_FALSE(SfzLoader::Begin(VoiceOpMessage(load, 0, VOICE_OP_SFZ_LOAD, "/kits/kit.sfz")));
+    EXPECT_FALSE(SfzLoader::Busy());
+    SfzLoader::PumpEditorReply();
+    ASSERT_EQ(terminal(load), 2u);
+    EXPECT_EQ(WaveX::Comm::voice_status_replies.back().state, VOICE_STATUS_LOAD_COMPLETE);
+
+    // The same id while the probe is still running: its reply is coming.
+    const uint32_t running = ++next_request_;
+    ASSERT_TRUE(SfzLoader::Begin(VoiceOpMessage(running, 0, VOICE_OP_SFZ_PROBE, "/kits/kit.sfz")));
+    ASSERT_TRUE(SfzLoader::Busy());
+    EXPECT_FALSE(SfzLoader::Begin(VoiceOpMessage(running, 0, VOICE_OP_SFZ_PROBE, "/kits/kit.sfz")));
+    EXPECT_TRUE(SfzLoader::Busy());  // not replaced, and not failed as busy
+    for (int i = 0; i < 1000 && SfzLoader::Busy(); ++i)
+        SfzLoader::Pump(pool_, memory_, io_.data(), io_.size());
+    SfzLoader::PumpEditorReply();
+    ASSERT_EQ(terminal(running), 1u);
+    EXPECT_EQ(WaveX::Comm::voice_status_replies.back().state, VOICE_STATUS_PROBE_COMPLETE);
+}
+
 TEST_F(SfzLoaderTest, FullTransmitQueueRetainsFailureAndResetDiscardsIt) {
     WaveX::Comm::reject_voice_status = true;
     Run(VoiceOpMessage(++next_request_, 0, VOICE_OP_SFZ_LOAD, "/missing.sfz"));

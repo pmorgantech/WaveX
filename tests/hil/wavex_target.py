@@ -204,10 +204,6 @@ class Target:
 
 
 class Esp32(Target):
-    # Voice-probe replies lost to a link overflow and re-asked (see
-    # import_voice); a run that needs many is reporting a link problem.
-    probe_retries = 0
-
     def __init__(self, run_log=None):
         super().__init__("esp32", run_log)
 
@@ -469,6 +465,16 @@ class Esp32(Target):
             return False
         return True
 
+    # Cumulative inter-MCU receive health since the ESP32 booted (LINK verb):
+    # `fifoovf` is UART hardware-FIFO overflows, bytes the driver never saw.
+    def link_stats(self):
+        return {k: int(v) for k, v in self.cmd("LINK").items()}
+
+    def drop_next(self, msg_type, count=1):
+        """Discards the next `count` received frames of `msg_type` (debug
+        fault injection): a lost reply. count 0 cancels."""
+        return int(self.cmd("LINK", "DROP", msg_type, count)["armed"])
+
     def open_voice_browser(self, slot=128):
         """Voice > Voices > Import... > From file...: the Voice file browser.
 
@@ -507,26 +513,14 @@ class Esp32(Target):
         )
         self.select_file(name)
         label = f"Import to slot {slot}"
-        for attempt in range(3):
-            try:
-                self.wait_state(
-                    timeout=min(timeout, 12.0),
-                    sel=name.replace(" ", "_"),
-                    sk2=label.replace(" ", "_"),
-                    sk2en="1",
-                )
-                break
-            except TargetError:
-                # The probe's one reply can be lost to an ESP32 UART FIFO
-                # overflow (voice-preset-roadmap.md, Recorded concerns): the
-                # key stays disabled on "Inspecting...". A user would step
-                # off the file and back; so does the harness, and counts it.
-                if attempt == 2:
-                    raise
-                self.probe_retries += 1
-                self.softkey("Down")
-                time.sleep(0.5)
-                self.select_file(name)
+        # The browser asks the probe again if its reply is lost, so the key
+        # enables on its own; there is no stepping off the file to retry.
+        self.wait_state(
+            timeout=min(timeout, 15.0),
+            sel=name.replace(" ", "_"),
+            sk2=label.replace(" ", "_"),
+            sk2en="1",
+        )
         self.softkey(label)
 
         def finished(status):

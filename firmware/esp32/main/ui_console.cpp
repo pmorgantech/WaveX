@@ -23,6 +23,7 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "inter_mcu.h"
+#include "links/esp_uart_link.h"
 #include "lvgl.h"
 #include "midi_out.h"
 #include "midi_task.h"
@@ -494,6 +495,52 @@ void dispatch(const Command& c) {
         if (parser.Feed(static_cast<uint8_t>(program), event))
             midi_forward_event(event);
         reply_ok(seq);
+    } else if (!strcmp(c.verb, "LINK")) {
+        // LINK: cumulative inter-MCU receive health since boot (UART builds).
+        // `fifoovf` counts hardware-FIFO overflows: bytes the driver never saw,
+        // so a frame in flight was lost. A test reads it before and after a flow
+        // to prove the link stayed clean.
+#if !WAVEX_SPI_LINK_ENABLED
+        // LINK DROP <msg type> <count>: discard the next <count> received frames of that
+        // type before dispatch (count 0 cancels), to prove a requester recovers from a
+        // lost reply.
+        if (*p) {
+            char word[8]{};
+            long type, count;
+            NextWord(&p, word, sizeof(word));
+            if (strcmp(word, "DROP") || !NextInt(&p, &type) || !NextInt(&p, &count) || type < 1 ||
+                type > 255 || count < 0 || count > 255 || *detail::SkipSpaces(p)) {
+                reply_err(seq, "badarg");
+                return;
+            }
+            const uint8_t armed =
+                uart_link_debug_drop(static_cast<uint8_t>(type), static_cast<uint8_t>(count));
+            char out[64];
+            size_t len = FormatOk(seq, out, sizeof(out));
+            AppendKvInt(out, sizeof(out), len, "armed", armed);
+            write_reply(out);
+            return;
+        }
+        uart_link_stats_snapshot_t s;
+        uart_link_get_stats(&s);
+        char out[320];
+        size_t len = FormatOk(seq, out, sizeof(out));
+        len = AppendKvInt(out, sizeof(out), len, "rx", s.packets_received);
+        len = AppendKvInt(out, sizeof(out), len, "tx", s.packets_sent);
+        len = AppendKvInt(out, sizeof(out), len, "fifoovf", s.fifo_overflows);
+        len = AppendKvInt(out, sizeof(out), len, "ringfull", s.ring_full);
+        len = AppendKvInt(out, sizeof(out), len, "crc", s.crc_errors);
+        len = AppendKvInt(out, sizeof(out), len, "sync", s.sync_errors);
+        len = AppendKvInt(out, sizeof(out), len, "seqdrop", s.seq_drops);
+        len = AppendKvInt(out, sizeof(out), len, "resync", s.seq_resyncs);
+        len = AppendKvInt(out, sizeof(out), len, "queueovf", s.queue_overflows);
+        len = AppendKvInt(out, sizeof(out), len, "framing", s.framing_errors);
+        len = AppendKvInt(out, sizeof(out), len, "parity", s.parity_errors);
+        AppendKvInt(out, sizeof(out), len, "breaks", s.breaks);
+        write_reply(out);
+#else
+        reply_err(seq, "nolink");
+#endif
     } else if (!strcmp(c.verb, "MIDIOUT")) {
         uint8_t accepted = 0;
         if (*p) {

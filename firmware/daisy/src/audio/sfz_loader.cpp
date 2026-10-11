@@ -1418,6 +1418,7 @@ void Reset(bool document_available) {
     CloseOutFile(true);
     s_zone_pending = false;
     s_load_result_pending = s_probe_result_pending = false;
+    s_load_result = s_probe_result = VoiceStatusMessage{};
     s_sound_pending = false;
     s_track_pending = false;
     s_key_pending = s_key_assignment = false;
@@ -1519,6 +1520,23 @@ bool Begin(const VoiceOpMessage& request) {
     }
     if (s_project_bank && !s_in_project_step)
         return false;
+    // A probe or load is asked again, under its own request id, when the
+    // frontend never saw its terminal reply (the link has no delivery
+    // acknowledgement: a successful LinkSend only queued the frame). Answer
+    // from the retained result instead of repeating the work; while the
+    // request is still running its reply is coming, so say nothing.
+    if ((request.op == VOICE_OP_SFZ_PROBE || request.op == VOICE_OP_SFZ_LOAD) &&
+        request.request_id != 0) {
+        if (s_phase != Phase::Idle && s_request.op == request.op &&
+            s_request.request_id == request.request_id)
+            return false;
+        const bool load = request.op == VOICE_OP_SFZ_LOAD;
+        const auto& retained = load ? s_load_result : s_probe_result;
+        if (retained.request_id == request.request_id && retained.op == request.op) {
+            (load ? s_load_result_pending : s_probe_result_pending) = true;
+            return false;
+        }
+    }
     // Do not admit another load while its predecessor's terminal reply still
     // owns the retained slot. A cursor probe has its own disposable slot.
     if (request.op == VOICE_OP_SFZ_LOAD && s_load_result_pending) {

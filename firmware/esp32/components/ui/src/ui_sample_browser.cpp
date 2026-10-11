@@ -983,6 +983,40 @@ void UISampleBrowser::processDeferredUpdates() {
     }
 }
 
+// A terminal reply the link dropped would leave the page waiting for good: the probe
+// holds Import disabled on "Inspecting voice references...". Ask again, bounded.
+void UISampleBrowser::serviceRequestRetries() {
+    const uint32_t now = lv_tick_get();
+    const uint32_t probe_id = probe_request_id_.load(std::memory_order_acquire);
+    if (probe_id && !sfz_probe_ready_ && uint32_t(now - probe_asked_at_) >= kRequestRetryMs) {
+        if (probe_retries_ < kProbeRetries) {
+            ++probe_retries_;
+            probe_asked_at_ = now;
+            ESP_LOGW(TAG, "Voice probe %lu unanswered, asking again", (unsigned long)probe_id);
+            inter_mcu_send_voice_op(
+                probe_id, getCurrentTrack(), WaveX::Protocol::VOICE_OP_SFZ_PROBE, sfz_probe_path_);
+        } else {
+            // Forget the path too: selecting the file again starts a fresh probe.
+            ESP_LOGE(TAG, "Voice probe %lu never answered", (unsigned long)probe_id);
+            probe_request_id_.store(0, std::memory_order_release);
+            probe_replies_.Expect(0);
+            sfz_probe_path_[0] = '\0';
+            sfz_probe_ready_ = true;
+            sfz_probe_loadable_ = false;
+            updateStatus("Voice inspection timed out. Select the file again.");
+            refreshSoftkeys();
+        }
+    }
+    const uint32_t load_id = load_request_id_.load(std::memory_order_acquire);
+    if (load_id && load_retries_ < kLoadRetries && uint32_t(now - load_asked_at_) >= 5000) {
+        ++load_retries_;
+        load_asked_at_ = now;
+        ESP_LOGW(TAG, "Voice load %lu unanswered, asking again", (unsigned long)load_id);
+        inter_mcu_send_voice_op(
+            load_id, load_slot_, WaveX::Protocol::VOICE_OP_SFZ_LOAD, load_path_, load_flags_);
+    }
+}
+
 void UISampleBrowser::processDeferredUpdates_() {
     serviceSampleSession();
     // A load, unload or edit changed what is resident: redraw the dots.
@@ -1003,6 +1037,7 @@ void UISampleBrowser::processDeferredUpdates_() {
         applyVoiceStatus(voice, this);
     if (voice_replies_.Take(voice))
         applyVoiceStatus(voice, this);
+    serviceRequestRetries();
     if (load_request_id_.load(std::memory_order_acquire) &&
         uint32_t(lv_tick_get() - voice_load_started_at_) >= 120000) {
         load_request_id_.store(0, std::memory_order_release);
@@ -1662,6 +1697,8 @@ void UISampleBrowser::requestVoiceProbe(const wavex_file_entry_t* entry) {
     const uint32_t request_id = SampleBrowserState::allocateLoadRequestId();
     probe_replies_.Expect(request_id);
     probe_request_id_.store(request_id, std::memory_order_release);
+    probe_asked_at_ = lv_tick_get();
+    probe_retries_ = 0;
     updateStatus("Inspecting voice references...");
     if (inter_mcu_send_voice_op(
             request_id, getCurrentTrack(), WaveX::Protocol::VOICE_OP_SFZ_PROBE, entry->path) !=
@@ -1690,7 +1727,11 @@ bool UISampleBrowser::loadVoice(const wavex_file_entry_t* entry) {
     const uint32_t request_id = SampleBrowserState::allocateLoadRequestId();
     voice_replies_.Expect(request_id);
     load_request_id_.store(request_id, std::memory_order_release);
-    voice_load_started_at_ = lv_tick_get();
+    voice_load_started_at_ = load_asked_at_ = lv_tick_get();
+    load_retries_ = 0;
+    snprintf(load_path_, sizeof(load_path_), "%s", entry->path);
+    load_slot_ = to_pool ? pool_import_slot_ : getCurrentTrack();
+    load_flags_ = to_pool ? WaveX::Protocol::VOICE_OP_FLAG_POOL_SLOT : 0;
 
     char detail[160];
     if (to_pool)

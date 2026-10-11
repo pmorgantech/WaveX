@@ -437,6 +437,16 @@ versioning and release process.
 
 ### Fixed
 
+- ESP32 inter-MCU UART lost bytes while the display redrew (UART_FIFO_OVF). The
+  cache-to-memory `esp_cache_msync()` of each LVGL area ran with interrupts off for longer
+  than the 128-byte RX FIFO lasts at 4 Mbaud. It now runs in 8 KiB chunks
+  (`CONFIG_ESP_MM_CACHE_MSYNC_C2M_CHUNKED_OPS`). The Voice browser's probe reply, lost about
+  half the time, now arrives (bench: 0 overflows over `test_sample_pool`, against 6 overflows
+  and 15 CRC errors without it). The Voice browser also re-asks a lost probe or load reply
+  under the same request id, and the Daisy answers from its retained result instead of
+  repeating the work. An overflow now keeps the intact frames already in the driver ring
+  instead of flushing them. The ESP32 console `LINK` verb reports the receive counters and
+  can drop a received frame type for fault-injection tests.
 - Sample Edit changes (loop, region, fades, gain, channel mode) on a Sample a Voice plays were
   refused by the Daisy and silently snapped back on the panel: the edit path reused the Unload
   ownership check (since the Instrument Pool, `3ee0632a`). Edits now apply, and the Tracks that
