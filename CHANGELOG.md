@@ -415,6 +415,9 @@ versioning and release process.
 
 ### Removed
 
+- The Voice browser's unreachable load-onto-the-current-Track branch: Voice files
+  import only into the chosen Voice Pool slot, and a timed-out import now says to
+  check that slot rather than "the destination Track".
 - The Stage 7b root menu, the Browse / Edit / Play hubs, `UIMenuPage`, the Scene
   page, the header "tab group" bar mode, the root group and assignment policy
   code, the six jump keys, and the TRACK, MIXER and SETTINGS console key names

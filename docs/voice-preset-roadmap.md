@@ -655,10 +655,12 @@ None outstanding as of 2026-10-09.
   Voice page's LVGL objects looking for a "Browse" label hung the test binary.
   The check was dropped without a diagnosis. Investigate whether an object
   traversal loop on that page can spin. It may be a test-only artifact.
-- **Track-targeting Voice browser is dead code.** `createVoiceBrowserPage()` lost its last
-  caller in Stage 7b and is still there. The HIL flows that loaded a Voice file onto a Track
-  (`test_key_map`, `test_kit_editor`, `test_kit_sequence`, `test_load_to_track`) were ported
-  2026-10-10 to Import -> Assign (the Track picker checks were deleted with the picker).
+- **Track-targeting Voice browser is dead code (resolved 2026-10-11).** Stage 7d
+  (`f8a92d6a`) had already deleted `createVoiceBrowserPage()`. The Voice browser still
+  carried a load-onto-the-current-Track branch that nothing could reach (`loadVoice()`
+  only runs when a Pool slot is chosen); its Track texts and the post-load
+  `followCurrentTrack()` are gone. The Daisy keeps the Track-targeted
+  `VOICE_OP_SFZ_LOAD`, which HIL tests still send by wire.
 - **The Voice browser lists a bounded window of a long directory.** `/wavex/voices` grows with
   every HIL run (60+ files); walking Down reaches an end that is not the end of the directory,
   so the newest file cannot be selected and imported. The HIL helper imports by wire

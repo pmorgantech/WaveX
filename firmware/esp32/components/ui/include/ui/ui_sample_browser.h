@@ -152,9 +152,9 @@ struct SampleBrowserState {
 /// display, play/stop audition, and encoder/button navigation.
 class UISampleBrowser : public UIPage {
    public:
-    // pool_slot (Voices only): when not kNoPoolSlot, the Load action
-    // sends the Voice straight to that Voice Pool slot
-    // (VOICE_OP_FLAG_POOL_SLOT) instead of asking which Track to replace.
+    // pool_slot (Voices only): the Voice Pool slot the Import action loads
+    // the Voice file into (VOICE_OP_FLAG_POOL_SLOT). A Voice browser always
+    // has one; Voice files never load onto a Track from the panel.
     static constexpr uint8_t kNoPoolSlot = 0xFF;
     explicit UISampleBrowser(WaveX::Comm::ICommInterface& comm_interface,
                              SampleBrowserState& persistent_state,

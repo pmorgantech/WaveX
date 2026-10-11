@@ -14,7 +14,6 @@
 #include "debug/console_command.h"
 #include "esp_lvgl_port.h"
 #include "inter_mcu.h"
-#include "ui/current_cursor.h"
 #include "ui/current_sample.h"
 #include "ui/current_track.h"
 #include "ui/sample_load_failure.h"
@@ -1043,8 +1042,8 @@ void UISampleBrowser::processDeferredUpdates_() {
         load_request_id_.store(0, std::memory_order_release);
         voice_replies_.Expect(0);
         BusyOverlay::failure("Voice result unconfirmed",
-                             "Check the destination Track before loading again.");
-        updateStatus("Load result unconfirmed; check the destination Track");
+                             "Check the Voice Pool slot before importing again.");
+        updateStatus("Import result unconfirmed; check the Voice Pool slot");
         refreshSoftkeys();
     }
 
@@ -1652,14 +1651,9 @@ void UISampleBrowser::applyVoiceStatus(const WaveX::Protocol::VoiceStatusMessage
     } else if (status.state == WaveX::Protocol::VOICE_STATUS_LOAD_COMPLETE) {
         BusyOverlay::requestHide();
         browser->load_request_id_.store(0, std::memory_order_release);
-        if (browser->poolImportMode()) {
-            char text[64];
-            snprintf(text, sizeof(text), "Imported into slot %u", status.slot + 1u);
-            browser->updateStatus(text);
-        } else {
-            browser->updateStatus("Voice loaded");
-            followCurrentTrack();  // the editors now edit what was just loaded
-        }
+        char text[64];
+        snprintf(text, sizeof(text), "Imported into slot %u", status.slot + 1u);
+        browser->updateStatus(text);
         browser->refreshSoftkeys();
         wavex_ui_mark_content_changed();
     } else if (status.state == WaveX::Protocol::VOICE_STATUS_FAILED) {
@@ -1719,55 +1713,37 @@ void UISampleBrowser::beginSampleLoad(const wavex_file_entry_t* entry) {
 bool UISampleBrowser::loadVoice(const wavex_file_entry_t* entry) {
     if (load_request_id_.load(std::memory_order_acquire))
         return false;
-    if (!entry || !isVoiceFile(entry->name) || !sfz_probe_ready_ || !sfz_probe_loadable_) {
+    if (!poolImportMode() || !entry || !isVoiceFile(entry->name) || !sfz_probe_ready_ ||
+        !sfz_probe_loadable_) {
         updateStatus("Voice is not ready to load");
         return false;
     }
-    const bool to_pool = poolImportMode();
     const uint32_t request_id = SampleBrowserState::allocateLoadRequestId();
     voice_replies_.Expect(request_id);
     load_request_id_.store(request_id, std::memory_order_release);
     voice_load_started_at_ = load_asked_at_ = lv_tick_get();
     load_retries_ = 0;
     snprintf(load_path_, sizeof(load_path_), "%s", entry->path);
-    load_slot_ = to_pool ? pool_import_slot_ : getCurrentTrack();
-    load_flags_ = to_pool ? WaveX::Protocol::VOICE_OP_FLAG_POOL_SLOT : 0;
+    load_slot_ = pool_import_slot_;
+    load_flags_ = WaveX::Protocol::VOICE_OP_FLAG_POOL_SLOT;
 
     char detail[160];
-    if (to_pool)
-        snprintf(detail,
-                 sizeof(detail),
-                 "%s  -  %u referenced WAVs  -  Pool slot %u",
-                 entry->name,
-                 (unsigned)sfz_sample_count_,
-                 pool_import_slot_ + 1u);
-    else
-        snprintf(detail,
-                 sizeof(detail),
-                 "%s  -  %u referenced WAVs  -  Track %u",
-                 entry->name,
-                 (unsigned)sfz_sample_count_,
-                 trackDisplayNumber(getCurrentTrack()));
+    snprintf(detail,
+             sizeof(detail),
+             "%s  -  %u referenced WAVs  -  Pool slot %u",
+             entry->name,
+             (unsigned)sfz_sample_count_,
+             pool_import_slot_ + 1u);
     BusyOverlay::showDual("Loading voice", detail, 120000);
     char loading[96];
-    if (to_pool)
-        snprintf(
-            loading, sizeof(loading), "Loading voice into Pool slot %u...", pool_import_slot_ + 1u);
-    else
-        snprintf(loading,
-                 sizeof(loading),
-                 "Loading voice onto Track %u...",
-                 trackDisplayNumber(getCurrentTrack()));
+    snprintf(
+        loading, sizeof(loading), "Loading voice into Pool slot %u...", pool_import_slot_ + 1u);
     updateStatus(loading);
-    const esp_err_t result =
-        to_pool
-            ? inter_mcu_send_voice_op(request_id,
-                                      pool_import_slot_,
-                                      WaveX::Protocol::VOICE_OP_SFZ_LOAD,
-                                      entry->path,
-                                      WaveX::Protocol::VOICE_OP_FLAG_POOL_SLOT)
-            : inter_mcu_send_voice_op(
-                  request_id, getCurrentTrack(), WaveX::Protocol::VOICE_OP_SFZ_LOAD, entry->path);
+    const esp_err_t result = inter_mcu_send_voice_op(request_id,
+                                                     pool_import_slot_,
+                                                     WaveX::Protocol::VOICE_OP_SFZ_LOAD,
+                                                     entry->path,
+                                                     WaveX::Protocol::VOICE_OP_FLAG_POOL_SLOT);
     if (result != ESP_OK) {
         load_request_id_.store(0, std::memory_order_release);
         voice_replies_.Expect(0);
