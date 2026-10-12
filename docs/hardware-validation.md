@@ -504,6 +504,25 @@ timeouts, sequential admission and firmware are unchanged. The interrupted
 suite's artifact is preserved; this partial run does not close the full-HIL
 gate. Evidence: `poll-benchmark.{log,json}` in the same directory.
 
+**Single-file HIL assumption corrected:** the faster full-suite attempt stopped
+at **1 failed, 30 passed, 1 deselected in 352.77 s**. The velocity-split test
+successfully saved its Voice; the frontend showed that exact filename with
+`entries=1` and an enabled Import key. The host `import_voice()` helper wrongly
+required more than one directory entry. With automatic cleanup, a single saved
+file is the expected state. The helper now accepts a nonempty listing, while
+retaining exact-name selection and probe-ready checks. Three host regressions
+cover one entry, many entries and an empty listing; all 30 import/cleanup
+host checks pass. The post-failure Daisy inventory found no malformed entries.
+
+The previously saved one-file fixture imported through the corrected helper
+and activated both velocity zones (`underruns=0 dropped=0`), then was removed.
+Both complete key-map HIL cases passed from the cleaned directory (**2 passed
+in 45.33 s**), including their automatic cleanup. The failure was a host test
+assumption, not a failed save or new demonstrated filesystem corruption.
+Evidence: `full-hil-fast.{log,xml}`, `after-first-failure.*`,
+`single-file-recall.log`, `single-file-host.log` and `key-map-retest.{log,xml}`
+in `logs/post-recovery-20261012/`. Full-suite completion remains pending.
+
 - [ ] **001l — Directory corruption origin and recurrence:** after the reader
   recovery above, compare simple, spaced and HIL-generated names in the normal
   folders; capture exact path bytes and directory entries after create/close/

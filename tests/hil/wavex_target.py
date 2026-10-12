@@ -522,7 +522,7 @@ class Esp32(Target):
         self.wait_state(
             timeout=8.0,
             dir=(folder or "/").replace(" ", "_"),
-            entries=lambda n: int(n) > 1,
+            entries=lambda n: int(n) > 0,
         )
         self.select_file(name)
         label = f"Import to slot {slot}"

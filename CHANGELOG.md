@@ -489,6 +489,9 @@ versioning and release process.
 
 ### Fixed
 
+- HIL Voice import accepts a directory containing only the saved file; successful
+  cleanup no longer causes mapping-recall tests to wait for unrelated files.
+
 - HIL console replies use a 2 ms host log polling interval, reducing per-entry
   directory-cleanup overhead while retaining acknowledged, sequential commands.
 
