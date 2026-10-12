@@ -14,6 +14,7 @@ import os
 import struct
 import subprocess
 import time
+from pathlib import Path
 
 import pytest
 from wavex_target import TargetError
@@ -24,8 +25,19 @@ BOOT_NAMES = ("Init_Saw", "Init_Square", "Init_Triangle", "Init_Sine")
 
 
 def _bench(*argv, timeout=60):
+    command = list(argv)
+    if os.environ.get("WAVEX_DEVCONTAINER") != "1":
+        command = [
+            "docker",
+            "exec",
+            "-w",
+            "/workspaces/WaveX",
+            CONTAINER,
+            *argv,
+        ]
     subprocess.run(
-        ["docker", "exec", "-w", "/workspaces/WaveX", CONTAINER, *argv],
+        command,
+        cwd=Path(__file__).resolve().parents[2],
         check=False,
         timeout=timeout,
         stdout=subprocess.DEVNULL,

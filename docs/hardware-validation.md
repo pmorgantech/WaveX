@@ -523,6 +523,20 @@ Evidence: `full-hil-fast.{log,xml}`, `after-first-failure.*`,
 `single-file-recall.log`, `single-file-host.log` and `key-map-retest.{log,xml}`
 in `logs/post-recovery-20261012/`. Full-suite completion remains pending.
 
+**Container HIL setup corrected:** the next attempt reached **78 passed,
+3 skipped, 1 deselected, 1 setup error in 1005.58 s**. The ROM reboot helper
+unconditionally invoked `docker exec` even though pytest was already inside
+the devcontainer, where Docker is unavailable. It now runs bench commands
+directly under `WAVEX_DEVCONTAINER=1`, retaining the host-side wrapper. Two
+mocked regressions verify both routes and the repository working directory.
+The focused ROM run then exposed missing Pillow, already used by its waveform
+screenshot assertion; the devcontainer recipe now installs it. All **32 host
+helper tests** and all **5 ROM HIL tests (41.22 s)** pass. These were test setup
+failures, with no firmware change. Evidence: `full-hil-final.{log,xml}`,
+`rom-retest.{log,xml}`, `rom-retest-fixed.{log,xml}`, `bench-routing-host.log`
+and `pillow-install.log` in the same directory. Full-suite completion remains
+pending.
+
 - [ ] **001l — Directory corruption origin and recurrence:** after the reader
   recovery above, compare simple, spaced and HIL-generated names in the normal
   folders; capture exact path bytes and directory entries after create/close/

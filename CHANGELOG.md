@@ -489,6 +489,10 @@ versioning and release process.
 
 ### Fixed
 
+- HIL boot checks run reset/logger commands directly when already inside the
+  devcontainer, avoiding an unavailable nested Docker invocation. The image
+  includes Pillow, which the existing ROM waveform screenshot assertion uses.
+
 - HIL Voice import accepts a directory containing only the saved file; successful
   cleanup no longer causes mapping-recall tests to wait for unrelated files.
 
