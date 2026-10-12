@@ -2552,19 +2552,23 @@ bool inter_mcu_get_record_status(WaveX::Protocol::RecordStatusMessage* out) {
 namespace {
 portMUX_TYPE s_lock_notice_lock = portMUX_INITIALIZER_UNLOCKED;
 WaveX::Protocol::SeqLockNoticeMessage s_lock_notice;
+uint64_t s_lock_notice_boot = 0;
 bool s_lock_notice_pending = false;
 }  // namespace
 void inter_mcu_store_lock_notice(const WaveX::Protocol::SeqLockNoticeMessage& value) {
+    const auto boot = inter_mcu_sample_session().boot;
     taskENTER_CRITICAL(&s_lock_notice_lock);
     s_lock_notice = value;
+    s_lock_notice_boot = boot;
     s_lock_notice_pending = true;
     taskEXIT_CRITICAL(&s_lock_notice_lock);
 }
-bool inter_mcu_take_lock_notice(WaveX::Protocol::SeqLockNoticeMessage* out) {
+bool inter_mcu_take_lock_notice(WaveX::Protocol::SeqLockNoticeMessage* out, uint64_t backend_boot) {
     if (!out)
         return false;
     taskENTER_CRITICAL(&s_lock_notice_lock);
-    const bool pending = s_lock_notice_pending;
+    const bool pending =
+        s_lock_notice_pending && backend_boot && s_lock_notice_boot == backend_boot;
     if (pending) {
         *out = s_lock_notice;
         s_lock_notice_pending = false;

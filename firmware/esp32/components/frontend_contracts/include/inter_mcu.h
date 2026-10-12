@@ -521,7 +521,8 @@ void inter_mcu_store_global_lfo(const WaveX::Protocol::GlobalLfoSyncMessage&);
 bool inter_mcu_get_global_lfo(WaveX::Protocol::GlobalLfoSyncMessage*);
 
 void inter_mcu_store_lock_notice(const WaveX::Protocol::SeqLockNoticeMessage&);
-bool inter_mcu_take_lock_notice(WaveX::Protocol::SeqLockNoticeMessage*);
+// Consume only notices received during the UI's observed backend boot.
+bool inter_mcu_take_lock_notice(WaveX::Protocol::SeqLockNoticeMessage*, uint64_t backend_boot);
 
 esp_err_t inter_mcu_send_browse_page_req(const WaveX::Protocol::BrowsePageRequest& request);
 

@@ -90,8 +90,16 @@ esp_err_t inter_mcu_request_sample_meta(uint16_t);
 esp_err_t inter_mcu_send_record_op(const WaveX::Protocol::RecordOpMessage&);
 bool inter_mcu_get_record_status(WaveX::Protocol::RecordStatusMessage*);
 
-inline bool inter_mcu_take_lock_notice(WaveX::Protocol::SeqLockNoticeMessage*) {
-    return false;
+inline WaveX::Protocol::SeqLockNoticeMessage test_lock_notice;
+inline uint64_t test_lock_notice_boot = 0;
+inline bool test_lock_notice_pending = false;
+inline bool inter_mcu_take_lock_notice(WaveX::Protocol::SeqLockNoticeMessage* out, uint64_t boot) {
+    const bool pending = test_lock_notice_pending && boot && test_lock_notice_boot == boot;
+    if (pending) {
+        *out = test_lock_notice;
+        test_lock_notice_pending = false;
+    }
+    return pending;
 }
 
 esp_err_t inter_mcu_send_voice_edit(const WaveX::Protocol::VoiceOpMessage&);

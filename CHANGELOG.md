@@ -489,6 +489,10 @@ versioning and release process.
 
 ### Fixed
 
+- Frontend lock-eviction counts and header notices retire when Daisy's boot
+  identity changes; queued notices from an older observed boot cannot restore
+  the stale count after a backend-only reboot.
+
 - HIL boot checks run reset/logger commands directly when already inside the
   devcontainer, avoiding an unavailable nested Docker invocation. The image
   includes Pillow, which the existing ROM waveform screenshot assertion uses.

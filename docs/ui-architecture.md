@@ -963,6 +963,9 @@ the hold. Scoped Pattern identities reject stale edits. A callback-owned evictio
 notice crosses the frontend mailbox and is displayed in the header context for
 three seconds, then the normal page context returns. UI-task servicing owns all
 LVGL changes; transport callbacks only publish values.
+The frontend mailbox tags each received notice with the observed Daisy boot
+identity. The navigator consumes only its current boot's notice and retires
+the cached count/header notice when that identity changes or becomes unavailable.
 
 ### Banks (UI v3, 2026-10-07; Bank 4.0, 2026-10-09)
 

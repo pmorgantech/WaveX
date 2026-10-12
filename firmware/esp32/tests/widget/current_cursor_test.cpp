@@ -298,6 +298,37 @@ class ChipsTest : public CursorTest {
     inline static bool pushed_ = false;
 };
 
+TEST_F(ChipsTest, LockEvictionCountBelongsToTheBackendBoot) {
+    auto& nav = UINavigator::instance();
+    Draw();
+    test_lock_notice = {};
+    test_lock_notice.count = 5;
+    test_lock_notice.removed = 2;
+    test_lock_notice.added = 3;
+    test_lock_notice_boot = test_sample_session.boot;
+    test_lock_notice_pending = true;
+    Draw();
+    EXPECT_EQ(nav.lockEvictions(), 5u);
+
+    ++test_sample_session.epoch;  // local identity refresh, same Daisy boot
+    Draw();
+    EXPECT_EQ(nav.lockEvictions(), 5u);
+
+    ++test_sample_session.boot;
+    ++test_sample_session.epoch;
+    Draw();
+    EXPECT_EQ(nav.lockEvictions(), 0u);
+    test_lock_notice.count = 1;
+    test_lock_notice_boot = test_sample_session.boot;
+    test_lock_notice_pending = true;
+    Draw();
+    EXPECT_EQ(nav.lockEvictions(), 1u);
+
+    test_sample_session.boot = 0;  // unavailable backend retires the notice
+    Draw();
+    EXPECT_EQ(nav.lockEvictions(), 0u);
+}
+
 TEST_F(ChipsTest, TheHeaderShowsTrackPresetAndVoiceFromTheCursor) {
     UINavigator::instance().push(std::make_shared<Plain>("Voices"));
     setCurrentTrack(0);

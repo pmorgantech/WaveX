@@ -537,6 +537,25 @@ failures, with no firmware change. Evidence: `full-hil-final.{log,xml}`,
 and `pillow-install.log` in the same directory. Full-suite completion remains
 pending.
 
+**Complete post-repair run, before the counter fix:** **167 passed, 1 failed,
+3 skipped, 1 deselected in 1961.70 s (32:41)** on the unchanged paired images
+above. All save/load checks passed. The only failure was live-lock recording's
+counter assertion: the ESP32 retained `lockevictions=1` from before a Daisy-only
+reset; the new boot's first eviction reported 1 again. Recording feedback was
+observed, but the asserted increase never occurred. This is a frontend cache
+lifetime bug, tracked by 034-lock-reboot below, not a storage failure. The
+post-run Daisy inventory found zero malformed entries. The only remaining HIL
+file was the successful bank test artifact from the deliberately interrupted
+first run; exact-path cleanup removed it and verified an empty HIL inventory.
+
+Skips: the early-selection browse window closed before the test could act;
+no invalid WAV fixture was supplied; the ten-minute soak requires `--hil-slow`.
+The screenshot gallery remained deselected, while the ROM waveform screenshot
+passed. Evidence: `full-hil-complete.{log,xml}`, `after-complete.*`, and
+`cleanup-interrupted-bank.*` in `logs/post-recovery-20261012/`. The directory
+inventory is not a fresh reader-side FAT check. HV-001k remains open until the
+counter fix is verified and the full run has zero failures/errors.
+
 - [ ] **001l — Directory corruption origin and recurrence:** after the reader
   recovery above, compare simple, spaced and HIL-generated names in the normal
   folders; capture exact path bytes and directory entries after create/close/
@@ -5077,6 +5096,42 @@ close 033-discover or any phase gate.
   recovery, without loading sample PCM just to classify a sound.
 
 ## HV-034 — Frontend note, browser and load recovery
+
+- [x] **034-lock-reboot — Eviction notice after backend-only reboot:** on
+  identified images, run `test_live_locks.py` to create an eviction and require
+  a positive ESP32 `lockevictions` count. Reset only Daisy through ST-Link,
+  leaving ESP32 running. After its new backend identity is observed, require
+  `lockevictions=0` and retirement of the old header notice. Run the same HIL
+  case again; require fresh feedback, a new positive count and the four expected
+  lock values. Repeat without resetting ESP32. **Pass:** no previous boot's
+  cached count/notice survives, and recording/lock readback passes each time.
+  This does not close the wider reconnect/load/held-note recovery checks.
+
+**2026-10-12 counter recovery:** the full post-card-repair run exposed a stale
+ESP32 count after Daisy-only reboot (HV-001 above). The frontend now associates
+received notices and the displayed count with the observed backend boot. All
+808 ESP32 host tests pass, including the real-LVGL header regression; the ESP32
+build and repository hooks pass. The app flash verified its hash. Three
+successive normal-fixture live-lock HIL runs passed (8.25 / 8.11 / 8.10 s), each
+followed by a Daisy-only reboot that reset the frontend count from 1 to 0.
+Expected recorded lock values and feedback passed, with zero new underruns or
+dropped events during each test. The header's old notice is retired by the
+same state reset; physical panel appearance is not asserted by these console
+checks.
+
+An earlier direct-function probe omitted pytest's counter baseline. Its first
+two cycles passed; the third reached the lock readbacks but failed on a raw
+`dropped=1`. The normal-fixture repeat recorded one boot already at
+`dropped=1` before test entry, then no increase during the test. Preserve that
+startup-counter observation; this check does not qualify zero-drop startup or
+the broader reconnect gate. Daisy is unchanged at SHA256
+`c95a683a415fd39ff3df723edcbc96214e6c97a5be28c3f95087a78baff045bc`;
+ESP32 SHA256
+`23e2e8984aed832fd0a597ecb5db9f03feb0a3809dc5f6678928fcd1618a0c82`.
+Evidence under `logs/post-recovery-20261012/`: `notice-images.sha256`,
+`notice-flash.log`, `notice-host.log`, `notice-hooks-final.log`,
+`counter-reboot.log`, `counter-reboot-console.log`, `counter-round-*.xml` and
+the preserved `counter-reboot-direct*` logs. A final full HIL rerun is pending.
 
 - [ ] **034-inst-result — Instrument load completion:** On identified paired
   images, enter Instrument Browse after boot; require `/wavex/instruments`.

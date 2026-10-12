@@ -131,6 +131,7 @@ class UINavigator {
    private:
     char notice_[128]{};
     uint32_t notice_at_ = 0, lock_evictions_ = 0;
+    uint64_t notice_boot_ = 0;
     UINavigator() = default;
     ~UINavigator() = default;
 

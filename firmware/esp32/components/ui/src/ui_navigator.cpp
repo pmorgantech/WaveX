@@ -305,12 +305,21 @@ void UINavigator::layoutHeader() {
 }
 
 void UINavigator::serviceNotices() {
+    // Counts belong to one Daisy boot; a UI that survives its reboot must
+    // retire both the old count and any old header notice.
+    const auto boot = inter_mcu_sample_session().boot;
+    if (notice_boot_ != boot) {
+        notice_boot_ = boot;
+        lock_evictions_ = 0;
+        notice_[0] = 0;
+        refreshContext();
+    }
     // The global cursor moves from input handlers, bindings arriving and sessions
     // changing; re-place the header only when a chip's text or presence changed.
     if (cursor_chips_.refresh())
         layoutHeader();
     WaveX::Protocol::SeqLockNoticeMessage notice;
-    if (inter_mcu_take_lock_notice(&notice)) {
+    if (inter_mcu_take_lock_notice(&notice, boot)) {
         lock_evictions_ = notice.count;
         std::snprintf(notice_,
                       sizeof(notice_),
