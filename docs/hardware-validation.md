@@ -246,6 +246,24 @@ physical, recovery, capacity or release acceptance. See the
   above does not close this check or earlier physical, recovery and capacity
   gates.
 
+**2026-10-12 develop isolation — still failing:** both named probes above
+failed again on the initial images (81.46 s). A diagnostic Daisy candidate
+over `771d6bfb` replaced only Voice/Pattern staging basenames with eight hex
+digits plus `.TMP`. Both probes still failed (23.93 s): writes/renames now
+reported success, but the final long filename could not be found reliably,
+and Pattern duplicate-name protection accepted a second save. The same
+candidate with `SDIO MODE 1` (aligned bounce-buffer transfers) also failed both
+probes (22.43 s). This does not identify a driver or filesystem cause. The
+short-name change was discarded; no card repair, pruning or formatting was
+performed. Candidate binary SHA-256:
+`4c6b5d4c31841b3f7844a2b3b94f0c85dc14d144d85947fdcc62947cc8330124`.
+Normal develop Daisy firmware was rebuilt and reflashed afterwards (hash
+`4d6b3f54c279248fc331f8b8c974c657b113177ed1d865bebaaca704f46b5a34`).
+Evidence: `logs/develop-load-play-20261012/develop-*-storage.log`,
+`develop-storage-baseline.log`, and the matching root `logs/develop-*.xml`
+JUnit reports. The last full HIL result and all 23 unresolved persistence
+failures remain open; these selected probes are not a new full run.
+
 **2026-09-18 failure report:** the user observed "Card preparation failed"
 after requesting a format. `logs/daisy.log` shows an inserted 7,497 MiB card
 mounting and playing a WAV before the storage-lost notification. The running
