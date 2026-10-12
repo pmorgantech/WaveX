@@ -5853,13 +5853,13 @@ change. This check does not close callback capacity or any phase gate.
 **Design:** [ownership migration](architecture.md#53-musical-ownership-hierarchy-target-design-revised-2026-10-08),
 [Phase 2.5](roadmap.md#phase-25--sampler-instrument-layer).
 
-**Setup:** Matching protocol-12 debug boards, writable SD with sixteen short
+**Setup:** Matching current-protocol debug boards, writable SD with sixteen short
 PCM16 WAVs, occupied and empty Tracks, and both managed console logs. Record
 image hashes and source commit. Back up the current Project before bench tests;
 `test_load_to_track.py` resets resident samples and Track sounds after each case.
 
-1. Sample → Browse a WAV. Verify Import and the Sample Pool destination, with
-   no Track control. Import while an empty Track is selected: every Track and
+1. Sample → Samples → Card, select a WAV and choose **Load** (memory-only).
+   Load while an empty Track is selected: every Track and
    MIDI route must retain its prior value. The new Sample is pinned and editable.
 2. Occupy a Track, import another WAV and verify no replacement prompt or
    temporary Instrument creation. Unassign the Track and verify imported
@@ -5867,7 +5867,7 @@ image hashes and source commit. Back up the current Project before bench tests;
 3. Import sixteen distinct drum samples with one selected Track. Verify all
    sixteen resident identities and unchanged Track bindings. Reimport twenty
    times; the same asset must reuse one resident ID, with no duplicate PCM.
-4. Use Sample Manage Assign explicitly. Confirm replacement names the prior
+4. Use **Load & Play** explicitly (HV-050o). Confirm replacement names the prior
    sound; only this action changes the Track. Import further WAVs afterwards.
 5. Audition/import under a playing Pattern; inspect failures, full RAM, SD
    removal, exit during load and peer restart. Check terminal failure messages,
@@ -6318,7 +6318,7 @@ editor (host-tested, see 050g); steps b-e can use them or send `MSG_PRESET_OP` /
   Preset and is unlit when the Track plays none. Encoder Select does the same
   on those lists, except that Presets in Export mode and Banks still toggle
   their mark. Sample -> Samples: the Memory/Card toggle (SOFT1) keeps its view
-  across tab and mode changes, resident files carry the dot in Card view, and
+  across tab and mode changes, resident files carry `[loaded]` in Card view, and
   an unsaved take is badged in Memory view. Play -> Mixer: Store, Recall,
   Slot -, Slot +, Clear on the Shift row, the second encoder steps the slot,
   and Store over an occupied slot and Clear each ask for a second press.
@@ -6378,3 +6378,47 @@ editor (host-tested, see 050g); steps b-e can use them or send `MSG_PRESET_OP` /
   DWT cost of a note from the top zone against one from the bottom zone. HIL:
   `tests/hil/test_rom_waveforms.py` passes on the bench (2026-10-10); the listening
   and panel parts above are open.
+
+- [ ] **050o — Home to playable card sample:** design:
+  [Samples workflow](ui-architecture.md#samples-tab).
+  Start with matching develop images, the bench WAVs, one empty Track and
+  one occupied Track. From Home choose **Load sample**, open a folder, select
+  a WAV and press **Load & Play** (repeat with encoder Select). **Pass:** an
+  empty Track reaches Play -> Perform -> Keys without a Voice/Map/Preset
+  editor; touch keys and external MIDI produce the selected sample at C4 with
+  transposition. An occupied Track names the replacement and offers
+  **Replace Tn** / **Cancel**. Cancel changes nothing; confirmation preserves
+  the prior sound in the Pool and changes only the selected Track. Repeat
+  **Load** to verify memory-only import still leaves all Tracks and routing
+  unchanged. During load, change Track, disconnect/restart the peer, remove
+  the card and exhaust the Voice/Preset Pool; no stale result may bind another
+  Track or open a falsely ready keyboard. Listen for stuck notes/clicks and
+  repeat under a playing Pattern. Record images, screenshots, panel/listening
+  results and callback/underrun evidence. Physical input, listening, failure
+  recovery and loaded timing remain open until exercised.
+
+**2026-10-12 selected two-board evidence — partial:** develop `771d6bfb` plus
+the Load & Play change passed 20 focused host cases and all 807 ESP32 host
+tests. The two-board `test_load_to_track.py` and `test_play_notes.py` selection
+passed **9 tests, 2 skipped in 91.04 s**. The pagination race window was missed;
+the invalid-WAV case lacked its optional fixture. Both new shortcut tests
+passed, including occupied-Track Cancel/Replace and unchanged other Tracks
+and MIDI routing. Existing checks covered sixteen memory-only imports,
+resident reuse, Pads/Keys sustain, latch and exit note release. A subsequent
+Home/card/Keys screenshot walkthrough touched C4 after Load & Play:
+`voices=1`, then `voices=0` after release, with `underruns=0 dropped=0`;
+this is state evidence, not a listening or latency measurement. Screenshots
+revealed an unsupported loaded-marker glyph, subsequently replaced by the
+plain `[loaded]` label. Evidence: `logs/develop-load-play-20261012/` and
+`logs/develop-load-play-20261012.xml`. Initial tested ESP32 binary SHA-256:
+`681efdb284870783c03505002efe0c75f08e2bfe6f47f47a569292ccf28688cf`;
+normal Daisy hash is recorded in the storage isolation entry above. The full
+phase gate and the unrun parts of 050o remain open.
+
+The final UI image with the readable marker passed both new HIL cases again
+(**2 passed, 7 deselected in 11.62 s**) and all 807 ESP32 host tests. Final
+ESP32 binary SHA-256:
+`4c8c13a99e99a7f7cc937a1708d385be70eb31a0deb6417c3bf9ba37e85aa6c3`.
+Evidence: `logs/develop-load-play-final-20261012.xml`, `card-final.png` and
+the final build/flash logs in the same evidence directory. Daisy remains on
+the restored normal image, with `SDIO INFO` confirming diagnostic mode 0.

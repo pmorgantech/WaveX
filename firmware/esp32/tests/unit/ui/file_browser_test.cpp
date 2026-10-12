@@ -286,7 +286,7 @@ TEST_F(FileBrowserTest, ViewportScrollDown) {
 }
 
 // Test: Navigate to path
-// The Card view of Sample -> Samples marks files already resident with a dot; the browser
+// The Card view of Sample -> Samples marks files already resident; the browser
 // only keeps the hook (the row text itself is drawn through LVGL, which this stub build
 // has no widgets for).
 static bool markEven(const wavex_file_entry_t* entry, void* user) {

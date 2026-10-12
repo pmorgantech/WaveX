@@ -14,11 +14,13 @@
 #include "debug/console_command.h"
 #include "esp_lvgl_port.h"
 #include "inter_mcu.h"
+#include "ui/current_cursor.h"
 #include "ui/current_sample.h"
 #include "ui/current_track.h"
 #include "ui/sample_load_failure.h"
 #include "ui/ui_api.h"
 #include "ui/ui_busy_overlay.h"
+#include "ui/ui_play_page.h"
 
 #include "wav/resident_sample_policy.hpp"
 #include <algorithm>
@@ -287,13 +289,13 @@ void UISampleBrowser::onEnter(lv_obj_t* parent) {
         lv_label_set_text_fmt(label, "Pool slot %u", pool_import_slot_ + 1u);
     } else {
         auto* destination = cardCreate(root_, kDetailX, kLoadY, kDetailW, kLoadH);
-        capsLabelCreate(destination, "IMPORT TO", 16, kLoadRowY);
-        auto* label = lv_label_create(destination);
-        lv_obj_set_style_text_font(label, UI_FONT_BODY, LV_PART_MAIN);
-        lv_obj_set_style_text_color(label, UI_COLOR_FG, LV_PART_MAIN);
-        lv_obj_set_pos(label, 16, kLoadWarnY);
-        lv_obj_set_width(label, kDetailW - 32);
-        lv_label_set_text(label, "Sample Pool\nUse in Voices");
+        capsLabelCreate(destination, "LOAD & PLAY", 16, kLoadRowY);
+        play_target_label_ = lv_label_create(destination);
+        lv_obj_set_style_text_font(play_target_label_, UI_FONT_BODY, LV_PART_MAIN);
+        lv_obj_set_style_text_color(play_target_label_, UI_COLOR_FG, LV_PART_MAIN);
+        lv_obj_set_pos(play_target_label_, 16, kLoadRowY + UI_PADDING_LARGE * 2);
+        lv_obj_set_width(play_target_label_, kDetailW - 32);
+        onTrackChanged();
     }
 
     wavex_file_browser_config_t browser_config = {.root_path = persistent_state_.current_directory_path.c_str(), .filter = voices_ ? static_cast<WaveX::Protocol::BrowseFilter>(2 + persistent_state_.tag_filter) : WaveX::Protocol::BrowseFilter::Samples, .max_entries = WaveX::Protocol::BROWSE_DIRECTORY_ENTRY_LIMIT, .show_hidden = false, .comm_interface = comm_interface_};
@@ -359,6 +361,8 @@ void UISampleBrowser::onEnter(lv_obj_t* parent) {
 }
 
 void UISampleBrowser::onExit() {
+    play_intent_.Reset();
+    play_target_label_ = nullptr;
     tag_filter_label_ = nullptr;
     // NOTE: onExit is called from UINavigator::push/pop which already holds LVGL lock
     // No need to acquire lock here
@@ -480,7 +484,15 @@ void UISampleBrowser::onInput(const InputEvent& evt) {
         }
         case InputType::ButtonPress:
         case InputType::EncoderClick: {
-            // Navigation back handled by softkeys or parent context
+            if (evt.isSelect() && file_browser_) {
+                const auto* entry = wavex_file_browser_get_selected(file_browser_);
+                if (entry && entry->is_directory)
+                    openSelectedFolder();
+                else if (voices_)
+                    loadSelected();
+                else
+                    loadAndPlay();
+            }
             break;
         }
         default:
@@ -587,6 +599,9 @@ void UISampleBrowser::loadSelected() {
         }
         return;
     }
+    if (play_intent_.Busy())
+        return;
+    play_intent_.Reset();
     ESP_LOGI(TAG, "Sample import requested for: %s", selected->name);
     beginSampleLoad(selected);
 }
@@ -643,20 +658,29 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleBrowser::getSoftkeys() {
     }
 
     if (!voices_) {
-        // Card view of Sample -> Samples: Load · Audition · Open folder (slot 0 is the
-        // tab's Memory / Card toggle). The list moves by encoder or touch; Up / Down are
-        // there for the softkey-only case.
-        keys[1] = {"Load",
-                   [this]() { loadSelected(); },
-                   selected && !selected_dir && !persistent_state_.loading(),
-                   persistent_state_.loading() ? "Waiting for the Sample import result"
-                                               : "Select a sample file",
+        const bool busy = persistent_state_.loading() || play_intent_.Busy();
+        const bool confirm = play_intent_.phase == SamplePlayIntent::Phase::Confirm;
+        char action[24];
+        std::snprintf(action, sizeof(action), "Replace T%u", play_intent_.before.track + 1u);
+        keys[1] = {selected_dir ? "Open folder"
+                   : confirm    ? action
+                                : "Load & Play",
+                   [this, selected_dir]() {
+                       if (selected_dir)
+                           openSelectedFolder();
+                       else
+                           loadAndPlay();
+                   },
+                   selected && !busy,
+                   busy ? "Waiting for the sample and Track" : "Select a sample or folder",
                    false,
                    SoftkeyRole::Primary};
         keys[2] = audition;
-        keys[3] = {
-            "Open folder", [this]() { openSelectedFolder(); }, selected_dir, "Select a folder"};
-        keys[4] = up;
+        keys[3] = {"Load",
+                   [this]() { loadSelected(); },
+                   selected && !selected_dir && !busy && !confirm,
+                   "Imports to memory without changing a Track"};
+        keys[4] = confirm ? Softkey{"Cancel", [this] { cancelPlay("Track unchanged"); }} : up;
         keys[5] = down;
         return keys;
     }
@@ -710,6 +734,8 @@ void UISampleBrowser::file_selected_callback(const wavex_file_entry_t* entry, vo
         return;
 
     ESP_LOGI(TAG, "File selected: %s", entry->name);
+    if (browser->play_intent_.phase == SamplePlayIntent::Phase::Confirm)
+        browser->cancelPlay("Selection changed; choose Load & Play again");
     browser->updateMetadata(entry);
     strncpy(browser->selected_file_path_, entry->path, sizeof(browser->selected_file_path_) - 1);
     browser->selected_file_path_[sizeof(browser->selected_file_path_) - 1] = '\0';
@@ -724,6 +750,8 @@ void UISampleBrowser::file_selected_index_callback(uint32_t file_index,
 
     // The one INFO line the scroll path keeps: where the selection landed.
     ESP_LOGI(TAG, "File selected by index %lu: %s", (unsigned long)file_index, entry->name);
+    if (browser->play_intent_.phase == SamplePlayIntent::Phase::Confirm)
+        browser->cancelPlay("Selection changed; choose Load & Play again");
     browser->updateMetadata(entry);
     browser->selected_file_index_ = file_index;
     browser->persistent_state_.selectFile(file_index, entry->name);
@@ -875,6 +903,7 @@ void UISampleBrowser::showDetailGrid(bool show) {
 void UISampleBrowser::serviceSampleSession() {
     const auto session = inter_mcu_sample_session();
     if (persistent_state_.sample_session_epoch != session.epoch) {
+        play_intent_.Reset();
         persistent_state_.sample_session_epoch = session.epoch;
         persistent_state_.last_load_sample_id = 0;
         persistent_state_.last_load_result_request_id = 0;
@@ -1036,6 +1065,8 @@ void UISampleBrowser::processDeferredUpdates_() {
         applyVoiceStatus(voice, this);
     if (voice_replies_.Take(voice))
         applyVoiceStatus(voice, this);
+    if (servicePlay())
+        return;  // navigation retired this browser
     serviceRequestRetries();
     if (load_request_id_.load(std::memory_order_acquire) &&
         uint32_t(lv_tick_get() - voice_load_started_at_) >= 120000) {
@@ -1567,6 +1598,27 @@ void UISampleBrowser::applySampleStatus(const WaveX::Protocol::SampleLoadReply& 
         const bool ours = browser->persistent_state_.completeLoad(reply.request_id, sample_id);
         if (ours)
             setCurrentSampleId(sample_id);
+        if (ours && browser->play_intent_.phase == SamplePlayIntent::Phase::Loading) {
+            WaveX::Protocol::TrackBindingMessage binding;
+            const auto session = inter_mcu_sample_session();
+            if (!inter_mcu_get_track_binding(browser->play_intent_.before.track, &binding, 1500) ||
+                !browser->play_intent_.Loaded(
+                    sample_id, getCurrentTrack(), session.epoch, binding)) {
+                browser->cancelPlay("Sample loaded. Track changed; choose Load & Play again.");
+                return;
+            }
+            // Reusing the same playable sample needs no new Voice/ Preset allocation.
+            if (!browser->play_intent_.Ready(binding) &&
+                inter_mcu_send_sample_select(sample_id, binding.track) != ESP_OK) {
+                browser->cancelPlay("Sample loaded. Track request could not be sent.");
+                return;
+            }
+            browser->play_started_ = browser->play_polled_ = lv_tick_get();
+            inter_mcu_request_track_binding(binding.track);
+            browser->updateStatus("Preparing keyboard... waiting for Track confirmation");
+            browser->refreshSoftkeys();
+            return;
+        }
         browser->refreshSoftkeys();
         if (browser->is_initialized_ && browser->hint_ && browser->root_) {
             char status_text[256];
@@ -1583,6 +1635,7 @@ void UISampleBrowser::applySampleStatus(const WaveX::Protocol::SampleLoadReply& 
             ESP_LOGW(TAG, "=== SAMPLE LOAD COMPLETE: Skipping UI update - not initialized ===");
         }
     } else if (state == WaveX::Protocol::SAMPLE_STATUS_LOAD_FAILED) {
+        browser->play_intent_.Reset();
         browser->persistent_state_.failLoad(reply.request_id);
         // frames_played carries a SampleLoadFailReason. Before this state
         // existed a failed load left the spinner to time out; now it says why.
@@ -1701,6 +1754,103 @@ void UISampleBrowser::requestVoiceProbe(const wavex_file_entry_t* entry) {
         sfz_probe_loadable_ = false;
         updateStatus("Voice inspection request failed");
     }
+}
+
+void UISampleBrowser::cancelPlay(const char* message) {
+    play_intent_.Reset();
+    updateStatus(message);
+    refreshSoftkeys();
+}
+
+void UISampleBrowser::onTrackChanged() {
+    if (play_target_label_) {
+        lv_label_set_text_fmt(
+            play_target_label_,
+            "Track %u - play on keys\nNo mapping needed.\nLoad alone keeps it in memory.",
+            getCurrentTrack() + 1u);
+    }
+    if (play_intent_.Active())
+        cancelPlay("Track changed. A loaded sample stays in memory.");
+    inter_mcu_request_track_binding(getCurrentTrack());
+}
+
+void UISampleBrowser::loadAndPlay() {
+    using Phase = SamplePlayIntent::Phase;
+    if (voices_ || play_intent_.Busy() || persistent_state_.loading() || !file_browser_)
+        return;
+    const auto* entry = wavex_file_browser_get_selected(file_browser_);
+    if (!entry || entry->is_directory || isVoiceFile(entry->name))
+        return;
+    const auto session = inter_mcu_sample_session();
+    WaveX::Protocol::TrackBindingMessage binding;
+    if (!session.boot || !inter_mcu_backend_link_alive() ||
+        !inter_mcu_get_track_binding(getCurrentTrack(), &binding, 1500) ||
+        binding.state == WaveX::Protocol::TRACK_BINDING_LOADING) {
+        inter_mcu_request_track_binding(getCurrentTrack());
+        updateStatus("Reading Track. Choose Load & Play when ready.");
+        return;
+    }
+    if (play_intent_.phase == Phase::Confirm) {
+        if (std::strcmp(entry->path, play_entry_.path) ||
+            !play_intent_.Confirm(getCurrentTrack(), session.epoch, binding)) {
+            cancelPlay("Track changed; choose Load & Play again.");
+            return;
+        }
+    } else {
+        if (!play_intent_.Begin(binding, session.epoch))
+            return;
+        play_entry_ = *entry;
+        if (play_intent_.phase == Phase::Confirm) {
+            char prompt[256];
+            std::snprintf(
+                prompt,
+                sizeof(prompt),
+                "Play %.64s on Track %u? Replaces %.48s; the previous sound stays in the Pool.",
+                entry->name,
+                binding.track + 1u,
+                binding.name[0] ? binding.name : "its sample");
+            updateStatus(prompt);
+            refreshSoftkeys();
+            return;
+        }
+    }
+    if (is_playing_)
+        stopAudition();
+    play_started_ = play_polled_ = lv_tick_get();
+    if (!loadSample(&play_entry_))
+        play_intent_.Reset();
+    refreshSoftkeys();
+}
+
+bool UISampleBrowser::servicePlay() {
+    using Phase = SamplePlayIntent::Phase;
+    const auto now = lv_tick_get();
+    // Keep the selected Track readback current even before the user chooses a file.
+    if (!voices_ && uint32_t(now - play_polled_) >= 500) {
+        play_polled_ = now;
+        inter_mcu_request_track_binding(getCurrentTrack());
+    }
+    if (!play_intent_.Active())
+        return false;
+    if (!inter_mcu_backend_link_alive() || inter_mcu_sample_session().epoch != play_intent_.epoch ||
+        getCurrentTrack() != play_intent_.before.track) {
+        cancelPlay("Connection or Track changed. Check the Track before trying again.");
+        return false;
+    }
+    if (play_intent_.Busy() &&
+        uint32_t(now - play_started_) >= (play_intent_.phase == Phase::Loading ? 120000u : 5000u)) {
+        cancelPlay("Result unconfirmed. Check the Track before trying again.");
+        return false;  // never replay a mutation after a timeout
+    }
+    WaveX::Protocol::TrackBindingMessage binding;
+    if (play_intent_.phase != Phase::Binding ||
+        !inter_mcu_get_track_binding(play_intent_.before.track, &binding, 1500) ||
+        !play_intent_.Ready(binding))
+        return false;
+    play_intent_.Reset();
+    followCurrentTrack();
+    UIPlayPage::setRememberedKeysSurface(true);
+    return UINavigator::instance().openModeTab(UiMode::Play, modetab::kPlayPerform);
 }
 
 // Importing assets and assigning playable sounds are separate operations.

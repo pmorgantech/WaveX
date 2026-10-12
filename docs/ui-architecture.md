@@ -107,8 +107,9 @@ agree) and, for the modes that act on a cursor object, that object in the header
 chips' text: Sample `S<id>`, Voice `V<slot> <name>`, Preset `P<slot> <name>`,
 Sequence and Play the Track chip; System shows none. Touching a card, or Select
 on the focused card (the encoder moves the focus), calls `selectMode()`, so it
-opens the mode at its remembered tab exactly as the mode key does. The page has
-no softkeys. `goHome()` unwinds pushed sub-pages the way a mode switch does and
+opens the mode at its remembered tab exactly as the mode key does. The primary
+**Load sample** softkey opens Sample -> Samples in Card view regardless of the
+remembered tab; **Play** opens Play -> Perform. `goHome()` unwinds pushed sub-pages the way a mode switch does and
 honours `canLeave()`; with the main menu already open it does nothing. There is
 no Browse/Edit/Play grouping and no hub.
 
@@ -158,7 +159,7 @@ same action (Presets Edit, Samples Edit) the softkey and EDIT are one action.
 
 | Tab | EDIT opens | Notes |
 |---|---|---|
-| Sample -> Samples (Memory view) | Sample -> Edit for the focused sample | Select was Assign, which is removed, so Select is EDIT too. Card view: n/a (a card file is not an editable sample until loaded). |
+| Sample -> Samples (Memory view) | Sample -> Edit for the focused sample | Select was Assign, which is removed, so Select is EDIT too. Card view has no EDIT; Select opens a folder or starts Load & Play. |
 | Voice -> Voices | Voice -> Osc | |
 | Preset -> Presets | Preset -> Edit | Select is EDIT in Browse mode only; in Export mode it marks Presets. |
 | Preset -> Banks | n/a | The grid shows the open Bank file, not working Presets (import them first). Select still toggles the mark. |
@@ -238,8 +239,17 @@ tab switches and mode changes.
   Audition (streams the Pool sample; toggles Stop). Shift row: Up, Down, New
   keys Voice (a keyboard Voice), Refresh. There is no Track strip or Assign: a
   Track binds a Preset (decision 12).
-- **Card:** the folder browser; files already resident carry a filled dot.
-  Softkeys: Load (import to the Pool), Audition, Open folder, Up, Down.
+- **Card:** the folder browser; files already resident carry a `[loaded]` label.
+  The primary softkey (and encoder Select) opens the selected folder or chooses
+  **Load & Play** for a WAV. An empty current Track loads directly; an occupied
+  Track offers **Replace Tn** / **Cancel**, retaining the previous sound in the
+  Pool. After the correlated resident load succeeds, the existing SampleSelect
+  operation creates a keyboard Voice and Preset with a full-range zone rooted
+  at C4 and binds the Track. Confirmed Track readback opens Play -> Perform in
+  Keys view. No manual mapping is needed. Other softkeys: Audition, **Load**
+  (memory-only import), Up, Down. The destination card names the current Track.
+  A Track/session change cancels the pending intent; an unconfirmed bind is not
+  retried automatically. Navigation waits while the load/bind is in flight.
 - Voice-file (.wxv, SFZ) import and the Track-targeting Voice browser are not
   part of this tab.
 

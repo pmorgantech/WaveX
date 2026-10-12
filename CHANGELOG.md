@@ -13,6 +13,14 @@ versioning and release process.
 
 ### Added
 
+- Home **Load sample** opens the card browser directly. **Load & Play** loads a
+  WAV onto the selected Track using an automatic keyboard Voice/Preset and
+  opens the playable Keys screen after backend confirmation. Occupied Tracks
+  require **Replace Tn** confirmation; Cancel preserves the Track and previous
+  sounds remain in the Pool. **Load** still imports to memory only. Encoder
+  Select opens folders or follows the same Load & Play path. Loaded files use
+  a readable `[loaded]` label instead of an unsupported dot glyph.
+
 - Boot-time ROM waveform generator for the SRAM debug image (Stage 8b follow-up):
   `firmware/shared/audio/rom_waveform_generator.hpp` builds the 34 tables with the same
   algorithm and parameters as `scripts/gen_rom_waveforms.py` (harmonic caps, Lanczos

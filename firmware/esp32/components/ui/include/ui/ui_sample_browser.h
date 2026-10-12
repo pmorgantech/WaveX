@@ -12,6 +12,7 @@
 #include "freertos/portmacro.h"
 #include "input_event.h"
 #include "inter_mcu.h"
+#include "sample_play_intent.h"
 #include "ui_navigator.h"
 #include "ui_page.h"
 
@@ -169,6 +170,8 @@ class UISampleBrowser : public UIPage {
     bool consoleCommand(const char* args, char* reply, size_t cap) override;
     void onExit() override;
     void onInput(const InputEvent& evt) override;
+    void onTrackChanged() override;
+    bool canLeave() override { return !play_intent_.Busy(); }
     std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override;
     std::array<Softkey, NUM_SOFTKEYS> getShiftedSoftkeys() override;
 
@@ -342,6 +345,13 @@ class UISampleBrowser : public UIPage {
     void openSelectedFolder();
     void loadSelected();
     void auditionSelected();
+    lv_obj_t* play_target_label_ = nullptr;
+    SamplePlayIntent play_intent_;
+    wavex_file_entry_t play_entry_{};
+    uint32_t play_started_ = 0, play_polled_ = 0;
+    void loadAndPlay();
+    void cancelPlay(const char* message);
+    bool servicePlay();
     /// Imports a sample into the Pool without touching any Track.
     void beginSampleLoad(const wavex_file_entry_t* entry);
     bool loadSample(const wavex_file_entry_t* entry);

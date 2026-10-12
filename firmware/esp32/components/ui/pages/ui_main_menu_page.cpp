@@ -11,6 +11,7 @@
 #include "ui/current_track.h"
 #include "ui/ui_mode.h"
 #include "ui/ui_navigator.h"
+#include "ui/ui_samples_page.h"
 
 #include <cstdio>
 #include <cstring>
@@ -104,6 +105,23 @@ class UIMainMenuPage : public UIPage {
     }
 
     void onTrackChanged() override { refreshCursors(); }
+
+    std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override {
+        std::array<Softkey, NUM_SOFTKEYS> keys{};
+        keys[0] = {"Load sample",
+                   [] {
+                       UISamplesPage::setRememberedView(UISamplesPage::View::Card);
+                       UINavigator::instance().openModeTab(UiMode::Sample, modetab::kSampleSamples);
+                   },
+                   true,
+                   {},
+                   false,
+                   SoftkeyRole::Primary};
+        keys[1] = {"Play", [] {
+                       UINavigator::instance().openModeTab(UiMode::Play, modetab::kPlayPerform);
+                   }};
+        return keys;
+    }
 
     size_t consoleState(char* out, size_t cap, size_t len) override {
         using namespace WaveX::Debug;

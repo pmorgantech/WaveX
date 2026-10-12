@@ -150,7 +150,7 @@ def test_pages_can_exit_repeatedly_during_waveform_traffic(
         esp.wait_state(mode="Play")
         esp.open_mode("Sample", "Samples")
         esp.page("VIEW", "Card")
-        esp.wait_state(samples="Card", sk1="Load")
+        esp.wait_state(samples="Card", sk3="Load")
     assert esp.cmd("PING") == {}
     assert daisy.cmd("PING") == {}
 

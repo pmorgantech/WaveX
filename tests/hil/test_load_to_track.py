@@ -1,4 +1,4 @@
-"""Sample import is independent of Track assignment.
+"""Memory-only import and the explicit Load & Play shortcut.
 
 Needs a card with the WAVs `--hil-sample` / `--hil-sample2` point at
 (defaults: /Drums/Kicks/bassdr01.wav and bassdr02.wav).
@@ -71,7 +71,7 @@ def _open_browser(esp, path, slot=128):
     import_key = {"sk2": f"Import_to_slot_{slot}"}
     return esp.wait_state(
         sel=f.replace(" ", "_"),
-        **(import_key if voice_file else {"sk1": "Load"}),
+        **(import_key if voice_file else {"sk3": "Load"}),
     )
 
 
@@ -99,8 +99,8 @@ def _load_and_wait(esp, timeout=25.0, expected_failure=False):
     state = esp.wait_state(
         timeout=timeout,
         status=lambda s: "Imported_to_Sample_Pool" in s or "Load_failed" in s,
-        sk1="Load",
-        sk1en="1",
+        sk3="Load",
+        sk3en="1",
         importresult=lambda n: n != previous and int(n) > 0,
     )
     if expected_failure:
@@ -232,9 +232,60 @@ def test_import_preserves_occupied_track_and_collects_samples(
     assert {first, second} <= set(daisy.samples()), "imports stay pinned"
 
 
-# The Sample Manager's Assign key (and its ask-before-replacing flow) is gone:
-# Tracks bind Presets now, so there is no UI path from a Pool sample to a Track
-# to test here. Wire binding is covered through Daisy.bind_track elsewhere.
+@pytest.mark.both
+@pytest.mark.sdcard
+def test_home_load_and_play_opens_keys_without_mapping(
+    esp32,
+    daisy,
+    sample_path,
+):
+    track = _free_track(daisy)
+    esp32.track(track)
+    before, routing = daisy.tracks(), daisy.routing()
+    esp32.home()
+    esp32.softkey("Load sample")
+    esp32.wait_state(mode="Sample", tab="Samples", samples="Card")
+    _open_browser(esp32, sample_path)
+    esp32.softkey("Load & Play")
+    state = esp32.wait_state(
+        timeout=25, mode="Play", tab="Perform", view="Keys", tstate="sample"
+    )
+    sample_id = int(state["tid"])
+    assert sample_id in daisy.samples()
+    assert int(state["cpreset"]) > 0 and int(state["cvoice"]) > 0
+    before[track] = f"sample:{sample_id}"
+    assert daisy.tracks() == before
+    assert daisy.routing() == routing
+
+
+@pytest.mark.both
+@pytest.mark.sdcard
+def test_load_and_play_cancel_then_confirm_preserves_other_tracks(
+    esp32, daisy, sample_path, sample_path2
+):
+    track = _free_track(daisy)
+    esp32.track(track)
+    _open_browser(esp32, sample_path)
+    first = int(_load_and_wait(esp32)["lastid"])
+    daisy.bind_track(track, first)
+    esp32.wait_state(tstate="sample", tid=first)
+    before, routing = daisy.tracks(), daisy.routing()
+    esp32.select_file(_split(sample_path2)[1])
+    esp32.softkey("Load & Play")
+    esp32.wait_state(sk1=f"Replace_T{track + 1}", sk4="Cancel")
+    esp32.softkey("Cancel")
+    assert daisy.tracks() == before
+    esp32.softkey("Load & Play")
+    esp32.softkey(f"Replace T{track + 1}")
+    state = esp32.wait_state(
+        timeout=25, mode="Play", tab="Perform", view="Keys", tstate="sample"
+    )
+    second = int(state["tid"])
+    assert second != first
+    assert {first, second} <= set(daisy.samples())
+    before[track] = f"sample:{second}"
+    assert daisy.tracks() == before
+    assert daisy.routing() == routing
 
 
 @pytest.mark.both

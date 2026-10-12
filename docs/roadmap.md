@@ -358,6 +358,10 @@ assignment, storage, audio and recovery checks for these phase gates.
 These follow-ups retain their phase dependencies. Unscheduled ideas are not
 accepted designs or permission to expand the current audio workload.
 
+- Complete the Home → card → Load & Play panel/listening and interrupted-load
+  checks in [HV-050o](hardware-validation.md#hv-050--presets-flattened-keys-layers-program-change-bank-40-project-40-the-global-cursor-and-mode-and-tab-navigation),
+  including external MIDI, full Voice/Preset Pools and a playing Pattern.
+
 ### Sampler and synth architecture references
 
 Evaluate the [ASR-10/E4/EOS notes](architecture-notes.md) during related work:

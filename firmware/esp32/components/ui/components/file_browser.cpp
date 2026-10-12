@@ -179,9 +179,9 @@ static void fb_style_row(const wavex_file_browser_t* browser,
                 fb_label_set(name_label, dir_text);
             } else if (browser && browser->marked_cb &&
                        browser->marked_cb(entry, browser->marked_user_data)) {
-                // Already resident: a dot, then the name.
-                char marked_text[56];
-                snprintf(marked_text, sizeof(marked_text), "\xE2\x97\x8F %s", entry->name);
+                // Plain text remains readable with the bundled UI font.
+                char marked_text[64];
+                snprintf(marked_text, sizeof(marked_text), "[loaded] %s", entry->name);
                 fb_label_set(name_label, marked_text);
             } else {
                 fb_label_set(name_label, entry->name);

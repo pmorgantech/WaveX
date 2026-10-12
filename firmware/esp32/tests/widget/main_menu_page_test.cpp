@@ -10,6 +10,7 @@
 #include "ui/ui_main_menu_page.h"
 #include "ui/ui_mode.h"
 #include "ui/ui_navigator.h"
+#include "ui/ui_samples_page.h"
 #include "ui/ui_tab_host_page.h"
 #include "ui_theme.h"
 
@@ -149,9 +150,8 @@ TEST_F(MainMenuPageTest, BootsAsHomeWithSixCardsAndNoModeOpen) {
     for (UiMode mode: kModes)
         EXPECT_NE(Card(mode), nullptr) << modeName(mode);
     EXPECT_TRUE(nav.headerTabs().empty());
-    // No softkeys at all: nothing to Back out of, nothing page-specific to do.
-    for (const auto& key: nav.active()->getSoftkeys())
-        EXPECT_TRUE(key.label.empty());
+    EXPECT_EQ(nav.active()->getSoftkeys()[0].label, "Load sample");
+    EXPECT_EQ(nav.active()->getSoftkeys()[1].label, "Play");
     EXPECT_TRUE(nav.active()->getShiftedSoftkeys()[0].label.empty());
 }
 
@@ -238,4 +238,14 @@ TEST_F(MainMenuPageTest, CardsShowTheCursorObjectsInTheChipText) {
     nav.active()->onTrackChanged();
     EXPECT_NE(FindLabel(Card(UiMode::Voice), ""), nullptr);
     EXPECT_EQ(FindLabel(Card(UiMode::Voice), chip), nullptr);
+}
+
+TEST_F(MainMenuPageTest, LoadSampleOpensCardRegardlessOfRememberedSampleTab) {
+    auto& nav = UINavigator::instance();
+    UISamplesPage::setRememberedView(UISamplesPage::View::Memory);
+    nav.rememberModeTab(UiMode::Sample, modetab::kSampleProcess);
+    nav.active()->getSoftkeys()[0].onPress();
+    EXPECT_EQ(nav.activeMode(), UiMode::Sample);
+    EXPECT_EQ(LiveTab(), "Samples");
+    EXPECT_EQ(UISamplesPage::rememberedView(), UISamplesPage::View::Card);
 }
