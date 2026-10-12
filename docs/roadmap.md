@@ -168,13 +168,13 @@ subject to the callback checkpoint:
    inspect the demonstrated TX-signal/SD coupling electrically. Preserve the
    failing write shape and verify electrical behavior under the same load;
    passing isolated/silent-callback probes do not close loaded SD acceptance.
-   Isolate the existing-directory Voice save/lookup failure using the
-   root/fresh-directory controls and the malformed directory observations
-   retained after HIL cleanup; determine their origin and recurrence, and
-   reproduce the intermittent Pattern case
-   (HV-001l), resolve fresh-boot persistence failures (HV-001k), then restore
-   a green full HIL run. Read-only card inspection remains an available
-   diagnostic; prioritize the pathname/filename investigation. The user's
+   Identify the origin and recurrence of the reader-confirmed FAT/directory
+   corruption (HV-001l). After directory recovery, repeat normal-location
+   Voice/Pattern saves with simple, spaced and HIL-generated names, idle and
+   while playing; verify clean metadata after reboot and trace the first bad
+   metadata write if damage returns. Preserve the raw pre-repair image and
+   root/fresh-directory controls. Resolve fresh-boot persistence failures
+   (HV-001k), then restore a green full HIL run. The user's
    [2026-10-11 exception](branch-integration-20261011.md) permits local branch
    integration while this storage/HIL work remains open; physical and release
    acceptance remain deferred.

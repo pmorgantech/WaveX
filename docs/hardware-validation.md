@@ -404,21 +404,91 @@ and no directory was recreated. Evidence is preserved in
 `logs/hil-directory-recovery-20261012/` (copied inventories and
 `unlink-results.json`). Direct card access through a reader is needed next
 for a backup and filesystem inspection before targeted removal/recreation;
-the computer currently sees no card in its reader. Authorization for these
-directories does not imply formatting the card or deleting unrelated files.
+the reader follow-up below records the subsequent inspection and recovery.
+Authorization for these directories does not imply formatting the card or
+deleting unrelated files.
 
-- [ ] **001l — Directory/path isolation:** extend the root/fresh-directory
-  controls above to a fresh sibling under `/wavex` and inspect the existing
-  `/wavex/voices` directory. Trace the malformed directory observations above
-  to on-card bytes versus firmware reads, preserving the eight suspect Project
-  folders before any repair. Compare simple, spaced and HIL-generated names;
-  capture exact path bytes and the actual
-  directory entries after create/close/rename. Retain the real codecs and
-  repeat the Pattern case idle and while playing. **Pass:** identify and
-  regression-test the failing operation, restore reliable normal-location
-  save/recall after reboot, then complete HV-001k's full-HIL gate. Prioritize
-  this software/path investigation; read-only card inspection remains an
-  available diagnostic, not a prerequisite to this comparison.
+### 2026-10-12 — Computer-reader inspection and recovery
+
+The user moved the card to the computer and authorized recovery of the damaged
+directories. The reader identifies the same 60,906 MiB card seen by Daisy:
+FAT32 label `WAVEX`, UUID `309E-E797`, 512-byte sectors and 32 KiB clusters.
+A read-only `fsck.fat 4.2` inspection confirms corruption in the on-card bytes,
+independently of Daisy, ESP32 and the UART link. Both FAT copies are identical;
+entries around clusters 9,126–9,162 contain invalid values and saved Voice
+payload fragments. In particular, a 44-byte sequence in FAT sector 71 matches
+an envelope-chunk sequence in recovered Voice files, including the codec's
+`0x0031`/`0x0032` chunk IDs. This supports a software/data-placement overwrite
+hypothesis, not a filename-length explanation. It does not establish the
+responsible operation, firmware version, or defective physical media.
+
+The eight protected Project directories reference clusters marked free.
+`voices`, `patterns`, `recordings` and the older `patterns-failed-0908` directory
+also contain damaged entries, duplicate names and orphaned long-name fragments.
+Consequently the earlier cleanup's zero remaining *safely visible* HIL entries
+was not proof that all physical directory records were clean. The reader
+exposes additional hidden HIL temporary entries. The full pre-repair raw image,
+filesystem reports, inventories, file hashes and recovery script are retained
+under `logs/card-reader-recovery-20261012/`.
+
+Recovery was rehearsed on a local partition image before changing the card.
+Two `fsck.fat -a` passes salvaged orphan chains and removed invalid directory
+references; the five affected folders (`voices`, `patterns`, `recordings`,
+`projects`, `patterns-failed-0908`) were then archived and recreated. Readable
+non-HIL contents were restored, including the SC/Perf benchmark patterns,
+DWT source recording and `projects/www.wxp`. HIL artifacts, repaired junk
+entries and 74 salvaged `.REC` chains were retained in the host recovery
+archive. The trial ended with a clean read-only filesystem check, 1,671
+readable files, no read errors and identical SHA-256 hashes for every retained
+file. No sample library or valid benchmark file was pruned.
+
+A separate container-only diagnostic linked the current real Voice encoder
+with the vendored FatFs and board filesystem configuration. The pre-repair
+(post-HIL-cleanup) image and repaired trial image were opened read-only;
+all simulated sector writes stayed in a RAM overlay. Each image passed 18
+save/close/rename/remount/readback cases: root, normal Voice folder and a fresh
+nested folder; short and spaced names; and zero, one or 32 zones. All encoded
+bytes matched and create-new rejected the published names. This did not
+reproduce the earlier failure on either image and does not exercise MCU DMA,
+cache behavior, the production scheduler or the inter-MCU link. The installed
+Daisy image remains the cleanup image above: its linked `FIL` objects and
+`FATFS` are in AXI SRAM, not D2/DTCM (`installed-fatfs-placement.txt` and
+`installed-daisy.sha256` in the evidence directory). No production firmware or
+storage-path change is claimed from this reader experiment.
+
+**Physical recovery completed:** the full 63,864,569,856-byte raw backup
+completed without read errors (1,468.76 s), and its SHA-256 is
+`2003b6f31ebd1cb35b253e310f29db537eeaa6963bb05f828c73a53a8276fa60`.
+The card UUID/capacity, unmounted state, first 32 MiB and unchanged read-only
+filesystem report were rechecked before repair. The same two repair passes
+then produced exactly the trial's 1,791 readable-file hashes. After archiving
+and rebuilding the five folders, all **1,671 retained files** matched the
+trial's hashes with no read errors; 866 files were restored into the rebuilt
+folders, and 120 removed/recovered files remain in `recovered-files/` on the
+host. The eight damaged HIL Project directories and remaining HIL artifacts
+are gone; normal storage folders are recreated, with readable unrelated
+contents preserved. No formatting was performed.
+
+The final read-only filesystem check is clean, including a second check after
+unmounting and flushing the reader's block cache. The card is unmounted and
+ready to return to Daisy. Evidence includes `recovery-result.json`,
+`card-final-fsck.txt`, `card-final-cold-check.txt`,
+`manifest-card-final.json`, `card-final-verification.txt`, and the complete
+backup checksum. **Post-recovery Daisy save/load, reboot, repeated-write and
+full HIL checks remain unrun.** Filesystem recovery does not identify or fix
+the software operation that originally damaged the metadata; HV-001k/l and
+the last full-HIL failure count remain open.
+
+- [ ] **001l — Directory corruption origin and recurrence:** after the reader
+  recovery above, compare simple, spaced and HIL-generated names in the normal
+  folders; capture exact path bytes and directory entries after create/close/
+  rename. Repeat the Pattern case idle and while playing. If damage recurs,
+  identify its first metadata write and compare it with the preserved raw
+  image, tracing the production writer, buffer ownership and SD DMA/cache
+  path. **Pass:** identify and regression-test the faulty operation, retain
+  clean directory/FAT metadata after repeated saves and reboot, then complete
+  HV-001k's full-HIL gate. Recovery alone does not identify the corruption's
+  origin or demonstrate that it cannot recur.
 
 **2026-09-18 failure report:** the user observed "Card preparation failed"
 after requesting a format. `logs/daisy.log` shows an inserted 7,497 MiB card
