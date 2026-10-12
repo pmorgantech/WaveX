@@ -727,7 +727,9 @@ versioning and release process.
 ### Added
 
 - Branch integration notes with preserved backup references, the HIL backlog,
-  local integration exception and agreed ESP32 Core/RT1176 port plan.
+  local integration exception and agreed ESP32 Core/RT1176 port plan. The
+  record now includes the completed Voice/Preset merge, validated Core port
+  checkpoint and common ROM build-input fix before the RT re-port.
 
 - Import into a chosen Instrument Pool slot (protocol 15): a WXI or SFZ load
   with `INST_OP_FLAG_POOL_SLOT` creates an unassigned sound at a chosen empty
