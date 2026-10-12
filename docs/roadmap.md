@@ -169,15 +169,14 @@ subject to the callback checkpoint:
    failing write shape and verify electrical behavior under the same load;
    passing isolated/silent-callback probes do not close loaded SD acceptance.
    Identify the origin and recurrence of the reader-confirmed FAT/directory
-   corruption (HV-001l). After directory recovery, repeat normal-location
+   corruption (HV-001l). Extend repeated-write coverage in the normal locations:
    Voice/Pattern saves with simple, spaced and HIL-generated names, idle and
    while playing; verify clean metadata after reboot and trace the first bad
    metadata write if damage returns. Preserve the raw pre-repair image and
-   root/fresh-directory controls. Resolve fresh-boot persistence failures
-   (HV-001k), then restore a green full HIL run. The user's
+   root/fresh-directory controls. The user's
    [2026-10-11 exception](branch-integration-20261011.md) permits local branch
-   integration while this storage/HIL work remains open; physical and release
-   acceptance remain deferred.
+   integration while storage-origin and loaded-write work remains open;
+   physical and release acceptance remain deferred.
    Complete arpeggiator physical MIDI-clock alignment, generated
    note recording, persistence and pressure checks (HV-031). Add admission-controlled concurrent
    streamed voices; the current SD/ring path is singleton-only.

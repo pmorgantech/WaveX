@@ -248,6 +248,12 @@ versioning and release process.
 
 ### Changed
 
+- The repaired-card develop baseline is green: fresh-boot full HIL completed
+  with 168 passed, 3 skipped, 1 deselected and zero failures/errors in 32:48.
+  Successful-test cleanup left no HIL files or malformed directory entries.
+  HV-001k is closed; the original metadata overwrite, loaded SD faults,
+  physical acceptance and capacity/soak gates remain open.
+
 - Voice/Preset integration into `develop` uses a merge commit to preserve
   cited feature hashes. The user's 2026-10-11 exception allows local integration
   and the hardware-branch re-ports while storage failures and the green full

@@ -87,7 +87,7 @@ Use Passed or Failed after recording the corresponding evidence.
 
 | ID | Check | Status | Latest result / prerequisite |
 |---|---|---|---|
-| HV-001 | SD format, confirmation and recovery | Partial pass | Scratch write/readback passes at 25/12.5 MHz; recorder single-sector CRC captured at 25 MHz, selected recorder flows pass at 12.5 MHz. Recovery/soak remain open |
+| HV-001 | SD format, confirmation and recovery | Partial pass | Reader repair and fresh-boot full HIL passed 2026-10-12: 168 passed, zero failures/errors; no HIL artifacts or malformed entries afterwards. Corruption origin/recurrence and loaded recording/recovery/soak remain open |
 | HV-002 | Full-card save rejection and recovery | Pending | Host/compile verified; near-full test card needed |
 | HV-003 | Instrument save/recall admission | Pending | Host/compile verified; large and admitted WAV fixtures needed |
 | HV-004 | Stereo/Mono physical follow-up | Partial | Switching reported working by user, 2026-09-16; remaining checks below |
@@ -236,7 +236,7 @@ the persistence failure and a green full HIL run remain open. It grants no
 physical, recovery, capacity or release acceptance. See the
 [integration plan and preserved backups](branch-integration-20261011.md).
 
-- [ ] **001k — Fresh-boot Voice/Pattern persistence:** move the card to a
+- [x] **001k — Fresh-boot Voice/Pattern persistence:** move the card to a
   reader, preserve a backup, and inspect free space and the filesystem
   read-only. Any repair, pruning or formatting requires explicit user approval.
   Restore the card, reboot both boards, and rerun the two named probes above.
@@ -565,6 +565,35 @@ is tracked by 045-edit-enqueue below. The post-run inventory again found zero
 HIL artifacts and zero malformed entries. Evidence:
 `full-hil-verified.{log,xml}`, `after-counter-fix-suite.*` under
 `logs/post-recovery-20261012/`, and `logs/hil-20261012-174015.log`.
+
+**2026-10-12 final fresh-boot full run — passed:** on develop `722f0b6e`,
+the original full selection finished **168 passed, 3 skipped, 1 deselected,
+zero failures/errors in 1968.80 s (32:48)**. Both boards were rebooted before
+the run. Daisy remained on the normal persistent image, SHA-256
+`c95a683a415fd39ff3df723edcbc96214e6c97a5be28c3f95087a78baff045bc`;
+the frontend included both the boot-scoped lock counter and rejected-edit
+enqueue fixes, SHA-256
+`3cb7815e6b9cf8895aa81deef87b23d128affcb59803882f6aee298eab6718c1`.
+All persistence checks passed, including normal-location Voice/Pattern saves,
+portable copies, Kits, Projects, recordings, Held/DOC32 and modulation recall.
+The Home Load & Play and occupied-Track Cancel/Replace cases also passed.
+
+The three skips remain the early-selection browse window, missing explicit
+invalid-WAV fixture, and opt-in ten-minute soak. The screenshot gallery is
+the sole deselection; the ROM waveform screenshot passed. Five warnings concern
+pytest's existing `record_property`/xunit2 reporting compatibility. Successful
+test cleanup left **zero HIL artifacts and zero malformed directory entries**
+in the final Daisy inventory. This is not a new reader-side FAT check.
+The final console snapshot has Home/Load sample ready, transport stopped,
+zero active voices/streams, and zero reported underruns or dropped frames.
+
+Evidence: `full-hil-final-fixes.{log,xml}`, `final-fixes-*-reset.log`,
+`final-fixes-ready.log`, `edit-enqueue-images.sha256`, and
+`after-final-fixes*` and `final-idle-state.json` under
+`logs/post-recovery-20261012/`. This closes HV-001k
+and supersedes the 24-failure full-run baseline. It does not identify the
+original metadata overwrite or close HV-001j/l, physical panel/listening,
+loaded recording, recovery, soak or callback-capacity acceptance.
 
 - [ ] **001l — Directory corruption origin and recurrence:** after the reader
   recovery above, compare simple, spaced and HIL-generated names in the normal
