@@ -393,6 +393,20 @@ plus the required Daisy build/unit-test hooks. Passing `sdcard` test bodies
 remove only new test-owned paths; failures/skips preserve their artifacts.
 Unknown malformed entries and pre-existing files are not automatically swept.
 
+**User-authorized directory recreation follow-up (2026-10-12):** the user
+authorized deleting/recreating the corrupted directories rather than retaining
+them indefinitely for diagnosis. Normal `f_unlink` was attempted on each of
+the eight exact protected HIL Project directories. All eight returned
+`FR_DENIED` (7), and subsequent `f_stat` confirmed all still exist. The pinned
+FatFs implementation rejects a nonempty directory before removing its entry
+or cluster chain. No malformed child entry was followed or force-deleted,
+and no directory was recreated. Evidence is preserved in
+`logs/hil-directory-recovery-20261012/` (copied inventories and
+`unlink-results.json`). Direct card access through a reader is needed next
+for a backup and filesystem inspection before targeted removal/recreation;
+the computer currently sees no card in its reader. Authorization for these
+directories does not imply formatting the card or deleting unrelated files.
+
 - [ ] **001l — Directory/path isolation:** extend the root/fresh-directory
   controls above to a fresh sibling under `/wavex` and inspect the existing
   `/wavex/voices` directory. Trace the malformed directory observations above
