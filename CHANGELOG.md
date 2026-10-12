@@ -13,6 +13,12 @@ versioning and release process.
 
 ### Added
 
+- HIL storage tests inventory their files and remove newly created test artifacts
+  after a passing test body, including portable folders and sample sidecars.
+  Failed/skipped tests and pre-existing artifacts are retained. A debug-only
+  Daisy `SDPATH` console and host manifest tool support exact-path cleanup of
+  old HIL files while recording malformed directory entries for diagnosis.
+
 - Home **Load sample** opens the card browser directly. **Load & Play** loads a
   WAV onto the selected Track using an automatic keyboard Voice/Preset and
   opens the playable Keys screen after backend confirmation. Occupied Tracks

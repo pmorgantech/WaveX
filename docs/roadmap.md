@@ -169,7 +169,9 @@ subject to the callback checkpoint:
    failing write shape and verify electrical behavior under the same load;
    passing isolated/silent-callback probes do not close loaded SD acceptance.
    Isolate the existing-directory Voice save/lookup failure using the
-   root/fresh-directory controls, and reproduce the intermittent Pattern case
+   root/fresh-directory controls and the malformed directory observations
+   retained after HIL cleanup; determine their origin and recurrence, and
+   reproduce the intermittent Pattern case
    (HV-001l), resolve fresh-boot persistence failures (HV-001k), then restore
    a green full HIL run. Read-only card inspection remains an available
    diagnostic; prioritize the pathname/filename investigation. The user's

@@ -341,9 +341,63 @@ before assuming either a concatenation defect or physical card failure.
 The exact faulty operation is not yet identified. The normal source and
 firmware are restored after this control as well.
 
+### 2026-10-12 — HIL artifact cleanup and directory evidence
+
+The user authorized removal of HIL files. The debug-only `SDPATH` foreground
+console listed exact filename bytes and unlinked individual reviewed paths;
+the host retained before/after inventories and verified each removed path with
+`f_stat`. **1,629 distinct HIL/diagnostic paths** were removed, including the
+root/fresh-directory comparison files, portable copies, WAV sidecars and eight
+failed SD probe scratch files. Two Pattern names initially returned successful
+unlink but remained discoverable; a fresh listing still contained one entry
+for each name, and a second explicit deletion verified both absent. This is
+another directory-state anomaly, not a diagnosed cause or an automatic retry
+policy. Library samples and benchmark fixtures were retained. No filesystem
+repair or formatting was performed.
+
+The initial inventory observed 2,784 distinct paths and 132 invalid-name
+entries. Some old HIL Project folders exposed `WXCF` header bytes, apparently
+random names, nonzero directory sizes and implausibly large file sizes as
+directory entries. The refined classifier also flags unexpected portable-file
+extensions and nonzero FAT directory sizes (171 anomalies in the subsequent
+inventory). That count difference reflects stricter classification, not
+evidence of newly damaged entries. **Eight malformed HIL Project folders were
+preserved whole**: freeing their cluster chains could affect data they wrongly
+reference. Malformed entries also occur in the standard Voice, Pattern and
+recording directories. This establishes bad directory observations through
+FatFs; it does not distinguish on-card metadata corruption from incorrect
+firmware/driver/cache reads, or establish defective physical media.
+
+After cleanup, the original new-Voice and full Pattern probes both passed:
+**2 passed in 135.72 s**, including their new automatic cleanup. The Voice save
+used the normal `/wavex/voices` path, which had repeatedly failed before
+cleanup. HIL traces confirm removal of the newly created Voice/portable folder
+and Pattern afterward. The existing-directory state therefore matters; its
+origin and recurrence remain unresolved. This selected result does not close
+the 23-failure/full-HIL gate or reboot/soak acceptance.
+
+**Transport:** Voice operations were injected directly into Daisy's production
+message dispatcher through USB debug `MSG`; Track/Voice addressing/readback
+used the ESP32 peer. Pattern operations were driven through the ESP32 UI and
+crossed the live inter-MCU UART link. Card inventory/deletion ran directly on
+Daisy. Thus the reproduced Voice save failure did not require UART delivery.
+
+Cleanup image Daisy SHA-256:
+`c95a683a415fd39ff3df723edcbc96214e6c97a5be28c3f95087a78baff045bc`;
+ESP32 remains the image recorded above. Evidence:
+`logs/hil-cleanup-20261012/` contains inventories, protected-folder and removal
+manifests, cleanup logs and `storage-retest.{log,xml}`;
+`logs/hil-20261012-130639.log` contains the successful automatic-cleanup trace.
+The cleanup implementation has two focused C++ and 27 Python host checks,
+plus the required Daisy build/unit-test hooks. Passing `sdcard` test bodies
+remove only new test-owned paths; failures/skips preserve their artifacts.
+Unknown malformed entries and pre-existing files are not automatically swept.
+
 - [ ] **001l — Directory/path isolation:** extend the root/fresh-directory
   controls above to a fresh sibling under `/wavex` and inspect the existing
-  `/wavex/voices` directory. Compare simple, spaced and HIL-generated names;
+  `/wavex/voices` directory. Trace the malformed directory observations above
+  to on-card bytes versus firmware reads, preserving the eight suspect Project
+  folders before any repair. Compare simple, spaced and HIL-generated names;
   capture exact path bytes and the actual
   directory entries after create/close/rename. Retain the real codecs and
   repeat the Pattern case idle and while playing. **Pass:** identify and

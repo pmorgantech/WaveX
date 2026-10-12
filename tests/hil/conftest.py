@@ -17,9 +17,54 @@ import pytest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
+from hil_card_files import CardFiles, new_artifacts  # noqa: E402
 from wavex_target import Daisy, Esp32, TargetError  # noqa: E402
 
 REPO_ROOT = os.path.dirname(os.path.dirname(HERE))
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    outcome = yield
+    setattr(item, "rep_" + call.when, outcome.get_result())
+
+
+@pytest.fixture(autouse=True)
+def card_artifacts(request, quiet_boards):
+    """Clean only new HIL-owned files after a passing test body.
+
+    Pre-existing files and failed/skipped-test evidence stay on the card.
+    Dependency ordering keeps the session console open through this finalizer.
+    """
+    if request.node.get_closest_marker("sdcard") is None:
+        yield
+        return
+    daisy = request.getfixturevalue("daisy")
+    card = CardFiles(daisy)
+    directories = set()
+    for option in ("--hil-sample", "--hil-sample2"):
+        path = request.config.getoption(option)
+        path = path if path.startswith("0:/") else "0:" + path
+        parent = path.rsplit("/", 1)[0]
+        directories.add("0:/" if parent == "0:" else parent)
+    card.idle()
+    before = card.inventory(directories)
+    known_anomalies = set(card.anomalies)
+    yield
+    if (
+        getattr(request.node, "rep_call", None) is not None
+        and request.node.rep_call.passed
+    ):
+        card.idle()
+        after = card.inventory(directories)
+        new_anomalies = set(card.anomalies) - known_anomalies
+        if new_anomalies:
+            raise TargetError(f"new malformed SD entries: {new_anomalies!r}")
+        created = new_artifacts(before, after)
+        removed = card.remove(created)
+        if daisy.run_log:
+            for path in removed:
+                daisy.run_log.write(f"HIL cleanup removed {path}\n")
 
 
 def pytest_configure(config):

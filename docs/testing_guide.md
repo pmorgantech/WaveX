@@ -240,8 +240,10 @@ With both current debug firmware images and serial loggers running, execute:
   -o junit_family=xunit1 --junitxml=logs/bank-hil.xml
 ```
 
-This replaces the live bench session and leaves uniquely named `.wxb` files on
-the card. It uses the same `--hil-sample`/`--hil-sample2` WAV fixtures as the
+This replaces the live bench session and creates uniquely named `.wxb` files.
+Passing tests remove their new HIL artifacts; failed tests retain them for
+diagnosis ([cleanup policy](features/debug-harness-and-hil.md#hil-card-cleanup)).
+It uses the same `--hil-sample`/`--hil-sample2` WAV fixtures as the
 save/load suite above. A Bank stores the whole Voice and Preset Pools or a
 selected subset (Bank 4.0, Stage 7c). The first test exercises New and Save as Bank
 (the whole set) from the Banks grid, then Add selected of a Bank Preset: its Voice is copied into a free Voice

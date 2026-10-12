@@ -450,6 +450,7 @@ scrolling an unknown card by pot detent.
 | Verb | Effect |
 |---|---|
 | `PING`, `LOG`, `FILTER` | ack / as before |
+| `SDPATH OPEN <hex-path>` / `NEXT` / `NAME <offset>` / `CLOSE` / `STAT <hex-path>` / `UNLINK <hex-path>` | Debug-only exact-path card inventory and deletion, in the foreground with storage idle. Canonical `0:/` paths are hex encoded to preserve spaces and filename bytes; maximum 255 bytes, no truncation or traversal. NEXT returns entry metadata and the first 80 filename bytes as hex; NAME reads subsequent chunks. UNLINK rejects the card root, operates on one exact path and never recursively deletes. Results are FatFs result codes. The host owns selection and the deletion manifest; see cleanup below. |
 | `SDIO [REGS / RESET / INFO]` | Daisy SDMMC first failed disk transfer, retained until reset/reboot. Default: operation, LBA, block count, DMA buffer, elapsed ms, disk result, IRQ capture and selected speed index. REGS: pre-HAL SDMMC registers plus post-handler HAL error; RESET explicitly clears the retained record. Foreground failure without IRQ captures registers at disk return. INFO reports silicon ID, raw card CID, live CLKCR and experiment mode. |
 | `SDIO MODE <0..7>` | Debug-only experiment bit mask: 1 stages disk transfers up to 4 KiB through a dedicated 32-byte-aligned AXI buffer; 2 enables SDMMC hardware FIFO flow control; 4 adds 100 us before each disk transfer. Modes combine by OR. Requires mounted media, idle storage jobs and no SD streaming. No bus-width/clock change or implicit diagnostic reset. Reboot restores mode 0. |
 | `SDTEST START <bytes> <chunk> <shift> <prefix> [<pattern> <directory> <gap_ms>]` / `SDTEST STATUS` | Debug-only cooperative scratch-file probe on mounted SDMMC. Bytes 1..67108864, chunk 512/4096, buffer shift 0/4, prefix 0/44. Exclusively creates `/wxHHHHHH.tmp`, writes deterministic bytes, syncs/closes/reopens and verifies every byte. Passed files are removed; failed files remain. Requires otherwise idle storage; do not use UI storage operations during the probe. No automatic retry/remount. Optional triplet: patterns 0 hash, 1 zero, 2 FF, 3 AA/55; directory 0 root or 1 existing `/wavex/recordings`; foreground gap 0..20 ms. Supply all three or none. |
@@ -611,6 +612,35 @@ transfers larger than 4 KiB continue through the original path. `SDIO`'s `buf`
 is the caller address, while `SDIO REGS`'s `base` is the actual IDMA address,
 so a failed staged transfer can be distinguished from an untested direct one.
 Do not interpret a short pass as proof of card/wiring integrity or a driver fix.
+
+### HIL card cleanup
+
+With current debug firmware and both serial loggers running, every `sdcard`
+test inventories HIL-owned paths before execution. A passing test body removes
+only newly created artifacts, then checks that each exact path is absent.
+Failed/skipped tests retain their files; existing files are never swept by the
+automatic finalizer. Cleanup errors fail teardown. The scan covers `/wavex`,
+card-root HIL files and the parent folders of `--hil-sample`/`--hil-sample2`.
+Portable HIL folders own their copied samples and sidecars as well as the
+named top-level file. Ordinary sample-library subtrees are not traversed.
+
+To remove accumulated files explicitly, first inspect the dry-run manifest:
+
+```bash
+/usr/bin/python3 tests/hil/hil_card_files.py --manifest logs/hil-cleanup.json
+```
+
+Repeat with `--apply` to delete the selected exact paths. `--sample-dir` adds
+another sample-output folder; `--exact-root` selects a known diagnostic file
+or folder that does not use an HIL name. The tool saves the inventory, all
+observed entries, malformed/overlong-name anomalies and a progress manifest
+of verified removals. Explicit cleanup records individual deletion failures
+and continues with other selected paths; automatic teardown stops and fails.
+Malformed portable folders are preserved whole, because their cluster chains
+may reference file data. Unexpected portable-file extensions are also retained
+for inspection. Malformed entries are never repaired or guessed at. Do not operate UI
+storage controls concurrently. `SDPATH` runs directly on Daisy through USB;
+this maintenance path does not test ESP32-to-Daisy delivery.
 
 ### Voice tags and browser filters
 

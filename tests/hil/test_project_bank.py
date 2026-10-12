@@ -3,7 +3,7 @@
 Project Save writes `<project folder>/sounds.wxb`, an ordinary Bank 4.0 of
 the whole Voice and Preset Pools, beside the sequence file. Project Load
 replaces the sounds with that Bank (Replace complete set) and then the
-sequence. Creates unique Projects and leaves the files for reboot checks.
+sequence. Creates unique Projects; the shared fixture removes them on success.
 The existing bench session is replaced; no saved files are overwritten.
 Written against the host-tested pages; not run on hardware.
 """

@@ -9,8 +9,8 @@ and every outcome is read from OSC, TRACKS, SAMPLES and the WXV_SAVE line.
 
 Needs the `--hil-sfz` set on the card (default the Minimoog Saw_Synth_Bass,
 2.7 MB across seven WAVs). Writes under /wavex/voices/ with a
-timestamped name, and leaves what it wrote there; the Tracks it fills are
-emptied afterwards.
+timestamped name. The shared fixture removes new HIL artifacts after success
+and preserves them after failure; the Tracks it fills are emptied afterwards.
 """
 
 import re

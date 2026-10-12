@@ -56,7 +56,9 @@ extern "C" SD_HandleTypeDef hsd1;
 
 #include "storage/sd_io_diagnostics.hpp"
 #if WAVEX_DEBUG_HARNESS_ENABLED
+#include "storage/sd_file_console.hpp"
 #include "storage/sd_write_probe.hpp"
+static WaveX::Storage::SdFileConsole s_sd_files;
 static WaveX::Storage::SdWriteProbe s_sd_probe;
 #endif
 
@@ -184,6 +186,19 @@ static void DispatchConsoleCommand(const WaveX::Debug::Command& c) {
     if (std::strcmp(c.verb, "PING") == 0) {
         FormatOk(seq, reply, sizeof(reply));
 #if WAVEX_DAISY_SD_CARD_ENABLED && (WAVEX_DAISY_SD_CARD_BACKEND == 1)
+    } else if (std::strcmp(c.verb, "SDPATH") == 0) {
+        bool busy = !WaveX::Storage::SdSdio::IsMounted() || s_sd_probe.Busy() ||
+                    WaveX::Storage::CardService::Busy();
+#if WAVEX_AUDIO_ENGINE_ENABLED
+        busy = busy || WaveX::AudioEngine::StorageJobBusy() ||
+               WaveX::AudioEngine::DebugSounds().recorder_busy ||
+               WaveX::AudioEngine::DebugStreamState().open;
+#endif
+        if (busy)
+            FormatErr(seq, "storagebusy", reply, sizeof(reply));
+        else
+            s_sd_files.Command(
+                p, seq, WaveX::Storage::SdSdio::MediaGeneration(), reply, sizeof(reply));
     } else if (std::strcmp(c.verb, "SDTEST") == 0) {
         unsigned long bytes, chunk, shift, prefix, pattern = 0, directory = 0, gap = 0;
         char extra;
