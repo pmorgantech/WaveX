@@ -168,8 +168,11 @@ subject to the callback checkpoint:
    inspect the demonstrated TX-signal/SD coupling electrically. Preserve the
    failing write shape and verify electrical behavior under the same load;
    passing isolated/silent-callback probes do not close loaded SD acceptance.
-   Inspect the card read-only and resolve fresh-boot Voice/Pattern persistence
-   failures (HV-001k), then restore a green full HIL run. The user's
+   Isolate the existing-directory Voice save/lookup failure using the
+   root/fresh-directory controls, and reproduce the intermittent Pattern case
+   (HV-001l), resolve fresh-boot persistence failures (HV-001k), then restore
+   a green full HIL run. Read-only card inspection remains an available
+   diagnostic; prioritize the pathname/filename investigation. The user's
    [2026-10-11 exception](branch-integration-20261011.md) permits local branch
    integration while this storage/HIL work remains open; physical and release
    acceptance remain deferred.

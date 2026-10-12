@@ -264,6 +264,94 @@ Evidence: `logs/develop-load-play-20261012/develop-*-storage.log`,
 JUnit reports. The last full HIL result and all 23 unresolved persistence
 failures remain open; these selected probes are not a new full run.
 
+### 2026-10-12 — Root-folder save/load comparison
+
+At the user's request, isolate pathname handling before attributing the
+persistence failure to the card. On develop `8d8b1420`, the existing short-name
+root `SDTEST` wrote/read/verified 4,096 bytes in 29 ms (`result=0`, mode 0).
+Actual Voice/Pattern operations were then compared with eight-character names
+and longer names containing spaces. The diagnostic image changed only the
+two destination/temporary path formats in each of `SfzLoader::SaveCopy` and
+`PatternStore::Request`: remove `wavex/voices/` or `wavex/patterns/`, retaining
+the original filenames, leading-dot temporary files, request suffixes,
+encoders, create-new flags, close/rename sequence and SD driver.
+
+| Operation | Standard folders, idle | Card root, idle |
+|---|---|---|
+| Short-name Voice save/reload | Save error 8; reload empty | Save/load pass; duplicate rejected (9) |
+| Spaced long-name Voice save/reload | Save error 8; reload empty | Save/load pass; duplicate rejected (9) |
+| Short-name Pattern save/reload | Pass; duplicate rejected (4) | Pass; duplicate rejected (4) |
+| Spaced long-name Pattern save/reload | Pass; duplicate rejected (4) | Pass; duplicate rejected (4) |
+
+Both root Patterns retained a deliberately changed length of 32 after clearing
+the working Pattern and reloading. The previously failing full Pattern HIL
+case also passed on root paths (**1 passed in 19.70 s**), including hidden
+steps, duplicate rejection, streaming/playing activity and session ownership.
+A third root Voice, containing `/Drums/Kicks/bassdr01.wav`, saved and loaded
+onto another Track; note-on reported `voices=1`, with `underruns=0 dropped=0`.
+After an OpenOCD hardware reset, all three root Voices and both root Patterns
+loaded again; both Pattern lengths remained 32 and the sample Voice again
+activated a voice. These are console/state checks, not listening acceptance.
+
+**Interpretation:** root save/recall works even with long names and spaces.
+This is a concrete path-dependent difference for Voice saves, not evidence
+that the entire card or all long filenames are unusable. Idle Pattern success
+also narrows the previous broad failure statement: its failing full workflow
+needs comparison under the same name/directory/load conditions. A directory
+lookup/creation, generated-name or integration bug remains unlocalized; this
+test alone does not distinguish path depth from existing-directory contents.
+It does not close the 23-failure/full-HIL gate.
+
+Evidence: `logs/root-save-20261012/` contains the probe script, exact temporary
+source patch, normal/root logs, root Pattern JUnit, reboot results and build/
+flash logs. Root diagnostic Daisy SHA-256:
+`e5e133aefc3e65bcaad49150fa764a7a3e05017194c7a4024867683979c0a2e9`.
+ESP32 remained on the UI image
+`4c8c13a99e99a7f7cc937a1708d385be70eb31a0deb6417c3bf9ba37e85aa6c3`.
+The diagnostic root routing is not a production storage-location change;
+normal source paths were restored after the experiment. Successful uniquely
+named probe files remain on the card; existing files were not overwritten,
+and no repair or formatting was performed.
+
+**Restored-image control:** the normal Daisy binary returned to SHA-256
+`4d6b3f54c279248fc331f8b8c974c657b113177ed1d865bebaaca704f46b5a34`.
+Saving both of the exact root-test Voice names under `/wavex/voices` again
+returned error 8; the sample-bearing root Voice still loaded through its
+explicit root path. The full Pattern HIL control now also passed at its normal
+location (**1 passed in 21.20 s**). Therefore root relocation reliably separates
+the observed Voice cases, but cannot be credited as a Pattern fix. A maximum
+path-length explanation is not supported: the failing short-name Voice
+temporary path is 38 bytes, well below its 272-byte buffer and below the common
+255-byte path payload limit. The successful spaced-name root case also has a
+38-byte temporary path; both final paths are 28 bytes. Equal total lengths
+produce opposite Voice-save outcomes. Name/directory-specific behavior remains
+to isolate.
+
+**Fresh-directory control:** another temporary image changed only the Voice
+directory creation and non-portable save paths to `0:/DACCD54D/voices`, a new
+directory at the same depth with a longer pathname. Both exact Voice names
+from the root test saved, rejected duplicates (9) and loaded correctly.
+Diagnostic image SHA-256:
+`c23362d8b18d3be6b29a7d2e90904e3e57aaaa3392da8beb874cc32807765ea5`;
+evidence: `fresh-paths.patch`, `fresh-voice.txt` and build/flash logs in the
+same directory. This also rules out a blanket nested-path failure in these
+cases. Investigation is narrowed to behavior involving the existing
+`/wavex/voices` directory: inspect its entries and the lookup/creation path
+before assuming either a concatenation defect or physical card failure.
+The exact faulty operation is not yet identified. The normal source and
+firmware are restored after this control as well.
+
+- [ ] **001l — Directory/path isolation:** extend the root/fresh-directory
+  controls above to a fresh sibling under `/wavex` and inspect the existing
+  `/wavex/voices` directory. Compare simple, spaced and HIL-generated names;
+  capture exact path bytes and the actual
+  directory entries after create/close/rename. Retain the real codecs and
+  repeat the Pattern case idle and while playing. **Pass:** identify and
+  regression-test the failing operation, restore reliable normal-location
+  save/recall after reboot, then complete HV-001k's full-HIL gate. Prioritize
+  this software/path investigation; read-only card inspection remains an
+  available diagnostic, not a prerequisite to this comparison.
+
 **2026-09-18 failure report:** the user observed "Card preparation failed"
 after requesting a format. `logs/daisy.log` shows an inserted 7,497 MiB card
 mounting and playing a WAV before the storage-lost notification. The running
