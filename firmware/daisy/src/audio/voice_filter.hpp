@@ -1,7 +1,7 @@
 #pragma once
 
-// The per-voice filter, selectable per Instrument between two topologies
-// (Protocol::InstFilterTopology, carried by InstrumentFilter::topology):
+// The per-voice filter, selectable per Voice between two topologies
+// (Protocol::VoiceFilterTopology, carried by VoiceSoundFilter::topology):
 //
 //   FilterTopology::WaveXSvf - svf_filter.hpp: the first-party TPT
 //                              state-variable filter. LP/HP/BP/Notch, 12 or
@@ -25,9 +25,9 @@
 // tap, a true null at the cutoff and only an approximation of a notch skirt
 // away from it.
 //
-// Topology, mode, slope and drive are Instrument-owned voice character:
+// Topology, mode, slope and drive are Voice-owned voice character:
 // they arrive on VoiceTriggerParams for the next note and through
-// VoiceInstrumentParams for held ones. FilterConfig (slope, drive) applies
+// VoiceSoundParams for held ones. FilterConfig (slope, drive) applies
 // to whichever topology is active.
 //
 // Contracts kept identical across both:
@@ -51,7 +51,7 @@
 // per block. A switch clears the incoming filter's state so the previous
 // topology cannot leak through as a click.
 //
-// Both live inside Voice, so they inherit VoiceManager's DTCM placement
+// Both live inside VoiceInstance, so they inherit VoiceManager's DTCM placement
 // (see svf_filter.hpp on why that matters).
 //
 // HAL-free: plain float arithmetic, host-testable.
@@ -65,7 +65,7 @@
 namespace WaveX {
 namespace AudioEngine {
 
-// Values match Protocol::InstFilterTopology (static_asserted in instrument.hpp).
+// Values match Protocol::VoiceFilterTopology (static_asserted in voice.hpp).
 enum class FilterTopology : uint8_t { WaveXSvf = 0, Ladder = 1 };
 static constexpr uint8_t kFilterTopologyCount = 2;
 
@@ -95,7 +95,7 @@ class VoiceFilter {
         Retune();
     }
 
-    // Instrument-owned. A change retunes the incoming implementation (it has
+    // Voice-owned. A change retunes the incoming implementation (it has
     // not been tuned since it was last active, or ever) and starts it clean.
     // A value this build does not know falls back to the SVF.
     WAVEX_ITCM_CODE_NAMED("filter.SetTopology") void SetTopology(FilterTopology topology) {
@@ -134,7 +134,7 @@ class VoiceFilter {
     WAVEX_ITCM_CODE_NAMED("filter.SetParameters") void SetParameters(float hz, float res) {
         hz = hz > 0.0f ? hz : 0.0f;
         res = res < 0.0f ? 0.0f : (res > 1.0f ? 1.0f : res);
-        // A full live Instrument snapshot also arrives for oscillator, amp,
+        // A full live Voice snapshot also arrives for oscillator, amp,
         // envelope and LFO edits. Those leave these coefficients unchanged.
         if (hz == cutoff_hz_ && res == resonance_)
             return;

@@ -2,9 +2,11 @@
 
 #include <strings.h>
 
+#include "audio/rom_waveforms.hpp"
 #include "bss_static.hpp"
 #include "card_space.hpp"
 #include <cstdio>
+#include <cstring>
 
 namespace WaveX::Storage {
 namespace {
@@ -31,32 +33,30 @@ bool BankFileJob::Begin(const char* name) {
     std::snprintf(name_, sizeof(name_), "%s", name);
     std::snprintf(destination_, sizeof(destination_), "0:/wavex/banks/%s.wxb", name);
     ReconstructInPlace(index_);
-    document_ = nullptr;
     scratch_ = nullptr;
     portable_doc_ = nullptr;
+    preset_out_ = nullptr;
     bytes_ = 0;
     sample_bytes_ = 0;
     sample_files_ = scan_slot_ = 0;
     flat_zone_ = 0;
     slot_ = 0;
-    edit_slot_ = source_slot_ = destination_slot_ = -1;
-    move_slot_ = false;
+    read_entry_ = 0;
+    compose_ = keep_temp_ = false;
+    composed_preset_ = composed_voice_ = -1;
     io_failed_ = saving_ = with_samples_ = sample_input_open_ = sample_output_open_ = false;
+    index_known_ = false;
     result_ = Result::Working;
     return true;
 }
 bool BankFileJob::SaveCopy(const char* name,
                            uint32_t request_id,
                            const char* source,
-                           int edit_slot,
-                           const Wxi::InstrumentFile* document,
                            bool with_samples,
-                           Wxi::InstrumentFile* scratch) {
+                           Wxv::VoiceFile* scratch) {
     if (Busy())
         return false;
-    if (!request_id || edit_slot < -1 || edit_slot >= BankFile::kSlots ||
-        (document && (edit_slot < 0 || !BankFile::ValidInstrumentName(document->name))) ||
-        (with_samples && (!source || edit_slot >= 0 || !scratch))) {
+    if (!request_id || (with_samples && (!source || !scratch))) {
         result_ = Result::Invalid;
         return false;
     }
@@ -71,8 +71,6 @@ bool BankFileJob::SaveCopy(const char* name,
     if (!Begin(name))
         return false;
     saving_ = true;
-    edit_slot_ = edit_slot;
-    document_ = document;
     with_samples_ = with_samples;
     portable_doc_ = scratch;
     std::snprintf(temporary_,
@@ -87,51 +85,154 @@ bool BankFileJob::SaveCopy(const char* name,
         phase_ = Phase::Prepare;
     return true;
 }
-bool BankFileJob::TransferCopy(const char* name,
-                               uint32_t request_id,
-                               const char* source,
-                               uint8_t source_slot,
-                               uint8_t destination_slot,
-                               bool move) {
+namespace {
+// What admission reserves for a composed Bank: a Preset record each and a typical
+// Voice (a few KiB) with generous headroom. The real size is known only per append.
+uint32_t ComposeEstimate(uint16_t presets, uint16_t voices) {
+    const uint64_t bytes = 64ull + presets * (8ull + BankFile::kPresetChunkBytes) +
+                           voices * (8ull + BankFile::kVoicePrefixBytes + 32ull * 1024);
+    return bytes > BankFile::kMaxFileBytes ? BankFile::kMaxFileBytes : static_cast<uint32_t>(bytes);
+}
+}  // namespace
+bool BankFileJob::Compose(const char* name,
+                          uint32_t request_id,
+                          uint16_t presets,
+                          uint16_t voices) {
     if (Busy())
         return false;
-    if (!source || source_slot >= BankFile::kSlots || destination_slot >= BankFile::kSlots ||
-        source_slot == destination_slot) {
+    if (!request_id) {
         result_ = Result::Invalid;
         return false;
     }
-    if (!SaveCopy(name, request_id, source))
+    if (!Begin(name))
         return false;
-    source_slot_ = source_slot;
-    destination_slot_ = destination_slot;
-    move_slot_ = move;
+    saving_ = compose_ = true;
+    std::snprintf(temporary_,
+                  sizeof(temporary_),
+                  "0:/wavex/banks/.%s-%08lx.tmp",
+                  name_,
+                  static_cast<unsigned long>(request_id));
+    bytes_ = ComposeEstimate(presets, voices);
+    phase_ = Phase::CheckSpace;
     return true;
 }
-int BankFileJob::SourceSlot(uint8_t output_slot) const {
-    if (output_slot == destination_slot_)
-        return source_slot_;
-    if (move_slot_ && output_slot == source_slot_)
-        return -1;
-    return output_slot;
+bool BankFileJob::ComposeAt(const char* temporary,
+                            const char* name,
+                            uint32_t request_id,
+                            uint16_t presets,
+                            uint16_t voices) {
+    if (Busy())
+        return false;
+    if (!request_id || !temporary || std::strlen(temporary) >= sizeof(temporary_)) {
+        result_ = Result::Invalid;
+        return false;
+    }
+    if (!Begin(name))
+        return false;
+    saving_ = compose_ = keep_temp_ = true;
+    std::snprintf(temporary_, sizeof(temporary_), "%s", temporary);
+    bytes_ = ComposeEstimate(presets, voices);
+    phase_ = Phase::CheckSpace;
+    return true;
+}
+
+bool BankFileJob::AppendPreset(uint8_t slot, const Preset& preset) {
+    if (!ComposeReady())
+        return false;
+    if (slot >= BankFile::kPresetSlots || static_cast<int>(slot) <= composed_preset_ ||
+        bytes_ > BankFile::kMaxFileBytes - 8 - BankFile::kPresetChunkBytes) {
+        Finish(Result::Invalid);
+        return false;
+    }
+    const auto r = encoder_->AppendPreset(slot, preset);
+    if (r != Codec::More) {
+        Finish(r == Codec::Invalid ? Result::Invalid : Result::IoError);
+        return false;
+    }
+    bytes_ += 8 + BankFile::kPresetChunkBytes;
+    composed_preset_ = slot;
+    return true;
+}
+bool BankFileJob::AppendVoice(uint8_t entry, const Wxv::VoiceFile& document) {
+    if (!ComposeReady())
+        return false;
+    const uint32_t size = Wxv::detail::TotalFileSize(document);
+    if (entry >= BankFile::kVoiceEntries || static_cast<int>(entry) <= composed_voice_ ||
+        !BankFile::ValidVoiceName(document.name) || !size || size > BankFile::kMaxDocumentBytes ||
+        bytes_ > BankFile::kMaxFileBytes - 8 - BankFile::kVoicePrefixBytes - size) {
+        Finish(Result::Invalid);
+        return false;
+    }
+    const auto r = encoder_->AppendVoice(entry, document);
+    if (r != Codec::More) {
+        Finish(r == Codec::Invalid ? Result::Invalid : Result::IoError);
+        return false;
+    }
+    bytes_ += 8 + BankFile::kVoicePrefixBytes + size;
+    composed_voice_ = entry;
+    return true;
+}
+bool BankFileJob::FinishCompose() {
+    if (!ComposeReady())
+        return false;
+    const auto r = encoder_->Finish();
+    if (r != Codec::Done || !CloseFiles()) {
+        Finish(r == Codec::Invalid ? Result::Invalid : Result::IoError);
+        return false;
+    }
+    if (keep_temp_) {
+        Finish(Result::Saved);  // the caller renames the closed file into place
+        return true;
+    }
+    phase_ = Phase::Publish;
+    return true;
 }
 bool BankFileJob::LoadIndex(const char* name) {
     if (!Begin(name))
         return false;
-    std::snprintf(source_, sizeof(source_), "%s", destination_);
+    std::snprintf(
+        source_, sizeof(source_), "%s", source_override_ ? source_override_ : destination_);
     phase_ = Phase::OpenSource;
     return true;
 }
-bool BankFileJob::ReadInstrument(const char* name, uint8_t slot, Wxi::InstrumentFile& scratch) {
+bool BankFileJob::ReadVoice(const char* name,
+                            uint8_t entry,
+                            Wxv::VoiceFile& scratch,
+                            const BankFile::Index* known) {
     if (Busy())
         return false;
-    if (slot >= BankFile::kSlots) {
+    if (entry >= BankFile::kVoiceEntries) {
+        result_ = Result::Invalid;
+        return false;
+    }
+    if (!LoadIndex(name))
+        return false;
+    read_entry_ = entry;
+    scratch_ = &scratch;
+    if (known) {
+        index_ = *known;
+        index_known_ = true;
+    }
+    return true;
+}
+bool BankFileJob::ReadPreset(const char* name,
+                             uint8_t slot,
+                             Preset& out,
+                             const BankFile::Index* known) {
+    if (Busy())
+        return false;
+    if (slot >= BankFile::kPresetSlots) {
         result_ = Result::Invalid;
         return false;
     }
     if (!LoadIndex(name))
         return false;
     slot_ = slot;
-    scratch_ = &scratch;
+    preset_out_ = &out;
+    if (known) {
+        index_ = *known;
+        index_known_ = true;
+    }
     return true;
 }
 bool BankFileJob::Read(void* ctx, void* out, size_t bytes) {
@@ -152,24 +253,21 @@ bool BankFileJob::Write(void* ctx, const void* data, size_t bytes) {
 bool BankFileJob::Eof(void* ctx) {
     return f_eof(&static_cast<BankFileJob*>(ctx)->input_);
 }
-bool BankFileJob::ReadSourceDocument(uint8_t slot) {
-    const int source = SourceSlot(slot);
-    if (source < 0 || !index_.slots[source].used() || !portable_doc_)
+bool BankFileJob::Seek(uint32_t offset) {
+    return f_lseek(&input_, offset) == FR_OK && f_tell(&input_) == offset;
+}
+bool BankFileJob::ReadSourceVoice(uint8_t entry) {
+    if (!index_.VoiceUsed(entry) || !portable_doc_ || !Seek(index_.voice_offsets[entry]))
         return false;
-    const auto& metadata = index_.slots[source];
-    if (f_lseek(&input_, metadata.offset) != FR_OK || f_tell(&input_) != metadata.offset)
-        return false;
-    return BankFile::ReadSlot({this, Read, nullptr, Eof}, metadata, *portable_doc_) == Codec::Done;
+    return BankFile::ReadVoice({this, Read, nullptr, Eof}, entry, *portable_doc_) == Codec::Done;
 }
 bool BankFileJob::SamplePath(uint8_t flat, char* path, size_t bytes) const {
-    const unsigned osc = flat / Wxi::kMaxZonesPerOsc;
-    const unsigned zone = flat % Wxi::kMaxZonesPerOsc;
     const int written = std::snprintf(path,
                                       bytes,
                                       "0:/wavex/banks/%s/samples/%03u-%02u.wav",
                                       name_,
                                       static_cast<unsigned>(scan_slot_),
-                                      osc * 32u + zone);
+                                      static_cast<unsigned>(flat));
     return written > 0 && static_cast<size_t>(written) < bytes;
 }
 void BankFileJob::CloseSampleFiles(bool discard_partial) {
@@ -203,14 +301,16 @@ void BankFileJob::Finish(Result result) {
     CloseSampleFiles(true);
     if (!CloseFiles())
         result = Result::IoError;
+    if (keep_temp_ && result == Result::Saved)
+        owned_temp_ = false;  // handed to the caller
     if (owned_temp_) {
         if (f_unlink(temporary_) != FR_OK)
             result = Result::IoError;
         owned_temp_ = false;
     }
-    document_ = nullptr;
     scratch_ = nullptr;
     portable_doc_ = nullptr;
+    preset_out_ = nullptr;
     result_ = result;
 }
 void BankFileJob::Cancel() {
@@ -253,6 +353,8 @@ const char* BankFileJob::StepName() const {
             return "publish";
         case Phase::ReadSlot:
             return "read_slot";
+        case Phase::ComposeWait:
+            return "compose";
     }
     return "unknown";
 }
@@ -272,6 +374,10 @@ void BankFileJob::Pump() {
                 Finish(Result::Invalid);
                 return;
             }
+            if (index_known_) {
+                phase_ = Phase::ReadSlot;  // the caller already holds this Bank's index
+                break;
+            }
             decoder_.emplace(Wxcf::IoContext{this, Read, nullptr, Eof}, index_);
             phase_ = Phase::Scan;
             break;
@@ -285,54 +391,40 @@ void BankFileJob::Pump() {
                 Finish(io_failed_ ? Result::IoError : Result::Invalid);
             else if (saving_)
                 phase_ = Phase::Prepare;
-            else if (scratch_)
+            else if (scratch_ || preset_out_)
                 phase_ = Phase::ReadSlot;
             else
                 Finish(Result::Indexed);
             break;
         }
         case Phase::Prepare: {
-            if (source_slot_ >= 0 && !index_.slots[source_slot_].used()) {
-                Finish(Result::EmptySlot);
-                return;
-            }
-            bytes_ = 12 + 8 + sizeof(index_.name);
-            for (uint16_t slot = 0; slot < BankFile::kSlots; ++slot) {
-                const int source = SourceSlot(static_cast<uint8_t>(slot));
-                const auto size = slot == edit_slot_
-                                      ? (document_ ? Wxi::detail::TotalFileSize(*document_) : 0)
-                                      : (source >= 0 ? index_.slots[source].bytes : 0);
-                if (!size)
-                    continue;
-                if (size > BankFile::kMaxDocumentBytes ||
-                    bytes_ > BankFile::kMaxFileBytes - 8 - BankFile::kSlotPrefixBytes - size) {
-                    Finish(Result::Invalid);
-                    return;
-                }
-                bytes_ += 8 + BankFile::kSlotPrefixBytes + size;
-            }
+            // A copy is never larger than its source file; a new empty Bank is
+            // just the header and name.
+            if (!input_open_)
+                bytes_ = 12 + 8 + sizeof(index_.name);
             scan_slot_ = 0;
             flat_zone_ = 0;
             phase_ = with_samples_ ? Phase::PreflightSamples : Phase::CheckSpace;
             break;
         }
         case Phase::PreflightSamples: {
-            if (scan_slot_ == BankFile::kSlots) {
+            if (scan_slot_ == BankFile::kVoiceEntries) {
                 phase_ = Phase::CheckSpace;
                 break;
             }
-            if (!index_.slots[scan_slot_].used()) {
+            if (!index_.VoiceUsed(static_cast<uint8_t>(scan_slot_))) {
                 ++scan_slot_;
                 break;
             }
-            if (flat_zone_ == 0 && !ReadSourceDocument(static_cast<uint8_t>(scan_slot_))) {
+            if (flat_zone_ == 0 && !ReadSourceVoice(static_cast<uint8_t>(scan_slot_))) {
                 Finish(io_failed_ ? Result::IoError : Result::Invalid);
                 break;
             }
-            const unsigned osc = flat_zone_ / Wxi::kMaxZonesPerOsc;
-            const unsigned zone = flat_zone_ % Wxi::kMaxZonesPerOsc;
-            if (zone < portable_doc_->osc[osc].zone_count) {
-                const char* path = portable_doc_->osc[osc].zones[zone].path;
+            const unsigned zone = flat_zone_;
+            // ROM waveforms (Stage 8b) keep their `rom:` path and have no card file.
+            if (zone < portable_doc_->osc.zone_count &&
+                !Audio::RomWaveforms::IsRomPath(portable_doc_->osc.zones[zone].path)) {
+                const char* path = portable_doc_->osc.zones[zone].path;
                 FILINFO info{};
                 const FRESULT found = f_stat(path, &info);
                 if (found != FR_OK || info.fattrib & AM_DIR) {
@@ -344,7 +436,7 @@ void BankFileJob::Pump() {
                 sample_bytes_ += static_cast<uint64_t>(info.fsize);
                 ++sample_files_;
             }
-            if (++flat_zone_ == Wxi::kNumOscillators * Wxi::kMaxZonesPerOsc) {
+            if (++flat_zone_ == Wxv::kMaxZonesPerOsc) {
                 flat_zone_ = 0;
                 ++scan_slot_;
             }
@@ -361,7 +453,7 @@ void BankFileJob::Pump() {
                 Finish(space == SaveSpace::Full ? Result::NoSpace : Result::IoError);
                 return;
             }
-            phase_ = Phase::MakeRoot;
+            phase_ = keep_temp_ ? Phase::OpenSave : Phase::MakeRoot;
             break;
         }
         case Phase::MakeRoot:
@@ -386,7 +478,7 @@ void BankFileJob::Pump() {
         }
         case Phase::MakeSampleRoot:
         case Phase::MakeSampleDir: {
-            char path[Wxi::kPathBytes];
+            char path[Wxv::kPathBytes];
             if (phase_ == Phase::MakeSampleRoot)
                 std::snprintf(path, sizeof(path), "0:/wavex/banks/%s", name_);
             else
@@ -411,39 +503,57 @@ void BankFileJob::Pump() {
                 return;
             }
             slot_ = 0;
+            if (compose_) {
+                bytes_ = 12 + 8 + sizeof(index_.name);  // grows per appended record
+                phase_ = Phase::ComposeWait;
+                break;
+            }
             phase_ = Phase::Write;
             break;
         }
         case Phase::Write: {
-            if (slot_ == BankFile::kSlots) {
-                if (encoder_->Finish() != Codec::Done || !CloseFiles())
-                    Finish(Result::IoError);
+            // Presets first (slots 0..127), then the Voice table (128..255).
+            if (slot_ == BankFile::kPresetSlots + BankFile::kVoiceEntries) {
+                const auto r = encoder_->Finish();
+                if (r != Codec::Done || !CloseFiles())
+                    Finish(r == Codec::Invalid ? Result::Invalid : Result::IoError);
                 else
                     phase_ = Phase::Publish;
                 break;
             }
-            const auto slot = static_cast<uint8_t>(slot_++);
-            const int source = SourceSlot(slot);
-            if (with_samples_ && source >= 0 && index_.slots[source].used()) {
-                scan_slot_ = slot;
-                if (!ReadSourceDocument(slot))
+            const uint16_t n = slot_++;
+            if (n < BankFile::kPresetSlots) {
+                if (!index_.presets[n].used())
+                    break;
+                Preset preset;
+                if (!Seek(index_.presets[n].offset) ||
+                    BankFile::ReadPreset(
+                        {this, Read, nullptr, Eof}, index_, static_cast<uint8_t>(n), preset) !=
+                        Codec::Done ||
+                    encoder_->AppendPreset(static_cast<uint8_t>(n), preset) != Codec::More)
+                    Finish(io_failed_ ? Result::IoError : Result::Invalid);
+                break;
+            }
+            const auto entry = static_cast<uint8_t>(n - BankFile::kPresetSlots);
+            if (!index_.VoiceUsed(entry))
+                break;
+            if (with_samples_) {
+                scan_slot_ = entry;
+                if (!ReadSourceVoice(entry))
                     Finish(io_failed_ ? Result::IoError : Result::Invalid);
                 else {
                     flat_zone_ = 0;
                     phase_ = Phase::CopySampleOpen;
                 }
-            } else if (slot == edit_slot_) {
-                if (document_ && encoder_->Append(slot, *document_) != Codec::More)
-                    Finish(Result::IoError);
-            } else if (source >= 0 && index_.slots[source].used()) {
-                const auto& metadata = index_.slots[source];
-                if (f_lseek(&input_, metadata.offset) != FR_OK ||
-                    f_tell(&input_) != metadata.offset ||
-                    encoder_->BeginCopy(slot, metadata) != Codec::More)
-                    Finish(Result::IoError);
-                else
-                    phase_ = Phase::Copy;
+                break;
             }
+            BankFile::VoiceMeta meta;
+            if (!Seek(index_.voice_offsets[entry]) ||
+                BankFile::ReadVoiceMeta({this, Read, nullptr, Eof}, entry, meta) != Codec::Done ||
+                encoder_->BeginCopyVoice(entry, meta) != Codec::More)
+                Finish(io_failed_ ? Result::IoError : Result::Invalid);
+            else
+                phase_ = Phase::Copy;
             break;
         }
         case Phase::Copy:
@@ -453,21 +563,21 @@ void BankFileJob::Pump() {
                 phase_ = Phase::Write;
             break;
         case Phase::CopySampleOpen: {
-            if (flat_zone_ == Wxi::kNumOscillators * Wxi::kMaxZonesPerOsc) {
-                if (encoder_->Append(static_cast<uint8_t>(scan_slot_), *portable_doc_) !=
+            if (flat_zone_ == Wxv::kMaxZonesPerOsc) {
+                if (encoder_->AppendVoice(static_cast<uint8_t>(scan_slot_), *portable_doc_) !=
                     Codec::More)
                     Finish(Result::IoError);
                 else
                     phase_ = Phase::Write;
                 break;
             }
-            const unsigned osc = flat_zone_ / Wxi::kMaxZonesPerOsc;
-            const unsigned zone = flat_zone_ % Wxi::kMaxZonesPerOsc;
-            if (zone >= portable_doc_->osc[osc].zone_count) {
+            const unsigned zone = flat_zone_;
+            if (zone >= portable_doc_->osc.zone_count ||
+                Audio::RomWaveforms::IsRomPath(portable_doc_->osc.zones[zone].path)) {
                 ++flat_zone_;
                 break;
             }
-            auto& path = portable_doc_->osc[osc].zones[zone].path;
+            auto& path = portable_doc_->osc.zones[zone].path;
             if (!SamplePath(flat_zone_, sample_destination_, sizeof(sample_destination_))) {
                 Finish(Result::Invalid);
                 break;
@@ -513,12 +623,9 @@ void BankFileJob::Pump() {
                 Finish(Result::IoError);
                 break;
             }
-            const unsigned osc = flat_zone_ / Wxi::kMaxZonesPerOsc;
-            const unsigned zone = flat_zone_ % Wxi::kMaxZonesPerOsc;
-            std::snprintf(portable_doc_->osc[osc].zones[zone].path,
-                          Wxi::kPathBytes,
-                          "%s",
-                          sample_destination_);
+            const unsigned zone = flat_zone_;
+            std::snprintf(
+                portable_doc_->osc.zones[zone].path, Wxv::kPathBytes, "%s", sample_destination_);
             ++flat_zone_;
             phase_ = Phase::CopySampleOpen;
             break;
@@ -531,21 +638,39 @@ void BankFileJob::Pump() {
             break;
         }
         case Phase::ReadSlot: {
-            const auto& slot = index_.slots[slot_];
-            if (!slot.used()) {
+            if (preset_out_) {
+                const auto slot = static_cast<uint8_t>(slot_);
+                if (!index_.presets[slot].used()) {
+                    Finish(Result::EmptySlot);
+                    break;
+                }
+                if (!Seek(index_.presets[slot].offset)) {
+                    Finish(Result::IoError);
+                    break;
+                }
+                const auto r =
+                    BankFile::ReadPreset({this, Read, nullptr, Eof}, index_, slot, *preset_out_);
+                Finish(r == Codec::Done ? Result::PresetRead
+                       : io_failed_     ? Result::IoError
+                                        : Result::Invalid);
+                break;
+            }
+            if (!index_.VoiceUsed(read_entry_)) {
                 Finish(Result::EmptySlot);
                 break;
             }
-            if (f_lseek(&input_, slot.offset) != FR_OK || f_tell(&input_) != slot.offset) {
+            if (!Seek(index_.voice_offsets[read_entry_])) {
                 Finish(Result::IoError);
                 break;
             }
-            const auto r = BankFile::ReadSlot({this, Read, nullptr, Eof}, slot, *scratch_);
-            Finish(r == Codec::Done ? Result::InstrumentRead
+            const auto r = BankFile::ReadVoice({this, Read, nullptr, Eof}, read_entry_, *scratch_);
+            Finish(r == Codec::Done ? Result::VoiceRead
                    : io_failed_     ? Result::IoError
                                     : Result::Invalid);
             break;
         }
+        case Phase::ComposeWait:
+            break;  // the owner supplies records, then FinishCompose()
     }
 }
 }  // namespace WaveX::Storage

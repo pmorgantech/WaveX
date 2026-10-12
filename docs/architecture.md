@@ -1,7 +1,7 @@
 # WaveX System Architecture
 
 **Status**: Canonical architecture document — this file is the single source of truth for system design.
-**Last updated**: 2026-09-27 (ESP32-P4-Core-DEV-KIT frontend target, SSI2140/SSI2190 analog parts, AD1938 on VisionSOM SAI1); 2026-09-25 (end-state hardware target and datasheet index in §3.1.1, AD1938 / MCP48CVB28 decisions in §3.3); 2026-09-05 (panel controls / USB port facts in §3.1; Track / Instrument / Bank / Sample Pool model 2026-09-04)
+**Last updated**: 2026-09-27 (ESP32-P4-Core-DEV-KIT frontend target, SSI2140/SSI2190 analog parts, AD1938 on VisionSOM SAI1); 2026-09-25 (end-state hardware target and datasheet index in §3.1.1, AD1938 / MCP48CVB28 decisions in §3.3); 2026-09-05 (panel controls / USB port facts in §3.1; Track / Voice / Bank / Sample Pool model 2026-09-04)
 **Supersedes**: the former `system-architecture.md`, `communication-protocol.md` and `daisy_devel.md`, which carried mutually contradictory hardware claims (ESP32-S3 vs P4, UART vs SPI link, conflicting pin tables). Deleted; see git history.
 
 When this document and the code disagree, the code wins for *as-built* sections and this document wins for *target design* sections; each section is labeled. Pin assignments live in exactly one place: `firmware/shared/config/pin_config.h`. Hardware feature flags live in `firmware/shared/config/hardware_config.h`. Do not duplicate pin tables into documentation.
@@ -212,10 +212,10 @@ Key subsystems:
   accumulator; held reads one source frame. EII filtering/resampling/companding is
   foreground-only, with a separate replacement buffer and Undo. See
   [offline editing](features/offline-sample-editing.md) and
-  [Instrument reconstruction](features/instrument-model.md#oscillator-reconstruction-2026-09-29-bench-acceptance-open).
+  [Voice reconstruction](features/voice-model.md#oscillator-reconstruction-2026-09-29-bench-acceptance-open).
   Hardware performance/listening acceptance remains open in HV-043.
 - **Sample streaming**: triple-buffered SD read slots with ready/consumed flags; `PumpWavIO()` refills while the callback drains; conversion (mono/stereo → output mode, resampling via the fixed-point linear interpolator in `linear_resampler.hpp`) happens in the pump path, not the callback's per-sample loop; `rb_push_frames()` batches ring-buffer writes with minimal barriers.
-- **Sample RAM**: `memory.h` slab (32 B–1 KB classes) + extent (16 KiB pages) allocator over a 60 MB arena; the final 4 MiB contains a 512 KiB Sample Registry and 3.5 MiB offline-render scratch. `sdram_layout.h` is the single ownership map. Stats report the complete reserved pool to the UI via `MSG_STATUS_RESPONSE`/`SampleMemStatusMessage`.
+- **Sample RAM**: `memory.h` slab (32 B–1 KB classes) + extent (16 KiB pages) allocator over a 60 MB arena; the final 4 MiB contains the Sample Registry, foreground WXI document, Voice Pool and offline-render scratch. `sdram_layout.h` is the single ownership map. Stats report the complete reserved pool to the UI via `MSG_STATUS_RESPONSE`/`SampleMemStatusMessage`.
   Resident WAV loads run as foreground `SampleLoadJob` phases, with at most
   4 KiB of payload read per main-loop pass through aligned AXI SRAM scratch.
   The file and allocation remain job-owned until the complete PCM, sidecar
@@ -247,7 +247,7 @@ for the representation, cache handoff and verification limits.
 
 #### Card saves and formatting (as-built)
 
-SD saves and formatting remain Daisy foreground responsibilities. Instrument
+SD saves and formatting remain Daisy foreground responsibilities. Voice
 WXI, Pattern WXCF and CV calibration saves call the shared
 `storage/card_space.hpp` admission helper before directory creation or file
 creation/truncation. FatFs reports free clusters; admission rounds the complete
@@ -260,7 +260,7 @@ operation. Resident Track playback uses RAM and remains available.
 
 Settings > Storage formatting is an explicit maintenance operation. The Daisy
 owns a one-use confirmation tied to the observed card generation and a
-60-second expiry. It refuses active Instrument or Pattern jobs, stops audition
+60-second expiry. It refuses active Voice or Pattern jobs, stops audition
 and transport, and waits for callback acknowledgement that Track voices have
 stopped before unmounting. `f_mkfs` is synchronous foreground work: the audio
 interrupt remains live, but link and foreground CV servicing can pause. The
@@ -275,7 +275,7 @@ Pattern save/reboot/reload passed with the fallback; sustained streaming and
 write-soak acceptance remain open in [HV-001](hardware-validation.md#hv-001--sd-card-formatting).
 
 Formatting creates the content roots in `storage/card_layout.hpp`, matching
-[the card layout](features/track-and-patch-model.md#33-persistence-wxi-over-wxcf) plus the
+[the card layout](features/track-and-patch-model.md#33-persistence-wxv-over-wxcf) plus the
 Pattern directory. It erases all card data, including the calibration file;
 resident PCM and runtime settings remain in memory, but their saved backing
 files are gone. Directory/remount failure reports failure even if erasure
@@ -389,7 +389,7 @@ not change the as-built selection above.
 | Control tick work | envelopes, LFOs, mod matrix, CV staging, meter accumulation |
 | CPU load target | < 70% worst observed callback for normal continuation; ≥ 80% with callback features remaining activates the backend chip-upgrade path. Measured from raw DWT cycles at the target block size; see `performance_monitoring.md` |
 
-The 1-block = 1-ms identity is a deliberate design invariant: the control tick is derived from the audio callback, so CV, modulation, and sequencer events are inherently phase-locked to the audio stream. Any change to block size must preserve an integer-ms tick or introduce a proper tick divider — `timebase.hpp` now enforces this with a `static_assert`. Because the tick is derived from the audio DMA clock rather than a software scheduler, no RTOS is used or needed on the Daisy — see §4.2 "Why bare-metal, not an RTOS" for the full rationale. (The engine briefly ran at 44.1 kHz, silently making the "1 kHz" tick 918.75 Hz; found and reverted 2026-07-03 — `dma-timing-review-2026-07-03.md` Finding 1.) Non-48 kHz WAV content is rate-converted at playback: the streaming/audition path resamples in `PumpWavIO`, and RAM-resident samples use playback-rate compensation (`VoiceTriggerParams::sample_rate_hz` scales `Voice::increment` by native/engine rate).
+The 1-block = 1-ms identity is a deliberate design invariant: the control tick is derived from the audio callback, so CV, modulation, and sequencer events are inherently phase-locked to the audio stream. Any change to block size must preserve an integer-ms tick or introduce a proper tick divider — `timebase.hpp` now enforces this with a `static_assert`. Because the tick is derived from the audio DMA clock rather than a software scheduler, no RTOS is used or needed on the Daisy — see §4.2 "Why bare-metal, not an RTOS" for the full rationale. (The engine briefly ran at 44.1 kHz, silently making the "1 kHz" tick 918.75 Hz; found and reverted 2026-07-03 — `dma-timing-review-2026-07-03.md` Finding 1.) Non-48 kHz WAV content is rate-converted at playback: the streaming/audition path resamples in `PumpWavIO`, and RAM-resident samples use playback-rate compensation (`VoiceTriggerParams::sample_rate_hz` scales `VoiceInstance::increment` by native/engine rate).
 
 Pattern persistence uses a separate foreground FatFs job and one fixed
 callback-exchange buffer in AXI SRAM. The shared pattern model owns steps
@@ -399,16 +399,16 @@ Capture/load ownership and the WXCF format are specified in
 
 ### 5.2 Voice architecture (target — partially implemented)
 
-The target has `WAVEX_NUM_VOICES` runtime voices (8 today, measured; one
+The target has `WAVEX_NUM_VOICE_INSTANCES` runtime voice instances (8 today, measured; one
 constant in `hardware_config.h`, independent of the analog board's fixed 8). A
-**Voice** is an allocated renderer, not a saved sound or UI entity. A note or
+**voice instance** (`VoiceInstance`) is an allocated renderer, not a saved sound or UI entity. A note or
 sequencer event is addressed to a Track, resolved through that Track's
-Instrument — two typed oscillators feeding a submix, one filter, and an amp,
+Voice — one sample-player oscillator feeding one filter and an amp,
 with three envelopes, two per-voice LFOs and a mod matrix
-(`features/track-and-patch-model.md` §3) — and only then allocated a Voice:
+(`features/track-and-patch-model.md` §3) — and only then allocated a voice instance:
 
 ```text
-note / step -> Track -> Instrument -> osc 1 + osc 2 -> submix -> filter -> amp/pan -> Voice buffer -> output sink
+note / step -> Track -> Voice -> oscillator -> filter -> amp/pan -> voice instance buffer -> output sink
 ```
 
 An asset's PCM encoding does not determine its oscillator behavior. Sampler and
@@ -427,14 +427,13 @@ sample Zone with a very short loop, and arbitrary sample loop markers do not
 become wavetable frame metadata. The complete boundary and its real-time rules
 are in `features/oscillator-sources.md`.
 
-The sampler implementation targets a Sample oscillator (streamed or
-RAM-resident) in each of an Instrument's two oscillator slots, plus the common
-filter/envelope/modulation path. Optional VA, noise, and wavetable sources
-remain deferred; the wavetable's slot, type value and mod destination are
-reserved, and none is part of the current roadmap phase.
+The sampler implementation targets a single Sample oscillator (streamed or
+RAM-resident) per Voice, plus the common filter/envelope/modulation path.
+The Voice has no oscillator type field. Optional VA, noise, and wavetable
+sources remain deferred and none is part of the current roadmap phase.
 
 **Implementation status (as-built sampler path):** the RAM sampler admits
-whole musical notes, including up to four layers with paired sample oscillators,
+whole musical notes, including up to four layers,
 against the configured eight-channel budget. Native stereo consumes two channels;
 explicit Mono consumes one. Stable group identities scope stealing and release.
 Same-frame sequencer events plan from immutable zone metadata first, then copy
@@ -443,10 +442,10 @@ sample offsets remain separate batches. The foreground note queue publishes
 compact routed presses with FIFO source/pitch identities, so layer fan-out does
 not consume queue entries. Live releases preserve original ownership across
 stealing and routing changes and cannot release sequencer groups. Immutable
-prepared maps carry Instrument allocation defaults or an explicit Track override.
+prepared maps carry Voice allocation defaults or an explicit Track override.
 Mono keyboard fallback uses a separate bounded held-key ledger, never render-slot
 identity. Policies persist in WXI/Project records with explicit legacy defaults;
-see the [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).
+see the [allocation model](features/project-menu-and-voice-model.md#voice-and-kit-allocation-policy).
 
 Each renderer supports region/loop markers, fades, native-rate compensation,
 pitch, SVF/ladder filtering, three envelopes, two LFOs and the modulation matrix.
@@ -472,41 +471,243 @@ The analog output section is deliberately **two-stage**, selected by build flags
 
 Digital send effects (delay/reverb) return into the stereo mix; per-voice character DSP (bit-crush, drive) runs digitally pre-DAC in both stages.
 
-### 5.3 Musical ownership hierarchy (target design)
+### 5.3 Musical ownership hierarchy (target design, revised 2026-10-08)
 
-WaveX separates stored content, playable sound, performance state, and musical
-time. These are references and ownership boundaries, not merely product names:
+#### Target: Sample → Voice → Preset → Track (decided 2026-10-08)
+
+This target replaces the Instrument Pool model described in the rest of this
+section. The staged migration, the decisions behind it and the open questions
+are in [voice-preset-roadmap.md](voice-preset-roadmap.md); it is carried out on
+`feature/voice-preset`.
 
 ```text
-SD assets -> Sample Pool (resident, refcounted) <- Instrument oscillator Zones
-Bank (.wxb): 128 saved Instruments -> copied into a Track on recall / Program Change
-
 Project
-├── Performance    -> current live Track/Instrument and mixer setup
-│   └── Tracks[16] -> active Instrument + MIDI routing + mixer strip
-├── Patterns       -> note/trigger/lock rows addressed to Tracks
-├── Scenes         -> performance-state snapshots; no samples or pattern content
-└── Songs          -> ordered Pattern references, repeats, tempo, and overrides
+├── Sample Pool   <- Voice zones reference resident Samples
+├── Voice Pool    -> Voices: one sample-player oscillator + zone map + filter/amp/envs/LFOs/mods + allocation
+├── Preset Pool   -> Presets: up to 8 Voice references (key/vel range, volume, pan, tune) + master volume/transpose/send + drum|melodic type
+├── Tracks[16]    -> one Preset slot + MIDI/performance/mix
+├── Patterns      -> step rows addressed to Tracks; drum steps may hold several pad hits
+├── Scenes, Songs -> unchanged
 ```
 
-A sampler **Kit** is a drum-mode Instrument with a pad-to-Zone map, not a
-separate engine object. A **Bank** is a file of 128 numbered Instruments; it is
-storage, addressable by MIDI Program Change, and owns no runtime sound or
-sequencer events — recall copies into a Track. The **Sample Pool** is the one
-registry of resident samples, whoever loaded them. The **Performance** is the
-current live set of Track/Instrument bindings, routing, mixer state, and shared
-effects; v1 stores one such set directly in the Project rather than introducing
-another file type. Patterns own time and parameter locks. The as-built sequencer addresses each
-row to the matching Track at the step's MIDI note through a foreground-prepared
-immutable voice map; see [sequencer.md](features/sequencer.md) for the current
-note and velocity-resolution limits. Changing Pattern
-therefore does not silently replace the Performance's sound set. Scenes may
-recall sparse performance state, and Songs arrange Patterns, but both reference
-content rather than embedding duplicate samples or Instruments. Nothing claims
-a Track without asking (model doc §1.3).
+| Entity | Identity, ownership and lifetime |
+|---|---|
+| Voice | The stored sound recipe (formerly Instrument). One sample-player oscillator; a kit is a Voice whose zones are 16 pads on GM notes 36–51, each with an instance cap, a steal group and a do-not-steal flag. Referenced by Presets, never copied into them. |
+| Voice instance | Callback-owned playback state admitted for one note (the engine object formerly called Voice). Never saved and never an editor target. |
+| Preset | The playable patch selected by a Track and by Program Change. Owns the drum/melodic type; Tracks and Pattern rows store none. |
 
-The authoritative vocabulary, persistence boundaries, and UI consequences are
-in `features/track-and-patch-model.md`.
+**Stage 6a (2026-10-09): Presets exist.** The Preset Pool (128 slots in
+SDRAM), `Track.preset_id`, Preset flattening into each Track's prepared keys
+(128 per Track), layer-keyed live edits, Program Change to Preset slots, the
+Project 3.2 format and protocol 21's Preset messages are built and host-tested.
+A Track no longer binds a Voice: since Stage 7a the Voice editors address a Voice
+slot, its boot-scoped id and the expected revision (the ESP32's current Voice),
+so an unassigned Voice is editable, and every path that used to
+bind a Voice makes a one-ref Preset (the Voices page's Assign; the Presets page
+and Preset editor, Stage 6b, build and bind multi-ref Presets). The
+subsections below still describe the Voice Pool in terms of Tracks "referencing
+a Voice"; read that as "through a one-ref Preset" until they are revised.
+
+**Stage 6c (2026-10-09): Banks hold Presets.** A `.wxb` (Bank 3.0) saves up to
+128 numbered Presets plus the Voices they reference, each Voice stored once; a
+Voice no saved Preset references is not saved. Import copies chosen Presets into
+Preset slots and their Voices into free Voice slots (never reusing a resident
+Voice), remapping references; Replace complete set replaces both pools; Tracks
+keep their Preset slot numbers. The "Numbered Pool slots" decisions below were
+written for Voice slots and read the same over Presets, with Voices following their
+Presets. See [bank-persistence.md](features/bank-persistence.md).
+
+**Stage 7c (2026-10-09): Banks hold sounds, Projects hold the sequence** (decision 16,
+revising decision 11). A `.wxb` (Bank 4.0) saves the **whole Voice Pool and Preset
+Pool**: every Voice at its Voice slot number, including Voices no Preset references,
+and every Preset naming those slots. Export selected writes a smaller Bank of the
+selected Presets and only the Voices they name. Import keeps Add selected, Replace
+selected slots and Replace complete set over Presets; Replace complete set brings
+every Voice, Add and Replace bring the Voices the selected Presets name (and, on
+request, the rest), and the result reports the Voices left behind. A `.wxp` (Project
+4.0) holds Tracks, Patterns, Songs, Scenes, tempo, the global LFO, the master and the
+per-path sample edits, and names its sounds as `sounds.wxb` in its own folder. Project
+Save writes that Bank (the Bank writer) and the Project file; Project Load runs the
+Bank's Replace complete set, then installs the sequence; New clears the sequence and
+keeps the sounds. The Daisy owns the unsaved-changes state and refuses a Load or New
+that would lose it unless the request says Discard. See
+[bank-persistence.md](features/bank-persistence.md) and
+[project-persistence.md](features/project-persistence.md).
+
+Until each remaining stage lands, the code and the subsections below describe
+the **Voice Pool implementation**. Its slot identity, revision and Pool
+command infrastructure carry over to the Voice Pool and Preset Pool.
+
+#### Current implementation: Voice Pool
+
+The experimental `feature/instrument-pool` branch defines the model for
+moving sound ownership out of Tracks. Project owns both its Sample Pool and its
+Voice Pool. A Track
+references a Voice and owns MIDI routing, performance controls, allocation
+overrides and mixer state. Creating, importing, selecting or editing a sound must
+not require an available Track.
+
+```text
+Project
+├── Sample Pool       <- Sample-oscillator maps reference resident Samples
+├── Voice Pool   -> 128 numbered slots -> Voices -> one sample Oscillator -> Sample maps
+├── Tracks[16]        -> Voice slot references + MIDI/performance/mix
+├── Patterns          -> note/trigger/lock rows addressed to Tracks
+├── Scenes            -> performance-state snapshots; no duplicated content
+└── Songs             -> ordered Pattern references
+
+SD library: WAV / WXI / SFZ / WXB files import into the Project pools
+Bank (.wxb): saved Presets plus the Voices they reference; Import fills the Preset and Voice Pools
+```
+
+| Entity | Identity, ownership and lifetime |
+|---|---|
+| Sample | Sample Pool owns PCM and metadata. Runtime IDs are boot-scoped; files use asset paths. Explicit imports remain resident until an explicit unload or Project replacement. |
+| Sample map / Multisample | Each Sample oscillator initially owns its key/velocity Zones, root notes and playback overrides. Zones reference Samples; they do not own PCM. Reusable standalone maps are deferred. |
+| Voice | Voice Pool owns one named sound definition in a numbered slot (1–128 on screen, 0–127 in files and on the wire), including its oscillator and sound controls. A Kit is a drum-mode Voice with a pad view of the maps. It survives zero Track references. Every occupied slot is fully resident and playable. |
+| Track | Sixteen musical destinations; each references zero or one Voice slot by number. Unassign clears the reference and retires that Track's notes, retaining the Voice and its edits. |
+| Bank | A saved copy of the sounds: one `.wxb` file of up to 128 numbered Preset slots and up to 128 numbered Voice slots, the whole Pools or a selected subset (Bank 4.0, Stage 7c). Import copies into the Preset and Voice Pools. It is a file only; there is no separately open or resident Bank. A Project's sounds are such a file in its folder. |
+| Voice instance | Temporary callback-owned playback state admitted for a note, with its originating Track or audition owner. Never a saved user object or an editor target. |
+
+#### Numbered Pool slots, Bank load and Program Change (decided 2026-10-06)
+
+Three overlapping sound containers (a 128-slot Bank on the card, a 32-object
+Pool in memory and 16 Tracks) were confusing, and the 32 had no recorded
+rationale. The 2026-10-07 [groovebox survey](research/groovebox-sound-organization.md)
+found no groovebox that keeps a Program-Change Bank beside its project sound
+pool: rack samplers' banks were saved copies of RAM, and grooveboxes converged
+on Track-owned sounds drawn from a 128-entry project pool. Decided (user
+confirmed 2026-10-07 that a Bank is a saved copy of the Pool):
+
+- **One number space.** The Voice Pool has 128 numbered slots, the same
+  as a Bank and the MIDI Program Change range. Slot numbers are the user-visible
+  address and are saved; boot-scoped identities and revisions still guard
+  cross-MCU edits against a stale slot. Duplicate and import target a chosen
+  or first empty slot.
+- **A Bank is a saved copy of the Pool, not a second live container.** The
+  Project's Pool is the only sound set in memory. Nothing plays "from a Bank".
+- **Bank import: Add selected, Replace selected slots, Replace complete set**
+  (refined 2026-10-07 by the [sounds, sets and memory study](research/sounds-sets-memory.md)).
+  A `.wxb` holds up to 128 numbered sounds, need not be full and need not fit
+  in RAM. Add selected is the default: it copies chosen sounds into the same
+  slot number when free, otherwise the first free slot, lists any that moved
+  and never replaces a working sound. Replace
+  selected slots is confirmed and names affected Tracks. Every operation
+  preflights the incremental audio memory and Sample Pool records and refuses
+  before any change if they will not fit.
+  Replace complete set loads all 128 slots and every sample they reference.
+  It first preflights the Bank
+  index and every referenced WAV header, counting audio memory and distinct
+  Sample Pool records as if the outgoing set were already released (explicit
+  pins and unsaved takes stay). If the new set will not fit, it refuses with a
+  size report and changes nothing. After an explicit confirmation that names
+  unsaved Voice edits, it stops all Track voices, releases the outgoing
+  set and loads the new one. A late card or decode failure cannot roll back
+  to the released set: affected slots load empty and the result lists them.
+- **Tracks keep slot numbers.** A Track on slot 5 plays the new Bank's slot 5,
+  like a multitimbral part keeping its program number. An empty slot leaves the
+  Track silent. Track MIDI, mix, Arp and allocation settings are unchanged.
+- **Program Change selects a resident slot** (slot n, not a separate program
+  map; user 2026-10-07). Program 0–127 sets every matching
+  Program-Change-enabled Track's reference to slot 1–128 with no card access.
+  An empty slot is ignored and reported; the Tracks keep their current sound.
+  Voices of the retargeted Tracks retire through the existing stop boundary.
+- **MIDI Bank Select is retired.** CC0/CC32 no longer address Bank files and the
+  Project's bank-number-to-file map is removed. Changing Banks is a deliberate
+  UI operation because a full load takes card time.
+- **Save as Bank** writes the whole Preset and Voice Pools to a `.wxb`; Export
+  selected writes chosen Presets and the Voices they name (Stage 7c; Stage 6c saved
+  only referenced Voices, and it first wrote all 128 Voice slots). Importing one Voice
+  from a WXV or SFZ file into a chosen Voice Pool slot remains available, and one Bank
+  Preset can be imported into a chosen Preset slot. Project Save writes the whole set
+  into the Project's own folder as `sounds.wxb`, so a Project does not depend on a
+  Bank in the Banks folder.
+- No automatic purge of unused Voices; Remove stays explicit. A
+  purge-unused command was recommended by the survey and declined by the user
+  (2026-10-06). Show Pool memory use where Banks and Voices are loaded.
+- **Pool slot commands** (user 2026-10-07, protocol in
+  [inter-mcu-protocol.md](features/inter-mcu-protocol.md#voice-pool-slot-commands)):
+  the Pool view addresses sounds by slot and names each by identity and
+  revision. Remove asks, then unassigns the Tracks playing the sound. Move onto
+  an occupied slot swaps the two; Tracks follow their sounds, so only the slot
+  numbers (and what Program Change *n* selects) change. Copy onto an occupied
+  slot asks, then the Tracks on that slot play the copy, as for a Bank Replace.
+  Assign names the Track it takes and asks before replacing its sound.
+
+Proposals from the survey, not yet decided: Program Change on a global auto
+channel selecting a Pattern (the groovebox convention) alongside per-Track slot
+selection; opening a Project whose samples do not all fit with the missing
+samples flagged (MPC 3.x) instead of refusing; per-step sound locks drawn from
+the Pool (Elektron); "Make unique" for a sound shared by several Tracks.
+
+Retired by this decision, all removed 2026-10-07: Program Change recall from
+the card, the Project Bank Select map, and Bank recall into a selected Track and
+Bank sample Preload (Bank import subsumes them; see
+[bank-persistence.md](features/bank-persistence.md#retired-features)).
+
+Project 2.0 Voice indices 0–31 remain valid slots of the larger table, so
+those files load without migration (implemented as Project 2.1, below); readers
+skip their Bank-map chunks.
+
+Several Tracks may reference one Voice. The foreground Voice owner is
+its only writer; Track assignment does not create another mutable definition.
+Sound edits update all referencing Tracks through complete prepared snapshots.
+Duplicate creates an independent Voice while sharing referenced Sample
+assets. Track mix, MIDI input, Arp and note/allocation identity remain independent.
+Voice stealing/chokes must continue to distinguish Track bindings even when the
+sound definition is shared.
+
+The selected Voice for editing is separate from the selected Track for
+performance. Sample Import affects only the Sample Pool. Voice Import/New
+creates a pool object; Assign chooses a Track separately. Voice selection
+must reveal referencing Tracks before an edit. Voice Save exports WXI;
+Project Save must include every working Voice, including unassigned and
+unsaved sounds, and preserve shared identities on reload. Remove from Project
+and Delete saved file are separate operations. Referenced Samples cannot be
+unloaded until both Voice ownership and active/retired playback leases
+permit it; Track use bits alone no longer establish that permission.
+
+The backend owns object identities, revisions and admission. Cross-MCU commands
+must carry a boot-scoped Voice identity and expected revision, rather than
+using a Track number as an editor address. Pool slots must not let a stale
+command edit a newly allocated object. No screen owns sound definitions or raw
+backend pointers. The callback continues to consume prepared immutable data;
+it never walks the Voice library, loads files, or acquires ownership locks.
+
+Audition of an unassigned Voice requires a separate bounded playback owner,
+using the existing global resource budget and retained note-release identity.
+It must not borrow a user Track or overwrite its unsaved sound. Define release,
+replacement, link-loss and storage admission before exposing this operation.
+Sample-file audition can continue to use the existing singleton stream.
+
+**Migration status (2026-10-06):** Sample Browse Import is independent of
+Tracks. The backend now owns 128 working Voices
+(`WAVEX_INSTRUMENT_POOL_CAPACITY`; Project Save/Load keeps each sound's slot number; Bank import, Save as Bank, the Banks page, resident Program Change and the Pool slot commands' backend are implemented; selected-Track recall and Preload are retired), with boot-scoped IDs,
+revisions, shared Track bindings, Duplicate and guarded removal. Sound Undo
+belongs to the Voice; Sample ownership includes unassigned Voices.
+The fixed CPU-only SDRAM workspace (the Pool plus one sound undo point per slot)
+uses 586,752 bytes inside a 640 KiB reservation sized from the capacity;
+allocation refusal preserves the existing sound. Track playback still consumes
+prepared snapshots, never mutable Pool records in the callback.
+
+Project format **2.1** saves every working Voice into a WXI snapshot table
+and stores compact Track references, preserving shared identities and unassigned
+sounds; it still reads 2.0. Projects before 2.0 are deliberately rejected;
+recreate them in the new format rather than maintaining migration code. WXI exports stamp file
+version **1.1**; WXI/SFZ/WXB import remains available. File format versions are
+independent of firmware and wire protocol versions.
+
+Editors, import/New and quick Sample assignment still address a selected Track
+through the existing wire commands. Those operations create/modify Pool-owned
+objects, but separate Voice selection, identity-addressed commands, a Pool
+browser and unassigned Voice audition remain migration work. See the
+remaining steps in [roadmap](roadmap.md#phase-25--sampler-instrument-layer) and
+[HV-048](hardware-validation.md#hv-048--instrument-pool-and-project-20).
+
+Patterns continue to own time and locks; changing Pattern does not replace
+Project sounds. Scenes and Songs reference their defined content and retain
+current roadmap placement. The feature documents describe legacy as-built
+behavior until each migration step changes it.
 
 ### 5.4 Output/CV backend abstraction (design rule, seam implemented)
 
@@ -554,7 +755,7 @@ Invariants that keep the transition safe: voice index == TDM slot index == CV gr
 Real-time-safe *playback-time* parameters (start/end/loop points, playback rate, per-voice filter/level) remain non-destructive and live.
 
 The requested offline workflow (2026-09-29) renders a new immutable resident
-sample and immediately publishes it to the addressed Instrument binding, with
+sample and immediately publishes it to the addressed Voice binding, with
 bounded Undo retaining the previous version. Acceptance is implicit; Save
 persists the edited result separately. This applies to all PCM processes,
 including EII preparation, normalize, compression and excitation. The
@@ -639,7 +840,7 @@ These rules are mandatory for all new code. Most past instability (SPI corruptio
 |---|---|---|
 | ITCM/DTCM | 64/128 KB | measured hot code/read-only tables / stack, **not DMA-reachable**; static DTCM is link-capped at 64 KB to preserve at least 64 KB for descending stacks |
 | AXI + D2/D3 SRAM | 512 KiB AXI + 352 KiB D2/D3 | audio ring buffer, DMA slots, link buffers, foreground Track state, bss |
-| SDRAM (external) | 64 MB | 60 MiB sample arena + 512 KiB Sample Registry + 32 KiB foreground WXI document + 3552 KiB offline-render scratch (`sdram_layout.h`) |
+| SDRAM (external) | 64 MB | 60 MiB sample arena + 512 KiB Sample Registry + 32 KiB foreground WXI document + 640 KiB foreground Voice Pool and undo points + 2912 KiB offline-render scratch (`sdram_layout.h`) |
 | QSPI flash | 8 MB | application (BOOT_QSPI via Daisy bootloader) |
 | SD card | up to SDXC | samples, projects/presets, rendered files |
 
@@ -693,8 +894,8 @@ reducing source/note coverage or the separate 64 KiB stack reservation.
 | Offline sample editing & DSP | `features/offline-sample-editing.md` |
 | Sequencer / groovebox engine | `features/sequencer.md` |
 | Oscillator source types (sampler vs wavetable) | `features/oscillator-sources.md` |
-| Track/Instrument hierarchy and ownership | `features/track-and-patch-model.md` |
-| Instrument model (presets/zones/velocity layers, WXCF container) | `features/instrument-model.md` |
+| Track/Voice hierarchy and ownership | `features/track-and-patch-model.md` |
+| Voice model (presets/zones/velocity layers, WXCF container) | `features/voice-model.md` |
 | MIDI clock sync (tempo follower) | `features/midi-sync-tempo-follower.md` |
 | Panel controls (keys, LEDs, endless pots, MIDI I/O ports) | `features/panel-controls.md` |
 | Melodic sequencing / live record | `features/melodic-sequencing.md` |
@@ -721,12 +922,12 @@ reducing source/note coverage or the separate 64 KiB stack reservation.
    The full hardware Phase 2 gate remains open.
 2. **Streamed polyphony**: the 8-voice RAM manager is wired and host-tested,
    while streamed playback remains a singleton path outside `VoiceManager`.
-3. **Sampler Instrument workflow**: the Zone model, SFZ import, the shared
+3. **Sampler Voice workflow**: the Zone model, SFZ import, the shared
    selected Track and the Sample Pool (one indexed, refcounted registry;
    imports on any number of Tracks share samples by path), pad mapping, WXI
-   save/load, Banks, two oscillators, saved polyphony controls and Mono held-key
+   save/load, Banks, a single oscillator, saved polyphony controls and Mono held-key
    fallback exist. Melodic lanes, gates and note recording are implemented;
-   hardware acceptance remains open. Oscillator-mix and LFO-rate modulation
+   hardware acceptance remains open. LFO-rate modulation
    destinations and live Play-control lock capture are implemented, with
    selected two-board checks recorded in HV-029. Codec-input and internal
    post-master recording, Track-performance arpeggiator, session-global LFO editing,
@@ -750,15 +951,16 @@ reducing source/note coverage or the separate 64 KiB stack reservation.
 8. **MIDI**: DIN/USB input forwarding reaches the Daisy note path, pending
    hardware verification; MIDI clock in/out, SPP and tempo-following are
    implemented, with the physical timing gate still open.
-9. **Persistence**: Instrument (`.wxi`), Bank (`.wxb`), Project, kit, Pattern
+9. **Persistence**: Voice (`.wxi`), Bank (`.wxb`), Project, kit, Pattern
    and Song save/load are implemented through foreground transaction owners
    and checked temporary-file publication. Host coverage and selected bench
    results do not close reboot, interrupted-save, SD recovery or loaded-audio
    gates. See [Project persistence](features/project-persistence.md),
    [Bank persistence](features/bank-persistence.md) and the roadmap.
-10. **Wavetable source**: the typed boundary and its oscillator slot are
-    defined, but the renderer is intentionally unscheduled until promoted from
-    `roadmap.md` after the sampler/Instrument/sequencer gates.
+10. **Wavetable source**: the typed boundary is
+    defined as a design only (the Voice has no wavetable slot or type
+    field), and the renderer is intentionally unscheduled until promoted from
+    `roadmap.md` after the sampler/Voice/sequencer gates.
 
 ## Debug console transport (as-built, 2026-09-19)
 

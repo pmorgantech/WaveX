@@ -34,13 +34,11 @@ inline bool FindVoicePlayhead(const VoiceManager& manager, const int16_t* pcm, u
         return false;
     bool found = false;
     uint32_t newest = 0;
-    for (uint8_t i = 0; i < WAVEX_NUM_VOICES; ++i) {
-        const auto& voice = manager.GetVoice(i);
+    for (uint8_t i = 0; i < WAVEX_NUM_VOICE_INSTANCES; ++i) {
+        const auto& voice = manager.GetVoiceInstance(i);
         if (voice.IsFree() || (found && static_cast<int32_t>(voice.age - newest) <= 0))
             continue;
-        const VoiceSampleState* source = voice.sample == pcm             ? &voice
-                                         : voice.secondary.sample == pcm ? &voice.secondary
-                                                                         : nullptr;
+        const VoiceSampleState* source = voice.sample == pcm ? &voice : nullptr;
         if (!source || !source->sample_frames || !source->end_frame)
             continue;
         uint32_t position = source->phase.Frame();

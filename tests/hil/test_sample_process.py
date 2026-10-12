@@ -5,15 +5,16 @@ import time
 
 import pytest
 from test_key_map import open_keys
+from wavex_target import reset_sounds
 
 
 @pytest.fixture
-def process_source(daisy, at_home, sample_path):
+def process_source(daisy, at_perform, sample_path):
     from test_instrument_file import _op, _outcome
 
     daisy.msg(0x50, struct.pack("<BBBBHH", 0, 0, 0, 0, 12000, 0))
     daisy.msg(0x33, bytes(4))
-    daisy.reset_samples()
+    reset_sounds(at_perform, daisy)
     # Sample replacement intentionally retains oscillator settings. Claim a
     # fresh sound per case instead of depending on earlier tests' modes.
     for track in (0, 1):
@@ -36,12 +37,12 @@ def process_source(daisy, at_home, sample_path):
     )
     daisy.bind_track(0, source)
     daisy.bind_track(1, source)
-    yield at_home, source
+    yield at_perform, source
     for track in (0, 1):
         for note in (48, 60, 72):
             daisy.note(track, note, on=False)
     daisy.wait_state(voices=0)
-    daisy.reset_samples()
+    reset_sounds(at_perform, daisy)
 
 
 def open_process(esp, source):
@@ -71,11 +72,12 @@ def test_capture_publish_audition_save_and_undo_preserve_shared_source(
     esp, source = process_source
     mode = 2 if operation == 12 else 1
     original = daisy.cmd("SAMPLE", source)
-    esp.open_menu("Instrument")
-    esp.wait_state(oscready=1, osc=1, oscplayback=0)
+    esp.track(0)
+    esp.open_mode("Voice", "Osc")
+    esp.wait_state(oscready=1, oscplayback=0)
     esp.page("PLAYBACK", mode)
     esp.wait_state(oscready=1, oscplayback=mode, editpending=0)
-    esp.home()
+    esp.perform()
     daisy.note(1, 60)
     daisy.wait_state(voices=1)
     open_process(esp, source)
@@ -105,7 +107,7 @@ def test_capture_publish_audition_save_and_undo_preserve_shared_source(
     esp.page("SAVE", name)
     esp.wait_state(processbusy=0, processdirty=0, processerror=0, timeout=60)
     # Navigation retains the single Undo point.
-    esp.home()
+    esp.perform()
     open_process(esp, result)
     esp.softkey("Undo")
     esp.wait_state(processsample=source, processundo=0, processerror=0)
@@ -123,29 +125,23 @@ def test_capture_publish_audition_save_and_undo_preserve_shared_source(
     restored = daisy.cmd("SAMPLE", loaded.pop())
     for key in ("rate", "frames", "start", "end", "ls", "le"):
         assert restored[key] == meta[key]
-    # Processing and Undo preserve the independent reconstruction choices.
-    esp.home()
-    esp.open_menu("Instrument")
-    esp.wait_state(oscready=1, osc=1, oscplayback=mode)
-    esp.page("OSC", 2)
-    esp.wait_state(oscready=1, osc=2, oscplayback=0)
+    # Processing and Undo preserve the reconstruction choice.
+    esp.perform()
+    esp.track(0)
+    esp.open_mode("Voice", "Osc")
+    esp.wait_state(oscready=1, oscplayback=mode)
 
 
 @pytest.mark.both
 @pytest.mark.sdcard
 @pytest.mark.parametrize("mode", [1, 2])
-def test_reconstruction_is_per_oscillator_and_sound_revert_restores_it(
-    process_source, daisy, mode
-):
+def test_reconstruction_sound_revert_restores_it(process_source, daisy, mode):
     esp, _ = process_source
-    esp.open_menu("Instrument")
+    esp.track(0)
+    esp.open_mode("Voice", "Osc")
     esp.wait_state(oscready=1, oscplayback=0)
     esp.page("PLAYBACK", mode)
     esp.wait_state(oscready=1, oscplayback=mode, editpending=0)
-    esp.page("OSC", 2)
-    esp.wait_state(oscready=1, osc=2, oscplayback=0)
-    esp.page("OSC", 1)
-    esp.wait_state(oscready=1, osc=1, oscplayback=mode)
     esp.key("SHIFT")
     esp.softkey("Revert", esp.wait_state(shift=1, editdirty=1))
     esp.wait_state(oscready=1, oscplayback=0, editdirty=0, editpending=0)
@@ -160,7 +156,8 @@ def test_playback_mode_survives_instrument_save_load(
     from test_instrument_file import _op, _outcome, _wait_track
 
     esp, _ = process_source
-    esp.open_menu("Instrument")
+    esp.track(0)
+    esp.open_mode("Voice", "Osc")
     esp.wait_state(oscready=1, oscplayback=0)
     esp.page("PLAYBACK", mode)
     esp.wait_state(oscready=1, oscplayback=mode, editpending=0)
@@ -168,19 +165,17 @@ def test_playback_mode_survives_instrument_save_load(
     request = _op(daisy, 0, 5, name)
     assert _outcome(daisy, 0, request) == 0
     try:
-        _op(daisy, 2, 2, f"/wavex/instruments/{name}.wxi")
+        _op(daisy, 2, 2, f"/wavex/voices/{name}.wxv")
         assert _wait_track(daisy, 2).startswith("instrument:")
-        esp.home()
+        esp.perform()
         esp.track(2)
-        esp.open_menu("Instrument")
-        esp.wait_state(oscready=1, osc=1, oscplayback=mode)
-        esp.page("OSC", 2)
-        esp.wait_state(oscready=1, osc=2, oscplayback=0)
+        esp.open_mode("Voice", "Osc")
+        esp.wait_state(oscready=1, oscplayback=mode)
         daisy.note(2, 60)
         daisy.wait_state(voices=lambda value: int(value) >= 1)
     finally:
         daisy.note(2, 60, on=False)
         daisy.wait_state(voices=0)
         daisy.unbind_track(2)
-        esp.home()
+        esp.perform()
         esp.track(0)

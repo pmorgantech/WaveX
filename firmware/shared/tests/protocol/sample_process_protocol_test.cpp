@@ -12,8 +12,8 @@ TEST(SampleProcessProtocol, RoundTripEveryOperationAndStatus) {
         in.request_id = 123;
         in.revision = 456;
         in.sample_id = 789;
-        in.track = 15;
-        in.oscillator = 1;
+        in.voice = 127;
+        in.voice_id = 4000000000u;
         in.zone = 31;
         in.op = op;
         ASSERT_TRUE(IsValidSampleProcessOp(in));
@@ -27,6 +27,8 @@ TEST(SampleProcessProtocol, RoundTripEveryOperationAndStatus) {
     }
     SampleProcessStatusMessage in;
     in.request_id = 1;
+    in.voice = 127;
+    in.voice_id = 4000000000u;
     in.sample_id = 4321;
     in.revision = 23;
     in.undo = 1;
@@ -46,6 +48,7 @@ TEST(SampleProcessProtocol, RoundTripEveryOperationAndStatus) {
 TEST(SampleProcessProtocol, RejectsUnaddressedMutationAndInvalidBounds) {
     SampleProcessOpMessage r;
     r.request_id = 1;
+    r.voice_id = 1;
     EXPECT_TRUE(IsValidSampleProcessOp(r));
     r.op = SAMPLE_PROCESS_NORMALIZE;
     EXPECT_FALSE(IsValidSampleProcessOp(r));
@@ -55,12 +58,12 @@ TEST(SampleProcessProtocol, RejectsUnaddressedMutationAndInvalidBounds) {
     r.zone = 32;
     EXPECT_FALSE(IsValidSampleProcessOp(r));
     r.zone = 0;
-    r.oscillator = 2;
+    r.voice = WaveX::kVoicePoolCapacity;
     EXPECT_FALSE(IsValidSampleProcessOp(r));
-    r.oscillator = 0;
-    r.track = 16;
+    r.voice = 0;
+    r.voice_id = 0;
     EXPECT_FALSE(IsValidSampleProcessOp(r));
-    r.track = 0;
+    r.voice_id = 1;
     r.op = SAMPLE_PROCESS_MIRAGE + 1;
     EXPECT_FALSE(IsValidSampleProcessOp(r));
     r.op = SAMPLE_PROCESS_EMAX;

@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "inter_mcu.h"
+#include "ui/current_cursor.h"
 #include "ui/ui_navigator.h"
 #include "ui/ui_sample_process_page.h"
 #include "ui/ui_sample_render_page.h"
@@ -17,6 +18,7 @@ namespace {
 uint16_t pixels[1280 * 800];
 uint32_t ticks = 0, read_id = 0;
 bool alive = true, respond = true, deliver = true;
+uint32_t voice_override = 0;
 SampleProcessStatusMessage status;
 std::vector<SampleProcessOpMessage> mutations;
 uint32_t Tick() {
@@ -49,11 +51,12 @@ class SampleProcessPageTest : public ::testing::Test {
             initialized = true;
         }
         alive = respond = deliver = true;
+        voice_override = 0;
         status = {};
         status.sample_id = 1234;
         status.revision = 5;
         mutations.clear();
-        page = wavex_ui::createSampleProcessPage(0, 0, 0);
+        page = wavex_ui::createSampleProcessPage(9, 77, 0);
         wavex_ui::UINavigator::instance().push(page);
         Advance(5);
     }
@@ -99,6 +102,9 @@ bool inter_mcu_backend_link_alive() {
 }
 esp_err_t inter_mcu_send_sample_process_op(const SampleProcessOpMessage& request) {
     read_id = request.request_id;
+    status.voice = request.voice;
+    status.zone = request.zone;
+    status.voice_id = voice_override ? voice_override : request.voice_id;
     if (request.op != SAMPLE_PROCESS_GET) {
         mutations.push_back(request);
         if (deliver) {
@@ -126,6 +132,8 @@ TEST_F(SampleProcessPageTest, ImmediateProcessUsesBindingIdentityAndRetainsUndoA
     Press(3);
     ASSERT_EQ(mutations.size(), 1u);
     EXPECT_EQ(mutations[0].sample_id, 1234);
+    EXPECT_EQ(mutations[0].voice, 9);  // addressed by Voice slot and id, not a Track
+    EXPECT_EQ(mutations[0].voice_id, 77u);
     EXPECT_EQ(mutations[0].revision, 5u);
     EXPECT_EQ(mutations[0].op, SAMPLE_PROCESS_NORMALIZE);
     const auto id = mutations[0].request_id;
@@ -229,4 +237,58 @@ TEST_F(SampleProcessPageTest, LostCommandAcrossDisconnectNeedsFreshReadAfterReco
     Advance(5);
     EXPECT_TRUE(page->getSoftkeys()[1].enabled);
     EXPECT_EQ(mutations.size(), 1u);
+}
+
+TEST_F(SampleProcessPageTest, StatusForAnotherVoiceInTheSameSlotIsNotAccepted) {
+    EXPECT_TRUE(page->getSoftkeys()[3].enabled);
+    deliver = false;
+    status.voice_id = 78;  // the slot was reused; the mock keeps echoing this id
+    voice_override = 78;
+    Advance(20);
+    EXPECT_FALSE(page->getSoftkeys()[3].enabled);
+}
+
+// Sample -> Process (decision 19) acts on the cursor Voice and the zone last chosen on the
+// Voice map, instead of the (Voice, zone) a pushed page was opened with.
+TEST_F(SampleProcessPageTest, TheProcessTabFollowsTheCursorVoiceAndTheChosenZone) {
+    wavex_ui::UINavigator::instance().pop();  // the fixture's pushed page
+    wavex_ui::setCurrentVoice({11, 4242, "Loose"});
+    wavex_ui::setSampleProcessZone(3);
+    page = wavex_ui::createSampleProcessTab();
+    wavex_ui::UINavigator::instance().push(page);
+    Advance(5);
+    Press(3);
+    ASSERT_EQ(mutations.size(), 1u);
+    EXPECT_EQ(mutations[0].voice, 11);
+    EXPECT_EQ(mutations[0].voice_id, 4242u);
+    EXPECT_EQ(mutations[0].zone, 3);
+    for (const auto& key: page->getSoftkeys())
+        EXPECT_NE(key.label, "Back");
+}
+
+TEST_F(SampleProcessPageTest, TheProcessTabSaysSoAndSendsNothingWithoutAVoice) {
+    wavex_ui::UINavigator::instance().pop();
+    wavex_ui::clearCurrentVoice();
+    page = wavex_ui::createSampleProcessTab();
+    wavex_ui::UINavigator::instance().push(page);
+    mutations.clear();
+    Advance(10);
+    EXPECT_TRUE(mutations.empty());
+    EXPECT_FALSE(page->getSoftkeys()[3].enabled);
+    // A Voice arriving on the cursor (a Track change, a pick elsewhere) binds the tab.
+    wavex_ui::setCurrentVoice({2, 99, "Kick"});
+    page->onTrackChanged();
+    Advance(5);
+    Press(3);
+    ASSERT_EQ(mutations.size(), 1u);
+    EXPECT_EQ(mutations[0].voice, 2);
+    EXPECT_EQ(mutations[0].voice_id, 99u);
+}
+
+// Back is the BACK key and the header icon, never a softkey (Voice/Preset decision 18).
+TEST_F(SampleProcessPageTest, NoBackSoftkeyOnEitherRow) {
+    for (const auto& key: page->getSoftkeys())
+        EXPECT_NE(key.label, "Back");
+    for (const auto& key: page->getShiftedSoftkeys())
+        EXPECT_NE(key.label, "Back");
 }

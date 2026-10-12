@@ -29,6 +29,13 @@ live in `firmware/shared/config/pin_config.h` and `hardware_config.h` only.
 | [daisy_rt_audio_coding_guide.md](daisy_rt_audio_coding_guide.md) | Daisy Seed / STM32H750 / libDaisy / CMSIS-DSP real-time audio code. Load the `daisy` project skill alongside it |
 | [esp32p4_coding_guide.md](esp32p4_coding_guide.md) | ESP32-P4 / ESP-IDF embedded code. Load the `esp32p4` project skill alongside it; §14 is the review checklist |
 
+## Research (`research/`)
+
+| Document | Contents |
+|---|---|
+| [groovebox-sound-organization.md](research/groovebox-sound-organization.md) | 2026-10-07 survey of how MPC, Roland, Elektron and other grooveboxes (and rack samplers) organize sounds, kits, pools, Program Change and memory; basis for the 128-slot Pool decision in architecture §5.3 |
+| [sounds-sets-memory.md](research/sounds-sets-memory.md) | 2026-10-07 study across Akai S/MPC, Roland S/MC/MV/SP/JV/XV/Fantom, Elektron and E-mu of stored collections versus loaded working sets, Program Change addressing, purge and memory-full behavior; refined Bank import into selective operations |
+
 ## Feature designs (`features/`)
 
 Each carries an explicit status line saying what is built and what is not.
@@ -41,10 +48,10 @@ implementation.
 | [hybrid-inter-mcu-link.md](features/hybrid-inter-mcu-link.md) | Proposed; no hybrid firmware yet | UART controls and confirming replies, SPI waveform/meters, ownership, interval telemetry and recovery gates |
 | [panel-controls.md](features/panel-controls.md) | Logical keys built; drivers partial | Panel key/LED model, input stages and MIDI hardware gates |
 | [sequencer.md](features/sequencer.md) | Callback preview built; panel and Track integration open | Sequencer timing, digital audition, ownership and Phase 2 gaps |
-| [track-and-patch-model.md](features/track-and-patch-model.md) | Confirmed vocabulary; decisions taken 2026-09-04 | Sample Pool → Oscillator → Instrument → Track → Pattern/Scene/Song hierarchy, the Bank, the two-oscillator Instrument, workflows, and save boundaries |
-| [oscillator-sources.md](features/oscillator-sources.md) | Sampler boundary accepted; wavetable deferred | Typed Sample and Wavetable oscillator contracts behind the shared Instrument/Voice path |
-| [instrument-model.md](features/instrument-model.md) | Sampler core and WXI read path built | Zones, note resolution, common Sample Pool ownership and persistence boundaries |
-| [sfz-import.md](features/sfz-import.md) | Import path built; bench gate open | Loading third-party `.sfz` multisamples into the instrument model |
+| [track-and-patch-model.md](features/track-and-patch-model.md) | Confirmed vocabulary; decisions taken 2026-09-04 | Sample Pool → Oscillator → Voice → Track → Pattern/Scene/Song hierarchy, the Bank, the single-oscillator Voice, workflows, and save boundaries |
+| [oscillator-sources.md](features/oscillator-sources.md) | Sampler boundary accepted; wavetable deferred | Sample oscillator (the Voice has one) and deferred Wavetable contracts behind the shared Voice/voice-instance path |
+| [voice-model.md](features/voice-model.md) | Sampler core and WXV read path built | Zones, note resolution, common Sample Pool ownership and persistence boundaries |
+| [sfz-import.md](features/sfz-import.md) | Import path built; bench gate open | Loading third-party `.sfz` multisamples into the voice model |
 | [debug-harness-and-hil.md](features/debug-harness-and-hil.md) | Built (2026-09-04) | The acknowledged `WAVEX-DBG` console on both boards - input injection, synthetic touch, `STATE` queries, Daisy message injection - and the `make test-hil` suite in `tests/hil/` |
 | [melodic-sequencing.md](features/melodic-sequencing.md) | Target design | Melodic track type, chords/ties, step-record, live record/overdub/erase (Phase 2.5) |
 | [param-locks-and-modulation.md](features/param-locks-and-modulation.md) | Target design | Parameter locks, modulation matrix, LFOs, filter envelope (Phase 2/2.5) |
@@ -75,7 +82,7 @@ implementation.
 | [firmware-size-log.md](firmware-size-log.md) | Measured firmware size by build and memory region |
 | [callback-performance-log.md](callback-performance-log.md) | Durable target-hardware results from the recurring Daisy callback-headroom gate |
 | [spi-notes.md](spi-notes.md) | UART/SPI measured loads and control latency, scheduling and return-path experiments, tested image identities, rollback state, and remaining SPI gates |
-| [uart-baud-notes.md](uart-baud-notes.md) | Faster-UART comparison, eight sustained Instruments, callback/control measurements, and audible timing investigation |
+| [uart-baud-notes.md](uart-baud-notes.md) | Faster-UART comparison, eight sustained Voices, callback/control measurements, and audible timing investigation |
 | [LICENSES.md](LICENSES.md) | Third-party license inventory |
 
 For the development quickstart, build commands and CI, see the

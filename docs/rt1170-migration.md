@@ -282,7 +282,7 @@ inter-core request for each output block.
 For one browser audition, evaluate an M4-owned bounded producer that converts
 the supported WAV formats to the fixed 48 kHz interleaved PCM16 preview stream.
 The M7 consumes ready blocks and owns final mixing, live preview level,
-start/stop fades and the audio timebase. Keep Instrument playback pitch and
+start/stop fades and the audio timebase. Keep Voice playback pitch and
 voice processing on M7. Moving the existing simple audition SRC to the M4 is a
 candidate to benchmark, not evidence that high-quality SRC, timestretch or
 arbitrary codecs fit that service budget.

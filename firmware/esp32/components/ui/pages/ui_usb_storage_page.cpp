@@ -1,7 +1,7 @@
 #include "esp_random.h"
 #include "inter_mcu.h"
-#include "ui/ui_main_menu.h"
 #include "ui/ui_navigator.h"
+#include "ui/ui_system_pages.h"
 #include "ui_theme.h"
 
 #include <array>
@@ -76,7 +76,6 @@ class UsbStoragePage : public UIPage {
     std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override {
         std::array<Softkey, NUM_SOFTKEYS> keys{};
         const bool available = known_ && !pending_ && !busy();
-        keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
         keys[1] = {"Up",
                    [this] {
                        char path[160];
@@ -321,7 +320,7 @@ class UsbStoragePage : public UIPage {
         else if (state_.state == USB_STORAGE_READY)
             hint = "Select a WAV to copy locally to SD /wavex/imports";
         else if (state_.state == USB_STORAGE_DONE)
-            hint = "Imported. Open Sample Browse to load; Refresh for another file.";
+            hint = "Imported. Open Samples > Card to load; Refresh for another file.";
         if (known_ && !unknown_ && !pending_ && state_.state == USB_STORAGE_COPYING &&
             !state_.error) {
             std::snprintf(message,

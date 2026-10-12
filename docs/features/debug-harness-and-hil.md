@@ -2,7 +2,7 @@
 
 **Status**: **Built 2026-09-04** — §8 stages 1–6 landed in one pass and
 `make test-hil` runs 19 tests against both boards (the harness itself, page
-routing by injected input, and the Track/Instrument model's stage-2 Load-to-Track
+routing by injected input, and the Track/Voice model's stage-2 Load-to-Track
 workflow end to end). §10 records what was built as against what was proposed,
 and what the first bench run found. The console channel it extends is the
 model for everything here — see [`logging.md`](../logging.md).
@@ -416,7 +416,7 @@ Daisy PING of the bench run was lost to exactly that before the change.
 The legacy seq-less lines (`WAVEX-LOG`, `WAVEX-SCREENSHOT`) still work and
 still answer in their legacy form, so `scripts/wavex_log.py` and
 `esp32_screenshot.py` use the same grammar (`WAVEX-FILTER` was retired on 2026-09-14
-when slope and drive became Instrument parameters). `WAVEX-ENTER-DFU`
+when slope and drive became Voice parameters). `WAVEX-ENTER-DFU`
 keeps its own substring matcher, as §3 required.
 
 **ESP32** (`main/ui_console.cpp`, `ui_console.h`; the console
@@ -434,8 +434,8 @@ task replaced the listener that lived in `ui_screenshot.cpp`):
 | `MIDIOUT [DIN\|USB\|BOTH CLOCK\|START\|CONTINUE\|STOP\|SPP [0..16383]]` | `accepted` destination mask (DIN=1, USB=2); `din`/`usb` tuples: ready,pending,accepted,sent,dropped,expired,failed. Queued is not delivered; inspect counters/analyzer. | console task, no LVGL or driver I/O |
 | `LEDS [WALK\|ALL\|OFF]` | `driver ready blank test errors writes levels`; optional diagnostic override, ten-second expiry; `levels` is last transported physical brightness, not electrical readback | UI task, under the LVGL lock |
 | `TRACK <n>` | selects a Track and asks the Daisy for its binding | UI task |
-| `HOME` | unwinds to the main menu in one step (`UINavigator::popToRoot`) | UI task |
-| `PAGE <args>` | the live page's `consoleCommand`: `TAB <title>` on a tab host; `DIR <path>` and `SEL <name>` on the Sample Browser | UI task |
+| `HOME` | opens the main menu, unwinding sub-pages (`UINavigator::goHome`); STATE then reports `mode=Home` | UI task |
+| `PAGE <args>` | the live page's `consoleCommand`: `TAB <title>` on a tab host; `open <mode>` on the main menu; `DIR <path>` and `SEL <name>` on the Sample Browser | UI task |
 
 Coordinates in `TAP`/`TOUCH` and in `sk<i>xy`/`tab<i>xy` are screen
 (rotated) coordinates; the indev's `read_cb` inverts
@@ -454,13 +454,16 @@ scrolling an unknown card by pot detent.
 | `SDIO MODE <0..7>` | Debug-only experiment bit mask: 1 stages disk transfers up to 4 KiB through a dedicated 32-byte-aligned AXI buffer; 2 enables SDMMC hardware FIFO flow control; 4 adds 100 us before each disk transfer. Modes combine by OR. Requires mounted media, idle storage jobs and no SD streaming. No bus-width/clock change or implicit diagnostic reset. Reboot restores mode 0. |
 | `SDTEST START <bytes> <chunk> <shift> <prefix> [<pattern> <directory> <gap_ms>]` / `SDTEST STATUS` | Debug-only cooperative scratch-file probe on mounted SDMMC. Bytes 1..67108864, chunk 512/4096, buffer shift 0/4, prefix 0/44. Exclusively creates `/wxHHHHHH.tmp`, writes deterministic bytes, syncs/closes/reopens and verifies every byte. Passed files are removed; failed files remain. Requires otherwise idle storage; do not use UI storage operations during the probe. No automatic retry/remount. Optional triplet: patterns 0 hash, 1 zero, 2 FF, 3 AA/55; directory 0 root or 1 existing `/wavex/recordings`; foreground gap 0..20 ms. Supply all three or none. |
 | `LOGSTATS` | `usb_drop`, `isr_log`, and optional `rtt_drop`; foreground logging diagnostics |
-| `UARTSTATS` | UART builds: received `rx_bytes`, `rx_overflow`, `profiled`, `mask_max_cycles`, `mask_max_bytes`. Profiling builds time the RX handoff body while IRQs are masked; entry/exit and timing bookkeeping are excluded. The associated byte count identifies that observation. Not an event-to-SAI-entry or DMA-continuity measurement. |
+| `UARTSTATS` | UART builds: received `rx_bytes`, `rx_overflow`, `profiled`, `mask_max_cycles`, `mask_max_bytes`, then the receive-path health: `frames` parsed, `seqdrop`, `resync`, `crc`, `sync`, `lastseq`/`expseq` (the ESP32's last sequence number and the one the gate expects), `rxerr` (HAL receive-error callbacks) and `rxrestart` (receiver restarts). Bytes growing with `frames` flat means a deaf or garbled stream; `seqdrop` climbing means the sequence gate is rejecting a live one. Profiling builds time the RX handoff body while IRQs are masked; entry/exit and timing bookkeeping are excluded. The associated byte count identifies that observation. Not an event-to-SAI-entry or DMA-continuity measurement. |
 | `MEMSTATS` | Foreground `heap_total heap_used heap_peak heap_fail stack_total stack_free_min` in bytes/counts. Heap figures describe the checked newlib break, excluding its internal free lists. Stack coloring starts on entry to `main`; the watermark includes subsequent main/IRQ use, excludes pre-main boot/constructors and is not an overflow guard. Available during Bank/Project work. |
 | `SAMPLEMEM` | Foreground sample-arena `requested reserved objects largest fail page`, plus live allocation counts in disjoint bins `le1k le4k le16k le64k gt64k`. Bytes describe allocation requests and their rounded reservations, including sequencer/Project/render storage as well as PCM; subtract the idle baseline to isolate sample slack. Read-only and available during Bank/Project work. Does not change the wire contract or measure callback timing. |
 | `HEAPCHECK` | Bench-only foreground check: a malloc larger than the entire heap must return null/ENOMEM without advancing the break, then a 32-byte allocation must succeed. Frees only its own probe allocations; deliberately increments `heap_fail`. Rejected while a Bank/Project job is busy. |
 | `STATE` | `voices underruns samples streaming blocks dropped` |
 | `BANKSTATS` | Last accepted Bank job: `request op busy error pumps max_us work_us`; read-only, available during storage work. Rejected requests do not reset the measurement. |
 | `TRACKS` | `t0..t15` = `empty` / `sample:<id>` / `instrument:<name>` / `loading:<name>` — what `MSG_TRACK_BINDING` would say |
+| `ALLOFF` | `released=<n>` — releases every live key still pressed (a test that died mid-note leaves a press nobody released, and an off frees the OLDEST unreleased press of a Track and pitch); the HIL fixtures send it before every test |
+| `SOUNDS` | `voices=<n> presets=<n> recbusy=<0/1>` — occupied Voice and Preset slots and whether the recorder holds the pools busy; `reset_sounds()` reads this instead of opening the Voices, Presets and Record pages |
+| `MIXRESET` | every Track to 0 dB, centred, unmuted, with no mute mask and no Solo, in one call (the harness used to send 50 `MSG_MIX_OP`s) |
 | `SAMPLES` | `n ids` — the WAV registry |
 | `MSG <type_hex> <payload_hex>` | straight into `ProcessInterMcuMessage` |
 | `NOTE <track> <note> <vel> [ON\|OFF]` | the wire's own `NoteMessage` |
@@ -528,7 +531,7 @@ The Daisy `OSC <track> <oscillator>` debug query reads the same authoritative
 oscillator snapshot as the transport (zero-based indices). It reports revision,
 last completed edit/error, type, occupied zone count, coarse/fine tuning and
 key tracking; level and mix use thousandths. It is read-only. Changes use the
-normal `MSG_INST_OSC_OP` dispatcher, including revision and busy checks.
+normal `MSG_VOICE_OSC_OP` dispatcher, including revision and busy checks.
 
 ### Allocation readback and pressure checks
 
@@ -539,7 +542,7 @@ Mutations use `MSG_ALLOC_OP` through the normal revision-checked dispatcher.
 Track caps, inheritance, independent undo and a uniquely named Project save/load.
 The channel benchmark's `--mono-keys --midi-bursts` option keeps one base key held
 and presses/releases two later pitches each pass to exercise fallback. It resets
-Track inheritance explicitly because loading a new Instrument preserves overrides.
+Track inheritance explicitly because loading a new Voice preserves overrides.
 These console injections do not validate physical DIN/USB MIDI latency.
 
 
@@ -609,11 +612,11 @@ is the caller address, while `SDIO REGS`'s `base` is the actual IDMA address,
 so a failed staged transfer can be distinguished from an untested direct one.
 Do not interpret a short pass as proof of card/wiring integrity or a driver fix.
 
-### Instrument tags and browser filters
+### Voice tags and browser filters
 
-On Instrument → Tags, `PAGE TAG <0..7>` stages a category toggle; the ordinary
+On Voice → Tags, `PAGE TAG <0..7>` stages a category toggle; the ordinary
 Apply/Revert softkeys commit or discard it. STATE exposes `tags`, `tagsready` and
-`tagsdirty`. Instrument Browser accepts `PAGE TAGFILTER <0..8>` (All, then the
+`tagsdirty`. Voice Browser accepts `PAGE TAGFILTER <0..8>` (All, then the
 canonical category order) and exposes `tagfilter`. Filter changes are rejected
 while a directory listing or target-Track picker is active. These commands use
 the same guarded handlers as touch/encoder controls.

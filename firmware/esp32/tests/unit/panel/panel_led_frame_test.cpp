@@ -20,7 +20,8 @@ uint16_t decode(const std::array<uint8_t, wavex_panel::kTlcFrameBytes>& bytes, s
 }  // namespace
 TEST(PanelLedFrame, PolicyUsesExplicitStateAndClearsUnrelatedContext) {
     PanelLedInputs in;
-    in.root = RootGroup::Play;
+    in.mode = UiMode::Play;
+    in.edit_available = true;
     in.shifted = true;
     in.playing = true;
     in.soft_defined[0] = in.soft_defined[1] = in.soft_defined[2] = true;
@@ -33,8 +34,9 @@ TEST(PanelLedFrame, PolicyUsesExplicitStateAndClearsUnrelatedContext) {
     EXPECT_EQ(level(frame, PanelLed::Soft3), 32);  // disabled active remains dim
     EXPECT_EQ(level(frame, PanelLed::Soft4), 0);
     EXPECT_EQ(level(frame, PanelLed::Shift), 192);
-    EXPECT_EQ(level(frame, PanelLed::JumpPlay), 192);
-    EXPECT_EQ(level(frame, PanelLed::JumpSample), 0);
+    EXPECT_EQ(level(frame, PanelLed::ModePlay), 192);
+    EXPECT_EQ(level(frame, PanelLed::ModeSample), 0);
+    EXPECT_EQ(level(frame, PanelLed::Edit), 192);
     EXPECT_EQ(level(frame, PanelLed::PlayStop), 192);
     EXPECT_EQ(level(frame, PanelLed::Rec), 192);
     EXPECT_EQ(level(frame, PanelLed::Pad1), 32);
@@ -44,21 +46,33 @@ TEST(PanelLedFrame, PolicyUsesExplicitStateAndClearsUnrelatedContext) {
     for (auto value: frame.levels)
         EXPECT_EQ(value, 0);
 }
-TEST(PanelLedFrame, OnlyTheMatchingRootIsLit) {
-    const RootGroup roots[]{RootGroup::Sample,
-                            RootGroup::Play,
-                            RootGroup::Instrument,
-                            RootGroup::Track,
-                            RootGroup::Mixer,
-                            RootGroup::Settings};
+TEST(PanelLedFrame, OnlyTheOpenModeIsLit) {
+    const UiMode modes[]{UiMode::Sample,
+                         UiMode::Voice,
+                         UiMode::Preset,
+                         UiMode::Sequence,
+                         UiMode::System,
+                         UiMode::Play};
     for (size_t r = 0; r < 6; ++r) {
         PanelLedInputs in;
-        in.root = roots[r];
+        in.mode = modes[r];
         auto frame = BuildPanelLedFrame(in);
         for (size_t i = 0; i < 6; ++i)
-            EXPECT_EQ(frame.levels[static_cast<size_t>(PanelLed::JumpSample) + i],
+            EXPECT_EQ(frame.levels[static_cast<size_t>(PanelLed::ModeSample) + i],
                       r == i ? 192 : 0);
+        EXPECT_EQ(level(frame, PanelLed::Edit), 0);
     }
+    // No open mode: none of the mode LEDs is lit.
+    auto none = BuildPanelLedFrame({});
+    for (size_t i = 0; i < 6; ++i)
+        EXPECT_EQ(none.levels[static_cast<size_t>(PanelLed::ModeSample) + i], 0);
+}
+TEST(PanelLedFrame, EditLedFollowsWhetherEditWouldDoSomething) {
+    PanelLedInputs in;
+    in.edit_available = true;
+    EXPECT_EQ(level(BuildPanelLedFrame(in), PanelLed::Edit), 192);
+    in.edit_available = false;
+    EXPECT_EQ(level(BuildPanelLedFrame(in), PanelLed::Edit), 0);
 }
 TEST(PanelLedFrame, EachPhysicalWalkHasExactlyOneFullScaleOutputInWireOrder) {
     PanelLedFrame frame;

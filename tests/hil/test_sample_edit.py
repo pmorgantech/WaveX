@@ -5,7 +5,7 @@ import time
 
 import pytest
 from test_load_to_track import _open_browser
-from wavex_target import TargetError
+from wavex_target import TargetError, reset_sounds
 
 
 def _wait_stream(daisy, timeout=5.0, **want):
@@ -35,54 +35,53 @@ def _edit(
     gain=-60,
     crossfade=0,
 ):
-    # SampleEditMessage in protocol.h; frame positions are absolute.
-    return daisy.msg(
-        0x3C,
-        struct.pack(
-            "<HBBhIIIIHHx",
-            sample_id,
-            loop,
-            crossfade,
-            gain,
-            start,
-            end,
-            512,
-            2048,
-            0,
-            0,
-        ),
+    # SampleEditMessage in protocol.h; frame positions are absolute. The
+    # Daisy drops an edit while the Sample is still settling after its load
+    # (or is owned by a Voice), so resend until the readback shows it.
+    packed = struct.pack(
+        "<HBBhIIIIHHx",
+        sample_id,
+        loop,
+        crossfade,
+        gain,
+        start,
+        end,
+        512,
+        2048,
+        0,
+        0,
     )
+    deadline = time.monotonic() + 5.0
+    while True:
+        reply = daisy.msg(0x3C, packed)
+        time.sleep(0.2)
+        got = daisy.cmd("SAMPLE", sample_id)
+        if got["start"] == str(start) and got["xf"] == str(crossfade):
+            return reply
+        if time.monotonic() > deadline:
+            raise TargetError(f"edit not applied: {got}")
 
 
 @pytest.fixture
-def edited_samples(at_home, daisy, sample_path, sample_path2):
-    esp = at_home
+def edited_samples(at_perform, daisy, sample_path, sample_path2):
+    esp = at_perform
     ids = []
     try:
         for track, path in ((14, sample_path), (15, sample_path2)):
             esp.track(track)
             _open_browser(esp, path)
-            esp.softkey("Load")
-            st = esp.wait_state(
-                timeout=120.0,
-                status=lambda s: "loaded_onto_Track" in s
-                or "replace" in s
-                or "onto_Track" in s,
-            )
-            if st.get("picker") == "1":
-                from test_load_to_track import _wait_picker
+            from test_load_to_track import _load_and_wait
 
-                esp.softkey("Load", _wait_picker(esp))
-                st = esp.wait_state(
-                    timeout=120.0, status=lambda s: "loaded_onto_Track" in s
-                )  # noqa: E501
+            st = _load_and_wait(esp, timeout=120)
             ids.append(int(st["lastid"]))
+        # The Samples stay unbound until a test binds one for playback, so
+        # each test starts from Samples no Voice owns yet.
         yield esp, ids
     finally:
         if esp.state().get("filebusy") == "1":
             esp.wait_state(timeout=600.0, filebusy="0")
         daisy.msg(0x33, bytes(4))
-        daisy.reset_samples()
+        reset_sounds(esp, daisy)
 
 
 @pytest.mark.both
@@ -108,12 +107,13 @@ def test_edit_does_not_change_an_unrelated_stream(edited_samples, daisy):
 @pytest.mark.both
 @pytest.mark.sdcard
 def test_edit_audition_preserves_tracks_and_loops(edited_samples, daisy):
-    esp, (_, sample_b) = edited_samples
+    esp, (sample_a, sample_b) = edited_samples
+    daisy.bind_track(14, sample_a)  # an unrelated, unedited Track binding
     _edit(daisy, sample_b)
     bindings = daisy.tracks()
 
     # The last Browser load selects B for Edit. Exercise the actual softkey.
-    esp.page("TAB", "Edit")
+    esp.open_mode("Sample", "Edit")
     esp.wait_state(tab="Edit", sk1="Audition")
     esp.softkey("Audition")
     stream = _wait_stream(daisy, id=sample_b, open=1, loop=1, ls=512, le=2048)
@@ -125,6 +125,9 @@ def test_edit_audition_preserves_tracks_and_loops(edited_samples, daisy):
 
     # The RAM voice inherits the same loop. A 2048-frame loop must remain
     # active well past the short kick's natural end until the note is released.
+    daisy.bind_track(15, sample_b)
+    daisy.wait_state(streaming=lambda _: True)
+    time.sleep(0.5)
     daisy.note(15, 60, 100)
     daisy.wait_state(voices=lambda n: int(n) > 0)
     time.sleep(1.0)
@@ -140,14 +143,14 @@ def test_pages_can_exit_repeatedly_during_waveform_traffic(
 ):  # noqa: E501
     esp, _ = edited_samples
     for _ in range(12):
-        esp.page("TAB", "Edit")
+        esp.open_mode("Sample", "Edit")
         esp.wait_state(tab="Edit", sk1="Audition")
         esp.key("SOFT2")  # queued audition can coincide with a root jump
         esp.key("PLAY")
-        esp.wait_state(page="Play", depth="2")
-        esp.open_menu("Sample")
-        esp.page("TAB", "Browse")
-        esp.wait_state(tab="Browse", sk2="Load")
+        esp.wait_state(mode="Play")
+        esp.open_mode("Sample", "Samples")
+        esp.page("VIEW", "Card")
+        esp.wait_state(samples="Card", sk1="Load")
     assert esp.cmd("PING") == {}
     assert daisy.cmd("PING") == {}
 
@@ -177,14 +180,14 @@ def test_standalone_save_copy_then_save_survives_pool_reload(
     """Only write unique copies; source WAVs and their sidecars are untouched."""  # noqa: E501
     import posixpath
 
-    from test_load_to_track import _wait_picker
+    from test_load_to_track import _load_and_wait
 
     esp, (_, sample_id) = edited_samples
     _edit(daisy, sample_id, gain=-90, crossfade=13)
     name = "HIL Edit " + time.strftime("%Y%m%d %H%M%S")
     copy_path = posixpath.join(posixpath.dirname(sample_path2), name + ".wav")
     bindings = daisy.tracks()
-    esp.page("TAB", "Edit")
+    esp.open_mode("Sample", "Edit")
     esp.key("SHIFT")
     esp.softkey("Save As", esp.wait_state(shift="1", sk4="Save_As"))
     esp.wait_state(page="Save_Sample_As", fileready="1")
@@ -201,21 +204,13 @@ def test_standalone_save_copy_then_save_survives_pool_reload(
     # Explicit collision retry must fail without altering the existing copy.
     esp.softkey("Save copy")
     esp.wait_state(timeout=10.0, filepending="0", fileerror="4")
-    esp.home()
-    daisy.reset_samples()
+    esp.perform()
+    reset_sounds(esp, daisy)
 
     def load_copy():
         esp.track(15)
         _open_browser(esp, copy_path)
-        esp.softkey("Load")
-        state = esp.wait_state(
-            timeout=120.0, status=lambda s: "onto_Track" in s or "replace" in s
-        )
-        if state.get("picker") == "1":
-            esp.softkey("Load", _wait_picker(esp))
-            state = esp.wait_state(
-                timeout=120.0, status=lambda s: "onto_Track" in s
-            )  # noqa: E501
+        state = _load_and_wait(esp, timeout=120)
         return int(state["lastid"])
 
     restored = load_copy()
@@ -232,7 +227,7 @@ def test_standalone_save_copy_then_save_survives_pool_reload(
         gain=lambda n: 11000 < int(n) < 12000,
     )
     _edit(daisy, restored, start=768, end=3072, gain=-120, crossfade=5)
-    esp.page("TAB", "Edit")
+    esp.open_mode("Sample", "Edit")
     esp.key("SHIFT")
     esp.softkey("Save", esp.wait_state(shift="1", sk3="Save"))
     esp.wait_state(page="Save_Sample_Edits", fileready="1")
@@ -244,8 +239,8 @@ def test_standalone_save_copy_then_save_survives_pool_reload(
         filecompleted=lambda n: int(n) > 0 and n != previous,
     )
     assert saved["fileerror"] == "0", saved
-    esp.home()
-    daisy.reset_samples()
+    esp.perform()
+    reset_sounds(esp, daisy)
     restored = load_copy()
     assert daisy.cmd("SAMPLE", restored)["xf"] == "5"
     daisy.msg(0x4B, struct.pack("<H", restored))
@@ -264,7 +259,7 @@ def test_standalone_save_copy_then_save_survives_pool_reload(
 def test_stereo_seam_controls_and_crossfade(edited_samples, daisy):
     esp, (_, sid) = edited_samples
     _edit(daisy, sid, crossfade=0)
-    esp.page("TAB", "Edit")
+    esp.open_mode("Sample", "Edit")
     esp.wait_state(editid=sid, xf=0)
     esp.page("FOCUS", 7)
     esp.enc(20)
@@ -296,6 +291,8 @@ def test_stereo_seam_controls_and_crossfade(edited_samples, daisy):
     assert after["xf"] == "20"
     assert int(after["le"]) - int(after["ls"]) >= 256
     esp.softkey("Stop", esp.wait_state(sk1="Stop"))
+    daisy.bind_track(15, sid)  # play it only now that the edits are done
+    time.sleep(0.5)
     daisy.note(15, 60, 100)
     daisy.wait_state(voices=lambda n: int(n) > 0)
     time.sleep(1)
@@ -320,7 +317,7 @@ def test_marker_tiles_and_handles_follow_pointer(edited_samples, daisy):
         0x3C,
         struct.pack("<HBBhIIIIHHx", sid, 1, 0, 0, *markers, 0, 0),
     )
-    esp.page("TAB", "Edit")
+    esp.open_mode("Sample", "Edit")
     esp.wait_state(editid=sid, start=markers[0], end=markers[1])
     esp.page("FOCUS", 0)
     esp.key("NAV_B_PUSH")
@@ -358,16 +355,20 @@ def test_marker_tiles_and_handles_follow_pointer(edited_samples, daisy):
         readback(key, before, direction)
 
     # Two movements per held handle catch seam-view switches mid-gesture.
+    # The marker lines span the 1256 px waveform panel that starts 12 px in
+    # (kMargin in ui_sample_edit_page.cpp). Each handle is the tag on its
+    # line: S / LS to the right of theirs, E / LE to the left, the S / E
+    # tags at the top of the panel (y 90) and LS / LE at the bottom (y 357).
     for key, direction, y, half_width in (
-        ("start", 1, 148, 15),
-        ("end", -1, 148, 15),
-        ("ls", 1, 342, 17),
-        ("le", -1, 342, 17),
+        ("start", 1, 90, 11),
+        ("end", -1, 90, -11),
+        ("ls", 1, 357, 16),
+        ("le", -1, 357, -16),
     ):
         esp.page("FOCUS", 0)
         time.sleep(0.15)
         before = int(daisy.cmd("SAMPLE", sid)[key])
-        x = 20 + before * 1240 // frames + half_width
+        x = 12 + before * 1256 // frames + half_width
         try:
             esp.cmd("TOUCH", "DOWN", x, y)
             time.sleep(0.1)

@@ -102,12 +102,12 @@ Use Passed or Failed after recording the corresponding evidence.
 | HV-013 | MCP3208 and endless pots | Blocked | Firmware/host checks; RV112FF waveform, wiring and measurements needed |
 | HV-014 | MIDI ports and clock serialization | Blocked | Clock/SPP code and host checks; wiring, enumeration, latency and DAW timing open |
 | HV-015 | LFO range and musical rate controls | Partial | WXI/Project settings and UI HIL passed; physical rates, reboot and timing remain open |
-| HV-016 | Bank SD transactions and Track recall | Partial | Sparse Bank HIL passed 2026-09-18; full-Bank, DWT, MIDI timing and failure/recovery gates remain open |
+| HV-016 | Bank SD transactions and import | Partial | Sparse Bank HIL passed 2026-09-18; full-Bank, DWT, MIDI timing and failure/recovery gates remain open |
 | HV-017 | Sample Edit selection | Pending | Real-LVGL host checks; physical selection/render/audio unrun |
 | HV-018 | 8-inch display bring-up | Partial | RGB565 restored visible UI, confirmed by user 2026-09-18; touch/brightness/load checks remain open |
 | HV-019 | Note-group allocation policy | Partial | Batched 16-Track/four-layer pressure passes; final-image mixed-channel soak, held-key behavior and saved controls remain open |
 | HV-020 | Complete kit and pad-pattern workflow | Partial | Full 16-pad WXI/Pattern HIL passes; listening, reboot and failure recovery remain open |
-| HV-021 | USB console and Daisy RTT | Partial; RTT integrity failed | ESP32 USB console passes; Daisy USB retained pending a reliable RTT probe/readout and active-audio soak |
+| HV-021 | USB console and Daisy RTT | Partial; RTT integrity failed | Selected console/ROM HIL and five repeat captures pass with the checked screenshot writer; full console/reconnect, RTT and active-audio gates remain open |
 | HV-022 | Peer restart and browse delivery | Passed (listed cases) | Six isolated restarts, full listings, and early-selection/load regression pass; uncorrelated overlapping browse requests remain outside this check |
 | HV-023 | Stream read recovery cursor | Pending | Absolute retry-position fix implemented; injected SD read failure and latency checks unrun |
 | HV-024 | Melodic lanes, gates and recording | Partial pass | Lane/record/Pattern HIL and rendering checks pass; physical MIDI, audio capture and extended capacity remain open |
@@ -120,13 +120,15 @@ Use Passed or Failed after recording the corresponding evidence.
 | HV-031 | Track performance arpeggiator | Partial | Host timing and edit/generated-voice HIL pass; physical timing, persistence and soak remain open |
 | HV-032 | Global LFO, held locks and diagnostic counts | Partial | Four console-driven board tests pass; physical controls, listening and extended checks remain open |
 | HV-033 | Instrument tags and filtering | Pending | Matched protocol-9 images; reliable card required for save/reboot |
-| HV-037 | Project-wide MIDI Bank Select | Pending | Host tests; physical MIDI, panel, recovery and loaded timing unrun |
+| HV-037 | Project-wide MIDI Bank Select | Retired | Feature removed 2026-10-07; resident Program Change is HV-048 step 7 |
 | HV-035 | USB MIDI host and port mode | Partial | Startup/readback verified; user reports adapter working; recovery, persistence and timing acceptance remain open |
 | HV-036 | Instrument save with samples | Partial | Console-driven save/copy/reload HIL passes; card-move, failure recovery and loaded timing remain open |
 | HV-038 | Bank save with samples | Pending | Host protocol/SD tests and firmware builds; card move, failure recovery and loaded timing unrun |
 | HV-039 | Trim-rendered sample | Pending | Host PCM/sidecar tests and firmware builds; card, playback and loaded timing unrun |
 | HV-040 | Scene storage and menu | Partial | Recall/cancel HIL and short four-stereo DWT pass; listening, physical controls, persistence and full-load gates open |
 | HV-043 | Resident sampler capture and Held playback | Partial | Selected EII HIL and matched DWT recorded; physical/listening, recovery and complete loaded acceptance open |
+| HV-049 | Kit steps and the pads x steps grid | Pending | Stage 4 host tests and firmware builds only; two-board HIL not run |
+| HV-050 | Presets: flattened keys, layers, Program Change, Bank 4.0, Project 4.0, the global cursor and mode and tab navigation | Pending | Stage 6a-8b host tests and firmware builds; selected two-board HIL passes (ROM waveforms, Clear all, Project files, navigation); panel navigation, listening and callback scan cost not run |
 
 ### Cross-cutting validation inventory
 
@@ -138,7 +140,7 @@ relevant numbered entry before running an item that it does not yet cover.
 |---|---|
 | Card and save recovery | Wider-bus write reliability, fallback streaming performance, write soaks, near-full media and interrupted operations (HV-001–003). |
 | Composition and mix | Project, Pattern and Song reboot/failure recovery, audio timing, Mixer/master, stereo/Mono, waveform tracking and LFO checks (HV-004, HV-006–010, HV-015). |
-| Banks | Full-Bank recall/preload, MIDI Program Change timing, media failure/recovery and remaining Project/Bank restoration and rollback cases (HV-016). |
+| Banks | Full-Bank import, MIDI Program Change timing, media failure/recovery and remaining Project/Bank restoration and rollback cases (HV-016). |
 | Kits | Listening, reboot and failure recovery for complete kits and pad-addressed Patterns (HV-020). |
 | Touch/display | Independent multi-touch release, Shift plus softkeys, two simultaneous dials/pads, navigation while held, five contacts, corner coordinates and wake from blanking; rotation/PPA corruption and tearing (HV-018). |
 | UI/input | Brightness, scrolling, MIDI filtering, encoder behavior, live Diagnostics and LVGL responsiveness during control bursts and sample loading (HV-018, HV-032, HV-034). |
@@ -156,6 +158,93 @@ relevant numbered entry before running an item that it does not yet cover.
 **Setup:** both updated images, disposable card containing recognizable test
 files, second card for replacement checks, serial logs and the physical panel.
 **Behavior:** [card maintenance](features/inter-mcu-protocol.md#card-maintenance).
+
+### 2026-10-11 — Voice/Pattern persistence failure
+
+The handoff reports an earlier full HIL run at `45cb6cd4` with **166 passed,
+3 skipped in 23:46**. Later completed logs show:
+
+| Run / evidence | Result | Provenance |
+|---|---|---|
+| Run 1, `/tmp/fh_hil.log` | 27 failed, 77 passed, 3 skipped, 62 errors, 1 deselected; 1,261.54 s | Counts observed; the handoff reports an SD write fault followed by Daisy DFU entry and loss of its console port. |
+| Run 2, `/tmp/rc_hil.log`, `f90adb8b` | 24 failed, 142 passed, 3 skipped, 1 deselected; 1,702.65 s (28:22) | Exit 1; wall time 1,703 s. |
+
+For these initial runs, the firmware tree was identical to `1cd8805c`; the
+handoff identifies both flashed normal images as that build. No image was
+reflashed for the initial probes below. The ESP32 boot ELF SHA-256 prefix
+`5c60be385` matched the then-current ELF; the Daisy
+flash identity was not independently read back.
+
+After confirmed ESP32 `make esp32-reset` and Daisy OpenOCD resets, both selected
+probes still failed in **82.75 s** (real **82.88 s**):
+
+- `tests/hil/test_instrument_file.py::test_a_new_instrument_is_named_and_saved_before_it_has_a_zone`
+- `tests/hil/test_pattern_files.py::test_pattern_files_preserve_hidden_steps_tempo_and_track_instruments`
+
+Voice waited 60 s without a `WXV_SAVE` success; full-run Voice readbacks returned
+`VOICE_ERROR_IO (8)`. Pattern reported `op=1 phase=3 error=5 fatfs=4`. Source inspection
+localizes this `FR_NO_FILE` result to the final temporary-file rename after
+write/close; that does not establish why the file was missing. The retained
+SDIO fault record had `valid=0` before reset and after these probes. `SDIO INFO`
+identified CID `03534453:4b363447:8061e321:c2016908`.
+
+Selected Bank, Project, recording and SD probe tests passed in the full run, so
+the failure does not affect every SD operation. Rebooting both boards did not
+cure Voice/Pattern persistence. Directory corruption and free space remain
+unverified; card access is the current blocker, not a confirmed root cause.
+Evidence: `logs/hil-triage-20261011/`, including `post-probe/`, and
+`logs/hil-20261011-191809.log`, `logs/hil-20261011-194803.log`.
+
+**2026-10-11 failure diagnostics:** the candidate Daisy image reports the
+failing Voice/Pattern save operation, FatFs result, request and path. On a
+rename failure it records temporary/destination stat results before existing
+cleanup. Successful saves incur no new I/O; this change does not fix save
+behavior. All 153 selected Daisy host tests pass (`sfz_loader`: 145; Pattern:
+8), as does the Daisy build. The two diagnostic storage probes both failed:
+**2 failed in 83.03 s** (real **83.16 s**, exit 1). Both Voice and Pattern
+reported `stage=rename fr=4` after successful write/close; immediate stats of
+both temporary and destination paths, and the subsequent cleanup, each
+returned `fr=4` (`FR_NO_FILE`). The failed requests and paths were:
+
+| Save | Request | Temporary path | Destination |
+|---|---|---|---|
+| Voice | `1287893363` | `0:/wavex/voices/.HIL kit 769369-4cc3b173.tmp` | `0:/wavex/voices/HIL kit 769369.wxv` |
+| Pattern | `1493137400` | `0:/wavex/patterns/.HIL pat 1791769439-58ff77f8.tmp` | `0:/wavex/patterns/HIL pat 1791769439.wxpat` |
+
+Without a post-failure reset, the final SDIO record reported `valid=0 seq=0`
+and `mode=0`; state reported `underruns=0 dropped=0`. No new SDIO fault was
+retained. These diagnostics do not establish the root cause; reader inspection
+remains needed. Evidence: `storage-probe/` under the candidate directory below,
+including the read-only diagnostics and HIL trace `214247`. The source is the
+working tree over `dec08e2f`. Flashed image identities and boot verification
+are recorded at
+[HV-021](#hv-021--usb-console-and-daisy-rtt), with evidence under
+`logs/hil-triage-20261011/candidate/20261012T013733Z/`.
+
+An isolated container harness using the vendored FatFs and board filesystem
+configuration passed 4,200 saves, 4,350 renames and 7,800 complete content
+readbacks after remount across three FAT32 cluster sizes. It did not reproduce
+the fault. The harness uses RAM disks and arbitrary payloads: it tests neither
+the user's card nor MCU/DMA/cache behavior nor WaveX file encoders. Details and
+limitations: `logs/hil-triage-20261011/fatfs-repro/README.md`. At the end of these
+diagnostic probes, no merge or branch rewrite had occurred.
+
+**2026-10-11 local integration exception:** the user subsequently authorized
+skipping storage for now and proceeding with local merges and rebases. This
+defers the storage/full-HIL gate for local integration only; card inspection,
+the persistence failure and a green full HIL run remain open. It grants no
+physical, recovery, capacity or release acceptance. See the
+[integration plan and preserved backups](branch-integration-20261011.md).
+
+- [ ] **001k — Fresh-boot Voice/Pattern persistence:** move the card to a
+  reader, preserve a backup, and inspect free space and the filesystem
+  read-only. Any repair, pruning or formatting requires explicit user approval.
+  Restore the card, reboot both boards, and rerun the two named probes above.
+  Then rerun the original full HIL selection with the screenshot gallery
+  deselected, retaining skip reasons, counts and wall time. **Pass:** zero
+  failures and errors in the full HIL run. The local integration exception
+  above does not close this check or earlier physical, recovery and capacity
+  gates.
 
 **2026-09-18 failure report:** the user observed "Card preparation failed"
 after requesting a format. `logs/daisy.log` shows an inserted 7,497 MiB card
@@ -847,6 +936,8 @@ in [architecture.md](architecture.md#card-saves-and-formatting-as-built).
 
 ## HV-003 — Instrument save and recall admission
 
+*Note (2026-10-08): the oscillator-2, oscillator-mix and Wavetable steps in this entry are retired by Stage 1 of [the Voice/Preset roadmap](voice-preset-roadmap.md) (single-oscillator Instrument); the original acceptance history is kept below.*
+
 **Introduced:** `8fbb712`. **Gate:** [Instrument save admission](roadmap.md#composition-and-performance-workflows).
 **Setup:** the bench's 49,250,304-byte direct-loaded PCM fixture, an admitted
 smaller WAV, and sufficient card space so capacity does not mask admission.
@@ -1090,7 +1181,7 @@ ESP32 from that revision plus the LFO tile-description fix,
 SHA-256 `9c52b3d91de0af08ebd851b47cd6372ed5e482d22343407746ee657f2d934ab7`.
 **Evidence:** local `logs/save-load-hil.xml`, `logs/save-load-hil-result.txt`
 and `logs/hil-20260918-030346.log`. Reproduce with the
-[save/load HIL command](testing_guide.md#project-pattern-and-instrument-saveload).
+[save/load HIL command](testing_guide.md#project-pattern-and-voice-saveload).
 
 ## HV-008 — Project Pattern management
 
@@ -1463,6 +1554,12 @@ mode behavior and wire/WXI retention; they do not close these physical gates.
 
 ## HV-016 — Bank SD transactions
 
+**Bank 3.0 note (Stage 6c, 2026-10-09):** a Bank now stores Presets plus the Voices
+they reference, and the Bank Manager page with its Store/Clear copy and slot
+copy/move tools is gone. Steps below that name those tools or Voice slots of a
+Bank are superseded; run the Bank 3.0 checks in [HV-050h](#hv-050--presets-flattened-keys-layers-program-change-bank-40-project-40-the-global-cursor-and-mode-and-tab-navigation)
+instead and keep the card, timing, Project-restore and reboot items here.
+
 **HV-016o — DP-009 sample-arena capacity/reclamation (open):** Run
 `scripts/bench_sample_allocation.py --image <flashed.bin> --output <capture>`
 with the managed loggers. It loads nine existing kick WAVs into a native Kit,
@@ -1551,9 +1648,9 @@ listening and recovery acceptance remain open.
 
 **HV-016m — FA-001 metadata authority (open):** On identified paired images,
 save a stereo WAV sidecar with Right channel, nonzero gain and a trimmed loop.
-Cold-recall its Bank, then reboot and preload/recall; also load the WAV normally
-before a warm recall. Pass requires identical saved metadata/audio, retained
-live edits on another warm recall, Project snapshot precedence over a changed
+Cold-import its Bank slot from the Banks page, then reboot and import again;
+also load the WAV normally before a warm import. Pass requires identical saved
+metadata/audio, retained live edits on another warm import, Project snapshot precedence over a changed
 sidecar, and unchanged live sound/Pool after an injected dependency failure.
 Use HV-027 listening checks. Host regressions do not close this procedure.
 
@@ -1586,7 +1683,7 @@ open; these timings do not satisfy the foreground service target.
 **HV-016k — foreground WXI SDRAM reservation (open):** After the loader document
 placement change, cold-boot the QSPI and SRAM-debug images and record their
 identities and map-file headroom. Load/save a two-oscillator Instrument, store
-and recall it through a Bank, then save/reboot/load a Project while retaining
+and import it from a Bank, then save/reboot/load a Project while retaining
 an unrelated playing Track. Verify zone paths, sound settings and sample data
 survive, with no corruption, fault, new underruns or callback-headroom regression.
 The document must stay in its owned `sdram_layout.h` partition; exercise failed
@@ -1617,6 +1714,23 @@ Cold power boot, repeated debugger halt/resume, failed SDRAM injection,
 Instrument/Bank/Project workflows, listening and loaded DWT remain unrun here.
 This startup check does not qualify QSPI timing or close HV-016k.
 
+2026-10-05 resident import placement repair — partial: the SampleLoadJob's
+embedded FIL was found at `0x3002fc58` in the SRAM debug image, with FatFS
+`FR_DISK_ERR`, a zero sector window and no parsed geometry. The linker still
+selected the removed `s_sample_load_file` name. Selecting `s_sample_load`
+instead places the owner at `0x24053568` in AXI SRAM; the same PCM16 kick then
+imports successfully. The sidecar reader moves from `0x3003e694` to
+`0x2405394c` in the same AXI section. Final map usage is 470936 B AXI,
+55464 B DTCM, 257472 B CPU
+D2, 47552 B D3 and 22268 B D2 DMA; linked heap/stack assertions pass.
+Evidence: `logs/instrument-pool-gdb-header.log`,
+`logs/instrument-pool-placement-check.log`, and HV-046 below for image identities
+and functional import checks. This repairs a debug-only storage placement
+regression; loaded timing, cold boot and the remaining HV-016k gates stay open.
+The separate SampleFileJob save object still maps to `0x30024d00` in this debug
+image, including its FIL windows and write block. Its DMA storage must be placed
+within the AXI heap-reserve budget before qualifying SRAM-debug Save/Save As.
+
 **2026-09-23 — HIL timeout attribution:** The retained transcript
 `logs/hil-20260923-222537.log` shows Bank New request `3775710901`
 reporting `max_us=5107388`: a **5.107388 s foreground step**. The harness's
@@ -1639,7 +1753,7 @@ acceptance cases below remain open. See the dated evidence after the checklist.
 [Phase 2.5](roadmap.md#phase-25--sampler-instrument-layer).
 **Setup:** Both integrated images, a backed-up disposable card, a sparse Bank
 with occupied first/last slots and two-oscillator Instruments, serial capture
-and DWT/audio monitoring. Open Project → Shift → Banks. Use new names;
+and DWT/audio monitoring. Open Browse → Banks. Use new names;
 preserve the source Bank. Capture both image identities before starting.
 
 - [ ] **016a — Sparse copies:** Create an empty Bank, store in slots 1/128,
@@ -1660,56 +1774,31 @@ preserve the source Bank. Capture both image identities before starting.
   **Pass:** No underruns, acceptable control responsiveness under the performance
   policy, and the saved Bank reopens with the same slot contents. Record image
   hashes, card identity, timings and evidence before closing this entry.
-- [ ] **016d — Track recall and confirmation:** Load two Tracks sharing samples,
-  give them different MIDI/mix settings, and store a kit and keyboard Instrument.
-  Cancel Recall; change Track while confirmation is open; then confirm Recall
-  into one Track. Edit it and recall again. **Pass:** Cancellation is inert;
-  confirmed recall restores the stored sound only on its captured target, keeps
-  Track MIDI/mix settings and the other Track's sound/sample ownership, and
-  preserves the Bank file. Repeat with newly loaded sample dependencies.
-- [ ] **016e — Recall failure and link recovery:** Remove a required sample or
-  fill sample memory before Recall. Disconnect the frontend during a Bank job,
-  reconnect and inspect status/files before retrying. **Pass:** Failed recall
-  retains the old Instrument, other Tracks remain playable, and reconnect does
-  not repeat Store/Clear/Recall. Record memory before/after failures.
-- [ ] **016f — Playback during recall:** Run resident sequencing with MIDI clock
-  input/output while opening/storing/recalling Banks. Measure foreground service
+- **016d — Track recall and confirmation: retired 2026-10-07** with Bank
+  Manager Recall; Bank import is HV-048 step 6.
+- [ ] **016e — Import failure and link recovery:** Remove a required sample or
+  fill sample memory before Replace selected. Disconnect the frontend during a
+  Bank job, reconnect and inspect status/files before retrying. **Pass:** A
+  failed import retains the old Pool sounds, other Tracks remain playable, and
+  reconnect does not repeat Store/Clear/import. Record memory before/after failures.
+- [ ] **016f — Playback during import:** Run resident sequencing with MIDI clock
+  input/output while opening/storing Banks and importing from them. Measure foreground service
   time, callback DWT, clock jitter and underruns. **Pass:** No underruns or lost
   transport state; non-target Tracks remain continuous, the target changes only
   after successful staging, and response/timing meet the performance policy.
-  Include Program Change recall; its additional cases are 016h below.
-- [ ] **016g — Bank sample preload:** Create a Bank containing shared and unique
-  dependencies across both oscillator maps. Unload one dependency, keep another
-  Track sounding, select an empty slot and press Preload. Repeat; switch Banks;
-  explicitly unload unneeded samples. Repeat with a late missing file, full
-  sample memory and removed media. **Pass:** Success pins every dependency once,
-  leaves all Track sound/routing/mix/editor state unchanged and stops no Track;
-  failures restore the entire original Pool and release all new PCM/pin changes.
-  Bank changes do not silently unpin samples. Repeat with all 128 slots and
-  maximum maps; collect service timing, callback DWT, audio continuity and
-  underruns. No in-flight UI cancellation is available.
+  Include Program Change; its cases are HV-048 step 7.
+- **016g — Bank sample preload: retired 2026-10-07** with Preload; full-Bank
+  loading is Replace complete set in HV-048 step 6.
 
-- [ ] **016h — MIDI Program Change recall:** With both current images, route
-  one Track to a MIDI channel, a second to Omni, a third to the same channel
-  with Program disabled, and a fourth to Off. Use Project → Shift → Program
-  On/Off; save/reload a Project to check retention. Open a Bank with distinct
-  programs at raw 0/127. Send Program Changes from DIN and USB while the
-  non-target Track sounds and sequencing/clock runs. Repeat the same program;
-  try an empty slot, missing dependencies, exhausted RAM, bursts during busy
-  storage, and MIDI disconnect/reconnect. **Pass:** Only enabled matching/Omni
-  Tracks receive private Instrument copies, routing/mix remain unchanged, and
-  failure preserves all target Instruments/Pool ownership. Busy events never
-  replay later or against a different Bank. No confirmation dialog is required
-  for MIDI; UI Recall still requires one. Record source/target identity, service
-  time, callback DWT, physical MIDI timing, audible continuity and underruns;
-  repeat with all 16 targets and the largest Instrument. Full-load/electrical
-  tests and Project-setting persistence remain unrun for this entry.
+- **016h — MIDI Program Change recall: superseded 2026-10-07.** Program Change
+  selects resident Pool slots with no card access; HV-048 step 7 replaces this
+  procedure.
 
 - [ ] **016i — Slot copy/move:** Use a Bank with distinct Instruments in slots
   1/128 and empty slot 2. Shift → Slot tools marks an occupied source; choose
   another destination and a new Bank name. Cancel and confirm Copy/Move into
   both empty and occupied slots, in both directions. Reopen the original and
-  each new Bank; recall the transferred sound. Repeat with stale/disconnected
+  each new Bank; import the transferred sound. Repeat with stale/disconnected
   status, duplicate names, nearly-full/removed media and a full Bank while
   resident sequencing/clock runs. Reboot and reopen successful copies.
   **Pass:** Source/destination and replacement/source-clear warnings are clear;
@@ -1722,7 +1811,7 @@ preserve the source Bank. Capture both image identities before starting.
 
 - [ ] **016j — Project Bank restoration:** Save a Project with a populated
   Bank selected; switch Banks and save a second Project. Load each and inspect
-  slots 1/128, then recall a sound or send an enabled Program Change. Repeat
+  slots 1/128, then import a sound or send an enabled Program Change. Repeat
   after reboot. Load a Project with no Bank reference and confirm New; cancel
   both operations before confirming. Remove/corrupt the referenced Bank, fail
   a later Track dependency and exhaust staging RAM before another Load.
@@ -1730,7 +1819,7 @@ preserve the source Bank. Capture both image identities before starting.
   New/empty references clear selection. Failure preserves the old Bank revision,
   Tracks and Pool; stale confirmations cannot act on the replacement Bank.
   Missing Bank-only WAVs do not prevent Project Load or admit/pin extra samples;
-  subsequent explicit Preload/recall fails without partial publication. Existing
+  a subsequent import fails without partial publication. Existing
   user pins survive. Record image identities, RAM, DWT/underruns and evidence.
   `tests/hil/test_project_bank.py` covers empty-Bank selection/clearing through
   both boards without WAV prerequisites; populated/recovery/timing checks remain
@@ -2110,6 +2199,26 @@ data was retried. These captures establish framebuffer layout, not physical
 contrast, touch feel or rendering/audio behavior under load.
 
 ## HV-019 — Note-group allocation policy
+
+*Note (2026-10-08): the oscillator-2, oscillator-mix and Wavetable steps in this entry are retired by Stage 1 of [the Voice/Preset roadmap](voice-preset-roadmap.md) (single-oscillator Instrument); the original acceptance history is kept below.*
+
+**Per-pad allocation (Stage 5, 2026-10-08, open):** kit pads carry a pad limit,
+a steal group and a Protect flag (host-tested planner, WXV 2.1, protocol 19).
+Audible behaviour is unchecked:
+
+- [ ] Pad limit: with a kick pad limited to one note group, hit it repeatedly
+  while a cymbal rings. Each new kick replaces the previous kick (check for
+  clicks) and the cymbal is not cut, even with the Kit cap and global pool far
+  from full.
+- [ ] Steal group: put closed, pedal and open hat pads in one steal group and
+  fill the Kit cap. A new hat replaces the oldest hat, not the kick or snare.
+- [ ] Protect: mark a cymbal pad Protected, then play enough other pads to hit
+  the Kit cap and the global pool. The cymbal keeps ringing while other hits
+  take unprotected victims; with only protected notes sounding, a further
+  unprotected hit is refused. A protected pad with its own pad limit still
+  replaces its own oldest hit.
+- [ ] Persistence: Save the kit, reload it on another Track and repeat the
+  three checks; Pad Sound shows the saved Pad limit, Steal grp and Protect.
 
 **DP-007 stereo-tuning follow-up (2026-10-01, open):** stereo voices reuse one
 coefficient preparation with independent per-channel state and unchanged
@@ -3204,7 +3313,7 @@ remain open in HV-019.
 
 **Introduced:** Whole-note admission foundation, 2026-09-18.
 **Design / gate:** [Phase 2.5 polyphony](roadmap.md#phase-25--sampler-instrument-layer),
-[allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).
+[allocation model](features/project-menu-and-voice-model.md#voice-and-kit-allocation-policy).
 **Setup:** Matched persistent QSPI `-O2` profiling images, both boards, mono and
 stereo resident WAVs, an Instrument with overlapping layers, audio capture and
 the existing DWT logger. Preserve source fixtures and record exact image hashes.
@@ -3606,7 +3715,49 @@ reboot/failure recovery and the complete Phase 2 gate remain open.
 (firmware V2J29S7), devcontainer, both serial loggers. Save normal images;
 build the optional RTT QSPI image using the pinned source in `logging.md`.
 
-- [x] **021a — ESP32 console:** Resolve the native USB port, flash with a
+**2026-10-11 screenshot integrity:** the full-run ROM screenshot failed when a
+periodic IDF status message entered its base64 payload. The capture script now
+ignores only recognized complete log records; strict base64, length, CRC and
+nested-frame checks remain. Eleven container unit tests and offline replay of
+the unchanged frame pass (1280×800, 122,787 bytes, CRC `ec2985a9`). The live
+ROM-only retest still failed: **1 failed in 24.66 s** (real **24.79 s**). Its raw
+log already lacks 396 decoded bytes, equivalent to six 88-character base64
+lines: declared length 121,251, actual 120,855, with no interleaved logs. The
+cause is upstream of the parser and remains unisolated. Evidence:
+`logs/hil-triage-20261011/rom-screenshot/` and
+`logs/hil-20261011-195032.log`. Reopen 021a while retaining its historical passes;
+repeat capture integrity and console/reconnect checks before closing it. These
+checks do not establish physical rendering or listening acceptance.
+
+**2026-10-11 checked-writer candidate:** following the host parser fix at
+`dec08e2f`, the firmware sends each screenshot line through the existing
+checked, bounded console USB driver writer. A failed line aborts capture
+without an END marker. Four C++ tests, eleven Python parser tests and the
+ESP32 build pass. The selected live console/ROM HIL run passed **9 tests in
+50.14 s** (real **50.28 s**, exit 0). Five additional 1280×800 captures all
+passed in **2.07 / 2.05 / 2.06 / 2.07 / 2.07 s**; these were repeat screen
+captures after ROM-test teardown, not five additional ROM workflow tests.
+
+Both images were built from the working tree over `dec08e2f`. The ESP32 boot
+reported ELF prefix `c60398e80`, matching the built ELF; Daisy reached
+`BOOT COMPLETE` after flashing the BIN listed below. These are flashed build
+identities, not an independent Daisy flash readback.
+
+| Candidate artifact | SHA-256 |
+|---|---|
+| Daisy BIN | `4d6b3f54c279248fc331f8b8c974c657b113177ed1d865bebaaca704f46b5a34` |
+| Daisy ELF | `8436dde93204d380353f8da27fa7ad907d7288328c023edc5a235f544c4066fe` |
+| ESP32 BIN | `95d29d4d7478ccb0a11190df22489fd0b107c5cf94efbb7a677c56a75eb12e0f` |
+| ESP32 ELF | `c60398e80b6d6a20b196c7204a1678ff0579508c36563bb189c6bcc9ab9dfb96` |
+
+Evidence: `logs/hil-triage-20261011/candidate/20261012T013733Z/`, including
+`FLASHED-SHA256SUMS`, `console-rom/` and `repeat-screenshots/`. These selected
+passes preserve the earlier payload-loss evidence and leave 021a open for its
+complete bridge/native capture, reader-pause and reconnect checks. No full HIL
+rerun has completed on this candidate; physical rendering, listening and
+loaded timing acceptance remain open.
+
+- [ ] **021a — ESP32 console:** Resolve the native USB port, flash with a
   managed logger running, then run `tests/hil/test_console.py`. Capture and
   decode the same main-menu screenshot over bridge UART and native USB.
   **Pass:** Commands, logs and CRC-checked screenshots work; logger resumes
@@ -4027,6 +4178,8 @@ a bus fault. Physical power-loss/listening and whole-phase acceptance remain ope
 
 ## HV-026 — Stereo snap, seams and crossfade
 
+*Note (2026-10-08): the oscillator-2, oscillator-mix and Wavetable steps in this entry are retired by Stage 1 of [the Voice/Preset roadmap](voice-preset-roadmap.md) (single-oscillator Instrument); the original acceptance history is kept below.*
+
 **Status:** Partial; software checks pass, physical acceptance remains open. **Source:**
 [Phase 1.5](roadmap.md#phase-15--sample-editing),
 [stereo edit semantics](features/offline-sample-editing.md#stereo-markers-seam-checks-and-playback-crossfade).
@@ -4174,6 +4327,8 @@ was interrupted, corrected to use an empty Track, and excluded from timings.
 
 ## HV-027 — Sample playback channel selection
 
+*Note (2026-10-08): the oscillator-2, oscillator-mix and Wavetable steps in this entry are retired by Stage 1 of [the Voice/Preset roadmap](voice-preset-roadmap.md) (single-oscillator Instrument); the original acceptance history is kept below.*
+
 - [ ] **Gain parity regression (2026-09-22):** Use a quiet reference tone,
   compare streamed audition with unity-velocity resident playback at -24,
   -12, 0, +6 and +12 dB, then repeat with a full-scale signal. Expect matching
@@ -4296,6 +4451,8 @@ they do not establish physical MIDI timing or listening acceptance.
 
 ## HV-029 — Expanded modulation and live locks
 
+*Note (2026-10-08): the oscillator-2, oscillator-mix and Wavetable steps in this entry are retired by Stage 1 of [the Voice/Preset roadmap](voice-preset-roadmap.md) (single-oscillator Instrument); the original acceptance history is kept below.*
+
 **Introduced:** working changes after `90b7329`, 2026-09-21.
 **Gate:** [Phase 2.5](roadmap.md#phase-25--sampler-instrument-layer).
 **Behavior:** [modulation and live lock capture](features/param-locks-and-modulation.md).
@@ -4349,6 +4506,8 @@ DWT images, workload details and the over-threshold live-lock result are in
 controls, listening and save/reboot acceptance remain open.
 
 ## HV-030 — Codec and internal-mix recording
+
+*Note (2026-10-08): the oscillator-2, oscillator-mix and Wavetable steps in this entry are retired by Stage 1 of [the Voice/Preset roadmap](voice-preset-roadmap.md) (single-oscillator Instrument); the original acceptance history is kept below.*
 
 - [ ] **030a — Direct assignment:** after a successful codec/internal Save,
   use Shift → To pad / To keys, select an empty and an occupied destination,
@@ -4571,7 +4730,9 @@ Global LFO unit labels and state-specific recording help.
 SFZ imports, folders and more than one page of Instrument entries. Record image
 identities. SD save/reboot checks remain blocked by the unresolved write CRCs.
 
-- [ ] **033-discover — Visible Instrument browsing:** use current paired images
+- [ ] **033-discover — Visible Instrument browsing** (superseded by Stage 7b: the
+  Browse button is gone; Voice import is Browse, Voices, Import, From file, see
+  050j): use current paired images
   containing the Browse-button change. Open Instrument from the main-menu card
   labelled Browse / Edit sound and from the panel Instrument jump. On Osc, Env,
   Amp, Filter, Mod, LFO and Tags, tap the visible Browse button; require the
@@ -4899,9 +5060,10 @@ procedure above and physical/full-load checks remain open.
 
 ## HV-037 — Project-wide MIDI Bank Select
 
-**Status:** Pending. No physical acceptance claimed for this change.
-**Roadmap/design:** [Phase 5](roadmap.md#phase-5--performance-and-polish),
-[Bank Select](features/bank-persistence.md#project-wide-midi-bank-select).
+**Status:** Retired 2026-10-07 — Bank Select and the Project map were removed
+when Program Change moved to resident Pool slots ([retirement note](features/bank-persistence.md#retired-features)).
+The procedure below is historical; resident Program Change is HV-048 step 7.
+**Roadmap/design:** [Phase 5](roadmap.md#phase-5--performance-and-polish).
 
 **Setup:** Matched frontend/backend images containing Bank mapping support,
 reliable backed-up card, two Banks with audibly distinct populated slots,
@@ -5075,8 +5237,8 @@ Host boundary and request-correlation checks do not close panel/audio acceptance
 
 ## HV-036 — Instrument save with samples
 
-**Status:** Partial. **Design:** [Instrument file](features/track-and-patch-model.md#33-persistence-wxi-over-wxcf),
-[wire flag](features/inter-mcu-protocol.md#instrument-editor-introduced-in-protocol-5-extended-in-protocol-9).
+**Status:** Partial. **Design:** [Instrument file](features/track-and-patch-model.md#33-persistence-wxv-over-wxcf),
+[wire flag](features/inter-mcu-protocol.md#voice-editor-introduced-in-protocol-5-extended-in-protocol-9).
 **Setup:** Record the Daisy image identity and card. Use an Instrument whose
 samples span two source folders, two sources sharing a file name and one
 sample on several zones, plus the `--hil-sfz` set. Use Pad Map or Key Map
@@ -5122,7 +5284,7 @@ checks above remain open.
 
 ## HV-038 — Bank save with samples
 
-**Status:** Pending. **Design:** [Bank portable copies](features/bank-persistence.md#save-copy-with-samples),
+**Status:** Pending. **Design:** [Bank portable copies](features/bank-persistence.md#save-copy-and-new),
 [Phase 5 browser and Bank work](roadmap.md#phase-5--performance-and-polish).
 **Setup:** matched ESP32/Daisy images with the Bank flag, a disposable SD card,
 another card with the same `/wavex/banks` layout, two Instruments sharing a
@@ -5390,6 +5552,8 @@ false result, data loss or audio interruption. Hands-on setup/listening remains
 deferred. Preserve the 85.3713%/86.5040% capacity findings and Phase 2 gate.
 
 ## HV-043 — EII offline preparation and tagging
+
+*Note (2026-10-08): the oscillator-2, oscillator-mix and Wavetable steps in this entry are retired by Stage 1 of [the Voice/Preset roadmap](voice-preset-roadmap.md) (single-oscillator Instrument); the original acceptance history is kept below.*
 
 **FA-006 / HV-043f Trim admission (open):** On identified paired images, share a
 resident source across two Zones, set a short Zone region/loop override and fill
@@ -5663,3 +5827,536 @@ PCNT reliability remains open until measured detent/edge counts agree.
 
 **Blockers:** Physical panel/listening and encoder waveforms unmeasured for this
 change. This check does not close callback capacity or any phase gate.
+
+
+## HV-046 — Sample Pool import without Track assignment
+
+**Status:** Open — physical/listening, loaded recovery and soak unrun.
+**Design:** [ownership migration](architecture.md#53-musical-ownership-hierarchy-target-design-revised-2026-10-08),
+[Phase 2.5](roadmap.md#phase-25--sampler-instrument-layer).
+
+**Setup:** Matching protocol-12 debug boards, writable SD with sixteen short
+PCM16 WAVs, occupied and empty Tracks, and both managed console logs. Record
+image hashes and source commit. Back up the current Project before bench tests;
+`test_load_to_track.py` resets resident samples and Track sounds after each case.
+
+1. Sample → Browse a WAV. Verify Import and the Sample Pool destination, with
+   no Track control. Import while an empty Track is selected: every Track and
+   MIDI route must retain its prior value. The new Sample is pinned and editable.
+2. Occupy a Track, import another WAV and verify no replacement prompt or
+   temporary Instrument creation. Unassign the Track and verify imported
+   Samples remain available in the Pool.
+3. Import sixteen distinct drum samples with one selected Track. Verify all
+   sixteen resident identities and unchanged Track bindings. Reimport twenty
+   times; the same asset must reuse one resident ID, with no duplicate PCM.
+4. Use Sample Manage Assign explicitly. Confirm replacement names the prior
+   sound; only this action changes the Track. Import further WAVs afterwards.
+5. Audition/import under a playing Pattern; inspect failures, full RAM, SD
+   removal, exit during load and peer restart. Check terminal failure messages,
+   no stale completion/assignment, and note release. Listen and measure the
+   existing callback/SD gates separately; a Track readback is not audio evidence.
+
+**Pass criteria:** Import never sends a Track mutation; explicit assignment
+remains available; retained Samples can populate multiple Zones of one Kit.
+Record all failures and leave recovery/listening checks open until exercised.
+The unassigned Instrument and shared-edit cases belong to subsequent migration
+steps; this entry cannot establish that the full Instrument Pool exists.
+
+**2026-10-05 two-board checks — partial:** on `feature/instrument-pool`, based
+on `c3d688eb` plus this change, all six functional import cases pass: unchanged
+sixteen-Track bindings/MIDI routing, occupied Track preservation, pinned Samples
+after unassignment, explicit replacement confirmation, twenty reimports using
+one identity, and sixteen distinct Pool entries with unchanged Tracks. The
+pagination timing window was unavailable and the optional invalid-WAV fixture
+was not supplied (two skips); failure correlation has a host regression.
+Evidence: `logs/instrument-pool-import-hil-final.xml`,
+`logs/hil-20261005-232732.log`.
+All six cases also pass after the sidecar-reader placement correction in
+`logs/instrument-pool-import-hil-sidecar.xml`. Legacy SFZ picker/load and note
+release pass in `logs/instrument-pool-legacy-instrument-hil.xml` (prior reader
+placement; that path uses the unchanged SFZ file owner).
+An existing saved Sample also imports with its start/end, loop bounds and
+crossfade retained (`logs/instrument-pool-saved-metadata.log`, all Tracks empty).
+The first screenshot exposed an unsupported dash glyph in the destination
+label and cards overlapping the hint; plain text lines and the reserved hint
+gutter correct both. All six functional cases pass again with this final layout
+(`logs/instrument-pool-import-hil-screen-final.xml`).
+The final serial screenshot passes length/CRC checks and was visually inspected:
+`logs/instrument-pool-import-screen.png` shows Import, the Sample Pool destination,
+no Track picker and a readable completion hint. This is a display capture,
+not physical touch/encoder or acoustic acceptance.
+
+Tested firmware 0.5.0/protocol 12 image SHA-256:
+
+- Final ESP32 flashed app: `18359afd5c72954fcde79a1980f4f3a59102435528bfe43d103ed5db0d75b77a`.
+- Earlier functional-check ESP32 app: `178feda8a3ee8697035f73b06291d3a382c6866c9d324218468ff878c5349c6b`.
+- Final Daisy volatile SRAM ELF: `a82dc80c628a982611f0cc2d020ec8aac1fd0361a3128b48838f2921166aade2`.
+- Prior six-case/legacy-loader Daisy ELF: `8f36206d6aa3494ba1553602970895e541c2546fa6fff447c49a997a6361717b`.
+
+Initial failed runs remain in `logs/instrument-pool-import-hil.xml`
+(debug FIL placement and fixture issues),
+`logs/instrument-pool-import-hil-restart.xml` (ESP32-only restart leaves browse
+without UART replies), and `logs/instrument-pool-import-hil-recovered.xml`
+(four pass, two fail due to stale Manager readback/end-of-directory test setup).
+The known peer-restart failure required a fresh volatile Daisy load; HV-034
+recovery remains open. Later harness retries are retained separately. These
+functional results do not establish listening, capacity, SD-removal, load/exit
+recovery, persistence or soak acceptance, and persistent Daisy QSPI was unchanged.
+
+## HV-047 — Sample map authoring without Shift
+
+*Note (2026-10-08): the oscillator-2, oscillator-mix and Wavetable steps in this entry are retired by Stage 1 of [the Voice/Preset roadmap](voice-preset-roadmap.md) (single-oscillator Instrument); the original acceptance history is kept below.*
+
+**Status:** Open — physical controls, listening, persistence and recovery unrun.
+**Design:** [Sample maps](ui-architecture.md#sample-maps-as-built-2026-10-06),
+[protocol 13](features/inter-mcu-protocol.md#sample-map-authoring-protocol-13),
+[Phase 2.5](roadmap.md#phase-25--sampler-instrument-layer).
+
+**Setup:** Matching protocol-13 boards, writable SD, at least sixteen short
+drum WAVs and pitched samples with known roots. Back up the Project; automated
+checks reset resident Samples and Track sounds. Record image hashes, source
+commit, UART logs and audio evidence. Use an occupied second Track to detect
+unintended edits. The current Instrument remains Track-owned; independent
+Instrument Pool ownership and retention are subsequent migration work.
+
+1. Import Samples into the Pool. Open Instrument → Sample Map; verify the
+   selected oscillator and current Pads/Keys mode. Select an empty destination,
+   Choose sample, and tap one Sample. Verify assignment and audition without
+   Shift, then repeat through touch and physical controls.
+2. Choose sample → Multiple. Select Samples in a different order from the
+   browser, including across pages; verify numbered selection order. Apply
+   samples fills consecutive pads from the selected destination. Cancel before
+   Apply must leave the map unchanged. Exceed the remaining destinations and
+   verify Apply is disabled. Repeat for sixteen pads and oscillator 2.
+3. In Keys, assign several Samples using Spread keys, then Keep ranges. Verify
+   contiguous spread boundaries, displayed roots, retained custom ranges in
+   Keep ranges, and unchanged other oscillator/Tracks. Exercise all 32 zones.
+   Apply/Revert range edits and listen at boundaries and velocity limits;
+   spread roots are geometric midpoints, not detected Sample pitches.
+4. Switch Pads/Keys using the visible tabs or Use Pads/Use Keys. Confirm that
+   populated-map conversion requires confirmation; Cancel preserves the map.
+   Pads uses C4–D#5/full velocity on both oscillators. Keys retains those ranges
+   and removes one-shot flags; it does not restore earlier key splits. Verify
+   rejection of occupied zones above slot 16 and Wavetable oscillators, then
+   Save copy and test WXI/Project recall and reboot independently.
+5. Stop a long batch after several confirmations. Verify only the acknowledged
+   prefix changes. Repeat with Track switching, UART loss, peer restart and an
+   explicit backend error. No subsequent edit may be replayed or sent to a new
+   Track. A batch is a sequence of confirmed edits, not an atomic transaction.
+
+**Pass criteria:** Common assignment, mode switching and range editing need no
+Shift; the destination, replacement range and selection order are clear.
+Samples and other Track/oscillator data survive the operations described above.
+No notes remain held after audition, conversion, page exit or interrupted edits.
+Physical/listening, save/reboot and recovery results must be recorded separately
+before acceptance; this entry does not close callback capacity or a phase gate.
+
+**2026-10-06 verification — partial:** shared 525, Daisy 1072 and ESP32 591 host
+tests pass, including real-LVGL lifecycle/idle rendering, cross-page selection,
+Stop-prefix behavior and batch correlation. Four focused backend cases pass
+ASan/UBSan, including malformed oscillator selectors and conversion bounds
+(`logs/map-authoring-asan.log`). The new ordered-selection regression fails
+against the prior production page and passes with this implementation
+(`logs/map-authoring-before-regression.log`). Both production images compile.
+
+Two new console-driven board workflows and all six Sample Pool import checks
+pass: ordered pad filling, Cancel, destination limits, keyboard spread, both
+mode conversions, oscillator-2 assignment and other Track preservation. The
+import pagination window and optional invalid-WAV fixture were unavailable
+(two skips). Evidence: `logs/map-authoring-final-hil.xml`,
+`logs/hil-20261006-140456.log`. Earlier harness timing failures are retained in
+`logs/map-assignment-hil.xml`, `logs/map-assignment-hil2.xml` and
+`logs/map-assignment-hil3.xml`; explicit picker/mode readiness waits resolve
+those failures. Serial captures in `logs/map-authoring-pads.png`,
+`logs/map-authoring-keys.png` and `logs/map-authoring-picker.png` were visually
+inspected; the first Keys capture exposed a covered page counter, corrected
+before the final layout check. Display captures do not validate physical touch.
+
+Initial combined-pass firmware 0.5.0/protocol 13 image SHA-256:
+
+- ESP32 flashed app: `60c7439417346a821c70ed73e237b442af64da934000e58701f1f6c9f7244b6b`.
+- Daisy volatile SRAM ELF: `e7b4f71f36bd78053a0e2999e12a06e9d915b2b8145f33528ad51f702894af84`.
+
+All eight functional checks pass again after the counter correction, with the
+same two optional skips (`logs/map-authoring-counter-hil.xml`,
+`logs/hil-20261006-141426.log`). Final ESP32 app SHA-256:
+`7af372471949ede97732fc3355598999f6c085bb03208d7fdb9a55def9db097e`;
+the Daisy SRAM ELF is unchanged. The three captures above were regenerated on
+these final images (`logs/map-authoring-demo.log`).
+
+**Blockers:** Physical/listening, full-map board batches, interrupted-batch
+recovery, WXI/Project recall, reboot and soak checks remain open. ESP32 flashing
+was followed by a deliberate fresh SRAM load for the known HV-034 UART restart
+issue; recovery is not fixed. Daisy persistent QSPI was unchanged. The separate
+debug Sample Save DMA issue and callback capacity findings remain open.
+
+## HV-048 — Instrument Pool and Project 2.0
+
+*Note (2026-10-08): the oscillator-2, oscillator-mix and Wavetable steps in this entry are retired by Stage 1 of [the Voice/Preset roadmap](voice-preset-roadmap.md) (single-oscillator Instrument); the original acceptance history is kept below.*
+
+**Status:** Open — host/compile validation and selected two-board checks; full
+physical/listening, recovery, reboot and capacity acceptance remain pending.
+**Design:** [architecture §5.3](architecture.md#53-musical-ownership-hierarchy-target-design-revised-2026-10-08),
+[Project persistence](features/project-persistence.md),
+[Phase 2.5](roadmap.md#phase-25--sampler-instrument-layer).
+
+**Setup:** Matching protocol-13 firmware on both boards, writable test SD with
+short drum and pitched samples. Record image hashes, source commit, UART logs,
+SD failure diagnostics and audio/DWT evidence. Legacy Project files are
+incompatible: inspect and remove only old `.wxp` files and their owned Instrument
+snapshot directories, retaining source Samples, Instruments, Banks and Patterns;
+recreate a named Project using current firmware. Never use full-card formatting
+as Project cleanup.
+
+1. Create/import Instruments, replace and unassign Track bindings; verify sounds,
+   names, maps, edits and dependencies remain available for explicit reassign.
+   Share a sound between Tracks, edit it and verify both playback maps update;
+   MIDI routing, allocation override, Arp, pan/pitch trims and mixer stay independent.
+2. Duplicate the sound; verify edits to the duplicate do not change the source,
+   while Sample assets remain shared. Refuse removal of assigned or stale-ID/
+   revision objects. Unload must refuse Samples owned by unassigned Instruments,
+   render Undo or sounding/retired voices.
+3. Save shared, unassigned and empty Instruments; inspect Project format 2.1 and
+   WXI snapshot format 1.1 headers. New/Load/reboot must restore table identity,
+   Track links and Sample edits, including Instruments in table slots above 32.
+   Load a Project saved as 2.0 by the previous image. Fill all 128 objects with
+   fewer than 16 assigned Tracks; further creation/import must refuse
+   without evicting state. Record Project Load/Save time with a full table.
+4. Make a later unassigned snapshot/dependency unavailable and Load. Verify full
+   rollback: old sound identities, PCM, edits, names and Undo remain intact.
+   Repeat with cancellation, low memory and card interruption. Retain partial
+   results and exercise [HV-007](#hv-007--project-save-load-and-recovery) recovery.
+5. Measure worst-case callback/control timing during shared edits, Pool saturation,
+   Project transactions and Sample ownership updates. Exercise both oscillators,
+   full maps and all Tracks; no deadline/capacity claim follows from host results.
+6. Bank import from the Banks page: check the grid, paging, encoder focus and
+   selection on the panel, the Replace preview's Track list and the result
+   text. Add a dense selection
+   with some own slot numbers taken and confirm the moved sounds' slots; force a
+   missing WAV and a memory refusal and verify nothing changed; Replace a slot
+   shared by two Tracks while both hold notes and confirm only those Tracks stop
+   and then play the new sound. Replace complete set from a full Bank with
+   Tracks playing: confirm every Track stops, keeps its slot number and plays
+   the new sound, shared samples are not reloaded, and a card pulled mid-load
+   reports the failed slots. Record foreground service time for a full
+   128-sound import and complete-set replacement.
+7. Resident Program Change ([design](features/bank-persistence.md#midi-program-change-resident-preset-slots-2026-10-07)): with sounds in several
+   Pool slots, send DIN and USB Program Change on routed, Omni and opted-out
+   channels; confirm matching Tracks switch to slot n with no card activity,
+   held notes on unchanged Tracks continue, an empty slot changes nothing and
+   CC0/CC32 are ignored. Measure PC-to-sound latency under load. HIL needs a
+   Pool-slot console readback first (roadmap backlog).
+
+8. Sounds page (backlogged, unrun): on the panel, grid paging and focus; Assign
+   to an empty Track, Replace on a Track with confirmation and Unassign,
+   verifying the Track plays the expected sound; Duplicate; Move to an empty
+   slot and onto an occupied one (swap; Tracks keep their sounds); Copy over an
+   occupied slot after the Replace confirmation; Rename; Remove asks then
+   unassigns its Tracks; New Keys/Kit; Import... into an empty slot from a WXV
+   and an SFZ (no Track changes, the sound appears at that slot); Presets ↔
+   Voices navigation keys; disconnect the link mid-command and confirm the result
+   is reported unconfirmed. (Export selected and Import from one Bank slot moved
+   to the Presets page in Stage 6c: see HV-050h.)
+
+**2026-10-07 smoke (partial):** `35facc78` flashed with `make flash-all`; after a
+Daisy reset (the link did not recover from the flash sequence on its own, the
+known UART peer-restart finding) Project and the Banks page reached ready on
+the panel, read slots and enabled Open and Save as Bank. Steps 6 to 8 remain
+unrun.
+
+**Pass criteria:** Pool lifetime is independent of Track assignment; shared sound
+edits are coherent; failed operations preserve live state; versioned persistence
+restores assigned and unassigned definitions. Audio, physical controls, recovery,
+reboot and capacity acceptance require separate recorded hardware results.
+
+**Blockers:** Identity-addressed Pool commands/UI and independent Instrument
+selection/audition are not exposed yet, so their physical procedures await that
+migration step. Legacy test-card cleanup remains pending: the card is not
+host-mounted and the current console exposes no file-delete operation. A new-format
+Project was created and recalled as recorded below; old Projects are rejected,
+not migrated. Existing HV-034 UART peer restart, SD/DMA recovery findings and
+85.3713%, 86.5040% and 121.8796% callback observations remain unresolved gates.
+
+**2026-10-06 verification — partial:** production ESP32 and Daisy images compile;
+shared 528, Daisy 1080 and ESP32 591 host tests pass (including the late-import
+failure regression). All 98 loader/Project session cases pass AddressSanitizer
+with leak detection (`logs/instrument-pool-asan.log`). Tests cover all 32
+unassigned objects, shared identities, independent Duplicate edits, dirty sound
+retention, stale IDs/revisions, missing unassigned assets and candidate rollback.
+
+Three two-board checks pass (`logs/instrument-pool-persistence-hil-final.xml`,
+`logs/hil-20261007-020304.log`): two imports retain their shared Samples after both
+Tracks are unassigned; quick assignment retains the previous Instrument's
+Samples; Project Save/New/Load restores an unassigned seven-zone Instrument and
+refuses dependency unload while all Tracks remain empty. The new saved fixture
+is `HIL Pool 38616588547994`. This does not establish separate Pool UI, shared
+held-note listening, full-capacity board operation, reboot or recovery acceptance.
+
+The first SRAM Save failed with `SDIO buf=3002c934`, exposing the Project session's
+embedded FatFs window in D2 (`logs/instrument-pool-persistence-hil.xml`). The
+linker now retains that owner in AXI (`s_project_session=2404d2cc`), and the final
+save/load checks above pass with the existing SD/AXI and heap constraints intact.
+The separate Sample Save DMA issue remains open. The `-Og` and `-O2` SRAM profiles
+exceed linked memory/heap limits; the `-Os` functional image fits. Production
+`-O2` compile/placement checks pass, without a new DWT or capacity claim.
+
+The three-check run used Daisy volatile SRAM ELF SHA-256:
+`3305fbfdaa479916740292e301324ac662dddb8e131a6470eec1cc3e4de712f9`.
+
+After formatting and clean staged hooks, the final installed pair passes two
+checks: SFZ import admits and releases a voice, and Project Save/New/Load again
+retains an unassigned seven-zone Instrument (`logs/instrument-pool-installed-pair.xml`,
+`logs/hil-20261007-021019.log`). The second fresh fixture is
+`HIL Pool 39033627457872`; voice admission is not a listening or timing result.
+Installed image SHA-256:
+
+- ESP32 persistent app:
+  `5e9e772a128fddf851ea23c01118a15c5fb9514ae120d9be5dc35317508af2a4`.
+- Daisy volatile `-Os` SRAM ELF:
+  `8255afed0fa40d24488fe397798333229930af5f8a4fb031fa19d1dc3739b62f`.
+
+Daisy persistent QSPI is unchanged. Failed debug build and initial hardware
+transcripts are retained; no memory guard was relaxed.
+
+## HV-049 — Kit steps and the pads × steps grid
+
+**Status:** Pending — Stage 4 of the [Voice/Preset roadmap](voice-preset-roadmap.md)
+is host-tested and builds for both MCUs; none of it has run on the boards.
+**Design:** [sequencer](features/sequencer.md),
+[Pattern management](features/pattern-management.md),
+[inter-MCU protocol](features/inter-mcu-protocol.md#kit-steps-protocol-20).
+**Setup:** Matching protocol-20 images, a kit Voice on one Track and a keyboard
+Voice on another, short distinct samples per pad, audio capture. Existing
+Pattern and Project files are refused; recreate them.
+
+- [ ] **049a — Pads × steps grid:** focus the kit Track on the Sequencer page.
+  The rows read Pad 1-4 with Pads -/+ paging to Pad 16. Touch cells to add
+  and remove kick, snare and hat on one step; they sound together at their
+  own velocities (change one pad's velocity on the VELOCITY tile and hear it
+  alone change). **Pass:** the grid, tiles and sound agree; a keyboard Track
+  keeps the Track rows and Notes page; rebinding a Track between a kit and a
+  keyboard Voice switches the view within about two seconds and loses neither
+  the pads nor the lanes.
+- [ ] **049b — Whole-step retrig and probability:** set retrig and probability
+  on a three-pad step. **Pass:** all pads repeat and drop out together.
+- [ ] **049c — Sixteen pads and the event bound:** fill all sixteen pads of one
+  step, then of several Tracks. **Pass:** no underruns or drops; record how many
+  voices sound (eight render lanes) and which pads are refused.
+- [ ] **049d — Recording:** with a kit Track armed, Step rec and Live rec from
+  the Play-page pads and a MIDI controller (quantize off, step and half-step).
+  **Pass:** the pad bits and velocities land on the played step; Erase clears
+  only the held pads.
+- [ ] **049e — Persistence and refusal:** save and reload a Pattern and a
+  Project with pad steps; try an older Pattern and Project file. **Pass:** pads
+  and velocities round trip; the older files are refused with a clear message.
+- [ ] **049f — Memory:** note Daisy SRAM headroom (about 3 KB above the 16 KiB
+  heap reserve after Stage 4), and load a full 128-Pattern Project with
+  sample memory in use. **Pass:** loading succeeds or fails cleanly with the
+  current session intact.
+
+## HV-050 — Presets: flattened keys, layers, Program Change, Bank 4.0, Project 4.0, the global cursor and mode and tab navigation
+
+**Status:** Pending — Stages 6a-7d of the [Voice/Preset roadmap](voice-preset-roadmap.md)
+are host-tested and builds for both MCUs; none of it has run on the boards.
+**Design:** [track and Voice model](features/track-and-patch-model.md),
+[inter-MCU protocol](features/inter-mcu-protocol.md#preset-pool-protocol-21),
+[Project persistence](features/project-persistence.md).
+**Setup:** Matching protocol-21 images, a keyboard Voice and a kit Voice in the
+Voice Pool, audio capture and a MIDI controller. Existing Projects (3.1 and
+older) are refused; recreate them. Stage 6b adds the Presets page and the Preset
+editor (host-tested, see 050g); steps b-e can use them or send `MSG_PRESET_OP` /
+`MSG_PRESET_EDIT_OP` from the console.
+
+- [ ] **050a — Bridge Assign:** on the Voices page assign a keyboard Voice and
+  a kit Voice to two Tracks. **Pass:** each Track's chip shows the Voice's name,
+  plays as before, the kit Track shows the pad grid, and re-assigning does not
+  grow the Preset count.
+- [ ] **050b — Split and layer:** build a Preset of two refs split at a key,
+  then two refs layered. **Pass:** the split plays one Voice per side; the
+  layer plays both; ref volume, pan and tune and Preset master and transpose are
+  audible and match the values sent.
+- [ ] **050c — Live edits by layer:** with a layered Preset held, edit the
+  filter of one Voice. **Pass:** only that layer's notes move.
+- [ ] **050d — Program Change:** save Presets in slots 1-3 and send Program
+  Change 0-2 to a Program-Change-enabled Track. **Pass:** the Track follows,
+  an empty slot changes nothing, and the old Preset stays in its slot.
+- [ ] **050e — Key capacity and cost:** stack Voices until a Preset flattens to
+  exactly 128 keys, then try one more. **Pass:** the extra ref is refused with
+  an error; the 128-key Preset plays. Record the DWT callback cost of a note no
+  key matches on a 128-key Track (the scan is 128 compact keys), and Daisy SRAM,
+  ITCM and sample-arena headroom.
+- [ ] **050f — Persistence:** save and reload a Project holding multi-ref
+  Presets and Program Change Tracks; try a 3.1 Project. **Pass:** Presets,
+  refs and Track bindings round trip (since Stage 7c through the Project's
+  `sounds.wxb`: see 050k); a Project below 4.0 is refused with a message.
+- [ ] **050g — Preset pages on the panel (Stage 6b):** open Presets from the
+  root softkey (Voices beside it; Project files on Shift) and from the Track
+  page's Assign. On the Presets page create an empty Preset, one from a Voice,
+  duplicate, rename, assign it to a Track that plays another Preset (the key
+  reads Replace on Tn and the detail names what is replaced), unassign, and
+  remove one a Track plays (the detail names the Track). Open Edit: add up to
+  eight Voices through the picker, turn the encoder and E1-E4 on every tile,
+  drag a tile, change type, try to add a ninth Voice and to push a stack past
+  128 keys. Use Edit Voice on layer 2 and edit its filter. **Pass:** nothing is
+  clipped or overlapped at 1280x800 (grid cards, the eight ref rows, the twelve
+  tiles, the encoder strip, the header pill); every refusal is readable on the
+  hint line and the values fall back; the Voice editor header reads "Layer 2:
+  <Voice name>" and the edit moves only that layer's notes; changing the Track
+  returns to the first Voice; EFFECT SEND shows "no FX yet".
+- [ ] **050h — Bank 4.0 save, export and import (Stage 6c, extended in 7c):**
+  with three or more Presets in the pool, two of them sharing a Voice and one
+  Voice used by no Preset, Save as Bank > Whole set from the Presets page and
+  Save as Bank from the Banks grid. **Pass:** each message counts the Presets
+  and Voices saved (the Voice no Preset uses included, none left out); the new
+  Bank opens with the Preset names and types on the grid and the shared Voice
+  appears once (the Bank file is smaller than the sum of its Presets' Voices).
+  Then Export marked with two Presets: **Pass:** only those Presets and the
+  Voices they name are saved and the message counts the Voices left out. On the
+  Banks grid: Add selected over occupied slots
+  moves the Presets that find their number taken and lists them, copies the
+  Voices into free Voice slots and leaves the working Presets, Tracks and a
+  sounding note untouched; a repeat Add copies again. Replace selected names
+  the Tracks on the replaced slots and, after confirming, they keep their
+  Preset slot numbers and play the imported Presets. Replace complete set
+  stops all Tracks and leaves each Track on the same Preset slot number (empty
+  where the Bank has none). Import... on an empty Presets slot places one Bank
+  Preset there. Fill the Voice Pool and then the Preset Pool and import again:
+  each refusal reads as a size report and nothing changes. Add a Bank that has a
+  Voice no Preset names: the result says how many Voices were left behind, and
+  with Shift > Voices: All they come too (Add Voices alone imports only the
+  Voices). Replace complete set brings every Voice, the unnamed ones included.
+  Open a Bank saved by an earlier build (3.0): it is refused with a message.
+  Save copy with WAVs Off and On. **Pass:** audio never underruns during Add; no layout clipping at
+  1280x800 on the grid, its confirmation or the Presets page's new keys. Also
+  record the AXI SRAM headroom and the SDRAM staging a 128-Preset import needs.
+- [ ] **050i — Global cursor, Voice editors and PLAY_STOP (Stage 7a):** the
+  header shows Track, Preset and Voice chips on every page. **Pass:** stepping
+  the Track with TRACK_PREV/TRACK_NEXT moves the Preset and Voice chips to that
+  Track's Preset and its first ref Voice (a Track with no Preset shows only the
+  Track chip); focusing a Preset on the Presets page moves both, selecting a
+  Voice on the Voices page or a ref row in the Preset editor moves only the
+  Voice chip; the chips stay readable beside the seven-tab Voice editor (the
+  Preset chip hides first). The Voice editor (every tab), Key Map, Sample Map,
+  Pad Map, Pad Sound and Tags edit the chip's Voice, including a Voice no Preset
+  plays (nothing audible changes on any Track), and show "Not on Track n - notes
+  play Track n's Preset" when the Voice is not on the current Track; note keys
+  and pads still sound the current Track. Remove a Voice another page has as the
+  cursor: the editor shows "No Voice selected". PLAY_STOP starts and stops the
+  sequencer from the Sample, Voice and Settings pages, its LED follows the
+  transport, no page reacts to the key. (REC became global in Stage 7b: 050j.)
+- [ ] **050j — Global REC and Track setup (Stage 7b; navigation moved to
+  050l):** REC, from the Sample, Mixer and Voice pages, arms live recording on
+  the current Track (a note held on that Track while the transport plays records
+  into its row), its LED lights on every page while armed, and a second press
+  disarms; REC does nothing while a Song plays or the link is down, and does not
+  start sampling. **Pass:** Sequence -> Tracks holds the Track grid, Preset
+  assignment, MIDI input, Program Change and Polyphony only, with no level, pan
+  or mute; those work on Play -> Mixer. Voice -> Voices -> Import -> From file
+  imports a Voice file. The Voice editor has no Browse button. Cards and labels
+  are readable and untruncated at 1280x800 on the panel.
+- [ ] **050k — Project 4.0: sounds in the Project folder, Save / Discard /
+  Cancel (Stage 7c):** with Voices and Presets in the pools, Tracks bound,
+  a Pattern, a Song, a Scene and a sample edit, Save as a new Project name.
+  **Pass:** the card holds `<name>.wxp` and `<name>/sounds.wxb` (inspect on a
+  PC: the Bank opens on the Banks grid after being copied to the Banks folder
+  and lists every Preset and Voice, including a Voice no Preset names); Save as
+  the same name again is refused as existing. New: **Pass:** the Tracks are
+  unbound, Patterns, Songs and Scenes are empty and the Voices and Presets are
+  still there. Load the Project. **Pass:** the Pools hold the saved Voices and
+  Presets at their slot numbers, every Track plays the Preset slot it was saved
+  on, the sample edit, mixer, tempo, Pattern, Song and Scene return, and the
+  Project line reads clean. Load a Project with a different sound set while a
+  large set is resident. **Pass:** it completes without needing both sets
+  resident, or refuses with a size report before anything changes. Edit a
+  Voice, then press Load and again New. **Pass:** each asks Save / Discard /
+  Cancel naming sound changes; Cancel changes nothing, Discard replaces, Save
+  writes the Project in place first and then loads. Edit a Pattern step, the
+  mixer, a Track's MIDI input, tempo and a Scene in turn. **Pass:** each marks
+  the Project as having unsaved sequence changes. Start from New and Save with
+  no name. **Pass:** it asks for one. Failure cases (each leaves the session
+  and the previous Project as they were, with a plain message): remove
+  `sounds.wxb` and Load; replace it with a Bank saved by the earlier build;
+  remove a Voice's WAV and Load; pull the card or fill it during a Save and
+  during a Save over an existing Project (the previous `.wxp` and `sounds.wxb`
+  both load afterwards). Record the time of a Save and a Load of a full pool,
+  audio underruns during Save, and the SDRAM headroom during a Load (the
+  Bank owner's candidate plus the 7.30 MiB Project document).
+- [ ] **050l — Mode and tab navigation panel checks (Stage 7d):** the six
+  mode keys, TAB_PREV/TAB_NEXT, EDIT, the header strip and the Back icon on
+  the panel. **Pass:** each mode key opens its mode at the tab last used there,
+  pressing the lit key again goes to the mode's first tab and drops any pushed
+  sub-page, and exactly the open mode's LED is lit. TAB_PREV and TAB_NEXT step
+  the tabs and wrap at both ends, and do nothing on a pushed sub-page. Tapping
+  a chip selects its tab; on Voice (nine tabs) the strip scrolls by touch and
+  keeps the current tab in view, and the Track and Voice cursor chips stay
+  visible. The Back icon (dimmed at a mode's root) and the BACK key pop a
+  sub-page (picker, dialog, editor opened from a list) and never leave the
+  mode; a page with an in-flight edit refuses both Back and the tab keys. No
+  page shows a Back softkey. EDIT: on each list tab (Sample -> Samples Memory
+  view, Voice -> Voices, Preset -> Presets, Sequence -> Patterns and Songs) it
+  jumps to the editor tab for the focused item, and its LED is lit exactly
+  where that works (unlit on Preset -> Banks, Sample -> Samples Card view and
+  Sequence -> Steps); on Play tabs it opens Preset -> Edit for the Track's
+  Preset and is unlit when the Track plays none. Encoder Select does the same
+  on those lists, except that Presets in Export mode and Banks still toggle
+  their mark. Sample -> Samples: the Memory/Card toggle (SOFT1) keeps its view
+  across tab and mode changes, resident files carry the dot in Card view, and
+  an unsaved take is badged in Memory view. Play -> Mixer: Store, Recall,
+  Slot -, Slot +, Clear on the Shift row, the second encoder steps the slot,
+  and Store over an occupied slot and Clear each ask for a second press.
+  The matrix positions of TAB_PREV, TAB_NEXT, EDIT and the six mode keys, and
+  the LED channel of EDIT, are provisional:
+  verify each against the panel and correct the key-map table and LED channel
+  in `hardware_config.h`. Record any touch target on the strip or Back icon
+  that is hard to hit.
+  **Stage 7e additions (main menu and Home):** the device boots onto the
+  main menu with all six mode LEDs dark; each of the six cards opens its mode at
+  the tab last used there (check by leaving a mode on a non-first tab, going
+  Home, and touching its card). The Home icon, left of Back, opens the main menu
+  from a mode root and from a pushed sub-page (the sub-page is dropped), and is
+  dimmed on the main menu. Back, by icon and by the BACK key, pops a sub-page,
+  then at a mode's root goes Home, and does nothing on the main menu; Back is
+  dimmed only there. A page with an in-flight edit refuses Home as it refuses
+  Back. On the panel, check that the 52 px Home and Back icons are easy to hit
+  beside the Shift chip, and that Voice (nine tabs) still shows the Track and
+  Voice chips with the strip scrolling.
+- [ ] **050m — Clear all sounds (Stage 8a):** with Voices and Presets in the pools,
+  Tracks bound and a sample edit not yet saved, open Preset -> Banks, press Shift and
+  **Clear all...**. **Pass:** a confirmation names the Voice and Preset counts and the
+  Tracks that go silent, offers Save as Bank... / Clear / Cancel, and uses the
+  destructive style on Clear; the Back icon and BACK key behave as on any dialog and
+  there is no Back softkey. Cancel changes nothing. Hold a note on Track 1 (or run the
+  sequencer), then Clear. **Pass:** the note stops without a hang or click beyond the
+  usual note-off, every Track is silent and reads unbound on Sequence -> Tracks, the
+  Voices and Presets tabs are empty, the cursor chips drop the Preset and Voice, loaded
+  samples remain on Sample -> Samples (unload each explicitly), the Project line reads
+  as having unsaved changes, and playing the pads or MIDI input makes no sound.
+  Save as Bank... from the dialog, name it, and confirm the new Bank holds the set and
+  the pools are cleared only after the write finished; with the card full or removed,
+  **Pass:** nothing is cleared. Save the Project, then open the dialog again.
+  **Pass:** it offers Clear / Cancel only. Press Clear during a Bank import and a
+  Project save. **Pass:** it is refused as busy and nothing changes. Record the time to
+  clear a full pool and any audible artefact. HIL: `tests/hil/test_clear_sounds.py`
+  (not run on the bench until this step).
+- [ ] **050n — ROM waveforms and the Init sounds (Stage 8b):** reset the Daisy and
+  look at the header. **Pass:** it reads `T1 | P1 Init Saw | V1 Init Saw`; the Voices
+  and Presets pages list Init Saw, Init Square, Init Triangle and Init Sine in slots 1
+  to 4; Sequence -> Tracks shows only Track 1 bound; the Project line reads as having no
+  unsaved changes; and a key on the Play keys makes a plain saw. **Listening check
+  (alias-free sweep):** for each of the four Presets in turn, bind it to a Track and
+  play (or sequence) a slow chromatic sweep from the lowest to the highest key, on the
+  keyboard and by MIDI. **Pass:** the pitch is steady and in tune (A4 reads 440 Hz on a
+  tuner or spectrum), each octave boundary steps without a click or a level jump larger
+  than a few dB (the tables are peak-normalised, so the saw and square body level
+  differs a little between zones), and no inharmonic tone folds down as the pitch
+  rises (compare a spectrum of the top two octaves; the top zones are nearly pure
+  sines by design). Then Clear all sounds: **Pass:** the Tracks fall silent and
+  Sample -> Samples still lists the 34 `rom:` samples, unowned, each of which Unload
+  removes; Bank import or a Project load of Init-sound files brings them back with no
+  card file for them. On Sample Edit open a `rom:` sample. **Pass:** Save is dimmed with
+  "ROM waveform is read-only", Save As writes a WAV to the card, and Audition says it
+  cannot open the file (known limitation). Record the Sample Manager's rate column (it
+  reads 56.3 kHz), the boot-time ROM line in the Daisy log (5.1 ms measured) and the
+  DWT cost of a note from the top zone against one from the bottom zone. HIL:
+  `tests/hil/test_rom_waveforms.py` passes on the bench (2026-10-10); the listening
+  and panel parts above are open.

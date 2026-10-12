@@ -25,7 +25,7 @@
 // 1 + 0.5 k against the passband loss a ladder's global feedback causes,
 // the same compensation DaisySP's model applies.
 //
-// HAL-free: plain float arithmetic, host-testable. Lives inside Voice, so it
+// HAL-free: plain float arithmetic, host-testable. Lives inside VoiceInstance, so it
 // inherits VoiceManager's DTCM placement.
 
 #include "fast_tan.hpp"

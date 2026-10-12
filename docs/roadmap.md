@@ -1,12 +1,15 @@
 # WaveX Implementation Roadmap
 
 **Status:** Canonical implementation order. **Current phase:** Phase 2.
-**Last updated:** 2026-10-02.
+**Last updated:** 2026-10-08.
 
 This document tracks remaining implementation, open decisions and phase gates.
 Completed work belongs in [CHANGELOG.md](../CHANGELOG.md) and git history;
 bench procedures and results belong in [hardware-validation.md](hardware-validation.md).
 Code-complete features stay open there until their physical checks pass.
+
+**Active re-architecture:** the [Voice / Preset roadmap](voice-preset-roadmap.md)
+(2026-10-08) replaces the Instrument model with Sample → Voice → Preset → Track.
 
 **Remaining phase gates:** close recording/arpeggiator and global-LFO/held-lock physical
 acceptance (HV-030–HV-032), resolve callback capacity and SD recovery, and finish
@@ -129,7 +132,7 @@ Complete wiring and physical acceptance using
 - **HV-018:** 8-DSI-TOUCH-A display startup, touch coordinates, brightness,
   wake and rendering under load.
 
-**Gate (2.P):** from the panel alone, jump to Instrument, change cutoff with a
+**Gate (2.P):** from the panel alone, jump to Voice, change cutoff with a
 pot and hear it, latch Shift and fire a shifted softkey, then BACK out, with
 correct LEDs throughout. DIN/USB MIDI notes sound; host and HIL tests pass.
 
@@ -138,14 +141,14 @@ panel; remain MIDI-clock-synced to a DAW for ten minutes without audible drift.
 
 ## Phase 2.5 — Sampler instrument layer
 
-Continue from the [Track/Instrument/Bank model](features/track-and-patch-model.md),
+Continue from the [Track/Voice/Bank model](features/track-and-patch-model.md),
 subject to the callback checkpoint:
 
 1. **Polyphony validation (HV-019).** Complete audible-steal/retrigger,
    physical MIDI latency and extended final-image pressure checks. The short
    Mono-fallback screen reached 69.5417%, leaving little room below the
    continuation threshold. Per-pad policy refinements remain proposed; see the
-   [allocation model](features/project-menu-and-voice-model.md#instrument-and-kit-allocation-policy).
+   [allocation model](features/project-menu-and-voice-model.md#voice-and-kit-allocation-policy).
 2. **Melodic validation (HV-024).** Complete the
    [melodic hardware gate](hardware-validation.md#hv-024--melodic-sequencing),
    including physical MIDI, listening and the recorded progression soak.
@@ -165,22 +168,92 @@ subject to the callback checkpoint:
    inspect the demonstrated TX-signal/SD coupling electrically. Preserve the
    failing write shape and verify electrical behavior under the same load;
    passing isolated/silent-callback probes do not close loaded SD acceptance.
+   Inspect the card read-only and resolve fresh-boot Voice/Pattern persistence
+   failures (HV-001k), then restore a green full HIL run. The user's
+   [2026-10-11 exception](branch-integration-20261011.md) permits local branch
+   integration while this storage/HIL work remains open; physical and release
+   acceptance remain deferred.
    Complete arpeggiator physical MIDI-clock alignment, generated
    note recording, persistence and pressure checks (HV-031). Add admission-controlled concurrent
    streamed voices; the current SD/ring path is singleton-only.
-5. **Instrument browsing acceptance.** Validate tag editing, saved WXI filtering,
+5. **Voice browsing acceptance.** Validate tag editing, saved WXI filtering,
    pagination, visible Browse navigation from every editor tab and storage-error
    recovery in [HV-033](hardware-validation.md#hv-033--instrument-tags-and-filtering).
-   Design reversible scroll-and-try Instrument preview with explicit Use/Cancel,
+   Design reversible scroll-and-try Voice preview with explicit Use/Cancel,
    preserved original sound/unsaved edits and unchanged Track routing/mix/notes;
    this is separate from the existing confirmed Load flow and subject to capacity
    and storage gates.
 
-**Gate:** from power-on, hear a card sample on the Keys in four taps; build and
-save a 16-pad kit and a multisampled keyboard Instrument; load a Bank and recall
-a slot with MIDI Program Change; record a chord progression and arp over a
+6. **Sample-map authoring acceptance.** Complete no-Shift touch/encoder/keypad,
+   ordered selection across Pool pages, stopped/failed batch feedback, map-mode
+   conversion, WXI/Project recall and listening checks in
+   [HV-047](hardware-validation.md#hv-047--sample-map-authoring-without-shift).
+   (The oscillator-2 part of this item is void: Stage 1 of the Voice/Preset roadmap removed the second oscillator.) Add card/folder selection and useful
+   pitch/root suggestions without conflating import with assignment.
+
+7. **Project Instrument Pool migration (authorized 2026-10-05) — superseded
+   2026-10-08** by the [Voice / Preset re-architecture](voice-preset-roadmap.md)
+   on `feature/voice-preset`. Do not start the remaining steps below; the
+   re-architecture reuses the Pool infrastructure that already landed and
+   re-scopes HV-048 as its stages land. Original plan, for reference: follow
+   [architecture §5.3](architecture.md#53-musical-ownership-hierarchy-target-design-revised-2026-10-08)
+   on `feature/instrument-pool`, in independently buildable steps:
+   - Add centralized identity-addressed commands and round-trip coverage before
+     exposing Pool selection and editing in the frontend. Track playback consumes
+     prepared snapshots; linked editing and Duplicate retain independent Track policy.
+   - Recover direct-SWD `-Og`/`-O2` build headroom without relaxing linked heap,
+     stack or SD/AXI constraints; keep `-Os` functional checks separate from
+     production timing acceptance. On 2026-10-06 the default `daisy-debug-build`
+     image already failed its "AXI heap reserve must remain >= 16 KiB" link check
+     at `3ee0632a` (SRAM 483,544 of 480 KB); moving Voice undo points to
+     SDRAM reduced that to 477,912 bytes, still short of the reserve.
+   - Qualify Project 2.1 save/load (and 2.0 reads), unassigned/shared Voice retention,
+     missing-dependency rollback and test-card replacement of incompatible Projects
+     in [HV-048](hardware-validation.md#hv-048--instrument-pool-and-project-20).
+   - Expose Project Voices / Files / Banks / New, separate editor selection,
+     the Voice's Sample map, direct Pool assignment and explicit Assign/Unassign.
+     Keep quick sample-to-sound creation explicit. Add multiple/folder sample import
+     and ordered assignment to pads without a scratch Track.
+   - Add bounded Voice audition without borrowing a Track, then qualify
+     linked editing, unassign/reassign, Project reboot/recovery and the full
+     16-pad/multisample flow. Sample-only import physical acceptance is
+     [HV-046](hardware-validation.md#hv-046--sample-pool-import-without-track-assignment).
+   - **Numbered Pool slots and Bank import.** Remaining steps of the
+     [slot, Bank and Program Change decisions](architecture.md#numbered-pool-slots-bank-load-and-program-change-decided-2026-10-06)
+     (rationale in the [groovebox survey](research/groovebox-sound-organization.md)
+     and the [sounds, sets and memory study](research/sounds-sets-memory.md)):
+     1. **Pool slot view (UI v3).** The Sounds page is in, as documented in
+        [ui-architecture.md § Sounds](ui-architecture.md#sounds-ui-v3-2026-10-07);
+        backend and wire commands are in
+        ([`MSG_POOL_*`](features/inter-mcu-protocol.md#voice-pool-slot-commands),
+        protocol 14), as is Import... into an empty slot from a WXI, SFZ or
+        one Bank slot (protocol 15); panel acceptance is HV-048 step 8.
+     2. **Project Load: preflight, confirm, replace (decided 2026-10-07).**
+        Load currently stages a complete candidate set beside the live one, so
+        at 128 slots it needs room for both. Preflight the new Project against
+        memory as if the current set were released (explicit pins and unsaved
+        takes stay) and refuse with a size report if it will not fit. After the
+        unsaved-work confirmation, stop all Tracks, release the current set and
+        load the new one. A late card or decode failure leaves the failed
+        Voices empty and the Project dirty; HV-048 step 4's full-rollback
+        criterion changes when this lands.
+     Open concerns, unmeasured: Project and Bank candidates each stage a full
+     546 KiB Pool from the sample arena, and whole-Pool copies at commit move
+     the same amount in the foreground; Replace selected slots keeps the old
+     and new samples of those slots resident together until commit; full-Bank
+     load time and foreground stalls; a dense Bank can exceed the 1,024
+     distinct-sample limit or the 60 MiB arena and will be refused. Every
+     Bank document read rescans the whole Bank index, and Replace complete set
+     reads each document twice (probe, then load), so a full Bank costs 256
+     index scans (about 5 million host pumps in the 128-slot test); see
+     *Bank load optimization* in the backlog.
+
+**Gate:** import a card sample without changing any Track, create and audition
+an unassigned Voice, then assign it explicitly and hear it on the Keys; build and
+save a 16-pad kit and a multisampled keyboard Voice; load a full Bank into
+the Pool and switch a Track's slot with MIDI Program Change; record a chord progression and arp over a
 p-locked drum pattern; complete a one-hour zero-underrun soak with both
-oscillators active at `WAVEX_NUM_VOICES`.
+oscillators active at `WAVEX_NUM_VOICE_INSTANCES`.
 
 ## Phase 4 — Offline editing and mangling
 
@@ -253,8 +326,8 @@ playback remains uninterrupted.
 it owns bench procedures, blockers, image identities and results. The Phase 2
 gate above remains open until its linked checks pass. In particular, the new
 brightness, browser and portable Bank checks remain in HV-018c, HV-034 and
-HV-038; full-Bank recovery and Instrument portable saves remain in HV-016 and
-HV-036. Project-wide MIDI Bank Select remains in HV-037.
+HV-038; full-Bank recovery and Voice portable saves remain in HV-016 and
+HV-036. Resident Program Change acceptance is HV-048 step 7.
 
 ### Composition and performance workflows
 
@@ -297,6 +370,13 @@ Resolve the [workflow gaps](architecture-notes.md#workflow-coverage-and-remainin
 within their owning phases: sample-versus-Zone editing, reference-aware actions,
 portable collections/missing-asset repair, bounded undo and record/arrangement
 behavior. New voice features require ownership and callback-budget decisions.
+
+### Startup Project — proposed
+
+An optional setting to load a chosen Project, with its `sounds.wxb`, from the
+card at boot instead of an empty session. Proposed with the main menu (Voice/Preset
+roadmap decision 21); not decided. See the
+[Voice/Preset roadmap](voice-preset-roadmap.md#deferred).
 
 ### Oscillator drift — unscheduled
 
@@ -365,6 +445,8 @@ and experiment evidence live in the [changelog](../CHANGELOG.md),
   allocator reclamation and stable callback-visible pointers. Preserve the
   64 KiB stack reservation and >=16 KiB linked heap reserve; the SRAM
   debug profile retains separate physical qualification below.
+  Correct its remaining SampleFileJob FIL/write-buffer DMA placement within
+  that budget before SRAM-debug Save/Save As acceptance (HV-016k).
   Resolve the selected HIL Bank Save copy / Project navigation failures and
   the non-isolated render/Undo release failure recorded in HV-016o; standalone
   render/Undo passes do not close the combined-workflow gate.
@@ -372,6 +454,8 @@ and experiment evidence live in the [changelog](../CHANGELOG.md),
   FS/HS class reconfiguration and unavailable/saturated optional trace. Retain
   the dropped-console-byte setup failures from the selected DP-004/DP-007
   screens; successful retries do not establish loss-free operation.
+  Complete HV-021a capture integrity through the checked firmware writer,
+  including bridge/native capture, reader-pause and reconnect checks.
 - **UART interruption — HV-034:** measure full-size RX bursts and the complete
   IRQ-disabled interval, ISR-entry delay and end-to-output completion. The
   measured short handoff body does not qualify those larger intervals.
@@ -380,7 +464,7 @@ and experiment evidence live in the [changelog](../CHANGELOG.md),
   with physical MIDI, SD and recording. Preserve sample-offset ordering,
   release/Stop behavior and sub-block modulation; extend coherent profiler
   captures to independent output, listening and the required one-hour soak.
-- **Resident capacity — HV-016o/HV-042:** extend the selected real Kit/Instrument
+- **Resident capacity — HV-016o/HV-042:** extend the selected real Kit/Voice
   allocation comparison to constrained/fragmented memory, cancellation,
   recovery and active USB import. Size distributions include non-PCM runtime
   allocations; compare against the identified idle reservation. Reopen a PCM
@@ -396,6 +480,24 @@ while callback/ISR allocation, blocking work and DMA in DTCM remain prohibited.
 
 ### Performance, build, and transport
 
+- **Pattern publication without a callback copy:** a whole-Pattern commit (launch, Song
+  transition, `ReplacePattern`) copies the 56 KiB pending Pattern inside the audio
+  callback: about 63,500 cycles, 13% of a 480,000-cycle Daisy block, per launch
+  ([callback log](callback-performance-log.md#2026-10-11--whole-pattern-swap-cost);
+  rerun with `scripts/bench_pattern_swap.py`). Publish the committed Pattern by pointer
+  swap (a double-buffered active Pattern) so a launch costs a pointer exchange; ordinary
+  edits keep their dirty-row and dirty-step commits. The sequencer is shared with the
+  RT1176 backend, so the saving carries over. This is a real-time design change: design
+  it first, then host tests, `seq_commit` remeasured on the detail-profiling image and
+  the HIL sequencer suite.
+- **ESP32 rendering on two draw units:** LVGL draws in software on one unit
+  (`CONFIG_LV_DRAW_SW_DRAW_UNIT_CNT=1`, no PPA, no IRAM placement). A full Voices or
+  Presets grid frame takes about 118 ms, and navigation to first frame is 200-290 ms on
+  the heavy pages. Try two draw units (needs LVGL's OS layer so the second unit runs on
+  the other P4 core), measured with `scripts/bench_page_switch.py` on the UI-profile
+  image. Then evaluate IRAM placement of the hot draw and layout paths and, separately,
+  one bounded PPA retry (`display_manager.cpp` records the earlier cache-coherency
+  trouble).
 - **UI responsiveness:** profile Settings, Project/Track, Pad Map, Pad Sound and
   Sample Edit when changing them, including encoder/touch bursts and loading.
   Existing measurements are in [UI latency notes](ui-latency-notes.md).
@@ -513,11 +615,11 @@ read failures at HV-023 before claiming recovery acceptance.
 
 ### Memory and image size
 
-- Validate the foreground WXI SDRAM reservation through cold boot, Instrument
+- Validate the foreground WXI SDRAM reservation through cold boot, Voice
   save/load, Bank and Project workflows (HV-016k). Use current map files for
   headroom, not old SRAM percentages.
-- Qualify the repaired `-Og` SRAM-debug profile through cold boot, debugger
-  halt/resume, Instrument/Bank/Project persistence and failed SDRAM bring-up
+- Restore `-Og` SRAM-debug build headroom, then qualify cold boot, debugger
+  halt/resume, Voice/Bank/Project persistence and failed SDRAM bring-up
   (HV-016k). Keep debugger timing separate from QSPI capacity/soak evidence.
 - Consider gating USB CDC logging only after field logging through the UART
   bridge is confirmed. Removing unused USB host IRQ linkage requires a justified
@@ -544,7 +646,7 @@ read failures at HV-023 before claiming recovery acceptance.
 - [ ] Check the UI v2 chrome on the panel: seven header tab chips beside the
   Settings/Diagnostics titles, the context line yielding to a status pill,
   softkey role colours under RGB565, and the Graphite palette's contrast.
-- Move the Instrument and Play tab bars into the header
+- Move the Voice and Play tab bars into the header
   (`tabGroupCreate(parent, TabBar::Header)`) once eight stage chips fit beside
   their context line; compare page-entry RENDER cost before and after.
 - [ ] Visual pass over the UI v2 pages not yet captured on the panel: Pad Map,
@@ -572,16 +674,56 @@ read failures at HV-023 before claiming recovery acceptance.
 
 ### Samples, instruments, and browsing
 
+- **Groovebox survey proposals (2026-10-07, undecided).** From the
+  [survey](research/groovebox-sound-organization.md): Program Change on a
+  global auto channel selecting a Pattern; opening a Project whose samples do
+  not all fit with missing samples flagged instead of refusing; per-step sound
+  locks drawn from the Pool; "Make unique" for a shared sound; pad settings
+  (choke, output, note) kept separate from pad content. Purge-unused was
+  recommended and declined by the user. Each needs a user decision first.
+- **HIL coverage for resident Program Change** needs a Daisy console readback of
+  Pool slots (slot, identity, name) so tests can address slots; the earlier
+  card-recall block was removed from `test_bank_files.py` (2026-10-07).
+- **Bank HIL after the Recall/Preload retirement (2026-10-07).**
+  `test_bank_files.py` now imports with the Banks page's Add selected; those
+  steps are unrun on hardware (HV-016). Its cold-PCM admission step was dropped
+  because imported sounds own their samples and cannot be unloaded; restore it
+  once the Pool can delete a sound.
+- **Bank load optimization (2026-10-07, not started).** Every
+  `BankFileJob::ReadInstrument` reopens the `.wxb` and rescans its whole index
+  before seeking to one slot, and Bank import reads each selected document
+  twice (preflight probe, then load), so Replace complete set on a full Bank
+  costs 256 index scans plus 256 document decodes. Candidates: keep the file
+  open with its validated index for the life of one job and seek straight to
+  each slot (re-checking only size/identity); have the preflight collect only
+  zone paths (or retain the decoded documents in sample-arena scratch when they
+  fit) so the load pass does not decode again; read each distinct WAV header
+  once across both passes. Measure the current full-Bank time on hardware
+  first (HV-048 step 6) so the gain is known.
+- **Sounds, sets and memory study follow-ups (2026-10-07, undecided).** From the
+  [study](research/sounds-sets-memory.md):
+  - A named **Setup** that recalls each Track's Voice choice (and chosen
+    MIDI/mix/arp/allocation fields), separate from mixer-only Scenes so old
+    Scenes never start changing sounds.
+  - **Sample identity:** Samples are deduplicated by card path today, so a
+    library WAV edited on the card can silently change a saved Project. Consider
+    content identity or Project-managed immutable copies.
+  - **Safe cleanup variants** distinct from removing sounds: free audition
+    cache, and remove samples no working Voice references. Never drop
+    zones or layers because the sequencer did not play them. The user declined
+    purge on 2026-10-06; these need a fresh decision.
+  - Destructive sample edits on shared audio need an explicit "new sample"
+    versus "replace for every user" choice.
 - Reproduce non-frame-aligned WAV data artifacts with a minimal fixture; identify
   the parser/stream fault before changing offsets.
 - Define reference-aware rename/delete/reorder behavior and protocol.
-- **Instrument "save with samples" progress:** the copy reports only its final
-  outcome through `MSG_INST_ZONE_SYNC`, so a multi-megabyte save looks busy
+- **Voice "save with samples" progress:** the copy reports only its final
+  outcome through `MSG_VOICE_ZONE_SYNC`, so a multi-megabyte save looks busy
   with no progress until it finishes. Save duration has not been measured: the
   whole four-test HIL file, including a 2.7 MB copy, ran in 5.85 s (HV-036).
   Not urgent while the frontend has no control for the flag. Revisit when that
   control is built, or if 036c measures saves long enough to need a progress
-  bar. Options: reuse `MSG_INST_STATUS` progress fields, or add bytes copied
+  bar. Options: reuse `MSG_VOICE_STATUS` progress fields, or add bytes copied
   to the zone-sync reply.
 - **Wavetable source, after 2.5:** follow [oscillator-sources.md](features/oscillator-sources.md).
   Resolve import metadata, cycle/frame limits, interpolation/anti-aliasing,

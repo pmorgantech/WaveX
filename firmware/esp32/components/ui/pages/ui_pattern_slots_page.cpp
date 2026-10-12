@@ -29,7 +29,7 @@ void label(lv_obj_t* obj, const char* value) {
 const char* errorText(uint8_t error) {
     switch (error) {
         case SEQ_SLOT_OK:
-            return "Done. Use Project Save copy to save all Pattern slots to the card.";
+            return "Done. Use Project Save to save all Pattern slots to the card.";
         case SEQ_SLOT_BUSY:
             return "Another operation is busy. Wait and try again.";
         case SEQ_SLOT_BAD_NAME:
@@ -165,8 +165,15 @@ void UIPatternSlotsPage::service() {
         status_ = received;
         valid_ = true;
         if (pending_id_ && received.completed_request_id == pending_id_) {
+            const bool open_steps = edit_after_ == pending_id_ && received.error == SEQ_SLOT_OK;
             pending_id_ = 0;
             std::snprintf(message_, sizeof(message_), "%s", errorText(received.error));
+            edit_after_ = 0;
+            if (open_steps) {
+                // EDIT selected this Pattern as the working one: now edit its steps.
+                UINavigator::instance().openModeTab(UiMode::Sequence, modetab::kSequenceSteps);
+                return;
+            }
         }
     }
     if (valid_ && static_cast<uint32_t>(lv_tick_get() - received_at_) >= 1500)
@@ -232,8 +239,8 @@ void UIPatternSlotsPage::render() {
         char queued[192];
         std::snprintf(queued,
                       sizeof(queued),
-                      "Pattern %u queued for the next loop. Back returns to the grid; Stop "
-                      "cancels. Create / Copy / Rename require stopped playback.",
+                      "Pattern %u queued for the next loop. Stop cancels it. "
+                      "Create / Copy / Rename require stopped playback.",
                       status_.queued_pattern + 1);
         label(hint_, queued);
     } else
@@ -262,7 +269,6 @@ std::array<Softkey, NUM_SOFTKEYS> UIPatternSlotsPage::getSoftkeys() {
             "Confirm", [this] { nameSheetConfirm(sheet_); }, true, "", false, SoftkeyRole::Primary};
         return keys;
     }
-    keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
     keys[1] = {"Create",
                [this] { send(SEQ_SLOT_CREATE); },
                ready() && !status_.used,
@@ -289,18 +295,35 @@ std::array<Softkey, NUM_SOFTKEYS> UIPatternSlotsPage::getShiftedSoftkeys() {
     if (sheet_.open())
         return getSoftkeys();
     std::array<Softkey, NUM_SOFTKEYS> keys{};
-    keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
-    keys[1] = {"Songs",
-               [] { UINavigator::instance().push(createSongPage()); },
-               alive_,
-               "Audio engine disconnected"};
+    keys[1] = {
+        "Songs",
+        [] { UINavigator::instance().openModeTab(UiMode::Sequence, modetab::kSequenceSongs); },
+        alive_,
+        "Audio engine disconnected"};
     return keys;
+}
+// EDIT: the focused Pattern becomes the working one (SEQ_SLOT_SELECT installs it now,
+// unlike Launch, which waits for the next loop) and Sequence -> Steps opens on it. The
+// working Pattern itself goes straight to Steps.
+bool UIPatternSlotsPage::canEdit() const {
+    return !sheet_.open() && ready() && status_.used;
+}
+bool UIPatternSlotsPage::onEdit() {
+    if (!canEdit())
+        return false;
+    if (slot_ == status_.active_pattern)
+        return UINavigator::instance().openModeTab(UiMode::Sequence, modetab::kSequenceSteps);
+    send(SEQ_SLOT_SELECT);
+    edit_after_ = pending_id_;
+    return pending_id_ != 0;
 }
 void UIPatternSlotsPage::onInput(const InputEvent& event) {
     if (sheet_.open())
         return;
     if (event.type == InputType::EncoderLeft || event.type == InputType::EncoderRight)
         move(event.steps());
+    else if (event.isSelect())
+        onEdit();
     else
         UIPage::onInput(event);
 }

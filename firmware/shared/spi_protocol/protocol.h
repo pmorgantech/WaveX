@@ -5,10 +5,11 @@
 #include <stdint.h>
 
 #include "audio/arp_config.hpp"
-#include "audio/instrument_tags.hpp"
 #include "audio/lfo_config.hpp"
 #include "audio/note_policy.hpp"
+#include "audio/preset.hpp"
 #include "audio/sample_playback.hpp"
+#include "audio/voice_tags.hpp"
 #include <cstring>
 
 namespace WaveX {
@@ -24,12 +25,130 @@ namespace Protocol {
 // id (`sample_id`, was the one-byte `slot`); id 0 no longer means "newest".
 // MSG_PREVIEW_REQ (0x0A) / MSG_WAVE_CHUNK (0x11) retired.
 // 4: envelope payloads use signed 8-bit extrema and an explicit encoding tag.
-// 5: InstOpMessage appends explicit pad index, choke and Sample Pool id fields.
+// 5: VoiceOpMessage appends explicit pad index, choke and Sample Pool id fields.
 // 7: sample reserved bytes now carry loop_crossfade_ms (0..20); stereo seam requests.
 // 8: sample edit/seam requests append the playback channel mode.
-// 9: Instrument tag edits/readback and tagged Instrument browse filters.
+// 9: Voice tag edits/readback and tagged Voice browse filters.
 // 11: sample metadata, edits and waveform traffic carry a backend boot identity.
-static const uint32_t PROTOCOL_VERSION = 12;
+// 13: map mode conversion and oscillator-addressed pads; explicit sample/range assignment.
+// 14: MSG_BANK_IMPORT copies selected Bank slots into the Voice Pool;
+//     Bank status gains the import ops and BANK_POOL_FULL; MSG_BANK_IMPORT_RESULT
+//     reports each selected sound's destination slot; MSG_BANK_EXPORT saves
+//     Voice Pool slots as a new Bank; TrackBindingMessage appends pool_slot;
+//     Program Change selects resident Pool slots and the Bank Select map
+//     (MSG_BANK_MAP_OP/STATUS) is retired, as are Bank recall into a Track and
+//     Preload (BankOpMessage ops 6 and 7, values reserved). MSG_POOL_PAGE_REQ/
+//     MSG_POOL_PAGE read Voice Pool slots and MSG_POOL_OP/MSG_POOL_STATUS
+//     assign, duplicate, move, rename, remove and create sounds by slot.
+// 15: VOICE_OP_FLAG_POOL_SLOT loads a WXV/SFZ into a chosen or first free Pool
+//     slot without a Track; BankImportMessage::destination places a single
+//     Add selection at a chosen Pool slot.
+// 16: one oscillator per Voice. Sample process, pad map, oscillator and key
+//     map messages lose their oscillator index; VoiceOscSettings loses `mix`;
+//     VOICE_OSC_COPY_EMPTY and the Osc 2 pitch / Osc mix modulation destinations
+//     are retired (ids 7 and 8 stay reserved).
+// 17: Instrument renamed Voice. MSG_INST_* became MSG_VOICE_*, INST_* became
+//     VOICE_*; numeric ids and layouts are unchanged, but both MCUs must be
+//     built from the renamed headers.
+// 18: Stage 3 of the Voice/Preset roadmap. Kit pads moved to the General MIDI
+//     drum range: VOICE_PAD_FIRST_NOTE is 36 (was 60), so pad notes in
+//     NoteMessage, sequencer steps and VoicePadState change meaning. The
+//     default drum Step note follows it. Stored WXV/Bank/Project files were
+//     reset to new versions; no wire layout changed.
+// 19: Stage 5 of the Voice/Preset roadmap. Per-pad allocation: the pad sound op
+//     gains PAD_SOUND_LIMIT / STEAL / PROTECT and VoicePadSoundSyncMessage
+//     appends pad_limit, steal_group and protect (24 -> 27 B). The stored WXV
+//     version moves to 2.1 with the same three zone fields.
+// 20: Stage 4 of the Voice/Preset roadmap. A drum step is a 16-bit pad mask
+//     plus one velocity per pad. SEQ_OP_SET_PAD replaces SEQ_OP_SET_STEP_NOTE
+//     (11); SEQ_OP_SET_MELODIC (15) is retired and rejected. SeqStepState
+//     loses `note` and gains `pad_mask` (20 -> 21 B; the page grows 336 ->
+//     352 B). SeqNotesMessage loses `melodic` and appends pad_mask plus 16
+//     per-pad velocities (40 -> 57 B). TrackBindingMessage appends `mode`
+//     (PoolSoundMode of the bound Voice) so the sequencer page can show a pad
+//     grid for a kit. The Pattern file moves to 2.0 and the Project file to 3.1.
+// 21: Stage 6a of the Voice/Preset roadmap. A Track binds a Preset, not a Voice.
+//     New Preset Pool messages MSG_PRESET_PAGE_REQ / MSG_PRESET_PAGE (slot view),
+//     MSG_PRESET_OP / MSG_PRESET_STATUS (new, duplicate, rename, remove, assign)
+//     and MSG_PRESET_EDIT_OP / MSG_PRESET_EDIT_SYNC (whole ref rows, globals,
+//     type). TrackBindingMessage appends `preset_slot`; its `name` is now the
+//     Preset's name and `pool_slot` the Voice Pool slot of the Preset's first
+//     ref. MSG_POOL_OP Assign and Unassign are retired (a Voice reaches a Track
+//     only through a Preset). MSG_MIDI_PROGRAM selects Preset slot n+1. The
+//     Project file moves to 3.2.
+// 22: Stage 6b of the Voice/Preset roadmap. The Voice edit messages carry a
+//     `layer` (0..7, the Preset ref) beside `track`: the Daisy resolves
+//     (Track, layer) to the Voice slot the Track's Preset names at that ref.
+//     VoiceEditOp/Sync reuse a reserved byte (sizes unchanged); VoiceOscOp/Sync
+//     (19/26 -> 20/27 B) and VoiceLfoSync (48 -> 49 B) and VoiceModSync
+//     (112 -> 113 B) append it; VoiceLfoOp, VoiceModOp and AllocationOp turn
+//     their reserved byte into it. Layer 0 is the earlier behaviour.
+//     TrackStateRequest/Message (5/39 -> 6/40 B) append it too, so the Voice
+//     editor can name the Voice a layer plays.
+// 23: Stage 6c of the Voice/Preset roadmap. A Bank stores Presets plus the Voices
+//     they reference (Bank file 3.0). MSG_BANK_IMPORT selects Bank *Preset* slots
+//     and `destination` is a Preset Pool slot; MSG_BANK_EXPORT selects Preset
+//     slots (empty = every Preset); MSG_BANK_IMPORT_RESULT lists each Preset's
+//     destination slot and appends the Voice and slot counts of the preflight
+//     (28 -> 28, 148 -> 152 B). MSG_BANK_OP loses Store/Clear copy (ops 4 and 5)
+//     and its `track` byte becomes reserved; MSG_BANK_SLOT_OP (0x85) and the
+//     slot copy/move ops (9, 10) are retired and their values reserved.
+//     MSG_BANK_STATUS reads a Preset slot: `voice` became `preset`, and it
+//     appends the Preset's type and ref count, the open Bank's Preset and Voice
+//     counts and the Voices the last Save as Bank left out (72 -> 80 B).
+//     BANK_PRESET_FULL (18) is added.
+// 24: Stage 7a of the Voice/Preset roadmap. The Voice editors address the
+//     *current Voice*, not a (Track, layer): every Voice edit, oscillator, LFO,
+//     modulation/envelope, Sound-scope allocation, key map, pad map, pad sound
+//     and sample-process message names a Voice Pool slot, the Voice's boot-scoped
+//     id and the expected revision (the Pool record's revision, the same one the
+//     Pool view shows). The Daisy refuses a stale id or revision with the
+//     existing stale error and never edits a newly allocated Voice. The 6b
+//     `layer` byte is removed everywhere (TrackStateRequest/Message return to
+//     5/39 B). Unassigned Voices are editable; their edits republish nothing to
+//     Tracks. VoiceOpMessage appends `voice_id` (slot is a Voice slot for
+//     SET_MOD_SLOT, SAVE, SET_NAME, SET_PAD_SAMPLE, GET_PAD_MAP, SET_TAGS and
+//     SET_MAP_MODE; a Track for probe/load/new). Track allocation override, Arp,
+//     MIDI and mix stay Track-addressed. TrackBindingMessage appends
+//     `voice_id` and `voice_name` (its first ref's Voice) plus the Voice slot of
+//     every ref (`ref_count`, `ref_voices`).
+// 25: Stage 7c of the Voice/Preset roadmap (decision 16). A Bank (file 4.0) holds
+//     the whole Voice Pool at its slot numbers plus the Preset Pool; a Project
+//     (file 4.0) holds the sequence and its folder Bank `sounds.wxb`.
+//     MSG_PROJECT_OP gains PROJECT_SAVE (4: overwrite the current Project, atomic)
+//     and a flags byte (`PROJECT_DISCARD_CHANGES`, the reserved byte 0): a Load or
+//     New that would lose unsaved work is refused with PROJECT_UNSAVED without it.
+//     MSG_PROJECT_STATUS reports `dirty` (PROJECT_DIRTY_SOUNDS |
+//     PROJECT_DIRTY_SEQUENCE; the low byte of the old reserved word) so the ESP32
+//     can ask Save / Discard / Cancel. ProjectError adds PROJECT_UNSAVED,
+//     PROJECT_SOUNDS_MISSING, PROJECT_SOUNDS_REFUSED and PROJECT_PARTIAL; sizes
+//     are unchanged (32 / 44 B). MSG_BANK_EXPORT with an empty selection saves the
+//     whole set (every Preset and every Voice, referenced or not); a selection
+//     saves those Presets and the Voices they name. MSG_BANK_IMPORT adds
+//     BANK_IMPORT_ALL_VOICES (flag 2: also import Bank Voices the selected
+//     Presets do not name; with it an Add may select no Preset) and
+//     MSG_BANK_IMPORT_RESULT appends `voices_skipped`, the Bank Voices the
+//     import did not bring (152 -> 156 B).
+// 26: Stage 8a of the Voice/Preset roadmap (decision 23). MSG_PROJECT_OP gains
+//     PROJECT_CLEAR_SOUNDS (5): empty every Preset slot and every Voice slot and
+//     unbind every Track, with the Tracks stopped through the usual boundary. It
+//     completes synchronously (no card access), unloads no sample, and is refused
+//     with PROJECT_BUSY while any storage job runs and with PROJECT_UNSAVED when the
+//     sounds hold unsaved changes and the request lacks PROJECT_DISCARD_CHANGES.
+//     The result is the usual MSG_PROJECT_STATUS (`completed_op` 5, `error`,
+//     `dirty`); sizes are unchanged (32 / 44 B).
+static const uint32_t PROTOCOL_VERSION = 26;
+
+// A Voice address (Stage 7a): the Voice Pool slot and the boot-scoped id of the
+// Voice the sender last saw there. Mutations also carry the expected revision.
+// The backend refuses an address whose id is not the one now at the slot, or a
+// revision that is out of date, with the existing stale error (VOICE_ERROR_BAD_FILE
+// for the Voice editors, SAMPLE_PROCESS_STALE for sample processing; a read
+// answers `valid` = 0), so a command never edits a newly allocated Voice that
+// took over the slot.
+inline bool IsValidVoiceAddress(uint8_t slot, uint32_t id) {
+    return slot < kVoicePoolCapacity && id != 0;
+}
 
 // Boot-local Pool IDs must never authorize work in another backend boot.
 inline bool SameBackendSession(uint64_t expected, uint64_t actual) {
@@ -146,7 +265,7 @@ enum MessageType : uint8_t {
     // and the first became unreachable - and left no way to reclaim its RAM.
     MSG_SAMPLE_SELECT = 0x45,  // ESP32 -> Daisy: sample that notes trigger
     MSG_SAMPLE_UNLOAD = 0x46,  // ESP32 -> Daisy: free a loaded sample
-    // Backend-authoritative Track/Instrument binding state. A request addresses one
+    // Backend-authoritative Track/Voice binding state. A request addresses one
     // Track (or all Tracks); replies are one compact state record per Track.
     MSG_TRACK_BINDING_REQ = 0x47,  // ESP32 -> Daisy: request Track binding state
     MSG_TRACK_BINDING = 0x48,      // Daisy -> ESP32: Track binding state
@@ -178,48 +297,48 @@ enum MessageType : uint8_t {
     MSG_SEQ_SLOT_EDIT = 0x5E,     // E->D: edit guarded by active Pattern identity
     MSG_SEQ_SLOT_PAGE = 0x5F,     // E->D page request / D->E identity plus page
     MSG_SEQ_SLOT_STATUS = 0x5D,   // D->E: selected slot and retained completion
-    // Instrument browser/load lifecycle (instrument-model.md §6).
-    MSG_INST_OP = 0x60,              // E->D: inspect or load one instrument file
-    MSG_INST_STATUS = 0x61,          // D->E: inspection result and load progress
-    MSG_INST_ZONE_SYNC = 0x62,       // D->E: Instrument pad map and retained edit result
-    MSG_INST_PAD_SOUND_OP = 0x65,    // E->D: read/edit one pad's sound overrides
-    MSG_INST_PAD_SOUND_SYNC = 0x66,  // D->E: effective values and retained completion
-    MSG_TRACK_STATE_REQ = 0x64,      // E->D: request selected Track settings
-    MSG_INST_KEY_MAP_OP = 0x68,      // E->D: read/edit keyboard zone map
-    MSG_INST_OSC_OP = 0x6A,          // E->D: oscillator read/settings/copy into empty map
-    MSG_INST_OSC_SYNC = 0x6B,        // D->E: authoritative oscillator settings
-    MSG_INST_MOD_OP = 0x6C,          // E->D: envelope and matrix edits
-    MSG_INST_LFO_OP = 0x6E,          // E->D: Instrument LFO edit/read
-    MSG_INST_LFO_SYNC = 0x6F,        // D->E: both Instrument LFO settings
-    MSG_INST_MOD_SYNC = 0x6D,        // D->E: authoritative envelopes/matrix
-    MSG_INST_KEY_MAP_SYNC = 0x69,    // D->E: 32 stable slots, revision and edit outcome
-    MSG_TRACK_STATE = 0x67,          // D->E: authoritative Track settings and binding
-    MSG_TRACK_OP = 0x63,             // E->D: one Track setting (track-and-patch-model.md §2)
+    // Voice browser/load lifecycle (voice-model.md §6).
+    MSG_VOICE_OP = 0x60,              // E->D: inspect or load one voice file
+    MSG_VOICE_STATUS = 0x61,          // D->E: inspection result and load progress
+    MSG_VOICE_ZONE_SYNC = 0x62,       // D->E: Voice pad map and retained edit result
+    MSG_VOICE_PAD_SOUND_OP = 0x65,    // E->D: read/edit one pad's sound overrides
+    MSG_VOICE_PAD_SOUND_SYNC = 0x66,  // D->E: effective values and retained completion
+    MSG_TRACK_STATE_REQ = 0x64,       // E->D: request selected Track settings
+    MSG_VOICE_KEY_MAP_OP = 0x68,      // E->D: read/edit keyboard zone map
+    MSG_VOICE_OSC_OP = 0x6A,          // E->D: oscillator read/settings
+    MSG_VOICE_OSC_SYNC = 0x6B,        // D->E: authoritative oscillator settings
+    MSG_VOICE_MOD_OP = 0x6C,          // E->D: envelope and matrix edits
+    MSG_VOICE_LFO_OP = 0x6E,          // E->D: Voice LFO edit/read
+    MSG_VOICE_LFO_SYNC = 0x6F,        // D->E: both Voice LFO settings
+    MSG_VOICE_MOD_SYNC = 0x6D,        // D->E: authoritative envelopes/matrix
+    MSG_VOICE_KEY_MAP_SYNC = 0x69,    // D->E: 32 stable slots, revision and edit outcome
+    MSG_TRACK_STATE = 0x67,           // D->E: authoritative Track settings and binding
+    MSG_TRACK_OP = 0x63,              // E->D: one Track setting (track-and-patch-model.md §2)
     // Mixer (output-routing-and-mixer.md §4). 0x70-0x7F is the recording /
     // mix / scenes block reserved in features/inter-mcu-protocol.md.
-    MSG_REC_OP = 0x70,          // E->D: correlated recording session operation
-    MSG_REC_STATUS = 0x71,      // D->E: retained recording status and take identity
-    MSG_MIX_OP = 0x78,          // E->D: one mixer control change
-    MSG_MIX_METERS = 0x79,      // D->E: per-track peak, while the mixer page is open
-    MSG_MIX_STATE_REQ = 0x7B,   // E->D: correlated selected Track mix read
-    MSG_MIX_STATE = 0x7C,       // D->E: foreground-owned accepted mix settings
-    MSG_SCENE_OP = 0x7A,        // E->D: Project Scene store/recall/read
-    MSG_SCENE_STATUS = 0x7D,    // D->E: Scene slots and retained operation result
-    MSG_INST_EDIT_OP = 0x80,    // E->D: sound undo/apply/filter/amp
-    MSG_BANK_SLOT_OP = 0x85,    // E->D: explicit source/destination slot copy or move
-    MSG_BANK_OP = 0x82,         // E->D: named Bank copies, slot readback and Track recall
-    MSG_MIDI_PROGRAM = 0x84,    // E->D: channel-routed MIDI Program Change
-    MSG_BANK_STATUS = 0x83,     // D->E: stable slot and retained operation outcome
-    MSG_INST_EDIT_SYNC = 0x81,  // D->E: audible sound and retained undo state
-    MSG_ALLOC_OP = 0x86,        // E->D: Instrument policy or Track override
-    MSG_ALLOC_SYNC = 0x87,      // D->E: policy, inheritance and retained edit outcome
-    MSG_SAMPLE_FILE_OP = 0x89,  // E->D: standalone sample save/copy and retained status
+    MSG_REC_OP = 0x70,         // E->D: correlated recording session operation
+    MSG_REC_STATUS = 0x71,     // D->E: retained recording status and take identity
+    MSG_MIX_OP = 0x78,         // E->D: one mixer control change
+    MSG_MIX_METERS = 0x79,     // D->E: per-track peak, while the mixer page is open
+    MSG_MIX_STATE_REQ = 0x7B,  // E->D: correlated selected Track mix read
+    MSG_MIX_STATE = 0x7C,      // D->E: foreground-owned accepted mix settings
+    MSG_SCENE_OP = 0x7A,       // E->D: Project Scene store/recall/read
+    MSG_SCENE_STATUS = 0x7D,   // D->E: Scene slots and retained operation result
+    MSG_VOICE_EDIT_OP = 0x80,  // E->D: sound undo/apply/filter/amp
+    // 0x85 reserved: retired Bank slot copy/move (protocol 23).
+    MSG_BANK_OP = 0x82,          // E->D: Bank open/new/copy and Preset-slot readback
+    MSG_MIDI_PROGRAM = 0x84,     // E->D: channel-routed MIDI Program Change
+    MSG_BANK_STATUS = 0x83,      // D->E: stable slot and retained operation outcome
+    MSG_VOICE_EDIT_SYNC = 0x81,  // D->E: audible sound and retained undo state
+    MSG_ALLOC_OP = 0x86,         // E->D: Voice policy or Track override
+    MSG_ALLOC_SYNC = 0x87,       // D->E: policy, inheritance and retained edit outcome
+    MSG_SAMPLE_FILE_OP = 0x89,   // E->D: standalone sample save/copy and retained status
     MSG_SAMPLE_FILE_STATUS = 0x8A,
     MSG_SAMPLE_SEAM_REQ = 0x8B,
     MSG_SAMPLE_SEAM_STATUS = 0x8C,
     MSG_MIDI_PRESSURE = 0x8D,  // E->D: channel pressure, independent of CC numbers
-    MSG_INST_ARP_OP = 0x8E,
-    MSG_INST_ARP_SYNC = 0x8F,
+    MSG_VOICE_ARP_OP = 0x8E,
+    MSG_VOICE_ARP_SYNC = 0x8F,
     MSG_GLOBAL_LFO_OP = 0x90,
     MSG_GLOBAL_LFO_SYNC = 0x91,
     MSG_SEQ_LOCK_NOTICE = 0x92,
@@ -227,12 +346,25 @@ enum MessageType : uint8_t {
     MSG_BROWSE_PAGE_RESP = 0x94,
     MSG_SAMPLE_LOAD_REQ = 0x95,  // Correlated resident load, payload version 1
     MSG_SAMPLE_LOAD_REPLY = 0x96,
-    MSG_BANK_MAP_OP = 0x97,  // E->D: Project-wide MIDI Bank assignments
-    MSG_BANK_MAP_STATUS = 0x98,
+    // 0x97/0x98 reserved: retired Bank Select map (protocol 14).
+    MSG_BANK_IMPORT = 0x99,         // E->D: copy selected Bank Presets (and their Voices) in
+    MSG_BANK_IMPORT_RESULT = 0x9A,  // D->E: destination Preset slot of every imported Preset
+    MSG_BANK_EXPORT = 0x9B,         // E->D: save Presets and their Voices as a new Bank
     MSG_USB_STORAGE_OP = 0x9C,
     MSG_USB_STORAGE_STATUS = 0x9D,
     MSG_SAMPLE_PROCESS_OP = 0x9E,
     MSG_SAMPLE_PROCESS_STATUS = 0x9F,
+    // 0xA0-0xAF reserved for offline render jobs (inter-mcu-protocol.md).
+    MSG_POOL_PAGE_REQ = 0xB0,     // E->D: read 16 Voice Pool slots
+    MSG_POOL_PAGE = 0xB1,         // D->E: those slots plus a whole-Pool generation
+    MSG_POOL_OP = 0xB2,           // E->D: identity-checked Pool slot command
+    MSG_POOL_STATUS = 0xB3,       // D->E: retained outcome of the last Pool command
+    MSG_PRESET_PAGE_REQ = 0xB4,   // E->D: read 16 Preset Pool slots
+    MSG_PRESET_PAGE = 0xB5,       // D->E: those slots plus a whole-pool generation
+    MSG_PRESET_OP = 0xB6,         // E->D: identity-checked Preset slot command
+    MSG_PRESET_STATUS = 0xB7,     // D->E: retained outcome of the last Preset command
+    MSG_PRESET_EDIT_OP = 0xB8,    // E->D: read or edit one Preset's refs and globals
+    MSG_PRESET_EDIT_SYNC = 0xB9,  // D->E: one whole Preset and the edit outcome
     MSG_ERROR = 0xFF
 };
 
@@ -451,7 +583,7 @@ inline bool IsValidSceneStatus(const SceneStatusMessage& m) {
 }
 
 /// Tracks a MixMetersMessage reports on. Matches WaveX::Mix::kNumTracks and
-/// the instrument slot count; static_asserted where they meet.
+/// the voice slot count; static_asserted where they meet.
 #define WAVEX_MIX_TRACKS 16
 
 /**
@@ -510,7 +642,7 @@ enum ControlParameter : uint8_t {
 // Common string limits (used by multiple messages)
 static const size_t FILE_NAME_MAX = 48;
 // One path bound for the whole system: the wire, the SFZ importer's resolved
-// paths, the Pool's stored path and the .wxi's stored path all use it.
+// paths, the Pool's stored path and the .wxv's stored path all use it.
 //
 // It was 96 while three different numbers coexisted - 96 here, 200 in the SFZ
 // importer, 255 for a FatFs long name - so the importer could build a path the
@@ -720,8 +852,8 @@ struct SampleAuditionMessage {
 } __attribute__((packed));
 static_assert(sizeof(SampleAuditionMessage) == 2, "audition carries the full Pool id");
 
-// Binds `sample_id` for playback on `slot` (0..15, the same instrument slot
-// MSG_NOTE_ON's channel & 0x0F addresses - instrument-model.md's numbering).
+// Binds `sample_id` for playback on `slot` (0..15, the same voice slot
+// MSG_NOTE_ON's channel & 0x0F addresses - voice-model.md's numbering).
 // sample_id 0 clears that slot's binding: its note-on then drops rather than
 // falling back to "whatever was most recently loaded, on any channel", which
 // was this message's original (single, engine-global) behaviour before
@@ -738,8 +870,8 @@ struct SampleSelectMessage {
 } __attribute__((packed));
 
 // The frontend must never infer whether a Track is playable from the samples
-// it happened to load or select locally: an SFZ Instrument has its own resident
-// sample table, and a select can be refused while that Instrument owns the Track.
+// it happened to load or select locally: an SFZ Voice has its own resident
+// sample table, and a select can be refused while that Voice owns the Track.
 // These values describe the Daisy's actual Track binding.
 enum TrackBindingState : uint8_t {
     TRACK_BINDING_EMPTY = 0,
@@ -757,21 +889,45 @@ struct TrackBindingReqMessage {
     explicit TrackBindingReqMessage(uint8_t track_) : track(track_), reserved{0, 0, 0} {}
 } __attribute__((packed));
 
-// How many bytes of a Track's bound-instrument name ride the wire. Matches
-// AudioEngine::kInstrumentNameBytes on the backend.
+// How many bytes of a Track's bound-voice name ride the wire. Matches
+// AudioEngine::kVoiceNameBytes on the backend.
 #define WAVEX_TRACK_BINDING_NAME_BYTES 24
 
 struct TrackBindingMessage {
     uint8_t track;       // 0..15, the Track a NoteMessage addresses today
     uint8_t state;       // TrackBindingState
     uint16_t sample_id;  // valid only for TRACK_BINDING_SAMPLE
-    // What to call what is bound, NUL-terminated. For an Instrument this is the
+    // What to call what is bound, NUL-terminated. For a Voice this is the
     // .sfz basename, which the frontend cannot derive any other way: an
     // import's samples are private to the loader and never pushed as
     // MSG_SAMPLE_META. Empty for a bare sample, whose name the frontend
     // already holds in its metadata cache, and empty while loading if the
     // backend has not stamped one yet.
     char name[WAVEX_TRACK_BINDING_NAME_BYTES] = {};
+    // Protocol 14: the Voice Pool slot the Track references (0..127), or
+    // 0xFF for none. Lets Bank import preview which Tracks a replacement moves.
+    uint8_t pool_slot = 0xFF;
+    // Protocol 20: PoolSoundMode of the bound Voice (0 keys, 1 kit); 0 when
+    // nothing is bound. The sequencer page chooses its row view from this.
+    uint8_t mode = 0;
+    // Protocol 21: the Preset Pool slot the Track binds (0..127), or 0xFF for
+    // none. `name` is that Preset's name and `pool_slot` its first ref's Voice.
+    uint8_t preset_slot = 0xFF;
+    // The identity of that Preset, so a command can name what the Track plays
+    // now (PresetOpMessage::track_id) without the frontend mirroring the pool.
+    // Both are zero when no Preset is bound.
+    uint32_t preset_id = 0;
+    uint32_t preset_revision = 0;
+    // Protocol 24: the boot-scoped identity and name of the Voice at `pool_slot`
+    // (the Preset's first ref), so the frontend's Voice cursor can address and
+    // label it without mirroring the Voice Pool. Zero / empty when no Voice is bound.
+    uint32_t voice_id = 0;
+    char voice_name[WAVEX_TRACK_BINDING_NAME_BYTES] = {};
+    // Every ref of the bound Preset, in order: the Voice Pool slot each names (the
+    // first is `pool_slot`). Tells a Voice editor whether the Voice it edits is one
+    // this Track plays. `ref_count` is 0 when no Preset is bound.
+    uint8_t ref_count = 0;
+    uint8_t ref_voices[kMaxPresetRefs] = {};
 
     TrackBindingMessage() : track(0), state(TRACK_BINDING_EMPTY), sample_id(0), name{} {}
     TrackBindingMessage(uint8_t track_, uint8_t state_, uint16_t sample_id_ = 0)
@@ -833,7 +989,7 @@ static constexpr size_t BROWSE_DIRECTORY_ENTRY_LIMIT = 500;
 enum class BrowseFilter : uint8_t {
     All = 0,
     Samples = 1,
-    Instruments = 2,
+    Voices = 2,
     Drum = 3,
     Bass,
     Lead,
@@ -846,7 +1002,7 @@ enum class BrowseFilter : uint8_t {
 };
 inline uint8_t BrowseTagMask(BrowseFilter filter) {
     const auto value = static_cast<uint8_t>(filter);
-    return value >= 3 && value <= 10 ? InstrumentTags::Mask(value - 3) : 0;
+    return value >= 3 && value <= 10 ? VoiceTags::Mask(value - 3) : 0;
 }
 inline bool BrowseFilterValid(BrowseFilter filter) {
     return static_cast<uint8_t>(filter) <= static_cast<uint8_t>(BrowseFilter::Banks);
@@ -869,8 +1025,8 @@ inline bool BrowseExtensionEquals(const char* name, const char* suffix) {
     }
     return !*dot && !*suffix;
 }
-inline bool IsInstrumentFileName(const char* name) {
-    return BrowseExtensionEquals(name, ".wxi") || BrowseExtensionEquals(name, ".sfz");
+inline bool IsVoiceFileName(const char* name) {
+    return BrowseExtensionEquals(name, ".wxv") || BrowseExtensionEquals(name, ".sfz");
 }
 inline bool BrowseFileMatches(const char* name, BrowseFilter filter) {
     if (!BrowseFilterValid(filter))
@@ -878,7 +1034,7 @@ inline bool BrowseFileMatches(const char* name, BrowseFilter filter) {
     if (filter == BrowseFilter::Banks)
         return BrowseExtensionEquals(name, ".wxb");
     return (static_cast<uint8_t>(filter) < 2 && BrowseExtensionEquals(name, ".wav")) ||
-           (filter != BrowseFilter::Samples && IsInstrumentFileName(name));
+           (filter != BrowseFilter::Samples && IsVoiceFileName(name));
 }
 inline size_t EncodeBrowseRequest(uint8_t* out,
                                   size_t capacity,
@@ -993,7 +1149,7 @@ enum SampleLoadFailReason : uint8_t {
     SAMPLE_LOAD_FAIL_RAM = 4,            // does not fit the sample pool
     SAMPLE_LOAD_FAIL_READ = 5,           // SD read error mid-load
     SAMPLE_LOAD_FAIL_REGISTRY_FULL = 6,  // too many resident samples
-    SAMPLE_LOAD_FAIL_BUSY = 7,           // an instrument import owns the sample pool
+    SAMPLE_LOAD_FAIL_BUSY = 7,           // a voice import owns the sample pool
 };
 
 struct SampleStatusMessage {
@@ -1162,7 +1318,7 @@ struct SampleMetadata {
     uint8_t channel_mode;       // SampleChannelMode
     uint8_t flags;              // SampleMetaFlags
     uint8_t loop_crossfade_ms;  // 0 = off; stereo-linked linear overlap
-    // Which Tracks' Instruments reference this sample (bit t = Track t) -
+    // Which Tracks' Voices reference this sample (bit t = Track t) -
     // the Sample Manager's "used by" column, and what decides whether an
     // unbind frees it. Filled by the Pool at send time; ignored on receive.
     uint16_t used_by;
@@ -1316,28 +1472,30 @@ enum SampleProcessError : uint8_t {
     SAMPLE_PROCESS_IO,
     SAMPLE_PROCESS_EXISTS
 };
+// The zone is addressed by Voice slot + boot-scoped Voice id (protocol 24).
 struct __attribute__((packed)) SampleProcessOpMessage {
-    uint32_t request_id = 0, revision = 0;
+    uint32_t request_id = 0, revision = 0, voice_id = 0;
     uint16_t sample_id = 0;
-    uint8_t track = 0, oscillator = 0, zone = 0, op = SAMPLE_PROCESS_GET;
+    uint8_t voice = 0, zone = 0, op = SAMPLE_PROCESS_GET;
     char name[FILE_NAME_MAX]{};
 };
 struct __attribute__((packed)) SampleProcessStatusMessage {
     uint32_t request_id = 0, active_request_id = 0, completed_request_id = 0, revision = 0;
+    uint32_t voice_id = 0;
     uint16_t sample_id = 0;
-    uint8_t track = 0, oscillator = 0, zone = 0;
+    uint8_t voice = 0, zone = 0;
     uint8_t busy = 0, progress = 0, undo = 0, unsaved = 0;
     uint8_t completed_op = SAMPLE_PROCESS_GET, error = SAMPLE_PROCESS_OK;
 };
 inline bool IsValidSampleProcessOp(const SampleProcessOpMessage& m) {
-    return m.request_id && m.track < 16 && m.oscillator < 2 && m.zone < 32 &&
+    return m.request_id && IsValidVoiceAddress(m.voice, m.voice_id) && m.zone < 32 &&
            m.op <= SAMPLE_PROCESS_MIRAGE &&
            (m.op == SAMPLE_PROCESS_GET || m.op == SAMPLE_PROCESS_CANCEL ||
             (m.revision && m.sample_id)) &&
            std::memchr(m.name, 0, sizeof(m.name));
 }
 inline bool IsValidSampleProcessStatus(const SampleProcessStatusMessage& m) {
-    return m.request_id && m.track < 16 && m.oscillator < 2 && m.zone < 32 && m.busy <= 1 &&
+    return m.request_id && m.voice < kVoicePoolCapacity && m.zone < 32 && m.busy <= 1 &&
            m.progress <= 100 && m.undo <= 1 && m.unsaved <= 1 &&
            m.completed_op <= SAMPLE_PROCESS_MIRAGE && m.error <= SAMPLE_PROCESS_EXISTS;
 }
@@ -2217,7 +2375,12 @@ enum ProjectOpCode : uint8_t {
     PROJECT_GET = 0,
     PROJECT_SAVE_COPY = 1,
     PROJECT_LOAD = 2,
-    PROJECT_NEW = 3
+    PROJECT_NEW = 3,
+    PROJECT_SAVE = 4,  // overwrite the current Project (its own name) atomically
+    // Empty the Voice Pool and the Preset Pool and unbind every Track (Stage 8a). The
+    // name is ignored. Synchronous; samples stay loaded. Needs PROJECT_DISCARD_CHANGES
+    // when the sounds are unsaved (otherwise PROJECT_UNSAVED).
+    PROJECT_CLEAR_SOUNDS = 5
 };
 enum ProjectError : uint8_t {
     PROJECT_OK = 0,
@@ -2231,13 +2394,21 @@ enum ProjectError : uint8_t {
     PROJECT_NO_SPACE,
     PROJECT_NO_MEMORY,
     PROJECT_DEPENDENCY,
-    PROJECT_AUDIO_BUSY
+    PROJECT_AUDIO_BUSY,
+    PROJECT_UNSAVED,         // Load / New / Clear sounds would lose unsaved work, not confirmed
+    PROJECT_SOUNDS_MISSING,  // the Project folder has no sounds Bank
+    PROJECT_SOUNDS_REFUSED,  // the sounds Bank is invalid or from an older WaveX version
+    PROJECT_PARTIAL          // sounds were replaced but some Voices or sample edits failed
 };
+constexpr uint8_t PROJECT_DISCARD_CHANGES = 1;  // ProjectOpMessage::flags
+constexpr uint8_t PROJECT_DIRTY_SOUNDS = 1;     // ProjectStatusMessage::dirty bits
+constexpr uint8_t PROJECT_DIRTY_SEQUENCE = 2;
 constexpr size_t PROJECT_NAME_BYTES = 24;
 struct ProjectOpMessage {
     uint32_t request_id = 0;
     uint8_t op = PROJECT_GET;
-    uint8_t reserved[3]{};
+    uint8_t flags = 0;  // PROJECT_DISCARD_CHANGES on Load / New / Clear sounds
+    uint8_t reserved[2]{};
     char name[PROJECT_NAME_BYTES]{};
 } __attribute__((packed));
 struct ProjectStatusMessage {
@@ -2250,41 +2421,50 @@ struct ProjectStatusMessage {
     uint8_t completed_op = PROJECT_GET;
     uint8_t progress = 0;  // 0..100; 100 only after complete save/runtime installation
     uint8_t failed_track = 0xff;
-    uint16_t reserved = 0;
+    uint8_t dirty = 0;  // PROJECT_DIRTY_* bits: sounds or sequence differ from the last save / load
+    uint8_t reserved = 0;
     char name[PROJECT_NAME_BYTES]{};  // last successful save/load; empty after New
 } __attribute__((packed));
 static_assert(sizeof(ProjectOpMessage) == 32 && sizeof(ProjectStatusMessage) == 44,
               "Project wire sizes");
 inline bool IsValidProjectOp(const ProjectOpMessage& m) {
-    return m.request_id && m.op <= PROJECT_NEW && !m.reserved[0] && !m.reserved[1] &&
-           !m.reserved[2];  // file-name rules are checked by the transaction owner
+    return m.request_id && m.op <= PROJECT_CLEAR_SOUNDS && !(m.flags & ~PROJECT_DISCARD_CHANGES) &&
+           !m.reserved[0] &&
+           !m.reserved[1];  // file-name rules are checked by the transaction owner
 }
 inline bool IsValidProjectStatus(const ProjectStatusMessage& m) {
     bool terminated = false;
     for (char c: m.name)
         terminated |= c == 0;
-    return m.request_id && m.busy <= 1 && m.error <= PROJECT_AUDIO_BUSY &&
-           m.active_op <= PROJECT_NEW && m.completed_op <= PROJECT_NEW && m.progress <= 100 &&
-           (m.failed_track == 0xff || m.failed_track < 16) && !m.reserved && terminated &&
+    return m.request_id && m.busy <= 1 && m.error <= PROJECT_PARTIAL &&
+           m.active_op <= PROJECT_CLEAR_SOUNDS && m.completed_op <= PROJECT_CLEAR_SOUNDS &&
+           m.progress <= 100 && (m.failed_track == 0xff || m.failed_track < 16) &&
+           !(m.dirty & ~(PROJECT_DIRTY_SOUNDS | PROJECT_DIRTY_SEQUENCE)) && !m.reserved &&
+           terminated &&
            (m.busy ? m.active_request_id != 0 && m.active_op != PROJECT_GET
                    : m.active_request_id == 0);
 }
 
 // Bank commands operate on one foreground-owned, immutable named file at a
-// time. Store/Clear publish a NEW Bank copy. GET reads one stable slot and
-// retained completion; it never replays a mutation after a lost reply.
+// time. GET reads one stable Preset slot and the retained completion; it never
+// replays a mutation after a lost reply. A Bank holds up to 128 numbered Preset
+// slots plus the Voices those Presets reference, each stored once (Bank 3.0).
 enum BankOpCode : uint8_t {
     BANK_GET = 0,
     BANK_NEW,
     BANK_OPEN,
     BANK_SAVE_COPY,
-    BANK_STORE_COPY,
-    BANK_CLEAR_COPY,
-    BANK_RECALL,
-    BANK_PRELOAD,
-    BANK_PROGRAM_RECALL,  // status only; initiated by MSG_MIDI_PROGRAM
-    BANK_COPY_SLOT,       // MSG_BANK_SLOT_OP only
-    BANK_MOVE_SLOT
+    BANK_RETIRED_STORE_COPY,  // 4: Track -> Bank slot, retired by Bank 3.0; value reserved
+    BANK_RETIRED_CLEAR_COPY,  // 5: retired by Bank 3.0; value reserved
+    BANK_RETIRED_RECALL,      // 6: selected-Track recall, retired 2026-10-07; value reserved
+    BANK_RETIRED_PRELOAD,     // 7: sample preload, retired 2026-10-07; value reserved
+    BANK_PROGRAM_RECALL,      // status only; initiated by MSG_MIDI_PROGRAM
+    BANK_RETIRED_COPY_SLOT,   // 9: retired by Bank 3.0; value reserved
+    BANK_RETIRED_MOVE_SLOT,   // 10: retired by Bank 3.0; value reserved
+    BANK_IMPORT_ADD,          // MSG_BANK_IMPORT only: own Preset slot if free, else first free
+    BANK_IMPORT_REPLACE,      // MSG_BANK_IMPORT only: same Preset slots; needs BANK_CONFIRM_REPLACE
+    BANK_IMPORT_ALL,          // MSG_BANK_IMPORT only: both pools become the Bank; needs confirm
+    BANK_EXPORT               // MSG_BANK_EXPORT only: Save as Bank
 };
 enum BankError : uint8_t {
     BANK_OK = 0,
@@ -2302,32 +2482,131 @@ enum BankError : uint8_t {
     BANK_EMPTY_SLOT,
     BANK_STALE,
     BANK_CONFIRM_REQUIRED,
-    BANK_BAD_SLOT
+    BANK_BAD_SLOT,
+    BANK_POOL_FULL,    // too few free Voice Pool slots for an import
+    BANK_PARTIAL,      // BANK_IMPORT_ALL: the outgoing set was released, some entries failed
+    BANK_PRESET_FULL,  // too few free Preset Pool slots for an Add import
 };
 constexpr uint8_t BANK_CONFIRM_REPLACE = 1;
-constexpr uint8_t BANK_WITH_SAMPLES = 2;  // BANK_SAVE_COPY only
+constexpr uint8_t BANK_WITH_SAMPLES = 2;       // BANK_SAVE_COPY only
+constexpr uint8_t BANK_IMPORT_ALL_VOICES = 2;  // MSG_BANK_IMPORT Add / Replace only
 struct BankOpMessage {
     uint32_t request_id = 0;
     uint32_t revision = 0;
     uint8_t op = BANK_GET;
-    uint8_t slot = 0;  // stable 0..127, shown as 1..128
-    uint8_t track = 0;
+    uint8_t slot = 0;  // stable Preset slot 0..127, shown as 1..128
+    uint8_t reserved = 0;
     uint8_t flags = 0;
     char name[24]{};  // Open source or new destination; never a path
 } __attribute__((packed));
-struct BankSlotOpMessage {
+// Selected Preset slots of the open Bank, copied with the Voices they reference
+// into the Project's Preset Pool and Voice Pool (architecture.md §5.3, roadmap
+// decision 11). Bit n of selection[n / 32] selects Bank Preset slot n.
+// Add and Replace stage the whole selection privately and commit all or
+// nothing. BANK_IMPORT_ALL ignores the selection (send it empty): after a
+// preflight it replaces the whole Preset Pool and Voice Pool with the Bank,
+// loading Voice by Voice; late failures are listed.
+// Add places a Preset at its own slot number when free, else the first free
+// slot; Replace overwrites the same slot numbers (Tracks keep their slot
+// numbers) and needs BANK_CONFIRM_REPLACE. Voices always land in free Voice Pool
+// slots; none is reused. Add with `destination` set copies exactly one selected
+// Bank Preset into that Preset Pool slot, which must be empty (BANK_STALE
+// otherwise); BANK_IMPORT_NONE keeps the own-number-else-first-free placement.
+constexpr uint8_t BANK_IMPORT_NONE = 0xFF;
+struct BankImportMessage {
+    uint32_t request_id = 0;
+    uint32_t revision = 0;  // Bank revision the selection was made against
+    uint8_t op = BANK_IMPORT_ADD;
+    uint8_t flags = 0;                       // BANK_CONFIRM_REPLACE, BANK_IMPORT_ALL_VOICES
+    uint8_t destination = BANK_IMPORT_NONE;  // BANK_IMPORT_ADD of one Preset only
+    uint8_t reserved = 0;
+    uint32_t selection[4]{};
+} __attribute__((packed));
+static_assert(sizeof(BankImportMessage) == 28, "Bank import wire size");
+inline bool IsValidBankImport(const BankImportMessage& m) {
+    const bool any = m.selection[0] | m.selection[1] | m.selection[2] | m.selection[3];
+    unsigned count = 0;
+    for (const uint32_t word: m.selection)
+        for (uint32_t bits = word; bits; bits &= bits - 1)
+            ++count;
+    // Replace complete set always brings every Voice, so the flag is for Add / Replace;
+    // an Add may select no Preset when it imports only the Bank's Voices.
+    const bool voices_only = m.op == BANK_IMPORT_ADD && (m.flags & BANK_IMPORT_ALL_VOICES);
+    return m.request_id &&
+           (m.op == BANK_IMPORT_ADD || m.op == BANK_IMPORT_REPLACE || m.op == BANK_IMPORT_ALL) &&
+           !(m.flags & ~(BANK_CONFIRM_REPLACE | BANK_IMPORT_ALL_VOICES)) &&
+           !(m.op == BANK_IMPORT_ALL && (m.flags & BANK_IMPORT_ALL_VOICES)) && !m.reserved &&
+           (m.op == BANK_IMPORT_ALL ? !any : (any || voices_only)) &&
+           (m.destination == BANK_IMPORT_NONE ||
+            (m.op == BANK_IMPORT_ADD && m.destination < 128 && count == 1));
+}
+// Save as Bank (Bank 4.0): an empty selection saves the whole set, every Preset
+// and every Voice of the Pools, referenced or not, each at its own slot number.
+// A selection (Export selected) saves those Preset slots and only the Voices they
+// reference, at their Voice Pool slot numbers; the status reports how many Voices
+// were left out. Existing files are never replaced. On success the new Bank
+// becomes the open Bank. Bit n of selection[n / 32] selects Preset slot n.
+struct BankExportMessage {
     uint32_t request_id = 0;
     uint32_t revision = 0;
-    uint8_t op = BANK_COPY_SLOT;
-    uint8_t source_slot = 0;
-    uint8_t destination_slot = 0;
     uint8_t flags = 0;
-    char name[24]{};  // new Bank name; the source Bank is preserved
+    uint8_t reserved[3]{};
+    uint32_t selection[4]{};
+    char name[24]{};
 } __attribute__((packed));
-static_assert(sizeof(BankSlotOpMessage) == 36, "Bank slot operation wire size");
-inline bool IsValidBankSlotOp(const BankSlotOpMessage& m) {
-    return m.request_id && (m.op == BANK_COPY_SLOT || m.op == BANK_MOVE_SLOT) &&
-           m.source_slot < 128 && m.destination_slot < 128 && !(m.flags & ~BANK_CONFIRM_REPLACE);
+static_assert(sizeof(BankExportMessage) == 52, "Bank export wire size");
+inline bool IsValidBankExport(const BankExportMessage& m) {
+    return m.request_id && !m.flags && !m.reserved[0] && !m.reserved[1] && !m.reserved[2] &&
+           m.name[0] && std::memchr(m.name, 0, sizeof(m.name));
+}
+// Sent once when an accepted import completes, after its MSG_BANK_STATUS.
+// destination[n] is the Preset Pool slot that received Bank Preset slot n, or
+// 0xFF when slot n was not imported (not selected, or the import failed).
+// Informational: the Pools themselves remain the authority after a lost reply.
+// The preflight fields estimate the selection's new sample audio (bytes and
+// distinct files not already resident) against what was free when it began;
+// all four are zero if the preflight did not complete. voices_needed and
+// presets_needed count what the selection adds (BANK_POOL_FULL and
+// BANK_PRESET_FULL report them against voices_free and presets_free); `voices`
+// is how many Voices the import copied into the Voice Pool.
+struct BankImportResultMessage {
+    uint32_t request_id = 0;
+    uint8_t op = BANK_IMPORT_ADD;
+    uint8_t error = BANK_OK;
+    uint8_t moved = 0;   // imported Presets whose destination differs from their Bank slot
+    uint8_t voices = 0;  // Voices copied into the Voice Pool
+    uint32_t needed_bytes = 0;
+    uint32_t available_bytes = 0;
+    uint16_t new_samples = 0;
+    uint16_t free_samples = 0;
+    uint8_t voices_needed = 0;
+    uint8_t voices_free = 0;
+    uint8_t presets_needed = 0;
+    uint8_t presets_free = 0;
+    uint8_t voices_skipped = 0;  // Bank Voices this import did not bring (none selected them)
+    uint8_t reserved[3]{};
+    uint8_t destination[128];
+    BankImportResultMessage() { std::memset(destination, BANK_IMPORT_NONE, sizeof(destination)); }
+} __attribute__((packed));
+static_assert(sizeof(BankImportResultMessage) == 156, "Bank import result wire size");
+inline bool IsValidBankImportResult(const BankImportResultMessage& m) {
+    if (!m.request_id ||
+        (m.op != BANK_IMPORT_ADD && m.op != BANK_IMPORT_REPLACE && m.op != BANK_IMPORT_ALL) ||
+        m.error > BANK_PRESET_FULL || m.voices > 128 || m.voices_needed > 128 ||
+        m.voices_free > 128 || m.presets_needed > 128 || m.presets_free > 128 ||
+        m.voices_skipped > 128 || m.reserved[0] || m.reserved[1] || m.reserved[2])
+        return false;
+    const bool placed = m.error == BANK_OK || (m.error == BANK_PARTIAL && m.op == BANK_IMPORT_ALL);
+    unsigned moved = 0;
+    for (unsigned slot = 0; slot < 128; ++slot) {
+        const uint8_t d = m.destination[slot];
+        if (d == BANK_IMPORT_NONE)
+            continue;
+        if (d >= 128 || !placed || (m.op != BANK_IMPORT_ADD && d != slot))
+            return false;
+        moved += d != slot;
+    }
+    return moved == m.moved;
 }
 struct BankStatusMessage {
     uint32_t request_id = 0;
@@ -2338,60 +2617,45 @@ struct BankStatusMessage {
     uint8_t error = BANK_OK;
     uint8_t active_op = BANK_GET;
     uint8_t completed_op = BANK_GET;
-    uint8_t slot = 0;
-    uint8_t occupied = 0;
+    uint8_t slot = 0;      // the Preset slot this readback describes
+    uint8_t occupied = 0;  // that slot holds a Preset
     uint8_t loaded = 0;
     uint8_t blocked = 0;  // another storage owner; readback remains available
     char name[24]{};
-    char instrument[24]{};
+    char preset[24]{};        // name of the Preset at `slot`
+    uint8_t preset_type = 0;  // PresetTypeWire of that Preset
+    uint8_t preset_refs = 0;  // Voice references in its stack
+    uint8_t presets = 0;      // Presets in the open Bank
+    uint8_t voices = 0;       // Voices in the open Bank's table
+    uint8_t omitted = 0;      // the last Save as Bank: Voices left out (no saved Preset names them)
+    uint8_t reserved[3]{};
 } __attribute__((packed));
-static_assert(sizeof(BankOpMessage) == 36 && sizeof(BankStatusMessage) == 72, "Bank wire sizes");
+static_assert(sizeof(BankOpMessage) == 36 && sizeof(BankStatusMessage) == 80, "Bank wire sizes");
 inline bool IsValidBankOp(const BankOpMessage& m) {
-    return m.request_id && m.op <= BANK_PRELOAD && m.slot < 128 && m.track < 16 &&
-           !(m.flags & ~(BANK_CONFIRM_REPLACE | BANK_WITH_SAMPLES)) &&
+    return m.request_id &&
+           (m.op == BANK_GET || m.op == BANK_NEW || m.op == BANK_OPEN || m.op == BANK_SAVE_COPY) &&
+           m.slot < 128 && !m.reserved && !(m.flags & ~BANK_WITH_SAMPLES) &&
            (!(m.flags & BANK_WITH_SAMPLES) || m.op == BANK_SAVE_COPY);
 }
 inline bool IsValidBankStatus(const BankStatusMessage& m) {
-    bool name_end = false, instrument_end = false;
+    bool name_end = false, preset_end = false;
     for (char c: m.name)
         name_end |= c == 0;
-    for (char c: m.instrument)
-        instrument_end |= c == 0;
+    for (char c: m.preset)
+        preset_end |= c == 0;
     return m.request_id && m.revision && m.busy <= 1 && m.blocked <= 1 && m.loaded <= 1 &&
-           m.occupied <= m.loaded && m.slot < 128 && m.error <= BANK_BAD_SLOT &&
-           m.active_op <= BANK_MOVE_SLOT && m.completed_op <= BANK_MOVE_SLOT && name_end &&
-           instrument_end &&
+           m.occupied <= m.loaded && m.slot < 128 && m.error <= BANK_PRESET_FULL &&
+           m.active_op <= BANK_EXPORT && m.completed_op <= BANK_EXPORT && name_end && preset_end &&
+           m.preset_type <= 1 && m.preset_refs <= kMaxPresetRefs && m.presets <= 128 &&
+           m.voices <= 128 && m.omitted <= 128 && !m.reserved[0] && !m.reserved[1] &&
+           !m.reserved[2] &&
            (m.busy ? m.active_request_id != 0 && m.active_op != BANK_GET
                    : m.active_request_id == 0);
 }
 
-// Project-wide Bank Select map. Mutations assign the currently open Bank or
-// clear one number; revision guards both that source and the mapping.
-constexpr uint8_t BANK_MAP_CAPACITY = 128;
-enum BankMapOp : uint8_t { BANK_MAP_GET, BANK_MAP_ASSIGN, BANK_MAP_CLEAR };
-struct BankMapOpMessage {
-    uint32_t request_id = 0, revision = 0;
-    uint16_t number = 0;  // raw (CC0 << 7) | CC32, 0..16383
-    uint8_t op = BANK_MAP_GET, reserved = 0;
-} __attribute__((packed));
-struct BankMapStatusMessage {
-    uint32_t request_id = 0, revision = 1, completed_request_id = 0;
-    uint16_t number = 0;
-    uint8_t completed_op = BANK_MAP_GET, error = BANK_OK;
-    uint8_t busy = 0, loaded = 0, count = 0, reserved = 0;
-    char name[24]{}, current[24]{};
-} __attribute__((packed));
-inline bool IsValidBankMapOp(const BankMapOpMessage& m) {
-    return m.request_id && m.number < 16384 && m.op <= BANK_MAP_CLEAR && !m.reserved;
-}
-inline bool IsValidBankMapStatus(const BankMapStatusMessage& m) {
-    return m.request_id && m.revision && m.number < 16384 && m.completed_op <= BANK_MAP_CLEAR &&
-           m.error <= BANK_BAD_SLOT && m.busy <= 1 && m.loaded <= 1 &&
-           m.count <= BANK_MAP_CAPACITY && !m.reserved && std::memchr(m.name, 0, sizeof(m.name)) &&
-           std::memchr(m.current, 0, sizeof(m.current));
-}
-static_assert(sizeof(BankMapOpMessage) == 12 && sizeof(BankMapStatusMessage) == 68,
-              "Bank map wire sizes");
+// 0x97/0x98 (MSG_BANK_MAP_OP/STATUS, the Project Bank Select map) were retired
+// in protocol 14: Program Change selects resident Pool slots and CC0/CC32 are
+// ignored. Keep the IDs reserved for a future resident-bank address.
 
 // Song arrangement commands address stable Project slots. Structural edits are
 // stopped-only; playback borrows the frozen Project until callback release.
@@ -2568,14 +2832,16 @@ enum SeqPatternOpCode : uint8_t {
     SEQ_OP_PATTERN_SWING = 7,
     SEQ_OP_SET_PARAM_LOCK = 8,
     SEQ_OP_CLEAR_PARAM_LOCKS = 9,
-    SEQ_OP_CLEAR_TRACK = 10,       // clear all steps and their locks; retain track mute
-    SEQ_OP_SET_STEP_NOTE = 11,     // arg_u8: MIDI note 0..127
+    SEQ_OP_CLEAR_TRACK = 10,  // clear all steps and their locks; retain track mute
+    // Kit step: arg_u8 pad 0..15, arg_u16 velocity 1..127 sets the pad at that
+    // velocity, 0 clears it. Other pads are untouched.
+    SEQ_OP_SET_PAD = 11,
     SEQ_OP_CLEAR_PARAM_LOCK = 12,  // arg_u8: ControlParameter to remove
     // Atomic replacement: arg_s16 slot 0..3, arg_u8 parameter (0 clears),
     // arg_u16 value. Duplicate parameters in another slot are rejected.
     SEQ_OP_SET_PARAM_LOCK_SLOT = 13,
     SEQ_OP_SET_NOTE_LANE = 14,  // arg_u8 lane; arg_u16 note | velocity<<8; arg_s16 gate ticks
-    SEQ_OP_SET_MELODIC = 15,    // arg_u8 0 drum / 1 melodic; preserves both representations
+    // 15 was SEQ_OP_SET_MELODIC (retired in protocol 20; the bound Voice decides).
     SEQ_OP_RECORD_TARGET = 16,  // arm the selected track and step; not Pattern data
 };
 struct SeqPatternOpMessage {
@@ -2605,6 +2871,12 @@ struct SeqPatternOpMessage {
 // complete 16-step page D->E. The callback's pending pattern is authoritative;
 // readback includes accepted edits even before the next active-pattern swap.
 // Clients allow one outstanding page and discard replies with another id.
+// Kit pads occupy the General MIDI drum range: pad i (0-based) is note
+// VOICE_PAD_FIRST_NOTE + i. Defined here, ahead of the sequencer messages whose
+// drum-step default uses it; the pad index stays a plain 0..15 so a later pad
+// bank bit does not collide with the note mapping.
+static constexpr uint8_t VOICE_PAD_COUNT = 16;
+static constexpr uint8_t VOICE_PAD_FIRST_NOTE = 36;
 static constexpr uint8_t SEQ_PAGE_STEPS = 16;
 static constexpr uint8_t SEQ_MAX_STEPS = 64;
 static constexpr uint8_t SEQ_TRACK_COUNT = 16;
@@ -2633,8 +2905,8 @@ struct SeqStepState {
     uint8_t probability = 100;
     uint8_t retrig_count = 0;
     uint8_t retrig_rate_ticks = 0;
-    uint8_t note = 60;
     int16_t micro_offset = 0;
+    uint16_t pad_mask = 0;  // kit pads that fire on this step (bit p = pad p)
     SeqLockState locks[SEQ_STEP_LOCKS]{};
 } __attribute__((packed));
 
@@ -2655,8 +2927,8 @@ struct SeqPatternSyncMessage {
 } __attribute__((packed));
 
 static_assert(sizeof(SeqPatternRequestMessage) == 8, "sequencer request wire size");
-static_assert(sizeof(SeqStepState) == 20, "sequencer step wire size");
-static_assert(sizeof(SeqPatternSyncMessage) == 336, "sequencer page wire size");
+static_assert(sizeof(SeqStepState) == 21, "sequencer step wire size");
+static_assert(sizeof(SeqPatternSyncMessage) == 352, "sequencer page wire size");
 static_assert(sizeof(SeqPatternSyncMessage) <= 506, "page fits a 512-byte packet");
 
 // Scoped UI commands cannot edit a new Pattern using an outgoing grid image.
@@ -2672,16 +2944,22 @@ struct SeqSlotPageMessage {
     SeqPatternSyncMessage page;
     uint8_t read_only = 0;  // frozen Song playback
 } __attribute__((packed));
+// Op 15 is retired (protocol 20) and SET_PAD carries a pad and a velocity.
+inline bool IsValidSeqPatternOp(const SeqPatternOpMessage& m) {
+    if (m.op > SEQ_OP_RECORD_TARGET || m.op == 15 || m.track >= SEQ_TRACK_COUNT ||
+        m.step >= SEQ_MAX_STEPS)
+        return false;
+    return m.op != SEQ_OP_SET_PAD || (m.arg_u8 < VOICE_PAD_COUNT && m.arg_u16 <= 127);
+}
 inline bool IsValidSeqSlotEdit(const SeqSlotEditMessage& m) {
-    return m.epoch && m.pattern < 128 && m.edit.op <= SEQ_OP_RECORD_TARGET && m.edit.track < 16 &&
-           m.edit.step < 64;
+    return m.epoch && m.pattern < 128 && IsValidSeqPatternOp(m.edit);
 }
 inline bool IsValidSeqSlotPage(const SeqSlotPageMessage& m) {
     return m.read_only <= 1 && m.epoch && m.pattern < 128 && m.page.request_id &&
            m.page.valid <= 1 && m.page.track < SEQ_TRACK_COUNT &&
            m.page.first_step < SEQ_MAX_STEPS && m.page.first_step % SEQ_PAGE_STEPS == 0;
 }
-static_assert(sizeof(SeqSlotEditMessage) == 13 && sizeof(SeqSlotPageMessage) == 342,
+static_assert(sizeof(SeqSlotEditMessage) == 13 && sizeof(SeqSlotPageMessage) == 358,
               "Scoped Pattern wire sizes");
 
 // Single-step read avoids enlarging the 342-byte grid page beyond UART capacity.
@@ -2693,26 +2971,32 @@ struct SeqNoteLaneState {
 struct SeqNotesMessage {
     uint32_t request_id = 0, epoch = 0, revision = 0;
     uint8_t pattern = 0, track = 0, step = 0;
-    uint8_t melodic = 0, read_only = 0, input_mode = 0, quantize = 0;
+    uint8_t read_only = 0, input_mode = 0, quantize = 0;
     uint8_t clock_source = 0, playing = 0, record_step = 0;
     uint16_t tempo_bpm_x100 = 12000;
     SeqNoteLaneState notes[4]{};
+    // Kit pads of this step: bit p set exactly when pad_velocity[p] is 1..127.
+    uint16_t pad_mask = 0;
+    uint8_t pad_velocity[VOICE_PAD_COUNT]{};
 } __attribute__((packed));
 inline bool IsValidSeqNotesRequest(const SeqPatternRequestMessage& m) {
     return m.request_id && m.track < 16 && m.first_step < 64 && !m.reserved;
 }
 inline bool IsValidSeqNotes(const SeqNotesMessage& m) {
     if (!m.request_id || !m.epoch || m.pattern >= 128 || m.track >= 16 || m.step >= 64 ||
-        m.melodic > 1 || m.read_only > 1 || m.input_mode > SEQ_INPUT_LIVE_ERASE || m.quantize > 2 ||
+        m.read_only > 1 || m.input_mode > SEQ_INPUT_LIVE_ERASE || m.quantize > 2 ||
         m.clock_source > 1 || m.playing > 1 || m.record_step >= 64 || m.tempo_bpm_x100 < 2000 ||
         m.tempo_bpm_x100 > 30000)
         return false;
     for (const auto& n: m.notes)
         if (n.note > 127 || n.velocity > 127 || n.gate_ticks > 32767)
             return false;
+    for (uint8_t p = 0; p < VOICE_PAD_COUNT; ++p)
+        if (m.pad_velocity[p] > 127 || ((m.pad_mask >> p) & 1u) != (m.pad_velocity[p] != 0))
+            return false;
     return true;
 }
-static_assert(sizeof(SeqNotesMessage) == 40, "melodic step wire size");
+static_assert(sizeof(SeqNotesMessage) == 57, "single step wire size");
 
 // MSG_SEQ_PLAYHEAD (D->E): coalesced playhead + sync feedback for the UI.
 // measured_bpm_x100 mirrors SeqTransportMessage's tempo encoding.
@@ -2838,79 +3122,89 @@ struct SeqClockOutMessage {
           reserved2(0) {}
 } __attribute__((packed));
 
-enum InstOpCode : uint8_t {
-    INST_OP_SFZ_PROBE = 1,
-    INST_OP_SFZ_LOAD = 2,
+enum VoiceOpCode : uint8_t {
+    VOICE_OP_SFZ_PROBE = 1,
+    VOICE_OP_SFZ_LOAD = 2,
     // Modulation matrix (param-locks-and-modulation.md §3/§9 stage 4):
-    // writes one of an instrument's 8 mod-matrix slots. `slot` above still
-    // means the INSTRUMENT slot (0..15) an SFZ load also targets;
-    // InstOpMessage::mod_slot_index below is which of THAT instrument's 8
+    // writes one of a voice's 8 mod-matrix slots. `slot` above still
+    // means the VOICE slot (0..15) an SFZ load also targets;
+    // VoiceOpMessage::mod_slot_index below is which of THAT voice's 8
     // matrix slots this particular write targets. `path` is unused for
     // this op.
-    INST_OP_SET_MOD_SLOT = 3,
-    INST_OP_SET_TAGS = 10,       // tags bitmask; metadata only, no voice changes
-    INST_OP_NEW_KEYBOARD = 9,    // new empty keyboard Instrument; path carries name
-    INST_OP_NEW = 4,             // new empty drum Instrument; path carries its name
-    INST_OP_SAVE = 5,            // save a new .wxi copy; path carries the filename stem
-    INST_OP_SET_NAME = 6,        // rename in RAM; path carries the display name
-    INST_OP_SET_PAD_SAMPLE = 7,  // pad_index/sample_id/choke; zero sample clears the pad
-    INST_OP_GET_PAD_MAP = 8,     // reply is MSG_INST_ZONE_SYNC
+    VOICE_OP_SET_MOD_SLOT = 3,
+    VOICE_OP_SET_TAGS = 10,       // tags bitmask; metadata only, no voice changes
+    VOICE_OP_NEW_KEYBOARD = 9,    // new empty keyboard Voice; path carries name
+    VOICE_OP_NEW = 4,             // new empty drum Voice; path carries its name
+    VOICE_OP_SAVE = 5,            // save a new .wxv copy; path carries the filename stem
+    VOICE_OP_SET_NAME = 6,        // rename in RAM; path carries the display name
+    VOICE_OP_SET_PAD_SAMPLE = 7,  // pad_index/sample_id/choke; zero sample clears the pad
+    VOICE_OP_GET_PAD_MAP = 8,     // reply is MSG_VOICE_ZONE_SYNC
+    VOICE_OP_SET_MAP_MODE = 11,   // revision guards conversion; reserved = 0 Keys / 1 Pads
 
 };
 
-// InstOpMessage::flags. Only INST_OP_SAVE takes a flag; any other bit, or a
+// VoiceOpMessage::flags. Each flag belongs to one op; any other bit, or a
 // flag on another op, is refused as a bad request.
-enum InstOpFlags : uint8_t {
-    // Copy every referenced WAV into instruments/<name>/ and write the zones'
-    // paths relative to the .wxi, so the file and its folder move as a unit.
-    INST_OP_FLAG_WITH_SAMPLES = 1u << 0,
+enum VoiceOpFlags : uint8_t {
+    // VOICE_OP_SAVE: copy every referenced WAV into voices/<name>/ and write
+    // the zones' paths relative to the .wxv, so the file and its folder move as a unit.
+    VOICE_OP_FLAG_WITH_SAMPLES = 1u << 0,
+    // VOICE_OP_SFZ_LOAD: `slot` is a Voice Pool slot (0..127, or
+    // POOL_FIRST_FREE), not a Track. The sound is created there unassigned and
+    // no Track stops; an occupied slot is refused with VOICE_ERROR_EXISTS.
+    // Status replies echo the requested slot; LOAD_COMPLETE carries the slot used.
+    VOICE_OP_FLAG_POOL_SLOT = 1u << 1,
 };
 
-enum InstStatusState : uint8_t {
-    INST_STATUS_PROBING = 1,
-    INST_STATUS_PROBE_COMPLETE = 2,
-    INST_STATUS_LOAD_BEGIN = 3,
-    INST_STATUS_LOAD_PROGRESS = 4,
-    INST_STATUS_LOAD_COMPLETE = 5,
-    INST_STATUS_FAILED = 6,
+enum VoiceStatusState : uint8_t {
+    VOICE_STATUS_PROBING = 1,
+    VOICE_STATUS_PROBE_COMPLETE = 2,
+    VOICE_STATUS_LOAD_BEGIN = 3,
+    VOICE_STATUS_LOAD_PROGRESS = 4,
+    VOICE_STATUS_LOAD_COMPLETE = 5,
+    VOICE_STATUS_FAILED = 6,
 };
 
-enum InstStatusFlags : uint8_t {
-    INST_STATUS_MISSING_FILES = 1u << 0,
-    INST_STATUS_EXCEEDS_MEMORY = 1u << 1,
-    INST_STATUS_INVALID_FILES = 1u << 2,
+enum VoiceStatusFlags : uint8_t {
+    VOICE_STATUS_MISSING_FILES = 1u << 0,
+    VOICE_STATUS_EXCEEDS_MEMORY = 1u << 1,
+    VOICE_STATUS_INVALID_FILES = 1u << 2,
 };
 
-enum InstError : uint8_t {
-    INST_ERROR_NONE = 0,
-    INST_ERROR_BAD_FILE = 1,
-    INST_ERROR_TOO_MANY_REGIONS = 2,
-    INST_ERROR_MISSING_SAMPLES = 3,
-    INST_ERROR_UNSUPPORTED_SAMPLE = 4,
-    INST_ERROR_TOO_LARGE = 5,
-    INST_ERROR_NO_MEMORY = 6,
-    INST_ERROR_BUSY = 7,
-    INST_ERROR_IO = 8,
-    INST_ERROR_EXISTS = 9,
-    INST_ERROR_NO_SPACE = 10,
+enum VoiceError : uint8_t {
+    VOICE_ERROR_NONE = 0,
+    VOICE_ERROR_BAD_FILE = 1,
+    VOICE_ERROR_TOO_MANY_REGIONS = 2,
+    VOICE_ERROR_MISSING_SAMPLES = 3,
+    VOICE_ERROR_UNSUPPORTED_SAMPLE = 4,
+    VOICE_ERROR_TOO_LARGE = 5,
+    VOICE_ERROR_NO_MEMORY = 6,
+    VOICE_ERROR_BUSY = 7,
+    VOICE_ERROR_IO = 8,
+    VOICE_ERROR_EXISTS = 9,
+    VOICE_ERROR_NO_SPACE = 10,
+    // A zone/pad/key-map edit would push a Preset that references the Voice past
+    // kMaxPresetKeys flattened keys; the edit is refused and rolled back.
+    VOICE_ERROR_PRESET_TOO_MANY_KEYS = 11,
 };
 
-// MSG_INST_OP (E->D). request_id lets the browser discard a probe response
+// MSG_VOICE_OP (E->D). request_id lets the browser discard a probe response
 // that belongs to a selection the user has already moved away from.
 //
 // mod_slot_index/mod_source/mod_dest/mod_depth/mod_curve/mod_flags are used
-// only by INST_OP_SET_MOD_SLOT and mirror mod_matrix.hpp's ModSlot
+// only by VOICE_OP_SET_MOD_SLOT and mirror mod_matrix.hpp's ModSlot
 // field-for-field (mod_source/mod_dest/mod_curve are that Daisy-only
 // header's ModSource/ModDest/ModCurve enums, carried here as raw bytes so
 // this shared protocol header does not depend on Daisy audio-engine code -
 // the same reasoning MidiCcMessage's `cc` byte already follows). `path` is
 // unused/empty for this op, the same way `path` is unused for a pure probe
 // vs. a load in the other direction.
-struct InstOpMessage {
+struct VoiceOpMessage {
     uint32_t request_id;
     uint8_t slot;
-    uint8_t op;     // InstOpCode
-    uint8_t flags;  // InstOpFlags; zero from every frontend that predates them
+    uint8_t op;     // VoiceOpCode
+    uint8_t flags;  // VoiceOpFlags; zero from every frontend that predates them
+    // SET_MAP_MODE: mode 0/1; every other operation leaves zero.
     uint8_t reserved;
     char path[BROWSE_PATH_MAX] = {};
     uint8_t mod_slot_index;  // 0..kMaxModSlots-1 (mod_matrix.hpp)
@@ -2923,9 +3217,14 @@ struct InstOpMessage {
     uint8_t pad_choke = 0;
     uint16_t pad_sample_id = 0;
     uint8_t tags = 0;
-    uint32_t revision = 0;  // SET_TAGS expected Instrument revision
+    uint32_t revision = 0;  // expected Voice revision (Voice-addressed mutations)
+    // Protocol 24: the boot-scoped id of the Voice at `slot` for the
+    // Voice-addressed ops (SET_MOD_SLOT, SAVE, SET_NAME, SET_PAD_SAMPLE,
+    // GET_PAD_MAP, SET_TAGS, SET_MAP_MODE). Zero for probe/load/new, whose
+    // `slot` is a Track (or a Pool slot with VOICE_OP_FLAG_POOL_SLOT).
+    uint32_t voice_id = 0;
 
-    InstOpMessage()
+    VoiceOpMessage()
         : request_id(0),
           slot(0),
           op(0),
@@ -2939,7 +3238,7 @@ struct InstOpMessage {
           mod_flags(0) {
         path[0] = '\0';
     }
-    InstOpMessage(uint32_t request_id_, uint8_t slot_, uint8_t op_, const char* path_)
+    VoiceOpMessage(uint32_t request_id_, uint8_t slot_, uint8_t op_, const char* path_)
         : request_id(request_id_),
           slot(slot_),
           op(op_),
@@ -2953,18 +3252,18 @@ struct InstOpMessage {
           mod_flags(0) {
         detail::CopyWireString(path, sizeof(path), path_);
     }
-    // INST_OP_SET_MOD_SLOT.
-    InstOpMessage(uint32_t request_id_,
-                  uint8_t slot_,
-                  uint8_t mod_slot_index_,
-                  uint8_t mod_source_,
-                  uint8_t mod_dest_,
-                  int16_t mod_depth_,
-                  uint8_t mod_curve_,
-                  uint8_t mod_flags_)
+    // VOICE_OP_SET_MOD_SLOT.
+    VoiceOpMessage(uint32_t request_id_,
+                   uint8_t slot_,
+                   uint8_t mod_slot_index_,
+                   uint8_t mod_source_,
+                   uint8_t mod_dest_,
+                   int16_t mod_depth_,
+                   uint8_t mod_curve_,
+                   uint8_t mod_flags_)
         : request_id(request_id_),
           slot(slot_),
-          op(INST_OP_SET_MOD_SLOT),
+          op(VOICE_OP_SET_MOD_SLOT),
           flags(0),
           reserved(0),
           mod_slot_index(mod_slot_index_),
@@ -2977,11 +3276,9 @@ struct InstOpMessage {
     }
 } __attribute__((packed));
 
-static constexpr uint8_t INST_PAD_COUNT = 16;
-static constexpr uint8_t INST_PAD_FIRST_NOTE = 60;
-static constexpr size_t INST_NAME_BYTES = 24;
+static constexpr size_t VOICE_NAME_BYTES = 24;
 
-struct InstPadState {
+struct VoicePadState {
     uint16_t sample_id = 0;
     uint8_t choke_group = 0;
     uint8_t note = 0;
@@ -2989,62 +3286,56 @@ struct InstPadState {
 
 // Main-loop snapshot; completed_request_id/error retain the last mutation's
 // outcome across read retries. A read does not acknowledge a lost mutation.
-struct InstZoneSyncMessage {
+struct VoiceZoneSyncMessage {
     uint32_t request_id = 0;
     uint32_t completed_request_id = 0;
-    uint8_t track = 0;
+    uint8_t voice = 0;  // Voice Pool slot (protocol 24; was the Track)
     uint8_t loaded = 0;
     uint8_t mode = 0;
     uint8_t editable = 0;
     uint8_t busy = 0;
     uint8_t error = 0;
-    char name[INST_NAME_BYTES] = {};
-    InstPadState pads[INST_PAD_COUNT] = {};
+    char name[VOICE_NAME_BYTES] = {};
+    VoicePadState pads[VOICE_PAD_COUNT] = {};
     uint8_t tags = 0;
     uint32_t revision = 0;
+    uint32_t voice_id = 0;  // boot-scoped id of the Voice at `voice`; a New reply names the new one
 } __attribute__((packed));
-static_assert(sizeof(InstZoneSyncMessage) <= 122, "pad map fits a 128-byte packet");
+static_assert(sizeof(VoiceZoneSyncMessage) <= 122, "pad map fits a 128-byte packet");
 
-enum InstOscOp : uint8_t {
-    INST_OSC_GET = 0,
-    INST_OSC_SET = 1,
-    INST_OSC_COPY_EMPTY = 2,
-    INST_OSC_SET_PLAYBACK = 3
-};
-struct InstOscSettings {
-    float level = 1.0f, mix = 0.0f;
+enum VoiceOscOp : uint8_t { VOICE_OSC_GET = 0, VOICE_OSC_SET = 1, VOICE_OSC_SET_PLAYBACK = 2 };
+struct VoiceOscSettings {
+    float level = 1.0f;
     int8_t coarse = 0, fine = 0;
     uint8_t keytrack = 1, mono = 0;  // mono: explicit stereo downmix; next-note setting
 } __attribute__((packed));
-struct InstOscOpMessage {
-    uint32_t request_id = 0, revision = 0;
-    uint8_t track = 0, oscillator = 0, op = INST_OSC_GET, source = 0;
-    InstOscSettings value{};
+struct VoiceOscOpMessage {
+    uint32_t request_id = 0, revision = 0, voice_id = 0;
+    uint8_t voice = 0, op = VOICE_OSC_GET;  // `voice`: Voice Pool slot
+    uint8_t playback = 0;                   // VOICE_OSC_SET_PLAYBACK only; zero otherwise
+    VoiceOscSettings value{};
 } __attribute__((packed));
-struct InstOscSyncMessage {
-    uint32_t request_id = 0, completed_request_id = 0, revision = 0;
-    uint8_t track = 0, oscillator = 0, valid = 0, busy = 0;
-    uint8_t error = 0, type = 0, zones = 0, playback = 0;  // Audio::Playback choice (next note)
-    InstOscSettings value{};
+struct VoiceOscSyncMessage {
+    uint32_t request_id = 0, completed_request_id = 0, revision = 0, voice_id = 0;
+    uint8_t voice = 0, valid = 0, busy = 0;
+    uint8_t error = 0, zones = 0, playback = 0;  // Audio::Playback choice (next note)
+    VoiceOscSettings value{};
 } __attribute__((packed));
-static_assert(sizeof(InstOscOpMessage) == 24, "oscillator request wire size");
-static_assert(sizeof(InstOscSyncMessage) == 32, "oscillator snapshot wire size");
-inline bool IsValidInstOscOp(const InstOscOpMessage& m) {
-    if (!m.request_id || m.track >= 16 || m.oscillator >= 2 ||
-        (m.op == INST_OSC_SET_PLAYBACK ? !Audio::Playback::Valid(m.source) : m.source >= 2) ||
-        m.op > INST_OSC_SET_PLAYBACK || m.value.mono > 1)
+static_assert(sizeof(VoiceOscOpMessage) == 23, "oscillator request wire size");
+static_assert(sizeof(VoiceOscSyncMessage) == 30, "oscillator snapshot wire size");
+inline bool IsValidVoiceOscOp(const VoiceOscOpMessage& m) {
+    if (!m.request_id || !IsValidVoiceAddress(m.voice, m.voice_id) ||
+        (m.op == VOICE_OSC_SET_PLAYBACK ? !Audio::Playback::Valid(m.playback) : m.playback != 0) ||
+        m.op > VOICE_OSC_SET_PLAYBACK || m.value.mono > 1)
         return false;
-    if (m.op == INST_OSC_GET)
+    if (m.op == VOICE_OSC_GET)
         return true;
     if (!m.revision)
         return false;
-    if (m.op == INST_OSC_COPY_EMPTY)
-        return m.source != m.oscillator;
-    if (m.op == INST_OSC_SET_PLAYBACK)
-        return true;  // source carries a validated Audio::Playback choice
+    if (m.op == VOICE_OSC_SET_PLAYBACK)
+        return true;  // playback carries a validated Audio::Playback choice
     // Inclusive comparisons reject infinities and NaNs without a libm dependency.
-    return m.value.level >= 0 && m.value.level <= 64 && m.value.mix >= 0 && m.value.mix <= 1 &&
-           m.value.keytrack <= 1;
+    return m.value.level >= 0 && m.value.level <= 64 && m.value.keytrack <= 1;
 }
 
 // Latest lock eviction, with a cumulative count so a burst is not hidden.
@@ -3058,7 +3349,7 @@ inline bool IsValidSeqLockNotice(const SeqLockNoticeMessage& m) {
            m.added;
 }
 
-// Project-owned global LFO. Instrument/Bank saves do not own this state.
+// Project-owned global LFO. Voice/Bank saves do not own this state.
 struct GlobalLfoSettings {
     float rate_hz = 1;
     uint8_t wave = 0, sync_div = 0, restart = 0, reserved = 0;
@@ -3085,342 +3376,403 @@ inline bool IsValidGlobalLfoOp(const GlobalLfoOpMessage& m) {
 static_assert(sizeof(GlobalLfoOpMessage) == 17);
 static_assert(sizeof(GlobalLfoSyncMessage) == 21);
 
-// Instrument-owned arpeggiator; revisions and Apply/Revert follow sound edits.
-// Legacy INST names retain wire IDs; revision and config are Track-performance owned.
-enum InstArpOp : uint8_t { INST_ARP_GET, INST_ARP_SET };
-struct InstArpOpMessage {
+// Voice-owned arpeggiator; revisions and Apply/Revert follow sound edits.
+// Legacy VOICE names retain wire IDs; revision and config are Track-performance owned.
+enum VoiceArpOp : uint8_t { VOICE_ARP_GET, VOICE_ARP_SET };
+struct VoiceArpOpMessage {
     uint32_t request_id = 0, revision = 0;
-    uint8_t track = 0, op = INST_ARP_GET;
+    uint8_t track = 0, op = VOICE_ARP_GET;
     Arp::Config value;
 } __attribute__((packed));
-struct InstArpSyncMessage {
+struct VoiceArpSyncMessage {
     uint32_t request_id = 0, completed_request_id = 0, revision = 0;
     uint8_t track = 0, valid = 0, busy = 0, error = 0;
     Arp::Config value;
 } __attribute__((packed));
-static_assert(sizeof(InstArpOpMessage) == 18);
-static_assert(sizeof(InstArpSyncMessage) == 24);
-inline bool IsValidInstArpOp(const InstArpOpMessage& m) {
-    return m.request_id && m.track < 16 && m.op <= INST_ARP_SET &&
-           (m.op == INST_ARP_GET || (m.revision && Arp::Valid(m.value)));
+static_assert(sizeof(VoiceArpOpMessage) == 18);
+static_assert(sizeof(VoiceArpSyncMessage) == 24);
+inline bool IsValidVoiceArpOp(const VoiceArpOpMessage& m) {
+    return m.request_id && m.track < 16 && m.op <= VOICE_ARP_SET &&
+           (m.op == VOICE_ARP_GET || (m.revision && Arp::Valid(m.value)));
 }
 
 // Two per-voice LFOs; append-only sync identities are in audio/lfo_config.hpp.
 // Pitch follow applies to Hz mode: one octave of rate per octave above C4.
 // Runtime Hz clamps to 0.01..100; the storage domain retains 0..1000.
-static constexpr uint8_t INST_LFO_COUNT = 2;
-struct InstLfoSettings {
+static constexpr uint8_t VOICE_LFO_COUNT = 2;
+struct VoiceLfoSettings {
     uint8_t wave = 0, sync_div = 0, retrigger = 1, pitch_follow = 0;
     float rate_hz = 1.0f, delay_s = 0.0f, fade_s = 0.0f;
 } __attribute__((packed));
-enum InstLfoOp : uint8_t { INST_LFO_GET = 0, INST_LFO_SET = 1 };
-struct InstLfoOpMessage {
-    uint32_t request_id = 0, revision = 0;
-    uint8_t track = 0, index = 0, op = INST_LFO_GET, reserved = 0;
-    InstLfoSettings value;
+enum VoiceLfoOp : uint8_t { VOICE_LFO_GET = 0, VOICE_LFO_SET = 1 };
+struct VoiceLfoOpMessage {
+    uint32_t request_id = 0, revision = 0, voice_id = 0;
+    uint8_t voice = 0, index = 0, op = VOICE_LFO_GET;
+    VoiceLfoSettings value;
 } __attribute__((packed));
-struct InstLfoSyncMessage {
-    uint32_t request_id = 0, completed_request_id = 0, revision = 0;
-    uint8_t track = 0, valid = 0, busy = 0, error = 0;
-    InstLfoSettings values[INST_LFO_COUNT];
+struct VoiceLfoSyncMessage {
+    uint32_t request_id = 0, completed_request_id = 0, revision = 0, voice_id = 0;
+    uint8_t voice = 0, valid = 0, busy = 0, error = 0;
+    VoiceLfoSettings values[VOICE_LFO_COUNT];
 } __attribute__((packed));
-static_assert(sizeof(InstLfoSettings) == 16, "LFO settings wire size");
-static_assert(sizeof(InstLfoOpMessage) == 28, "LFO operation wire size");
-static_assert(sizeof(InstLfoSyncMessage) == 48, "LFO snapshot wire size");
-inline bool IsValidInstLfoSettings(const InstLfoSettings& s) {
+static_assert(sizeof(VoiceLfoSettings) == 16, "LFO settings wire size");
+static_assert(sizeof(VoiceLfoOpMessage) == 31, "LFO operation wire size");
+static_assert(sizeof(VoiceLfoSyncMessage) == 52, "LFO snapshot wire size");
+inline bool IsValidVoiceLfoSettings(const VoiceLfoSettings& s) {
     return s.wave <= 4 && LfoControl::ValidDivision(s.sync_div) && s.retrigger <= 1 &&
            s.pitch_follow <= 1 && s.rate_hz >= 0 && s.rate_hz <= 1000 && s.delay_s >= 0 &&
            s.delay_s <= 600 && s.fade_s >= 0 && s.fade_s <= 600;
 }
-inline bool IsValidInstLfoOp(const InstLfoOpMessage& m) {
-    return m.request_id && m.track < 16 && m.index < INST_LFO_COUNT && m.op <= INST_LFO_SET &&
-           !m.reserved && (m.op == INST_LFO_GET || (m.revision && IsValidInstLfoSettings(m.value)));
+inline bool IsValidVoiceLfoOp(const VoiceLfoOpMessage& m) {
+    return m.request_id && IsValidVoiceAddress(m.voice, m.voice_id) && m.index < VOICE_LFO_COUNT &&
+           m.op <= VOICE_LFO_SET &&
+           (m.op == VOICE_LFO_GET || (m.revision && IsValidVoiceLfoSettings(m.value)));
 }
 
-// Instrument-owned modulators. Edits carry one typed envelope or route;
+// Voice-owned modulators. Edits carry one typed envelope or route;
 // replies carry a complete snapshot. Sources 15/16 append Env 1/3 without
 // moving the existing Env 2 (3), global LFOs (4/5) or reserved source ids.
-static constexpr uint8_t INST_ENV_COUNT = 3;
-static constexpr uint8_t INST_MOD_SLOT_COUNT = 8;
-static constexpr uint8_t INST_MOD_SOURCE_COUNT = 18;
-static constexpr uint8_t INST_MOD_RESONANCE = 5;
-static constexpr uint8_t INST_MOD_OSC1_PITCH = 6;
-static constexpr uint8_t INST_MOD_OSC2_PITCH = 7;
-static constexpr uint8_t INST_MOD_OSC_MIX = 8;
-static constexpr uint8_t INST_MOD_LFO1_RATE = 9;
-static constexpr uint8_t INST_MOD_LFO2_RATE = 10;
-static constexpr uint8_t INST_MOD_DEST_COUNT = 11;
-struct InstEnvelopeSettings {
+static constexpr uint8_t VOICE_ENV_COUNT = 3;
+static constexpr uint8_t VOICE_MOD_SLOT_COUNT = 8;
+static constexpr uint8_t VOICE_MOD_SOURCE_COUNT = 18;
+static constexpr uint8_t VOICE_MOD_RESONANCE = 5;
+static constexpr uint8_t VOICE_MOD_OSC1_PITCH = 6;
+// Ids 7 and 8 (Osc 2 pitch, Osc mix) are retired; the ids below keep their values.
+static constexpr uint8_t VOICE_MOD_LFO1_RATE = 9;
+static constexpr uint8_t VOICE_MOD_LFO2_RATE = 10;
+static constexpr uint8_t VOICE_MOD_DEST_COUNT = 11;
+struct VoiceEnvelopeSettings {
     float attack_s = 0.001f, decay_s = 0.05f, sustain = 0.8f, release_s = 0.1f;
 } __attribute__((packed));
-struct InstModSlotSettings {
+struct VoiceModSlotSettings {
     uint8_t source = 0, destination = 0;
     int16_t depth = 0;
     uint8_t curve = 0, flags = 0;
 } __attribute__((packed));
-enum InstModOp : uint8_t { INST_MOD_GET = 0, INST_MOD_SET_ENV = 1, INST_MOD_SET_SLOT = 2 };
-struct InstModOpMessage {
-    uint32_t request_id = 0, revision = 0;
-    uint8_t track = 0, index = 0, op = INST_MOD_GET, reserved = 0;
-    InstEnvelopeSettings envelope;
-    InstModSlotSettings slot;
+enum VoiceModOp : uint8_t { VOICE_MOD_GET = 0, VOICE_MOD_SET_ENV = 1, VOICE_MOD_SET_SLOT = 2 };
+struct VoiceModOpMessage {
+    uint32_t request_id = 0, revision = 0, voice_id = 0;
+    uint8_t voice = 0, index = 0, op = VOICE_MOD_GET;
+    VoiceEnvelopeSettings envelope;
+    VoiceModSlotSettings slot;
 } __attribute__((packed));
-struct InstModSyncMessage {
-    uint32_t request_id = 0, completed_request_id = 0, revision = 0;
-    uint8_t track = 0, valid = 0, busy = 0, error = 0;
-    InstEnvelopeSettings envelopes[INST_ENV_COUNT];
-    InstModSlotSettings slots[INST_MOD_SLOT_COUNT];
+struct VoiceModSyncMessage {
+    uint32_t request_id = 0, completed_request_id = 0, revision = 0, voice_id = 0;
+    uint8_t voice = 0, valid = 0, busy = 0, error = 0;
+    VoiceEnvelopeSettings envelopes[VOICE_ENV_COUNT];
+    VoiceModSlotSettings slots[VOICE_MOD_SLOT_COUNT];
 } __attribute__((packed));
-static_assert(sizeof(InstModOpMessage) == 34, "modulator request wire size");
-static_assert(sizeof(InstModSyncMessage) == 112, "modulator snapshot wire size");
-inline bool IsValidInstEnvelope(const InstEnvelopeSettings& e) {
+static_assert(sizeof(VoiceModOpMessage) == 37, "modulator request wire size");
+static_assert(sizeof(VoiceModSyncMessage) == 116, "modulator snapshot wire size");
+inline bool IsValidVoiceEnvelope(const VoiceEnvelopeSettings& e) {
     return e.attack_s >= 0 && e.attack_s <= 600 && e.decay_s >= 0 && e.decay_s <= 600 &&
            e.sustain >= 0 && e.sustain <= 1 && e.release_s >= 0 && e.release_s <= 600;
 }
-inline bool IsValidInstModSlot(const InstModSlotSettings& s) {
-    return s.source < INST_MOD_SOURCE_COUNT && s.destination < INST_MOD_DEST_COUNT &&
+inline bool IsValidVoiceModDestination(uint8_t destination) {
+    return destination < VOICE_MOD_DEST_COUNT && destination != 7 && destination != 8;
+}
+inline bool IsValidVoiceModSlot(const VoiceModSlotSettings& s) {
+    return s.source < VOICE_MOD_SOURCE_COUNT && IsValidVoiceModDestination(s.destination) &&
            s.depth >= -32767 && s.curve <= 2 && !(s.flags & ~uint8_t{1});
 }
-inline bool IsValidInstModOp(const InstModOpMessage& m) {
-    if (!m.request_id || m.track >= 16 || m.op > INST_MOD_SET_SLOT || m.reserved)
+inline bool IsValidVoiceModOp(const VoiceModOpMessage& m) {
+    if (!m.request_id || !IsValidVoiceAddress(m.voice, m.voice_id) || m.op > VOICE_MOD_SET_SLOT)
         return false;
-    if (m.op == INST_MOD_GET)
+    if (m.op == VOICE_MOD_GET)
         return true;
     if (!m.revision)
         return false;
-    return m.op == INST_MOD_SET_ENV ? m.index < INST_ENV_COUNT && IsValidInstEnvelope(m.envelope)
-                                    : m.index < INST_MOD_SLOT_COUNT && IsValidInstModSlot(m.slot);
+    return m.op == VOICE_MOD_SET_ENV
+               ? m.index < VOICE_ENV_COUNT && IsValidVoiceEnvelope(m.envelope)
+               : m.index < VOICE_MOD_SLOT_COUNT && IsValidVoiceModSlot(m.slot);
 }
 
-// Policy settings use the Instrument edit revision and sound undo point.
+// Policy settings use the Voice edit revision and sound undo point.
 // Track overrides have an independent undo point; GET never mutates either.
+// ALLOC_SOUND addresses a Voice (voice slot + voice_id; track must be 0);
+// ALLOC_TRACK addresses a Track (voice and voice_id must be 0).
 enum AllocationOp : uint8_t { ALLOC_GET, ALLOC_SET, ALLOC_APPLY, ALLOC_REVERT };
 enum AllocationScope : uint8_t { ALLOC_SOUND, ALLOC_TRACK };
 struct AllocationOpMessage {
-    uint32_t request_id = 0, revision = 0;
+    uint32_t request_id = 0, revision = 0, voice_id = 0;
     uint8_t track = 0, op = ALLOC_GET, scope = ALLOC_SOUND, inherit = 0;
     Allocation::Policy policy;
-    uint8_t reserved = 0;
+    uint8_t voice = 0;  // Sound scope: Voice Pool slot; 0 for Track scope
 } __attribute__((packed));
 struct AllocationSyncMessage {
-    uint32_t request_id = 0, completed_request_id = 0, revision = 0;
+    uint32_t request_id = 0, completed_request_id = 0, revision = 0, voice_id = 0;
     uint8_t track = 0, valid = 0, busy = 0, error = 0;
     uint8_t scope = ALLOC_SOUND, dirty = 0, inherited = 1, loaded = 0;
     Allocation::Policy sound, track_policy;
+    uint8_t voice = 0;
 } __attribute__((packed));
-static_assert(sizeof(AllocationOpMessage) == 16, "Allocation operation wire size");
-static_assert(sizeof(AllocationSyncMessage) == 26, "Allocation snapshot wire size");
+static_assert(sizeof(AllocationOpMessage) == 20, "Allocation operation wire size");
+static_assert(sizeof(AllocationSyncMessage) == 31, "Allocation snapshot wire size");
+// The address half of both messages: a Voice for the Sound scope, a Track for the Track scope.
+inline bool IsValidAllocationAddress(uint8_t scope, uint8_t track, uint8_t voice, uint32_t id) {
+    return scope == ALLOC_SOUND ? !track && IsValidVoiceAddress(voice, id)
+                                : track < 16 && !voice && !id;
+}
 inline bool IsValidAllocationOp(const AllocationOpMessage& m) {
-    return m.request_id && m.track < 16 && m.op <= ALLOC_REVERT && m.scope <= ALLOC_TRACK &&
-           m.inherit <= 1 && (m.scope == ALLOC_TRACK || !m.inherit) && !m.reserved &&
+    return m.request_id && m.op <= ALLOC_REVERT && m.scope <= ALLOC_TRACK && m.inherit <= 1 &&
+           (m.scope == ALLOC_TRACK || !m.inherit) &&
+           IsValidAllocationAddress(m.scope, m.track, m.voice, m.voice_id) &&
            Allocation::Valid(m.policy) && (m.op == ALLOC_GET || m.revision);
 }
 inline bool IsValidAllocationSync(const AllocationSyncMessage& m) {
-    return m.request_id && m.track < 16 && m.scope <= ALLOC_TRACK && m.valid <= 1 && m.busy <= 1 &&
-           m.dirty <= 1 && m.inherited <= 1 && m.loaded <= 1 && Allocation::Valid(m.sound) &&
-           Allocation::Valid(m.track_policy);
+    return m.request_id && m.scope <= ALLOC_TRACK && m.valid <= 1 && m.busy <= 1 && m.dirty <= 1 &&
+           m.inherited <= 1 && m.loaded <= 1 &&
+           IsValidAllocationAddress(m.scope, m.track, m.voice, m.voice_id) &&
+           Allocation::Valid(m.sound) && Allocation::Valid(m.track_policy);
 }
 
-// Instrument sound edits retain a backend undo point. 0x80/81 extend the
-// exhausted Instrument block; recording/mix and offline-render ids stay separate.
-enum InstEditOp : uint8_t {
-    INST_EDIT_GET = 0,
-    INST_EDIT_APPLY = 1,
-    INST_EDIT_REVERT = 2,
-    INST_EDIT_FILTER = 3,
-    INST_EDIT_AMP = 4,
-    INST_EDIT_FILTER_SETTINGS = 5  // cutoff/resonance plus filter_type/topology
+// Voice sound edits retain a backend undo point. 0x80/81 extend the
+// exhausted Voice block; recording/mix and offline-render ids stay separate.
+enum VoiceEditOp : uint8_t {
+    VOICE_EDIT_GET = 0,
+    VOICE_EDIT_APPLY = 1,
+    VOICE_EDIT_REVERT = 2,
+    VOICE_EDIT_FILTER = 3,
+    VOICE_EDIT_AMP = 4,
+    VOICE_EDIT_FILTER_SETTINGS = 5  // cutoff/resonance plus filter_type/topology
 };
-enum InstFilterType : uint8_t {
-    INST_FILTER_LP = 0,
-    INST_FILTER_HP = 1,
-    INST_FILTER_BP = 2,
-    INST_FILTER_NOTCH = 3
+enum VoiceFilterType : uint8_t {
+    VOICE_FILTER_LP = 0,
+    VOICE_FILTER_HP = 1,
+    VOICE_FILTER_BP = 2,
+    VOICE_FILTER_NOTCH = 3
 };
 // Which per-voice filter implementation renders the mode above. Owned by the
-// Instrument exactly like the mode; zones never override it. SVF is the
+// Voice exactly like the mode; zones never override it. SVF is the
 // first-party 12/24 dB TPT state-variable filter; LADDER the first-party
 // zero-delay-feedback 4-pole Moog ladder (Daisy: audio/voice_filter.hpp).
 // Values 2 and 3 carried two Huovilainen ladders for one day (2026-09-14)
 // and are retired, not reused; new values append at 4.
-enum InstFilterTopology : uint8_t { INST_FILTER_TOPOLOGY_SVF = 0, INST_FILTER_TOPOLOGY_LADDER = 1 };
-static constexpr uint8_t INST_FILTER_TOPOLOGY_COUNT = 2;
-// Slope of the Instrument's filter, applied by whichever topology renders
+enum VoiceFilterTopology : uint8_t {
+    VOICE_FILTER_TOPOLOGY_SVF = 0,
+    VOICE_FILTER_TOPOLOGY_LADDER = 1
+};
+static constexpr uint8_t VOICE_FILTER_TOPOLOGY_COUNT = 2;
+// Slope of the Voice's filter, applied by whichever topology renders
 // it (SVF: one or two TPT stages; ladder: the 12 or 24 dB tap).
-enum InstFilterSlope : uint8_t { INST_FILTER_SLOPE_12 = 0, INST_FILTER_SLOPE_24 = 1 };
-struct InstSoundSettings {
+enum VoiceFilterSlope : uint8_t { VOICE_FILTER_SLOPE_12 = 0, VOICE_FILTER_SLOPE_24 = 1 };
+struct VoiceSoundSettings {
     float cutoff_hz = 20000, resonance = 0, gain = 1, pan = .5f;
 } __attribute__((packed));
-struct InstEditOpMessage {
-    uint32_t request_id = 0, revision = 0;
-    uint8_t track = 0, op = INST_EDIT_GET;
-    // These four are carried only by INST_EDIT_FILTER_SETTINGS; zero for
+struct VoiceEditOpMessage {
+    uint32_t request_id = 0, revision = 0, voice_id = 0;
+    uint8_t voice = 0, op = VOICE_EDIT_GET;  // `voice`: Voice Pool slot
+    // These four are carried only by VOICE_EDIT_FILTER_SETTINGS; zero for
     // every other op, so a legacy filter edit preserves them.
-    uint8_t filter_type = INST_FILTER_LP, filter_topology = INST_FILTER_TOPOLOGY_SVF;
-    InstSoundSettings sound;
-    uint8_t filter_slope = INST_FILTER_SLOPE_12, reserved[3] = {};
+    uint8_t filter_type = VOICE_FILTER_LP, filter_topology = VOICE_FILTER_TOPOLOGY_SVF;
+    VoiceSoundSettings sound;
+    uint8_t filter_slope = VOICE_FILTER_SLOPE_12;
+    uint8_t reserved[3] = {};
     float filter_drive = 0;  // 0..1: SVF soft-clip amount, ladder input drive
-    InstEditOpMessage() {}
-    InstEditOpMessage(uint32_t id,
-                      uint32_t rev,
-                      uint8_t target,
-                      uint8_t operation,
-                      const InstSoundSettings& value)
-        : request_id(id), revision(rev), track(target), op(operation), sound(value) {}
+    VoiceEditOpMessage() {}
+    VoiceEditOpMessage(uint32_t id,
+                       uint32_t rev,
+                       uint8_t target,
+                       uint8_t operation,
+                       const VoiceSoundSettings& value)
+        : request_id(id), revision(rev), voice(target), op(operation), sound(value) {}
 } __attribute__((packed));
-struct InstEditSyncMessage {
-    uint32_t request_id = 0, completed_request_id = 0, revision = 0;
-    uint8_t track = 0, valid = 0, busy = 0, error = 0;
-    uint8_t dirty = 0, filter_type = INST_FILTER_LP;
-    uint8_t filter_topology = INST_FILTER_TOPOLOGY_SVF, reserved = 0;
-    InstSoundSettings sound;
-    uint8_t filter_slope = INST_FILTER_SLOPE_12, reserved_tail[3] = {};
+struct VoiceEditSyncMessage {
+    uint32_t request_id = 0, completed_request_id = 0, revision = 0, voice_id = 0;
+    uint8_t voice = 0, valid = 0, busy = 0, error = 0;
+    uint8_t dirty = 0, filter_type = VOICE_FILTER_LP;
+    uint8_t filter_topology = VOICE_FILTER_TOPOLOGY_SVF, reserved = 0;
+    VoiceSoundSettings sound;
+    uint8_t filter_slope = VOICE_FILTER_SLOPE_12;
+    uint8_t reserved_tail[3] = {};
     float filter_drive = 0;
-    InstEditSyncMessage() {}
-    InstEditSyncMessage(uint32_t id,
-                        uint32_t completed,
-                        uint32_t rev,
-                        uint8_t target,
-                        uint8_t loaded,
-                        uint8_t loading,
-                        uint8_t failure,
-                        uint8_t edited,
-                        const InstSoundSettings& value)
+    VoiceEditSyncMessage() {}
+    VoiceEditSyncMessage(uint32_t id,
+                         uint32_t completed,
+                         uint32_t rev,
+                         uint8_t target,
+                         uint8_t loaded,
+                         uint8_t loading,
+                         uint8_t failure,
+                         uint8_t edited,
+                         const VoiceSoundSettings& value)
         : request_id(id),
           completed_request_id(completed),
           revision(rev),
-          track(target),
+          voice(target),
           valid(loaded),
           busy(loading),
           error(failure),
           dirty(edited),
           sound(value) {}
 } __attribute__((packed));
-static_assert(sizeof(InstEditOpMessage) == 36, "Instrument edit operation wire size");
-static_assert(sizeof(InstEditSyncMessage) == 44, "Instrument edit snapshot wire size");
-inline bool IsValidInstFilterDrive(float drive) {
+static_assert(sizeof(VoiceEditOpMessage) == 40, "Voice edit operation wire size");
+static_assert(sizeof(VoiceEditSyncMessage) == 48, "Voice edit snapshot wire size");
+inline bool IsValidVoiceFilterDrive(float drive) {
     return drive >= 0 && drive <= 1;  // rejects NaN by comparison
 }
-inline bool IsValidInstSound(const InstSoundSettings& s) {
+inline bool IsValidVoiceSound(const VoiceSoundSettings& s) {
     return s.cutoff_hz >= 0 && s.cutoff_hz <= 96000 && s.resonance >= 0 && s.resonance <= 1 &&
            s.gain >= 0 && s.gain <= 64 && s.pan >= 0 && s.pan <= 1;
 }
-inline bool IsValidInstEditOp(const InstEditOpMessage& m) {
-    if (!m.request_id || m.track >= 16 || m.op > INST_EDIT_FILTER_SETTINGS || m.reserved[0] ||
-        m.reserved[1] || m.reserved[2] ||
-        (m.op == INST_EDIT_FILTER_SETTINGS
-             ? m.filter_type > INST_FILTER_NOTCH ||
-                   m.filter_topology >= INST_FILTER_TOPOLOGY_COUNT ||
-                   m.filter_slope > INST_FILTER_SLOPE_24 || !IsValidInstFilterDrive(m.filter_drive)
+inline bool IsValidVoiceEditOp(const VoiceEditOpMessage& m) {
+    if (!m.request_id || !IsValidVoiceAddress(m.voice, m.voice_id) ||
+        m.op > VOICE_EDIT_FILTER_SETTINGS || m.reserved[0] || m.reserved[1] || m.reserved[2] ||
+        (m.op == VOICE_EDIT_FILTER_SETTINGS
+             ? m.filter_type > VOICE_FILTER_NOTCH ||
+                   m.filter_topology >= VOICE_FILTER_TOPOLOGY_COUNT ||
+                   m.filter_slope > VOICE_FILTER_SLOPE_24 ||
+                   !IsValidVoiceFilterDrive(m.filter_drive)
              : m.filter_type != 0 || m.filter_topology != 0 || m.filter_slope != 0 ||
                    m.filter_drive != 0))
         return false;
-    if (m.op == INST_EDIT_GET)
+    if (m.op == VOICE_EDIT_GET)
         return true;
     if (!m.revision)
         return false;
-    if (m.op == INST_EDIT_FILTER || m.op == INST_EDIT_FILTER_SETTINGS)
+    if (m.op == VOICE_EDIT_FILTER || m.op == VOICE_EDIT_FILTER_SETTINGS)
         return m.sound.cutoff_hz >= 0 && m.sound.cutoff_hz <= 96000 && m.sound.resonance >= 0 &&
                m.sound.resonance <= 1;
-    if (m.op == INST_EDIT_AMP)
+    if (m.op == VOICE_EDIT_AMP)
         return m.sound.gain >= 0 && m.sound.gain <= 64 && m.sound.pan >= 0 && m.sound.pan <= 1;
     return true;
 }
 
 // Key Map edits target stable slots, never a packed/sorted view. Revisions
 // invalidate stale edits after replacement even when a sample id is reused.
-static constexpr uint8_t INST_KEY_ZONE_COUNT = 32;
-enum InstKeyMapOp : uint8_t { KEY_MAP_GET = 0, KEY_MAP_SET_RANGE = 1, KEY_MAP_ASSIGN = 2 };
-struct InstKeyZone {
+static constexpr uint8_t VOICE_KEY_ZONE_COUNT = 32;
+enum VoiceKeyMapOp : uint8_t {
+    KEY_MAP_GET = 0,
+    KEY_MAP_SET_RANGE = 1,
+    KEY_MAP_ASSIGN = 2,
+    KEY_MAP_ASSIGN_RANGE = 3,  // assign sample and explicit range in one publication
+};
+struct VoiceKeyZone {
     uint16_t sample_id = 0;
     uint8_t key_lo = 0, key_hi = 127, vel_lo = 1, vel_hi = 127, root_note = 60;
 } __attribute__((packed));
-struct InstKeyMapOpMessage {
-    uint32_t request_id = 0, revision = 0;
-    // Formerly reserved; zero retains the original first-map behavior.
-    uint8_t track = 0, zone = 0, op = KEY_MAP_GET, oscillator = 0;
+struct VoiceKeyMapOpMessage {
+    uint32_t request_id = 0, revision = 0, voice_id = 0;
+    uint8_t voice = 0, zone = 0, op = KEY_MAP_GET;  // `voice`: Voice Pool slot
     uint16_t expected_sample = 0;
-    InstKeyZone value{};
+    VoiceKeyZone value{};
 } __attribute__((packed));
-struct InstKeyMapSyncMessage {
-    uint32_t request_id = 0, completed_request_id = 0, revision = 0;
-    uint8_t track = 0, loaded = 0, mode = 0, busy = 0, error = 0;
-    char name[INST_NAME_BYTES]{};
-    InstKeyZone zones[INST_KEY_ZONE_COUNT]{};
+struct VoiceKeyMapSyncMessage {
+    uint32_t request_id = 0, completed_request_id = 0, revision = 0, voice_id = 0;
+    uint8_t voice = 0, loaded = 0, mode = 0, busy = 0, error = 0;
+    char name[VOICE_NAME_BYTES]{};
+    VoiceKeyZone zones[VOICE_KEY_ZONE_COUNT]{};
 } __attribute__((packed));
-static_assert(sizeof(InstKeyZone) == 7, "key zone wire size");
-static_assert(sizeof(InstKeyMapOpMessage) == 21, "key map request wire size");
-static_assert(sizeof(InstKeyMapSyncMessage) == 265, "key map snapshot wire size");
-inline bool IsValidKeyZoneRange(const InstKeyZone& z) {
+static_assert(sizeof(VoiceKeyZone) == 7, "key zone wire size");
+static_assert(sizeof(VoiceKeyMapOpMessage) == 24, "key map request wire size");
+static_assert(sizeof(VoiceKeyMapSyncMessage) == 269, "key map snapshot wire size");
+inline bool IsValidKeyZoneRange(const VoiceKeyZone& z) {
     return z.key_lo <= z.key_hi && z.key_hi <= 127 && z.vel_lo >= 1 && z.vel_lo <= z.vel_hi &&
            z.vel_hi <= 127 && z.root_note <= 127;
 }
-inline bool IsValidKeyMapOp(const InstKeyMapOpMessage& m) {
-    if (!m.request_id || m.track >= 16 || m.zone >= INST_KEY_ZONE_COUNT || m.oscillator >= 2 ||
-        m.op > KEY_MAP_ASSIGN)
+inline bool IsValidKeyMapOp(const VoiceKeyMapOpMessage& m) {
+    if (!m.request_id || !IsValidVoiceAddress(m.voice, m.voice_id) ||
+        m.zone >= VOICE_KEY_ZONE_COUNT || m.op > KEY_MAP_ASSIGN_RANGE)
         return false;
     if (m.op == KEY_MAP_GET)
         return true;
     if (!m.revision)
         return false;
+    if (m.op == KEY_MAP_ASSIGN_RANGE)
+        return m.value.sample_id && IsValidKeyZoneRange(m.value);
     return m.op == KEY_MAP_ASSIGN || (m.expected_sample && m.value.sample_id == m.expected_sample &&
                                       IsValidKeyZoneRange(m.value));
 }
 
 // Per-pad sound edits target a populated fixed drum pad. sample_id guards
 // mutations against a stale selection; GET ignores it. All fields are LE.
-enum InstPadSoundOp : uint8_t {
+enum VoicePadSoundOp : uint8_t {
     PAD_SOUND_GET = 0,
     PAD_SOUND_INHERIT = 1,
     PAD_SOUND_CUTOFF = 2,   // Hz, 20..20000
     PAD_SOUND_ATTACK = 3,   // milliseconds, 0..10000
     PAD_SOUND_DECAY = 4,    // milliseconds, 0..10000
     PAD_SOUND_SUSTAIN = 5,  // thousandths, 0..1000
+    // Allocation settings are stored on the zone and are not sound overrides:
+    // they neither set nor clear the own-envelope flag, and INHERIT keeps them.
+    PAD_SOUND_LIMIT = 6,    // note groups for this pad, 0 = Inherit (no cap), 1..8
+    PAD_SOUND_STEAL = 7,    // steal group, 0 = the pad alone, 1..8
+    PAD_SOUND_PROTECT = 8,  // 0 or 1: never a victim of other pads or Tracks
 };
-struct InstPadSoundOpMessage {
+static constexpr uint8_t PAD_ALLOC_GROUP_MAX = 8;  // limit and steal group ceiling
+// `voice` is the Voice Pool slot and `voice_id` its boot-scoped id (protocol 24);
+// `revision` is the expected Voice revision for every mutation (GET ignores it).
+struct VoicePadSoundOpMessage {
     uint32_t request_id = 0;
-    uint8_t track = 0;
+    uint32_t revision = 0;
+    uint32_t voice_id = 0;
+    uint8_t voice = 0;
     uint8_t pad = 0;
     uint8_t op = PAD_SOUND_GET;
     uint8_t reserved = 0;
     uint16_t sample_id = 0;
     uint16_t value = 0;
-    InstPadSoundOpMessage() = default;
-    InstPadSoundOpMessage(
-        uint32_t id, uint8_t track_, uint8_t pad_, uint8_t op_, uint16_t sample, uint16_t value_)
-        : request_id(id), track(track_), pad(pad_), op(op_), sample_id(sample), value(value_) {}
+    VoicePadSoundOpMessage() = default;
+    VoicePadSoundOpMessage(uint32_t id,
+                           uint8_t voice_,
+                           uint32_t voice_id_,
+                           uint32_t revision_,
+                           uint8_t pad_,
+                           uint8_t op_,
+                           uint16_t sample,
+                           uint16_t value_)
+        : request_id(id),
+          revision(revision_),
+          voice_id(voice_id_),
+          voice(voice_),
+          pad(pad_),
+          op(op_),
+          sample_id(sample),
+          value(value_) {}
 } __attribute__((packed));
-struct InstPadSoundSyncMessage {
+struct VoicePadSoundSyncMessage {
     uint32_t request_id = 0;
     uint32_t completed_request_id = 0;
-    uint8_t track = 0;
+    uint32_t revision = 0;
+    uint32_t voice_id = 0;
+    uint8_t voice = 0;
     uint8_t pad = 0;
     uint8_t valid = 0;  // populated, editable drum pad
     uint8_t busy = 0;
-    uint8_t error = 0;  // InstError
-    uint8_t own = 0;    // cutoff and amp envelope override Instrument defaults
+    uint8_t error = 0;  // VoiceError
+    uint8_t own = 0;    // cutoff and amp envelope override Voice defaults
     uint16_t sample_id = 0;
     uint16_t cutoff_hz = 20000;
     uint16_t attack_ms = 1;
     uint16_t decay_ms = 50;
     uint16_t sustain = 800;
-    InstPadSoundSyncMessage() = default;
-    InstPadSoundSyncMessage(uint32_t id,
-                            uint32_t completed,
-                            uint8_t track_,
-                            uint8_t pad_,
-                            uint8_t valid_,
-                            uint8_t busy_,
-                            uint8_t error_,
-                            uint8_t own_,
-                            uint16_t sample,
-                            uint16_t cutoff,
-                            uint16_t attack,
-                            uint16_t decay,
-                            uint16_t sustain_)
+    uint8_t pad_limit = 0;    // 0 = Inherit (no pad cap), 1..8
+    uint8_t steal_group = 0;  // 0 = the pad alone, 1..8
+    uint8_t protect = 0;      // 0 or 1
+    VoicePadSoundSyncMessage() = default;
+    VoicePadSoundSyncMessage(uint32_t id,
+                             uint32_t completed,
+                             uint8_t voice_,
+                             uint32_t voice_id_,
+                             uint32_t revision_,
+                             uint8_t pad_,
+                             uint8_t valid_,
+                             uint8_t busy_,
+                             uint8_t error_,
+                             uint8_t own_,
+                             uint16_t sample,
+                             uint16_t cutoff,
+                             uint16_t attack,
+                             uint16_t decay,
+                             uint16_t sustain_,
+                             uint8_t limit = 0,
+                             uint8_t steal = 0,
+                             uint8_t protect_ = 0)
         : request_id(id),
           completed_request_id(completed),
-          track(track_),
+          revision(revision_),
+          voice_id(voice_id_),
+          voice(voice_),
           pad(pad_),
           valid(valid_),
           busy(busy_),
@@ -3430,29 +3782,36 @@ struct InstPadSoundSyncMessage {
           cutoff_hz(cutoff),
           attack_ms(attack),
           decay_ms(decay),
-          sustain(sustain_) {}
+          sustain(sustain_),
+          pad_limit(limit),
+          steal_group(steal),
+          protect(protect_) {}
 } __attribute__((packed));
-static_assert(sizeof(InstPadSoundOpMessage) == 12, "pad sound request wire size");
-static_assert(sizeof(InstPadSoundSyncMessage) == 24, "pad sound reply wire size");
-inline bool IsValidPadSoundOp(const InstPadSoundOpMessage& m) {
-    if (!m.request_id || m.track >= 16 || m.pad >= INST_PAD_COUNT || m.reserved ||
-        m.op > PAD_SOUND_SUSTAIN)
+static_assert(sizeof(VoicePadSoundOpMessage) == 20, "pad sound request wire size");
+static_assert(sizeof(VoicePadSoundSyncMessage) == 35, "pad sound reply wire size");
+inline bool IsValidPadSoundOp(const VoicePadSoundOpMessage& m) {
+    if (!m.request_id || !IsValidVoiceAddress(m.voice, m.voice_id) || m.pad >= VOICE_PAD_COUNT ||
+        m.reserved || m.op > PAD_SOUND_PROTECT)
         return false;
     if (m.op == PAD_SOUND_GET)
         return true;
-    if (!m.sample_id)
+    if (!m.revision || !m.sample_id)
         return false;
     if (m.op == PAD_SOUND_INHERIT)
         return m.value == 0;
     if (m.op == PAD_SOUND_CUTOFF)
         return m.value >= 20 && m.value <= 20000;
+    if (m.op == PAD_SOUND_LIMIT || m.op == PAD_SOUND_STEAL)
+        return m.value <= PAD_ALLOC_GROUP_MAX;
+    if (m.op == PAD_SOUND_PROTECT)
+        return m.value <= 1;
     return m.value <= (m.op == PAD_SOUND_SUSTAIN ? 1000 : 10000);
 }
 
-inline bool IsValidInstrumentName(const char* name) {
+inline bool IsValidVoiceName(const char* name) {
     if (!name || !name[0] || name[0] == ' ')
         return false;
-    for (size_t i = 0; i < INST_NAME_BYTES; ++i) {
+    for (size_t i = 0; i < VOICE_NAME_BYTES; ++i) {
         const char c = name[i];
         if (!c)
             return i > 0 && name[i - 1] != ' ';
@@ -3463,16 +3822,455 @@ inline bool IsValidInstrumentName(const char* name) {
     return false;
 }
 
-// MSG_INST_STATUS (D->E). Byte counts describe resident WAV audio data, not
+// ---- Voice Pool slots (architecture.md §5.3) ----
+// The Pool's 128 numbered slots are the user-visible address of working
+// sounds. The Pool view reads them a page of 16 at a time. Every command names
+// the sound it expects at a slot by boot-scoped id and revision, so a stale
+// view is refused instead of acting on whatever now occupies that slot.
+constexpr uint8_t POOL_PAGE_SLOTS = 16;
+constexpr uint8_t POOL_PAGES = 8;
+constexpr uint8_t POOL_FIRST_FREE = 0xFF;  // PoolOpMessage::dest: lowest empty slot
+struct PoolPageReqMessage {
+    uint32_t request_id = 0;
+    uint8_t page = 0;  // slots page*16 .. page*16+15
+    uint8_t reserved[3]{};
+} __attribute__((packed));
+static_assert(sizeof(PoolPageReqMessage) == 8, "Pool page request wire size");
+inline bool IsValidPoolPageReq(const PoolPageReqMessage& m) {
+    return m.request_id && m.page < POOL_PAGES && !m.reserved[0] && !m.reserved[1] &&
+           !m.reserved[2];
+}
+enum PoolSoundMode : uint8_t { POOL_MODE_KEYS = 0, POOL_MODE_KIT = 1 };
+// One slot. id 0 is an empty slot and every other field is then zero.
+struct PoolPageEntry {
+    uint32_t id = 0;
+    uint32_t revision = 0;
+    uint16_t tracks = 0;  // bit t: Track t plays this sound
+    uint8_t mode = 0;     // PoolSoundMode
+    uint8_t zones = 0;    // zones in use
+    char name[24]{};
+} __attribute__((packed));
+static_assert(sizeof(PoolPageEntry) == 36, "Pool page entry wire size");
+// `generation` digests every slot's identity and revision and every Track's
+// sound: equal generations mean cached pages are still current. `count` is
+// the number of occupied slots in the whole Pool.
+struct PoolPageMessage {
+    uint32_t request_id = 0;
+    uint32_t generation = 0;
+    uint8_t page = 0;
+    uint8_t count = 0;
+    uint8_t reserved[2]{};
+    PoolPageEntry entries[POOL_PAGE_SLOTS];
+} __attribute__((packed));
+static_assert(sizeof(PoolPageMessage) == 588, "Pool page wire size");
+inline bool IsValidPoolPage(const PoolPageMessage& m) {
+    if (!m.request_id || m.page >= POOL_PAGES || m.count > POOL_PAGES * POOL_PAGE_SLOTS ||
+        m.reserved[0] || m.reserved[1])
+        return false;
+    for (const auto& e: m.entries) {
+        if (!std::memchr(e.name, 0, sizeof(e.name)) || e.mode > POOL_MODE_KIT || e.zones > 64)
+            return false;
+        if (!e.id && (e.revision || e.tracks || e.mode || e.zones || e.name[0]))
+            return false;
+    }
+    return true;
+}
+enum PoolOpCode : uint8_t {
+    POOL_ASSIGN = 1,  // retired in protocol 21: a Voice reaches a Track only through a Preset
+    POOL_UNASSIGN,    // retired in protocol 21 (ids reserved; the backend rejects both)
+    POOL_DUPLICATE,   // copy of `slot` named `name` at `dest`; replaces an occupied dest
+    POOL_MOVE,        // `slot` moves to `dest`; swaps with an occupied dest
+    POOL_RENAME,      // the sound at `slot` becomes `name`
+    POOL_REMOVE,      // removes the sound at `slot`; Tracks playing it become empty
+    POOL_NEW,         // new empty `mode` sound named `name` at an empty `dest`
+};
+enum PoolOpFlags : uint8_t {
+    // Required by Remove, by Assign over a Track playing another sound and by
+    // Duplicate over an occupied dest; the UI asks first (rule §1.3).
+    POOL_CONFIRM = 1u << 0,
+};
+enum PoolError : uint8_t {
+    POOL_OK = 0,
+    POOL_BUSY,              // a Bank, Project, card, load or edit job owns the Pool
+    POOL_STALE,             // a named sound or slot no longer matches
+    POOL_EMPTY_SLOT,        // `slot` holds no sound
+    POOL_FULL,              // no empty slot for Duplicate/New
+    POOL_CONFIRM_REQUIRED,  // the command replaces or removes something
+    POOL_AUDIO_BUSY,        // a Track did not stop; nothing changed
+    POOL_NO_MEMORY,         // no SDRAM: the Pool does not exist on this boot
+};
+// `id`/`revision` name the sound at `slot` (zero for New). `dest_id` names
+// what the command expects at its destination: the sound now at `dest`
+// (Duplicate, Move, New), or the Track's current sound (Assign); 0 = empty.
+// Fields a command does not use must be zero.
+struct PoolOpMessage {
+    uint32_t request_id = 0;
+    uint32_t id = 0;
+    uint32_t revision = 0;
+    uint32_t dest_id = 0;
+    uint8_t op = 0;     // PoolOpCode
+    uint8_t slot = 0;   // source Pool slot 0..127
+    uint8_t dest = 0;   // destination Pool slot, or POOL_FIRST_FREE
+    uint8_t track = 0;  // Assign/Unassign: Track 0..15
+    uint8_t flags = 0;  // PoolOpFlags
+    uint8_t mode = 0;   // New: PoolSoundMode
+    uint8_t reserved[2]{};
+    char name[24]{};
+} __attribute__((packed));
+static_assert(sizeof(PoolOpMessage) == 48, "Pool op wire size");
+inline bool IsValidPoolOp(const PoolOpMessage& m) {
+    if (!m.request_id || m.op < POOL_ASSIGN || m.op > POOL_NEW || (m.flags & ~POOL_CONFIRM) ||
+        m.reserved[0] || m.reserved[1] || !std::memchr(m.name, 0, sizeof(m.name)))
+        return false;
+    const bool named = IsValidVoiceName(m.name);
+    const bool unnamed = !m.name[0];
+    const bool source = m.slot < 128 && m.id && m.revision;
+    const bool any_dest = m.dest < 128 || (m.dest == POOL_FIRST_FREE && !m.dest_id);
+    switch (m.op) {
+        case POOL_ASSIGN:
+        case POOL_UNASSIGN:
+            return false;  // retired: PresetOp New/Assign bind Tracks (protocol 21)
+        case POOL_DUPLICATE:
+            return source && any_dest && m.dest != m.slot && !m.track && !m.mode && named;
+        case POOL_MOVE:
+            return source && m.dest < 128 && m.dest != m.slot && !m.track && !m.mode && unnamed;
+        case POOL_RENAME:
+            return source && !m.dest && !m.dest_id && !m.track && !m.mode && named;
+        case POOL_REMOVE:
+            return source && !m.dest && !m.dest_id && !m.track && !m.mode && unnamed;
+        default:  // POOL_NEW
+            return !m.slot && !m.id && !m.revision && !m.dest_id && any_dest && !m.track &&
+                   m.mode <= POOL_MODE_KIT && named;
+    }
+}
+// Retained outcome of the last accepted command; a repeated request_id is
+// answered from it, never run again. `id`/`slot` locate the resulting sound
+// (the copy or the new sound for Duplicate/New; 0/0xFF after Remove).
+// `tracks` lists the Tracks whose sound changed.
+struct PoolStatusMessage {
+    uint32_t request_id = 0;
+    uint32_t id = 0;
+    uint32_t generation = 0;
+    uint8_t op = 0;
+    uint8_t error = 0;  // PoolError
+    uint8_t slot = 0xFF;
+    uint8_t reserved = 0;
+    uint16_t tracks = 0;
+    uint8_t reserved2[2]{};
+} __attribute__((packed));
+static_assert(sizeof(PoolStatusMessage) == 20, "Pool status wire size");
+inline bool IsValidPoolStatus(const PoolStatusMessage& m) {
+    return m.request_id && m.op >= POOL_ASSIGN && m.op <= POOL_NEW && m.error <= POOL_NO_MEMORY &&
+           (m.slot < 128 || m.slot == 0xFF) && !m.reserved && !m.reserved2[0] && !m.reserved2[1];
+}
+
+// ---- Preset Pool slots (Voice/Preset roadmap Stage 6a) ----
+// 128 numbered slots like the Voice Pool; Program Change n selects slot n+1.
+// A Preset names Voices by Voice Pool slot. Every command names the Preset it
+// expects at a slot by boot-scoped id and revision, so a stale view is refused.
+constexpr uint8_t PRESET_PAGE_SLOTS = 16;
+constexpr uint8_t PRESET_PAGES = 8;
+constexpr uint8_t PRESET_FIRST_FREE = 0xFF;  // PresetOpMessage::dest: lowest empty slot
+constexpr uint8_t PRESET_NONE = 0xFF;        // no Track / no Voice / no Preset slot
+constexpr size_t PRESET_NAME_BYTES = kPresetNameBytes;
+static_assert(PRESET_NAME_BYTES == VOICE_NAME_BYTES, "Preset names share the Voice charset/size");
+enum PresetTypeWire : uint8_t { PRESET_TYPE_MELODIC = 0, PRESET_TYPE_DRUM = 1 };
+struct PresetPageReqMessage {
+    uint32_t request_id = 0;
+    uint8_t page = 0;  // slots page*16 .. page*16+15
+    uint8_t reserved[3]{};
+} __attribute__((packed));
+static_assert(sizeof(PresetPageReqMessage) == 8, "Preset page request wire size");
+inline bool IsValidPresetPageReq(const PresetPageReqMessage& m) {
+    return m.request_id && m.page < PRESET_PAGES && !m.reserved[0] && !m.reserved[1] &&
+           !m.reserved[2];
+}
+// One slot. id 0 is an empty slot and every other field is then zero.
+struct PresetPageEntry {
+    uint32_t id = 0;
+    uint32_t revision = 0;
+    uint16_t tracks = 0;  // bit t: Track t plays this Preset
+    uint8_t type = 0;     // PresetTypeWire
+    uint8_t refs = 0;     // Voice references in use
+    char name[PRESET_NAME_BYTES]{};
+} __attribute__((packed));
+static_assert(sizeof(PresetPageEntry) == 36, "Preset page entry wire size");
+// `generation` digests every slot's identity and revision and every Track's
+// Preset: equal generations mean cached pages are still current.
+struct PresetPageMessage {
+    uint32_t request_id = 0;
+    uint32_t generation = 0;
+    uint8_t page = 0;
+    uint8_t count = 0;  // occupied slots in the whole pool
+    uint8_t reserved[2]{};
+    PresetPageEntry entries[PRESET_PAGE_SLOTS];
+} __attribute__((packed));
+static_assert(sizeof(PresetPageMessage) == 588, "Preset page wire size");
+inline bool IsValidPresetPage(const PresetPageMessage& m) {
+    if (!m.request_id || m.page >= PRESET_PAGES || m.count > PRESET_PAGES * PRESET_PAGE_SLOTS ||
+        m.reserved[0] || m.reserved[1])
+        return false;
+    for (const auto& e: m.entries) {
+        if (!std::memchr(e.name, 0, sizeof(e.name)) || e.type > PRESET_TYPE_DRUM ||
+            e.refs > kMaxPresetRefs)
+            return false;
+        if (!e.id && (e.revision || e.tracks || e.type || e.refs || e.name[0]))
+            return false;
+    }
+    return true;
+}
+enum PresetOpCode : uint8_t {
+    PRESET_ASSIGN = 1,  // Track `track` plays the Preset at `slot`; track_id is its current one
+    PRESET_UNASSIGN,    // Track `track` stops playing the Preset at `slot`
+    PRESET_DUPLICATE,   // copy of `slot` named `name` at `dest`; replaces an occupied dest
+    PRESET_RENAME,      // the Preset at `slot` becomes `name`
+    PRESET_REMOVE,      // removes the Preset at `slot`; Tracks playing it become empty
+    PRESET_NEW,         // new Preset named `name` at an empty `dest`
+};
+enum PresetOpFlags : uint8_t {
+    // Required by Remove, by Assign (or New with a Track) over a Track playing
+    // another Preset and by Duplicate over an occupied dest; the UI asks first.
+    PRESET_CONFIRM = 1u << 0,
+};
+enum PresetError : uint8_t {
+    PRESET_OK = 0,
+    PRESET_BUSY,              // a Bank, Project, card, load or edit job owns the pools
+    PRESET_STALE,             // a named Preset, slot or Track Preset no longer matches
+    PRESET_EMPTY_SLOT,        // `slot` holds no Preset
+    PRESET_FULL,              // no empty slot for Duplicate/New
+    PRESET_CONFIRM_REQUIRED,  // the command replaces or removes something
+    PRESET_AUDIO_BUSY,        // a Track did not stop; nothing changed
+    PRESET_NO_MEMORY,         // no SDRAM: the pools do not exist on this boot
+    PRESET_TOO_MANY_KEYS,     // the flattened Voice zones exceed kMaxPresetKeys
+    PRESET_BAD_REF,           // a ref names an empty Voice slot, a full stack or a bad row
+};
+// New: `voice` != PRESET_NONE builds a one-ref Preset from that Voice (type from
+// the Voice's mode, full key and velocity range, unity gain; an empty `name`
+// names it after the Voice), otherwise an empty Preset of `type`. `track` !=
+// PRESET_NONE also binds that Track (track_id is the Preset it must still be
+// playing; 0 = empty); a Voice bound this way is the Stage 6a bridge's Preset
+// (kPresetFlagBridge). Unused fields must be zero.
+struct PresetOpMessage {
+    uint32_t request_id = 0;
+    uint32_t id = 0;
+    uint32_t revision = 0;
+    uint32_t dest_id = 0;   // what the command expects at `dest` (0 = empty)
+    uint32_t track_id = 0;  // what the named Track must be playing now (0 = empty)
+    uint8_t op = 0;         // PresetOpCode
+    uint8_t slot = 0;       // source Preset slot 0..127
+    uint8_t dest = 0;       // destination slot, or PRESET_FIRST_FREE
+    uint8_t track = 0;      // Assign/Unassign/New: Track 0..15, or PRESET_NONE for New
+    uint8_t flags = 0;      // PresetOpFlags
+    uint8_t voice = 0;      // New: Voice Pool slot, or PRESET_NONE
+    uint8_t type = 0;       // New: PresetTypeWire when no voice
+    uint8_t reserved = 0;
+    char name[PRESET_NAME_BYTES]{};
+} __attribute__((packed));
+static_assert(sizeof(PresetOpMessage) == 52, "Preset op wire size");
+inline bool IsValidPresetName(const char* name) {
+    return IsValidVoiceName(name);
+}
+inline bool IsValidPresetOp(const PresetOpMessage& m) {
+    if (!m.request_id || m.op < PRESET_ASSIGN || m.op > PRESET_NEW || (m.flags & ~PRESET_CONFIRM) ||
+        m.reserved || !std::memchr(m.name, 0, sizeof(m.name)))
+        return false;
+    const bool named = IsValidPresetName(m.name);
+    const bool unnamed = !m.name[0];
+    const bool source = m.slot < 128 && m.id && m.revision;
+    const bool any_dest = m.dest < 128 || (m.dest == PRESET_FIRST_FREE && !m.dest_id);
+    const bool no_new = m.voice == 0 && m.type == 0;
+    switch (m.op) {
+        case PRESET_ASSIGN:
+            return source && m.track < 16 && !m.dest && !m.dest_id && no_new && unnamed;
+        case PRESET_UNASSIGN:
+            return source && m.track < 16 && !m.dest && !m.dest_id && !m.track_id && no_new &&
+                   unnamed;
+        case PRESET_DUPLICATE:
+            return source && any_dest && m.dest != m.slot && !m.track && !m.track_id && no_new &&
+                   named;
+        case PRESET_RENAME:
+            return source && !m.dest && !m.dest_id && !m.track && !m.track_id && no_new && named;
+        case PRESET_REMOVE:
+            return source && !m.dest && !m.dest_id && !m.track && !m.track_id && no_new && unnamed;
+        default:  // PRESET_NEW
+            return !m.slot && !m.id && !m.revision && !m.dest_id && any_dest &&
+                   (m.track < 16 || m.track == PRESET_NONE) &&
+                   (m.track != PRESET_NONE || !m.track_id) &&
+                   (m.voice < kVoicePoolCapacity || m.voice == PRESET_NONE) &&
+                   (m.voice == PRESET_NONE ? m.type <= PRESET_TYPE_DRUM : !m.type) &&
+                   (named || (m.voice != PRESET_NONE && unnamed));
+    }
+}
+// Retained outcome of the last accepted command; a repeated request_id is
+// answered from it, never run again. `id`/`slot` locate the resulting Preset
+// (the copy or the new one for Duplicate/New; 0/0xFF after Remove).
+struct PresetStatusMessage {
+    uint32_t request_id = 0;
+    uint32_t id = 0;
+    uint32_t generation = 0;
+    uint8_t op = 0;
+    uint8_t error = 0;  // PresetError
+    uint8_t slot = 0xFF;
+    uint8_t reserved = 0;
+    uint16_t tracks = 0;  // Tracks whose Preset changed
+    uint8_t reserved2[2]{};
+} __attribute__((packed));
+static_assert(sizeof(PresetStatusMessage) == 20, "Preset status wire size");
+inline bool IsValidPresetStatus(const PresetStatusMessage& m) {
+    return m.request_id && m.op >= PRESET_ASSIGN && m.op <= PRESET_NEW &&
+           m.error <= PRESET_BAD_REF && (m.slot < 128 || m.slot == 0xFF) && !m.reserved &&
+           !m.reserved2[0] && !m.reserved2[1];
+}
+
+// One Voice reference row on the wire; mirrors WaveX::VoiceRef.
+struct PresetRefWire {
+    uint8_t voice = PRESET_NONE;  // Voice Pool slot
+    uint8_t key_lo = 0, key_hi = 127;
+    uint8_t vel_lo = 1, vel_hi = 127;
+    int8_t coarse_tune = 0, fine_tune = 0;
+    uint8_t reserved = 0;
+    float volume = 1.0f;
+    float pan = 0.0f;
+} __attribute__((packed));
+static_assert(sizeof(PresetRefWire) == 16, "Preset ref wire size");
+inline bool IsValidPresetRefWire(const PresetRefWire& r) {
+    VoiceRef ref;
+    ref.voice = r.voice;
+    ref.key_lo = r.key_lo;
+    ref.key_hi = r.key_hi;
+    ref.vel_lo = r.vel_lo;
+    ref.vel_hi = r.vel_hi;
+    ref.volume = r.volume;
+    ref.pan = r.pan;
+    ref.coarse_tune = r.coarse_tune;
+    ref.fine_tune = r.fine_tune;
+    return !r.reserved && PresetCheck::Ref(ref);
+}
+inline PresetRefWire ToWire(const VoiceRef& ref) {
+    PresetRefWire w;
+    w.voice = ref.voice;
+    w.key_lo = ref.key_lo;
+    w.key_hi = ref.key_hi;
+    w.vel_lo = ref.vel_lo;
+    w.vel_hi = ref.vel_hi;
+    w.coarse_tune = ref.coarse_tune;
+    w.fine_tune = ref.fine_tune;
+    w.volume = ref.volume;
+    w.pan = ref.pan;
+    return w;
+}
+inline VoiceRef FromWire(const PresetRefWire& w) {
+    VoiceRef ref;
+    ref.voice = w.voice;
+    ref.key_lo = w.key_lo;
+    ref.key_hi = w.key_hi;
+    ref.vel_lo = w.vel_lo;
+    ref.vel_hi = w.vel_hi;
+    ref.coarse_tune = w.coarse_tune;
+    ref.fine_tune = w.fine_tune;
+    ref.volume = w.volume;
+    ref.pan = w.pan;
+    return ref;
+}
+
+enum PresetEditOpCode : uint8_t {
+    PRESET_EDIT_GET = 1,      // reply with the whole Preset at `slot`
+    PRESET_EDIT_SET_REF,      // replace row `index`, or append when index == count
+    PRESET_EDIT_REMOVE_REF,   // remove row `index` and close the gap
+    PRESET_EDIT_SET_GLOBALS,  // master volume, transpose, effect send
+    PRESET_EDIT_SET_TYPE,     // drum or melodic
+};
+// `id`/`revision` name the Preset at `slot`. Fields an op does not use must be
+// zero (the unused ref is the default ref row).
+struct PresetEditOpMessage {
+    uint32_t request_id = 0;
+    uint32_t id = 0;
+    uint32_t revision = 0;
+    uint8_t op = 0;  // PresetEditOpCode
+    uint8_t slot = 0;
+    uint8_t index = 0;
+    uint8_t type = 0;  // SET_TYPE: PresetTypeWire
+    PresetRefWire ref;
+    float master_volume = 0.0f;
+    float effect_send = 0.0f;
+    int8_t transpose = 0;
+    uint8_t reserved[3]{};
+} __attribute__((packed));
+static_assert(sizeof(PresetEditOpMessage) == 44, "Preset edit op wire size");
+inline bool IsValidPresetEditOp(const PresetEditOpMessage& m) {
+    if (!m.request_id || m.op < PRESET_EDIT_GET || m.op > PRESET_EDIT_SET_TYPE || m.slot >= 128 ||
+        m.reserved[0] || m.reserved[1] || m.reserved[2])
+        return false;
+    const PresetRefWire none;
+    const bool no_ref = std::memcmp(&m.ref, &none, sizeof(none)) == 0;
+    const bool no_globals = m.master_volume == 0.0f && m.effect_send == 0.0f && !m.transpose;
+    if (m.op != PRESET_EDIT_GET && (!m.id || !m.revision))
+        return false;
+    switch (m.op) {
+        case PRESET_EDIT_GET:
+            return !m.index && !m.type && no_ref && no_globals;
+        case PRESET_EDIT_SET_REF:
+            return m.index < kMaxPresetRefs && !m.type && IsValidPresetRefWire(m.ref) && no_globals;
+        case PRESET_EDIT_REMOVE_REF:
+            return m.index < kMaxPresetRefs && !m.type && no_ref && no_globals;
+        case PRESET_EDIT_SET_GLOBALS: {
+            Preset p;
+            p.master_volume = m.master_volume;
+            p.effect_send = m.effect_send;
+            p.transpose = m.transpose;
+            return !m.index && !m.type && no_ref && PresetCheck::Globals(p);
+        }
+        default:  // PRESET_EDIT_SET_TYPE
+            return !m.index && m.type <= PRESET_TYPE_DRUM && no_ref && no_globals;
+    }
+}
+// Authoritative whole Preset plus the outcome of the edit that produced it (or
+// the GET). `error` is a PresetError; on an error the body is the unchanged
+// Preset, or empty (id 0) when the slot holds none.
+struct PresetEditSyncMessage {
+    uint32_t request_id = 0;
+    uint32_t id = 0;
+    uint32_t revision = 0;
+    uint8_t slot = 0;
+    uint8_t error = 0;
+    uint8_t type = 0;  // PresetTypeWire
+    uint8_t count = 0;
+    uint8_t tags = 0;
+    int8_t transpose = 0;
+    uint8_t reserved[2]{};
+    float master_volume = 1.0f;
+    float effect_send = 0.0f;
+    char name[PRESET_NAME_BYTES]{};
+    PresetRefWire refs[kMaxPresetRefs];
+} __attribute__((packed));
+static_assert(sizeof(PresetEditSyncMessage) == 180, "Preset edit sync wire size");
+inline bool IsValidPresetEditSync(const PresetEditSyncMessage& m) {
+    if (!m.request_id || m.slot >= 128 || m.error > PRESET_BAD_REF || m.type > PRESET_TYPE_DRUM ||
+        m.count > kMaxPresetRefs || m.reserved[0] || m.reserved[1] ||
+        !std::memchr(m.name, 0, sizeof(m.name)))
+        return false;
+    Preset p;
+    p.master_volume = m.master_volume;
+    p.effect_send = m.effect_send;
+    p.transpose = m.transpose;
+    if (!PresetCheck::Globals(p))
+        return false;
+    for (uint8_t i = 0; i < m.count; ++i)
+        if (!IsValidPresetRefWire(m.refs[i]))
+            return false;
+    return true;
+}
+
+// MSG_VOICE_STATUS (D->E). Byte counts describe resident WAV audio data, not
 // the small SFZ text file. During loading current_* identifies the individual
 // WAV while loaded_bytes/total_bytes drives the overall progress bar.
-struct InstStatusMessage {
+struct VoiceStatusMessage {
     uint32_t request_id;
     uint8_t slot;
-    uint8_t op;     // InstOpCode
-    uint8_t state;  // InstStatusState
-    uint8_t flags;  // InstStatusFlags
-    uint8_t error;  // InstError
+    uint8_t op;     // VoiceOpCode
+    uint8_t state;  // VoiceStatusState
+    uint8_t flags;  // VoiceStatusFlags
+    uint8_t error;  // VoiceError
     uint8_t zone_count;
     uint8_t sample_count;
     uint8_t current_index;  // zero based
@@ -3486,7 +4284,7 @@ struct InstStatusMessage {
     uint32_t current_loaded_bytes;
     char current_name[FILE_NAME_MAX] = {};
 
-    InstStatusMessage()
+    VoiceStatusMessage()
         : request_id(0),
           slot(0),
           op(0),
@@ -3512,23 +4310,23 @@ struct InstStatusMessage {
 // to: CreatePacket picks a class by payload size, and the Pool's metadata
 // paging already drives far larger frames over this link. The bound is the
 // 512-byte class's payload (512 - 4 header - 2 CRC).
-static_assert(sizeof(InstOpMessage) <= 506, "instrument request must fit a 512-byte packet");
-static_assert(offsetof(InstOpMessage, flags) == 6 && offsetof(InstOpMessage, path) == 8,
+static_assert(sizeof(VoiceOpMessage) <= 506, "voice request must fit a 512-byte packet");
+static_assert(offsetof(VoiceOpMessage, flags) == 6 && offsetof(VoiceOpMessage, path) == 8,
               "flags took half of the old reserved word; the layout must not move");
 static_assert(sizeof(SampleLoadMessage) <= 506, "sample load must fit a 512-byte packet");
-static_assert(sizeof(InstStatusMessage) <= 122, "instrument status must fit a 128-byte packet");
+static_assert(sizeof(VoiceStatusMessage) <= 122, "voice status must fit a 128-byte packet");
 
 /**
  * Track settings (MSG_TRACK_OP; track-and-patch-model.md §2.1).
  *
  * One small idempotent verb per setting, like MixOp: a project load replays
  * them, and a dropped one is corrected by the next touch of that control
- * rather than desynchronising a table. The Instrument bound to a Track is
- * NOT set here - that is MSG_INST_OP / MSG_SAMPLE_LOAD.
+ * rather than desynchronising a table. The Voice bound to a Track is
+ * NOT set here - that is MSG_VOICE_OP / MSG_SAMPLE_LOAD.
  */
 enum TrackOp : uint8_t {
     TRACK_OP_SET_MIDI_IN = 0x01,         // value: see TrackMidiIn below
-    TRACK_OP_SET_POLY_LIMIT = 0x02,      // value: 0 = no limit, else 1..WAVEX_NUM_VOICES
+    TRACK_OP_SET_POLY_LIMIT = 0x02,      // value: 0 = no limit, else 1..WAVEX_NUM_VOICE_INSTANCES
     TRACK_OP_SET_PRIORITY = 0x03,        // value: steal priority, 0 = lowest
     TRACK_OP_SET_PROGRAM_CHANGE = 0x04,  // value: 0 or 1
 };
@@ -3618,7 +4416,7 @@ struct TrackStateMessage {
     uint8_t priority = 0;
     uint8_t program_change = 0;
     uint16_t sample_id = 0;
-    char name[INST_NAME_BYTES] = {};
+    char name[VOICE_NAME_BYTES] = {};  // `name`/`mode`/`loaded` describe the Track's first Voice
 } __attribute__((packed));
 static_assert(sizeof(TrackStateRequest) == 5, "Track read request wire layout");
 static_assert(sizeof(TrackStateMessage) == 39, "Track state wire layout");
@@ -3718,7 +4516,7 @@ class ProtocolHandler {
     static size_t CreateTrackBindingReqPacket(uint8_t* buffer,
                                               size_t buffer_size,
                                               const TrackBindingReqMessage& msg);
-    /** One backend-authoritative Track/Instrument binding record. */
+    /** One backend-authoritative Track/Voice binding record. */
     static size_t CreateTrackBindingPacket(uint8_t* buffer,
                                            size_t buffer_size,
                                            const TrackBindingMessage& msg);
@@ -3893,12 +4691,32 @@ inline const char* MessageTypeName(uint8_t type) {
             return "SEQ_SLOT_OP";
         case MSG_SEQ_SLOT_STATUS:
             return "SEQ_SLOT_STATUS";
-        case MSG_BANK_SLOT_OP:
-            return "BANK_SLOT_OP";
-        case MSG_BANK_MAP_OP:
-            return "BANK_MAP_OP";
-        case MSG_BANK_MAP_STATUS:
-            return "BANK_MAP_STATUS";
+        case MSG_BANK_IMPORT:
+            return "BANK_IMPORT";
+        case MSG_BANK_IMPORT_RESULT:
+            return "BANK_IMPORT_RESULT";
+        case MSG_BANK_EXPORT:
+            return "BANK_EXPORT";
+        case MSG_POOL_PAGE_REQ:
+            return "POOL_PAGE_REQ";
+        case MSG_POOL_PAGE:
+            return "POOL_PAGE";
+        case MSG_POOL_OP:
+            return "POOL_OP";
+        case MSG_POOL_STATUS:
+            return "POOL_STATUS";
+        case MSG_PRESET_PAGE_REQ:
+            return "PRESET_PAGE_REQ";
+        case MSG_PRESET_PAGE:
+            return "PRESET_PAGE";
+        case MSG_PRESET_OP:
+            return "PRESET_OP";
+        case MSG_PRESET_STATUS:
+            return "PRESET_STATUS";
+        case MSG_PRESET_EDIT_OP:
+            return "PRESET_EDIT_OP";
+        case MSG_PRESET_EDIT_SYNC:
+            return "PRESET_EDIT_SYNC";
         case MSG_BANK_OP:
             return "BANK_OP";
         case MSG_BANK_STATUS:
@@ -3969,54 +4787,54 @@ inline const char* MessageTypeName(uint8_t type) {
             return "SEQ_FILE_STATUS";
         case MSG_SEQ_CLOCK_OUT:
             return "SEQ_CLOCK_OUT";
-        case MSG_INST_OP:
-            return "INST_OP";
-        case MSG_INST_STATUS:
-            return "INST_STATUS";
+        case MSG_VOICE_OP:
+            return "VOICE_OP";
+        case MSG_VOICE_STATUS:
+            return "VOICE_STATUS";
         case MSG_ALLOC_OP:
             return "ALLOC_OP";
         case MSG_ALLOC_SYNC:
             return "ALLOC_SYNC";
-        case MSG_INST_EDIT_OP:
-            return "INST_EDIT_OP";
-        case MSG_INST_EDIT_SYNC:
-            return "INST_EDIT_SYNC";
+        case MSG_VOICE_EDIT_OP:
+            return "VOICE_EDIT_OP";
+        case MSG_VOICE_EDIT_SYNC:
+            return "VOICE_EDIT_SYNC";
         case MSG_GLOBAL_LFO_OP:
             return "GLOBAL_LFO_OP";
         case MSG_GLOBAL_LFO_SYNC:
             return "GLOBAL_LFO_SYNC";
         case MSG_SEQ_LOCK_NOTICE:
             return "SEQ_LOCK_NOTICE";
-        case MSG_INST_ARP_OP:
-            return "INST_ARP_OP";
-        case MSG_INST_ARP_SYNC:
-            return "INST_ARP_SYNC";
+        case MSG_VOICE_ARP_OP:
+            return "VOICE_ARP_OP";
+        case MSG_VOICE_ARP_SYNC:
+            return "VOICE_ARP_SYNC";
         case MSG_REC_OP:
             return "REC_OP";
         case MSG_REC_STATUS:
             return "REC_STATUS";
-        case MSG_INST_LFO_OP:
-            return "INST_LFO_OP";
-        case MSG_INST_LFO_SYNC:
-            return "INST_LFO_SYNC";
-        case MSG_INST_MOD_OP:
-            return "INST_MOD_OP";
-        case MSG_INST_MOD_SYNC:
-            return "INST_MOD_SYNC";
-        case MSG_INST_OSC_OP:
-            return "INST_OSC_OP";
-        case MSG_INST_OSC_SYNC:
-            return "INST_OSC_SYNC";
-        case MSG_INST_KEY_MAP_OP:
-            return "INST_KEY_MAP_OP";
-        case MSG_INST_KEY_MAP_SYNC:
-            return "INST_KEY_MAP_SYNC";
-        case MSG_INST_PAD_SOUND_OP:
-            return "INST_PAD_SOUND_OP";
-        case MSG_INST_PAD_SOUND_SYNC:
-            return "INST_PAD_SOUND_SYNC";
-        case MSG_INST_ZONE_SYNC:
-            return "INST_ZONE_SYNC";
+        case MSG_VOICE_LFO_OP:
+            return "VOICE_LFO_OP";
+        case MSG_VOICE_LFO_SYNC:
+            return "VOICE_LFO_SYNC";
+        case MSG_VOICE_MOD_OP:
+            return "VOICE_MOD_OP";
+        case MSG_VOICE_MOD_SYNC:
+            return "VOICE_MOD_SYNC";
+        case MSG_VOICE_OSC_OP:
+            return "VOICE_OSC_OP";
+        case MSG_VOICE_OSC_SYNC:
+            return "VOICE_OSC_SYNC";
+        case MSG_VOICE_KEY_MAP_OP:
+            return "VOICE_KEY_MAP_OP";
+        case MSG_VOICE_KEY_MAP_SYNC:
+            return "VOICE_KEY_MAP_SYNC";
+        case MSG_VOICE_PAD_SOUND_OP:
+            return "VOICE_PAD_SOUND_OP";
+        case MSG_VOICE_PAD_SOUND_SYNC:
+            return "VOICE_PAD_SOUND_SYNC";
+        case MSG_VOICE_ZONE_SYNC:
+            return "VOICE_ZONE_SYNC";
         case MSG_MIX_OP:
             return "MIX_OP";
         case MSG_MIX_METERS:

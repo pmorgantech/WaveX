@@ -256,27 +256,27 @@ TEST_F(MessageTypeTest, SampleMetaPageFitsOneFrame) {
     EXPECT_EQ(m.used_by, 0x88);
 }
 
-TEST_F(MessageTypeTest, InstrumentMessagesRoundTrip) {
-    InstOpMessage request(0x12345678u, 2, INST_OP_SFZ_PROBE, "/Instruments/Grand Piano.sfz");
+TEST_F(MessageTypeTest, VoiceMessagesRoundTrip) {
+    VoiceOpMessage request(0x12345678u, 2, VOICE_OP_SFZ_PROBE, "/Voices/Grand Piano.sfz");
     const size_t request_size = ProtocolHandler::CreatePacket(
-        buffer_.data(), buffer_.size(), MSG_INST_OP, &request, sizeof(request));
+        buffer_.data(), buffer_.size(), MSG_VOICE_OP, &request, sizeof(request));
     ASSERT_GT(request_size, 0u);
     EXPECT_TRUE(ProtocolHandler::ValidatePacket(buffer_.data(), request_size));
-    InstOpMessage parsed_request;
+    VoiceOpMessage parsed_request;
     ASSERT_TRUE(ProtocolHandler::ParseMessage(
-        buffer_.data(), MSG_INST_OP, &parsed_request, sizeof(parsed_request)));
+        buffer_.data(), MSG_VOICE_OP, &parsed_request, sizeof(parsed_request)));
     EXPECT_EQ(parsed_request.request_id, request.request_id);
     EXPECT_EQ(parsed_request.slot, 2);
-    EXPECT_EQ(parsed_request.op, INST_OP_SFZ_PROBE);
+    EXPECT_EQ(parsed_request.op, VOICE_OP_SFZ_PROBE);
     EXPECT_STREQ(parsed_request.path, request.path);
 
-    InstStatusMessage status;
+    VoiceStatusMessage status;
     status.request_id = request.request_id;
     status.slot = request.slot;
-    status.op = INST_OP_SFZ_LOAD;
-    status.state = INST_STATUS_LOAD_PROGRESS;
-    status.flags = INST_STATUS_MISSING_FILES;
-    status.error = INST_ERROR_MISSING_SAMPLES;
+    status.op = VOICE_OP_SFZ_LOAD;
+    status.state = VOICE_STATUS_LOAD_PROGRESS;
+    status.flags = VOICE_STATUS_MISSING_FILES;
+    status.error = VOICE_ERROR_MISSING_SAMPLES;
     status.zone_count = 12;
     status.sample_count = 5;
     status.current_index = 2;
@@ -289,36 +289,36 @@ TEST_F(MessageTypeTest, InstrumentMessagesRoundTrip) {
     detail::CopyWireString(status.current_name, sizeof(status.current_name), "velocity-3.wav");
 
     const size_t status_size = ProtocolHandler::CreatePacket(
-        buffer_.data(), buffer_.size(), MSG_INST_STATUS, &status, sizeof(status));
+        buffer_.data(), buffer_.size(), MSG_VOICE_STATUS, &status, sizeof(status));
     ASSERT_GT(status_size, 0u);
     EXPECT_TRUE(ProtocolHandler::ValidatePacket(buffer_.data(), status_size));
-    InstStatusMessage parsed_status;
+    VoiceStatusMessage parsed_status;
     ASSERT_TRUE(ProtocolHandler::ParseMessage(
-        buffer_.data(), MSG_INST_STATUS, &parsed_status, sizeof(parsed_status)));
+        buffer_.data(), MSG_VOICE_STATUS, &parsed_status, sizeof(parsed_status)));
     EXPECT_EQ(parsed_status.request_id, status.request_id);
-    EXPECT_EQ(parsed_status.state, INST_STATUS_LOAD_PROGRESS);
+    EXPECT_EQ(parsed_status.state, VOICE_STATUS_LOAD_PROGRESS);
     EXPECT_EQ(parsed_status.total_bytes, status.total_bytes);
     EXPECT_EQ(parsed_status.current_loaded_bytes, status.current_loaded_bytes);
     EXPECT_STREQ(parsed_status.current_name, status.current_name);
-    EXPECT_STREQ(MessageTypeName(MSG_INST_STATUS), "INST_STATUS");
+    EXPECT_STREQ(MessageTypeName(MSG_VOICE_STATUS), "VOICE_STATUS");
 }
 
 TEST_F(MessageTypeTest, SetModSlotMessageRoundTrips) {
-    // param-locks-and-modulation.md §9 stage 4: INST_OP_SET_MOD_SLOT rides
-    // MSG_INST_OP via a second InstOpMessage constructor - path stays empty,
+    // param-locks-and-modulation.md §9 stage 4: VOICE_OP_SET_MOD_SLOT rides
+    // MSG_VOICE_OP via a second VoiceOpMessage constructor - path stays empty,
     // the mod_* fields carry the payload instead.
-    InstOpMessage request(0xABCDEF01u, 9, 4 /*mod_slot_index*/, 5, 2, -32767, 1, 1);
+    VoiceOpMessage request(0xABCDEF01u, 9, 4 /*mod_slot_index*/, 5, 2, -32767, 1, 1);
     const size_t size = ProtocolHandler::CreatePacket(
-        buffer_.data(), buffer_.size(), MSG_INST_OP, &request, sizeof(request));
+        buffer_.data(), buffer_.size(), MSG_VOICE_OP, &request, sizeof(request));
     ASSERT_GT(size, 0u);
     EXPECT_TRUE(ProtocolHandler::ValidatePacket(buffer_.data(), size));
 
-    InstOpMessage parsed;
+    VoiceOpMessage parsed;
     ASSERT_TRUE(
-        ProtocolHandler::ParseMessage(buffer_.data(), MSG_INST_OP, &parsed, sizeof(parsed)));
+        ProtocolHandler::ParseMessage(buffer_.data(), MSG_VOICE_OP, &parsed, sizeof(parsed)));
     EXPECT_EQ(parsed.request_id, request.request_id);
     EXPECT_EQ(parsed.slot, 9);
-    EXPECT_EQ(parsed.op, INST_OP_SET_MOD_SLOT);
+    EXPECT_EQ(parsed.op, VOICE_OP_SET_MOD_SLOT);
     EXPECT_EQ(parsed.mod_slot_index, 4);
     EXPECT_EQ(parsed.mod_source, 5);
     EXPECT_EQ(parsed.mod_dest, 2);
@@ -326,6 +326,24 @@ TEST_F(MessageTypeTest, SetModSlotMessageRoundTrips) {
     EXPECT_EQ(parsed.mod_curve, 1);
     EXPECT_EQ(parsed.mod_flags, 1);
     EXPECT_STREQ(parsed.path, "");
+}
+
+TEST_F(MessageTypeTest, VoiceOpCarriesTheVoiceId) {
+    // Protocol 24: Voice-addressed ops name the Voice slot (`slot`) and its id.
+    VoiceOpMessage request(0x11223344u, 127, VOICE_OP_SET_TAGS, "");
+    request.voice_id = 0xA1B2C3D4u;
+    request.revision = 77;
+    request.tags = 5;
+    const size_t size = ProtocolHandler::CreatePacket(
+        buffer_.data(), buffer_.size(), MSG_VOICE_OP, &request, sizeof(request));
+    ASSERT_GT(size, 0u);
+    VoiceOpMessage parsed;
+    ASSERT_TRUE(
+        ProtocolHandler::ParseMessage(buffer_.data(), MSG_VOICE_OP, &parsed, sizeof(parsed)));
+    EXPECT_EQ(parsed.slot, 127);
+    EXPECT_EQ(parsed.voice_id, 0xA1B2C3D4u);
+    EXPECT_EQ(parsed.revision, 77u);
+    EXPECT_EQ(VoiceOpMessage().voice_id, 0u);
 }
 
 // Test SampleStopReq/Resp messages round trip
@@ -1667,6 +1685,17 @@ TEST_F(MessageTypeTest, TrackBindingMessagesRoundTrip) {
         // import's samples never arrive as MSG_SAMPLE_META - so it has to
         // survive the round trip, NUL included.
         snprintf(original.name, sizeof(original.name), "GrandPiano.sfz");
+        original.pool_slot = state == TRACK_BINDING_PATCH ? 127 : 0xFF;
+        original.mode = state == TRACK_BINDING_PATCH ? POOL_MODE_KIT : POOL_MODE_KEYS;
+        original.preset_slot = state == TRACK_BINDING_PATCH ? 126 : 0xFF;
+        original.preset_id = state == TRACK_BINDING_PATCH ? 0x01020304u : 0;
+        original.preset_revision = state == TRACK_BINDING_PATCH ? 9u : 0;
+        // Protocol 24: the first ref's Voice identity and every ref's Voice slot.
+        original.voice_id = state == TRACK_BINDING_PATCH ? 0xFEEDF00Du : 0;
+        snprintf(original.voice_name, sizeof(original.voice_name), "Grand Voice");
+        original.ref_count = state == TRACK_BINDING_PATCH ? WaveX::kMaxPresetRefs : 0;
+        for (uint8_t i = 0; i < WaveX::kMaxPresetRefs; ++i)
+            original.ref_voices[i] = state == TRACK_BINDING_PATCH ? 127 - i : 0;
         const size_t created =
             ProtocolHandler::CreateTrackBindingPacket(buffer_.data(), buffer_.size(), original);
         ASSERT_GT(created, 0u);
@@ -1680,7 +1709,22 @@ TEST_F(MessageTypeTest, TrackBindingMessagesRoundTrip) {
         EXPECT_EQ(parsed.state, state);
         EXPECT_EQ(parsed.sample_id, state == TRACK_BINDING_SAMPLE ? 42 : 0);
         EXPECT_STREQ(parsed.name, "GrandPiano.sfz");
+        EXPECT_EQ(parsed.pool_slot, state == TRACK_BINDING_PATCH ? 127 : 0xFF);
+        EXPECT_EQ(parsed.mode, state == TRACK_BINDING_PATCH ? POOL_MODE_KIT : POOL_MODE_KEYS);
+        EXPECT_EQ(parsed.preset_slot, state == TRACK_BINDING_PATCH ? 126 : 0xFF);
+        EXPECT_EQ(parsed.preset_id, state == TRACK_BINDING_PATCH ? 0x01020304u : 0u);
+        EXPECT_EQ(parsed.preset_revision, state == TRACK_BINDING_PATCH ? 9u : 0u);
+        EXPECT_EQ(parsed.voice_id, state == TRACK_BINDING_PATCH ? 0xFEEDF00Du : 0u);
+        EXPECT_STREQ(parsed.voice_name, "Grand Voice");
+        EXPECT_EQ(parsed.ref_count, state == TRACK_BINDING_PATCH ? WaveX::kMaxPresetRefs : 0);
+        for (uint8_t i = 0; i < WaveX::kMaxPresetRefs; ++i)
+            EXPECT_EQ(parsed.ref_voices[i], state == TRACK_BINDING_PATCH ? 127 - i : 0);
     }
+    EXPECT_EQ(TrackBindingMessage().preset_slot, 0xFF);
+    EXPECT_EQ(TrackBindingMessage().pool_slot, 0xFF);
+    EXPECT_EQ(TrackBindingMessage().mode, POOL_MODE_KEYS);
+    EXPECT_EQ(TrackBindingMessage().voice_id, 0u);
+    EXPECT_EQ(TrackBindingMessage().ref_count, 0);
 
     // A name filling the field leaves no room for a terminator on the wire, so
     // it must survive as bytes rather than as a C string. Pin that here; the
@@ -1909,9 +1953,9 @@ TEST_F(MessageTypeTest, FixedWireStringsAreZeroedInReusedStorage) {
     ExpectZeroedStringTail(&ErrorMessage::msg, uint16_t{7}, "busy");
     ExpectZeroedStringTail(&SamplePathResponseMessage::path);
     ExpectZeroedStringTail(&SamplePathResponseMessage::path, uint32_t{3}, "/a.wav");
-    ExpectZeroedStringTail(&InstOpMessage::path);
-    ExpectZeroedStringTail(&InstOpMessage::path, uint32_t{1}, uint8_t{0}, uint8_t{0}, "/a.sfz");
-    ExpectZeroedStringTail(&InstOpMessage::path,
+    ExpectZeroedStringTail(&VoiceOpMessage::path);
+    ExpectZeroedStringTail(&VoiceOpMessage::path, uint32_t{1}, uint8_t{0}, uint8_t{0}, "/a.sfz");
+    ExpectZeroedStringTail(&VoiceOpMessage::path,
                            uint32_t{1},
                            uint8_t{0},
                            uint8_t{0},
@@ -1920,7 +1964,7 @@ TEST_F(MessageTypeTest, FixedWireStringsAreZeroedInReusedStorage) {
                            int16_t{0},
                            uint8_t{0},
                            uint8_t{0});
-    ExpectZeroedStringTail(&InstStatusMessage::current_name);
+    ExpectZeroedStringTail(&VoiceStatusMessage::current_name);
     ExpectZeroedStringTail(&TrackBindingMessage::name);
 }
 

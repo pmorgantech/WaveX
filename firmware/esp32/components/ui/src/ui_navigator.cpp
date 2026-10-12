@@ -46,7 +46,12 @@ void UINavigator::push(std::shared_ptr<UIPage> page) {
         return;
     }
 
-    // Initialize screen and static regions if first page
+    ensureScreen();
+    enter(std::move(page), true);
+}
+
+// Initialize screen and static regions if first page
+void UINavigator::ensureScreen() {
     if (!screen_) {
         LV_LOCK();
         screen_ = lv_obj_create(nullptr);
@@ -65,7 +70,7 @@ void UINavigator::push(std::shared_ptr<UIPage> page) {
 
         // Title reads left, with the page's context line beside it. Centring
         // the title wasted the whole right half of a 64px strip on nothing,
-        // and left no room to say which Track or Instrument you are editing.
+        // and left no room to say which Track or Voice you are editing.
         // Child order matters to the host tests: title first, context second.
         title_label_ = lv_label_create(header_);
         lv_obj_set_style_text_color(title_label_, UI_COLOR_FG, LV_PART_MAIN);
@@ -102,11 +107,14 @@ void UINavigator::push(std::shared_ptr<UIPage> page) {
         pill_shown_ = false;
 
         header_tabs_.create(header_, headerLayoutCb, this);
+        cursor_chips_.create(header_);
 
         // Output meters and engine CPU live in the header so they are visible
         // from every page, not just diagnostics.
         statusStripCreate(header_);
         buildShiftChip();
+        buildBackChip();
+        buildHomeChip();
 
         // A 3px rule under the header, always present so the content area
         // never moves, and shift-coloured while Shift is latched. Recolouring
@@ -132,8 +140,6 @@ void UINavigator::push(std::shared_ptr<UIPage> page) {
         lv_obj_align(content_, LV_ALIGN_TOP_LEFT, 0, UI_CONTENT_TOP);
         LV_UNLOCK();
     }
-
-    enter(std::move(page), true);
 }
 
 void UINavigator::enter(std::shared_ptr<UIPage> page, bool exit_current) {
@@ -172,6 +178,8 @@ void UINavigator::enter(std::shared_ptr<UIPage> page, bool exit_current) {
     softkeyBar_.create(screen_);
     softkeyBar_.setSoftkeys(page->getSoftkeys());
     refreshShiftChip();
+    refreshBackChip();
+    refreshHomeChip();
     layoutContent();
     LV_UNLOCK();
 
@@ -254,9 +262,9 @@ void UINavigator::layoutHeader() {
     if (!title_label_ || !context_label_) {
         return;
     }
-    // Right to left: the meters are fixed, then the pill, then the tab strip.
-    // Whatever is left between the title and the first of those is the
-    // context line's; below a readable width it hides rather than showing
+    // Right to left: the meters are fixed, then the pill, then the tab strip, then
+    // the cursor chips. Whatever is left between the title and the first of those is
+    // the context line's; below a readable width it hides rather than showing
     // three dots and nothing else.
     int32_t right = UI_HEADER_STATUS_X - UI_HEADER_GAP;
     if (pill_shown_ && pill_) {
@@ -265,12 +273,24 @@ void UINavigator::layoutHeader() {
         lv_obj_set_pos(pill_, right - w, (UI_HEADER_HEIGHT - lv_obj_get_height(pill_)) / 2);
         right -= w + UI_HEADER_GAP;
     }
-    if (!header_tabs_.empty()) {
-        header_tabs_.place(right);
-        right = header_tabs_.left() - UI_HEADER_GAP;
-    }
     lv_obj_update_layout(title_label_);
     const int32_t x = lv_obj_get_x(title_label_) + lv_obj_get_width(title_label_) + UI_HEADER_GAP;
+    if (!header_tabs_.empty()) {
+        // The strip scrolls rather than crowding out the Track and Voice chips: it never
+        // takes the room those two need.
+        header_tabs_.place(right, right - x - UI_HEADER_CHIPS_MIN_W - UI_HEADER_GAP);
+        right = header_tabs_.left() - UI_HEADER_GAP;
+    }
+    // Cursor chips: all three while the context line keeps a readable share; with less
+    // room only Track and Voice, taking the context line's space if that is all there is.
+    {
+        const bool has_context = header_context_[0] != '\0';
+        const int32_t room = right - x;
+        const int32_t reserve = has_context ? UI_HEADER_CRUMB_MIN_W + UI_HEADER_GAP : 0;
+        cursor_chips_.place(right, room - reserve, room);
+        if (!cursor_chips_.empty())
+            right = cursor_chips_.left() - UI_HEADER_GAP;
+    }
     const int32_t width = right - x;
     const bool show = header_context_[0] != '\0' && width >= UI_HEADER_CRUMB_MIN_W;
     const bool hidden = lv_obj_has_flag(context_label_, LV_OBJ_FLAG_HIDDEN);
@@ -285,6 +305,10 @@ void UINavigator::layoutHeader() {
 }
 
 void UINavigator::serviceNotices() {
+    // The global cursor moves from input handlers, bindings arriving and sessions
+    // changing; re-place the header only when a chip's text or presence changed.
+    if (cursor_chips_.refresh())
+        layoutHeader();
     WaveX::Protocol::SeqLockNoticeMessage notice;
     if (inter_mcu_take_lock_notice(&notice)) {
         lock_evictions_ = notice.count;
@@ -340,9 +364,6 @@ void UINavigator::pop() {
     if (!stack_.empty()) {
         auto prev = stack_.top();
         active_ = prev;
-        if (stack_.size() == 1) {
-            root_group_ = RootGroup::None;
-        }
 
         LV_LOCK();
         lv_obj_clean(content_);
@@ -360,6 +381,8 @@ void UINavigator::pop() {
         shifted_ = false;  // see push(): Shift does not survive navigation
         softkeyBar_.setSoftkeys(prev->getSoftkeys());
         refreshShiftChip();
+        refreshBackChip();
+        refreshHomeChip();
         layoutContent();
         LV_UNLOCK();
     }
@@ -383,7 +406,6 @@ void UINavigator::unwindToRoot() {
     while (stack_.size() > 1) {
         stack_.pop();
     }
-    root_group_ = RootGroup::None;
 }
 
 void UINavigator::popToRoot() {
@@ -399,49 +421,132 @@ void UINavigator::popToRoot() {
     enter(root, false);
 }
 
-void UINavigator::setRootGroupFactory(RootGroup group, PageFactory factory) {
-    const auto i = static_cast<size_t>(group);
-    if (i < static_cast<size_t>(RootGroup::Count)) {
+void UINavigator::setModeFactory(UiMode mode, PageFactory factory) {
+    const auto i = static_cast<size_t>(mode);
+    if (i < static_cast<size_t>(UiMode::Count)) {
         factories_[i] = std::move(factory);
     }
 }
 
-bool UINavigator::hasRootGroup(RootGroup group) const {
-    const auto i = static_cast<size_t>(group);
-    return i < static_cast<size_t>(RootGroup::Count) && static_cast<bool>(factories_[i]);
+bool UINavigator::hasMode(UiMode mode) const {
+    const auto i = static_cast<size_t>(mode);
+    return i > 0 && i < static_cast<size_t>(UiMode::Count) && static_cast<bool>(factories_[i]);
 }
 
-bool UINavigator::jumpToRoot(RootGroup group) {
-    if (active_ && !active_->canLeave())
-        return false;
-    if (!hasRootGroup(group)) {
-        // Track and Mixer have keys before they have pages. Refusing here,
-        // loudly, beats leaving the user on a page that is not the one the
-        // key is labelled with.
-        ESP_LOGW(TAG, "No page for root group %s yet", rootGroupName(group));
-        return false;
-    }
-    if (stack_.empty()) {
-        ESP_LOGE(TAG, "jumpToRoot before the main menu exists");
-        return false;
-    }
-    auto page = factories_[static_cast<size_t>(group)]();
+uint8_t UINavigator::modeTab(UiMode mode) const {
+    const auto i = static_cast<size_t>(mode);
+    return i < static_cast<size_t>(UiMode::Count) ? mode_tab_[i] : 0;
+}
+
+void UINavigator::rememberModeTab(UiMode mode, uint8_t tab) {
+    const auto i = static_cast<size_t>(mode);
+    if (i > 0 && i < static_cast<size_t>(UiMode::Count))
+        mode_tab_[i] = tab;
+}
+
+// A mode is the navigation root: everything above it is a pushed sub-page, and a mode
+// switch drops them all. Only the top page is live, so one exit is all the teardown
+// there is.
+bool UINavigator::rebuildMode(UiMode mode) {
+    ensureScreen();
+    auto page = factories_[static_cast<size_t>(mode)]();
     if (!page) {
-        ESP_LOGE(TAG, "Root group %s produced no page", rootGroupName(group));
+        ESP_LOGE(TAG, "UiMode %s produced no page", modeName(mode));
         return false;
     }
-    ESP_LOGI(TAG, "Jump to %s", rootGroupName(group));
-    // At the main menu the root is live and enter() exits it; deeper, the
-    // unwind has already exited the top and the root stays exited.
-    const bool at_root = stack_.size() == 1;
-    unwindToRoot();
-    enter(std::move(page), at_root);
-    root_group_ = group;
+    ESP_LOGI(TAG, "%s", mode == UiMode::None ? "Home" : modeName(mode));
+    if (!stack_.empty()) {
+        auto current = stack_.top();
+        ESP_LOGI(TAG, "Exiting page: %s", current->name());
+        LV_LOCK();
+        beginPageTransitionProfile();
+        softkeyBar_.cancelPending();
+        current->onExit();
+        LV_UNLOCK();
+        while (!stack_.empty()) {
+            stack_.pop();
+        }
+    }
+    mode_ = mode;
+    home_ = mode == UiMode::None;
+    enter(std::move(page), false);
     return true;
 }
 
+bool UINavigator::selectMode(UiMode mode, bool first_tab_if_open) {
+    if (!hasMode(mode)) {
+        ESP_LOGW(TAG, "No page for mode %s", modeName(mode));
+        return false;
+    }
+    if (active_ && !active_->canLeave())
+        return false;
+    if (mode == mode_ && first_tab_if_open) {
+        // Pressing the lit key again: first tab, sub-pages dropped.
+        if (stack_.size() == 1 && active_ && active_->selectTab(0))
+            return true;
+        mode_tab_[static_cast<size_t>(mode)] = 0;
+    }
+    return rebuildMode(mode);
+}
+
+bool UINavigator::openModeTab(UiMode mode, uint8_t tab) {
+    if (!hasMode(mode)) {
+        ESP_LOGW(TAG, "No page for mode %s", modeName(mode));
+        return false;
+    }
+    if (active_ && !active_->canLeave())
+        return false;
+    if (mode == mode_ && stack_.size() == 1 && active_ && active_->selectTab(tab))
+        return true;
+    mode_tab_[static_cast<size_t>(mode)] = tab;
+    return rebuildMode(mode);
+}
+
+void UINavigator::setHomeFactory(PageFactory factory) {
+    factories_[static_cast<size_t>(UiMode::None)] = std::move(factory);
+}
+
+bool UINavigator::goHome() {
+    if (!factories_[static_cast<size_t>(UiMode::None)]) {
+        ESP_LOGW(TAG, "No home page registered");
+        return false;
+    }
+    if (active_ && !active_->canLeave())
+        return false;
+    // Already home: rebuilding would only flash the screen.
+    if (home_ && stack_.size() == 1)
+        return true;
+    return rebuildMode(UiMode::None);
+}
+
+bool UINavigator::backAvailable() const {
+    return canPop() || (!home_ && static_cast<bool>(factories_[static_cast<size_t>(UiMode::None)]));
+}
+
+bool UINavigator::back() {
+    if (active_ && !active_->canLeave())
+        return false;
+    if (canPop()) {
+        pop();
+        return true;
+    }
+    return !home_ && goHome();
+}
+
+bool UINavigator::stepTab(int delta) {
+    return active_ && active_->stepTab(delta);
+}
+
+bool UINavigator::pressEdit() {
+    return active_ && active_->onEdit();
+}
+
+bool UINavigator::editAvailable() const {
+    return active_ && active_->canEdit();
+}
+
 void UINavigator::refreshSoftkeys() {
-    if (!screen_ || !active_) {
+    if (!screen_ || !active_ || !softkeyBar_.created()) {
         return;
     }
 
@@ -543,6 +648,96 @@ void UINavigator::refreshShiftChip() {
         on ? UI_COLOR_ACCENT_FG : (available ? UI_COLOR_FG : UI_COLOR_DIMMER),
         LV_PART_MAIN);
     lv_obj_set_style_opa(shift_chip_, available ? LV_OPA_COVER : LV_OPA_60, LV_PART_MAIN);
+}
+
+void UINavigator::buildBackChip() {
+    if (!header_) {
+        return;
+    }
+    // Left of the SHIFT chip. A touch route only: the BACK key is the panel's.
+    drawn_back_ = 0xff;
+    back_chip_ = lv_btn_create(header_);
+    lv_obj_set_size(back_chip_, UI_BACK_CHIP_W, UI_BACK_CHIP_H);
+    lv_obj_set_pos(back_chip_, UI_BACK_CHIP_X, UI_BACK_CHIP_Y);
+    lv_obj_set_style_radius(back_chip_, UI_RADIUS_CHIP, 0);
+    lv_obj_set_style_border_width(back_chip_, UI_BORDER_WIDTH, 0);
+    lv_obj_set_style_shadow_width(back_chip_, 0, 0);
+    lv_obj_set_style_bg_color(back_chip_, UI_COLOR_CARD_ALT, LV_PART_MAIN);
+    lv_obj_set_style_border_color(back_chip_, UI_COLOR_LINE, LV_PART_MAIN);
+
+    back_label_ = lv_label_create(back_chip_);
+    lv_label_set_text(back_label_, LV_SYMBOL_LEFT);
+    lv_obj_set_style_text_font(back_label_, UI_FONT_BODY, 0);
+    lv_obj_center(back_label_);
+
+    lv_obj_add_event_cb(back_chip_, backChipEventCb, LV_EVENT_CLICKED, this);
+    refreshBackChip();
+}
+
+void UINavigator::refreshBackChip() {
+    if (!back_chip_ || !lv_obj_is_valid(back_chip_)) {
+        return;
+    }
+    // Dimmed, not hidden, only on the main menu where Back has nowhere to go (the same
+    // always-there-sometimes-inert rule the SHIFT chip follows). At a mode's root it goes
+    // Home (decision 21).
+    const uint8_t flags = backAvailable() ? 1 : 0;
+    if (drawn_back_ == flags)
+        return;
+    drawn_back_ = flags;
+    lv_obj_set_style_text_color(back_label_, flags ? UI_COLOR_FG : UI_COLOR_DIMMER, LV_PART_MAIN);
+    lv_obj_set_style_opa(back_chip_, flags ? LV_OPA_COVER : LV_OPA_60, LV_PART_MAIN);
+}
+
+void UINavigator::backChipEventCb(lv_event_t* e) {
+    auto* self = static_cast<UINavigator*>(lv_event_get_user_data(e));
+    if (self) {
+        self->back();
+    }
+}
+
+void UINavigator::buildHomeChip() {
+    if (!header_) {
+        return;
+    }
+    // Left of the Back icon, in the same style. A touch route only.
+    drawn_home_ = 0xff;
+    home_chip_ = lv_btn_create(header_);
+    lv_obj_set_size(home_chip_, UI_HOME_CHIP_W, UI_HOME_CHIP_H);
+    lv_obj_set_pos(home_chip_, UI_HOME_CHIP_X, UI_HOME_CHIP_Y);
+    lv_obj_set_style_radius(home_chip_, UI_RADIUS_CHIP, 0);
+    lv_obj_set_style_border_width(home_chip_, UI_BORDER_WIDTH, 0);
+    lv_obj_set_style_shadow_width(home_chip_, 0, 0);
+    lv_obj_set_style_bg_color(home_chip_, UI_COLOR_CARD_ALT, LV_PART_MAIN);
+    lv_obj_set_style_border_color(home_chip_, UI_COLOR_LINE, LV_PART_MAIN);
+
+    home_label_ = lv_label_create(home_chip_);
+    lv_label_set_text(home_label_, LV_SYMBOL_HOME);
+    lv_obj_set_style_text_font(home_label_, UI_FONT_BODY, 0);
+    lv_obj_center(home_label_);
+
+    lv_obj_add_event_cb(home_chip_, homeChipEventCb, LV_EVENT_CLICKED, this);
+    refreshHomeChip();
+}
+
+void UINavigator::refreshHomeChip() {
+    if (!home_chip_ || !lv_obj_is_valid(home_chip_)) {
+        return;
+    }
+    // Dimmed on the main menu itself, where it would do nothing.
+    const uint8_t flags = home_ ? 0 : 1;
+    if (drawn_home_ == flags)
+        return;
+    drawn_home_ = flags;
+    lv_obj_set_style_text_color(home_label_, flags ? UI_COLOR_FG : UI_COLOR_DIMMER, LV_PART_MAIN);
+    lv_obj_set_style_opa(home_chip_, flags ? LV_OPA_COVER : LV_OPA_60, LV_PART_MAIN);
+}
+
+void UINavigator::homeChipEventCb(lv_event_t* e) {
+    auto* self = static_cast<UINavigator*>(lv_event_get_user_data(e));
+    if (self) {
+        self->goHome();
+    }
 }
 
 void UINavigator::shiftChipEventCb(lv_event_t* e) {

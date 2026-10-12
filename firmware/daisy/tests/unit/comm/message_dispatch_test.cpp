@@ -530,30 +530,34 @@ TEST_F(MessageDispatchTest, MidiCcReachesAudioEngine) {
     EXPECT_EQ(GetDispatchRecord().midi_ccs[0].channel, 4);
 }
 
-TEST_F(MessageDispatchTest, InstrumentOpReachesAudioEngineWithBoundedPath) {
-    InstOpMessage op(77, 3, INST_OP_SFZ_PROBE, "/Instruments/piano.sfz");
-    Dispatch(MSG_INST_OP, op);
+TEST_F(MessageDispatchTest, VoiceOpReachesAudioEngineWithBoundedPath) {
+    VoiceOpMessage op(77, 3, VOICE_OP_SFZ_PROBE, "/Voices/piano.sfz");
+    Dispatch(MSG_VOICE_OP, op);
 
-    ASSERT_EQ(GetDispatchRecord().instrument_ops.size(), 1u);
-    const auto& got = GetDispatchRecord().instrument_ops[0];
+    ASSERT_EQ(GetDispatchRecord().voice_ops.size(), 1u);
+    const auto& got = GetDispatchRecord().voice_ops[0];
     EXPECT_EQ(got.request_id, 77u);
     EXPECT_EQ(got.slot, 3);
-    EXPECT_EQ(got.op, INST_OP_SFZ_PROBE);
-    EXPECT_STREQ(got.path, "/Instruments/piano.sfz");
+    EXPECT_EQ(got.op, VOICE_OP_SFZ_PROBE);
+    EXPECT_STREQ(got.path, "/Voices/piano.sfz");
 }
 
 TEST_F(MessageDispatchTest, SetModSlotOpReachesAudioEngine) {
-    // param-locks-and-modulation.md §9 stage 4: INST_OP_SET_MOD_SLOT rides
-    // the same MSG_INST_OP/InstOpMessage as SFZ probe/load, distinguished by
-    // `op` - it reaches the same dispatch record as any other InstOpMessage.
-    InstOpMessage op(99, 5, 2, 6 /*SRC_LFO1*/, 1 /*DEST_CUTOFF*/, -12345, 2 /*CURVE_S*/, 1);
-    Dispatch(MSG_INST_OP, op);
+    // param-locks-and-modulation.md §9 stage 4: VOICE_OP_SET_MOD_SLOT rides
+    // the same MSG_VOICE_OP/VoiceOpMessage as SFZ probe/load, distinguished by
+    // `op` - it reaches the same dispatch record as any other VoiceOpMessage.
+    VoiceOpMessage op(99, 5, 2, 6 /*SRC_LFO1*/, 1 /*DEST_CUTOFF*/, -12345, 2 /*CURVE_S*/, 1);
+    op.voice_id = 0xC0FFEE01u;  // protocol 24: `slot` is a Voice slot, named with its id
+    op.revision = 41;
+    Dispatch(MSG_VOICE_OP, op);
 
-    ASSERT_EQ(GetDispatchRecord().instrument_ops.size(), 1u);
-    const auto& got = GetDispatchRecord().instrument_ops[0];
+    ASSERT_EQ(GetDispatchRecord().voice_ops.size(), 1u);
+    const auto& got = GetDispatchRecord().voice_ops[0];
     EXPECT_EQ(got.request_id, 99u);
     EXPECT_EQ(got.slot, 5);
-    EXPECT_EQ(got.op, INST_OP_SET_MOD_SLOT);
+    EXPECT_EQ(got.op, VOICE_OP_SET_MOD_SLOT);
+    EXPECT_EQ(got.voice_id, 0xC0FFEE01u);
+    EXPECT_EQ(got.revision, 41u);
     EXPECT_EQ(got.mod_slot_index, 2);
     EXPECT_EQ(got.mod_source, 6);
     EXPECT_EQ(got.mod_dest, 1);
@@ -563,12 +567,12 @@ TEST_F(MessageDispatchTest, SetModSlotOpReachesAudioEngine) {
     EXPECT_STREQ(got.path, "");
 }
 
-TEST_F(MessageDispatchTest, InstrumentOpPathIsTerminatedAtDispatchBoundary) {
-    std::vector<uint8_t> payload(sizeof(InstOpMessage), 0x41);
-    ProcessInterMcuMessage(MSG_INST_OP, 1, payload.data(), payload.size());
+TEST_F(MessageDispatchTest, VoiceOpPathIsTerminatedAtDispatchBoundary) {
+    std::vector<uint8_t> payload(sizeof(VoiceOpMessage), 0x41);
+    ProcessInterMcuMessage(MSG_VOICE_OP, 1, payload.data(), payload.size());
 
-    ASSERT_EQ(GetDispatchRecord().instrument_ops.size(), 1u);
-    EXPECT_EQ(GetDispatchRecord().instrument_ops[0].path[BROWSE_PATH_MAX - 1], '\0');
+    ASSERT_EQ(GetDispatchRecord().voice_ops.size(), 1u);
+    EXPECT_EQ(GetDispatchRecord().voice_ops[0].path[BROWSE_PATH_MAX - 1], '\0');
 }
 
 TEST_F(MessageDispatchTest, TruncatedSeqAndMidiMessagesAreDropped) {
@@ -577,12 +581,12 @@ TEST_F(MessageDispatchTest, TruncatedSeqAndMidiMessagesAreDropped) {
     ProcessInterMcuMessage(MSG_SEQ_PATTERN_OP, 2, small, sizeof(small));
     ProcessInterMcuMessage(MSG_MIDI_CLOCK_EVENT, 3, small, sizeof(small));
     ProcessInterMcuMessage(MSG_MIDI_CC, 4, small, 1);
-    ProcessInterMcuMessage(MSG_INST_OP, 5, small, sizeof(small));
+    ProcessInterMcuMessage(MSG_VOICE_OP, 5, small, sizeof(small));
     EXPECT_TRUE(GetDispatchRecord().seq_transports.empty());
     EXPECT_TRUE(GetDispatchRecord().seq_pattern_ops.empty());
     EXPECT_TRUE(GetDispatchRecord().midi_clock_events.empty());
     EXPECT_TRUE(GetDispatchRecord().midi_ccs.empty());
-    EXPECT_TRUE(GetDispatchRecord().instrument_ops.empty());
+    EXPECT_TRUE(GetDispatchRecord().voice_ops.empty());
 }
 
 TEST_F(MessageDispatchTest, TruncatedCvMessagesAreDropped) {
@@ -824,12 +828,12 @@ TEST_F(MessageDispatchTest, PatternFileRequestIsDispatchedOnlyAtItsExactWireSize
 }
 
 TEST_F(MessageDispatchTest, PadSoundRequestRoutesOnlyExactPayload) {
-    InstPadSoundOpMessage m{123, 15, 15, PAD_SOUND_CUTOFF, 32, 1250};
-    Dispatch(MSG_INST_PAD_SOUND_OP, m);
+    VoicePadSoundOpMessage m{123, 127, 7, 9, 15, PAD_SOUND_CUTOFF, 32, 1250};
+    Dispatch(MSG_VOICE_PAD_SOUND_OP, m);
     ASSERT_EQ(GetDispatchRecord().pad_sound_ops.size(), 1u);
     EXPECT_EQ(GetDispatchRecord().pad_sound_ops[0].value, 1250);
     ProcessInterMcuMessage(
-        MSG_INST_PAD_SOUND_OP, 2, reinterpret_cast<const uint8_t*>(&m), sizeof(m) - 1);
+        MSG_VOICE_PAD_SOUND_OP, 2, reinterpret_cast<const uint8_t*>(&m), sizeof(m) - 1);
     EXPECT_EQ(GetDispatchRecord().pad_sound_ops.size(), 1u);
 }
 
@@ -852,62 +856,65 @@ TEST_F(MessageDispatchTest, TrackMidiInputCannotWrapAnInvalidWideValue) {
 
 TEST_F(MessageDispatchTest, FilteredBrowseRequestReachesFilesystem) {
     uint8_t payload[100]{};
-    const auto n =
-        EncodeBrowseRequest(payload, sizeof(payload), "/kits", 20, BrowseFilter::Instruments);
+    const auto n = EncodeBrowseRequest(payload, sizeof(payload), "/kits", 20, BrowseFilter::Voices);
     ProcessInterMcuMessage(MSG_BROWSE_REQ, 1, payload, n);
     ASSERT_EQ(GetDispatchRecord().browse_requests.size(), 1u);
-    EXPECT_EQ(GetDispatchRecord().browse_requests[0].filter, BrowseFilter::Instruments);
+    EXPECT_EQ(GetDispatchRecord().browse_requests[0].filter, BrowseFilter::Voices);
     EXPECT_EQ(GetDispatchRecord().browse_requests[0].start_index, 20u);
 }
 
 TEST_F(MessageDispatchTest, KeyMapDispatchRequiresExactPayload) {
-    InstKeyMapOpMessage m;
+    VoiceKeyMapOpMessage m;
     m.request_id = 1;
     ProcessInterMcuMessage(
-        MSG_INST_KEY_MAP_OP, 1, reinterpret_cast<const uint8_t*>(&m), sizeof(m) - 1);
+        MSG_VOICE_KEY_MAP_OP, 1, reinterpret_cast<const uint8_t*>(&m), sizeof(m) - 1);
     EXPECT_TRUE(GetDispatchRecord().key_map_ops.empty());
-    ProcessInterMcuMessage(MSG_INST_KEY_MAP_OP, 1, reinterpret_cast<const uint8_t*>(&m), sizeof(m));
+    ProcessInterMcuMessage(
+        MSG_VOICE_KEY_MAP_OP, 1, reinterpret_cast<const uint8_t*>(&m), sizeof(m));
     ASSERT_EQ(GetDispatchRecord().key_map_ops.size(), 1u);
     EXPECT_EQ(GetDispatchRecord().key_map_ops[0].request_id, 1u);
 }
 
 TEST_F(MessageDispatchTest, OscillatorDispatchRequiresExactPayload) {
-    InstOscOpMessage m;
+    VoiceOscOpMessage m;
     m.request_id = 1;
-    ProcessInterMcuMessage(MSG_INST_OSC_OP, 1, reinterpret_cast<const uint8_t*>(&m), sizeof(m) - 1);
+    ProcessInterMcuMessage(
+        MSG_VOICE_OSC_OP, 1, reinterpret_cast<const uint8_t*>(&m), sizeof(m) - 1);
     EXPECT_TRUE(GetDispatchRecord().osc_ops.empty());
-    ProcessInterMcuMessage(MSG_INST_OSC_OP, 1, reinterpret_cast<const uint8_t*>(&m), sizeof(m));
+    ProcessInterMcuMessage(MSG_VOICE_OSC_OP, 1, reinterpret_cast<const uint8_t*>(&m), sizeof(m));
     ASSERT_EQ(GetDispatchRecord().osc_ops.size(), 1u);
     EXPECT_EQ(GetDispatchRecord().osc_ops[0].request_id, 1u);
 }
 
 TEST_F(MessageDispatchTest, ModulatorDispatchRequiresExactPayload) {
-    InstModOpMessage m;
+    VoiceModOpMessage m;
     m.request_id = 1;
-    ProcessInterMcuMessage(MSG_INST_MOD_OP, 1, reinterpret_cast<const uint8_t*>(&m), sizeof(m) - 1);
+    ProcessInterMcuMessage(
+        MSG_VOICE_MOD_OP, 1, reinterpret_cast<const uint8_t*>(&m), sizeof(m) - 1);
     EXPECT_TRUE(GetDispatchRecord().mod_ops.empty());
-    ProcessInterMcuMessage(MSG_INST_MOD_OP, 1, reinterpret_cast<const uint8_t*>(&m), sizeof(m));
+    ProcessInterMcuMessage(MSG_VOICE_MOD_OP, 1, reinterpret_cast<const uint8_t*>(&m), sizeof(m));
     ASSERT_EQ(GetDispatchRecord().mod_ops.size(), 1u);
     EXPECT_EQ(GetDispatchRecord().mod_ops[0].request_id, 1u);
 }
 
 TEST_F(MessageDispatchTest, LfoDispatchRequiresExactPayload) {
-    InstLfoOpMessage m;
+    VoiceLfoOpMessage m;
     m.request_id = 1;
-    ProcessInterMcuMessage(MSG_INST_LFO_OP, 1, reinterpret_cast<const uint8_t*>(&m), sizeof(m) - 1);
+    ProcessInterMcuMessage(
+        MSG_VOICE_LFO_OP, 1, reinterpret_cast<const uint8_t*>(&m), sizeof(m) - 1);
     EXPECT_TRUE(GetDispatchRecord().lfo_ops.empty());
-    ProcessInterMcuMessage(MSG_INST_LFO_OP, 1, reinterpret_cast<const uint8_t*>(&m), sizeof(m));
+    ProcessInterMcuMessage(MSG_VOICE_LFO_OP, 1, reinterpret_cast<const uint8_t*>(&m), sizeof(m));
     ASSERT_EQ(GetDispatchRecord().lfo_ops.size(), 1u);
     EXPECT_EQ(GetDispatchRecord().lfo_ops[0].request_id, 1u);
 }
 
 TEST_F(MessageDispatchTest, EditDispatchRequiresExactPayload) {
-    InstEditOpMessage m;
+    VoiceEditOpMessage m;
     m.request_id = 1;
     ProcessInterMcuMessage(
-        MSG_INST_EDIT_OP, 1, reinterpret_cast<const uint8_t*>(&m), sizeof(m) - 1);
+        MSG_VOICE_EDIT_OP, 1, reinterpret_cast<const uint8_t*>(&m), sizeof(m) - 1);
     EXPECT_TRUE(GetDispatchRecord().edit_ops.empty());
-    ProcessInterMcuMessage(MSG_INST_EDIT_OP, 1, reinterpret_cast<const uint8_t*>(&m), sizeof(m));
+    ProcessInterMcuMessage(MSG_VOICE_EDIT_OP, 1, reinterpret_cast<const uint8_t*>(&m), sizeof(m));
     ASSERT_EQ(GetDispatchRecord().edit_ops.size(), 1u);
     EXPECT_EQ(GetDispatchRecord().edit_ops[0].request_id, 1u);
 }
@@ -965,7 +972,7 @@ TEST_F(MessageDispatchTest, ScopedPatternEditsRejectMalformedAndProjectLeaseButR
     SeqSlotEditMessage edit;
     edit.epoch = 8;
     edit.pattern = 127;
-    edit.edit = {SEQ_OP_SET_STEP_NOTE, 15, 63, 99, 0, 0};
+    edit.edit = {SEQ_OP_SET_PAD, 15, 63, 2, 99, 0};
     for (size_t n = 0; n < sizeof(edit); ++n)
         ProcessInterMcuMessage(MSG_SEQ_SLOT_EDIT, 1, reinterpret_cast<uint8_t*>(&edit), n);
     EXPECT_TRUE(GetDispatchRecord().seq_slot_edits.empty());
@@ -1019,7 +1026,7 @@ TEST_F(MessageDispatchTest, PlayheadIsReadOnlyAndRejectsMalformedRequests) {
 TEST_F(MessageDispatchTest, BankCommandsAreExactAndStorageLeaseBlocksMutations) {
     BankOpMessage request;
     request.request_id = 1;
-    request.op = BANK_RECALL;
+    request.op = BANK_SAVE_COPY;
     auto* bytes = reinterpret_cast<const uint8_t*>(&request);
     for (size_t n = 0; n < sizeof(request); ++n)
         ProcessInterMcuMessage(MSG_BANK_OP, 1, bytes, n);
@@ -1064,22 +1071,135 @@ TEST_F(MessageDispatchTest, MidiProgramValidatesAndReachesForegroundAdmission) {
     EXPECT_EQ(GetDispatchRecord().midi_programs[0].channel, 15);
 }
 
-TEST_F(MessageDispatchTest, SlotTransferValidatesAndReachesBusyAdmission) {
-    BankSlotOpMessage request;
+// Bank 3.0 retired the slot copy/move message (0x85): it reaches no handler.
+TEST_F(MessageDispatchTest, RetiredBankSlotTransferMessageIsDropped) {
+    BankOpMessage request;
     request.request_id = 1;
-    request.source_slot = 127;
+    request.op = BANK_RETIRED_COPY_SLOT;
+    std::vector<uint8_t> bytes(36, 0);
+    bytes[0] = 1;
+    ProcessInterMcuMessage(0x85, 1, bytes.data(), bytes.size());
+    Dispatch(MSG_BANK_OP, request);  // the retired op is not a valid Bank op either
+    EXPECT_TRUE(GetDispatchRecord().bank_ops.empty());
+}
+
+TEST_F(MessageDispatchTest, BankImportValidatesAndReachesBusyAdmission) {
+    BankImportMessage request;
+    request.request_id = 1;
+    request.op = BANK_IMPORT_REPLACE;
+    request.flags = BANK_CONFIRM_REPLACE;
+    request.selection[3] = 0x80000000u;
     const auto* bytes = reinterpret_cast<const uint8_t*>(&request);
     for (size_t size = 0; size < sizeof(request); ++size)
-        ProcessInterMcuMessage(MSG_BANK_SLOT_OP, 1, bytes, size);
-    EXPECT_TRUE(GetDispatchRecord().bank_slot_ops.empty());
-    request.destination_slot = 128;
-    Dispatch(MSG_BANK_SLOT_OP, request);
-    EXPECT_TRUE(GetDispatchRecord().bank_slot_ops.empty());
-    request.destination_slot = 0;
+        ProcessInterMcuMessage(MSG_BANK_IMPORT, 1, bytes, size);
+    EXPECT_TRUE(GetDispatchRecord().bank_imports.empty());
+    request.selection[3] = 0;  // empty selection
+    Dispatch(MSG_BANK_IMPORT, request);
+    EXPECT_TRUE(GetDispatchRecord().bank_imports.empty());
+    request.selection[3] = 0x80000000u;
+    GetDispatchRecord().bank_busy = true;  // the session owner decides, without queuing
+    Dispatch(MSG_BANK_IMPORT, request);
+    ASSERT_EQ(GetDispatchRecord().bank_imports.size(), 1u);
+    EXPECT_EQ(GetDispatchRecord().bank_imports[0].selection[3], 0x80000000u);
+}
+
+TEST_F(MessageDispatchTest, BankExportValidatesAndReachesBusyAdmission) {
+    BankExportMessage request;
+    request.request_id = 1;
+    std::strcpy(request.name, "Gig set");
+    const auto* bytes = reinterpret_cast<const uint8_t*>(&request);
+    for (size_t size = 0; size < sizeof(request); ++size)
+        ProcessInterMcuMessage(MSG_BANK_EXPORT, 1, bytes, size);
+    EXPECT_TRUE(GetDispatchRecord().bank_exports.empty());
+    request.flags = 1;
+    Dispatch(MSG_BANK_EXPORT, request);
+    EXPECT_TRUE(GetDispatchRecord().bank_exports.empty());
+    request.flags = 0;
     GetDispatchRecord().bank_busy = true;
-    Dispatch(MSG_BANK_SLOT_OP, request);
-    ASSERT_EQ(GetDispatchRecord().bank_slot_ops.size(), 1u);
-    EXPECT_EQ(GetDispatchRecord().bank_slot_ops[0].source_slot, 127);
+    Dispatch(MSG_BANK_EXPORT, request);
+    ASSERT_EQ(GetDispatchRecord().bank_exports.size(), 1u);
+    EXPECT_STREQ(GetDispatchRecord().bank_exports[0].name, "Gig set");
+}
+
+TEST_F(MessageDispatchTest, PoolCommandsAndPageReadsReachTheEngineEvenWhileJobsRun) {
+    PoolOpMessage op;
+    op.request_id = 1;
+    op.op = POOL_RENAME;
+    op.slot = 127;
+    op.id = 9;
+    op.revision = 2;
+    std::strcpy(op.name, "Lead");
+    const auto* bytes = reinterpret_cast<const uint8_t*>(&op);
+    for (size_t size = 0; size < sizeof(op); ++size)
+        ProcessInterMcuMessage(MSG_POOL_OP, 1, bytes, size);
+    EXPECT_TRUE(GetDispatchRecord().pool_ops.empty());
+    op.dest = 1;  // Rename takes no destination
+    Dispatch(MSG_POOL_OP, op);
+    EXPECT_TRUE(GetDispatchRecord().pool_ops.empty());
+    op.dest = 0;
+    // Busy owners answer through the Pool status, not by dropping the frame.
+    GetDispatchRecord().bank_busy = true;
+    GetDispatchRecord().project_busy = true;
+    Dispatch(MSG_POOL_OP, op);
+    ASSERT_EQ(GetDispatchRecord().pool_ops.size(), 1u);
+    EXPECT_STREQ(GetDispatchRecord().pool_ops[0].name, "Lead");
+
+    PoolPageReqMessage page;
+    page.request_id = 2;
+    page.page = POOL_PAGES;
+    Dispatch(MSG_POOL_PAGE_REQ, page);
+    EXPECT_TRUE(GetDispatchRecord().pool_pages.empty());
+    page.page = POOL_PAGES - 1;
+    Dispatch(MSG_POOL_PAGE_REQ, page);
+    ASSERT_EQ(GetDispatchRecord().pool_pages.size(), 1u);
+    EXPECT_EQ(GetDispatchRecord().pool_pages[0].page, POOL_PAGES - 1);
+}
+
+TEST_F(MessageDispatchTest, PresetCommandsPagesAndEditsReachTheEngineAsCompleteValidPayloads) {
+    PresetOpMessage op;
+    op.request_id = 1;
+    op.op = PRESET_RENAME;
+    op.slot = 127;
+    op.id = 9;
+    op.revision = 2;
+    std::strcpy(op.name, "Strings");
+    const auto* bytes = reinterpret_cast<const uint8_t*>(&op);
+    for (size_t size = 0; size < sizeof(op); ++size)
+        ProcessInterMcuMessage(MSG_PRESET_OP, 1, bytes, size);
+    EXPECT_TRUE(GetDispatchRecord().preset_ops.empty());
+    op.dest = 1;  // Rename takes no destination
+    Dispatch(MSG_PRESET_OP, op);
+    EXPECT_TRUE(GetDispatchRecord().preset_ops.empty());
+    op.dest = 0;
+    // Busy owners answer through the Preset status, not by dropping the frame.
+    GetDispatchRecord().bank_busy = true;
+    GetDispatchRecord().project_busy = true;
+    Dispatch(MSG_PRESET_OP, op);
+    ASSERT_EQ(GetDispatchRecord().preset_ops.size(), 1u);
+    EXPECT_STREQ(GetDispatchRecord().preset_ops[0].name, "Strings");
+
+    PresetPageReqMessage page;
+    page.request_id = 2;
+    page.page = PRESET_PAGES;
+    Dispatch(MSG_PRESET_PAGE_REQ, page);
+    EXPECT_TRUE(GetDispatchRecord().preset_pages.empty());
+    page.page = PRESET_PAGES - 1;
+    Dispatch(MSG_PRESET_PAGE_REQ, page);
+    ASSERT_EQ(GetDispatchRecord().preset_pages.size(), 1u);
+
+    PresetEditOpMessage edit;
+    edit.request_id = 3;
+    edit.op = PRESET_EDIT_SET_TYPE;
+    edit.slot = 4;
+    edit.id = 7;
+    edit.revision = 1;
+    edit.type = 9;  // neither melodic nor drum
+    Dispatch(MSG_PRESET_EDIT_OP, edit);
+    EXPECT_TRUE(GetDispatchRecord().preset_edits.empty());
+    edit.type = PRESET_TYPE_DRUM;
+    Dispatch(MSG_PRESET_EDIT_OP, edit);
+    ASSERT_EQ(GetDispatchRecord().preset_edits.size(), 1u);
+    EXPECT_EQ(GetDispatchRecord().preset_edits[0].type, PRESET_TYPE_DRUM);
 }
 
 TEST_F(MessageDispatchTest, AllocationEditsReachEngineOnlyAsCompletePayloadsOutsideProjectLease) {
@@ -1209,23 +1329,6 @@ TEST_F(MessageDispatchTest, CorrelatedLoadReachesEngineForBusyRefusalInsteadOfSi
     EXPECT_EQ(GetDispatchRecord().sample_load_request_ids.back(), 42u);
 }
 
-TEST_F(MessageDispatchTest, BankMapRequestsValidateBeforeForegroundAdmission) {
-    BankMapOpMessage request;
-    request.request_id = 1;
-    request.number = 16383;
-    auto* bytes = reinterpret_cast<const uint8_t*>(&request);
-    for (size_t n = 0; n < sizeof(request); ++n)
-        ProcessInterMcuMessage(MSG_BANK_MAP_OP, 1, bytes, n);
-    EXPECT_TRUE(GetDispatchRecord().bank_map_ops.empty());
-    request.number = 16384;
-    Dispatch(MSG_BANK_MAP_OP, request);
-    EXPECT_TRUE(GetDispatchRecord().bank_map_ops.empty());
-    request.number = 16383;
-    Dispatch(MSG_BANK_MAP_OP, request);
-    ASSERT_EQ(GetDispatchRecord().bank_map_ops.size(), 1u);
-    EXPECT_EQ(GetDispatchRecord().bank_map_ops[0].number, 16383);
-}
-
 TEST_F(MessageDispatchTest, UsbStorageValidatesAndAllowsPollingAndCancelDuringLease) {
     UsbStorageOpMessage r;
     r.request_id = 42;
@@ -1260,9 +1363,9 @@ TEST_F(MessageDispatchTest, UsbResidentLeaseAllowsNotesAndTransportButExcludesSt
     EXPECT_EQ(record.note_ons.size(), 1u);
     EXPECT_EQ(record.note_offs.size(), 1u);
     EXPECT_EQ(record.seq_transports.size(), 1u);
-    InstArpOpMessage arp;
+    VoiceArpOpMessage arp;
     arp.request_id = 7;
-    Dispatch(MSG_INST_ARP_OP, arp);
+    Dispatch(MSG_VOICE_ARP_OP, arp);
     EXPECT_EQ(record.arp_ops.size(), 1u);
     SampleLoadMessage load;
     Dispatch(MSG_SAMPLE_LOAD, load);

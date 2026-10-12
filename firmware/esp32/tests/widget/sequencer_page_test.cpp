@@ -5,7 +5,9 @@
 #include "ui/ui_sequencer_page.h"
 #include "ui_theme.h"
 
+#include <cstdio>
 #include <cstring>
+#include <string>
 #include <vector>
 using namespace WaveX::Protocol;
 namespace {
@@ -14,7 +16,12 @@ uint32_t ticks = 0, submitted = 0, full = 0;
 SeqPatternRequestMessage read_request;
 SeqPlayheadMessage playhead;
 bool row_replies = true;
+bool track_is_kit = false;
 std::vector<SeqTransportMessage> transport_commands;
+std::vector<SeqPatternOpMessage> edits;
+SeqPatternRequestMessage notes_request;
+// Kit fixture: pads 1 and 3 on at every step, with distinct velocities.
+constexpr uint16_t kKitMask = 0b101;
 uint32_t Tick() {
     return ticks;
 }
@@ -55,7 +62,9 @@ class SequencerPageTest : public ::testing::Test {
         }
         playhead = {};
         row_replies = true;
+        track_is_kit = false;
         transport_commands.clear();
+        edits.clear();
         page = wavex_ui::createSequencerPage();
         wavex_ui::UINavigator::instance().push(page);
         Advance(30);
@@ -72,6 +81,26 @@ class SequencerPageTest : public ::testing::Test {
         char reply[128];
         ASSERT_TRUE(page->consoleCommand(cmd, reply, sizeof(reply)));
     }
+    void EnterKitTrack() {
+        track_is_kit = true;
+        Advance(30);
+    }
+    // A step cell paints its own number, so find it by position (CELL verb).
+    lv_obj_t* Cell(int row, int column) {
+        char cmd[16], reply[128];
+        std::snprintf(cmd, sizeof(cmd), "CELL %d %d", row, column);
+        long x = 0, y = 0;
+        if (!page->consoleCommand(cmd, reply, sizeof(reply)) ||
+            std::sscanf(reply, "x=%ld y=%ld", &x, &y) != 2)
+            return nullptr;
+        lv_point_t point = {static_cast<int32_t>(x), static_cast<int32_t>(y)};
+        return lv_indev_search_obj(lv_screen_active(), &point);
+    }
+    std::string State() {
+        char out[1024];
+        const size_t n = page->consoleState(out, sizeof(out), 0);
+        return std::string(out, n);
+    }
 };
 }  // namespace
 namespace wavex_ui {
@@ -86,8 +115,28 @@ std::shared_ptr<UIPage> createPatternSlotsPage() {
 bool inter_mcu_backend_link_alive() {
     return true;
 }
-bool inter_mcu_get_track_binding(uint8_t, TrackBindingMessage*) {
-    return false;
+bool inter_mcu_get_track_binding(uint8_t track, TrackBindingMessage* out) {
+    if (!track_is_kit)
+        return false;
+    *out = TrackBindingMessage(track, TRACK_BINDING_PATCH);
+    out->mode = POOL_MODE_KIT;
+    return true;
+}
+esp_err_t inter_mcu_request_seq_notes(const SeqPatternRequestMessage& request) {
+    notes_request = request;
+    return ESP_OK;
+}
+bool inter_mcu_get_seq_notes(SeqNotesMessage* out) {
+    *out = {};
+    out->request_id = notes_request.request_id;
+    out->epoch = 1;
+    out->track = notes_request.track;
+    out->step = notes_request.first_step;
+    out->tempo_bpm_x100 = 12000;
+    out->pad_mask = kKitMask;
+    out->pad_velocity[0] = 90;
+    out->pad_velocity[2] = 40;
+    return true;
 }
 esp_err_t inter_mcu_request_track_binding(uint8_t) {
     return ESP_OK;
@@ -119,7 +168,7 @@ bool inter_mcu_get_seq_slot_page(SeqSlotPageMessage* out) {
         s.on = 1;
         s.velocity = 100;
         s.probability = 100;
-        s.note = 60;
+        s.pad_mask = kKitMask;
     }
     return true;
 }
@@ -131,11 +180,12 @@ esp_err_t inter_mcu_send_seq_transport(const SeqTransportMessage& command) {
     transport_commands.push_back(command);
     return ESP_OK;
 }
-esp_err_t inter_mcu_send_seq_slot_edit(const SeqSlotEditMessage&) {
+esp_err_t inter_mcu_send_seq_slot_edit(const SeqSlotEditMessage& message) {
+    edits.push_back(message.edit);
     return ESP_OK;
 }
 TEST_F(SequencerPageTest, LocksModeChangesStayPartialAndKeepTheGridAlive) {
-    auto* grid = FindLabel(lv_screen_active(), "01");
+    auto* grid = Cell(1, 1);
     ASSERT_NE(grid, nullptr);
     Command("HOLD 1");
     Advance(1);
@@ -164,7 +214,7 @@ TEST_F(SequencerPageTest, LocksModeChangesStayPartialAndKeepTheGridAlive) {
 // badge-carrying tile), a grid that still spans a full 16-step window, and
 // the step-window paging moved into the header tab strip (two chips for the
 // fixture's 32-step pattern, "1-16" active since FirstStep starts at 0).
-TEST_F(SequencerPageTest, SevenCardsAndHeaderChipsCarryTheV2Layout) {
+TEST_F(SequencerPageTest, SevenCardsAndTheStepWindowSoftkeyCarryTheV2Layout) {
     EXPECT_NE(FindLabel(lv_screen_active(), "TEMPO"), nullptr);
     EXPECT_NE(FindLabel(lv_screen_active(), "SWING"), nullptr);
     EXPECT_NE(FindLabel(lv_screen_active(), "LENGTH"), nullptr);
@@ -176,13 +226,18 @@ TEST_F(SequencerPageTest, SevenCardsAndHeaderChipsCarryTheV2Layout) {
     EXPECT_NE(FindLabel(lv_screen_active(), "E2"), nullptr);
     EXPECT_NE(FindLabel(lv_screen_active(), "E3"), nullptr);
     EXPECT_NE(FindLabel(lv_screen_active(), "E4"), nullptr);
-    EXPECT_NE(FindLabel(lv_screen_active(), "01"), nullptr);
-    EXPECT_NE(FindLabel(lv_screen_active(), "16"), nullptr);
+    auto* first = Cell(1, 1);
+    auto* last = Cell(1, 16);
+    EXPECT_NE(first, nullptr);
+    EXPECT_NE(last, nullptr);
+    EXPECT_NE(first, last);
 
-    // Fixture pattern length is 32: two chips, "1-16" active.
-    auto& chips = wavex_ui::UINavigator::instance().headerTabs();
-    EXPECT_EQ(chips.count(), 2u);
-    EXPECT_EQ(chips.active(), 0u);
+    // Fixture pattern length is 32: two step windows, "1-16" showing. The window is
+    // softkey 1 now (the header strip is Sequence mode's tabs); a press shows the next.
+    auto keys = page->getSoftkeys();
+    EXPECT_EQ(keys[0].label, "Steps 1-16");
+    EXPECT_TRUE(keys[0].enabled);
+    EXPECT_NE(keys[0].label, "Back");
 
     Command("HOLD 1");
     Advance(1);
@@ -238,4 +293,106 @@ TEST_F(SequencerPageTest, ExplicitStopDoesNotRequireAnyRowReply) {
     Command("STOP");
     ASSERT_EQ(transport_commands.size(), 1u);
     EXPECT_EQ(transport_commands.back().command, SEQ_TRANSPORT_STOP);
+}
+
+// ---- Kit view (Voice/Preset roadmap Stage 4) ----
+
+TEST_F(SequencerPageTest, MelodicTracksKeepTheTrackRowsAndTrackPagingKeys) {
+    EXPECT_NE(FindLabel(lv_screen_active(), "Track 1"), nullptr);
+    EXPECT_EQ(FindLabel(lv_screen_active(), "Pad 1"), nullptr);
+    EXPECT_NE(FindLabel(lv_screen_active(), "NOTE"), nullptr);
+    EXPECT_EQ(page->getSoftkeys()[3].label, "Tracks +");
+    EXPECT_NE(State().find("seqkit=0"), std::string::npos);
+}
+
+TEST_F(SequencerPageTest, AKitTrackShowsPadsAsRowsAndPagesThemInFours) {
+    EnterKitTrack();
+    EXPECT_NE(State().find("seqkit=1"), std::string::npos);
+    for (const char* label: {"Pad 1", "Pad 2", "Pad 3", "Pad 4", "Note 36", "Note 39", "PAD"})
+        EXPECT_NE(FindLabel(lv_screen_active(), label), nullptr) << label;
+    EXPECT_EQ(FindLabel(lv_screen_active(), "Track 2"), nullptr);
+    EXPECT_EQ(FindLabel(lv_screen_active(), "NOTE"), nullptr);
+    auto keys = page->getSoftkeys();
+    EXPECT_EQ(keys[2].label, "Pads -");
+    EXPECT_FALSE(keys[2].enabled);
+    ASSERT_EQ(keys[3].label, "Pads +");
+    ASSERT_TRUE(keys[3].enabled);
+    keys[3].onPress();
+    Advance(2);
+    for (const char* label: {"Pad 5", "Pad 8", "Note 40", "Note 43"})
+        EXPECT_NE(FindLabel(lv_screen_active(), label), nullptr) << label;
+    EXPECT_EQ(FindLabel(lv_screen_active(), "Pad 1"), nullptr);
+    EXPECT_NE(State().find("seqpad=5 "), std::string::npos);
+    keys = page->getSoftkeys();
+    EXPECT_TRUE(keys[2].enabled);
+    for (int i = 0; i < 3; ++i)
+        page->getSoftkeys()[3].onPress();
+    EXPECT_FALSE(page->getSoftkeys()[3].enabled);  // last four pads
+    EXPECT_NE(FindLabel(lv_screen_active(), "Pad 16"), nullptr);
+}
+
+TEST_F(SequencerPageTest, TouchingAKitCellTogglesThatPadWithTheStepsDefaultVelocity) {
+    EnterKitTrack();
+    edits.clear();
+    Command("PAD 1");  // lit at every step: removes only pad 1
+    Command("TOGGLE");
+    ASSERT_EQ(edits.size(), 1u);
+    EXPECT_EQ(edits[0].op, SEQ_OP_SET_PAD);
+    EXPECT_EQ(edits[0].track, 0);
+    EXPECT_EQ(edits[0].step, 0);
+    EXPECT_EQ(edits[0].arg_u8, 0);
+    EXPECT_EQ(edits[0].arg_u16, 0);
+    Advance(30);
+    Command("PAD 2");  // dark: adds pad 2 at the default velocity
+    Command("TOGGLE");
+    ASSERT_EQ(edits.size(), 2u);
+    EXPECT_EQ(edits[1].op, SEQ_OP_SET_PAD);
+    EXPECT_EQ(edits[1].arg_u8, 1);
+    EXPECT_EQ(edits[1].arg_u16, 100);
+}
+
+TEST_F(SequencerPageTest, TheVelocityTileShowsAndEditsTheSelectedPadsOwnVelocity) {
+    EnterKitTrack();
+    Advance(10);
+    Command("PAD 3");
+    Advance(10);
+    EXPECT_NE(State().find("seqpadvel=40"), std::string::npos);
+    EXPECT_NE(FindLabel(lv_screen_active(), "40"), nullptr);
+    edits.clear();
+    Command("VELOCITY 55");
+    ASSERT_EQ(edits.size(), 1u);
+    EXPECT_EQ(edits[0].op, SEQ_OP_SET_PAD);
+    EXPECT_EQ(edits[0].arg_u8, 2);
+    EXPECT_EQ(edits[0].arg_u16, 55);
+    // A dark pad has no velocity of its own: the tile edits the step default.
+    Advance(30);
+    Command("PAD 2");
+    Advance(10);
+    edits.clear();
+    Command("VELOCITY 70");
+    ASSERT_EQ(edits.size(), 1u);
+    EXPECT_EQ(edits[0].op, SEQ_OP_SET_STEP);
+    EXPECT_EQ(edits[0].arg_u16, 70);
+}
+
+TEST_F(SequencerPageTest, ChangingTheTracksVoiceSwitchesTheViewWithoutLosingTheCursorStep) {
+    Command("FOCUS 1 5");
+    EnterKitTrack();
+    EXPECT_NE(FindLabel(lv_screen_active(), "Pad 1"), nullptr);
+    EXPECT_NE(State().find("seqkit=1"), std::string::npos);
+    track_is_kit = false;
+    Advance(30);
+    EXPECT_NE(FindLabel(lv_screen_active(), "Track 1"), nullptr);
+    EXPECT_EQ(FindLabel(lv_screen_active(), "Pad 1"), nullptr);
+    EXPECT_NE(State().find("seqkit=0"), std::string::npos);
+    EXPECT_NE(State().find("seqstep="), std::string::npos);
+    EXPECT_EQ(page->getSoftkeys()[3].label, "Tracks +");
+}
+
+// Back is the BACK key and the header icon, never a softkey (Voice/Preset decision 18).
+TEST_F(SequencerPageTest, NoBackSoftkeyOnEitherRow) {
+    for (const auto& key: page->getSoftkeys())
+        EXPECT_NE(key.label, "Back");
+    for (const auto& key: page->getShiftedSoftkeys())
+        EXPECT_NE(key.label, "Back");
 }

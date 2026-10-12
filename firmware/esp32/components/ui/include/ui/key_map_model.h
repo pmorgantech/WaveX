@@ -4,24 +4,25 @@
 #include <algorithm>
 #include <cstring>
 namespace wavex_ui {
-// The backend owns the Instrument. This model owns one explicit, staged range
+// The backend owns the Voice. This model owns one explicit, staged range
 // edit; selecting another zone requires Apply/Revert, and a new revision drops
-// stale local changes instead of applying them to a replacement Instrument.
+// stale local changes instead of applying them to a replacement Voice.
 class KeyMapModel {
-    using State = WaveX::Protocol::InstKeyMapSyncMessage;
-    using Zone = WaveX::Protocol::InstKeyZone;
+    using State = WaveX::Protocol::VoiceKeyMapSyncMessage;
+    using Zone = WaveX::Protocol::VoiceKeyZone;
 
    public:
-    void Reset(uint8_t track, uint8_t oscillator = 0) {
+    void Reset(uint8_t voice, uint32_t voice_id) {
         *this = KeyMapModel{};
-        state_.track = track;
-        oscillator_ = oscillator;
+        state_.voice = voice;
+        state_.voice_id = voice_id;
     }
     void Expect(uint32_t id) { expected_ = id; }
     void MutationSent(uint32_t id) { pending_ = id; }
     bool Accept(const State& s) {
-        if (!expected_ || s.request_id != expected_ || s.track != state_.track || !s.revision ||
-            s.loaded > 1 || s.mode > 1 || s.busy > 1 || !std::memchr(s.name, 0, sizeof(s.name)))
+        if (!expected_ || s.request_id != expected_ || s.voice != state_.voice ||
+            s.voice_id != state_.voice_id || !s.revision || s.loaded > 1 || s.mode > 1 ||
+            s.busy > 1 || !std::memchr(s.name, 0, sizeof(s.name)))
             return false;
         for (const auto& z: s.zones)
             if (!WaveX::Protocol::IsValidKeyZoneRange(z))
@@ -41,7 +42,7 @@ class KeyMapModel {
         return true;
     }
     bool Select(uint8_t zone) {
-        if (zone >= WaveX::Protocol::INST_KEY_ZONE_COUNT || dirty_ || pending_)
+        if (zone >= WaveX::Protocol::VOICE_KEY_ZONE_COUNT || dirty_ || pending_)
             return false;
         selected_ = zone;
         Revert();
@@ -93,14 +94,14 @@ class KeyMapModel {
         conflict_ = false;
         return true;
     }
-    WaveX::Protocol::InstKeyMapOpMessage Request(uint32_t id,
-                                                 uint8_t op,
-                                                 uint16_t sample = 0) const {
-        WaveX::Protocol::InstKeyMapOpMessage m;
+    WaveX::Protocol::VoiceKeyMapOpMessage Request(uint32_t id,
+                                                  uint8_t op,
+                                                  uint16_t sample = 0) const {
+        WaveX::Protocol::VoiceKeyMapOpMessage m;
         m.request_id = id;
         m.revision = state_.revision;
-        m.track = state_.track;
-        m.oscillator = oscillator_;
+        m.voice = state_.voice;
+        m.voice_id = state_.voice_id;
         m.zone = selected_;
         m.op = op;
         m.expected_sample = state_.zones[selected_].sample_id;
@@ -114,7 +115,7 @@ class KeyMapModel {
     State state_{};
     Zone draft_{};
     uint32_t expected_ = 0, pending_ = 0;
-    uint8_t selected_ = 0, oscillator_ = 0;
+    uint8_t selected_ = 0;
     bool valid_ = false, dirty_ = false, conflict_ = false;
 };
 }  // namespace wavex_ui

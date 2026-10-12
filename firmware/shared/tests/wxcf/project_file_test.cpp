@@ -40,14 +40,14 @@ struct Memory {
 std::unique_ptr<Sequencer::Project> Example() {
     auto p = std::make_unique<Sequencer::Project>();
     std::strcpy(p->name, "Night set");
-    std::strcpy(p->bank_path, "/wavex/banks/Night.wxb");
+    std::strcpy(p->sounds, "sounds.wxb");
     p->active_pattern = 127;
     p->selected_song = 15;
     p->patterns[127].used = true;
     std::strcpy(p->patterns[127].name, "Hidden");
     p->patterns[127].pattern.length = 1;
     p->patterns[127].pattern.tracks[15].steps[63].param_locks[3] = {8, 65535};
-    p->patterns[127].pattern.tracks[15].steps[63].note = 127;
+    p->patterns[127].pattern.tracks[15].steps[63].SetPad(15, 127);
     auto& song = p->songs[15];
     song.used = true;
     std::strcpy(song.name, "Set finale");
@@ -56,7 +56,8 @@ std::unique_ptr<Sequencer::Project> Example() {
     for (auto& e: song.entries)
         e = {127, 255};
     auto& track = p->tracks[15];
-    std::strcpy(track.instrument_path, "/wavex/instruments/Keys.wxi");
+    // Track 15 plays Preset slot 127 of the folder Bank: the Project holds no Presets.
+    track.preset = 127;
     track.midi_in = 16;
     track.poly_limit = 8;
     track.priority = 255;
@@ -89,37 +90,17 @@ Result Decode(Memory& m, Sequencer::Project& p) {
     ProjectFile::Decoder decoder(m.Io(), p);
     return AdvanceAll(decoder, m);
 }
-TEST(ProjectFile, BankMapFullRangeCapacityLegacyAndMalformedRecords) {
-    auto p = Example();
-    for (unsigned i = 0; i < Protocol::BANK_MAP_CAPACITY; ++i)
-        ASSERT_TRUE(p->bank_map.Set(i * 129, "Mapped Bank"));
-    EXPECT_FALSE(p->bank_map.Set(1, "Overflow"));
-    auto m = Encode(*p);
-    auto restored = Example();
-    ASSERT_EQ(Decode(m, *restored), Result::Done);
-    EXPECT_EQ(restored->bank_map.Count(), 128);
-    EXPECT_STREQ(restored->bank_map.Find(16383), "Mapped Bank");
-    EXPECT_FALSE(restored->bank_map.Set(16384, "Invalid"));
-    EXPECT_TRUE(restored->bank_map.Set(16383, ""));
-    EXPECT_EQ(restored->bank_map.Count(), 127);
-    EXPECT_TRUE(restored->bank_map.Set(1, "Replacement"));
-    // Final map chunk duplicated: reject duplicate slot before publishing.
-    const std::vector<uint8_t> last(m.bytes.end() - 34, m.bytes.end());
-    m.bytes.insert(m.bytes.end(), last.begin(), last.end());
-    EXPECT_EQ(Decode(m, *restored), Result::Invalid);
-    // Optional map chunks absent in pre-map Projects; clear reused scratch.
-    p->bank_map = {};
-    m = Encode(*p);
-    ASSERT_EQ(Decode(m, *restored), Result::Done);
-    EXPECT_EQ(restored->bank_map.Count(), 0);
-    p->bank_map.Set(0, "One");
-    p->bank_map.Set(1, "Two");
-    p->bank_map.entries[1].number = 0;
-    Memory invalid;
-    ProjectFile::Encoder encoder(invalid.Io(), *p);
-    EXPECT_EQ(encoder.Advance(), Result::Invalid);
+size_t ChunkOffset(const Memory& m, uint16_t wanted) {
+    for (size_t offset = Wxcf::kHeaderSize; offset + 8 <= m.bytes.size();) {
+        const auto id = Wxcf::detail::ReadU16LE(m.bytes.data() + offset);
+        const auto len = Wxcf::detail::ReadU32LE(m.bytes.data() + offset + 4);
+        if (id == wanted)
+            return offset;
+        offset += 8 + len;
+    }
+    return m.bytes.size();
 }
-TEST(ProjectFile, AllocationOverrideSurvivesAndLegacyDefaultsToInstrument) {
+TEST(ProjectFile, AllocationOverrideSurvivesAndMalformedPoliciesAreRejected) {
     auto p = Example();
     p->tracks[15].allocation = {{Allocation::PlayMode::Mono, 4, Allocation::StealFrom::OwnOnly},
                                 false};
@@ -133,7 +114,7 @@ TEST(ProjectFile, AllocationOverrideSurvivesAndLegacyDefaultsToInstrument) {
         const auto id = Wxcf::detail::ReadU16LE(b);
         const auto len = Wxcf::detail::ReadU32LE(b + 4);
         if (id == 0x10f) {
-            for (const auto field: {269u, 270u, 271u}) {
+            for (const auto field: {17u, 18u, 19u}) {
                 m.bytes = valid_bytes;
                 m.bytes[offset + 8 + field] = 9;
                 EXPECT_EQ(Decode(m, *restored), Result::Invalid);
@@ -143,26 +124,15 @@ TEST(ProjectFile, AllocationOverrideSurvivesAndLegacyDefaultsToInstrument) {
         }
         offset += 8 + len;
     }
-    for (size_t offset = Wxcf::kHeaderSize; offset < m.bytes.size();) {
-        auto* b = m.bytes.data() + offset;
-        const auto id = Wxcf::detail::ReadU16LE(b);
-        const auto len = Wxcf::detail::ReadU32LE(b + 4);
-        if (id >= 0x100 && id < 0x110) {
-            Wxcf::detail::WriteU16LE(b + 2, 0x0101);
-            b[8 + 269] = b[8 + 270] = b[8 + 271] = 0;
-        }
-        offset += 8 + len;
-    }
-    ASSERT_EQ(Decode(m, *restored), Result::Done);
-    EXPECT_EQ(restored->tracks[15].allocation, Allocation::Override{});
 }
 TEST(ProjectFile, RoundTripSparsePatternsSongsAndSessionSettings) {
     auto p = Example();
     auto m = Encode(*p);
     auto restored = std::make_unique<Sequencer::Project>();
     ASSERT_EQ(Decode(m, *restored), Result::Done);
-    EXPECT_STREQ(restored->bank_path, p->bank_path);
-    EXPECT_STREQ(restored->tracks[15].instrument_path, p->tracks[15].instrument_path);
+    EXPECT_STREQ(restored->sounds, "sounds.wxb");
+    EXPECT_EQ(restored->tracks[15].preset, 127);
+    EXPECT_EQ(restored->tracks[0].preset, kNoPreset);
     EXPECT_EQ(restored->tracks[15].midi_in, 16);
     EXPECT_EQ(restored->tracks[15].poly_limit, 8);
     EXPECT_EQ(restored->tracks[15].priority, 255);
@@ -174,14 +144,127 @@ TEST(ProjectFile, RoundTripSparsePatternsSongsAndSessionSettings) {
     EXPECT_TRUE(restored->quantize);
     EXPECT_FALSE(restored->patterns[0].used);
     EXPECT_EQ(restored->patterns[127].pattern.length, 1);
-    EXPECT_EQ(restored->patterns[127].pattern.tracks[15].steps[63].note, 127);
+    EXPECT_EQ(restored->patterns[127].pattern.tracks[15].steps[63].PadVelocity(15), 127);
+    EXPECT_EQ(restored->patterns[127].pattern.tracks[15].steps[63].pad_mask, 1u << 15);
     EXPECT_EQ(restored->patterns[127].pattern.tracks[15].steps[63].param_locks[3].value, 65535);
     EXPECT_EQ(restored->songs[15].tempo_bpm_x100, 14325);
     EXPECT_EQ(restored->songs[15].entries[127].pattern, 127);
     EXPECT_EQ(restored->songs[15].entries[127].repeats, 255);
-    EXPECT_LT(sizeof(Sequencer::Project), 6u * 1024u * 1024u);
+    // 128 Patterns of 52 KB each: 7.33 MiB resident in SDRAM (5.33 MiB before the
+    // Stage 4 pad data). The file bound below must stay above the full image.
+    EXPECT_LT(sizeof(Sequencer::Project), 8u * 1024u * 1024u);
 }
-TEST(ProjectFile, SceneSnapshotsRoundTripAndLegacyFilesClearReusedSlots) {
+// Project 4.0 (Stage 7c) carries no Voices and no Presets: its sounds are the folder
+// Bank. The file names that Bank and each Track names a Preset slot in it.
+TEST(ProjectFile, VersionIsFourZeroAndHoldsNoVoiceOrPresetTables) {
+    EXPECT_EQ(ProjectFile::kVersion, 0x0400);
+    auto p = Example();
+    auto m = Encode(*p);
+    EXPECT_EQ(Wxcf::detail::ReadU16LE(m.bytes.data() + 6), 0x0400);
+    // The retired Voice mask (6), Voice records (0x600+) and Preset mask and records
+    // (7, 0x700+) are not written.
+    EXPECT_EQ(ChunkOffset(m, 6), m.bytes.size());
+    EXPECT_EQ(ChunkOffset(m, 7), m.bytes.size());
+    for (unsigned slot = 0; slot < kVoicePoolCapacity; ++slot) {
+        EXPECT_EQ(ChunkOffset(m, static_cast<uint16_t>(0x600 + slot)), m.bytes.size());
+        EXPECT_EQ(ChunkOffset(m, static_cast<uint16_t>(0x700 + slot)), m.bytes.size());
+    }
+    // The file is far smaller than a 3.2 file with 128 Voice paths and Presets.
+    EXPECT_LT(m.bytes.size(), size_t{8} * 1024 * 1024);
+}
+TEST(ProjectFile, TheSoundsBankIsNamedRelativeToTheProjectFolder) {
+    auto p = Example();
+    auto m = Encode(*p);
+    const auto chunk = ChunkOffset(m, 2);
+    ASSERT_LT(chunk, m.bytes.size());
+    EXPECT_EQ(Wxcf::detail::ReadU32LE(m.bytes.data() + chunk + 4), Sequencer::kSoundsNameBytes);
+    EXPECT_STREQ(reinterpret_cast<const char*>(m.bytes.data() + chunk + 8), "sounds.wxb");
+    // Only a plain "<name>.wxb" in the folder is accepted, on save and on load.
+    for (const char* bad: {"",
+                           "sounds",
+                           "sounds.wxp",
+                           "../sounds.wxb",
+                           "a/b.wxb",
+                           "a\\b.wxb",
+                           "C:sounds.wxb",
+                           ".hidden.wxb",
+                           ".wxb"}) {
+        auto q = Example();
+        std::strcpy(q->sounds, bad);
+        Memory out;
+        ProjectFile::Encoder encoder(out.Io(), *q);
+        EXPECT_EQ(AdvanceAll(encoder, out), Result::Invalid) << bad;
+        EXPECT_TRUE(out.bytes.empty());
+    }
+    auto restored = std::make_unique<Sequencer::Project>();
+    for (const char* bad: {"sounds.wxp", "../x.wxb", "dir/x.wxb"}) {
+        auto corrupted = m;
+        std::memset(corrupted.bytes.data() + chunk + 8, 0, Sequencer::kSoundsNameBytes);
+        std::strcpy(reinterpret_cast<char*>(corrupted.bytes.data() + chunk + 8), bad);
+        EXPECT_EQ(Decode(corrupted, *restored), Result::Invalid) << bad;
+    }
+    std::strcpy(p->sounds, "My kit.wxb");
+    m = Encode(*p);
+    ASSERT_EQ(Decode(m, *restored), Result::Done);
+    EXPECT_STREQ(restored->sounds, "My kit.wxb");
+}
+TEST(ProjectFile, TheBankReferenceIsMandatoryAndTrackPresetSlotsAreRangeChecked) {
+    auto p = Example();
+    auto m = Encode(*p);
+    auto restored = std::make_unique<Sequencer::Project>();
+    ASSERT_EQ(Decode(m, *restored), Result::Done);
+    const auto valid = m.bytes;
+    // Without the Bank reference chunk the sounds are unknown.
+    const auto chunk = ChunkOffset(m, 2);
+    m.bytes.erase(m.bytes.begin() + chunk,
+                  m.bytes.begin() + chunk + 8 + Sequencer::kSoundsNameBytes);
+    EXPECT_EQ(Decode(m, *restored), Result::Invalid);
+    // A duplicate reference is refused.
+    m.bytes = valid;
+    m.bytes.insert(m.bytes.end(),
+                   valid.begin() + chunk,
+                   valid.begin() + chunk + 8 + Sequencer::kSoundsNameBytes);
+    EXPECT_EQ(Decode(m, *restored), Result::Invalid);
+    // A Track names a Preset slot beyond the Pool: refused on save and on load.
+    for (const uint8_t dangling: {kPresetPoolCapacity, uint8_t{200}}) {
+        p->tracks[15].preset = dangling;
+        Memory output;
+        ProjectFile::Encoder encoder(output.Io(), *p);
+        EXPECT_EQ(AdvanceAll(encoder, output), Result::Invalid);
+        EXPECT_TRUE(output.bytes.empty());
+    }
+    m.bytes = valid;
+    for (size_t offset = Wxcf::kHeaderSize; offset < m.bytes.size();) {
+        const auto id = Wxcf::detail::ReadU16LE(m.bytes.data() + offset);
+        const auto len = Wxcf::detail::ReadU32LE(m.bytes.data() + offset + 4);
+        if (id == 0x10f) {
+            m.bytes[offset + 8] = 128;
+            break;
+        }
+        offset += 8 + len;
+    }
+    EXPECT_EQ(Decode(m, *restored), Result::Invalid);
+}
+// Decision 5 again at Stage 7c: every Project below 4.0, including the 3.2 files
+// that embedded Voice snapshots and the Preset Pool, is refused whatever it holds.
+TEST(ProjectFile, ProjectsBelowFourZeroAreRefusedNotConverted) {
+    auto p = Example();
+    auto restored = std::make_unique<Sequencer::Project>();
+    for (const uint16_t older: {uint16_t{0x0200},
+                                uint16_t{0x0201},
+                                uint16_t{0x0300},
+                                uint16_t{0x0301},
+                                uint16_t{0x0302}}) {
+        auto m = Encode(*p);
+        Wxcf::detail::WriteU16LE(m.bytes.data() + 6, older);
+        for (size_t offset = Wxcf::kHeaderSize; offset + 8 <= m.bytes.size();) {
+            Wxcf::detail::WriteU16LE(m.bytes.data() + offset + 2, older);
+            offset += 8 + Wxcf::detail::ReadU32LE(m.bytes.data() + offset + 4);
+        }
+        EXPECT_EQ(Decode(m, *restored), Result::Invalid) << std::hex << older;
+    }
+}
+TEST(ProjectFile, SceneSnapshotsRoundTripAndRemovedScenesClearReusedSlots) {
     auto p = Example();
     auto& first = p->scenes[0];
     first.used = true;
@@ -221,9 +304,11 @@ TEST(ProjectFile, RejectsMalformedAndDuplicateSceneChunks) {
     auto restored = std::make_unique<Sequencer::Project>();
     ASSERT_EQ(Decode(m, *restored), Result::Done);
     const auto original = m.bytes;
-    const size_t scene_offset = original.size() - 8 - ProjectFile::kSceneBytes;
+    const size_t scene_offset = ChunkOffset(m, 0x500);
     ASSERT_EQ(Wxcf::detail::ReadU16LE(original.data() + scene_offset), 0x500);
-    m.bytes.insert(m.bytes.end(), original.begin() + scene_offset, original.end());
+    m.bytes.insert(m.bytes.end(),
+                   original.begin() + scene_offset,
+                   original.begin() + scene_offset + 8 + ProjectFile::kSceneBytes);
     EXPECT_EQ(Decode(m, *restored), Result::Invalid);
     m.bytes = original;
     m.bytes[scene_offset + 8 + 32] = 2;
@@ -246,7 +331,8 @@ TEST(ProjectFile, FullCapacityRoundTripStaysWithinFileAndPerAdvanceBudgets) {
         auto& slot = p->patterns[i];
         slot.used = true;
         std::strcpy(slot.name, "Pattern");
-        slot.pattern.tracks[15].steps[63].note = static_cast<uint8_t>(i);
+        slot.pattern.tracks[15].steps[63].SetPad(static_cast<uint8_t>(i % 16),
+                                                 static_cast<uint8_t>(1 + i % 127));
     }
     for (auto& song: p->songs) {
         song.used = true;
@@ -270,7 +356,8 @@ TEST(ProjectFile, FullCapacityRoundTripStaysWithinFileAndPerAdvanceBudgets) {
     ASSERT_EQ(Decode(m, *restored), Result::Done);
     for (unsigned i = 0; i < Sequencer::kMaxPatterns; ++i) {
         EXPECT_TRUE(restored->patterns[i].used);
-        EXPECT_EQ(restored->patterns[i].pattern.tracks[15].steps[63].note, i);
+        EXPECT_EQ(restored->patterns[i].pattern.tracks[15].steps[63].PadVelocity(i % 16),
+                  1 + i % 127);
     }
     EXPECT_EQ(restored->songs[15].entries[127].pattern, 127);
 }
@@ -316,7 +403,7 @@ TEST(ProjectFile, UnknownChunksAreSkippedInBoundedSlicesAndFutureMajorIsRejected
     ASSERT_EQ(writer.WriteChunk(0x7000, 0x0200, extra, sizeof(extra)), Wxcf::Result::Ok);
     auto restored = std::make_unique<Sequencer::Project>();
     EXPECT_EQ(Decode(m, *restored), Result::Done);
-    m.bytes[7] = 2;
+    m.bytes[7] = 5;
     EXPECT_EQ(Decode(m, *restored), Result::Invalid);
 }
 TEST(ProjectFile, WriteErrorsAndUnterminatedPathsAreNotSuccessfulSaves) {
@@ -325,7 +412,7 @@ TEST(ProjectFile, WriteErrorsAndUnterminatedPathsAreNotSuccessfulSaves) {
     m.fail_at = 600;
     ProjectFile::Encoder encoder(m.Io(), *p);
     EXPECT_EQ(AdvanceAll(encoder, m), Result::IoError);
-    std::memset(p->tracks[15].instrument_path, 'x', sizeof(p->tracks[15].instrument_path));
+    std::memset(p->sounds, 'x', sizeof(p->sounds));  // unterminated
     Memory bad;
     ProjectFile::Encoder invalid(bad.Io(), *p);
     EXPECT_EQ(AdvanceAll(invalid, bad), Result::Invalid);
@@ -387,8 +474,10 @@ TEST(ProjectFile, SampleTableRequiresCompleteUniqueValidRecords) {
         EXPECT_NE(Decode(m, *restored), Result::Done);
     }
     auto duplicate = good;
-    duplicate.bytes.insert(
-        duplicate.bytes.end(), good.bytes.end() - ProjectFile::kSampleBytes - 8, good.bytes.end());
+    const auto sample_chunk = ChunkOffset(good, 0x1000);
+    duplicate.bytes.insert(duplicate.bytes.end(),
+                           good.bytes.begin() + sample_chunk,
+                           good.bytes.begin() + sample_chunk + ProjectFile::kSampleBytes + 8);
     EXPECT_EQ(Decode(duplicate, *restored), Result::Invalid);
     p->sample_count = 2;
     p->samples[1] = p->samples[0];
@@ -401,79 +490,61 @@ TEST(ProjectFile, SampleTableRequiresCompleteUniqueValidRecords) {
     ProjectFile::Encoder invalid(markers.Io(), *p);
     EXPECT_EQ(AdvanceAll(invalid, markers), Result::Invalid);
     auto malformed = good;
-    malformed.bytes[malformed.bytes.size() - 4] = 2;  // boolean loop_enabled
+    malformed.bytes[sample_chunk + 8 + Protocol::BROWSE_PATH_MAX + 32] = 2;  // boolean loop_enabled
     EXPECT_EQ(Decode(malformed, *restored), Result::Invalid);
 }
-TEST(ProjectFile, LegacyProjectHasNoEditsAndNewVersionRequiresSampleCount) {
+TEST(ProjectFile, MissingMandatoryTablesAndIncompatibleFileVersionsAreRejected) {
     auto p = Example();
-    auto m = Encode(*p);
-    m.bytes.resize(m.bytes.size() - 10);  // remove the empty sample count chunk
+    const auto valid = Encode(*p);
     auto restored = std::make_unique<Sequencer::Project>();
-    EXPECT_EQ(Decode(m, *restored), Result::Invalid);
-    m.bytes[6] = 0;  // version 1.0
-    restored->sample_count = 10;
-    EXPECT_EQ(Decode(m, *restored), Result::Done);
-    EXPECT_EQ(restored->sample_count, 0);
+    for (const auto version: {uint16_t{0x0100},
+                              uint16_t{0x0109},
+                              uint16_t{0x0200},
+                              uint16_t{0x0201},
+                              uint16_t{0x02ff},
+                              uint16_t{0x0300},
+                              uint16_t{0x0301},
+                              uint16_t{0x0302},
+                              uint16_t{0x0303},
+                              uint16_t{0x0500}}) {
+        auto m = valid;
+        Wxcf::detail::WriteU16LE(m.bytes.data() + 6, version);
+        EXPECT_EQ(Decode(m, *restored), Result::Invalid);
+    }
+    for (const auto chunk: {uint16_t{1}, uint16_t{2}, uint16_t{3}, uint16_t{4}, uint16_t{5}}) {
+        auto m = valid;
+        const auto offset = ChunkOffset(m, chunk);
+        const auto bytes = 8 + Wxcf::detail::ReadU32LE(m.bytes.data() + offset + 4);
+        m.bytes.erase(m.bytes.begin() + offset, m.bytes.begin() + offset + bytes);
+        EXPECT_EQ(Decode(m, *restored), Result::Invalid);
+    }
 }
 }  // namespace
 
-TEST(ProjectFile, MelodicLanesRoundTripAndOldProjectPatternsClearThem) {
+TEST(ProjectFile, MelodicLanesAndKitPadsRoundTripIndependently) {
     auto p = Example();
-    auto& row = p->patterns[127].pattern.tracks[15];
-    row.melodic = true;
-    row.steps[63].notes[3] = {0, 127, 32767};
+    auto& step = p->patterns[127].pattern.tracks[15].steps[63];
+    step.notes[3] = {0, 127, 32767};
+    for (uint8_t pad = 0; pad < 16; ++pad)
+        step.SetPad(pad, static_cast<uint8_t>(8 * pad + 1));
     auto m = Encode(*p);
     auto restored = std::make_unique<Sequencer::Project>();
     ASSERT_EQ(Decode(m, *restored), Result::Done);
-    EXPECT_TRUE(restored->patterns[127].pattern.tracks[15].melodic);
-    EXPECT_EQ(restored->patterns[127].pattern.tracks[15].steps[63].notes[3].gate_ticks, 32767);
-    Memory old;
-    old.bytes.insert(old.bytes.end(), m.bytes.begin(), m.bytes.begin() + 12);
-    for (size_t offset = 12; offset < m.bytes.size();) {
-        const auto id = Wxcf::detail::ReadU16LE(m.bytes.data() + offset);
-        const auto len = Wxcf::detail::ReadU32LE(m.bytes.data() + offset + 4);
-        if (id >= 0x200 && id < 0x280) {
-            const auto base = old.bytes.size();
-            old.bytes.insert(old.bytes.end(),
-                             m.bytes.begin() + offset,
-                             m.bytes.begin() + offset + 8 + ProjectFile::kPatternPrefixBytes);
-            Wxcf::detail::WriteU16LE(old.bytes.data() + base + 2, 0x0102);
-            Wxcf::detail::WriteU32LE(old.bytes.data() + base + 4,
-                                     ProjectFile::kPatternPrefixBytes + 16 * 64 * 20);
-            for (unsigned t = 0; t < 16; ++t)
-                old.bytes[base + 8 + 28 + t] &= 1;
-            for (unsigned step = 0; step < 16 * 64; ++step) {
-                const auto begin = m.bytes.begin() + offset + 8 + ProjectFile::kPatternPrefixBytes +
-                                   step * PatternFile::kStepBytes;
-                old.bytes.insert(old.bytes.end(), begin, begin + 20);
-            }
-        } else
-            old.bytes.insert(
-                old.bytes.end(), m.bytes.begin() + offset, m.bytes.begin() + offset + 8 + len);
-        offset += 8 + len;
-    }
-    Wxcf::detail::WriteU32LE(old.bytes.data() + 8, static_cast<uint32_t>(old.bytes.size()));
-    ASSERT_EQ(Decode(old, *restored), Result::Done);
-    EXPECT_FALSE(restored->patterns[127].pattern.tracks[15].melodic);
-    EXPECT_EQ(restored->patterns[127].pattern.tracks[15].steps[63].notes[3].velocity, 0);
+    const auto& got = restored->patterns[127].pattern.tracks[15].steps[63];
+    EXPECT_EQ(got.notes[3].gate_ticks, 32767);
+    EXPECT_EQ(got.pad_mask, 0xffffu);
+    for (uint8_t pad = 0; pad < 16; ++pad)
+        EXPECT_EQ(got.PadVelocity(pad), 8 * pad + 1);
 }
-
-TEST(ProjectFile, LegacySampleChunkDefaultsCrossfadeOffAndRejectsReservedBits) {
+TEST(ProjectFile, NonCanonicalPadDataIsRejected) {
     auto p = Example();
-    AddSample(*p);
-    p->samples[0].loop_crossfade_ms = 0;
-    auto file = Encode(*p);
-    WaveX::Wxcf::detail::WriteU16LE(file.bytes.data() + 6, 0x0103);
-    const auto sample_chunk = file.bytes.size() - WaveX::ProjectFile::kSampleBytes - 8;
-    WaveX::Wxcf::detail::WriteU16LE(file.bytes.data() + sample_chunk + 2, 0x0103);
-    auto out = std::make_unique<WaveX::Sequencer::Project>();
-    ASSERT_EQ(Decode(file, *out), Result::Done);
-    EXPECT_EQ(out->samples[0].loop_crossfade_ms, 0);
-    file.bytes[file.bytes.size() - 2] = 1;
-    EXPECT_EQ(Decode(file, *out), Result::Invalid);
+    p->patterns[127].pattern.tracks[15].steps[0].pad_mask = 1;  // bit without a velocity
+    Memory out;
+    ProjectFile::Encoder encoder(out.Io(), *p);
+    EXPECT_EQ(AdvanceAll(encoder, out), Result::Invalid);
 }
 
-TEST(ProjectFile, EiiPreparationRoundTripAndLegacyOrUnknownFlagsAreRejected) {
+TEST(ProjectFile, EiiPreparationRoundTripAndUnknownFlagsAreRejected) {
     auto p = Example();
     AddSample(*p);
     p->samples[0].preparation_flags = Protocol::SAMPLE_META_EII_PREPARED;
@@ -481,14 +552,8 @@ TEST(ProjectFile, EiiPreparationRoundTripAndLegacyOrUnknownFlagsAreRejected) {
     auto out = std::make_unique<Sequencer::Project>();
     ASSERT_EQ(Decode(file, *out), Result::Done);
     EXPECT_EQ(out->samples[0].preparation_flags, Protocol::SAMPLE_META_EII_PREPARED);
-    const auto chunk = file.bytes.size() - ProjectFile::kSampleBytes - 8;
-    Wxcf::detail::WriteU16LE(file.bytes.data() + chunk + 2, 0x0107);
-    EXPECT_EQ(Decode(file, *out), Result::Invalid);
-    file.bytes.back() = 0;
-    ASSERT_EQ(Decode(file, *out), Result::Done);
-    EXPECT_EQ(out->samples[0].preparation_flags, 0);
-    Wxcf::detail::WriteU16LE(file.bytes.data() + chunk + 2, ProjectFile::kVersion);
-    file.bytes.back() = Protocol::SAMPLE_META_PINNED;
+    const auto chunk = ChunkOffset(file, 0x1000);
+    file.bytes[chunk + 8 + Protocol::BROWSE_PATH_MAX + 35] = Protocol::SAMPLE_META_PINNED;
     EXPECT_EQ(Decode(file, *out), Result::Invalid);
     p->samples[0].preparation_flags = 0x80;
     Memory invalid;
@@ -496,7 +561,7 @@ TEST(ProjectFile, EiiPreparationRoundTripAndLegacyOrUnknownFlagsAreRejected) {
     EXPECT_EQ(AdvanceAll(encoder, invalid), Result::Invalid);
 }
 
-TEST(ProjectFile, MusicalSettingsRoundTripLegacyDefaultsAndValidation) {
+TEST(ProjectFile, MusicalSettingsRoundTripAndValidation) {
     auto p = Example();
     p->quantize = 2;
     p->global_lfo = {7.25f, 3, 4, 2, 0};
@@ -516,24 +581,13 @@ TEST(ProjectFile, MusicalSettingsRoundTripLegacyDefaultsAndValidation) {
     const std::vector<uint8_t> chunk(m.bytes.begin() + offset, m.bytes.begin() + offset + 16);
     invalid.bytes.insert(invalid.bytes.end(), chunk.begin(), chunk.end());
     EXPECT_EQ(Decode(invalid, *restored), Result::Invalid);
-    // Pre-1.7 files have no global LFO chunk. Reused scratch must not leak it.
-    m.bytes.erase(m.bytes.begin() + offset, m.bytes.begin() + offset + 16);
-    m.bytes[12 + 8 + 30] = 1;
-    m.bytes[12 + 2] = 6;
-    ASSERT_EQ(Decode(m, *restored), Result::Done);
-    EXPECT_FLOAT_EQ(restored->global_lfo.rate_hz, 1);
-    EXPECT_EQ(restored->global_lfo.wave, 0);
-    EXPECT_EQ(restored->global_lfo.sync_div, 0);
-    EXPECT_EQ(restored->global_lfo.restart, 0);
-    m.bytes[12 + 8 + 30] = 2;
-    EXPECT_EQ(Decode(m, *restored), Result::Invalid);
     p->quantize = 3;
     Memory bad;
     ProjectFile::Encoder encoder(bad.Io(), *p);
     EXPECT_EQ(encoder.Advance(), Result::Invalid);
 }
 
-TEST(ProjectFile, TrackArpRoundTripLegacyDefaultsAndMalformedChunks) {
+TEST(ProjectFile, TrackArpRoundTripAndMalformedChunks) {
     auto p = Example();
     for (uint8_t t = 0; t < 16; ++t)
         p->tracks[t].arp = {1,
@@ -566,7 +620,5 @@ TEST(ProjectFile, TrackArpRoundTripLegacyDefaultsAndMalformedChunks) {
     Wxcf::detail::WriteU32LE(invalid.bytes.data() + offset + 4, 127);
     EXPECT_EQ(Decode(invalid, *restored), Result::Invalid);
     file.bytes.erase(file.bytes.begin() + offset, file.bytes.begin() + offset + size);
-    ASSERT_EQ(Decode(file, *restored), Result::Done);
-    for (const auto& track: restored->tracks)
-        EXPECT_TRUE(Arp::Equal(track.arp, Arp::Config{}));
+    EXPECT_EQ(Decode(file, *restored), Result::Invalid);
 }

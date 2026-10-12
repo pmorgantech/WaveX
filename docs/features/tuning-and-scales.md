@@ -1,7 +1,7 @@
 # Tuning & Scales — Design
 
 **Status**: Target design (unimplemented). Phase 5 in `roadmap.md` (small, self-contained; can land any time after the instrument model).
-**Dependencies**: `instrument-model.md` (the `pitch_ratio_mul` trigger hook is the entire engine surface this needs), `melodic-sequencing.md` (scale-constrained note entry), `arpeggiator.md` (arp conforms to scale).
+**Dependencies**: `voice-model.md` (the `pitch_ratio_mul` trigger hook is the entire engine surface this needs), `melodic-sequencing.md` (scale-constrained note entry), `arpeggiator.md` (arp conforms to scale).
 
 ---
 
@@ -13,7 +13,7 @@
 
 ## 2. Engine math (trigger-time only, zero per-sample cost)
 
-At `ResolveNoteOn` (`instrument-model.md` §3), fold tuning into the existing multiplier:
+At `ResolveNoteOn` (`voice-model.md` §3), fold tuning into the existing multiplier:
 
 ```
 cents(note) = master_tune_cents + table[note % 12]

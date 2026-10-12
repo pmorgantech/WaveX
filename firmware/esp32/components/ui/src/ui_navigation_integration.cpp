@@ -3,13 +3,8 @@
 
 #include <esp_log.h>
 
-#include "ui/ui_diagnostics_page.h"
-#include "ui/ui_instrument_page.h"
-#include "ui/ui_main_menu.h"
-#include "ui/ui_mixer_page.h"
-#include "ui/ui_play_page.h"
-#include "ui/ui_sequencer_page.h"
-#include "ui/ui_track_page.h"
+#include "ui/ui_main_menu_page.h"
+#include "ui/ui_modes.h"
 
 static const char* TAG = "UI_NAV_INTEGRATION";
 
@@ -18,21 +13,14 @@ namespace wavex_ui {
 void initNavigationSystem() {
     ESP_LOGI(TAG, "Initializing navigation system");
 
-    // Root factories serve both menu entries and panel jump keys.
-    auto& nav = UINavigator::instance();
-    nav.setRootGroupFactory(RootGroup::Sample, createSampleGroup);
-    nav.setRootGroupFactory(RootGroup::Instrument, createInstrumentPage);
-    nav.setRootGroupFactory(RootGroup::Track, createTrackPage);
-    nav.setRootGroupFactory(RootGroup::Mixer, createMixerPage);
-    nav.setRootGroupFactory(RootGroup::Play, createPlayPage);
-    nav.setRootGroupFactory(RootGroup::Sequencer, createSequencerPage);
-    nav.setRootGroupFactory(RootGroup::Settings, createSettingsGroup);
-    nav.setRootGroupFactory(RootGroup::Diagnostics, createDiagnosticsPage);
+    // The six mode keys open these; each is a tab host (ui_modes.cpp).
+    registerModes();
 
-    auto mainMenu = createMainMenu();
-    nav.push(mainMenu);
+    // The main menu: boot's screen and what the Home icon opens.
+    UINavigator::instance().setHomeFactory(createMainMenuPage);
+    UINavigator::instance().goHome();
 
-    ESP_LOGI(TAG, "Navigation system initialized with main menu");
+    ESP_LOGI(TAG, "Navigation system initialized on the main menu");
 }
 
 void handleNavigationInput(const InputEvent& evt) {

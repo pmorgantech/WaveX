@@ -65,14 +65,14 @@ TEST_F(PatternStoreTest, SaveChecksFreeSpaceBeforeCreatingAnyFile) {
     EXPECT_EQ(fs.GetFile("0:/wavex/patterns/Unknown.wxpat"), nullptr);
 }
 TEST_F(PatternStoreTest, SaveLoadRoundTripPreservesTempoAndStopsPlayback) {
-    transport.ApplyPatternOp({SEQ_OP_SET_STEP_NOTE, 15, 63, 127, 0, 0});
+    transport.ApplyPatternOp({SEQ_OP_SET_PAD, 15, 63, 15, 127, 0});
     transport.ApplyPatternOp({SEQ_OP_SET_STEP, 15, 63, 1, 77, 0});
     transport.ApplyPatternOp({SEQ_OP_PATTERN_SWING, 0, 0, 71, 0, 0});
     Save("Midnight");
     ASSERT_NE(MockFatFS::Instance().GetFile("0:/wavex/patterns/Midnight.wxpat"), nullptr);
     Request(SEQ_FILE_NEW);
     ASSERT_EQ(Complete().error, SEQ_FILE_OK);
-    EXPECT_EQ(transport.pattern().tracks[15].steps[63].note, 60);
+    EXPECT_EQ(transport.pattern().tracks[15].steps[63].pad_mask, 0);
     transport.ApplyTransport({SEQ_TRANSPORT_PLAY, SEQ_CLOCK_INTERNAL, SEQ_INPUT_PLAY, 0, 14700, 0});
     Request(SEQ_FILE_LOAD, "Midnight");
     EXPECT_TRUE(PatternStore::BlocksEdits());
@@ -80,7 +80,7 @@ TEST_F(PatternStoreTest, SaveLoadRoundTripPreservesTempoAndStopsPlayback) {
     EXPECT_FALSE(PatternStore::BlocksEdits());
     EXPECT_FALSE(transport.IsPlaying());
     EXPECT_DOUBLE_EQ(transport.TempoBpm(), 147);
-    EXPECT_EQ(transport.pattern().tracks[15].steps[63].note, 127);
+    EXPECT_EQ(transport.pattern().tracks[15].steps[63].PadVelocity(15), 127);
     EXPECT_EQ(transport.pattern().tracks[15].steps[63].velocity, 77);
     EXPECT_EQ(transport.pattern().swing, 71);
 }
@@ -113,17 +113,17 @@ TEST_F(PatternStoreTest, FailedAndDuplicateSavesPreserveEarlierFile) {
     }
 }
 TEST_F(PatternStoreTest, InvalidAndMissingFilesNeverReplaceWorkingPattern) {
-    transport.ApplyPatternOp({SEQ_OP_SET_STEP_NOTE, 0, 0, 75, 0, 0});
+    transport.ApplyPatternOp({SEQ_OP_SET_PAD, 0, 0, 3, 75, 0});
     Request(SEQ_FILE_LOAD, "Missing");
     EXPECT_EQ(Complete().error, SEQ_FILE_NOT_FOUND);
-    EXPECT_EQ(transport.pattern().tracks[0].steps[0].note, 75);
+    EXPECT_EQ(transport.pattern().tracks[0].steps[0].PadVelocity(3), 75);
     Save("Broken");
     auto* bytes = MockFatFS::Instance().MutableFile("0:/wavex/patterns/Broken.wxpat");
     ASSERT_NE(bytes, nullptr);
     bytes->pop_back();
     Request(SEQ_FILE_LOAD, "Broken");
     EXPECT_EQ(Complete().error, SEQ_FILE_BAD_FILE);
-    EXPECT_EQ(transport.pattern().tracks[0].steps[0].note, 75);
+    EXPECT_EQ(transport.pattern().tracks[0].steps[0].PadVelocity(3), 75);
 }
 TEST_F(PatternStoreTest, ReadRetryRetainsCompletionAndDuplicateDoesNotReplay) {
     Comm::drop = true;

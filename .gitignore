@@ -117,3 +117,6 @@ tools/ui_preview/build/
 tools/ui_preview/out/
 
 docs/ui_screenshots/
+
+# local agent bridge state
+.pi-ca-leash/

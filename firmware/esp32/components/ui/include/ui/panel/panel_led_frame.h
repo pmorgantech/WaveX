@@ -1,7 +1,7 @@
 #pragma once
 #include "panel_led_state.h"
 #include "ui/panel_led.h"
-#include "ui/root_group.h"
+#include "ui/ui_mode.h"
 
 #include <array>
 
@@ -26,8 +26,9 @@ inline PanelLedFrame FreshPanelLedFrame(PanelLedFrame frame, uint32_t now, uint3
     return frame;
 }
 struct PanelLedInputs {
-    RootGroup root = RootGroup::None;
+    UiMode mode = UiMode::None;
     bool shifted = false, blanked = false, playing = false;
+    bool edit_available = false;  // EDIT would do something on the open tab
     std::array<bool, 6> soft_defined{}, soft_enabled{}, soft_active{};
     PanelPageLeds pads;
 };
@@ -43,15 +44,16 @@ inline PanelLedFrame BuildPanelLedFrame(const PanelLedInputs& input) {
                           : input.soft_enabled[i] && input.soft_active[i] ? bright
                                                                           : dim;
     set(PanelLed::Shift, input.shifted ? bright : 0);
-    const RootGroup groups[]{RootGroup::Sample,
-                             RootGroup::Play,
-                             RootGroup::Instrument,
-                             RootGroup::Track,
-                             RootGroup::Mixer,
-                             RootGroup::Settings};
+    const UiMode modes[]{UiMode::Sample,
+                         UiMode::Voice,
+                         UiMode::Preset,
+                         UiMode::Sequence,
+                         UiMode::System,
+                         UiMode::Play};
     for (size_t i = 0; i < 6; ++i)
-        frame.levels[static_cast<size_t>(PanelLed::JumpSample) + i] =
-            input.root == groups[i] ? bright : 0;
+        frame.levels[static_cast<size_t>(PanelLed::ModeSample) + i] =
+            input.mode == modes[i] ? bright : 0;
+    set(PanelLed::Edit, input.edit_available ? bright : 0);
     set(PanelLed::PlayStop, input.playing ? bright : 0);
     set(PanelLed::Rec, input.pads.recording ? bright : 0);
     for (size_t i = 0; i < 16; ++i)

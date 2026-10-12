@@ -24,7 +24,7 @@ class SampleProcessModel {
     void Observe(const WaveX::Protocol::SampleProcessStatusMessage& s,
                  uint32_t now,
                  uint32_t query_at) {
-        if (!Pending() || s.track != request_.track || s.oscillator != request_.oscillator ||
+        if (!Pending() || s.voice != request_.voice || s.voice_id != request_.voice_id ||
             s.zone != request_.zone)
             return;
         Check(now);

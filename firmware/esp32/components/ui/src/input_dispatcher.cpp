@@ -7,6 +7,7 @@
 #include "inter_mcu.h"
 #include "ui/current_track.h"
 #include "ui/display_manager.h"
+#include "ui/transport_control.h"
 #include "ui/ui_navigator.h"
 #include "ui/ui_softkey.h"
 
@@ -42,7 +43,7 @@ bool InputDispatcher::post(const InputEvent& evt, TickType_t ticksToWait) {
     if (!queue_)
         return false;
     // Callers mostly ignore the return value, and a dropped event is a
-    // keypress or detent the instrument never saw. Counting it here means the
+    // keypress or detent the voice never saw. Counting it here means the
     // loss is visible on the diagnostics page instead of being silent.
     const bool posted = xQueueSend(queue_, &evt, ticksToWait) == pdTRUE;
     if (!posted) {
@@ -83,6 +84,8 @@ void InputDispatcher::processAll() {
         dispatch(evt);
         lvgl_port_unlock();
     }
+    // A PLAY_STOP that was waiting for the Daisy's transport settings.
+    serviceTransport();
 }
 
 void InputDispatcher::dispatchSteps(InputType positive,
@@ -158,9 +161,9 @@ void InputDispatcher::dispatch(InputEvent evt) {
             }
             return;
         case PanelKey::Back:
-            // The root page stays put (pop() refuses).
+            // Pops a sub-page; at a mode's root goes Home; on the main menu stays put.
             if (press) {
-                nav.pop();
+                nav.back();
             }
             return;
         case PanelKey::Soft1:
@@ -175,34 +178,29 @@ void InputDispatcher::dispatch(InputEvent evt) {
                 nav.softkeyBar()->press(softkeyIndex(key));
             }
             return;
-        case PanelKey::JumpSample:
+        case PanelKey::ModeSample:
+        case PanelKey::ModeVoice:
+        case PanelKey::ModePreset:
+        case PanelKey::ModeSequence:
+        case PanelKey::ModeSystem:
+        case PanelKey::ModePlay:
+            // The six mode keys (decision 17): open the mode at its last tab, or at its
+            // first when it is already the open mode.
             if (press) {
-                nav.jumpToRoot(RootGroup::Sample);
+                nav.selectMode(static_cast<UiMode>(
+                    static_cast<int>(UiMode::Sample) +
+                    (static_cast<int>(key) - static_cast<int>(PanelKey::ModeSample))));
             }
             return;
-        case PanelKey::JumpPlay:
+        case PanelKey::TabPrev:
+        case PanelKey::TabNext:
             if (press) {
-                nav.jumpToRoot(RootGroup::Play);
+                nav.stepTab(key == PanelKey::TabNext ? +1 : -1);
             }
             return;
-        case PanelKey::JumpInstrument:
+        case PanelKey::Edit:
             if (press) {
-                nav.jumpToRoot(RootGroup::Instrument);
-            }
-            return;
-        case PanelKey::JumpTrack:
-            if (press) {
-                nav.jumpToRoot(RootGroup::Track);
-            }
-            return;
-        case PanelKey::JumpMixer:
-            if (press) {
-                nav.jumpToRoot(RootGroup::Mixer);
-            }
-            return;
-        case PanelKey::JumpSettings:
-            if (press) {
-                nav.jumpToRoot(RootGroup::Settings);
+                nav.pressEdit();
             }
             return;
         case PanelKey::TrackPrev:
@@ -215,6 +213,22 @@ void InputDispatcher::dispatch(InputEvent evt) {
                 stepTrack(+1);
             }
             return;
+        case PanelKey::PlayStop:
+            // Global transport (panel-controls.md §4.3): start/stop from any page.
+            // Not forwarded: no page distinguishes key ids, so a page would read
+            // it as "activate". The pad keys still go to the page.
+            if (press) {
+                togglePlayStop();
+            }
+            return;
+        case PanelKey::Rec:
+            // Global sequencer record (decision 15): arms or disarms live recording on
+            // the current Track from any page. Not forwarded either; sampling's
+            // Record is a control on the Sample pages, not this key.
+            if (press) {
+                toggleRecord();
+            }
+            return;
         case PanelKey::NavAPush:
         case PanelKey::NavBPush:
             // Select and the encoder push are page-handled, and every page
@@ -223,8 +237,7 @@ void InputDispatcher::dispatch(InputEvent evt) {
             evt.source_id = key == PanelKey::NavAPush ? BUTTON_SELECT : BUTTON_ENCODER_CLICK;
             break;
         default:
-            // Transport, pads and anything unmapped go to the page as posted
-            // until Phase 2 gives them sequencer semantics. The default
+            // The pads and anything unmapped go to the page as posted. The default
             // onInput ignores them.
             break;
     }
@@ -234,7 +247,7 @@ void InputDispatcher::dispatch(InputEvent evt) {
 }
 
 void InputDispatcher::stepTrack(int delta) {
-    // Wraps: 16 Tracks matches instrument.hpp's kNumTracks and MSG_NOTE_ON's
+    // Wraps: 16 Tracks matches voice.hpp's kNumTracks and MSG_NOTE_ON's
     // channel & 0x0F on the backend.
     constexpr int kTracks = WAVEX_MIX_TRACKS;
     const auto next = static_cast<uint8_t>((getCurrentTrack() + delta + kTracks) % kTracks);

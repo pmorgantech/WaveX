@@ -8,14 +8,19 @@
 
 namespace wavex_ui {
 // UI-owned confirmed control values. Correlation and freshness authorize edits;
-// retained display values alone never do. No default Instrument is invented.
+// retained display values alone never do. No default Voice is invented.
 class PlayControlsModel {
    public:
-    void Reset(uint8_t track) {
+    // `voice`/`voice_id` name the Track's own first Voice (0xFF / 0 when none).
+    void Reset(uint8_t track, uint8_t voice = 0xFF, uint32_t voice_id = 0) {
         *this = PlayControlsModel{};
         track_ = track;
+        voice_ = voice;
+        voice_id_ = voice_id;
     }
     uint8_t Track() const { return track_; }
+    uint8_t Voice() const { return voice_; }
+    uint32_t VoiceId() const { return voice_id_; }
     bool Due(unsigned group, uint32_t now) const {
         const auto& state = groups_[group];
         return state.dirty || now - state.sent_at >= (state.request ? 750u : 500u);
@@ -26,12 +31,12 @@ class PlayControlsModel {
         state.sent_at = now;
         state.dirty = false;
     }
-    bool Accept(const WaveX::Protocol::InstEditSyncMessage& reply, uint32_t now) {
-        if (!Matches(0, reply.request_id, reply.track))
+    bool Accept(const WaveX::Protocol::VoiceEditSyncMessage& reply, uint32_t now) {
+        if (!Matches(0, reply.request_id, reply.voice, reply.voice_id))
             return false;
         auto& state = groups_[0];
         state.request = 0;
-        state.valid = reply.valid && !reply.busy && WaveX::Protocol::IsValidInstSound(reply.sound);
+        state.valid = reply.valid && !reply.busy && WaveX::Protocol::IsValidVoiceSound(reply.sound);
         if (!state.valid)
             return false;
         state.received_at = now;
@@ -42,13 +47,13 @@ class PlayControlsModel {
         values_[1] = Wire(reply.sound.resonance);
         return true;
     }
-    bool Accept(const WaveX::Protocol::InstModSyncMessage& reply, uint32_t now) {
-        if (!Matches(1, reply.request_id, reply.track))
+    bool Accept(const WaveX::Protocol::VoiceModSyncMessage& reply, uint32_t now) {
+        if (!Matches(1, reply.request_id, reply.voice, reply.voice_id))
             return false;
         auto& state = groups_[1];
         state.request = 0;
         const auto& env = reply.envelopes[0];
-        state.valid = reply.valid && !reply.busy && WaveX::Protocol::IsValidInstEnvelope(env);
+        state.valid = reply.valid && !reply.busy && WaveX::Protocol::IsValidVoiceEnvelope(env);
         if (!state.valid)
             return false;
         state.received_at = now;
@@ -78,13 +83,14 @@ class PlayControlsModel {
         uint32_t request = 0, sent_at = 0, received_at = 0;
         bool valid = false, dirty = true;
     };
-    bool Matches(unsigned group, uint32_t id, uint8_t track) const {
-        return id && id == groups_[group].request && track == track_;
+    bool Matches(unsigned group, uint32_t id, uint8_t voice, uint32_t voice_id) const {
+        return id && id == groups_[group].request && voice == voice_ && voice_id == voice_id_;
     }
     static uint16_t Wire(float value) {
         return static_cast<uint16_t>(std::lround(std::clamp(value, 0.f, 1.f) * 65535.f));
     }
-    uint8_t track_ = 0;
+    uint8_t track_ = 0, voice_ = 0xFF;
+    uint32_t voice_id_ = 0;
     std::array<Group, 2> groups_{};
     std::array<uint16_t, 6> values_{};
     std::array<bool, 6> supported_{};

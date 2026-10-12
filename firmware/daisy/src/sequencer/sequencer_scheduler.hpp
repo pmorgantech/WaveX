@@ -72,6 +72,14 @@ namespace Sequencer {
 // reachable configuration. Events beyond this bound in one call are
 // dropped (documented, not UB); callers needing more headroom can raise
 // this constant.
+//
+// A kit step fires up to kPadCount (16) simultaneous hits, one per set pad, in
+// ascending pad order, each admitted like any other hit. Retrigs repeat the
+// whole set. When the 64-event bound is reached mid-step the remaining hits
+// of that tick are dropped (higher pads first, then later Tracks), exactly as
+// melodic lanes are; four Tracks firing all sixteen pads in one tick is the
+// smallest configuration that reaches it. The queue is deliberately not
+// grown: past this point the eight render lanes could not sound them anyway.
 static constexpr size_t kMaxEventsPerTick = 64;
 
 class SequencerScheduler {
@@ -92,6 +100,19 @@ class SequencerScheduler {
         bpm_ = next;
         RecomputeTempoConstants();
     }
+
+    // Which Track rows play as kit pads (the rest play note lanes). Prepared
+    // by the foreground with the Voice map and handed in by the callback; the
+    // scheduler never looks at a Voice. A row that changes kind drops its
+    // pending retrigs, which belong to the other representation.
+    void SetDrumTracks(uint16_t mask) {
+        const uint16_t changed = static_cast<uint16_t>(mask ^ drum_tracks_);
+        drum_tracks_ = mask;
+        for (uint8_t t = 0; t < kMaxTracks; ++t)
+            if (changed & (1u << t))
+                track_state_[t].pending_retrigs = 0;
+    }
+    uint16_t DrumTracks() const { return drum_tracks_; }
 
     float Tempo() const { return bpm_; }
     // Shared callback timebase; refreshed by Init and every actual tempo change.
@@ -302,7 +323,9 @@ class SequencerScheduler {
                 return a.frame < b.frame;
             if (a.track != b.track)
                 return a.track < b.track;
-            return a.lane < b.lane;
+            if (a.lane != b.lane)
+                return a.lane < b.lane;
+            return a.note < b.note;  // pad hits of one step share frame, Track and lane
         };
         // Track traversal commonly produces strictly ordered events already.
         // Equal keys still use the original sort, preserving its tie ordering.
@@ -324,8 +347,8 @@ class SequencerScheduler {
         double next_retrig_tick = 0.0;
         double retrig_rate_ticks = 0.0;
         double retrig_clip_tick = 0.0;
-        uint8_t pending_retrig_velocity = 0;
-        uint8_t pending_retrig_note = 60;
+        uint16_t pending_retrig_pads = 0;
+        uint8_t pending_retrig_velocity[kPadCount]{};
         uint8_t pending_retrig_step = 0;
     };
 
@@ -353,17 +376,22 @@ class SequencerScheduler {
                     const uint64_t rframe = TickToFrame(ts.next_retrig_tick);
                     if (rframe >= block_end_frame)
                         break;  // not due yet this block; stays pending
-                    if (track.enabled && local_count < kMaxEventsPerTick) {
-                        local[local_count] =
-                            MakeEvent(t,
-                                      ts.pending_retrig_step,
-                                      ts.pending_retrig_velocity,
-                                      ts.pending_retrig_note,
-                                      true,
-                                      nullptr,
-                                      0,
-                                      ClampFrame(rframe, block_start_frame, block_end_frame));
-                        ++local_count;
+                    if (track.enabled) {
+                        const uint64_t frame =
+                            ClampFrame(rframe, block_start_frame, block_end_frame);
+                        for (uint8_t pad = 0; pad < kPadCount && local_count < kMaxEventsPerTick;
+                             ++pad) {
+                            if (!(ts.pending_retrig_pads & (1u << pad)))
+                                continue;
+                            local[local_count++] = MakeEvent(t,
+                                                             ts.pending_retrig_step,
+                                                             ts.pending_retrig_velocity[pad],
+                                                             Protocol::VOICE_PAD_FIRST_NOTE + pad,
+                                                             true,
+                                                             nullptr,
+                                                             0,
+                                                             frame);
+                        }
                     }
                     ts.next_retrig_tick += ts.retrig_rate_ticks;
                     --ts.pending_retrigs;
@@ -400,7 +428,7 @@ class SequencerScheduler {
                 bool scheduled_retrig = false;
                 if (track.enabled && step.on) {
                     if (NextRandomPercent() < step.probability) {
-                        if (track.melodic) {
+                        if (!RowIsDrum(drum_tracks_, t)) {
                             for (uint8_t lane = 0;
                                  lane < kNoteLanes && local_count < kMaxEventsPerTick;
                                  ++lane) {
@@ -421,34 +449,48 @@ class SequencerScheduler {
                                 e.gate_ticks = n.gate_ticks;
                                 e.lane = lane;
                             }
-                        } else if (local_count < kMaxEventsPerTick) {
-                            local[local_count] =
-                                MakeEvent(t,
-                                          ts.step_index,
-                                          step.velocity,
-                                          step.note,
-                                          false,
-                                          step.param_locks,
-                                          CountLocks(step),
-                                          ClampFrame(tframe, block_start_frame, block_end_frame));
-                            ++local_count;
-                        }
-                        if (!track.melodic && step.retrig_count > 0 && step.retrig_rate_ticks > 0) {
-                            const double rate = static_cast<double>(step.retrig_rate_ticks);
-                            const double first_retrig = ts.next_trigger_tick + rate;
-                            // Only schedule if at least the first retrig
-                            // fits before the next step's own boundary - a
-                            // rate wider than the step's duration means
-                            // nothing would ever fire anyway.
-                            if (first_retrig < upcoming_tick) {
-                                ts.pending_retrigs = step.retrig_count;
-                                ts.retrig_rate_ticks = rate;
-                                ts.next_retrig_tick = first_retrig;
-                                ts.retrig_clip_tick = upcoming_tick;
-                                ts.pending_retrig_velocity = step.velocity;
-                                ts.pending_retrig_note = step.note;
-                                ts.pending_retrig_step = ts.step_index;
-                                scheduled_retrig = true;
+                        } else {
+                            // Kit step: every set pad fires at once at its own
+                            // velocity; probability, micro offset and retrig
+                            // apply to the whole step.
+                            const uint64_t frame =
+                                ClampFrame(tframe, block_start_frame, block_end_frame);
+                            const uint8_t locks = CountLocks(step);
+                            uint16_t fired = 0;
+                            for (uint8_t pad = 0; pad < kPadCount; ++pad) {
+                                const uint8_t velocity = step.PadVelocity(pad);
+                                if (!step.PadOn(pad) || !velocity)
+                                    continue;
+                                fired |= static_cast<uint16_t>(1u << pad);
+                                if (local_count < kMaxEventsPerTick)
+                                    local[local_count++] =
+                                        MakeEvent(t,
+                                                  ts.step_index,
+                                                  velocity,
+                                                  Protocol::VOICE_PAD_FIRST_NOTE + pad,
+                                                  false,
+                                                  step.param_locks,
+                                                  locks,
+                                                  frame);
+                            }
+                            if (fired && step.retrig_count > 0 && step.retrig_rate_ticks > 0) {
+                                const double rate = static_cast<double>(step.retrig_rate_ticks);
+                                const double first_retrig = ts.next_trigger_tick + rate;
+                                // Only schedule if at least the first retrig
+                                // fits before the next step's own boundary - a
+                                // rate wider than the step's duration means
+                                // nothing would ever fire anyway.
+                                if (first_retrig < upcoming_tick) {
+                                    ts.pending_retrigs = step.retrig_count;
+                                    ts.retrig_rate_ticks = rate;
+                                    ts.next_retrig_tick = first_retrig;
+                                    ts.retrig_clip_tick = upcoming_tick;
+                                    ts.pending_retrig_pads = fired;
+                                    for (uint8_t pad = 0; pad < kPadCount; ++pad)
+                                        ts.pending_retrig_velocity[pad] = step.PadVelocity(pad);
+                                    ts.pending_retrig_step = ts.step_index;
+                                    scheduled_retrig = true;
+                                }
                             }
                         }
                     }
@@ -564,7 +606,7 @@ class SequencerScheduler {
             ts.step_index = 0;
         ts.next_trigger_tick = ComputeTriggerTick(track_index, ts.step_index, ts.loop_count);
         const auto& track = pattern_->tracks[track_index];
-        if (!preserve_retriggers || !track.enabled || track.melodic ||
+        if (!preserve_retriggers || !track.enabled || !RowIsDrum(drum_tracks_, track_index) ||
             ts.pending_retrig_step >= len)
             ts.pending_retrigs = 0;
         else
@@ -616,6 +658,7 @@ class SequencerScheduler {
     }
 
     uint32_t run_epoch_ = 0;
+    uint16_t drum_tracks_ = 0;
     const Pattern* pattern_ = nullptr;
     const Pattern* queued_pattern_ = nullptr;
     bool queued_stop_ = false;

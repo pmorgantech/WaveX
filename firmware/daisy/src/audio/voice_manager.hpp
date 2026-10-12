@@ -40,8 +40,8 @@
 namespace WaveX {
 namespace AudioEngine {
 
-static_assert(WAVEX_NUM_VOICES >= 1 && WAVEX_NUM_VOICES <= 64,
-              "WAVEX_NUM_VOICES (hardware_config.h) sizes every per-voice array here");
+static_assert(WAVEX_NUM_VOICE_INSTANCES >= 1 && WAVEX_NUM_VOICE_INSTANCES <= 64,
+              "WAVEX_NUM_VOICE_INSTANCES (hardware_config.h) sizes every per-voice array here");
 
 enum class VoiceState : uint8_t { Idle, Playing };
 
@@ -107,7 +107,7 @@ struct VoiceAmpParams {
 };
 
 struct VoiceSampleState {
-    const int16_t* sample = nullptr;  // RAM-resident, interleaved; not owned by Voice
+    const int16_t* sample = nullptr;  // RAM-resident, interleaved; not owned by VoiceInstance
     uint32_t sample_frames = 0;
     uint8_t channel_mode = Protocol::SAMPLE_CH_AS_RECORDED;
     uint8_t src_channels = 1;  // native PCM interleave stride
@@ -130,7 +130,7 @@ struct VoiceSampleState {
     uint32_t loop_end = 0;
     // Region fades (roadmap 1.5.6 item 3), in frames of the SOURCE sample.
     // Separate from the ADSR below and multiplied with it: the ADSR belongs to
-    // the instrument (how this note is played), the fade belongs to the sample
+    // the voice (how this note is played), the fade belongs to the sample
     // (where its region was cut). Folding one into the other would make a
     // marker move change the envelope, or an envelope change move the de-click.
     uint32_t fade_in_frames = 0;
@@ -161,17 +161,15 @@ struct VoiceSampleState {
     }
 
     float source_level = 1.0f;
-    float unmixed_level = 1.0f, oscillator_mix = 0.0f;
-    // Dry source properties survive a zero level/mix and repeated live edits.
+    // Dry source properties survive a zero level and repeated live edits.
     float dry_level = 1.0f, dry_increment = 1.0f, key_ratio = 1.0f;
-    uint8_t oscillator = 0xFF;
+    // Set when the source plays the Voice's oscillator (as opposed to a
+    // preview or other unassigned source), so Voice live edits apply.
+    bool voice_source = false;
 };
 
-// The base is the primary sample cursor; the second cursor has independent
-// region, rate and lifetime. Both feed this voice's shared DSP chain.
-struct Voice : VoiceSampleState {
-    VoiceSampleState secondary;
-
+// The base is the sample cursor feeding this voice's DSP chain.
+struct VoiceInstance : VoiceSampleState {
     VoiceState state = VoiceState::Idle;
     float gain = 0.0f;  // 0..1, derived from velocity (× gain_mul)
     float dry_gain = 0, zone_pan = .5f;
@@ -182,8 +180,10 @@ struct Voice : VoiceSampleState {
     uint8_t note = 0;                  // MIDI note that triggered this voice
     uint16_t start_offset_frames = 0;  // consumed by the next Render() call
     uint8_t track = 0;                 // Track that owns this voice
+    uint8_t layer = 0;                 // Preset ref (0-7) this voice instance was admitted from
     uint8_t choke_group = 0;           // 0 = none; 1..N = mutual-exclusion group (open/closed hat)
-    bool own_filter_env = false;       // zone overrides survive Instrument live edits
+    Allocation::Pad pad;               // note-group pad identity, stamped for the whole group
+    bool own_filter_env = false;       // zone overrides survive Voice live edits
     uint16_t param_lock_mask = 0;
     VoiceAmpParams amp_params;
     float base_resonance = 0;
@@ -208,7 +208,7 @@ struct Voice : VoiceSampleState {
     // fraction of the cost.
     Envelope env2;
     Envelope env3;
-    VoiceLfo lfo[Protocol::INST_LFO_COUNT];
+    VoiceLfo lfo[Protocol::VOICE_LFO_COUNT];
     // The cutoff Trigger()/ApplyLiveParams last set, before modulation. Kept
     // so the control tick can recompute filter.SetCutoff(base * mod_cutoff_mul)
     // every block without compounding onto the previous block's modulated
@@ -226,10 +226,9 @@ struct Voice : VoiceSampleState {
     bool modulation_cutoff_dirty = false;
     float mod_gain_mul = 1.0f;
     float mod_pitch_mul = 1.0f;
-    float mod_oscillator_pitch_mul[2] = {1.0f, 1.0f};
+    float mod_oscillator_pitch_mul = 1.0f;
     float mod_pan_offset = 0.0f;
     float mod_resonance_offset = 0.0f;
-    float mod_oscillator_mix_offset = 0.0f;
 
     // Per-trigger modulation sources (SRC_VELOCITY/SRC_NOTE/SRC_RANDOM),
     // sampled once at Trigger() and held constant for the voice's lifetime -
@@ -249,27 +248,18 @@ struct Voice : VoiceSampleState {
         mod_cutoff_mul = mods.cutoff_mul;
         mod_gain_mul = mods.gain_mul;
         mod_pitch_mul = mods.pitch_mul;
-        mod_oscillator_pitch_mul[0] = mods.oscillator_pitch_mul[0];
-        mod_oscillator_pitch_mul[1] = mods.oscillator_pitch_mul[1];
+        mod_oscillator_pitch_mul = mods.oscillator_pitch_mul;
         mod_pan_offset = mods.pan_offset;
         mod_resonance_offset = mods.resonance_offset;
-        mod_oscillator_mix_offset = mods.oscillator_mix_offset;
         lfo[0].SetRateMultiplier(mods.lfo_rate_mul[0]);
         lfo[1].SetRateMultiplier(mods.lfo_rate_mul[1]);
     }
 
     float SourcePitchModulation(const VoiceSampleState& source) const {
-        // A lone Osc 2 occupies the primary cursor; cursor position is not
-        // oscillator identity. Unassigned/sample-preview sources stay common-only.
-        return mod_pitch_mul *
-               (source.oscillator < 2 ? mod_oscillator_pitch_mul[source.oscillator] : 1.f);
+        // Unassigned/sample-preview sources stay common-only.
+        return mod_pitch_mul * (source.voice_source ? mod_oscillator_pitch_mul : 1.f);
     }
-    float SourceLevel(const VoiceSampleState& source) const {
-        if (source.oscillator >= 2 || mod_oscillator_mix_offset == 0.f)
-            return source.source_level;
-        const float mix = std::clamp(source.oscillator_mix + mod_oscillator_mix_offset, 0.f, 1.f);
-        return source.dry_level * source.unmixed_level * (source.oscillator ? mix : 1.f - mix);
-    }
+    float SourceLevel(const VoiceSampleState& source) const { return source.source_level; }
 };
 
 // Named-argument trigger parameters (roadmap-item-4-sized Trigger() calls
@@ -277,16 +267,14 @@ struct Voice : VoiceSampleState {
 // precedent elsewhere in this codebase for why named fields over positional
 // sprawl). Only `sample`/`sample_frames` are required; everything else has
 // a sensible default for a plain one-shot voice.
-// Primary-source fields remain directly addressable for single-sample callers.
-// A second source carries no duplicate filter, envelope or Track authority.
 struct VoiceSampleParams {
     const int16_t* sample = nullptr;
     uint32_t sample_frames = 0, sample_rate_hz = 0;
     uint8_t channels = 1, note = 60, root_note = 60;
     float pitch_ratio_mul = 1.0f, source_level = 1.0f;
-    float unmixed_level = 1.0f, oscillator_mix = 0.0f;
     float dry_pitch_ratio = 1.0f, dry_level = 1.0f;
-    uint8_t oscillator = 0xFF, key_note = 60;
+    bool voice_source = false;
+    uint8_t key_note = 60;
     bool keytrack = true, drum = false;
     bool mono = false;  // downmix after the sample channel selection
     uint8_t playback = 0;
@@ -303,41 +291,51 @@ struct VoiceTriggerParams : VoiceSampleParams {
     uint8_t sequence_lane = 0xff;
     uint16_t sequence_release_offset = UINT16_MAX;
     LiveNoteId live_note;
-    VoiceSampleParams secondary;
     uint8_t trigger_note = 0xFF, velocity = 127;
     uint16_t start_offset_frames = 0;
     float pan = 0.5f;
     uint8_t track = 0, choke_group = 0;
+    uint8_t layer = 0;  // Preset ref index (0-7); live edits address (track, layer)
+    // Kit pad allocation, prepared from the zone (drum Voices only).
+    uint8_t pad_limit = 0, steal_group = 0;
+    bool protect = false;
     bool own_filter_env = false;
     uint16_t param_lock_mask = 0;
     float locked_pitch_scale = 1;
     bool one_shot = false;
-    float gain_mul = 1.0f, instrument_gain = 1.0f, zone_pan = .5f;
+    float gain_mul = 1.0f, voice_gain = 1.0f, zone_pan = .5f;
     float filter_cutoff_hz = 20000.0f, filter_resonance = 0.0f;
     SvfFilter::Mode filter_mode = SvfFilter::Mode::LowPass;
     FilterTopology filter_topology = FilterTopology::WaveXSvf;
-    FilterConfig filter_config;  // slope and drive, Instrument-owned like the mode
+    FilterConfig filter_config;  // slope and drive, Voice-owned like the mode
     float attack_s = 0.001f, decay_s = 0.05f, sustain_level = 0.8f, release_s = 0.1f;
     float filter_env_attack_s = 0.001f, filter_env_decay_s = 0.05f;
     float filter_env_sustain_level = 0.8f, filter_env_release_s = 0.1f;
     float aux_env_attack_s = 0.001f, aux_env_decay_s = 0.05f;
     float aux_env_sustain_level = 0.8f, aux_env_release_s = 0.1f;
-    Protocol::InstLfoSettings lfo[Protocol::INST_LFO_COUNT];
+    Protocol::VoiceLfoSettings lfo[Protocol::VOICE_LFO_COUNT];
 };
 
-// Resolves a voice's owning Track (Voice::track) to that
-// instrument's fixed 8-entry ModSlot array (param-locks-and-modulation.md
+// Resolves a voice's owning Track (VoiceInstance::track) to that
+// voice's fixed 8-entry ModSlot array (param-locks-and-modulation.md
 // §3/§9 stage 4). Function pointer + context, not std::function - the same
-// reasoning as instrument.hpp's SampleResolver: this keeps VoiceManager
-// HAL-free and independent of the instrument model, which sits a layer
-// above it (instrument.hpp includes voice_manager.hpp, not the reverse).
+// reasoning as voice.hpp's SampleResolver: this keeps VoiceManager
+// HAL-free and independent of the voice model, which sits a layer
+// above it (voice.hpp includes voice_manager.hpp, not the reverse).
 // A null result (no resolver bound, or an out-of-range track) means "no
 // slots" - EvaluateModMatrix() already treats that as an identity no-op.
 struct ModSlotResolver {
     const void* ctx = nullptr;
     const ModSlot* (*resolve)(const void* ctx, uint8_t track) = nullptr;
+    // Preferred when set: slots keyed by (Track, layer), layer being the Preset
+    // ref the voice instance was admitted from (VoiceInstance::layer).
+    const ModSlot* (*resolve_layer)(const void* ctx, uint8_t track, uint8_t layer) = nullptr;
 
-    const ModSlot* Get(uint8_t track) const { return resolve ? resolve(ctx, track) : nullptr; }
+    const ModSlot* Get(uint8_t track, uint8_t layer = 0) const {
+        if (resolve_layer)
+            return resolve_layer(ctx, track, layer);
+        return resolve ? resolve(ctx, track) : nullptr;
+    }
 };
 
 // Live (base) voice parameters - the values a knob edits, as opposed to the
@@ -351,10 +349,9 @@ struct ModSlotResolver {
 //
 // Defaults deliberately match VoiceTriggerParams field for field, so an
 // engine that never applies a live edit behaves exactly as before.
-struct VoiceInstrumentParams {
+struct VoiceSoundParams {
     struct Oscillator {
         float level = 1, tune_ratio = 1;
-        float unmixed_level = 1;
         bool keytrack = true;
     };
     bool enabled = false;
@@ -362,17 +359,20 @@ struct VoiceInstrumentParams {
     FilterTopology filter_topology = FilterTopology::WaveXSvf;
     FilterConfig filter_config;
     float gain = 1, pan = .5f;
-    float oscillator_mix = 0;
-    Oscillator osc[2];
+    Oscillator osc;
     VoiceAmpParams env[2];
-    Protocol::InstLfoSettings lfo[Protocol::INST_LFO_COUNT];
+    Protocol::VoiceLfoSettings lfo[Protocol::VOICE_LFO_COUNT];
 };
 struct VoiceLiveParams {
-    // Which Track these values describe. A knob edits ONE Track's Instrument
+    // Which Track these values describe. A knob edits ONE Track's Voice
     // (track-and-patch-model.md §3.2), so pushing the result onto every
     // sounding voice would let Track 3's cutoff move Track 5's held notes.
     // 0xFF means "every Track", which is what Init() publishes.
     uint8_t track = 0xFF;
+    // Which Preset ref (layer 0-7) of that Track these values describe. A Voice
+    // referenced by one layer of a stacked Preset must not move the other
+    // layers' voice instances. 0xFF means every layer.
+    uint8_t layer = 0xFF;
     float filter_cutoff_hz = 20000.0f;
     float filter_resonance = 0.0f;
     // Sample-stage controls. 0.5 is centre; a semitone offset of 0 leaves the
@@ -383,7 +383,7 @@ struct VoiceLiveParams {
     float decay_s = 0.05f;
     float sustain_level = 0.8f;
     float release_s = 0.1f;
-    VoiceInstrumentParams instrument;
+    VoiceSoundParams voice;
 };
 
 // Construct in the foreground, then publish/copy as one immutable value.
@@ -450,7 +450,7 @@ class VoiceManager {
         // DSP initialization belongs to startup, not every note-on. Trigger
         // only installs tuning and resets the active filter's integrators.
         for (auto& voice: voices_) {
-            voice = Voice{};
+            voice = VoiceInstance{};
             voice.filter.Init(sample_rate_);
             voice.right_filter.Init(sample_rate_);
             voice.envelope.Init(sample_rate_);
@@ -506,6 +506,8 @@ class VoiceManager {
                 continue;
             if (p.track != 0xFF && v.track != p.track)
                 continue;
+            if (p.layer != 0xFF && v.layer != p.layer)
+                continue;
             const auto unlocked = [&v](uint8_t id) {
                 return !(v.param_lock_mask & VoiceLockBit(id));
             };
@@ -529,49 +531,44 @@ class VoiceManager {
                     amp.release = p.release_s;
                 v.envelope.SetParams(amp.attack, amp.decay, amp.sustain, amp.release);
             }
-            if (p.instrument.enabled && v.oscillator < 2) {
+            if (p.voice.enabled && v.voice_source) {
                 // SetConfig is a no-op unless slope or drive changed, so an
                 // unrelated live edit neither retunes nor resets the filter.
-                v.filter.SetConfig(p.instrument.filter_config);
+                v.filter.SetConfig(p.voice.filter_config);
                 if (v.render_channels == 2)
-                    v.right_filter.SetConfig(p.instrument.filter_config);
-                v.filter.SetTopology(p.instrument.filter_topology);
+                    v.right_filter.SetConfig(p.voice.filter_config);
+                v.filter.SetTopology(p.voice.filter_topology);
                 if (v.render_channels == 2)
                     v.right_filter.SetTuningFrom(v.filter);
-                v.filter.SetMode(p.instrument.filter_mode);
+                v.filter.SetMode(p.voice.filter_mode);
                 if (v.render_channels == 2)
-                    v.right_filter.SetMode(p.instrument.filter_mode);
-                v.gain = v.dry_gain * p.instrument.gain;
-                ApplySourceLive(v, p.instrument);
-                if (v.secondary.sample)
-                    ApplySourceLive(v.secondary, p.instrument);
-                const auto& e2 = p.instrument.env[0];
-                const auto& e3 = p.instrument.env[1];
+                    v.right_filter.SetMode(p.voice.filter_mode);
+                v.gain = v.dry_gain * p.voice.gain;
+                ApplySourceLive(v, p.voice);
+                const auto& e2 = p.voice.env[0];
+                const auto& e3 = p.voice.env[1];
                 if (!v.env2.IsReleasing())
                     v.env2.SetParams(e2.attack, e2.decay, e2.sustain, e2.release);
                 if (!v.env3.IsReleasing())
                     v.env3.SetParams(e3.attack, e3.decay, e3.sustain, e3.release);
-                const bool follow =
-                    (p.instrument.lfo[0].pitch_follow && !p.instrument.lfo[0].sync_div) ||
-                    (p.instrument.lfo[1].pitch_follow && !p.instrument.lfo[1].sync_div);
+                const bool follow = (p.voice.lfo[0].pitch_follow && !p.voice.lfo[0].sync_div) ||
+                                    (p.voice.lfo[1].pitch_follow && !p.voice.lfo[1].sync_div);
                 if (follow && !v.lfo_pitch_known) {
                     v.lfo_pitch_ratio = note_pitch_.Ratio(v.note, 60);
                     v.lfo_pitch_known = true;
                 }
-                for (uint8_t i = 0; i < Protocol::INST_LFO_COUNT; ++i)
-                    v.lfo[i].UpdateSettings(p.instrument.lfo[i], sample_rate_, v.lfo_pitch_ratio);
+                for (uint8_t i = 0; i < Protocol::VOICE_LFO_COUNT; ++i)
+                    v.lfo[i].UpdateSettings(p.voice.lfo[i], sample_rate_, v.lfo_pitch_ratio);
             }
             if (unlocked(Protocol::PARAM_PAN)) {
-                if (p.instrument.enabled && v.oscillator < 2)
-                    v.base_pan = v.zone_pan + p.instrument.pan - .5f;
+                if (p.voice.enabled && v.voice_source)
+                    v.base_pan = v.zone_pan + p.voice.pan - .5f;
                 v.pan = std::clamp(v.base_pan + p.pan - .5f, 0.f, 1.f);
             }
             // Multiply the note's own increment rather than overwrite it, so a
             // live transpose stacks on key tracking instead of flattening every
             // voice to the same rate.
             v.SetIncrement(v.base_increment * VoicePitchScale(v));
-            if (v.secondary.sample)
-                v.secondary.SetIncrement(v.secondary.base_increment * VoicePitchScale(v));
         }
     }
 
@@ -594,6 +591,15 @@ class VoiceManager {
         };
         uint8_t channels = 0;
         bool has_choke = false;
+        // Kit pad allocation is a property of the note: pad identity is the
+        // trigger note of a drum Voice; limit and steal group follow the first
+        // layer, and any protected layer protects the whole group.
+        Allocation::Pad pad;
+        if (layers[0].drum)
+            pad.id = static_cast<uint8_t>(note(layers[0]) + 1);
+        pad.steal = layers[0].steal_group;
+        for (uint8_t i = 0; i < count; ++i)
+            pad.protect = pad.protect || layers[i].protect;
         for (uint8_t i = 0; i < count; ++i) {
             const auto& p = layers[i];
             if (!p.sample || p.sample_frames < 2 || p.track != track ||
@@ -616,6 +622,7 @@ class VoiceManager {
                 g.id = v.group_id;
                 g.owner = {track_bindings_[v.track], v.track};
                 g.releasing = true;
+                g.pad = v.pad;
             }
             g.slots |= uint64_t{1} << i;
             g.channels += v.render_channels;
@@ -628,7 +635,13 @@ class VoiceManager {
             g.releasing = g.releasing && releasing;
         }
         const auto plan = Allocation::Admission<>::Build(
-            groups, {{track_bindings_[track], track}, policy, count, channels});
+            groups,
+            {{track_bindings_[track], track},
+             policy,
+             count,
+             channels,
+             pad,
+             static_cast<uint8_t>(pad.id ? layers[0].pad_limit : 0)});
         if (plan.result != Allocation::Result::Accepted)
             return 0;
         for (size_t i = 0; i < voices_.size(); ++i)
@@ -644,6 +657,7 @@ class VoiceManager {
                 continue;
             StartVoice(voices_[i], layers[layer++], next_age_++, NextTriggerRandom());
             voices_[i].group_id = id;
+            voices_[i].pad = pad;
         }
         return id;
     }
@@ -664,7 +678,7 @@ class VoiceManager {
         if (count > 64)
             return 0;
         NoteTriggerBatch batch;
-        uint32_t ages[WAVEX_NUM_VOICES]{}, random[WAVEX_NUM_VOICES]{};
+        uint32_t ages[WAVEX_NUM_VOICE_INSTANCES]{}, random[WAVEX_NUM_VOICE_INSTANCES]{};
         for (size_t i = 0; i < voices_.size(); ++i) {
             const auto& v = voices_[i];
             if (!v.IsFree())
@@ -675,7 +689,8 @@ class VoiceManager {
                                0,
                                v.render_channels,
                                v.choke_group,
-                               v.envelope.IsReleasing()});
+                               v.envelope.IsReleasing(),
+                               v.pad});
         }
         uint64_t last_id = 0;
         for (uint16_t request = 0; request < count; ++request) {
@@ -708,6 +723,7 @@ class VoiceManager {
                 CALLBACK_DETAIL_SCOPE(BatchTrigger);
                 StartVoice(voice, params, ages[i], random[i]);
                 voice.group_id = slot.id;
+                voice.pad = slot.pad;
             }
             if (slot.releasing && !voice.envelope.IsReleasing())
                 ChokeVoice(voice, .005f);
@@ -745,12 +761,15 @@ class VoiceManager {
 
    private:
     WAVEX_ITCM_CODE_NAMED("voice.StartVoice")
-    void StartVoice(Voice& v, const VoiceTriggerParams& params, uint32_t age, uint32_t random) {
+    void StartVoice(VoiceInstance& v,
+                    const VoiceTriggerParams& params,
+                    uint32_t age,
+                    uint32_t random) {
         CALLBACK_DETAIL_SCOPE(VoiceStart);
         v.state = VoiceState::Playing;
         v.render_channels = TriggerChannels(params);
         v.dry_gain = (static_cast<float>(params.velocity) / 127.0f) * params.gain_mul;
-        v.gain = v.dry_gain * params.instrument_gain;
+        v.gain = v.dry_gain * params.voice_gain;
         v.zone_pan = params.zone_pan;
         v.base_pan = params.pan;
         const float pan_offset =
@@ -762,6 +781,7 @@ class VoiceManager {
         v.note = params.trigger_note == 0xFF ? params.note : params.trigger_note;
         v.start_offset_frames = params.start_offset_frames;
         v.track = params.track;
+        v.layer = params.layer;
         v.preview = params.preview;
         v.live_note = params.live_note;
         v.sequence_lane = params.sequence_lane;
@@ -786,10 +806,9 @@ class VoiceManager {
         v.modulation_cutoff_dirty = false;
         v.mod_gain_mul = 1.0f;
         v.mod_pitch_mul = 1.0f;
-        v.mod_oscillator_pitch_mul[0] = v.mod_oscillator_pitch_mul[1] = 1.f;
+        v.mod_oscillator_pitch_mul = 1.f;
         v.mod_pan_offset = 0.0f;
         v.mod_resonance_offset = 0.0f;
-        v.mod_oscillator_mix_offset = 0.0f;
 
         // Per-trigger modulation sources (§3): sampled once, held constant
         // for the voice's life. SRC_RANDOM reuses the sample-and-hold xorshift
@@ -837,7 +856,7 @@ class VoiceManager {
     }
 
     WAVEX_ITCM_CODE_NAMED("voice.CompleteDsp")
-    void CompleteVoiceDsp(Voice& v,
+    void CompleteVoiceDsp(VoiceInstance& v,
                           const VoiceTriggerParams& params,
                           uint32_t random,
                           float pitch_scale,
@@ -847,9 +866,6 @@ class VoiceManager {
         {
             CALLBACK_DETAIL_SCOPE(SourceInit);
             InitSource(v, params, pitch_scale);
-            v.secondary = VoiceSampleState{};
-            if (params.secondary.sample && params.secondary.sample_frames >= 2)
-                InitSource(v.secondary, params.secondary, pitch_scale);
         }
         {
             CALLBACK_DETAIL_SCOPE(FilterInit);
@@ -878,7 +894,7 @@ class VoiceManager {
                                 (params.lfo[1].pitch_follow && !params.lfo[1].sync_div);
             v.lfo_pitch_known = follow;
             v.lfo_pitch_ratio = follow ? note_pitch_.Ratio(v.note, 60) : 1;
-            for (uint8_t i = 0; i < Protocol::INST_LFO_COUNT; ++i)
+            for (uint8_t i = 0; i < Protocol::VOICE_LFO_COUNT; ++i)
                 v.lfo[i].Start(params.lfo[i],
                                sample_rate_,
                                v.lfo_pitch_ratio,
@@ -898,7 +914,7 @@ class VoiceManager {
         return rng_;
     }
 
-    static void ChokeVoice(Voice& v, float seconds) {
+    static void ChokeVoice(VoiceInstance& v, float seconds) {
         v.envelope.SetReleaseTime(seconds);
         v.envelope.Release();
         v.env2.SetReleaseTime(seconds);
@@ -961,7 +977,7 @@ class VoiceManager {
     void Release(uint8_t note) {
         int found = -1;
         uint32_t newest_age = 0;
-        for (uint8_t i = 0; i < WAVEX_NUM_VOICES; ++i) {
+        for (uint8_t i = 0; i < WAVEX_NUM_VOICE_INSTANCES; ++i) {
             if (voices_[i].state == VoiceState::Playing && voices_[i].note == note &&
                 !voices_[i].one_shot && !voices_[i].envelope.IsReleasing()) {
                 if (found < 0 || voices_[i].age >= newest_age) {
@@ -1022,8 +1038,8 @@ class VoiceManager {
     WAVEX_ITCM_CODE_NAMED("voice.RenderAdd")
     void RenderAdd(float* out_l, float* out_r, size_t block_size, float* track_peaks = nullptr) {
         FlushPendingDsp();
-        for (uint8_t vi = 0; vi < WAVEX_NUM_VOICES; ++vi) {
-            Voice& v = voices_[vi];
+        for (uint8_t vi = 0; vi < WAVEX_NUM_VOICE_INSTANCES; ++vi) {
+            VoiceInstance& v = voices_[vi];
             if (v.state != VoiceState::Playing)
                 continue;
 
@@ -1078,15 +1094,7 @@ class VoiceManager {
             // Mono retains linear pan; stereo uses balance (unity at center).
             const float left_gain = gain * (stereo ? std::min(1.f, 2.f * (1.f - pan)) : 1.f - pan);
             const float right_gain = gain * (stereo ? std::min(1.f, 2.f * pan) : pan);
-            const bool dual = v.secondary.sample != nullptr;
             const float source_level = v.SourceLevel(v);
-            const float second_level = dual ? v.SourceLevel(v.secondary) : 0.f;
-            if (dual) {
-                const float rate = v.secondary.base_increment * VoicePitchScale(v) *
-                                   v.SourcePitchModulation(v.secondary);
-                if (rate != v.secondary.increment)
-                    v.secondary.SetIncrement(rate);
-            }
 
             // Region fades, prepared once per voice per block: Prepare() holds
             // the only divides, so the per-sample Gain() below is a multiply
@@ -1098,13 +1106,6 @@ class VoiceManager {
                           v.start_frame, v.end_frame, v.fade_in_frames, v.fade_out_frames)
                     : RegionFade{};
             const bool apply_region_fade = region_fade.Active();
-            const RegionFade fade2 =
-                dual && (v.secondary.fade_in_frames || v.secondary.fade_out_frames)
-                    ? RegionFade::Prepare(v.secondary.start_frame,
-                                          v.secondary.end_frame,
-                                          v.secondary.fade_in_frames,
-                                          v.secondary.fade_out_frames)
-                    : RegionFade{};
 
             float* peak =
                 track_peaks && v.track < WaveX::Mix::kNumTracks ? &track_peaks[v.track] : nullptr;
@@ -1126,41 +1127,18 @@ class VoiceManager {
                     StereoFrame s = ReadSource(v, frame, ended);
                     if (stereo && !v.stereo)
                         s *= .5f;  // mono source centered inside a stereo submix
-                    if (dual) {
-                        uint32_t frame2 = 0;
-                        bool ended2 = false;
-                        StereoFrame s2 = ReadSource(v.secondary, frame2, ended2);
-                        if (stereo && !v.secondary.stereo)
-                            s2 *= .5f;
-                        // A shorter source falls silent while its partner continues.
-                        // Only both source ends release the shared amplitude envelope.
-                        if (ended && !ended2)
-                            s = {};
-                        if (ended2 && !ended)
-                            s2 = {};
-                        if (ended && ended2)
-                            v.envelope.Release();
-                        if (apply_region_fade)
-                            s *= region_fade.Gain(frame);
-                        if (fade2.Active())
-                            s2 *= fade2.Gain(frame2);
-                        s = s * source_level + s2 * second_level;
-                        if (!ended2)
-                            v.secondary.AdvancePhase();
-                    } else {
-                        if (ended)
-                            v.envelope.Release();
-                        s *= source_level;
-                        // The region fade shapes the SOURCE, before the filter,
-                        // exactly as the dual path applies it. It used to sit
-                        // after the filter and envelope, where a sample's
-                        // fade-out multiplied the whole voice by zero past the
-                        // end frame - so a resonant filter's ring through the
-                        // release, and the release itself, were silenced
-                        // (found 2026-09-14 chasing a ladder that would not sing).
-                        if (apply_region_fade)
-                            s *= region_fade.Gain(frame);
-                    }
+                    if (ended)
+                        v.envelope.Release();
+                    s *= source_level;
+                    // The region fade shapes the SOURCE, before the filter,
+                    // as every source stage does. It used to sit
+                    // after the filter and envelope, where a sample's
+                    // fade-out multiplied the whole voice by zero past the
+                    // end frame - so a resonant filter's ring through the
+                    // release, and the release itself, were silenced
+                    // (found 2026-09-14 chasing a ladder that would not sing).
+                    if (apply_region_fade)
+                        s *= region_fade.Gain(frame);
 
                     const float left = v.filter.Process(s.left);
                     const float right = stereo ? v.right_filter.Process(s.right) : left;
@@ -1201,8 +1179,8 @@ class VoiceManager {
                             float* out_r,
                             size_t block_size,
                             float* track_peaks = nullptr) {
-        for (uint8_t vi = 0; vi < WAVEX_NUM_VOICES; ++vi) {
-            Voice& v = voices_[vi];
+        for (uint8_t vi = 0; vi < WAVEX_NUM_VOICE_INSTANCES; ++vi) {
+            VoiceInstance& v = voices_[vi];
             if (v.state != VoiceState::Playing)
                 continue;
 
@@ -1257,15 +1235,7 @@ class VoiceManager {
             // Mono retains linear pan; stereo uses balance (unity at center).
             const float left_gain = gain * (stereo ? std::min(1.f, 2.f * (1.f - pan)) : 1.f - pan);
             const float right_gain = gain * (stereo ? std::min(1.f, 2.f * pan) : pan);
-            const bool dual = v.secondary.sample != nullptr;
             const float source_level = v.SourceLevel(v);
-            const float second_level = dual ? v.SourceLevel(v.secondary) : 0.f;
-            if (dual) {
-                const float rate = v.secondary.base_increment * VoicePitchScale(v) *
-                                   v.SourcePitchModulation(v.secondary);
-                if (rate != v.secondary.increment)
-                    v.secondary.SetIncrement(rate);
-            }
 
             // Region fades, prepared once per voice per block: Prepare() holds
             // the only divides, so the per-sample Gain() below is a multiply
@@ -1277,13 +1247,6 @@ class VoiceManager {
                           v.start_frame, v.end_frame, v.fade_in_frames, v.fade_out_frames)
                     : RegionFade{};
             const bool apply_region_fade = region_fade.Active();
-            const RegionFade fade2 =
-                dual && (v.secondary.fade_in_frames || v.secondary.fade_out_frames)
-                    ? RegionFade::Prepare(v.secondary.start_frame,
-                                          v.secondary.end_frame,
-                                          v.secondary.fade_in_frames,
-                                          v.secondary.fade_out_frames)
-                    : RegionFade{};
 
             float* peak =
                 track_peaks && v.track < WaveX::Mix::kNumTracks ? &track_peaks[v.track] : nullptr;
@@ -1304,41 +1267,18 @@ class VoiceManager {
                     StereoFrame s = ReadSource(v, frame, ended);
                     if (stereo && !v.stereo)
                         s *= .5f;  // mono source centered inside a stereo submix
-                    if (dual) {
-                        uint32_t frame2 = 0;
-                        bool ended2 = false;
-                        StereoFrame s2 = ReadSource(v.secondary, frame2, ended2);
-                        if (stereo && !v.secondary.stereo)
-                            s2 *= .5f;
-                        // A shorter source falls silent while its partner continues.
-                        // Only both source ends release the shared amplitude envelope.
-                        if (ended && !ended2)
-                            s = {};
-                        if (ended2 && !ended)
-                            s2 = {};
-                        if (ended && ended2)
-                            v.envelope.Release();
-                        if (apply_region_fade)
-                            s *= region_fade.Gain(frame);
-                        if (fade2.Active())
-                            s2 *= fade2.Gain(frame2);
-                        s = s * source_level + s2 * second_level;
-                        if (!ended2)
-                            v.secondary.AdvancePhase();
-                    } else {
-                        if (ended)
-                            v.envelope.Release();
-                        s *= source_level;
-                        // The region fade shapes the SOURCE, before the filter,
-                        // exactly as the dual path applies it. It used to sit
-                        // after the filter and envelope, where a sample's
-                        // fade-out multiplied the whole voice by zero past the
-                        // end frame - so a resonant filter's ring through the
-                        // release, and the release itself, were silenced
-                        // (found 2026-09-14 chasing a ladder that would not sing).
-                        if (apply_region_fade)
-                            s *= region_fade.Gain(frame);
-                    }
+                    if (ended)
+                        v.envelope.Release();
+                    s *= source_level;
+                    // The region fade shapes the SOURCE, before the filter,
+                    // as every source stage does. It used to sit
+                    // after the filter and envelope, where a sample's
+                    // fade-out multiplied the whole voice by zero past the
+                    // end frame - so a resonant filter's ring through the
+                    // release, and the release itself, were silenced
+                    // (found 2026-09-14 chasing a ladder that would not sing).
+                    if (apply_region_fade)
+                        s *= region_fade.Gain(frame);
 
                     const float left = v.filter.Process(s.left);
                     const float right = stereo ? v.right_filter.Process(s.right) : left;
@@ -1385,7 +1325,7 @@ class VoiceManager {
                 binding = 1;
     }
 
-    // Choke group (instrument-model.md §3): forces every playing voice in
+    // Choke group (voice-model.md §3): forces every playing voice in
     // `group` that is not already releasing into a fast release, so the
     // classic open-hat/closed-hat mutual exclusion cuts the open hat off
     // near-instantly but click-free. `group` 0 is "no group" and never
@@ -1404,9 +1344,9 @@ class VoiceManager {
     }
 
     // Hard-stops (no release tail) only voices owned by `track`. Used when a
-    // Track is rebound to a new Instrument whose sample memory is about to
+    // Track is rebound to a new Voice whose sample memory is about to
     // be released - scoped so rebinding Track 3 doesn't cut off
-    // slots 0-2 (instrument-model.md §4). Callback-safe.
+    // slots 0-2 (voice-model.md §4). Callback-safe.
     void StopTrack(uint8_t track) {
         for (auto& v: voices_) {
             if (v.track == track)
@@ -1446,7 +1386,7 @@ class VoiceManager {
         return count;
     }
 
-    const Voice& GetVoice(uint8_t i) const {
+    const VoiceInstance& GetVoiceInstance(uint8_t i) const {
         FlushPendingDsp();
         return voices_[i];
     }
@@ -1464,13 +1404,13 @@ class VoiceManager {
 
     /**
      * @brief Evaluates the modulation matrix for every sounding voice and
-     * writes the result via Voice::SetBlockModulation() (§3).
+     * writes the result via VoiceInstance::SetBlockModulation() (§3).
      *
      * Intended to run once per control tick from the audio callback - on
      * this engine one callback IS one 1kHz tick (timebase.hpp), so this is
      * called once per block, not once per sample. `resolver` looks up each
-     * voice's OWN Track's Instrument matrix (Voice::track, set at Trigger()
-     * from VoiceTriggerParams::track) - the mod matrix is instrument-scoped
+     * voice's OWN Track's Voice matrix (VoiceInstance::track, set at Trigger()
+     * from VoiceTriggerParams::track) - the mod matrix is voice-scoped
      * (§3), so two voices from different slots can be modulated completely
      * differently in the same tick.
      *
@@ -1501,7 +1441,7 @@ class VoiceManager {
         for (auto& v: voices_) {
             if (v.state != VoiceState::Playing)
                 continue;
-            const ModSlot* slots = v.preview ? nullptr : resolver.Get(v.track);
+            const ModSlot* slots = v.preview ? nullptr : resolver.Get(v.track, v.layer);
             ModSources sources = global;
             if (midi && v.track < midi->size()) {
                 sources.modwheel = (*midi)[v.track].wheel;
@@ -1525,13 +1465,11 @@ class VoiceManager {
     }
 
    private:
-    static void ApplySourceLive(VoiceSampleState& source, const VoiceInstrumentParams& p) {
-        if (source.oscillator >= 2)
+    static void ApplySourceLive(VoiceSampleState& source, const VoiceSoundParams& p) {
+        if (!source.voice_source)
             return;
-        const auto& osc = p.osc[source.oscillator];
+        const auto& osc = p.osc;
         source.source_level = source.dry_level * osc.level;
-        source.unmixed_level = osc.unmixed_level;
-        source.oscillator_mix = p.oscillator_mix;
         source.base_increment =
             source.dry_increment * osc.tune_ratio * (osc.keytrack ? source.key_ratio : 1.f);
     }
@@ -1553,10 +1491,8 @@ class VoiceManager {
         v.channel_mode =
             params.channels == 2 ? params.channel_mode : Protocol::SAMPLE_CH_AS_RECORDED;
         v.source_level = params.source_level;
-        v.unmixed_level = params.unmixed_level;
-        v.oscillator_mix = params.oscillator_mix;
         v.dry_level = params.dry_level;
-        v.oscillator = params.oscillator;
+        v.voice_source = params.voice_source;
         v.start_frame = params.start_frame < params.sample_frames ? params.start_frame : 0;
         v.end_frame = (params.end_frame == 0 || params.end_frame > params.sample_frames)
                           ? params.sample_frames
@@ -1602,11 +1538,11 @@ class VoiceManager {
             (params.sample_rate_hz > 0)
                 ? static_cast<float>(params.sample_rate_hz) / static_cast<float>(sample_rate_)
                 : 1.0f;
-        const uint8_t key = params.oscillator < 2 ? params.key_note : params.note;
+        const uint8_t key = params.voice_source ? params.key_note : params.note;
         v.key_ratio = note_pitch_.Ratio(key, params.root_note);
         v.dry_increment = rate_ratio * params.dry_pitch_ratio;
         v.base_increment = rate_ratio * params.pitch_ratio_mul *
-                           (params.oscillator < 2 && !params.keytrack ? 1.f : v.key_ratio);
+                           (params.voice_source && !params.keytrack ? 1.f : v.key_ratio);
         v.SetIncrement(v.base_increment * pitch_scale);
     }
     // Keep the optional seam mixer in one ITCM body. Inlining it for every
@@ -1675,7 +1611,7 @@ class VoiceManager {
                    : ReadLinearOrHeld(v, frame, ended, v.playback == Audio::Playback::Held);
     }
 
-    // This runs once per sample per oscillator. Keep cursor state and the
+    // This runs once per sample. Keep cursor state and the
     // returned frame/end flags in the caller's registers instead of spilling
     // them through an out-of-line call at audio rate.
     [[gnu::always_inline]] static inline StereoFrame ReadLinearOrHeld(VoiceSampleState& v,
@@ -1817,7 +1753,7 @@ class VoiceManager {
     /// Not owned - see SetTrackMixer().
     const WaveX::Mix::TrackMixer* track_mixer_ = nullptr;
     static uint8_t TriggerChannels(const VoiceTriggerParams& params) {
-        return SourceChannels(params) == 2 || SourceChannels(params.secondary) == 2 ? 2 : 1;
+        return SourceChannels(params) == 2 ? 2 : 1;
     }
     static uint8_t SourceChannels(const VoiceSampleParams& source) {
         return source.sample && source.sample_frames >= 2 && source.channels == 2 && !source.mono &&
@@ -1852,8 +1788,8 @@ class VoiceManager {
         }
     }
     // Const observation resolves only lazy, callback-owned DSP initialization.
-    mutable std::array<Voice, WAVEX_NUM_VOICES> voices_{};
-    std::array<PendingDsp, WAVEX_NUM_VOICES> pending_dsp_{};
+    mutable std::array<VoiceInstance, WAVEX_NUM_VOICE_INSTANCES> voices_{};
+    std::array<PendingDsp, WAVEX_NUM_VOICE_INSTANCES> pending_dsp_{};
     mutable uint64_t pending_dsp_mask_ = 0;
     bool defer_dsp_ = false;
     NotePitchTable note_pitch_;
@@ -1866,7 +1802,7 @@ class VoiceManager {
     float tempo_bpm_ = 120;
     // Live transpose as a rate multiplier. 1.0 until something moves PARAM_PITCH,
     // so a voice triggered before any edit sounds exactly as it did before.
-    float VoicePitchScale(const Voice& voice) const {
+    float VoicePitchScale(const VoiceInstance& voice) const {
         if (voice.preview)
             return 1.f;
         return (voice.param_lock_mask & VoiceLockBit(Protocol::PARAM_PITCH))

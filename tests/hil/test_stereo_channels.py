@@ -7,42 +7,42 @@ codec-bound digital meters, not an external recording or acoustic output.
 
 import itertools
 import os
-import re
 import struct
 import time
-from pathlib import Path
 
 import pytest
 from test_load_to_track import _load_and_wait, _open_browser
+from test_oscillators import _wait_new
 from test_sequencer_solo import _peak
 from test_sequencer_tracks import _transport
+from wavex_target import reset_sounds
 
 REQUESTS = itertools.count(int(time.time() * 1000) & 0x7FFFFFFF)
 STEREO = os.environ.get("WAVEX_HIL_STEREO", "/Drums/Loops/loop15_3.wav.wav")
 
 
 def _mono(daisy, track, enabled):
-    state = daisy.cmd("OSC", track, 0)
+    state = daisy.cmd("OSC", track)
     request = next(REQUESTS)
+    slot, voice_id = daisy.voice_address(track)
     daisy.msg(
         0x6A,
         struct.pack(
-            "<IIBBBBffbbBB",
+            "<IIIBBBfbbBB",
             request,
             int(state["revision"]),
-            track,
-            0,
+            voice_id,
+            slot,
             1,
             0,
             1.0,
-            0.0,
             0,
             0,
             1,
             int(enabled),
         ),
     )
-    state = daisy.cmd("OSC", track, 0)
+    state = daisy.cmd("OSC", track)
     assert state["completed"] == str(request) and state["error"] == "0", state
 
 
@@ -53,9 +53,9 @@ def _project_mix(esp, command, value):
     Never replay a mutation after a missing acknowledgement.
     """
     field = {"LEVEL": "mixgain", "PAN": "mixpan", "MUTE": "mixmute"}[command]
-    esp.wait_state(page="Project", mixready=1)
-    esp.page(command, value)
-    return esp.wait_state(page="Project", mixready=1, **{field: value})
+    esp.wait_state(mixready=1)
+    esp.page_retry(command, value)
+    return esp.wait_state(mixready=1, **{field: value})
 
 
 def _release(daisy):
@@ -66,42 +66,16 @@ def _release(daisy):
 
 @pytest.fixture(scope="module")
 def stereo_sample(esp32, daisy):
-    esp32.home()
+    esp32.perform()
     _transport(daisy, False)
     _release(daisy)
-    daisy.reset_samples()
+    reset_sounds(esp32, daisy)
     # Replacing a Sample preserves sound settings. Start with fresh
     # Instruments so a previous bench run's pan LFO cannot taint Mono meters.
     for track in range(16):
         request = next(REQUESTS)
-        daisy.msg(
-            0x60,
-            struct.pack(
-                "<IBBH256sBBBhBBBBH5x",
-                request,
-                track,
-                9,
-                0,
-                b"HIL channels",
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-            ),
-        )
-        deadline = time.monotonic() + 15
-        while True:
-            state = daisy.cmd("OSC", track, 0)
-            if state["completed"] == str(request) and state["busy"] == "0":
-                assert state["error"] == "0", state
-                break
-            assert time.monotonic() < deadline, state
-            time.sleep(0.05)
+        daisy.voice_op(request, 9, track, "HIL channels")
+        _wait_new(daisy, track, "HIL channels")
         daisy.unbind_track(track)
         daisy.msg(0x78, struct.pack("<BBH", 1, track, 4200))
         daisy.msg(0x78, struct.pack("<BBH", 2, track, 32768))
@@ -109,21 +83,19 @@ def stereo_sample(esp32, daisy):
     daisy.msg(0x78, struct.pack("<BBH", 8, 0, 0))
     esp32.track(0)
     _open_browser(esp32, STEREO)
-    # The stream-open line reports geometry parsed by the backend, rather
-    # than trusting a filename or counting voices to infer stereo.
-    log = Path(daisy.logfile)
-    offset = log.stat().st_size
+    # The backend's own stream geometry (STREAM), parsed from the WAV header,
+    # rather than a filename or a voice count: the "WAV open" log line it used
+    # to read is compiled out of the persistent build.
     esp32.softkey("Audition")
     daisy.wait_state(streaming=1)
-    with log.open("rb") as fh:
-        fh.seek(offset)
-        opened = fh.read().decode(errors="replace")
-    assert re.search(r"WAV open: .* ch=2 bits=16 ", opened), opened
+    stream = daisy.cmd("STREAM")
+    assert (stream["channels"], stream["bits"]) == ("2", "16"), stream
     esp32.softkey("Stop")
     daisy.wait_state(streaming=0)
     loaded = _load_and_wait(esp32, timeout=40)
-    assert "loaded_onto_Track" in loaded["status"], loaded
+    assert "Imported_to_Sample_Pool" in loaded["status"], loaded
     sid = int(loaded["lastid"])
+    daisy.bind_track(0, sid)
     meta = daisy.cmd("SAMPLE", sid)
     # A bounded one-second region avoids relying on a song-length sustain.
     rate = int(meta["rate"])
@@ -135,12 +107,20 @@ def stereo_sample(esp32, daisy):
             "<HBBhIIIIHHx", sid, 1, 0, 0, start, end, start, end, 0, 0
         ),  # noqa: E501
     )
+    # The Track already plays the Sample (its Quick Voice owns it); the
+    # non-destructive edit must still apply, or held notes run out of audio.
+    edited = daisy.cmd("SAMPLE", sid)
+    assert (edited["loop"], edited["start"], edited["end"]) == (
+        "1",
+        str(start),
+        str(end),
+    ), edited
     # Keep the fixture resident across WXI replacement when selected alone.
     daisy.bind_track(15, sid)
     yield sid
     _release(daisy)
-    daisy.reset_samples()
-    esp32.home()
+    reset_sounds(esp32, daisy)
+    esp32.perform()
 
 
 @pytest.fixture(autouse=True)
@@ -212,27 +192,25 @@ def test_mono_toggle_preserves_held_stereo_cost_until_next_note(
     for track in range(6):
         daisy.bind_track(track, stereo_sample)
         _mono(daisy, track, False)
-    esp32.home()
+    esp32.perform()
     esp32.track(0)
-    esp32.open_menu("Instrument")
-    esp32.page("TAB", "Filter")
+    esp32.open_mode("Voice", "Filter")
     esp32.wait_state(tab="Filter", editready=1, editpending=0)
     for command, field, value in (
         ("CUTOFF", "instcutoff", 43690),
         ("RES", "instres", 44564),
         ("DRIVE", "filterdrive", 1000),
     ):
-        esp32.page(command, value)
+        esp32.page_retry(command, value)
         esp32.wait_state(**{field: value, "editpending": 0, "editready": 1})
-    esp32.home()
+    esp32.perform()
     for track in range(4):
         daisy.note(track, 60)
     daisy.wait_state(voices=4)
     for track in range(6):
-        esp32.home()
+        esp32.perform()
         esp32.track(track)
-        esp32.open_menu("Instrument")
-        esp32.page("TAB", "Osc")
+        esp32.open_mode("Voice", "Osc")
         esp32.wait_state(oscready=1, track=track, oscmono=0)
         esp32.page("MONO", 1)
         esp32.wait_state(oscmono=1, editpending=0)
@@ -254,15 +232,17 @@ def test_project_pan_gain_mute_and_mono_revert_reach_held_audio(
     daisy.bind_track(0, stereo_sample)
     _mono(daisy, 0, False)
     esp.track(0)
-    esp.open_menu("Instrument")
-    esp.page("TAB", "Osc")
+    esp.open_mode("Voice", "Osc")
     esp.wait_state(oscready=1, oscmono=0)
     esp.key("SHIFT")
+    # The wire edit above left the sound dirty; Apply enables once the page
+    # has read that back (softkeys refresh after the readback, not the tap).
+    esp.wait_state(shift=1, editdirty=1)
     esp.softkey("Apply")
     esp.wait_state(editdirty=0, shift=0)
     daisy.note(0, 60)
     daisy.wait_state(voices=1)
-    esp.open_menu("Project")
+    esp.open_mode("Play", "Mixer")
     esp.wait_state(mixready=1, track=0)
     original = esp.state()
     try:
@@ -291,8 +271,7 @@ def test_project_pan_gain_mute_and_mono_revert_reach_held_audio(
         esp.wait_state(mixmute=0)
         assert min(_peak(daisy)) > 100
         assert daisy.state()["voices"] == "1"
-        esp.open_menu("Instrument")
-        esp.page("TAB", "Osc")
+        esp.open_mode("Voice", "Osc")
         esp.wait_state(oscmono=0, instgain=1000, instpan=500)
         esp.page("MONO", 1)
         esp.wait_state(oscmono=1, editpending=0)
@@ -306,29 +285,27 @@ def test_project_pan_gain_mute_and_mono_revert_reach_held_audio(
         esp.softkey("Revert")
         esp.wait_state(oscmono=0, editdirty=0, editpending=0)
     finally:
-        esp.open_menu("Project")
+        esp.open_mode("Play", "Mixer")
         _project_mix(esp, "LEVEL", int(original["mixgain"]))
         _project_mix(esp, "PAN", int(original["mixpan"]))
         _project_mix(esp, "MUTE", int(original["mixmute"]))
-        esp.home()
+        esp.perform()
 
 
 @pytest.mark.both
 @pytest.mark.sdcard
-def test_mono_wxi_copy_restores_each_oscillator_setting(
+def test_mono_wxi_copy_restores_oscillator_setting(
     esp32,
     daisy,
     stereo_sample,
 ):
-    from test_oscillators import _instrument, _wait_osc
+    from test_oscillators import _instrument, _wait_new, _wait_osc
 
     esp = esp32
     daisy.bind_track(0, stereo_sample)
     _mono(daisy, 0, False)
     esp.track(0)
-    esp.open_menu("Instrument")
-    esp.page("TAB", "Osc")
-    esp.page("OSC", 1)
+    esp.open_mode("Voice", "Osc")
     esp.wait_state(oscready=1, oscmono=0)
     esp.page("MONO", 1)
     esp.wait_state(oscmono=1, editpending=0)
@@ -338,29 +315,23 @@ def test_mono_wxi_copy_restores_each_oscillator_setting(
     name = "HIL mono " + str(int(time.time()))
     request = next(REQUESTS)
     _instrument(daisy, request, 5, name)
-    _wait_osc(daisy, 0, 0, completed=request, busy=0, error=0)
+    _wait_osc(daisy, 0, completed=request, busy=0, error=0)
     # Console export advances the revision outside the page action path.
-    esp.home()
-    esp.open_menu("Instrument")
-    esp.page("TAB", "Osc")
+    esp.perform()
+    esp.open_mode("Voice", "Osc")
     esp.wait_state(oscready=1, oscmono=1)
     esp.page("MONO", 0)
     esp.wait_state(oscmono=0, editpending=0)
     esp.key("SHIFT")
     esp.softkey("Apply")
     esp.wait_state(editdirty=0)
-    esp.home()
+    esp.perform()
     try:
         request = next(REQUESTS)
-        _instrument(daisy, request, 2, "0:/wavex/instruments/" + name + ".wxi")
-        _wait_osc(daisy, 0, 0, valid=1, busy=0, zones=1, error=0)
-        esp.open_menu("Instrument")
-        esp.page("TAB", "Osc")
+        _instrument(daisy, request, 2, "0:/wavex/voices/" + name + ".wxv")
+        _wait_osc(daisy, 0, valid=1, busy=0, zones=1, error=0)
+        esp.open_mode("Voice", "Osc")
         esp.wait_state(oscmono=1, editdirty=0)
-        esp.page("OSC", 2)
-        esp.wait_state(osc=2, oscready=1, oscmono=0)
-        esp.page("OSC", 1)
-        esp.wait_state(osc=1, oscmono=1)
         daisy.note(0, 60)
         daisy.wait_state(voices=1)
         left, right = _peak(daisy)
@@ -368,12 +339,12 @@ def test_mono_wxi_copy_restores_each_oscillator_setting(
         assert abs(left - right) <= max(3, max(left, right) * 0.0001)
     finally:
         _release(daisy)
-        esp.home()
+        esp.perform()
         # Import owns sample references. Release that Instrument before the
         # module fixture tries to unload the PCM.
         request = next(REQUESTS)
         _instrument(daisy, request, 9, "HIL empty")
-        _wait_osc(daisy, 0, 0, completed=request, busy=0, error=0)
+        _wait_new(daisy, 0, "HIL empty")
 
 
 @pytest.mark.both
@@ -393,25 +364,25 @@ def test_solo_preserves_manual_mute_edits_while_soloed(
             daisy.note(track, 60)
         daisy.wait_state(voices=2)
         esp.track(0)
-        esp.open_menu("Project")
+        esp.open_mode("Play", "Mixer")
         _project_mix(esp, "MUTE", 1)
         esp.wait_state(mixmute=1)
-        esp.open_menu("Sequencer")
+        esp.open_mode("Sequence", "Steps")
         esp.wait_state(seqready=1)
         esp.page("SOLO", 2)
         esp.wait_state(seqsolo=2)
         assert min(_peak(daisy)) > 100
-        esp.open_menu("Project")
+        esp.open_mode("Play", "Mixer")
         esp.page("SELECT", 2)
         esp.wait_state(track=1, mixready=1)
         _project_mix(esp, "MUTE", 1)
         esp.wait_state(mixmute=1)
         assert _peak(daisy) == [0, 0]
-        esp.open_menu("Sequencer")
+        esp.open_mode("Sequence", "Steps")
         esp.page("SOLO", 0)
         esp.wait_state(seqsolo=0)
         assert _peak(daisy) == [0, 0]
-        esp.open_menu("Project")
+        esp.open_mode("Play", "Mixer")
         for track in (1, 2):
             esp.page("SELECT", track)
             esp.wait_state(track=track - 1, mixready=1, mixmute=1)
@@ -419,12 +390,12 @@ def test_solo_preserves_manual_mute_edits_while_soloed(
             esp.wait_state(mixmute=0)
         assert min(_peak(daisy)) > 100
         assert daisy.state()["voices"] == "2"
-        esp.home()
+        esp.perform()
     finally:
         daisy.msg(0x78, struct.pack("<BBH", 8, 0, 0))
         for track in (0, 1):
             daisy.msg(0x78, struct.pack("<BBH", 3, track, 0))
-        esp.home()
+        esp.perform()
 
 
 @pytest.mark.both
@@ -435,9 +406,8 @@ def test_sample_channel_selection_updates_audition_and_next_note_budget(
     for track in range(8):
         daisy.bind_track(track, stereo_sample)
         _mono(daisy, track, False)
-    esp32.home()
-    esp32.open_menu("Sample")
-    esp32.page("TAB", "Edit")
+    esp32.perform()
+    esp32.open_mode("Sample", "Edit")
     esp32.wait_state(editid=stereo_sample)
     esp32.page("FOCUS", 8)
     prior = 0

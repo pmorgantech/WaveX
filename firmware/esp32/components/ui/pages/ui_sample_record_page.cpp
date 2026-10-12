@@ -306,6 +306,10 @@ void UISampleRecordPage::onEnter(lv_obj_t* parent) {
 
     alive_ = inter_mcu_backend_link_alive();
     valid_ = false;
+    // The page object outlives a visit (tab revisit), but the softkey row built at entry sees
+    // ready() == false. Forget the last row signature so the first status reply refreshes the
+    // row even when it matches the one from the previous visit.
+    keys_ = UINT32_MAX;
     read();
     render();
     timer_ = lv_timer_create(
@@ -648,7 +652,6 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleRecordPage::getSoftkeys() {
         status_.state == REC_ARMED || status_.state == REC_CAPTURING || status_.state == REC_READY;
     const bool take = status_.state == REC_READY;
     std::array<Softkey, NUM_SOFTKEYS> keys{};
-    keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
     keys[1] = {active ? "Stop" : "Arm",
                [this, active] { send(active ? REC_STOP : REC_ARM); },
                ready() && (active || status_.state == REC_IDLE),

@@ -70,7 +70,7 @@ TEST(NoteGroupAdmission, OwnOnlyRejectionDiscardsTentativeLocalVictims) {
     EXPECT_EQ(groups[0].slots, 1u);
     EXPECT_EQ(groups[0].id, 1u);
     auto newcomer = Hit(1, 1, 0, StealFrom::OwnOnly);
-    newcomer.owner = {2, 0};  // same Track, a different loaded Instrument instance
+    newcomer.owner = {2, 0};  // same Track, a different loaded Voice instance
     Rejected(Planner::Build(groups, newcomer), Result::NoCapacity);
 }
 
@@ -231,5 +231,178 @@ TEST(NoteGroupAdmission, ExhaustiveSmallSnapshotsMatchFeasibilityAndConserveReso
                     }
     }
     EXPECT_GT(cases, 1000u);
+}
+
+// Kit pad allocation (Stage 5). Pad ids are arbitrary nonzero labels here.
+Group PadNote(uint64_t id,
+              uint64_t slots,
+              uint8_t pad,
+              uint8_t steal = 0,
+              bool protect = false,
+              Owner owner = own,
+              bool releasing = false) {
+    Group g = Note(id, slots, owner, 1, releasing);
+    g.pad = {pad, steal, protect};
+    return g;
+}
+Request PadHit(uint8_t pad,
+               uint8_t pad_limit,
+               uint8_t steal = 0,
+               bool protect = false,
+               uint8_t kit_limit = 0,
+               StealFrom scope = StealFrom::Any) {
+    auto request = Hit(1, 1, kit_limit, scope);
+    request.pad = {pad, steal, protect};
+    request.pad_limit = pad_limit;
+    return request;
+}
+
+TEST(NoteGroupAdmissionPad, PadLimitReplacesItsOwnGroupWithSpareCapacityAndSparesCymbal) {
+    constexpr uint8_t kick = 1, cymbal = 2;
+    const Planner::Snapshot groups{PadNote(1, 1, kick), PadNote(2, 2, cymbal), {}, {}};
+    const auto plan = Planner::Build(groups, PadHit(kick, 1));
+    ASSERT_EQ(plan.result, Result::Accepted);
+    EXPECT_EQ(plan.victims, 1u);  // the previous kick only
+    EXPECT_EQ(plan.retire_slots, 1u);
+    EXPECT_EQ(Bits(plan.new_slots), 1u);
+    // Without a pad limit the same hit simply layers on spare capacity.
+    const auto free_plan = Planner::Build(groups, PadHit(kick, 0));
+    ASSERT_EQ(free_plan.result, Result::Accepted);
+    EXPECT_EQ(free_plan.victims, 0u);
+}
+
+TEST(NoteGroupAdmissionPad, PadLimitReplacesReleaseFirstThenOldest) {
+    constexpr uint8_t cymbal = 2;
+    const Planner::Snapshot groups{PadNote(1, 1, cymbal),
+                                   PadNote(2, 2, cymbal, 0, false, own, true),
+                                   PadNote(3, 4, cymbal),
+                                   {}};
+    // Limit 3 with three groups: one must go, the releasing one.
+    auto plan = Planner::Build(groups, PadHit(cymbal, 3));
+    ASSERT_EQ(plan.result, Result::Accepted);
+    EXPECT_EQ(plan.victims, 2u);
+    // Limit 2: two must go, the releasing group then the oldest playing one.
+    plan = Planner::Build(groups, PadHit(cymbal, 2));
+    ASSERT_EQ(plan.result, Result::Accepted);
+    EXPECT_EQ(plan.victims, 3u);
+}
+
+TEST(NoteGroupAdmissionPad, PadLimitIgnoresOtherOwnersWithTheSamePad) {
+    constexpr uint8_t kick = 1;
+    const Planner::Snapshot groups{PadNote(1, 1, kick, 0, false, other), {}, {}, {}};
+    const auto plan = Planner::Build(groups, PadHit(kick, 1));
+    ASSERT_EQ(plan.result, Result::Accepted);
+    EXPECT_EQ(plan.victims, 0u);
+}
+
+TEST(NoteGroupAdmissionPad, StealGroupRecyclesItsOldestMemberUnderKitCap) {
+    constexpr uint8_t kick = 1, closed = 2, pedal = 3, open = 4;
+    // Kick is the oldest group; the Kit cap is three.
+    const Planner::Snapshot groups{
+        PadNote(1, 1, kick), PadNote(2, 2, closed, 1), PadNote(3, 4, pedal, 1), {}};
+    auto plan = Planner::Build(groups, PadHit(open, 0, 1, false, 3));
+    ASSERT_EQ(plan.result, Result::Accepted);
+    EXPECT_EQ(plan.victims, 2u);  // oldest hat, not the kick
+    // Pads outside any steal group fall back to the normal ranking.
+    plan = Planner::Build(groups, PadHit(open, 0, 0, false, 3));
+    ASSERT_EQ(plan.result, Result::Accepted);
+    EXPECT_EQ(plan.victims, 1u);
+    // A steal group that has no member falls back to the normal ranking too.
+    plan = Planner::Build(groups, PadHit(open, 0, 2, false, 3));
+    ASSERT_EQ(plan.result, Result::Accepted);
+    EXPECT_EQ(plan.victims, 1u);
+}
+
+TEST(NoteGroupAdmissionPad, StealGroupPreferenceAlsoAppliesUnderGlobalPressure) {
+    constexpr uint8_t kick = 1, closed = 2, open = 4;
+    const Planner::Snapshot groups{
+        PadNote(1, 1, kick), PadNote(2, 2, closed, 1), PadNote(3, 4, kick), PadNote(4, 8, kick)};
+    for (const auto scope: {StealFrom::OwnOnly, StealFrom::OwnFirst, StealFrom::Any}) {
+        const auto plan = Planner::Build(groups, PadHit(open, 0, 1, false, 0, scope));
+        ASSERT_EQ(plan.result, Result::Accepted);
+        EXPECT_EQ(plan.victims, 2u);
+    }
+}
+
+TEST(NoteGroupAdmissionPad, ProtectedGroupSurvivesKitCapAndGlobalPressure) {
+    constexpr uint8_t cymbal = 2, snare = 3, kick = 4, tom = 5, hit = 6;
+    const Planner::Snapshot groups{PadNote(1, 1, cymbal, 0, true),  // oldest, protected
+                                   PadNote(2, 2, snare),
+                                   PadNote(3, 4, kick),
+                                   PadNote(4, 8, tom)};
+    // Global pressure (all four slots used).
+    for (const auto scope: {StealFrom::OwnOnly, StealFrom::OwnFirst, StealFrom::Any}) {
+        const auto plan = Planner::Build(groups, PadHit(hit, 0, 0, false, 0, scope));
+        ASSERT_EQ(plan.result, Result::Accepted);
+        EXPECT_EQ(plan.victims, 2u);  // the oldest unprotected group
+    }
+    // Kit cap of four with the same groups.
+    const auto capped = Planner::Build(groups, PadHit(hit, 0, 0, false, 4));
+    ASSERT_EQ(capped.result, Result::Accepted);
+    EXPECT_EQ(capped.victims, 2u);
+    // A foreign Track cannot take it either.
+    auto foreign = PadHit(hit, 0);
+    foreign.owner = other;
+    const auto from_other = Planner::Build(groups, foreign);
+    ASSERT_EQ(from_other.result, Result::Accepted);
+    EXPECT_EQ(from_other.victims, 2u);
+}
+
+TEST(NoteGroupAdmissionPad, EverythingProtectedRejectsWithoutPartialStealing) {
+    const Planner::Snapshot groups{PadNote(1, 1, 2, 0, true),
+                                   PadNote(2, 2, 3, 0, true),
+                                   PadNote(3, 4, 4, 0, true),
+                                   PadNote(4, 8, 5)};
+    // The only victim (id 4) frees one slot but the hit needs two channels.
+    auto request = PadHit(6, 0);
+    request.slots = 2;
+    request.channels = 2;
+    Rejected(Planner::Build(groups, request), Result::NoCapacity);
+    // A Kit cap cannot be met from protected groups either.
+    Rejected(Planner::Build(groups, PadHit(6, 0, 0, false, 1)), Result::NoCapacity);
+}
+
+TEST(NoteGroupAdmissionPad, ProtectedPadStillReplacesItsOwnOldestGroup) {
+    constexpr uint8_t cymbal = 2, other_cymbal = 3;
+    const Planner::Snapshot groups{PadNote(1, 1, cymbal, 0, true),
+                                   PadNote(2, 2, cymbal, 0, true),
+                                   PadNote(3, 4, other_cymbal, 0, true),
+                                   {}};
+    // Spare global capacity, pad limit two: its oldest group goes, nothing else.
+    const auto plan = Planner::Build(groups, PadHit(cymbal, 2, 0, true));
+    ASSERT_EQ(plan.result, Result::Accepted);
+    EXPECT_EQ(plan.victims, 1u);
+    // A sibling protected pad is not touched by a different pad's limit.
+    const auto sibling = Planner::Build(groups, PadHit(other_cymbal, 1, 0, true));
+    ASSERT_EQ(sibling.result, Result::Accepted);
+    EXPECT_EQ(sibling.victims, 4u);
+}
+
+TEST(NoteGroupAdmissionPad, DefaultsMatchPlanningWithoutPadMetadata) {
+    // Pad identities alone (no limit, steal group or protection) never change a plan.
+    Planner::Snapshot plain{Note(4, 1), Note(1, 2, own, 1, true), Note(2, 4, other), Note(3, 8)};
+    auto tagged = plain;
+    for (size_t i = 0; i < tagged.size(); ++i)
+        tagged[i].pad.id = static_cast<uint8_t>(i + 1);
+    for (const auto scope: {StealFrom::OwnOnly, StealFrom::OwnFirst, StealFrom::Any})
+        for (uint8_t limit = 0; limit <= 4; ++limit)
+            for (uint8_t pad = 0; pad <= 5; ++pad) {
+                auto request = Hit(1, 1, limit, scope);
+                const auto expected = Planner::Build(plain, request);
+                request.pad.id = pad;
+                const auto actual = Planner::Build(tagged, request);
+                EXPECT_EQ(actual.result, expected.result);
+                EXPECT_EQ(actual.victims, expected.victims);
+                EXPECT_EQ(actual.retire_slots, expected.retire_slots);
+                EXPECT_EQ(actual.new_slots, expected.new_slots);
+            }
+}
+
+TEST(NoteGroupAdmissionPad, InvalidPadSettingsAreRejected) {
+    const Planner::Snapshot groups{};
+    EXPECT_EQ(Planner::Build(groups, PadHit(1, 9)).result, Result::InvalidRequest);
+    EXPECT_EQ(Planner::Build(groups, PadHit(1, 1, 9)).result, Result::InvalidRequest);
+    Planner::Snapshot bad{PadNote(1, 1, 1, 9), {}, {}, {}};
+    EXPECT_EQ(Planner::Build(bad, PadHit(2, 0)).result, Result::InvalidSnapshot);
 }
 }  // namespace

@@ -21,6 +21,7 @@ bool TakeTransmitResult(bool& success);
 bool IsTransmitting();
 
 uint32_t TakeError();
+uint32_t ErrorCount();  // HAL receive-error callbacks since boot
 
 }  // namespace Uart4Dma
 }  // namespace Comm

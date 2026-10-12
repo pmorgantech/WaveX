@@ -304,7 +304,16 @@ static void DispatchConsoleCommand(const WaveX::Debug::Command& c) {
         len = AppendKvInt(reply, sizeof(reply), len, "rx_overflow", stats.overflows);
         len = AppendKvInt(reply, sizeof(reply), len, "profiled", WAVEX_PROFILING_ENABLED);
         len = AppendKvInt(reply, sizeof(reply), len, "mask_max_cycles", stats.mask_max_cycles);
-        AppendKvInt(reply, sizeof(reply), len, "mask_max_bytes", stats.mask_max_bytes);
+        len = AppendKvInt(reply, sizeof(reply), len, "mask_max_bytes", stats.mask_max_bytes);
+        len = AppendKvInt(reply, sizeof(reply), len, "frames", stats.frames);
+        len = AppendKvInt(reply, sizeof(reply), len, "seqdrop", stats.seq_drops);
+        len = AppendKvInt(reply, sizeof(reply), len, "resync", stats.seq_resyncs);
+        len = AppendKvInt(reply, sizeof(reply), len, "crc", stats.crc_errors);
+        len = AppendKvInt(reply, sizeof(reply), len, "sync", stats.sync_errors);
+        len = AppendKvInt(reply, sizeof(reply), len, "lastseq", stats.last_seq);
+        len = AppendKvInt(reply, sizeof(reply), len, "expseq", stats.expected_seq);
+        len = AppendKvInt(reply, sizeof(reply), len, "rxerr", stats.rx_errors);
+        AppendKvInt(reply, sizeof(reply), len, "rxrestart", stats.rx_restarts);
 #endif
     } else if (std::strcmp(c.verb, "HEAPCHECK") == 0) {
         // Bench-only, foreground: exercise newlib's failure propagation, then
@@ -419,6 +428,21 @@ static void DispatchConsoleCommand(const WaveX::Debug::Command& c) {
         len = AppendKvInt(reply, sizeof(reply), len, "rate", state.sample_rate);
         len = AppendKvInt(reply, sizeof(reply), len, "channels", state.channels);
         AppendKvInt(reply, sizeof(reply), len, "bits", state.bits);
+    } else if (std::strcmp(c.verb, "ALLOFF") == 0) {
+        // Releases every live key still held (a bench run that died mid-note).
+        size_t len = FormatOk(seq, reply, sizeof(reply));
+        AppendKvInt(
+            reply, sizeof(reply), len, "released", WaveX::AudioEngine::DebugReleaseAllNotes());
+    } else if (std::strcmp(c.verb, "SOUNDS") == 0) {
+        // Occupied Voice / Preset slots and recorder busy, for bench fixtures.
+        const auto sounds = WaveX::AudioEngine::DebugSounds();
+        size_t len = FormatOk(seq, reply, sizeof(reply));
+        len = AppendKvInt(reply, sizeof(reply), len, "voices", sounds.voices);
+        len = AppendKvInt(reply, sizeof(reply), len, "presets", sounds.presets);
+        AppendKvInt(reply, sizeof(reply), len, "recbusy", sounds.recorder_busy ? 1 : 0);
+    } else if (std::strcmp(c.verb, "MIXRESET") == 0) {
+        WaveX::AudioEngine::DebugResetMixer();
+        FormatOk(seq, reply, sizeof(reply));
     } else if (std::strcmp(c.verb, "TRACKS") == 0) {
         // t<i>=<state>[:<sample_id>][:<name>] for every Track.
         size_t len = FormatOk(seq, reply, sizeof(reply));
@@ -442,8 +466,15 @@ static void DispatchConsoleCommand(const WaveX::Debug::Command& c) {
             scope > 1) {
             FormatErr(seq, "badallocation", reply, sizeof(reply));
         } else {
-            const auto state = WaveX::AudioEngine::SfzLoader::ReadAllocationState(
-                static_cast<uint8_t>(track), static_cast<uint8_t>(scope));
+            // The console stays Track-addressed: scope 0 reads the Track's first Voice.
+            namespace Loader = WaveX::AudioEngine::SfzLoader;
+            const auto t = static_cast<uint8_t>(track);
+            const auto state =
+                scope == 0 ? Loader::ReadAllocationState(WaveX::Protocol::ALLOC_SOUND,
+                                                         0,
+                                                         Loader::TrackVoiceSlot(t),
+                                                         Loader::TrackVoiceId(t))
+                           : Loader::ReadAllocationState(WaveX::Protocol::ALLOC_TRACK, t, 0, 0);
             const auto policy = scope == 0 || state.inherited ? state.sound : state.track_policy;
             size_t len = FormatOk(seq, reply, sizeof(reply));
             len = AppendKvInt(reply, sizeof(reply), len, "valid", state.valid);
@@ -463,8 +494,10 @@ static void DispatchConsoleCommand(const WaveX::Debug::Command& c) {
         if (!NextInt(&p, &track) || track < 0 || track >= 16) {
             FormatErr(seq, "badtrack", reply, sizeof(reply));
         } else {
-            const auto state =
-                WaveX::AudioEngine::SfzLoader::ReadEditState(static_cast<uint8_t>(track));
+            // The console stays Track-addressed: it reads the Track's first Voice.
+            const auto state = WaveX::AudioEngine::SfzLoader::ReadEditState(
+                WaveX::AudioEngine::SfzLoader::TrackVoiceSlot(static_cast<uint8_t>(track)),
+                WaveX::AudioEngine::SfzLoader::TrackVoiceId(static_cast<uint8_t>(track)));
             size_t len = FormatOk(seq, reply, sizeof(reply));
             len = AppendKvInt(reply, sizeof(reply), len, "valid", state.valid);
             len = AppendKvInt(reply, sizeof(reply), len, "busy", state.busy);
@@ -498,8 +531,9 @@ static void DispatchConsoleCommand(const WaveX::Debug::Command& c) {
             index >= 2) {
             FormatErr(seq, "badlfo", reply, sizeof(reply));
         } else {
-            const auto state =
-                WaveX::AudioEngine::SfzLoader::ReadLfoState(static_cast<uint8_t>(track));
+            const auto state = WaveX::AudioEngine::SfzLoader::ReadLfoState(
+                WaveX::AudioEngine::SfzLoader::TrackVoiceSlot(static_cast<uint8_t>(track)),
+                WaveX::AudioEngine::SfzLoader::TrackVoiceId(static_cast<uint8_t>(track)));
             const auto& v = state.values[index];
             size_t len = FormatOk(seq, reply, sizeof(reply));
             len = AppendKvInt(reply, sizeof(reply), len, "valid", state.valid);
@@ -525,8 +559,9 @@ static void DispatchConsoleCommand(const WaveX::Debug::Command& c) {
             index >= (envelope ? 3 : 8)) {
             FormatErr(seq, "badmodulator", reply, sizeof(reply));
         } else {
-            const auto state =
-                WaveX::AudioEngine::SfzLoader::ReadModState(static_cast<uint8_t>(track));
+            const auto state = WaveX::AudioEngine::SfzLoader::ReadModState(
+                WaveX::AudioEngine::SfzLoader::TrackVoiceSlot(static_cast<uint8_t>(track)),
+                WaveX::AudioEngine::SfzLoader::TrackVoiceId(static_cast<uint8_t>(track)));
             size_t len = FormatOk(seq, reply, sizeof(reply));
             len = AppendKvInt(reply, sizeof(reply), len, "valid", state.valid);
             len = AppendKvInt(reply, sizeof(reply), len, "busy", state.busy);
@@ -562,25 +597,22 @@ static void DispatchConsoleCommand(const WaveX::Debug::Command& c) {
             }
         }
     } else if (std::strcmp(c.verb, "OSC") == 0) {
-        long track, oscillator;
-        if (!NextInt(&p, &track) || !NextInt(&p, &oscillator) || track < 0 || track >= 16 ||
-            oscillator < 0 || oscillator >= 2) {
+        long track;
+        if (!NextInt(&p, &track) || track < 0 || track >= 16) {
             FormatErr(seq, "badosc", reply, sizeof(reply));
         } else {
             const auto state = WaveX::AudioEngine::SfzLoader::ReadOscState(
-                static_cast<uint8_t>(track), static_cast<uint8_t>(oscillator));
+                WaveX::AudioEngine::SfzLoader::TrackVoiceSlot(static_cast<uint8_t>(track)),
+                WaveX::AudioEngine::SfzLoader::TrackVoiceId(static_cast<uint8_t>(track)));
             size_t len = FormatOk(seq, reply, sizeof(reply));
             len = AppendKvInt(reply, sizeof(reply), len, "valid", state.valid);
             len = AppendKvInt(reply, sizeof(reply), len, "busy", state.busy);
             len = AppendKvInt(reply, sizeof(reply), len, "revision", state.revision);
             len = AppendKvInt(reply, sizeof(reply), len, "completed", state.completed_request_id);
             len = AppendKvInt(reply, sizeof(reply), len, "error", state.error);
-            len = AppendKvInt(reply, sizeof(reply), len, "type", state.type);
             len = AppendKvInt(reply, sizeof(reply), len, "zones", state.zones);
             len = AppendKvInt(
                 reply, sizeof(reply), len, "level", static_cast<long>(state.value.level * 1000));
-            len = AppendKvInt(
-                reply, sizeof(reply), len, "mix", static_cast<long>(state.value.mix * 1000));
             len = AppendKvInt(reply, sizeof(reply), len, "coarse", state.value.coarse);
             len = AppendKvInt(reply, sizeof(reply), len, "fine", state.value.fine);
             AppendKvInt(reply, sizeof(reply), len, "keytrack", state.value.keytrack);
@@ -649,8 +681,8 @@ static void DispatchConsoleCommand(const WaveX::Debug::Command& c) {
         } else {
             static_assert(sizeof(WaveX::Protocol::SampleLoadMessage) <= kMaxMessageBytes,
                           "debug MSG must hold the live sample-load payload");
-            static_assert(sizeof(WaveX::Protocol::InstOpMessage) <= kMaxMessageBytes,
-                          "debug MSG must hold Instrument editor requests");
+            static_assert(sizeof(WaveX::Protocol::VoiceOpMessage) <= kMaxMessageBytes,
+                          "debug MSG must hold Voice editor requests");
             static uint8_t payload[kMaxMessageBytes];
             p = WaveX::Debug::detail::SkipSpaces(p);
             const size_t n = ParseHexBytes(p, payload, sizeof(payload));
@@ -995,7 +1027,7 @@ int main(void) {
     // blocks). Decision recorded 2026-07-03 - see timebase.hpp and
     // docs/dma-timing-review-2026-07-03.md Finding 1. 44.1 kHz WAV content
     // is rate-converted at playback (PumpWavIO resampler for streaming/
-    // audition; Voice::increment scaling for RAM-resident samples).
+    // audition; VoiceInstance::increment scaling for RAM-resident samples).
     hw.SetAudioSampleRate(SaiHandle::Config::SampleRate::SAI_48KHZ);
 
     // Initialize DSP objects
@@ -1009,11 +1041,11 @@ int main(void) {
     }
 #if WAVEX_DAISY_SFZ_BOOT_ENABLED
     // Narrow SFZ v1 trigger (docs/features/sfz-import.md): load the
-    // conventional instrument into MIDI channel/slot 0 before audio starts.
+    // conventional voice into MIDI channel/slot 0 before audio starts.
     // Missing/invalid files are non-fatal; the engine keeps its existing
     // single-sample note route available.
     if (sd_available && sdram_result == SdramHandle::Result::OK) {
-        WaveX::AudioEngine::LoadSfzInstrument(WAVEX_DAISY_SFZ_BOOT_PATH, 0);
+        WaveX::AudioEngine::LoadSfzVoice(WAVEX_DAISY_SFZ_BOOT_PATH, 0);
     }
 #endif
 #else
@@ -1235,7 +1267,7 @@ int main(void) {
         WaveX::AudioEngine::PumpSampleProcess();
         WaveX::AudioEngine::PumpUsbStorage();
         WaveX::AudioEngine::PumpSampleLoad();
-        WaveX::AudioEngine::PumpInstrumentLoad();
+        WaveX::AudioEngine::PumpVoiceLoad();
         WaveX::AudioEngine::PumpEnvelopeJob();
         WaveX::AudioEngine::PumpTrackBinding();
         WaveX::AudioEngine::PumpSequencerState();

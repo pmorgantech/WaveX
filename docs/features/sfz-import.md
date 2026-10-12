@@ -1,30 +1,30 @@
-# SFZ Import — Loading Third-Party Multisamples into the Instrument Model
+# SFZ Import — Loading Third-Party Multisamples into the Voice Model
 
-**Status**: V1 browser/import path code-complete and host/compile-tested; hardware audition remains outstanding. The browser lists `.sfz`, preflights references and memory through `MSG_INST_OP`/`MSG_INST_STATUS`, and starts a cooperative runtime load. WXCF `.wxi` persistence and editable zone sync remain deferred.
+**Status**: V1 browser/import path code-complete and host/compile-tested; hardware audition remains outstanding. The browser lists `.sfz`, preflights references and memory through `MSG_VOICE_OP`/`MSG_VOICE_STATUS`, and starts a cooperative runtime load. WXCF `.wxv` persistence and editable zone sync remain deferred.
 **Lineage**: SFZ (Cakewalk/ARIA/sfizz format) is the most common free-format multisample distribution format — the goal is "drop a folder of `.sfz` + `.wav` files on the SD card, get a playable instrument," not to build a general-purpose SFZ player.
-**Dependencies**: `firmware/daisy/src/audio/instrument.hpp` (Zone/Instrument/ResolveNoteOn — read this file and `docs/features/instrument-model.md` §1-3 first), `VoiceManager::Trigger` (`firmware/daisy/src/audio/voice_manager.hpp`), the existing WAV-loading/`SampleMemMgr` path used by the Phase-1 stopgap in `audio_engine.cpp` (search `OnSampleLoad`, `SampleMemMgr::alloc`).
-**Consumers**: the ESP32 sample browser and Daisy note routing. The importer still produces the same `Instrument`/`Zone` data that the future `.wxi` path will consume.
+**Dependencies**: `firmware/daisy/src/audio/voice.hpp` (Zone/Voice/ResolveNoteOn — read this file and `docs/features/voice-model.md` §1-3 first), `VoiceManager::Trigger` (`firmware/daisy/src/audio/voice_manager.hpp`), the existing WAV-loading/`SampleMemMgr` path used by the Phase-1 stopgap in `audio_engine.cpp` (search `OnSampleLoad`, `SampleMemMgr::alloc`).
+**Consumers**: the ESP32 sample browser and Daisy note routing. The importer still produces the same `Voice`/`Zone` data that the future `.wxv` path will consume.
 
 ---
 
 ## 1. Goal and scope
 
-**Goal**: given a selected `.sfz` file and its referenced `.wav` samples on SD, preflight the complete resident footprint, then produce a populated `Instrument` bound into a Track (`Tracks`) and playable via the existing note-on/off path.
+**Goal**: given a selected `.sfz` file and its referenced `.wav` samples on SD, preflight the complete resident footprint, then produce a populated `Voice` bound into a Track (`Tracks`) and playable via the existing note-on/off path.
 
 **Explicit non-goals for v1** (do not implement, do not gold-plate):
 - Full SFZ opcode coverage. Real-world `.sfz` files use hundreds of opcodes (round-robin `seq_*`, `sw_*` keyswitches, per-region LFOs/EQ, `curve_*` tables, effects buses). **Unsupported opcodes must be silently skipped**, not rejected — a file that partially maps is more useful than one that fails to load.
 - Auditioning an `.sfz` from the browser. Audition remains WAV-only; the SFZ Audition softkey is visibly disabled.
-- Editable-zone synchronization (`MSG_INST_ZONE_SYNC`). Probe/load status uses 0x60/0x61; zone editing remains a follow-up.
-- `.wxi` persistence. The imported `Instrument` lives in RAM for the session; re-parsing the `.sfz` on next boot is fine for v1.
+- Editable-zone synchronization (`MSG_VOICE_ZONE_SYNC`). Probe/load status uses 0x60/0x61; zone editing remains a follow-up.
+- `.wxv` persistence. The imported `Voice` lives in RAM for the session; re-parsing the `.sfz` on next boot is fine for v1.
 - Streamed (non-resident) samples, `<curve>`/`<effect>` headers, per-region filters beyond `cutoff`.
 
 ---
 
-## 2. Where this fits relative to `instrument-model.md`
+## 2. Where this fits relative to `voice-model.md`
 
-That doc defines the target data model and a `.wxi`-based load path (its stage 4-6). This feature is a **second front door into the same model**: an SFZ parser + opcode mapper that fills an `Instrument`'s `Zone[]` array directly, plus a minimal version of stage 4's "sample table populated from loaded WAVs" — scoped down to what a single instrument load needs (no multi-slot refcounted eviction; see §6).
+That doc defines the target data model and a `.wxv`-based load path (its stage 4-6). This feature is a **second front door into the same model**: an SFZ parser + opcode mapper that fills an `Voice`'s `Zone[]` array directly, plus a minimal version of stage 4's "sample table populated from loaded WAVs" — scoped down to what a single instrument load needs (no multi-slot refcounted eviction; see §6).
 
-Read `docs/features/instrument-model.md` §1-3 and `firmware/daisy/src/audio/instrument.hpp` before starting. The `Zone` struct (instrument.hpp:46-64) is the target; do not modify its shape unless a mapping genuinely requires a new field (if so, it belongs in that doc too — flag it, don't silently diverge).
+Read `docs/features/voice-model.md` §1-3 and `firmware/daisy/src/audio/voice.hpp` before starting. The `Zone` struct (voice.hpp:46-64) is the target; do not modify its shape unless a mapping genuinely requires a new field (if so, it belongs in that doc too — flag it, don't silently diverge).
 
 ---
 
@@ -84,7 +84,7 @@ Line-oriented, not a real grammar — SFZ has no nesting beyond header→opcodes
 
 ### 5.1 `group`/`off_by` vs `choke_group`
 
-SFZ's model is "region A has `group=1`; region B has `off_by=1`" — B firing chokes anything currently sounding with `group=1`. `Zone::choke_group` (per `instrument-model.md` §3 step 4 / `Voice::Choke`) is symmetric — same nonzero group chokes itself. For v1, treat SFZ `group=N` as `choke_group=N` directly and **ignore `off_by`** unless it names the same group (the common case, e.g. hihat open/closed both using `group=1`/`off_by=1`) — that collapses to the existing symmetric behavior for free. Document any SFZ file using asymmetric `off_by` groups as unsupported for now.
+SFZ's model is "region A has `group=1`; region B has `off_by=1`" — B firing chokes anything currently sounding with `group=1`. `Zone::choke_group` (per `voice-model.md` §3 step 4 / `Voice::Choke`) is symmetric — same nonzero group chokes itself. For v1, treat SFZ `group=N` as `choke_group=N` directly and **ignore `off_by`** unless it names the same group (the common case, e.g. hihat open/closed both using `group=1`/`off_by=1`) — that collapses to the existing symmetric behavior for free. Document any SFZ file using asymmetric `off_by` groups as unsupported for now.
 
 ### 5.2 Note-name convention
 
@@ -97,20 +97,20 @@ Standard SFZ (and this implementation) uses **c4 = 60** (`pitch_keycenter=c4` me
 Reuse, don't reinvent: the existing WAV-loading path (`SampleMemMgr::alloc` + chunked SD read from the main loop, currently invoked from the Phase-1 stopgap in `audio_engine.cpp`) already does the hard part. What's missing is the layer above it that a *set* of zones needs:
 
 1. **Path collection**: walk the parsed regions, resolve each `sample=` to an absolute path, deduplicate (multiple regions commonly reference the same file at different pitches — do not load it twice).
-2. **Load + assign**: for each unique path, load through the existing mechanism, get back whatever handle/pointer the current loader produces, mint a `sample_id`, and record `{sample_id → SampleRef}` in a small table that backs a `SampleResolver` (per `instrument.hpp`'s `SampleResolver::resolve` callback — this table is the `ctx`, and `resolve()` is a lookup into it).
+2. **Load + assign**: for each unique path, load through the existing mechanism, get back whatever handle/pointer the current loader produces, mint a `sample_id`, and record `{sample_id → SampleRef}` in a small table that backs a `SampleResolver` (per `voice.hpp`'s `SampleResolver::resolve` callback — this table is the `ctx`, and `resolve()` is a lookup into it).
 3. **Assign `zone.sample_id`** to the id from step 2 for every region that referenced that path.
-4. **RAM guard**: sum the loaded bytes; if the instrument's total exceeds a reserve-guarded budget (mirror `instrument-model.md` §4's `WAVEX_INST_LOAD_RESERVE_BYTES` default 8 MB, and its 4 MB per-sample cap), **fail the whole load** with a clear log message rather than partially loading — a half-loaded instrument with silent zones is worse than a load error.
-5. **Zone cap**: `kMaxZones = 32` (instrument.hpp:31). If the `.sfz` defines more than 32 regions, **reject the load with a count in the error message** (`"N regions, max 32"`) rather than silently truncating — silent truncation produces a working-but-wrong instrument (missing key ranges) that's hard to diagnose later. A future pass could merge adjacent same-sample regions to fit larger instruments; out of scope for v1.
+4. **RAM guard**: sum the loaded bytes; if the instrument's total exceeds a reserve-guarded budget (mirror `voice-model.md` §4's `WAVEX_INST_LOAD_RESERVE_BYTES` default 8 MB, and its 4 MB per-sample cap), **fail the whole load** with a clear log message rather than partially loading — a half-loaded instrument with silent zones is worse than a load error.
+5. **Zone cap**: `kMaxZones = 32` (voice.hpp:31). If the `.sfz` defines more than 32 regions, **reject the load with a count in the error message** (`"N regions, max 32"`) rather than silently truncating — silent truncation produces a working-but-wrong instrument (missing key ranges) that's hard to diagnose later. A future pass could merge adjacent same-sample regions to fit larger instruments; out of scope for v1.
 
-This remains narrower than `instrument-model.md` §4's full design: v1 owns one resident SFZ bank and replaces it as a unit. Runtime inspection/loading is asynchronous and cooperative. Parsing advances one line per main-loop pass, probing advances one WAV per pass, and loading reads one aligned chunk per pass. The UI receives both aggregate loaded/total bytes and current-WAV loaded/size bytes, displayed as two progress bars.
+This remains narrower than `voice-model.md` §4's full design: v1 owns one resident SFZ bank and replaces it as a unit. Runtime inspection/loading is asynchronous and cooperative. Parsing advances one line per main-loop pass, probing advances one WAV per pass, and loading reads one aligned chunk per pass. The UI receives both aggregate loaded/total bytes and current-WAV loaded/size bytes, displayed as two progress bars.
 
 ---
 
 ## 7. Wiring into note-on/off
 
-Bind the resulting `Instrument` into a Track (`instrument.hpp`'s `Tracks::Track(n)`), then on note-on call `tracks.ResolveNote(track, note, velocity, resolver, out, kMaxLayerTriggers)` and feed each returned `VoiceTriggerParams` to `VoiceManager::Trigger()` — this path is already built and host-tested (`ResolveNoteOn`, `instrument_test.cpp`). On note-off, release voices for `(note, track)` per `instrument-model.md` §3 step 5 (`Voice::track`; `VoiceManager::ReleaseTrack()` is the note-off path).
+Bind the resulting `Voice` into a Track (`voice.hpp`'s `Tracks::Track(n)`), then on note-on call `tracks.ResolveNote(track, note, velocity, resolver, out, kMaxLayerTriggers)` and feed each returned `VoiceTriggerParams` to `VoiceManager::Trigger()` — this path is already built and host-tested (`ResolveNoteOn`, `instrument_test.cpp`). On note-off, release voices for `(note, track)` per `voice-model.md` §3 step 5 (`Voice::track`; `VoiceManager::ReleaseTrack()` is the note-off path).
 
-This can be **additive** alongside the existing Phase-1 stopgap note routing in `audio_engine.cpp::OnNoteOn` — gate it behind whether the target slot has an SFZ-loaded instrument bound, rather than ripping out the stopgap as part of this feature. Deleting the stopgap entirely is `instrument-model.md` stage 3's job and has its own dependencies (protocol, UI) that shouldn't block this feature landing.
+This can be **additive** alongside the existing Phase-1 stopgap note routing in `audio_engine.cpp::OnNoteOn` — gate it behind whether the target slot has an SFZ-loaded instrument bound, rather than ripping out the stopgap as part of this feature. Deleting the stopgap entirely is `voice-model.md` stage 3's job and has its own dependencies (protocol, UI) that shouldn't block this feature landing.
 
 ---
 
@@ -152,5 +152,5 @@ No parsing, mapping, filesystem work, allocation, or instrument mutation runs in
 
 - Merging same-sample adjacent regions to fit >32-region instruments (piano-style libraries) — revisit only if a concrete instrument needs it.
 - `off_by` groups that don't collapse to symmetric `choke_group` (§5.1) — note as unsupported until a real file needs it.
-- Multi-slot refcounted instruments and editable zone UI remain with `instrument-model.md` stages 4-7; this browser slice owns one replaceable resident bank.
-- `.wxi` persistence of an SFZ-imported instrument (skip re-parsing on every boot) — trivial once `instrument-model.md` §5's WXCF writer exists; not worth building early.
+- Multi-slot refcounted instruments and editable zone UI remain with `voice-model.md` stages 4-7; this browser slice owns one replaceable resident bank.
+- `.wxv` persistence of an SFZ-imported instrument (skip re-parsing on every boot) — trivial once `voice-model.md` §5's WXCF writer exists; not worth building early.

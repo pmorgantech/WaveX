@@ -70,7 +70,7 @@ edits can be combined. A dirty edit holds section navigation until resolved.
 
 **Insert after** duplicates the selected reference/repeat pair into a new section;
 **Remove** deletes it. Shift exposes **Rename**, **Move up**, **Move down**,
-**Patterns** and **Project**. Project Save copy persists all Songs and Patterns.
+**Patterns** and **Project**. Project Save persists all Songs and Patterns.
 **Play from here**, **Stop** and the **Loop** option control playback. A marker and
 status line show the actual playing Song, section and repeat, independently of
 editor selection. Polling uses retained request results and never retransmits a

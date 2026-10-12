@@ -6,15 +6,21 @@ import pytest
 from test_project_files import _confirmed, _files
 from test_project_files import empty_project as empty_project_fixture  # noqa: F401,E501
 from test_sequencer_tracks import _loop
+from wavex_target import reset_sounds
 
 
 def _poly(esp, scope, **expected):
-    esp.open_menu("Project")
+    esp.open_mode("Sequence", "Tracks")
     esp.page("SELECT", 1)
     esp.wait_state(trackready=1, track=0)
-    esp.key("SHIFT")
-    esp.wait_state(shift=1)
-    esp.softkey("Sound poly" if scope == 0 else "Track poly")
+    if scope == 0:
+        # The Voice's own cap moved to the Voice editor (Stage 7b): selecting
+        # the Track moved the cursor to its Voice, and Shift > Polyphony there
+        # edits the current Voice. The Track override stays on Track setup.
+        esp.open_mode("Voice", "Osc")
+        esp.key("SHIFT")
+        esp.wait_state(shift=1)
+    esp.softkey("Polyphony")
     return esp.wait_state(allocready=1, allocscope=scope, **expected)
 
 
@@ -24,7 +30,7 @@ def test_mono_fallback_policy_undo_and_project_restore(
     esp32, daisy, empty_project, sample_path
 ):
     esp = esp32
-    daisy.reset_samples()
+    reset_sounds(esp32, daisy)
     before = set(daisy.samples())
     daisy.load_sample(1000, sample_path)
     deadline = time.monotonic() + 30
@@ -87,7 +93,7 @@ def test_mono_fallback_policy_undo_and_project_restore(
     name = "HIL Poly " + str(time.time_ns())[-14:]
     _files(esp)
     esp.page("NAME", name)
-    esp.softkey("Save copy")
+    esp.softkey("Save as...")
     esp.wait_state(
         projectready=1,
         projecterror=0,

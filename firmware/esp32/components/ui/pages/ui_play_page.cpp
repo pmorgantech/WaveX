@@ -22,6 +22,18 @@ namespace wavex_ui {
 using namespace wavex_ui::palette;
 
 namespace {
+// The Track's own first Voice, from the binding the Daisy pushed. No Voice
+// (unbound Track or binding not known yet): 0xFF / 0, and nothing is requested.
+void trackFirstVoice(uint8_t track, uint8_t& voice, uint32_t& voice_id) {
+    WaveX::Protocol::TrackBindingMessage binding;
+    voice = 0xFF;
+    voice_id = 0;
+    if (inter_mcu_get_track_binding(track, &binding) &&
+        WaveX::Protocol::IsValidVoiceAddress(binding.pool_slot, binding.voice_id)) {
+        voice = binding.pool_slot;
+        voice_id = binding.voice_id;
+    }
+}
 
 constexpr int kMidiNoteMax = 127;
 const char* const kArpFields[] = {
@@ -71,7 +83,7 @@ constexpr int kBlackW = (kWhiteW * 3) / 5;       // 51
 constexpr int kBlackH = (kKeysH * 3) / 5;
 
 // Piano key fills. Not in the shared palette: they are specific to this
-// instrument, and a piano that is not black-and-white stops reading as one.
+// voice, and a piano that is not black-and-white stops reading as one.
 // Not themed on purpose: a piano keyboard reads as a piano keyboard because
 // its keys are white and black. Tinting these per theme would cost the
 // instant recognition the surface depends on.
@@ -99,7 +111,7 @@ struct ParamSpec {
     uint8_t wire_param;
 };
 
-// Control identities; values come from correlated Instrument readback.
+// Control identities; values come from correlated Voice readback.
 const ParamSpec kParams[static_cast<size_t>(UIPlayPage::Param::kCount)] = {
     {"CUTOFF", WaveX::Protocol::PARAM_FILTER_CUTOFF},
     {"RES", WaveX::Protocol::PARAM_FILTER_RESONANCE},
@@ -149,7 +161,7 @@ void UIPlayPage::onEnter(lv_obj_t* parent) {
     }
     arp_.Reset(currentTrack());
     arp_alive_ = inter_mcu_backend_link_alive();
-    controls_.Reset(currentTrack());
+    resetControls(currentTrack());
     controls_alive_ = inter_mcu_backend_link_alive();
 
     root_ = lv_obj_create(parent);
@@ -168,7 +180,9 @@ void UIPlayPage::onEnter(lv_obj_t* parent) {
     lv_obj_set_style_pad_all(tab_host, 0, LV_PART_MAIN);
     lv_obj_remove_flag(tab_host, LV_OBJ_FLAG_SCROLLABLE);
 
-    tabview_ = tabGroupCreate(tab_host);
+    // No bar: Perform and Arp are separate tabs of Play mode (header strip), and Perform's
+    // Pads/Keys surfaces swap with the softkey. The tabview just holds the three bodies.
+    tabview_ = tabGroupCreate(tab_host, TabBar::Hidden);
     lv_obj_t* t_pads = tabGroupAddTab(tabview_, "Pads");
     keys_tab_ = tabGroupAddTab(tabview_, "Keys");
     keys_built_ = false;
@@ -185,9 +199,22 @@ void UIPlayPage::onEnter(lv_obj_t* parent) {
     // reason latched keys are drawn lit.
     lv_obj_add_event_cb(tabview_, &UIPlayPage::tabChangedCb, LV_EVENT_VALUE_CHANGED, this);
 
+    // Perform shows the surface it last showed; Arp shows the arp body.
+    if (view_ == View::Arp) {
+        tabGroupSetActive(tabview_, kArpIndex, false);
+        buildArp();
+    } else if (s_keys_surface) {
+        tabGroupSetActive(tabview_, kKeysIndex, false);
+        buildKeys(keys_tab_);
+        keys_built_ = true;
+        root_note_ = piano_root_;
+    } else {
+        root_note_ = pad_root_;
+    }
+
     refreshKeys();
     refreshParamLabel();
-    // The binding lives on the Daisy (and may be an SFZ Instrument whose samples
+    // The binding lives on the Daisy (and may be an SFZ Voice whose samples
     // are intentionally absent from the frontend's bare-sample metadata).
     // Request it here and refresh it lightly while the page is open so a Load
     // or Select performed elsewhere cannot leave a stale claim on Play.
@@ -232,6 +259,12 @@ void UIPlayPage::tabChangedCb(lv_event_t* e) {
     auto* self = static_cast<UIPlayPage*>(lv_event_get_user_data(e));
     if (self) {
         self->releaseAll();
+        const uint16_t tab = lv_tabview_get_tab_active(self->tabview_);
+        s_keys_surface = tab == kKeysIndex;
+        if (tab == 0)
+            self->root_note_ = self->pad_root_;
+        else if (tab == 1)
+            self->root_note_ = self->piano_root_;
         if (!self->keys_built_ && lv_tabview_get_tab_active(self->tabview_) == 1) {
             self->buildKeys(self->keys_tab_);
             self->keys_built_ = true;
@@ -542,6 +575,8 @@ void UIPlayPage::setRoot(int root) {
     // were started with.
     releaseAll();
     root_note_ = root;
+    const bool piano = tabview_ && lv_tabview_get_tab_active(tabview_) == 1;
+    (piano ? piano_root_ : pad_root_) = root;
     refreshKeys();
 }
 
@@ -605,14 +640,14 @@ void UIPlayPage::refreshBindingStatus() {
             case WaveX::Protocol::TRACK_BINDING_PATCH:
                 snprintf(state,
                          sizeof(state),
-                         "Track %u: Instrument %.23s bound (playable)",
+                         "Track %u: Voice %.23s bound (playable)",
                          trackDisplayNumber(track),
                          binding.name[0] ? binding.name : "(unnamed)");
                 break;
             case WaveX::Protocol::TRACK_BINDING_LOADING:
                 snprintf(state,
                          sizeof(state),
-                         "Track %u: Instrument %.23s loading",
+                         "Track %u: Voice %.23s loading",
                          trackDisplayNumber(track),
                          binding.name[0] ? binding.name : "");
                 break;
@@ -730,18 +765,32 @@ bool UIPlayPage::parameterReady() const {
             controls_.Ready(static_cast<unsigned>(current_param_), lv_tick_get()));
 }
 
+void UIPlayPage::resetControls(uint8_t track) {
+    uint8_t voice;
+    uint32_t voice_id;
+    trackFirstVoice(track, voice, voice_id);
+    controls_.Reset(track, voice, voice_id);
+}
+
 void UIPlayPage::serviceParameters() {
     const bool alive = inter_mcu_backend_link_alive();
-    if (alive != controls_alive_ || controls_.Track() != currentTrack()) {
-        controls_.Reset(currentTrack());
+    // The knobs read the Track's own first Voice (from its binding), never the
+    // editor cursor; the binding can arrive or change after the Track does.
+    uint8_t voice;
+    uint32_t voice_id;
+    trackFirstVoice(currentTrack(), voice, voice_id);
+    if (alive != controls_alive_ || controls_.Track() != currentTrack() ||
+        controls_.Voice() != voice || controls_.VoiceId() != voice_id) {
+        controls_.Reset(currentTrack(), voice, voice_id);
         controls_alive_ = alive;
     }
+    const bool have_voice = voice_id != 0;
     if (!alive)
         return;
     const auto now = lv_tick_get();
-    WaveX::Protocol::InstEditSyncMessage filter;
-    WaveX::Protocol::InstModSyncMessage envelope;
-    if (inter_mcu_get_instrument_edit(&filter))
+    WaveX::Protocol::VoiceEditSyncMessage filter;
+    WaveX::Protocol::VoiceModSyncMessage envelope;
+    if (inter_mcu_get_voice_edit(&filter))
         controls_.Accept(filter, now);
     if (inter_mcu_get_modulator(&envelope))
         controls_.Accept(envelope, now);
@@ -750,19 +799,21 @@ void UIPlayPage::serviceParameters() {
     // Page-specific request namespace, monotonic across exit/re-entry.
     static uint32_t next_id = 0x504C0000;
     for (unsigned group = 0; group < 2; ++group) {
-        if (!controls_.Due(group, now))
+        if (!have_voice || !controls_.Due(group, now))
             continue;
         if (++next_id == 0)
             ++next_id;
         esp_err_t result;
         if (group == 0) {
-            WaveX::Protocol::InstEditOpMessage request;
-            request.track = currentTrack();
+            WaveX::Protocol::VoiceEditOpMessage request;
+            request.voice = voice;
+            request.voice_id = voice_id;
             request.request_id = next_id;
-            result = inter_mcu_send_instrument_edit(request);
+            result = inter_mcu_send_voice_edit(request);
         } else {
-            WaveX::Protocol::InstModOpMessage request;
-            request.track = currentTrack();
+            WaveX::Protocol::VoiceModOpMessage request;
+            request.voice = voice;
+            request.voice_id = voice_id;
             request.request_id = next_id;
             result = inter_mcu_send_modulator(request);
         }
@@ -871,10 +922,6 @@ PanelPageLeds UIPlayPage::panelLeds() const {
 std::array<Softkey, NUM_SOFTKEYS> UIPlayPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
     if (arpTab()) {
-        keys[0] = {"Pads", [this] {
-                       lv_tabview_set_active(tabview_, 0, LV_ANIM_OFF);
-                       lv_obj_send_event(tabview_, LV_EVENT_VALUE_CHANGED, nullptr);
-                   }};
         keys[1] = {"< Param", [this] { selectParam(-1); }};
         keys[2] = {"Param >", [this] { selectParam(1); }};
         keys[3] = {"Value -",
@@ -892,7 +939,10 @@ std::array<Softkey, NUM_SOFTKEYS> UIPlayPage::getSoftkeys() {
         keys[5].active = arp_.Valid() && arp_.Value(0);
         return keys;
     }
-    keys[0] = {"Back", []() { UINavigator::instance().pop(); }};
+    // Pads <-> Keys: the label names the surface showing, a press shows the other.
+    keys[0] = {s_keys_surface ? "Keys" : "Pads", [this] {
+                   tabGroupSetActive(tabview_, s_keys_surface ? kPadsIndex : kKeysIndex, true);
+               }};
     keys[1] = {"< Param", [this]() { selectParam(-1); }};
     keys[2] = {"Param >", [this]() { selectParam(+1); }};
     // Value -/+ duplicate the encoder deliberately: the encoder is the one part
@@ -941,7 +991,7 @@ void UIPlayPage::onTrackChanged() {
     arp_.Reset(currentTrack());
     readArp();
     refreshArp();
-    controls_.Reset(currentTrack());
+    resetControls(currentTrack());
     serviceParameters();
     // The panel's Track -/+ stepped the shared Track; the binding request is
     // already on the wire, so only the labels need redrawing.
@@ -950,11 +1000,15 @@ void UIPlayPage::onTrackChanged() {
 }
 
 std::shared_ptr<UIPage> createPlayPage() {
-    return std::make_shared<UIPlayPage>();
+    return std::make_shared<UIPlayPage>(UIPlayPage::View::Perform);
+}
+
+std::shared_ptr<UIPage> createArpPage() {
+    return std::make_shared<UIPlayPage>(UIPlayPage::View::Arp);
 }
 
 bool UIPlayPage::arpTab() const {
-    return tabview_ && lv_tabview_get_tab_active(tabview_) == 2;
+    return view_ == View::Arp;
 }
 void UIPlayPage::buildArp() {
     if (arp_built_ || !arp_tab_)
@@ -1021,7 +1075,7 @@ void UIPlayPage::readArp() {
     if (!inter_mcu_backend_link_alive())
         return;
     const auto request = arp_.Request(nextArpId(), true);
-    if (inter_mcu_send_instrument_arp(request) == ESP_OK)
+    if (inter_mcu_send_voice_arp(request) == ESP_OK)
         arp_.Expect(request.request_id);
     arp_read_at_ = lv_tick_get();
 }
@@ -1035,8 +1089,8 @@ void UIPlayPage::serviceArp() {
     }
     if (!alive)
         return;
-    WaveX::Protocol::InstArpSyncMessage received;
-    bool changed = inter_mcu_get_instrument_arp(&received) && arp_.Accept(received);
+    WaveX::Protocol::VoiceArpSyncMessage received;
+    bool changed = inter_mcu_get_voice_arp(&received) && arp_.Accept(received);
     const auto now = lv_tick_get();
     if (arp_.Pending() && now - arp_pending_at_ >= 5000) {
         arp_.Reset(currentTrack());
@@ -1045,7 +1099,7 @@ void UIPlayPage::serviceArp() {
     }
     if (arp_.Ready() && arp_.Dirty()) {
         const auto request = arp_.Request(nextArpId());
-        if (inter_mcu_send_instrument_arp(request) == ESP_OK) {
+        if (inter_mcu_send_voice_arp(request) == ESP_OK) {
             arp_.Sent(request.request_id);
             arp_pending_at_ = arp_read_at_ = now;
             changed = true;
@@ -1059,7 +1113,7 @@ void UIPlayPage::serviceArp() {
 size_t UIPlayPage::consoleState(char* out, size_t cap, size_t len) {
     using namespace WaveX::Debug;
     const auto tab = tabview_ ? lv_tabview_get_tab_active(tabview_) : 0;
-    len = AppendKv(out, cap, len, "tab", kPlayTabs[tab < 3 ? tab : 0]);
+    len = AppendKv(out, cap, len, "view", kPlayTabs[tab < 3 ? tab : 0]);
     len = AppendKvInt(out, cap, len, "arpready", arp_alive_ && arp_.Ready());
     len = AppendKvInt(out, cap, len, "arppending", arp_.Pending());
     len = AppendKvInt(out, cap, len, "arperror", arp_.Snapshot().error);
@@ -1079,12 +1133,12 @@ bool UIPlayPage::consoleCommand(const char* args, char* reply, size_t cap) {
     if (!args)
         return false;
     char tab[16], extra;
-    if (std::sscanf(args, "TAB %15s %c", tab, &extra) == 1) {
-        for (uint8_t i = 0; i < 3; ++i)
-            if (!std::strcmp(tab, kPlayTabs[i])) {
-                lv_tabview_set_active(tabview_, i, LV_ANIM_OFF);
-                lv_obj_send_event(tabview_, LV_EVENT_VALUE_CHANGED, nullptr);
-                std::snprintf(reply, cap, "ok tab=%s", tab);
+    // VIEW Pads|Keys: Perform's two surfaces (the mode's own tabs are the host's TAB).
+    if (std::sscanf(args, "VIEW %15s %c", tab, &extra) == 1) {
+        for (uint8_t i = 0; i < 2; ++i)
+            if (!std::strcmp(tab, kPlayTabs[i]) && !arpTab()) {
+                tabGroupSetActive(tabview_, i, true);
+                std::snprintf(reply, cap, "ok view=%s", tab);
                 return true;
             }
         return false;

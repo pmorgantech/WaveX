@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "inter_mcu.h"
+#include "ui/current_cursor.h"
 #include "ui/current_track.h"
 #include "ui/ui_navigator.h"
 #include "ui/ui_pad_map_page.h"
@@ -27,9 +28,14 @@ uint16_t pixels[1280 * 720];
 uint32_t g_tick = 0, g_flushes = 0;
 bool g_alive = true;
 
-InstZoneSyncMessage g_pad_map;
-InstKeyMapSyncMessage g_key_map;
-InstOpMessage g_last_inst_op;
+VoiceZoneSyncMessage g_pad_map;
+VoiceKeyMapSyncMessage g_key_map;
+VoiceOpMessage g_last_voice_op, g_last_get;
+VoiceKeyMapOpMessage g_last_key_op, g_last_key_get;
+bool g_new_fails = false;
+// The Track binding the cursor follows: Track 0 plays Voice slot 4 (id 44) only.
+constexpr uint8_t kTrackVoice = 4;
+constexpr uint32_t kTrackVoiceId = 44;
 bool g_hold_save = false;
 std::vector<SampleMetadata> g_samples;
 uint16_t g_sample_first = 0;
@@ -68,18 +74,34 @@ class PadMapPageTest : public ::testing::Test {
         g_alive = true;
         g_pad_map = {};
         g_pad_map.loaded = 1;
+        g_pad_map.mode = 1;
+        g_pad_map.revision = 1;
         g_pad_map.editable = 1;
         g_key_map = {};
         g_key_map.loaded = 1;
         g_key_map.revision = 1;
-        g_last_inst_op = {};
+        g_last_voice_op = {};
+        g_last_get = {};
+        g_last_key_op = {};
+        g_last_key_get = {};
+        g_new_fails = false;
         g_hold_save = false;
         g_samples = {{}};
         g_samples[0].sample_id = 1;
         std::snprintf(g_samples[0].name, sizeof(g_samples[0].name), "kick.wav");
         g_sample_first = 0;
         wavex_ui::setCurrentTrack(0);
+        wavex_ui::followCurrentTrack();
     }
+    static void SelectVoice(uint8_t slot, uint32_t id, const char* name) {
+        wavex_ui::CursorObject voice;
+        voice.slot = slot;
+        voice.id = id;
+        std::snprintf(voice.name, sizeof(voice.name), "%s", name);
+        wavex_ui::setCurrentVoice(voice);
+    }
+    // The hint line is the last child of root().
+    std::string Hint() { return lv_label_get_text(lv_obj_get_child(page_->root(), -1)); }
     void TearDown() override {
         if (pushed_)
             Pop();
@@ -100,6 +122,10 @@ class PadMapPageTest : public ::testing::Test {
             lv_timer_handler();
             lv_refr_now(nullptr);
         }
+    }
+    void Save() {
+        page_->getSoftkeys()[4].onPress();  // Actions
+        page_->getSoftkeys()[3].onPress();  // Save copy
     }
     bool Command(const char* command) {
         char out[256];
@@ -125,61 +151,94 @@ class PadMapPageTest : public ::testing::Test {
 bool inter_mcu_backend_link_alive() {
     return g_alive;
 }
-esp_err_t inter_mcu_send_instrument_edit(const InstOpMessage& r) {
-    if (r.op != INST_OP_GET_PAD_MAP)
-        g_last_inst_op = r;
+bool inter_mcu_get_track_binding(uint8_t track, TrackBindingMessage* out) {
+    *out = TrackBindingMessage{};
+    out->track = track;
+    out->preset_slot = 2;
+    out->preset_id = 200;
+    out->pool_slot = kTrackVoice;
+    out->voice_id = kTrackVoiceId;
+    std::snprintf(out->voice_name, sizeof(out->voice_name), "TrackVoice");
+    out->ref_count = 1;
+    out->ref_voices[0] = kTrackVoice;
+    return true;
+}
+esp_err_t inter_mcu_send_voice_edit(const VoiceOpMessage& r) {
+    if (r.op != VOICE_OP_GET_PAD_MAP)
+        g_last_voice_op = r;
+    else
+        g_last_get = r;
     switch (r.op) {
-        case INST_OP_GET_PAD_MAP:
+        case VOICE_OP_GET_PAD_MAP:
             g_pad_map.request_id = r.request_id;
-            g_pad_map.track = r.slot;
+            g_pad_map.voice = r.slot;
+            g_pad_map.voice_id = r.voice_id;
             break;
-        case INST_OP_SET_PAD_SAMPLE:
+        case VOICE_OP_SET_PAD_SAMPLE:
+            ++g_pad_map.revision;
             g_pad_map.pads[r.pad_index].sample_id = r.pad_sample_id;
             g_pad_map.pads[r.pad_index].choke_group = r.pad_choke;
             g_pad_map.completed_request_id = r.request_id;
             g_pad_map.request_id = r.request_id;
-            g_pad_map.error = INST_ERROR_NONE;
+            g_pad_map.error = VOICE_ERROR_NONE;
             break;
-        case INST_OP_NEW:
-        case INST_OP_NEW_KEYBOARD:
-        case INST_OP_SAVE:
-            if (r.op == INST_OP_SAVE && g_hold_save) {
+        case VOICE_OP_SET_MAP_MODE:
+            g_pad_map.mode = g_key_map.mode = r.reserved;
+            ++g_pad_map.revision;
+            ++g_key_map.revision;
+            g_pad_map.completed_request_id = g_key_map.completed_request_id = r.request_id;
+            break;
+        case VOICE_OP_NEW:
+        case VOICE_OP_NEW_KEYBOARD:
+            // The reply names the NEW Voice (or none on failure), not the old one.
+            g_pad_map.voice = g_new_fails ? 0xFF : 7;
+            g_pad_map.voice_id = g_new_fails ? 0 : 700;
+            g_pad_map.error = g_new_fails ? VOICE_ERROR_BUSY : VOICE_ERROR_NONE;
+            std::snprintf(g_pad_map.name, sizeof(g_pad_map.name), "%.23s", r.path);
+            g_pad_map.completed_request_id = r.request_id;
+            g_pad_map.request_id = r.request_id;
+            break;
+        case VOICE_OP_SAVE:
+            if (r.op == VOICE_OP_SAVE && g_hold_save) {
                 g_pad_map.busy = 1;
                 break;
             }
             [[fallthrough]];
-        case INST_OP_SET_NAME:
+        case VOICE_OP_SET_NAME:
             g_pad_map.loaded = 1;
             g_pad_map.editable = 1;
             std::snprintf(g_pad_map.name, sizeof(g_pad_map.name), "%.23s", r.path);
             g_pad_map.completed_request_id = r.request_id;
             g_pad_map.request_id = r.request_id;
-            g_pad_map.error = INST_ERROR_NONE;
+            g_pad_map.error = VOICE_ERROR_NONE;
             break;
         default:
             break;
     }
     return ESP_OK;
 }
-bool inter_mcu_get_instrument_map(InstZoneSyncMessage* out) {
+bool inter_mcu_get_voice_map(VoiceZoneSyncMessage* out) {
     if (!g_pad_map.request_id)
         return false;
     *out = g_pad_map;
     return true;
 }
-esp_err_t inter_mcu_send_key_map(const InstKeyMapOpMessage& r) {
+esp_err_t inter_mcu_send_key_map(const VoiceKeyMapOpMessage& r) {
+    (r.op == KEY_MAP_GET ? g_last_key_get : g_last_key_op) = r;
     if (r.op == KEY_MAP_GET) {
         g_key_map.request_id = r.request_id;
-        g_key_map.track = r.track;
+        g_key_map.voice = r.voice;
+        g_key_map.voice_id = r.voice_id;
     } else {
+        ++g_key_map.revision;
         g_key_map.zones[r.zone] = r.value;
         g_key_map.completed_request_id = r.request_id;
         g_key_map.request_id = r.request_id;
-        g_key_map.error = INST_ERROR_NONE;
+        g_key_map.error = VOICE_ERROR_NONE;
     }
     return ESP_OK;
 }
-bool inter_mcu_get_key_map(InstKeyMapSyncMessage* out) {
+bool inter_mcu_get_key_map(VoiceKeyMapSyncMessage* out) {
     if (!g_key_map.request_id)
         return false;
     *out = g_key_map;
@@ -218,9 +277,10 @@ esp_err_t inter_mcu_send_note_off_track(uint8_t, uint8_t) {
     return ESP_OK;
 }
 namespace wavex_ui {
-std::shared_ptr<UIPage> createSampleProcessPage(uint8_t, uint8_t, uint8_t) {
+std::shared_ptr<UIPage> createSampleProcessPage(uint8_t, uint32_t, uint8_t) {
     return nullptr;
 }
+void setSampleProcessZone(uint8_t) {}
 std::shared_ptr<UIPage> createPadSoundPage(uint8_t) {
     return nullptr;  // never pressed in this test; only the symbol must link
 }
@@ -267,7 +327,7 @@ TEST_F(PadMapPageTest, AssignAndChokeStepperUpdateTheSelectedPad) {
     EXPECT_EQ(FieldInt(State(), "kitsample"), 1);
     EXPECT_EQ(FieldInt(State(), "kitchoke"), 0);
 
-    page_->getSoftkeys()[3].onPress();  // Choke +
+    ASSERT_TRUE(Command("CHOKE 1"));
     Advance();
     EXPECT_EQ(FieldInt(State(), "kitchoke"), 1);
 }
@@ -287,54 +347,54 @@ TEST_F(PadMapPageTest, UnchangedSnapshotsDoNotRedrawAndExitDeletesTimer) {
 TEST_F(PadMapPageTest, SaveNameSheetDefaultsToPlainAndCanIncludeSamples) {
     Push(false);
     Advance();
-    page_->getSoftkeys()[4].onPress();
+    Save();
     EXPECT_EQ(page_->getSoftkeys()[2].label, "WAVs: Off");
     ASSERT_TRUE(Command("NAME Plain Kit"));
     page_->getSoftkeys()[1].onPress();
     Advance();
-    EXPECT_EQ(g_last_inst_op.op, INST_OP_SAVE);
-    EXPECT_EQ(g_last_inst_op.flags, 0);
+    EXPECT_EQ(g_last_voice_op.op, VOICE_OP_SAVE);
+    EXPECT_EQ(g_last_voice_op.flags, 0);
 
-    page_->getSoftkeys()[4].onPress();
+    Save();
     EXPECT_EQ(page_->getSoftkeys()[2].label, "WAVs: Off");
     page_->getSoftkeys()[2].onPress();
     EXPECT_EQ(page_->getSoftkeys()[2].label, "WAVs: On");
     ASSERT_TRUE(Command("NAME Portable Kit"));
     page_->getSoftkeys()[1].onPress();
     Advance();
-    EXPECT_EQ(g_last_inst_op.op, INST_OP_SAVE);
-    EXPECT_EQ(g_last_inst_op.flags, INST_OP_FLAG_WITH_SAMPLES);
-    EXPECT_STREQ(g_last_inst_op.path, "Portable Kit");
+    EXPECT_EQ(g_last_voice_op.op, VOICE_OP_SAVE);
+    EXPECT_EQ(g_last_voice_op.flags, VOICE_OP_FLAG_WITH_SAMPLES);
+    EXPECT_STREQ(g_last_voice_op.path, "Portable Kit");
 }
 
 TEST_F(PadMapPageTest, SaveWithSamplesRemainsPendingDuringConfirmedBackendWork) {
     Push(false);
     Advance();
     g_hold_save = true;
-    page_->getSoftkeys()[4].onPress();
+    Save();
     page_->getSoftkeys()[2].onPress();
     page_->getSoftkeys()[1].onPress();
     Advance(120);  // six seconds, longer than the ordinary edit timeout
     EXPECT_FALSE(page_->getSoftkeys()[4].enabled);
-    EXPECT_EQ(g_last_inst_op.flags, INST_OP_FLAG_WITH_SAMPLES);
+    EXPECT_EQ(g_last_voice_op.flags, VOICE_OP_FLAG_WITH_SAMPLES);
 
     g_pad_map.busy = 0;
-    g_pad_map.completed_request_id = g_last_inst_op.request_id;
+    g_pad_map.completed_request_id = g_last_voice_op.request_id;
     Advance();
     EXPECT_TRUE(page_->getSoftkeys()[4].enabled);
 }
 
-TEST_F(PadMapPageTest, KeyMapCanRequestPortableInstrumentSave) {
+TEST_F(PadMapPageTest, KeyMapCanRequestPortableVoiceSave) {
     Push(true);
     Advance();
-    page_->getSoftkeys()[4].onPress();
+    Save();
     EXPECT_EQ(page_->getSoftkeys()[2].label, "WAVs: Off");
     page_->getSoftkeys()[2].onPress();
     ASSERT_TRUE(Command("NAME Portable Keys"));
     page_->getSoftkeys()[1].onPress();
-    EXPECT_EQ(g_last_inst_op.op, INST_OP_SAVE);
-    EXPECT_EQ(g_last_inst_op.flags, INST_OP_FLAG_WITH_SAMPLES);
-    EXPECT_STREQ(g_last_inst_op.path, "Portable Keys");
+    EXPECT_EQ(g_last_voice_op.op, VOICE_OP_SAVE);
+    EXPECT_EQ(g_last_voice_op.flags, VOICE_OP_FLAG_WITH_SAMPLES);
+    EXPECT_STREQ(g_last_voice_op.path, "Portable Keys");
 }
 
 // Key Map: 8 zone-row cards + the ZONE MAP panel + the two ZONES header
@@ -384,4 +444,245 @@ TEST_F(PadMapPageTest, KeyMapFieldEditsStayDirtyUntilAppliedWithoutRebuilding) {
 void inter_mcu_retire_notes(WaveX::Comm::NoteSource) {}
 esp_err_t inter_mcu_audition_note(uint8_t, uint8_t, uint8_t, WaveX::Comm::NoteSource) {
     return ESP_OK;
+}
+
+TEST_F(PadMapPageTest, MultipleSelectionUsesTapOrderAndWaitsForEachConfirmation) {
+    g_samples.resize(2);
+    g_samples[1].sample_id = 7;
+    std::snprintf(g_samples[1].name, sizeof(g_samples[1].name), "snare.wav");
+    Push(false);
+    Advance();
+    page_->getSoftkeys()[1].onPress();
+    Advance();
+    ASSERT_EQ(page_->getSoftkeys()[3].label, "Multiple");
+    page_->getSoftkeys()[3].onPress();
+    ASSERT_TRUE(Command("CHOOSE 2"));
+    ASSERT_TRUE(Command("CHOOSE 1"));
+    EXPECT_EQ(FieldInt(State(), "mapselected"), 2);
+    page_->getSoftkeys()[5].onPress();
+    EXPECT_EQ(g_last_voice_op.pad_sample_id, 7);
+    EXPECT_EQ(g_last_voice_op.pad_index, 0);
+    EXPECT_FALSE(page_->getSoftkeys()[1].enabled);
+    Advance();
+    EXPECT_EQ(FieldInt(State(), "mapassigned"), 2);
+    EXPECT_EQ(g_pad_map.pads[0].sample_id, 7);
+    EXPECT_EQ(g_pad_map.pads[1].sample_id, 1);
+    EXPECT_EQ(g_last_voice_op.pad_index, 1);
+    EXPECT_EQ(FieldInt(State(), "mapbatch"), 2);
+}
+TEST_F(PadMapPageTest, ModeConfirmationCancelsWithoutMutationAndRebuildsOnConfirmedResult) {
+    Push(false);
+    Advance();
+    page_->getSoftkeys()[5].onPress();
+    EXPECT_EQ(FieldInt(State(), "kitview"), 4);
+    page_->getSoftkeys()[0].onPress();
+    EXPECT_EQ(g_last_voice_op.request_id, 0u);
+    EXPECT_STREQ(page_->name(), "Pad Map");
+    page_->getSoftkeys()[5].onPress();
+    page_->getSoftkeys()[1].onPress();
+    EXPECT_EQ(g_last_voice_op.op, VOICE_OP_SET_MAP_MODE);
+    EXPECT_EQ(g_last_voice_op.revision, 1u);
+    Advance();
+    EXPECT_STREQ(page_->name(), "Key Map");
+    EXPECT_EQ(FieldInt(State(), "keyready"), 1);
+    g_flushes = 0;
+    Advance();
+    EXPECT_EQ(g_flushes, 0u);
+}
+
+TEST_F(PadMapPageTest, StopBatchConfirmsOnlyTheAdmittedPadAndSkipsTheRest) {
+    g_samples.resize(2);
+    g_samples[1].sample_id = 7;
+    Push(false);
+    Advance();
+    page_->getSoftkeys()[1].onPress();
+    Advance();
+    page_->getSoftkeys()[3].onPress();
+    ASSERT_TRUE(Command("CHOOSE 1"));
+    ASSERT_TRUE(Command("CHOOSE 2"));
+    page_->getSoftkeys()[5].onPress();
+    ASSERT_EQ(page_->getSoftkeys()[0].label, "Stop batch");
+    page_->getSoftkeys()[0].onPress();
+    Advance();
+    EXPECT_EQ(FieldInt(State(), "mapassigned"), 1);
+    EXPECT_EQ(FieldInt(State(), "mapbatch"), 4);
+    EXPECT_EQ(g_pad_map.pads[0].sample_id, 1);
+    EXPECT_EQ(g_pad_map.pads[1].sample_id, 0);
+    EXPECT_TRUE(page_->getSoftkeys()[1].enabled);
+}
+TEST_F(PadMapPageTest, PickerRetainsOrderedSelectionAcrossPagesAndCancelDoesNotAssign) {
+    g_samples.resize(9);
+    for (uint16_t i = 0; i < 9; ++i)
+        g_samples[i].sample_id = i + 1;
+    Push(false);
+    Advance();
+    page_->getSoftkeys()[1].onPress();
+    Advance();
+    page_->getSoftkeys()[3].onPress();
+    ASSERT_TRUE(Command("CHOOSE 1"));
+    page_->getSoftkeys()[2].onPress();
+    Advance();
+    ASSERT_TRUE(Command("CHOOSE 1"));
+    EXPECT_EQ(FieldInt(State(), "mapselected"), 2);
+    page_->getSoftkeys()[1].onPress();
+    Advance();
+    EXPECT_EQ(FieldInt(State(), "mapselected"), 2);
+    page_->getSoftkeys()[0].onPress();
+    EXPECT_EQ(g_last_voice_op.request_id, 0u);
+    EXPECT_EQ(g_pad_map.pads[0].sample_id, 0);
+}
+
+// The Voice editors address the cursor Voice, not the Track: an unassigned Voice
+// (slot 9, id 77; Track 1 plays slot 4 only) is fully editable.
+TEST_F(PadMapPageTest, PadMapAddressesAnUnassignedCursorVoiceAndShowsTheHint) {
+    SelectVoice(9, 77, "Orphan");
+    std::snprintf(g_pad_map.name, sizeof(g_pad_map.name), "Orphan");
+    Push(false);
+    Advance();
+    EXPECT_EQ(g_last_get.slot, 9);
+    EXPECT_EQ(g_last_get.voice_id, 77u);
+    EXPECT_EQ(Hint(), "Not on Track 1 - notes play Track 1's Preset");
+    EXPECT_STREQ(page_->contextLine(), "Voice 10 / Orphan");
+
+    // No first-layer gating: Choose sample, Actions and Mode are all enabled.
+    EXPECT_TRUE(page_->getSoftkeys()[1].enabled);
+    EXPECT_TRUE(page_->getSoftkeys()[4].enabled);
+    page_->getSoftkeys()[1].onPress();
+    Advance();
+    ASSERT_TRUE(Command("CHOOSE 1"));
+    Advance();
+    EXPECT_EQ(g_last_voice_op.op, VOICE_OP_SET_PAD_SAMPLE);
+    EXPECT_EQ(g_last_voice_op.slot, 9);
+    EXPECT_EQ(g_last_voice_op.voice_id, 77u);
+    EXPECT_EQ(g_last_voice_op.revision, 1u);
+
+    // Save and Rename require the revision too.
+    g_pad_map.name[0] = 'K';
+    Save();
+    ASSERT_TRUE(Command("NAME Copy"));
+    page_->getSoftkeys()[1].onPress();
+    Advance();
+    EXPECT_EQ(g_last_voice_op.op, VOICE_OP_SAVE);
+    EXPECT_EQ(g_last_voice_op.slot, 9);
+    EXPECT_EQ(g_last_voice_op.voice_id, 77u);
+    EXPECT_EQ(g_last_voice_op.revision, g_pad_map.revision);
+}
+
+TEST_F(PadMapPageTest, NoHintWhenTheCursorVoiceIsOnTheTrack) {
+    SelectVoice(kTrackVoice, kTrackVoiceId, "TrackVoice");
+    Push(false);
+    Advance();
+    EXPECT_EQ(g_last_get.slot, kTrackVoice);
+    EXPECT_EQ(Hint().find("Not on Track"), std::string::npos);
+}
+
+TEST_F(PadMapPageTest, KeyMapAddressesAnUnassignedCursorVoice) {
+    SelectVoice(9, 77, "Orphan");
+    Push(true);
+    Advance();
+    EXPECT_EQ(g_last_key_get.voice, 9);
+    EXPECT_EQ(g_last_key_get.voice_id, 77u);
+    EXPECT_TRUE(page_->getSoftkeys()[1].enabled);
+    page_->getSoftkeys()[1].onPress();
+    Advance();
+    ASSERT_TRUE(Command("CHOOSE 1"));
+    Advance();
+    EXPECT_EQ(g_last_key_op.op, KEY_MAP_ASSIGN);
+    EXPECT_EQ(g_last_key_op.voice, 9);
+    EXPECT_EQ(g_last_key_op.voice_id, 77u);
+    EXPECT_NE(g_last_key_op.revision, 0u);
+    EXPECT_EQ(Hint(), "Not on Track 1 - notes play Track 1's Preset");
+}
+
+TEST_F(PadMapPageTest, StaleReplyForAnotherVoiceIsIgnoredAndCursorMoveReReads) {
+    SelectVoice(9, 77, "Orphan");
+    Push(false);
+    Advance();
+    // The same slot now holds another Voice: the page must not adopt its map.
+    g_pad_map.voice_id = 78;
+    g_pad_map.pads[0].sample_id = 55;
+    Advance(2);
+    EXPECT_NE(FieldInt(State(), "kitsample"), 55);
+    // Moving the cursor re-addresses the reads.
+    SelectVoice(11, 111, "Next");
+    Advance();
+    EXPECT_EQ(g_last_get.slot, 11);
+    EXPECT_EQ(g_last_get.voice_id, 111u);
+}
+
+TEST_F(PadMapPageTest, NoCursorVoiceShowsNoVoiceSelectedAndSendsNothing) {
+    wavex_ui::clearCurrentVoice();
+    Push(false);
+    Advance();
+    EXPECT_EQ(g_last_get.request_id, 0u);
+    EXPECT_EQ(Hint().find("No Voice selected"), 0u);
+    EXPECT_FALSE(page_->getSoftkeys()[1].enabled);  // Choose sample
+    EXPECT_TRUE(page_->getSoftkeys()[4].enabled);   // Actions: New is Track-addressed
+}
+
+// With no cursor Voice there is nothing to convert, but the hint promises that Use Pads /
+// Use Keys switches mode so that Actions > New kit is reachable from either view.
+TEST_F(PadMapPageTest, NoCursorVoiceStillSwitchesBetweenPadsAndKeys) {
+    wavex_ui::clearCurrentVoice();
+    Push(true);
+    Advance();
+    ASSERT_EQ(page_->getSoftkeys()[5].label, "Use Pads");
+    EXPECT_TRUE(page_->getSoftkeys()[5].enabled);
+    page_->getSoftkeys()[5].onPress();
+    Advance();
+    EXPECT_EQ(page_->getSoftkeys()[5].label, "Use Keys");
+    EXPECT_EQ(page_->getSoftkeys()[0].label, "Pads");
+    EXPECT_EQ(g_last_get.request_id, 0u);          // still nothing to read
+    EXPECT_TRUE(page_->getSoftkeys()[4].enabled);  // Actions > New kit
+}
+
+TEST_F(PadMapPageTest, NewReplyMovesTheCursorToTheNewVoice) {
+    SelectVoice(9, 77, "Orphan");
+    Push(false);
+    Advance();
+    page_->getSoftkeys()[4].onPress();  // Actions
+    page_->getSoftkeys()[1].onPress();  // New kit -> confirm
+    page_->getSoftkeys()[1].onPress();  // Confirm -> name sheet
+    ASSERT_TRUE(Command("NAME Fresh"));
+    page_->getSoftkeys()[1].onPress();
+    EXPECT_EQ(g_last_voice_op.op, VOICE_OP_NEW);
+    EXPECT_EQ(g_last_voice_op.slot, 0);  // Track-addressed
+    EXPECT_EQ(g_last_voice_op.voice_id, 0u);
+    Advance();
+    EXPECT_EQ(wavex_ui::getCurrentVoice().slot, 7);
+    EXPECT_EQ(wavex_ui::getCurrentVoice().id, 700u);
+    EXPECT_STREQ(wavex_ui::getCurrentVoice().name, "Fresh");
+    EXPECT_EQ(g_last_get.slot, 7);
+    EXPECT_EQ(g_last_get.voice_id, 700u);
+}
+
+TEST_F(PadMapPageTest, FailedNewLeavesTheCursorOnTheOldVoice) {
+    SelectVoice(9, 77, "Orphan");
+    g_new_fails = true;
+    Push(false);
+    Advance();
+    page_->getSoftkeys()[4].onPress();
+    page_->getSoftkeys()[1].onPress();
+    page_->getSoftkeys()[1].onPress();
+    ASSERT_TRUE(Command("NAME Fresh"));
+    page_->getSoftkeys()[1].onPress();
+    Advance();
+    EXPECT_EQ(wavex_ui::getCurrentVoice().slot, 9);
+    EXPECT_EQ(wavex_ui::getCurrentVoice().id, 77u);
+}
+
+// Back is the BACK key and the header icon, never a softkey (Voice/Preset decision 18).
+// Slot 0 is the Pads / Keys map-type toggle (it was the header's mode chips).
+TEST_F(PadMapPageTest, SlotZeroIsThePadsKeysToggleNotBack) {
+    for (bool keyboard: {false, true}) {
+        Push(keyboard);
+        Advance();
+        const auto keys = page_->getSoftkeys();
+        EXPECT_EQ(keys[0].label, keyboard ? "Keys" : "Pads");
+        for (const auto& key: keys)
+            EXPECT_NE(key.label, "Back");
+        for (const auto& key: page_->getShiftedSoftkeys())
+            EXPECT_NE(key.label, "Back");
+        Pop();
+    }
 }

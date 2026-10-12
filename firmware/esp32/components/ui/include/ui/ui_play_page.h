@@ -6,6 +6,7 @@
 #include "components/encoder_strip.h"
 #include "components/ui_value_tile.h"
 #include "play_controls_model.h"
+#include "spi_protocol/protocol.h"
 #include "ui_page.h"
 
 #include <array>
@@ -63,6 +64,14 @@ class UIPlayPage : public UIPage {
     static constexpr int kPadCols = 4;
     static constexpr int kPadCount = kPadRows * kPadCols;
 
+    /// Play mode has two tabs over this page: Perform (pads or keys, with the Pads/Keys
+    /// softkey) and Arp.
+    enum class View : uint8_t { Perform, Arp };
+    explicit UIPlayPage(View view = View::Perform) : view_(view) {}
+
+    /// Perform opens on the surface it last showed. Survives the tab being rebuilt.
+    static void setRememberedKeysSurface(bool keys) { s_keys_surface = keys; }
+
     const char* name() const override { return "Play"; }
     void onEnter(lv_obj_t* parent) override;
     const char* contextLine() const override { return context_line_; }
@@ -79,6 +88,10 @@ class UIPlayPage : public UIPage {
     std::array<Softkey, NUM_SOFTKEYS> getShiftedSoftkeys() override;
 
    private:
+    static constexpr uint32_t kPadsIndex = 0, kKeysIndex = 1, kArpIndex = 2;
+    // The surface Perform showed last, kept across tab switches (the page is rebuilt).
+    static inline bool s_keys_surface = false;
+    const View view_;
     ArpModel arp_;
     ValueTile arp_tiles_[8]{};
     lv_obj_t* arp_tab_ = nullptr;
@@ -141,6 +154,7 @@ class UIPlayPage : public UIPage {
     void serviceParameters();
     bool parameterReady() const;
     PlayControlsModel controls_;
+    void resetControls(uint8_t track);
     bool controls_alive_ = false;
     uint32_t binding_requested_at_ = 0;
     void refreshParamLabel();
@@ -171,11 +185,19 @@ class UIPlayPage : public UIPage {
     uint16_t param_value_[static_cast<size_t>(Param::kCount)] = {0};
     Param current_param_ = Param::Cutoff;
 
-    int root_note_ = 60;  // C4, scientific pitch notation
+    /// The pad grid starts on the first GM kit pad so a kit Voice sounds as
+    /// soon as the page opens; the piano keeps its own root at C4 (scientific
+    /// pitch notation). `root_note_` is the one for the active surface.
+    static constexpr int kPadRootDefault = WaveX::Protocol::VOICE_PAD_FIRST_NOTE;
+    static constexpr int kPianoRootDefault = 60;
+    int pad_root_ = kPadRootDefault;
+    int piano_root_ = kPianoRootDefault;
+    int root_note_ = kPadRootDefault;
     uint8_t velocity_ = 100;
     bool latch_ = false;
 };
 
-std::shared_ptr<UIPage> createPlayPage();
+std::shared_ptr<UIPage> createPlayPage();  ///< Play -> Perform
+std::shared_ptr<UIPage> createArpPage();   ///< Play -> Arp
 
 }  // namespace wavex_ui

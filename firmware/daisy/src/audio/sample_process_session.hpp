@@ -20,7 +20,7 @@ class SampleProcessSession {
         changed_ = false;
         return changed;
     }
-    uint8_t ChangedTrack() const { return changed_track_; }
+    uint8_t ChangedVoice() const { return changed_voice_; }
     uint16_t ChangedSample() const { return changed_sample_; }
     bool ReplyPending() const { return pending_; }
     void ReplySent() { pending_ = false; }
@@ -51,8 +51,8 @@ class SampleProcessSession {
             return;
         }
         SampleEditBinding before;
-        if (!bindings_.read(r.track, r.oscillator, r.zone, before) ||
-            before.revision != r.revision || before.zone.sample_id != r.sample_id) {
+        if (!bindings_.read(r.voice, r.voice_id, r.zone, before) || before.revision != r.revision ||
+            before.zone.sample_id != r.sample_id) {
             Complete(r, SAMPLE_PROCESS_STALE);
             Refresh();
             return;
@@ -66,7 +66,7 @@ class SampleProcessSession {
         if (r.op == SAMPLE_PROCESS_UNDO) {
             if (!CanUndo(r, before) ||
                 !bindings_.replace(
-                    *pool_, r.track, r.oscillator, r.zone, before, undo_before_.zone, true)) {
+                    *pool_, r.voice, r.voice_id, r.zone, before, undo_before_.zone, true)) {
                 Complete(r, SAMPLE_PROCESS_STALE);
             } else {
                 MarkChanged(r, undo_before_.zone.sample_id);
@@ -163,7 +163,7 @@ class SampleProcessSession {
             if (undo_source_) {
                 SampleEditBinding current;
                 if (!bindings_.read(
-                        undo_target_.track, undo_target_.oscillator, undo_target_.zone, current) ||
+                        undo_target_.voice, undo_target_.voice_id, undo_target_.zone, current) ||
                     current.epoch != undo_before_.epoch || current.zone.sample_id != undo_result_)
                     ClearUndo();
             }
@@ -215,8 +215,8 @@ class SampleProcessSession {
             replacement.loop_end = 0;
         replacement.loop_mode = ZONE_LOOP_INHERIT;
         if (!bindings_.replace(*pool_,
-                               request_.track,
-                               request_.oscillator,
+                               request_.voice,
+                               request_.voice_id,
                                request_.zone,
                                before_,
                                replacement,
@@ -240,7 +240,7 @@ class SampleProcessSession {
    private:
     static bool SameTarget(const Protocol::SampleProcessOpMessage& a,
                            const Protocol::SampleProcessOpMessage& b) {
-        return a.track == b.track && a.oscillator == b.oscillator && a.zone == b.zone;
+        return a.voice == b.voice && a.voice_id == b.voice_id && a.zone == b.zone;
     }
     bool CanUndo(const Protocol::SampleProcessOpMessage& r,
                  const SampleEditBinding& current) const {
@@ -272,7 +272,7 @@ class SampleProcessSession {
     }
     void MarkChanged(const Protocol::SampleProcessOpMessage& r, uint16_t sample) {
         changed_ = true;
-        changed_track_ = r.track;
+        changed_voice_ = r.voice;
         changed_sample_ = sample;
     }
     void Complete(const Protocol::SampleProcessOpMessage& r, uint8_t error) {
@@ -290,8 +290,8 @@ class SampleProcessSession {
     }
     void Refresh() {
         status_.request_id = query_.request_id;
-        status_.track = query_.track;
-        status_.oscillator = query_.oscillator;
+        status_.voice = query_.voice;
+        status_.voice_id = query_.voice_id;
         status_.zone = query_.zone;
         status_.active_request_id = active_;
         status_.busy = Busy();
@@ -299,7 +299,7 @@ class SampleProcessSession {
             Busy() ? (Saving() ? Storage::EditedSampleWriter().Progress() : render_.Progress())
                    : 100;
         SampleEditBinding current;
-        const bool valid = bindings_.read(query_.track, query_.oscillator, query_.zone, current);
+        const bool valid = bindings_.read(query_.voice, query_.voice_id, query_.zone, current);
         status_.sample_id = valid ? current.zone.sample_id : 0;
         status_.revision = valid ? current.revision : 0;
         status_.undo = valid && CanUndo(query_, current);
@@ -317,7 +317,7 @@ class SampleProcessSession {
     uint32_t active_ = 0;
     uint16_t candidate_ = 0, source_lease_ = 0, undo_source_ = 0, undo_result_ = 0,
              changed_sample_ = 0;
-    uint8_t changed_track_ = 0;
+    uint8_t changed_voice_ = 0;
     bool pending_ = false, changed_ = false;
 };
 }  // namespace WaveX::AudioEngine

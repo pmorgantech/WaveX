@@ -1,11 +1,14 @@
 """Scene ownership and quantized recall through the real UI/UART.
 
-Replaces the unsaved bench Project; does not write or overwrite card files.
+Scenes are Mixer snapshots on Play -> Mixer (Shift row: Store, Recall,
+Slot -, Slot +, Clear). Replaces the unsaved bench Project; does not write
+or overwrite card files.
 Listening, physical controls, power recovery and the full capacity gate are
 separate acceptance checks in HV-040.
 """
 
 import struct
+import time
 
 import pytest
 from test_project_files import _track
@@ -13,13 +16,51 @@ from test_project_files import empty_project as project_fixture  # noqa: F401
 from test_stereo_channels import _project_mix
 
 
-def _scenes(esp):
-    esp.home()
-    esp.wait_state(page="Main_Menu", shift=0)
-    esp.key("SHIFT")
-    esp.wait_state(shift=1)
-    esp.softkey("Scenes")
-    return esp.wait_state(page="Scenes", sceneready=1)
+def _scenes(esp, slot=1):
+    """Play > Mixer with Scene `slot` chosen; returns its STATE."""
+    esp.perform()
+    esp.wait_state(mode="Play", tab="Perform", shift=0)
+    esp.open_mode("Play", "Mixer")
+    esp.page("SCENE", slot)
+    return esp.wait_state(sceneready=1, scene=slot)
+
+
+def _mixer(esp, track=1):
+    """Play > Mixer on Track `track` (the Project mixer controls)."""
+    esp.open_mode("Play", "Mixer")
+    esp.page("SELECT", track)
+    esp.wait_state(mixready=1, mixtrack=track)
+
+
+def _used(slot, want=True):
+    """sceneused is a bitmask of the occupied Scene slots (bit 0 = slot 1)."""
+    bit = 1 << (slot - 1)
+    return lambda have: bool(int(have) & bit) == want
+
+
+def _wait_key(esp, label, timeout=5.0):
+    """Waits for the softkey row to show `label` (rows rebuild late)."""
+    deadline = time.monotonic() + timeout
+    while label not in esp.softkeys():
+        assert time.monotonic() < deadline, (label, esp.softkeys())
+        time.sleep(0.1)
+
+
+def _shifted(esp, label):
+    """Taps `label` on the Shift row, leaving Shift off afterwards.
+
+    A tap on the Shift row drops Shift by itself, so the row an armed Store /
+    Clear then asks to confirm on ("Confirm store") needs Shift pressed again.
+    """
+    if esp.state()["shift"] != "1":
+        esp.key("SHIFT")
+        esp.wait_state(shift=1)
+    _wait_key(esp, label)
+    esp.softkey(label)
+    time.sleep(0.4)
+    if esp.state()["shift"] == "1":
+        esp.key("SHIFT")
+    esp.wait_state(shift=0)
 
 
 def _transport(daisy, command, tempo=12000):
@@ -29,35 +70,61 @@ def _transport(daisy, command, tempo=12000):
 @pytest.mark.both
 def test_recall_restores_mix_and_stop_cancels(esp32, daisy, empty_project):
     esp = esp32
-    _track(esp, 1)
+    _mixer(esp)
     _project_mix(esp, "LEVEL", 5400)
     _project_mix(esp, "PAN", 16384)
     _project_mix(esp, "MUTE", 1)
-    _scenes(esp)
-    esp.page("NAME", "Scene HIL")
-    esp.softkey("Store mix")
-    esp.wait_state(sceneready=1, sceneused=1, sceneerror=0)
-    _track(esp, 1)
+    occupied = _used(1)(_scenes(esp)["sceneused"])
+    esp.page("SCENESTORE")
+    if occupied:  # an occupied slot needs a second press, as on the panel
+        esp.wait_state(sceneready=1, sceneerror=0)
+        esp.page("SCENESTORE")
+    esp.wait_state(sceneready=1, sceneused=_used(1), sceneerror=0)
+    _mixer(esp)
     _project_mix(esp, "LEVEL", 6000)
     _project_mix(esp, "PAN", 32768)
     _project_mix(esp, "MUTE", 0)
     _scenes(esp)
-    esp.softkey("Recall")
+    esp.page("SCENERECALL")
     esp.wait_state(sceneready=1, sceneactive=0, sceneerror=0)
     _track(esp, 1, mixgain=5400, mixpan=16384, mixmute=1)
+    _mixer(esp)
     _project_mix(esp, "LEVEL", 5900)
     _scenes(esp)
     esp.wait_state(sceneactive=255)
     _transport(daisy, 1, 3000)
-    esp.softkey("Recall")
+    esp.page("SCENERECALL")
     esp.wait_state(scenebusy=1, scenequeued=0)
     _transport(daisy, 0, 3000)
     esp.wait_state(sceneready=1, scenequeued=255, sceneerror=6)
     _track(esp, 1, mixgain=5900)
     _scenes(esp)
     _transport(daisy, 1)
-    esp.softkey("Recall")
+    esp.page("SCENERECALL")
     esp.wait_state(scenebusy=1, scenequeued=0)
     esp.wait_state(sceneready=1, sceneactive=0, sceneerror=0, timeout=5)
     _transport(daisy, 0)
     _track(esp, 1, mixgain=5400, mixpan=16384, mixmute=1)
+
+
+@pytest.mark.both
+def test_store_and_clear_ask_before_replacing_a_scene(
+    esp32,
+    daisy,
+    empty_project,
+):
+    esp = esp32
+    if _used(2)(_scenes(esp, 2)["sceneused"]):  # left over from an earlier run
+        _shifted(esp, "Clear")
+        _shifted(esp, "Confirm clear")
+        esp.wait_state(sceneready=1, sceneused=_used(2, False), sceneerror=0)
+    _shifted(esp, "Store")
+    esp.wait_state(sceneready=1, sceneused=_used(2), sceneerror=0)
+    # An occupied slot needs a second press, as on the panel.
+    _shifted(esp, "Store")
+    _shifted(esp, "Confirm store")
+    esp.wait_state(sceneready=1, sceneused=_used(2), sceneerror=0)
+    _shifted(esp, "Clear")
+    _shifted(esp, "Confirm clear")
+    esp.wait_state(sceneready=1, sceneused=_used(2, False), sceneerror=0)
+    esp.perform()

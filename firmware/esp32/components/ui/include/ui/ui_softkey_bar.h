@@ -34,6 +34,9 @@ class SoftkeyBar {
     /// set, and its button's centre in screen coordinates (false when the
     /// bar is not built), so a host can TAP it through the real touch path.
     const Softkey& key(int index) const { return keys_[index]; }
+    /// False until the navigator has built the bar for its first page: a page that
+    /// refreshes softkeys while it is being entered at boot has nothing to draw on yet.
+    bool created() const { return container_ != nullptr; }
     bool buttonCenter(int index, int32_t* x, int32_t* y) const;
 
    private:

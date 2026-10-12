@@ -78,7 +78,7 @@ TEST(PatternSlotProtocol, ScopedPageAndEditKeepIdentityAndRejectInvalidBounds) {
     SeqSlotEditMessage edit;
     edit.epoch = 0x87654321;
     edit.pattern = 127;
-    edit.edit = {SEQ_OP_SET_STEP_NOTE, 15, 63, 99, 321, -7};
+    edit.edit = {SEQ_OP_SET_PAD, 15, 63, 15, 127, -7};
     ASSERT_GT(ProtocolHandler::CreatePacket(
                   packet.data(), packet.size(), MSG_SEQ_SLOT_EDIT, &edit, sizeof(edit)),
               0u);
@@ -89,6 +89,19 @@ TEST(PatternSlotProtocol, ScopedPageAndEditKeepIdentityAndRejectInvalidBounds) {
     EXPECT_TRUE(IsValidSeqSlotEdit(parsed));
     parsed.epoch = 0;
     EXPECT_FALSE(IsValidSeqSlotEdit(parsed));
+    // SET_PAD validates its pad and velocity; the retired SET_MELODIC id is refused.
+    parsed = edit;
+    parsed.edit.arg_u8 = VOICE_PAD_COUNT;
+    EXPECT_FALSE(IsValidSeqSlotEdit(parsed));
+    parsed = edit;
+    parsed.edit.arg_u16 = 128;
+    EXPECT_FALSE(IsValidSeqSlotEdit(parsed));
+    parsed = edit;
+    parsed.edit.arg_u16 = 0;  // clears the pad
+    EXPECT_TRUE(IsValidSeqSlotEdit(parsed));
+    parsed = edit;
+    parsed.edit.op = 15;
+    EXPECT_FALSE(IsValidSeqSlotEdit(parsed));
     SeqSlotPageMessage page;
     page.read_only = 1;
     page.epoch = 0x12345678;
@@ -97,7 +110,7 @@ TEST(PatternSlotProtocol, ScopedPageAndEditKeepIdentityAndRejectInvalidBounds) {
     page.page.track = 15;
     page.page.first_step = 48;
     page.page.valid = 1;
-    page.page.steps[15].note = 99;
+    page.page.steps[15].pad_mask = 0x8001;
     page.page.steps[15].locks[3].value = 321;
     ASSERT_GT(ProtocolHandler::CreatePacket(
                   packet.data(), packet.size(), MSG_SEQ_SLOT_PAGE, &page, sizeof(page)),

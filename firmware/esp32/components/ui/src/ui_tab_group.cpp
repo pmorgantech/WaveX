@@ -1,60 +1,24 @@
 // WaveX tabbed page group
 #include "ui/ui_tab_group.h"
 
-#include "ui/ui_header_tabs.h"
-#include "ui/ui_navigator.h"
 #include "ui_theme.h"
 
 namespace wavex_ui {
-namespace {
-
-// The one tabview whose tabs are in the header. Only the top page can own the
-// header, and the navigator clears the strip on every page change, so one
-// slot is enough - a second header group in the same page would be a bug.
-lv_obj_t* s_header_tabview = nullptr;
-const char* s_titles[HeaderTabs::kMaxTabs]{};
-uint32_t s_title_count = 0;
-
-void headerChip(void* tabview, uint32_t index) {
-    tabGroupSetActive(static_cast<lv_obj_t*>(tabview), index, true);
-}
-
-// The page deleted its tabview (page exit, or a rebuild) - the chips must not
-// keep pointing at it. The navigator clears the strip on page change anyway;
-// this covers a rebuild inside one page.
-void onTabviewDeleted(lv_event_t* e) {
-    if (static_cast<lv_obj_t*>(lv_event_get_target(e)) != s_header_tabview)
-        return;
-    s_header_tabview = nullptr;
-    s_title_count = 0;
-    UINavigator::instance().headerTabs().clear();
-}
-
-void publishHeader(lv_obj_t* tabview) {
-    UINavigator::instance().headerTabs().set(
-        s_titles, s_title_count, lv_tabview_get_tab_active(tabview), headerChip, tabview);
-}
-
-}  // namespace
 
 lv_obj_t* tabGroupCreate(lv_obj_t* parent, TabBar bar) {
     lv_obj_t* tabview = lv_tabview_create(parent);
-    lv_tabview_set_tab_bar_size(tabview, bar == TabBar::Header ? 0 : UI_TAB_BAR_HEIGHT);
+    lv_tabview_set_tab_bar_size(tabview, bar == TabBar::Content ? UI_TAB_BAR_HEIGHT : 0);
     lv_obj_set_size(tabview, lv_pct(100), lv_pct(100));
     lv_obj_set_style_bg_color(tabview, UI_COLOR_BG, 0);
     lv_obj_set_style_border_width(tabview, 0, 0);
     lv_obj_set_style_pad_all(tabview, 0, 0);
 
     lv_obj_t* tab_bar = lv_tabview_get_tab_bar(tabview);
-    if (bar == TabBar::Header) {
+    if (bar == TabBar::Hidden) {
         // Hidden objects are skipped by the flex layout, so the content
         // takes the whole tabview. The bar still exists because the tabview
         // keeps its tab buttons there; nothing draws them.
         lv_obj_add_flag(tab_bar, LV_OBJ_FLAG_HIDDEN);
-        s_header_tabview = tabview;
-        s_title_count = 0;
-        UINavigator::instance().headerTabs().clear();
-        lv_obj_add_event_cb(tabview, onTabviewDeleted, LV_EVENT_DELETE, nullptr);
     } else {
         lv_obj_set_style_bg_color(tab_bar, UI_COLOR_BG, 0);
         lv_obj_set_style_text_font(tab_bar, UI_FONT_BODY, 0);
@@ -123,13 +87,6 @@ lv_obj_t* tabGroupAddTab(lv_obj_t* tabview, const char* title) {
     lv_obj_set_style_border_width(tab, 0, 0);
     lv_obj_remove_flag(tab, LV_OBJ_FLAG_SCROLLABLE);
 
-    if (tabview == s_header_tabview) {
-        if (s_title_count < HeaderTabs::kMaxTabs)
-            s_titles[s_title_count++] = title;
-        publishHeader(tabview);
-        return tab;
-    }
-
     // The button this tab just added is the bar's last child.
     lv_obj_t* bar = lv_tabview_get_tab_bar(tabview);
     if (bar) {
@@ -147,31 +104,8 @@ void tabGroupSetActive(lv_obj_t* tabview, uint32_t index, bool notify) {
     const bool changed = lv_tabview_get_tab_active(tabview) != index;
     if (changed)
         lv_tabview_set_active(tabview, index, LV_ANIM_OFF);
-    if (tabview == s_header_tabview)
-        UINavigator::instance().headerTabs().setActive(index);
     if (changed && notify)
         lv_obj_send_event(tabview, LV_EVENT_VALUE_CHANGED, nullptr);
-}
-
-bool tabGroupUsesHeader(const lv_obj_t* tabview) {
-    return tabview && tabview == s_header_tabview;
-}
-
-bool tabGroupTabCenter(lv_obj_t* tabview, uint32_t index, int32_t* x, int32_t* y) {
-    if (!tabview)
-        return false;
-    if (tabview == s_header_tabview)
-        return UINavigator::instance().headerTabs().chipCenter(index, x, y);
-    lv_obj_t* bar = lv_tabview_get_tab_bar(tabview);
-    if (!bar || index >= lv_obj_get_child_count(bar))
-        return false;
-    lv_obj_t* btn = lv_obj_get_child(bar, static_cast<int32_t>(index));
-    lv_obj_update_layout(btn);
-    lv_area_t a;
-    lv_obj_get_coords(btn, &a);
-    *x = (a.x1 + a.x2) / 2;
-    *y = (a.y1 + a.y2) / 2;
-    return true;
 }
 
 }  // namespace wavex_ui

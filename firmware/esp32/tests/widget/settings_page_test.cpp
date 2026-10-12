@@ -394,3 +394,17 @@ TEST_F(SettingsPageTest, EncoderSelectionSkipsNonEditableRowsAndWraps) {
     EXPECT_EQ(powerChanges, 1);
     EXPECT_EQ(volumeChanges, 1);
 }
+
+// The System tabs built on the settings engine have no Back softkey (decision 18): slot 0 is
+// free and the engine's own keys start at slot 1.
+TEST_F(SettingsPageTest, NoBackSoftkeyAndTheEditKeyStaysInSlotOne) {
+    wavex_ui::UISettingsPage page("Test");
+    page.addSetting("Mode", 0, 0, 1, [](int) {});
+    page.onEnter(screen_);
+    Settle();
+    EXPECT_TRUE(page.getSoftkeys()[0].label.empty());
+    EXPECT_STREQ(page.getSoftkeys()[1].label.c_str(), "Edit");
+    for (const auto& key: page.getShiftedSoftkeys())
+        EXPECT_NE(key.label, "Back");
+    page.onExit();
+}

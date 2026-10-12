@@ -125,7 +125,6 @@ class SampleFilePage : public UIPage {
                        SoftkeyRole::Primary};
             return keys;
         }
-        keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
         keys[1] = {!copy_                  ? "Save edits"
                    : range_ == Range::Loop ? "Render loop"
                                            : "Save copy",

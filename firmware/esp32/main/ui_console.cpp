@@ -23,13 +23,17 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "inter_mcu.h"
+#include "links/esp_uart_link.h"
 #include "lvgl.h"
 #include "midi_out.h"
 #include "midi_task.h"
+#include "ui/current_cursor.h"
 #include "ui/current_track.h"
 #include "ui/input_dispatcher.h"
 #include "ui/panel_key.h"
+#include "ui/panel_led.h"
 #include "ui/rotated_scanout.h"
+#include "ui/transport_control.h"
 #include "ui/ui_entry_profile.h"
 #include "ui/ui_navigator.h"
 #include "ui/ui_screenshot.h"
@@ -38,6 +42,7 @@
 #include <atomic>
 #include <cstdio>
 #include <cstring>
+#include <utility>
 
 namespace {
 
@@ -111,6 +116,18 @@ bool touch_enqueue(int16_t x, int16_t y, bool pressed) {
     return s_touch_q && xQueueSend(s_touch_q, &st, 0) == pdTRUE;
 }
 
+// Acks a touch verb only once the indev has consumed what it queued, plus a
+// beat for the click handler of the last read. A tap takes several LVGL read
+// cycles (many more while the UI task is busy rebuilding a page), so an ack at
+// enqueue time let the host's next verb - a page change - run first and the
+// click then landed on the new page's softkey.
+void touch_wait_drained() {
+    for (int i = 0; s_touch_q && i < 200 && uxQueueMessagesWaiting(s_touch_q) > 0; ++i) {
+        vTaskDelay(pdMS_TO_TICKS(5));
+    }
+    vTaskDelay(pdMS_TO_TICKS(50));
+}
+
 // ---------------------------------------------------------------------------
 // UI-task mailbox: verbs that touch LVGL are served by wavex_console_poll().
 // One slot; a second request while one is in flight is answered ERR busy
@@ -124,9 +141,10 @@ struct UiRequest {
 };
 std::atomic<ReqState> s_req_state{ReqState::Idle};
 UiRequest s_req;
-// Common navigation/softkey fields plus the full Instrument state can
-// exceed 640 bytes. Keep this mailbox static, outside the UI task stack.
-char s_reply[1024];
+// Common navigation/softkey fields plus the full Voice state can
+// exceed 640 bytes, and the cursor/transport keys add ~50. Keep this mailbox
+// static, outside the UI task stack.
+char s_reply[1280];
 std::atomic<uint32_t> s_reply_dropped{0};
 
 #if WAVEX_UI_LATENCY_PROFILE_ENABLED
@@ -265,31 +283,33 @@ bool post_input(wavex_ui::InputType type, uint8_t source, int16_t delta) {
     return wavex_ui::InputDispatcher::instance().post(evt);
 }
 
-void write_reply(const char* reply) {
+bool write_console_line(const char* text) {
 #if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
-    // Console-task only. Enqueue a complete reply through the installed driver:
+    // Console-task only. Enqueue a complete line through the installed driver:
     // the VFS printf path can silently discard individual bytes on TX timeout.
     // Keep stdout writers out until this one bounded enqueue finishes. No UI
-    // lock is held here and a failed enqueue never re-executes the command.
+    // lock is held here. Replies and screenshots share this checked path.
     char line[sizeof(s_reply) + 2];
-    const size_t len = std::strlen(reply);
+    const size_t len = std::strlen(text);
     if (len >= sizeof(s_reply)) {
-        s_reply_dropped.fetch_add(1, std::memory_order_relaxed);
-        return;
+        return false;
     }
     line[0] = '\n';  // Delimit from an incomplete asynchronous log chunk.
-    std::memcpy(line + 1, reply, len);
+    std::memcpy(line + 1, text, len);
     line[len + 1] = '\n';
     flockfile(stdout);
     fflush(stdout);
     const int sent = usb_serial_jtag_write_bytes(line, len + 2, pdMS_TO_TICKS(100));
     funlockfile(stdout);
-    if (sent != static_cast<int>(len + 2))
-        s_reply_dropped.fetch_add(1, std::memory_order_relaxed);
+    return sent == static_cast<int>(len + 2);
 #else
-    if (printf("%s\n", reply) < 0)
-        s_reply_dropped.fetch_add(1, std::memory_order_relaxed);
+    return printf("%s\n", text) >= 0;
 #endif
+}
+
+void write_reply(const char* reply) {
+    if (!write_console_line(reply))
+        s_reply_dropped.fetch_add(1, std::memory_order_relaxed);
 }
 
 void reply_ok(int32_t seq) {
@@ -421,6 +441,8 @@ void dispatch(const Command& c) {
             ok = touch_enqueue(static_cast<int16_t>(x), static_cast<int16_t>(y), true) && ok;
         }
         ok = touch_enqueue(static_cast<int16_t>(x), static_cast<int16_t>(y), false) && ok;
+        if (ok)
+            touch_wait_drained();
         ok ? reply_ok(seq) : reply_err(seq, "queuefull");
     } else if (!strcmp(c.verb, "TOUCH")) {
         // TOUCH <DOWN|MOVE|UP> <x> <y>: individual pointer transitions.
@@ -475,6 +497,52 @@ void dispatch(const Command& c) {
         if (parser.Feed(static_cast<uint8_t>(program), event))
             midi_forward_event(event);
         reply_ok(seq);
+    } else if (!strcmp(c.verb, "LINK")) {
+        // LINK: cumulative inter-MCU receive health since boot (UART builds).
+        // `fifoovf` counts hardware-FIFO overflows: bytes the driver never saw,
+        // so a frame in flight was lost. A test reads it before and after a flow
+        // to prove the link stayed clean.
+#if !WAVEX_SPI_LINK_ENABLED
+        // LINK DROP <msg type> <count>: discard the next <count> received frames of that
+        // type before dispatch (count 0 cancels), to prove a requester recovers from a
+        // lost reply.
+        if (*p) {
+            char word[8]{};
+            long type, count;
+            NextWord(&p, word, sizeof(word));
+            if (strcmp(word, "DROP") || !NextInt(&p, &type) || !NextInt(&p, &count) || type < 1 ||
+                type > 255 || count < 0 || count > 255 || *detail::SkipSpaces(p)) {
+                reply_err(seq, "badarg");
+                return;
+            }
+            const uint8_t armed =
+                uart_link_debug_drop(static_cast<uint8_t>(type), static_cast<uint8_t>(count));
+            char out[64];
+            size_t len = FormatOk(seq, out, sizeof(out));
+            AppendKvInt(out, sizeof(out), len, "armed", armed);
+            write_reply(out);
+            return;
+        }
+        uart_link_stats_snapshot_t s;
+        uart_link_get_stats(&s);
+        char out[320];
+        size_t len = FormatOk(seq, out, sizeof(out));
+        len = AppendKvInt(out, sizeof(out), len, "rx", s.packets_received);
+        len = AppendKvInt(out, sizeof(out), len, "tx", s.packets_sent);
+        len = AppendKvInt(out, sizeof(out), len, "fifoovf", s.fifo_overflows);
+        len = AppendKvInt(out, sizeof(out), len, "ringfull", s.ring_full);
+        len = AppendKvInt(out, sizeof(out), len, "crc", s.crc_errors);
+        len = AppendKvInt(out, sizeof(out), len, "sync", s.sync_errors);
+        len = AppendKvInt(out, sizeof(out), len, "seqdrop", s.seq_drops);
+        len = AppendKvInt(out, sizeof(out), len, "resync", s.seq_resyncs);
+        len = AppendKvInt(out, sizeof(out), len, "queueovf", s.queue_overflows);
+        len = AppendKvInt(out, sizeof(out), len, "framing", s.framing_errors);
+        len = AppendKvInt(out, sizeof(out), len, "parity", s.parity_errors);
+        AppendKvInt(out, sizeof(out), len, "breaks", s.breaks);
+        write_reply(out);
+#else
+        reply_err(seq, "nolink");
+#endif
     } else if (!strcmp(c.verb, "MIDIOUT")) {
         uint8_t accepted = 0;
         if (*p) {
@@ -522,7 +590,8 @@ void dispatch(const Command& c) {
         }
         write_reply(out);
     } else if (!strcmp(c.verb, "STATE") || !strcmp(c.verb, "PAGE") || !strcmp(c.verb, "TRACK") ||
-               !strcmp(c.verb, "HOME") || !strcmp(c.verb, "LEDS") || !strcmp(c.verb, "PANEL")
+               !strcmp(c.verb, "HOME") || !strcmp(c.verb, "MODE") || !strcmp(c.verb, "LEDS") ||
+               !strcmp(c.verb, "PANEL") || !strcmp(c.verb, "VOICE") || !strcmp(c.verb, "SESSION")
 #if WAVEX_UI_LATENCY_PROFILE_ENABLED
                || !strcmp(c.verb, "RENDER") || !strcmp(c.verb, "SCANOUT")
 #endif
@@ -551,7 +620,7 @@ void console_task(void*) {
                 reader.Release();
             }
         }
-        wavex_screenshot_service();
+        wavex_screenshot_service(write_console_line);
     }
 }
 
@@ -606,18 +675,75 @@ void serve_state(int32_t seq) {
         len = AppendKvInt(s_reply, sizeof(s_reply), len, "midiccs", diag.midi_ccs);
         len = AppendKvInt(s_reply, sizeof(s_reply), len, "midiclocks", diag.midi_clock_ticks);
     }
-    len = AppendKv(
-        s_reply, sizeof(s_reply), len, "root", wavex_ui::rootGroupName(nav.activeRootGroup()));
+    // "Home" on the main menu, where no mode is open and every mode LED is off.
+    len = AppendKv(s_reply,
+                   sizeof(s_reply),
+                   len,
+                   "mode",
+                   nav.isHome() ? "Home" : wavex_ui::modeName(nav.activeMode()));
+    // The header's Home and Back icons: centres a host can TAP through the real touch path.
+    for (const auto& icon: {std::pair<const char*, lv_obj_t*>{"homexy", nav.homeChip()},
+                            std::pair<const char*, lv_obj_t*>{"backxy", nav.backChip()}}) {
+        if (!icon.second)
+            continue;
+        lv_obj_update_layout(icon.second);
+        lv_area_t a;
+        lv_obj_get_coords(icon.second, &a);
+        char v[24];
+        snprintf(v,
+                 sizeof(v),
+                 "%ld,%ld",
+                 static_cast<long>((a.x1 + a.x2) / 2),
+                 static_cast<long>((a.y1 + a.y2) / 2));
+        len = AppendKv(s_reply, sizeof(s_reply), len, icon.first, v);
+    }
+    len = AppendKvInt(s_reply, sizeof(s_reply), len, "edit", nav.editAvailable() ? 1 : 0);
     len = AppendKv(s_reply,
                    sizeof(s_reply),
                    len,
                    "lastkey",
                    wavex_ui::panelKeyName(wavex_ui::InputDispatcher::instance().lastKey()));
     len = append_track_state(s_reply, sizeof(s_reply), len, wavex_ui::getCurrentTrack());
+    // The global cursor (1-based Pool slots, 0 = none) and the transport the
+    // PLAY_STOP key toggles, readable from any page.
+    {
+        const auto& cursor_preset = wavex_ui::getCurrentPreset();
+        const auto& cursor_voice = wavex_ui::getCurrentVoice();
+        WaveX::Protocol::SeqPlayheadMessage head;
+        len = AppendKvInt(s_reply,
+                          sizeof(s_reply),
+                          len,
+                          "cpreset",
+                          cursor_preset.valid() ? cursor_preset.slot + 1 : 0);
+        len = AppendKvInt(s_reply,
+                          sizeof(s_reply),
+                          len,
+                          "cvoice",
+                          cursor_voice.valid() ? cursor_voice.slot + 1 : 0);
+        len = AppendKvInt(
+            s_reply,
+            sizeof(s_reply),
+            len,
+            "transport",
+            inter_mcu_backend_link_alive() && inter_mcu_get_seq_playhead(&head) && head.playing == 1
+                ? 1
+                : 0);
+    }
     const auto leds = wavex_panel::ReadStatus();
     len = AppendKv(s_reply, sizeof(s_reply), len, "leddriver", wavex_panel::BackendName());
     len = AppendKvInt(s_reply, sizeof(s_reply), len, "ledready", leds.ready && leds.applied);
     len = AppendKvInt(s_reply, sizeof(s_reply), len, "ledblank", leds.frame.blanked);
+    // Global REC (Stage 7b): the armed record mode and its LED, readable from any page.
+    len = AppendKvInt(s_reply,
+                      sizeof(s_reply),
+                      len,
+                      "recarmed",
+                      inter_mcu_backend_link_alive() && wavex_ui::recordArmed() ? 1 : 0);
+    len = AppendKvInt(s_reply,
+                      sizeof(s_reply),
+                      len,
+                      "ledrec",
+                      leds.frame.levels[static_cast<size_t>(wavex_ui::PanelLed::Rec)] ? 1 : 0);
 
     // The softkey row as the bar shows it now (shifted or not), with each
     // button's centre so a host can TAP it through the real touch path.
@@ -786,9 +912,70 @@ void serve_request() {
             len = AppendKv(s_reply, sizeof(s_reply), len, "req", esp_err_to_name(req));
             append_track_state(s_reply, sizeof(s_reply), len, static_cast<uint8_t>(n));
         }
+    } else if (!strcmp(s_req.verb, "VOICE")) {
+        // VOICE <n>: what Track n's cached binding names (0-based, as on the wire).
+        // The Voice editor messages address a Voice by Pool slot and boot-scoped id,
+        // which the Daisy console does not print; a host test reads them here.
+        // `vid` 0 means no Voice is bound (or the binding has not arrived yet).
+        const char* p = s_req.args;
+        long n;
+        WaveX::Protocol::TrackBindingMessage b;
+        if (!NextInt(&p, &n) || n < 0 || n >= WAVEX_MIX_TRACKS) {
+            FormatErr(seq, "badtrack", s_reply, sizeof(s_reply));
+        } else if (!inter_mcu_get_track_binding(static_cast<uint8_t>(n), &b)) {
+            FormatErr(seq, "unknown", s_reply, sizeof(s_reply));
+        } else {
+            size_t len = FormatOk(seq, s_reply, sizeof(s_reply));
+            len = AppendKvInt(
+                s_reply, sizeof(s_reply), len, "vslot", b.voice_id ? b.pool_slot : 0xFF);
+            len = AppendKvInt(s_reply, sizeof(s_reply), len, "vid", b.voice_id);
+            len = AppendKvInt(s_reply, sizeof(s_reply), len, "pslot", b.preset_slot);
+            AppendKvInt(s_reply, sizeof(s_reply), len, "pid", b.preset_id);
+        }
+    } else if (!strcmp(s_req.verb, "SESSION")) {
+        // SESSION: the Daisy boot nonce this frontend last heard in a heartbeat (hex;
+        // 0 when none is current). Resident sample edits carry it, and the Daisy
+        // drops one without it, so a host test that sends them needs the value.
+        char boot[20];
+        snprintf(boot,
+                 sizeof(boot),
+                 "%08lx%08lx",
+                 static_cast<unsigned long>(inter_mcu_sample_session().boot >> 32),
+                 static_cast<unsigned long>(inter_mcu_sample_session().boot & 0xFFFFFFFFu));
+        size_t len = FormatOk(seq, s_reply, sizeof(s_reply));
+        AppendKv(s_reply, sizeof(s_reply), len, "boot", boot);
     } else if (!strcmp(s_req.verb, "HOME")) {
-        wavex_ui::UINavigator::instance().popToRoot();
+        // Boot's screen: the main menu.
+        wavex_ui::UINavigator::instance().goHome();
         FormatOk(seq, s_reply, sizeof(s_reply));
+    } else if (!strcmp(s_req.verb, "MODE")) {
+        // MODE <name> [tab]: open a mode (Sample, Voice, Preset, Sequence, System, Play)
+        // at its remembered tab, or at the named tab - the touch-free route to a page
+        // when a test does not want to press the mode key and step tabs.
+        const char* p = s_req.args;
+        char name[16], tab[24];
+        NextWord(&p, name, sizeof(name));
+        const wavex_ui::UiMode mode = wavex_ui::modeFromName(name);
+        if (mode == wavex_ui::UiMode::None) {
+            FormatErr(seq, "badmode", s_reply, sizeof(s_reply));
+        } else {
+            int index = -1;
+            if (NextWord(&p, tab, sizeof(tab))) {
+                index = wavex_ui::modeTabIndex(mode, tab);
+                if (index < 0) {
+                    FormatErr(seq, "badtab", s_reply, sizeof(s_reply));
+                    return;
+                }
+            }
+            auto& nav = wavex_ui::UINavigator::instance();
+            const bool ok = index < 0 ? nav.selectMode(mode, false)
+                                      : nav.openModeTab(mode, static_cast<uint8_t>(index));
+            if (ok) {
+                FormatOk(seq, s_reply, sizeof(s_reply));
+            } else {
+                FormatErr(seq, "refused", s_reply, sizeof(s_reply));
+            }
+        }
     } else if (!strcmp(s_req.verb, "PAGE")) {
         auto page = wavex_ui::UINavigator::instance().active();
         char body[256] = {};

@@ -33,7 +33,7 @@
 #error "WAVEX_MCU_UART_BAUD must select 2, 3, 4 or 5 Mbaud"
 #endif
 
-// Bench-only ESP timestamps for Instrument control request/ack comparisons.
+// Bench-only ESP timestamps for Voice control request/ack comparisons.
 // Uses the existing request IDs; no wire changes or audio-path instrumentation.
 #ifndef WAVEX_LINK_LATENCY_PROFILE_ENABLED
 #define WAVEX_LINK_LATENCY_PROFILE_ENABLED 0
@@ -135,8 +135,8 @@
 // callback-cycle measurement at the new count and a look at the linker
 // report. Independent of the analog Stage B voice count (8 PCM1690 TDM
 // slots, 8 CV calibration groups) and of the mixer's kMaxMixChannels.
-#ifndef WAVEX_NUM_VOICES
-#define WAVEX_NUM_VOICES WAVEX_AUDIO_CHANNEL_BUDGET
+#ifndef WAVEX_NUM_VOICE_INSTANCES
+#define WAVEX_NUM_VOICE_INSTANCES WAVEX_AUDIO_CHANNEL_BUDGET
 #endif
 
 // Sample Pool capacity (Daisy only): how many samples can be resident at
@@ -147,6 +147,25 @@
 // beyond it fails with a reason; nothing is evicted.
 #ifndef WAVEX_SAMPLE_POOL_CAPACITY
 #define WAVEX_SAMPLE_POOL_CAPACITY 1024
+#endif
+
+// Voice Pool capacity (Daisy only): working sounds a Project holds,
+// assigned to a Track or not (architecture.md §5.3, decided 2026-10-06).
+// 128 matches a Bank and the MIDI Program Change range. Each slot costs
+// about 4.6 KB of SDRAM (sound plus undo point) in the reservation sized by
+// sdram_layout.h, and a Project/Bank load stages one more complete Pool in
+// the sample arena. A multiple of 32, at most 224: slot indices are uint8_t
+// with 0xff meaning "no Voice" and the capacity itself meaning "none".
+#ifndef WAVEX_VOICE_POOL_CAPACITY
+#define WAVEX_VOICE_POOL_CAPACITY 128
+#endif
+
+// Preset Pool capacity (Daisy engine, shared definitions): playable patches a
+// Project holds, bound to a Track or not (Voice/Preset roadmap, Stage 6a).
+// Program Change 0..127 selects Preset slots 1..128, so this is 128. The pool
+// and its records live in SDRAM (sdram_layout.h), never in internal SRAM.
+#ifndef WAVEX_PRESET_POOL_CAPACITY
+#define WAVEX_PRESET_POOL_CAPACITY 128
 #endif
 
 // DAC CV Outputs (Daisy only)
@@ -244,7 +263,7 @@
 #endif
 
 // SFZ boot import (docs/features/sfz-import.md). Now OFF by default: it
-// loads into instrument slot 0 before audio starts, so on any card holding
+// loads into voice slot 0 before audio starts, so on any card holding
 // the conventional file Track 1 came up owned by a Patch - and a Track
 // holding a Patch refuses a bare-sample Select for the rest of the session.
 // That is what made "Select does nothing on Track 1" look like a broken
@@ -260,13 +279,13 @@
 #define WAVEX_DAISY_SFZ_BOOT_PATH "0:/wavex/sfz/default/default.sfz"
 #endif
 
-// Resident-instrument admission limits. Keep 8 MiB free for browser loads and
+// Resident-voice admission limits. Keep 8 MiB free for browser loads and
 // later runtime work; streamed SFZ zones are deliberately out of v1 scope.
-#ifndef WAVEX_INST_LOAD_RESERVE_BYTES
-#define WAVEX_INST_LOAD_RESERVE_BYTES (8u * 1024u * 1024u)
+#ifndef WAVEX_VOICE_LOAD_RESERVE_BYTES
+#define WAVEX_VOICE_LOAD_RESERVE_BYTES (8u * 1024u * 1024u)
 #endif
-#ifndef WAVEX_INST_MAX_RAM_SAMPLE_BYTES
-#define WAVEX_INST_MAX_RAM_SAMPLE_BYTES (4u * 1024u * 1024u)
+#ifndef WAVEX_VOICE_MAX_RAM_SAMPLE_BYTES
+#define WAVEX_VOICE_MAX_RAM_SAMPLE_BYTES (4u * 1024u * 1024u)
 #endif
 
 // Daisy SD Card Backend Selection
@@ -752,14 +771,16 @@
 #define WAVEX_LED_CH_SOFT5 4
 #define WAVEX_LED_CH_SOFT6 5
 #define WAVEX_LED_CH_SHIFT 6
-#define WAVEX_LED_CH_JUMP_SAMPLE 7
-#define WAVEX_LED_CH_JUMP_PLAY 8
-#define WAVEX_LED_CH_JUMP_INSTRUMENT 9
-#define WAVEX_LED_CH_JUMP_TRACK 10
-#define WAVEX_LED_CH_JUMP_MIXER 11
-#define WAVEX_LED_CH_JUMP_SETTINGS 12
+#define WAVEX_LED_CH_MODE_SAMPLE 7
+#define WAVEX_LED_CH_MODE_VOICE 8
+#define WAVEX_LED_CH_MODE_PRESET 9
+#define WAVEX_LED_CH_MODE_SEQUENCE 10
+#define WAVEX_LED_CH_MODE_SYSTEM 11
+#define WAVEX_LED_CH_MODE_PLAY 12
 #define WAVEX_LED_CH_PLAY_STOP 13
 #define WAVEX_LED_CH_REC 14
+// EDIT takes a spare channel of chip 1 (PROVISIONAL, as the keycodes are).
+#define WAVEX_LED_CH_EDIT 15
 #define WAVEX_LED_CH_PAD1 24
 #define WAVEX_LED_CH_PAD2 25
 #define WAVEX_LED_CH_PAD3 26
@@ -936,12 +957,19 @@
 #define WAVEX_KEYCODE_SOFT4 14
 #define WAVEX_KEYCODE_SOFT5 15
 #define WAVEX_KEYCODE_SOFT6 16
-#define WAVEX_KEYCODE_JUMP_SAMPLE 21
-#define WAVEX_KEYCODE_JUMP_PLAY 22
-#define WAVEX_KEYCODE_JUMP_INSTRUMENT 23
-#define WAVEX_KEYCODE_JUMP_TRACK 24
-#define WAVEX_KEYCODE_JUMP_MIXER 25
-#define WAVEX_KEYCODE_JUMP_SETTINGS 26
+// Mode keys: the six positions the old jump keys held, in the new panel order.
+// PROVISIONAL, like the rest of the map: the panel PCB is not final.
+#define WAVEX_KEYCODE_MODE_SAMPLE 21
+#define WAVEX_KEYCODE_MODE_VOICE 22
+#define WAVEX_KEYCODE_MODE_PRESET 23
+#define WAVEX_KEYCODE_MODE_SEQUENCE 24
+#define WAVEX_KEYCODE_MODE_SYSTEM 25
+#define WAVEX_KEYCODE_MODE_PLAY 26
+// TAB_PREV, TAB_NEXT and EDIT take free positions beside the mode keys.
+// PROVISIONAL: they move with the panel PCB (HV-050).
+#define WAVEX_KEYCODE_TAB_PREV 27
+#define WAVEX_KEYCODE_TAB_NEXT 28
+#define WAVEX_KEYCODE_EDIT 29
 #define WAVEX_KEYCODE_PAD1 31
 #define WAVEX_KEYCODE_PAD2 32
 #define WAVEX_KEYCODE_PAD3 33

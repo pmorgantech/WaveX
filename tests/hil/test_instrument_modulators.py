@@ -4,23 +4,25 @@ import struct
 import time
 
 import pytest
-from test_oscillators import _instrument, _wait_osc
+from test_oscillators import _instrument, _wait_new, _wait_osc
 from test_sequencer_tracks import (  # noqa: F401
     sequence_samples as sequence_samples_fixture,
 )
 
 
-def _edit(daisy, request, revision, op, index, envelope, slot):
+def _edit(daisy, request, revision, op, index, envelope, slot, track=0):
+    """MSG_VOICE_MOD_OP on the Voice `track` plays (protocol 24)."""
+    voice, voice_id = daisy.voice_address(track)
     daisy.msg(
         0x6C,
         struct.pack(
-            "<IIBBBBffffBBhBB",
+            "<IIIBBBffffBBhBB",
             request,
             revision,
-            0,
+            voice_id,
+            voice,
             index,
             op,
-            0,
             *envelope,
             *slot,
         ),
@@ -36,27 +38,50 @@ def test_instrument_envelope_three_and_matrix_survive_wxi_recall(
     before = daisy.cmd("ENV", 0, 2)
     envelope = (0.125, 0.25, 0.5, 0.25)
     slot = (16, 3, -25000, 0, 0)
-    _edit(daisy, 850001, int(before["revision"]), 1, 2, envelope, slot)
+    request = daisy.next_request()
+    _edit(daisy, request, int(before["revision"]), 1, 2, envelope, slot)
     applied = daisy.cmd("ENV", 0, 2)
-    assert applied["completed"] == "850001"
+    assert applied["completed"] == str(request)
     assert applied["error"] == "0"
     assert applied["attack"] == "125"
     assert applied["sustain"] == "500"
-    _edit(daisy, 850001, int(before["revision"]), 1, 2, envelope, slot)
+    _edit(daisy, request, int(before["revision"]), 1, 2, envelope, slot)
     assert daisy.cmd("ENV", 0, 2)["revision"] == applied["revision"]
-    _edit(daisy, 850002, int(before["revision"]), 2, 7, envelope, slot)
+    _edit(
+        daisy,
+        daisy.next_request(),
+        int(before["revision"]),
+        2,
+        7,
+        envelope,
+        slot,
+    )
     assert daisy.cmd("MOD", 0, 7)["error"] == "1"
-    _edit(daisy, 850003, int(applied["revision"]), 2, 7, envelope, slot)
+    _edit(
+        daisy,
+        daisy.next_request(),
+        int(applied["revision"]),
+        2,
+        7,
+        envelope,
+        slot,
+    )
     route = daisy.cmd("MOD", 0, 7)
     assert route["source"] == "16"
     assert route["depth"] == "-25000"
     assert route["error"] == "0"
     name = "HIL envs " + str(int(time.time()))
-    _instrument(daisy, 850004, 5, name)
-    _wait_osc(daisy, 0, 0, busy=0, completed=850004, error=0)
+    request = daisy.next_request()
+    _instrument(daisy, request, 5, name)
+    _wait_osc(daisy, 0, busy=0, completed=request, error=0)
     daisy.bind_track(0, 0)
-    _instrument(daisy, 850005, 2, "0:/wavex/instruments/" + name + ".wxi")
-    _wait_osc(daisy, 0, 0, busy=0, valid=1, zones=1)
+    _instrument(
+        daisy,
+        daisy.next_request(),
+        2,
+        "0:/wavex/voices/" + name + ".wxv",
+    )
+    _wait_osc(daisy, 0, busy=0, valid=1, zones=1)
     assert daisy.cmd("ENV", 0, 2)["attack"] == "125"
     assert daisy.cmd("ENV", 0, 2)["release"] == "250"
     assert daisy.cmd("MOD", 0, 7)["depth"] == "-25000"
@@ -70,15 +95,14 @@ def test_touch_sound_previews_apply_revert_and_recall(  # noqa: E501
     esp = esp32
     # Binding a bare sample retains the Track's editable Instrument settings.
     # Create an Instrument so this test is repeatable without rebooting.
-    _instrument(daisy, 852001, 4, "HIL mod UI fresh")
-    _wait_osc(daisy, 0, 0, completed=852001, error=0)
-    _instrument(daisy, 852002, 7, sample=sequence_samples[0])
-    _wait_osc(daisy, 0, 0, completed=852002, error=0, zones=1)
-    esp.home()
+    _instrument(daisy, daisy.next_request(), 4, "HIL mod UI fresh")
+    _wait_new(daisy, 0, "HIL mod UI fresh")
+    request = daisy.next_request()
+    _instrument(daisy, request, 7, sample=sequence_samples[0])
+    _wait_osc(daisy, 0, completed=request, error=0, zones=1)
+    esp.perform()
     esp.track(0)
-    esp.open_menu("Instrument")
-    esp.wait_state(oscready=1, oscvalid=1)
-    esp.page("TAB", "Env")
+    esp.open_mode("Voice", "Env")
     esp.wait_state(tab="Env", modready=1, modvalid=1, env=1)
     esp.page("ENV", 3)
     before = daisy.cmd("ENV", 0, 2)
@@ -117,8 +141,8 @@ def test_touch_sound_previews_apply_revert_and_recall(  # noqa: E501
     )
     assert daisy.cmd("ENV", 0, 2)["attack"] == "123"
     esp.softkey("Mod")
-    esp.wait_state(tab="Mod", modready=1)
-    esp.page("SLOT", 8)
+    esp.wait_state(tab="Mod", modready=1, modvalid=1)
+    esp.page_retry("SLOT", 8)
     esp.page("SOURCE", 16)
     esp.page("DEST", 3)
     esp.page("DEPTH", -16384)
@@ -131,7 +155,7 @@ def test_touch_sound_previews_apply_revert_and_recall(  # noqa: E501
         editpending=0,
         source=16,
         moddepth=-16384,
-        depth=2,
+        depth=1,  # Mod is a tab of Voice mode now, not a pushed sub-page
     )
     assert daisy.cmd("MOD", 0, 7)["depth"] == "-16384"
     esp.softkey("Apply")
@@ -157,7 +181,7 @@ def test_touch_sound_previews_apply_revert_and_recall(  # noqa: E501
         editpending=0,
         source=16,
         moddepth=-16384,
-        depth=2,  # noqa: E501
+        depth=1,  # Mod is a Voice-mode tab, not a pushed sub-page
     )
     esp.page("TAB", "Amp")
     esp.wait_state(tab="Amp", editready=1, editpending=0)
@@ -180,26 +204,30 @@ def test_touch_sound_previews_apply_revert_and_recall(  # noqa: E501
     esp.page("LEVEL", 650)
     esp.wait_state(editdirty=1, editpending=0, instgain=650)
     name = "HIL env UI " + str(int(time.time()))
-    _instrument(daisy, 851001, 5, name)
-    _wait_osc(daisy, 0, 0, busy=0, completed=851001, error=0)
+    request = daisy.next_request()
+    _instrument(daisy, request, 5, name)
+    _wait_osc(daisy, 0, busy=0, completed=request, error=0)
     assert daisy.cmd("EDIT", 0)["dirty"] == "0"
-    esp.home()
+    esp.perform()
     daisy.bind_track(0, 0)
-    _instrument(daisy, 851002, 2, "0:/wavex/instruments/" + name + ".wxi")
-    _wait_osc(daisy, 0, 0, busy=0, valid=1, zones=1)
-    esp.open_menu("Instrument")
-    esp.wait_state(oscready=1, oscvalid=1)
-    esp.page("TAB", "Env")
+    _instrument(
+        daisy,
+        daisy.next_request(),
+        2,
+        "0:/wavex/voices/" + name + ".wxv",
+    )
+    _wait_osc(daisy, 0, busy=0, valid=1, zones=1)
+    esp.open_mode("Voice", "Env")
     esp.wait_state(modready=1)
     esp.page("ENV", 3)
     esp.wait_state(attack=123, decay=456, sustain=650, release=789)
     assert daisy.cmd("EDIT", 0)["gain"] == "650"
     esp.softkey("Mod")
     # modready is already 1 on the Env stage; wait for the stage itself.
-    esp.wait_state(tab="Mod", modready=1)
-    esp.page("SLOT", 8)
+    esp.wait_state(tab="Mod", modready=1, modvalid=1)
+    esp.page_retry("SLOT", 8)
     esp.wait_state(source=16, dest=3, moddepth=-16384, curve=1, polarity=1)
-    esp.home()
+    esp.perform()
 
 
 @pytest.mark.both
@@ -210,20 +238,18 @@ def test_midi_expression_routes_by_track_and_resets(  # noqa: E501
     from test_sequencer_solo import _peak
 
     esp = esp32
-    _instrument(daisy, 853001, 9, "HIL MIDI expression")
-    _wait_osc(daisy, 0, 0, completed=853001, error=0)
+    _instrument(daisy, daisy.next_request(), 9, "HIL MIDI expression")
+    _wait_new(daisy, 0, "HIL MIDI expression")
     daisy.bind_track(0, sequence_samples[0])
-    _wait_osc(daisy, 0, 0, busy=0, valid=1, zones=1)
+    _wait_osc(daisy, 0, busy=0, valid=1, zones=1)
     daisy.set_midi_in(0, 2)
     daisy.msg(0x78, struct.pack("<BBH", 5, 0, 0))
     daisy.msg(0x78, struct.pack("<BBH", 8, 0, 0))
     daisy.msg(0x78, struct.pack("<BBH", 1, 0, 16384))
     daisy.msg(0x78, struct.pack("<BBH", 2, 0, 32768))
-    esp.home()
+    esp.perform()
     esp.track(0)
-    esp.open_menu("Instrument")
-    esp.wait_state(oscready=1, oscvalid=1)
-    esp.page("TAB", "Env")
+    esp.open_mode("Voice", "Env")
     esp.wait_state(modready=1, modvalid=1)
     esp.page("SUSTAIN", 1000)
     esp.wait_state(moddirty=0, editpending=0)
@@ -276,28 +302,30 @@ def test_midi_expression_routes_by_track_and_resets(  # noqa: E501
     finally:
         daisy.note(0, 60, on=False)
         daisy.set_midi_in(0, 1)
-        esp.home()
+        esp.perform()
 
 
 @pytest.mark.both
 @pytest.mark.sdcard
 def test_extended_destinations_apply_revert(esp32, daisy, sequence_samples):
     esp = esp32
-    _instrument(daisy, 853001, 4, "HIL extended modulation")
-    _wait_osc(daisy, 0, 0, completed=853001, error=0)
-    _instrument(daisy, 853002, 7, sample=sequence_samples[0])
-    _wait_osc(daisy, 0, 0, completed=853002, error=0, zones=1)
-    esp.home()
+    _instrument(daisy, daisy.next_request(), 4, "HIL extended modulation")
+    _wait_new(daisy, 0, "HIL extended modulation")
+    request = daisy.next_request()
+    _instrument(daisy, request, 7, sample=sequence_samples[0])
+    _wait_osc(daisy, 0, completed=request, error=0, zones=1)
+    esp.perform()
     esp.track(0)
-    esp.open_menu("Instrument")
-    esp.wait_state(oscready=1, oscvalid=1)
-    esp.page("TAB", "Mod")
-    esp.wait_state(modready=1, modvalid=1)
-    esp.page("SLOT", 1)
-    for destination in (8, 9, 10):
-        esp.page("SOURCE", 12)
-        esp.page("DEST", destination)
-        esp.page("DEPTH", 16384)
+    esp.open_mode("Voice", "Mod")
+    esp.wait_state(tab="Mod", modready=1, modvalid=1)
+    esp.page_retry("SLOT", 1)
+    # Destinations 7 and 8 (Osc 2 pitch, Osc mix) are retired with the second
+    # oscillator; the live ones past the matrix test are Osc 1 pitch and
+    # both LFO rates.
+    for destination in (6, 9, 10):
+        esp.page_retry("SOURCE", 12)
+        esp.page_retry("DEST", destination)
+        esp.page_retry("DEPTH", 16384)
         esp.wait_state(modready=1, editpending=0, dest=destination)
         state = daisy.cmd("MOD", 0, 0)
         assert int(state["destination"]) == destination
@@ -308,4 +336,4 @@ def test_extended_destinations_apply_revert(esp32, daisy, sequence_samples):
         esp.wait_state(editpending=0, editdirty=1, source=0)
         esp.softkey("Revert")
         esp.wait_state(editpending=0, editdirty=0, source=12, dest=destination)
-    esp.home()
+    esp.perform()

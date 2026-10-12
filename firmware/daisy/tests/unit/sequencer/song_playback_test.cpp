@@ -19,8 +19,9 @@ class SongPlaybackTest : public ::testing::Test {
             slot.pattern.length = 1;
             auto& step = slot.pattern.tracks[0].steps[0];
             step.on = true;
-            step.note = 60 + i;
+            step.SetPad(i, 100);  // note 36 + i
         }
+        transport.SetDrumTracks(1);
         auto& song = project->songs[0];
         song.used = true;
         song.length = 2;
@@ -49,55 +50,55 @@ TEST_F(SongPlaybackTest, RepeatsSwitchAndStopInsideBlocksWithoutForegroundServic
         Block(events);
     ASSERT_EQ(events.size(), 5u);
     for (int i = 0; i < 5; ++i) {
-        EXPECT_EQ(events[i].note, i < 2 ? 60 : 61);
+        EXPECT_EQ(events[i].note, i < 2 ? 36 : 37);
         EXPECT_EQ(events[i].frame, static_cast<uint64_t>(i * (48000.0 * 60 / 123 / 4) + 0.5));
     }
     EXPECT_FALSE(transport.IsPlaying());
     EXPECT_EQ(exchange.state(), PatternExchange::State::SongEnded);
     EXPECT_EQ(transport.BuildPlayhead().pattern, 1);
-    EXPECT_EQ(transport.pattern().tracks[0].steps[0].note, 61);
+    EXPECT_TRUE(transport.pattern().tracks[0].steps[0].PadOn(1));
     exchange.Retire();
     EXPECT_EQ(exchange.state(), PatternExchange::State::Idle);
 }
 TEST_F(SongPlaybackTest, PlaybackRowsFollowSongSectionsInsteadOfWorkingPattern) {
     transport.pattern().tracks[0].enabled = false;
-    project->patterns[0].pattern.tracks[0].melodic = true;
-    project->patterns[1].pattern.tracks[1].melodic = true;
+    project->patterns[0].pattern.tracks[0].steps[0].velocity = 91;
+    project->patterns[1].pattern.tracks[1].steps[0].velocity = 92;
     Start();
     EXPECT_FALSE(transport.pattern().tracks[0].enabled);
     EXPECT_TRUE(transport.PlaybackPattern().tracks[0].enabled);
-    EXPECT_TRUE(transport.PlaybackPattern().tracks[0].melodic);
+    EXPECT_EQ(transport.PlaybackPattern().tracks[0].steps[0].velocity, 91);
     std::vector<TriggerEvent> events;
     for (int i = 0; i < 1000 && transport.BuildPlayhead().pattern == 0; ++i)
         Block(events);
     ASSERT_EQ(transport.BuildPlayhead().pattern, 1);
-    EXPECT_FALSE(transport.PlaybackPattern().tracks[0].melodic);
-    EXPECT_TRUE(transport.PlaybackPattern().tracks[1].melodic);
+    EXPECT_EQ(transport.PlaybackPattern().tracks[0].steps[0].velocity, 100);
+    EXPECT_EQ(transport.PlaybackPattern().tracks[1].steps[0].velocity, 92);
     exchange.StopSong();
     Block(events);
     EXPECT_FALSE(transport.SongActive());
-    EXPECT_TRUE(transport.PlaybackPattern().tracks[1].melodic);
+    EXPECT_EQ(transport.PlaybackPattern().tracks[1].steps[0].velocity, 92);
 }
 TEST_F(SongPlaybackTest, LoopSeekAndPatternEditsHaveExplicitLifetimes) {
     Start(true, 1);
     std::vector<TriggerEvent> events;
-    transport.ApplyPatternOp({SEQ_OP_SET_STEP_NOTE, 0, 0, 99, 0, 0});
+    transport.ApplyPatternOp({SEQ_OP_SET_PAD, 0, 0, 5, 99, 0});
     for (int i = 0; i < 740; ++i)
         Block(events);
     ASSERT_GE(events.size(), 6u);
-    EXPECT_EQ(events[0].note, 61);
-    EXPECT_EQ(events[2].note, 61);
-    EXPECT_EQ(events[3].note, 60);
-    EXPECT_EQ(events[4].note, 60);
-    EXPECT_EQ(events[5].note, 61);
+    EXPECT_EQ(events[0].note, 37);
+    EXPECT_EQ(events[2].note, 37);
+    EXPECT_EQ(events[3].note, 36);
+    EXPECT_EQ(events[4].note, 36);
+    EXPECT_EQ(events[5].note, 37);
     exchange.StopSong();
     Block(events);
     EXPECT_FALSE(transport.SongActive());
     EXPECT_FALSE(transport.IsPlaying());
     EXPECT_EQ(exchange.state(), PatternExchange::State::SongEnded);
-    transport.ApplyPatternOp({SEQ_OP_SET_STEP_NOTE, 0, 0, 99, 0, 0});
-    EXPECT_EQ(transport.pattern().tracks[0].steps[0].note, 99);
-    EXPECT_EQ(project->patterns[1].pattern.tracks[0].steps[0].note, 61);
+    transport.ApplyPatternOp({SEQ_OP_SET_PAD, 0, 0, 5, 99, 0});
+    EXPECT_EQ(transport.pattern().tracks[0].steps[0].PadVelocity(5), 99);
+    EXPECT_TRUE(project->patterns[1].pattern.tracks[0].steps[0].PadOn(1));
 }
 TEST_F(SongPlaybackTest, MidiStopPausesAndLocalStopReturnsOwnership) {
     transport.ApplyTransport(
@@ -144,8 +145,8 @@ TEST_F(SongPlaybackTest, LastSectionOfFullArrangementAndMaximumRepeatAreBounded)
     for (int i = 0; i < 10000 && transport.SongActive(); ++i)
         Block(events);
     ASSERT_EQ(events.size(), 256u);
-    EXPECT_EQ(events.front().note, 60);
-    EXPECT_EQ(events.back().note, 61);
+    EXPECT_EQ(events.front().note, 36);
+    EXPECT_EQ(events.back().note, 37);
     EXPECT_FALSE(transport.SongActive());
     EXPECT_EQ((exchange.SongPosition() >> 8) & 0x7f, 127u);
 }
@@ -160,8 +161,8 @@ TEST_F(SongPlaybackTest, SppLocatesSectionAndRemainingRepeats) {
     for (int i = 0; i < 1000 && transport.SongActive(); ++i)
         Block(events);
     ASSERT_EQ(events.size(), 2u);
-    EXPECT_EQ(events[0].note, 61);
-    EXPECT_EQ(events[1].note, 61);
+    EXPECT_EQ(events[0].note, 37);
+    EXPECT_EQ(events[1].note, 37);
     EXPECT_FALSE(transport.SongActive());
 }
 
@@ -174,7 +175,7 @@ TEST_F(SongPlaybackTest, SppAtEndStopsFiniteSongAndWrapsLoopingSong) {
     std::vector<TriggerEvent> events;
     Block(events);
     ASSERT_EQ(events.size(), 1u);
-    EXPECT_EQ(events[0].note, 61);
+    EXPECT_EQ(events[0].note, 37);
     EXPECT_EQ((transport.SongPosition() >> 16) & 255, 2u);
     exchange.StopSong();
     Block(events);

@@ -5,8 +5,10 @@
 #include "../styles/ui_theme.h"
 #include "debug/console_command.h"
 #include "inter_mcu.h"
+#include "ui/current_cursor.h"
 #include "ui/current_track.h"
 #include "ui/ui_navigator.h"
+#include "ui/voice_cursor_hint.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -21,8 +23,12 @@ uint32_t nextId() {
         ++id;
     return id;
 }
-constexpr const char* names[] = {"CUTOFF", "ATTACK", "DECAY", "SUSTAIN"};
-constexpr int maxima[] = {20000, 10000, 10000, 1000};
+constexpr const char* names[] = {
+    "CUTOFF", "ATTACK", "DECAY", "SUSTAIN", "LIMIT", "STEAL", "PROTECT"};
+constexpr const char* labels[] = {
+    "CUTOFF", "ATTACK", "DECAY", "SUSTAIN", "PAD LIMIT", "STEAL GRP", "PROTECT"};
+constexpr int maxima[] = {20000, 10000, 10000, 1000, 8, 8, 1};
+constexpr uint8_t kFields = PadSoundModel::kFields;
 void text(lv_obj_t* object, const char* value) {
     if (object && std::strcmp(lv_label_get_text(object), value))
         lv_label_set_text(object, value);
@@ -34,22 +40,25 @@ void UIPadSoundPage::onEnter(lv_obj_t* parent) {
     lv_obj_set_size(root_, UI_CONTENT_WIDTH, UI_CONTENT_HEIGHT);
     lv_obj_set_style_pad_all(root_, 0, 0);
     lv_obj_remove_flag(root_, LV_OBJ_FLAG_SCROLLABLE);
+    // Row one: the sound overrides. Row two: allocation (limit, steal group,
+    // protect), which belong to the pad rather than to its sound.
     const int width = (UI_CONTENT_WIDTH - 2 * UI_MARGIN_X - 3 * UI_GUTTER) / 4;
-    const int height = UI_CONTENT_HEIGHT / 2;
-    for (uint8_t i = 0; i < 4; ++i) {
+    const int height = (UI_CONTENT_HEIGHT - 5 * UI_PADDING_LARGE) / 3;
+    for (uint8_t i = 0; i < kFields; ++i) {
+        const int row = i / 4, column = i % 4;
         tiles_[i] = valueTileCreate(root_,
-                                    UI_MARGIN_X + i * (width + UI_GUTTER),
-                                    UI_PADDING_LARGE,
+                                    UI_MARGIN_X + column * (width + UI_GUTTER),
+                                    UI_PADDING_LARGE + row * (height + UI_PADDING_LARGE),
                                     width,
                                     height,
-                                    names[i],
-                                    i == 0 ? "Hz" : (i == 3 ? "%" : "ms"));
+                                    labels[i],
+                                    i == 0 ? "Hz" : (i == 3 ? "%" : (i < 3 ? "ms" : nullptr)));
         valueTileSetOnAdjust(tiles_[i], [this, i](int delta) { adjust(i, delta); });
     }
     status_ = lv_label_create(root_);
     ui_theme_apply_label_style(status_, false);
     lv_obj_set_style_text_font(status_, UI_FONT_SMALL, 0);
-    lv_obj_set_pos(status_, UI_MARGIN_X, height + 2 * UI_PADDING_LARGE);
+    lv_obj_set_pos(status_, UI_MARGIN_X, 2 * (height + UI_PADDING_LARGE) + UI_PADDING_LARGE);
     lv_obj_set_width(status_, UI_CONTENT_WIDTH - 2 * UI_MARGIN_X);
     lv_label_set_long_mode(status_, LV_LABEL_LONG_WRAP);
     timer_ = lv_timer_create(tick, 100, this);
@@ -65,11 +74,17 @@ void UIPadSoundPage::onExit() {
     root_ = status_ = nullptr;
     for (auto& tile: tiles_)
         tile = ValueTile{};
-    model_.Reset(getCurrentTrack(), pad_);
+    resetModel();
+}
+void UIPadSoundPage::resetModel() {
+    const auto& voice = getCurrentVoice();
+    voice_slot_ = voice.valid() ? voice.slot : kCursorNoSlot;
+    voice_id_ = voice.valid() ? voice.id : 0;
+    model_.Reset(voice_slot_, voice_id_, pad_);
 }
 void UIPadSoundPage::onTrackChanged() {
     inter_mcu_retire_notes(WaveX::Comm::NoteSource::PadSound);
-    model_.Reset(getCurrentTrack(), pad_);
+    resetModel();
     softkey_state_ = UINT32_MAX;
     timed_out_ = false;
     pending_at_ = 0;
@@ -78,9 +93,9 @@ void UIPadSoundPage::onTrackChanged() {
     render();
 }
 void UIPadSoundPage::read() {
-    if (!alive_)
+    if (!alive_ || voice_id_ == 0)
         return;
-    InstPadSoundOpMessage request{nextId(), getCurrentTrack(), pad_, PAD_SOUND_GET, 0, 0};
+    VoicePadSoundOpMessage request{nextId(), voice_slot_, voice_id_, 0, pad_, PAD_SOUND_GET, 0, 0};
     if (inter_mcu_send_pad_sound(request) == ESP_OK)
         model_.Expect(request.request_id);
     read_at_ = lv_tick_get();
@@ -89,12 +104,18 @@ void UIPadSoundPage::service() {
     const bool alive = inter_mcu_backend_link_alive();
     if (alive != alive_) {
         alive_ = alive;
-        model_.Reset(getCurrentTrack(), pad_);
+        resetModel();
         pending_at_ = 0;
         if (alive)
             read();
     }
-    InstPadSoundSyncMessage received;
+    const auto& cursor = getCurrentVoice();
+    if ((cursor.valid() ? cursor.slot : kCursorNoSlot) != voice_slot_ ||
+        (cursor.valid() ? cursor.id : 0) != voice_id_) {
+        onTrackChanged();  // the cursor moved to another Voice
+        return;
+    }
+    VoicePadSoundSyncMessage received;
     const auto completed = model_.Snapshot().completed_request_id;
     if (alive_ && inter_mcu_get_pad_sound(&received) && model_.Accept(received) &&
         model_.Pending() && received.completed_request_id != completed)
@@ -103,12 +124,12 @@ void UIPadSoundPage::service() {
     if (!model_.Pending())
         pending_at_ = 0;
     if (pending_at_ && static_cast<uint32_t>(now - pending_at_) > 5000) {
-        model_.Reset(getCurrentTrack(), pad_);
+        resetModel();
         pending_at_ = 0;
         timed_out_ = true;
         read();
     }
-    InstPadSoundOpMessage request;
+    VoicePadSoundOpMessage request;
     if (alive_ && model_.Next(nextId(), request)) {
         if (inter_mcu_send_pad_sound(request) != ESP_OK)
             model_.SendFailed();
@@ -123,12 +144,20 @@ void UIPadSoundPage::render() {
     if (!root_)
         return;
     char value[64];
-    for (uint8_t i = 0; i < 4; ++i) {
+    for (uint8_t i = 0; i < kFields; ++i) {
         const auto amount = model_.Value(i);
         if (!model_.Valid() || !model_.Snapshot().valid)
             std::snprintf(value, sizeof(value), "--");
         else if (i == 3)
             std::snprintf(value, sizeof(value), "%u.%u", amount / 10, amount % 10);
+        else if (i == 4)
+            amount ? std::snprintf(value, sizeof(value), "%u", amount)
+                   : std::snprintf(value, sizeof(value), "Auto");
+        else if (i == 5)
+            amount ? std::snprintf(value, sizeof(value), "%u", amount)
+                   : std::snprintf(value, sizeof(value), "Off");
+        else if (i == 6)
+            std::snprintf(value, sizeof(value), amount ? "On" : "Off");
         else
             std::snprintf(value, sizeof(value), "%u", amount);
         if (std::strcmp(lv_label_get_text(tiles_[i].value), value)) {
@@ -136,28 +165,35 @@ void UIPadSoundPage::render() {
             valueTileSetFill(tiles_[i], static_cast<float>(amount) / maxima[i]);
         }
     }
+    char hint[80];
+    const bool off_track = formatVoiceNotOnTrackHint(hint, sizeof(hint));
     const char* message = !alive_                    ? "Audio engine disconnected"
+                          : !voice_id_               ? "No Voice selected"
                           : !model_.Valid()          ? "Reading pad..."
                           : !model_.Snapshot().valid ? "Assign a sample to this pad in Pad Map."
-                          : model_.Snapshot().busy   ? "Instrument loader busy."
+                          : model_.Snapshot().busy   ? "Voice loader busy."
                           : model_.Pending()         ? "Applying pad sound..."
                           : timed_out_ ? "Edit not confirmed. Values shown follow the audio engine."
                           : model_.Error()        ? "Edit rejected. Check the pad and try again."
                           : model_.Snapshot().own ? "Pad override"
-                                                  : "Using Instrument settings";
-    char status[320];
+                                                  : "Using Voice settings";
+    char status[560];
     std::snprintf(status,
                   sizeof(status),
-                  "%s\n\nDrag a value to edit this pad. Changes apply to subsequent hits.\n"
-                  "Resonance follows the Instrument. One-shot pads ignore note-off release.\n"
-                  "Inherit restores all inherited settings. Save the kit from Pad Map.",
-                  message);
+                  "%s%s%s\n\nDrag a value to edit this pad. Changes apply to subsequent hits.\n"
+                  "Resonance follows the Voice. One-shot pads ignore note-off release.\n"
+                  "Inherit restores the sound overrides; limit, steal group and protect stay.\n"
+                  "Steal grp pads recycle each other; protected pads are never stolen.\n"
+                  "Save the kit from Pad Map.",
+                  message,
+                  off_track ? "\n" : "",
+                  hint);
     text(status_, status);
     char context[96];
     std::snprintf(context,
                   sizeof(context),
-                  "Track %u / Pad %u",
-                  trackDisplayNumber(getCurrentTrack()),
+                  "Voice %s / Pad %u",
+                  getCurrentVoice().valid() ? getCurrentVoice().name : "--",
                   pad_ + 1);
     if (std::strcmp(context_, context)) {
         std::snprintf(context_, sizeof(context_), "%s", context);
@@ -174,7 +210,7 @@ void UIPadSoundPage::render() {
     }
 }
 void UIPadSoundPage::adjust(uint8_t field, int delta) {
-    if (!alive_ || field >= 4 || !model_.Editable())
+    if (!alive_ || field >= kFields || !model_.Editable())
         return;
     const int step = field == 0 ? (model_.Value(field) < 1000 ? 10 : 100) : (field == 3 ? 10 : 1);
     const auto value = static_cast<uint16_t>(
@@ -197,10 +233,9 @@ void UIPadSoundPage::select(int delta) {
 std::array<Softkey, NUM_SOFTKEYS> UIPadSoundPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
     const bool ready = alive_ && model_.Ready();
-    keys[0] = {"Back", [] { UINavigator::instance().pop(); }, !model_.Pending(), "Applying edit"};
     keys[1] = {"Audition",
                [this] {
-                   inter_mcu_audition_note(INST_PAD_FIRST_NOTE + pad_,
+                   inter_mcu_audition_note(VOICE_PAD_FIRST_NOTE + pad_,
                                            100,
                                            getCurrentTrack(),
                                            WaveX::Comm::NoteSource::PadSound);
@@ -231,7 +266,10 @@ size_t UIPadSoundPage::consoleState(char* out, size_t cap, size_t len) {
     len = AppendKvInt(out, cap, len, "cutoff", model_.Value(0));
     len = AppendKvInt(out, cap, len, "attack", model_.Value(1));
     len = AppendKvInt(out, cap, len, "decay", model_.Value(2));
-    return AppendKvInt(out, cap, len, "sustain", model_.Value(3));
+    len = AppendKvInt(out, cap, len, "sustain", model_.Value(3));
+    len = AppendKvInt(out, cap, len, "padlimit", model_.Value(4));
+    len = AppendKvInt(out, cap, len, "stealgroup", model_.Value(5));
+    return AppendKvInt(out, cap, len, "protect", model_.Value(6));
 }
 bool UIPadSoundPage::consoleCommand(const char* args, char* reply, size_t cap) {
     char name[16];
@@ -240,7 +278,7 @@ bool UIPadSoundPage::consoleCommand(const char* args, char* reply, size_t cap) {
     if (!args || std::sscanf(args, "%15s %d %c", name, &value, &extra) != 2 || value < 0 ||
         value > 65535 || !alive_)
         return false;
-    for (uint8_t i = 0; i < 4; ++i)
+    for (uint8_t i = 0; i < kFields; ++i)
         if (!std::strcmp(name, names[i])) {
             if (!model_.Set(i, static_cast<uint16_t>(value)))
                 return false;

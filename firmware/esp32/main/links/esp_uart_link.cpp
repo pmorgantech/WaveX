@@ -1,5 +1,6 @@
 #include "config/link_config.h"
 #if !WAVEX_SPI_LINK_ENABLED
+#include "../../shared/config/logging_config.h"
 #include "../../shared/config/uart_debug_config.h"
 #include "../../shared/spi_protocol/protocol.h"
 #include "../../shared/uart_protocol/uart_protocol.h"
@@ -59,8 +60,16 @@ struct uart_stats_t {
     std::atomic<uint32_t> queue_overflows = 0;
     std::atomic<uint32_t> seq_drops =
         0;  // duplicate/out-of-order frames dropped by SequenceTracker
-    std::atomic<uint32_t> seq_resyncs = 0;  // peer-reboot resyncs accepted by SequenceTracker
+    std::atomic<uint32_t> seq_resyncs = 0;     // peer-reboot resyncs accepted by SequenceTracker
+    std::atomic<uint32_t> fifo_overflows = 0;  // UART_FIFO_OVF: bytes lost in the HW FIFO
+    std::atomic<uint32_t> ring_full = 0;       // UART_BUFFER_FULL
+    std::atomic<uint32_t> framing_errors = 0, parity_errors = 0, breaks = 0;
 };
+
+// Fault injection for the debug harness (uart_link_debug_drop): the type to
+// discard and how many are still armed.
+std::atomic<uint8_t> s_drop_type{0};
+std::atomic<uint8_t> s_drop_left{0};
 
 std::atomic<TaskHandle_t> s_uart_task_handle{nullptr};
 QueueHandle_t s_uart_event_queue = nullptr;
@@ -192,6 +201,17 @@ void process_rx_frames() {
                 UART_LOGW(TAG, "peer reboot detected - seq resynced to %u", seq);
             }
 
+#if WAVEX_DEBUG_HARNESS_ENABLED
+            // After the sequence gate, so the tracker stays in step: the frame
+            // arrived, it just never reaches the application.
+            if (s_drop_left.load(std::memory_order_relaxed) &&
+                msg_type == s_drop_type.load(std::memory_order_relaxed)) {
+                s_drop_left.fetch_sub(1, std::memory_order_relaxed);
+            ESP_LOGW(
+                    TAG, "debug: dropped received %s", WaveX::Protocol::MessageTypeName(msg_type));
+                return;
+            }
+#endif
             GetRouter().route_uart_message(
                 msg_type, payload_len ? payload : nullptr, payload_len, flags, seq);
         },
@@ -286,18 +306,22 @@ void uart_task(void* /*param*/) {
                         break;
                     }
                     case UART_FIFO_OVF:
+                        s_stats.fifo_overflows.fetch_add(1, std::memory_order_relaxed);
 #if WAVEX_LINK_LATENCY_PROFILE_ENABLED
                         ++rx_overflows;
 #endif
-                        UART_LOGE(
-                            TAG, "UART overflow (%d), flushing", static_cast<int>(event.type));
-                        uart_flush_input(WAVEX_ESP_UART_INTER_NUM);
-                        xQueueReset(s_uart_event_queue);
-                        s_tx_wake_pending.store(false);
-                        s_scanner.Clear();
-                        s_stats.queue_overflows.fetch_add(1, std::memory_order_relaxed);
+                        // The driver already reset the hardware FIFO, so the bytes in
+                        // it are gone and the frame they belonged to fails its CRC
+                        // (the scanner resyncs on the next start byte). Everything the
+                        // driver ring holds arrived before the gap and is intact:
+                        // deliver it. Flushing the ring too used to throw away whole
+                        // good frames queued ahead of the gap.
+                        ESP_LOGE(TAG, "UART FIFO overflow: bytes lost, frame in flight dropped");
+                        drain_driver_rx(temp);
+                        process_rx_frames();
                         break;
                     case UART_BUFFER_FULL:
+                        s_stats.ring_full.fetch_add(1, std::memory_order_relaxed);
                         // IDF retains the last FIFO chunk when its ring fills.
                         // Reading releases that stash and re-enables RX; flushing
                         // here used to discard otherwise recoverable frames.
@@ -305,15 +329,18 @@ void uart_task(void* /*param*/) {
                         process_rx_frames();
                         break;
                     case UART_BREAK:
+                        s_stats.breaks.fetch_add(1, std::memory_order_relaxed);
                         UART_LOGW(TAG, "UART break detected");
                         break;
                     case UART_PARITY_ERR:
+                        s_stats.parity_errors.fetch_add(1, std::memory_order_relaxed);
 #if WAVEX_LINK_LATENCY_PROFILE_ENABLED
                         ++parity_errors;
 #endif
                         UART_LOGW(TAG, "UART parity error");
                         break;
                     case UART_FRAME_ERR:
+                        s_stats.framing_errors.fetch_add(1, std::memory_order_relaxed);
 #if WAVEX_LINK_LATENCY_PROFILE_ENABLED
                         ++framing_errors;
 #endif
@@ -512,6 +539,11 @@ esp_err_t uart_link_init(void) {
     s_stats.queue_overflows.store(0, std::memory_order_relaxed);
     s_stats.seq_drops.store(0, std::memory_order_relaxed);
     s_stats.seq_resyncs.store(0, std::memory_order_relaxed);
+    s_stats.fifo_overflows.store(0, std::memory_order_relaxed);
+    s_stats.ring_full.store(0, std::memory_order_relaxed);
+    s_stats.framing_errors.store(0, std::memory_order_relaxed);
+    s_stats.parity_errors.store(0, std::memory_order_relaxed);
+    s_stats.breaks.store(0, std::memory_order_relaxed);
     s_next_sequence = 1;
     s_tx_wake_pending.store(false);
     s_scanner.Clear();
@@ -623,6 +655,38 @@ int uart_link_send(uint16_t msg_type, const void* payload, uint16_t len) {
     UART_LOG_DUMP_PACKET(TAG, entry.frame, frame_len);
 
     return len;
+}
+
+void uart_link_get_stats(uart_link_stats_snapshot_t* out) {
+    if (!out)
+        return;
+    const auto get = [](const std::atomic<uint32_t>& v) {
+        return v.load(std::memory_order_relaxed);
+    };
+    out->packets_sent = get(s_stats.packets_sent);
+    out->packets_received = get(s_stats.packets_received);
+    out->crc_errors = get(s_stats.crc_errors);
+    out->sync_errors = get(s_stats.frame_sync_errors);
+    out->seq_drops = get(s_stats.seq_drops);
+    out->seq_resyncs = get(s_stats.seq_resyncs);
+    out->queue_overflows = get(s_stats.queue_overflows);
+    out->fifo_overflows = get(s_stats.fifo_overflows);
+    out->ring_full = get(s_stats.ring_full);
+    out->framing_errors = get(s_stats.framing_errors);
+    out->parity_errors = get(s_stats.parity_errors);
+    out->breaks = get(s_stats.breaks);
+}
+
+uint8_t uart_link_debug_drop(uint8_t msg_type, uint8_t count) {
+#if WAVEX_DEBUG_HARNESS_ENABLED
+    s_drop_type.store(msg_type, std::memory_order_relaxed);
+    s_drop_left.store(count, std::memory_order_relaxed);
+    return count;
+#else
+    (void)msg_type;
+    (void)count;
+    return 0;
+#endif
 }
 
 void uart_link_log_stats(void) {

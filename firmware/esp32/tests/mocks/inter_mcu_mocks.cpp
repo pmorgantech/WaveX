@@ -52,10 +52,10 @@ void inter_mcu_invoke_sample_status_callback(uint16_t sample_id,
     cap.sample_status_frames = frames_played;
 }
 
-void inter_mcu_invoke_inst_status_callback(const WaveX::Protocol::InstStatusMessage& status) {
+void inter_mcu_invoke_voice_status_callback(const WaveX::Protocol::VoiceStatusMessage& status) {
     auto& cap = GetInterMcuCapture();
-    cap.inst_status_calls++;
-    cap.last_inst_status = status;
+    cap.voice_status_calls++;
+    cap.last_voice_status = status;
 }
 
 void inter_mcu_invoke_cv_cal_callback(const WaveX::Protocol::CvCalMessage& cal) {
@@ -86,10 +86,25 @@ void inter_mcu_store_seq_playhead(const WaveX::Protocol::SeqPlayheadMessage& pla
 void inter_mcu_store_seq_file_status(const WaveX::Protocol::SeqFileStatusMessage& status) {
     (void)status;
 }
-void inter_mcu_store_bank_map_status(const WaveX::Protocol::BankMapStatusMessage& status) {
-    auto& cap = WaveX::Test::GetInterMcuCapture();
-    ++cap.bank_map_status_calls;
-    cap.bank_map_status = status;
+void inter_mcu_store_bank_import_result(const WaveX::Protocol::BankImportResultMessage& result) {
+    auto& cap = GetInterMcuCapture();
+    ++cap.bank_import_result_calls;
+    cap.bank_import_result = result;
+}
+void inter_mcu_store_pool_page(const WaveX::Protocol::PoolPageMessage& page) {
+    (void)page;
+}
+void inter_mcu_store_pool_status(const WaveX::Protocol::PoolStatusMessage& status) {
+    (void)status;
+}
+void inter_mcu_store_preset_page(const WaveX::Protocol::PresetPageMessage& page) {
+    (void)page;
+}
+void inter_mcu_store_preset_status(const WaveX::Protocol::PresetStatusMessage& status) {
+    (void)status;
+}
+void inter_mcu_store_preset_edit_sync(const WaveX::Protocol::PresetEditSyncMessage& sync) {
+    (void)sync;
 }
 void inter_mcu_store_bank_status(const WaveX::Protocol::BankStatusMessage& status) {
     auto& cap = GetInterMcuCapture();
@@ -116,42 +131,42 @@ void inter_mcu_store_track_state(const WaveX::Protocol::TrackStateMessage& state
     ++cap.track_state_calls;
     cap.track_state = state;
 }
-void inter_mcu_store_key_map(const WaveX::Protocol::InstKeyMapSyncMessage& state) {
+void inter_mcu_store_key_map(const WaveX::Protocol::VoiceKeyMapSyncMessage& state) {
     auto& cap = GetInterMcuCapture();
     ++cap.key_map_calls;
     cap.key_map = state;
 }
-void inter_mcu_store_pad_sound(const WaveX::Protocol::InstPadSoundSyncMessage& state) {
+void inter_mcu_store_pad_sound(const WaveX::Protocol::VoicePadSoundSyncMessage& state) {
     auto& cap = GetInterMcuCapture();
     ++cap.pad_sound_calls;
     cap.pad_sound = state;
 }
-void inter_mcu_store_instrument_map(const WaveX::Protocol::InstZoneSyncMessage& map) {
+void inter_mcu_store_voice_map(const WaveX::Protocol::VoiceZoneSyncMessage& map) {
     auto& cap = GetInterMcuCapture();
-    ++cap.instrument_map_calls;
-    cap.instrument_map = map;
+    ++cap.voice_map_calls;
+    cap.voice_map = map;
 }
 
-void inter_mcu_store_oscillator(const WaveX::Protocol::InstOscSyncMessage& state) {
+void inter_mcu_store_oscillator(const WaveX::Protocol::VoiceOscSyncMessage& state) {
     auto& cap = GetInterMcuCapture();
     ++cap.oscillator_calls;
     cap.oscillator = state;
 }
 
-void inter_mcu_store_modulator(const WaveX::Protocol::InstModSyncMessage& state) {
+void inter_mcu_store_modulator(const WaveX::Protocol::VoiceModSyncMessage& state) {
     auto& cap = GetInterMcuCapture();
     ++cap.modulator_calls;
     cap.modulator = state;
 }
-void inter_mcu_store_instrument_arp(const WaveX::Protocol::InstArpSyncMessage& state) {
+void inter_mcu_store_voice_arp(const WaveX::Protocol::VoiceArpSyncMessage& state) {
     auto& cap = GetInterMcuCapture();
-    ++cap.instrument_arp_calls;
-    cap.instrument_arp = state;
+    ++cap.voice_arp_calls;
+    cap.voice_arp = state;
 }
-void inter_mcu_store_instrument_lfo(const WaveX::Protocol::InstLfoSyncMessage& state) {
+void inter_mcu_store_voice_lfo(const WaveX::Protocol::VoiceLfoSyncMessage& state) {
     auto& cap = GetInterMcuCapture();
-    ++cap.instrument_lfo_calls;
-    cap.instrument_lfo = state;
+    ++cap.voice_lfo_calls;
+    cap.voice_lfo = state;
 }
 
 void inter_mcu_store_allocation(const WaveX::Protocol::AllocationSyncMessage& state) {
@@ -159,10 +174,10 @@ void inter_mcu_store_allocation(const WaveX::Protocol::AllocationSyncMessage& st
     ++cap.allocation_calls;
     cap.allocation = state;
 }
-void inter_mcu_store_instrument_edit(const WaveX::Protocol::InstEditSyncMessage& state) {
+void inter_mcu_store_voice_edit(const WaveX::Protocol::VoiceEditSyncMessage& state) {
     auto& cap = GetInterMcuCapture();
-    ++cap.instrument_edit_calls;
-    cap.instrument_edit = state;
+    ++cap.voice_edit_calls;
+    cap.voice_edit = state;
 }
 
 void inter_mcu_store_mix_meters(const WaveX::Protocol::MixMetersMessage& message) {

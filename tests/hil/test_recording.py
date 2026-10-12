@@ -3,17 +3,18 @@
 import time
 
 import pytest
+from test_key_map import map_action
+from wavex_target import GM_PAD_FIRST_NOTE
 
 
 @pytest.mark.both
 @pytest.mark.sdcard
 @pytest.mark.parametrize("source", [0, 3])
-def test_capture_audition_save_and_assign(at_home, daisy, source):
-    esp = at_home
+def test_capture_audition_save_and_assign(at_perform, daisy, source):
+    esp = at_perform
     esp.track(15)
-    esp.open_menu("Sample")
-    esp.page("TAB", "Record")
-    initial = esp.wait_state(tab="Record", recready="1")
+    esp.open_mode("Sample", "Record")
+    initial = esp.wait_state(recready="1")
     if initial["recstate"] == "4":
         esp.softkey("Done" if initial["recsaved"] == "1" else "Discard")
     esp.wait_state(recready="1", recstate="0")
@@ -50,8 +51,10 @@ def test_capture_audition_save_and_assign(at_home, daisy, source):
     esp.key("SHIFT")
     esp.softkey("To keys" if source == 3 else "To pad")
     prefix = "key" if source == 3 else "kit"
-    esp.wait_state(**{prefix + "ready": "1", "assigntake": sample})
-    esp.softkey("New keys" if source == 3 else "New kit")
+    # To pad / To keys opens the Map editor for the take. With no cursor
+    # Voice it reads nothing yet (`*ready` stays 0): Actions > New creates it.
+    esp.wait_state(assigntake=sample)
+    map_action(esp, "New keys" if source == 3 else "New kit")
     # The tap lands asynchronously; wait for the confirm view (3) the way
     # test_key_map / test_kit_sequence do before pressing its Confirm.
     esp.wait_state(**{prefix + "view": "3"})
@@ -60,11 +63,12 @@ def test_capture_audition_save_and_assign(at_home, daisy, source):
     esp.page("NAME", "HIL recorded assignment")
     esp.softkey("Confirm")
     esp.wait_state(**{prefix + "ready": "1", prefix + "editable": "1"})
-    esp.softkey("Assign take")
+    esp.softkey("Assign sample")
     esp.wait_state(**{prefix + "ready": "1", prefix + "sample": sample})
-    note = 60
+    # Keys bind the sample at middle C; a kit binds it to pad 1.
+    note = 60 if source == 3 else GM_PAD_FIRST_NOTE
     daisy.note(15, note, 100, True)
     daisy.note(15, note, 0, False)
-    esp.home()
+    esp.perform()
     daisy.unbind_track(15)
     daisy.unload_sample(sample)

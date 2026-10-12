@@ -90,10 +90,10 @@ class PacketRouterTest : public ::testing::Test {
         return cap.sample_load_reply_calls + cap.sample_file_status_calls + cap.scene_status_calls +
                cap.seq_song_status_calls + cap.seq_slot_page_calls + cap.seq_slot_status_calls +
                cap.project_status_calls + g_handlers.sync_calls + g_handlers.error_calls +
-               g_handlers.unknown_calls + cap.oscillator_calls + cap.instrument_map_calls +
+               g_handlers.unknown_calls + cap.oscillator_calls + cap.voice_map_calls +
                cap.seq_page_calls + cap.seq_playhead_calls + cap.heartbeat_calls + cap.meter_calls +
                cap.browse_resp_calls + cap.envelope_chunk_calls + cap.sample_status_calls +
-               cap.inst_status_calls + cap.storage_status_calls + cap.stop_resp_calls +
+               cap.voice_status_calls + cap.storage_status_calls + cap.stop_resp_calls +
                cap.diag_push_calls + cap.sample_meta_calls + cap.sample_mem_status_calls +
                cap.cv_cal_calls;
     }
@@ -207,27 +207,27 @@ TEST_F(PacketRouterTest, RouteSampleStatusForwardsAllFields) {
     EXPECT_EQ(cap.sample_status_frames, 12345u);
 }
 
-TEST_F(PacketRouterTest, RouteInstrumentStatusForwardsInspectionAndProgressFields) {
-    InstStatusMessage msg;
+TEST_F(PacketRouterTest, RouteVoiceStatusForwardsInspectionAndProgressFields) {
+    VoiceStatusMessage msg;
     msg.request_id = 41;
-    msg.op = INST_OP_SFZ_LOAD;
-    msg.state = INST_STATUS_LOAD_PROGRESS;
+    msg.op = VOICE_OP_SFZ_LOAD;
+    msg.state = VOICE_STATUS_LOAD_PROGRESS;
     msg.total_bytes = 9000;
     msg.loaded_bytes = 3000;
     msg.current_bytes = 2000;
     msg.current_loaded_bytes = 1000;
     std::strcpy(msg.current_name, "soft.wav");
     std::vector<uint8_t> packet =
-        ProtocolTestHelper::CreateWaveXPacket(MSG_INST_STATUS, &msg, sizeof(msg));
+        ProtocolTestHelper::CreateWaveXPacket(MSG_VOICE_STATUS, &msg, sizeof(msg));
     ASSERT_FALSE(packet.empty());
 
     router_->route_packet(packet.data(), packet.size());
 
     const auto& cap = GetInterMcuCapture();
-    ASSERT_EQ(cap.inst_status_calls, 1);
-    EXPECT_EQ(cap.last_inst_status.request_id, 41u);
-    EXPECT_EQ(cap.last_inst_status.loaded_bytes, 3000u);
-    EXPECT_STREQ(cap.last_inst_status.current_name, "soft.wav");
+    ASSERT_EQ(cap.voice_status_calls, 1);
+    EXPECT_EQ(cap.last_voice_status.request_id, 41u);
+    EXPECT_EQ(cap.last_voice_status.loaded_bytes, 3000u);
+    EXPECT_STREQ(cap.last_voice_status.current_name, "soft.wav");
 }
 
 TEST_F(PacketRouterTest, RouteStorageStatusConvertsWireByteToBool) {
@@ -633,30 +633,33 @@ TEST_F(PacketRouterTest, SequencerPlayheadRoutesToSnapshotBoundary) {
     EXPECT_EQ(GetInterMcuCapture().last_seq_playhead.loop_count, 0x12345678u);
 }
 
-TEST_F(PacketRouterTest, InstrumentMapReadbackRejectsEveryTruncation) {
-    InstZoneSyncMessage message;
+TEST_F(PacketRouterTest, VoiceMapReadbackRejectsEveryTruncation) {
+    VoiceZoneSyncMessage message;
     message.request_id = 123;
-    message.track = 15;
+    message.voice = 15;
     message.pads[15] = {65530, 7, 75};
     for (size_t size = 0; size < sizeof(message); ++size)
         router_->route_uart_message(
-            MSG_INST_ZONE_SYNC, reinterpret_cast<const uint8_t*>(&message), size, 0, 1);
-    EXPECT_EQ(GetInterMcuCapture().instrument_map_calls, 0);
+            MSG_VOICE_ZONE_SYNC, reinterpret_cast<const uint8_t*>(&message), size, 0, 1);
+    EXPECT_EQ(GetInterMcuCapture().voice_map_calls, 0);
     router_->route_uart_message(
-        MSG_INST_ZONE_SYNC, reinterpret_cast<const uint8_t*>(&message), sizeof(message), 0, 2);
-    ASSERT_EQ(GetInterMcuCapture().instrument_map_calls, 1);
-    EXPECT_EQ(GetInterMcuCapture().instrument_map.pads[15].sample_id, 65530);
-    EXPECT_EQ(GetInterMcuCapture().instrument_map.pads[15].choke_group, 7);
+        MSG_VOICE_ZONE_SYNC, reinterpret_cast<const uint8_t*>(&message), sizeof(message), 0, 2);
+    ASSERT_EQ(GetInterMcuCapture().voice_map_calls, 1);
+    EXPECT_EQ(GetInterMcuCapture().voice_map.pads[15].sample_id, 65530);
+    EXPECT_EQ(GetInterMcuCapture().voice_map.pads[15].choke_group, 7);
 }
 
 TEST_F(PacketRouterTest, PadSoundReadbackRejectsTruncationAndRoutesIdentity) {
-    InstPadSoundSyncMessage message{123, 122, 15, 15, 1, 0, 0, 1, 25, 1200, 2, 75, 450};
+    VoicePadSoundSyncMessage message{123, 122, 15, 99, 5, 15, 1, 0, 0, 1, 25, 1200, 2, 75, 450};
     for (size_t size = 0; size < sizeof(message); ++size)
         router_->route_uart_message(
-            MSG_INST_PAD_SOUND_SYNC, reinterpret_cast<const uint8_t*>(&message), size, 0, 1);
+            MSG_VOICE_PAD_SOUND_SYNC, reinterpret_cast<const uint8_t*>(&message), size, 0, 1);
     EXPECT_EQ(GetInterMcuCapture().pad_sound_calls, 0);
-    router_->route_uart_message(
-        MSG_INST_PAD_SOUND_SYNC, reinterpret_cast<const uint8_t*>(&message), sizeof(message), 0, 2);
+    router_->route_uart_message(MSG_VOICE_PAD_SOUND_SYNC,
+                                reinterpret_cast<const uint8_t*>(&message),
+                                sizeof(message),
+                                0,
+                                2);
     ASSERT_EQ(GetInterMcuCapture().pad_sound_calls, 1);
     EXPECT_EQ(GetInterMcuCapture().pad_sound.pad, 15);
     EXPECT_EQ(GetInterMcuCapture().pad_sound.cutoff_hz, 1200);
@@ -680,98 +683,97 @@ TEST_F(PacketRouterTest, TrackReadbackRejectsTruncationAndRoutesIdentity) {
 }
 
 TEST_F(PacketRouterTest, KeyMapReadbackRoutesLastSlotAndRejectsTruncation) {
-    InstKeyMapSyncMessage message;
+    VoiceKeyMapSyncMessage message;
     message.request_id = 123;
     message.revision = 17;
     message.zones[31] = {250, 12, 72, 64, 127, 48};
-    router_->route_uart_message(MSG_INST_KEY_MAP_SYNC,
+    router_->route_uart_message(MSG_VOICE_KEY_MAP_SYNC,
                                 reinterpret_cast<const uint8_t*>(&message),
                                 sizeof(message) - 1,
                                 0,
                                 1);
     EXPECT_EQ(GetInterMcuCapture().key_map_calls, 0);
     router_->route_uart_message(
-        MSG_INST_KEY_MAP_SYNC, reinterpret_cast<const uint8_t*>(&message), sizeof(message), 0, 2);
+        MSG_VOICE_KEY_MAP_SYNC, reinterpret_cast<const uint8_t*>(&message), sizeof(message), 0, 2);
     ASSERT_EQ(GetInterMcuCapture().key_map_calls, 1);
     EXPECT_EQ(GetInterMcuCapture().key_map.zones[31].vel_lo, 64);
     EXPECT_EQ(GetInterMcuCapture().key_map.revision, 17);
 }
 
 TEST_F(PacketRouterTest, OscillatorSnapshotsAcceptPaddedFramesAndRejectTruncatedUart) {
-    InstOscSyncMessage state;
+    VoiceOscSyncMessage state;
     state.request_id = 19;
     state.revision = 27;
-    state.track = 3;
-    state.oscillator = 1;
+    state.voice = 3;
     state.value.fine = -25;
-    auto packet = ProtocolTestHelper::CreateWaveXPacket(MSG_INST_OSC_SYNC, &state, sizeof(state));
+    auto packet = ProtocolTestHelper::CreateWaveXPacket(MSG_VOICE_OSC_SYNC, &state, sizeof(state));
     router_->route_packet(packet.data(), packet.size());
     ASSERT_EQ(GetInterMcuCapture().oscillator_calls, 1);
     EXPECT_EQ(GetInterMcuCapture().oscillator.request_id, 19u);
     EXPECT_EQ(GetInterMcuCapture().oscillator.value.fine, -25);
     const auto* bytes = reinterpret_cast<const uint8_t*>(&state);
     for (size_t size = 0; size < sizeof(state); ++size)
-        router_->route_uart_message(MSG_INST_OSC_SYNC, bytes, size, 0, 1);
+        router_->route_uart_message(MSG_VOICE_OSC_SYNC, bytes, size, 0, 1);
     EXPECT_EQ(GetInterMcuCapture().oscillator_calls, 1);
-    router_->route_uart_message(MSG_INST_OSC_SYNC, bytes, sizeof(state), 0, 1);
+    router_->route_uart_message(MSG_VOICE_OSC_SYNC, bytes, sizeof(state), 0, 1);
     EXPECT_EQ(GetInterMcuCapture().oscillator_calls, 2);
 }
 
 TEST_F(PacketRouterTest, ModulatorSnapshotsAcceptPaddedFramesAndRejectTruncatedUart) {
-    InstModSyncMessage state;
+    VoiceModSyncMessage state;
     state.request_id = 19;
     state.revision = 27;
-    state.track = 3;
+    state.voice = 3;
     state.slots[7].depth = -25;
-    auto packet = ProtocolTestHelper::CreateWaveXPacket(MSG_INST_MOD_SYNC, &state, sizeof(state));
+    auto packet = ProtocolTestHelper::CreateWaveXPacket(MSG_VOICE_MOD_SYNC, &state, sizeof(state));
     router_->route_packet(packet.data(), packet.size());
     ASSERT_EQ(GetInterMcuCapture().modulator_calls, 1);
     EXPECT_EQ(GetInterMcuCapture().modulator.request_id, 19u);
     EXPECT_EQ(GetInterMcuCapture().modulator.slots[7].depth, -25);
     const auto* bytes = reinterpret_cast<const uint8_t*>(&state);
     for (size_t size = 0; size < sizeof(state); ++size)
-        router_->route_uart_message(MSG_INST_MOD_SYNC, bytes, size, 0, 1);
+        router_->route_uart_message(MSG_VOICE_MOD_SYNC, bytes, size, 0, 1);
     EXPECT_EQ(GetInterMcuCapture().modulator_calls, 1);
-    router_->route_uart_message(MSG_INST_MOD_SYNC, bytes, sizeof(state), 0, 1);
+    router_->route_uart_message(MSG_VOICE_MOD_SYNC, bytes, sizeof(state), 0, 1);
     EXPECT_EQ(GetInterMcuCapture().modulator_calls, 2);
 }
 
-TEST_F(PacketRouterTest, InstrumentEditSnapshotsAcceptPaddedFramesAndRejectTruncatedUart) {
-    InstEditSyncMessage state;
+TEST_F(PacketRouterTest, VoiceEditSnapshotsAcceptPaddedFramesAndRejectTruncatedUart) {
+    VoiceEditSyncMessage state;
     state.request_id = 19;
     state.revision = 27;
-    state.track = 3;
+    state.voice = 3;
     state.dirty = 1;
-    auto packet = ProtocolTestHelper::CreateWaveXPacket(MSG_INST_EDIT_SYNC, &state, sizeof(state));
+    auto packet = ProtocolTestHelper::CreateWaveXPacket(MSG_VOICE_EDIT_SYNC, &state, sizeof(state));
     router_->route_packet(packet.data(), packet.size());
-    ASSERT_EQ(GetInterMcuCapture().instrument_edit_calls, 1);
-    EXPECT_EQ(GetInterMcuCapture().instrument_edit.request_id, 19u);
-    EXPECT_EQ(GetInterMcuCapture().instrument_edit.dirty, 1);
+    ASSERT_EQ(GetInterMcuCapture().voice_edit_calls, 1);
+    EXPECT_EQ(GetInterMcuCapture().voice_edit.request_id, 19u);
+    EXPECT_EQ(GetInterMcuCapture().voice_edit.dirty, 1);
     const auto* bytes = reinterpret_cast<const uint8_t*>(&state);
     for (size_t size = 0; size < sizeof(state); ++size)
-        router_->route_uart_message(MSG_INST_EDIT_SYNC, bytes, size, 0, 1);
-    EXPECT_EQ(GetInterMcuCapture().instrument_edit_calls, 1);
-    router_->route_uart_message(MSG_INST_EDIT_SYNC, bytes, sizeof(state), 0, 1);
-    EXPECT_EQ(GetInterMcuCapture().instrument_edit_calls, 2);
+        router_->route_uart_message(MSG_VOICE_EDIT_SYNC, bytes, size, 0, 1);
+    EXPECT_EQ(GetInterMcuCapture().voice_edit_calls, 1);
+    router_->route_uart_message(MSG_VOICE_EDIT_SYNC, bytes, sizeof(state), 0, 1);
+    EXPECT_EQ(GetInterMcuCapture().voice_edit_calls, 2);
 }
 
 TEST_F(PacketRouterTest, LfoSnapshotsAcceptPaddedFramesAndRejectTruncatedUart) {
-    InstLfoSyncMessage state;
+    VoiceLfoSyncMessage state;
     state.request_id = 19;
     state.revision = 27;
-    state.track = 3;
+    state.voice = 3;
     state.values[1].rate_hz = 2.5f;
-    auto packet = ProtocolTestHelper::CreateWaveXPacket(MSG_INST_LFO_SYNC, &state, sizeof(state));
+    auto packet = ProtocolTestHelper::CreateWaveXPacket(MSG_VOICE_LFO_SYNC, &state, sizeof(state));
     router_->route_packet(packet.data(), packet.size());
-    ASSERT_EQ(GetInterMcuCapture().instrument_lfo_calls, 1);
-    EXPECT_EQ(GetInterMcuCapture().instrument_lfo.request_id, 19u);
-    EXPECT_EQ(GetInterMcuCapture().instrument_lfo.values[1].rate_hz, 2.5f);
+    ASSERT_EQ(GetInterMcuCapture().voice_lfo_calls, 1);
+    EXPECT_EQ(GetInterMcuCapture().voice_lfo.request_id, 19u);
+    EXPECT_EQ(GetInterMcuCapture().voice_lfo.values[1].rate_hz, 2.5f);
     const auto* bytes = reinterpret_cast<const uint8_t*>(&state);
     for (size_t size = 0; size < sizeof(state); ++size)
-        router_->route_uart_message(MSG_INST_LFO_SYNC, bytes, size, 0, 1);
-    EXPECT_EQ(GetInterMcuCapture().instrument_lfo_calls, 1);
-    router_->route_uart_message(MSG_INST_LFO_SYNC, bytes, sizeof(state), 0, 1);
-    EXPECT_EQ(GetInterMcuCapture().instrument_lfo_calls, 2);
+        router_->route_uart_message(MSG_VOICE_LFO_SYNC, bytes, size, 0, 1);
+    EXPECT_EQ(GetInterMcuCapture().voice_lfo_calls, 1);
+    router_->route_uart_message(MSG_VOICE_LFO_SYNC, bytes, sizeof(state), 0, 1);
+    EXPECT_EQ(GetInterMcuCapture().voice_lfo_calls, 2);
 }
 
 TEST_F(PacketRouterTest, MixerMetersRequireTheCompletePayload) {
@@ -896,11 +898,35 @@ TEST_F(PacketRouterTest, BankStatusRejectsTruncationAndInvalidSlots) {
     EXPECT_EQ(GetInterMcuCapture().bank_status.slot, 127);
 }
 
+TEST_F(PacketRouterTest, BankImportResultRejectsTruncationAndInconsistentMoves) {
+    BankImportResultMessage result;
+    result.request_id = 9;
+    result.destination[0] = 1;  // moved
+    result.destination[3] = 3;  // kept its number
+    result.moved = 1;
+    auto* bytes = reinterpret_cast<uint8_t*>(&result);
+    for (size_t n = 0; n < sizeof(result); ++n)
+        router_->route_uart_message(MSG_BANK_IMPORT_RESULT, bytes, n, 0, 1);
+    EXPECT_EQ(GetInterMcuCapture().bank_import_result_calls, 0);
+    result.moved = 2;
+    router_->route_uart_message(MSG_BANK_IMPORT_RESULT, bytes, sizeof(result), 0, 1);
+    EXPECT_EQ(GetInterMcuCapture().bank_import_result_calls, 0);
+    result.moved = 1;
+    result.op = BANK_IMPORT_REPLACE;  // Replace never moves a sound
+    router_->route_uart_message(MSG_BANK_IMPORT_RESULT, bytes, sizeof(result), 0, 1);
+    EXPECT_EQ(GetInterMcuCapture().bank_import_result_calls, 0);
+    result.op = BANK_IMPORT_ADD;
+    router_->route_uart_message(MSG_BANK_IMPORT_RESULT, bytes, sizeof(result), 0, 1);
+    EXPECT_EQ(GetInterMcuCapture().bank_import_result_calls, 1);
+    EXPECT_EQ(GetInterMcuCapture().bank_import_result.destination[0], 1);
+}
+
 TEST_F(PacketRouterTest, AllocationSnapshotsRejectTruncationAndInvalidPolicies) {
     AllocationSyncMessage state;
     state.request_id = 19;
     state.revision = 27;
-    state.track = 3;
+    state.voice = 3;
+    state.voice_id = 77;
     auto packet = ProtocolTestHelper::CreateWaveXPacket(MSG_ALLOC_SYNC, &state, sizeof(state));
     router_->route_packet(packet.data(), packet.size());
     ASSERT_EQ(GetInterMcuCapture().allocation_calls, 1);
@@ -1010,22 +1036,6 @@ TEST_F(PacketRouterTest, CorrelatedSampleLoadAcceptsOnlyExactValidReplies) {
         ProtocolTestHelper::CreateWaveXPacket(MSG_SAMPLE_LOAD_REPLY, &reply, sizeof(reply));
     router_->route_packet(frame.data(), frame.size());
     EXPECT_EQ(GetInterMcuCapture().sample_load_reply_calls, 2);
-}
-
-TEST_F(PacketRouterTest, BankMapStatusRejectsTruncationAndInvalidNumbers) {
-    BankMapStatusMessage status;
-    status.request_id = 77;
-    auto* bytes = reinterpret_cast<uint8_t*>(&status);
-    for (size_t n = 0; n < sizeof(status); ++n)
-        router_->route_uart_message(MSG_BANK_MAP_STATUS, bytes, n, 0, 1);
-    EXPECT_EQ(GetInterMcuCapture().bank_map_status_calls, 0);
-    status.number = 16384;
-    router_->route_uart_message(MSG_BANK_MAP_STATUS, bytes, sizeof(status), 0, 1);
-    EXPECT_EQ(GetInterMcuCapture().bank_map_status_calls, 0);
-    status.number = 16383;
-    router_->route_uart_message(MSG_BANK_MAP_STATUS, bytes, sizeof(status), 0, 1);
-    EXPECT_EQ(GetInterMcuCapture().bank_map_status_calls, 1);
-    EXPECT_EQ(GetInterMcuCapture().bank_map_status.number, 16383);
 }
 
 TEST_F(PacketRouterTest, SceneStatusRejectsWrongSizeInvalidSlotsAndUnterminatedNames) {

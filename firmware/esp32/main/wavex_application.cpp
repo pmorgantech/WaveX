@@ -99,7 +99,7 @@ bool WaveXApplication::initialize() {
     }
 
     // MIDI input (Phase 1 item 8) - after inter-MCU so forwarded notes
-    // have a live link. Not fatal on failure: the instrument works without
+    // have a live link. Not fatal on failure: the voice works without
     // MIDI, so log and continue.
 #ifndef WAVEX_TEST_BUILD
     if (midi_task_start() != ESP_OK) {

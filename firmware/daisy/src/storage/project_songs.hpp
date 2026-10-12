@@ -13,6 +13,8 @@ class ProjectSongs {
     bool ReplyPending() const { return reply_; }
     void ReplySent() { reply_ = false; }
     const Protocol::SeqSongStatusMessage& Status() const { return status_; }
+    // Counts arrangement edits (anything but Play), for the unsaved-changes digest.
+    uint32_t Edits() const { return edits_; }
 
    private:
     enum class Phase { Idle, Capture, Start, Playing };
@@ -24,5 +26,6 @@ class ProjectSongs {
     Phase phase_ = Phase::Idle;
     bool reply_ = false;
     uint8_t playback_song_ = 0;
+    uint32_t edits_ = 0;
 };
 }  // namespace WaveX::Storage

@@ -24,13 +24,13 @@ class UISequencerPage : public UIPage {
    private:
     struct Cell {
         UISequencerPage* owner = nullptr;
-        lv_obj_t* button = nullptr;
-        lv_obj_t* label = nullptr;
-        lv_obj_t* dot = nullptr;  ///< 8 px parameter-lock indicator, top-right
+        lv_obj_t* button = nullptr;  ///< draws its step number and lock dot itself
         uint8_t row = 0, column = 0;
+        uint8_t number = 0;  ///< step number shown, 1-based
         uint32_t drawn = UINT32_MAX;
         uint8_t fill_kind = 0xff;    ///< which shared fill style is currently applied
         uint8_t border_kind = 0xff;  ///< 0 none, 1 playhead/held (FG), 2 selected cursor (DIM)
+        bool dimmed = false;         ///< LV_OPA_50 applied (a muted row)
     };
     static void cellEvent(lv_event_t* event);
     static void rowEvent(lv_event_t* event);
@@ -49,6 +49,22 @@ class UISequencerPage : public UIPage {
     void window(uint8_t track, uint8_t step);
     void focus(uint8_t track, uint8_t step);
     void toggle(uint8_t row, uint8_t column);
+    // Kit view (Voice/Preset roadmap Stage 4). When the focused Track's Voice
+    // is a kit the four grid rows are four of its sixteen pads and the data
+    // comes from that one Track's row of the model. The decision lives in
+    // trackIsKit() (ui/track_kind.h) so Stage 6 can move it to the Preset type.
+    bool refreshKind();
+    uint8_t padBase() const { return static_cast<uint8_t>(selected_pad_ / 4 * 4); }
+    uint8_t padOf(uint8_t row) const { return static_cast<uint8_t>(padBase() + row); }
+    uint8_t cursorRow() const;            ///< grid row holding the cursor cell
+    uint8_t rowTrack(uint8_t row) const;  ///< Track a grid row edits
+    uint8_t rowData(uint8_t row) const;   ///< model row holding a grid row's steps
+    bool cellOn(uint8_t row, uint8_t column) const;
+    void togglePad(uint8_t row, uint8_t column);
+    void movePad(int delta);
+    void requestPadVelocities();
+    void servicePadVelocities();
+    bool padVelocity(uint8_t pad, uint8_t& velocity) const;
     bool edit(const WaveX::Protocol::SeqPatternOpMessage& message);
     void adjust(uint8_t parameter, int delta);
     void transport();
@@ -103,6 +119,14 @@ class UISequencerPage : public UIPage {
     WaveX::Protocol::SeqPatternSyncMessage settings_{};
     WaveX::Protocol::SeqPlayheadMessage playhead_{};
     uint8_t selected_step_ = 0;
+    uint8_t selected_pad_ = 0;  ///< kit view cursor pad, 0..15
+    bool kit_view_ = false;
+    // Per-pad velocities of the selected step, read with the single-step
+    // message; the 16-step page carries only the pad masks.
+    uint8_t pad_velocity_[16]{};
+    uint16_t pad_velocity_mask_ = 0;
+    bool pad_velocity_valid_ = false;
+    uint32_t pad_request_id_ = 0, pad_read_at_ = 0, binding_read_at_ = 0;
     uint8_t next_row_ = 0;
     uint32_t requested_at_ = 0;
     bool link_alive_ = false;

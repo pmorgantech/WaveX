@@ -404,7 +404,7 @@ current target rather than hard-coding the evaluator to it.
 
 2. Start a fresh serial capture (`make logs-start`) **per scenario**, then
    exercise that worst-case scenario for at least ten minutes on target
-   hardware. Use `WAVEX_NUM_VOICES` simultaneously sounding voices and enable
+   hardware. Use `WAVEX_NUM_VOICE_INSTANCES` simultaneously sounding voice instances and enable
    the most expensive intended oscillator/filter/drive/modulation combination.
    Run alternatives such as both filter topologies separately, and combine
    streaming, sequencing, parameter locks, mixer work, and control-rate

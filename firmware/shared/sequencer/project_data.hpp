@@ -3,9 +3,10 @@
 #include "spi_protocol/protocol.h"
 
 #include "audio/arp_config.hpp"
-#include "audio/bank_map.hpp"
 #include "audio/note_policy.hpp"
+#include "audio/preset.hpp"
 #include "audio/track_mix.hpp"
+#include "audio/voice_pool_limits.hpp"
 #include "sequencer/pattern_data.hpp"
 
 namespace WaveX {
@@ -32,10 +33,15 @@ struct ProjectSample {
     uint8_t loop_crossfade_ms = 0;
     uint8_t preparation_flags = 0;  // SampleMetaFlags persistent subset only
 };
+// Project 4.0 (Stage 7c) holds the sequence only. Its sounds are an ordinary Bank in
+// the Project's own folder, named relative to that folder; a Track names a Preset
+// by slot number in that Bank.
+constexpr size_t kSoundsNameBytes = 32;
+inline constexpr char kDefaultSoundsFile[] = "sounds.wxb";
 struct ProjectTrack {
     Allocation::Override allocation;
     Arp::Config arp;
-    char instrument_path[Protocol::BROWSE_PATH_MAX]{};
+    uint8_t preset = kNoPreset;  // durable Preset slot, never a runtime ID
     uint8_t midi_in = Protocol::TRACK_MIDI_IN_OMNI;
     uint8_t poly_limit = 0, priority = 0;
     bool program_change = true;
@@ -68,8 +74,7 @@ struct ProjectScene {
 // Playback retains one prepared Pattern. Song execution is a separate owner.
 struct Project {
     char name[24]{};
-    char bank_path[Protocol::BROWSE_PATH_MAX]{};
-    BankMap bank_map;
+    char sounds[kSoundsNameBytes] = "sounds.wxb";  // the folder Bank (kDefaultSoundsFile)
     uint16_t tempo_bpm_x100 = 12000;
     uint8_t active_pattern = 0;
     uint8_t selected_song = kNoSong;
@@ -78,7 +83,6 @@ struct Project {
     uint8_t quantize = 0;  // 0 off, 1 step, 2 half-step
     Protocol::GlobalLfoSettings global_lfo;
     float master_gain = 1;
-    bool sample_edits_present = true;  // decoder provenance; not a native-layout file field
     uint16_t sample_count = 0;
     ProjectSample samples[kMaxProjectSamples]{};
     ProjectTrack tracks[kMaxTracks]{};

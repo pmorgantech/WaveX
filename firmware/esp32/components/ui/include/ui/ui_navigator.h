@@ -1,8 +1,9 @@
 // WaveX UI Navigation Manager (Stack-Based)
 #pragma once
 
-#include "root_group.h"
+#include "ui_cursor_chips.h"
 #include "ui_header_tabs.h"
+#include "ui_mode.h"
 #include "ui_page.h"
 #include "ui_softkey_bar.h"
 
@@ -28,7 +29,7 @@ class UINavigator {
     void pop();
 
     /**
-     * @brief Unwind to the main menu in one step.
+     * @brief Unwind to the open mode's page in one step.
      *
      * Only the top page is live (each page below it was exited when its
      * child was pushed), so this exits the top, drops the rest and re-enters
@@ -37,26 +38,56 @@ class UINavigator {
      */
     void popToRoot();
 
-    /**
-     * @brief Jump to a root group from anywhere: unwind to the main menu, then
-     *        push the group's page (panel-controls.md §4.3).
-     *
-     * No state is preserved across a jump; that is what makes it predictable.
-     * The main menu's own items take this path too, so a menu selection and
-     * the panel key are one code path. Returns false, changing nothing, for a
-     * group with no page registered yet (Track, Mixer).
-     */
-    bool jumpToRoot(RootGroup group);
-
     using PageFactory = std::function<std::shared_ptr<UIPage>()>;
-    /// Registers what jumpToRoot(group) pushes. Called once at start-up by
-    /// initNavigationSystem(); the navigator owns no page constructors itself.
-    void setRootGroupFactory(RootGroup group, PageFactory factory);
-    bool hasRootGroup(RootGroup group) const;
+    /// Registers what selectMode(mode) builds: the mode's tab host. Called once at
+    /// start-up by initNavigationSystem(); the navigator owns no page constructors.
+    /// The factory reads modeTab(mode) for the tab to open on.
+    void setModeFactory(UiMode mode, PageFactory factory);
+    bool hasMode(UiMode mode) const;
 
-    /// The group at the bottom of the stack - what the panel's jump LEDs show
-    /// (§4.5). RootGroup::None at the main menu.
-    RootGroup activeRootGroup() const { return root_group_; }
+    /**
+     * @brief A mode key press (Voice/Preset roadmap decision 17).
+     *
+     * Opens the mode at its remembered tab, replacing everything on the stack: a mode
+     * is the navigation root, so pushed sub-pages are dropped. When `mode` is already
+     * the open mode and `first_tab_if_open` is set, goes to the mode's first tab
+     * instead. Returns false, changing nothing, for a mode with no factory or when the
+     * active page refuses to leave (canLeave()).
+     */
+    bool selectMode(UiMode mode, bool first_tab_if_open = true);
+    /// Opens `mode` on a named tab - the EDIT key's jumps and the debug console. Switches
+    /// the live host's tab without rebuilding it when `mode` is open at its root.
+    bool openModeTab(UiMode mode, uint8_t tab);
+    /// The main menu (Home): the boot screen, the header's Home icon and the debug console's
+    /// HOME verb. Replaces everything on the stack like a mode switch, so pushed sub-pages
+    /// are dropped; no mode is open there (activeMode() is UiMode::None, so every mode LED
+    /// is off). False, changing nothing, with no home page registered or when the active
+    /// page refuses to leave.
+    bool goHome();
+    /// Registers what goHome() builds: the main menu. Called once at start-up.
+    void setHomeFactory(PageFactory factory);
+    /// True while the main menu is the open page.
+    bool isHome() const { return home_; }
+    /**
+     * @brief BACK (the key and the header icon): pops a pushed sub-page; at a mode's root
+     *        goes Home (decision 21). Does nothing on the main menu. False when nothing
+     *        happened, including when the active page refuses to leave.
+     */
+    bool back();
+    /// Whether back() would do anything - what the Back icon's dimming shows.
+    bool backAvailable() const;
+    /// The open mode - what the panel's mode LEDs show. UiMode::None until one opens.
+    UiMode activeMode() const { return mode_; }
+    /// The tab a mode last showed (or will open on). The mode's host records it.
+    uint8_t modeTab(UiMode mode) const;
+    void rememberModeTab(UiMode mode, uint8_t tab);
+    /// TAB_PREV / TAB_NEXT: step the tabs of the active mode page, wrapping. False when
+    /// the active page is a pushed sub-page with no tabs of its own.
+    bool stepTab(int delta);
+    /// The EDIT key: edits the focused item on the active tab. Whether it would do
+    /// anything is canEdit() - the EDIT LED.
+    bool pressEdit();
+    bool editAvailable() const;
 
     std::shared_ptr<UIPage> active() const { return active_; }
     SoftkeyBar* softkeyBar() { return &softkeyBar_; }
@@ -68,10 +99,15 @@ class UINavigator {
     /// push or pop (a Track switch, transport starting, say).
     void refreshContext();
 
-    /// The header's tab strip. Populated by tabGroupCreate(..., TabBar::Header)
-    /// or directly by a page; cleared on every page change.
+    /// The header's tab strip: the mode's tabs, published by its tab host and
+    /// cleared on every page change.
     HeaderTabs& headerTabs() { return header_tabs_; }
+    /// The Back and Home icons in the header, for tests and the console.
+    lv_obj_t* backChip() const { return back_chip_; }
+    lv_obj_t* homeChip() const { return home_chip_; }
     void serviceNotices();
+    /// The header's cursor chips (Track · Preset · Voice), for tests and the console.
+    const CursorChips& cursorChips() const { return cursor_chips_; }
     uint32_t lockEvictions() const { return lock_evictions_; }
     size_t depth() const { return stack_.size(); }
 
@@ -101,13 +137,20 @@ class UINavigator {
     // Exits the top page and discards everything above the root without
     // re-entering anything. The caller decides what shows next.
     void unwindToRoot();
+    // Builds the screen, header chrome and content area on the first page.
+    void ensureScreen();
+    // Replaces the whole stack with the page `mode`'s factory builds. UiMode::None is the
+    // main menu (the home factory).
+    bool rebuildMode(UiMode mode);
     // Enters `page` on top of the stack. `exit_current` is false when the
     // page below has already been exited (after unwindToRoot()).
     void enter(std::shared_ptr<UIPage> page, bool exit_current);
     void layoutContent();
 
-    RootGroup root_group_ = RootGroup::None;
-    PageFactory factories_[static_cast<size_t>(RootGroup::Count)]{};
+    UiMode mode_ = UiMode::None;
+    bool home_ = false;  // the main menu is open (mode_ is None then, and before the first page)
+    PageFactory factories_[static_cast<size_t>(UiMode::Count)]{};
+    uint8_t mode_tab_[static_cast<size_t>(UiMode::Count)]{};
 
     lv_obj_t* screen_ = nullptr;
     lv_obj_t* header_ = nullptr;
@@ -124,15 +167,31 @@ class UINavigator {
     uint8_t pill_tone_ = 0xff;
     bool pill_shown_ = false;
     HeaderTabs header_tabs_;
+    // Track · Preset · Voice from the global cursor, left of the tabs.
+    CursorChips cursor_chips_;
     lv_obj_t* content_ = nullptr;
     lv_obj_t* shift_chip_ = nullptr;
     lv_obj_t* shift_label_ = nullptr;
+    // Back icon, left of the SHIFT chip: touch = BACK (decision 18).
+    lv_obj_t* back_chip_ = nullptr;
+    lv_obj_t* back_label_ = nullptr;
+    // Home icon, left of the Back icon: touch = HOME. Dimmed on the main menu itself.
+    lv_obj_t* home_chip_ = nullptr;
+    lv_obj_t* home_label_ = nullptr;
+    uint8_t drawn_home_ = 0xff;
+    uint8_t drawn_back_ = 0xff;
     uint8_t drawn_shift_ = 0xff;
     lv_obj_t* drawn_shift_rule_ = nullptr;
     bool shifted_ = false;
 
     void buildShiftChip();
     void refreshShiftChip();
+    void buildBackChip();
+    void refreshBackChip();
+    static void backChipEventCb(lv_event_t* e);
+    void buildHomeChip();
+    void refreshHomeChip();
+    static void homeChipEventCb(lv_event_t* e);
     void setHeaderFor(UIPage* page);
     // Places the pill, the tab strip and the context line against each
     // other. Runs only when one of them changed.

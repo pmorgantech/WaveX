@@ -67,10 +67,6 @@ class PotCalPage : public UIPage {
         auto state = wavex_panel::ReadPots();
         const bool idle = state.stage == Stage::Idle;
         std::array<Softkey, NUM_SOFTKEYS> keys{};
-        keys[0] = {"Back",
-                   [] { UINavigator::instance().pop(); },
-                   !state.busy,
-                   "Finishing calibration operation"};
         keys[1] = {"Pot -",
                    [this] { select(-1); },
                    idle && !state.busy && selected_ > 0,

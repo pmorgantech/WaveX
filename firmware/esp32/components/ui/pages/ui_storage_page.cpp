@@ -2,9 +2,9 @@
 #include "esp_random.h"
 #include "inter_mcu.h"
 #include "ui/card_format_model.h"
-#include "ui/ui_main_menu.h"
 #include "ui/ui_navigator.h"
 #include "ui/ui_page.h"
+#include "ui/ui_system_pages.h"
 
 #include <cstring>
 
@@ -62,7 +62,6 @@ class UIStoragePage : public UIPage {
     std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override {
         std::array<Softkey, NUM_SOFTKEYS> keys{};
         keys[1] = {"USB import", [] { UINavigator::instance().push(createUsbStoragePage()); }};
-        keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
         const bool busy = model_.Pending() || model_.State().state == CARD_FORMATTING;
         if (model_.Armed()) {
             keys[1] = {"Cancel", [this] { send(CARD_CANCEL); }};

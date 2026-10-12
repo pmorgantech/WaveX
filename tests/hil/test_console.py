@@ -12,10 +12,15 @@ def test_esp32_ping_and_unknown_verb(esp32):
 
 
 @pytest.mark.esp32
-def test_esp32_state_has_the_navigator_basics(at_home):
-    st = at_home.state()
-    assert st["page"] == "Main_Menu"
+def test_esp32_state_has_the_navigator_basics(at_perform):
+    st = at_perform.state()
+    # at_perform opened Play -> Perform; boot and HOME land on the main menu.
+    assert st["page"] == "Play"
+    assert st["mode"] == "Play"
+    assert st["tab"] == "Perform"
     assert st["depth"] == "1"
+    assert "homexy" in st and "backxy" in st
+    assert st["edit"] in ("0", "1")
     assert st["shift"] == "0"
     assert st["track"].isdigit()
     assert "dropped" in st
@@ -25,19 +30,19 @@ def test_esp32_state_has_the_navigator_basics(at_home):
 def test_long_ui_replies_and_short_acks_remain_complete(esp32, daisy):
     # Instrument STATE is much larger than PING. Alternate them through the
     # real console while the UI polls the backend; never retry lost replies.
-    esp32.open_menu("Instrument")
+    esp32.open_mode("Voice", "Osc")
     try:
         before = esp32.state()
         assert "reply_dropped" in before
         for _ in range(400):
             assert esp32.cmd("PING") == {}
             state = esp32.state()
-            assert state["page"] == "Instrument"
+            assert state["page"] == "Voice"
             assert state["reply_dropped"] == before["reply_dropped"]
             assert "oscmono" in state  # Tail of the long state response.
         assert daisy.probe()
     finally:
-        esp32.home()
+        esp32.perform()
 
 
 @pytest.mark.esp32

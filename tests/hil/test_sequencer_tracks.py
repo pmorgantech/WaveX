@@ -4,16 +4,18 @@ import struct
 import time
 
 import pytest
+from wavex_target import reset_sounds
 
 
 def _transport(daisy, play):
     daisy.msg(0x50, struct.pack("<BBBBHH", int(play), 0, 0, 0, 12000, 0))
 
 
-def _op(daisy, op, track=0, step=0, value8=0, value16=0):
+def _op(daisy, op, track=0, step=0, value8=0, value16=0, value_s16=0):
     daisy.msg(
-        0x51, struct.pack("<BBBBHh", op, track, step, value8, value16, 0)
-    )  # noqa: E501
+        0x51,
+        struct.pack("<BBBBHh", op, track, step, value8, value16, value_s16),
+    )
 
 
 def _loop(daisy, sample_id, enabled=True, end=0):
@@ -32,18 +34,23 @@ def _pattern(daisy, tracks, length=4):
     # Mute rows outside the fixture; reset all visible steps so previous
     # tests or bench patterns cannot add a trigger behind our assertions.
     for track in range(16):
-        _op(daisy, 15, track, value8=0)
         _op(daisy, 4, track, value8=int(track in tracks))
         for step in range(length):
-            _op(daisy, 0, track, step, int(track in tracks and step == 0), 100)
+            on = int(track in tracks and step == 0)
+            _op(daisy, 0, track, step, on, 100)
+            # Sample-bound Tracks hold keyboard Voices, so the row plays
+            # note lane 0 (note 60, velocity 100, one 16th gate). Velocity 0
+            # clears the lane on every other step. Protocol 20 has no
+            # per-row melodic flag: the bound Voice decides.
+            _op(daisy, 14, track, step, 0, (60 | 100 << 8) if on else 60, 24)
 
 
 # Keep the public fixture name when other test modules import it under an
 # alias.
 @pytest.fixture(name="sequence_samples")
-def sequence_samples(daisy, sample_path, sample_path2):
+def sequence_samples(esp32, daisy, sample_path, sample_path2):
     _transport(daisy, False)
-    daisy.reset_samples()
+    reset_sounds(esp32, daisy)
     ids = []
     for path in (sample_path, sample_path2):
         before = set(daisy.samples())
@@ -57,7 +64,7 @@ def sequence_samples(daisy, sample_path, sample_path2):
         ids.append(sample_id)
     yield ids
     _transport(daisy, False)
-    daisy.reset_samples()
+    reset_sounds(esp32, daisy)
     for track in range(16):
         _op(daisy, 4, track, value8=1)
 
@@ -70,19 +77,25 @@ def test_four_sequence_rows_play_and_retire_their_own_tracks(
     tracks = (0, 1, 2, 15)
     for track in tracks:
         daisy.bind_track(track, sequence_samples[0])
-    _pattern(daisy, tracks, length=16)
+    # 64 steps so the row does not come round again while the test runs.
+    _pattern(daisy, tracks, length=64)
+    # A gate far longer than the test: nothing ends by itself.
+    for track in tracks:
+        _op(daisy, 14, track, 0, 0, 60 | (100 << 8), 6000)
     bindings = daisy.tracks()
     _transport(daisy, True)
     daisy.wait_state(voices=4)
-    _transport(daisy, False)
+    # Live offs cannot release sequencer groups. (Stop would end them: only
+    # live keys survive a Stop, so the transport keeps running here.)
     for track in tracks:
         daisy.note(track, 60, on=False)
-    # Live offs cannot release sequencer groups.
+    time.sleep(0.3)
     assert daisy.state()["voices"] == "4"
     assert daisy.tracks() == bindings
     for remaining, track in zip((3, 2, 1, 0), reversed(tracks)):
         daisy.unbind_track(track)
         daisy.wait_state(voices=remaining)
+    _transport(daisy, False)
 
 
 @pytest.mark.daisy
@@ -146,23 +159,8 @@ def test_sfz_load_refreshes_sequence_track_without_stopping_other_tracks(
     _transport(daisy, True)
     daisy.wait_state(voices=lambda n: int(n) >= 2)
 
-    daisy.msg(
-        0x60,
-        struct.pack(
-            "<IBBH256sBBBhBB9x",
-            2000,
-            15,
-            2,
-            0,
-            sfz_path.encode(),
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-        ),
-    )
+    # MSG_VOICE_OP: SFZ load (op 2) onto Track 16, in the protocol-24 layout.
+    daisy.voice_op(daisy.next_request(), 2, 15, sfz_path)
     deadline = time.monotonic() + 30
     while not daisy.tracks()[15].startswith("instrument:"):
         assert time.monotonic() < deadline, "SFZ import did not finish"

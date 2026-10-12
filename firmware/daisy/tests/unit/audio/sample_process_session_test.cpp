@@ -9,13 +9,17 @@ using namespace WaveX::AudioEngine;
 using namespace WaveX::Protocol;
 namespace {
 SampleEditBinding binding;
-bool Read(uint8_t, uint8_t, uint8_t, SampleEditBinding& out) {
+uint8_t seen_voice = 0xFF;
+uint32_t seen_voice_id = 0;
+bool Read(uint8_t voice, uint32_t voice_id, uint8_t, SampleEditBinding& out) {
+    seen_voice = voice;
+    seen_voice_id = voice_id;
     out = binding;
     return true;
 }
 bool Replace(SamplePool& pool,
              uint8_t,
-             uint8_t,
+             uint32_t,
              uint8_t,
              const SampleEditBinding& expected,
              const Zone& next,
@@ -69,6 +73,8 @@ struct SampleProcessSessionTest : testing::Test {
         SampleProcessOpMessage r;
         r.request_id = id++;
         r.op = op;
+        r.voice = 77;
+        r.voice_id = 0xABCD1234u;
         r.sample_id = binding.zone.sample_id;
         r.revision = binding.revision;
         std::strncpy(r.name, name, sizeof(r.name) - 1);
@@ -86,6 +92,13 @@ struct SampleProcessSessionTest : testing::Test {
         return static_cast<const int16_t*>(p);
     }
 };
+TEST_F(SampleProcessSessionTest, StatusAndBindingCallsCarryTheVoiceAddress) {
+    Request(SAMPLE_PROCESS_GET);
+    EXPECT_EQ(seen_voice, 77);
+    EXPECT_EQ(seen_voice_id, 0xABCD1234u);
+    EXPECT_EQ(session.Status().voice, 77);
+    EXPECT_EQ(session.Status().voice_id, 0xABCD1234u);
+}
 TEST_F(SampleProcessSessionTest, PublishesCompletePrivateBufferAndUndoPreservesSharedOriginal) {
     auto r = Request(SAMPLE_PROCESS_NORMALIZE);
     EXPECT_TRUE(session.Busy());
@@ -234,7 +247,7 @@ TEST_F(SampleProcessSessionTest, EiiPublishesRateAndSavesSamePcmThenUndoRestores
     EXPECT_EQ(binding.zone.sample_id, original);
     EXPECT_EQ(pool.Find(original)->payload.meta.sample_rate, 48000u);
 }
-TEST_F(SampleProcessSessionTest, ReplacedInstrumentCannotUndoEvenWithSameSample) {
+TEST_F(SampleProcessSessionTest, ReplacedVoiceCannotUndoEvenWithSameSample) {
     Request(SAMPLE_PROCESS_REVERSE);
     Finish();
     ++binding.epoch;

@@ -1,4 +1,5 @@
 #pragma once
+#include "scene_snapshots.h"
 #include "track_page_model.h"
 #include "ui_page.h"
 
@@ -11,6 +12,7 @@ class UIMixerPage : public UIPage {
     void onTrackChanged() override;
     void onInput(const InputEvent&) override;
     std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override;
+    std::array<Softkey, NUM_SOFTKEYS> getShiftedSoftkeys() override;
     size_t consoleState(char*, size_t, size_t) override;
     bool consoleCommand(const char*, char*, size_t) override;
 
@@ -23,7 +25,7 @@ class UIMixerPage : public UIPage {
         lv_obj_t* card = nullptr;
         lv_obj_t* rail = nullptr;
         lv_obj_t* title = nullptr;
-        lv_obj_t* inst = nullptr;  // bound Instrument name, nullptr for Master
+        lv_obj_t* inst = nullptr;  // bound Voice name, nullptr for Master
         lv_obj_t* slider = nullptr;
         lv_obj_t* level = nullptr;
         lv_obj_t* meter = nullptr;
@@ -52,9 +54,11 @@ class UIMixerPage : public UIPage {
     void clearSolos();
     void adjust(int);
     void page();
+    void sceneOp(int which);  ///< 0 Store, 1 Recall, 2 Clear
+    void stepScene(int delta);
+    SceneSnapshots scenes_;
     static void event(lv_event_t*);
     static void tick(lv_timer_t*);
-    static void headerTab(void* user, uint32_t index);
 };
 std::shared_ptr<UIPage> createMixerPage();
 }  // namespace wavex_ui

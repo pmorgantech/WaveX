@@ -21,7 +21,9 @@ TOOLCHAIN_ENV := CMAKE_C_COMPILER=$(COMPILER_C) CMAKE_CXX_COMPILER=$(COMPILER_CX
 OBJCOPY := /usr/bin/arm-none-eabi-objcopy
 BIN_FILE := $(BUILD_DIR)/wavex-daisy.bin
 DEBUG_ELF := $(DEBUG_BUILD_DIR)/wavex-daisy.elf
-DEBUG_OPT ?= -Og
+# -Os: the -Og and -O2 SRAM images exceed the 480 KB region's heap reserve (docs/flashing.md).
+# Pass DEBUG_OPT=-Og to step through WaveX code and accept that it does not link.
+DEBUG_OPT ?= -Os
 DEBUG_CMAKE_ARGS := -DDAISY_STORAGE=sram -DWAVEX_SRAM_DEBUG=ON -DCMAKE_BUILD_TYPE=Debug -DWAVEX_DAISY_OPT=$(DEBUG_OPT) -DFIRMWARE_DEBUG_OPT_LEVEL=$(DEBUG_OPT)
 OPENOCD ?= openocd
 OPENOCD_INTERFACE ?= interface/stlink.cfg

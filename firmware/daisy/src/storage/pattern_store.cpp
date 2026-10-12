@@ -2,6 +2,7 @@
 
 #include "comm/log_ring.h"
 #include "comm/mcu_link.h"
+#include "config/logging_config.h"
 #include "ff.h"
 
 #include "bss_static.hpp"
@@ -49,6 +50,27 @@ FRESULT IoResult(FRESULT result) {
     }
     return result;
 }
+void LogSaveFailure(const char* stage, FRESULT result, const char* path) {
+    WAVEX_LOGE(STORAGE,
+               "PATTERN_SAVE_FAIL: req=%lu stage=%.24s fr=%u path=%.112s",
+               static_cast<unsigned long>(job().request.request_id),
+               stage,
+               static_cast<unsigned>(result),
+               path);
+}
+// Called only after rename fails. These observations must not change the job's
+// first_io_error or turn a failed save into another operation.
+void LogRenameStat(const char* stage, const char* path) {
+    FILINFO info{};
+    const auto result = f_stat(path, &info);
+    WAVEX_LOGE(STORAGE,
+               "PATTERN_SAVE_STAT: req=%lu stage=%.24s fr=%u size=%lu path=%.112s",
+               static_cast<unsigned long>(job().request.request_id),
+               stage,
+               static_cast<unsigned>(result),
+               static_cast<unsigned long>(result == FR_OK ? info.fsize : 0),
+               path);
+}
 bool Read(void* context, void* dest, size_t bytes) {
     if (bytes >= 512)
         return false;
@@ -61,9 +83,17 @@ bool Write(void* context, const void* source, size_t bytes) {
     if (bytes >= 512)
         return false;
     UINT written = 0;
-    return IoResult(f_write(
-               static_cast<FIL*>(context), source, static_cast<UINT>(bytes), &written)) == FR_OK &&
-           written == bytes;
+    const auto result =
+        IoResult(f_write(static_cast<FIL*>(context), source, static_cast<UINT>(bytes), &written));
+    if (result == FR_OK && written == bytes)
+        return true;
+    LogSaveFailure("write", result, job().temporary);
+    WAVEX_LOGE(STORAGE,
+               "PATTERN_SAVE_WRITE: req=%lu requested=%u written=%u",
+               static_cast<unsigned long>(job().request.request_id),
+               static_cast<unsigned>(bytes),
+               static_cast<unsigned>(written));
+    return false;
 }
 bool Eof(void* context) {
     return f_eof(static_cast<FIL*>(context));
@@ -73,12 +103,20 @@ void Finish(uint8_t error, Sequencer::PatternExchange& exchange) {
     j.encoder.reset();
     j.decoder.reset();
     if (j.open) {
-        if (IoResult(f_close(&j.file)) != FR_OK)
+        const auto closed = IoResult(f_close(&j.file));
+        if (closed != FR_OK) {
+            if (j.request.op == SEQ_FILE_SAVE_COPY)
+                LogSaveFailure("cleanup_close", closed, j.temporary);
             error = SEQ_FILE_IO;
+        }
         j.open = false;
     }
     if (j.temp_owned) {
-        f_unlink(j.temporary);
+        const auto discarded = f_unlink(j.temporary);
+        WAVEX_LOGE(STORAGE,
+                   "PATTERN_SAVE_CLEANUP: req=%lu fr=%u",
+                   static_cast<unsigned long>(j.request.request_id),
+                   static_cast<unsigned>(discarded));
         j.temp_owned = false;
     }
     exchange.Retire();
@@ -101,10 +139,12 @@ void Finish(uint8_t error, Sequencer::PatternExchange& exchange) {
     j.phase = Phase::Idle;
     j.send = true;
 }
-bool MakeDirectory(const char* name) {
+bool MakeDirectory(const char* name, const char* stage) {
     const auto result = f_mkdir(name);
-    if (result != FR_OK && result != FR_EXIST)
+    if (result != FR_OK && result != FR_EXIST) {
         IoResult(result);
+        LogSaveFailure(stage, result, name);
+    }
     return result == FR_OK || result == FR_EXIST;
 }
 }  // namespace
@@ -191,19 +231,23 @@ void Pump(Sequencer::PatternExchange& exchange) {
                        exchange);
                 break;
             }
-            if (!MakeDirectory("0:/wavex") || !MakeDirectory("0:/wavex/patterns")) {
+            if (!MakeDirectory("0:/wavex", "root_mkdir") ||
+                !MakeDirectory("0:/wavex/patterns", "patterns_mkdir")) {
                 Finish(SEQ_FILE_IO, exchange);
                 break;
             }
             FILINFO info{};
             const auto found = f_stat(j.destination, &info);
             if (found != FR_NO_FILE) {
+                LogSaveFailure("destination_stat", found, j.destination);
                 if (found != FR_OK)
                     IoResult(found);
                 Finish(found == FR_OK ? SEQ_FILE_EXISTS : SEQ_FILE_IO, exchange);
                 break;
             }
-            if (IoResult(f_open(&j.file, j.temporary, FA_WRITE | FA_CREATE_NEW)) != FR_OK) {
+            const auto opened = IoResult(f_open(&j.file, j.temporary, FA_WRITE | FA_CREATE_NEW));
+            if (opened != FR_OK) {
+                LogSaveFailure("temp_open", opened, j.temporary);
                 Finish(SEQ_FILE_IO, exchange);
                 break;
             }
@@ -228,12 +272,18 @@ void Pump(Sequencer::PatternExchange& exchange) {
             const auto closed = IoResult(f_close(&j.file));
             j.open = false;
             if (closed != FR_OK) {
+                LogSaveFailure("close", closed, j.temporary);
                 Finish(SEQ_FILE_IO, exchange);
                 break;
             }
             const auto renamed = IoResult(f_rename(j.temporary, j.destination));
             if (renamed == FR_OK)
                 j.temp_owned = false;
+            else {
+                LogSaveFailure("rename", renamed, j.temporary);
+                LogRenameStat("rename_temp", j.temporary);
+                LogRenameStat("rename_destination", j.destination);
+            }
             Finish(renamed == FR_OK      ? SEQ_FILE_OK
                    : renamed == FR_EXIST ? SEQ_FILE_EXISTS
                                          : SEQ_FILE_IO,

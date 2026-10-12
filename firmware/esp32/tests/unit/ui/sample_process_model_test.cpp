@@ -7,8 +7,8 @@ namespace {
 SampleProcessOpMessage Mutation() {
     SampleProcessOpMessage r;
     r.request_id = 77;
-    r.track = 3;
-    r.oscillator = 1;
+    r.voice = 3;
+    r.voice_id = 33;
     r.zone = 5;
     r.sample_id = 123;
     r.revision = 4;
@@ -17,8 +17,8 @@ SampleProcessOpMessage Mutation() {
 }
 SampleProcessStatusMessage Status() {
     SampleProcessStatusMessage s;
-    s.track = 3;
-    s.oscillator = 1;
+    s.voice = 3;
+    s.voice_id = 33;
     s.zone = 5;
     s.sample_id = 123;
     s.revision = 4;
@@ -80,10 +80,14 @@ TEST(SampleProcessModel, LostActiveCompletionRequiresSubsequentIdleReadAndMatchi
     s.busy = 0;
     model.Observe(s, 20, 15);
     EXPECT_TRUE(model.Pending());
-    s.track = 4;
+    s.voice = 4;
     model.Observe(s, 50, 30);
     EXPECT_TRUE(model.Pending());
-    s.track = 3;
+    s.voice = 3;
+    s.voice_id = 34;  // same slot, another Voice
+    model.Observe(s, 55, 35);
+    EXPECT_TRUE(model.Pending());
+    s.voice_id = 33;
     model.Observe(s, 60, 40);
     EXPECT_FALSE(model.Pending());
     EXPECT_TRUE(model.Unconfirmed());

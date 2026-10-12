@@ -101,7 +101,7 @@ TEST(SequencerReadback, ClearTrackResetsHiddenStepsAndLocksButPreservesMuteAndOt
     EXPECT_TRUE(pattern.tracks[1].steps[63].on);
 }
 
-TEST(SequencerReadback, StepNotesSupportEveryMidiKeyAndRejectInvalidValues) {
+TEST(SequencerReadback, KitPadsReadBackInPagesAndSingleStepWithOwnVelocities) {
     SequencerTransport transport;
     transport.Init(48000, 48);
     SeqPatternRequestMessage request;
@@ -109,16 +109,52 @@ TEST(SequencerReadback, StepNotesSupportEveryMidiKeyAndRejectInvalidValues) {
     request.track = 15;
     request.first_step = 48;
     SeqPatternSyncMessage page;
-    for (uint8_t note: {uint8_t{0}, uint8_t{60}, uint8_t{75}, uint8_t{127}}) {
-        transport.ApplyPatternOp({SEQ_OP_SET_STEP_NOTE, 15, 63, note, 0, 0});
+    for (uint8_t pad: {uint8_t{0}, uint8_t{7}, uint8_t{15}}) {
+        transport.ApplyPatternOp({SEQ_OP_SET_PAD, 15, 63, pad, static_cast<uint16_t>(20 + pad), 0});
         transport.BuildPatternPage(request, page);
-        EXPECT_EQ(page.steps[15].note, note);
+        EXPECT_TRUE(page.steps[15].pad_mask & (1u << pad));
+        EXPECT_TRUE(page.steps[15].on);
     }
-    transport.ApplyPatternOp({SEQ_OP_SET_STEP_NOTE, 15, 63, 128, 0, 0});
-    transport.ApplyPatternOp({SEQ_OP_SET_STEP_NOTE, 16, 64, 0, 0, 0});
+    EXPECT_EQ(page.steps[15].pad_mask, 1u | (1u << 7) | (1u << 15));
+    // Invalid pad, velocity, track and step are silent no-ops.
+    transport.ApplyPatternOp({SEQ_OP_SET_PAD, 15, 63, 16, 50, 0});
+    transport.ApplyPatternOp({SEQ_OP_SET_PAD, 15, 63, 1, 128, 0});
+    transport.ApplyPatternOp({SEQ_OP_SET_PAD, 16, 64, 1, 50, 0});
     transport.BuildPatternPage(request, page);
-    EXPECT_EQ(page.steps[15].note, 127);
+    EXPECT_EQ(page.steps[15].pad_mask, 1u | (1u << 7) | (1u << 15));
+    // The single-step read carries each pad's own velocity.
+    request.first_step = 63;
+    SeqNotesMessage notes;
+    transport.BuildNotes(request, notes);
+    EXPECT_TRUE(IsValidSeqNotes([&] {
+        auto copy = notes;
+        copy.request_id = 1;
+        copy.epoch = 1;
+        return copy;
+    }()));
+    EXPECT_EQ(notes.pad_mask, 1u | (1u << 7) | (1u << 15));
+    EXPECT_EQ(notes.pad_velocity[0], 20);
+    EXPECT_EQ(notes.pad_velocity[7], 27);
+    EXPECT_EQ(notes.pad_velocity[15], 35);
+    EXPECT_EQ(notes.pad_velocity[1], 0);
+    // Velocity 0 clears one pad and leaves the others.
+    transport.ApplyPatternOp({SEQ_OP_SET_PAD, 15, 63, 7, 0, 0});
+    request.first_step = 48;
+    transport.BuildPatternPage(request, page);
+    EXPECT_EQ(page.steps[15].pad_mask, 1u | (1u << 15));
+    EXPECT_TRUE(page.steps[15].on);
+    // Clearing the last pad turns the step off; melodic lanes keep it on.
+    transport.ApplyPatternOp({SEQ_OP_SET_PAD, 15, 63, 0, 0, 0});
+    transport.ApplyPatternOp({SEQ_OP_SET_PAD, 15, 63, 15, 0, 0});
+    transport.BuildPatternPage(request, page);
+    EXPECT_EQ(page.steps[15].pad_mask, 0);
+    EXPECT_FALSE(page.steps[15].on);
+    transport.ApplyPatternOp({SEQ_OP_SET_NOTE_LANE, 15, 63, 0, uint16_t(60 | (100 << 8)), 24});
+    transport.ApplyPatternOp({SEQ_OP_SET_PAD, 15, 63, 4, 90, 0});
+    transport.ApplyPatternOp({SEQ_OP_SET_PAD, 15, 63, 4, 0, 0});
+    transport.BuildPatternPage(request, page);
+    EXPECT_TRUE(page.steps[15].on);
     transport.ApplyPatternOp({SEQ_OP_CLEAR_TRACK, 15, 0, 0, 0, 0});
     transport.BuildPatternPage(request, page);
-    EXPECT_EQ(page.steps[15].note, 60);
+    EXPECT_EQ(page.steps[15].pad_mask, 0);
 }

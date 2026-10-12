@@ -50,7 +50,15 @@ TEST(PanelKeyNames, SpellingsTheDocUses) {
     EXPECT_STREQ(wavex_ui::panelKeyName(PanelKey::Soft1), "SOFT1");
     EXPECT_STREQ(wavex_ui::panelKeyName(PanelKey::Soft6), "SOFT6");
     EXPECT_STREQ(wavex_ui::panelKeyName(PanelKey::TrackPrev), "TRACK_PREV");
-    EXPECT_STREQ(wavex_ui::panelKeyName(PanelKey::JumpSample), "SAMPLE");
+    EXPECT_STREQ(wavex_ui::panelKeyName(PanelKey::ModeSample), "SAMPLE");
+    EXPECT_STREQ(wavex_ui::panelKeyName(PanelKey::ModeVoice), "VOICE");
+    EXPECT_STREQ(wavex_ui::panelKeyName(PanelKey::ModePreset), "PRESET");
+    EXPECT_STREQ(wavex_ui::panelKeyName(PanelKey::ModeSequence), "SEQUENCE");
+    EXPECT_STREQ(wavex_ui::panelKeyName(PanelKey::ModeSystem), "SYSTEM");
+    EXPECT_STREQ(wavex_ui::panelKeyName(PanelKey::ModePlay), "PLAY");
+    EXPECT_STREQ(wavex_ui::panelKeyName(PanelKey::TabPrev), "TAB_PREV");
+    EXPECT_STREQ(wavex_ui::panelKeyName(PanelKey::TabNext), "TAB_NEXT");
+    EXPECT_STREQ(wavex_ui::panelKeyName(PanelKey::Edit), "EDIT");
     EXPECT_STREQ(wavex_ui::panelKeyName(PanelKey::PlayStop), "PLAY_STOP");
     EXPECT_STREQ(wavex_ui::panelKeyName(PanelKey::Pad1), "PAD1");
     EXPECT_STREQ(wavex_ui::panelKeyName(PanelKey::Pad16), "PAD16");
@@ -64,6 +72,14 @@ TEST(PanelKeyNames, LegacyConsoleAliases) {
     EXPECT_EQ(wavex_ui::panelKeyFromName("CLICK"), PanelKey::NavBPush);
     EXPECT_EQ(wavex_ui::panelKeyFromName("BACK"), PanelKey::Back);
     EXPECT_EQ(wavex_ui::panelKeyFromName("SHIFT"), PanelKey::Shift);
+}
+
+// The six jump keys' names are gone with their meanings (decision 17): TRACK, MIXER and
+// SETTINGS are no longer keys, and the mode keys take their positions.
+TEST(PanelKeyNames, RetiredJumpKeyNamesAreNotKeys) {
+    EXPECT_EQ(wavex_ui::panelKeyFromName("TRACK"), PanelKey::None);
+    EXPECT_EQ(wavex_ui::panelKeyFromName("MIXER"), PanelKey::None);
+    EXPECT_EQ(wavex_ui::panelKeyFromName("SETTINGS"), PanelKey::None);
 }
 
 TEST(PanelKeyNames, UnknownIsNone) {
@@ -104,6 +120,23 @@ TEST(PanelKeycodes, BenchConfirmedRowZero) {
     EXPECT_EQ(wavex_ui::panelKeyFromKeycode(WAVEX_KEYCODE_SHIFT), PanelKey::Shift);
 }
 
+// The six mode keys sit where the six jump keys sat, in panel order; TAB_PREV, TAB_NEXT and
+// EDIT take free positions beside them (PROVISIONAL until the panel PCB exists).
+TEST(PanelKeycodes, ModeKeysReuseTheJumpKeyPositions) {
+    const PanelKey order[] = {PanelKey::ModeSample,
+                              PanelKey::ModeVoice,
+                              PanelKey::ModePreset,
+                              PanelKey::ModeSequence,
+                              PanelKey::ModeSystem,
+                              PanelKey::ModePlay};
+    uint8_t first = WAVEX_KEYCODE_MODE_SAMPLE;
+    for (size_t i = 0; i < 6; ++i)
+        EXPECT_EQ(wavex_ui::panelKeyFromKeycode(static_cast<uint8_t>(first + i)), order[i]);
+    EXPECT_EQ(wavex_ui::panelKeyFromKeycode(WAVEX_KEYCODE_TAB_PREV), PanelKey::TabPrev);
+    EXPECT_EQ(wavex_ui::panelKeyFromKeycode(WAVEX_KEYCODE_TAB_NEXT), PanelKey::TabNext);
+    EXPECT_EQ(wavex_ui::panelKeyFromKeycode(WAVEX_KEYCODE_EDIT), PanelKey::Edit);
+}
+
 TEST(PanelKeycodes, EveryKeyMapsBackToItself) {
     std::set<uint8_t> seen;
     for (uint8_t code = 1; code <= 80; ++code) {
@@ -112,7 +145,7 @@ TEST(PanelKeycodes, EveryKeyMapsBackToItself) {
             EXPECT_TRUE(seen.insert(code).second);
         }
     }
-    // 37 keys on the panel (panel-controls.md §3.4), 37 keycodes.
+    // 40 keys on the panel (panel-controls.md §3.4), 40 keycodes.
     EXPECT_EQ(seen.size(), static_cast<size_t>(kKeyCount - 1));
 }
 
@@ -136,8 +169,8 @@ TEST(PanelLeds, ChannelsAreUniqueAndInRange) {
 TEST(InputEventKey, DecodesKeyAndButtonEvents) {
     InputEvent evt{};
     evt.type = InputType::KeyPress;
-    evt.source_id = static_cast<uint8_t>(PanelKey::JumpMixer);
-    EXPECT_EQ(evt.key(), PanelKey::JumpMixer);
+    evt.source_id = static_cast<uint8_t>(PanelKey::ModeSequence);
+    EXPECT_EQ(evt.key(), PanelKey::ModeSequence);
     EXPECT_TRUE(evt.isKeyPress());
 
     evt.type = InputType::ButtonPress;
@@ -156,6 +189,22 @@ TEST(InputEventKey, DecodesKeyAndButtonEvents) {
     evt.source_id = 1;
     EXPECT_EQ(evt.key(), PanelKey::None);
     EXPECT_FALSE(evt.isKeyPress());
+}
+
+// Select reaches a page as NAV_A_PUSH re-typed to ButtonPress (or a legacy EncoderClick);
+// the list pages read it as EDIT.
+TEST(InputEventSelect, NavAPushAndEncoderClickAreSelect) {
+    InputEvent evt{};
+    evt.type = InputType::ButtonPress;
+    evt.source_id = static_cast<uint8_t>(PanelKey::NavAPush);
+    EXPECT_TRUE(evt.isSelect());
+    evt.source_id = static_cast<uint8_t>(PanelKey::NavBPush);
+    EXPECT_FALSE(evt.isSelect());
+    evt.type = InputType::EncoderClick;
+    EXPECT_TRUE(evt.isSelect());
+    evt.type = InputType::ButtonRelease;
+    evt.source_id = static_cast<uint8_t>(PanelKey::NavAPush);
+    EXPECT_FALSE(evt.isSelect());
 }
 
 // The pots post like the encoders: a magnitude, the direction in the type.

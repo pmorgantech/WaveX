@@ -452,3 +452,27 @@ TEST_F(SampleEditPageTest, LinkExpiryDuringMarkerDragCannotFlushOnReleaseOrExit)
     wavex_ui::UINavigator::instance().push(page);
     EXPECT_FALSE(page->getSoftkeys()[1].enabled);
 }
+
+// Back is the BACK key and the header icon, never a softkey (Voice/Preset decision 18).
+TEST_F(SampleEditPageTest, NoBackSoftkeyOnEitherRow) {
+    for (const auto& key: page->getSoftkeys())
+        EXPECT_NE(key.label, "Back");
+    for (const auto& key: page->getShiftedSoftkeys())
+        EXPECT_NE(key.label, "Back");
+}
+
+// Stage 8b: a ROM waveform has no card file to overwrite. Save is disabled with the
+// reason; Save As (a copy on the card) stays available.
+TEST_F(SampleEditPageTest, RomWaveformCannotBeSavedOverButSaveAsStaysAvailable) {
+    EXPECT_TRUE(page->getShiftedSoftkeys()[3].enabled);  // a card sample saves as usual
+    wavex_ui::UINavigator::instance().pop();
+    std::strcpy(meta.name, "rom:/saw/o4");
+    wavex_ui::UINavigator::instance().push(page);
+    Advance(2);
+    const auto keys = page->getShiftedSoftkeys();
+    EXPECT_EQ(keys[3].label, "Save");
+    EXPECT_FALSE(keys[3].enabled);
+    EXPECT_NE(keys[3].why.find("read-only"), std::string::npos);
+    EXPECT_EQ(keys[4].label, "Save As");
+    EXPECT_TRUE(keys[4].enabled);
+}

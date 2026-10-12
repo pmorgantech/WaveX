@@ -9271,3 +9271,29 @@ the requested ten-second loop. Preserve both results. Migrate these raw harness
 messages and require complete region readback before using the runner for
 loop/region or loaded-recovery acceptance. No recording, MIDI burst, file cycle,
 physical output or long soak was exercised by this 20-second screen.
+
+## 2026-10-11 — Whole-Pattern swap cost
+
+Question: what a whole-Pattern commit costs in the callback since Stage 4 grew a
+Pattern to 56 KiB (roadmap concern "Pattern swap copy grew"). Ordinary step and lock
+edits commit only their dirty rows and steps; a Pattern launch, Song transition or
+`ReplacePattern` copies the whole pending Pattern in `CommitPendingPattern()`, timed by
+the `seq_commit` detail scope.
+
+Image: Daisy `WAVEX_PROFILE_CALLBACK_DETAIL=ON` from `1cd8805c`
+(`build-profile-detail`), SHA256
+`71810561120797e0c3b3bfb48c4d35d6bdc338e8ac3d817c3fc1496ce330f01f`. Workload:
+`scripts/bench_pattern_swap.py` plays one Pattern for 30 s, then launches Pattern
+slots 1 and 2 alternately (40 launches, 40 confirmed) while playing. Budget 480,000
+cycles per 48-frame block.
+
+| Phase | Windows | Peak callback | `seq_commit` in the peak block |
+|---|---|---|---|
+| Playing, no launches | 6 | 20,659-32,920 cycles (4.3-6.9%) | 0 (one window: 661 cycles, an edit commit) |
+| Launching while playing | 16 of 17 | 88,441-92,841 cycles (18.4-19.3%) | 61,034-65,648 cycles, 1 call |
+
+Every launch window's peak block is the commit: about 63,500 cycles (13% of a block)
+added to whatever else that block renders. This screen ran a light load (no voices
+held) and closes no capacity gate; a launch landing on a block near the recorded
+melodic peaks (77.2% eight-note, 94.6% 32-note) would add the same amount. Both boards
+were restored to normal images afterwards.

@@ -34,7 +34,7 @@ struct LoadedSampleInfo {
     // Where this sample came from on the card - its identity off the device.
     //
     // A Pool id names a slot in THIS boot's registry and means nothing in a
-    // file, so saving an Instrument (.wxi, track-and-patch-model.md §3.3)
+    // file, so saving a Voice (.wxv, track-and-patch-model.md §3.3)
     // needs the path back. `meta.name` cannot serve: it is the wire's
     // display field at FILE_NAME_MAX, and a real card path
     // ("/99 - Vintage Sound Library/Minimoog/Samples/...") is longer, so it

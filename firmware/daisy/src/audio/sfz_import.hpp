@@ -2,12 +2,12 @@
 
 // Narrow SFZ v1 importer (docs/features/sfz-import.md). This module is HAL-free:
 // it parses caller-provided lines, maps the supported opcode subset onto the
-// existing Instrument/Zone model, resolves relative sample paths, and builds a
+// existing Voice/Zone model, resolves relative sample paths, and builds a
 // deduplicated sample plan. FatFs and SampleMemMgr integration stay in the
 // target-side sfz_loader.cpp so every operation here is host-testable.
 //
 // File convention used by the boot loader:
-//   0:/wavex/sfz/<instrument>/<instrument>.sfz
+//   0:/wavex/sfz/<voice>/<voice>.sfz
 // with sample= paths relative to the .sfz directory (and optional
 // control/global default_path). A sample= value may contain spaces (the SFZ
 // convention); it runs to the next token that is itself an opcode -
@@ -16,8 +16,9 @@
 // followed by the opcode oscillator=on. A path containing "<" or a
 // space-delimited "word=" cannot be expressed; nothing on real packs does.
 
+#include "audio/rom_waveforms.hpp"
 #include "bss_static.hpp"
-#include "instrument.hpp"
+#include "voice.hpp"
 #include <cerrno>
 #include <cmath>
 #include <cstddef>
@@ -375,6 +376,12 @@ inline bool ResolvePath(const char* sfz_path,
         return false;
     }
     out[0] = '\0';
+
+    // A ROM waveform (`rom:/<wave>/<zone>`, Stage 8b) names a flash table, not a card
+    // file: it resolves to itself whatever file it appears in.
+    if (WaveX::Audio::RomWaveforms::IsRomPath(sample)) {
+        return Copy(out, capacity, sample);
+    }
 
     // A drive-qualified or root-qualified sample path is already absolute.
     if ((sample[0] != '\0' && sample[1] == ':') || sample[0] == '/' || sample[0] == '\\') {
@@ -813,18 +820,18 @@ class Parser {
     char work_[kMaxLine]{};
 };
 
-struct MappedInstrument {
-    Instrument instrument;
-    char sample_paths[kMaxInstrumentZones][kMaxPath] = {};
+struct MappedVoice {
+    Voice voice;
+    char sample_paths[kMaxZones][kMaxPath] = {};
     uint8_t zone_count = 0;
 };
 
 inline bool MapDocument(const Document& document,
                         const char* sfz_path,
-                        MappedInstrument& out,
+                        MappedVoice& out,
                         Status& status) {
-    WaveX::ReconstructInPlace(out);  // not `out = MappedInstrument{}`: 8 KB stack temporary
-    out.instrument.origin = InstrumentOrigin::SfzImport;
+    WaveX::ReconstructInPlace(out);  // not `out = MappedVoice{}`: 8 KB stack temporary
+    out.voice.origin = VoiceOrigin::SfzImport;
     status = Status{};
     status.region_count = document.total_regions;
     status.unknown_opcodes = document.unknown_opcodes;
@@ -935,8 +942,8 @@ inline bool MapDocument(const Document& document,
         }
         // An .sfz region always carries its own filter/envelope - the values
         // just parsed, or this Zone's defaults where the file said nothing -
-        // and both are the region's, not an Instrument default someone might
-        // later edit. Marking the override keeps an imported Instrument
+        // and both are the region's, not a Voice default someone might
+        // later edit. Marking the override keeps an imported Voice
         // sounding exactly as it does today (track-and-patch-model.md §3.2).
         zone.flags |= ZONE_FLAG_OWN_FILTER_ENV;
         zone.in_use = true;
@@ -950,7 +957,7 @@ inline bool MapDocument(const Document& document,
             status.error = Error::PathTooLong;
             return false;
         }
-        out.instrument.osc[0].zones[destination] = zone;
+        out.voice.osc.zones[destination] = zone;
         ++out.zone_count;
     }
     return true;
@@ -959,24 +966,24 @@ inline bool MapDocument(const Document& document,
 struct SamplePlanEntry {
     // Index of the first mapped zone that names this path. Keep the plan as an
     // index rather than duplicating up to 32 x 200 path bytes in permanent
-    // SRAM; MappedInstrument stays alive for the boot load.
+    // SRAM; MappedVoice stays alive for the boot load.
     uint8_t path_zone = 0;
     uint16_t sample_id = 0;
 };
 
 struct SamplePlan {
-    SamplePlanEntry entries[kMaxInstrumentZones];
+    SamplePlanEntry entries[kMaxZones];
     uint8_t count = 0;
 };
 
-inline bool BuildSamplePlan(MappedInstrument& mapped, SamplePlan& plan, Status& status) {
+inline bool BuildSamplePlan(MappedVoice& mapped, SamplePlan& plan, Status& status) {
     plan = SamplePlan{};
-    if (mapped.zone_count > kMaxInstrumentZones) {
+    if (mapped.zone_count > kMaxZones) {
         status.error = Error::TooManyRegions;
         return false;
     }
     for (uint8_t zone_index = 0; zone_index < mapped.zone_count; ++zone_index) {
-        if (!mapped.instrument.osc[zone_index / kMaxZones].zones[zone_index % kMaxZones].in_use)
+        if (!mapped.voice.osc.zones[zone_index].in_use)
             continue;
         uint8_t entry_index = 0;
         for (; entry_index < plan.count; ++entry_index) {
@@ -986,7 +993,7 @@ inline bool BuildSamplePlan(MappedInstrument& mapped, SamplePlan& plan, Status& 
             }
         }
         if (entry_index == plan.count) {
-            if (plan.count >= kMaxInstrumentZones) {
+            if (plan.count >= kMaxZones) {
                 status.error = Error::TooManyRegions;
                 return false;
             }
@@ -995,8 +1002,7 @@ inline bool BuildSamplePlan(MappedInstrument& mapped, SamplePlan& plan, Status& 
             entry.sample_id = static_cast<uint16_t>(plan.count + 1u);
             ++plan.count;
         }
-        mapped.instrument.osc[zone_index / kMaxZones].zones[zone_index % kMaxZones].sample_id =
-            plan.entries[entry_index].sample_id;
+        mapped.voice.osc.zones[zone_index].sample_id = plan.entries[entry_index].sample_id;
     }
     return true;
 }

@@ -13,7 +13,7 @@ TEST(CardSpace, CreatesExpectedFoldersAndReportsDirectoryFailure) {
     ASSERT_TRUE(CreateCardDirectories());
     EXPECT_NE(fs.GetDirectory("0:/wavex/samples"), nullptr);
     EXPECT_NE(fs.GetDirectory("0:/wavex/sfz"), nullptr);
-    EXPECT_NE(fs.GetDirectory("0:/wavex/instruments"), nullptr);
+    EXPECT_NE(fs.GetDirectory("0:/wavex/voices"), nullptr);
     EXPECT_NE(fs.GetDirectory("0:/wavex/banks"), nullptr);
     EXPECT_NE(fs.GetDirectory("0:/wavex/projects"), nullptr);
     EXPECT_NE(fs.GetDirectory("0:/wavex/recordings"), nullptr);

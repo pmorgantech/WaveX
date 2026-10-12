@@ -20,14 +20,108 @@ VoiceTriggerParams Layer(uint8_t track = 0, bool stereo = false) {
 }
 unsigned Members(const VoiceManager& voices, uint64_t id, bool releasing = false) {
     unsigned result = 0;
-    for (uint8_t i = 0; i < WAVEX_NUM_VOICES; ++i) {
-        const auto& voice = voices.GetVoice(i);
+    for (uint8_t i = 0; i < WAVEX_NUM_VOICE_INSTANCES; ++i) {
+        const auto& voice = voices.GetVoiceInstance(i);
         if (!voice.IsFree() && voice.group_id == id && voice.envelope.IsReleasing() == releasing)
             ++result;
     }
     return result;
 }
+VoiceTriggerParams Pad(uint8_t note, uint8_t limit = 0, uint8_t steal = 0, bool protect = false) {
+    auto p = Layer(0);
+    p.drum = true;
+    p.trigger_note = note;
+    p.pad_limit = limit;
+    p.steal_group = steal;
+    p.protect = protect;
+    return p;
+}
+bool Alive(const VoiceManager& voices, uint64_t id) {
+    return Members(voices, id) + Members(voices, id, true) != 0;
+}
 }  // namespace
+
+TEST(VoiceGroupPad, PadLimitReplacesItsOwnPreviousHitAndLeavesTheCymbalRinging) {
+    VoiceManager voices;
+    voices.Init(48000);
+    auto cymbal = Pad(49, 4);
+    const auto ring = voices.TriggerGroup(&cymbal, 1);
+    auto kick = Pad(36, 1);
+    const auto first = voices.TriggerGroup(&kick, 1);
+    const auto second = voices.TriggerGroup(&kick, 1);
+    ASSERT_NE(second, 0u);
+    EXPECT_TRUE(Alive(voices, ring));
+    EXPECT_FALSE(Alive(voices, first));
+    EXPECT_TRUE(Alive(voices, second));
+    EXPECT_EQ(voices.ActiveVoiceCount(), 2);
+}
+
+TEST(VoiceGroupPad, ProtectedPadSurvivesGlobalPressureAndStealGroupIsPreferred) {
+    VoiceManager voices;
+    voices.Init(48000);
+    auto cymbal = Pad(49, 0, 0, true);
+    const auto ring = voices.TriggerGroup(&cymbal, 1);
+    auto hat = Pad(42, 0, 1);
+    const auto hat_id = voices.TriggerGroup(&hat, 1);
+    auto kick = Pad(36);
+    uint64_t kicks[WAVEX_NUM_VOICE_INSTANCES]{};
+    for (uint8_t i = 2; i < WAVEX_NUM_VOICE_INSTANCES; ++i)
+        kicks[i] = voices.TriggerGroup(&kick, 1);
+    ASSERT_EQ(voices.ActiveVoiceCount(), WAVEX_NUM_VOICE_INSTANCES);
+    // The pool is full: the oldest group is the protected cymbal, so the next
+    // hit takes the hat (steal group member and oldest unprotected), not it.
+    auto open = Pad(46, 0, 1);
+    const auto open_id = voices.TriggerGroup(&open, 1);
+    ASSERT_NE(open_id, 0u);
+    EXPECT_TRUE(Alive(voices, ring));
+    EXPECT_FALSE(Alive(voices, hat_id));
+    // Without a steal group the oldest unprotected kick goes instead.
+    auto snare = Pad(38);
+    ASSERT_NE(voices.TriggerGroup(&snare, 1), 0u);
+    EXPECT_TRUE(Alive(voices, ring));
+    EXPECT_TRUE(Alive(voices, open_id));
+    EXPECT_FALSE(Alive(voices, kicks[2]));
+    // Rejection: every group protected.
+    VoiceManager guarded;
+    guarded.Init(48000);
+    for (uint8_t i = 0; i < WAVEX_NUM_VOICE_INSTANCES; ++i) {
+        auto pad = Pad(static_cast<uint8_t>(36 + i), 0, 0, true);
+        ASSERT_NE(guarded.TriggerGroup(&pad, 1), 0u);
+    }
+    auto extra = Pad(60);
+    EXPECT_EQ(guarded.TriggerGroup(&extra, 1), 0u);
+    EXPECT_EQ(guarded.ActiveVoiceCount(), WAVEX_NUM_VOICE_INSTANCES);
+}
+
+TEST(VoiceGroupPad, BatchStampsPadIdentityAndHonoursTheSameRules) {
+    VoiceManager voices;
+    voices.Init(48000);
+    const auto describe = [](uint16_t request) {
+        TriggerDescription note;
+        note.track = 0;
+        note.count = 1;
+        note.pad = {static_cast<uint8_t>(37), 2, request == 0};
+        note.pad_limit = 1;
+        return note;
+    };
+    const auto materialize = [](uint16_t, uint8_t, VoiceTriggerParams& p) { p = Pad(36); };
+    ASSERT_NE(voices.TriggerBatch(1, describe, materialize), 0u);
+    int found = 0;
+    for (uint8_t i = 0; i < WAVEX_NUM_VOICE_INSTANCES; ++i) {
+        const auto& v = voices.GetVoiceInstance(i);
+        if (v.IsFree())
+            continue;
+        ++found;
+        EXPECT_EQ(v.pad.id, 37);
+        EXPECT_EQ(v.pad.steal, 2);
+        EXPECT_TRUE(v.pad.protect);
+    }
+    EXPECT_EQ(found, 1);
+    // A second batch for the same pad replaces it (pad limit 1) even though it
+    // is protected, and the new hit (request 1) is not.
+    ASSERT_NE(voices.TriggerBatch(2, describe, materialize), 0u);
+    EXPECT_EQ(voices.ActiveVoiceCount(), 1);
+}
 
 TEST(VoiceGroup, StereoLayerStealRetiresTheEntireOldNote) {
     VoiceManager voices;
@@ -193,8 +287,8 @@ TEST(VoiceGroup, SameFrameBatchMaterializesOnlySurvivingLayers) {
     EXPECT_EQ(last, 16u);
     EXPECT_EQ(materialized, 8u);
     EXPECT_EQ(voices.ActiveChannelCount(), 8u);
-    for (uint8_t i = 0; i < WAVEX_NUM_VOICES; ++i) {
-        const auto& v = voices.GetVoice(i);
+    for (uint8_t i = 0; i < WAVEX_NUM_VOICE_INSTANCES; ++i) {
+        const auto& v = voices.GetVoiceInstance(i);
         EXPECT_GE(v.track, 14);
         EXPECT_EQ(v.start_offset_frames, 17);
         EXPECT_EQ(v.age, 56u + i);
@@ -247,9 +341,9 @@ TEST(VoiceGroup, BatchMatchesSequentialAdmissionChokesRandomnessAndAudio) {
             [&](uint16_t n) { return descriptions[n]; },
             [&](uint16_t n, uint8_t layer, VoiceTriggerParams& p) { p = notes[n][layer]; });
         ASSERT_EQ(actual_id, expected_id);
-        for (uint8_t i = 0; i < WAVEX_NUM_VOICES; ++i) {
-            const auto& a = sequential.GetVoice(i);
-            const auto& b = batched.GetVoice(i);
+        for (uint8_t i = 0; i < WAVEX_NUM_VOICE_INSTANCES; ++i) {
+            const auto& a = sequential.GetVoiceInstance(i);
+            const auto& b = batched.GetVoiceInstance(i);
             ASSERT_EQ(a.IsFree(), b.IsFree());
             if (a.IsFree())
                 continue;
@@ -358,7 +452,7 @@ TEST(VoiceGroup, BatchCachedGroupsMatchFreshGroupingAfterRejectionsAndExplicitWr
     for (uint16_t request = 0; request < 12000; ++request) {
         SCOPED_TRACE(request);
         if (request % 11 == 0) {
-            const auto index = next() % WAVEX_NUM_VOICES;
+            const auto index = next() % WAVEX_NUM_VOICE_INSTANCES;
             auto slot = cached.Slots()[index];
             if (request % 33 == 0)
                 slot = {};
@@ -403,7 +497,7 @@ TEST(VoiceGroup, BatchCachedGroupsMatchFreshGroupingAfterRejectionsAndExplicitWr
             ASSERT_EQ(x.releasing, y.releasing);
         }
     }
-    EXPECT_FALSE(cached.SetSlot(WAVEX_NUM_VOICES, {}));
+    EXPECT_FALSE(cached.SetSlot(WAVEX_NUM_VOICE_INSTANCES, {}));
 }
 
 TEST(VoiceGroup, DeferredDspMatchesEagerAcrossOrderedEventsAndObservations) {
@@ -438,8 +532,6 @@ TEST(VoiceGroup, DeferredDspMatchesEagerAcrossOrderedEventsAndObservations) {
                 p.loop_end = 64;
                 p.loop_crossfade_ms = 1;
                 p.sample_rate_hz = 44100;
-                p.secondary = static_cast<const VoiceSampleParams&>(p);
-                p.secondary.pitch_ratio_mul = 1.017f;
                 for (uint8_t i = 0; i < 2; ++i) {
                     p.lfo[i].wave = static_cast<uint8_t>((round + i) % 5);
                     p.lfo[i].retrigger = event % 2;
@@ -494,11 +586,12 @@ TEST(VoiceGroup, DeferredDspMatchesEagerAcrossOrderedEventsAndObservations) {
             }
             if (event == 4 && round % 3 == 1) {
                 const VoiceManager& observed = deferred;
-                for (uint8_t i = 0; i < WAVEX_NUM_VOICES; ++i)
-                    if (!eager.GetVoice(i).IsFree()) {
-                        EXPECT_EQ(observed.GetVoice(i).sample, eager.GetVoice(i).sample);
-                        EXPECT_EQ(observed.GetVoice(i).lfo[0].Phase(),
-                                  eager.GetVoice(i).lfo[0].Phase());
+                for (uint8_t i = 0; i < WAVEX_NUM_VOICE_INSTANCES; ++i)
+                    if (!eager.GetVoiceInstance(i).IsFree()) {
+                        EXPECT_EQ(observed.GetVoiceInstance(i).sample,
+                                  eager.GetVoiceInstance(i).sample);
+                        EXPECT_EQ(observed.GetVoiceInstance(i).lfo[0].Phase(),
+                                  eager.GetVoiceInstance(i).lfo[0].Phase());
                     }
             }
             if (event == 6) {
@@ -532,9 +625,9 @@ TEST(VoiceGroup, DeferredDspMatchesEagerAcrossOrderedEventsAndObservations) {
                     ASSERT_EQ(ar[i], br[i]);
                 }
                 ASSERT_EQ(eager.ActiveVoiceCount(), deferred.ActiveVoiceCount());
-                for (uint8_t i = 0; i < WAVEX_NUM_VOICES; ++i) {
-                    const auto& x = eager.GetVoice(i);
-                    const auto& y = deferred.GetVoice(i);
+                for (uint8_t i = 0; i < WAVEX_NUM_VOICE_INSTANCES; ++i) {
+                    const auto& x = eager.GetVoiceInstance(i);
+                    const auto& y = deferred.GetVoiceInstance(i);
                     ASSERT_EQ(x.state, y.state);
                     if (x.IsFree())
                         continue;
@@ -573,5 +666,5 @@ TEST(VoiceGroup, DeferredDspFlushesForRenderAndInitClearsPendingState) {
     deferred.EndDeferredDsp();
     EXPECT_EQ(deferred.ActiveVoiceCount(), 0);
     deferred.Trigger(Layer());
-    EXPECT_EQ(deferred.GetVoice(0).sample, pcm);
+    EXPECT_EQ(deferred.GetVoiceInstance(0).sample, pcm);
 }

@@ -7,7 +7,7 @@ limits for the Phase 2 ESP32 UI responsiveness work.
 
 - [Scope and outcome](#scope-and-outcome)
 - [What caused the delay](#what-caused-the-delay)
-- [Play and Instrument follow-up](#play-and-instrument-follow-up)
+- [Play and Voice follow-up](#play-and-voice-follow-up)
 - [Matched hardware results](#matched-hardware-results)
 - [Regression coverage and provenance](#regression-coverage-and-provenance)
 - [Final hardware state](#final-hardware-state)
@@ -196,18 +196,18 @@ Its ESP32-P4 image checksum/hash and fit in the existing application partition
 were checked. After explicit user approval it was flashed successfully.
 The normal-image smoke check confirmed profiling was off and a touch-down
 edit/readback worked during musical playback, with zero Daisy underruns.
-Further work now examines Play and Instrument redraws on the same branch.
+Further work now examines Play and Voice redraws on the same branch.
 
-## Play and Instrument follow-up
+## Play and Voice follow-up
 
 The user's follow-up expanded the investigation to Play Pads, Play Keys and
-Instrument tabs. Static inspection found additional avoidable invalidation:
+Voice tabs. Static inspection found additional avoidable invalidation:
 
 - Play's ordinary momentary press/release already uses the key's LVGL state.
   Latch/transpose refreshes instead rewrote labels and base colours across
   all 41 keys. The candidate tracks each key's applied base colour and note;
   it also refreshes the previously stale latch/octave/semitone tiles.
-- Instrument sound/oscillator/modulator replies trigger parameter refreshes
+- Voice sound/oscillator/modulator replies trigger parameter refreshes
   even when only request identity has changed. Shared value-tile and dial
   setters unconditionally rewrote font, text and focus colours. They now
   compare actual widget values before applying changes. No new parameter
@@ -227,8 +227,8 @@ also passed with the broader candidate.
 
 The broad measurement tool is `scripts/bench_ui_redraws.py`. It uses the
 profiling-only `RENDER` command across Play's idle/momentary/latch cases and
-all six Instrument tabs (idle plus alternating small edits). It stops the
-sequencer and makes the selected Instrument's current sound its undo point;
+all six Voice tabs (idle plus alternating small edits). It stops the
+sequencer and makes the selected Voice's current sound its undo point;
 subsequent benchmark parameter changes are reverted. Read its help before
 using an arbitrary live session. The submitted-pixel threshold identifies a
 full-screen-equivalent refresh; it does not independently count invalidation
@@ -239,7 +239,7 @@ The hardware comparison is complete. The baseline image
 the shared-widget, Play and curve changes. Diagnostics was then measured on
 that same baseline. The first combined fix (`pages-diag-after-esp32.bin`)
 removed the full-screen latch and Daisy-tab repaints. Its remaining small
-idle Instrument redraws came from the shared header resetting identical
+idle Voice redraws came from the shared header resetting identical
 text. The final candidate also guards title/context text and realigns only
 when either changes.
 
@@ -284,7 +284,7 @@ retained rather than selecting only the better peak. The final Keys idle
 window still submitted small regions, so this is not a claim that every Play
 idle interval becomes render-free. Ordinary momentary taps were already local.
 
-#### Instrument
+#### Voice
 
 | Phase | Before refresh ms | After refresh ms | Before busy % | After busy % | Full-screen before / after |
 |---|---:|---:|---:|---:|---:|
@@ -301,7 +301,7 @@ idle interval becomes render-free. Ordinary momentary taps were already local.
 | instrument-LFO-idle | 38.95 / 39.03 | None | 13.1 / 18 | 0.0 / 0 | 0 / 0 |
 | instrument-LFO-edits | 43.44 / 46.03 | 9.59 / 10.46 | 33.0 / 40 | 4.8 / 7 | 0 / 0 |
 
-All six final Instrument idle windows submitted no pixels. Actual parameter
+All six final Voice idle windows submitted no pixels. Actual parameter
 changes and their pending/confirmed status still render, and all sixty edits
 completed with expected readback. Removing cheap unchanged-header frames can
 raise the mean among the remaining refreshes relative to the intermediate
@@ -330,7 +330,7 @@ Freeze produced no redraws in both captures.
 
 Ten two-board HIL tests passed on the first combined candidate (157.90 s):
 Pads/Keys momentary and sustained latch notes, repeated toggle, transpose,
-latch disable, tab switch and held exit; Instrument held-note preview,
+latch disable, tab switch and held exit; Voice held-note preview,
 Apply/Revert, filter modes, LFO/modulator/oscillator editing and saved recall;
 sequencer edit boundaries and touch-down lifetime; and page teardown during
 waveform traffic. The sustained Play fixture deliberately loops a short sample
@@ -382,7 +382,7 @@ python scripts/bench_ui_redraws.py --diagnostics-only \
 ```
 
 Do not use the physical controls during capture. A changed page invalidates
-the run. Diagnostics mode measures seven tabs and Freeze; Play/Instrument mode
+the run. Diagnostics mode measures seven tabs and Freeze; Play/Voice mode
 requires a loaded Track and temporarily edits/reverts its parameters.
 
 ## Final hardware state

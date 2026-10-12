@@ -186,14 +186,14 @@ The six cases cover EII/Emax/DSS-1/Mirage publication, three injected keyboard
 pitches while another Track holds the unchanged looping source, separate
 Save/reload and Undo, independent oscillator reconstruction, sound Revert and
 Held Instrument recall. Tests replace the bench's resident bindings and loop
-metadata, leave uniquely named sample/Instrument copies, and preserve source
+metadata, leave uniquely named sample/Voice copies, and preserve source
 WAVs/sidecars. They do not establish physical controls, listening, reboot/SD
 recovery or a complete performance gate; retain [HV-043](hardware-validation.md#hv-043--eii-offline-preparation-and-tagging).
 
 For matched timing, `bench_stereo_channels.py --prepare-eii` converts and saves
 the selected source during setup. It must fit source, destination and Undo in
 sample RAM, and have more than eleven seconds after conversion. `--playback 0`
-selects Interpolated and `--playback 1` Held on both oscillators of every active
+selects Interpolated and `--playback 1` Held on the oscillator of every active
 Track, with frontend readbacks. Omit this option on a pre-Held baseline image.
 Keep all other parameters and material matched. `--render-under-load` accepts
 a capture operation from [`protocol.h`](../firmware/shared/spi_protocol/protocol.h)
@@ -203,7 +203,7 @@ after completion. This screens resident playback contention, not uninterrupted
 streaming through a render. Preserve image hashes, raw captures and partial
 results; short screens cannot replace ten-minute/soak acceptance.
 
-### Project, Pattern and Instrument save/load
+### Project, Pattern and Voice save/load
 
 With both current firmware images loaded, the serial loggers running, and a
 backed-up card containing the two short default WAV fixtures, run inside the
@@ -218,20 +218,20 @@ devcontainer:
 The Project test replaces the live bench session and leaves a new empty
 session. All saves use unique names; earlier files and source WAVs remain
 untouched. Override fixture paths with `--hil-sample` and `--hil-sample2`.
-The tests leave their Project/Instrument/Pattern copies on the card for
+The tests leave their Project/Voice/Pattern copies on the card for
 inspection. Keep the JUnit report and `logs/hil-*.log` transcript with the
 flashed image hashes.
 
 Coverage includes Project Save/New/Load, cancelled confirmation, duplicate
 names, missing-file preservation, Track MIDI/mix/master settings, hidden
 Pattern steps and groove, session-owned tempo for standalone Pattern loads,
-and both Instrument LFOs including 0.01/100 Hz and 3/16. The UI case also
+and both Voice LFOs including 0.01/100 Hz and 3/16. The UI case also
 exercises LFO tab entry, preview, Apply/Revert and WXI recall. These checks
 cover subsets of HV-003, HV-007 and HV-015; reboot, power interruption, nearly
 full cards, analog sound quality and callback/soak measurements remain open.
 No card formatting occurs in this suite.
 
-### Bank files and Track recall
+### Bank files and import
 
 With both current debug firmware images and serial loggers running, execute:
 
@@ -240,19 +240,22 @@ With both current debug firmware images and serial loggers running, execute:
   -o junit_family=xunit1 --junitxml=logs/bank-hil.xml
 ```
 
-This replaces the live bench session and leaves uniquely named `.wxb` copies on
+This replaces the live bench session and leaves uniquely named `.wxb` files on
 the card. It uses the same `--hil-sample`/`--hil-sample2` WAV fixtures as the
-save/load suite above. The test exercises New, Store, Save, Clear, Open and
-confirmed/cancelled Recall, preserves another Track while recalling shared or
-unloaded sample data, and checks duplicate-name/missing-file isolation. It then
-stores a second occupied slot and preloads with cold/shared dependencies while
-another Track holds a note. Repeated preload must reuse resident IDs and leave
-Track state/editor revision unchanged. Program Change coverage injects through
-the frontend parser/forwarder, verifies channel and Omni targets, the Project
-page opt-out toggle, repeated recall, empty-slot refusal and a retained voice on
-an opted-out Track. Slot tools copies slot 128 into empty slot 2, then moves
-that copy over occupied slot 1, checking cancellation, unchanged Tracks/Pool,
-preserved source files, source clearing and moved sound recall with a held voice.
+save/load suite above. A Bank stores the whole Voice and Preset Pools or a
+selected subset (Bank 4.0, Stage 7c). The first test exercises New and Save as Bank
+(the whole set) from the Banks grid, then Add selected of a Bank Preset: its Voice is copied into a free Voice
+slot, the Preset takes the first free number and the moved-Preset message names it,
+while the working Presets, both Tracks and a held voice are unchanged and a repeat
+Add reuses the resident samples. It then checks Replace selected (the confirmation
+names the Track, which keeps its Preset slot number), Save copy, and duplicate-name
+and missing-file isolation. The second test runs Replace complete set and checks
+that every Track still reads the same Preset name; a third exports a marked subset
+and the whole set from the Presets page. `test_project_bank.py` and
+`test_project_files.py` cover the Project's `sounds.wxb` and the Save / Discard /
+Cancel flow. (Program Change selects resident
+Preset slots; its HIL coverage awaits a Preset-slot console readback.) The cases
+are written against the host-tested pages and have not yet run on hardware.
 This does not replace DIN/USB cable, DAW or jitter checks.
 
 JUnit properties retain each accepted job's `BANKSTATS` counters and UI wall
@@ -278,7 +281,7 @@ mono/stereo combinations, whole-note stealing (including two Mono notes
 evicted by one stereo note), next-note Mono changes,
 Apply/Revert, WXI recall, Track level/pan/mute and manual mutes across Solo.
 Output assertions use the codec-bound digital meters, not a recording of the
-analog output. Use a stereo file within the Instrument import size limit
+analog output. Use a stereo file within the Voice import size limit
 (`WAVEX_INST_MAX_RAM_SAMPLE_BYTES`). The tests loop a one-second region
 at ten seconds, or the final second for shorter files.
 
@@ -290,13 +293,13 @@ python3 scripts/bench_stereo_channels.py --stereo 4 --seconds 605 \
   --topology ladder --sample '/03 Lips of Ashes.wav' \
   --image path/to/flashed-daisy.bin --commit SOURCE_COMMIT
 python3 scripts/callback_performance.py logs/stereo-4-ladder-TIMESTAMP.log \
-  --scenario '4 stereo voices, two oscillators, locks, stream, file cycles' \
+  --scenario '4 stereo voices, one oscillator, locks, stream, file cycles' \
   --voices 4 --features-remaining yes
 ```
 
 `--stereo 0` exercises eight downmixed voices; `--stereo 2` exercises two
 stereo plus four downmixed voices. The harness assumes the default channel
-budget. Each scenario uses two oscillators, modulation, sequencing, locks,
+budget. Each scenario uses one oscillator, modulation, sequencing, locks,
 streaming and periodic new-copy Pattern save/load. It saves device readback,
 source-commit attribution, image SHA256 and a separate serial capture in
 `logs/`. Supply the exact binary flashed and its source commit; the script

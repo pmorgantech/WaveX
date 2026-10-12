@@ -89,7 +89,7 @@ scripts/wavex_log.py esp32 '?'                   # current module levels
 ```
 
 The per-voice filter (topology, mode, slope and drive) is entirely
-Instrument-owned and edited on the Instrument page's Filter tab; there is no
+Voice-owned and edited on the Voice page's Filter tab; there is no
 console switch for it. The `WAVEX-DBG <seq> EDIT <track>` readback reports
 the current `mode`, `topology`, `slope` and `drive` (thousandths).
 

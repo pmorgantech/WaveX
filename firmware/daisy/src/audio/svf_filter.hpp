@@ -42,7 +42,7 @@
 // Filter Design" ch. 3-4.
 //
 // MEMORY PLACEMENT. This filter's state and coefficients are already in DTCM
-// and need no annotation of their own: an SvfFilter lives inside Voice, which
+// and need no annotation of their own: an SvfFilter lives inside VoiceInstance, which
 // lives inside VoiceManager::voices_, and audio_engine.cpp declares
 // `s_voice_manager WAVEX_DTCM_DATA`. Placement is inherited by containment,
 // which is exactly what you want for state written every sample by every

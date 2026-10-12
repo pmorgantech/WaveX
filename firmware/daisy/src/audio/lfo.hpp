@@ -3,7 +3,7 @@
 // Control-rate LFO (roadmap Phase 2.5 item 4; design:
 // docs/features/param-locks-and-modulation.md §5).
 //
-// The single engine-global LFO. Instrument-owned voice LFO state lives in
+// The single engine-global LFO. Voice-owned voice LFO state lives in
 // voice_lfo.hpp and is clocked in active sample frames.
 //
 // Evaluated once per control tick and applied at block rate - never per

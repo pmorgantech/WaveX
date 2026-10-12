@@ -64,6 +64,8 @@ set(WAVEX_COLD_SOURCES
     src/storage/card_service.cpp
     src/storage/bank_file_job.cpp
     src/storage/bank_session.cpp
+    src/storage/pool_session.cpp
+    src/storage/preset_session.cpp
     src/storage/usb_storage_job.cpp
     src/storage/usb_host_storage.cpp
     src/storage/usb_copy_io.cpp
@@ -80,6 +82,12 @@ set(WAVEX_COLD_SOURCES
     src/storage/sd_sdio.cpp
     src/storage/sd_write_probe.cpp
 )
+
+# ROM waveforms (Voice/Preset roadmap Stage 8b): const int16_t tables generated
+# at build time by scripts/gen_rom_waveforms.py. They are .rodata, so the QSPI
+# linker script keeps them in flash; nothing is added to RAM.
+include(${CMAKE_CURRENT_LIST_DIR}/../shared/cmake/rom_waveforms.cmake)
+wavex_rom_waveform_source(WAVEX_ROM_WAVEFORM_SOURCE)
 
 # Set the project name and sources
 set(FIRMWARE_NAME wavex-daisy)
@@ -107,6 +115,8 @@ set(FIRMWARE_SOURCES
     src/storage/card_service.cpp
     src/storage/bank_file_job.cpp
     src/storage/bank_session.cpp
+    src/storage/pool_session.cpp
+    src/storage/preset_session.cpp
     src/storage/usb_storage_job.cpp
     src/storage/usb_host_storage.cpp
     src/storage/usb_copy_io.cpp
@@ -126,7 +136,7 @@ set(FIRMWARE_SOURCES
     src/memory_sections.cpp
     src/audio/output_sink.hpp
     src/audio/voice_manager.hpp
-    src/audio/instrument.hpp
+    src/audio/voice.hpp
     src/audio/envelope.hpp
     src/audio/svf_filter.hpp
     src/cv/cv_cal.hpp
@@ -150,6 +160,12 @@ set(FIRMWARE_SOURCES
 set(DAISY_STORAGE "qspi" CACHE STRING "libDaisy executable storage (qspi or sram)")
 set_property(CACHE DAISY_STORAGE PROPERTY STRINGS qspi sram)
 option(WAVEX_SRAM_DEBUG "Build a self-starting SRAM image for direct SWD loading" OFF)
+
+# The SRAM debug image cannot hold the baked tables (they overflow .text by about 129 KB),
+# so it builds them at boot instead (audio/rom_waveform_generator.hpp, same algorithm).
+if(NOT WAVEX_SRAM_DEBUG)
+    list(APPEND FIRMWARE_SOURCES ${WAVEX_ROM_WAVEFORM_SOURCE})
+endif()
 
 if(WAVEX_SRAM_DEBUG)
     if(NOT DAISY_STORAGE STREQUAL "sram")
@@ -391,7 +407,7 @@ endif()
 include(DaisyProject)
 
 if(WAVEX_SRAM_DEBUG)
-    target_compile_definitions(${FIRMWARE_NAME} PRIVATE WAVEX_SRAM_DEBUG=1)
+    target_compile_definitions(${FIRMWARE_NAME} PRIVATE WAVEX_SRAM_DEBUG=1 WAVEX_ROM_BOOT_GENERATE=1)
 endif()
 
 set_source_files_properties(${WAVEX_COLD_SOURCES} PROPERTIES COMPILE_OPTIONS "${WAVEX_DAISY_COLD_OPT}")

@@ -104,7 +104,7 @@ TEST_F(CommInterfaceImplTest, SendBrowsePageRequestForwardsArgsAndResult) {
     WaveX::Protocol::BrowsePageRequest request;
     request.request_id = 123;
     request.start_index = 20;
-    request.filter = WaveX::Protocol::BrowseFilter::Instruments;
+    request.filter = WaveX::Protocol::BrowseFilter::Voices;
     strcpy(request.path, "/samples");
     EXPECT_EQ(comm->sendBrowsePageRequest(request), ESP_OK);
 
@@ -113,7 +113,7 @@ TEST_F(CommInterfaceImplTest, SendBrowsePageRequestForwardsArgsAndResult) {
     EXPECT_STREQ(cap.browse_req_path, "/samples");
     EXPECT_EQ(cap.browse_req_start_index, 20);
     EXPECT_EQ(cap.browse_request_id, 123u);
-    EXPECT_EQ(cap.browse_req_filter, WaveX::Protocol::BrowseFilter::Instruments);
+    EXPECT_EQ(cap.browse_req_filter, WaveX::Protocol::BrowseFilter::Voices);
 }
 
 TEST_F(CommInterfaceImplTest, SendBrowsePageRequestPropagatesLinkFailure) {

@@ -1,8 +1,8 @@
 #include "config/hardware_config.h"
 #include "debug/console_command.h"
 #include "midi_settings_store.h"
-#include "ui/ui_main_menu.h"
 #include "ui/ui_settings_page.h"
+#include "ui/ui_system_pages.h"
 #include "usb_midi_port.h"
 
 namespace wavex_ui {
@@ -108,13 +108,15 @@ class MidiSettingsPage : public UISettingsPage {
                 WAVEX_ESP_DIN_MIDI_ENABLED ? "5-pin DIN input" : "Not included in this build");
         addInfo("Receive channel", "Open Project");
         setDesc("Receive channel", "Set per Track");
-        setAction("Receive channel", [] { UINavigator::instance().jumpToRoot(RootGroup::Track); });
+        setAction("Receive channel", [] {
+            UINavigator::instance().openModeTab(UiMode::Sequence, modetab::kSequenceTracks);
+        });
         // Two chips in the mock (CC1 / Ch. Pressure); the engine's Info
         // control column draws one chip or one text run, not both, so this
         // stays plain text rather than inventing a two-chip row shape for a
         // single occurrence.
         addInfo("Expression", "CC1 / Ch. Pressure");
-        setDesc("Expression", "Routed to Instrument Mod");
+        setDesc("Expression", "Routed to Voice Mod");
         addSetting(
             "Velocity curve",
             static_cast<int>(curve_draft_),

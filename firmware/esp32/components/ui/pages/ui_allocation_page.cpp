@@ -5,6 +5,7 @@
 #include "../styles/ui_theme.h"
 #include "debug/console_command.h"
 #include "inter_mcu.h"
+#include "ui/current_cursor.h"
 #include "ui/current_track.h"
 #include "ui/ui_navigator.h"
 
@@ -23,9 +24,9 @@ uint32_t nextId() {
 }
 // Card order/field numbering (0..3) matches the mock's 2x2 reading order and
 // the pre-existing adjust()/onInput()/consoleCommand() field indices.
-constexpr const char* kCardNames[] = {"SETTINGS FROM", "PLAY MODE", "VOICE LIMIT", "STEAL FROM"};
+constexpr const char* kCardNames[] = {"SETTINGS FROM", "PLAY MODE", "NOTE LIMIT", "STEAL FROM"};
 constexpr const char* kBadgeNames[] = {"E1", "E2", "E3", "E4"};
-constexpr const char* kSettingsLabels[] = {"Instrument", "Track override"};
+constexpr const char* kSettingsLabels[] = {"Voice", "Track override"};
 constexpr const char* kModeLabels[] = {"Poly", "Mono"};
 constexpr const char* kStealLabels[] = {"Own only", "Own first", "Any"};
 // Layout: kLabelToControl mirrors ValueTile's own label->value offset (34px)
@@ -36,6 +37,14 @@ constexpr int kLabelToControl = 34;
 // a taller local control height instead (see report: shared-file follow-up).
 constexpr int kControlHeight = UI_CONTROL_HEIGHT_LARGE;
 }  // namespace
+// Sound scope addresses the cursor Voice; Track scope the current Track.
+void UIAllocationPage::resetModel() {
+    voice_ = scope_ == ALLOC_SOUND ? getCurrentVoice() : CursorObject{};
+    model_.Reset(scope_, getCurrentTrack(), voice_.slot, voice_.id);
+}
+bool UIAllocationPage::noVoice() const {
+    return scope_ == ALLOC_SOUND && !voice_.valid();
+}
 void UIAllocationPage::onEnter(lv_obj_t* parent) {
     root_ = lv_obj_create(parent);
     ui_theme_apply_container_style(root_, false);
@@ -81,7 +90,7 @@ void UIAllocationPage::onEnter(lv_obj_t* parent) {
                                 kControlHeight,
                                 kModeLabels,
                                 2);
-    // Voice limit is 0..8 (Auto, 1..8 - nine values), too many for a
+    // Note limit is 0..8 (Auto, 1..8 - nine values), too many for a
     // segmented well (kSegmentMax = 6), so it uses the Cycle control instead,
     // per ui_controls.h's own "six to sixteen values" guidance.
     cycle_limit_ = cycleCreate(card_[2],
@@ -131,10 +140,11 @@ void UIAllocationPage::onExit() {
     seg_mode_ = Segmented{};
     seg_steal_ = Segmented{};
     cycle_limit_ = Cycle{};
-    model_.Reset(getCurrentTrack(), scope_);
+    resetModel();
 }
 void UIAllocationPage::onTrackChanged() {
-    model_.Reset(getCurrentTrack(), scope_);
+    resetModel();
+    off_track_ = false;
     pending_at_ = 0;
     timed_out_ = false;
     keys_ = UINT32_MAX;
@@ -144,21 +154,25 @@ void UIAllocationPage::onTrackChanged() {
     render();
 }
 void UIAllocationPage::read() {
-    if (!alive_)
+    if (!alive_ || noVoice())
         return;
     AllocationOpMessage request;
     request.request_id = nextId();
-    request.track = getCurrentTrack();
+    request.track = scope_ == ALLOC_SOUND ? 0 : getCurrentTrack();
+    request.voice = voice_.slot == kCursorNoSlot ? 0 : voice_.slot;
+    request.voice_id = voice_.id;
     request.scope = scope_;
     if (inter_mcu_send_allocation(request) == ESP_OK)
         model_.Expect(request.request_id);
     read_at_ = lv_tick_get();
 }
 void UIAllocationPage::service() {
+    if (scope_ == ALLOC_SOUND && !getCurrentVoice().sameObject(voice_))
+        onTrackChanged();  // the cursor moved: address the new Voice
     const bool alive = inter_mcu_backend_link_alive();
     if (alive != alive_) {
         alive_ = alive;
-        model_.Reset(getCurrentTrack(), scope_);
+        resetModel();
         pending_at_ = 0;
         if (alive)
             read();
@@ -170,7 +184,7 @@ void UIAllocationPage::service() {
     if (!model_.Pending())
         pending_at_ = 0;
     if (model_.Pending() && static_cast<uint32_t>(now - pending_at_) > 5000) {
-        model_.Reset(getCurrentTrack(), scope_);
+        resetModel();
         pending_at_ = 0;
         timed_out_ = true;
         read();
@@ -282,14 +296,13 @@ void UIAllocationPage::render() {
         segmentedSetChecked(seg_steal_, -1);
     }
 
-    labelSet(
-        desc_[0],
-        trackScope
-            ? "Track override is saved with the Project. Instrument uses the sound's own settings."
-            : "Only Track Polyphony has a Settings From override.");
+    labelSet(desc_[0],
+             trackScope
+                 ? "Track override is saved with the Project. Voice uses the sound's own settings."
+                 : "Only Track Polyphony has a Settings From override.");
     labelSet(desc_[1], "Mono: releasing a key retriggers the previous held key.");
     labelSet(desc_[2], "Includes release tails. Changes affect new notes.");
-    labelSet(desc_[3], "Which voice is replaced when the limit is reached.");
+    labelSet(desc_[3], "Which note is replaced when the limit is reached.");
 
     const uint32_t state =
         static_cast<uint32_t>(alive_) | (static_cast<uint32_t>(model_.Ready()) << 1) |
@@ -300,13 +313,22 @@ void UIAllocationPage::render() {
         UINavigator::instance().refreshSoftkeys();
     }
 
+    off_track_ = scope_ == ALLOC_SOUND && !noVoice() && !currentVoiceOnTrack(getCurrentTrack());
+    char offTrack[64];
+    std::snprintf(offTrack,
+                  sizeof(offTrack),
+                  "Not on Track %u - notes play Track %u's Preset",
+                  trackDisplayNumber(getCurrentTrack()),
+                  trackDisplayNumber(getCurrentTrack()));
     const char* message = !alive_            ? ""
+                          : noVoice()        ? "No Voice selected"
                           : !model_.Valid()  ? "Reading polyphony..."
-                          : !s.valid         ? "Load an Instrument first."
-                          : s.busy           ? "Instrument loader busy."
+                          : !s.valid         ? "Load a Voice first."
+                          : s.busy           ? "Voice loader busy."
                           : model_.Pending() ? "Applying..."
                           : timed_out_       ? "Edit not confirmed. Showing audio engine settings."
                           : s.error          ? "Edit rejected. Try again."
+                          : off_track_       ? offTrack
                                              : "";
     labelSet(hint_, message);
 
@@ -320,7 +342,6 @@ std::array<Softkey, NUM_SOFTKEYS> UIAllocationPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
     const bool ready = alive_ && model_.Ready();
     const bool dirty = model_.State().dirty;
-    keys[0] = {"Back", [] { UINavigator::instance().pop(); }, !model_.Pending(), "Applying edit"};
     keys[1] = {
         "Apply",
         [this] { send(ALLOC_APPLY, model_.Effective(), scope_ && model_.State().inherited); },

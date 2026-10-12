@@ -1,14 +1,15 @@
 # Project, menus, mixing and voice channels
 
-**Status:** Stereo/Mono rendering, saved Instrument/Track allocation controls,
+**Status:** Stereo/Mono rendering, saved Voice/Track allocation controls,
 Mono held-key fallback and Project persistence are implemented with host,
 compile and selected two-board coverage. Listening, physical controls, reboot
 recovery and the complete soak gate remain open. The Project file now has eight
 named Scene mix snapshots; the Daisy Project session can store its accepted
 Track mix into a slot and retain it through Save/Load. Scene GET/STORE/CLEAR
 requests dispatch on Daisy with correlated status; Recall applies an immutable
-Track mix snapshot at the next bar/control-block boundary. The root menu now exposes
-Shift → Scenes for naming, Store, Recall and Clear, with fresh correlated status.
+Track mix snapshot at the next bar/control-block boundary. Since Stage 7d Scenes
+are mixer snapshots: Play → Mixer's shifted softkeys Store, Recall, Slot −/+ and
+Clear, with fresh correlated status.
 Effects and drift retain their target/proposal status. Updated 2026-09-26.
 This document consolidates the terminology and menu discussion so the remaining
 work can be scheduled. It distinguishes current behavior, requested changes and
@@ -19,9 +20,9 @@ proposals; the [roadmap](../roadmap.md#next-steps-and-backlog) owns task order.
 - [Terminology and ownership](#terminology-and-ownership)
 - [Menu structure](#menu-structure)
 - [Scenes and Songs](#scenes-and-songs)
-- [Track and Instrument mixing](#track-and-instrument-mixing)
+- [Track and Voice mixing](#track-and-voice-mixing)
 - [Stereo, Mono and channel capacity](#stereo-mono-and-channel-capacity)
-- [Instrument and Kit allocation policy](#instrument-and-kit-allocation-policy)
+- [Voice and Kit allocation policy](#voice-and-kit-allocation-policy)
 - [Oscillator drift backlog](#oscillator-drift-backlog)
 - [Implementation boundaries](#implementation-boundaries)
 - [Related](#related)
@@ -31,15 +32,15 @@ proposals; the [roadmap](../roadmap.md#next-steps-and-backlog) owns task order.
 | Entity | Owns or describes | Relationship |
 |---|---|---|
 | Project | The working session: Track setup, mixer, Patterns, Songs, settings, asset references and Scenes | Top-level save/load unit |
-| Track | Instrument assignment, MIDI routing, mix strip and allocation-policy overrides | 16 per Project; shared selection across pages |
-| Instrument | A reusable sound: two oscillators, their maps, filter, amp, envelopes, LFOs and modulation; saved allocation defaults | Loaded into a Track; saved as WXI; a Kit is a drum-mode Instrument |
-| Oscillator | One sound source and its source settings | Two per Instrument; sampled stereo can use one oscillator |
+| Track | Voice assignment, MIDI routing, mix strip and allocation-policy overrides | 16 per Project; shared selection across pages |
+| Voice | A reusable sound: one oscillator, its map, filter, amp, envelopes, LFOs and modulation; saved allocation defaults | Loaded into a Track; saved as WXV; a Kit is a drum-mode Voice |
+| Oscillator | One sound source and its source settings | One per Voice; a stereo sample uses two render channels |
 | Sample / Zone | Sample is PCM plus metadata; Zone maps a Sample to key/velocity ranges | Zones reference Sample Pool entries; files persist asset references |
 | Pattern | Musical events and parameter locks addressing Tracks | Project codec supports 128 named slots; Pattern changes preserve Track assignments |
 | Song | An ordered arrangement of Pattern references and repeats | Project codec supports 16 Songs, each with up to 128 entries |
 | Scene | A named snapshot of the 16 Track gain, pan and mute settings | Project-owned; eight file slots; Store/Recall/Clear implemented |
-| Bank | A numbered collection of saved Instruments | Storage and recall; loading makes a Track-owned editable copy |
-| Voice | One resolved note/layer instance with sample cursors, envelopes and modulation | Temporary engine allocation; a stereo voice uses two render channels |
+| Bank | A saved 128-slot Voice set | Target: Load Bank fills the Project's 128-slot Voice Pool ([decision](../architecture.md#numbered-pool-slots-bank-load-and-program-change-decided-2026-10-06)) |
+| Voice instance | One resolved note/layer with sample cursors, envelopes and modulation | Temporary engine allocation; a stereo voice uses two render channels |
 | Render channel | One mono lane of a voice's audio processing | Allocated from a configurable global budget; distinct from Tracks, MIDI channels and hardware outputs |
 
 **Performance needs no separate saved object.** Its current meaning is the live
@@ -48,8 +49,8 @@ Track and mixer setup already owned by Project. Existing design documents use
 or a second independently managed hierarchy. The existing Project data type
 already stores Tracks directly.
 
-Project Save copy/Load owns Track routing and mix, Patterns, Songs and the
-Project-wide MIDI Bank map, Scene slots and global LFO settings.
+Project Save copy/Load owns Track routing and mix, the Voice Pool,
+Patterns, Songs, Scene slots and global LFO settings.
 [Settings ownership](settings-ownership.md) defines defaults and reset scope. Device settings stay in ESP32 NVS: USB MIDI port
 mode, panel pot calibration and saved display brightness. Display brightness
 previews live, then Settings → Display → Save brightness commits it; leaving
@@ -59,7 +60,7 @@ work. Physical reboot and recovery checks remain open.
 
 ## Menu structure
 
-The former Track page already provided central Instrument assignment and MIDI
+The former Track page already provided central Voice assignment and MIDI
 routing. Renaming it Performance and adding Track level/pan was the first step.
 The root is now **Project**, exposing assignment, MIDI, level, pan/balance and
 mute. Project is the setup owner; there is no separate Performance save object. It is useful independently of sequencing and should remain globally
@@ -69,10 +70,10 @@ Navigation direction (Tracks/Mixer is exposed directly on Project today):
 
 ```text
 Project
-  Tracks / Mixer   — assign Instruments, MIDI routing, levels, pan, mute/solo
+  Tracks / Mixer   — assign Voices, MIDI routing, levels, pan, mute/solo
   Scenes           — store, name and recall Project snapshots (future)
   Save / Load      — manage the complete session (future device integration)
-Instrument         — edit/save the selected Track's sound; browse Instruments/Banks
+Voice         — edit/save the selected Track's sound; browse Voices/Banks
 Sequencer
   Pattern          — events, steps, locks and Pattern management
   Song             — arrangement and section recall (future)
@@ -92,8 +93,9 @@ The Project file has **eight named Scene slots**, each containing the
 bounded chunk per occupied slot; older Projects load with empty Scene slots.
 The Daisy-owned Project session is the storage authority. Its foreground
 Store operation snapshots the accepted 16-Track mix and Save/Load retains it;
-wire GET/STORE/RECALL/CLEAR and the Scenes page reach that owner.
-The root menu's **Shift → Scenes** action opens eight selectable slots. Touch
+wire GET/STORE/RECALL/CLEAR from Play → Mixer reach that owner.
+*Before Stage 7d (history):* the root menu's **Shift → Scenes** action opened
+eight selectable slots. Touch
 or turn the encoder to select; **Name** edits the next Store name. **Store mix**
 captures the accepted mix, with a second **Confirm replace** press for occupied
 slots. **Clear** also requires confirmation. Selection changes, stale status
@@ -119,7 +121,7 @@ Use explicit **Store/Update Scene** to capture current settings. Editing a
 fader after recall changes the live setup; it does not silently overwrite the
 stored Scene. Show the active Scene, modifications and any queued recall.
 
-A Scene does not reload Instruments, sample maps or PCM. Those belong to the
+A Scene does not reload Voices, sample maps or PCM. Those belong to the
 Project's prepared working set. Recall must use resident state and publish one
 coherent change at an audio/control boundary, with gain ramps to avoid clicks.
 
@@ -143,7 +145,7 @@ As-built manual recall:
   and Recall during Song playback still report busy in this first manual path.
 - Gain/pan slew from their current values over 5 ms at block rate. Mutes retain
   the existing short ramp. Master and transient solo remain unchanged. Later
-  live mix edits win; an edit does not silently rewrite the Scene. Instrument
+  live mix edits win; an edit does not silently rewrite the Scene. Voice
   modulation and Pattern locks retain their own sound-parameter authority.
 - Active/recalled identity is session telemetry, not a persisted Project field.
   Clearing/replacing that slot or changing the accepted mixer targets removes
@@ -163,12 +165,12 @@ Before adding Song references, settle missing/deleted references and whether
 restarting an entry reapplies its Scene. Save/reload preserves stable Scene
 slot identities. Extended Scene automation and macros remain roadmap work.
 
-## Track and Instrument mixing
+## Track and Voice mixing
 
-The Instrument controls its sound character and preset loudness. The Track
+The Voice controls its sound character and preset loudness. The Track
 places that sound in the Project's mix. They compose rather than overwrite one
-another: Instrument gain 0.5 with Track gain 0.5 gives gain 0.25 before other
-velocity, envelope and master factors. Two Tracks can use the same Instrument
+another: Voice gain 0.5 with Track gain 0.5 gives gain 0.25 before other
+velocity, envelope and master factors. Two Tracks can use the same Voice
 preset with different mix levels without changing the saved preset.
 
 Project's mute control edits a user mute target. Sequencer Solo has a separate
@@ -176,11 +178,11 @@ temporary mask: manual mutes take priority, and clearing Solo restores current
 mute targets, including edits made while soloed. Pattern row mute separately
 stops row triggering and does not replace the Project mix.
 
-Current pan combines Instrument/zone placement with Track pan offset and
+Current pan combines Voice/zone placement with Track pan offset and
 clamps the result. For the stereo implementation, interpret that effective
 control as balance; for mono, retain the current linear pan law.
 
-Track EQ and effects are future work. Instrument filtering remains part of
+Track EQ and effects are future work. Voice filtering remains part of
 sound design, per voice. Future Track EQ/inserts process the Track sum; Track
 send amounts route that mix to shared effect buses, whose returns feed the
 master. Exact EQ, insert/send order and pre/post-fader options require a DSP
@@ -189,32 +191,32 @@ processors already exist.
 
 ## Stereo, Mono and channel capacity
 
-**Implemented:** Stereo samples preserve both channels by default. Each
-oscillator exposes a **Mono** boolean, saved with the Instrument, default Off. On explicitly
+**Implemented:** Stereo samples preserve both channels by default. The
+oscillator exposes a **Mono** boolean, saved with the Voice, default Off. On explicitly
 combines stereo to `(L + R) / 2`; a native mono sample remains mono in either
 setting. PCM on disk is unchanged. This is independent of mono/legato keyboard
 polyphony modes.
 
 One oscillator can read a stereo waveform: its left and right samples share
 one playback cursor, rate, loop and envelope timing. Stereo requires independent
-left/right filter state. Two oscillator sources feed the note's submix; they do
-not automatically mean two voices.
+left/right filter state. The oscillator's source does not by
+itself mean more than one voice.
 
 Reserve channels for the lifetime of the note, including release:
 
 | Resolved sources in a note | Channel cost |
 |---|---:|
-| Native mono and/or stereo sources with Mono enabled | 1 |
-| Either oscillator preserves a stereo source | 2 |
+| Native mono source, or stereo with Mono enabled | 1 |
+| The oscillator preserves a stereo source | 2 |
 
 A zero-level oscillator can become audible through live edits, so level zero
-alone must not release its reservation. A layered Instrument can resolve one
+alone must not release its reservation. A layered Voice can resolve one
 note into several voices; each voice consumes its own channel allocation.
 
 The global render budget is `WAVEX_AUDIO_CHANNEL_BUDGET` in
 [hardware_config.h](../../firmware/shared/config/hardware_config.h), with a
 default of eight. Allocation and fixed storage derive from configuration,
-so a future MCU can support more without finding hard-coded limits. `WAVEX_NUM_VOICES` counts note slots and defaults to the channel budget,
+so a future MCU can support more without finding hard-coded limits. `WAVEX_NUM_VOICE_INSTANCES` counts note slots and defaults to the channel budget,
 so increasing the budget also increases all-mono capacity. A separate note-slot
 override may impose a lower capacity.
 
@@ -228,23 +230,26 @@ Stereo balance at center preserves both channels. Turning left attenuates
 right and vice versa; hard left silences the right channel rather than moving
 its content left. Forced mono uses the existing downmix and mono pan behavior.
 
-RAM Instrument voices now preserve stereo through their submix, independent
+RAM Voice voices now preserve stereo through their submix, independent
 filters and shared envelope; forced Mono retains the previous downmix behavior.
 A mono source is centered at half gain on each side when paired with a stereo
 source, preserving its center level. Streaming audition remains its separate
-stereo path and does not inherit an Instrument oscillator's Mono setting.
+stereo path and does not inherit a Voice oscillator's Mono setting.
 Sample metadata `channel_mode` controls and RAM-path reconciliation remain
 separate Sample Edit work. The channel
-budget describes Instrument rendering, not the number of codec outputs or a
+budget describes Voice rendering, not the number of codec outputs or a
 promise that audition, FX and other callback work have no cost.
 
-## Instrument and Kit allocation policy
+## Voice and Kit allocation policy
 
-**Implemented 2026-09-20:** Instrument/Kit defaults and independent Track
+**Implemented 2026-09-20:** Voice/Kit defaults and independent Track
 inheritance/overrides, saved formats, Apply/Revert, confirmed UI controls and
 Mono held-key fallback. Physical MIDI latency, audible transitions and the full
 capacity gate remain [HV-019](../hardware-validation.md#hv-019--note-group-allocation-policy).
-Per-pad caps remain a separate proposal; the global render budget is unchanged.
+**Per-pad refinement implemented 2026-10-08** (Voice/Preset Stage 5): pad limit,
+steal group and Protect for kit pads, stored in WXV 2.1 and edited on the Pad
+Sound page. The global render budget is unchanged. Audible checks remain in
+HV-019.
 
 The [filter-quality proposal](virtual-analog-filters.md#polyphony-follows-measured-processing-cost)
 would add measured DSP reservations alongside slot/channel limits, allowing
@@ -258,29 +263,37 @@ group identity, local caps and stealing semantics stay authoritative here.
 | Play mode | Poly / Mono | Mono permits one musical note at a time; independent of the oscillator's stereo-to-Mono downmix switch |
 | Polyphony | Auto / 1–8 initially | Maximum simultaneous note groups, including release tails; Auto adds no local cap |
 | Steal from | Own only / Own first / Any | Eligible victim scope and preference when capacity is exhausted |
-| Kit pad override | Inherit / explicit pad cap and steal policy | Proposed optional per-pad refinement, alongside the overall Kit cap |
+| Pad limit (kit pads) | Inherit / 1–8 | Implemented. Maximum note groups for that pad; a new hit at the limit replaces that pad's own oldest group, even with spare capacity and even for a protected pad. Inherit adds no pad cap |
+| Steal group (kit pads) | Off / 1–8 | Implemented. Pads sharing a group are preferred victims of each other (closed, pedal and open hats), ahead of other pads, under the Kit cap and global pressure. Off means the pad alone |
+| Protect (kit pads) | Off / On | Implemented. A protected pad's sounding groups are never victims of other pads, steal groups, the Kit cap or other Tracks; only that pad's own limit replaces them. This is the decided victim-protection policy |
 
-The user requested Instrument/Kit controls. Kit-wide plus per-pad limits are
-the suggested extension; that finer scope remains a proposal pending user
-preference. A one-voice kick and a four-voice cymbal should be possible without
+The user requested Voice/Kit controls. Kit-wide plus per-pad settings are
+implemented as above. A one-voice kick and a four-voice cymbal should be possible without
 making the whole Kit monophonic. Choke groups still express deliberate
 interactions such as a closed hat stopping an open hat.
 
-Sound defaults are saved in WXI's optional Allocation chunk (0x0070, version
+Sound defaults are saved in WXV's optional Allocation chunk (0x0070, version
 1.0; mode/limit/steal and a zero reserved byte). Missing chunks default to
 Poly/Auto/Any even if the inert legacy `poly_mode` was nonzero. Projects write
 version 1.2 Track chunks: bytes 269–271 hold mode (bit 7 means inherit), limit,
 and steal scope. Older Track chunks require zero reserved bytes and default to
-Use Instrument. Legacy `poly_limit`/`priority` fields remain inert metadata;
-they are never reinterpreted as these settings. Banks embed the same WXI codec.
+Use Voice. Legacy `poly_limit`/`priority` fields remain inert metadata;
+they are never reinterpreted as these settings. Banks embed the same WXV codec.
 
-The Instrument sound undo point includes its policy. Track overrides have an
+The Voice sound undo point includes its policy. Track overrides have an
 independent undo point and survive Instrument replacement; a new or loaded
 Project resets that undo point. Apply retains edits in the session; Save copy
-persists them. A Track override never mutates the Instrument default.
+persists them. A Track override never mutates the Voice default.
 
-At runtime, "own" means the requesting Track's loaded Instrument instance,
-with a binding generation. Two Tracks loading the same WXI remain independent.
+Stage 6a of the Voice/Preset roadmap: with a Preset of several refs the note
+group's policy is the Track override when one is set, otherwise the Voice
+policy of the first ref whose key and velocity window matches the note (the
+prepared key carries it); the pad fields of a kit come from the key that
+fired. A Preset of one ref therefore behaves exactly as the single bound Voice
+did.
+
+At runtime, "own" means the requesting Track's loaded Voice instance,
+with a binding generation. Two Tracks loading the same WXV remain independent.
 For a pad override, own means that pad in that Track instance; **Own first**
 can search other pads of the same Kit next, then other Tracks. The aggregate
 Kit cap remains an upper bound over all pads. Never key ownership by shared
@@ -292,13 +305,17 @@ still decides whether those resources exist. A future MCU may expose larger
 limits without changing their meaning. Own-only controls what this sound may
 steal; it does not prevent other sounds from stealing it. Victim protection,
 priority and guaranteed reservations are separate policy questions, not
-implicit consequences of a cap.
+implicit consequences of a cap. The exception is **Protect** on a kit pad,
+the decided victim-protection policy: protected groups are excluded as victims
+everywhere except that pad's own pad limit. A protected group still occupies
+capacity, so with every sounding group protected a new unprotected hit is
+refused rather than stealing.
 
 ### Note identity and mono behavior
 
 Use a stable trigger-group identity for every admitted musical note/hit. One
-group contains all resolved layer voices and their channel costs. Two
-oscillators already submix inside one voice; stereo L/R remain inseparable.
+group contains all resolved layer voices and their channel costs. Stereo L/R
+remain inseparable inside one voice.
 Count the musical group once for the user-facing polyphony limit, while
 accounting for every layer slot and render channel against global capacity.
 The live sampler and sequencer now submit each resolved note as one group.
@@ -335,7 +352,7 @@ The callback owns a fixed 64-entry held-key ledger independent of render slots.
 Global stealing does not discard held keys. A full ledger refuses new Mono
 Track requests without evicting a key or changing note-off identity. Admission
 refusals never enter that ledger. Binding retirement and Poly/Mono transitions
-clear the affected Track's held keys. All-one-shot groups and drum Instruments
+clear the affected Track's held keys. All-one-shot groups and drum Voices
 retrigger/replace without fallback. Legato, portamento, continuation and
 click-free stealing are not implied by Mono.
 
@@ -350,13 +367,17 @@ Resolve the entire incoming group and its effective policy before mutating
 the allocator. Plan a bounded set of whole-group victims, then commit only if
 both local caps and the physical slot/channel budgets can be satisfied:
 
-1. Enforce a pad cap, if present, by replacing that pad's own group(s).
-2. Enforce the Instrument/Kit cap using groups in that Track instance. These
+1. Enforce a pad cap, if present, by replacing that pad's own group(s)
+   (release-first, then oldest). This applies to protected pads too.
+2. Enforce the Voice/Kit cap using groups in that Track instance. Victims come
+   from the new pad's steal group first (when set), then the Kit's other pads;
+   protected groups are excluded. These
    cap checks happen **even when there are globally free slots**.
 3. Use free global capacity for any remaining resources needed.
 4. Under global pressure, apply **Own only** (no external victims), **Own
    first** (local victims before external candidates), or **Any** (global
-   candidates using the normal victim ranking).
+   candidates using the normal victim ranking). The new pad's steal group is
+   preferred in every scope, and protected groups are never candidates.
 5. Within an eligible scope, prefer groups entirely in release, then oldest
    onset, with a stable tie-breaker. If none of the permitted victims can free
    enough capacity, reject the new group without partially stealing others.
@@ -393,19 +414,19 @@ Poly / Auto / Any behavior. Explicit old Track fields remain inert metadata as d
 | Kick pad | Pad limit 1, Own only | Repeated kicks replace each other, not a cymbal |
 | Cymbal pad | Pad limit 4, Own only | Allows overlapping hits, subject to the aggregate Kit/global budgets |
 
-Instrument editors expose defaults; Project/Track setup exposes inheritance
+Voice editors expose defaults; Project/Track setup exposes inheritance
 and overrides; Pad Map exposes adopted pad refinements. Labels must distinguish
 **Mono play mode** from **Mono output**. Persist and round-trip policy before
 adding UI behavior, and include allocation settings in the appropriate
 Apply/Revert snapshot.
 
 Required host cases include local caps with spare global capacity, own-only
-refusal without side effects, independent instances of one WXI on two Tracks,
+refusal without side effects, independent instances of one WXV on two Tracks,
 pad/Kit cap interaction, stereo/multilayer whole-group admission, release/choke
 accounting, Mono held-key/repeated-note identity, policy changes and old-file
 defaults. Hardware gates cover audible stealing/retrigger and worst-case DWT
 cost during bursts at full capacity, with sequencer, modulation and audition.
-Project's shifted softkeys open **Track poly** and **Sound poly**. Instrument
+Project's shifted softkeys open **Track poly** and **Sound poly**. Voice
 editor stages other than Oscillator also expose **Polyphony** on Shift. Four
 value tiles show inheritance, play mode, group limit and stealing; changing a
 Track value creates an override. Confirmed snapshots and revision-checked edits
@@ -422,7 +443,7 @@ uses the resolved saved policy for live and sequencer notes.
 
 | Record | Source of truth and lifetime |
 |---|---|
-| Owner | Track number plus nonzero binding generation. Shared WAVs and two instances of one WXI do not share ownership. |
+| Owner | Track number plus nonzero binding generation. Shared WAVs and two instances of one WXV do not share ownership. |
 | Group | One admitted musical trigger, with a unique increasing 64-bit ID, remaining layer-slot mask, total reserved channels and whether all remaining layers release or will be choked by an admitted request. |
 | Request | The entire resolved trigger's slot/channel costs and one already-resolved Poly/Mono, Auto/1–8, Own only/Own first/Any policy. |
 | Plan | Whole-group victims, all their retired render slots, and deterministic lowest free slots for the incoming trigger; every failure returns empty masks. |
@@ -465,7 +486,7 @@ from the host and console-injected checks.
 ## Oscillator drift backlog
 
 **Backlog only, requested 2026-09-14.** Emulate small pitch differences between
-voices and between an Instrument's oscillators. Default amount should be zero,
+voices. Default amount should be zero,
 so existing sounds retain their tuning.
 
 Candidate behaviors:
@@ -476,10 +497,9 @@ Candidate behaviors:
   voice/oscillator, using a low-frequency oscillator or smoothed random targets.
 - Allow either behavior or a controlled blend, bounded by an amount in cents.
 
-A single Instrument-level amount could scale independent variation for both
-oscillators; optional per-oscillator amounts would offer finer control. A
+A single Voice-level amount could scale the variation. A
 global device control could be a master scale, but must not silently become
-another owner of saved Instrument tuning. Scope, rate, distribution, retrigger,
+another owner of saved Voice tuning. Scope, rate, distribution, retrigger,
 seed/reproducibility and whether combined modes share one total pitch limit
 remain decisions. Stereo L/R must share the same drift to preserve their phase
 relationship. Reuse the existing oscillator pitch modulation path where useful;
@@ -496,14 +516,14 @@ Drift remains unscheduled.
 
 Stereo acceptance includes independent L/R interpolation/filtering, explicit
 Mono downmix, mixed-cost stealing and release accounting, alternate macro
-capacity builds, Instrument save/load and Apply/Revert, and audible pan/balance.
+capacity builds, Voice save/load and Apply/Revert, and audible pan/balance.
 Measure before/after DWT callback load at the same workload, then test the full
-budget with both oscillators, streaming audition and active modulation. Host
+budget with stereo oscillators, streaming audition and active modulation. Host
 checks and compile success do not close the hardware or one-hour soak gates.
 
 ## Related
 
-- [Track and Instrument model](track-and-patch-model.md)
+- [Track and Voice model](track-and-patch-model.md)
 - [Project persistence](project-persistence.md)
 - [Output routing and mixer](output-routing-and-mixer.md)
 - [Scene and macro draft](scenes-and-performance.md)

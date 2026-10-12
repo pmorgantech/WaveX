@@ -237,7 +237,7 @@ the captured late TX event and reject premature buffer publication.
 The 2026-09-13 `experiment/mcu-link-switch` branch comparison used persistent
 QSPI images, the same profiling configuration, and the same eight-voice
 playback/sequencer workload. Each completed capture ran about 306 seconds with
-SD streaming, live Instrument/pad edits, four parameter locks per enabled
+SD streaming, live Voice/pad edits, four parameter locks per enabled
 step, touch-grid/playhead readback, and two pattern save/load cycles. These are
 short diagnostic trials of a dirty checkout, not the callback capacity or
 production soak gate.
@@ -331,7 +331,7 @@ recovery preserve every other pin's speed. ITCM placement is unchanged.
 
 ### Control latency and code placement
 
-A separate comparison timestamped real Instrument AMP edits immediately before
+A separate comparison timestamped real Voice AMP edits immediately before
 ESP link admission and their matching completed state at ESP reception, using
 one `esp_timer_get_time()` clock. One hundred alternating pan edits were
 acknowledged in each phase. The playing phase used eight looped voices,
@@ -383,7 +383,7 @@ ringing/termination, propagation delay and sampling configuration.
 ### Fast scheduling and 48 MHz follow-up
 
 The subsequent branch experiment removed the artificial interval and reordered
-the foreground service to dispatch RX before preparing TX. Instrument replies
+the foreground service to dispatch RX before preparing TX. Voice replies
 are deferred by existing producers later in the main loop; the final scheduler
 also gives those producers one foreground pass before launching another empty
 frame. Explicit TX-only progress during long operations remains available.
@@ -391,7 +391,7 @@ The hardware-header scheduling selector restores the original interval and
 preparation order for comparison. No audio callback, ITCM placement, ESP
 descriptor ownership, payload format or PLL tuning changed in this follow-up.
 
-The same ESP timestamp image and 100 idle plus 100 playing Instrument AMP
+The same ESP timestamp image and 100 idle plus 100 playing Voice AMP
 edits measured these acknowledged round trips:
 
 | Selection | Idle mean / maximum | Playback mean / p95 / maximum |
@@ -413,7 +413,7 @@ At 48 MHz, startup verified the existing 192 MHz kernel divided by four.
 Non-halting register reads confirmed the mux, divider and fast SCLK/MOSI slew.
 A 2176-byte physical frame would take 0.363 ms and two frames 0.725 ms, calculated
 without waiting or processing. The link could not complete the prerequisite
-Instrument OSC readback, so no valid 48 MHz control RTT or comparable full-load
+Voice OSC readback, so no valid 48 MHz control RTT or comparable full-load
 result exists. The first fast-scheduler attempt and retry after an ESP reset
 both failed; Daisy's counters reached zero accepted ESP packets, 78 invalid
 frames and zero timeouts. Repeating at the original five-millisecond cadence
@@ -457,7 +457,7 @@ enabling the link. Non-halting register reads confirmed the selected mux and
 divider; the actual RC oscillator frequency was not measured with a scope.
 
 With the final deferred-reply scheduler and both boards freshly flashed,
-32 MHz failed the prerequisite Instrument OSC readback. Daisy reported zero
+32 MHz failed the prerequisite Voice OSC readback. Daisy reported zero
 accepted ESP packets, 39 invalid frames and zero transfer timeouts. Both
 consoles remained responsive. No valid control RTT or load comparison was
 collected. Calculated wire time is 0.544 ms per 2176-byte frame, or 1.088 ms
@@ -507,11 +507,11 @@ because some later ESP console lines interleave with UI debug replies.
 
 | Nominal rate | SPI mode | ESP MISO drive | Result |
 |---|---:|---:|---|
-| 32 MHz | 0 | 2, observed default | Instrument readback failed; RX 0, invalid 39 |
-| 32 MHz | 0 | 3, strongest | Instrument readback failed; RX 0, invalid 39 |
+| 32 MHz | 0 | 2, observed default | Voice readback failed; RX 0, invalid 39 |
+| 32 MHz | 0 | 3, strongest | Voice readback failed; RX 0, invalid 39 |
 | 32 MHz | 1 | 2, observed default | Readback completed; first AMP edit failed; RX 6, invalid 24 |
 | 32 MHz | 1 | 3, strongest | All 200 edits completed; zero reported invalid frames |
-| 48 MHz | 1 | 3, strongest | Instrument readback failed; RX 0, invalid 39 |
+| 48 MHz | 1 | 3, strongest | Voice readback failed; RX 0, invalid 39 |
 
 All listed counter snapshots reported zero transfer timeouts. The two
 32 MHz mode-0 snapshots were taken after the failed trial and before the

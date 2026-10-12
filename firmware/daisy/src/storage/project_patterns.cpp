@@ -161,6 +161,7 @@ void ProjectPatterns::Pump(Project* project) {
         target.used = true;
     }
     if (request_.op != SEQ_SLOT_SELECT) {
+        ++edits_;
         detail::CopyWireString(target.name, sizeof(target.name), request_.name);
         if (request_.slot == project->active_pattern)
             PatternStore::SetProjectPatternName(target.name);

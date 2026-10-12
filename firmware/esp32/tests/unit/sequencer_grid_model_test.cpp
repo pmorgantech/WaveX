@@ -33,9 +33,6 @@ TEST(SequencerGridModelTest, StalePagesCannotOverwriteAnotherWindow) {
 TEST(SequencerGridModelTest, InvalidDataCannotMakeCellsEditable) {
     SequencerGridModel model;
     auto page = Reply(model.BeginRead(42, 2));
-    page.steps[15].note = 128;
-    EXPECT_FALSE(model.Accept(page));
-    page.steps[15].note = 75;
     page.steps[15].velocity = 128;
     EXPECT_FALSE(model.Accept(page));
     EXPECT_FALSE(model.Ready(2));
@@ -185,10 +182,11 @@ TEST(SequencerGridModelTest, ScopedReplacementDropsOtherRowsAndLabelsEditsWithEp
     EXPECT_FALSE(model.Ready(0));
     EXPECT_FALSE(model.HasSnapshot(0));
     EXPECT_TRUE(model.Ready(1));
-    const auto edit = model.ScopedEdit({SEQ_OP_SET_STEP_NOTE, 1, 0, 99, 0, 0});
+    const auto edit = model.ScopedEdit({SEQ_OP_SET_PAD, 1, 0, 9, 99, 0});
     EXPECT_EQ(edit.pattern, 127);
     EXPECT_EQ(edit.epoch, 11u);
-    EXPECT_EQ(edit.edit.arg_u8, 99);
+    EXPECT_EQ(edit.edit.arg_u8, 9);
+    EXPECT_EQ(edit.edit.arg_u16, 99);
     page.epoch = 12;
     page.page.request_id = 99;
     EXPECT_FALSE(model.AcceptScoped(page));

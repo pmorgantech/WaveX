@@ -28,13 +28,13 @@ analog-board work, separating current behavior from experiments.
 
 | Area | As-built behavior and implication |
 |---|---|
-| [VoiceFilter](../../firmware/daisy/src/audio/voice_filter.hpp) | Instrument-owned topology, mode, slope and drive; runtime state belongs to each allocated voice renderer. SVF and Ladder share cutoff/resonance controls, with topology-specific response laws. |
+| [VoiceFilter](../../firmware/daisy/src/audio/voice_filter.hpp) | Voice-owned topology, mode, slope and drive; runtime state belongs to each allocated voice renderer. SVF and Ladder share cutoff/resonance controls, with topology-specific response laws. |
 | [SVF](../../firmware/daisy/src/audio/svf_filter.hpp) | Trapezoidal/TPT state-variable filter, LP/BP/HP/Notch. The 24 dB option cascades a resonant stage with a fixed-Q second stage. Input-only cubic saturation leaves the feedback equations linear. Q is limited to 16: ringing is intentional, sustained self-oscillation is not. |
 | [Ladder](../../firmware/daisy/src/audio/ladder_zdf.hpp) | Four TPT one-poles, algebraically solved **linear** global feedback, then one rational soft clipper. No oversampling or nonlinear iteration. LP/BP/HP are stage-tap mixes; the wrapper's Notch is input minus BP12, irrespective of slope. |
 | [Tuning](../../firmware/daisy/src/audio/fast_tan.hpp) | Prewarping uses a polynomial below 12 kHz and `tan` above it at 48 kHz. The ladder clamps internal cutoff to 5 Hz–0.45 × sample rate; wrapper cutoff boundaries have explicit bypass/silence semantics. “Exact to Nyquist” is not our implementation contract. |
 | [Modulation](param-locks-and-modulation.md#3-modulation-matrix-instrument-scoped) | Cutoff/resonance destinations update once per nominal 1 ms control block. Per-sample filter processing does **not** mean audio-rate parameter modulation. |
 
-Keep Instrument parameters, derived coefficients and integrator history distinct.
+Keep Voice parameters, derived coefficients and integrator history distinct.
 The callback owns evolving filter state; control handoffs carry complete values.
 New solver/antialiasing history must follow the same voice lifetime, stereo
 channel isolation, initialization and reset rules. DSP must remain independent
@@ -238,7 +238,7 @@ the amp when its sample sources end, filters through the release, then retires
 the voice when the amp becomes idle. A filter-oscillator mode must deliberately
 change that source-end rule, preserve note-off/steal behavior and keep reserving
 resources while it sounds. A silent looping source with an open amp is a useful
-bench setup; it is not a finished source-less Instrument design.
+bench setup; it is not a finished source-less Voice design.
 
 [D'Angelo and Välimäki's 2013 paper](https://raw.githubusercontent.com/ddiakopoulos/MoogLadders/master/research/DAngeloValimaki.pdf)
 specifically compares distortion and self-oscillation against SPICE. Its digital
@@ -316,7 +316,7 @@ and musical-group limits; do not change the global voice-count macro at runtime.
 The [whole-group planner](../../firmware/daisy/src/audio/note_group_admission.hpp)
 already plans bounded victims before committing a complete note. Extend that
 one authority, shared by live notes and sequencing, rather than giving filters
-their own allocator. The [allocation contract](project-menu-and-voice-model.md#instrument-and-kit-allocation-policy)
+their own allocator. The [allocation contract](project-menu-and-voice-model.md#voice-and-kit-allocation-policy)
 continues to own Track identity, local caps, Mono fallback and stealing.
 
 | Proposed record | Ownership and invariant |
@@ -339,8 +339,8 @@ under the already failing full workload.
 | 2 expensive stereo | 8 | 4 |
 
 Stereo weights need measurement too; this example conservatively charges twice
-the mono cost. Two oscillators submix ahead of the filter, so they do not imply
-two filters per channel. Multilayer notes can consume several rows' worth of
+the mono cost. An Instrument has one oscillator ahead of the filter (it formerly had two
+submixed), so it never implies two filters per channel. Multilayer notes can consume several rows' worth of
 resources; eight channels never guaranteed eight musical notes.
 
 Calibrate units against **total callback peaks**, allowing separately for

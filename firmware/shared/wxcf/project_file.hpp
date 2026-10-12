@@ -12,15 +12,32 @@ namespace ProjectFile {
 using PatternFile::Result;
 using namespace Sequencer;
 constexpr uint16_t kFileType = 6;
-constexpr uint16_t kVersion = 0x0109;
+// 3.0: the stored-format reset (Voice/Preset roadmap Stage 3). Projects written
+// before it (2.0 and 2.1, with their retired Bank Select map and 32-slot Voice
+// table) are refused, never converted, and the user recreates them.
+// 3.1: embedded Patterns use the 2.0 step record (pad masks and per-pad
+// velocities, no per-row melodic flag; Voice/Preset roadmap Stage 4). 3.0
+// Projects are refused, never converted.
+// 3.2: Tracks bind Preset slots and the Preset Pool is stored (Voice/Preset
+// roadmap Stage 6a): a Preset mask chunk plus one chunk per used Preset, whose
+// refs name Voice Pool slots. 3.1 Projects (Tracks bound to Voices) are refused,
+// never converted.
+// 4.0: the stored-format reset of Voice/Preset roadmap Stage 7c (decision 16). A
+// Project holds the sequence only: it no longer embeds Voice snapshots or the
+// Preset Pool. Its sounds are a Bank (`sounds.wxb`) in the Project's own folder;
+// chunk 2 records that Bank's file name relative to the folder, and each Track
+// names a Preset by its slot number in that Bank. Projects below 4.0 are
+// refused, never converted.
+constexpr uint16_t kVersion = 0x0400;
 constexpr uint32_t kMaxFileBytes = 8 * 1024 * 1024;
-constexpr uint32_t kHeadBytes = 36, kTrackBytes = 272, kPatternPrefixBytes = 44;
+constexpr uint32_t kHeadBytes = 36, kTrackBytes = 20, kPatternPrefixBytes = 44;
 constexpr uint32_t kPatternBytes =
     kPatternPrefixBytes + kMaxTracks * kMaxSteps * PatternFile::kStepBytes;
 constexpr uint32_t kSongPrefixBytes = 28;
 constexpr uint32_t kSceneBytes = 24 + kMaxTracks * 12;
 constexpr uint32_t kSampleEditBytes = 36;
 constexpr uint32_t kSampleBytes = Protocol::BROWSE_PATH_MAX + kSampleEditBytes;
+static_assert(kSoundsNameBytes <= kSceneBytes, "the sounds name fits the codec chunk buffer");
 
 namespace detail {
 using Wxcf::detail::ReadU16LE;
@@ -38,7 +55,7 @@ inline float Float(const uint8_t* b) {
     return v;
 }
 inline bool Path(const char* path) {
-    // An empty path means no Instrument/Bank. Never accept truncated or
+    // An empty path means no Voice/Bank. Never accept truncated or
     // control-character-containing paths as a different file's identity.
     for (size_t i = 0; i < Protocol::BROWSE_PATH_MAX; ++i) {
         const auto c = static_cast<unsigned char>(path[i]);
@@ -64,7 +81,7 @@ inline bool Head(const Project& p) {
            Protocol::IsValidGlobalLfoSettings(p.global_lfo) && Gain(p.master_gain);
 }
 inline bool Track(const ProjectTrack& t) {
-    return Allocation::Valid(t.allocation.policy) && Arp::Valid(t.arp) && Path(t.instrument_path) &&
+    return Allocation::Valid(t.allocation.policy) && Arp::Valid(t.arp) &&
            Protocol::TrackMidiInValid(t.midi_in) && t.poly_limit <= 128 && Gain(t.mix.gain) &&
            std::isfinite(t.mix.pan_offset) && t.mix.pan_offset >= -1 && t.mix.pan_offset <= 1;
 }
@@ -113,10 +130,7 @@ inline void EncodeSampleEdits(uint8_t* b, const ProjectSample& s) {
     b[34] = s.loop_crossfade_ms;
     b[35] = s.preparation_flags;
 }
-inline bool DecodeSampleEdits(const uint8_t* b,
-                              ProjectSample& s,
-                              bool crossfade = true,
-                              bool preparation = true) {
+inline bool DecodeSampleEdits(const uint8_t* b, ProjectSample& s) {
     s.sample_rate = Wxcf::detail::ReadU32LE(b);
     s.total_frames = Wxcf::detail::ReadU32LE(b + 4);
     s.start_frame = Wxcf::detail::ReadU32LE(b + 8);
@@ -133,7 +147,29 @@ inline bool DecodeSampleEdits(const uint8_t* b,
     s.channel_mode = b[33];
     s.loop_crossfade_ms = b[34];
     s.preparation_flags = b[35];
-    return b[32] <= 1 && (crossfade || !b[34]) && (preparation || !b[35]) && Sample(s);
+    return b[32] <= 1 && Sample(s);
+}
+// A relative file name in the Project's folder: a plain "<name>.wxb", no directories.
+inline bool SoundsName(const char (&name)[kSoundsNameBytes]) {
+    size_t n = 0;
+    while (n < sizeof(name) && name[n])
+        ++n;
+    if (n == sizeof(name) || n < 5 || std::strcmp(name + n - 4, ".wxb") != 0)
+        return false;
+    for (size_t i = 0; i < n; ++i) {
+        const auto c = static_cast<unsigned char>(name[i]);
+        if (c < 32 || c == 127 || c == '/' || c == '\\' || c == ':')
+            return false;
+    }
+    return name[0] != '.';
+}
+// Tracks name Preset slots of the folder Bank; whether the Bank holds them is the
+// loader's check against the Bank's index.
+inline bool TrackPresets(const Project& p) {
+    for (const auto& track: p.tracks)
+        if (track.preset != kNoPreset && track.preset >= kPresetPoolCapacity)
+            return false;
+    return true;
 }
 inline bool Links(const Project& p) {
     if (!p.patterns[p.active_pattern].used ||
@@ -160,10 +196,10 @@ class Encoder {
     Result Advance() {
         if (result_ != Result::More)
             return result_;
-        uint8_t b[kTrackBytes]{};
+        uint8_t b[kSceneBytes]{};
         if (phase_ == 0) {
-            if (!detail::Head(p_) || !detail::Path(p_.bank_path) || !detail::Links(p_) ||
-                !p_.bank_map.Valid() || p_.sample_count > kMaxProjectSamples)
+            if (!detail::Head(p_) || !detail::SoundsName(p_.sounds) || !detail::Links(p_) ||
+                p_.sample_count > kMaxProjectSamples || !detail::TrackPresets(p_))
                 return result_ = Result::Invalid;
             for (const auto& scene: p_.scenes)
                 if (!detail::Scene(scene))
@@ -197,7 +233,7 @@ class Encoder {
             return result_;
         }
         if (phase_ == 1) {
-            if (!Chunk(2, p_.bank_path, Protocol::BROWSE_PATH_MAX))
+            if (!Chunk(2, p_.sounds, kSoundsNameBytes))
                 return result_ = Result::IoError;
             ++phase_;
             return result_;
@@ -206,18 +242,18 @@ class Encoder {
             const auto& t = p_.tracks[index_];
             if (!detail::Track(t))
                 return result_ = Result::Invalid;
-            std::memcpy(b, t.instrument_path, sizeof(t.instrument_path));
-            b[256] = t.midi_in;
-            b[257] = t.poly_limit;
-            b[258] = t.priority;
-            b[259] = t.program_change;
-            detail::Float(b + 260, t.mix.gain);
-            detail::Float(b + 264, t.mix.pan_offset);
-            b[268] = t.mix.mute;
-            b[269] =
+            b[0] = t.preset;
+            b[1] = t.midi_in;
+            b[2] = t.poly_limit;
+            b[3] = t.priority;
+            b[4] = t.program_change;
+            detail::Float(b + 8, t.mix.gain);
+            detail::Float(b + 12, t.mix.pan_offset);
+            b[16] = t.mix.mute;
+            b[17] =
                 static_cast<uint8_t>(t.allocation.policy.mode) | (t.allocation.inherit ? 0x80 : 0);
-            b[270] = t.allocation.policy.limit;
-            b[271] = static_cast<uint8_t>(t.allocation.policy.steal);
+            b[18] = t.allocation.policy.limit;
+            b[19] = static_cast<uint8_t>(t.allocation.policy.steal);
             if (!Chunk(static_cast<uint16_t>(0x100 + index_), b, kTrackBytes))
                 return result_ = Result::IoError;
             if (++index_ == kMaxTracks) {
@@ -246,7 +282,7 @@ class Encoder {
                 b[25] = static_cast<uint8_t>(pattern.scale);
                 b[26] = pattern.swing;
                 for (uint8_t t = 0; t < kMaxTracks; ++t)
-                    b[28 + t] = pattern.tracks[t].enabled | (pattern.tracks[t].melodic ? 2 : 0);
+                    b[28 + t] = pattern.tracks[t].enabled;
                 if (writer_.BeginChunk(static_cast<uint16_t>(0x200 + index_),
                                        kVersion,
                                        kPatternBytes) != Wxcf::Result::Ok ||
@@ -302,25 +338,13 @@ class Encoder {
             return result_;
         }
         if (phase_ == 7) {
-            while (index_ < Protocol::BANK_MAP_CAPACITY && !p_.bank_map.entries[index_].name[0])
+            while (index_ < kMaxScenes && !p_.scenes[index_].used)
                 ++index_;
-            if (index_ == Protocol::BANK_MAP_CAPACITY) {
+            if (index_ == kMaxScenes) {
                 index_ = 0;
                 ++phase_;
                 return result_;
             }
-            const auto& entry = p_.bank_map.entries[index_];
-            detail::WriteU16LE(b, entry.number);
-            std::memcpy(b + 2, entry.name, sizeof(entry.name));
-            if (!Chunk(static_cast<uint16_t>(0x400 + index_++), b, 26))
-                return result_ = Result::IoError;
-            return result_;
-        }
-        if (phase_ == 8) {
-            while (index_ < kMaxScenes && !p_.scenes[index_].used)
-                ++index_;
-            if (index_ == kMaxScenes)
-                return result_ = Result::Done;
             const auto& scene = p_.scenes[index_];
             if (!detail::Scene(scene))
                 return result_ = Result::Invalid;
@@ -335,6 +359,8 @@ class Encoder {
                 return result_ = Result::IoError;
             return result_;
         }
+        if (phase_ == 8)
+            return result_ = Result::Done;
         while (index_ < kMaxSongs && !p_.songs[index_].used)
             ++index_;
         if (index_ == kMaxSongs) {
@@ -382,9 +408,11 @@ class Decoder {
     Decoder(Wxcf::IoContext io, Project& project) : reader_(io), p_(project) {
         p_.sample_count = 0;
         p_.global_lfo = {};
-        for (auto& track: p_.tracks)
+        for (auto& track: p_.tracks) {
             track.arp = {};
-        p_.bank_map = {};
+            track.preset = kNoPreset;
+        }
+        std::memset(p_.sounds, 0, sizeof(p_.sounds));
         for (auto& pattern: p_.patterns)
             pattern.used = false;
         for (auto& song: p_.songs)
@@ -399,10 +427,8 @@ class Decoder {
             uint16_t type = 0, version = 0;
             uint32_t length = 0;
             if (reader_.ReadHeader(type, version, length) != Wxcf::Result::Ok ||
-                type != kFileType || Wxcf::VersionMajor(version) != 1 || length > kMaxFileBytes)
+                type != kFileType || version != kVersion || length > kMaxFileBytes)
                 return Fail(Result::Invalid);
-            needs_samples_ = version >= 0x0101;
-            p_.sample_edits_present = needs_samples_;
             started_ = true;
             return result_;
         }
@@ -413,13 +439,12 @@ class Decoder {
             skip_ -= n;
             return result_;
         }
-        uint8_t b[kTrackBytes]{};
+        uint8_t b[kSceneBytes]{};
         if (sample_pending_) {
             auto& sample = p_.samples[samples_read_];
             if (!Read(b, kSampleEditBytes))
                 return result_;
-            if (!detail::DecodeSampleEdits(b, sample, sample_crossfade_, sample_preparation_) ||
-                !detail::UniqueSample(p_, samples_read_))
+            if (!detail::DecodeSampleEdits(b, sample) || !detail::UniqueSample(p_, samples_read_))
                 return Fail(Result::Invalid);
             ++samples_read_;
             sample_pending_ = false;
@@ -437,14 +462,12 @@ class Decoder {
                 if (++record_ > p_.songs[index_].length)
                     record_ = 0;
             } else {
-                if (!Read(
-                        b,
-                        melodic_format_ ? PatternFile::kStepBytes : PatternFile::kLegacyStepBytes))
+                if (!Read(b, PatternFile::kStepBytes))
                     return result_;
                 auto& step = p_.patterns[index_]
                                  .pattern.tracks[(record_ - 1) / kMaxSteps]
                                  .steps[(record_ - 1) % kMaxSteps];
-                if (!PatternFile::DecodeStep(b, step, melodic_format_))
+                if (!PatternFile::DecodeStep(b, step))
                     return Fail(Result::Invalid);
                 if (++record_ > kMaxTracks * kMaxSteps)
                     record_ = 0;
@@ -453,20 +476,21 @@ class Decoder {
         }
         Wxcf::ChunkHeader h;
         const auto r = reader_.NextChunkHeader(h);
-        if (r == Wxcf::Result::EndOfFile)
-            return result_ = head_ && bank_ && tracks_ == 0xffff && detail::Head(p_) &&
-                                     detail::Links(p_) && (!needs_samples_ || samples_head_) &&
-                                     samples_read_ == p_.sample_count && p_.bank_map.Valid()
+        if (r == Wxcf::Result::EndOfFile) {
+            return result_ = head_ && bank_ && global_lfo_ && arp_ && tracks_ == 0xffff &&
+                                     detail::Head(p_) && detail::Links(p_) && samples_head_ &&
+                                     samples_read_ == p_.sample_count && detail::TrackPresets(p_)
                                  ? Result::Done
                                  : Result::Invalid;
+        }
         if (r != Wxcf::Result::Ok)
             return Fail(Result::IoError);
         if (h.payload_len > kMaxFileBytes - 8 || consumed_ > kMaxFileBytes - 8 - h.payload_len)
             return Fail(Result::Invalid);
         consumed_ += 8 + h.payload_len;
-        const bool major = Wxcf::VersionMajor(h.chunk_version) == 1;
+        const bool current = h.chunk_version == kVersion;
         if (h.chunk_id == 1) {
-            if (head_ || !major || h.payload_len != kHeadBytes)
+            if (head_ || !current || h.payload_len != kHeadBytes)
                 return Fail(Result::Invalid);
             if (!Read(b, kHeadBytes))
                 return result_;
@@ -478,19 +502,19 @@ class Decoder {
             p_.input_mode = b[29];
             p_.quantize = b[30];
             p_.master_gain = detail::Float(b + 32);
-            if (b[30] > (h.chunk_version >= 0x0107 ? 2 : 1) || b[31] || !detail::Head(p_))
+            if (b[30] > 2 || b[31] || !detail::Head(p_))
                 return Fail(Result::Invalid);
             head_ = true;
         } else if (h.chunk_id == 2) {
-            if (bank_ || !major || h.payload_len != Protocol::BROWSE_PATH_MAX)
+            if (bank_ || !current || h.payload_len != kSoundsNameBytes)
                 return Fail(Result::Invalid);
-            if (!Read(p_.bank_path, Protocol::BROWSE_PATH_MAX))
+            if (!Read(p_.sounds, kSoundsNameBytes))
                 return result_;
-            if (!detail::Path(p_.bank_path))
+            if (!detail::SoundsName(p_.sounds))
                 return Fail(Result::Invalid);
             bank_ = true;
         } else if (h.chunk_id == 4) {
-            if (global_lfo_ || !major || h.chunk_version < 0x0107 || h.payload_len != 8)
+            if (global_lfo_ || !current || h.payload_len != 8)
                 return Fail(Result::Invalid);
             if (!Read(b, 8))
                 return result_;
@@ -504,7 +528,7 @@ class Decoder {
             global_lfo_ = true;
         } else if (h.chunk_id == 5) {
             constexpr uint32_t bytes = kMaxTracks * sizeof(Arp::Config);
-            if (arp_ || !major || h.chunk_version < 0x0109 || h.payload_len != bytes)
+            if (arp_ || !current || h.payload_len != bytes)
                 return Fail(Result::Invalid);
             if (!Read(b, bytes))
                 return result_;
@@ -515,7 +539,7 @@ class Decoder {
             }
             arp_ = true;
         } else if (h.chunk_id == 3) {
-            if (samples_head_ || !major || h.payload_len != 2)
+            if (samples_head_ || !current || h.payload_len != 2)
                 return Fail(Result::Invalid);
             if (!Read(b, 2))
                 return result_;
@@ -523,23 +547,9 @@ class Decoder {
             if (p_.sample_count > kMaxProjectSamples)
                 return Fail(Result::Invalid);
             samples_head_ = true;
-            p_.sample_edits_present = true;
-        } else if (h.chunk_id >= 0x400 && h.chunk_id < 0x400 + Protocol::BANK_MAP_CAPACITY) {
-            auto& entry = p_.bank_map.entries[h.chunk_id - 0x400];
-            if (entry.name[0] || !major || h.payload_len != 26)
-                return Fail(Result::Invalid);
-            if (!Read(b, 26))
-                return result_;
-            const auto number = detail::ReadU16LE(b);
-            if (number >= 16384 || p_.bank_map.Find(number) || !b[2] ||
-                !std::memchr(b + 2, 0, sizeof(entry.name)) ||
-                !BankFile::ValidName(reinterpret_cast<const char*>(b + 2)))
-                return Fail(Result::Invalid);
-            entry.number = number;
-            std::memcpy(entry.name, b + 2, sizeof(entry.name));
         } else if (h.chunk_id >= 0x500 && h.chunk_id < 0x500 + kMaxScenes) {
             auto& scene = p_.scenes[h.chunk_id - 0x500];
-            if (scene.used || !major || h.chunk_version < 0x0106 || h.payload_len != kSceneBytes)
+            if (scene.used || !current || h.payload_len != kSceneBytes)
                 return Fail(Result::Invalid);
             if (!Read(b, kSceneBytes))
                 return result_;
@@ -558,51 +568,42 @@ class Decoder {
         } else if (h.chunk_id >= 0x1000 && h.chunk_id < 0x1000 + kMaxProjectSamples) {
             // Ordered, contiguous records make completeness and duplicate detection
             // independent of a large MCU-side bitmap. Paths remain the identity.
-            if (!samples_head_ || !major || h.payload_len != kSampleBytes ||
+            if (!samples_head_ || !current || h.payload_len != kSampleBytes ||
                 h.chunk_id != 0x1000 + samples_read_ || samples_read_ >= p_.sample_count)
                 return Fail(Result::Invalid);
             if (!Read(p_.samples[samples_read_].path, Protocol::BROWSE_PATH_MAX))
                 return result_;
-            sample_crossfade_ = h.chunk_version >= 0x0104;
-            sample_preparation_ = h.chunk_version >= 0x0108;
             sample_pending_ = true;
         } else if (h.chunk_id >= 0x100 && h.chunk_id < 0x100 + kMaxTracks) {
             const uint8_t t = static_cast<uint8_t>(h.chunk_id - 0x100);
-            if ((tracks_ & (1u << t)) || !major || h.payload_len != kTrackBytes)
+            if ((tracks_ & (1u << t)) || !current || h.payload_len != kTrackBytes)
                 return Fail(Result::Invalid);
             if (!Read(b, kTrackBytes))
                 return result_;
             auto& track = p_.tracks[t];
-            std::memcpy(track.instrument_path, b, sizeof(track.instrument_path));
-            track.midi_in = b[256];
-            track.poly_limit = b[257];
-            track.priority = b[258];
-            track.program_change = b[259] != 0;
-            track.mix.gain = detail::Float(b + 260);
-            track.mix.pan_offset = detail::Float(b + 264);
-            track.mix.mute = b[268] != 0;
-            track.allocation = {};
-            if (h.chunk_version >= 0x0102) {
-                track.allocation.inherit = (b[269] & 0x80) != 0;
-                track.allocation.policy = {static_cast<Allocation::PlayMode>(b[269] & 0x7f),
-                                           b[270],
-                                           static_cast<Allocation::StealFrom>(b[271])};
-            } else if (b[269] || b[270] || b[271]) {
+            track.preset = b[0];
+            if (b[5] || b[6] || b[7])
                 return Fail(Result::Invalid);
-            }
-            if (b[259] > 1 || b[268] > 1 || !detail::Track(track))
+            track.midi_in = b[1];
+            track.poly_limit = b[2];
+            track.priority = b[3];
+            track.program_change = b[4] != 0;
+            track.mix.gain = detail::Float(b + 8);
+            track.mix.pan_offset = detail::Float(b + 12);
+            track.mix.mute = b[16] != 0;
+            track.allocation.inherit = (b[17] & 0x80) != 0;
+            track.allocation.policy = {static_cast<Allocation::PlayMode>(b[17] & 0x7f),
+                                       b[18],
+                                       static_cast<Allocation::StealFrom>(b[19])};
+            if (b[4] > 1 || b[16] > 1 || !detail::Track(track))
                 return Fail(Result::Invalid);
             tracks_ |= static_cast<uint16_t>(1u << t);
         } else if (h.chunk_id >= 0x200 && h.chunk_id < 0x200 + kMaxPatterns) {
             index_ = static_cast<uint8_t>(h.chunk_id - 0x200);
             auto& slot = p_.patterns[index_];
             auto& pattern = slot.pattern;
-            melodic_format_ = h.chunk_version >= 0x0103;
-            const auto pattern_bytes =
-                kPatternPrefixBytes +
-                kMaxTracks * kMaxSteps *
-                    (melodic_format_ ? PatternFile::kStepBytes : PatternFile::kLegacyStepBytes);
-            if (slot.used || !major || h.payload_len != pattern_bytes)
+            const auto pattern_bytes = kPatternBytes;
+            if (slot.used || !current || h.payload_len != pattern_bytes)
                 return Fail(Result::Invalid);
             if (!Read(b, kPatternPrefixBytes))
                 return result_;
@@ -614,10 +615,9 @@ class Decoder {
                 pattern.length > kMaxSteps || b[25] > 5 || b[26] < 50 || b[26] > 75 || b[27])
                 return Fail(Result::Invalid);
             for (uint8_t t = 0; t < kMaxTracks; ++t) {
-                if (b[28 + t] > (melodic_format_ ? 3 : 1))
+                if (b[28 + t] > 1)
                     return Fail(Result::Invalid);
-                pattern.tracks[t].enabled = (b[28 + t] & 1) != 0;
-                pattern.tracks[t].melodic = (b[28 + t] & 2) != 0;
+                pattern.tracks[t].enabled = b[28 + t] != 0;
             }
             slot.used = true;
             song_ = false;
@@ -625,7 +625,7 @@ class Decoder {
         } else if (h.chunk_id >= 0x300 && h.chunk_id < 0x300 + kMaxSongs) {
             index_ = static_cast<uint8_t>(h.chunk_id - 0x300);
             auto& song = p_.songs[index_];
-            if (song.used || !major || h.payload_len < kSongPrefixBytes)
+            if (song.used || !current || h.payload_len < kSongPrefixBytes)
                 return Fail(Result::Invalid);
             if (!Read(b, kSongPrefixBytes))
                 return result_;
@@ -657,11 +657,9 @@ class Decoder {
     Project& p_;
     uint32_t consumed_ = 12, skip_ = 0;
     uint16_t tracks_ = 0, record_ = 0, samples_read_ = 0;
-    bool sample_crossfade_ = false, global_lfo_ = false;
-    bool sample_preparation_ = false;
-    bool needs_samples_ = false, samples_head_ = false, sample_pending_ = false;
+    bool global_lfo_ = false;
+    bool samples_head_ = false, sample_pending_ = false;
     uint8_t index_ = 0;
-    bool melodic_format_ = false;
     bool started_ = false, head_ = false, bank_ = false, song_ = false;
     Result result_ = Result::More;
 };

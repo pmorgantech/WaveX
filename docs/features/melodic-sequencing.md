@@ -29,16 +29,19 @@ compose with these rows. Global edits and Pattern replacement retain a full
 copy and clear pending row state. Recording-only publication refreshes only
 changed Track schedules; the post-step visibility boundary remains unchanged.
 
-Pattern WXCF schema 1.1 uses 36-byte step records and a row melodic flag.
-Schema 1.0 still loads as drum rows with empty lanes, including into reused
-scratch storage. Project schema 1.3 embeds the same lanes; earlier Project
-Pattern chunks retain their 20-byte decoding. Hidden steps are saved too.
-Instrument/Track polyphony remains separate from Pattern data.
+Pattern WXCF schema 2.0 uses 51-byte step records (note lanes plus a kit pad
+mask and per-pad velocities) and has no row melodic flag; Project 3.1 embeds the
+same records. Older Pattern and Project versions are refused. Whether a row
+plays note lanes or kit pads is decided by the bound Preset's type (a melodic
+Preset plays lanes, a drum Preset plays pads; Project 3.2), so switching a Track's Preset changes the
+row's view without losing either representation. Hidden steps are saved too.
+Voice/Track polyphony remains separate from Pattern data.
 
-A native Pattern is approximately 40 KiB. The foreground exchange buffer lives
-in CPU-only D2 SRAM; the transport's active and pending buffers remain internal.
-No Pattern-sized temporary is placed on the callback stack. A complete Project
-is approximately 5.3 MiB, allocated from the existing SDRAM arena; loading can
+A native Pattern is about 56 KiB. The foreground exchange buffer lives
+in CPU-only D2 SRAM; the transport's active and pending buffers remain internal
+(AXI SRAM, 2 x 16 B x 1024 steps more than before Stage 4). No Pattern-sized
+temporary is placed on the callback stack. A complete Project
+is approximately 7.33 MiB, allocated from the existing SDRAM arena; loading can
 require both retained and candidate Projects. The file-size ceiling is 8 MiB.
 Allocation failure leaves the current session intact.
 
@@ -53,7 +56,7 @@ Gate zero is **Hold**: it continues through rests until that row/lane plays
 again, or transport/binding/Pattern cleanup ends it. The next note retriggers
 its envelopes; this is not pitch glide or true legato. An attempted new lane
 trigger ends the previous hold even if the new note is refused at capacity.
-A muted row or switching it to drum mode also ends its melodic voices.
+A muted row or rebinding it to a kit Voice also ends its melodic voices.
 Gates do not create sample loops or extend a finite source/envelope lifetime;
 natural completion or stealing may end a note earlier.
 
@@ -85,8 +88,8 @@ logging, file access or blocking transactions.
 
 Open **Sequencer → Notes** beside the clock/Stop controls. Select a lane and
 edit note, velocity or gate with the tiles or focused encoder. Step −/+ can
-reach hidden steps. Shift exposes drum/melodic type, quantize and clear-lane
-controls. The four-lane summary and record cursor use confirmed backend state.
+reach hidden steps. Shift exposes quantize and clear-lane controls (a Track's
+row type comes from its Voice). The four-lane summary and record cursor use confirmed backend state.
 Changes to the displayed step during recording/erase briefly show **Step updated**,
 including overdub replacements; identical polling does not retrigger the notice.
 Save through the existing Pattern or Project workflow.
@@ -112,6 +115,12 @@ existing transport field. Half-step capture uses the step's shared micro-offset.
   rewrite the replacement's duration.
 - **Erase:** hold pitches while the playhead passes to clear matching lanes on
   the armed Track. Other pitches/Tracks are preserved. Monitoring remains live.
+- **Kit Tracks:** when the armed Track's Voice is a kit, the same modes set
+  the pad bit and that pad's velocity on the quantized step instead of writing a
+  lane (pad = note - `VOICE_PAD_FIRST_NOTE`; notes outside the sixteen pads are
+  not recorded). There is no gate: releasing a pad changes nothing. A harder
+  second hit of the same pad on the step replaces its velocity, Step record
+  advances after all keys lift, and Erase clears only the held pads.
 
 A fixed 64-key capture ledger uses the live queue's source/pitch/press identity,
 including repeated pitches. A full ledger refuses additional capture while

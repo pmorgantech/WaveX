@@ -43,12 +43,12 @@ boundary is still admitted if it rounds to that block's first frame.
 
 Play → Arp exposes all eight fields; Shift → Arp toggles it from Pads or Keys.
 Changes apply automatically through a Track-performance revision, separate from
-Instrument sound edits. Instrument Apply/Revert, sample assignment, WXI recall
+Voice sound edits. Voice Apply/Revert, sample assignment, WXV recall
 and Program Change preserve the Track mode. Bank staging inherits performance;
 Project Save captures it, Load restores it, and New disables it. WXP 1.9 adds an
 optional fixed sixteen-Track performance chunk; missing chunks default to Off,
-including when decoding into reused scratch. Legacy WXI arp chunks remain
-readable and validated, but Instrument import ignores them and new writers omit
+including when decoding into reused scratch. Legacy WXV arp chunks remain
+readable and validated, but Voice import ignores them and new writers omit
 them. Loading a sound cannot silently enable a performance mode.
 Protocol 12 is required on both MCUs because the revision domain has changed;
 the legacy INST message names and payload sizes remain. GET stays readable during
@@ -70,5 +70,5 @@ save/reload combinations and sustained callback pressure remain in HV-031.
 
 - [Roadmap](../roadmap.md)
 - [Melodic sequencing](melodic-sequencing.md)
-- [Track and Instrument model](track-and-patch-model.md)
+- [Track and Voice model](track-and-patch-model.md)
 - [Callback measurements](../callback-performance-log.md)

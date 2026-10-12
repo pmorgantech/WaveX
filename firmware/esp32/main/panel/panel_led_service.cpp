@@ -4,6 +4,7 @@
 #include "inter_mcu.h"
 #include "panel_task.h"
 #include "ui/display_manager.h"
+#include "ui/transport_control.h"
 #include "ui/ui_navigator.h"
 #include "ui/ui_softkey_bar.h"
 namespace wavex_ui {
@@ -34,7 +35,8 @@ void ServicePanelLeds() {
         PanelLedTestOff();
     auto& nav = UINavigator::instance();
     PanelLedInputs input;
-    input.root = nav.activeRootGroup();
+    input.mode = nav.activeMode();
+    input.edit_available = nav.editAvailable();
     input.shifted = nav.isShifted();
     input.blanked = DisplayManager::instance().screenBlanked();
     WaveX::Protocol::SeqPlayheadMessage head;
@@ -50,6 +52,10 @@ void ServicePanelLeds() {
     }
     if (auto page = nav.active())
         input.pads = page->panelLeds();
+    // REC is global: its LED shows the armed record mode on every page, not only where a
+    // page reports one.
+    if (inter_mcu_backend_link_alive() && recordArmed())
+        input.pads.recording = true;
     auto frame = BuildPanelLedFrame(input);
     frame.test_channel = static_cast<int16_t>(test_channel >= 0 ? test_channel : -1);
     frame.test_all = test_channel == -2;

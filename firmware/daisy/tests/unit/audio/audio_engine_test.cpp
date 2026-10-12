@@ -11,7 +11,7 @@
 //
 // What ACTUALLY covers the engine's logic on the host: every piece of
 // audio_engine.cpp that could be extracted HAL-free has been, and each has a
-// real suite in this directory - voice_manager_test, instrument_test,
+// real suite in this directory - voice_manager_test, voice_test,
 // linear_resampler_test, svf_filter_test, paraphonic_envelope_test,
 // fade_test, output_sink_test - plus message_dispatch_test for the wire ->
 // engine routing. That extraction is the intended pattern for anything else

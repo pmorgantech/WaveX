@@ -33,6 +33,11 @@ BOARDS = {
     "esp32": {"vidpid": ESP32_CONSOLE, "log": "logs/esp32.log"},
 }
 
+# Kit pads occupy the General MIDI drum range: pad i (0-based) is note
+# GM_PAD_FIRST_NOTE + i. Mirrors VOICE_PAD_FIRST_NOTE in
+# firmware/shared/spi_protocol/protocol.h, the single source of truth.
+GM_PAD_FIRST_NOTE = 36
+
 _ACK = re.compile(rb"WAVEX-DBG: (-?\d+) (OK|ERR)(?: (.*))?$")
 
 
@@ -85,6 +90,9 @@ class LogTail:
 
 
 class Target:
+    # wait_state() poll period. Each poll is one console round trip.
+    POLL_S = 0.025
+
     def __init__(self, board, run_log=None):
         if board not in BOARDS:
             raise ValueError(board)
@@ -187,7 +195,9 @@ class Target:
                 raise TargetError(
                     f"{self.board}: state never met {conds}; last {last}",
                 )
-            time.sleep(0.1)
+            # One STATE round trip is about 20 ms; a 100 ms sleep added about
+            # 50 ms of latency to every wait in the suite.
+            time.sleep(self.POLL_S)
 
     def close(self):
         self.tail.close()
@@ -201,10 +211,66 @@ class Esp32(Target):
         """Presses a panel key by PanelKey name (SOFT3, SAMPLE, PAD16...)."""
         return self.cmd("KEY", name, action)
 
-    def jump(self, group):
-        """Panel jump key to a root group; waits for the stack to follow."""
-        self.key(group.upper())
-        return self.wait_state(root=group.capitalize(), depth="2")
+    MODES = ["Sample", "Voice", "Preset", "Sequence", "System", "Play"]
+    MODE_TABS = {
+        "Sample": ["Record", "Samples", "Edit", "Process"],
+        "Voice": ["Voices", "Osc", "Map", "Env", "Amp", "Filter", "Mod"]
+        + ["LFO", "Tags"],
+        "Preset": ["Presets", "Edit", "Banks"],
+        "Sequence": ["Steps", "Patterns", "Songs", "Tracks"],
+        "System": ["Projects", "Display", "Storage", "MIDI", "System"]
+        + ["Calibrate", "Pots", "Diagnostics"],
+        "Play": ["Perform", "Arp", "Mixer", "Global LFO"],
+    }
+
+    def open_mode(self, mode, tab=None, timeout=5.0):
+        """Opens a mode (MODE verb), optionally on one of its tabs.
+
+        Returns the STATE once it shows mode=<Mode> at its root (depth 1)
+        and, when `tab` is named, tab=<tab> (compared case-insensitively).
+        Without a tab the mode opens on its remembered tab.
+        """
+        # MODE takes one word for the tab; "Global LFO" goes via PAGE TAB.
+        spaced = tab is not None and " " in tab
+        args = (mode,) if tab is None or spaced else (mode, tab)
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                self.cmd("MODE", *args)
+                break
+            except TargetError as error:
+                # A page with a request in flight (a save, a Voice edit)
+                # refuses to be left until the reply lands.
+                if (
+                    not str(error).endswith("ERR refused")
+                    or time.monotonic() >= deadline
+                ):
+                    raise
+                time.sleep(0.2)
+        if spaced:
+            return self.select_tab(tab, timeout)
+        conds = {"mode": mode.capitalize(), "depth": "1"}
+        if tab is not None:
+            want = tab.lower()
+            conds["tab"] = lambda have: have.replace("_", " ").lower() == want
+        return self.wait_state(timeout=timeout, **conds)
+
+    def select_tab(self, tab, timeout=5.0):
+        """PAGE TAB <title> within the open mode; waits for tab=<title>."""
+        self.page("TAB", tab)
+        want = tab.lower()
+        return self.wait_state(
+            timeout=timeout,
+            tab=lambda have: have.replace("_", " ").lower() == want,
+        )
+
+    def tab_titles(self, state=None):
+        """Header-strip tab titles of the open mode, from tab0..tabN."""
+        st = state or self.state()
+        out = []
+        while f"tab{len(out)}" in st:
+            out.append(st[f"tab{len(out)}"].replace("_", " "))
+        return out
 
     def enc(self, delta, steps=True):
         """Turns the encoder by `delta` detents.
@@ -233,17 +299,66 @@ class Esp32(Target):
         return self.cmd("TAP", x, y)
 
     def home(self):
-        return self.cmd("HOME")
+        """HOME: the main menu (the boot page; STATE mode=Home, depth 1)."""
+        self.cmd("HOME")
+        return self.wait_state(mode="Home", depth="1")
+
+    def perform(self):
+        """Back to the test baseline: Play -> Perform, no sub-pages.
+
+        What HOME did before the main menu existed (stage 7e); most tests
+        reset to it between steps.
+        """
+        return self.open_mode("Play", "Perform")
 
     def track(self, n):
+        """TRACK n: select a Track and ask the Daisy for its binding.
+
+        The Voice / Preset cursor follows a Track only when the selection
+        changes (Stage 7a), so a Track whose binding was set from the Daisy
+        console since it was selected is stepped away from first.
+        """
+        if self.state().get("track") == str(n):
+            self.cmd("TRACK", (n + 1) % 16)
         return self.cmd("TRACK", n)
 
     def page(self, *args):
         return self.cmd("PAGE", *args)
 
-    def select_file(self, name, timeout=10.0):
-        """Select an entry as directory pages arrive; never resend Load."""
+    def page_retry(self, *args, timeout=5.0):
+        """PAGE that waits for the page to accept it.
+
+        A page answers `ERR unknown` to a command whose model is not ready
+        (the Track page's MIDI / PROGRAM before its first readback lands);
+        retry until `timeout` instead of failing on the race.
+        """
         deadline = time.monotonic() + timeout
+        while True:
+            try:
+                return self.page(*args)
+            except TargetError as error:
+                if (
+                    not str(error).endswith("ERR unknown")
+                    or time.monotonic() >= deadline
+                ):
+                    raise
+            time.sleep(0.1)
+
+    def select_file(self, name, timeout=10.0):
+        """Select a listed entry by name; never resend Load.
+
+        A long listing arrives 20 entries at a time, the page holding the
+        highlight, so SEL finds only names on that page. After a short wait
+        the list encoder (POT; the browser ignores ENC) sends the highlight
+        to the top, then on a page at a time (one event carrying 20 detents),
+        searching each page once it has
+        arrived, until the name is found or the highlight stops at the last
+        entry. /wavex/voices grows with every HIL run, so this must reach the
+        end of a listing of any length the Daisy serves (500 entries).
+        """
+        deadline = time.monotonic() + timeout
+        jump_after = time.monotonic() + 2.0
+        jump = -500  # to the top first (BROWSE_DIRECTORY_ENTRY_LIMIT)
         while True:
             try:
                 return self.page("SEL", name)
@@ -253,6 +368,25 @@ class Esp32(Target):
                     or time.monotonic() >= deadline
                 ):
                     raise
+            if jump and time.monotonic() >= jump_after:
+                before = self.state().get("sel", "-")
+                try:
+                    self.pot(jump, steps=False)
+                except TargetError:
+                    time.sleep(0.1)
+                    continue  # input queue full: try again
+                # Search a page only once it has arrived: jumping on first
+                # would skip one unsearched.
+                try:
+                    self.wait_state(
+                        timeout=3.0,
+                        sel=lambda sel: sel not in ("-", before),
+                    )
+                    jump = 20
+                except TargetError:
+                    # Already at the top, or on the last entry.
+                    jump = 20 if jump < 0 else 0
+                deadline = max(deadline, time.monotonic() + 3.0)
             time.sleep(0.1)
 
     def softkeys(self, state=None):
@@ -269,57 +403,226 @@ class Esp32(Target):
             keys[label.replace("_", " ")] = (i, en, pt)
         return keys
 
-    def softkey(self, label, state=None):
-        """Taps the softkey with `label` through the real touch path."""
+    def softkey(self, label, state=None, timeout=2.0):
+        """Taps the softkey with `label` through the real touch path.
+
+        Pages rebuild their softkey row after a readback, not on the event
+        that changed it, so a key can appear or enable a moment after the
+        state a test waited for. Wait briefly for it before giving up.
+        """
+        deadline = time.monotonic() + timeout
         keys = self.softkeys(state)
-        if label not in keys:
-            raise TargetError(
-                f"esp32: no softkey {label!r}; have {sorted(keys)}",
-            )
-        _, enabled, pt = keys[label]
-        if not enabled:
-            raise TargetError(f"esp32: softkey {label!r} is disabled")
+        while True:
+            entry = keys.get(label)
+            if entry and entry[1]:
+                break
+            if time.monotonic() > deadline:
+                if not entry:
+                    raise TargetError(
+                        f"esp32: no softkey {label!r}; have {sorted(keys)}",
+                    )
+                raise TargetError(f"esp32: softkey {label!r} is disabled")
+            time.sleep(self.POLL_S)
+            keys = self.softkeys()
+        _, enabled, pt = entry
         if pt is None:
             raise TargetError(f"esp32: softkey {label!r} has no geometry")
         return self.tap(*pt)
 
-    def open_menu(self, item):
-        """From the main menu, selects `item` by name via the encoder."""
-        self.home()
-        st = self.wait_state(page="Main_Menu")
-        # Mirrors kItems in ui_main_menu.cpp: the v2 grid's reading order
-        # (numbered 01..08), not the RootGroup enum order.
-        items = [
-            "Project",
-            "Mixer",
-            "Instrument",
-            "Play",
-            "Sequencer",
-            "Sample",
-            "Settings",
-            "Diagnostics",
-        ]
-        if item not in items:
-            raise TargetError(f"unknown menu item {item!r}")
-        # Steer from wherever the highlight was left (the menu wraps, so
-        # there is no "go to top" gesture) to the wanted item, by encoder.
-        cur = int(st.get("selidx", "0"))
-        delta = items.index(item) - cur
-        if delta:
-            self.enc(delta)
-            self.wait_state(sel=item)
-        self.key("SELECT")
-        st = self.wait_state(page=item.replace(" ", "_"), depth="2")
-        if item in ("Sample", "Settings"):
-            st = self.wait_state(
-                page=item, tab=lambda tab: tab != "-", sk0="Back", sk0en="1"
-            )
-        return st
+    def refresh_softkeys(self):
+        """Forces the softkey row to be rebuilt (Shift on, Shift off).
+
+        The Record tab's row can read disabled after a visit although the
+        page is ready (see the Record softkeys concern in
+        docs/voice-preset-roadmap.md); pressing Shift twice rebuilds it.
+        """
+        self.key("SHIFT")
+        self.wait_state(shift="1")
+        self.key("SHIFT")
+        return self.wait_state(shift="0")
+
+    def discard_take(self, timeout=10.0):
+        """Returns the recorder to idle: stop an armed or running capture,
+        discard a held take.
+
+        An armed recorder, or a held take that owns its Sample, makes the
+        Daisy refuse Pool commands and sample unloads as busy; a test that
+        died between Arm and Save would otherwise strand every later one.
+        Returns True when something had to be undone.
+        """
+        did = False
+        for _ in range(6):
+            self.open_mode("Sample", "Record")
+            st = self.wait_state(timeout=timeout, recready="1")
+            state = st["recstate"]
+            if state == "0" and st.get("recsample", "0") == "0":
+                return did
+            did = True
+            st = self.refresh_softkeys()
+            if state in ("1", "2"):
+                self.softkey("Stop", st)
+            elif state == "4":
+                self.softkey("Discard", st)
+            time.sleep(1.0)
+        raise TargetError("esp32: the recorder did not return to idle")
+
+    def pools_empty(self, timeout=4.0):
+        """True once the Voice and Preset Pool views both read zero sounds."""
+        try:
+            self.open_mode("Voice", "Voices")
+            self.wait_state(timeout=timeout, poolready=1, poolcount=0)
+            self.open_mode("Preset", "Presets")
+            self.wait_state(timeout=timeout, presetready=1, presetcount=0)
+        except TargetError:
+            return False
+        return True
+
+    # Cumulative inter-MCU receive health since the ESP32 booted (LINK verb):
+    # `fifoovf` is UART hardware-FIFO overflows, bytes the driver never saw.
+    def link_stats(self):
+        return {k: int(v) for k, v in self.cmd("LINK").items()}
+
+    def drop_next(self, msg_type, count=1):
+        """Discards the next `count` received frames of `msg_type` (debug
+        fault injection): a lost reply. count 0 cancels."""
+        return int(self.cmd("LINK", "DROP", msg_type, count)["armed"])
+
+    def open_voice_browser(self, slot=128):
+        """Voice > Voices > Import... > From file...: the Voice file browser.
+
+        Voice files are imported into a Voice Pool slot from the Voices tab
+        (the sample browser has no Voice-file import). `slot` must be an
+        empty Pool slot, 1..128; Import is only offered on an empty one. This
+        browser's Load fills that slot - it does not ask for a Track - so
+        callers that used to bind the loaded Voice straight to a Track also
+        assign a Preset afterwards.
+        """
+        self.open_mode("Voice", "Voices")
+        self.wait_state(poolready=1)
+        self.page("FOCUS", slot)
+        self.wait_state(poolfocus=slot)
+        self.softkey("Import...")
+        self.wait_state(sk3="From_file...")
+        self.softkey("From file...")
+        return self.wait_state(page="Voice_Browser")
+
+    def import_voice(self, path, slot=128, timeout=60.0):
+        """Imports the Voice file `path` into empty Voice Pool `slot`.
+
+        Voice > Voices > Import... > From file..., then the browser's
+        "Import to slot <slot>" key once the probe has read the file's
+        samples. Returns the STATE once the import has committed. The
+        Voice is unassigned: see assign_voice().
+        """
+        self.open_voice_browser(slot)
+        folder, name = os.path.split(path)
+        time.sleep(1.0)  # let the listing the browser opens with settle
+        self.page("DIR", folder or "/")
+        self.wait_state(
+            timeout=8.0,
+            dir=(folder or "/").replace(" ", "_"),
+            entries=lambda n: int(n) > 1,
+        )
+        self.select_file(name)
+        label = f"Import to slot {slot}"
+        # The browser asks the probe again if its reply is lost, so the key
+        # enables on its own; there is no stepping off the file to retry.
+        self.wait_state(
+            timeout=min(timeout, 15.0),
+            sel=name.replace(" ", "_"),
+            sk2=label.replace(" ", "_"),
+            sk2en="1",
+        )
+        self.softkey(label)
+
+        def finished(status):
+            return status.startswith("Imported_into_slot") or "ailed" in status
+
+        return self.wait_state(timeout=timeout, status=finished)
+
+    def assign_voice(self, slot, track):
+        """Voice > Voices: Assign... the Voice in `slot` to Track `track`.
+
+        Makes (or rewrites) the Track's one-ref bridge Preset, so the Track
+        then reads instrument:<Voice name>. `track` is 0-based.
+        """
+        self.open_mode("Voice", "Voices")
+        self.wait_state(poolready=1)
+        self.page("FOCUS", slot)
+        self.wait_state(poolfocus=slot)
+        deadline = time.monotonic() + 15.0
+        while "Assign..." not in self.softkeys():  # the page reads its Pool
+            if time.monotonic() > deadline:
+                raise TargetError(f"esp32: Voice slot {slot} has no Assign")
+            time.sleep(0.2)
+        self.softkey("Assign...")
+        self.wait_state(sk0="Cancel")
+        self.page_retry("TRACK", track + 1)
+        deadline = time.monotonic() + 10.0
+        while True:  # "Assign to Tn" / "Replace on Tn" once the Track is read
+            keys = self.softkeys()
+            suffix = f" T{track + 1}"
+            hit = [
+                k
+                for k, (_, en, _) in keys.items()
+                if en and k.endswith(suffix) and k[:2] in ("As", "Re")
+            ]
+            if hit:
+                return self.softkey(hit[0])
+            if time.monotonic() > deadline:
+                raise TargetError(f"esp32: no Assign key for Track {track}")
+            time.sleep(0.1)
 
 
 class Daisy(Target):
+    # The Esp32 target, set by conftest when both boards are present. The
+    # Daisy console does not print a Voice's Pool slot and boot-scoped id
+    # (Voice editor messages address a Voice by both); the ESP32's VOICE
+    # verb reads them from its Track-binding cache.
+    peer = None
+    # STATE's `underruns` and `dropped` count since boot, so one test that
+    # drops a console line would fail every later `dropped=0`. A wait for 0
+    # means "none since this test began": conftest records the baseline.
+    baseline = None
+
     def __init__(self, run_log=None):
         super().__init__("daisy", run_log)
+        self.baseline = {}
+
+    def mark_baseline(self):
+        state = self.state()
+        self.baseline = {k: state[k] for k in ("dropped", "underruns")}
+
+    def wait_state(self, timeout=5.0, **conds):
+        for key, base in self.baseline.items():
+            if key in conds and str(conds[key]) == "0":
+                conds[key] = base
+        return super().wait_state(timeout, **conds)
+
+    def voice_address(self, track, timeout=5.0):
+        """(Voice Pool slot, boot-scoped id) of the Voice Track `track` plays.
+
+        Every Voice editor message (protocol 24) names its Voice this way
+        instead of a Track. Asks the ESP32 for a fresh binding and waits
+        for two consecutive identical answers, so a rebind that happened a
+        moment ago is not read stale.
+        """
+        if self.peer is None:
+            raise TargetError("daisy: voice_address needs the esp32 target")
+        deadline = time.monotonic() + timeout
+        last = None
+        while time.monotonic() < deadline:
+            try:
+                self.peer.cmd("TRACK", track)
+                time.sleep(0.15)
+                got = self.peer.cmd("VOICE", track)
+            except TargetError:
+                continue
+            addr = (int(got["vslot"]), int(got["vid"]))
+            if addr[1] and addr == last:
+                return addr
+            last = addr
+        raise TargetError(f"daisy: Track {track} has no Voice ({last})")
 
     def tracks(self):
         st = self.cmd("TRACKS")
@@ -349,7 +652,24 @@ class Daisy(Target):
         state = "ON" if on else "OFF"
         return self.cmd("NOTE", channel, note, vel, state, "MIDI")
 
+    MSG_SAMPLE_EDIT_SET = 0x3C
+    SAMPLE_EDIT_BODY = 27  # SampleEditMessage before its backend_session
+
+    def session(self):
+        """The Daisy boot nonce (hex string read off the ESP32's heartbeat)."""
+        if self.peer is None:
+            raise TargetError("daisy: the boot nonce needs the esp32 target")
+        return int(self.peer.cmd("SESSION")["boot"], 16)
+
     def msg(self, msg_type, payload=b"", *, timeout=3.0):
+        # The Daisy drops a resident sample edit that does not carry its
+        # boot nonce (backend_session, 8 bytes after the edit body); the
+        # tests pack the body only, so the nonce is appended here.
+        if (
+            msg_type == self.MSG_SAMPLE_EDIT_SET
+            and len(payload) == self.SAMPLE_EDIT_BODY
+        ):
+            payload += struct.pack("<Q", self.session())
         hex_payload = payload.hex() if payload else ""
         return self.cmd("MSG", f"{msg_type:02x}", hex_payload, timeout=timeout)
 
@@ -376,6 +696,38 @@ class Daisy(Target):
         for t in range(16):
             self.set_midi_in(t, t + 1)
 
+    # MSG_PROJECT_OP (protocol.h): PROJECT_CLEAR_SOUNDS empties both Pools and
+    # unbinds every Track (Stage 8a); the flag confirms losing unsaved sounds.
+    MSG_PROJECT_OP = 0x4E
+    PROJECT_CLEAR_SOUNDS = 5
+    PROJECT_DISCARD_CHANGES = 1
+    # Seeded from the clock like next_request(): the Daisy drops a Project op
+    # whose id equals the last one it finished, and a fixed seed would repeat
+    # it in every fresh pytest process.
+    _clear_base = 0x5A000000 + int(time.time()) % 0xF0000 * 16
+    _clear_ids = iter(range(_clear_base, 0x5AFFFFFF))
+
+    def clear_all_sounds(self, discard=True):
+        """Sends PROJECT_CLEAR_SOUNDS; returns its request id.
+
+        The Daisy runs it synchronously and replies with MSG_PROJECT_STATUS
+        on the link (the ESP32 reads it on System -> Projects:
+        `projecterror`, `projectop`). With discard=False an unsaved sound
+        set is refused with PROJECT_UNSAVED and nothing changes.
+        """
+        request_id = next(self._clear_ids)
+        flags = self.PROJECT_DISCARD_CHANGES if discard else 0
+        payload = struct.pack(
+            "<IBB2s24s",
+            request_id,
+            self.PROJECT_CLEAR_SOUNDS,
+            flags,
+            b"",
+            b"",
+        )
+        self.msg(self.MSG_PROJECT_OP, payload)
+        return request_id
+
     def load_sample(self, sample_id, path, *, timeout=3.0):
         """MSG_SAMPLE_LOAD: request a resident load without the browser.
 
@@ -390,7 +742,12 @@ class Daisy(Target):
         return self.msg(self.MSG_SAMPLE_LOAD, payload, timeout=timeout)
 
     def bind_track(self, track, sample_id, root_note=60):
-        """MSG_SAMPLE_SELECT: bind a resident sample to a Track."""
+        """MSG_SAMPLE_SELECT: bind a resident sample to a Track.
+
+        A Track plays a Preset (voice/Preset roadmap Stage 6a): the Daisy
+        makes a Quick Voice and a one-ref Preset for the sample, and the
+        TRACKS readback reports that Preset's name.
+        """
         payload = struct.pack("<HBB", sample_id, track, 0)
         return self.msg(self.MSG_SAMPLE_SELECT, payload)
 
@@ -399,18 +756,185 @@ class Daisy(Target):
         payload = struct.pack("<HBB", 0, track, 0)
         return self.msg(self.MSG_SAMPLE_SELECT, payload)
 
+    # VoiceOpCode values (protocol.h) that name a Voice (Pool slot, id and
+    # expected revision) rather than a Track.
+    VOICE_OP_SET_MOD_SLOT = 3
+    VOICE_OP_SAVE = 5
+    VOICE_OP_SET_NAME = 6
+    VOICE_OP_SET_PAD_SAMPLE = 7
+    VOICE_OP_GET_PAD_MAP = 8
+    VOICE_OP_SET_TAGS = 10
+    VOICE_OP_SET_MAP_MODE = 11
+    VOICE_ADDRESSED = {3, 5, 6, 7, 8, 10, 11}
+
+    def voice_op(
+        self,
+        request,
+        op,
+        track=0,
+        path="",
+        flags=0,
+        reserved=0,
+        mod=(0, 0, 0, 0, 0, 0),
+        pad_index=0,
+        pad_choke=0,
+        pad_sample=0,
+        tags=0,
+        revision=None,
+    ):
+        """MSG_VOICE_OP (protocol 24).
+
+        Load / New / probe ops name a Track; Save, Name, Pad sample, Tags,
+        Mod slot and Map mode name the Voice that Track plays (slot, id and
+        its current revision, read here unless `revision` is given).
+        `mod` is (index, source, dest, depth, curve, flags).
+        """
+        slot, voice_id, rev = track, 0, 0
+        if op in self.VOICE_ADDRESSED:
+            slot, voice_id = self.voice_address(track)
+            rev = (
+                int(self.cmd("OSC", track)["revision"])
+                if revision is None
+                else revision
+            )
+        return self.msg(
+            0x60,
+            struct.pack(
+                "<IBBBB256sBBBhBBBBHBII",
+                request,
+                slot,
+                op,
+                flags,
+                reserved,
+                path.encode(),
+                *mod,
+                pad_index,
+                pad_choke,
+                pad_sample,
+                tags,
+                rev,
+                voice_id,
+            ),
+        )
+
+    PROJECT_NEW = 3
+
+    def project_new(self, discard=True):
+        """Sends PROJECT_NEW (sounds kept); returns its request id."""
+        request_id = next(self._clear_ids)
+        flags = self.PROJECT_DISCARD_CHANGES if discard else 0
+        payload = struct.pack(
+            "<IBB2s24s",
+            request_id,
+            self.PROJECT_NEW,
+            flags,
+            b"",
+            b"",
+        )
+        self.msg(self.MSG_PROJECT_OP, payload)
+        return request_id
+
+    # Seeded from the clock: the Daisy drops a Voice-op id it already
+    # finished, and every pytest process would otherwise start at the same one.
+    _next_request = 0x40000000 + int(time.time()) % 0x1000000 * 16
+
+    def next_request(self):
+        """A fresh request id for console-sent Voice ops."""
+        Daisy._next_request += 1
+        return Daisy._next_request
+
+    def all_notes_off(self):
+        """ALLOFF: releases every live key a dead test left pressed.
+
+        The Daisy matches an off to the OLDEST unreleased press of the same
+        (Track or channel, pitch), so one press nobody released makes every
+        later off free the dead voice and leave the live one sounding.
+        Returns how many presses it balanced.
+        """
+        return int(self.cmd("ALLOFF")["released"])
+
+    MSG_MIX_OP = 0x78
+    MIX_SET_GAIN, MIX_SET_PAN, MIX_SET_MUTE = 1, 2, 3
+    MIX_SET_MUTE_MASK, MIX_SET_SOLO_MASK = 5, 8
+
+    def reset_mixer(self):
+        """Every Track back to 0 dB, centred, unmuted, no Solo.
+
+        Project New and Clear all sounds leave the mixer alone, so a test that
+        moved a Track's pan or gain would otherwise colour every later one
+        (a left-panned Track reads silent on the right meter). One console
+        verb applies the same MSG_MIX_OP values the harness used to send one
+        at a time (50 round trips, about a second).
+        """
+        self.cmd("MIXRESET")
+
+    def sounds(self):
+        """Occupied Voice and Preset slots and whether the recorder is busy."""
+        return {k: int(v) for k, v in self.cmd("SOUNDS").items()}
+
     def unload_sample(self, sample_id):
         return self.msg(self.MSG_SAMPLE_UNLOAD, struct.pack("<H", sample_id))
 
     def reset_samples(self):
-        """Unbinds every sample-bound Track and unloads every resident WAV, so
-        a run leaves the Daisy the way it found it. Instrument-held Tracks
-        are left alone (only the load handshake can free an import)."""
+        """Unassign sample-bound Tracks and request unload of unowned Samples.
+
+        A Voice (a Track binding makes a Quick Voice) keeps its Samples
+        resident. Use reset_sounds() to empty the Voice and Preset Pools
+        first when a fixture needs every Sample gone.
+        """
         for t, state in self.tracks().items():
             if state.startswith("sample:"):
                 self.unbind_track(t)
         for sid in self.samples():
             self.unload_sample(sid)
+
+
+def reset_sounds(esp32, daisy, timeout=10.0):
+    """Starts a test from an empty sound set and an empty Sample Pool.
+
+    Binding a sample to a Track makes a Quick Voice and a one-ref bridge
+    Preset that own the sample, and Project New keeps the sounds, so
+    Daisy.reset_samples() alone can no longer unload anything a previous
+    test bound. One confirmed PROJECT_CLEAR_SOUNDS empties every Preset and
+    Voice slot and unbinds every Track; the samples stay resident until they
+    are unloaded here. State is read from the Daisy console (SOUNDS, TRACKS):
+    the UI round trips this used to make cost about 1.5 s per call.
+    """
+    if daisy.sounds()["recbusy"]:
+        # An armed recorder or a held take keeps the pools busy; only the
+        # Record page's own softkeys put it back to idle.
+        esp32.discard_take(timeout)
+    daisy.all_notes_off()
+    deadline = time.monotonic() + max(timeout, 30.0)
+    while True:
+        # The Daisy refuses while a load or card job owns the pools; a
+        # dying test can leave one running, so ask again until it takes.
+        try:
+            daisy.clear_all_sounds(discard=True)
+        except TargetError:
+            pass
+        sounds = daisy.sounds()
+        if (
+            sounds["voices"] == 0
+            and sounds["presets"] == 0
+            and all(state == "empty" for state in daisy.tracks().values())
+        ):
+            break
+        if time.monotonic() > deadline:
+            raise TargetError(f"daisy: the sound set did not clear: {sounds}")
+        time.sleep(0.2)
+    esp32.perform()
+    daisy.reset_mixer()
+    daisy.reset_samples()
+    deadline = time.monotonic() + max(timeout, 30.0)
+    while daisy.samples():
+        if time.monotonic() > deadline:
+            raise TargetError(
+                f"daisy: samples still resident: {daisy.samples()}",
+            )
+        for sid in daisy.samples():
+            daisy.unload_sample(sid)
+        time.sleep(0.2)
 
 
 def _parse_kv(body):

@@ -3,7 +3,7 @@
 import time
 
 import pytest
-from test_oscillators import _instrument, _wait_osc
+from test_oscillators import _instrument, _wait_new, _wait_osc
 from test_sequencer_tracks import (  # noqa: F401
     sequence_samples as sequence_samples_fixture,
 )
@@ -45,16 +45,14 @@ def test_held_note_hears_preview_apply_and_revert(  # noqa: E501
     esp32, daisy, sequence_samples
 ):
     esp = esp32
-    _instrument(daisy, 890001, 9, "HIL live sound")
-    _wait_osc(daisy, 0, 0, completed=890001, error=0)
+    _instrument(daisy, daisy.next_request(), 9, "HIL live sound")
+    _wait_new(daisy, 0, "HIL live sound")
     daisy.bind_track(0, sequence_samples[0])
-    _wait_osc(daisy, 0, 0, busy=0, valid=1, zones=1)
-    esp.home()
+    _wait_osc(daisy, 0, busy=0, valid=1, zones=1)
+    esp.perform()
     esp.track(0)
-    esp.open_menu("Instrument")
-    esp.wait_state(oscready=1, oscvalid=1)
-    esp.page("TAB", "Env")
-    esp.wait_state(modready=1)
+    esp.open_mode("Voice", "Env")
+    esp.wait_state(tab="Env", modready=1, modvalid=1)
     esp.page("SUSTAIN", 1000)
     esp.wait_state(editdirty=1, moddirty=0, editpending=0)
     esp.softkey("Apply")
@@ -145,4 +143,4 @@ def test_held_note_hears_preview_apply_and_revert(  # noqa: E501
         esp.wait_state(editdirty=0, editpending=0, delay=600000)
         assert not _hard_pan(daisy)
     # No second note-on was sent anywhere above.
-    esp.home()
+    esp.perform()

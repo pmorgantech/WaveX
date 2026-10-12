@@ -126,3 +126,45 @@ TEST(SequenceTrackerTest, SequenceZeroStillRejectedAfterWrap) {
     EXPECT_EQ(t.Evaluate(0), SequenceTracker::Result::OutOfOrder);
     EXPECT_EQ(t.Evaluate(1), SequenceTracker::Result::Accept);
 }
+
+// HIL bug 1 (2026-10-10): a peer that restarted while this side's receiver was
+// deaf (the UART RX restart after the reset's line glitch) delivers its first
+// frame at seq 9, not 1..5. That is not fresh-looking, so the old rule dropped
+// every request until the peer's counter climbed back into tolerance.
+TEST(SequenceTrackerTest, RestartedPeerWhoseFirstFramesWereLostResyncsOnAscendingRun) {
+    SequenceTracker t;
+    for (uint16_t seq = 1; seq <= 500; ++seq) {
+        ASSERT_EQ(t.Evaluate(seq), SequenceTracker::Result::Accept);
+    }
+    EXPECT_EQ(t.Evaluate(9), SequenceTracker::Result::OutOfOrder);
+    EXPECT_EQ(t.Evaluate(10), SequenceTracker::Result::OutOfOrder);
+    EXPECT_EQ(t.Evaluate(11), SequenceTracker::Result::ResyncAccept);
+    EXPECT_EQ(t.ResyncCount(), 1u);
+    EXPECT_EQ(t.ExpectedSeq(), 12);
+    EXPECT_EQ(t.Evaluate(12), SequenceTracker::Result::Accept);
+}
+
+TEST(SequenceTrackerTest, ScatteredStragglersDoNotResync) {
+    SequenceTracker t;
+    for (uint16_t seq = 1; seq <= 500; ++seq) {
+        ASSERT_EQ(t.Evaluate(seq), SequenceTracker::Result::Accept);
+    }
+    // Not an ascending run: corruption or reordering, never a restart.
+    EXPECT_EQ(t.Evaluate(50), SequenceTracker::Result::OutOfOrder);
+    EXPECT_EQ(t.Evaluate(52), SequenceTracker::Result::OutOfOrder);
+    EXPECT_EQ(t.Evaluate(50 + 100), SequenceTracker::Result::OutOfOrder);
+    EXPECT_EQ(t.Evaluate(60), SequenceTracker::Result::OutOfOrder);
+    EXPECT_EQ(t.ResyncCount(), 0u);
+}
+
+TEST(SequenceTrackerTest, InterleavedLiveFrameBreaksTheStragglerRun) {
+    SequenceTracker t;
+    for (uint16_t seq = 1; seq <= 500; ++seq) {
+        ASSERT_EQ(t.Evaluate(seq), SequenceTracker::Result::Accept);
+    }
+    EXPECT_EQ(t.Evaluate(50), SequenceTracker::Result::OutOfOrder);
+    EXPECT_EQ(t.Evaluate(51), SequenceTracker::Result::OutOfOrder);
+    EXPECT_EQ(t.Evaluate(501), SequenceTracker::Result::Accept);     // the live stream
+    EXPECT_EQ(t.Evaluate(52), SequenceTracker::Result::OutOfOrder);  // run restarts
+    EXPECT_EQ(t.ResyncCount(), 0u);
+}

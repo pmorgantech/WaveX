@@ -7,12 +7,13 @@
 namespace wavex_ui {
 // The backend owns all settings. Only one envelope or matrix row is drafted.
 class ModulatorModel {
-    using State = WaveX::Protocol::InstModSyncMessage;
+    using State = WaveX::Protocol::VoiceModSyncMessage;
 
    public:
-    void Reset(uint8_t track) {
+    void Reset(uint8_t voice, uint32_t voice_id) {
         *this = ModulatorModel{};
-        state_.track = track;
+        state_.voice = voice;
+        state_.voice_id = voice_id;
     }
     void AdoptRevision(uint32_t revision) {
         if (valid_)
@@ -27,11 +28,11 @@ class ModulatorModel {
     bool Accept(const State& s) {
         if (valid_ && static_cast<int32_t>(s.revision - state_.revision) < 0)
             return false;
-        if (!expected_ || s.request_id != expected_ || s.track != state_.track || !s.revision ||
-            s.valid > 1 || s.busy > 1)
+        if (!expected_ || s.request_id != expected_ || s.voice != state_.voice ||
+            s.voice_id != state_.voice_id || !s.revision || s.valid > 1 || s.busy > 1)
             return false;
         for (const auto& e: s.envelopes)
-            if (!WaveX::Protocol::IsValidInstEnvelope(e))
+            if (!WaveX::Protocol::IsValidVoiceEnvelope(e))
                 return false;
         // Preserve unknown matrix fields from newer files; only writes must
         // satisfy this firmware's supported contract.
@@ -120,12 +121,14 @@ class ModulatorModel {
                 env_.release_s = v;
         } else {
             const int low = field == 2 ? -32767 : 0;
-            const int high = field == 0   ? WaveX::Protocol::INST_MOD_SOURCE_COUNT - 1
-                             : field == 1 ? WaveX::Protocol::INST_MOD_DEST_COUNT - 1
+            const int high = field == 0   ? WaveX::Protocol::VOICE_MOD_SOURCE_COUNT - 1
+                             : field == 1 ? WaveX::Protocol::VOICE_MOD_DEST_COUNT - 1
                              : field == 2 ? 32767
                              : field == 3 ? 2
                                           : 1;
-            if (field >= 5 || value < low || value > high)
+            if (field >= 5 || value < low || value > high ||
+                (field == 1 &&
+                 !WaveX::Protocol::IsValidVoiceModDestination(static_cast<uint8_t>(value))))
                 return false;
             switch (field) {
                 case 0:
@@ -155,15 +158,16 @@ class ModulatorModel {
         UpdateDirty();
         return true;
     }
-    WaveX::Protocol::InstModOpMessage Request(uint32_t id, bool get = false) const {
-        WaveX::Protocol::InstModOpMessage r;
+    WaveX::Protocol::VoiceModOpMessage Request(uint32_t id, bool get = false) const {
+        WaveX::Protocol::VoiceModOpMessage r;
         r.request_id = id;
         r.revision = state_.revision;
-        r.track = state_.track;
+        r.voice = state_.voice;
+        r.voice_id = state_.voice_id;
         r.index = index_;
-        r.op = get         ? WaveX::Protocol::INST_MOD_GET
-               : envelope_ ? WaveX::Protocol::INST_MOD_SET_ENV
-                           : WaveX::Protocol::INST_MOD_SET_SLOT;
+        r.op = get         ? WaveX::Protocol::VOICE_MOD_GET
+               : envelope_ ? WaveX::Protocol::VOICE_MOD_SET_ENV
+                           : WaveX::Protocol::VOICE_MOD_SET_SLOT;
         r.envelope = env_;
         r.slot = slot_;
         return r;
@@ -183,8 +187,8 @@ class ModulatorModel {
         conflict_ = false;
     }
     State state_{};
-    WaveX::Protocol::InstEnvelopeSettings env_{}, sent_env_{};
-    WaveX::Protocol::InstModSlotSettings slot_{}, sent_slot_{};
+    WaveX::Protocol::VoiceEnvelopeSettings env_{}, sent_env_{};
+    WaveX::Protocol::VoiceModSlotSettings slot_{}, sent_slot_{};
     uint32_t expected_ = 0, pending_ = 0;
     uint8_t index_ = 0;
     bool envelope_ = true, valid_ = false, dirty_ = false, conflict_ = false;

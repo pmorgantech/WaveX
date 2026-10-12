@@ -52,6 +52,6 @@ class RecordingSave {
     const char* directory_ = "/wavex/recordings";
     bool open_ = false, wave_owned_ = false, meta_owned_ = false, sidecar_owned_ = false;
 };
-// Shared only by mutually exclusive foreground edit/Instrument save jobs.
+// Shared only by mutually exclusive foreground edit/Voice save jobs.
 RecordingSave& EditedSampleWriter();
 }  // namespace WaveX::Storage

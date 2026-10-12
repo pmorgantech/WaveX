@@ -36,9 +36,9 @@ def test_solo_silences_other_tracks_and_unsolo_restores(
     daisy.wait_state(voices=lambda v: int(v) > 0)
     time.sleep(0.3)
     assert min(_peak(daisy)) > 100
-    esp.home()
+    esp.perform()
     esp.track(0)
-    esp.open_menu("Sequencer")
+    esp.open_mode("Sequence", "Steps")
     esp.wait_state(seqready=1, seqplaying=1)
     # Solo is sticky across page visits: start from none.
     esp.page("SOLO", 0)
@@ -58,4 +58,4 @@ def test_solo_silences_other_tracks_and_unsolo_restores(
     time.sleep(0.4)
     assert min(_peak(daisy)) > 100
     _transport(daisy, False)
-    esp.home()
+    esp.perform()

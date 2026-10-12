@@ -7,10 +7,11 @@ import pytest
 from test_pattern_files import _back, _files, _new
 from test_project_files import empty_project as empty_project_fixture  # noqa: F401,E501
 from test_sequencer_tracks import _loop, _op, _transport
+from wavex_target import reset_sounds
 
 
 def _notes(esp, step=0):
-    esp.open_menu("Sequencer")
+    esp.open_mode("Sequence", "Steps")
     esp.wait_state(seqready=1)
     esp.page("FOCUS", 1, step + 1)
     esp.wait_state(seqready=1, seqtrack=1)
@@ -50,7 +51,7 @@ def test_chords_gates_recording_and_pattern_recall(
     esp32, daisy, empty_project, sample_path, released_keys
 ):
     esp = esp32
-    daisy.reset_samples()
+    reset_sounds(esp32, daisy)
     sid = _load(daisy, sample_path)
     _loop(daisy, sid)
     daisy.bind_track(0, sid)
@@ -64,8 +65,8 @@ def test_chords_gates_recording_and_pattern_recall(
     esp.softkey("Quant: Half")
     esp.wait_state(notesready=1, quantize=0)
     esp.wait_state(shift=0)
-    esp.page("MELODIC", 1)
-    esp.wait_state(notesready=1, melodic=1)
+    # The Tracks are bound to keyboard Voices, so their rows play note lanes.
+    esp.wait_state(notesready=1, kit=0)
     for lane, note in enumerate((60, 64, 67, 72)):
         _lane(esp, lane, note, gate=0)
     daisy.note(1, 55)
@@ -120,7 +121,7 @@ def test_chords_gates_recording_and_pattern_recall(
     esp.wait_state(notesready=1, playing=0)
     esp.page("MODE", 0)
     esp.wait_state(notesready=1, record=0)
-    esp.softkey("Back")
+    esp.key("BACK")
     esp.wait_state(seqready=1)
     _files(esp)
     name = "HIL Melody " + str(time.time_ns())[-12:]
@@ -146,7 +147,7 @@ def test_chords_gates_recording_and_pattern_recall(
     for lane, note in enumerate((61, 65, 68, 73)):
         esp.page("LANE", lane)
         esp.wait_state(
-            notesready=1, melodic=1, note=note, velocity=100, gate=24
+            notesready=1, kit=0, note=note, velocity=100, gate=24
         )  # noqa: E501
     daisy.wait_state(underruns=0, dropped=0)
 
@@ -157,14 +158,13 @@ def test_chords_gates_recording_and_pattern_recall(
 def test_four_note_progression_and_drum_ten_minute_soak(
     esp32, daisy, empty_project, sample_path, sample_path2
 ):
-    daisy.reset_samples()
+    reset_sounds(esp32, daisy)
     melody = _load(daisy, sample_path)
     drum = _load(daisy, sample_path2)
     _loop(daisy, melody)
     daisy.bind_track(0, melody)
     daisy.bind_track(1, drum)
     _op(daisy, 5, value16=32)
-    _op(daisy, 15, 0, value8=1)
     for step, chord in zip(
         (0, 8, 16, 24),
         (

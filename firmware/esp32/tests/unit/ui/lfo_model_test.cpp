@@ -7,11 +7,12 @@ using namespace WaveX::Protocol;
 using wavex_ui::LfoModel;
 TEST(LfoModel, RapidPreviewKeepsLatestValueAndOtherLfo) {
     LfoModel m;
-    m.Reset(3);
+    m.Reset(3, 77);
     m.Expect(10);
-    InstLfoSyncMessage s;
+    VoiceLfoSyncMessage s;
     s.request_id = 10;
-    s.track = 3;
+    s.voice = 3;
+    s.voice_id = 77;
     s.revision = 7;
     s.valid = 1;
     s.values[1].fade_s = .25f;
@@ -34,15 +35,16 @@ TEST(LfoModel, RapidPreviewKeepsLatestValueAndOtherLfo) {
     EXPECT_FALSE(m.Dirty());
     ASSERT_TRUE(m.Select(1));
     EXPECT_EQ(m.Value(5), 250);
-    EXPECT_TRUE(IsValidInstLfoOp(m.Request(13)));
+    EXPECT_TRUE(IsValidVoiceLfoOp(m.Request(13)));
 }
 TEST(LfoModel, RejectsWrongIdentityAndNonfiniteReadback) {
     LfoModel m;
-    m.Reset(3);
+    m.Reset(3, 77);
     m.Expect(10);
-    InstLfoSyncMessage s;
+    VoiceLfoSyncMessage s;
     s.request_id = 9;
-    s.track = 3;
+    s.voice = 3;
+    s.voice_id = 77;
     s.revision = 7;
     s.valid = 1;
     EXPECT_FALSE(m.Accept(s));
@@ -63,9 +65,9 @@ TEST(LfoModel, RejectsWrongIdentityAndNonfiniteReadback) {
 }
 TEST(LfoModel, RejectionAndExternalReplacementRestoreAuthoritativeSettings) {
     LfoModel m;
-    m.Reset(0);
+    m.Reset(0, 0);
     m.Expect(10);
-    InstLfoSyncMessage s;
+    VoiceLfoSyncMessage s;
     s.request_id = 10;
     s.revision = 7;
     s.valid = 1;
@@ -93,7 +95,7 @@ TEST(LfoModel, RejectionAndExternalReplacementRestoreAuthoritativeSettings) {
 TEST(LfoModel, SyncRateSelectsMusicalDurationAndRetainsHz) {
     LfoModel m;
     m.Expect(1);
-    InstLfoSyncMessage s;
+    VoiceLfoSyncMessage s;
     s.request_id = s.revision = s.valid = 1;
     s.values[0].rate_hz = .01f;
     ASSERT_TRUE(m.Accept(s));
@@ -113,7 +115,7 @@ TEST(LfoModel, SyncRateSelectsMusicalDurationAndRetainsHz) {
 TEST(LfoModel, LogarithmicRateAdjustmentSpansFourDecadesAndDoesNotStickAtMinimum) {
     LfoModel m;
     m.Expect(1);
-    InstLfoSyncMessage s;
+    VoiceLfoSyncMessage s;
     s.request_id = s.revision = s.valid = 1;
     s.values[0].rate_hz = .01f;
     ASSERT_TRUE(m.Accept(s));
@@ -132,4 +134,24 @@ TEST(LfoModel, LogarithmicRateAdjustmentSpansFourDecadesAndDoesNotStickAtMinimum
     EXPECT_FLOAT_EQ(m.RateHz(), .01f);
     ASSERT_TRUE(m.AdjustRate(INT32_MAX));
     EXPECT_FLOAT_EQ(m.RateHz(), 100.f);
+}
+// Stage 7a: the model addresses a Voice (slot + boot-scoped id), not a Track layer.
+TEST(LfoModel, AddressesAnUnassignedVoiceAndRejectsAnotherId) {
+    LfoModel m;
+    m.Reset(9, 77);
+    m.Expect(10);
+    VoiceLfoSyncMessage s;
+    s.request_id = 10;
+    s.voice = 9;
+    s.voice_id = 78;
+    s.revision = 7;
+    s.valid = 1;
+    EXPECT_FALSE(m.Accept(s));  // right slot, a different Voice
+    s.voice_id = 77;
+    ASSERT_TRUE(m.Accept(s));
+    const auto request = m.Request(11, true);
+    EXPECT_EQ(request.voice, 9);
+    EXPECT_EQ(request.voice_id, 77u);
+    EXPECT_EQ(request.revision, 7u);
+    EXPECT_TRUE(IsValidVoiceLfoOp(request));
 }

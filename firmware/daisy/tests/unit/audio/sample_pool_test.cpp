@@ -32,7 +32,7 @@ LoadedSampleInfo Fill(const char* path) {
 }  // namespace
 
 // A Pool id names a slot in this boot's registry and means nothing in a
-// file, so saving an Instrument needs the sample's card path back. That is
+// file, so saving a Voice needs the sample's card path back. That is
 // what `path` is for, and why it cannot be `meta.name`.
 TEST(SamplePoolTest, ShortPathIsKeptInBothPlaces) {
     const char* kPath = "/samples/kick.wav";

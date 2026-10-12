@@ -11,7 +11,395 @@ versioning and release process.
 
 ## [Unreleased]
 
+### Added
+
+- Boot-time ROM waveform generator for the SRAM debug image (Stage 8b follow-up):
+  `firmware/shared/audio/rom_waveform_generator.hpp` builds the 34 tables with the same
+  algorithm and parameters as `scripts/gen_rom_waveforms.py` (harmonic caps, Lanczos
+  taper, FFT, -1 dBFS peak, round-to-nearest-even int16) from a 48 KB workspace in the
+  debug image's SDRAM block, so `make daisy-debug` / `flash-fast` link again (the baked
+  tables overflowed its `.text`). The persistent QSPI image still bakes the tables. A
+  host test compares every sample of every table with the Python output (bit-exact).
+  Boot-time generation takes about 0.51 s on the device in the debug image (5 ms baked).
+- Audition of a `rom:` sample streams the resident table instead of opening a card file
+  (`MemoryWavStream`, host-tested); the Sample Edit waveform preview already read the
+  resident PCM and is now covered by a HIL check.
+- Debug console `ALLOFF` releases every live key a dead test left pressed
+  (`LiveNoteQueue::ReleaseAllHeld`), host-tested.
+
+- ROM waveforms and the Init sounds (Voice/Preset Stage 8b, roadmap decision 22): sine,
+  triangle, saw and square are baked into the Daisy image as band-limited single
+  cycles (2048 frames, -1 dBFS; triangle, saw and square in 11 octave zones whose
+  harmonics stay below 0.45 of the engine rate at the zone's top key) and registered at
+  boot as resident Samples under the read-only `rom:/<wave>/<zone>` paths. The tables are
+  generated at build time by `scripts/gen_rom_waveforms.py` and live in QSPI flash
+  (+142 KB; no RAM image growth). Every key plays within 0.1 cent of 12-TET (root note A0,
+  rate metadata 56,320 Hz). WXV, Bank and Project files keep the `rom:` paths and load
+  with no card file; "Save with samples" skips them; Sample Edit cannot Save over one
+  (Save As writes a WAV to the card). A fresh boot now has Voices and Presets 1 to 4
+  (**Init Saw**, **Init Square**, **Init Triangle**, **Init Sine**) and Track 1 on
+  Preset 1, as the clean baseline of the unsaved-changes digests; Clear all sounds
+  empties them again. HIL `test_rom_waveforms.py`; listening check HV-050n.
+
+- Clear all sounds (Voice/Preset Stage 8a, roadmap decision 23): Preset -> Banks,
+  Shift, **Clear all...** empties the Voice Pool and the Preset Pool and unbinds
+  every Track, after a confirmation that names the Voice and Preset counts and the
+  Tracks that go silent. Unsaved sounds offer Save as Bank / Clear / Cancel; Save as
+  Bank writes the whole set and clears only after the file exists. Samples stay
+  loaded (Unload is still explicit). The Daisy runs it as the new `PROJECT_CLEAR_SOUNDS`
+  op of `MSG_PROJECT_OP` (protocol 26, sizes unchanged), through the Project's
+  unsaved-changes digests: it is refused with `PROJECT_UNSAVED` unless
+  `PROJECT_DISCARD_CHANGES` is sent when the sounds are unsaved, and with
+  `PROJECT_BUSY` while a storage job runs. The Shift > Presets key on the Banks
+  grid moved out (the tab strip reaches it). The HIL `reset_sounds()` helper now uses
+  the op instead of removing slots one by one, and `test_clear_sounds.py` covers it.
+
+- Main menu and Home icon (Voice/Preset Stage 7e): the device now boots onto a
+  main menu of six cards, Sample, Voice, Preset, Sequence, System and Play,
+  mirroring the mode keys. Each card shows the mode's tab names and the cursor
+  object the mode acts on (`V12 Kick` style) and opens the mode at its
+  remembered tab, exactly as the mode key does. A Home icon beside the Back icon
+  in the header opens the main menu from anywhere and unwinds pushed
+  sub-pages; there is no new hardware key. Back at a mode's root now goes Home
+  instead of doing nothing, and is dimmed only on the main menu. No mode is open
+  on the main menu, so all six mode LEDs are off. The header icons are 52 px
+  wide (Back was 56) with an 8 px gap. The debug console `HOME` verb opens the
+  main menu, STATE reports `mode=Home` there and `homexy=`/`backxy=` icon
+  centres, and the HIL helpers gain `perform()` (the old Play -> Perform reset)
+  with the fixture renamed `at_perform`. Corrects the Stage 7d entry below,
+  which booted into Play -> Perform. No Daisy or wire change.
+- Mode and tab navigation (Voice/Preset Stage 7d): six lit mode keys, SAMPLE,
+  VOICE, PRESET, SEQUENCE, SYSTEM and PLAY, replace the six jump keys. Each
+  mode is one flat row of tabs: Sample (Record, Samples, Edit, Process), Voice
+  (Voices, Osc, Map, Env, Amp, Filter, Mod, LFO, Tags), Preset (Presets, Edit,
+  Banks), Sequence (Steps, Patterns, Songs, Tracks), System (Projects, Display,
+  Storage, MIDI, System, Calibrate, Pots, Diagnostics) and Play (Perform, Arp,
+  Mixer, Global LFO). A mode key opens the mode at its last tab; pressing the
+  lit key again goes to the first tab. New TAB_PREV and TAB_NEXT keys step and
+  wrap the tabs, and the header shows the tab strip, which accepts touch and
+  scrolls to keep the current tab in view. A Back icon beside the Shift chip is
+  the touch Back. A tab that cannot be left (an unsaved or in-flight edit)
+  refuses the move. The new EDIT key (lit when it would do something) sets the
+  cursor from the focused item on a list tab and opens the mode's editor tab;
+  encoder Select does the same on those lists, and on the Play tabs EDIT opens
+  Preset -> Edit for the current Track's Preset. The device boots into Play ->
+  Perform. The matrix positions of the new keys and EDIT's LED channel are
+  provisional until the panel PCB exists. The debug console KEY names follow the
+  new keys, `MODE <name> [tab]` opens a mode and tab, `HOME` goes to Play ->
+  Perform, and STATE reports `mode=`, `edit=` and the open tab. No Daisy or wire
+  change.
+- Sample -> Samples (Stage 7d) merges the Sample Manager and the card browser
+  behind a Memory/Card toggle that remembers its view. Memory view badges a
+  resident sample with no file on the card as unsaved and offers Edit, New
+  Voice, Unload and Audition; Card view marks files already resident and offers
+  Load, Audition and folder navigation.
+- Scenes as Mixer snapshots (Stage 7d): Store, Recall, Slot -, Slot + and Clear
+  are on Play -> Mixer's Shift row, the second encoder steps the slot, and
+  Store over an occupied slot and Clear ask for a second press. Wire messages
+  and Project persistence are unchanged.
+- Browse / Edit / Play root and global REC (Voice/Preset Stage 7b; the root and
+  hubs were superseded by Stage 7d, REC remains): the root
+  screen is now three large mode cards, Browse, Edit and Play, over compact
+  Settings and Diagnostics cards. Each mode opens a hub of destination cards.
+  Browse holds Presets, Voices, Samples (Manage and Browse), Patterns, Songs,
+  Projects and Banks. Edit holds Preset, Voice, Sample, Pattern and Track setup;
+  the Preset, Voice and Sample cards name the cursor's object ("Voice: V12 Kick")
+  and are dimmed, with the reason, while the cursor holds none. Play holds Play,
+  Mixer and Scenes. A menu card can now be blocked with a reason. The six jump
+  keys keep their legends and destinations. The REC panel key is global
+  sequencer record: from any page it arms live recording on the current Track
+  (a record target, then the live-record input mode) or disarms a record mode
+  that is on, is never forwarded to a page, does nothing while a Song plays or
+  the link is down, and its LED shows the armed mode on every page. Sampling
+  keeps its own Record control. The debug console STATE reply gains `recarmed`,
+  `ledrec`, and `selblocked` on menu pages. No wire change.
+- Global cursor and global transport (Voice/Preset Stage 7a): the ESP32 holds a
+  current Preset and current Voice (slot plus the Daisy's boot-scoped identity)
+  beside the current Track and Sample. Selecting a Track sets the Preset to the
+  Track's Preset and the Voice to its first ref (none when it has no Preset);
+  focusing a Preset on the Presets page sets the Preset and its first ref
+  Voice; selecting a Voice (Voices page, a ref row in the Preset editor) sets
+  the Voice only; a backend session or epoch change clears both. The header
+  shows the cursor as chips (Track, Preset, Voice) left of the page's tabs; on a
+  crowded header the Preset chip hides first, then the Voice chip is clipped.
+  The PLAY_STOP panel key now starts and stops sequencer transport from any page
+  (it is no longer forwarded to pages; its LED already followed the transport).
+  The debug console STATE reply gains `cpreset`, `cvoice` and `transport`.
+- Bank 3.0 (Voice/Preset Stage 6c): a Bank (`.wxb`) now stores up to 128
+  numbered Presets plus the Voices they reference, each Voice stored once in a
+  Voice table; a Preset's references are rewritten to table indices on save and
+  to free Voice Pool slots on import. Save as Bank (from the Banks grid or the
+  Presets page's Shift key) writes every Preset and its Voices and reports how
+  many unused Voices it left out. Import has the same three modes over Presets:
+  Add selected (own Preset number if free, else the first free; Voices always
+  copied into free Voice slots, never reused; the Presets that moved are listed),
+  Replace selected (confirmed, names the affected Tracks; Presets keep their
+  identity so Tracks keep their slot numbers) and Replace complete set (replaces
+  the Preset Pool and Voice Pool; Tracks keep their Preset slot numbers). Every
+  mode refuses before any change with a size report (Voice slots, Preset slots,
+  sample memory, Sample Pool records). The Banks grid shows Preset names and
+  types; the Presets page gains Import (Shift, or on an empty slot, one Bank
+  Preset into that slot) and Save as Bank. The Banks grid gains New and Save copy
+  (with optional WAVs). New message fields: Preset-slot readback with type and
+  Voice counts in `MSG_BANK_STATUS`, and Voice and Preset slot counts in
+  `MSG_BANK_IMPORT_RESULT`. The shared Preset record codec (`preset_record.hpp`)
+  is now used by both the Project and Bank files.
+- Preset UI (Voice/Preset Stage 6b): a **Presets** page (root softkey beside
+  Voices, Project Shift) shows the 128 Preset slots like the Voices page, with an
+  inspector listing the focused Preset's type, Voices and Tracks, and actions
+  New (empty), New from Voice (Voice picker), Duplicate, Rename, Remove (names
+  the Tracks that go silent), Assign to Track (T1 to T16 picker that names and
+  confirms a replaced Preset, or unassigns) and Edit. The **Preset editor**
+  edits one Preset: up to eight ref rows (Voice, key range, velocity range,
+  volume, pan, tune) with value tiles, encoder and pots (E1 to E4) editing the
+  focused ref and the Preset's master, transpose, effect send (marked "no FX
+  yet") and drum/melodic type; Add Voice, Change Voice and Remove ref; edits go
+  out as revision-checked Preset edits and the Daisy's refusals, such as the
+  128-key limit, are shown. **Edit Voice** opens the Voice editor on that
+  layer. The Voices page gains a pick mode (Cancel and Choose) for the pickers.
+- Voice layers (Voice/Preset Stage 6b): the Voice edit messages (sound, filter
+  and amp, oscillator, envelopes and modulation, LFO, Sound polyphony and the
+  Track readback) carry a `layer` (0 to 7, the Preset ref) and the Daisy
+  resolves (Track, layer) to the Voice the Track's Preset names there. The ESP32
+  keeps a current layer beside the current Track, reset to 0 when the Track
+  changes, and the Voice editor header reads "Layer n: <Voice name>" on a later
+  layer. Sample Map, Key Map, Tags and Browse stay on the first Voice and are
+  disabled on other layers.
+- Presets (Voice/Preset Stage 6a): a Preset is the playable patch, a stack of up
+  to eight Voice references (each with a key range, velocity range, volume, pan
+  offset and coarse/fine tune) plus master volume, transpose, effect send, a
+  drum or melodic type and a name. The Project holds a 128-slot Preset Pool
+  beside the Voice Pool (SDRAM), and a Track now plays a Preset instead of a
+  Voice. Preparing a Track flattens its Preset into up to 128 keys (was 32);
+  each key records its layer, ref volume, pan and tune and the Preset's master
+  and transpose fold into the prepared trigger, a note fires at most four
+  layers across refs in order, and a Preset that would flatten past 128 keys is
+  refused when it is edited or assigned. The note group's allocation policy is
+  the Track override, else the first matching ref's Voice policy. Live sound
+  edits are keyed by (Track, layer), so editing one stacked Voice moves only its
+  layer's voices. MIDI Program Change *n* selects Preset slot *n* + 1. The wire
+  gains `MSG_PRESET_PAGE_REQ/PAGE/OP/STATUS/EDIT_OP/EDIT_SYNC` (slot view, new,
+  duplicate, rename, remove, assign, whole ref rows, globals, type) and
+  `TrackBindingMessage` reports the Preset's slot, id and name. The Preset
+  editor page is Stage 6b; until then the Voices page's Assign to Track makes a
+  one-ref Preset named after the Voice and binds it (as do Sample Manager,
+  Quick Voice, SFZ/WXV load into a Track and new Voices), and the Voice
+  editors address the Track's Preset's first Voice.
+- Multi-pad drum steps (Voice/Preset Stage 4): a kit step stores a 16-bit pad
+  mask plus one velocity per pad (16 x 7 bits packed into 14 bytes), so any
+  combination of the sixteen pads fires together on one step, each at its own
+  velocity, as separate admitted hits (the Stage 5 pad limit, steal group and
+  protect apply per pad). Probability, micro offset and retrig apply to the
+  whole step. Live and step recording on a kit Track set the pad bit and that
+  pad's velocity. The Sequencer page shows a pads x steps grid for a kit
+  Track: rows are pads (Pads -/+ page them in fours), touching a cell toggles
+  that pad with the step's default velocity, and the VELOCITY tile edits the
+  selected pad's velocity. Melodic Tracks keep the Track rows.
+- Per-pad allocation for kit Voices (Voice/Preset Stage 5): each pad has a
+  pad limit (Auto or 1 to 8 note groups, replacing that pad's own oldest group
+  even with spare capacity), a steal group (Off or 1 to 8; pads in one group
+  recycle each other first) and Protect (a protected pad's sounding notes are
+  never stolen by other pads, the Kit cap or other Tracks; only its own pad
+  limit replaces them). The Pad Sound page edits all three. Defaults (Auto,
+  Off, Off) reproduce the previous behaviour; non-kit Voices ignore the fields.
+
+- Bank 4.0 and Project 4.0 (Voice/Preset Stage 7c, protocol 25): Banks hold
+  sounds and Projects hold the sequence. A Bank (`.wxb`) now stores the whole
+  Voice Pool at its slot numbers, Voices no Preset references included, plus the
+  Preset Pool, with Presets naming Voice slot numbers. Save as Bank writes the
+  whole set. Export selected (Presets page, Shift, Save as Bank, mark Presets,
+  Export marked) writes just the marked Presets and the Voices they name and
+  reports how many Voices it left out. Import keeps Add selected, Replace
+  selected and Replace complete set; Replace complete set brings every Voice,
+  and Add and Replace report the Bank Voices they left behind. The new
+  `BANK_IMPORT_ALL_VOICES` flag (Banks grid, Shift, Voices: Named / All) brings
+  them too; with it an Add may select no Preset and import only the Voices. A
+  Project (`.wxp`) holds Tracks, Patterns, Songs, Scenes, tempo, the global LFO,
+  the master and the per-path sample edits, and no longer embeds Voice
+  snapshots or Preset records. Project Save writes `<Project>/sounds.wxb`, an
+  ordinary Bank 4.0 of the whole Pools, then the Project file; a failed write
+  leaves the previous Project intact. Project Load indexes that Bank, runs the
+  Bank's Replace complete set against it (preflight first, so both sets are
+  never resident) and then installs the sequence; a missing or old `sounds.wxb`
+  fails the Load with a plain message and changes nothing. New clears the
+  sequence and keeps the current sounds. `PROJECT_SAVE` saves over the current
+  Project atomically. The Daisy now owns an unsaved-changes state, reported as
+  `dirty` in `MSG_PROJECT_STATUS` (sounds, sequence); a Load or New without the
+  new `PROJECT_DISCARD_CHANGES` flag is refused with `PROJECT_UNSAVED`, and the
+  Project files page asks Save / Discard / Cancel (a never-saved Project asks for
+  a name). New Project errors: `PROJECT_UNSAVED`, `PROJECT_SOUNDS_MISSING`,
+  `PROJECT_SOUNDS_REFUSED`, `PROJECT_PARTIAL`. `MSG_BANK_IMPORT_RESULT` gains
+  `voices_skipped` (152 to 156 bytes). Host tests only; card and panel checks are
+  open under HV-050 (050k).
+
 ### Changed
+
+- Voice/Preset integration into `develop` uses a merge commit to preserve
+  cited feature hashes. The user's 2026-10-11 exception allows local integration
+  and the hardware-branch re-ports while storage failures and the green full
+  HIL run remain open; it does not grant physical or release acceptance.
+- Daisy Voice/Pattern save failures now report the operation, FatFs result,
+  request and path; rename failures also inspect the temporary and destination
+  paths before existing cleanup. These failure-only diagnostics add no I/O to
+  successful saves and do not change save behavior. The 153 selected Daisy host
+  tests and firmware build pass; the persistence fault remains unresolved.
+- The Voices and Presets grids no longer repaint every card every 100 ms:
+  `render()` set each card's background and text colours on every service tick,
+  and LVGL invalidates an object on every style set even when the value is
+  unchanged. New `styleSetBgColor()` / `styleSetTextColor()` (`ui_controls`)
+  compare the local value first; a marked Preset card writes its state line once
+  instead of twice per tick. Page switch on a UI-profile image (median of 5):
+  Voices render 539 -> 354 ms over 3 frames (was 5), Presets 539 -> 275 ms over
+  2 frames and its ack 182 -> 102 ms.
+- Sequence > Steps builds in 122 ms instead of 270 ms. A step cell paints its own
+  number and parameter-lock dot in its draw event instead of carrying a label and a
+  dot object (128 fewer objects to create and lay out); cells are born in the look
+  `render()` gives a cell with no data yet, so the first render restyles only what
+  differs instead of all 64; the step label font, lock dot and disabled fade are
+  shared styles. Page switch on a UI-profile image (median of 5): ack 365 -> 163 ms,
+  navigation to first frame 437 -> 291 ms, render 392 -> 311 ms over 4 frames
+  (was 5). The wait for the Daisy's first row now shows as data time (42 -> 154
+  ms), so MODE to data shown is 650 -> 580 ms.
+- No Back softkeys (Stage 7d): Back is the BACK key and the header icon, and
+  pops pushed sub-pages without leaving the mode. Slot 0 of a bar is reassigned
+  only where a page function needed it: Play -> Perform Pads/Keys, Mixer
+  Tracks 1-8/9-16, Steps window, Voices/Presets/Banks `Page n/8`, Voice -> Map
+  Pads/Keys type, Samples Memory/Card. Pages that block leaving during a command
+  now do so through `canLeave()`, so BACK and the tab keys honour it.
+  Diagnostics' `Tab </>` softkeys are `Page </>`; Diagnostics, the Voice
+  editor's stages and the Play page's Arp and Pads/Keys are tabs or toggles of
+  the new rows. Cross-mode softkeys open the target tab instead of pushing a
+  duplicate page.
+- Pages split along Browse / Edit / Play lines (Voice/Preset Stage 7b; the hubs are
+  superseded by Stage 7d). The
+  Project page is now Track setup: the Track grid, Preset Assign, MIDI input,
+  Program Change and the Track polyphony override; Track level, pan and mute are
+  the Mixer's, Banks, Project files and Presets browsing are Browse cards, and
+  Edit sound is the Edit hub's Voice card (the Mixer's Project key is now
+  Track). The Voice editor lost its Browse button and Shift key; Voice browsing
+  and import are on the Voices page (Import, then From file), and Sound
+  polyphony is only the Voice editor's Shift key. The Sample Manager's Edit key
+  now opens the Sample editor on the focused sample. The Sequencer's shifted
+  Patterns key and the SAMPLE key's four-tab group are unchanged. HIL helpers
+  and tests follow the new navigation; none of it has run on hardware.
+- Voice editors address the current Voice (Voice/Preset Stage 7a, protocol 24):
+  the Voice edit, oscillator, LFO, modulation/envelope, Sound-scope allocation,
+  Key Map, Pad Map, Pad Sound, sample-process and Voice save/rename/tags/map-mode
+  messages name a Voice Pool slot, the Voice's boot-scoped id and the expected
+  revision (the Pool record's revision) instead of (Track, layer). The Daisy
+  refuses a stale id or revision and never edits a Voice that has taken over the
+  slot. Unassigned Voices are fully editable and republish nothing to Tracks;
+  edits of a played Voice still fan out to every (Track, layer) that plays it.
+  The 6b `layer` byte and its "first layer only" limits on Key Map, Sample Map,
+  Pad Sound, Tags and Browse are gone. `TrackBindingMessage` appends the first
+  Voice's id and name and every ref's Voice slot. Track allocation override, Arp,
+  MIDI, mix and the CC knobs stay Track-addressed. Editor note keys and pads
+  still play the current Track and the editors say so when the Voice is not on
+  it. `PROTOCOL_VERSION` is 24.
+- Stage 6c wire and format change: `PROTOCOL_VERSION` is 23 (Bank import,
+  export, result and status messages carry Preset semantics; sizes in
+  `inter-mcu-protocol.md`; both MCUs must be built together) and the Bank file is
+  version 3.0. Banks below 3.0 are refused with a message and must be recreated
+  (roadmap decision 5). Bank import and Save as Bank are no longer on the Voices
+  page; a standalone `.wxv` import there is unchanged. The Banks grid's Shift row
+  now reads Presets (not Voices) and Save copy (not Slot tools).
+- Stage 6b wire and UI change: `PROTOCOL_VERSION` is 22 (the `layer` field in
+  the Voice edit messages; sizes in `inter-mcu-protocol.md`; both MCUs must be
+  built together). The Track page's Assign opens Preset selection instead of the
+  Voice browser (the Voices page's Assign still makes a one-ref Preset), its
+  Shift key 3 is Presets in place of the duplicate Project files key, and the
+  root menu's softkeys are Patterns, Songs, Voices and Presets (Project files
+  moved to Shift).
+- Stage 6a stored-format and wire change: Projects are written as 3.2 (Tracks
+  hold a Preset slot and the Preset Pool is stored in new chunks); 3.1 and older
+  Projects are refused (no read compatibility). `PROTOCOL_VERSION` is 21 and
+  `MSG_POOL_OP` Assign and Unassign are retired. Removing a Voice from the Voice
+  Pool (after the existing confirm) clears its refs from every Preset instead
+  of emptying Tracks, and removing a Preset empties the Tracks that play it.
+  The drum/melodic row kind of a Track now comes from its Preset's type. Daisy
+  memory: prepared maps and the per-layer live-edit mailboxes are 2.0 MiB of the
+  sample arena (was 0.5 MiB), the Preset Pool takes 32 KiB of render scratch,
+  and AXI SRAM use falls by 5.9 KB.
+- Stage 4 stored-format and wire change: Pattern files are written as 2.0 and
+  Projects as 3.1; older Pattern and Project files are refused (no read
+  compatibility). `PROTOCOL_VERSION` is 20: `SEQ_OP_SET_PAD` replaces
+  `SEQ_OP_SET_STEP_NOTE`, `SeqStepState` carries `pad_mask` instead of a note
+  (page 336 to 352 B), `SeqNotesMessage` carries the pad mask and sixteen pad
+  velocities (40 to 57 B) and `TrackBindingMessage` carries the bound Voice's
+  mode. Whether a Track row plays kit pads or note lanes, and which view the
+  page shows, now comes from the bound Voice's mode instead of a per-row flag
+  in the Pattern. A native Pattern is 56 KiB (was 40 KiB) and a Project 7.33 MiB
+  (was 5.33 MiB). Daisy memory: ITCM 57,584 to 58,192, SRAM 471,688 to 504,840
+  (3,064 bytes above the 16 KiB AXI heap reserve), DTCM 30,600 unchanged, QSPI
+  408,524 to 412,132 bytes; 76 veneers (was 74).
+
+- Stage 5 stored-format and wire change: Voice files are written as WXV 2.1
+  (the zone record gains the three pad fields; WXV 2.0 files and Banks that
+  embed them are refused, no read compatibility) and `PROTOCOL_VERSION` is 19
+  (`PAD_SOUND_LIMIT`/`STEAL`/`PROTECT` ops; the pad sound sync grows to 27
+  bytes). Daisy memory: ITCM 57,168 to 57,584, SRAM 471,560 to 471,688, DTCM
+  30,600 unchanged, QSPI 407,232 to 408,524 bytes.
+
+- Voice/Preset re-architecture, Stage 3: kit pads use the General MIDI drum
+  notes. Pad i (0-based) is note `VOICE_PAD_FIRST_NOTE` + i with the constant
+  at 36, so pad 1 is the kick (36), pad 3 the snare (38), pad 7 the closed
+  hi-hat (42) and pad 16 the ride (51); the base was 60. `KitEdit`, the Pad
+  Map and Pad Sound pages, the Play page pad grid (its piano keeps a C4 root)
+  and the Sequencer Note tile follow the constant, and a new Sequencer step now
+  defaults to the first kit pad. `PROTOCOL_VERSION` is 18. Saved Patterns are not
+  reset in this stage, so drum steps saved with notes 60 to 75 no longer hit
+  kit pads.
+- Stage 3 stored-format reset: Voice files (`.wxv`) are written as WXV 2.0,
+  Banks (`.wxb`) as Bank 2.0 and Projects as Project 3.0, with the retired
+  oscillator-type and oscillator-mix bytes dropped from the layout. Loaders
+  refuse older versions with the existing invalid-file messages, which now say
+  the file may be from an older WaveX version and must be recreated. Daisy
+  memory: ITCM 57,168 and SRAM 471,560 bytes unchanged, DTCM 30,600, QSPI
+  407,360 to 407,232 bytes.
+
+- The stored sound recipe is renamed Instrument to Voice throughout the firmware: wire messages `MSG_VOICE_*` (`PROTOCOL_VERSION` 17, numeric ids unchanged), the `Wxv` codec, `.wxv` files, the Voice Pool and the UI. `.wxi` files are no longer listed or read. Stage 2b of the Voice/Preset roadmap.
+- Engine voice renamed to voice instance (`VoiceInstance`,
+  `WAVEX_NUM_VOICE_INSTANCES`), with matching UI wording ("note" for the
+  limit). No behaviour change. Stage 2a of the Voice/Preset roadmap.
+- Voice/Preset re-architecture, Stage 1: an Instrument has one sample-player
+  oscillator. Wire protocol is 16: the oscillator index leaves the sample
+  process, pad map, oscillator and Key Map messages, `InstOscSettings` loses its
+  mix field, and the Osc 2 pitch and Osc mix modulation destinations (ids 7 and
+  8, never renumbered) are rejected. Both MCUs must run the same build. WXI
+  files are written as format 1.2 with one oscillator; 1.1 files still load, with
+  the second oscillator chunk skipped. The Instrument page Osc tab, Sample Map
+  and Pad Map pages show a single oscillator. Daisy memory change: ITCM
+  63,688 to 57,168 bytes, SRAM 485,192 to 471,560, QSPI 423,436 to 407,392.
+
+- MIDI Program Change selects a resident Instrument Pool slot: program n points
+  every matching Program-Change-enabled Track at Pool slot n immediately, with
+  no card access and no Bank needed. Only Tracks that change sound are stopped;
+  an empty slot changes nothing.
+- The working Instrument Pool holds 128 sounds instead of 32, matching a Bank
+  and the MIDI Program Change range. The capacity is now
+  `WAVEX_INSTRUMENT_POOL_CAPACITY` in `hardware_config.h`. Its SDRAM reservation
+  grows from 192 KiB to 640 KiB, taken from unused offline-render scratch, and
+  now also holds each sound's undo point, freeing 6,624 bytes of AXI SRAM and
+  6,024 bytes of QSPI in the Daisy image. Project files are written as format
+  2.1 (a 128-bit Instrument occupancy mask); format 2.0 Projects still load.
+  Numbered slot addressing, resident Program Change and Load Bank remain
+  follow-up steps (architecture §5.3).
+- Working Instruments now belong to a fixed-capacity Project Pool independently
+  of the sixteen Tracks. Unassign/replacement retains sounds, Sample dependencies
+  and sound Undo; shared bindings receive sound edits while Track settings remain
+  independent. Backend Duplicate/removal use identity and revision checks.
+- Project files now use format 2.0: all working Instruments, including unassigned
+  sounds, are saved once with compact Track references. Legacy Projects are
+  rejected instead of migrated. Instrument exports stamp format 1.1 in their
+  header; firmware and wire versions are unchanged. Separate Pool editor/browser
+  commands and unassigned audition remain follow-up work.
+
+- Sample Browse imports WAVs into the resident Sample Pool without selecting,
+  replacing or creating a Track Instrument. The Import destination is visible;
+  completion selects the sample for editing. Explicit Sample Manage Assign
+  remains available. Browse cards reserve space for the completion hint.
+  The experimental Instrument Pool ownership migration is
+  defined in architecture §5.3; separate editor selection and audition remain open.
 
 - Instrument shows a visible Browse button beside every editor tab, including
   Osc and Tags. The main-menu description now reads Browse / Edit sound.
@@ -21,13 +409,163 @@ versioning and release process.
 - Arpeggiator controls move from Instrument to Play as a per-Track performance
   mode, with a quick toggle from Pads/Keys. Project Save/Load retains settings;
   New disables them. Sound Apply/Revert and replacement preserve performance.
-  New WXI files omit Arp; legacy WXI is readable without enabling it. WXP 1.9
-  adds Track performance; old Projects default Off. Protocol 12 requires paired
+  New WXI files omit Arp; legacy WXI is readable without enabling it. Project
+  2.0 stores Track performance separately; legacy Projects are rejected. Protocol 12 requires paired
   frontend/backend images for the independent revision domain.
   The callback workload runner resets session performance and records confirmed
   Play Arp settings before admitting its chord.
 
+- Stage 7c: the Project files page keys are Save, Save as..., Load and New (Save
+  copy became Save as...). Project documents shrank by 59,616 bytes (no Voice paths
+  or Preset records), a Project Load no longer reserves the old candidate Voice and
+  Preset Pools in SDRAM (it stages a 4.6 KiB Bank index instead), and the Bank file
+  size cap is 8 MiB plus 64 KiB so a full Voice Pool fits. A Replace complete set
+  probe no longer fails when the Voice Pool is full.
+
+### Removed
+
+- The Voice browser's unreachable load-onto-the-current-Track branch: Voice files
+  import only into the chosen Voice Pool slot, and a timed-out import now says to
+  check that slot rather than "the destination Track".
+- The Stage 7b root menu, the Browse / Edit / Play hubs, `UIMenuPage`, the Scene
+  page, the header "tab group" bar mode, the root group and assignment policy
+  code, the six jump keys, and the TRACK, MIXER and SETTINGS console key names
+  (Stage 7d). Sample Manager Assign, the Track-targeting Voice browser and
+  Voice-file (.wxv, SFZ) import from the sample browser are gone; Voice import
+  is Voice -> Voices -> Import. The STATE `root=` field is replaced by `mode=`.
+- Reading Bank 3.0 and Project 3.2 files (Stage 7c): both are refused and must be
+  recreated. The Project's recorded Bank path, Voice snapshot table (`voiceNN.wxv`
+  per Voice) and embedded Preset Pool are gone; a Project keeps its sounds in
+  `sounds.wxb`.
+- The Bank Manager page, Bank Store copy, Clear copy and slot copy/move
+  (`MSG_BANK_SLOT_OP`, `BankOpMessage` operations 4, 5, 9 and 10), Voice-slot
+  Export selected on the Voices page, and Bank import of a single Voice slot into
+  the Voice Pool (Stage 6c). A Bank holds Presets, not numbered Voices.
+- The per-row melodic flag (`TrackSteps.melodic`), `Step.note`,
+  `SEQ_OP_SET_STEP_NOTE`, `SEQ_OP_SET_MELODIC` and the Notes page drum/melody
+  toggle; the bound Voice decides the row type.
+- Reading older stored files (Stage 3 of the Voice/Preset roadmap): WXV 1.x,
+  Bank 1.x and Project 2.0 and 2.1 files are refused and must be recreated.
+  The OSC2 chunk skip, the legacy arpeggiator chunk read, the short FILT, LFO
+  and oscillator-header forms and the 2.0 occupancy-mask read path are deleted.
+- The second oscillator, the oscillator mix, the Wavetable oscillator
+  placeholder, oscillator pairing in the voice, the Copy Other action, and the
+  Osc 2 pitch and Osc mix modulation destinations.
+
+### Changed (HIL harness)
+
+- `scripts/bench_pattern_swap.py` measures a whole-Pattern swap in the callback on the
+  Daisy detail-profiling image: about 63,500 cycles (13% of a block) per launch.
+- `Esp32.select_file` reaches any entry of a listing up to the Daisy's 500: it sends the
+  highlight to the top with POT (the browser ignores ENC), then pages 20 entries at a time,
+  searching each page once it has arrived. It used to give up after 200 single Down steps,
+  which `/wavex/voices` (over 200 HIL-saved files) had outgrown. `test_key_map` imports its
+  saved Voice through the browser again; `import_voice_by_wire` is gone.
+- A Voice page widget test walks every object of all six stage pages (bounded, so a
+  cycle fails rather than hangs); the Stage 7b scan hang it replaces did not reproduce.
+- HIL suite wall time 31:10 -> 22:48 (163 passed). Daisy console verbs `SOUNDS` (occupied
+  Voice/Preset slots, recorder busy) and `MIXRESET` (all Tracks to 0 dB, centred, unmuted,
+  no Solo) let `reset_sounds()` read the Daisy instead of opening the Voices, Presets and
+  Record pages, and reset the mixer in one call instead of 50 messages; the ROM tests reboot
+  the Daisy once per file (and again only after a test disturbs the boot state) instead of
+  around every test; `wait_state()` polls every 25 ms instead of 100 ms; `softkey()` waits up
+  to 2 s for a key to appear or enable, since pages rebuild their row after a readback.
+  `scripts/bench_page_switch.py` splits a mode/tab switch into ack, shown, data and (on a
+  `WAVEX_UI_LATENCY_PROFILE_ENABLED` image) render time.
+
 ### Fixed
+
+- ESP32 screenshot lines use the existing checked, bounded console USB driver
+  writer. A failed line aborts capture without an END marker. Four C++ tests,
+  eleven Python parser tests and the ESP32 build pass; console/ROM HIL passes
+  all nine tests, followed by five complete 1280×800 captures. Full console
+  reconnect and physical acceptance remain open under HV-021a.
+- Serial screenshot capture accepts complete ESP-IDF log records interleaved with
+  the image dump, preventing periodic system-status logs from breaking HIL
+  screenshots. The harness bounds the payload by its declared length and rejects
+  malformed base64, nested frames, length mismatches and CRC mismatches.
+- ESP32 inter-MCU UART lost bytes while the display redrew (UART_FIFO_OVF). The
+  cache-to-memory `esp_cache_msync()` of each LVGL area ran with interrupts off for longer
+  than the 128-byte RX FIFO lasts at 4 Mbaud. It now runs in 8 KiB chunks
+  (`CONFIG_ESP_MM_CACHE_MSYNC_C2M_CHUNKED_OPS`). The Voice browser's probe reply, lost about
+  half the time, now arrives (bench: 0 overflows over `test_sample_pool`, against 6 overflows
+  and 15 CRC errors without it). The Voice browser also re-asks a lost probe or load reply
+  under the same request id, and the Daisy answers from its retained result instead of
+  repeating the work. An overflow now keeps the intact frames already in the driver ring
+  instead of flushing them. The ESP32 console `LINK` verb reports the receive counters and
+  can drop a received frame type for fault-injection tests.
+- Sample Edit changes (loop, region, fades, gain, channel mode) on a Sample a Voice plays were
+  refused by the Daisy and silently snapped back on the panel: the edit path reused the Unload
+  ownership check (since the Instrument Pool, `3ee0632a`). Edits now apply, and the Tracks that
+  play the Sample are re-prepared; held notes continue with the parameters they started with.
+  Only a load in flight or a recording take still protects a Sample.
+- HIL harness: the ESP32 console's `TAP` now answers only after the synthetic touch indev has
+  consumed the tap (`touch_wait_drained` in `firmware/esp32/main/ui_console.cpp`). It acked at
+  enqueue time, so a following `MODE` verb could change the page first and the click landed on
+  the new page's softkey 1 - on Sample > Record that was Arm, which left the Daisy recorder
+  armed and refused every later Project, Scene and Bank request as busy.
+- `Voice > Map`: Use Pads / Use Keys switches the view when no Voice is selected, so
+  Actions > New kit (or New keys) is reachable from either mode, as its hint says.
+- `Voice > Env`: the selected envelope (and the Mod slot) now survives a round trip to
+  another tab on the same Voice, as the selected LFO already did.
+- Unloading a `rom:` sample while it is being auditioned is refused (the audition streams
+  from that record's memory), and a failed `rom:` stream read no longer runs the SD card
+  reopen recovery.
+- The Daisy SRAM debug image links again: `make daisy-debug` defaults to `DEBUG_OPT=-Os`
+  (the `-Og` and `-O2` images had been over the 16 KiB heap reserve since 2026-10-06).
+
+- The Daisy's Track binding (`MSG_TRACK_BINDING`) now carries the bound Preset's
+  `preset_id` and `preset_revision`. They were always zero, so the frontend's Preset
+  cursor did not follow a Track's Preset and Preset commands that name it by identity
+  (unassign, replace) were addressed to an empty id.
+
+- **An ESP32 restart no longer leaves the inter-MCU link deaf until the Daisy is
+  reset.** The restart's line glitch raised a UART4 receive error (framing and
+  overrun), the HAL aborted the RX DMA, and `Uart4Dma::StopReceive()` returned
+  early because the error callback had already cleared `s_receiving`, so the
+  recovery never tore the stream down and `HAL_UART_Receive_DMA()` kept refusing
+  to start. Teardown now always runs (DMA re-initialised when the HAL left it
+  mid-abort), a stopped receiver is restarted on the next main-loop pass instead
+  of up to 1 s later, and `SequenceTracker` accepts a restarted peer whose first
+  frames were lost (three ascending out-of-tolerance numbers) instead of
+  dropping it until its counter catches up. `UARTSTATS` now reports frames,
+  sequence drops/resyncs, CRC/sync errors, last and expected sequence, receive
+  errors and receiver restarts.
+- **Sample > Record softkeys no longer stay disabled after leaving and
+  re-entering the page** with the recorder armed. The page kept the previous
+  visit's softkey signature, so the first status reply (which matches it) never
+  refreshed the row built at entry; the signature is reset on entry.
+- **The Preset / Voice cursor follows a Daisy-side rebind of the current Track**
+  (bank load, Program Change, a bind from the bench), the way selecting the
+  Track does. A change of the Track's Preset (or of its Voice when it has no
+  Preset) sets the cursor to follow the new binding; an unchanged refresh
+  leaves a Voice the user picked alone.
+- **The cursor drops a removed Preset or Voice.** Every Preset and Voice Pool page
+  the UI reads, and a Preset removal confirmation, now tell the cursor what each
+  slot holds; a cursor entry whose slot is empty or holds another identity is
+  cleared, so EDIT no longer reads available for something that is gone.
+- **Voice > LFO keeps the selected LFO across a tab round trip** on the same
+  Voice. The tab host keeps the page object but each visit rebuilt the LFO model
+  at LFO 1; the selection is carried over while the cursor names the same Voice.
+
+- Stage 6a follow-up: each layer of a stacked Preset now runs its own Voice's
+  mod matrix (modulation tables are published per Track and layer into SDRAM,
+  about 20 KB, and a Voice mod edit republishes every Track that plays it),
+  where every layer used the first ref's mod slots. Key-map, pad sample and
+  map-mode edits that would push a Preset referencing the Voice past 128
+  flattened keys are now refused and rolled back (new
+  `VOICE_ERROR_PRESET_TOO_MANY_KEYS`; the pad map page says so) instead of
+  letting prepare drop keys.
+- Project Load now restores each Instrument into the Pool slot it was saved
+  from. Previously sparse slots were packed down on load (sounds saved in slots
+  1 and 6 came back as 1 and 2), which would break numbered-slot addressing.
+
+- Keep the Project session's embedded FatFs sector buffers in AXI SRAM in the
+  direct-SWD image, preventing SDMMC writes through inaccessible D2 memory.
+
+- Keep the resident SampleLoadJob and Sample sidecar reader in SDMMC-accessible
+  AXI SRAM in the direct SWD debug image. Their FIL buffers previously landed
+  in D2, causing valid WAV imports to report a format error.
 
 - Instrument Browse initially opens `/wavex/instruments` and retains confirmed
   navigation on later visits. Daisy retries terminal Instrument load/probe
@@ -184,8 +722,62 @@ versioning and release process.
 
 ### Added
 
-- Branch integration notes with preserved backup references, the green-HIL
-  merge gate and the agreed ESP32 Core/RT1176 port plan.
+- Branch integration notes with preserved backup references, the HIL backlog,
+  local integration exception and agreed ESP32 Core/RT1176 port plan.
+
+- Import into a chosen Instrument Pool slot (protocol 15): a WXI or SFZ load
+  with `INST_OP_FLAG_POOL_SLOT` creates an unassigned sound at a chosen empty
+  slot or the first free one without touching any Track, and a Bank Add of a
+  single slot can name its destination Pool slot. An occupied target is
+  refused and nothing changes. On the Sounds page, Import... on an empty slot
+  imports from a file or from one slot of a Bank.
+
+- Sounds page (UI v3): the 128-slot Project Instrument Pool as a 4x4 grid on
+  eight pages, with Assign (Track picker, confirms before replacing), Duplicate
+  to first free slot, Copy/Move with swap and Replace confirmation, Rename,
+  Remove (confirms and unassigns Tracks), New Keys/Kit, Export selected as a new
+  Bank. Root menu Bank key renamed Sounds and opens it; Banks page gains a Shift
+  key back to Sounds.
+- Instrument Pool slot commands (protocol 14, backend): `MSG_POOL_PAGE_REQ`/
+  `MSG_POOL_PAGE` read the Pool 16 slots at a time with each sound's identity,
+  revision, Tracks, mode, zone count and name, plus a whole-Pool generation.
+  `MSG_POOL_OP` assigns a sound to a Track or unassigns it, duplicates it to
+  the first free or a chosen slot (replacing an occupied slot, whose Tracks
+  then play the copy), moves it (swapping with an occupied slot, Tracks keep
+  their sounds), renames, removes (its Tracks become empty) or creates a new
+  empty Keys or Kit sound. Each command names the sound it expects by identity
+  and revision, replacement and removal need confirmation, and only Tracks
+  whose sound changes are stopped. The Pool page that sends them follows.
+  Daisy image: +3,288 B QSPI text and +640 B AXI SRAM; ITCM and DTCM unchanged.
+- Bank import backend: `MSG_BANK_IMPORT` (protocol 14) copies selected slots
+  of the open Bank into the Instrument Pool. Add keeps each sound's own slot
+  number when free, otherwise the first free slot, and never replaces a sound;
+  Replace uses the same numbers, needs confirmation and retargets only the
+  Tracks that used a replaced sound. The whole selection stages privately and
+  commits all or nothing. A preflight first sums the selection's new sample
+  audio (each file once) against free memory and Sample Pool records and
+  refuses a shortfall before staging. `MSG_BANK_IMPORT_RESULT` then reports
+  each sound's destination slot and the needed/available memory. Replace
+  complete set (`BANK_IMPORT_ALL`) makes the Pool the whole Bank: after the
+  preflight credits the outgoing set, it stops every Track, releases the old
+  sounds (keeping samples the new set uses), loads each sound separately and
+  reports late failures as `BANK_PARTIAL`; Tracks keep their slot numbers.
+- Banks page (first UI v3 page): the open Bank as a 4x4 grid of slots on eight
+  pages, opened from the root Bank key and Project → Shift → Banks. Select
+  sounds and Add selected (no confirmation), Replace selected or Replace all
+  with a preview of the Tracks that switch sounds, Save as Bank, Open and New.
+  Results list moved sounds and memory shortfalls; the earlier Bank Manager is
+  under Shift → Slot tools. `TrackBindingMessage` gains `pool_slot`.
+- Save as Bank / Export selected: `MSG_BANK_EXPORT` writes all occupied (or
+  selected) Instrument Pool slots to the same numbers of a new named Bank,
+  which then opens. Existing files are never replaced. The Daisy dispatches imports and the ESP32 can send them;
+  Bank Manager controls are still to come.
+
+- Instrument Sample Map opens without Shift, with visible Pads/Keys mode,
+  single or ordered multiple Sample Pool assignment, keyboard spreading,
+  consecutive pad filling, Stop batch and normal-key Actions. Both oscillators
+  support pad assignment. Mode conversion confirms changed ranges and rejects
+  hidden zones; revisioned map commands require paired protocol-13 firmware.
 
 - Added nine Daisy allocation and real-time efficiency review findings to the
   roadmap, incorporating refined callback guidance, source evidence, linked
@@ -2497,6 +3089,15 @@ versioning and release process.
   says it should.
 
 ### Removed
+
+- MIDI Bank Select: the Project-wide Bank number map, its MIDI banks tab and
+  `MSG_BANK_MAP_OP`/`MSG_BANK_MAP_STATUS` (IDs 0x97/0x98 reserved). CC0/CC32 are
+  ignored; Project files skip old map chunks.
+
+- Bank Manager Recall (one Bank slot into the selected Track) and Preload (pin
+  every Bank sample): sounds now load with the Banks page's Add, Replace and
+  Replace all. `MSG_BANK_OP` rejects operations 6 and 7, whose values stay
+  reserved; Slot tools keeps the file and slot copy/move operations.
 
 - Withdrawn the ESP32-hosted USB sample importer, Storage USB role, MSC dependency
   and bulk UART file-transfer protocol. USB import belongs on Daisy with local

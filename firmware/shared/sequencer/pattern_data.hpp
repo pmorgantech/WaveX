@@ -6,9 +6,14 @@
 // HAL-free model shared by the scheduler and WXCF pattern codec. Explicit
 // field encoders, never native struct copies, define file/wire formats.
 //
-// A kit is a drum-mode Instrument. Each step selects one MIDI note (the
-// default 60..75 pad map is an Instrument convention, not a scheduler rule).
-// Melodic rows use four explicit note lanes; drum rows retain their single hit.
+// A kit is a drum-mode Voice. A step on a kit row carries a 16-bit pad mask
+// and one velocity per pad (MIDI note VOICE_PAD_FIRST_NOTE + pad), so any
+// combination of the sixteen pads can fire together. Melodic rows use four
+// explicit note lanes. Both representations live in every Step and persist
+// independently: which one a row plays and shows is decided by the Voice
+// bound to the Track (Voice mode), never by data in the Pattern.
+
+#include "spi_protocol/protocol.h"
 
 #include <cstdint>
 
@@ -69,6 +74,9 @@ struct ParamLock {
 };
 
 constexpr uint8_t kNoteLanes = 4;
+constexpr uint8_t kPadCount = Protocol::VOICE_PAD_COUNT;
+static_assert(kPadCount == 16, "the pad mask is 16 bits wide");
+constexpr uint8_t kPadVelocityBytes = 14;  // 16 x 7 bits, lossless for MIDI velocity
 struct NoteLane {
     uint8_t note = 60;
     uint8_t velocity = 0;      // zero is empty; MIDI note zero remains valid
@@ -78,7 +86,6 @@ struct NoteLane {
 struct Step {
     bool on = false;
     uint8_t velocity = 100;     // 0-127
-    uint8_t note = 60;          // MIDI note; 60..75 select the sixteen kit pads
     uint8_t probability = 100;  // 0-100: percent chance this step fires when reached
     // Signed offset from the pattern-level swing-adjusted step boundary, in
     // internal PPQN ticks. Applied on top of (not instead of) swing.
@@ -91,11 +98,71 @@ struct Step {
     uint8_t retrig_rate_ticks = 0;
     ParamLock param_locks[kMaxParamLocks];
     NoteLane notes[kNoteLanes];
+    // Kit rows: bit p set fires pad p (note VOICE_PAD_FIRST_NOTE + p) at that
+    // pad's own velocity. `velocity` above stays the default a newly added
+    // pad starts with. Velocities are 16 x 7 bits packed into 14 bytes.
+    uint16_t pad_mask = 0;
+    uint8_t pad_velocity_packed[kPadVelocityBytes]{};
+
+    bool PadOn(uint8_t pad) const { return pad < kPadCount && (pad_mask >> pad) & 1u; }
+    uint8_t PadVelocity(uint8_t pad) const {
+        if (pad >= kPadCount)
+            return 0;
+        const unsigned bit = pad * 7u, byte = bit / 8u, shift = bit % 8u;
+        unsigned window = pad_velocity_packed[byte];
+        if (byte + 1 < kPadVelocityBytes)
+            window |= static_cast<unsigned>(pad_velocity_packed[byte + 1]) << 8;
+        return static_cast<uint8_t>((window >> shift) & 0x7fu);
+    }
+    // Stores the velocity of one pad without touching the mask.
+    void SetPadVelocity(uint8_t pad, uint8_t value) {
+        if (pad >= kPadCount)
+            return;
+        const unsigned bit = pad * 7u, byte = bit / 8u, shift = bit % 8u;
+        unsigned window = pad_velocity_packed[byte];
+        if (byte + 1 < kPadVelocityBytes)
+            window |= static_cast<unsigned>(pad_velocity_packed[byte + 1]) << 8;
+        window = (window & ~(0x7fu << shift)) | ((value & 0x7fu) << shift);
+        pad_velocity_packed[byte] = static_cast<uint8_t>(window);
+        if (byte + 1 < kPadVelocityBytes)
+            pad_velocity_packed[byte + 1] = static_cast<uint8_t>(window >> 8);
+    }
+    // Velocity 1..127 sets the pad; 0 clears it (mask bit and stored velocity),
+    // so equal pad content always has an equal byte image.
+    void SetPad(uint8_t pad, uint8_t velocity_value) {
+        if (pad >= kPadCount || velocity_value > 127)
+            return;
+        if (velocity_value == 0)
+            pad_mask = static_cast<uint16_t>(pad_mask & ~(1u << pad));
+        else
+            pad_mask = static_cast<uint16_t>(pad_mask | (1u << pad));
+        SetPadVelocity(pad, velocity_value);
+    }
+    // True when the stored pad data is canonical: a velocity exists exactly
+    // for the pads in the mask.
+    bool PadsCanonical() const {
+        for (uint8_t p = 0; p < kPadCount; ++p)
+            if (PadOn(p) != (PadVelocity(p) != 0))
+                return false;
+        return true;
+    }
+    bool HasNoteLanes() const {
+        for (const auto& lane: notes)
+            if (lane.velocity)
+                return true;
+        return false;
+    }
 };
+
+// The single place that decides how a Track row is played, shown and recorded.
+// Stage 4: the bound Voice's mode (kit = VoiceMode::Drum). Stage 6 moves the
+// source to the bound Preset's type; callers only pass the mask they hold.
+inline bool RowIsDrum(uint16_t drum_tracks, uint8_t track) {
+    return track < kMaxTracks && ((drum_tracks >> track) & 1u);
+}
 
 struct TrackSteps {
     bool enabled = true;  // mute
-    bool melodic = false;
     Step steps[kMaxSteps];
 };
 
@@ -119,7 +186,7 @@ struct Pattern {
 struct TriggerEvent {
     double tick = 0;
     uint16_t gate_ticks = 0;
-    uint8_t lane = 0xff;  // 0xff is a legacy drum hit
+    uint8_t lane = 0xff;  // 0xff is a kit pad hit (no gate); 0..3 a melodic lane
     uint64_t frame = 0;
     uint8_t track = 0;
     uint8_t step = 0;

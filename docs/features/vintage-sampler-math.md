@@ -25,8 +25,8 @@ at [HV-043](../hardware-validation.md#hv-043--eii-offline-preparation-and-taggin
 
 ## Data and ownership
 
-Keep the existing Sample Pool / Instrument / Zone ownership described in the
-[instrument model](instrument-model.md). These are conceptual fields to resolve
+Keep the existing Sample Pool / Voice / Zone ownership described in the
+[instrument model](voice-model.md). These are conceptual fields to resolve
 within that model, not a new file format or voice hierarchy:
 
 | Entity | Authoritative data | Lifetime / constraint |
@@ -431,7 +431,7 @@ support separating accumulator addressing from the scan clock.
 
 | Data | Owner / rule |
 |---|---|
-| Saved playback choice | Instrument oscillator; 0/1 retain existing meanings, 2 selects DOC32 |
+| Saved playback choice | Voice oscillator; 0/1 retain existing meanings, 2 selects DOC32 |
 | PCM16 asset and actual rate | Immutable Sample Pool source; capture tags do not activate DOC32 |
 | Frequency word, source cursor, rational scan phase, held L/R | One callback-owned source; captured per note; live pitch changes the word without resetting either clock |
 | Selected clock/slots/resolution | Compile-time profile, shared reference math; independent of sounding WaveX voice count |

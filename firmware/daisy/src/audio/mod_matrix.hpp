@@ -3,7 +3,7 @@
 // Modulation matrix (roadmap Phase 2.5 item 4; design:
 // docs/features/param-locks-and-modulation.md §3).
 //
-// Eight instrument-scoped slots, each routing one source to one destination
+// Eight voice-scoped slots, each routing one source to one destination
 // with a depth and a curve. Evaluated once per control tick per active voice
 // and applied at block rate - never per sample. The design's cost ceiling is 8
 // slots x 8 voices x ~10 ops, which is why this can stay a straightforward
@@ -27,7 +27,7 @@
 namespace WaveX {
 namespace AudioEngine {
 
-/// Slots per instrument (§3).
+/// Slots per voice (§3).
 static constexpr uint8_t kMaxModSlots = 8;
 
 /// Wire-stable ordering; do not renumber. SRC_PARA_ENV is retained so the
@@ -61,17 +61,16 @@ enum ModDest : uint8_t {
     DEST_GAIN,
     DEST_PITCH,
     DEST_PAN,
-    DEST_RESONANCE = Protocol::INST_MOD_RESONANCE,
-    DEST_OSC1_PITCH = Protocol::INST_MOD_OSC1_PITCH,
-    DEST_OSC2_PITCH = Protocol::INST_MOD_OSC2_PITCH,
-    DEST_OSC_MIX = Protocol::INST_MOD_OSC_MIX,
-    DEST_LFO1_RATE = Protocol::INST_MOD_LFO1_RATE,
-    DEST_LFO2_RATE = Protocol::INST_MOD_LFO2_RATE,
+    DEST_RESONANCE = Protocol::VOICE_MOD_RESONANCE,
+    DEST_OSC1_PITCH = Protocol::VOICE_MOD_OSC1_PITCH,
+    // Ids 7 and 8 are retired (protocol.h); a stored slot naming one is a no-op.
+    DEST_LFO1_RATE = Protocol::VOICE_MOD_LFO1_RATE,
+    DEST_LFO2_RATE = Protocol::VOICE_MOD_LFO2_RATE,
     DEST_COUNT
 };
 
-static_assert(SRC_COUNT == Protocol::INST_MOD_SOURCE_COUNT, "modulation source wire contract");
-static_assert(DEST_COUNT == Protocol::INST_MOD_DEST_COUNT, "modulation destination wire contract");
+static_assert(SRC_COUNT == Protocol::VOICE_MOD_SOURCE_COUNT, "modulation source wire contract");
+static_assert(DEST_COUNT == Protocol::VOICE_MOD_DEST_COUNT, "modulation destination wire contract");
 enum ModCurve : uint8_t {
     CURVE_LINEAR = 0,
     CURVE_EXPONENTIAL,  // more travel near zero
@@ -147,13 +146,13 @@ struct ModSources {
     }
 };
 
-// Voice-owned memoization of the exponential destination mappings.
+// VoiceInstance-owned memoization of the exponential destination mappings.
 // Keys are the final base-2 exponents, so changed routes/curves need no
 // separate invalidation and identical sums produce identical sound.
 // libm exp2 uses its existing table for changing inputs; no per-voice LUT is needed.
 struct ModScaleCache {
-    float exponent[6] = {};
-    float value[6] = {1, 1, 1, 1, 1, 1};
+    float exponent[5] = {};
+    float value[5] = {1, 1, 1, 1, 1};
     float Scale(uint8_t index, float power) {
         if (power != exponent[index]) {
             exponent[index] = power;
@@ -175,10 +174,9 @@ struct ModDestinations {
     float cutoff_mul = 1.0f;
     float gain_mul = 1.0f;
     float pitch_mul = 1.0f;
-    float oscillator_pitch_mul[2] = {1.0f, 1.0f};
+    float oscillator_pitch_mul = 1.0f;
     float pan_offset = 0.0f;
     float resonance_offset = 0.0f;
-    float oscillator_mix_offset = 0.0f;
     float lfo_rate_mul[2] = {1.0f, 1.0f};
 };
 
@@ -220,7 +218,7 @@ inline float ApplyModCurve(float value, uint8_t curve) {
 /**
  * @brief Accumulates every slot into a set of block-rate destinations.
  *
- * @param slots     the instrument's slots
+ * @param slots     the voice's slots
  * @param count     how many are populated (<= kMaxModSlots)
  * @param sources   this tick's source snapshot
  * @param cache     optional voice-owned derived exponential mappings
@@ -237,10 +235,9 @@ inline ModDestinations EvaluateModMatrix(const ModSlot* slots,
     float cutoff = 0.0f;
     float gain = 0.0f;
     float pitch = 0.0f;
-    float oscillator_pitch[2] = {};
+    float oscillator_pitch = 0.0f;
     float pan = 0.0f;
     float resonance = 0.0f;
-    float oscillator_mix = 0.0f;
     float lfo_rate[2] = {};
 
     if (slots) {
@@ -270,19 +267,13 @@ inline ModDestinations EvaluateModMatrix(const ModSlot* slots,
                     pitch += amount;
                     break;
                 case DEST_OSC1_PITCH:
-                    oscillator_pitch[0] += amount;
-                    break;
-                case DEST_OSC2_PITCH:
-                    oscillator_pitch[1] += amount;
+                    oscillator_pitch += amount;
                     break;
                 case DEST_RESONANCE:
                     resonance += amount;
                     break;
                 case DEST_PAN:
                     pan += amount;
-                    break;
-                case DEST_OSC_MIX:
-                    oscillator_mix += amount;
                     break;
                 case DEST_LFO1_RATE:
                     lfo_rate[0] += amount;
@@ -311,19 +302,14 @@ inline ModDestinations EvaluateModMatrix(const ModSlot* slots,
     out.pitch_mul = scale(1, (pitch * kModPitchSemitones) / 12.0f);
     // Reuse the common pitch range; inactive or cancelling routes retain
     // identity without evaluating another exponential.
-    for (uint8_t i = 0; i < 2; ++i) {
-        out.oscillator_pitch_mul[i] =
-            scale(static_cast<uint8_t>(2 + i), (oscillator_pitch[i] * kModPitchSemitones) / 12.0f);
-    }
+    out.oscillator_pitch_mul = scale(2, (oscillator_pitch * kModPitchSemitones) / 12.0f);
     out.pan_offset = pan < -1.0f ? -1.0f : (pan > 1.0f ? 1.0f : pan);
     // Full signed depth spans the normalized resonance range. Sum routes
     // before clamping; the voice adds this to its own (possibly locked) base.
     out.resonance_offset = resonance < -1.f ? -1.f : (resonance > 1.f ? 1.f : resonance);
-    out.oscillator_mix_offset =
-        oscillator_mix < -1.f ? -1.f : (oscillator_mix > 1.f ? 1.f : oscillator_mix);
     for (uint8_t i = 0; i < 2; ++i) {
         const float amount = lfo_rate[i] < -1.f ? -1.f : (lfo_rate[i] > 1.f ? 1.f : lfo_rate[i]);
-        out.lfo_rate_mul[i] = scale(static_cast<uint8_t>(4 + i), amount * 4.f);
+        out.lfo_rate_mul[i] = scale(static_cast<uint8_t>(3 + i), amount * 4.f);
     }
     return out;
 }

@@ -3,21 +3,24 @@
 #include "components/ui_name_sheet.h"
 #include "components/ui_value_tile.h"
 #include "key_map_model.h"
+#include "map_assignment_model.h"
 #include "spi_protocol/protocol.h"
 #include "ui_page.h"
 
 namespace wavex_ui {
 class UIPadMapPage : public UIPage {
    public:
-    explicit UIPadMapPage(bool keyboard = false, uint8_t oscillator = 0, uint16_t assign_sample = 0)
-        : keyboard_(keyboard),
-          oscillator_(oscillator < 2 ? oscillator : 0),
-          assign_sample_(assign_sample) {}
+    explicit UIPadMapPage(bool keyboard = false,
+                          uint16_t assign_sample = 0,
+                          bool follow_mode = false)
+        : keyboard_(keyboard), assign_sample_(assign_sample), follow_mode_(follow_mode) {}
     const char* name() const override { return keyboard_ ? "Key Map" : "Pad Map"; }
     const char* contextLine() const override { return context_; }
     void onEnter(lv_obj_t* parent) override;
     void onExit() override;
     void onTrackChanged() override;
+    // Back (key or icon) waits for an in-flight sample assignment.
+    bool canLeave() override { return !pending_id_ && !assignments_.Active(); }
     void onInput(const InputEvent& event) override;
     std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override;
     std::array<Softkey, NUM_SOFTKEYS> getShiftedSoftkeys() override;
@@ -29,20 +32,19 @@ class UIPadMapPage : public UIPage {
     void renderZoneMap();
     void adjustKey(uint8_t field, int delta);
     void applyKeys();
-    bool sendKey(WaveX::Protocol::InstKeyMapOpMessage request);
+    bool sendKey(WaveX::Protocol::VoiceKeyMapOpMessage request);
     bool keyDirty() const { return keyboard_ && key_model_.Dirty(); }
     uint8_t newOp() const {
-        return keyboard_ ? WaveX::Protocol::INST_OP_NEW_KEYBOARD : WaveX::Protocol::INST_OP_NEW;
+        return keyboard_ ? WaveX::Protocol::VOICE_OP_NEW_KEYBOARD : WaveX::Protocol::VOICE_OP_NEW;
     }
     uint16_t selectedSample() const {
         return keyboard_ ? key_model_.Draft().sample_id : map_.pads[selected_].sample_id;
     }
-    const bool keyboard_;
-    const uint8_t oscillator_;
+    bool keyboard_;
     const uint16_t assign_sample_;
     KeyMapModel key_model_;
     ValueTile key_tiles_[5]{};
-    enum class View { Pads, Names, Samples, ConfirmNew };
+    enum class View { Pads, Names, Samples, ConfirmNew, ConfirmMode, Actions };
 
     /// One grid cell: a pad card (Pad Map) or a zone row (Key Map). `label`
     /// is the pad number / zone chip, `label2` the note name / sample name,
@@ -61,9 +63,10 @@ class UIPadMapPage : public UIPage {
     static void sampleEvent(lv_event_t*);
     static void tick(lv_timer_t*);
     void service();
+    void openProcess();
     void render();
     void read();
-    bool send(WaveX::Protocol::InstOpMessage request);
+    bool send(WaveX::Protocol::VoiceOpMessage request);
     void select(uint8_t pad, bool audition);
     void setPad(uint16_t sample, uint8_t choke);
     void showNames(uint8_t op);
@@ -71,13 +74,29 @@ class UIPadMapPage : public UIPage {
     void showSamples(uint16_t first = 0);
     void closeOverlay();
     void changeSample();
+    void requestMode(bool keyboard);
+    void rebuild(bool keyboard);
+    void startAssignments();
+    void serviceAssignments();
+    void chooseSample(uint16_t sample);
+    MapAssignmentModel assignments_;
+    bool multiple_ = false, spread_keys_ = true, follow_mode_ = false, mode_pending_ = false;
+    lv_obj_t* picker_hint_ = nullptr;
     bool editable() const;
+    void bindVoice();
+    bool cursorMoved() const;
+    bool canCreate() const;
+    void finishNew(const WaveX::Protocol::VoiceZoneSyncMessage& created);
+    const char* withHint(const char* message) const;
+    uint8_t voice_slot_ = 0xFF;  ///< cursor Voice the models were Reset to
+    uint32_t voice_id_ = 0;
+    bool new_pending_ = false;  ///< a Track-addressed New awaits the reply naming the new Voice
     Cell pads_[16]{}, choices_[8]{};
 
     // Pad Map inspector (right, 420 px).
     lv_obj_t* inspector_ = nullptr;
     lv_obj_t* pad_heading_ = nullptr;  ///< "Pad NN"
-    lv_obj_t* pad_note_ = nullptr;     ///< "C4 / note 60"
+    lv_obj_t* pad_note_ = nullptr;     ///< "C2 / note 36"
     lv_obj_t* sample_name_ = nullptr;  ///< SAMPLE row value
     lv_obj_t* sample_change_ = nullptr;
     Stepper choke_stepper_{};
@@ -95,7 +114,7 @@ class UIPadMapPage : public UIPage {
     NameSheet name_sheet_{};
     lv_obj_t* hint_ = nullptr;  ///< the one status/hint line above the softkeys
     lv_timer_t* timer_ = nullptr;
-    WaveX::Protocol::InstZoneSyncMessage map_{};
+    WaveX::Protocol::VoiceZoneSyncMessage map_{};
     View view_ = View::Pads;
     uint8_t selected_ = 0, name_op_ = 0;
     bool save_with_samples_ = false;
@@ -106,5 +125,6 @@ class UIPadMapPage : public UIPage {
 };
 std::shared_ptr<UIPage> createRecordedSampleMap(bool keyboard, uint16_t sample);
 std::shared_ptr<UIPage> createPadMapPage();
-std::shared_ptr<UIPage> createKeyMapPage(uint8_t oscillator = 0);
+std::shared_ptr<UIPage> createSampleMapPage();
+std::shared_ptr<UIPage> createKeyMapPage();
 }  // namespace wavex_ui

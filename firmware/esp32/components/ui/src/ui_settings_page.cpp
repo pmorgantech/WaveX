@@ -250,9 +250,9 @@ void UISettingsPage::onEnter(lv_obj_t* parent) {
     lv_obj_set_scrollbar_mode(list_, LV_SCROLLBAR_MODE_AUTO);
 
     // Reserve the bottom UI_HINT_HEIGHT strip for the hint line rather than
-    // letting the grid scroll under it. Every Settings tab is hosted through
-    // UITabHostPage/TabBar::Header now, which gives the page the full fixed
-    // 1280x637 content area (the tab bar itself lives in the header), so this
+    // letting the grid scroll under it. Every System tab is hosted through
+    // UITabHostPage, which gives the page the full fixed
+    // 1280x637 content area (the tab strip itself lives in the header), so this
     // is a known constant rather than something to measure - reading
     // root_'s own height back here used to return the pre-tabview-layout
     // size on real hardware (root_'s lv_pct(100) had not yet resolved
@@ -325,8 +325,6 @@ void UISettingsPage::onInput(const InputEvent& evt) {
 
 std::array<Softkey, NUM_SOFTKEYS> UISettingsPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
-
-    keys[0] = {"Back", []() { UINavigator::instance().pop(); }};
 
     // A disabled key with a reason beats a key that toggles a mode nothing
     // responds to - read-only pages (System, Storage) have nothing to edit.

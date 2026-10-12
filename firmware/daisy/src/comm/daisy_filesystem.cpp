@@ -28,7 +28,7 @@
 
 #include "browse_response_outbox.hpp"
 #include "wav/wav_header_parser.hpp"
-#include "wxi/tag_scan.hpp"
+#include "wxv/tag_scan.hpp"
 
 // Hardware instance (shared with UART link) - accessed via WaveX::Comm::s_hw
 
@@ -55,7 +55,7 @@ static struct {
     bool active = false, started = false;
     size_t cursor = 0, kept = 0, start = 0;
     uint8_t max_entries = 20, mask = 0;
-    WaveX::Wxi::TagScan scan;
+    WaveX::Wxv::TagScan scan;
 } s_tag_filter;
 static WaveX::Comm::BrowseResponseOutbox s_browse_response;
 static uint32_t s_browse_request_id = 0;
@@ -314,7 +314,7 @@ void ProcessBrowseRequest(const char* path,
                  total,
                  0,
                  s_current_file_count,
-                 BrowseTagMask(filter) ? BrowseFilter::Instruments : filter))
+                 BrowseTagMask(filter) ? BrowseFilter::Voices : filter))
         return;
     if (BrowseTagMask(filter)) {
         s_tag_filter.active = true;
@@ -409,7 +409,7 @@ void PumpBrowseResponse() {
             if (entry.is_dir) {
                 s_current_file_entries[job.kept++] = entry;
                 ++job.cursor;
-            } else if (!Protocol::BrowseExtensionEquals(entry.name, ".wxi")) {
+            } else if (!Protocol::BrowseExtensionEquals(entry.name, ".wxv")) {
                 ++job.cursor;  // SFZ has no WaveX tag metadata; available under All.
             } else {
                 // No file handle survives a main-loop pass: format/unmount and

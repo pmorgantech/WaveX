@@ -29,7 +29,7 @@ void label(lv_obj_t* object, const char* text) {
 const char* errorText(uint8_t error) {
     switch (error) {
         case SEQ_FILE_OK:
-            return "Done. Your Track instruments and tempo are unchanged.";
+            return "Done. Your Track voices and tempo are unchanged.";
         case SEQ_FILE_BUSY:
             return "Another pattern operation is busy. Try again when it finishes.";
         case SEQ_FILE_BAD_NAME:
@@ -84,7 +84,7 @@ void UIPatternFilesPage::onEnter(lv_obj_t* parent) {
     std::snprintf(message_,
                   sizeof(message_),
                   "Save/load in wavex/patterns. File operations stop the streaming preview; Track "
-                  "voices continue.");
+                  "notes continue.");
     alive_ = inter_mcu_backend_link_alive();
     read();
     timer_ = lv_timer_create(tick, 100, this);
@@ -274,7 +274,6 @@ std::array<Softkey, NUM_SOFTKEYS> UIPatternFilesPage::getSoftkeys() {
         keys[0] = {"Cancel", [this] { cancel(); }};
         keys[1] = {"Confirm", [this] { send(confirm_); }, ready(), "Waiting for the audio engine"};
     } else {
-        keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
         keys[1] = {"Save copy",
                    [this] { choose(SEQ_FILE_SAVE_COPY); },
                    ready(),

@@ -57,23 +57,23 @@ void PumpSampleLoad();
 bool SampleLoadBusy();
 void GetSampleMemStatus(WaveX::Protocol::SampleMemStatusMessage& out);
 
-// SFZ v1 boot importer. Parses and loads one resident instrument into `slot`
+// SFZ v1 boot importer. Parses and loads one resident voice into `slot`
 // from the main loop before StartAudio(); false is non-fatal (missing/invalid
 // file, unsupported WAV, or RAM budget refusal). Runtime rebinding and UI are
 // deliberately outside the narrow first slice.
-bool LoadSfzInstrument(const char* path, uint8_t slot);
+bool LoadSfzVoice(const char* path, uint8_t slot);
 void OnTrackStateRequest(const WaveX::Protocol::TrackStateRequest& request);
 void OnAllocationOp(const WaveX::Protocol::AllocationOpMessage& request);
-void OnEditOp(const WaveX::Protocol::InstEditOpMessage& request);
+void OnEditOp(const WaveX::Protocol::VoiceEditOpMessage& request);
 void OnGlobalLfoOp(const WaveX::Protocol::GlobalLfoOpMessage&);
-void OnArpOp(const WaveX::Protocol::InstArpOpMessage& request);
-void OnLfoOp(const WaveX::Protocol::InstLfoOpMessage& request);
-void OnModOp(const WaveX::Protocol::InstModOpMessage& request);
-void OnOscOp(const WaveX::Protocol::InstOscOpMessage& request);
-void OnKeyMapOp(const WaveX::Protocol::InstKeyMapOpMessage& request);
-void OnPadSoundOp(const WaveX::Protocol::InstPadSoundOpMessage& request);
-void OnInstrumentOp(const WaveX::Protocol::InstOpMessage& request);
-void PumpInstrumentLoad();
+void OnArpOp(const WaveX::Protocol::VoiceArpOpMessage& request);
+void OnLfoOp(const WaveX::Protocol::VoiceLfoOpMessage& request);
+void OnModOp(const WaveX::Protocol::VoiceModOpMessage& request);
+void OnOscOp(const WaveX::Protocol::VoiceOscOpMessage& request);
+void OnKeyMapOp(const WaveX::Protocol::VoiceKeyMapOpMessage& request);
+void OnPadSoundOp(const WaveX::Protocol::VoicePadSoundOpMessage& request);
+void OnVoiceOp(const WaveX::Protocol::VoiceOpMessage& request);
+void PumpVoiceLoad();
 
 // Meter helpers
 void GetMeters(BlockMeters& out);
@@ -113,7 +113,7 @@ void SetLoopGapMs(uint16_t gap_ms);
 
 // Which loaded sample plays on `slot` (0..15, MSG_NOTE_ON's channel & 0x0F -
 // param-locks-and-modulation.md's slot numbering). Binds it as a one-zone
-// Instrument in SfzLoader's bank (SfzLoader::BindSample) - the same
+// Voice in SfzLoader's bank (SfzLoader::BindSample) - the same
 // resolution path an .sfz import uses, so there is no separate bare-sample
 // note path any more (roadmap Phase 2.5 item 1). sample_id 0 clears that
 // slot's binding, so its note-on drops rather than falling back to any other
@@ -124,7 +124,7 @@ uint16_t SelectedSample(uint8_t slot);
 
 // Queues backend-authoritative state for one Track (0..15), or every Track
 // when `track` is 0xFF. The result covers both a bare selected sample and an
-// imported SFZ Instrument, which the ESP32 cannot derive from sample metadata.
+// imported SFZ Voice, which the ESP32 cannot derive from sample metadata.
 // Queues rather than sends: PumpTrackBinding does the sending.
 void PushTrackBinding(uint8_t track);
 // One window of the Sample Pool (MSG_SAMPLE_META_PAGE_REQ -> _PAGE): built
@@ -246,9 +246,14 @@ struct BankJobMetrics {
 BankJobMetrics DebugBankJobMetrics();
 #endif
 void OnMidiProgram(const WaveX::Protocol::MidiProgramMessage&);
-void OnBankSlotOp(const WaveX::Protocol::BankSlotOpMessage&);
+void OnBankImport(const WaveX::Protocol::BankImportMessage&);
+void OnBankExport(const WaveX::Protocol::BankExportMessage&);
 void OnBankOp(const WaveX::Protocol::BankOpMessage&);
-void OnBankMapOp(const Protocol::BankMapOpMessage&);
+void OnPoolOp(const WaveX::Protocol::PoolOpMessage&);
+void OnPoolPageReq(const WaveX::Protocol::PoolPageReqMessage&);
+void OnPresetOp(const WaveX::Protocol::PresetOpMessage&);
+void OnPresetPageReq(const WaveX::Protocol::PresetPageReqMessage&);
+void OnPresetEditOp(const WaveX::Protocol::PresetEditOpMessage&);
 void OnSeqSlotEdit(const WaveX::Protocol::SeqSlotEditMessage&);
 void OnSeqNotesRequest(const WaveX::Protocol::SeqPatternRequestMessage&);
 void OnSeqSlotPageRequest(const WaveX::Protocol::SeqPatternRequestMessage&);
@@ -282,6 +287,18 @@ void OnMidiCc(const WaveX::Protocol::MidiCcMessage& m);
 // publishes itself.
 void DebugTrackBinding(uint8_t track, WaveX::Protocol::TrackBindingMessage& out);
 uint8_t DebugActiveVoices();
+// Releases every live key that was pressed and never released; returns how many.
+uint32_t DebugReleaseAllNotes();
+// Bench state the HIL harness otherwise reads through the UI: occupied Voice and
+// Preset slots and whether the recorder holds the pools busy.
+struct DebugSoundState {
+    uint8_t voices = 0;
+    uint8_t presets = 0;
+    bool recorder_busy = false;
+};
+DebugSoundState DebugSounds();
+// Every Track to 0 dB, centred, unmuted; no mute mask, no Solo.
+void DebugResetMixer();
 struct StreamDebugState {
     uint16_t sample_id = 0;
     uint32_t sample_rate = 0;
@@ -301,7 +318,7 @@ struct SampleAllocationStats {
 };
 SampleAllocationStats DebugSampleAllocationStats();
 
-/// A resident sample's card path, for naming it in a saved Instrument.
+/// A resident sample's card path, for naming it in a saved Voice.
 /// False when the id is unknown or the path would not fit, which fails the
 /// save rather than writing an unloadable zone.
 bool SamplePathForId(uint16_t sample_id, char* out, size_t out_len);

@@ -81,6 +81,22 @@ class LiveNoteQueue {
                     return true;
         return false;
     }
+    // Foreground. Releases every press that has no release yet, oldest first, as the
+    // real offs would; returns how many. A press nobody released (a bench run that
+    // died holding a key) shifts the FIFO for that (source, pitch): every later off
+    // would release the dead press and leave the live one sounding.
+    uint32_t ReleaseAllHeld() {
+        uint32_t released = 0;
+        for (uint8_t source = 0; source < 32; ++source)
+            for (uint8_t note = 0; note < 128; ++note) {
+                const auto& key = producer_->keys[source][note];
+                while (key.pressed != key.released) {
+                    Release(source, note);
+                    ++released;
+                }
+            }
+        return released;
+    }
     uint32_t Refused() const { return refused_; }  // foreground diagnostic
 
    private:

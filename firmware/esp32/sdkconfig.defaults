@@ -145,3 +145,15 @@ CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
 
 # Preserve encoder overflow accounting while flash cache is disabled.
 CONFIG_PCNT_ISR_IRAM_SAFE=y
+
+# Keep interrupts serviceable during display cache writebacks. esp_cache_msync()
+# in the cache-to-memory direction runs the whole writeback inside one
+# critical section (interrupts off). The LVGL PPA path syncs every area it
+# draws (components/ui/src/display_manager.cpp), up to the full 1280x720
+# RGB565 buffer, which holds off the UART ISR for longer than the 128-byte RX
+# FIFO lasts at the 4 Mbaud inter-MCU link (64 bytes of margin = 160 us). Each
+# overflow drops the bytes in the FIFO and corrupts the frame in flight, which
+# is how the Voice browser lost its probe reply (voice-preset-roadmap.md,
+# Recorded concerns). 8 KiB chunks keep every masked window to a few tens of us.
+CONFIG_ESP_MM_CACHE_MSYNC_C2M_CHUNKED_OPS=y
+CONFIG_ESP_MM_CACHE_MSYNC_C2M_CHUNKED_OPS_MAX_LEN=0x2000

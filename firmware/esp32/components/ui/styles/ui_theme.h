@@ -157,7 +157,7 @@
 #define UI_SCREEN_WIDTH 1280
 #define UI_SCREEN_HEIGHT 800
 
-#define UI_HEADER_HEIGHT 64     // title, context, meter, CPU, SHIFT chip
+#define UI_HEADER_HEIGHT 64     // title, context, tabs, meter, CPU, BACK and SHIFT chips
 #define UI_SHIFT_RULE_HEIGHT 3  // under the header; shift-coloured when latched
 #define UI_HOTKEY_HEIGHT 96     // softkey bar, including its padding
 
@@ -225,7 +225,7 @@
 #define UI_HEADER_TAB_PAD_X 16        // chip side padding, up to five tabs
 #define UI_HEADER_TAB_PAD_X_DENSE 10  // six or more tabs
 #define UI_HEADER_TAB_DENSE_COUNT 6
-#define UI_HEADER_TAB_MAX 8
+#define UI_HEADER_TAB_MAX 9  // Voice mode's row is the longest
 #define UI_HEADER_PILL_H 40  // status pill (PLAYING, LINK OK, APPLIED)
 #define UI_HEADER_PILL_PAD_X 14
 #define UI_HEADER_CRUMB_MIN_W 80  // below this the context line hides rather than ellipsises
@@ -233,6 +233,21 @@
 #define UI_SHIFT_CHIP_H 40
 #define UI_SHIFT_CHIP_Y ((UI_HEADER_HEIGHT - UI_SHIFT_CHIP_H) / 2)
 #define UI_SHIFT_CHIP_X (UI_SCREEN_WIDTH - UI_MARGIN_X - UI_SHIFT_CHIP_W)
+// Back and Home icons: small touch targets left of the SHIFT chip, Home outboard of Back
+// (Voice/Preset roadmap decisions 18 and 21). The physical BACK key does what Back does;
+// Home is touch only. Narrow chips and a tight gap keep the pair from costing the tab strip
+// more than it can scroll without.
+#define UI_HEADER_ICON_GAP 8
+#define UI_BACK_CHIP_W 52
+#define UI_BACK_CHIP_H UI_SHIFT_CHIP_H
+#define UI_BACK_CHIP_Y UI_SHIFT_CHIP_Y
+#define UI_BACK_CHIP_X (UI_SHIFT_CHIP_X - UI_HEADER_ICON_GAP - UI_BACK_CHIP_W)
+#define UI_HOME_CHIP_W UI_BACK_CHIP_W
+#define UI_HOME_CHIP_H UI_BACK_CHIP_H
+#define UI_HOME_CHIP_Y UI_BACK_CHIP_Y
+#define UI_HOME_CHIP_X (UI_BACK_CHIP_X - UI_HEADER_ICON_GAP - UI_HOME_CHIP_W)
+// Room kept for the Track and Voice cursor chips when the tab strip scrolls.
+#define UI_HEADER_CHIPS_MIN_W 140
 #define UI_HEADER_METER_COUNT 8
 #define UI_HEADER_METER_W 9
 #define UI_HEADER_METER_GAP 3
@@ -240,7 +255,7 @@
 #define UI_HEADER_METERS_W \
     (UI_HEADER_METER_COUNT * UI_HEADER_METER_W + (UI_HEADER_METER_COUNT - 1) * UI_HEADER_METER_GAP)
 #define UI_HEADER_STATUS_X \
-    (UI_SHIFT_CHIP_X - 2 * UI_HEADER_GAP - UI_HEADER_CPU_W - UI_HEADER_METERS_W)
+    (UI_HOME_CHIP_X - 2 * UI_HEADER_GAP - UI_HEADER_CPU_W - UI_HEADER_METERS_W)
 
 void ui_theme_apply_button_style(lv_obj_t* button, bool is_pressed_style);
 void ui_theme_apply_container_style(lv_obj_t* container, bool has_border);

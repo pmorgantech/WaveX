@@ -179,7 +179,6 @@ class UICvCalPage : public UISettingsPage {
 
     std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override {
         std::array<Softkey, NUM_SOFTKEYS> keys{};
-        keys[0] = {"Back", []() { UINavigator::instance().pop(); }};
         keys[1] = {editingValue_ ? "Done" : "Edit", [this]() { toggleEditMode(); }};
         keys[2] = {s_test_active ? "Test:ON" : "Test:off", []() {
                        s_test_active = !s_test_active;

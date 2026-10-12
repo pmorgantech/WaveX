@@ -27,8 +27,8 @@ class ShiftPage : public wavex_ui::UIPage {
    public:
     const char* name() const override { return "Shift test"; }
     const char* contextLine() const override {
-        return "Track 1 / A long Instrument name / Edited / Slot 8 / "
-               "Save a WXI copy from Pad Map / Additional context beyond the meter boundary";
+        return "Track 1 / A long Voice name / Edited / Slot 8 / "
+               "Save a WXV copy from Pad Map / Additional context beyond the meter boundary";
     }
     void onEnter(lv_obj_t* parent) override { root_ = lv_obj_create(parent); }
     void onExit() override {

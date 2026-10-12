@@ -113,6 +113,10 @@ target_compile_definitions(wavex_lfo_math_host PRIVATE
 )
 target_compile_options(wavex_lfo_math_host PRIVATE -w)
 
+# ROM waveform tables, generated at build time (scripts/gen_rom_waveforms.py).
+include(${CMAKE_CURRENT_SOURCE_DIR}/../../shared/cmake/rom_waveforms.cmake)
+wavex_rom_waveform_source(WAVEX_ROM_WAVEFORM_SOURCE)
+
 # Test library with WaveX source files (excluding hardware-dependent code)
 # Only include components that can be tested without full hardware dependencies
 add_library(wavex_test_lib STATIC
@@ -124,6 +128,7 @@ add_library(wavex_test_lib STATIC
     # Note: audio_engine.cpp and other hardware-dependent files excluded for now
     # They require STM32 HAL headers which aren't available in host tests
     ${CMAKE_CURRENT_SOURCE_DIR}/../../shared/uart_protocol/uart_protocol.cpp
+    ${WAVEX_ROM_WAVEFORM_SOURCE}
 )
 
 target_link_libraries(wavex_test_lib PUBLIC wavex_lfo_math_host)
@@ -228,11 +233,11 @@ function(add_wavex_test test_source)
         )
     endif()
 
-    # instrument.hpp is header-only and HAL-free (zone model + resolution over
+    # voice.hpp is header-only and HAL-free (zone model + resolution over
     # voice_manager.hpp's VoiceTriggerParams, no daisy_seed.h include).
-    if(test_name STREQUAL "instrument_test")
+    if(test_name STREQUAL "voice_test")
         target_sources(${test_name} PRIVATE
-            ${CMAKE_CURRENT_SOURCE_DIR}/../src/audio/instrument.hpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../src/audio/voice.hpp
         )
     endif()
 
@@ -253,11 +258,11 @@ function(add_wavex_test test_source)
         )
     endif()
 
-    # instrument_map.hpp is header-only and HAL-free: it maps the shared .wxi
-    # document onto the engine's Instrument and back, no FatFs in sight.
-    if(test_name STREQUAL "instrument_map_test")
+    # voice_map.hpp is header-only and HAL-free: it maps the shared .wxv
+    # document onto the engine's Voice and back, no FatFs in sight.
+    if(test_name STREQUAL "voice_map_test")
         target_sources(${test_name} PRIVATE
-            ${CMAKE_CURRENT_SOURCE_DIR}/../src/audio/instrument_map.hpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../src/audio/voice_map.hpp
         )
     endif()
 
@@ -347,6 +352,8 @@ function(add_wavex_test test_source)
             ${CMAKE_CURRENT_SOURCE_DIR}/../src/storage/recording_save.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/../src/storage/bank_file_job.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/../src/storage/bank_session.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../src/storage/pool_session.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/../src/storage/preset_session.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/../src/storage/project_file_job.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/../src/storage/project_session.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/../src/storage/project_patterns.cpp

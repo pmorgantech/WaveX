@@ -70,7 +70,7 @@ TEST_F(FsBrowseTest, RootDirectoryWithEntries) {
     EXPECT_EQ(2048u, entries[2].size_bytes);
 }
 
-TEST_F(FsBrowseTest, ListsSfzInstrumentsCaseInsensitively) {
+TEST_F(FsBrowseTest, ListsSfzVoicesCaseInsensitively) {
     CreateTestDirectory("/",
                         {MockFileEntry("piano.sfz", false, 900),
                          MockFileEntry("STRINGS.SFZ", false, 1200),
@@ -476,16 +476,15 @@ TEST_F(FsBrowseTest, FiltersBeforePaginationAndKeepsDirectories) {
     CreateTestDirectory("/",
                         {MockFileEntry("Folder", true),
                          MockFileEntry("a.wav", false),
-                         MockFileEntry("b.WXI", false),
+                         MockFileEntry("b.WXV", false),
                          MockFileEntry("c.sfz", false),
                          MockFileEntry("d.wav", false)});
     FileEntry entries[2]{};
     size_t total = 0, written = 0;
-    ASSERT_TRUE(
-        ListDir("/", entries, 2, total, 1, written, WaveX::Protocol::BrowseFilter::Instruments));
+    ASSERT_TRUE(ListDir("/", entries, 2, total, 1, written, WaveX::Protocol::BrowseFilter::Voices));
     EXPECT_EQ(total, 3u);
     ASSERT_EQ(written, 2u);
-    EXPECT_STREQ(entries[0].name, "b.WXI");
+    EXPECT_STREQ(entries[0].name, "b.WXV");
     EXPECT_STREQ(entries[1].name, "c.sfz");
     ASSERT_TRUE(
         ListDir("/", entries, 2, total, 0, written, WaveX::Protocol::BrowseFilter::Samples));

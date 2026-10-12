@@ -16,7 +16,7 @@
 // param-locks-and-modulation.md §3 already lives.
 //
 // HAL-free, allocation-free, no std::function - the sink is a template
-// parameter, same reasoning as instrument.hpp's SampleResolver.
+// parameter, same reasoning as voice.hpp's SampleResolver.
 
 #include <cstdint>
 

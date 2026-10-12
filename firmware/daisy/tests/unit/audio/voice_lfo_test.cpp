@@ -5,9 +5,9 @@
 
 #include <cmath>
 using namespace WaveX::AudioEngine;
-using WaveX::Protocol::InstLfoSettings;
+using WaveX::Protocol::VoiceLfoSettings;
 TEST(VoiceLfo, RetriggerAndFreeRunUseDistinctClockOwnership) {
-    InstLfoSettings s;
+    VoiceLfoSettings s;
     s.wave = 2;
     VoiceLfo gated, free;
     auto beat = VoiceLfo::BeatStep(120, 1000);
@@ -23,7 +23,7 @@ TEST(VoiceLfo, RetriggerAndFreeRunUseDistinctClockOwnership) {
     EXPECT_NEAR(free.Value(), later.Value(), 1e-5);
 }
 TEST(VoiceLfo, DelayFadeAdvancesOnlyActiveFrames) {
-    InstLfoSettings s;
+    VoiceLfoSettings s;
     s.wave = 3;
     s.delay_s = .1f;
     s.fade_s = .2f;
@@ -36,7 +36,7 @@ TEST(VoiceLfo, DelayFadeAdvancesOnlyActiveFrames) {
     EXPECT_NEAR(l.Advance(100, beat), 1, 1e-5);
 }
 TEST(VoiceLfo, TempoDivisionsFollowTempoAndPitchFollowOnlyAffectsHz) {
-    InstLfoSettings s;
+    VoiceLfoSettings s;
     s.wave = 2;
     s.sync_div = 3;
     s.pitch_follow = 1;
@@ -57,7 +57,7 @@ TEST(VoiceLfo, TempoDivisionsFollowTempoAndPitchFollowOnlyAffectsHz) {
     EXPECT_NEAR(l.Phase(), .125, 1e-5);
 }
 TEST(VoiceLfo, SampleHoldIsStableWithinCycleAndFreeRunSurvivesFrameClockWrap) {
-    InstLfoSettings s;
+    VoiceLfoSettings s;
     s.wave = 4;
     s.retrigger = 0;
     VoiceLfo a, b;
@@ -74,7 +74,7 @@ TEST(VoiceLfo, SampleHoldIsStableWithinCycleAndFreeRunSurvivesFrameClockWrap) {
     EXPECT_NE(old, b.Value());
 }
 TEST(VoiceLfo, SineReferenceAndUnsupportedSettings) {
-    InstLfoSettings s;
+    VoiceLfoSettings s;
     VoiceLfo l;
     auto beat = VoiceLfo::BeatStep(120, 1000);
     l.Start(s, 1000, 1, 0, 0, beat, 0, 19, 0);
@@ -95,7 +95,7 @@ TEST(VoiceLfo, CmsisSineMatchesTheReferenceWithinInterpolationError) {
 }
 
 TEST(VoiceLfo, EditingDelayFadeUsesActualNoteAgeAndNeverRestartsPhase) {
-    InstLfoSettings s;
+    VoiceLfoSettings s;
     s.wave = 3;
     s.rate_hz = .02f;
     VoiceLfo l;
@@ -124,7 +124,7 @@ TEST(VoiceLfo, EditingDelayFadeUsesActualNoteAgeAndNeverRestartsPhase) {
 
 TEST(VoiceLfo, ExtendedHzRangeAndPitchFollowClampReachAudibleRuntime) {
     for (float rate: {.01f, .1f, 100.f}) {
-        InstLfoSettings s;
+        VoiceLfoSettings s;
         s.rate_hz = rate;
         VoiceLfo l;
         l.Start(s, 48000, 1, 0, 0, 0, 0, 1, 0);
@@ -132,7 +132,7 @@ TEST(VoiceLfo, ExtendedHzRangeAndPitchFollowClampReachAudibleRuntime) {
         l.Advance(frames, 0);
         EXPECT_NEAR(l.Phase(), .25f, .0003f) << rate;
     }
-    InstLfoSettings s;
+    VoiceLfoSettings s;
     s.rate_hz = 100;
     s.pitch_follow = 1;
     VoiceLfo l;
@@ -143,7 +143,7 @@ TEST(VoiceLfo, ExtendedHzRangeAndPitchFollowClampReachAudibleRuntime) {
 TEST(VoiceLfo, ExistingDivisionIdentitiesAndThreeSixteenthsHaveCorrectPeriods) {
     const double beats_per_cycle[] = {0, .25, .5, 1, 2, 4, 8, 16, .75};
     for (uint8_t id = 1; id <= 8; ++id) {
-        InstLfoSettings s;
+        VoiceLfoSettings s;
         s.sync_div = id;
         s.pitch_follow = 1;
         VoiceLfo l;
@@ -154,7 +154,7 @@ TEST(VoiceLfo, ExistingDivisionIdentitiesAndThreeSixteenthsHaveCorrectPeriods) {
     }
 }
 TEST(VoiceLfo, SyncModeEditPreservesHeldPhaseAndUsesCurrentTempo) {
-    InstLfoSettings s;
+    VoiceLfoSettings s;
     s.rate_hz = 100;
     VoiceLfo l;
     l.Start(s, 48000, 1, 0, 0, 0, 0, 1, 0);
@@ -170,7 +170,7 @@ TEST(VoiceLfo, SyncModeEditPreservesHeldPhaseAndUsesCurrentTempo) {
 }
 
 TEST(VoiceLfo, ReusedConfigurationStillRestartsDelayPhaseAndRandomSeed) {
-    InstLfoSettings s;
+    VoiceLfoSettings s;
     s.wave = 4;
     s.delay_s = .01f;
     s.fade_s = .02f;
@@ -197,7 +197,7 @@ TEST(VoiceLfo, ReusedConfigurationStillRestartsDelayPhaseAndRandomSeed) {
 }
 
 TEST(VoiceLfo, UnchangedSettingsReconfigureForSampleRateAndFollowedPitch) {
-    InstLfoSettings s;
+    VoiceLfoSettings s;
     s.wave = 2;
     s.pitch_follow = 1;
     VoiceLfo l;
@@ -220,7 +220,7 @@ TEST(VoiceLfo, UnchangedSettingsReconfigureForSampleRateAndFollowedPitch) {
 }
 
 TEST(VoiceLfo, RateModulationPreservesPhaseAndAgeAndResetsAtAdmission) {
-    InstLfoSettings settings;
+    VoiceLfoSettings settings;
     settings.wave = 2;
     settings.rate_hz = 1;
     VoiceLfo lfo;
@@ -245,7 +245,7 @@ TEST(VoiceLfo, RateModulationPreservesPhaseAndAgeAndResetsAtAdmission) {
     EXPECT_NEAR(lfo.Phase(), .2f, .0001f);
 }
 TEST(VoiceLfo, ModulatedHzIsBoundedAtRuntimeLimits) {
-    InstLfoSettings settings;
+    VoiceLfoSettings settings;
     VoiceLfo lfo;
     const auto beat = VoiceLfo::BeatStep(120, 48000);
     settings.rate_hz = 100;

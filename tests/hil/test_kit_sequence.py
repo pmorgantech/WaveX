@@ -7,6 +7,7 @@ paths. Replaces the bench session; saved source files are never overwritten.
 import time
 
 import pytest
+from test_key_map import load_saved_voice, map_action, open_map
 from test_pattern_files import _back, _files, _new
 from test_project_files import empty_project  # noqa: F401
 from test_sequencer_tracks import (  # noqa: F401
@@ -28,10 +29,8 @@ def test_full_kit_and_pad_pattern_round_trip(
     daisy.wait_state(voices=1)
     preserved = daisy.tracks()[1]
     esp.track(0)
-    esp.open_menu("Instrument")
-    esp.softkey("Pad Map")
-    esp.wait_state(kitready=1)
-    esp.softkey("New kit")
+    open_map(esp, int(esp.state()["track"]), False)
+    map_action(esp, "New kit")
     esp.wait_state(kitview=3)
     esp.softkey("Confirm")
     esp.wait_state(kitview=1)
@@ -46,44 +45,25 @@ def test_full_kit_and_pad_pattern_round_trip(
     for pad in range(1, 17):
         esp.page("PAD", pad)
         esp.wait_state(kitready=1, kitpad=pad)
-        esp.softkey("Assign")
+        esp.softkey("Choose sample")
         esp.wait_state(kitview=2, kitpick0=sequence_samples[0])
         choice = (pad - 1) % 2
         esp.page("CHOOSE", choice + 1)
         esp.wait_state(kitready=1, kitsample=sequence_samples[choice])
         if pad % 2 == 0:
-            esp.softkey("Choke +")
+            esp.page("CHOKE", 1)
             esp.wait_state(kitready=1, kitchoke=1)
     assert daisy.tracks()[1] == preserved
     daisy.wait_state(voices=1)
-    esp.softkey("Save copy")
+    map_action(esp, "Save copy")
     esp.wait_state(kitview=1)
     esp.softkey("Confirm")
     esp.wait_state(kitready=1, kitview=0, kiterror=0, timeout=20)
 
+    load_saved_voice(esp, name, 2)
+    record_property("saved_kit_voice", name)
     esp.track(2)
-    esp.open_menu("Project")
-    esp.softkey("Assign")
-    browser = esp.wait_state(page="Instrument_Browser")
-    # Re-entry can already restore Saved. A redundant touch is asynchronous:
-    # its later refresh would invalidate a selection made from the old list.
-    if browser.get("dir") != "/wavex/instruments":
-        esp.softkey("Saved")
-    esp.wait_state(dir="/wavex/instruments", entries=lambda n: int(n) > 1)
-    selected = esp.select_file(name + ".wxi")
-    record_property("saved_kit_directory_index", selected["index"])
-    esp.wait_state(
-        sel=(name + ".wxi").replace(" ", "_"),
-        sk2="Load",
-        sk2en=1,
-        timeout=15,
-    )
-    esp.softkey("Load")
-    esp.wait_state(picker=1)
-    esp.softkey("Load")
-    esp.wait_state(status="Instrument_loaded", timeout=20)
-    esp.open_menu("Instrument")
-    esp.softkey("Pad Map")
+    open_map(esp, int(esp.state()["track"]), False)
     esp.wait_state(kitready=1, kitname=name.replace(" ", "_"))
     for pad in range(1, 17):
         esp.page("PAD", pad)
@@ -96,7 +76,7 @@ def test_full_kit_and_pad_pattern_round_trip(
     assert daisy.tracks()[1] == preserved
     bindings = daisy.tracks()
 
-    esp.open_menu("Sequencer")
+    esp.open_mode("Sequence", "Steps")
     esp.wait_state(seqready=1)
     _files(esp)
     _new(esp)
@@ -107,11 +87,11 @@ def test_full_kit_and_pad_pattern_round_trip(
     esp.wait_state(seqready=1, seqtempo=12000)
     for step in range(1, 17):
         esp.page("FOCUS", 3, step)
-        esp.wait_state(seqready=1, seqtrack=3)
-        esp.page("NOTE", 59 + step)
-        esp.wait_state(seqready=1, seqnote=59 + step)
-        esp.page("TOGGLE")
-        esp.wait_state(seqready=1, seqbits=(1 << step) - 1)
+        esp.wait_state(seqready=1, seqtrack=3, seqkit=1)
+        esp.page("PAD", step)
+        esp.wait_state(seqready=1, seqpad=step)
+        esp.page("TOGGLE")  # step N holds pad N
+        esp.wait_state(seqready=1, seqpads=1 << (step - 1))
     _files(esp)
     esp.page("NAME", name)
     esp.softkey("Save copy")
@@ -127,7 +107,7 @@ def test_full_kit_and_pad_pattern_round_trip(
     _back(esp)
     for step in range(1, 17):
         esp.page("FOCUS", 3, step)
-        esp.wait_state(seqready=1, seqbits=65535, seqnote=59 + step)
+        esp.wait_state(seqready=1, seqkit=1, seqpads=1 << (step - 1))
     assert daisy.tracks() == bindings
     esp.softkey("Play")
     esp.wait_state(seqplaying=1)
@@ -143,4 +123,4 @@ def test_full_kit_and_pad_pattern_round_trip(
     esp.wait_state(seqplaying=0)
     daisy.wait_state(underruns=0, dropped=0)
     assert daisy.tracks()[1] == preserved
-    esp.home()
+    esp.perform()

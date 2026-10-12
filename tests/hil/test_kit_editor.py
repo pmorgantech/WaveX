@@ -4,6 +4,7 @@ import struct
 import time
 
 import pytest
+from test_key_map import load_saved_voice, map_action, open_map
 from test_sequencer_tracks import (  # noqa: F401
     sequence_samples as sequence_samples_fixture,
 )
@@ -20,10 +21,8 @@ def test_touch_kit_save_reload_preserves_samples_and_other_tracks(
     daisy.note(1, 60)
     daisy.wait_state(voices=1)
     esp.track(0)
-    esp.open_menu("Instrument")
-    esp.softkey("Pad Map")
-    esp.wait_state(page="Pad_Map", kitready=1)
-    esp.softkey("New kit")
+    open_map(esp, int(esp.state()["track"]), False)
+    map_action(esp, "New kit")
     esp.wait_state(kitview=3)
     esp.softkey("Confirm")
     esp.wait_state(kitview=1)
@@ -38,11 +37,11 @@ def test_touch_kit_save_reload_preserves_samples_and_other_tracks(
     )
     assert daisy.state()["voices"] == "1"
     esp.page("PAD", 16)
-    esp.softkey("Assign")
+    esp.softkey("Choose sample")
     esp.wait_state(kitview=2, kitpick0=a)
     esp.page("CHOOSE", 1)
     esp.wait_state(kitready=1, kitpad=16, kitsample=a)
-    esp.softkey("Choke +")
+    esp.page("CHOKE", 1)
     esp.wait_state(kitready=1, kitchoke=1)
     esp.key("SHIFT")
     esp.wait_state(shift=1)
@@ -69,44 +68,26 @@ def test_touch_kit_save_reload_preserves_samples_and_other_tracks(
         soundown=1,
         cutoff=1200,
     )
-    esp.softkey("Back")
-    esp.wait_state(page="Pad_Map", kitready=1, kitpad=16)
-    esp.softkey("Save copy")
+    esp.key("BACK")
+    esp.wait_state(kitready=1, kitpad=16)
+    map_action(esp, "Save copy")
     esp.wait_state(kitview=1)
     esp.softkey("Confirm")
     esp.wait_state(kitready=1, kitview=0, kiterror=0, timeout=10)
-    esp.softkey("Save copy")
+    map_action(esp, "Save copy")
     esp.wait_state(kitview=1)
     esp.softkey("Confirm")
     esp.wait_state(kitready=1, kiterror=9, timeout=10)
     # Recall the saved copy through the actual Instrument Browser.
-    esp.track(2)
-    esp.home()
-    esp.open_menu("Project")
-    esp.softkey("Assign")
-    esp.wait_state(page="Instrument_Browser")
-    esp.softkey("Saved")
-    esp.wait_state(dir="/wavex/instruments", entries=lambda n: int(n) > 1)
-    esp.select_file(name + ".wxi")
-    esp.wait_state(
-        sel=(name + ".wxi").replace(" ", "_"),
-        sk2="Load",
-        sk2en=1,
-        timeout=15,
-    )
     previous_target = daisy.tracks()[2]
-    esp.softkey("Load")
-    esp.wait_state(picker=1, sk0="Cancel")
-    esp.softkey("Cancel")
-    esp.wait_state(picker=0)
-    assert daisy.tracks()[2] == previous_target
-    esp.softkey("Load")
-    esp.wait_state(picker=1, sk0="Cancel")
-    esp.softkey("Load")
-    esp.wait_state(timeout=15, status="Instrument_loaded")
-    esp.home()
-    esp.open_menu("Instrument")
-    esp.softkey("Pad Map")
+    load_saved_voice(esp, name, 2)
+    deadline = time.monotonic() + 15
+    while daisy.tracks()[2] == previous_target:
+        assert time.monotonic() < deadline, daisy.tracks()[2]
+        time.sleep(0.2)
+    esp.track(2)
+    esp.perform()
+    open_map(esp, int(esp.state()["track"]), False)
     esp.wait_state(
         kitready=1,
         kiteditable=1,
@@ -131,39 +112,40 @@ def test_touch_kit_save_reload_preserves_samples_and_other_tracks(
     esp.wait_state(
         soundready=1, soundown=0, cutoff=20000, attack=1, decay=50, sustain=800
     )
-    esp.softkey("Back")
-    esp.wait_state(page="Pad_Map", kitready=1)
+    esp.key("BACK")
+    esp.wait_state(kitready=1)
     esp.page("PAD", 1)
     esp.wait_state(kitsample=0)
     # The selected pad audition reaches its sample end.
     daisy.wait_state(voices=1)
-    esp.home()
+    esp.perform()
 
-    # A kit with only Pad 16 populated must be silent on note 60, then
-    # sequence Pad 16 when the touch grid changes its note to 75.
+    # A kit with only Pad 16 populated must be silent on a Pad 1 step, then
+    # sequence Pad 16 when the pads x steps grid adds that pad to the step.
     for track in range(16):
         daisy.msg(
             0x51,
             struct.pack("<BBBBHh", 4, track, 0, int(track == 2), 0, 0),
         )
     daisy.msg(0x51, struct.pack("<BBBBHh", 10, 2, 0, 0, 0, 0))
-    esp.open_menu("Sequencer")
+    esp.open_mode("Sequence", "Steps")
     esp.page("FOCUS", 3, 1)
-    esp.wait_state(seqready=1, seqbits=0, seqnote=60)
+    esp.wait_state(seqready=1, seqkit=1, seqpads=0)
     esp.page("LENGTH", 4)
     esp.wait_state(seqready=1, seqlen=4)
-    esp.page("TOGGLE")
-    esp.wait_state(seqready=1, seqbits=1)
+    esp.page("TOGGLE")  # Pad 1 on step 1
+    esp.wait_state(seqready=1, seqpads=1)
     esp.softkey("Play")
     esp.wait_state(seqplaying=1)
     time.sleep(0.7)
     assert daisy.state()["voices"] == "1"
-    esp.page("NOTE", 75)
-    esp.wait_state(seqready=1, seqnote=75)
+    esp.page("PAD", 16)
+    esp.page("TOGGLE")  # adds Pad 16 to the step
+    esp.wait_state(seqready=1, seqpads=1 | (1 << 15))
     daisy.wait_state(voices=lambda n: int(n) >= 2)
-    esp.page("NOTE", 60)
-    esp.wait_state(seqready=1, seqnote=60)
+    esp.page("TOGGLE")  # removes it again
+    esp.wait_state(seqready=1, seqpads=1)
     daisy.wait_state(voices=1)
     esp.softkey("Stop")
     esp.wait_state(seqplaying=0)
-    esp.home()
+    esp.perform()

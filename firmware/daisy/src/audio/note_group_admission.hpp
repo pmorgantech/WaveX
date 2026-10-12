@@ -19,6 +19,15 @@ struct Owner {
         return track == other.track && binding == other.binding;
     }
 };
+// Kit pad identity of one note group. `id` is the trigger note plus one inside a
+// kit (drum) Voice, zero otherwise; it is only compared between groups of the
+// same Owner. `steal` is the pad's steal group (0 = the pad alone, 1..8) and
+// `protect` makes the group immune as a victim to every request except a
+// request of the same pad (its own pad limit).
+struct Pad {
+    uint8_t id = 0, steal = 0;
+    bool protect = false;
+};
 struct Group {
     // Unique monotonically increasing admission identity also orders onsets.
     // Zero is reserved. The future owner must drain/reset before ID wrap.
@@ -28,11 +37,14 @@ struct Group {
     uint8_t channels = 0;  // total remaining reservations, including release tails
     // Every remaining layer releases, or will be choked if this request admits.
     bool releasing = false;
+    Pad pad;
 };
 struct Request {
     Owner owner;
     Policy policy;
     uint8_t slots = 0, channels = 0;  // cost of the entire resolved note/hit
+    Pad pad;
+    uint8_t pad_limit = 0;  // 0 = Inherit (no pad cap), else 1..8 groups for this pad
 };
 enum class Result : uint8_t { Accepted, InvalidRequest, InvalidSnapshot, NoCapacity };
 struct Plan {
@@ -45,7 +57,7 @@ struct Plan {
 // Pure bounded planning used by the callback-owned VoiceManager. The caller
 // must plan/commit without changing this snapshot
 // in between. Rejection publishes no victims, slot assignments or choke effects.
-template <size_t Slots = WAVEX_NUM_VOICES, size_t Channels = WAVEX_AUDIO_CHANNEL_BUDGET>
+template <size_t Slots = WAVEX_NUM_VOICE_INSTANCES, size_t Channels = WAVEX_AUDIO_CHANNEL_BUDGET>
 class Admission {
    public:
     static_assert(Slots > 0 && Slots <= 64 && Channels > 0 && Channels <= 64);
@@ -57,7 +69,8 @@ class Admission {
     [[gnu::always_inline]] static inline Plan Build(const Snapshot& groups,
                                                     const Request& request) {
         const auto& policy = request.policy;
-        if (!ValidOwner(request.owner) || policy.limit > 8 ||
+        if (!ValidOwner(request.owner) || policy.limit > 8 || request.pad_limit > 8 ||
+            request.pad.steal > 8 ||
             static_cast<uint8_t>(policy.mode) > static_cast<uint8_t>(PlayMode::Mono) ||
             static_cast<uint8_t>(policy.steal) > static_cast<uint8_t>(StealFrom::Any) ||
             !request.slots || request.channels < request.slots ||
@@ -67,14 +80,15 @@ class Admission {
             return {Result::NoCapacity};
 
         uint64_t occupied = 0;
-        unsigned used_channels = 0, own_groups = 0;
+        unsigned used_channels = 0, own_groups = 0, pad_groups = 0;
+        const auto pad_id = request.pad.id;
         for (size_t i = 0; i < Slots; ++i) {
             const auto& g = groups[i];
             if (!g.slots)
                 continue;
             const auto count = Count(g.slots);
             if (!g.id || !ValidOwner(g.owner) || (g.slots & ~AllSlots()) || (g.slots & occupied) ||
-                g.channels < count || g.channels > 2u * count)
+                g.channels < count || g.channels > 2u * count || g.pad.steal > 8)
                 return {Result::InvalidSnapshot};
             for (size_t j = 0; j < i; ++j)
                 if (groups[j].slots && groups[j].id == g.id)
@@ -82,6 +96,7 @@ class Admission {
             occupied |= g.slots;
             used_channels += g.channels;
             own_groups += g.owner == request.owner;
+            pad_groups += pad_id && g.owner == request.owner && g.pad.id == pad_id;
         }
         if (used_channels > Channels)
             return {Result::InvalidSnapshot};
@@ -94,30 +109,43 @@ class Admission {
             occupied &= ~g.slots;
             used_channels -= g.channels;
             own_groups -= g.owner == request.owner;
+            pad_groups -= pad_id && g.owner == request.owner && g.pad.id == pad_id;
         };
         const unsigned cap = policy.mode == PlayMode::Mono ? 1 : policy.limit;
-        // Local caps apply even with spare global channels. Foreign victims
-        // cannot satisfy a cap on this Track binding.
-        for (size_t n = 0; cap && own_groups >= cap && n < Slots; ++n) {
-            const auto victim = Best(groups, plan.victims, request.owner, true);
-            if (victim == Slots)
-                return {Result::NoCapacity};
-            retire(victim);
-        }
-        for (size_t n = 0; n < Slots && (Count(occupied) + request.slots > Slots ||
-                                         used_channels + request.channels > Channels);
-             ++n) {
+        const unsigned pad_cap = pad_id ? request.pad_limit : 0;
+        // One loop applies the admission order: (1) the pad's own cap, (2) the
+        // Voice/Kit cap, then (3) free capacity and (4) global pressure. Each
+        // later condition can only be cleared by retiring, so this equals
+        // running the steps in sequence. Caps apply even with spare global
+        // capacity; foreign victims cannot satisfy them.
+        for (size_t n = 0; n < Slots; ++n) {
+            const bool pad_over = pad_cap && pad_groups >= pad_cap;
+            const bool cap_over = cap && own_groups >= cap;
+            const bool pressure = Count(occupied) + request.slots > Slots ||
+                                  used_channels + request.channels > Channels;
+            if (!pad_over && !cap_over && !pressure)
+                break;
+            // One search site keeps the inlined planner small: pass 0 looks
+            // in the permitted scope; Own first then widens in pass 1.
             size_t victim = Slots;
-            if (policy.steal != StealFrom::Any)
-                victim = Best(groups, plan.victims, request.owner, true);
-            if (victim == Slots && policy.steal != StealFrom::OwnOnly)
-                victim = Best(groups, plan.victims, request.owner, false);
+            const bool local = pad_over || cap_over;
+            for (unsigned pass = 0; pass < 2 && victim == Slots; ++pass) {
+                if (pass && (local || policy.steal != StealFrom::OwnFirst))
+                    break;
+                victim = Best(groups,
+                              plan.victims,
+                              request.owner,
+                              local || (!pass && policy.steal != StealFrom::Any),
+                              pad_over ? 0 : request.pad.steal,
+                              pad_over ? pad_id : 0);
+            }
             if (victim == Slots)
                 return {Result::NoCapacity};
             retire(victim);
         }
         if (Count(occupied) + request.slots > Slots ||
-            used_channels + request.channels > Channels || (cap && own_groups >= cap))
+            used_channels + request.channels > Channels || (cap && own_groups >= cap) ||
+            (pad_cap && pad_groups >= pad_cap))
             return {Result::NoCapacity};
 
         unsigned assigned = 0;
@@ -153,16 +181,32 @@ class Admission {
             ++count;  // at most Slots iterations for a validated snapshot
         return count;
     }
+    // Victim ranking: same steal group (own groups only), then releasing, then
+    // oldest. Protected groups are never chosen unless `pad` names the
+    // requester's own pad, which restricts candidates to that pad's groups.
     [[gnu::always_inline]] static inline size_t Best(const Snapshot& groups,
                                                      uint64_t victims,
                                                      Owner owner,
-                                                     bool own_only) {
+                                                     bool own_only,
+                                                     uint8_t steal,
+                                                     uint8_t pad) {
         size_t best = Slots;
+        bool best_steal = false;
         for (size_t i = 0; i < Slots; ++i) {
             const auto& g = groups[i];
-            if (!g.slots || (victims & (uint64_t{1} << i)) || (own_only && !(g.owner == owner)))
+            const bool own = g.owner == owner;
+            if (!g.slots || (victims & (uint64_t{1} << i)) || (own_only && !own) ||
+                (pad ? !(own && g.pad.id == pad) : g.pad.protect))
                 continue;
-            if (best == Slots || (g.releasing && !groups[best].releasing) ||
+            const bool same_steal = steal && own && g.pad.steal == steal;
+            if (best == Slots || (same_steal && !best_steal)) {
+                best = i;
+                best_steal = same_steal;
+                continue;
+            }
+            if (same_steal != best_steal)
+                continue;
+            if ((g.releasing && !groups[best].releasing) ||
                 (g.releasing == groups[best].releasing && g.id < groups[best].id))
                 best = i;
         }

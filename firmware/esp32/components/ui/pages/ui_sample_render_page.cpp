@@ -88,7 +88,6 @@ class SampleRenderPage : public UIPage {
     std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override {
         std::array<Softkey, NUM_SOFTKEYS> keys{};
         const bool ready = alive_ && !pending_;
-        keys[0] = {"Back", [] { UINavigator::instance().pop(); }};
         keys[1] = {"A: Source",
                    [this] { audition(source_); },
                    ready && source_valid_,
@@ -215,7 +214,7 @@ class SampleRenderPage : public UIPage {
                 pending_ = 0;
                 std::snprintf(text,
                               sizeof(text),
-                              "Review load failed: %s. Check the file in Browse.",
+                              "Review load failed: %s. Check the file in Samples > Card.",
                               sampleLoadFailureText(reply.status.frames_played));
                 message(text);
             } else {

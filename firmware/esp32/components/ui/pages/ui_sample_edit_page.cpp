@@ -13,6 +13,7 @@
 #include "ui/ui_sample_manager_page.h"
 #include "ui_theme.h"
 
+#include "audio/rom_waveforms.hpp"
 #include "audio/sample_loop.hpp"
 #include <algorithm>
 #include <cstdio>
@@ -44,7 +45,7 @@ constexpr uint32_t kMinLoopFrames = 256;
 constexpr uint32_t kEditSettleMs = 80;
 
 // Longest region fade the page offers. Past a second this stops being a fade
-// on a sample and becomes an envelope, which is the instrument's job.
+// on a sample and becomes an envelope, which is the voice's job.
 constexpr uint16_t kMaxFadeMs = 1000;
 
 // Coalescing window for encoder-driven envelope requests. Long enough that a
@@ -62,10 +63,9 @@ constexpr uint32_t kRequestTimeoutMs = 3000;
 // status line that says so is more use than silent traffic.
 constexpr uint8_t kMaxRequestRetries = 3;
 
-// Layout, page-relative. This page is a tab body hosted by UITabHostPage's
-// header-tab form (TabBar::Header, set in ui_main_menu.cpp's createSampleGroup()),
-// so unlike the pre-v2 layout it gets the FULL content area - no in-content
-// tab bar to deduct.
+// Layout, page-relative. This page is a tab hosted by UITabHostPage (Sample mode's Edit
+// tab, ui_modes.cpp), so unlike the pre-v2 layout it gets the FULL content area - no
+// in-content tab bar to deduct.
 //
 // Design turn 2e: a taller waveform across the top, four parameter cards on a
 // fixed pitch under it, a bottom row of LOOP / CHANNEL / info, then the
@@ -518,7 +518,6 @@ void UISampleEditPage::onInput(const InputEvent& evt) {
 
 std::array<Softkey, NUM_SOFTKEYS> UISampleEditPage::getSoftkeys() {
     std::array<Softkey, NUM_SOFTKEYS> keys{};
-    keys[0] = {"Back", []() { UINavigator::instance().pop(); }};
     // Toggles to Stop while playing, matching the sample browser. Two keys for
     // one mutually-exclusive action would waste a slot on a row that is
     // already short.
@@ -564,13 +563,16 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleEditPage::getShiftedSoftkeys() {
             params_dirty_ = true;
             sendEdit();
         }};
+    // A ROM waveform (Stage 8b) has no card file to overwrite: Save is refused
+    // for it, Save As (a copy on the card) stays available.
+    const bool rom_sample = WaveX::Audio::RomWaveforms::IsRomPath(sample_name_);
     keys[3] = {"Save",
                [this] {
                    if (sampleAvailable())
                        UINavigator::instance().push(createSampleFilePage(currentSampleId(), false));
                },
-               has_sample_,
-               "Select a sample",
+               has_sample_ && !rom_sample,
+               rom_sample ? "ROM waveform is read-only. Use Save As." : "Select a sample",
                false,
                SoftkeyRole::Primary};
     keys[4] = {"Save As",
@@ -627,7 +629,8 @@ void UISampleEditPage::toggleAudition() {
         if (seam_pending_)
             return;
         // The Pool owns the sample and its edits. Audition streams its card
-        // file through the dedicated preview path; it never claims a Track.
+        // file (a `rom:` sample, its resident table) through the dedicated
+        // preview path; it never claims a Track.
         sendEdit();
         if (inter_mcu_send_sample_audition(currentSampleId()) == ESP_OK) {
             auditioning_ = true;

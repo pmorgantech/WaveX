@@ -5,6 +5,7 @@
 #include "fatfs_mock.h"
 
 #include "audio/mu_law.hpp"
+#include "audio/rom_samples.hpp"
 #include <cstdlib>
 
 namespace {
@@ -626,5 +627,53 @@ TEST_F(SampleFileJobTest, ChangedWavAndMalformedSidecarAreRejected) {
     ++geometry.sample.sample_rate;
     Begin(SAMPLE_FILE_SAVE, 2);
     EXPECT_EQ(Complete(), SAMPLE_FILE_CHANGED);
+}
+// Stage 8b: a ROM waveform is read-only. Save, every render and an unknown spelling are
+// refused; Save As copies the table to the card as an ordinary WAV plus sidecar.
+TEST_F(SampleFileJobTest, RomWaveformIsReadOnlyButSaveAsCopiesItToTheCard) {
+    namespace Rom = WaveX::Audio::RomWaveforms;
+    const auto rom = AudioEngine::RomSamples::Document().sample;
+    SampleFileOpMessage request;
+    request.request_id = 70;
+    request.sample_id = 1234;
+    std::strcpy(request.name, "Saw copy");
+    for (const uint8_t op: {SAMPLE_FILE_SAVE,
+                            SAMPLE_FILE_RENDER_TRIM,
+                            SAMPLE_FILE_RENDER_GAIN,
+                            SAMPLE_FILE_RENDER_NORMALIZE,
+                            SAMPLE_FILE_RENDER_LOOP}) {
+        request.op = op;
+        EXPECT_FALSE(job.Begin(request, "rom:/saw/o4", rom)) << int(op);
+        EXPECT_EQ(job.Error(), SAMPLE_FILE_BAD_SAMPLE) << int(op);
+    }
+    request.op = SAMPLE_FILE_COPY;
+    request.reserved = SAMPLE_FILE_FLAG_REVERSE;
+    EXPECT_FALSE(job.Begin(request, "rom:/saw/o4", rom));
+    request.reserved = 0;
+    EXPECT_FALSE(job.Begin(request, "rom:/saw/o99", rom));
+    EXPECT_EQ(job.Error(), SAMPLE_FILE_BAD_SAMPLE);
+    ASSERT_TRUE(job.Begin(request, "rom:/saw/o4", rom));
+    EXPECT_TRUE(job.RomSource());
+    ASSERT_EQ(Complete(), SAMPLE_FILE_OK);
+    auto& fs = MockFatFS::Instance();
+    const auto* wave = fs.GetFile("0:/wavex/samples/Saw copy.wav");
+    ASSERT_NE(wave, nullptr);
+    ASSERT_EQ(wave->size(), 44u + Rom::kTableBytes);
+    EXPECT_EQ(std::memcmp(wave->data(), "RIFF", 4), 0);
+    EXPECT_EQ(
+        std::memcmp(
+            wave->data() + 44, Rom::Table(Rom::TableIndex(Rom::Wave::Saw, 4)), Rom::kTableBytes),
+        0);
+    EXPECT_NE(fs.GetFile("0:/wavex/samples/Saw copy.wav.wxs"), nullptr);
+    SampleFile::Document copy;
+    ASSERT_TRUE(Storage::ProbeSampleFile("0:/wavex/samples/Saw copy.wav", copy));
+    EXPECT_EQ(copy.sample.sample_rate, Rom::kSampleRateHz);
+    EXPECT_EQ(copy.sample.total_frames, Rom::kTableFrames);
+    EXPECT_EQ(copy.sample.channels, 1);
+    EXPECT_EQ(copy.sample.bits_per_sample, 16);
+    // A name already on the card is never overwritten.
+    request.request_id = 71;
+    ASSERT_TRUE(job.Begin(request, "rom:/saw/o4", rom));
+    EXPECT_EQ(Complete(), SAMPLE_FILE_EXISTS);
 }
 }  // namespace

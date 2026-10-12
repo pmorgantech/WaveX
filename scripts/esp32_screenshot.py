@@ -18,6 +18,7 @@ Usage:
 
 import argparse
 import base64
+import binascii
 import os
 import re
 import struct
@@ -35,6 +36,8 @@ BEGIN_RE = re.compile(
 )
 END_RE = re.compile(rb"=== WAVEX SCREENSHOT END crc=([0-9a-f]{8}) ===")
 ERROR_RE = re.compile(rb"=== WAVEX SCREENSHOT ERROR (\S+) ===")
+# The console is shared with normal, uncoloured ESP-IDF log records.
+IDF_LOG_RE = re.compile(rb"[EWIDV] \([0-9]+\) [^:\s]+: [^\r\n]*")
 
 
 def write_png(path, w, h, rgb):
@@ -103,18 +106,25 @@ def harvest(read_line, timeout_s):
         if line is None:
             time.sleep(0.05)
             continue
-        err = ERROR_RE.search(line)
+        line = line.rstrip(b"\r\n")
+        err = ERROR_RE.fullmatch(line)
         if err:
             name = err.group(1).decode()
             sys.exit(f"firmware reported screenshot error: {name}")
+        begin = BEGIN_RE.fullmatch(line)
         if header is None:
-            m = BEGIN_RE.search(line)
-            if m:
-                header = (int(m.group(1)), int(m.group(2)), int(m.group(3)))
+            if begin:
+                header = tuple(int(value) for value in begin.groups())
+                b64_limit = 4 * ((header[2] + 2) // 3)
             continue
-        m = END_RE.search(line)
+        if begin:
+            sys.exit("nested screenshot BEGIN before END")
+        m = END_RE.fullmatch(line)
         if m:
-            rle = base64.b64decode(bytes(b64), validate=False)
+            try:
+                rle = base64.b64decode(bytes(b64), validate=True)
+            except binascii.Error as exc:
+                sys.exit(f"invalid screenshot base64: {exc}")
             w, h, rle_len = header
             if len(rle) != rle_len:
                 sys.exit(f"length mismatch: got {len(rle)}, want {rle_len}")
@@ -123,7 +133,13 @@ def harvest(read_line, timeout_s):
             if crc != want:
                 sys.exit(f"crc mismatch: got {crc:08x}, want {want:08x}")
             return w, h, rle
-        b64 += line.strip()
+        # Logs may land between base64 lines while the dump task yields.
+        # Discard only complete log records; damaged payload must still fail.
+        if IDF_LOG_RE.fullmatch(line):
+            continue
+        if len(b64) + len(line) > b64_limit:
+            sys.exit("screenshot base64 exceeds declared length")
+        b64 += line
     sys.exit(
         "timed out waiting for screenshot dump (is this a debug build, "
         "and is the firmware running?)"

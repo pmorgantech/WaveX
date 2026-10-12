@@ -25,6 +25,9 @@ class SampleFileJob {
     bool Busy() const { return phase_ != Phase::Idle; }
     uint8_t Error() const { return error_; }
     bool CardIoFailed() const { return card_io_failed_; }
+    /// Stage 8b: a `rom:` source is a flash table. It can only be copied to the
+    /// card (Save As); it has no file to overwrite or render from.
+    bool RomSource() const { return rom_; }
     uint8_t Progress() const;
     uint32_t MaxStepCycles() const { return max_step_cycles_; }
     uint32_t BudgetOverruns() const { return budget_overruns_; }
@@ -38,6 +41,7 @@ class SampleFileJob {
     enum class Phase { Idle, Probe, Prepare, ScanPeak, OpenOutput, Copy, WriteSidecar, Publish };
     void Finish(uint8_t error);
     bool BlendLoop(uint32_t bytes);
+    void ReadRomImage(uint32_t offset, uint8_t* out, uint32_t bytes) const;
     static bool Write(void*, const void*, size_t);
     FIL input_{}, output_{};  // AXI SRAM, never place this object on the device stack
     alignas(32) uint8_t block_[4096]{};
@@ -58,7 +62,7 @@ class SampleFileJob {
     bool copy_ = false, render_ = false, render_trim_ = false, render_gain_ = false;
     bool normalize_ = false, render_fades_ = false, reverse_ = false, render_loop_ = false;
     bool eii_prepare_ = false;
-    bool input_open_ = false, output_open_ = false;
+    bool input_open_ = false, output_open_ = false, rom_ = false;
     bool temp_owned_ = false, wave_owned_ = false, sidecar_owned_ = false;
     bool card_io_failed_ = false;
     uint8_t error_ = Protocol::SAMPLE_FILE_OK;

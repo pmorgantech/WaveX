@@ -1,8 +1,8 @@
 #pragma once
 
-// WXCF chunk container (design: docs/features/instrument-model.md §5). One
-// versioned TLV file format shared by every WaveX SD artifact: instruments
-// (.wxi), tunings (.wxt), scenes/mixer project chunks, and eventually
+// WXCF chunk container (design: docs/features/voice-model.md §5). One
+// versioned TLV file format shared by every WaveX SD artifact: voices
+// (.wxv), tunings (.wxt), scenes/mixer project chunks, and eventually
 // patterns (.wxpat) and projects (.wxp); see docs/features/sequencer.md.
 //
 // Wire format (little-endian throughout):
@@ -29,7 +29,7 @@
 //
 // Forward/backward compatibility: a reader that doesn't recognize a
 // chunk_id must call SkipPayload() rather than ReadPayload() so newer
-// files remain loadable by older firmware (instrument-model.md §5).
+// files remain loadable by older firmware (voice-model.md §5).
 // file_version mismatch policy (reject unknown majors) is enforced by the
 // caller using VersionMajor()/VersionMinor() - this class only frames the
 // bytes, it doesn't know which chunk_ids or versions a given file_type's
@@ -115,7 +115,7 @@ class Writer {
 
     // `total_len` is advisory metadata only (not re-verified by Reader) -
     // pass 0 if unknown at header-write time. WXCF files in this codebase
-    // (instruments, tunings, scenes) are small enough that a caller who
+    // (voices, tunings, scenes) are small enough that a caller who
     // wants an accurate total either buffers chunk sizes ahead of time or
     // simply doesn't bother; there is no seek-back-and-patch support here.
     Result WriteHeader(uint16_t file_type, uint16_t file_version, uint32_t total_len) {
@@ -143,8 +143,8 @@ class Writer {
     }
 
     // Streaming variant, for a payload too large to hold in one buffer: an
-    // Instrument's oscillator chunk is 32 Zone records of ~150 B each, which
-    // must not land on the Daisy's stack (wxi.hpp assembles it a record at a
+    // Voice's oscillator chunk is 32 Zone records of ~150 B each, which
+    // must not land on the Daisy's stack (wxv.hpp assembles it a record at a
     // time). BeginChunk() writes the framing for a payload the caller then
     // supplies across any number of WriteData() calls.
     //
@@ -228,7 +228,7 @@ class Reader {
 
     // Discards `len` bytes without requiring a caller-provided buffer -
     // this is what an old reader calls on an unrecognized chunk_id, the
-    // mechanism forward-compatibility depends on (instrument-model.md §5).
+    // mechanism forward-compatibility depends on (voice-model.md §5).
     Result SkipPayload(uint32_t len) {
         uint8_t scratch[64];
         while (len > 0) {
