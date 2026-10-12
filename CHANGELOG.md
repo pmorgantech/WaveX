@@ -489,6 +489,9 @@ versioning and release process.
 
 ### Fixed
 
+- HIL console replies use a 2 ms host log polling interval, reducing per-entry
+  directory-cleanup overhead while retaining acknowledged, sequential commands.
+
 - Track the shared ROM waveform CMake helper required by firmware and host
   builds. A narrow ignore exception preserves this existing build input in
   fresh checkouts; generated waveform tables remain build outputs.

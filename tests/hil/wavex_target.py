@@ -76,7 +76,9 @@ class LogTail:
             chunk = self.fh.readline()
             if not chunk:
                 self._reopen_if_rotated()
-                time.sleep(0.02)
+                # Directory cleanup awaits an acknowledgement per entry. Keep
+                # host polling short without busy-spinning or sending ahead.
+                time.sleep(0.002)
                 continue
             if not chunk.endswith(b"\n"):
                 partial += chunk
@@ -195,8 +197,7 @@ class Target:
                 raise TargetError(
                     f"{self.board}: state never met {conds}; last {last}",
                 )
-            # One STATE round trip is about 20 ms; a 100 ms sleep added about
-            # 50 ms of latency to every wait in the suite.
+            # Bound repeated STATE queries separately from log-tail polling.
             time.sleep(self.POLL_S)
 
     def close(self):

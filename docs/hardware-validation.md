@@ -479,6 +479,31 @@ full HIL checks remain unrun.** Filesystem recovery does not identify or fix
 the software operation that originally damaged the metadata; HV-001k/l and
 the last full-HIL failure count remain open.
 
+**Post-repair board checks (2026-10-12):** Daisy remounted the card at
+STANDARD/25 MHz. Its initial inventory found no malformed entries and no HIL
+artifacts. After ESP32 bridge reset and Daisy OpenOCD reset, the original
+new-Voice and full Pattern probes both passed (**2 passed in 112.83 s**),
+including automatic cleanup. A separate sample-backed Voice and 32-step
+Pattern were then saved under their normal folders. After another two-board
+reset, the Voice reloaded and activated one voice (`underruns=0 dropped=0`),
+and the Pattern retained length 32; both fixtures were removed successfully.
+These are console/state checks, not listening or soak acceptance. The auxiliary
+save script initially used the wrong final Home-navigation verb after saving;
+that host typo was corrected before recall, without repeating either save.
+Firmware images are unchanged. Evidence: `logs/post-recovery-20261012/`,
+including `fresh-boot-storage.{log,xml}`, `boot-save.log`, `boot-recall.log`,
+reset transcripts and image hashes.
+
+The first full-suite attempt was deliberately interrupted after **3 passed,
+1 deselected in 167.31 s**, with no failure, to address host polling overhead.
+A controlled reader-only inventory measured the same 975 entries in 22.18 s
+at the old 20 ms log poll versus 3.97 s at 2 ms, with identical HIL ownership
+and zero anomalies. One hundred acknowledged Daisy pings took 2.18 s versus
+0.40 s. The host polling interval is now 2 ms; command acknowledgement,
+timeouts, sequential admission and firmware are unchanged. The interrupted
+suite's artifact is preserved; this partial run does not close the full-HIL
+gate. Evidence: `poll-benchmark.{log,json}` in the same directory.
+
 - [ ] **001l — Directory corruption origin and recurrence:** after the reader
   recovery above, compare simple, spaced and HIL-generated names in the normal
   folders; capture exact path bytes and directory entries after create/close/
