@@ -452,8 +452,8 @@ and experiment evidence live in the [changelog](../CHANGELOG.md),
   FS/HS class reconfiguration and unavailable/saturated optional trace. Retain
   the dropped-console-byte setup failures from the selected DP-004/DP-007
   screens; successful retries do not establish loss-free operation.
-  Investigate missing screenshot payload lines and repeat HV-021a after the
-  status-log parser fix.
+  Complete HV-021a capture integrity through the checked firmware writer,
+  including bridge/native capture, reader-pause and reconnect checks.
 - **UART interruption — HV-034:** measure full-size RX bursts and the complete
   IRQ-disabled interval, ISR-entry delay and end-to-output completion. The
   measured short handoff body does not qualify those larger intervals.

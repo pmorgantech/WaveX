@@ -9,10 +9,9 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lvgl.h"
+#include "ui/ui_screenshot_stream.h"
 
 #include <atomic>
-#include <cstdio>
-#include <cstring>
 
 namespace {
 
@@ -65,58 +64,35 @@ size_t rle_encode(uint8_t* dst, size_t cap) {
     return out;
 }
 
-void base64_print(const uint8_t* data, size_t len) {
-    static const char tbl[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    char line[89];  // 88 chars = 66 input bytes per printed line
-    size_t li = 0;
-    for (size_t i = 0; i < len; i += 3) {
-        uint32_t v = data[i] << 16;
-        int rem = static_cast<int>(len - i);
-        if (rem > 1)
-            v |= data[i + 1] << 8;
-        if (rem > 2)
-            v |= data[i + 2];
-        line[li++] = tbl[(v >> 18) & 0x3F];
-        line[li++] = tbl[(v >> 12) & 0x3F];
-        line[li++] = (rem > 1) ? tbl[(v >> 6) & 0x3F] : '=';
-        line[li++] = (rem > 2) ? tbl[v & 0x3F] : '=';
-        if (li >= 88) {
-            line[li] = '\0';
-            printf("%s\n", line);
-            li = 0;
-            // Console TX is interrupt-driven but finite; a short yield keeps
-            // the log task and watchdog fed during a multi-second dump.
-            vTaskDelay(1);
-        }
-    }
-    if (li) {
-        line[li] = '\0';
-        printf("%s\n", line);
-    }
-}
-
-void dump_and_release() {
+void dump_and_release(WavexScreenshotWriteLine write_line) {
     // Worst-case RLE is 3 bytes per pixel (all runs of 1) - by construction
     // it cannot exceed that, so this allocation makes rle_encode total.
     const size_t cap = static_cast<size_t>(s_w) * s_h * 3;
     uint8_t* rle = static_cast<uint8_t*>(heap_caps_malloc(cap, MALLOC_CAP_SPIRAM));
     if (!rle) {
-        printf("=== WAVEX SCREENSHOT ERROR rle-alloc ===\n");
+        write_line("=== WAVEX SCREENSHOT ERROR rle-alloc ===");
         return;
     }
     const size_t rle_len = rle_encode(rle, cap);
     if (rle_len == 0) {
         heap_caps_free(rle);
-        printf("=== WAVEX SCREENSHOT ERROR rle-overflow ===\n");
+        write_line("=== WAVEX SCREENSHOT ERROR rle-overflow ===");
         return;
     }
     const uint32_t crc = esp_rom_crc32_le(0, rle, rle_len);
-    printf("=== WAVEX SCREENSHOT BEGIN w=%lu h=%lu fmt=rgb565 enc=rle+b64 len=%u ===\n",
-           static_cast<unsigned long>(s_w),
-           static_cast<unsigned long>(s_h),
-           static_cast<unsigned>(rle_len));
-    base64_print(rle, rle_len);
-    printf("=== WAVEX SCREENSHOT END crc=%08lx ===\n", static_cast<unsigned long>(crc));
+    const bool sent =
+        wavex_ui::WriteScreenshotFrame(rle, rle_len, s_w, s_h, crc, [write_line](const char* line) {
+            if (!write_line(line))
+                return false;
+            // Preserve pacing without holding the UI or stdout lock between
+            // lines. The console sink owns bounded TX backpressure.
+            vTaskDelay(1);
+            return true;
+        });
+    if (!sent) {
+        // One best-effort error, no replay or successful END after data loss.
+        write_line("=== WAVEX SCREENSHOT ERROR transport ===");
+    }
     heap_caps_free(rle);
 }
 
@@ -131,16 +107,16 @@ bool wavex_screenshot_request() {
     return true;
 }
 
-bool wavex_screenshot_service() {
+bool wavex_screenshot_service(WavexScreenshotWriteLine write_line) {
     if (s_state == State::Captured) {
-        dump_and_release();
+        dump_and_release(write_line);
         heap_caps_free(s_pixels);
         s_pixels = nullptr;
         s_state = State::Idle;
         return true;
     }
     if (s_state == State::Failed) {
-        printf("=== WAVEX SCREENSHOT ERROR capture ===\n");
+        write_line("=== WAVEX SCREENSHOT ERROR capture ===");
         s_state = State::Idle;
         return true;
     }

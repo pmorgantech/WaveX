@@ -283,31 +283,33 @@ bool post_input(wavex_ui::InputType type, uint8_t source, int16_t delta) {
     return wavex_ui::InputDispatcher::instance().post(evt);
 }
 
-void write_reply(const char* reply) {
+bool write_console_line(const char* text) {
 #if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
-    // Console-task only. Enqueue a complete reply through the installed driver:
+    // Console-task only. Enqueue a complete line through the installed driver:
     // the VFS printf path can silently discard individual bytes on TX timeout.
     // Keep stdout writers out until this one bounded enqueue finishes. No UI
-    // lock is held here and a failed enqueue never re-executes the command.
+    // lock is held here. Replies and screenshots share this checked path.
     char line[sizeof(s_reply) + 2];
-    const size_t len = std::strlen(reply);
+    const size_t len = std::strlen(text);
     if (len >= sizeof(s_reply)) {
-        s_reply_dropped.fetch_add(1, std::memory_order_relaxed);
-        return;
+        return false;
     }
     line[0] = '\n';  // Delimit from an incomplete asynchronous log chunk.
-    std::memcpy(line + 1, reply, len);
+    std::memcpy(line + 1, text, len);
     line[len + 1] = '\n';
     flockfile(stdout);
     fflush(stdout);
     const int sent = usb_serial_jtag_write_bytes(line, len + 2, pdMS_TO_TICKS(100));
     funlockfile(stdout);
-    if (sent != static_cast<int>(len + 2))
-        s_reply_dropped.fetch_add(1, std::memory_order_relaxed);
+    return sent == static_cast<int>(len + 2);
 #else
-    if (printf("%s\n", reply) < 0)
-        s_reply_dropped.fetch_add(1, std::memory_order_relaxed);
+    return printf("%s\n", text) >= 0;
 #endif
+}
+
+void write_reply(const char* reply) {
+    if (!write_console_line(reply))
+        s_reply_dropped.fetch_add(1, std::memory_order_relaxed);
 }
 
 void reply_ok(int32_t seq) {
@@ -618,7 +620,7 @@ void console_task(void*) {
                 reader.Release();
             }
         }
-        wavex_screenshot_service();
+        wavex_screenshot_service(write_console_line);
     }
 }
 

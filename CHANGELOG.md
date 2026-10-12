@@ -466,6 +466,11 @@ versioning and release process.
 
 ### Fixed
 
+- ESP32 screenshot lines use the existing checked, bounded console USB driver
+  writer. A failed line aborts capture without an END marker. Four C++ tests,
+  eleven Python parser tests and the ESP32 build pass; console/ROM HIL passes
+  all nine tests, followed by five complete 1280×800 captures. Full console
+  reconnect and physical acceptance remain open under HV-021a.
 - Serial screenshot capture accepts complete ESP-IDF log records interleaved with
   the image dump, preventing periodic system-status logs from breaking HIL
   screenshots. The harness bounds the payload by its declared length and rejects

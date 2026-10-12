@@ -107,7 +107,7 @@ Use Passed or Failed after recording the corresponding evidence.
 | HV-018 | 8-inch display bring-up | Partial | RGB565 restored visible UI, confirmed by user 2026-09-18; touch/brightness/load checks remain open |
 | HV-019 | Note-group allocation policy | Partial | Batched 16-Track/four-layer pressure passes; final-image mixed-channel soak, held-key behavior and saved controls remain open |
 | HV-020 | Complete kit and pad-pattern workflow | Partial | Full 16-pad WXI/Pattern HIL passes; listening, reboot and failure recovery remain open |
-| HV-021 | USB console and Daisy RTT | Partial; screenshot and RTT integrity failed | ESP32 screenshot payload loss needs isolation; Daisy USB retained pending a reliable RTT probe/readout and active-audio soak |
+| HV-021 | USB console and Daisy RTT | Partial; RTT integrity failed | Selected console/ROM HIL and five repeat captures pass with the checked screenshot writer; full console/reconnect, RTT and active-audio gates remain open |
 | HV-022 | Peer restart and browse delivery | Passed (listed cases) | Six isolated restarts, full listings, and early-selection/load regression pass; uncorrelated overlapping browse requests remain outside this check |
 | HV-023 | Stream read recovery cursor | Pending | Absolute retry-position fix implemented; injected SD read failure and latency checks unrun |
 | HV-024 | Melodic lanes, gates and recording | Partial pass | Lane/record/Pattern HIL and rendering checks pass; physical MIDI, audio capture and extended capacity remain open |
@@ -193,6 +193,40 @@ cure Voice/Pattern persistence. Directory corruption and free space remain
 unverified; card access is the current blocker, not a confirmed root cause.
 Evidence: `logs/hil-triage-20261011/`, including `post-probe/`, and
 `logs/hil-20261011-191809.log`, `logs/hil-20261011-194803.log`.
+
+**2026-10-11 failure diagnostics:** the candidate Daisy image reports the
+failing Voice/Pattern save operation, FatFs result, request and path. On a
+rename failure it records temporary/destination stat results before existing
+cleanup. Successful saves incur no new I/O; this change does not fix save
+behavior. All 153 selected Daisy host tests pass (`sfz_loader`: 145; Pattern:
+8), as does the Daisy build. The two diagnostic storage probes both failed:
+**2 failed in 83.03 s** (real **83.16 s**, exit 1). Both Voice and Pattern
+reported `stage=rename fr=4` after successful write/close; immediate stats of
+both temporary and destination paths, and the subsequent cleanup, each
+returned `fr=4` (`FR_NO_FILE`). The failed requests and paths were:
+
+| Save | Request | Temporary path | Destination |
+|---|---|---|---|
+| Voice | `1287893363` | `0:/wavex/voices/.HIL kit 769369-4cc3b173.tmp` | `0:/wavex/voices/HIL kit 769369.wxv` |
+| Pattern | `1493137400` | `0:/wavex/patterns/.HIL pat 1791769439-58ff77f8.tmp` | `0:/wavex/patterns/HIL pat 1791769439.wxpat` |
+
+Without a post-failure reset, the final SDIO record reported `valid=0 seq=0`
+and `mode=0`; state reported `underruns=0 dropped=0`. No new SDIO fault was
+retained. These diagnostics do not establish the root cause; reader inspection
+remains needed. Evidence: `storage-probe/` under the candidate directory below,
+including the read-only diagnostics and HIL trace `214247`. The source is the
+working tree over `dec08e2f`. Flashed image identities and boot verification
+are recorded at
+[HV-021](#hv-021--usb-console-and-daisy-rtt), with evidence under
+`logs/hil-triage-20261011/candidate/20261012T013733Z/`.
+
+An isolated container harness using the vendored FatFs and board filesystem
+configuration passed 4,200 saves, 4,350 renames and 7,800 complete content
+readbacks after remount across three FAT32 cluster sizes. It did not reproduce
+the fault. The harness uses RAM disks and arbitrary payloads: it tests neither
+the user's card nor MCU/DMA/cache behavior nor WaveX file encoders. Details and
+limitations: `logs/hil-triage-20261011/fatfs-repro/README.md`. Card inspection
+and a green full HIL run remain open; no merge or branch rewrite has occurred.
 
 - [ ] **001k — Fresh-boot Voice/Pattern persistence:** move the card to a
   reader, preserve a backup, and inspect free space and the filesystem

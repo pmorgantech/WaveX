@@ -13,6 +13,10 @@
 
 #include "config/logging_config.h"
 
+// Console-owned sink: copy a complete newline-free line, with a bounded wait,
+// and return whether it was accepted. Only called from the console task.
+using WavexScreenshotWriteLine = bool (*)(const char* line);
+
 #if WAVEX_ESP_SCREENSHOT_DEBUG
 
 // Console task: ask for a capture. False if one is already in flight.
@@ -24,7 +28,7 @@ void wavex_screenshot_poll();
 
 // Console task: print a captured screen, if one is waiting. Returns true if
 // it printed (or reported a failure) - i.e. the request has concluded.
-bool wavex_screenshot_service();
+bool wavex_screenshot_service(WavexScreenshotWriteLine write_line);
 
 #else
 
@@ -32,7 +36,7 @@ static inline bool wavex_screenshot_request() {
     return false;
 }
 static inline void wavex_screenshot_poll() {}
-static inline bool wavex_screenshot_service() {
+static inline bool wavex_screenshot_service(WavexScreenshotWriteLine) {
     return false;
 }
 
