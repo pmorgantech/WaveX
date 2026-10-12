@@ -69,6 +69,7 @@ implementation.
 | [logging.md](logging.md) | Per-module log levels with compile-time ceilings and runtime control, on both consoles |
 | [testing_guide.md](testing_guide.md) | Host tests, meaningful regressions, production coverage boundaries and open test work |
 | [hardware-validation.md](hardware-validation.md) | Periodic bench checklist: pending/deferred physical checks, setup, pass criteria and recorded results |
+| [branch-integration-20261011.md](branch-integration-20261011.md) | Preserved branch backups, HIL integration gate and ESP32 Core/RT1176 port plan |
 | [flashing.md](flashing.md) | Build and flash the ESP32-P4 and Daisy Seed from the devcontainer, plus SWD/GDB debug-probe workflows |
 | [performance_monitoring.md](performance_monitoring.md) | DWT cycle-counter and CPU-load measurement on the Daisy; LVGL render/flush/FPS instrumentation on the ESP32 |
 | [firmware-size-log.md](firmware-size-log.md) | Measured firmware size by build and memory region |

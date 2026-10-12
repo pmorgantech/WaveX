@@ -184,6 +184,9 @@ versioning and release process.
 
 ### Added
 
+- Branch integration notes with preserved backup references, the green-HIL
+  merge gate and the agreed ESP32 Core/RT1176 port plan.
+
 - Added nine Daisy allocation and real-time efficiency review findings to the
   roadmap, incorporating refined callback guidance, source evidence, linked
   memory margins and validation criteria. USB interrupt allocation, unchecked
