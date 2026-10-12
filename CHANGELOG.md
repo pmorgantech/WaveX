@@ -475,6 +475,10 @@ versioning and release process.
 
 ### Fixed
 
+- Track the shared ROM waveform CMake helper required by firmware and host
+  builds. A narrow ignore exception preserves this existing build input in
+  fresh checkouts; generated waveform tables remain build outputs.
+
 - ESP32 screenshot lines use the existing checked, bounded console USB driver
   writer. A failed line aborts capture without an END marker. Four C++ tests,
   eleven Python parser tests and the ESP32 build pass; console/ROM HIL passes

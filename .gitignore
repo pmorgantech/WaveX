@@ -54,6 +54,7 @@ CMakeCache.txt
 cmake_install.cmake
 Makefile
 *.cmake
+!/firmware/shared/cmake/rom_waveforms.cmake
 !CMakeLists.txt
 # The bare "Makefile" pattern above is for CMake-generated makefiles; these
 # two are hand-written build entrypoints and must stay tracked:
