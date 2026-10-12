@@ -5,6 +5,7 @@
 #include "comm/log_ring.h"
 #include "comm/mcu_link.h"
 #include "config/hardware_config.h"
+#include "config/logging_config.h"
 #include "ff.h"
 #include "memory.h"
 #include "memory_sections.h"
@@ -1001,14 +1002,29 @@ bool SaveSamplePath(const void* context, uint16_t id, char* out, size_t size) {
     Protocol::detail::CopyWireString(out, size, record->payload.path);
     return std::strlen(record->payload.path) < size;
 }
+struct WxvWriter {
+    FIL* file;
+    bool failed = false;
+    FRESULT first_result = FR_OK;
+    UINT requested = 0, written = 0;
+};
 bool WxvWriteCb(void* user, const void* source, size_t bytes) {
     // The codec writes sub-sector chunks. FatFs stages these through the
     // resident FIL sector buffer, never DMA from the codec's stack scratch.
     if (bytes >= 512)
         return false;
+    auto& writer = *static_cast<WxvWriter*>(user);
     UINT written = 0;
-    return f_write(static_cast<FIL*>(user), source, static_cast<UINT>(bytes), &written) == FR_OK &&
-           written == bytes;
+    const auto result = f_write(writer.file, source, static_cast<UINT>(bytes), &written);
+    if (result == FR_OK && written == bytes)
+        return true;
+    if (!writer.failed) {
+        writer.failed = true;
+        writer.first_result = result;
+        writer.requested = static_cast<UINT>(bytes);
+        writer.written = written;
+    }
+    return false;
 }
 // Materialize pathless dependencies before building any durable Voice reference.
 static uint16_t s_resident_saving = 0;
@@ -1152,11 +1168,54 @@ uint8_t FailCopy(uint8_t error) {
     return error;
 }
 
-uint8_t MakeVoicesDirectory() {
+// Failure-only foreground diagnostics. Split paths so even snapshot temp names
+// fit the log ring's 256-byte formatter, including the STORAGE prefix.
+void LogSavePath(const char* stage, const char* path) {
+    const size_t length = std::strlen(path);
+    for (size_t offset = 0; offset < length && offset < Protocol::BROWSE_PATH_MAX + 16;
+         offset += 128)
+        WAVEX_LOGE(STORAGE,
+                   "WXV_SAVE_PATH: req=%lu stage=%.24s offset=%u path=%.128s",
+                   static_cast<unsigned long>(s_request.request_id),
+                   stage,
+                   static_cast<unsigned>(offset),
+                   path + offset);
+}
+void LogSaveFailure(const char* stage, FRESULT result, const char* path) {
+    WAVEX_LOGE(STORAGE,
+               "WXV_SAVE_FAIL: req=%lu stage=%.24s fr=%u",
+               static_cast<unsigned long>(s_request.request_id),
+               stage,
+               static_cast<unsigned>(result));
+    LogSavePath(stage, path);
+}
+void LogRenameStat(const char* stage, const char* path) {
+    FILINFO info{};
+    const auto result = f_stat(path, &info);
+    WAVEX_LOGE(STORAGE,
+               "WXV_SAVE_STAT: req=%lu stage=%.24s fr=%u size=%lu",
+               static_cast<unsigned long>(s_request.request_id),
+               stage,
+               static_cast<unsigned>(result),
+               static_cast<unsigned long>(result == FR_OK ? info.fsize : 0));
+    LogSavePath(stage, path);
+}
+void DiscardFailedSave(const char* path) {
+    const auto result = f_unlink(path);
+    WAVEX_LOGE(STORAGE,
+               "WXV_SAVE_CLEANUP: req=%lu fr=%u",
+               static_cast<unsigned long>(s_request.request_id),
+               static_cast<unsigned>(result));
+}
+uint8_t MakeVoicesDirectory(bool planning) {
     const FRESULT root = f_mkdir("0:/wavex");
-    if (root != FR_OK && root != FR_EXIST)
+    if (root != FR_OK && root != FR_EXIST) {
+        LogSaveFailure(planning ? "plan_root_mkdir" : "root_mkdir", root, "0:/wavex");
         return VOICE_ERROR_IO;
+    }
     const FRESULT dir = f_mkdir("0:/wavex/voices");
+    if (dir != FR_OK && dir != FR_EXIST)
+        LogSaveFailure(planning ? "plan_voices_mkdir" : "voices_mkdir", dir, "0:/wavex/voices");
     return dir == FR_OK || dir == FR_EXIST ? VOICE_ERROR_NONE : VOICE_ERROR_IO;
 }
 
@@ -1196,16 +1255,20 @@ uint8_t PlanSampleCopy(const SamplePool& pool) {
     const auto& ins = RequestSound();
     const char* name = s_doc->name;
     // Refuse before copying megabytes into a folder a refused save would orphan.
-    if (const uint8_t made = MakeVoicesDirectory(); made != VOICE_ERROR_NONE)
+    if (const uint8_t made = MakeVoicesDirectory(true); made != VOICE_ERROR_NONE)
         return made;
     char path[Protocol::BROWSE_PATH_MAX];
     std::snprintf(path, sizeof(path), "0:/wavex/voices/%s.wxv", name);
     FILINFO info{};
     const FRESULT found = f_stat(path, &info);
-    if (found == FR_OK)
+    if (found == FR_OK) {
+        LogSaveFailure("plan_destination_stat", found, path);
         return VOICE_ERROR_EXISTS;
-    if (found != FR_NO_FILE)
+    }
+    if (found != FR_NO_FILE) {
+        LogSaveFailure("plan_destination_stat", found, path);
         return VOICE_ERROR_IO;
+    }
 
     s_total_bytes = s_loaded_bytes = 0;
     s_copied = 0;
@@ -1251,8 +1314,13 @@ uint8_t PlanSampleCopy(const SamplePool& pool) {
                 static_cast<int>(sizeof(path)))
             return VOICE_ERROR_BAD_FILE;
         const auto* record = pool.Find(sample);
-        if (!record || !record->payload.path[0] || f_stat(record->payload.path, &info) != FR_OK)
+        if (!record || !record->payload.path[0])
             return VOICE_ERROR_MISSING_SAMPLES;
+        const auto source = f_stat(record->payload.path, &info);
+        if (source != FR_OK) {
+            LogSaveFailure("plan_sample_stat", source, record->payload.path);
+            return VOICE_ERROR_MISSING_SAMPLES;
+        }
         // A re-save of a Voice whose samples already sit in this folder
         // must not open its own source for writing.
         if (!SameCardPath(record->payload.path, path)) {
@@ -1268,8 +1336,10 @@ uint8_t PlanSampleCopy(const SamplePool& pool) {
         return space == Storage::SaveSpace::Full ? VOICE_ERROR_NO_SPACE : VOICE_ERROR_IO;
     std::snprintf(path, sizeof(path), "0:/wavex/voices/%s", name);
     const FRESULT folder = f_mkdir(path);
-    if (folder != FR_OK && folder != FR_EXIST)
+    if (folder != FR_OK && folder != FR_EXIST) {
+        LogSaveFailure("plan_samples_mkdir", folder, path);
         return VOICE_ERROR_IO;
+    }
     s_index = 0;
     s_phase = Phase::CopyOpen;
     return VOICE_ERROR_NONE;
@@ -1336,7 +1406,7 @@ uint8_t SaveCopy() {
         Protocol::detail::CopyWireString(destination, sizeof(destination), s_snapshot_path);
         std::snprintf(temporary, sizeof(temporary), "%s.tmp", destination);
     } else {
-        if (const uint8_t made = MakeVoicesDirectory(); made != VOICE_ERROR_NONE)
+        if (const uint8_t made = MakeVoicesDirectory(false); made != VOICE_ERROR_NONE)
             return made;
         std::snprintf(destination, sizeof(destination), "0:/wavex/voices/%s.wxv", doc.name);
         // A per-request temp avoids truncating an earlier incomplete save.
@@ -1348,25 +1418,47 @@ uint8_t SaveCopy() {
     }
     FILINFO info{};
     const FRESULT found = f_stat(destination, &info);
-    if (found == FR_OK)
+    if (found == FR_OK) {
+        LogSaveFailure("destination_stat", found, destination);
         return VOICE_ERROR_EXISTS;
-    if (found != FR_NO_FILE)
+    }
+    if (found != FR_NO_FILE) {
+        LogSaveFailure("destination_stat", found, destination);
         return VOICE_ERROR_IO;
-    if (f_open(&s_file, temporary, FA_WRITE | FA_CREATE_NEW) != FR_OK)
+    }
+    const auto opened = f_open(&s_file, temporary, FA_WRITE | FA_CREATE_NEW);
+    if (opened != FR_OK) {
+        LogSaveFailure("temp_open", opened, temporary);
         return VOICE_ERROR_IO;
+    }
     s_file_open = true;
-    const bool written =
-        Wxv::Write({&s_file, nullptr, WxvWriteCb, nullptr}, doc) == Wxv::Result::Ok;
+    WxvWriter writer{&s_file};
+    const auto written = Wxv::Write({&writer, nullptr, WxvWriteCb, nullptr}, doc);
     // f_close flushes data and directory metadata; never rename an open FIL.
     const FRESULT closed = f_close(&s_file);
     s_file_open = false;
-    if (!written || closed != FR_OK) {
-        f_unlink(temporary);
+    if (written != Wxv::Result::Ok || closed != FR_OK) {
+        if (written != Wxv::Result::Ok) {
+            LogSaveFailure("write", writer.first_result, temporary);
+            WAVEX_LOGE(STORAGE,
+                       "WXV_SAVE_WRITE: req=%lu codec=%u failed=%u requested=%u written=%u",
+                       static_cast<unsigned long>(s_request.request_id),
+                       static_cast<unsigned>(written),
+                       static_cast<unsigned>(writer.failed),
+                       static_cast<unsigned>(writer.requested),
+                       static_cast<unsigned>(writer.written));
+        }
+        if (closed != FR_OK)
+            LogSaveFailure("close", closed, temporary);
+        DiscardFailedSave(temporary);
         return VOICE_ERROR_IO;
     }
     const FRESULT renamed = f_rename(temporary, destination);
     if (renamed != FR_OK) {
-        f_unlink(temporary);
+        LogSaveFailure("rename", renamed, temporary);
+        LogRenameStat("rename_temp", temporary);
+        LogRenameStat("rename_destination", destination);
+        DiscardFailedSave(temporary);
         return renamed == FR_EXIST ? VOICE_ERROR_EXISTS : VOICE_ERROR_IO;
     }
     if (!s_project_snapshot) {

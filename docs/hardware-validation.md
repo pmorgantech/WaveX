@@ -169,9 +169,10 @@ The handoff reports an earlier full HIL run at `45cb6cd4` with **166 passed,
 | Run 1, `/tmp/fh_hil.log` | 27 failed, 77 passed, 3 skipped, 62 errors, 1 deselected; 1,261.54 s | Counts observed; the handoff reports an SD write fault followed by Daisy DFU entry and loss of its console port. |
 | Run 2, `/tmp/rc_hil.log`, `f90adb8b` | 24 failed, 142 passed, 3 skipped, 1 deselected; 1,702.65 s (28:22) | Exit 1; wall time 1,703 s. |
 
-The firmware tree is identical to `1cd8805c`; the handoff identifies both
-flashed normal images as that build. No image was reflashed during this triage.
-The ESP32 boot ELF SHA-256 prefix `5c60be385` matches the current ELF; the Daisy
+For these initial runs, the firmware tree was identical to `1cd8805c`; the
+handoff identifies both flashed normal images as that build. No image was
+reflashed for the initial probes below. The ESP32 boot ELF SHA-256 prefix
+`5c60be385` matched the then-current ELF; the Daisy
 flash identity was not independently read back.
 
 After confirmed ESP32 `make esp32-reset` and Daisy OpenOCD resets, both selected
@@ -3721,6 +3722,34 @@ cause is upstream of the parser and remains unisolated. Evidence:
 `logs/hil-20261011-195032.log`. Reopen 021a while retaining its historical passes;
 repeat capture integrity and console/reconnect checks before closing it. These
 checks do not establish physical rendering or listening acceptance.
+
+**2026-10-11 checked-writer candidate:** following the host parser fix at
+`dec08e2f`, the firmware sends each screenshot line through the existing
+checked, bounded console USB driver writer. A failed line aborts capture
+without an END marker. Four C++ tests, eleven Python parser tests and the
+ESP32 build pass. The selected live console/ROM HIL run passed **9 tests in
+50.14 s** (real **50.28 s**, exit 0). Five additional 1280×800 captures all
+passed in **2.07 / 2.05 / 2.06 / 2.07 / 2.07 s**; these were repeat screen
+captures after ROM-test teardown, not five additional ROM workflow tests.
+
+Both images were built from the working tree over `dec08e2f`. The ESP32 boot
+reported ELF prefix `c60398e80`, matching the built ELF; Daisy reached
+`BOOT COMPLETE` after flashing the BIN listed below. These are flashed build
+identities, not an independent Daisy flash readback.
+
+| Candidate artifact | SHA-256 |
+|---|---|
+| Daisy BIN | `4d6b3f54c279248fc331f8b8c974c657b113177ed1d865bebaaca704f46b5a34` |
+| Daisy ELF | `8436dde93204d380353f8da27fa7ad907d7288328c023edc5a235f544c4066fe` |
+| ESP32 BIN | `95d29d4d7478ccb0a11190df22489fd0b107c5cf94efbb7a677c56a75eb12e0f` |
+| ESP32 ELF | `c60398e80b6d6a20b196c7204a1678ff0579508c36563bb189c6bcc9ab9dfb96` |
+
+Evidence: `logs/hil-triage-20261011/candidate/20261012T013733Z/`, including
+`FLASHED-SHA256SUMS`, `console-rom/` and `repeat-screenshots/`. These selected
+passes preserve the earlier payload-loss evidence and leave 021a open for its
+complete bridge/native capture, reader-pause and reconnect checks. No full HIL
+rerun has completed on this candidate; physical rendering, listening and
+loaded timing acceptance remain open.
 
 - [ ] **021a — ESP32 console:** Resolve the native USB port, flash with a
   managed logger running, then run `tests/hil/test_console.py`. Capture and

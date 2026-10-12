@@ -7,7 +7,11 @@
 // test output stays readable.
 
 #include "comm/log_ring.h"
+#include "config/logging_config.h"
 #include "config/uart_debug_config.h"
+
+// Per-module logging uses the Daisy adapter before reaching this transport.
+void wavex_daisy_log(const char*, ...) {}
 
 namespace daisy {
 class DaisySeed;

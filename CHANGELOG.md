@@ -234,6 +234,11 @@ versioning and release process.
 
 ### Changed
 
+- Daisy Voice/Pattern save failures now report the operation, FatFs result,
+  request and path; rename failures also inspect the temporary and destination
+  paths before existing cleanup. These failure-only diagnostics add no I/O to
+  successful saves and do not change save behavior. The 153 selected Daisy host
+  tests and firmware build pass; the persistence fault remains unresolved.
 - The Voices and Presets grids no longer repaint every card every 100 ms:
   `render()` set each card's background and text colours on every service tick,
   and LVGL invalidates an object on every style set even when the value is
