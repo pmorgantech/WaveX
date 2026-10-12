@@ -19,6 +19,7 @@ SampleSeamStatus status;
 std::vector<SampleSeamRequest> requests;
 unsigned edits = 0;
 bool acknowledge = true;
+esp_err_t edit_result = ESP_OK;
 uint32_t Tick() {
     return ticks;
 }
@@ -60,12 +61,16 @@ class SampleEditPageTest : public ::testing::Test {
         edits = 0;
         requests.clear();
         acknowledge = true;
+        edit_result = ESP_OK;
         wavex_ui::setCurrentSampleId(1234);
         page = wavex_ui::createSampleEditPage();
         wavex_ui::UINavigator::instance().push(page);
         Advance(1);
     }
-    void TearDown() override { wavex_ui::UINavigator::instance().pop(); }
+    void TearDown() override {
+        edit_result = ESP_OK;
+        wavex_ui::UINavigator::instance().pop();
+    }
     void Advance(unsigned n) {
         while (n--) {
             ticks += 50;
@@ -127,6 +132,8 @@ esp_err_t inter_mcu_send_sample_edit(uint16_t,
                                      uint64_t backend_session) {
     EXPECT_EQ(backend_session, meta.backend_session);
     ++edits;
+    if (edit_result != ESP_OK)
+        return edit_result;
     if (acknowledge) {
         meta.loop_enabled = loop;
         meta.gain_db_x10 = gain;
@@ -157,6 +164,42 @@ bool inter_mcu_get_sample_seam_status(SampleSeamStatus* out) {
     *out = status;
     return true;
 }
+TEST_F(SampleEditPageTest, RejectedEnqueueRetainsLatestEditUntilTheLinkAcceptsIt) {
+    Focus(7);
+    edit_result = -1;  // rejected enqueue (ESP_FAIL on the device)
+    Adjust(19);
+    Adjust(1);
+    Advance(20);  // stale metadata must not erase an edit that was never sent
+    EXPECT_NE(State().find("xf=20"), std::string::npos);
+    EXPECT_EQ(meta.loop_crossfade_ms, 0u);
+    EXPECT_FALSE(page->canLeave());
+    page->getShiftedSoftkeys()[2].onPress();
+    EXPECT_TRUE(requests.empty());  // seam work cannot overtake the unsent edit
+
+    edit_result = ESP_OK;
+    Advance(3);
+    EXPECT_EQ(meta.loop_crossfade_ms, 20u);
+    EXPECT_TRUE(page->canLeave());
+    const auto admitted = edits;
+    Advance(20);
+    EXPECT_EQ(edits, admitted);  // admitted mutations are never replayed
+}
+
+TEST_F(SampleEditPageTest, RebootRetiresRejectedEditBeforeSampleIdCanBeReused) {
+    Focus(7);
+    edit_result = -1;
+    Adjust(20);
+    const auto attempted = edits;
+    ++test_sample_session.boot;
+    ++test_sample_session.epoch;
+    meta.backend_session = test_sample_session.boot;
+    edit_result = ESP_OK;
+    Advance(20);
+    EXPECT_EQ(edits, attempted);
+    EXPECT_EQ(meta.loop_crossfade_ms, 0u);
+    EXPECT_TRUE(page->canLeave());
+}
+
 TEST_F(SampleEditPageTest, CrossfadeSurvivesDelayedReadbackAndExposesSeamAction) {
     Focus(7);
     acknowledge = false;

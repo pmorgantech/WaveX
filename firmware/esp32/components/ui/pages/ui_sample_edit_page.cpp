@@ -158,6 +158,7 @@ void formatFrames(char* out, size_t n, uint32_t frames, uint32_t rate) {
 
 void UISampleEditPage::onEnter(lv_obj_t* parent) {
     edit_due_ms_ = 0;
+    edit_send_rejected_ = false;
     marker_drag_mask_ = 0;
     params_dirty_ = false;
     wave_status_shown_ = false;
@@ -439,6 +440,12 @@ void UISampleEditPage::buildBottomRow(lv_obj_t* parent) {
     lv_label_set_long_mode(path_label_, LV_LABEL_LONG_DOT);
 }
 
+bool UISampleEditPage::canLeave() {
+    if (edit_due_ms_)
+        sendEdit();
+    return !edit_send_rejected_;
+}
+
 void UISampleEditPage::onExit() {
     seam_pending_ = 0;
     marker_drag_mask_ = 0;
@@ -632,6 +639,8 @@ void UISampleEditPage::toggleAudition() {
         // file (a `rom:` sample, its resident table) through the dedicated
         // preview path; it never claims a Track.
         sendEdit();
+        if (edit_send_rejected_)
+            return;
         if (inter_mcu_send_sample_audition(currentSampleId()) == ESP_OK) {
             auditioning_ = true;
             refreshStatus("Audition requested");
@@ -876,31 +885,45 @@ void UISampleEditPage::sendEdit() {
     // know the real length here, so let the backend clamp against the file
     // rather than guessing what "to the end" meant.
     seam_text_[0] = 0;
-    sent_edit_ = WaveX::Protocol::SampleEditMessage(currentSampleId(),
-                                                    loop_enabled_,
-                                                    gain_db_x10_,
-                                                    start_frame_,
-                                                    end_frame_,
-                                                    loop_start_,
-                                                    loop_end_,
-                                                    fade_in_ms_,
-                                                    fade_out_ms_);
-    sent_edit_.loop_crossfade_ms = crossfade_ms_;
-    sent_edit_.channel_mode = channel_mode_;
-    sent_edit_.backend_session = backend_session_;
-    edit_wait_until_ = static_cast<uint32_t>(esp_timer_get_time() / 1000) + 500;
-    inter_mcu_send_sample_edit(currentSampleId(),
-                               loop_enabled_,
-                               gain_db_x10_,
-                               start_frame_,
-                               end_frame_,
-                               loop_start_,
-                               loop_end_,
-                               fade_in_ms_,
-                               fade_out_ms_,
-                               crossfade_ms_,
-                               channel_mode_,
-                               backend_session_);
+    auto edit = WaveX::Protocol::SampleEditMessage(currentSampleId(),
+                                                   loop_enabled_,
+                                                   gain_db_x10_,
+                                                   start_frame_,
+                                                   end_frame_,
+                                                   loop_start_,
+                                                   loop_end_,
+                                                   fade_in_ms_,
+                                                   fade_out_ms_);
+    edit.loop_crossfade_ms = crossfade_ms_;
+    edit.channel_mode = channel_mode_;
+    edit.backend_session = backend_session_;
+    const auto result = inter_mcu_send_sample_edit(currentSampleId(),
+                                                   loop_enabled_,
+                                                   gain_db_x10_,
+                                                   start_frame_,
+                                                   end_frame_,
+                                                   loop_start_,
+                                                   loop_end_,
+                                                   fade_in_ms_,
+                                                   fade_out_ms_,
+                                                   crossfade_ms_,
+                                                   channel_mode_,
+                                                   backend_session_);
+    const auto now = static_cast<uint32_t>(esp_timer_get_time() / 1000);
+    if (result != ESP_OK) {
+        // The queue never admitted this edit. Keep the latest local values
+        // through stale readback and retry their enqueue from the UI timer.
+        edit_send_rejected_ = true;
+        edit_due_ms_ = now + kEditSettleMs;
+        refreshStatus("Audio link busy; edit pending");
+        return;
+    }
+    if (edit_send_rejected_)
+        refreshStatus("Edit sent");
+    edit_send_rejected_ = false;
+    edit_due_ms_ = 0;
+    sent_edit_ = edit;
+    edit_wait_until_ = now + 500;
 }
 
 void UISampleEditPage::refreshParams() {
@@ -1292,6 +1315,7 @@ void UISampleEditPage::retireSample() {
     has_sample_ = false;
     auditioning_ = false;
     edit_due_ms_ = edit_wait_until_ = seam_pending_ = 0;
+    edit_send_rejected_ = false;
     marker_drag_mask_ = 0;
     seam_text_[0] = sample_name_[0] = 0;
     total_frames_ = view_frames_ = view_start_ = 0;
@@ -1526,6 +1550,8 @@ void UISampleEditPage::requestSeam(bool snap) {
         edit_due_ms_ = 0;
         sendEdit();
     }
+    if (edit_send_rejected_)
+        return;
     SampleSeamRequest request;
     static uint32_t next = 0;
     if (!++next)

@@ -489,6 +489,11 @@ versioning and release process.
 
 ### Fixed
 
+- Sample Edit retains the latest desired values when the UART queue rejects
+  an edit, retries only its enqueue, and holds navigation/seam work until
+  admission. Rapid encoder changes no longer silently lose the final value;
+  backend/session loss retires unsent edits.
+
 - Frontend lock-eviction counts and header notices retire when Daisy's boot
   identity changes; queued notices from an older observed boot cannot restore
   the stale count after a backend-only reboot.

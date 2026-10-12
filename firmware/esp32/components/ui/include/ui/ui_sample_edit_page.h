@@ -33,6 +33,7 @@ class UISampleEditPage : public UIPage {
 
     void onEnter(lv_obj_t* parent) override;
     void onExit() override;
+    bool canLeave() override;
     size_t consoleState(char* out, size_t size, size_t len) override;
     bool consoleCommand(const char* args, char* out, size_t size) override;
     void onInput(const InputEvent& evt) override;
@@ -142,6 +143,7 @@ class UISampleEditPage : public UIPage {
     // MSG_SAMPLE_EDIT_SET on the link per second of drag. Non-zero means one
     // is owed; serviceUi() sends it and clears this.
     uint32_t edit_due_ms_ = 0;
+    bool edit_send_rejected_ = false;
     uint8_t marker_drag_mask_ = 0;
 
     // Sample geometry, from the backend's cached SampleMetadata for the

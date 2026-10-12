@@ -390,6 +390,12 @@ labels. Processing and Undo survive page navigation. See the
 and HV-043f. Interpolated/Held and EII rate conversion remain the next stages.
 
 Sample Edit has eight paged controls, including a 0–20 ms Crossfade card.
+If the link rejects an edit enqueue, the page retains the latest desired values
+and retries admission from its UI timer. Stale metadata cannot overwrite those
+unsent values. Navigation and seam/audition requests require admission before
+proceeding; an
+admitted edit is never automatically resent. Backend/session loss retires the
+unsent edit before a reused sample ID can receive it.
 Shift's third key is Snap for a focused marker, Gain 0dB for gain, and Check
 Seam for fade/crossfade controls. Snap/check replies are correlated value
 snapshots, never LVGL callbacks from the receive task. Pending snap operations

@@ -556,6 +556,16 @@ passed. Evidence: `full-hil-complete.{log,xml}`, `after-complete.*`, and
 inventory is not a fresh reader-side FAT check. HV-001k remains open until the
 counter fix is verified and the full run has zero failures/errors.
 
+**Complete run with the counter fix:** **167 passed, 1 failed, 3 skipped,
+1 deselected in 1940.22 s (32:20)**. All storage checks and live-lock recording
+passed. The remaining failure was Sample Edit crossfade: the frontend displayed
+20 ms but Daisy retained 19 ms after the UART transmit queue rejected the final
+edit (`msg 0x3C`, queue size 8). The page had ignored the enqueue result. This
+is tracked by 045-edit-enqueue below. The post-run inventory again found zero
+HIL artifacts and zero malformed entries. Evidence:
+`full-hil-verified.{log,xml}`, `after-counter-fix-suite.*` under
+`logs/post-recovery-20261012/`, and `logs/hil-20261012-174015.log`.
+
 - [ ] **001l — Directory corruption origin and recurrence:** after the reader
   recovery above, compare simple, spaced and HIL-generated names in the normal
   folders; capture exact path bytes and directory entries after create/close/
@@ -6136,6 +6146,36 @@ installed; final state is in `logs/mirage-doc-normal-final-state.json`.
 This does not close any unchecked factory, listening, recovery or capacity gate.
 
 ## HV-045 — Browser touch navigation and saved-recording loop editing
+
+- [x] **045-edit-enqueue — Final encoder value under link pressure:** on
+  identified paired images, run `test_stereo_seam_controls_and_crossfade` after
+  standalone Sample Save/reload and while waveform replies are active. Repeat
+  at least three times. Require UI and Daisy `SAMPLE` readback to reach the
+  requested 20 ms crossfade, then pass seam, Snap and playback checks. Capture
+  any UART queue-full reports. When the link rejects an enqueue, navigation
+  must wait for the latest edit's admission; a backend reboot must discard it.
+  Host regressions cover deterministic rejection and reboot; physical encoder
+  latency/listening remains part of the broader steps below.
+
+**2026-10-12 enqueue correction — selected console checks passed:** Sample Edit
+now retains the latest desired values after rejected enqueue, retries admission
+on its UI timer and prevents stale metadata from replacing the pending values.
+An admitted mutation is never replayed; backend/session loss retires unsent
+work. Two widget regressions cover rejection, final-value coalescing,
+navigation/seam gating and sample-ID reuse after reboot. All **810 frontend
+host tests**, the ESP32 build and repository hooks pass. On unchanged Daisy
+SHA-256 `c95a683a415fd39ff3df723edcbc96214e6c97a5be28c3f95087a78baff045bc`
+and frontend
+`3cb7815e6b9cf8895aa81deef87b23d128affcb59803882f6aee298eab6718c1`,
+three Save/reload → rapid crossfade pairs passed: **6 tests**, in **61.45,
+62.11 and 61.24 s** per pair. Each verifies 20 ms on both boards, seam/Snap,
+audition and Track playback. Deterministic queue rejection and reboot
+retirement are host-tested. All three board repeats also captured rejected
+Sample Edit enqueues (four, three and four `0x3C` send failures), then reached
+the correct final value. These are console-driven board tests, not physical
+encoder or listening acceptance. Evidence: `edit-enqueue-*` under
+`logs/post-recovery-20261012/` and raw traces
+`logs/hil-20261012-{181619,181721,181823}.log`.
 
 **Status:** Open — physical checks unrun.
 **Design:** [sample editing](features/offline-sample-editing.md),
