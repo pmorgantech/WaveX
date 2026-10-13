@@ -9426,3 +9426,93 @@ counter. Loaded first-edit work was included in total callback timing but not
 isolated by stage; Song exit was not exercised. Keep those HV-005d checks and
 the earlier 85.3713%/86.5040% and deadline-breach findings open; this is not a
 matched before/after run against those workloads. RT1176 needs fresh measurements.
+
+## 2026-10-13 — Matched loaded Pattern publication comparison
+
+The comparison uses the immediate parent `b1c65639` and pointer-update commit
+`162d9650`, in baseline → candidate → baseline order. The baseline is an isolated
+`git archive` snapshot; the working branch remains `develop`. The current
+`10a074ff` firmware sources match `162d9650`. Production differences are limited
+to `sequencer_transport.hpp`, `pattern_exchange.hpp` and the associated
+foreground capture/allocation race fix in `project_session.cpp`.
+
+Each run starts from a fresh session and uses the unchanged harness and exact
+command from the preceding loaded screen: 620 seconds requested, eight Mono
+voices, one sample oscillator per Voice, ladder filters, modulation/locks,
+MIDI expression/bursts, arpeggiator, streaming, initial 20-second internal
+recording, alternating Pattern launches every ten seconds followed by step/row
+edits, and Pattern save/load every minute. The shared resident fixture is
+`/Drums/Loops/loop15_3.wav.wav`, PCM16 stereo at 44.1 kHz, with frames
+30,787–74,887 looped and fades/crossfade disabled. This is a matched workload
+procedure, not a cycle-synchronized event replay: console/foreground timing and
+the number of control/MIDI passes can vary.
+
+Both images use the same GCC 13.2.1 toolchain and matching CMake configuration:
+persistent QSPI `-O2`, profiling ON, detail OFF, hot-path logging OFF, 480 MHz,
+48 kHz and 48-frame blocks. Callback SRAM placement checks pass. This tests the
+whole committed change, including its linked-layout effects; it does not
+isolate cache locality or the cost of an individual loaded launch.
+
+| Run | Actual duration | Outer callbacks / windows | Weighted average | Maximum callback |
+| --- | ---: | ---: | ---: | ---: |
+| Baseline 1, `b1c65639` | 621.039 s | 620,189 / 124 | 149,175 cycles (31.0781%) | 269,553 cycles (56.1569%) |
+| Candidate, `162d9650` | 620.713 s | 620,355 / 124 | 146,445 cycles (30.5094%) | 262,286 cycles (54.6429%) |
+| Baseline 2, `b1c65639` | 620.121 s | 620,367 / 124 | 149,096 cycles (31.0617%) | 270,724 cycles (56.4008%) |
+
+The candidate's peak was **1.51–1.76 percentage points lower**, or **2.70–3.12%**
+fewer cycles, than the two baselines. Its average cost was **1.78–1.83% lower**.
+The baseline peaks differed by 0.2440 percentage points. Retain the preceding
+candidate run's **55.5694%** peak too: the same candidate binary and workload
+procedure produced a 0.9265-point peak spread across those two runs. These
+observations support a modest loaded improvement, not a guaranteed percentage
+reduction in worst-case callback cost.
+
+The separate light-load commit-stage reduction of **87.0%** remains valid for
+that measured stage. It does not describe the full loaded callback. In
+particular, the historical **85.3713%/86.5040% → 55.5694%** comparison cannot be
+attributed to this change: the older workloads had two oscillators, short
+crossfaded loops and other firmware differences. The matched pre-change image
+already runs this current workload near 56%.
+
+Each run completed 61 confirmed Pattern launches and ten save/load cycles;
+console MIDI burst counts were 282, 281 and 283 respectively. All sampled states
+reported eight voices, streaming active, zero stream underruns and zero console
+RX drops. Each capture contains 620,000 inner samples with zero >=70%, >=80%,
+>=90% or over-budget blocks, and no missing outer or inner windows. Across the
+three runs this totals **183 launches, 30 file cycles and 1,860,000 inner samples**.
+All three pass the measured callback timing screen and classify COMFORTABLE.
+
+Each internal recording captured 960,000 frames with zero recording/capture
+errors. Recording peaks were 32,367, 31,134 and 32,767; clip counts were **0, 0
+and 1**. The single clipped sample in the baseline repeat is retained as an
+audio-level finding, not a callback overrun. This is not clean-output/listening
+acceptance. Song exit, isolated loaded first-edit costs, distinct large resident
+assets, mixed-channel one-hour soak and physical MIDI/interrupt-entry timing
+remain open. Preserve all historical higher-load and deadline-breach findings;
+RT1176 requires fresh qualification.
+
+Raw JSON/log pairs, in run order:
+
+- `logs/stereo-0-ladder-20261013-183223.{json,log}`.
+- `logs/stereo-0-ladder-20261013-184422.{json,log}`.
+- `logs/stereo-0-ladder-20261013-185621.{json,log}`.
+
+Binary SHA-256 identities:
+
+- Baseline `b1c65639`:
+  `be734283a6d6671de6fba74946e57db0be8d5ab33fe4f3ff2f2992628d85f9cb`.
+- Candidate `162d9650` (same profiling binary as the preceding loaded screen):
+  `0d1cda69496c41e367846615b22e116e0853886f769f3b59cdcdcdc6077496a2`.
+- Unchanged frontend:
+  `583b806b9e9e64e3c86c60531e04d10fd462623dc452094aaa43b63fd99bda19`.
+- Unchanged benchmark script:
+  `5adb0e55c65b3d8c533511e366fb937993908bda16da1c6e815f2eba10ba1d9e`.
+
+Source/submodule identities, matching CMake configuration, compiler version,
+image sizes, builds, flashes and per-run commands are preserved under
+`logs/pattern-loaded-ab-20261013/`. The session-only runner restores the normal
+firmware after the final run or a benchmark failure.
+`summary.json`, `workload-validation.json` and the three `*-performance.txt`
+files record the aggregation and matched workload checks. Normal firmware
+(`a6c19edd89f07315b9ea2db78649514ab9a538c55b8a29afd59379fe8a682bf4`)
+was restored, and both boards answered afterward (`restore-normal-state.json`).

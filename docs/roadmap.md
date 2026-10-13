@@ -493,12 +493,14 @@ while callback/ISR allocation, blocking work and DMA in DTCM remain prohibited.
 
 - **Pattern publication qualification:** follow the
   [light-load comparison](callback-performance-log.md#2026-10-13--owned-pointer-pattern-publication)
-  and [fixed eight-Mono loaded screen](callback-performance-log.md#2026-10-13--full-load-pattern-launches-after-pointer-publication)
+  and [matched eight-Mono loaded comparison](callback-performance-log.md#2026-10-13--matched-loaded-pattern-publication-comparison)
   with isolated first-edit/Song-exit costs and the complete mixed-channel soak. Include
   edits immediately after replacement, queued-launch cancellation, outgoing edits,
   capture/load and Song exit (which still copies once to release the Project lease).
   Use `scripts/bench_pattern_swap.py`, the HIL sequencer suite and HV-005/HV-019;
   a light launch screen does not close loaded timing or the one-hour soak.
+  Retain the baseline repeat's single recording clip for level/listening checks;
+  callback timing success does not establish clean output.
   Reassess all performance assumptions on RT1176: copy/locality costs, code/data
   placement and IRQ/bus contention need new target measurements, not scaled Daisy
   cycle counts or inherited optimization acceptance.

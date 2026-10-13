@@ -257,6 +257,13 @@ versioning and release process.
 
 ### Changed
 
+- Recorded a matched full-channel Pattern-publication comparison: baseline /
+  candidate / baseline peaks of 56.16% / 54.64% / 56.40%, with zero measured
+  overruns across three ten-minute runs. The loaded benefit is modest; the 87%
+  reduction applies to the separately measured light-load commit stage.
+  One recording clip on the baseline repeat and all remaining physical/soak
+  gates stay open.
+
 - The full-channel benchmark uses current Voice addresses and UI navigation,
   verifies resident loop edits, and can stress Pattern launches and immediate
   edits during the combined playback workload.

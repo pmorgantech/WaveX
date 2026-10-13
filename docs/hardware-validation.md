@@ -1450,6 +1450,25 @@ without isolating its stage cost. Song-exit timing, independent physical output,
 distinct large resident assets, alternate channel mixes and the one-hour gate
 remain open. Preserve the historical higher-load findings.
 
+**2026-10-13 — 005d matched loaded comparison / timing PASS, gate remains partial:**
+the immediate pre-change image and pointer-update image ran the same fixed
+eight-Mono workload in baseline/candidate/baseline order, each for more than
+620 seconds. Peaks were **56.1569% / 54.6429% / 56.4008%**; weighted averages
+were **31.0781% / 30.5094% / 31.0617%**. All three completed 61 launches with
+immediate step/row edits and ten file cycles, with zero sampled stream underruns
+or console drops. Each had 620,000 inner samples, zero >=70% or over-budget
+blocks, and no missing outer/inner windows. The earlier 55.5694% candidate peak
+is retained: the loaded benefit is modest and variable, distinct from the 87%
+light-load commit-stage reduction. See the
+[matched comparison](callback-performance-log.md#2026-10-13--matched-loaded-pattern-publication-comparison)
+for exact fixtures, image identities, commands and raw evidence. All three
+20-second recordings completed without recording/capture errors; the baseline
+repeat reported one clipped sample (other runs zero), so clean-output/listening
+acceptance is not claimed. Normal firmware was restored and both boards
+answered. Song exit, isolated first-edit costs, mixed-channel soak, distinct
+large resident assets and physical timing/listening remain open, as do the
+historical higher-load findings and fresh RT1176 qualification.
+
 **2026-09-20 — 005b partial / REVIEW:** The full channel-budget workload ran
 for 3,667.23 seconds with all five stereo/Mono mixes, live transitions and 61
 Pattern save/load cycles. Stream underruns and sampled console RX drops stayed
