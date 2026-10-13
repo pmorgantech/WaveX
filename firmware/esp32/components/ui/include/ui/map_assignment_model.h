@@ -86,7 +86,7 @@ class MapAssignmentModel {
             return z;
         z.key_lo = static_cast<uint8_t>(128u * done_ / count_);
         z.key_hi = static_cast<uint8_t>(128u * (done_ + 1u) / count_ - 1u);
-        z.root_note = static_cast<uint8_t>((z.key_lo + z.key_hi) / 2);
+        z.root_note = count_ == 1 ? 60 : static_cast<uint8_t>((z.key_lo + z.key_hi) / 2);
         return z;
     }
 

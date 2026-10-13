@@ -21,6 +21,7 @@
 #include "ui/ui_api.h"
 #include "ui/ui_busy_overlay.h"
 #include "ui/ui_play_page.h"
+#include "ui/ui_sample_browser_picker.h"
 
 #include "wav/resident_sample_policy.hpp"
 #include <algorithm>
@@ -117,17 +118,23 @@ UISampleBrowser* UISampleBrowser::s_active_instance_ = nullptr;
 UISampleBrowser::UISampleBrowser(WaveX::Comm::ICommInterface& comm_interface,
                                  SampleBrowserState& persistent_state,
                                  bool voices,
-                                 uint8_t pool_slot)
+                                 uint8_t pool_slot,
+                                 std::function<void(uint16_t)> picked,
+                                 const char* destination)
     : comm_interface_(&comm_interface),
       persistent_state_(persistent_state),
       voices_(voices),
-      pool_import_slot_(pool_slot) {}
+      pool_import_slot_(pool_slot),
+      picked_(std::move(picked)),
+      pick_destination_(destination ? destination : "") {}
 
 UISampleBrowser::~UISampleBrowser() {
     // Cleanup is done in onExit()
 }
 
 void UISampleBrowser::onEnter(lv_obj_t* parent) {
+    pick_finished_ = false;
+    picked_sample_ = 0;
     // NOTE: onEnter is called from UINavigator::push/pop which already holds LVGL lock
     // No need to acquire lock here
 
@@ -289,7 +296,7 @@ void UISampleBrowser::onEnter(lv_obj_t* parent) {
         lv_label_set_text_fmt(label, "Pool slot %u", pool_import_slot_ + 1u);
     } else {
         auto* destination = cardCreate(root_, kDetailX, kLoadY, kDetailW, kLoadH);
-        capsLabelCreate(destination, "LOAD & PLAY", 16, kLoadRowY);
+        capsLabelCreate(destination, picked_ ? "ASSIGN TO" : "LOAD & PLAY", 16, kLoadRowY);
         play_target_label_ = lv_label_create(destination);
         lv_obj_set_style_text_font(play_target_label_, UI_FONT_BODY, LV_PART_MAIN);
         lv_obj_set_style_text_color(play_target_label_, UI_COLOR_FG, LV_PART_MAIN);
@@ -488,6 +495,8 @@ void UISampleBrowser::onInput(const InputEvent& evt) {
                 const auto* entry = wavex_file_browser_get_selected(file_browser_);
                 if (entry && entry->is_directory)
                     openSelectedFolder();
+                else if (picked_)
+                    pickSample();
                 else if (voices_)
                     loadSelected();
                 else
@@ -627,6 +636,17 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleBrowser::getSoftkeys() {
     const bool selected_sfz = selected && !selected->is_directory && isVoiceFile(selected->name);
     const bool selected_dir = selected && selected->is_directory;
 
+    if (picked_) {
+        keys[0] = {"Cancel",
+                   [this] {
+                       if (pick_finished_)
+                           return;
+                       pick_finished_ = true;
+                       picked_(0);
+                   },
+                   !persistent_state_.loading() && !pick_finished_,
+                   "Waiting for sample load"};
+    }
     if (file_browser_ && file_browser_->browse_failed) {
         keys[1] = {"Retry", [this] {
                        wavex_file_browser_refresh(file_browser_);
@@ -657,6 +677,23 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleBrowser::getSoftkeys() {
                     "Select a sample"};
     }
 
+    if (picked_) {
+        const bool ready = !persistent_state_.loading() && !pick_finished_ && !picked_sample_;
+        keys[1] = {selected_dir ? "Open folder" : "Use sample",
+                   [this, selected_dir] {
+                       if (selected_dir)
+                           openSelectedFolder();
+                       else
+                           pickSample();
+                   },
+                   selected && ready,
+                   "Select a sample / wait for load"};
+        keys[1].role = SoftkeyRole::Primary;
+        keys[2] = audition;
+        keys[4] = up;
+        keys[5] = down;
+        return keys;
+    }
     if (!voices_) {
         const bool busy = persistent_state_.loading() || play_intent_.Busy();
         const bool confirm = play_intent_.phase == SamplePlayIntent::Phase::Confirm;
@@ -904,6 +941,7 @@ void UISampleBrowser::serviceSampleSession() {
     const auto session = inter_mcu_sample_session();
     if (persistent_state_.sample_session_epoch != session.epoch) {
         play_intent_.Reset();
+        picked_sample_ = 0;
         persistent_state_.sample_session_epoch = session.epoch;
         persistent_state_.last_load_sample_id = 0;
         persistent_state_.last_load_result_request_id = 0;
@@ -1065,6 +1103,20 @@ void UISampleBrowser::processDeferredUpdates_() {
         applyVoiceStatus(voice, this);
     if (voice_replies_.Take(voice))
         applyVoiceStatus(voice, this);
+    if (picked_ && picked_sample_) {
+        const auto sample = picked_sample_;
+        picked_sample_ = 0;
+        pick_finished_ = true;
+        picked_(sample);  // owner consumes the result on its next service pass
+        return;
+    }
+    if (picked_ && persistent_state_.loading() &&
+        uint32_t(lv_tick_get() - pick_started_) >= 120000u) {
+        persistent_state_.cancelLoad();
+        BusyOverlay::failure("Load unconfirmed", "Check Memory before trying again.");
+        updateStatus("Load unconfirmed. Cancel or choose a sample again.");
+        refreshSoftkeys();
+    }
     if (servicePlay())
         return;  // navigation retired this browser
     serviceRequestRetries();
@@ -1598,6 +1650,8 @@ void UISampleBrowser::applySampleStatus(const WaveX::Protocol::SampleLoadReply& 
         const bool ours = browser->persistent_state_.completeLoad(reply.request_id, sample_id);
         if (ours)
             setCurrentSampleId(sample_id);
+        if (ours && browser->picked_)
+            browser->picked_sample_ = sample_id;
         if (ours && browser->play_intent_.phase == SamplePlayIntent::Phase::Loading) {
             WaveX::Protocol::TrackBindingMessage binding;
             const auto session = inter_mcu_sample_session();
@@ -1763,6 +1817,11 @@ void UISampleBrowser::cancelPlay(const char* message) {
 }
 
 void UISampleBrowser::onTrackChanged() {
+    if (picked_) {
+        if (play_target_label_)
+            lv_label_set_text(play_target_label_, pick_destination_.c_str());
+        return;
+    }
     if (play_target_label_) {
         lv_label_set_text_fmt(
             play_target_label_,
@@ -1774,9 +1833,22 @@ void UISampleBrowser::onTrackChanged() {
     inter_mcu_request_track_binding(getCurrentTrack());
 }
 
+void UISampleBrowser::pickSample() {
+    if (!picked_ || pick_finished_ || persistent_state_.loading() || picked_sample_ ||
+        !file_browser_)
+        return;
+    const auto* entry = wavex_file_browser_get_selected(file_browser_);
+    if (!entry || entry->is_directory || isVoiceFile(entry->name))
+        return;
+    if (is_playing_)
+        stopAudition();
+    pick_started_ = lv_tick_get();
+    beginSampleLoad(entry);
+}
+
 void UISampleBrowser::loadAndPlay() {
     using Phase = SamplePlayIntent::Phase;
-    if (voices_ || play_intent_.Busy() || persistent_state_.loading() || !file_browser_)
+    if (voices_ || picked_ || play_intent_.Busy() || persistent_state_.loading() || !file_browser_)
         return;
     const auto* entry = wavex_file_browser_get_selected(file_browser_);
     if (!entry || entry->is_directory || isVoiceFile(entry->name))
@@ -1826,7 +1898,7 @@ bool UISampleBrowser::servicePlay() {
     using Phase = SamplePlayIntent::Phase;
     const auto now = lv_tick_get();
     // Keep the selected Track readback current even before the user chooses a file.
-    if (!voices_ && uint32_t(now - play_polled_) >= 500) {
+    if (!voices_ && !picked_ && uint32_t(now - play_polled_) >= 500) {
         play_polled_ = now;
         inter_mcu_request_track_binding(getCurrentTrack());
     }
@@ -2103,6 +2175,19 @@ SampleBrowserState& voice_state_singleton() {
 std::shared_ptr<UIPage> createVoiceImportPage(uint8_t pool_slot) {
     auto comm = uiContext().comm;
     return comm ? std::make_shared<UISampleBrowser>(*comm, voice_state_singleton(), true, pool_slot)
+                : nullptr;
+}
+
+std::shared_ptr<UIPage> createSampleBrowserPicker(const char* destination,
+                                                  std::function<void(uint16_t)> picked) {
+    static SampleBrowserState state("/wavex/samples");
+    auto* comm = uiContext().comm;
+    return comm ? std::make_shared<UISampleBrowser>(*comm,
+                                                    state,
+                                                    false,
+                                                    UISampleBrowser::kNoPoolSlot,
+                                                    std::move(picked),
+                                                    destination)
                 : nullptr;
 }
 

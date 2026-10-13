@@ -5,6 +5,7 @@
 #include "ui/current_track.h"
 #include "ui/ui_navigator.h"
 #include "ui/ui_pad_map_page.h"
+#include "ui/ui_sample_browser_picker.h"
 #include "ui_theme.h"
 
 #include <array>
@@ -32,6 +33,8 @@ VoiceZoneSyncMessage g_pad_map;
 VoiceKeyMapSyncMessage g_key_map;
 VoiceOpMessage g_last_voice_op, g_last_get;
 VoiceKeyMapOpMessage g_last_key_op, g_last_key_get;
+std::function<void(uint16_t)> g_pick;
+std::string g_destination;
 bool g_new_fails = false;
 // The Track binding the cursor follows: Track 0 plays Voice slot 4 (id 44) only.
 constexpr uint8_t kTrackVoice = 4;
@@ -71,6 +74,8 @@ class PadMapPageTest : public ::testing::Test {
             wavex_ui::UINavigator::instance().push(std::make_shared<EmptyPage>());
             initialized = true;
         }
+        g_pick = {};
+        test_sample_session = {1, 1};
         g_alive = true;
         g_pad_map = {};
         g_pad_map.loaded = 1;
@@ -191,6 +196,7 @@ esp_err_t inter_mcu_send_voice_edit(const VoiceOpMessage& r) {
         case VOICE_OP_NEW:
         case VOICE_OP_NEW_KEYBOARD:
             // The reply names the NEW Voice (or none on failure), not the old one.
+            g_pad_map.mode = r.op == VOICE_OP_NEW ? 1 : 0;
             g_pad_map.voice = g_new_fails ? 0xFF : 7;
             g_pad_map.voice_id = g_new_fails ? 0 : 700;
             g_pad_map.error = g_new_fails ? VOICE_ERROR_BUSY : VOICE_ERROR_NONE;
@@ -277,6 +283,12 @@ esp_err_t inter_mcu_send_note_off_track(uint8_t, uint8_t) {
     return ESP_OK;
 }
 namespace wavex_ui {
+std::shared_ptr<UIPage> createSampleBrowserPicker(const char* destination,
+                                                  std::function<void(uint16_t)> picked) {
+    g_pick = std::move(picked);
+    g_destination = destination;
+    return std::make_shared<EmptyPage>();
+}
 std::shared_ptr<UIPage> createSampleProcessPage(uint8_t, uint32_t, uint8_t) {
     return nullptr;
 }
@@ -473,12 +485,12 @@ TEST_F(PadMapPageTest, MultipleSelectionUsesTapOrderAndWaitsForEachConfirmation)
 TEST_F(PadMapPageTest, ModeConfirmationCancelsWithoutMutationAndRebuildsOnConfirmedResult) {
     Push(false);
     Advance();
-    page_->getSoftkeys()[5].onPress();
+    page_->getSoftkeys()[0].onPress();
     EXPECT_EQ(FieldInt(State(), "kitview"), 4);
     page_->getSoftkeys()[0].onPress();
     EXPECT_EQ(g_last_voice_op.request_id, 0u);
     EXPECT_STREQ(page_->name(), "Pad Map");
-    page_->getSoftkeys()[5].onPress();
+    page_->getSoftkeys()[0].onPress();
     page_->getSoftkeys()[1].onPress();
     EXPECT_EQ(g_last_voice_op.op, VOICE_OP_SET_MAP_MODE);
     EXPECT_EQ(g_last_voice_op.revision, 1u);
@@ -626,9 +638,9 @@ TEST_F(PadMapPageTest, NoCursorVoiceStillSwitchesBetweenPadsAndKeys) {
     wavex_ui::clearCurrentVoice();
     Push(true);
     Advance();
-    ASSERT_EQ(page_->getSoftkeys()[5].label, "Use Pads");
-    EXPECT_TRUE(page_->getSoftkeys()[5].enabled);
-    page_->getSoftkeys()[5].onPress();
+    ASSERT_EQ(page_->getSoftkeys()[0].label, "Keys");
+    EXPECT_TRUE(page_->getSoftkeys()[0].enabled);
+    page_->getSoftkeys()[0].onPress();
     Advance();
     EXPECT_EQ(page_->getSoftkeys()[5].label, "Use Keys");
     EXPECT_EQ(page_->getSoftkeys()[0].label, "Pads");
@@ -685,4 +697,88 @@ TEST_F(PadMapPageTest, SlotZeroIsThePadsKeysToggleNotBack) {
             EXPECT_NE(key.label, "Back");
         Pop();
     }
+}
+
+TEST_F(PadMapPageTest, FillPadsOpensOrderedSelectionDirectly) {
+    Push(false);
+    Advance();
+    ASSERT_EQ(page_->getSoftkeys()[5].label, "Fill pads");
+    page_->getSoftkeys()[5].onPress();
+    Advance();
+    ASSERT_EQ(page_->getSoftkeys()[3].label, "Single");
+    ASSERT_TRUE(Command("CHOOSE 1"));
+    page_->getSoftkeys()[5].onPress();
+    Advance();
+    EXPECT_EQ(g_pad_map.pads[0].sample_id, 1);
+}
+TEST_F(PadMapPageTest, CardSampleWaitsForResultAndAssignsOnlySelectedPad) {
+    Push(false);
+    Advance();
+    ASSERT_TRUE(Command("PAD 5"));
+    page_->getSoftkeys()[1].onPress();
+    page_->getSoftkeys()[4].onPress();
+    ASSERT_TRUE(g_pick);
+    EXPECT_NE(g_destination.find("pad 5"), std::string::npos);
+    EXPECT_EQ(g_last_voice_op.request_id, 0u);
+    g_pick(7);
+    EXPECT_EQ(g_last_voice_op.request_id, 0u);
+    Advance();
+    EXPECT_EQ(g_last_voice_op.pad_index, 4);
+    EXPECT_EQ(g_pad_map.pads[4].sample_id, 7);
+    EXPECT_EQ(g_pad_map.pads[0].sample_id, 0);
+}
+TEST_F(PadMapPageTest, CardCancelAndChangedVoiceDoNotAssign) {
+    Push(false);
+    Advance();
+    page_->getSoftkeys()[1].onPress();
+    page_->getSoftkeys()[4].onPress();
+    g_pick(0);
+    Advance();
+    EXPECT_EQ(g_last_voice_op.request_id, 0u);
+    page_->getSoftkeys()[1].onPress();
+    page_->getSoftkeys()[4].onPress();
+    ++g_pad_map.revision;
+    Advance();
+    g_pick(7);
+    Advance();
+    EXPECT_EQ(g_last_voice_op.request_id, 0u);
+}
+TEST_F(PadMapPageTest, CardAssignmentKeepsExistingKeyAndVelocitySplit) {
+    g_key_map.zones[0] = {1, 24, 48, 20, 100, 36};
+    Push(true);
+    Advance();
+    page_->getSoftkeys()[1].onPress();
+    page_->getSoftkeys()[4].onPress();
+    g_pick(7);
+    Advance();
+    EXPECT_EQ(g_last_key_op.value.sample_id, 7);
+    EXPECT_EQ(g_last_key_op.value.key_lo, 24);
+    EXPECT_EQ(g_last_key_op.value.key_hi, 48);
+    EXPECT_EQ(g_last_key_op.value.vel_lo, 20);
+    EXPECT_EQ(g_last_key_op.value.root_note, 36);
+}
+TEST_F(PadMapPageTest, NewDrumKitConfirmsThenOpensFillWithoutNaming) {
+    Push(true);
+    Advance();
+    ASSERT_EQ(page_->getSoftkeys()[5].label, "New drum kit");
+    page_->getSoftkeys()[5].onPress();
+    EXPECT_EQ(g_last_voice_op.request_id, 0u);
+    ASSERT_EQ(page_->getSoftkeys()[1].label, "Create drum kit");
+    page_->getSoftkeys()[1].onPress();
+    EXPECT_EQ(g_last_voice_op.op, VOICE_OP_NEW);
+    SelectVoice(7, 700, "Kit 1");  // Track binding arrived before map completion
+    Advance();
+    EXPECT_STREQ(page_->name(), "Pad Map");
+    EXPECT_EQ(page_->getSoftkeys()[3].label, "Single");
+}
+
+TEST_F(PadMapPageTest, CardCompletionAfterSessionChangeDoesNotAssign) {
+    Push(false);
+    Advance();
+    page_->getSoftkeys()[2].onPress();
+    ASSERT_TRUE(g_pick);
+    ++test_sample_session.epoch;
+    g_pick(7);
+    Advance();
+    EXPECT_EQ(g_last_voice_op.request_id, 0u);
 }

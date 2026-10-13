@@ -12,6 +12,7 @@
 #include "ui/ui_navigator.h"
 #include "ui/ui_pad_map_page.h"
 #include "ui/ui_palette.h"
+#include "ui/ui_play_page.h"
 
 #include <cstdio>
 #include <cstring>
@@ -140,9 +141,12 @@ void UISampleManagerPage::onEnter(lv_obj_t* parent) {
     rebuildList();
     refreshDetail();
     refreshTrackLabel();
+    if (!select_only_)
+        inter_mcu_request_track_binding(getCurrentTrack());
 }
 
 void UISampleManagerPage::onExit() {
+    play_intent_.Reset();
     if (refresh_timer_) {
         lv_timer_delete(refresh_timer_);
         refresh_timer_ = nullptr;
@@ -166,6 +170,8 @@ void UISampleManagerPage::refreshTimerCb(lv_timer_t* timer) {
     if (!self) {
         return;
     }
+    if (self->servicePlay())
+        return;
     // The Pool changed under the window (a push landed, or a status proved a
     // record gone): ask for the window again, and for the memory it now uses.
     // A request the link could not take is asked again next tick, so a full
@@ -306,6 +312,10 @@ void UISampleManagerPage::rebuildList() {
                 btn,
                 [](lv_event_t* event) {
                     auto* self = static_cast<UISampleManagerPage*>(lv_event_get_user_data(event));
+                    if (self->play_intent_.Busy())
+                        return;
+                    if (self->play_intent_.Active())
+                        self->cancelPlay("Selection changed. Track unchanged.");
                     auto* target = static_cast<lv_obj_t*>(lv_event_get_target(event));
                     for (int index = 0; index < self->row_count_; ++index) {
                         if (self->rows_[index].btn == target) {
@@ -456,6 +466,7 @@ void UISampleManagerPage::styleRows(uint16_t bound_id) {
 }
 
 void UISampleManagerPage::refreshDetail() {
+    UINavigator::instance().refreshSoftkeys();
     if (!detail_label_) {
         return;
     }
@@ -478,9 +489,10 @@ void UISampleManagerPage::refreshDetail() {
                  sizeof(action),
                  "Unsaved: no file on the card yet. Edit it, then Save from Sample > Edit.");
     } else {
-        snprintf(action,
-                 sizeof(action),
-                 "Edit opens it. New Voice makes a Voice that plays it. Unload frees the RAM.");
+        snprintf(
+            action,
+            sizeof(action),
+            "Play on keys makes a full-keyboard Voice on this Track. To Voice edits a sample map.");
     }
     char text[420];
     snprintf(text,
@@ -545,6 +557,8 @@ void UISampleManagerPage::moveFocus(int delta) {
 }
 
 void UISampleManagerPage::onTrackChanged() {
+    if (play_intent_.Active())
+        cancelPlay("Track changed. Check its sound before trying again.");
     refreshTrackLabel();
     rebuildList();
     refreshDetail();
@@ -582,10 +596,8 @@ bool UISampleManagerPage::editFocused() {
     return UINavigator::instance().openModeTab(UiMode::Sample, modetab::kSampleEdit);
 }
 
-// Makes a Voice that plays the focused sample: the Pad Map / Key Map "New" flow that
-// follows a recorded take (createRecordedSampleMap), kit Voice first. The map page is
-// pushed, so Back returns here.
-void UISampleManagerPage::newVoice(bool keyboard) {
+// Assign to the cursor Voice; its actual map mode is followed by the map page.
+void UISampleManagerPage::assignToVoice() {
     const Row* row = focusedRow();
     if (!row) {
         return;
@@ -597,7 +609,98 @@ void UISampleManagerPage::newVoice(bool keyboard) {
         return;
     }
     setCurrentSampleId(row->sample_id);
-    UINavigator::instance().push(createRecordedSampleMap(keyboard, row->sample_id));
+    UINavigator::instance().push(createSampleAssignmentPage(row->sample_id));
+}
+
+void UISampleManagerPage::cancelPlay(const char* message) {
+    play_intent_.Reset();
+    if (status_label_)
+        lv_label_set_text(status_label_, message);
+    UINavigator::instance().refreshSoftkeys();
+}
+void UISampleManagerPage::playOnKeys() {
+    using namespace WaveX::Protocol;
+    const auto* row = focusedRow();
+    SampleMetadata meta{};
+    const auto session = inter_mcu_sample_session();
+    TrackBindingMessage binding;
+    if (play_intent_.Busy() || !row)
+        return;
+    if (!session.boot || !inter_mcu_backend_link_alive() ||
+        !inter_mcu_get_sample_meta(row->sample_id, &meta) || !(meta.flags & SAMPLE_META_RESIDENT) ||
+        !meta_is_playable(meta)) {
+        cancelPlay("Sample unavailable or not playable");
+        return;
+    }
+    if (!inter_mcu_get_track_binding(getCurrentTrack(), &binding, 1500) ||
+        binding.state == TRACK_BINDING_LOADING) {
+        inter_mcu_request_track_binding(getCurrentTrack());
+        lv_label_set_text(status_label_, "Reading Track. Choose Play on keys when ready.");
+        return;
+    }
+    if (play_intent_.phase == SamplePlayIntent::Phase::Confirm) {
+        if (row->sample_id != play_sample_ ||
+            !play_intent_.Confirm(getCurrentTrack(), session.epoch, binding)) {
+            cancelPlay("Selection changed. Choose Play on keys again.");
+            return;
+        }
+    } else {
+        if (!play_intent_.Begin(binding, session.epoch))
+            return;
+        play_sample_ = row->sample_id;
+        if (play_intent_.phase == SamplePlayIntent::Phase::Confirm) {
+            lv_label_set_text_fmt(
+                status_label_,
+                "Play on Track %u? Replaces %.48s; the previous sound stays in the Pool.",
+                binding.track + 1u,
+                binding.name[0] ? binding.name : "its sound");
+            UINavigator::instance().refreshSoftkeys();
+            return;
+        }
+    }
+    if (!play_intent_.Loaded(play_sample_, getCurrentTrack(), session.epoch, binding)) {
+        cancelPlay("Track changed. Choose Play on keys again.");
+        return;
+    }
+    if (auditioning_)
+        auditionFocused();
+    if (!play_intent_.Ready(binding) &&
+        inter_mcu_send_sample_select(play_sample_, binding.track) != ESP_OK) {
+        cancelPlay("Track request failed. Try again.");
+        return;
+    }
+    play_started_ = lv_tick_get();
+    lv_label_set_text(status_label_, "Preparing keyboard... waiting for Track confirmation");
+    UINavigator::instance().refreshSoftkeys();
+}
+bool UISampleManagerPage::servicePlay() {
+    const auto now = lv_tick_get();
+    if (!select_only_ && inter_mcu_backend_link_alive() && uint32_t(now - play_polled_) >= 500u) {
+        play_polled_ = now;
+        inter_mcu_request_track_binding(getCurrentTrack());
+    }
+    if (!play_intent_.Active())
+        return false;
+    if (!inter_mcu_backend_link_alive() || inter_mcu_sample_session().epoch != play_intent_.epoch ||
+        getCurrentTrack() != play_intent_.before.track) {
+        cancelPlay("Connection or Track changed. Check the Track before trying again.");
+        return false;
+    }
+    if (!play_intent_.Busy())
+        return false;
+    if (uint32_t(lv_tick_get() - play_started_) >= 5000u) {
+        cancelPlay("Result unconfirmed. Check the Track before trying again.");
+        return false;
+    }
+    WaveX::Protocol::TrackBindingMessage binding;
+    if (!inter_mcu_get_track_binding(play_intent_.before.track, &binding, 1500) ||
+        !play_intent_.Ready(binding))
+        return false;
+    play_intent_.Reset();
+    setCurrentSampleId(play_sample_);
+    followCurrentTrack();
+    UIPlayPage::setRememberedKeysSurface(true);
+    return UINavigator::instance().openModeTab(UiMode::Play, modetab::kPlayPerform);
 }
 
 // Streams the focused sample from the Pool without claiming a Track (the Sample editor's
@@ -644,6 +747,8 @@ void UISampleManagerPage::selectFocused() {
 }
 
 void UISampleManagerPage::onInput(const InputEvent& evt) {
+    if (play_intent_.Active())
+        return;
     switch (evt.type) {
         // Clockwise (positive steps()) moves focus forward. EncoderDown used
         // to mean forward here - a compensation for a backwards-counting
@@ -680,16 +785,28 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleManagerPage::getSoftkeys() {
         keys[5] = {"Refresh", [this]() { requestPage(); }};
         return keys;
     }
-    // Slot 0 is the Samples tab's Memory / Card toggle. Edit · New Voice · Unload ·
-    // Audition are this view's actions; the list moves by encoder or touch.
     const bool have = focusedRow() != nullptr;
-    keys[1] = {"Edit", [this]() { editFocused(); }, have, "No sample selected"};
+    const bool playable = have && focusedRow()->playable && inter_mcu_backend_link_alive();
+    if (play_intent_.Active()) {
+        char label[24];
+        std::snprintf(label, sizeof(label), "Replace T%u", play_intent_.before.track + 1u);
+        keys[1] = {play_intent_.Busy() ? "Preparing keys" : label,
+                   [this] { playOnKeys(); },
+                   !play_intent_.Busy(),
+                   "Waiting for Track confirmation"};
+        keys[1].role = SoftkeyRole::Primary;
+        keys[5] = {"Cancel",
+                   [this] { cancelPlay("Track unchanged"); },
+                   !play_intent_.Busy(),
+                   "Waiting for Track confirmation"};
+        return keys;
+    }
+    keys[1] = {"Play on keys", [this] { playOnKeys(); }, playable, "Select a playable sample"};
     keys[1].role = SoftkeyRole::Primary;
-    keys[2] = {"New Voice", [this]() { newVoice(false); }, have, "No sample selected"};
-    keys[3] = {"Unload", [this]() { unloadFocused(); }, have, "No sample selected"};
-    keys[3].role = SoftkeyRole::Destructive;
+    keys[2] = {"To Voice", [this] { assignToVoice(); }, playable, "Select a playable sample"};
+    keys[3] = {"Edit", [this] { editFocused(); }, have, "No sample selected"};
     keys[4] = {auditioning_ ? "Stop" : "Audition",
-               [this]() { auditionFocused(); },
+               [this] { auditionFocused(); },
                have || auditioning_,
                "No sample selected"};
     keys[4].active = auditioning_;
@@ -697,13 +814,14 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleManagerPage::getSoftkeys() {
 }
 
 std::array<Softkey, NUM_SOFTKEYS> UISampleManagerPage::getShiftedSoftkeys() {
-    if (select_only_)
+    if (select_only_ || play_intent_.Active())
         return getSoftkeys();
     std::array<Softkey, NUM_SOFTKEYS> keys{};
     const bool have = focusedRow() != nullptr;
     keys[1] = {"Up", [this]() { moveFocus(-1); }};
     keys[2] = {"Down", [this]() { moveFocus(+1); }};
-    keys[3] = {"New keys Voice", [this]() { newVoice(true); }, have, "No sample selected"};
+    keys[3] = {"Unload", [this] { unloadFocused(); }, have, "No sample selected"};
+    keys[3].role = SoftkeyRole::Destructive;
     keys[5] = {"Refresh", [this]() {
                    requestPage();
                    inter_mcu_request_sample_mem_status();
@@ -714,11 +832,11 @@ std::array<Softkey, NUM_SOFTKEYS> UISampleManagerPage::getShiftedSoftkeys() {
 // EDIT on the Memory list: the focused sample becomes the cursor's Sample and Sample ->
 // Edit opens on it.
 bool UISampleManagerPage::canEdit() const {
-    return !select_only_ && focusedRow() != nullptr;
+    return !select_only_ && !play_intent_.Active() && focusedRow() != nullptr;
 }
 
 bool UISampleManagerPage::onEdit() {
-    return !select_only_ && editFocused();
+    return canEdit() && editFocused();
 }
 
 // Debug harness: the focused row and the status line, which is where Unload and

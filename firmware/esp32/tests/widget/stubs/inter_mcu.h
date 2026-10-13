@@ -29,6 +29,11 @@ size_t inter_mcu_get_sample_meta_page(WaveX::Protocol::SampleMetadata*,
                                       uint16_t*,
                                       uint16_t*);
 bool inter_mcu_get_track_binding(uint8_t, WaveX::Protocol::TrackBindingMessage*);
+inline bool inter_mcu_get_track_binding(uint8_t track,
+                                        WaveX::Protocol::TrackBindingMessage* out,
+                                        uint32_t) {
+    return inter_mcu_get_track_binding(track, out);
+}
 esp_err_t inter_mcu_request_track_binding(uint8_t);
 esp_err_t inter_mcu_request_seq_notes(const WaveX::Protocol::SeqPatternRequestMessage&);
 bool inter_mcu_get_seq_notes(WaveX::Protocol::SeqNotesMessage*);

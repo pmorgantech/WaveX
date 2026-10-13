@@ -192,7 +192,9 @@ subject to the callback checkpoint:
    ordered selection across Pool pages, stopped/failed batch feedback, map-mode
    conversion, WXI/Project recall and listening checks in
    [HV-047](hardware-validation.md#hv-047--sample-map-authoring-without-shift).
-   (The oscillator-2 part of this item is void: Stage 1 of the Voice/Preset roadmap removed the second oscillator.) Add card/folder selection and useful
+   Include Memory → Play on keys / To Voice, direct From card assignment and
+   New drum kit / Fill pads shortcut acceptance (HV-047 step 6).
+   (The oscillator-2 part of this item is void: Stage 1 of the Voice/Preset roadmap removed the second oscillator.) Add multiple-file/folder card selection and useful
    pitch/root suggestions without conflating import with assignment.
 
 7. **Project Instrument Pool migration (authorized 2026-10-05) — superseded

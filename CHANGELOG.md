@@ -13,6 +13,15 @@ versioning and release process.
 
 ### Added
 
+- Sample Memory now offers **Play on keys**, with confirmed Track replacement
+  and an automatic full-keyboard Voice/Preset, plus **To Voice** for assigning
+  to an existing map. **From card** loads directly into the selected Voice pad
+  or key zone. **New drum kit** confirms creation, supplies a default name and
+  opens ordered sample selection; **Fill pads** exposes batch pad assignment
+  directly. Existing split ranges and sound settings are retained on replacement.
+  Single-sample Spread keys now uses root C4 across all 128 keys. Host/compile
+  checks do not close the physical shortcut acceptance in HV-047 step 6.
+
 - HIL storage tests inventory their files and remove newly created test artifacts
   after a passing test body, including portable folders and sample sidecars.
   Failed/skipped tests and pre-existing artifacts are retained. A debug-only

@@ -11,7 +11,7 @@ namespace wavex_ui {
  * @brief The Samples tab of Sample mode (Voice/Preset roadmap decision 19).
  *
  * Merges the Sample Manager and the sample card browser. Memory view: the resident
- * samples with unsaved takes marked; Edit · New Voice · Unload · Audition. Card view: the
+ * samples with unsaved takes marked; Play on keys · To Voice · Edit · Audition. Card view: the
  * folder browser with resident files marked; Load · Audition · Open folder. Softkey 1 is
  * the Memory / Card toggle, and the tab remembers the view across tab switches and mode
  * changes.

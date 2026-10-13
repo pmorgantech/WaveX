@@ -6370,6 +6370,31 @@ Instrument Pool ownership and retention are subsequent migration work.
    explicit backend error. No subsequent edit may be replayed or sent to a new
    Track. A batch is a sequence of confirmed edits, not an atomic transaction.
 
+6. **2026-10-12 shortcut acceptance (open):** use current matching firmware and
+   the Sample → Voice → Preset → Track model, with an occupied Track retained
+   as a control. In Sample → Samples → Memory, select a pitched sample and
+   **Play on keys**. Cancel replacement once, then confirm **Replace Tn**.
+   Verify the Keys screen opens only after confirmation and listen at low,
+   middle and high pitches; the default map is 0–127/full velocity/root C4.
+   Repeat on an empty Track, with a rejected bind and a disconnected peer.
+   Use **To Voice** on both a kit and a split keyboard Voice; assign once and
+   verify other pads/zones, custom ranges, root and sound settings survive.
+   In Voice → Map, use **From card** to load a WAV directly onto a selected
+   pad and key zone; cancel once, then repeat while changing the cursor Voice,
+   Track, map revision and backend session. No late result may assign elsewhere.
+   In Keys, **New drum kit** → **Create drum kit** must open ordered selection
+   without name entry. In Pads, **Fill pads** must enter multiple selection
+   directly. Fill sixteen pads across Pool pages, stop a batch, and listen to
+   each pad. Repeat through touch and encoder/keypad, inspect destination text,
+   save/reboot/reload, and measure idle/selection redraws with profiling off in
+   the final image. Card-load failures must leave the existing destination
+   intact; imported assets may remain in Memory. Preserve previous gate results.
+
+**2026-10-12 verification:** 822 ESP32 host tests (including real-LVGL sample/pad
+widget checks) and ESP32 firmware compilation pass; the C4 regression fails
+against the previous implementation (root 63). The panel, listening, recovery,
+persistence and rendering measurements in step 6 are unrun. No capacity or full phase gate is closed.
+
 **Pass criteria:** Common assignment, mode switching and range editing need no
 Shift; the destination, replacement range and selection order are clear.
 Samples and other Track/oscillator data survive the operations described above.

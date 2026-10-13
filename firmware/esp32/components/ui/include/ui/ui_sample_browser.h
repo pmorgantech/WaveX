@@ -19,6 +19,7 @@
 #include <atomic>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -160,7 +161,9 @@ class UISampleBrowser : public UIPage {
     explicit UISampleBrowser(WaveX::Comm::ICommInterface& comm_interface,
                              SampleBrowserState& persistent_state,
                              bool voices = false,
-                             uint8_t pool_slot = kNoPoolSlot);
+                             uint8_t pool_slot = kNoPoolSlot,
+                             std::function<void(uint16_t)> picked = {},
+                             const char* destination = nullptr);
     ~UISampleBrowser() override;
 
     const char* name() const override { return voices_ ? "Voice Browser" : "Sample Browser"; }
@@ -171,7 +174,9 @@ class UISampleBrowser : public UIPage {
     void onExit() override;
     void onInput(const InputEvent& evt) override;
     void onTrackChanged() override;
-    bool canLeave() override { return !play_intent_.Busy(); }
+    bool canLeave() override {
+        return !play_intent_.Busy() && !(picked_ && persistent_state_.loading());
+    }
     std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override;
     std::array<Softkey, NUM_SOFTKEYS> getShiftedSoftkeys() override;
 
@@ -349,6 +354,12 @@ class UISampleBrowser : public UIPage {
     SamplePlayIntent play_intent_;
     wavex_file_entry_t play_entry_{};
     uint32_t play_started_ = 0, play_polled_ = 0;
+    std::function<void(uint16_t)> picked_;
+    std::string pick_destination_;
+    uint16_t picked_sample_ = 0;
+    bool pick_finished_ = false;
+    uint32_t pick_started_ = 0;
+    void pickSample();
     void loadAndPlay();
     void cancelPlay(const char* message);
     bool servicePlay();

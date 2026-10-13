@@ -232,13 +232,17 @@ Sample -> Samples merges the Sample Manager (the resident Pool) and the card
 browser behind a Memory/Card toggle (SOFT1). The tab remembers its view across
 tab switches and mode changes.
 
-- **Memory:** resident samples. A sample with no file on the card (a recorded
-  take or rendered edit: its name is not a card path) is badged "unsaved".
-  Softkeys: Edit (sets the cursor Sample and opens Sample -> Edit), New Voice
-  (opens the Pad Map "New" flow with that sample as a kit Voice), Unload,
-  Audition (streams the Pool sample; toggles Stop). Shift row: Up, Down, New
-  keys Voice (a keyboard Voice), Refresh. There is no Track strip or Assign: a
-  Track binds a Preset (decision 12).
+- **Memory:** resident samples, with unsaved recordings/rendered edits badged
+  "unsaved". The primary **Play on keys** uses the selected sample to create a
+  full-keyboard Voice and Preset on the current Track, rooted at C4. An occupied
+  Track offers **Replace Tn** / **Cancel** first; the previous sound remains in
+  the Pool. Confirmed Track readback opens Play -> Perform in Keys view.
+  **To Voice** opens the cursor Voice's map with the sample ready to assign;
+  choose the destination and **Assign sample**. It follows that Voice's actual
+  Pads/Keys mode and keeps existing ranges and sound settings. **Edit** and
+  **Audition/Stop** remain visible. **Unload** moves to Shift beside Up, Down
+  and Refresh. Track/session changes cancel pending play intent; a timeout
+  unlocks navigation and reports an unconfirmed result without replaying it.
 - **Card:** the folder browser; files already resident carry a `[loaded]` label.
   The primary softkey (and encoder Select) opens the selected folder or chooses
   **Load & Play** for a WAV. An empty current Track loads directly; an occupied
@@ -762,22 +766,38 @@ See [tag ownership and filtering bounds](features/track-and-patch-model.md#34-ta
 
 ### Sample maps (as built, 2026-10-06)
 
-Voice → Osc → **Sample Map** opens the Voice's current
+Voice → **Map** opens the cursor Voice's current
 Pad Map or Key Map. The header exposes **Pads / Keys** and the normal softkey
-row exposes Choose sample, Previous, Next, Actions and Use Pads/Use Keys.
-Eight of 32 stable keyboard slots appear per view; Previous/Next walks destinations
-and crosses pages without Shift. A populated pad or zone tap selects and auditions.
+row exposes **Choose sample**, **From card**, Next, Actions and either
+**New drum kit** (Keys) or **Fill pads** (Pads). The Pads/Keys key in slot 1
+switches map type, with confirmation for a populated map. Eight of 32 stable
+keyboard slots appear per view; the encoder and Next walk destinations and
+cross pages without Shift. A populated pad or zone tap selects and auditions.
 The Pad Map's Choke stepper stays visible; Actions provides New, Save copy,
 Clear and Process, plus Rename for Keys or Sound for pads.
 Shift shortcuts remain available but are not required for these workflows.
 
-Choose sample opens the resident Sample Pool picker. A single tap assigns and
+**New drum kit** confirms creating a kit on the current Track, keeps its previous
+sound in the Pool, names the kit automatically and opens ordered Sample Pool
+selection after creation is confirmed. **Fill pads** opens the same selection
+on an existing kit, starting at the selected pad. Rename stays in the Voice tools.
+
+**From card** embeds the existing sample browser and names the destination Voice
+and pad/zone. Select a WAV, then **Use sample** (or encoder Select) loads and
+assigns it after correlated completion. It returns to the map without a detour
+through Sample mode. Cancel does not assign; a changed Voice/map rejects the
+pending assignment, retaining any successfully loaded asset in Memory. Browser
+teardown occurs in the map service pass after the result callback returns.
+Bulk selection currently uses resident samples; card/folder batches remain backlog.
+
+Choose sample opens the resident Sample Pool picker (also offering From card). A single tap assigns and
 returns to the map. **Multiple** toggles an ordered selection retained across
 picker pages; numbered rows show tap order. **Apply samples** fills consecutive
 pads/zones starting at the selected destination, with a visible replacement
 summary. It is disabled if the selection cannot fit. Keyboard batches default to
 **Spread keys**: divide MIDI 0-127 evenly, full velocity, root at each span's
-midpoint. **Keep ranges** preserves the destinations' existing key/velocity/root
+midpoint for multiple samples. A single sample spans all 128 keys, full velocity,
+root C4, matching the default empty zone and Play on keys. **Keep ranges** preserves the destinations' existing key/velocity/root
 values instead. Cancel leaves the map unchanged before Apply. Stop batch waits
 for the admitted edit, then leaves the confirmed prefix in place. Errors,
 unconfirmed edits, Track switches and link loss never replay the batch.

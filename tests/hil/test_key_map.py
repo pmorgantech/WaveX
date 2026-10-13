@@ -35,7 +35,7 @@ def open_map(esp, track, keyboard=True):
         time.sleep(0.05)
     if _is_keys(state) != keyboard:
         action = "Use Pads" if not keyboard else "Use Keys"
-        esp.softkey(action)
+        esp.softkey("Keys" if not keyboard else "Pads")
         state = esp.state()
         # Conversion confirms; an empty map changes view directly.
         deadline = time.monotonic() + 5

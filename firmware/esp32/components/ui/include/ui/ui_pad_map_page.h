@@ -20,7 +20,10 @@ class UIPadMapPage : public UIPage {
     void onExit() override;
     void onTrackChanged() override;
     // Back (key or icon) waits for an in-flight sample assignment.
-    bool canLeave() override { return !pending_id_ && !assignments_.Active(); }
+    bool canLeave() override {
+        return !pending_id_ && !assignments_.Active() &&
+               (!card_picker_ || card_picker_->canLeave());
+    }
     void onInput(const InputEvent& event) override;
     std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override;
     std::array<Softkey, NUM_SOFTKEYS> getShiftedSoftkeys() override;
@@ -74,6 +77,14 @@ class UIPadMapPage : public UIPage {
     void showSamples(uint16_t first = 0);
     void closeOverlay();
     void changeSample();
+    void fillPads();
+    void newKit();
+    bool quick_kit_ = false, fill_after_new_ = false;
+    void showCardSamples();
+    std::shared_ptr<UIPage> card_picker_;
+    uint16_t card_sample_ = 0;
+    uint32_t card_revision_ = 0, card_epoch_ = 0;
+    bool card_done_ = false;
     void requestMode(bool keyboard);
     void rebuild(bool keyboard);
     void startAssignments();
@@ -123,6 +134,7 @@ class UIPadMapPage : public UIPage {
     bool valid_ = false, alive_ = false, failed_ = false;
     char message_[160]{}, context_[96]{};
 };
+std::shared_ptr<UIPage> createSampleAssignmentPage(uint16_t sample);
 std::shared_ptr<UIPage> createRecordedSampleMap(bool keyboard, uint16_t sample);
 std::shared_ptr<UIPage> createPadMapPage();
 std::shared_ptr<UIPage> createSampleMapPage();

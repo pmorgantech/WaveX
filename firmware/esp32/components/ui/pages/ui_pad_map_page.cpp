@@ -9,6 +9,7 @@
 #include "ui/current_track.h"
 #include "ui/ui_navigator.h"
 #include "ui/ui_pad_sound_page.h"
+#include "ui/ui_sample_browser_picker.h"
 #include "ui/ui_sample_process_page.h"
 #include "ui/voice_cursor_hint.h"
 
@@ -365,6 +366,7 @@ void UIPadMapPage::onEnter(lv_obj_t* parent) {
     onTrackChanged();
 }
 void UIPadMapPage::onExit() {
+    closeOverlay();
     assignments_ = MapAssignmentModel{};
     mode_pending_ = false;
     picker_hint_ = nullptr;
@@ -389,6 +391,7 @@ void UIPadMapPage::onExit() {
 }
 void UIPadMapPage::onTrackChanged() {
     failed_ = false;
+    quick_kit_ = fill_after_new_ = false;
     assignments_ = MapAssignmentModel{};
     mode_pending_ = false;
     new_pending_ = false;
@@ -512,22 +515,38 @@ void UIPadMapPage::service() {
             read();
         UINavigator::instance().refreshSoftkeys();
     }
-    if (cursorMoved()) {
-        onTrackChanged();  // the cursor Voice changed: re-address and re-read
-        UINavigator::instance().refreshSoftkeys();
-        return;
-    }
-    VoiceZoneSyncMessage received;
-    bool got = false;
+    // A successful New can move the global cursor before the map reply is serviced.
+    // Consume its correlated result before interpreting that move as another edit target.
     if (new_pending_) {
-        // A New names the new Voice in its reply; wait for that one reply alone.
         VoiceZoneSyncMessage created;
         if (alive_ && inter_mcu_get_voice_map(&created) && pending_id_ &&
             created.completed_request_id == pending_id_) {
             finishNew(created);
             return;
         }
-    } else if (keyboard_) {
+    }
+    if (cursorMoved()) {
+        onTrackChanged();  // the cursor Voice changed: re-address and re-read
+        UINavigator::instance().refreshSoftkeys();
+        return;
+    }
+    if (card_picker_ && card_done_) {
+        const auto sample = card_sample_;
+        const bool unchanged = valid_ && map_.revision == card_revision_ &&
+                               inter_mcu_sample_session().epoch == card_epoch_;
+        closeOverlay();
+        if (sample && unchanged && editable() && !keyDirty())
+            setPad(sample, keyboard_ ? 0 : map_.pads[selected_].choke_group);
+        else if (sample) {
+            failed_ = true;
+            std::snprintf(message_,
+                          sizeof(message_),
+                          "Sample loaded. Voice changed; choose the destination again.");
+        }
+    }
+    VoiceZoneSyncMessage received;
+    bool got = false;
+    if (!new_pending_ && keyboard_) {
         VoiceKeyMapSyncMessage keys;
         if (alive_ && inter_mcu_get_key_map(&keys) && key_model_.Accept(keys)) {
             // Common editor controls derive their summary from the authoritative
@@ -546,7 +565,7 @@ void UIPadMapPage::service() {
             std::memcpy(received.name, keys.name, sizeof(received.name));
             got = true;
         }
-    } else
+    } else if (!new_pending_)
         got = inter_mcu_get_voice_map(&received);
     if (alive_ && got && voice_id_ && received.request_id == read_id_ &&
         received.voice == voice_slot_ && received.voice_id == voice_id_ && received.loaded <= 1 &&
@@ -655,6 +674,10 @@ void UIPadMapPage::service() {
         static_cast<uint32_t>(lv_tick_get() - requested_at_) >= (keyboard_ ? 500u : 300u))
         read();
     serviceAssignments();
+    if (fill_after_new_ && editable()) {
+        fill_after_new_ = false;
+        fillPads();
+    }
     render();
 }
 void UIPadMapPage::finishNew(const VoiceZoneSyncMessage& created) {
@@ -667,8 +690,13 @@ void UIPadMapPage::finishNew(const VoiceZoneSyncMessage& created) {
         voice.id = created.voice_id;
         std::snprintf(
             voice.name, sizeof(voice.name), "%.*s", int(sizeof(voice.name) - 1), created.name);
+        const bool fill = quick_kit_;
         setCurrentVoice(voice);
-        onTrackChanged();
+        if (fill && keyboard_)
+            rebuild(false);
+        else
+            onTrackChanged();
+        fill_after_new_ = fill;
         return;
     }
     failed_ = true;
@@ -857,6 +885,48 @@ void UIPadMapPage::changeSample() {
         showSamples();
     }
 }
+void UIPadMapPage::newKit() {
+    if (!canCreate())
+        return;
+    quick_kit_ = true;
+    view_ = View::ConfirmNew;
+    std::snprintf(message_,
+                  sizeof(message_),
+                  "Create a drum kit on Track %u? Its previous sound stays in the Pool.",
+                  getCurrentTrack() + 1u);
+    render();
+    UINavigator::instance().refreshSoftkeys();
+}
+void UIPadMapPage::fillPads() {
+    if (keyboard_ || !editable() || keyDirty())
+        return;
+    assignments_ = MapAssignmentModel{};
+    multiple_ = true;
+    showSamples();
+}
+void UIPadMapPage::showCardSamples() {
+    if (!editable() || keyDirty())
+        return;
+    char destination[120];
+    std::snprintf(destination,
+                  sizeof(destination),
+                  "Voice %u - %s %u\nLoad and assign this sample.\nSound settings are kept.",
+                  voice_slot_ + 1u,
+                  keyboard_ ? "zone" : "pad",
+                  selected_ + 1u);
+    auto picker = createSampleBrowserPicker(destination, [this](uint16_t sample) {
+        card_sample_ = sample;
+        card_done_ = true;
+    });
+    if (!picker)
+        return;
+    closeOverlay();
+    card_revision_ = map_.revision;
+    card_epoch_ = inter_mcu_sample_session().epoch;
+    card_picker_ = std::move(picker);
+    card_picker_->onEnter(root_);
+    UINavigator::instance().refreshSoftkeys();
+}
 void UIPadMapPage::rebuild(bool keyboard) {
     auto* parent = lv_obj_get_parent(root_);
     onExit();
@@ -980,6 +1050,12 @@ void UIPadMapPage::serviceAssignments() {
     }
 }
 void UIPadMapPage::closeOverlay() {
+    if (card_picker_) {
+        card_picker_->onExit();
+        card_picker_.reset();
+    }
+    card_done_ = false;
+    card_sample_ = 0;
     if (overlay_)
         lv_obj_delete(overlay_);
     overlay_ = nullptr;
@@ -1084,15 +1160,25 @@ void UIPadMapPage::tick(lv_timer_t* t) {
     static_cast<UIPadMapPage*>(lv_timer_get_user_data(t))->service();
 }
 void UIPadMapPage::onInput(const InputEvent& e) {
+    if (card_picker_) {
+        card_picker_->onInput(e);
+        return;
+    }
     if (view_ != View::Pads)
         return;
     if (e.type == InputType::EncoderLeft || e.type == InputType::EncoderRight)
         select(static_cast<uint8_t>(std::clamp(selected_ + e.steps(), 0, keyboard_ ? 31 : 15)),
                false);
-    else if (e.type == InputType::ButtonPress || e.type == InputType::EncoderClick)
-        select(selected_, true);
+    else if (e.isSelect()) {
+        if (editable() && !selectedSample())
+            changeSample();
+        else
+            select(selected_, true);
+    }
 }
 std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getSoftkeys() {
+    if (card_picker_)
+        return card_picker_->getSoftkeys();
     std::array<Softkey, NUM_SOFTKEYS> keys{};
     const bool ready = editable() && !keyDirty() && !assignments_.Active();
     const bool idle =
@@ -1109,7 +1195,19 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getSoftkeys() {
                 keys[2].active = save_with_samples_;
             }
         } else if (view_ == View::ConfirmNew)
-            keys[1] = {"Confirm", [this] { showNames(newOp()); }};
+            keys[1] = {quick_kit_ ? "Create drum kit" : "Confirm",
+                       [this] {
+                           if (!quick_kit_) {
+                               showNames(newOp());
+                               return;
+                           }
+                           char name[VOICE_NAME_BYTES];
+                           std::snprintf(name, sizeof(name), "Kit %u", getCurrentTrack() + 1u);
+                           closeOverlay();
+                           send(VoiceOpMessage(0, getCurrentTrack(), VOICE_OP_NEW, name));
+                       },
+                       canCreate(),
+                       "Waiting for the audio engine"};
         else if (view_ == View::ConfirmMode) {
             keys[1] = {keyboard_ ? "Use Pads" : "Use Keys",
                        [this] {
@@ -1127,6 +1225,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getSoftkeys() {
             keys[1] = {keyboard_ ? "New keys" : "New kit",
                        [this] {
                            closeOverlay();
+                           quick_kit_ = false;
                            view_ = View::ConfirmNew;
                            std::snprintf(
                                message_,
@@ -1179,6 +1278,8 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getSoftkeys() {
                            render();
                            UINavigator::instance().refreshSoftkeys();
                        }};
+            if (!multiple_)
+                keys[4] = {"From card", [this] { showCardSamples(); }, ready, "Waiting for Voice"};
             if (keyboard_ && multiple_)
                 keys[4] = {spread_keys_ ? "Spread keys" : "Keep ranges", [this] {
                                spread_keys_ = !spread_keys_;
@@ -1199,7 +1300,7 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getSoftkeys() {
     // names the one showing; a press asks to switch (the Voice keeps its samples).
     keys[0] = {keyboard_ ? "Keys" : "Pads",
                [this] { requestMode(!keyboard_); },
-               ready && !keyDirty(),
+               ready || (alive_ && !voice_id_ && !pending_id_),
                "Apply or revert the map edits first"};
     if (assignments_.Active())
         keys[0] = {"Stop batch", [this] {
@@ -1234,6 +1335,12 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getSoftkeys() {
                [this] { requestMode(!keyboard_); },
                idle || (alive_ && !voice_id_ && !pending_id_),
                "Finish pending edits first"};
+    if (keyboard_)
+        keys[5] = {"New drum kit", [this] { newKit(); }, canCreate(), "Finish pending edits first"};
+    if (!assign_sample_)
+        keys[2] = {"From card", [this] { showCardSamples(); }, ready, "Waiting for Voice"};
+    if (!keyboard_ && voice_id_)
+        keys[5] = {"Fill pads", [this] { fillPads(); }, ready, "Waiting for Voice"};
     if (keyboard_ && keyDirty()) {
         keys[2] = {"Apply", [this] { applyKeys(); }, editable(), "Updating map"};
         keys[2].role = SoftkeyRole::Primary;
@@ -1250,6 +1357,8 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getSoftkeys() {
     return keys;
 }
 std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getShiftedSoftkeys() {
+    if (card_picker_)
+        return card_picker_->getSoftkeys();
     if (view_ != View::Pads)
         return getSoftkeys();
     if (keyboard_) {
@@ -1309,6 +1418,8 @@ std::array<Softkey, NUM_SOFTKEYS> UIPadMapPage::getShiftedSoftkeys() {
     return keys;
 }
 size_t UIPadMapPage::consoleState(char* out, size_t cap, size_t len) {
+    if (card_picker_)
+        return card_picker_->consoleState(out, cap, len);
     using namespace WaveX::Debug;
     len = AppendKvInt(out, cap, len, "assigntake", assign_sample_);
     len = AppendKvInt(out, cap, len, "mapmultiple", multiple_);
@@ -1346,6 +1457,8 @@ size_t UIPadMapPage::consoleState(char* out, size_t cap, size_t len) {
     return AppendKvText(out, cap, len, "kitname", valid_ ? map_.name : "");
 }
 bool UIPadMapPage::consoleCommand(const char* args, char* reply, size_t cap) {
+    if (card_picker_)
+        return card_picker_->consoleCommand(args, reply, cap);
     int a = 0;
     if (keyboard_ && args) {
         char field[16], extra;
@@ -1522,6 +1635,9 @@ std::shared_ptr<UIPage> createSampleMapPage() {
 }
 std::shared_ptr<UIPage> createKeyMapPage() {
     return std::make_shared<UIPadMapPage>(true);
+}
+std::shared_ptr<UIPage> createSampleAssignmentPage(uint16_t sample) {
+    return std::make_shared<UIPadMapPage>(true, sample, true);
 }
 std::shared_ptr<UIPage> createRecordedSampleMap(bool keyboard, uint16_t sample) {
     return std::make_shared<UIPadMapPage>(keyboard, sample);

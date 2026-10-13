@@ -71,3 +71,14 @@ TEST(MapAssignmentModel, StopAccountsForTheInFlightEditWithoutSendingTheNext) {
     EXPECT_EQ(m.Status(), MapAssignmentModel::State::Stopped);
     EXPECT_FALSE(m.Ready(2));
 }
+
+TEST(MapAssignmentModel, SingleSampleSpreadCoversEveryKeyAtC4) {
+    wavex_ui::MapAssignmentModel model;
+    ASSERT_TRUE(model.Toggle(7));
+    ASSERT_TRUE(model.Start(0, 32, 1));
+    const auto zone = model.SpreadZone();
+    EXPECT_EQ(zone.sample_id, 7);
+    EXPECT_EQ(zone.key_lo, 0);
+    EXPECT_EQ(zone.key_hi, 127);
+    EXPECT_EQ(zone.root_note, 60);
+}

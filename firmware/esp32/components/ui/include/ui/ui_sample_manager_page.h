@@ -2,6 +2,7 @@
 #pragma once
 
 #include "input_event.h"
+#include "sample_play_intent.h"
 #include "spi_protocol/protocol.h"
 #include "ui_page.h"
 
@@ -15,9 +16,9 @@ namespace wavex_ui {
  * @brief The Memory view of Sample -> Samples: what is resident in sample RAM.
  *
  * The Card view answers "what is on the card"; this answers "what is in RAM" and what
- * to do with it: Edit (the sample becomes the cursor's Sample and Sample -> Edit opens
- * on it), New Voice (a Voice that plays it, by the Pad Map / Key Map New flow), Unload
- * and Audition. A sample with no file on the card - a recorded take or a rendered edit
+ * to do with it: Play on keys (a full-keyboard Voice/Preset on the current Track),
+ * To Voice (assign to a map), Edit, Audition and shifted Unload. A sample with no file on the card
+ * - a recorded take or a rendered edit
  * - is marked "unsaved".
  *
  * Rows come from the frontend's SampleMetadata cache, which the backend pushes
@@ -41,6 +42,7 @@ class UISampleManagerPage : public UIPage {
     void onInput(const InputEvent& evt) override;
     std::array<Softkey, NUM_SOFTKEYS> getSoftkeys() override;
     std::array<Softkey, NUM_SOFTKEYS> getShiftedSoftkeys() override;
+    bool canLeave() override { return !play_intent_.Busy(); }
     bool canEdit() const override;
     bool onEdit() override;
 
@@ -98,7 +100,13 @@ class UISampleManagerPage : public UIPage {
     void refreshTrackLabel();
     void unloadFocused();
     bool editFocused();
-    void newVoice(bool keyboard);
+    void assignToVoice();
+    void playOnKeys();
+    bool servicePlay();
+    void cancelPlay(const char* message);
+    SamplePlayIntent play_intent_;
+    uint16_t play_sample_ = 0;
+    uint32_t play_started_ = 0, play_polled_ = 0;
     void auditionFocused();
     void moveFocus(int delta);
     void onTrackChanged() override;

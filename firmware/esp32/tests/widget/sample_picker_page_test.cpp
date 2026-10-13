@@ -30,9 +30,9 @@ unsigned sample_editors_opened = 0;
 unsigned new_voices = 0;
 bool new_voice_keyboard = false;
 uint16_t new_voice_sample = 0;
-std::shared_ptr<UIPage> createRecordedSampleMap(bool keyboard, uint16_t sample) {
+std::shared_ptr<UIPage> createSampleAssignmentPage(uint16_t sample) {
     ++new_voices;
-    new_voice_keyboard = keyboard;
+    new_voice_keyboard = true;
     new_voice_sample = sample;
     return std::make_shared<EditMarker>();
 }
@@ -44,6 +44,10 @@ uint16_t first = 0, requested = 0;
 unsigned mutations = 0;
 bool alive = true, removed = false, deliver = true;
 uint32_t ticks = 0, revision = 1;
+TrackBindingMessage binding{};
+bool binding_ready = false;
+esp_err_t select_result = ESP_OK;
+uint16_t selected_sample = 0;
 uint32_t Tick() {
     return ticks;
 }
@@ -86,6 +90,11 @@ class SamplePickerTest : public ::testing::Test {
         }
         first = requested = 0;
         mutations = 0;
+        binding = {};
+        binding.track = 4;
+        binding_ready = false;
+        select_result = ESP_OK;
+        test_sample_session = {1, 1};
         removed = false;
         alive = deliver = true;
         wavex_ui::setCurrentSampleId(9);
@@ -126,8 +135,11 @@ size_t inter_mcu_get_sample_meta_page(SampleMetadata* out,
     std::copy_n(samples.begin() + first, count, out);
     return count;
 }
-bool inter_mcu_get_track_binding(uint8_t, TrackBindingMessage*) {
-    return false;
+bool inter_mcu_get_track_binding(uint8_t track, TrackBindingMessage* out) {
+    if (!binding_ready || track != binding.track)
+        return false;
+    *out = binding;
+    return true;
 }
 esp_err_t inter_mcu_request_track_binding(uint8_t) {
     return ESP_OK;
@@ -147,9 +159,10 @@ uint32_t inter_mcu_sample_pool_revision() {
 uint32_t inter_mcu_sample_cache_revision() {
     return revision;
 }
-esp_err_t inter_mcu_send_sample_select(uint16_t, uint8_t) {
+esp_err_t inter_mcu_send_sample_select(uint16_t sample, uint8_t) {
     ++mutations;
-    return ESP_OK;
+    selected_sample = sample;
+    return select_result;
 }
 esp_err_t inter_mcu_send_sample_unload(uint16_t) {
     ++mutations;
@@ -242,12 +255,12 @@ class MemoryViewTest : public SamplePickerTest {
     std::shared_ptr<wavex_ui::UISampleManagerPage> manager;
 };
 
-TEST_F(MemoryViewTest, SoftkeysAreEditNewVoiceUnloadAuditionAndNothingElse) {
+TEST_F(MemoryViewTest, SoftkeysPrioritizePlayingAndVoiceAssignment) {
     const auto keys = manager->getSoftkeys();
     EXPECT_TRUE(keys[0].label.empty());  // the Samples tab's toggle goes here
-    EXPECT_EQ(keys[1].label, "Edit");
-    EXPECT_EQ(keys[2].label, "New Voice");
-    EXPECT_EQ(keys[3].label, "Unload");
+    EXPECT_EQ(keys[1].label, "Play on keys");
+    EXPECT_EQ(keys[2].label, "To Voice");
+    EXPECT_EQ(keys[3].label, "Edit");
     EXPECT_EQ(keys[4].label, "Audition");
     for (const auto& key: keys) {
         EXPECT_NE(key.label, "Back");
@@ -260,7 +273,7 @@ TEST_F(MemoryViewTest, SoftkeysAreEditNewVoiceUnloadAuditionAndNothingElse) {
 TEST_F(MemoryViewTest, EditSetsTheSampleCursorAndOpensSampleEdit) {
     EXPECT_TRUE(manager->canEdit());
     wavex_ui::setCurrentSampleId(0);
-    manager->getSoftkeys()[1].onPress();
+    manager->getSoftkeys()[3].onPress();
     EXPECT_EQ(wavex_ui::getCurrentSampleId(), 1u);
     EXPECT_EQ(mode_opens, 1u);
     EXPECT_STREQ(wavex_ui::UINavigator::instance().active()->name(), "Sample edit");
@@ -280,23 +293,16 @@ TEST_F(MemoryViewTest, SelectIsEditAndMovesNothingElse) {
     EXPECT_EQ(mutations, 0u);
 }
 
-TEST_F(MemoryViewTest, NewVoiceMakesAKitVoiceFromTheFocusedSampleAndShiftMakesKeys) {
+TEST_F(MemoryViewTest, ToVoiceOpensTheFocusedSampleWithKeysAsTheDefault) {
     manager->getSoftkeys()[2].onPress();
     EXPECT_EQ(wavex_ui::new_voices, 1u);
-    EXPECT_FALSE(wavex_ui::new_voice_keyboard);
-    EXPECT_EQ(wavex_ui::new_voice_sample, 1u);
-    wavex_ui::UINavigator::instance().pop();  // Back from the map page
-    EXPECT_EQ(wavex_ui::UINavigator::instance().active(), manager);
-    const auto shifted = manager->getShiftedSoftkeys();
-    ASSERT_EQ(shifted[3].label, "New keys Voice");
-    shifted[3].onPress();
-    EXPECT_EQ(wavex_ui::new_voices, 2u);
     EXPECT_TRUE(wavex_ui::new_voice_keyboard);
+    EXPECT_EQ(wavex_ui::new_voice_sample, 1u);
     wavex_ui::UINavigator::instance().pop();
 }
 
 TEST_F(MemoryViewTest, UnloadAndAuditionActOnTheFocusedSample) {
-    manager->getSoftkeys()[3].onPress();
+    manager->getShiftedSoftkeys()[3].onPress();
     EXPECT_EQ(mutations, 1u);
     mutations = 0;  // the base fixture forbids mutations; this test made one on purpose
     manager->getSoftkeys()[4].onPress();
@@ -322,4 +328,85 @@ TEST_F(MemoryViewTest, SamplesWithoutAFileOnTheCardAreMarkedUnsaved) {
     std::memset(out, 0, sizeof(out));
     manager->consoleState(out, sizeof(out), 0);
     EXPECT_NE(std::strstr(out, "focusunsaved=0"), nullptr) << out;
+}
+
+TEST_F(MemoryViewTest, PlayOnKeysBindsOnceAndWaitsForBackendConfirmation) {
+    binding_ready = true;
+    binding.state = TRACK_BINDING_EMPTY;
+    manager->getSoftkeys()[1].onPress();
+    EXPECT_EQ(mutations, 1u);
+    EXPECT_EQ(selected_sample, 1);
+    EXPECT_FALSE(manager->canLeave());
+    manager->getSoftkeys()[1].onPress();
+    EXPECT_EQ(mutations, 1u);
+    ticks += 6000;
+    lv_timer_handler();
+    EXPECT_TRUE(manager->canLeave());
+    EXPECT_EQ(mutations, 1u);  // timeout never replays the bind
+    mutations = 0;
+}
+TEST_F(MemoryViewTest, OccupiedTrackRequiresExplicitReplacementAndCancelDoesNothing) {
+    binding_ready = true;
+    binding.state = TRACK_BINDING_PATCH;
+    binding.voice_id = 100;
+    binding.preset_id = 200;
+    manager->getSoftkeys()[1].onPress();
+    EXPECT_EQ(mutations, 0u);
+    EXPECT_EQ(manager->getSoftkeys()[1].label, "Replace T5");
+    manager->getSoftkeys()[5].onPress();
+    EXPECT_EQ(mutations, 0u);
+    manager->getSoftkeys()[1].onPress();
+    manager->getSoftkeys()[1].onPress();
+    EXPECT_EQ(mutations, 1u);
+    ticks += 6000;
+    lv_timer_handler();
+    mutations = 0;
+}
+TEST_F(MemoryViewTest, ReplacementRefusesChangedBindingOrSessionAndUnplayableSample) {
+    binding_ready = true;
+    binding.state = TRACK_BINDING_PATCH;
+    binding.voice_id = 100;
+    manager->getSoftkeys()[1].onPress();
+    binding.voice_id = 101;
+    manager->getSoftkeys()[1].onPress();
+    EXPECT_EQ(mutations, 0u);
+    manager->getSoftkeys()[1].onPress();
+    ++test_sample_session.epoch;
+    manager->getSoftkeys()[1].onPress();
+    EXPECT_EQ(mutations, 0u);
+    samples[0].bits_per_sample = 24;
+    manager->getSoftkeys()[1].onPress();
+    EXPECT_EQ(mutations, 0u);
+}
+TEST_F(MemoryViewTest, FailedBindUnlocksPageWithoutClaimingSuccess) {
+    binding_ready = true;
+    binding.state = TRACK_BINDING_EMPTY;
+    select_result = -1;
+    manager->getSoftkeys()[1].onPress();
+    EXPECT_TRUE(manager->canLeave());
+    EXPECT_EQ(manager->getSoftkeys()[1].label, "Play on keys");
+    EXPECT_EQ(mutations, 1u);
+    mutations = 0;
+}
+
+TEST_F(MemoryViewTest, ConfirmedBindingOpensPlayKeysAndFailedReadbackDoesNot) {
+    auto& nav = wavex_ui::UINavigator::instance();
+    nav.setModeFactory(wavex_ui::UiMode::Play,
+                       [] { return std::make_shared<wavex_ui::EditMarker>(); });
+    binding_ready = true;
+    binding.state = TRACK_BINDING_EMPTY;
+    manager->getSoftkeys()[1].onPress();
+    ticks += 300;
+    lv_timer_handler();
+    EXPECT_EQ(nav.active(), manager);
+    binding.state = TRACK_BINDING_SAMPLE;
+    binding.sample_id = selected_sample;
+    binding.voice_id = 11;
+    binding.preset_id = 12;
+    ticks += 300;
+    lv_timer_handler();
+    EXPECT_EQ(nav.activeMode(), wavex_ui::UiMode::Play);
+    EXPECT_NE(nav.active(), manager);
+    EXPECT_EQ(wavex_ui::getCurrentSampleId(), 1);
+    mutations = 0;
 }
