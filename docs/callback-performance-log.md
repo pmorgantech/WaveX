@@ -9362,3 +9362,67 @@ physical listening/release timing and the one-hour mixed-channel soak. Preserve
 the earlier 85.3713%/86.5040% findings and later deadline breaches. Reassess all
 placement, locality and callback assumptions on identified RT1176 images;
 Daisy savings do not qualify that target.
+
+## 2026-10-13 — Full-load Pattern launches after pointer publication
+
+The pointer-update firmware (`162d9650`) completed a **621.196-second** combined
+eight-Mono workload. The persistent QSPI `-O2` image used 480 MHz, 48 kHz,
+48-frame blocks, UART, outer/inner DWT profiling, detail OFF and hot-path logging
+OFF. The harness migration and workload extension are recorded with this entry;
+no firmware behavior was changed for this test.
+
+The run used all eight render channels, one sample oscillator per voice,
+full-drive 24 dB ladder filters, three envelopes, two pitch-follow LFOs, eight
+modulation routes per Voice, sequencer locks, live filter edits, live-lock
+recording, forwarded MIDI expression, MIDI note bursts and the arpeggiator.
+SD audition ran alongside playback, with restart after file operations. Two
+workload Patterns alternated every ten seconds; each launch was followed by a
+hidden-step lock edit and row enable to exercise the stale edit mirror.
+
+| Measurement | Result |
+| --- | ---: |
+| Outer callbacks / complete windows | 620,186 / 124 |
+| Weighted mean callback | 146,393 cycles (30.4985%) |
+| Maximum callback | **266,733 cycles (55.5694%)** |
+| Worst measured headroom | 44.4306% |
+| Inner callbacks | 620,000 |
+| Inner >=70% / over-budget / missing windows | 0 / 0 / 0 |
+| Confirmed Pattern launches / save-load cycles | 61 / 10 |
+| Console-injected MIDI-channel bursts | 283 |
+| Sampled stream underruns / console RX drops | 0 / 0 |
+
+Every sampled state reported eight voices and streaming active. Internal-mix
+recording captured 960,000 frames (20 seconds), peak 32,112, zero clip count and
+zero recording/capture errors; it was discarded after verification. Recording
+was active only for that initial interval. File load intentionally stops and
+restarts the sequencer; this is not a claim of uninterrupted transport during
+load. The evaluator classifies this workload **COMFORTABLE** (<60%).
+
+Fixture: `/Drums/Loops/loop15_3.wav.wav`, PCM16 stereo at 44.1 kHz, 74,887 frames.
+Readback confirmed Loop On over frames 30,787–74,887, zero fades/crossfade and
+as-recorded channels before per-Voice Mono downmix. This is a shared resident
+fixture, not distinct large assets per voice. The initial historical harness
+failed setup because its Voice messages/navigation were obsolete; the old
+song-length fixture was also refused by resident admission. Those attempts
+produced no capacity evidence. The updated harness uses current Voice slot/id
+and session identity, current navigation, and complete region readback.
+
+Run: `scripts/bench_stereo_channels.py --stereo 0 --seconds 620 --topology ladder
+--extended-modulation --lfo-pitch-follow --live-lock-recording --midi-expression
+--midi-bursts --arpeggiator --record-source 3 --pattern-launch-seconds 10`, with
+the identified image and `--commit 162d965097338de35688b2b09679d95d0bf1f24d`.
+Evidence: `logs/stereo-0-ladder-20261013-121056.{json,log}` and
+`logs/pattern-full-load-20261013/{run.log,performance.txt,summary.json,images.sha256,harness.sha256}`.
+Image SHA-256:
+
+- Profiled Daisy: `0d1cda69496c41e367846615b22e116e0853886f769f3b59cdcdcdc6077496a2`.
+- Normal Daisy restored afterward: `a6c19edd89f07315b9ea2db78649514ab9a538c55b8a29afd59379fe8a682bf4`.
+- Unchanged frontend: `583b806b9e9e64e3c86c60531e04d10fd462623dc452094aaa43b63fd99bda19`.
+
+This passes the measured fixed eight-Mono scenario. It does not close the
+mixed-channel one-hour soak, independent output/listening, physical MIDI or
+interrupt-entry latency gates. Console drops are not a musical queue-overflow
+counter. Loaded first-edit work was included in total callback timing but not
+isolated by stage; Song exit was not exercised. Keep those HV-005d checks and
+the earlier 85.3713%/86.5040% and deadline-breach findings open; this is not a
+matched before/after run against those workloads. RT1176 needs fresh measurements.

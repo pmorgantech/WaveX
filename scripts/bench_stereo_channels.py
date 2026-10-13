@@ -17,6 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests/hil"))
+from test_oscillators import _wait_new  # noqa: E402
 from test_pattern_files import _back as pattern_back  # noqa: E402
 from test_pattern_files import _files as pattern_files  # noqa: E402
 from test_project_files import _confirmed as project_confirmed  # noqa: E402
@@ -39,8 +40,7 @@ def accepted(state, request):
 def arp_performance(esp, enabled):
     esp.home()
     esp.track(0)
-    esp.open_menu("Play")
-    esp.page("TAB", "Arp")
+    esp.open_mode("Play", "Arp")
     esp.wait_state(arpready=1, arppending=0)
     expected = {}
     for field, value, key in (
@@ -94,14 +94,16 @@ def prepare_capture(esp, sample_id, operation):
 
 def playback(daisy, track, mode):
     state = daisy.cmd("OSC", track)
+    voice, voice_id = daisy.voice_address(track)
     request = next(REQUESTS)
     send(
         daisy,
         0x6A,
-        "<IIBBBfbbBB",
+        "<IIIBBBfbbBB",
         request,
         int(state["revision"]),
-        track,
+        voice_id,
+        voice,
         2,
         mode,
         1.0,
@@ -118,17 +120,18 @@ def playback(daisy, track, mode):
 def add_layers(daisy, track, sample_id, count):
     for zone in range(1, count):
         state = daisy.cmd("OSC", track)
+        voice, voice_id = daisy.voice_address(track)
         request = next(REQUESTS)
         send(
             daisy,
             0x68,
-            "<IIBBBBHHBBBBB",
+            "<IIIBBBHHBBBBB",
             request,
             int(state["revision"]),
-            track,
+            voice_id,
+            voice,
             zone,
             2,
-            0,
             0,
             sample_id,
             0,
@@ -150,14 +153,16 @@ def add_layers(daisy, track, sample_id, count):
 
 def osc(daisy, track, mono, op=1):
     state = daisy.cmd("OSC", track)
+    voice, voice_id = daisy.voice_address(track)
     request = next(REQUESTS)
     send(
         daisy,
         0x6A,
-        "<IIBBBfbbBB",
+        "<IIIBBBfbbBB",
         request,
         int(state["revision"]),
-        track,
+        voice_id,
+        voice,
         op,
         0,
         1.0,
@@ -173,16 +178,19 @@ def osc(daisy, track, mono, op=1):
 
 def filter_edit(daisy, track, topology, high):
     state = daisy.cmd("EDIT", track)
+    voice, voice_id = daisy.voice_address(track)
     request = next(REQUESTS)
     send(
         daisy,
         0x80,
-        "<IIBBHffffBBBBf",
+        "<IIIBBBBffffBBBBf",
         request,
         int(state["revision"]),
-        track,
+        voice_id,
+        voice,
         5,
-        (topology << 8) | (3 if high else 1),
+        3 if high else 1,
+        topology,
         10000.0 if high else 2000.0,
         0.68,
         1.0,
@@ -200,6 +208,7 @@ def filter_edit(daisy, track, topology, high):
 
 def configure(daisy, track, mono, topology, lfo_pitch_follow=False):
     states = {"osc": [], "env": [], "lfo": [], "routes": []}
+    voice, voice_id = daisy.voice_address(track)
     states["osc"].append(osc(daisy, track, mono))
     states["filter"] = filter_edit(daisy, track, topology, False)
     send(daisy, 0x78, "<BBH", 1, track, 4200)  # -18 dB per Track.
@@ -210,13 +219,13 @@ def configure(daisy, track, mono, topology, lfo_pitch_follow=False):
         send(
             daisy,
             0x6C,
-            "<IIBBBBffffBBhBB",
+            "<IIIBBBffffBBhBB",
             request,
             int(state["revision"]),
-            track,
+            voice_id,
+            voice,
             index,
             1,
-            0,
             0.031,
             0.17,
             0.6,
@@ -236,13 +245,13 @@ def configure(daisy, track, mono, topology, lfo_pitch_follow=False):
         send(
             daisy,
             0x6E,
-            "<IIBBBBBBBBfff",
+            "<IIIBBBBBBBfff",
             request,
             int(state["revision"]),
-            track,
+            voice_id,
+            voice,
             index,
             1,
-            0,
             0,
             0,
             1,
@@ -261,13 +270,13 @@ def configure(daisy, track, mono, topology, lfo_pitch_follow=False):
         send(
             daisy,
             0x6C,
-            "<IIBBBBffffBBhBB",
+            "<IIIBBBffffBBhBB",
             request,
             int(state["revision"]),
-            track,
+            voice_id,
+            voice,
             slot,
             2,
-            0,
             0.0,
             0.0,
             0.0,
@@ -293,6 +302,12 @@ def main():
         required=True,
     )
     parser.add_argument("--seconds", type=float, default=605)
+    parser.add_argument(
+        "--pattern-launch-seconds",
+        type=float,
+        default=0,
+        help="Alternate workload Patterns, then edit a stale row",
+    )
     parser.add_argument("--prepare-eii", action="store_true")
     parser.add_argument("--prepare-capture", type=int, choices=(6, 10, 11, 12))
     parser.add_argument(
@@ -371,7 +386,7 @@ def main():
     parser.add_argument("--loop-frames", type=int, default=0)
     parser.add_argument("--fade-in-ms", type=int, default=0)
     parser.add_argument("--fade-out-ms", type=int, default=0)
-    parser.add_argument("--sample", default="/03 Lips of Ashes.wav")
+    parser.add_argument("--sample", default="/Drums/Loops/loop15_3.wav.wav")
     parser.add_argument("--image", type=Path, required=True)
     parser.add_argument(
         "--commit", required=True, help="Source commit used to build --image"
@@ -392,6 +407,10 @@ def main():
         parser.error("choose one preparation recipe")
     if args.seconds <= 0:
         parser.error("--seconds must be positive")
+    if args.pattern_launch_seconds < 0:
+        parser.error("--pattern-launch-seconds must be nonnegative")
+    if args.pattern_launch_seconds and args.cycle_mixes:
+        parser.error("Pattern launches require a fixed channel mix")
     if args.render_under_load is not None and args.seconds <= 90:
         parser.error("--render-under-load needs more than 90 seconds")
     if args.mix_seconds <= 0:
@@ -418,6 +437,7 @@ def main():
     if active_tracks * args.layers * notes_per_track < voices:
         parser.error("burst must fill the channel budget")
     d, e = Daisy(), Esp32()
+    d.peer = e  # Resident edits require the current backend boot nonce.
     offset = None
     data = {
         "source_commit": args.commit,
@@ -451,6 +471,8 @@ def main():
         "sample": args.sample,
         "states": [],
         "file_cycles": [],
+        "pattern_launch_seconds": args.pattern_launch_seconds,
+        "pattern_launches": [],
         "mixes": [],
         "scenario": (
             f"{active_tracks} active Tracks, {args.layers} layers per note; "
@@ -502,33 +524,8 @@ def main():
         d.reset_samples()
         for track in range(16):
             request = next(REQUESTS)
-            send(
-                d,
-                0x60,
-                "<IBBH256sBBBhBBBBH5x",
-                request,
-                track,
-                9,
-                0,
-                b"Channel bench",
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-            )
-            deadline = time.monotonic() + 15
-            while True:
-                state = d.cmd("OSC", track)
-                if state["completed"] == str(request) and state["busy"] == "0":
-                    accepted(state, request)
-                    break
-                assert time.monotonic() < deadline, state
-                time.sleep(0.05)
+            d.voice_op(request, 9, track=track, path="Channel bench")
+            _wait_new(d, track, "Channel bench")
             d.unbind_track(track)
         send(d, 0x78, "<BBH", 5, 0, 0)
         send(d, 0x78, "<BBH", 8, 0, 0)
@@ -538,7 +535,7 @@ def main():
         _open_browser(e, args.sample)
         e.softkey("Load")
         loaded = e.wait_state(
-            status=lambda v: "loaded_onto_Track" in v,
+            status=lambda v: "Imported_to_Sample_Pool" in v,
             timeout=40,
         )
         sid = int(loaded["lastid"])
@@ -549,7 +546,12 @@ def main():
             )
         meta = d.cmd("SAMPLE", sid)
         rate = int(meta["rate"])
-        assert int(meta["frames"]) > rate * 11, meta
+        frames = int(meta["frames"])
+        region_start = min(rate * 10, max(0, frames - rate))
+        region_end = min(region_start + (args.loop_frames or rate), frames)
+        assert region_end - region_start >= 256, meta
+        if args.loop_frames:
+            assert region_end - region_start == args.loop_frames, meta
         send(
             d,
             0x3C,
@@ -558,16 +560,27 @@ def main():
             1,
             args.crossfade_ms,
             0,
-            rate * 10,
-            rate * 10 + (args.loop_frames or rate),
-            rate * 10,
-            rate * 10 + (args.loop_frames or rate),
+            region_start,
+            region_end,
+            region_start,
+            region_end,
             args.fade_in_ms,
             args.fade_out_ms,
         )
         data["region"] = d.cmd("SAMPLE", sid)
-        assert int(data["region"]["fi"]) == args.fade_in_ms, data["region"]
-        assert int(data["region"]["fo"]) == args.fade_out_ms, data["region"]
+        expected_region = {
+            "start": region_start,
+            "end": region_end,
+            "ls": region_start,
+            "le": region_end,
+            "loop": 1,
+            "xf": args.crossfade_ms,
+            "fi": args.fade_in_ms,
+            "fo": args.fade_out_ms,
+            "channelmode": 0,
+        }
+        for key, value in expected_region.items():
+            assert int(data["region"][key]) == value, data["region"]
         data["instruments"] = []
         if args.midi_bursts or args.midi_expression:
             for track in range(16):
@@ -598,7 +611,7 @@ def main():
             e.home()
             for track in range(active_tracks):
                 e.track(track)
-                e.open_menu("Instrument")
+                e.open_mode("Voice", "Osc")
                 e.wait_state(oscready=1)
                 oscillator_state = e.wait_state(oscready=1, oscplayback=mode)
                 data["playback_readback"].append(oscillator_state)
@@ -612,21 +625,25 @@ def main():
         for track in range(16):
             for scope in (1, 0) if track < active_tracks else (1,):
                 state = d.cmd("ALLOC", track, scope)
+                voice, voice_id = (0, 0)
+                if scope == 0:
+                    voice, voice_id = d.voice_address(track)
                 request = next(REQUESTS)
                 send(
                     d,
                     0x86,
-                    "<IIBBBBBBBB",
+                    "<IIIBBBBBBBB",
                     request,
                     int(state["revision"]),
-                    track,
+                    voice_id,
+                    track if scope else 0,
                     1,
                     scope,
                     int(scope == 1),
                     int(args.mono_keys),
                     0,
                     2,
-                    0,
+                    voice,
                 )
                 accepted(d.cmd("ALLOC", track, scope), request)
         if args.mono_keys:
@@ -667,9 +684,16 @@ def main():
                         (9, 40000),
                     ):
                         pattern_op(8, track, step, parameter, value)
+        if args.pattern_launch_seconds:
+            e.open_mode("Sequence", "Patterns")
+            e.page("SLOT", 2)
+            e.wait_state(slot=2, slotready=1, slotused=0)
+            e.page("NAME", "Loaded swap")
+            e.softkey("Copy active")
+            e.wait_state(slot=2, slotready=1, slotused=1, sloterror=0)
         send(d, 0x4B, "<H", sid)
         transport(True)
-        e.open_menu("Sequencer")
+        e.open_mode("Sequence", "Steps")
         e.wait_state(seqready=1, seqplaying=1)
         time.sleep(8)
         baseline = d.wait_state(voices=voices, streaming=1)
@@ -687,8 +711,7 @@ def main():
         assert data["source_format"]["bits"] == 16, data["stream"]
         if args.record_source is not None:
             e.home()
-            e.open_menu("Sample")
-            e.page("TAB", "Record")
+            e.open_mode("Sample", "Record")
             e.wait_state(recready=1, recstate=0)
             take = next(REQUESTS)
             send(
@@ -710,7 +733,7 @@ def main():
             e.softkey("Start")
             e.wait_state(recready=1, recstate=2)
             e.home()
-            e.open_menu("Sequencer")
+            e.open_mode("Sequence", "Steps")
             e.wait_state(seqready=1)
         offset = Path(d.logfile).stat().st_size
         start = time.monotonic()
@@ -719,6 +742,8 @@ def main():
             time.gmtime(),
         )
         tick, next_file, next_report = 0, 60.0, 0.0
+        next_launch = args.pattern_launch_seconds
+        launch_slot = 2
         next_mix = args.mix_seconds
         stereo = args.stereo
         data["mixes"].append(
@@ -737,6 +762,25 @@ def main():
         )
         while time.monotonic() - start < args.seconds:
             elapsed = time.monotonic() - start
+            if args.pattern_launch_seconds and elapsed >= next_launch:
+                e.open_mode("Sequence", "Patterns")
+                e.page("SLOT", launch_slot)
+                e.wait_state(slot=launch_slot, slotready=1)
+                e.softkey("Launch")
+                launched = e.wait_state(
+                    slotactive=launch_slot, slotready=1, sloterror=0, timeout=8
+                )
+                # First touch of the incoming mirror, then a row operation
+                # that must retain that step while refreshing stale neighbors.
+                pattern_op(8, 0, 63, 2, 50000)
+                pattern_op(4, 0, value8=1)
+                data["pattern_launches"].append(
+                    {"elapsed": time.monotonic() - start, "status": launched}
+                )
+                launch_slot = 3 - launch_slot
+                next_launch += args.pattern_launch_seconds
+                e.open_mode("Sequence", "Steps")
+                e.wait_state(seqready=1, seqplaying=1)
             if args.cycle_mixes and elapsed >= next_mix:
                 stereo = (stereo + 1) % 5
                 voices = 8 - stereo
@@ -804,14 +848,13 @@ def main():
                 send(d, 0x4B, "<H", sid)
                 d.wait_state(voices=voices, streaming=1)
                 e.home()
-                e.open_menu("Sequencer")
+                e.open_mode("Sequence", "Steps")
                 e.wait_state(seqready=1, seqplaying=1)
                 elapsed = time.monotonic() - start
             if elapsed >= next_file:
                 if args.record_source is not None and "capture" not in data:
                     e.home()
-                    e.open_menu("Sample")
-                    e.page("TAB", "Record")
+                    e.open_mode("Sample", "Record")
                     captured = e.wait_state(recready=1)
                     if captured["recstate"] in ("1", "2"):
                         e.softkey("Stop")
@@ -826,8 +869,8 @@ def main():
                     e.wait_state(recready=1, recstate=0)
                     e.home()
                 # Idle navigation may return to the root between file cycles.
-                if e.state().get("page") != "Sequencer":
-                    e.open_menu("Sequencer")
+                if e.state().get("page") != "Sequence":
+                    e.open_mode("Sequence", "Steps")
                     e.wait_state(seqready=1)
                 pattern_files(e)
                 # Pattern names have 23 usable characters. Keep date and time.
@@ -895,8 +938,7 @@ def main():
                 d.reset_routing()
             if args.record_source is not None and "capture" not in data:
                 e.home()
-                e.open_menu("Sample")
-                e.page("TAB", "Record")
+                e.open_mode("Sample", "Record")
                 state = e.wait_state(recready=1)
                 if state["recstate"] in ("1", "2"):
                     e.softkey("Stop")

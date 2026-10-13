@@ -1436,6 +1436,20 @@ sanitizer checks separately passed 78 transport/exchange/Song tests and 22
 Project/Pattern/Song storage tests. First-edit and Song-exit timing under full
 MIDI/SD load, physical output/listening and the one-hour gate remain unrun.
 
+**2026-10-13 — 005d loaded screen / PASS, gate remains partial:** the
+[full-load Pattern run](callback-performance-log.md#2026-10-13--full-load-pattern-launches-after-pointer-publication)
+completed 621.196 seconds with eight Mono voices, ladder/modulation/locks,
+MIDI bursts/expression, arpeggiator, streaming, 20 seconds of internal recording,
+61 confirmed Pattern launches plus immediate step/row edits, and ten Pattern
+save/load cycles. Maximum callback was 266,733 cycles (55.5694%), weighted mean
+146,393 cycles (30.4985%); 620,000 inner samples had no >=70% blocks, overruns or
+missing windows. Sampled stream underruns and console drops were zero. Image
+identities, exact fixture, recording checks and raw evidence are in the linked
+entry; normal firmware was restored. This exercises first-edit work under load
+without isolating its stage cost. Song-exit timing, independent physical output,
+distinct large resident assets, alternate channel mixes and the one-hour gate
+remain open. Preserve the historical higher-load findings.
+
 **2026-09-20 — 005b partial / REVIEW:** The full channel-budget workload ran
 for 3,667.23 seconds with all five stereo/Mono mixes, live transitions and 61
 Pattern save/load cycles. Stream underruns and sampled console RX drops stayed

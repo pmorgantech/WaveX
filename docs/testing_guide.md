@@ -292,7 +292,7 @@ image using [the performance guide](performance_monitoring.md), then run:
 
 ```bash
 python3 scripts/bench_stereo_channels.py --stereo 4 --seconds 605 \
-  --topology ladder --sample '/03 Lips of Ashes.wav' \
+  --topology ladder --sample '/Drums/Loops/loop15_3.wav.wav' \
   --image path/to/flashed-daisy.bin --commit SOURCE_COMMIT
 python3 scripts/callback_performance.py logs/stereo-4-ladder-TIMESTAMP.log \
   --scenario '4 stereo voices, one oscillator, locks, stream, file cycles' \
@@ -309,6 +309,21 @@ does not verify the target's flash against that file. Avoid other console
 clients or log rotation during a run. Restore normal firmware afterward.
 These runs do not establish matched before/after performance, analog quality,
 physical input timing or the complete Phase 2 gate.
+
+Add `--pattern-launch-seconds 10` to a fixed-mix run to alternate two copies of
+the workload Pattern while playing, then immediately edit a hidden step and
+its row. The JSON records each confirmed launch. This option cannot be combined
+with `--cycle-mixes`, whose mute layout changes between mixes. For the combined
+eight-Mono workload, use `--stereo 0 --seconds 620 --extended-modulation
+--lfo-pitch-follow --live-lock-recording --midi-expression --midi-bursts
+--arpeggiator --record-source 3 --pattern-launch-seconds 10`. The recording lasts
+20 seconds; file save/load runs every minute. Read the recorded durations and
+counts rather than assuming every stressor runs continuously.
+
+The harness uses the current Voice slot/id contract and backend session nonce.
+It verifies loop bounds, fades, crossfade and channel selection before timing.
+Use an admitted PCM16 stereo fixture; the old song-length default may exceed
+the current resident admission limit. Shorter fixtures loop their final second.
 
 Host tests cannot establish real-panel legibility, MIDI/audio latency,
 cache/DMA ownership on silicon, CV settling, SD fault recovery, reboot

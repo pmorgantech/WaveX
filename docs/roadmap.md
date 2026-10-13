@@ -105,7 +105,8 @@ not raise the thresholds, close a phase gate, authorize more render channels or
 claim release readiness. Keep the backend-upgrade planning evidence available.
 
 - Remeasure every callback expansion using the current full workload: both
-  oscillators, modulation, locks, live edits, streaming and file operations.
+  channel formats, one oscillator per voice, modulation, locks, live edits,
+  streaming and file operations.
 - Repeat the full channel-budget one-hour soak after the admission change,
   including stereo and Mono mixes. Complete physical MIDI and panel-controlled
   filter/gain checks; both output/CV configurations must compile.
@@ -492,7 +493,8 @@ while callback/ISR allocation, blocking work and DMA in DTCM remain prohibited.
 
 - **Pattern publication qualification:** follow the
   [light-load comparison](callback-performance-log.md#2026-10-13--owned-pointer-pattern-publication)
-  with loaded measurements of owned-pointer install/launch. Include
+  and [fixed eight-Mono loaded screen](callback-performance-log.md#2026-10-13--full-load-pattern-launches-after-pointer-publication)
+  with isolated first-edit/Song-exit costs and the complete mixed-channel soak. Include
   edits immediately after replacement, queued-launch cancellation, outgoing edits,
   capture/load and Song exit (which still copies once to release the Project lease).
   Use `scripts/bench_pattern_swap.py`, the HIL sequencer suite and HV-005/HV-019;

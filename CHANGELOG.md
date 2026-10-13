@@ -257,6 +257,10 @@ versioning and release process.
 
 ### Changed
 
+- The full-channel benchmark uses current Voice addresses and UI navigation,
+  verifies resident loop edits, and can stress Pattern launches and immediate
+  edits during the combined playback workload.
+
 - Pattern install and launch now exchange owned buffers instead of copying a
   complete 56 KiB Pattern into playback storage. A lazy edit mirror preserves
   step/row publication, outgoing edits, cancellation and coherent capture without
